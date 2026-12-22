@@ -72,7 +72,7 @@ static void pred_conf(int fresh) {
     char lib[1100], pri[1100], heavy[1100];
     snprintf(g_ps_path, sizeof g_ps_path, "%s.pstore", g_pc_path); snprintf(g_progs_path, sizeof g_progs_path, "%s.progs", g_pc_path);
     snprintf(g_pbusy_path, sizeof g_pbusy_path, "%s.pred.busy", g_pc_path); snprintf(g_punf_path, sizeof g_punf_path, "%s.pred.unfinished", g_pc_path);
-    snprintf(lib, sizeof lib, "%s.lib", g_pc_path); snprintf(pri, sizeof pri, "%s.priority", g_pc_path); snprintf(heavy, sizeof heavy, "%s.heavy", g_pc_path);
+    snprintf(lib, sizeof lib, "%s.lib", g_pc_path); snprintf(pri, sizeof pri, "%s.priority", g_pc_path); snprintf(heavy, sizeof heavy, "%s.long", g_pc_path);
     const char *mine[] = {g_ps_path, g_progs_path, g_pbusy_path, g_punf_path};
     const char *theirs[] = {g_pc_path, g_pw_path, g_pw_shared, lib, pri, heavy, g_busy_path, g_unf_path};
     for (size_t i = 0; i < sizeof mine / sizeof *mine; i++) {

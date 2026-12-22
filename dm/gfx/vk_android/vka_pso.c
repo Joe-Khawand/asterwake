@@ -825,10 +825,12 @@ static int build_begin(const char *what, uint64_t vs, uint64_t fs) {
         atomic_store(&g_build[i].what, what); atomic_store(&g_build[i].vs, vs); atomic_store(&g_build[i].fs, fs); atomic_store(&g_build[i].t0, now_ns()); atomic_store(&g_build[i].tid, gettid()); return i; } }
     return -1;
 }
-// Shaders (pre-rasterization or compute keys) whose build took DM_VK_PREWARM_HEAVY_MS or more on this driver, kept beside its pipeline cache (<cache file>.heavy, a hex key
+// Shaders (pre-rasterization or compute keys) whose build took DM_VK_PREWARM_HEAVY_MS or more on this driver, kept beside its pipeline cache (<cache file>.long, a hex key
 // a line, appended as they are found). Turnip compiles some of them again every run, cache hit or not (Ocarina of Time: vertex b1f06157308e3b22 8.6-18 s in each of four
 // runs), and prewarm threads that start them in the same second all pass the age check of pw_heavy_hold: three at once took 58,619 maps of 65,530. A known one is held
-// from its start
+// from its start. 10 s, not the 1 s it was until 2026-12-22: with Turnip's faster register merging five compiles of 1-7 s side by side leave the process at 3,400 maps, and
+// only one of 30 s (Pragmata, compute 08e21cb896de8145) took some 24,000 for itself; at 1 s the list grew to 559 shaders in Ocarina of Time, and its first start after an
+// update made two pipelines a second (45 minutes) where the slots allow 94 s for all of it. The list of that time (.heavy) is removed
 enum { NHEAVY = 1024 };
 static uint64_t g_heavy[NHEAVY]; static _Atomic int g_heavy_n; static char g_heavy_path[1100]; static pthread_mutex_t g_heavy_mu = PTHREAD_MUTEX_INITIALIZER;
 static int heavy_has(uint64_t k) { int n = atomic_load(&g_heavy_n); for (int i = 0; i < n; i++) if (g_heavy[i] == k) return 1; return 0; }
@@ -837,7 +839,7 @@ static void heavy_add(uint64_t k, int save) {
     int n = atomic_load(&g_heavy_n);
     if (k && n < NHEAVY && !heavy_has(k)) {
         g_heavy[n] = k; atomic_store(&g_heavy_n, n + 1);
-        if (!g_heavy_path[0] && g_pc_path[0]) snprintf(g_heavy_path, sizeof g_heavy_path, "%s.heavy", g_pc_path);
+        if (!g_heavy_path[0] && g_pc_path[0]) snprintf(g_heavy_path, sizeof g_heavy_path, "%s.long", g_pc_path);
         FILE *f = save && g_heavy_path[0] ? fopen(g_heavy_path, "a") : NULL;
         if (f) { fprintf(f, "%016llx\n", (unsigned long long)k); fclose(f); }
     }
@@ -845,7 +847,8 @@ static void heavy_add(uint64_t k, int save) {
 }
 static void heavy_load(void) {
     if (!g_pc_path[0]) return;
-    pthread_mutex_lock(&g_heavy_mu); snprintf(g_heavy_path, sizeof g_heavy_path, "%s.heavy", g_pc_path); pthread_mutex_unlock(&g_heavy_mu);
+    pthread_mutex_lock(&g_heavy_mu); snprintf(g_heavy_path, sizeof g_heavy_path, "%s.long", g_pc_path); pthread_mutex_unlock(&g_heavy_mu);
+    char old[1100]; if (snprintf(old, sizeof old, "%s.heavy", g_pc_path) < (int)sizeof old) unlink(old);
     FILE *f = fopen(g_heavy_path, "r"); if (!f) return;
     char ln[64]; while (fgets(ln, sizeof ln, f)) { uint64_t k = strtoull(ln, NULL, 16); if (k) heavy_add(k, 0); }
     fclose(f);
@@ -1044,7 +1047,7 @@ static void build_end(int i) {
     uint64_t vs = atomic_load(&g_build[i].vs), fs = atomic_load(&g_build[i].fs), age = now_ns() - atomic_load(&g_build[i].t0);
     const char *what = atomic_load(&g_build[i].what);
     atomic_store(&g_build[i].tid, 0);
-    int ms = VKA_ENV("DM_VK_PREWARM_HEAVY_MS", 1000);
+    int ms = VKA_ENV("DM_VK_PREWARM_HEAVY_MS", 10000);
     uint64_t k = vs ? vs : fs;
     unf_done(k);
     if (age >= 1000000000ull) {   // in default play too, rare: a freeze names the compile it waited for and its thread (Dark Link, 2026-11-28: a 4.5 s frame, no line with the groups off)
@@ -1453,7 +1456,7 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int *ready) {
 
 // DM_VK_PREWARM_OVERLAP=1: every background compile on its own, ungated (the default on drivers other than Turnip before 2026-11-11); default 0: the gate below
 static int pso_overlap(void) { return VKA_ENV("DM_VK_PREWARM_OVERLAP", 0) != 0; }
-static int pso_heavy_ms(void) { return VKA_ENV("DM_VK_PREWARM_HEAVY_MS", 1000); }
+static int pso_heavy_ms(void) { return VKA_ENV("DM_VK_PREWARM_HEAVY_MS", 10000); }
 static uint64_t pso_heavy_ns(void) { int ms = pso_heavy_ms(); return ms > 0 ? (uint64_t)ms * 1000000ull : 0; }
 
 // Whether a pipeline thread holds its next compile: while a build anywhere in the process (frame path, asynchronous, prewarm) has run for heavy_ns or more, or while

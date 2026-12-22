@@ -701,6 +701,7 @@ def finish(key, w, job, c1):
     # the render-scale helpers' calls (the scales are always 1.0) replaced by their input (vk_android_spv.py scale_identity). After promote_locals: before it a helper
     # returns a load of the Function variable its parameter was stored to, not the parameter, and the pass matched none (Pokopia's af8f64d9f5542ef2: 0 calls replaced, 5,224 after)
     spv.scale_identity(m)
+    if not hmma: spv.warp_reduces(m)   # a warp's reduction over 32 shuffles as the device's own (vk_android_spv.py warp_reduces)
     if not hmma: spv.loop_pool_search(m)   # the raw helpers' pool table search one loop of one step (vk_android_spv.py loop_pool_search)
     spv.pool_ubo_textures(m, abi.PUSH_BANK)   # preserve the dynamic UBO handle before the descriptor layout is assigned
     binds = [classify(stage, r, res, m) for r in m.resources()]

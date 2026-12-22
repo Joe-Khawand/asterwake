@@ -2009,8 +2009,8 @@ def _cached_load_fn(m, h, n, cache, helper, T):
 OP_UMUL_EXTENDED, OP_ARRAY_LENGTH, OP_TYPE_MATRIX = 151, 68, 24
 GMEM_STEPS = 13            # the table search's steps (dmsh_abi.h DMSH_GMEM_MAP_ENTRIES 8192: the first step is 4096)
 GMEM_DIRECT_SPAN = 4096    # the most bytes one shared check of direct_raw_loads covers; a failed check reads that far past the sink, and 8 KiB follow it (vka_mem.c vka_mem_sink)
-# what main may not hold for direct_raw_loads: control flow, local variables, and whatever may not run twice or lies between the calls of a run (_RUN_BREAKERS)
-_DIRECT_BREAKERS = _RUN_BREAKERS | set(range(245, 256)) | {OP_VARIABLE}   # 245..255: OpPhi, the merges, OpLabel, the branches, OpKill, the returns, OpUnreachable
+# what main may not hold for direct_raw_loads: loops, phis, an early end, and whatever may not run twice or lies between the calls of a run (_RUN_BREAKERS)
+_DIRECT_BREAKERS = _RUN_BREAKERS | {245, 246} | set(range(251, 256))   # OpPhi, OpLoopMerge; OpSwitch, OpKill, the returns, OpUnreachable
 _IMAGE_MASK_AT = {87: 5, 88: 5, 89: 6, 90: 6, 91: 5, 92: 5, 93: 6, 94: 6, 95: 5, 96: 6, 97: 6, 98: 5}   # image opcode → the index of its image operands mask (a literal)
 
 
@@ -2023,7 +2023,7 @@ def _clone_remap(x, remap):   # _remap_operands, with the literals of a function
 
 
 def direct_raw_loads(m, tables, runs):
-    """A vertex shader whose main is one straight block and whose raw global memory loads all take their address from pointers the game keeps in a storage buffer
+    """A vertex shader whose main has no loop and whose raw global memory loads all take their address from pointers the game keeps in a storage buffer
     (pointer + offset: a light-probe grid read per vertex, Ocarina of Time's models), rewritten so that the vertex path has no pool table lookup left:
 
     - For each pointer the pool table entry holding it is found from values that are the same for every vertex of a draw: an entry already found for an earlier
@@ -2031,14 +2031,15 @@ def direct_raw_loads(m, tables, runs):
       chunk when its entry holds the pointer (a pool that starts or ends inside the chunk), else, in a block inside that, the helper's 13-step search written
       straight. A driver that runs draw-constant code once a draw (Turnip's preamble) hoists all of it, the blocks included. The entry's end is taken no further
       than the next entry's start: below that the helper's search (the last entry starting at or below an address) finds this entry for any address.
-    - main runs once as straight code in which every load checks its address against its pointer's entry with plain arithmetic (start <= address, the last byte
+    - main runs once as a copy in which every load checks its address against its pointer's entry with plain arithmetic (start <= address, the last byte
       read < end, no wrap) and reads address + delta directly; a load whose check fails reads the table's sink instead, so no address outside a pool is read, and
       clears a flag. The 16-byte loads of one record (pointer + (X + c) * S for one X and several constants c) share one check of the record's first and last byte.
     - When the flag is clear at the end, the module's own main (unchanged, helper calls and all) runs after it and stores every output again.
 
     So a vertex whose loads all lie in their pointers' entries gets the words the helpers read, and any other vertex gets the original code's result. main must be
-    safe to run twice: it stores to outputs only, reads no output it has not stored, reads no Private variable but the wide helper's words after a wide load, and
-    calls nothing but the raw load helpers (the wide helper, and cache_raw_loads' functions: runs). Any other module is left as it is.
+    safe to run twice: it stores to outputs and local variables only, reads no output it has not stored, reads no Private variable but the wide helper's words after a wide load, and
+    calls nothing but the raw load helpers (the wide helper, and cache_raw_loads' functions: runs). It may branch, but the loads and the output stores lie in
+    blocks every run passes, so what the copy found for one load holds at the later ones. Any other module is left as it is.
 
     Why: the driver pays the lookups per draw, not per vertex (the kept entry misses on the first words of every invocation, and the table reads behind it are
     serial): Ocarina of Time's 40 such shaders cost 54 to 180 us a draw on Turnip whatever the vertex count, 21.8 ms of a 49 ms frame at the market; with this,
@@ -2049,7 +2050,14 @@ def direct_raw_loads(m, tables, runs):
     a, b = m.function_range(ent)
     if m.ins[a + 1][0] & 0xffff != OP_LABEL or m.ins[b - 1][0] & 0xffff != OP_RETURN: return 0
     body = m.ins[a + 2:b - 1]
-    if any(x[0] & 0xffff in _DIRECT_BREAKERS for x in body): return 0
+    if any(x[0] & 0xffff in _DIRECT_BREAKERS or x[0] & 0xffff == OP_VARIABLE and len(x) > 4 for x in body): return 0   # (a local's initializer runs once)
+    blks, preds = [m.ins[a + 1][1]], collections.defaultdict(list)
+    for x in body:
+        if x[0] & 0xffff == OP_LABEL: blks.append(x[1])
+        elif x[0] & 0xffff in (OP_BRANCH, OP_BRANCH_CONDITIONAL):
+            for t in x[1:2] if x[0] & 0xffff == OP_BRANCH else x[2:4]: preds[t].append(blks[-1])
+    dominates = _dominance(blks, preds)
+    always = {k for k in blks if dominates(k, blks[-1])}   # the blocks every run passes: the last one holds main's only return
     u32 = m.find_type(OP_TYPE_INT, 32, 0)
     kind = dict(runs)   # callee → (words of a run, or 0 for the wide load; the helper's facts)
     for f in [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION]:
@@ -2074,20 +2082,24 @@ def direct_raw_loads(m, tables, runs):
         n = parts(v, idx)
         return any(s == (v, idx[:len(s[1])]) for s in stored) or n > 0 and all(written(v, idx + (k,)) for k in range(n))
     # main may run twice, and every call is a raw load
-    sites, stored, wide_seen, wload = [], [], set(), {}
+    sites, stored, wide_seen, wload, passed = [], [], set(), {}, True
     for x in body:
         op = x[0] & 0xffff
-        if op == OP_FUNCTION_CALL:
-            if x[3] not in kind or len(x) != 6: return 0
+        if op == OP_LABEL: passed = x[1] in always
+        elif op == OP_FUNCTION_CALL:
+            if x[3] not in kind or len(x) != 6 or not passed: return 0
             if not kind[x[3]][0]: wide_seen.add(kind[x[3]][1]['words'])
             sites.append(x)
         elif op == OP_STORE:
             v, idx = path(x[1])
-            if m.vars.get(v, (0, None))[1] != SC_OUTPUT: return 0
+            sc = m.vars.get(v, (0, None))[1]
+            if sc == SC_FUNCTION: continue
+            if sc != SC_OUTPUT or not passed: return 0
             stored.append((v, idx))
         elif op == OP_LOAD:
             v, idx = path(x[3])
             sc = m.vars.get(v, (0, None))[1]
+            if sc in (SC_OUTPUT, SC_PRIVATE) and not passed: return 0
             if sc == SC_OUTPUT and not written(v, idx): return 0   # an output read before this run of main wrote it
             if sc == SC_PRIVATE:   # only a word the wide load before it left
                 k = idx[0] if len(idx) == 1 and isinstance(idx[0], int) else 3
@@ -2147,7 +2159,7 @@ def direct_raw_loads(m, tables, runs):
         cs = [c for _, c in mem]
         if len(mem) > 1 and len(set(cs)) == len(cs) and (max(cs) - min(cs)) * rk[3] + 16 <= GMEM_DIRECT_SPAN:
             for r, c in mem: member[r] = (rk, c, min(cs), max(cs))
-    # ---- the module fits: the straight copy of main with direct loads, then the original under `if (!ok)`
+    # ---- the module fits: the copy of main with direct loads, then the original under `if (!ok)`
     M32 = 0xffffffff
     h0 = kind[sites[0][3]][1]; table, tptr, ity = h0['table'], h0['tptr'], h0['ity']
     bty, v2, u64 = m.add_type(OP_TYPE_BOOL), m.add_type(OP_TYPE_VECTOR, u32, 2), m.add_type(OP_TYPE_INT, 64, 0)
@@ -2215,8 +2227,15 @@ def direct_raw_loads(m, tables, runs):
         i = m.new_id(); new.append([7 << 16 | OP_PHI, u32, i, en, cur[0], j, merge2]); cur[0] = merge
         index[bk] = i; rows[bk] = row(i)
     ok, sink, words, rbase = None, None, {}, {}
+    remap.update((k, m.new_id()) for k in blks[1:])
     for x in body:
         op = x[0] & 0xffff
+        if op == OP_VARIABLE: continue   # both runs use the one variable
+        if op in (OP_SELECTION_MERGE, OP_LABEL, OP_BRANCH, OP_BRANCH_CONDITIONAL):   # (a merge's control and a branch's weights are literals)
+            k = 2 if op == OP_SELECTION_MERGE else 4
+            new.append([x[0], *[remap.get(v, v) for v in x[1:k]], *x[k:]])
+            if op == OP_LABEL: cur[0] = new[-1][1]
+            continue
         if op == OP_LOAD and x[2] in wload:
             remap[x[2]] = words[wload[x[2]][0]][wload[x[2]][1]]; continue
         if op != OP_FUNCTION_CALL:
@@ -2260,7 +2279,8 @@ def direct_raw_loads(m, tables, runs):
     slow, end = m.new_id(), m.new_id()
     new.extend([[3 << 16 | OP_SELECTION_MERGE, end, 0], [4 << 16 | OP_BRANCH_CONDITIONAL, ok, end, slow], [2 << 16 | OP_LABEL, slow]])
     a, b = m.function_range(ent)   # (the declarations added moved it)
-    m.ins[a + 2:b - 1] = new + body + [[2 << 16 | OP_BRANCH, end], [2 << 16 | OP_LABEL, end]]
+    local = [x for x in body if x[0] & 0xffff == OP_VARIABLE]   # first in the function's first block
+    m.ins[a + 2:b - 1] = local + new + [x for x in body if x[0] & 0xffff != OP_VARIABLE] + [[2 << 16 | OP_BRANCH, end], [2 << 16 | OP_LABEL, end]]
     deco = [[x[0], remap[x[1]], *x[2:]] for x in m.ins[:a] if x[0] & 0xffff == OP_DECORATE and x[1] in remap]   # the copy's values decorated as the original's
     if deco:
         at = max(k for k, x in enumerate(m.ins[:a]) if x[0] & 0xffff in (OP_DECORATE, OP_MEMBER_DECORATE)) + 1
@@ -2463,6 +2483,113 @@ def _dominance(blks, preds):
         if na is None: return False
         return pre[na] <= pre[nb] and out_[nb] <= out_[na]
     return dominates
+
+
+CAP_GROUP_NON_UNIFORM_ARITHMETIC, OP_GROUP_NON_UNIFORM_BALLOT = 63, 339
+# a reduction step's (opcode, GLSL.std.450 instruction or None) → (the group operation, the value that changes nothing)
+_REDUCE_OPS = {(OP_IADD, None): (349, 0), (OP_BITWISE_AND, None): (359, 0xffffffff), (OP_BITWISE_OR, None): (360, 0), (OP_BITWISE_XOR, None): (361, 0),
+               (OP_EXT_INST, 39): (353, 0x7fffffff), (OP_EXT_INST, 38): (354, 0xffffffff), (OP_EXT_INST, 42): (356, 0x80000000), (OP_EXT_INST, 41): (357, 0)}   # SMin, UMin, SMax, UMax
+
+
+def warp_reduces(m):
+    """The translator's REDUX (InstEmitAmpereTensor.cs ARedux) through the device's own reductions. It reduces a value over the active lanes of a 32-lane warp as 32 subgroup
+    shuffles, lane n's combined when bit n of the warp's half of the ballot is set; Turnip has no shuffle instruction and makes each a loop of rotates, so one REDUX is 32
+    loops (the plant and prepass task and mesh shaders of Ocarina of Time). A 64-lane subgroup holds two warps, so the value goes through two whole-subgroup reductions, one
+    for each half with the operation's neutral value from the other half's lanes, and a lane takes its half's. (One clustered reduction would do, but Qualcomm's driver has
+    none.) The whole chain has to match, in one block, the ballot with it: the active lanes are then the same for all of it. → the reductions replaced"""
+    glsl = {x[1] for x in m.ins if x[0] & 0xffff == OP_EXT_INST_IMPORT and string_at(x, 2)[0] == 'GLSL.std.450'}
+    lane_var = m.builtin_var(SC_INPUT, BUILTIN_SUBGROUP_LOCAL_INVOCATION_ID)[0]
+    if lane_var is None: return 0
+    defs, block, blk = {}, {}, None
+    for x in m.ins:
+        op = x[0] & 0xffff
+        if op == OP_LABEL: blk = x[1]
+        if op not in NO_RESULT_OPS and len(x) > 2: defs[x[2]] = x; block[x[2]] = blk
+    def bare(i):
+        while i in defs and defs[i][0] & 0xffff in (OP_BITCAST, OP_COPY_OBJECT): i = defs[i][3]
+        return i
+    def args(i, op):   # an instruction's two operands, when the value is that instruction's
+        x = defs.get(bare(i)); return (bare(x[3]), bare(x[4])) if x and x[0] & 0xffff == op else None
+    def cval(i):
+        i = bare(i); return m.consts[i][1][0] if i in m.consts and len(m.consts[i][1]) == 1 else None
+    def masked(i, op, c):   # the other operand of `i op c`
+        a = args(i, op)
+        return next((p for p, q in (a, a[::-1]) if cval(q) == c), None) if a else None
+    def is_lane(i): x = defs.get(bare(i)); return bool(x) and x[0] & 0xffff == OP_LOAD and x[3] == lane_var
+    def shuffled(i, lane):   # value, when i is the shuffle of it from the warp's lane
+        x = defs.get(bare(i))
+        if not x or x[0] & 0xffff != OP_GROUP_NON_UNIFORM_SHUFFLE or cval(x[3]) != SCOPE_SUBGROUP: return None
+        k = masked(x[5], OP_BITWISE_OR, lane) if lane else x[5]
+        k = masked(k, OP_BITWISE_AND, 0xffffffe0) if k else None
+        return bare(x[4]) if k and is_lane(k) else None
+    def tested(i, lane):   # the mask, when i tests its bit for the lane
+        k = masked(i, OP_INOT_EQUAL, 0); k = masked(k, OP_BITWISE_AND, 1) if k else None
+        if not k or not lane: return k
+        a = args(k, OP_SHR_LOGICAL); return a[0] if a and cval(a[1]) == lane else None
+    def warp_ballot(i):   # the word of the active lanes' ballot that holds this lane's warp
+        x = defs.get(bare(i))
+        if not x or x[0] & 0xffff != OP_SELECT: return False
+        k = masked(x[3], OP_INOT_EQUAL, 0); k = masked(k, OP_BITWISE_AND, 32) if k else None
+        if not k or not is_lane(k): return False
+        for v, word in ((x[4], 1), (x[5], 0)):
+            y = defs.get(bare(v)); b = defs.get(y[3]) if y and y[0] & 0xffff == OP_COMPOSITE_EXTRACT and y[4:] == [word] else None
+            if not b or b[0] & 0xffff != OP_GROUP_NON_UNIFORM_BALLOT or cval(b[3]) != SCOPE_SUBGROUP or b[4] not in true or block[b[2]] != block[x[2]]: return False
+        return True
+    true = {x[2] for x in m.ins if x[0] & 0xffff == 41}   # OpConstantTrue
+    def match(x):   # a REDUX's last select → (the value, the group operation, its neutral value)
+        mask = tested(x[3], 31)
+        if not mask or not warp_ballot(mask): return None
+        kind = value = None; here = block[x[2]]
+        for lane in range(31, 0, -1):
+            if x[0] & 0xffff != OP_SELECT or tested(x[3], lane) != mask or block[x[2]] != here: return None
+            acc = bare(x[5]); y = defs.get(bare(x[4])); op = y[0] & 0xffff if y else None
+            if op == OP_EXT_INST and y[3] in glsl and len(y) == 7: step, pair = (op, y[4]), (bare(y[5]), bare(y[6]))
+            elif op is not None and (op, None) in _REDUCE_OPS: step, pair = (op, None), (bare(y[3]), bare(y[4]))
+            else: return None
+            if acc not in pair or step not in _REDUCE_OPS or kind not in (None, step): return None
+            kind = step; got = shuffled(pair[1] if pair[0] == acc else pair[0], lane)
+            if got is None or value not in (None, got) or block[bare(pair[1] if pair[0] == acc else pair[0])] != here: return None
+            value = got; x = defs.get(acc)
+            if not x: return None
+        group, neutral = _REDUCE_OPS[kind]
+        if x[0] & 0xffff != OP_SELECT or tested(x[3], 0) != mask or block[x[2]] != here or shuffled(x[4], 0) != value or block[bare(x[4])] != here or cval(x[5]) != neutral: return None
+        return value, group, neutral
+    found = {x[2]: got for x in m.ins if x[0] & 0xffff == OP_SELECT for got in [match(x)] if got}
+    if not found: return 0
+    u32 = m.add_type(OP_TYPE_INT, 32, 0); C = {v: m.add_const(u32, v) for v in {SCOPE_SUBGROUP, 32, 0, *(n for _, _, n in found.values())}}
+    bty = next(x[1] for x in m.ins if x[0] & 0xffff == OP_TYPE_BOOL)
+    out = []
+    for x in m.ins:
+        if x[0] & 0xffff != OP_SELECT or x[2] not in found: out.append(x); continue
+        value, group, neutral = found[x[2]]
+        def e(op, ty, *a): i = m.new_id(); out.append([(3 + len(a)) << 16 | op, ty, i, *a]); return i
+        v = e(OP_BITCAST, u32, value) if defs[value][1] != u32 else value
+        high = e(OP_INOT_EQUAL, bty, e(OP_BITWISE_AND, u32, e(OP_LOAD, u32, lane_var), C[32]), C[0])
+        lo = e(group, u32, C[SCOPE_SUBGROUP], 0, e(OP_SELECT, u32, high, C[neutral], v))
+        hi = e(group, u32, C[SCOPE_SUBGROUP], 0, e(OP_SELECT, u32, high, v, C[neutral]))
+        r = e(OP_SELECT, u32, high, hi, lo)
+        out.append([4 << 16 | (OP_COPY_OBJECT if x[1] == u32 else OP_BITCAST), x[1], x[2], r])
+    m.ins = out
+    _drop_unread(m, {OP_GROUP_NON_UNIFORM_SHUFFLE, OP_GROUP_NON_UNIFORM_BALLOT, OP_SELECT, OP_BITCAST, OP_COPY_OBJECT, OP_EXT_INST, OP_IADD, OP_BITWISE_AND, OP_BITWISE_OR,
+                     OP_BITWISE_XOR, OP_SHR_LOGICAL, OP_INOT_EQUAL, OP_COMPOSITE_EXTRACT})
+    m.ins.insert(max(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_CAPABILITY) + 1, [2 << 16 | OP_CAPABILITY, CAP_GROUP_NON_UNIFORM_ARITHMETIC])
+    m.index()
+    return len(found)
+
+
+def _drop_unread(m, ops):
+    """The instructions of these (without side effects) nothing reads, from a chain's end back to its start"""
+    first = next(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_FUNCTION)
+    def ids(x):   # (what may be an id: a literal counted as one keeps an instruction at worst)
+        op = x[0] & 0xffff
+        return x[1:4] if op == OP_COMPOSITE_EXTRACT else x[1:4] + x[5:] if op == OP_EXT_INST else x[1:]
+    uses = collections.Counter(v for x in m.ins[first:] for v in ids(x))
+    keep = []
+    for x in reversed(m.ins):
+        if x[0] & 0xffff in ops and uses[x[2]] == 1: uses.subtract(ids(x)); continue
+        keep.append(x)
+    gone = {x[2] for x in m.ins if x[0] & 0xffff in ops} - {x[2] for x in keep if x[0] & 0xffff in ops}
+    m.ins = [x for x in reversed(keep) if x[0] & 0xffff not in (OP_NAME, OP_DECORATE) or x[1] not in gone]
 
 
 GLSL_FABS = 4

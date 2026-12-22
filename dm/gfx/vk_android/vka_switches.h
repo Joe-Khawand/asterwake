@@ -396,7 +396,7 @@
     X(DM_VK_PRETRANSFORM,        1, live, present, "", 0, "0: no pre-rotation: the compositor rotates the picture instead of it being drawn in the panel's own...") \
     X(DM_VK_PREWARM,             V.qcom_old ? 0 : 4, restart, pso, "", 0, "=<n>: threads that make the prewarm list's pipelines (vk_pipelines-<driver>.keys, the keys of earlier runs on...") \
     X(DM_VK_PREWARM_FILE,        VKS_AT_USE, restart, pso, "", 0, "=<file>: the prewarm list's path; default <DM_VK_PCACHE file>.keys, else $DM_TEMP/vk_pipelines-<driver>.keys...") \
-    X(DM_VK_PREWARM_HEAVY_MS,    1000, restart, pso, "", 0, "=<ms>: a prewarm thread holds its next compile while any pipeline build in the process has run this long, or...") \
+    X(DM_VK_PREWARM_HEAVY_MS,    10000, restart, pso, "", 0, "=<ms>: a prewarm thread holds its next compile while any pipeline build in the process has run this long, or...") \
     X(DM_VK_PREWARM_KEEP,        16384, live, pso, "", 0, "=<n>: the prewarm list keeps at most the newest n records when written; the oldest loaded keys (ones no...") \
     X(DM_VK_PREWARM_MAX,         8192, restart, pso, "", 0, "=<n>: the prewarm threads make at most n pipelines of the list") \
     X(DM_VK_PREWARM_MEM_MB,      2048, restart, pso, "", 0, "=<MiB>: every prewarm thread but the first waits while the phone's MemAvailable is under this: compiles take...") \
