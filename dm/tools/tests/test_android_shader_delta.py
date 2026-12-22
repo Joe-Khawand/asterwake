@@ -406,10 +406,12 @@ class Launcher(unittest.TestCase):
 #include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <errno.h>
 static vka_shlib g_lib;
 static int g_lib_state;
 static const char *root;
 #define dm_module_dir() root
+#define layer_root() NULL
 #define DM_GAME_ID "''' + GAME + r'''"
 #define VLOGQ(...) ((void)0)
 ''' + code[begin:end] + r'''

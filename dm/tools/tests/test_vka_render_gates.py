@@ -24,6 +24,13 @@ def compile_fixture(directory, body, *sources):
     return exe
 
 
+def draw_source():
+    """vka_draw.c without conservative_state, which needs the device's limits: no test here binds it"""
+    draw = (VK / 'vka_draw.c').read_text()
+    a = draw.index('static void conservative_state('); b = draw.index('\n}\n', a) + 3
+    return draw[:a] + draw[b:]
+
+
 def bindings():
     ns = {'abi': abi, 'spv': spv, 're': re, 'TEX_BASE': abi.C2_TEX, 'IMG_BASE': abi.C2_IMG,
           'IMG_SLOTS': abi.C2_IMG_SLOTS, 'SEPTEX_BASE': abi.C2_SEPTEX, 'SEPTEX_SLOT0': abi.SEPTEX_SLOT0,
@@ -40,7 +47,7 @@ def bindings():
 class RenderGates(unittest.TestCase):
     def test_capture_separates_skipped_draws_and_dispatches(self):
         header = (VK / 'vka.h').read_text()
-        draw = (VK / 'vka_draw.c').read_text()
+        draw = draw_source()
         ctl = (VK / 'vka_ctl.c').read_text()
         code = r"""
 #include <assert.h>
@@ -50,6 +57,7 @@ class RenderGates(unittest.TestCase):
 #include "vka_skipwarn.h"
 #define VLOG(...) do { printf(__VA_ARGS__); putchar(10); } while (0)
 #define VKA_BAD_MISSING 256u
+#define COUNT_SKIP_AS(why, c) COUNT_SKIP_BASE(why)
 """
         code += header[header.index('enum { VKS_UNBOUND'):header.index('void vka_draw_stats(')]
         code += draw[draw.index('static uint64_t g_draws, g_skipped'):draw.index('static uint32_t g_claim_words')]
@@ -86,7 +94,7 @@ int main(void) {
 
     @staticmethod
     def state_fixture():
-        draw = (VK / 'vka_draw.c').read_text()
+        draw = draw_source()
         header = (VK / 'vka.h').read_text()
         code = r"""
 #include <assert.h>
@@ -100,12 +108,14 @@ typedef struct { float x, y, width, height, minDepth, maxDepth; } VkViewport;
 static int lower;
 static int vka_origin_ll(void) { return lower; }
 """
+        code += next(l for l in header.splitlines() if l.endswith('} vka_raster_state;')) + '\n'
         code += header[header.index('typedef struct {\n    vka_bstate b;'):header.index('void vka_dstate_reset(')]
+        code += 'static void conservative_state(vka_raster_state *s, int kind, const uint8_t *bytes) { assert(0); }\n'
         code += draw[draw.index('void vka_dstate_reset('):draw.index('int nvn_dpool_base(')]
         return code, draw
 
     def test_exclusive_scissor_coverage(self):
-        draw = (VK / 'vka_draw.c').read_text()
+        draw = draw_source()
         code = r"""
 #include <assert.h>
 #include <stdint.h>
@@ -154,9 +164,9 @@ int main(void) {
         # Exercise the Android branches with only the command allocator stubbed out.
         code += r"""
 static struct {
-    int wide_lines, provoking_last;
+    int wide_lines, provoking_last, representative;
     struct { struct { float lineWidthRange[2]; } limits; } props;
-} V = {1, 1, {{{1, 7}}}};
+} V = {1, 1, 0, {{{1, 7}}}};
 """
         code += draw[draw.index('int vka_state_op('):draw.index('    case OP_SET_TEX_POOL:')]
         code += draw[draw.index('    case OP_BIND_STATE:'):draw.index('    case OP_BIND_VATTR:')]
@@ -220,11 +230,11 @@ int main(void) {
     V.wide_lines = 0;
     replay(&a, 4, 1); replay(&b, 1, 1);
     p_bind_state last = {.kind = 7, .bytes = {1}}, first = {.kind = 7};
-    assert(!a.provoking_last && !b.provoking_last);
+    assert(!(a.raster.flags & 2) && !(b.raster.flags & 2));
     vka_state_op(&a, OP_BIND_STATE, &last);
-    assert(a.provoking_last && !b.provoking_last);
+    assert((a.raster.flags & 2) && !(b.raster.flags & 2));
     vka_state_op(&a, OP_BIND_STATE, &first);
-    assert(!a.provoking_last);
+    assert(!(a.raster.flags & 2));
     return 0;
 }
 """
@@ -594,7 +604,7 @@ int main(void) {
             subprocess.run([compile_fixture(tmp, code)], check=True)
 
     def test_deferred_handles(self):
-        draw = (VK / 'vka_draw.c').read_text()
+        draw = draw_source()
         fn = draw[draw.index('static inline uint64_t deferred_word'):draw.index('int vka_state_op')]
         code = r"""
 #include <assert.h>
@@ -659,7 +669,7 @@ int main(void) {
             subprocess.run([compile_fixture(tmp, code)], check=True)
 
     def test_inline_sampler_extent(self):
-        draw = (VK / 'vka_draw.c').read_text()
+        draw = draw_source()
         cases = draw[draw.index('    case OP_BIND_SAMP: case OP_BIND_IMG:'):draw.index('    case OP_STENCIL:')]
         code = r"""
 #include <assert.h>
@@ -697,7 +707,7 @@ int main(void) {
             subprocess.run([compile_fixture(tmp, code)], check=True)
 
     def test_saved_fragment_pools(self):
-        draw = (VK / 'vka_draw.c').read_text()
+        draw = draw_source()
         def section(start, end):
             a = draw.index(start)
             return draw[a:draw.index(end, a)]
@@ -708,9 +718,10 @@ int main(void) {
 #include "nvn_obj.h"
 #include "vka_bind.h"
 typedef struct { uint64_t key; } vka_shader;
+typedef struct { uint8_t flags, on, quarters, policy; } vka_raster_state;
 typedef struct {
     vka_bstate b; uint64_t s_tex[8], s_ssbo[8]; ds_st ds; uint32_t st_vmask[2], st_wmask[2], st_ref[2];
-    poly_st poly; p_poly_offset po; int depth_clamp, provoking_last; uint32_t exclusive_on; p_exclusive exclusive[16]; p_depth_bounds dbnd; color_st color;
+    poly_st poly; p_poly_offset po; int depth_clamp; vka_raster_state raster; uint32_t exclusive_on; p_exclusive exclusive[16]; p_depth_bounds dbnd; color_st color;
     float alpha_ref, line_width; ms_st ms; chmask_st chmask; uint32_t sample_mask;
 } vka_dstate;
 #define DM_GAME_MESH_PREPASS_CUT {{0, 0, 0, 1}}
@@ -725,7 +736,7 @@ static void draw_body(vka_dstate *, const p_set_rt *, int, const p_scissor *, in
         code += r"""
 static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc,
                       const p_draw *dw, const p_draw_idx *di) {
-    assert(d->line_width == 3.0f && d->provoking_last && d->sample_mask == 5);
+    assert(d->line_width == 3.0f && d->raster.flags == 2 && d->sample_mask == 5);
     assert(d->exclusive_on && d->exclusive[0].x == 0x70001 && d->exclusive[0].y == 0x50002);
     for (int st = 1; st <= 7; st += 6) {
         const vka_bstate *s = &stage_bindings(d, st)->b;
@@ -741,17 +752,17 @@ int main(void) {
     vka_dstate d = {0}; vka_shader fs = {1}; p_draw draw = {.ind=8};
     d.b.tex_base = 256; d.b.samp_base = 512;
     d.b.tex[1][0] = vka_direct_handle(1 | (2u << 20), 0);
-    d.line_width = 3.0f; d.provoking_last = 1;
+    d.line_width = 3.0f; d.raster.flags = 2;
     d.exclusive_on = 1; d.exclusive[0] = (p_exclusive){0, 0x70001, 0x50002};
     d.sample_mask = 5;
     prepass_note(&d, 0, 8, &fs);
     d.sample_mask = 10;
     d.exclusive_on = 0; d.exclusive[0] = (p_exclusive){0};
-    d.line_width = 1.0f; d.provoking_last = 0;
+    d.line_width = 1.0f; d.raster.flags = 0;
     d.b.tex_base = 1024; d.b.samp_base = 2048;
     d.b.tex[1][0] = d.b.tex[7][0] = vka_direct_handle(3 | (4u << 20), 0);
     assert(prepass_draw(&d, NULL, 0, NULL, 0, &draw, 0));
-    assert(d.line_width == 1.0f && !d.provoking_last && !d.exclusive_on && !d.exclusive[0].x);
+    assert(d.line_width == 1.0f && !d.raster.flags && !d.exclusive_on && !d.exclusive[0].x);
     assert(d.sample_mask == 10);
     assert(!prepass_colour && d.b.tex_base == 1024 && d.b.samp_base == 2048);
 }

@@ -30,9 +30,9 @@ class PatchPipelines(unittest.TestCase):
 #include "vka_libsahead.h"
 #include <stdatomic.h>
 #define ONCE_LOGQ(...) ((void)0)
-typedef struct { uint64_t key; dmsh_vk_entry *e; vka_shlib *lib; } vka_shader;
+typedef struct { uint64_t key; dmsh_vk_entry *e; vka_shlib *lib; int own_mod, memu, memu_id; } vka_shader;
 typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; } vka_layout;
-static struct { int wide_lines, tess, depth_bounds, depth_clamp, provoking_last, discard_rect, sample_mask_dyn; VkPhysicalDeviceProperties props; } V;
+static struct { int wide_lines, tess, depth_bounds, depth_clamp, provoking_last, discard_rect, sample_mask_dyn, conservative, cons_under, cons_lines, representative, patch_restart; VkPhysicalDeviceProperties props; } V;
 static int enabled = 1, nvn2, warnings;
 #define VKA_ENV(name, def) (assert(!strcmp(name, "DM_VK_TESS") && (def) == 1), enabled)
 #define VRED_ONCE(...) do { static int seen; if (!seen++) warnings++; } while (0)
@@ -51,6 +51,9 @@ static int enabled = 1, nvn2, warnings;
 #define vka_shader_tex_module(...) VK_NULL_HANDLE
 #define vka_shader_pfb_pick(m, ...) (m)
 #define vka_shader_sg_pin(...) 0
+#define vka_memu_fragment_slot(...) 0
+#define vka_cons_quarters(q) 0
+#define default_control(...) VK_NULL_HANDLE
 #define vka_classic_rp() 0
 #define vka_rp_compat(...) VK_NULL_HANDLE
 #define VKA_FS_RETYPE VKA_PW_FS_VARIANT_MAX
@@ -66,21 +69,23 @@ static uint8_t *cmd_alloc(NVNcommandBuffer *c, size_t size) {
         source += section(hle, 'static void *rec(NVNcommandBuffer', '// Binding records with arrays')
         source += section(hle, 'static uint8_t *new_bind_state(', 'NVN(nvnCommandBufferBindBlendState,')
         source += '#define __ANDROID__ 1\n'
-        source += section(hle, 'NVN(nvnCommandBufferSetSampleMask,', 'NVN(nvnCommandBufferSetConservativeRasterEnable,')
+        source += section(hle, 'NVN(nvnCommandBufferSetSampleMask,', '#ifdef __ANDROID__\nNVN(nvnCommandBufferSetConservativeRasterEnable,')
+        source += next(l for l in (VK / 'vka.h').read_text().splitlines() if l.endswith('} vka_raster_state;')) + '\n'
         source += section((VK / 'vka.h').read_text(), 'typedef struct {\n    vka_bstate b;', 'void vka_dstate_reset(')
+        source += 'static void conservative_state(vka_raster_state *s, int kind, const uint8_t *bytes) { assert(0); }\n'
         source += section(draw, 'void vka_dstate_reset(', 'int nvn_dpool_base(')
         source += section(draw, 'int vka_state_op(', '    case OP_SET_TEX_POOL:')
         source += section(draw, '    case OP_BIND_STATE:', '    case OP_BIND_VATTR:')
         source += '    } return 1; }\n'
         source += 'static uint32_t multisample(vka_gkey *out, const vka_dstate *d) { vka_gkey k = *out;\n'
-        source += section(draw, '    k.depth_clamp = d->depth_clamp', '    if (d->color.logic_op !=')
+        source += section(draw, '    k.raster_flags = d->raster.flags |', '    if (d->color.logic_op !=')
         source += '    *out = k; return mask_state; }\n'
         source += section(hle, 'NVN(nvnCommandBufferSetPatchSize,', '\n') + '\n'
         source += 'static void replay(vka_dstate *d, const void *a, unsigned op) { switch (op) {\n'
         source += section(draw, 'case OP_PATCH_SIZE:', '\n') + '\ndefault: assert(0); } }\n'
-        source += section((VK / 'vka.h').read_text(), 'typedef struct { int variant;', 'int vka_shader_tex_ok')
+        source += section((VK / 'vka.h').read_text(), 'typedef struct { uint16_t variant, id_slot;', 'int vka_shader_tex_ok')
         source += section(draw, 'static VkPrimitiveTopology topology(', '// ---------- Guest memory')
-        source += section(draw, 'static int patch_draw_ok(', 'static void draw_body(')
+        source += section(draw, 'static int patch_draw_ok(', 'static void patch_push(')
         source += section(pso, 'static VkShaderStageFlags stage_bit(', 'enum { MAXB')
         source += section(pso, 'typedef struct {\n    VkPipelineShaderStageCreateInfo ss', '// A pstate from calloc')
         source += section(pso, 'static int vkf_int_class(', 'static const char *stage_name(')
@@ -258,7 +263,8 @@ int main(void) {
         assert(g.npre == 4 && g.fs->stage == VK_SHADER_STAGE_FRAGMENT_BIT);
         for (int j = 0; j < i; j++) assert(memcmp(&saved[j], &g.key.pre, sizeof g.key.pre));
         saved[i] = g.key.pre;
-        record.key[3] = 0; assert(!vka_pw_rec_ok(&record, (uint8_t *)&k)); record.key[3] = 4;
+        record.key[3] = 0; assert(vka_pw_rec_ok(&record, (uint8_t *)&k)); record.key[3] = 4;   // the default levels' generated control shader
+        record.key[4] = 0; assert(!vka_pw_rec_ok(&record, (uint8_t *)&k)); record.key[4] = 5;
         k.patch_cp = 0; assert(!vka_pw_rec_ok(&record, (uint8_t *)&k));
     }
     enabled = 0; assert(!patch_draw_ok(&d, sh, 0));
@@ -266,7 +272,9 @@ int main(void) {
     int before = warnings;
     assert(!patch_draw_ok(&d, sh, 0) && !patch_draw_ok(&d, sh, 0) && warnings == before + 1);
     before = warnings;
-    V.tess = 1; sh[3] = NULL; assert(!patch_draw_ok(&d, sh, 0)); sh[3] = &stages[3];
+    V.tess = 1; sh[3] = NULL; assert(!patch_draw_ok(&d, sh, 0));
+    d.patch_set = 3; assert(patch_draw_ok(&d, sh, 0));   // both default level records stand in for the control shader
+    d.patch_set = 0; sh[3] = &stages[3];
     sh[4] = NULL; assert(!patch_draw_ok(&d, sh, 0)); sh[4] = &stages[4];
     assert(warnings == before + 1);
     d.patch_size = 33; assert(!patch_draw_ok(&d, sh, 0));
@@ -282,20 +290,20 @@ int main(void) {
     pstate p;
     assert(pstate_fill(&p, sh, &layout, &tri) && !p.ci.pTessellationState && !p.rs.pNext);
     masks(sh, &layout);
-    tri.provoking_last = 1;
+    tri.raster_flags |= 2;
     assert(pstate_fill(&p, sh, &layout, &tri) && !p.rs.pNext);
     V.provoking_last = 1;
     assert(pstate_fill(&p, sh, &layout, &tri) && p.rs.pNext == &p.provoking);
     assert(p.provoking.provokingVertexMode == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT);
-    tri.exclusive = 1;
+    tri.raster_flags |= 4;
     assert(pstate_fill(&p, sh, &layout, &tri) && p.ci.pNext != &p.discard);
     V.discard_rect = 1;
     assert(pstate_fill(&p, sh, &layout, &tri) && p.ci.pNext == &p.discard && p.rs.pNext == &p.provoking);
     assert(p.discard.pNext == &p.ri && p.discard.discardRectangleCount == 1);
     assert(p.discard.discardRectangleMode == VK_DISCARD_RECTANGLE_MODE_EXCLUSIVE_EXT);
     assert(p.dyn[p.dy.dynamicStateCount-1] == VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT);
-    tri.exclusive = 0;
-    tri.provoking_last = 0;
+    tri.raster_flags &= ~4;
+    tri.raster_flags &= ~2;
     assert(pstate_fill(&p, sh, &layout, &tri) && !p.rs.pNext);
 }
 '''

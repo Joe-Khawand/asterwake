@@ -150,7 +150,7 @@ class SplitDecoder(unittest.TestCase):
             return out
         pak = Mock(mount='../../../', files={'Content/Global.ushaderbytecode': 1}, deleted=set())
         pak.copy_to.side_effect = lambda member, out, decode: out.write(decode(zlib.compress(archive), len(archive)))
-        pak.path = 'Game.pak'
+        pak.path = 'Game.pak'; pak.f = MagicMock()   # (kept open by the reader stack)
         with patch.object(split.uepak, 'Pak', return_value=pak), patch.object(split.uepak, 'Keys'), \
              patch.object(split.uepak, 'inline_shaders', return_value=False), patch.object(split, 'oodle', decode):
             uniq = {}

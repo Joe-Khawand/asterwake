@@ -31,6 +31,8 @@ class ReplaySwitches(unittest.TestCase):
     def test_indirect_cache_rollover(self):
         replay = (VK / "vka_exec.c").read_text()
         mesh = replay[replay.index("enum { MDX_MAX"):replay.index("static int qdx_pipe_fail(")]
+        watch = mesh.index("// Same recorded-command traversal as ind_scan_collect")   # (the breadcrumbs' own look-ahead: not this test's)
+        mesh = mesh[:watch] + mesh[mesh.index("// Collect unique indirect records", watch):]
         quad = replay[replay.index("static void qdx_convert("):replay.index("\n}", replay.index("int vka_qdx_args(")) + 2]
         run_fixture(r"""
 #include <assert.h>

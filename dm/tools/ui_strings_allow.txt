@@ -147,6 +147,12 @@ ondevice/java/dev/nxnative/android/PackService.java	. The file may be damaged: d
 ondevice/java/dev/nxnative/android/PackService.java	 differs from the app's dm/games/
 ondevice/java/dev/nxnative/android/PackService.java	the dump's shaders are not the ones this app knows for 
 ondevice/java/dev/nxnative/android/PackService.java	 differs). The dump may be incomplete or modified: dump the game again, then Retry
+ondevice/java/dev/nxnative/android/PackService.java	 shaders: the game may start now and builds the ones it asks for; Build all makes the whole set
+ondevice/java/dev/nxnative/android/PackService.java	the scan found 
+ondevice/java/dev/nxnative/android/PackService.java	) is not prepared: 
+ondevice/java/dev/nxnative/android/PackService.java	) is prepared next
+ondevice/java/dev/nxnative/android/PackService.java	 is not prepared: 
+ondevice/java/dev/nxnative/android/PackService.java	tries again, and goes on without what still fails: 
 
 # English source arrays of pickers: the UI shows the R.array.arr_* resources (Tx.arr); the constants stay for the tests, logs and the stored index order
 main/java/dev/nxnative/android/DlssTune.java	Nearest neighbor

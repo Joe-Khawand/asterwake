@@ -29,6 +29,7 @@ static unsigned differs;
 static int buffers, deny, mip_moves;
 static uint64_t vka_done(void) { return done; }
 static unsigned vka_shader_lib_differs(void) { return differs; }
+static void vka_staging_gpu(uint64_t a, uint64_t n) {}
 #define VRED_ONCE(...) ((void)0)
 static int vka_static(size_t size, unsigned align, vka_span *s) {
     if (deny) return 0;

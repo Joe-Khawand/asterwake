@@ -31,7 +31,7 @@ class Wiring(unittest.TestCase):
         program = sh[sh.index('int vka_prog_shaders('):]
         self.assertLess(program.index('program_entry(p, i, md, LY)'), program.index('keys[i] = vka_shlib_key(md)'))
         self.assertIn('layer_request(p, LY, keys, valid)', program)
-        request = sh[sh.index('static void layer_request('):sh.index('static void layer_request_pair(')]
+        request = sh[sh.index('static void layer_request('):].split('\n}\n', 1)[0]
         self.assertIn('if (!(valid & (1u << i))) continue', request)
         self.assertIn('layer_stage(r, root, LY, p, i, kk[i], ctl, size)', request)
         self.assertNotIn('prog_key(', request)
@@ -66,7 +66,7 @@ class Wiring(unittest.TestCase):
         scan, resume = worker.split('new Thread(() -> {', 1)[1].split('ui.post(() -> {', 1)
         self.assertIn('LayerDir.tidy(', scan)
         self.assertIn('ShaderLibs.hostLibrary(', scan)
-        self.assertIn('enabled ? LayerGuard.dropCovered(root, hostLib, id) : 0', scan)
+        self.assertIn('enabled && scan == null ? LayerGuard.dropCovered(root, hostLib, id) : 0', scan)
         self.assertLess(resume.index('isDestroyed()'), resume.index('layerReady = true'))
         self.assertLess(resume.index('layerReady = true'), resume.index('start();'))
         launch = ga.split('private void start()', 1)[1]
