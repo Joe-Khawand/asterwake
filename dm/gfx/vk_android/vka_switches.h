@@ -577,6 +577,7 @@
     X(DM_VK_ZLOG_LINES,          30000, restart, draw, "", 0, "=<n>: the most lines DM_VK_ZLOG writes in a run") \
     X(DM_VK_ZLOG_MIN,            4096, restart, draw, "", 0, "=<px>: the smallest side of a depth pass DM_VK_ZLOG logs") \
     X(DM_VK_ZSHARE,              1, live, tex, "", 0, "0: every image has memory of its own, as before; on, a large image whose content is the GPU's and that...") \
+    X(DM_VK_ZSHARE_BIND_MB,      0.0, live, tex, "", 0, "=<MiB>: images DM_VK_ZSHARE shares take no memory from this much storage on (Turnip): bound to one block of zeros; 0 off") \
     X(DM_VK_ZSHARE_MAX_MB,       -1.0, live, tex, "", 0, "=<MiB>: the largest color image that may share zeroed memory (DM_VK_ZSHARE); 0 no limit; default no limit on...") \
     X(DM_VK_ZSHARE_MB,           4.0, live, tex, "", 0, "=<MiB>: the smallest storage of an image DM_VK_ZSHARE shares; 0 turns it off") \
     X(FD_DEV_FEATURES,           VKS_AT_USE, driver, driver, "", 0, "enable_tp_ubwc_flag_hint=0|1 on an Adreno 740 with Turnip (vka_driver.c ubwc_hint, DM_VK_TU_UBWC_HINT=0 leaves it); a value set already is kept") \

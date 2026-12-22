@@ -258,7 +258,11 @@ VkResult vka_imem_bind_zero(VkImage img, uint32_t type, const VkMemoryRequiremen
     VkResult r;
     if (i < 0) {   // the key's first image: its allocation (callers hold vka_tex.c's table lock, so no other image of the key comes meanwhile)
         VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = anon_hint(), .allocationSize = mr->size, .memoryTypeIndex = type};
-        if ((r = vk.vkAllocateMemory(V.dev, &ai, NULL, &dm))) return r;
+        uint64_t t0 = now_ns();
+        r = vk.vkAllocateMemory(V.dev, &ai, NULL, &dm);
+        atomic_fetch_add_explicit(&g_ded_ns, now_ns() - t0, memory_order_relaxed);
+        if (r) return r;
+        atomic_fetch_add_explicit(&g_ded_n, 1, memory_order_relaxed); atomic_fetch_add_explicit(&g_ded_b, mr->size, memory_order_relaxed);
         if ((r = vk.vkBindImageMemory(V.dev, img, dm, 0))) { vk.vkFreeMemory(V.dev, dm, NULL); return r; }
         pthread_mutex_lock(&g_imu); int k = vkz_add(&Z, key, klen, (uint64_t)(uintptr_t)dm, mr->size); pthread_mutex_unlock(&g_imu);
         if (k < 0) { m->dm = dm; return VK_SUCCESS; }   // no room in the table: the allocation is this image's own (size 0: freed outside the stats)

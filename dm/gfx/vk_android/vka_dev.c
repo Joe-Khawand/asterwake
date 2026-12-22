@@ -167,6 +167,7 @@ static int init_once(void) {
            (unsigned long long)V.props.limits.bufferImageGranularity);
       // Sparse residency images (vka_sparse.c) need it all: binding on the replay's queue, 2D residency, the standard block shape (NVN's 64 KB tiles) and strict non-resident reads
       // (an unbound tile reads 0, as an unmapped NVN page). The features are enabled with every other supported one (vkGetPhysicalDeviceFeatures2 below)
+      V.zero_bind = pf.sparseBinding && pf.sparseResidencyAliased && V.qf < nq && (qp[V.qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT);   // (and compression control, below)
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
       V.sparse_geom = pf.sparseBinding && pf.sparseResidencyBuffer && pf.sparseResidencyAliased &&
                       sp->residencyNonResidentStrict && V.qf < nq && (qp[V.qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT);
@@ -211,6 +212,8 @@ static int init_once(void) {
     if (x_border) dext[ndext++] = VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME;
     int x_slice = has_ext(de, nde, VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME);
     if (x_slice) dext[ndext++] = VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME;
+    int x_compr = has_ext(de, nde, VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME);   // (vka_tex.c img_zero_bound: an image without the driver's compression)
+    if (x_compr) dext[ndext++] = VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME;
     int x_list_restart = 0, x_restart_index = 0;
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
     x_list_restart = has_ext(de, nde, VK_EXT_PRIMITIVE_TOPOLOGY_LIST_RESTART_EXTENSION_NAME);
@@ -369,7 +372,8 @@ static int init_once(void) {
     static VkPhysicalDeviceCustomBorderColorFeaturesEXT fborder = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT};
     static VkPhysicalDeviceImage2DViewOf3DFeaturesEXT fslice = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_2D_VIEW_OF_3D_FEATURES_EXT};
     static VkPhysicalDeviceFragmentShadingRateFeaturesKHR frate = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR};
-    LINK(x_border, fborder) LINK(x_slice, fslice) LINK(x_rate, frate)
+    static VkPhysicalDeviceImageCompressionControlFeaturesEXT fcompr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_COMPRESSION_CONTROL_FEATURES_EXT};
+    LINK(x_border, fborder) LINK(x_slice, fslice) LINK(x_rate, frate) LINK(x_compr, fcompr)
     LINK(x_list_restart, flist) LINK(x_restart_index, fcut)
     LINK(x_pr, fpr)
     LINK(x_provoking, fprov)
@@ -468,6 +472,7 @@ static int init_once(void) {
         vk.vkGetPhysicalDeviceProperties2(V.pd, &p2); V.border_max = pb.maxCustomBorderColorSamplers < INT32_MAX ? (int)pb.maxCustomBorderColorSamplers : INT32_MAX;
     }
     V.slice_views = x_slice && fslice.image2DViewOf3D && fslice.sampler2DViewOf3D;
+    V.zero_bind = V.zero_bind && x_compr && fcompr.imageCompressionControl;
     V.list_restart = x_list_restart && flist.primitiveTopologyListRestart;
     V.patch_restart = x_list_restart && flist.primitiveTopologyPatchListRestart;
     V.set_restart_index = x_restart_index && fcut.primitiveRestartIndex ?

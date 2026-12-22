@@ -125,6 +125,14 @@ static int bind_tile(vks_img *s, uint32_t lv, uint32_t ly, uint32_t tx, uint32_t
     *t = id; s->bound++; return 1;
 }
 
+static int stl_make(void) {   // caller holds g_ks
+    if (g_stl) return 1;
+    VkSemaphoreTypeCreateInfo st = {VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE};
+    VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &st};
+    if (!vk.vkCreateSemaphore(V.dev, &sci, NULL, &g_stl)) return 1;
+    g_stl = VK_NULL_HANDLE; VRED("sparse timeline not made: dense images instead"); return 0;
+}
+
 // The residency of a new sparse image: its tile shape (texels, the format's granularity), the levels bound tile by tile (tiled: NVN's tiled levels that Vulkan tiles too).
 // Levels from tiled to the mip tail and the mip tail are bound now. NULL: the image cannot be one (the caller makes a dense image)
 vks_img *vks_new(VkImage img, uint32_t type, uint32_t w, uint32_t h, uint32_t levels, uint32_t layers, uint32_t tw, uint32_t th, uint32_t tiled) {
@@ -161,13 +169,8 @@ vks_img *vks_new(VkImage img, uint32_t type, uint32_t w, uint32_t h, uint32_t le
     s->slot = calloc((size_t)s->per_layer * layers + 1, sizeof *s->slot);
     s->tail = calloc((size_t)s->ntail * s->tail_each + 1, sizeof *s->tail);
     if (!s->slot || !s->tail) { free(s->slot); free(s->tail); free(s); return NULL; }
-    int ok = 1;
     pthread_mutex_lock(&g_ks);
-    if (!g_stl) {
-        VkSemaphoreTypeCreateInfo st = {VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE};
-        VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &st};
-        if (vk.vkCreateSemaphore(V.dev, &sci, NULL, &g_stl)) { g_stl = VK_NULL_HANDLE; ok = 0; VRED("sparse timeline not made: dense images instead"); }
-    }
+    int ok = stl_make();
     for (uint32_t ly = 0; ly < layers && ok; ly++)   // levels NVN keeps in its mip tail but Vulkan tiles: bound whole
         for (uint32_t lv = s->tiled; lv < s->mtfl && ok; lv++)
             for (uint32_t ty = 0; ty < s->nty[lv] && ok; ty++) for (uint32_t tx = 0; tx < s->ntx[lv] && ok; tx++) ok = bind_tile(s, lv, ly, tx, ty);
@@ -181,6 +184,34 @@ vks_img *vks_new(VkImage img, uint32_t type, uint32_t w, uint32_t h, uint32_t le
     g_nimg++;   // (vks_free counts it out)
     pthread_mutex_unlock(&g_ks);
     if (!ok) { vks_free(s); return NULL; }   // (its pending binds dropped, its slots back)
+    return s;
+}
+
+// An image that reads as zeros without memory of its own (vka_tex.c img_zero_bound): every ZBLOCK of it is bound to the same block of zeros, which stays for the process's life.
+// The bind goes to the queue like a tile's, so the pages are mapped off the calling thread
+#define ZBLOCK (4ull << 20)
+static VkDeviceMemory g_zmem; static uint32_t g_ztype;   // (under g_ks)
+static int zmem_make(uint32_t bits) {   // caller holds g_ks
+    if (g_zmem) return bits >> g_ztype & 1;
+    uint32_t t = vka_mem_type(bits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0); void *p;
+    if (t == UINT32_MAX) return 0;
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = ZBLOCK, .memoryTypeIndex = t}; VkDeviceMemory m = VK_NULL_HANDLE;
+    if (vk.vkAllocateMemory(V.dev, &ai, NULL, &m)) return 0;
+    if (vk.vkMapMemory(V.dev, m, 0, VK_WHOLE_SIZE, 0, &p)) { vk.vkFreeMemory(V.dev, m, NULL); return 0; }
+    memset(p, 0, ZBLOCK); vk.vkUnmapMemory(V.dev, m);
+    g_zmem = m; g_ztype = t; g_bytes += ZBLOCK; return 1;
+}
+vks_img *vks_zero(VkImage img, const VkMemoryRequirements *mr) {
+    vks_img *s = mr->alignment && ZBLOCK % mr->alignment == 0 ? calloc(1, sizeof *s) : NULL;
+    if (!s) return NULL;
+    s->img = img;
+    pthread_mutex_lock(&g_ks);
+    int ok = stl_make() && zmem_make(mr->memoryTypeBits);
+    for (VkDeviceSize at = 0; at < mr->size && ok; at += ZBLOCK)
+        if ((ok = push_opaque(s, at, mr->size - at < ZBLOCK ? mr->size - at : ZBLOCK, 0))) g_po[g_npo - 1].b.memory = g_zmem;
+    g_nimg++;   // (vks_free counts it out)
+    pthread_mutex_unlock(&g_ks);
+    if (!ok) { vks_free(s); return NULL; }
     return s;
 }
 
@@ -289,7 +320,9 @@ void vks_queue_locked(uint32_t *nw, VkSemaphore *ws, uint64_t *wv, VkPipelineSta
         } else VRED_ONCE("sparse bind batch not built (no memory): the binds wait for the next submission");
         free(ii); free(oi); free(ib); free(ob);
     }
-    if (g_sval) { ws[*nw] = g_stl; wv[*nw] = g_sval; wst[*nw] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT; (*nw)++; }
+    static uint64_t done;   // (a batch seen done needs no wait any more)
+    if (done < g_sval && stl_now() >= g_sval) done = g_sval;
+    if (done < g_sval) { ws[*nw] = g_stl; wv[*nw] = g_sval; wst[*nw] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT; (*nw)++; }
     pthread_mutex_unlock(&g_ks);
 }
 

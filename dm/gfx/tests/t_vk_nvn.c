@@ -405,6 +405,35 @@ static void g_clears(void) {
     T(out(12 * K)[2 * 64 + 9] == 0xFF0000FF && !out(12 * K)[64 + 9] && !out(12 * K)[3 * 64 + 9], "ClearTexture of one layer of one level: %#x", out(12 * K)[2 * 64 + 9]); T(out(16 * K)[63] == 0x12345678, "ClearBuffer: %#x", out(16 * K)[63]);
     free(s); free(e); free(a); free(b);
 }
+// Large textures nothing has written: they read zeros, from one small block where the driver can (vks_zero). A driver without sparse binding gets a stand-in for it here, which
+// checks that the binds cover the image with one piece of memory and gives it real zeros. The first write gives a texture memory of its own; the other one still reads zeros
+static struct { PFN_vkCreateImage make; int n, bound, bad; } Z0;
+static VKAPI_ATTR VkResult VKAPI_CALL z_make(VkDevice d, const VkImageCreateInfo *ci, const VkAllocationCallbacks *a, VkImage *o) {
+    VkImageCreateInfo c = *ci; int sp = (c.flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) != 0; c.flags &= ~(VkImageCreateFlags)(VK_IMAGE_CREATE_SPARSE_BINDING_BIT | VK_IMAGE_CREATE_SPARSE_ALIASED_BIT);
+    VkResult r = Z0.make(d, &c, a, o); if (r || !sp) return r;
+    VkMemoryRequirements mr; vk.vkGetImageMemoryRequirements(d, *o, &mr); VkDeviceMemory dm; void *p;   // (bound at once: this driver looks up an image's memory when a view of it is written, before the bind)
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, 0)};
+    CHECK(!vk.vkAllocateMemory(d, &ai, NULL, &dm) && !vk.vkMapMemory(d, dm, 0, VK_WHOLE_SIZE, 0, &p)); memset(p, 0, mr.size); vk.vkUnmapMemory(d, dm); CHECK(!vk.vkBindImageMemory(d, *o, dm, 0)); Z0.n++; return VK_SUCCESS;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL z_bind(VkQueue q, uint32_t n, const VkBindSparseInfo *bi, VkFence f) {
+    for (uint32_t i = 0; i < bi->imageOpaqueBindCount; i++) { const VkSparseImageOpaqueMemoryBindInfo *b = &bi->pImageOpaqueBinds[i]; VkMemoryRequirements mr; vk.vkGetImageMemoryRequirements(V.dev, b->image, &mr);
+        VkDeviceSize at = 0; for (uint32_t k = 0; k < b->bindCount; k++) { const VkSparseMemoryBind *m = &b->pBinds[k]; Z0.bad += m->resourceOffset != at || !m->memory || m->memory != b->pBinds[0].memory || m->memoryOffset; at += m->size; } Z0.bad += at != mr.size; Z0.bound++; }
+    VkPipelineStageFlags st = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT; VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = bi->pNext, .waitSemaphoreCount = bi->waitSemaphoreCount, .pWaitSemaphores = bi->pWaitSemaphores, .pWaitDstStageMask = &st,
+        .signalSemaphoreCount = bi->signalSemaphoreCount, .pSignalSemaphores = bi->pSignalSemaphores}; return vk.vkQueueSubmit(q, n, &si, f);
+}
+static void g_zeros(void) {
+    int own = V.zero_bind && V.driver_id == VK_DRIVER_ID_MESA_TURNIP, id = (int)V.driver_id; Z0.make = vk.vkCreateImage; PFN_vkQueueBindSparse qb = vk.vkQueueBindSparse; VkDeviceSize lim = V.props.limits.sparseAddressSpaceSize;
+    printf("ZEROS bound by %s\n", own ? "the driver" : "a stand-in");
+    if (!own) { vk.vkCreateImage = z_make; vk.vkQueueBindSparse = z_bind; V.zero_bind = 1; V.driver_id = VK_DRIVER_ID_MESA_TURNIP; V.props.limits.sparseAddressSpaceSize = 64ull << 30; }
+    enum { BIG = 3072 }; NVNtexture *t[2]; for (int i = 0; i < 2; i++) t[i] = TEX(NVN_FORMAT_R8, .w = BIG, .h = BIG, .levels = 3, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE); uint64_t before = vka_imem_zbytes(); char s[256];
+    memset(out(0), 0xEE, 8 * K); begin(); for (int i = 0; i < 2; i++) fetch(S_CSF, handle(t[i], NULL, nearest()), 0, 0, W, (size_t)i * 4 * K); submit();
+    T(px(0, 5, 5)[0] == 0 && px(4 * K, 5, 5)[0] == 0, "large textures nothing wrote read %g and %g, expected 0", px(0, 5, 5)[0], px(4 * K, 5, 5)[0]); vks_stats(s, sizeof s); T(strstr(s, "sparse images: 2,") && vka_imem_zbytes() == before, "both are bound to the block of zeros: %s", s);
+    if (!own) T(Z0.n == 2 && Z0.bound == 2 && !Z0.bad, "%d images made for it, %d bound, %d wrong binds", Z0.n, Z0.bound, Z0.bad);
+    NVNcopyRegion part = {2, 2, 0, 8, 8, 1}; begin(); P(nvnCommandBufferClearTexture)(&cmd, t[0], NULL, &part, (float[4]){0.5f, 0, 0, 0}, 15); barrier(); for (int i = 0; i < 2; i++) fetch(S_CSF, handle(t[i], NULL, nearest()), 0, 0, W, (size_t)i * 4 * K); submit();
+    T(near(px(0, 5, 5)[0], 0.5f, 3e-3f) && px(0, 12, 12)[0] == 0 && px(4 * K, 5, 5)[0] == 0, "after a write into one: %g in it, %g beside it, %g in the other", px(0, 5, 5)[0], px(0, 12, 12)[0], px(4 * K, 5, 5)[0]);
+    for (int i = 0; i < 4; i++) { begin(); submit(); usleep(20000); } vks_stats(s, sizeof s); T(strstr(s, "sparse images: 1,") != NULL, "the written one left the block: %s", s);
+    if (!own) { vk.vkCreateImage = Z0.make; vk.vkQueueBindSparse = qb; V.zero_bind = 0; V.driver_id = id; V.props.limits.sparseAddressSpaceSize = lim; } for (int i = 0; i < 2; i++) free(t[i]);
+}
 static void g_views(void) {
     // One call that binds 40 textures
     { NVNtexture *t = TEX(NVN_FORMAT_RGBA8); for (int i = 0; i < W * H; i++) ((uint32_t *)(base + O_BUF))[i] = 0x336699CC; begin(); from_buf(t, NULL, 0, 0, 0, W, H, 1, 0); barrier(); uint64_t h = handle(t, NULL, nearest()), hs[40]; for (int i = 0; i < 40; i++) hs[i] = h;
@@ -708,6 +737,7 @@ static int prepare(const char *path, int pairs, int workers, const char *list) {
 
 int main(int argc, char **argv) {
     if ((argc == 5 || argc == 6) && !strcmp(argv[1], "prepare")) { setenv("DM_VK_PSO_ASYNC", "2", 1); return prepare(argv[2], atoi(argv[3]), atoi(argv[4]), argv[5]); }
+    setenv("DM_VK_ZSHARE_BIND_MB", "4", 0);
     setenv("DM_VK_CLIP_CONTROL", "1", 0);   // (every other group uses the depth range 0 to 1, where it changes nothing)
     if (argc == 2 && (!strcmp(argv[1], "joins") || !strcmp(argv[1], "parts"))) setenv("DM_VK_PSO_ASYNC", "2", 1);   // (read once: the group runs alone)
     if (argc == 2 && !strcmp(argv[1], "parts")) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
@@ -715,7 +745,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"parts", g_parts}, {"joins", g_joins}};
+        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"parts", g_parts}, {"joins", g_joins}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_parts; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
