@@ -661,7 +661,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
             continue;
         }
         if (ops[i].kind == 2 && ops[i].v) {   // a segment timestamp: the completion time less the GPU time from this report to the last
-            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); uint64_t tk = nvn_timestamp_from_ns(seg_time(g, back, ts_floor)), tt = ops[i].type;
+            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); int pct = VKA_ENV("DM_VK_TS_PCT", 100); if (pct >= 0 && pct < 100) back = back * (uint64_t)pct / 100; uint64_t tk = nvn_timestamp_from_ns(seg_time(g, back, ts_floor)), tt = ops[i].type;
             uint64_t rec[2] = {DM_GAME_RENDER_COND ? 0 : tk, tk}; (void)tt;
             rc_store(&ops[i], rec); continue;
         }
