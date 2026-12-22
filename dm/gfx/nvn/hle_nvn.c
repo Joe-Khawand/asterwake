@@ -3158,10 +3158,10 @@ static const char *const g_nops[] = {
     "nvnCommandBufferInsertDebugMarkerStatic",
     "nvnCommandBufferSetGraphicsWorkloadPriority",
 #endif
+#ifndef __ANDROID__
     "nvnCommandBufferBindShadingRateImage",
     "nvnCommandBufferSetShadingRatePaletteMode",
     "nvnCommandBufferShadingRateImagePalette",
-#ifndef __ANDROID__
     "nvnWindowFinalize",
 #endif
 };
@@ -6075,6 +6075,17 @@ NVN(nvnCommandBufferSetConservativeRasterDilate, void, NVNcommandBuffer *c, floa
 NVN_NOPROTO(nvnCommandBufferSetConservativeRasterMode, void, NVNcommandBuffer *c, uint32_t mode, uint32_t precision) {
     uint32_t policy = ((precision & 15) << 2) | (mode == 0 ? 0 : mode == 2 ? 2 : 1);
     bind_state(c, BIND_CONS_MODE, &policy, sizeof policy);
+}
+// Coarse shading (nvn_obj.h shading_st): no palette turns it off for the viewport
+NVN_NOPROTO(nvnCommandBufferShadingRateImagePalette, void, NVNcommandBuffer *c, int view, int n, const uint32_t *entry) {
+    if ((unsigned)view > 15 || (entry && (unsigned)n > 16)) { ONCE_LOG("[RED] ShadingRateImagePalette viewport %d, %d entries: ignored", view, n); return; }
+    p_rate_palette p = {(uint32_t)view, entry != NULL, {0x55555555, 0x55555555}};
+    if (entry) for (int i = 0; i < n; i++) p.rate[i >> 3] = (p.rate[i >> 3] & ~(15u << 4 * (i & 7))) | (entry[i] & 15) << 4 * (i & 7);
+    bind_state(c, BIND_RATE_PALETTE, &p, sizeof p);
+}
+NVN_NOPROTO(nvnCommandBufferSetShadingRatePaletteMode, void, NVNcommandBuffer *c, uint32_t mode) { bind_state(c, BIND_RATE_MODE, &mode, sizeof mode); }
+NVN_NOPROTO(nvnCommandBufferBindShadingRateImage, void, NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v) {
+    (void)v; uint32_t on = t != NULL; bind_state(c, BIND_RATE_IMAGE, &on, sizeof on);
 }
 NVN_NOPROTO(nvnCommandBufferSetRepresentativeFragmentTest, void, NVNcommandBuffer *c, uint32_t enable) {
     uint32_t on = (enable & 255) != 0;

@@ -1117,6 +1117,12 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 - **Check:** `transform feedback: first indexed capture recorded` marks the first recorded gather. An unreadable index buffer, a pending GPU write to its range, an index above the device limit, or a reservation over 64 MiB gives a reason in the capture skip line. `make -C dm/host/tests t_android_tf_index` checks the index and capacity arithmetic.
 - **Found on:** Metroid Prime 4: Beyond (Switch 2 Edition, `010019A01E2F2000`). The AYN Thor log reports the skip for vertex shader `cd4abc9c9702362d`. The soldiers and arm cannon still need a visual check with indexed capture enabled.
 
+### Transform feedback of draws that also rasterize on Android
+
+- **Symptom:** (Android) the log says `the draw is drawn without capture`; what later draws read from the feedback buffer is stale (a character covered by a solid box while it moves).
+- **Cause:** the capture entry was taken only under `SetRasterizerDiscard`. [Donkey Kong Country: Tropical Freeze](../../dm/games/0100C1F0051B6000/README.md) captures its fur positions with the rasterizer on.
+- **Fix:** such a draw is made twice (`vka_draw.c` `vka_draw`): captured with the rasterizer off, then drawn without capture. A capture that cannot be made leaves the draw itself in place. Checked by `t_vk_nvn` (group `capture`); no phone run yet.
+
 ### Geometry transform feedback on Android
 
 - **Symptom:** (Android) skinned or culled models are black with the correct shape. The capture skip line says `geometry shader … bound (flags …, not a passthrough)`.
@@ -1445,6 +1451,8 @@ Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it
 - Alpha of buffer textures of formats without alpha (`RGBX8` and the like): the stored fourth value is read.
 - Counters other than samples passed and timestamps: their reports read 0.
 - `ClearTexture` of a depth texture.
+- A Switch 2 game's coarse shading by an image or by the shader's palette number: every pixel is shaded, so the picture is right and the GPU does more work. A palette with no image bound is drawn at entry 0's rate
+  on Turnip (`DM_VK_SHADING_RATE`, `vka_draw.c` `set_coarse`; no phone run yet).
 
 ### Dual-source blending from output location 1
 

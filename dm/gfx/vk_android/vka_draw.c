@@ -105,7 +105,7 @@ static int draws_on(void) {
 // ---------- State ----------
 void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults (nvn_mtl.m state_reset)
     memset(d, 0, sizeof *d); d->inited = 1; d->line_width = 1.0f;
-    d->ms.enable = 1; d->sample_mask = 0xffff;
+    d->ms.enable = 1; d->sample_mask = 0xffff; d->shading.mode = 1;
     for (int i = 0; i < 8; i++) d->blend[i] = (blend_st){i, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_EQUATION_ADD, NVN_BLEND_EQUATION_ADD};
     d->color = (color_st){0, NVN_LOGIC_OP_COPY, NVN_ALPHA_FUNC_ALWAYS}; d->chmask.mask = 0xffffffffu;
     d->poly = (poly_st){NVN_FACE_NONE, NVN_FRONT_FACE_CCW, NVN_POLYGON_MODE_FILL, 0};
@@ -278,6 +278,9 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
             break;
         }
         case 9: memcpy(&d->sample_mask, b->bytes, sizeof d->sample_mask); break;
+        case BIND_RATE_PALETTE: { p_rate_palette p; memcpy(&p, b->bytes, sizeof p); if (!p.view) d->shading.pal = p; break; }
+        case BIND_RATE_MODE: memcpy(&d->shading.mode, b->bytes, sizeof d->shading.mode); break;
+        case BIND_RATE_IMAGE: memcpy(&d->shading.image, b->bytes, sizeof d->shading.image); break;
         case 8: {
             p_exclusive box; memcpy(&box, b->bytes, sizeof box);
             if (box.slot == 16) d->exclusive_on = box.x;
@@ -3843,7 +3846,7 @@ static void index_release(uint32_t **p) {
 // The dynamic state the command buffer holds: each draw sets only what changed (the draw path set some 25 states a draw). Valid from the first draw of a submission until
 // something else binds a graphics pipeline with static state (the masked stencil clear: vka_dyn_invalidate) or the submission ends; every graphics pipeline of the draws has
 // the same dynamic states (vka_pso.c), so binding one keeps them, except a mesh pipeline, which has no topology or primitive restart (vka_draw resets DY.topo / DY.pr after one)
-static struct { int valid; VkPipeline pipe; VkViewport vp; VkRect2D sc; uint32_t mask_state, cull, ff, topo, dt, dw, dc, dbt, stt, dbe, rd, pr, sop[8], smask[6]; float db[3], bc[4], dbb[2], line_width; } DY;
+static struct { int valid; VkPipeline pipe; VkViewport vp; VkRect2D sc; uint32_t mask_state, cull, ff, topo, dt, dw, dc, dbt, stt, dbe, rd, pr, sop[8], smask[6]; float db[3], bc[4], dbb[2], line_width; uint32_t coarse; } DY;
 static inline void draw_bind_pipeline(VkPipeline p, const vka_dstate *d) {
     vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     DY.pipe = p;
@@ -3851,6 +3854,11 @@ static inline void draw_bind_pipeline(VkPipeline p, const vka_dstate *d) {
     // Changed widths and a fresh command buffer get their normal dynamic setter below.
     if (d->line_width != 1.0f && DY.valid && g_dyn_filter && DY.line_width == d->line_width)
         vk.vkCmdSetLineWidth(g_cb, d->line_width);
+}
+static void set_coarse(unsigned c) {
+    VkExtent2D e = {1u << (c & 15), 1u << (c >> 4)};
+    const VkFragmentShadingRateCombinerOpKHR keep[2] = {VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR, VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR};
+    vk.vkCmdSetFragmentShadingRateKHR(g_cb, &e, keep);
 }
 #define DY_SET(f, val, call) do { if (!DY.valid || !g_dyn_filter || memcmp(&DY.f, &(val), sizeof DY.f)) { memcpy(&DY.f, &(val), sizeof DY.f); call; } } while (0)
 #define DY_SET1(f, val, call) do { uint32_t v_ = (val); if (!DY.valid || !g_dyn_filter || DY.f != v_) { DY.f = v_; call; } } while (0)
@@ -4375,6 +4383,13 @@ static int ind_peek(vka_shader *const *sh, uint64_t ind, uint64_t mdi, uint32_t 
     return big && mode == 2;
 }
 void vka_draw(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const p_draw *dw, const p_draw_idx *di) {
+    if (d->tf_on && !d->rast_discard && !(dw && dw->prim == NVN_PRIM_MESH) && vka_tf_enabled()) {   // captured without rasterizing (vka_tf.c), then drawn
+        // ponytail: a vertex shader that writes memory runs twice; its atomics count twice
+        d->rast_discard = 1; d->bind_gen++; vka_draw(d, rt, has_rt, sc, has_sc, dw, di);
+        d->rast_discard = d->tf_on = 0; d->bind_gen++; vka_draw(d, rt, has_rt, sc, has_sc, dw, di);
+        d->tf_on = 1; d->bind_gen++;
+        return;
+    }
     static int tick;
     if (!g_prof_all && (g_prof_every <= 0 || ++tick < g_prof_every)) { draw_body(d, rt, has_rt, sc, has_sc, dw, di); return; }
     tick = 0; g_prof = 1; g_pt_ph = -1;
@@ -4448,7 +4463,7 @@ typedef struct {
     uint64_t accel[32];
     vka_range ubo[16], ssbo[16]; uint64_t tex[VKA_NTEX], samp[128], img[32], s_ssbo, s_tex;   // its pixel stage's bindings and their stamps
     int tex_base, samp_base;
-    ds_st ds; uint32_t st_vmask[2], st_wmask[2], st_ref[2]; poly_st poly; p_poly_offset po; int depth_clamp; vka_raster_state raster; uint32_t exclusive_on; p_exclusive exclusive; p_depth_bounds dbnd; color_st color; float alpha_ref, line_width; ms_st ms; uint32_t sample_mask;
+    ds_st ds; uint32_t st_vmask[2], st_wmask[2], st_ref[2]; poly_st poly; p_poly_offset po; int depth_clamp; vka_raster_state raster; uint32_t exclusive_on; p_exclusive exclusive; p_depth_bounds dbnd; color_st color; float alpha_ref, line_width; ms_st ms; uint32_t sample_mask; shading_st shading;
 } prepass_snap;
 static prepass_snap g_pps[32]; static uint64_t g_pps_seq;   // the prepass draws last seen, by pair and indirect record
 static vka_shader *g_fs_sub;   // set while prepass_draw draws: the pixel shader in place of the bound one, and no mesh_cut
@@ -4468,7 +4483,7 @@ static void prepass_note(const vka_dstate *d, int i, uint64_t ind, vka_shader *f
     memcpy(s->samp, d->b.samp[1], sizeof s->samp); memcpy(s->img, d->b.img[1], sizeof s->img); s->s_ssbo = d->s_ssbo[1]; s->s_tex = d->s_tex[1];
     s->ds = d->ds; memcpy(s->st_vmask, d->st_vmask, sizeof s->st_vmask); memcpy(s->st_wmask, d->st_wmask, sizeof s->st_wmask); memcpy(s->st_ref, d->st_ref, sizeof s->st_ref);
     s->poly = d->poly; s->po = d->po; s->depth_clamp = d->depth_clamp; s->raster = d->raster;
-    s->exclusive_on = d->exclusive_on; s->exclusive = d->exclusive[0]; s->dbnd = d->dbnd; s->color = d->color; s->alpha_ref = d->alpha_ref; s->line_width = d->line_width; s->ms = d->ms; s->sample_mask = d->sample_mask;
+    s->exclusive_on = d->exclusive_on; s->exclusive = d->exclusive[0]; s->dbnd = d->dbnd; s->color = d->color; s->alpha_ref = d->alpha_ref; s->line_width = d->line_width; s->ms = d->ms; s->sample_mask = d->sample_mask; s->shading = d->shading;
 }
 // The prepass draw of pair i a colour draw takes its depth from: the one of its own indirect record (the game draws both passes of a batch from one record), else the
 // pair's latest; from this frame or the one before. NULL: none
@@ -4570,7 +4585,7 @@ static int prepass_draw(const vka_dstate *d, const p_set_rt *rt, int has_rt, con
     memcpy(d2.b.samp[1], s->samp, sizeof s->samp); memcpy(d2.b.img[1], s->img, sizeof s->img); d2.s_ssbo[1] = s->s_ssbo; d2.s_tex[1] = s->s_tex;
     d2.ds = s->ds; memcpy(d2.st_vmask, s->st_vmask, sizeof d2.st_vmask); memcpy(d2.st_wmask, s->st_wmask, sizeof d2.st_wmask); memcpy(d2.st_ref, s->st_ref, sizeof d2.st_ref);
     d2.poly = s->poly; d2.po = s->po; d2.depth_clamp = s->depth_clamp; d2.raster = s->raster;
-    d2.exclusive_on = s->exclusive_on; d2.exclusive[0] = s->exclusive; d2.dbnd = s->dbnd; d2.color = s->color; d2.alpha_ref = s->alpha_ref; d2.line_width = s->line_width; d2.ms = s->ms; d2.sample_mask = s->sample_mask;
+    d2.exclusive_on = s->exclusive_on; d2.exclusive[0] = s->exclusive; d2.dbnd = s->dbnd; d2.color = s->color; d2.alpha_ref = s->alpha_ref; d2.line_width = s->line_width; d2.ms = s->ms; d2.sample_mask = s->sample_mask; d2.shading = s->shading;
     d2.chmask.mask = 0;
     static _Atomic int logged; if (atomic_fetch_add(&logged, 1) < 4)
         VLOGQ(shader, "mesh_prepass_cut: the depth of prepass %016llx drawn with colour mesh %016llx and pixel shader %016llx (inputs moved), then the colour pass as asked",
@@ -4966,8 +4981,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             capture = vka_tf_descriptors(g_w.w, g_w.bi);
             memset(g_w.ad, 0, capture * sizeof *g_w.ad);
         } else {
-            if (d->rast_discard && d->tf_on) SKIP("transform feedback is not on Vulkan yet (F_TF): the draw is skipped");
-            if (d->tf_on) VRED_ONCE("transform feedback is not on Vulkan yet: the draw is drawn without capture");
+            if (d->rast_discard && d->tf_on) SKIP("transform feedback is off or not on this device: the draw is skipped");
+            if (d->tf_on) VRED_ONCE("transform feedback is off or not on this device: the draw is drawn without capture");
         }
     }
     // DM_VK_DRAW_SKIP_KEY=<pixel shader key>,... (diagnostic): the draws of those pixel shaders are not drawn (their pass still opens and clears), to see a pass's share of the picture
@@ -5421,6 +5436,12 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     DY_SET1(rd, (uint32_t)(d->rast_discard != 0 || xrd || culled || (last_vp->multi_vp != 1 && (!scr.extent.width || !scr.extent.height))), vk.vkCmdSetRasterizerDiscardEnable(g_cb, DY.rd));
     DY_SET(bc, d->blend_color, vk.vkCmdSetBlendConstants(g_cb, d->blend_color));
     DY_SET(line_width, d->line_width, vk.vkCmdSetLineWidth(g_cb, d->line_width));
+    if (V.shading_rate) {
+        unsigned c = d->vp_many ? 0 : nvn_coarse_rate(&d->shading);   // (one rate for the whole draw, and each viewport has its own palette)
+        if (c) { static _Atomic int told; if (!atomic_exchange(&told, 1)) VLOGQ(draw, "coarse shading: first draw with one pixel shader run per %ux%u pixels", 1u << (c & 15), 1u << (c >> 4)); }
+        else if (d->shading.pal.on && (d->shading.image || d->shading.mode != 1)) VRED_ONCE("coarse shading by an image or by the shader's palette: every pixel is shaded");
+        DY_SET1(coarse, c, set_coarse(c));
+    }
     int restart = cuts;
     int indexed_capture = capture && di;   // restart in a capture list was resolved during preparation
     if (indexed_capture || compact_list) restart = 0;

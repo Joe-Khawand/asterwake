@@ -245,6 +245,10 @@ static int init_once(void) {
     if (x_cons) pp0.pNext = &pc;
     vk.vkGetPhysicalDeviceProperties2(V.pd, &pp0);
     if (x_cons) dext[ndext++] = VK_EXT_CONSERVATIVE_RASTERIZATION_EXTENSION_NAME;
+    // Only NVN2 has coarse shading: other games' pipelines stay as they were. Turnip's compiled shaders do not depend on the added dynamic state, so saved ones stay valid;
+    // on other drivers that and the gain are unmeasured
+    int x_rate = vka_nvn2() && VKA_ENV("DM_VK_SHADING_RATE", pdr0.driverID == VK_DRIVER_ID_MESA_TURNIP) && has_ext(de, nde, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
+    if (x_rate) dext[ndext++] = VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME;
     V.conservative = x_cons;
     V.cons_under = pc.primitiveUnderestimation;
     V.cons_lines = pc.conservativePointAndLineRasterization;
@@ -362,7 +366,8 @@ static int init_once(void) {
     static VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT fcut = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_RESTART_INDEX_FEATURES_EXT};
     static VkPhysicalDeviceCustomBorderColorFeaturesEXT fborder = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT};
     static VkPhysicalDeviceImage2DViewOf3DFeaturesEXT fslice = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_2D_VIEW_OF_3D_FEATURES_EXT};
-    LINK(x_border, fborder) LINK(x_slice, fslice)
+    static VkPhysicalDeviceFragmentShadingRateFeaturesKHR frate = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR};
+    LINK(x_border, fborder) LINK(x_slice, fslice) LINK(x_rate, frate)
     LINK(x_list_restart, flist) LINK(x_restart_index, fcut)
     LINK(x_pr, fpr)
     LINK(x_provoking, fprov)
@@ -388,6 +393,7 @@ static int init_once(void) {
                                                                        .pNext = fmask.pNext, .extendedDynamicState3SampleMask = VK_TRUE};
         } else f13.pNext = fmask.pNext;
     }
+    V.shading_rate = x_rate && frate.pipelineFragmentShadingRate; frate.primitiveFragmentShadingRate = frate.attachmentFragmentShadingRate = VK_FALSE;
     V.representative = x_rep && frep.representativeFragmentTest;
     if (V.representative) dext[ndext++] = VK_NV_REPRESENTATIVE_FRAGMENT_TEST_EXTENSION_NAME;
     else if (x_rep) {
@@ -461,6 +467,7 @@ static int init_once(void) {
     V.set_restart_index = x_restart_index && fcut.primitiveRestartIndex ?
         (PFN_vkCmdSetPrimitiveRestartIndexEXT)vk.vkGetDeviceProcAddr(V.dev, "vkCmdSetPrimitiveRestartIndexEXT") : NULL;
     V.sample_mask_dyn = x_mask && fmask.extendedDynamicState3SampleMask && vk.vkCmdSetSampleMaskEXT;
+    V.shading_rate = V.shading_rate && vk.vkCmdSetFragmentShadingRateKHR;
     V.discard_rect = x_discard && pdiscard.maxDiscardRectangles && vk.vkCmdSetDiscardRectangleEXT;
 #undef D
     void vka_hostmem_install(void); vka_hostmem_install();   // the live objects counted (vka_hostmem.c): first, so the wrappers below call through it

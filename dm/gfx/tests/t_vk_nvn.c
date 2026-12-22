@@ -8,6 +8,7 @@
 #include "dmsh_chain.h"
 #include "dmsh_chain_vk.h"
 #include "dm.h"
+#include "vka_tf.h"
 #include "t_vk_nvn_spv.h"
 #include "vka_pwlist.h"
 #include <fcntl.h>
@@ -90,7 +91,7 @@ static NVNprogram *program(int vs, int fs, int cs) {   // made once per combinat
 
 // ---------- NVN objects and recording ----------
 static void setup(void) {
-    CHECK(vka_init());
+    vka_set_nvn2(1); CHECK(vka_init()); vka_set_nvn2(0);   // the device as a Switch 2 game gets it (coarse shading)
     for (int i = 0; i < NVN_NFUNC; i++) if (!strcmp(nvn_names[i], "nvnDeviceGetProcAddress")) gpa = (PFNNVNDEVICEGETPROCADDRESSPROC)nvn_thunk_fast[i];
     CHECK(gpa); NVNdeviceBuilder db = {0}; P(nvnDeviceBuilderSetDefaults)(&db); CHECK(P(nvnDeviceInitialize)(&dev, &db));
     P(nvnDeviceSetWindowOriginMode)(&dev, NVN_WINDOW_ORIGIN_MODE_UPPER_LEFT); P(nvnDeviceSetDepthMode)(&dev, NVN_DEPTH_MODE_NEAR_IS_ZERO);
@@ -417,6 +418,14 @@ static void g_views(void) {
     // A view of another format, a layer range and a level of an array texture
     { NVNtexture *t = TEX(NVN_FORMAT_RGBA8, NVN_TEXTURE_TARGET_2D_ARRAY, .d = 4, .levels = 2); fill(16 * K); begin(); NVNtextureView l1; P(nvnTextureViewSetDefaults)(&l1); P(nvnTextureViewSetLevels)(&l1, 1, 1); from_buf(t, &l1, 0, 0, 0, 8, 8, 4, 0); barrier(); NVNtextureView v; P(nvnTextureViewSetDefaults)(&v); P(nvnTextureViewSetLevels)(&v, 1, 1); P(nvnTextureViewSetLayers)(&v, 2, 1); P(nvnTextureViewSetTarget)(&v, NVN_TEXTURE_TARGET_2D); P(nvnTextureViewSetFormat)(&v, NVN_FORMAT_R32UI); fetch(S_CSU, handle(t, &v, nearest()), 0, 0, W, 0); submit();
       T(out(0)[4 * (W * 3 + 2)] == ((uint32_t *)(base + O_BUF))[2 * 64 + 8 * 3 + 2], "a 2D R32UI view of level 1, layer 2 of an RGBA8 array: %#x, expected %#x", out(0)[4 * (W * 3 + 2)], ((uint32_t *)(base + O_BUF))[2 * 64 + 8 * 3 + 2]); free(t); }
+    // Three large textures used in their own format, then viewed in another: each image is remade for the view, and the old one's memory goes back once the GPU is done with it
+    { enum { BIG = 1536 }; NVNtexture *t[3]; uint64_t had, now, free_; for (int i = 0; i < W * H; i++) ((uint32_t *)(base + O_BUF))[i] = 0x336699CC + (uint32_t)i;   // (free_: the blocks' room and the memory kept for the next image)
+      begin(); for (int i = 0; i < 3; i++) { t[i] = TEX(NVN_FORMAT_RGBA8, .w = BIG, .h = BIG); from_buf(t[i], NULL, 0, 0, 0, W, H, 1, 0); } barrier(); for (int i = 0; i < 3; i++) fetch(S_CSF, handle(t[i], NULL, nearest()), 0, 0, W, 0); submit(); had = vka_imem_cache_bytes(&free_); had -= free_;
+      NVNtextureView v; P(nvnTextureViewSetDefaults)(&v); P(nvnTextureViewSetFormat)(&v, NVN_FORMAT_R32UI); begin(); for (int i = 0; i < 3; i++) fetch(S_CSU, handle(t[i], &v, nearest()), 0, 0, W, (size_t)i * 4 * K); submit();
+      for (int i = 0; i < 3; i++) T(out((size_t)i * 4 * K)[4 * (W * 3 + 2)] == 0x336699CC + W * 3 + 2, "a %d x %d RGBA8 texture viewed as R32UI after use: %#x", BIG, BIG, out((size_t)i * 4 * K)[4 * (W * 3 + 2)]);
+      begin(); fetch(S_CSU, handle(t[0], &v, nearest()), 0, 0, W, 0); submit();   // (an old image goes with the submission after the last that could name it)
+      for (int i = 0; (now = vka_imem_cache_bytes(&free_), now -= free_) > had && i < 100; i++) usleep(10000);
+      T(now <= had, "3 textures remade for another view format: the images hold %.1f MB, %.1f MB before: the old ones stay", now / 1e6, had / 1e6); for (int i = 0; i < 3; i++) free(t[i]); }
     // Stencil and depth of a packed texture, stencil read by integer and float shaders
     for (int k = 0; k < 2; k++) { NVNtexture *z = TEX(k ? NVN_FORMAT_DEPTH32F_STENCIL8 : NVN_FORMAT_DEPTH24_STENCIL8, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE), *c = rt32(); begin(); states(); target(c, z); P(nvnCommandBufferClearDepthStencil)(&cmd, 0.375f, 1, 0x5A, 255); barrier(); NVNtextureView v; P(nvnTextureViewSetDefaults)(&v); P(nvnTextureViewSetDepthStencilMode)(&v, NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL);
         fetch(S_CSU, handle(z, &v, nearest()), 0, 0, W, 0); fetch(S_CSF, handle(z, NULL, nearest()), 0, 0, W, 4 * K); submit(); T(out(0)[4 * (W * 5 + 5)] == 0x5A, "stencil of format %d sampled by an integer shader: %#x, expected 0x5a", k ? 0x36 : 0x35, out(0)[4 * (W * 5 + 5)]); T(near(px(4 * K, 5, 5)[0], 0.375f, 1e-5f), "depth of format %d sampled: %g", k ? 0x36 : 0x35, px(4 * K, 5, 5)[0]); free(z); free(c); }
@@ -452,6 +461,34 @@ static void g_drawtexture(void) {
 static void g_counters(void) {
     NVNtexture *t = rt32(); uint64_t *r = (uint64_t *)out(512 * K); memset(r, 0xEE, 256); begin(); states(); target(t, NULL); P(nvnCommandBufferResetCounter)(&cmd, NVN_COUNTER_TYPE_SAMPLES_PASSED); for (int i = 2; i <= 13; i++) P(nvnCommandBufferResetCounter)(&cmd, i); quad(S_VS, S_FSF, (float[4]){1, 1, 1, 1}, 16, 0.5f); for (int i = 0; i <= 13; i++) P(nvnCommandBufferReportCounter)(&cmd, i, (uintptr_t)(r + 2 * i)); submit();
     static const int want[14] = {-1, W * H, 4, 2, -2, 0, 0, 0, W * H, 0, 0, 2, 2, 2}; for (int i = 1; i <= 13; i++) T(want[i] == -2 ? r[2 * i] >= 4 && r[2 * i] <= 6 : r[2 * i] == (uint64_t)want[i], "%s %d after a full-target strip: %llu, expected %d", i == 1 ? "samples passed, counter" : "counter type", i, (unsigned long long)r[2 * i], want[i]); T(r[0] && r[0] != 0xEEEEEEEEEEEEEEEE, "timestamp counter: %llx", (unsigned long long)r[0]); free(t);
+}
+static void g_capture(void) {   // transform feedback of a triangle's two output words a vertex, with the rasterizer off and on
+    if (!vka_tf_enabled()) { g_limits++; printf("LIMIT transform feedback: not on this driver\n"); return; }
+    static uint8_t ctl[0x880]; memcpy(ctl, (uint32_t[2]){0x98761234, 1}, 8); memcpy(ctl + 0x6dc, &(uint16_t){8}, 2); ctl[0x6e8] = 1; ctl[0xdc] = 0x20; ctl[0x4dc] = 2;   // stream 0: x and y of location 0
+    NVNshaderData sd = {0}; sd.control = ctl; static NVNprogram p; CHECK(P(nvnProgramInitialize)(&p, &dev)); CHECK(P(nvnProgramSetShaders)(&p, 1, &sd));
+    uint8_t k[8]; CHECK(prog_key((prog_t *)&p, 0, k)); static dmsh_vk_entry e; static vka_shader vs; e = *g_sh[S_VS]->e; vs = *g_sh[S_VS]; vs.key = e.key = vka_shlib_key(k); vs.e = &e;
+    vka_progsh s = {.sh = {&vs}}; vka_prog_put(((prog_t *)&p)->serial, &s);
+    NVNtexture *t = rt32(); float *v = (float *)(base + O_VTX); uintptr_t a = (uintptr_t)v; memset(v, 0x7f, 4 * K); begin();
+    for (int on = 0; on < 2; on++) { states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, !on); P(nvnCommandBufferBindProgram)(&cmd, program(-1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); P(nvnCommandBufferBindProgram)(&cmd, &p, NVN_SHADER_STAGE_VERTEX_BIT);
+        vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); P(nvnCommandBufferBindTransformFeedbackBuffer)(&cmd, 0, a + 256 * on, 256); P(nvnCommandBufferBeginTransformFeedback)(&cmd, 0);
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3); P(nvnCommandBufferEndTransformFeedback)(&cmd, a + 1024 + 32 * on); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 0);
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 0); barrier(); to_buf(t, NULL, 0, 0, 0, W, H, 1, (size_t)on * 4 * K); }
+    submit();
+    for (int on = 0; on < 2; on++) { const float *g = v + 64 * on, w[6] = {0, 0, 1, 0, 0, 1}; int n = covered((size_t)on * 4 * K); T(!memcmp(g, w, sizeof w), "capture with the rasterizer %s: %g %g  %g %g  %g %g, expected 0 0  1 0  0 1", on ? "on" : "off", g[0], g[1], g[2], g[3], g[4], g[5]);
+        T(on ? n >= 120 && n <= 136 : !n, "a captured triangle with the rasterizer %s covers %d pixels", on ? "on" : "off", n); }
+    free(t);
+}
+static void g_coarse(void) {   // 256 different texels drawn at each rate: one colour per block of pixels
+    if (!V.shading_rate) { g_limits++; printf("LIMIT coarse shading: not on this driver\n"); return; }
+    void (*palette)(NVNcommandBuffer *, int, int, const uint32_t *) = proc("nvnCommandBufferShadingRateImagePalette"); void (*image)(NVNcommandBuffer *, const NVNtexture *, const NVNtextureView *) = proc("nvnCommandBufferBindShadingRateImage");
+    static const struct { uint32_t rate; int img, colours; } R[] = {{5, 0, 256}, {6, 0, 128}, {7, 0, 128}, {8, 0, 64}, {9, 0, 32}, {10, 0, 32}, {11, 0, 16}, {11, 1, 256}, {3, 0, 256}, {11, 0, 16}, {~0u, 0, 256}}; enum { NR = sizeof R / sizeof *R };
+    NVNtexture *s = TEX(NVN_FORMAT_RGBA8), *t = TEX(NVN_FORMAT_RGBA8, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE); for (uint32_t i = 0; i < W * H; i++) ((uint32_t *)(base + O_BUF))[i] = 0xFF000000 | i;
+    begin(); from_buf(s, NULL, 0, 0, 0, W, H, 1, 0); barrier(); uint64_t h = handle(s, NULL, nearest());
+    for (int k = 0; k < NR; k++) { states(); target(t, NULL); palette(&cmd, 0, 1, R[k].rate == ~0u ? NULL : &R[k].rate); image(&cmd, R[k].img ? s : NULL, NULL); P(nvnCommandBufferBindTexture)(&cmd, NVN_SHADER_STAGE_FRAGMENT, 0, h); quad(S_VS, S_FST, NULL, 0, 0.5f); barrier(); to_buf(t, NULL, 0, 0, 0, W, H, 1, (size_t)k * 4 * K); }
+    submit();
+    for (int k = 0; k < NR; k++) { int n = 0; const uint32_t *g = out((size_t)k * 4 * K); for (int i = 0; i < W * H; i++) { int j = 0; while (j < i && g[j] != g[i]) j++; n += j == i; }
+        T(n == R[k].colours || (R[k].rate == 10 && n == 64), "coarse shading, palette entry %d%s: %d colours, expected %d", (int)R[k].rate, R[k].img ? " and an image" : "", n, R[k].colours); }   // (2x4: 2x2 where the GPU lacks it)
+    free(s); free(t);
 }
 static void g_unknown(void) {   // an unknown name and an unwritten function are each reported once, the latter with its arguments
     extern struct { uint64_t count; void *fn; } nvn_slot[NVN_NFUNC]; extern void nvn_unimpl_entry(void); unsigned ui = 0; while (ui < NVN_NFUNC && nvn_slot[ui].fn != (void *)nvn_unimpl_entry) ui++;
@@ -645,7 +682,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"parts", g_parts}, {"joins", g_joins}};
+        {"copies", g_copies}, {"clears", g_clears}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"parts", g_parts}, {"joins", g_joins}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_parts; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);

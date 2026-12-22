@@ -118,6 +118,7 @@ int vka_worker_on(void) {
 #include <dirent.h>
 #include <errno.h>
 #include <sys/resource.h>
+#include <unistd.h>
 #define AFF_THREADS 256   // Mario Kart World has more than 64 pinned threads
 #define LEAD_PRIO 44      // Horizon's default, the main thread's: background threads of core 0 (48 and more) stay behind
 static void aff_set(pid_t tid, unsigned mask) {

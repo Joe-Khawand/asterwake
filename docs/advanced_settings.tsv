@@ -945,6 +945,7 @@ DM_VK_SCRATCH_READY	developer	Graphics			text			both
 DM_VK_SCRATCH_SMALL	developer	Graphics			text			both							
 DM_VK_SET_NULLS	developer	Diagnostics			text			both							
 DM_VK_SHADER_STATS	developer	Diagnostics			text			both							
+DM_VK_SHADING_RATE	developer	Graphics			text		On with Turnip; off elsewhere	both							
 DM_VK_SHARED_SPILL_MB	developer	Graphics			text			both							
 DM_VK_SHLIB	developer	Diagnostics			text			both							
 DM_VK_SHLIB_ALL	internal	Diagnostics			text			both						test harness	
