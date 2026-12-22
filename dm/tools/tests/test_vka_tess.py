@@ -45,6 +45,7 @@ static int enabled = 1, nvn2, warnings;
 #define vka_shader_vin_module(...) VK_NULL_HANDLE
 #define vka_shader_gs_module(...) VK_NULL_HANDLE
 #define vka_shader_gs_link_module(...) VK_NULL_HANDLE
+#define vka_shader_multi_vp(...) 0
 #define vka_shader_fout_module(...) VK_NULL_HANDLE
 #define vka_shader_spec_module(...) VK_NULL_HANDLE
 #define vka_shader_tex_range(...) (-1)
