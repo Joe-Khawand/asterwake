@@ -103,7 +103,7 @@ uint32_t *vka_gvk_strides(const uint32_t *w, size_t n, size_t *out); uint32_t *v
 int vka_gvk_features_missing(const VkPhysicalDeviceFeatures *want, const VkPhysicalDeviceFeatures *have);
 
 // Pipelines asked for in play (vka_guestlate.h): the call returns at once, what uses them is left out until they are there, and nothing the game frees meanwhile is missed
-extern int vka_gvk_late_hold; enum { HOLD = 400 };
+extern int vka_gvk_late_hold; void nxhost_env_changed(void); enum { HOLD = 400 };
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
 static int g_dyn;   // show draws with dynamic rendering
 typedef struct { VkImageView iv; VkRenderPass rp; VkFramebuffer fb; VkPipelineLayout pl; VkDescriptorSet ds; VkBuffer vb, rb; VkImage im; const uint32_t *px, *words; VkCommandBuffer cb; VkSwapchainKHR chain; } stage;
@@ -139,10 +139,15 @@ static void in_play(stage s, VkFramebuffer other, VkPipelineLayoutCreateInfo pli
     VkComputePipelineCreateInfo cci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .pName = "main", .pSpecializationInfo = &z}, .layout = s.pl};
 #define TABLE(to_) do { want = run += 2; cci.stage.module = cm = fresh(spv_later, sizeof spv_later, want); CHECK(g_vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cci, NULL, &to_)); g_vkDestroyShaderModule(dev, cm, NULL); } while (0)
     VkShaderModule m = fresh(spv_late, sizeof spv_late, run); f = pipeline((job){.rp = s.rp, .l = s.pl, .vs = vs, .fs = m, .z = &z}); g_vkDestroyShaderModule(dev, m, NULL); run += 2; v = show(&s, f, NULL, 1); T(near(v, 0, 0, 255, 1), "a pipeline made on a loading thread draws %08x", v);
-    // Done once: the picture and the buffer were not written in the two frames before. The picture waits however long it takes, the table at most 150 ms
+    // Done once: the picture and the buffer were not written in the two frames before. They wait at most 150 ms, all of a frame together. With DM_VK_GUEST_LATE=2 the picture waits however long it takes
     for (int i = 0; i < 3; i++) frame_shown(&s, other, f);
     t0 = ms(); NEW(once); double took = ms() - t0; printf("LATE a new pipeline came back in %.2f ms\n", took); T(took < HOLD / 2, "a pipeline asked for in play held the game for %.0f ms", took);
-    t0 = ms(); v = show(&s, once, NULL, 1); took = ms() - t0; T(near(v, 0, 0, 255, 1), "a picture drawn once is left without its draw (%08x)", v); T(took > HOLD / 2, "it waited %.0f ms only", took);
+    t0 = ms(); v = show(&s, once, NULL, 1); took = ms() - t0; T(near(v, 255, 0, 0, 1), "a picture drawn once gives %08x before its pipeline was there, not the clear", v); T(took > 140 && took < HOLD / 2, "it held the game for %.0f ms, not 150", took);
+    NEW(b); TABLE(tab); t0 = ms(); show(&s, b, tab, 1); took = ms() - t0; T(took < 100, "a second wait in the same frame took %.0f ms more", took); g_vkDestroyPipeline(dev, b, NULL); g_vkDestroyPipeline(dev, tab, NULL); usleep(HOLD * 4000);
+#define UNLIMITED(on) do { if (on) setenv("DM_VK_GUEST_LATE", "2", 1); else if (was) setenv("DM_VK_GUEST_LATE", was, 1); else unsetenv("DM_VK_GUEST_LATE"); nxhost_env_changed(); } while (0)
+    const char *was = getenv("DM_VK_GUEST_LATE"); if (was) was = strdup(was); UNLIMITED(!was);
+    for (int i = 0; i < 3; i++) frame_shown(&s, other, f);
+    NEW(b); t0 = ms(); v = show(&s, b, NULL, 1); took = ms() - t0; T(near(v, 0, 0, 255, 1), "a picture drawn once is left without its draw (%08x)", v); T(took > HOLD / 2, "it waited %.0f ms only", took); g_vkDestroyPipeline(dev, b, NULL); UNLIMITED(0);
     for (int i = 0; i < 3; i++) frame_shown(&s, other, f);
     TABLE(tab); t0 = ms(); show(&s, once, tab, 1); took = ms() - t0; T(s.words[5] == 22, "a table wrote %u before its pipeline was there", s.words[5]); T(took > 140 && took < HOLD, "a table's pipeline held the game for %.0f ms, not 150", took);
     t0 = ms(); show(&s, once, tab, 1); took = ms() - t0; T(took < 140, "the game waits again for a pipeline given up (%.0f ms)", took); usleep(HOLD * 2000);
@@ -155,14 +160,14 @@ static void in_play(stage s, VkFramebuffer other, VkPipelineLayoutCreateInfo pli
     t0 = ms(); while (ms() - t0 < 8000 && (near(show(&s, a, c, 1), 255, 0, 0, 1) || s.words[5] != want)) { frame_shown(&s, other, f); usleep(20000); }
     v = show(&s, a, comp, 1); T(near(v, 0, 0, 255, 1), "a pipeline made in the background draws %08x, not blue", v); T(s.words[5] == 22, "the older compute pipeline wrote %u", s.words[5]); show(&s, a, c, 1); T(s.words[5] == want, "a compute pipeline made in the background wrote %u, not %u", s.words[5], want);
     g_early = 1; NEW(d); v = show(&s, d, NULL, 1); T(near(v, 255, 0, 0, 1), "a repeated draw bound before its pass gives %08x, not the clear", v); for (int i = 0; i < 3; i++) { g_early = 0; frame_shown(&s, other, f); }
-    g_early = 1; NEW(b); v = show(&s, b, NULL, 1); T(near(v, 0, 0, 255, 1), "a picture drawn once, bound before its pass, is left without its draw (%08x)", v); g_early = 0; g_vkDestroyPipeline(dev, b, NULL); g_vkDestroyPipeline(dev, d, NULL);
+    UNLIMITED(!was); g_early = 1; NEW(b); v = show(&s, b, NULL, 1); T(near(v, 0, 0, 255, 1), "a picture drawn once, bound before its pass, is left without its draw (%08x)", v); g_early = 0; g_vkDestroyPipeline(dev, b, NULL); g_vkDestroyPipeline(dev, d, NULL);
     if (V.props.apiVersion >= VK_API_VERSION_1_3) {   // the same without render passes
         VkRenderPass rp = s.rp; for (int i = 0; i < 3; i++) frame_shown(&s, other, f); s.rp = VK_NULL_HANDLE; g_dyn = 1;
         NEW(b); v = show(&s, b, NULL, 1); T(near(v, 0, 0, 255, 1), "a picture drawn once with dynamic rendering is left without its draw (%08x)", v);
         g_dyn = 0; s.rp = rp; frame_shown(&s, other, f); g_dyn = 1; s.rp = VK_NULL_HANDLE;
         NEW(d); v = show(&s, d, NULL, 1); T(near(v, 255, 0, 0, 1), "a repeated draw with dynamic rendering gives %08x, not the clear", v); g_vkDestroyPipeline(dev, b, NULL); g_vkDestroyPipeline(dev, d, NULL); s.rp = rp; g_dyn = 0;
     } else printf("LIMIT this driver has no Vulkan 1.3: dynamic rendering is not checked\n");
-    NEW(d); g_vkDestroyPipeline(dev, d, NULL);   // freed while it is being made
+    UNLIMITED(0); NEW(d); g_vkDestroyPipeline(dev, d, NULL);   // freed while it is being made
     v = show(&s, a, NULL, 2); T(near(v, 0, 0, 255, 1), "a recording submitted twice gives %08x", v); NEW(b); v = show(&s, b, NULL, 2); T(near(v, 0, 0, 255, 1), "in a game that submits recordings again a draw was left out (%08x)", v);
     g_vkDestroyPipeline(dev, once, NULL); g_vkDestroyPipeline(dev, tab, NULL); g_vkDestroyPipeline(dev, tab2, NULL); g_vkDestroyPipeline(dev, a, NULL); g_vkDestroyPipeline(dev, b, NULL); g_vkDestroyPipeline(dev, c, NULL); g_vkDestroyPipeline(dev, f, NULL);
 }

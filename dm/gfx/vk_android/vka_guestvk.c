@@ -539,14 +539,15 @@ static void bury(int kind, uint64_t h) {
 #define MAKE_COMPUTE(n, ci, out) DRV(vkCreateComputePipelines)(d, g_pc, n, ci, NULL, out)
 GVKB(vkCreateGraphicsPipelines, VkResult, VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) { CREATE(VkGraphicsPipelineCreateInfo, MAKE_GRAPHICS, ci + i, NULL) }
 GVKB(vkCreateComputePipelines, VkResult, VkDevice d, VkPipelineCache pc, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) { CREATE(VkComputePipelineCreateInfo, MAKE_COMPUTE, NULL, ci + i) }
-static void late_draw(VkCommandBuffer cb, late_t *l) { late_wait(l, 0); DRV(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, late_now(l)); }
+static unsigned late_most(void) { return VKA_ENV("DM_VK_GUEST_LATE", 1) == 2 ? 0 : LATE_ONCE_MS; }   // for a picture drawn once
+static void late_draw(VkCommandBuffer cb, late_t *l) { late_wait(l, late_most()); DRV(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, late_now(l)); }
 GVKB(vkCmdBindPipeline, void, VkCommandBuffer cb, VkPipelineBindPoint at, VkPipeline p) {
     late_t *l = late_of(p); in_t *in = record(cb); int comp = at == VK_PIPELINE_BIND_POINT_COMPUTE; if (in) *(comp ? &in->comp : &in->draw) = NULL;
     if (!l) { DRV(vkCmdBindPipeline)(cb, at, p); return; }
     if (!atomic_load(&l->state)) {
         if (!in || in->again == 2 || (in->again && atomic_load(&g_reruns))) { VRED_ONCE("guest Vulkan: a command buffer kept for more than one submission waits for its pipeline"); late_wait(l, 0); }
         else *(comp ? &in->comp : &in->draw) = l;   // what it writes is known at the dispatch, or at the pass's begin
-        if (!comp && in && in->inpass && !in->redone) { late_wait(l, 0); in->draw = NULL; }
+        if (!comp && in && in->inpass && !in->redone) { late_wait(l, late_most()); in->draw = NULL; }
     }
     DRV(vkCmdBindPipeline)(cb, at, late_now(l));
 }
@@ -562,7 +563,7 @@ GVKB(vkCmdPushDescriptorSetWithTemplateKHR, void, VkCommandBuffer cb, VkDescript
 static void dispatches(VkCommandBuffer cb) {   // before each dispatch: notes what it writes; a missing pipeline is waited for when the game does this only once
     in_t *in = record(cb); if (!in) return;
     pthread_mutex_lock(&g_mu); int redone = sets_redone(in->set, in->nset); pthread_mutex_unlock(&g_mu); late_t *l = in->comp; if (!l) return;
-    if (!redone) late_wait(l, LATE_COMPUTE_MS);
+    if (!redone) late_wait(l, LATE_ONCE_MS);
     if (atomic_load(&l->state) == 1) { in->comp = NULL; DRV(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, l->real); }
 }
 #define DISPATCH(name, params, args) GVKB(name, void, PLAIN params) { dispatches(cb); in_t *in = leave(cb, #name); DRV(name) args; back(cb, in); }

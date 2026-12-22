@@ -5,13 +5,13 @@
 // the same layout, render pass and dynamic states that draws and computes nothing, so every command after it stays valid and only its own draws or dispatches are left out.
 // Only the thread that records the frame's passes gets that, and only while frames are shown: before the first frame, and on a loading thread, the call compiles as the console's does.
 // A command buffer submitted again as it was recorded would keep the stand-in for good: in a game that does that (vka_guestvk.c ran), or that says it will, the bind waits for the pipeline.
-// Only work the game does again anyway is left out (vka_guestonce.h). For a picture drawn once the game waits until the pipeline is there, for compute work done once at most LATE_COMPUTE_MS: a large effect
-// can take seconds. Each wait is counted and timed in the log.
+// Work the game does again anyway is left out until then (vka_guestonce.h). For work done once the game waits, at most LATE_ONCE_MS a frame in all, so that play does not stop for a large effect that takes
+// seconds; what is not there by then stays undone. DM_VK_GUEST_LATE=2 waits for a picture drawn once however long it takes. Each wait is counted and timed in the log.
 #include <sys/resource.h>
 #include "vka_psogate.h"
 int vka_gvk_late_hold;   // t_guest_vulkan: ms each background compile waits first
 typedef struct keep_t { struct keep_t *next; _Alignas(16) uint8_t b[]; } keep_t;
-enum { LATE_COMPUTE_MS = 150 };
+enum { LATE_ONCE_MS = 150 };
 typedef struct late_t { VkPipeline real, stand; _Atomic int state; int dead, compute, bad, gave_up; uint64_t name; _Atomic unsigned left; keep_t *mem; struct late_t *next; uint64_t t0; VkGraphicsPipelineCreateInfo g; VkComputePipelineCreateInfo c; } late_t;   // state: 0 being made, 1 made, 2 refused
 static pthread_mutex_t g_late_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_late_new = PTHREAD_COND_INITIALIZER, g_late_done = PTHREAD_COND_INITIALIZER;
 static late_t *g_late_q, **g_late_end = &g_late_q; static int g_late_n, g_late_thr, g_late_max;   // g_late_n: queued or being made; g_late_max: threads allowed
@@ -104,7 +104,7 @@ static int late_on(void) {   // whether a pipeline asked for now, by this thread
 }
 static VkPipeline late_new(const VkGraphicsPipelineCreateInfo *g, const VkComputePipelineCreateInfo *c) {   // VK_NULL_HANDLE: compile it now
     late_t *l = calloc(1, sizeof *l); if (!l) return VK_NULL_HANDLE;
-    l->t0 = now(); l->compute = !g; if (g) keep_graphics(l, g); else { l->c = *c; l->c.pNext = keep_chain(l, c->pNext); l->c.flags &= ~(VkFlags)VK_PIPELINE_CREATE_DERIVATIVE_BIT; l->c.basePipelineHandle = VK_NULL_HANDLE; l->c.basePipelineIndex = -1; pthread_mutex_lock(&g_mu); l->name = H64(nvn_hm_get(&g_modh, KEY(c->stage.module))); pthread_mutex_unlock(&g_mu); keep_stage(l, &l->c.stage); }
+    l->t0 = now(); l->compute = !g; if (g) { keep_graphics(l, g); if (g->stageCount) { pthread_mutex_lock(&g_mu); l->name = H64(nvn_hm_get(&g_modh, KEY(g->pStages[g->stageCount - 1].module))); pthread_mutex_unlock(&g_mu); } } else { l->c = *c; l->c.pNext = keep_chain(l, c->pNext); l->c.flags &= ~(VkFlags)VK_PIPELINE_CREATE_DERIVATIVE_BIT; l->c.basePipelineHandle = VK_NULL_HANDLE; l->c.basePipelineIndex = -1; pthread_mutex_lock(&g_mu); l->name = H64(nvn_hm_get(&g_modh, KEY(c->stage.module))); pthread_mutex_unlock(&g_mu); keep_stage(l, &l->c.stage); }
     if (l->bad || !stand_make(l)) { late_free(l); return VK_NULL_HANDLE; }
     pthread_mutex_lock(&g_late_mu); pthread_t th; int want = g_late_max = vkpg_cap_default(V.driver_id == VK_DRIVER_ID_MESA_TURNIP);
     if (g_late_thr < want && g_late_thr <= g_late_n && !pthread_create(&th, NULL, late_main, NULL)) { pthread_detach(th); g_late_thr++; }
@@ -117,20 +117,21 @@ static int later(int kind, uint64_t h) {
     if (w && g_ndead == g_capdead) { void *p = realloc(g_dead, (size_t)(g_capdead * 2 + 16) * sizeof *g_dead); if (p) { g_dead = p; g_capdead = g_capdead * 2 + 16; } }
     if (w && g_ndead < g_capdead) { g_dead[g_ndead].kind = kind; g_dead[g_ndead++].h = h; } pthread_mutex_unlock(&g_late_mu); return w;   // (out of memory: it is never freed)
 }
-// The game waits for one: it goes first, on a thread of its own when the others are busy. most: in ms, 0 for no limit
+// The game waits for one: it goes first, on a thread of its own when the others are busy. most: in ms, for all such waits of one frame together; 0 for no limit
 static void late_wait(late_t *l, unsigned most) {
-    static struct { unsigned n; double ms, longest; } g_once[2]; static unsigned g_out;   // under g_late_mu
-    uint64_t t0 = now(); struct timespec end; clock_gettime(CLOCK_REALTIME, &end); end.tv_nsec += (long)most * 1000000; end.tv_sec += end.tv_nsec / 1000000000; end.tv_nsec %= 1000000000;
+    static struct { unsigned n; double ms, longest; } g_once[2]; static unsigned g_out; static uint64_t g_frame; static double g_spent;   // under g_late_mu
     pthread_mutex_lock(&g_late_mu); if (atomic_load(&l->state) || (most && l->gave_up)) { pthread_mutex_unlock(&g_late_mu); return; }
+    uint64_t t0 = now(), f = atomic_load(&g_shown); if (f != g_frame) { g_frame = f; g_spent = 0; }
+    double left = most > g_spent ? most - g_spent : 0; struct timespec end; clock_gettime(CLOCK_REALTIME, &end); end.tv_nsec += (long)(left * 1e6); end.tv_sec += end.tv_nsec / 1000000000; end.tv_nsec %= 1000000000;
     late_t **p = &g_late_q; while (*p && *p != l) p = &(*p)->next;
     if (*p) { if (!(*p = l->next)) g_late_end = p; l->next = g_late_q; g_late_q = l; if (!l->next) g_late_end = &l->next;
         pthread_t th; if (g_late_thr <= g_late_max && g_late_thr < g_late_n && !pthread_create(&th, NULL, late_main, NULL)) { pthread_detach(th); g_late_thr++; } }
     int late = 0; while (!atomic_load(&l->state) && !late) { if (most) late = pthread_cond_timedwait(&g_late_done, &g_late_mu, &end) != 0; else pthread_cond_wait(&g_late_done, &g_late_mu); }
-    int k = l->compute, first = 0; double t = (double)(now() - t0) / 1e6; g_once[k].n++; g_once[k].ms += t; if (t > g_once[k].longest) g_once[k].longest = t;
+    int k = l->compute, first = 0; double t = (double)(now() - t0) / 1e6; g_spent += t; g_once[k].n++; g_once[k].ms += t; if (t > g_once[k].longest) g_once[k].longest = t;
     if (!atomic_load(&l->state)) { first = !l->gave_up; l->gave_up = 1; g_out++; }
     unsigned n = g_once[k].n; double ms = g_once[k].ms, longest = g_once[k].longest; unsigned out = g_out; pthread_mutex_unlock(&g_late_mu);
-    if (n <= 16 || n % 16 == 0) VLOG("guest Vulkan: %s waited %.0f ms for a pipeline (%u waits, %.0f ms in all, longest %.0f ms%s)", k ? "compute work done once" : "a picture drawn once", t, n, ms, longest, k ? "" : "; no limit");
-    if (first) VLOG("guest Vulkan: compute shader %016llx was not there after %u ms: its work done once is left out (%u such pipelines)", (unsigned long long)l->name, most, out);
+    if (n <= 16 || n % 16 == 0) VLOG("guest Vulkan: %s waited %.0f ms for a pipeline (%u waits, %.0f ms in all, longest %.0f ms%s)", k ? "compute work done once" : "a picture drawn once", t, n, ms, longest, most ? "" : "; no limit");
+    if (first) VLOG("guest Vulkan: the pipeline of %s shader %016llx was not there after %.0f ms (at most %u a frame): %s is left out (%u such pipelines)", k ? "compute" : "fragment", (unsigned long long)l->name, t, most, k ? "its work done once" : "the picture drawn once with it", out);
 }
 static VkPipeline late_now(late_t *l) { if (atomic_load(&l->state) == 1) return l->real; atomic_fetch_add(&l->left, 1); return l->stand; }
 GVKB(vkDestroyPipeline, void, VkDevice d, VkPipeline p, const VkAllocationCallbacks *a) {
