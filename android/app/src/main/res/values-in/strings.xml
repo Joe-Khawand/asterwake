@@ -389,6 +389,9 @@
     <string name="game_hide_everything_clean_picture">Sembunyikan semua (gambar bersih)</string>
     <string name="game_show_everything">Tampilkan semua</string>
     <string name="game_pause_when_the_game_comes">Jeda game saat kembali dari latar belakang</string>
+    <string name="game_finishing_before_stop">"Game sedang menyelesaikan dulu, biasanya menyimpan.\n\nKetuk untuk berhenti sekarang"</string>
+    <string name="game_hold_channel">Game di latar belakang</string>
+    <string name="game_hold_waiting">Menunggu di latar belakang. Ketuk untuk kembali.</string>
     <string name="game_paused_n_ntap_to_continue">"Dijeda\n\nKetuk untuk melanjutkan  (A atau Start di gamepad)"</string>
     <string name="game_per_segment">Per segmen</string>
     <string name="game_pick_the_save_folder_the">Pilih folder data simpanan (yang memuat file data simpanan)</string>

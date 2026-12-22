@@ -21,6 +21,7 @@ static int hid_clock_gettime(clockid_t clock, struct timespec *ts) { (void)clock
 static int hid_usleep(useconds_t usec) { (void)usec; if (script_hold) script_hold(); return 0; }
 #define CHECK(c, msg) do { checks++; if (!(c)) { fails++; fprintf(stderr, "FAIL: %s (line %d)\n", msg, __LINE__); } } while (0)
 int dm_opmode(void) { return g_mode; }
+void dm_hid_opmode_changed(void); void dm_set_opmode(int m) { g_mode = m; dm_hid_opmode_changed(); }
 uint64_t guest_ns(void) { return 1000000000ull; }
 uint64_t now_ns(void) { return motion_now; }
 static uint64_t test_frame;   // presented frames (t_rec moves it)
@@ -757,6 +758,19 @@ static void t_joy_styles(void) {
     g_mode = 0;
     h_hid_SetStyles(STYLE_HANDHELD | STYLE_JOYRIGHT);
     CHECK(h_hid_GetStyle(&(uint32_t){NPAD_HANDHELD}) == STYLE_HANDHELD && h_hid_GetStyle(&(uint32_t){1}) == STYLE_JOYRIGHT, "handheld: player 1 stays Handheld, player 2 is a right Joy-Con");
+    // Handheld mode and a game that takes no Handheld style: player 1 is on No1 (the controllers detached), and back on Handheld when the game takes it again
+    g_signals = 0; h_hid_SetStyles(STYLE_JOYDUAL | STYLE_FULLKEY);
+    CHECK(h_hid_GetStyle(&(uint32_t){0}) == STYLE_FULLKEY && h_hid_GetStyle(&(uint32_t){NPAD_HANDHELD}) == 0, "handheld mode without the Handheld style: player 1 is on No1");
+    dm_input_set(DM_BTN_A, 0, 0, 0, 0); CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_A, "and its buttons are read there");
+    h_hid_SetStyles(STYLE_HANDHELD | STYLE_FULLKEY); CHECK(h_hid_GetStyle(&(uint32_t){NPAD_HANDHELD}) == STYLE_HANDHELD && h_hid_GetStyle(&(uint32_t){0}) == 0, "the Handheld style again: back on Handheld");
+    // Docked and a game that takes only the Handheld style: handheld mode after a second, unless it sets another style meanwhile
+    g_mode = 1; h_hid_SetStyles(STYLE_HANDHELD); motion_now += UNDOCK_NS / 2; h_hid_GetStyle(&(uint32_t){0});
+    CHECK(g_mode == 1, "Handheld alone for half a second: still docked");
+    h_hid_SetStyles(STYLE_HANDHELD | STYLE_JOYDUAL); motion_now += 2 * UNDOCK_NS; h_hid_GetStyle(&(uint32_t){0});
+    CHECK(g_mode == 1, "another style set in time: docked");
+    h_hid_SetStyles(STYLE_HANDHELD); motion_now += UNDOCK_NS; h_hid_GetStyle(&(uint32_t){0});
+    CHECK(g_mode == 0 && h_hid_GetStyle(&(uint32_t){NPAD_HANDHELD}) == STYLE_HANDHELD, "Handheld alone for a second: handheld mode, player 1 on Handheld");
+    dm_input_set(0, 0, 0, 0, 0);
     g_mode = 1; h_hid_SetStyles(0xffffffffu);
     CHECK(h_hid_GetStyle(&(uint32_t){0}) == STYLE_FULLKEY, "every style supported: full-key again");
     dm_input_set(0, 0, 0, 0, 0); dm_pad_set(0, 0, 0, 0, 0); dm_pad_set_player(1, 0, 0, 0, 0, 0); dm_pad_players(1);

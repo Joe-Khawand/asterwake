@@ -389,6 +389,9 @@
     <string name="game_hide_everything_clean_picture">隱藏所有內容(純淨畫面)</string>
     <string name="game_show_everything">顯示所有內容</string>
     <string name="game_pause_when_the_game_comes">遊戲從背景返回時暫停</string>
+    <string name="game_finishing_before_stop">"遊戲正在收尾，通常是在儲存。\n\n點一下可立即停止"</string>
+    <string name="game_hold_channel">背景遊戲</string>
+    <string name="game_hold_waiting">正在背景等待。點一下即可返回。</string>
     <string name="game_paused_n_ntap_to_continue">已暫停\n\n點按繼續（控制器上按 A 或 Start）</string>
     <string name="game_per_segment">按分段</string>
     <string name="game_pick_the_save_folder_the">選擇存檔資料夾（存放存檔檔案的那個）</string>

@@ -1,40 +1,48 @@
 // AAC for the movie decoder on AMediaCodec (aac_android.h). Synchronous use from the decoder's host thread: each frame is queued and the outputs that are ready are taken
-// (waiting up to 5 ms while nothing is held), so a frame comes out about one frame after it went in, as AudioToolbox's converter primes on the Mac
+// (waiting up to 5 ms while nothing is held), so a frame comes out about one frame after it went in, as AudioToolbox's converter primes on the Mac.
+// A decoder that answers an error (Android takes them from an app in the background) is made again and goes on with the frame at hand: about two frames of sound are lost
 #include "../dm.h"
 #include "aac_android.h"
 #include "av_android.h"
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 
-struct maac { AMediaCodec *c; int ch, rate, och, enc; int16_t *fifo; size_t fn, fcap; int red; };
+struct maac { AMediaCodec *c; int ch, rate, och, enc; int16_t *fifo; size_t fn, fcap; int red; uint8_t asc[64]; int an, failed, tries; };
+#define TRIES_MAX 5   // decoders made again without sound since
 
-maac *maac_new(int *rate, int *ch, const uint8_t *asc_in, int an) {
-    static const int rates[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
-    uint8_t asc[64]; if (an < 0 || an > (int)sizeof asc) an = 0;
-    if (an) memcpy(asc, asc_in, (size_t)an);
-    if (*rate <= 0) *rate = 48000; if (*ch <= 0) *ch = 2;
-    if (!an) { int fi = 3; for (int i = 0; i < 13; i++) if (rates[i] == *rate) fi = i; asc[0] = (uint8_t)(2 << 3 | fi >> 1); asc[1] = (uint8_t)((fi & 1) << 7 | (*ch & 15) << 3); an = 2; }
+static AMediaCodec *open_aac(const uint8_t *asc, int an, int rate, int ch) {
     AMediaCodec *c = AMediaCodec_createDecoderByType("audio/mp4a-latm");
     if (!c) { LOG("[RED] movie: the phone has no AAC decoder (audio/mp4a-latm), outputting silence"); return NULL; }
     AMediaFormat *f = AMediaFormat_new();
     AMediaFormat_setString(f, AMEDIAFORMAT_KEY_MIME, "audio/mp4a-latm");
-    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_SAMPLE_RATE, *rate);
-    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_CHANNEL_COUNT, *ch);
+    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_SAMPLE_RATE, rate);
+    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_CHANNEL_COUNT, ch);
     AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_IS_ADTS, 0);
     AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_PCM_ENCODING, 2);   // AudioFormat.ENCODING_PCM_16BIT
     AMediaFormat_setBuffer(f, "csd-0", asc, (size_t)an);
     media_status_t st = AMediaCodec_configure(c, f, NULL, NULL, 0);
     AMediaFormat_delete(f);
     if (st == AMEDIA_OK) st = AMediaCodec_start(c);
-    if (st != AMEDIA_OK) { LOG("[RED] movie: AMediaCodec refuses the AAC configuration (%d; %d channels %d Hz), outputting silence", (int)st, *ch, *rate); AMediaCodec_delete(c); return NULL; }
+    if (st != AMEDIA_OK) { LOG("[RED] movie: AMediaCodec refuses the AAC configuration (%d; %d channels %d Hz), outputting silence", (int)st, ch, rate); AMediaCodec_delete(c); return NULL; }
+    return c;
+}
+maac *maac_new(int *rate, int *ch, const uint8_t *asc_in, int an) {
+    static const int rates[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
+    uint8_t asc[64] = {0}; if (an < 0 || an > (int)sizeof asc) an = 0;
+    if (an) memcpy(asc, asc_in, (size_t)an);
+    if (*rate <= 0) *rate = 48000; if (*ch <= 0) *ch = 2;
+    if (!an) { int fi = 3; for (int i = 0; i < 13; i++) if (rates[i] == *rate) fi = i; asc[0] = (uint8_t)(2 << 3 | fi >> 1); asc[1] = (uint8_t)((fi & 1) << 7 | (*ch & 15) << 3); an = 2; }
+    AMediaCodec *c = open_aac(asc, an, *rate, *ch); if (!c) return NULL;
     maac *m = calloc(1, sizeof *m); if (!m) { AMediaCodec_stop(c); AMediaCodec_delete(c); return NULL; }
+    memcpy(m->asc, asc, sizeof asc); m->an = an;
     m->c = c; m->ch = m->och = *ch; m->rate = *rate; m->enc = 2;
     char *name = NULL; AMediaCodec_getName(c, &name);
     LOGQ(codec, "[movie] AAC: %s, %d channels %d Hz, AudioSpecificConfig %d bytes (object type %d)", name ? name : "AMediaCodec", *ch, *rate, an, asc[0] >> 3);
     if (name) AMediaCodec_releaseName(c, name);
     return m;
 }
-void maac_free(maac *m) { if (!m) return; AMediaCodec_stop(m->c); AMediaCodec_delete(m->c); free(m->fifo); free(m); }
+static void close_aac(maac *m) { if (m->c) { AMediaCodec_stop(m->c); AMediaCodec_delete(m->c); m->c = NULL; } }
+void maac_free(maac *m) { if (!m) return; close_aac(m); free(m->fifo); free(m); }
 
 static void keep(maac *m, const uint8_t *data, size_t bytes) {   // one output buffer into the FIFO, in the track's channel count
     size_t bps = m->enc == 4 ? 4 : 2, frames = bytes / (bps * (size_t)m->och);
@@ -60,25 +68,35 @@ static void drain(maac *m, int64_t wait_us) {
             AMediaFormat_delete(f); continue;
         }
         if (i == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) continue;
-        if (i < 0) return;
+        if (i < 0) { m->failed = nx_mc_failed((long)i); return; }
+        m->tries = 0;
         size_t sz = 0; uint8_t *b = AMediaCodec_getOutputBuffer(m->c, (size_t)i, &sz);
         if (b && info.size > 0 && (size_t)info.offset + (size_t)info.size <= sz) keep(m, b + info.offset, (size_t)info.size);
         AMediaCodec_releaseOutputBuffer(m->c, (size_t)i, false);
     }
 }
-int maac_decode(maac *m, const uint8_t *p, int n, int64_t pts_us, int16_t *out, int max_vals) {
+static void feed(maac *m, const uint8_t *p, int n, int64_t pts_us) {
     if (n > 0) {
         ssize_t i = AMediaCodec_dequeueInputBuffer(m->c, 20000);
         if (i < 0) { drain(m, 0); i = AMediaCodec_dequeueInputBuffer(m->c, 50000); }
+        if (m->failed || nx_mc_failed((long)i)) { m->failed = 1; return; }
         if (i < 0) { if (!m->red++) LOG("[RED] movie: the AAC decoder takes no input (first case): a frame is dropped"); }
         else {
             size_t cap = 0; uint8_t *b = AMediaCodec_getInputBuffer(m->c, (size_t)i, &cap);
             size_t k = b && (size_t)n <= cap ? (size_t)n : 0;
             if (b && k) memcpy(b, p, k);
-            AMediaCodec_queueInputBuffer(m->c, (size_t)i, 0, k, (uint64_t)(pts_us < 0 ? 0 : pts_us), 0);
+            if (AMediaCodec_queueInputBuffer(m->c, (size_t)i, 0, k, (uint64_t)(pts_us < 0 ? 0 : pts_us), 0) != AMEDIA_OK) { m->failed = 1; return; }
         }
     }
     drain(m, m->fn ? 0 : 5000);
+}
+int maac_decode(maac *m, const uint8_t *p, int n, int64_t pts_us, int16_t *out, int max_vals) {
+    if (!m->failed) feed(m, p, n, pts_us);
+    if (m->failed && m->tries < TRIES_MAX) {
+        if (!m->tries++) LOG("movie: the AAC decoder stopped answering (taken by Android in the background, or failed): a new one");
+        close_aac(m); m->c = open_aac(m->asc, m->an, m->rate, m->ch); m->failed = !m->c; m->och = m->ch; m->enc = 2;
+        if (!m->failed) feed(m, p, n, pts_us);
+    }
     size_t v = m->fn < (size_t)max_vals ? m->fn : (size_t)max_vals;
     v -= v % (size_t)m->ch;
     if (!v) return 0;

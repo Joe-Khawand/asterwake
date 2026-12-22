@@ -390,6 +390,9 @@
     <string name="game_hide_everything_clean_picture">Alles ausblenden (sauberes Bild)</string>
     <string name="game_show_everything">Alles anzeigen</string>
     <string name="game_pause_when_the_game_comes">Pausieren, wenn das Spiel aus dem Hintergrund zurückkommt</string>
+    <string name="game_finishing_before_stop">"Das Spiel schließt noch etwas ab, meist einen Speichervorgang.\n\nTippen, um jetzt zu beenden"</string>
+    <string name="game_hold_channel">Spiel im Hintergrund</string>
+    <string name="game_hold_waiting">Wartet im Hintergrund. Tippen, um zurückzukehren.</string>
     <string name="game_paused_n_ntap_to_continue">"Pausiert\n\nTippen zum Fortsetzen  (A oder Start am Gamepad)"</string>
     <string name="game_per_segment">Pro Segment</string>
     <string name="game_pick_the_save_folder_the">Wähle den Speicherordner (den, der die Dateien des Spielstands enthält)</string>

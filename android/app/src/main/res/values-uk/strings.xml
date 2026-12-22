@@ -392,6 +392,9 @@
     <string name="game_hide_everything_clean_picture">Сховати все (чисте зображення)</string>
     <string name="game_show_everything">Показати все</string>
     <string name="game_pause_when_the_game_comes">Ставити на паузу при поверненні гри з фонового режиму</string>
+    <string name="game_finishing_before_stop">"Гра спершу завершує роботу, зазвичай збереження.\n\nТоркніться, щоб зупинити зараз"</string>
+    <string name="game_hold_channel">Гра у фоні</string>
+    <string name="game_hold_waiting">Чекає у фоні. Торкніться, щоб повернутися.</string>
     <string name="game_paused_n_ntap_to_continue">"Пауза\n\nТоркніться, щоб продовжити  (A або Start на геймпаді)"</string>
     <string name="game_per_segment">За сегментами</string>
     <string name="game_pick_the_save_folder_the">Оберіть папку збережень (ту, де містяться файли збереження)</string>

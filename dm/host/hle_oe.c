@@ -15,14 +15,14 @@ int dm_opmode(void) {
     return m;
 }
 // ---------- System notification queue (AppletMessage): front end state changes → fetched by the game every frame with TryPopNotificationMessage ----------
-// Message numbers the host sends: 15 focus change, 30 operation mode change, 31 performance mode change, 95 startup logo disappeared, 300 graphics scale change (Switch 2
+// Message numbers the host sends: 4 exit request (dm_exit_request), 15 focus change, 16 execution resumed after a suspension (dm_focus_set), 30 operation mode change, 31 performance mode change, 95 startup logo disappeared, 300 graphics scale change (Switch 2
 // SDKs: the games' notification handlers take 300 to oe::GetCurrentGraphicsScale, as 30 to GetOperationMode and 31 to GetPerformanceMode: Mario Kart World 1.8.0 main+0x29957b8,
 // Ocarina of Time main+0x3bc038c, Splatoon Raiders main+0x3e91528)
-enum { MSG_FOCUS = 15, MSG_OPMODE = 30, MSG_PERFMODE = 31, MSG_STARTUP_LOGO = 95, MSG_GFXSCALE = 300 };
+enum { MSG_EXIT = 4, MSG_FOCUS = 15, MSG_RESUME = 16, MSG_OPMODE = 30, MSG_PERFMODE = 31, MSG_STARTUP_LOGO = 95, MSG_GFXSCALE = 300 };
 #define MQ 32
 static pthread_mutex_t g_mq_lock = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_mq_cond = PTHREAD_COND_INITIALIZER;   // cond: wakes the blocking PopNotificationMessage
 static uint32_t g_mq[MQ]; static int g_mqh, g_mqn;
-static _Atomic int g_ntf_opmode, g_ntf_perfmode, g_ntf_gfxscale;          // only pushed after the game turns it on with Set*NotificationEnabled
+static _Atomic int g_ntf_opmode, g_ntf_perfmode, g_ntf_gfxscale, g_ntf_resume;          // only pushed after the game turns it on with Set*NotificationEnabled
 // Notification event (Hades main+0x3ed18c polls it every frame and pops one message each time it fires): the SDK's version returns the event oe::Initialize would have
 // created, and the host's oe::Initialize is a no-op, so TryWaitSystemEvent asserted on it. A host-owned auto-clear SystemEvent instead, which follows the queue as the am service's
 // does: signalled while a notification is queued, cleared when the last one is popped. Monster Hunter Rise's MessageSuperviseThread (main+0x6bc8fc4) waits on it with WaitAny,
@@ -43,10 +43,10 @@ static void mq_push_(uint32_t m) {
     pthread_mutex_lock(&g_mq_lock);
     // 15/30/31/300 are invalidation notifications meaning "query the current state", not events carrying historical values.
     // While one of the same type has not been taken yet, the first queue position is kept: a consumer loop only reads the latest state, repeated notifications write back the same thing, and with the same size there is no further resize.
-    // Only these four state notifications are merged; future per-occurrence events (such as Resume/Exit) must not use this rule.
-    // Legitimate state producers only send these four, so at most four of them are pending, and any number of focus losses/restores no longer hits the 32-slot limit; after a pop, new changes are enqueued as usual.
+    // Exit request and resume (4, 16) merge too: each says "there is one", and a game that pops nothing while it is suspended again and again must not fill the queue.
+    // Any number of focus losses/restores no longer hits the 32-slot limit; after a pop, new changes are enqueued as usual.
     // Per-occurrence messages (95, startup logo disappeared) keep a position each.
-    if (m == MSG_FOCUS || m == MSG_OPMODE || m == MSG_PERFMODE || m == MSG_GFXSCALE)
+    if (m != MSG_STARTUP_LOGO)
         for (int i = 0; i < g_mqn; i++)
             if (g_mq[(g_mqh + i) % MQ] == m) { pthread_mutex_unlock(&g_mq_lock); return; }
     if (g_mqn == MQ) die("oe notification queue overflow (is the game not popping?)");
@@ -88,8 +88,32 @@ uint64_t dm_focus_in_since(void) { return atomic_load(&g_focus_in_ns); }   // gr
 void dm_focus_set(int st) {
     if (st < 1 || st > 3) die("dm_focus_set: invalid state %d", st);
     if (st == 1) atomic_store(&g_focus_in_ns, now_ns());
-    if (atomic_exchange(&g_focus, st) == st) return;
+    int was = atomic_exchange(&g_focus, st); if (was == st) return;
+    // Every front end sets Background when it suspends the game and leaves it when the game runs again (HOME, sleep, pause): the console then sends 16 to a game that asked for
+    // it with SetResumeNotificationEnabled, whatever its focus mode, and before the focus change. Games use it to drop what went stale: timers, connections, the clock they show
+    if (was == 3 && g_ntf_resume) mq_push(MSG_RESUME);
     focus_sync(0);
+}
+// The exit request section (Enter / LeaveExitRequestHandlingSection; am LockExit / UnlockExit, a flag and not a count): a game inside one is not ended at once when the player closes it.
+// It gets message 4, finishes (a save, usually) and leaves the section or calls ExitApplication; the console waits up to 15 s for that. Outside a section the console ends it at once,
+// and so does this. dm_exit_request: 1 = the game may be ended now, 0 = it did not answer within max_ms. The caller keeps the game running and ends the process afterwards
+static _Atomic int g_exit_section, g_exit_asked;
+HLE_FORCE("_ZN2nn2oe31EnterExitRequestHandlingSectionEv", "exit request section: a Stop waits until the game leaves it (dm_exit_request)", void, h_oe_EnterExit, void) { g_exit_section = 1; }
+HLE_FORCE("_ZN2nn2oe31LeaveExitRequestHandlingSectionEv", "exit request section: left, a Stop may end the game", void, h_oe_LeaveExit, void) { g_exit_section = 0; }
+int dm_exit_section(void) { return g_exit_section; }
+int dm_exit_request(int max_ms) {
+    if (!g_exit_section) return 1;
+    uint64_t t0 = now_ns(); g_exit_asked = 1; mq_push(MSG_EXIT);
+    for (int ms = 0; g_exit_section && ms < max_ms; ms += 10) usleep(10000);
+    int done = !g_exit_section;
+    LOG("%soe: exit request (message 4): the game %s after %.2f s", done ? "" : "[RED] ", done ? "finished" : "did not leave its exit section", (now_ns() - t0) / 1e9);
+    return done;
+}
+// The game ends itself (ExitApplication, nnMain returned) in answer to the exit request: the front end that asked ends the process, with its own screen handling; never returns then
+void dm_exit_answered(void) {
+    if (!g_exit_asked) return;
+    g_exit_section = 0;
+    for (;;) pause();
 }
 static int opmode(void) { return dm_opmode(); }
 
@@ -418,7 +442,7 @@ HLE_FORCE("_ZN2nn2oe27GetNotificationMessageEventEv", "notification event: the h
     return g_mq_ev;
 }
 // bool arguments: Switch callers do not extend them, declared as unsigned and only the low 8 bits are looked at
-HLE_FORCE("_ZN2nn2oe28SetResumeNotificationEnabledEb", "resume notification switch; the host expresses resume as focus notification 15", void, h_oe_SetResumeNtf, unsigned on) { (void)on; }
+HLE_FORCE("_ZN2nn2oe28SetResumeNotificationEnabledEb", "resume notification switch: message 16 when the game runs again after a suspension (dm_focus_set)", void, h_oe_SetResumeNtf, unsigned on) { g_ntf_resume = on & 0xff; }
 HLE_FORCE("_ZN2nn2oe42SetOperationModeChangedNotificationEnabledEb", "operation mode change notification switch", void, h_oe_SetOpModeNtf, unsigned on) { g_ntf_opmode = on & 0xff; }
 HLE_FORCE("_ZN2nn2oe44SetPerformanceModeChangedNotificationEnabledEb", "performance mode change notification switch", void, h_oe_SetPerfModeNtf, unsigned on) { g_ntf_perfmode = on & 0xff; }
 
@@ -568,6 +592,7 @@ OE_ANSWER("_ZN2nn2oe14IsSleepEnabledEv", h_oe_SleepOn, "console sleep: enabled, 
 OE_ANSWER("_ZN2nn2oe26IsDisablingSleepSuppressedEv", h_oe_SleepSupp, "sleep suppression: none", 0)
 HLE_FORCE("_ZN2nn2oe15ExitApplicationEv", "the game's own exit: the host ends cleanly; never returns", void, h_oe_Exit, void) {
     LOG("oe::ExitApplication: the game ends itself");
+    dm_exit_answered();
     kill(getpid(), SIGTERM);
     for (;;) pause();   // as RequestToRelaunchApplication
 }

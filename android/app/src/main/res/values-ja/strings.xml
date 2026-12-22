@@ -389,6 +389,9 @@
     <string name="game_hide_everything_clean_picture">すべて隠す（ゲーム画面のみ）</string>
     <string name="game_show_everything">すべて表示</string>
     <string name="game_pause_when_the_game_comes">ゲームがバックグラウンドから復帰したら一時停止します</string>
+    <string name="game_finishing_before_stop">"ゲームが終了前の処理（通常はセーブ）をしています。\n\nタップですぐに終了"</string>
+    <string name="game_hold_channel">バックグラウンドのゲーム</string>
+    <string name="game_hold_waiting">バックグラウンドで待機中です。タップで戻ります。</string>
     <string name="game_paused_n_ntap_to_continue">一時停止中\n\nタップで再開（ゲームパッドではAまたはStart）</string>
     <string name="game_per_segment">セグメントごと</string>
     <string name="game_pick_the_save_folder_the">セーブフォルダ（セーブファイルが入っているもの）を選択してください</string>

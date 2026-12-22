@@ -41,6 +41,9 @@ final class CtrlScreen {
         if (open && a.isFinishing()) { Native.note("[RED] controller applet: the game's screen closed while it was up: the game gets a cancel"); Native.ctrlButton(0); }
     }
 
+    /** The game asks for its controllers: its own answer to one that went */
+    static boolean showing() { return open; }
+
     /** Back: cancels the screen while it shows; false when it does not */
     static boolean back() { if (!open) return false; Native.ctrlButton(0); return true; }
 

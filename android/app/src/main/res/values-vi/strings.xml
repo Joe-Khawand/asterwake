@@ -389,6 +389,9 @@
     <string name="game_hide_everything_clean_picture">Ẩn tất cả (chỉ hiện hình ảnh trò chơi)</string>
     <string name="game_show_everything">Hiện tất cả</string>
     <string name="game_pause_when_the_game_comes">Tạm dừng khi trò chơi trở lại từ nền</string>
+    <string name="game_finishing_before_stop">"Trò chơi đang hoàn tất trước, thường là lưu.\n\nChạm để dừng ngay"</string>
+    <string name="game_hold_channel">Trò chơi chạy nền</string>
+    <string name="game_hold_waiting">Đang chờ trong nền. Chạm để quay lại.</string>
     <string name="game_paused_n_ntap_to_continue">Đã tạm dừng\n\nChạm để tiếp tục (A hoặc Start trên tay cầm)</string>
     <string name="game_per_segment">Theo phân đoạn</string>
     <string name="game_pick_the_save_folder_the">Chọn thư mục dữ liệu lưu (nơi chứa các tệp lưu)</string>

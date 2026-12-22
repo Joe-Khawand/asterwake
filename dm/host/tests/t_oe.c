@@ -19,7 +19,7 @@ void hle_clear_system_event(void *g) { (void)g; ev_sig = 0; }
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }   // hle_bigstack.c: no game thread here
 static int checks, fails;
 #define CHECK(c, s) do { checks++; int ok = !!(c); fails += !ok; printf("%s %s\n", ok ? "✓" : "✗", s); } while (0)
-static void reset(void) { g_mqh = g_mqn = 0; g_focus = 1; g_seen = 1; g_applets = 0; g_opmode = 1; g_ntf_opmode = g_ntf_perfmode = g_ntf_gfxscale = 0; g_gfx_scale = 3; g_focus_mode = -1; }
+static void reset(void) { g_mqh = g_mqn = 0; g_focus = 1; g_seen = 1; g_applets = 0; g_opmode = 1; g_ntf_opmode = g_ntf_perfmode = g_ntf_gfxscale = 0; g_gfx_scale = 3; g_focus_mode = -1; g_ntf_resume = 0; }
 static int pop_is(uint32_t want) { uint32_t m = 999; return h_oe_TryPopMsg(&m) && m == want; }
 static int empty(void) { uint32_t m = 999; return !h_oe_TryPopMsg(&m) && m == 999; }
 static int child_kind;
@@ -41,6 +41,8 @@ static void *consume_interleaved(void *p) {
     stage_wait(3); interleaved_ok = ok && h_oe_GetFocus() == 1 && pop_is(15) && pop_is(30) && pop_is(31) && empty() && h_oe_GetOpMode() == 0 && h_oe_GetPerfMode() == 0;
     return NULL;
 }
+static void *exit_answer(void *p) { (void)p; uint32_t m; while (!h_oe_TryPopMsg(&m) || m != 4) usleep(1000); h_oe_LeaveExit(); return NULL; }
+static void *exit_game(void *p) { (void)p; uint32_t m; while (!h_oe_TryPopMsg(&m) || m != 4) usleep(1000); h_oe_Exit(); return NULL; }
 static int child_burst(int kind) {
     fflush(stdout); pid_t p = fork(); if (p < 0) return 0;
     if (!p) {
@@ -103,8 +105,29 @@ int main(void) {
     CHECK(pop_is(31) && empty(), "notification bool reads only the low 8 bits, performance alone sends only 31");
     h_oe_SetOpModeNtf(0x101); h_oe_SetPerfModeNtf(0x100); dm_set_opmode(0);
     CHECK(pop_is(30) && empty(), "operation mode alone sends only 30");
-    reset(); mq_push(16); mq_push(16);
-    CHECK(pop_is(16) && pop_is(16) && empty(), "per-occurrence event 16 not merged, both kept in FIFO");
+    // Resume (16): only for a game that asked for it (the low 8 bits), once per return from Background, before the focus message, whatever the focus mode; OutOfFocus alone is no suspension
+    reset(); dm_focus_set(3); dm_focus_set(2); dm_focus_set(1);
+    CHECK(pop_is(15) && empty(), "back from the background without SetResumeNotificationEnabled: no 16");
+    h_oe_SetResumeNtf(0x101); dm_focus_set(2); dm_focus_set(1);
+    CHECK(pop_is(15) && empty(), "focus lost and back without a suspension: no 16");
+    dm_focus_set(3); CHECK(pop_is(15) && empty(), "going to the background sends no 16");
+    dm_focus_set(2); dm_focus_set(1);
+    CHECK(pop_is(16) && pop_is(15) && empty(), "back from the background: 16, then 15");
+    h_oe_SetFocusMode(0);
+    for (int i = 0; i < 40; i++) { dm_focus_set(3); dm_focus_set(1); }
+    CHECK(pop_is(16) && empty(), "suspended 40 times without a pop, focus mode 0: one 16, no overflow");
+    h_oe_SetResumeNtf(0x100); dm_focus_set(3); dm_focus_set(1); CHECK(empty(), "resume notification off again: none");
+    // Exit request (4): a game outside a section is ended at once and told nothing; inside one it gets 4 and the caller waits until it leaves, or the time is up
+    reset(); CHECK(dm_exit_request(1000) == 1 && empty(), "exit without a section: at once, no message");
+    h_oe_EnterExit(); h_oe_EnterExit(); h_oe_LeaveExit();
+    CHECK(!dm_exit_section() && dm_exit_request(1000) == 1 && empty(), "the section is a flag: one leave ends two enters");
+    h_oe_EnterExit(); CHECK(dm_exit_request(30) == 0 && pop_is(4) && empty(), "a game that does not leave its section: message 4, then the time runs out");
+    { pthread_t t; pthread_create(&t, NULL, exit_answer, NULL);
+      CHECK(dm_exit_request(10000) == 1 && !dm_exit_section(), "a game that finishes on message 4: the wait ends with its leave"); pthread_join(t, NULL); }
+    { fflush(stdout); pid_t p = fork(); int st = 0;   // a game that answers with ExitApplication: parked, no SIGTERM, the wait ends
+      if (!p) { signal(SIGTERM, SIG_DFL); alarm(10); g_exit_asked = 0; h_oe_EnterExit(); pthread_t t; pthread_create(&t, NULL, exit_game, NULL); int ok = dm_exit_request(5000) == 1; usleep(50000); _exit(ok ? 0 : 1); }
+      CHECK(waitpid(p, &st, 0) == p && WIFEXITED(st) && WEXITSTATUS(st) == 0, "a game that answers with ExitApplication: the wait ends, the process is left to the front end"); }
+    g_exit_asked = 0;
     reset(); g_ntf_opmode = g_ntf_perfmode = 1; dm_set_opmode(0);
     CHECK(pop_is(30), "of the mode pair 30 popped first, 31 not yet");
     dm_set_opmode(1);

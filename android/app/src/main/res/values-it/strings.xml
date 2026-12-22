@@ -391,6 +391,9 @@
     <string name="game_hide_everything_clean_picture">Nascondi tutto (immagine pulita)</string>
     <string name="game_show_everything">Mostra tutto</string>
     <string name="game_pause_when_the_game_comes">Pausa quando il gioco torna dallo sfondo</string>
+    <string name="game_finishing_before_stop">"Il gioco sta prima finendo, di solito un salvataggio.\n\nTocca per fermarlo ora"</string>
+    <string name="game_hold_channel">Gioco in background</string>
+    <string name="game_hold_waiting">In attesa in background. Tocca per tornare.</string>
     <string name="game_paused_n_ntap_to_continue">"In pausa\n\nTocca per continuare  (A o Start sul gamepad)"</string>
     <string name="game_per_segment">Per segmento</string>
     <string name="game_pick_the_save_folder_the">Scegli la cartella dei salvataggi (quella che contiene i file del salvataggio)</string>

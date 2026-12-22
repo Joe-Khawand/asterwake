@@ -637,6 +637,12 @@ void nxhost_lifecycle(int ev) {
         vka_atlas_report();
         return;
     }
+    if (ev == 7) {   // the player's Stop: a game inside an exit request section runs on until it has finished (15 s, as the console waits)
+        if (!dm_exit_section()) return;
+        pthread_mutex_lock(&g_lc_mu); g_pause = 0; suspend_apply("exit request"); int runs = !g_susp; pthread_mutex_unlock(&g_lc_mu);
+        if (runs) dm_exit_request(15000);
+        return;
+    }
     pthread_mutex_lock(&g_lc_mu);
     switch (ev) {
     case 0: g_resumed = 0; input_release(); if (!g_susp) dm_focus_set(2); dm_haptics_suspend(DM_HAPTICS_INACTIVE, 1); break;   // onPause
