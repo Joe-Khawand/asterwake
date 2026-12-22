@@ -2162,13 +2162,13 @@ static int drv_seg(const vka_dstate *d, int st, int bank, int pool, VkDescriptor
     if (bank == 0 && c0) { c0->buf = s.buf; c0->off = s.off; }
     return 1;
 }
-// Raw global memory's table (dmsh_abi.h DMSH_GMEM_MAP_*): entry 0 empty (its last 8 bytes: the sink, vka_mem_sink), then the placed chunks by address with delta = device address - guest address, unused entries at ~0,
+// Raw global memory's table (dmsh_abi.h DMSH_GMEM_MAP_*): entry 0 empty (its last 8 bytes: the sink, vka_mem_sink), then the placed chunks and the sparse pools' mapped runs by address with delta = device address - guest address, unused entries at ~0,
 // and the chunks' lookup hints in word 6 (vka_gmem.h)
-// (kept while no segment comes or goes: vka_mem_gen, and DM_VK_DRV_MEMO)
-uint64_t vka_mem_gen(void);
+// (kept while no segment or sparse mapping comes or goes: vka_mem_gen, nvn_sparse_gen, and DM_VK_DRV_MEMO)
+uint64_t vka_mem_gen(void); uint64_t nvn_sparse_gen(void);
 static int gmem_map(VkDescriptorBufferInfo *bi) {
     size_t n = (size_t)DMSH_GMEM_MAP_ENTRIES * DMSH_GMEM_MAP_ENTRY;
-    uint64_t gen = vka_mem_gen();
+    uint64_t gen = vka_mem_gen() + nvn_sparse_gen();   // both only grow, so the sum stands only while both do
     if (g_drv_memo && g_gm.valid && g_gm.gen == gen) { *bi = (VkDescriptorBufferInfo){g_gm.s.buf, g_gm.s.off, n}; return 1; }
     vka_span s; if (!vka_scratch(n, V.sb_align, &s)) return 0;
     memset(s.ptr, 0xff, n); memset(s.ptr, 0, DMSH_GMEM_MAP_ENTRY);

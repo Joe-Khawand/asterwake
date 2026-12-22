@@ -1384,10 +1384,13 @@ no_memory:
 }
 static int img_by_mem(const void *a, const void *b) { uintptr_t x = (uintptr_t)(*(vka_img *const *)a)->mem, y = (uintptr_t)(*(vka_img *const *)b)->mem; return x < y ? -1 : x > y; }
 static void gw_grow(void) { if (g_ngw == g_gwcap) { g_gwcap = g_gwcap ? 2 * g_gwcap : 256; g_gw = realloc(g_gw, (size_t)g_gwcap * sizeof *g_gw); } }
+extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical);
 static void gml_entry(void *arg, int k) {
     const gml_log *log = arg;
     if (k - 1 >= log->map->count) return;
     uint64_t a = log->map->ranges[k - 1][0], b = log->map->ranges[k - 1][1];
+    uint64_t p, run = nvn_sparse_buffer_run(a, b - a, &p);
+    if (run) { a = p; b = p + run; }   // a sparse pool's pages: the write is to the physical memory behind them, as for a bound buffer (vka_draw.c ssbo_desc)
     for (int j = g_ngw - 1; j >= 0 && j >= g_ngw - 32; j--)
         if (g_gw[j].kind == GW_OPAQUE && !g_gw[j].value && g_gw[j].fence == log->fence && g_gw[j].lo <= a && g_gw[j].hi >= b) return;
     gw_grow(); g_gw[g_ngw++] = (gw_t){a, b, 0, g_gwseq++, log->fence, GW_OPAQUE, 0, NULL}; g_gml_pages += (b - a) >> 12;

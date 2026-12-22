@@ -523,6 +523,73 @@ int main(void) {
             subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined", "-pthread", source, "-o", exe], check=True)
             subprocess.run([exe], check=True)
 
+    def test_pointer_table_covers_virtual_pages(self):
+        """Shaders follow raw pointers through the table of vka_mem_chunks: a mapped virtual page must lead to its physical memory, at every address of its run."""
+        nvn = (GFX / "nvn/hle_nvn.c").read_text()
+        mem = (GFX / "vk_android/vka_mem.c").read_text()
+        code = r"""
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#define die(...) abort()
+static int reds;
+#define VRED_ONCE(...) (reds++)
+#define DMSH_GMEM_MAP_ENTRIES 16
+typedef void pool_t;
+typedef struct { uintptr_t lo, hi; uint64_t bda; } seg_t;
+static seg_t g_sg[3];
+static int g_nsg = 3;
+static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
+"""
+        code = code.replace("typedef void pool_t;", "typedef void pool_t;\n" + nvn[nvn.index("enum { NVRUN ="):nvn.index("static struct vpool *vpool_of(")])
+        code += nvn[nvn.index("static const vpte *vpt_get("):nvn.index("static int vpool_map(")]
+        code += function(nvn, "int nvn_sparse_runs(")
+        code += function(mem, "static int sg_find(") + function(mem, "int vka_mem_chunks(")
+        code += r"""
+static uint64_t lo[16], hi[16], bda[16];
+static uint64_t device(uint64_t a, int n) { for (int i = 0; i < n; i++) if (a >= lo[i] && a < hi[i]) return bda[i] + (a - lo[i]); return 0; }
+int main(void) {
+    // Two physical pools placed at 0x100000 (4 pages) and 0x104000 (2 pages, another device address), a third above the reservations.
+    g_sg[0] = (seg_t){0x100000, 0x104000, 0xA0000000};
+    g_sg[1] = (seg_t){0x104000, 0x106000, 0xB0000000};
+    g_sg[2] = (seg_t){0x90000000, 0x90001000, 0xC0000000};
+    static vpte *pages[2][8];
+    struct vpool v[2] = {{0}, {0}};
+    for (int k = 0; k < 2; k++) {
+        v[k].base = (uint8_t *)(uintptr_t)(0x40000000 + 0x10000000ull * k); v[k].len = v[k].size = 0x1000000; v[k].pt = pages[k];
+    }
+    g_vp = (struct vpool *[]){&v[0], &v[1]}; g_nvp = 2;
+    uint64_t a = 0x40000000, b = 0x50000000;
+    assert(vka_mem_chunks(lo, hi, bda, 15) == 3 && !device(a, 3));   // nothing mapped: the placed segments alone
+    vpt_set(&v[0], 0x1000, 0x5000, (uint8_t *)0x101000);     // across both segments
+    vpt_set(&v[0], 0x400000, 0x1000, (uint8_t *)0x100000);   // a second address of a placed page, after an absent leaf
+    vpt_set(&v[1], 0x0, 0x3000, (uint8_t *)0x105000);        // one page placed, two not yet
+    int n = vka_mem_chunks(lo, hi, bda, 15);
+    assert(n == 7);
+    for (int i = 1; i < n; i++) assert(hi[i - 1] <= lo[i]);   // sorted and disjoint: the shader searches it
+    assert(device(0x100040, n) == 0xA0000040 && device(0x90000000, n) == 0xC0000000);
+    assert(!device(a, n) && device(a + 0x1000, n) == 0xA0001000 && device(a + 0x3ffc, n) == 0xA0003ffc);
+    assert(device(a + 0x4000, n) == 0xB0000000 && device(a + 0x5fff, n) == 0xB0001fff && !device(a + 0x6000, n));
+    assert(device(a + 0x400010, n) == 0xA0000010);
+    assert(device(b + 8, n) == 0xB0001008 && !device(b + 0x1000, n) && !device(b + 0x2000, n));
+    vpt_set(&v[0], 0x2000, 0x1000, NULL);   // an unmapped page leads nowhere
+    n = vka_mem_chunks(lo, hi, bda, 15);
+    assert(!device(a + 0x2000, n) && device(a + 0x3000, n) == 0xA0003000);
+    // Out of entries: every placed segment stays, some virtual runs do not, and it is reported.
+    n = vka_mem_chunks(lo, hi, bda, 4);
+    assert(n == 4 && reds && device(0x100000, n) && device(0x104000, n) && device(0x90000000, n));
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "table.c"
+            source.write_text(code)
+            exe = source.with_suffix("")
+            subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined", "-pthread", source, "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
     def test_texture_before_full_map(self):
         nvn = (GFX / "nvn/hle_nvn.c").read_text()
         code = r"""

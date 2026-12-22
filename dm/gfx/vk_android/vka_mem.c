@@ -1685,12 +1685,34 @@ uint64_t vka_mem_sink(void) {
     return bda;   // (kept for the process's life)
 }
 
-// The placed segments in address order (raw global memory's table, vka_draw.c gmem_map): at most max, the count returned
+// What a raw guest pointer can reach, in address order (raw global memory's table, vka_draw.c gmem_map): the placed segments, and the mapped pages of the sparse virtual
+// pools through the segments that hold their physical memory. At most max, the count returned; the placed segments come first when there is no room for all
+int nvn_sparse_runs(uint64_t (*rows)[3], int cap);
 int vka_mem_chunks(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max) {
+    static uint64_t rows[DMSH_GMEM_MAP_ENTRIES][3];   // (the replay thread's)
+    int nr = nvn_sparse_runs(rows, DMSH_GMEM_MAP_ENTRIES), over = nr > DMSH_GMEM_MAP_ENTRIES;   // before g_rw: the page table's lock never nests in it
+    if (over) nr = DMSH_GMEM_MAP_ENTRIES;
     pthread_rwlock_rdlock(&g_rw);
-    int n = 0; for (int i = 0; i < g_nsg && n < max; i++) if (g_sg[i].bda) { lo[n] = g_sg[i].lo; hi[n] = g_sg[i].hi; bda[n] = g_sg[i].bda; n++; }
-    if (n == max && n < g_nsg) VRED_ONCE("more than %d placed segments: raw global memory sees the first %d", max, max);
+    int placed = 0, n = 0, i = 0; for (int k = 0; k < g_nsg; k++) placed += g_sg[k].bda != 0;
+    int room = max > placed ? max - placed : 0;
+    for (int r = 0; r <= nr; r++) {
+        uint64_t at = r < nr ? rows[r][0] : UINT64_MAX;
+        for (; i < g_nsg && g_sg[i].lo < at; i++) if (g_sg[i].bda && n < max) { lo[n] = g_sg[i].lo; hi[n] = g_sg[i].hi; bda[n] = g_sg[i].bda; n++; }
+        if (r == nr) break;
+        for (uint64_t p = rows[r][1], end = p + rows[r][2]; p < end;) {
+            int k = sg_find(p);
+            if (k < 0 || p >= g_sg[k].hi) { if (k + 1 >= g_nsg) break; p = g_sg[k + 1].lo; continue; }   // not placed yet: vka_mem_gen moves when it is
+            uint64_t stop = g_sg[k].hi < end ? g_sg[k].hi : end;
+            if (g_sg[k].bda) {
+                if (!room) { over = 1; break; }
+                lo[n] = at + (p - rows[r][1]); hi[n] = lo[n] + (stop - p); bda[n] = g_sg[k].bda + (p - g_sg[k].lo); n++; room--;
+            }
+            p = stop;
+        }
+    }
     pthread_rwlock_unlock(&g_rw);
+    if (placed > max) VRED_ONCE("more than %d placed segments: raw global memory sees the first %d", max, max);
+    if (over) VRED_ONCE("more virtual page runs than raw global memory's table holds (%d entries, %d placed segments): some pointers read 0", max, placed);
     return n;
 }
 

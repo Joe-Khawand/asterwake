@@ -5598,6 +5598,30 @@ int nvn_sparse_buffer_candidate(uint64_t a) {
 uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical) {
     return sparse_run(a, n, physical, BUF_REPLAY);
 }
+// Every run of consecutive mapped pages in the sparse pools, by virtual address: rows of {virtual address, physical address, bytes}.
+// → the number of runs, which may be more than the cap rows filled
+// ponytail: walks every mapped page, on each change of a mapping that a shader with raw pointers then sees. Keep runs per pool if that shows up in a profile
+int nvn_sparse_runs(uint64_t (*rows)[3], int cap) {
+    int n = 0; uint64_t virt = 0, phys = 0;
+    pthread_mutex_lock(&g_vp_mu);
+    for (int k = 0; k < g_nvp; k++) {
+        const struct vpool *v = g_vp[k];
+        uint64_t base = (uintptr_t)v->base, end = v->len < v->size ? v->len : v->size;
+        for (uint64_t o = 0; o < end;) {
+            const vpte *e = vpt_get(v, o);
+            if (!e) { o = (o | ((1ull << 21) - 1)) + 1; continue; }
+            if (e->phys) {
+                uint64_t p = (uintptr_t)e->phys;
+                if (n && base + o == virt && p == phys) { if (n <= cap) rows[n - 1][2] += 0x1000; }
+                else { if (n < cap) { rows[n][0] = base + o; rows[n][1] = p; rows[n][2] = 0x1000; } n++; }
+                virt = base + o + 0x1000; phys = p + 0x1000;
+            }
+            o += 0x1000;
+        }
+    }
+    pthread_mutex_unlock(&g_vp_mu);
+    return n;
+}
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
 // A translated indirect buffer must cover every possible index. A hole
 // cannot terminate the range because a draw can start beyond that hole.
