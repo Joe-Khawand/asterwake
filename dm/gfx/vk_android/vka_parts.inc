@@ -193,13 +193,13 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         p[todo] = all[i]; content[todo++] = h;
     }
     pt_learn();
-    VLOGQ(pso, "shader parts before play: %u of %u pairs to make, %d earlier recipes' states known", todo, n, g_pt_learned.pre.n);
+    VLOG("shader parts before play: %u of %u pairs to make, %d earlier recipes' states known", todo, n, g_pt_learned.pre.n);
     uint32_t had = n - todo, full = 0;   // (made earlier, or not to be made)
     pt_progress(had, n, 0);
     while (p && done < todo && !rc) {
         int slots = pt_slots(limit(arg)), alone, ng = 0, nkey = 0, nt = 0; uint64_t keys[2 * PT_GROUP * VKPG_CAP_MAX]; pthread_t th[VKPG_CAP_MAX];
         if (!slots) { rc = 1; break; }
-        if (!pt_room()) { VLOGQ(pso, "shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u pairs are left to be made in play", (unsigned long long)(g_pt_end >> 20), todo - done); full = todo - done; pt_progress(n, n, full); break; }
+        if (!pt_room()) { VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u pairs are left to be made in play", (unsigned long long)(g_pt_end >> 20), todo - done); full = todo - done; pt_progress(n, n, full); break; }
         if (slots != last) { VLOGQ(pso, "shader parts before play: up to %d workers at %u/%u", slots, done, todo); last = slots; }
         #define PT_ALONE(i) (vka_pso_prep_heavy(p[i].vs) || vka_pso_prep_heavy(p[i].fs))   /* a shader known to take long, or one of a group that ended the process */
         alone = PT_ALONE(done);
@@ -216,7 +216,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         if (now_ns() - noted > 30000000000ull) { noted = now_ns(); VLOGQ(pso, "shader parts before play: %u/%u, %.0f s, %llu MiB", done, todo, (noted - t0) / 1e9, (unsigned long long)((g_pt_end - start) >> 20)); }
     }
     double s = (now_ns() - t0) / 1e9;
-    VLOGQ(pso, "shader parts before play: %u of %u pairs made in %.1f s (%.1f ms each), %u with no part, %llu bytes on disk each, result %d", made, todo, s, made ? s * 1000 / made : 0.0, none,
+    VLOG("shader parts before play: %u of %u pairs made in %.1f s (%.1f ms each), %u with no part, %llu bytes on disk each, result %d", made, todo, s, made ? s * 1000 / made : 0.0, none,
           (unsigned long long)(made ? (g_pt_end - start) / made : 0), rc);
     free(all); free(content);
     return rc;

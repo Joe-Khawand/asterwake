@@ -553,7 +553,26 @@ static void g_parts(void) {
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
 }
 
+// t_vk_nvn prepare <library> <pairs> <workers>: time and storage of the shader parts of a real library's shaders, in the current folder. The pairs are its vertex and fragment
+// shaders in key order, spread over it, not the game's own: a part's cost is its shader's
+int plat_maps_count(int *max); static int g_most_maps;
+static int prep_limit(void *n) { int m = plat_maps_count(NULL); if (m > g_most_maps) g_most_maps = m; return *(int *)n; }
+static int prepare(const char *path, int pairs, int workers) {
+    vka_shlib L; char err[200], *real; if (!vka_shlib_open(&L, path, NULL, NULL, NULL, NULL, err, sizeof err)) { printf("ERROR %s: %s\n", path, err); return 1; }
+    uint64_t *k[2] = {calloc(L.h->entry_count, 8), calloc(L.h->entry_count, 8)}; unsigned n[2] = {0}; CHECK(k[0] && k[1] && pairs > 0 && (real = realpath(path, NULL)));
+    for (unsigned i = 0; i < L.h->entry_count; i++) if (L.ent[i].stage == DMSH_VK_STAGE_VS || L.ent[i].stage == DMSH_VK_STAGE_FS) { int f = L.ent[i].stage == DMSH_VK_STAGE_FS; k[f][n[f]++] = L.ent[i].key; }
+    if ((unsigned)pairs > n[0]) pairs = n[0]; if ((unsigned)pairs > n[1]) pairs = n[1];
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); for (int i = 0; i < pairs; i++) fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)k[0][(uint64_t)i * n[0] / pairs], (unsigned long long)k[1][(uint64_t)i * n[1] / pairs]); fclose(f);
+    vka_shlib_str(L.h->game, dm_generic.title_id); vka_shlib_close(&L); unlink("game.lib"); CHECK(!symlink(real, "game.lib")); setenv("DM_VK_SHLIB", "./game.lib", 1); setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PCACHE", "./pc.bin", 1);
+    CHECK(vka_init()); struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a); int r = nxhost_vk_prepare_parts(prep_limit, &workers); clock_gettime(CLOCK_MONOTONIC, &b); double s = b.tv_sec - a.tv_sec + (b.tv_nsec - a.tv_nsec) / 1e9;
+    struct { uint64_t vs, fs, content, off, sum, check; uint32_t len, raw; } *x; struct stat st; int d = open("pc.bin.parts.idx", O_RDONLY); CHECK(d >= 0 && !fstat(d, &st)); size_t m = (st.st_size - 40) / 56; CHECK((x = malloc(m * 56 + 1)) && pread(d, x, m * 56, 40) == (ssize_t)(m * 56));
+    uint64_t len = 0, raw = 0, big = 0; size_t none = 0, same = 0; for (size_t i = 0; i < m; i++) { len += x[i].len; raw += x[i].raw; if (x[i].len > big) big = x[i].len; none += !x[i].len; for (size_t j = 0; j < i; j++) if (x[i].len && x[j].sum == x[i].sum) { same++; break; } }
+    printf("PREPARE %s, game %s, %u vertex and %u fragment shaders: %zu pairs, %d workers at most, result %d, %.1f s, %.1f ms a pair, %.1f KB stored a pair (%.1f KB before compression, largest %.1f), %zu with none, %zu the same as another, %d memory maps at most\n",
+           V.props.deviceName, dm_generic.title_id, n[0], n[1], m, workers, r, s, m ? s * 1000 / m : 0, m ? len / 1024.0 / m : 0, m ? raw / 1024.0 / m : 0, big / 1024.0, none, same, g_most_maps); fflush(stdout); _exit(r);
+}
+
 int main(int argc, char **argv) {
+    if (argc == 5 && !strcmp(argv[1], "prepare")) return prepare(argv[2], atoi(argv[3]), atoi(argv[4]));
     if (argc == 2 && (!strcmp(argv[1], "joins") || !strcmp(argv[1], "parts"))) setenv("DM_VK_PSO_ASYNC", "2", 1);   // (read once: the group runs alone)
     if (argc == 2 && !strcmp(argv[1], "parts")) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3; i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
