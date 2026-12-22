@@ -10,6 +10,7 @@ import hashlib
 import heapq
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -82,7 +83,12 @@ class Layer(unittest.TestCase):
         self.assertEqual(rows[1].split('\t'), ['cs_req.bin', '0', 'compute', a, 'requested at run time'])
         self.assertTrue((prof / 'game.tsv').is_file()); self.assertFalse((prof / 'vk_delta.tsv').exists()); self.assertFalse((prof / 'shader_seen.tsv').exists())
         self.assertIn(f'{a}\t{a}', (prof / 'shader_pairs.tsv').read_text())
-        self.assertGreater(len((prof / 'shader_pairs.tsv').read_text().splitlines()), 17000)   # the game's own pairs stay
+        # of the game's own pairs, those with a shader of this run and no others: the build reads the table twice, and a large game has 130,000 rows
+        v, p = next(ln.split()[:2] for ln in self.game.table('shader_pairs.tsv').read_text().splitlines() if ln.strip() and not ln.startswith('#'))
+        for k in (v, p):
+            _, profs = L.make_inputs(self.game, {k: reqs[a]}, [], self.d / 'work2')
+            rows = [ln.split() for ln in (profs / GAME / 'shader_pairs.tsv').read_text().splitlines() if not ln.startswith('#')]
+            self.assertIn([v, p], [r[:2] for r in rows]); self.assertTrue(all(k in r[:2] for r in rows))
 
     def test_layout_request_keeps_identity(self):
         from test_vk_android_locate import NS as vk
@@ -597,6 +603,53 @@ class Layer(unittest.TestCase):
         self.assertEqual(rc, 3); self.assertEqual(calls, [(str(tool), [str(tool), '--target', 'vulkan', '/p', '/l'], 'X', '1', ['b', 'a'])])
         self.assertEqual(os.environ.get('DMSH_VK_LIVE'), prev)
         self.assertNotEqual(L.os.environ.get('DM_GAME'), 'X')   # the environment is put back
+
+
+    def test_game_inputs_follow_the_files(self):
+        d = self.d / 'prof' / GAME; d.mkdir(parents=True)
+        for f in self.game.dir.iterdir():
+            if f.is_file(): (d / f.name).write_bytes(f.read_bytes())
+        g = L.G.Game(d)
+        first = L.game_inputs(g); self.assertEqual(first, L.dmsh_chain.inputs(g)); self.assertEqual(L.game_inputs(g), first)
+        with (d / 'shader_pairs.tsv').open('a') as f: f.write('0123456789abcdef\tfedcba9876543210\n')
+        self.assertNotEqual(L.game_inputs(g), first); self.assertEqual(L.game_inputs(g), L.dmsh_chain.inputs(g))
+
+    def test_play_cores(self):
+        """Little cores while a game plays; with many missing shaders the middle ones, never the fastest"""
+        khz = {0: 2000, 1: 2000, 2: 2000, 3: 2800, 4: 2800, 5: 2800, 6: 2800, 7: 3200}
+        def run(backlog, khz):
+            sets, old = [], {k: getattr(L.os, k, None) for k in ('sched_setaffinity', 'getpriority', 'cpu_count', 'listdir')}
+            read = L.Path.read_text
+            L.os.sched_setaffinity = lambda t, c: sets.append(set(c)); L.os.getpriority = lambda *a: 10; L.os.cpu_count = lambda: len(khz); L.os.listdir = lambda p: ['1']
+            L.Path.read_text = lambda p, *a, **k: str(khz[int(re.search(r'cpu(\d+)/', str(p))[1])])
+            try: L.play_cores(backlog)
+            finally:
+                L.Path.read_text = read
+                for k, v in old.items(): setattr(L.os, k, v) if v else delattr(L.os, k)
+            return sets
+        self.assertEqual(run(0, khz), [{0, 1, 2}]); self.assertEqual(run(L.BACKLOG, khz), [{3, 4, 5, 6}])
+        self.assertEqual(run(L.BACKLOG, {0: 1800, 1: 1800, 2: 2800, 3: 2800}), [{0, 1}], 'two clusters: the big one stays with the game')
+
+    def test_play_batch(self):
+        self.assertEqual(L.play_batch(24, 10), 24); self.assertEqual(L.play_batch(24, 284), 94)   # a backlog: a third of it, not twelve runs of 24
+
+    def test_kept_parse(self):
+        """The build tool's borrowed functions: the same result from the kept parse, which is made once for a text"""
+        tool, calls, kept = L.HERE / 'vk_android_build.py', [], {}
+        def parse(*a, **k): calls.append(a[1]); return ast.parse(*a, **k)
+        tree = ast.parse(tool.read_text())
+        names = ast.literal_eval(next(n for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == 'BORROWED').value)
+        for name in ('dmsh_build.py', 'shader_split.py'):
+            f = L.HERE / name; full = ast.parse(f.read_text(), str(f))
+            runs = [L.kept_parse(tool, parse, kept)(f.read_text(), str(f)) for _ in range(2)]   # (two runs of the tool: a new wrapper each, one store)
+            for slim in runs:
+                wanted = names if name == 'dmsh_build.py' else ('nvn2_ctl', 'ctl_len', 'key_ctl', 'compute_facts', 'compute_layout', 'compute_key', 'skey')
+                pick = lambda t: [ast.dump(n) for n in t.body if isinstance(n, ast.Assign) or isinstance(n, ast.FunctionDef) and n.name in wanted]
+                self.assertEqual(pick(slim), pick(full))
+        self.assertEqual(len(calls), 2, 'parsed once a file')
+        L.kept_parse(tool, parse, kept)('A = 1', str(L.HERE / 'shader_split.py'))
+        self.assertEqual(len(calls), 3, 'a changed script is parsed again')
+        self.assertIs(L.ast.parse, ast.parse)
 
 
 class LiveBuild(unittest.TestCase):

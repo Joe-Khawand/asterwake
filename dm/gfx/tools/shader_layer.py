@@ -19,6 +19,9 @@ every request again. carry_results moves the results of the last run over to the
 same, vertex padding unchanged, and mesh pixels still vertex-paired or still mesh-only). The state it compares with is saved before the
 build starts, so the results of a run that was killed (lmkd, a Prepare that stopped it) are carried as well as those of a run that ended."""
 import argparse
+import ast
+import functools
+import hashlib
 import json
 import os
 import re
@@ -44,12 +47,22 @@ BUILT = 'built.tsv'          # in lib/v-<V>/: what that version built (write_bui
 GRACE_S = 60                 # a request pair younger than this that does not read back may still be being written by the host: left for the next run
 VERIFY_BATCH = 32            # new shaders a verify run translates at most (a kept library's played shaders, a few at a time, in the background)
 BATCH_MIN = 64               # new shaders a run builds at least (programs stay whole, so a run may take a few more)
+SMALL_RUN = 8                # up to this many new shaders in play, no worker interpreters: starting and closing them took 3.9 s on the Thor, the shaders 0.2 s each
+BACKLOG = 32                 # missing shaders in play from which the packer also takes the middle cores: the picture is incomplete, which is worse than a late frame
 
 
-def play_cores():
+def play_batch(asked, pending):
+    """New shaders of a run in play: what the launcher asks for, more when many are missing. Each run costs seconds before its first shader, so 284 missing ones in runs of 24
+    (Metroid Prime 4, no library, 2026-12-22) paid that twelve times. A third keeps the runs short enough for the shaders of a room entered meanwhile"""
+    return max(asked, pending // 3)
+
+
+def play_cores(backlog=0):
     """A game plays (LayerService runs this at nice 10): every thread of the packer's process to the cores under 75 % of the top clock, the ones the game pins
     nothing to (nxlaunch.c Native_pinThreads: middle and top cores). dm_pack.c pins each run to the faster cores, and a Prepare service in the foreground puts
-    :pack in the every-core cpuset, so the translator ran on the game's cores (aw144, Thor: Cpus_allowed_list 3-7). No-op off Linux and at normal priority."""
+    :pack in the every-core cpuset, so the translator ran on the game's cores (aw144, Thor: Cpus_allowed_list 3-7). No-op off Linux and at normal priority.
+    With a backlog (BACKLOG missing shaders) the cores between those and the fastest cluster: the game's threads go first there by their priority. Not the little ones as
+    well: allowed on both, a run at this priority stayed on the little cores (Thor, 24 shaders in 4.1 s against 4.2 s)."""
     # ponytail: once per run; a cpuset change in the middle of a run (Android resets the masks then) keeps the reset masks until the next run
     if not hasattr(os, 'sched_setaffinity') or os.getpriority(os.PRIO_PROCESS, 0) < 10: return
     khz = {}
@@ -58,10 +71,11 @@ def play_cores():
         except (OSError, ValueError): pass
     little = {c for c, k in khz.items() if k * 4 < max(khz.values()) * 3}
     if not little: return   # (no little cores: the scheduler places it)
+    use = backlog >= BACKLOG and {c for c, k in khz.items() if k < max(khz.values())} - little or little
     for t in os.listdir('/proc/self/task'):
-        try: os.sched_setaffinity(int(t), little)
+        try: os.sched_setaffinity(int(t), use)
         except OSError: pass   # (a thread that ended meanwhile)
-    print(f'[layer] a game plays: the packer on cores {sorted(little)}, the faster ones stay with the game', flush=True)
+    print(f'[layer] a game plays: the packer on cores {sorted(use)}, the faster ones stay with the game', flush=True)
 
 
 def chain_version():
@@ -225,6 +239,21 @@ def compute_defaults(game, reqs):
     return defaults
 
 
+@functools.lru_cache(maxsize=4)
+def pair_rows(path):
+    """A pair table's rows, split. Read once a run (the app loads this module again for each)"""
+    path = Path(path)
+    return [ln.split() for ln in path.read_text().splitlines() if ln.strip() and not ln.startswith('#')] if path.is_file() else []
+
+
+def game_inputs(game):
+    """dmsh_chain.inputs(game), kept between the runs of one app process while the profile's files are the same ones: 38 MB to hash for Metroid Prime 4"""
+    files = tuple((f.name, s.st_size, s.st_mtime_ns) for f in sorted(game.dir.iterdir()) for s in [f.stat()])
+    kept = sys.__dict__.setdefault('_dm_inputs', {})   # (sys: Python's own modules stay, dm_pack.c)
+    if kept.get('files') != (str(game.dir), files): kept.update(files=(str(game.dir), files), digest=dmsh_chain.inputs(game))
+    return kept['digest']
+
+
 def make_inputs(game, reqs, pairs, work, defaults=None):
     """<work>/pkg (the package: <stage>_req.bin, one record per key) and <work>/profile/<id>/ (the game's profile with the requests' map and pairs) → (pkg, profile root)"""
     work = Path(work)
@@ -256,7 +285,8 @@ def make_inputs(game, reqs, pairs, work, defaults=None):
         if f.name == 'shader_facts.tsv' and facts: continue
         if f.name not in OWN: (prof / f.name).symlink_to(f)
     (prof / 'shader_map.tsv').write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n' + '\n'.join(rows) + '\n')
-    old = game.table('shader_pairs.tsv'); keep = [ln for ln in old.read_text().splitlines() if ln.strip() and not ln.startswith('#')] if old.is_file() else []
+    # Only the pairs with a shader of this run: the build reads the table twice, and Metroid Prime 4's 130,000 rows took 2.7 s of every run on the Thor's little cores
+    keep = ['\t'.join(r) for r in pair_rows(game.table('shader_pairs.tsv')) if r[0] in reqs or r[1] in reqs]
     (prof / 'shader_pairs.tsv').write_text('# the game\'s pairs and the requested programs\' (shader_layer.py)\n' + '\n'.join(keep + [f'{v}\t{p}' for v, p in pairs]) + '\n')
     return pkg, prof.parent
 
@@ -266,11 +296,8 @@ def vs_partners(prof, keys, pairs=()):
     keys = set(keys); out = {}
     for v, p in pairs: out.setdefault(v, set()).add(p)
     for t in ('shader_pairs.tsv', 'pso_pairs.tsv'):
-        f = Path(prof) / t
-        if not f.is_file(): continue
-        for ln in f.read_text().splitlines():
-            c = ln.split()
-            if len(c) >= 2 and not ln.startswith('#') and c[1] in keys:
+        for c in pair_rows(Path(prof) / t):
+            if len(c) >= 2 and c[1] in keys:
                 # A pixel may have thousands of profile partners. Keep only presence for vertices outside this run.
                 out.setdefault(c[0] if c[0] in keys else 'profile', set()).add(c[1])
     return {v: sorted(p) for v, p in out.items()}
@@ -519,6 +546,9 @@ def main(argv=None):
         return (row[2] if len(row) > 2 else None) != stamps.get(k)
     for k in reqs:
         if reqs[k][2] == 'cs' and built.get(k, ('',))[0] == 'fail' and changed(k): del built[k]
+    pending = sum(not settled(built.get(k), version) for k in reqs)
+    if a.live and a.batch: a.batch = play_batch(a.batch, pending)
+    if pending >= BACKLOG: play_cores(pending)
     keys = pick(reqs, pairs, built, version, a.batch, repair_vs)
     run = {k: reqs[k] for k in keys}; run_pairs = [(v, p) for v, p in pairs if v in run and p in run]
     # A new edge can involve two settled shaders. Only publication settles the new padding and pixel variant.
@@ -535,7 +565,7 @@ def main(argv=None):
     lap('pick'); pkg, profs = make_inputs(game, run, run_pairs, work, layouts); lap('package')
     print(f'shader_layer: {len(run)} shaders ({len(todo)} new of the {len(reqs) - (len(run) - len(todo))} not built yet, in the order asked), {len(run_pairs)} pairs, package {pkg}')
     if not a.build: return 0
-    game_in, layer_in = dmsh_chain.inputs(game), dmsh_chain.inputs(G.Game(profs / game.id))
+    game_in, layer_in = game_inputs(game), dmsh_chain.inputs(G.Game(profs / game.id))
     lap('digests')
     lib.mkdir(exist_ok=True)
     previous = (state or {}).get('compute', {})
@@ -561,6 +591,7 @@ def main(argv=None):
     expected, sources = prior_layer(lib, version, game.id, game_in, run, partners)
     for k in refresh: expected.pop(k, None)
     if expected: env['DMSH_VK_DELTA_FROM'] = sources
+    if a.live and len(todo) <= SMALL_RUN: env['DMSH_VK_PROCS'] = '1'
     if a.xlate_batch > 0: env['DMSH_VK_BATCH'] = str(a.xlate_batch)   # (put back after the run, with the rest of env)
     clock = PhaseClock(clock=time.time); clock.t0 = T0   # (the run's start: argument parsing, the request list and the package are "setup")
     mem0 = clock.meminfo(); out0 = sys.stdout; sys.stdout = _Tee(out0, clock)
@@ -584,12 +615,27 @@ def save_state(vdir, game_in, layer_in, partners, layouts=None):
     tmp = vdir / (STATE + '.tmp'); tmp.write_text(json.dumps({'game': game_in, 'layer': layer_in, 'vs': partners, 'compute': layouts or {}})); os.replace(tmp, vdir / STATE)
 
 
+def kept_parse(tool, parse, kept):
+    """ast.parse for vk_android_build.py, which takes a few functions out of two large scripts by parsing them whole: 2.5 s of every run on the Thor's little cores. The app keeps
+    this process and Python's own modules between runs (dm_pack.c), so a later run finds what the tool looks up: the functions it names and the assignments. By the text's hash"""
+    named = set(re.findall(r"'(\w+)'", Path(tool).read_text()))
+    def run(source, filename='<unknown>', *a, **k):
+        if a or k or not isinstance(source, str) or not str(filename).endswith('.py'): return parse(source, filename, *a, **k)
+        key = hashlib.sha256(source.encode()).digest(), frozenset(named)
+        if kept.get(filename, (None,))[0] != key:
+            body = [n for n in parse(source, filename).body if isinstance(n, ast.Assign) or isinstance(n, ast.FunctionDef) and n.name in named]
+            kept[filename] = key, ast.Module(body=body, type_ignores=[])
+        return kept[filename][1]
+    return run
+
+
 def run_build(pkg, lib, env, order=None, expected=None):
     """vk_android_build.py in this process (the phone's app may not start programs: android/ONDEVICE.md, No subprocesses), as `python3 vk_android_build.py --target vulkan pkg lib` with env
     added to the environment; the environment and sys.argv are put back. Pass pick()'s order directly: the package and profile map are sorted and stamp the library."""
     tool = str(HERE / 'vk_android_build.py')
     saved = {k: os.environ.get(k) for k in env}; argv0 = sys.argv
     os.environ.update(env); sys.argv = [tool, '--target', 'vulkan', pkg, lib]
+    parse, ast.parse = ast.parse, kept_parse(tool, ast.parse, ast.__dict__.setdefault('_dm_kept', {}))
     try:
         runpy.run_path(tool, run_name='__main__', init_globals={'VK_BUILD_ORDER': order, 'PREPARE_HASHES': expected}); return 0
     except SystemExit as e:
@@ -597,6 +643,7 @@ def run_build(pkg, lib, env, order=None, expected=None):
         if isinstance(e.code, int): return e.code
         print(e.code, file=sys.stderr); return 1
     finally:
+        ast.parse = parse
         sys.argv = argv0
         for k, v in saved.items():
             if v is None: os.environ.pop(k, None)
