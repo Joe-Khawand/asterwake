@@ -20,7 +20,7 @@ typedef struct { uint64_t vs, fs; } ptpair;
 static ptrec *g_pt; static uint32_t g_pt_n, *g_pt_slot, g_pt_cap;   // the index and its hash slots (i + 1); not changed while a game runs
 static _Atomic uint32_t g_pt_disk;   // records in the file
 static int g_pt_fd = -1, g_pt_ix = -1; static uint64_t g_pt_end; static pthread_mutex_t g_pt_mu = PTHREAD_MUTEX_INITIALIZER;
-static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns, g_pt_max;   // loads that gave both parts, that did not (another state), damaged blobs, their time (read: without the driver's)
+static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns, g_pt_max, g_pt_raw;   // loads that gave both parts, that did not (another state), damaged blobs, their time (read: without the driver's)
 
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
 // A part's id: its shader's bytes, the pair's binding layout, and the state that changes the module (the rest of vkla_pre and vkla_fs is left to the driver's key)
@@ -88,7 +88,7 @@ static VkPipelineCache pt_cache(const ptrec *r) {   // the driver's cache of one
     uint8_t *z = malloc(r->len), *b = malloc(r->raw); uLongf raw = r->raw; VkPipelineCache c = VK_NULL_HANDLE; uint64_t t0 = now_ns();
     if (z && b && pread(g_pt_fd, z, r->len, (off_t)r->off) == (ssize_t)r->len && vka_pw_fnv(z, r->len, VKA_PW_FNV0) == r->sum && uncompress(b, &raw, z, r->len) == Z_OK && raw == r->raw) {
         VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = raw, .pInitialData = b};
-        atomic_fetch_add(&g_pt_read_ns, now_ns() - t0);
+        atomic_fetch_add(&g_pt_read_ns, now_ns() - t0); atomic_fetch_add(&g_pt_raw, raw);
         if (vk.vkCreatePipelineCache(V.dev, &ci, NULL, &c) != VK_SUCCESS) c = VK_NULL_HANDLE;
     }
     free(z); free(b);
@@ -123,6 +123,7 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     while (ns > m && !atomic_compare_exchange_weak(&g_pt_max, &m, ns)) {}
     return ok;
 }
+static uint64_t parts_bytes(void) { return atomic_load(&g_pt_raw); }
 static int parts_line(char *out, size_t n) {
     uint64_t l = atomic_load(&g_pt_loads), o = atomic_load(&g_pt_other), b = atomic_load(&g_pt_bad), all = l + o + b;
     return all ? snprintf(out, n, ", shader parts store (DM_VK_PARTS): %llu loaded, %llu of another state, %llu damaged, %.2f ms each (%.2f of it read and unpacked), longest %.2f", (unsigned long long)l, (unsigned long long)o,
