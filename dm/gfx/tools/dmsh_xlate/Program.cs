@@ -229,6 +229,9 @@ static class SwshXlate
         };
     }
 
+    // Where the translator failed, for an exception that is not its own refusal of something (NotSupportedException says what): a phone's log has only this one line
+    static string Where(Exception e) => e is NotSupportedException || e.StackTrace is not string t ? "" : " in " + t.Split('\n')[0].Trim().Split('(')[0].Replace("at Ryujinx.Graphics.Shader.", "").Replace("at ", "");
+
     static int Main(string[] args)
     {
         if (args.Length == 1 && args[0] == "--source-sha")   // first 16 digits of the sha256 of the embedded Program.cs + csproj (same convention as dmsh_chain.py)
@@ -297,7 +300,7 @@ static class SwshXlate
                 File.WriteAllText(Path.Combine(outDir, key + ".res.json"), res.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 ok++;
             }
-            catch (Exception e) { bad++; Console.Error.WriteLine($"[RED] {key}: {e.GetType().Name}: {e.Message.Split('\n')[0]}"); if (Environment.GetEnvironmentVariable("DMSH_STACK") != null) Console.Error.WriteLine(e.StackTrace); }
+            catch (Exception e) { bad++; Console.Error.WriteLine($"[RED] {key}: {e.GetType().Name}: {e.Message.Split('\n')[0]}{Where(e)}"); if (Environment.GetEnvironmentVariable("DMSH_STACK") != null) Console.Error.WriteLine(e.StackTrace); }
         }
         Console.WriteLine($"translated: {ok} ok, {bad} failed");
         return bad == 0 ? 0 : 1;

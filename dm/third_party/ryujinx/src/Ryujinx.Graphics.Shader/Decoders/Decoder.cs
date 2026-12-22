@@ -9,12 +9,19 @@ namespace Ryujinx.Graphics.Shader.Decoders
 {
     static partial class Decoder
     {
+        // nxnative: EXIT, always taken
+        private const ulong ExitOpCode = 0xe30000000007000f;
+
         private class Context
         {
             public AttributeUsage AttributeUsage { get; }
             public FeatureFlags UsedFeatures { get; private set; }
             public byte ClipDistancesWritten { get; private set; }
             public int Cb1DataSize { get; private set; }
+
+            // nxnative: the first address past the code that control flow leads to, and the first word that is no instruction
+            public ulong? PastEnd { get; set; }
+            public ulong? Unknown { get; set; }
 
             private readonly IGpuAccessor _gpuAccessor;
 
@@ -199,6 +206,12 @@ namespace Ryujinx.Graphics.Shader.Decoders
                 currentFunction.SetBlocks(blocks.ToArray());
             }
 
+            // nxnative: a program read from the wrong start or cut short has both. What is left of it could loop for ever on the GPU
+            if (context.PastEnd is ulong end && context.Unknown is ulong unknown)
+            {
+                throw new NotSupportedException($"unknown instruction at 0x{unknown:X} and control flow past the end of the code at 0x{end:X}");
+            }
+
             return new DecodedProgram(
                 mainFunction,
                 functionsVisited,
@@ -278,9 +291,20 @@ namespace Ryujinx.Graphics.Shader.Decoders
                     bufferOffset = 0;
                 }
 
-                ulong opCode = buffer[bufferOffset++];
+                // nxnative: control flow can lead past the code (a guarded EXIT last, a jump to the end). Nothing is there to run, so the program ends, as in FillBlockAmpere
+                if (buffer.IsEmpty)
+                {
+                    context.PastEnd ??= address;
+                }
+
+                ulong opCode = buffer.IsEmpty ? ExitOpCode : buffer[bufferOffset++];
 
                 op = InstTable.GetOp(address, opCode);
+
+                if (op.Name == InstName.Invalid)
+                {
+                    context.Unknown ??= address;
+                }
 
                 if (op.Props.HasFlag(InstProps.TexB))
                 {

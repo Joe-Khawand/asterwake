@@ -400,6 +400,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Check:** `test_split_shared` puts a 256-byte record claiming 259 bytes of output before a real table and checks invalid rows on either side of a valid shader.
 - **Found on:** [Yoshi and the Mysterious Book](../../dm/games/0400245021D2C000/README.md#found-on-this-game). The reported sizes reproduce the abort with a test decoder. The log does not identify the original caller.
 
+### Control flow past the end of the code
+
+- **Symptom:** `[RED] translation failed: 1 shaders, e.g. <key>: IndexOutOfRangeException: Index was outside the bounds of the array.` on a Maxwell (Switch 1) shader.
+- **Cause:** the Maxwell decoder followed control flow to the first address after the last instruction (a guarded `EXIT` last, a jump to the end, no `EXIT`) and read a word that is not there. The Ampere decoder already ended the program at that place.
+- **Fix (translator, `Decoder.cs` `FillBlock`):** the program ends there, as if an `EXIT` stood after the code. A program that also holds a word that is no instruction is refused by name, because it was read from the wrong start or is cut short, and what is left of it could loop for ever on the GPU. For any exception other than `NotSupportedException`, `Program.cs` adds the method it came from.
+- **Check:** `dm/gfx/tests/test_dmsh_maxwell_code_end.py`. In 23,520 random single instructions this place gave 480 of the 486 cases of the exception. The other six read a constant buffer from slot 28 up, and a stage has 18.
+- **Reported on:** GitHub Link-248/asterwake#36 and #90 (shader `801194938a499dad`). Its bytes were not available, so that this is its fault is inferred from the exception and not yet confirmed.
+
 ### Unreal Engine 4.27 shader code archives (LZ4)
 
 - **How it is stored:** the desktop renderer's `ShaderArchive-Global-SF_GLSL_SWITCH.ushaderbytecode` (1,764 shaders) and `ShaderArchive-DOLL_Chunk0-SF_GLSL_SWITCH.ushaderbytecode` (63,185), stored in the pak: the same version 2 archives and the same `LSLG` records as [Unreal Engine 5's](#unreal-engine-5-shader-code-archives-oodle), but every shader is an LZ4 block (the first bytes are LZ4 tokens followed by `LSLG`; LZ4 is Unreal's default shader compression since 4.26).
