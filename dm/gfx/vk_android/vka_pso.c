@@ -2350,7 +2350,7 @@ static uint64_t mem_avail_mb(void) {
 }
 int vka_pso_prep_slots(int limit) {
     int max = 0, maps = plat_maps_count(&max);
-    int serial = V.driver_id == VK_DRIVER_ID_MESA_TURNIP || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
+    int serial = (V.driver_id == VK_DRIVER_ID_MESA_TURNIP || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY) && !VKA_ENV("DM_VK_CS_PARALLEL", 0);
     return vkpg_import_slots(limit, mem_avail_mb(), VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048), maps, max, serial);
 }
 static _Atomic uint64_t g_pw_memwait_ns, g_pw_heavywait_ns;
