@@ -226,8 +226,11 @@ def split_requests(reqs, pairs, kept, built, linked=()):
 
 
 def compute_defaults(game, reqs):
-    """Only fields the split did not supply. Keep complete tables byte-identical, including manual answers."""
+    """Only fields the split did not supply. Keep complete tables byte-identical, including manual answers. A task or mesh program the split missed has its layout read here too:
+    without one it cannot be translated. Not one with values per primitive: its pixel shader, unknown here, must be built for them"""
     defaults = {k: S.compute_facts(ctl) for k, (ctl, _, st) in reqs.items() if st == 'cs'}
+    meshes = {k: S.mesh_facts(k, st, ctl, code, {}, ()) for k, (ctl, code, st) in reqs.items() if st in ('ts', 'ms')}
+    defaults |= {k: f for k, f in meshes.items() if 'mesh' in f and -1 not in f['mesh']}
     src = game.table('shader_facts.tsv')
     if defaults and src.is_file():
         for line in src.read_text().splitlines():

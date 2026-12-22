@@ -2010,6 +2010,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Open:** the watcher stops asking after 5 runs that settle nothing (a packer killed under battery or RAM-saver limits) and clears its label; build time on the phone while a game runs, frame pacing and heat during it; a Maxwell control section is not copied (list only).
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md) (faked misses with `DM_VK_LAYER_DROP`).
 
+### NVN2 mesh and task shaders the scan missed were never built in play (Android)
+
+- **Symptom:** a mesh or task shader that is not in the game's scan stays missing for good. The shader layer's log says `mesh program without a mesh layout` for it.
+- **Cause:** the translator needs the program's mesh layout. The split writes it into `shader_facts.tsv`, but the layer only made up missing answers for compute shaders.
+- **Fix:** `shader_layer.py` `compute_defaults` reads the layout from the captured control and code bytes with the split's own `mesh_facts`. A mesh with values per primitive is still left out: its pixel shader has to be built for per-primitive inputs, and the request does not say which pixel shader that is.
+- **Check:** `test_shader_layer.py` `test_mesh_program_the_scan_missed`, made-up programs only. Not run on a device.
+
 ### Missing NVN2 compute layouts in the Android shader layer
 
 - **Symptom:** A compute shader compiled from a runtime request passes SPIR-V validation but its `LocalSize` or the library's shared memory size differs from a full scan.
