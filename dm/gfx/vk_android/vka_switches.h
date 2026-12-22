@@ -68,6 +68,7 @@
     X(DM_VK_ADPF_SPAN,           -1, live, perf, "", 0, "=<p>: ADPF reports each frame's span (recording start to the GPU end of its last submission) against p % of...") \
     X(DM_VK_ADPF_SPAN_ANY,       0, live, perf, "", 0, "1: the ADPF reports carry the frame's span against the game's shortest period (DM_VK_ADPF_SPAN 100) with any...") \
     X(DM_VK_AFF_ALL,             0, live, perf, "", 0, "=<mask>: sets the CPU affinity of every thread of the process to that CPU bit mask when the value changes...") \
+    X(DM_VK_AFF_LANES,           0, live, perf, "", 0, "=<digits>: one phone core for each Switch core: the game's threads pinned to Switch core 0 run on the CPU of the first digit...") \
     X(DM_VK_AFF_REPLAY,          0, live, perf, "", 0, "=<mask>: sets the replay worker thread's CPU affinity to that CPU bit mask when the value changes") \
     X(DM_VK_AHEAD_GROUP,         1, live, tex, "", 0, "1: hint up to eight pending samples under pressure (1 MiB outstanding), 2: measure the same group without early hints") \
     X(DM_VK_ATLAS_OBSERVE,       0, restart, tex, "", 0, "1: observe reuse of pool-named CPU images at area loads for up to 120 seconds (no cache changes)") \

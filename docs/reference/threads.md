@@ -80,6 +80,14 @@ Guest threads, their synchronization and how the host schedules them. Each entry
   peer joins it, then checks completion, the join result and nested host work.
 - **Scope:** these are cooperative thread-SVC handoffs, not a complete asynchronous guest scheduler. The optional `core_preempt` profile key (`DM_PREEMPT=0` / `1` overrides it) additionally checks already-runnable peers after every thread SVC; it defaults off. Historically that broader policy moved [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md)'s first frame from 0.6 s to 2.9 s by waiting for busy decompression threads. Wake-triggered handoffs apply with either setting.
 
+### Workers on different cores start milliseconds apart
+
+- **Symptom:** a game's equal-priority workers, one pinned to each Switch core, start a phase up to about 3.5 ms apart and in changing order on a phone. A game that relies on them starting together, with nothing that makes one wait for the other, reads data that is not there yet (Mario Kart World's distance haze flashes for single frames; its cause is not confirmed on the device yet).
+- **Cause (measured in the test):** the host only records core masks. The same wake pattern with bare futexes and none of the host's code waits as long, so most of the delay is the phone's scheduler: it queues woken threads behind each other on a few cores for a scheduling slice, even with cores free. On a console each of these threads has its core to itself among threads of its priority.
+- **Not covered by** the [same-core handoff](#same-core-wake-handoffs) or `DM_PREEMPT`: both concern higher-priority threads on the caller's own core.
+- **Experiment:** `DM_VK_AFF_LANES=<digits>` (live, off by default) gives each Switch core one phone core, `DM_VK_AFF_ALL=<mask>` keeps the other threads off them. With busy threads allowed on those cores, bare futexes with the same placement were no better than without it. Six game cores leave two of eight for the renderer and put some workers on small cores, so the frame rate must be compared before this becomes a default.
+- **Check:** `make -C dm/host/tests GAME=<id> wakeorder` (the times count on a phone: `wakeorder-android`). Pixel 9 Pro, six workers, 300 rounds, three runs each: a worker started more than 1 ms late in 77 to 97 % of the rounds, with a phone core each in 2 to 10 %.
+
 ### A same-core handoff holds only a waker pinned to that core
 
 - **Symptom:** the picture stops for good while sound goes on; the main thread spins in the game's own wait loop (a `sample` of the process shows it in guest code, no SVC), the other guest threads wait, and the job workers it waits for sit in `svc_thread` → `dm_yield_to_core_peers` → `nanosleep`.

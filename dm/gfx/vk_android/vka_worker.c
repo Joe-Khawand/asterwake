@@ -107,7 +107,9 @@ int vka_worker_on(void) {
     if (g_on < 0) { const char *e = getenv("DM_VK_WORKER"); g_on = !e || atoi(e); e = getenv("DM_VK_WORKER_FRAMES"); g_frames = e && atoi(e) > 0 ? atoi(e) : 1; }
     return g_on;
 }
-// Core placement experiments (live, CPU masks as decimal numbers, 0 = leave as is: 192 = cpus 6-7): DM_VK_AFF_REPLAY for this thread, DM_VK_AFF_ALL for every thread of the process (read at each job)
+// Core placement experiments (live, CPU masks as decimal numbers, 0 = leave as is: 192 = cpus 6-7): DM_VK_AFF_REPLAY for this thread, DM_VK_AFF_ALL for every thread of the process (read at each job),
+// DM_VK_AFF_LANES one phone core for each Switch core: 345612 = the game's threads pinned to Switch core 0 run on cpu 3 alone, core 1's on cpu 4 ... It wins over DM_VK_AFF_ALL, which can keep every other
+// thread off those cores (docs/reference/threads.md, "Workers on different cores start milliseconds apart")
 #include <sched.h>
 #include <dirent.h>
 #include <errno.h>
@@ -115,12 +117,19 @@ static void aff_set(pid_t tid, unsigned mask) {
     cpu_set_t cs; CPU_ZERO(&cs); for (int c = 0; c < 32; c++) if (mask >> c & 1) CPU_SET(c, &cs);
     if (sched_setaffinity(tid, sizeof cs, &cs)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("sched_setaffinity(%d, %#x): errno %d", (int)tid, mask, errno); }
 }
+static void aff_lanes(int v, int log) {   // v = 0: those threads on all cores again
+    int tid[64], core[64], n = dm_guest_pinned(tid, core, 64), placed = 0; char cpu[12]; int k = snprintf(cpu, sizeof cpu, "%d", v);
+    for (int i = 0; i < n; i++) if (!v || core[i] < k) { aff_set(tid[i], v ? 1u << (cpu[core[i]] - '0') : ~0u); placed++; }
+    if (log) VLOG("DM_VK_AFF_LANES=%d: %d of %d pinned game threads", v, placed, n);
+}
 static void aff_check(void) {
-    static unsigned r_was, a_was;
+    static unsigned r_was, a_was; static int l_was; static uint64_t l_t;
     unsigned r = (unsigned)VKA_ENV("DM_VK_AFF_REPLAY", 0), a = (unsigned)VKA_ENV("DM_VK_AFF_ALL", 0);
     if (a != a_was) { a_was = a; if (a) { DIR *d = opendir("/proc/self/task"); struct dirent *e; int n = 0;
             while (d && (e = readdir(d))) if (e->d_name[0] != '.') { aff_set((pid_t)atoi(e->d_name), a); n++; }
             if (d) closedir(d); VLOG("DM_VK_AFF_ALL=%#x: %d threads", a, n); } }
+    int l = VKA_ENV("DM_VK_AFF_LANES", 0); if (l < 0) l = 0;
+    if (l != l_was || (l && wns() - l_t > 1000000000ull)) { aff_lanes(l, l != l_was); l_was = l; l_t = wns(); }   // again each second: threads the game starts later, and after Android's or DM_VK_AFF_ALL's reset
     if (r != r_was) { r_was = r; if (r) { aff_set(0, r); VLOG("DM_VK_AFF_REPLAY=%#x", r); } }
 }
 // ---------- Queue dependencies (vka_qsched.h), on the worker thread ----------

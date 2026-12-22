@@ -425,6 +425,15 @@ $(B)/t_pollwait: t_pollwait.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_pollwait.c t_condvar_stub.c
 $(B)/t_preempt: t_preempt.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_preempt.c t_condvar_stub.c
+$(B)/t_wake_order: t_wake_order.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_wake_order.c t_condvar_stub.c
+.PHONY: wakeorder wakeorder-android
+wakeorder: $(B)/t_wake_order
+	$(B)/t_wake_order 200
+run: wakeorder
+# The same for an Android arm64 device, where the times count (t_wake_order.c says how to run it): NDK_CC = the NDK's clang
+wakeorder-android: t_wake_order.c t_wake_order_android.h ../hle_thread.c ../plat/plat_android.c ../dm.h $(GAME_H) | $(B)
+	$(NDK_CC) --target=aarch64-linux-android33 -O1 -Wno-unused-function -I.. $(GINC) -o $(B)/t_wake_order_arm64 t_wake_order.c ../plat/plat_android.c -lm -llog -landroid
 .PHONY: preempt
 preempt: $(B)/t_preempt
 	$(B)/t_preempt
