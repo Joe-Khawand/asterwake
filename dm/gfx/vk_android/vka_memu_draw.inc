@@ -383,6 +383,12 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
         if (dw->ind) {   // {count, first}, as the GPU holds it now
             VkDeviceSize dst = MB.rec.off + ((VkDeviceSize)E->rec * VKA_MEMU_REC_WORDS + VKA_MEMU_R_COUNT) * 4;
             if (!memu_copy_args(dw->ind, MB.rec.buf, dst)) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("indirect mesh draw record at %#llx not in placed guest RAM: skipped", (unsigned long long)dw->ind); return 1; }
+            if (dw->mdi_cnt) {   // one record of a multi-draw: the setup pass compares its number with the count the GPU holds
+                VkBuffer cb; VkDeviceSize co;
+                if (!vka_indirect_range(dw->mdi_cnt, 4, &cb, &co) || (co & 3)) { VRED_ONCE("mesh multi-draw count at %#llx not in placed guest RAM: skipped", (unsigned long long)dw->mdi_cnt); return 1; }
+                r[VKA_MEMU_R_NTASK] = (uint32_t)dw->mdi_i + 1;
+                VkBufferCopy cc = {co, dst + (VKA_MEMU_R_TOTAL - VKA_MEMU_R_COUNT) * 4, 4}; vk.vkCmdCopyBuffer(g_cb, cb, MB.rec.buf, 1, &cc);
+            }
         } else { r[VKA_MEMU_R_COUNT] = dw->count > 0 ? (uint32_t)dw->count : 0; r[VKA_MEMU_R_FIRST] = dw->first > 0 ? (uint32_t)dw->first : 0; }
         if (MB.fresh && !MB.soa && !ts && !dw->ind && dw->count > 0) {
             uint32_t groups = (uint32_t)dw->count;

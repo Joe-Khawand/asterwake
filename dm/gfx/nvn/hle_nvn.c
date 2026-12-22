@@ -77,6 +77,8 @@ typedef struct { const char *name; void *fn; } nvn_impl;
     PLAT_TABLE(swnvn) static const nvn_impl e_##name = {#name, (void *)h_##name}; \
     static ret h_##name(__VA_ARGS__)
 // Newer interfaces without prototypes: no signature check
+#define ONCE_LOG(...) do { static int once_; if (!once_++) LOG("[nvn] " __VA_ARGS__); } while (0)
+#define ONCE_LOGQ(g, ...) do { static int once_; if (!once_++) LOGQ(g, "[nvn] " __VA_ARGS__); } while (0)   // a note default play would print: only while log group g is on (dm.h "Log groups")
 #define NVN_NOPROTO(name, ret, ...)                                                               \
     static ret h_##name(__VA_ARGS__);                                                             \
     PLAT_TABLE(swnvn) static const nvn_impl e_##name = {#name, (void *)h_##name}; \
@@ -2547,9 +2549,25 @@ static void rec_draw_idx(NVNcommandBuffer *c, p_draw_idx d) {
 #if defined(__ANDROID__)
 // NVN2 mesh draw: count task workgroups (or mesh workgroups when the program has no task shader) from first, with the bound program's task and mesh shaders. A draw like the
 // others (it opens and joins render passes the same way); the Vulkan replay draws it with vkCmdDrawMeshTasksEXT (vka_draw.c). The signature is the game's calls' (switch2mac
-// hle_nvn.c, MIT: x1 = 0, x2 = workgroups in Mario Kart World). Indirect draw: arguments (groupCountX, Y, Z) read from ind by GPU. The 3D and multi-draw variants keep the unimplemented stub.
+// hle_nvn.c, MIT: x1 = 0, x2 = workgroups in Mario Kart World). Indirect draw: arguments (groupCountX, Y, Z) read from ind by GPU.
 NVN_NOPROTO(nvnCommandBufferDrawMeshTasks, void, NVNcommandBuffer *c, int first, int count) { rec_draw(c, (p_draw){NVN_PRIM_MESH, first, count, 1, 0, 0}); }
 NVN_NOPROTO(nvnCommandBufferDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind) { rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, 1, 0, ind}); }
+// Several of them: (records, draws, stride) and (records, address of the GPU's draw count, most draws, stride), a stride below 1 meaning records without a gap, 8 bytes each (the
+// driver's code, sdk+0x6816e0, +0x6817e0, +0x680e20). Each is recorded as indirect draws; the count is applied on the GPU by the mesh emulation's setup pass, else on the CPU
+static void rec_mesh_multi(NVNcommandBuffer *c, uint64_t ind, uint64_t cnt, int n, int stride) {
+    enum { MESH_MULTI_MAX = 1024, MESH_RECORD = 8 };
+    if (stride < 1) stride = MESH_RECORD;
+    if (!ind || (ind | (unsigned)stride | cnt) & 3 || stride > 0xFFFF) { ONCE_LOG("[RED] mesh multi-draw of %d records at %#llx, stride %d, count at %#llx: not drawn", n, (unsigned long long)ind, stride, (unsigned long long)cnt); return; }
+    if (n > MESH_MULTI_MAX) { ONCE_LOG("[RED] mesh multi-draw of up to %d draws: only the first %d are made", n, MESH_MULTI_MAX); n = MESH_MULTI_MAX; }
+    for (int i = 0; i < n; i++) rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, 1, 0, ind + (uint64_t)i * (uint64_t)stride, cnt, cnt ? i : 0, cnt ? (uint16_t)n : 0, cnt ? (uint16_t)stride : 0});
+}
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind, int n, ptrdiff_t stride) { rec_mesh_multi(c, ind, 0, n, (int)stride); }
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirectCount, void, NVNcommandBuffer *c, NVNbufferAddress ind, NVNbufferAddress cnt, int max, ptrdiff_t stride) { rec_mesh_multi(c, ind, cnt, max, (int)stride); }
+// The translated task and mesh shaders read a workgroup's number in one dimension
+NVN_NOPROTO(nvnCommandBufferDrawMeshTasks3D, void, NVNcommandBuffer *c, int x, int y, int z) {
+    if (y == 1 && z == 1) h_nvnCommandBufferDrawMeshTasks(c, 0, x);
+    else if (x > 0 && y > 0 && z > 0) ONCE_LOG("[RED] DrawMeshTasks3D of %d x %d x %d workgroups: more than one dimension is not drawn yet", x, y, z);
+}
 #endif
 static void copy_view(view_t *dst, uint8_t *has, const NVNtextureView *v) { *has = v != NULL; if (v) *dst = *(const view_t *)v; }
 // Records with textures snapshot the texture objects (0x80 bytes each, after the record struct) and replay reads the snapshots: an NVN command no longer depends on the API object once recorded, and the game may finalize, free or reuse it before submitting.
@@ -3166,6 +3184,15 @@ static const char *const g_nops[] = {
 #endif
 };
 #ifdef __ANDROID__
+// Calls without a visible effect. The checkpoint calls only answer 1 in the console's own driver (sdk+0x64bf60 to +0x64bfd0). The precision bias counts for conservative
+// rasterization alone and the subtile size is a cache hint. The queue's memory counters are for development: this queue uses none of the memory they count
+#define ANSWERS(name, v) NVN_NOPROTO(name, uint64_t, void) { return v; }
+ANSWERS(nvnCommandBufferInsertCheckpointStatic, 1) ANSWERS(nvnCommandBufferInsertCheckpointDynamic, 1) ANSWERS(nvnDeviceSetAutomaticCheckpointsEnable, 1)
+ANSWERS(nvnDeviceSetAutomaticCheckpointsSamplingInterval, 1) ANSWERS(nvnDeviceSetAutomaticCheckpointsByDebugGroup, 1) ANSWERS(nvnDeviceSetAutomaticCheckpointsMask, 1)
+ANSWERS(nvnDeviceSetCheckpointCallStacksEnable, 1) ANSWERS(nvnDeviceSetCheckpointMaxCallStacksDepth, 1)
+ANSWERS(nvnCommandBufferSetSubpixelPrecisionBias, 0) ANSWERS(nvnCommandBufferOverrideSubtileSize, 0) ANSWERS(nvnDeviceApplyDeferredFinalizes, 0)
+ANSWERS(nvnQueueGetTotalCommandMemoryUsed, 0) ANSWERS(nvnQueueGetTotalControlMemoryUsed, 0) ANSWERS(nvnQueueGetTotalComputeMemoryUsed, 0) ANSWERS(nvnQueueResetMemoryUsageCounts, 0)
+#undef ANSWERS
 // Display primaries, white point and luminance are independent of the content levels.
 NVN_NOPROTO(nvnWindowSetHdrDisplayMetadata, void, NVNwindow *w,
             float rx, float ry, float gx, float gy, float bx, float by, float wx, float wy, float min_lum, float max_lum) {
@@ -4151,8 +4178,6 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
 
 // ---------- State-only interfaces used by newer-SDK games (SMBW): buffer objects, pool / sampler / texture queries, views, color state, device and window ----------
 // They only read and write the object itself and record no commands. Where the host has no matching capability (texture channel swizzle, depth / stencil sampling mode, sampler reduction, virtual mapping) the first occurrence logs one line and the call returns normally.
-#define ONCE_LOG(...) do { static int once_; if (!once_++) LOG("[nvn] " __VA_ARGS__); } while (0)
-#define ONCE_LOGQ(g, ...) do { static int once_; if (!once_++) LOGQ(g, "[nvn] " __VA_ARGS__); } while (0)   // a note default play would print: only while log group g is on (dm.h "Log groups")
 
 #ifdef __ANDROID__
 // The deferred message reset borrows a descriptor until submission. Resolve
@@ -5983,6 +6008,18 @@ NVN(nvnCommandBufferSetRenderEnableConditional, void, NVNcommandBuffer *c, NVNco
     if (DM_GAME_RENDER_COND) *REC(c, OP_RENDER_COND, p_render_cond) = (p_render_cond){(int)m & 1, 0, a};
     else ONCE_LOG("[RED] SetRenderEnableConditional: the host draws anyway for now");
 }
+#if defined(__ANDROID__)
+// NVN2 has an enable for each engine. Its driver writes SetRenderEnable to the 3D engine only, SetComputeEnable to compute and SetCopyEnable to the copy engines (Ocarina of Time's
+// sdk, SDK 21, read statically: sdk+0x698090, +0x689d70, +0x650d50), with the arguments of SetRenderEnable and SetRenderEnableConditional. The replay decides in vka_exec.c OP_ENGINE_COND
+static void rec_engine_cond(NVNcommandBuffer *c, int engine, int mode, uint64_t a) {
+    if (a) shp_bind(SHK_COND, a, 0);
+    *REC(c, OP_ENGINE_COND, p_render_cond) = (p_render_cond){mode, engine, a};
+}
+NVN_NOPROTO(nvnCommandBufferSetComputeEnable, void, NVNcommandBuffer *c, uint32_t en) { rec_engine_cond(c, NVN_COND_COMPUTE, (en & 0xff) ? 2 : 3, 0); }
+NVN_NOPROTO(nvnCommandBufferSetCopyEnable, void, NVNcommandBuffer *c, uint32_t en) { rec_engine_cond(c, NVN_COND_COPY, (en & 0xff) ? 2 : 3, 0); }
+NVN_NOPROTO(nvnCommandBufferSetComputeEnableConditional, void, NVNcommandBuffer *c, NVNconditionalRenderMode m, NVNbufferAddress a) { rec_engine_cond(c, NVN_COND_COMPUTE, (int)m & 1, a); }
+NVN_NOPROTO(nvnCommandBufferSetCopyEnableConditional, void, NVNcommandBuffer *c, NVNconditionalRenderMode m, NVNbufferAddress a) { rec_engine_cond(c, NVN_COND_COPY, (int)m & 1, a); }
+#endif
 // Fire Emblem: Three Houses turns depth clamp on for its scenes; ignored, the ground right under its close-up battle cameras was clipped away and the lighting pass painted the sky's fog colour there
 NVN(nvnCommandBufferSetDepthClamp, void, NVNcommandBuffer *c, uint32_t en) { REC(c, OP_DEPTH_CLAMP, p_depth_clamp)->on = (en & 0xff) != 0; }
 // The depth bounds test: a fragment passes when the depth already stored at its sample lies in [lo, hi]. It was a no-op here (g_nops), so a draw meant to touch only a

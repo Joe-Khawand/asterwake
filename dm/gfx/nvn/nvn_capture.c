@@ -59,7 +59,8 @@ _Static_assert(OP_ENGINE_MARKER == 67 && sizeof(nvn_marker_id) == 8 && offsetof(
 _Static_assert(OP_TESS_INNER == 68 && sizeof(p_tess_inner) == 8, "stable inner patch levels");
 _Static_assert(OP_TESS_OUTER == 69 && sizeof(p_tess_outer) == 16, "stable outer patch levels");
 _Static_assert(OP_VP_ARRAY == 70 && sizeof(p_vp_array) == 16 + 15 * 16, "stable viewport arrays");
-_Static_assert(OP_COUNT_ == 71, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
+_Static_assert(OP_ENGINE_COND == 71, "stable engine conditions");
+_Static_assert(OP_COUNT_ == 72, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
 
 const char *cap_layout(void) {
     // sizes and pointer offsets as the walk knows them (the asserts above hold them to nvn_obj.h); bump this text with any change to the walk
@@ -218,7 +219,7 @@ int cap_rec_fields(uint32_t op, uint8_t *payload, uint32_t size, const cap_ops *
         case OP_CLEAR_BUF: return HAS(8) && ops->addr(ctx, F(0), u64_at(payload + 8), 1);
         case OP_TF_BIND: return HAS(16) && ops->addr(ctx, F(8), u64_at(payload + 16), 1);
         case OP_TF_STATE: return HAS(8) && ops->addr(ctx, F(8), 32, 1);
-        case OP_RENDER_COND: if (!HAS(8)) return 0; return i32_at(payload) >= 2 || ops->addr(ctx, F(8), 32, 0);
+        case OP_RENDER_COND: case OP_ENGINE_COND: if (!HAS(8)) return 0; return i32_at(payload) >= 2 || ops->addr(ctx, F(8), 32, 0);
     }
     return 0;
 }

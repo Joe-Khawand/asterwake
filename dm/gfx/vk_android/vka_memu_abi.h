@@ -33,10 +33,10 @@
 #define VKA_MEMU_R_MAXV 18        // in: the mesh program's most vertices
 #define VKA_MEMU_R_DRAWV 19       // in: vertices drawn (indices of an indexed draw) per mesh workgroup
 #define VKA_MEMU_R_MAXG 20        // in: the most workgroups in one dispatch dimension (the device's maxComputeWorkGroupCount[0], at most 65535)
-#define VKA_MEMU_R_NTASK 21       // out: task workgroups dispatched
+#define VKA_MEMU_R_NTASK 21       // out: task workgroups dispatched. In, for the setup pass: a multi-draw's record number + 1, else 0
 #define VKA_MEMU_R_PAYLOAD 22     // out: arena word of the task payloads (WT words each)
 #define VKA_MEMU_R_COUNTS 23      // out: arena word of the tasks' mesh workgroup counts, which the distribution pass turns into exclusive offsets
-#define VKA_MEMU_R_TOTAL 24       // out: mesh workgroups dispatched
+#define VKA_MEMU_R_TOTAL 24       // out: mesh workgroups dispatched. In: the draw count of the multi-draw, copied on the GPU
 #define VKA_MEMU_R_VBASE 25       // out: arena word of the vertex region (a multiple of VW; of VSTRIDE for an interleaved draw)
 #define VKA_MEMU_R_PBASE 26       // out: arena word of the primitive region (an indexed draw's index buffer: firstIndex)
 #define VKA_MEMU_R_WANT 27        // out: mesh workgroups asked for, before the arena's room cut them

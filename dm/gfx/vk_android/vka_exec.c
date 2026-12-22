@@ -10,6 +10,7 @@
 #include "vka_hangparts.h"
 #include "../nvn/nvn_mtl.h"
 #include "../nvn/nvn_timestamp.h"
+#include "../tex/nvn_deswizzle.h"
 #include "vka_present_rot.h"
 #include "vka_depthcopy_spv.h"
 #include "vka_clearmask_spv.h"
@@ -25,7 +26,7 @@
 #include <string.h>
 #include "vka_tstick.h"
 
-typedef struct { uint64_t serial; p_set_rt rt; int has_rt; p_scissor sc; int has_sc; int64_t copy_stride, copy_img_stride; int rc_skip, rc_eval, rc_gpu, rc_cat; uint32_t rc_slot, rc_inv; vka_dstate d; vka_tf_queue tf;
+typedef struct { uint64_t serial; p_set_rt rt; int has_rt; p_scissor sc; int has_sc; int64_t copy_stride, copy_img_stride; int rc_skip, rc_eval, rc_gpu, rc_cat, cs_skip, copy_skip; uint32_t rc_slot, rc_inv; vka_dstate d; vka_tf_queue tf;
     uint32_t graphics_scg, priority_report[2];
     nvn_marker_id marker[2];
 } qstate;   // what a queue keeps between submissions (d: the draw state, vka_draw.c; rc_gpu .. rc_inv: Render conditions on the GPU)
@@ -4370,7 +4371,7 @@ static int memu_allowed(uint32_t op) {
     case OP_REPORT_COUNTER: case OP_RESET_COUNTER: case OP_FENCE_SYNC: case OP_VIEWPORTS: case OP_DEPTH_RANGE: case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_VATTR:
     case OP_BIND_VSTREAM: case OP_BIND_VBUF: case OP_BIND_VBUF1: case OP_BIND_UBO: case OP_BIND_UBO_SMALL: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_TEX1: case OP_BIND_SAMP:
     case OP_BIND_IMG: case OP_STENCIL: case OP_POLY_OFFSET: case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: case OP_BLEND_COLOR: case OP_DEPTH_CLAMP: case OP_TF_BIND:
-    case OP_DEPTH_BOUNDS: case OP_RAST_DISCARD: case OP_VP_ARRAY: case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_PUSH_CONST: return 1;
+    case OP_DEPTH_BOUNDS: case OP_RAST_DISCARD: case OP_VP_ARRAY: case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_PUSH_CONST: case OP_ENGINE_COND: return 1;
     case OP_ENGINE_MARKER: case OP_GRAPHICS_PRIORITY: case OP_TESS_INNER: case OP_TESS_OUTER: case OP_PATCH_SIZE: return 1;
     case OP_BIND_ACCEL: case OP_BIND_MESSAGE:
     case OP_BIND_RANGES: return 0;  // replay reads the live array once before the next mesh look-ahead
@@ -4396,7 +4397,7 @@ static int memu_walk(const uint8_t *p, int phase) {
         if (!memu_allowed(h.op) || h.size < 8) { stop = memu_stop_kind(h.op); break; }
         if (h.op == OP_CLEAR_DS && phase == MEMU_ADD) vka_memu_occ_clear(a, h.size);   // (the draws after a depth clear get no depth pyramid)
         if (h.op == OP_DRAW) { p_draw t; const p_draw *d = draw_rec(a, h.size, &t);
-            if (d->prim == NVN_PRIM_MESH && !d->mdi_cnt) {
+            if (d->prim == NVN_PRIM_MESH) {
                 if (cond == VKA_MEMU_COND_SKIP) { p += h.size; continue; }   // (the replay skips it: no entry, in every walk alike)
                 if (n >= (phase == MEMU_TASK || phase == MEMU_MESH ? g_memu_take : vka_memu_batch_cap())) { stop = MEMU_STOP_LIMIT; break; }
                 if (phase < 0) return 1;
@@ -4426,7 +4427,7 @@ static void memu_scan(const uint8_t *p) {
 static void memu_cond_skip(const uint8_t *p, const void *a, uint32_t size) {
     if (!S.rc_eval || !vka_memu_on() || !g_memu_cover || g_memu_sub != g_n_sub || size < 8) return;   // (no look-ahead reached it: no entry of its own)
     p_draw t; const p_draw *d = draw_rec(a, size, &t);
-    if (d->prim == NVN_PRIM_MESH && !d->mdi_cnt) vka_memu_cskip(p);
+    if (d->prim == NVN_PRIM_MESH) vka_memu_cskip(p);
 }
 static void memu_before_draw(const uint8_t *p, const p_draw *d) {
     if (!vka_memu_on()) return;
@@ -4494,7 +4495,8 @@ static uint64_t rc_address(uint64_t a, uint64_t n) {
 }
 #endif
 static int rc_cond(const p_render_cond *rc, const uint8_t *next) {
-    int on = VKA_ENV("DM_VK_RC_GPU", 0) != 0, why, which, inv; uint64_t q[2]; rcg_side s[2];
+    int on = next && VKA_ENV("DM_VK_RC_GPU", 0) != 0, why, which, inv;   // (next: the record after the condition; none for a condition the GPU does not take)
+    uint64_t q[2]; rcg_side s[2];
     const rc_ent *a = rcm_find(rc->addr), *b = rcm_find(rc->addr + 16);
     int untracked = rcg_untracked(DM_GAME_RENDER_COND, a != NULL, b != NULL);
 #ifdef DM_GENERIC_HOST
@@ -4540,6 +4542,22 @@ static void rc_draw_count(void) {   // a draw under a counter condition (the sta
     g_rcs_d[S.rc_cat < RCG_N ? S.rc_cat : RCG_UNKNOWN]++;
     if (S.rc_gpu && g_rcg_cur >= 0 && (uint64_t)g_rcg_cur >= g_rcgr_t) g_rcgr[g_rcg_cur % RCG_RING].draws++;
 }
+// NVN2's enables of compute and copies (OP_ENGINE_COND), decided on the CPU: work whose counters are not known yet runs. Its driver writes SetRenderEnable to the 3D engine only
+// (hle_nvn.c rec_engine_cond), so a render condition does not hold back a Switch 2 game's dispatches; for the Switch it does, as before
+static void engine_cond(const p_render_cond *rc) {
+    int skip = rc->mode == 3;
+    if (rc->mode < 2) {
+        int cat = S.rc_cat; p_render_cond pair = *rc;
+#ifdef DM_GENERIC_HOST
+        if (DM_GAME_RENDER_COND == 2) pair.addr = rc_address(rc->addr, 32);
+#endif
+        skip = pair.addr && rc_cond(&pair, NULL);
+        S.rc_cat = cat;
+    }
+    if (rc->pad == NVN_COND_COMPUTE) S.cs_skip = skip;
+    else if (rc->pad == NVN_COND_COPY) S.copy_skip = skip;
+}
+static int compute_skipped(void) { return nvn_gob_switch2 ? S.cs_skip : S.rc_skip; }
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
         if (g_cb && vka_hung()) abandon_recording();
@@ -4668,9 +4686,10 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
 #endif
             else S.rc_skip = rc_cond(rc, p + h.size);
             break; }
+        case OP_ENGINE_COND: engine_cond(a); break;
         case OP_RESET_COUNTER: { uint64_t t; memcpy(&t, a, 8); if (t == NVN_COUNTER_TYPE_SAMPLES_PASSED) oq_reset(); break; }
-        case OP_CLEAR_BUF: mdx_write(); qdx_write(); if (g_cb) { const p_clear_buf *cb = a; vka_rw_pre(g_cb); buf_fill(cb->addr, cb->size, cb->value); vka_barrier(g_cb); vka_rw_point(g_cb, 'f', 0, cb->value, cb->addr); } break;
-        case OP_COPY_B2B: mdx_write(); qdx_write(); if (g_cb) { uint64_t s_, d, n; memcpy(&s_, a, 8); memcpy(&d, (const uint8_t *)a + 8, 8); memcpy(&n, (const uint8_t *)a + 16, 8); vka_rw_pre(g_cb); buf_copy(s_, d, n); vka_barrier(g_cb); vka_rw_point(g_cb, 'c', 0, s_, d); } break;
+        case OP_CLEAR_BUF: mdx_write(); qdx_write(); if (g_cb && !S.copy_skip) { const p_clear_buf *cb = a; vka_rw_pre(g_cb); buf_fill(cb->addr, cb->size, cb->value); vka_barrier(g_cb); vka_rw_point(g_cb, 'f', 0, cb->value, cb->addr); } break;
+        case OP_COPY_B2B: mdx_write(); qdx_write(); if (g_cb && !S.copy_skip) { uint64_t s_, d, n; memcpy(&s_, a, 8); memcpy(&d, (const uint8_t *)a + 8, 8); memcpy(&n, (const uint8_t *)a + 16, 8); vka_rw_pre(g_cb); buf_copy(s_, d, n); vka_barrier(g_cb); vka_rw_point(g_cb, 'c', 0, s_, d); } break;
         case OP_MESSAGE_RESET: {
             if (!g_cb || h.size != 8 + sizeof(p_msg_reset)) break;
             p_msg_reset msg;
@@ -4701,10 +4720,10 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             break;
         case OP_CLEAR_DS: if (!S.rc_skip && g_cb) clear_ds(a); break;
         case OP_CLEAR_TEX: if (vka_grid_enabled) grid_clear_request(NULL, a); if (!S.rc_skip && g_cb) clear_tex(a); break;
-        case OP_COPY_B2T: if (g_cb) copy_bt(a, 1); break;
-        case OP_COPY_T2B: mdx_write(); qdx_write(); if (g_cb) { vka_rw_pre(g_cb); copy_bt(a, 0); vka_rw_point(g_cb, 't', 0, 0, 0); } break;
-        case OP_COPY_T2T: if (g_cb) copy_t2t(a); break;
-        case OP_DLSS: if (!S.rc_skip && g_cb) dlss_eval(a); break;
+        case OP_COPY_B2T: if (g_cb && !S.copy_skip) copy_bt(a, 1); break;
+        case OP_COPY_T2B: mdx_write(); qdx_write(); if (g_cb && !S.copy_skip) { vka_rw_pre(g_cb); copy_bt(a, 0); vka_rw_point(g_cb, 't', 0, 0, 0); } break;
+        case OP_COPY_T2T: if (g_cb && !S.copy_skip) copy_t2t(a); break;
+        case OP_DLSS: if (!compute_skipped() && g_cb) dlss_eval(a); break;
         case OP_BARRIER: if (g_cb && !bar_kept) { int32_t bits; memcpy(&bits, a, 4); if (!vka_gbar_game(g_cb, (uint32_t)bits)) vka_barrier(g_cb); } break;   // (vka_gbar.c: between dispatches, a compute-to-compute barrier at the next one)
         case OP_DRAW: if (vka_grid_enabled) grid_target_request("draw_request"); if (S.rc_eval) rc_draw_count();
                       if (S.rc_skip) { vka_rtlog_skip(&S.rt, S.has_rt, &S.d, "skipped by a render condition"); memu_cond_skip(p, a, h.size); }
@@ -4716,7 +4735,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
                           vka_draw(&S.d, &S.rt, S.has_rt, &S.sc, S.has_sc, NULL, draw_idx_rec(a, h.size, &t)); oq_lost(sk); } else if (!S.rc_skip && g_oq_count) g_oq_lost++; break;
         case OP_DISPATCH:
             mdx_write(); qdx_write();
-            if (!S.rc_skip && g_cb) {
+            if (!compute_skipped() && g_cb) {
                 if (g_crumb_lv >= 4) g_watch_next = p + h.size;
                 vka_dispatch(&S.d, a);
                 if (g_crumb_lv >= 4) g_watch_next = NULL;

@@ -2,6 +2,7 @@
 // operations, depth and stencil, primitives, viewports, copies, DrawTexture, clears and counters. Runs the real entry points with the small shaders of t_vk_nvn.glsl (no game code), on any
 // Vulkan 1.3 driver.   t_vk_nvn [group ...]   prints one FAIL line per wrong result; the exit status is the number of them (capped)
 #include "vka.h"
+extern int nvn_gob_switch2;   // tex/nvn_deswizzle.h
 #include "nvn_protos.h"
 #include "nvn_count.h"
 #include "nvn_mtl.h"
@@ -584,6 +585,59 @@ static void g_mesh(void) {   // (GL's range by the viewport where the driver can
         T(n == W * H, "mesh, %s: %d of %d pixels have the depth %g (the first %g)", by, n, W * H, want, ((float *)out(0))[0]); }
     P(nvnDeviceSetDepthMode)(&dev, NVN_DEPTH_MODE_NEAR_IS_ZERO);
 }
+// Several mesh draws of one call: records {workgroups, first} that draw nothing, then the whole target, so a count one too low or a wrong stride leaves the target empty
+static void g_meshmulti(void) {
+    typedef void (*multi)(NVNcommandBuffer *, uint64_t, int, ptrdiff_t); typedef void (*counted)(NVNcommandBuffer *, uint64_t, uint64_t, int, ptrdiff_t);
+    static const struct { const char *n; int max, stride, count, gpu, want; } C[] = {{"2 records", 2, 8, -1, 0, 1}, {"1 record", 1, 8, -1, 0, 0}, {"2 records, stride 0", 2, 0, -1, 0, 1}, {"2 records, stride 16", 2, 16, -1, 0, 1}, {"no record", 0, 8, -1, 0, 0},
+        {"count 2 of 2", 2, 8, 2, 0, 1}, {"count 1 of 2", 2, 8, 1, 0, 0}, {"count 0 of 2", 2, 8, 0, 0, 0}, {"count 9 of 2", 2, 8, 9, 0, 1}, {"count 9 of 1", 1, 8, 9, 0, 0}, {"count 2 written by the GPU", 2, 16, 2, 1, 1}, {"count 1 written by the GPU", 2, 16, 1, 1, 0}};
+    enum { N = sizeof C / sizeof *C }; NVNtexture *t = rt32(); float w1[4] = {1, 1, 1, 1}; begin();
+    for (int k = 0; k < N; k++) {
+        uint32_t *r = (uint32_t *)(base + O_VTX + 256 * k), *cnt = r + 32; int st = (C[k].stride ? C[k].stride : 8) / 4; memset(r, 0, 256); r[st] = 1; *cnt = C[k].gpu ? 2 - (C[k].count == 2) * 2 : C[k].count;   // (the GPU's count differs from what the CPU sees)
+        if (C[k].gpu) { P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)cnt, 4, C[k].count); barrier(); }
+        states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_MS, S_FSF, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, w1, 16);
+        if (C[k].count < 0) ((multi)proc("nvnCommandBufferMultiDrawMeshTasksIndirect"))(&cmd, (uintptr_t)r, C[k].max, C[k].stride);
+        else ((counted)proc("nvnCommandBufferMultiDrawMeshTasksIndirectCount"))(&cmd, (uintptr_t)r, (uintptr_t)cnt, C[k].max, C[k].stride);
+        read_rt(t, (size_t)k * 4 * K);
+    }
+    for (int k = 0; k < 2; k++) { states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_MS, S_FSF, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, w1, 16);
+        ((void (*)(NVNcommandBuffer *, int, int, int))proc("nvnCommandBufferDrawMeshTasks3D"))(&cmd, !k, 1, 1); read_rt(t, (size_t)(N + k) * 4 * K); }
+    submit(); for (int k = 0; k < N; k++) { int n = covered((size_t)k * 4 * K); T(n == C[k].want * W * H, "mesh multi-draw, %s: %d pixels, expected %d", C[k].n, n, C[k].want * W * H); }
+    for (int k = 0; k < 2; k++) { int n = covered((size_t)(N + k) * 4 * K); T(n == !k * W * H, "DrawMeshTasks3D of %d x 1 x 1: %d pixels", !k, n); }
+    free(t);
+}
+// The enables of drawing, compute and copies: each holds back its own engine's work alone. A Switch game's SetRenderEnable holds back its dispatches too, as before
+static void g_enables(void) {
+    typedef void (*plain)(NVNcommandBuffer *, int); typedef void (*cond)(NVNcommandBuffer *, int, uint64_t); int was = nvn_gob_switch2;
+#ifdef DM_GENERIC_HOST
+    int rc = dm_generic_render_cond; dm_generic_render_cond = 2;
+#endif
+    static const char *E[] = {"Render", "Compute", "Copy"}; static const struct { const char *n; int mode, equal, on; } C[] = {{"off", 3, 0, 0}, {"on", 2, 0, 1}, {"if equal, counters equal", 0, 1, 1}, {"if equal, counters differ", 0, 0, 0}, {"if not equal, counters equal", 1, 1, 0}, {"if not equal, counters differ", 1, 0, 1}};
+    NVNtexture *t = rt32(), *src = TEX(NVN_FORMAT_RGBA8); uint64_t *r = (uint64_t *)(base + O_VTX); memset(r, 0xEE, 64); float w1[4] = {1, 1, 1, 1};
+    // Samples passed, reported four times: the first two reports are equal, the last two are not (only counters the queue reported decide a condition)
+    begin(); states(); target(t, NULL); P(nvnCommandBufferResetCounter)(&cmd, NVN_COUNTER_TYPE_SAMPLES_PASSED); for (int i = 0; i < 4; i++) { if (i != 1) quad(S_VS, S_FSF, w1, 16, 0.5f); P(nvnCommandBufferReportCounter)(&cmd, NVN_COUNTER_TYPE_SAMPLES_PASSED, (uintptr_t)(r + 2 * i)); } submit();
+    T(r[0] && r[2] == r[0] && r[6] > r[4], "the counters: %llu %llu %llu %llu", (unsigned long long)r[0], (unsigned long long)r[2], (unsigned long long)r[4], (unsigned long long)r[6]);
+    for (int i = 0; i < W * H; i++) ((uint32_t *)(base + O_BUF))[i] = 0xFFFFFFFF;
+    for (int s2 = 0; s2 < 2; s2++) for (int e = 0; e < (s2 ? 3 : 1); e++) for (int k = 0; k < 6; k++) {
+        char name[64]; uint64_t a = (uintptr_t)(r + (C[k].equal ? 0 : 4)); nvn_gob_switch2 = s2; memset(out(0), 0, 16 * K); begin(); from_buf(src, NULL, 0, 0, 0, W, H, 1, 0); states(); target(t, NULL); clearf(0, 0, 0, 0); barrier();
+        snprintf(name, sizeof name, "nvnCommandBufferSet%sEnable%s", E[e], C[k].mode < 2 ? "Conditional" : ""); if (C[k].mode < 2) ((cond)proc(name))(&cmd, C[k].mode, a); else ((plain)proc(name))(&cmd, C[k].mode == 2);
+        quad(S_VS, S_FSF, (float[4]){1, 1, 1, 1}, 16, 0.5f); fetch(S_CSF, handle(src, NULL, nearest()), 0, 0, W, 4 * K); P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)out(8 * K), 256, 7);
+        snprintf(name, sizeof name, "nvnCommandBufferSet%sEnable", E[e]); ((plain)proc(name))(&cmd, 1); barrier(); read_rt(t, 0); P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)out(12 * K), 256, 9); submit();
+        int got[3] = {covered(0) == W * H, px(4 * K, 5, 5)[0] == 1, out(8 * K)[63] == 7}, want[3] = {1, 1, 1}; want[e] = C[k].on; if (!s2 && !e) want[1] = C[k].on;
+        for (int w = 0; w < 3; w++) T(got[w] == want[w], "Switch%s, Set%sEnable %s: %s %s", s2 ? " 2" : "", E[e], C[k].n, (const char *[]){"the draw", "the dispatch", "the copy"}[w], got[w] ? "ran" : "did not run");
+        T(out(12 * K)[63] == 9, "Switch%s, Set%sEnable %s, then on: the copy did not run", s2 ? " 2" : "", E[e], C[k].n);
+    }
+    nvn_gob_switch2 = was; free(t); free(src);
+#ifdef DM_GENERIC_HOST
+    dm_generic_render_cond = rc;
+#endif
+}
+static void g_answers(void) {   // calls that only answer
+    static const struct { const char *n; uint64_t v; } A[] = {{"nvnCommandBufferInsertCheckpointStatic", 1}, {"nvnCommandBufferInsertCheckpointDynamic", 1}, {"nvnDeviceSetAutomaticCheckpointsEnable", 1}, {"nvnDeviceSetAutomaticCheckpointsSamplingInterval", 1},
+        {"nvnDeviceSetAutomaticCheckpointsByDebugGroup", 1}, {"nvnDeviceSetAutomaticCheckpointsMask", 1}, {"nvnDeviceSetCheckpointCallStacksEnable", 1}, {"nvnDeviceSetCheckpointMaxCallStacksDepth", 1}, {"nvnCommandBufferSetSubpixelPrecisionBias", 0},
+        {"nvnCommandBufferOverrideSubtileSize", 0}, {"nvnDeviceApplyDeferredFinalizes", 0}, {"nvnQueueGetTotalCommandMemoryUsed", 0}, {"nvnQueueGetTotalControlMemoryUsed", 0}, {"nvnQueueGetTotalComputeMemoryUsed", 0}, {"nvnQueueResetMemoryUsageCounts", 0}};
+    begin(); for (unsigned i = 0; i < sizeof A / sizeof *A; i++) { uint64_t v = ((uint64_t (*)(void *, uint64_t, uint64_t))proc(A[i].n))(strstr(A[i].n, "CommandBuffer") ? (void *)&cmd : strstr(A[i].n, "Queue") ? (void *)&queue : (void *)&dev, 0, 0); T(v == A[i].v, "%s answers %llu", A[i].n, (unsigned long long)v); }
+    submit();
+}
 // Shader modules made for the draws, without the optimizer's thread, which makes the whole pipeline after a join
 static PFN_vkCreateShaderModule g_mkmod; static _Atomic int g_drawmods;
 static void count_mod(void) { char n[32] = ""; pthread_getname_np(pthread_self(), n, sizeof n); if (strcmp(n, "vk-psopt")) g_drawmods++; }
@@ -745,7 +799,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"parts", g_parts}, {"joins", g_joins}};
+        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"parts", g_parts}, {"joins", g_joins}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_parts; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);

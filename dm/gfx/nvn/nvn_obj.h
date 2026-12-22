@@ -209,6 +209,7 @@ enum {
     OP_ENGINE_MARKER, // engine, event, domain and copied label
     OP_TESS_INNER, OP_TESS_OUTER,
     OP_VP_ARRAY,   // scissors or depth ranges of viewports 1 to 15 (p_vp_array); viewport 0's are OP_SCISSOR and OP_DEPTH_RANGE
+    OP_ENGINE_COND,  // an NVN2 enable of compute or copies alone (p_render_cond with pad = NVN_COND_COMPUTE / NVN_COND_COPY)
     OP_COUNT_
 };
 // Payload (immediately follows op_hdr)
@@ -253,7 +254,7 @@ typedef struct { int32_t index, mask; float rgba[4]; } p_clear_color;
 // Older Android recordings may append exact words after the ordinary float clear.
 typedef struct { p_clear_color base; uint32_t words[4]; } p_clear_color_exact;
 typedef struct { uint64_t h; NVNdrawTextureRegion d, s; } p_draw_tex;   // nvnCommandBufferDrawTexture: texture handle, destination (pixels) and source (texels) regions
-typedef struct { int32_t mode, pad; uint64_t addr; } p_render_cond;   // mode 0 / 1: SetRenderEnableConditional (render if the 64-bit counters at addr and addr + 16 are equal / not equal), 2 / 3: SetRenderEnable(true / false)
+typedef struct { int32_t mode, pad; uint64_t addr; } p_render_cond; enum { NVN_COND_COMPUTE = 1, NVN_COND_COPY = 2 };   // (OP_ENGINE_COND: pad says whose) mode 0 / 1: SetRenderEnableConditional (render if the 64-bit counters at addr and addr + 16 are equal / not equal), 2 / 3: SetRenderEnable(true / false)
 typedef struct { volatile uint32_t *val; uint32_t mode, value; } p_wait_event;   // nvnCommandBufferWaitEvent: the event's word, NVNeventWaitMode (0 EQUAL, 1 GEQUAL_WRAP), the value
 typedef struct { const sync_t *sync; } p_wait_sync;                                // nvnCommandBufferWaitSync
 typedef struct { float depth; int32_t depth_mask, stencil, stencil_mask; } p_clear_ds;
