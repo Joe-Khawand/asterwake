@@ -509,11 +509,11 @@ static void qos_apply(thr_t *t) {   // on the thread itself, holding G (prio and
 }
 // A host helper thread (audio notify / silent sink, vsync, movie decode) created from a guest thread inherits that thread's class; under DM_QOS_MAP it sets its own instead
 void dm_host_helper_qos(plat_qos_t q) { if (g_qos_map) plat_qos_set_self(q); }
-int dm_guest_pinned(int *tid, int *core, int cap) {
+int dm_guest_pinned(int *tid, int *core, int *prio, int cap) {
     int n = 0;
     pthread_mutex_lock(&G);
     for (thr_t *t = g_all; t && n < cap; t = t->all)
-        if (t->entered && !t->exited && !t->host_owned && t->mport && t->mask && !(t->mask & (t->mask - 1))) { tid[n] = (int)t->mport; core[n++] = __builtin_ctzll(t->mask); }
+        if (t->entered && !t->exited && !t->host_owned && t->mport && t->mask && !(t->mask & (t->mask - 1))) { tid[n] = (int)t->mport; prio[n] = t->prio; core[n++] = __builtin_ctzll(t->mask); }
     pthread_mutex_unlock(&G);
     return n;
 }

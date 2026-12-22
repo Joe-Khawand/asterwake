@@ -110,27 +110,72 @@ int vka_worker_on(void) {
 // Core placement experiments (live, CPU masks as decimal numbers, 0 = leave as is: 192 = cpus 6-7): DM_VK_AFF_REPLAY for this thread, DM_VK_AFF_ALL for every thread of the process (read at each job),
 // DM_VK_AFF_LANES one phone core for each Switch core: 345612 = the game's threads pinned to Switch core 0 run on cpu 3 alone, core 1's on cpu 4 ... It wins over DM_VK_AFF_ALL, which can keep every other
 // thread off those cores (docs/reference/threads.md, "Workers on different cores start milliseconds apart")
+// DM_VK_AFF_REPLAY=-1: this thread on the cores with the phone's top clock, tried again while the phone has them parked (the kernel then refuses the mask, and parking a core later puts the thread back
+// on all cores)
+// DM_VK_LEAD_NICE=<n>: the game's threads pinned to Switch core 0 at the main thread's priority or better get this nice value, ahead of the workers of the other cores (they all have -4). On a console
+// each of them has its core at once; here they queue for a few fast cores, and the one on core 0 is the one the others build on (the main thread, the first worker of a job system)
 #include <sched.h>
 #include <dirent.h>
 #include <errno.h>
+#include <sys/resource.h>
+#define AFF_THREADS 256   // Mario Kart World has more than 64 pinned threads
+#define LEAD_PRIO 44      // Horizon's default, the main thread's: background threads of core 0 (48 and more) stay behind
 static void aff_set(pid_t tid, unsigned mask) {
     cpu_set_t cs; CPU_ZERO(&cs); for (int c = 0; c < 32; c++) if (mask >> c & 1) CPU_SET(c, &cs);
     if (sched_setaffinity(tid, sizeof cs, &cs)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("sched_setaffinity(%d, %#x): errno %d", (int)tid, mask, errno); }
 }
 static void aff_lanes(int v, int log) {   // v = 0: those threads on all cores again
-    int tid[64], core[64], n = dm_guest_pinned(tid, core, 64), placed = 0; char cpu[12]; int k = snprintf(cpu, sizeof cpu, "%d", v);
+    int tid[AFF_THREADS], core[AFF_THREADS], prio[AFF_THREADS], n = dm_guest_pinned(tid, core, prio, AFF_THREADS), placed = 0; char cpu[12]; int k = snprintf(cpu, sizeof cpu, "%d", v);
     for (int i = 0; i < n; i++) if (!v || core[i] < k) { aff_set(tid[i], v ? 1u << (cpu[core[i]] - '0') : ~0u); placed++; }
     if (log) VLOG("DM_VK_AFF_LANES=%d: %d of %d pinned game threads", v, placed, n);
 }
+static unsigned aff_top(void) {   // the cores with the highest top clock; 0 when all are alike or the phone reports no clocks
+    static unsigned mask; static int known; if (known) return mask;
+    long k[32] = {0}, top = 0, low = 0; int n = (int)sysconf(_SC_NPROCESSORS_CONF); if (n > 32) n = 32;
+    for (int c = 0; c < n; c++) {
+        char p[96]; snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
+        FILE *f = fopen(p, "r"); if (f) { if (fscanf(f, "%ld", &k[c]) != 1) k[c] = 0; fclose(f); }
+        if (k[c] > top) top = k[c];
+        if (!c || k[c] < low) low = k[c];
+    }
+    for (int c = 0; c < n && top > low; c++) if (k[c] == top) mask |= 1u << c;
+    known = 1; return mask;
+}
+static int aff_has(unsigned mask) {   // this thread is on exactly these cores
+    cpu_set_t cs; CPU_ZERO(&cs); if (sched_getaffinity(0, sizeof cs, &cs)) return 1;
+    for (int c = 0; c < 32; c++) if (!CPU_ISSET(c, &cs) != !(mask >> c & 1)) return 0;
+    return 1;
+}
+static void aff_top_keep(void) {
+    unsigned m = aff_top(); if (!m || aff_has(m)) return;
+    cpu_set_t cs; CPU_ZERO(&cs); for (int c = 0; c < 32; c++) if (m >> c & 1) CPU_SET(c, &cs);
+    static int said; if (!sched_setaffinity(0, sizeof cs, &cs) && !said) { said = 1; VLOG("DM_VK_AFF_REPLAY=-1: the replay thread runs on the fastest cores (mask %#x)", m); }
+}
+static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
+    static struct { int tid, was; } had[AFF_THREADS]; static int nhad;
+    if (!nice) { for (int i = 0; i < nhad; i++) setpriority(PRIO_PROCESS, (id_t)had[i].tid, had[i].was); if (log) VLOG("DM_VK_LEAD_NICE=0: %d game threads back to their own priority", nhad); nhad = 0; return; }
+    int tid[AFF_THREADS], core[AFF_THREADS], prio[AFF_THREADS], n = dm_guest_pinned(tid, core, prio, AFF_THREADS), lead = 0;
+    for (int i = 0; i < n; i++) {
+        if (core[i] || prio[i] > LEAD_PRIO) continue;
+        errno = 0; int now = getpriority(PRIO_PROCESS, (id_t)tid[i]); lead++;
+        if (errno || now == nice || setpriority(PRIO_PROCESS, (id_t)tid[i], nice)) continue;
+        int k = 0; while (k < nhad && had[k].tid != tid[i]) k++;
+        if (k == nhad && nhad < AFF_THREADS) { had[nhad].tid = tid[i]; had[nhad++].was = now; }
+    }
+    if (log) VLOG("DM_VK_LEAD_NICE=%d: %d game threads of Switch core 0 go first", nice, lead);
+}
 static void aff_check(void) {
-    static unsigned r_was, a_was; static int l_was; static uint64_t l_t;
-    unsigned r = (unsigned)VKA_ENV("DM_VK_AFF_REPLAY", 0), a = (unsigned)VKA_ENV("DM_VK_AFF_ALL", 0);
+    static unsigned a_was; static int l_was, r_was, p_was; static uint64_t l_t, r_t, p_t;
+    int r = VKA_ENV("DM_VK_AFF_REPLAY", 0), p = VKA_ENV("DM_VK_LEAD_NICE", 0); unsigned a = (unsigned)VKA_ENV("DM_VK_AFF_ALL", 0);
     if (a != a_was) { a_was = a; if (a) { DIR *d = opendir("/proc/self/task"); struct dirent *e; int n = 0;
             while (d && (e = readdir(d))) if (e->d_name[0] != '.') { aff_set((pid_t)atoi(e->d_name), a); n++; }
             if (d) closedir(d); VLOG("DM_VK_AFF_ALL=%#x: %d threads", a, n); } }
     int l = VKA_ENV("DM_VK_AFF_LANES", 0); if (l < 0) l = 0;
     if (l != l_was || (l && wns() - l_t > 1000000000ull)) { aff_lanes(l, l != l_was); l_was = l; l_t = wns(); }   // again each second: threads the game starts later, and after Android's or DM_VK_AFF_ALL's reset
-    if (r != r_was) { r_was = r; if (r) { aff_set(0, r); VLOG("DM_VK_AFF_REPLAY=%#x", r); } }
+    if (r != r_was) { r_was = r; r_t = 0; if (r > 0) { aff_set(0, (unsigned)r); VLOG("DM_VK_AFF_REPLAY=%#x", (unsigned)r); } }
+    if (r < 0 && wns() - r_t > 100000000ull) { aff_top_keep(); r_t = wns(); }
+    if (p < -20 || p > 0) p = 0;
+    if (p != p_was || (p && wns() - p_t > 1000000000ull)) { lead_nice(p, p != p_was); p_was = p; p_t = wns(); }   // again each second: threads the game starts later, and what else sets a priority
 }
 // ---------- Queue dependencies (vka_qsched.h), on the worker thread ----------
 uint64_t vka_rp_sub_commit_sig(uint64_t reserved, uint64_t signal);   // vka_exec.c

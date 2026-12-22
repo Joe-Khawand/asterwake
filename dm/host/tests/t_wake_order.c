@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
     for (long i = 0; i < NW; i++) assert(!pthread_create(&th[i], NULL, worker, (void *)i));
     for (int i = 0; i < load; i++) assert(!pthread_create(&lt[i], NULL, busy, (void *)(uintptr_t)rest));
     while (atomic_load(&done) < NW) usleep(100);
-    int tid[NW + 1], core[NW + 1], n = dm_guest_pinned(tid, core, NW + 1), seen = 0;
+    int tid[NW + 1], core[NW + 1], prio[NW + 1], n = dm_guest_pinned(tid, core, prio, NW + 1), seen = 0;
     for (int i = 0; i < n; i++) { seen |= 1 << core[i]; if (lanes[0] != '0' && core[i] < (int)strlen(lanes)) place(tid[i], 1u << (lanes[core[i]] - '0')); }
     assert(n == NW && seen == 0x3f);
     double *sig = calloc((size_t)rounds, 8), *last = calloc((size_t)rounds, 8);
