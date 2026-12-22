@@ -86,10 +86,13 @@ int main(void) {
     uint8_t mp[8 + 16] = {0}; size_t c = 0;
     CHECK(h_codec_HwOpusEnqueue(gd, &c, mp, sizeof mp) == 0 && c == sizeof mp, "manager: enqueue");
     CHECK(h_codec_HwOpusWaiting(gd) == 1 && h_codec_HwOpusMgrFreeIo(gm) == 3, "manager: one waiting, one I/O buffer used");
+    CHECK(h_codec_HwOpusMgrUsingIo(gm) == 1 && h_codec_HwOpusMgrTotalIo(gm) == 4, "manager: one of four I/O buffers in use");
+    CHECK(h_codec_HwOpusMgrUsingDec(gm) == 1 && h_codec_HwOpusMgrFreeDec(gm) == 1 && h_codec_HwOpusMgrTotalDec(gm) == 2, "manager: one of two decoders in use");
     CHECK(h_codec_HwOpusExecute(gm) == 0 && signals == 1 && h_codec_HwOpusCompleted(gd) == 1, "manager: execute decodes and signals");
     samples = 0;
     CHECK(h_codec_HwOpusDequeue(gd, &samples, pcm, sizeof pcm) == 0 && samples == 960 && pcm[0] == 1000, "manager: dequeue");
     CHECK(h_codec_HwOpusMgrFreeIo(gm) == 4, "manager: the I/O buffer is back");
+    CHECK(h_codec_HwOpusMgrUsingIo(gm) == 0, "manager: no I/O buffer in use");
     int r0 = resets;
     CHECK(h_codec_HwOpusEnqueue(gd, &c, mp, sizeof mp) == 0, "manager: enqueue again");
     h_codec_HwOpusReset(gd);
@@ -97,6 +100,7 @@ int main(void) {
     int f0 = finis;
     h_codec_HwOpusFini(gd);
     CHECK(finis == f0 + 1 && !opus_mdec_find(gd, 0), "manager: Finalize finalizes its decoder and forgets it");
+    CHECK(h_codec_HwOpusMgrUsingDec(gm) == 0 && h_codec_HwOpusMgrFreeDec(gm) == 2, "manager: the decoder is free again");
     h_codec_HwOpusMgrFini(gm);
 
     // A decoder the software class built in the game's object (Just Dance 2022: HardwareOpusDecoder::Initialize, then DecodeOpusInterleavedWithHardware(this + 0x08)): the

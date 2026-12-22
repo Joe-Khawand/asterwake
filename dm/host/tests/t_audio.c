@@ -137,8 +137,37 @@ static int test_flush(void) {
     puts("FlushAudioOutBuffers: a playing output hands back its queue in order and keeps playing; a stopped one keeps it");
     return 0;
 }
+static int test_contains(void) {
+    uint32_t out[16] = {0}; uint8_t prm[16]; int16_t pcm[2] = {10, -10}, played[2]; gbuf b = {0}, other = {0};
+    h_au_SetBuf(&b, pcm, sizeof pcm, sizeof pcm); h_au_InitParam(prm);
+    if (h_au_Rate(out) || h_au_Ch(out) || h_au_Fmt(out) || h_au_State(out) || h_au_Contains(out, &b)) { puts("FAIL AudioOut queries before the open"); return 1; }
+    if (h_au_Open(out, NULL, NULL, prm)) return 1;
+    int ok = !h_au_Contains(out, &b) && h_au_Append(out, &b) && h_au_Contains(out, &b) && !h_au_Contains(out, &other);
+    atomic_store(&ao(out)->state, STATE_STARTED);
+    pull(ao(out), (uint8_t *)played, sizeof played);
+    ok &= h_au_Contains(out, &b) && h_au_Released(out) == &b && !h_au_Contains(out, &b);   // played, then taken back
+    h_au_Close(out);
+    ok &= h_au_Rate(out) == RATE && h_au_Ch(out) == 2 && h_au_Fmt(out) == FMT_PCM16 && h_au_State(out) == STATE_STOPPED;
+    if (!ok) { puts("FAIL ContainsAudioOutBuffer or the queries after the close"); return 1; }
+    return 0;
+}
+static int test_microphone(void) {   // the built-in microphone, muted
+    char names[2][0x100]; uint8_t s[0x40], props[0x110]; os_format f = {OS_PCM16, 2, RATE}, bad = {99, 2, RATE}; int16_t pcm[8];
+    memset(names, 0xaa, sizeof names); memset(props, 0xbb, sizeof props);
+    int ok = h_is_List(names[0], 2) == 1 && !strcmp(names[0], "RawAudioIn") && (uint8_t)names[1][0] == 0xaa && h_is_List(names[0], 0) == 0;
+    ok &= h_is_Props(props, names[0]) == RES_OK && !strcmp((char *)props, "RawAudioIn") && props[0x10c] == 0xbb && h_is_Props(props, "Other") == RES_FAIL;
+    ok &= h_is_FmtOk(names[0], &f) && !h_is_FmtOk(names[0], &bad);
+    ok &= h_is_State(s) == OS_NONE && h_is_Start(s) == RES_FAIL && h_is_Read(s, pcm, 4) == 0 && h_is_GetGain(s) == 1.0f;   // never opened (Ocarina of Time)
+    ok &= h_is_Open(s, NULL, 0, "Other", &f, 1920) == RES_FAIL && h_is_Open(s, NULL, 0, names[0], &bad, 1920) == RES_FAIL;
+    ok &= h_is_Open(s, NULL, 0, names[0], &f, 1920) == RES_OK && h_is_State(s) == OS_STOPPED && h_is_Format(s).channels == 2 && h_is_Capacity(s) == 1920;
+    ok &= h_is_Start(s) == RES_OK && h_is_State(s) == OS_STARTED && h_is_Filled(s) == 0 && h_is_Read(s, pcm, 4) == 0 && h_is_Free(s) == 1920;
+    h_is_SetGain(s, 0.5f, 0); ok &= h_is_GetGain(s) == 0.5f;
+    h_is_Stop(s); ok &= h_is_State(s) == OS_STOPPED; h_is_Close(s); ok &= h_is_State(s) == OS_NONE;
+    if (!ok) { puts("FAIL the muted built-in microphone"); return 1; }
+    return 0;
+}
 int main(void) {
-    if (test_app_volume() || test_flush() || test_surround_output() || test_output_lifetime()) return 1;
+    if (test_app_volume() || test_flush() || test_surround_output() || test_output_lifetime() || test_contains() || test_microphone()) return 1;
     char out[64], ev[64]; uint8_t prm[16]; gbuf b[3]; static int16_t pcm[3][4800 * 2];
     h_au_InitParam(prm);
     if (h_au_Open(out, ev, NULL, prm)) return 1;

@@ -5,7 +5,9 @@
 #include <ctype.h>
 
 // The operation mode is runtime state (the front end can change it: iOS overheat downgrade switches to handheld): the single source is here, taken once from DM_OPMODE at startup, the environment variable is not read again afterwards
+#include <signal.h>
 #include <stdatomic.h>
+#include <unistd.h>
 static _Atomic int g_opmode = -1;
 int dm_opmode(void) {
     int m = g_opmode;
@@ -125,6 +127,15 @@ HLE_FORCE("_ZN2nn2oe23GetPreviousProgramIndexEv", "previous program index: launc
 HLE_FORCE("_ZN2nn2oe14ExecuteProgramEiPKvm", "launch another program of the application: the host runs only this one (logged)", void, h_oe_ExecProgram, int index, const void *param, size_t n) {
     (void)param; LOG("[RED] oe::ExecuteProgram(%d, %zu bytes of parameters): the host runs only this program; the game carries on", index, n);
 }
+// Restart the application (Super Smash Bros. Ultimate after a language change, once the choice is saved); on hardware it does not return. The SDK reads the null applet proxy. The host
+// cannot start itself again, so it ends as for SIGTERM (hle_lifecycle.c: the caches are written and the graphics drained) and the player opens the game again
+HLE_FORCE("_ZN2nn2oe28RequestToRelaunchApplicationEv", "restart the application: the host ends cleanly, the player starts it again; never returns", void, h_oe_Relaunch, void) {
+    LOG("oe::RequestToRelaunchApplication: the game asks to restart; it ends here, start it again");
+    kill(getpid(), SIGTERM);
+    for (;;) pause();   // another thread ends the host
+}
+// Super Mario Party Jamboree's Switch 2 program asks at boot; the SDK's version asks the applet proxy, which the host never opens
+HLE_FORCE("_ZN2nn2oe19IsTensorRtSupportedEv", "Tensor RT cores: the host has none", unsigned, h_oe_TensorRt, void) { return 0; }
 HLE_FORCE("_ZN2nn2oe16DisableRecordingEv", "video recording switch; the host has no system recording", void, h_oe_DisableRec, void) {}
 // Silence the game's sound in system video captures (through am; FINAL FANTASY RESONANCE imports both): the host records nothing
 HLE_FORCE("_ZN2nn2oe13MuteRecordingEv", "mute the sound of system video recording; the host has no system recording", void, h_oe_MuteRec, void) {}
@@ -290,6 +301,9 @@ HLE_FORCE("_ZN2nn2oe33EnableAlbumImageTakenNotificationEv", "screenshot-taken no
 HLE_FORCE("_ZN2nn2oe24IsInStoreDemoModeEnabledEv", "retail store demo mode (through am); never", unsigned, h_oe_StoreDemo, void) { return 0; }
 HLE_FORCE("_ZN2nn2oe27SetPerformanceConfigurationENS0_15PerformanceModeEi", "set the CPU/GPU clock config; the host does not scale clocks", void, h_oe_SetPerfCfg, int mode, int cfg) {
     LOGQ(hle, "oe::SetPerformanceConfiguration mode=%d cfg=%#x (ignored)", mode, cfg);
+}
+HLE_FORCE("_ZN2nn2oe27SetPerformanceConfigurationEi", "set the CPU/GPU clock config of the current mode; the host does not scale clocks", void, h_oe_SetPerfCfgCur, int cfg) {
+    LOGQ(hle, "oe::SetPerformanceConfiguration cfg=%#x (ignored)", cfg);
 }
 
 // Scripted state changes (verify lifecycle / overheat downgrade / a graphics scale change without a window): DM_OE_SCRIPT="focus=3@10,focus=1@20,opmode=0@30,gscale=2@40" (second N;

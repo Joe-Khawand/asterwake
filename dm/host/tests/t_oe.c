@@ -250,5 +250,11 @@ int main(void) {
     setenv("DM_LANG", "es-MX", 1); CHECK(h_oe_GetRegion() == 1, "es-MX is an American console");
     unsetenv("DM_LANG");
     { uint64_t v = h_oe_GetLang(); char c[9] = {0}; memcpy(c, &v, 8); CHECK(!strcmp(c, "en-US"), "no DM_LANG is en-US"); }
+    {   // A restart request ends the process through SIGTERM, which the host takes as a clean exit (hle_lifecycle.c), and never returns to the game
+        fflush(stdout); pid_t child = fork(); int st = 0;
+        if (!child) { signal(SIGTERM, SIG_DFL); alarm(10); h_oe_Relaunch(); _exit(1); }
+        CHECK(waitpid(child, &st, 0) == child && WIFSIGNALED(st) && WTERMSIG(st) == SIGTERM, "RequestToRelaunchApplication ends the host with SIGTERM");
+    }
+    CHECK(h_oe_TensorRt() == 0, "no Tensor RT cores");
     printf("== oe %d checks, %d failed ==\n", checks, fails); return fails != 0;
 }

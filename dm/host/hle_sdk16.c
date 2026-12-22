@@ -514,6 +514,31 @@ HLE_FORCE("_ZN2nn4diag6detail10VAbortImplEPKcS3_S3_iPKNS_6ResultEPKNS_2os17UserE
     LOG("[diag] abort at %s: %s (%s:%d) message format %s", fn ? fn : "?", expr ? expr : "?", file ? file : "?", line, fmt ? fmt : "?");
     diag_abort(res ? *(const uint32_t *)res : 0, __builtin_return_address(0));   // VAbortImpl never returns to its caller
 }
+// The module list: the SDK walks svcQueryMemory blocks for it and finds nothing on the host (Hitman: Absolution looks for the module that holds its read-only data and traps without one).
+// Answered from the host's module table. An entry is 0x30 bytes: the name's address, the base address, the size, the rest zero
+#define DIAG_MODULE_INFO 0x30
+HLE_FORCE("_ZN2nn4diag40GetRequiredBufferSizeForGetAllModuleInfoEv", "module list: the host's module table", size_t, h_diag_ModSize, void) {
+    size_t n = 0; for (int i = 0; i < g_nmod; i++) n += !g_mod[i].nro;
+    return n * DIAG_MODULE_INFO;
+}
+HLE_FORCE("_ZN2nn4diag16GetAllModuleInfoEPPNS0_10ModuleInfoEPvm", "module list: the host's module table", int, h_diag_Mods, void **out, void *buf, size_t size) {
+    int n = 0;
+    for (int i = 0; buf && i < g_nmod && (size_t)(n + 1) * DIAG_MODULE_INFO <= size; i++) {
+        if (g_mod[i].nro) continue;
+        uint64_t e[DIAG_MODULE_INFO / 8] = {(uint64_t)(uintptr_t)g_mod[i].name, (uint64_t)(uintptr_t)g_mod[i].base, g_mod[i].size};
+        memcpy((uint8_t *)buf + n++ * DIAG_MODULE_INFO, e, sizeof e);
+    }
+    if (out) *out = buf;
+    return n;
+}
+HLE_FORCE("_ZN2nn4diag27GetReadOnlyDataSectionRangeEPmS1_m", "the read-only data of the module at this base address", unsigned, h_diag_RoRange, uint64_t *start, uint64_t *end, uint64_t base) {
+    for (int i = 0; i < g_nmod; i++) if (!g_mod[i].nro && (uint64_t)(uintptr_t)g_mod[i].base == base) {
+        if (start) *start = base + g_mod[i].ro_off;
+        if (end) *end = base + g_mod[i].data_off;
+        return 1;
+    }
+    return 0;
+}
 HLE_FORCE("_ZN2nn4diag13GetSymbolNameEPcmm", "symbol name; the host provides none (empty string)", uint64_t, h_diag_SymName, char *buf, size_t n, uint64_t addr) { (void)addr; if (buf && n) buf[0] = 0; return 0; }
 
 // ---------- settings: language enum <-> language code ----------

@@ -800,7 +800,16 @@ static void t_cached_pair(void) {
     CHECK(!vibration_calls && !h_hid_VibPermit() && !h_hid_VibHandles(spare, 2, &id, STYLE_JOYDUAL), "a cached pair cannot bypass the rumble setting");
 }
 
+// Unaltered passthrough: off until set, kept per sensor, device 2 the same sensor as device 0, a bad handle refused
+static void t_six_passthrough(void) {
+    uint32_t dev0 = 0x103, dev1 = 0x10103, dev2 = 0x20103, noPad = 9u << 8;
+    CHECK(!h_hid_SixPassQ(&dev0), "passthrough: off before the game sets it");
+    CHECK(h_hid_SixPassOn(&dev2, 1) == RES_OK && h_hid_SixPassQ(&dev0) && !h_hid_SixPassQ(&dev1), "passthrough: on for that sensor only");
+    CHECK(h_hid_SixPassOn(&dev0, 0x100) == RES_OK && !h_hid_SixPassQ(&dev2), "passthrough: off again (a bool is its low 8 bits)");
+    CHECK(h_hid_SixPassOn(&noPad, 1) == RES_INVALID_NPAD_ID && !h_hid_SixPassQ(&noPad), "passthrough: an id that is no npad is refused");
+}
 int main(void) {
+    t_six_passthrough();
     CHECK(setenv("DM_RUMBLE_LOG", "1", 1) == 0, "enable rumble diagnostics");
     t_slots();
     t_npads();

@@ -302,6 +302,14 @@ The guest address space, heaps, pools, virtual address memory and the allocators
   - [Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md) (Unreal Engine 3 with a binned allocator of this kind, 1.0.5, SDK 14.3.0): the static constructors reserve 1 GB for its tables and 37 GB for its pools (`main+0x192eee8`, `main+0x192fe50`; the region check stops the provisional build there). The object is in the bss (`main+0x51818c0`) and its constructor is inlined into the guarded function behind `GMalloc` (`main+0x192eb30`), so the cut is a branch from the guard's acquisition to its release, not a nop; `hle_uemalloc.c` checks for that word. It has no `Binned3` name for the engine-wide rule, so its cut stays its build's (`patches.py`) with a row of fixed addresses. Its FMalloc interface is UE3's: 25 slots with 32-bit sizes and no `TryMalloc` / `TryRealloc` (layout `UE3`: QuantizeSize 3, Malloc 4, Realloc 5, Free 6, GetAllocationSize 20, which stores a 32-bit size), found by the vtable offsets of `GMalloc`'s 36,800 call sites (`+0x20` / `+0x28` / `+0x30` for 8,090 / 8,423 / 20,308 of them). The host heap held 1.75 GB 45 s into the boot.
 - **Note:** Unreal Engine 4.18 (DRAGON QUEST XI S) needs no allocator cut: the SDK's `NumberLineAllocator` hands its region out in 64 KB units (`main+0x177c4d0`), and the engine maps only what it uses.
 
+### The SDK's thread-local allocator on Unreal's cut allocator
+
+- **Symptom:** `CRASH sig=11` on a null read inside `FMallocBinned3::Malloc` before `nnMain`, from the SDK's own static initializer.
+- **Cause:** Unreal registers its allocator with `nn::os::SetMemoryAllocatorForThreadLocal`. In Unreal 5.5 and later the registered function can be FMallocBinned3's own code rather than one that calls through the object, whose vtable is the host's; it then runs on an object that was never made.
+- **Fix:** while the host zone is up, `hle_uemalloc.c` gives the SDK the host's pair instead; otherwise the game's own pair is passed on.
+- **Check:** `test_ue_malloc` (`t_uemalloc`).
+- **Found on:** Professor Layton and the New World of Steam (Unreal Engine 5.5 or 5.6, SDK 21.4.2), from a player's report; not run here.
+
 ### Thread stacks from the host's Unreal heap
 
 - **Symptom:** an abort right at `nnMain`, under `nn::os::CreateThread` → `ThreadManagerImplByHorizon::MapAliasStack` → `StackGuardManager::MapAtRandomAddress`; with the log line, `[RED] MapMemory refused (0xd401): <stack region> <- <address outside the guest block>`.

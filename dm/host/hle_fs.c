@@ -803,6 +803,12 @@ HLE_FORCE("_ZN2nn2fs18GetSaveDataSizeMaxEPlS1_", "fsp-srv; largest save data siz
 HLE_FORCE("_ZN2nn2fs19GetCacheStorageSizeEPlS1_i", "fsp-srv; cache storage size: 256 MB data + 256 MB journal", Result, h_fs_CacheSize, int64_t *size, int64_t *journal, int index) {
     (void)index; if (size) *size = 256 << 20; if (journal) *journal = 256 << 20; return RES_OK;
 }
+// The application's cache storage limits: the largest index and the largest data + journal size (Just Dance at boot). ponytail: fixed values no smaller than the size above; a console takes them
+// from the control data (+0x3188 and +0x3180), which the host is not given. Pass it on if a game turns out to compare the numbers
+#define CACHE_INDEX_MAX 255
+HLE_FORCE("_ZN2nn2fs18GetCacheStorageMaxEPiPl", "fsp-srv; cache storage limits: index 255, 512 MB of data and journal", Result, h_fs_CacheMax, int *index, int64_t *size) {
+    if (index) *index = CACHE_INDEX_MAX; if (size) *size = 512 << 20; return RES_OK;
+}
 HLE_FORCE("_ZN2nn2fs16GetFreeSpaceSizeEPlPKc", "fsp-srv; free space of a mount: 256 MB (the host directory has no size limit of its own)", Result, h_fs_FreeSpace, int64_t *out, const char *path) {
     (void)path; if (out) *out = 256 << 20; return RES_OK;
 }

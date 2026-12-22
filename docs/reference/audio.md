@@ -368,6 +368,22 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Fix:** `hle_codec.c` keeps the manager in host state (its pointer in that first word) and decodes with the `sdk`'s software `OpusDecoder`: Enqueue queues the packet and takes an I/O buffer, Execute decodes every waiting packet on the caller's thread and signals the event, Dequeue hands back a frame and its buffer. So a request is never "executing". A packet the decoder refuses completes as 20 ms of silence, with a red line. `ResetHardwareOpusDecoder` and `FinalizeHardwareOpusDecoder` serve both interfaces.
 - **Found on:** Xenoblade Chronicles 2, Nintendo Switch 2 Edition (`0400E95004038001`) (SDK 21.4.4: a mono manager of 128 decoders and 255 I/O buffers, a stereo one of 72 and 160, 48 kHz, 20 ms frames); [Star Fox](../../dm/games/0400E88025B1A000/README.md) (the same figures).
 
+### The decoder manager's other counts
+
+- **Symptom:** `CRASH sig=11` in `HardwareAudioCodecManager::UpdateProcessResult` under `codec::GetHardwareOpusDecoderManagerUsingIoBufferCount`, about two seconds after launch, as the sound engine starts decoding.
+- **Cause:** only the free I/O buffer count was taken over. The SDK's other count getters followed the host's state pointer in the manager's first word as an object of their own.
+- **Fix:** all six count getters (free, used and total, for I/O buffers and for decoders) answer from the host's manager (`hle_codec.c`).
+- **Check:** `t_opus_hw`.
+- **Found on:** Hogwarts Legacy's Switch 2 program (`04009570209F8000`, SDK 20.5.7), from a player's report; not run here.
+
+### `AudioOut` queries before the open and after the close
+
+- **Symptom:** `FATAL AudioOut … was not created by the host` as a movie starts.
+- **Cause:** MLB The Show 24's movie thread asks for the sample rate, channels and format while its sound thread is still opening the output. The SDK's getters only load the object's front.
+- **Fix:** the getters read the object's front as the SDK's do (`hle_audio.c`), and `ContainsAudioOutBuffer`, which nothing answered, looks through the queued and the played buffers.
+- **Check:** `t_audio`.
+- **Found on:** MLB The Show 24, from a player's report; not run here.
+
 ### The older interface's Reset taken for a manager's decoder
 
 - **Symptom:** a game whose sound streams are Opus is nearly silent (cutscene voices and music missing; button sounds remain), with a healthy output: `audren: rendered 12000 frames, 205 of them not silent` where the release before had about 10,000. No `[RED]` codec line.
@@ -440,9 +456,11 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Found on:** [Super Mario Odyssey](../../dm/games/0100000000010000/README.md) 1.4.1 on the AYN Thor. Not run with this tree yet.
 - **Check:** `t_audio_sync` (`make -C dm/host/tests GAME=<id> audio-sync`: fixed tempos keep length and pitch with no clicks, a tempo of 1 is sample-exact, the default stays within 1 %); on the phone, with `DM_LOG=audio`, the `audio sync: game … of real time` lines give the pace, the lead and the tempo, and a `DM_AUDIO_DUMP` shows no runs of exact zeros inside the sound.
 
-### No virtual audio input devices (SDK 22)
+### The Switch 2's built-in microphone, muted
 
-- **Symptom:** abort at boot in SDK 22's audio input subsystem when listing virtual audio input devices.
-- **Cause:** SDK 22 added `nn::audio::ListVirtualInputDevices` and related virtual device query hooks (`auddmg:u`), which were unhandled.
-- **Fix:** implement `ListVirtualInputDevices` (returning 0 devices) and `GetVirtualInputDeviceProperties` (`RES_FAIL`), along with input stream hooks in `dm/host/hle_audio.c`.
-- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+- **Symptom:** abort at boot in SDK 22's audio input subsystem when listing virtual audio input devices; with an empty list, `game called nn::diag abort: Result 0` a few seconds after boot (Pikmin 4's Switch 2 program).
+- **Cause:** `nn::audio::ListVirtualInputDevices` and the related calls reach `auddmg:u`. A Switch 2 always lists its built-in microphone, `RawAudioIn`; Pikmin 4 looks for that name, reads its properties and opens a 48 kHz stereo stream, and each failure is an abort.
+- **Fix:** `hle_audio.c` lists `RawAudioIn` with its properties. Its streams open, start, stop and close like any other and never have a frame, as a muted microphone's; the host records nothing.
+- **Open:** Ocarina of Time opened no stream while the list was empty and now can; it has not been run since.
+- **Check:** `t_audio`.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md); Pikmin 4's Switch 2 program (SDK 21.4.1), from a player's report, not run here.

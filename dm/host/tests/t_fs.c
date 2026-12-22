@@ -625,6 +625,9 @@ int main(void) {
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && !g_mnt[0].ro && write_save("save:/a", "after") == RES_OK && h_fs_Commit("save") == RES_OK && same(p, "after"), "with the journal gone the save is writable and commits again");
     }
 
+    { int index = 0; int64_t most = 0, size = 0, journal = 0;
+      CHECK(h_fs_CacheMax(&index, &most) == RES_OK && h_fs_CacheSize(&size, &journal, 0) == RES_OK && index > 0 && most >= size + journal, "the cache storage limits hold the size a storage reports"); }
+
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
     printf("== %d checks, %d failed ==\n", checks, fails);
     return fails != 0;

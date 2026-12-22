@@ -246,7 +246,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** each aborted in `sm::Initialize` or read a null applet proxy, one per boot.
 - **Cause:** SDK 20 file system calls that reach a service.
-- **Fix:** cache storage: `OpenCacheStorageList` / `ReadCacheStorageList` report none, `CreateCacheStorage` / `MountCacheStorage` use a host folder beside the temporary storage. `fs::IsSaveDataExisting(ApplicationId, Uid)` for another title (it asks for Breath of the Wild's save: none) and `MountSaveDataReadOnly`.
+- **Fix:** cache storage: `OpenCacheStorageList` / `ReadCacheStorageList` report none, `CreateCacheStorage` / `MountCacheStorage` use a host folder beside the temporary storage, and `GetCacheStorageMax` (Just Dance at boot) answers fixed limits, index 255 and 512 MB, where a console reads the control data's. `fs::IsSaveDataExisting(ApplicationId, Uid)` for another title (it asks for Breath of the Wild's save: none) and `MountSaveDataReadOnly`.
 - **Found on:** [The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md) (1.4.3, the same `sdk` build as Breath of the Wild 1.9.0).
 
 ### Device save data on the account save's directory
@@ -430,6 +430,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** the phone's rates reached the game unchanged (1:1, as a console's, but a phone is heavy and held out in both hands), with no setting for the scale and no dead zone for the tremor and sensor noise that a held phone always has. The tilt correction also trusted the accelerometer whenever |acc| was within 0.2 G of 1 G, so the hand's own acceleration while aiming read as tilt and pulled the pitch. Open: the 1:1 scale itself is unmeasured on a phone (`DM_MOTION_LOG=1`, a 90 degree turn in a second should read 0.25 rev/s).
 - **Fix:** `motion_shape` (`motion_fusion.h`) applies a dead zone (default 0.5 degrees / s for the phone's gyro, `DM_MOTION_DEADZONE`) and a sensitivity factor for the phone's gyro (`DM_MOTION_SENS`; Game settings › Controls › **Motion sensitivity** and the in-game panel's slider, which applies at once through `Native.motionSens` / `dm_motion_sens`: 10 to 150 %, default 50 %, the phone's gyro only: a controller's gyro keeps its real turn) to every source's rate before the orientation is integrated. The tilt correction's weight falls linearly from 1 at 1 G to 0 at 0.9 and 1.1 G.
 - **Found on:** [Splatoon Raiders](../../dm/games/0400380020056000/README.md). Phone check open.
+
+### Unaltered six-axis passthrough
+
+- **Symptom:** `[RED] sf: the game connects to service hid itself`, then `CRASH sig=11 addr=0` in `hid::detail::EnableSixAxisSensorPassthrough` at boot.
+- **Cause:** SDK 13's passthrough asks the hid service, which the host does not serve.
+- **Fix:** `hle_hid.c` keeps the setting per sensor and answers it back, and refuses a bad handle with the SDK's codes. The sensor values do not change: by its name the call leaves out the user calibration, and the host applies none.
+- **Check:** `t_hid`.
+- **Found on:** Nintendo Switch Sports 1.5.0 (`0100D2F00D5C0000`, SDK 13.3.4), from a player's report; not run here.
 
 ### The six-axis history repeated the newest sample
 
@@ -873,11 +881,19 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) (4.0.0, SDK 4.4.0; one boot). The game asks for the default Miis with `Get(…, 6, SourceFlag 2)` and never reads the count (`main+0x81e954`): its boot-time list of Mii icons (`main+0x419dc8`) builds a head model for each of the six, and zeroed entries failed the model's `CharInfoAccessor::IsValid` (`CharModel::Initialize` returned 0xd67e, `main+0x8f15b0`) and crashed at `main+0x8f152c`.
 - **Note:** the heads' model data is a stand-in with every part empty ([System data stand-in for the MiiModel archive](#system-data-stand-in-for-the-miimodel-archive)).
 
+### Friends calls without a `Uid` and the blocked user list's availability
+
+- **Symptom:** `[RED] sf: the game connects to service friend:u itself`, then `game called nn::diag abort: Result 0xe15` under `friends::EnsureBlockedUserListAvailable`, on leaving the title screen.
+- **Cause:** the forms for the preselected user, and both forms of the blocked user list's `Ensure…Available` and `Check…Availability`, were not taken over, so the SDK opened the friends service.
+- **Fix:** cut as the `Uid` forms are (`hle_friends.c`): a request fails at once, an availability query succeeds and answers no, and the presence is accepted. `AsyncContext::Cancel` and the notification queue's `Clear` and `Finalize` are taken over too: their objects' constructors are, so the SDK's own would lock a mutex nothing initialized.
+- **Check:** `t_friends`.
+- **Found on:** SUPER BOMBERMAN R 2 (`0100B87017D94000`, SDK 14.3), from a player's report; not run here.
+
 ### Shop service accessors
 
 - **Symptom:** the abort with no message (`SVC 0x15` / `0x1f` / `0x21` placeholders, then `Break` with `sm::Finalize` under `ShopServiceAccessServer::Proxy::Initialize`) from `ec::InitializeForShopServiceAccessors`, called from Unreal's `FOnlineSubsystemSwitch::Init` at the start of `nnMain`.
 - **Cause:** the shop service accessor library reaches the shop service.
-- **Fix:** the library init succeeds with nothing to set up, an accessor never initializes, and its async response is complete at once with no data (`hle_misc.c`); the accessor and response are stubbed whole because the SDK's destructor aborts unless `Finalize` succeeds. Also hooked: `ec::FinalizeForShopServiceAccessors`, the shop response's `Cancel` and `GetErrorCode`, and `ec::ShowShopSubscriptionDetails`.
+- **Fix:** the library init and an accessor's `Initialize` succeed, as on a console without a connection (Minecraft Dungeons II ends itself when `Initialize` fails); a `Request` fails with the SDK's "internet request not accepted" (`0x70a4`), and an async response is complete at once with no data (`hle_misc.c`); the accessor and response are stubbed whole because the SDK's destructor aborts unless `Finalize` succeeds. Also hooked: `ec::FinalizeForShopServiceAccessors`, the accessor's `Finalize` and `IsAvailable`, the shop response's `Cancel`, `GetErrorCode`, `Wait`, `Finalize` and `GetEvent`, and `ec::ShowShopSubscriptionDetails`.
 - **Found on:** [DRAGON QUEST XI S](../../dm/games/01006C300E9F0000/README.md) (SDK 7.3.2: the game then runs its opening movie at 30 fps); [DRAGON QUEST VII Reimagined](../../dm/games/0100A9D01C446000/README.md) (SDK 19.3.1: `FinalizeForShopServiceAccessors`, `Cancel`, `GetErrorCode`, `ShowShopSubscriptionDetails`, found by the import list).
 - **Note:** the shop's `Show…` pages are under [System applets opened by `Show…` calls](#system-applets-opened-by-show-calls).
 
@@ -1304,6 +1320,23 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** `CreateIndividualDisplays`, `DestroyIndividualDisplays` and `GetNativeWindowHandle` answer that there is no guest (`hle_misc.c`; upstream seedds/nxnative 03d92a9f).
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md).
 
+### The module list from `nn::diag`
+
+- **Symptom:** Hitman: Absolution logs `Failed to get our const data section!` at startup and stops on a trap.
+- **Cause:** the SDK builds the list by walking `svcQueryMemory` blocks, which describe no module on the host.
+- **Fix:** `diag::GetRequiredBufferSizeForGetAllModuleInfo`, `GetAllModuleInfo` and `GetReadOnlyDataSectionRange` answer from the host's module table (`hle_sdk16.c`), without the NROs. An entry is 0x30 bytes: the name's address, the base address, the size; the rest is zero, its meaning not known.
+- **Check:** `t_nfc`.
+- **Found on:** Hitman: Absolution (SDK 22), from a player's report; not run here.
+
+### `oe::RequestToRelaunchApplication` ends the game
+
+- **Symptom:** `CRASH sig=11 addr=0` in the SDK's `applet::RequestToLaunchApplication` right after a game asks to restart itself, for example after a language change.
+- **Cause:** the SDK's version reads the applet proxy, which the host never opens. On a console the application ends and starts again.
+- **Fix:** `hle_oe.c` ends the host as for SIGTERM, so the caches are written and the graphics drained, and the player opens the game again. `oe::SetPerformanceConfiguration(int)` (ignored, as the form with a mode) and `oe::IsTensorRtSupported` (no) are also taken over.
+- **Open:** the app does not start the game again by itself.
+- **Check:** `t_oe`.
+- **Found on:** [Super Smash Bros. Ultimate](../../dm/games/01006A800016E000/README.md) 13.0.5 (Options, Language), from a player's report; not run here.
+
 ### GameChat at boot
 
 - **Symptom:** `[RED] sf: the game connects to service chat:u itself, which the host does not serve`, then `game called nn::diag abort: Result 0xe15` under `nn::chat::Initialize`; with `Initialize` taken over, a null read or an abort in another `nn::chat` call (`sdk+0x6bc148`, `sdk+0x6bf2c8`).
@@ -1317,6 +1350,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** SDK 21 games ask the chat library who is chatting, for the room, the sharing key, the virtual camera, the members' audio levels and the camera streams; the SDK's versions read the service object `Initialize` would have made.
 - **Fix:** hooked as "no chat" (`hle_misc.c`): a zero Uid, `GetRoomInfo` fails (with `RES_FAIL`, the chat library's real result not being known), the sharing and virtual camera calls succeed and keep nothing, the camera streaming calls succeed and stream nothing, the next-image requests fail, no audio levels.
 - **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md): 33 `nn::chat` imports.
+
+### GameChat's local camera settings
+
+- **Symptom:** `CRASH sig=11 addr=0` in `nn::chat::AttachToLocalCameraImageProcessingModeChangedEvent` or `AttachToLocalCameraZoomMagnificationChangedEvent` a moment after boot.
+- **Cause:** Switch 2 games follow the local camera's mode and zoom whether or not a camera is there; the SDK's versions read the service object `Initialize` would have made.
+- **Fix:** `hle_misc.c` binds both events and never signals them, answers the default mode (one byte, the enum's size), keeps the zoom the game sets (1 at start), and answers the camera support applet and the members' audio calls as "no camera" and "no members".
+- **Check:** `t_pctl`.
+- **Found on:** Animal Crossing: New Horizons (the mode) and Super Mario Party Jamboree (the zoom), their Switch 2 programs, from players' reports; not run here.
 
 ### The camera library's context and the graphics system check
 
