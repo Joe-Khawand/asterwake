@@ -3155,6 +3155,7 @@ def ue_io_shaders(path, rel, chunks, out, key=None):
                         for i in chunks), out)
 
 ZLIB_HEAD = re.compile(b'\x78[\x01\x5e\x9c\xda]')
+ZLIB_PEEK = 1024   # more than a deflate block's code tables take, so a real record shows its first bytes in it
 UE_RAY = {6: 'ray generation', 7: 'ray miss', 8: 'ray hit group', 9: 'ray callable'}
 
 def ue_ray_module(where, fr, ctl, code):
@@ -3191,8 +3192,9 @@ def ue_inline_shaders(d, label, out, kind='other', offset=0, *, oodle_inline=Fal
     for m in ZLIB_HEAD.finditer(d):
         i = m.start(); n = int.from_bytes(d[i - 4:i], 'little') if i >= 4 else 0
         if not 2 <= n <= len(d) - i: continue
-        z = zlib.decompressobj()
-        try: s = z.decompress(d[i:i + n])
+        try:   # its first bytes first: in a map file of 300 MB most of these headers are chance, with a length of 100 MB, and the copies took over a minute on the phone
+            if n > ZLIB_PEEK and (s := zlib.decompressobj().decompress(d[i:i + ZLIB_PEEK], 4)) != b'LSLG'[:len(s)]: continue
+            z = zlib.decompressobj(); s = z.decompress(d[i:i + n])
         except zlib.error: continue
         if z.eof and not z.unused_data and s[:4] == b'LSLG': take(s, i)
     for m in re.finditer(b'LSLG', d):

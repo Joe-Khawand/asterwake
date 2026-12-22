@@ -234,6 +234,7 @@ final class LayerWatch {
         // (Off hides the label only: the build below goes on; a screen that throws while it draws the label must not take the tick, and so the build, with it)
         String label = gaveUp ? null : LayerStatus.shown(Prefs.layerLabel(ctx), n, nPaused, lastStart != 0 || busy, busy, retryIn, nNote);
         ui.post(() -> { if (!on) return; try { shown.show(label); } catch (RuntimeException e) { android.util.Log.w("nxnative", "shader label: " + e); } });   // the label is the main thread's
+        if (n >= LayerGuard.MANY_PENDING) bindCores(true);   // (also while a run works: the first one starts with a handful and sees hundreds once it is set up)
         if (LayerStatus.buildDue(n, gaveUp, full, paused, busy, now, lastStart, wait)) {
             // A pair-only run publishes a new byte count even when the number of shaders stays constant.
             boolean advanced = lastStart == 0 || scan.pairBytes != lastPairBytes;
@@ -243,7 +244,6 @@ final class LayerWatch {
             if (emptyRuns < MAX_EMPTY_RUNS && killedRuns < MAX_KILLED_RUNS) {
                 int procs = LayerGuard.procs(Runtime.getRuntime().availableProcessors(), thermal(ctx), n, headroom(ctx));
                 try {
-                    if (n >= LayerGuard.MANY_PENDING) bindCores(true);
                     ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath()).putExtra(EXTRA_BUILD, buildKey)
                             .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, procs).putExtra(EXTRA_WARM_OK, nNote != null)
                             .putExtra(EXTRA_KEPT, keptFolder == null ? null : keptFolder.getPath()));

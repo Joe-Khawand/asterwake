@@ -1217,7 +1217,7 @@ static int nvn2_sampled_content(const tex_t *t, const vka_fmt *f, unsigned pf, i
     const nvn_texdesc *d = &t->d;
     if (!on || !sampled || !t->pool || t->has_layout || compressed(f) || f->kind >= 3) return 0;
     if (pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL)) return 0;
-    if (d->flags & (NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET | NVN_TEXTURE_FLAGS_SPARSE)) return 0;
+    if (d->flags & (NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) return 0;
     return !gpu_image_over(t->mem);
 }
 static void gpr_gone(vka_img *im) { gpr_del(&g_gpr, im); }
@@ -1256,7 +1256,9 @@ static int storage_mode(const tex_t *t, const uint8_t *c, const vka_fmt *f, int 
     if (cpuw || t->has_layout) want = ST_TRACK;
     else if (linear && t->pool) want = ST_TRACK;
     else if (is_vid) want = ST_TRACK;
-    else if (comp && !(d->flags & (NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_SPARSE)) && mem_any_mapped(c, t)) want = ST_TRACK;
+    // SPARSE only says that a virtual pool may map the texture page by page. In any other pool it is an ordinary texture: Everspace (Unreal) sets it on every streamed one and
+    // writes them after their first draw; filled once, they kept the all-zero blocks of before (magenta rocks, white particles)
+    else if (comp && !(d->flags & (NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE)) && !((d->flags & NVN_TEXTURE_FLAGS_SPARSE) && (pf & NVN_MEMORY_POOL_FLAGS_VIRTUAL)) && mem_any_mapped(c, t)) want = ST_TRACK;
     // A partial first render must preserve the other texels and levels for a later buffer copy.
     else if (d->flags == NVN_TEXTURE_FLAGS_MINIMAL_LAYOUT && d->levels > 1 && d->target == NVN_TEXTURE_TARGET_2D &&
              d->levels <= 16 && (f->bpb == 1 || f->bpb == 2 || f->bpb == 4) &&
@@ -1277,7 +1279,7 @@ static int storage_mode(const tex_t *t, const uint8_t *c, const vka_fmt *f, int 
     // stale, and an upload would replace what the GPU drew). A compressed texture stays in: with empty storage it is uploaded from its (zero) storage either way
     // (vka_tex_new, Vulkan cannot clear it), a GPU copy into it ends its tracking (gpu_owned), and left out, a CPU fill after its first sample would never be seen
     // Every game gets this where the storage is the texture's content by NVN's own rules (cpu_storage), the key adds the rest
-    else if (sampled && t->pool && !linear && !(d->flags & (NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_SPARSE))
+    else if (sampled && t->pool && !linear && !(d->flags & (NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE))
              && !(pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL)) && !gpu_image_over(t->mem) && (DM_GAME_TEX_DIRTY_UPLOAD || (cpu_storage(t, comp, pf) && !gpu_drawn_over(t->mem, t->L.size, NULL)))) { want = ST_TRACK; g_follow = !DM_GAME_TEX_DIRTY_UPLOAD; }
     else if (!(d->flags & NVN_TEXTURE_FLAGS_COMPRESSIBLE) && t->pool && ((pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED)) || nvn_flushed(t->mem, t->L.size))
              && mem_any_mapped(c, t)) want = ST_FILL;
