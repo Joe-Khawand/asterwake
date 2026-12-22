@@ -301,6 +301,7 @@ final class Pack {
         Profile title = Profile.of(titleId);
         if (title != null && title.generated && (prof == null || prof.shaderInputs.isEmpty()))
             return Words.s("prepare_generated_split_missing", "This build needs a completed shader scan. Prepare it from the imported dump.");
+        if (prof != null && prof.noShaders) return null;
         String inputs = prof == null ? "unknown" : prof.shaderInputs;
         File lib = libraryOf(dir);
         if (lib != null && prof != null && prof.generated) {

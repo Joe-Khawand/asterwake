@@ -818,6 +818,9 @@ def shader_work(a, work):
 def pack_shaders(a, g, work, out, vdir, parts=None, aoc=(), generated=False):
     """shaders/v-<V>/ in the pack: an up-to-date library from the cache (built there first when it is missing or stale, from the shader package, split from the dump
     first when there is none and --shader-pkg names none). → the library path in the pack, or None"""
+    if generated and g.get('graphics') == 'vulkan':   # (split_android.py publish_none)
+        print('shaders: the game draws with Vulkan and brings its own: the pack needs no library')
+        return None
     require_shaders(g)   # an empty map without the profile's word for it is no library to pack
     v = vk_chain(); name = VK_PREFIX + v
     cache = (a.shader_cache or work / 'android-shaders' / 'lib').resolve(); lib = cache / name

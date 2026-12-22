@@ -993,6 +993,11 @@ public final class PackService extends Service {
                         new File(split, "pso_pairs.tsv").getPath()};
                 break;
             case "shaders": {
+                if (profile.noShaders && Outputs.complete(split)) {
+                    stepLog(j, "the game draws with Vulkan and brings its own shaders: nothing to translate");
+                    j.stepProgress(s, 1, 1, "");
+                    return null;
+                }
                 // the split went (a finished job deletes it; an APK update then translates again), or it is not complete (no marker; also an older build's split/): split first
                 if (!Outputs.complete(split) || generated && profile.shaderInputs.isEmpty()
                         || pair != null && !new File(split, "pkg/.split-source").isFile()) {

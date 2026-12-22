@@ -129,10 +129,18 @@ class Discovery(unittest.TestCase):
         self.assertNotEqual(first.get('survey_key'), other.get('survey_key'))
         self.assertEqual(game.Game(first.dir).get('graphics'), 'nvn')
         args = [self.rom, self.exe / 'main', self.root / 'pkg', *[self.root / n for n in split_android.TABLES]]
-        log = self.root / 'unsupported.log'
-        rc = pack_android.run_in_process(REPO / 'scripts/split_android.py', args, {'DM_GAME': other.id}, log)
-        self.assertNotEqual(rc, 0)
-        self.assertIn('uses guest vulkan', log.read_text())
+        log = self.root / 'split.log'
+        # A game that draws with Vulkan itself: nothing to scan, said in the marker, and a pack without a library
+        with mock.patch('shader_split.main') as scan:
+            self.assertEqual(pack_android.run_in_process(REPO / 'scripts/split_android.py', args, {'DM_GAME': other.id}, log), 0, log.read_text())
+        scan.assert_not_called()
+        self.assertEqual(dict(r.split('\t') for r in other.table('split.tsv').read_text().splitlines()),
+                         {'game': other.id, 'inputs': dmsh_chain.inputs(other), 'count': '0', 'none': '1'})
+        self.assertTrue((self.root / 'pkg').is_dir() and all((self.root / n).is_file() for n in split_android.TABLES))
+        self.assertIsNone(pack_android.pack_shaders(None, other, self.root, self.root / 'pack', None, generated=True))
+        android_profile.replace_value(other, 'graphics', 'gl')
+        self.assertNotEqual(pack_android.run_in_process(REPO / 'scripts/split_android.py', args, {'DM_GAME': other.id}, log), 0)
+        self.assertIn('uses guest gl', log.read_text())
         self.assertFalse(other.table('split.tsv').exists())
 
     def test_invalid_modules_and_architecture(self):

@@ -14,17 +14,17 @@
 #define IDS "main=" MAIN "\tsubsdk8=" SUB "\tsdk=" SDK
 #define BUILD "v65536\t" IDS
 
-static const char *title = TITLE;
+static const char *title = TITLE, *graphics = "nvn";
 static const char *path;
 static struct generic_profile p;
 
 static void fixture(const char *mods, const char *reserve, const char *pool, const char *sys, const char *extra) {
     FILE *f = fopen(path, "wb");
     assert(f);
-    fprintf(f, "provisional\t1\ngraphics\tnvn\ntitle_id\t%s\nprogram_id\t%s\n"
+    fprintf(f, "provisional\t1\ngraphics\t%s\ntitle_id\t%s\nprogram_id\t%s\n"
                "build\tv65536\t1.2.0\t" IDS "\r\nmodules\t%s\n"
                "mem_reserve\t%s\nmem_alias\t0x1000000000\nmem_stack\t0x10000000\n"
-               "app_pool\t%s\nsys_resource\t%s\n%s", title, title, mods, reserve, pool, sys, extra);
+               "app_pool\t%s\nsys_resource\t%s\n%s", graphics, title, title, mods, reserve, pool, sys, extra);
     assert(!fclose(f));
 }
 
@@ -105,6 +105,12 @@ int main(void) {
     fixture(MODS, reserve, pool, "0", "");
     assert(read_profile());
     title = TITLE;
+    graphics = "vulkan";   // the game draws with Vulkan itself (vka_guestvk.c)
+    fixture(MODS, reserve, pool, "0", "");
+    assert(!read_profile());
+    graphics = "gl";
+    fixture(MODS, reserve, pool, "0", "");
+    assert(read_profile());
     unlink(path);
     assert(read_profile());
     puts("t_generic_profile: ok");
