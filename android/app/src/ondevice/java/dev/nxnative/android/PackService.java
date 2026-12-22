@@ -1191,7 +1191,7 @@ public final class PackService extends Service {
         }
         // Tests: ondevice/env.txt, KEY=VALUE lines, overrides any of the above for the tools (e.g. DMSH_VK_XLATE_J=6 to compare the translator's threads)
         File envFile = new File(od, "env.txt");
-        int requestedSplitWorkers = 4;   // env.txt DM_SPLIT_WORKERS=1..4 caps the split's decode threads; DM_PREPARE_REUSE=0 builds without the Prepare cache (test comparisons)
+        int requestedSplitWorkers = 4;   // env.txt DM_SPLIT_WORKERS=1..4 caps the split's workers; DM_PREPARE_REUSE=0 builds without the Prepare cache (test comparisons)
         String prepareReuse = "1";
         String capturePath = null;
         if (envFile.isFile()) for (String l : Files.readAllLines(envFile.toPath(), StandardCharsets.UTF_8)) {

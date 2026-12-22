@@ -1,0 +1,90 @@
+"""prepare_split.py's file workers (the phone's shader search): what several interpreters find is what one finds, in the same order."""
+import contextlib
+import io
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(REPO / 'dm/gfx/tools'), str(REPO / 'dm/tools/tests')]
+with patch.dict(os.environ, DM_GAME='0400486024DEC000'):
+    import prepare_split
+from test_split_targeted import bnsh, ps, vs
+split = prepare_split.split
+
+
+@unittest.skipUnless(hasattr(prepare_split.concurrent.futures, 'InterpreterPoolExecutor'), 'needs interpreters (Python 3.14)')
+class Workers(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root, self.cache = Path(tmp.name) / 'romfs', Path(tmp.name) / 'cache'
+        root.mkdir()
+        self.files = []
+        for i in range(prepare_split.MIN_FILES + 5):
+            data = bnsh(vs(i), ps(i))
+            if i % 2: data = split.zstd_mod().compress(data)
+            name = f'{i:03}.bnsh' + '.zs' * (i % 2)
+            (root / name).write_bytes(data)
+            self.files.append((str(root / name), name))
+        (root / 'zz.bin').write_bytes(bytes(4 << 20))   # over DM_SPLIT_LARGE below: the main interpreter reads it
+        self.files.append((str(root / 'zz.bin'), 'zz.bin'))
+        env = patch.dict(os.environ, DM_GAME='0400486024DEC000', DM_SPLIT_LARGE=str(2 << 20))
+        argv = patch.object(sys, 'argv', ['shader_split.py', str(root), 'main'])
+        for p in (env, argv): p.start(); self.addCleanup(p.stop)
+
+    def scan(self, width, files=None):
+        files = files or self.files
+        scan = prepare_split.PrepareScan(None, width, self.cache)
+        said = io.StringIO()
+        with patch.object(split, 'PREPARE_SCAN', scan), contextlib.redirect_stdout(said):
+            serial = split.InProcess(split._pool_init, (None, {}, {}))
+            workers = scan.file_workers(files, None, {})
+            self.assertEqual(workers is not None, width > 1)
+            with workers or serial as ex:
+                results = split.pooled(ex, files, len(files), chunk=16)
+        return results, scan, said.getvalue()
+
+    def test_same_results_in_the_same_order(self):
+        one, _, _ = self.scan(1)
+        many, scan, said = self.scan(3)
+        self.assertEqual(many, one)
+        self.assertTrue(all(r[1] for r in many[:-1]))
+        self.assertIn(f'progress: {len(self.files)}/{len(self.files)}', said)
+        self.assertGreater(scan.decoded, 0)
+        again, scan, _ = self.scan(3)
+        self.assertEqual((again, scan.hits), (one, scan.decoded))   # every decoded package from the cache the workers share
+        self.assertFalse(list(self.cache.glob('*.tmp')))
+
+    def test_unreadable_file_is_named_once(self):
+        bad = Path(self.files[1][0])
+        bad.write_bytes(split.zstd_mod().compress(b'BNSH' + bytes(64))[:-9])
+        one, _, said_one = self.scan(1)
+        many, _, said = self.scan(3)
+        self.assertEqual(many, one)
+        self.assertEqual([l for l in said.splitlines() if '[RED]' in l], [l for l in said_one.splitlines() if '[RED]' in l])
+
+    def test_workers_that_cannot_start_leave_the_scan_to_one(self):
+        one, _, _ = self.scan(1)
+        with patch.object(prepare_split, 'WORKER_SETUP', 'raise ImportError("no such module here")'):
+            many, _, said = self.scan(3)
+        self.assertEqual(many, one)
+        self.assertIn('split: the file workers stopped', said)
+
+    def test_a_stop_drops_the_batches_not_begun(self):
+        class Stop(Exception): pass
+        scan = prepare_split.PrepareScan(None, 2, None)
+        with self.assertRaises(Stop), patch.object(split, 'PREPARE_SCAN', scan), scan.file_workers(self.files, None, {}) as ex:
+            for got in ex.scan([(i, [f]) for i, f in enumerate(self.files * 20)]):
+                if got: raise Stop
+        self.assertTrue(ex.ex._work_queue.empty() or ex.ex._work_queue.get_nowait() is None)
+
+    def test_the_games_decoder_is_never_opened_in_a_worker(self):
+        with patch.object(split, 'IN_WORKER', True), self.assertRaises(split.ForParent):
+            with split.Lost().part('entry'): split.oodle_ask(b'stream', 9)
+
+
+if __name__ == '__main__': unittest.main()

@@ -1,5 +1,6 @@
-"""Full Prepare split. Decode small independent frames ahead of the ordered scan."""
+"""Full Prepare split. The game's loose files are scanned by several worker interpreters; archives are read in order here, with small independent frames decoded ahead."""
 import collections
+import contextlib
 import functools
 import concurrent.futures
 import hashlib
@@ -17,6 +18,76 @@ import shader_split as split
 INPUT_LIMIT = 8 << 20
 OUTPUT_LIMIT = 16 << 20
 CACHE_LIMIT = 256 << 20
+MIN_FILES = 128   # fewer loose files than this do not repay starting the workers
+
+# A new interpreter knows neither the tools' folders nor what the phone's runner set in Python (os.environ, sys.argv)
+WORKER_SETUP = '''
+import os, pickle, sys
+s = pickle.loads(setup)
+for k in set(os.environ) - set(s['env']): del os.environ[k]
+for k, v in s['env'].items():
+    if os.environ.get(k) != v: os.environ[k] = v
+sys.argv, sys.path[:] = s['argv'], s['path']
+import prepare_split
+prepare_split.start_worker(s)
+'''
+
+
+def start_worker(s):
+    split.IN_WORKER = True
+    split.KEEP, split.GENERIC = s['keep'], s['generic']
+    split._pool_init(s['common'], {}, s['zdicts'])
+    split.PREPARE_SCAN = PrepareScan(split.InProcess(int, ()), 1, s['cache'], s['share'])
+
+
+def scan_in_worker(jobs):
+    """→ pickled (results with None for a file only the main interpreter may scan, frames decoded, cached results used, what the scan printed)"""
+    scan = split.PREPARE_SCAN
+    hits, decoded, results, said = scan.hits, scan.decoded, [], io.StringIO()
+    with contextlib.redirect_stdout(said):
+        for job in jobs:
+            try: results += scan.batch([job])
+            except split.ForParent: results.append(None)
+    text = ''.join(l for l in said.getvalue().splitlines(True) if not l.startswith(('stage:', 'progress')))
+    return pickle.dumps((results, scan.decoded - decoded, scan.hits - hits, text), pickle.HIGHEST_PROTOCOL)
+
+
+class FileWorkers:
+    """n interpreters that scan batches of loose files (the app's process must not fork). A stop drops the batches not begun and waits for those in hand.
+    Whatever the workers cannot do, all of it when they cannot start, is scanned here"""
+    def __init__(self, scan, n, setup):
+        self.scan_here = scan
+        self.ex = concurrent.futures.InterpreterPoolExecutor(n, initializer=exec, initargs=(WORKER_SETUP, {'setup': pickle.dumps(setup)}))
+
+    def __enter__(self): return self
+
+    def __exit__(self, *exc): self.ex.shutdown(cancel_futures=True)
+
+    def scan(self, todo):
+        futures, here, why = {}, [], None
+        for first, jobs in todo:
+            try: futures[self.ex.submit(scan_in_worker, jobs)] = first, jobs
+            except concurrent.futures.BrokenExecutor as e:
+                why = e
+                here.append((first, jobs, [None] * len(jobs)))
+        pending = set(futures)
+        while pending:
+            finished, pending = concurrent.futures.wait(pending, timeout=0.5, return_when=concurrent.futures.FIRST_COMPLETED)
+            for f in finished:
+                first, jobs = futures.pop(f)
+                try: results, decoded, hits, text = pickle.loads(f.result())
+                except concurrent.futures.BrokenExecutor as e:
+                    why = e
+                    results, decoded, hits, text = [None] * len(jobs), 0, 0, ''
+                if text: print(text, end='', flush=True)
+                self.scan_here.decoded += decoded
+                self.scan_here.hits += hits
+                if None in results: here.append((first, jobs, results))
+                else: yield first, results
+            yield None
+        if why: print(f'split: the file workers stopped ({why}); the rest is scanned by one', flush=True)
+        for first, jobs, results in here:
+            yield first, [r if r is not None else self.scan_here.batch([job])[0] for job, r in zip(jobs, results)]
 
 
 @functools.lru_cache(maxsize=8)
@@ -25,13 +96,14 @@ def prepared_dictionary(data):
 
 
 class PrepareScan:
-    def __init__(self, threads, width, cache):
+    def __init__(self, threads, width, cache, share=1):
         self.threads, self.width = threads, width
         self.cache = cache
         self.hits = self.decoded = 0
         if cache:
             cache.mkdir(parents=True, exist_ok=True)
             self.used = sum(p.stat().st_size for p in cache.iterdir() if p.is_file())
+            self.limit = self.used + (CACHE_LIMIT - self.used) // share   # share: the workers that add to the folder, each its part of the room
             h = hashlib.sha256(repr((sys.version, split.KEY_SKIP, sorted(split.KEEP) if split.KEEP is not None else None)).encode())
             # Cached BNSH variations read the decoded bytes, source label and these two profile settings.
             for path in (Path(__file__), Path(split.__file__)):
@@ -93,12 +165,12 @@ class PrepareScan:
         result = split.scan_buffer(raw, path, rel, head, found, trees)
         if not cacheable or not result[1] or result[3]: return result
         if not all('#BNSH@' in label and '#var' in label for label, _, _ in found.seen): return result
-        room = min(64 << 20, CACHE_LIMIT - self.used + previous)
+        room = min(64 << 20, self.limit - self.used + previous)
         if sum(len(v[2]) + len(v[3]) for v in result[1].values()) < room:
             body = pickle.dumps(result, pickle.HIGHEST_PROTOCOL)
             if len(body) + 64 <= room:
                 try:
-                    tmp = self.cache / 'scan.tmp'
+                    tmp = dest.with_suffix('.tmp')   # one file is one worker's
                     with tmp.open('wb') as f:
                         f.write(key)
                         f.write(hashlib.sha256(body).digest())
@@ -111,6 +183,12 @@ class PrepareScan:
                     print(f'split cache: {e}', flush=True)
                     self.cache = None
         return result
+
+    def file_workers(self, files, common, zdicts):
+        """The workers for the game's loose files, or None: one worker allowed, few files, a split ZIP (each interpreter would check all of it), no interpreters"""
+        if self.width < 2 or len(files) < MIN_FILES or '.zip.001' in sys.argv[1].lower() or not hasattr(concurrent.futures, 'InterpreterPoolExecutor'): return None
+        return FileWorkers(self, self.width, dict(env=dict(os.environ), argv=sys.argv, path=sys.path, keep=split.KEEP, generic=split.GENERIC, common=common,
+                                                  zdicts=zdicts, cache=self.cache, share=self.width))
 
     def batch(self, jobs):
         results = []
@@ -156,7 +234,7 @@ def main():
                 marker.write_text(source)
         finally:
             split.PREPARE_SCAN = None
-        print(f'split: {width} decode workers, {scan.decoded} frames, {scan.hits} scan results kept', flush=True)
+        print(f'split: {width} workers, {scan.decoded} frames, {scan.hits} scan results kept', flush=True)
 
 
 if __name__ == '__main__':

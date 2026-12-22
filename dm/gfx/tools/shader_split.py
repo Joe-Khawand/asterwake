@@ -2828,6 +2828,12 @@ def smash_arc_shaders(path, rel, ents, out):
             n = len(out); scan_blob(b, label, out)
             if len(out) == n and b'\x91\x68\x86\x19' in b: out.extend(glslc_shaders(b, label, need=False))
 
+IN_WORKER = False   # this interpreter is one of prepare_split.py's file workers
+
+class ForParent(BaseException):
+    """A file worker met a job only the main interpreter may do: a file read whole of WORKER_FILE bytes or more (one at a time), or a stream for the game's own
+    decoder (one session for the process). No reader's error handling catches it; the main interpreter scans the file itself"""
+
 class DecoderServiceError(SystemExit):
     """The Android decoder could not start, answer a request or verify its final reply count."""
 
@@ -2845,6 +2851,7 @@ def possible_decoder(img):
 def oodle_ask(comp, n):
     """Send one stream to the game's Oodle or LZ5 decoder (hle_oodle.c). Return (bytes or None, host gone)."""
     global _OODLE
+    if IN_WORKER: raise ForParent
     phone = sys.platform == 'android'
     if _OODLE is None:
         import tempfile
@@ -3284,6 +3291,7 @@ def ue_inline_shaders(d, label, out, kind='other', offset=0, *, oodle_inline=Fal
         if not uepak.oodle_stream(code, raw):
             if required: red(f'{label}: shader at {offset + at:#x} is no whole stream of a known compression ({n} stored bytes, {raw} expected)')
             return unprobed
+        if IN_WORKER: raise ForParent
         if sys.platform == 'android' and not (decoder_available or _OOZ is not None):
             red(f'{label}: possible compressed shader table at {offset + at:#x}, no recognized streaming decoder in main')
         try: data = oodle_supposed(code, raw)
@@ -3622,6 +3630,7 @@ COMMON, TREES = None, {}   # Unity common strings and borrowed type trees (given
 ZDICTS, _ZD = {}, {}       # zstd dictionaries by ID (given when the pool starts) and their digested form in this process
 
 LARGE_FILE = int(os.environ.get('DM_SPLIT_LARGE', 256 << 20))   # bytes: a file read whole at least this large is read by one pool worker at a time (scan_file_in)
+WORKER_FILE = 64 << 20   # bytes: the largest file a file worker of the phone reads whole (PackService allows each worker 512 MiB)
 LARGE_LOCK = None   # the pool's lock for such files; None in this process (InProcess runs one job at a time)
 
 def _pool_init(common, trees, zdicts={}, large_lock=None):
@@ -4881,6 +4890,7 @@ def scan_open(args, ext, stream):
     # a file read whole: one of LARGE_FILE bytes or more is read by one worker at a time (LARGE_LOCK). Orbitals Deluxe Edition has a 6.4 GB IoStore container and
     # 0.1 to 0.9 GB videos; with every worker holding one, its full scan ran a 32 GB PC out of memory. Their shader markers occur in them by chance, so they are read
     large = head[:4] != ZSTD_MAGIC and LARGE_LOCK is not None and os.path.getsize(path) >= LARGE_FILE
+    if IN_WORKER and os.path.getsize(path) >= min(LARGE_FILE, WORKER_FILE): raise ForParent
     if large: LARGE_LOCK.acquire()
     try: return scan_whole(path, rel, head, found, trees, stream)
     finally:
@@ -5233,6 +5243,11 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
                     archive.advance(archive.end - archive.done)
                     _archive_progress = None
                 if not archive and (done == start + len(jobs) or time.monotonic() - shown >= 0.5): show(); shown = time.monotonic()
+        elif hasattr(ex, 'scan'):   # prepare_split.py's file workers: (first, results) in the order they finish, None between them so that the count goes on
+            for got in ex.scan(todo):
+                if got:
+                    kept[got[0]] = r = share_bytes(got[1]); cache.add(got[0], r); done += len(r)
+                if done == start + len(jobs) or time.monotonic() - shown >= 0.5: show(); shown = time.monotonic()
         else:
             futures = {ex.submit(scan_batch_spilled, b): first for first, b in todo}
             pending = set(futures)
@@ -5728,7 +5743,9 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
         n = len(big) + len(files)
         has_archives = archive_sizes and any(archive_sizes.get(id(j), 0) for j in big)
         results += pooled(ex, big, n, cache=cache, archive_sizes=archive_sizes)
-        results += pooled(ex, files, n, len(big), chunk=16, cache=cache, after_archives=has_archives)
+        workers = PREPARE_SCAN.file_workers(files, common, zdicts) if PREPARE_SCAN and isinstance(ex, InProcess) else None
+        with workers or contextlib.nullcontext(ex) as fx:
+            results += pooled(fx, files, n, len(big), chunk=16, cache=cache, after_archives=has_archives)
     stage('sorting the shaders found')
     trees, defer = {}, []
     for rel, uniq, pr, extra in results:
