@@ -152,18 +152,40 @@ static void aff_top_keep(void) {
     cpu_set_t cs; CPU_ZERO(&cs); for (int c = 0; c < 32; c++) if (m >> c & 1) CPU_SET(c, &cs);
     static int said; if (!sched_setaffinity(0, sizeof cs, &cs) && !said) { said = 1; VLOG("DM_VK_AFF_REPLAY=-1: the replay thread runs on the fastest cores (mask %#x)", m); }
 }
+// A lead thread that waits by spinning in the game's own code takes the core its workers need (measured: rounds twice as long), and one that loads for seconds would hold everything else up: a thread that
+// used more than half a core since the last look keeps its own priority until it is below a third again
+static uint64_t lead_cpu(int tid) {   // the processor time of one thread of this process, ns
+    struct timespec t; return clock_gettime((clockid_t)(~(unsigned)tid << 3 | 6), &t) ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
 static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
-    static struct { int tid, was; } had[AFF_THREADS]; static int nhad;
-    if (!nice) { for (int i = 0; i < nhad; i++) setpriority(PRIO_PROCESS, (id_t)had[i].tid, had[i].was); if (log) VLOG("DM_VK_LEAD_NICE=0: %d game threads back to their own priority", nhad); nhad = 0; return; }
-    int tid[AFF_THREADS], core[AFF_THREADS], prio[AFF_THREADS], n = dm_guest_pinned(tid, core, prio, AFF_THREADS), lead = 0;
+    static struct lead { int tid, was, on, seen; uint64_t cpu, t; } had[AFF_THREADS]; static int nhad;
+    int tid[AFF_THREADS], core[AFF_THREADS], prio[AFF_THREADS], n = nice ? dm_guest_pinned(tid, core, prio, AFF_THREADS) : 0, lead = 0, busy = 0;
+    for (int k = 0; k < nhad; k++) had[k].seen = 0;
     for (int i = 0; i < n; i++) {
         if (core[i] || prio[i] > LEAD_PRIO) continue;
-        errno = 0; int now = getpriority(PRIO_PROCESS, (id_t)tid[i]); lead++;
-        if (errno || now == nice || setpriority(PRIO_PROCESS, (id_t)tid[i], nice)) continue;
         int k = 0; while (k < nhad && had[k].tid != tid[i]) k++;
-        if (k == nhad && nhad < AFF_THREADS) { had[nhad].tid = tid[i]; had[nhad++].was = now; }
+        errno = 0; int now = getpriority(PRIO_PROCESS, (id_t)tid[i]); uint64_t c = lead_cpu(tid[i]), t = wns(); if (errno) continue;
+        if (k == nhad) { if (nhad == AFF_THREADS) break; had[nhad++] = (struct lead){.tid = tid[i], .was = now, .cpu = c, .t = t, .seen = 1}; continue; }   // its share is known at the next look
+        struct lead *h = &had[k]; double share = t > h->t ? (double)(c - h->cpu) / (double)(t - h->t) : 0; h->seen = 1; h->cpu = c; h->t = t;
+        int on = share < (h->on ? 0.5 : 0.34);
+        if (on != h->on && !on) busy++;
+        if (on ? now != nice : h->on) setpriority(PRIO_PROCESS, (id_t)h->tid, on ? nice : h->was); else if (!on) h->was = now;
+        h->on = on; lead += on;
     }
-    if (log) VLOG("DM_VK_LEAD_NICE=%d: %d game threads of Switch core 0 go first", nice, lead);
+    for (int k = 0; k < nhad;) {   // switched off, ended, or moved to another core or priority by the game
+        if (had[k].seen) { k++; continue; }
+        errno = 0; if (had[k].on && getpriority(PRIO_PROCESS, (id_t)had[k].tid) < 0 && !errno) setpriority(PRIO_PROCESS, (id_t)had[k].tid, had[k].was);
+        had[k] = had[--nhad];
+    }
+    static unsigned looks; DIR *d = nice && !(looks++ & 7) ? opendir("/proc/self/task") : NULL; struct dirent *e;   // a host thread made by a lead thread inherits its nice value
+    while (d && (e = readdir(d))) {
+        int t = atoi(e->d_name), k = 0; if (t <= 0) continue;
+        while (k < nhad && had[k].tid != t) k++;
+        errno = 0; if (k == nhad && getpriority(PRIO_PROCESS, (id_t)t) == nice && !errno) setpriority(PRIO_PROCESS, (id_t)t, -4);
+    }
+    if (d) closedir(d);
+    static int was_lead = -1; if (log || busy || lead != was_lead) VLOGQ(perf, "DM_VK_LEAD_NICE=%d: %d game threads of Switch core 0 go first%s", nice, lead, busy ? " (one keeps its own priority: it is busy more than half of the time)" : "");
+    was_lead = lead;
 }
 static void aff_check(void) {
     static unsigned a_was; static int l_was, r_was, p_was; static uint64_t l_t, r_t, p_t;
