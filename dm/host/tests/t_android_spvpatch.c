@@ -12,6 +12,29 @@
 #include <string.h>
 #include <unistd.h>
 
+// A geometry shader over triangles that reads only its first vertex (a point sprite's, as the translator declares every one): layout(triangles) in; gl_Position =
+// gl_in[0].gl_Position; o = a[0]; EmitVertex()
+static const uint32_t GS_FIRST[225] = {
+    0x07230203, 0x00010300, 0x0008000b, 0x00000020, 0x00000000, 0x00020011, 0x00000002, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+    0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0009000f, 0x00000003, 0x00000004, 0x6e69616d, 0x00000000, 0x0000000d, 0x00000014, 0x0000001a,
+    0x0000001d, 0x00030010, 0x00000004, 0x00000016, 0x00040010, 0x00000004, 0x00000000, 0x00000001, 0x00030010, 0x00000004, 0x0000001b, 0x00040010,
+    0x00000004, 0x0000001a, 0x00000001, 0x00030047, 0x0000000b, 0x00000002, 0x00050048, 0x0000000b, 0x00000000, 0x0000000b, 0x00000000, 0x00050048,
+    0x0000000b, 0x00000001, 0x0000000b, 0x00000001, 0x00050048, 0x0000000b, 0x00000002, 0x0000000b, 0x00000003, 0x00050048, 0x0000000b, 0x00000003,
+    0x0000000b, 0x00000004, 0x00030047, 0x00000010, 0x00000002, 0x00050048, 0x00000010, 0x00000000, 0x0000000b, 0x00000000, 0x00050048, 0x00000010,
+    0x00000001, 0x0000000b, 0x00000001, 0x00050048, 0x00000010, 0x00000002, 0x0000000b, 0x00000003, 0x00050048, 0x00000010, 0x00000003, 0x0000000b,
+    0x00000004, 0x00040047, 0x0000001a, 0x0000001e, 0x00000000, 0x00040047, 0x0000001d, 0x0000001e, 0x00000000, 0x00020013, 0x00000002, 0x00030021,
+    0x00000003, 0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000004, 0x00040015, 0x00000008, 0x00000020,
+    0x00000000, 0x0004002b, 0x00000008, 0x00000009, 0x00000001, 0x0004001c, 0x0000000a, 0x00000006, 0x00000009, 0x0006001e, 0x0000000b, 0x00000007,
+    0x00000006, 0x0000000a, 0x0000000a, 0x00040020, 0x0000000c, 0x00000003, 0x0000000b, 0x0004003b, 0x0000000c, 0x0000000d, 0x00000003, 0x00040015,
+    0x0000000e, 0x00000020, 0x00000001, 0x0004002b, 0x0000000e, 0x0000000f, 0x00000000, 0x0006001e, 0x00000010, 0x00000007, 0x00000006, 0x0000000a,
+    0x0000000a, 0x0004002b, 0x00000008, 0x00000011, 0x00000003, 0x0004001c, 0x00000012, 0x00000010, 0x00000011, 0x00040020, 0x00000013, 0x00000001,
+    0x00000012, 0x0004003b, 0x00000013, 0x00000014, 0x00000001, 0x00040020, 0x00000015, 0x00000001, 0x00000007, 0x00040020, 0x00000018, 0x00000003,
+    0x00000007, 0x0004003b, 0x00000018, 0x0000001a, 0x00000003, 0x0004001c, 0x0000001b, 0x00000007, 0x00000011, 0x00040020, 0x0000001c, 0x00000001,
+    0x0000001b, 0x0004003b, 0x0000001c, 0x0000001d, 0x00000001, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005,
+    0x00060041, 0x00000015, 0x00000016, 0x00000014, 0x0000000f, 0x0000000f, 0x0004003d, 0x00000007, 0x00000017, 0x00000016, 0x00050041, 0x00000018,
+    0x00000019, 0x0000000d, 0x0000000f, 0x0003003e, 0x00000019, 0x00000017, 0x00050041, 0x00000015, 0x0000001e, 0x0000001d, 0x0000000f, 0x0004003d,
+    0x00000007, 0x0000001f, 0x0000001e, 0x0003003e, 0x0000001a, 0x0000001f, 0x000100da, 0x000100fd, 0x00010038,
+};
 // A triangle geometry shader that emits its triangle only when the first vertex's x is above 0, else nothing (assembled with spirv-as, valid for Vulkan 1.0),
 // and the same with its emits on stream 0 (GeometryStreams), which vka_spv_gs_fill leaves alone
 static const uint32_t GS_CULL[217] = {
@@ -284,6 +307,17 @@ int main(void) {
         free(o);
     }
     CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 4, 0, &on, err, sizeof err), "a location the module does not read is refused");
+    {   // vka_spv_gs_input: a module that reads its first vertex takes any primitive; one that reads three takes no point
+        const size_t gn = sizeof GS_FIRST / 4; CHECK(vka_spv_gs_vertices(GS_FIRST, gn) == 3, "the module declares triangles");
+        static const int nv[] = {1, 2, 4, 6};
+        for (int i = 0; i < 4; i++) {
+            uint32_t *g = vka_spv_gs_input(GS_FIRST, gn, (uint32_t)nv[i], &on, err, sizeof err);
+            CHECK(g && vka_spv_gs_vertices(g, on) == nv[i], "geometry input of %d vertices: %s", nv[i], err);
+            if (g && val) CHECK(validate(g, on, "geometry input"), "valid SPIR-V for %d vertices", nv[i]);
+            free(g);
+        }
+        CHECK(!vka_spv_gs_input(GS_CULL, sizeof GS_CULL / 4, 1, &on, err, sizeof err), "a module that reads vertex 2 takes no points");
+    }
     {   // vka_spv_dual_source: the output at location 1 goes to location 0, index 1; a module without one is left as it is
         uint32_t m[] = {0x07230203, 0x00010000, 0, 8, 0, 4u << 16 | 71, 5, 30, 0, 4u << 16 | 71, 6, 30, 1, 4u << 16 | 59, 4, 5, 3, 4u << 16 | 59, 4, 6, 3};
         size_t mn = sizeof m / 4; uint32_t *d = malloc(sizeof m); memcpy(d, m, sizeof m);

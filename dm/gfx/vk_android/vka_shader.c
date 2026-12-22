@@ -800,12 +800,17 @@ VkShaderModule vka_shader_module(vka_shader *s, int variant) {
     if (have) { vk.vkDestroyShaderModule(V.dev, mod, NULL); return have; }
     return mod;
 }
+static int gs_in_words(const vka_shader *s, uint32_t **w, size_t *nb, char *err, size_t errn) {   // (a shader made by vka_shader_gs_input: its library words for its primitive)
+    if (!s->gs_in || !*w) return *w != NULL;
+    size_t on = 0; uint32_t *o = vka_spv_gs_input(*w, *nb / 4, s->gs_in, &on, err, errn);
+    free(*w); *w = o; *nb = on * 4; return o != NULL;
+}
 // A geometry shader that writes memory, with those writes made by one run per primitive (vka_spv_gs_claim: the Adreno 840 runs a geometry shader several times for each
 // primitive, each run writing memory). out NULL: only counts them. Made from the base module after the one-invocation subgroup rewrite
 static int gs_words(vka_shader *s, uint32_t **out, size_t *on, char *err, size_t errn) {
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, errn) : NULL;
-    if (!w) return -1;
+    if (!gs_in_words(s, &w, &nb, err, errn)) return -1;
     prep_words(s->e, s->key, &w, &nb);
     int r = vka_spv_gs_claim(w, nb / 4, VKA_GS_CLAIM_BINDING, out, on, err, errn);
     free(w); return r;
@@ -864,7 +869,30 @@ struct vka_gslink { struct vka_gslink *next; uint64_t vs, fs; int claim; vka_mh 
 static struct vka_gslink *gl_find(struct vka_gslink *l, uint64_t vs, uint64_t fs, int claim) { for (; l; l = l->next) if (l->vs == vs && l->fs == fs && l->claim == claim) break; return l; }
 static uint32_t *base_words(vka_shader *s, size_t *nb, char *err, size_t errn) {
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
-    return m ? lib_words(s->lib, s->e, m, nb, err, errn) : NULL;
+    uint32_t *w = m ? lib_words(s->lib, s->e, m, nb, err, errn) : NULL;
+    return gs_in_words(s, &w, nb, err, errn) ? w : NULL;
+}
+vka_shader *vka_shader_gs_input(vka_shader *s, int vertices) {
+    static struct { const vka_shader *s; vka_shader *v; int n; } cache[64]; static int nc; static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    size_t nb = 0; char err[256] = "";
+    if (!s->gs_decl) { uint32_t *w = base_words(s, &nb, err, sizeof err); int n = w ? vka_spv_gs_vertices(w, nb / 4) : 0; free(w); s->gs_decl = n ? (uint8_t)n : 255; }
+    if (s->gs_decl == vertices || s->gs_decl == 255) return s;
+    pthread_mutex_lock(&mu);
+    vka_shader *v = NULL; int i = 0; while (i < nc && !(cache[i].s == s && cache[i].n == vertices)) i++;
+    if (i < nc) { v = cache[i].v; goto out; }
+    if (nc == 64) { snprintf(err, sizeof err, "more than 64 such shaders"); goto refused; }
+    if (!(v = calloc(1, sizeof *v))) goto out;
+    vka_shader_own_init(v, s, VK_NULL_HANDLE); v->gs_in = (uint8_t)vertices; v->gs_decl = (uint8_t)vertices;
+    v->key = s->key ^ 0x494e5055545f4753ull ^ (uint64_t)vertices * 0x9E3779B97F4A7C15ull;   // ("INPUT_GS"): no library key
+    uint32_t *w = base_words(v, &nb, err, sizeof err); VkResult r = VK_ERROR_UNKNOWN;
+    if (w) { prep_words(v->e, s->key, &w, &nb); VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w}; r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &v->mods[DMSH_VK_MOD_BASE]); free(w); }
+    if (r) { if (!err[0]) snprintf(err, sizeof err, "vkCreateShaderModule %d", r); free(v); v = NULL; }
+    cache[nc].s = s; cache[nc].n = vertices; cache[nc++].v = v;
+    if (v) VLOGQ(shader, "geometry shader %016llx: a module for primitives of %d vertices (the library's takes %d)", (unsigned long long)s->key, vertices, s->gs_decl);
+refused:
+    if (!v) VRED("geometry shader %016llx: no module for primitives of %d vertices (the library's takes %d): %s", (unsigned long long)s->key, vertices, s->gs_decl, err);
+out:
+    pthread_mutex_unlock(&mu); return v;
 }
 VkShaderModule vka_shader_gs_link_module(vka_shader *gs, vka_shader *vs, vka_shader *fs, int claim) {
     if (!gs || !vs || !fs || !VKA_ENV("DM_VK_GS_LINK", 1)) return VK_NULL_HANDLE;
@@ -1018,7 +1046,7 @@ unsigned vka_shader_module_diag(vka_shader *s, VkShaderModule mod, uint64_t umas
 #endif
 int vka_shader_multi_vp(vka_shader *s) {
     if (!s->multi_vp) {
-        size_t nb = 0; char err[256] = ""; uint32_t *w = s->own_mod ? NULL : base_words(s, &nb, err, sizeof err);
+        size_t nb = 0; char err[256] = ""; uint32_t *w = s->own_mod && !s->gs_in ? NULL : base_words(s, &nb, err, sizeof err);
         int m = w && vka_spv_builtin(w, nb / 4, 10); free(w);
         if (m && !V.multi_vp) { VRED_ONCE("shader %016llx picks a viewport and the device has one: drawn through viewport 0", (unsigned long long)s->key); m = 0; }
         s->multi_vp = m ? 1 : 2;
@@ -1061,7 +1089,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
     dmsh_vk_module made; const dmsh_vk_module *m = fs_module(s, k.variant, &made);
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
     if (!m) snprintf(err, sizeof err, "no module of variant %d", k.variant);
-    if (w) prep_words(s->e, s->key, &w, &nb);
+    if (w && gs_in_words(s, &w, &nb, err, sizeof err)) prep_words(s->e, s->key, &w, &nb);
     size_t on = 0; uint32_t *o;
     if (w && (k.vin_u | k.vin_s)) { o = vka_spv_vin_retype(w, nb / 4, k.vin_u, k.vin_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
     if (w && (k.fout_u | k.fout_s)) { o = vka_spv_fout_retype(w, nb / 4, k.fout_u, k.fout_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }

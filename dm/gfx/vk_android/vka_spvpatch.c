@@ -130,6 +130,57 @@ fail:
 #undef FAIL
 }
 
+// vka_spv_gs_input: a Maxwell geometry shader's header does not say what primitive it takes (the draw does), so every library module declares triangles, and a pipeline that
+// feeds one points or lines is invalid: nothing or garbage is drawn. The module for primitives of n vertices has that input mode and per-vertex input arrays of n. Refused: a
+// module that reads a vertex the primitive does not have (the translator's passthrough of three vertices among them), an array type also used for something else
+static const uint32_t GS_IN[5][2] = {{19, 1}, {20, 2}, {21, 4}, {22, 3}, {23, 6}};   // ExecutionMode, vertices
+int vka_spv_gs_vertices(const uint32_t *w, size_t nw) {
+    enum { OpExecutionMode = 16 };
+    for (size_t i = 5; i + 2 < nw && w[i] >> 16; i += w[i] >> 16) {
+        if ((w[i] & 0xffff) == OpFunction) break;
+        if ((w[i] & 0xffff) == OpExecutionMode) for (int k = 0; k < 5; k++) if (w[i + 2] == GS_IN[k][0]) return (int)GS_IN[k][1];
+    }
+    return 0;
+}
+uint32_t *vka_spv_gs_input(const uint32_t *w, size_t nw, uint32_t n, size_t *out_nw, char *err, size_t errn) {
+#define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
+    enum { OpExecutionMode = 16, OpTypeArray = 28, OpConst = 43, IsArray = 1, IsInput = 2, IsOther = 4, IsVar = 8 };
+    vec_t o = {0}; uint32_t *cv = NULL, *ty = NULL; uint8_t *f = NULL; uint32_t have = (uint32_t)vka_spv_gs_vertices(w, nw), mode = 0, u32 = 0, len_id = 0;
+    for (int k = 0; k < 5; k++) if (GS_IN[k][1] == n) mode = GS_IN[k][0];
+    if (!have || !mode) FAIL("no input primitive of %u vertices", n);
+    uint32_t bound = w[3]; cv = calloc(bound, 4); ty = calloc(bound, 4); f = calloc(bound, 1); if (!cv || !ty || !f) FAIL("out of memory");
+    for (size_t i = 5; i < nw;) {   // the arrays behind Input pointers, and what else uses them; ty: an array's length id, a pointer's pointee, a variable's array
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *x = w + i;
+        if (!len || i + len > nw) FAIL("bad instruction at word %zu", i);
+        int ids = op == OpTypeInt ? 1 : op == OpConst || op == OpVariable ? 2 : op == OpTypeArray ? 3 : 0;   // (leading operands that are ids indexed below)
+        for (int k = 1; k <= ids; k++) if ((uint32_t)k >= len || x[k] >= bound) FAIL("bad id");
+        if (op == OpTypePointer && (len < 4 || x[1] >= bound)) FAIL("bad id");
+        if (op == OpTypeInt && x[2] == 32 && !x[3]) u32 = x[1];
+        else if (op == OpConst && len == 4) cv[x[2]] = x[3];
+        else if (op == OpTypeArray && x[3] < bound) { if (cv[x[3]] == have) { f[x[1]] |= IsArray; ty[x[1]] = x[3]; } }
+        else if (op == OpTypePointer && x[3] < bound && f[x[3]] & IsArray) { ty[x[1]] = x[3]; f[x[3]] |= x[2] == SCInput ? IsInput : IsOther; }
+        else if (op == OpVariable && x[3] == SCInput && ty[x[1]] && f[ty[x[1]]] & IsArray) f[x[2]] |= IsVar;
+        else if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len > 4 && x[3] < bound && f[x[3]] & IsVar && x[4] < bound && cv[x[4]] >= n) FAIL("it reads vertex %u of a primitive of %u", cv[x[4]], n);
+        i += len;
+    }
+    for (uint32_t v = 0; v < bound; v++) if (f[v] & IsInput && f[v] & IsOther) FAIL("an input array type with other uses");
+    if (!u32) FAIL("no uint type");
+    if (!put_n(&o, w, 5)) FAIL("out of memory");
+    for (size_t i = 5; i < nw; i += w[i] >> 16) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16, at = 0, to = 0;
+        if (op == OpExecutionMode) for (int k = 0; k < 5; k++) if (w[i + 2] == GS_IN[k][0]) { at = 2; to = mode; }
+        if (op == OpTypeArray && f[w[i + 1]] & IsInput) {
+            if (!len_id) { len_id = bound; uint32_t x[4] = {4u << 16 | OpConst, u32, len_id, n}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
+            at = 3; to = len_id;
+        }
+        if (!put_n(&o, w + i, len)) FAIL("out of memory");
+        if (at) o.w[o.n - len + at] = to;
+    }
+    o.w[3] = bound + 1; free(cv); free(ty); free(f); *out_nw = o.n; return o.w;
+fail:
+    free(cv); free(ty); free(f); free(o.w); return NULL;
+#undef FAIL
+}
 int vka_spv_builtin(const uint32_t *w, size_t nw, uint32_t builtin) {
     enum { DecBuiltIn = 11 };
     for (size_t i = 5; i < nw && w[i] >> 16 && i + (w[i] >> 16) <= nw; i += w[i] >> 16) {

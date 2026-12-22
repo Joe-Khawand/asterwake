@@ -3862,9 +3862,12 @@ static void ib_bind(VkBuffer b, VkDeviceSize o, VkIndexType t) {
 }
 static void inst_reset(void);
 void vka_dyn_invalidate(void) { DY.valid = 0; VB.valid = 0; VBC.valid = 0; IB.valid = 0; g_pd[0].n = g_pd[1].n = 0; inst_reset(); }
+// The GPU compares the whole restart index with an index of any width: one above an index type's range cuts nothing there
+static uint32_t index_max(int itype) { return itype == 0 ? UINT8_MAX : itype == 1 ? UINT16_MAX : UINT32_MAX; }
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-// When a direct U8 stream already needs widening, list cuts can be resolved in the same pass.
-static int index_restart_ok(VkPrimitiveTopology topo, int itype, uint32_t cut, int indirect, uint32_t *compact_list) {
+// Whether an indexed draw with restart on can be drawn. What the device cannot do itself is resolved on the CPU for a direct draw: list cuts (*compact_list, the indices of a
+// primitive) and a cut other than the all-ones index (*recut, copied with that index in its place). 8-bit indices are widened on the CPU without device support, cuts with them
+static int index_restart_ok(VkPrimitiveTopology topo, int itype, uint32_t cut, int indirect, uint32_t *compact_list, int *recut) {
     uint32_t group = 0;
     switch (topo) {
     case VK_PRIMITIVE_TOPOLOGY_POINT_LIST: group = 1; break;
@@ -3878,13 +3881,13 @@ static int index_restart_ok(VkPrimitiveTopology topo, int itype, uint32_t cut, i
     default: break;
     }
     if (group && !V.list_restart) {
-        if (itype != 0 || V.idx8 || indirect) return 0;
+        if (indirect) return 0;
         *compact_list = group;
         return 1;
     }
     if (itype == 0 && !V.idx8) return 1;   // direct widening remaps the cut, indirect widening is refused
-    uint32_t all = itype == 0 ? UINT8_MAX : itype == 1 ? UINT16_MAX : UINT32_MAX;
-    return cut == all || (cut < all && V.set_restart_index);
+    if (cut == index_max(itype) || V.set_restart_index) return 1;
+    return *recut = !indirect;
 }
 typedef struct { VkCommandBuffer cb; uint32_t index; } restart_cmd;
 static void restart_set(const void *arg) {
@@ -4971,7 +4974,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
       if (sk[0] && sh[1]) { char hex[17]; snprintf(hex, sizeof hex, "%016llx", (unsigned long long)sh[1]->key); if (strstr(sk, hex)) { COUNT_SKIP(VKS_OTHER); return; } } }
     if (!mesh && !memu_e && dead_draw(d, sh, rt, has_rt)) { g_dead_draws++; vka_rtlog_skip(rt, has_rt, d, "not drawn: it changes nothing"); return; }
     if (!g_pp_side) rd_run(d);   // rasterizer-discard runs (above draw_body)
-    uint32_t compact_list = 0;
+    uint32_t compact_list = 0; int recut = 0;
+    const int cuts = di && d->restart.on && d->restart.index <= index_max(di->itype);
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
     p_draw even_dw; p_draw_idx even_di;
 #endif
@@ -4981,18 +4985,23 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     else if (!mesh) {
         topo = topology(prim, &expand);
         // Restarted loops become independent edges. No reserved index, even for a custom cut with 0xffffffff as a vertex.
-        if (expand == 2 && di && !capture && d->restart.on) topo = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+        if (expand == 2 && !capture && cuts) topo = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
         if (expand < 0) SKIP("primitive type %d not on Vulkan: the draw is skipped", prim);
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
         if (prim == NVN_DRAW_PRIMITIVE_QUAD_STRIP && !capture && !(dw ? dw->ind : di->ind)) {   // (an indirect draw's count is the GPU's: still the plain strip)
             if (dw) { even_dw = *dw; even_dw.count = quad_strip_count(dw->count); dw = &even_dw; }
-            else if (!d->restart.on) { even_di = *di; even_di.count = quad_strip_count(di->count); di = &even_di; }
+            else if (!cuts) { even_di = *di; even_di.count = quad_strip_count(di->count); di = &even_di; }
             else if (quad_strip_unpaired(di, d->restart.index)) { expand = 3; topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; }
         }
-        if (di && !capture && !expand && d->restart.on && !index_restart_ok(topo, di->itype, d->restart.index, !!di->ind, &compact_list))
+        if (!capture && !expand && cuts && !index_restart_ok(topo, di->itype, d->restart.index, !!di->ind, &compact_list, &recut))
             SKIPD(VKS_FEATURE, "indexed draw needs unavailable restart support (topology %d, type %d, index %#x)", topo, di->itype, d->restart.index);
 #endif
         if (topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST && !patch_draw_ok(d, sh, di != NULL)) { COUNT_SKIP(VKS_OTHER); return; }
+        if (sh[2] && !sh[4] && !capture) {   // the library's geometry modules take triangles: the draw's primitive decides
+            static const uint8_t nv[] = {1, 2, 2, 3, 3, 3, 4, 4, 6, 6};   // (by VkPrimitiveTopology)
+            vka_shader *g = topo < sizeof nv ? vka_shader_gs_input(sh[2], nv[topo]) : sh[2];
+            if (g) sh[2] = g;   // (refused, logged there: drawn as before)
+        }
     }
     // Face culling only removes triangles. Geometry, tessellation and mesh stages can change the primitive class.
     int culled = d->poly.cull == NVN_FACE_FRONT_AND_BACK && !d->rast_discard && !mesh && !memu_e &&
@@ -5157,6 +5166,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (g_fs_sub) { int rg = vka_shader_tex_range(g_fs_sub);   // a texture retype starts from the library's module, not the moved inputs: not drawn (the colour draw then tests LEQUAL)
                     if (rg >= 0 && rg < 5 && (k.tex_u[rg] | k.tex_s[rg])) { VRED_ONCE("mesh_prepass_cut: the prepass's pixel shader %016llx reads integer textures: its depth not drawn", (unsigned long long)g_fs_sub->key); return; } }
     if (!mesh) key_topology(&k, topo, d);   // (a mesh pipeline's topology stays 0)
+    if (sh[2] && sh[2]->gs_in == 4) k.topo = VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY;
+    if (sh[2] && sh[2]->gs_in == 6) k.topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY;
     k.poly_mode = (uint8_t)(d->poly.mode == NVN_POLYGON_MODE_LINE && V.fill_lines ? VK_POLYGON_MODE_LINE : d->poly.mode == NVN_POLYGON_MODE_POINT && V.fill_lines ? VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL);
     k.raster_flags = d->raster.flags |
         (d->exclusive_on && V.discard_rect && d->exclusive[0].x && d->exclusive[0].y ? 4 : 0) |
@@ -5249,7 +5260,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // DM_VK_INSTANCE: a direct indexed draw of one instance with only vertex and pixel shaders, their base modules and no retyped inputs may join the open run (its
     // instanced pipeline stays bound) or start one (decided at the sets, below)
     VkBuffer i_ib = VK_NULL_HANDLE; VkDeviceSize i_io = 0; VkIndexType i_it = VK_INDEX_TYPE_UINT16;
-    int icand = g_inst_on && last_vp->multi_vp != 1 && !d->exclusive_on && !lighting.info.buffer && !mesh && di && !di->ind && !expand && di->instances <= 1 && d->b.base_instance == 0 && sh[1] && !sh[2] && !sh[3] && !sh[4] && !d->rast_discard
+    int icand = g_inst_on && last_vp->multi_vp != 1 && !compact_list && !recut && !d->exclusive_on && !lighting.info.buffer && !mesh && di && !di->ind && !expand && di->instances <= 1 && d->b.base_instance == 0 && sh[1] && !sh[2] && !sh[3] && !sh[4] && !d->rast_discard
                 && !(k.vin_u | k.vin_s) && k.fs_variant == DMSH_VK_MOD_BASE && lay.push && vka_enc_on() && inst_ib(di, &i_ib, &i_io, &i_it);
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
     if (VG.mask) icand = 0;
@@ -5409,7 +5420,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     DY_SET1(rd, (uint32_t)(d->rast_discard != 0 || xrd || culled || !scr.extent.width || !scr.extent.height), vk.vkCmdSetRasterizerDiscardEnable(g_cb, DY.rd));
     DY_SET(bc, d->blend_color, vk.vkCmdSetBlendConstants(g_cb, d->blend_color));
     DY_SET(line_width, d->line_width, vk.vkCmdSetLineWidth(g_cb, d->line_width));
-    int restart = di && d->restart.on;
+    int restart = cuts;
     int indexed_capture = capture && di;   // restart in a capture list was resolved during preparation
     if (indexed_capture || compact_list) restart = 0;
 #if !defined(DM_VK_GEOM_TRIAL) || !DM_VK_GEOM_TRIAL
@@ -5585,28 +5596,31 @@ draw_part:
         VkBuffer ib; VkDeviceSize io; VkIndexType it = di->itype == 0 ? VK_INDEX_TYPE_UINT8 : di->itype == 1 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
         size_t isz = di->itype == 0 ? 1 : di->itype == 1 ? 2 : 4;
         uint32_t index_count = (uint32_t)di->count;
-        if (it == VK_INDEX_TYPE_UINT8 && !V.idx8) {   // 8-bit indices on a device without them: widened on the CPU
+        if (compact_list || recut) VRED_ONCE("primitive restart at index %#x (topology %d) is not the device's: such draws' indices are rewritten on the CPU", d->restart.index, topo);
+        if ((it == VK_INDEX_TYPE_UINT8 && !V.idx8) || compact_list || recut) {   // 8-bit indices on a device without them, and restarts it lacks: widened on the CPU
             if (ind) SKIPD(VKS_FEATURE, "an indirect draw of 8-bit indices on a device without them: skipped");
             if (di->count <= 0) return;
-            uint32_t *src = prepared_indices ? prepared_indices : read_indices(di->ibuf, 0, index_count); vka_span s;
-            if (!src || !vka_scratch_indices(2 * (VkDeviceSize)di->count + 4, 4, &s)) { if (!prepared_indices) free(src); SKIP("8-bit indices at %#llx not readable: skipped", (unsigned long long)di->ibuf); }
+            uint32_t *src = prepared_indices ? prepared_indices : read_indices(di->ibuf, di->itype, index_count); vka_span s; const int wide = di->itype != 0;
+            if (!src || !vka_scratch_indices((wide ? 4 : 2) * (VkDeviceSize)di->count + 4, 4, &s)) { if (!prepared_indices) free(src); SKIP("indices to rewrite at %#llx not readable: skipped", (unsigned long long)di->ibuf); }
             // Restart is compared before adding baseVertex. Preserve every ordinary byte, including 0xff.
-            uint16_t *out = (uint16_t *)s.ptr;
+            uint16_t *out = (uint16_t *)s.ptr; uint32_t *out32 = (uint32_t *)s.ptr;
             if (compact_list) {
                 // Restart ends a list before the next complete primitive. Never join partial runs.
                 uint32_t kept = 0;
                 for (uint32_t i = 0; i < index_count; i++) {
                     if (src[i] == d->restart.index) kept -= kept % compact_list;
+                    else if (wide) out32[kept++] = src[i];
                     else out[kept++] = (uint16_t)src[i];
                 }
                 index_count = kept - kept % compact_list;
                 if (!index_count) { if (!prepared_indices) free(src); return; }
             } else {
                 uint32_t cut = restart ? d->restart.index : UINT32_MAX;
-                for (uint32_t i = 0; i < index_count; i++) out[i] = src[i] == cut ? UINT16_MAX : (uint16_t)src[i];
+                if (wide) for (uint32_t i = 0; i < index_count; i++) out32[i] = src[i] == cut ? UINT32_MAX : src[i];
+                else for (uint32_t i = 0; i < index_count; i++) out[i] = src[i] == cut ? UINT16_MAX : (uint16_t)src[i];
             }
             if (!prepared_indices) free(src);
-            ib = s.buf; io = s.off; it = VK_INDEX_TYPE_UINT16;
+            ib = s.buf; io = s.off; it = wide ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
         } else if (ijoin) {   // the run's next object: its offset in the table, one more instance; nothing recorded unless something was since the run's last draw
             if (vka_enc_total() == RUN.mark) { RUN.table[RUN.n++] = (uint32_t)(i_d / 16); RUN.args[1] = RUN.n; g_inst_joined++; g_draws++; inst_fast_arm(d, rt, has_rt, sc, has_sc, di, 0); PT(8); return; }
             inst_close(); g_inst_falls++;   // (a dynamic state was set for it): drawn alone after all

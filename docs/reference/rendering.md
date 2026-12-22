@@ -1418,6 +1418,34 @@ The Vulkan layer (`dm/gfx/vk/hle_vk.m`) was written for Hades; Super Mario Galax
 - **Limits:** a 32-bit unsigned attribute from 2^31 up converts as negative. `ViewportMask` (one primitive to several viewports) has no Vulkan counterpart on Adreno and still draws to viewport 0. Viewport swizzles other than a y flip are logged once and drawn unswizzled.
 - **Check:** `dm/gfx/tests/t_vk_nvn.c` groups `blend`, `vertex` and `viewport` on an Apple M3 through MoltenVK, `t_android_spvpatch`. No phone run yet.
 
+### Geometry shaders fed points, lines or adjacency (Android)
+
+- **Symptom:** (Android) a draw of points or lines through a geometry shader shows nothing or garbage: point sprites, trails and line renderers.
+- **Cause:** a Maxwell geometry shader's header does not say which primitive it takes; the draw does. The library's modules therefore all declare triangles, and Vulkan requires the declared input to match the draw's topology.
+- **Fix:** general, in the host: `vka_shader_gs_input` (`vka_shader.c`) gives a draw of another primitive a module of the same shader with that input mode and per-vertex arrays of its length (`vka_spv_gs_input`), made once per shader and primitive. Draws of triangles keep the library's module. A shader that reads a vertex the primitive does not have is left as it was and logged.
+- **Evidence:** all 23 geometry shaders of Kirby Air Riders' captured library read only their first vertex and write a strip of up to 8, as shaders fed points do; each is accepted for every primitive and valid for `spirv-val`.
+- **Limits:** the vertex count a shader reads from its invocation information stays the triangle's; a native passthrough of three vertices is refused for points and lines.
+- **Check:** `t_android_spvpatch`. The Mac's drivers have no geometry shaders, so no picture was checked; no phone run yet.
+
+### Primitive restart the device lacks (Android)
+
+- **Symptom:** (Android) indexed draws missing, with `indexed draw needs unavailable restart support` in the log.
+- **Cause:** a restart index other than all ones needs `VK_EXT_primitive_restart_index`, and restart in a list needs `primitiveTopologyListRestart`; without them the draw was skipped. A restart index above the index type's range was skipped too, though no index can equal it.
+- **Fix:** general, in the host: a direct draw's indices are copied with the restart resolved (`index_restart_ok`, `compact_list`, `recut`); an index out of range cuts nothing. An indirect draw's count is the GPU's, so it is still skipped and logged.
+- **Check:** `t_vk_nvn` group `prims`.
+
+### What the NVN layer leaves out (Android)
+
+Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it as a known limit:
+
+- Blend modes 0x15 to 0x1e and 0x21 of `BlendState::SetAdvancedMode` (multiply, screen, overlay and the like): no fixed-function equivalent.
+- Viewport swizzles other than a y flip.
+- `MIRROR_CLAMP_TO_BORDER` sampling: no Vulkan equivalent.
+- A 2D view of one slice of a volume, sampled.
+- Alpha of buffer textures of formats without alpha (`RGBX8` and the like): the stored fourth value is read.
+- Counters other than samples passed and timestamps: their reports read 0.
+- `ClearTexture` of a depth texture.
+
 ### Dual-source blending from output location 1
 
 - **Symptom:** Metal refuses the pipeline: "Fragment shader does not write to render target color(0), index(1)".

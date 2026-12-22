@@ -7,6 +7,8 @@
 void vka_spv_vin_arrays(const uint32_t *w, size_t nw, uint32_t *mask, uint64_t *types, uint32_t *outputs);
 // The vertex module w (nw words) with the vec4 float Input variables at the locations of umask retyped as uvec4 and those of smask as ivec4, every load of them bit-cast back
 // to float: the shader then sees the integer register bits Maxwell's fetch gives an integer format. A malloc'd copy (*out_nw words), or NULL with the reason in err
+int vka_spv_gs_vertices(const uint32_t *w, size_t nw);   // the vertices of a geometry shader's input primitive as its module declares it (1, 2, 3; 4 and 6 with adjacency), 0 none
+uint32_t *vka_spv_gs_input(const uint32_t *w, size_t nw, uint32_t n, size_t *out_nw, char *err, size_t errn);   // the module for primitives of n vertices
 int vka_spv_builtin(const uint32_t *w, size_t nw, uint32_t builtin);   // whether a variable or member is decorated with that BuiltIn
 int vka_spv_dual_source(uint32_t **w, size_t *nw);   // colour output 1 as target 0's second blend source
 uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, size_t *out_nw, char *err, size_t errn);

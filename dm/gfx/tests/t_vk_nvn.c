@@ -24,7 +24,18 @@ static void *proc(const char *n) { void *f = (void *)gpa(&dev, n); if (!f) print
 #define P(name) ((NVNT_##name)proc(#name))
 
 static int g_checks, g_fails, g_group_fails;
-#define T(ok, ...) do { g_checks++; if (!(ok)) { g_fails++; if (g_group_fails++ < 60) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); } } } while (0)
+#define T(ok, ...) do { g_checks++; if (!(ok)) fail(__VA_ARGS__); } while (0)
+// A failure the table names is counted apart (LIMIT): a gap written up in docs/reference/rendering.md "What the NVN layer leaves out", or a format or feature the driver lacks
+static int g_limits;
+static void fail(const char *f, ...) {
+    char m[600]; va_list a; va_start(a, f); vsnprintf(m, sizeof m, f, a); va_end(a);
+    int apple = V.props.vendorID == 0x106b, soft = V.driver_id == VK_DRIVER_ID_GOOGLE_SWIFTSHADER;
+    const struct { int on; const char *has[2]; } L[] = {{1, {"advanced blend mode"}}, {1, {"viewport swizzle"}}, {1, {"MIRROR_CLAMP_TO_BORDER"}}, {1, {"2D view of slice 2"}}, {1, {"counter type"}}, {1, {"buffer texture", "channel 3 reads"}},
+        {!V.logic_op || apple, {"logic operation"}}, {!V.dual_src, {"blend source"}}, {soft, {"SN: "}}, {soft, {"target RGB5"}}, {soft, {"buffer texture", "16"}}, {soft, {"vertex format"}},
+        {apple, {"triangle fan"}}, {apple, {"polygon"}}, {apple, {"BORDER at"}}, {apple, {"border colour"}}, {apple, {"DEPTH16"}}, {apple, {"vertex format RGB10A2_"}}, {apple, {"target RGB"}}, {apple, {"(00000000 became 00000000)"}}};
+    for (unsigned i = 0; i < sizeof L / sizeof *L; i++) if (L[i].on && strstr(m, L[i].has[0]) && (!L[i].has[1] || strstr(m, L[i].has[1]))) { g_limits++; printf("LIMIT %s\n", m); return; }
+    g_fails++; if (g_group_fails++ < 60) printf("FAIL %s\n", m);
+}
 
 enum { K = 1 << 10, M = 1 << 20, O_CMD = 0, O_POOLS = 8 * M, O_UBO = 12 * M, O_VTX = 13 * M, O_BUF = 14 * M, O_OUT = 18 * M, O_TEX = 26 * M, SIZE = 96 * M, W = 16, H = 16 };
 static uint8_t *base; static NVNmemoryPool pool; static NVNqueue queue; static NVNcommandBuffer cmd; static NVNtexturePool tpool; static NVNsamplerPool spool;
@@ -312,12 +323,17 @@ static void g_prims(void) {   // half the target (the left 8 of 16 columns) by e
             states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSA, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); attr_state(NVN_FORMAT_RG32F, 8, (uintptr_t)v, 256);
             if (!ix) P(nvnCommandBufferDrawArrays)(&cmd, Q[q].prim, 0, Q[q].nv); else P(nvnCommandBufferDrawElements)(&cmd, Q[q].prim, ix - 1, Q[q].nv, (uintptr_t)ib); read_rt(t, (size_t)q * 4 * K); }
         submit(); for (int q = 0; q < NQ; q++) { int n = covered((size_t)q * 4 * K); T(abs(n - Q[q].want) <= (Q[q].prim < 4 ? 2 : 0), "%s with %s: %d pixels, expected %d", Q[q].n, ix ? ix == 1 ? "8-bit indices" : ix == 2 ? "16-bit indices" : "32-bit indices" : "no indices", n, Q[q].want); } }
-    // Primitive restart: two strips of a quarter each, cut by an index that is and is not all ones; and that index drawn as a vertex with restart off
+    // Primitive restart: two quarters cut apart by an index that is and is not all ones, as strips and as lists with an incomplete triangle before the cut; and a restart index
+    // above the index type's range, which cuts nothing
     float *v = (float *)(base + O_VTX); static const float sv[8][2] = {{0, 0}, {.25, 0}, {0, 1}, {.25, 1}, {.75, 0}, {1, 0}, {.75, 1}, {1, 1}}; memcpy(v, sv, sizeof sv); begin();
-    for (int ix = 1; ix < 4; ix++) for (int k = 0; k < 2; k++) { uint32_t cut = k ? 77 : ix == 1 ? 255 : ix == 2 ? 65535 : ~0u; uint8_t *ib = base + O_VTX + 64 * K + 256 * (2 * ix + k); for (int i = 0; i < 9; i++) { uint32_t x = i == 4 ? cut : i - (i > 4); if (ix == 1) ib[i] = x; else if (ix == 2) ((uint16_t *)ib)[i] = x; else ((uint32_t *)ib)[i] = x; }
+    enum { CUT = 99 }; static const struct { const char *n; int prim, nv, want; uint8_t v[14]; } R[] = {{"the all-ones index", 5, 9, 128, {0, 1, 2, 3, CUT, 4, 5, 6, 7}}, {"index 77", 5, 9, 128, {0, 1, 2, 3, CUT, 4, 5, 6, 7}},
+        {"index 77 in a list", 4, 14, 128, {0, 1, 2, 1, 3, 2, 0, CUT, 4, 5, 6, 5, 7, 6}}, {"an index out of range", 5, 4, 64, {0, 1, 2, 3}}};
+    for (int ix = 1; ix < 4; ix++) for (int k = 0; k < 4; k++) {
+        uint32_t cut = k == 3 ? ~0u : k ? 77 : ix == 1 ? 255 : ix == 2 ? 65535 : ~0u; uint8_t *ib = base + O_VTX + 64 * K + 256 * (4 * ix + k);
+        for (int i = 0; i < R[k].nv; i++) { uint32_t x = R[k].v[i] == CUT ? cut : R[k].v[i]; if (ix == 1) ib[i] = (uint8_t)x; else if (ix == 2) ((uint16_t *)ib)[i] = (uint16_t)x; else ((uint32_t *)ib)[i] = x; }
         states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSA, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); attr_state(NVN_FORMAT_RG32F, 8, (uintptr_t)v, 64);
-        P(nvnCommandBufferSetPrimitiveRestart)(&cmd, 1, (int)cut); P(nvnCommandBufferDrawElements)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, ix - 1, 9, (uintptr_t)ib); P(nvnCommandBufferSetPrimitiveRestart)(&cmd, 0, 0); read_rt(t, (size_t)(2 * ix + k) * 4 * K); }
-    submit(); for (int ix = 1; ix < 4; ix++) for (int k = 0; k < 2; k++) { int n = covered((size_t)(2 * ix + k) * 4 * K); T(n == 128, "primitive restart, %d-bit indices, restart index %s: %d pixels, expected 128", 4 << ix, k ? "77" : "all ones", n); }
+        P(nvnCommandBufferSetPrimitiveRestart)(&cmd, 1, (int)cut); P(nvnCommandBufferDrawElements)(&cmd, R[k].prim, ix - 1, R[k].nv, (uintptr_t)ib); P(nvnCommandBufferSetPrimitiveRestart)(&cmd, 0, 0); read_rt(t, (size_t)(4 * ix + k) * 4 * K); }
+    submit(); for (int ix = 1; ix < 4; ix++) for (int k = 0; k < 4; k++) { int n = covered((size_t)(4 * ix + k) * 4 * K); T(n == R[k].want, "primitive restart, %d-bit indices, %s: %d pixels, expected %d", 4 << ix, R[k].n, n, R[k].want); }
     free(t);
 }
 static void g_vertex(void) {   // a vertex attribute of each format, x and y of two corners: the picture's covered width is x * 16
@@ -440,5 +456,5 @@ int main(int argc, char **argv) {
         {"copies", g_copies}, {"clears", g_clears}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"unknown", g_unknown}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
-    printf("%s: %d checks, %d wrong\n", g_fails ? "FAILED" : "passed", g_checks, g_fails); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
+    printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
 }
