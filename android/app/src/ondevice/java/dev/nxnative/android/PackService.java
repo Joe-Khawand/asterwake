@@ -1237,7 +1237,8 @@ public final class PackService extends Service {
         }
         if (generated && s.equals("pack")) {
             String problem = Pack.libraryProblem(pack, j.titleId());
-            if (problem != null) return problem;
+            // no library is right for a job that stopped before the translation, as long as the game can build its shaders in play
+            if (problem != null && !(j.codeOnly() && Pack.shadersOnDemand(pack, j.titleId(), Prefs.layerEnv(this, j.titleId())))) return problem;
         }
         long t = j.stepTotal(i);
         j.stepProgress(s, t > 0 ? t : 1, t > 0 ? t : 1, "");
