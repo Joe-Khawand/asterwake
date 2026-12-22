@@ -4382,6 +4382,13 @@ static int ind_peek(vka_shader *const *sh, uint64_t ind, uint64_t mdi, uint32_t 
     return big && mode == 2;
 }
 void vka_draw(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const p_draw *dw, const p_draw_idx *di) {
+    if (d->tf_on && !d->rast_discard && !(dw && dw->prim == NVN_PRIM_MESH) && vka_tf_enabled()) {   // captured without rasterizing (vka_tf.c), then drawn
+        // ponytail: a vertex shader that writes memory runs twice; its atomics count twice
+        d->rast_discard = 1; d->bind_gen++; vka_draw(d, rt, has_rt, sc, has_sc, dw, di);
+        d->rast_discard = d->tf_on = 0; d->bind_gen++; vka_draw(d, rt, has_rt, sc, has_sc, dw, di);
+        d->tf_on = 1; d->bind_gen++;
+        return;
+    }
     static int tick;
     if (!g_prof_all && (g_prof_every <= 0 || ++tick < g_prof_every)) { draw_body(d, rt, has_rt, sc, has_sc, dw, di); return; }
     tick = 0; g_prof = 1; g_pt_ph = -1;
@@ -4973,8 +4980,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             capture = vka_tf_descriptors(g_w.w, g_w.bi);
             memset(g_w.ad, 0, capture * sizeof *g_w.ad);
         } else {
-            if (d->rast_discard && d->tf_on) SKIP("transform feedback is not on Vulkan yet (F_TF): the draw is skipped");
-            if (d->tf_on) VRED_ONCE("transform feedback is not on Vulkan yet: the draw is drawn without capture");
+            if (d->rast_discard && d->tf_on) SKIP("transform feedback is off or not on this device: the draw is skipped");
+            if (d->tf_on) VRED_ONCE("transform feedback is off or not on this device: the draw is drawn without capture");
         }
     }
     // DM_VK_DRAW_SKIP_KEY=<pixel shader key>,... (diagnostic): the draws of those pixel shaders are not drawn (their pass still opens and clears), to see a pass's share of the picture

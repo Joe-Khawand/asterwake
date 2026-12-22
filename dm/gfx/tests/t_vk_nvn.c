@@ -8,6 +8,7 @@
 #include "dmsh_chain.h"
 #include "dmsh_chain_vk.h"
 #include "dm.h"
+#include "vka_tf.h"
 #include "t_vk_nvn_spv.h"
 #include <math.h>
 #include <stdio.h>
@@ -443,6 +444,22 @@ static void g_counters(void) {
     NVNtexture *t = rt32(); uint64_t *r = (uint64_t *)out(512 * K); memset(r, 0xEE, 256); begin(); states(); target(t, NULL); P(nvnCommandBufferResetCounter)(&cmd, NVN_COUNTER_TYPE_SAMPLES_PASSED); for (int i = 2; i <= 13; i++) P(nvnCommandBufferResetCounter)(&cmd, i); quad(S_VS, S_FSF, (float[4]){1, 1, 1, 1}, 16, 0.5f); for (int i = 0; i <= 13; i++) P(nvnCommandBufferReportCounter)(&cmd, i, (uintptr_t)(r + 2 * i)); submit();
     static const int want[14] = {-1, W * H, 4, 2, -2, 0, 0, 0, W * H, 0, 0, 2, 2, 2}; for (int i = 1; i <= 13; i++) T(want[i] == -2 ? r[2 * i] >= 4 && r[2 * i] <= 6 : r[2 * i] == (uint64_t)want[i], "%s %d after a full-target strip: %llu, expected %d", i == 1 ? "samples passed, counter" : "counter type", i, (unsigned long long)r[2 * i], want[i]); T(r[0] && r[0] != 0xEEEEEEEEEEEEEEEE, "timestamp counter: %llx", (unsigned long long)r[0]); free(t);
 }
+static void g_capture(void) {   // transform feedback of a triangle's two output words a vertex, with the rasterizer off and on
+    if (!vka_tf_enabled()) { g_limits++; printf("LIMIT transform feedback: not on this driver\n"); return; }
+    static uint8_t ctl[0x880]; memcpy(ctl, (uint32_t[2]){0x98761234, 1}, 8); memcpy(ctl + 0x6dc, &(uint16_t){8}, 2); ctl[0x6e8] = 1; ctl[0xdc] = 0x20; ctl[0x4dc] = 2;   // stream 0: x and y of location 0
+    NVNshaderData sd = {0}; sd.control = ctl; static NVNprogram p; CHECK(P(nvnProgramInitialize)(&p, &dev)); CHECK(P(nvnProgramSetShaders)(&p, 1, &sd));
+    uint8_t k[8]; CHECK(prog_key((prog_t *)&p, 0, k)); static dmsh_vk_entry e; static vka_shader vs; e = *g_sh[S_VS]->e; vs = *g_sh[S_VS]; vs.key = e.key = vka_shlib_key(k); vs.e = &e;
+    vka_progsh s = {.sh = {&vs}}; vka_prog_put(((prog_t *)&p)->serial, &s);
+    NVNtexture *t = rt32(); float *v = (float *)(base + O_VTX); uintptr_t a = (uintptr_t)v; memset(v, 0x7f, 4 * K); begin();
+    for (int on = 0; on < 2; on++) { states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, !on); P(nvnCommandBufferBindProgram)(&cmd, program(-1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); P(nvnCommandBufferBindProgram)(&cmd, &p, NVN_SHADER_STAGE_VERTEX_BIT);
+        vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); P(nvnCommandBufferBindTransformFeedbackBuffer)(&cmd, 0, a + 256 * on, 256); P(nvnCommandBufferBeginTransformFeedback)(&cmd, 0);
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3); P(nvnCommandBufferEndTransformFeedback)(&cmd, a + 1024 + 32 * on); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 0);
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 0); barrier(); to_buf(t, NULL, 0, 0, 0, W, H, 1, (size_t)on * 4 * K); }
+    submit();
+    for (int on = 0; on < 2; on++) { const float *g = v + 64 * on, w[6] = {0, 0, 1, 0, 0, 1}; int n = covered((size_t)on * 4 * K); T(!memcmp(g, w, sizeof w), "capture with the rasterizer %s: %g %g  %g %g  %g %g, expected 0 0  1 0  0 1", on ? "on" : "off", g[0], g[1], g[2], g[3], g[4], g[5]);
+        T(on ? n >= 120 && n <= 136 : !n, "a captured triangle with the rasterizer %s covers %d pixels", on ? "on" : "off", n); }
+    free(t);
+}
 static void g_coarse(void) {   // 256 different texels drawn at each rate: one colour per block of pixels
     if (!V.shading_rate) { g_limits++; printf("LIMIT coarse shading: not on this driver\n"); return; }
     void (*palette)(NVNcommandBuffer *, int, int, const uint32_t *) = proc("nvnCommandBufferShadingRateImagePalette"); void (*image)(NVNcommandBuffer *, const NVNtexture *, const NVNtextureView *) = proc("nvnCommandBufferBindShadingRateImage");
@@ -473,7 +490,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"coarse", g_coarse}, {"unknown", g_unknown}};
+        {"copies", g_copies}, {"clears", g_clears}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
