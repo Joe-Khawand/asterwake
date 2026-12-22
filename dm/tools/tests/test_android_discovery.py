@@ -195,6 +195,41 @@ class Discovery(unittest.TestCase):
             self.assertEqual(*results)
             self.assertFalse(stand.exists())
 
+    def test_selected_nup_display(self):
+        if not find_spec('capstone') or not find_spec('lz4') or not find_spec('lz4.block'):
+            self.skipTest('android-pack dependency group required')
+        import contextlib, io, nup_meta, shutil
+        for version in (65536, 131072):
+            shutil.copytree(self.base, self.dump / 'updates' / str(version))
+        path = write_nup(self.dump, self.root / 'source.nup', '--raw')
+        with contextlib.redirect_stdout(io.StringIO()):
+            for selector, label in (('base', '1.0.0'), ('update/65536', '1.2.3'), ('update/131072', '9.9.9')):
+                nup_meta.set_meta(str(path), selector, None, None, label, None)
+        stand = self.root / 'game.nup'
+        out, log = self.root / 'pack', self.root / 'pack.log'
+        with path.open('rb') as backing, mock.patch.dict(os.environ, {'DM_NUP_FD': f'{backing.fileno()}:{stand}'}):
+            for mode in ('--code-only', '--keep-code', '--keep-code'):
+                args = [stand, '--out', out, mode, '--version', '65536', '--in-process', '--no-shaders']
+                self.assertEqual(pack_android.run_in_process(REPO / 'scripts/pack_android.py', args, {}, log), 0, log.read_text())
+                if mode == '--code-only':
+                    key = (out / 'main.android.key').read_bytes()
+                else:
+                    self.assertEqual((out / 'main.android.key').read_bytes(), key)
+                    self.assertIn(b'build\tv65536\t1.2.3\tmain=', (out / 'game.tsv').read_bytes())
+                    self.assertIn(b'build\tv65536\t?\tmain=', (self.profiles / f'{TITLE:016X}' / 'game.tsv').read_bytes())
+
+    def test_nup_display_records(self):
+        import nup
+        def record(tag, data): return struct.pack('<HHI', tag, 0, len(data)) + data
+        shifted = record(0, b'') + record(3, b'1.2.0') + record(4, b'wrong title')
+        self.assertEqual(nup._meta_version(shifted), '1.2.0')
+        self.assertEqual(nup._meta_version(record(3, b'1.2.0') + record(4, b'wrong title'), True), '1.2.0')
+        self.assertEqual(nup._meta_version(record(4, b' 1.2.3\x00')), '1.2.3')
+        for data in (b'', b'1\tbad', b'a\nb', b'a\x00b', b'\xff', b'v'*16):
+            self.assertIsNone(nup._meta_version(record(4, data)))
+        self.assertIsNone(nup._meta_version(record(4, b'1.0')[:-1]))
+        self.assertIsNone(nup._meta_version(record(4, b'1.0') + b'x'))
+
     def test_curated_variant_overrides_inherited_shared_only(self):
         gdir = self.profiles / f'{TITLE:016X}'
         gdir.mkdir(parents=True)

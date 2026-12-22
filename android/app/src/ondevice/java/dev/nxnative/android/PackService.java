@@ -891,6 +891,10 @@ public final class PackService extends Service {
             return null;
         }
         File od = j.dir(), dump = j.dump(), pack = j.pack();
+        DumpLayout.Split pair = DumpLayout.Split.from(dump);
+        if (pair != null && (!pair.title.equals(j.titleId()) || pair.version != j.version() || j.program() != 0
+                || j.tryAnyway() || j.codeOnly() || j.modArgs().length != 0))
+            return Tx.s(R.string.prepare_imported_changed);
         Profile profile = j.profile();
         if (profile == null) return Tx.s(R.string.prepare_imported_profile_missing);
         boolean generated = profile.generated;
@@ -938,7 +942,8 @@ public final class PackService extends Service {
                 break;
             case "shaders": {
                 // the split went (a finished job deletes it; an APK update then translates again), or it is not complete (no marker; also an older build's split/): split first
-                if (!Outputs.complete(split) || generated && profile.shaderInputs.isEmpty()) {
+                if (!Outputs.complete(split) || generated && profile.shaderInputs.isEmpty()
+                        || pair != null && !new File(split, "pkg/.split-source").isFile()) {
                     j.stepState("split", "pending");
                     return "interrupted";
                 }
@@ -949,7 +954,7 @@ public final class PackService extends Service {
                 tool = "dm/gfx/tools/vk_android_build.py";
                 argv = new String[] {"--target", "vulkan", new File(split, "pkg").getPath(), lib.getPath()};
                 // a profile with a selected set (shader_seen.tsv): only its keys, with their paired pixel shaders, as the Mac's selected build (android/SHADERS.md "Selected shaders")
-                selected = selection(j);
+                selected = pair == null ? selection(j) : null;
                 // a split without some of the profile's optional shaders (shader_optional.tsv, splitMatchesProfile): the key list is the map's (or the selection's) other
                 // keys, so vk_android_build.py with DMSH_VK_REQUIRE_ALL=1 neither stops on them nor passes a shader that did not build
                 // (or the shaders only another version in the profile's shader_versions has, ShaderLibs.otherVersionKeys: a dump of one of the versions the tables are the union of)
@@ -1009,6 +1014,10 @@ public final class PackService extends Service {
             default:
                 return "unknown step " + s;
         }
+        if (pair != null && tool.equals("scripts/pack_android.py")) {
+            argv[0] = pair.index.getPath();
+            argv = prepend(argv, "--split-zip", pair.first.getPath());
+        }
         File logs = new File(od, "logs");
         logs.mkdirs();
         File log = new File(logs, s + ".log");
@@ -1032,16 +1041,16 @@ public final class PackService extends Service {
         PackEngine.setenv("DM_SPLIT_RESUME", splitScan.getPath());   // the split's kept scan results (only shader_split.py reads it)
         // the dump the split's RomFS is of: a program n > 0 (a Switch 2 Edition's program 1) keeps its shaders in its application's add-ons, which the split then
         // reads too, as pack_android.py does (scripts/pack_dump.py split_addons; BananaNative issue #356: only the base's RomFS was read)
-        PackEngine.setenv("DM_SPLIT_DUMP", s.equals("split") ? dump.getPath() : "");
+        PackEngine.setenv("DM_SPLIT_DUMP", pair == null && s.equals("split") ? dump.getPath() : "");
         // a profile with a selected set: the split keeps the code of only those shaders (and their pixel shaders), as the shaders step builds only them; a full
         // package of Pokopia held 4.3 GB and its scan ran out of memory (docs/reference/memory.md, A shader split that keeps every shader's code in memory)
-        PackEngine.setenv("DM_SPLIT_SELECTED", s.equals("split") && selection(j) != null ? "1" : "0");
+        PackEngine.setenv("DM_SPLIT_SELECTED", pair == null && s.equals("split") && selection(j) != null ? "1" : "0");
         // Try anyway: the split publishes without the files and parts it could not read (shader_split.py DM_SPLIT_INCOMPLETE), as a copy of Pokémon Legends: Z-A
         // with 72 MB of zeros over its French text needs; without it such a split stops (PrepareText.toolStopped offers Try anyway)
         PackEngine.setenv("DM_SPLIT_INCOMPLETE", s.equals("split") && j.tryAnyway() ? "1" : "0");
         // the split reads only the files the profile's shader_map.tsv names when the dump's build is the profile's, and keeps that result only when its tables are the
         // profile's; otherwise it scans every file (android/SHADERS.md, Targeted split)
-        PackEngine.setenv("DM_SPLIT_TARGETED", "1");
+        PackEngine.setenv("DM_SPLIT_TARGETED", pair == null ? "1" : "0");
         PackEngine.setenv("DM_OODLE_OOZ_LIB", "libunoodle.so");
         PackEngine.setenv("DM_OODLE_STATS", "");
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);   // pack.tsv's packer: no repository on the phone to ask
@@ -1143,7 +1152,7 @@ public final class PackService extends Service {
                     if (!memory.lowMemory && headroom > 0)
                         count = Math.min(Math.min(workers, Math.min(4, requestedSplitWorkers)), 1 + (int) (headroom / (512L << 20)));
                 }
-                if (count > 1 || prepareReuse.equals("1")) {
+                if (pair != null || count > 1 || prepareReuse.equals("1")) {
                     argv = prepend(argv, String.valueOf(count), prepareReuse.equals("1") ? new File(cache, "split").getPath() : "", new File(tool).getName());
                     tool = "dm/gfx/tools/prepare_split.py";
                 }

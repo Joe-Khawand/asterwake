@@ -171,8 +171,26 @@ class CodeMods(unittest.TestCase):
         self.assertEqual((self.exe / 'main').read_bytes(), self.raw)
 
 
-if __name__ == '__main__':
-    unittest.main()
+class RewritePass(unittest.TestCase):
+    def test_modules_extend_independent_keys_within_each_pass(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            g = SimpleNamespace(dir=root)
+            (root / 'game.tsv').write_text('name\tfixture\n')
+            srcs = {name: root / name for name in ('main', 'sdk', 'extra')}
+            for name, src in srcs.items():
+                src.write_bytes(name.encode())
+                (root / f'{name}.android.key').write_text(pack_android.rewrite_key(src, g))
+            with mock.patch.object(pack_android, 'canonical', wraps=pack_android.canonical) as read:
+                pack_android.upgrade_keys(srcs, root, g, require_current=True)
+                self.assertEqual(read.call_count, len(pack_android.REWRITER))
+            with mock.patch.object(pack_android, 'canonical', return_value=b'changed rewriter'):
+                with self.assertRaises(pack_android.StaleCode):
+                    pack_android.upgrade_keys(srcs, root, g, require_current=True)
+            srcs['sdk'].write_bytes(b'changed module')
+            with self.assertRaisesRegex(pack_android.StaleCode, 'sdk'):
+                pack_android.upgrade_keys(srcs, root, g, require_current=True)
 
 
 class CopyOnExfat(unittest.TestCase):
@@ -195,10 +213,57 @@ class CopyOnExfat(unittest.TestCase):
         pack_android.copy_file(self.src, self.dst)
         self.assertEqual(self.dst.read_bytes(), self.src.read_bytes())
 
-    def test_current_copy_is_judged_by_size_not_time(self):
+    def test_current_copy_survives_metadata_loss(self):
         pack_android.copy_file(self.src, self.dst)
         self.assertNotEqual(self.dst.stat().st_mtime_ns, self.src.stat().st_mtime_ns)
         self.assertTrue(pack_android.same_copy(self.src, self.dst))
         self.dst.write_bytes(b'short')
         self.assertFalse(pack_android.same_copy(self.src, self.dst))
         self.assertFalse(pack_android.same_copy(self.src, self.dst.with_name('none')))
+
+    def test_large_library_late_difference(self):
+        data = b'x' * ((2 << 20) + 1)
+        self.src.write_bytes(data)
+        self.dst.write_bytes(data)
+        self.assertTrue(pack_android.same_copy(self.src, self.dst))
+        for index in (0, 1 << 20, len(data) - 1):
+            with self.subTest(index=index):
+                self.dst.write_bytes(data[:index] + b'y' + data[index+1:])
+                self.assertFalse(pack_android.same_copy(self.src, self.dst))
+
+    def test_code_only_pack_reuses_its_own_library_without_reading(self):
+        with mock.patch('builtins.open', side_effect=AssertionError), mock.patch.object(Path, 'open', side_effect=AssertionError):
+            self.assertTrue(pack_android.same_copy(self.src, self.src))
+            self.assertFalse(pack_android.same_copy(self.dst, self.dst))
+
+    def test_repack_publishes_changed_bytes_before_stamp(self):
+        from types import SimpleNamespace
+        root = Path(self.d.name)
+        g = SimpleNamespace(id='fixture', dir=root, rows=[], table=lambda name: root / name)
+        args = SimpleNamespace(shader_cache=root / 'cache', shader_pkg=root / 'pkg')
+        chain = pack_android.dmsh_chain
+        version = pack_android.VK_PREFIX + 'test'
+        cache = args.shader_cache / version
+        cache.mkdir(parents=True)
+        dst = root / 'out' / 'shaders' / version
+        dst.mkdir(parents=True)
+        lib = dst / pack_android.VK_LIB
+        stale = dst / 'source-programs.tsv'
+        stale.write_text('previous')
+        prefix = b'x' * (1 << 20)
+        lib.write_bytes(prefix + b'a')
+        (cache / lib.name).write_bytes(prefix + b'b')
+        chain.write_stamp(str(dst), g.id, 'old')
+        chain.write_stamp(str(cache), g.id, chain.inputs(g))
+        with mock.patch.object(pack_android, 'vk_chain', return_value='test'), mock.patch.object(os, 'replace', wraps=os.replace) as publish:
+            pack_android.pack_shaders(args, g, root, root / 'out', root)
+            self.assertEqual([c.args[1] for c in publish.call_args_list], [lib, dst / chain.STAMP])
+            self.assertEqual(lib.read_bytes(), prefix + b'b')
+            self.assertFalse(stale.exists())
+            publish.reset_mock()
+            pack_android.pack_shaders(args, g, root, root / 'out', root)
+            publish.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

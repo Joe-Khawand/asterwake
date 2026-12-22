@@ -1,0 +1,406 @@
+"""Synthetic two-volume, nested RomFS and staged module preparation."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import random
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+import zipfile
+import zlib
+
+from dm.tools.tests.test_android_discovery import REPO, TITLE, module
+from dm.tools.tests.test_nsp import romfs as make_romfs
+from dm.tools.tests.test_split_generic import nvn2, ss, zstd
+import romfs
+import nso
+import split_romfs
+import split_source
+
+APP = f'{TITLE:016X}'
+PAK = 're_chunk_000.pak'
+
+
+def whole(name):
+    raw = module(name, exports=('entry',))
+    raw[84:96] = bytes(12)
+    struct.pack_into('<I', raw, 12, 0x38)
+    struct.pack_into('<I', raw, 60, 0xd000)
+    struct.pack_into('<4I', raw, 0x90, 0x400, 7, 0x200, 48)
+    struct.pack_into('<II', raw, 0x128, 0x3000-0x20, 0x4000-0x20)
+    struct.pack_into('<III4s20s', raw, 0x1900, 4, 20, 3, b'GNU\0', raw[64:84])
+    if name == 'sdk':  # MOD0 can live in read-only data, with a negative dynamic offset.
+        struct.pack_into('<I', raw, 260, 0x1600)
+        struct.pack_into('<4s3i', raw, 0x1700, b'MOD0', -0x600, 0x1a00, 0x2a00)
+    for i in range(3):
+        start = 256 + i * 4096
+        raw[160+i*32:192+i*32] = hashlib.sha256(raw[start:start+4096]).digest()
+    return raw
+
+
+def sdf(tag):
+    ctl, code = nvn2('cs', tag)
+    pos = 0x18 + 0x110
+    header = bytearray(pos + 0x58)
+    struct.pack_into('<4sHH', header, 0, b'SDF\0', 1, 1)
+    struct.pack_into('<Q', header, 0x18 + 0x10 + 5*8, pos)
+    struct.pack_into('<II', header, pos+8, len(ctl), len(code))
+    return bytes(header) + ctl + code
+
+
+def pak(tag, key, codec=0):
+    data = sdf(tag)
+    payload = (data, zlib.compress(data, wbits=-15), zstd.compress(data))[codec]
+    return struct.pack('<4sBBHIIQqqqqq', b'KPKA', 4, 2, 0, 1, 0, key, 64, len(payload), len(data), codec, 0) + payload
+
+
+class Source(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.exe = self.root / 'stage/exefs'
+        self.exe.mkdir(parents=True)
+        self.first = self.root / 'sample.ZIP.001'
+        self.last = self.first.with_suffix('.002')
+        self.virtual = romfs.Path(self.first / 'romfs')
+        self.index = self.exe.parent / 'index.json'
+        self.out = self.root / 'out'
+        self.profile = self.root / 'games' / APP / 'game.tsv'
+        self.profile.parent.mkdir(parents=True)
+        self.enterContext(mock.patch.dict(os.environ, DM_GAME=APP, DM_GAMES_DIR=str(self.root / 'games'),
+                                          DM_PACKER_COMMIT='fixture', DM_REWRITE_J='1'))
+        self.nro = bytearray(0x9000)
+        struct.pack_into('<4sII', self.nro, 16, b'NRO0', 0, len(self.nro))
+        self.meta = dict(title=APP, profile='v65536', modules={})
+        build = []
+        for i, name in enumerate(('main', 'sdk')):
+            raw = whole(name)
+            (self.exe / name).write_bytes(raw)
+            base = 0x1000 + i*0x3000
+            self.nro[base:base+0x3000] = raw[256:]
+            label = 0x300 + i*16
+            self.nro[label:label+len(name)+1] = name.encode() + b'\0'
+            struct.pack_into('<5Q', self.nro, 0x7040+56*i, base, 0x3000, 0x1000, 0x1000, 0x1000)
+            struct.pack_into('<12Q', self.nro, 0x8000+96*i, label, 0, 0, 0x2000, 0x10000,
+                             0x1600 if i else 0x20, 0x1000, 0x1200, 2, 0x1400, 7, 0)
+            self.meta['modules'][name] = dict(offset=base, size=len(raw), build_id=raw[64:96].hex(),
+                                              sha256=hashlib.sha256(raw).hexdigest(), symbols=1)
+            build.append(name + '=' + raw[64:80].hex())
+        self.profile.write_text(f'title_id\t{APP}\nprogram_id\t{APP}\nname\tFixture\nmodules\tmain sdk\n'
+                                f'build\tv65536\t1.0\t{build[0]}\t{build[1]}\nsys_resource\t0x1400000\n'
+                                f'romfs_marker\t{PAK}\nshader_groups\tre_chunk=sdf\nshader_note\tfixture\n')
+        self.tree = {PAK: pak(1, 7), PAK+'.patch_002.pak': pak(2, 7, 1), PAK+'.patch_003.pak': pak(3, 8, 2),
+                     'natives/test/runtime.args': b'fixture'}
+        self.archive()
+
+    def archive(self, reverse=False, codec=0, gap=False, duplicate=False):
+        blob = make_romfs(self.tree)
+        offsets = {k: [blob.index(v), len(v)] for k, v in self.tree.items()}
+        cut = offsets[PAK][0] + 66
+        chunks = [('romfs.bin.00', blob[:cut]), ('romfs.bin.02' if gap else 'romfs.bin.01', blob[cut:]),
+                  ('test.nro', self.nro)]
+        if duplicate:
+            chunks.append(('other/romfs.bin.00', blob[:cut]))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', compression=codec) as z:
+            z.writestr('about.txt', b'decoy')
+            for name, data in reversed(chunks) if reverse else chunks:
+                z.writestr('nested/' + name, data)
+        members = {}
+        with zipfile.ZipFile(buf) as z:
+            for item in z.infolist()[1:]:
+                with z.open(item):
+                    members[item.filename.split('/')[-1]] = [buf.tell(), item.file_size]
+        raw = buf.getvalue()
+        split = members['romfs.bin.00'][0] + cut - 1
+        if not self.first.exists() or self.first.read_bytes() != raw[:split]:
+            self.first.write_bytes(raw[:split])
+        self.last.write_bytes(raw[split:])
+        self.meta.update(volumes=[split, len(raw)-split], zip_members=members, romfs=offsets)
+        self.index.write_text(json.dumps(self.meta))
+
+    def validate(self, ver=None):
+        return split_source.validate(self.index, self.first, ver, lambda _: None)[2]
+
+    def command(self, *args):
+        return subprocess.run([sys.executable, '-B', *args], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, timeout=45)
+
+    def pack(self, mode, *args, ok=True):
+        result = self.command(REPO / 'scripts/pack_android.py', self.index, '--split-zip', self.first,
+                              '--out', self.out, '--in-process', '-j', '1', '--prepare-reuse', '1',
+                              mode, '--no-shaders', *args)
+        self.assertEqual(result.returncode == 0, ok, result.stdout)
+        return result.stdout
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_native_reader(self):
+        exe = self.first.parent / 'mount'
+        subprocess.run(['cc', '-I', REPO / 'dm/host', Path(__file__).with_name('split_mount.c'), '-o', exe], check=True)
+        for reverse in (False,True):
+            self.archive(reverse=reverse)
+            self.pack('--code-only')
+            self.pack('--keep-code')
+            index=self.out/'split.romfs'
+            def mount(ok):
+                p=subprocess.run([exe,index,self.first],capture_output=True)
+                self.assertEqual(p.returncode, 0 if ok else 1, p.stderr)
+                self.assertFalse(p.stderr)
+                return p.stdout
+            expected=b''.join(k.split('/')[-1].encode()+b'\n'+self.tree[k] for k in sorted(self.tree,key=lambda k:(k.count('/'),k)))
+            self.assertEqual(mount(True), expected)
+            raw=index.read_bytes()
+            for i,v in [(8,102),(112,2),(120,2**64-1),(128,0),(32,0),(72,0)]:
+                bad=bytearray(raw)
+                struct.pack_into('<Q',bad,i,v)
+                index.write_bytes(bad)
+                mount(False)
+            index.write_bytes(raw[:-1])
+            mount(False)
+            index.write_bytes(raw)
+            self.assertEqual(mount(True), expected)
+            st=self.last.stat()
+            self.last.write_bytes(self.last.read_bytes())
+            os.utime(self.last,ns=(st.st_atime_ns,st.st_mtime_ns))
+            mount(False)
+
+    def test_volume_and_member_boundaries(self):
+        for order in (False, True):
+            self.archive(reverse=order)
+            image = self.validate()
+            self.assertEqual(romfs.file_identity(self.virtual)[-3:], ('', 0, 0))
+            self.assertEqual({p.relative_to(self.virtual).as_posix(): p.read_bytes()
+                              for p in self.virtual.rglob('*') if p.is_file()}, self.tree)
+            with (self.virtual / PAK).open('rb') as f:
+                f.seek(64)
+                self.assertEqual(f.read(4), b'SDF\0')
+                f.seek(-7, 2)
+                self.assertEqual(f.read(99), self.tree[PAK][-7:])
+                self.assertEqual(f.read(), b'')
+            self.assertEqual(len(list(split_romfs.spans(image.layout, *image.files[PAK]))), 3)
+            with self.assertRaises(OSError):
+                (self.virtual / PAK).open('wb')
+
+    def test_pack_rewrite_reuse_publish(self):
+        self.assertIn('checking romfs.bin.00', self.pack('--code-only'))
+        before = [(self.out / (n+'.patched.bin')).stat().st_mtime_ns for n in ('main', 'sdk')]
+        self.pack('--code-only')
+        self.assertEqual(before, [(self.out / (n+'.patched.bin')).stat().st_mtime_ns for n in ('main', 'sdk')])
+        self.pack('--keep-code')
+        self.assertIn('romfs\tsample.ZIP.001/romfs\n', (self.out / 'pack.tsv').read_text())
+        self.assertFalse((self.exe / 'main.npdm').exists())
+        (self.out / 'sdk.android.key').write_text('old target=android\n')
+        self.assertIn('rewritten code differs', self.pack('--keep-code', ok=False))
+
+    def split(self, root, output, resume):
+        output.mkdir(exist_ok=True)
+        with mock.patch.dict(os.environ, DM_SPLIT_RESUME=str(resume)):
+            p = self.command(REPO / 'dm/gfx/tools/prepare_split.py', '1', '', 'shader_split.py', root,
+                             self.exe / 'main', output / 'pkg', output / 'map', output / 'facts',
+                             output / 'pairs', output / 'psopairs')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('compute', (output / 'map').read_text())
+        return {p.relative_to(output): p.read_bytes() for p in output.rglob('*') if p.is_file() and p.name != '.split-source'}
+
+    def test_prepare_split(self):
+        loose = self.root / 'loose'
+        for key, data in self.tree.items():
+            (loose / key).parent.mkdir(parents=True, exist_ok=True)
+            (loose / key).write_bytes(data)
+        baseline = self.split(loose, self.root / 'a', self.root / 'resume-a')
+        for out in ('b', 'c'):
+            self.assertEqual(baseline, self.split(self.virtual, self.root / out, self.root / 'resume-b'))
+        self.assertEqual(baseline[Path('map')].count(b'compute'), 2)
+        self.assertNotIn(b'/re_chunk_000.pak#', baseline[Path('map')])
+
+    def test_invalid_layouts(self):
+        for options in (dict(gap=True), dict(duplicate=True), dict(codec=zipfile.ZIP_DEFLATED)):
+            with self.subTest(**options), self.assertRaises(ValueError):
+                self.archive(**options)
+                self.validate()
+        self.archive()
+        last = self.last.read_bytes()
+        self.last.write_bytes(last[:-60])
+        with self.assertRaises(ValueError):
+            self.validate()
+        self.last.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.validate()
+
+    def test_index_is_not_an_offset_authority(self):
+        for name in ('volumes', 'zip_members', 'romfs', 'modules'):
+            data = json.loads(self.index.read_text())
+            if name == 'volumes':
+                data[name][0] += 1
+            elif name == 'modules':
+                data[name]['sdk']['offset'] += 1
+            else:
+                data[name][next(iter(data[name]))][0] += 1
+            self.index.write_text(json.dumps(data))
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.validate()
+            self.index.write_text(json.dumps(self.meta))
+        self.index.write_text('{"title":"bad",' + self.index.read_text()[1:])
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            self.validate()
+
+    def test_identity_and_stale_crc(self):
+        self.pack('--code-only')
+        before = romfs.file_identity(self.virtual / PAK)
+        raw = bytearray(self.last.read_bytes())
+        raw[0] ^= 1
+        self.last.write_bytes(raw)
+        self.assertNotEqual(before, romfs.file_identity(self.virtual / PAK))
+        self.assertIn('bad payload CRC', self.pack('--keep-code', ok=False))
+        self.assertFalse((self.out / 'pack.tsv').exists())
+
+    def test_changed_second_volume_invalidates_resume(self):
+        self.tree[PAK+'.patch_003.pak'] = pak(3, 8)
+        self.archive()
+        first = self.first.stat()
+        before = self.split(self.virtual, self.root / 'before', self.root / 'resume')
+        self.tree[PAK+'.patch_003.pak'] = pak(4, 8)
+        last = self.last.stat()
+        self.archive()
+        # Change only the second volume, preserving its size and mtime.
+        self.assertEqual(first.st_ctime_ns, self.first.stat().st_ctime_ns)
+        self.assertEqual(last.st_size, self.last.stat().st_size)
+        os.utime(self.last, ns=(last.st_atime_ns, last.st_mtime_ns))
+        after = self.split(self.virtual, self.root / 'after', self.root / 'resume')
+        self.assertNotEqual(before[Path('map')], after[Path('map')])
+        self.assertEqual(after, self.split(self.virtual, self.root / 'control', self.root / 'fresh'))
+
+    def test_wrong_module_and_archive(self):
+        struct.pack_into('<I', self.nro, 28, nso.NRO_COMPRESSED)
+        self.archive()
+        with self.assertRaisesRegex(ValueError, 'compression'):
+            self.validate()
+        struct.pack_into('<I', self.nro, 28, 0)
+        self.archive()
+        raw = bytearray(self.last.read_bytes())
+        raw[self.meta['zip_members']['test.nro'][0] - self.first.stat().st_size + 0x1234] ^= 1
+        self.last.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError, 'bad payload CRC'):
+            self.validate()
+        self.nro[0x1234] ^= 1
+        self.archive()
+        with self.assertRaisesRegex(ValueError, 'staged bytes differ'):
+            self.validate()
+        self.nro[0x1234] ^= 1
+        self.nro[0x7100:0x7128] = self.nro[0x7040:0x7068]
+        self.archive()
+        with self.assertRaisesRegex(ValueError, 'ambiguous image'):
+            self.validate()
+        self.nro[0x7100:0x7128] = bytes(40)
+        self.nro[0x300] ^= 1
+        self.archive()
+        with self.assertRaisesRegex(ValueError, 'record missing'):
+            self.validate()
+
+    def test_recovered_module_integrity(self):
+        sdk = self.exe / 'sdk'
+        raw = bytearray(sdk.read_bytes())
+        raw[-1] ^= 1
+        sdk.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError, 'digest'):
+            self.validate()
+        self.meta['modules']['sdk']['sha256'] = hashlib.sha256(raw).hexdigest()
+        self.index.write_text(json.dumps(self.meta))
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            self.validate()
+
+    def test_wrong_build_and_selection(self):
+        with self.assertRaisesRegex(ValueError, 'version'):
+            self.validate(0)
+        with mock.patch.dict(os.environ, DM_GAME='0400000000000000'), self.assertRaisesRegex(ValueError, 'selected title'):
+            self.validate()
+        original = self.profile.read_text()
+        self.profile.write_text(original.replace('sdk=', 'sdk=dead'))
+        with self.assertRaisesRegex(ValueError, 'wrong build'):
+            self.validate()
+        self.profile.write_text(original + 'provisional\t1\n')
+        with self.assertRaisesRegex(ValueError, 'profile'):
+            self.validate()
+        self.profile.unlink()
+        with self.assertRaisesRegex(ValueError, 'registered'):
+            self.validate()
+
+    def test_private_survey(self):
+        shutil.rmtree(self.profile.parent)
+        with mock.patch.dict(os.environ, DM_GAMES_FIRST='1'):
+            self.pack('--code-only')
+            self.assertIn('split_index', self.profile.read_text())
+            result = self.command(REPO / 'dm/gfx/tools/prepare_split.py', '1', '', 'split_android.py',
+                                  self.virtual, self.exe / 'main', self.root / 'pkg', self.root / 'map',
+                                  self.root / 'facts', self.root / 'pairs', self.root / 'psopairs')
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertIn('published 2 shader keys', result.stdout)
+            self.assertTrue((self.root / 'pkg/.split-source').is_file())
+            self.pack('--keep-code')
+
+    def test_ordinary_dump_still_requires_npdm(self):
+        self.assertIn('without program', self.pack('--code-only', '--program', '1', ok=False))
+        (self.exe / 'main.npdm').write_bytes(b'invalid')
+        self.assertIn('only staged', self.pack('--code-only', ok=False))
+        (self.exe / 'main.npdm').unlink()
+        (self.exe.parent / 'romfs').mkdir()
+        self.exe.parent.rename(self.root / 'base')
+        p = self.command(REPO / 'scripts/pack_android.py', self.root, '--out', self.out, '--code-only', '--in-process')
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn('main.npdm', p.stdout)
+        self.assertFalse(self.out.exists())
+
+    def test_signature_across_zstd_frames(self):
+        data = b'SDF\0' + random.Random(11).randbytes(65532)
+        for cut in (0, 1, 2, 3):
+            payload = zstd.compress(data[:cut]) + zstd.compress(data[cut:])
+            self.first.write_bytes(payload)
+            for blocks in (None, (len(data), [(0, len(payload))])):
+                attr = ss.KPKA_IN_BLOCKS if blocks else 2
+                entry = (1, 0, len(payload), len(data), attr)
+                with split_romfs.Reader([(self.first, 0, len(payload))]) as reader:
+                    self.assertEqual(ss.kpka_data(reader, entry, 4, blocks), data[:4])
+                    self.assertLessEqual(reader.tell(), 4096)
+                    self.assertEqual(ss.kpka_data(reader, entry, blocks=blocks), data)
+
+    def test_zstd_entry_signature_at_read_boundary(self):
+        data = sdf(7)
+        for size in (4095, 4096, 4097):
+            skip = struct.pack('<II', 0x184d2a50, size - 8) + bytes(size - 8)
+            payload = skip + zstd.compress(data[:2]) + zstd.compress(data[2:])
+            raw = struct.pack('<4sBBHIIQqqqqq', b'KPKA', 4, 2, 0, 1, 0, 5, 64, len(payload), len(data), 2, 0) + payload
+            self.tree[PAK] = raw
+            self.archive()
+            path = str(self.virtual / PAK)
+            ss.kpka_blocks.cache_clear()
+            out = []
+            ss.kpka_shaders(path, PAK, ss.kpka_entries(path), out)
+            self.assertEqual([x[1:] for x in out], [('cs', *nvn2('cs', 7))])
+
+    def test_range_cost_and_blocks(self):
+        data = b'SDF\0' + random.Random(0).randbytes(65532)
+        for codec, payload in enumerate((data, zlib.compress(data, wbits=-15), zstd.compress(data))):
+            self.first.write_bytes(payload)
+            with split_romfs.Reader([(self.first, 0, len(payload))]) as reader:
+                entry = (1, 0, len(payload), len(data), codec)
+                self.assertEqual(ss.kpka_data(reader, entry, 4), b'SDF\0')
+                self.assertLessEqual(reader.tell(), 4096 if codec else 4)
+                self.assertEqual(ss.kpka_data(reader, entry), data)
+        for compressed in (False, True):
+            block = sdf(7).ljust(2048, b'\0')
+            raw = zstd.compress(block) if compressed else block
+            header = struct.pack('<4sBBHIIQqqqqqIIQ', b'KPKA', 4, 2, ss.KPKA_BLOCKS, 1, 0,
+                                 5, 0, len(raw), len(sdf(7)), ss.KPKA_IN_BLOCKS, 0,
+                                 len(block), 1, 80 | (len(raw) << 42))
+            self.tree[PAK] = header + raw
+            self.archive()
+            path = str(self.virtual / PAK)
+            ss.kpka_blocks.cache_clear()
+            out = []
+            ss.kpka_shaders(path, PAK, ss.kpka_entries(path), out)
+            self.assertEqual(out[0][1:], ('cs', *nvn2('cs', 7)))

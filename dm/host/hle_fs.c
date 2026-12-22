@@ -15,6 +15,7 @@
 #include <stdatomic.h>
 #include "romfs_image.h"
 #include "nup_image.h"
+#include "split_image.h"
 #include "nx_image.h"
 #include "save_sync.h"
 
@@ -217,6 +218,9 @@ static romfs_img *img_open(const char *path) {
         else LOG("[RED] fs NUP %s: %s (errno=%d)", path, why, errno);
         return m;
     }
+    const char *first = getenv("DM_SPLIT_VOLUME");
+    if (first && *first && getenv("DM_ROMFS") && !strcmp(path, getenv("DM_ROMFS")))
+        return split_image_open(path, first);
     romfs_img *m = romfs_image_open(path);
     if (m) LOGQ(fs, "fs RomFS image %s: %llu entries", path, (unsigned long long)m->n);
     else LOG("[RED] fs RomFS image %s is not a complete image (copied in part? errno=%d)", path, errno);

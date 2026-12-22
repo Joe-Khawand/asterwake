@@ -64,14 +64,21 @@ def generator_revision():
     return android_survey_revision.equivalent(h.hexdigest())
 
 
-def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create):
+def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create, split_index=None):
     if app >> 48 not in (0x0100, 0x0400): raise ValueError(f'{app:016X}: automatic preparation requires a Switch or Switch 2 program ID')
     npdm = exe / 'main.npdm'
-    if pack_dump.program_id(npdm) != app: raise ValueError(f'{npdm}: program ID differs from the selected title')
-    with npdm.open('rb') as f: header = f.read(0x80)
-    if not header[0xc] & 1: raise ValueError(f'{npdm}: 32-bit program, the Android host requires AArch64')
-    sysres = struct.unpack_from('<I', header, 0x14)[0]
-    if sysres & 0xfff: raise ValueError(f'{npdm}: system resource size {sysres:#x} is not page aligned')
+    if split_index is not None:
+        # A validated split NRO has no META. Bind this survey to its index and use
+        # the generic host's 32 MiB system resource default (hle_svc.c).
+        header = b'split-v1:' + hashlib.sha256(split_index.read_bytes()).digest()
+        sysres = 32 << 20
+        print('split survey: ID and version from index, no NPDM, using host memory defaults', flush=True)
+    else:
+        if pack_dump.program_id(npdm) != app: raise ValueError(f'{npdm}: program ID differs from the selected title')
+        with npdm.open('rb') as f: header = f.read(0x80)
+        if not header[0xc] & 1: raise ValueError(f'{npdm}: 32-bit program, the Android host requires AArch64')
+        sysres = struct.unpack_from('<I', header, 0x14)[0]
+        if sysres & 0xfff: raise ValueError(f'{npdm}: system resource size {sysres:#x} is not page aligned')
     ids = module_headers(exe)
     control = next((d / 'control/control.nacp' for d in control_roots if (d / 'control/control.nacp').is_file()), None)
     name = (nacp.name(control) if control else '') or f'{app:016X}'
@@ -113,19 +120,22 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create)
     # An AArch64 39-bit program (META address-space type 3) with VA memory can reserve
     # sparse regions anywhere in Horizon's 64 GiB alias. Android reserves PROT_NONE
     # and commits pages on guest requests; the desktop iOS starting layout is smaller.
-    if ((header[0xc] >> 1) & 7) == 3 and facts['sysres']:
+    if (split_index is not None or ((header[0xc] >> 1) & 7) == 3) and facts['sysres']:
         alias = 64 << 30
         pool = int(keys['app_pool'][0], 0)
         stack = int(keys['mem_stack'][0], 0)
         keys['mem_alias'] = (hex(alias), '39-bit guest address space with NPDM virtual memory: 64 GiB alias region')
         keys['mem_reserve'] = (hex((256 << 20) + alias + stack + pool), 'module region, alias, stacks and room for the application heap')
+    if split_index is not None:
+        keys['sys_resource'] = (hex(sysres), 'generic host default for split input without NPDM')
+        keys['mem_alias'] = (hex(alias), 'generic 39-bit address space for split input')
     api = renderer(facts, nro_imports)
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root, prefix='.survey-') as temp:
         staged = Path(temp) / path.name
         staged.mkdir()
         pg.write_provisional(staged, app, dict(F=facts, survey='Android', name=name, version=f'v{version}', display=display), keys,
-                             ['provisional\t1', f'survey_key\t{key}', f'survey_revision\t{version_key}', f'graphics\t{api}', f'graphics_imports\t{api}', *[f'source_build\t{m}={i}' for m, i in ids.items()]])
+                             ['provisional\t1', *(['split_index\t' + header.hex()] if split_index is not None else []), f'survey_key\t{key}', f'survey_revision\t{version_key}', f'graphics\t{api}', f'graphics_imports\t{api}', *[f'source_build\t{m}={i}' for m, i in ids.items()]])
         verified(staged)
         # A concurrent prepare of this build can win the rename. Only a complete directory is ever visible.
         try: staged.rename(path)

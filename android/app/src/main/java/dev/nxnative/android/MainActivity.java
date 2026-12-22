@@ -2578,7 +2578,7 @@ public final class MainActivity extends Activity {
         if (relinkFor != null) { Game g = relinkFor; relinkFor = null; relinkTo(g, game); return; }
         if (PickedPath.importArchive(game.getName()) && !game.isDirectory()) { nspImport = NspImport.start(this, game); return; }
         if (Nup.isNup(game) || Nup.wrongCase(game)) { nupPicked(game); return; }
-        if (Pack.npdmOf(game) != null) { addAll(List.of(game), true); return; }
+        if ((Pack.npdmOf(game) != null || DumpLayout.Split.from(game) != null)) { addAll(List.of(game), true); return; }
         List<File> found = PackFind.gamesIn(game);
         if (found.size() == 1) { gamePicked(found.get(0)); return; }
         if (found.isEmpty()) {

@@ -96,6 +96,22 @@ public final class GameListJvmTest {
      */
     static void layouts(File repo, File run, String python) throws Exception {
         File root = new File(run, "layouts");
+        File stage = new File(root, "stage");
+        write(new File(stage, "exefs/main"), nso(2, 4096));
+        write(new File(stage, "exefs/sdk"), nso(3, 4096));
+        write(new File(stage, "stage.json"), ("{\"title\":\"" + FIX_TID + "\",\"profile\":\"v65536\",\"volumes\":[10,20]}").getBytes());
+        File first = new File(root, "game.ZIP.001");
+        write(first, new byte[10]);
+        check(!Pack.isDump(stage), "missing second volume");
+        write(new File(root, "game.ZIP.002"), new byte[20]);
+        check(Pack.isDump(stage) && FIX_TID.equals(Pack.titleIdOf(stage)), "registered split pair");
+        check(DumpLayout.path(stage, 65536, "romfs").equals(first.getAbsolutePath() + "/romfs"), "split virtual root");
+        write(new File(stage, "exefs/sdk"), nso(9, 4096));
+        check(DumpLayout.find(stage, true).error != null, "no split build override");
+        write(new File(stage, "exefs/sdk"), nso(3, 4096));
+        write(new File(root, "other.zip.001"), new byte[10]);
+        write(new File(root, "other.zip.002"), new byte[20]);
+        check(!Pack.isDump(stage), "ambiguous pair");
         // FIX2 1.8.0 as the base alone (the supported build is version 0)
         File baseOnly = new File(root, "base-only");
         version(new File(baseOnly, "base"), FIX2, 11, true);
@@ -461,6 +477,16 @@ public final class GameListJvmTest {
         DumpLayout.Found initial = DumpLayout.find(dump);
         check(initial.error == null && initial.profile.generated && initial.profile.status.equals("bring-up"), "new title is provisional: " + initial.error);
         check(initial.profile.prepareOnImport(0) && initial.profile.shaderInputs.isEmpty(), "full Prepare before shader discovery");
+        File canonical = new File("/storage/emulated/0/demo/file.nup"), alias = new File("/sdcard/demo/file.nup");
+        Map<String, String> aliasBuild = new HashMap<>();
+        aliasBuild.put("main", id(20));
+        String original = Profile.register(canonical, tid, "Fixture", 0, aliasBuild).buildKey;
+        check(original.equals(Profile.dumpKey(alias, tid)), "shared storage alias resolves the prepared build");
+        String updated = Profile.register(alias, tid, "Fixture", 65536, aliasBuild).buildKey;
+        check(!updated.equals(original) && updated.equals(Profile.dumpKey(canonical, tid)), "alias update replaces canonical build");
+        check(updated.equals(Profile.dumpKey(new File("/mnt/sdcard/demo/file.nup"), tid)), "third spelling after update");
+        check(Profile.dumpKey(new File("/storage/emulated/1/demo/file.nup"), tid) == null, "other user stays distinct");
+        check(Profile.dumpKey(new File("/sdcard2/demo/file.nup"), tid) == null, "other volume stays distinct");
         File nup = nup(repo, dump, new File(run, "unlisted.nup"), python);
         DumpLayout.Found fromNup = DumpLayout.find(nup);
         check(fromNup.error == null && fromNup.profile.buildKey.equals(initial.profile.buildKey), "NUP and folder agree: " + fromNup.error);

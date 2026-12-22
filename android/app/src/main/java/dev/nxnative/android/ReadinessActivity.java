@@ -349,7 +349,7 @@ public final class ReadinessActivity extends Activity {
             }
         }
         if (!f.isDirectory() || !f.canRead()) return new Readiness.Check(Tx.s(R.string.home_game_files), Readiness.Status.FAIL, f + Tx.s(R.string.ready_is_not_a_folder_this), "access");
-        if (Pack.npdmOf(f) == null) return new Readiness.Check(Tx.s(R.string.home_game_files), Readiness.Status.FAIL, f + Tx.s(R.string.ready_has_no_main_npdm_base), null);
+        if (Pack.npdmOf(f) == null && !Pack.isDump(f)) return new Readiness.Check(Tx.s(R.string.home_game_files), Readiness.Status.FAIL, f + Tx.s(R.string.ready_has_no_main_npdm_base), null);
         return new Readiness.Check(Tx.s(R.string.home_game_files), Readiness.Status.PASS, f + Tx.s(R.string.ready_a_folder_that_reads), null);
     }
 

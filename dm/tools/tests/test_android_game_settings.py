@@ -46,7 +46,7 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('env.add("DM_VK_CRUMBS=2")', block)
         self.assertIn('if (ThorProfile.OOT.equals(id)) env.add("DM_VK_GRID_TRACE=2")', block)
         self.assertIn('!Prefs.debugLogs(this) && user.stream().noneMatch(kv -> kv.startsWith("DM_LOG="))', block)
-        self.assertIn('env.add("DM_LOG=perf,draw,sync,shader,tex")', block)
+        self.assertIn('env.add("DM_LOG=perf,draw,sync,shader,tex,present")', block)
 
     def test_keep_gpu_clock_up(self):   # honors the player's setting and the profile, with off as the default for games without a recommendation
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')

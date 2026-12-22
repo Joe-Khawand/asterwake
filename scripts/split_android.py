@@ -71,7 +71,15 @@ def main():
     from romfs import Path as DumpPath
     exe = DumpPath(sys.argv[2]).parent
     observed = android_profile.module_headers(exe)
-    if (android_profile.pack_dump.program_id(exe / 'main.npdm') != g.title_id or
+    if g.get('split_index', ''):
+        import hashlib, split_source
+        index, = Path(exe.parent).glob('*.json')
+        if (b'split-v1:' + hashlib.sha256(index.read_bytes()).digest()).hex() != g.get('split_index'):
+            raise ValueError('split index changed since survey')
+        app, _, _ = split_source.validate(index, Path(sys.argv[1]).parent, None, print)
+    else:
+        app = android_profile.pack_dump.program_id(exe / 'main.npdm')
+    if (app != g.title_id or
             g.values('source_build') != [[f'{m}={i}'] for m, i in observed.items()]):
         raise ValueError('the selected ExeFS changed after the profile survey; prepare this build again')
     if sys.platform == 'android' and os.environ.get('DM_OODLE_SOCKET'):

@@ -17,8 +17,57 @@ import java.util.Map;
 final class DumpLayout {
     private DumpLayout() {}
 
+    // Discovery hints only. The packer verifies the full index, both modules and the archive.
+    static final class Split {
+        final File index, first;
+        final String title;
+        final long version;
+
+        Split(File index, File first, String title, long version) {
+            this.index = index;
+            this.first = first;
+            this.title = title;
+            this.version = version;
+        }
+
+        static Split from(File stage) {
+            if (!new File(stage, "exefs/main").isFile() || !new File(stage, "exefs/sdk").isFile()
+                    || new File(stage, "exefs/main.npdm").exists() || new File(stage, "base").exists()
+                    || new File(stage, "updates").exists() || new File(stage, "romfs").exists()) return null;
+            File[] indexes = stage.listFiles(f -> f.getName().endsWith(".json") && f.isFile());
+            if (indexes == null || indexes.length != 1) return null;
+            File index = indexes[0];
+            try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(index, "r")) {
+                if (file.length() > 65536) return null;
+                byte[] bytes = new byte[(int)file.length()];
+                file.readFully(bytes);
+                String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+                java.util.regex.Matcher title = java.util.regex.Pattern.compile("\"title\"\\s*:\\s*\"([A-F0-9]{16})\"").matcher(text);
+                java.util.regex.Matcher profile = java.util.regex.Pattern.compile("\"profile\"\\s*:\\s*\"v([0-9]+)\"").matcher(text);
+                java.util.regex.Matcher sizes = java.util.regex.Pattern.compile("\"volumes\"\\s*:\\s*\\[\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\]").matcher(text);
+                if (!title.find() || !profile.find() || !sizes.find()) return null;
+                long a = Long.parseLong(sizes.group(1)), b = Long.parseLong(sizes.group(2));
+                File[] files = stage.getAbsoluteFile().getParentFile().listFiles();
+                if (files == null || a <= 0 || b <= 0) return null;
+                Split result = null;
+                for (File first : files) {
+                    String n = first.getName();
+                    if (!n.toLowerCase(Locale.ROOT).endsWith(".zip.001") || !first.isFile() || first.length() != a) continue;
+                    File second = new File(first.getParentFile(), n.substring(0, n.length()-1) + "2");
+                    if (!second.isFile() || second.length() != b) continue;
+                    if (result != null || !first.canRead() || !second.canRead()
+                            || java.nio.file.Files.isSymbolicLink(first.toPath()) || java.nio.file.Files.isSymbolicLink(second.toPath())) return null;
+                    result = new Split(index, first, title.group(1), Long.parseLong(profile.group(1)));
+                }
+                return result;
+            } catch (IOException | NumberFormatException e) { return null; }
+        }
+    }
+
     /** The versions a dump holds (each with its own exefs/main), lowest first; the base is version 0. A one-version folder (exefs/ at its top) has none: it needs a pack made elsewhere */
     static List<Long> versions(File dump) {
+        Split pair = Split.from(dump);
+        if (pair != null) return List.of(pair.version);
         List<Long> out = new ArrayList<>();
         try {
             if (Nup.isNup(dump)) {
@@ -249,6 +298,8 @@ final class DumpLayout {
      * &lt;file&gt;.nup:&lt;selector&gt;/&lt;sub&gt; (NUP.md "Naming a package"). For a part neither has, the version's own path (whose absence the caller reports)
      */
     static String path(File dump, long v, String sub) {
+        Split pair = Split.from(dump);
+        if (pair != null && pair.version == v) return new File(sub.equals("romfs") || sub.startsWith("romfs/") ? pair.first : dump, sub).getPath();
         boolean romfs = sub.equals("romfs") || sub.startsWith("romfs/");
         if (Nup.isNup(dump)) { String sel = selector(dump, v, romfs); return Nup.spec(Nup.holder(dump, sel), sel, sub); }
         File own = dir(dump, v), base = dir(dump, 0);
@@ -283,6 +334,8 @@ final class DumpLayout {
 
     /** Whether a version has a RomFS (its own or the base's) with files */
     static boolean hasRomfs(File dump, long v) {
+        Split pair = Split.from(dump);
+        if (pair != null) return pair.version == v;
         try {
             if (Nup.isNup(dump)) {
                 String sel = selector(dump, v, true);
@@ -298,6 +351,8 @@ final class DumpLayout {
 
     /** Whether a dump is one Prepare can start from: some version with exefs/main, exefs/main.npdm and a RomFS (its own or the base's) */
     static boolean preparable(File dump) {
+        Split pair = Split.from(dump);
+        if (pair != null) return find(dump, false).error == null;
         for (long v : versions(dump)) if (exists(dump, v, "exefs/main.npdm") && hasRomfs(dump, v)) return true;
         return false;
     }
@@ -378,6 +433,36 @@ final class DumpLayout {
             if (!Nup.picked(dump) && (!dump.isFile() || !dump.canRead())) return dump + " is not a file this app can read. Check that All files access is on.";
             try { Nup.open(dump); } catch (IOException e) { return fn + " cannot be used: " + e.getMessage(); }
         } else if (!dump.isDirectory()) return dump + " is not a folder this app can read. Check that All files access is on.";
+        Split pair = Split.from(dump);
+        if (pair != null) {
+            if (program != 0) return "Split sources require program 0.";
+            Profile registered = Profile.curated(pair.title);
+            if (registered == null) {
+                if (!Profile.switch2(pair.title) || !Profile.canGenerate(pair.title) || pair.version > 0xffffffffL)
+                    return Profile.notIncluded(pair.title, null);
+                try {
+                    for (String name : List.of("main", "sdk")) {
+                        byte[] head = BuildCheck.mod(dump, String.valueOf(pair.version), name).head(0x100);
+                        String bid = BuildCheck.nsoBuildId(head, name);
+                        if (bid.substring(0, 32).matches("0+")) return "Missing module build ID.";
+                        f.buildIds.put(name, bid);
+                    }
+                    f.titleId = pair.title;
+                    f.version = f.build = pair.version;
+                    String label = pair.index.getName();
+                    f.profile = Profile.register(dump, pair.title, label.substring(0, label.length()-5), pair.version, f.buildIds);
+                    return null;
+                } catch (IOException e) { return e.getMessage(); }
+            }
+            Map<String, String> row = registered.buildMap().get(pair.version);
+            Map<String, String> actual = row == null || row.size() != 2 || !row.containsKey("main") || !row.containsKey("sdk")
+                    ? null : ids(dump, pair.version, row);
+            if (actual == null) return "Split source modules do not match a registered build.";
+            f.titleId = pair.title;
+            f.version = f.build = pair.version;
+            f.buildIds.putAll(actual);
+            return null;
+        }
         List<Long> have = versions(dump);
         if (have.isEmpty()) {
             if (!nup && new File(dump, "exefs/main.npdm").isFile())

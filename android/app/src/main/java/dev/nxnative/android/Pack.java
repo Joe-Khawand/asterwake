@@ -384,6 +384,12 @@ final class Pack {
                 throw new IOException(game.getName() + " cannot be used: " + e.getMessage(), e);
             }
         }
+        DumpLayout.Split pair = DumpLayout.Split.from(game);
+        if (pair != null) {
+            DumpLayout.Found found = DumpLayout.find(game, false);
+            if (found.error != null) throw new IOException(found.error);
+            return found.titleId;
+        }
         File npdm = npdmOf(game);
         if (npdm == null) throw new IOException(game + " has no main.npdm (base/exefs/, updates/<version>/exefs/ or exefs/).");
         return programId(npdm);
@@ -435,6 +441,12 @@ final class Pack {
 
     /** The RomFS folder the host mounts: the one pack.tsv names, else the game folder's romfs/, else the newest updates/<version>/romfs */
     File romfs(File game) {
+        DumpLayout.Split pair = DumpLayout.Split.from(game);
+        if (pair != null) {
+            File index = new File(dir, "split.romfs");
+            return program == 0 && titleId.equals(pair.title) && version.equals(String.valueOf(pair.version))
+                    && romfsRel.equals(pair.first.getName() + "/romfs") && index.isFile() ? index : null;
+        }
         File f = new File(game, romfsRel);
         if (f.isDirectory()) return f;
         f = new File(game, "romfs");

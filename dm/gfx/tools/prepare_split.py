@@ -136,12 +136,24 @@ def main():
         scan = PrepareScan(pool if width > 1 else None, width, Path(cache) if cache else None)
         split.PREPARE_SCAN = scan
         try:
+            root, main, pkg = map(Path, sys.argv[1:4])
+            marker = pkg / '.split-source'
+            marker.unlink(missing_ok=True)
+            source = None
+            if root.name == 'romfs' and root.parent.name.lower().endswith('.zip.001') and root.parent.is_file():
+                import split_romfs
+                image = split_romfs.load(root.parent)
+                source = split_romfs.shader_source(image, main.parent)
             if tool == 'shader_split.py':
                 import nso
                 try: split.main()
                 except nso.Error as e: split.red(str(e))
             else:
                 runpy.run_path(str(HERE.parents[2] / 'scripts/split_android.py'), run_name='__main__')
+            if source:
+                if source != split_romfs.shader_source(image, main.parent):
+                    split.red('staged modules changed during shader split')
+                marker.write_text(source)
         finally:
             split.PREPARE_SCAN = None
         print(f'split: {width} decode workers, {scan.decoded} frames, {scan.hits} scan results kept', flush=True)

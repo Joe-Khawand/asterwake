@@ -156,7 +156,7 @@ final class PackFind {
             if (f.isFile() && (Nup.isNup(f) || Nup.wrongCase(f))) {
                 if (!companion(f, l)) out.add(f);
             }
-            else if (f.isDirectory() && !f.getName().matches("(?i)[0-9a-f]{16}-work") && !new File(f, "pack.tsv").isFile() && Pack.npdmOf(f) != null) out.add(f);
+            else if (f.isDirectory() && !f.getName().matches("(?i)[0-9a-f]{16}-work") && !new File(f, "pack.tsv").isFile() && (Pack.npdmOf(f) != null || DumpLayout.Split.from(f) != null)) out.add(f);
         }
         return out;
     }
@@ -168,7 +168,7 @@ final class PackFind {
     static File dumpOf(File picked) {
         File dump = picked.getParentFile(), stop = volumeRoot(picked);
         for (File d = dump; d != null; d = d.getParentFile()) {
-            if (Pack.npdmOf(d) != null) dump = d;
+            if ((Pack.npdmOf(d) != null || DumpLayout.Split.from(d) != null)) dump = d;
             if (d.equals(stop)) break;
         }
         return dump;

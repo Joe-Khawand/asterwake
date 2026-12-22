@@ -95,7 +95,7 @@ final class Job {
         for (String s : STEPS) steps.put(s, new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.put("steps", steps);
         Job j = new Job(fileOf(r.work), o);
-        if (codeOnly) j.codeOnly(true);
+        if (codeOnly && DumpLayout.Split.from(r.dump) == null) j.codeOnly(true);
         return j;
     }
 
@@ -107,6 +107,7 @@ final class Job {
     static Job adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders) throws JSONException {
         Job j = create(r, packDir);
         boolean fake = "fake".equals(BuildConfig.NX_PACK_ENGINE);
+        if ((code || shaders) && DumpLayout.Split.from(r.dump) != null) code = shaders = true;
         boolean ready = !code && !shaders;
         if (ready || !fake) j.o.put("pack", packDir.getPath());
         for (String s : STEPS) {

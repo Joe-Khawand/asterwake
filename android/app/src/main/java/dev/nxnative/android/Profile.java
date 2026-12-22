@@ -625,7 +625,11 @@ final class Profile {
 
     static String dumpKey(File dump, String id) {
         if (!canGenerate(id) || curated(id) != null) return null;
-        File record = new File(new File(registry, id), "dump-" + digest(dump.getAbsolutePath()));
+        File dir = new File(registry, id);
+        String path = dump.getAbsolutePath(), normal = Frontend.normal(path);
+        File record = new File(dir, "dump-" + digest(normal));
+        // An older import may have recorded just the spelling the picker returned.
+        if (!path.equals(normal) && !record.exists()) record = new File(dir, "dump-" + digest(path));
         try {
             String key = new String(Files.readAllBytes(record.toPath()), StandardCharsets.US_ASCII);
             return gamesDir(id, key) == null ? null : key;
@@ -700,7 +704,7 @@ final class Profile {
         Files.createDirectories(build.toPath());
         String label = name == null || name.trim().isEmpty() ? id : name.replaceAll("[\\p{Cntrl}]", " ").trim();
         writeRegistry(new File(build, "import.tsv"), label + "\n" + row + "\n");
-        writeRegistry(new File(build.getParentFile(), "dump-" + digest(dump.getAbsolutePath())), key);
+        writeRegistry(new File(build.getParentFile(), "dump-" + digest(Frontend.normal(dump.getAbsolutePath()))), key);
         writeRegistry(new File(build.getParentFile(), "title"), label);
         return provisional(id, label, row.toString(), games);
     }

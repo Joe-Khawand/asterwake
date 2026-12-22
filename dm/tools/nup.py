@@ -106,6 +106,29 @@ def read_program_id(f, length, name):
     return struct.unpack_from('<Q', aci, 0x10)[0]
 
 
+def _meta_fields(block):
+    """Keep just the numbering marker and possible DisplayVersion fields from a NUP meta block."""
+    fields = {}
+    pos = 0
+    while pos + 8 <= len(block):
+        tag, _, size = struct.unpack_from('<HHI', block, pos)
+        pos += 8
+        if size > len(block) - pos: return {}
+        if tag == 0: fields[0] = b''
+        if tag in (3, 4): fields[tag] = block[pos:pos + size] if size <= 16 else b''
+        pos += size
+    return fields if pos == len(block) else {}
+
+
+def _meta_version(block, shifted=False):
+    fields = _meta_fields(block)
+    value = fields.get(3 if shifted or 0 in fields else 4, b'').rstrip(b'\0').strip(b' ')
+    if not 0 < len(value) < 16: return None   # nn::oe::DisplayVersion includes the terminator
+    try: text = value.decode('utf-8')
+    except UnicodeDecodeError: return None
+    return text if text.isprintable() else None
+
+
 class Package:
     def __init__(self, i, title_id, root, exefs, romfs, version, kind, flags):
         self.index, self.title_id, self.root, self.exefs, self.romfs, self.version, self.kind, self.flags = i, title_id, root, exefs, romfs, version, kind, flags
@@ -282,6 +305,25 @@ class Nup:
         base = [p for p in self.packages if p.kind == BASE]
         if not base: raise Error(f'{self.path}: no update and no base package')
         return base[0]
+
+    def display_version(self, selector):
+        """Read only the selected package's version. Nup.java also checks the base and newest update for the old numbering."""
+        pkg = self.select(selector)
+        def block(p):
+            offset, size = PKG.unpack_from(self.toc, self.o_pkg + p.index * PKG.size)[9:11]
+            if not offset or not 0 < size <= 8 << 20: return b''
+            fd = open_fd(self.path)
+            try: data = pread(fd, size, offset)
+            finally: os.close(fd)
+            return data if len(data) == size else b''
+        try:
+            selected = block(pkg)
+            if not selected: return None
+            base = next((p for p in self.packages if p.kind == BASE), None)
+            latest = max((p for p in self.packages if p.kind == UPDATE), key=lambda p: p.version, default=None)
+            shifted = any(0 in _meta_fields(block(p)) for p in (base, latest) if p and p is not pkg)
+            return _meta_version(selected, shifted)
+        except OSError: return None   # unavailable optional metadata leaves the display version unknown
 
     def select(self, selector):
         """The package of a selector (`base`, `program/1`, `update/<version>`, `addon/<title id>`; None or '' = default())"""
