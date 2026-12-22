@@ -24,7 +24,7 @@ static int content(const char *path, const char *want) {
     h_fs_CloseFile(h); return !r && n == strlen(want) && !memcmp(b, want, n);
 }
 static int write_text(const char *path, const char *text) {
-    uint64_t h; if (h_fs_OpenFile(&h, path, MODE_WRITE)) return 0;
+    uint64_t h; if (h_fs_OpenFile(&h, path, MODE_WRITE | MODE_APPEND)) return 0;
     Result r = h_fs_WriteFile(h, 0, text, strlen(text), NULL); h_fs_CloseFile(h); return !r;
 }
 static int listed(const char *path, const char *name, int type) {
@@ -101,7 +101,7 @@ int main(void) {
     CHECK(h_fs_RenameFile("save:/plain", "save:/PLAIN") == RES_FAIL, "rename metadata failure returns failure");
     CHECK(content("save:/plain", "again") && h_fs_GetEntryType(&type, "save:/PLAIN") == RES_PATH_NOT_FOUND && entry_count() == before, "a failed rename fully restores the original name and content");
     fail_name_write = 0;
-    CHECK(h_fs_CreateFile("save:/PLAIN", -1) == RES_FAIL && entry_count() == before, "a failed size set on an alias file leaves no physical name without metadata");
+    CHECK(h_fs_CreateFile("save:/PLAIN", INT64_MAX) == RES_FAIL && entry_count() == before, "a failed size set on an alias file leaves no physical name without metadata");
     CHECK(h_fs_CreateFile("save:/Ä", 0) == RES_OK && h_fs_CreateFile("save:/ä", 0) == RES_OK, "non-ASCII case variants coexist too");
     CHECK(write_text("save:/Ä", "upper") && write_text("save:/ä", "lower") && content("save:/Ä", "upper") && content("save:/ä", "lower"), "non-ASCII names have separate content");
     pthread_t t[2]; void *r0, *r1;

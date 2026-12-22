@@ -76,7 +76,7 @@ typedef struct { uint64_t h; Result write_result, size_result; } failed_io;
 static void *fail_save_io(void *arg) {
     failed_io *io = arg;
     io->write_result = h_fs_WriteFile(io->h, 0, "bad", 3, NULL);
-    io->size_result = h_fs_SetFileSize(io->h, -1);
+    io->size_result = h_fs_SetFileSize(io->h, INT64_MAX);
     return NULL;
 }
 typedef struct { uint64_t h; int op; Result result; } pending_io;

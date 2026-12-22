@@ -195,6 +195,22 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md) (PR #25).
 - **Note:** SDK 11's `fs::CommitSaveData(mount)` is the older name of `fs::Commit` ([Older SDK names for the same calls](#older-sdk-names-for-the-same-calls)); `fs::Commit` with a `CommitOption` is under [Device save data on the account save's directory](#device-save-data-on-the-account-saves-directory).
 
+### Refused file calls answer as the console's do
+
+- **Symptom:** a save that fails with the game's own error although nothing went wrong on the disk; a game that expects a refusal (deleting a folder that still has files, reading past the end of a file, writing with a read-only handle) takes the wrong path.
+- **Cause:** the host answered every failure with one of a few results, and let some calls through that the console refuses. A write to a read-only handle reached the disk, failed there and counted as a failed save write, so the next `Commit` of that save was refused.
+- **Fix:** `hle_fs.c` checks a call before it reaches the disk or the save's transaction and answers with the console's result: open modes without read or write, reads without read access, writes and size changes without write access, writes past the end without `AllowAppend`, offsets past the end, negative offsets and sizes, missing buffers, `DeleteDirectory` on a folder with entries, and `RenameFile` / `RenameDirectory` on the other kind of entry. Zero-size reads and writes succeed. The first eight refusals of a run are logged (`refused as the console does`). Unknown open mode bits are let through: newer firmware may define more.
+- **Check:** `t_fs_results`.
+- **Found on:** no game: public file system tests run against the handlers. Not run on a phone yet.
+
+### File range, cache and time stamp calls on a host file handle
+
+- **Symptom:** a crash on a small address (the host's handle, not a pointer) in `nn::fs::QueryRange`, `InvalidateCache`, `QueryUnpreparedRange`, `QueryUnpreparedRangeDetail`, `QueryLazyLoadCompletionRate` or `ReadyLazyLoadFileForciblyForDebug`.
+- **Cause:** these calls had no handler, and the SDK's own read the handle as its file accessor object. Games that can be played while they download ask how much of a file is there.
+- **Fix:** `hle_fs.c`: a range has no key and no speed emulation, no part of a file is missing, and a file is 100 percent there; the cache call has nothing to drop. Handles of the SDK's own mounts go to the SDK. `GetFileTimeStampForDebug` answers from the file; a folder or a missing file is not found.
+- **Check:** `t_fs_results`.
+- **Found on:** no game: a comparison of the SDK's exported calls with the ones taken over. Not run on a phone yet.
+
 ### Save-write failures stay with their backing transaction
 
 - **Symptom:** a failed write in one independent save can make another save's next `Commit` fail and discard its successful changes; the damaged save may then commit its truncated working file.
@@ -811,7 +827,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** a call through null (`CRASH sig=11 addr=0 pc=0`) with `lr` just past a game call to a `vi::SetLayerNextHdr…Metadata` / `vi::QueryDisplayHdr…` / VRR import; in the SDK the call goes on to `vi2`, whose backend table (or layer object) is still zero.
 - **Cause:** the Switch 2 SDK's `vi` versions forward to `vi2`, which is set up by the vi service the host replaces: its layer object and its dispatch table are never made.
-- **Fix:** `hle_vi.c` (block "Switch 2 SDKs: HDR, VRR and extended swap intervals") answers them as an SDR display at a fixed refresh rate: HDR off, no VRR, layer metadata accepted with nothing to apply, the extended swap interval left to NVN's. Every `vi::` import a Switch 2 game's `main` has should be checked against the hooks before the first boot ([Listing a game's unhooked imports](#listing-a-games-unhooked-imports-before-they-are-met)).
+- **Fix:** `hle_vi.c` (block "Switch 2 SDKs: HDR, VRR and extended swap intervals") answers them as an SDR display at a fixed refresh rate: HDR off, no VRR, layer metadata set or cleared with nothing to apply, the extended swap interval left to NVN's. Every `vi::` import a Switch 2 game's `main` has should be checked against the hooks before the first boot ([Listing a game's unhooked imports](#listing-a-games-unhooked-imports-before-they-are-met)).
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md) (`SetLayerNextHdrContentGamutMetadata`, `main+0x2036f4`); [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) 1.8.0 (`SetLayerNextHdrAdjustableBezierMetadata`, `main+0x959ae4`, at the world-map loading screen; the only `vi::` import of its `main` no hook named).
 
 ### Layer frame numbers

@@ -25,6 +25,14 @@
 
 #define RES_PATH_NOT_FOUND 0x202u      // fs module 2, description 1
 #define RES_PATH_EXISTS    0x402u      // fs module 2, description 2
+#define RES_FS(d) (2u | (uint32_t)(d) << 9)   // fs module 2, description d
+#define RES_DIR_NOT_EMPTY RES_FS(8)
+#define RES_OUT_OF_RANGE  RES_FS(3005)
+#define RES_NULL_ARGUMENT RES_FS(6063)
+#define RES_BAD_OPEN_MODE RES_FS(6072)
+#define RES_NEEDS_APPEND  RES_FS(6201)
+#define RES_NO_READ       RES_FS(6202)
+#define RES_NO_WRITE      RES_FS(6203)
 #define RES_TARGET_NOT_FOUND 0x7D402u   // fs module 2, description 1002
 enum { MODE_READ = 1, MODE_WRITE = 2, MODE_APPEND = 4 };
 enum { ENT_DIR = 0, ENT_FILE = 1 };
@@ -598,8 +606,9 @@ static int set_guest_name(const char *hp, const char *path) {
     return -1;
 }
 static Result err_res(const char *op, const char *path) {
-    if (errno == ENOENT || errno == ENOTDIR) { if (g_flag.fs) LOG("fs %s not found: %s", op, path); return RES_PATH_NOT_FOUND; }   // Logged under DM_FS=1 (the game often probes with "not found", not logged by default)
+    if (errno == ENOENT || errno == ENOTDIR || errno == EISDIR) { if (g_flag.fs) LOG("fs %s not found: %s", op, path); return RES_PATH_NOT_FOUND; }   // Logged under DM_FS=1 (the game often probes with "not found", not logged by default)
     if (errno == EEXIST) return RES_PATH_EXISTS;
+    if (errno == ENOTEMPTY) return RES_DIR_NOT_EMPTY;
     LOG("fs %s %s failed errno=%d", op, path, errno); return RES_FAIL;
 }
 // Name resolution shares one lock with create/rename/enumerate, aliases and xattr are published to the guest together.
@@ -1238,6 +1247,7 @@ static int64_t img_serve(mount_t *m, int64_t k, const char *path) {
 // Xbox button labels (DM_XBOX_LABELS=1, below h_fs_GetFileOpenMode): a font archive the game opens is served patched from memory; -1 when it is not one or the patch did not apply
 static int labels_open(const char *path, int mode);
 HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Result, h_fs_OpenFile, uint64_t *out, const char *path, int mode) { dm_thread_service_request(); SDK_PATH(path, h_fs_OpenFile, "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", out, path, mode);
+    if (!(mode & (MODE_READ | MODE_WRITE))) return RES_BAD_OPEN_MODE;
     pthread_once(&g_fslog_once, fslog_init);
     int mi; int64_t k; uint64_t fst0 = now_ns();
     { int lf = labels_open(path, mode); if (lf >= 0) { g_fmode[lf] = (uint8_t)mode; *out = FH_OUT(lf); return RES_OK; } }
@@ -1278,8 +1288,21 @@ HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Re
     if (g_flag.fs) LOG("fs open [%.2fs] %s mode=%d → fd %d", (now_ns() - g_t0_ns) / 1e9, path, mode, fd);
     return RES_OK;
 }
+// What the console refuses before it touches the file. The first few are named: a game that depends on a refused call shows here
+static Result refused(const char *op, uint64_t h, int64_t off, size_t sz, Result r) {
+    static atomic_int n;
+    if (atomic_fetch_add(&n, 1) < 8) LOG("fs %s refused as the console does: handle %#llx offset %lld size %#zx, 2-%u", op, (unsigned long long)h, (long long)off, sz, r >> 9);
+    return r;
+}
+static Result io_args(int64_t off, const void *buf, size_t sz) {
+    if (!buf) return RES_NULL_ARGUMENT;
+    return off < 0 || sz > (uint64_t)(INT64_MAX - off) ? RES_OUT_OF_RANGE : RES_OK;
+}
 HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", Result, h_fs_ReadFile, size_t *out, uint64_t h, int64_t off, void *buf, size_t sz) { dm_thread_service_request(); SDK_FILE(h, h_fs_ReadFile, "_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", out, h, off, buf, sz); h = FH_IN(h);
     if (!h) { *out = 0; return RES_FAIL; }   // a file handle is an fd; 0 is stdin and never a file the game opened: the null handle the game keeps using after a failed open
+    if (!sz) { *out = 0; return RES_OK; }
+    Result bad = io_args(off, buf, sz); if (bad) return refused("read", h, off, sz, bad);
+    if (!IMG_H(h) && !(g_fmode[(int)h & 0xffff] & MODE_READ)) return refused("read", h, off, sz, RES_NO_READ);
     size_t got = 0; int reprep = 0, fd = (int)h; int64_t base = 0;
     uint64_t fst0 = now_ns();
     romfs_img *image = NULL;
@@ -1287,7 +1310,8 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
         image = g_mnt[IMG_M(h)].img;
         const img_ent *x = &image->e[IMG_K(h)];
         fd = image->fd; base = (int64_t)x->a;
-        sz = off < 0 || (uint64_t)off >= x->b ? 0 : (size_t)(x->b - off) < sz ? (size_t)(x->b - off) : sz;
+        if ((uint64_t)off > x->b) return refused("read", h, off, sz, RES_OUT_OF_RANGE);
+        sz = (size_t)(x->b - off) < sz ? (size_t)(x->b - off) : sz;
         if (sz && (img_flags(x) & IMG_ENT_ZSTD)) {
             // Keep a reference through the copy even if the game closed its handle. All readers share the accounting below.
             char why[400] = "";
@@ -1322,6 +1346,7 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
         if (r == 0) break;
         got += r;
     }
+    if (!got && sz && !image) { struct stat st; if (!fstat(fd, &st) && off > st.st_size) return refused("read", h, off, sz, RES_OUT_OF_RANGE); }   // past the end; at the end is a read of 0 bytes
     *out = got;
     fs_stat_note(1, fst0, got);
     if (g_fslog) { pthread_mutex_lock(&g_fslog_lock);
@@ -1339,8 +1364,14 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
     return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", "fsp-srv → pwrite(2)", Result, h_fs_WriteFile, uint64_t h, int64_t off, const void *buf, size_t sz, const void *opt) { dm_thread_service_request(); SDK_FILE(h, h_fs_WriteFile, "_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", h, off, buf, sz, opt); h = FH_IN(h);
-    if (!h || IMG_H(h)) return RES_FAIL;
-    int fd = (int)h & 0xffff; uint16_t token = atomic_load(&g_ftxn[fd]); int txn = token ? token - 1 : -1;
+    if (!h) return RES_FAIL;
+    if (!sz) return RES_OK;
+    // A call the console refuses is refused here before the save transaction: it changed nothing, so it must not count as a failed save write (which refuses the next Commit)
+    Result bad = io_args(off, buf, sz); if (bad) return refused("write", h, off, sz, bad);
+    int fd = (int)h & 0xffff;
+    if (IMG_H(h) || !(g_fmode[fd] & MODE_WRITE)) return refused("write", h, off, sz, RES_NO_WRITE);
+    if (!(g_fmode[fd] & MODE_APPEND)) { struct stat st; if (!fstat(fd, &st) && off + (int64_t)sz > st.st_size) return refused("write", h, off, sz, RES_NEEDS_APPEND); }
+    uint16_t token = atomic_load(&g_ftxn[fd]); int txn = token ? token - 1 : -1;
     pthread_rwlock_t *txn_guard __attribute__((cleanup(txn_unlock))) = NULL;
     if (txn >= 0) { txn_guard = &g_txn_lock[txn]; pthread_rwlock_rdlock(txn_guard); }
     (void)opt; size_t put = 0;
@@ -1368,8 +1399,11 @@ HLE_FORCE("_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE", "fsp-srv → fstat(2)", 
     *out = st.st_size; return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", "fsp-srv → ftruncate(2)", Result, h_fs_SetFileSize, uint64_t h, int64_t sz) { dm_thread_service_request(); SDK_FILE(h, h_fs_SetFileSize, "_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", h, sz); h = FH_IN(h);
-    if (!h || IMG_H(h)) return RES_FAIL;
-    int fd = (int)h & 0xffff; uint16_t token = atomic_load(&g_ftxn[fd]); int txn = token ? token - 1 : -1;
+    if (!h) return RES_FAIL;
+    if (sz < 0) return RES_OUT_OF_RANGE;
+    int fd = (int)h & 0xffff;
+    if (IMG_H(h) || !(g_fmode[fd] & MODE_WRITE)) return refused("set size", h, 0, (size_t)sz, RES_NO_WRITE);
+    uint16_t token = atomic_load(&g_ftxn[fd]); int txn = token ? token - 1 : -1;
     pthread_rwlock_t *txn_guard __attribute__((cleanup(txn_unlock))) = NULL;
     if (txn >= 0) { txn_guard = &g_txn_lock[txn]; pthread_rwlock_rdlock(txn_guard); }
     if (!ftruncate((int)h, sz)) return RES_OK;
@@ -1573,6 +1607,7 @@ static int labels_open(const char *path, int mode) { (void)path; (void)mode; ret
 
 // ---------- Path operations ----------
 HLE_FORCE("_ZN2nn2fs10CreateFileEPKcl", "fsp-srv → open(O_CREAT|O_EXCL)+ftruncate", Result, h_fs_CreateFile, const char *path, int64_t sz) { dm_thread_service_request(); SDK_PATH(path, h_fs_CreateFile, "_ZN2nn2fs10CreateFileEPKcl", path, sz);
+    if (sz < 0) return RES_OUT_OF_RANGE;
     int mi; int64_t k; if (img_path(path, &mi, &k)) return k >= 0 ? RES_PATH_EXISTS : RES_FAIL;   // as RW_CREATE answers on a read-only folder
     HP_EX(path, 1); RW_CREATE();
     int fd = open(hp, O_WRONLY | O_CREAT | O_EXCL, 0644);
@@ -1644,10 +1679,11 @@ HLE_FORCE("_ZN2nn2fs26DisableGlobalFileDataCacheEv", "fsp-srv global read cache;
 HLE_FORCE("_ZN2nn2fs15DeleteDirectoryEPKc", "fsp-srv → rmdir(2) (the directory must be empty)", Result, h_fs_DeleteDir, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_DeleteDir, "_ZN2nn2fs15DeleteDirectoryEPKc", path);
     HP(path); RW(); return rmdir(hp) ? err_res("rmdir", hp) : RES_OK;
 }
-static Result rename_entry(const char *from, const char *to) {
+static Result rename_entry(const char *from, const char *to, int dir) {
     HP(from); RW(); char hp2[1024];
     if (!host_path_ex(to, hp2, sizeof hp2, NULL, 1)) return err_res("rename path", to);
     if (!access(hp2, F_OK)) return RES_PATH_EXISTS;
+    struct stat st; if (!lstat(hp, &st) && S_ISDIR(st.st_mode) != dir) return RES_PATH_NOT_FOUND;   // no file, or no directory, of that name
     if (rename(hp, hp2)) return err_res("rename", hp);
     if (dm_fs_test_fail("guestname") || set_guest_name(hp2, to)) { int e = errno ? errno : EIO;
         if (dm_fs_test_fail("renameback") || rename(hp2, hp)) {   // the rollback fails too: the file stays at the new path with wrong guest-name metadata; do not exit -- inside a transactional save, this transaction's commit is refused (committed version unchanged; recloning restores it)
@@ -1659,9 +1695,9 @@ static Result rename_entry(const char *from, const char *to) {
         errno = e; return err_res("rename name", hp2); }
     return RES_OK;
 }
-HLE_FORCE("_ZN2nn2fs10RenameFileEPKcS2_", "fsp-srv → rename(2)", Result, h_fs_RenameFile, const char *from, const char *to) { dm_thread_service_request(); SDK_PATH(from, h_fs_RenameFile, "_ZN2nn2fs10RenameFileEPKcS2_", from, to); return rename_entry(from, to); }
+HLE_FORCE("_ZN2nn2fs10RenameFileEPKcS2_", "fsp-srv → rename(2)", Result, h_fs_RenameFile, const char *from, const char *to) { dm_thread_service_request(); SDK_PATH(from, h_fs_RenameFile, "_ZN2nn2fs10RenameFileEPKcS2_", from, to); return rename_entry(from, to, 0); }
 // The Great Ace Attorney Chronicles (SDK 10) imports it; a directory carries its guest name the same way as a file
-HLE_FORCE("_ZN2nn2fs15RenameDirectoryEPKcS2_", "fsp-srv → rename(2) of a directory", Result, h_fs_RenameDir, const char *from, const char *to) { dm_thread_service_request(); SDK_PATH(from, h_fs_RenameDir, "_ZN2nn2fs15RenameDirectoryEPKcS2_", from, to); return rename_entry(from, to); }
+HLE_FORCE("_ZN2nn2fs15RenameDirectoryEPKcS2_", "fsp-srv → rename(2) of a directory", Result, h_fs_RenameDir, const char *from, const char *to) { dm_thread_service_request(); SDK_PATH(from, h_fs_RenameDir, "_ZN2nn2fs15RenameDirectoryEPKcS2_", from, to); return rename_entry(from, to, 1); }
 HLE_FORCE("_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", "fsp-srv → stat(2)", Result, h_fs_GetEntryType, int32_t *out, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_GetEntryType, "_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", out, path);
     int mi; int64_t k;
     if (img_path(path, &mi, &k)) { if (k < 0) return err_res("stat", path); if (img_serve(&g_mnt[mi], k, path) < 0) return RES_PATH_NOT_FOUND; *out = g_mnt[mi].img->e[k].type ? ENT_FILE : ENT_DIR; return RES_OK; }   // a damaged .zs without a substitute is "not found" here too (img_serve)
@@ -1720,6 +1756,7 @@ static void dir_snapshot(dirh_t *h, const mount_t *m, const char *rest) {
     free(resolved); free(rel); free(guest); free(parent); free(all); free(names); free(roots);
 }
 HLE_FORCE("_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", "fsp-srv → opendir(3)", Result, h_fs_OpenDirectory, uint64_t *out, const char *path, int mode) { dm_thread_service_request(); SDK_PATH(path, h_fs_OpenDirectory, "_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", out, path, mode);
+    if (!(mode & (DIRMODE_DIR | DIRMODE_FILE))) return RES_BAD_OPEN_MODE;
     int mi; int64_t k;
     if (img_path(path, &mi, &k)) {   // an image directory: its children are one run of entries, listed from a snapshot like the overlay's
         if (k >= 0 && g_mnt[mi].img->e[k].type) errno = ENOTDIR, k = -1;
@@ -1771,13 +1808,40 @@ HLE_FORCE("_ZN2nn2fs14CloseDirectoryENS0_15DirectoryHandleE", "fsp-srv → close
     dirh_t *h = (dirh_t *)hh; if (h->d) closedir(h->d); if (h->od) closedir(h->od); free(h->snap); free(h);
 }
 
+// ---------- What a file handle or path is asked besides its bytes ----------
+// Unhooked, the SDK's own reads the host's handle as its FileAccessor*: a crash in a game that asks. Games that can be played while they download ask how much of a file is there; here all of it is
+// (the SDK clears the 0x40 bytes the service answers into and hands on what the service left: zeros say no missing range, no key and no speed emulation)
+HLE_FORCE("_ZN2nn2fs10QueryRangeEPNS0_14QueryRangeInfoENS0_10FileHandleEll", "fsp-srv; a range's key and speed emulation: none", Result, h_fs_QueryRange, void *out, uint64_t h, int64_t off, int64_t sz) {
+    SDK_FILE(h, h_fs_QueryRange, "_ZN2nn2fs10QueryRangeEPNS0_14QueryRangeInfoENS0_10FileHandleEll", out, h, off, sz); memset(out, 0, 0x40); return RES_OK; }
+HLE_FORCE("_ZN2nn2fs15InvalidateCacheENS0_10FileHandleE", "fsp-srv; a file's read cache: the host keeps none of its own", Result, h_fs_InvalidateCache, uint64_t h) {
+    SDK_FILE(h, h_fs_InvalidateCache, "_ZN2nn2fs15InvalidateCacheENS0_10FileHandleE", h); return RES_OK; }
+HLE_FORCE("_ZN2nn2fs20QueryUnpreparedRangeEPNS0_5RangeENS0_10FileHandleE", "fsp-srv; the part of a file still to download: none", Result, h_fs_UnpreparedRange, int64_t *out, uint64_t h) {
+    SDK_FILE(h, h_fs_UnpreparedRange, "_ZN2nn2fs20QueryUnpreparedRangeEPNS0_5RangeENS0_10FileHandleE", out, h); out[0] = out[1] = 0; return RES_OK; }
+HLE_FORCE("_ZN2nn2fs26QueryUnpreparedRangeDetailEPNS0_19UnpreparedRangeInfoENS0_10FileHandleE", "fsp-srv; the part of a file still to download: none", Result, h_fs_UnpreparedDetail, void *out, uint64_t h) {
+    SDK_FILE(h, h_fs_UnpreparedDetail, "_ZN2nn2fs26QueryUnpreparedRangeDetailEPNS0_19UnpreparedRangeInfoENS0_10FileHandleE", out, h); memset(out, 0, 0x40); return RES_OK; }
+HLE_FORCE("_ZN2nn2fs27QueryLazyLoadCompletionRateEPiNS0_10FileHandleEi", "fsp-srv; how much of a file has been downloaded, in percent: 100", Result, h_fs_LazyLoadRate, int *out, uint64_t h, int guide) {
+    SDK_FILE(h, h_fs_LazyLoadRate, "_ZN2nn2fs27QueryLazyLoadCompletionRateEPiNS0_10FileHandleEi", out, h, guide); *out = 100; return RES_OK; }
+HLE_FORCE("_ZN2nn2fs33ReadyLazyLoadFileForciblyForDebugENS0_10FileHandleEll", "fsp-srv; download a part of a file now: it is there", Result, h_fs_ReadyLazyLoad, uint64_t h, int64_t off, int64_t sz) {
+    SDK_FILE(h, h_fs_ReadyLazyLoad, "_ZN2nn2fs33ReadyLazyLoadFileForciblyForDebugENS0_10FileHandleEll", h, off, sz); return RES_OK; }
+HLE_FORCE("_ZN2nn2fs30QueryUnpreparedFileInformationEPNS0_25UnpreparedFileInformationEPKc", "fsp-srv; the name of a file still to download on a mount: none", Result, h_fs_UnpreparedFile, char *out, const char *path) {
+    SDK_PATH(path, h_fs_UnpreparedFile, "_ZN2nn2fs30QueryUnpreparedFileInformationEPNS0_25UnpreparedFileInformationEPKc", out, path); memset(out, 0, 0x301); return RES_OK; }
+// FileTimeStamp: created, modified and read in seconds since 1970, then whether they are local time. Linux's stat has no creation time: the earlier of the other two stands in
+HLE_FORCE("_ZN2nn2fs24GetFileTimeStampForDebugEPNS0_13FileTimeStampEPKc", "fsp-srv → stat(2)", Result, h_fs_FileTimeStamp, int64_t *out, const char *path) { dm_thread_service_request();
+    SDK_PATH(path, h_fs_FileTimeStamp, "_ZN2nn2fs24GetFileTimeStampForDebugEPNS0_13FileTimeStampEPKc", out, path);
+    HP(path); struct stat st;
+    if (stat(hp, &st)) return err_res("stat", hp);
+    if (S_ISDIR(st.st_mode)) return RES_PATH_NOT_FOUND;
+    out[0] = st.st_mtime < st.st_ctime ? st.st_mtime : st.st_ctime; out[1] = st.st_mtime; out[2] = st.st_atime; out[3] = 0;
+    return RES_OK;
+}
+
 // ---------- Overloads from newer SDKs (SDK 16: MountRom without a cache, ReadFile without the bytes-read output / with read options, directory entry count) ----------
 HLE_FORCE("_ZN2nn2fs8MountRomEPKc", "fsp-srv; rom → host RomFS directory (overload without the cache arguments)", Result, h_fs_MountRom1, const char *name) { return h_fs_MountRom(name, NULL, 0); }
 // ReadFile without the bytes-read output: the read must be complete; a short read (past the end of file) is returned as a failure
 HLE_FORCE("_ZN2nn2fs8ReadFileENS0_10FileHandleElPvm", "fsp-srv → pread(2), must read in full", Result, h_fs_ReadFileExact, uint64_t h, int64_t off, void *buf, size_t sz) {
     size_t got = 0; Result r = h_fs_ReadFile(&got, h, off, buf, sz);
     if (r != RES_OK) return r;
-    if (got != sz) { LOG("fs ReadFile short read: fd %d offset %lld wanted %zu got %zu", (int)FH_IN(h), (long long)off, sz, got); return RES_FAIL; }
+    if (got != sz) { LOG("fs ReadFile short read: fd %d offset %lld wanted %zu got %zu", (int)FH_IN(h), (long long)off, sz, got); return RES_OUT_OF_RANGE; }
     return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvmRKNS0_10ReadOptionE", "fsp-srv → pread(2) (overload with read options, which the host ignores)", Result, h_fs_ReadFileOpt,

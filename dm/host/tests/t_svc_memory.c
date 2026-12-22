@@ -222,6 +222,7 @@ static void ownership(void) {
     assert(map(stack, alias, P) == BAD);
     assert(map(stack + 1, alias, P) == 0xcc01 && map(stack, alias, 0) == 0xca01);
     assert(map(alias, alias, P) == 0xdc01 && map(stack, UINTPTR_MAX - P + 1, 2 * P) == BAD);
+    assert(resize(0x1000) == 0xCA01 && resize(0x201000) == 0xCA01 && !g_heap_cur);   // the heap grows in 2 MB steps: ResultInvalidSize, not a failed mprotect
     assert(!resize(4 * 1024 * 1024));
     assert(!map(stack, heap + 3 * 1024 * 1024, P));
     assert(resize(2 * 1024 * 1024) == BAD && g_heap_cur == 4 * 1024 * 1024);

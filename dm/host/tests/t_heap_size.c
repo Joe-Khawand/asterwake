@@ -117,7 +117,7 @@ static void used_memory(size_t heap_size) {
 }
 int main(void) {
     mem_init();
-    page = (size_t)getpagesize(); g_heap_cap = 4 * page;
+    page = 0x200000; g_heap_cap = 4 * page;   // the unit a heap size counts in: Horizon takes multiples of 2 MB only
     assert(g_heap_cap < APP_POOL);
     // The reservation stays lazy; only four host pages of its heap are used.
     success(2 * page); used_memory(2 * page);   // initial growth

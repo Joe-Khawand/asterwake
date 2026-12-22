@@ -61,6 +61,14 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Fix:** a request larger than the heap region returns 0xD001 (`hle_svc.c`, svc 0x1). The search then settles on 3.09 GB, the pool less the rewritten modules (the same LimitReached check as before).
 - **Found on:** [Donkey Kong Country: Tropical Freeze](../../dm/games/0100C1F0051B6000/README.md) (SDK 4.4.0).
 
+### A heap size that is no multiple of 2 MB ended the process
+
+- **Symptom:** the process ends at a `SetHeapSize` whose size is not a multiple of 2 MB.
+- **Cause:** the size went to the host's `mprotect` as it was, and a failure there is fatal.
+- **Fix:** `svc` 0x01 (`hle_svc.c`) answers InvalidSize (0xca01), as the kernel does, and leaves the heap as it is.
+- **Check:** `t_svc_memory`.
+- **Found on:** no game: public kernel tests run against the handlers.
+
 ### `nninitStartup`'s heap only without virtual address memory
 
 - Not needed in the end for [Ace Attorney Investigations Collection](../../dm/games/010005501E68C000/README.md) (1.0.0.2, SDK 17.5.3): the process heap of pull request #16. `nninitStartup` calls `SetMemoryHeapSize` / `AllocateMemoryBlock` only without virtual address memory, and nothing else in `main` calls them ([Virtual address memory follows the NPDM's system resource](#virtual-address-memory-follows-the-npdms-system-resource)).
