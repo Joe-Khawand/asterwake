@@ -523,6 +523,67 @@ int main(void) {
             subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined", "-pthread", source, "-o", exe], check=True)
             subprocess.run([exe], check=True)
 
+    def test_page_walks_follow_remaps(self):
+        """The walks step over runs of pages counted per leaf. After any mapping they must find what a look at every page finds."""
+        nvn = (GFX / "nvn/hle_nvn.c").read_text()
+        code = r"""
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#define die(...) abort()
+typedef void pool_t;
+"""
+        code += nvn[nvn.index("enum { NVRUN ="):nvn.index("static struct vpool *vpool_of(")]
+        code += nvn[nvn.index("static const vpte *vpt_get("):nvn.index("static int vpool_map(")]
+        code += "static struct vpool *vpool_at(const void *pool, uint64_t a) { return a >= (uintptr_t)g_vp[0]->base ? g_vp[0] : NULL; }\n"
+        code += nvn[nvn.index("enum { BUF_REPLAY,"):nvn.index("static uint64_t sparse_run(")]
+        code += function(nvn, "static uint64_t sparse_run(") + function(nvn, "int nvn_sparse_runs(") + function(nvn, "int nvn_geometry_walk(")
+        code += r"""
+enum { PAGES = 4 * VPT_LEAF + 37, ROWS = PAGES };   // the pool ends inside a leaf
+#define BASE 0x40000000ull
+static uint64_t want[PAGES], rows[ROWS][3], got[PAGES];
+static void spread(int n, uint64_t base) {   // rows back to one physical address per page
+    memset(got, 0, sizeof got);
+    for (int i = 0; i < n; i++) {
+        if (i) assert(rows[i][0] > rows[i - 1][0] + rows[i - 1][2] || rows[i][1] != rows[i - 1][1] + rows[i - 1][2] || rows[i][0] != rows[i - 1][0] + rows[i - 1][2]);   // runs are whole
+        for (uint64_t o = 0; o < rows[i][2]; o += 4096) got[(rows[i][0] - base + o) >> 12] = rows[i][1] + o;
+    }
+}
+int main(void) {
+    static vpte *leaves[PAGES / VPT_LEAF + 1];
+    struct vpool v = {.base = (uint8_t *)(uintptr_t)BASE, .len = PAGES * 4096ull, .size = PAGES * 4096ull, .pt = leaves}, *list = &v;
+    g_vp = &list; g_nvp = 1; srand(781);
+    for (int round = 0; round < 400; round++) {
+        int at = rand() % PAGES, n = 1 + rand() % (round % 3 ? 40 : PAGES - at); if (n > PAGES - at) n = PAGES - at;
+        uint64_t to = rand() % 4 ? 0x100000000ull + (uint64_t)(rand() % 3 ? at : rand() % PAGES) * 4096 : 0;   // often the pages next to what is there already
+        vpt_set(&v, at * 4096ull, n * 4096ull, (uint8_t *)(uintptr_t)to);
+        for (int i = 0; i < n; i++) want[at + i] = to ? to + i * 4096ull : 0;
+        int k = nvn_sparse_runs(rows, ROWS); assert(k <= ROWS); spread(k, BASE); assert(!memcmp(got, want, sizeof got));
+        int lo = rand() % PAGES, len = 1 + rand() % (PAGES - lo); uint64_t mapped, count = 0;
+        k = nvn_geometry_walk(BASE + lo * 4096ull, len * 4096ull, rows, ROWS, &mapped); assert(k >= 0); spread(k, 0);
+        for (int i = 0; i < len; i++) { assert(got[i] == want[lo + i]); count += want[lo + i] != 0; }
+        assert(mapped == count * 4096);
+        for (int j = 0; j < 40; j++) {
+            uint64_t o = (uint64_t)rand() % (PAGES * 4096ull), ask = 1 + (uint64_t)rand() % (PAGES * 4096ull), p = 0, off = o & 4095;
+            uint64_t run = sparse_run(BASE + o, ask, &p, BUF_REPLAY), full = 0;
+            for (uint64_t i = o >> 12; i < PAGES && want[i] && want[i] == want[o >> 12] + (i - (o >> 12)) * 4096; i++) full += 4096;
+            full = full ? full - off : 0; if (full > ask) full = ask;
+            assert(run == full && (!run || p == want[o >> 12] + off));
+        }
+    }
+    for (int i = 0; i <= PAGES / VPT_LEAF; i++) free(leaves[i]);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "walk.c"
+            source.write_text(code)
+            exe = source.with_suffix("")
+            subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined", "-pthread", source, "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
     def test_pointer_table_covers_virtual_pages(self):
         """Shaders follow raw pointers through the table of vka_mem_chunks: a mapped virtual page must lead to its physical memory, at every address of its run."""
         nvn = (GFX / "nvn/hle_nvn.c").read_text()

@@ -4380,6 +4380,18 @@ static void vrun_set(struct vpool *v, uint64_t lo, uint64_t hi, int mapped) {
 }
 // Page table of a sparse pool (see above). Caller holds g_vp_mu
 static const vpte *vpt_get(const struct vpool *v, uint64_t o) { const vpte *l = v->pt[o >> 21]; return l ? &l[(o >> 12) & (VPT_LEAF - 1)] : NULL; }
+// Bytes from the page at o that a walk may step over at once, within its leaf: absent pages, or pages whose physical pages follow one another.
+// The leaf keeps the counts behind its entries (0 at the first: not counted since vpt_set last touched it)
+static inline uint64_t vpt_run(const struct vpool *v, uint64_t o) {
+    vpte *l = v->pt[o >> 21]; unsigned i = (o >> 12) & (VPT_LEAF - 1);
+    if (!l) return (uint64_t)(VPT_LEAF - i) << 12;
+    uint16_t *run = (uint16_t *)(l + VPT_LEAF);
+    if (!run[0]) {
+        run[VPT_LEAF - 1] = 1;
+        for (int k = VPT_LEAF - 2; k >= 0; k--) run[k] = l[k + 1].phys == (l[k].phys ? l[k].phys + 0x1000 : NULL) ? run[k + 1] + 1 : 1;
+    }
+    return (uint64_t)run[i] << 12;
+}
 #if defined(__ANDROID__) && defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
 // A global generation bump can come from a different reservation. Keep a
 // short history under the page table mutex. A gap, wrap or intersection
@@ -4417,8 +4429,9 @@ static void vpt_set(struct vpool *v, uint64_t voff, uint64_t size, const uint8_t
     for (uint64_t o = 0; o < size; o += 0x1000) {
         vpte **l = &v->pt[(voff + o) >> 21];
         if (!*l && !phys) continue;   // never mapped: stays unmapped
-        if (!*l && !(*l = calloc(VPT_LEAF, sizeof **l))) die("sparse pool page table allocation failed");
+        if (!*l && !(*l = calloc(VPT_LEAF, sizeof **l + sizeof(uint16_t)))) die("sparse pool page table allocation failed");
         (*l)[((voff + o) >> 12) & (VPT_LEAF - 1)] = (vpte){phys ? phys + o : NULL, gen};
+        *(uint16_t *)(*l + VPT_LEAF) = 0;   // (vpt_run)
     }
 }
 static int vpool_map(struct vpool *v, const map_req *r) {   // caller holds g_vp_mu; → 0 on failure
@@ -5589,7 +5602,7 @@ static uint64_t sparse_run(uint64_t a, uint64_t n, uint64_t *physical, int mode)
             if (!p && mode == BUF_REPLAY) break;
             if (!run) *physical = p;
             else if (p != (*physical ? *physical + run : 0)) break;
-            uint64_t k = 0x1000 - off;
+            uint64_t k = (mode == BUF_REPLAY ? vpt_run(v, at) : 0x1000) - off;   // (the other modes look at each page's demand bit)
             run += k < n - run ? k : n - run;
         }
     }
@@ -5608,7 +5621,6 @@ uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical) {
 }
 // Every run of consecutive mapped pages in the sparse pools, by virtual address: rows of {virtual address, physical address, bytes}.
 // → the number of runs, which may be more than the cap rows filled
-// ponytail: walks every mapped page, on each change of a mapping that a shader with raw pointers then sees. Keep runs per pool if that shows up in a profile
 int nvn_sparse_runs(uint64_t (*rows)[3], int cap) {
     int n = 0; uint64_t virt = 0, phys = 0;
     pthread_mutex_lock(&g_vp_mu);
@@ -5617,14 +5629,14 @@ int nvn_sparse_runs(uint64_t (*rows)[3], int cap) {
         uint64_t base = (uintptr_t)v->base, end = v->len < v->size ? v->len : v->size;
         for (uint64_t o = 0; o < end;) {
             const vpte *e = vpt_get(v, o);
-            if (!e) { o = (o | ((1ull << 21) - 1)) + 1; continue; }
-            if (e->phys) {
+            uint64_t k = vpt_run(v, o); if (k > end - o) k = end - o;
+            if (e && e->phys) {
                 uint64_t p = (uintptr_t)e->phys;
-                if (n && base + o == virt && p == phys) { if (n <= cap) rows[n - 1][2] += 0x1000; }
-                else { if (n < cap) { rows[n][0] = base + o; rows[n][1] = p; rows[n][2] = 0x1000; } n++; }
-                virt = base + o + 0x1000; phys = p + 0x1000;
+                if (n && base + o == virt && p == phys) { if (n <= cap) rows[n - 1][2] += k; }
+                else { if (n < cap) { rows[n][0] = base + o; rows[n][1] = p; rows[n][2] = k; } n++; }
+                virt = base + o + k; phys = p + k;
             }
-            o += 0x1000;
+            o += k;
         }
     }
     pthread_mutex_unlock(&g_vp_mu);
@@ -5669,29 +5681,26 @@ int nvn_geometry_walk(uint64_t a, uint64_t n, uint64_t (*rows)[3], unsigned cap,
         for (uint64_t i = 0; i < n;) {
             uint64_t o = base + i;
             const vpte *e = vpt_get(v, o);
-            if (!e) {
-                last = 0;
-                i += (1ull << 21) - (o & ((1ull << 21) - 1));
-                continue;
-            }
-            if (e->phys) {
+            uint64_t k = vpt_run(v, o);
+            if (k > n - i) k = n - i;
+            if (e && e->phys) {
                 uint64_t p = (uintptr_t)e->phys;
-                *mapped += 4096;
-                if ((p & 4095) || p > UINT64_MAX - 4096) { count = -2; break; }
+                *mapped += k;
+                if ((p & 4095) || p > UINT64_MAX - k) { count = -2; break; }
                 if (last == p && count) {
-                    if (rows) rows[count-1][2] += 4096;
+                    if (rows) rows[count-1][2] += k;
                 } else {
                     if ((unsigned)count == cap) { count = -3; break; }
                     if (rows) {
                         rows[count][0] = i;
                         rows[count][1] = p;
-                        rows[count][2] = 4096;
+                        rows[count][2] = k;
                     }
                     count++;
                 }
-                last = p + 4096;
+                last = p + k;
             } else last = 0;
-            i += 4096;
+            i += k;
         }
     }
     pthread_mutex_unlock(&g_vp_mu);
