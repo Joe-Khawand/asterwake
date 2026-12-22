@@ -151,7 +151,16 @@
 - **Symptom:** on Android's Home a game added without a profile has its 16-digit title ID, or "Application", as its name, and no icon.
 - **Cause:** the pack of a package file or split source knows only the title ID, and Play from the Prepare sheet wrote that onto the card. A folder import took the name in `main.npdm`, which can be the SDK default "Application". A plain NSP's Control content was skipped, and a split source's program (`.nro`) was never searched for its control data. Cards already in the library were not looked at again.
 - **Fix:** `DumpLayout.details` reads the name, publisher, version and icon of every input layout: a folder's `control/`, a package file's metadata with the updates beside it, a plain NSP's Control content, and the `ASET` block after a split source's program. A folder or a split source holds several languages and gives the phone's, else American English, else the first there; a `.nup` holds one. A missing or damaged part comes from the next older version. Home reads it in the background for each card and corrects the card (`Game.ownName`). A name the player typed stays, and a profile in the APK keeps its own name.
-- **Found on:** PRAGMATA (`0400C76024710000`) as a split source without its profile. The layouts are covered by `dm/tools/tests/test_android_dumpmeta.py`, `test_nsp.py` and `GameNamesJvmTest`; the change has not run on a device yet.
+- **Found on:** PRAGMATA (`0400C76024710000`) as a split source without its profile. The layouts are covered by `dm/tools/tests/test_android_dumpmeta.py`, `test_nsp.py` and `GameNamesJvmTest`. On the AYN Thor, PRAGMATA, Everspace and Metroid Prime 4 show their name and picture from their own files.
+
+### A game whose files have no name or picture keeps its title ID
+
+- **Symptom:** a game without a profile still has its title ID as its name, or a letter in place of a picture, after Home has read its files.
+- **Cause:** its files hold neither, such as a `.nup` without a meta block or a folder without `control/`.
+- **Fix:** `NetLookup` asks two community databases by title ID: `tinfoil.media` for the picture and `api.nlib.cc` for the name (in English). Neither needs an account or key. The addresses are in that class alone. Order: the game's own files, the saved copy (`net-icons/` in the app's files), then the internet. A name is asked for only while the card has none, so one the player typed stays. An answer is checked before it is saved: a JPEG or PNG of at most 2 MiB and 16 megapixels, or a name of at most 200 characters whose title ID matches. A title the source lacks waits a week, one that timed out a day, and a source that cannot be reached ten minutes. Settings › System has a switch, on by default; what was saved still shows with it off.
+- **Terms:** no usage terms were found for either source (looked on 2026-12-22: the home page of tinfoil.media, and nlib's README, which gives a licence for its code only). Decide on that before a release. Nintendo's store pages know more Switch 2 titles, but their terms forbid automated access, so they are not used.
+- **Coverage:** of 18 Switch 2 titles tried on 2026-12-22 the picture source had 4 and the name source none; of 12 Switch titles both had all.
+- **Found on:** `dm/tools/tests/test_android_netlookup.py`, against a server on the same computer. Not run on a device yet.
 
 ### A NUP reports two base packages before Play
 

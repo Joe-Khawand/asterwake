@@ -244,6 +244,8 @@
     <string name="settings_up_to_date_on_stable">Você está na versão mais recente do canal Estável (v%1$s). Uma pequena correção, v%2$s, está disponível no canal Correções rápidas.</string>
     <string name="settings_music_or_a_video_keeps">A música ou o vídeo continua tocando durante o jogo. Uma chamada ainda pausa o som do jogo</string>
     <string name="settings_play_with_other_apps_sound">Jogar com som de outros apps</string>
+    <string name="settings_online_details">Buscar nomes e imagens ausentes na internet</string>
+    <string name="settings_online_details_note">Para jogos cujos arquivos não os contêm. Envia apenas o ID do jogo a bancos de dados da comunidade e salva o resultado.</string>
     <string name="settings_project_page">Asterwake no GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Remover resíduos e arquivos antigos, sem apagar dados salvos</string>
     <string name="settings_sample_games">Jogos de exemplo</string>

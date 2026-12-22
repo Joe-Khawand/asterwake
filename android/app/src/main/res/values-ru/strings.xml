@@ -245,6 +245,8 @@
     <string name="settings_up_to_date_on_stable">У вас последняя стабильная версия (v%1$s). В канале «Исправления» доступно небольшое обновление v%2$s.</string>
     <string name="settings_music_or_a_video_keeps">Музыка или видео продолжат воспроизводиться во время игры. Звонок по-прежнему приостановит звук игры</string>
     <string name="settings_play_with_other_apps_sound">Играть со звуком других приложений</string>
+    <string name="settings_online_details">Искать недостающие названия и картинки в интернете</string>
+    <string name="settings_online_details_note">Для игр, в файлах которых их нет. В базы данных сообщества отправляется только ID игры, результат сохраняется.</string>
     <string name="settings_project_page">Asterwake на GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Удаление остатков и старых файлов без затрагивания сохранений</string>
     <string name="settings_sample_games">Примеры игр</string>

@@ -258,6 +258,8 @@
     <string name="settings_up_to_date_on_stable">You\'re up to date on Stable (v%1$s). A small fix, v%2$s, is out on the Hotfix channel.</string>
     <string name="settings_music_or_a_video_keeps">Music or a video keeps playing beside the game; a phone call still pauses its sound</string>
     <string name="settings_play_with_other_apps_sound">Play with other apps\' sound</string>
+    <string name="settings_online_details">Find missing names and pictures online</string>
+    <string name="settings_online_details_note">For games whose own files have none. Sends only the game\'s title ID to community databases and saves the result.</string>
     <string name="settings_project_page">Asterwake on GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Remove leftovers and old files; never saves</string>
     <string name="settings_sample_games">Sample games</string>

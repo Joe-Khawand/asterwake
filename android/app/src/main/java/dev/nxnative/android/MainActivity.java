@@ -1048,7 +1048,10 @@ public final class MainActivity extends Activity {
         sys.addView(workersRow.view);
         // some phones stop or slow a background job once the screen is off (GitHub discussion 58): Home keeps the screen on while preparing (Ondevice), the service its wake lock
         sys.addView(new Ui.Setting(this, "🔆", Tx.s(R.string.settings_keep_the_screen_on_while), null).toggle(this, Prefs.keepScreenPreparing(this), (b, on) -> Prefs.keepScreenPreparing(this, on))
-                .value(Tx.s(R.string.settings_while_home_shows_a_game)).view);   // the game, pack and save folders, kept across updates (Folders.java)
+                .value(Tx.s(R.string.settings_while_home_shows_a_game)).view);
+        sys.addView(new Ui.Setting(this, "🌐", Tx.s(R.string.settings_online_details), null).toggle(this, Prefs.onlineDetails(this), (b, on) -> Prefs.onlineDetails(this, on))
+                .value(Tx.s(R.string.settings_online_details_note)).view);   // NetIcons
+        // the game, pack and save folders, kept across updates (Folders.java)
 
         Ui.add(content, Ui.section(this, Tx.s(R.string.common_help)), Ui.SECTION_GAP);
         LinearLayout help = settingsCard(content);
@@ -1759,7 +1762,7 @@ public final class MainActivity extends Activity {
         TextView tile = (TextView) c.getChildAt(0);
         boolean ownCover = Covers.show(tile, g);   // the player's own cover wins over the game's icon
         File edition = Edition.control(this, g);
-        GameMeta.loadControl(new File(g.gameDir), edition, ownCover ? null : g.titleId, m -> {   // no icon of its own: one from the internet (NetIcons)
+        GameMeta.loadControl(new File(g.gameDir), edition, ownCover ? null : g.titleId, edition == null && g.unnamed() ? g.titleId : null, m -> {   // no icon or name of its own: from the internet (NetIcons)
             if (m.icon != null && !ownCover) Ui.tileIcon(tile, m.icon);
             if (edition == null && Game.ownName(this, g, m.title)) {   // the cards are made again once, however many names came
                 workUi.removeCallbacks(namesRun);

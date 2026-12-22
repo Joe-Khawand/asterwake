@@ -768,6 +768,10 @@ final class Prefs {
     static boolean keepScreenPreparing(Context c) { return of(c).getBoolean("keep_screen_preparing", true); }
     static void keepScreenPreparing(Context c, boolean on) { of(c).edit().putBoolean("keep_screen_preparing", on).commit(); }
 
+    /** A picture or name a game's own files lack is asked for on the internet, by title ID (Settings › System, on by default; NetIcons) */
+    static boolean onlineDetails(Context c) { return of(c).getBoolean("online_details", true); }
+    static void onlineDetails(Context c, boolean on) { of(c).edit().putBoolean("online_details", on).commit(); }
+
     /** Game language (Game settings): a console language code (GameLanguage.CODES) passed as DM_LANG, null for the phone's language (the default) */
     static String gameLang(Context c, String titleId) { return of(c).getString(gameKey("lang", titleId), null); }
     static void gameLang(Context c, String titleId, String code) { put(c, gameKey("lang", titleId), code); }

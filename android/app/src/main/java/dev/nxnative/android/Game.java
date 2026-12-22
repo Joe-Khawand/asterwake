@@ -35,6 +35,9 @@ final class Game implements GameList.View {
 
     @Override public String titleId() { return titleId; }
 
+    /** True when the card has no real name: its title ID, or the SDK's default program name */
+    boolean unnamed() { return name.isEmpty() || name.equalsIgnoreCase(titleId) || name.equals("Application"); }
+
     /** The game's place in Home's order (GameOrder): its title ID and pack, never its position in the list */
     String orderId() { return GameOrder.id(titleId, packDir); }
     @Override public String gameDir() { return gameDir; }

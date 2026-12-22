@@ -216,7 +216,7 @@ public final class ThorLowerScreen extends Activity {
                 intent.getStringExtra("game"), pack != null ? pack : intent.getStringExtra("pack"));
         Bitmap cover = Covers.bitmap(this, g);
         if (cover != null) ui.post(() -> applyCover(session, cover));
-        else GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), g.titleId,
+        else GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), g.titleId, null,
                 meta -> applyCover(session, meta.icon));
     }
 

@@ -242,6 +242,8 @@
     <string name="settings_up_to_date_on_stable">你在 Stable 上已是最新版本 (v%1$s)。一個小修正 v%2$s 已在 Hotfix 頻道發布。</string>
     <string name="settings_music_or_a_video_keeps">音樂或影片會在遊戲旁繼續播放；來電仍會暫停遊戲聲音</string>
     <string name="settings_play_with_other_apps_sound">與其他應用程式的聲音同時播放</string>
+    <string name="settings_online_details">線上尋找缺少的名稱和圖片</string>
+    <string name="settings_online_details_note">用於自身檔案中沒有名稱或圖片的遊戲。僅向社群資料庫傳送遊戲的 Title ID，並儲存結果。</string>
     <string name="settings_project_page">GitHub 上的 Asterwake</string>
     <string name="settings_remove_leftovers_and_old_files">清除殘留和舊檔案；絕不會刪除存檔</string>
     <string name="settings_sample_games">示例遊戲</string>

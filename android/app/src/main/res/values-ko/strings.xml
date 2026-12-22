@@ -242,6 +242,8 @@
     <string name="settings_up_to_date_on_stable">Stable에서 최신 버전입니다 (v%1$s). 작은 수정 v%2$s이(가) Hotfix 채널에 나왔습니다.</string>
     <string name="settings_music_or_a_video_keeps">게임 중에도 음악이나 동영상이 계속 재생됩니다. 전화가 오면 게임 소리는 여전히 일시 중지됩니다</string>
     <string name="settings_play_with_other_apps_sound">다른 앱 소리와 함께 재생</string>
+    <string name="settings_online_details">없는 이름과 그림을 온라인에서 찾기</string>
+    <string name="settings_online_details_note">게임 파일에 이름이나 그림이 없을 때 사용합니다. 커뮤니티 데이터베이스에 게임의 타이틀 ID만 보내고 결과를 저장합니다.</string>
     <string name="settings_project_page">GitHub의 Asterwake</string>
     <string name="settings_remove_leftovers_and_old_files">남은 파일과 오래된 파일을 삭제해요. 세이브는 절대 삭제하지 않아요</string>
     <string name="settings_sample_games">샘플 게임</string>

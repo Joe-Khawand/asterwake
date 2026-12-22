@@ -243,6 +243,8 @@
     <string name="settings_up_to_date_on_stable">Stable kanalında güncelsin (v%1$s). Küçük bir düzeltme, v%2$s, Hotfix kanalında çıktı.</string>
     <string name="settings_music_or_a_video_keeps">Müzik veya video oyunla birlikte çalmaya devam eder; telefon araması oyunun sesini yine duraklatır</string>
     <string name="settings_play_with_other_apps_sound">Diğer uygulamaların sesiyle oyna</string>
+    <string name="settings_online_details">Eksik adları ve resimleri internette bul</string>
+    <string name="settings_online_details_note">Kendi dosyalarında bunlar olmayan oyunlar için. Topluluk veritabanlarına yalnızca oyunun kimliği gönderilir ve sonuç kaydedilir.</string>
     <string name="settings_project_page">GitHub\'da Asterwake</string>
     <string name="settings_remove_leftovers_and_old_files">Artıkları ve eski dosyaları kaldırır; kayıtlara asla dokunmaz</string>
     <string name="settings_sample_games">Örnek oyunlar</string>

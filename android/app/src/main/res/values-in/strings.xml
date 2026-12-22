@@ -242,6 +242,8 @@
     <string name="settings_up_to_date_on_stable">Anda sudah memakai versi Stabil terbaru (v%1$s). Perbaikan kecil v%2$s tersedia di saluran Hotfix.</string>
     <string name="settings_music_or_a_video_keeps">Musik atau video tetap diputar saat bermain. Panggilan telepon tetap menjeda suara game</string>
     <string name="settings_play_with_other_apps_sound">Mainkan dengan suara aplikasi lain</string>
+    <string name="settings_online_details">Cari nama dan gambar yang hilang secara online</string>
+    <string name="settings_online_details_note">Untuk game yang filenya tidak memilikinya. Hanya ID game yang dikirim ke basis data komunitas, lalu hasilnya disimpan.</string>
     <string name="settings_project_page">Asterwake di GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Hapus file sisa dan file lama tanpa menghapus data simpanan</string>
     <string name="settings_sample_games">Contoh game</string>

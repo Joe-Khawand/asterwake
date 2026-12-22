@@ -242,6 +242,8 @@
     <string name="settings_up_to_date_on_stable">安定版は最新です（v%1$s）。修正版チャンネルで小さな修正を含むv%2$sが公開されています。</string>
     <string name="settings_music_or_a_video_keeps">ゲーム中も音楽や動画の再生を続けます。着信時はゲームの音声が一時停止します</string>
     <string name="settings_play_with_other_apps_sound">他のアプリの音声と同時に再生</string>
+    <string name="settings_online_details">足りない名前と画像をオンラインで探す</string>
+    <string name="settings_online_details_note">ゲーム自身のファイルにない場合に使います。コミュニティのデータベースにゲームのタイトルIDだけを送信し、結果を保存します。</string>
     <string name="settings_project_page">GitHubでAsterwakeを開く</string>
     <string name="settings_remove_leftovers_and_old_files">残ったファイルや古いファイルを削除します。セーブは削除しません</string>
     <string name="settings_sample_games">サンプルゲーム</string>

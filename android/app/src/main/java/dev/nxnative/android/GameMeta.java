@@ -44,22 +44,25 @@ final class GameMeta {
      * As load; control names the control folder to read instead of the dump's own (another program's, such as a Switch 2 Edition's program 1), null for the
      * dump's. A folder dump is read from its control data, a .nup from its meta block
      */
-    static void loadControl(File dump, File control, Consumer<GameMeta> done) { loadControl(dump, control, null, done); }
+    static void loadControl(File dump, File control, Consumer<GameMeta> done) { loadControl(dump, control, null, null, done); }
 
     /**
-     * As loadControl; with a titleId, a game whose own data has no icon gets one from the internet (NetIcons, fetched once and kept): done then runs a second
-     * time, with that icon and the same version and publisher (or once, with only the icon, for a game without its own details)
+     * As loadControl; with a title ID in iconId or nameId, a game whose own data has no icon or no name gets that from the internet (NetIcons, fetched once and
+     * kept): done then runs a second time, with it and the rest unchanged (or once, for a game without its own details)
      */
-    static void loadControl(File dump, File control, String titleId, Consumer<GameMeta> done) {
+    static void loadControl(File dump, File control, String iconId, String nameId, Consumer<GameMeta> done) {
         boolean nup = Nup.isNup(dump) || Nup.picked(dump);
         boolean local = nup || control != null || dump.isDirectory();
-        if (!local && titleId == null) return;
+        if (!local && iconId == null && nameId == null) return;
         new Thread(() -> {
             GameMeta m = !local ? null : control == null ? read(dump) : readFolder(control);
             if (m != null) main.post(() -> done.accept(m));
-            if (titleId == null || (m != null && m.icon != null)) return;
-            Bitmap net = NetIcons.get(NxApp.app, titleId);
-            if (net != null) main.post(() -> done.accept(new GameMeta(net, m != null ? m.title : null, m != null ? m.version : null, m != null ? m.publisher : null)));
+            boolean online = Prefs.onlineDetails(NxApp.app) && (dump.exists() || Nup.picked(dump));   // a game on a card that is out may well have its own
+            String name = nameId == null || m != null && m.title != null ? null : NetIcons.name(NxApp.app, nameId, online);
+            Bitmap icon = iconId == null || m != null && m.icon != null ? null : NetIcons.get(NxApp.app, iconId, online);
+            if (name == null && icon == null) return;
+            main.post(() -> done.accept(new GameMeta(icon != null || m == null ? icon : m.icon, name != null || m == null ? name : m.title,
+                    m != null ? m.version : null, m != null ? m.publisher : null)));
         }, "nx-game-meta").start();
     }
 

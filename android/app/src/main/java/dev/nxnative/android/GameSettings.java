@@ -718,7 +718,7 @@ final class GameSettings {
         }
         outer.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 48)));
         boolean ownCover = Covers.show(tile, g);   // the player's own cover wins over the game's icon
-        GameMeta.loadControl(new File(g.gameDir), Edition.control(a, g), ownCover ? null : g.titleId, m -> {   // no icon of its own: one from the internet (NetIcons)
+        GameMeta.loadControl(new File(g.gameDir), Edition.control(a, g), ownCover ? null : g.titleId, null, m -> {   // no icon of its own: one from the internet (NetIcons)
             if (m.icon != null && !ownCover) Ui.tileIcon(tile, m.icon);
             String l = m.line();
             if (l != null) { meta.setText(format.isEmpty() ? l : format + " · " + l); meta.setVisibility(View.VISIBLE); }
