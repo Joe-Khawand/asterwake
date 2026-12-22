@@ -172,15 +172,14 @@ static uint32_t pt_pairs(ptpair **out) {
     return n;
 }
 // How far the pass is, beside the compute pass's record and in its form (ComputeProgress.java adds the two): a full store counts as done, with the rest as skipped
-static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped) {
+static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped) {   // (n 0: nothing to make, which is done too)
     const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100], rec[120];
     if (!base || snprintf(path, sizeof path, "%s.parts", base) >= (int)sizeof path) return;
-    if (!n) unlink(path);
-    else vka_cache_replace(path, rec, (size_t)snprintf(rec, sizeof rec, "1 %016x %u %u %u\n", n, done, n, skipped));
+    vka_cache_replace(path, rec, (size_t)snprintf(rec, sizeof rec, "1 %016x %u %u %u\n", n, done, n, skipped));
 }
 // 0 = all there is to make is made (or the store is full), 1 = the memory or map limit: go on in a new process, -3 = not saved
 __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(void *), void *arg) {
-    if (!parts_on()) { pt_progress(0, 0, 0); return 0; }
+    if (!parts_on()) return 0;
     vka_fp_host("vk-import");
     if (!vka_init()) return -1;
     pc_open();
