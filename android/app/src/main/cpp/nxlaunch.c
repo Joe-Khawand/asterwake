@@ -358,6 +358,10 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
         if (eq) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, eq + 1); }
         free(kv);
     }
+    // After all overrides, even when the launch group's environment listing is off.
+    const char *crumbs = getenv("DM_VK_CRUMBS"), *grid = getenv("DM_VK_GRID_TRACE");
+    if (crumbs || grid)
+        fprintf(stderr, "[nxlaunch] GPU diagnostics requested breadcrumbs=%d grid=%d\n", crumbs ? atoi(crumbs) : 0, grid ? atoi(grid) : 0);
     pthread_mutex_lock(&g_win_mu);
     g_win_ready = 1;
     if (g_window && nxhost_set_window) nxhost_set_window(g_window);

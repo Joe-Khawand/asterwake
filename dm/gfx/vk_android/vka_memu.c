@@ -43,6 +43,14 @@ static void memu_describe(vka_shader *s, vka_memu_sh *d, char *err, size_t errle
         d->nsb += d->L.task ? 4 : 3;   // (a task shader's also the occlusion test's buffer, VKA_MEMU_OCC_BINDING)
         if (d->nsb > V.props.limits.maxPerStageDescriptorStorageBuffers) { snprintf(err, errlen, "%u storage buffers with the arena, the records and the control words, the device's compute stage takes %u", d->nsb, V.props.limits.maxPerStageDescriptorStorageBuffers); d->state = -1; }
         if (d->L.threads > V.props.limits.maxComputeWorkGroupInvocations) { snprintf(err, errlen, "a workgroup of %u invocations", d->L.threads); d->state = -1; }
+        if (d->L.id_slot) {
+            uint32_t nv = V.props.limits.maxVertexOutputComponents, n = nv / 4;
+            uint32_t words = d->L.vw + 4u * (uint32_t)d->L.nploc + 1;
+            if (words > nv || d->L.id_slot > n || (n < 32 && (vka_memu_vs_locs(&d->L) >> n))) {
+                snprintf(err, errlen, "mesh outputs with PrimitiveId exceed the device limits");
+                d->state = -1;
+            }
+        }
         for (int o = 0; o < 2; o++) { memset(&d->ve[o], 0, sizeof d->ve[o]); d->ve[o].key = s->key ^ VKA_MEMU_KEY_VS ^ (o ? VKA_MEMU_KEY_SOA : 0); d->ve[o].stage = DMSH_VK_STAGE_VS; }
     } else d->state = -1;
     free(w);
@@ -119,6 +127,8 @@ vka_shader *vka_memu_vs_of(vka_shader *s, int soa) {
     vka_shader *v = malloc(sizeof *v);
     if (!v) { vk.vkDestroyShaderModule(V.dev, mod, NULL); return NULL; }
     derive_init(v, s, &d->ve[soa], mod, 2);
+    v->memu_locs = (uint32_t)vka_memu_vs_locs(&d->L);
+    v->memu_id = (uint8_t)d->L.id_slot;
     memset(v->fcomp, 0xf, sizeof v->fcomp);
     pthread_mutex_lock(&g_mu);
     if (d->vs[soa]) { vka_shader *h = d->vs[soa]; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); free(v); return h; }
@@ -135,8 +145,39 @@ vka_shader *vka_memu_by_key(uint64_t key) {
     return NULL;
 }
 
+// The pixel input set is shared by its attachment variants. Inspect only
+// shaders paired with these meshes. Decode without blocking unrelated draws.
+int vka_memu_fragment_slot(vka_shader *vs, vka_shader *fs) {
+    if (!vs || vs->memu != 2 || !vs->memu_id || !fs) return 0;
+    pthread_mutex_lock(&g_mu);
+    if (!fs->memu_known) {
+        pthread_mutex_unlock(&g_mu);
+        char err[128]; size_t nb = 0; uint64_t mask = 0; int pid = 0;
+        uint32_t *w = !fs->own_mod ? vka_shader_memu_words(fs, &nb, err, sizeof err) : NULL;
+        int ok = w && vka_memu_fs_inputs(w, nb / 4, &mask, &pid) && !(mask >> 32);
+        free(w);
+        pthread_mutex_lock(&g_mu);
+        if (!fs->memu_known) {
+            fs->memu_known = ok ? 1 : 2;
+            fs->memu_locs = (uint32_t)mask;
+            fs->memu_id = (uint8_t)pid;
+        }
+    }
+    uint32_t inputs = fs->memu_locs;
+    int ok = fs->memu_known == 1 && !(inputs & ~vs->memu_locs);
+    int slot = fs->memu_id ? vs->memu_id : 0;
+    pthread_mutex_unlock(&g_mu);
+    uint32_t n = V.props.limits.maxFragmentInputComponents / 4;
+    if ((uint32_t)slot > n || (n < 32 && (inputs >> n))) return -1;
+    // An owned module cannot be reconstructed from the library. The
+    // translated fragment keeps its Geometry capability after rewriting.
+    if (!ok || (slot && (fs->own_mod || !V.geom))) return -1;
+    return slot;
+}
+
 int vka_memu_vs_feeds(vka_shader *vs, vka_shader *fs) {
     if (!vs || vs->memu != 2 || !fs || !fs->e || fs->e->stage != DMSH_VK_STAGE_FS) return 1;
+    if (vs->memu_id) return vka_memu_fragment_slot(vs, fs) >= 0;
     uint64_t mk = vs->key ^ VKA_MEMU_KEY_VS; if (!vka_shader_lib_has(mk) && vka_shader_lib_has(mk ^ VKA_MEMU_KEY_SOA)) mk ^= VKA_MEMU_KEY_SOA;   // (either vertex order; the two forms write the same locations)
     vka_shader *ms = vka_shader_by_key(mk); vka_memu_sh *d = ms ? vka_memu_of(ms) : NULL;
     if (!d) return 1;
@@ -209,10 +250,11 @@ static void harvest(uint64_t done, uint32_t start, uint32_t maxw, int predict, c
         arena *a = &g_ar[i];
         if (!a->cp || a->used || a->seen || a->fence > done) continue;
         a->seen = 1;
-        uint64_t asked = a->cp[VKA_MEMU_CTL_ASKED]; int s = a->slot;
-        g_wg_mesh += a->cp[VKA_MEMU_CTL_MESH_WG]; g_wg_task += a->cp[VKA_MEMU_CTL_TASK_WG]; g_words += asked;   // (every word handed out is written: whole vertex slots, every index)
+        uint32_t batch = a->cp[VKA_MEMU_CTL_ASKED]; int s = a->slot;
+        uint64_t asked = vka_memu_size_request(batch, a->cp[VKA_MEMU_CTL_SINGLE], maxw);
+        g_wg_mesh += a->cp[VKA_MEMU_CTL_MESH_WG]; g_wg_task += a->cp[VKA_MEMU_CTL_TASK_WG]; g_words += batch;   // (every word handed out is written: whole vertex slots, every index)
         g_dem[s] = vka_memu_size_seen(g_dem[s], asked);
-        { int c = atomic_load_explicit(&g_bcap, memory_order_relaxed), used = a->bcap ? a->bcap : 128, n = VKA_ENV("DM_VK_MESH_EMU_RESET", 1) ? vka_memu_cap_after(c, asked, maxw, used) : c;   // (handed out across the submission: fewer draws a batch would not make it fit)
+        { int c = atomic_load_explicit(&g_bcap, memory_order_relaxed), used = a->bcap ? a->bcap : 128, n = VKA_ENV("DM_VK_MESH_EMU_RESET", 1) ? vka_memu_cap_after(c, batch, maxw, used) : c;   // (handed out across the submission: fewer draws a batch would not make it fit)
           if (n != c) { atomic_store(&g_bcap, n);
               VLOGQ(draw, "mesh draws through compute: a batch of at most %d draws asked for %.1f MiB, more than the arena's %u MiB (%s): batches take at most %d draws now, for the rest of the run (DM_VK_MESH_EMU_BATCH)",
                    used, asked / 262144.0, maxw >> 18, lim, n); } }
@@ -255,7 +297,7 @@ static int arena_ctl(arena *a) {
     VkMemoryAllocateInfo ci2 = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = t}; void *p = NULL;
     if (t == UINT32_MAX || vk.vkAllocateMemory(V.dev, &ci2, NULL, &a->cmem) || vk.vkBindBufferMemory(V.dev, a->ctl, a->cmem, 0) || vk.vkMapMemory(V.dev, a->cmem, 0, VK_WHOLE_SIZE, 0, &p)) {
         if (a->cmem) vk.vkFreeMemory(V.dev, a->cmem, NULL); vk.vkDestroyBuffer(V.dev, a->ctl, NULL); a->ctl = VK_NULL_HANDLE; a->cmem = VK_NULL_HANDLE; return 0; }
-    a->cp = p; a->cp[VKA_MEMU_CTL_COUNTER] = a->cp[VKA_MEMU_CTL_ASKED] = 0;
+    a->cp = p; a->cp[VKA_MEMU_CTL_COUNTER] = a->cp[VKA_MEMU_CTL_ASKED] = a->cp[VKA_MEMU_CTL_SINGLE] = 0;
     return 1;
 }
 static int arena_make(arena *a, uint32_t words) {   // an arena of its own with its control buffer (the bench below)
@@ -299,8 +341,7 @@ unsigned vka_memu_orders(vka_shader *s) {
     arena_limits(&start, &maxw);
     return (!vka_memu_soa_fits(&info.L, maxw, limit)) | (vka_memu_soa_fits(&info.L, start, limit) << 1);
 }
-int vka_memu_arena(VkCommandBuffer cb, VkBuffer *buf, VkBuffer *ctl, uint32_t *cap) {
-    int fresh = 0;
+int vka_memu_arena(vka_memu_plan *plan) {
     if (g_cur < 0) {
         uint64_t done = vka_done(), f = vka_frame(); int k = -1, predict = VKA_ENV("DM_VK_MESH_EMU_PREDICT", 1) != 0;
         static uint64_t lastf = UINT64_MAX; static int ord, loaded;
@@ -316,9 +357,23 @@ int vka_memu_arena(VkCommandBuffer cb, VkBuffer *buf, VkBuffer *ctl, uint32_t *c
         for (int i = 0; i < NARENA && k < 0; i++) if (g_ar[i].cp && !g_ar[i].used && g_ar[i].fence <= done) k = i;
         for (int i = 0; i < NARENA && k < 0; i++) if (!g_ar[i].cp) k = i;
         if (k < 0) { VRED_ONCE("mesh draws through compute: more than %d submissions in flight with them; the draws of this one are skipped", NARENA); return 0; }
-        arena *a = &g_ar[k];
         if (!predict) { want = g_big.words > start ? g_big.words : start; if (g_grow > want) want = g_grow; }
         if (g_big.words < want) { uint32_t q = g_big.words + g_big.words / 4; if (q > want) want = q < maxw ? q : maxw; }
+        *plan = (vka_memu_plan){slot, k, predict, want, maxw, f};
+        return 2;
+    }
+    return 1;
+}
+int vka_memu_take(const vka_memu_plan *plan, uint64_t need, VkCommandBuffer cb, VkBuffer *buf, VkBuffer *ctl, uint32_t *cap) {
+    int fresh = 0;
+    if (g_cur < 0) {
+        int k = plan->k, slot = plan->slot;
+        uint64_t f = plan->frame;
+        arena *a = &g_ar[k];
+        uint32_t want = plan->want;
+        uint32_t sized = vka_memu_size_first(need, g_big.words, want, plan->maxw, plan->predict);
+        // If the larger allocation fails, still try the original plan for the other draws.
+        if (sized > want) big_grow(sized);
         if (g_big.words < want && !big_grow(want) && !g_big.buf) {   // (no larger one: the one there draws, and only what overflows it is lost and counted)
             VRED_ONCE("mesh draws through compute: no arena of %.0f MiB; the mesh draws are skipped", want / 262144.0); return 0; }
         if (!arena_ctl(a)) { VRED_ONCE("mesh draws through compute: no control buffer; the mesh draws are skipped"); return 0; }

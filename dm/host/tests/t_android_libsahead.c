@@ -51,6 +51,26 @@ static void test_most_frequent_fallback(void) {
     free(s.pre_by_vs.e); free(s.fs_by_fs.e); free(s.known.k);
 }
 
+static void test_raster_flags(void) {
+    vka_gkey k = full_key(1, RGBA8), m;
+    vkla_pre p; vkla_fs f;
+    // Shipped keys store depth clamp alone at byte 44.
+    CHECK(k.raster_flags == 1 && !k.provoking_last, "legacy depth clamp selects the first vertex");
+    vkla_fs_of(&k, &f);
+    for (int depth = 1; depth >= 0; depth--) {
+        k.depth_clamp = depth;
+        for (int last = 0; last <= 1; last++) {
+            unsigned flags = depth + 2 * last;
+            k.provoking_last = last;
+            CHECK(k.raster_flags == flags && ((const unsigned char *)&k)[44] == flags, "stored raster byte %u", flags);
+            vkla_pre_of(&k, &p);
+            CHECK(p.raster_flags == flags, "pre-raster flags %u", flags);
+            vkla_merge(&p, &f, 1, &m);
+            CHECK(m.raster_flags == flags && m.depth_clamp == depth && m.provoking_last == last, "merged raster flags %u", flags);
+        }
+    }
+}
+
 static void test_merge_keeps_only_the_parts(void) {
     vka_gkey k = full_key(1, RGBA8), m, want; vkla_pre p; vkla_fs f;
     vkla_pre_of(&k, &p); vkla_fs_of(&k, &f); vkla_merge(&p, &f, 1, &m);
@@ -222,6 +242,7 @@ static void test_predicted_compute(void) {
 int main(void) {
     test_last_seen_donor();
     test_most_frequent_fallback();
+    test_raster_flags();
     test_merge_keeps_only_the_parts();
     test_tally_cap();
     test_known_programs();

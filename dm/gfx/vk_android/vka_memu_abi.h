@@ -53,6 +53,7 @@
 #define VKA_MEMU_CTL_ASKED 1      // the most the counter would have reached in this submission (the room asked for: its largest batch's)
 #define VKA_MEMU_CTL_MESH_WG 2    // mesh workgroups that ran in this submission (each draw's first workgroup adds the draw's; the statistics)
 #define VKA_MEMU_CTL_TASK_WG 3    // task workgroups that ran
+#define VKA_MEMU_CTL_SINGLE 4     // largest single draw cut to the arena size, in words before the cut (saturating)
 
 // Set 0 bindings of the converted modules and of the generated vertex shaders: past every stage range the library uses (compute takes range 0, task 1, mesh 0)
 #define VKA_MEMU_CTL_BINDING 381  // the converted modules only: the arena's control words (the workgroup counts)

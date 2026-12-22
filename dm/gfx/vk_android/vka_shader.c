@@ -31,7 +31,7 @@ static int g_lib_empty; static dmsh_vk_header g_lib_empty_h;   // no library in 
 static const char *layer_root(void); static void layer_map(const char *root);
 static void layer_drop(void *obj) { vka_shlib_close(obj); free(obj); }
 static vka_lylife g_ly = VKA_LYLIFE_INIT(layer_drop);   // the run-time layer's mappings (vka_layerreq.h): the current one, and replaced ones while a lookup still holds them
-static _Atomic unsigned g_layer_gen; static time_t g_layer_mt, g_layer_polled; static off_t g_layer_sz; static unsigned g_layer_n;
+static _Atomic unsigned g_layer_gen; static time_t g_layer_polled; static unsigned g_layer_n;
 static char g_lib_path[1024];                       // the library loaded (vka_shader_lib_path)
 static int g_kept;                                  // the library is one a chain move kept (sampled-keep.json beside it, lib_load; VKA_KEPT_*): the layer verifies the shaders played (vka_prog_shaders)
 static _Atomic int g_check_due;                     // DM_VK_SHLIB_CHECK: the check is to run (lib_ready)
@@ -704,15 +704,21 @@ vka_shader *vka_shader_remap(vka_shader *s, uint64_t map) {
     VkShaderModule mod = VK_NULL_HANDLE;
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o}; VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod);
              if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
-    free(o);
     if (mod && (v = calloc(1, sizeof *v))) {
         vka_shader_own_init(v, s, mod);
+        if (V.memu) {
+            uint64_t mask = 0; int pid = 0;
+            v->memu_known = vka_memu_fs_inputs(o, on, &mask, &pid) && !(mask >> 32) ? 1 : 2;
+            v->memu_locs = (uint32_t)mask;
+            v->memu_id = (uint8_t)pid;
+        }
         v->key = s->key ^ 0x52454d41505f5053ull ^ map * 0x9E3779B97F4A7C15ull;   // ("REMAP_PS"): no library key
         VLOGQ(shader, "pixel shader %016llx for another mesh module: inputs at locations %#x moved, at %#x made (0, 0, 0, 1) (map %016llx)", (unsigned long long)s->key, mv, cs, (unsigned long long)map);
     } else {
         if (mod) vk.vkDestroyShaderModule(V.dev, mod, NULL);
         VRED("pixel shader %016llx: its inputs not moved for another mesh module (map %016llx): %s", (unsigned long long)s->key, (unsigned long long)map, err[0] ? err : ncache >= 32 ? "too many such shaders" : "nothing to move");
     }
+    free(o);
     if (ncache < 32) { cache[ncache].s = s; cache[ncache].map = map; cache[ncache++].v = v; }
     pthread_mutex_unlock(&mu);
     return v;
@@ -934,7 +940,7 @@ struct vka_texmod { struct vka_texmod *next; vka_texmod_key k; vka_mh h; };
 static struct vka_texmod *tex_find(struct vka_texmod *l, const vka_texmod_key *k) { for (; l; l = l->next) if (!memcmp(&l->k, k, sizeof *k)) break; return l; }
 static vka_texmod_key tex_key(const vka_texmod_key *key) {   // (every byte set: the keys are compared whole)
     vka_texmod_key k; memset(&k, 0, sizeof k); k.variant = key->variant; k.vin_u = key->vin_u; k.vin_s = key->vin_s; k.fout_u = key->fout_u; k.fout_s = key->fout_s;
-    k.frz = key->frz; k.tex_u = key->tex_u; k.tex_s = key->tex_s;
+    k.frz = key->frz; k.tex_u = key->tex_u; k.tex_s = key->tex_s; k.id_slot = key->id_slot;
     return k;
 }
 int vka_shader_tex_range(const vka_shader *s) {
@@ -957,12 +963,19 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
     if (w && (k.vin_u | k.vin_s)) { o = vka_spv_vin_retype(w, nb / 4, k.vin_u, k.vin_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
     if (w && (k.fout_u | k.fout_s)) { o = vka_spv_fout_retype(w, nb / 4, k.fout_u, k.fout_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
     if (w && k.frz >= 0) { o = vka_spv_spec_freeze(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)k.frz, &on); if (o) { free(w); w = o; nb = on * 4; } }
-    o = w ? vka_spv_img_retype(w, nb / 4, (uint32_t)vka_shader_tex_range(s) * DMSH_VK_STAGE_BINDINGS, k.tex_u, k.tex_s, &on, err, sizeof err) : NULL;
+    if (w && k.id_slot && !vka_memu_fs_id(w, nb / 4, k.id_slot)) {
+        snprintf(err, sizeof err, "unexpected PrimitiveId input");
+        free(w); w = NULL;
+    }
+    if (w && k.id_slot && !(k.tex_u | k.tex_s)) { o = w; on = nb / 4; w = NULL; }
+    else o = w ? vka_spv_img_retype(w, nb / 4, (uint32_t)vka_shader_tex_range(s) * DMSH_VK_STAGE_BINDINGS, k.tex_u, k.tex_s, &on, err, sizeof err) : NULL;
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
     free(w); free(o);
-    if (!again || !mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) {
-        if (mod) VLOGQ(shader, "%s shader %016llx: textures at bindings %#llx (uint) / %#llx (int) of its range retyped for the integer texture views bound there (variant %d; their bits read as they are)",
+    if (!mod || (!again && !k.id_slot)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) {
+        if (k.id_slot) {
+            VRED("pixel shader %016llx: mesh PrimitiveId at location %u unavailable: %s", (unsigned long long)s->key, k.id_slot - 1u, err);
+        } else if (mod) VLOGQ(shader, "%s shader %016llx: textures at bindings %#llx (uint) / %#llx (int) of its range retyped for the integer texture views bound there (variant %d; their bits read as they are)",
                       stage_name(s->e->stage), (unsigned long long)s->key, (unsigned long long)k.tex_u, (unsigned long long)k.tex_s, k.variant);
         else VRED("%s shader %016llx: textures at bindings %#llx (uint) / %#llx (int) not retyped for their integer texture views: %s; read through float views of the same size, which convert them",
                   stage_name(s->e->stage), (unsigned long long)s->key, (unsigned long long)k.tex_u, (unsigned long long)k.tex_s, err); } }
@@ -1534,30 +1547,56 @@ static void missing_stale(void) {
     for (size_t i = 0; i < g_prcap; i++) if (g_pr[i].serial && g_pr[i].serial != ~0ull && (g_pr[i].ps.bad & VKA_BAD_MISSING)) { g_pr[i].serial = ~0ull; memset(&g_pr[i].ps, 0, sizeof g_pr[i].ps); }
     atomic_fetch_add(&g_layer_gen, 1);
 }
+// The packer publishes by rename. Even the same number of bytes in the same second may contain different keys.
+// Remember the last attempt. A transient error retries after 1, 2, ... 64 polls. A replacement never waits.
+static struct stat g_layer_seen;
+static unsigned g_layer_wait, g_layer_skip;
+static int layer_same(const struct stat *a, const struct stat *b) {
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino && a->st_size == b->st_size && a->st_mtime == b->st_mtime;
+}
 // A layer file that changed, mapped as a new layer; the programs whose draws were skipped for a missing shader are resolved again. g_mu held (or lib_load's first call).
 // A layer built for other translator answers than the main library's (its subgroup size: sg_plan ran for the main one's), or for storage buffers this device cannot bind, is refused
 static void layer_map(const char *root) {
     if (!root || g_lib_state <= 0) return;
     char path[1200]; struct stat sb;
     snprintf(path, sizeof path, "%s/lib/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, root, DMSH_VK_CHAIN);
-    if (stat(path, &sb) || (sb.st_mtime == g_layer_mt && sb.st_size == g_layer_sz)) return;
-    g_layer_mt = sb.st_mtime; g_layer_sz = sb.st_size;
+    if (stat(path, &sb)) return;
+    if (layer_same(&sb, &g_layer_seen)) {
+        if (!g_layer_wait) return;
+        if (g_layer_skip) { g_layer_skip--; return; }
+    } else {
+        g_layer_seen = sb;
+        g_layer_wait = g_layer_skip = 0;
+    }
     vka_shlib *n = calloc(1, sizeof *n); char err[256];
-    if (n && vka_shlib_open(n, path, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, err, sizeof err)) {
+    int status = n ? vka_shlib_open_file(n, path, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, err, sizeof err, &g_layer_seen) : 0;
+    if (status == 1) {
         unsigned lsg = n->h->subgroup_size ? n->h->subgroup_size : 32, msg = g_lib.h->subgroup_size ? g_lib.h->subgroup_size : 32, lsa = n->h->ssbo_align;
         if (lsg != msg || (lsa && (lsa % V.sb_align))) {
             VRED("shader layer %s not used: built for %u-lane subgroups and storage buffers at %u, the shader library for %u-lane subgroups, the device's storage buffers at %llu",
                  path, lsg, lsa ? lsa : 1, msg, (unsigned long long)V.sb_align);
-            vka_shlib_close(n); free(n); return;
+            vka_shlib_close(n); free(n); g_layer_wait = 0; return;
         }
         unsigned cnt = n->h->entry_count;
-        if (!vka_ly_set(&g_ly, n)) { VRED("shader layer %s not used: out of memory", path); vka_shlib_close(n); free(n); return; }
-        g_layer_n = cnt;
-        missing_stale();
-        pthread_mutex_lock(&g_ly.mu); unsigned live = g_ly.live; unsigned long long dropped = g_ly.dropped; pthread_mutex_unlock(&g_ly.mu);
-        VLOGQ(shader, "shader layer %s: %u shaders (the draws and dispatches that lacked a shader are resolved again; %u layer mapping%s, %llu replaced ones unmapped)", path, g_layer_n,
-             live, live == 1 ? "" : "s", dropped);
-    } else { VRED("shader layer %s not used: %s", path, n ? err : "out of memory"); free(n); }
+        if (!vka_ly_set(&g_ly, n)) {
+            vka_shlib_close(n); free(n); n = NULL;
+        } else {
+            g_layer_wait = 0;
+            g_layer_n = cnt;
+            missing_stale();
+            pthread_mutex_lock(&g_ly.mu); unsigned live = g_ly.live; unsigned long long dropped = g_ly.dropped; pthread_mutex_unlock(&g_ly.mu);
+            VLOGQ(shader, "shader layer %s: %u shaders (the draws and dispatches that lacked a shader are resolved again; %u layer mapping%s, %llu replaced ones unmapped)", path, g_layer_n,
+                 live, live == 1 ? "" : "s", dropped);
+            return;
+        }
+    } else if (status < 0) {
+        VRED("shader layer %s not used: %s", path, err);
+        free(n); g_layer_wait = 0; return;
+    }
+    if (!g_layer_wait) VRED("shader layer %s not used: %s", path, n ? err : "out of memory");
+    free(n);
+    if (g_layer_wait < 64) g_layer_wait = g_layer_wait ? 2 * g_layer_wait : 1;
+    g_layer_skip = g_layer_wait - 1;
 }
 // Requests the queue refused or the writer could not write are asked for again (see g_req). g_mu held
 static void req_retry(time_t now) {
@@ -1667,7 +1706,7 @@ uint32_t *vka_shader_memu_words(vka_shader *s, size_t *nb, char *err, size_t err
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
     uint32_t *w = m ? lib_words(s->lib, s->e, m, nb, err, errn) : NULL;
     if (!m) snprintf(err, errn, "no base module");
-    if (w && (s->e->flags & DMSH_VK_F_SUBGROUP)) sub_words(s->key, DMSH_VK_STAGE_CS, s->e->stage, &w, nb);
+    if (w && s->e->stage != DMSH_VK_STAGE_FS && (s->e->flags & DMSH_VK_F_SUBGROUP)) sub_words(s->key, DMSH_VK_STAGE_CS, s->e->stage, &w, nb);
     return w;
 }
 #endif

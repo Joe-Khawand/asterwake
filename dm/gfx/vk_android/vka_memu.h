@@ -42,8 +42,13 @@ struct vka_shader *vka_memu_by_key(uint64_t key);                // a compute fo
 // 0 when the generated vertex shader vs (vka_memu_vs_of) leaves an input of pixel shader fs unwritten, a pipeline Vulkan does not allow (VUID-RuntimeSpirv-OpEntryPoint-08743;
 // Qualcomm's driver answers VK_ERROR_UNKNOWN): no mesh draw pairs them, so a prewarm record of the pair is stale (vka_pso.c). 1 otherwise, or when it cannot tell
 int vka_memu_vs_feeds(struct vka_shader *vs, struct vka_shader *fs);
+// A generated vertex shader with a PrimitiveId slot. Return its slot if read, 0 for an ordinary input set, -1 for an incompatible pair.
+int vka_memu_fragment_slot(struct vka_shader *vs, struct vka_shader *fs);
 // The arena of the submission being recorded (acquired at its first emulated draw: its control words cleared in cb), the records of a batch, the helper passes
-int vka_memu_arena(VkCommandBuffer cb, VkBuffer *buf, VkBuffer *ctl, uint32_t *cap_words);   // 0 = none (logged), 2 = taken now (its control words cleared), 1 = the submission's
+// Plan while collecting the batch so the last fence's feedback still limits this batch. Take before its first arena binding.
+typedef struct { int slot, k, predict; uint32_t want, maxw; uint64_t frame; } vka_memu_plan;
+int vka_memu_arena(vka_memu_plan *plan);   // 0 = none, 2 = first batch, 1 = reuse
+int vka_memu_take(const vka_memu_plan *plan, uint64_t need, VkCommandBuffer cb, VkBuffer *buf, VkBuffer *ctl, uint32_t *cap_words);   // 0 = none (logged), 2 = taken now (its control words cleared), 1 = the submission's
 int vka_memu_batch_cap(void);                                    // the most mesh draws a batch takes now (vka_exec.c memu_walk; 128 unless a batch outgrew the arena's limit)
 const volatile uint32_t *vka_memu_prof_word(VkDeviceSize *off);   // DM_VK_GPUPROF: a control buffer word for a record's count (vka_memu.c), NULL none
 void vka_memu_retire(uint64_t fence);                            // the arena used since the last call belongs to the submission of fence

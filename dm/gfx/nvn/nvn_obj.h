@@ -15,9 +15,18 @@
 typedef struct { uint32_t flags; } dev_builder_t;                       FITS(dev_builder_t, NVNdeviceBuilder);
 typedef struct { uint32_t magic, flags, origin, depth_mode; void *dbg_cb, *dbg_data; } dev_t_;  FITS(dev_t_, NVNdevice);
 
-typedef struct { NVNdevice *dev; uint32_t flags; uint64_t cmd_sz, comp_sz, ctl_sz, flush; void *mem; uint64_t mem_sz; } queue_builder_t;
+typedef struct {
+    NVNdevice *dev;
+    uint32_t flags, flush, cmd_sz, comp_sz, ctl_sz, rt_sz;
+    NVNboolean rt_set, cmd_set, comp_set, ctl_set, flush_set;
+    void *mem;
+    uint32_t mem_sz;
+    int priority;
+    NVNqueue *primary;
+} queue_builder_t;
 FITS(queue_builder_t, NVNqueueBuilder);
-typedef struct { uint32_t magic; NVNdevice *dev; uint64_t submits; int origin_ll; uint64_t serial; uint64_t last_fence; } queue_t;   // last_fence: its last submission's (nvnQueueFenceSync)  FITS(queue_t, NVNqueue);
+typedef struct { uint32_t magic; NVNdevice *dev; uint64_t submits; int origin_ll; uint64_t serial; uint64_t last_fence, rt_used; } queue_t;   // last_fence: its last submission's (nvnQueueFenceSync)
+FITS(queue_t, NVNqueue);
 
 typedef struct { NVNdevice *dev; void *mem; uint64_t size; uint32_t flags; } pool_builder_t;  FITS(pool_builder_t, NVNmemoryPoolBuilder);
 // A virtual pool (flags 0x200) keeps its sparse state in vp (hle_nvn.c struct vpool, NULL for an aliased one); vmode: 0 not mapped yet, 1 aliased onto one physical pool, 2 sparse
@@ -30,17 +39,35 @@ typedef struct {
     NVNdevice *dev; nvn_texdesc d; pool_t *pool; int64_t off;
     uint8_t has_layout, layout[8];
     const void *pkg_data;                // TextureBuilderSetPackagedTextureData: copied into the storage at TextureInitialize (13 Sentinels)
-    uint8_t set_swz : 1, stencil : 1; uint16_t swz;   // TextureBuilderSetSwizzle: r | g << 3 | b << 6 | a << 9 (NVN and Metal channel enums have the same values: 0 zero 1 one 2 R 3 G 4 B 5 A);
+    uint8_t set_swz : 1, stencil : 1;
+#ifdef __ANDROID__
+    uint8_t storage_extended : 1;   // Device flag 0x10000. Shares the byte with set_swz and stencil.
+#endif
+    uint16_t swz;   // TextureBuilderSetSwizzle: r | g << 3 | b << 6 | a << 9 (NVN and Metal channel enums have the same values: 0 zero 1 one 2 R 3 G 4 B 5 A);
                                          // stencil: TextureBuilderSetDepthStencilMode STENCIL (the texture reads the stencil of its depth-stencil storage, as a stencil-mode view does)
+#ifdef __ANDROID__
+    uint32_t gl_name;   // opaque name in the last four bytes of the builder
+#endif
 } tex_builder_t;                                                                             FITS(tex_builder_t, NVNtextureBuilder);
 // Field order packed to 0x80: newer SDKs (SMBW, NVN 55) allocate NVNtexture as 0x80 bytes (allocated from main 0x978c3c, initialized at 0x978cd4);
 // the former 0x88 wrote past the object's end and corrupted the adjacent heap block's free list. has_layout sits in the alignment gap after d, layout and serial fill up to 0x80.
 typedef struct {
     // set_swz / stencil / swz (as in tex_builder_t) take the alignment gap after d; the size is still 0x80
-    uint32_t magic; nvn_texdesc d; uint8_t has_layout, set_swz : 1, stencil : 1; uint16_t swz; nvn_texlayout L; uint8_t *mem; pool_t *pool; int64_t off; uint8_t layout[8];
+    uint32_t magic; nvn_texdesc d; uint8_t has_layout, set_swz : 1, stencil : 1;
+#ifdef __ANDROID__
+    uint8_t storage_extended : 1;   // Device flag 0x10000. Shares the byte with set_swz and stencil.
+#endif
+    uint16_t swz; nvn_texlayout L; uint8_t *mem; pool_t *pool; int64_t off; uint8_t layout[8];
     uint64_t serial;                     // Initialization serial: the replay layer uses it to find the MTLTexture in the host table (the game may copy the object by value, so object pointers cannot be stored)
 } tex_t;                                                                                     FITS(tex_t, NVNtexture);
 _Static_assert(sizeof(tex_t) <= 0x80, "tex_t exceeds the newer SDKs' NVNtexture (0x80)");
+// Linear layout reserves one pitch per pixel row, even for compressed blocks.
+// Keep the original descriptor intact for GetStride.
+static inline uint32_t nvn_linear_pitch(const tex_t *t) {
+    if (t->d.stride) return t->d.stride;
+    uint32_t h = t->d.target == NVN_TEXTURE_TARGET_1D || t->d.target == NVN_TEXTURE_TARGET_1D_ARRAY ? 1 : t->d.height;
+    return h ? (uint32_t)(t->L.layer_size / h) : 0;
+}
 // The newer SDK's (NVN 55, SMBW) NVNtextureView is only 16 bytes: the game keeps it in a 16-byte stack slot (main +0x5796c), and the former 28-byte record wrote out of bounds over the saved fp / lr,
 //   so the function returned to 0x100000000 and crashed. Packed into 16 bytes: levels / layers / format / target + swizzle and depth-stencil mode (the last two only recorded for now)
 typedef struct { uint8_t set_levels : 1, set_layers : 1, set_format : 1, set_target : 1, set_swizzle : 1, set_dsmode : 1, dsmode : 2;
@@ -48,9 +75,15 @@ typedef struct { uint8_t set_levels : 1, set_layers : 1, set_format : 1, set_tar
 FITS(view_t, NVNtextureView);
 _Static_assert(sizeof(view_t) <= 16, "view_t exceeds the newer SDKs' NVNtextureView (16 bytes)");
 
-// Sampler parameters (one copy shared by builder and object)
-typedef struct { uint8_t minf, magf, ws, wt, wr, cmp_mode, cmp_func, reduction; float lod_min, lod_max, lod_bias, aniso, border[4]; } samp_par;   // Enum values are all < 256; reduction takes the padding byte
-typedef struct { NVNdevice *dev; samp_par p; } samp_builder_t;                                FITS(samp_builder_t, NVNsamplerBuilder);
+// Preserve all four border words in the guest object. Only the backend record
+// uses numeric floats. The tag shares the reduction byte (modes 0..2).
+enum { BORDER_FLOAT, BORDER_INT, BORDER_UINT };
+typedef struct {
+    uint8_t minf, magf, ws, wt, wr, cmp_mode, cmp_func, reduction : 6, border_type : 2;
+    float lod_min, lod_max, lod_bias, aniso;
+    union { float border[4]; int32_t border_i[4]; uint32_t border_ui[4]; };
+} samp_par;
+typedef struct { NVNdevice *dev; samp_par p; float lod_snap; } samp_builder_t;                 FITS(samp_builder_t, NVNsamplerBuilder);
 // All of the state lies from byte 8 on, and nvnSamplerInitialize writes every byte of the record (docs/reference/nvn-objects.md): games hash a sampler from byte 8 to tell samplers apart. Super Mario Odyssey's sampler cache
 // (main+0x980e20) keys its entries by a CRC-16 of bytes 8-0x5f alone and reuses the ID of the entry whose CRC matches, so filter and wrap modes at bytes 4-7 made samplers that differ only in them one sampler
 typedef struct { uint32_t magic, zero; samp_par p; } samp_t;                                  FITS(samp_t, NVNsampler);
@@ -82,18 +115,24 @@ typedef struct {
     NVNdevice *dev;
     uint64_t used;                       // Bytes written since the game last added command memory, across recordings and host segments, including segment-switch JUMPs (returned by GetCommandMemoryUsed)
     int32_t tex_base, samp_base;         // Host-table bases of the texture / sampler pool this command buffer last bound (hle_nvn.c dpool_add; 0 = the first pool of its kind)
-    size_t ctl_size;                     // Bytes in the last control memory block supplied by the game (the host records no control commands)
+    size_t ctl_size;                     // Bytes in the last control memory block supplied by the game
     int64_t copy_row, copy_img;          // The last SetCopyRowStride / SetCopyImageStride recorded into this command buffer (copy_keep: the layout of the bytes it keeps)
+#ifdef __ANDROID__
+    float line_width;                    // Last width in this recording, zero when inherited from a prior list or call
+    uint8_t *ctl_base;
+    size_t ctl_used;                     // Retained across recordings until AddControlMemory
+    uint8_t cmd_disabled, ctl_disabled, ctl_link;
+#endif
 } cmd_t;                                                                                   FITS(cmd_t, NVNcommandBuffer);
 
 // ---------- State objects (defaults follow the NVN / GL defaults) ----------
 typedef struct { uint32_t blend_en : 8, logic_op : 4, alpha_func : 4; } color_st;            FITS(color_st, NVNcolorState);
 typedef struct { uint32_t mask; } chmask_st;            /* 4 bits per target: r=1 g=2 b=4 a=8, bit set = write */ FITS(chmask_st, NVNchannelMaskState);
-// adv: NVN advanced blend mode (0 = none); adv_npm: the source is not premultiplied (SetAdvancedPremultipliedSrc(false)); adv_ovl: overlap mode (0 = uncorrelated, the default)
-typedef struct { uint64_t target : 3, src_rgb : 7, dst_rgb : 7, src_a : 7, dst_a : 7, eq_rgb : 3, eq_a : 3, adv : 6, adv_npm : 1, adv_ovl : 2; } blend_st;
+// adv: NVN advanced blend mode (0 = none); adv_npm: the source is not premultiplied (SetAdvancedPremultipliedSrc(false)); adv_ovl: overlap mode (0 = uncorrelated, the default). Zero in adv_unnormalized preserves the normalized default
+typedef struct { uint64_t target : 3, src_rgb : 7, dst_rgb : 7, src_a : 7, dst_a : 7, eq_rgb : 3, eq_a : 3, adv : 6, adv_npm : 1, adv_ovl : 2, adv_unnormalized : 1; } blend_st;
 FITS(blend_st, NVNblendState);
 typedef struct { uint8_t enable, samples, a2c, a2c_dither, raster_samples, cov_mod, cov2color_en, cov2color_out, sl_en, sl_grid; } ms_st;
-FITS(ms_st, NVNmultisampleState);
+_Static_assert(sizeof(ms_st) == 10, "multisample replay bytes");
 typedef struct { uint32_t cull : 2, front : 1, mode : 2, offset_en : 3; } poly_st;           FITS(poly_st, NVNpolygonState);
 typedef struct {
     uint64_t dt : 1, dw : 1, df : 4, st : 1, sf_f : 4, sf_b : 4,
@@ -116,11 +155,29 @@ enum {
     OP_DLSS,   // NVN2's DLSS evaluation (p_dlss; hle_nvn.c "NVN2's DLSS")
     OP_DEPTH_BOUNDS,   // SetDepthBounds (p_depth_bounds; nvn_dbnd.h)
     OP_PATCH_SIZE,     // SetPatchSize: input control points per patch
+    OP_BIND_RANGES,   // Caller-owned uniform or storage descriptors read at replay
+    OP_MESSAGE_RESET,  // NVN2 GPU write of the message buffer header
+    OP_BIND_MESSAGE,  // per-stage GPU message buffer
+    OP_BIND_ACCEL,  // acceleration structure addresses, by stage
+    OP_CLEAR_COLOR_I, OP_CLEAR_COLOR_UI,  // Android integer words, same size as a float clear
+    OP_RESOLVE_DEPTH, // make the bound depth surface readable
     OP_COUNT_
 };
 // Payload (immediately follows op_hdr)
+typedef struct { uint64_t target; uint32_t bytes, deferred; } p_msg_reset;
+int nvn_resolve_message_reset(p_msg_reset *p);
+typedef struct { p_msg_reset dst; uint32_t stage, value; } p_msg_bind;
+int nvn_resolve_message_bind(p_msg_bind *p);
+typedef struct {
+    uint8_t stage, first, n, reserved[5];
+    uint64_t src;
+    uint64_t addr[32];
+} p_accel_bind;
 typedef struct { int32_t n; const tex_t *color[8]; view_t cview[8]; uint8_t has_cview[8]; const tex_t *depth; view_t dview; uint8_t has_dview; } p_set_rt;
 typedef struct { int32_t index, mask; float rgba[4]; } p_clear_color;
+// The typed clears keep the four 32-bit words in rgba. Copy them as bytes until the view is known.
+// Older Android recordings may append exact words after the ordinary float clear.
+typedef struct { p_clear_color base; uint32_t words[4]; } p_clear_color_exact;
 typedef struct { uint64_t h; NVNdrawTextureRegion d, s; } p_draw_tex;   // nvnCommandBufferDrawTexture: texture handle, destination (pixels) and source (texels) regions
 typedef struct { int32_t mode, pad; uint64_t addr; } p_render_cond;   // mode 0 / 1: SetRenderEnableConditional (render if the 64-bit counters at addr and addr + 16 are equal / not equal), 2 / 3: SetRenderEnable(true / false)
 typedef struct { volatile uint32_t *val; uint32_t mode, value; } p_wait_event;   // nvnCommandBufferWaitEvent: the event's word, NVNeventWaitMode (0 EQUAL, 1 GEQUAL_WRAP), the value
@@ -140,10 +197,11 @@ typedef struct { int32_t on; float lo, hi; } p_depth_bounds;   // SetDepthBounds
 typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
 typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;
-// kind: 0 blend 1 color 2 chmask 3 ms 4 poly 5 ds. Recorded with the state object's own bytes only (hle_nvn.c bind_state): 16 bytes with the header for color, channel mask and polygon state,
+// kind: 0 blend 1 color 2 chmask 3 ms 4 poly 5 ds 6 line width 7 provoking vertex 8 exclusive scissor 9 sample mask (Android). Recorded with the state object's own bytes only (hle_nvn.c bind_state): 16 bytes with the header for color, channel mask and polygon state,
 // 24 for blend, multisample and depth-stencil, instead of 40 for all. Readers take that kind's size from bytes. Games size display-list heaps by GetCommandMemoryUsed: Super Mario Odyssey's
 // "DisplayList" GPU heap (62 MB, a bump allocator, main+0x5e8280) filled while a kingdom loaded with 40-byte state binds (39% of its bytes), and every display list after that got no memory
 typedef struct { int32_t kind; uint8_t bytes[0x18]; } p_bind_state;
+typedef struct { uint32_t slot, x, y; } p_exclusive;   // slot 0..15 has packed [lo,hi) endpoints, slot 16 sets the enable in x
 typedef struct { int32_t first, n; uint32_t st[32]; } p_bind_vattr;   // NVN2 (Ampere) has 32 vertex attributes, the X1 16; the record holds n of them (RECN)
 typedef struct { int32_t first, n; vs_st st[16]; } p_bind_vstream;
 typedef struct { int32_t first, n; NVNbufferRange r[16]; } p_bind_vbuf;
@@ -163,6 +221,13 @@ static inline const p_bind_buf *bind_buf_rec(uint32_t op, const void *a, p_bind_
     const p_bind_ubo_small *b = a;
     *t = (p_bind_buf){b->stage, b->index, b->addr, b->size}; return t;
 }
+typedef struct {
+    uint32_t stage;
+    uint16_t first;
+    uint8_t n, storage;
+    uint64_t src;                 // live guest address, zero in a portable capture
+    NVNbufferRange range[16];     // only n entries in the packet, materialized at capture
+} p_deferred_ranges;
 // defer / src: the handles of BindTexturesDeferred are read from src at execution time (h at recording time is only a fallback); the replay layer refreshes them with bh_fresh before reading the record (nvn_mtl.m)
 typedef struct { int32_t stage, first, n, defer; uint64_t src; uint64_t h[32]; } p_bind_handles; // Separate texture / sampler handles
 // Variable-length bind payload, immediately after its op_hdr. Check the prefix before reading the count.
@@ -208,6 +273,19 @@ static inline const p_draw_idx *draw_idx_rec(const void *a, uint32_t size, p_dra
 typedef struct { int32_t x, y, z; uint64_t caller, ind; } p_dispatch;   // caller: return address of the game call site (to locate the dispatcher); ind != 0: DispatchComputeIndirect, the group counts are read by the GPU from that address
 typedef struct { const dpool_t *pool; } p_set_pool;
 typedef struct { uint64_t src; const tex_t *tex; view_t view; uint8_t has_view; NVNcopyRegion r; int32_t flags; } p_copy_b2t;
+// Compute the byte interval once for placement, staging and replay. A guest can supply
+// signed strides. Reject wrap before a short span could authorize a larger transfer.
+static inline size_t nvn_copy_bytes(size_t wb, size_t rows, size_t nz, int64_t row_st, int64_t img_st, size_t *row, size_t *img) {
+    if (!wb || !rows || !nz || row_st < 0 || img_st < 0) return 0;
+    size_t rs = row_st ? (size_t)row_st : wb, full, tail, n;
+    if (rs < wb || __builtin_mul_overflow(rs, rows, &full) || full > INT64_MAX) return 0;
+    // A single slice has no next image. Its unused stride need not fit a Vulkan image height.
+    size_t is = nz > 1 && img_st ? (size_t)img_st : full;
+    tail = full - rs + wb;
+    if ((nz > 1 && is < tail) || __builtin_mul_overflow(is, nz - 1, &n) || __builtin_add_overflow(n, tail, &n)) return 0;
+    *row = rs; *img = is;
+    return n;
+}
 // A host-only bit in flags: DM_COPY_RESOLVE = this is a Downsample (multisample resolve), recorded as a texture copy so everything else treats it as one (reads the source, writes the destination)
 #define DM_COPY_RESOLVE 0x40000000
 // A host-only bit in a buffer-to-texture copy's flags: DM_COPY_KEPT = the recording kept the source bytes (hle_nvn.c copy_keep), described by a p_copy_kept after the texture
@@ -221,7 +299,7 @@ static inline const p_copy_kept *copy_kept(const p_copy_b2t *c) {
 typedef struct { const tex_t *src, *dst; view_t sv, dv; uint8_t has_sv, has_dv; NVNcopyRegion sr, dr; int32_t flags; } p_copy_t2t;   // Reused for T2B: src stores the destination buffer address
 // FSR 3.1's inputs for one DLSS evaluation (vka_exec.c dlss_eval, mode 4 -> vka_fsr3.c): the colour and output rectangles as a copy's, then depth, motion vectors, jitter, their scale, the reset
 typedef struct { p_copy_t2t c; const tex_t *depth, *motion; float jitter[2], mv[2]; uint32_t reset; } p_dlss_t2t;
-typedef struct { const tex_t *tex; view_t view; uint8_t has_view, is_uint; NVNcopyRegion r; int32_t mask; union { float f[4]; uint32_t u[4]; } c; } p_clear_tex;
+typedef struct { const tex_t *tex; view_t view; uint8_t has_view, is_uint; NVNcopyRegion r; int32_t mask; union { float f[4]; uint32_t u[4]; } c; } p_clear_tex;   // is_uint: 0 float, 1 unsigned, 2 signed (Android)
 typedef struct { int64_t stride; int image; } p_copy_stride;   // image: SetCopyImageStride (bytes per layer / depth slice) instead of SetCopyRowStride
 // NVN2's DLSS evaluation: the parameters at the time of the call, each texture snapped after the record (hle_nvn.c "NVN2's DLSS"; vka_exec.c dlss_eval)
 enum { DLSS_COLOR, DLSS_DEPTH, DLSS_MOTION, DLSS_OUTPUT, DLSS_BIAS, DLSS_EXPOSURE, DLSS_TEXTURES };
@@ -229,7 +307,7 @@ typedef struct { const tex_t *tex[DLSS_TEXTURES]; uint64_t net; int32_t iw, ih, 
 typedef struct { uint64_t addr, size; uint32_t value, _pad; } p_clear_buf;   // buffer filled with a 32-bit value (ClearBuffer)
 typedef struct { float rgba[4]; } p_blend_color;
 typedef struct { float ref; } p_alpha_ref;
-typedef struct { uint16_t compute, offset; uint32_t size; uint8_t data[]; } p_push_const;   // NVN2 push constants: the bytes at offset in the graphics or compute block (DMSH_PUSH_*)   // SetAlphaRef: the reference of the alpha test (ColorStateSetAlphaTest; nvn_mtl.m at_bind)
+typedef struct { uint16_t compute, offset; uint32_t size; uint8_t data[]; } p_push_const;   // NVN2 push constants: inline bytes or a source address when size carries NVN_PUSH_DEFERRED   // SetAlphaRef: the reference of the alpha test (ColorStateSetAlphaTest; nvn_mtl.m at_bind)
 typedef struct { int32_t index, pad; uint64_t addr, size; } p_tf_bind;   // BindTransformFeedbackBuffer(s): one record per buffer (index 0-3)
 typedef struct { int32_t what, pad; uint64_t ctl; } p_tf_state;          // what: 0 begin, 1 end, 2 pause, 3 resume; ctl = the game's 32-byte control buffer
 typedef struct { int32_t on; } p_rast_discard;
@@ -301,6 +379,13 @@ int nvn_tex_mirror_t2t(const tex_t *s, unsigned sl, unsigned ss, const NVNcopyRe
 int prog_key(const prog_t *p, unsigned stage, uint8_t key[8]);
 int nvn_prog_key_ready(const prog_t *p, unsigned stage, uint8_t key[8]);   // the stage's key when nvnProgramSetShaders computed it; 0 = not yet (prog_key would compute it)
 unsigned nvn_prog_keys_ready(const prog_t *p, uint8_t key[6][8]);   // all of them at once: bit i set = stage i's key, as nvn_prog_key_ready gives it
+// Compact layout in the seven formerly zero bytes of cap_prog. No guest
+// address or shader data travels with it. A zero tag means no layout.
+typedef struct {
+    uint8_t tag, images, accel, message, separate, room_lo, room_hi;
+} nvn_compute_tail;
+nvn_compute_tail nvn_prog_compute_tail(const prog_t *p);
+int nvn_prog_restore_keys(const prog_t *p, const uint8_t key[6][8], uint8_t ok, const uint8_t layout[7]);
 enum { NVN2_CAPTURE_SIZE = 0xd8 };  // includes the stage and compute layout, past the 0x48-byte key prefix
 const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned stage, uint32_t *size);   // owned until the next SetShaders or Finalize. NULL and size 0 for an uncaptured stage
 void nvn_ctl_lens(const void *control, uint32_t *nctl, uint32_t *ncode);   // a control section's bytes in the shader key and its code area's length (NVN or NVN2), hle_nvn.c

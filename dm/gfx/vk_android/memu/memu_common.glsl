@@ -21,7 +21,15 @@ void place(uint R, uint want) {
     uint flags = r[R + VKA_MEMU_R_FLAGS], vs = r[R + VKA_MEMU_R_VSTRIDE], ps = r[R + VKA_MEMU_R_PSTRIDE], vw = r[R + VKA_MEMU_R_VW], dv = r[R + VKA_MEMU_R_DRAWV];
     r[R + VKA_MEMU_R_WANT] = want;
     uint per = (flags & VKA_MEMU_F_INTERLEAVED) != 0u ? vs : vs + ps;
-    uint total = min(want, pc.cap / max(per, 1u)), vb = 0u, pb = 0u;   // (total x words stays within 32 bits)
+    // Only divide when the draw is too big. Keep its full size for the next submission.
+    uint total = want, vb = 0u, pb = 0u, hi, lo;
+    umulExtended(want, max(per, 1u), hi, lo);
+    if (hi != 0u || lo > pc.cap) {
+        total = pc.cap / max(per, 1u);
+        uint extra = ((flags & VKA_MEMU_F_INTERLEAVED) != 0u ? vs : vw) - 1u;
+        uint words = hi != 0u || lo > 0xffffffffu - extra ? 0xffffffffu : lo + extra;
+        atomicMax(ctl[VKA_MEMU_CTL_SINGLE], words);
+    }
     if ((flags & VKA_MEMU_F_INTERLEAVED) != 0u) {
         vb = total != 0u ? alloc(total * vs, vs) : 0u;
         pb = vb + r[R + VKA_MEMU_R_MAXV] * vw;

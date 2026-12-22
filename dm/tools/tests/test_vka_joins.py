@@ -47,6 +47,7 @@ static void sg_insert(seg_t *s) {
     g_sg[i] = *s; g_nsg++;
 }
 """
+        code += src[src.index("static int sg_find("):src.index("static void sg_insert(")]
         finish = src[src.index("static void join_finish(", src.index("// The table and the pools' lists after a join")):src.index("// Joining parts on a driver without")]
         code += "\n".join(line for line in finish.splitlines() if "if (V.bda)" not in line)
         code += r"""
@@ -147,7 +148,16 @@ int main(void) {
     assert(calls == 2 && g_nsg == 1);
     setup(32*M,64*M); g_sg[2].fd_alias = 1; run();
     assert(calls == 1 && g_nsg == 2);
-    setup(32*M,64*M); g_sg[2].lo++; run();
+    setup(32*M,64*M); g_sg[2].lo++;
+    // Capturing a range can skip the hole, but must not join or place memory.
+    uint64_t cursor = 32*M;
+    assert(!vka_capture_run(&cursor, 32*M+1) && cursor == 32*M);
+    assert(vka_capture_run(&cursor, 32*M+10) == 9 && cursor == 32*M+1);
+    cursor = 64*M-3;
+    assert(vka_capture_run(&cursor, 65*M) == 3 && cursor == 64*M-3);
+    cursor = 64*M;
+    assert(!vka_capture_run(&cursor, 65*M) && !calls && g_nsg == 3);
+    run();
     assert(calls == 1 && g_nsg == 2);
     setup(32*M,64*M);
     assert(join_queue(1, 1, 20*M, "first"));

@@ -6,7 +6,7 @@
 // numbers from 0), so about three quarters of its bytes go. Ported from plumber-racer-2 (MIT, copyright seedds: nvn_mtl.m tex_soft, tex_soft_level, soft_harden), where it
 // made Mario Kart World's race fit an iPhone 18 Pro. A candidate: a packaged layout (content from the game's files), 2D or 2D array, single-sampled, not linear, not in a
 // sparse virtual pool (those follow the game's mappings: sparse_base), three levels or more, at least 512 texels on its long side and 256 on its short one, and a
-// block-compressed format (block width 2 or more). A texture the game copies from, or copies into at its finest level, goes whole for good (vksoft_set, keyed by its storage:
+// block-compressed format (block width 2 or more). A texture the game copies from, or copies into at any omitted level, goes whole for good (vksoft_set, keyed by its storage:
 // the game copies source textures into its terrain arrays, and with that copy skipped Mario Kart World's road was purple)
 #ifndef VKA_SOFT_H
 #define VKA_SOFT_H
@@ -22,7 +22,7 @@ static inline int vksoft_candidate(const vksoft_tex *t) {
     uint32_t lo = t->w < t->h ? t->w : t->h, hi = t->w < t->h ? t->h : t->w;
     return t->has_layout && t->has_mem && t->is_2d && !t->sparse_pool && !t->linear && t->samples <= 1 && t->levels >= 3 && hi >= 512 && lo >= 256 && t->block_w >= 2;
 }
-// Texture level lv as a level of an image that starts at texture level base and has n levels: 0 when the image does not hold it (a soft texture's level 0, a sparse
+// Texture level lv as a level of an image that starts at texture level base and has n levels: 0 when the image does not hold it (a soft texture's omitted levels, a sparse
 // texture's unmapped levels), else *lv is the image's level
 static inline int vksoft_lv(uint32_t base, uint32_t n, uint32_t *lv) { if (*lv < base) return 0; *lv -= base; return *lv < n; }
 // A view's texture levels [l0, l0 + nl) as the image's: a view that starts at a left-out level starts at the image's level 0 (the finest data there is), with the left-out

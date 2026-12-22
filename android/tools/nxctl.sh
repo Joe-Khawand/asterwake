@@ -2,7 +2,7 @@
 # Live control of a running game on the phone (android/TESTING.md "Live control"): appends one control line to the app's ctl.txt, which the host reads every 100 ms
 # (DM_CTL, hle_hid.c; the replay's commands in dm/gfx/vk_android/vka_ctl.c), then prints the log lines that answer it.
 #   nxctl.sh env DM_VK_DRAW=0       a switch, applied at the next frame boundary ("env KEY=" clears it)
-#   nxctl.sh capture 30             one log line per frame for the next 30 frames
+#   nxctl.sh capture 30             the next 30 frames and causes of any skipped work
 #   nxctl.sh screenshot [file.png]  the next game frame as a PNG; pulled to file.png (default ./ctl-shot-<frame>.png)
 #   nxctl.sh stats                  averages of the last 60 frames, the switches set live
 #   nxctl.sh dump                   any other DM_CTL line as it is (key presses "A~0.2", "dump", ...)

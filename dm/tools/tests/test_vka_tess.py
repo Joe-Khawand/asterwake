@@ -27,10 +27,12 @@ class PatchPipelines(unittest.TestCase):
 #include "vka_bind.h"
 #include "vka_shlib.h"
 #include "vka_pwlist.h"
-typedef struct { int32_t patch_size; p_prim_restart restart; } vka_dstate;
+#include "vka_libsahead.h"
+#include <stdatomic.h>
+#define ONCE_LOGQ(...) ((void)0)
 typedef struct { uint64_t key; dmsh_vk_entry *e; vka_shlib *lib; } vka_shader;
 typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; } vka_layout;
-static struct { int tess, depth_bounds, depth_clamp; VkPhysicalDeviceProperties props; } V;
+static struct { int wide_lines, tess, depth_bounds, depth_clamp, provoking_last, discard_rect, sample_mask_dyn; VkPhysicalDeviceProperties props; } V;
 static int enabled = 1, nvn2, warnings;
 #define VKA_ENV(name, def) (assert(!strcmp(name, "DM_VK_TESS") && (def) == 1), enabled)
 #define VRED_ONCE(...) do { static int seen; if (!seen++) warnings++; } while (0)
@@ -62,6 +64,17 @@ static uint8_t *cmd_alloc(NVNcommandBuffer *c, size_t size) {
 '''
         source += section(hle, 'static void put_hdr(', '\n') + '\n'
         source += section(hle, 'static void *rec(NVNcommandBuffer', '// Binding records with arrays')
+        source += section(hle, 'static uint8_t *new_bind_state(', 'NVN(nvnCommandBufferBindBlendState,')
+        source += '#define __ANDROID__ 1\n'
+        source += section(hle, 'NVN(nvnCommandBufferSetSampleMask,', 'NVN(nvnCommandBufferSetConservativeRasterEnable,')
+        source += section((VK / 'vka.h').read_text(), 'typedef struct {\n    vka_bstate b;', 'void vka_dstate_reset(')
+        source += section(draw, 'void vka_dstate_reset(', 'int nvn_dpool_base(')
+        source += section(draw, 'int vka_state_op(', '    case OP_SET_TEX_POOL:')
+        source += section(draw, '    case OP_BIND_STATE:', '    case OP_BIND_VATTR:')
+        source += '    } return 1; }\n'
+        source += 'static uint32_t multisample(vka_gkey *out, const vka_dstate *d) { vka_gkey k = *out;\n'
+        source += section(draw, '    k.depth_clamp = d->depth_clamp', '    if (d->color.logic_op !=')
+        source += '    *out = k; return mask_state; }\n'
         source += section(hle, 'NVN(nvnCommandBufferSetPatchSize,', '\n') + '\n'
         source += 'static void replay(vka_dstate *d, const void *a, unsigned op) { switch (op) {\n'
         source += section(draw, 'case OP_PATCH_SIZE:', '\n') + '\ndefault: assert(0); } }\n'
@@ -74,7 +87,125 @@ static uint8_t *cmd_alloc(NVNcommandBuffer *c, size_t size) {
         source += section(pso, 'enum { L_VI,', 'static kmap g_lib[')
         source += section(pso, 'static int dyn_part(', '// One try of the probe')
         source += section(pso, 'typedef struct {\n    VkDynamicState dl[NLIB]', '// 1 = both shader parts')
+        source += 'static fokey output_key(const pstate *P, const vka_gkey *k) {\n'
+        source += section(pso, 'fokey key; memset(', '        VkGraphicsPipelineCreateInfo ci =')
+        source += '    return key; }\n'
         source += r'''
+static int apply(vka_dstate *d, NVNcommandBuffer *c) {
+    op_hdr h;
+    memcpy(&h, c, sizeof h);
+    if (!h.size) return 0;
+    uint8_t *payload = (uint8_t *)c + sizeof h;
+    assert(h.op == OP_BIND_STATE && h.size == 16);
+    assert(cap_rec_fields(h.op, payload, h.size, NULL, NULL));
+    assert(!cap_rec_fields(h.op, payload, 8, NULL, NULL));
+    uint32_t gen = d->bind_gen;
+    vka_state_op(d, h.op, payload);
+    assert(d->bind_gen == gen + 1);
+    return 1;
+}
+static void masks(vka_shader **sh, vka_layout *layout) {
+    vka_dstate a, b;
+    vka_dstate_reset(&a);
+    vka_dstate_reset(&b);
+    vka_gkey full = {.samples=4};
+    multisample(&full, &b);
+    pstate p;
+    assert(pstate_fill(&p, sh, layout, &full) && !p.ms.pSampleMask);
+    unsigned lost=0, mismatches=0, cases=0;
+    for (int n=2; n<=16; n*=2) {
+        unsigned all=(1u<<n)-1;
+        for (unsigned m=0; m<=all; m++) {
+            NVNcommandBuffer c={0};
+            nvnCommandBufferSetSampleMask(&c, (int)(0xffff0000u|m));
+            lost += !apply(&a, &c);
+            vka_gkey k = {.samples=n};
+            multisample(&k, &a);
+            assert(pstate_fill(&p, sh, layout, &k));
+            const VkPipelineMultisampleStateCreateInfo *ms=p.ci.pMultisampleState;
+            assert(ms && ms->rasterizationSamples == n);
+            unsigned covered=ms->pSampleMask ? *ms->pSampleMask & all : all;
+            mismatches += covered != m;
+            cases++;
+            if (m==all) assert(!ms->pSampleMask);
+            V.sample_mask_dyn=1;
+            vka_gkey dyn={.samples=n};
+            uint32_t mask_state=multisample(&dyn,&a);
+            assert(!dyn.disabled_samples && (mask_state>>16)==n && (~mask_state&all)==m);
+            assert(pstate_fill(&p, sh, layout, &dyn) && !p.ms.pSampleMask);
+            if (!m) {
+                gpl_parts parts;
+                gpl_keys(&p, &dyn, &parts);
+                for (int j=0; j<NLIB; j++) {
+                    unsigned count=0;
+                    for (unsigned l=0; l<parts.dy[j].dynamicStateCount; l++)
+                        count += parts.dy[j].pDynamicStates[l]==VK_DYNAMIC_STATE_SAMPLE_MASK_EXT;
+                    assert(count==(j==L_FS || j==L_FO || j==L_PREFS));
+                }
+            }
+            V.sample_mask_dyn=0;
+        }
+    }
+    printf("mask cases %u, missing records %u, incorrect Vulkan masks %u\n", cases, lost, mismatches);
+    fflush(stdout);
+    assert(!lost && !mismatches);
+    NVNcommandBuffer outer={0}, inner={0}, restore={0};
+    nvnCommandBufferSetSampleMask(&outer, 5);
+    nvnCommandBufferSetSampleMask(&inner, 10);
+    nvnCommandBufferSetSampleMask(&restore, -1);
+    NVNcommandBuffer *seq[]={&outer,&inner,&outer,&restore};
+    vka_gkey keys[4];
+    gpl_parts parts[4];
+    fokey outputs[4];
+    for (int i=0; i<4; i++) {
+        apply(&a, seq[i]);
+        keys[i]=(vka_gkey){.samples=4};
+        multisample(&keys[i], &a);
+        assert(pstate_fill(&p, sh, layout, &keys[i]));
+        gpl_keys(&p, &keys[i], &parts[i]);
+        outputs[i]=output_key(&p, &keys[i]);
+        vkla_fs f;
+        vkla_fs_of(&keys[i], &f);
+        vka_gkey merged;
+        vkla_merge(&(vkla_pre){0}, &f, 0, &merged);
+        assert(!memcmp(&merged, &keys[i], sizeof merged));
+        for (int j=0; j<i; j++) {
+            int same=i==2 && j==0;
+            assert(!memcmp(&parts[i].key.pre,&parts[j].key.pre,sizeof(prekey)));
+            assert((!memcmp(&parts[i].key.fs,&parts[j].key.fs,sizeof(fskey))) == same);
+            assert((!memcmp(&outputs[i],&outputs[j],sizeof(fokey))) == same);
+            assert((!memcmp(&keys[i],&keys[j],sizeof(vka_gkey))) == same);
+        }
+    }
+    assert(!memcmp(&keys[3], &full, sizeof full));
+    apply(&a, &outer);
+    vka_gkey single={.samples=1}, independent={.samples=4};
+    multisample(&single, &a); multisample(&independent, &b);
+    assert(!memcmp(&independent, &full, sizeof full));
+    assert(pstate_fill(&p, sh, layout, &single) && !p.ms.pSampleMask);
+    V.sample_mask_dyn=1;
+    assert(!multisample(&single, &a) && pstate_fill(&p, sh, layout, &single));
+    for (uint32_t i=0; i<p.dy.dynamicStateCount; i++) assert(p.dyn[i]!=VK_DYNAMIC_STATE_SAMPLE_MASK_EXT);
+    V.sample_mask_dyn=0;
+    p_bind_state ms={.kind=3};
+    ms_st state={.samples=4, .a2c=1};
+    memcpy(ms.bytes, &state, sizeof state);
+    vka_state_op(&a, OP_BIND_STATE, &ms);
+    vka_gkey k={.samples=4};
+    multisample(&k, &a);
+    assert(pstate_fill(&p, sh, layout, &k) && !p.ms.pSampleMask);
+    state.enable=1;
+    memcpy(ms.bytes, &state, sizeof state);
+    vka_state_op(&a, OP_BIND_STATE, &ms);
+    multisample(&k, &a);
+    assert(pstate_fill(&p, sh, layout, &k) && p.ms.alphaToCoverageEnable && (*p.ms.pSampleMask & 15)==5);
+    pwrec r={.kind=VKA_PW_GFX, .key={1,2,3,4,5}, .klen=offsetof(vka_gkey, va)};
+    assert(vka_pw_rec_ok(&r, (uint8_t *)&k));
+    k.topo=VK_PRIMITIVE_TOPOLOGY_PATCH_LIST; k.patch_cp=32;
+    assert(vka_pw_rec_ok(&r, (uint8_t *)&k));
+    k.samples=2;
+    assert(!vka_pw_rec_ok(&r, (uint8_t *)&k));
+}
 int main(void) {
     dmsh_vk_header hdr = {0};
     memcpy(hdr.abi, "0123456789ab", sizeof hdr.abi);
@@ -149,7 +280,23 @@ int main(void) {
     assert(tri.topo == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && !tri.patch_cp);
     sh[3] = sh[4] = NULL;
     pstate p;
-    assert(pstate_fill(&p, sh, &layout, &tri) && !p.ci.pTessellationState);
+    assert(pstate_fill(&p, sh, &layout, &tri) && !p.ci.pTessellationState && !p.rs.pNext);
+    masks(sh, &layout);
+    tri.provoking_last = 1;
+    assert(pstate_fill(&p, sh, &layout, &tri) && !p.rs.pNext);
+    V.provoking_last = 1;
+    assert(pstate_fill(&p, sh, &layout, &tri) && p.rs.pNext == &p.provoking);
+    assert(p.provoking.provokingVertexMode == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT);
+    tri.exclusive = 1;
+    assert(pstate_fill(&p, sh, &layout, &tri) && p.ci.pNext != &p.discard);
+    V.discard_rect = 1;
+    assert(pstate_fill(&p, sh, &layout, &tri) && p.ci.pNext == &p.discard && p.rs.pNext == &p.provoking);
+    assert(p.discard.pNext == &p.ri && p.discard.discardRectangleCount == 1);
+    assert(p.discard.discardRectangleMode == VK_DISCARD_RECTANGLE_MODE_EXCLUSIVE_EXT);
+    assert(p.dyn[p.dy.dynamicStateCount-1] == VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT);
+    tri.exclusive = 0;
+    tri.provoking_last = 0;
+    assert(pstate_fill(&p, sh, &layout, &tri) && !p.rs.pNext);
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:

@@ -13,6 +13,9 @@ struct generic_profile {
 };
 
 extern struct generic_profile dm_generic;
+// Process-wide diagnostic set once before the guest starts, outside the validated pack metadata.
+extern int dm_generic_render_cond;
+void generic_render_configure(const char *value);
 const char *generic_profile_read(struct generic_profile *out, const char *path,
                                  const char *title, const char *pack_modules, const char *pack_build);
 

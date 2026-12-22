@@ -22,6 +22,11 @@ int main(void) {
     CHECK(vkps_late(11, 12, 100, 99) == 0 && vkps_late(11, 12, 100, 150) == 0, "every older part done: written at once");
     CHECK(vkps_late(0, 12, 100, 98) == 0 && vkps_late(11, 0, 100, 98) == 0, "from or to the null view: written at once");
     CHECK(vkps_late(11, 11, 100, 98) == 0 && vkps_late(11, 12, 0, 98) == 0, "the same image, or a first content not known: written at once");
+    CHECK(vkps_ready(1, 15, 16, 18, 15), "prepare of part 16 with later reservations and all readers done");
+    CHECK(!vkps_ready(1, 16, 16, 18, 15) && !vkps_ready(1, 19, 16, 18, 15), "a recorded or parked pool read still holds the slot");
+    CHECK(!vkps_ready(1, 14, 16, 18, 14) && !vkps_ready(1, 15, 0, 18, 15), "an older part is pending, or no worker fence");
+    CHECK(!vkps_ready(1, 15, 16, 16, 15) && !vkps_ready(1, 15, 16, 0, 15), "no later estimate");
+    CHECK(!vkps_ready(0, 15, 16, 18, 15), "a preexisting image can belong to a later parked part");
     vkps_free(&t);
     if (g_fail) { printf("t_android_poolslot: %d FAILED\n", g_fail); return 1; }
     printf("PASS: pool table slots (vka_poolslot.h): written only when their view changes, changes counted\n");

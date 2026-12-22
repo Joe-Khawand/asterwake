@@ -41,7 +41,7 @@ enum { DecBlock = 2, DecArrayStride = 6, DecBuiltIn = 11, DecFlat = 14, DecInvar
        DecOffset = 35, DecNoContraction = 42, DecPerPrimitive = 5271 };
 // Floating-point arithmetic whose result NoContraction may decorate: OpFNegate, OpFAdd, OpFSub, OpFMul, OpFDiv, OpFRem, OpFMod, the vector and matrix products, OpDot
 static int fp_arith(uint32_t op) { return op == 127 || op == 129 || op == 131 || op == 133 || op == 136 || op == 140 || op == 141 || (op >= 142 && op <= 148); }
-enum { BIPosition = 0, BIPointSize = 1, BIClipDistance = 3, BICullDistance = 4, BINumWorkgroups = 24, BIWorkgroupId = 26, BILocalInvocationIndex = 29, BIVertexIndex = 42,
+enum { BIPosition = 0, BIPointSize = 1, BIClipDistance = 3, BICullDistance = 4, BIPrimitiveId = 7, BINumWorkgroups = 24, BIWorkgroupId = 26, BILocalInvocationIndex = 29, BIVertexIndex = 42,
        BIPrimitivePointIndices = 5294, BIPrimitiveLineIndices = 5295, BIPrimitiveTriangleIndices = 5296, BICullPrimitive = 5299 };
 enum { EMVertex = 0, EMFragment = 4, EMGLCompute = 5, EMTask = 5364, EMMesh = 5365 };
 enum { XMOutputVertices = 26, XMOutputPoints = 27, XMLocalSize = 17, XMOutputLines = 5269, XMOutputPrimitives = 5270, XMOutputTriangles = 5298 };
@@ -75,6 +75,7 @@ typedef struct {
     size_t first_fn;          // word index of the first OpFunction
     size_t ep;                // the OpEntryPoint
     uint32_t model, entry;
+    int primitive_id;
     uint32_t local[3];
 } mod_t;
 static int no_result(uint32_t op) {   // function-body instructions without [result type, result] in words 1-2
@@ -102,7 +103,7 @@ static int mod_read(mod_t *m, const uint32_t *w, size_t n, char *err, size_t err
         else if (op == OpExecutionMode && len >= 6 && w[i + 2] == XMLocalSize) { m->local[0] = w[i + 3]; m->local[1] = w[i + 4]; m->local[2] = w[i + 5]; }
         else if (op == OpDecorate && len >= 3 && w[i + 1] < b) {
             uint32_t t = w[i + 1], d = w[i + 2];
-            if (d == DecBuiltIn && len >= 4) m->bi[t] = (int32_t)w[i + 3];
+            if (d == DecBuiltIn && len >= 4) { m->bi[t] = (int32_t)w[i + 3]; if (m->bi[t] == BIPrimitiveId) m->primitive_id = 1; }
             else if (d == DecLocation && len >= 4) m->loc[t] = (int32_t)w[i + 3];
             else if (d == DecPerPrimitive) m->perprim[t] = 1;
             else if (d == DecBlock) m->block[t] = 1;
@@ -150,22 +151,26 @@ static void member_builtins(const mod_t *m, uint32_t st, int32_t out[8]) {
 
 // ---------- The layout ----------
 // Each output variable of a mesh module: what it holds and where its words go
-enum { K_POS = 1, K_VLOC, K_PLOC, K_IDX, K_CULL };
+enum { K_POS = 1, K_VLOC, K_PLOC, K_IDX, K_CULL, K_PID };
 typedef struct { uint32_t id; int kind, k; uint32_t elem; int32_t mb[8]; } outvar;   // k: the location's arena order; mb: the block's member BuiltIns (K_POS)
 static int cmp_u8(const void *a, const void *b) { return (int)*(const uint8_t *)a - (int)*(const uint8_t *)b; }
 static int layout_read(const mod_t *m, vka_memu_layout *L, outvar *ov, int *nov, uint32_t *payload, uint32_t *lidvar, uint32_t *wgvar, char *err, size_t errn) {
     memset(L, 0, sizeof *L); *nov = 0; if (payload) *payload = 0; if (lidvar) *lidvar = 0; if (wgvar) *wgvar = 0;
     if (m->model != EMTask && m->model != EMMesh) FAIL("not a task or mesh module (execution model %u)", m->model);
+    int pid = 0, triangles = 0;
     L->task = m->model == EMTask;
+    int has_id = !L->task && m->primitive_id;
     for (int k = 0; k < 3; k++) L->local[k] = m->local[k] ? m->local[k] : 1;
     L->threads = L->local[0] * L->local[1] * L->local[2];
     for (size_t i = 5; i < m->first_fn;) {
         uint32_t op = m->w[i] & 0xffff, len = m->w[i] >> 16;
+        if (has_id && op == OpEntryPoint && i != m->ep) FAIL("multiple mesh entry points");
         if (op == OpExecutionMode && len >= 3 && m->w[i + 1] == m->entry) {
             uint32_t x = m->w[i + 2];
             if (x == XMOutputVertices && len >= 4) L->max_v = m->w[i + 3];
             else if (x == XMOutputPrimitives && len >= 4) L->max_p = m->w[i + 3];
             else if (x == XMOutputPoints) L->points = 1;
+            else if (x == XMOutputTriangles) triangles = 1;
             else if (x == XMOutputLines) FAIL("a mesh program that outputs lines");
         }
         if (op == OpVariable && len >= 4) {
@@ -184,11 +189,28 @@ static int layout_read(const mod_t *m, vka_memu_layout *L, outvar *ov, int *nov,
                 uint32_t el = 0, n = array_len(m, pe, &el); o->elem = el;
                 if (!n) FAIL("output %u is not an array", id);
                 int32_t b = m->bi[id];
+                if (has_id) {
+                    int vert = b < 0 && !m->perprim[id];
+                    if (n != (vert ? L->max_v : L->max_p)) FAIL("mesh output length mismatch");
+                    if (b == BIPrimitivePointIndices || (b == BIPrimitiveTriangleIndices &&
+                        (T_op(m, el) != OpTypeVector || T_w(m, el)[3] != 3 || scalar_kind(m, T_w(m, el)[2]) != 'u')))
+                        FAIL("expected triangle indices");
+                    if (b == BICullPrimitive && (!m->perprim[id] || L->cull || scalar_kind(m, el) != 'b'))
+                        FAIL("unexpected CullPrimitive output");
+                }
                 if (b == BIPrimitiveTriangleIndices || b == BIPrimitivePointIndices) o->kind = K_IDX;
                 else if (b == BIPrimitiveLineIndices) FAIL("line indices");
                 else if (b == BICullPrimitive) { o->kind = K_CULL; L->cull = 1; }
+                else if (has_id && b == BIPrimitiveId) {
+                    int sk = scalar_kind(m, el);
+                    if (pid || !m->perprim[id] || m->loc[id] >= 0 || (sk != 'i' && sk != 'u'))
+                        FAIL("expected one per-primitive 32-bit PrimitiveId array");
+                    o->kind = K_PID;
+                    pid = 1;
+                }
                 else if (b >= 0) FAIL("output built-in %d", b);
                 else if (m->loc[id] >= 0) {
+                    if ((m->perprim[id] ? L->nploc : L->nvloc) >= 32) FAIL("too many generic outputs");
                     if (m->loc[id] >= 32) FAIL("output location %d", m->loc[id]);
                     uint32_t ct = 0; if (T_op(m, el) != OpTypeVector || T_w(m, el)[3] != 4 || scalar_kind(m, (ct = T_w(m, el)[2])) != 'f') FAIL("output at location %d is not a vec4 array", m->loc[id]);
                     if (m->perprim[id]) { o->kind = K_PLOC; L->ploc[L->nploc++] = (uint8_t)m->loc[id]; } else { o->kind = K_VLOC; L->vloc[L->nvloc++] = (uint8_t)m->loc[id]; }
@@ -217,7 +239,18 @@ static int layout_read(const mod_t *m, vka_memu_layout *L, outvar *ov, int *nov,
         }
         L->vw = 4 + (uint32_t)L->point_size + 4 * (uint32_t)L->nvloc;
         L->pw = (L->points ? 1u : 3u) + (uint32_t)L->cull + 4 * (uint32_t)L->nploc;
-        L->indexed = !L->points && !L->nploc && !L->cull;
+        if (has_id && !pid) FAIL("no PrimitiveId output");
+        if (pid) {
+            uint64_t used = vka_memu_vs_locs(L);
+            if (__builtin_popcountll(used) != L->nvloc + L->nploc) FAIL("overlapping mesh locations");
+            if (used == UINT32_MAX) FAIL("no free PrimitiveId location");
+            L->id_slot = 1u + (uint32_t)__builtin_ctz(~(uint32_t)used);
+        }
+        if (has_id && (!triangles || L->points)) FAIL("expected triangle output");
+        L->pw += pid;  // after every generic, preserving its existing offset
+        if (has_id && ((uint64_t)L->max_v * L->vw + (uint64_t)L->max_p * L->pw > UINT32_MAX))
+            FAIL("mesh slot too large");
+        L->indexed = !L->points && !L->nploc && !L->cull && !pid;
     }
     return 1;
 fail:
@@ -348,6 +381,13 @@ static void init_task_guard(void) {
     task_guard = !s || strcmp(s, "0") != 0;
 }
 
+// MeshShadingEXT implies Shader. Keep that capability when removing the extension.
+static int explicit_shader_cap(const uint32_t *w, size_t nw) {
+    for (size_t i = 5; i + 1 < nw && w[i] == (2u << 16 | OpCapability); i += 2)
+        if (w[i + 1] == CapShader) return 1;
+    return 0;
+}
+
 uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, char *err, size_t errn) {
     const char *sink_env = getenv("DM_VK_MEMU_SINK"); uint32_t *sunk = !sink_env || !*sink_env || (int)strtod(sink_env, NULL) ? vka_memu_sink(win, nw, NULL) : NULL; const uint32_t *w = sunk ? sunk : win;   // guest loads moved down to their first use (vka_memu_sink.h; NULL: nothing moved, the module as it came)
     mod_t m; bld_t B; memset(&B, 0, sizeof B); sb_t A = {0}, F = {0}, O = {0};
@@ -357,6 +397,7 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
     err[0] = 0;
     if (!mod_read(&m, w, nw, err, errn)) { mod_free(&m); free(sunk); return NULL; }
     if (!layout_read(&m, &L, ov, &nov, &payload, &lidvar, &wgvar, err, errn)) goto fail;
+    int stored_id = 0;
     if (L.task) soa = 0;
     B.m = &m; B.next = m.bound;
     bld_base_types(&B);
@@ -430,7 +471,10 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
     for (size_t i = 5; i < m.first_fn;) {
         uint32_t op = m.w[i] & 0xffff, len = m.w[i] >> 16; const uint32_t *x = m.w + i;
         i += len;
-        if (op == OpCapability && x[1] == CapMeshShading) continue;
+        if (op == OpCapability && x[1] == CapMeshShading) {
+            if (!explicit_shader_cap(m.w, m.n)) INS(&O, OpCapability, CapShader);
+            continue;
+        }
         if (op == OpExtension && !strcmp((const char *)(x + 1), "SPV_EXT_mesh_shader")) continue;
         if (op == OpEntryPoint) {
             size_t sw = strlen((const char *)(x + 3)) / 4 + 1;
@@ -476,9 +520,20 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
 
     // The functions, with the outputs' stores turned into arena stores
     uint32_t function = 0;
+    int task_synced = 0;
     for (size_t i = m.first_fn; i < m.n;) {
         uint32_t op = m.w[i] & 0xffff, len = m.w[i] >> 16; const uint32_t *x = m.w + i;
         i += len;
+        // EmitMeshTasksEXT includes a workgroup barrier. Reuse the translator's
+        // final barrier only across the read-only count calculation in this block.
+        if (L.task) {
+            if (op == OpControlBarrier) task_synced = len == 4 && x[1] == cwg && x[2] == cwg && x[3] == csem;
+            else if (op == OpEmitMeshTasksEXT) {
+                if (!task_synced) INS(&O, OpControlBarrier, cwg, cwg, csem);
+                uint32_t r = B.next++; INS(&O, OpFunctionCall, B.t_void, r, task_out, x[1]); INS(&O, OpReturn); continue;
+            } else if (op != OpAccessChain && op != OpInBoundsAccessChain && op != OpLoad && op != OpULessThan &&
+                       op != OpSelect && op != OpLine && op != OpNoLine) task_synced = 0;
+        }
         if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4) {
             uint32_t base = x[3], res = x[2];
             if (direct && base == payload) continue;
@@ -519,13 +574,12 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
             INS(&O, OpAtomicStore, x[1], cwg, c0, x[2]);   // Workgroup, relaxed
             continue;
         }
-        if (op == OpEmitMeshTasksEXT) { uint32_t r = B.next++; INS(&O, OpFunctionCall, B.t_void, r, task_out, x[1]); INS(&O, OpReturn); continue; }
         if (op == OpStore && len >= 3 && x[1] < m.bound && oid[x[1]]) {
             const outvar *o = &ov[oid[x[1]] - 1];
             chain_t c = ch[x[1]];
             if (!c.var || c.n < 1) FAIL("a store into a whole output");
             fn_t f = {&B, &O};
-            int prim = o->kind == K_PLOC || o->kind == K_IDX || o->kind == K_CULL;
+            int prim = o->kind == K_PLOC || o->kind == K_IDX || o->kind == K_CULL || o->kind == K_PID;
             uint32_t stride = prim ? (L.indexed ? 3 : L.pw) : L.vw, off = 0;
             uint32_t pidx = c.idx[0];
             int isg = scalar_kind(&m, m.rtype[pidx]) == 'i';
@@ -538,6 +592,9 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
                 int32_t b = o->mb[m.cval[c.idx[1]]]; off = b == BIPosition ? 0 : 4; k = 2; break; }
             case K_VLOC: off = 4 + (uint32_t)L.point_size + 4 * (uint32_t)o->k; break;
             case K_PLOC: off = (L.points ? 1u : 3u) + (uint32_t)L.cull + 4 * (uint32_t)o->k; break;
+            case K_PID:
+                if (c.n != 1 || t != o->elem) FAIL("invalid PrimitiveId store");
+                off = L.pw - 1; stored_id = 1; break;
             case K_IDX: off = 0; break;
             case K_CULL: off = L.points ? 1 : 3; break;
             }
@@ -705,6 +762,7 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
     }
     #undef RECW
     #undef AREA
+    if (L.id_slot && !stored_id) FAIL("no PrimitiveId store");
     // The new declarations go before the functions
     if (B.T.oom || O.oom || A.oom) FAIL("out of memory");
     {
@@ -733,6 +791,11 @@ uint32_t *vka_memu_vs(const vka_memu_layout *L, int soa, size_t *out_nw, char *e
     uint32_t p_out_v4 = ptr(&B, SCOutput, B.t_v4f), p_out_f = ptr(&B, SCOutput, B.t_f32);
     uint32_t pos = gvar(&B, p_out_v4, SCOutput); INS(&A, OpDecorate, pos, DecBuiltIn, BIPosition); INS(&A, OpDecorate, pos, DecInvariant);
     uint32_t psz = 0; if (L->points) { psz = gvar(&B, p_out_f, SCOutput); INS(&A, OpDecorate, psz, DecBuiltIn, BIPointSize); }
+    uint32_t pid = 0;
+    if (L->id_slot) {
+        pid = gvar(&B, ptr(&B, SCOutput, t_i32), SCOutput);
+        INS(&A, OpDecorate, pid, DecLocation, L->id_slot - 1); INS(&A, OpDecorate, pid, DecFlat);
+    }
     uint32_t vo[32], po[32];
     for (int k = 0; k < L->nvloc; k++) { vo[k] = gvar(&B, p_out_v4, SCOutput); INS(&A, OpDecorate, vo[k], DecLocation, L->vloc[k]); }
     for (int k = 0; k < L->nploc; k++) { po[k] = gvar(&B, p_out_v4, SCOutput); INS(&A, OpDecorate, po[k], DecLocation, L->ploc[k]); }
@@ -775,6 +838,10 @@ uint32_t *vka_memu_vs(const vka_memu_layout *L, int soa, size_t *out_nw, char *e
         uint32_t c4[4]; for (uint32_t c = 0; c < 4; c++) c4[c] = FWORD(op2(&f, OpIAdd, B.t_u32, base, cu(&B, (o + c) * st)));
         uint32_t v = B.next++; INS(&F, OpCompositeConstruct, B.t_v4f, v, c4[0], c4[1], c4[2], c4[3]); INS(&F, OpStore, prim ? po[k - L->nvloc] : vo[k], v);
     }
+    if (pid) {
+        uint32_t bits = WORD(op2(&f, OpIAdd, B.t_u32, pb, cu(&B, L->pw - 1)));
+        INS(&F, OpStore, pid, op1(&f, OpBitcast, t_i32, bits));
+    }
     #undef WORD
     #undef FWORD
     INS(&F, OpReturn); INS(&F, OpFunctionEnd);
@@ -782,7 +849,7 @@ uint32_t *vka_memu_vs(const vka_memu_layout *L, int soa, size_t *out_nw, char *e
     uint32_t hdr[5] = {0x07230203, 0x00010300, 0, 0, 0}; sb_raw(&O, hdr, 5);
     INS(&O, OpCapability, CapShader);
     INS(&O, OpMemoryModel, 0, 1);
-    { uint32_t ifc[72]; uint32_t ni = 0; ifc[ni++] = vid; ifc[ni++] = pos; if (psz) ifc[ni++] = psz;
+    { uint32_t ifc[72]; uint32_t ni = 0; ifc[ni++] = vid; ifc[ni++] = pos; if (psz) ifc[ni++] = psz; if (pid) ifc[ni++] = pid;
       for (int k = 0; k < L->nvloc; k++) ifc[ni++] = vo[k]; for (int k = 0; k < L->nploc; k++) ifc[ni++] = po[k];
       uint32_t pre[2] = {EMVertex, main_}; sb_str_ins(&O, OpEntryPoint, pre, 2, "main", ifc, ni); }
     sb_raw(&O, A.w, A.n); sb_raw(&O, B.T.w, B.T.n); sb_raw(&O, F.w, F.n);
@@ -813,7 +880,10 @@ uint32_t *vka_memu_fs_flat(const uint32_t *w, size_t nw, size_t *out_nw, char *e
     memcpy(o, w, 20);
     for (size_t i = 5; i < nw;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (op == OpCapability && w[i + 1] == CapMeshShading) { i += len; continue; }
+        if (op == OpCapability && w[i + 1] == CapMeshShading) {
+            if (!explicit_shader_cap(w, nw)) { o[n++] = 2u << 16 | OpCapability; o[n++] = CapShader; }
+            i += len; continue;
+        }
         if (op == OpExtension && !strcmp((const char *)(w + i + 1), "SPV_EXT_mesh_shader")) { i += len; continue; }
         if (op == OpDecorate && len >= 3 && w[i + 2] == DecPerPrimitive) {
             uint32_t t = w[i + 1];
@@ -834,9 +904,13 @@ uint64_t vka_memu_vs_locs(const vka_memu_layout *L) {
     return m;
 }
 int vka_memu_fs_input_locs(const uint32_t *w, size_t nw, uint64_t *mask) {
+    return vka_memu_fs_inputs(w, nw, mask, NULL);
+}
+int vka_memu_fs_inputs(const uint32_t *w, size_t nw, uint64_t *mask, int *primitive_id) {
     mod_t m; char err[64]; *mask = 0;
     if (!mod_read(&m, w, nw, err, sizeof err)) { mod_free(&m); return 0; }
-    int ok = 1;
+    if (primitive_id) *primitive_id = m.primitive_id;
+    int ok = !primitive_id || m.model == EMFragment;
     for (size_t i = 5; i < m.first_fn && ok;) {
         uint32_t op = m.w[i] & 0xffff, len = m.w[i] >> 16;
         if (op == OpVariable && len >= 4 && m.w[i + 3] == SCInput) {
@@ -852,5 +926,41 @@ int vka_memu_fs_input_locs(const uint32_t *w, size_t nw, uint64_t *mask) {
     }
     mod_free(&m);
     if (!ok) *mask = 0;
+    return ok;
+}
+
+// BuiltIn PrimitiveId in a fragment shader would otherwise see the draw's
+// implicit primitive number, losing the mesh shader's explicit value.
+int vka_memu_fs_id(uint32_t *w, size_t nw, unsigned slot) {
+    if (!slot || slot > 32) return 0;
+    mod_t m; char err[64]; int ok = 0, flat = 0;
+    if (!mod_read(&m, w, nw, err, sizeof err) || m.model != EMFragment) goto done;
+    uint32_t pid = 0, *deco = NULL;
+    for (size_t i = 5; i < m.first_fn; i += w[i] >> 16) {
+        uint32_t *x = w + i, op = x[0] & 0xffff;
+        if (op == OpEntryPoint && i != m.ep) goto done;
+        if (op != OpVariable || (x[0] >> 16) < 4 || x[3] != SCInput) continue;
+        uint32_t id = x[2];
+        if (id >= m.bound || m.perprim[id]) goto done;
+        if (m.bi[id] == BIPrimitiveId) {
+            if (pid || m.loc[id] >= 0 || scalar_kind(&m, ptr_pointee(&m, x[1], NULL)) != 'i') goto done;
+            pid = id;
+        } else if (m.bi[id] < 0) {
+            uint32_t t = ptr_pointee(&m, x[1], NULL);
+            if (m.loc[id] < 0 || m.loc[id] == (int)slot - 1 || T_op(&m, t) != OpTypeVector ||
+                T_w(&m, t)[3] != 4 || scalar_kind(&m, T_w(&m, t)[2]) != 'f') goto done;
+        }
+    }
+    if (!pid) goto done;
+    for (size_t i = 5; i < m.first_fn; i += w[i] >> 16) {
+        uint32_t *x = w + i;
+        if ((x[0] & 0xffff) != OpDecorate || (x[0] >> 16) < 3 || x[1] != pid) continue;
+        if (x[2] == DecFlat) flat = 1;
+        else if (x[2] == DecBuiltIn && (x[0] >> 16) == 4 && x[3] == BIPrimitiveId && !deco) deco = x;
+        else goto done;
+    }
+    if (flat && deco) { deco[2] = DecLocation; deco[3] = slot - 1; ok = 1; }
+done:
+    mod_free(&m);
     return ok;
 }

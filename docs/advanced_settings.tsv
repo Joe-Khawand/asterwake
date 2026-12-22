@@ -541,11 +541,13 @@ DM_VK_CHUNK_PASS	developer	Graphics			text			both
 DM_VK_CLASSIC_RP	advanced	Performance	Classic render passes		toggle			game		Game settings > Classic render passes					
 DM_VK_COALESCE_PCT	developer	Graphics			text			both							
 DM_VK_COPY_FMT	developer	Graphics			text		1	both							
+DM_VK_COPY_SLICES	developer	Graphics			text			both							
 DM_VK_CRASH_TRACE	developer	Diagnostics			text			both							
 DM_VK_CRUMBS	developer	Diagnostics			text			both							
 DM_VK_CS_ASYNC	developer	Graphics			text			both							
 DM_VK_CS_SHARED_OVER	developer	Diagnostics			text			both							
 DM_VK_CS_WAIT_MS	developer	Graphics			text			both							
+DM_VK_CUBE_VIEWS	developer	Graphics			text			both							
 DM_VK_DEAD_DRAWS	developer	Graphics			text			both							
 DM_VK_DEPTH_BOUNDS	developer	Graphics			text			both							
 DM_VK_DEVICE_FAULT	developer	Graphics			text			both							
@@ -564,6 +566,7 @@ DM_VK_DLSS_UNJITTER	developer	Diagnostics			text			both
 DM_VK_DONE_LAST	developer	Diagnostics			text			both							
 DM_VK_DRAW	developer	Diagnostics			text			both							
 DM_VK_DRAW_SKIP_KEY	developer	Diagnostics			text			both							
+DM_VK_DRAW_TEXTURE	developer	Graphics			text			both							
 DM_VK_DRIVER	advanced	Graphics	GPU driver		toggle			game		Settings > GPU driver					
 DM_VK_DRV_MEMO	developer	Memory			text			both							
 DM_VK_DRV_STAMP	developer	Graphics			text			both							
@@ -714,6 +717,7 @@ DM_VK_IND_PEEK	developer	Diagnostics			text			both
 DM_VK_IND_PEEK_LINES	developer	Diagnostics			text			both							
 DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game settings > Instanced draws					
 DM_VK_INSTANCE_FAST	developer	Diagnostics			text			both							
+DM_VK_INTEGER_CLEARS	developer	Graphics			text			both							
 DM_VK_KGSL_FILTER	developer	Graphics			text			both							
 DM_VK_KIRBY_PROBE_SHOT	developer	Diagnostics			text			both							
 DM_VK_KIRBY_TILE_LIGHTS	developer	Diagnostics			text			both							
@@ -816,6 +820,7 @@ DM_VK_POOL_FB	developer	Memory			text			both
 DM_VK_POOL_FB_EARLY	developer	Diagnostics			text			both							
 DM_VK_POOL_HANDLES	developer	Diagnostics			text			both							
 DM_VK_POOL_HANDLES_LOG	developer	Diagnostics			text			both							
+DM_VK_POOL_REFRESH	developer	Graphics			text			both							
 DM_VK_POOL_REL_REWRITE	developer	Diagnostics			text			both							
 DM_VK_POOL_REWRITE	developer	Diagnostics			text			both							
 DM_VK_POOL_SHARE	developer	Graphics			text			both							
@@ -892,6 +897,7 @@ DM_VK_RD_TOUCH	developer	Graphics			text			both
 DM_VK_READTEXELS	developer	Graphics			text			both							
 DM_VK_RECREATE_DIAG	developer	Diagnostics			text			both							
 DM_VK_REMAP_SPV	internal	Diagnostics			text			both						test harness	
+DM_VK_RENDER_COND	developer	Graphics			text			both							
 DM_VK_REPLAY_HOT	developer	Performance			text			both							
 DM_VK_REPLAY_NICE	developer	Graphics			text			both							
 DM_VK_RESOLVE_FIT	advanced	Graphics	Fit MSAA resolves	Menus or scenes appear garbled when resolving into a smaller image.	choice	Off=0;On=1	On	both							live
@@ -923,6 +929,7 @@ DM_VK_SHUFFLE_LDS	developer	Graphics			text		1 (shuffles through workgroup memor
 DM_VK_SKIP_FS	developer	Graphics			text			both							
 DM_VK_SKIP_NDVE	developer	Diagnostics			text			both							
 DM_VK_SKIP_WARN	advanced	Diagnostics	Skipped-work notice	the notice "Part of the picture is not drawn" appears and you want it off (0) or only for larger gaps	number	0..100 %|0,5,10,25	5 %	both							
+DM_VK_SPARSE_COPIES	developer	Graphics			text			both							
 DM_VK_SPARSE_DENSE_MB	developer	Graphics			text			both							
 DM_VK_SPARSE_LEVELS	developer	Graphics			text			both							
 DM_VK_SPARSE_RES	developer	Graphics			text			both							

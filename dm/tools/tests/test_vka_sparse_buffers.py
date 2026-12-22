@@ -27,10 +27,12 @@ class SparseBuffers(unittest.TestCase):
 #define VRED(...) (errors++)
 #define VRED_ONCE VRED
 typedef void pool_t;
-typedef uint64_t VkBuffer, VkDeviceSize;
+typedef uint64_t VkBuffer, VkDeviceSize, VkDeviceAddress;
 typedef struct { uint64_t buffer, offset, range; } VkDescriptorBufferInfo;
 typedef struct { uint64_t src, dst, size; } VkBufferCopy;
-static struct { uint64_t sb_range; } V = {65536};
+typedef int VkCommandBuffer;
+enum { VK_DRIVER_ID_QUALCOMM_PROPRIETARY = 8, VK_DRIVER_ID_MESA_TURNIP = 18 };
+static struct { uint64_t sb_range; int driver_id, ub_join, ub_shadows; } V = {65536, VK_DRIVER_ID_MESA_TURNIP};
 static int errors, copies, g_cb = 1;
 static uint64_t need, recorded, copied;
 static void mtl_pool_need(const void *p, uint64_t n, const char *why) {
@@ -39,7 +41,7 @@ static void mtl_pool_need(const void *p, uint64_t n, const char *why) {
     need = (uintptr_t)p;
     recorded += n;
 }
-typedef struct { uintptr_t lo, hi; VkBuffer buf; uint32_t head; } seg_view;
+typedef struct { uintptr_t lo, hi; VkBuffer buf; uint32_t head; VkDeviceAddress bda; } seg_view;
 static seg_view sg[2];
 static const seg_view *lookup(uintptr_t a, seg_view *tmp) {
     for (int i = 0; i < 2; i++) if (sg[i].lo <= a && a < sg[i].hi) return sg + i;
@@ -49,18 +51,66 @@ static void copy(int cb, VkBuffer a, VkBuffer b, int n, VkBufferCopy *c) {
     assert(a == 1 && b == 2 && n == 1 && c->src == copied);
     copied += c->size; copies++;
 }
-static uint64_t filled;
+static VkBuffer mesh_src[8];
+static VkBufferCopy mesh_region[8];
+static int mesh_copies;
+static void mesh_copy(int cb, VkBuffer a, VkBuffer b, int n, VkBufferCopy *c) {
+    assert(cb == g_cb && b == 3 && n == 1 && mesh_copies < 8);
+    mesh_src[mesh_copies] = a;
+    mesh_region[mesh_copies++] = *c;
+}
+static void check_mesh_copy(int i, VkBuffer buf, uint64_t offset, int word, int bytes) {
+    assert(i < mesh_copies && mesh_src[i] == buf);
+    assert(mesh_region[i].src == offset && mesh_region[i].size == bytes);
+    assert(mesh_region[i].dst == 64 + 4 * (2 * VKA_MEMU_REC_WORDS + VKA_MEMU_R_COUNT + word));
+}
+static uint64_t filled, updated, fill_offset, update_offset;
+static void update_word(int cb, VkBuffer b, uint64_t o, uint64_t n, const void *data) {
+    assert(cb == g_cb && b == 2 && n == 4 && *(const uint32_t *)data == 42);
+    updated += n; update_offset = o;
+}
 static void fill(int cb, VkBuffer b, uint64_t o, uint64_t n, uint32_t v) {
-    assert(b == 2 && v == 42 && !(o & 3)); filled += n;
+    assert(cb == g_cb && b == 2 && v == 42 && !(o & 3) && n); filled += n; fill_offset = o;
 }
 static struct {
     void (*vkCmdCopyBuffer)(int, VkBuffer, VkBuffer, int, VkBufferCopy *);
     void (*vkCmdFillBuffer)(int, VkBuffer, uint64_t, uint64_t, uint32_t);
-} vk = {copy, fill};
-typedef struct { uint8_t *ptr; uint64_t off, buf; } vka_span;
-static uint8_t scratch[64];
+    void (*vkCmdUpdateBuffer)(int, VkBuffer, uint64_t, uint64_t, const void *);
+} vk = {copy, fill, update_word};
+typedef struct { VkBuffer buf; uint8_t *ptr; uint64_t off; } vka_span;
+static int fail_staging, inline_count;
+static uint8_t inline_bytes[65540];
+static void inline_update(int cb, VkBuffer b, uint64_t o, uint64_t n, const void *data) {
+    assert(cb == g_cb && b == 2 && !((o | n) & 3) && n && n <= 65536 && o + n <= sizeof inline_bytes);
+    memcpy(inline_bytes + o, data, n);
+    inline_count++;
+}
+static uint8_t scratch[64], *arguments;
+static int passes, barriers, gather_copies;
+#define vka_scratch_indirect(n,s) vka_scratch(n,4,s)
+#include "vka_ub_defer.h"
+static ub_queue UB;
+static ub_memo ub_shadows;
+static struct { int valid; } ub_shadow;
+#define vka_rw_pre(...) ((void)0)
+#define vka_rw_point(...) ((void)0)
+static uint64_t seg_gen, pending;
+static uint64_t vka_mem_gen(void) { return seg_gen; }
+static int vka_ub_overlaps(uint64_t a, uint64_t n) { return pending >= a && pending - a < n; }
+static struct { int on, swrite, block_mask, block_new; mdi_source mdi; } R;
+static void vka_rp_end(void) { assert(R.on); R.on = 0; passes++; }
+static void vka_barrier(int cb) { assert(cb == g_cb && !R.on); barriers++; }
+static void gather_copy(int cb, VkBuffer a, VkBuffer b, int n, VkBufferCopy *c) {
+    assert(cb == g_cb && a == 2 && b == 1 && !R.on && (barriers & 1));
+    for (int i = 0; i < n; i++) {
+        assert(c[i].dst + c[i].size <= sizeof scratch && c[i].src + c[i].size <= 0x5000);
+        memcpy(scratch + c[i].dst, arguments + c[i].src, c[i].size);
+        gather_copies++;
+    }
+}
 static int vka_scratch(uint64_t n, int align, vka_span *s) {
-    assert(n <= sizeof scratch); *s = (vka_span){scratch, 0, 1}; return 1;
+    if (fail_staging) return 0;
+    assert(n <= sizeof scratch); *s = (vka_span){1, scratch, 0}; return 1;
 }
 #define vka_tex_gw_fill(d,n,v) (write_dst = (d))
 #define vka_tex_gw_update(d,n,data) (write_dst = (d))
@@ -75,13 +125,43 @@ static uint64_t write_dst;
         code += function(nvn, "uint64_t nvn_sparse_buffer_run(")
         code += function(nvn, "static void sparse_buffer_place(uint64_t a, uint64_t n, int record) {")
         code += function(nvn, "static void sparse_buffer_need(uint64_t a,")
+        code += function(mem, "int vka_addr(")
         code += function(mem, "uint64_t vka_addr_run(")
         code += function(mem, "uint64_t vka_buffer_run(")
         code += function((GFX / "vk_android/vka.h").read_text(), "static inline int vka_indirect_range(")
+        code += "typedef struct { uint64_t ibuf; int count, itype; } p_draw_idx;\n"
+        code += function(draw, "static inline int index_range(")
+        code += function(draw, "static int index_pending(")
+        mesh = (GFX / "vk_android/vka_memu_draw.inc").read_text()
+        code += function(mesh, "static inline int memu_copy_args(")
+        start = mesh.index("if (dw->ind) {")
+        code = (GFX / "vk_android/vka_memu_abi.h").read_text() + "\n" + code
+        code += r"""
+static int mesh_args(uint64_t address) {
+    struct { uint64_t ind; } draw = {address}, *dw = &draw;
+    struct { vka_span rec; } MB = {{.buf=3, .off=64}};
+    struct { int rec; } entry = {2}, *E = &entry;
+""" + mesh[start:mesh.index("} else", start)] + """
+    }
+    return 0;
+}
+"""
+        code += function(draw, "static int single_indirect(")
         code += function(draw, "static int mdi_ranges(")
+        end = draw.index("} mdi_source;") + len("} mdi_source;")
+        decl = draw[draw.rindex("typedef struct {", 0, end):end]
+        code = code.replace("static int passes,", decl + "\nstatic int passes,")
+        code += "uint64_t nvn_sparse_gen(void) { return atomic_load(&g_vp_gen); }\n"
+        code += function(draw, "static uint32_t mdi_stride(")
+        code += function(draw, "static uint32_t mdi_gather(")
+        code += function(draw, "static int mdi_pending(")
+        code += function(draw, "static uint32_t mdi_prepare(")
         code += function(draw, "static int ssbo_desc(")
         code += function(replay, "static void buf_copy(")
+        code += function(replay, "static void fill_range(")
         code += function(replay, "static void buf_fill(")
+        code += function(replay, "int vka_update_inline(")
+        code += function(draw, "static void ub_flush(")
         code += function(replay, "static void buf_update(")
         code += r"""
 int main(void) {
@@ -94,10 +174,42 @@ int main(void) {
     vpt_set(&v, 0, 0x2000, phys + 0x1000);
     vpt_set(&v, 0x2000, 0x1000, phys);
     uint64_t p, b, o, cb, co;
-    assert(!vka_addr_run(va, 4, &b, &o));  // no CPU alias
+    assert(!vka_addr(va, 4, &b, &o, NULL));  // no CPU alias
     assert(!nvn_sparse_buffer_run(va, 0, &p));
     assert(nvn_sparse_buffer_run(va + 0xff0, 0x3000, &p) == 0x1010 && p == pa + 0x1ff0);
     assert(!nvn_sparse_buffer_run(va + 0x3000, 4, &p));
+    // Only a complete, placed and aligned run can back all indices of a direct draw.
+    for (int it = 0; it < 3; it++) {
+        size_t width = 1u << it;
+        p_draw_idx di = {va + 0x1000 - width, 3, it};
+        assert(index_range(&di, 0, width, &b, &o) && b == 2 && o == 0x2000 - width);
+        assert(!index_range(&di, 1, width, &b, &o));
+        pending = pa + 0x2000 + width;
+        assert(index_pending(di.ibuf, width * 3, 0));
+        assert(!index_pending(di.ibuf, width * 3, 1));
+        pending += width;
+        assert(!index_pending(di.ibuf, width * 3, 0));
+        pending = 0;
+        if (width > 1) {
+            di.ibuf++;
+            assert(!index_range(&di, 0, width, &b, &o));
+        }
+        di.ibuf = va + 0x2000 - width;
+        assert(!index_range(&di, 0, width, &b, &o));  // different physical addresses
+        di.ibuf += 0x1000;
+        assert(!index_range(&di, 0, width, &b, &o));  // ends in a hole
+        di.ibuf = va;
+        di.count = 0;
+        assert(!index_range(&di, 0, width, &b, &o));
+        di.count = 3;
+        di.ibuf = src;
+        assert(index_range(&di, 1, width, &b, &o) && b == 1 && !o);
+        assert(index_range(&di, 0, width, &b, &o) && b == 1 && !o);
+        pending = src + width;
+        assert(index_pending(src, 3 * width, 0) && index_pending(src, 65536, 1));
+        pending = 0;
+    }
+    assert(!vka_addr(va, 4, &b, &o, NULL));
     sparse_buffer_need(va + 0x180, 48);
     assert(need == pa + 0x1180 && recorded == 48);
     buf_copy(src, va + 0x180, 48);
@@ -111,12 +223,97 @@ int main(void) {
     assert(!mdi_ranges(va + 0x1ff0, va, 3, 20, 20, &b, &o, &cb, &co));
     assert(!mdi_ranges(va + 1, va, 1, 16, 16, &b, &o, &cb, &co));
     assert(!mdi_ranges(va, va + 1, 1, 16, 16, &b, &o, &cb, &co));
+    // The draw count stays on the GPU. Only fragmented arguments use transfer scratch.
+    mdi_source md;
+    vk.vkCmdCopyBuffer = gather_copy;
+    arguments = phys;
+    for (int i = 0; i < sizeof phys; i++) phys[i] = (uint8_t)(i * 13 + (i >> 12));
+    memset(scratch, 0x55, sizeof scratch);
+    R.on = 1;
+    assert(!mdi_prepare(va + 0x1ff8, va + 1, 3, 20, 20, &md));
+    assert(!mdi_prepare(UINT64_MAX - 7, va, 3, 20, 20, &md));
+    assert(R.on && !barriers);
+    assert(mdi_prepare(va + 0x1ff8, va, 3, 20, 20, &md) == 20);
+    assert(md.args == 1 && !md.off && md.count == 2 && md.co == 0x1000);
+    assert(passes == 1 && barriers == 2 && gather_copies == 3);
+    assert(!memcmp(scratch, phys + 0x2ff8, 8) && !memcmp(scratch + 8, phys, 52) && scratch[60] == 0x55);
+    assert(mdi_prepare(va + 0x1fe0, va, 3, 32, 16, &md) == 16);
+    assert(!memcmp(scratch, phys + 0x2fe0, 16) && !memcmp(scratch + 16, phys, 16));
+    assert(!memcmp(scratch + 32, phys + 32, 16) && passes == 1 && barriers == 4);
+    assert(mdi_prepare(va + 0x2ff8, va, 1, 20, 20, &md) == 20);
+    assert(!memcmp(scratch, (uint8_t[20]){0}, 20) && errors == 1 && barriers == 6);
+    errors = 0;
+    vpt_set(&v, 0x2000, 0x1000, phys + 0x4000);
+    assert(mdi_prepare(va + 0x1fe0, va, 2, 32, 16, &md) == 0x1020);
+    assert(md.args == 2 && md.off == 0x2fe0 && barriers == 6);
+    R.on = 1;
+    R.mdi = md;
+    assert(mdi_prepare(va + 0x1fe0, va, 2, 32, 16, &md) == 0x1020 && R.on);
+    UB.n = 1;
+    pending = pa + 0x4000;
+    assert(mdi_prepare(va + 0x1fe0, va, 2, 32, 16, &md) == 0x1020 && !R.on);
+    R.on = 1;
+    pending = pa + 0x1000;
+    assert(mdi_prepare(va + 0x100, va, 2, 16, 16, &md) == 16 && !R.on);
+    UB.n = 0;
+    R.on = 1;
+    vpt_set(&v, 0x2000, 0x1000, phys);
+    assert(mdi_prepare(va + 0x1fe0, va, 2, 32, 16, &md) == 16 && !R.on && barriers == 8);
+    R.on = 1;
+    R.mdi = md;
+    assert(mdi_prepare(va + 0x1fe0, va, 2, 32, 16, &md) == 16 && R.on && barriers == 8);
+    R.swrite = 1;
+    assert(mdi_prepare(va + 0x1fe0, va, 2, 32, 16, &md) == 16 && !R.on && barriers == 10);
+    R.on = 1;
+    R.swrite = 0;
+    seg_gen++;
+    assert(mdi_prepare(va + 0x1fe0, va, 2, 32, 16, &md) == 16 && !R.on && barriers == 12);
+    // Only an overlapping physical alias ends the pass on the contiguous path.
+    R.on = 1; UB.n = 1; pending = pa + 0x1000 + 16;
+    assert(single_indirect(va, 16, &b, &o) && b == 2 && o == 0x1000 && R.on);
+    pending -= 4;
+    assert(single_indirect(va, 16, &b, &o) && !R.on && barriers == 12);
+    pending = UB.n = 0;
+    // Dispatch, draw and indexed draw. Validate both pieces before issuing either copy.
+    for (int n = 12; n <= 20; n += 4) {
+        for (int head = 4; head < n; head += 4) {
+            int old = gather_copies, prior = barriers;
+            R.on = 1;
+            assert(!single_indirect(va + 0x3000 - head, n, &b, &o));
+            fail_staging = 1;
+            assert(!single_indirect(va + 0x2000 - head, n, &b, &o));
+            assert(R.on && gather_copies == old && barriers == prior);
+            fail_staging = 0;
+            memset(scratch, 0xa5, sizeof scratch);
+            assert(single_indirect(va + 0x2000 - head, n, &b, &o));
+            assert(!R.on && b == 1 && !o && gather_copies == old + 2 && barriers == prior + 2);
+            assert(!memcmp(scratch, phys + 0x3000 - head, head));
+            assert(!memcmp(scratch + head, phys, n - head) && scratch[n] == 0xa5);
+        }
+    }
+    vk.vkCmdCopyBuffer = copy;
     buf_copy(pa + 0x1000, va, 48);  // identical physical range
     assert(copies == 2 && !errors);
     buf_copy(pa + 0x1008, va, 48);  // overlapping aliases
     assert(copies == 2 && errors == 1);
     buf_fill(va + 0x1ff0, 48, 42);
     assert(filled == 48 && write_dst == pa);
+    // The physical Vulkan offset decides each run, including the second run of a virtual fill.
+    sg[1].head = 65536;
+    buf_fill(va + 0x2000, 4, 42);
+    assert(filled == 52 && fill_offset == 65536 && !updated && write_dst == pa);
+    V.driver_id = VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
+    buf_fill(va + 0x2000, 4, 42);
+    assert(filled == 52 && updated == 4 && update_offset == 65536 && write_dst == pa);
+    buf_fill(va + 0x1ff8, 20, 42);
+    assert(filled == 68 && fill_offset == 65540 && updated == 8 && write_dst == pa);
+    fill_range(g_cb, 2, 131072, 65532, 42);
+    assert(updated == 12 && update_offset == 131072 && filled == 68 + 65528 && fill_offset == 131076);
+    fill_range(g_cb, 2, 65536, 65536, 42);
+    fill_range(g_cb, 2, 65540, 4, 42);
+    fill_range(g_cb, 2, 0, 4, 42);
+    assert(updated == 12 && filled == 68 + 65528 + 65536 + 8 && !fill_offset);
+    sg[1].head = 0;
     copied = copies = 0;
     buf_update(phys, va + 0x1ff0, 48);
     assert(copied == 48 && copies == 2 && write_dst == pa);
@@ -126,10 +323,19 @@ int main(void) {
     assert(recorded == 96 && need == pa);
     vpt_set(&v, 0, 0x1000, phys + 0x4000);
     assert(ssbo_desc(va, 64, &bi, &p) && bi.offset == 0x4000);
+    p_draw_idx remapped = {va, 3, 1};
+    assert(index_range(&remapped, 0, 2, &b, &o) && b == 2 && o == 0x4000);
+    pending = pa + 0x1000;
+    assert(!index_pending(va, 6, 0));
+    pending = pa + 0x4004;
+    assert(index_pending(va, 6, 0));
     sg[1].head = 0x100;
     assert(ssbo_desc(va, 64, &bi, &p) && bi.offset == 0x4100 && p == pa + 0x4000);
     sg[1].head = 0;
     vpt_set(&v, 0, 0x1000, NULL);
+    assert(!index_range(&remapped, 0, 2, &b, &o));
+    assert(!index_pending(va, 6, 0));
+    pending = 0;
     assert(!ssbo_desc(va, 64, &bi, &p));
     assert(ssbo_desc(pa, 64, &bi, &p) && bi.offset == 0);
     assert(p == pa);
@@ -141,6 +347,33 @@ int main(void) {
     vpt_set(&v, 0, 0x1000, phys + 0x4000);
     sparse_buffer_place(va, 0x1000, 0);
     assert(need == pa + 0x4000 && recorded == 96 + 0x2000);
+    vk.vkCmdCopyBuffer = mesh_copy;
+    sg[1].head = 0x100;
+    assert(!mesh_args(pa + 0x4004) && !mesh_args(va + 4) && mesh_copies == 2);
+    check_mesh_copy(0, 2, 0x4104, 0, 8);
+    check_mesh_copy(1, 2, 0x4104, 0, 8);
+    assert(!mesh_args(va + 0xffc) && mesh_copies == 4);
+    check_mesh_copy(2, 2, 0x50fc, 0, 4);
+    check_mesh_copy(3, 2, 0x2100, 1, 4);
+    // Remap the second word to another buffer, then make only that word invalid.
+    vpt_set(&v, 0x1000, 0x1000, (uint8_t *)(uintptr_t)src);
+    assert(!mesh_args(va + 0xffc) && mesh_copies == 6);
+    check_mesh_copy(4, 2, 0x50fc, 0, 4);
+    check_mesh_copy(5, 1, 0, 1, 4);
+    sg[0].head = 2;
+    assert(mesh_args(va + 0xffc) && mesh_copies == 6);
+    sg[0].head = 0;
+    vpt_set(&v, 0x1000, 0x1000, NULL);
+    assert(mesh_args(va + 0xffc) && mesh_copies == 6);
+    assert(mesh_args(va + 2) && mesh_args(UINT64_MAX - 3) && mesh_copies == 6);
+    vpt_set(&v, 0x1000, 0x1000, phys + 0x2000);
+    vpt_set(&v, 0, 0x1000, phys + 0x1000);
+    assert(!mesh_args(va + 4) && !mesh_args(va + 0xffc) && mesh_copies == 8);
+    check_mesh_copy(6, 2, 0x1104, 0, 8);
+    check_mesh_copy(7, 2, 0x20fc, 0, 8);
+    vpt_set(&v, 0, 0x1000, NULL);
+    assert(mesh_args(va + 4) && mesh_copies == 8);
+    assert(errors == 7);  // two earlier errors, one remap, four rate-limited mesh reports
     v.len = 0x1800;
     assert(nvn_sparse_buffer_run(va + 0x1000, 0x1000, &p) == 0x800);
     assert(!nvn_sparse_buffer_run(va + 0x1800, 1, &p));
@@ -150,14 +383,214 @@ int main(void) {
     vpt_set(&v, 0, 0x4000, phys);
     sparse_buffer_place(va, 0x4000, 0);
     assert(need == pa + 0x1000 && recorded == 96 + 0x3000);
+    // Deny staging. A hole or bad second offset must leave both runs untouched.
+    fail_staging = 1;
+    vk.vkCmdUpdateBuffer = inline_update;
+    sg[1].head = 0;
+    vpt_set(&v, 0x1000, 0x1000, NULL);
+    uint32_t words[] = {7, 11, 13};
+    write_dst = 0;
+    buf_update(words, va + 0xffc, sizeof words);
+    vpt_set(&v, 0x1000, 0x1000, (uint8_t *)(uintptr_t)src);
+    sg[0].head = 2;
+    buf_update(words, va + 0xffc, sizeof words);
+    assert(!inline_count && !write_dst && errors == 9);
+    vpt_set(&v, 0x1000, 0x1000, phys + 0x3000);
+    buf_update(words, va + 0xffc, sizeof words);
+    assert(inline_count == 2 && write_dst == pa + 0x3000);
+    assert(!memcmp(inline_bytes + 0xffc, words, 4) && !memcmp(inline_bytes + 0x3000, words + 1, 8));
+    // A joined write can exceed the maximum size of one inline command.
+    static uint8_t payload[65540];
+    for (int i = 0; i < sizeof payload; i++) payload[i] = (i * 13 + i / 65536) & 255;
+    sg[1].hi = pa + sizeof payload;
+    V.ub_join = 1;
+    int changed;
+    assert(ub_enqueue(&UB, pa, 65536, payload, 1, 1, &changed));
+    assert(ub_enqueue(&UB, pa + 65536, 4, payload + 65536, 1, 1, &changed) && UB.n == 1);
+    write_dst = 0;
+    ub_flush();
+    assert(!UB.n && !write_dst && inline_count == 4 && !memcmp(inline_bytes, payload, sizeof payload));
+    free(UB.e[0].data);
     g_nvp = 0;
     assert(!nvn_sparse_buffer_run(va + 0x1000, 4, &p));
     free(v.buffer_pages);
+    // Keep earlier demand, skip an absent leaf, stop at the first mapped page.
+    enum { leaf = 1 << 21 };
+    vpte *leaves[2] = {0};
+    uint8_t *space = calloc(1, leaf + 0x8000);
+    assert(space);
+    uintptr_t large_va = (uintptr_t)space;
+    struct vpool large = {.base=space, .len=leaf+0x8000, .size=leaf+0x8000, .pt=leaves};
+    pool = &large;
+    g_nvp = 1;
+    vpt_set(&large, leaf, 4096, phys);
+    recorded = 0;
+    sparse_buffer_need(large_va, 1);
+    sparse_buffer_need(large_va + 0x2004, leaf + 4096);
+    assert(need == pa && recorded == 4096);
+    assert(large.buffer_pages[0] == 0xfd && large.buffer_pages[leaf >> 15] == 0x0f);
+    for (int i = 1; i < leaf >> 15; i++) assert(large.buffer_pages[i] == 255);
+    free(large.buffer_pages);
+    free(space);
+    g_nvp = 0;
+    free(leaves[1]);
     free(pt[0]);
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "sparse.c"
+            source.write_text(code)
+            exe = source.with_suffix("")
+            subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined",
+                            "-pthread", "-I", GFX / "vk_android", source, "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
+    def test_texture_before_full_map(self):
+        nvn = (GFX / "nvn/hle_nvn.c").read_text()
+        code = r"""
+#include <assert.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#define __ANDROID__ 1
+#define DM_GAME_APP_POOL (1ull << 30)
+#define NVN_MEMORY_POOL_FLAGS_VIRTUAL 0x200
+#define NVN(name, ret, ...) ret name(__VA_ARGS__)
+#define LOG(...)
+#define LOGQ(...)
+#define die(...) abort()
+#define mtl_pool_del(...)
+#define mtl_pool_add(...)
+#define mtl_pool_need(...)
+#define shp_bind(...)
+#define pc_use(...) check_published()
+typedef int NVNboolean;
+typedef uintptr_t NVNtextureAddress;
+"""
+        obj = (GFX / "nvn/nvn_obj.h").read_text()
+        code += next(line.split("FITS(")[0] for line in obj.splitlines() if "} pool_t;" in line)
+        code += r"""
+typedef pool_t NVNmemoryPool;
+typedef struct { const pool_t *pool; int64_t off; uint8_t *mem; uint8_t storage_extended : 1; } NVNtexture;
+#define CTX(t) (t)
+typedef NVNtexture tex_t;
+typedef void NVNmappingRequest;
+static pool_t *observed;
+static uint8_t *expected;
+static void check_published(void) {
+    // The first callback after the mapping lock is released can already see the pool.
+    if (observed) assert(observed->mem == expected);
+}
+static _Atomic uintptr_t g_vp_lo = UINTPTR_MAX, g_vp_hi;
+static void sparse_buffer_place(uint64_t a, uint64_t n, int record) { abort(); }
+"""
+        code += nvn[nvn.index("typedef struct { NVNmemoryPool *phys;"):nvn.index("// Samplers: the getters")]
+        code += function(nvn, "static struct vpool *vpool_at(")
+        code += function(nvn, "uint64_t nvn_sparse_copy(")
+        i = nvn.index("nvn_tex_layout(&o->d, &o->L);", nvn.index("NVN(nvnTextureInitialize,"))
+        code += "static void capture(tex_t *o, const tex_t *s) {\n"
+        code += nvn[nvn.index("\n", i):nvn.index("    {   // A texture whose format", i)] + "}\n"
+        i = nvn.index("NVN(nvnTextureGetTextureAddress,")
+        code += nvn[i:nvn.index("\n", i)]
+        code += r"""
+int main(void) {
+    _Alignas(16384) uint8_t mem[65536] = {0};
+    mem[4096] = 73; mem[0] = 29;
+    pool_t physical = {.mem=mem, .size=sizeof mem};
+    pool_t pool = {.flags=0x200, .size=sizeof mem};
+    map_req map = {&physical, 0, 0, sizeof mem, 0, 0};
+    pool.mem = vpool_reserve(&pool);
+    observed = &pool; expected = mem;
+    assert(pool.mem && nvnMemoryPoolMapVirtual(&pool, 1, &map));
+    observed = NULL;
+    tex_t t = {.pool=&pool, .off=4096};
+    capture(&t, &t);
+    assert(!pool.vp && t.mem == mem + 4096);   // map first keeps the direct alias
+
+    pool.mem = vpool_reserve(&pool);
+    assert(pool.mem);
+    tex_t builder = {.pool=&pool, .off=4096, .storage_extended=1};
+    capture(&t, &builder);
+    builder.storage_extended = 0;
+    tex_t saved = t;
+    assert(saved.storage_extended == 1);
+    uintptr_t a = (uintptr_t)saved.mem;
+    assert(nvnMemoryPoolMapVirtual(&pool, 1, &map));
+    assert(a == nvnTextureGetTextureAddress(&t));
+    assert(pool.vp && !pool.vp->buffer_pages);
+    uint8_t value;
+    assert(!nvn_sparse_copy(saved.pool, &value, a, 1) && value == 73);
+    map = (map_req){&physical, 0, 4096, 4096, 0, 0};
+    assert(nvnMemoryPoolMapVirtual(&pool, 1, &map));
+    assert(!nvn_sparse_copy(saved.pool, &value, a, 1) && value == 29);
+    map.phys = NULL;
+    assert(nvnMemoryPoolMapVirtual(&pool, 1, &map));
+    assert(nvn_sparse_copy(saved.pool, &value, a, 1) == 1 && value == 0);
+    vpool_release(&pool);
+    assert(!g_nvp);
+    // A rejected whole mapping must keep the reservation intact for the next request.
+    pool.mem = vpool_reserve(&pool);
+    uint8_t *reservation = pool.mem;
+    map = (map_req){&physical, 4096, 0, sizeof mem, 0, 0};
+    assert(reservation && !nvnMemoryPoolMapVirtual(&pool, 1, &map));
+    assert(pool.vp && pool.mem == reservation);
+    map.poff = 0;
+    assert(nvnMemoryPoolMapVirtual(&pool, 1, &map));
+    assert(!nvn_sparse_copy(&pool, &value, (uintptr_t)reservation, 1) && value == 29);
+    vpool_release(&pool);
+    // The first item spans the pool. A later item can still punch a hole or replace a page.
+    _Alignas(16384) uint8_t b[4096], out[12288];
+    memset(b, 0xbb, sizeof b);
+    memset(mem, 0xaa, sizeof mem);
+    pool_t other = {.mem=b, .size=sizeof b};
+    for (int test = 0; test < 2; ++test) {
+        pool.mem = vpool_reserve(&pool);
+        assert(pool.mem);
+        reservation = pool.mem;
+        map_req seq[] = {{&physical, 0, 0, sizeof mem, 0, 0}, {test == 1 ? &other : NULL, 0, 4096, 4096, 0, 0}};
+        assert(nvnMemoryPoolMapVirtual(&pool, 2, seq));
+        assert(pool.vp && pool.mem == reservation);
+        for (int rebind = 0; rebind < 2; ++rebind) {
+            int backed = test == 1 || rebind;
+            if (rebind) {
+                seq[1].phys = &other;
+                assert(nvnMemoryPoolMapVirtual(&pool, 1, seq+1));
+            }
+            memset(out, 0xcc, sizeof out);
+            assert(nvn_sparse_copy(&pool, out, (uintptr_t)reservation, sizeof out) == (backed ? 0 : 4096));
+            for (int i = 0; i < sizeof out; ++i) {
+                assert(out[i] == (i / 4096 == 1 ? (backed ? 0xbb : 0) : 0xaa));
+                assert(mem[i] == 0xaa);
+            }
+        }
+        vpool_release(&pool);
+        assert(!g_nvp);
+    }
+    // A redundant subrange points at the same pages and can keep the direct alias.
+    pool.mem = vpool_reserve(&pool);
+    map_req same[] = {{&physical, 0, 0, sizeof mem, 0, 0}, {&physical, 4096, 4096, 4096, 0, 0}};
+    assert(pool.mem && nvnMemoryPoolMapVirtual(&pool, 2, same));
+    assert(!pool.vp && pool.mem == mem);
+    // Moving the same pool's pages to a different offset needs the page table.
+    pool.mem = vpool_reserve(&pool);
+    same[1].poff = 0;
+    mem[0] = 17;
+    assert(pool.mem && nvnMemoryPoolMapVirtual(&pool, 2, same));
+    assert(pool.vp && !nvn_sparse_copy(&pool, &value, (uintptr_t)pool.mem + 4096, 1) && value == 17);
+    same[1].size = UINT64_MAX - 4095;
+    assert(!nvnMemoryPoolMapVirtual(&pool, 1, same+1));
+    assert(!nvn_sparse_copy(&pool, &value, (uintptr_t)pool.mem + 4096, 1) && value == 17);
+    vpool_release(&pool);
+    free(g_vp);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "virtual.c"
             source.write_text(code)
             exe = source.with_suffix("")
             subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined",

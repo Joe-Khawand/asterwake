@@ -190,6 +190,7 @@ static int init_once(void) {
     if (x_fd) dext[ndext++] = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME;
     if (V.display_timing) dext[ndext++] = VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME;
     // The draw path (vka_draw.c): each one optional, with a fallback when absent
+    int x_mask = has_ext(de, nde, VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
     int x_push = has_ext(de, nde, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME), x_vin = has_ext(de, nde, VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
     const char *x_rob = has_ext(de, nde, VK_KHR_ROBUSTNESS_2_EXTENSION_NAME) ? VK_KHR_ROBUSTNESS_2_EXTENSION_NAME : has_ext(de, nde, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME) ? VK_EXT_ROBUSTNESS_2_EXTENSION_NAME : NULL;
     const char *x_i8 = has_ext(de, nde, VK_KHR_INDEX_TYPE_UINT8_EXTENSION_NAME) ? VK_KHR_INDEX_TYPE_UINT8_EXTENSION_NAME : has_ext(de, nde, VK_EXT_INDEX_TYPE_UINT8_EXTENSION_NAME) ? VK_EXT_INDEX_TYPE_UINT8_EXTENSION_NAME : NULL;
@@ -208,7 +209,20 @@ static int init_once(void) {
     // driver's fault). Keyed on the driver ID it reports. DM_VK_MESH=1 takes the extension there, =0 leaves it off on every driver
     VkPhysicalDeviceDriverProperties pdr0 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
     VkPhysicalDeviceProperties2 pp0 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pdr0};
+    int x_provoking = 0, x_discard = 0;
+#ifdef __ANDROID__
+    x_discard = has_ext(de, nde, VK_EXT_DISCARD_RECTANGLES_EXTENSION_NAME);
+    x_provoking = has_ext(de, nde, VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME);
+#endif
+    VkPhysicalDeviceProvokingVertexPropertiesEXT pprov = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_PROPERTIES_EXT, .pNext = pp0.pNext};
+    if (x_provoking) pp0.pNext = &pprov;
+    VkPhysicalDeviceDiscardRectanglePropertiesEXT pdiscard = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DISCARD_RECTANGLE_PROPERTIES_EXT, .pNext = pp0.pNext};
+    if (x_discard) pp0.pNext = &pdiscard;
     vk.vkGetPhysicalDeviceProperties2(V.pd, &pp0);
+    // A list may switch mode between draws in a single render pass.
+    if (x_provoking && pprov.provokingVertexModePerPipeline) dext[ndext++] = VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME;
+    else x_provoking = 0;
+    if (x_discard && pdiscard.maxDiscardRectangles) dext[ndext++] = VK_EXT_DISCARD_RECTANGLES_EXTENSION_NAME;
     int merge = pdr0.driverID == VK_DRIVER_ID_MESA_TURNIP && VKA_ENV("DM_VK_HOLD_COMPUTE_DEVICE", 1) && has_ext(de, nde, VK_KHR_MAINTENANCE_8_EXTENSION_NAME);
     if (merge) dext[ndext++] = VK_KHR_MAINTENANCE_8_EXTENSION_NAME;
     int mesh_qcom = mesh_ext && pdr0.driverID == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && !(mesh_env && *mesh_env);
@@ -304,10 +318,14 @@ static int init_once(void) {
     static VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR fcd = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR};
     static VkPhysicalDeviceMaintenance8FeaturesKHR f8 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_8_FEATURES_KHR};
     static VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT fimage64 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_IMAGE_ATOMIC_INT64_FEATURES_EXT};
+    static VkPhysicalDeviceProvokingVertexFeaturesEXT fprov = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT};
     void *chain = placed ? &fmp : NULL;
 #define LINK(on, st) if (on) { (st).pNext = chain; chain = &(st); }
     static struct { VkStructureType sType; void *pNext; VkBool32 queuePerfHint; } fph = {(VkStructureType)1000302001};   // VkPhysicalDeviceQueuePerfHintFeaturesQCOM (not in the NDK's headers yet)
+    LINK(x_provoking, fprov)
     LINK(x_image64, fimage64) LINK(merge, f8) LINK(x_vin, fvin) LINK(x_rob, frob) LINK(x_i8, fi8) LINK(x_div, fdiv) LINK(x_ph, fph) LINK(x_gpl, fgpl) LINK(x_mesh, fmesh) LINK(x_fault, ffault) LINK(x_cr, fcr) LINK(x_tba, ftba) LINK(x_cderiv, fcd)
+    static VkPhysicalDeviceExtendedDynamicState3FeaturesEXT fmask = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
+    LINK(x_mask, fmask)
 #undef LINK
     static VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     f13.pNext = chain;
@@ -315,6 +333,18 @@ static int init_once(void) {
     static VkPhysicalDeviceVulkan11Features f11 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &f12};
     static VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f11};
     vk.vkGetPhysicalDeviceFeatures2(V.pd, &f2);
+    // Only enable the queried mask bit. The feature chain also lives through vka_hold_device.
+    if (x_mask) {
+        if (fmask.extendedDynamicState3SampleMask) {
+            dext[ndext++] = VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME;
+            fmask = (VkPhysicalDeviceExtendedDynamicState3FeaturesEXT){VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT,
+                                                                       .pNext = fmask.pNext, .extendedDynamicState3SampleMask = VK_TRUE};
+        } else f13.pNext = fmask.pNext;
+    }
+    V.provoking_last = x_provoking && fprov.provokingVertexLast;
+    fprov.transformFeedbackPreservesProvokingVertex = VK_FALSE;
+    V.image_cube_array = f2.features.imageCubeArray;
+    V.cube_views = VKA_ENV("DM_VK_CUBE_VIEWS", 0);
     V.pc_merge = merge && f8.maintenance8;
     V.int64 = f2.features.shaderInt64;   // (enabled with the rest of f2) 0 on Qualcomm's 512.676 (Adreno 740): vka_shader.c csm_i64
     V.image_atomic64 = 0;
@@ -334,7 +364,7 @@ static int init_once(void) {
     if (x_mesh && !fmesh.meshShader) fmesh.taskShader = VK_FALSE;   // (task shading is of no use without mesh shading)
     V.push_desc = x_push; V.vin_dyn = x_vin && fvin.vertexInputDynamicState; V.null_desc = x_rob && frob.nullDescriptor; V.idx8 = x_i8 && fi8.indexTypeUint8;
     V.divisor = x_div && fdiv.vertexAttributeInstanceRateDivisor; V.logic_op = f2.features.logicOp; V.dual_src = f2.features.dualSrcBlend; V.geom = f2.features.geometryShader;
-    V.tess = f2.features.tessellationShader; V.depth_clamp = f2.features.depthClamp; V.fill_lines = f2.features.fillModeNonSolid; V.depth_bias_clamp = f2.features.depthBiasClamp;
+    V.tess = f2.features.tessellationShader; V.depth_clamp = f2.features.depthClamp; V.fill_lines = f2.features.fillModeNonSolid; V.wide_lines = f2.features.wideLines; V.depth_bias_clamp = f2.features.depthBiasClamp;
     V.depth_bounds = f2.features.depthBounds && VKA_ENV("DM_VK_DEPTH_BOUNDS", 1);   // (enabled with the rest of f2; DM_VK_DEPTH_BOUNDS=0: the bounds ignored, as before)
     V.multi_vp = f2.features.multiViewport; V.a2c = 1; V.vstores = f2.features.vertexPipelineStoresAndAtomics; V.fstores = f2.features.fragmentStoresAndAtomics; V.mesh = x_mesh && fmesh.meshShader; V.task = V.mesh && fmesh.taskShader;
     if (!f12.timelineSemaphore || !f13.dynamicRendering) { VRED("the device lacks timeline semaphores (%d) or dynamic rendering (%d)", f12.timelineSemaphore, f13.dynamicRendering); return 0; }
@@ -352,6 +382,8 @@ static int init_once(void) {
     if ((r = vk.vkCreateDevice(V.pd, &g_dci, vka_hostmem_callbacks(), &V.dev))) { VRED("vkCreateDevice %d", r); return 0; }
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
+    V.sample_mask_dyn = x_mask && fmask.extendedDynamicState3SampleMask && vk.vkCmdSetSampleMaskEXT;
+    V.discard_rect = x_discard && pdiscard.maxDiscardRectangles && vk.vkCmdSetDiscardRectangleEXT;
 #undef D
     void vka_hostmem_install(void); vka_hostmem_install();   // the live objects counted (vka_hostmem.c): first, so the wrappers below call through it
     if (!vk.vkMapMemory2KHR) vk.vkMapMemory2KHR = (PFN_vkMapMemory2KHR)vk.vkGetDeviceProcAddr(V.dev, "vkMapMemory2");   // core in 1.4
@@ -737,6 +769,17 @@ uint64_t vka_fence_next(void) {
     pthread_mutex_unlock(&g_fmu);
     return f;
 }
+// Inline recording reserves at commit. Only its own resource uses need that upcoming
+// fence. Queue queries, waits and other threads still see the last reservation.
+static _Atomic(pthread_t) g_inline_owner;
+void vka_fence_inline(int recording) {
+    // Submission recording is serialized. Other threads only compare the identity.
+    atomic_store_explicit(&g_inline_owner, recording ? pthread_self() : (pthread_t)0, memory_order_relaxed);
+}
+uint64_t vka_fence_use(void) {
+    pthread_t owner = atomic_load_explicit(&g_inline_owner, memory_order_relaxed);
+    return vka_fence_last() + (owner && pthread_equal(owner, pthread_self()));
+}
 void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
     pthread_mutex_lock(&g_fmu);
     while (g_post[fence % POST_RING].fence && g_post[fence % POST_RING].fence != fence) pthread_cond_wait(&g_fcv, &g_fmu);   // that slot's earlier fence has not completed yet
@@ -794,6 +837,19 @@ void vka_after(uint64_t fence, void (*fn)(void *), void *arg) {
     if (g_done >= fence) { pthread_mutex_unlock(&g_fmu); fn(arg); return; }
     after_rec *a = malloc(sizeof *a); *a = (after_rec){g_after, fence, fn, arg}; g_after = a;
     pthread_mutex_unlock(&g_fmu);
+}
+int vka_after_copy(uint64_t fence, void (*fn)(void *), const void *data, size_t size) {
+    // Keep the copy in the queue node so completion's free(a) releases both.
+    _Static_assert(sizeof(after_rec) % _Alignof(max_align_t) == 0, "retirement payload alignment");
+    if (size > SIZE_MAX - sizeof(after_rec)) return 0;
+    after_rec *a = malloc(sizeof *a + size);
+    if (!a) return 0;
+    memcpy(a + 1, data, size);
+    pthread_mutex_lock(&g_fmu);
+    if (g_done >= fence) { pthread_mutex_unlock(&g_fmu); fn(a + 1); free(a); return 1; }
+    *a = (after_rec){g_after, fence, fn, a + 1}; g_after = a;
+    pthread_mutex_unlock(&g_fmu);
+    return 1;
 }
 // ---------- Gates ----------
 // A GPU wait for an event the CPU sets (vka_qsched.h "Waits for the CPU"): the replay records the waiting work at once and its next vkQueueSubmit waits for a value of the
@@ -992,12 +1048,17 @@ void vka_gate_stats(uint64_t *n_word, uint64_t *n_cpu, uint64_t *n_time, uint64_
 // pending, at most timeout_ns (a gate opens a millisecond or two after the frame before it ends: the game's CPU signals its event then); returns those still pending
 int vka_gate_pending(void) { return g_gate_up > 0 ? atomic_load(&g_gate_pend) : 0; }
 int vka_gate_unsignalled(uint64_t g) { return g && g > atomic_load_explicit(&g_gate_last_g, memory_order_relaxed); }
-int vka_gate_drain(uint64_t timeout_ns) {
+int vka_gate_drain(uint64_t start_ns, uint64_t timeout_ns) {
     if (g_gate_up <= 0) return 0;
-    uint64_t t0 = now_ns();
     pthread_mutex_lock(&g_gmu);
-    while (g_gate_out < g_gate_in && now_ns() - t0 < timeout_ns) {   // (the gate thread looks every millisecond, nvnEventSignal at once)
-        struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl); dl.tv_nsec += 500000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
+    while (g_gate_out < g_gate_in) {
+        // The budget can expire while dropping the queue lock or taking this lock.
+        struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
+        uint64_t elapsed = now_ns() - start_ns;
+        if (elapsed >= timeout_ns) break;
+        uint64_t left_ns = timeout_ns - elapsed;
+        dl.tv_nsec += left_ns < 500000 ? (long)left_ns : 500000;
+        if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
         pthread_cond_timedwait(&g_gidle, &g_gmu, &dl);
     }
     int left = (int)(g_gate_in - g_gate_out);
@@ -1070,6 +1131,23 @@ static void hang_declare(uint64_t want, uint64_t at, double s, const char *what)
     pthread_t th; if (!pthread_create(&th, NULL, hang_exit_main, NULL)) pthread_detach(th);
 }
 
+// A failed recording or submit can follow work with no timeline signal of its
+// own, including an earlier part of this submission. Keep the original gate
+// and put the signal behind that work on the queue. A host signal could pass it.
+void vka_fence_recover(uint64_t signal, uint64_t gate, void *ops, int n, void (*run)(void *, int)) {
+    if ((signal || gate) && !vka_hung()) {
+        VkResult r = vka_submit_fence(VK_NULL_HANDLE, signal, VK_NULL_HANDLE, gate);
+        if (r && !vka_hung()) {
+            // No safe completion point remains. Use the existing hang path to
+            // retain in-flight storage and drain the CPU effects in order.
+            char why[96]; snprintf(why, sizeof why, "empty submission after a replay failure returned %d", r);
+            hang_declare(signal, vka_done(), 0, why);
+        }
+    }
+    if (signal) vka_fence_post(signal, ops, n, run);
+    else free(ops);   // carry_take kept any effects for a later signal
+}
+
 // A host wait for the timeline. Test switch DM_VK_TL_POLL=1 (live): it reads the counter every 0.25 ms instead of blocking in vkWaitSemaphores (does a driver's
 // blocking wait hold its submissions back? Turnip v32 on KGSL, Ocarina of Time's note)
 VkResult vka_tl_wait(VkSemaphore s, uint64_t v, uint64_t timeout_ns) {
@@ -1094,7 +1172,11 @@ static void *completion_main(void *arg) {
         // Wait for the next fence, not the last one handed to the queue: each fence is published (and its waiters woken) when the GPU reaches it. Waiting for the last one
         // held every earlier fence back until all work queued at that moment had run: Donkey Kong Bananza waits for its previous frame's last fence after queueing two
         // submissions of the next frame, so its wait ended only when those were done too. DM_VK_DONE_LAST=1 (live) waits for the last one, as before, for A/B runs
-        uint64_t sub = g_submitted, done = g_done, want = VKA_ENV("DM_VK_DONE_LAST", 0) ? sub : done + 1; pthread_mutex_unlock(&g_fmu);
+        uint64_t sub = g_submitted, done = g_done, want = VKA_ENV("DM_VK_DONE_LAST", 0) ? sub : done + 1;
+        // A parked queue can leave gaps. The next posted signal carries their
+        // event and counter writes, which must run before any waiter sees done.
+        while (want < sub && g_post[want % POST_RING].fence != want) want++;
+        pthread_mutex_unlock(&g_fmu);
         uint64_t v = 0;
         if (!vka_hung()) {
             // The counter is read only for DM_VK_DONE_LAST: a wait that returned has reached want, and on a driver whose zero-timeout queries wait for the GPU ("Host-signalled
@@ -1248,7 +1330,7 @@ static sblk *ready_take(void) {   // under g_smu: a ready block, or NULL (the he
     return b;
 }
 // Keep the usual allocator's block lookup free of index-usage tests.
-static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, VkDeviceSize align, vka_span *out, int indices) {
+static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, VkDeviceSize align, vka_span *out, int indices, int indirect) {
     if (!align) align = 16;
     int c = !indices && vka_scr_up ? 1 : 0;
     pthread_mutex_lock(&g_smu);
@@ -1259,6 +1341,9 @@ static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, Vk
         uint64_t done = vka_done(), udone = up_done(); sblk **best = NULL;
         int saver = VKA_ENV("DM_VK_RAM_SAVER", 0);
         VkDeviceSize bytes = vkhw_block_bytes(saver, !b && saver >= 2 && VKA_ENV("DM_VK_SCRATCH_SMALL", 1), n);
+        // A few argument words can be the only staging in a draw-only submission. While the
+        // normal staging worker is cold, reuse a 64 KiB block without starting its large pool.
+        if (indirect && !b && !g_rstate && n <= 65536) bytes = 65536;
         // Match the block class, so a tiny submission cannot pin a warm 16 MiB block or a large one drain the small pool.
         VkDeviceSize cap = bytes < (16u << 20) || (bytes == (16u << 20) && keep_ms() > 0) ? bytes : (VkDeviceSize)-1;
         for (sblk **pp = &g_busy; *pp; pp = &(*pp)->next) if ((*pp)->size >= bytes && (*pp)->size <= cap && (!indices || (*pp)->indices) && sblk_idle(*pp, done, udone) && (!best || (*pp)->size < (*best)->size)) best = pp;
@@ -1275,8 +1360,9 @@ static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, Vk
     pthread_mutex_unlock(&g_smu);
     return 1;
 }
-int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return scratch_span(n, align, out, 0); }
-int vka_scratch_indices(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return scratch_span(n, align, out, 1); }
+int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return scratch_span(n, align, out, 0, 0); }
+int vka_scratch_indirect(VkDeviceSize n, vka_span *out) { return scratch_span(n, 4, out, 0, 1); }
+int vka_scratch_indices(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return scratch_span(n, align, out, 1, 0); }
 static void retire(int c, uint64_t value) {
     pthread_mutex_lock(&g_smu);
     while (g_open[c]) { sblk *b = g_open[c]; g_open[c] = b->next; b->fence = value; b->next = g_busy; g_busy = b; }

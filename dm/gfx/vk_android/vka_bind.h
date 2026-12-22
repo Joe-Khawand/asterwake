@@ -36,6 +36,9 @@ typedef struct {
     uint32_t dispatch[3];              // the dispatch's group counts (c0 + DMSH_C0_DISPATCH, and with nvn2 also c0 + DMSH_C0_DISPATCH_NVN2)
     uint32_t nvn2;                     // a Switch 2 game (NVN2): its compute reads the group counts at c0 + DMSH_C0_DISPATCH_NVN2. Set by the replay (vka_nvn2), not here: this file stays host-free
     uint32_t samples;                  // the pass's sample count (the pixel stage's sample table)
+    uint32_t message_bound, accel_bound[9];
+    struct { uint64_t address; uint32_t value, pad; } message[9];
+    uint64_t accel[9][32];             // graphics, compute, retained ray state
 } vka_bstate;
 
 // NVN stage ↔ ABI stage (DMSH_VK_STAGE_*: vertex 0, tess control 1, tess evaluation 2, geometry 3, fragment 4, compute 5, task 6, mesh 7). NVN2's task and mesh stages are 6 and 7

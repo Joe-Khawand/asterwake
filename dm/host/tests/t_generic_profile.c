@@ -31,6 +31,26 @@ static void fixture(const char *mods, const char *reserve, const char *pool, con
 static const char *read_profile(void) { return generic_profile_read(&p, path, title, MODS, BUILD); }
 
 int main(void) {
+    assert(!dm_generic_render_cond);
+    generic_render_configure("1");
+    assert(dm_generic_render_cond == 1);
+    generic_render_configure("2");
+    assert(dm_generic_render_cond == 2);
+    generic_render_configure("20");
+    assert(!dm_generic_render_cond);
+    generic_render_configure("3");
+    assert(!dm_generic_render_cond);
+    generic_render_configure(NULL);
+#ifdef DM_GENERIC_COND_TRIAL
+    assert(dm_generic_render_cond == 2);
+#else
+    assert(!dm_generic_render_cond);
+#endif
+    generic_render_configure("10");
+    assert(!dm_generic_render_cond);
+    generic_render_configure("0");
+    assert(!dm_generic_render_cond);
+
     char name[] = "/tmp/nxprofile_XXXXXX";
     int fd = mkstemp(name);
     assert(fd >= 0);

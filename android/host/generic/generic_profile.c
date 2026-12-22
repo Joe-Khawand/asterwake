@@ -5,6 +5,15 @@
 #include <string.h>
 
 struct generic_profile dm_generic;
+int dm_generic_render_cond;
+
+void generic_render_configure(const char *value) {
+#ifdef DM_GENERIC_COND_TRIAL
+    // Only the separate comparison build. Explicit values still select the control paths.
+    if (!value) { dm_generic_render_cond = 2; return; }
+#endif
+    dm_generic_render_cond = value && !strcmp(value, "2") ? 2 : value && !strcmp(value, "1");
+}
 
 // Match profile_guess.load_order and the module names accepted by the ExeFS survey.
 static int read_modules(struct generic_profile *p, char *list) {

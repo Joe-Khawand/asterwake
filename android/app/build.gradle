@@ -17,6 +17,8 @@ def nxPlay = providers.gradleProperty('nxPlay').getOrElse('false') == 'true'
 // -PnxApp=<suffix> builds another test app, dev.nxnative.android.<suffix> ("Asterwake <suffix>", or -PnxLabel), beside the test app: one game's bring-up (-PnxApp=mkw) installs
 // without replacing the test app other agents run. It is a test app (saves-test/), with its own files folder (Android/data/dev.nxnative.android.<suffix>/files: env.txt, logs)
 def nxApp = providers.gradleProperty('nxApp').getOrElse('')
+def nxGenericCondTrial = providers.gradleProperty('nxGenericCondTrial').getOrElse('false').toBoolean()
+if (nxGenericCondTrial && !nxApp) throw new GradleException('nxGenericCondTrial requires a separate test app (-PnxApp)')
 if (nxApp && !(nxApp ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxApp must be lower-case letters and digits, not $nxApp")
 if (nxApp && nxPlay) throw new GradleException('nxApp and nxPlay build different apps: give one of them')
 // -PnxLive=true builds the public release (dev.asterwake.android, "Asterwake"): the play app's behaviour (saves/<id>, no test switches), not debuggable, signed
@@ -316,6 +318,7 @@ android {
         buildConfigField 'String', 'NX_REWRITER', "\"$nxRewriter\""
         externalNativeBuild {
             cmake {
+                if (nxGenericCondTrial) arguments "-DNX_GENERIC_COND_TRIAL=ON"
                 arguments "-DNX_NPU_SUPPORT=${nxNpuSupport ? 'ON' : 'OFF'}"
                 arguments "-DNX_FSR4_LITE=${nxFsr4 ? 'ON' : 'OFF'}"
                 arguments "-DNX_MLFG=${nxMlfgArches ? 'ON' : 'OFF'}"

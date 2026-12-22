@@ -152,8 +152,32 @@ static void t_size(void) {
     CHECK(vka_memu_size_want(17 * MB + MB / 5, 0, start, maxw) == 26 * MB, "17.2 MiB asked: 26 MiB, whole MiB up (%u)", vka_memu_size_want(17 * MB + MB / 5, 0, start, maxw) / MB);
     CHECK(vka_memu_size_want(200 * MB, 0, start, maxw) == maxw && vka_memu_size_want(0, 0, 300 * MB, maxw) == maxw, "never past DM_VK_MESH_EMU_MB");
     CHECK(vka_memu_size_want(4 * MB, 40 * MB, start, maxw) == 60 * MB && vka_memu_size_want(40 * MB, 4 * MB, start, maxw) == 60 * MB, "a persisted hint is honoured as demand");
+    vka_memu_layout l = {.indexed = 1, .max_v = 3, .max_p = 1, .vw = 8, .pw = 7};
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, 16384), 0, MB, maxw, 1) == 3 * MB, "first indexed draw needs 442375 words plus predicted headroom");
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, 16384), 0, MB, maxw, 0) == 442375, "prediction off still reserves the alignment");
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, 16384), 0, MB, 442375, 1) == 442375, "exact limit fits");
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, 16384), 0, MB, 442374, 1) == MB, "oversized draw leaves plan alone");
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, 16384), 442375, MB, maxw, 1) == MB, "room in existing arena avoids another growth");
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, 16384), 0, 2 * MB, maxw, 1) == 2 * MB, "fits planned size");
+    CHECK(vka_memu_size_first(vka_memu_size_direct(NULL, 16384), 0, MB, maxw, 1) == MB && vka_memu_size_first(vka_memu_size_direct(&l, 0), 0, MB, maxw, 1) == MB, "unknown or zero groups");
+    uint64_t two = 2ull * vka_memu_size_direct(&l, 8192);
+    CHECK(two == 442382 && vka_memu_size_first(two, 0, MB, maxw, 1) == 3 * MB, "reserve both direct records in the batch");
+    l.indexed = 0;
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, 16384), 0, MB, maxw, 0) == 16385 * 31 - 1, "interleaved aligns to whole record");
+    l.task = 1;
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, 16384), 0, MB, maxw, 1) == MB, "task output is unknown");
+    l.task = 0;
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, UINT32_MAX), 0, MB, maxw, 1) == MB, "group product does not wrap");
+    l.max_p = l.max_v = UINT32_MAX;
+    CHECK(vka_memu_size_first(vka_memu_size_direct(&l, UINT32_MAX), 0, MB, maxw, 1) == MB, "layout product does not wrap");
     uint64_t d = vka_memu_size_seen(0, 30 * MB);
     CHECK(d == 30 * MB && vka_memu_size_seen(d, 10 * MB) < d && vka_memu_size_seen(d, 10 * MB) > 29 * MB, "demand rises at once, falls slowly");
+    // Indexed triangles, 24 vertices of 4 words and 16 triangles of 3 indices. Only 29127 groups fit the start size.
+    uint32_t batch = 29127 * 144 + 3, single = 60000 * 144 + 3;
+    CHECK(batch < start && vka_memu_size_request(batch, single, maxw) == single, "a clipped draw reports all its groups");
+    CHECK(vka_memu_size_want(vka_memu_size_request(batch, single, maxw), 0, start, maxw) >= single, "the repeated draw fits");
+    CHECK(vka_memu_size_request(batch, UINT32_MAX, maxw) == maxw && vka_memu_size_request(batch, 0, maxw) == batch, "bounded single draw");
+    CHECK(vka_memu_size_request(maxw + 1, UINT32_MAX, maxw) == maxw + 1, "preserve genuine batch overflow");
     // The batch cap (upstream #620): an arena limited to 128 MiB
     const uint32_t lim = 128 * MB;
     CHECK(vka_memu_cap_after(128, lim, lim, 128) == 128 && vka_memu_cap_after(128, 64 * MB, lim, 128) == 128, "a batch within the limit leaves the cap");
@@ -310,6 +334,100 @@ static void t_task_reads(const uint32_t *w, size_t n, int direct) {
     CHECK(search == 18 && (direct ? copy == 0 : copy > 0) && !unguarded, "mesh arena reads: %d in task lookup, %d in payload range, %d unguarded", search, copy, unguarded);
 }
 
+// Give the triangle and pixel fixtures a matching PrimitiveId. Move the pixel fixture's second vector to the mesh's location 2,
+// leaving location 1 for the flat integer. Allocate new ids from each fixture's bound.
+static size_t with_primitive_id(uint32_t *w, const uint32_t *src, size_t n, int mesh) {
+    uint32_t id = src[3], ptr = id + 1, arr = id + 2, elem = id + 3, val = id + 4;
+    uint32_t sint = id + 5, count = 0, lane = 0, next = 0;
+    size_t j = 5;
+    memcpy(w, src, 5 * sizeof *w);
+    w[3] = id + 7;
+    #define ADD(op, ...) do { uint32_t a[] = {op, __VA_ARGS__}; a[0] |= (sizeof a / 4) << 16; \
+                              memcpy(w + j, a, sizeof a); j += sizeof a / 4; } while (0)
+    for (size_t i = 5; i < n; i += src[i] >> 16) {
+        const uint32_t *p = src + i;
+        uint32_t op = p[0] & 0xffff, len = p[0] >> 16;
+        if (op == 21 && p[3]) sint = p[1];
+        if (op == 43 && p[3] == 126) count = p[2];
+        if (op == 128 && !next) next = p[2];   // first OpIAdd is lane + 1
+        if (op == 61 && !lane) lane = p[2];
+        if (op == 19) {   // before OpTypeVoid
+            ADD(71, id, 11, 7);   // BuiltIn PrimitiveId
+            ADD(71, id, 5271);    // PerPrimitiveEXT
+            if (!mesh) ADD(71, id, 14);   // Flat
+        }
+        if (op == 54) {   // before OpFunction
+            if (mesh) {
+                ADD(28, arr, sint, count);
+                ADD(32, ptr, 3, arr);
+                ADD(32, elem, 3, sint);
+                ADD(59, ptr, id, 3);
+            } else {
+                ADD(21, sint, 32, 1);
+                ADD(32, ptr, 1, sint);
+                ADD(59, ptr, id, 1);
+            }
+        }
+        if (op == 253) {   // before OpReturn
+            if (mesh) {   // PrimitiveId[lane] = int(lane + 1)
+                ADD(65, elem, val, id, lane);
+                ADD(124, sint, id + 6, next);
+                ADD(62, val, id + 6);
+            }
+            else ADD(61, sint, val, id);
+        }
+        if (!mesh && op == 71 && (p[2] == 5271 || p[2] == 14)) continue;
+        memcpy(w + j, p, len * sizeof *p);
+        if (!mesh && op == 71 && p[2] == 30 && p[3] == 1) w[j + 3] = 2;
+        if (op == 15) { w[j] += 1u << 16; w[j + len++] = id; }   // entry point interface
+        j += len;
+    }
+    #undef ADD
+    return j;
+}
+
+static void t_primitive_id(void) {
+    uint32_t mesh[sizeof MEMU_MESH_TRI / 4 + 40], fs[sizeof MEMU_FS_PRIM / 4 + 40], saved[sizeof fs / 4];
+    size_t m = with_primitive_id(mesh, MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, 1);
+    size_t n = with_primitive_id(fs, MEMU_FS_PRIM, sizeof MEMU_FS_PRIM / 4, 0);
+    char err[256]; vka_memu_layout L; uint64_t in; int pid;
+    CHECK(validate(mesh, m, "mesh_id") && validate(fs, n, "fs_id"), "valid PrimitiveId fixtures");
+    int ok = convert(mesh, m, 0, "tri_id", &L);
+    CHECK(ok, "convert triangles with PrimitiveId in both vertex orders");
+    if (!ok) return;
+    CHECK(!L.indexed && L.pw == 4 && L.id_slot == 2 && vka_memu_vs_locs(&L) == 5, "expanded triangles, separate ID at location 1");
+    size_t words = 0;
+    uint32_t *vs = vka_memu_vs(&L, 0, &words, err, sizeof err);
+    uint32_t out = 0, flat_id = 0, stored = 0;
+    for (size_t i = 5; vs && i < words; i += vs[i] >> 16) {
+        uint32_t op = vs[i] & 0xffff;
+        if (op == 71 && vs[i + 2] == 30 && vs[i + 3] == 1) out = vs[i + 1];
+        if (op == 71 && vs[i + 2] == 14) flat_id = vs[i + 1];
+        if (op == 62 && vs[i + 1] == out) stored = out;
+    }
+    CHECK(stored && stored == flat_id, "vertex shader stores flat PrimitiveId at location 1");
+    free(vs);
+
+    // Drop the final OpStore but keep the array and its access chain.
+    memmove(mesh + m - 5, mesh + m - 2, 2 * sizeof *mesh);
+    uint32_t *cs = vka_memu_cs(mesh, m - 3, 0, &words, err, sizeof err);
+    CHECK(!cs && validate(mesh, m - 3, "mesh_id_unused"), "refuse an unwritten PrimitiveId");
+    free(cs);
+
+    CHECK(vka_memu_fs_inputs(fs, n, &in, &pid) && in == 5 && pid, "pixel shader reads 0, 2 and PrimitiveId");
+    uint32_t *flat = vka_memu_fs_flat(fs, n, &words, err, sizeof err);
+    CHECK(flat && words <= n, "flat PrimitiveId (%s)", err);
+    if (flat && words <= n) {
+        memcpy(saved, flat, words * 4);
+        const unsigned bad[] = {0, 1, 3, 33};   // absent, occupied locations 0 and 2, out of range
+        for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+            CHECK(!vka_memu_fs_id(flat, words, bad[i]) && !memcmp(saved, flat, words * 4), "ID slot %u refused without edits", bad[i]);
+        CHECK(vka_memu_fs_id(flat, words, L.id_slot) && validate(flat, words, "fs_id_flat"), "PrimitiveId rewritten to free location");
+        CHECK(vka_memu_fs_inputs(flat, words, &in, &pid) && in == 7 && !pid && count_dec(flat, words, 14) == 1, "flat ID joins generic inputs");
+    }
+    free(flat);
+}
+
 static void t_recording(void) {
     for (int task = MEMU_NONE; task <= MEMU_SETS_FAILED; task++) {
         for (int mesh = MEMU_NONE; mesh <= MEMU_SETS_FAILED; mesh++) {
@@ -340,6 +458,7 @@ int main(void) {
     t_recording();
     t_order();
     t_size();
+    t_primitive_id();
     t_feeds();
     t_sink();
     char err[256]; vka_memu_layout L; size_t on;
@@ -362,6 +481,34 @@ int main(void) {
     convert(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, 0, "mesh_tri", &L);
     convert(MEMU_MESH_PTS, sizeof MEMU_MESH_PTS / 4, 0, "mesh_pts", &L);
     convert(MEMU_TASK, sizeof MEMU_TASK / 4, 0, "task", &L);
+    {   // Without the wrapper's final barrier, emission itself orders the payload.
+        uint32_t task[sizeof MEMU_TASK / 4];
+        size_t words = 5, n = 0;
+        memcpy(task, MEMU_TASK, 5 * sizeof *task);
+        int barriers = 0;
+        for (size_t i = 5; i < sizeof MEMU_TASK / 4; i += MEMU_TASK[i] >> 16) {
+            uint32_t op = MEMU_TASK[i] & 0xffff, len = MEMU_TASK[i] >> 16;
+            if (op == 17 && MEMU_TASK[i + 1] == 1) continue;   // MeshShadingEXT already implies Shader
+            if (op == 224) barriers++;
+            if (barriers == 2 && op != 5294 && op != 56) continue;
+            memcpy(task + words, MEMU_TASK + i, len * sizeof *task);
+            if (op == 5294) task[words + 1] = task[words + 2];   // constant count, no unsynchronized load
+            words += len;
+        }
+        CHECK(barriers == 2 && validate(task, words, "task_implicit"), "valid task with only the initial barrier");
+        uint32_t *cs = vka_memu_cs(task, words, 0, &n, err, sizeof err);
+        CHECK(cs && validate(cs, n, "task_publish") && count_op(cs, n, 17) == 1, "task with implicit publication (%s)", err);
+        if (cs) {
+            size_t first = 0, last = 0;
+            for (size_t i = 5; i < n; i += cs[i] >> 16) if ((cs[i] & 0xffff) == 224) {
+                if (!first) first = i;
+                last = i;
+            }
+            CHECK(first && last > first && count_op(cs, n, 224) == 2 && !memcmp(cs + first, cs + last, 4 * sizeof *cs)
+                  && (cs[last + 4] & 0xffff) == 57, "workgroup acquire-release barrier before payload copy");
+            free(cs);
+        }
+    }
     {   // Elect lane three instead of zero. The conversion must preserve the election and the other payload writes.
         uint32_t task[sizeof MEMU_TASK / 4], three = 0, eq = 0;
         memcpy(task, MEMU_TASK, sizeof task);
@@ -446,6 +593,13 @@ int main(void) {
         uint32_t *o = vka_memu_fs_flat(MEMU_FS_PRIM, sizeof MEMU_FS_PRIM / 4, &on, err, sizeof err);
         CHECK(o && count_dec(o, on, 5271) == 0 && count_dec(o, on, 14) == 1 && count_op(o, on, 10) == 0, "per-primitive input made flat, the extension dropped (%s)", err);
         if (o) CHECK(validate(o, on, "fs_flat"), "flat pixel shader valid");
+        free(o);
+        uint32_t fs[sizeof MEMU_FS_PRIM / 4 - 2];
+        memcpy(fs, MEMU_FS_PRIM, 5 * sizeof *fs);
+        memcpy(fs + 5, MEMU_FS_PRIM + 7, sizeof fs - 5 * sizeof *fs);
+        CHECK(validate(fs, sizeof fs / 4, "fs_implicit"), "valid per-primitive input without explicit Shader");
+        o = vka_memu_fs_flat(fs, sizeof fs / 4, &on, err, sizeof err);
+        CHECK(o && count_op(o, on, 17) == 1 && validate(o, on, "flat_implicit"), "flat shader retains Shader");
         free(o);
         o = vka_memu_fs_flat(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &on, err, sizeof err);
         CHECK(!o && !err[0], "a module without per-primitive inputs: nothing to do");

@@ -4,7 +4,7 @@
 //                     being recorded). It sets the value for VKA_ENV readers (an override table, read before the process environment) and in the environment (setenv, for host
 //                     switches read at use), then bumps vka_env_gen: every VKA_ENV call site reads its switch again on its next call. "env KEY=" clears an override
 //                     (the switch reads as unset). Switches that need a restart are named in the log line (g_restart)
-//   "capture <n>"     the next n frames, one log line each: draws, skipped draws, render passes, full barriers, clears / copies, submissions, recording ms, GPU ms
+//   "capture <n>"     the next n frames, one line each plus causes for skipped work: draws, skipped operations, render passes, full barriers, clears / copies, submissions, recording ms, GPU ms
 //   "screenshot [p]"  the next presented game frame (the window texture, before the present's scaling) as a PNG, by default ctl-shot-<frame>.png beside the control file
 //   "stats"           log lines now: the last 60 frames' averages, the frame rate, placed memory, pipelines, the switches set live, and the images by content and by why they stay
 //   "switches [g]"    one log line a switch of vka_switches.h (or of group g; "log": the group log switches, "tmp": the hunt-only ones): its value now, default,
@@ -145,10 +145,24 @@ double mtl_gpu_ms(uint64_t f);
 enum { NREC = 128 };
 typedef struct { uint64_t frame, t, draws, skipped, disp, rp, bar, ops, subs, rec_ns; } frec;   // counters at the start of frame
 static frec g_rec[NREC];
+static vka_skip_counts g_reasons[NREC];
 static _Atomic long g_capture; static uint64_t g_cap_from, g_cap_to; static _Atomic int g_stats;
 static void snap(frec *r, uint64_t f) {
     r->frame = f; r->t = now_ns(); uint64_t pipes; vka_draw_stats(&r->draws, &r->skipped, &r->disp, &pipes);
     r->rp = vka_n_rp; r->bar = vka_n_bar; vka_exec_counts(&r->ops, &r->subs, &r->rec_ns);
+}
+static void cap_skips(uint64_t f) {
+    static const char *const names[] = {"unbound-shader", "missing-shader", "refused-shader", "compiling", "no-pipeline", "bindings", "render-pass", "state", "other"};
+    _Static_assert(sizeof names / sizeof names[0] == VKS_REASONS, "skip reason names");
+    const vka_skip_counts *a = &g_reasons[f % NREC], *b = &g_reasons[(f + 1) % NREC];
+    for (int op = 0; op < 2; op++) {
+        char msg[384]; size_t used = 0;
+        for (int i = 0; i < VKS_REASONS && used < sizeof msg; i++) {
+            uint64_t n = b->count[op][i] - a->count[op][i];
+            if (n) used += (size_t)snprintf(msg + used, sizeof msg - used, " %s=%llu", names[i], (unsigned long long)n);
+        }
+        if (used) VLOG("ctl: skips frame %llu %s%s", (unsigned long long)f, op ? "dispatch" : "draw", msg);
+    }
 }
 static void cap_line(uint64_t f) {   // frame f, once its GPU time is in (8 frames on)
     const frec *a = &g_rec[f % NREC], *b = &g_rec[(f + 1) % NREC];
@@ -157,6 +171,7 @@ static void cap_line(uint64_t f) {   // frame f, once its GPU time is in (8 fram
          (unsigned long long)f, (b->t - a->t) / 1e6, (unsigned long long)(b->draws - a->draws), (unsigned long long)(b->skipped - a->skipped), (unsigned long long)(b->disp - a->disp),
          (unsigned long long)(b->rp - a->rp), (unsigned long long)(b->bar - a->bar), (unsigned long long)(b->ops - a->ops), (unsigned long long)(b->subs - a->subs),
          (b->rec_ns - a->rec_ns) / 1e6, mtl_gpu_ms(f));
+    if (b->skipped != a->skipped) cap_skips(f);
 }
 static void stats_line(uint64_t f) {
     int n = 60; while (n > 1 && g_rec[(f - (uint64_t)n) % NREC].frame != f - (uint64_t)n) n--;
@@ -183,6 +198,7 @@ void vka_ctl_frame(uint64_t f) {   // mtl_set_frame: frame f begins
     snap(&g_rec[f % NREC], f);
     long c = atomic_load_explicit(&g_capture, memory_order_relaxed);
     if (c > 0) { if (!g_cap_from) { g_cap_from = f; g_cap_to = f + (uint64_t)c; VLOG("ctl: capture of frames %llu-%llu begins", (unsigned long long)f, (unsigned long long)(g_cap_to - 1)); } atomic_store(&g_capture, 0); }
+    if (g_cap_from && f <= g_cap_to) g_rec[f % NREC].skipped = vka_draw_skip_counts(&g_reasons[f % NREC]);
     if (g_cap_from && f >= 9 && f - 9 >= g_cap_from) {   // GPU time is in 8 frames late
         cap_line(f - 9);
         if (f - 9 + 1 >= g_cap_to) { VLOG("ctl: capture done"); g_cap_from = g_cap_to = 0; }

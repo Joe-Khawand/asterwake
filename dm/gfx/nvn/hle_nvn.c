@@ -1,5 +1,6 @@
 // NVN interface layer: takes over the nvnBootstrapLoader imported by main; the NVN driver in sdk is not executed at all.
-// All 523 NVN names return counting thunks (nvn_thunks.S), and the thunks forward to the implementations here:
+// The table in nvn_thunks.S provides counting and forwarding entries.
+// Ordinary Android command-buffer calls can go straight to the registered function.
 //   - those with semantics (device / memory pools / textures and samplers / queue / window / sync / events / command buffer memory) are implemented per NVN semantics, and the objects are real;
 //   - those that only change GPU state and have no CPU-visible result (state objects, bindings, draws, clears...) are recorded as commands and replayed at submit;
 //   - the rest (the 307 that main only loads but never calls + those without a prototype in the header) go to nvn_unimpl_entry: reports a failure and prints the name when called.
@@ -104,10 +105,23 @@ static void nvn_init_slots(void) {
     g_nsem = hit;
 }
 
+static void nvn_nop(void);
 static void *nvn_lookup(const char *name) {
     nvn_init_slots();
-    for (unsigned i = 0; i < NVN_NFUNC; i++)
-        if (!strcmp(nvn_names[i], name)) return nvn_counting() ? nvn_thunk[i] : nvn_thunk_fast[i];
+    for (unsigned i = 0; i < NVN_NFUNC; i++) {
+        if (strcmp(nvn_names[i], name)) continue;
+        if (nvn_counting()) return nvn_thunk[i];
+#ifdef __ANDROID__
+        // The shared assembly entries need the slot in x16. Ordinary command
+        // handlers use only their arguments, so avoid the extra jump per call.
+        void *fn = nvn_slot[i].fn;
+        if (fn != (void *)nvn_unimpl_entry && fn != (void *)nvn_big_entry &&
+            fn != (void *)nvn_prof_entry && fn != (void *)nvn_nop &&
+            !strncmp(name, "nvnCommandBuffer", 16))
+            return fn;
+#endif
+        return nvn_thunk_fast[i];
+    }
     LOGQ(nvn, "[RED] NVN address lookup of an unknown name: %s", name ? name : "(null)");
     return NULL;
 }
@@ -124,12 +138,24 @@ HLE_FORCE("nvnBootstrapLoader", "the NVN graphics API is replaced wholesale with
 #include "nvn_capture.h"   // DM_NVN_CAPTURE hooks
 
 // ---------- Device ----------
+#ifdef __ANDROID__
+static _Atomic int g_integer_clears, g_sparse_copies, g_control_records;
+int nvn_sparse_copies(void) { return atomic_load_explicit(&g_sparse_copies, memory_order_relaxed); }
+#endif
 NVN(nvnDeviceBuilderSetDefaults, void, NVNdeviceBuilder *b) { memset(b, 0, sizeof(dev_builder_t)); }
 NVN(nvnDeviceBuilderSetFlags, void, NVNdeviceBuilder *b, int f) { ((dev_builder_t *)b)->flags = f; }
 NVN(nvnDeviceBuilderGetFlags, int, const NVNdeviceBuilder *b) { return (int)((const dev_builder_t *)b)->flags; }
 NVN(nvnDeviceInitialize, NVNboolean, NVNdevice *d, const NVNdeviceBuilder *b) {
     dev_t_ *o = (dev_t_ *)d; memset(o, 0, sizeof *o);
     o->magic = MAGIC('D', 'E', 'V', 0); o->flags = ((const dev_builder_t *)b)->flags;
+#ifdef __ANDROID__
+    const char *sc = getenv("DM_VK_SPARSE_COPIES");
+    atomic_store_explicit(&g_sparse_copies, sc && !strcmp(sc, "1"), memory_order_relaxed);
+    const char *cr = getenv("DM_NVN_CONTROL_RECORDS");
+    atomic_store_explicit(&g_control_records, cr && !strcmp(cr, "1"), memory_order_relaxed);
+    const char *ic = getenv("DM_VK_INTEGER_CLEARS");
+    atomic_store_explicit(&g_integer_clears, !ic || strcmp(ic, "0") != 0, memory_order_relaxed);
+#endif
     nvn_gob_switch2 = dm_sdk_ounce();   // the Switch 2's order inside a GOB, for the textures the game tiled itself (nvn_deswizzle.h)
     nvn_timestamp_ns = dm_sdk_ounce();   // NVN2's counter reports record nanoseconds (nvn_timestamp.h)
     o->origin = NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT; mtl_set_origin_lower_left(1);   // NVN's default; every game so far switched to upper-left right away, Link's Awakening keeps it
@@ -137,6 +163,7 @@ NVN(nvnDeviceInitialize, NVNboolean, NVNdevice *d, const NVNdeviceBuilder *b) {
     OLOG("DeviceInitialize %p flags=%#x", (void *)d, o->flags);
     return 1;
 }
+NVN_NOPROTO(nvnDeviceGetFlags, int, const NVNdevice *d) { return (int)((const dev_t_ *)d)->flags; }
 NVN(nvnDeviceFinalize, void, NVNdevice *d) { ((dev_t_ *)d)->magic = 0; }
 NVN(nvnDeviceGetProcAddress, PFNNVNGENERICFUNCPTRPROC, const NVNdevice *d, const char *name) {
     (void)d; return (PFNNVNGENERICFUNCPTRPROC)nvn_lookup(name);
@@ -239,6 +266,12 @@ NVN(nvnDeviceGetInteger, void, const NVNdevice *d, NVNdeviceInfo what, int *out)
     }
     if (w <= 1) { pthread_once(&g_api_once, api_find); *out = g_api[w]; }   // once for every thread: a second thread reading api[] half written answered minor -1 (Mario Kart World then makes no graphics system)
     OLOG("DeviceGetInteger %#x -> %d", w, *out);
+}
+// A uniform handle carries the base and the rounded-up extent in units of 16 bytes.
+NVN_NOPROTO(nvnDeviceGetUniformBufferHandle, uint64_t, const NVNdevice *d, NVNbufferAddress address, size_t size) {
+    (void)d;
+    uint64_t units = ((uint64_t)size + 15) >> 4;
+    return (units << 45) | ((uint64_t)address >> 4);
 }
 NVN(nvnDeviceGetImageHandle, NVNimageHandle, const NVNdevice *d, int id) { (void)d; return (NVNimageHandle)id; }
 // Separate texture / sampler handles: value = descriptor index (the sampler index goes in bit 20 and above, consistent with the bit layout of combined handles)
@@ -388,6 +421,9 @@ NVN(nvnMemoryPoolBuilderGetSize, size_t, const NVNmemoryPoolBuilder *b) { return
 NVN(nvnMemoryPoolBuilderGetFlags, NVNmemoryPoolFlags, const NVNmemoryPoolBuilder *b) { return (NVNmemoryPoolFlags)((const pool_builder_t *)b)->flags; }
 // A pool's CPU mapping: none for GPU-only storage (CPU_NO_ACCESS) or a virtual GPU range, even after the virtual pool maps physical pages, though the host has an address for both
 static uint8_t *pool_cpu_map(const pool_t *p) { return p->flags & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL) ? NULL : p->mem; }
+#ifdef __ANDROID__
+static void vpool_texture_ref(const pool_t *o);
+#endif
 static uint8_t *vpool_reserve(pool_t *o); static void vpool_release(pool_t *o);   // sparse virtual pools, see MapVirtual
 // Live pools, for threads that read a texture's pool after the game's call returned (the Vulkan replay). A registered texture keeps its pool's pointer, a guest address: the game
 // may finalize the pool and unmap the memory holding the pool object (and the texture's storage) while the texture ID is still registered and not yet written by the replay
@@ -573,13 +609,14 @@ static void shp_bind_slow(int k, uint64_t a, uint64_t n) {
 #ifdef __ANDROID__
 // Cheap rejection for ordinary bindings. These bounds only expand; the live reservation is checked under g_vp_mu.
 static _Atomic uintptr_t g_vp_lo = UINTPTR_MAX, g_vp_hi;
-static void sparse_buffer_need(uint64_t, uint64_t);
+// Keep the page walk and its stack frame off the ordinary indexed draw path.
+static __attribute__((noinline)) void sparse_buffer_need(uint64_t, uint64_t);
 #endif
 static inline void shp_bind(int k, uint64_t a, uint64_t n) {
     if (!a) return;
     if (__builtin_expect(atomic_load_explicit(&g_shp_n, memory_order_relaxed) != 0, 0)) shp_bind_slow(k, a, n);
 #ifdef __ANDROID__
-    if ((k == SHK_SSBO || k == SHK_IND || ((k == SHK_COPY || k == SHK_CLEAR || k == SHK_UPDATE) && n)) &&
+    if ((k == SHK_SSBO || k == SHK_IND || ((k == SHK_COPY || k == SHK_CLEAR || k == SHK_UPDATE || k == SHK_IBUF) && n)) &&
         a >= atomic_load_explicit(&g_vp_lo, memory_order_relaxed) && a < atomic_load_explicit(&g_vp_hi, memory_order_relaxed))
         sparse_buffer_need(a, n);
 #endif
@@ -636,6 +673,59 @@ NVN(nvnMemoryPoolGetBufferAddress, NVNbufferAddress, const NVNmemoryPool *p) {
     if (o->mem && !shp_skip(SHK_ADDR, (uint64_t)(uintptr_t)o->mem, o->size)) mtl_pool_need(o->mem, o->size, "the pool's address");   // (a shader-code pool under DM_VK_PLACE_SHADER_POOLS=0: not)
     return (NVNbufferAddress)o->mem;
 }
+
+#ifdef __ANDROID__
+// CPU side of a device message buffer. The shared header is three 32-bit words.
+// Begin takes one snapshot of the limit. End discards the cursor, keeping storage.
+typedef struct {
+    NVNdevice *dev;
+    const pool_t *pool;
+    int32_t offset;
+    uint32_t size;
+    uint8_t *base;
+    uint32_t cursor, limit;
+    uint64_t reserved;
+} device_msg_t;
+_Static_assert(sizeof(device_msg_t) == 48 && offsetof(device_msg_t, base) == 24, "message buffer fields");
+NVN_NOPROTO(nvnDeviceMessageBufferSetDefaults, void, device_msg_t *b) {
+    memset((uint8_t *)b + offsetof(device_msg_t, pool), 0, sizeof *b - offsetof(device_msg_t, pool));
+}
+NVN_NOPROTO(nvnDeviceMessageBufferSetDevice, void, device_msg_t *b, NVNdevice *dev) { b->dev = dev; }
+NVN_NOPROTO(nvnDeviceMessageBufferSetStorage, void, device_msg_t *b, const NVNmemoryPool *p, int offset, uint32_t size) {
+    b->pool = (const pool_t *)p; b->offset = offset; b->size = size;
+}
+// The caller holds the pool usage lock for the header access.
+static uint8_t *message_header(const device_msg_t *b) {
+    const pool_t *p = b->pool;
+    if (b->offset < 0 || b->size < 12 || !nvn_pool_live(p, NULL, NULL) || !pool_cpu_map(p)) return NULL;
+    uint64_t end = (uint64_t)b->offset + b->size;
+    if (end > p->size || end > UINTPTR_MAX - (uintptr_t)p->mem) return NULL;
+    uint8_t *base = p->mem + b->offset;
+    return dm_guest_unmapped((uintptr_t)base, 12) ? NULL : base;
+}
+NVN_NOPROTO(nvnDeviceMessageBufferReset, void, device_msg_t *b) {
+    nvn_pool_use(1);
+    uint8_t *base = message_header(b);
+    if (base) {
+        const uint32_t header[3] = {12, b->size, 0};
+        memcpy(base, header, sizeof header);
+    }
+    nvn_pool_use(0);
+}
+NVN_NOPROTO(nvnDeviceMessageBufferEndMessages, void, device_msg_t *b) {
+    b->base = NULL; b->cursor = b->limit = 0;
+}
+NVN_NOPROTO(nvnDeviceMessageBufferBeginMessages, void, device_msg_t *b) {
+    nvn_pool_use(1);
+    uint8_t *base = message_header(b);
+    if (base) {
+        uint32_t header[3];
+        memcpy(header, base, sizeof header);
+        b->base = base; b->cursor = 12; b->limit = header[2] ? header[2] : header[0];
+    } else h_nvnDeviceMessageBufferEndMessages(b);
+    nvn_pool_use(0);
+}
+#endif
 
 // ---------- Descriptor pools ----------
 // One ID space per pool. In NVN a texture or sampler ID indexes the pool the command buffer has bound (SetTexturePool / SetSamplerPool), and two pools may use the same IDs. The replay keeps
@@ -696,9 +786,22 @@ NVN(nvnSamplerPoolInitialize, NVNboolean, NVNsamplerPool *sp, const NVNmemoryPoo
     *(dpool_t *)sp = (dpool_t){(const pool_t *)p, off, n}; OLOG("SamplerPool n=%d", n); dpool_add(&g_spt, sp, n, "sampler"); return 1;
 }
 NVN(nvnSamplerPoolFinalize, void, NVNsamplerPool *sp) { dpool_release(&g_spt, sp); }   // (nvn_dpool.h)
-NVN(nvnSamplerPoolRegisterSampler, void, const NVNsamplerPool *sp, int id, const NVNsampler *s) { mtl_reg_samp(dpool_base(&g_spt, sp) + id, &((const samp_t *)s)->p); }
+static void sampler_border_float(const samp_par *p, float *c) {
+    if (p->border_type == BORDER_INT) for (int i = 0; i < 4; i++) c[i] = (float)p->border_i[i];
+    else if (p->border_type == BORDER_UINT) for (int i = 0; i < 4; i++) c[i] = (float)p->border_ui[i];
+    else memcpy(c, p->border, sizeof p->border);
+}
+static void register_sampler(int id, const samp_par *p) {
+    if (p->border_type == BORDER_FLOAT) { mtl_reg_samp(id, p); return; }
+    // Fixed border colours use numeric zero and one on both backends.
+    samp_par copy = *p;
+    sampler_border_float(p, copy.border);
+    copy.border_type = BORDER_FLOAT;
+    mtl_reg_samp(id, &copy);
+}
+NVN(nvnSamplerPoolRegisterSampler, void, const NVNsamplerPool *sp, int id, const NVNsampler *s) { register_sampler(dpool_base(&g_spt, sp) + id, &((const samp_t *)s)->p); }
 // straight from a builder, without a sampler object (FINAL FANTASY TACTICS - The Ivalice Chronicles registers its samplers this way)
-NVN(nvnSamplerPoolRegisterSamplerBuilder, void, const NVNsamplerPool *sp, int id, const NVNsamplerBuilder *b) { mtl_reg_samp(dpool_base(&g_spt, sp) + id, &((const samp_builder_t *)b)->p); }
+NVN(nvnSamplerPoolRegisterSamplerBuilder, void, const NVNsamplerPool *sp, int id, const NVNsamplerBuilder *b) { register_sampler(dpool_base(&g_spt, sp) + id, &((const samp_builder_t *)b)->p); }
 // Unreal Engine reads a descriptor pool's size back at device setup (Octopath Traveler 0)
 NVN(nvnTexturePoolGetMemoryPool, const NVNmemoryPool *, const NVNtexturePool *tp) { return (const NVNmemoryPool *)((const dpool_t *)tp)->pool; }
 NVN(nvnTexturePoolGetMemoryOffset, ptrdiff_t, const NVNtexturePool *tp) { return (ptrdiff_t)((const dpool_t *)tp)->off; }
@@ -710,10 +813,24 @@ NVN(nvnSamplerPoolGetSize, int, const NVNsamplerPool *sp) { return ((const dpool
 // ---------- Textures ----------
 #define TB(b) ((tex_builder_t *)(b))
 NVN(nvnTextureBuilderSetDefaults, void, NVNtextureBuilder *b) {
-    NVNdevice *dev = TB(b)->dev; memset(b, 0, sizeof(tex_builder_t)); TB(b)->dev = dev;
+    NVNdevice *dev = TB(b)->dev;
+#ifdef __ANDROID__
+    unsigned extended = TB(b)->storage_extended;
+#endif
+    memset(b, 0, sizeof(tex_builder_t));
+    TB(b)->dev = dev;
+#ifdef __ANDROID__
+    TB(b)->storage_extended = extended;
+#endif
     TB(b)->d.target = NVN_TEXTURE_TARGET_2D; TB(b)->d.levels = 1;   // NVN leaves the dimensions unset (zero); the layout and the Vulkan image take a zero as 1
 }
-NVN(nvnTextureBuilderSetDevice, void, NVNtextureBuilder *b, NVNdevice *d) { TB(b)->dev = d; }
+NVN(nvnTextureBuilderSetDevice, void, NVNtextureBuilder *b, NVNdevice *d) {
+    TB(b)->dev = d;
+#ifdef __ANDROID__
+    // Device flags are immutable. Keep the class mode when the builder or texture is copied by value.
+    TB(b)->storage_extended = d && dm_sdk_ounce() && (((const dev_t_ *)d)->flags & 0x10000);
+#endif
+}
 NVN(nvnTextureBuilderGetDevice, NVNdevice *, const NVNtextureBuilder *b) { return ((const tex_builder_t *)b)->dev; }
 NVN(nvnTextureBuilderSetFlags, void, NVNtextureBuilder *b, int f) { TB(b)->d.flags = f; }
 NVN(nvnTextureBuilderSetTarget, void, NVNtextureBuilder *b, NVNtextureTarget t) { TB(b)->d.target = t; }
@@ -730,6 +847,14 @@ NVN(nvnTextureBuilderSetPackagedTextureLayout, void, NVNtextureBuilder *b, const
     TB(b)->has_layout = l != NULL; if (l) memcpy(TB(b)->layout, l->layout, 8);
     TB(b)->d.pkg_layout = l ? (l->layout[0] | (l->layout[1] & 0xf) << 8) + 1 : 0;
 }
+#ifdef __ANDROID__
+NVN_NOPROTO(nvnTextureBuilderGetPackagedTextureLayout, NVNboolean, const NVNtextureBuilder *b, NVNpackagedTextureLayout *out) {
+    // The packaged layout stores three four-bit fields. The getter writes a single word.
+    uint32_t layout = TB(b)->has_layout ? TB(b)->d.pkg_layout - 1u : 0;
+    memcpy(out->layout, &layout, sizeof layout);
+    return TB(b)->has_layout;
+}
+#endif
 NVN(nvnTextureBuilderGetFlags, NVNtextureFlags, const NVNtextureBuilder *b) { return (NVNtextureFlags)((const tex_builder_t *)b)->d.flags; }
 static uint64_t g_layout_logged;
 static void log_layout(const tex_builder_t *b, const nvn_texlayout *L) {
@@ -902,6 +1027,10 @@ NVN(nvnTextureInitialize, NVNboolean, NVNtexture *t, const NVNtextureBuilder *b)
     o->magic = MAGIC('T', 'E', 'X', 0); o->d = s->d; o->pool = s->pool; o->off = s->off;
     o->has_layout = s->has_layout; memcpy(o->layout, s->layout, 8); o->set_swz = s->set_swz; o->stencil = s->stencil; o->swz = s->swz;
     nvn_tex_layout(&o->d, &o->L);
+#ifdef __ANDROID__
+    o->storage_extended = s->storage_extended;
+    if (s->pool && (s->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL)) vpool_texture_ref(s->pool);
+#endif
     o->mem = s->pool && s->pool->mem ? s->pool->mem + s->off : NULL;
     {   // A texture whose format is no NVN format (Nintendo Switch 2 Welcome Tour, a cold first run: 0xba27ba00 and 0x50001, open): what it is and the game's call stack, to find who set it
         int fbw, fbh; static _Atomic int nbad;
@@ -976,11 +1105,40 @@ NVN(nvnTextureCompare, NVNboolean, const NVNtexture *a, const NVNtexture *b) {
     const tex_t *x = CTX(a), *y = CTX(b);
     return !memcmp(&x->d, &y->d, sizeof x->d) && x->mem == y->mem && tex_swz(x) == tex_swz(y);
 }
-// No prototype in the header; call sites such as main 0x174899c compare the return value with 1 and set some status bit 0x100 if not equal. Meaning unverified; return 1 for now
-NVN_NOPROTO(nvnTextureGetRawStorageClass, int, const NVNtexture *t) { (void)t; return 1; }
-// The class a texture from this builder would report, so the two agree: EA SPORTS FC 27's Frostbite renderer asks the builder (the class names the page kind a virtual pool maps,
-// NVNmappingRequest.storageClass, which the host's virtual pools do not distinguish)
-NVN_NOPROTO(nvnTextureBuilderGetRawStorageClass, int, const NVNtextureBuilder *b) { (void)b; return 1; }
+// Android raw page classes are distinct from the full storage class used for mappings.
+// Linear storage takes precedence even when the format is unset. Depth32F without
+// stencil shares the ordinary color class.
+#ifdef __ANDROID__
+static int texture_raw_class(int flags, int format) {
+    if (flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) return 1;
+    switch (format) {
+    case NVN_FORMAT_NONE: return 0;
+    case NVN_FORMAT_STENCIL8:
+    case NVN_FORMAT_DEPTH16: return 3;
+    case NVN_FORMAT_DEPTH24:
+    case NVN_FORMAT_DEPTH24_STENCIL8: return 4;
+    case NVN_FORMAT_DEPTH32F_STENCIL8: return 5;
+    default: return 2;
+    }
+}
+#endif
+NVN_NOPROTO(nvnTextureGetRawStorageClass, int, const NVNtexture *t) {
+#ifdef __ANDROID__
+    const nvn_texdesc *d = &CTX(t)->d;
+    // The texture holds a nine-bit format. Only the builder keeps the full word.
+    return texture_raw_class(d->flags, d->format & 0x1ff);
+#else
+    (void)t; return 1;
+#endif
+}
+NVN_NOPROTO(nvnTextureBuilderGetRawStorageClass, int, const NVNtextureBuilder *b) {
+#ifdef __ANDROID__
+    const nvn_texdesc *d = &((const tex_builder_t *)b)->d;
+    return texture_raw_class(d->flags, d->format);
+#else
+    (void)b; return 1;
+#endif
+}
 #define VW(v) ((view_t *)(v))
 NVN(nvnTextureViewSetDefaults, void, NVNtextureView *v) { memset(v, 0, sizeof(view_t)); }
 NVN(nvnTextureViewSetLevels, void, NVNtextureView *v, int base, int n) { VW(v)->set_levels = 1; VW(v)->base_level = base; VW(v)->nlevels = n; }
@@ -1042,12 +1200,11 @@ NVN(nvnSamplerBuilderSetWrapMode, void, NVNsamplerBuilder *b, NVNwrapMode s, NVN
 NVN(nvnSamplerBuilderSetLodClamp, void, NVNsamplerBuilder *b, float lo, float hi) { SB(b)->lod_min = lo; SB(b)->lod_max = hi; }
 NVN(nvnSamplerBuilderSetLodBias, void, NVNsamplerBuilder *b, float v) { SB(b)->lod_bias = v; }
 NVN(nvnSamplerBuilderSetCompare, void, NVNsamplerBuilder *b, NVNcompareMode m, NVNcompareFunc f) { SB(b)->cmp_mode = m; SB(b)->cmp_func = f; }
-NVN(nvnSamplerBuilderSetBorderColor, void, NVNsamplerBuilder *b, const float *c) { memcpy(SB(b)->border, c, 16); }
-// Metal's fixed border colours are selected numerically, also for integer textures. Bit-casting integer 1 to float would select transparent black instead of opaque black/white.
-NVN(nvnSamplerBuilderSetBorderColori, void, NVNsamplerBuilder *b, const int *c) { for (int i = 0; i < 4; i++) SB(b)->border[i] = (float)c[i]; }
-NVN(nvnSamplerBuilderSetBorderColorui, void, NVNsamplerBuilder *b, const uint32_t *c) { for (int i = 0; i < 4; i++) SB(b)->border[i] = (float)c[i]; }
+NVN(nvnSamplerBuilderSetBorderColor, void, NVNsamplerBuilder *b, const float *c) { SB(b)->border_type = BORDER_FLOAT; memcpy(SB(b)->border, c, 16); }
+NVN(nvnSamplerBuilderSetBorderColori, void, NVNsamplerBuilder *b, const int *c) { SB(b)->border_type = BORDER_INT; memcpy(SB(b)->border_i, c, 16); }
+NVN(nvnSamplerBuilderSetBorderColorui, void, NVNsamplerBuilder *b, const uint32_t *c) { SB(b)->border_type = BORDER_UINT; memcpy(SB(b)->border_ui, c, 16); }
 NVN(nvnSamplerBuilderSetMaxAnisotropy, void, NVNsamplerBuilder *b, float v) { SB(b)->aniso = v; }
-NVN(nvnSamplerBuilderSetLodSnap, void, NVNsamplerBuilder *b, float v) { (void)b; (void)v; }   // No Metal equivalent, ignored
+NVN(nvnSamplerBuilderSetLodSnap, void, NVNsamplerBuilder *b, float v) { ((samp_builder_t *)b)->lod_snap = v; }   // Builder state only. The backends do not model LOD snapping.
 NVN(nvnSamplerBuilderGetMinMagFilter, void, const NVNsamplerBuilder *b, NVNminFilter *mi, NVNmagFilter *ma) {
     const samp_par *o = &((const samp_builder_t *)b)->p; *mi = (NVNminFilter)o->minf; *ma = (NVNmagFilter)o->magf;
 }
@@ -1061,7 +1218,10 @@ NVN(nvnSamplerBuilderGetLodBias, float, const NVNsamplerBuilder *b) { return ((c
 NVN(nvnSamplerBuilderGetCompare, void, const NVNsamplerBuilder *b, NVNcompareMode *mode, NVNcompareFunc *func) {
     const samp_par *o = &((const samp_builder_t *)b)->p; *mode = (NVNcompareMode)o->cmp_mode; *func = (NVNcompareFunc)o->cmp_func;
 }
-NVN(nvnSamplerBuilderGetBorderColor, void, const NVNsamplerBuilder *b, float *c) { memcpy(c, ((const samp_builder_t *)b)->p.border, 16); }
+NVN(nvnSamplerBuilderGetBorderColor, void, const NVNsamplerBuilder *b, float *c) { sampler_border_float(&((const samp_builder_t *)b)->p, c); }
+NVN(nvnSamplerBuilderGetBorderColori, void, const NVNsamplerBuilder *b, int *c) { memcpy(c, ((const samp_builder_t *)b)->p.border_i, 16); }
+NVN(nvnSamplerBuilderGetBorderColorui, void, const NVNsamplerBuilder *b, uint32_t *c) { memcpy(c, ((const samp_builder_t *)b)->p.border_ui, 16); }
+NVN(nvnSamplerBuilderGetLodSnap, float, const NVNsamplerBuilder *b) { return ((const samp_builder_t *)b)->lod_snap; }
 NVN(nvnSamplerBuilderGetMaxAnisotropy, float, const NVNsamplerBuilder *b) { return ((const samp_builder_t *)b)->p.aniso; }
 NVN(nvnSamplerBuilderGetReductionFilter, NVNsamplerReduction, const NVNsamplerBuilder *b) { return (NVNsamplerReduction)((const samp_builder_t *)b)->p.reduction; }
 NVN(nvnSamplerInitialize, NVNboolean, NVNsampler *s, const NVNsamplerBuilder *b) {
@@ -1087,7 +1247,8 @@ NVN(nvnProgramFinalize, void, NVNprogram *p) {
 // off[i]..off[i+1] is stage i's snapshot in ctl. The guest may release every control as soon as SetShaders returns.
 // A published table is not rewritten (only a key computed late, prog_key): the replay worker reads it without the game's locks, so SetShaders publishes a new one and
 // hands the old one to mtl_prog_retire, as Finalize does
-struct prog_keys { uint8_t key[6][8], ok; uint16_t off[7]; uint8_t ctl[]; };
+struct prog_keys { uint8_t key[6][8], ok; uint16_t off[7]; nvn_compute_tail tail; uint8_t reserved; uint8_t ctl[]; };
+_Static_assert(offsetof(struct prog_keys, ctl) % 8 == 0, "control alignment");
 static pthread_mutex_t g_pk_mu = PTHREAD_MUTEX_INITIALIZER; static plat_ptrmap_t *g_pk;   // a dedicated table (keys not shared with other side tables)
 static prog_keys_t *pk_get(const void *p, int make) {
     pthread_mutex_lock(&g_pk_mu);
@@ -1124,6 +1285,22 @@ void nvn_ctl_lens(const void *control, uint32_t *nctl, uint32_t *ncode) {
     *nctl = own >= 0x760 && own < 0x880 ? own : 0x880;
 }
 // Snapshot the prefixes used by the key and translator. Six Maxwell controls total at most 0x3300 bytes.
+#ifdef __ANDROID__
+// Packed storage available at the image table after the aligned rows
+// preceding it. The translated driver table has an independent upper bound.
+static nvn_compute_tail nvn_compute_layout(const uint8_t *c, uint32_t n) {
+    if (!c || n != NVN2_CAPTURE_SIZE || c[0x56] != 5) return (nvn_compute_tail){0};
+    uint32_t minor;
+    memcpy(&minor, c + 8, sizeof minor);
+    if (minor > 20) return (nvn_compute_tail){0};
+    unsigned base = 16 + ((4u * c[0xa9] + 15) & ~15u) + ((4u * c[0xaa] + 15) & ~15u) +
+                    16u * (c[0xb1] + c[0xb2]) + 8u * (c[0xb3] + c[0xb4] + c[0xb5]);
+    unsigned bytes = c[0xba] | (unsigned)c[0xbb] << 8;
+    unsigned room = bytes > base ? bytes - base : 0;
+    return (nvn_compute_tail){1, c[0xb6], c[0xb7], minor >= 3 && c[0xd0],
+                              !!c[0xb4], (uint8_t)room, (uint8_t)(room >> 8)};
+}
+#endif
 static prog_keys_t *pk_capture(int n, const NVNshaderData *sd) {
     uint16_t off[7] = {0};
     for (int i = 0; i < n; i++) {
@@ -1135,8 +1312,23 @@ static prog_keys_t *pk_capture(int n, const NVNshaderData *sd) {
     prog_keys_t *k = calloc(1, sizeof *k + off[n]);
     if (!k) return NULL;
     memcpy(k->off, off, sizeof off);
-    for (int i = 0; i < n; i++)
-        if (off[i + 1] > off[i]) memcpy(k->ctl + off[i], sd[i].control, off[i + 1] - off[i]);
+    for (int i = 0; i < n; i++) {
+        unsigned size = off[i + 1] - off[i];
+        if (!size) continue;
+#ifdef __ANDROID__
+        if (size == NVN2_CAPTURE_SIZE) {
+            // Effect controls can end at 0xd0. Preserve the fixed snapshot stride
+            // expected by the translator and leave its last eight bytes zero.
+            uint32_t own;
+            memcpy(&own, (const uint8_t *)sd[i].control + 0x30, sizeof own);
+            if (own == 0xd0) size = own;
+        }
+#endif
+        memcpy(k->ctl + off[i], sd[i].control, size);
+#ifdef __ANDROID__
+        if (!k->tail.tag) k->tail = nvn_compute_layout(k->ctl + off[i], off[i + 1] - off[i]);
+#endif
+    }
     return k;
 }
 static int keys_hash(const NVNshaderData *sd, int mapped, uint8_t out[8]) {
@@ -1177,12 +1369,63 @@ const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned st, uint32_t *size) {
     *size = k && k->off[st + 1] > k->off[st] ? k->off[st + 1] - k->off[st] : 0;   // (a table read while SetShaders changes the stage count: past its stages off is 0)
     return *size ? k->ctl + k->off[st] : NULL;
 }
+#ifdef __ANDROID__
+// Read the saved stage while holding the publication lock. SetShaders can replace the
+// table and release its predecessor, and the original control need no longer exist.
+static unsigned program_stage_query(const NVNprogram *p, unsigned stage) {
+    unsigned result = 0;
+    pthread_mutex_lock(&g_pk_mu);
+    const prog_keys_t *k = g_pk ? plat_ptrmap_get(g_pk, p) : NULL;
+    for (unsigned i = 0; k && i < 6; i++) {
+        if (k->off[i + 1] - k->off[i] != NVN2_CAPTURE_SIZE) continue;
+        const uint8_t *c = k->ctl + k->off[i];
+        if (c[0x56] != stage) continue;
+        if (stage == 1) {
+            // The fragment limit takes priority over the override.
+            result = c[0x5f] ? 24 : c[0x60] ? 6 : 32;
+        } else if (c[0xa8] == 1) {
+            // The device layout starts at 0xa8. Its 16-bit size at +0x12 excludes the prefix.
+            unsigned payload = c[0xba] | ((unsigned)c[0xbb] << 8);
+            result = (payload + 0x130u + 255u) & ~255u;
+        }
+        break;
+    }
+    pthread_mutex_unlock(&g_pk_mu);
+    return result;
+}
+NVN_NOPROTO(nvnProgramGetDeviceComputeMemorySize, size_t, const NVNprogram *p) { return program_stage_query(p, 5); }
+NVN_NOPROTO(nvnProgramGetSubtileSize, int, const NVNprogram *p) { return (int)program_stage_query(p, 1); }
+#endif
 // A stage's key only if nvnProgramSetShaders computed it (its code was in a pool): prog_key would hash it now, and a code area filled in later would then keep a wrong key
 // Every stage key nvnProgramSetShaders computed, from one look at the table (the boot predictor's declaration, vka_shader.c prog_declare): bit i of the result = key[i] set
 unsigned nvn_prog_keys_ready(const prog_t *p, uint8_t key[6][8]) { prog_keys_t *k = pk_get(p, 0); if (!k) return 0; memcpy(key, k->key, sizeof k->key); return k->ok; }
 int nvn_prog_key_ready(const prog_t *p, unsigned st, uint8_t key[8]) { prog_keys_t *k = st < 6 && st < p->nstage ? pk_get(p, 0) : NULL; if (!k || !(k->ok >> st & 1)) return 0; memcpy(key, k->key[st], 8); return 1; }
 // The Android frame replayer (vka_replay.c): a captured program's stage keys (its shader data is not in the capture)
-void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok) { prog_keys_t *k = calloc(1, sizeof *k); if (!k) return; memcpy(k->key, key, sizeof k->key); k->ok = ok; pk_publish(p, k); }
+nvn_compute_tail nvn_prog_compute_tail(const prog_t *p) {
+    pthread_mutex_lock(&g_pk_mu);
+    const prog_keys_t *k = g_pk ? plat_ptrmap_get(g_pk, p) : NULL;
+    nvn_compute_tail tail = k ? k->tail : (nvn_compute_tail){0};
+    pthread_mutex_unlock(&g_pk_mu);
+    return tail;
+}
+int nvn_prog_restore_keys(const prog_t *p, const uint8_t key[6][8], uint8_t ok, const uint8_t layout[7]) {
+    nvn_compute_tail tail = {0};
+    if (layout && !layout[0] && memcmp(layout, &tail, sizeof tail)) return 0;
+    if (layout && layout[0]) {
+        memcpy(&tail, layout, sizeof tail);
+        if (tail.tag != 1 || tail.message > 1 || tail.separate > 1) return 0;
+    }
+    prog_keys_t *k = calloc(1, sizeof *k);
+    if (!k) return 0;
+    memcpy(k->key, key, sizeof k->key);
+    k->ok = ok;
+    k->tail = tail;
+    pk_publish(p, k);
+    return 1;
+}
+void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok) {
+    nvn_prog_restore_keys(p, key, ok, NULL);
+}
 NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData *sd) {
     prog_t *o = (prog_t *)p;
     if (n < 0 || n > 6) { LOG("[RED] ProgramSetShaders stage count %d", n); return 0; }
@@ -1305,6 +1548,13 @@ NVN(nvnSyncWait, NVNsyncWaitResult, const NVNsync *s, uint64_t timeout) {
 }
 NVN(nvnEventBuilderSetDefaults, void, NVNeventBuilder *b) { memset(b, 0, sizeof(ev_builder_t)); }
 NVN(nvnEventBuilderSetStorage, void, NVNeventBuilder *b, const NVNmemoryPool *p, int64_t off) { *(ev_builder_t *)b = (ev_builder_t){(const pool_t *)p, off}; }
+#ifdef __ANDROID__
+NVN_NOPROTO(nvnEventBuilderGetStorage, NVNmemoryPool *, const NVNeventBuilder *b, int64_t *offset) {
+    const ev_builder_t *e = (const ev_builder_t *)b;
+    *offset = e->off;
+    return (NVNmemoryPool *)e->pool;
+}
+#endif
 NVN(nvnEventInitialize, NVNboolean, NVNevent *e, const NVNeventBuilder *b) {
     const ev_builder_t *s = (const ev_builder_t *)b;
     if (!s->pool || !s->pool->mem) { LOG("[RED] EventInitialize has no storage"); return 0; }
@@ -1321,21 +1571,58 @@ NVN(nvnEventSignal, void, NVNevent *e, NVNeventSignalMode m, uint32_t v) { ev_si
 // ---------- Queue ----------
 #define QB(b) ((queue_builder_t *)(b))
 NVN(nvnQueueBuilderSetDefaults, void, NVNqueueBuilder *b) {
-    NVNdevice *dev = QB(b)->dev; memset(b, 0, sizeof(queue_builder_t)); QB(b)->dev = dev;
+    memset((uint8_t *)b + offsetof(queue_builder_t, flags), 0, sizeof(queue_builder_t) - offsetof(queue_builder_t, flags));
+    QB(b)->priority = 100;
     QB(b)->cmd_sz = 65536; QB(b)->comp_sz = 262144; QB(b)->ctl_sz = 16384; QB(b)->flush = 4096;   // Device defaults
 }
 NVN(nvnQueueBuilderSetDevice, void, NVNqueueBuilder *b, NVNdevice *d) { QB(b)->dev = d; }
 NVN(nvnQueueBuilderSetFlags, void, NVNqueueBuilder *b, int f) { QB(b)->flags = f; }
-NVN(nvnQueueBuilderSetCommandMemorySize, void, NVNqueueBuilder *b, size_t n) { QB(b)->cmd_sz = n; }
-NVN(nvnQueueBuilderSetComputeMemorySize, void, NVNqueueBuilder *b, size_t n) { QB(b)->comp_sz = n; }
-NVN(nvnQueueBuilderSetControlMemorySize, void, NVNqueueBuilder *b, size_t n) { QB(b)->ctl_sz = n; }
-NVN(nvnQueueBuilderSetCommandFlushThreshold, void, NVNqueueBuilder *b, size_t n) { QB(b)->flush = n; }
+NVN(nvnQueueBuilderSetCommandMemorySize, void, NVNqueueBuilder *b, size_t n) { QB(b)->cmd_sz = (uint32_t)n; QB(b)->cmd_set = 1; }
+NVN(nvnQueueBuilderSetComputeMemorySize, void, NVNqueueBuilder *b, size_t n) { QB(b)->comp_sz = (uint32_t)n; QB(b)->comp_set = 1; }
+NVN(nvnQueueBuilderSetControlMemorySize, void, NVNqueueBuilder *b, size_t n) { QB(b)->ctl_sz = (uint32_t)n; QB(b)->ctl_set = 1; }
+// The driver stores each block size in 32 bits. An explicit zero overrides
+// the device default. Without a ray execution backend there is no RT block
+// in the host allocation, and reservation alone never increments usage.
+NVN_NOPROTO(nvnQueueBuilderSetRayTracingMemorySize, void, NVNqueueBuilder *b, uint32_t bytes) {
+    QB(b)->rt_sz = bytes; QB(b)->rt_set = 1;
+}
+NVN_NOPROTO(nvnQueueBuilderGetRayTracingMemorySize, NVNboolean, const NVNqueueBuilder *b, uint32_t *bytes) {
+    *bytes = QB(b)->rt_sz;
+    return QB(b)->rt_set;
+}
+NVN_NOPROTO(nvnQueueGetTotalRayTracingMemoryUsed, size_t, NVNqueue *q) {
+    return ((const queue_t *)q)->rt_used;
+}
+NVN(nvnQueueBuilderSetCommandFlushThreshold, void, NVNqueueBuilder *b, size_t n) { QB(b)->flush = (uint32_t)n; QB(b)->flush_set = 1; }
 // Queue memory: the sum of the command + compute + control blocks rounded to 4 KiB (the host does not use it; the game only needs to allocate this size)
 NVN(nvnQueueBuilderGetQueueMemorySize, size_t, const NVNqueueBuilder *b) {
     const queue_builder_t *o = (const queue_builder_t *)b;
-    return (o->cmd_sz + o->comp_sz + o->ctl_sz + 4095) & ~(size_t)4095;
+    return ((size_t)o->cmd_sz + o->comp_sz + o->ctl_sz + 4095) & ~(size_t)4095;
 }
-NVN(nvnQueueBuilderSetQueueMemory, void, NVNqueueBuilder *b, void *m, size_t n) { QB(b)->mem = m; QB(b)->mem_sz = n; }
+NVN(nvnQueueBuilderSetQueueMemory, void, NVNqueueBuilder *b, void *m, size_t n) { QB(b)->mem = m; QB(b)->mem_sz = (uint32_t)n; }
+NVN_NOPROTO(nvnQueueBuilderSetQueuePriority, void, NVNqueueBuilder *b, int prio) { QB(b)->priority = prio; }
+NVN_NOPROTO(nvnQueueBuilderGetQueuePriority, int, const NVNqueueBuilder *b) { return QB(b)->priority; }
+NVN_NOPROTO(nvnQueueBuilderGetDevice, NVNdevice *, const NVNqueueBuilder *b) { return QB(b)->dev; }
+NVN_NOPROTO(nvnQueueBuilderGetFlags, int, const NVNqueueBuilder *b) { return (int)QB(b)->flags; }
+NVN_NOPROTO(nvnQueueBuilderGetMemory, void *, const NVNqueueBuilder *b) { return QB(b)->mem; }
+NVN_NOPROTO(nvnQueueBuilderGetMemorySize, uint32_t, const NVNqueueBuilder *b) { return QB(b)->mem_sz; }
+// Queries expose explicit requests. The allocation estimate also uses device defaults.
+NVN_NOPROTO(nvnQueueBuilderGetCommandMemorySize, NVNboolean, const NVNqueueBuilder *b, uint32_t *bytes) {
+    *bytes = QB(b)->cmd_set ? QB(b)->cmd_sz : 0;
+    return QB(b)->cmd_set;
+}
+NVN_NOPROTO(nvnQueueBuilderGetComputeMemorySize, NVNboolean, const NVNqueueBuilder *b, uint32_t *bytes) {
+    *bytes = QB(b)->comp_set ? QB(b)->comp_sz : 0;
+    return QB(b)->comp_set;
+}
+NVN_NOPROTO(nvnQueueBuilderGetControlMemorySize, NVNboolean, const NVNqueueBuilder *b, uint32_t *bytes) {
+    *bytes = QB(b)->ctl_set ? QB(b)->ctl_sz : 0;
+    return QB(b)->ctl_set;
+}
+NVN_NOPROTO(nvnQueueBuilderGetCommandFlushThreshold, NVNboolean, const NVNqueueBuilder *b, uint32_t *bytes) {
+    *bytes = QB(b)->flush_set ? QB(b)->flush : 0;
+    return QB(b)->flush_set;
+}
 NVN(nvnQueueInitialize, NVNboolean, NVNqueue *q, const NVNqueueBuilder *b) {
     NVNdevice *d = ((const queue_builder_t *)b)->dev;
     // NVN emits SET_WINDOW_ORIGIN / FLIP_Y into the queue's initial GPU state.
@@ -1369,19 +1656,23 @@ NVN(nvnCommandBufferInitialize, NVNboolean, NVNcommandBuffer *c, NVNdevice *d) {
 }
 NVN(nvnCommandBufferFinalize, void, NVNcommandBuffer *c) { CB(c)->magic = 0; }
 NVN(nvnCommandBufferSetMemoryCallback, void, NVNcommandBuffer *c, PFNNVNCOMMANDBUFFERMEMORYCALLBACKPROC cb) { CB(c)->cb = cb; }
+NVN(nvnCommandBufferGetMemoryCallback, PFNNVNCOMMANDBUFFERMEMORYCALLBACKPROC, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->cb; }
 NVN(nvnCommandBufferSetMemoryCallbackData, void, NVNcommandBuffer *c, void *d) { CB(c)->cb_data = d; }
+#ifdef __ANDROID__
+NVN(nvnCommandBufferGetMemoryCallbackData, void *, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->cb_data; }
+#endif
 static uint8_t *align8(uint8_t *p) { return (uint8_t *)(((uintptr_t)p + 7) & ~(uintptr_t)7); }
 // Diagnostic DM_NVN_CMDSTAT=1: every 300 frames log one line of command recording usage -- how many bytes / records were recorded per frame, how large a command memory segment the game gives each time, how many out-of-memory callbacks per frame, how many host-supplied segments,
 // and the count and bytes of each command type (to find "how much larger our records are than real-device commands"). Counts only; does not change recording / replay
-static struct { int on; uint64_t bytes, recs, grants, grant_bytes, grant_min, grant_max, cbs, hostseg, op_n[64], op_b[64], frame0, waste; } g_cs = { .on = -1 };
+static struct { int on; uint64_t bytes, recs, grants, grant_bytes, grant_min, grant_max, cbs, hostseg, op_n[OP_COUNT_], op_b[OP_COUNT_], frame0, waste; } g_cs = { .on = -1 };
 static pthread_mutex_t g_cs_mu = PTHREAD_MUTEX_INITIALIZER;
 uint64_t dm_nvn_frame_count(void);
 static int cs_on(void) { if (g_cs.on < 0) g_cs.on = getenv("DM_NVN_CMDSTAT") != NULL; return g_cs.on; }
-static void cs_op(uint32_t op, uint32_t size) { if (!cs_on() || op >= 64) return; pthread_mutex_lock(&g_cs_mu); g_cs.op_n[op]++; g_cs.op_b[op] += size; pthread_mutex_unlock(&g_cs_mu); }
+static void cs_op(uint32_t op, uint32_t size) { if (!cs_on() || op >= OP_COUNT_) return; pthread_mutex_lock(&g_cs_mu); g_cs.op_n[op]++; g_cs.op_b[op] += size; pthread_mutex_unlock(&g_cs_mu); }
 static void cs_dump(void) {   // Called once per frame (at present)
     if (!cs_on()) return; uint64_t f = dm_nvn_frame_count(); if (f - g_cs.frame0 < 300) return;
-    pthread_mutex_lock(&g_cs_mu); double n = (double)(f - g_cs.frame0); char top[700]; int k = 0; uint8_t used[64] = {0};
-    for (int r = 0; r < 8; r++) { int bi = -1; for (int i = 0; i < 64; i++) if (!used[i] && g_cs.op_b[i] && (bi < 0 || g_cs.op_b[i] > g_cs.op_b[bi])) bi = i; if (bi < 0) break; used[bi] = 1;
+    pthread_mutex_lock(&g_cs_mu); double n = (double)(f - g_cs.frame0); char top[700]; int k = 0; uint8_t used[OP_COUNT_] = {0};
+    for (int r = 0; r < 8; r++) { int bi = -1; for (int i = 0; i < OP_COUNT_; i++) if (!used[i] && g_cs.op_b[i] && (bi < 0 || g_cs.op_b[i] > g_cs.op_b[bi])) bi = i; if (bi < 0) break; used[bi] = 1;
         k += snprintf(top + k, sizeof top - k, " op %d: %.0f × %.0f bytes = %.1f KB;", bi, g_cs.op_n[bi] / n, (double)g_cs.op_b[bi] / (double)g_cs.op_n[bi], g_cs.op_b[bi] / n / 1024.0); }
     LOG("[nvn] command memory up to frame %llu: recorded per frame %.1f KB / %.0f records; segments from the game per frame %.2f, mean %.1f KB each (min %.1f / max %.1f); out-of-memory callbacks per frame %.2f; host-lent segments per frame %.3f; segment tails dropped on a switch per frame %.1f KB | per frame%s",
         (unsigned long long)f, g_cs.bytes / n / 1024.0, g_cs.recs / n, g_cs.grants / n, g_cs.grants ? g_cs.grant_bytes / (double)g_cs.grants / 1024.0 : 0, g_cs.grant_min / 1024.0, g_cs.grant_max / 1024.0, g_cs.cbs / n, g_cs.hostseg / n, g_cs.waste / n / 1024.0, top);
@@ -1504,15 +1795,82 @@ NVN(nvnCommandBufferAddCommandMemory, void, NVNcommandBuffer *c, const NVNmemory
     CB(c)->used = 0;   // GetCommandMemoryUsed counts from the start of the memory the game last added, across recordings (see there)
 }
 NVN(nvnCommandBufferAddControlMemory, void, NVNcommandBuffer *c, void *m, size_t n) {
+#ifdef __ANDROID__
+    cmd_t *o = CB(c);
+    if (o->recording && o->ctl_link && o->ctl_base && m && o->ctl_size - o->ctl_used >= 16) {
+        // The previous block keeps a link in its last reserved record.
+        uint8_t *link = o->ctl_base + o->ctl_used;
+        uint64_t next = (uintptr_t)m;
+        dm_guest_write_prepare(link, 16);
+        link[0] = 4;
+        memcpy(link + 8, &next, 8);
+    }
+    o->ctl_link = 0;
+    o->ctl_base = m;
+    o->ctl_used = 0;
+#else
     (void)m;
-    CB(c)->ctl_size = n;   // The host's recordings contain no control-memory entries; the entire last block remains free.
+#endif
+    CB(c)->ctl_size = n;
 }
+
+#ifdef __ANDROID__
+// Control records never consume the guest's command bytes. When refilling,
+// leave room for a link and re-read the grant after the guest callback.
+static uint8_t *control_record(cmd_t *o, size_t bytes) {
+    if (!o->ctl_disabled && o->cb && (!o->ctl_base || o->ctl_size - o->ctl_used < bytes + 16))
+        o->cb((NVNcommandBuffer *)o, NVN_COMMAND_BUFFER_MEMORY_EVENT_OUT_OF_CONTROL_MEMORY,
+              256, o->cb_data);
+    if (!o->ctl_base || o->ctl_size - o->ctl_used < bytes + (o->ctl_disabled ? 0 : 16)) return NULL;
+    uint8_t *p = o->ctl_base + o->ctl_used;
+    dm_guest_write_prepare(p, bytes);
+    o->ctl_used += bytes;
+    o->ctl_link = 1;
+    return p;
+}
+
+// Keep the tracked write and its register saves off the default path.
+// Vulkan manages per-invocation shader storage. Expose the requested range
+// in the control record without borrowing the pool object for replay.
+static __attribute__((noinline)) void record_shader_scratch(NVNcommandBuffer *c, const NVNmemoryPool *pool, ptrdiff_t off, size_t n) {
+    uint8_t *p = control_record(CB(c), 16);
+    if (!p) return;
+    uint64_t addr = pool ? (uint64_t)(uintptr_t)((const pool_t *)pool)->mem + (uint64_t)off : 0;
+    uint32_t bytes = (uint32_t)n;
+    p[0] = 17;
+    memcpy(p + 4, &bytes, 4);
+    memcpy(p + 8, &addr, 8);
+}
+NVN(nvnCommandBufferSetShaderScratchMemory, void, NVNcommandBuffer *c, const NVNmemoryPool *pool, ptrdiff_t off, size_t n) {
+    if (atomic_load_explicit(&g_control_records, memory_order_relaxed))
+        record_shader_scratch(c, pool, off, n);
+}
+
+// A compute scheduling hint occupies a control record even when the host
+// runs all submits on one queue. Keep the full value and the padding bytes.
+// This does not change the Vulkan queue priority or insert a barrier.
+static __attribute__((noinline)) void record_compute_priority(NVNcommandBuffer *c, uint32_t priority) {
+    uint8_t *p = control_record(CB(c), 8);
+    if (!p) return;
+    p[0] = 107;
+    memcpy(p + 4, &priority, 4);
+}
+NVN_NOPROTO(nvnCommandBufferSetComputeWorkloadPriority, void, NVNcommandBuffer *c, uint32_t priority) {
+    if (atomic_load_explicit(&g_control_records, memory_order_relaxed))
+        record_compute_priority(c, priority);
+}
+
+#endif
 // Get space for one record and keep `keep` bytes after it (OP_RESERVE, 0 for the END); if not enough, call back into the game per the NVN convention to add command memory
 static uint8_t *cmd_alloc_keep(cmd_t *o, uint32_t size, uint32_t keep) {
     size = (size + 7) & ~7u;
-    for (int tries = 0; !o->cur || o->cur + size + keep > o->end; tries++) {
+    for (int tries = 0; !o->cur || (size_t)(o->end - o->cur) < (size_t)size + keep; tries++) {
         // The game's callback cannot supply enough (newer-SDK games hand out small chunks sized for real-device commands, or disable the callback and manage memory themselves): continue recording in a host segment instead of aborting
-        if (!o->cb || tries == 2) {
+        int use_host = !o->cb || tries == 2;
+#ifdef __ANDROID__
+        use_host |= o->cmd_disabled;
+#endif
+        if (use_host) {
             static int once; if (!once++) LOGQ(nvn, "[nvn] command memory: the game's callback did not add enough (cb=%p, need %u bytes), using a host-lent segment", (void *)o->cb, size + keep);
             size_t sz = hostseg_size(o, 0, size + keep); cmd_new_segment(o, hostseg_take(o, sz), sz); break;
         }
@@ -1533,6 +1891,10 @@ static uint8_t *cmd_alloc(cmd_t *o, uint32_t size) { return cmd_alloc_keep(o, si
 NVN(nvnCommandBufferBeginRecording, void, NVNcommandBuffer *c) {
     cmd_t *o = CB(c);
     if (o->recording) LOG("[RED] BeginRecording re-entered");
+#ifdef __ANDROID__
+    o->line_width = 0;
+    o->ctl_link = 0;
+#endif
     o->recording = 2;   // 2: recording, no command yet (cmd_alloc sets begin)
 }
 NVN(nvnCommandBufferEndRecording, NVNcommandHandle, NVNcommandBuffer *c) {
@@ -1543,6 +1905,9 @@ NVN(nvnCommandBufferEndRecording, NVNcommandHandle, NVNcommandBuffer *c) {
 }
 NVN(nvnCommandBufferIsRecording, NVNboolean, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->recording != 0; }
 NVN(nvnCommandBufferCopyCommands, void, NVNcommandBuffer *c, int n, const NVNcommandHandle *h) {
+#ifdef __ANDROID__
+    if (n > 0) CB(c)->line_width = 0;   // A called list can change the queue's width.
+#endif
     for (int i = 0; i < n; i++) { uint8_t *p = cmd_alloc(CB(c), 16); put_hdr(p, OP_CALL, 16); memcpy(p + 8, &h[i], 8); }
 }
 NVN(nvnCommandBufferSignalEvent, void, NVNcommandBuffer *c, const NVNevent *e, NVNeventSignalMode m, NVNeventSignalLocation loc, int flags, uint32_t v) {
@@ -1599,8 +1964,14 @@ static inline void bind_indirect(uint64_t ind, uint64_t cnt, int i, int n, int s
 }
 static void rec_draw(NVNcommandBuffer *c, p_draw d) { bind_indirect(d.ind, d.mdi_cnt, d.mdi_i, d.mdi_n, d.mdi_stride, 16); size_t n = d.ind || d.mdi_cnt ? sizeof d : offsetof(p_draw, ind); memcpy(rec(c, OP_DRAW, n), &d, n); }
 static void rec_draw_idx(NVNcommandBuffer *c, p_draw_idx d) {
-    shp_bind(SHK_IBUF, d.ibuf, d.ind || d.count <= 0 ? 0 : (uint64_t)d.count << (d.itype == 0 ? 0 : d.itype == 1 ? 1 : 2)); bind_indirect(d.ind, d.mdi_cnt, d.mdi_i, d.mdi_n, d.mdi_stride, 20);
-    size_t n = d.ind || d.mdi_cnt ? sizeof d : offsetof(p_draw_idx, ind); memcpy(rec(c, OP_DRAW_IDX, n), &d, n); }
+    shp_bind(SHK_IBUF, d.ibuf, d.ind || d.count <= 0 ? 0 : (uint64_t)d.count << (d.itype == 0 ? 0 : d.itype == 1 ? 1 : 2));
+    size_t n = offsetof(p_draw_idx, ind);
+    if (d.ind || d.mdi_cnt) {
+        bind_indirect(d.ind, d.mdi_cnt, d.mdi_i, d.mdi_n, d.mdi_stride, 20);
+        n = sizeof d;
+    }
+    memcpy(rec(c, OP_DRAW_IDX, n), &d, n);
+}
 #if defined(__ANDROID__)
 // NVN2 mesh draw: count task workgroups (or mesh workgroups when the program has no task shader) from first, with the bound program's task and mesh shaders. A draw like the
 // others (it opens and joins render passes the same way); the Vulkan replay draws it with vkCmdDrawMeshTasksEXT (vka_draw.c). The signature is the game's calls' (switch2mac
@@ -1640,19 +2011,32 @@ NVN(nvnCommandBufferSetRenderTargets, void, NVNcommandBuffer *c, int n, const NV
 NVN(nvnCommandBufferClearColor, void, NVNcommandBuffer *c, int index, const float *rgba, int mask) {
     p_clear_color *r = REC(c, OP_CLEAR_COLOR, p_clear_color); r->index = index; r->mask = mask; memcpy(r->rgba, rgba, 16);
 }
-// Clears of integer targets (Paper Mario: The Thousand-Year Door): recorded as floats, which both replay paths convert to the attachment's integer type (the load action's MTLClearColor,
-// clear_color_tri); exact up to 2^24 in magnitude, and 0xffffffff rounds to 2^32, which converts back to it
+// Keep integer IDs and sentinels exact without growing the command stream.
+static void clear_integer(NVNcommandBuffer *c, int index, const void *rgba, int mask, int sint) {
+#ifdef __ANDROID__
+    if (atomic_load_explicit(&g_integer_clears, memory_order_relaxed)) {
+        p_clear_color *r = rec(c, sint ? OP_CLEAR_COLOR_I : OP_CLEAR_COLOR_UI, sizeof *r);
+        r->index = index; r->mask = mask;
+        memcpy(r->rgba, rgba, sizeof r->rgba);
+        return;
+    }
+#endif
+    float f[4];
+    for (int i = 0; i < 4; i++) f[i] = sint ? (float)((const int *)rgba)[i] : (float)((const uint32_t *)rgba)[i];
+    p_clear_color *r = rec(c, OP_CLEAR_COLOR, sizeof *r);
+    r->index = index; r->mask = mask; memcpy(r->rgba, f, sizeof f);
+}
 NVN(nvnCommandBufferClearColori, void, NVNcommandBuffer *c, int index, const int *rgba, int mask) {
-    p_clear_color *r = REC(c, OP_CLEAR_COLOR, p_clear_color); r->index = index; r->mask = mask; for (int i = 0; i < 4; i++) r->rgba[i] = (float)rgba[i];
+    clear_integer(c, index, rgba, mask, 1);
 }
 NVN(nvnCommandBufferClearColorui, void, NVNcommandBuffer *c, int index, const uint32_t *rgba, int mask) {
-    p_clear_color *r = REC(c, OP_CLEAR_COLOR, p_clear_color); r->index = index; r->mask = mask; for (int i = 0; i < 4; i++) r->rgba[i] = (float)rgba[i];
+    clear_integer(c, index, rgba, mask, 0);
 }
 NVN(nvnCommandBufferClearDepthStencil, void, NVNcommandBuffer *c, float depth, uint32_t dmask, int stencil, int smask) {
     p_clear_ds *r = REC(c, OP_CLEAR_DS, p_clear_ds); *r = (p_clear_ds){depth, (int)B(dmask), stencil, smask};
 }
 NVN(nvnCommandBufferSetViewports, void, NVNcommandBuffer *c, int first, int n, const float *v) {
-    if (n < 0 || first + n > 16) { LOG("[RED] SetViewports first=%d n=%d", first, n); return; }
+    if ((unsigned)first > 16 || (unsigned)n > 16u - (unsigned)first) { LOG("[RED] SetViewports first=%d n=%d", first, n); return; }
     p_viewports *r = REC(c, OP_VIEWPORTS, p_viewports); r->first = first; r->n = n;
     for (int i = 0; i < n; i++) memcpy(r->v[i], v + 4 * i, 16);
     r->origin = (int32_t)((dev_t_ *)CB(c)->dev)->origin + 1;   // the window origin the viewport was set for, not the device's when the queue replays it
@@ -1662,11 +2046,33 @@ NVN(nvnCommandBufferSetDepthRange, void, NVNcommandBuffer *c, float n, float f) 
 NVN(nvnCommandBufferBindProgram, void, NVNcommandBuffer *c, const NVNprogram *p, int stages) {
     *REC(c, OP_BIND_PROGRAM, p_bind_program) = (p_bind_program){(const prog_t *)p, stages};
 }
-static void bind_state(NVNcommandBuffer *c, int kind, const void *st, size_t n) { p_bind_state *r = rec(c, OP_BIND_STATE, offsetof(p_bind_state, bytes) + n); r->kind = kind; memcpy(r->bytes, st, n); }   // only the state's own bytes (nvn_obj.h p_bind_state)
+// Only reserve the state's own bytes (nvn_obj.h p_bind_state).
+static uint8_t *new_bind_state(NVNcommandBuffer *c, int kind, size_t n) {
+    p_bind_state *r = rec(c, OP_BIND_STATE, offsetof(p_bind_state, bytes) + n);
+    r->kind = kind;
+    return r->bytes;
+}
+static void bind_state(NVNcommandBuffer *c, int kind, const void *st, size_t n) {
+    memcpy(new_bind_state(c, kind, n), st, n);
+}
 NVN(nvnCommandBufferBindBlendState, void, NVNcommandBuffer *c, const NVNblendState *st) { bind_state(c, 0, st, sizeof(blend_st)); }
 NVN(nvnCommandBufferBindColorState, void, NVNcommandBuffer *c, const NVNcolorState *st) { bind_state(c, 1, st, sizeof(color_st)); }
 NVN(nvnCommandBufferBindChannelMaskState, void, NVNcommandBuffer *c, const NVNchannelMaskState *st) { bind_state(c, 2, st, sizeof(chmask_st)); }
-NVN(nvnCommandBufferBindMultisampleState, void, NVNcommandBuffer *c, const NVNmultisampleState *st) { bind_state(c, 3, st, sizeof(ms_st)); }
+// Multisample objects are copied by value. Keep their packed coordinates
+// separate from the existing replay record, which carries the basic controls.
+typedef struct __attribute__((packed)) {
+    uint32_t enable:1, a2c:1, a2c_dither:1, sl_en:1, sl_grid:1, truncate:1, :2;
+    uint32_t samples:5, cov_mod:2, raster_samples:5, cov2color_en:1, cov2color_out:3, :8;
+    uint8_t locations[16], reserved[4];
+} ms_obj;
+FITS(ms_obj, NVNmultisampleState);
+_Static_assert(offsetof(ms_obj, locations) == 4, "sample location offset");
+NVN(nvnCommandBufferBindMultisampleState, void, NVNcommandBuffer *c, const NVNmultisampleState *st) {
+    const ms_obj *m = (const ms_obj *)st;
+    ms_st *r = (ms_st *)new_bind_state(c, 3, sizeof(ms_st));
+    *r = (ms_st){m->enable, m->samples, m->a2c, m->a2c_dither, m->raster_samples,
+                 m->cov_mod, m->cov2color_en, m->cov2color_out, m->sl_en, m->sl_grid};
+}
 NVN(nvnCommandBufferBindPolygonState, void, NVNcommandBuffer *c, const NVNpolygonState *st) { bind_state(c, 4, st, sizeof(poly_st)); }
 NVN(nvnCommandBufferBindDepthStencilState, void, NVNcommandBuffer *c, const NVNdepthStencilState *st) { bind_state(c, 5, st, sizeof(ds_st)); }
 NVN(nvnCommandBufferBindVertexAttribState, void, NVNcommandBuffer *c, int n, const NVNvertexAttribState *st) {
@@ -1708,6 +2114,21 @@ NVN(nvnCommandBufferBindStorageBuffer, void, NVNcommandBuffer *c, NVNshaderStage
 NVN(nvnCommandBufferBindStorageBuffers, void, NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNbufferRange *rg) {
     for (int i = 0; i < n; i++) { ssbo_slot_check(st, first + i); shp_bind(SHK_SSBO, rg[i].address, rg[i].size); *REC(c, OP_BIND_SSBO, p_bind_buf) = (p_bind_buf){st, first + i, rg[i].address, rg[i].size}; }
 }
+#ifdef __ANDROID__
+static void record_deferred_ranges(NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNbufferRange *src, int storage) {
+    if (!src || (unsigned)st >= VKA_NSTAGE || n <= 0 || n > 16 || first < 0 || first > 16 - n) return;
+    p_deferred_ranges *r = RECN(c, OP_BIND_RANGES, p_deferred_ranges, range, n);
+    r->stage = st; r->first = first; r->n = n; r->storage = storage;
+    r->src = (uintptr_t)src;
+    memset(r->range, 0, n * sizeof r->range[0]);
+}
+NVN_NOPROTO(nvnCommandBufferBindUniformBuffersDeferred, void, NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNbufferRange *src) {
+    record_deferred_ranges(c, st, first, n, src, 0);
+}
+NVN_NOPROTO(nvnCommandBufferBindStorageBuffersDeferred, void, NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNbufferRange *src) {
+    record_deferred_ranges(c, st, first, n, src, 1);
+}
+#endif
 static p_bind_handles *bind_handles(NVNcommandBuffer *c, int op, int st, int first, int n, const uint64_t *h) {
     if (n < 0 || n > 32) { LOG("[RED] bind handle count %d", n); return NULL; }
     p_bind_handles *r = RECN(c, op, p_bind_handles, h, n); r->stage = st; r->first = first; r->n = n; r->defer = 0; r->src = 0;
@@ -1732,6 +2153,34 @@ static p_bind_handles *bind_handles(NVNcommandBuffer *c, int op, int st, int fir
     }
     return r;
 }
+#ifdef __ANDROID__
+_Static_assert(sizeof(NVNimageHandle) == 8 && sizeof(NVNseparateTextureHandle) == 8 &&
+               sizeof(NVNseparateSamplerHandle) == 8, "deferred descriptors use eight-byte entries");
+// The descriptor array remains caller-owned through replay. Record its address
+// without reading it, including when a guest builds a table after recording.
+static void record_deferred_handles(NVNcommandBuffer *c, int op, int stage, int first, int n, const void *src) {
+    int slots = op == OP_BIND_IMG ? 32 : DMSH_C2_SEP_SLOTS;
+    if (!src || (unsigned)stage >= VKA_NSTAGE || first < 0 || n <= 0 || n > slots || first > slots - n) return;
+    if (op == OP_BIND_TEX) first += NVN_SEPTEX_SLOT0;
+    stage |= VKA_LOCAL_STAGE;
+    for (int i = 0; i < n; i += 32) {
+        int count = n - i < 32 ? n - i : 32;
+        p_bind_handles *r = RECN(c, op, p_bind_handles, h, count);
+        r->stage = stage; r->first = first + i; r->n = count; r->defer = 1;
+        r->src = (uintptr_t)src + i * sizeof r->h[0];
+        memset(r->h, 0, count * sizeof r->h[0]);
+    }
+}
+NVN_NOPROTO(nvnCommandBufferBindImagesDeferred, void, NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNimageHandle *src) {
+    record_deferred_handles(c, OP_BIND_IMG, st, first, n, src);
+}
+NVN_NOPROTO(nvnCommandBufferBindSeparateTexturesDeferred, void, NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNseparateTextureHandle *src) {
+    record_deferred_handles(c, OP_BIND_TEX, st, first, n, src);
+}
+NVN_NOPROTO(nvnCommandBufferBindSeparateSamplersDeferred, void, NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNseparateSamplerHandle *src) {
+    record_deferred_handles(c, OP_BIND_SAMP, st, first, n, src);
+}
+#endif
 // Image (writable texture): handle = texture pool index (GetImageHandle returns it as-is; RegisterImage writes the same table as RegisterTexture)
 NVN(nvnCommandBufferBindImages, void, NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNimageHandle *h) {
     bind_handles(c, OP_BIND_IMG, st, first, n, (const uint64_t *)h);
@@ -1771,6 +2220,9 @@ NVN(nvnCommandBufferDispatchComputeIndirect, void, NVNcommandBuffer *c, NVNbuffe
     shp_bind(SHK_IND, ind, 12);
     *REC(c, OP_DISPATCH, p_dispatch) = (p_dispatch){0, 0, 0, (uint64_t)__builtin_return_address(0), ind};
 }
+NVN(nvnCommandBufferResolveDepthBuffer, void, NVNcommandBuffer *c) {
+    rec(c, OP_RESOLVE_DEPTH, 0);
+}
 NVN(nvnCommandBufferBarrier, void, NVNcommandBuffer *c, int bits) { *(int32_t *)rec(c, OP_BARRIER, 8) = bits; }
 NVN(nvnCommandBufferSetTexturePool, void, NVNcommandBuffer *c, const NVNtexturePool *p) { REC(c, OP_SET_TEX_POOL, p_set_pool)->pool = (const dpool_t *)p; CB(c)->tex_base = dpool_base(&g_tpt, p); }
 NVN(nvnCommandBufferSetSamplerPool, void, NVNcommandBuffer *c, const NVNsamplerPool *p) { REC(c, OP_SET_SAMP_POOL, p_set_pool)->pool = (const dpool_t *)p; CB(c)->samp_base = dpool_base(&g_spt, p); }
@@ -1788,20 +2240,32 @@ static int copy_staging_site(uintptr_t ra) {
 static size_t copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row_st, int64_t img_st, int64_t *row, int64_t *img) {
     int bw = 1, bh = 1, bpb = t ? nvn_fmt_bpb(t->d.format, &bw, &bh) : 0;
     if (bpb <= 0 || r->width <= 0 || r->height <= 0 || r->depth < 0 || row_st < 0 || img_st < 0) return 0;
-    size_t wb = (size_t)((r->width + bw - 1) / bw) * (size_t)bpb, rows = (size_t)((r->height + bh - 1) / bh), nz = r->depth ? (size_t)r->depth : 1;
-    size_t rs = row_st ? (size_t)row_st : wb, is = img_st ? (size_t)img_st : rs * rows;
-    if (rs < wb || (nz > 1 && is < rs * rows)) return 0;
-    size_t n = is * (nz - 1) + rs * (rows - 1) + wb;
-    if (n > (64u << 20)) return 0;
+    size_t wb = ((size_t)r->width + bw - 1) / bw * (size_t)bpb, rows = ((size_t)r->height + bh - 1) / bh, nz = r->depth ? (size_t)r->depth : 1;
+    size_t rs, is, n = nvn_copy_bytes(wb, rows, nz, row_st, img_st, &rs, &is);
+    if (!n) return 0;
     *row = (int64_t)rs; *img = (int64_t)is;
     return n;
+}
+// Lazy placement can wait on the GPU. Request backing at record time, and remember
+// holes for MapVirtual. Replay resolves the current runs, never a saved physical pointer.
+static inline void copy_buffer_need(const cmd_t *cb, const p_copy_b2t *o) {
+#ifdef __ANDROID__
+    uint64_t a = o->src;
+    if (!nvn_sparse_copies() || a < atomic_load_explicit(&g_vp_lo, memory_order_relaxed) ||
+        a >= atomic_load_explicit(&g_vp_hi, memory_order_relaxed)) return;
+    int64_t row, img;
+    size_t n = copy_span(o->tex, &o->r, cb->copy_row, cb->copy_img, &row, &img);
+    if (n && n <= UINT64_MAX - a) sparse_buffer_need(a, n);
+#else
+    (void)cb; (void)o;
+#endif
 }
 // Keep the source bytes of the copy record o (DM_COPY_KEPT): the record was allocated with room for its p_copy_kept after the texture snapshot
 static void copy_keep(const cmd_t *cb, p_copy_b2t *o, uintptr_t ra) {
     static _Atomic unsigned kept, refused;
     int64_t row = 0, img = 0; size_t n = o->tex ? copy_span(o->tex, &o->r, cb->copy_row, cb->copy_img, &row, &img) : 0;
     void *b; uint64_t bo;
-    if (!n || !mtl_addr(o->src, n, &b, &bo)) {
+    if (!n || n > (64u << 20) || !mtl_addr(o->src, n, &b, &bo)) {
         if (atomic_fetch_add(&refused, 1) < 4) LOG("[RED] NVN staging upload at main+%#llx: source %#llx (%zu bytes) is not sizable or not in guest RAM; the copy reads the guest memory at replay", (unsigned long long)DM_GAME_TEX_COPY_STAGING_PC, (unsigned long long)o->src, n);
         return;
     }
@@ -1822,19 +2286,38 @@ NVN(nvnCommandBufferCopyBufferToTexture, void, NVNcommandBuffer *c, NVNbufferAdd
     p_copy_b2t *o = (p_copy_b2t *)rec(c, OP_COPY_B2T, SNAP_OFF(p_copy_b2t) + sizeof(tex_t) + (keep ? sizeof(p_copy_kept) : 0));
     o->src = src; o->tex = tex_snap(o, SNAP_OFF(p_copy_b2t), 0, t, ra); copy_view(&o->view, &o->has_view, v); o->r = *r; o->flags = flags & ~DM_COPY_KEPT;
     if (keep) copy_keep(CB(c), o, ra);
+    if (!(o->flags & DM_COPY_KEPT)) copy_buffer_need(CB(c), o);
 }
 NVN(nvnCommandBufferCopyTextureToBuffer, void, NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r,
     NVNbufferAddress dst, int flags) {
     shp_bind(SHK_COPY, dst, 0);
     p_copy_b2t *o = REC_SNAP(c, OP_COPY_T2B, p_copy_b2t, 1); o->src = dst; o->tex = tex_snap(o, SNAP_OFF(p_copy_b2t), 0, t, (uint64_t)__builtin_return_address(0)); copy_view(&o->view, &o->has_view, v); o->r = *r; o->flags = flags;
+    copy_buffer_need(CB(c), o);
 }
-// Clear a texture region with the given value (float / unsigned integer versions; mask = channel write mask)
+static void record_texture_clear(NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r,
+                                 const void *rgba, int mask, uint8_t kind, uint64_t ra) {
+    p_clear_tex *o = REC_SNAP(c, OP_CLEAR_TEX, p_clear_tex, 1);
+    o->tex = tex_snap(o, SNAP_OFF(p_clear_tex), 0, t, ra);
+    copy_view(&o->view, &o->has_view, v);
+    o->r = *r; o->mask = mask; o->is_uint = kind;
+    memcpy(&o->c, rgba, sizeof o->c);
+}
 NVN(nvnCommandBufferClearTexture, void, NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r, const float *rgba, int mask) {
-    p_clear_tex *o = REC_SNAP(c, OP_CLEAR_TEX, p_clear_tex, 1); o->tex = tex_snap(o, SNAP_OFF(p_clear_tex), 0, t, (uint64_t)__builtin_return_address(0)); copy_view(&o->view, &o->has_view, v); o->r = *r; o->mask = mask; o->is_uint = 0; memcpy(o->c.f, rgba, 16);
+    record_texture_clear(c, t, v, r, rgba, mask, 0, (uint64_t)__builtin_return_address(0));
 }
 NVN(nvnCommandBufferClearTextureui, void, NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r, const uint32_t *rgba, int mask) {
-    p_clear_tex *o = REC_SNAP(c, OP_CLEAR_TEX, p_clear_tex, 1); o->tex = tex_snap(o, SNAP_OFF(p_clear_tex), 0, t, (uint64_t)__builtin_return_address(0)); copy_view(&o->view, &o->has_view, v); o->r = *r; o->mask = mask; o->is_uint = 1; memcpy(o->c.u, rgba, 16);
+    record_texture_clear(c, t, v, r, rgba, mask, 1, (uint64_t)__builtin_return_address(0));
 }
+#ifdef __ANDROID__
+NVN(nvnCommandBufferClearTexturei, void, NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r, const int *rgba, int mask) {
+    if (!atomic_load_explicit(&g_integer_clears, memory_order_relaxed)) {
+        static _Atomic int warned;
+        if (!atomic_exchange(&warned, 1)) LOG("[RED] nvnCommandBufferClearTexturei skipped (DM_VK_INTEGER_CLEARS off)");
+        return;
+    }
+    record_texture_clear(c, t, v, r, rgba, mask, 2, (uint64_t)__builtin_return_address(0));
+}
+#endif
 NVN(nvnCommandBufferCopyTextureToTexture, void, NVNcommandBuffer *c, const NVNtexture *s, const NVNtextureView *sv, const NVNcopyRegion *sr,
     const NVNtexture *d, const NVNtextureView *dv, const NVNcopyRegion *dr, int flags) {
     p_copy_t2t *o = REC_SNAP(c, OP_COPY_T2T, p_copy_t2t, 2); o->src = tex_snap(o, SNAP_OFF(p_copy_t2t), 0, s, (uint64_t)__builtin_return_address(0)); o->dst = tex_snap(o, SNAP_OFF(p_copy_t2t), 1, d, (uint64_t)__builtin_return_address(0));
@@ -1850,6 +2333,8 @@ NVN(nvnCommandBufferDrawTexture, void, NVNcommandBuffer *c, NVNtextureHandle h, 
 }
 NVN(nvnCommandBufferSetCopyRowStride, void, NVNcommandBuffer *c, ptrdiff_t st) { p_copy_stride *o = REC(c, OP_COPY_STRIDE, p_copy_stride); o->stride = st; o->image = 0; CB(c)->copy_row = st; }
 NVN(nvnCommandBufferSetCopyImageStride, void, NVNcommandBuffer *c, ptrdiff_t st) { p_copy_stride *o = REC(c, OP_COPY_STRIDE, p_copy_stride); o->stride = st; o->image = 1; CB(c)->copy_img = st; }   // Link's Awakening
+NVN(nvnCommandBufferGetCopyRowStride, ptrdiff_t, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->copy_row; }
+NVN(nvnCommandBufferGetCopyImageStride, ptrdiff_t, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->copy_img; }
 NVN(nvnCommandBufferSetBlendColor, void, NVNcommandBuffer *c, const float *v) { memcpy(REC(c, OP_BLEND_COLOR, p_blend_color)->rgba, v, 16); }
 
 // ---------- State objects: packed in place (nvn_obj.h) ----------
@@ -1877,14 +2362,50 @@ NVN(nvnChannelMaskStateSetChannelMask, void, NVNchannelMaskState *s, int i, uint
     uint32_t m = (B(r) ? 1 : 0) | (B(g) ? 2 : 0) | (B(b) ? 4 : 0) | (B(a) ? 8 : 0);
     chmask_st *o = ST(chmask_st, s); o->mask = (o->mask & ~(0xfu << (4 * i))) | m << (4 * i);
 }
-NVN(nvnMultisampleStateSetDefaults, void, NVNmultisampleState *s) { memset(s, 0, sizeof(ms_st)); ST(ms_st, s)->enable = ST(ms_st, s)->a2c_dither = 1; }
-NVN(nvnMultisampleStateSetMultisampleEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_st, s)->enable = B(e) != 0; }
-NVN(nvnMultisampleStateSetSamples, void, NVNmultisampleState *s, int n) { ST(ms_st, s)->samples = (uint8_t)n; }
-NVN(nvnMultisampleStateSetAlphaToCoverageEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_st, s)->a2c = B(e) != 0; }
-NVN(nvnMultisampleStateSetSampleLocationsEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_st, s)->sl_en = B(e) != 0; }
-NVN(nvnMultisampleStateSetSampleLocations, void, NVNmultisampleState *s, int start, int n, const float *v) { (void)s; (void)start; (void)n; (void)v; }
-NVN(nvnMultisampleStateGetSamples, int, const NVNmultisampleState *s) { return ((const ms_st *)s)->samples; }
-NVN(nvnMultisampleStateGetMultisampleEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_st *)s)->enable; }
+NVN(nvnMultisampleStateSetDefaults, void, NVNmultisampleState *s) {
+    ms_obj *m = ST(ms_obj, s);
+    memset(m, 0, sizeof *m);
+    m->enable = m->a2c_dither = 1;
+    memset(m->locations, 0x88, sizeof m->locations);
+}
+NVN_NOPROTO(nvnMultisampleStateSetCoverageTruncationEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_obj, s)->truncate = B(e) != 0; }
+NVN_NOPROTO(nvnMultisampleStateGetCoverageTruncationEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_obj *)s)->truncate; }
+NVN(nvnMultisampleStateSetMultisampleEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_obj, s)->enable = B(e) != 0; }
+NVN(nvnMultisampleStateSetSamples, void, NVNmultisampleState *s, int n) { ST(ms_obj, s)->samples = (uint8_t)n; }
+NVN(nvnMultisampleStateSetAlphaToCoverageEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_obj, s)->a2c = B(e) != 0; }
+NVN(nvnMultisampleStateSetSampleLocationsEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_obj, s)->sl_en = B(e) != 0; }
+#ifdef __ANDROID__
+NVN(nvnMultisampleStateGetSampleLocationsGrid, void, NVNmultisampleState *s, int *width, int *height) {
+    const ms_obj *m = ST(ms_obj, s);
+    switch (m->samples > m->raster_samples ? m->samples : m->raster_samples) {
+    case 2: *width = 2; *height = 4; break;
+    case 4: *width = 2; *height = 2; break;
+    case 8: *width = 1; *height = 2; break;
+    case 0: case 1: case 16: *width = 1; *height = 1; break;
+    }
+}
+#endif
+static uint8_t sample_coord(float x) {
+    if (!(x > 0)) return 0;
+    if (x >= 15.0f/16) return 15;
+    return (uint8_t)((double)x * 16 + 0.5);
+}
+NVN(nvnMultisampleStateSetSampleLocations, void, NVNmultisampleState *s, int start, int n, const float *v) {
+    if (!v || (unsigned)start >= 16 || n <= 0 || n > 16 - start) return;
+    uint8_t *p = ST(ms_obj, s)->locations + start;
+    for (int i = 0; i < n; i++) p[i] = sample_coord(v[2*i]) | (sample_coord(v[2*i+1]) << 4);
+}
+NVN_NOPROTO(nvnMultisampleStateGetSampleLocations, void, const NVNmultisampleState *s, int start, int n, float *v) {
+    if (!v || (unsigned)start >= 16 || n <= 0 || n > 16 - start) return;
+    const uint8_t *p = ((const ms_obj *)s)->locations + start;
+    for (int i = 0; i < n; i++) {
+        uint8_t xy = p[i];
+        v[2*i] = (xy & 15) * (1.0f/16);
+        v[2*i+1] = (xy >> 4) * (1.0f/16);
+    }
+}
+NVN(nvnMultisampleStateGetSamples, int, const NVNmultisampleState *s) { return ((const ms_obj *)s)->samples; }
+NVN(nvnMultisampleStateGetMultisampleEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_obj *)s)->enable; }
 NVN(nvnPolygonStateSetDefaults, void, NVNpolygonState *s) { *ST(poly_st, s) = (poly_st){NVN_FACE_NONE, NVN_FRONT_FACE_CCW, NVN_POLYGON_MODE_FILL, 0}; }
 NVN(nvnPolygonStateSetCullFace, void, NVNpolygonState *s, NVNface f) { ST(poly_st, s)->cull = f; }
 NVN(nvnPolygonStateSetFrontFace, void, NVNpolygonState *s, NVNfrontFace f) { ST(poly_st, s)->front = f; }
@@ -1998,7 +2519,10 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
 // Commands that only affect GPU state / only execute on the GPU: the null device only counts them (the thunk has already counted)
 static void nvn_nop(void) {}
 static const char *const g_nops[] = {
+#ifndef __ANDROID__
     "nvnCommandBufferSetShaderScratchMemory",
+    "nvnCommandBufferSetComputeWorkloadPriority",
+#endif
     "nvnCommandBufferPushDebugGroupDynamic",
     "nvnCommandBufferPopDebugGroup",
     "nvnCommandBufferInsertDebugMarkerDynamic",
@@ -2007,7 +2531,6 @@ static const char *const g_nops[] = {
     "nvnCommandBufferPushDebugGroupStatic",
     "nvnCommandBufferPopDebugGroupId",
     "nvnCommandBufferInsertDebugMarkerStatic",
-    "nvnCommandBufferSetComputeWorkloadPriority",
     "nvnCommandBufferSetGraphicsWorkloadPriority",
     "nvnCommandBufferBindShadingRateImage",
     "nvnCommandBufferSetShadingRatePaletteMode",
@@ -2049,11 +2572,13 @@ static inline int dm_fpslocker_interval(int requested) { return requested; }
 NVN(nvnWindowBuilderSetDefaults, void, NVNwindowBuilder *b) { NVNdevice *dev = WB(b)->dev; memset(b, 0, sizeof(win_builder_t)); WB(b)->dev = dev; WB(b)->interval = 1; }
 NVN(nvnWindowBuilderSetDevice, void, NVNwindowBuilder *b, NVNdevice *d) { WB(b)->dev = d; }
 NVN(nvnWindowBuilderSetNativeWindow, void, NVNwindowBuilder *b, NVNnativeWindow w) { WB(b)->native = w; }
+NVN(nvnWindowBuilderGetNativeWindow, NVNnativeWindow, const NVNwindowBuilder *b) { return ((const win_builder_t *)b)->native; }
 NVN(nvnWindowBuilderSetTextures, void, NVNwindowBuilder *b, int n, NVNtexture *const *t) {
     if (n < 0 || n > 4) { LOG("[RED] WindowBuilderSetTextures count %d", n); n = n < 0 ? 0 : 4; }
     WB(b)->ntex = n; for (int i = 0; i < n; i++) WB(b)->tex[i] = t[i];
 }
 NVN(nvnWindowBuilderSetPresentInterval, void, NVNwindowBuilder *b, int v) { WB(b)->interval = dm_fpslocker_interval(v); }
+NVN(nvnWindowBuilderGetPresentInterval, int, const NVNwindowBuilder *b) { return ((const win_builder_t *)b)->interval; }
 NVN(nvnWindowInitialize, NVNboolean, NVNwindow *w, const NVNwindowBuilder *b) {
     const win_builder_t *s = (const win_builder_t *)b; win_t *o = (win_t *)w;
     memset(o, 0, sizeof *o); o->magic = MAGIC('W', 'I', 'N', 'D'); o->native = s->native; o->ntex = s->ntex; o->interval = dm_fpslocker_interval(s->interval);
@@ -2064,6 +2589,7 @@ NVN(nvnWindowInitialize, NVNboolean, NVNwindow *w, const NVNwindowBuilder *b) {
     return 1;
 }
 NVN(nvnWindowGetPresentInterval, int, const NVNwindow *w) { return ((const win_t *)w)->interval; }   // Link's Awakening reads it back every frame
+NVN(nvnWindowGetNativeWindow, NVNnativeWindow, const NVNwindow *w) { return ((const win_t *)w)->native; }
 NVN(nvnWindowSetPresentInterval, void, NVNwindow *w, int v) {
     v = dm_fpslocker_interval(v);
     if (((win_t *)w)->interval != v) { module_t *m = module_of(__builtin_return_address(0));
@@ -2870,6 +3396,77 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
 #define ONCE_LOG(...) do { static int once_; if (!once_++) LOG("[nvn] " __VA_ARGS__); } while (0)
 #define ONCE_LOGQ(g, ...) do { static int once_; if (!once_++) LOGQ(g, "[nvn] " __VA_ARGS__); } while (0)   // a note default play would print: only while log group g is on (dm.h "Log groups")
 
+#ifdef __ANDROID__
+// The deferred message reset borrows a descriptor until submission. Resolve
+// into a local copy so another submission can observe a new storage binding.
+static int resolve_message(p_msg_reset *p, int binding) {
+    if (binding && !p->target && !p->bytes && p->deferred <= 1) { p->deferred = 0; return 1; }
+    if (!p->deferred) return p->bytes >= 12 && p->target && !(p->target & 3) && p->target <= UINTPTR_MAX - p->bytes;
+    if (p->deferred != 1 || !p->target || p->target > UINTPTR_MAX - offsetof(device_msg_t, base) ||
+        dm_guest_unmapped((uintptr_t)p->target, offsetof(device_msg_t, base))) return 0;
+    device_msg_t b;
+    memcpy(&b, (const void *)(uintptr_t)p->target, offsetof(device_msg_t, base));
+    if (binding && !b.pool) { *p = (p_msg_reset){0}; return 1; }
+    if (b.offset < 0 || (b.offset & 3) || b.size < 12) return 0;
+    nvn_pool_use(1);
+    const pool_t *o = b.pool;
+    uint64_t end = (uint64_t)b.offset + b.size;
+    int ok = nvn_pool_live(o, NULL, NULL) && !(o->flags & NVN_MEMORY_POOL_FLAGS_GPU_NO_ACCESS) && o->mem &&
+             end <= o->size && end <= UINTPTR_MAX - (uintptr_t)o->mem && !((uintptr_t)o->mem & 3);
+    if (ok) *p = (p_msg_reset){(uintptr_t)o->mem + b.offset, b.size, 0};
+    nvn_pool_use(0);
+    return ok;
+}
+NVN_NOPROTO(nvnCommandBufferResetDeviceMessageBuffer, void, NVNcommandBuffer *c, const device_msg_t *b) {
+    p_msg_reset p = {(uintptr_t)b, 0, 1};
+    if (!nvn_resolve_message_reset(&p)) { ONCE_LOG("[RED] invalid message buffer for GPU reset"); return; }
+    *REC(c, OP_MESSAGE_RESET, p_msg_reset) = p;
+}
+NVN_NOPROTO(nvnCommandBufferResetDeviceMessageBufferDeferred, void, NVNcommandBuffer *c, const device_msg_t *b) {
+    *REC(c, OP_MESSAGE_RESET, p_msg_reset) = (p_msg_reset){(uintptr_t)b, 0, 1};
+}
+int nvn_resolve_message_reset(p_msg_reset *p) { return resolve_message(p, 0); }
+int nvn_resolve_message_bind(p_msg_bind *p) {
+    return p->stage <= 8 && resolve_message(&p->dst, 1);
+}
+// The third argument follows the GPU address verbatim. Binding neither
+// resets the message cursor nor reads or writes the payload.
+static void bind_message(NVNcommandBuffer *c, uint32_t stage, uint32_t value, const device_msg_t *b, int deferred) {
+    p_msg_bind p = {{(uintptr_t)b, 0, 1}, stage, value};
+    if (stage > 8 || (!deferred && !nvn_resolve_message_bind(&p))) {
+        ONCE_LOG("[RED] invalid message buffer binding");
+        return;
+    }
+    *REC(c, OP_BIND_MESSAGE, p_msg_bind) = p;
+}
+NVN_NOPROTO(nvnCommandBufferBindDeviceMessageBuffer, void, NVNcommandBuffer *c, uint32_t stage, uint32_t value, const device_msg_t *b) {
+    bind_message(c, stage, value, b, 0);
+}
+NVN_NOPROTO(nvnCommandBufferBindDeviceMessageBufferDeferred, void, NVNcommandBuffer *c, uint32_t stage, uint32_t value, const device_msg_t *b) {
+    bind_message(c, stage, value, b, 1);
+}
+
+static void bind_accel(NVNcommandBuffer *c, NVNshaderStage stage, int first, int n, const uint64_t *src, int deferred) {
+    if ((unsigned)stage > 8 || first < 0 || n <= 0 || n > 32 || first > 32 - n || !src) return;
+    p_accel_bind *r = RECN(c, OP_BIND_ACCEL, p_accel_bind, addr, n);
+    r->stage = stage; r->first = first; r->n = n;
+    memset(r->reserved, 0, sizeof r->reserved);
+    r->src = deferred ? (uintptr_t)src : 0;
+    if (!deferred) memcpy(r->addr, src, sizeof *src * (size_t)n);
+    else memset(r->addr, 0, sizeof *src * (size_t)n);
+}
+NVN_NOPROTO(nvnCommandBufferBindAccelerationStructure, void, NVNcommandBuffer *c, NVNshaderStage stage, int index, uint64_t addr) {
+    bind_accel(c, stage, index, 1, &addr, 0);
+}
+NVN_NOPROTO(nvnCommandBufferBindAccelerationStructures, void, NVNcommandBuffer *c, NVNshaderStage stage, int first, int n, const uint64_t *src) {
+    bind_accel(c, stage, first, n, src, 0);
+}
+NVN_NOPROTO(nvnCommandBufferBindAccelerationStructuresDeferred, void, NVNcommandBuffer *c, NVNshaderStage stage, int first, int n, const uint64_t *src) {
+    bind_accel(c, stage, first, n, src, 1);
+}
+
+#endif
+
 // Buffer object = pool + offset + size; the GPU address and the CPU mapping are both the pool's host pointer + offset (same convention as MemoryPoolGetBufferAddress)
 typedef struct { NVNdevice *dev; const pool_t *pool; int64_t off; uint64_t size; } buf_builder_t;   FITS(buf_builder_t, NVNbufferBuilder);
 // Guest ring allocators write offset/size directly at +0x18/+0x20 (issue #723).
@@ -2927,9 +3524,8 @@ NVN(nvnQueueSetDebugLabel, void, NVNqueue *q, const char *s) { (void)q; (void)s;
 NVN(nvnProgramSetDebugLabel, void, NVNprogram *p, const char *s) { (void)p; (void)s; }
 NVN(nvnCommandBufferSetDebugLabel, void, NVNcommandBuffer *c, const char *s) { (void)c; (void)s; }
 // Virtual pool (flags 0x200): a GPU address range with no storage; MapVirtual maps pages of physical pools into it. A request is 0x28 bytes: {physical pool, physical offset, virtual offset, size, storage class}.
-// Host approach: if every request can be described by one "base" (same physical pool, same physical offset - virtual offset), the virtual pool's storage points straight at that memory of the physical pool -- the same semantics as one set of physical pages on the real device,
-//   and buffer addresses / Metal buffer lookups land on the block the physical pool already registered. SMBW has a single 128 MB virtual pool, mapped whole by one request onto one physical pool at offset 0.
-//   Inconsistent mappings (true sparse) are not implemented: reported red, returns failure. It used to always fail: the game treated the pool as unusable, a buffer later carved from it got a null pool, and MemoryPoolGetFlags read NULL+4 and crashed
+// A whole first mapping can use the physical storage directly. On Android a texture or recorded buffer range may already name the reservation.
+// Keep that reservation for the page table in that case, including when the first mapping spans the entire pool.
 typedef struct { NVNmemoryPool *phys; int64_t poff, voff; uint64_t size; int32_t storage_class, _pad; } map_req;
 _Static_assert(sizeof(map_req) == 0x28, "NVNmappingRequest");
 // True sparse virtual pools (Monster Hunter Rise: RE Engine's GPU heap is one 64 GB virtual pool, built from separately allocated 4 MB physical pools mapped at offsets of their own; boot maps 45 of them
@@ -2949,11 +3545,19 @@ _Static_assert(sizeof(map_req) == 0x28, "NVNmappingRequest");
 // mapping) and the later mappings were refused (`[RED] MapVirtual: non-contiguous mapping`). A pool larger than the application pool is sparse from the start
 enum { NVRUN = 1024, VPT_LEAF = 512 };   // a page-table leaf covers 2 MB
 typedef struct { const uint8_t *phys; uint64_t gen; } vpte;
-struct vpool { const pool_t *pool; uint8_t *base; uint64_t len, size, top; int nrun; struct { uint64_t lo, hi; } run[NVRUN]; vpte **pt; uint8_t *buffer_pages; };   // len: reserved; size: the pool's; top: highest mapped end so far (logged per 128 MB)
+struct vpool { const pool_t *pool; uint8_t *base; uint64_t len, size, top; int nrun, texture_ref; struct { uint64_t lo, hi; } run[NVRUN]; vpte **pt; uint8_t *buffer_pages; };   // len: reserved; size: the pool's; top: highest mapped end so far (logged per 128 MB)
 static struct vpool **g_vp; static int g_nvp, g_cvp;   // the pools with a range of their own, under g_vp_mu
 static pthread_mutex_t g_vp_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint64_t g_vp_gen;   // bumped per mapping request
 static struct vpool *vpool_of(const pool_t *o) { return o->vp; }
+#ifdef __ANDROID__
+// A descriptor can outlive the original texture. Keep its address valid until pool finalization.
+static void vpool_texture_ref(const pool_t *o) {
+    pthread_mutex_lock(&g_vp_mu);
+    if (o->vp && !o->vmode) o->vp->texture_ref = 1;
+    pthread_mutex_unlock(&g_vp_mu);
+}
+#endif
 static uint8_t *vpool_reserve(pool_t *o) {   // → the reserved range, or NULL
     if (!(o->flags & 0x200)) return NULL;
 #if PLAT_IOS   // 1 GB: Monster Hunter Rise's buffers stay under 0x20100000 through its opening, its textures (32 GB in) are read through the page table, and 4 GB guest + 1 GB stays near the 5 GB proven on a phone
@@ -3018,10 +3622,10 @@ static void vpt_set(struct vpool *v, uint64_t voff, uint64_t size, const uint8_t
 }
 static int vpool_map(struct vpool *v, const map_req *r) {   // caller holds g_vp_mu; → 0 on failure
     uint64_t pg = (uint64_t)getpagesize();
-    if (r->voff < 0 || (uint64_t)r->voff + r->size > v->size) { LOG("[RED] virtual pool %p: request at %#llx+%#llx is beyond the pool's %#llx", (const void *)v->pool, (unsigned long long)r->voff, (unsigned long long)r->size, (unsigned long long)v->size); return 0; }
+    if (r->voff < 0 || r->size > v->size || (uint64_t)r->voff > v->size - r->size) { LOG("[RED] virtual pool %p: request at %#llx+%#llx is beyond the pool's %#llx", (const void *)v->pool, (unsigned long long)r->voff, (unsigned long long)r->size, (unsigned long long)v->size); return 0; }
     if (((uint64_t)r->voff | r->size | (uint64_t)r->poff) & 0xFFF) { LOG("[RED] virtual pool %p: request %#llx+%#llx (physical offset %#llx) is not 4 KB aligned", (const void *)v->pool, (unsigned long long)r->voff, (unsigned long long)r->size, (unsigned long long)r->poff); return 0; }
     const pool_t *ph = (const pool_t *)r->phys;
-    if (ph && (!ph->mem || r->poff < 0 || (uint64_t)r->poff + r->size > ph->size)) { LOG("[RED] virtual pool %p: physical pool %p (%#llx bytes, storage %p) cannot supply %#llx+%#llx", (const void *)v->pool, (const void *)ph, (unsigned long long)ph->size, (void *)ph->mem, (unsigned long long)r->poff, (unsigned long long)r->size); return 0; }
+    if (ph && (!ph->mem || r->poff < 0 || r->size > ph->size || (uint64_t)r->poff > ph->size - r->size)) { LOG("[RED] virtual pool %p: physical pool %p (%#llx bytes, storage %p) cannot supply %#llx+%#llx", (const void *)v->pool, (const void *)ph, (unsigned long long)ph->size, (void *)ph->mem, (unsigned long long)r->poff, (unsigned long long)r->size); return 0; }
     vpt_set(v, (uint64_t)r->voff, r->size, ph ? ph->mem + r->poff : NULL);
     uintptr_t to = (uintptr_t)(v->base + r->voff);
     // Not aliased (see above): page table users must resolve the physical addresses themselves
@@ -3056,9 +3660,23 @@ static void sparse_buffer_place(uint64_t a, uint64_t n, int record);
 NVN(nvnMemoryPoolMapVirtual, NVNboolean, NVNmemoryPool *p, int n, const NVNmappingRequest *rq) {
     pool_t *o = (pool_t *)p; const map_req *r = (const map_req *)rq;
     pthread_mutex_lock(&g_vp_mu);
+    int aliased = 0;
     if (o->vp && o->vmode == 0 && n > 0) {   // the first mapping decides (see the sparse pools above)
-        if (!o->vp->buffer_pages && r[0].phys && r[0].voff == 0 && r[0].size == o->size) { vpool_drop(o); o->mem = NULL; o->vmode = 1; }
-        else o->vmode = 2;
+        const pool_t *ph = (const pool_t *)r[0].phys;
+        int direct = !o->vp->texture_ref && !o->vp->buffer_pages && ph && r[0].voff == 0 && r[0].size == o->size &&
+            ph->mem && r[0].poff >= 0 && o->size <= ph->size && (uint64_t)r[0].poff <= ph->size - o->size;
+#ifdef __ANDROID__
+        // Keep the reservation if a later item unmaps pages or replaces their backing.
+        for (int i = 1; direct && i < n; i++) {
+            const map_req *m = r + i;
+            direct = m->phys == r[0].phys && m->voff >= 0 && (uint64_t)m->voff <= o->size &&
+                m->size <= o->size - (uint64_t)m->voff && m->poff >= r[0].poff && m->poff - r[0].poff == m->voff;
+        }
+#endif
+        if (direct) {
+            // Publish the replacement before a texture can observe the released range.
+            vpool_drop(o); o->mem = ph->mem + r[0].poff; o->vmode = 1; aliased = 1;
+        } else o->vmode = 2;
     }
     struct vpool *v = o->vmode == 2 ? vpool_of(o) : NULL; int ok = 1;
     int mapped = 0;
@@ -3082,8 +3700,8 @@ NVN(nvnMemoryPoolMapVirtual, NVNboolean, NVNmemoryPool *p, int n, const NVNmappi
         uint8_t *base = ph->mem + r[i].poff - r[i].voff;
         if (r[i].voff < 0 || (uint64_t)r[i].voff + r[i].size > o->size || (uint64_t)r[i].poff + r[i].size > ph->size) { LOG("[RED] MapVirtual: request out of range (virtual %#llx+%#llx / pool %#llx, physical %#llx / pool %#llx)", (unsigned long long)r[i].voff, (unsigned long long)r[i].size, (unsigned long long)o->size, (unsigned long long)r[i].poff, (unsigned long long)ph->size); return 0; }
         if (o->mem && o->mem != base) { LOG("[RED] MapVirtual: non-contiguous mapping (true sparse) not implemented: virtual pool %p already maps to %p, this request wants %p", (void *)o, (void *)o->mem, (void *)base); return 0; }
-        if (!o->mem) LOGQ(nvn, "[nvn] MapVirtual: the storage of virtual pool %p (%#llx bytes) points at physical pool %p + %#llx", (void *)o, (unsigned long long)o->size, (const void *)ph, (unsigned long long)(r[i].poff - r[i].voff));
-        o->mem = base;
+        if ((!i && aliased) || !o->mem) LOGQ(nvn, "[nvn] MapVirtual: the storage of virtual pool %p (%#llx bytes) points at physical pool %p + %#llx", (void *)o, (unsigned long long)o->size, (const void *)ph, (unsigned long long)(r[i].poff - r[i].voff));
+        if (!o->mem) o->mem = base;
     }
     return 1;
 }
@@ -3097,14 +3715,16 @@ NVN(nvnSamplerGetWrapMode, void, const NVNsampler *s, NVNwrapMode *a, NVNwrapMod
 NVN(nvnSamplerGetLodClamp, void, const NVNsampler *s, float *lo, float *hi) { *lo = SP(s)->lod_min; *hi = SP(s)->lod_max; }
 NVN(nvnSamplerGetLodBias, float, const NVNsampler *s) { return SP(s)->lod_bias; }
 NVN(nvnSamplerGetCompare, void, const NVNsampler *s, NVNcompareMode *m, NVNcompareFunc *f) { *m = (NVNcompareMode)SP(s)->cmp_mode; *f = (NVNcompareFunc)SP(s)->cmp_func; }
-NVN(nvnSamplerGetBorderColor, void, const NVNsampler *s, float *c) { memcpy(c, SP(s)->border, 16); }
+NVN(nvnSamplerGetBorderColor, void, const NVNsampler *s, float *c) { sampler_border_float(SP(s), c); }
+NVN(nvnSamplerGetBorderColori, void, const NVNsampler *s, int *c) { memcpy(c, SP(s)->border_i, 16); }
+NVN(nvnSamplerGetBorderColorui, void, const NVNsampler *s, uint32_t *c) { memcpy(c, SP(s)->border_ui, 16); }
 NVN(nvnSamplerGetMaxAnisotropy, float, const NVNsampler *s) { return SP(s)->aniso; }
 NVN(nvnSamplerGetReductionFilter, NVNsamplerReduction, const NVNsampler *s) { return (NVNsamplerReduction)SP(s)->reduction; }
 // whether two samplers have the same state (games use it to deduplicate sampler pool entries)
 NVN(nvnSamplerCompare, NVNboolean, const NVNsampler *a, const NVNsampler *b) {
     const samp_par *x = SP(a), *y = SP(b);
     return x->minf == y->minf && x->magf == y->magf && x->ws == y->ws && x->wt == y->wt && x->wr == y->wr && x->cmp_mode == y->cmp_mode && x->cmp_func == y->cmp_func && x->reduction == y->reduction &&
-           x->lod_min == y->lod_min && x->lod_max == y->lod_max && x->lod_bias == y->lod_bias && x->aniso == y->aniso && !memcmp(x->border, y->border, sizeof x->border);
+           x->lod_min == y->lod_min && x->lod_max == y->lod_max && x->lod_bias == y->lod_bias && x->aniso == y->aniso && x->border_type == y->border_type && !memcmp(x->border, y->border, sizeof x->border);
 }
 
 // Texture builder / texture / view
@@ -3118,13 +3738,63 @@ NVN(nvnTextureBuilderSetSwizzle, void, NVNtextureBuilder *b, NVNtextureSwizzle r
 // on the depth buffer's storage, built in stencil mode (DRAGON QUEST VII Reimagined's character occlusion mask, edbfc7a088be545e, tests stencil bits 0x1 and 0x84 of two of them; read as depth, the
 // bits followed the depth values and the hero was drawn as a dithered silhouette inside a dithered square)
 NVN(nvnTextureBuilderSetDepthStencilMode, void, NVNtextureBuilder *b, NVNtextureDepthStencilMode m) { TB(b)->stencil = m == NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL; }
-NVN(nvnTextureBuilderGetStorageClass, NVNstorageClass, const NVNtextureBuilder *b) { (void)b; return 0; }
-// Used by Bowser's Fury: the texture's channel swizzle (set by TextureBuilderSetSwizzle at build time, identity R G B A when unset) and storage class (the host has none, 0 as for the builder)
+#ifdef __ANDROID__
+// GA10F mapping classes use a memory kind. Kind 6 is the device default.
+// Linear and buffer storage never use the extended tiled class encoding.
+static NVNstorageClass texture_storage_class(const nvn_texdesc *d, int extended) {
+    if (!dm_sdk_ounce()) return 0;
+    if (d->target == NVN_TEXTURE_TARGET_BUFFER ||
+        (d->flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET))) return 0x100;
+
+    // The newer SDK also has descriptors 157..162 beyond the shared header.
+    // The first four retain the generic kind. The last two follow ordinary colour.
+    int f = d->format;
+    int compress = d->flags & NVN_TEXTURE_FLAGS_COMPRESSIBLE;
+    int kind;
+    if (f <= NVN_FORMAT_NONE || f > 162 ||
+        (f >= NVN_FORMAT_RGB8 && f <= NVN_FORMAT_RGB16I) ||
+        (f >= NVN_FORMAT_R8_UI2F && f <= NVN_FORMAT_RGB10A2_I2F)) {
+        kind = 0;   // No texture kind request for these formats.
+    } else if ((f >= NVN_FORMAT_RGB_DXT1 && f <= NVN_FORMAT_BPTC_UFLOAT) ||
+               (f >= NVN_FORMAT_RGBA_ASTC_4x4 && f <= NVN_FORMAT_RGBA_ASTC_12x12_SRGB) ||
+               (f >= 157 && f <= 160)) {
+        kind = 6;   // Block-compressed formats retain the generic kind.
+    } else {
+        switch (f) {
+        case NVN_FORMAT_STENCIL8:         kind = compress ? 10 : 2; break;
+        case NVN_FORMAT_DEPTH16:          kind = compress ? 11 : 1; break;
+        case NVN_FORMAT_DEPTH24:
+        case NVN_FORMAT_DEPTH24_STENCIL8: kind = compress ? 12 : 3; break;
+        case NVN_FORMAT_DEPTH32F:         kind = compress ? 9 : 6; break;
+        case NVN_FORMAT_DEPTH32F_STENCIL8: kind = compress ? 13 : 4; break;
+        default:                          kind = compress ? 8 : 6; break;
+        }
+    }
+    if (extended) return 0x300 | kind;
+    return 0x100 | (kind == 6 ? 0 : kind);
+}
+#endif
+NVN(nvnTextureBuilderGetStorageClass, NVNstorageClass, const NVNtextureBuilder *b) {
+#ifdef __ANDROID__
+    const tex_builder_t *s = (const tex_builder_t *)b;
+    return texture_storage_class(&s->d, s->storage_extended);
+#else
+    (void)b; return 0;
+#endif
+}
+// Used by Bowser's Fury: the texture's channel swizzle (set by TextureBuilderSetSwizzle at build time, identity R G B A when unset)
 NVN(nvnTextureGetSwizzle, void, const NVNtexture *t, NVNtextureSwizzle *r, NVNtextureSwizzle *g, NVNtextureSwizzle *b, NVNtextureSwizzle *a) {
     unsigned w = tex_swz(CTX(t));
     if (r) *r = (NVNtextureSwizzle)(w & 7); if (g) *g = (NVNtextureSwizzle)(w >> 3 & 7); if (b) *b = (NVNtextureSwizzle)(w >> 6 & 7); if (a) *a = (NVNtextureSwizzle)(w >> 9 & 7);
 }
-NVN(nvnTextureGetStorageClass, NVNstorageClass, const NVNtexture *t) { (void)t; return 0; }
+NVN(nvnTextureGetStorageClass, NVNstorageClass, const NVNtexture *t) {
+#ifdef __ANDROID__
+    const tex_t *o = CTX(t);
+    return texture_storage_class(&o->d, o->storage_extended);
+#else
+    (void)t; return 0;
+#endif
+}
 // Metroid Prime 4: Beyond reads a builder's swizzle back before building (identity R G B A when TextureBuilderSetSwizzle was not called, as for the texture)
 NVN(nvnTextureBuilderGetSwizzle, void, const NVNtextureBuilder *b, NVNtextureSwizzle *r, NVNtextureSwizzle *g, NVNtextureSwizzle *bl, NVNtextureSwizzle *a) {
     const tex_builder_t *o = (const tex_builder_t *)b; unsigned w = o->set_swz ? o->swz : 2u | 3u << 3 | 4u << 6 | 5u << 9;
@@ -3181,20 +3851,20 @@ NVN(nvnDepthStencilStateGetStencilOp, void, const NVNdepthStencilState *s, NVNfa
     if (fail) *fail = (NVNstencilOp)(b ? o->fail_b : o->fail_f); if (zfail) *zfail = (NVNstencilOp)(b ? o->zfail_b : o->zfail_f); if (zpass) *zpass = (NVNstencilOp)(b ? o->zpass_b : o->zpass_f);
 }
 // Multisample state: recorded only (the replay uses the sample count, multisample enable and alpha to coverage)
-NVN(nvnMultisampleStateSetAlphaToCoverageDither, void, NVNmultisampleState *s, uint32_t e) { ST(ms_st, s)->a2c_dither = B(e) != 0; }
-NVN(nvnMultisampleStateSetRasterSamples, void, NVNmultisampleState *s, int n) { ST(ms_st, s)->raster_samples = (uint8_t)n; }
-NVN(nvnMultisampleStateSetCoverageModulationMode, void, NVNmultisampleState *s, NVNcoverageModulationMode m) { ST(ms_st, s)->cov_mod = (uint8_t)m; }
-NVN(nvnMultisampleStateSetCoverageToColorEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_st, s)->cov2color_en = B(e) != 0; }
-NVN(nvnMultisampleStateSetCoverageToColorOutput, void, NVNmultisampleState *s, int i) { ST(ms_st, s)->cov2color_out = (uint8_t)i; }
-NVN(nvnMultisampleStateSetSampleLocationsGridEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_st, s)->sl_grid = B(e) != 0; }
-NVN(nvnMultisampleStateGetAlphaToCoverageEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_st *)s)->a2c; }
-NVN(nvnMultisampleStateGetAlphaToCoverageDither, NVNboolean, const NVNmultisampleState *s) { return ((const ms_st *)s)->a2c_dither; }
-NVN(nvnMultisampleStateGetRasterSamples, int, NVNmultisampleState *s) { return ((const ms_st *)s)->raster_samples; }
-NVN(nvnMultisampleStateGetCoverageModulationMode, NVNcoverageModulationMode, const NVNmultisampleState *s) { return (NVNcoverageModulationMode)((const ms_st *)s)->cov_mod; }
-NVN(nvnMultisampleStateGetCoverageToColorEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_st *)s)->cov2color_en; }
-NVN(nvnMultisampleStateGetCoverageToColorOutput, int, const NVNmultisampleState *s) { return ((const ms_st *)s)->cov2color_out; }
-NVN(nvnMultisampleStateGetSampleLocationsEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_st *)s)->sl_en; }
-NVN(nvnMultisampleStateGetSampleLocationsGridEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_st *)s)->sl_grid; }
+NVN(nvnMultisampleStateSetAlphaToCoverageDither, void, NVNmultisampleState *s, uint32_t e) { ST(ms_obj, s)->a2c_dither = B(e) != 0; }
+NVN(nvnMultisampleStateSetRasterSamples, void, NVNmultisampleState *s, int n) { ST(ms_obj, s)->raster_samples = (uint8_t)n; }
+NVN(nvnMultisampleStateSetCoverageModulationMode, void, NVNmultisampleState *s, NVNcoverageModulationMode m) { ST(ms_obj, s)->cov_mod = (uint8_t)m; }
+NVN(nvnMultisampleStateSetCoverageToColorEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_obj, s)->cov2color_en = B(e) != 0; }
+NVN(nvnMultisampleStateSetCoverageToColorOutput, void, NVNmultisampleState *s, int i) { ST(ms_obj, s)->cov2color_out = (uint8_t)i; }
+NVN(nvnMultisampleStateSetSampleLocationsGridEnable, void, NVNmultisampleState *s, uint32_t e) { ST(ms_obj, s)->sl_grid = B(e) != 0; }
+NVN(nvnMultisampleStateGetAlphaToCoverageEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_obj *)s)->a2c; }
+NVN(nvnMultisampleStateGetAlphaToCoverageDither, NVNboolean, const NVNmultisampleState *s) { return ((const ms_obj *)s)->a2c_dither; }
+NVN(nvnMultisampleStateGetRasterSamples, int, NVNmultisampleState *s) { return ((const ms_obj *)s)->raster_samples; }
+NVN(nvnMultisampleStateGetCoverageModulationMode, NVNcoverageModulationMode, const NVNmultisampleState *s) { return (NVNcoverageModulationMode)((const ms_obj *)s)->cov_mod; }
+NVN(nvnMultisampleStateGetCoverageToColorEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_obj *)s)->cov2color_en; }
+NVN(nvnMultisampleStateGetCoverageToColorOutput, int, const NVNmultisampleState *s) { return ((const ms_obj *)s)->cov2color_out; }
+NVN(nvnMultisampleStateGetSampleLocationsEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_obj *)s)->sl_en; }
+NVN(nvnMultisampleStateGetSampleLocationsGridEnable, NVNboolean, const NVNmultisampleState *s) { return ((const ms_obj *)s)->sl_grid; }
 // Builder and pool queries
 NVN(nvnBufferBuilderGetSize, size_t, const NVNbufferBuilder *b) { return (size_t)((const buf_builder_t *)b)->size; }
 NVN(nvnBufferBuilderGetMemoryOffset, ptrdiff_t, const NVNbufferBuilder *b) { return (ptrdiff_t)((const buf_builder_t *)b)->off; }
@@ -3223,8 +3893,6 @@ NVN(nvnTextureViewGetSwizzle, NVNboolean, const NVNtextureView *v, NVNtextureSwi
 }
 NVN(nvnTextureGetDepthStencilMode, NVNtextureDepthStencilMode, const NVNtexture *t) { return ((const tex_t *)t)->stencil ? NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL : NVN_TEXTURE_DEPTH_STENCIL_MODE_DEPTH; }
 NVN(nvnTextureBuilderGetDepthStencilMode, NVNtextureDepthStencilMode, const NVNtextureBuilder *b) { return ((const tex_builder_t *)b)->stencil ? NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL : NVN_TEXTURE_DEPTH_STENCIL_MODE_DEPTH; }
-// Queue priority: the host has one Metal queue
-NVN_NOPROTO(nvnQueueBuilderSetQueuePriority, void, NVNqueueBuilder *b, int prio) { (void)b; (void)prio; }
 // The driver's external graphics debugger switch (Nsight / NVN debugger attach): Super Smash Bros. Ultimate fetches it with nvnDeviceGetProcAddress(NULL, …) before creating its device and calls
 // it without a null check (main+0x37fe92c); the host has no debugger to attach
 NVN_NOPROTO(nvnSetExternalDebuggerEnabledNVX, void, NVNboolean enable) { (void)enable; }
@@ -3283,17 +3951,36 @@ NVN_NOPROTO(nvnWindowSetNumActiveTextures, void, NVNwindow *w, int n) { (void)w;
 // signals. Counted per recording, the position stayed at one frame's size (about 18 KB), the ring never freed past it, and after the first 16 MB (about 15 s) the callback waited for ring space forever
 NVN(nvnCommandBufferGetCommandMemoryUsed, size_t, const NVNcommandBuffer *c) { const cmd_t *m = (const cmd_t *)c;
     return m->begin ? (size_t)m->used : 0; }
-NVN(nvnCommandBufferGetControlMemoryUsed, size_t, const NVNcommandBuffer *c) { (void)c; return 0; }
-NVN(nvnCommandBufferGetControlMemoryFree, size_t, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->ctl_size; }
+NVN(nvnCommandBufferGetControlMemoryUsed, size_t, const NVNcommandBuffer *c) {
+#ifdef __ANDROID__
+    return ((const cmd_t *)c)->ctl_used;
+#else
+    (void)c; return 0;
+#endif
+}
+NVN(nvnCommandBufferGetControlMemoryFree, size_t, const NVNcommandBuffer *c) {
+    return ((const cmd_t *)c)->ctl_size - h_nvnCommandBufferGetControlMemoryUsed(c);
+}
 NVN(nvnCommandBufferGetControlMemorySize, size_t, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->ctl_size; }
 // Size and free bytes of the command memory the game last added (DRAGON QUEST XI S, Unreal Engine 4.18): as in NVN, size = used + free; free is what is left in the current segment
 NVN(nvnCommandBufferGetCommandMemoryFree, size_t, const NVNcommandBuffer *c) { const cmd_t *m = (const cmd_t *)c; return m->cur && m->end > m->cur ? (size_t)(m->end - m->cur) : 0; }
 NVN(nvnCommandBufferGetCommandMemorySize, size_t, const NVNcommandBuffer *c) { return h_nvnCommandBufferGetCommandMemoryUsed(c) + h_nvnCommandBufferGetCommandMemoryFree(c); }
-// Whether the driver calls the out-of-memory callback (command or control memory). On hardware a game that turns it off gives enough memory up front and the callback never runs;
-// the host records more than the driver, so when the game's memory runs out it still calls the callback the game set (cmd_alloc, ctl_put) rather than lending memory of its own,
-// which for control memory is never reclaimed. Trails in the Sky 2nd Chapter turns the control memory callback off
-NVN_NOPROTO(nvnCommandBufferSetCommandMemoryCallbackEnabled, void, NVNcommandBuffer *c, uint32_t on) { (void)c; (void)on; }
-NVN_NOPROTO(nvnCommandBufferSetControlMemoryCallbackEnabled, void, NVNcommandBuffer *c, uint32_t on) { (void)c; (void)on; }
+// The callback switches are independent, and only their low bytes count.
+// A disabled command refill can still use a host segment for expanded commands.
+NVN_NOPROTO(nvnCommandBufferSetCommandMemoryCallbackEnabled, void, NVNcommandBuffer *c, uint32_t on) {
+#ifdef __ANDROID__
+    CB(c)->cmd_disabled = !(uint8_t)on;
+#else
+    (void)c; (void)on;
+#endif
+}
+NVN_NOPROTO(nvnCommandBufferSetControlMemoryCallbackEnabled, void, NVNcommandBuffer *c, uint32_t on) {
+#ifdef __ANDROID__
+    CB(c)->ctl_disabled = !(uint8_t)on;
+#else
+    (void)c; (void)on;
+#endif
+}
 
 // nvnProgramSetShadersExt (NVN 55): each stage is 0x18 bytes = NVNshaderData{data, control} + one 8-byte extension field (filled from SMBW main 0x1074ff0).
 // The host identifies stages by the control section and does not use the extension field: convert to plain NVNshaderData and hand it to SetShaders.
@@ -3308,16 +3995,82 @@ NVN_NOPROTO(nvnProgramSetShadersExt, NVNboolean, NVNprogram *p, int n, const sha
 // NVN2 (Switch 2) creates programs from a builder: SetDefaults, SetDevice, SetShaders(count, NVNshaderData[]) and then nvnProgramInitializeFromBuilder (Donkey Kong Bananza). The stages are
 // 16-byte {data, control} pairs as in NVN, so initializing from the builder is nvnProgramInitialize + nvnProgramSetShaders. The builder only keeps the caller's array, which the game keeps
 // until it initializes the program (its stack frame), as other NVN builders keep their pointers
-typedef struct { NVNdevice *dev; const NVNshaderData *sd; int n; } prog_builder_t;
-NVN_NOPROTO(nvnProgramBuilderSetDefaults, void, void *b) { memset(b, 0, sizeof(prog_builder_t)); }
+// Some SDKs use inline field accesses alongside the procedure table. Preserve the
+// prefix, device, and padding on reset. List storage belongs to the caller.
+typedef struct {
+    uint64_t reserved0;
+    NVNdevice *dev;
+    uint64_t reserved1;
+    int sample, nhash;
+    const void *hashes;
+    int n;
+    const NVNshaderData *sd;
+    int nmodule;
+    const void *modules;
+    int nlink;
+    const NVNsubroutineLinkageMapPtr *links;
+    int trace_depth, callable_depth;
+    uint32_t flags;
+} prog_builder_t;
+_Static_assert(offsetof(prog_builder_t, dev) == 8 && offsetof(prog_builder_t, sample) == 0x18 &&
+    offsetof(prog_builder_t, hashes) == 0x20 && offsetof(prog_builder_t, sd) == 0x30 &&
+    offsetof(prog_builder_t, modules) == 0x40 && offsetof(prog_builder_t, links) == 0x50 &&
+    offsetof(prog_builder_t, n) == 0x28 && offsetof(prog_builder_t, flags) == 0x60 &&
+    sizeof(prog_builder_t) == 0x68, "NVN2 program builder layout");
+NVN_NOPROTO(nvnProgramBuilderSetDefaults, void, void *b) {
+    prog_builder_t *o = b;
+    o->sample = o->nhash = o->n = o->nmodule = o->nlink = 0;
+    o->hashes = o->modules = NULL;
+    o->sd = NULL; o->links = NULL;
+    o->trace_depth = o->callable_depth = 2;
+    o->flags = 0;
+}
 NVN_NOPROTO(nvnProgramBuilderSetDevice, void, void *b, NVNdevice *d) { ((prog_builder_t *)b)->dev = d; }
 NVN_NOPROTO(nvnProgramBuilderSetShaders, void, void *b, int n, const NVNshaderData *sd) { ((prog_builder_t *)b)->n = n; ((prog_builder_t *)b)->sd = sd; }
+NVN_NOPROTO(nvnProgramBuilderGetDevice, NVNdevice *, const void *b) { return ((const prog_builder_t *)b)->dev; }
+NVN_NOPROTO(nvnProgramBuilderGetShaderCount, int, const void *b) { return ((const prog_builder_t *)b)->n; }
+NVN_NOPROTO(nvnProgramBuilderGetShaders, const NVNshaderData *, const void *b) { return ((const prog_builder_t *)b)->sd; }
+NVN_NOPROTO(nvnProgramBuilderSetDebugDataHashes, void, void *b, int n, const void *hashes) {
+    prog_builder_t *o = b; o->nhash = n; o->hashes = hashes;
+}
+NVN_NOPROTO(nvnProgramBuilderGetDebugDataHashes, const void *, const void *b) { return ((const prog_builder_t *)b)->hashes; }
+NVN_NOPROTO(nvnProgramBuilderSetSampleShading, void, void *b, int mode) { ((prog_builder_t *)b)->sample = mode; }
+NVN_NOPROTO(nvnProgramBuilderGetSampleShading, int, const void *b) { return ((const prog_builder_t *)b)->sample; }
+NVN_NOPROTO(nvnProgramBuilderSetSubroutineLinkage, void, void *b, int n, const NVNsubroutineLinkageMapPtr *maps) {
+    prog_builder_t *o = b; o->nlink = n; o->links = maps;
+}
+NVN_NOPROTO(nvnProgramBuilderGetSubroutineLinkageCount, int, const void *b) { return ((const prog_builder_t *)b)->nlink; }
+NVN_NOPROTO(nvnProgramBuilderGetSubroutineLinkage, const NVNsubroutineLinkageMapPtr *, const void *b) { return ((const prog_builder_t *)b)->links; }
+NVN_NOPROTO(nvnProgramBuilderSetRayTracingModules, void, void *b, int n, const void *modules) {
+    prog_builder_t *o = b; o->nmodule = n; o->modules = modules;
+}
+NVN_NOPROTO(nvnProgramBuilderGetRayTracingModuleCount, int, const void *b) { return ((const prog_builder_t *)b)->nmodule; }
+NVN_NOPROTO(nvnProgramBuilderGetRayTracingModuleData, const void *, const void *b) { return ((const prog_builder_t *)b)->modules; }
+NVN_NOPROTO(nvnProgramBuilderSetMaxTraceRecursionDepth, void, void *b, int depth) { ((prog_builder_t *)b)->trace_depth = depth; }
+NVN_NOPROTO(nvnProgramBuilderGetMaxTraceRecursionDepth, int, const void *b) { return ((const prog_builder_t *)b)->trace_depth; }
+NVN_NOPROTO(nvnProgramBuilderSetMaxCallableRecursionDepth, void, void *b, int depth) { ((prog_builder_t *)b)->callable_depth = depth; }
+NVN_NOPROTO(nvnProgramBuilderGetMaxCallableRecursionDepth, int, const void *b) { return ((const prog_builder_t *)b)->callable_depth; }
+NVN_NOPROTO(nvnProgramBuilderSetProgramRayTracingFlags, void, void *b, uint32_t flags) { ((prog_builder_t *)b)->flags = flags; }
+NVN_NOPROTO(nvnProgramBuilderGetProgramRayTracingFlags, uint32_t, const void *b) { return ((const prog_builder_t *)b)->flags; }
 NVN_NOPROTO(nvnProgramInitializeFromBuilder, NVNboolean, NVNprogram *p, const void *b) {
-    const prog_builder_t *o = (const prog_builder_t *)b;
-    return h_nvnProgramInitialize(p, o->dev) && (!o->n || h_nvnProgramSetShaders(p, o->n, o->sd));
+    const prog_builder_t *o = b;
+    // Neither backend currently links these modules or maps. Never turn an
+    // unsupported pipeline into a successful program with missing stages.
+    if (o->nmodule || o->nlink) {
+        ONCE_LOGQ(nvn, "unsupported program linkage: %d modules, %d subroutines", o->nmodule, o->nlink);
+        return 0;
+    }
+    if (o->n < 0 || o->n > 6 || (o->n && !o->sd)) return 0;
+    if (!h_nvnProgramInitialize(p, o->dev)) return 0;
+    // The sample setting is queryable on the builder. Keep program writes inside prog_t, even on short guest allocations.
+    if (!o->n || h_nvnProgramSetShaders(p, o->n, o->sd)) return 1;
+    // A rejected stage capture publishes no keys. Clear the initial magic so the program cannot appear live.
+    ((prog_t *)p)->magic = 0;
+    return 0;
 }
 // A queue NVN2 ties to a primary queue (Donkey Kong Bananza's second queue): the host executes every queue's submits in order on its one Metal queue, so the tie needs no work
-NVN_NOPROTO(nvnQueueBuilderSetPrimaryQueue, void, NVNqueueBuilder *b, NVNqueue *primary) { (void)b; (void)primary; }
+NVN_NOPROTO(nvnQueueBuilderSetPrimaryQueue, void, NVNqueueBuilder *b, NVNqueue *primary) { QB(b)->primary = primary; }
+NVN_NOPROTO(nvnQueueBuilderGetPrimaryQueue, NVNqueue *, const NVNqueueBuilder *b) { return ((const queue_builder_t *)b)->primary; }
 
 // ---------- Native images ----------
 // A decoded video picture as a texture (nn::gs::NativeImageHandle → nvnNativeImage → nvnTextureInitializeFromNativeImage; Fire Emblem Fortune's Weave's movies, main+0x1900da8, RGBA8). These are not in
@@ -3365,23 +4118,53 @@ NVN_NOPROTO(nvnCommandBufferSetZCullZF32CompressionEnable, void, NVNcommandBuffe
 // ---------- NVN2's DLSS ----------
 // A Switch 2 game calls DLSS through NVN itself (Fire Emblem Fortune's Weave's gfxa::TaskDLSS: main+0x1913b48 makes the network, main+0xb70f00 evaluates it): a neural network on NVIDIA's GPU, with
 // no counterpart here. The replay draws a stand-in from the same things (colour, depth, motion vectors at the input's size, the jitter, a history reset): on Vulkan, vka_exec.c dlss_eval; upstream's Mac host, MetalFX
-// The builder and the parameters are packed in place: the game's builder is 0x108 bytes of its stack frame, and the parameters hold no more than the driver's own, which keeps the same fields for
-// its getters. The network's texture IDs and storage are the driver's own needs, which the scaler does not have, so they are taken and dropped
-typedef struct { int32_t w, h, method, preset; uint32_t flags; } dlss_builder_t;
-typedef dlss_builder_t dlss_net_t;   // the network keeps what it was built with: the game gives it 0x800 bytes
-typedef struct { const NVNtexture *tex[DLSS_TEXTURES]; int32_t iw, ih, base[DLSS_TEXTURES][2]; float mv[2], jitter[2], pre_exposure; uint32_t reset; } dlss_params_t;
-static inline int dlss_ceil_div(int v, int d) { return (v + d - 1) / d; }
+// The builder owns a fixed 32-ID array. Only the output configuration is needed after initialization.
+typedef struct {
+    NVNdevice *dev;
+    const NVNtexturePool *pool;
+    void *mem;
+    size_t size;
+    uint32_t flags;
+    int32_t method, preset, w, h, entries, ids[32];
+} dlss_builder_t;
+typedef struct { int32_t w, h, method, preset; uint32_t flags; } dlss_net_t;
+typedef struct {
+    const NVNtexture *tex[DLSS_TEXTURES];
+    int32_t iw, ih, base[DLSS_TEXTURES][2];
+    float mv[2], jitter[2], pre_exposure;
+    uint32_t reset;
+    int32_t index;
+} dlss_params_t;
+_Static_assert(sizeof(dlss_builder_t) <= 0xc0 && sizeof(dlss_params_t) <= 0xc0, "DLSS object bounds");
+static inline int dlss_ceil_div(int v, int d) { return (int)(((int64_t)v + d - 1) / d); }
 // The output is this many times the input, by the builder's method (read from the game's choice at main+0x1913c24: output / input of 2 and under is 0, 3 is 1, 1 is 2)
 static int dlss_factor(int method) { return method == 1 ? 3 : method == 2 ? 1 : 2; }
-NVN_NOPROTO(nvnDlssNetworkBuilderSetDefaults, void, dlss_builder_t *b) { memset(b, 0, sizeof *b); }
-NVN_NOPROTO(nvnDlssNetworkBuilderSetDevice, void, dlss_builder_t *b, NVNdevice *d) { (void)b; (void)d; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetDefaults, void, dlss_builder_t *b) {
+    // SetDevice may precede SetDefaults.
+    memset((char *)b + offsetof(dlss_builder_t, pool), 0, sizeof *b - offsetof(dlss_builder_t, pool));
+    b->entries = 1;
+}
+NVN_NOPROTO(nvnDlssNetworkBuilderSetDevice, void, dlss_builder_t *b, NVNdevice *d) { b->dev = d; }
 NVN_NOPROTO(nvnDlssNetworkBuilderSetOutputResolution, void, dlss_builder_t *b, int w, int h) { b->w = w; b->h = h; }
 NVN_NOPROTO(nvnDlssNetworkBuilderSetMethod, void, dlss_builder_t *b, int m) { b->method = m; }
 NVN_NOPROTO(nvnDlssNetworkBuilderSetPreset, void, dlss_builder_t *b, int p) { b->preset = p; }
 NVN_NOPROTO(nvnDlssNetworkBuilderSetFlags, void, dlss_builder_t *b, uint32_t f) { b->flags = f; }
-NVN_NOPROTO(nvnDlssNetworkBuilderSetMaxEvaluationEntries, void, dlss_builder_t *b, int n) { (void)b; (void)n; }
-NVN_NOPROTO(nvnDlssNetworkBuilderSetTextureIDs, void, dlss_builder_t *b, const void *pool, const int *ids, int n) { (void)b; (void)pool; (void)ids; (void)n; }
-NVN_NOPROTO(nvnDlssNetworkBuilderSetStorage, void, dlss_builder_t *b, void *mem, size_t n) { (void)b; (void)mem; (void)n; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetMaxEvaluationEntries, void, dlss_builder_t *b, int n) { b->entries = n; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetTextureIDs, void, dlss_builder_t *b, const NVNtexturePool *pool, const int *ids) {
+    b->pool = pool;
+    memmove(b->ids, ids, sizeof b->ids);
+}
+NVN_NOPROTO(nvnDlssNetworkBuilderSetStorage, void, dlss_builder_t *b, void *mem, size_t n) { b->mem = mem; b->size = n; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetDevice, NVNdevice *, const dlss_builder_t *b) { return b->dev; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetFlags, uint32_t, const dlss_builder_t *b) { return b->flags; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetMaxEvaluationEntries, int, const dlss_builder_t *b) { return b->entries; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetMemory, void *, const dlss_builder_t *b) { return b->mem; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetMemorySize, size_t, const dlss_builder_t *b) { return b->size; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetMethod, int, const dlss_builder_t *b) { return b->method; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetOutputResolution, void, const dlss_builder_t *b, int *w, int *h) { *w = b->w; *h = b->h; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetPreset, int, const dlss_builder_t *b) { return b->preset; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetTextureIDs, void, const dlss_builder_t *b, int *ids) { memmove(ids, b->ids, sizeof b->ids); }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetTexturePool, const NVNtexturePool *, const dlss_builder_t *b) { return b->pool; }
 NVN_NOPROTO(nvnDlssNetworkBuilderGetStorageSize, size_t, const dlss_builder_t *b) { (void)b; return 0x1000; }   // the stand-in keeps its memory on the host's side; a page, for a game that allocates what it is told
 // The argument order is NGX's NGX_DLSS_GET_OPTIMAL_SETTINGS: optimal, largest and smallest input, sharpness (the game stores them so at main+0x1913cfc). One input size per method: no dynamic range
 NVN_NOPROTO(nvnDlssNetworkBuilderGetOptimalSettings, NVNboolean, const dlss_builder_t *b, int *ow, int *oh, int *maxw, int *maxh, int *minw, int *minh, float *sharp) {
@@ -3396,7 +4179,7 @@ NVN_NOPROTO(nvnDlssNetworkBuilderGetOptimalSettings, NVNboolean, const dlss_buil
     return 1;
 }
 NVN_NOPROTO(nvnDlssNetworkInitialize, NVNboolean, dlss_net_t *n, const dlss_builder_t *b) {
-    *n = *b;
+    *n = (dlss_net_t){ b->w, b->h, b->method, b->preset, b->flags };
     LOGQ(nvn, "[nvn] DLSS network %dx%d, method %d (input 1/%d), preset %d, flags %#x: the Vulkan stand-in draws it (vka_exec.c dlss_eval)", b->w, b->h, b->method, dlss_factor(b->method), b->preset, b->flags);
     return 1;
 }
@@ -3427,7 +4210,32 @@ NVN_NOPROTO(nvnDlssParametersSetMotionVectorScale, void, dlss_params_t *p, float
 NVN_NOPROTO(nvnDlssParametersSetJitterOffset, void, dlss_params_t *p, float x, float y) { p->jitter[0] = x; p->jitter[1] = y; }
 NVN_NOPROTO(nvnDlssParametersSetPreExposure, void, dlss_params_t *p, float e) { p->pre_exposure = e; }
 NVN_NOPROTO(nvnDlssParametersSetHistoryReset, void, dlss_params_t *p, uint32_t on) { p->reset = on & 0xff; }   // an NVNboolean: only its low 8 bits are the guest's
-NVN_NOPROTO(nvnDlssParametersSetEvaluationIndex, void, dlss_params_t *p, int i) { (void)p; (void)i; }   // which of the network's frames in flight: the replay runs them in order
+NVN_NOPROTO(nvnDlssParametersSetEvaluationIndex, void, dlss_params_t *p, int i) { p->index = i; }
+NVN_NOPROTO(nvnDlssParametersGetEvaluationIndex, int, const dlss_params_t *p) { return p->index; }
+NVN_NOPROTO(nvnDlssParametersGetHistoryReset, NVNboolean, const dlss_params_t *p) { return p->reset; }
+NVN_NOPROTO(nvnDlssParametersGetPreExposure, float, const dlss_params_t *p) { return p->pre_exposure; }
+NVN_NOPROTO(nvnDlssParametersGetInputSubrectangleSize, void, const dlss_params_t *p, int *w, int *h) { *w = p->iw; *h = p->ih; }
+NVN_NOPROTO(nvnDlssParametersGetMotionVectorScale, void, const dlss_params_t *p, float *x, float *y) {
+    *x = p->mv[0]; *y = p->mv[1];
+}
+NVN_NOPROTO(nvnDlssParametersGetJitterOffset, void, const dlss_params_t *p, float *x, float *y) {
+    *x = p->jitter[0]; *y = p->jitter[1];
+}
+NVN_NOPROTO(nvnDlssParametersGetInputColorSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) {
+    *x = p->base[DLSS_COLOR][0]; *y = p->base[DLSS_COLOR][1];
+}
+NVN_NOPROTO(nvnDlssParametersGetDepthSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) {
+    *x = p->base[DLSS_DEPTH][0]; *y = p->base[DLSS_DEPTH][1];
+}
+NVN_NOPROTO(nvnDlssParametersGetMotionVectorSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) {
+    *x = p->base[DLSS_MOTION][0]; *y = p->base[DLSS_MOTION][1];
+}
+NVN_NOPROTO(nvnDlssParametersGetOutputSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) {
+    *x = p->base[DLSS_OUTPUT][0]; *y = p->base[DLSS_OUTPUT][1];
+}
+NVN_NOPROTO(nvnDlssParametersGetBiasCurrentColorSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) {
+    *x = p->base[DLSS_BIAS][0]; *y = p->base[DLSS_BIAS][1];
+}
 // Debug overlay setters: the host's DLSS stand-in (MetalFX on Apple, GSR2 / FSR1 on Android) has no debug overlay
 NVN_NOPROTO(nvnDlssParametersSetOverlayDebugLayer, void, dlss_params_t *p, int layer, uint32_t on) { (void)p; (void)layer; (void)on; }
 NVN_NOPROTO(nvnDlssParametersSetOverlayFullScreen, void, dlss_params_t *p, uint32_t on) { (void)p; (void)on; }
@@ -3452,6 +4260,26 @@ static void push_const(NVNcommandBuffer *c, int compute, uint64_t block, uint64_
 }
 NVN_NOPROTO(nvnCommandBufferPushGraphicsConstants, void, NVNcommandBuffer *c, uint64_t w, uint64_t off, uint64_t n, const void *data) { push_const(c, 0, w, off, n, data); }
 NVN_NOPROTO(nvnCommandBufferPushComputeConstants, void, NVNcommandBuffer *c, uint64_t w, uint64_t off, uint64_t n, const void *data) { push_const(c, 1, w, off, n, data); }
+// Deferred commands borrow the source through execution. The record is fixed size.
+static void push_deferred(NVNcommandBuffer *c, int cs, int block, size_t off, size_t n, const void *data) {
+    if (!n) return;
+    if (!data || !nvn_push_range(cs, block, off, n)) {
+        ONCE_LOG("[RED] invalid deferred constants block %d at %#zx + %#zx", block, off, n);
+        return;
+    }
+    uint64_t src = (uintptr_t)data;
+    p_push_const *r = RECN(c, OP_PUSH_CONST, p_push_const, data, sizeof src);
+    r->compute = (uint16_t)cs;
+    r->offset = (uint16_t)(block * DMSH_PUSH_SIZE + off);
+    r->size = (uint32_t)n | NVN_PUSH_DEFERRED;
+    memcpy(r->data, &src, sizeof src);
+}
+NVN_NOPROTO(nvnCommandBufferPushGraphicsConstantsDeferred, void, NVNcommandBuffer *c, int block, size_t off, size_t n, const void *data) {
+    push_deferred(c, 0, block, off, n, data);
+}
+NVN_NOPROTO(nvnCommandBufferPushComputeConstantsDeferred, void, NVNcommandBuffer *c, int block, size_t off, size_t n, const void *data) {
+    push_deferred(c, 1, block, off, n, data);
+}
 // NVN2 command buffer modes Donkey Kong Bananza sets on every command buffer it begins: they tune how the GPU's front end runs the commands (whether compute may overlap the next
 // work, how geometry is processed, how commands are recorded), not what they produce. The host records and replays every command in order on Metal, so none changes its result.
 // Logged once each with the first value; open: what the values select on the console
@@ -3564,6 +4392,19 @@ static uint64_t sparse_run(uint64_t a, uint64_t n, uint64_t *physical, int mode)
         // holes so a later MapVirtual can place the new backing before a recorded command is submitted.
         if (mode == BUF_RECORD && !v->buffer_pages && !(v->buffer_pages = calloc((end + 32767) >> 15, 1)))
             die("sparse buffer bitmap allocation failed");
+        // Before its first mapping a large buffer may span many absent
+        // leaves. Mark demand through the last whole bitmap byte in that
+        // hole. Keep the tail and all populated leaves on the normal walk.
+        if (mode == BUF_RECORD && n >= 32768 && !vpt_get(v, o)) {
+            uint64_t leaf = (o >> 21) + 1, last = (o + n - 1) >> 21;
+            while (leaf <= last && !v->pt[leaf]) leaf++;
+            uint64_t first = o >> 15, stop = (o + n) >> 15;
+            if (stop > leaf * (VPT_LEAF / 8)) stop = leaf * (VPT_LEAF / 8);
+            v->buffer_pages[first] |= 0xffu << ((o >> 12) & 7);
+            memset(v->buffer_pages + first + 1, 0xff, stop - first - 1);
+            *physical = 0;
+            run = (stop << 15) - o;
+        }
         while (run < n) {
             uint64_t at = o + run, off = at & 0xfff;
             unsigned mask = 1u << ((at >> 12) & 7);
@@ -3611,35 +4452,37 @@ uint64_t nvn_sparse_copy(const void *pool, void *dst, uint64_t a, uint64_t n) {
     pthread_mutex_unlock(&g_vp_mu); return miss;
 }
 // Runs of consecutive physical pages behind [a, a+n): fn on each (nonzero stops the walk and is returned), or 1 at the first page mapped after gen (gen ~0 = do not look)
-static int vpt_walk(const void *pool, uint64_t a, uint64_t n, uint64_t gen, int (*fn)(const uint8_t *, uint64_t, uint64_t), uint64_t arg) {
-    pthread_mutex_lock(&g_vp_mu); struct vpool *v = vpool_at(pool, a); int r = 0;
-    if (!v) { pthread_mutex_unlock(&g_vp_mu); return 1; }
+// Protection needs the same mapping test but must visit every physical run.
+// With no callback, find the first backed page. A missing pool is empty for this query and changed for tracking.
+static int vpt_walk(const void *pool, uint64_t a, uint64_t n, uint64_t gen, int stop, int (*fn)(const uint8_t *, uint64_t, uint64_t), uint64_t arg) {
+    pthread_mutex_lock(&g_vp_mu); struct vpool *v = vpool_at(pool, a); int r = 0, changed = 0;
+    if (!v) { pthread_mutex_unlock(&g_vp_mu); return fn != NULL; }
     const uint8_t *rs = NULL, *re = NULL; uint64_t o = a - (uint64_t)(uintptr_t)v->base;
     for (uint64_t at = o & ~0xFFFull; at < o + n && at < v->size && !r; at += 0x1000) {
         const vpte *e = vpt_get(v, at);
         if (!e) { at |= (2u << 20) - 1; at -= 0xFFF; continue; }   // a leaf never mapped: skip its 2 MB
-        if (gen != ~0ull && e->gen > gen) { r = 1; break; }
+        if (gen != ~0ull && e->gen > gen) { if (stop) { r = 1; break; } changed = 1; gen = ~0ull; }
         if (!e->phys) continue;
+        if (!fn) { r = 1; break; }
         if (rs && e->phys == re) { re += 0x1000; continue; }
         if (rs) r = fn(rs, (uint64_t)(re - rs), arg);
         rs = e->phys; re = rs + 0x1000;
     }
     if (!r && rs) r = fn(rs, (uint64_t)(re - rs), arg);
-    pthread_mutex_unlock(&g_vp_mu); return r;
+    pthread_mutex_unlock(&g_vp_mu); return r ? r : changed;
 }
 static int run_written(const uint8_t *p, uint64_t n, uint64_t stamp) { return nvn_dirty_since(p, n, stamp); }
 static int run_protect(const uint8_t *p, uint64_t n, uint64_t unused) { (void)unused; nvn_dirty_protect(p, n); return 0; }
-int nvn_sparse_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uint64_t stamp) { return vpt_walk(pool, a, n, gen, run_written, stamp); }
+int nvn_sparse_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uint64_t stamp) { return vpt_walk(pool, a, n, gen, 1, run_written, stamp); }
 int nvn_sparse_mapped(const void *pool, uint64_t a, uint64_t n) {   // every page of [a, a+n) has memory behind it
     pthread_mutex_lock(&g_vp_mu); struct vpool *v = vpool_at(pool, a); int ok = v != NULL;
     for (uint64_t o = v ? (a - (uint64_t)(uintptr_t)v->base) & ~0xFFFull : 0, end = v ? a - (uint64_t)(uintptr_t)v->base + n : 0; ok && o < end; o += 0x1000) { const vpte *e = o < v->size ? vpt_get(v, o) : NULL; ok = e && e->phys; }
     pthread_mutex_unlock(&g_vp_mu); return ok;
 }
-void nvn_sparse_protect(const void *pool, uint64_t a, uint64_t n) { vpt_walk(pool, a, n, ~0ull, run_protect, 0); }
-static int run_any(const uint8_t *p, uint64_t n, uint64_t unused) { (void)p; (void)n; (void)unused; return 1; }
-int nvn_sparse_any(const void *pool, uint64_t a, uint64_t n) {   // some page of [a, a+n) has memory behind it (leaves never mapped are skipped 2 MB at a time)
-    pthread_mutex_lock(&g_vp_mu); int in = vpool_at(pool, a) != NULL; pthread_mutex_unlock(&g_vp_mu);
-    return in && vpt_walk(pool, a, n, ~0ull, run_any, 0);
+int nvn_sparse_protect_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen) { return vpt_walk(pool, a, n, gen, 0, run_protect, 0); }
+void nvn_sparse_protect(const void *pool, uint64_t a, uint64_t n) { nvn_sparse_protect_since(pool, a, n, ~0ull); }
+int nvn_sparse_any(const void *pool, uint64_t a, uint64_t n) {
+    return n && vpt_walk(pool, a, n, ~0ull, 1, NULL, 0);
 }
 NVN(nvnCommandBufferDrawElementsIndirect, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, NVNindexType it, NVNbufferAddress ib, NVNbufferAddress ind) {
     rec_draw_idx(c, (p_draw_idx){pr, it, 0, 0, 0, 1, ib, ind});
@@ -3698,13 +4541,57 @@ NVN(nvnCommandBufferSetViewportSwizzles, void, NVNcommandBuffer *c, int first, i
     for (int i = 0; i < n; i++) for (int k = 0; k < 4; k++) r->sw[i][k] = (uint8_t)((s[4 * i + k] ^ 2 * k) & 7);
 }
 NVN(nvnCommandBufferSetAlphaRef, void, NVNcommandBuffer *c, float r) { REC(c, OP_ALPHA_REF, p_alpha_ref)->ref = r; }
-NVN(nvnCommandBufferSetLineWidth, void, NVNcommandBuffer *c, float w) { (void)c; if (w != 1.0f) ONCE_LOGQ(nvn, "SetLineWidth %.2f: Metal has only 1-pixel lines", w); }
+NVN(nvnCommandBufferSetLineWidth, void, NVNcommandBuffer *c, float w) {
+#ifdef __ANDROID__
+    // Always record the first setting, even 1. A list can follow a wide line on any queue.
+    if (!(w > 0) || !__builtin_isfinite(w) || CB(c)->line_width == w) return;
+    memcpy(new_bind_state(c, 6, sizeof w), &w, sizeof w);
+    CB(c)->line_width = w;
+#else
+    (void)c; if (w != 1.0f) ONCE_LOGQ(nvn, "SetLineWidth %.2f: Metal has only 1-pixel lines", w);
+#endif
+}
 NVN(nvnCommandBufferSetPointSize, void, NVNcommandBuffer *c, float s) { (void)c; (void)s; ONCE_LOGQ(nvn, "SetPointSize: the point size comes from the shader"); }
 NVN(nvnCommandBufferSetPrimitiveRestart, void, NVNcommandBuffer *c, uint32_t en, int idx) { *REC(c, OP_PRIM_RESTART, p_prim_restart) = (p_prim_restart){(en & 0xff) != 0, (uint32_t)idx}; }
+#ifdef __ANDROID__
+static uint32_t exclusive_axis(int start, int extent) {
+    int64_t lo = start < 0 ? 0 : start, hi = (int64_t)start + extent;
+    if (hi > 65535) hi = 65535;
+    return hi > lo ? (uint32_t)lo | ((uint32_t)hi << 16) : 0;
+}
+NVN_NOPROTO(nvnCommandBufferEnableExclusiveScissor, void, NVNcommandBuffer *c, NVNboolean on) {
+    p_exclusive box = {16, (uint8_t)on != 0, 0};
+    bind_state(c, 8, &box, sizeof box);
+}
+NVN_NOPROTO(nvnCommandBufferSetExclusiveScissors, void, NVNcommandBuffer *c, int first, int count, const int *boxes) {
+    if (!boxes || (unsigned)first >= 16 || (unsigned)count > 16u - (unsigned)first) return;
+    for (int i = 0; i < count; i++, boxes += 4) {
+        p_exclusive box = {
+            (uint32_t)(first + i), exclusive_axis(boxes[0], boxes[2]), exclusive_axis(boxes[1], boxes[3])};
+        bind_state(c, 8, &box, sizeof box);
+    }
+}
+NVN_NOPROTO(nvnCommandBufferSetExclusiveScissor, void, NVNcommandBuffer *c, int x, int y, int w, int h) {
+    const int box[4] = {x, y, w, h};
+    h_nvnCommandBufferSetExclusiveScissors(c, 0, 1, box);
+}
+NVN_NOPROTO(nvnCommandBufferSetProvokingVertexMode, void, NVNcommandBuffer *c, uint32_t mode) {
+    uint32_t last = mode & 1;
+    bind_state(c, 7, &last, sizeof last);
+}
+#endif
 NVN(nvnCommandBufferSetPatchSize, void, NVNcommandBuffer *c, int size) { REC(c, OP_PATCH_SIZE, p_patch_size)->size = size; }
 // Rasterizer discard: draws run their vertex stage only (with transform feedback, the capture); recorded, and at replay such a draw rasterizes nothing (nvn_mtl.m)
 NVN(nvnCommandBufferSetRasterizerDiscard, void, NVNcommandBuffer *c, uint32_t en) { REC(c, OP_RAST_DISCARD, p_rast_discard)->on = (en & 0xff) != 0; }
-NVN(nvnCommandBufferSetSampleMask, void, NVNcommandBuffer *c, int m) { (void)c; if ((m & 0xffff) != 0xffff) ONCE_LOGQ(nvn, "SetSampleMask %#x: ignored by the host for now", m); }
+NVN(nvnCommandBufferSetSampleMask, void, NVNcommandBuffer *c, int m) {
+#ifdef __ANDROID__
+    // Even an all-ones reset may follow a masked draw in another list.
+    uint32_t mask = (uint32_t)m & 0xffffu;
+    bind_state(c, 9, &mask, sizeof mask);
+#else
+    (void)c; if ((m & 0xffff) != 0xffff) ONCE_LOGQ(nvn, "SetSampleMask %#x: ignored by the host for now", m);
+#endif
+}
 NVN(nvnCommandBufferSetConservativeRasterEnable, void, NVNcommandBuffer *c, uint32_t en) { (void)c; if (en & 0xff) ONCE_LOGQ(nvn, "SetConservativeRasterEnable on: ignored by the host for now"); }
 NVN(nvnCommandBufferSetTiledCacheAction, void, NVNcommandBuffer *c, NVNtiledCacheAction a) { (void)c; (void)a; }        // Tegra tiled cache hint, no Metal equivalent
 // A bound target's contents may be discarded: they are undefined afterwards, so keeping them is correct (The Great Ace Attorney Chronicles discards colour target 0)
@@ -3756,6 +4643,27 @@ static void write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r
     if (!bpb) { ONCE_LOG("[RED] WriteTexels: unknown format %#x", t->d.format); return; }
     unsigned level = v && v->set_levels ? (unsigned)v->base_level : 0, layer0 = v && v->set_layers ? (unsigned)v->min_layer : 0;
     int is3d = t->d.target == NVN_TEXTURE_TARGET_3D, nz = r->depth ? r->depth : 1;
+#ifdef __ANDROID__
+    if (t->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) {
+        // Linear storage has only one subresource. Its pitch and the caller's source pitch are independent.
+        if (!src || is3d || level || layer0 || r->zoffset || nz != 1 || (t->pool && (t->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL))) return;
+        if (r->width <= 0 || r->height <= 0 || r->xoffset < 0 || r->yoffset < 0 || r->xoffset % bw || r->yoffset % bh ||
+            (uint64_t)r->xoffset + r->width > t->d.width || (uint64_t)r->yoffset + r->height > t->d.height) return;
+        size_t pitch = nvn_linear_pitch(t), x = (size_t)(r->xoffset / bw) * bpb, y = r->yoffset / bh;
+        size_t wb = ((size_t)r->width + bw - 1) / bw * bpb, hb = ((size_t)r->height + bh - 1) / bh;
+        if (!row) row = wb;
+        if (row < wb || row > PTRDIFF_MAX / hb || x + wb > pitch) return;
+        size_t off = y * pitch + x, span = (hb - 1) * pitch + wb;
+        if (off > t->L.size || span > t->L.size - off) return;
+        if (t->pool && (t->off < 0 || (uint64_t)t->off > t->pool->size || off + span > t->pool->size - t->off)) return;
+        uint8_t *dst = t->mem + off;
+        dm_guest_write_prepare(dst, span);
+        if (pitch == wb && row == wb) memcpy(dst, src, span);
+        else for (size_t i = 0; i < hb; i++) memcpy(dst + i * pitch, src + i * row, wb);
+        mtl_tex_write_region(t, level, layer0, r, src, row, img ? img : row * hb);
+        return;
+    }
+#endif
     if (!is3d) {
         size_t wb0 = (size_t)((r->width + bw - 1) / bw) * bpb, row0 = row ? row : wb0, img0 = img ? img : row0 * (size_t)((r->height + bh - 1) / bh);
         uint64_t lo = nvn_tex_level_offset(&t->d, level), hi = level + 1 < t->d.levels ? nvn_tex_level_offset(&t->d, level + 1) : t->L.layer_size;
@@ -3786,6 +4694,10 @@ static void write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r
         if (!is3d || z == nz - 1) nvn_swizzle(&t->d, level, layer, lin, lp, t->mem);
     }
     free(lin);
+#ifdef __ANDROID__
+    // A volume can have GPU-only neighbors that are absent from the re-swizzled storage.
+    if (is3d) { mtl_tex_write_region(t, level, layer0, r, src, row, img); return; }
+#endif
     mtl_tex_cpu_written(t);
 }
 NVN(nvnTextureWriteTexels, void, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r, const void *src) { write_texels(CTX(t), (const view_t *)v, r, src, 0, 0); }
@@ -3849,3 +4761,13 @@ int nvn_host_signal_sync(void *nvnsync) {
     o->fence = 0; o->fenced = 1; return 0;
 }
 NVN(nvnTextureFlushTexels, void, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r) { (void)t; (void)v; (void)r; }   // unified memory + dirty page tracking: nothing to flush
+
+#ifdef __ANDROID__
+// Advanced blend destination normalization is observable via the object. Vulkan blending still uses its existing subset.
+NVN(nvnBlendStateSetAdvancedNormalizedDst, void, NVNblendState *s, uint32_t normalized) { ST(blend_st, s)->adv_unnormalized = !B(normalized); }
+NVN(nvnBlendStateGetAdvancedNormalizedDst, NVNboolean, const NVNblendState *s) { return !((const blend_st *)s)->adv_unnormalized; }
+
+// Store the opaque GL name in the builder only. No external image is imported.
+NVN(nvnTextureBuilderSetGLTextureName, void, NVNtextureBuilder *b, uint32_t name) { TB(b)->gl_name = name; }
+NVN(nvnTextureBuilderGetGLTextureName, uint32_t, const NVNtextureBuilder *b) { return ((const tex_builder_t *)b)->gl_name; }
+#endif

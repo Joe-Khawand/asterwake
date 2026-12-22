@@ -388,13 +388,15 @@ static int pred_plan_once(void) {   // 1 = a plan to build
     return planned;
 }
 // The stages, layout and state of a recipe, resolved as prewarm resolves a record. Under vka_shader_trial: a shader refused here is not left in the table
-static int pred_resolve(const pwrec *r, vka_shader *sh[VKA_NSTAGE], vka_layout *lay) {
+static int pred_resolve(const pwrec *r, const vka_gkey *k, vka_shader *sh[VKA_NSTAGE], vka_layout *lay) {
     for (int i = 0; i < 5; i++) if (r->key[i]) {
         vka_shader *v = vka_shader_by_key(r->key[i]);
         if (!v || v->memu || vka_nvn_stage(v->e->stage) != i || sh[i]) return 0;
         sh[i] = v;
     }
     if (!sh[0] || vka_tf_shader(sh[0])) return 0;
+    // A donor can name inputs missing from this vertex shader. vin_build never asks for them.
+    if ((k->vin_u | k->vin_s) & ~sh[0]->e->vin_mask) return 0;
     if (r->key[3] && r->key[4] && (sh[3]->e->stage != DMSH_VK_STAGE_TCS || sh[4]->e->stage != DMSH_VK_STAGE_TES)) return 0;
     return layout_get(sh, 0, lay, 0);
 }
@@ -447,7 +449,7 @@ static int pred_one(uint32_t i) {
     if (!compute) {
         if (!pred_enter()) return -1;
         vka_shader_trial(1);
-        int ok = !vka_classic_rp() && pred_resolve(&r, sh, &lay) && !vka_shader_trial_bad();
+        int ok = !vka_classic_rp() && pred_resolve(&r, &k, sh, &lay) && !vka_shader_trial_bad();
         vka_shader_trial(0);
         pred_leave();
         if (!ok) return pred_drop(PRED_WHY_RESOLVE);

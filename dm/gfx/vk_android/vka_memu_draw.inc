@@ -21,6 +21,7 @@
 // A batch's vertex order (DM_VK_MESH_EMU_SOA: component-major, vka_memu_spv.h vka_memu_vword) and search (DM_VK_MESH_EMU_SEARCH) are read once at its start, so its
 // compute forms, vertex shaders and records agree (docs/reference/rendering.md "Mesh draws through compute wrote their vertices in strided stores")
 #include "vka_memu_order.h"
+#include "vka_memu_size.h"
 #include "vka_memu_record.h"
 #include "vka_memu_occ.h"
 enum { MEMU_MAX = VKA_MEMU_ORDER_MAX };
@@ -33,6 +34,7 @@ typedef struct { int ok, rec, indexed, points, soa, task, mesh; vka_shader *vs, 
 // look-ahead; occ_dep that pass's depth image looked at (1 usable: occ_im level occ_lv, layer occ_l0, occ_w x occ_h); occ_n the listed draws with a header source;
 // occ the pyramid buffer (occ_n headers of occ_hs bytes, then the levels: occ_levels of them, occ_tab; occ_bytes in all), occ_none a header saying there is none
 static struct { int live, ntask, bars, writes, soa, search;
+                vka_memu_plan plan; uint64_t direct;
                 int guard, hollow, setup, dist, pending; uint8_t missing[MEMU_MAX]; vka_memu_order o; memu_ent e[MEMU_MAX]; uint16_t bar[MEMU_MAX]; vka_span rec; VkBuffer arena, ctl; uint32_t cap; int fresh;
                 int occ_on, occ_clr, occ_dep, occ_n, occ_levels; const p_set_rt *occ_rt; vka_img *occ_im; uint32_t occ_lv, occ_l0, occ_w, occ_h, occ_tab[VKA_MEMU_OCC_MAX_LEVELS][4];
                 VkImageView occ_view; VkPipeline occ_pipe; VkPipelineLayout occ_pl; vka_span occ, occ_none; VkDeviceSize occ_hs, occ_bytes; } MB;
@@ -41,6 +43,25 @@ uint64_t vka_memu_n_cross, vka_memu_n_dropped, vka_memu_n_nbar;   // entries mad
 uint64_t vka_memu_n_cond, vka_memu_n_cskip;   // entries made under a render condition not known ahead, those whose draw the condition skipped
 uint64_t vka_memu_n_vcut;   // entries given no mesh work: draws the vegetation cut omits (DM_VK_MESH_EMU_VCUT)
 uint64_t vka_memu_n_soa, vka_memu_n_soa_no;   // entries made component-major (DM_VK_MESH_EMU_SOA), entries the switch asked for whose indices did not fit
+// Read {count, first} on the GPU. A sparse page boundary can separate the two words.
+// Validate both before recording either copy so a hole cannot leave a partial draw.
+static inline int memu_copy_args(uint64_t addr, VkBuffer dst, VkDeviceSize off) {
+    if ((addr & 3) || addr > UINT64_MAX - 7) return 0;
+    VkBuffer b; VkDeviceSize o;
+    uint64_t n = vka_buffer_run(addr, 8, &b, &o, NULL);
+    if (n == 8 && !(o & 3)) {
+        VkBufferCopy c = {o, off, 8};
+        vk.vkCmdCopyBuffer(g_cb, b, dst, 1, &c);
+        return 1;
+    }
+    VkBuffer b2; VkDeviceSize o2;
+    if (n != 4 || (o & 3) || !vka_indirect_range(addr + 4, 4, &b2, &o2) || (o2 & 3)) return 0;
+    VkBufferCopy count = {o, off, 4}, first = {o2, off + 4, 4};
+    vk.vkCmdCopyBuffer(g_cb, b, dst, 1, &count);
+    vk.vkCmdCopyBuffer(g_cb, b2, dst, 1, &first);
+    return 1;
+}
+
 // A task or mesh shader whose compute may run before draws that came before a game barrier in the pass: it writes no memory (those draws may read what it overwrites)
 // and samples no texture or image (one may be what they draw into). Earlier mesh writes stop look-ahead at the barrier. A graphics write drops entries past the
 // next barrier at the draw site, even if the pass ends early. 378 of OoT's 495 mesh shaders bind neither
@@ -321,11 +342,14 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
             MB.live = -1;
             int sa = V.sb_align > 64 ? (int)V.sb_align : 64;
             if (!vka_scratch((VkDeviceSize)MEMU_MAX * VKA_MEMU_REC_WORDS * 4, (VkDeviceSize)sa, &MB.rec)) return 1;
-            int got = vka_memu_arena(g_cb, &MB.arena, &MB.ctl, &MB.cap); if (!got) return 1;
+            int got = vka_memu_arena(&MB.plan); if (!got) return 1;
+            MB.direct = 0;
+            // Component-major shader choice depends on capacity. Keep its existing early acquisition.
+            if ((MB.soa || got == 1) && !vka_memu_take(&MB.plan, 0, g_cb, &MB.arena, &MB.ctl, &MB.cap)) return 1;
             MB.guard = VKA_ENV("DM_VK_MEMU_PRODUCERS", 1) != 0;
             MB.hollow = VKA_ENV("DM_VK_MESH_EMU_HOLLOW", 0) != 0;
             MB.setup = MB.dist = MB.pending = 0;
-            MB.fresh = got == 2;   // (the submission's first batch: its control words were just cleared)
+            MB.fresh = got == 2;   // the submission's first batch
             vka_disp_settle(g_cb);   // (the dispatches before write what the batch reads: indirect records, buffers)
             MB.live = 1;
         }
@@ -357,10 +381,13 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
         r[VKA_MEMU_R_FLAGS] |= (ts ? VKA_MEMU_F_TASK : 0) | (MB.search ? 0 : VKA_MEMU_F_SEARCH_FULL); r[VKA_MEMU_R_WT] = ts ? ti->L.payload_words : 0;
         r[VKA_MEMU_R_MAXG] = V.cs_groups < 65535 ? V.cs_groups : 65535;
         if (dw->ind) {   // {count, first}, as the GPU holds it now
-            VkBuffer b; VkDeviceSize o;
-            if (!vka_addr(dw->ind, 8, &b, &o, NULL) || (o & 3)) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("indirect mesh draw record at %#llx not in placed guest RAM: skipped", (unsigned long long)dw->ind); return 1; }
-            VkBufferCopy c = {o, MB.rec.off + ((VkDeviceSize)E->rec * VKA_MEMU_REC_WORDS + VKA_MEMU_R_COUNT) * 4, 8}; vk.vkCmdCopyBuffer(g_cb, b, MB.rec.buf, 1, &c);
+            VkDeviceSize dst = MB.rec.off + ((VkDeviceSize)E->rec * VKA_MEMU_REC_WORDS + VKA_MEMU_R_COUNT) * 4;
+            if (!memu_copy_args(dw->ind, MB.rec.buf, dst)) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("indirect mesh draw record at %#llx not in placed guest RAM: skipped", (unsigned long long)dw->ind); return 1; }
         } else { r[VKA_MEMU_R_COUNT] = dw->count > 0 ? (uint32_t)dw->count : 0; r[VKA_MEMU_R_FIRST] = dw->first > 0 ? (uint32_t)dw->first : 0; }
+        if (MB.fresh && !MB.soa && !ts && !dw->ind && dw->count > 0) {
+            uint32_t groups = (uint32_t)dw->count;
+            MB.direct += vka_memu_size_direct(&mi->L, groups);
+        }
         MB.writes |= writes;
         E->indexed = mi->L.indexed; E->points = mi->L.points; E->ok = 1; MB.ntask += ts != NULL;
         if (ts) { MB.missing[ei] = 1; MB.pending++; } vka_memu_n_soa += E->soa != 0; vka_memu_n_soa_no += MB.soa && !E->soa;
@@ -373,6 +400,11 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
     memu_ent *e = idx >= 0 && idx < MB.o.n && MB.e[idx].ok ? &MB.e[idx] : NULL;
     switch (phase) {
     case MEMU_SETUP:
+        // No arena binding has been recorded yet for the first batch. Later batches must keep its buffer until retirement.
+        if (MB.fresh && !MB.soa && !vka_memu_take(&MB.plan, MB.direct, g_cb, &MB.arena, &MB.ctl, &MB.cap)) {
+            vka_barrier(g_cb);   // MEMU_ADD may have recorded indirect argument copies
+            vka_memu_order_reset(&MB.o); MB.live = -1; return 1;
+        }
         memu_restart(); occ_prepare(); vka_barrier(g_cb);
         occ_build();
         MB.setup = memu_helper(0); memu_bar(0);

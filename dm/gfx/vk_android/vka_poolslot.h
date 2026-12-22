@@ -34,3 +34,9 @@ static inline uint64_t vkps_serial(const vkps *t, uint32_t id) { return id < t->
 // such parts are done (fence first - 1). old, serial: the slot's image and the new one (0: the null view); first: the fence of the part that holds the new image's first
 // content (0: not known); done: the newest fence done. A slot that held the null view, or gets it, is written at once: it read 0 before or reads 0 after
 static inline int vkps_late(uint64_t old, uint64_t serial, uint64_t first, uint64_t done) { return old && serial && old != serial && first && done + 1 < first; }
+// During prepare the first-content estimate can include later reservations. Only
+// discount that estimate when the worker is preparing the next unfinished part
+// and no prior pool bind (including one in a parked part) can read the old slot.
+static inline int vkps_ready(int created, uint64_t read, uint64_t prep, uint64_t first, uint64_t done) {
+    return created && read <= done && prep && prep == done + 1 && first > prep;
+}

@@ -1005,16 +1005,17 @@ static int present_one(const pq_item *it, int generated) {
     // already shows the image. DM_VK_PRESENT_GATE_WAIT=<ms> (live; 30 on Turnip, 0 = off elsewhere): the longest wait, after which the present goes on as before.
     // 150 on Turnip with render conditions decided on the GPU (DM_VK_RC_GPU=1): at 30 the copy could go with a gated submission pending and Android showed a frame from
     // 4 frames back, which RC on made more frequent (Ocarina of Time, Castle Town, 2026-11-25)
+    uint64_t gw_wait;
     uint64_t gw_ns = (uint64_t)(present_gate_wait_ms() * 1e6), gw_t0 = now_ns(); int gw_had = 0, gw_left = 0;
     for (;;) {
         pthread_mutex_lock(&V.qmu);
         gw_left = vka_hung() ? 0 : vka_gate_pending();
         if (!gw_left || !gw_ns || now_ns() - gw_t0 >= gw_ns) break;
         pthread_mutex_unlock(&V.qmu);   // (the replay's gated submission and its opening need no lock of ours, but its other submissions take this one)
-        gw_had = 1; vka_gate_drain(gw_ns - (now_ns() - gw_t0));
+        gw_had = 1; vka_gate_drain(gw_t0, gw_ns);
     }
-    { static uint64_t n, nw, nl, sum, mx; uint64_t w = gw_had ? now_ns() - gw_t0 : 0;   // (under the queue lock)
-      n++; nw += gw_had; nl += gw_left > 0; sum += w; if (w > mx) mx = w;
+    { static uint64_t n, nw, nl, sum, mx; gw_wait = gw_had ? now_ns() - gw_t0 : 0;   // (under the queue lock)
+      n++; nw += gw_had; nl += gw_left > 0; sum += gw_wait; if (gw_wait > mx) mx = gw_wait;
       if (n == 600) { if (nw || nl) VLOGQ(present, "present: %llu of %llu frames waited for a gate to open (%.2f ms on average, %.1f at most), %llu went on with one still pending%s", (unsigned long long)nw, (unsigned long long)n,
                                          nw ? sum / 1e6 / nw : 0.0, mx / 1e6, (unsigned long long)nl, gw_ns ? "" : " (DM_VK_PRESENT_GATE_WAIT=0: not waited for)");
                       n = nw = nl = sum = mx = 0; } }
@@ -1022,7 +1023,8 @@ static int present_one(const pq_item *it, int generated) {
     // behind it while Android already shows the image (Turnip on KGSL, docs/reference/rendering.md "Tearing and frames out of order on Turnip while gates are on"). So the
     // frame is waited for then exactly as before the port: on the CPU, and the copy's submission waits for its timeline value again (a timeout or a device loss leaves
     // that wait to the GPU and the hang handling, as before; a later frame's gate still pending after this was the same before)
-    if (gw_left && it->fence && !fence && !vka_hung()) {
+    int gw_restore = gw_left && it->fence && !fence && !vka_hung();
+    if (gw_restore) {
         pthread_mutex_unlock(&V.qmu);
         VkResult vka_tl_wait(VkSemaphore s, uint64_t v, uint64_t timeout_ns); vka_tl_wait(V.tl, it->fence, vka_hang_ns());
         pthread_mutex_lock(&V.qmu);
@@ -1069,6 +1071,15 @@ static int present_one(const pq_item *it, int generated) {
         atomic_store_explicit(&g_last_game_present, it->ticket, memory_order_relaxed);
     vka_qhold_add(0, th1 - th0); vka_qhold_add(1, now_ns() - th1);
     pthread_mutex_unlock(&V.qmu);
+    if (gw_left && LOG_ON(present)) {   // short captures can end before the 600-frame summary
+        static _Atomic unsigned shown[3];
+        unsigned kind = !accepted ? 2 : generated ? 1 : 0;
+        if (atomic_fetch_add_explicit(&shown[kind], 1, memory_order_relaxed) < (accepted ? 4u : 1u))
+            VLOG("present: gate %s ticket=%llu pending=%d wait_us=%llu frame_fence=%llu submit_wait=%llu restored=%d",
+                 !accepted ? "rejected" : generated ? "generated" : "game",
+                 (unsigned long long)it->ticket, gw_left, (unsigned long long)(gw_wait / 1000),
+                 (unsigned long long)it->fence, (unsigned long long)wv[1], gw_restore);
+    }
     g_fr[k].held = im;
     if (!r) vka_ctl_shot_done(g_fr[k].fence);
     if (r == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");

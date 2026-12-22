@@ -260,6 +260,12 @@ void vka_drv_fill_stage(const vka_bstate *s, int st, int bank, int pool, uint8_t
     if (bank == DMSH_PUSH_BANK) { memcpy(d, st == 5 ? s->push.compute : s->push.graphics, nvn_push_size(st == 5)); return; }
     memset(d, 0, DMSH_DRV_SIZE);
     if (bank == 0) {
+        // The NVN2 graphics stage records follow the mesh storage table.
+        static const uint16_t msg[] = {0x870, 0x8b0, 0x8a0, 0x880, 0x890, 0, 0x8c0, 0x8d0};
+        _Static_assert(DMSH_C0_SSBO_MS + DMSH_C0_ROW * DMSH_C0_SSBO_SLOTS == 0x870 &&
+                       0x8e0 <= DMSH_DRV_SIZE, "graphics message rows");
+        if ((unsigned)st < sizeof msg / sizeof msg[0] && st != 5 && (s->message_bound & (1u << st)))
+            memcpy(d + msg[st], &s->message[st], sizeof s->message[st]);
         int base = c0_ssbo_base(st);
         if (base >= 0) for (int r = 0; r < DMSH_C0_SSBO_SLOTS; r++) {
             uint64_t a = s->ssbo[st][r].addr; uint32_t n = (uint32_t)s->ssbo[st][r].size;
@@ -281,6 +287,14 @@ void vka_drv_fill_stage(const vka_bstate *s, int st, int bank, int pool, uint8_t
         if (!vka_direct_pools) driver_c2(s, st, pool, d, RECORDED);
         else if (all_local) driver_c2(s, st, pool, d, LOCAL);
         else driver_c2(s, st, pool, d, RESOLVED);
+        // NVN2 uses the rows following its 32 separate samplers for full
+        // addresses. Preserve the wider legacy sampler table on unbound rows.
+        _Static_assert(DMSH_C2_SAMP + DMSH_C2_ROW * 32 == 0x668 &&
+                       0x668 + 32 * 8 <= DMSH_DRV_SIZE, "acceleration address table");
+        if (st != 5) for (uint32_t mask = s->accel_bound[st]; mask; mask &= mask - 1) {
+            int slot = __builtin_ctz(mask);
+            memcpy(d + 0x668 + 8 * slot, &s->accel[st][slot], 8);
+        }
     }
 }
 

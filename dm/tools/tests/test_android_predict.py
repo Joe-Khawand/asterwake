@@ -435,6 +435,44 @@ int main(void) {
                            input=fixture, text=True, check=True)
             subprocess.run([exe], check=True, timeout=30)
 
+    def test_predicted_vertex_inputs(self):
+        """A donor may ask for an integer input absent from the resolved vertex shader. Reject it before layout creation."""
+        inc = (VK / 'vka_prediction.inc').read_text()
+        resolve = section(inc, 'static int pred_resolve(', '// A compile may start')
+        call = section(inc, 'pred_resolve(&r, ', ' &&')
+        test = r"""
+#include "vka_pwlist.h"
+enum { VKA_NSTAGE = 8, DMSH_VK_STAGE_TCS = 3, DMSH_VK_STAGE_TES = 4 };
+typedef struct { int stage; uint32_t vin_mask; } entry;
+typedef struct { const entry *e; int memu; } vka_shader;
+typedef int vka_layout;
+static const entry vs = {0, 0x157}, fs = {1, 0};
+static vka_shader stages[] = {{&vs, 0}, {&fs, 0}};
+static vka_shader *vka_shader_by_key(uint64_t key) { return &stages[key - 1]; }
+static int vka_nvn_stage(int stage) { return stage; }
+static int vka_tf_shader(vka_shader *s) { return 0; }
+static int layout_get(vka_shader **sh, int cs, vka_layout *lay, int noisy) { ++*lay; return 1; }
+RESOLVE
+static int check(uint32_t u, uint32_t s, int expected) {
+    pwrec r = {.kind = VKA_PW_GFX, .key = {1, 2}};
+    vka_gkey k = {.vin_u = u, .vin_s = s};
+    vka_shader *sh[VKA_NSTAGE] = {0};
+    vka_layout lay = 0;
+    int ok = CALL;
+    return ok == expected && lay == expected && k.vin_u == u && k.vin_s == s;
+}
+int main(void) {
+    if (!check(0, 0, 1) || !check(0x40, 0, 1) || !check(0x40, 0x100, 1)) return 1;
+    if (!check(0xc0, 0, 0)) return 2;
+    if (!check(0x40, 0x80, 0)) return 3;
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'vertex_inputs'
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-I', VK, '-x', 'c', '-', '-o', exe],
+                           input=test.replace('RESOLVE', resolve).replace('CALL', call), text=True, check=True)
+            subprocess.run([exe], cwd=td, check=True)
+
     def test_refused_module_skips_driver_compile(self):
         pso = (VK / 'vka_pso.c').read_text()
         make = section(pso, 'static pthread_rwlock_t g_pc_access', 'static vka_save_queue g_save_queue')

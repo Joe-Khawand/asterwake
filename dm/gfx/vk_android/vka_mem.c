@@ -1911,6 +1911,20 @@ void vka_mem_join_due(void) {
         pthread_mutex_unlock(&g_pl);
     }
 }
+// First placed run intersecting [*start, end). Skip holes without reading
+// guest bytes or causing a lazy pool to be placed for the capture.
+uint64_t vka_capture_run(uint64_t *start, uint64_t end) {
+    uint64_t n = 0;
+    pthread_rwlock_rdlock(&g_rw);
+    int i = sg_find(*start);
+    if (i < 0 || g_sg[i].hi <= *start) i++;
+    if (i < g_nsg && g_sg[i].lo < end && *start < end) {
+        if (*start < g_sg[i].lo) *start = g_sg[i].lo;
+        n = (end < g_sg[i].hi ? end : g_sg[i].hi) - *start;
+    }
+    pthread_rwlock_unlock(&g_rw);
+    return n;
+}
 // The live memory pools (the frame capture's regions, vka_capture.c): at most max of them, the count returned
 int vka_pools(uint64_t *lo, uint64_t *size, int max) {
     pthread_mutex_lock(&g_pmu);

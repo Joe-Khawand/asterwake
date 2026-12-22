@@ -276,16 +276,50 @@ static const char *cap_where(const uint64_t *field) {
     return b;
 }
 static int cap_enc_addr(void *ctx, uint64_t *field, uint64_t len, int writable) {
-    (void)ctx; (void)writable;
+    (void)writable;
     uint64_t v = *field; if (!v) return 1;
     int i = cap_reg_find(v);
+    // Prefer the start of an adjacent region. Only explicit empty ranges
+    // may name the end of a region. Index and texture copies use 0 for unknown.
+    if (i < 0 && !len && ctx) {
+        switch (*(const uint32_t *)ctx) {
+            case OP_COPY_B2B: case OP_UPDATE_UB: case OP_CLEAR_BUF:
+            case OP_BIND_VBUF: case OP_BIND_VBUF1: case OP_BIND_UBO: case OP_BIND_UBO_SMALL:
+            case OP_BIND_SSBO: case OP_BIND_RANGES: case OP_TF_BIND:
+                i = cap_reg_find(v - 1);
+                break;
+        }
+    }
+    // A later deferred array can start inside an earlier one and extend past
+    // its end. A pending host range can grow without moving encoded offsets.
+    if (i >= 0 && g_cap_reg[i].kind) {
+        cap_region *r = &g_cap_reg[i];
+        uint64_t off = v - r->lo;
+        if (len > r->size - off) {
+            if (!r->pending || len > (1u << 20) - off ||
+                ((uint32_t)i + 1 < g_cap_nreg && len > g_cap_reg[i + 1].lo - v) ||
+                !nvn_host_readable(v, len)) {
+                cap_fail("a record exceeds a captured host range");
+                return 1;
+            }
+            r->size = off + len;
+        }
+    }
     if (i < 0 && len && len <= (1u << 20) && nvn_host_readable(v, len)) {
         for (uint32_t k = 0; k < g_cap_nreg; k++) if (g_cap_reg[k].lo < v + len && v < g_cap_reg[k].lo + g_cap_reg[k].size) { cap_fail("a record's memory straddles a region");
             CRED("%#llx (%llu bytes) straddles region %#llx (%llu bytes): %s", (unsigned long long)v, (unsigned long long)len, (unsigned long long)g_cap_reg[k].lo, (unsigned long long)g_cap_reg[k].size, cap_where(field)); return 1; }
         i = cap_reg_add(v, len, 1);
     }
     if (i < 0) { if (g_cap_unmapped++ < 8) CRED("a record names %#llx (%llu bytes), outside every pool: kept as it is: %s", (unsigned long long)v, (unsigned long long)len, cap_where(field)); return 1; }
-    *field = cap_addr(g_cap_rid[i], v - g_cap_reg[i].lo);
+    // An oversized offset changes the region number. Check both fields
+    // before packing, since even matching end tags can then name the wrong pool.
+    uint64_t off = v - g_cap_reg[i].lo;
+    if (off >= (1ull << CAP_OFF_BITS) || g_cap_rid[i] >= (1u << CAP_REGION_BITS)) {
+        cap_fail("capture address does not fit its region tag");
+        *field = 0;
+        return 0;
+    }
+    *field = cap_addr(g_cap_rid[i], off);
     return 1;
 }
 
@@ -354,6 +388,9 @@ static int cap_enc_obj(void *ctx, int kind, uint64_t *field, uint8_t *payload, u
                     cap_put(&g_cap_w, CAP_TFL1, g_cap_cur_submit, &tf, sizeof tf, 0);
                 }
             }
+            nvn_compute_tail tail = nvn_prog_compute_tail(p);
+            _Static_assert(sizeof tail == sizeof o.pad, "compute capture layout");
+            memcpy(o.pad, &tail, sizeof tail);
             vcap_iface(p, o.iface);
             cap_buf_put(&g_cap_progb, &o, sizeof o); *field = cap_obj(CAP_K_PROG, idx); return 1;
         }
@@ -394,7 +431,35 @@ static void cap_seg_write(uint32_t idx) {
     for (size_t o = 0; o < n;) {
         op_hdr h; memcpy(&h, b + 8 + o, 8);
         g_cap_orig = p + o + 8; CAP_WHERE(b + 8 + o + 8, "op %u (%u bytes) at +%zu of segment %u", h.op, h.size, o, idx);
-        if (!cap_rec_fields(h.op, b + 8 + o + 8, h.size, &g_cap_enc, NULL)) { cap_fail("a record the capture walk does not know"); CRED("op %u size %u not walked", h.op, h.size); }
+        // Resolve on the capture copy. The original may be submitted again.
+        if (h.op == OP_MESSAGE_RESET && (h.size != 8 + sizeof(p_msg_reset) ||
+            !nvn_resolve_message_reset((p_msg_reset *)(b + 8 + o + 8)))) {
+            cap_fail("invalid message buffer at capture");
+            g_cap_orig = NULL; CAP_WHERE(NULL, "-"); free(b); return;
+        }
+        if (h.op == OP_BIND_MESSAGE && (h.size != 8 + sizeof(p_msg_bind) ||
+            !nvn_resolve_message_bind((p_msg_bind *)(b + 8 + o + 8)))) {
+            cap_fail("invalid message binding at capture");
+            g_cap_orig = NULL; CAP_WHERE(NULL, "-"); free(b); return;
+        }
+        if (h.op == OP_BIND_ACCEL) {
+            p_accel_bind *r = (p_accel_bind *)(b + 8 + o + 8);
+            if (h.size < 8 + offsetof(p_accel_bind, addr) || !vka_read_accel(r, h.size - 8, r->addr)) {
+                cap_fail("invalid acceleration structure bind at capture");
+                g_cap_orig = NULL; CAP_WHERE(NULL, "-"); free(b); return;
+            }
+            r->src = 0;
+        }
+        if (h.op == OP_BIND_RANGES) {
+            p_deferred_ranges *r = (p_deferred_ranges *)(b + 8 + o + 8);
+            if (h.size < 8 + offsetof(p_deferred_ranges, range) || !r->src ||
+                !vka_read_ranges(r, h.size - 8, r->range)) {
+                cap_fail("invalid deferred ranges at capture");
+                g_cap_orig = NULL; CAP_WHERE(NULL, "-"); free(b); return;
+            }
+            r->src = 0;
+        }
+        if (!cap_rec_fields(h.op, b + 8 + o + 8, h.size, &g_cap_enc, &h.op)) { cap_fail("a record the capture walk does not know"); CRED("op %u size %u not walked", h.op, h.size); }
         o += h.size;
     }
     g_cap_orig = NULL; CAP_WHERE(NULL, "-");
@@ -504,6 +569,7 @@ static void cap_pools(uint32_t submit) {
     for (int i = 0; i < n; i++) if (sz[i]) ps[k++] = (pent){lo[i], lo[i] + sz[i]};
     n = k; free(lo); free(sz);
     qsort(ps, (size_t)n, sizeof *ps, pent_cmp);
+    cap_buf gpu = {0};
     for (int i = 0; i < n;) {
         uint64_t a = ps[i].lo, b = ps[i].hi; int j = i + 1;
         while (j < n && ps[j].lo < b) { b = MAX(b, ps[j].hi); j++; }
@@ -512,11 +578,22 @@ static void cap_pools(uint32_t submit) {
             if (r >= 0 || cap_reg_find(b - 1) >= 0) cap_fail("a pool grew over an existing region during the frame");
             else cap_reg_add(a, b - a, 0);
         }
+        // Replay lacks the calls that made these buffers GPU-visible. Capture
+        // each placed run, clipped to live storage, preserving unplaced gaps.
+        while (!g_cap_failed && a < b) {
+            uint64_t len = vka_capture_run(&a, b);
+            if (!len) break;
+            cap_padd run = {a, len};
+            if (!cap_enc_addr(NULL, &run.mem, 0, 0)) break;
+            cap_buf_put(&gpu, &run, sizeof run);
+            a += len;
+        }
         i = j;
     }
     cap_buf bb = {0};
     for (int i = 0; i < n; i++) { cap_padd a = {ps[i].lo, ps[i].hi - ps[i].lo}; cap_enc_addr(NULL, &a.mem, 0, 0); cap_buf_put(&bb, &a, sizeof a); }
-    cap_put(&g_cap_w, CAP_PADD, submit, bb.p, bb.n, 0); cap_buf_free(&bb); free(ps);
+    cap_put(&g_cap_w, CAP_PADD, submit, bb.p, bb.n, 0); cap_buf_free(&bb);
+    cap_put(&g_cap_w, VCAP_PGPU, submit, gpu.p, gpu.n, 0); cap_buf_free(&gpu); free(ps);
 }
 // A region's bytes go straight from guest memory to the file, after their hashes are taken: a write after the hash shows as a change at the next submit (no copy of up to
 // a whole pool in memory, which a phone running the game cannot spare)
@@ -644,11 +721,17 @@ void nvn_cap_present(const tex_t *t, const int crop[4]) {
         cap_put(&g_cap_w, CAP_PHSH, g_cap_cur_submit, hb.p, hb.n, 0); cap_buf_free(&hb);
     }
     uint64_t raw = g_cap_w.raw;
-    int ok = cap_close(&g_cap_w); char hex[65]; for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", p.sha256[i]);
+    // Only complete captures get the end marker that lets replay start.
+    int ok = 0;
+    if (g_cap_failed || g_cap_w.err) {
+        fclose(g_cap_w.f);
+        g_cap_w.f = NULL;
+    } else ok = cap_close(&g_cap_w);
+    char hex[65]; for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", p.sha256[i]);
     LOG("%sDM_NVN_CAPTURE: frame %d: %u submits, %llu segments, %u regions, %u textures (%llu read back, %.1f MB; %llu not captured), %llu addresses outside the pools, %llu registered textures outside them (%llu texture records written without storage); "
         "%.1f MB in %.0f ms → %s%s; live digest %s (%ux%u VkFormat %u)",
         g_cap_failed || !ok ? "[RED] " : "", g_cap_frame, g_cap_submit, (unsigned long long)g_cap_segs, g_cap_nreg, g_cap_ntex, (unsigned long long)g_cap_tex_n, g_cap_tex_bytes / 1048576.0,
-        (unsigned long long)g_cap_tex_skip, (unsigned long long)g_cap_unmapped, (unsigned long long)g_cap_gone, (unsigned long long)g_cap_nostore, raw / 1048576.0, p.capture_ms, g_cap_path, ok ? "" : " (write failed)", hex, p.width, p.height, p.pixfmt);
+        (unsigned long long)g_cap_tex_skip, (unsigned long long)g_cap_unmapped, (unsigned long long)g_cap_gone, (unsigned long long)g_cap_nostore, raw / 1048576.0, p.capture_ms, g_cap_path, ok ? "" : " (incomplete)", hex, p.width, p.height, p.pixfmt);
     g_cap_active = 0; g_cap_done = 1;
 }
 #endif

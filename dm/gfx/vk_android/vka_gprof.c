@@ -18,7 +18,7 @@
 
 enum { NQ = 8192, DESC = 96 };   // NQ: room for DM_VK_GPUPROF_SPLIT=1 over a frame of ~4,000 draws
 enum { NK = 4 };
-typedef struct { char k; uint64_t key, pkey; uint32_t n; uint64_t work; const volatile uint32_t *cnt; } gp_key;   // k: 'v' vertex draw, 'm' mesh draw, 'c' dispatch; cnt: its work, read at the report
+typedef struct { char k; uint64_t key, pkey; uint32_t n; uint64_t work; union { const volatile uint32_t *cnt; const char *name; }; } gp_key;   // k: 'v' vertex draw, 'm' mesh draw, 'c' guest dispatch, 'h' named host dispatch; cnt: its work, read at the report
 typedef struct { uint32_t nv, nm, nc, nk; gp_key key[NK]; } gp_what;
 typedef struct { const char *file; int line; int kind; uint64_t draws, passes, ops; char desc[DESC]; gp_what w; } gp_mark;   // kind: 0 barrier, 1 submission start, 2 part start, 3 commit
 static gp_mark g_m[NQ]; static int g_n;
@@ -39,6 +39,12 @@ void vka_gp_note(char k, uint64_t key, uint64_t pkey, uint64_t work) {
     if (i == g_w.nk) { if (g_w.nk == NK) return; g_w.key[g_w.nk++] = (gp_key){k, key, pkey, 0, 0}; }
     g_w.key[i].n++; g_w.key[i].work += work;
 }
+// A built-in upscaler dispatch ends at its own timestamp. Count its GPU step without inventing a guest shader key.
+void vka_gp_builtin(VkCommandBuffer cb, const char *name, uint64_t groups) {
+    if (!vka_gp_active || cb != g_cb) return;
+    g_w.nc++;
+    if (g_w.nk < NK) g_w.key[g_w.nk++] = (gp_key){.k = 'h', .n = 1, .work = groups, .name = name};
+}
 // A task or mesh dispatch through compute: its workgroups are decided on the GPU, so the note keeps where the count will be (cnt, vka_memu_prof_word; NULL none).
 // A key noted more than once in a step shows its first dispatch's count
 void vka_gp_note_wg(uint64_t key, const volatile uint32_t *cnt) {
@@ -50,9 +56,14 @@ static void what_str(const gp_what *w, char *o, size_t on) {
     size_t n = (size_t)snprintf(o, on, "; %uv %um %uc", w->nv, w->nm, w->nc);
     gp_key k[NK]; memcpy(k, w->key, sizeof k);
     for (uint32_t a = 0; a < w->nk; a++) for (uint32_t b = a + 1; b < w->nk; b++) if (k[b].n > k[a].n) { gp_key t = k[a]; k[a] = k[b]; k[b] = t; }
-    for (uint32_t a = 0; a < w->nk && a < 2 && n < on; a++)
+    for (uint32_t a = 0; a < w->nk && a < 2 && n < on; a++) {
+        if (k[a].k == 'h') {
+            n += (size_t)snprintf(o + n, on - n, " host %s (%llu workgroups)", k[a].name, (unsigned long long)k[a].work);
+            continue;
+        }
         n += (size_t)snprintf(o + n, on - n, " %c %016llx/%016llx x%u (%llu %s)", k[a].k, (unsigned long long)k[a].key, (unsigned long long)k[a].pkey, k[a].n,
                               (unsigned long long)(k[a].cnt ? *k[a].cnt : k[a].work), k[a].k == 'v' ? "vertices" : "workgroups");
+    }
     if (w->nk == NK && n < on) snprintf(o + n, on - n, " +more");
 }
 
@@ -122,7 +133,9 @@ static void report(void) {
         struct { uint64_t key; int n; double ms; uint64_t wg; } cs[48]; int ncs = 0; double vms = 0, mms = 0, cms = 0; int nvs = 0, nms = 0;
         for (int k = 0; k < ns; k++) { const gp_what *w = &g_m[s[k].i].w;
             if (w->nm) { mms += s[k].ms; nms++; } else if (w->nv) { vms += s[k].ms; nvs++; }
-            if (w->nc == 1 && !w->nv && !w->nm) { int j = 0; cms += s[k].ms; while (j < ncs && cs[j].key != w->key[0].key) j++;
+            if (w->nc == 1 && !w->nv && !w->nm) { cms += s[k].ms;
+                if (!w->nk || w->key[0].k != 'c') continue;
+                int j = 0; while (j < ncs && cs[j].key != w->key[0].key) j++;
                 if (j == ncs) { if (ncs == 48) continue; cs[ncs++] = (typeof(cs[0])){w->key[0].key, 0, 0, 0}; }
                 cs[j].n++; cs[j].ms += s[k].ms; cs[j].wg += w->key[0].work; } }
         for (int a = 0; a < ncs; a++) for (int b = a + 1; b < ncs; b++) if (cs[b].ms > cs[a].ms) { typeof(cs[0]) t = cs[a]; cs[a] = cs[b]; cs[b] = t; }

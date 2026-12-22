@@ -36,7 +36,9 @@ class LossRetirement(unittest.TestCase):
 #define LOG_ON(g) 0
 #define VRED(...) ((void)0)
 #define VKA_ENV(key, def) (def)
+#ifndef DM_GAME_RENDER_COND
 #define DM_GAME_RENDER_COND 0
+#endif
 enum { SEGQ = 128, SHN = 4, OQ_N = 16, OQ_RB = 4, NVN_COUNTER_TYPE_TIMESTAMP = 1,
        NVN_COUNTER_TYPE_TIMESTAMP_TOP, NVN_COUNTER_TYPE_SAMPLES_PASSED, NVN_EVENT_SIGNAL_MODE_ADD };
 typedef struct { int kind; uint32_t mode, v, type; uint64_t addr, q0, q1; } pop;
@@ -68,6 +70,9 @@ static double g_sq_ns = 1;
 #define vka_floor_done(...) ((void)0)
 #define vka_floor_span(...) ((void)0)
 '''
+        source += replay[replay.index('typedef struct { uint64_t addr; unsigned mask, next; } rc_store_slot;'):
+                         replay.index('static unsigned g_rc_live;') + len('static unsigned g_rc_live;')] + '\n'
+        source += function(replay, 'static inline void rc_store(') + '\n'
         functions = ['static VkResult replay_query(', 'static int replay_begin_buffer(',
                      'static uint64_t sh_get(', 'static void oq_done(', 'static void post_run(']
         for signature in functions:
@@ -90,6 +95,12 @@ int main(int argc, char **argv) {
     pop *ops = calloc(4, sizeof *ops);
     ops[0] = (pop){.kind = 1, .mode = NVN_EVENT_SIGNAL_MODE_ADD, .addr = (uintptr_t)&event, .v = 2};
     ops[1] = (pop){.kind = 2, .type = NVN_COUNTER_TYPE_TIMESTAMP, .addr = (uintptr_t)timestamp, .v = 1, .q0 = 2};
+    if (DM_GAME_RENDER_COND == 2) {
+        static rc_store_slot slot;
+        g_rc_slots = &slot; g_rc_live = 1;
+        slot.addr = (uintptr_t)timestamp; slot.mask = 0x0f; ops[1].q1 = 1;
+        timestamp[0] = 0xaaaaaaaafedcba98ull;   // a newer write covers the low word
+    }
     atomic_store(&g_slot_use[0], 2);  // would require a live query
     ops[2] = (pop){.kind = 5, .mode = 1, .addr = (uintptr_t)samples, .q0 = 0, .q1 = 3};
     ops[3] = (pop){.kind = 6, .q0 = 3, .q1 = 4};  // abandoned queries cannot be host-reset
@@ -99,18 +110,22 @@ int main(int argc, char **argv) {
         post_rec *p = &g_post[i]; assert(p->fence == i); p->run(p->ops, p->n);
     }
     assert(event == 5 && samples[0] == 3 && samples[1] == 600);
-    assert(timestamp[0] == 600 && timestamp[1] == 600 && atomic_load(&g_oq_ready) == 0);
+    if (DM_GAME_RENDER_COND == 2) {
+        assert(timestamp[0] == 0xfedcba98 && !g_rc_live && g_rc_free == 1);
+    } else assert(timestamp[0] == 600);
+    assert(timestamp[1] == 600 && atomic_load(&g_oq_ready) == 0);
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:
             c = Path(tmp) / 'retire.c'
             binary = c.with_suffix('')
             c.write_text(source)
-            subprocess.run(['cc', '-std=gnu11', '-fsanitize=address,undefined', '-pthread',
-                            '-I', str(ROOT / 'dm/third_party/vulkan-headers/include'), str(c),
-                            '-o', str(binary), '-lm'], check=True)
-            subprocess.run([str(binary)], check=True)
-            subprocess.run([str(binary), "hot"], check=True)
+            for mode in (0, 2):
+                subprocess.run(['cc', f'-DDM_GAME_RENDER_COND={mode}', '-std=gnu11', '-fsanitize=address,undefined', '-pthread',
+                                '-I', str(ROOT / 'dm/third_party/vulkan-headers/include'), str(c),
+                                '-o', str(binary), '-lm'], check=True)
+                subprocess.run([str(binary)], check=True)
+                subprocess.run([str(binary), "hot"], check=True)
 
 
 if __name__ == '__main__':

@@ -22,6 +22,10 @@ typedef struct {
 int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn);
 // Maps path read-only and checks it as above
 int vka_shlib_open(vka_shlib *L, const char *path, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn);
+// For the live layer, report the file actually opened across a concurrent rename. Returns 1 on success,
+// 0 for a transient open/stat/map error, -1 for an invalid file. On 1 or -1, opened receives the file's identity.
+struct stat;
+int vka_shlib_open_file(vka_shlib *L, const char *path, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn, struct stat *opened);
 void vka_shlib_close(vka_shlib *L);
 // Entry e of L as a library of its own: one malloc'd image of L's header (translator answers, ABI) with e (rebased), its bindings, its module records and its blob bytes (c1
 // and every module), checked like a file. The run-time shader layer's shaders keep such a copy (vka_shader.c), so no shader points into a layer file that a newer one

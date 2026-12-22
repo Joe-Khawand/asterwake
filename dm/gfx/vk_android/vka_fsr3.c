@@ -209,7 +209,6 @@ static f3_res *res_make(uint32_t rw, uint32_t rh, uint32_t uw, uint32_t uh, VkFo
              tex_make(&r->luma_hist[i], VK_FORMAT_R8G8B8A8_UNORM, rw, rh, 1, 0) && tex_make(&r->up[i], VK_FORMAT_R16G16B16A16_SFLOAT, uw, uh, 1, 0);
     uint32_t hw = rw / 2, hh = rh / 2, m = hw > hh ? hw : hh, levels = 1;
     while ((1u << levels) <= m) levels++;   // floor(log2(max)) + 1
-    if (levels < F3_SPD_STORED_MIPS) levels = F3_SPD_STORED_MIPS;
     ok = ok && tex_make(&r->farthest, VK_FORMAT_R16_SFLOAT, rw, rh, 1, 0) && tex_make(&r->shading, VK_FORMAT_R8_UNORM, hw, hh, 1, 0) &&
          tex_make(&r->locks, VK_FORMAT_R8_UNORM, uw, uh, 1, 0) && tex_make(&r->spd, VK_FORMAT_R16G16_SFLOAT, hw, hh, levels, 0) &&
          tex_make(&r->farthest_mip1, VK_FORMAT_R16_SFLOAT, hw, hh, 1, 0) && tex_make(&r->dmv, VK_FORMAT_R16G16_SFLOAT, rw, rh, 1, 0) &&
@@ -243,7 +242,15 @@ static void pass(VkCommandBuffer cb, int p, const VkImageView *views, uint32_t g
     vk.vkCmdDispatch(cb, gx, gy, 1);
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
-    if (vka_gp_active) vka_gp_mark(cb, "fsr3-pass", 1000 + p);   // DM_VK_GPUPROF: each pass a step (site fsr3-pass:1000 + pass)
+    if (vka_gp_active) {
+        static const char *const label[P_N] = {
+            [P_PREP] = "FSR3-prepare", [P_LUMA] = "FSR3-luma", [P_SCP] = "FSR3-shading-pyramid", [P_SC] = "FSR3-shading",
+            [P_REACT] = "FSR3-reactivity", [P_INSTAB] = "FSR3-instability", [P_ACC] = "FSR3-accumulate",
+            [P_ACCS] = "FSR3-accumulate-sharpen", [P_RCAS] = "FSR3-RCAS"
+        };
+        vka_gp_builtin(cb, label[p], (uint64_t)gx * gy);
+        vka_gp_mark(cb, "fsr3-pass", 1000 + p);
+    }
     vka_compute_push_invalidate();
 }
 static uint32_t dc(uint32_t v, uint32_t t) { return (v + t - 1) / t; }
@@ -260,15 +267,23 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     const NVNcopyRegion *s = &c->sr, *d = &c->dr;
     if (!src || !dst || !depth || !motion || src == dst) { VRED_ONCE("FSR 3.1: the evaluation lacks %s", !depth ? "depth" : !motion ? "motion vectors" : "colour"); return 0; }
     uint32_t rw = (uint32_t)s->width, rh = (uint32_t)s->height, uw = (uint32_t)d->width, uh = (uint32_t)d->height;
+    uint32_t sl = 0, dl = 0, zl = 0, ml = 0;
+    if (!vka_img_lv(src, &sl) || !vka_img_lv(dst, &dl) || !vka_img_lv(depth, &zl) || !vka_img_lv(motion, &ml)) return 0;
+    uint32_t sw = vka_img_mip_dim(src->w, sl), sh = vka_img_mip_dim(src->h, sl);
+    uint32_t dw = vka_img_mip_dim(dst->w, dl), dh = vka_img_mip_dim(dst->h, dl);
+    uint32_t zw = vka_img_mip_dim(depth->w, zl), zh = vka_img_mip_dim(depth->h, zl);
+    uint32_t mw = vka_img_mip_dim(motion->w, ml), mh = vka_img_mip_dim(motion->h, ml);
     // The passes read the inputs from texel (0, 0) at the render size, through UVs over the render size: a larger input texture (a dynamic resolution) is not taken
-    if (s->xoffset || s->yoffset || rw != src->w || rh != src->h || depth->w != rw || depth->h != rh || motion->w != rw || motion->h != rh ||
+    if (s->xoffset || s->yoffset || rw != sw || rh != sh || zw != rw || zh != rh || mw != rw || mh != rh ||
         src->aspect != VK_IMAGE_ASPECT_COLOR_BIT || dst->aspect != VK_IMAGE_ASPECT_COLOR_BIT || !(depth->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) ||
-        src->samples != 1 || dst->samples != 1 || depth->samples != 1 || src->base || dst->base || d->xoffset < 0 || d->yoffset < 0 ||
-        uw < rw || uh < rh || (uint32_t)d->xoffset + uw > dst->w || (uint32_t)d->yoffset + uh > dst->h) {
+        src->samples != 1 || dst->samples != 1 || depth->samples != 1 || motion->samples != 1 || d->xoffset < 0 || d->yoffset < 0 ||
+        uw < rw || uh < rh || (uint32_t)d->xoffset + uw > dw || (uint32_t)d->yoffset + uh > dh) {
         VRED_ONCE("FSR 3.1: unsupported evaluation (colour %ux%u+%d,%d of %ux%u, depth %ux%u, motion %ux%u, output %ux%u+%d,%d of %ux%u)", rw, rh, s->xoffset, s->yoffset,
-                  src->w, src->h, depth->w, depth->h, motion->w, motion->h, uw, uh, d->xoffset, d->yoffset, dst->w, dst->h);
+                  sw, sh, zw, zh, mw, mh, uw, uh, d->xoffset, d->yoffset, dw, dh);
         return 0;
     }
+    // The half-size SPD image needs six distinct mip views. Use the existing spatial path if they cannot fit.
+    if (rw < 2 || rh < 2 || (rw < (1u << F3_SPD_STORED_MIPS) && rh < (1u << F3_SPD_STORED_MIPS))) return 0;
     if (!f3_ready()) return 0;
     // The output: dst itself when the whole of it is written and it can be a storage image, else an image of its format copied into the rectangle. An sRGB output (enc:
     // stored as its UNORM twin, and a storage image cannot encode) takes FSR's linear result from an RGBA16F image through the stand-in's encoding copy (vka_dlss_scale)
@@ -285,13 +300,13 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
         if (fw >= (int)rw && fh >= (int)rh && (uint32_t)fw <= ow && (uint32_t)fh <= oh && (enc || (fp.optimalTilingFeatures & blit) == blit)) { uw = (uint32_t)fw; uh = (uint32_t)fh; }
     }
     const int scaled = uw != ow || uh != oh;
-    int direct = !enc && !scaled && (dst->usage & VK_IMAGE_USAGE_STORAGE_BIT) && (dst->usage & VK_IMAGE_USAGE_SAMPLED_BIT) && !d->xoffset && !d->yoffset && uw == dst->w && uh == dst->h;
+    int direct = !enc && !scaled && (dst->usage & VK_IMAGE_USAGE_STORAGE_BIT) && (dst->usage & VK_IMAGE_USAGE_SAMPLED_BIT) && !d->xoffset && !d->yoffset && uw == dw && uh == dh;
     if (!(dst->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return 0;
     // The colour through the texture's own view format: an sRGB input arrives linear, as on the console (its raw UNORM values read as linear were too bright)
-    VkImageView vcol = vka_view(src, sfmt ? sfmt : src->f.view ? src->f.view : src->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1, NULL);
-    VkImageView vdep = vka_view(depth, depth->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1, NULL);
-    VkImageView vmv = vka_view(motion, motion->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1, NULL);
-    VkImageView vout = direct ? vka_view(dst, dst->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1, NULL) : VK_NULL_HANDLE;
+    VkImageView vcol = vka_view(src, sfmt ? sfmt : src->f.view ? src->f.view : src->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, sl, 1, 0, 1, NULL);
+    VkImageView vdep = vka_view(depth, depth->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT, zl, 1, 0, 1, NULL);
+    VkImageView vmv = vka_view(motion, motion->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, ml, 1, 0, 1, NULL);
+    VkImageView vout = direct ? vka_view(dst, dst->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, dl, 1, 0, 1, NULL) : VK_NULL_HANDLE;
     if (!vcol || !vdep || !vmv || (direct && !vout)) { VRED_ONCE("FSR 3.1: input views (%p %p %p %p)", (void *)vcol, (void *)vdep, (void *)vmv, (void *)vout); return 0; }
 
     // Images by sizes; the old set goes once the GPU is past it
@@ -299,7 +314,7 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     if (!R || R->rw != rw || R->rh != rh || R->uw != uw || R->uh != uh || (!direct && (!R->out.img || R->out_fmt != out_fmt))) {
         f3_res *n = res_make(rw, rh, uw, uh, out_fmt, !direct);
         if (!n) return 0;
-        if (R) vka_after(vka_fence_last(), res_free, R);
+        if (R) vka_after(vka_fence_use(), res_free, R);
         F.res = R = n; F.first = 1; F.parity = 0;
     }
     if (!direct) vout = R->out.view;
@@ -392,7 +407,7 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     vka_barrier(cb);
     if (!vka_dlss_scale_alpha(cb, direct ? vout : R->out.view, 0, 0, (int)uw, (int)uh, uw, uh,
                               vcol, k.jitter[0], k.jitter[1], (int)rw, (int)rh, rw, rh,
-                              dst, 0, d->xoffset, d->yoffset, (int)ow, (int)oh, enc)) { F.parity = q; return 0; }
+                              dst, dl, d->xoffset, d->yoffset, (int)ow, (int)oh, enc)) { F.parity = q; return 0; }
     vka_barrier(cb);
     F.parity = q;
     static int noted; if (!noted++) VLOGQ(present, "DLSS replaced by FSR 3.1: %ux%u -> %ux%u%s, sharpening %s", rw, rh, uw, uh, enc ? " (then sRGB-encoded into the output)" : scaled ? " (then a linear blit to the output)" : "", sharpen ? "on" : "off");

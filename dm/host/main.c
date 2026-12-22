@@ -115,6 +115,10 @@ static void host_preload(int argc, char **argv) {
     { void dm_term_install(void); dm_term_install(); }   // SIGTERM graceful exit (hle_lifecycle.c)
     { void crash_set_dump_hook(void (*)(void)); void svc_thread_dump(void); crash_set_dump_hook(svc_thread_dump); }   // Dump guest thread state on a crash
 #ifdef DM_GENERIC_HOST
+    const char *conditional = getenv("DM_VK_RENDER_COND");
+    generic_render_configure(conditional);
+    if (dm_generic_render_cond) LOG("generic host: conditional rendering enabled (DM_VK_RENDER_COND=%d, %s)",
+                                    dm_generic_render_cond, conditional ? "override" : "build default");
     if (!dm_generic.nmodules || argc != 2) die("the shared host needs the selected pack's validated runtime profile");
     const char *names[DM_GENERIC_MAX_MODULES];
 #else

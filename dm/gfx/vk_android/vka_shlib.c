@@ -74,15 +74,20 @@ int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *cha
 }
 
 int vka_shlib_open(vka_shlib *L, const char *path, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn) {
+    return vka_shlib_open_file(L, path, chain, vk_chain, game, abi, err, errn, NULL) == 1;
+}
+int vka_shlib_open_file(vka_shlib *L, const char *path, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn, struct stat *opened) {
     memset(L, 0, sizeof *L);
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return fail(err, errn, "cannot open %s", path);
     struct stat st;
-    if (fstat(fd, &st) || st.st_size < (off_t)sizeof(dmsh_vk_header)) { close(fd); return fail(err, errn, "%s: no header", path); }
+    if (fstat(fd, &st)) { close(fd); return fail(err, errn, "cannot stat %s", path); }
+    if (opened) *opened = st;
+    if (st.st_size < (off_t)sizeof(dmsh_vk_header)) { close(fd); fail(err, errn, "%s: no header", path); return -1; }
     void *p = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_SHARED, fd, 0);
     close(fd);
     if (p == MAP_FAILED) return fail(err, errn, "%s: mmap failed", path);
-    if (!vka_shlib_check(L, p, (size_t)st.st_size, chain, vk_chain, game, abi, err, errn)) { munmap(p, (size_t)st.st_size); return 0; }
+    if (!vka_shlib_check(L, p, (size_t)st.st_size, chain, vk_chain, game, abi, err, errn)) { munmap(p, (size_t)st.st_size); return -1; }
     L->mapped = 1;
     L->hash = calloc(L->h->entry_count, sizeof *L->hash);
     return 1;
