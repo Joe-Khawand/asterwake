@@ -86,6 +86,7 @@ int vka_env_str(const char *key, char *out, size_t n);   // a string switch as l
 // need more. Qualcomm's compiler (driver v863.1, Adreno 740) overflowed a prewarm thread's 1 MiB stack in notllvm-qgl.so while making Pokémon Pokopia's compute pipelines
 // (SIGSEGV on the guard page under the stack, 2026-11-18). The pages are only used as far as the stack grows. A stack the system refuses: the default one, as before
 enum { VKA_COMPILER_STACK = 8 << 20 };
+enum { VKA_NSLOT = 32 };   // submissions recorded ahead of the GPU: with 8, a frame of 23 submissions had the recorder wait for the GPU, then the GPU for the recorder
 static inline int vka_compiler_thread(pthread_t *th, void *(*fn)(void *), void *arg) {
     pthread_attr_t a; int r = -1;
     if (!pthread_attr_init(&a)) {
