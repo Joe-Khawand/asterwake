@@ -1534,14 +1534,15 @@ public final class MainActivity extends Activity {
         refresh();
     };
 
-    /** The tile of a game that is not listed yet, made from the job (its name, its picture from the .nup when it has one) */
+    /** The tile of a game that is not listed yet, made from the job (its name and the picture its card will show) */
     private View prepTile() {
         TextView st = Ui.status(this, "", R.color.bn_text_2);
         st.setTag(ST_HIDDEN);
         FrameLayout c = artTile(Ondevice.jobName(), st, new LinearLayout(this), v -> Ondevice.sheet(this));
         TextView tile = (TextView) c.getChildAt(0);
-        File dump = Ondevice.jobDump();
-        if (dump != null) GameMeta.load(dump, m -> { if (m.icon != null) Ui.tileIcon(tile, m.icon); });
+        Game g = Ondevice.jobGame();
+        if (g != null && !Covers.show(tile, g))
+            GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), g.titleId, null, m -> { if (m.icon != null) Ui.tileIcon(tile, m.icon); });
         return c;
     }
 

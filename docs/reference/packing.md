@@ -162,6 +162,13 @@
 - **Coverage:** of 18 Switch 2 titles tried on 2026-12-22 the picture source had 4 and the name source none; of 12 Switch titles both had all.
 - **Found on:** `dm/tools/tests/test_android_netlookup.py`, against a server on the same computer. Not run on a device yet.
 
+### A game shows a letter instead of its picture while it is prepared
+
+- **Symptom:** the Prepare sheet shows the first letter of the game's name, though the same game had a picture on Home before.
+- **Cause:** the sheet, and Home's tile for a game not listed yet, read the picture in the game's own files alone. The player's cover and the picture saved from the internet were never looked at.
+- **Fix:** both use the game card's order: the player's cover, the game's own icon, the saved picture, then the internet. A game with none of these still shows its letter.
+- **Found on:** Ocarina of Time (`0400486024DEC000`) on the AYN Thor, whose `.nup` holds a name and no icon. Covered by a source check in `dm/tools/tests/test_android_netlookup.py`. Not run on a device yet.
+
 ### A NUP reports two base packages before Play
 
 - **Symptom:** Import stops at `has 2 base packages` before the launcher can offer an edition.

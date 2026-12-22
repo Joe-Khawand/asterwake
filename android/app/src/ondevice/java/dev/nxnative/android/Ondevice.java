@@ -673,8 +673,10 @@ final class Ondevice {
     /** The job's game name */
     static String jobName() { return panel != null && panel.job != null ? panel.job.name() : ""; }
 
-    /** The job's dump folder or .nup (a tile of a game not listed yet loads its picture from it), or null */
-    static File jobDump() { return panel != null && panel.job != null ? panel.job.dump() : null; }
+    /** The job's game as its card lists it (a tile of a game not listed yet loads its picture through it), or null */
+    static Game jobGame() { return panel != null && panel.job != null ? game(panel.job) : null; }
+
+    private static Game game(Job job) { return new Game(job.titleId(), job.name(), job.dump().getPath(), job.pack().getPath()); }
 
     private static android.app.AlertDialog sheetDialog;
 
@@ -1039,11 +1041,13 @@ final class Ondevice {
             if (!was || !key.equals(placedFor)) {
                 placedFor = key;
                 a.refresh();   // this also hides the "no games yet" card while this one shows
-                Ui.tileIcon(tile, null);   // like the game card: the icon from the .nup if it has one, and its version and publisher before the state
+                Ui.tileIcon(tile, null);   // the picture the game's card shows (the player's cover, its own, else the kept or online one), and its version and publisher before the state
                 metaLine = null;
-                GameMeta.load(job.dump(), m -> {
+                Game g = game(job);
+                boolean ownCover = Covers.show(tile, g);
+                GameMeta.loadControl(job.dump(), Edition.control(a, g), ownCover ? null : g.titleId, null, m -> {
                     if (!key.equals(placedFor)) return;
-                    if (m.icon != null) Ui.tileIcon(tile, m.icon);
+                    if (m.icon != null && !ownCover) Ui.tileIcon(tile, m.icon);
                     metaLine = m.line();
                     if (metaLine != null) show();
                 });
