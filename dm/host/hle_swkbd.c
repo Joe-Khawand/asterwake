@@ -15,7 +15,7 @@
 #include "front.h"
 
 enum { ARG_HEADER = 0x24, ARG_SUB = 0xa6, ARG_GUIDE = 0x1a8, ARG_MAXLEN = 0x3ac, ARG_MINLEN = 0x3b0, ARG_UTF8 = 0x3bd,
-       ARG_INIT_OFF = 0x3c0, ARG_INIT_LEN = 0x3c4, ARG_WORKBUF = 0x4d0,
+       ARG_INIT_OFF = 0x3c0, ARG_INIT_LEN = 0x3c4, ARG_WORKBUF_SDK3 = 0x400, ARG_WORKBUF = 0x4d0, ARG_WORKBUF_SDK18 = 0x518,
        HEADER_N = 65, SUB_N = 129, GUIDE_N = 257 };
 #define SWKBD_RESULT_CANCELED 0x29Fu   // swkbd module 159 / description 1: the constant the SDK returns when CloseResult != 0
 
@@ -68,7 +68,10 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_SUB), SUB_N, sub, sizeof sub);
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_GUIDE), GUIDE_N, guide, sizeof guide);
     int32_t maxlen, minlen, ilen, ioff; memcpy(&maxlen, arg + ARG_MAXLEN, 4); memcpy(&minlen, arg + ARG_MINLEN, 4); memcpy(&ilen, arg + ARG_INIT_LEN, 4); memcpy(&ioff, arg + ARG_INIT_OFF, 4);
-    const uint8_t *work; memcpy(&work, arg + ARG_WORKBUF, 8);
+    // Where the config keeps the initial text's buffer moved twice: +0x400 in SDK 3 to 5 (Cuphead), +0x4d0 after, +0x518 from SDK 18 (the config grew). Read at the wrong place it is
+    // a zeroed field, and the box opened empty: a rename that starts from the current name lost it. When between 12 and 18 it moved is not known
+    int sdk = dm_sdk_major();
+    const uint8_t *work; memcpy(&work, arg + (sdk >= 18 ? ARG_WORKBUF_SDK18 : sdk >= 3 && sdk <= 5 ? ARG_WORKBUF_SDK3 : ARG_WORKBUF), 8);
     if (ilen > 0 && work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)ilen, init, sizeof init);
 
     const char *script = getenv("DM_KBD");
@@ -119,7 +122,8 @@ _Static_assert(offsetof(ikb_str_arg, length) == 0x3ec && offsetof(ikb_str_arg, c
 typedef void (*ikb_cb1)(const ikb_str_arg *);
 // state: what Calc returns (nn::swkbd::State as Monster Hunter Rise reads it at main+0x6fb3e6c: it finishes an entered name only when Calc returns 1 after a non-zero value):
 // 0 until initialization has finished, 1 ready / hidden, 3 shown. The hook used to return nothing, leaving w0 as whatever the host last held
-static struct { const void *kb; ikb_cb0 cancel, fin_init, released, finished; ikb_cb1 enter, changed; int pending, fin_init_due, released_due, finished_due, max_len, state; } g_ikb[4];   // finished: called on the Calc after Disappear (the keyboard has closed)
+static struct { const void *kb; ikb_cb0 cancel, fin_init, released, finished; ikb_cb1 enter, changed; int pending, fin_init_due, released_due, finished_due, echo_due, max_len, state; } g_ikb[4];   // finished: called on the Calc after Disappear (the keyboard has closed)
+static ikb_str_arg g_ikb_text[4];   // each keyboard's text as SetInputText last set it: what Appear is answered with and the box starts from
 static pthread_mutex_t g_ikb_mu = PTHREAD_MUTEX_INITIALIZER;
 static int ikb_slot(const void *kb) {   // the caller holds the lock
     for (int i = 0; i < 4; i++) if (g_ikb[i].kb == kb) return i;
@@ -127,7 +131,7 @@ static int ikb_slot(const void *kb) {   // the caller holds the lock
     return -1;
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard10InitializeEPv", "inline keyboard: no applet started (the host has no applet proxy), reports success", unsigned, h_ikb_Init, void *kb, void *work) {
-    (void)work; pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb[i].fin_init_due = 1; pthread_mutex_unlock(&g_ikb_mu);
+    (void)work; pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].fin_init_due = 1; memset(&g_ikb_text[i], 0, sizeof g_ikb_text[i]); } pthread_mutex_unlock(&g_ikb_mu);
     if (i < 0 || LOG_ON(hle)) LOG("swkbd: inline keyboard Initialize %p (the host starts no applet; Appear asks for the text the way ShowKeyboard does)%s", kb, i < 0 ? "[RED] registration table full" : "");
     return 1;
 }
@@ -152,15 +156,18 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard27SetFinishedKeyboardCallbackEPFvvE", "in
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard6AppearERKNS0_9AppearArgE", "inline keyboard appears: the next Calc asks for the text (DM_KBD or the front end's input box)", void, h_ikb_Appear, void *kb, const void *arg) {
     int32_t max = 0; if (arg) memcpy(&max, (const uint8_t *)arg + 0x20, 4);
-    pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = 1; g_ikb[i].state = 3; g_ikb[i].max_len = max > 0 && max <= 500 ? max : 0; } pthread_mutex_unlock(&g_ikb_mu);
+    pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = 1; g_ikb[i].echo_due = 1; g_ikb[i].state = 3; g_ikb[i].max_len = max > 0 && max <= 500 ? max : 0; } pthread_mutex_unlock(&g_ikb_mu);
     LOGQ(hle, "swkbd: inline keyboard Appear %p (at most %d characters) → text asked for on the next tick", kb, max);
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard9DisappearEv", "inline keyboard hidden: the finished callback follows on the next Calc", void, h_ikb_Disappear, void *kb) {
-    pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = 0; g_ikb[i].finished_due = 1; if (g_ikb[i].state) g_ikb[i].state = 1; } pthread_mutex_unlock(&g_ikb_mu);
+    pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = 0; g_ikb[i].echo_due = 0; g_ikb[i].finished_due = 1; if (g_ikb[i].state) g_ikb[i].state = 1; } pthread_mutex_unlock(&g_ikb_mu);
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame update: a pending Appear gets the text and the game's callbacks; returns the keyboard state", int, h_ikb_Calc, void *kb) {
     ikb_cb0 fn = NULL, init = NULL, rel = NULL, fin = NULL; ikb_cb1 enter = NULL, changed = NULL; int ask = 0, max = 0;
+    ikb_cb1 echo = NULL; ikb_str_arg start; memset(&start, 0, sizeof start);
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb);
+    if (i >= 0) start = g_ikb_text[i];
+    if (i >= 0 && g_ikb[i].echo_due) { g_ikb[i].echo_due = 0; echo = g_ikb[i].changed; }
     if (i >= 0 && g_ikb[i].fin_init_due) { if (!g_ikb[i].state) g_ikb[i].state = 1; if (g_ikb[i].fin_init) { g_ikb[i].fin_init_due = 0; init = g_ikb[i].fin_init; } }
     if (i >= 0 && g_ikb[i].released_due && g_ikb[i].released) { g_ikb[i].released_due = 0; rel = g_ikb[i].released; }
     if (i >= 0 && g_ikb[i].finished_due) { g_ikb[i].finished_due = 0; fin = g_ikb[i].finished; }
@@ -169,12 +176,17 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame upda
     if (init) init();   // guest code, called on the guest thread that called Calc (as on hardware)
     if (rel) rel();
     if (fin) fin();
+    // The keyboard answers Appear with a changed-string callback holding the text it starts from, before anything is typed. GRID Autosport (SDK 8) drops the first callback after it opens
+    // the keyboard as that answer (main+0x23c930); without it the typed name was the one dropped and the name box stayed empty
+    if (echo) echo(&start);
     if (!ask) return i >= 0 ? g_ikb[i].state : 0;
     char text[502 * 3 + 1]; int r = 0;
+    static char init_text[502 * 3 + 1];   // off the guest stack, as the answer below
+    swkbd_u16_to_u8(start.str, 502, init_text, sizeof init_text);
     if (enter) {   // as swkbd_show: DM_KBD answers without a box; the guest clock stands still while the box is up
         const char *script = getenv("DM_KBD");
         if (script) { snprintf(text, sizeof text, "%s", script); r = 1; }
-        else { guest_clock_freeze_for(2, 1); r = front_text_input("", "", "", "", max, text, sizeof text); guest_clock_freeze_for(2, 0); }
+        else { guest_clock_freeze_for(2, 1); r = front_text_input("", "", "", init_text, max, text, sizeof text); guest_clock_freeze_for(2, 0); }
     }
     LOGQ(hle, "swkbd: inline keyboard %p → %s%s%s", kb, r > 0 ? "OK '" : enter ? "cancel" : "no enter callback, cancel", r > 0 ? text : "", r > 0 ? "'" : "");
     pthread_mutex_lock(&g_ikb_mu); if (g_ikb[i].kb == kb) g_ikb[i].state = 1; pthread_mutex_unlock(&g_ikb_mu);   // the keyboard closes once the text is decided or cancelled
@@ -209,7 +221,12 @@ IKB_IGNORE("_ZN2nn5swkbd14InlineKeyboard15SetTouchEnabledEb", h_ikb_SetTouch, un
 IKB_IGNORE("_ZN2nn5swkbd14InlineKeyboard26SetHardwareKeyboardEnabledEb", h_ikb_SetHwKbd, unsigned on)
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard26IsUsedTouchPointByKeyboardEii", "inline keyboard touch hit test: the keyboard is never shown", unsigned, h_ikb_TouchHit, void *kb, int x, int y) { (void)kb; (void)x; (void)y; return 0; }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard12GetMaxHeightEv", "inline keyboard height on screen: 400 of the 720 lines (the keyboard is never shown)", int, h_ikb_MaxH, void *kb) { (void)kb; return 400; }
-HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard12SetInputTextERKNS0_9InputTextE", "inline keyboard: set text (the host does not show it, ignored)", void, h_ikb_SetText, void *kb, const void *t) { (void)kb; (void)t; }
+HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard12SetInputTextERKNS0_9InputTextE", "inline keyboard: the text it starts from", void, h_ikb_SetText, void *kb, const void *t) {   // InputText: UTF-16, at most 500 units and a 0
+    ikb_str_arg a; memset(&a, 0, sizeof a);
+    if (t) while (a.length < 500 && ((const uint16_t *)t)[a.length]) { a.str[a.length] = ((const uint16_t *)t)[a.length]; a.length++; }
+    a.cursor = a.length;
+    pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb_text[i] = a; pthread_mutex_unlock(&g_ikb_mu);
+}
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard12SetCursorPosEi", "inline keyboard: set cursor (the host does not show it, ignored)", void, h_ikb_SetCursor, void *kb, int pos) { (void)kb; (void)pos; }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard8GetImageEPvm", "inline keyboard image: none (returns false)", unsigned, h_ikb_GetImage, void *kb, void *buf, size_t n) { (void)kb; (void)buf; (void)n; return 0; }
 // The keyboard draws into a 1280 × 720 picture on hardware; Monster Hunter Rise makes three textures of this size for it (a 0 × 0 answer made its texture creation return null, then a null read at main+0x7713044)

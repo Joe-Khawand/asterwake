@@ -628,6 +628,24 @@ int main(void) {
     { int index = 0; int64_t most = 0, size = 0, journal = 0;
       CHECK(h_fs_CacheMax(&index, &most) == RES_OK && h_fs_CacheSize(&size, &journal, 0) == RES_OK && index > 0 && most >= size + journal, "the cache storage limits hold the size a storage reports"); }
 
+    printf("⑬ sizes, this game's save by ID, cache storages, the SD card\n");
+    { int64_t size = 0, journal = 0, ds = 0, dj = 0; char tmp[1100], one[1200]; uint8_t uid[16] = {1};
+      h_fs_SaveSize(&size, &journal, uid); CHECK(size - journal >= 128 << 20, "data less journal leaves room");
+      h_fs_ExtendSave(uid, 64 << 20, 32 << 20); h_fs_SaveSize(&size, &journal, uid); h_fs_DeviceSaveSize(&ds, &dj);
+      CHECK(size == 64 << 20 && journal == 32 << 20 && ds == 256 << 20 && dj == 16 << 20, "an extension reads back, for its own save only");
+      g_nmnt = 0;
+      CHECK(h_fs_SaveExisting(0, uid) && h_fs_SaveExisting(DM_GAME_PROGRAM_ID, uid) && !h_fs_SaveExisting(DM_GAME_PROGRAM_ID ^ 1, uid), "ID 0 is this game");
+      CHECK(h_fs_MountSaveRO("other", DM_GAME_PROGRAM_ID ^ 1, uid) == RES_TARGET_NOT_FOUND && h_fs_MountSaveRO("mine", 0, uid) == RES_OK && read_fs("mine:/a", got, sizeof got), "a read-only mount finds this game's save, no other's");
+      CHECK(h_fs_CreateDirectory("mine:/folder") == RES_OK && h_fs_DeleteFile("mine:/folder") == RES_PATH_NOT_FOUND, "DeleteFile on a folder: path not found");
+      snprintf(tmp, sizeof tmp, "%s/tempst", root); setenv("DM_TEMP", tmp, 1);
+      snprintf(one, sizeof one, "%s_cache1", tmp);
+      CHECK(h_fs_MountCache("cache", 0) == RES_OK && h_fs_CreateFile("cache:/zero", 0) == RES_OK, "cache storage 0");
+      h_fs_Unmount("cache"); CHECK(!h_fs_IsMounted("cache"), "Unmount releases a cache storage's name");
+      CHECK(h_fs_MountCache("cache", 1) == RES_OK && h_fs_CreateFile("cache:/one", 0) == RES_OK, "cache storage 1 under the same name");
+      strlcat(one, "/one", sizeof one); CHECK(!access(one, F_OK), "is its own folder");
+      int n = g_nmnt; for (int i = 0; i < 8; i++) { h_fs_Unmount("cache"); h_fs_MountCache("cache", i & 1); } CHECK(g_nmnt == n, "mounting them in turn does not grow the table");
+      CHECK(h_fs_MountSd("sd") == RES_OK && h_fs_CreateFile("sd:/f", 0) == RES_OK, "the SD card is a writable folder"); unsetenv("DM_TEMP"); }
+
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
     printf("== %d checks, %d failed ==\n", checks, fails);
     return fails != 0;

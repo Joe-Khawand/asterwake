@@ -505,3 +505,5 @@ HLE_FORCE("_ZN2nn5codec49GetHardwareOpusDecoderExecutingDecodeRequestCountEPKNS0
 HLE_FORCE("_ZN2nn5codec49GetHardwareOpusDecoderCompletedDecodeRequestCountEPKNS0_23HardwareOpusDecoderTypeE", "hwopus service; decoded frames not yet dequeued", int, h_codec_HwOpusCompleted, const void *gd) {
     return opus_count(gd, 2);
 }
+
+HLE_FORCE("_ZN2nn5codec36GetHardwareOpusDecoderProcessingTimeEPKNS0_23HardwareOpusDecoderTypeE", "hwopus service; time the hardware spent on the last packet: none", int64_t, h_codec_HwOpusTime, const void *hw) { (void)hw; return 0; }

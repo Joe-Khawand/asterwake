@@ -56,7 +56,7 @@ typedef struct {
     int ro;
     dev_t archive_dev;
     ino_t archive_ino;               // the launcher's file behind an fd: archive, for other names of the same RomFS
-    int aoc;                         // add-on content: Unmount releases the name (mount_aoc)
+    int aoc;                         // add-on content or cache storage: Unmount releases the name (mount_releasable)
     int released;                    // an add-on content entry after its Unmount: kept for open handles and a later mount of its image, matched by no name (mnt_is)
     int txn_root;                    // canonical mount entry for this backing transaction, or -1
     int save;                        // mounted as save data (a transaction, or its read-only fallback): Unmount frees its name (h_fs_Unmount)
@@ -379,7 +379,8 @@ static Result mount(const char *name, const char *dir, int ro) { return mount_ex
 // AocVersionCheker mounts each add-on as "AVCtitle", reads its AocVersion/AocVersion_<label>.json and unmounts it. The host's table keeps its entries, as an open
 // image file names its entry by index (IMG_HANDLE): Unmount marks an add-on's entry released (aoc_release; it keeps its name for the log, and no name lookup matches it, mnt_is), and a later mount of the same image takes that entry back,
 // so cycling through the add-ons does not grow the table. A name still in use keeps its target, as mount_ex does for every mount.
-static Result mount_aoc(const char *name, const char *dir) {
+// Cache storage is released the same way: a game with several storages mounts them in turn under one name, and a kept name went on naming the first one's folder
+static Result mount_releasable(const char *name, const char *dir, int ro) {
     {
         PATH_LOCK(); pthread_mutex_lock(&g_lock);
         int back = -1;
@@ -390,12 +391,12 @@ static Result mount_aoc(const char *name, const char *dir) {
         if (back >= 0) {
             strlcpy(g_mnt[back].name, name, sizeof g_mnt[0].name); g_mnt[back].released = 0;
             pthread_mutex_unlock(&g_lock);
-            LOGQ(fs, "fs mount %s: → %s (read-only, the entry it had before its unmount)", name, dir);
+            LOGQ(fs, "fs mount %s: → %s (the entry it had before its unmount)", name, dir);
             return RES_OK;
         }
         pthread_mutex_unlock(&g_lock);
     }
-    Result r = mount_ex(name, dir, 1, 0, 1);   // mount_ex logs it (soft: files that no longer open answer "target not found")
+    Result r = mount_ex(name, dir, ro, 0, ro);   // mount_ex logs it (soft: files that no longer open answer "target not found")
     if (r == RES_OK) {
         PATH_LOCK(); pthread_mutex_lock(&g_lock);
         for (int i = g_nmnt - 1; i >= 0; i--) if (mnt_named(&g_mnt[i], name)) { g_mnt[i].aoc = 1; break; }
@@ -410,7 +411,7 @@ static int aoc_release(const char *name) {
         if (g_mnt[i].aoc && mnt_named(&g_mnt[i], name)) {
             g_mnt[i].released = 1;
             pthread_mutex_unlock(&g_lock);
-            LOGQ(fs, "fs unmount %s: add-on content released (%s)", name, g_mnt[i].dir);
+            LOGQ(fs, "fs unmount %s: released (%s)", name, g_mnt[i].dir);
             return 1;
         }
     pthread_mutex_unlock(&g_lock);
@@ -716,7 +717,7 @@ HLE_FORCE("_ZN2nn2fs17MountAddOnContentEPKciPvm", "fsp-srv; add-on content → D
         LOGQ(fs, "fs mount add-on content %s: index %d does not exist (DM_AOC_DIR=%s)", name, index, getenv("DM_AOC_DIR") ? getenv("DM_AOC_DIR") : "unset");
         return RES_TARGET_NOT_FOUND;
     }
-    return mount_aoc(name, dir);   // mount_ex logs it; files that no longer open answer "target not found" (soft), never a FATAL
+    return mount_releasable(name, dir, 1);   // mount_ex logs it; files that no longer open answer "target not found" (soft), never a FATAL
 }
 // System data archives are firmware content, which the host does not have. The two Mii model archives are the host's stand-in, one directory of files in their shared layout with
 // every part blank (hle_mii.c dm_mii_standin), written into <DM_TEMP>_sysdata/mii and mounted read-only: the Switch's MiiModel, 0100000000000802 (Mario Kart 8 Deluxe mounts it as
@@ -774,6 +775,13 @@ HLE_FORCE("_ZN2nn2fs26GetUtf16EntryNameLengthMaxEPbPmPKc", "fsp-srv; host mounts
 HLE_FORCE("_ZN2nn2fs21MountTemporaryStorageEPKc", "fsp-srv; temporary storage → host directory", Result, h_fs_MountTemp, const char *name) {
     char b[1024]; return mount(name, envdir("DM_TEMP", "run/platform/temp", b, sizeof b), 0);
 }
+// The SD card: a folder beside temporary storage. Retail games import it from shared engine code; the SDK's own version reads the fsp-srv object the host never made
+HLE_FORCE("_ZN2nn2fs11MountSdCardEPKc", "fsp-srv; SD card → host directory", Result, h_fs_MountSd, const char *name) {
+    char t[1024], b[1100]; snprintf(b, sizeof b, "%s_sdcard", envdir("DM_TEMP", "run/platform/temp", t, sizeof t));
+    return mount_releasable(name, b, 0);
+}
+HLE_FORCE("_ZN2nn2fs19MountSdCardForDebugEPKc", "fsp-srv; SD card → host directory", Result, h_fs_MountSdDebug, const char *name) { return h_fs_MountSd(name); }
+HLE_FORCE("_ZN2nn2fs16IsSdCardInsertedEv", "fsp-srv; the SD card is a host directory, always there", int, h_fs_SdInserted, void) { return 1; }   // bool in w0
 // Cache storage (Tears of the Kingdom; its first list call opened fsp-srv and aborted in sm::Initialize): storage <index> is the host folder <temporary storage>_cache<index>,
 // created when it is created or mounted. The list reports none (a fresh console), so the game creates its storage at every boot; creating an existing one succeeds
 static const char *cache_dir(int index, char *b, size_t n) { char t[1024]; snprintf(b, n, "%s_cache%d", envdir("DM_TEMP", "run/platform/temp", t, sizeof t), index); return b; }
@@ -785,15 +793,30 @@ HLE_FORCE("_ZN2nn2fs18CreateCacheStorageEill", "fsp-srv; cache storage → host 
     char b[1100]; cache_dir(index, b, sizeof b); LOGQ(fs, "fs create cache storage %d (%lld bytes, journal %lld) → %s", index, (long long)size, (long long)journal, b); mkdir(b, 0755); return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKci", "fsp-srv; cache storage → host directory", Result, h_fs_MountCache, const char *name, int index) {
-    char b[1100]; cache_dir(index, b, sizeof b); mkdir(b, 0755); return mount(name, b, 0);
+    char b[1100]; cache_dir(index, b, sizeof b); mkdir(b, 0755); return mount_releasable(name, b, 0);
 }
 HLE_FORCE("_ZN2nn2fs18DeleteCacheStorageEi", "fsp-srv; cache storage → deletes the host directory", Result, h_fs_DeleteCache, int index) {
     char b[1100]; rm_tree(cache_dir(index, b, sizeof b)); return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKc", "fsp-srv; cache storage 0 → host directory (SDK 11 one-argument form, Monster Hunter Rise)", Result, h_fs_MountCache0, const char *name) { return h_fs_MountCache(name, 0); }
-// Save data size (Monster Hunter Rise, SDK 11): the save directory has no size of its own, so it reports 256 MB of data and journal, more than a game asks for; extending succeeds without doing anything
-HLE_FORCE("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", "fsp-srv; save data size: 256 MB data + 256 MB journal", Result, h_fs_SaveSize, int64_t *size, int64_t *journal, const void *uid) {
-    (void)uid; if (size) *size = 256 << 20; if (journal) *journal = 256 << 20; return RES_OK;
+// Save data size (Monster Hunter Rise, SDK 11): the save directory has no size of its own, so it reports 256 MB of data, more than a game asks for, and a 16 MB journal: a
+// journal is the smaller of the two on a console, and with both equal a game that takes data - journal as its free room found none. An extension is remembered for the run, as a game may
+// read the sizes back to see that it worked. ponytail: not kept across runs, where the game finds the defaults and extends again
+#define SAVE_DATA_SIZE ((int64_t)256 << 20)
+#define SAVE_JOURNAL_SIZE ((int64_t)16 << 20)
+typedef struct { _Atomic int64_t size, journal; } save_sizes;
+static save_sizes g_user_save = {SAVE_DATA_SIZE, SAVE_JOURNAL_SIZE}, g_device_save = {SAVE_DATA_SIZE, SAVE_JOURNAL_SIZE};
+static Result save_sizes_get(save_sizes *s, int64_t *size, int64_t *journal) {
+    if (size) *size = atomic_load(&s->size);
+    if (journal) *journal = atomic_load(&s->journal);
+    return RES_OK;
+}
+static Result save_sizes_set(save_sizes *s, int64_t size, int64_t journal) {
+    LOGQ(save, "fs extend save data to %lld bytes (journal %lld)", (long long)size, (long long)journal);
+    atomic_store(&s->size, size); atomic_store(&s->journal, journal); return RES_OK;
+}
+HLE_FORCE("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", "fsp-srv; save data size: 256 MB data + 16 MB journal, or what the game extended it to", Result, h_fs_SaveSize, int64_t *size, int64_t *journal, const void *uid) {
+    (void)uid; return save_sizes_get(&g_user_save, size, journal);
 }
 // The largest save data the game may extend to (Octopath Traveler 0, SDK 19: Unreal's save system asks before its first save, about 13 minutes in; the SDK's version read the fsp-srv
 // object the host never made, SIGSEGV at GetSaveDataSizeMax+0xbc), the size of a cache storage and the free space of a mount: the same 256 MB the save data size reports, more than a game asks for
@@ -813,7 +836,7 @@ HLE_FORCE("_ZN2nn2fs16GetFreeSpaceSizeEPlPKc", "fsp-srv; free space of a mount: 
     (void)path; if (out) *out = 256 << 20; return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs14ExtendSaveDataERKNS_7account3UidEll", "fsp-srv; extend save data: the host directory has no size limit", Result, h_fs_ExtendSave, const void *uid, int64_t size, int64_t journal) {
-    (void)uid; LOGQ(save, "fs extend save data to %lld bytes (journal %lld): nothing to do", (long long)size, (long long)journal); return RES_OK;
+    (void)uid; return save_sizes_set(&g_user_save, size, journal);
 }
 // Each user's save directory (hle_account.c dm_account_save_dir): the first user's (the fixed Uid every earlier run had) is DM_SAVE, so its save stays where it was; another
 // user's is DM_SAVE_user_<uid>, made by EnsureSaveData. 1 when it is DM_SAVE. The weak forms are the single user's, for programs that link this file without hle_account.c
@@ -837,12 +860,18 @@ HLE_FORCE("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", "fsp-srv; the user's s
 }
 // Another application's save data (Tears of the Kingdom asks by application ID and would mount it read-only): the host keeps only this game's own saves, one per user
 HLE_FORCE("_ZN2nn2fs18IsSaveDataExistingENS_13ApplicationIdERKNS_7account3UidE", "fsp-srv; only this game's own save data exists, a user's once made", int, h_fs_SaveExisting, uint64_t app, const void *uid) {
+    if (!app) app = DM_GAME_PROGRAM_ID;   // ApplicationId 0 is the calling application
     int r = app == DM_GAME_PROGRAM_ID && user_save_exists(uid);
     LOGQ(save, "fs asks whether save data exists: program %016llx → %s", (unsigned long long)app, app != DM_GAME_PROGRAM_ID ? "another program, no" : r ? "this game, yes" : "this game, not for this user yet");
     return r;
 }
-HLE_FORCE("_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3UidE", "fsp-srv; another program's save data: none", Result, h_fs_MountSaveRO, const char *name, uint64_t app, const void *uid) {
-    (void)uid; LOG("[RED] fs read-only mount of another program's save data %s: program %016llx, the host has none", name, (unsigned long long)app); return 0x7d402u;   // fs ResultTargetNotFound
+HLE_FORCE("_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3UidE", "fsp-srv; this game's own save data once made; another program's: none", Result, h_fs_MountSaveRO, const char *name, uint64_t app, const void *uid) {
+    if (app && app != DM_GAME_PROGRAM_ID) { LOG("[RED] fs read-only mount of another program's save data %s: program %016llx, the host has none", name, (unsigned long long)app); return RES_TARGET_NOT_FOUND; }
+    char dd[1024];
+    if (!user_save_exists(uid)) return RES_TARGET_NOT_FOUND;
+    // Mounted writable: with one user an Unmount keeps the name (h_fs_Unmount), and a later MountSaveData under it must be able to write
+    if (user_save_dir(uid, dd, sizeof dd)) save_sync_mount(dd, DM_GAME_ID);
+    return mount_ex(name, dd, 0, 1, 0);
 }
 HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data → the user's host directory (DM_SAVE for the first user)", Result, h_fs_MountSave, const char *name, const void *uid) { dm_thread_service_request();
     // No default directory: silently landing on a directory with no characters distorts the "character select" measurement (this once caused a misjudgment). Runs always use a fresh copy of save_ref
@@ -866,8 +895,8 @@ HLE_FORCE("_ZN2nn2fs19MountDeviceSaveDataEPKc", "fsp-srv; device save data → t
     strlcat(dd, "_device", sizeof dd);
     return mount_ex(name, dd, 0, 1, 0);
 }
-HLE_FORCE("_ZN2nn2fs21GetDeviceSaveDataSizeEPlS1_", "fsp-srv; device save data size: 256 MB data + 256 MB journal", Result, h_fs_DeviceSaveSize, int64_t *size, int64_t *journal) { return h_fs_SaveSize(size, journal, NULL); }
-HLE_FORCE("_ZN2nn2fs20ExtendDeviceSaveDataEll", "fsp-srv; extend device save data: the host directory has no size limit", Result, h_fs_ExtendDeviceSave, int64_t size, int64_t journal) { return h_fs_ExtendSave(NULL, size, journal); }
+HLE_FORCE("_ZN2nn2fs21GetDeviceSaveDataSizeEPlS1_", "fsp-srv; device save data size: as the account save's", Result, h_fs_DeviceSaveSize, int64_t *size, int64_t *journal) { return save_sizes_get(&g_device_save, size, journal); }
+HLE_FORCE("_ZN2nn2fs20ExtendDeviceSaveDataEll", "fsp-srv; extend device save data: the host directory has no size limit", Result, h_fs_ExtendDeviceSave, int64_t size, int64_t journal) { return save_sizes_set(&g_device_save, size, journal); }
 // The restore flag marks save data the system restored from a backup (cloud save data backup), which a game may check once and then clear with the commit option below; the host never restores
 HLE_FORCE("_ZN2nn2fs22GetSaveDataRestoreFlagEPbPKc", "fsp-srv; save data restored from a backup: never", Result, h_fs_RestoreFlag, uint8_t *out, const char *name) { (void)name; *out = 0; return RES_OK; }
 static _Atomic uint64_t g_save_commits;   // number of successful commits (used by the front end when going to background to wait for "the game's current save has been committed")
@@ -1022,8 +1051,8 @@ HLE_FORCE("_ZN2nn2fs6CommitEPKcRKNS0_12CommitOptionE", "fsp-srv; same as Commit 
 HLE_FORCE("_ZN2nn2fs14CommitSaveDataEPKc", "fsp-srv; same as Commit (SDK 11's old name)", Result, h_fs_CommitSaveData, const char *name) { return h_fs_Commit(name); }
 // Unmount of a host mount: a save's name is freed, so the next MountSaveData under it mounts that user's save (Super Mario Bros. Wonder unmounts "save" and mounts it again
 // for the user whose save file it opens: a permanent table kept the first user's save under the name, and every user's save file was the first user's). What was not committed
-// is dropped, as on Horizon. An add-on content mount's name is released (aoc_release, mount_aoc: a game may mount the next add-on under it), with any number of users.
-// Other host mounts (rom, cache storage) stay: their table entries are permanent, as before. The freed entry is taken by the next save
+// is dropped, as on Horizon. An add-on content mount's name is released (aoc_release, mount_releasable: a game may mount the next add-on under it), with any number of users.
+// A cache storage's is too. Other host mounts (rom, temporary storage) stay: their table entries are permanent, as before. The freed entry is taken by the next save
 // mount (mount_ex), so a game that mounts and unmounts its save again and again does not fill the table.
 // Only with more than one user (dm_account_users): with one, every MountSaveData names the same save, so a kept name mounts the right one, and Unmount stays the no-op it
 // always was (a game that unmounts with writes not committed keeps them, as every earlier run did).
@@ -1031,7 +1060,7 @@ HLE_FORCE("_ZN2nn2fs14CommitSaveDataEPKc", "fsp-srv; same as Commit (SDK 11's ol
 // Thousand-Year Door unmounts its "cache" RAM disk, frees the buffer and mounts it again, which with the entry left behind failed with MountNameAlreadyExists and aborted
 // (main+0x303b74, GitHub issue #1012). The SDK's Unmount aborts on a name it does not hold, hence its IsMounted first; a name in neither table stays a no-op. No host lock is
 // held across the SDK's calls, which take the SDK's own locks and free guest memory
-HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv; host mounts: an add-on content mount releases its name, with more than one user a save's name is freed (its uncommitted writes dropped), others stay; a mount in the SDK's own table (RAM disk) is released there", void, h_fs_Unmount, const char *name) {
+HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv; host mounts: an add-on content or cache storage mount releases its name, with more than one user a save's name is freed (its uncommitted writes dropped), others stay; a mount in the SDK's own table (RAM disk) is released there", void, h_fs_Unmount, const char *name) {
     if (!name) return;
     if (host_mounted(name)) {
         if (aoc_release(name) || dm_account_users() < 2) return;
@@ -1522,7 +1551,9 @@ HLE_FORCE("_ZN2nn2fs10CreateFileEPKcl", "fsp-srv → open(O_CREAT|O_EXCL)+ftrunc
     if (rc) unlink(hp);
     errno = e; return rc ? err_res("create", hp) : RES_OK;
 }
-HLE_FORCE("_ZN2nn2fs10DeleteFileEPKc", "fsp-srv → unlink(2)", Result, h_fs_DeleteFile, const char *path) { dm_thread_service_request(); HP(path); RW(); return unlink(hp) ? err_res("unlink", hp) : RES_OK; }
+HLE_FORCE("_ZN2nn2fs10DeleteFileEPKc", "fsp-srv → unlink(2)", Result, h_fs_DeleteFile, const char *path) { dm_thread_service_request(); HP(path); RW();
+    struct stat st; if (!lstat(hp, &st) && S_ISDIR(st.st_mode)) return RES_PATH_NOT_FOUND;   // no file of that name; unlink's own error for a folder is EISDIR or EPERM, by system
+    return unlink(hp) ? err_res("unlink", hp) : RES_OK; }
 HLE_FORCE("_ZN2nn2fs15CreateDirectoryEPKc", "fsp-srv → mkdir(2)", Result, h_fs_CreateDirectory, const char *path) { dm_thread_service_request();
     int mi; int64_t k; if (img_path(path, &mi, &k)) return k >= 0 ? RES_PATH_EXISTS : RES_FAIL;
     HP_EX(path, 1); RW_CREATE();

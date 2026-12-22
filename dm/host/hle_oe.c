@@ -169,12 +169,17 @@ HLE_FORCE_BIG("_ZN2nn2oe28RequestToRelaunchApplicationEv", "restart the applicat
     LOG("[RED] oe::RequestToRelaunchApplication: nothing starts it again; it ends here, start it again");
     end_process();
 }
+// ponytail: the launch parameters for the next start are dropped with the restart itself
+HLE_FORCE("_ZN2nn2oe14RestartProgramEPKvm", "restart this program with parameters: as RequestToRelaunchApplication; never returns", void, h_oe_RestartProgram, const void *param, size_t n) { (void)param; (void)n; h_oe_Relaunch(); }
 // Super Mario Party Jamboree's Switch 2 program asks at boot; the SDK's version asks the applet proxy, which the host never opens
 HLE_FORCE("_ZN2nn2oe19IsTensorRtSupportedEv", "Tensor RT cores: the host has none", unsigned, h_oe_TensorRt, void) { return 0; }
 HLE_FORCE("_ZN2nn2oe16DisableRecordingEv", "video recording switch; the host has no system recording", void, h_oe_DisableRec, void) {}
 // Silence the game's sound in system video captures (through am; FINAL FANTASY RESONANCE imports both): the host records nothing
 HLE_FORCE("_ZN2nn2oe13MuteRecordingEv", "mute the sound of system video recording; the host has no system recording", void, h_oe_MuteRec, void) {}
 HLE_FORCE("_ZN2nn2oe15UnmuteRecordingEv", "unmute the sound of system video recording; the host has no system recording", void, h_oe_UnmuteRec, void) {}
+HLE_FORCE("_ZN2nn2oe23EnableGamePlayRecordingEPvm", "start system video recording; the host has no system recording", void, h_oe_EnableGameRec, void *work, size_t n) { (void)work; (void)n; }
+HLE_FORCE("_ZN2nn2oe17EnableCrashReportEv", "system crash report switch; the host has none", void, h_oe_EnableCrash, void) {}
+HLE_FORCE("_ZN2nn2oe18DisableCrashReportEv", "system crash report switch; the host has none", void, h_oe_DisableCrash, void) {}
 HLE_FORCE("_ZN2nn2oe16EnableScreenShotEv", "screenshot switch; the host has no system screenshot", void, h_oe_EnableShot, void) {}
 HLE_FORCE("_ZN2nn2oe17DisableScreenShotEv", "screenshot switch; the host has no system screenshot", void, h_oe_DisableShot, void) {}
 // Super Mario Odyssey: HOME button blocking around its own menus, screenshot orientation, and the auto-sleep query (all through am)

@@ -21,7 +21,7 @@ int main(void) {
     CHECK(h_fr_UpInit(presence, uid) == RES_OK, "UserPresence::Initialize succeeds");
     CHECK(h_fr_UpDesc(presence, "in game") == RES_OK, "UserPresence::SetDescription succeeds");
     CHECK(h_fr_UpCommit(presence) == RES_OK, "UserPresence::Commit succeeds");
-    CHECK(h_fr_NqInit(presence, uid) == RES_FAIL, "NotificationQueue::Initialize still fails");
+    CHECK(h_fr_NqInit(presence, uid) == RES_OK && h_fr_NqInit0(presence) == RES_OK && h_fr_NqClear(presence) == RES_OK, "NotificationQueue opens empty");
     CHECK(h_fr_OpenSession(uid) == RES_FAIL, "DeclareOpenOnlinePlaySession still fails");
     // The forms without a Uid and the blocked user list: a request fails, an availability query succeeds and says no
     static const char *const fail1[] = {"_ZN2nn7friends25EnsureFriendListAvailableEPNS0_12AsyncContextE", "_ZN2nn7friends30EnsureBlockedUserListAvailableEPNS0_12AsyncContextE",

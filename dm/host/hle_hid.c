@@ -1096,7 +1096,9 @@ HLE_FORCE("_ZN2nn3hid32SetNmouseButtonConfigJoyLeftJcmsERKNS0_29NmouseButtonConf
 HLE_FORCE("_ZN2nn3hid33SetNmouseButtonConfigJoyRightJcmsERKNS0_30NmouseButtonConfigJoyRightJcmsE", "Joy-Con mouse pointer: no sensor on the host", void, h_hid_NmouseCfgR, const void *c) { (void)c; }
 // Nintendo's own applications tell the hid service which scene they show (Nintendo Switch 2 Welcome Tour's scene modules, at each module's start); the host has no hid service and
 // nothing reads it, so it is only logged (the SDK's own connects to hid itself and reads null)
-HLE_FORCE("_ZN2nn3hid23SetSceneIdForPrivateAppEi", "scene id for a Nintendo application: logged, nothing reads it", void, h_hid_SceneId, int id) { LOGQ(input, "hid: SetSceneIdForPrivateApp %d", id); }
+static _Atomic int g_private_scene;
+HLE_FORCE("_ZN2nn3hid23SetSceneIdForPrivateAppEi", "scene id for a Nintendo application: kept for the getter", void, h_hid_SceneId, int id) { atomic_store(&g_private_scene, id); LOGQ(input, "hid: SetSceneIdForPrivateApp %d", id); }
+HLE_FORCE("_ZN2nn3hid23GetSceneIdForPrivateAppEv", "scene id for a Nintendo application: what the game set", int, h_hid_SceneIdGet, void) { return atomic_load(&g_private_scene); }
 // The pointer's own settings (Mario Kart World 1.8.0 imports them beside InitializeNmouse; SDK 21's forms, by upstream pull request #1116: InitializeNmouse with a pointer type
 // aborted on the hid service). They go to the hid service the host does not serve, so they are kept or dropped, with no device to apply them to. The calls on a handle return the
 // SDK's bool (its Result is success: SDK 22.2.0 sdk+0x6d5510 and +0x6d5530): the merged handle 0 is known, and with no device its pointer takes the settings and reports nothing
@@ -1211,6 +1213,16 @@ HLE_FORCE("_ZN2nn3hid6detail19SendVibrationValuesEPKNS0_21VibrationDeviceHandleE
 // Mouse / keyboard: not connected
 HLE_FORCE("_ZN2nn3hid15InitializeMouseEv", "mouse; not provided by the host", void, h_hid_InitMouse, void) {}
 HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", "mouse states: 0 entries", int, h_hid_MouseStates, void *out, int n) { (void)out; (void)n; return 0; }
+HLE_FORCE("_ZN2nn3hid15InitializeMouseERKNS0_11MouseHandleE", "mouse by handle (SDK 20); not provided by the host", void, h_hid_InitMouseBy, const void *handle) { (void)handle; }
+HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEiRKNS0_11MouseHandleE", "mouse states by handle (SDK 20): 0 entries", int, h_hid_MouseStatesBy, void *out, int n, const void *handle) { (void)out; (void)n; (void)handle; return 0; }
+// The console's own motion sensor (SDK 4), apart from the controllers': a handle to start and stop, no samples
+#define CONSOLE_SIX_AXIS_HANDLE 0x13u
+HLE_FORCE("_ZN2nn3hid30InitializeConsoleSixAxisSensorEv", "the console's motion sensor; not provided by the host", void, h_hid_ConsoleSixInit, void) {}
+HLE_FORCE("_ZN2nn3hid22GetSixAxisSensorHandleEPNS0_26ConsoleSixAxisSensorHandleE", "the console's motion sensor handle", void, h_hid_ConsoleSixHandle, uint32_t *out) { *out = CONSOLE_SIX_AXIS_HANDLE; }
+HLE_FORCE("_ZN2nn3hid18StartSixAxisSensorERKNS0_26ConsoleSixAxisSensorHandleE", "start the console's motion sensor; not provided by the host", void, h_hid_ConsoleSixStart, const uint32_t *handle) { (void)handle; }
+HLE_FORCE("_ZN2nn3hid17StopSixAxisSensorERKNS0_26ConsoleSixAxisSensorHandleE", "stop the console's motion sensor; not provided by the host", void, h_hid_ConsoleSixStop, const uint32_t *handle) { (void)handle; }
+// Accessories on the Joy-Con rail (Ring-Con): none; the output stays untouched
+HLE_FORCE("_ZN2nn6hidbus12GetBusHandleEPNS0_9BusHandleERKjNS0_7BusTypeE", "a controller's accessory bus: none", bool, h_hidbus_Handle, void *out, const uint32_t *npad, uint32_t type) { (void)out; (void)npad; (void)type; return false; }
 // Single state (13 Sentinels calls it every frame; without the hook the sdk aborts on its uninitialized mouse resource): MouseState is 0x28 bytes {sampling number i64, x, y, dx, dy, wheel dx, dy, buttons, attributes}; attributes 0 = not connected
 HLE_FORCE("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", "mouse state: not connected (MouseState 0x28 bytes zeroed)", void, h_hid_MouseState, void *s) {
     memset(s, 0, 0x28); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;

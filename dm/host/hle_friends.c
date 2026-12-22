@@ -37,7 +37,7 @@ HLE_FORCE("_ZN2nn7friends29GetPlayHistoryRegistrationKeyEPNS0_26PlayHistoryRegis
 // Notification queue
 HLE_FORCE("_ZN2nn7friends17NotificationQueueC1Ev", "notification queue creates no session (cut)", void, h_fr_NqCtor, void *self) { (void)self; }
 HLE_FORCE("_ZN2nn7friends17NotificationQueueD1Ev", "notification queue has no session to close (cut)", void, h_fr_NqDtor, void *self) { (void)self; }
-HLE_FORCE("_ZN2nn7friends17NotificationQueue10InitializeERKNS_7account3UidE", "notification queue init fails (cut)", Result, h_fr_NqInit, void *self, const void *uid) { (void)self; (void)uid; return RES_FAIL; }
+HLE_FORCE("_ZN2nn7friends17NotificationQueue10InitializeERKNS_7account3UidE", "notification queue opens and stays empty, as on a console without a connection", Result, h_fr_NqInit, void *self, const void *uid) { (void)self; (void)uid; return RES_OK; }
 HLE_FORCE("_ZN2nn7friends17NotificationQueue14GetSystemEventEv", "notification event never fires (cut)", void *, h_fr_NqGetEv, void *self) { (void)self; return quiet_event(g_ev_notify); }
 HLE_FORCE("_ZN2nn7friends17NotificationQueue3PopEPNS0_16NotificationInfoE", "notification queue is always empty (cut)", Result, h_fr_NqPop, void *self, void *info) { (void)self; (void)info; return RES_FAIL; }
 // Invitations
@@ -87,6 +87,6 @@ HLE_FORCE("_ZN2nn7friends32CheckBlockedUserListAvailabilityEPb", "blocked user l
 HLE_FORCE("_ZN2nn7friends32CheckBlockedUserListAvailabilityEPbRKNS_7account3UidE", "blocked user list unavailable (cut)", Result, h_fr_BlockedAvail, uint8_t *out, const void *uid) { (void)uid; *out = 0; return RES_OK; }
 // Methods of objects whose constructors are cut: the SDK's own lock a mutex nothing initialized
 HLE_FORCE("_ZN2nn7friends12AsyncContext6CancelEv", "async context: nothing to cancel (cut)", Result, h_fr_AcCancel, void *self) { (void)self; return RES_OK; }
-HLE_FORCE("_ZN2nn7friends17NotificationQueue10InitializeEv", "notification queue init fails (cut)", Result, h_fr_NqInit0, void *self) { (void)self; return RES_FAIL; }
-HLE_FORCE("_ZN2nn7friends17NotificationQueue5ClearEv", "notification queue has no session (cut)", Result, h_fr_NqClear, void *self) { (void)self; return RES_FAIL; }
+HLE_FORCE("_ZN2nn7friends17NotificationQueue10InitializeEv", "notification queue opens and stays empty (Beach Buggy Racing 2 quits at start when it fails)", Result, h_fr_NqInit0, void *self) { (void)self; return RES_OK; }
+HLE_FORCE("_ZN2nn7friends17NotificationQueue5ClearEv", "notification queue is empty already", Result, h_fr_NqClear, void *self) { (void)self; return RES_OK; }
 HLE_FORCE("_ZN2nn7friends17NotificationQueue8FinalizeEv", "notification queue has no session to close (cut)", void, h_fr_NqFini, void *self) { (void)self; }

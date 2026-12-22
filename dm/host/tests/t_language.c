@@ -7,7 +7,8 @@ module_t *g_mod;
 int g_nmod;
 uint64_t g_t0_ns;
 uint64_t now_ns(void) { return 0; }
-int dm_sdk_major(void) { return 20; }
+static int sdk = 20;
+int dm_sdk_major(void) { return sdk; }
 int dm_sdk_ounce(void) { return 0; }
 int dm_game_imports(const char *prefix) { (void)prefix; return 1; }
 module_t *module_of(const void *p) { (void)p; return NULL; }
@@ -64,6 +65,11 @@ int main(void) {
     }
     const unsigned char *tail = (const unsigned char *)available + 20 * 8;
     for (int i = 0; i < 8; i++) CHECK(tail[i] == 0xa5, "available language list leaves the unused entry alone");
+    // SDK 1 to 3 list the first 15; an SDK the host cannot tell (0) and SDK 4 keep the whole table
+    memset(available, 0xa5, sizeof available); sdk = 3;
+    CHECK(h_set_AvailLangN() == 15 && h_set_AvailLang(available, 21) == 15 && (uint8_t)available[15 * 8] == 0xa5, "SDK 3 lists 15 languages");
+    sdk = 4; CHECK(h_set_AvailLangN() == 20, "SDK 4 lists them all");
+    sdk = 0; CHECK(h_set_AvailLangN() == 20, "an unknown SDK lists them all");
     printf("language: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

@@ -102,7 +102,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** the loading screen stays at 22% for ever while the music plays (Twelve Minutes). No red line, no crash. `DM_FS=1` shows `level0` and the FMOD master bank read, then no other scene and no save mount; `DM_HLECOUNT` shows `account::TryOpenPreselectedUser`, `GetUserId`, `GetNickname` and `friends::UserPresence::Initialize` once each, and `fs::MountSaveData` never.
 - **Cause:** the host's `UserPresence::Initialize` returned `RES_FAIL` like the other friends calls. The game's start-up takes the failure as fatal and stops before it mounts its save, so the loading screen waits for a scene that is never asked for. A presence is the game's own object until the friends service publishes it, so failing to set one up is not what an offline console reports.
-- **Fix:** `UserPresence::Initialize`, `SetDescription` and `Commit` succeed and publish nothing (`hle_friends.c`). The calls that need the service (friend lists, notification queue, online play sessions, invitations) still fail.
+- **Fix:** `UserPresence::Initialize`, `SetDescription` and `Commit` succeed and publish nothing (`hle_friends.c`). The notification queue opens and stays empty (Beach Buggy Racing 2 quits at start when it fails; from a player's report, not run here). The calls that need the service (friend lists, online play sessions, invitations) still fail.
 - **Check:** `make -C dm/host/tests GAME=<id> run` runs `t_friends`.
 - **Found on:** Twelve Minutes (`0100CD701434C000`, Unity 2019.4.31f1 IL2CPP, SDK 12.3.7; seedds/nxnative#217), which has no profile in this repository; Core Keeper is reported to abort on the same failure.
 
@@ -239,8 +239,40 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** SIGSEGV at address 0 in `nn::fs::GetSaveDataSizeMax`, about 13 minutes into a new game.
 - **Cause:** Unreal's save system asks before its first save; the SDK's version reads the fsp-srv object the host never made.
-- **Fix:** it reports 256 MB of data and journal, as `GetSaveDataSize` does (`hle_fs.c`). `fs::GetCacheStorageSize` and `fs::GetFreeSpaceSize` give the same answers. Also hooked: `fs::GetSaveDataSize` / `ExtendSaveData` and the one-argument `fs::MountCacheStorage`.
+- **Fix:** it reports 256 MB of data and journal (`hle_fs.c`), as `fs::GetCacheStorageSize` and `fs::GetFreeSpaceSize` do. Also hooked: `fs::GetSaveDataSize` / `ExtendSaveData` and the one-argument `fs::MountCacheStorage`.
 - **Found on:** [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md) (`GetSaveDataSizeMax`, `GetCacheStorageSize`, `GetFreeSpaceSize`, found by the import list); [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md) (SDK 11: `GetSaveDataSize`, `ExtendSaveData`, `MountCacheStorage`).
+
+### A game finds no room in its save data
+
+- **Symptom:** the game says the save data is full, or will not save, on a new save; or it asks to extend the save data again and again.
+- **Cause:** `GetSaveDataSize` answered 256 MB for the data and for the journal. A game that takes data less journal as its room found 0. An extension was accepted, but the sizes read back stayed the same.
+- **Fix:** the journal is 16 MB, and what `ExtendSaveData` or `ExtendDeviceSaveData` set reads back for the rest of the run (`hle_fs.c`).
+- **Check:** `t_fs`.
+- **Found on:** players' reports; not run here.
+
+### This game's own save data asked for by application ID
+
+- **Symptom:** the game finds no save of its own, or `[RED] fs read-only mount of another program's save data` names this game's ID or 0.
+- **Cause:** application ID 0 means the calling application, and `MountSaveDataReadOnly` answered "none" for every ID.
+- **Fix:** 0 counts as this game, and a read-only mount of this game's save mounts it (`hle_fs.c`). It is mounted writable: an `Unmount` with one user keeps the name, and a later `MountSaveData` under it must be able to write. Another title's save is still "none".
+- **Check:** `t_fs`.
+- **Found on:** players' reports; not run here.
+
+### Several cache storages mounted in turn under one name
+
+- **Symptom:** files of one cache storage are missing, or belong to another one.
+- **Cause:** `Unmount` left a cache storage's name in place, so the next `MountCacheStorage` under that name, with another index, kept the first one's folder.
+- **Fix:** `Unmount` releases the name, as for add-on content, and the next mount gets its own folder (`mount_releasable`, `hle_fs.c`).
+- **Check:** `t_fs`.
+- **Found on:** players' reports; not run here.
+
+### The SD card and `DeleteFile` on a folder
+
+- **Symptom:** null read under `fs::MountSdCard` at boot; or a game stops after `DeleteFile` on a path that is a folder.
+- **Cause:** the SD card calls reach fsp-srv, which the host never opens. `unlink` on a folder answers with a different error on each system, none of which a console gives.
+- **Fix:** the SD card is a host folder beside temporary storage (`<temporary storage>_sdcard`), always inserted; `DeleteFile` on a folder answers "path not found" (`hle_fs.c`).
+- **Check:** `t_fs`.
+- **Found on:** players' reports; not run here.
 
 ### Cache storage and other titles' save data
 
@@ -632,6 +664,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** while the game window is key, `front_mac.m` holds a second activity with `NSActivityIdleDisplaySleepDisabled` (`display_awake`; `pmset -g assertions` shows `PreventUserIdleDisplaySleep` "NxNative active game window"). `input_release` lets go of it when the window loses focus or is minimized, `input_resume` takes it again, and startup takes it if the window became key before the focus observers were installed. Windowless runs never hold it. An explicit lock or sleep still works, and no input is synthesized.
 - **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) on the Mac, controller play; every game on the Mac (general); [PR #741](https://github.com/seedds/nxnative/pull/741).
 
+### Calls of later and earlier SDKs with nothing behind them on the host
+
+- **Symptom:** `[RED] sf: the game connects to service … itself`, then a null read or `nn::diag abort: Result 0xe15`, under one of the calls below.
+- **Cause:** the SDK's own version opens a service the host does not serve.
+- **Fix:** each answers as a console with nothing there. hid: mouse by handle (no states), the console's own motion sensor (a handle, no samples), `hidbus::GetBusHandle` (none), the private application's scene ID (kept). mii: `EditAndUpdateMii` (unchanged). nfp: the extended application area and `Restore` (no tag). err: the upgrade add-on and `Result` network errors (logged). pdm: play statistics without a `Uid` (no records). prepo: `GetTransmissionStatus` (idle). album: `SaveScreenshot` for a user list (fails). oe: crash report switches, `EnableGamePlayRecording` (nothing), `RestartProgram` (as `RequestToRelaunchApplication`; its parameters are dropped). time: `StandardSteadyClock::now`, and `Adjust` of both adjustable clocks (nothing to adjust). streamplay: `GetSupportedHidFeatureSet` (what the game set). codec: `GetHardwareOpusDecoderProcessingTime` (0).
+- **Found on:** players' reports; not run here.
+
 ### Mouse, keyboard and key code maps
 
 - **Symptom:** the first boot aborted in `hid::GetMouseState` (the SDK's mouse resource was never initialized).
@@ -696,6 +735,23 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** the inline keyboard used to count every `Appear` as a cancel. The game also finishes the entry only when `Calc` returns 1 (ready / hidden) after a non-zero value (`main+0x6fb3e6c`); the hook returned nothing.
 - **Fix:** the text arrives through the enter callback, whose argument is the text inline (`char16_t[502]`, the length at +0x3EC; the changed-string argument adds three cursor positions at +0x3F0..+0x3F8: `ikb_str_arg`, read off the game's callbacks at `main+0x6fb3910` / `main+0x6fb3afc`). `Calc` now returns 0 until initialization finishes, 3 while shown and 1 otherwise. `SetFinishedKeyboardCallback` is called on the `Calc` after `Disappear`. AppearArg's `textMaxLength` (+0x20) limits the text.
 - **Found on:** [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md).
+
+### The typed name is dropped by the inline keyboard
+
+- **Symptom:** the name box stays empty after typing, or loses the name it started with.
+- **Cause:** a console answers `Appear` with a changed-string callback holding the text the keyboard starts from. GRID Autosport drops the first callback after it opens the keyboard as that answer; without it, the typed name was the one dropped. `SetInputText` was ignored.
+- **Fix:** `SetInputText`'s text is kept per keyboard, sent on the first `Calc` after `Appear`, and put in the input box (`hle_swkbd.c`).
+- **Check:** `t_swkbd`.
+- **Found on:** GRID Autosport (SDK 8), from a player's report; not run here.
+
+### `ShowKeyboard` opens empty instead of with the current text
+
+- **Symptom:** renaming opens an empty input box.
+- **Cause:** the config's pointer to the initial text's buffer is at +0x400 in SDK 3 to 5, +0x4d0 after and +0x518 from SDK 18; the host read +0x4d0 in every game.
+- **Fix:** the offset follows the SDK's version (`hle_swkbd.c`).
+- **Open:** in which SDK between 12 and 18 the last move happened. An unknown version reads +0x4d0.
+- **Check:** `t_swkbd`.
+- **Found on:** Cuphead (SDK 5) and SDK 18 games, from players' reports; not run here.
 
 ### `nn::ngc::ProfanityFilter` vtable and by-name overloads
 
@@ -1002,7 +1058,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** abort in `sm::Initialize` under `nn::settings::GetAvailableLanguageCodes` (early in `nnMain`, `main+0x327888`); abort in `sm::Initialize` under `nn::settings::GetAvailableLanguageCodeCount()` (`main+0x117590`).
 - **Cause:** Paper Mario asks for up to 32 codes and takes the index of `oe::GetDesiredLanguage`'s code in the list as its language. Catherine compares `LanguageCode::Make(0 … count − 1)` with `GetDesiredLanguage`'s code.
-- **Fix:** the host lists the system's codes in `nn::settings::Language` order, the table `LanguageCode::Make` uses, and reports the count of that table (`hle_sdk16.c`).
+- **Fix:** the host lists the system's codes in `nn::settings::Language` order, the table `LanguageCode::Make` uses, and reports the count of that table (`hle_sdk16.c`). For a game of SDK 1 to 3 both stop at the first 15, the list of its time: Simplified and Traditional Chinese came with system 4.0.0 (from a player's report, not run here; `t_language`).
 - **Found on:** [Paper Mario: The Thousand-Year Door](../../dm/games/0100ECD018EBE000/README.md) (SDK 15.3.2, the codes), [Catherine: Full Body](../../dm/games/0100BF00112C0000/README.md) (SDK 8.2.1, the count; one boot).
 
 ### Region code from the language
@@ -1198,6 +1254,36 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** count the manifest once before loading and allocate both tables at their final size, preserving every `module_t` address. Keep each NRO's initialized data only when it is first loaded, before relocation and initialization. Reload restores that data and zeroes bss; unused NROs need no snapshot. The original NRO header supplies the initialized data size.
 - **Found on:** [FINAL FANTASY X/X-2 HD Remaster](../../dm/games/0100BC300CB48000/README.md), 1,432 NROs plus three initial modules; 5,836 MB of writable data and bss versus 767 MB of initialized data across all NROs. Most effect modules stay inactive on a short route.
 - **Check:** `make -C dm/host/tests GAME=01007BB017812000 nro` exercises manifest sizing, the last slot of a 1,435-slot table, load order, initialized-data restoration and zeroed bss after reload.
+
+### Module lookups by address, by base and after the caller
+
+- **Symptom:** null read or a failed start under `ro::GetModuleAddressRange`, `ro::LookupModuleSymbol(ulong*, ulong, char const*)` or `ro::LookupNextSymbol`.
+- **Cause:** the SDK walks rtld's module lists, which are empty under the host's loader.
+- **Fix:** all three answer from the host's module table (`hle_ro.c`).
+- **Check:** `t_nro`.
+- **Found on:** players' reports; not run here.
+
+### `EOS_Initialize` without the online SDK
+
+- **Symptom:** null read right after `EOS_Initialize`.
+- **Cause:** the online SDK is never loaded, and an import that nothing defines returns 0, which here means success. The game goes on with a null platform.
+- **Fix:** it answers `EOS_NotImplemented` (16), unless a loaded module defines it (`hle_ro.c`).
+- **Found on:** Teenage Mutant Ninja Turtles: Shredder's Revenge, from a player's report; not run here.
+
+### Static initializers run in reverse of the load list
+
+- **Symptom:** a crash before `nnMain`, in the C++ library, called from one of main's static initializers.
+- **Cause:** the host ran each module's `DT_INIT` from main to the sdk. The sdk's constructs the C++ library's globals, such as `std::cout`, which main's may write to.
+- **Fix:** `run_module_inits` goes through the list from its end (`loader.c`), so a module's dependencies come first.
+- **Open:** the order changes in every game's start; no game has been run with it yet.
+- **Found on:** Little Busters! Converted Edition, from a player's report; not run here.
+
+### A game that quits ends in a crash report
+
+- **Symptom:** a crash report after the player chose to quit in the game.
+- **Cause:** `svcExitProcess` was answered with success and the SDK's exit path ran on into its abort.
+- **Fix:** it ends the host as SIGTERM does: caches written, graphics drained (`hle_svc.c`).
+- **Found on:** players' reports; not run here.
 
 ### Online SDKs in NROs are never loaded
 

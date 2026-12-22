@@ -17,7 +17,9 @@ static int stub(const char *t, const char *s, const char *g, const char *i, int 
     return g_ret;
 }
 
-static uint8_t arg[0x500], work[0x1000], sbuf[0x7d4];
+static int g_sdk = 12;
+int dm_sdk_major(void) { return g_sdk; }
+static uint8_t arg[0x528], work[0x1000], sbuf[0x7d4];
 static struct { uint8_t *p; uint64_t n; } str = {sbuf, sizeof sbuf};
 static void mkarg(int utf8, int maxlen, const uint16_t *init, int ilen) {
     memset(arg, 0, sizeof arg); memset(work, 0, sizeof work); memset(sbuf, 0xAA, sizeof sbuf);
@@ -27,7 +29,7 @@ static void mkarg(int utf8, int maxlen, const uint16_t *init, int ilen) {
     memcpy(arg + 0x3ac, &maxlen, 4); arg[0x3bd] = (uint8_t)utf8;
     int off = 0x14; memcpy(arg + 0x3c0, &off, 4); memcpy(arg + 0x3c4, &ilen, 4);   // the way SetInitialTextUtf8 writes it
     memcpy(work + off, init, (size_t)ilen * 2);
-    uint8_t *w = work; memcpy(arg + 0x4d0, &w, 8);
+    uint8_t *w = work; memcpy(arg + (g_sdk >= 18 ? 0x518 : g_sdk <= 5 ? 0x400 : 0x4d0), &w, 8);
     g_called = 0;
 }
 static int bytes_eq(const uint8_t *want, size_t n) {   // the first n bytes equal the expectation, and everything after to the end of the buffer is 0
@@ -39,6 +41,21 @@ static int bytes_eq(const uint8_t *want, size_t n) {   // the first n bytes equa
 void dm_applet_enter(const char *name) { (void)name; }   // hle_oe.c: ShowKeyboard holds the game out of focus; swkbd_show, tested here, does not
 void dm_applet_leave(void) {}
 void guest_clock_freeze_for(int reason, int on) { (void)reason; (void)on; }   // the real implementation is in hle_os.c; the unit test does not care about the clock
+// ---------- inline keyboard ----------
+static void *hook(const char *name) {
+    unsigned long bytes = 0; const hle_force_ent *e = (const hle_force_ent *)plat_table("swforce", &bytes);
+    for (size_t i = 0; e && i < bytes / sizeof *e; i++) if (!strcmp(e[i].name, name)) return e[i].fn;
+    fails++; printf("  ✗ no hook %s\n", name); exit(1);
+}
+typedef struct { uint16_t str[502]; int32_t length, dic_start, dic_end, cursor; } changed;   // the callback's argument, as the SDK hands it over
+static changed g_seen[4]; static int g_nseen;
+static void on_changed(const void *a) { if (g_nseen < 4) memcpy(&g_seen[g_nseen], a, sizeof g_seen[0]); g_nseen++; }
+static void on_enter(const void *a) { (void)a; }
+static int seen(int i, const char *want) {
+    int n = (int)strlen(want); if (i >= g_nseen || g_seen[i].length != n || g_seen[i].cursor != n) return 0;
+    for (int k = 0; k <= n; k++) if (g_seen[i].str[k] != (uint8_t)want[k]) return 0;
+    return 1;
+}
 int main(void) {
     unsetenv("DM_KBD");
     static const uint16_t hero[] = {'H', 'e', 'r', 'o'};
@@ -94,6 +111,29 @@ int main(void) {
     CHECK(r == 0 && bytes_eq(w7, sizeof w7) && g_called == 0, "DM_KBD path differs (input box called %d times)", g_called);
     unsetenv("DM_KBD");
 
+    printf("8 the initial text's buffer in SDK 3 to 5 and from SDK 18\n");
+    static const int sdks[] = {3, 5, 18, 20};
+    for (int i = 0; i < 4; i++) {
+        g_sdk = sdks[i]; mkarg(1, 16, hero, 4); g_ret = 1; g_reply = "x"; g_init[0] = 0;
+        swkbd_show(&str, arg, stub);
+        CHECK(!strcmp(g_init, "Hero"), "SDK %d: initial text '%s', expected Hero", g_sdk, g_init);
+    }
+
+    printf("9 inline keyboard: Appear is answered with the text it starts from, then comes the typed one\n");
+    void (*set_text)(void *, const void *) = hook("_ZN2nn5swkbd14InlineKeyboard12SetInputTextERKNS0_9InputTextE"), (*appear)(void *, const void *) = hook("_ZN2nn5swkbd14InlineKeyboard6AppearERKNS0_9AppearArgE");
+    void (*set_changed)(void *, void (*)(const void *)) = hook("_ZN2nn5swkbd14InlineKeyboard24SetChangedStringCallbackEPFvPKNS0_16ChangedStringArgEE");
+    void (*set_enter)(void *, void (*)(const void *)) = hook("_ZN2nn5swkbd14InlineKeyboard23SetDecidedEnterCallbackEPFvPKNS0_15DecidedEnterArgEE");
+    unsigned (*init)(void *, void *) = hook("_ZN2nn5swkbd14InlineKeyboard10InitializeEPv"); int (*calc)(void *) = hook("_ZN2nn5swkbd14InlineKeyboard4CalcEv");
+    static uint8_t kb[0x100], appear_arg[0x400]; static const uint16_t hi[] = {'H', 'i', 0};
+    setenv("DM_KBD", "Kbd", 1);
+    init(kb, NULL); set_changed(kb, on_changed); set_enter(kb, on_enter); set_text(kb, hi); calc(kb);
+    CHECK(g_nseen == 0, "%d callbacks before Appear", g_nseen);
+    appear(kb, appear_arg); calc(kb);
+    CHECK(g_nseen == 2 && seen(0, "Hi") && seen(1, "Kbd"), "%d callbacks, expected Hi then Kbd", g_nseen);
+    calc(kb); CHECK(g_nseen == 2, "a later Calc called back again");
+    g_nseen = 0; init(kb, NULL); appear(kb, appear_arg); calc(kb);
+    CHECK(g_nseen == 2 && seen(0, "") && seen(1, "Kbd"), "after Initialize it starts empty (%d callbacks)", g_nseen);
+    unsetenv("DM_KBD");
     printf("%s: %d/%d\n", fails ? "FAILED" : "all passed", checks - fails, checks);
     return fails != 0;
 }

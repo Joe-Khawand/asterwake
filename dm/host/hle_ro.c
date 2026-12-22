@@ -22,6 +22,29 @@ HLE_FORCE("_ZN2nn2ro12LookupSymbolEPmPKc", "look up a definition by name in the 
     return 0;
 }
 
+#define RO_SYMBOL_NOT_FOUND ((Result)0xa16)  // the SDK's result when the module or the symbol is not there
+static Result ro_symbol(uintptr_t *out, void *p) { if (!p) return RO_SYMBOL_NOT_FOUND; *out = (uintptr_t)p; return 0; }
+// The SDK walks rtld's module lists for these three, which are empty under the host's loader: they answer from the module table
+HLE_FORCE("_ZN2nn2ro21GetModuleAddressRangeEPmS1_m", "the loaded module holding an address", bool, h_ro_ModuleRange, uintptr_t *base, size_t *size, uintptr_t addr) {
+    module_t *m = module_of((const void *)addr);
+    if (!m || !m->loaded) return false;
+    *base = (uintptr_t)m->base; *size = m->size; return true;
+}
+HLE_FORCE("_ZN2nn2ro18LookupModuleSymbolEPmmPKc", "look up a definition in the module at this base", Result, h_ro_LookupAtBase, uintptr_t *out, uintptr_t base, const char *name) {
+    module_t *m = module_of((const void *)base);
+    return ro_symbol(out, name && m && m->loaded && (uintptr_t)m->base == base ? module_sym(m, name) : NULL);
+}
+// ponytail: load order is the module table's, so an NRO loaded late counts at its place in the table, not at the time of its load
+HLE_FORCE("_ZN2nn2ro16LookupNextSymbolEPmPKc", "look up a definition in the modules after the caller's", Result, h_ro_LookupNext, uintptr_t *out, const char *name) {
+    module_t *m = module_of(dm_bigstack_caller(__builtin_return_address(0))); void *p = NULL;
+    for (m = m && name ? m + 1 : g_mod + g_nmod; !p && m < g_mod + g_nmod; m++) if (m->loaded) p = module_sym(m, name);
+    return ro_symbol(out, p);
+}
+// Epic Online Services is never loaded (h_ro_LoadModule). An import nothing defines returns 0, which here means success, and the game goes on to use a null platform (Teenage Mutant
+// Ninja Turtles: Shredder's Revenge). HLE, not HLE_FORCE: a module that does define it wins
+#define EOS_NOT_IMPLEMENTED 16
+HLE("EOS_Initialize", int32_t, h_eos_Initialize, const void *options) { (void)options; LOGQ(hle, "EOS_Initialize: offline, not available"); return EOS_NOT_IMPLEMENTED; }
+
 // nn::ro::Module as the SDK fills it (LoadModuleInternal): +0 the module object (RoModule, inside the NRO on Horizon; the host's module_t here), +8 state (1 = loaded), +0x10 image, +0x18 buffer
 typedef struct { void *module; uint32_t state, pad; const void *image; void *buffer; } ro_module;
 static module_t *module_from(const ro_module *rm) {

@@ -16,6 +16,8 @@ module_t *module_of(const void *p) { (void)p; return NULL; }
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }
 void dm_host_helper_qos(qos_class_t q) { (void)q; }
 
+static int signalled(int since) { for (int i = 0; i < 500 && atomic_load(&g_sig) == since; i++) usleep(1000); return atomic_load(&g_sig) != since; }   // the notify thread signals
+static uint64_t wall_ms(uint64_t since) { return (now_ns() - since) / 1000000; }
 #define FAIL(...) do { printf("FAIL " __VA_ARGS__); puts(""); return 1; } while (0)
 int main(void) {
     enum { CAP = 4800, FRAMES = 960 };   // capacity 100 ms, writes of 20 ms
@@ -42,6 +44,15 @@ int main(void) {
     for (int i = 1; i < CAP / FRAMES; i++) if (h_os_Write(stream, pcm, FRAMES) != FRAMES) FAIL("write %d", i);
     if (h_os_Free(stream) != 0 || h_os_Write(stream, pcm, FRAMES) != 0) FAIL("a full stream took more frames");
 
+    // a stream that starts has room at once: its event fires before any block has played (eFootball Kick-Off! waits for it before the first write)
+    { char s2[0x350] = {0}, ev2[64]; int32_t f2[3] = {OS_PCM16, 2, 0};
+      if (h_os_OpenPoll(s2, NULL, 0, name, f2, CAP) || h_os_Format(s2)->rate != 48000 || h_os_Format(s2)->format != OS_PCM16) FAIL("open without an event, or its format");
+      h_os_Close(s2);
+      if (h_os_Open(s2, ev2, NULL, 0, name, fmt, CAP, 0, 0)) FAIL("second open");
+      int before = atomic_load(&g_sig);
+      if (h_os_Start(s2) || !signalled(before)) FAIL("no event at the start");
+      h_os_Stop(s2); h_os_Close(s2); atomic_store(&g_sig, 0); }
+
     // started, the silent sink plays the 100 ms in real time: the frames come back and the event fired
     if (h_os_Start(stream) || h_os_State(stream) != OS_STARTED) FAIL("start");
     uint64_t t0 = now_ns();
@@ -59,6 +70,24 @@ int main(void) {
     if (h_os_Free(stream) != CAP) FAIL("purge left %d frames queued", CAP - h_os_Free(stream));
     h_os_Close(stream);
     if (h_os_State(stream) != OS_NONE) FAIL("state after close");
+    // AudioOut at 44.1 kHz: played at its own rate, and each buffer taken back while others wait fires the event again
+    char out[0x100] = {0}, ev3[64]; int32_t param[2] = {44100, 2}; static int16_t tone[4][2 * 4410]; static gbuf blk[4];
+    if (h_au_Open(out, ev3, "", (const uint8_t *)param)) FAIL("AudioOut at 44.1 kHz");
+    if (h_au_Rate(out) != 44100) FAIL("rate %d", h_au_Rate(out));
+    for (int i = 0; i < 4; i++) { h_au_SetBuf(&blk[i], tone[i], sizeof tone[i], sizeof tone[i]); if (!h_au_Append(out, &blk[i])) FAIL("append"); }
+    if (*(uint64_t *)((char *)&blk[0] + 0x10) != sizeof tone[0]) FAIL("the SDK's own accessor reads the buffer size at +0x10");
+    if (h_au_Start(out)) FAIL("start at 44.1 kHz");
+    t0 = now_ns(); while (h_au_Played(out) < 4 * 4410 && wall_ms(t0) < 5000) usleep(1000);
+    uint64_t ms44 = wall_ms(t0);
+    if (h_au_Played(out) != 4 * 4410 || ms44 < 340) FAIL("400 ms at 44.1 kHz: %llu frames in %llu ms", (unsigned long long)h_au_Played(out), (unsigned long long)ms44);
+    usleep(20000);
+    for (int i = 0; i < 4; i++) {
+        int before = atomic_load(&g_sig);
+        if (h_au_Released(out) != &blk[i]) FAIL("release order");
+        if (i < 3 && !signalled(before)) FAIL("no event with %d buffers still to take back", 3 - i);
+    }
+    if (h_au_Released(out)) FAIL("a fifth buffer");
+    h_au_Stop(out); h_au_Close(out);
     printf("OutputStream: 100 ms played in %llu ms, %d release events\n", (unsigned long long)ms, atomic_load(&g_sig));
     return 0;
 }

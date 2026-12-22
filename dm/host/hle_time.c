@@ -218,6 +218,7 @@ HLE_FORCE("_ZN2nn4time19StandardSteadyClock19GetCurrentTimePointEPNS0_20SteadyCl
     steady_point(out, NULL); return RES_OK;
 }
 HLE_FORCE("_ZN2nn4time38GetStandardSteadyClockCurrentTimePointEPNS0_20SteadyClockTimePointE", "steady clock in seconds (the free function form, SDK 20)", Result, h_time_SteadyNowFn, uint8_t *out) { return h_time_SteadyNow(out); }
+HLE_FORCE("_ZN2nn4time19StandardSteadyClock3nowEv", "steady clock now(): its seconds", int64_t, h_time_steady_now, void) { uint8_t p[24]; int64_t s; steady_point(p, NULL); memcpy(&s, p, 8); return s; }
 HLE_FORCE("_ZN2nn4time23StandardUserSystemClock14GetCurrentTimeEPNS0_9PosixTimeE", "user clock → host time()", Result, h_time_GetCurrentTime, int64_t *out) {
     int64_t ft = fixed_time(); *out = ft >= 0 ? ft : user_now(); return RES_OK;
 }
@@ -284,8 +285,10 @@ HLE_FORCE("_ZN2nn4time26StandardNetworkSystemClock21GetSystemClockContextEPNS0_1
 // The adjustable clocks (user and network) keep a copy of their standard clock's context in the SDK's detail::MonotonicSystemClock, which Adjust sets and the readers turn into a
 // time through the time service's shared memory, which the host never maps: MonotonicSystemClock::IsAdjusted, GetCurrentTime and GetCurrentTimespec abort (diag::detail::AbortImpl)
 // when it is not mapped. Every adjustable network reader asks IsAdjusted first; the adjustable user clock's now() reads GetCurrentTime. On the host each adjustable clock is its standard
-// clock, which is the host's clock, in every reader. Adjust itself runs as is: it reads the standard clock's context (a take-over) and only sets the SDK's copy
+// clock, which is the host's clock, in every reader. Adjust has nothing to set: no reader looks at the SDK's copy
 HLE_FORCE("_ZN2nn4time25AdjustableUserSystemClock3nowEv", "adjustable user clock now() → host time(), as the user clock", int64_t, h_time_adj_now, void) { return h_time_now(); }
+HLE_FORCE("_ZN2nn4time25AdjustableUserSystemClock6AdjustEv", "adjustable user clock: always the host clock, nothing to adjust", void, h_time_adj_adjust, void) {}
+HLE_FORCE("_ZN2nn4time28AdjustableNetworkSystemClock6AdjustEv", "adjustable network clock: always the host clock, nothing to adjust", void, h_time_adj_net_adjust, void) {}
 HLE_FORCE("_ZN2nn4time25AdjustableUserSystemClock21GetSystemClockContextEPNS0_18SystemClockContextE", "adjustable user clock context, as the user clock's",
           Result, h_time_AdjContext, uint8_t *out) { return h_time_GetContext(out); }
 static Result h_time_NetNow(int64_t *out);   // defined below with the network clock

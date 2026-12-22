@@ -110,7 +110,7 @@ HLE_FORCE("_ZN2nn5audio30GetAudioRendererWorkBufferSizeERKNS0_22AudioRendererPar
 // (g_render_mu). This was one set of globals: a second renderer got no render thread, its updates rendered catch-up frames into the first one's output queue, about 10% of its frames
 // (Mario & Luigi: Brothership), and its own frames were never rendered otherwise
 enum { AR_MAX = 4 };   // AR_MAX as g_rev below
-typedef struct { void *ptr; uint64_t cap, size; } gbuf;       // same as the front of hle_audio.c's AudioOutBuffer
+typedef struct { void *next, *ptr; uint64_t cap, size; void *tag; } gbuf;   // hle_audio.c's gbuf (nn::audio::AudioOutBuffer)
 typedef struct {
     void *handle[2];                         // AudioRendererHandle (renderer object, client state); handle[0] NULL: a free slot
     void *ev;                                // the renderer event the game waits on (g_rev slot, or the game's own object), cleared by each update as Horizon's AudioRenderSystem::Update does; NULL: none to clear
@@ -166,7 +166,7 @@ static void render_main(void *arg) {
     void (*exec)(void *, void *) = gsym("_ZN2nn5audio29ExecuteAudioRendererRenderingENS0_19AudioRendererHandleE");
     void *out = dm_pcmout_open(2);
     gbuf *free_list[NBUF]; int nfree = NBUF;   // The renderer's own blocks (a334797d12): in statics, every render thread filled the same ones, and a block queued for one output was rewritten by the other renderer's thread before it played
-    for (int i = 0; i < NBUF; i++) { a->bufs[i] = (gbuf){a->pcm[i], sizeof a->pcm[i], 0}; free_list[i] = &a->bufs[i]; }
+    for (int i = 0; i < NBUF; i++) { a->bufs[i] = (gbuf){.ptr = a->pcm[i], .cap = sizeof a->pcm[i]}; free_list[i] = &a->bufs[i]; }
     dm_pcmout_start(out);
     // Every guest thread (this one included) is started at the same OS priority, Android's THREAD_PRIORITY_DISPLAY (nice -4; hle_thread.c prio_qos, DM_QOS_MAP off
     // by default): fine for game logic, but this thread has a hard 5 ms deadline the OS does not otherwise know about. Without a fast/MMAP track (the AAudio stream above opens
@@ -731,6 +731,14 @@ HLE_FORCE("_ZN2nn5audio38AcquireAudioDeviceNotificationForInputEPNS_2os11SystemE
     if (atomic_exchange(&g_ad_notify_in, 1)) return 0x499;
     hle_bind_system_event(ev, 0); return RES_OK;
 }
+// SDK 20's name of the input one, and the releases (the event is destroyed and may be acquired again)
+HLE_FORCE("_ZN2nn5audio35AcquireAudioInputDeviceNotificationEPNS_2os11SystemEventE", "input device change notification (SDK 20 name): bound, never signaled", Result, h_ad_NotifyIn20, void *ev) { return h_ad_NotifyIn(ev); }
+static void ad_release(atomic_int *held, void *ev) {
+    void (*destroy)(void *) = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE");
+    if (atomic_exchange(held, 0) && destroy) destroy(ev);
+}
+HLE_FORCE("_ZN2nn5audio36ReleaseAudioOutputDeviceNotificationEPNS_2os11SystemEventE", "output device change notification released: its event is destroyed", void, h_ad_NotifyEnd, void *ev) { ad_release(&g_ad_notify, ev); }
+HLE_FORCE("_ZN2nn5audio35ReleaseAudioInputDeviceNotificationEPNS_2os11SystemEventE", "input device change notification released: its event is destroyed", void, h_ad_NotifyInEnd, void *ev) { ad_release(&g_ad_notify_in, ev); }
 // SDK 7 names of the two above (Super Mario Odyssey): the device-switch event and the active channel count
 HLE_FORCE("_ZN2nn5audio36AcquireAudioDeviceSwitchNotificationEPNS_2os11SystemEventE", "output device switch notification (SDK 7 name): bound, never signaled", void, h_ad_Notify7, void *ev) { hle_bind_system_event(ev, 0); }
 HLE_FORCE("_ZN2nn5audio21GetActiveChannelCountEv", "output channel count (SDK 7 name): 2", int, h_ad_Channels7, void) { return 2; }

@@ -316,6 +316,38 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Fix:** `hle_audio.c` gained the 4-argument hook, which opens through the same `au_open_at` and leaves the release event NULL (`au_open_at(g, NULL, name, param, __builtin_return_address(0))`), so the output polls its released buffers. The log then reads `OpenAudioOut … , no release event (the game polls)`.
 - **Found on:** [Well Dweller](../../dm/games/0100217023F6C000/README.md) (SDK 22.2.0); the game's first `AudioOut` is the "DeviceOut" form, the second its 48 kHz music output.
 
+### AudioOut at another rate than 48 kHz
+
+- **Symptom:** `AudioOut sample rate 44100 not supported`, and the game ends at boot.
+- **Cause:** games on early SDKs open their output at their own rate; the host took 48 kHz only.
+- **Fix:** 8 to 96 kHz open (`hle_audio.c`). The queue plays at the game's rate; Core Audio converts on Apple systems, the existing resampler or the device on Android, and the silent sink keeps the rate's pace.
+- **Check:** `t_output_stream` (44.1 kHz on the silent sink).
+- **Found on:** Mega Man Legacy Collection (SDK 3.7), from a player's report; not run here.
+
+### The host's order of `AudioOutBuffer`'s fields
+
+- **Symptom:** a game with its own resampler or mixer writes nothing and stays silent.
+- **Cause:** the host kept data, buffer size and data size in the first 24 bytes. The SDK's struct has a next pointer in front (40 bytes in all), and accessors the host does not take over read it by the SDK's offsets: `GetAudioOutBufferBufferSize` returned the data size.
+- **Fix:** the host's `gbuf` is the SDK's layout, checked at compile time (`hle_audio.c`, `hle_audren.c`).
+- **Check:** `t_output_stream`, `t_audio`.
+- **Found on:** players' reports; not run here.
+
+### One release event for several played buffers
+
+- **Symptom:** after a stall the sound stays one or more buffers late, or stops.
+- **Cause:** the release event clears itself, and one signal can stand for several buffers. A game that takes one buffer per wait never catches up.
+- **Fix:** taking a buffer back while others wait fires the event again (`hle_audio.c`). A stream that starts fires its event too, as all its room is free: eFootball Kick-Off! waits for it before its first write.
+- **Check:** `t_output_stream`.
+- **Found on:** eFootball Kick-Off! and others, from players' reports; not run here.
+
+### Audio device and recording calls that reached the services
+
+- **Symptom:** `[RED] sf: the game connects to service audin:u` or `auddmg:u itself`, then an abort.
+- **Cause:** some forms were not taken over.
+- **Fix:** recording: `OpenDefaultAudioIn` without an event fails, and the name, state, buffer count, `Contains` and `Flush` answer for an input that is not open. Output streams: `OpenOutputStream` without an event and flags, `GetOutputStreamFormat`, `ListVirtualOutputDevices` (one), `IsVirtualOutputDeviceStreamFormatSupported`. Devices: `AcquireAudioInputDeviceNotification`, and both `Release…DeviceNotification` calls, which destroy the event. `GetAudioOutPlayedSampleCount` counts the frames played (`hle_audio.c`, `hle_audren.c`).
+- **Check:** `t_output_stream` for the streams and the count.
+- **Found on:** players' reports; not run here.
+
 ### SDK 21's OutputStream on a virtual output device
 
 - **Symptom:** `[RED] sf: the game connects to service auddmg:u itself, which the host does not serve`, then `game called nn::diag abort: Result 0xa99` under `nn::audio::GetDefaultVirtualOutputDevice` (`sdk+0x221520`, `audio::detail::GetVirtualOutputDeviceProperties`).

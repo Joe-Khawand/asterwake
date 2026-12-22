@@ -72,10 +72,10 @@ static void *game(void *p) {   // as the game's audio thread: a released block g
 }
 static void setup(int feed) {
     memset(&A, 0, sizeof A); memset(&O, 0, sizeof O);
-    A.ch = 6; atomic_init(&A.state, STATE_STARTED); atomic_init(&A.vol, 0x3f800000u);
+    A.ch = 6; A.rate = RATE; atomic_init(&A.state, STATE_STARTED); atomic_init(&A.vol, 0x3f800000u);
     for (int i = 0; i < NB; i++) {
         for (int f = 0; f < BF; f++) { int16_t *s = pcm[i] + f * 6; memset(s, 0, 12); s[0] = 10000; s[2] = 10000; }   // front left and center: left 10000 + 7070, right 7070
-        blk[i] = (gbuf){pcm[i], sizeof pcm[i], sizeof pcm[i]}; A.q[i] = &blk[i];
+        blk[i] = (gbuf){0, pcm[i], sizeof pcm[i], sizeof pcm[i]}; A.q[i] = &blk[i];
     }
     atomic_init(&A.q_tail, NB);
     O.a = &A; O.ch = 2; O.rate = RATE; atomic_init(&O.lost, 0);

@@ -30,8 +30,8 @@ static int test_surround_output(void) {
         for (int f = 0; f < FRAMES; f++) for (int ch = 0; ch < 6; ch++)
             in[f * 6 + ch] = test < 6 ? (test == ch ? 10000 : 0) : test == 6 ? 32767 : -32768;
         memset(out, 0xa5, sizeof out);
-        gbuf b[2] = {{in, SPLIT * 12, SPLIT * 12}, {in + SPLIT * 6, (FRAMES - SPLIT) * 12, (FRAMES - SPLIT) * 12}};
-        aout a = {.ch = 6};
+        gbuf b[2] = {{0, in, SPLIT * 12, SPLIT * 12}, {0, in + SPLIT * 6, (FRAMES - SPLIT) * 12, (FRAMES - SPLIT) * 12}};
+        aout a = {.ch = 6, .rate = RATE};
         atomic_init(&a.state, STATE_STARTED); atomic_init(&a.vol, 0x3f800000u);
         a.q[0] = b; a.q[1] = b + 1; atomic_init(&a.q_tail, 2);
         AudioBufferList bl = {.mNumberBuffers = 1, .mBuffers = {{2, sizeof out, out}}};
@@ -91,8 +91,8 @@ static int test_app_volume(void) {
     const float app[4] = {-1.f, 0.5f, 0.25f, 0.f}, own[4] = {1.f, 1.f, 0.5f, 1.f};
     const int16_t want[4] = {5000, 5000, 1250, 0};   // the first case keeps the start value: no live change yet
     for (int t = 0; t < 4; t++) {
-        gbuf b = {in, sizeof in, sizeof in};
-        aout a = {.ch = 2};
+        gbuf b = {.ptr = in, .cap = sizeof in, .size = sizeof in};
+        aout a = {.ch = 2, .rate = RATE};
         atomic_init(&a.state, STATE_STARTED); atomic_init(&a.vol, 0x3f800000u);
         a.q[0] = &b; atomic_init(&a.q_tail, 1);
         int key = 1; objmap_put(&key, &a);

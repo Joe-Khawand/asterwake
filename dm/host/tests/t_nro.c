@@ -52,6 +52,7 @@ static void fixture(int i) {
 static void load(int i) { assert(h_ro_LoadModule(&handles[i - 1], raw[i - 1], NULL, 32, 1) == 0); }
 static void unload(int i) { h_ro_UnloadModule(&handles[i - 1]); assert(!g_mod[i].loaded); }
 
+void *dm_bigstack_caller(void *ra) { (void)ra; return images[0].slots; }   // the caller is in module 0
 int main(void) {
     FILE *manifest = tmpfile(); assert(manifest);
     fputs("# NRO manifest\n\nrefused 00 128\n", manifest);
@@ -98,7 +99,12 @@ int main(void) {
     assert(handles[1].module == &g_mod[last] && &g_mod[1] == first_slot);
     assert(nro_find(g_mod[last].sha256) == &g_mod[last]);
     assert((uint64_t)guest_sym("shared") == second && images[0].slots[0] == second + 8);
+    uintptr_t at = 0, base = 0; size_t span = 0;
+    assert(h_ro_LookupNext(&at, "shared") == 0 && at == second && h_ro_LookupNext(&at, "none") == RO_SYMBOL_NOT_FOUND);
+    assert(h_ro_LookupAtBase(&at, (uintptr_t)g_mod[last].base, "shared") == 0 && at == second && h_ro_LookupAtBase(&at, (uintptr_t)g_mod[last].base + 8, "shared") == RO_SYMBOL_NOT_FOUND);
+    assert(h_ro_ModuleRange(&base, &span, second) && base == (uintptr_t)g_mod[last].base && span == g_mod[last].size && !h_ro_ModuleRange(&base, &span, 16));
     h_ro_UnloadModule(&handles[1]); assert(!g_mod[last].loaded && !guest_sym("shared"));
+    assert(!h_ro_ModuleRange(&base, &span, second) && h_ro_LookupNext(&at, "shared") == RO_SYMBOL_NOT_FOUND);
 
     memcpy(g_refused[0], g_mod[1].sha256, 32); g_nrefused = 1;
     uint8_t nrr[0x380] = {0}; memcpy(nrr, "NRR0", 4); *(uint32_t *)(nrr + 0x340) = 0x350; *(uint32_t *)(nrr + 0x344) = 1;
