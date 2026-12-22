@@ -5885,11 +5885,11 @@ def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=Tr
             outs[name].write(package_record(ctl, code, key in qualified) if whole else EMPTY_RECORD); kept += whole
     finally:
         for f in outs.values(): f.close()
-    # Bound startup work and keep ties in deterministic order across parallel splits.
+    # Every pair, the most used first (made before play: DM_VK_PARTS; a start checks the first 128). Ties keep one order across parallel splits.
     programs = sorted(((pair, count) for pair, count in t['source_pairs'].items()
                        if all(keys[key][4][2] for key in pair)), key=lambda item: (-item[1], item[0]))
     with open(os.path.join(pkg, 'source-programs.tsv'), 'w', encoding='ascii', newline='\n') as f:
-        for (vs, fs), files in programs[:128]: f.write(f'{vs}\t{fs}\t{files}\n')
+        for (vs, fs), files in programs: f.write(f'{vs}\t{fs}\t{files}\n')
     sel = os.path.join(pkg, 'selected.txt')   # the keys whose code the package holds (DM_SPLIT_SELECTED): the phone's shaders step splits again when its selection needs others
     if KEEP is not None:
         with open(sel, 'w', encoding='utf-8', newline='\n') as f: f.write(''.join(k + '\n' for k in sorted(KEEP)))
