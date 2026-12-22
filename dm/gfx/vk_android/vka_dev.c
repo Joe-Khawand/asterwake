@@ -175,7 +175,7 @@ static int init_once(void) {
 
     uint32_t nde = 0; vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, NULL);
     VkExtensionProperties *de = calloc(nde ? nde : 1, sizeof *de); vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de);
-    static const char *dext[35]; uint32_t ndext = 0;
+    static const char *dext[36]; uint32_t ndext = 0;
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
       if (qn) VLOGQ(dev, "device extensions of the vendor:%s", q); }
@@ -275,6 +275,8 @@ static int init_once(void) {
     if (x_tba) dext[ndext++] = VK_EXT_TEXEL_BUFFER_ALIGNMENT_EXTENSION_NAME;
     int x_image64 = has_ext(de, nde, VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME);
     if (x_image64) dext[ndext++] = VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME;
+    int x_code = getenv("DM_VK_PIPE_CODE") && has_ext(de, nde, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+    if (x_code) dext[ndext++] = VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME;
     // VK_KHR_compute_shader_derivatives: the SPIR-V of the FSR 4.1 Lite passes (DM_VK_NDSR=5, vka_draw.c ndsr_fsr4) takes derivatives in compute workgroups
     int x_cderiv = has_ext(de, nde, VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME);
     if (x_cderiv) dext[ndext++] = VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME;
@@ -345,6 +347,7 @@ static int init_once(void) {
     static VkPhysicalDeviceMaintenance8FeaturesKHR f8 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_8_FEATURES_KHR};
     static VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT fimage64 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_IMAGE_ATOMIC_INT64_FEATURES_EXT};
     static VkPhysicalDeviceProvokingVertexFeaturesEXT fprov = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT};
+    static VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR fcode = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR};
     void *chain = placed ? &fmp : NULL;
 #define LINK(on, st) if (on) { (st).pNext = chain; chain = &(st); }
     static struct { VkStructureType sType; void *pNext; VkBool32 queuePerfHint; } fph = {(VkStructureType)1000302001};   // VkPhysicalDeviceQueuePerfHintFeaturesQCOM (not in the NDK's headers yet)
@@ -354,7 +357,7 @@ static int init_once(void) {
     LINK(x_list_restart, flist) LINK(x_restart_index, fcut)
     LINK(x_pr, fpr)
     LINK(x_provoking, fprov)
-    LINK(x_image64, fimage64) LINK(merge, f8) LINK(x_vin, fvin) LINK(x_rob, frob) LINK(x_i8, fi8) LINK(x_div, fdiv) LINK(x_ph, fph) LINK(x_gpl, fgpl) LINK(x_mesh, fmesh) LINK(x_fault, ffault) LINK(x_cr, fcr) LINK(x_tba, ftba) LINK(x_cderiv, fcd)
+    LINK(x_image64, fimage64) LINK(x_code, fcode) LINK(merge, f8) LINK(x_vin, fvin) LINK(x_rob, frob) LINK(x_i8, fi8) LINK(x_div, fdiv) LINK(x_ph, fph) LINK(x_gpl, fgpl) LINK(x_mesh, fmesh) LINK(x_fault, ffault) LINK(x_cr, fcr) LINK(x_tba, ftba) LINK(x_cderiv, fcd)
     static VkPhysicalDeviceRepresentativeFragmentTestFeaturesNV frep = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_REPRESENTATIVE_FRAGMENT_TEST_FEATURES_NV};
     LINK(x_rep, frep)
     static VkPhysicalDeviceExtendedDynamicState3FeaturesEXT fmask = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};

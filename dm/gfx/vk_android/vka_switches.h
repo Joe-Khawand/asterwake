@@ -166,6 +166,7 @@
     X(DM_VK_FS_NAN_ZERO,         VKS_AT_USE, restart, shader, "", 0, "0 disables profile output filtering. A list of shader keys adds NaN and infinity filtering.") \
     X(DM_VK_GATE_EVENT,          VKS_AT_USE, restart, sync, "", 0, "0: a gate (a GPU wait for an event the CPU sets, DM_VK_EVENT_GATE) has no host event: the gated work waits...") \
     X(DM_VK_GEOMETRY_MISS,       0, restart, draw, "", 0, "Sample missing geometry mappings. Mode 2 includes spans and mode 3 also reports paired prefixes.") \
+    X(DM_VK_GMEM_HINTS,          1, restart, mem, "", 0, "0: raw global memory's table names a pool only for the 2 MiB chunks it holds whole, as before; 2: for the first pool...") \
     X(DM_VK_GMEM_REACH,          0, restart, mem, "", 0, "=<MiB>: with DM_VK_SB_PEEK, each 64-bit word among the first 32 of a peeked storage buffer that lies in a...") \
     X(DM_VK_GPL,                 VKS_AT_USE, restart, pso, "", 0, "0: graphics pipeline libraries off: a pipeline the cache lacks is made whole instead of linked from stage...") \
     X(DM_VK_GPL_GIVEUP,          3, live, pso, "", 0, "=<n>: graphics pipeline libraries are turned off for the run after n refused pre-rasterization libraries...") \
@@ -351,6 +352,7 @@
     X(DM_VK_PFB_SPV_DIR,         VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<folder>: each .spv module there that reads the texture pool rewritten by vka_spv_pool_fb and validated") \
     X(DM_VK_PICTURE_ASPECT,      VKS_AT_USE, live, present, "", 0, "=<w>:<h>: the picture is fitted to the screen at that shape instead of the frame's own: a native 4:3 mod's...") \
     X(DM_VK_PICTURE_SIZE,        100, live, present, "", 0, "=<percent>: the game's picture is drawn at that share of its fitted (or, with DM_VK_STRETCH, stretched) size,...") \
+    X(DM_VK_PIPE_CODE,           VKS_AT_USE, restart, pso, "", 0, "=<shader key>[,<key>...]: what the driver made of these shaders (statistics, NIR, machine code) in $DM_TEMP/pipe-<key>.txt...") \
     X(DM_VK_PLACED,              VKS_AT_USE, restart, mem, "", 0, "0: memory pools stay anonymous memory instead of placed Vulkan memory, so the GPU sees none (draws then...") \
     X(DM_VK_PLACED_PROBE,        1, restart, mem, "", 0, "0: on a driver that lists neither VK_EXT_map_memory_placed nor VK_KHR_map_memory2, the readiness check and...") \
     X(DM_VK_PLACE_GRANULE_MB,    16, restart, mem, "", 0, "=<MB>: the part size of a memory pool placed by parts (DM_VK_PLACE_PART_MB): only the parts the GPU is given...") \

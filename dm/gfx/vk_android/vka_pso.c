@@ -819,6 +819,45 @@ static void vka_pso_wait_dump(void) {
 }
 void crash_set_wait_dump(void (*fn)(void));
 static void build_reg(void) { crash_set_wait_dump(vka_pso_wait_dump); }
+// DM_VK_PIPE_CODE=<shader key>[,<key>...] (restart): what the driver made of these shaders. The first pipeline with a listed pixel or compute shader is made once more, without
+// the pipeline cache, and its statistics, NIR and machine code go to $DM_TEMP/pipe-<key>.txt (VK_KHR_pipeline_executable_properties, which vka_dev.c then turns on)
+enum { PIPE_CODE_FLAGS = VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR | VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR };
+static int pipe_code_want(uint64_t key) {
+    static _Atomic uint32_t done; const char *e = getenv("DM_VK_PIPE_CODE");
+    for (int i = 0; e && key && i < 32; i++) {
+        char *end; uint64_t k = strtoull(e, &end, 16); if (end == e) break;
+        if (k == key) return !(atomic_fetch_or(&done, 1u << i) >> i & 1);
+        e = end + (*end == ',');
+    }
+    return 0;
+}
+static void pipe_code_write(VkPipeline p, uint64_t key) {
+#define PC_FN(f) PFN_##f f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f)
+    PC_FN(vkGetPipelineExecutablePropertiesKHR); PC_FN(vkGetPipelineExecutableStatisticsKHR); PC_FN(vkGetPipelineExecutableInternalRepresentationsKHR);
+#undef PC_FN
+    const char *dir = getenv("DM_TEMP"); char path[600]; snprintf(path, sizeof path, "%s/pipe-%016llx.txt", dir ? dir : ".", (unsigned long long)key);
+    FILE *f = vkGetPipelineExecutablePropertiesKHR && vkGetPipelineExecutableStatisticsKHR && vkGetPipelineExecutableInternalRepresentationsKHR ? fopen(path, "w") : NULL;
+    if (!f) { VRED("DM_VK_PIPE_CODE: %s not written (the driver does not report it, or the file cannot be made)", path); return; }
+    VkPipelineInfoKHR pi = {VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR, .pipeline = p}; VkPipelineExecutablePropertiesKHR ex[8]; uint32_t n = 8;
+    for (int i = 0; i < 8; i++) ex[i] = (VkPipelineExecutablePropertiesKHR){VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR};
+    if (vkGetPipelineExecutablePropertiesKHR(V.dev, &pi, &n, ex) < 0) n = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        VkPipelineExecutableInfoKHR ei = {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR, .pipeline = p, .executableIndex = i};
+        VkPipelineExecutableStatisticKHR st[64]; uint32_t m = 64; for (int j = 0; j < 64; j++) st[j] = (VkPipelineExecutableStatisticKHR){VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR};
+        if (vkGetPipelineExecutableStatisticsKHR(V.dev, &ei, &m, st) < 0) m = 0;
+        fprintf(f, "== %s, subgroup size %u\n", ex[i].name, ex[i].subgroupSize);
+        for (uint32_t j = 0; j < m; j++) {
+            if (st[j].format == VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR) fprintf(f, "%s: %g\n", st[j].name, st[j].value.f64);
+            else fprintf(f, "%s: %lld\n", st[j].name, st[j].format == VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR ? (long long)st[j].value.b32 : (long long)st[j].value.i64);
+        }
+        VkPipelineExecutableInternalRepresentationKHR ir[8]; m = 8; for (int j = 0; j < 8; j++) ir[j] = (VkPipelineExecutableInternalRepresentationKHR){VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INTERNAL_REPRESENTATION_KHR};
+        if (vkGetPipelineExecutableInternalRepresentationsKHR(V.dev, &ei, &m, ir) < 0) m = 0;   // first the sizes, then the texts
+        for (uint32_t j = 0; j < m; j++) ir[j].pData = calloc(1, ir[j].dataSize + 1);
+        if (m && vkGetPipelineExecutableInternalRepresentationsKHR(V.dev, &ei, &m, ir) >= 0) for (uint32_t j = 0; j < m; j++) if (ir[j].pData && ir[j].isText) fprintf(f, "-- %s\n%s\n", ir[j].name, (char *)ir[j].pData);
+        for (uint32_t j = 0; j < m; j++) free(ir[j].pData);
+    }
+    fclose(f); VLOGQ(pso, "DM_VK_PIPE_CODE: %u programs written to %s", n, path);
+}
 static int build_begin(const char *what, uint64_t vs, uint64_t fs) {
     static pthread_once_t o = PTHREAD_ONCE_INIT; pthread_once(&o, build_reg);
     for (int i = 0; i < NBUILD; i++) { pid_t z = 0; if (atomic_compare_exchange_strong(&g_build[i].tid, &z, -1)) {
@@ -1088,6 +1127,10 @@ static VkPipeline full_pipeline(pstate *P, vka_shader *const sh[VKA_NSTAGE], con
     VkResult r = pc_graphics(g_pc, &P->ci, &p);
     build_end(bslot);
     P->ci.pNext = fbi.pNext;
+    if (r == VK_SUCCESS && sh[1] && pipe_code_want(sh[1]->key)) {
+        VkGraphicsPipelineCreateInfo ci = P->ci; VkPipeline q = VK_NULL_HANDLE; ci.flags |= PIPE_CODE_FLAGS;
+        if (pc_graphics(VK_NULL_HANDLE, &ci, &q) == VK_SUCCESS) { pipe_code_write(q, sh[1]->key); vk.vkDestroyPipeline(V.dev, q, NULL); }
+    }
     uint64_t dns = now_ns() - t0; double ms_ = dns / 1e6;
     pthread_mutex_lock(&g_mu);
     if (r) { p = VK_NULL_HANDLE; g_nfail++; } else { g_ngfx++; g_made++; if (!how) g_frame_made++; }
@@ -3471,6 +3514,10 @@ static cs_result cs_compile(VkDevice dev, PFN_vkCreateComputePipelines create, V
         out.driver_ns = now_ns() - start;
         if (sync) pthread_rwlock_unlock(&g_pc_access);
         if (track) build_end(bs);
+        if (out.result == VK_SUCCESS && dev == V.dev && pipe_code_want(cs->key)) {
+            VkPipeline q = VK_NULL_HANDLE; ci.pNext = feedback.pNext; ci.flags |= PIPE_CODE_FLAGS;
+            if (create(dev, VK_NULL_HANDLE, 1, &ci, NULL, &q) == VK_SUCCESS) { pipe_code_write(q, cs->key); vk.vkDestroyPipeline(dev, q, NULL); }
+        }
     }
     if (out.result != VK_SUCCESS) out.p = VK_NULL_HANDLE;
     return out;
