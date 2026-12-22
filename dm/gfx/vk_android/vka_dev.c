@@ -175,7 +175,7 @@ static int init_once(void) {
 
     uint32_t nde = 0; vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, NULL);
     VkExtensionProperties *de = calloc(nde ? nde : 1, sizeof *de); vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de);
-    static const char *dext[36]; uint32_t ndext = 0;
+    static const char *dext[40]; uint32_t ndext = 0;
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
       if (qn) VLOGQ(dev, "device extensions of the vendor:%s", q); }
@@ -205,6 +205,10 @@ static int init_once(void) {
     const int cs_guard = VKA_ENV("DM_VK_CS_STORAGE_ROBUST", 0) == 1;
     const int x_pr = cs_guard && x_rob && has_ext(de, nde, VK_EXT_PIPELINE_ROBUSTNESS_EXTENSION_NAME);
     if (x_pr) dext[ndext++] = VK_EXT_PIPELINE_ROBUSTNESS_EXTENSION_NAME;
+    int x_border = has_ext(de, nde, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
+    if (x_border) dext[ndext++] = VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME;
+    int x_slice = has_ext(de, nde, VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME);
+    if (x_slice) dext[ndext++] = VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME;
     int x_list_restart = 0, x_restart_index = 0;
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
     x_list_restart = has_ext(de, nde, VK_EXT_PRIMITIVE_TOPOLOGY_LIST_RESTART_EXTENSION_NAME);
@@ -354,6 +358,9 @@ static int init_once(void) {
     static VkPhysicalDevicePipelineRobustnessFeaturesEXT fpr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_ROBUSTNESS_FEATURES_EXT};
     static VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT flist = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_TOPOLOGY_LIST_RESTART_FEATURES_EXT};
     static VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT fcut = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_RESTART_INDEX_FEATURES_EXT};
+    static VkPhysicalDeviceCustomBorderColorFeaturesEXT fborder = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT};
+    static VkPhysicalDeviceImage2DViewOf3DFeaturesEXT fslice = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_2D_VIEW_OF_3D_FEATURES_EXT};
+    LINK(x_border, fborder) LINK(x_slice, fslice)
     LINK(x_list_restart, flist) LINK(x_restart_index, fcut)
     LINK(x_pr, fpr)
     LINK(x_provoking, fprov)
@@ -439,6 +446,11 @@ static int init_once(void) {
     if ((r = vk.vkCreateDevice(V.pd, &g_dci, vka_hostmem_callbacks(), &V.dev))) { VRED("vkCreateDevice %d", r); return 0; }
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
+    if (x_border && fborder.customBorderColors && fborder.customBorderColorWithoutFormat) {
+        VkPhysicalDeviceCustomBorderColorPropertiesEXT pb = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_PROPERTIES_EXT}; VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pb};
+        vk.vkGetPhysicalDeviceProperties2(V.pd, &p2); V.border_max = pb.maxCustomBorderColorSamplers < INT32_MAX ? (int)pb.maxCustomBorderColorSamplers : INT32_MAX;
+    }
+    V.slice_views = x_slice && fslice.image2DViewOf3D && fslice.sampler2DViewOf3D;
     V.list_restart = x_list_restart && flist.primitiveTopologyListRestart;
     V.patch_restart = x_list_restart && flist.primitiveTopologyPatchListRestart;
     V.set_restart_index = x_restart_index && fcut.primitiveRestartIndex ?

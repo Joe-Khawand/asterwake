@@ -247,8 +247,8 @@ int main(void) {
         code += draw[draw.index('int vka_state_op('):draw.index('    case OP_SET_TEX_POOL:')]
         code += draw[draw.index('    case OP_VIEWPORTS:'):draw.index('    case OP_DEPTH_RANGE:')]
         code += '    }\n    return 1;\n}\n'
-        start = draw.index('static VkViewport draw_viewport(')
-        code += draw[start:draw.index('\n}', start) + 2]
+        start = draw.index('static VkViewport draw_viewport_i(')
+        code += draw[start:draw.index('\n', draw.index('static VkViewport draw_viewport(', start)) + 1]
         code += r"""
 // The attachmentless branch in rp_begin still needs an area for shader side effects.
 static int no_targets(const vka_dstate *d, unsigned width, unsigned height) {

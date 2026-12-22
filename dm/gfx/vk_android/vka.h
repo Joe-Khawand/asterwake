@@ -127,6 +127,8 @@ typedef struct {
     int provoking_last;   // Last vertex and per-pipeline selection available together
     int cs_storage_robust;   // per-pipeline only, for address-derived storage operands
     int list_restart, patch_restart;
+    int slice_views;  // a 2D view of one slice of a 3D image can be sampled and written (VK_EXT_image_2d_view_of_3d)
+    int border_max;   // samplers with a border colour of their own (VK_EXT_custom_border_color, without a format); 0: none
     PFN_vkCmdSetPrimitiveRestartIndexEXT set_restart_index;
     int push_desc, vin_dyn, sample_mask_dyn, null_desc, idx8, divisor, logic_op, dual_src, geom, tess, depth_clamp, cs_deriv, fsr_ahb, fill_lines, wide_lines, depth_bias_clamp, multi_vp, a2c;
     int depth_bounds;   // depthBounds: NVN's depth bounds test (nvnCommandBufferSetDepthBounds, vka_draw.c); without it the bounds are ignored, as before
@@ -420,6 +422,7 @@ typedef struct vka_img {
     uint64_t named_frame;    // the frame a texture ID was last found to name it, unused and its storage written (vka_tex.c reup_unused)
     uint64_t pfb_frame;      // the frame the GPU last read it through the texture pool (vka_tex.c pfb_hit; 0 = never): evicted, its slot reads 0 for a frame when read again
     uint8_t pool_named;      // a slot of the sampled pool table was written with a view of it (write_tex): parts in flight may read it through the pool until that slot is written again (mtl_tex_release)
+    int no_view;             // tries to remake it with another view format (sampled_need); VIEW_TRIES: refused, not tried again
     int no_storage;          // remaking it with storage use was refused (img_storage_upgrade): not tried again
     int holds;               // references taken from outside the recording thread (vka_tex_acquire / vka_tex_ref: the present, frame generation, capture), which read img unlocked: the image is not remade while held (img_storage_upgrade)
     // Content from guest storage (vka_tex.c storage_mode): track = re-uploaded when the CPU writes its pages (write-protected after each upload, nvn_dirty.c),
@@ -598,6 +601,8 @@ int vka_png_rgb(const char *path, const uint8_t *rgb, int w, int h);   // vka_ct
 const char *vka_ctl_dir(void);                                         // vka_ctl.c: the folder of DM_CTL's file
 int vka_swap_rb(void);
 
+void vka_blend_att(const blend_st *s, VkPipelineColorBlendAttachmentState *a);
+void vka_img_view_format(vka_img *im, VkFormat f, VkCommandBuffer cb);
 VkImageView vka_rect_target(vka_img *im, VkFormat fmt, uint32_t lv, uint32_t layer);
 // Success holds the source across all targets. Release with vka_tex_drop.
 int vka_rect_source(uint64_t handle, VkCommandBuffer cb, vka_img **im, VkExtent2D *size, VkDescriptorImageInfo *ii);
@@ -629,7 +634,7 @@ VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int sto
 VkImageView vka_tex_output_view(int id, VkCommandBuffer cb, uint8_t dim, vka_img **out);   // storage image for an emitted draw or dispatch
 VkFormat vka_tex_id_vkfmt(int id);   // the format texture ID id is viewed in, not its (possibly shared) image's (vka_tex.c)
 VkImageView vka_tex_id_view_bits(int id, VkCommandBuffer cb, VkImageLayout *layout);   // a storage view of its image as R32_UINT (4-byte texels), not written into the bindless table (vka_tex.c)
-int vka_tex_id_pending_rec(int id, uint8_t dim);
+int vka_tex_id_pending_rec(int id, uint8_t dim, int sampled);   // sampled: also when a sampled view of that shape needs the image remade with another view format
 int vka_tex_ahead(const int *ids, int n);
 void vka_tex_ahead_end(void);
 int vka_tex_id_storage_pending(int id);            // texture ID id's image exists without storage use and would be remade with it at its next storage binding (a draw ends its pass first)
@@ -668,6 +673,8 @@ typedef struct vka_shader {
     struct vka_texmod *tex;             // stage modules with float textures and images retyped for integer textures (vka_shader_tex_module)
     uint32_t inst_bind;                 // an instanced variant: the uniform binding it was made for + 1 (the prewarm list records it with the base key)
     struct vka_gslink *gslink;          // a geometry shader's modules with outputs added for a pixel shader's inputs, by vertex / pixel pair (vka_shader_gs_link_module)
+    uint8_t gs_in, gs_decl;            // a geometry shader: the vertices of the primitive its modules are rewritten for (vka_shader_gs_input), 0 as in the library; those the library module declares, 0 not read yet
+    uint8_t multi_vp;                  // a stage before the rasterizer: 1 its module picks a viewport, 2 it does not, 0 not read yet (vka_shader_multi_vp)
     uint8_t srgb_opaque;                // a compute shader: 1 its module decodes sRGB into opaque texels, 2 it does not, 0 not read yet (vka_shader_srgb_opaque)
     uint8_t fcomp[8];                   // a pixel shader: the components of each colour output its module can write (vka_spv_fout_comps), for the write mask; all 0xf when not read
     struct vka_memu_sh *memu_d;         // a task / mesh shader drawn through compute: its layout and compute / vertex forms (vka_memu.c), made at its first draw
@@ -733,6 +740,8 @@ VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func);  
 uint32_t vka_shader_sg_pin(int stage);              // DMSH_VK_STAGE_*: the subgroup size its subgroup shaders' pipelines require (vka_shader.c sg_plan), 0 = none
 VkShaderModule vka_shader_cs_module(vka_shader *s);  // a compute shader's module: its DMSH_VK_MOD_SHUFFLE_LDS one where the device takes it (vka_shader.c shuffle_plan) and the shader does not run as one-invocation subgroups, else the base
 VkShaderModule vka_shader_spec_module(vka_shader *s, int gl);   // a task / mesh module with its specialization constants folded (GL depth = gl), VK_NULL_HANDLE = not needed
+vka_shader *vka_shader_gs_input(vka_shader *s, int vertices);   // a geometry shader for a draw whose primitives have that many vertices; NULL: refused (logged)
+int vka_shader_multi_vp(vka_shader *s);   // whether its library module picks a viewport (BuiltIn ViewportIndex), read once at its first pipeline
 int vka_shader_srgb_opaque(vka_shader *s);   // whether its library module decodes sRGB into opaque texels (vka_spv_srgb_opaque), read once; the replay thread only
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask);   // 1 = vka_shader_img_module has a module for these masks (asked without holding one)
 VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t smask);   // a compute module with the float storage images at bindings umask / smask as uint / int (vka_spv_img_retype); VK_NULL_HANDLE = cannot
@@ -749,6 +758,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *k);   
 int vka_shader_tex_range(const vka_shader *s);   // the stage's binding range (set 0 bindings range * DMSH_VK_STAGE_BINDINGS + n)
 int vka_shader_fout_retyped(vka_shader *s, uint32_t umask, uint32_t smask);   // 1 when that module is a rewritten one (not the base module it falls back to)   // the base pixel module with those float outputs as uint / int vectors of their bits (vka_spv_fout_retype), made once per masks
 #define VKA_FS_RETYPE 4                  // vka_gkey.fs_variant beyond the library's pixel DMSH_VK_MOD_* (4 is DMSH_VK_MOD_SHUFFLE_LDS of compute modules, never a pixel variant): the base pixel module with its float outputs at integer attachments retyped (vka_pso.c fout_masks)
+int vka_shader_dual(const vka_shader *s);   // 1: it has, or can be given, a module whose colour output 1 is target 0's second blend source (DMSH_VK_MOD_DUAL)
 VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t smask);   // the base module with those float inputs as uvec4 / ivec4 (vka_spv_vin_retype), made once per masks   // the module of that variant (DMSH_VK_MOD_*), made on first use; VK_NULL_HANDLE = the entry has none   // the shader of key in library L (the game's, or the selftest's own); NULL = not there or refused
 int vka_shlib_check_all(const vka_shlib *L);   // every module and compute pipeline of L made (DM_VK_SHLIB_CHECK=1): the failures
 int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out);   // host-visible memory for the process's life (c1 bytes, the support and zero buffers)
@@ -786,7 +796,7 @@ typedef struct {
     blend_st blend[8]; color_st color; chmask_st chmask; ms_st ms; poly_st poly; ds_st ds;
     va_st attr[32]; int nattr; vs_st stream[16]; int nstream; NVNbufferRange vbuf[16];
     uint32_t st_vmask[2], st_wmask[2], st_ref[2];
-    p_poly_offset po; float vp[16][4]; float dr[2]; unsigned vp_mask; int depth_clamp; vka_raster_state raster; uint8_t vp_sw[16][4];
+    p_poly_offset po; float vp[16][4]; float dr[2]; float drx[16][2]; p_scissor scx[16]; unsigned vp_mask, scx_mask; int vp_many; int depth_clamp; vka_raster_state raster; uint8_t vp_sw[16][4];
     p_depth_bounds dbnd;               // SetDepthBounds as the game passed it (resolved at the draw: nvn_dbnd.h)
     uint8_t vp_origin[16];             // per viewport: the recording device's window origin, 1 + NVNwindowOriginMode (p_viewports.origin), 0 = the device origin now
     float blend_color[4], alpha_ref, line_width;

@@ -182,6 +182,8 @@ static struct { typeof(regions) *regions; typeof(move) *move; } vk = {regions, m
 #define vkCmdCopyBufferToImage(cb,b,i,l,n,r) regions(n,r)
 #define vkCmdCopyImageToBuffer(cb,i,l,b,n,r) regions(n,r)
 #define vkCmdCopyBuffer(cb,s,d,n,c) move(c)
+#define ds_layout(im) 0   // no packed depth-stencil image here
+#define ds_move(...) (assert(0), 0)
 #define vka_tex_get(t,cb) (&image)
 #define vka_tex_own(...) ((void)0)
 #define vka_tex_soft_copy(...) ((void)0)
@@ -305,6 +307,8 @@ int main(void) {
 #include <vulkan/vulkan_core.h>
 #include "nvn_obj.h"
 #include "vka_t2tpath.h"
+#define t2t_bits(...) (assert(0), 0)   // colour textures alone here: neither helper of the depth copies is reached
+#define depth_resolve(...) (assert(0), 0)
 typedef struct { VkFormat vk, view; unsigned kind, srgb, bpb, bw, bh; } vka_fmt;
 typedef struct { VkImage img; nvn_texdesc d; vka_fmt f; unsigned aspect, depth, layers, samples, block_wrote, block_writer; uint8_t half; } vka_img;
 typedef int vka_imem;

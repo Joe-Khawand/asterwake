@@ -1044,7 +1044,7 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 - **Symptom:** a black screen while the frame loop runs at full rate, with `[RED] NVN unimplemented function called: nvnCommandBufferDrawTexture`; once drawn, the picture alternates frame by frame between the right image and another texture's (a solid colour, a still image).
 - **Cause:** the call draws a texture region (texels, through the handle's sampler) into the destination region of the bound colour targets (pixels) without a shader of the game's, and the host had no implementation. Its handle holds IDs of the texture and sampler pools the command buffer bound, as a bind's does: read as IDs of the first pool, a game that draws from a second pool got that pool's textures at the same IDs.
 - **Fix:** recorded as `OP_DRAW_TEX` with the handle moved to the bound pools, as `bind_handles` does (`hle_nvn.c`), and replayed by `draw_tex` (`nvn_mtl.m`): its own render pass per bound colour target after the pass in progress, the pending clears landed first, with the scissor and channel mask; the replay's analyses (pass fusion, deferral, clear hoisting, the store lookahead) treat it as a texture copy. Region coordinates map to the targets' rows directly in either window origin, since the host keeps the Switch's memory layout. Blending is not applied (`[RED] DrawTexture with blending on`), and integer, depth and compressed targets are not drawn.
-- **Android** · `DM_VK_DRAW_TEXTURE=1` tests sampled 2D colour views with the handle's sampler. Each single-layer, single-sample target gets the pixels whose centres fall inside both the destination and scissor, with its channel mask. The host reuses the present shaders and requires push descriptors. Blending, integer and depth views, image feedback, half-size and block-writer targets remain unsupported. Occlusion counts remain conservative.
+- **Android** · sampled 2D colour views with the handle's sampler; `DM_VK_DRAW_TEXTURE=0` leaves the call out. Each single-layer, single-sample target gets the pixels whose centres fall inside both the destination and scissor, with its channel mask and blending. The host reuses the present shaders and requires push descriptors. Integer and depth views, image feedback, half-size and block-writer targets remain unsupported. Occlusion counts remain conservative.
 - **Found on:** [Streets of Rage 4](../../dm/games/0100EC9010258000/README.md): its scene target gets the movie frame this way (the intro, the title's flames), from movie textures registered at IDs 256 and 257 of a second texture pool.
 
 ### Rasterizer discard preserves vertex storage writes
@@ -1407,6 +1407,44 @@ The Vulkan layer (`dm/gfx/vk/hle_vk.m`) was written for Hades; Super Mario Galax
 - **Cause:** target 0 blends with a `SRC1` factor and the pixel shader writes outputs 0 and 1. NVN, as Maxwell, takes output 1 as target 0's second source; the translator declares it `[[color(1)]]`, and Metal reads a second source only from `[[color(0), index(1)]]`. With no such output, Metal 4's blend compiler crashes building the pipeline's colour state ([An unwritten secondary blend source](#an-unwritten-secondary-blend-source) left a written output 1 alone).
 - **Fix:** `dmsh_build.py` `fs_dual` gives a pixel shader listed in the profile's `dual_want.tsv` that writes exactly colours 0 and 1 a second entry point, `main0_d`, the same body with output 1 as `[[color(0), index(1)]]` (`entry_d` in its reflection). `pso_desc` takes it for a pipeline whose output-0 target blends with a `SRC1` factor (`pso_reads_src1`); output 1's attachment, if the pass has one, is then left unwritten, as on Maxwell. A shader without the entry point blends with zero for the second source, as an unwritten one, with a red line naming it, and `DM_NVN_DUAL_WANT=<file>` appends every such key to a file for the profile's list. Only listed shaders get the entry point: 5,474 of Arceus's 6,156 pixel shaders write exactly colours 0 and 1, nearly all for a second render target. `t_missing_src1` checks both Metal pipeline paths with the entry point.
 - **Found on:** [Pokémon Legends: Arceus](../../dm/games/01001F5010DFA000/README.md): `f4f36a03b0c6691d` (`system_resource/gfx2/shader/env/system/ha_post_effects.bnsh`, variation 4: RGBA16Float, destination factor `SRC1_ALPHA`) and `ff45da02e225f961`, in the first minute.
+
+### Two-source blending, vertex integers and viewports without a profile (Android)
+
+- **Symptom:** (Android) three silent differences from the console: a pipeline blending with a `SRC1` factor used zero for the second source unless the profile's `dual_want.tsv` listed its pixel shader; 32-bit integer vertex attributes that NVN converts to floats (`*32_UI2F`, `*32_I2F`) reached the shader as raw bits; scissors, depth ranges and viewports of indexes 1 to 15 were dropped.
+- **Fix:** general, in the host:
+  - `vka_shader_dual` / `fs_module` (`vka_shader.c`): a pixel shader that writes exactly float colours 0 and 1 gets the module with output 1 at Location 0, Index 1 from its base module (`vka_spv_dual_source`) when a pipeline blends with `SRC1`.
+  - `vka_spv_vin_retype` (`vka_spvpatch.c`): a location in both masks is read as an integer and converted (`OpConvertSToF`). `RGB10A2_UI2F` / `_I2F` use the packed scaled formats. An attribute format the device cannot fetch is logged once, and an 8- or 16-bit one of three components is read with four (`vin_device`).
+  - `OP_VP_ARRAY` records the other scissors and depth ranges. A pipeline whose last stage before the rasterizer writes `ViewportIndex` (`vka_shader_multi_vp`) has 16 viewports and its draws set them all; every other pipeline and draw is as before.
+- **Limits:** a 32-bit unsigned attribute from 2^31 up converts as negative. `ViewportMask` (one primitive to several viewports) has no Vulkan counterpart on Adreno and still draws to viewport 0. Viewport swizzles other than a y flip are logged once and drawn unswizzled.
+- **Check:** `dm/gfx/tests/t_vk_nvn.c` groups `blend`, `vertex` and `viewport` on an Apple M3 through MoltenVK, `t_android_spvpatch`. No phone run yet.
+
+### Geometry shaders fed points, lines or adjacency (Android)
+
+- **Symptom:** (Android) a draw of points or lines through a geometry shader shows nothing or garbage: point sprites, trails and line renderers.
+- **Cause:** a Maxwell geometry shader's header does not say which primitive it takes; the draw does. The library's modules therefore all declare triangles, and Vulkan requires the declared input to match the draw's topology.
+- **Fix:** general, in the host: `vka_shader_gs_input` (`vka_shader.c`) gives a draw of another primitive a module of the same shader with that input mode and per-vertex arrays of its length (`vka_spv_gs_input`), made once per shader and primitive. Draws of triangles keep the library's module. A shader that reads a vertex the primitive does not have is left as it was and logged.
+- **Evidence:** all 23 geometry shaders of Kirby Air Riders' captured library read only their first vertex and write a strip of up to 8, as shaders fed points do; each is accepted for every primitive and valid for `spirv-val`.
+- **Limits:** the vertex count a shader reads from its invocation information stays the triangle's; a native passthrough of three vertices is refused for points and lines.
+- **Check:** `t_android_spvpatch`. The Mac's drivers have no geometry shaders, so no picture was checked; no phone run yet.
+
+### Primitive restart the device lacks (Android)
+
+- **Symptom:** (Android) indexed draws missing, with `indexed draw needs unavailable restart support` in the log.
+- **Cause:** a restart index other than all ones needs `VK_EXT_primitive_restart_index`, and restart in a list needs `primitiveTopologyListRestart`; without them the draw was skipped. A restart index above the index type's range was skipped too, though no index can equal it.
+- **Fix:** general, in the host: a direct draw's indices are copied with the restart resolved (`index_restart_ok`, `compact_list`, `recut`); an index out of range cuts nothing. An indirect draw's count is the GPU's, so it is still skipped and logged.
+- **Check:** `t_vk_nvn` group `prims`.
+
+### What the NVN layer leaves out (Android)
+
+Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it as a known limit:
+
+- Blend modes 0x15 to 0x1e and 0x21 of `BlendState::SetAdvancedMode` (multiply, screen, overlay and the like): no fixed-function equivalent.
+- Viewport swizzles other than a y flip.
+- `MIRROR_CLAMP_TO_BORDER` sampling: no Vulkan equivalent.
+- A 2D view of one slice of a volume on a device without `VK_EXT_image_2d_view_of_3d` (Turnip has it; `vka_tex.c` `view_of`, no phone run yet).
+- Alpha of buffer textures of formats without alpha (`RGBX8` and the like): the stored fourth value is read.
+- Counters other than samples passed and timestamps: their reports read 0.
+- `ClearTexture` of a depth texture.
 
 ### Dual-source blending from output location 1
 

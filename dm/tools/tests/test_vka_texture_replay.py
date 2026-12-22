@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
 #include <stdatomic.h>
 #include <assert.h>
 #include <stdlib.h>
-static struct { VkPhysicalDevice pd; VkDevice dev; } V;
+static struct { VkPhysicalDevice pd; VkDevice dev; int slice_views; } V;
 static struct {
     PFN_vkDestroyImage vkDestroyImage;
     PFN_vkGetPhysicalDeviceImageFormatProperties vkGetPhysicalDeviceImageFormatProperties;
@@ -1526,9 +1526,12 @@ int main(void) {
         lookup = hle[first:hle.index('\n}', first) + 2]
         run_fixture(r'''
 #include <assert.h>
+#include <stdatomic.h>
+#include <stdint.h>
 #include <string.h>
 #define __ANDROID__ 1
 #define NVN_NFUNC 2
+#define LOG(...) ((void)0)
 #define LOGQ(...) ((void)0)
 static int count;
 static int nvn_counting(void) { return count; }
@@ -3626,7 +3629,7 @@ int main(void) {
 static int switch_value, created;
 #define VKA_ENV(name, def) switch_value
 #define VRED_ONCE(...) ((void)0)
-static struct { VkDevice dev; VkPhysicalDeviceProperties props; int minmax; } V;
+static struct { VkDevice dev; VkPhysicalDeviceProperties props; int minmax, border_max; } V;
 static VkResult create(VkDevice d, const VkSamplerCreateInfo *ci, const VkAllocationCallbacks *a, VkSampler *s) {
     *s = (VkSampler)(uintptr_t)++created; return VK_SUCCESS;
 }

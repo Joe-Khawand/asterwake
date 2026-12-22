@@ -1,0 +1,63 @@
+#version 450
+// The shaders of t_vk_nvn.c, one per define, laid out as the shader library's ABI (dmsh_abi_vk.h). Hand-written: no game code
+#extension GL_ARB_shader_viewport_layer_array : enable
+#ifdef VS       // a rectangle (or any primitive) from the uniform rectangle; vertex i is corner (i & 1, i >> 1), or a vertex buffer position with ATTR
+layout(set = 0, binding = 0, std140) uniform U { vec4 rect, z; } u;
+layout(constant_id = 0) const bool GL_DEPTH = false;
+#ifdef ATTR
+layout(location = 0) in vec4 a;
+#endif
+layout(location = 0) out vec4 uv;
+void main() {
+#ifdef ATTR
+    vec2 k = a.xy;
+#else
+    vec2 k = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1 & 1);
+#endif
+    gl_Position = vec4(u.rect.xy + u.rect.zw * k, u.z.x, 1); gl_PointSize = u.z.y > 0 ? u.z.y : 1; uv = vec4(k, 0, 1);
+    if (GL_DEPTH) gl_Position.z = gl_Position.z * 0.5 + gl_Position.w * 0.5;
+#ifdef VPORT
+    gl_ViewportIndex = gl_InstanceIndex;
+#endif
+}
+#endif
+#ifdef FS       // constant colours: output i is c[i] (T: vec4 / uvec4 / ivec4)
+layout(set = 0, binding = 256, std140) uniform C { T c[8]; } u;
+layout(location = 0) out T o0;
+#ifdef DUAL
+layout(location = 0, index = 1) out T o1;
+#elif defined TWO
+layout(location = 1) out T o1;
+#endif
+void main() {
+    o0 = u.c[0];
+#if defined DUAL || defined TWO
+    o1 = u.c[1];
+#endif
+}
+#endif
+#ifdef FSTEX    // the texture of slot 0 at uv
+layout(set = 0, binding = 256) uniform sampler2D t0;
+layout(location = 0) in vec4 uv;
+layout(location = 0) out vec4 o0;
+void main() { o0 = texture(t0, uv.xy); }
+#endif
+#ifdef CS       // texel (x, y) of level c.x, layer / slice c.y of the texture of slot 0, as bits: word 4 * (y * c.z + x)
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { uvec4 v[]; } b;
+layout(set = 0, binding = 1, std140) uniform C { ivec4 c; } u;
+layout(set = 0, binding = 2) uniform S t0;
+#ifndef SIZE
+#define SIZE textureSize(t0, u.c.x).xy
+#endif
+void main() {
+    for (int y = 0; y < SIZE.y; y++) for (int x = 0; x < SIZE.x; x++) b.v[y * u.c.z + x] = BITS(FETCH);
+}
+#endif
+#ifdef CSSAMP   // the texture of slot 0 sampled at 16 coordinates c[i].xyz with compare / level c[i].w
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { vec4 v[]; } b;
+layout(set = 0, binding = 1, std140) uniform C { vec4 c[16]; } u;
+layout(set = 0, binding = 2) uniform sampler2D t0;
+void main() { for (int i = 0; i < 16; i++) b.v[i] = textureLod(t0, u.c[i].xy, u.c[i].w); }
+#endif

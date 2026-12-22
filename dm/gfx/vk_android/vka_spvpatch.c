@@ -6,6 +6,7 @@
 // input only a float, normalized or scaled format, and a USCALED stand-in hands the shader the bits of 5.0 instead of 5. So for a pipeline whose integer attributes feed float
 // inputs, the vertex module is rewritten: those inputs become uvec4 / ivec4 (Input variables of the integer vector type), and each load of one, or of a component through an
 // access chain, is followed by an OpBitcast back to the float type the body expects. The bits are then Maxwell's, and the attribute keeps its own integer format.
+// A location in both masks is an integer the state asks to convert (NVN's *32_UI2F and *32_I2F, which have no Vulkan format): an ivec4 whose loads go through OpConvertSToF.
 // nvn_mtl.m reaches the same bits by converting such attributes on the CPU into float32 bits (vconv_int); the Apple chain's dmsh_vin is the reverse case (integer inputs fed float formats).
 #include "vka_spvpatch.h"
 #include <stdlib.h>
@@ -13,7 +14,7 @@
 #include <stdio.h>
 
 enum { OpExtInst = 12, OpName = 5, OpMemberName = 6, OpEntryPoint = 15, OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypePointer = 32, OpFunction = 54,
-       OpVariable = 59, OpLoad = 61, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpMemberDecorate = 72, OpBitcast = 124,
+       OpVariable = 59, OpLoad = 61, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpMemberDecorate = 72, OpBitcast = 124, OpConvertSToF = 111,
        OpDecorateId = 332, OpDecorateString = 5632, OpMemberDecorateString = 5633 };
 enum { DecLocation = 30, SCInput = 1 };
 enum { OpConstantFalse = 42, OpSpecConstantTrue = 48, OpSpecConstantFalse = 49, OpSpecConstant = 50, OpSpecConstantComposite = 51, OpSpecConstantOp = 52, DecSpecId = 1 };
@@ -27,11 +28,12 @@ static int put_n(vec_t *v, const uint32_t *x, size_t n) { for (size_t i = 0; i <
 
 uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, size_t *out_nw, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
-    uint32_t *cls = NULL; vec_t o = {0};   // cls[id]: 0 untouched, 1 a retyped input or a chain into one, as uint, 2 as int (bit 4: the id is a pointer to a vec4)
+    uint32_t *cls = NULL; vec_t o = {0};   // cls[id]: 0 untouched, 1 a retyped input or a chain into one, as uint, 2 as int (bit 4: the id is a pointer to a vec4; bit 5: loads convert)
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     uint32_t bound = w[3];
     if (!(cls = calloc(bound, 4))) { snprintf(err, errn, "out of memory"); return NULL; }
-    if ((umask | smask) == 0 || (umask & smask)) FAIL("no input, or an input both uint and int");
+    if ((umask | smask) == 0) FAIL("no input");
+    uint32_t conv = umask & smask; umask &= ~conv;
     // Pass 1: locations, the types, the Input variables
     uint32_t *loc = calloc(bound, 4); if (!loc) FAIL("out of memory");
     for (uint32_t i = 0; i < bound; i++) loc[i] = ~0u;
@@ -72,7 +74,7 @@ uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint3
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
         if (op == OpVariable && len >= 4 && w[i + 3] == SCInput && w[i + 2] < bound && w[i + 1] == p_in_v4f) {
             uint32_t id = w[i + 2], l = loc[id];
-            if (l < 32 && ((umask | smask) >> l & 1)) { cls[id] = (umask >> l & 1 ? 1 : 2) | 16; if (nmoved < 32) moved[nmoved++] = id; found |= 1u << l; }
+            if (l < 32 && ((umask | smask) >> l & 1)) { cls[id] = (umask >> l & 1 ? 1 : 2) | 16 | (conv >> l & 1 ? 32 : 0); if (nmoved < 32) moved[nmoved++] = id; found |= 1u << l; }
         }
         i += len;
     }
@@ -99,7 +101,7 @@ uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint3
             int vec = len == 4;
             if (!vec && len != 5) FAIL("an access chain of %u indexes into a retyped input", len - 4);
             (void)rt;
-            cls[r] = (uint32_t)(c + 1) | (vec ? 16 : 0);
+            cls[r] = (uint32_t)(c + 1) | (vec ? 16 : 0) | (cls[w[i + 3]] & 32);
             if (!put_n(&o, in, len)) FAIL("out of memory");
             o.w[o.n - len + 1] = p_in[c][vec];
             i += len; continue;
@@ -109,7 +111,7 @@ uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint3
             uint32_t ft = w[i + 1], r = w[i + 2], tmp = nb++;
             if (!put_n(&o, in, len)) FAIL("out of memory");
             o.w[o.n - len + 1] = vec ? t_v[c] : t_s[c]; o.w[o.n - len + 2] = tmp;
-            uint32_t x[4] = {4u << 16 | OpBitcast, ft, r, tmp}; if (!put_n(&o, x, 4)) FAIL("out of memory");
+            uint32_t x[4] = {4u << 16 | (cls[w[i + 3]] & 32 ? OpConvertSToF : OpBitcast), ft, r, tmp}; if (!put_n(&o, x, 4)) FAIL("out of memory");
             i += len; continue;
         }
         // Any other use of a retyped variable or chain (a call argument, a copy): not understood, refused. Debug names, decorations and the entry point's interface are fine
@@ -126,6 +128,85 @@ fail:
     free(cls); free(o.w);
     return NULL;
 #undef FAIL
+}
+
+// vka_spv_gs_input: a Maxwell geometry shader's header does not say what primitive it takes (the draw does), so every library module declares triangles, and a pipeline that
+// feeds one points or lines is invalid: nothing or garbage is drawn. The module for primitives of n vertices has that input mode and per-vertex input arrays of n. Refused: a
+// module that reads a vertex the primitive does not have (the translator's passthrough of three vertices among them), an array type also used for something else
+static const uint32_t GS_IN[5][2] = {{19, 1}, {20, 2}, {21, 4}, {22, 3}, {23, 6}};   // ExecutionMode, vertices
+int vka_spv_gs_vertices(const uint32_t *w, size_t nw) {
+    enum { OpExecutionMode = 16 };
+    for (size_t i = 5; i + 2 < nw && w[i] >> 16; i += w[i] >> 16) {
+        if ((w[i] & 0xffff) == OpFunction) break;
+        if ((w[i] & 0xffff) == OpExecutionMode) for (int k = 0; k < 5; k++) if (w[i + 2] == GS_IN[k][0]) return (int)GS_IN[k][1];
+    }
+    return 0;
+}
+uint32_t *vka_spv_gs_input(const uint32_t *w, size_t nw, uint32_t n, size_t *out_nw, char *err, size_t errn) {
+#define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
+    enum { OpExecutionMode = 16, OpTypeArray = 28, OpConst = 43, IsArray = 1, IsInput = 2, IsOther = 4, IsVar = 8 };
+    vec_t o = {0}; uint32_t *cv = NULL, *ty = NULL; uint8_t *f = NULL; uint32_t have = (uint32_t)vka_spv_gs_vertices(w, nw), mode = 0, u32 = 0, len_id = 0;
+    for (int k = 0; k < 5; k++) if (GS_IN[k][1] == n) mode = GS_IN[k][0];
+    if (!have || !mode) FAIL("no input primitive of %u vertices", n);
+    uint32_t bound = w[3]; cv = calloc(bound, 4); ty = calloc(bound, 4); f = calloc(bound, 1); if (!cv || !ty || !f) FAIL("out of memory");
+    for (size_t i = 5; i < nw;) {   // the arrays behind Input pointers, and what else uses them; ty: an array's length id, a pointer's pointee, a variable's array
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *x = w + i;
+        if (!len || i + len > nw) FAIL("bad instruction at word %zu", i);
+        int ids = op == OpTypeInt ? 1 : op == OpConst || op == OpVariable ? 2 : op == OpTypeArray ? 3 : 0;   // (leading operands that are ids indexed below)
+        for (int k = 1; k <= ids; k++) if ((uint32_t)k >= len || x[k] >= bound) FAIL("bad id");
+        if (op == OpTypePointer && (len < 4 || x[1] >= bound)) FAIL("bad id");
+        if (op == OpTypeInt && x[2] == 32 && !x[3]) u32 = x[1];
+        else if (op == OpConst && len == 4) cv[x[2]] = x[3];
+        else if (op == OpTypeArray && x[3] < bound) { if (cv[x[3]] == have) { f[x[1]] |= IsArray; ty[x[1]] = x[3]; } }
+        else if (op == OpTypePointer && x[3] < bound && f[x[3]] & IsArray) { ty[x[1]] = x[3]; f[x[3]] |= x[2] == SCInput ? IsInput : IsOther; }
+        else if (op == OpVariable && x[3] == SCInput && ty[x[1]] && f[ty[x[1]]] & IsArray) f[x[2]] |= IsVar;
+        else if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len > 4 && x[3] < bound && f[x[3]] & IsVar && x[4] < bound && cv[x[4]] >= n) FAIL("it reads vertex %u of a primitive of %u", cv[x[4]], n);
+        i += len;
+    }
+    for (uint32_t v = 0; v < bound; v++) if (f[v] & IsInput && f[v] & IsOther) FAIL("an input array type with other uses");
+    if (!u32) FAIL("no uint type");
+    if (!put_n(&o, w, 5)) FAIL("out of memory");
+    for (size_t i = 5; i < nw; i += w[i] >> 16) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16, at = 0, to = 0;
+        if (op == OpExecutionMode) for (int k = 0; k < 5; k++) if (w[i + 2] == GS_IN[k][0]) { at = 2; to = mode; }
+        if (op == OpTypeArray && f[w[i + 1]] & IsInput) {
+            if (!len_id) { len_id = bound; uint32_t x[4] = {4u << 16 | OpConst, u32, len_id, n}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
+            at = 3; to = len_id;
+        }
+        if (!put_n(&o, w + i, len)) FAIL("out of memory");
+        if (at) o.w[o.n - len + at] = to;
+    }
+    o.w[3] = bound + 1; free(cv); free(ty); free(f); *out_nw = o.n; return o.w;
+fail:
+    free(cv); free(ty); free(f); free(o.w); return NULL;
+#undef FAIL
+}
+int vka_spv_builtin(const uint32_t *w, size_t nw, uint32_t builtin) {
+    enum { DecBuiltIn = 11 };
+    for (size_t i = 5; i < nw && w[i] >> 16 && i + (w[i] >> 16) <= nw; i += w[i] >> 16) {
+        uint32_t op = w[i] & 0xffff, at = op == OpDecorate ? 2 : 3;
+        if (op == OpFunction) break;
+        if ((op == OpDecorate || op == OpMemberDecorate) && w[i] >> 16 == at + 2 && w[i + at] == DecBuiltIn && w[i + at + 1] == builtin) return 1;
+    }
+    return 0;
+}
+
+// vka_spv_dual_source: NVN's SRC1 blend factors read colour output 1 as target 0's second source, Vulkan only one at Location 0, Index 1. *w (malloc'd, *nw words) with that
+// output moved there (one OpDecorate more). 0: no output at Location 1 (a module already made so among them), nothing changed
+int vka_spv_dual_source(uint32_t **w, size_t *nw) {
+    enum { DecIndex = 32, SCOutput_ = 3 };
+    const uint32_t *in = *w; size_t n = *nw; if (n < 5 || in[0] != 0x07230203) return 0;
+    for (size_t v = 5; v < n && in[v] >> 16; v += in[v] >> 16) {
+        if ((in[v] & 0xffff) != OpVariable || in[v] >> 16 < 4 || v + 4 > n || in[v + 3] != SCOutput_) continue;
+        for (size_t i = 5; i < v && in[i] >> 16; i += in[i] >> 16) {
+            if (in[i] != (4u << 16 | OpDecorate) || in[i + 1] != in[v + 2] || in[i + 2] != DecLocation || in[i + 3] != 1) continue;
+            uint32_t *o = malloc((n + 4) * 4); if (!o) return 0;
+            const uint32_t x[4] = {4u << 16 | OpDecorate, in[v + 2], DecIndex, 1};
+            memcpy(o, in, (i + 4) * 4); o[i + 3] = 0; memcpy(o + i + 4, x, sizeof x); memcpy(o + i + 8, in + i + 4, (n - i - 4) * 4);
+            free(*w); *w = o; *nw = n + 4; return 1;
+        }
+    }
+    return 0;
 }
 
 // vka_spv_subgroup_single: subgroup operations in a stage the device has none for. The Adreno 840 lists subgroup operations for the fragment and compute stages only
