@@ -207,7 +207,7 @@
     X(DM_VK_GW_HOSTWRITE,        0, live, tex, "", 1, "=<mode>: what a CPU write into a GPU-written image does (experiment)") \
     X(DM_VK_GW_HOSTWRITE_LOG,    64, live, tex, "", 1, "=<n> (default 64): with DM_VK_GW_HOSTWRITE, the most lines") \
     X(DM_VK_GW_SORT_KEEP,        1, live, tex, "", 0, "0: the live images are sorted by storage address again at every submission start with a done GPU write into...") \
-    X(DM_VK_HALF_BCAST,          V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, shader, "", 0, "0 / 1 / =<stage mask>: half-subgroup shuffles as two broadcasts and a select in task and mesh shaders (1)...") \
+    X(DM_VK_HALF_BCAST,          V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, shader, "", 0, "0 / 1 / =<stage mask>: half-subgroup shuffles as two broadcasts and a select in task, mesh and pixel shaders (1)...") \
     X(DM_VK_HANG_EXIT,           1, live, sync, "", 0, "0: after a GPU hang the game runs on without the GPU instead of the host exiting") \
     X(DM_VK_HANG_S,              6.0, live, sync, "", 0, "=<s>: the seconds a fence may stay unreached before a GPU hang is declared") \
     X(DM_VK_HOLD_COMPUTE_DEVICE, 1, restart, pso, "", 0, "0: build the boot hold's library compute pipelines on the game device. By default Turnip with mapped cache entries uses a temporary device.") \

@@ -94,13 +94,13 @@ static void shuffle_plan(void) {
 }
 // Half-subgroup shuffles as broadcasts (vka_spv_half_bcast: ir3 makes each shuffle a loop of rotates, a constant lane is one broadcast). Only where the stage the module runs
 // in has exactly 64 lanes (pinned by sg_plan, or the device's fixed size) and the device has ballot there, on a 64-lane library. DM_VK_HALF_BCAST (restart): 0 = off;
-// 1 = the modules of task and mesh shaders (default on VK_DRIVER_ID_MESA_TURNIP, 0 on other drivers: Qualcomm's shuffles natively); any other value = a VkShaderStageFlags
-// mask of the library stages whose modules take it (0xe0 adds compute's base modules, 0xd0 pixel shaders: measure those first). Only task / mesh were measured: Ocarina of
-// Time's grass, mesh draws through compute on the Adreno 740, GPU busy about 1.7 ms (6 %) lower a frame
+// 1 = the modules of task, mesh and pixel shaders (default on VK_DRIVER_ID_MESA_TURNIP, 0 on other drivers: Qualcomm's shuffles natively); any other value = a
+// VkShaderStageFlags mask of the library stages whose modules take it (0xf0 adds compute's base modules: no difference in PRAGMATA). Adreno 740, GPU busy a frame: Ocarina of
+// Time's grass, mesh draws through compute, about 1.7 ms (6 %) lower; pixel shaders with 33 to 65 such shuffles in PRAGMATA's first corridor 89.7 -> 62.9 ms
 static uint32_t g_hb_stages;   // VkShaderStageFlags of library stages (sg_plan)
 static void half_bcast_plan(unsigned sg) {
     int v = VKA_ENV("DM_VK_HALF_BCAST", V.driver_id == VK_DRIVER_ID_MESA_TURNIP);
-    g_hb_stages = sg != 64 || !(V.subgroup_ops & VK_SUBGROUP_FEATURE_BALLOT_BIT) ? 0 : v == 1 ? VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT : (uint32_t)v;
+    g_hb_stages = sg != 64 || !(V.subgroup_ops & VK_SUBGROUP_FEATURE_BALLOT_BIT) ? 0 : v == 1 ? VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT : (uint32_t)v;
     if (g_hb_stages) VLOGQ(shader, "half-subgroup shuffles as broadcasts: in the modules of library stages %#x that run at 64 lanes (DM_VK_HALF_BCAST=0: off)", g_hb_stages);
     else if (v) VLOGQ(shader, "half-subgroup shuffles as broadcasts: off (%s)", sg != 64 ? "the library is not built for 64 lanes" : "no ballot on this device");
 }
