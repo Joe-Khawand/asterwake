@@ -533,7 +533,7 @@ void mtl_pso_line(char *out, size_t n) {
     if ((loads || failed) && k > 0 && (size_t)k < n)
         k += snprintf(out + k, n - k, ", %u predicted pipelines loaded from the store (%u could not be)", loads, failed);
     if (V.gpl && k > 0 && (size_t)k + 3 < n) { memcpy(out + k, "; ", 3); vka_gpl_line(out + k + 2, n - (size_t)k - 2); }
-    size_t o = strlen(out); char a[400]; vka_pso_async_line(a, sizeof a);
+    size_t o = strlen(out); char a[1200]; vka_pso_async_line(a, sizeof a);
     if (a[0] && o + 2 < n) snprintf(out + o, n - o, "; %s", a);
 }
 
@@ -1230,7 +1230,7 @@ static void lib_why(int kind, const void *key, char *out, size_t cap) {
     const kmap *m = &g_lib[kind];
     for (size_t i = 0; i < m->cap; i++) {
         const void *k = m->e[i].key;
-        if (!k || !memcmp(k, key, m->klen)) continue;
+        if (!k || !m->e[i].val || !memcmp(k, key, m->klen)) continue;
         const prekey *q = PRE_OF(k); const fskey *g = FS_OF(k);
         if ((p && memcmp(p->mod_id, q->mod_id, sizeof p->mod_id)) || (f && f->mod_id != g->mod_id)) continue;   // another shader
         n++;
@@ -1246,17 +1246,24 @@ static void lib_why(int kind, const void *key, char *out, size_t cap) {
     size_t o = (size_t)snprintf(out, cap, "its shader was compiled %u time%s before under another key, differing in:", n, n == 1 ? "" : "s");
     for (unsigned b = 0; b < sizeof name / sizeof name[0]; b++) if (d & (1u << b) && o < cap) o += (size_t)snprintf(out + o, cap - o, " %s", name[b]);
 }
-static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPipelineCreateInfo *ci, VkGraphicsPipelineLibraryFlagsEXT part, int *refused, uint64_t vs, uint64_t fs) {
+// cached 1: only a part that is made already or that the driver's cache holds: nothing is compiled, no other thread waited for (VK_NULL_HANDLE: neither, and the key is free again)
+static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPipelineCreateInfo *ci, VkGraphicsPipelineLibraryFlagsEXT part, int *refused, uint64_t vs, uint64_t fs, int cached) {
     uint64_t h = fnv(key, klen, 1469598103934665603ull);
     pthread_mutex_lock(&g_mu);
     void *hit;
-    while ((hit = km_get(&g_lib[kind], key, h)) == LIB_BUSY) { if (!g_la_self) la_raise(kind, h); pthread_cond_wait(&g_lib_cv, &g_mu); }   // (looked up again: an adaptation may have emptied the map meanwhile)
-    if (!hit) { km_put(&g_lib[kind], key, h, LIB_BUSY); if (g_la_self) { g_la_claim[g_la_self - 1].kind = kind; g_la_claim[g_la_self - 1].h = h; } }
+    while ((hit = km_get(&g_lib[kind], key, h)) == LIB_BUSY) {
+        if (cached) { pthread_mutex_unlock(&g_mu); return VK_NULL_HANDLE; }
+        if (!g_la_self) la_raise(kind, h);
+        pthread_cond_wait(&g_lib_cv, &g_mu);
+    }   // (looked up again: an adaptation may have emptied the map meanwhile)
+    if (!hit) { void **s = km_slot(&g_lib[kind], key, h); if (s) *s = LIB_BUSY; else km_put(&g_lib[kind], key, h, LIB_BUSY);   // (s: a try without a compile left the key without a part)
+                if (g_la_self) { g_la_claim[g_la_self - 1].kind = kind; g_la_claim[g_la_self - 1].h = h; } }
     pthread_mutex_unlock(&g_mu);
     if (hit) return hit == LIB_REFUSED ? VK_NULL_HANDLE : (VkPipeline)hit;
     int shp = kind == L_PRE || kind == L_PREFS;
     VkGraphicsPipelineLibraryCreateInfoEXT li = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, .pNext = shp && (g_pre_adapt & A_NORI) ? NULL : ci->pNext, .flags = part};
-    ci->pNext = &li; ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | (g_pre_adapt & A_RETAIN ? VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0);
+    ci->pNext = &li; ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | (g_pre_adapt & A_RETAIN ? VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0)
+                                | (cached ? VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT : 0);
     uint64_t t0 = now_ns();
     int bs = build_begin(g_lib_name[kind], vs, fs);
     VkPipeline p = VK_NULL_HANDLE; VkResult r = pc_graphics(shp && (g_pre_adapt & A_NOCACHE) ? VK_NULL_HANDLE : g_pc, ci, &p);
@@ -1267,7 +1274,7 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
     if (r) p = VK_NULL_HANDLE; else g_nlib[kind]++;
     g_lib_ms += ms_;
     void **slot = km_slot(&g_lib[kind], key, h);   // (gone if an adaptation emptied the map while it was made: then not kept, as it was made without the adaptation)
-    if (slot) *slot = p ? (void *)p : LIB_REFUSED;
+    if (slot) *slot = p ? (void *)p : cached ? NULL : LIB_REFUSED;
     if (g_la_self) g_la_claim[g_la_self - 1].kind = -1;
     pthread_cond_broadcast(&g_lib_cv);
     // At 250 ms, not 1 s: the freezes after Dark Link (aw149, 2026-11-28) were 0.5-0.9 s waits for vk-psoasync's part compile; not in the boot hold, which compiles thousands
@@ -1275,6 +1282,7 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
     char why[200] = "";
     if (ms_ >= LIB_WHY_MS && kind != L_VI && kind != L_FO && !atomic_load_explicit(&g_prep, memory_order_relaxed)) lib_why(kind, key, why, sizeof why);
     pthread_mutex_unlock(&g_mu);
+    if (cached && !p) return VK_NULL_HANDLE;   // (made, or refused and logged, on the background thread)
     if (why[0]) {
         char tn[16] = "?"; pthread_getname_np(pthread_self(), tn, sizeof tn);
         VLOG("%s of %.0f ms on %s, shaders %016llx / %016llx: %s", g_lib_name[kind], ms_, tn, (unsigned long long)vs, (unsigned long long)fs, why);
@@ -1417,7 +1425,7 @@ static int par_fs_on(void) { static _Atomic int v = -1; int r = atomic_load(&v);
 typedef struct { gpl_parts *G; VkGraphicsPipelineCreateInfo cf; VkPipeline p; } par_fs_job;
 static void *par_fs_main(void *a) {
     par_fs_job *j = a; pthread_setname_np(pthread_self(), "vk-fspart"); vka_fp_host("vk-fspart");
-    j->p = lib_make(L_FS, &j->G->key.fs, sizeof j->G->key.fs, &j->cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, j->G->fs_key);
+    j->p = lib_make(L_FS, &j->G->key.fs, sizeof j->G->key.fs, &j->cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, j->G->fs_key, 0);
     return NULL;
 }
 static int par_fs_want(const gpl_parts *G) {
@@ -1428,15 +1436,15 @@ static int par_fs_want(const gpl_parts *G) {
     pthread_mutex_unlock(&g_mu);
     return r;
 }
-// The two shader parts of P into part[*nparts..] (one with A_COMBINED), each made once, with the refusal's probe and the give-up. 0 = a part failed
-static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t *nparts) {
+// The two shader parts of P into part[*nparts..] (one with A_COMBINED), each made once, with the refusal's probe and the give-up. 0 = a part failed (cached, lib_make: or needs a compile)
+static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t *nparts, int cached) {
     VkPipelineShaderStageCreateInfo *pre = G->pre, *fs = G->fs; uint32_t npre = G->npre; VkRenderPass rp = G->rp; uint64_t vs_key = G->vs_key, fs_key = G->fs_key;
     if (g_pre_adapt & A_COMBINED) {
         VkPipelineShaderStageCreateInfo both[5]; uint32_t nb = 0; for (uint32_t i = 0; i < npre; i++) both[nb++] = pre[i]; if (fs) both[nb++] = *fs;
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &G->ri0, .stageCount = nb, .pStages = both, .pTessellationState = P->tess ? &P->ts : NULL,
                                            .pViewportState = &P->vp, .pRasterizationState = &P->rs, .pMultisampleState = &P->ms, .pDepthStencilState = &P->ds, .pDynamicState = &G->dy[L_PREFS], .layout = P->ci.layout,
                                            .renderPass = rp};
-        if (!(part[(*nparts)++] = lib_make(L_PREFS, &G->key, sizeof G->key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT | VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, vs_key, fs_key))) return 0;
+        if (!(part[(*nparts)++] = lib_make(L_PREFS, &G->key, sizeof G->key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT | VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, vs_key, fs_key, cached))) return 0;
     } else {
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &G->ri0, .stageCount = npre, .pStages = pre, .pTessellationState = P->tess ? &P->ts : NULL,
                                            .pViewportState = &P->vp, .pRasterizationState = &P->rs, .pDynamicState = &G->dy[L_PRE], .layout = P->ci.layout, .renderPass = rp};
@@ -1444,8 +1452,8 @@ static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t 
         VkGraphicsPipelineCreateInfo ci_probe = ci;   // (lib_make chains its own structure onto ci and restores it)
         VkGraphicsPipelineCreateInfo cf = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &G->ri0, .stageCount = fs ? 1 : 0, .pStages = fs, .pMultisampleState = &P->ms,
                                            .pDepthStencilState = &P->ds, .pDynamicState = &G->dy[L_FS], .layout = P->ci.layout, .renderPass = rp};
-        par_fs_job pj = {G, cf, VK_NULL_HANDLE}; pthread_t pth; int par = par_fs_want(G) && !vka_compiler_thread(&pth, par_fs_main, &pj);   // (joined before this returns)
-        if (!(part[(*nparts)++] = lib_make(L_PRE, &G->key.pre, sizeof G->key.pre, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT, &refused, vs_key, 0))) {
+        par_fs_job pj = {G, cf, VK_NULL_HANDLE}; pthread_t pth; int par = !cached && par_fs_want(G) && !vka_compiler_thread(&pth, par_fs_main, &pj);   // (joined before this returns)
+        if (!(part[(*nparts)++] = lib_make(L_PRE, &G->key.pre, sizeof G->key.pre, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT, &refused, vs_key, 0, cached))) {
             if (par) pthread_join(pth, NULL);   // (its fragment library stays in the map)
             if (refused && !__atomic_load_n(&g_nlib[L_PRE], __ATOMIC_RELAXED)) {
                 int first = 0;
@@ -1463,7 +1471,7 @@ static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t 
             return 0;
         }
         if (par) { pthread_join(pth, NULL); atomic_fetch_add(&g_par_fs, 1); }
-        if (!(part[(*nparts)++] = par ? pj.p : lib_make(L_FS, &G->key.fs, sizeof G->key.fs, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key))) return 0;
+        if (!(part[(*nparts)++] = par ? pj.p : lib_make(L_FS, &G->key.fs, sizeof G->key.fs, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, cached))) return 0;
     }
     return 1;
 }
@@ -1477,15 +1485,15 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int *ready) {
     {   vikey key; memset(&key, 0, sizeof key); key.topo = k->topo; key.vin_static = k->vin_static;
         if (k->vin_static) { memcpy(key.va, k->va, sizeof key.va); memcpy(key.vb, k->vb, sizeof key.vb); }
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pVertexInputState = &P->vi, .pInputAssemblyState = &P->ia, .pDynamicState = &G.dy[L_VI]};
-        if (!(part[nparts++] = lib_make(L_VI, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, NULL, 0, 0))) return VK_NULL_HANDLE; }
-    if (!gpl_shader_parts(P, &G, part, &nparts)) return VK_NULL_HANDLE;
+        if (!(part[nparts++] = lib_make(L_VI, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, NULL, 0, 0, 0))) return VK_NULL_HANDLE; }
+    if (!gpl_shader_parts(P, &G, part, &nparts, 0)) return VK_NULL_HANDLE;
     {   fokey key; memset(&key, 0, sizeof key);
         memcpy(key.cfmt, k->cfmt, sizeof key.cfmt); key.dfmt = k->dfmt; key.sfmt = k->sfmt; key.ncolor = k->ncolor; key.samples = (uint8_t)P->ms.rasterizationSamples; key.a2c = k->a2c;
         key.disabled_samples = k->disabled_samples;
         key.logic_en = k->logic_en; key.logic_op = k->logic_op; key.vin_static = (uint8_t)k->vin_static; memcpy(key.att, k->att, sizeof key.att);
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &P->ri, .pMultisampleState = &P->ms, .pColorBlendState = &P->bs, .pDynamicState = &G.dy[L_FO],
                                            .renderPass = rp};   // (with a render pass the formats come from it; P->ri is then ignored)
-        if (!(part[nparts++] = lib_make(L_FO, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT, NULL, 0, 0))) return VK_NULL_HANDLE; }
+        if (!(part[nparts++] = lib_make(L_FO, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT, NULL, 0, 0, 0))) return VK_NULL_HANDLE; }
     // The link takes the compiled libraries alone. The shader modules are used only when a shader part is made.
     VkPipelineLibraryCreateInfoKHR libs = {VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR, .libraryCount = nparts, .pLibraries = part};
     VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &libs, .layout = P->ci.layout, .renderPass = rp};   // no LINK_TIME_OPTIMIZATION: the fast link
@@ -1785,7 +1793,7 @@ static void la_one(const la_job *j) {
     k.exclusive = 0;
     k.conservative = 0;
     k.representative = 0;
-    if (P && gpl_on() && !(sh[4] && !sh[3]) && pstate_fill(P, sh, &lay, &k)) { gpl_parts G; gpl_keys(P, &k, &G); VkPipeline part[2]; uint32_t np = 0; gpl_shader_parts(P, &G, part, &np);
+    if (P && gpl_on() && !(sh[4] && !sh[3]) && pstate_fill(P, sh, &lay, &k)) { gpl_parts G; gpl_keys(P, &k, &G); VkPipeline part[2]; uint32_t np = 0; gpl_shader_parts(P, &G, part, &np, 0);
         // known from now on: the same program created again is left alone instead of being looked up and queued once more
         pthread_mutex_lock(&g_la_mu); vkla_prog_add(&la_state()->known, k5); pthread_mutex_unlock(&g_la_mu); }
     if (P) spec_end(key);
@@ -2990,7 +2998,11 @@ static void busy_wait(gval *g) {
 // (vka_pso_redrawn, vka_draw.c pass_redrawn; counted as "waited"). Mesh pipelines are still made on the frame path; compute pipelines go through the same queue
 // (DM_VK_CS_ASYNC, cs_obtain). Open: the cause, slow library compiles on Turnip, is not addressed. cs: a compute job (sh[5] its shader, g an entry of g_cs; len, k unused)
 int vka_pso_redrawn = 1;
-static _Atomic uint64_t g_as_kept;   // frame-path builds for passes whose targets are not drawn every frame
+static _Atomic uint64_t g_as_kept, g_as_kept_ns, g_as_kept_max;   // frame-path builds for passes whose targets are not drawn every frame, the frame's time in them and the longest
+static void kept_time(uint64_t t0) {
+    uint64_t d = now_ns() - t0, m = atomic_load(&g_as_kept_max);
+    atomic_fetch_add(&g_as_kept_ns, d); while (d > m && !atomic_compare_exchange_weak(&g_as_kept_max, &m, d)) {}
+}
 typedef struct as_job { struct as_job *next; gval *g; size_t len; vka_shader *sh[VKA_NSTAGE]; vka_layout lay; vka_gkey k; uint64_t t0, cost; int cs, load; uint64_t umask, smask; } as_job;   // umask, smask: a compute job's retyped images (cs_obtain); load: from the prediction store first (ps_obtain)
 static as_job *g_as_head, **g_as_tail = &g_as_head; static pthread_mutex_t g_as_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_as_cv = PTHREAD_COND_INITIALIZER;
 static _Atomic uint64_t g_as_queued, g_as_made, g_as_skips, g_as_ns, g_as_lat_max_ns; static _Atomic int g_as_depth, g_as_depth_max;
@@ -3091,7 +3103,7 @@ static void as_queue(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], cons
 // With DM_VK_PSO_ASYNC on this mode does nothing (those threads take every draw already)
 vklb_draw vka_pso_late = {.depth_write = 1};   // (until a draw fills it: not late)
 static _Atomic int g_lb_n;   // the late-draw thread started (1) or not
-static _Atomic uint64_t g_lb_linked;   // late draws linked on the frame path instead, their two shader libraries made already (DM_VK_PSO_LIBS_AHEAD, gfx_obtain)
+static _Atomic uint64_t g_lb_linked;   // draws joined on the frame path instead of left out, their two shader parts made already (DM_VK_PSO_JOIN, gfx_obtain)
 static int g_lb_on, g_lb_layer;
 // DM_VK_PSO_ASYNC_LAYER (restart; default 1, 0 = off: only the blend rule): with the mode on, a draw whose program has a shader of the run-time layer may come late too, whatever
 // its blend. Its draws were skipped for seconds until the layer had the shader, and when a layer arrived the programs it completed all made their pipelines on the frame path in
@@ -3124,18 +3136,20 @@ void vka_pso_async_line(char *out, size_t n) {
     pthread_mutex_unlock(&g_as_mu);
     if (blend) {
         snprintf(out, n, "late blended draws (DM_VK_PSO_ASYNC_BLEND): %llu skipped while their pipeline was made in the background (%llu pipelines queued, %llu made, %.0f ms in all, "
-                 "longest wait from the miss %.0f ms), %llu made on the frame path for targets not drawn every frame, %llu linked on the frame path with both shader libraries ready, %llu picked for a waiting draw",
+                 "longest wait from the miss %.0f ms), %llu made on the frame path for targets not drawn every frame (%.0f ms, longest %.0f), %llu joined at the draw from shader parts already made (DM_VK_PSO_JOIN), %llu picked for a waiting draw",
                  (unsigned long long)atomic_load(&g_as_skips), (unsigned long long)atomic_load(&g_as_queued), (unsigned long long)atomic_load(&g_as_made), atomic_load(&g_as_ns) / 1e6,
-                 atomic_load(&g_as_lat_max_ns) / 1e6, (unsigned long long)atomic_load(&g_as_kept), (unsigned long long)atomic_load(&g_lb_linked), (unsigned long long)nn);
+                 atomic_load(&g_as_lat_max_ns) / 1e6, (unsigned long long)atomic_load(&g_as_kept), atomic_load(&g_as_kept_ns) / 1e6, atomic_load(&g_as_kept_max) / 1e6,
+                 (unsigned long long)atomic_load(&g_lb_linked), (unsigned long long)nn);
         return;
     }
     snprintf(out, n, "asynchronous: %llu queued, %llu made (%.0f ms in all, longest wait from the miss %.0f ms), deepest queue %d, draws skipped waiting %llu, "
-             "%llu made on the frame path for targets not drawn every frame; "
+             "%llu made on the frame path for targets not drawn every frame (%.0f ms, longest %.0f), %llu joined at the draw from shader parts already made (DM_VK_PSO_JOIN); "
              "background compiles %d at once (%s), their gate held the frame's %.0f ms and the speculative ones %.0f ms; "
              "taken %s: %llu cheapest (mean wait %.0f ms), %llu oldest (mean wait %.0f ms), %llu picked for a waiting draw; "
              "compute dispatches that waited for their pipeline %llu, %llu of them not made in time, %.0f ms in all (DM_VK_CS_WAIT_MS)",
              (unsigned long long)atomic_load(&g_as_queued), (unsigned long long)atomic_load(&g_as_made), atomic_load(&g_as_ns) / 1e6, atomic_load(&g_as_lat_max_ns) / 1e6,
-             atomic_load(&g_as_depth_max), (unsigned long long)atomic_load(&g_as_skips), (unsigned long long)atomic_load(&g_as_kept), atomic_load(&g_gate_slots), pso_overlap() ? "ungated: DM_VK_PREWARM_OVERLAP=1" : "by memory, DM_VK_PSO_SLOTS",
+             atomic_load(&g_as_depth_max), (unsigned long long)atomic_load(&g_as_skips), (unsigned long long)atomic_load(&g_as_kept), atomic_load(&g_as_kept_ns) / 1e6,
+             atomic_load(&g_as_kept_max) / 1e6, (unsigned long long)atomic_load(&g_lb_linked), atomic_load(&g_gate_slots), pso_overlap() ? "ungated: DM_VK_PREWARM_OVERLAP=1" : "by memory, DM_VK_PSO_SLOTS",
              atomic_load(&g_gate_frame_wait_ns) / 1e6, atomic_load(&g_gate_spec_wait_ns) / 1e6,
              g_as_order ? "least cost first, the oldest in turn (DM_VK_PSO_ORDER)" : "in arrival order (DM_VK_PSO_ORDER=0)",
              (unsigned long long)cn, cl, (unsigned long long)on, ol, (unsigned long long)nn,
@@ -3156,7 +3170,9 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
         if (g->busy && kept) atomic_fetch_add(&g_as_kept, 1);
         if (g->busy) {
             if (!g->pw) atomic_store_explicit(&g_as_needed, g, memory_order_relaxed);
+            uint64_t t0 = now_ns();
             busy_wait(g);
+            if (kept) kept_time(t0);
             if (!g->pw) atomic_store_explicit(&g_as_needed, NULL, memory_order_relaxed);
         }
         pthread_mutex_unlock(&g_mu);
@@ -3180,9 +3196,14 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
             if (p) { g_ngfx++; g_made++; g_frame_made++; g_probe_hit++; g_create_ms += dns / 1e6; } else { g_probe_miss++; g_probe_miss_ns += dns; }
             g_create_ns += dns;
             pthread_mutex_unlock(&g_mu);
-            // DM_VK_PSO_ASYNC_BLEND (no DM_VK_PSO_ASYNC threads) with the libraries made ahead: when both shader parts are made already, the link costs milliseconds and
-            // compiles no shader, so the draw is linked here instead of skipped (the effect is not late). DM_VK_PSO_ASYNC's own threads keep their behaviour
-            if (!p && !k->exclusive && !k->conservative && !k->representative && as_threads() == 0 && la_on()) { gpl_parts G; gpl_keys(P, k, &G); ready = gpl_ready(&G); }
+            // DM_VK_PSO_JOIN (live, 1): when both shader parts exist (made this run for another state, or in the driver's cache from an earlier one), the join compiles no
+            // shader (Turnip on the Adreno 740: 0.02 ms, 0.19 at most, the tries 0.05 ms each), so the draw is made now instead of left out. About half of the pipelines
+            // queued here were such joins (1,104 of 41 device logs: 53 % ready within 7 ms of the miss). A driver that compiles before it answers a cache-only try shows it
+            // in the try above (DRV_PROBE_NS): there only parts made this run are used
+            enum { DRV_PROBE_NS = 2000000 };
+            if (!p && !P->generated && !P->mesh && !k->exclusive && !k->conservative && !k->representative && VKA_ENV("DM_VK_PSO_JOIN", 1)) {
+                gpl_parts G; VkPipeline part[2]; uint32_t np = 0; gpl_keys(P, k, &G); ready = dns < DRV_PROBE_NS ? gpl_shader_parts(P, &G, part, &np, 1) : gpl_ready(&G);
+            }
         }
         pstate_free(P);
         if (p) {
@@ -3201,8 +3222,9 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
         return g;
     }
     if (kept) atomic_fetch_add(&g_as_kept, 1);
-    if (!prewarm && ps_obtain(g, len, sh, lay, k, t_make, 0)) { *made = 1; return g; }   // (a prediction in the store: made from its blob here, compiling nothing)
-    gfx_build(g, len, sh, lay, k, prewarm, 0, t_make);
+    if (prewarm || !ps_obtain(g, len, sh, lay, k, t_make, 0))   // (a prediction in the store: made from its blob here, compiling nothing)
+        gfx_build(g, len, sh, lay, k, prewarm, 0, t_make);
+    if (kept) kept_time(t_make);
     *made = 1;
     return g;
 }
