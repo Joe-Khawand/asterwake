@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
         assert(first == (comp && data && pool_flags != NOACCESS ? ST_TRACK :
                          data && (comp || pool_flags != CACHED || flushed) ? ST_FILL : ST_ZERO));
         for (int i = 0; i < 2; i++) assert(mode(comp, 1, blocked[i]) != ST_TRACK);
-        assert(mode(comp, 1, NVN_TEXTURE_FLAGS_SPARSE) == ST_TRACK);   // the flag alone, in an ordinary pool, says nothing (test_vka_sparse_flag.py)
+        assert(mode(comp, 1, NVN_TEXTURE_FLAGS_SPARSE) == off);   // the flag alone, in an ordinary pool, says nothing (test_vka_sparse_flag.py)
     }
     // An evicted render target made again over empty storage has lost its content, tracked or not: the eviction rule must still learn from it
     pool_flags = UNCACHED; flushed = gpu_over = 0; tex_t t = {.mem = storage};
