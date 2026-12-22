@@ -449,6 +449,12 @@ def directory_count(reader):
 class Pak:
     def __init__(self, path, key=None):
         self.path, self.key = path, key; self.f = open(path, 'rb')
+        try: self._index(path, key)
+        except BaseException:
+            self.f.close()
+            raise
+
+    def _index(self, path, key):
         enc, ioff, isz, self.methods, self.version = footer(self.f)
         # Seeking to EOF on each block discards the reader's next bytes. On a streamed
         # NUP extent seeking back into them starts the outer zstd frame from scratch.
@@ -682,7 +688,7 @@ class Toc:
     u64 partition size, u32 count of chunks without a perfect hash, then reserved words. After it: chunk IDs (12 bytes: u64 hash, u16 index, u8, u8 type), offsets and lengths
     (5 + 5 bytes, big-endian), the perfect hash seeds and overflow list (u32 each), the blocks (5-byte offset, 3-byte stored size, 3-byte raw size, u8 method; little-endian), the method names"""
     def __init__(self, path, key=None):
-        b = open(path, 'rb').read()
+        with open(path, 'rb') as src: b = src.read()
         if b[:16] != TOC_MAGIC: raise NotContainer(f'{path}: not an IoStore TOC')
         self.path, self.key, self.version = path, key, b[16]
         hsz, n, nblk, bsz, nmeth, mlen, self.block_size, dsz, nparts = struct.unpack_from('<9I', b, 20)
@@ -923,7 +929,8 @@ def archive_names(romfs):
     names = set()
     for f in os.listdir(romfs):
         if f.startswith('Manifest_') and f.endswith('.txt'):
-            names |= set(re.findall(r'(ShaderArchive-[\w-]+?)\.ushaderbytecode', open(os.path.join(romfs, f), encoding='utf-8', errors='replace').read()))
+            with open(os.path.join(romfs, f), encoding='utf-8', errors='replace') as src:
+                names |= set(re.findall(r'(ShaderArchive-[\w-]+?)\.ushaderbytecode', src.read()))
     return sorted(names)
 
 def paks(romfs):
@@ -1004,30 +1011,50 @@ def io_libraries(tocs):
             seen.add(t.ids[i])
             yield t, i, chunk.get
 
-def pak_libraries(paths, keys, taken, *, strict):
+def close_partitions(tocs):
+    for toc in tocs:
+        for f in toc.files.values(): f.close()
+
+
+def pak_libraries(paths, keys, taken, *, strict, readers=None):
     """Resolve shared members by mounted path before either reader opens their data."""
     winners = {}
+    live = collections.Counter()
+    def remove(name):
+        old = winners.pop(name, None)
+        if old:
+            owner = old[0]
+            live[owner] -= 1
+            if not live[owner]:
+                owner.f.close()
+                del live[owner]
+
     for path in sorted(paths, key=mount_order):
         try: pak = Pak(path, keys(path))
         except NotContainer: continue
         except (OSError, ValueError, IndexError, struct.error) as e:
             if strict: raise ValueError(f'{path}: {e}') from e
             continue
+        if readers is not None: readers.enter_context(pak.f)
         for member in pak.files:
             if member.lower().endswith('.ushaderbytecode'):
-                winners[posixpath.normpath(pak.mount + member)] = (pak, member)
+                name = posixpath.normpath(pak.mount + member)
+                live[pak] += 1
+                remove(name)
+                winners[name] = (pak, member)
+        if not live[pak]: pak.f.close()
         for member in pak.deleted:
-            winners.pop(posixpath.normpath(pak.mount + member), None)
+            remove(posixpath.normpath(pak.mount + member))
         if pak.files and not pak.deleted and all(member.lower().endswith('.ushaderbytecode') for member in pak.files):
             taken.add(path)   # mixed paks still need the ordinary scanner at the original physical offsets
     # Keep the desktop job's order for distinct members.
     return sorted(winners.values(), key=lambda v: (v[0].path, v[1]))
 
-def mounted_libraries(romfs, tocs, paths, keys, taken, *, strict):
+def mounted_libraries(romfs, tocs, paths, keys, taken, *, strict, readers=None):
     names = archive_names(romfs) if tocs else []
     entries = [(io_library_name(t, i, names) + '.ushaderbytecode', t.ids[i].hex(), (t, i, lookup))
                for t, i, lookup in io_libraries(tocs)]
-    for pak, member in pak_libraries(paths, keys, taken, strict=strict):
+    for pak, member in pak_libraries(paths, keys, taken, strict=strict, readers=readers):
         entries.append((os.path.basename(member), posixpath.normpath(pak.mount + member), (pak, member)))
     counts = collections.Counter(name.casefold() for name, _, _ in entries)
     result, used = {}, set()
@@ -1149,8 +1176,9 @@ def job(romfs, main_nso, work, decode=None, pak_decode=None):
     tocs = io_tocs(romfs)
     libs = [t for t in tocs if t.of_type(IO_SHADER_LIBRARY)]
     if libs and not decode: raise ValueError(f'{libs[0].path}: IoStore shader libraries need the game\'s decoder (decode)')
-    sources = mounted_libraries(romfs, tocs, paks(romfs), keys, set(), strict=True)
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
+    with ExitStack() as readers, tempfile.TemporaryDirectory(dir=work) as tmp:
+        readers.callback(close_partitions, tocs)
+        sources = mounted_libraries(romfs, tocs, paks(romfs), keys, set(), strict=True, readers=readers)
         job_path = os.path.join(tmp, 'oodle.job')
         with open(job_path, 'wb') as requests:
             requests.write(struct.pack('<II', JOB_MAGIC, 0))
@@ -1162,7 +1190,7 @@ def job(romfs, main_nso, work, decode=None, pak_decode=None):
                         groups.append(gid.hex())   # noqa: B023  # called within this iteration
                         return source[2](gid)   # noqa: B023  # called within this iteration
                     b = io_archive(p, path, decode, lookup)
-                    open(os.path.join(work, 'archives', name), 'wb').write(b)
+                    with open(os.path.join(work, 'archives', name), 'wb') as out: out.write(b)
                     listing.append(dict(name=name, pak=os.path.relpath(p.path, romfs), path=f'chunk {p.ids[path].hex()}', shaders=len(archive(b)['shaders']),
                                         compressed=0, compression='IoStore, decoded', groups=groups, source=source_digest(romfs, source, groups)))
                     continue

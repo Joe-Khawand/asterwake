@@ -383,6 +383,86 @@ class Launcher(unittest.TestCase):
         path.write_bytes(path.read_bytes()[:-1])
         self.assertEqual(scan(), 'none')
 
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_library_choice_within_a_second(self):
+        """A generated scan must check the exact library that lib_load will map on the next launch."""
+        vk = REPO / 'dm/gfx/vk_android'
+        code = (vk / 'vka_shader.c').read_text()
+        begin = code.index('\n', code.index('unsigned vka_shader_lib_differs(void) {'))
+        end = code.index('        if (*best && vka_shlib_open')
+        probe = self.tmp / 'choice.c'
+        exe = self.tmp / 'choice'
+        probe.write_text(r'''
+#include "vka_shlib.h"
+#include "../nvn/dmsh_chain.h"
+#include "../nvn/dmsh_chain_vk.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <dirent.h>
+static vka_shlib g_lib;
+static int g_lib_state;
+static const char *root;
+#define dm_module_dir() root
+#define DM_GAME_ID "''' + GAME + r'''"
+#define VLOGQ(...) ((void)0)
+''' + code[begin:end] + r'''
+        puts(*best ? best : old);
+        return *best || *old;
+    }
+    return 0;
+}
+int main(int argc, char **argv) {
+    root = argv[1];
+    return !lib_load();
+}
+''')
+        dead = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
+        subprocess.run(['cc', '-std=gnu11', '-ffunction-sections', dead, '-pthread', '-I', vk, probe, vk / 'vka_shlib.c', '-o', exe], check=True)
+        pack = self.tmp / 'same-second'
+        cur, abi, digest = '333333333333', delta.abi_digest(), '0123456789ab'
+        shaders = [('00000000000000aa', [spirv(20, 1)], b'')]
+        def library(v): return pack / 'shaders' / ('v-' + v) / 'dmsh_vk.lib'
+        def put(v, ms, inputs=digest, fmt=abi):
+            f = library(v)
+            write_lib(f, v, abi=fmt, inputs=inputs, shaders=shaders)
+            ns = 1700000000000000000 + ms * 1000000
+            os.utime(f, ns=(ns, ns))
+        def host():
+            env = {k: v for k, v in os.environ.items() if k != 'DM_VK_SHLIB'}
+            chosen = subprocess.check_output([exe, pack], env=env, text=True).strip()
+            return Path(chosen).parent.name
+        def check(v, approved):
+            self.assertEqual(host(), 'v-' + v)
+            self.assertEqual(self.java('scan', pack, GAME, cur, abi, digest, 1), 'v-' + v if approved else 'none')
+        a, b = '111111111111', '222222222222'
+        put(a, 100)
+        put(b, 100)
+        put(b, 800, cur)
+        check(b, False)
+        put(a, 900)
+        check(b, False)
+        put(a, 1000)
+        check(a, True)
+        put(a, 500)
+        put(b, 500, cur)
+        check(b, False)
+        put(a, 1700, fmt='4e5aa1485a71')
+        check(b, False)
+        put(b, 500, fmt='4e5aa1485a71')
+        check(a, False)
+        self.assertEqual(self.java('playable', pack, GAME, cur, abi, '4e5aa1485a71'), 'v-' + a)
+
+        put(a, 1300, fmt='')
+        put(b, 200, fmt='')
+        check(a, False)
+        self.assertEqual(self.java('legacy', pack, GAME, cur), 'v-' + a)
+        put(b, 1300, fmt='')
+        check(b, False)
+        self.assertEqual(self.java('legacy', pack, GAME, cur), 'v-' + b)
+
     def test_playable(self):
         pack = self.tmp / 'pack'; abi = delta.abi_digest(); cur = '76b097613f15'
         sh = [('00000000000000aa', [spirv(10, 1)], b'')]

@@ -38,6 +38,13 @@ class Policy(unittest.TestCase):
         out = self.run_on(*(f'resume {args}' for args, _ in cases))
         self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
 
+    def test_only_retry_stale_steps_once(self):
+        cases = [(step, generated, code, retried) for step in ('identify', 'rewrite', 'split', 'shaders', 'pack')
+                 for generated in (0, 1) for code in (-1, 0, 1, 2, 3, 4, 5) for retried in (0, 1)]
+        out = self.run_on(*(f'retry {s} {g} {c} {r}' for s, g, c, r in cases))
+        allowed = {('pack', 0, 3, 0), ('pack', 1, 3, 0), ('pack', 0, 4, 0), ('pack', 1, 4, 0), ('split', 1, 4, 0)}
+        self.assertEqual(out[:-1], [str(case in allowed).lower() for case in cases])
+
     def test_timed_out_job_keeps_its_place_ahead_of_the_queue(self):
         # Busy, waiting, active, requested, remembered for Resume. Only the interrupted job can reclaim its place.
         cases = [('0 1 - A A', False), ('0 1 - C A', True), ('0 1 - C -', True),

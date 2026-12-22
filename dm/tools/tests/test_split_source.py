@@ -107,10 +107,11 @@ class Source(unittest.TestCase):
         if duplicate:
             chunks.append(('other/romfs.bin.00', blob[:cut]))
         buf = io.BytesIO()
-        with zipfile.ZipFile(buf, 'w', compression=codec) as z:
-            z.writestr('about.txt', b'decoy')
+        # Use fixed ZIP timestamps so changing a later volume never rewrites the first one.
+        with zipfile.ZipFile(buf, 'w') as z:
+            z.writestr(zipfile.ZipInfo('about.txt'), b'decoy', compress_type=codec)
             for name, data in reversed(chunks) if reverse else chunks:
-                z.writestr('nested/' + name, data)
+                z.writestr(zipfile.ZipInfo('nested/' + name), data, compress_type=codec)
         members = {}
         with zipfile.ZipFile(buf) as z:
             for item in z.infolist()[1:]:
@@ -335,9 +336,17 @@ class Source(unittest.TestCase):
         with mock.patch.dict(os.environ, DM_GAMES_FIRST='1'):
             self.pack('--code-only')
             self.assertIn('split_index', self.profile.read_text())
-            result = self.command(REPO / 'dm/gfx/tools/prepare_split.py', '1', '', 'split_android.py',
-                                  self.virtual, self.exe / 'main', self.root / 'pkg', self.root / 'map',
-                                  self.root / 'facts', self.root / 'pairs', self.root / 'psopairs')
+            args = (REPO / 'dm/gfx/tools/prepare_split.py', '1', '', 'split_android.py',
+                    self.virtual, self.exe / 'main', self.root / 'pkg', self.root / 'map',
+                    self.root / 'facts', self.root / 'pairs', self.root / 'psopairs')
+            self.profile.write_text(self.profile.read_text().replace('survey_revision\t', 'survey_revision\told-'))
+            result = self.command(*args)
+            self.assertEqual(result.returncode, 4, result.stdout)
+            self.assertIn('survey tools changed', result.stdout)
+            self.assertFalse((self.root / 'pkg/.split-source').exists())
+            self.assertFalse((self.profile.parent / 'split.tsv').exists())
+            self.pack('--code-only')
+            result = self.command(*args)
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertIn('published 2 shader keys', result.stdout)
             self.assertTrue((self.root / 'pkg/.split-source').is_file())

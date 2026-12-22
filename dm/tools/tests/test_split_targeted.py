@@ -209,6 +209,39 @@ class Targeted(unittest.TestCase):
         self.assertEqual((big, [f[1] for f in todo]), ([], ['Shader/a.bnsh']))
         with self.assertRaises(FileNotFoundError): ss.scan_jobs(files)
 
+    def test_scan_each_loose_file_once(self):
+        # The archive probe needs its own short read. The later pass can read each file in one open.
+        self.write('tiny', b'X')
+        self.write('empty', b'')
+        self.write('plain', b'test' * 32768)
+        names = ['Shader/a.bnsh', 'Shader/pack.sarc', 'tiny', 'empty', 'plain']
+        files = [(str(self.rom / r), r) for r in names]
+        with mock.patch.object(ss, 'open', wraps=ss.open) as opened, \
+             mock.patch.object(ss, 'linkdata_jobs', wraps=ss.linkdata_jobs) as index:
+            big, todo = ss.scan_jobs(files)
+            self.assertEqual((big, todo), ([], files))
+            data = [ss.scan_file(job) for job in todo]
+        self.assertEqual([len(row[1]) for row in data], [2, 2, 0, 0, 0])
+        self.assertEqual([row[3] for row in data], [{}] * len(files))
+        self.assertEqual([c.args[0] for c in opened.call_args_list], [p for p, _ in files] * 2)
+        self.assertEqual([c.args for c in index.call_args_list], files)
+
+    def test_scan_mounted_stream_once(self):
+        from test_nup import have_zstd, write_nup
+        if not have_zstd(): self.skipTest('no zstd')
+        src = self.tmp / 'dump'
+        member = src / 'base/romfs/unknown'
+        member.parent.mkdir(parents=True)
+        member.write_bytes(bnsh(vs(2), ps(2)))
+        package = write_nup(src, self.tmp / 'game.nup')
+        path = f'{package}:base/romfs/unknown'
+        direct = ss.scan_file((str(member), 'unknown'))
+        with mock.patch.object(ss, 'open', wraps=ss.open) as opened:
+            mounted = ss.scan_file((path, 'unknown'))
+        self.assertEqual(len(direct[1]), 2)
+        self.assertEqual(mounted, direct)
+        opened.assert_called_once_with(path, 'rb', buffering=16)
+
     def test_archive_magic_reads_each_file_once(self):
         self.write('unknown', b'PDAT' + bytes(12))
         self.write('short', b'Z')

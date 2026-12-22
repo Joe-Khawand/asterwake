@@ -410,8 +410,98 @@ class ZipRecords(unittest.TestCase):
             for encode in (lambda c, k: record([(c, k)]), zip_bahs):
                 members = [('a', encode(ctl, code)), ('b', encode(other, code))]
                 for jobs in self.compute_splits(members):
-                    with self.assertRaisesRegex(SystemExit, f'ambiguous NVN2 compute layouts for key {key}'):
-                        ss.split_tables([], jobs, [], [], 1, {}, {}, None)
+                    if encode is not zip_bahs:
+                        with self.assertRaisesRegex(SystemExit, f'ambiguous NVN2 compute layouts for key {key}'):
+                            ss.split_tables([], jobs, [], [], 1, {}, {}, None)
+                        continue
+                    t = ss.split_tables([], jobs, [], [], 1, {}, {}, None)
+                    self.assertNotIn(key, t['keys'])
+                    self.assertEqual(len(t['keys']), 2)
+                    for c in (ctl, other):
+                        self.assertEqual(t['keys'][ss.compute_key(key, c)][2:4], (c, code))
+
+    def test_compute_layouts_in_main_and_dumps(self):
+        ctl, code = zip_nvn2('cs', 33, n=0x100)
+        other = ctl[:0x58] + struct.pack('<I', 1) + ctl[0x5c:]
+        a = ('/main/a', 'cs', ctl, code)
+        b = ('/main/b', 'cs', other, code)
+        saved = [('/nvn_shdump/a', *a[1:]), ('/nvn_shdump/b', *b[1:])]
+        with mock.patch.object(ss, 'GENERIC', True):
+            for main, dumps in (([a, b, a], []), ([a], saved), ([], saved)):
+                # The last copy still wins within a layout. Both layouts survive merging.
+                first = ss.last_entries(main)
+                t = ss.split_tables([('main', first, set(), {})], [], [], dumps, 1, {}, {}, None)
+                self.assertEqual(set(t['keys']), {ss.skey(c, code, True) for c in (ctl, other)})
+                if main: self.assertEqual(t['keys'][ss.skey(ctl, code, True)][0], a[0])
+
+    def test_structured_layout_package_reorder(self):
+        import prepare_shaders as prep
+        from test_vk_android_locate import NS as vk
+        ctl, code = zip_nvn2('cs', 33, n=0x100, own=0xe0)
+        base = ss.skey(ctl, code)
+        other = ctl[:0x58] + struct.pack('<I', 1) + ctl[0x5c:]
+        members = [('a', zip_bahs(ctl, code)), ('b', zip_bahs(other, code))]
+        borrowed = vk['borrow_key']((0, 0))
+        self.assertEqual(vk['record_key'](ss.package_record(ctl, code), borrowed), base)
+        expected = None
+        for jobs in self.compute_splits(members):
+            t = ss.split_tables([], jobs, [], [], 1, {}, {}, None)
+            self.assertNotIn(base, t['keys'])
+            self.assertEqual(len(t['keys']), 2)
+            if expected is not None: self.assertEqual(t['facts'], expected)
+            expected = t['facts']
+            with tempfile.TemporaryDirectory() as tmp:
+                d = Path(tmp)
+                pkg = d / 'pkg'
+                ss.write_outputs(t, pkg, *(d / k for k in ('map', 'facts', 'pairs', 'extra')))
+                rows = {(row[0], row[1]): row for row in t['rows']}
+                self.assertEqual(set(prep.record_hashes(pkg, rows)), set(t['keys']))
+                files = {}
+                for path in pkg.glob('*.bin'):
+                    files[path.name] = [b'BTCDBTCD' + r for r in path.read_bytes().split(b'BTCDBTCD')[1:]]
+                loc = {}
+                for (name, i), row in rows.items():
+                    key = row[3]
+                    rec = files[name][i]
+                    self.assertEqual(vk['record_key'](rec, borrowed), key)
+                    self.assertEqual(ss.compute_key(base, rec[-len(ctl):]), key)
+                    loc[key] = ('cs_wrong.bin', i)
+                found, bad = vk['locate'](list(loc), loc, files, borrowed)
+                self.assertEqual(bad, [])
+                self.assertEqual(found, {row[3]: off for off, row in rows.items()})
+                self.assertEqual(vk['locate']([base], {base: ('cs_wrong.bin', 0)}, files, borrowed)[0], {})
+                self.assertIn('"local":[1,1,1]', t['facts'])
+                self.assertIn('"local":[32,1,1]', t['facts'])
+
+    def test_selected_compute_layout_keeps_its_code(self):
+        import shader_seed as seed
+        ctl, code = zip_nvn2('cs', 33, n=0x100, own=0xe0)
+        base = ss.skey(ctl, code)
+        other = ctl[:0x58] + struct.pack('<I', 1) + ctl[0x5c:]
+        a, b = ss.compute_key(base, ctl), ss.compute_key(base, other)
+        members = [('a', zip_bahs(ctl, code)), ('b', zip_bahs(other, code))]
+        with mock.patch.object(ss, 'KEEP', {b}):
+            for jobs in self.compute_splits(members):
+                t = ss.split_tables([], jobs, [], [], 1, {}, {}, None)
+                self.assertFalse(t['keys'][a][4][2])
+                self.assertTrue(t['keys'][b][4][2])
+                self.assertEqual(t['keys'][b][3], code)
+        with mock.patch.object(ss, 'GENERIC', True):
+            found = ss.Shaders()
+            found.extend([('a', 'cs', ctl, code), ('b', 'cs', other, code)])
+            seed.include_layouts(found.uniq, {b})
+            self.assertEqual(seed.record(b, found.uniq[b]), (other[:0xd8], code))
+            self.assertIsNone(seed.record(a, found.uniq[b]))
+
+    def test_compute_layout_key_bounds(self):
+        ctl, code = zip_nvn2('cs', 33, n=0x100, own=0xe0)
+        base = ss.skey(ctl, code)
+        a = ctl[:0x64] + b'\x01' + ctl[0x65:]
+        b = ctl[:0x64] + b'\x10' + ctl[0x65:-1] + b'x'
+        self.assertEqual(ss.compute_key(base, a), ss.compute_key(base, b))
+        for bad in (ctl[:0xbb], ctl[:0x56] + b'\x00' + ctl[0x57:], ctl[:0x58] + bytes(4) + ctl[0x5c:], ctl[:0x64] + b'\xff' * 4 + ctl[0x68:]):
+            self.assertIsNone(ss.compute_key(base, bad))
+        self.assertIsNone(ss.compute_key(base, nvn1('cs', 1)[0]))
 
     def test_compute_padding_and_equivalent_shared_sizes_are_not_variants(self):
         ctl, code = zip_nvn2('cs', 33, n=0x100, own=0xe0)

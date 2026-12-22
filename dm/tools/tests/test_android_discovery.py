@@ -265,6 +265,29 @@ class Discovery(unittest.TestCase):
             self.assertEqual(pack_android.rewrite_module_in_process(self.exe / 'main', self.root, 'main', f'{TITLE:016X}', '1', (0, 1000)), 0)
         self.assertNotIn('DM_PATCH_FRONT', os.environ)
 
+    def test_split_rejects_stale_survey_before_reading(self):
+        g = self.discover()
+        profile = g.table('game.tsv')
+        split = self.root / 'split'; split.mkdir()
+        args = [self.rom, self.exe / 'main', split / 'pkg', *[split / n for n in split_android.TABLES]]
+        log = self.root / 'split.log'
+        for stamp in ('old', None):
+            with self.subTest(stamp=stamp):
+                if stamp is None:
+                    profile.write_text(''.join(r for r in profile.read_text().splitlines(True) if not r.startswith('survey_revision\t')))
+                else:
+                    android_profile.replace_value(g, 'survey_revision', stamp)
+                g.table('split.tsv').write_text('previous split')
+                with mock.patch('shader_split.main') as scan:
+                    result = pack_android.run_in_process(REPO / 'scripts/split_android.py', args, {'J': '1'}, log)
+                self.assertEqual(result, 4, log.read_text())
+                self.assertIn('survey tools changed', log.read_text())
+                scan.assert_not_called()
+                self.assertFalse(g.table('split.tsv').exists())
+                self.assertEqual(list(split.iterdir()), [])
+                g = self.discover()
+                self.assertEqual(g.get('survey_revision'), android_profile.generator_revision())
+
     def test_full_split(self):
         try: import lz4.block
         except ImportError: self.skipTest('android-pack dependency group required')

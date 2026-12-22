@@ -56,6 +56,20 @@ class TaskMesh(unittest.TestCase):
         ctl[0x5f] = 3   # triangles
         return bytes(ctl), code
 
+    def test_mesh_primitive_id(self):
+        ctl, code = self.mesh()
+        code = bytearray(code)
+        code[0x80 + 0x35] = 1
+        def layout():
+            return ss.mesh_facts('m', 'ms', ctl, bytes(code), {}, set()).get('mesh')
+        self.assertEqual(layout(), [128, 64, 256, 0, 1, 2, 3, 4, 5, -1, -4, 8])
+        code[0x80 + 0x36] = 0
+        self.assertEqual(layout()[-2:], [-1, -4])
+        with contextlib.redirect_stdout(io.StringIO()):
+            for bit in (2, 4, 8):
+                code[0x80 + 0x35] = 1 | bit
+                self.assertIsNone(layout())
+
     def test_points(self):   # a points program (control +0x5f = 1) with the point size (byte 0x35 bit 3) before position, as Ocarina of Time's 28f82c129deea140
         ctl, code = self.mesh(); ctl, code = bytearray(ctl), bytearray(code)
         ctl[0x5f] = 1; code[0x35] = 0xf8; code[0x36] = 0; struct.pack_into('<I', ctl, 0x64, 0)
@@ -71,6 +85,29 @@ class TaskMesh(unittest.TestCase):
         self.assertEqual(ss.nvn2_stage(ctl, code), 'ms')
         self.assertEqual(ss.nvn2_stage(nvn2(6)[0], code), 'ts')
         self.assertEqual(ss.nvn2_stage(nvn2(0)[0], code), 'vs')
+
+    def test_mesh_partners_can_read_different_components(self):
+        ctl, code = self.mesh()
+        code = bytearray(code)
+        def check(outputs, first, second):
+            code[0x80 + 0x36] = outputs
+            keys = {k: ('/a', 'ps', b'', bytes(0x18) + bytes([0x06, mask]) + bytes(30))
+                    for k, mask in [('p', first), ('q', second)]}
+            with contextlib.redirect_stdout(io.StringIO()) as log:
+                f = ss.mesh_facts('m', 'ms', ctl, bytes(code), keys, {('m', k, 'mesh') for k in keys})
+            return f['mesh'], log.getvalue()
+
+        # Both partners read xyz flat. Only one reads w. Unused outputs retain their plane.
+        layout = [128, 64, 256, 0, 1, 2, 3, 4, 5, -1, 8, 9, 10, 11]
+        self.assertEqual(check(0xf0, 0x15, 0x55), (layout, ''))
+        self.assertEqual(check(0xf0, 0x15, 0x15), (layout, ''))
+        for outputs, first, second, expected in [(0x70, 0x15, 0x55, layout[:-1]),   # w missing
+                                                  (0xf0, 0x55, 0x95, layout)]:       # w interpolated
+            mesh, log = check(outputs, first, second)
+            self.assertEqual(mesh, expected)
+            self.assertIn('[RED] mesh program m', log)
+            self.assertIn('pixel shader q', log)
+            self.assertIn('[11]', log)
 
     def test_layout_and_per_primitive_values(self):
         ctl, code = self.mesh()

@@ -120,6 +120,7 @@ class PrepareShared(unittest.TestCase):
         bid = '00' * 16
         (self.profile / 'game.tsv').write_text(
             f'title_id\t{title}\nprovisional\t1\nsource_build\tmain={bid}\nbuild\tv0\t1.0.0\tmain={bid}\n'
+            f'survey_revision\t{split_android.android_profile.generator_revision()}\n'
             'modules\tmain\ngraphics\tunknown\nshader_groups\t\nshader_note\tsynthetic\n')
         stack.enter_context(patch.dict(os.environ, J='1', DM_GAME=title, DM_GAMES_FIRST='1',
                                       DM_GAMES_DIR=str(self.profile.parent), DM_SPLIT_RESUME=str(self.root / 'resume'),
@@ -431,6 +432,44 @@ class PrepareShared(unittest.TestCase):
             with self.subTest(fr=fr, size=len(raw)), self.assertRaises(SystemExit):
                 split.ue_record('Global', 3, fr, raw)
 
+    @patch.object(split, 'GENERIC', True)  # The test imports split before installing the provisional profile.
+    def test_compute_layouts_survive_interleaved_groups_and_resume(self):
+        profile = self.profile / 'game.tsv'
+        profile.write_text(profile.read_text().replace('graphics\tunknown', 'graphics\tnvn'))
+        first = sage(5)
+        ctl = len(first) - 0xd8
+        def change(offset, value):
+            i = ctl + offset
+            return first[:i] + bytes([value]) + first[i+1:]
+        driver, one = change(0xb5, 16), change(0x58, 1)
+        # Two layouts in group 0. Group 1 contains another and a later copy of
+        # the first. The last occurrence wins separately for each layout.
+        size = len(first)
+        data = struct.pack('<III', 1, 0, 4) + bytes(80) + struct.pack('<I', 2) + GROUP + OTHER
+        data += struct.pack('<II4Q', 0, 4, 5, 5 | 1 << 4, 5 | size << 34, 5 | 1 << 4 | size << 34)
+        data += struct.pack('<I8I', 2, 0, 2, size * 2, size * 2, 2, 2, size * 2, size * 2)
+        data += struct.pack('<5I', 4, 0, 2, 1, 3)
+        container(self.rom, 'Game.utoc', [(LIB, data), (GROUP, first + driver), (OTHER, one + first)])
+        read = uepak.Toc.read
+        def pause(toc, index, decode):
+            if toc.ids[index] == OTHER: raise KeyboardInterrupt
+            return read(toc, index, decode)
+        with patch.object(uepak.Toc, 'read', pause), self.assertRaises(KeyboardInterrupt): self.publish()
+        self.assertFalse(self.marker.exists())
+        with patch.object(uepak.Toc, 'read', autospec=True, side_effect=read) as fetch:
+            rows = self.publish()
+            self.assertEqual([t.ids[i] for t, i, _ in (c.args for c in fetch.call_args_list)], [OTHER])
+            fetch.reset_mock()
+            self.assertEqual(self.publish(), rows)
+            fetch.assert_not_called()
+        expected = {}
+        for i, blob in enumerate((first, one, driver, first)):
+            where, _, control, code = split.ue_record('Global', i, 5, blob)
+            expected[split.skey(control, code, True)] = where.split('#')[-1]
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({r[3]: r[4].split('#')[-1] for r in rows}, expected)
+        self.assertEqual(sum(p.read_bytes().count(b'BTCDBTCDCSL1') for p in self.pkg.glob('*.bin')), 3)
+
     def test_interleaved_groups_reduce_before_reading_next_group(self):
         raw = pixel(1)
         # Group zero owns indices 0 and 2. Group one owns index 1, another copy of the same shader.
@@ -478,6 +517,30 @@ class PrepareShared(unittest.TestCase):
         self.assertNotEqual(self.publish(), rows)
         self.assertEqual(patch_toc.read_bytes(), old)
         self.assertEqual(self.decode.call_count, 3)
+
+    def test_shared_mount_releases_replaced_readers_and_closes_on_errors(self):
+        for i in range(37):
+            pak_file(self.rom / f'Game_{i}_P.pak', [('Content/Global.ushaderbytecode', archive(pixel(i)))])
+        readers, peaks, original = [], [], uepak.open
+        def track(path, *a, **kw):
+            f = original(path, *a, **kw)
+            if str(path).endswith('.pak'):
+                readers.append(f)
+                peaks.append(sum(not r.closed for r in readers))
+            return f
+        with patch.object(uepak, 'open', track):
+            self.assertEqual(len(self.publish()), 1)
+            self.assertLessEqual(max(peaks), 3)   # current and replacing archive, plus an optional probe
+            self.assertTrue(all(f.closed for f in readers))
+            listing, _ = uepak.job(str(self.rom), str(self.main), str(self.root / 'job'))
+            self.assertEqual(len(listing), 1)
+            self.assertLessEqual(max(peaks), 3)
+            self.assertTrue(all(f.closed for f in readers))
+            (self.rom / 'Bad.pak').write_bytes(bytes(64))
+            with patch.object(uepak.Pak, 'copy_to', side_effect=ValueError('synthetic stop')):
+                with self.assertRaisesRegex(ValueError, 'synthetic stop'):
+                    uepak.job(str(self.rom), str(self.main), str(self.root / 'fail'))
+            self.assertTrue(all(f.closed for f in readers))
 
     def test_same_mounted_pak_member_uses_patch_ten_on_both_paths(self):
         paths = [str(self.rom / f'Game_{n}_P.pak') for n in (10, 2)]
@@ -883,6 +946,7 @@ class PrepareShared(unittest.TestCase):
         pak_file(path, [('Content/M.uexp', inline(pixel(1))), (name, bytes(2048))], compressed=[name])
         data = bytearray(path.read_bytes())
         pak = uepak.Pak(str(path))
+        pak.f.close()
         off = data.index(pak.enc) + pak.files[name]
         data[off] |= 1   # one 2048-byte block
         struct.pack_into('<I', data, off + 8, 4096)

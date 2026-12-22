@@ -16,7 +16,7 @@ Speed (android/SHADERS.md, "Build order and cost"): a run builds the requests in
 together, at most --batch new ones (default max(64, half of those already built)). With --live the build publishes the growing library after each small group of programs. The
 layer's profile tables change with every new request, which changes the profile's inputs digest that each result file is stamped with: without care every run would translate
 every request again. carry_results moves the results of the last run over to the new digest when nothing a shader's translation reads has changed (the game's own inputs the
-same, and for a vertex shader the same pixel shaders paired with it among the layer's keys); the others are translated again. The state it compares with is saved before the
+same, vertex padding unchanged, and mesh pixels still vertex-paired or still mesh-only). The state it compares with is saved before the
 build starts, so the results of a run that was killed (lmkd, a Prepare that stopped it) are carried as well as those of a run that ended."""
 import argparse
 import json
@@ -71,8 +71,10 @@ def chain_version():
     return m.group(1) if m else None
 
 
-def read_requests(req, game, now=None, grace=GRACE_S):
+def read_requests(req, game, now=None, grace=GRACE_S, with_size=False, links=None):
     """({key: (control, code, stage)} in the order the game asked for them (the .ctl file's time: when a run last asked for it, then the key), [problems], [(vertex key, pixel key)]) of a request folder.
+    If supplied, links collects live repairs, including promotions of earlier ordinary pairs.
+    With with_size, also return the byte length of the pairs.tsv snapshot for the launcher.
     A pair of files whose bytes do not hash to the name (a control file cut short when the game's process was stopped, a code file gone) is a problem; when it is older than
     grace seconds its files are removed, so the host writes the request again when the game next asks for the program (it skips a key whose .ctl exists); a younger one may be
     being written and is left for the next run"""
@@ -89,7 +91,7 @@ def read_requests(req, game, now=None, grace=GRACE_S):
             if not code_p.is_file(): why = 'no .code'
             else:
                 ctl, code = c.read_bytes(), code_p.read_bytes()
-                if S.skey(ctl, code) != key: why = f'its bytes hash to {S.skey(ctl, code)}'
+                if not S.matches_key(key, ctl, code): why = f'its bytes hash to {S.skey(ctl, code)}'
                 elif not (st := S.glslc_stage(ctl, code)): why = 'no stage'
                 else:
                     if st == 'cs' and S.nvn2_ctl(ctl) and len(ctl) < 0xbc:
@@ -107,11 +109,18 @@ def read_requests(req, game, now=None, grace=GRACE_S):
         bad.append(f'{key}: {why}')
     pairs, have = [], set()
     p = Path(req) / 'pairs.tsv'
-    if p.is_file():
-        for ln in p.read_text(errors='replace').splitlines():   # (the host appends a program's pairs: a last line cut short has no key among the requests)
-            c = tuple(ln.split('\t'))
-            if len(c) == 2 and c[0] in out and c[1] in out and c not in have: have.add(c); pairs.append(c)
-    return out, bad, pairs
+    data = p.read_bytes() if p.is_file() else b''   # count this snapshot, never an append made during the build
+    if data:
+        for ln in data.decode(errors='replace').splitlines():   # (the host appends a program's pairs: a last line cut short has no key among the requests)
+            c = ln.split('\t')
+            link = len(c) == 3 and c[2] == 'link'
+            if len(c) != 2 and not link: continue
+            v, p = c[:2]
+            if v not in out or p not in out: continue
+            pair = (v, p)
+            if link and links is not None: links.add(pair)
+            if pair not in have: have.add(pair); pairs.append(pair)
+    return (out, bad, pairs, len(data)) if with_size else (out, bad, pairs)
 
 
 def built_path(root, version):
@@ -120,7 +129,7 @@ def built_path(root, version):
 
 
 def read_built(root, version=None):
-    """{key: (status, version[, derived NVN2 layout])} of the version's lib/v-<version>/built.tsv (rows key, ok | fail, the DMSH_VK_CHAIN that built it). Without that file, the rows of that version in
+    """{key: (status, version[, compute layout or pairing])} of the version's lib/v-<version>/built.tsv (rows key, ok | fail, the DMSH_VK_CHAIN that built it). Without that file, the rows of that version in
     <root>/built.tsv, the older place every version shared (a row of another version settles nothing here: its shader is not in this version's library). version None: the
     older file as it is (every row)"""
     out = {}
@@ -140,7 +149,7 @@ def settled(row, version):
     return row is not None and (row[0] == 'ok' or row[1] == version)
 
 
-def pick(reqs, pairs, built, version, batch=None):
+def pick(reqs, pairs, built, version, batch=None, repair_vs=()):
     """The keys of this run, in the order asked: every request already built (the library is written from all of them; their result files make that cheap) and, of the
     rest, at most batch new ones, the newest asked first (default max(BATCH_MIN, half the built ones)), each with the shaders paired with it among the requests, so a
     program's stages come in the same run. A failure settled for this version is left out. → [keys]"""
@@ -158,6 +167,12 @@ def pick(reqs, pairs, built, version, batch=None):
         if len(chosen) >= batch: break
         for x in [k] + mate.get(k, []):
             if x not in seen and not settled(built.get(x), version): seen.add(x); chosen.append(x)
+    # A pixel can select a vertex on the last slot of this batch. Publishing that vertex
+    # without its other requested inputs can break a previously working draw until verification.
+    if repair_vs:
+        for v, p in pairs:
+            if v in repair_vs and v in seen and p not in seen and not settled(built.get(p), version):
+                seen.add(p); chosen.append(p)
     return done + chosen
 
 
@@ -169,14 +184,16 @@ def kept_keys(lib):
     except (OSError, ValueError, ImportError): return set()
 
 
-def split_requests(reqs, pairs, kept, built):
+def split_requests(reqs, pairs, kept, built, linked=()):
     """(the keys of an ordinary run, the keys to verify) when a kept library plays: a request whose key the kept library has is only to verify, unless it is built already (the
     layer's entry wins over the library's in the host, so it stays in the layer) or it is paired with a request the kept library lacks (that program takes its stages from the layer
-    as before). Every other request is the ordinary run's"""
+    as before) or explicitly requested for link repair. Every other request is the ordinary run's"""
     mate = {}
     for v, p in pairs: mate.setdefault(v, []).append(p); mate.setdefault(p, []).append(v)
     missing = {k for k in reqs if k not in kept}
-    verify = {k for k in reqs if k in kept and built.get(k, ('',))[0] != 'ok' and not any(m in missing for m in mate.get(k, ()))}
+    verify = {k for k in reqs if k in kept and k not in linked and built.get(k, ('',))[0] != 'ok' and not any(m in missing for m in mate.get(k, ()))}
+    if linked:
+        verify.difference_update(p for v, p in pairs if v in linked)
     return set(reqs) - verify, verify
 
 
@@ -207,7 +224,7 @@ def make_inputs(game, reqs, pairs, work, defaults=None):
         with (pkg / name).open('wb', buffering=256 << 10) as f:
             for i, k in enumerate(keys):
                 ctl, code, _ = reqs[k]
-                f.write(S.package_record(ctl, code))
+                f.write(S.package_record(ctl, code, st == 'cs' and S.nvn2_ctl(ctl) and S.skey(ctl, code) != k))
                 rows.append(f'{name}\t{i}\t{LONG[st]}\t{k}\trequested at run time')
     # Both generations capture the workgroup and shared memory, even for a key missing from the split.
     if defaults is None: defaults = compute_defaults(game, reqs)
@@ -229,17 +246,32 @@ def make_inputs(game, reqs, pairs, work, defaults=None):
     return pkg, prof.parent
 
 
-def vs_partners(prof, keys):
-    """{vertex key: sorted pixel keys paired with it among keys} as the build reads the layer's profile (its shader_pairs.tsv and pso_pairs.tsv): what a vertex shader's padding
-    depends on"""
+def vs_partners(prof, keys, pairs=()):
+    """Vertex padding uses only pixels in the run. VS_OF also sees profile vertices outside it."""
     keys = set(keys); out = {}
+    for v, p in pairs: out.setdefault(v, set()).add(p)
     for t in ('shader_pairs.tsv', 'pso_pairs.tsv'):
         f = Path(prof) / t
         if not f.is_file(): continue
         for ln in f.read_text().splitlines():
             c = ln.split()
-            if len(c) >= 2 and not ln.startswith('#') and c[0] in keys and c[1] in keys: out.setdefault(c[0], set()).add(c[1])
+            if len(c) >= 2 and not ln.startswith('#') and c[1] in keys:
+                # A pixel may have thousands of profile partners. Keep only presence for vertices outside this run.
+                out.setdefault(c[0] if c[0] in keys else 'profile', set()).add(c[1])
     return {v: sorted(p) for v, p in out.items()}
+
+
+def paired_pixels(partners):
+    return {p for ps in partners.values() for p in ps}
+
+
+def mesh_pixels(game):
+    """Only mesh partners can need different pixel modules when they gain their first or lose their last vertex pairing."""
+    table = game.table('shader_facts.tsv')
+    if not table.is_file(): return set()
+    with table.open() as rows:
+        return {p for line in rows if '"mesh"' in line and not line.startswith('#')
+                for p in json.loads(line.split('\t', 1)[1]).get('pair', ())}
 
 
 def prior_layer(lib, version, game, game_in, run, partners):
@@ -249,7 +281,7 @@ def prior_layer(lib, version, game, game_in, run, partners):
     if version != '88438aab141a': return {}, ''
     import vk_android_delta as delta
     expected, paths = {}, []
-    pixels = {p for ps in partners.values() for p in ps}
+    pixels = paired_pixels(partners)
     for old in ('29046098b02d', 'ffef6249a256'):
         d = lib / ('v-' + old)
         try:
@@ -263,7 +295,7 @@ def prior_layer(lib, version, game, game_in, run, partners):
             finally: source.close()
             was = state['vs']
             if not isinstance(was, dict) or any(not isinstance(ps, list) for ps in was.values()): continue
-            then = {p for ps in was.values() for p in ps}
+            then = paired_pixels(was)
         except (OSError, ValueError, KeyError, TypeError): continue
         hashes = manifest['hashes']
         eligible = set()
@@ -283,22 +315,26 @@ def prior_layer(lib, version, game, game_in, run, partners):
     return expected, os.pathsep.join(paths)
 
 
-def carry_results(res, state, game_in, layer_in, partners, changed=()):
+def carry_results(res, state, game_in, layer_in, partners, changed=(), game=None):
     """The result files of the last run moved over to this run's profile inputs digest (layer_in), when only the layer's own request tables changed: the game's inputs are the
     state's (game_in), and the head's digest is the state's layer digest. A vertex shader whose paired pixel shaders among the layer's keys changed is removed (its padding
-    changes: it is translated again). The digest is 12 hex digits in the JSON head, rewritten in place at the same length, so a stop in the middle leaves a result the build
-    finds stale and translates again, never a wrong one. The state is the one main() saved as the last run
+    changes), as is a mesh pixel gaining its first or losing its last vertex partner. The digest is 12 hex digits in the JSON head, rewritten in place at the same length,
+    so a stop leaves a stale result for retranslation. The state is the one main() saved as the last run
     started (its digests and its vertex shaders' pairs), so every result that run wrote, whether it ended or was killed, has the state's digest; a result of any other digest is
     never moved. → (carried, removed)"""
     old = (state or {}).get('layer')
     if not old or (state or {}).get('game') != game_in or old == layer_in or not Path(res).is_dir(): return 0, 0
     was = state.get('vs', {}); carried = removed = 0
+    flipped = paired_pixels(was) ^ paired_pixels(partners)
     pat_old, pat_new = f'"inputs":"{old}"'.encode(), f'"inputs":"{layer_in}"'.encode()
     for f in Path(res).glob('*.r'):
         k = f.name[:-2]
         if k in changed: continue   # keep the old stamp so the builder retranslates this layout
-        if k in partners or k in was:
-            if partners.get(k) != was.get(k): f.unlink(missing_ok=True); removed += 1; continue
+        if k in flipped and game is not None:   # scan facts once, only for a cached pixel changing membership
+            flipped &= mesh_pixels(game)
+            game = None
+        if k in flipped or partners.get(k) != was.get(k):
+            f.unlink(missing_ok=True); removed += 1; continue
         try:
             with open(f, 'r+b') as h:
                 d = h.read(12)
@@ -419,22 +455,37 @@ def main(argv=None):
     version = chain_version() or ''
     if a.max_bytes and (used := layer_bytes(root, version)) > a.max_bytes:
         print(f'[RED] shader_layer: the layer folder holds {used >> 20} MB, past its quota of {a.max_bytes >> 20} MB: nothing is built'); return 3
-    lap('quota'); reqs, bad, pairs = read_requests(root / 'req', game); lap('requests')
+    links = set()
+    lap('quota'); reqs, bad, pairs, pair_bytes = read_requests(root / 'req', game, with_size=True, links=links); lap('requests')
     for b in bad: print(f'[RED] shader_layer: {b}', file=sys.stderr)
     if not reqs: print('shader_layer: no requests'); return 2 if bad else 0
     built = read_built(root, version)
+    # An ordinary failure predates the repair request. Try it once for the new
+    # set of marked partners. Only a published build can settle that attempt.
+    linked = {}
+    repair_vs = {v for v, _ in links}
+    for v, p in pairs:
+        if v not in repair_vs: continue
+        linked.setdefault(v, []).append(p)
+        linked.setdefault(p, []).append(v)
+    repairs = {k: 'link:' + ','.join(sorted(ps)) for k, ps in linked.items()}
+    retry = {k for k, stamp in repairs.items() if built.get(k, ('',))[0] == 'fail' and built[k][2:] != (stamp,)}
+    for k in retry: del built[k]
     kept_lib = None
     if a.kept:   # a kept library plays: what it covers is verified in runs of their own, never in the ordinary ones (the missing shaders come first)
         kept_lib = Path(a.kept) / 'dmsh_vk.lib'
         covered = kept_keys(kept_lib)
-        misses, verify = split_requests(reqs, pairs, covered, built)
+        misses, verify = split_requests(reqs, pairs, covered, built, repairs)
         if a.verify:
+            if any(not settled(built.get(k), version) for k in misses): pair_bytes = None
             reqs = {k: v for k, v in reqs.items() if k in verify or built.get(k, ('',))[0] == 'ok'}
             a.batch = a.verify_batch
             if not verify: print('shader_layer: nothing to verify'); return 0
         else: reqs = {k: v for k, v in reqs.items() if k in misses}
         pairs = [(v, p) for v, p in pairs if v in reqs and p in reqs]
-        if not reqs: print('shader_layer: no requests'); return 0
+        if not reqs:
+            if a.build: publish_built(root, version, built, pair_bytes, settled_only=True)
+            print('shader_layer: no requests'); return 0
     lib = root / 'lib'
     vdir = lib / f'v-{version}'
     try: state = json.loads((vdir / STATE).read_text())
@@ -444,26 +495,46 @@ def main(argv=None):
     defaults = compute_defaults(game, reqs)
     # built.tsv describes the last publication. The state saved before translation can belong
     # to an interrupted replacement, so it is only evidence for individual result files.
-    stamps = {k: json.dumps(v, sort_keys=True, separators=(',', ':')) for k, v in defaults.items() if S.nvn2_ctl(reqs[k][0])}
-    changed = {k for k in reqs if k in built and (built[k][2] if len(built[k]) > 2 else None) != stamps.get(k)}
-    for k in changed:
-        if built[k][0] == 'fail': del built[k]
-    keys = pick(reqs, pairs, built, version, a.batch)
-    todo = [k for k in keys if k in changed or built.get(k, ('',))[0] != 'ok']
-    if not todo: print(f'shader_layer: {len(reqs)} requests, every one settled'); return 0
+    # A legacy key also omits the driver table. Keep those bytes out of the translator's facts.
+    provenance = {k: dict(defaults.get(k, {}), driver=S.compute_layout(ctl)[2].hex())
+                  for k, (ctl, _, st) in reqs.items() if st == 'cs' and S.nvn2_ctl(ctl)}
+    stamps = {k: json.dumps(v, sort_keys=True, separators=(',', ':')) for k, v in provenance.items()}
+    def changed(k):
+        row = built.get(k, ())
+        return (row[2] if len(row) > 2 else None) != stamps.get(k)
+    for k in reqs:
+        if reqs[k][2] == 'cs' and built.get(k, ('',))[0] == 'fail' and changed(k): del built[k]
+    keys = pick(reqs, pairs, built, version, a.batch, repair_vs)
     run = {k: reqs[k] for k in keys}; run_pairs = [(v, p) for v, p in pairs if v in run and p in run]
+    # A new edge can involve two settled shaders. Only publication settles the new padding and pixel variant.
+    partners = vs_partners(game.dir, run, run_pairs)
+    stamps.update({v: ','.join(ps) for v, ps in partners.items() if v in run})
+    stamps.update(dict.fromkeys(paired_pixels(partners), 'paired'))
+    if any(k not in run and not settled(built.get(k), version) for k in reqs): pair_bytes = None
+    todo = [k for k in keys if changed(k) or built.get(k, ('',))[0] != 'ok']
+    if not todo:
+        if a.build and pair_bytes is not None: publish_built(root, version, built, pair_bytes, settled_only=True)
+        print(f'shader_layer: {len(reqs)} requests, every one settled'); return 0
     work = Path(a.work) if a.work else Path(tempfile.gettempdir()) / f'shader_layer_{game.id}'   # (not under root: the phone's shared storage takes no symlinks; TMPDIR is the app's cache)
     layouts = {k: defaults[k] for k in run if k in defaults}
     lap('pick'); pkg, profs = make_inputs(game, run, run_pairs, work, layouts); lap('package')
     print(f'shader_layer: {len(run)} shaders ({len(todo)} new of the {len(reqs) - (len(run) - len(todo))} not built yet, in the order asked), {len(run_pairs)} pairs, package {pkg}')
     if not a.build: return 0
     game_in, layer_in = dmsh_chain.inputs(game), dmsh_chain.inputs(G.Game(profs / game.id))
-    partners = vs_partners(profs / game.id, run); lap('digests')
+    lap('digests')
     lib.mkdir(exist_ok=True)
     previous = (state or {}).get('compute', {})
+    layouts.update((k, provenance[k]) for k in run if k in provenance)
     replaced = {k for k in run if previous.get(k) != layouts.get(k)}
-    c, r = carry_results(vdir / 'results', state, game_in, layer_in, partners, replaced)
-    if c or r: print(f'shader_layer: {c} results of the last run kept for the new request tables, {r} vertex shaders with new pairs translated again')
+    # The builder caches failures too. A vertex padded while its pixel failed
+    # must read the retried pixel's inputs, even with identical pair tables.
+    refresh = retry.intersection(run)
+    if refresh: refresh.update(v for v, p in run_pairs if p in retry)
+    # Driver-only changes leave the generated fact table and its digest unchanged.
+    refresh.update(replaced)
+    for k in refresh: (vdir / 'results' / f'{k}.r').unlink(missing_ok=True)
+    c, r = carry_results(vdir / 'results', state, game_in, layer_in, partners, replaced, game)
+    if c or r: print(f'shader_layer: {c} results of the last run kept for the new request tables, {r} shaders with changed pairs translated again')
     # The state of this run, before it starts: every result it writes has this digest and, for a vertex shader, these pairs, so a run killed half way (lmkd, a Prepare that
     # stopped it) leaves results the next run carries over; saved after the carry, which made the results of the last state this one's
     lap('carry'); save_state(vdir, game_in, layer_in, partners, layouts); lap('state')
@@ -471,6 +542,7 @@ def main(argv=None):
     env = {'DM_GAME': game.id, 'DM_GAMES_DIR': str(profs), 'DM_GAMES_FIRST': '1', 'DMSH_VK_KEEP': '1', 'DMSH_VK_DELTA_FROM': '', 'DMSH_VK_REQUIRE_ALL': '', 'DMSH_VK_RESULTS': ''}   # (a failed shader is left out of the layer, not a stop for the others)
     env['DMSH_VK_LIVE'] = '1' if a.live else '0'
     expected, sources = prior_layer(lib, version, game.id, game_in, run, partners)
+    for k in refresh: expected.pop(k, None)
     if expected: env['DMSH_VK_DELTA_FROM'] = sources
     if a.xlate_batch > 0: env['DMSH_VK_BATCH'] = str(a.xlate_batch)   # (put back after the run, with the rest of env)
     clock = PhaseClock(clock=time.time); clock.t0 = T0   # (the run's start: argument parsing, the request list and the package are "setup")
@@ -478,7 +550,7 @@ def main(argv=None):
     try: rc = run_build(str(pkg), str(lib), env, keys, expected)
     finally: sys.stdout = out0
     shutil.rmtree(work, ignore_errors=True)
-    if rc == 0: write_built(root, keys, version, stamps)
+    if rc == 0: write_built(root, keys, version, stamps, pair_bytes, repairs)
     if rc == 0 and kept_lib is not None:
         try:
             import shader_sample
@@ -514,22 +586,38 @@ def run_build(pkg, lib, env, order=None, expected=None):
             else: os.environ[k] = v
 
 
-def write_built(root, keys, version='', stamps=None):
+def write_built(root, keys, version='', stamps=None, pair_bytes=None, repairs=None):
     """lib/v-<version>/built.tsv: each key of this run with what the build did (ok, or fail) and the tools' version (DMSH_VK_CHAIN), so the app knows which requests are
     settled (LayerPending: the pending ones are the requests it does not settle; a failure settles only for its own version, and each version has its own file). The rows of
-    requests this run left out are kept; rows of keys no longer requested go. The status is this version's (lib/v-<version>/_vk_build.json). A fourth field records a derived NVN2 layout only
+    requests this run left out are kept; rows of keys no longer requested go. The status is this version's (lib/v-<version>/_vk_build.json). A fourth field records the compute layout or pairing
     when needed. The launcher reads the first three fields. Published together by rename."""
     root = Path(root); keys = list(keys); version = version or ''
     status = {}
     try: status.update({r['key']: r['st'] for r in json.loads((root / 'lib' / f'v-{version}' / '_vk_build.json').read_text())})
     except (OSError, ValueError, KeyError, TypeError): pass
     rows = {k: v for k, v in read_built(root, version).items() if (root / 'req' / f'{k}.ctl').is_file()}
+    failed = {k for k in keys if k in repairs and status.get(k) != 'ok'} if repairs else set()
     for k in keys:
         rows[k] = ('ok' if status.get(k) == 'ok' else 'fail', version)
-        if stamps and k in stamps: rows[k] += (stamps[k],)
+        stamp = stamps.get(k) if stamps else None
+        if k in failed: stamp = repairs[k]
+        elif failed and k in repairs and stamp:
+            # Failed pixels supplied no inputs. Future batches omit these settled failures.
+            stamp = ','.join(p for p in stamp.split(',') if p not in failed)
+        if stamp: rows[k] += (stamp,)
+    publish_built(root, version, rows, pair_bytes)
+
+
+def publish_built(root, version, rows, pair_bytes, settled_only=False):
+    """The launcher compares the first row with the current pairs.tsv size. Partial batches leave the previous acknowledgement intact."""
     out = built_path(root, version); out.parent.mkdir(parents=True, exist_ok=True)
+    prefix = f'#pairs\t{pair_bytes}\n' if pair_bytes is not None else ''
+    if (settled_only or not prefix) and out.is_file():
+        with out.open(errors='replace') as f: first = f.readline()
+        if settled_only and first == prefix: return
+        if not prefix and first.startswith('#pairs\t'): prefix = first
     tmp = out.with_name(BUILT + '.tmp')
-    tmp.write_text(''.join('\t'.join((k, *row)) + '\n' for k, row in sorted(rows.items())))
+    tmp.write_text(prefix + ''.join('\t'.join((k, *row)) + '\n' for k, row in sorted(rows.items())))
     os.replace(tmp, out)
 
 

@@ -82,6 +82,10 @@ def main():
     if (app != g.title_id or
             g.values('source_build') != [[f'{m}={i}'] for m, i in observed.items()]):
         raise ValueError('the selected ExeFS changed after the profile survey; prepare this build again')
+    # Pack rechecks on resume. Catch an obsolete survey here before scanning and translating the whole game.
+    if g.get('survey_revision', '') != android_profile.generator_revision():
+        print(f'[RED] {g.id}: survey tools changed; run the rewrite step again', file=sys.stderr, flush=True)
+        raise SystemExit(4)
     if sys.platform == 'android' and os.environ.get('DM_OODLE_SOCKET'):
         mods = g.words('modules')
         os.environ['NX_OODLE_BUILD'] = '\t'.join(['v' + os.environ['NX_PACK_VERSION'], *[f'{m}={observed[m]}' for m in mods]])

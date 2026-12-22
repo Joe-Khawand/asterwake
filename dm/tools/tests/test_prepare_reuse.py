@@ -180,6 +180,46 @@ class Prepare(unittest.TestCase):
                         self.assertEqual(shaders.retained_results(self.root, proofs, {}, 'old'), count)
                     self.assertEqual(reads, [path])
 
+    def test_split_retry_scope_is_for_one_full_job_and_package(self):
+        pkg = self.root / 'pkg'
+        pkg.mkdir()
+        marker = pkg / '.split-source'
+        marker.write_text('a' * 64)
+        data = pkg / 'ps.bin'
+        data.write_bytes(b'one')
+        game = type(shaders.split.GAME)(shaders.split.GAME.dir)
+        game.dir = self.root / 'profile'
+        game.dir.mkdir()
+        results = self.root / 'job'
+        argv = ['builder', '--target', 'vulkan', str(pkg), 'out']
+        with patch.dict(os.environ, DMSH_VK_RESULTS=str(results), DMSH_VK_REQUIRE_ALL='1', DMSH_VK_LOOSE='0'), \
+                patch.object(sys, 'argv', argv), patch.object(shaders.split, 'GAME', game), \
+                patch.object(shaders, 'tool_id', return_value='tool') as producer:
+            def setup(cache='enabled'):
+                return shaders.split_resume(cache, 'apk', marker, marker.read_text())
+            first = setup()
+            self.assertEqual(first[0], str(results / 'strict-split'))
+            self.assertEqual(first, setup())
+            data.write_bytes(b'two')
+            self.assertNotEqual(first, setup())
+            data.write_bytes(b'one')
+            pairs = self.root / 'pso_pairs.tsv'
+            pairs.write_text('v p')
+            self.assertNotEqual(first, setup())
+            pairs.unlink()
+            self.assertEqual(first, setup())
+            marker.write_text('b' * 64)
+            self.assertNotEqual(first, setup())
+            marker.write_text('a' * 64)
+            producer.return_value = 'other'
+            self.assertNotEqual(first, setup())
+            self.assertEqual(setup(''), (None, None))
+            argv.append('0' * 16)
+            self.assertEqual(setup(), (None, None))
+            argv.pop()
+            os.environ['DMSH_VK_REQUIRE_ALL'] = '0'
+            self.assertEqual(setup(), (None, None))
+
     def test_split_source_bypasses_receipts_and_binds_the_whole_library(self):
         package = self.root / 'package'
         out = self.root / 'out'

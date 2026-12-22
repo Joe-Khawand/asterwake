@@ -26,7 +26,15 @@ class Wiring(unittest.TestCase):
         sh = (REPO / 'dm/gfx/vk_android/vka_shader.c').read_text(encoding='utf-8')
         self.assertIn('vka_layer_poll', (REPO / 'dm/gfx/vk_android/vka_present.c').read_text(encoding='utf-8'))
         self.assertIn('vka_layer_gen', (REPO / 'dm/gfx/vk_android/vka_draw.c').read_text(encoding='utf-8'))
-        self.assertIn('layer_request(p, LY)', sh)
+        # A compute layout can change the key. Queue the resolved stage keys
+        # with their validity mask, even when the program lacks an entry.
+        program = sh[sh.index('int vka_prog_shaders('):]
+        self.assertLess(program.index('program_entry(p, i, md, LY)'), program.index('keys[i] = vka_shlib_key(md)'))
+        self.assertIn('layer_request(p, LY, keys, valid)', program)
+        request = sh[sh.index('static void layer_request('):sh.index('static void layer_request_pair(')]
+        self.assertIn('if (!(valid & (1u << i))) continue', request)
+        self.assertIn('layer_stage(r, root, LY, p, i, kk[i], ctl, size)', request)
+        self.assertNotIn('prog_key(', request)
         self.assertIn('vka_shlib_extract(own, LY', sh)   # a layer's shader keeps a copy of its entry, so a replaced layer can be unmapped
         self.assertIn('vka_ly_set(&g_ly', sh)
         self.assertIn('.unwritten = req_unwritten', sh)   # a request the writer could not write is unmarked and asked again
@@ -158,6 +166,36 @@ class Pending(unittest.TestCase):
             self.assertEqual(self.java('pending', d, 'aaaaaaaaaaaa'), '1 3333333333333333')
             self.assertEqual(self.java('built', d, 'aaaaaaaaaaaa'), '2')
         finally: shutil.rmtree(d, ignore_errors=True)
+
+    def test_new_pair_of_settled_keys(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            req = root / 'req'
+            req.mkdir()
+            vs, ps, version = '1' * 16, '2' * 16, 'a' * 12
+            for key in (vs, ps):
+                (req / (key + '.ctl')).touch()
+            pairs = req / 'pairs.tsv'
+            pair = f'{vs}\t{ps}\n'
+            pairs.write_text(pair)
+            built = root / 'lib' / ('v-' + version) / 'built.tsv'
+            built.parent.mkdir(parents=True)
+            rows = f'{vs}\tok\t{version}\n{ps}\tfail\t{version}\n'
+            self.assertEqual(self.java('scan', root, version), '2 0 0 0')
+            built.write_text(rows)
+            self.assertEqual(self.java('scan', root, version), '1 1 2 0')
+            built.write_text('#pairs\t34\n' + rows)
+            self.assertEqual(self.java('scan', root, version), '0 1 2 34')
+            self.assertEqual(self.java('pending', root, version), '0 ')
+            self.assertEqual(self.java('scan', root, 'b' * 12), '2 0 0 0')
+            pairs.write_text(pair * 2)
+            self.assertEqual(self.java('scan', root, version), '1 1 2 34')
+            built.write_text('#pairs\t68\n' + rows)
+            self.assertEqual(self.java('scan', root, version), '0 1 2 68')
+            pairs.unlink()
+            self.assertEqual(self.java('scan', root, version), '1 1 2 68')
+            built.write_text('#pairs\t0\n' + rows)
+            self.assertEqual(self.java('scan', root, version), '0 1 2 0')
 
     def test_layer_folder_in_pack(self):
         d = Path(tempfile.mkdtemp(prefix='layerdir_'))
@@ -378,6 +416,68 @@ class Pending(unittest.TestCase):
         h = bytearray(128); struct.pack_into('<II', h, 0, 0x4B56534D, 1); h[40:56] = game.encode().ljust(16, b'\0'); struct.pack_into('<II', h, 72, len(ks), 128)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(bytes(h) + b''.join(struct.pack('<Q', k) + bytes(56) for k in ks))
+
+    def test_mesh_only_pixel_needs_its_vertex_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            layer = Path(tmp) / 'layer'
+            req = layer / 'req'
+            req.mkdir(parents=True)
+            v, p, m, other = [f'{i:016x}' for i in (1, 2, 3, 4)]
+            for k in (v, p, m, other):
+                (req / f'{k}.ctl').write_bytes(b'x')
+                (req / f'{k}.code').write_bytes(b'y')
+            (req / 'pairs.tsv').write_text(f'{v}\t{p}\n{m}\t{other}\n')
+            lib, game = Path(tmp) / 'pack/dmsh_vk.lib', '0000000000000001'
+            self.library(lib, game, (v, p, m, other))
+            data = bytearray(lib.read_bytes())
+            # dmsh_vk_entry stage, module count, flags. Only a per-primitive pixel requires a vertex variant.
+            for i, stage, flags in [(1, 4, 8192), (2, 7, 8192), (3, 4, 16384)]:
+                struct.pack_into('<BBH', data, 128 + i * 64 + 16, stage, 1, flags)
+            lib.write_bytes(data)
+            self.assertEqual(self.java('drop', layer, lib, game), '2')
+            self.assertEqual({p.stem for p in req.glob('*.ctl')}, {v, p})
+            self.assertEqual({p.stem for p in req.glob('*.code')}, {v, p})
+            struct.pack_into('<H', data, 128 + 64 + 18, 16384)
+            lib.write_bytes(data)
+            self.assertEqual(self.java('drop', layer, lib, game), '2')
+
+    def test_link_request_overrides_library_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            req = root / 'req'
+            req.mkdir()
+            v, p, a, b = keys = [f'{i:016x}' for i in range(1, 5)]
+            for k in keys:
+                (req / f'{k}.ctl').touch()
+                (req / f'{k}.code').touch()
+            lib, game = root / 'pack/dmsh_vk.lib', '0000000000000001'
+            self.library(lib, game, keys)
+            pairs = req / 'pairs.tsv'
+            pairs.write_text(f'{v}\t{p}\n{a}\t{b}\tother\n{a}\t{b}\tlink\t\n{a}\tbad\tlink\n')
+            self.assertEqual(self.java('scan', root, 'v1', lib, game), '0 0 0 0')
+            with pairs.open('a') as f: f.write(f'{v}\t{p}\tlink\n')
+            self.assertEqual(self.java('scan', root, 'v1', lib, game), '2 0 0 0')
+            self.assertEqual(self.java('toverify', root, lib, game, 'v1'), f'{a},{b}')
+            self.assertEqual(self.java('drop', root, lib, game), '2')
+            for ext in ('ctl', 'code'):
+                self.assertEqual({f.stem for f in req.glob('*.' + ext)}, {v, p})
+
+    def test_repair_preserves_every_pixel_of_its_vertex(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            req = root / 'req'
+            req.mkdir()
+            v, old, new, other, separate = keys = [f'{i:016x}' for i in range(1, 6)]
+            lib, game = root / 'pack/dmsh_vk.lib', '0000000000000001'
+            self.library(lib, game, keys)
+            for k in keys:
+                (req / f'{k}.ctl').touch()
+                (req / f'{k}.code').touch()
+            (req / 'pairs.tsv').write_text(f'{v}\t{old}\n{other}\t{old}\n{v}\t{new}\tlink\n{other}\t{separate}\n')
+            self.assertEqual(self.java('toverify', root, lib, game, 'v1'), f'{other},{separate}')
+            self.assertEqual(self.java('scan', root, 'v1', lib, game), '3 0 0 0')
+            self.assertEqual(self.java('drop', root, lib, game), '2')
+            self.assertEqual({f.stem for f in req.glob('*.ctl')}, {v, old, new})
 
     def test_drop_covered(self):
         d = Path(tempfile.mkdtemp(prefix='layerdrop_'))

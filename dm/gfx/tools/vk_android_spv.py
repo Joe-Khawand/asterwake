@@ -938,13 +938,14 @@ def retype_outputs(m, locs):
     return sorted(loc for loc, _, _ in want.values())
 
 
+DEC_FLAT = 14
 DEC_PER_PRIMITIVE, CAP_MESH_SHADING = 5271, 5283   # PerPrimitiveEXT, MeshShadingEXT (SPV_EXT_mesh_shader)
 
 
 def per_primitive_inputs(m, locs):
     """The inputs of a pixel shader that a mesh program writes per primitive (shader_split.py mesh_facts: the flat inputs of the mesh's pixel shader): Vulkan matches a
-    PerPrimitiveEXT mesh output only with an input decorated the same, so each such input gets PerPrimitiveEXT, and the module the capability and extension. Done only for a
-    shader drawn with mesh programs alone (vk_android_build.py MESH_PRIM): it is not valid in a vertex pipeline any more. → the locations decorated"""
+    PerPrimitiveEXT mesh output only with an input decorated the same, so each such input gets PerPrimitiveEXT, and the module the capability and extension. For a shared shader
+    decorate only the native mesh copy. A decorated module cannot run in a vertex pipeline. → the locations decorated"""
     ins = m.io(SC_INPUT)
     done = sorted(l for l in locs if l in ins)
     if not done: return []
@@ -1163,6 +1164,7 @@ def shuffle_lds(m, shared_max):
     nm = lit_string('dm_shuffle_rows'); m.ins.insert(next(k for k, y in enumerate(m.ins) if y[0] & 0xffff in (OP_NAME, OP_DECORATE)), [(2 + len(nm)) << 16 | OP_NAME, xs, *nm])
     barrier = [4 << 16 | OP_CONTROL_BARRIER, C[SCOPE_SUBGROUP], C[SCOPE_SUBGROUP], C[SEM_ACQ_REL_WORKGROUP]]
     m.index()
+    boolean = m.add_type(OP_TYPE_BOOL)
     want = {id(x) for x in shuf}
     calls, cur = {}, None   # functions that exchange, themselves or through a call: a call of one ends the caller's run of exchanges
     for x in m.ins:
@@ -1196,19 +1198,24 @@ def shuffle_lds(m, shared_max):
         if op != OP_GROUP_NON_UNIFORM_SHUFFLE or id(x) not in want: out.append(x); continue
         key = V(x[4])   # (a value number: the same in two shuffles of this block only when every lane's value is the same)
         row = next((r for r in (0, 1) if rows[r] == key), None)
-        sg = em(OP_IMUL, u32, subgroup_word(sgid), subgroup_word(sgsz))
+        size = subgroup_word(sgsz)
+        sg = em(OP_IMUL, u32, subgroup_word(sgid), size)
+        lane = subgroup_word(sgl)
         if row is None:   # store into a row nothing has read since the last barrier
             clean = [r for r in (0, 1) if not dirty[r]]
             if not clean: trail.append(last); clean = [0, 1]
             row = next((r for r in clean if rows[r] is None), clean[0])
             base = sg if row == 0 else em(OP_IADD, u32, sg, row_off[1])
             v = x[4] if x[1] == u32 else em(OP_BITCAST, u32, x[4])
-            out.append([3 << 16 | OP_STORE, em(OP_ACCESS_CHAIN, p_u, xs, em(OP_IADD, u32, base, subgroup_word(sgl))), v])
+            out.append([3 << 16 | OP_STORE, em(OP_ACCESS_CHAIN, p_u, xs, em(OP_IADD, u32, base, lane)), v])
             out.append(list(barrier))
             rows[row] = key; dirty = [False, False]   # the barrier orders every earlier read
         else: base = sg if row == 0 else em(OP_IADD, u32, sg, row_off[1])
         dirty[row] = True
-        r = em(OP_LOAD, u32, em(OP_ACCESS_CHAIN, p_u, xs, em(OP_IADD, u32, base, x[5])))
+        # A shuffle can discard its result after computing an invalid source (e.g. lane - delta).
+        # Keep the unconditional LDS read within this subgroup even on those lanes.
+        source = em(OP_SELECT, u32, em(OP_ULESS_THAN, boolean, x[5], size), x[5], lane)
+        r = em(OP_LOAD, u32, em(OP_ACCESS_CHAIN, p_u, xs, em(OP_IADD, u32, base, source)))
         out.append([4 << 16 | (OP_COPY_OBJECT if x[1] == u32 else OP_BITCAST), x[1], x[2], r])
         last = len(out)
     for k in sorted(set(trail), reverse=True): out.insert(k, list(barrier))
@@ -2288,8 +2295,25 @@ def scale_identity(m):
     return n
 
 
+def _bindless_word_test(m, body, arm):
+    """Recognize the packed-size and indexed bounds emitted by ABindlessConstant."""
+    # The store of the default word can follow the comparison.
+    i = arm - 3
+    if body[i][0] & 0xffff == OP_STORE: i -= 1
+    test = body[i]
+    if test[0] & 0xffff != OP_ULESS_THAN or test[2] != body[arm-1][1]: return False
+    literal = m.consts.get(test[3])
+    if literal and len(literal[1]) == 1 and literal[1][0] & 0x1fff == 0x1fff: return True
+    # For indexed reads the right operand is the size in 16-byte units.
+    size, src = body[i-1], test[4]
+    if size[0] & 0xffff == OP_BITCAST and size[2] == src:
+        size, src = body[i-2], size[3]
+    return (size[0] & 0xffff == OP_SHR_LOGICAL and size[2] == src and
+            m.consts.get(size[4], (None, []))[1] == [13])
+
+
 def promote_locals(m):
-    """Single-store (or unused) Function variables whose store dominates every load of them replaced by the stored value, so the translator's per-expression temporaries
+    """Single-store, unused or zero-initialized guarded Function temporaries replaced by their values, so the translator's per-expression temporaries
     and lowered helper arguments do not leave tens of thousands of Function variables for the driver's pre-SSA passes (nir_opt_copy_prop_vars)"""
     lower_image_offsets(m)
     simplify_helpers(m)
@@ -2302,11 +2326,13 @@ def promote_locals(m):
                 fvars = {x[2] for x in body if x[0] & 0xffff == OP_VARIABLE and len(x) == 4 and x[3] == SC_FUNCTION and x[2] not in m.decos}
                 if not fvars or not blks: break
                 preds = {b: set() for b in blks}
-                bad, stores, loads = set(), {}, {}
+                bad, stores, second, loads, labels = set(), {}, {}, {}, {}
                 blk = None
                 for idx, x in enumerate(body):
                     op = x[0] & 0xffff
-                    if op == OP_LABEL: blk = x[1]
+                    if op == OP_LABEL:
+                        blk = x[1]
+                        labels[blk] = idx
                     elif op == OP_BRANCH: preds[x[1]].add(blk)
                     elif op == OP_BRANCH_CONDITIONAL: preds[x[2]].add(blk); preds[x[3]].add(blk)
                     elif op == OP_SWITCH:
@@ -2314,7 +2340,8 @@ def promote_locals(m):
                         for t in x[4::2]: preds[t].add(blk)
                     if op == OP_VARIABLE and x[2] in fvars: continue
                     if op == OP_STORE and len(x) == 3 and x[1] in fvars and x[2] not in fvars:
-                        if x[1] in stores: bad.add(x[1])
+                        if x[1] in second: bad.add(x[1])
+                        elif x[1] in stores: second[x[1]] = (blk, idx, x[2])
                         else: stores[x[1]] = (blk, idx, x[2])
                         continue
                     if op == OP_LOAD and len(x) == 4 and x[3] in fvars:
@@ -2323,13 +2350,33 @@ def promote_locals(m):
                     for w in x[1:]:
                         if w in fvars: bad.add(w)
                 dominates = _dominance(blks, preds)
-                good, remap = set(), {}
+                good, remap, joins = set(), {}, {}
                 for v in fvars - bad:
                     ls = loads.get(v, [])
                     if v not in stores:
                         if not ls: good.add(v)
                         continue
                     sblk, sidx, val = stores[v]
+                    if v in second:
+                        # The bindless word guard stores zero, conditionally overwrites it and uses
+                        # the result after the join. Preserve the branch and the guarded read.
+                        # Only a single-entry arm and an exact two-predecessor merge qualify.
+                        arm, _, value = second[v]
+                        if len(ls) != 1 or m.consts.get(val, (None, []))[1] != [0] or preds[arm] != {sblk}: continue
+                        start = labels[arm]
+                        sel, br = body[start-2], body[start-1]
+                        if sel[0] & 0xffff != OP_SELECTION_MERGE or br[0] & 0xffff != OP_BRANCH_CONDITIONAL: continue
+                        if not _bindless_word_test(m, body, start): continue
+                        merge = sel[1]
+                        if br[2:4] != [arm, merge] or preds[merge] != {sblk, arm}: continue
+                        if labels[sblk] >= start or labels[merge] <= start or body[labels[merge]-1] != [2 << 16 | OP_BRANCH, merge]: continue
+                        lblk, lidx, res = ls[0]
+                        ty = body[lidx][1]
+                        if not dominates(merge, lblk) or res in m.decos or m.op(ty) not in (OP_TYPE_INT, OP_TYPE_FLOAT): continue
+                        if m.types[ty][2] != 32: continue
+                        good.add(v)
+                        joins.setdefault(merge, []).append([7 << 16 | OP_PHI, ty, res, val, sblk, value, arm])
+                        continue
                     if all(dominates(sblk, lblk) and (lblk != sblk or lidx > sidx) for lblk, lidx, _ in ls):
                         good.add(v)
                         for _, _, lres in ls: remap[lres] = val
@@ -2346,6 +2393,10 @@ def promote_locals(m):
                     if op == OP_LOAD and len(x) == 4 and x[3] in good: continue
                     if remap: _remap_operands(x, remap)
                     out.append(x)
+                    if op == OP_LABEL and x[1] in joins:
+                        for phi in sorted(joins[x[1]], key=lambda inst: inst[2]):
+                            if remap: _remap_operands(phi, remap)
+                            out.append(phi)
                 m.ins[a:e + 1] = out
                 m.ins = [y for y in m.ins if not (y[0] & 0xffff in (OP_NAME, OP_DECORATE) and y[1] in good)]
         m.index()

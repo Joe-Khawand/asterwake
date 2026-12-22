@@ -1,5 +1,6 @@
 """Keep full Prepare translation results in the app cache, keyed by their build inputs."""
 import collections
+import contextlib
 import hashlib
 import json
 import mmap
@@ -8,6 +9,7 @@ import re
 from pathlib import Path
 import runpy
 import shutil
+import stat
 import struct
 import sys
 import tempfile
@@ -20,6 +22,7 @@ import shader_split as split
 
 BUILD = HERE / 'vk_android_build.py'
 LABELLED_CHAIN = 'afeb2fcd504c'
+PRE_ENTRY_CHAIN = 'f4d0111e6090'
 PROOF_JSON = json.JSONEncoder(separators=(',', ':'), sort_keys=True)
 
 
@@ -81,6 +84,10 @@ def tool_id(apk, previous=None):
     if previous is not None and hashes[0] == '888c2936aec7cd0b0d0bcfd17a27c45b291bb319cae19cfe533333ebff3a038e':
         # Before single-version labels were excluded, on this exact Vulkan chain.
         previous[LABELLED_CHAIN] = producer([hashes[0], '210a45c622a2db2145fb2ac938966ddd9f05531dc792129fe3402b04c8719f52', *hashes[2:]])
+    # Only the multipart path changed. Earlier ordinary proofs include this file's old
+    # hash, the same version header and all current binaries, options and runtime inputs.
+    if previous is not None and hashes[0] == '6723938b7c7fc67d120d705536b48d7ce81838650ddb5ee2a45ac445f82da45f':
+        previous[PRE_ENTRY_CHAIN] = producer([hashes[0], 'a0b6a53a0f044aab20bcc1190c40dddd5003cd54db7bbf6a0105ec7f28575e79', *hashes[2:]])
     return producer(hashes)
 
 
@@ -99,7 +106,7 @@ def record_hashes(pkg, rows, legacy=None):
                 nc, nb = struct.unpack_from('<II', data, a + 0x28)
                 if nc < 0x24 or 0x38 + nb + nc != b - a: continue
                 code = a + 0x38
-                if split.skey(data[code + nb:b], view[code:code + nb]) == row[3]:
+                if split.skey(data[code + nb:b], view[code:code + nb], data[a + 8:a + 12] == b'CSL1') == row[3]:
                     # Ordinal, file name and source path can change when one record is
                     # inserted. Only the stage prefix and the record reach job_for.
                     if legacy == 'ffef6249a256' and path.name.startswith('vs') and nb >= 0x80 and nc >= 0x760:
@@ -285,6 +292,119 @@ def save_index(path, proofs, pairs, hashes):
     tmp.replace(path)
 
 
+class SplitEntries:
+    """Use complete library entries only. Results in strict-split stay bound to one source."""
+    def __init__(self, index):
+        self.index = Path(index)
+        self.proofs = self.expected = {}
+
+    def prepare(self, pkg, producer):
+        game = split.GAME
+        if (os.environ.get('DM_GAMES_FIRST') != '1' or os.environ.get('DM_SPLIT_SELECTED') != '0' or
+                os.environ.get('DM_SPLIT_TARGETED') != '0' or os.environ.get('DMSH_VK_RAW') == '1' or
+                game.table('vk_delta.tsv').exists() or not self.index.is_absolute() or
+                self.index.parent.name != game.id or self.index.parent.parent.name != 'shader-index' or
+                not re.fullmatch(re.escape(game.id) + r'-[0-9]+-[0-9a-f]{64}\.tsv', self.index.name)):
+            return
+        certify, self.pairs = dependencies(pkg)
+        self.proofs = certify(signature(['strict-entry-v1', producer]))
+        roots = os.environ.get('DMSH_VK_DELTA_FROM', '').split(os.pathsep)
+        if all(os.path.isabs(r) and r != os.devnull for r in roots):
+            try: self.expected = indexed_hashes(self.index.parent, self.proofs)
+            except OSError as e: print(f'Prepare: cannot read split index ({e}), translating', flush=True)
+
+    def commit(self, built):
+        if not self.proofs or built['RAW']: return
+        hashes = built['_hashes']
+        if hashes.keys() != set(built['keys']) or any(
+                k not in self.expected or hashes[k] != self.expected[k] for k in built['REUSED']):
+            sys.exit('[RED] incomplete or inconsistent split library')
+        try: save_index(self.index, self.proofs, self.pairs, hashes)
+        except OSError as e: print(f'Prepare: could not save split index ({e})', flush=True)
+
+
+def split_resume(cache, apk, marker, source, entries=None):
+    """A stopped full build can continue in the job's result folder. Never seed a different split."""
+    root = os.environ.get('DMSH_VK_RESULTS')
+    if (not cache or not root or not os.path.isabs(root) or len(sys.argv) != 5 or
+            os.environ.get('DMSH_VK_REQUIRE_ALL') != '1' or os.environ.get('DMSH_VK_LOOSE') == '1' or
+            not re.fullmatch('[0-9a-f]{64}', source)):
+        return None, None
+    previous = {}
+    try: producer = tool_id(apk, previous)
+    except (FileNotFoundError, KeyError, zipfile.BadZipFile): producer = None
+    if not producer: return None, None
+    pkg, game = marker.parent, split.GAME
+    contents = [[p.name, file_hash(p)] for p in sorted(pkg.glob('*.bin'))]
+    for name in dmsh_chain.INPUT_TABLES:
+        path = game.table(name)
+        if name == 'pso_pairs.tsv' and not path.is_file(): path = pkg.parent / name
+        contents.append([name, file_hash(path) if path.is_file() else None])
+    # Entry indexing did not change the split result format. For the exact earlier
+    # chain, keep its job identity with this compiler, runtime, options and validator.
+    resume = previous.get(PRE_ENTRY_CHAIN, producer)
+    scope = signature([source, resume, game.id, digest(dmsh_chain.profile_rows(game)), contents])
+    results = Path(root) / 'strict-split'
+    if Path(root).is_symlink() or results.is_symlink():
+        raise ValueError('unexpected split result directory link')
+    results.mkdir(parents=True, exist_ok=True)
+    if entries: entries.prepare(pkg, producer)
+    return str(results), scope
+
+
+class SplitLibrary:
+    """A strict job may stop after consuming every result, before recording completion."""
+    def __init__(self, results, scope):
+        self.path = Path(results) / 'written'
+        self.scope = scope
+        self.expected = None
+
+    def start(self, identity):
+        self.stamp = signature([self.scope, identity])
+
+    def matches(self, library):
+        if not self.path.exists() or not Path(library).exists(): return False
+        for path in (self.path, Path(library)):
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError('unexpected split library link')
+        with self.path.open('rb') as f: proof = f.read(130)
+        if not re.fullmatch(rb'[0-9a-f]{64} [0-9a-f]{64}', proof): return False
+        stamp, expected = proof.decode().split()
+        if stamp != self.stamp or file_hash(Path(library)) != expected: return False
+        self.expected = expected
+        return True
+
+    def seal(self, checksum):
+        self.expected = checksum
+        with tempfile.NamedTemporaryFile(dir=self.path.parent, suffix='.tmp', delete=False) as f:
+            f.write((self.stamp + ' ' + checksum).encode())
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(f.name, self.path)
+
+
+def build_split(results, scope=None, expected=None):
+    """Release a strict result once its last module is in the library."""
+    if os.environ.get('DMSH_VK_REQUIRE_ALL') != '1':
+        return runpy.run_path(str(BUILD), run_name='__main__')
+    directory = os.open(results, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        def release(path):
+            parent, name = os.path.split(path)
+            if parent != results or not re.fullmatch(r'[0-9a-f]{16}\.r', name):
+                raise ValueError('unexpected temporary shader result')
+            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError('unexpected temporary shader result link')
+            os.unlink(name, dir_fd=directory)
+        return runpy.run_path(str(BUILD), run_name='__main__', init_globals={'PREPARE_HASHES': expected,
+                       '_release_split_result': release, '_split_scope': scope,
+                       '_split_library': SplitLibrary(results, scope) if scope else None})
+    finally:
+        os.close(directory)
+
+
 def main():
     cache, apk = sys.argv[1:3]
     sys.argv = [str(BUILD), *sys.argv[3:]]
@@ -294,10 +414,14 @@ def main():
         source = marker.read_text()
         saved = {k: os.environ.get(k) for k in ('DMSH_VK_DELTA_FROM', 'DMSH_VK_RESULTS')}
         try:
-            with tempfile.TemporaryDirectory() as results:
-                os.environ['DMSH_VK_DELTA_FROM'] = os.devnull
+            index = os.environ.get('DMSH_VK_PREPARE_INDEX')
+            entries = SplitEntries(index) if cache and index else None
+            folder, scope = split_resume(cache, apk, marker, source, entries)
+            expected = entries.expected if entries else None
+            with (contextlib.nullcontext(folder) if folder else tempfile.TemporaryDirectory()) as results:
+                if not expected: os.environ['DMSH_VK_DELTA_FROM'] = os.devnull
                 os.environ['DMSH_VK_RESULTS'] = results
-                built = runpy.run_path(str(BUILD), run_name='__main__')
+                built = build_split(results, scope, expected)
         finally:
             for key, value in saved.items():
                 if value is None: os.environ.pop(key, None)
@@ -305,7 +429,12 @@ def main():
         if marker.read_text() != source:
             sys.exit('[RED] split package changed during translation')
         folder = Path(built['out'])
-        atomic_write(folder / '.split-source', (source + ' ' + file_hash(folder / 'dmsh_vk.lib')).encode())
+        checksum = file_hash(folder / 'dmsh_vk.lib')
+        receipt = built.get('_split_library')
+        if receipt and receipt.expected and checksum != receipt.expected:
+            sys.exit('[RED] split library changed during verification')
+        if entries: entries.commit(built)
+        atomic_write(folder / '.split-source', (source + ' ' + checksum).encode())
         return
     if not cache:
         os.environ['DMSH_VK_DELTA_FROM'] = os.devnull
@@ -324,8 +453,13 @@ def main():
     certify, pairs = dependencies(pkg)
     proofs = certify(producer)
     inputs = dmsh_chain.inputs(split.GAME)
+    ordinary = None
     def migrate(version):
+        nonlocal ordinary
         if version not in previous: return {}
+        if version == PRE_ENTRY_CHAIN:
+            if ordinary is None: ordinary = certify(previous[version])
+            return ordinary
         if version == LABELLED_CHAIN: return certify(previous[version], None)
         return dependencies(pkg, version)[0](previous[version])
     n = retained_results(folder, proofs, pairs, inputs, migrate if previous else None)
@@ -333,11 +467,12 @@ def main():
     os.environ['DMSH_VK_RESULTS'] = str(folder)
     index = Path(os.environ.get('DMSH_VK_PREPARE_INDEX') or folder / 'entries.tsv')
     def old_index(stem):
+        if PRE_ENTRY_CHAIN in previous: return migrate(PRE_ENTRY_CHAIN)
         # An Android index is named for its title, decimal version and build digest.
         # This is a hint only. Require both the old proof and the builder's entry hash.
         match = re.fullmatch(re.escape(split.GAME.id) + r'-([0-9]+)-[0-9a-f]{64}', stem)
         return certify(previous[LABELLED_CHAIN], match[1].encode() if match else None)
-    expected = indexed_hashes(index.parent, proofs, old_index if LABELLED_CHAIN in previous else None)
+    expected = indexed_hashes(index.parent, proofs, old_index if LABELLED_CHAIN in previous or PRE_ENTRY_CHAIN in previous else None)
     built = runpy.run_path(str(BUILD), run_name='__main__', init_globals={'PREPARE_HASHES': expected})
     if not built['RAW']:
         save_index(index, proofs, pairs, built['_hashes'])
