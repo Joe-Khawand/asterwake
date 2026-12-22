@@ -3781,7 +3781,7 @@ int main(void) {
     dmsh_vk_entry entry = {0}; vka_shlib lib = {0}; vka_shader sh = {.e=&entry,.lib=&lib};
     vka_shader pool_shader = sh;
     int pool = 0;
-#define WRITE(count, filter) do { g_w.n=0; assert(stage_write_descriptors(NULL, 1, pool ? &pool_shader : &sh, r, count, pool, NULL, filter)); } while (0)
+#define WRITE(count, filter) do { g_w.n=0; assert(stage_write_descriptors(NULL, 1, pool ? &pool_shader : &sh, r, count, pool, NULL, filter, 0)); } while (0)
     WRITE(3, 0); assert(g_w.ii[0].sampler == LINEAR);
     WRITE(3, 1); assert(g_w.ii[0].sampler == NEAREST && g_w.ii[2].sampler == LINEAR && !modules_read);
     WRITE(7, 1); assert(g_w.ii[0].sampler == NEAREST && g_w.ii[3].sampler == LINEAR && g_w.ii[6].sampler == NEAREST);
