@@ -107,7 +107,7 @@ class SampleMask(unittest.TestCase):
             root = Path(directory)
             jobs = [job(root, 'sm50', mode=5), job(root, 'sm86', mode=3)]
             jobs.extend(job(root, 'sm50', **case) for case in [
-                dict(mode=2), dict(ra=1), dict(offset=1), dict(pd=0), dict(stage='cs')])
+                dict(mode=4), dict(ra=1), dict(offset=1), dict(pd=0), dict(stage='cs')])
             result = translate(root, jobs)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for i, entry in enumerate(jobs):

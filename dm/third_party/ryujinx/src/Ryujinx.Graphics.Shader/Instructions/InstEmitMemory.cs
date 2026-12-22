@@ -251,18 +251,29 @@ namespace Ryujinx.Graphics.Shader.Instructions
             }
         }
 
-        // nxnative: a float atomic add (RED.F32.FTZ.RN and ATOM's float form), as a compare-and-swap loop on the word: neither SPIR-V as the chain uses it nor Metal's texture atomics have one. It was
+        // nxnative: a float atomic add, minimum or maximum (RED.F32.FTZ.RN and ATOM's float forms; F16x2: on each half), as a compare-and-swap loop on the word: neither SPIR-V as the chain uses it nor Metal's texture atomics have one. It was
         // dropped with a log line, so agl's scene analysis summed nothing: Ocarina of Time's probe_analyze reads the probes' luminance into a buffer the CPU turns into exposure, and at 0 the game took
         // its full correction, several times too bright. Returns the value before the add
-        private static Operand EmitAtomicAddF32(EmitterContext context, StorageKind storageKind, Operand e0, Operand e1, Operand value)
+        private static Operand EmitAtomicFloat(EmitterContext context, StorageKind storageKind, AtomOp op, AtomSize type, Operand e0, Operand e1, Operand value)
         {
             Operand lblRetry = Label();
             context.MarkLabel(lblRetry);
 
             // Read atomically on every attempt. Integer CAS preserves signed zeros and NaN payloads.
             Operand expected = context.AtomicCompareAndSwap(storageKind, e0, e1, Const(0), Const(0));
-            Operand sum = context.FPAdd(expected, value);
-            Operand found = context.AtomicCompareAndSwap(storageKind, e0, e1, expected, sum);
+            Operand Combine(Operand a, Operand b) => op switch
+            {
+                AtomOp.Add => context.FPAdd(a, b),
+                AtomOp.Min => context.FPMinimum(a, b),
+                _ => context.FPMaximum(a, b),
+            };
+
+            Operand next = type == AtomSize.F32FtzRn
+                ? Combine(expected, value)
+                : context.PackHalf2x16(
+                    Combine(context.UnpackHalf2x16Low(expected), context.UnpackHalf2x16Low(value)),
+                    Combine(context.UnpackHalf2x16High(expected), context.UnpackHalf2x16High(value)));
+            Operand found = context.AtomicCompareAndSwap(storageKind, e0, e1, expected, next);
 
             context.BranchIfTrue(lblRetry, context.ICompareNotEqual(found, expected));
 
@@ -287,9 +298,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     {
                         res = context.AtomicAdd(storageKind, e0, e1, value);
                     }
-                    else if (type == AtomSize.F32FtzRn)
+                    else if (type is AtomSize.F32FtzRn or AtomSize.F16x2FtzRn)
                     {
-                        res = EmitAtomicAddF32(context, storageKind, e0, e1, value);
+                        res = EmitAtomicFloat(context, storageKind, op, type, e0, e1, value);
                     }
                     else
                     {
@@ -306,6 +317,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     {
                         res = context.AtomicMinU32(storageKind, e0, e1, value);
                     }
+                    else if (type is AtomSize.F32FtzRn or AtomSize.F16x2FtzRn)
+                    {
+                        res = EmitAtomicFloat(context, storageKind, op, type, e0, e1, value);
+                    }
                     else
                     {
                         context.TranslatorContext.GpuAccessor.Log($"Invalid reduction type: {type}.");
@@ -320,6 +335,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     else if (type == AtomSize.U32)
                     {
                         res = context.AtomicMaxU32(storageKind, e0, e1, value);
+                    }
+                    else if (type is AtomSize.F32FtzRn or AtomSize.F16x2FtzRn)
+                    {
+                        res = EmitAtomicFloat(context, storageKind, op, type, e0, e1, value);
                     }
                     else
                     {
@@ -370,6 +389,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
                         context.TranslatorContext.GpuAccessor.Log($"Invalid reduction type: {type}.");
                     }
 
+                    break;
+                case AtomOp.Inc or AtomOp.Dec when type is AtomSize.S32 or AtomSize.U32:
+                    res = EmitAtomicIncDec(context, storageKind, op, type, e0, e1, value);
                     break;
                 default:
                     context.TranslatorContext.GpuAccessor.Log($"Invalid atomic operation: {op}.");

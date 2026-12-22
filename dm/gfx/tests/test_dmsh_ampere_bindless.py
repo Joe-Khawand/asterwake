@@ -70,11 +70,14 @@ def contents(offset):
 
 def evaluate(asm, base, length, index=0, *, accumulator=0, word=None):
     # Interpret just the generated fragment entry. The existing raw-load helper
-    # is the boundary. A synthetic nonzero adjacent word detects stray calls.
+    # is the boundary. A read past the handle's size is made and its word dropped:
+    # a synthetic nonzero adjacent word detects one that is kept, and only the
+    # reads inside the handle are returned.
     mask = 0xffffffff
     handle = (base >> 4) | (length >> 4) << 45
     uniform = [handle & mask, handle >> 32, index & mask, accumulator]
-    return evaluate_fragment(asm, uniform, base, word)
+    value, calls = evaluate_fragment(asm, uniform, base, word)
+    return value, [k for k in calls if 0 <= k - base < length]
 
 
 def evaluate_fragment(asm, uniform, base=None, word=None):

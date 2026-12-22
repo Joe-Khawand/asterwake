@@ -80,6 +80,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             x(0x396, InstName.Suatom, ASuatomCas, N);
             x(0x3a0, InstName.Sured, ASured, N, writesRd: false);
             x(0xb1d, InstName.Bar, ABar, N, writesRd: false);
+            x(0x31d, InstName.Bar, ABar, N, writesRd: false);
         }
 
         // ---- attributes ----
@@ -489,7 +490,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             if (op is AtomOp.Inc or AtomOp.Dec && x.Bits(73, 75) is 0 or 1)
             {
-                AGlobalIncDec(context, op, (AtomSize)x.Bits(73, 76), lo, hi, Register(x.Rb, RegisterType.Gpr));
+                EmitAtomicIncDec(context, StorageKind.GlobalMemory, op, (AtomSize)x.Bits(73, 76), lo, hi, Register(x.Rb, RegisterType.Gpr));
                 return;
             }
 
@@ -505,27 +506,32 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand value = x.Rb >= RegisterConsts.RegisterZeroIndex ? Const(0) : Register(x.Rb, RegisterType.Gpr);
 
             Operand res = op is AtomOp.Inc or AtomOp.Dec && x.Bits(73, 75) is 0 or 1
-                ? AGlobalIncDec(context, op, (AtomSize)x.Bits(73, 76), lo, hi, value)
+                ? EmitAtomicIncDec(context, StorageKind.GlobalMemory, op, (AtomSize)x.Bits(73, 76), lo, hi, value)
                 : EmitAtomicOp(context, StorageKind.GlobalMemory, op, (AtomSize)x.Bits(73, 76), lo, hi, value);
 
             ASet(context, x, res);
         }
 
-        // INC (3) / DEC (4) on global memory, CUDA's atomicInc / atomicDec: EmitAtomicOp has no case for them (the operation vanished, its result 0). A compare-and-swap loop, as ATOMS's:
+        // The word INC (wrapping to 0 at the limit) or DEC (wrapping to it) leaves, unsigned
+        private static Operand NextCount(EmitterContext context, bool increment, Operand current, Operand limit)
+        {
+            return increment
+                ? context.ConditionalSelect(context.ICompareGreaterOrEqualUnsigned(current, limit), Const(0), context.IAdd(current, Const(1)))
+                : context.ConditionalSelect(context.BitwiseOr(context.ICompareEqual(current, Const(0)), context.ICompareGreaterUnsigned(current, limit)), limit, context.IAdd(current, Const(-1)));
+        }
+
+        // INC (3) / DEC (4) on global memory (Maxwell's ATOM, RED and ATOMS come here too), CUDA's atomicInc / atomicDec. A compare-and-swap loop, as ATOMS's:
         // INC: old >= b ? 0 : old + 1; DEC: old == 0 || old > b ? b : old - 1 (unsigned), retried until the word did not change meanwhile; the old value
-        private static Operand AGlobalIncDec(EmitterContext context, AtomOp op, AtomSize size, Operand lo, Operand hi, Operand value)
+        private static Operand EmitAtomicIncDec(EmitterContext context, StorageKind storageKind, AtomOp op, AtomSize size, Operand lo, Operand hi, Operand value)
         {
             Operand loop = Label();
             context.MarkLabel(loop);
             // Read the word atomically alongside concurrent exchanges. Comparing zero with zero
             // leaves it unchanged and shares the update's address helper for physical pointers.
             Operand cur = size == AtomSize.U32
-                ? context.AtomicCompareAndSwap(StorageKind.GlobalMemory, lo, hi, Const(0), Const(0))
-                : context.Load(StorageKind.GlobalMemory, lo, hi);
-            Operand next = op == AtomOp.Inc
-                ? context.ConditionalSelect(context.ICompareGreaterOrEqualUnsigned(cur, value), Const(0), context.IAdd(cur, Const(1)))
-                : context.ConditionalSelect(context.BitwiseOr(context.ICompareEqual(cur, Const(0)), context.ICompareGreaterUnsigned(cur, value)), value, context.IAdd(cur, Const(-1)));
-            Operand prev = context.AtomicCompareAndSwap(StorageKind.GlobalMemory, lo, hi, cur, next);
+                ? context.AtomicCompareAndSwap(storageKind, lo, hi, Const(0), Const(0))
+                : context.Load(storageKind, lo, hi);
+            Operand prev = context.AtomicCompareAndSwap(storageKind, lo, hi, cur, NextCount(context, op == AtomOp.Inc, cur, value));
             context.BranchIfFalse(loop, context.ICompareEqual(prev, cur));
 
             return cur;
@@ -819,6 +825,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 throw AFail(context, $"BAR mode {x.Bits(77, 80)}");
             }
 
+            // 0x31d takes the barrier's number from a register: only the workgroup's own barrier, RZ, is one the host has
+            if (x.Opcode == 0x31d && x.Rb != RegisterConsts.RegisterZeroIndex)
+            {
+                throw AFail(context, "BAR of a barrier numbered in a register");
+            }
+
             context.Barrier();
         }
 
@@ -1083,13 +1095,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     sources.Add(arrayIndex);
                 }
 
-                sources.AddRange(b);
-
-                if (is1DTo2D)
-                {
-                    sources.Add(ConstF(0));
-                    sources.Add(ConstF(0));
-                }
+                AddDerivatives(sources, b, is1DTo2D);
 
                 if (offset)
                 {

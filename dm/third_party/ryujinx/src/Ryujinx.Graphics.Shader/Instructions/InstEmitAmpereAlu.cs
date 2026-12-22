@@ -129,7 +129,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             (ASrc a, ASrc b) = ASecond(context, x);
 
             Operand fa = AFloat(context, a), fb = AFloat(context, b);
-            Operand res = AFmz(context, x, fa, fb, context.FPMultiply(fa, fb), ConstF(0));
+            Operand res = EmitFmz(context, x.Bit(76), fa, fb, context.FPMultiply(fa, fb), ConstF(0));
 
             // Bits 84..86: the product times 2^(v - 4) (4: no scale)
             int scale = x.Bits(84, 87);
@@ -153,15 +153,15 @@ namespace Ryujinx.Graphics.Shader.Instructions
             (ASrc a, ASrc b, ASrc c) = AAluSrcs(context, x);
 
             Operand fa = AFloat(context, a), fb = AFloat(context, b), fc = AFloat(context, c);
-            Operand res = AFmz(context, x, fa, fb, context.FPFusedMultiplyAdd(fa, fb, fc), fc);
+            Operand res = EmitFmz(context, x.Bit(76), fa, fb, context.FPFusedMultiplyAdd(fa, fb, fc), fc);
 
             ASet(context, x, context.FPSaturate(res, x.Bit(77)));
         }
 
-        // .FMZ (bit 76 of FMUL and FFMA, NAK's dnz): a product with a zero factor is zero, whatever the other factor (Direct3D 9's rule; Inf or NaN times 0 is 0, not NaN)
-        private static Operand AFmz(EmitterContext context, AmpereOp x, Operand a, Operand b, Operand res, Operand zeroProduct)
+        // .FMZ (Ampere: bit 76 of FMUL and FFMA, NAK's dnz; Maxwell: value 2 of the FMZ field): a product with a zero factor is zero, whatever the other factor (Direct3D 9's rule; Inf or NaN times 0 is 0, not NaN)
+        private static Operand EmitFmz(EmitterContext context, bool fmz, Operand a, Operand b, Operand res, Operand zeroProduct)
         {
-            if (!x.Bit(76))
+            if (!fmz)
             {
                 return res;
             }
@@ -1603,11 +1603,13 @@ namespace Ryujinx.Graphics.Shader.Instructions
             int displacement = (int)x.SignedField(38, 54);
             bool literal = rb == RegisterConsts.RegisterZeroIndex;
             Operand addr = literal ? Const(displacement) : context.IAdd(Register(rb, RegisterType.Gpr), Const(displacement));
-            Operand word = literal ? Const(displacement & ~3) : context.BitwiseAnd(addr, Const(~3));
+            // An aligned displacement stays apart from the index, so that the reads of one buffer at one index share their base address
+            bool aligned = !literal && (displacement & 3) == 0;
+            Operand word = literal ? Const(displacement & ~3) : context.BitwiseAnd(aligned ? Register(rb, RegisterType.Gpr) : addr, Const(~3));
 
             for (int k = 0; k < (size == 5 ? 2 : 1) && x.Rd + k < RegisterConsts.RegisterZeroIndex; k++)
             {
-                Operand value = ABindlessConstant(context, x.Bits(24, 30), word, 4 * k);
+                Operand value = ABindlessConstant(context, x.Bits(24, 30), word, (aligned ? displacement : 0) + 4 * k);
 
                 if (size < 4)
                 {
@@ -2518,20 +2520,16 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             AmpereOp x = new(context.CurrOp);
 
-            if (x.Bits(76, 78) != 0)
-            {
-                throw AFail(context, "UP2UR with a byte select");
-            }
-
             int mask = (int)x.Imm32 & 0xff;   // as P2R: bit 7 (PT's place) and above are not taken; bit 7 clears URa's bit
             int ra = x.Bits(24, 30);
-            Operand res = ra == RegisterConsts.UniformZeroIndex ? Const(0) : context.BitwiseAnd(Register(ra, RegisterType.Uniform), Const(~mask));
+            int shift = 8 * x.Bits(76, 78);   // the byte of URa the predicates go to
+            Operand res = ra == RegisterConsts.UniformZeroIndex ? Const(0) : context.BitwiseAnd(Register(ra, RegisterType.Uniform), Const(~(mask << shift)));
 
             for (int k = 0; k < 7; k++)
             {
                 if ((mask & (1 << k)) != 0)
                 {
-                    res = context.BitwiseOr(res, context.ConditionalSelect(APredReg(k, uniform: true), Const(1 << k), Const(0)));
+                    res = context.BitwiseOr(res, context.ConditionalSelect(APredReg(k, uniform: true), Const(1 << (k + shift)), Const(0)));
                 }
             }
 

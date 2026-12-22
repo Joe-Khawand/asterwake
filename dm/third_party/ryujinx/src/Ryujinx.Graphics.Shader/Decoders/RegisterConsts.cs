@@ -8,9 +8,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
         public const int UniformsCount = 63;
         public const int UniformPredsCount = 7;
         public const int ShadowsCount = 256;
-        // One additional shadow for the SSA merge of a guarded bindless load.
-        public const int BindlessWordIndex = ShadowsCount;
-        public const int TotalCount = GprsCount + PredsCount + FlagsCount + UniformsCount + UniformPredsCount + ShadowsCount + 1;
+        public const int TotalCount = GprsCount + PredsCount + FlagsCount + UniformsCount + UniformPredsCount + ShadowsCount;
 
         public const int RegisterZeroIndex = GprsCount;
         public const int PredicateTrueIndex = PredsCount;

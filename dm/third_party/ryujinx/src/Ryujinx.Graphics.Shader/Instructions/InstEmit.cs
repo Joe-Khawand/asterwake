@@ -44,34 +44,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.TranslatorContext.GpuAccessor.Log("Shader instruction Cctlt is not implemented.");
         }
 
-        public static void Cs2r(EmitterContext context)
-        {
-            context.GetOp<InstCs2r>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction Cs2r is not implemented.");
-        }
-
-        public static void FchkR(EmitterContext context)
-        {
-            context.GetOp<InstFchkR>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction FchkR is not implemented.");
-        }
-
-        public static void FchkI(EmitterContext context)
-        {
-            context.GetOp<InstFchkI>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction FchkI is not implemented.");
-        }
-
-        public static void FchkC(EmitterContext context)
-        {
-            context.GetOp<InstFchkC>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction FchkC is not implemented.");
-        }
-
         public static void Getcrsptr(EmitterContext context)
         {
             context.GetOp<InstGetcrsptr>();
@@ -185,25 +157,11 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.TranslatorContext.GpuAccessor.Log("Shader instruction Lepc is not implemented.");
         }
 
-        public static void Longjmp(EmitterContext context)
-        {
-            context.GetOp<InstLongjmp>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction Longjmp is not implemented.");
-        }
-
         public static void Pexit(EmitterContext context)
         {
             context.GetOp<InstPexit>();
 
             context.TranslatorContext.GpuAccessor.Log("Shader instruction Pexit is not implemented.");
-        }
-
-        public static void Plongjmp(EmitterContext context)
-        {
-            context.GetOp<InstPlongjmp>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction Plongjmp is not implemented.");
         }
 
         public static void Pret(EmitterContext context)

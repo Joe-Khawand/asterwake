@@ -949,6 +949,23 @@ namespace Ryujinx.Graphics.Shader.Instructions
             }
         }
 
+        // TXD's registers hold d/dx and d/dy of each coordinate in turn; the sample takes the whole d/dx vector, then d/dy.
+        private static void AddDerivatives(List<Operand> sources, IReadOnlyList<Operand> derivatives, bool is1DTo2D)
+        {
+            for (int axis = 0; axis < 2; axis++)
+            {
+                for (int index = axis; index < derivatives.Count; index += 2)
+                {
+                    sources.Add(derivatives[index]);
+                }
+
+                if (is1DTo2D)
+                {
+                    sources.Add(ConstF(0));
+                }
+            }
+        }
+
         private static void EmitTxd(
             EmitterContext context,
             TexDim dimensions,
@@ -1007,16 +1024,14 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 sourcesList.Add(context.BitwiseAnd(packedParams, Const(0xffff)));
             }
 
-            // Derivatives (X and Y).
-            for (int dIndex = 0; dIndex < 2 * coordsCount; dIndex++)
-            {
-                sourcesList.Add(Rb());
+            Operand[] derivatives = new Operand[2 * coordsCount];
 
-                if (is1DTo2D)
-                {
-                    sourcesList.Add(ConstF(0));
-                }
+            for (int dIndex = 0; dIndex < derivatives.Length; dIndex++)
+            {
+                derivatives[dIndex] = Rb();
             }
+
+            AddDerivatives(sourcesList, derivatives, is1DTo2D);
 
             if (hasOffset)
             {
@@ -1181,24 +1196,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
                         TextureOperation.DefaultCbufSlot,
                         imm);
 
-                    if ((componentMask & 4) != 0)
+                    // The levels and the hardware's number for the texture's kind (0, 1) are not known here: 0. The third is the sample count.
+                    for (int compIndex = 0; compIndex < 4; compIndex++)
                     {
-                        // Skip first 2 components if necessary.
-                        if ((componentMask & 1) != 0)
+                        if ((componentMask & (1 << compIndex)) != 0 && GetDest() is Operand d)
                         {
-                            GetDest();
-                        }
-
-                        if ((componentMask & 2) != 0)
-                        {
-                            GetDest();
-                        }
-
-                        Operand d = GetDest();
-
-                        if (d != null)
-                        {
-                            context.Copy(d, context.TextureQuerySamples(type, flags, setAndBinding, sources));
+                            context.Copy(d, compIndex == 2 ? context.TextureQuerySamples(type, flags, setAndBinding, sources) : Const(0));
                         }
                     }
 

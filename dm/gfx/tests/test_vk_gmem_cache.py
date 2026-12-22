@@ -77,7 +77,7 @@ M = 0xffffffff
 def sg(v): return v - (1 << 32) if v & 0x80000000 else v
 
 
-BIN = {128: lambda a, b: (a + b) & M, 130: lambda a, b: (a - b) & M, 132: lambda a, b: (a * b) & M, 194: lambda a, b: a >> b, 196: lambda a, b: (a << b) & M,
+BIN = {128: lambda a, b: (a + b) & M, 130: lambda a, b: (a - b) & M, 132: lambda a, b: (a * b) & M, 194: lambda a, b: a >> b, 195: lambda a, b: sg(a) >> b & M, 196: lambda a, b: (a << b) & M,
        197: lambda a, b: a | b, 198: lambda a, b: a ^ b, 199: lambda a, b: a & b, 170: lambda a, b: a == b, 171: lambda a, b: a != b, 176: lambda a, b: a < b,
        178: lambda a, b: a <= b, 177: lambda a, b: sg(a) < sg(b), 179: lambda a, b: sg(a) <= sg(b), 172: lambda a, b: a > b, 173: lambda a, b: sg(a) > sg(b),
        174: lambda a, b: a >= b, 175: lambda a, b: sg(a) >= sg(b), 166: lambda a, b: a or b, 167: lambda a, b: a and b, 164: lambda a, b: a == b, 165: lambda a, b: a != b}

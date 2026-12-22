@@ -708,6 +708,7 @@ def finish(key, w, job, c1):
     try: place(stage, binds, m)
     except ValueError as e: return 'reflection failed', str(e)[:160], None
     tables, runs = {e['id'] for e in binds if e['kind'] == abi.KIND_GMEM_MAP}, {}
+    if stage != 'vs' and not hmma: spv.buffer_loads(m, tables)   # words read through a constant buffer's handle: the buffer looked up once (vk_android_spv.py buffer_loads)
     if not hmma: spv.cache_raw_loads(m, tables, runs)   # the raw load helpers' runs read at once from the pool entry kept last (vk_android_spv.py cache_raw_loads)
     if stage == 'vs' and not hmma: spv.direct_raw_loads(m, tables, runs)   # a straight main's loads read direct through entries found once a draw (vk_android_spv.py direct_raw_loads)
     pad = []

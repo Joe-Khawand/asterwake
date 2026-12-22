@@ -1303,10 +1303,13 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
 
         private static OperationResult GenerateShuffleXor(CodeGenContext context, AstOperation operation)
         {
-            SpvInstruction value = context.GetFP32(operation.GetSource(0));
-            SpvInstruction index = context.GetU32(operation.GetSource(1));
+            // Only ShufflePass makes this form: a swap by 1 (horizontal), 2 (vertical) or 3 (diagonal) within the pixel quad
+            context.AddCapability(Capability.GroupNonUniformQuad);
 
-            SpvInstruction result = context.GroupNonUniformShuffleXor(context.TypeFP32(), context.Constant(context.TypeU32(), (int)Scope.Subgroup), value, index);
+            SpvInstruction value = context.GetFP32(operation.GetSource(0));
+            SpvInstruction direction = context.Constant(context.TypeU32(), ((AstOperand)operation.GetSource(1)).Value - 1);
+
+            SpvInstruction result = context.GroupNonUniformQuadSwap(context.TypeFP32(), context.Constant(context.TypeU32(), (int)Scope.Subgroup), value, direction);
 
             return new OperationResult(AggregateType.FP32, result);
         }

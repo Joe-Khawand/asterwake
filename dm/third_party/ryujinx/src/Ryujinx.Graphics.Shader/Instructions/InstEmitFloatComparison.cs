@@ -502,6 +502,46 @@ namespace Ryujinx.Graphics.Shader.Instructions
             EmitHsetp2(context, op.FComp, op.Bop, srcA, srcB, op.SrcPred, op.SrcPredInv, op.DestPred, op.DestPredInv, op.HAnd);
         }
 
+        public static void FchkR(EmitterContext context)
+        {
+            InstFchkR op = context.GetOp<InstFchkR>();
+
+            EmitFchk(context, GetSrcReg(context, op.SrcA), GetSrcReg(context, op.SrcB), op.DestPred);
+        }
+
+        public static void FchkI(EmitterContext context)
+        {
+            InstFchkI op = context.GetOp<InstFchkI>();
+
+            EmitFchk(context, GetSrcReg(context, op.SrcA), GetSrcImm(context, Imm20ToFloat(op.Imm20)), op.DestPred);
+        }
+
+        public static void FchkC(EmitterContext context)
+        {
+            InstFchkC op = context.GetOp<InstFchkC>();
+
+            EmitFchk(context, GetSrcReg(context, op.SrcA), GetSrcCbuf(context, op.CbufSlot, op.CbufOffset), op.DestPred);
+        }
+
+        // FCHK.DIVIDE Pd, a, b: true when a / b needs the compiler's slow path, because a step of the reciprocal's refinement can leave the range of normal
+        // numbers. The slow path is right for every input, so this answers true for any exponent near the ends of the range or a quotient near them.
+        // The signs do not matter.
+        private static void EmitFchk(EmitterContext context, Operand a, Operand b, int destPred)
+        {
+            Operand ea = context.BitfieldExtractU32(a, Const(23), Const(8));
+            Operand eb = context.BitfieldExtractU32(b, Const(23), Const(8));
+
+            Operand Outside(Operand value, int low, int high)
+            {
+                return context.ICompareGreaterUnsigned(context.ISubtract(value, Const(low)), Const(high - low));
+            }
+
+            Operand slow = context.BitwiseOr(Outside(ea, 26, 253), Outside(eb, 2, 252));
+            slow = context.BitwiseOr(slow, Outside(context.ISubtract(ea, eb), -124, 125));
+
+            context.Copy(Register(destPred, RegisterType.Predicate), slow);
+        }
+
         private static void EmitFcmp(EmitterContext context, FComp cmpOp, Operand srcA, Operand srcB, Operand srcC, int rd, bool flush)
         {
             // Only the selector is compared as a float. Preserve the selected payload bits.
@@ -544,8 +584,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             Operand pred = GetPredicate(context, srcPred, srcPredInv);
 
-            res = GetPredLogicalOp(context, logicOp, res, pred);
+            EmitBooleanResult(context, GetPredLogicalOp(context, logicOp, res, pred), rd, boolFloat, writeCC);
+        }
 
+        // A comparison's result as a register: 1.0 / 0.0 or all ones / zero, and the condition codes of that value
+        private static void EmitBooleanResult(EmitterContext context, Operand res, int rd, bool boolFloat, bool writeCC)
+        {
             Operand dest = GetDest(rd);
 
             if (boolFloat)

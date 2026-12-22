@@ -359,27 +359,16 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             InstVmad op = context.GetOp<InstVmad>();
 
-            bool aSigned = (op.ASelect & VectorSelect.S8B0) != 0;
-            bool bSigned = (op.BSelect & VectorSelect.S8B0) != 0;
+            var (srcA, srcB, aSigned, bSigned) = GetVideoSources(context, op.SrcA, op.BVideo ? op.SrcB : op.Imm16, op.ASelect, op.BSelect, op.BVideo);
 
-            Operand srcA = InstEmitAluHelper.Extend(context, GetSrcReg(context, op.SrcA), op.ASelect);
-            Operand srcC = context.INegate(GetSrcReg(context, op.SrcC), op.AvgMode == AvgMode.NegB);
-            Operand srcB;
+            // PTX vmad: the result is signed when a factor is, or when the product or C is negated. C extends to 64 bits with that sign.
+            bool resSigned = aSigned || bSigned || op.AvgMode is AvgMode.NegA or AvgMode.NegB;
+            Operand cLow = GetSrcReg(context, op.SrcC);
+            Operand cHigh = resSigned ? context.ShiftRightS32(cLow, Const(31)) : Const(0);
 
-            if (op.BVideo)
+            if (op.AvgMode == AvgMode.NegB)
             {
-                srcB = InstEmitAluHelper.Extend(context, GetSrcReg(context, op.SrcB), op.BSelect);
-            }
-            else
-            {
-                int imm = op.Imm16;
-
-                if (bSigned)
-                {
-                    imm = (imm << 16) >> 16;
-                }
-
-                srcB = Const(imm);
+                (cLow, cHigh) = InstEmitAluHelper.NegateLong(context, cLow, cHigh);
             }
 
             Operand productLow = context.IMultiply(srcA, srcB);
@@ -400,24 +389,23 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 productHigh = context.IAdd(temp, context.MultiplyHighU32(srcA, srcB));
             }
 
+            // The product of two unsigned words can need all 64 bits, which leaves no room for the sign of its negation or difference.
+            // From 2^62 it saturates whatever C and the shift are.
+            Operand huge = resSigned && !aSigned && !bSigned ? context.ICompareGreaterUnsigned(productHigh, Const(0x3fffffff)) : Const(IrConsts.False);
+
             if (op.AvgMode == AvgMode.NegA)
             {
                 (productLow, productHigh) = InstEmitAluHelper.NegateLong(context, productLow, productHigh);
             }
 
-            Operand resLow = InstEmitAluHelper.AddWithCarry(context, productLow, srcC, out Operand sumCarry);
-            Operand resHigh = context.IAdd(productHigh, sumCarry);
+            Operand resLow = InstEmitAluHelper.AddWithCarry(context, productLow, cLow, out Operand sumCarry);
+            Operand resHigh = context.IAdd(context.IAdd(productHigh, cHigh), sumCarry);
 
             if (op.AvgMode == AvgMode.PlusOne)
             {
                 resLow = InstEmitAluHelper.AddWithCarry(context, resLow, Const(1), out Operand poCarry);
                 resHigh = context.IAdd(resHigh, poCarry);
             }
-
-            bool resSigned = op.ASelect == VectorSelect.S32 ||
-                             op.BSelect == VectorSelect.S32 ||
-                             op.AvgMode == AvgMode.NegB ||
-                             op.AvgMode == AvgMode.NegA;
 
             int shift = op.VideoScale switch
             {
@@ -441,18 +429,17 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             if (op.Sat)
             {
-                Operand sign = context.ShiftRightS32(resHigh, Const(31));
-
                 if (resSigned)
                 {
-                    Operand overflow = context.ICompareNotEqual(resHigh, context.ShiftRightS32(resLow, Const(31)));
+                    Operand sign = context.ConditionalSelect(huge, Const(op.AvgMode == AvgMode.NegA ? -1 : 0), context.ShiftRightS32(resHigh, Const(31)));
+                    Operand overflow = context.BitwiseOr(huge, context.ICompareNotEqual(resHigh, context.ShiftRightS32(resLow, Const(31))));
                     Operand clampValue = context.ConditionalSelect(sign, Const(int.MinValue), Const(int.MaxValue));
                     res = context.ConditionalSelect(overflow, clampValue, resLow);
                 }
                 else
                 {
                     Operand overflow = context.ICompareNotEqual(resHigh, Const(0));
-                    res = context.ConditionalSelect(overflow, context.BitwiseNot(sign), resLow);
+                    res = context.ConditionalSelect(overflow, Const(-1), resLow);
                 }
             }
 

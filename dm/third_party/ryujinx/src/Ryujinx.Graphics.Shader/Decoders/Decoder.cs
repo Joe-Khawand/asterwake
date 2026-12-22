@@ -194,6 +194,8 @@ namespace Ryujinx.Graphics.Shader.Decoders
                 }
                 while (hasNewTarget);
 
+                SetSyncSelectors(blocks);
+
                 currentFunction.SetBlocks(blocks.ToArray());
             }
 
@@ -294,6 +296,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                         break;
                     case InstName.Pbk:
                     case InstName.Pcnt:
+                    case InstName.Plongjmp:
                     case InstName.Ssy:
                         block.AddPushOp(op);
                         break;
@@ -543,7 +546,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
         {
             InstConditional condOp = new(op.RawOpCode);
 
-            if ((op.Name == InstName.Bra || op.Name == InstName.Exit) && condOp.Ccc != Ccc.T)
+            if ((op.Name is InstName.Bra or InstName.Exit or InstName.Kil or InstName.Ret || IsPopBranch(op.Name)) && condOp.Ccc != Ccc.T)
             {
                 return false;
             }
@@ -725,6 +728,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
         {
             Brk,
             Cont,
+            Longjmp,
             Sync,
         }
 
@@ -783,6 +787,23 @@ namespace Ryujinx.Graphics.Shader.Decoders
                         branchStack.Pop();
                     }
                 }
+            }
+        }
+
+        // A pop that several pushes can reach needs to know which of them ran last. Each such block gets a register all of those pushes write: a register,
+        // because only those merge where paths meet (a local variable's one written constant was propagated into the pop, which always took its first target).
+        private static void SetSyncSelectors(List<Block> blocks)
+        {
+            int count = 0;
+
+            foreach (Block block in blocks.Where(x => x.SyncTargets.Count > 1))
+            {
+                if (count == RegisterConsts.ShadowsCount)
+                {
+                    throw new NotSupportedException("Maxwell: more pops with several targets than shadow registers");
+                }
+
+                block.SyncSelector = Register(count++, RegisterType.Shadow);
             }
         }
 
@@ -883,6 +904,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                     // the push and pop instruction types must match, so:
                     // - BRK can only consume addresses pushed by PBK.
                     // - CONT can only consume addresses pushed by PCNT.
+                    // - LONGJMP can only consume addresses pushed by PLONGJMP.
                     // - SYNC can only consume addresses pushed by SSY.
                     if (found)
                     {
@@ -892,7 +914,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                             // just consumed the address from our push instruction.
                             if (current.SyncTargets.TryAdd(pushOp.Address, new SyncTarget(pushOpInfo, current.SyncTargets.Count)))
                             {
-                                pushOpInfo.Consumers.Add(current, Local());
+                                pushOpInfo.Consumers.Add(current);
                                 target.Predecessors.Add(current);
                                 current.Successors.Add(target);
                             }
@@ -921,7 +943,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
 
         public static bool IsPopBranch(InstName name)
         {
-            return name is InstName.Brk or InstName.Cont or InstName.Sync;
+            return name is InstName.Brk or InstName.Cont or InstName.Longjmp or InstName.Sync;
         }
 
         private static MergeType GetMergeTypeFromPush(InstName name)
@@ -930,6 +952,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
             {
                 InstName.Pbk => MergeType.Brk,
                 InstName.Pcnt => MergeType.Cont,
+                InstName.Plongjmp => MergeType.Longjmp,
                 _ => MergeType.Sync,
             };
         }
@@ -940,6 +963,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
             {
                 InstName.Brk => MergeType.Brk,
                 InstName.Cont => MergeType.Cont,
+                InstName.Longjmp => MergeType.Longjmp,
                 _ => MergeType.Sync,
             };
         }

@@ -9,8 +9,9 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'tools')]
 import test_dmsh_indexed_interp as fixture
+from spv_mesh_run import ext1, float_bits, r32
 
 LANES = (*range(7), *range(8, 15))
 INPUTS = [(0x807f8021, 0x6ac5abed, 0x4687d561), (0x7fee4567, 0x4f273105, 0xaa440127),
@@ -164,8 +165,7 @@ def red_bits(asm, words, *, flush_compare=False, precision_loss=None):
         dest, _, op, *args = fields
         if op == 'OpConstant':
             if args[0] == '%float':
-                v = float.fromhex(args[1]) if '0x' in args[1] else float(args[1])
-                values[dest] = int.from_bytes(struct.pack('<f', v), 'little')
+                values[dest] = float_bits(args[1])
             else:
                 values[dest] = int(args[1]) & 0xffffffff
         elif op in ('OpConstantTrue', 'OpConstantFalse'):
@@ -243,6 +243,9 @@ def red_bits(asm, words, *, flush_compare=False, precision_loss=None):
             pair = values[args[1]]
             assert isinstance(pair, tuple) and len(args) == 3 and args[2] in ('0', '1')
             values[dest] = pair[int(args[2])]
+        elif op in ('OpFAdd', 'OpFMul'):
+            x, y = (struct.unpack('<f', values[v].to_bytes(4, 'little'))[0] for v in args[1:])
+            values[dest] = r32(x + y if op == 'OpFAdd' else x * y)
         elif op == 'OpBitReverse':
             values[dest] = int(f'{values[args[1]]:032b}'[::-1], 2)
         elif op == 'OpBitFieldInsert':
@@ -282,20 +285,19 @@ def red_bits(asm, words, *, flush_compare=False, precision_loss=None):
                     x ^= MASK
                 values[dest] = (x.bit_length() - 1) & MASK
                 continue
-            if mode in ('RoundEven', 'Floor', 'Ceil', 'Trunc', 'FMax', 'FClamp'):
+            if mode in ('RoundEven', 'Floor', 'Ceil', 'Trunc', 'FMax'):
                 assert args[0] == '%float'
                 x, *rest = (finite(values[v]) for v in args[3:])
                 if precision_loss == 'half' and mode in ('Floor', 'Ceil') and abs(x) < 2**-14:
                     x = 0
-                if mode == 'FClamp':
-                    lo, hi = rest
-                    assert lo <= hi
-                    result = min(max(x, lo), hi)
-                elif mode == 'FMax':
+                if mode == 'FMax':
                     result = max(x, rest[0])
                 else:
                     result = {'RoundEven': round, 'Floor': math.floor, 'Ceil': math.ceil, 'Trunc': math.trunc}[mode](x)
                 values[dest] = int.from_bytes(struct.pack('<f', result), 'little')
+                continue
+            if mode in ('Fma', 'FClamp'):   # the chain makes FClamp NaN-exact (vk_android_spv.py precise)
+                values[dest] = ext1(mode, [values[v] for v in args[3:]])
                 continue
             if mode == 'SAbs':
                 values[dest] = abs(signed(values[args[3]]))

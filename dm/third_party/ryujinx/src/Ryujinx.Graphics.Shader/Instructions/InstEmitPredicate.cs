@@ -20,16 +20,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand res = GetPredLogicalOp(context, op.BoolOpAB, srcA, srcB);
             res = GetPredLogicalOp(context, op.BoolOpC, res, srcC);
 
-            Operand dest = GetDest(op.Dest);
-
-            if (op.BVal)
-            {
-                context.Copy(dest, context.ConditionalSelect(res, ConstF(1), ConstF(0)));
-            }
-            else
-            {
-                context.Copy(dest, res);
-            }
+            EmitBooleanResult(context, res, op.Dest, op.BVal, op.WriteCC);
         }
 
         public static void Psetp(EmitterContext context)

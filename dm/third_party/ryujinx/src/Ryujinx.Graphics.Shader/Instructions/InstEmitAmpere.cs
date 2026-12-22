@@ -79,10 +79,14 @@ namespace Ryujinx.Graphics.Shader.Instructions
             // 0xf55 and 0xf56 move convergence barrier B15 to and from R26 around warp shuffles (BMOV): Hyrule Warriors: Age of Imprisonment's pixel shaders
             // 02e49c189b769074 and 49241cf469c76830 save it before each block of SHFL and restore it after, 16 times each. With the barriers themselves no-ops,
             // they are too: no other instruction reads R26 after them, and the general register next to the barrier field (R15) is read live by an FMUL.
-            foreach (int op in new[] { 0xf55, 0xf56 })
+            // 0x355 and 0x356 are the same moves between a barrier and a general register, and 0x355 with .CLEAR clears the barrier. CCTL 0x98f, which follows a MEMBAR, drops or writes
+            // back a cache the host keeps coherent itself.
+            foreach (int op in new[] { 0xf55, 0xf56, 0x355, 0x356, 0x98f })
             {
                 X(op, InstName.Nop, InstEmit.ANop, InstProps.None, writesRd: false);
             }
+
+            Alu(0x15d, InstName.Nop, InstEmit.ANop, writesRd: false);   // NANOSLEEP: a pause in a loop that waits
 
             InstEmit.RegisterAmpereAlu(Alu, X);
             InstEmit.RegisterAmpereMemory(X);
@@ -455,44 +459,42 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand lo = Register(ur, RegisterType.Uniform);
             Operand hi = Register(ur + 1, RegisterType.Uniform);
 
-            // Compare the unsigned byte offset and the handle's size in 16-byte units.
-            // Out-of-range words read zero without accessing the backing memory pool.
-            Operand add;
+            // Compare the unsigned byte offset and the handle's size in 16-byte units. An out-of-range word reads zero: the word is loaded all the same (a storage buffer
+            // and the memory pool table bound every read) and dropped. A branch around each word would keep the reads of one buffer in blocks of their own, where neither
+            // the host nor the driver can join them.
             Operand inRange;
+            // The address, 49 bits: (handle & (2^45 - 1)) << 4, plus the index as a signed number
+            Operand baseLo = context.ShiftLeft(lo, Const(4));
+            Operand baseHi = context.BitwiseAnd(context.BitwiseOr(context.ShiftLeft(hi, Const(4)), context.ShiftRightU32(lo, Const(28))), Const(0x1ffff));
             if (index.Type == OperandType.Constant)
             {
-                uint bytes = unchecked((uint)(index.Value + offset));
-                add = Const(unchecked((int)bytes));
+                offset = unchecked(index.Value + offset);
 
                 // Compare directly against the packed high word. Its low 13 address bits
                 // cannot change the answer. Clamp the threshold for wrapped offsets.
-                uint limit = (Math.Min(bytes >> 4, 0x7ffffu) << 13) | 0x1fffu;
+                uint limit = (Math.Min(unchecked((uint)offset) >> 4, 0x7ffffu) << 13) | 0x1fffu;
                 inRange = context.ICompareLessUnsigned(Const(unchecked((int)limit)), hi);
             }
             else
             {
-                add = context.IAdd(index, Const(offset));
-                inRange = context.ICompareLessUnsigned(context.ShiftRightU32(add, Const(4)), context.ShiftRightU32(hi, Const(13)));
+                inRange = context.ICompareLessUnsigned(context.ShiftRightU32(context.IAdd(index, Const(offset)), Const(4)), context.ShiftRightU32(hi, Const(13)));
+
+                Operand start = context.IAdd(baseLo, index);
+                baseHi = context.IAdd(context.IAdd(baseHi, context.ShiftRightS32(index, Const(31))), Carry(start, baseLo));
+                baseLo = start;
             }
-            Operand word = Register(RegisterConsts.BindlessWordIndex, RegisterType.Shadow);
-            context.Copy(word, Const(0));
-            Operand done = Label();
-            context.BranchIfFalse(done, inRange);
 
-            // The address, 49 bits: (handle & (2^45 - 1)) << 4
-            Operand baseLo = context.ShiftLeft(lo, Const(4));
-            Operand baseHi = context.BitwiseAnd(context.BitwiseOr(context.ShiftLeft(hi, Const(4)), context.ShiftRightU32(lo, Const(28))), Const(0x1ffff));
+            if (offset != 0)
+            {
+                // A negative offset is in range only behind a larger index: borrow from the high word
+                Operand sum = context.IAdd(baseLo, Const(offset));
+                baseHi = context.IAdd(offset < 0 ? context.IAdd(baseHi, Const(-1)) : baseHi, Carry(sum, baseLo));
+                baseLo = sum;
+            }
 
-            Operand sum = context.IAdd(baseLo, add);
-            Operand carry = context.ConditionalSelect(context.ICompareLessUnsigned(sum, baseLo), Const(1), Const(0));
+            return context.ConditionalSelect(inRange, context.Load(StorageKind.GlobalMemory, baseLo, baseHi), Const(0));
 
-            context.Copy(word, context.Load(StorageKind.GlobalMemory, sum, context.IAdd(baseHi, carry)));
-            context.MarkLabel(done);
-
-            // Preserve each word before another source reuses the scratch register.
-            Operand result = Local();
-            context.Copy(result, word);
-            return result;
+            Operand Carry(Operand total, Operand part) => context.ConditionalSelect(context.ICompareLessUnsigned(total, part), Const(1), Const(0));
         }
 
         private static Operand AFloat(EmitterContext context, ASrc s, Instruction fpType = Instruction.FP32)
