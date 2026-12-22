@@ -634,6 +634,7 @@ static void shp_bind_slow(int k, uint64_t a, uint64_t n) {
 static _Atomic uintptr_t g_vp_lo = UINTPTR_MAX, g_vp_hi;
 // Keep the page walk and its stack frame off the ordinary indexed draw path.
 static __attribute__((noinline)) void sparse_buffer_need(uint64_t, uint64_t);
+static void sparse_buffer_address(uint64_t, uint64_t);
 #endif
 static inline void shp_bind(int k, uint64_t a, uint64_t n) {
     if (!a) return;
@@ -4245,6 +4246,10 @@ NVN(nvnBufferInitialize, NVNboolean, NVNbuffer *buf, const NVNbufferBuilder *b) 
     if ((uint64_t)bb->off + bb->size > bb->pool->size) ONCE_LOGQ(nvn, "BufferInitialize: a buffer reaches past the end of its pool (offset %#llx size %#llx pool %#llx); only an access that leaves the pool is an error, and it is reported where it happens", (unsigned long long)bb->off, (unsigned long long)bb->size, (unsigned long long)bb->pool->size);
     *(buf_t *)buf = (buf_t){.magic = MAGIC('B', 'U', 'F', 0), .pool = bb->pool, .off = bb->off, .size = bb->size};
     pc_use(bb->pool, 'b', bb->off, bb->size); if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)(bb->pool->mem + bb->off), bb->size)) mtl_pool_need(bb->pool->mem + bb->off, bb->size, "a buffer");   // the GPU reaches a buffer by its address (Shader-code pools: by a command naming it)
+#ifdef __ANDROID__
+    // Before the first mapping the pool can still become an alias: the buffer's address decides then.
+    if (bb->pool->vmode == 2) sparse_buffer_address((uintptr_t)bb->pool->mem + bb->off, bb->size);
+#endif
     OLOG("BufferInitialize %p pool=%p off=%#llx size=%#llx", (void *)buf, (const void *)bb->pool, (unsigned long long)bb->off, (unsigned long long)bb->size);
     return 1;
 }
@@ -4253,7 +4258,10 @@ NVN(nvnBufferSetDebugLabel, void, NVNbuffer *buf, const char *s) { (void)buf; (v
 NVN(nvnBufferGetAddress, NVNbufferAddress, const NVNbuffer *buf) {
     const buf_t *b = BF(buf);
 #ifdef __ANDROID__
-    if (b->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) vpool_texture_ref(b->pool);
+    if (b->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) {
+        vpool_texture_ref(b->pool);
+        sparse_buffer_address((uintptr_t)b->pool->mem + b->off, b->size);
+    }
 #endif
     uint8_t *addr = b->pool->mem + b->off;
     if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)addr, b->size)) mtl_pool_need(addr, b->size, "a buffer's address");
@@ -5849,6 +5857,17 @@ static void sparse_buffer_place(uint64_t a, uint64_t n, int record) {
 }
 static void sparse_buffer_need(uint64_t a, uint64_t n) {
     sparse_buffer_place(a, n ? n : 1, 1);
+}
+// A buffer in a virtual pool, as mtl_pool_need for one in an ordinary pool: a shader can follow its address with no
+// command naming the pages, and a store to pages not placed is lost (PRAGMATA fills its material buffer that way).
+// The demand outlives mappings (MapVirtual places new backing), so each thread asks once until a pool goes away.
+static void sparse_buffer_address(uint64_t a, uint64_t n) {
+    static __thread struct { uint64_t a, n, fin; } asked[64];
+    uint64_t fin = nvn_pool_fin();
+    unsigned i = (a >> 8 ^ a >> 14 ^ a >> 20) & 63;
+    if (!n || (asked[i].a == a && asked[i].n == n && asked[i].fin == fin)) return;
+    sparse_buffer_need(a, n);
+    asked[i].a = a; asked[i].n = n; asked[i].fin = fin;
 }
 #endif
 int nvn_sparse_pool(const void *pool) { return pool && ((const pool_t *)pool)->vp; }   // no lock: set at Initialize, cleared at the first mapping (an aliased pool) or Finalize; called per texture lookup

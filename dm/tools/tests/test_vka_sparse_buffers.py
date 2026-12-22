@@ -590,6 +590,126 @@ int main(void) {
             subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined", "-pthread", source, "-o", exe], check=True)
             subprocess.run([exe], check=True)
 
+    def test_buffer_address_places_its_pages(self):
+        """A shader can write a buffer through its address before any command names the pages."""
+        nvn = (GFX / "nvn/hle_nvn.c").read_text()
+        code = r"""
+#include <assert.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#define __ANDROID__ 1
+#define DM_GAME_APP_POOL (1ull << 30)
+#define NVN_MEMORY_POOL_FLAGS_VIRTUAL 0x200
+#define NVN_MEMORY_POOL_FLAGS_PHYSICAL 0x100
+#define MAGIC(a, b, c, d) 1
+#define FITS(a, b)
+#define NVN(name, ret, ...) ret name(__VA_ARGS__)
+#define LOG(...)
+#define LOGQ(...)
+#define ONCE_LOGQ(...)
+#define OLOG(...)
+#define die(...) abort()
+#define mtl_pool_del(...)
+#define mtl_pool_add(...)
+#define shp_bind(...)
+#define shp_skip(...) 0
+#define pc_use(...)
+typedef int NVNboolean;
+typedef uintptr_t NVNbufferAddress;
+typedef void NVNdevice;
+typedef void NVNmappingRequest;
+"""
+        obj = (GFX / "nvn/nvn_obj.h").read_text()
+        code += next(line.split("FITS(")[0] for line in obj.splitlines() if "} pool_t;" in line)
+        code += r"""
+typedef pool_t NVNmemoryPool;
+static _Atomic uintptr_t g_vp_lo = UINTPTR_MAX, g_vp_hi;
+static uint64_t fin;
+static uint64_t nvn_pool_fin(void) { return fin; }
+static uint8_t mem[65536] __attribute__((aligned(16384)));
+static uint8_t placed[16];   // one per physical page
+static int asks;
+static void mtl_pool_need(const void *p, uint64_t n, const char *why) {
+    if ((const uint8_t *)p < mem || (const uint8_t *)p >= mem + sizeof mem) return;   // a virtual address: no pool there
+    asks++;
+    for (uint64_t o = (uint64_t)((const uint8_t *)p - mem), e = o + n; o < e; o += 4096) placed[o >> 12] = 1;
+}
+static void sparse_buffer_address(uint64_t a, uint64_t n);
+"""
+        i = nvn.index("typedef struct { NVNdevice *dev; const pool_t *pool; int64_t off;")
+        code += "typedef struct { uint64_t w[8]; } NVNbuffer, NVNbufferBuilder;\n"
+        code += nvn[i:nvn.index("#define BB(b)", i)] + "#define BF(b) ((const buf_t *)(b))\n"
+        code += nvn[nvn.index("typedef struct { NVNmemoryPool *phys;"):nvn.index("// Samplers: the getters")]
+        code += function(nvn, "static struct vpool *vpool_at(")
+        code += nvn[nvn.index("enum { BUF_REPLAY"):nvn.index("#if (defined(DM_VK_SSBO_UB_ALIAS)")]
+        code += function(nvn, "static void sparse_buffer_place(uint64_t a, uint64_t n, int record) {")
+        code += function(nvn, "static void sparse_buffer_need(uint64_t a, uint64_t n) {")
+        if "static void sparse_buffer_address(uint64_t a, uint64_t n) {" in nvn:
+            code += function(nvn, "static void sparse_buffer_address(uint64_t a, uint64_t n) {")
+        code += function(nvn, "NVN(nvnBufferInitialize,") + function(nvn, "NVN(nvnBufferGetAddress,")
+        code += r"""
+static void expect(const char *want) { for (int i = 0; i < 16; i++) assert(placed[i] == (want[i] == '1')); }
+int main(void) {
+    pool_t physical = {.mem=mem, .size=sizeof mem}, pool = {.flags=0x200, .size=sizeof mem};
+    pool.mem = vpool_reserve(&pool);
+    // The game makes a buffer and takes its address before it maps any page.
+    buf_builder_t build = {.pool=&pool, .off=0x4000, .size=0x4000};
+    NVNbuffer first, second;
+    assert(nvnBufferInitialize(&first, (void *)&build));
+    uintptr_t address = nvnBufferGetAddress(&first);
+    assert(address == (uintptr_t)pool.mem + 0x4000);
+    expect("0000000000000000");
+    // One batch: a texture's pages at 0, the buffer's at 0x4000, other pages at 0x8000.
+    map_req map[] = {{&physical, 0x8000, 0, 0x4000, 0, 0}, {&physical, 0, 0x4000, 0x4000, 0, 0}, {&physical, 0x4000, 0x8000, 0x4000, 0, 0}};
+    assert(nvnMemoryPoolMapVirtual(&pool, 3, map));
+    assert(nvnBufferGetAddress(&first) == address);
+    expect("1111000000000000");   // the buffer's pages, and no texture page
+    // A buffer made over pages that are mapped already.
+    build.off = 0x8000; build.size = 0x2000;
+    assert(nvnBufferInitialize(&second, (void *)&build));
+    expect("1111110000000000");
+    // Games move a buffer by writing its offset (issue #723).
+    ((buf_t *)&second)->off = 0xa000;
+    assert(nvnBufferGetAddress(&second) == (uintptr_t)pool.mem + 0xa000);
+    expect("1111111100000000");
+    // New backing for the first buffer is placed as it is mapped.
+    map[1].poff = 0xc000;
+    assert(nvnMemoryPoolMapVirtual(&pool, 1, map + 1));
+    expect("1111111100001111");
+    // Asking again costs nothing until a pool goes away.
+    int before = asks;
+    for (int i = 0; i < 100; i++) nvnBufferGetAddress(&first);
+    assert(asks == before);
+    fin++;
+    nvnBufferGetAddress(&first);
+    assert(asks > before);
+    vpool_release(&pool);
+    // A pool mapped whole before any address was taken keeps the direct alias.
+    pool = (pool_t){.flags=0x200, .size=sizeof mem};
+    pool.mem = vpool_reserve(&pool);
+    build.off = 0;
+    assert(nvnBufferInitialize(&first, (void *)&build));
+    map_req whole = {&physical, 0, 0, sizeof mem, 0, 0};
+    assert(nvnMemoryPoolMapVirtual(&pool, 1, &whole));
+    assert(!pool.vp && nvnBufferGetAddress(&first) == (uintptr_t)mem);
+    free(g_vp);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "buffer.c"
+            source.write_text(code)
+            exe = source.with_suffix("")
+            subprocess.run(["cc", "-std=gnu11", "-Werror", "-Wno-unused-function", "-fsanitize=address,undefined",
+                            "-pthread", source, "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
     def test_texture_before_full_map(self):
         nvn = (GFX / "nvn/hle_nvn.c").read_text()
         code = r"""
