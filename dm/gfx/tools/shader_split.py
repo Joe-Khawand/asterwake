@@ -3261,6 +3261,8 @@ def ue_inline_shaders(d, label, out, kind='other', offset=0, *, oodle_inline=Fal
         return data
 
     def proved(rows):
+        # Neither kind of record is this small (record's own limit), so such rows prove nothing.
+        if not shader_file and all(raw < 8 + 0x100 + NVN2_KEY_CTL for _, _, raw, _ in rows): return False
         unreadable = None
         for row in rows:
             at, n, raw, _ = row

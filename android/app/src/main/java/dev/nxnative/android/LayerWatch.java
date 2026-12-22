@@ -53,6 +53,21 @@ final class LayerWatch {
     private boolean lastKilled;   // the last run's process died with its build marker (LayerPending.clearStale removed it)
     private volatile long used = 0, quota = LayerGuard.QUOTA_MAX;
     private volatile boolean measuring;
+    // Held from the first large backlog on. A started service of a game in play sits in the background cpuset, the three little cores of a Thor, and Android refuses the
+    // packer's move to the middle ones (shader_layer.py play_cores): 96 shaders took 26 s there and 5 s on those. A binding from the game's process opens every core to it
+    private final android.content.ServiceConnection cores = new android.content.ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName n, android.os.IBinder b) { }
+        @Override public void onServiceDisconnected(ComponentName n) { }
+    };
+    private boolean bound;
+
+    private synchronized void bindCores(boolean want) {
+        if (want == bound || want && !on) return;   // (stop() came first)
+        try {
+            if (want) bound = ctx.bindService(new Intent().setComponent(new ComponentName(ctx, SERVICE)), cores, Context.BIND_AUTO_CREATE);
+            else { bound = false; ctx.unbindService(cores); }
+        } catch (RuntimeException e) { Native.note("shader layer: the packer stays on the small cores: " + e); }
+    }
     /** What the last tick saw, for the in-game panel's line (LayerStatus.panelLine); read on the main thread, like the tick */
     private volatile int nPending, nBuilt;
     private volatile String nPaused;
@@ -135,6 +150,7 @@ final class LayerWatch {
 
     void stop() {
         on = false;
+        bindCores(false);
         ui.removeCallbacksAndMessages(null);
         shown.show(null);
         if (work != null) {
@@ -227,6 +243,7 @@ final class LayerWatch {
             if (emptyRuns < MAX_EMPTY_RUNS && killedRuns < MAX_KILLED_RUNS) {
                 int procs = LayerGuard.procs(Runtime.getRuntime().availableProcessors(), thermal(ctx), n, headroom(ctx));
                 try {
+                    if (n >= LayerGuard.MANY_PENDING) bindCores(true);
                     ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath()).putExtra(EXTRA_BUILD, buildKey)
                             .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, procs).putExtra(EXTRA_WARM_OK, nNote != null)
                             .putExtra(EXTRA_KEPT, keptFolder == null ? null : keptFolder.getPath()));

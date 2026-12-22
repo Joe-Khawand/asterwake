@@ -228,7 +228,7 @@ class SplitDecoder(unittest.TestCase):
         start.assert_not_called()
 
     def test_inline_export_table_and_missing_decoder_do_not_start_service(self):
-        export = struct.pack('<I', 1) + bytes(20) + struct.pack('<IIQQ', 1, 8, 0xb8c, 30650)
+        export = struct.pack('<I', 1) + bytes(range(1, 21)) + struct.pack('<IIQQ', 1, 8, 0xb8c, 30650)
         header = split.UE3_TAG + struct.pack('<6i', -7, 0, 0, 0, 0, 28 + len(export))
         with patch.object(sys, 'platform', 'android'), patch.object(split, 'oodle_ask', return_value=(None, False)) as ask:
             for version in (-6, -7):

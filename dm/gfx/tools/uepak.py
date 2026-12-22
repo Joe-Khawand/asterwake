@@ -1340,19 +1340,26 @@ def sage_record(s):
 OODLE_BLOCK = re.compile(b'\x8c[\x06\x0a\x0b\x0c]')   # the first bytes of a stream: Kraken, Mermaid, Selkie, Leviathan
 # Positive little-endian int32 up to 2**20. Search in C, including unaligned
 # counts. Jump over the code bytes once a complete table has been recognized.
-SHADER_COUNT = re.compile(rb'(?!\0{4})..[\x00-\x10]\x00', re.DOTALL)
+# The match is the count's top byte, a literal the search skips to. Left out at once:
+# counts behind eight bytes that read as small integers at any alignment (a table has a
+# SHA-1 hash there, one in 2**30 of which does) and counts before a first length no row can have.
+SHADER_COUNT = re.compile(rb'\0(?<=[\0-\x10]\0)(?<!\0{4})(?!\0{4})(?=...[\0-\x10])'
+                          rb'(?<!..\0\0..\0\0....)(?<!.\0\0..\0\0.....)(?<!\0\0..\0\0......)(?<!\0..\0\0..\0....)', re.DOTALL)
 
 def shader_map_entries(d, proved=None, start=0, *, declared=None):
     """FShaderMapResourceCode: two equal counts around the hashes, then
     {length, code, raw size, frequency} rows. proved(rows) checks the readable prefix.
     A rejected candidate may contain a real table."""
     out, pos = [], start + 24
-    while match := SHADER_COUNT.search(d, pos):
-        at = match.start()
+    while match := SHADER_COUNT.search(d, pos + 3):
+        at = match.start() - 3
         pos = at + 1
-        count = int.from_bytes(match[0], 'little')
+        word = d[at:at + 4]
+        count = int.from_bytes(word, 'little')
         first = at - 20 * count - 4
-        if count > 1 << 20 or first < start or d[first:first + 4] != match[0]: continue
+        if count > 1 << 20 or first < start or d[first:first + 4] != word: continue
+        seen = min(count, 64)
+        if d.count(0, first + 4, first + 4 + 20 * seen) > 5 * seen: continue   # no SHA-1 hashes: a quarter of the bytes is zero (one hash in 7 * 10**9)
         rows, p = [], at + 4
         for _ in range(count):
             if p + 4 > len(d): break

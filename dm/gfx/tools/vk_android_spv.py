@@ -49,16 +49,20 @@ def lit_string(text):
     return list(struct.unpack('<%dI' % (len(b) // 4), b))
 
 
+INDEXED = frozenset((OP_NAME, OP_DECORATE, OP_CAPABILITY, OP_EXTENSION, OP_ENTRY_POINT, OP_EXECUTION_MODE, OP_CONSTANT, OP_VARIABLE, *range(19, 40)))   # what Module.index reads
+
+
 class Module:
     def __init__(self, data):
         if len(data) % 4 or len(data) < 20: raise ValueError('not a SPIR-V module (length)')
         w = list(struct.unpack('<%dI' % (len(data) // 4), data))
         if w[0] != MAGIC: raise ValueError('not a SPIR-V module (magic)')
-        self.header, self.ins, i = w[:5], [], 5
-        while i < len(w):
+        self.header, i, end, ins = w[:5], 5, len(w), []
+        while i < end:
             n = w[i] >> 16
-            if not n or i + n > len(w): raise ValueError('malformed SPIR-V instruction at word %d' % i)
-            self.ins.append(w[i:i + n]); i += n
+            if not n or i + n > end: raise ValueError('malformed SPIR-V instruction at word %d' % i)
+            ins.append(w[i:i + n]); i += n
+        self.ins = ins
         self.index()
 
     def index(self):
@@ -66,6 +70,7 @@ class Module:
         self.entry = None; self.modes = []
         for x in self.ins:
             op = x[0] & 0xffff
+            if op not in INDEXED: continue   # (most of a module: the function bodies)
             if op == OP_NAME: self.names[x[1]] = string_at(x, 2)[0]
             elif op == OP_DECORATE: self.decos.setdefault(x[1], {})[x[2]] = x[3:]
             elif op == OP_CAPABILITY: self.caps.append(x[1])
@@ -77,7 +82,9 @@ class Module:
             elif op == OP_VARIABLE and len(x) >= 4: self.vars[x[2]] = (x[1], x[3])
 
     def data(self):
-        return struct.pack('<%dI' % (5 + sum(len(x) for x in self.ins)), *self.header, *(v for x in self.ins for v in x))
+        w = list(self.header)
+        for x in self.ins: w += x
+        return struct.pack('<%dI' % len(w), *w)
 
     def new_id(self):
         i = self.header[3]; self.header[3] += 1; return i
@@ -195,6 +202,11 @@ class Module:
         return None, None
 
     def entry_function(self): return self.entry[2]
+
+    def first_function(self):   # the index of the first OpFunction: every declaration, name and decoration is before it
+        for k, x in enumerate(self.ins):
+            if x[0] & 0xffff == OP_FUNCTION: return k
+        return len(self.ins)
 
     def function_range(self, fid):   # (index of OpFunction, index of OpFunctionEnd)
         a = next(k for k, x in enumerate(self.ins) if x[0] & 0xffff == OP_FUNCTION and x[2] == fid)
@@ -661,8 +673,8 @@ INTERLOCK_OPS, INTERLOCK_MODES = {5364, 5365}, {5366, 5367, 5368, 5369, 5370, 53
 
 
 def subgroup_used(m):
-    return any(x[0] & 0xffff in SUBGROUP_OPS for x in m.ins) or any(d.get(DEC_BUILTIN, [None])[0] in SUBGROUP_BUILTINS for d in m.decos.values()) or \
-        any(x[0] & 0xffff == OP_MEMBER_DECORATE and x[3] == DEC_BUILTIN and x[4] in SUBGROUP_BUILTINS for x in m.ins)
+    if not SUBGROUP_OPS.isdisjoint({x[0] & 0xffff for x in m.ins}) or any(d.get(DEC_BUILTIN, [None])[0] in SUBGROUP_BUILTINS for d in m.decos.values()): return True
+    return any(x[0] & 0xffff == OP_MEMBER_DECORATE and x[3] == DEC_BUILTIN and x[4] in SUBGROUP_BUILTINS for x in m.ins[:m.first_function()])
 
 
 def wide_image_atomics(m):
@@ -742,18 +754,18 @@ def strip_unused_caps(m):
     only for what it uses: Float64 without a 64-bit float type (the phone has no shaderFloat64; a shader that used doubles was already lowered, Program.cs softfloat64), fragment shader
     interlock without an interlock instruction (with its extension and modes), the subgroup capabilities without a subgroup instruction or builtin. → names of those dropped"""
     drop = set()
-    if not any(x[0] & 0xffff == OP_TYPE_FLOAT and x[2] == 64 for x in m.ins): drop.add(CAP_FLOAT64)
-    if not any(x[0] & 0xffff in INTERLOCK_OPS for x in m.ins): drop |= CAP_INTERLOCK
+    if not any(x[0] & 0xffff == OP_TYPE_FLOAT and x[2] == 64 for x in m.types.values()): drop.add(CAP_FLOAT64)
+    if INTERLOCK_OPS.isdisjoint({x[0] & 0xffff for x in m.ins}): drop |= CAP_INTERLOCK
     if not subgroup_used(m): drop |= CAP_SUBGROUP
     drop &= set(m.caps)
-    keep = []
-    for x in m.ins:
+    keep, f = [], m.first_function()
+    for x in m.ins[:f]:
         op = x[0] & 0xffff
         if op == OP_CAPABILITY and x[1] in drop: continue
         if op == OP_EXTENSION and drop & CAP_INTERLOCK and string_at(x, 1)[0] == 'SPV_EXT_fragment_shader_interlock': continue
         if op == OP_EXECUTION_MODE and drop & CAP_INTERLOCK and x[2] in INTERLOCK_MODES: continue
         keep.append(x)
-    m.ins = keep; m.index()
+    m.ins[:f] = keep; m.index()
     return sorted(CAPS.get(c, str(c)) for c in drop)
 
 
@@ -2292,6 +2304,7 @@ def direct_raw_loads(m, tables, runs):
 def lower_image_offsets(m):
     """Lower dynamic Offset operands on OpImageFetch instructions to explicit coordinate addition (OpIAdd),
     satisfying Vulkan 1.3 SPIR-V VUID-RuntimeSpirv-Offset-10213."""
+    if not any(x[0] & 0xffff == 95 and len(x) >= 6 and x[5] & 0x10 for x in m.ins): return
     type_of = {}
     for x in m.ins:
         if len(x) >= 3 and x[1] in m.types:
@@ -2651,6 +2664,9 @@ def scale_identity(m):
     return n
 
 
+PROMOTE_OPS = frozenset((OP_LABEL, OP_BRANCH, OP_BRANCH_CONDITIONAL, OP_SWITCH, OP_VARIABLE, OP_STORE, OP_LOAD))
+
+
 def promote_locals(m):
     """Single-store (or unused) Function variables whose store dominates every load of them replaced by the stored value, so the translator's per-expression temporaries
     and lowered helper arguments do not leave tens of thousands of Function variables for the driver's pre-SSA passes (nir_opt_copy_prop_vars)"""
@@ -2669,6 +2685,9 @@ def promote_locals(m):
                 blk = None
                 for idx, x in enumerate(body):
                     op = x[0] & 0xffff
+                    if op not in PROMOTE_OPS:
+                        if not fvars.isdisjoint(x): bad.update(fvars.intersection(x[1:]))
+                        continue
                     if op == OP_LABEL: blk = x[1]
                     elif op == OP_BRANCH: preds[x[1]].add(blk)
                     elif op == OP_BRANCH_CONDITIONAL: preds[x[2]].add(blk); preds[x[3]].add(blk)
@@ -2683,8 +2702,7 @@ def promote_locals(m):
                     if op == OP_LOAD and len(x) == 4 and x[3] in fvars:
                         loads.setdefault(x[3], []).append((blk, idx, x[2]))
                         continue
-                    for w in x[1:]:
-                        if w in fvars: bad.add(w)
+                    bad.update(fvars.intersection(x[1:]))
                 dominates = _dominance(blks, preds)
                 good, remap = set(), {}
                 for v in fvars - bad:
@@ -2701,16 +2719,20 @@ def promote_locals(m):
                     v = remap[k]
                     while v in remap: v = remap[v]
                     remap[k] = v
-                out = []
+                out, moved = [], remap.keys()
                 for x in body:
                     op = x[0] & 0xffff
+                    if op not in PROMOTE_OPS:
+                        if not moved.isdisjoint(x): _remap_operands(x, remap)
+                        out.append(x)
+                        continue
                     if op == OP_VARIABLE and x[2] in good: continue
                     if op == OP_STORE and len(x) == 3 and x[1] in good: continue
                     if op == OP_LOAD and len(x) == 4 and x[3] in good: continue
                     if remap: _remap_operands(x, remap)
                     out.append(x)
                 m.ins[a:e + 1] = out
-                m.ins = [y for y in m.ins if not (y[0] & 0xffff in (OP_NAME, OP_DECORATE) and y[1] in good)]
+                f0 = m.first_function(); m.ins[:f0] = [y for y in m.ins[:f0] if not (y[0] & 0xffff in (OP_NAME, OP_DECORATE) and y[1] in good)]
         m.index()
     _promote()
     simplify_helpers(m)

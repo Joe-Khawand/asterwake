@@ -1,5 +1,6 @@
 """Prepare publication and resume using synthetic mounted shader libraries."""
 import contextlib
+import hashlib
 import io
 import os
 import shutil
@@ -83,9 +84,12 @@ def pak_file(path, entries, *, mount=b'../../../', listed=None, key=None, compre
 def inline(raw): return struct.pack('<I', len(raw)) + raw
 
 
+def hashes(n): return hashlib.sha1(b'shader').digest() * n   # (a table of zeros is no table: uepak.shader_map_entries)
+
+
 def shader_table(rows):
     count = struct.pack('<I', len(rows))
-    return count + bytes(20 * len(rows)) + count + b''.join(
+    return count + hashes(len(rows)) + count + b''.join(
         inline(code) + struct.pack('<IB', len(raw), 3) for code, raw in rows)
 
 
@@ -413,7 +417,7 @@ class PrepareShared(unittest.TestCase):
         data += struct.pack('<8I', 1, 0, 2, len(raw), len(raw), 2, 0, 1)
         container(self.rom, 'Game.utoc', [(LIB, data), (GROUP, raw)])
         self.assertEqual([r[4].split('#')[-1] for r in self.publish()], ['UE1'])
-        table = struct.pack('<I', 2) + bytes(40) + struct.pack('<I', 2)
+        table = struct.pack('<I', 2) + hashes(2) + struct.pack('<I', 2)
         table += inline(ray) + struct.pack('<IB', len(ray), 8) + inline(compute) + struct.pack('<IB', len(compute), 5)
         kept = []
         with contextlib.redirect_stdout(io.StringIO()) as log:
@@ -862,7 +866,7 @@ class PrepareShared(unittest.TestCase):
         self.mark_decoder()
         sizes = [(1682, 133496832), (2691, 335360), (1683, 731136), (1678, 121044992),
                  (3206, 235601920), (1678, 39845888)]
-        counts = struct.pack('<I', 1) + bytes(20) + struct.pack('<I', 1)
+        counts = struct.pack('<I', 1) + hashes(1) + struct.pack('<I', 1)
         tables = bytearray()
         for n, raw in sizes:
             stored = b'\x8c\x06' + bytes(n - 2)
@@ -873,6 +877,18 @@ class PrepareShared(unittest.TestCase):
             self.assertEqual([r[3] for r in self.publish()], ['e90e3cb8c17e5da5'])
             self.assertEqual([(len(code), raw) for code, raw in (c.args for c in ask.call_args_list)],
                              [(2691, 335360), (1683, 731136), (1678, 39845888)])
+
+    def test_small_integers_are_no_shader_tables(self):
+        # Mesh and map data repeat small counts, which passed for tables by the million (EVERSPACE: 35 minutes for a third of the game on the phone).
+        row = struct.pack('<IIIIII', 1, 7, 0, 3, 0, 5) + struct.pack('<II', 1, 4) + b'xxxx' + struct.pack('<IB', 4096, 3)
+        noise = b''.join(struct.pack('<5I', 1, 2, i % 9, 0, 1) for i in range(4000)) + row * 500
+        table = shader_table([(pixel(3), pixel(3)), (packed(pixel(1)), pixel(1))])
+        seen = []
+        for shift in range(4):
+            data = bytes(shift) + noise + table + noise
+            rows = uepak.shader_map_entries(data, lambda r: seen.append(r) or any(raw == len(pixel(1)) for _, _, raw, _ in r))
+            self.assertEqual([data[at:at + n] for at, n, _, _ in rows], [pixel(3), packed(pixel(1))])
+        self.assertEqual(len(seen), 4)
 
     def test_established_export_with_refused_row_blocks_publication(self):
         self.mark_decoder()
@@ -1017,7 +1033,7 @@ class PrepareShared(unittest.TestCase):
         def table(i):
             raw = pixel(i)
             packed = b'\x8c\x06' + zlib.compress(raw)
-            return struct.pack('<I', 1) + bytes(20) + struct.pack('<II', 1, len(packed)) + packed + struct.pack('<IB', len(raw), 3)
+            return struct.pack('<I', 1) + hashes(1) + struct.pack('<II', 1, len(packed)) + packed + struct.pack('<IB', len(raw), 3)
         def package(cls, payload):
             # UE5.1 FZenPackageSummary and one 72-byte FExportMapEntry with a script class.
             head = bytearray(128)

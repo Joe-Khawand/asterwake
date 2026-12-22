@@ -75,8 +75,9 @@ def play_cores(backlog=0):
     use = backlog >= BACKLOG and {c for c, k in khz.items() if k < max(khz.values())} - little or little
     for t in os.listdir('/proc/self/task'):
         try: os.sched_setaffinity(int(t), use)
-        except OSError: pass   # (a thread that ended meanwhile)
-    print(f'[layer] a game plays: the packer on cores {sorted(use)}, the faster ones stay with the game', flush=True)
+        except OSError: pass   # (a thread that ended meanwhile, or cores outside the process's cpuset: LayerWatch.bindCores)
+    got = os.sched_getaffinity(0)
+    print(f'[layer] a game plays: the packer on cores {sorted(got)}' + ('' if got == use else f', not {sorted(use)}: Android keeps it there'), flush=True)
 
 
 def chain_version():

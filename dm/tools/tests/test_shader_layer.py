@@ -618,9 +618,9 @@ class Layer(unittest.TestCase):
         """Little cores while a game plays; with many missing shaders the middle ones, never the fastest"""
         khz = {0: 2000, 1: 2000, 2: 2000, 3: 2800, 4: 2800, 5: 2800, 6: 2800, 7: 3200}
         def run(backlog, khz):
-            sets, old = [], {k: getattr(L.os, k, None) for k in ('sched_setaffinity', 'getpriority', 'cpu_count', 'listdir')}
+            sets, old = [], {k: getattr(L.os, k, None) for k in ('sched_setaffinity', 'sched_getaffinity', 'getpriority', 'cpu_count', 'listdir')}
             read = L.Path.read_text
-            L.os.sched_setaffinity = lambda t, c: sets.append(set(c)); L.os.getpriority = lambda *a: 10; L.os.cpu_count = lambda: len(khz); L.os.listdir = lambda p: ['1']
+            L.os.sched_setaffinity = lambda t, c: sets.append(set(c)); L.os.sched_getaffinity = lambda t: sets[-1]; L.os.getpriority = lambda *a: 10; L.os.cpu_count = lambda: len(khz); L.os.listdir = lambda p: ['1']
             L.Path.read_text = lambda p, *a, **k: str(khz[int(re.search(r'cpu(\d+)/', str(p))[1])])
             try: L.play_cores(backlog)
             finally:
