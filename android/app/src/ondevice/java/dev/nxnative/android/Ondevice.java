@@ -385,7 +385,7 @@ final class Ondevice {
         if (verifyItems.containsKey(key) && LayerPending.building(root, System.currentTimeMillis())) return;
         boolean enabled = ShaderLibs.layerCovers(titleId, Prefs.layerEnv(c, titleId)) && new File(root, "req").isDirectory();
         File lib = enabled ? ShaderLibs.hostLibrary(packDir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT) : null;
-        if (lib == null || !ShaderLibs.keptVerifies(lib)) {
+        if (lib == null || (!ShaderLibs.keptVerifies(lib) && Pack.verifyScan(packDir, titleId, lib, enabled, null) == null)) {
             verifyItems.remove(key); verifyCounted.remove(key); verifyTried.remove(key);
             return;
         }

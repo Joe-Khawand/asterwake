@@ -141,6 +141,15 @@ final class Pack {
         } catch (IOException | NumberFormatException e) { return null; }
     }
 
+    /** The layer can check played entries of a complete generated fallback when idle. The caller
+     * supplies hostLibrary's whole selection. A queued job must still target this exact build. */
+    static String verifyScan(File dir, String id, File host, boolean enabled, String queuedKey) {
+        if (!enabled || host == null || libraryOf(dir) != null) return null;
+        Profile p = profileFor(dir, id);
+        if (p == null || !p.generated || p.buildKey == null || (queuedKey != null && !queuedKey.equals(p.buildKey))) return null;
+        return ShaderLibs.scanToken(host, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.shaderInputs, p.shaderTotal);
+    }
+
     /** This version's library made from an older one by its header alone, when the profile's manifest has a "stamp" row for it (ShaderLibs.restamp; seconds, no job) */
     static String restamp(File dir, String titleId) {
         Profile p = profileFor(dir, titleId);

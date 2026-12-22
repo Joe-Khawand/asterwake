@@ -16,6 +16,15 @@ import java.util.Locale;
 final class PackPolicy {
     private PackPolicy() {}
 
+    private static final int STALE_CODE = 3;   // pack_android.py StaleCode.exit_code
+    static final int STALE_SURVEY = 4;   // split_android.py or pack_android.py
+
+    static boolean retryRewrite(String step, boolean generated, int code, boolean retried) {
+        if (retried) return false;
+        if (step.equals("pack")) return code == STALE_CODE || code == STALE_SURVEY;
+        return generated && step.equals("split") && code == STALE_SURVEY;
+    }
+
     /** Android 15+ checks the foreground state of the process hosting the dataSync service. A previous failed Resume may have replaced timeout with refused. */
     static boolean resumeInPack(int sdk, boolean automatic, String state, String reason) {
         return sdk >= 35 && !automatic && "paused".equals(state) && ("timeout".equals(reason) || "refused".equals(reason));

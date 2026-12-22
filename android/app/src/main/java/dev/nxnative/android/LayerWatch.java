@@ -47,6 +47,7 @@ final class LayerWatch {
     private boolean quotaNoted;
     private long startedAt;
     private String nNote;
+    private long lastPairBytes = -1;
     private long lastStart, quotaAt = -QUOTA_EVERY_MS;
     private int lastSettled = -1, emptyRuns, killedRuns;
     private boolean lastKilled;   // the last run's process died with its build marker (LayerPending.clearStale removed it)
@@ -196,10 +197,9 @@ final class LayerWatch {
         if (!on) return;
         long now = android.os.SystemClock.elapsedRealtime();
         java.util.Set<String> all = LayerPending.requested(root);
-        java.util.Set<String> pend = LayerPending.pending(root, version, all);
-        if (kept != null && !pend.isEmpty())
-            pend.removeAll(kept.verifyOnly(new File(root, "req"), all, java.util.Collections.emptySet()));
-        int n = pend.size();
+        LayerPending.Scan scan = new LayerPending.Scan(root, version, all);
+        if (kept != null) kept.filterPending(new File(root, "req"), all, scan.pending);
+        int n = scan.work();
         if (n > 0) measure(now);
         if (LayerPending.clearStale(root, System.currentTimeMillis())) lastKilled = true;   // (a build marker of a process that is gone: the last run was killed)
         LayerGuard.Pace pace = n > 0 ? pace(ctx, n, now - startedAt) : null;
@@ -212,17 +212,18 @@ final class LayerWatch {
         }
         boolean gaveUp = emptyRuns >= MAX_EMPTY_RUNS || killedRuns >= MAX_KILLED_RUNS;   // (a watcher that gave up, e.g. the packer was killed by battery or RAM-saver limits, no longer claims shaders are being built)
         boolean busy = LayerPending.building(root, System.currentTimeMillis());   // the packer is still on the last run: no new start, and no empty run counted
-        nPending = n; nBuilt = LayerPending.built(root, version); nGaveUp = gaveUp; nPaused = n == 0 ? null : full ? LayerStatus.STORAGE : paused;
+        nPending = n; nBuilt = scan.built; nGaveUp = gaveUp; nPaused = n == 0 ? null : full ? LayerStatus.STORAGE : paused;
         long wait = LayerStatus.retryWait(emptyRuns, killedRuns, RETRY_MS, RETRY_SLOW_MS);
         int retryIn = busy || lastStart == 0 || emptyRuns == 0 ? 0 : (int) Math.max(1, (wait - (now - lastStart) + 999) / 1000);
         // (Off hides the label only: the build below goes on; a screen that throws while it draws the label must not take the tick, and so the build, with it)
         String label = gaveUp ? null : LayerStatus.shown(Prefs.layerLabel(ctx), n, nPaused, lastStart != 0 || busy, busy, retryIn, nNote);
         ui.post(() -> { if (!on) return; try { shown.show(label); } catch (RuntimeException e) { android.util.Log.w("nxnative", "shader label: " + e); } });   // the label is the main thread's
         if (LayerStatus.buildDue(n, gaveUp, full, paused, busy, now, lastStart, wait)) {
-            int s = LayerPending.settled(root, version);
-            int[] c = LayerStatus.runCounts(emptyRuns, killedRuns, lastStart == 0, lastKilled, s, lastSettled);
+            // A pair-only run publishes a new byte count even when the number of shaders stays constant.
+            boolean advanced = lastStart == 0 || scan.pairBytes != lastPairBytes;
+            int[] c = LayerStatus.runCounts(emptyRuns, killedRuns, advanced, lastKilled, scan.settled, lastSettled);
             emptyRuns = c[0]; killedRuns = c[1]; lastKilled = false;
-            lastStart = now; lastSettled = s;
+            lastStart = now; lastSettled = scan.settled; lastPairBytes = scan.pairBytes;
             if (emptyRuns < MAX_EMPTY_RUNS && killedRuns < MAX_KILLED_RUNS) {
                 int procs = LayerGuard.procs(Runtime.getRuntime().availableProcessors(), thermal(ctx), n, headroom(ctx));
                 try {
@@ -235,7 +236,7 @@ final class LayerWatch {
                     emptyRuns = MAX_EMPTY_RUNS;
                 }
             }
-        } else if (n == 0) { emptyRuns = 0; killedRuns = 0; lastKilled = false; lastSettled = -1; }
+        } else if (n == 0) { emptyRuns = 0; killedRuns = 0; lastKilled = false; lastSettled = -1; lastPairBytes = -1; }
         Handler w = work;
         if (w != null) w.postDelayed(this::tick, TICK_MS);
     }

@@ -195,10 +195,28 @@ final class LayerGuard {
 
     // ---- requests a prepared library already has ----
 
+    // Keep all the inputs of a repaired vertex, including pairs recorded before the repair.
+    // The normal path needs no second scan or in-memory copy of the pair file.
+    static void keepPixels(File pairs, Set<String> repaired, Set<String> keys, Set<String> keep) throws IOException {
+        if (repaired.isEmpty()) return;
+        try (BufferedReader r = new BufferedReader(new FileReader(pairs))) {
+            for (String l; (l = r.readLine()) != null; ) {
+                String[] c = l.split("\t", -1);
+                if (c.length == 2 && repaired.contains(c[0]) && keys.contains(c[1])) keep.add(c[1]);
+            }
+        }
+    }
+
+    // A link request repairs a program even when both keys are present in the library.
+    static boolean link(String[] c, Set<String> keys) {
+        return c.length == 3 && "link".equals(c[2]) && keys.contains(c[0]) && keys.contains(c[1]);
+    }
+
     /**
      * Removes the requests of the layer folder whose key the prepared library has (lib: the library the host plays, null: none), so the packer does not build them for
      * nothing. A request stays when one of its program's other stages is missing from the library (req/pairs.tsv): the host then takes that program's stages from the layer,
-     * its vertex shader padded for the missing pixel shader. The control file goes first (the host skips a key whose .ctl exists; LayerPending counts .ctl files).
+     * its vertex shader padded for the missing pixel shader. A pixel shader limited to mesh pipelines also lacks its vertex variant.
+     * The control file goes first (the host skips a key whose .ctl exists; LayerPending counts .ctl files).
      * pairs.tsv is left as it is (the host appends to it; shader_layer.py reads only the pairs of requests that are there). titleId: the library must be this game's.
      * → the requests removed; 0 when the library cannot be read
      */
@@ -209,29 +227,35 @@ final class LayerGuard {
         if (fs == null || fs.length == 0) return 0;
         Set<String> keys = new TreeSet<>();
         for (File f : fs) keys.add(f.getName().substring(0, 16));
-        Set<String> covered = new HashSet<>();
+        Set<String> covered = new HashSet<>(), meshOnly = new HashSet<>();
         try (RandomAccessFile f = new RandomAccessFile(lib, "r")) {
             long[] t = entries(f, titleId);
             if (t == null) return 0;
             for (String k : keys) {
                 long v;
                 try { v = Long.parseUnsignedLong(k, 16); } catch (NumberFormatException e) { continue; }
-                if (has(f, t[0], t[1], v)) covered.add(k);
+                long info = stageInfo(f, t[0], t[1], v);
+                if (info < 0) continue;
+                covered.add(k);
+                if ((info & 255) == STAGE_FS && ((info >>> 16) & F_MESH_PRIM) != 0) meshOnly.add(k);
             }
         } catch (IOException e) {
             return 0;
         }
         if (covered.isEmpty()) return 0;
-        Set<String> keep = new HashSet<>();
+        Set<String> keep = new HashSet<>(), repaired = new HashSet<>();
         File pairs = new File(req, "pairs.tsv");
         if (pairs.isFile()) {
             try (BufferedReader r = new BufferedReader(new FileReader(pairs))) {
                 for (String l; (l = r.readLine()) != null; ) {
-                    String[] c = l.split("\t");
-                    if (c.length != 2) continue;
+                    String[] c = l.split("\t", -1);
+                    boolean repair = link(c, keys);
+                    if (repair) repaired.add(c[0]);
+                    if (c.length != 2 && !repair) continue;
                     boolean a = keys.contains(c[0]) && !covered.contains(c[0]), b = keys.contains(c[1]) && !covered.contains(c[1]);
-                    if (a || b) { keep.add(c[0]); keep.add(c[1]); }
+                    if (repair || a || b || (keys.contains(c[0]) && meshOnly.contains(c[1]))) { keep.add(c[0]); keep.add(c[1]); }
                 }
+                keepPixels(pairs, repaired, keys, keep);
             } catch (IOException e) {
                 return 0;   // (which program a stage belongs to is not known: nothing is removed)
             }
@@ -265,8 +289,14 @@ final class LayerGuard {
 
     /** Whether the library's entries (sorted by key as an unsigned number, 64 bytes each, the key first, little-endian) hold key: a binary search */
     static boolean has(RandomAccessFile f, long count, long off, long key) throws IOException {
+        return stageInfo(f, count, off, key) >= 0;
+    }
+
+    // dmsh_abi_vk.h, dmsh_vk_entry bytes 16..19 hold stage, module count and flags. -1 means absent.
+    private static final int STAGE_FS = 4, F_MESH_PRIM = 8192;
+    private static long stageInfo(RandomAccessFile f, long count, long off, long key) throws IOException {
         long lo = 0, hi = count - 1;
-        byte[] b = new byte[8];
+        byte[] b = new byte[20];
         while (lo <= hi) {
             long mid = (lo + hi) >>> 1;
             f.seek(off + mid * 64);
@@ -274,10 +304,10 @@ final class LayerGuard {
             long k = 0;
             for (int i = 7; i >= 0; i--) k = k << 8 | (b[i] & 0xff);
             int c = Long.compareUnsigned(k, key);
-            if (c == 0) return true;
+            if (c == 0) return u32(b, 16);
             if (c < 0) lo = mid + 1; else hi = mid - 1;
         }
-        return false;
+        return -1;
     }
 
     private static long u32(byte[] h, int o) { return (h[o] & 0xffL) | (h[o + 1] & 0xffL) << 8 | (h[o + 2] & 0xffL) << 16 | (h[o + 3] & 0xffL) << 24; }

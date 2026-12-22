@@ -1918,7 +1918,9 @@ public final class MainActivity extends Activity {
             String restamped = Pack.restamp(new File(g.packDir), g.titleId);
             if (restamped != null) Logs.i("nxnative", g.titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
             Problem problem = problem(g);
-            if (problem == null) Ondevice.keptVerify(this, new File(g.packDir), g.titleId);   // a library a sample kept: its played shaders are verified while no game runs
+            Profile fallback = problem != null && problem.playable ? Profile.of(g.titleId) : null;
+            if (problem == null || fallback != null && fallback.generated)
+                Ondevice.keptVerify(this, new File(g.packDir), g.titleId);
             Boolean ok = null;
             if (problem == null || problem.onDemand || problem.playable || problem.legacy)
                 try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }

@@ -1159,7 +1159,9 @@ public final class PackService extends Service {
             } else if (s.equals("shaders")) {
                 File index = new File(getNoBackupFilesDir(), "shader-index/" + j.titleId() + "/" + splitScan.getName() + ".tsv");
                 PackEngine.setenv("DMSH_VK_PREPARE_INDEX", index.getPath());
-                argv = prepend(argv, prepareReuse.equals("1") ? new File(cache, "shaders").getPath() : "", getApplicationInfo().sourceDir);
+                // Legacy jobs on shared storage must keep strict split results temporary.
+                boolean legacySplit = j.dir().equals(xlate.getParentFile()) && new File(split, "pkg/.split-source").isFile();
+                argv = prepend(argv, prepareReuse.equals("1") && !legacySplit ? new File(cache, "shaders").getPath() : "", getApplicationInfo().sourceDir);
                 tool = "dm/gfx/tools/prepare_shaders.py";
             } else if (s.equals("rewrite")) {
                 argv = prepend(argv, "--prepare-reuse", prepareReuse);
@@ -1197,9 +1199,9 @@ public final class PackService extends Service {
         }
         Log.i(TAG, s + ": exit " + code);
         if (code == PackEngine.INTERRUPTED) return "interrupted";
-        if (i == Job.PACK && (code == STALE_CODE || code == STALE_SURVEY) && !retriedRewrite) {
+        if (PackPolicy.retryRewrite(s, generated, code, retriedRewrite)) {
             retriedRewrite = true;
-            j.retryRewrite(code == STALE_SURVEY);
+            j.retryRewrite(code == PackPolicy.STALE_SURVEY);
             save(j, true);
             return "interrupted";
         }
@@ -1231,8 +1233,6 @@ public final class PackService extends Service {
 
     /** The steps that finished in this run of the job (work()): a step whose outputs are already gone again is not run a third time */
     private final java.util.Set<String> ranNow = new java.util.HashSet<>();
-    private static final int STALE_CODE = 3;   // pack_android.py StaleCode.exit_code
-    private static final int STALE_SURVEY = 4;   // pack_android.py caught StaleSurvey
     private boolean retriedRewrite;
 
     private static String[] prepend(String[] args, String... prefix) {

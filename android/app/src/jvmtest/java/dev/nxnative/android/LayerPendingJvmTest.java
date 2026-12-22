@@ -14,6 +14,16 @@ import java.io.File;
 public final class LayerPendingJvmTest {
     public static void main(String[] a) {
         switch (a[0]) {
+            case "scan": {
+                File root = new File(a[1]);
+                java.util.Set<String> all = LayerPending.requested(root);
+                LayerPending.Scan scan = new LayerPending.Scan(root, a[2], all);
+                if (a.length > 4) try (LayerKept kept = new LayerKept(new File(a[3]), a[4])) {
+                    kept.filterPending(new File(root, "req"), all, scan.pending);
+                }
+                System.out.println("scan " + scan.work() + " " + scan.built + " " + scan.settled + " " + scan.pairBytes);
+                break;
+            }
             case "pending": { java.util.Set<String> p = a.length > 2 ? LayerPending.pending(new File(a[1]), a[2]) : LayerPending.pending(new File(a[1])); System.out.println("pending " + p.size() + " " + String.join(",", p)); break; }
             case "built": System.out.println("built " + LayerPending.built(new File(a[1]), a.length > 2 ? a[2] : null)); break;
             case "settled": System.out.println("settled " + LayerPending.settled(new File(a[1]), a[2])); break;

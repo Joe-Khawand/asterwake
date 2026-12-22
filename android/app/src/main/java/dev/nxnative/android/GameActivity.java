@@ -1105,6 +1105,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // After a shader update the quota scan can visit thousands of files. Keep focus and input
     // responsive, but finish cleanup before opening the save or starting the host and its watcher.
     private boolean layerStarted, layerReady;
+    private String verifyScan;
 
     private void prepareLayer(String id, File packDir, File temp) {
         if (layerStarted) return;
@@ -1117,14 +1118,16 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 boolean stale = LayerPending.clearStale(root, System.currentTimeMillis());
                 String tidy = LayerDir.tidy(root, BuildConfig.NX_DMSH_VK_CHAIN);
                 File hostLib = ShaderLibs.hostLibrary(packDir, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
-                int dropped = enabled ? LayerGuard.dropCovered(root, hostLib, id) : 0;
-                File kept = hostLib != null && ShaderLibs.keptVerifies(hostLib) ? hostLib : null;
+                String scan = Pack.verifyScan(packDir, id, hostLib, enabled && LayerDir.inPack(root, temp), null);
+                int dropped = enabled && scan == null ? LayerGuard.dropCovered(root, hostLib, id) : 0;
+                File kept = scan != null || ShaderLibs.keptVerifies(hostLib) ? hostLib : null;
                 ui.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     layerRoot = root;
                     runLayer = enabled;
                     runLibrary = hostLib != null;
                     runKept = kept;
+                    verifyScan = scan;
                     if (stale) unknownNotes.add("[nxlaunch] shader layer: the marker of a stopped build is removed");
                     if (!tidy.isEmpty()) unknownNotes.add("[nxlaunch] shader layer: " + tidy);
                     if (dropped > 0) unknownNotes.add("[nxlaunch] shader layer: " + dropped + " requests the shader library already has are dropped");
@@ -1247,6 +1250,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             }
             if (Prefs.debugLogs(this)) env.add("DM_LOG=all");   // Debug logs (Settings); a DM_LOG line of the player's (user, next) wins: the last line wins
             env.addAll(user);
+            if (verifyScan != null && ShaderLibs.layerCovers(id, String.join("\n", user)))
+                env.add("DM_VK_VERIFY_SCAN=" + verifyScan);
             GpuDriver.queryWaitEnv(this, id, env);
             env.add("NX_STEADY_DIR=" + getNoBackupFilesDir().getAbsolutePath());
             env.add("NX_BOOT_ID=" + steadyBootId());
@@ -1636,7 +1641,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */
     // The locker opt-in belongs to this title. A shared env.txt cannot enable it.
-    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_VK_LAYER_DIR", "HOME", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
+    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_VK_LAYER_DIR", "DM_VK_VERIFY_SCAN", "HOME", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
     private final List<String> refused = new ArrayList<>();
     private String testSave;   // DM_SAVE from env-<id>.txt in the test app: a test run's own save folder (a copied seed), never the user's
 

@@ -81,6 +81,13 @@ final class ShaderLibs {
         return r;
     }
 
+    // Android can report whole seconds. Match lib_load even when directory order differs.
+    private static boolean newer(File lib, File best) {
+        if (best == null) return true;
+        long a = Math.floorDiv(lib.lastModified(), 1000L), b = Math.floorDiv(best.lastModified(), 1000L);
+        return a > b || (a == b && lib.getPath().compareTo(best.getPath()) > 0);
+    }
+
     /** The v-&lt;V&gt; folders of a pack folder that hold a library */
     private static File[] libraries(File packDir) {
         File[] l = new File(packDir, "shaders").listFiles(f -> f.getName().startsWith("v-") && new File(f, "dmsh_vk.lib").isFile());
@@ -99,11 +106,18 @@ final class ShaderLibs {
     static File playableScan(File packDir, String titleId, String current, String abi, String inputs, int total) {
         if (total <= 0 || inputs == null || !inputs.matches("[0-9a-f]{12}")) return null;
         File lib = playable(packDir, titleId, current, abi, "", true);
-        if (lib == null || new File(lib.getParentFile(), KEEP_FILE).exists()) return null;
+        return scanToken(lib, titleId, current, abi, inputs, total) == null ? null : lib;
+    }
+
+    /** Only for a whole library already selected by playable or hostLibrary. Never stamps the library. */
+    static String scanToken(File lib, String titleId, String current, String abi, String inputs, int total) {
+        if (lib == null || total <= 0 || inputs == null || !inputs.matches("[0-9a-f]{12}")
+                || new File(lib.getParentFile(), KEEP_FILE).exists()) return null;
         Header h = header(lib);
-        if (h == null || !inputs.equals(h.inputs) || h.entryCount != total
+        if (h == null || current.equals(h.vkChain) || !inputs.equals(h.inputs) || h.entryCount != total
                 || !lib.getParentFile().getName().equals("v-" + h.vkChain)) return null;
-        return importProblem(h, lib.length(), titleId, current, abi, "", inputs) == null ? lib : null;
+        return importProblem(h, lib.length(), titleId, current, abi, "", inputs) == null
+                ? h.vkChain + ":" + inputs + ":" + total : null;
     }
 
     /** whole: only libraries the host takes as whole ({@link #structureProblem}), as lib_load goes past a damaged one */
@@ -117,8 +131,8 @@ final class ShaderLibs {
             File lib = new File(d, "dmsh_vk.lib");
             Header h = header(lib);
             if (h == null || !titleId.equals(h.game) || whole && structureProblem(lib) != null) continue;
-            if (abi.equals(h.abi)) { if (best == null || lib.lastModified() > best.lastModified()) best = lib; }
-            else if (older.contains(h.abi) && (bestOlder == null || lib.lastModified() > bestOlder.lastModified())) bestOlder = lib;
+            if (abi.equals(h.abi)) { if (newer(lib, best)) best = lib; }
+            else if (older.contains(h.abi) && (newer(lib, bestOlder))) bestOlder = lib;
         }
         return best != null ? best : bestOlder;
     }
@@ -264,7 +278,7 @@ final class ShaderLibs {
             File lib = new File(d, "dmsh_vk.lib");
             Header h = header(lib);
             if (h == null || !titleId.equals(h.game) || !h.abi.isEmpty() || whole && structureProblem(lib) != null) continue;
-            if (best == null || lib.lastModified() > best.lastModified()) best = lib;
+            if (newer(lib, best)) best = lib;
         }
         return best;
     }
