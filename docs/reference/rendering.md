@@ -1441,7 +1441,7 @@ Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it
 - Blend modes 0x15 to 0x1e and 0x21 of `BlendState::SetAdvancedMode` (multiply, screen, overlay and the like): no fixed-function equivalent.
 - Viewport swizzles other than a y flip.
 - `MIRROR_CLAMP_TO_BORDER` sampling: no Vulkan equivalent.
-- A 2D view of one slice of a volume, sampled.
+- A 2D view of one slice of a volume on a device without `VK_EXT_image_2d_view_of_3d` (Turnip has it; `vka_tex.c` `view_of`, no phone run yet).
 - Alpha of buffer textures of formats without alpha (`RGBX8` and the like): the stored fourth value is read.
 - Counters other than samples passed and timestamps: their reports read 0.
 - `ClearTexture` of a depth texture.

@@ -1059,6 +1059,7 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     VkImageFormatProperties ip;
     // res_query already checked the exact sparse usage and view formats. The legacy query omits that list
     // and can reject a valid mutable image, stripping the storage and attachment uses of a GPU-written texture.
+    if (is3d && !res && V.slice_views && !vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, f->vk, it, VK_IMAGE_TILING_OPTIMAL, u, fl | VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT, &ip)) fl |= VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT;   // (view_of: a slice read as a 2D texture)
     for (int k = 0; !res && k < 3 && vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, f->vk, it, VK_IMAGE_TILING_OPTIMAL, u, fl, &ip); k++)
         u &= k == 0 ? ~(VkImageUsageFlags)VK_IMAGE_USAGE_STORAGE_BIT : ~(VkImageUsageFlags)(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
     im->usage = u; im->cflags = fl; im->nvf = (uint32_t)nfl; memcpy(im->vf, fls, sizeof im->vf);   // (fls: 2 + VKFL_MAX entries, as vf)
@@ -5477,8 +5478,8 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
         }
     }
     // What the image's type lets the view be (img_create: 3D for a 3D target, 1D for the 1D targets, cube-compatible for square 2D images of whole cubes)
-    int img3d = im->d.target == NVN_TEXTURE_TARGET_3D;
-    if ((vt == VK_IMAGE_VIEW_TYPE_3D) != img3d || vt == VK_IMAGE_VIEW_TYPE_1D || vt == VK_IMAGE_VIEW_TYPE_1D_ARRAY) return VK_NULL_HANDLE;   // no 1D images (img_create)
+    int img3d = im->d.target == NVN_TEXTURE_TARGET_3D, slice = img3d && vt == VK_IMAGE_VIEW_TYPE_2D && (im->cflags & VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT);   // slice: one of a volume's slices as a 2D texture
+    if (((vt == VK_IMAGE_VIEW_TYPE_3D) != img3d && !slice) || vt == VK_IMAGE_VIEW_TYPE_1D || vt == VK_IMAGE_VIEW_TYPE_1D_ARRAY) return VK_NULL_HANDLE;   // no 1D images (img_create)
     if (vt == VK_IMAGE_VIEW_TYPE_CUBE || vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) {
         if (im->w != im->h || im->layers < 6 || im->layers % 6 || im->samples > 1 || na < 6) return VK_NULL_HANDLE;
         if (vt == VK_IMAGE_VIEW_TYPE_CUBE) na = 6; else na -= na % 6;
@@ -5497,6 +5498,7 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     if (l0 >= mip_count) return VK_NULL_HANDLE;
     if (nl > mip_count - l0) nl = mip_count - l0;
     l0 += im->lvk;   // (a level child: from its parent's level lvk)
+    if (slice) { a0 = v && v->set_layers ? v->min_layer : 0; nl = 1; if (a0 >= (im->depth >> l0 ? im->depth >> l0 : 1)) return VK_NULL_HANDLE; }
     if (vt_want >= 0 && !storage) for (int i = 0; i < g_nfb; i++) if (g_fb_im[i] == im->img && g_fb_lv[i] > l0 && g_fb_lv[i] < l0 + nl) {
         static _Atomic int n; if (!atomic_exchange(&n, 1)) VLOG("a pass samples the texture it renders (serial %llu level %u) through levels %u+%u: sampled through the levels below it", (unsigned long long)im->serial, g_fb_lv[i], l0, nl);
         nl = g_fb_lv[i] - l0; }

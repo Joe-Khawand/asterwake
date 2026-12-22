@@ -127,6 +127,7 @@ typedef struct {
     int provoking_last;   // Last vertex and per-pipeline selection available together
     int cs_storage_robust;   // per-pipeline only, for address-derived storage operands
     int list_restart, patch_restart;
+    int slice_views;  // a 2D view of one slice of a 3D image can be sampled and written (VK_EXT_image_2d_view_of_3d)
     int border_max;   // samplers with a border colour of their own (VK_EXT_custom_border_color, without a format); 0: none
     PFN_vkCmdSetPrimitiveRestartIndexEXT set_restart_index;
     int push_desc, vin_dyn, sample_mask_dyn, null_desc, idx8, divisor, logic_op, dual_src, geom, tess, depth_clamp, cs_deriv, fsr_ahb, fill_lines, wide_lines, depth_bias_clamp, multi_vp, a2c;

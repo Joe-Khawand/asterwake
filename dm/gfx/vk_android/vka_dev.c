@@ -207,6 +207,8 @@ static int init_once(void) {
     if (x_pr) dext[ndext++] = VK_EXT_PIPELINE_ROBUSTNESS_EXTENSION_NAME;
     int x_border = has_ext(de, nde, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
     if (x_border) dext[ndext++] = VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME;
+    int x_slice = has_ext(de, nde, VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME);
+    if (x_slice) dext[ndext++] = VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME;
     int x_list_restart = 0, x_restart_index = 0;
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
     x_list_restart = has_ext(de, nde, VK_EXT_PRIMITIVE_TOPOLOGY_LIST_RESTART_EXTENSION_NAME);
@@ -357,7 +359,8 @@ static int init_once(void) {
     static VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT flist = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_TOPOLOGY_LIST_RESTART_FEATURES_EXT};
     static VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT fcut = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_RESTART_INDEX_FEATURES_EXT};
     static VkPhysicalDeviceCustomBorderColorFeaturesEXT fborder = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT};
-    LINK(x_border, fborder)
+    static VkPhysicalDeviceImage2DViewOf3DFeaturesEXT fslice = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_2D_VIEW_OF_3D_FEATURES_EXT};
+    LINK(x_border, fborder) LINK(x_slice, fslice)
     LINK(x_list_restart, flist) LINK(x_restart_index, fcut)
     LINK(x_pr, fpr)
     LINK(x_provoking, fprov)
@@ -447,6 +450,7 @@ static int init_once(void) {
         VkPhysicalDeviceCustomBorderColorPropertiesEXT pb = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_PROPERTIES_EXT}; VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pb};
         vk.vkGetPhysicalDeviceProperties2(V.pd, &p2); V.border_max = pb.maxCustomBorderColorSamplers < INT32_MAX ? (int)pb.maxCustomBorderColorSamplers : INT32_MAX;
     }
+    V.slice_views = x_slice && fslice.image2DViewOf3D && fslice.sampler2DViewOf3D;
     V.list_restart = x_list_restart && flist.primitiveTopologyListRestart;
     V.patch_restart = x_list_restart && flist.primitiveTopologyPatchListRestart;
     V.set_restart_index = x_restart_index && fcut.primitiveRestartIndex ?
