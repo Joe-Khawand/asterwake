@@ -33,8 +33,16 @@ prepare_split.start_worker(s)
 '''
 
 
+class NoLz4:
+    """lz4's C module does not load in a second interpreter: whatever file needs it goes to the main one, before a reader takes the ImportError for a Python without lz4"""
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if name.partition('.')[0] == 'lz4': raise split.ForParent
+
+
 def start_worker(s):
     split.IN_WORKER = True
+    sys.meta_path.insert(0, NoLz4)
     split.KEEP, split.GENERIC = s['keep'], s['generic']
     split._pool_init(s['common'], {}, s['zdicts'])
     split.PREPARE_SCAN = PrepareScan(split.InProcess(int, ()), 1, s['cache'], s['share'])

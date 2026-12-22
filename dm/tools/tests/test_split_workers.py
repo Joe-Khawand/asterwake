@@ -1,5 +1,6 @@
 """prepare_split.py's file workers (the phone's shader search): what several interpreters find is what one finds, in the same order."""
 import contextlib
+import importlib.util
 import io
 import os
 from pathlib import Path
@@ -60,6 +61,22 @@ class Workers(unittest.TestCase):
         again, scan, _ = self.scan(3)
         self.assertEqual((again, scan.hits), (one, scan.decoded))   # every decoded package from the cache the workers share
         self.assertFalse(list(self.cache.glob('*.tmp')))
+
+    @unittest.skipUnless(importlib.util.find_spec('lz4'), 'no lz4 module')
+    def test_a_file_with_lz4_goes_to_the_main_interpreter(self):
+        # lz4's C module does not load in a second interpreter, and the generic finder took that for a Python without it: the file's programs were lost
+        import lz4.frame
+        from test_split_generic import junk, nvn2, record
+        path = Path(self.files[0][0]).parent / 'packed.dat'
+        path.write_bytes(junk(50) + lz4.frame.compress(record([nvn2('vs', 62), nvn2('ps', 63)])) + junk(50))
+        files = self.files + [(str(path), path.name)]
+        with patch.object(split, 'GENERIC', True):
+            one, _, _ = self.scan(1, files)
+            many, _, said = self.scan(3, files)
+        self.assertEqual(len(one[-1][1]), 2)
+        self.assertEqual(many, one)
+        self.assertNotIn('lz4', said)
+        self.assertNotIn('the file workers stopped', said)
 
     def test_unreadable_file_is_named_once(self):
         bad = Path(self.files[1][0])
