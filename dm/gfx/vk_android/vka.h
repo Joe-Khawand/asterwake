@@ -48,7 +48,7 @@
     X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetDiscardRectangleEXT) X(vkCmdSetCullMode) X(vkCmdSetFrontFace) X(vkCmdSetPrimitiveTopology) \
     X(vkCmdSetDepthTestEnable) X(vkCmdSetDepthWriteEnable) X(vkCmdSetDepthCompareOp) X(vkCmdSetDepthBoundsTestEnable) X(vkCmdSetDepthBounds) X(vkCmdSetStencilTestEnable) X(vkCmdSetStencilOp) \
     X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdSetStencilReference) X(vkCmdSetDepthBias) X(vkCmdSetDepthBiasEnable) \
-    X(vkCmdSetRasterizerDiscardEnable) X(vkCmdSetPrimitiveRestartEnable) X(vkCmdSetBlendConstants) X(vkCmdSetLineWidth) X(vkCmdSetSampleMaskEXT) \
+    X(vkCmdSetRasterizerDiscardEnable) X(vkCmdSetPrimitiveRestartEnable) X(vkCmdSetBlendConstants) X(vkCmdSetLineWidth) X(vkCmdSetSampleMaskEXT) X(vkCmdSetFragmentShadingRateKHR) \
     X(vkCmdPushDescriptorSetKHR) X(vkCmdSetVertexInputEXT) X(vkCmdPushConstants) X(vkCmdDrawMeshTasksEXT) X(vkCmdDrawMeshTasksIndirectEXT) \
     X(vkCmdDrawIndirectCount) X(vkCmdDrawIndexedIndirectCount) X(vkCmdBeginQuery) X(vkCmdEndQuery)
 #define VKA_DECL(f) PFN_##f f;
@@ -122,7 +122,7 @@ typedef struct {
     int minmax;      // samplerFilterMinmax (Vulkan 1.2): NVN's min / max sampler reduction (vka_tex.c sampler_of)
     int draw_count;                                 // drawIndirectCount (Vulkan 1.2): an indirect-count multi-draw's count read by the GPU (vka_draw.c vka_mdi_gpu)
     int discard_rect;
-    int conservative, cons_under, cons_lines, representative;
+    int conservative, cons_under, cons_lines, representative, shading_rate;
     float cons_extra, cons_step, cons_size;
     int provoking_last;   // Last vertex and per-pipeline selection available together
     int cs_storage_robust;   // per-pipeline only, for address-derived storage operands
@@ -801,6 +801,7 @@ typedef struct {
     uint8_t vp_origin[16];             // per viewport: the recording device's window origin, 1 + NVNwindowOriginMode (p_viewports.origin), 0 = the device origin now
     float blend_color[4], alpha_ref, line_width;
     uint32_t sample_mask;   // Independent of BindMultisampleState
+    shading_st shading;     // NVN2's coarse shading
     p_prim_restart restart; int rast_discard, tf_on;
     uint32_t exclusive_on; p_exclusive exclusive[16];
     uint32_t patch_levels[6];   // outer[4] followed by inner[2], preserved as raw bits

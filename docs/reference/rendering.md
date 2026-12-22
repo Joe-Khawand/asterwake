@@ -1445,6 +1445,8 @@ Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it
 - Alpha of buffer textures of formats without alpha (`RGBX8` and the like): the stored fourth value is read.
 - Counters other than samples passed and timestamps: their reports read 0.
 - `ClearTexture` of a depth texture.
+- A Switch 2 game's coarse shading by an image or by the shader's palette number: every pixel is shaded, so the picture is right and the GPU does more work. A palette with no image bound is drawn at entry 0's rate
+  on Turnip (`DM_VK_SHADING_RATE`, `vka_draw.c` `set_coarse`; no phone run yet).
 
 ### Dual-source blending from output location 1
 

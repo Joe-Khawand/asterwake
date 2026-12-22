@@ -241,6 +241,48 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([compile_fixture(tmp, code)], check=True)
 
+    def test_coarse_shading_rate(self):
+        code, draw = self.state_fixture()
+        hle = (GFX / 'nvn' / 'hle_nvn.c').read_text()
+        code += """
+static struct { int wide_lines, provoking_last, representative; struct { struct { float lineWidthRange[2]; } limits; } props; } V;
+"""
+        code += draw[draw.index('int vka_state_op('):draw.index('    case OP_SET_TEX_POOL:')]
+        code += draw[draw.index('    case OP_BIND_STATE:'):draw.index('    case OP_BIND_VATTR:')]
+        code += """    }
+    return 1;
+}
+#define NVN_NOPROTO(name, ret, ...) static ret name(__VA_ARGS__)
+static int refused; static vka_dstate d;
+#define ONCE_LOG(...) (refused++)
+static void bind_state(NVNcommandBuffer *c, int kind, const void *st, size_t n) {
+    p_bind_state r = {.kind = kind}; memcpy(r.bytes, st, n); vka_state_op(&d, OP_BIND_STATE, &r);
+}
+"""
+        a = hle.index('NVN_NOPROTO(nvnCommandBufferShadingRateImagePalette'); code += hle[a:hle.index('NVN_NOPROTO(nvnCommandBufferSetRepresentativeFragmentTest', a)]
+        code += """
+int main(void) {
+    NVNcommandBuffer *c = NULL; NVNtexture *image = (NVNtexture *)&d;
+    static const uint8_t want[16] = {[6] = 0x01, [7] = 0x10, [8] = 0x11, [9] = 0x12, [10] = 0x21, [11] = 0x22};   // log2 width | log2 height << 4
+    vka_dstate_reset(&d); assert(!nvn_coarse_rate(&d.shading));
+    for (uint32_t r = 0; r < 16; r++) { nvnCommandBufferShadingRateImagePalette(c, 0, 1, &r); assert(nvn_coarse_rate(&d.shading) == want[r]); }
+    uint32_t p[16] = {11, 6, 7, 8, 9, 10, 11, 5, 4, 3}, one = 8;
+    nvnCommandBufferShadingRateImagePalette(c, 0, 10, p);
+    assert(d.shading.pal.rate[0] == 0x5ba9876b && d.shading.pal.rate[1] == 0x55555534 && nvn_coarse_rate(&d.shading) == 0x22);
+    nvnCommandBufferShadingRateImagePalette(c, 3, 1, &one); assert(nvn_coarse_rate(&d.shading) == 0x22);   // another viewport's
+    nvnCommandBufferBindShadingRateImage(c, image, NULL); assert(!nvn_coarse_rate(&d.shading));
+    nvnCommandBufferBindShadingRateImage(c, NULL, NULL); assert(nvn_coarse_rate(&d.shading) == 0x22);
+    nvnCommandBufferSetShadingRatePaletteMode(c, 2); assert(!nvn_coarse_rate(&d.shading));
+    nvnCommandBufferSetShadingRatePaletteMode(c, 1); assert(nvn_coarse_rate(&d.shading) == 0x22);
+    nvnCommandBufferShadingRateImagePalette(c, 0, 0, p); assert(!nvn_coarse_rate(&d.shading));   // entries left out: one run per pixel
+    nvnCommandBufferShadingRateImagePalette(c, 0, 1, p); nvnCommandBufferShadingRateImagePalette(c, 0, 0, NULL); assert(!nvn_coarse_rate(&d.shading));
+    nvnCommandBufferShadingRateImagePalette(c, 16, 1, p); nvnCommandBufferShadingRateImagePalette(c, 0, 17, p); nvnCommandBufferShadingRateImagePalette(c, 0, -1, p);
+    assert(refused == 3 && !d.shading.pal.on);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([compile_fixture(tmp, code)], check=True)
+
     def test_viewport_zero_survives_unrelated_ranges(self):
         code, draw = self.state_fixture()
         # Keep the state reset and the production viewport case. Other bindings need the GPU.
@@ -722,7 +764,7 @@ typedef struct { uint8_t flags, on, quarters, policy; } vka_raster_state;
 typedef struct {
     vka_bstate b; uint64_t s_tex[8], s_ssbo[8]; ds_st ds; uint32_t st_vmask[2], st_wmask[2], st_ref[2];
     poly_st poly; p_poly_offset po; int depth_clamp; vka_raster_state raster; uint32_t exclusive_on; p_exclusive exclusive[16]; p_depth_bounds dbnd; color_st color;
-    float alpha_ref, line_width; ms_st ms; chmask_st chmask; uint32_t sample_mask;
+    float alpha_ref, line_width; ms_st ms; chmask_st chmask; uint32_t sample_mask; shading_st shading;
 } vka_dstate;
 #define DM_GAME_MESH_PREPASS_CUT {{0, 0, 0, 1}}
 #define VLOGQ(...) ((void)0)
@@ -736,7 +778,7 @@ static void draw_body(vka_dstate *, const p_set_rt *, int, const p_scissor *, in
         code += r"""
 static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc,
                       const p_draw *dw, const p_draw_idx *di) {
-    assert(d->line_width == 3.0f && d->raster.flags == 2 && d->sample_mask == 5);
+    assert(d->line_width == 3.0f && d->raster.flags == 2 && d->sample_mask == 5 && d->shading.image == 7);
     assert(d->exclusive_on && d->exclusive[0].x == 0x70001 && d->exclusive[0].y == 0x50002);
     for (int st = 1; st <= 7; st += 6) {
         const vka_bstate *s = &stage_bindings(d, st)->b;
@@ -754,8 +796,8 @@ int main(void) {
     d.b.tex[1][0] = vka_direct_handle(1 | (2u << 20), 0);
     d.line_width = 3.0f; d.raster.flags = 2;
     d.exclusive_on = 1; d.exclusive[0] = (p_exclusive){0, 0x70001, 0x50002};
-    d.sample_mask = 5;
-    prepass_note(&d, 0, 8, &fs);
+    d.sample_mask = 5; d.shading.image = 7;
+    prepass_note(&d, 0, 8, &fs); d.shading.image = 0;
     d.sample_mask = 10;
     d.exclusive_on = 0; d.exclusive[0] = (p_exclusive){0};
     d.line_width = 1.0f; d.raster.flags = 0;
