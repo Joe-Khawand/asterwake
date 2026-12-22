@@ -60,7 +60,8 @@ import java.util.regex.Pattern;
  * <li>One of this app's games runs (Ondevice.gameRunning, looked at every 5 s, so also a game started from elsewhere and one whose process died): the tool is interrupted and
  *     the job waits like the battery pause, reason "play", so the game has the memory; it goes on by itself when the game ends. A sticky restart while a game runs does not
  *     count the ended start toward the step's failure (PackPolicy.killCounts), and a job that waits for a game is restarted like a running one.</li>
- * <li>Android 15+'s 6 hours per 24 hours for dataSync services (onTimeout): paused like Pause, reason "timeout"; the launcher's Resume, once the app is open, goes on.</li>
+ * <li>Android 15+'s 6 hours per 24 hours for dataSync services (onTimeout): paused like Pause, reason "timeout"; the launcher's Resume, once the app is open, goes on, and so
+ *     does ChargingPrepare while the phone charges, with this service only bound.</li>
  * </ul>
  * The launcher binds with a Messenger (MSG_REGISTER with replyTo) and gets MSG_STATE messages, data "job" = job.json's text, as the job changes.
  */
@@ -127,6 +128,7 @@ public final class PackService extends Service {
     }
 
     private volatile boolean inTool;
+    private Runnable inJob;   // ChargingPrepare runs this job, not a foreground service; told when it ended (main thread)
     private PrepareText.Failure failure;   // what the last step that failed said for the card (step() sets it with its reason; the worker thread only)
     private volatile boolean heatOverride;   // Go on anyway: the heat pause is lifted while this service runs the job
     private int batteryPct = 100, thermal;
@@ -247,7 +249,8 @@ public final class PackService extends Service {
                 android.os.ResultReceiver reply = replyReceiver(intent, EXTRA_RECHECK_REPLY);
                 if (reply != null) reply.send(0, null);
             }
-            startForeground(job);
+            if (inJob == null) startForeground(job);
+            else if (promote(job)) leaveJob();   // (the app is open again: the service's own time counts from here)
             return restartWithQueue();
         }
         boolean resumeQueue = ACTION_RESUME_QUEUE.equals(action);
@@ -408,23 +411,61 @@ public final class PackService extends Service {
         }
         requestStop("timeout");
         stopForeground(STOP_FOREGROUND_DETACH);
-        if (j != null) nm.notify(NOTE, note(j));
+        if (j != null) { nm.notify(NOTE, note(j)); ChargingPrepare.schedule(this); }
         stopSelf();
     }
 
-    private boolean startForeground(Job j) {
+    /** ChargingPrepare's start: the job the limit stopped (or one Android ended while such a job ran it) goes on with this service only bound. False: nothing to go on with */
+    static boolean goOnInJob(Runnable ended) {
+        PackService s = live;
+        File f = s == null ? null : Job.remembered(s);
+        if (f == null || s.worker != null) return false;
+        Job j = readJob(f.getPath());
+        if (j == null || !PackPolicy.goOnInJob(android.os.Build.VERSION.SDK_INT, j.state(), j.reason())) return false;
+        s.inJob = ended;
+        s.storeQueue(queued(s), j.file.getPath());
+        s.prepareWorker(j, "paused".equals(j.state()), false, null);
+        s.stepLog(j, "going on while charging, after Android's daily limit for background work; " + s.readings());
+        s.nm.notify(NOTE, s.note(j));
+        s.worker.start();
+        return true;
+    }
+
+    /** Android ends the charging job: the preparation pauses as at the limit. True: a new job is to go on with it */
+    static boolean stopInJob() {
+        PackService s = live;
+        if (s == null || s.inJob == null) return false;
+        s.stepLog(s.job, "pausing: Android ended the charging job; " + s.readings());
+        s.requestStop("timeout");
+        return true;
+    }
+
+    private void leaveJob() {
+        Runnable ended = inJob;
+        inJob = null;
+        if (ended != null) ended.run();
+    }
+
+    private boolean promote(Job j) {
         try {
             startForeground(NOTE, note(j), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
             return true;
         } catch (RuntimeException e) {   // ForegroundServiceStartNotAllowedException, or the type's time limit used up
             Log.w(TAG, "startForeground refused: " + e);
-            if (j != null && !"done".equals(j.state())) {
-                stepLog(j, "pausing: refused: " + e);
-                j.state("paused", "timeout".equals(j.reason()) ? "timeout" : "refused", null);
-                save(j, true);
-            }
+            stepLog(j, "refused by Android: " + e);
             return false;
         }
+    }
+
+    private boolean startForeground(Job j) {
+        if (inJob != null || promote(j)) return true;
+        if (j != null && !"done".equals(j.state())) {
+            stepLog(j, "pausing: refused: no foreground service now");
+            j.state("paused", "timeout".equals(j.reason()) ? "timeout" : "refused", null);
+            save(j, true);
+            if (PackPolicy.goOnInJob(android.os.Build.VERSION.SDK_INT, j.state(), j.reason())) ChargingPrepare.schedule(this);
+        }
+        return false;
     }
 
     /** A pause the user asked for, in logcat (nxpack) and in the current step's log (ondevice/logs/<step>.log): who asked and when */
@@ -882,6 +923,7 @@ public final class PackService extends Service {
         if (j != null && recheckReply == null) nm.notify(NOTE, note(j));
         if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
         stopSelf();
+        leaveJob();
     }
 
     /** Waits while the policy pauses the job; false when the job is to stop */

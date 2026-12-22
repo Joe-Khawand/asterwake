@@ -125,6 +125,7 @@ typedef struct {
     int conservative, cons_under, cons_lines, representative;
     float cons_extra, cons_step, cons_size;
     int provoking_last;   // Last vertex and per-pipeline selection available together
+    int clip_ctl;         // DM_VK_CLIP_CONTROL and VK_EXT_depth_clip_control: GL's depth range is the viewport's state, not a constant in the shader (vka_pso.c pstate_fill)
     int cs_storage_robust;   // per-pipeline only, for address-derived storage operands
     int list_restart, patch_restart;
     int slice_views;  // a 2D view of one slice of a 3D image can be sampled and written (VK_EXT_image_2d_view_of_3d)

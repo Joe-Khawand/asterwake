@@ -30,6 +30,11 @@ final class PackPolicy {
         return sdk >= 35 && !automatic && "paused".equals(state) && ("timeout".equals(reason) || "refused".equals(reason));
     }
 
+    /** Whether a charging job may go on with it (ChargingPrepare): the limit stopped it, or Android ended the process while such a job ran it */
+    static boolean goOnInJob(int sdk, String state, String reason) {
+        return sdk >= 35 && "running".equals(state) || resumeInPack(sdk, false, state, reason);
+    }
+
     /** A timeout clears the active slot but leaves the last job on Home. Its explicit Resume stays ahead of the waiting jobs. */
     static boolean queueManual(boolean busy, boolean waiting, String active, String requested, String resuming) {
         if (busy) return true;

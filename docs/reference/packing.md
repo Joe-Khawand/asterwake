@@ -280,7 +280,14 @@
 - **Symptom:** none reported; found by reading the code for builds of 8 hours and more.
 - **Cause:** the job's worker took its wake lock once, with a limit of 7 hours, and nothing renewed it. After that the phone may sleep in the middle of a step, and the work stands still until the screen comes on.
 - **Fix:** `PackService.policy`, which looks at the battery and at a running game every 5 seconds, starts the 7 hours again while the worker runs and no pause applies. A process that hangs still loses its lock after one term. Test: `test_android_gpu_prepare.py`.
-- **Time limits:** Android 13 and 14 have none for this service. On Android 15 and later it is six hours after the app was last on the screen, then the job pauses until **Resume** (next entry).
+- **Time limits:** Android 13 and 14 have none for this service. On Android 15 and later it is six hours after the app was last on the screen, then the job pauses until the phone charges or **Resume** is tapped (next two entries).
+
+### A preparation longer than six hours stops until the app is opened (Android 15 and later)
+
+- **Symptom:** none reported; found by reading the code. A large game prepared overnight stops after six hours, although the phone is charging.
+- **Cause:** Android 15 and later allow the preparation's kind of foreground service six hours per 24 hours. Only bringing the app to the front starts them again.
+- **Fix:** at the limit, or when Android refuses a start because of it, `PackService` schedules `ChargingPrepare`, a job that runs only while the phone charges. Android sets [no execution limit for jobs while charging](https://developer.android.com/topic/performance/power/power-details) outside the restricted bucket, but may stop one at any time. The job binds `PackService` and the preparation goes on from its kept results, with the same notification, the battery, heat and game rules, and the queue. When Android stops the job, the preparation pauses as at the limit and a new job goes on a minute later. Opening the app and starting the preparation again makes it a foreground service as before. Test: `test_android_packpolicy.py`.
+- **Open:** not run on a phone with Android 15 or later. A step that Android stops in the middle runs again from what it kept, so many short jobs cost some time.
 
 ### Resume stays paused after the Android background time limit
 

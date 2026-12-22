@@ -20,7 +20,7 @@ typedef struct { uint64_t vs, fs; } ptpair;
 static ptrec *g_pt; static uint32_t g_pt_n, *g_pt_slot, g_pt_cap;   // the index and its hash slots (i + 1); not changed while a game runs
 static _Atomic uint32_t g_pt_disk;   // records in the file
 static int g_pt_fd = -1, g_pt_ix = -1; static uint64_t g_pt_end; static pthread_mutex_t g_pt_mu = PTHREAD_MUTEX_INITIALIZER;
-static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns, g_pt_max;   // loads that gave both parts, that did not (another state), damaged blobs, their time (read: without the driver's)
+static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns, g_pt_max, g_pt_raw;   // loads that gave both parts, that did not (another state), damaged blobs, their time (read: without the driver's)
 
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
 // A part's id: its shader's bytes, the pair's binding layout, and the state that changes the module (the rest of vkla_pre and vkla_fs is left to the driver's key)
@@ -28,7 +28,7 @@ static uint64_t pt_id(const vka_shader *sh, uint64_t layout, const vka_gkey *k, 
     struct { uint64_t key, content, layout, tex_u, tex_s, out; uint32_t vin_u, vin_s; uint8_t fs, gl_depth, variant, alpha, pad[4]; } u = {sh->key, sh->chash, layout, .fs = (uint8_t)fs};
     u.tex_u = k->tex_u[fs ? 4 : 0]; u.tex_s = k->tex_s[fs ? 4 : 0];
     if (fs) { u.variant = k->fs_variant; u.alpha = k->alpha_func; if (u.variant == VKA_FS_RETYPE) u.out = vka_pw_fnv(k->cfmt, sizeof k->cfmt, VKA_PW_FNV0); }
-    else { u.vin_u = k->vin_u; u.vin_s = k->vin_s; u.gl_depth = k->gl_depth && (sh->e->flags & DMSH_VK_F_GL_DEPTH); }
+    else { u.vin_u = k->vin_u; u.vin_s = k->vin_s; u.gl_depth = k->gl_depth && !V.clip_ctl && (sh->e->flags & DMSH_VK_F_GL_DEPTH); }
     return vka_pw_fnv(&u, sizeof u, VKA_PW_FNV0);
 }
 static uint32_t *pt_find(uint64_t id) {   // the part's slot, or the free one it would take
@@ -88,7 +88,7 @@ static VkPipelineCache pt_cache(const ptrec *r) {   // the driver's cache of one
     uint8_t *z = malloc(r->len), *b = malloc(r->raw); uLongf raw = r->raw; VkPipelineCache c = VK_NULL_HANDLE; uint64_t t0 = now_ns();
     if (z && b && pread(g_pt_fd, z, r->len, (off_t)r->off) == (ssize_t)r->len && vka_pw_fnv(z, r->len, VKA_PW_FNV0) == r->sum && uncompress(b, &raw, z, r->len) == Z_OK && raw == r->raw) {
         VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = raw, .pInitialData = b};
-        atomic_fetch_add(&g_pt_read_ns, now_ns() - t0);
+        atomic_fetch_add(&g_pt_read_ns, now_ns() - t0); atomic_fetch_add(&g_pt_raw, raw);
         if (vk.vkCreatePipelineCache(V.dev, &ci, NULL, &c) != VK_SUCCESS) c = VK_NULL_HANDLE;
     }
     free(z); free(b);
@@ -123,6 +123,7 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     while (ns > m && !atomic_compare_exchange_weak(&g_pt_max, &m, ns)) {}
     return ok;
 }
+static uint64_t parts_bytes(void) { return atomic_load(&g_pt_raw); }
 static int parts_line(char *out, size_t n) {
     uint64_t l = atomic_load(&g_pt_loads), o = atomic_load(&g_pt_other), b = atomic_load(&g_pt_bad), all = l + o + b;
     return all ? snprintf(out, n, ", shader parts store (DM_VK_PARTS): %llu loaded, %llu of another state, %llu damaged, %.2f ms each (%.2f of it read and unpacked), longest %.2f", (unsigned long long)l, (unsigned long long)o,
@@ -141,12 +142,12 @@ static void pt_learn(void) {
         o += vka_pw_size(&r);
     }
 }
-// The states a pair's parts are made in: earlier runs', else the plain one for both depth conventions
+// The states a pair's parts are made in: earlier runs', else the plain one for both depth conventions (one part for both with V.clip_ctl)
 static int pt_states(uint64_t vs, uint64_t fs, vka_gkey k[2]) {
     if (vkla_guess(&g_pt_learned, vs, fs, (uint32_t)!V.vin_dyn, &k[0])) return 1;
     memset(k, 0, 2 * sizeof *k);
     for (int i = 0; i < 2; i++) { k[i].samples = 1; k[i].poly_mode = VK_POLYGON_MODE_FILL; k[i].vin_static = (uint32_t)!V.vin_dyn; k[i].gl_depth = !i; }
-    return 2;
+    return V.clip_ctl ? 1 : 2;
 }
 static int pt_pair(const ptpair *p, vka_shader *sh[VKA_NSTAGE], vka_layout *lay) {   // 1 = a vertex and a fragment shader of the library, with a layout
     sh[0] = vka_shader_by_key(p->vs); sh[1] = vka_shader_by_key(p->fs);

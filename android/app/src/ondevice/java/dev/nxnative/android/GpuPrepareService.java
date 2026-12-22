@@ -66,6 +66,8 @@ public final class GpuPrepareService extends Service {
                 File log = new File(request.getString("log"));
                 if (Native.openLog(log.getPath()) != 0) throw new IOException("cannot open GPU preparation log");
                 List<String> env = new ArrayList<>();
+                // The renderer's settings of the game first: a pipeline made in another state than play's is never found there. The lines below win over them
+                for (String line : AdvancedSettings.lines(this, title, GameActivity.PROTECTED)) if (line.startsWith("DM_VK_")) env.add(line);
                 ThorProfile.ensureDriver(this, title);
                 GpuDriver.env(this, title, env);
                 env.add("DM_TEMP=" + temp);
@@ -75,7 +77,6 @@ public final class GpuPrepareService extends Service {
                 env.add("DM_VK_PSO_ASYNC=0");
                 env.add("DM_VK_CS_ASYNC=0");
                 env.add("DM_VK_LAYER=0");
-                for (String line : AdvancedSettings.lines(this, title, GameActivity.PROTECTED)) if (line.startsWith("DM_VK_PARTS")) env.add(line);
                 if (Prefs.fp16(this, title)) { env.add("TU_DEBUG=fp16"); env.add("FD_MESA_DEBUG=fp16"); }
                 Native.selftestEnv(env.toArray(new String[0]));
                 int requested = Prefs.shaderWorkers(this);

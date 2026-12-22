@@ -38,6 +38,20 @@ class Policy(unittest.TestCase):
         out = self.run_on(*(f'resume {args}' for args, _ in cases))
         self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
 
+    def test_a_charging_job_goes_on_only_after_the_time_limit(self):   # API level, state, reason. "running": Android ended the process in the middle of such a job
+        cases = [('35 paused timeout', True), ('37 paused refused', True), ('37 running -', True), ('34 paused refused', False), ('33 running -', False),
+                 ('37 paused user', False), ('37 paused battery', False), ('37 done -', False), ('37 failed -', False)]
+        out = self.run_on(*(f'charging {args}' for args, _ in cases))
+        self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
+        app = ET.parse(REPO / 'android/app/src/ondevice/AndroidManifest.xml').find('application')
+        android = '{http://schemas.android.com/apk/res/android}'
+        job, service = (app.find(f"service[@{android}name='.{n}']") for n in ('ChargingPrepare', 'PackService'))
+        self.assertEqual(job.get(android + 'permission'), 'android.permission.BIND_JOB_SERVICE')   # else Android refuses the job
+        self.assertEqual(job.get(android + 'process'), service.get(android + 'process'))   # it calls the service directly
+        src = SERVICE.read_text(encoding='utf-8')
+        limit = src[src.index('void onTimeout('):]
+        self.assertIn('ChargingPrepare.schedule(this)', limit[:limit.index('stopSelf();')])
+
     def test_only_retry_stale_steps_once(self):
         cases = [(step, generated, code, retried) for step in ('identify', 'rewrite', 'split', 'shaders', 'pack')
                  for generated in (0, 1) for code in (-1, 0, 1, 2, 3, 4, 5) for retried in (0, 1)]

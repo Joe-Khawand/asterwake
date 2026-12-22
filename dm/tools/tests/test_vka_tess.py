@@ -31,8 +31,8 @@ class PatchPipelines(unittest.TestCase):
 #include <stdatomic.h>
 #define ONCE_LOGQ(...) ((void)0)
 typedef struct { uint64_t key; dmsh_vk_entry *e; vka_shlib *lib; int own_mod, memu, memu_id; } vka_shader;
-typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; } vka_layout;
-static struct { int wide_lines, tess, depth_bounds, depth_clamp, provoking_last, discard_rect, sample_mask_dyn, conservative, cons_under, cons_lines, representative, patch_restart; VkPhysicalDeviceProperties props; } V;
+typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; uint64_t id; } vka_layout;
+static struct { int wide_lines, tess, depth_bounds, depth_clamp, provoking_last, clip_ctl, discard_rect, sample_mask_dyn, conservative, cons_under, cons_lines, representative, patch_restart; VkPhysicalDeviceProperties props; } V;
 static int enabled = 1, nvn2, warnings;
 #define VKA_ENV(name, def) (assert(!strcmp(name, "DM_VK_TESS") && (def) == 1), enabled)
 #define VRED_ONCE(...) do { static int seen; if (!seen++) warnings++; } while (0)
@@ -92,7 +92,7 @@ static uint8_t *cmd_alloc(NVNcommandBuffer *c, size_t size) {
         source += section(pso, 'static int vkf_int_class(', 'static const char *stage_name(')
         source += section(pso, 'enum { L_VI,', 'static kmap g_lib[')
         source += section(pso, 'static int dyn_part(', '// One try of the probe')
-        source += section(pso, 'typedef struct {\n    VkDynamicState dl[NLIB]', '// 1 = both shader parts')
+        source += section(pso, 'typedef struct {\n    VkDynamicState dl[NLIB]', '// The shader parts of G made already')
         source += 'static fokey output_key(const pstate *P, const vka_gkey *k) {\n'
         source += section(pso, 'fokey key; memset(', '        VkGraphicsPipelineCreateInfo ci =')
         source += '    return key; }\n'
