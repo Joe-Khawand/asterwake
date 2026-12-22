@@ -394,6 +394,12 @@ static void g_clears(void) {
     free(s); free(e); free(a); free(b);
 }
 static void g_views(void) {
+    // One call that binds 40 textures
+    { NVNtexture *t = TEX(NVN_FORMAT_RGBA8); for (int i = 0; i < W * H; i++) ((uint32_t *)(base + O_BUF))[i] = 0x336699CC; begin(); from_buf(t, NULL, 0, 0, 0, W, H, 1, 0); barrier(); uint64_t h = handle(t, NULL, nearest()), hs[40]; for (int i = 0; i < 40; i++) hs[i] = h;
+      for (int k = 0; k < 2; k++) { P(nvnCommandBufferBindProgram)(&cmd, program(-1, -1, S_CSF), NVN_SHADER_STAGE_COMPUTE_BIT); P(nvnCommandBufferBindTexture)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, 0);
+        if (k) ((NVNT_nvnCommandBufferBindTextures)proc("nvnCommandBufferBindTexturesDeferred"))(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, 40, hs); else P(nvnCommandBufferBindTextures)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, 40, hs);
+        P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, (uintptr_t)(base + O_OUT + k * 4 * K), 64 * K); ubo(NVN_SHADER_STAGE_COMPUTE, (int[4]){0, 0, W}, 16); P(nvnCommandBufferDispatchCompute)(&cmd, 1, 1, 1); barrier(); }
+      submit(); for (int k = 0; k < 2; k++) T(near(px((size_t)k * 4 * K, 5, 5)[0], 0xCC / 255.f, 1e-3f), "%s of 40 textures: %g", k ? "BindTexturesDeferred" : "BindTextures", px((size_t)k * 4 * K, 5, 5)[0]); free(t); }
     // Swizzles, and the X formats' alpha with an explicit swizzle
     static const int SW[] = {NVN_TEXTURE_SWIZZLE_A, NVN_TEXTURE_SWIZZLE_R, NVN_TEXTURE_SWIZZLE_ZERO, NVN_TEXTURE_SWIZZLE_ONE}, ID[] = {NVN_TEXTURE_SWIZZLE_R, NVN_TEXTURE_SWIZZLE_G, NVN_TEXTURE_SWIZZLE_B, NVN_TEXTURE_SWIZZLE_A};
     for (int k = 0; k < 3; k++) { NVNtexture *t = TEX(k == 1 ? NVN_FORMAT_RGBX8 : k == 2 ? NVN_FORMAT_RGB5 : NVN_FORMAT_RGBA8, .swz = k ? ID : SW); fill(4 * K); for (int i = 0; i < W * H; i++) ((uint32_t *)(base + O_BUF))[i] = 0x336699CC; begin(); from_buf(t, NULL, 0, 0, 0, W, H, 1, 0); barrier(); fetch(S_CSF, handle(t, NULL, nearest()), 0, 0, W, 0); submit(); const float *g = px(0, 5, 5);
