@@ -457,12 +457,48 @@ static void g_indirect(void) {
     submit(); for (int k = 0; k < 4; k++) T(covered((size_t)k * 4 * K) == 128, "indirect draw kind %d: %d pixels, expected 128", k, covered((size_t)k * 4 * K)); free(t);
 }
 
+// Background pipelines on (DM_VK_PSO_ASYNC): a new pipeline whose two shader parts exist is joined at the draw, one that needs a compile leaves its draw out until it is made. One frame:
+// target t cleared, then one draw; the pixels it covered
+void nxhost_env_changed(void);
+static int join_frame(NVNtexture *t, int vs, int fs, NVNpolygonMode mode, size_t at) {
+    static uint64_t fr = 100; mtl_set_frame(++fr); begin(); states(); target(t, NULL); clearf(0, 0, 0, 0);
+    if (fs >= 0) { NVNpolygonState g; P(nvnPolygonStateSetDefaults)(&g); P(nvnPolygonStateSetCullFace)(&g, NVN_FACE_NONE); P(nvnPolygonStateSetPolygonMode)(&g, mode); P(nvnCommandBufferBindPolygonState)(&cmd, &g);
+                   quad(vs, fs, (float[8]){0.3f, 0.7f, 0.1f, 1, 0.2f, 0.4f, 0.6f, 1}, 32, 0.5f); }
+    NVNformat f = P(nvnTextureGetFormat)(t); int w = f == NVN_FORMAT_RGBA32F ? 4 : f == NVN_FORMAT_RGBA16F ? 2 : 1, n = 0;   // words a pixel
+    memset(out(at), 0, W * H * 16); read_rt(t, at); submit(); for (int i = 0; i < W * H; i++) n += out(at)[w * i] != 0; return n;
+}
+// The draw after frames that only clear t: pass_redrawn leaves draws out only in a target of the last two frames
+static int join_first(NVNtexture *t, int vs, int fs, NVNpolygonMode mode, size_t at) { for (int i = 0; i < 3; i++) join_frame(t, 0, -1, 0, at); return join_frame(t, vs, fs, mode, at); }
+static int join_until(NVNtexture *t, int vs, int fs, size_t at) { int n = 0; for (int i = 0; i < 500 && !(n = join_frame(t, vs, fs, NVN_POLYGON_MODE_FILL, at)); i++) usleep(10000); return n; }
+// The software driver keeps shaders in its cache by their code alone, so there a whole pipeline is a hit once its parts are made; on a phone's driver it is not. Answered as such here
+static PFN_vkCreateGraphicsPipelines g_create;
+static VKAPI_ATTR VkResult VKAPI_CALL whole_misses(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
+    if ((ci->flags & (VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT | VK_PIPELINE_CREATE_LIBRARY_BIT_KHR)) == VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT) { *p = VK_NULL_HANDLE; return VK_PIPELINE_COMPILE_REQUIRED; }
+    return g_create(d, pc, n, ci, a, p);
+}
+static void g_joins(void) {
+    if (!V.gpl) { printf("LIMIT joins: no pipeline libraries on this driver\n"); g_limits++; return; }
+    g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = whole_misses;
+    NVNtexture *a = rt32(), *b = TEX(NVN_FORMAT_RGBA16F), *d = TEX(NVN_FORMAT_RGBA8); size_t at = 64 * K;
+    int n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == 0, "joins: a draw whose shaders were never compiled covers %d pixels at once, expected 0 (left out)", n);
+    n = join_until(a, S_VS, S_FSF, at); T(n == W * H, "joins: %d pixels once the background thread made it, expected %d", n, W * H);
+    setenv("DM_VK_PSO_JOIN", "0", 1); nxhost_env_changed();
+    n = join_first(b, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == 0, "joins: DM_VK_PSO_JOIN=0 and a new target format: %d pixels at once, expected 0", n);
+    unsetenv("DM_VK_PSO_JOIN"); nxhost_env_changed();
+    n = join_first(d, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "joins: a new target format, both shader parts made: %d pixels at once, expected %d", n, W * H);
+    n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_LINE, at); T(n > 0, "joins: outlines, the shader in the driver's cache under another part: %d pixels at once", n);
+    n = join_first(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n == 0, "joins: a new pixel shader covers %d pixels at once, expected 0 (left out)", n);
+    n = join_until(a, S_VS, S_FS2, at); T(n == W * H, "joins: %d pixels once its part was made, expected %d", n, W * H);
+    vk.vkCreateGraphicsPipelines = g_create;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "joins")) setenv("DM_VK_PSO_ASYNC", "2", 1);   // (read once: the group runs alone)
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"unknown", g_unknown}};
-    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
+        {"copies", g_copies}, {"clears", g_clears}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"unknown", g_unknown}, {"joins", g_joins}};
+    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
 }
