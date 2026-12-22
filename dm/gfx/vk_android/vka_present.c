@@ -1185,12 +1185,17 @@ uint64_t vka_present_reserve(void) {
     pthread_mutex_unlock(&g_pmu);
     return tk;
 }
+static void present_fill(uint64_t tk, vka_img *window, const tex_t *t, double period_s, const int crop[4]);
 void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int crop[4]) {
     vka_layer_poll();   // (a layer the packer made while the game runs: vka_shader.c)
     vka_perf_frame(period_s);
     // Pin the exact source before replay can prepare another submission. A move
     // publishes its new handle while recording, before the copy reaches the queue.
-    vka_img *window = vka_tex_acquire(t->serial);
+    present_fill(tk, vka_tex_acquire(t->serial), t, period_s, crop);
+}
+// An image of the host's own that no NVN texture names (vka_guestvk.c's swapchain)
+void vka_present_image(uint64_t tk, vka_img *im, double period_s, const int crop[4]) { tex_t t = {.d = im->d, .serial = im->serial}; vka_perf_frame(period_s); present_fill(tk, vka_tex_ref(im), &t, period_s, crop); }
+static void present_fill(uint64_t tk, vka_img *window, const tex_t *t, double period_s, const int crop[4]) {
     pthread_mutex_lock(&g_pmu);
     if (!g_thread_up || tk <= g_pq_fill) { pthread_mutex_unlock(&g_pmu); vka_tex_drop(window); return; }
     pq_item *it = &g_pq[(tk - 1) % PQ];

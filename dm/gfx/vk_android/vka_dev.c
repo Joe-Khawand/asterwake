@@ -115,6 +115,7 @@ static void fp_wrap_compiles(void) {
 }
 // Keep the device recipe (including all pointed-to data) for the hold's compiler.
 static VkDeviceCreateInfo g_dci;
+const VkDeviceCreateInfo *vka_device_info(void) { return &g_dci; }
 VkResult vka_hold_device(VkDevice *dev) { return vk.vkCreateDevice(V.pd, &g_dci, NULL, dev); }
 static int init_once(void) {
     void *lib = vka_driver_open();   // DM_VK_DRIVER: a custom driver through libadrenotools (vka_driver.c); NULL = the system's
@@ -417,7 +418,10 @@ static int init_once(void) {
             V.cs_storage_robust, x_pr, x_pr && fpr.pipelineRobustness, x_rob && frob.robustBufferAccess2, uab_ok);
         if (x_pr) fpr.pipelineRobustness = V.cs_storage_robust;
     }
-    f2.features.robustBufferAccess = VK_FALSE; f13.robustImageAccess = VK_FALSE;
+    if (vka_guest_vulkan) f12.descriptorBindingUniformBufferUpdateAfterBind = f12.descriptorBindingStorageBufferUpdateAfterBind = f12.descriptorBindingUniformTexelBufferUpdateAfterBind =
+        f12.descriptorBindingStorageTexelBufferUpdateAfterBind = VK_FALSE;   // (not together with robustBufferAccess on every device; the host's own sets use neither)
+    else f2.features.robustBufferAccess = VK_FALSE;
+    f13.robustImageAccess = VK_FALSE;
     f12.bufferDeviceAddressCaptureReplay = VK_FALSE; f12.bufferDeviceAddressMultiDevice = VK_FALSE;
     frob.robustBufferAccess2 = VK_FALSE; frob.robustImageAccess2 = VK_FALSE;   // only nullDescriptor: unbound slots read a null descriptor
     ffault.deviceFaultVendorBinary = VK_FALSE; g_fault_on = x_fault && ffault.deviceFault;   // (the vendor's binary dump: not read)
