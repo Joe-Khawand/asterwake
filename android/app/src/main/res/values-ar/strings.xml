@@ -1240,6 +1240,7 @@
     <string name="prepare_progress_minutes">%1$s د</string>
     <string name="prepare_progress_hours">%1$s س %2$s د</string>
     <string name="prepare_progress_time_left">يتبقى نحو %1$s</string>
+    <string name="prepare_progress_so_far">مضى %1$s</string>
     <string name="prepare_rewrite_load">تحميل الشفرة</string>
     <string name="prepare_rewrite_registers">ضبط استخدام السجلات</string>
     <string name="prepare_rewrite_scan">فحص التعليمات</string>

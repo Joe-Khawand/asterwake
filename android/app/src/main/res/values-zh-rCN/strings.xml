@@ -1200,6 +1200,7 @@
     <string name="prepare_progress_minutes">%1$s 分钟</string>
     <string name="prepare_progress_hours">%1$s 小时 %2$s 分钟</string>
     <string name="prepare_progress_time_left">大约还剩 %1$s</string>
+    <string name="prepare_progress_so_far">已用 %1$s</string>
     <string name="prepare_rewrite_load">正在加载代码</string>
     <string name="prepare_rewrite_registers">正在调整寄存器用法</string>
     <string name="prepare_rewrite_scan">正在扫描指令</string>

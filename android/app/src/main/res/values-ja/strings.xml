@@ -1234,6 +1234,7 @@
     <string name="prepare_progress_minutes">%1$s分</string>
     <string name="prepare_progress_hours">%1$s時間%2$s分</string>
     <string name="prepare_progress_time_left">残り約%1$s</string>
+    <string name="prepare_progress_so_far">%1$s経過</string>
     <string name="prepare_rewrite_load">コードを読み込み中</string>
     <string name="prepare_rewrite_registers">レジスタの使用状況を調整中</string>
     <string name="prepare_rewrite_scan">命令をスキャン中</string>

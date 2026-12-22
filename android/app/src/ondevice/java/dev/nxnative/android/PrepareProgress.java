@@ -11,7 +11,7 @@ final class PrepareProgress {
     private static final Pattern ARCHIVE = Pattern.compile("(\\d+) (\\d+) (.+)");
     private static final Pattern MODULE = Pattern.compile("rewriting ([^/\\\\]+) \\((\\d+) of (\\d+)\\)");
     private static final Pattern COPY = Pattern.compile("copying the shader library into the pack: ([\\d,]+) of ([\\d,]+) MB");
-    static final long STALL_MS = 15_000;
+    static final long STALL_MS = 15_000, MAX_GAP_MS = 60_000;
 
     static final class Line {
         final long done, total;
@@ -118,13 +118,13 @@ final class PrepareProgress {
     }
 
     static String timeText(long elapsed, long eta) {
-        String time = elapsed < 60 ? Words.s("prepare_progress_seconds", "%1$s s", number(elapsed)) : minutes(elapsed / 60);
+        String time = Words.s("prepare_progress_so_far", "%1$s so far", elapsed < 60 ? Words.s("prepare_progress_seconds", "%1$s s", number(elapsed)) : minutes(elapsed / 60));
         String left = etaText(eta);
         return left.isEmpty() ? time : time + " · " + left;
     }
 
-    static long freshEta(long now, long moved, long eta) {
-        return moved <= 0 || now < moved || now - moved >= STALL_MS ? -1 : eta;
+    static long freshEta(long now, long moved, long eta, long stall) {
+        return moved <= 0 || now < moved || now - moved >= stall ? -1 : eta;
     }
 
     static final class Rate {
@@ -132,11 +132,20 @@ final class PrepareProgress {
         private long total, done, started, windowAt, windowDone;
         long moved;
         private double rate;
+        private long gap;   // the usual time between two reports that moved, in ms
         private int steady;
+
+        /** Without progress for this long the estimate no longer holds. A phone that reports every ten seconds or more is slow, not stalled */
+        long stall() { return Math.max(STALL_MS, 3 * gap); }
 
         long update(long now, long n, long max, String part) {
             if (max <= 0 || n >= max) { total = 0; return -1; }
-            if (total != max || !kind.equals(part) || n < done || now - moved >= STALL_MS) {
+            boolean same = total == max && kind.equals(part) && n >= done;
+            boolean stalled = now - moved >= stall();
+            // Learnt from a stall too, or a phone that always takes longer would restart for ever
+            if (!same) gap = 0;
+            else if (n > done) gap = gap == 0 ? Math.min(MAX_GAP_MS, now - moved) : (4 * gap + Math.min(MAX_GAP_MS, now - moved)) / 5;
+            if (!same || stalled) {
                 kind = part;
                 total = max;
                 done = windowDone = n;
@@ -147,7 +156,7 @@ final class PrepareProgress {
             }
             if (n > done) moved = now;
             done = n;
-            if (now - windowAt >= 5_000 && n > windowDone) {
+            if (now - windowAt >= Math.max(5_000, 3 * gap - 15_000) && n > windowDone) {   // several reports a sample: one alone says little when they are uneven
                 double sample = (double) (n - windowDone) / (now - windowAt);
                 boolean similar = rate > 0 && sample >= rate / 2 && sample <= rate * 2;
                 steady = similar ? steady + 1 : 0;

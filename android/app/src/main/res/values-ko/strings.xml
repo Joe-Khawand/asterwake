@@ -1200,6 +1200,7 @@
     <string name="prepare_progress_minutes">%1$s분</string>
     <string name="prepare_progress_hours">%1$s시간 %2$s분</string>
     <string name="prepare_progress_time_left">약 %1$s 남음</string>
+    <string name="prepare_progress_so_far">%1$s 경과</string>
     <string name="prepare_rewrite_load">코드 불러오는 중</string>
     <string name="prepare_rewrite_registers">레지스터 사용 조정 중</string>
     <string name="prepare_rewrite_scan">명령 검사 중</string>

@@ -1224,6 +1224,7 @@
     <string name="prepare_progress_minutes">%1$s min</string>
     <string name="prepare_progress_hours">%1$s godz. %2$s min</string>
     <string name="prepare_progress_time_left">pozostało około %1$s</string>
+    <string name="prepare_progress_so_far">dotychczas %1$s</string>
     <string name="prepare_rewrite_load">Wczytywanie kodu</string>
     <string name="prepare_rewrite_registers">Dostosowywanie użycia rejestrów</string>
     <string name="prepare_rewrite_scan">Sprawdzanie instrukcji</string>

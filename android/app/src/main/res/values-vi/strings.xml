@@ -1234,6 +1234,7 @@
     <string name="prepare_progress_minutes">%1$s phút</string>
     <string name="prepare_progress_hours">%1$s giờ %2$s phút</string>
     <string name="prepare_progress_time_left">còn khoảng %1$s</string>
+    <string name="prepare_progress_so_far">đã qua %1$s</string>
     <string name="prepare_rewrite_load">Đang tải mã</string>
     <string name="prepare_rewrite_registers">Đang điều chỉnh cách dùng thanh ghi</string>
     <string name="prepare_rewrite_scan">Đang quét lệnh</string>

@@ -1208,6 +1208,7 @@
     <string name="prepare_progress_minutes">%1$s dk</string>
     <string name="prepare_progress_hours">%1$s sa %2$s dk</string>
     <string name="prepare_progress_time_left">yaklaşık %1$s kaldı</string>
+    <string name="prepare_progress_so_far">şu ana kadar %1$s</string>
     <string name="prepare_rewrite_load">Kod yükleniyor</string>
     <string name="prepare_rewrite_registers">Yazmaç kullanımı ayarlanıyor</string>
     <string name="prepare_rewrite_scan">Komutlar taranıyor</string>

@@ -1234,6 +1234,7 @@
     <string name="prepare_progress_minutes">%1$s mnt</string>
     <string name="prepare_progress_hours">%1$s j %2$s mnt</string>
     <string name="prepare_progress_time_left">tersisa sekitar %1$s</string>
+    <string name="prepare_progress_so_far">sudah %1$s</string>
     <string name="prepare_rewrite_load">Memuat kode</string>
     <string name="prepare_rewrite_registers">Menyesuaikan penggunaan register</string>
     <string name="prepare_rewrite_scan">Memindai instruksi</string>

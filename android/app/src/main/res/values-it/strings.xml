@@ -1216,6 +1216,7 @@
     <string name="prepare_progress_minutes">%1$s min</string>
     <string name="prepare_progress_hours">%1$s h %2$s min</string>
     <string name="prepare_progress_time_left">tempo rimanente: circa %1$s</string>
+    <string name="prepare_progress_so_far">finora %1$s</string>
     <string name="prepare_rewrite_load">Caricamento del codice</string>
     <string name="prepare_rewrite_registers">Adattamento dell’uso dei registri</string>
     <string name="prepare_rewrite_scan">Esame delle istruzioni</string>

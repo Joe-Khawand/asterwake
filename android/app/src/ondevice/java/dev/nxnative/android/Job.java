@@ -504,7 +504,7 @@ final class Job {
                     .put("progress_detail", progress.detail).put("note_current", false).put("seen", now);
             boolean timed = s.equals("split") || kind.equals("code") || kind.equals("translate") || kind.equals("keep") || kind.equals("pack-mb");
             long eta = timed ? rate.update(SystemClock.elapsedRealtime(), progress.done, progress.total, kind.endsWith("%") ? "" : kind) : -1;
-            j.put("eta", eta).put("moved", rate.moved);
+            j.put("eta", eta).put("moved", rate.moved).put("stall", rate.stall());
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -745,7 +745,7 @@ final class Job {
     private long eta(int i) {
         JSONObject j = step(STEPS[i]);
         if (!"running".equals(state()) || current() != i || i != PACK && !note(i).isEmpty()) return -1;
-        return PrepareProgress.freshEta(SystemClock.elapsedRealtime(), j.optLong("moved"), j.optLong("eta", -1));
+        return PrepareProgress.freshEta(SystemClock.elapsedRealtime(), j.optLong("moved"), j.optLong("eta", -1), j.optLong("stall", PrepareProgress.STALL_MS));
     }
 
     /** "about 12 min left", "about 1 h 05 min left", "under a minute left"; "" while unknown */

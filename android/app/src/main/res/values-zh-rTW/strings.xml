@@ -1198,6 +1198,7 @@
     <string name="prepare_progress_minutes">%1$s 分鐘</string>
     <string name="prepare_progress_hours">%1$s 小時 %2$s 分鐘</string>
     <string name="prepare_progress_time_left">大約還剩 %1$s</string>
+    <string name="prepare_progress_so_far">已用 %1$s</string>
     <string name="prepare_rewrite_load">正在載入程式碼</string>
     <string name="prepare_rewrite_registers">正在調整暫存器用法</string>
     <string name="prepare_rewrite_scan">正在掃描指令</string>
