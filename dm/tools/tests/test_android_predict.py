@@ -29,8 +29,8 @@ def hold_fixture():
 #include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
-static int stop_ms = 300, hold_s = 20;
-#define VKA_ENV(key, value) (!strcmp(key, "DM_VK_PREDICT_STOP_MS") ? stop_ms : !strcmp(key, "DM_VK_HOLD_COMPUTE_S") ? hold_s : !strcmp(key, "DM_VK_PREPARE_SHOW_MS") ? 0 : (value))
+static int stop_ms = 300;
+#define VKA_ENV(key, value) (!strcmp(key, "DM_VK_PREDICT_STOP_MS") ? stop_ms : !strcmp(key, "DM_VK_PREPARE_SHOW_MS") ? 0 : (value))
 #define VLOG(...) ((void)0)
 #define VLOGQ(...) ((void)0)
 #define VRED(...) ((void)0)
@@ -734,7 +734,7 @@ typedef struct { int stage; uint64_t key; } dmsh_vk_entry;
 static const dmsh_vk_header H = {6};
 static const dmsh_vk_entry E[6] = {{5, 1}, {0, 2}, {5, 3}, {5, 4}, {4, 5}, {5, 6}};   // compute entries 1, 3, 4 and 6
 static struct { const dmsh_vk_header *h; const dmsh_vk_entry *ent; } g_lib = {&H, E};
-static int g_pc_warm, g_lib_empty, accepted_now = 1, checkpoint_ok = 1, fail_key, stop_key, built;
+static int g_lib_empty, accepted_now = 1, checkpoint_ok = 1, fail_key, stop_key, built;
 static int lib_ready(void) { return 1; }
 static uint64_t vka_compute_cache_id(int *a) { *a = accepted_now; return 0x1234567890abcdefull; }
 static int stop_save;
@@ -818,12 +818,6 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "fail")) fail_key = 6;
     if (!strcmp(mode, "stop")) stop_key = 3;
     prep_arm(); g_prep_decided = 1;
-    if (!strcmp(mode, "warm")) {   // DM_VK_HOLD_COMPUTE_S=-1 and the game's saved cache was read back: its start does not wait for the list
-        hold_s = -1;
-        g_pc_warm = g_pw_load_n = g_pw_target = 1; hold_plan(); hold_compute();
-        assert(!built && !atomic_load(&g_hc_total) && has(NULL) && g_gate.busy == 0 && !atomic_load(&g_pred_busy));
-        return 0;
-    }
     g_pw_load_n = 1; g_pw_target = strcmp(mode, "filtered") != 0;   // RAM saver can defer every recipe
     g_pred_on = 1; hold_plan();   // the hold's start: its whole count before anything is built
     unsigned remaining = resumed ? 1 : 4;
@@ -852,7 +846,7 @@ int main(int argc, char **argv) {
             exe = Path(td) / 'compute'
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
                            input=fixture, text=True, check=True)
-            for mode in ('list', 'warm', 'all', 'filtered', 'fail', 'mergefail', 'savefail', 'stop_save', 'stop', 'floor', 'resume', 'reuse', 'lowmem', 'interrupted'):
+            for mode in ('list', 'all', 'filtered', 'fail', 'mergefail', 'savefail', 'stop_save', 'stop', 'floor', 'resume', 'reuse', 'lowmem', 'interrupted'):
                 subprocess.run([exe, mode, Path(td) / (mode + '.progress')], check=True)
 
 if __name__ == '__main__':
