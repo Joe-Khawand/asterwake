@@ -15,7 +15,8 @@ def source():
     rd = next(line for line in s.splitlines() if 'DY_SET1(rd,' in line)
     cull = s.index('    int culled = ')
     source = s[cull:s.index('    uint64_t ind = ', cull)]
-    return TYPES + source + '\n' + s[start:stop] + rd + '\n' + TEST
+    clip = s[s.index('static int draw_scissor('):s.index('// DM_VK_MESH_SKIP=')]
+    return TYPES.replace('static void issue(', clip + 'static void issue(') + source + '\n' + s[start:stop] + rd + '\n' + TEST
 
 
 @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
@@ -43,6 +44,7 @@ static struct { VkRect2D area; int half, grid_slots; } R;
 static struct { struct { int buffer; } info; } lighting;
 static int g_rtl_pass, mesh, memu_e, capture, expand;
 static shader *sh[8];
+static struct { int multi_vp; } vp1, *last_vp = &vp1;
 static VkRect2D drawn;
 static int submitted, discard;
 enum { NVN_FACE_FRONT_AND_BACK=3, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST=2 };
