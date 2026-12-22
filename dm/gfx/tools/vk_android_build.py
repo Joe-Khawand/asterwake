@@ -36,7 +36,7 @@
 #   and a key the package does not hold stops the build before any translation (locate)
 # Output: dmsh_vk.lib (the library), index.json (the same reflection as JSON, for tools), inputs.tsv (game and profile inputs, as the Apple libraries' stamp),
 #   _vk_build.json (each key's status), and a summary on stdout: counts, failure reasons, what the device must support
-import ast, collections, concurrent.futures as cf, ctypes, hashlib, heapq, json, mmap, os, re, shutil, stat, struct, subprocess, sys, tempfile, threading, time
+import ast, collections, concurrent.futures as cf, ctypes, gc, hashlib, heapq, json, mmap, os, re, shutil, stat, struct, subprocess, sys, tempfile, threading, time
 START = time.monotonic()
 HERE = os.path.dirname(os.path.abspath(__file__)); GFX = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -1282,12 +1282,14 @@ if WORKER:
                     for key, (name, k, off, ln) in where.items(): loc[key] = (name, k); at[(name, k)] = (off, ln)
                     if ps_in: PS_INPUTS.update((p, set(v)) for p, v in ps_in.items())
                     run_batch(batch, count=False)
+                    gc.collect()   # WORKER_RUN switched the collector off: a cycle in one shader's objects must not outlive its batch (8.8 GB with Mario Kart World's vertex shaders)
                     results.put(worker_message('stopped' if stopped() else 'ok', n))
                 except Stop: results.put(worker_message('stopped', n))
                 except BaseException as e:   # the parent raises it (as a thread's exception ended the build before)
                     import traceback
                     results.put(worker_message('err', n, f'{type(e).__name__}: {e}\n' + ''.join(traceback.format_exception(e))[-1500:]))
         ts = [threading.Thread(target=loop) for _ in range(max(1, WORKER['threads']))]
+        gc.freeze()   # the tools' own objects: a collection looks only at what the batches left
         results.put(worker_message('ready', WORKER['id']))
         for t in ts: t.start()
         for t in ts: t.join()
@@ -1474,7 +1476,7 @@ WORKER_SETUP = '''if 1:
 '''
 WORKER_RUN = '''if 1:
     import gc, json, runpy, traceback
-    gc.disable()   # a shader's words are lists by the ten thousand and hold no cycles; the interpreter goes with the run
+    gc.disable()   # a shader's words are lists by the ten thousand: collected once a batch (serve), not by their number
     try:
         runpy.run_path(script, run_name='__main__', init_globals={'VK_BUILD_WORKER': dict(json.loads(cfg), gate=gate, jobs=jobs, results=results, stop=stop)})
         results.put(json.dumps(['fail', -1, 'the worker ended without serving']))

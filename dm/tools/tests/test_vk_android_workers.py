@@ -26,7 +26,7 @@ except ImportError:
 # The fixture build: the parent and each worker run this file (Pool runs it by its path as the real tool runs itself). It defines what vk_android_build.py's worker
 # section uses (loc, packs, PS_INPUTS, PAIRS, STAGE_OF, run_batch, stopped, progress, ...) and takes that section from the tool's source
 FIXTURE = textwrap.dedent('''
-    import ast, collections, heapq, json, os, signal, sys, threading, time
+    import ast, collections, gc, heapq, json, os, signal, sys, threading, time, weakref
     import concurrent.futures as cf
     E = os.environ
     TOOL, dm_dir, RES, w = E['FIX_TOOL'], E['FIX_PKG'], E['FIX_RES'], E['FIX_W']
@@ -49,8 +49,13 @@ FIXTURE = textwrap.dedent('''
 
     def progress(stage, add=0): print(f'progress {add} {stage}', flush=True)
 
+    class Module: pass   # as a shader's objects that hold themselves
+    LEFT = []
+
     def run_batch(batch, count=True):
+        with open(os.path.join(RES, 'left'), 'a') as f: f.write(f'{sum(r() is not None for r in LEFT)}\\n')
         for key in batch:
+            if WORKER: m = Module(); m.me = m; LEFT.append(weakref.ref(m)); del m
             if key == 'boom': raise RuntimeError('the translator failed here')
             data = _rec(*loc[key])
             with XLATE_GATE:   # each holder leaves a file: their count is the calls at once
@@ -158,7 +163,7 @@ class Workers(unittest.TestCase):
         return out
 
     def results(self):
-        return {p.name: p.read_text() for p in (self.tmp / 'res').iterdir() if p.is_file() and p.name not in ('gate_max',)}
+        return {p.name: p.read_text() for p in (self.tmp / 'res').iterdir() if p.is_file() and p.name not in ('gate_max', 'left')}
 
     def test_results_as_one_thread_writes_them(self):
         m, pairs, ps, vs = self.package(14, 9)
@@ -168,6 +173,7 @@ class Workers(unittest.TestCase):
         self.assertEqual(self.results(), self.expected(ps, vs, 14, 9))
         self.assertEqual(sum(int(l.split()[1]) for l in r.stdout.splitlines() if l.startswith('progress')), 23)   # each batch counted once
         self.assertLessEqual(max(int(x) for x in (self.tmp / 'res' / 'gate_max').read_text().split()), 2)
+        self.assertEqual(set((self.tmp / 'res' / 'left').read_text().split()), {'0'})   # one thread each: what held itself in a batch is gone before the next (the workers run without the collector)
 
     def test_gate_holds_across_interpreters(self):
         m, pairs, ps, vs = self.package(24, 0)

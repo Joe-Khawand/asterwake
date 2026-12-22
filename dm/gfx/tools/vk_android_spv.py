@@ -630,6 +630,7 @@ def integer_only_inputs(m):
                     else: ok = False
             else: ok = False
         if ok and vals and all(int_bits(v, set()) for v in vals): out[str(loc)] = 'uint'
+    int_bits = None   # the function holds itself: without this the whole module stays until a collection, and the build's workers run none during a batch
     return out
 
 
