@@ -119,6 +119,7 @@ DM_GLSLC_CAPTURE	developer	Diagnostics			text			both
 DM_GL_CAPTURE	developer	Diagnostics			text			both							
 DM_GL_DRAWLOG	developer	Diagnostics			text			both							
 DM_GL_FBLOG	developer	Diagnostics			text			both							
+DM_GL_LIB	internal	Diagnostics			text			both						set by the launcher	
 DM_GL_LOG	developer	Diagnostics			text			both							
 DM_GL_MISSES	developer	Diagnostics			text			both							
 DM_GL_STUBS	developer	Diagnostics			text			both							

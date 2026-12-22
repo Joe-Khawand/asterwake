@@ -104,7 +104,7 @@ static const char *parse(struct generic_profile *p, char *data, const char *titl
             break;
         case GRAPHICS:
             // The split can discover NVN while the surveyed renderer is still unknown.
-            if (strcmp(value, "nvn") && strcmp(value, "vulkan") && !(getenv("DM_OODLE_SERVE") && !strcmp(value, "unknown")))
+            if (strcmp(value, "nvn") && strcmp(value, "vulkan") && strcmp(value, "gl") && !(getenv("DM_OODLE_SERVE") && !strcmp(value, "unknown")))
                 return "this generated profile requires another graphics interface";
             break;
         case OPMODE:

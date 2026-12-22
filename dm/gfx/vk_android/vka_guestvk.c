@@ -24,6 +24,7 @@
 #define DRV(f) ({ static PFN_##f p_; if (!p_) p_ = RAW(f); p_; })
 
 void dm_vi_layer_crop(int c[4]);   // hle_vi.c
+int vka_guest_gl;   // the game draws with OpenGL: the device also gets what Zink uses (vka_glext.h)
 int vka_guest_vulkan;   // set before the device is made: it then keeps the driver's buffer bounds checks (vka_dev.c), which the console's GPU always has
 
 // ---------- Imports ----------
@@ -64,9 +65,22 @@ static void *guest_fn(const char *name, int must) {   // must: an address even w
     int ok = i < g_nslot && (must || vka_gvk_slot[i] != (void *)absent); pthread_mutex_unlock(&mu);
     return ok ? (void *)((straight(name) ? vka_gvk_thunks : vka_gvk_bthunks) + 12 * i) : NULL;
 }
-void *vka_guest_fn(const char *name) { return guest_fn(name, 1); }   // hle.c resolve_import: an import the host has no entry for
+void *vka_guest_gl_fn(const char *name);   // vka_guestgl.c
+void *vka_guest_fn(const char *name) { void *f = guest_fn(name, 1); return f ? f : vka_guest_gl_fn(name); }   // hle.c resolve_import: an import the host has no entry for
 GVK(vkGetInstanceProcAddr, PFN_vkVoidFunction, VkInstance i, const char *name) { (void)i; return (PFN_vkVoidFunction)guest_fn(name, 0); }
 GVK(vkGetDeviceProcAddr, PFN_vkVoidFunction, VkDevice d, const char *name) { (void)d; return (PFN_vkVoidFunction)guest_fn(name, 0); }
+
+// Mesa's Zink, for a game that draws with OpenGL (vka_guestgl.c). It runs on host stacks and is no NVIDIA driver's client: the driver's own functions, and of this file's only setup, queue, window and barriers
+void vka_guest_gl_on(void) { vka_guest_gl = 1; }
+static VkResult no_label(void) { return VK_SUCCESS; }   // names for a debugger, which Zink gives whether or not there is one
+static PFN_vkVoidFunction for_mesa(const char *n) {
+    if (strstr(n, "DebugUtils")) return (PFN_vkVoidFunction)no_label;
+    int games = strstr(n, "ShaderModule") || strstr(n, "RenderPass") || strstr(n, "ImageView") || strstr(n, "Framebuffer") || strstr(n, "Descriptor") || !strcmp(n, "vkBeginCommandBuffer") || (!strstr(n, "Barrier") && (strstr(n, "Pipeline") || !strncmp(n, "vkCmd", 5)));
+    void *f = games ? NULL : own(n); return (PFN_vkVoidFunction)(f ? f : V.dev ? driver(n) : NULL);
+}
+PFN_vkVoidFunction vka_guest_gl_gipa(VkInstance i, const char *name); PFN_vkVoidFunction vka_guest_gl_gdpa(VkDevice d, const char *name);
+PFN_vkVoidFunction vka_guest_gl_gipa(VkInstance i, const char *name) { (void)i; return !strcmp(name, "vkGetDeviceProcAddr") ? (PFN_vkVoidFunction)vka_guest_gl_gdpa : !strcmp(name, "vkGetInstanceProcAddr") ? (PFN_vkVoidFunction)vka_guest_gl_gipa : for_mesa(name); }
+PFN_vkVoidFunction vka_guest_gl_gdpa(VkDevice d, const char *name) { (void)d; return !strcmp(name, "vkGetDeviceProcAddr") ? (PFN_vkVoidFunction)vka_guest_gl_gdpa : for_mesa(name); }
 
 // ---------- Instance and device ----------
 static const char *const INST_EXT[] = {"VK_KHR_surface", "VK_NN_vi_surface", "VK_KHR_get_physical_device_properties2", "VK_KHR_device_group_creation",
@@ -87,8 +101,9 @@ static const char *const MORE_EXT[] = {"VK_KHR_push_descriptor", "VK_EXT_custom_
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 const VkDeviceCreateInfo *vka_device_info(void);   // vka_dev.c
 static int dev_exts(const char **o) {
-    int n = 0; const VkDeviceCreateInfo *ci = vka_device_info(); for (size_t i = 0; i < COUNT(CORE_EXT); i++) o[n++] = CORE_EXT[i];
-    for (size_t i = 0; i < COUNT(MORE_EXT); i++) for (uint32_t k = 0; k < ci->enabledExtensionCount; k++) if (!strcmp(ci->ppEnabledExtensionNames[k], MORE_EXT[i])) o[n++] = MORE_EXT[i];
+    int n = 0; const VkDeviceCreateInfo *ci = vka_device_info(); if (vka_guest_gl) for (uint32_t k = 0; k < ci->enabledExtensionCount; k++) o[n++] = ci->ppEnabledExtensionNames[k];
+    for (size_t i = 0; i < COUNT(CORE_EXT); i++) o[n++] = CORE_EXT[i];
+    if (!vka_guest_gl) for (size_t i = 0; i < COUNT(MORE_EXT); i++) for (uint32_t k = 0; k < ci->enabledExtensionCount; k++) if (!strcmp(ci->ppEnabledExtensionNames[k], MORE_EXT[i])) o[n++] = MORE_EXT[i];
     return n;
 }
 static VkResult list_exts(const char *const *names, uint32_t k, uint32_t *n, VkExtensionProperties *p) {
@@ -124,7 +139,8 @@ GVKB(vkCreateInstance, VkResult, const VkInstanceCreateInfo *ci, const VkAllocat
 GVK(vkDestroyInstance, void, VkInstance i, const VkAllocationCallbacks *a) { (void)i; (void)a; }
 GVK(vkEnumeratePhysicalDevices, VkResult, VkInstance i, uint32_t *n, VkPhysicalDevice *p) { (void)i; if (p) { if (!*n) return VK_INCOMPLETE; *p = V.pd; } *n = 1; return VK_SUCCESS; }
 static void props(VkPhysicalDeviceProperties *p) {   // the console's only GPU: a game's other vendors' paths never ran there
-    p->apiVersion = g_api; p->vendorID = 0x10de; p->deviceType = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU; snprintf(p->deviceName, sizeof p->deviceName, "NVIDIA Tegra X1 (nvgpu)");
+    p->apiVersion = g_api; if (vka_guest_gl) return;   // (Zink picks its workarounds by the real driver)
+    p->vendorID = 0x10de; p->deviceType = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU; snprintf(p->deviceName, sizeof p->deviceName, "NVIDIA Tegra X1 (nvgpu)");
 }
 GVK(vkGetPhysicalDeviceProperties, void, VkPhysicalDevice pd, VkPhysicalDeviceProperties *p) { DRV(vkGetPhysicalDeviceProperties)(pd, p); props(p); }
 GVK(vkGetPhysicalDeviceProperties2, void, VkPhysicalDevice pd, VkPhysicalDeviceProperties2 *p) { DRV(vkGetPhysicalDeviceProperties2)(pd, p); props(&p->properties); }
@@ -147,7 +163,7 @@ GVK(vkGetPhysicalDeviceQueueFamilyProperties, void, VkPhysicalDevice pd, uint32_
 GVK(vkGetPhysicalDeviceQueueFamilyProperties2, void, VkPhysicalDevice pd, uint32_t *n, VkQueueFamilyProperties2 *p) { (void)pd; if (p && *n) family(&p->queueFamilyProperties); *n = !p || *n ? 1 : 0; }
 GVK(vkEnumerateDeviceExtensionProperties, VkResult, VkPhysicalDevice pd, const char *layer, uint32_t *n, VkExtensionProperties *p) {
     (void)pd; if (layer) { *n = 0; return VK_ERROR_LAYER_NOT_PRESENT; }
-    const char *e[COUNT(CORE_EXT) + COUNT(MORE_EXT)]; int k = dev_exts(e); return list_exts(e, (uint32_t)k, n, p);
+    const char *e[COUNT(CORE_EXT) + VKA_MAX_DEXT]; int k = dev_exts(e); return list_exts(e, (uint32_t)k, n, p);
 }
 // The console's GPU has every feature a game turns on; a phone's driver may not. The device is the host's, so the game goes on and the log says what may draw wrongly. Returns how many are missing
 static int features_missing(const VkPhysicalDeviceFeatures *want, const VkPhysicalDeviceFeatures *have) {
@@ -164,12 +180,12 @@ static int features_missing(const VkPhysicalDeviceFeatures *want, const VkPhysic
 }
 static void cache_start(void);
 GVKB(vkCreateDevice, VkResult, VkPhysicalDevice pd, const VkDeviceCreateInfo *ci, const VkAllocationCallbacks *a, VkDevice *out) {
-    (void)pd; (void)a; const char *e[COUNT(CORE_EXT) + COUNT(MORE_EXT)]; int k = dev_exts(e);
+    (void)pd; (void)a; const char *e[COUNT(CORE_EXT) + VKA_MAX_DEXT]; int k = dev_exts(e);
     if (ext_missing("device", ci->ppEnabledExtensionNames, ci->enabledExtensionCount, e, k)) return VK_ERROR_EXTENSION_NOT_PRESENT;
     const VkPhysicalDeviceFeatures *want = ci->pEnabledFeatures;
     for (const VkBaseInStructure *x = ci->pNext; x; x = x->pNext) if (x->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2) want = &((const VkPhysicalDeviceFeatures2 *)x)->features;
     if (want) { VkPhysicalDeviceFeatures have; DRV(vkGetPhysicalDeviceFeatures)(V.pd, &have); features_missing(want, &have); }
-    cache_start(); *out = V.dev; return VK_SUCCESS;
+    if (!vka_guest_gl) cache_start(); *out = V.dev; return VK_SUCCESS;
 }
 static void idle(void) { vka_queue_idle(); }   // (takes the queue lock itself)
 GVK(vkDestroyDevice, void, VkDevice d, const VkAllocationCallbacks *a) { (void)d; (void)a; idle(); }
@@ -194,6 +210,7 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static nvn_hmap g_rp = 
 #define KEY(h) (&(uint64_t){(uint64_t)(uintptr_t)(h)})
 static _Atomic uint64_t g_shown, g_shown_ns; static _Thread_local uint64_t t_pass;   // frames presented, when the last one was; the frame this thread last began a render pass in, plus one (vka_guestlate.h late_on)
 #include "vka_guestonce.h"
+vka_img *vka_gvk_shown;   // the window image presented last (t_guest_gl)
 // ---------- Window and swapchain ----------
 typedef struct { VkStructureType sType; const void *pNext; VkFlags flags; void *window; } vi_surface_info;   // VkViSurfaceCreateInfoNN
 typedef VkResult (VKAPI_PTR *PFN_vkCreateViSurfaceNN)(VkInstance, const vi_surface_info *, const VkAllocationCallbacks *, VkSurfaceKHR *);
@@ -243,7 +260,7 @@ static vka_img *window_image(const VkSwapchainCreateInfoKHR *ci, int nvn, VkForm
 }
 GVKB(vkDestroySwapchainKHR, void, VkDevice d, VkSwapchainKHR s, const VkAllocationCallbacks *a) {
     (void)d; (void)a; chain_t *c = (chain_t *)s; if (!c) return;
-    for (uint32_t i = 0; i < c->n; i++) { mtl_present_wait(c->ticket[i]); forget(&g_wr, H64(c->img[i])); vka_tex_drop(c->im[i]); }   // (a present still reading one holds it)
+    for (uint32_t i = 0; i < c->n; i++) { mtl_present_wait(c->ticket[i]); forget(&g_wr, H64(c->img[i])); if (vka_gvk_shown == c->im[i]) vka_gvk_shown = NULL; vka_tex_drop(c->im[i]); }   // (a present still reading one holds it)
     free(c);
 }
 GVKB(vkCreateSwapchainKHR, VkResult, VkDevice d, const VkSwapchainCreateInfoKHR *ci, const VkAllocationCallbacks *a, VkSwapchainKHR *out) {
@@ -264,10 +281,11 @@ GVK(vkGetSwapchainImagesKHR, VkResult, VkDevice d, VkSwapchainKHR s, uint32_t *n
     uint32_t k = *n < c->n ? *n : c->n; memcpy(out, c->img, k * sizeof *out); *n = k; return k < c->n ? VK_INCOMPLETE : VK_SUCCESS;
 }
 static uint64_t now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
+_Atomic int vka_gvk_interval = 1;   // frames per swap (eglSwapInterval)
 GVKB(vkAcquireNextImageKHR, VkResult, VkDevice d, VkSwapchainKHR s, uint64_t timeout, VkSemaphore sem, VkFence f, uint32_t *idx) {
     (void)d; (void)timeout; chain_t *c = (chain_t *)s; uint32_t i = atomic_fetch_add(&c->next, 1) % c->n;
     // Paced by a clock of its own, one frame period after the acquire before (hle_nvn.c does the same without a display link)
-    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static uint64_t next; uint64_t period = 1000000000ull / (uint64_t)mtl_fps_target(), t = now(), at;
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static uint64_t next; uint64_t period = 1000000000ull * (uint64_t)atomic_load(&vka_gvk_interval) / (uint64_t)mtl_fps_target(), t = now(), at;
     pthread_mutex_lock(&mu); at = next > t && next - t <= period ? next : t; next = at + period; pthread_mutex_unlock(&mu);
     if (at > t) { struct timespec ts = {0, (long)(at - t)}; nanosleep(&ts, NULL); }
     mtl_present_wait(c->ticket[i]);   // its last present is on the queue: what the game submits next comes after that copy
@@ -289,7 +307,7 @@ GVKB(vkQueuePresentKHR, VkResult, VkQueue q, const VkPresentInfoKHR *pi) {
         chain_t *c = (chain_t *)pi->pSwapchains[i]; uint32_t k = pi->pImageIndices[i];
         if (!r && k < c->n) {
             const vka_img *im = c->im[k]; int fit = crop[2] > 0 && crop[3] > 0 && crop[0] >= 0 && crop[1] >= 0 && (uint32_t)(crop[0] + crop[2]) <= im->w && (uint32_t)(crop[1] + crop[3]) <= im->h;
-            c->ticket[k] = vka_present_reserve(); vka_present_image(c->ticket[k], c->im[k], 1.0 / mtl_fps_target(), fit ? crop : NULL);
+            vka_gvk_shown = c->im[k]; c->ticket[k] = vka_present_reserve(); vka_present_image(c->ticket[k], c->im[k], (double)atomic_load(&vka_gvk_interval) / mtl_fps_target(), fit ? crop : NULL);
         }
         if (pi->pResults) pi->pResults[i] = r;
     }

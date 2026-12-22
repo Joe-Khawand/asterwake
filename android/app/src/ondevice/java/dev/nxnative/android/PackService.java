@@ -994,7 +994,7 @@ public final class PackService extends Service {
                 break;
             case "shaders": {
                 if (profile.noShaders && Outputs.complete(split)) {
-                    stepLog(j, "the game draws with Vulkan and brings its own shaders: nothing to translate");
+                    stepLog(j, "the game draws with Vulkan or OpenGL and brings its own shaders: nothing to translate");
                     j.stepProgress(s, 1, 1, "");
                     return null;
                 }

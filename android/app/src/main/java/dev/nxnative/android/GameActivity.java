@@ -795,12 +795,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (readinessDone) return false;
         File files = getExternalFilesDir(null);
         if (installingThorDriver) return true;
-        if (ThorProfile.needsDriver(this, id) || ThorProfile.staleBundled(this)) {
+        if (ThorProfile.needsDriver(this, id) || ThorProfile.staleBundled(this) || MesaGl.missing(this, Profile.of(id))) {
             installingThorDriver = true;
             overlay.setText(Tx.s(R.string.thor_preparing_driver));
             overlay.setVisibility(View.VISIBLE);
             new Thread(() -> {
-                try { ThorProfile.ensureDriver(this, id); ThorProfile.ensureBundled(this); }
+                try { ThorProfile.ensureDriver(this, id); ThorProfile.ensureBundled(this); MesaGl.ensure(this, Profile.of(id)); }
                 catch (IOException err) {
                     android.util.Log.e("nxnative", "Bundled driver preparation failed", err);
                     ui.post(() -> {
@@ -1203,6 +1203,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (pair != null) env.add("DM_SPLIT_VOLUME=" + pair.first.getPath());
             env.add("DM_VK_IMPORT_PROGRESS=" + ComputeProgress.file(this, temp, id));   // the import's compute record: the boot hold makes the library's compute pipelines while it is not complete (vka_pso.c hold_compute)
             if (LayerDir.inPack(layerRoot, temp)) env.add("DM_VK_LAYER_DIR=" + layerRoot);
+            if (Profile.of(id).openGl && !BuildConfig.NX_MESA_GL.isEmpty()) env.add("DM_GL_LIB=" + MesaGl.lib(this));
             seedDump = !nxOnly && runLayer && !runLibrary ? game.getPath() : null; seedVersion = pack.version;
             env.add(0, "NX_BUILD_TAG=" + Prefs.buildTag(this) + " \u00b7 signer " + Prefs.signerId(this));   // nxlaunch.c writes it as the log's first line; the signer says which key signed the APK (Signer)
             // a game of several programs: each program index's RomFS for the indexed MountRom (hle_fs.c DM_ROMFS_PROGRAM_<i>; 0 is the game's, an Edition's "conorig")

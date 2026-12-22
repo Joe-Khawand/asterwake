@@ -58,13 +58,15 @@ cd android/app
 This produces `android/app/out/nxnative-android-local.apk` with its own app ID and data. It does not update
 the signed app. For a test with the pinned Universal v3 driver, set `NX_THOR_DRIVER` to the ZIP built with
 [build-universal.sh](android/tools/thor-turnip/universal/build-universal.sh) before running Gradle.
-Gradle verifies the driver digest. See [Mesa licensing](https://docs.mesa3d.org/license.html).
+Gradle verifies the driver digest. Games that draw with OpenGL need Mesa in the APK: set `NX_MESA_GL` (or
+`-PnxMesaGl`) to the ZIP built with [mesa-gl/build.sh](android/tools/mesa-gl/build.sh).
+See [Mesa licensing](https://docs.mesa3d.org/license.html).
 
 ### Official release inputs
 
 The 1.3.4 build uses `-PnxLive=true -PnxVersion=1.3.4 -PnxVersionCode=608 -PnxReleaseKind=major`,
 the on-device stage, LSFG and the pinned Universal v3, backup and R3 archives (`-PnxThorDriver`,
-`-PnxThorDriverOq` and `-PnxThorDriverR3`). NPU support also uses `-PnxHexagon`, `-PnxFsr4Files`,
+`-PnxThorDriverOq` and `-PnxThorDriverR3`). Builds since OpenGL games need `-PnxMesaGl` too. NPU support also uses `-PnxHexagon`, `-PnxFsr4Files`,
 `-PnxNpuSupport`, `-PnxNpuSupportUrl`, `-PnxNpuKit` and `-PnxMlfgArch=auto`. See the
 [build configuration](android/app/build.gradle) and [Android notices](android/NOTICE.md).
 

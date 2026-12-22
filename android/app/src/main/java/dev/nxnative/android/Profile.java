@@ -22,7 +22,8 @@ import java.util.Map;
 final class Profile {
     final String titleId, name, shaderInputs, builds, reqs, status;
     final int shaderTotal;
-    boolean noShaders;   // the scan found that the game draws with Vulkan itself and brings its own shaders: no library (split.tsv "none")
+    boolean noShaders;   // the scan found that the game draws with Vulkan or OpenGL and brings its own shaders: no library (split.tsv "none")
+    boolean openGl;   // it draws with OpenGL (split.tsv "api"): the start unpacks Mesa for it (MesaGl)
     int unreadable;   // the files and parts a generated profile's scan could not read and left out (split.tsv, scripts/split_android.py)
     boolean generated;
     static volatile File registry;
@@ -671,7 +672,7 @@ final class Profile {
     private static Profile provisional(String id, String name, String builds, File games) {
         String inputs = "";
         int total = 0, unreadable = 0;
-        boolean none = false;
+        boolean none = false, gl = false;
         if (games != null) {
             File stamp = new File(new File(games, id), "split.tsv");
             try {
@@ -683,6 +684,7 @@ final class Profile {
                 if (id.equalsIgnoreCase(rows.get("game")) && rows.getOrDefault("inputs", "").matches("[0-9a-f]{12}")) {
                     total = Integer.parseInt(rows.getOrDefault("count", "0"));
                     none = total == 0 && "1".equals(rows.get("none"));
+                    gl = none && "gl".equals(rows.get("api"));
                     if (total > 0 || none) inputs = rows.get("inputs");
                     unreadable = Integer.parseInt(rows.getOrDefault("unreadable", "0"));
                 }
@@ -694,6 +696,7 @@ final class Profile {
         p.generated = true;
         p.unreadable = unreadable;
         p.noShaders = none;
+        p.openGl = gl;
         String[] fps = fpsPlan(id);   // the generic host takes the repo profile's timing plan from the launcher (GameActivity: DM_FPS_PROFILE_*)
         if (fps != null) p.fpsProfileCaps = java.util.Arrays.stream(fps[1].trim().split(" +")).mapToInt(Integer::parseInt).toArray();
         p.gamesDir = games;

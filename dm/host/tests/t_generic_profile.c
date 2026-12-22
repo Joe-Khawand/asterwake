@@ -108,7 +108,10 @@ int main(void) {
     graphics = "vulkan";   // the game draws with Vulkan itself (vka_guestvk.c)
     fixture(MODS, reserve, pool, "0", "");
     assert(!read_profile());
-    graphics = "gl";
+    graphics = "gl";   // with OpenGL (vka_guestgl.c)
+    fixture(MODS, reserve, pool, "0", "");
+    assert(!read_profile());
+    graphics = "ambiguous";
     fixture(MODS, reserve, pool, "0", "");
     assert(read_profile());
     unlink(path);

@@ -102,6 +102,13 @@ final class DriverZip {
         }
     }
 
+    /** The zip as the one folder of root, named id; what an older APK installed there goes */
+    static void installOnly(File root, InputStream zin, String id, String lib) throws IOException {
+        install(root, zin, id, meta -> new String[] {id, lib});
+        File[] all = root.listFiles();
+        if (all != null) for (File d : all) if (!d.getName().equals(id)) deleteTree(d);
+    }
+
     private static File unpack(File root, File tmp, InputStream zin, String fallbackName, MetaReader meta) throws IOException {
         try (ZipInputStream z = new ZipInputStream(zin)) {
             ZipEntry e; byte[] b = new byte[1 << 16]; int files = 0; long total = 0;

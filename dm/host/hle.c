@@ -53,7 +53,7 @@ uint64_t resolve_import(module_t *m, const char *name) {
         if (g_flag.imports) { Dl_info di; dladdr(e->fn, &di); LOG("import %s -> %s", name, di.dli_sname); }
         void *hlecount_wrap(const char *, const char *, void *); return (uint64_t)hlecount_wrap("HLE", name, e->fn);   // With DM_HLECOUNT it is a counting stub (including the libc passthrough table)
     }
-    void *gvk = vka_guest_fn(name); if (gvk) return (uint64_t)gvk;   // a game that draws with Vulkan itself, on Android
+    void *gvk = vka_guest_fn(name); if (gvk) return (uint64_t)gvk;   // a game that draws with Vulkan or OpenGL itself, on Android
     // Reuse the stub if one was already allocated for the same name (its own hash: the reuse scan over every stub was quadratic in the stub count)
     void *hlecount_wrap(const char *, const char *, void *);
     static unsigned *stub_idx, stub_mask;
