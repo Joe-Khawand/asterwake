@@ -105,6 +105,18 @@ class Discovery(unittest.TestCase):
             self.assertEqual(self.discover().get('survey_revision'), 'updated')
         self.assertFalse(g.table('split.tsv').exists())
 
+    def test_shader_key_range_only_for_new_packs(self):
+        g = self.discover()
+        self.assertEqual(g.get('shader_key_skip'), '0x770+0x78')
+        with mock.patch.object(android_profile, 'generator_revision', return_value='updated'):
+            self.assertEqual(self.discover().get('shader_key_skip'), '0x770+0x78')
+        # A pack surveyed before the row: its prepared shaders have unmasked keys.
+        old = g.table('game.tsv')
+        old.write_text(''.join(r for r in old.read_text().splitlines(True) if not r.startswith('shader_key_skip\t')))
+        with mock.patch.object(android_profile, 'generator_revision', return_value='later'):
+            g = self.discover()
+        self.assertEqual((g.get('survey_revision'), g.get('shader_key_skip', '')), ('later', ''))
+
     def test_independent_title_and_renderer(self):
         first = self.discover()
         other_id = TITLE + 0x200000

@@ -6,7 +6,7 @@
 struct generic_profile {
     char title_id[17];
     uint64_t program_id, reserve, alias, stack, pool, used, sys_resource;
-    int nmodules, console;
+    int nmodules, console, key_skip;   // key_skip: shader keys leave out GLSLC's compile information (game.tsv shader_key_skip)
     char modules[DM_GENERIC_MAX_MODULES][16];
     char builds[DM_GENERIC_MAX_MODULES][33];
     char display[16];
@@ -27,3 +27,5 @@ const char *generic_profile_read(struct generic_profile *out, const char *path,
 #define DM_GAME_APP_POOL     dm_generic.pool
 #define DM_GAME_MEM_USED     dm_generic.used
 #define DM_GAME_SYS_RESOURCE dm_generic.sys_resource
+#define DM_GAME_SHADER_KEY_SKIP_OFF 0x770
+#define DM_GAME_SHADER_KEY_SKIP_LEN (dm_generic.key_skip ? 0x78 : 0)

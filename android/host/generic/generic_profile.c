@@ -69,9 +69,9 @@ static int read_build(struct generic_profile *p, char *value, const char *expect
 }
 
 static const char *parse(struct generic_profile *p, char *data, const char *title, const char *pack_modules, const char *pack_build) {
-    enum { TITLE, PROGRAM, MODULES, RESERVE, ALIAS, STACK, POOL, SYS_RESOURCE, USED, OPMODE, BUILD, PROVISIONAL, GRAPHICS };
+    enum { TITLE, PROGRAM, MODULES, RESERVE, ALIAS, STACK, POOL, SYS_RESOURCE, USED, OPMODE, BUILD, PROVISIONAL, GRAPHICS, KEY_SKIP };
     const char *const keys[] = {"title_id", "program_id", "modules", "mem_reserve", "mem_alias",
-                                "mem_stack", "app_pool", "sys_resource", "mem_used", "op_mode", "build", "provisional", "graphics"};
+                                "mem_stack", "app_pool", "sys_resource", "mem_used", "op_mode", "build", "provisional", "graphics", "shader_key_skip"};
     uint64_t *const sizes[] = {&p->reserve, &p->alias, &p->stack, &p->pool, &p->sys_resource, &p->used};
     unsigned seen = 0;
     char *build = NULL;
@@ -110,6 +110,11 @@ static const char *parse(struct generic_profile *p, char *data, const char *titl
         case OPMODE:
             if (strcmp(value, "console") && strcmp(value, "handheld")) return "invalid operation mode in game.tsv";
             p->console = !strcmp(value, "console");
+            break;
+        case KEY_SKIP:
+            // The split wrote its shader keys with this range as zeros. Another range would miss every shader.
+            if (strcmp(value, "0x770+0x78")) return "invalid shader key range in game.tsv";
+            p->key_skip = 1;
             break;
         default:
             if (!read_size(value, sizes[k - RESERVE])) return "invalid memory size in game.tsv";

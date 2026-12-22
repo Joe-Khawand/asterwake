@@ -54,6 +54,9 @@ def identity(app, version, ids, npdm_header):
     return h.hexdigest()
 
 
+SHADER_KEY_SKIP = '0x770+0x78'   # generic_profile.c accepts this range only
+
+
 @functools.cache
 def generator_revision():
     """Include the facts reader, the rules, and the host hook set installed with this APK."""
@@ -130,12 +133,15 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create,
         keys['sys_resource'] = (hex(sysres), 'generic host default for split input without NPDM')
         keys['mem_alias'] = (hex(alias), 'generic 39-bit address space for split input')
     api = renderer(facts, nro_imports)
+    # GLSLC's compile information does not change what the GPU runs, but engines share one control section among shaders that differ only there
+    # (docs/reference/shaders.md). A pack surveyed before this keeps its keys, so its prepared shaders stay valid.
+    key_skip = [f'shader_key_skip\t{SHADER_KEY_SKIP}'] if not path.exists() or game.Game(path).get('shader_key_skip', '') else []
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root, prefix='.survey-') as temp:
         staged = Path(temp) / path.name
         staged.mkdir()
         pg.write_provisional(staged, app, dict(F=facts, survey='Android', name=name, version=f'v{version}', display=display), keys,
-                             ['provisional\t1', *(['split_index\t' + header.hex()] if split_index is not None else []), f'survey_key\t{key}', f'survey_revision\t{version_key}', f'graphics\t{api}', f'graphics_imports\t{api}', *[f'source_build\t{m}={i}' for m, i in ids.items()]])
+                             ['provisional\t1', *key_skip, *(['split_index\t' + header.hex()] if split_index is not None else []), f'survey_key\t{key}', f'survey_revision\t{version_key}', f'graphics\t{api}', f'graphics_imports\t{api}', *[f'source_build\t{m}={i}' for m, i in ids.items()]])
         verified(staged)
         # A concurrent prepare of this build can win the rename. Only a complete directory is ever visible.
         try: staged.rename(path)
