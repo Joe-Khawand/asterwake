@@ -779,12 +779,13 @@ int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out
 VkPipeline vka_gfx_pipeline(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k);
 extern _Thread_local int vka_pso_wait;   // after vka_gfx_pipeline / vka_cs_pipeline_frame returned NULL: 1 when the pipeline is still being made in the background (the draw waits, no failure), 0 when it was refused
 int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay);
+int vka_prepare_mesh_pipeline(uint64_t key, int form);   // a task or mesh shader's compute form (vka_memu_tag) into the driver's cache: 1 made, 0 not. Any thread
 VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay);
 VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay);   // a dispatch's: VK_NULL_HANDLE while the asynchronous threads make it (DM_VK_CS_ASYNC), the dispatch then skipped
 VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask);   // with vka_shader_img_module's module; VK_NULL_HANDLE = none (then the base one)
 uint64_t vka_compute_cache_id(int *accepted);
 unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped);   // remaining library keys after the verified prefix
-int vka_compute_pass_done(unsigned done, unsigned total, unsigned skipped);   // caller checkpoints first, then publishes the prefix including prior skips
+int vka_compute_pass_done(unsigned done, unsigned skipped);   // caller checkpoints first, then publishes the prefix including prior skips
 void vka_compute_report_log(void);
 int vka_pso_prep_slots(int limit);
 int vka_pso_prep_heavy(uint64_t k);

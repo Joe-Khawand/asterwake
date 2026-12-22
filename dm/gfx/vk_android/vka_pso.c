@@ -2737,7 +2737,7 @@ static void hc_publish(int final) {
     for (unsigned i = 0; i < done; i++) skipped += g_hc_result[i] == HC_SKIPPED;
     unsigned total = g_hc_resume + g_hc_n;
     if (durable && done > g_hc_saved &&
-        vka_compute_pass_done(g_hc_resume + done, total, skipped)) g_hc_saved = done;
+        vka_compute_pass_done(g_hc_resume + done, skipped)) g_hc_saved = done;
     g_hc_base = g_hc_next;
     g_hc_parts++;
     if (final) {
@@ -3803,6 +3803,15 @@ int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay) {
     if (!temporary.p) return -1;
     vk.vkDestroyPipeline(V.dev, temporary.p, NULL);
     return 1;
+}
+int vka_prepare_mesh_pipeline(uint64_t key, int form) {   // (private shaders, as pred_mesh_build's: nothing of a library's thousands stays in memory)
+    struct vka_lyh *held; vka_shader *parent = vka_memu_parent_open(key, &held);
+    if (!parent) return 0;
+    vka_shader *cs = vka_memu_trial_cs(parent, form), *sh[VKA_NSTAGE] = {[5] = cs}; vka_layout lay;
+    int made = cs && layout_slow(sh, 1, &lay, 0) && vka_prepare_compute_pipeline(cs, &lay) > 0;
+    if (cs) vka_memu_free_cs(cs);
+    vka_memu_parent_close(parent, held);
+    return made;
 }
 // Turnip keeps shader private memory at the device's high-water mark, even on a cache
 // hit. Compile on a disposable device. Only serialized cache data crosses devices.

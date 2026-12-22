@@ -29,14 +29,18 @@ class ComputeLayout(unittest.TestCase):
 #define VKA_NSTAGE 6
 typedef struct { uint64_t key; } vka_shader;
 typedef int vka_layout;
-static dmsh_vk_header header = {.entry_count = 107};
-static dmsh_vk_entry entries[107];
+static dmsh_vk_header header = {.entry_count = 108};
+static dmsh_vk_entry entries[108];
+static struct { int memu, clip_ctl; } V;
+// The mesh shader's two forms are 107 and 108, the task shader's one 109
+static const uint64_t MESH = 0x1000;
+static uint64_t vka_memu_tag(int form) { return MESH ^ (107 + form); }
 static struct { dmsh_vk_header *h; dmsh_vk_entry *ent; } g_lib = {&header, entries};
 static int g_lib_empty;
 static vka_shader shaders[107];
 static pthread_t caller;
 static int samples, stop, fail, saved, write_error;
-static _Atomic int active, seen[107], started;
+static _Atomic int active, seen[110], started;
 static void vka_fp_host(const char *who) {}
 static int vka_init(void) { return 1; }
 static int lib_ready(void) { return 1; }
@@ -78,10 +82,15 @@ static int vka_prepare_compute_pipeline(vka_shader *s, int *layout) {
     atomic_fetch_sub(&active, 1);
     return fail == k ? -1 : 1;
 }
+static int vka_prepare_mesh_pipeline(uint64_t key, int form) {
+    int k = key ^ vka_memu_tag(form);
+    assert(k >= 107 && k <= 109 && seen[106] && !atomic_exchange(&seen[k], 1));   // (after the compute shaders)
+    return k != 108;   // one that has no such form
+}
 static int vka_pso_checkpoint(void) {
     assert(!active);
     saved = 0;
-    for (int k = 1; k <= 106 && (seen[k] || k == 22); k++) saved++;
+    for (int k = 1; k <= 109 && (seen[k] || k == 22); k++) saved++;
     return !write_error;
 }
 static int vka_cache_replace(const char *path, const char *data, size_t n) {
@@ -102,6 +111,12 @@ int main(int argc, char **argv) {
         entries[k].stage = DMSH_VK_STAGE_CS;
     }
     entries[12].flags = DMSH_VK_F_HMMA;
+    entries[0] = (dmsh_vk_entry){.key = MESH, .stage = DMSH_VK_STAGE_MS, .flags = DMSH_VK_F_GL_DEPTH};
+    entries[107] = (dmsh_vk_entry){.key = 109 ^ vka_memu_tag(0), .stage = DMSH_VK_STAGE_TS, .flags = DMSH_VK_F_GL_DEPTH};
+    unsigned compute;
+    assert(pass_items(NULL, &compute) == 106 && compute == 106);   // mesh shaders of the driver: no compute forms
+    V.memu = V.clip_ctl = 1; assert(pass_items(NULL, &compute) == 108 && compute == 106);   // GL's depth range by the viewport
+    V.clip_ctl = 0; assert(pass_items(NULL, &compute) == 109 && compute == 106);
     unsigned skipped = 0;
     stop = 1;
     assert(nxhost_vk_prepare_compute(limit, NULL) == 1 && saved == 7);
@@ -109,10 +124,16 @@ int main(int argc, char **argv) {
     fail = atoi(argv[2]);
     write_error = atoi(argv[3]);
     int rc = nxhost_vk_prepare_compute(limit, NULL);
-    unsigned cursor = compute_cursor_read(argv[1], 42, 106, &skipped);
+    unsigned cursor = compute_cursor_read(argv[1], 42, 109, 106, &skipped);
     if (write_error) assert(rc == -3 && cursor == 7 && saved == 100);
     else if (fail) assert(rc == -2 && cursor == 100);
-    else assert(rc == 0 && cursor == 106 && skipped == 1);
+    else {
+        assert(rc == 0 && cursor == 109 && skipped == 2);
+        compute_cursor_save(argv[1], 42, 106, 106, 1);   // a record of before the mesh shaders' forms counted: only they are left
+        assert(compute_cursor_read(argv[1], 42, 109, 106, &skipped) == 106 && skipped == 1);
+        for (int k = 107; k <= 109; k++) seen[k] = 0;
+        assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && seen[107] && seen[108] && seen[109]);
+    }
 }
 '''
         with tempfile.TemporaryDirectory() as temp:
