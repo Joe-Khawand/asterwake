@@ -1077,7 +1077,8 @@ def input_builtin(m, builtin, ty):
     if v is not None and member is None: return v
     p = m.add_type(OP_TYPE_POINTER, SC_INPUT, ty); v = m.new_id()
     m._insert_decl([4 << 16 | OP_VARIABLE, p, v, SC_INPUT])
-    m.ins.insert(next(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_DECORATE), [4 << 16 | OP_DECORATE, v, DEC_BUILTIN, builtin])
+    at = next(k for k, x in enumerate(m.ins) if x[0] & 0xffff in (OP_DECORATE, OP_MEMBER_DECORATE) or OP_TYPE_VOID <= x[0] & 0xffff <= OP_TYPE_POINTER)
+    m.ins.insert(at, [4 << 16 | OP_DECORATE, v, DEC_BUILTIN, builtin])
     k = next(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_ENTRY_POINT)
     m.ins[k] = m.ins[k] + [v]; m.ins[k][0] = len(m.ins[k]) << 16 | OP_ENTRY_POINT
     m.index()
@@ -1152,6 +1153,9 @@ def shuffle_lds(m, shared_max):
     arr = m.add_type(OP_TYPE_ARRAY, u32, m.add_const(u32, 2 * words))
     p_arr = m.add_type(OP_TYPE_POINTER, SC_WORKGROUP, arr); p_u = m.add_type(OP_TYPE_POINTER, SC_WORKGROUP, u32)
     xs = m.new_id(); m._insert_decl([4 << 16 | OP_VARIABLE, p_arr, xs, SC_WORKGROUP])
+    if m.header[1] >= 0x10400:   # include the new Workgroup variable in the entry point
+        m.entry.append(xs)
+        m.entry[0] = len(m.entry) << 16 | OP_ENTRY_POINT
     row_off = [None, m.add_const(u32, words)]; C = {v: m.add_const(u32, v) for v in (SCOPE_SUBGROUP, SEM_ACQ_REL_WORKGROUP)}
     sgid, sgsz, sgl = (input_builtin(m, b, u32) for b in (BUILTIN_SUBGROUP_ID, BUILTIN_SUBGROUP_SIZE, BUILTIN_SUBGROUP_LOCAL_INVOCATION_ID))
     if CAP_GROUP_NON_UNIFORM not in m.caps:
@@ -1180,6 +1184,11 @@ def shuffle_lds(m, shared_max):
         rows, dirty, last = [None, None], [False, False], None
     def em(op, ty, *ops):
         r = m.new_id(); out.append([(3 + len(ops)) << 16 | op, ty, r, *ops]); return r
+    def subgroup_word(var):
+        # Reused subgroup inputs can be signed. Load their declared type before unsigned index arithmetic.
+        ty = m.pointee(m.vars[var][0])[1]
+        word = em(OP_LOAD, ty, var)
+        return word if ty == u32 else em(OP_BITCAST, u32, word)
     for x in m.ins:
         op = x[0] & 0xffff
         if op in (OP_LABEL, OP_FUNCTION_END) or (op == OP_FUNCTION_CALL and x[3] in exch): close()
@@ -1187,14 +1196,14 @@ def shuffle_lds(m, shared_max):
         if op != OP_GROUP_NON_UNIFORM_SHUFFLE or id(x) not in want: out.append(x); continue
         key = V(x[4])   # (a value number: the same in two shuffles of this block only when every lane's value is the same)
         row = next((r for r in (0, 1) if rows[r] == key), None)
-        sg = em(OP_IMUL, u32, em(OP_LOAD, u32, sgid), em(OP_LOAD, u32, sgsz))
+        sg = em(OP_IMUL, u32, subgroup_word(sgid), subgroup_word(sgsz))
         if row is None:   # store into a row nothing has read since the last barrier
             clean = [r for r in (0, 1) if not dirty[r]]
             if not clean: trail.append(last); clean = [0, 1]
             row = next((r for r in clean if rows[r] is None), clean[0])
             base = sg if row == 0 else em(OP_IADD, u32, sg, row_off[1])
             v = x[4] if x[1] == u32 else em(OP_BITCAST, u32, x[4])
-            out.append([3 << 16 | OP_STORE, em(OP_ACCESS_CHAIN, p_u, xs, em(OP_IADD, u32, base, em(OP_LOAD, u32, sgl))), v])
+            out.append([3 << 16 | OP_STORE, em(OP_ACCESS_CHAIN, p_u, xs, em(OP_IADD, u32, base, subgroup_word(sgl))), v])
             out.append(list(barrier))
             rows[row] = key; dirty = [False, False]   # the barrier orders every earlier read
         else: base = sg if row == 0 else em(OP_IADD, u32, sg, row_off[1])

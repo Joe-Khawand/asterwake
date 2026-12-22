@@ -632,6 +632,23 @@ def set_domain_modes(m, rec):
     m.index()
 
 
+def load_mismatch(error):
+    return 'OpLoad Result Type' in error and 'does not match Pointer' in error
+
+
+def validation_failure(err, variant, sp):
+    """Only after validation has already failed. The raw translator module can have unrelated pending rewrites."""
+    info = {'vk_module': variant}
+    if load_mismatch(err):
+        info['raw_validation'] = '?'
+        try:
+            with open(sp, 'rb') as f: raw = VALIDATE(f.read())
+            info['raw_validation'] = 'pass' if raw is None else 'load mismatch' if load_mismatch(raw) else 'other failure'
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass   # never replace the original error with a diagnostic failure
+    return 'spirv-val failed', err, info
+
+
 def finish(key, w, job, c1):
     stage = job['stage']; sp = os.path.join(w, key + '.spv')
     res = json.load(open(os.path.join(w, key + '.res.json')))
@@ -686,7 +703,7 @@ def finish(key, w, job, c1):
         if spv.shuffle_lds(x, VK['SHARED_MAX']): mods.append((VK['MOD_SHUFFLE_LDS'], x.data()))
     for variant, data in mods:
         err = validate(data, w, f'{key}_{variant}')
-        if err: return 'spirv-val failed', err, None
+        if err: return validation_failure(err, variant, sp)
     fa = facts_of(key, stage, m, job, res)
     if hmma: fa['flags'] |= VK['F_HMMA']; fa['hmma_fns'] = [spv.HMMA_NAME]   # (lowered: the helper function is gone)
     if gl: fa['flags'] |= VK['F_GL_DEPTH']
@@ -885,19 +902,61 @@ def result_file(path):
     return (h if (h.get('vk'), h.get('inputs'), h.get('raw'), h.get('val'), h.get('key')) == (VKV, INPUTS, RAW, VAL_ID, os.path.basename(path)[:-2]) else None), False
 
 
+def report_failures(failed):
+    """Local diagnostics for this strict build only. Never part of a library."""
+    stages = dict(zip('cs ps vs gs hs ds ms ts'.split(), 'compute pixel vertex geometry hull domain mesh task'.split()))
+    mismatches = collections.Counter()
+    name = os.path.join(out, 'last-failed-' + INPUTS + '.jsonl')
+    tmp = name + '.tmp'
+    try:
+        with open(tmp, 'w', encoding='utf-8') as f:
+            for key, status, error, _ in failed:
+                h = result_head(result_path(key))
+                if not h or h.get('err') != error or h.get('st') != status or h.get('stage') != STAGE_OF[key]: h = {}
+                arch = h.get('failure_arch', '?')
+                trans, val = {'translation failed': ('fail', '?'), 'spirv-val failed': ('pass', 'fail')}.get(status, ('?', '?'))
+                msg = next((s.strip() for s in (error or '').splitlines() if s.strip()), '?')
+                msg = re.sub(r'(?<!\w)/[^\s]+', '<path>', msg)[:240]
+                row = dict(title=GAME.id, key=key, build=VKV, inputs=INPUTS, architecture=arch,
+                           stage=stages.get(STAGE_OF[key], '?'), status=status, translation=trans,
+                           validation=val, target='vulkan1.3' if val == 'fail' else '?', diagnostic=msg)
+                if status == 'spirv-val failed':
+                    info = h.get('validation_failure')
+                    if isinstance(info, dict):
+                        if type(info.get('vk_module')) is int: row['vk_module'] = info['vk_module']
+                        if info.get('raw_validation') in ('pass', 'load mismatch', 'other failure', '?'):
+                            row['raw_validation'] = info['raw_validation']
+                    if load_mismatch(msg):
+                        row['diagnostic'] = 'OpLoad type mismatch'
+                        mismatches[row['stage'], str(row.get('vk_module', '?')), row.get('raw_validation', '?')] += 1
+                elif status == 'translation failed' and 'mesh program without a mesh layout' in msg:
+                    row['diagnostic'] = 'missing mesh layout'
+                f.write(json.dumps(row) + '\n')
+        os.replace(tmp, name)
+        for (stage, module, raw), count in sorted(mismatches.items()):
+            print(f'OpLoad type mismatch: {stage}, Vulkan module {module}, raw validation {raw}: {count}', flush=True)
+    except OSError as e:
+        print(f'Shader failure report unavailable (errno {e.errno})', flush=True)
+
+
 def result_head(path):
     """The JSON head of a whole result file of this build, else None (result_file)"""
     return result_file(path)[0]
 
 
-def write_result(key, st, err, r, ps_in, sync=True):
+def write_result(key, st, err, r, ps_in, sync=True, arch=None):
     """One shader's result, as fin() gives it, to <RES>/<key>.r: written to a temporary name, flushed to storage, then renamed, so a killed build or a phone that stops
     leaves a whole file or none (without the fsync a rename on the phone's shared storage can outlive the data: a file cut short under its full name, #82). A result reused
     from an older library (delta) has 'reused': that library's version in its head and its reflection. sync False: neither flushed nor renamed; → the temporary file's
     path, which the caller makes whole on storage and renames (sync_results: the delta's kept shaders, one storage flush for all of them)"""
-    refl, modules = r if r else (None, [])
+    # fin returns details instead of a library payload for a validation failure.
+    failure = r if st == 'spirv-val failed' else None
+    refl, modules = r if st == 'ok' and r else (None, [])
     h = {'vk': VKV, 'inputs': INPUTS, 'raw': RAW, 'val': VAL_ID, 'key': key, 'stage': STAGE_OF[key], 'st': st, 'err': err, 'ps_inputs': sorted(ps_in) if ps_in is not None else None,
          'refl': refl, 'modules': [[variant, size, len(stored), codec] for variant, size, stored, codec, _ in modules]}
+    if failure: h['validation_failure'] = failure
+    if st != 'ok' and arch:
+        h['failure_arch'] = arch
     if refl and refl.get('reused'): h['reused'] = refl['reused']
     j = json.dumps(h, separators=(',', ':')).encode()
     tmp = result_path(key) + f'.{os.getpid()}.tmp'
@@ -1020,19 +1079,74 @@ def fin(key, bd, job, c1, xerr):
 def stopped(): return False   # (a worker's says whether the parent wants it to stop: serve)
 
 
+def fold_push_offsets(code, c1, layout):
+    """NVN2 compute: an address loaded from a push block plus a MOV from the shader's own constants.
+    GlobalToStorage can pick c1 as the base instead of c24 on Vulkan. By SPIR-V time the high word is gone,
+    and both the slot and the aligned base it subtracts are wrong. Fold the immutable offset in the translator
+    input only. Keep the original record, key, c1 segment and instruction positions."""
+    if len(layout) < 8 or len(code) % 16: return code
+    first, second = layout[4], layout[7]
+    if not (0 <= first <= abi.PUSH_SIZE and 0 <= second <= abi.PUSH_SIZE): return code
+    if max(first, second) < 8: return code
+    block1 = 0x10 + ((first + 15) & ~15)
+    out = None
+    for at in range(32, len(code), 16):
+        # InstEmitAmpereMem.AGlobalAddress: uniform LDG / STG, UR.64 + a single Ra, no descriptor.
+        op, hi = struct.unpack_from('<QQ', code, at)
+        if op & 0xffff not in (0x7981, 0x7986) or hi & 0x0c001100 != 0x08000100: continue
+        ur = (op >> 32 if op & 0xfff == 0x981 else hi) & 63
+        ra = (op >> 24) & 255
+        if ur >= 62 or ur & 1 or ra == 255: continue
+        # The address producers can straddle a store's payload MOV from c0. Skip only that
+        # independent write, never a write to Ra, a predicated instruction or a control transfer.
+        u, mov = at - 32, at - 16
+        data = (op >> 32) & 255
+        if at >= 48 and op & 0xffff == 0x7986 and data != ra:
+            for pos in (mov, u):
+                word, ctrl = struct.unpack_from('<QQ', code, pos)
+                if word & 0xffffff == 0x7a02 | (data << 16) and not (word >> 54 & 31 or ctrl & (1 << 27)):
+                    if pos == mov: mov = u
+                    u -= 16
+                    break
+        if code[u:u+2] == b'\x02\x7a': u, mov = mov, u
+        load, lh = struct.unpack_from('<QQ', code, u)
+        src, sh = struct.unpack_from('<QQ', code, mov)
+        if load & 0x3fffff != 0x7ab9 | (ur << 16) or lh & 0x08000e00 != 0xa00 or (load >> 54) & 31: continue
+        addr = (load >> 38) & 0xffff
+        if addr & 7 or not (0x10 <= addr <= 0x10 + first - 8 or block1 <= addr <= block1 + second - 8): continue
+        if src & 0xffffff != 0x7a02 | (ra << 16) or sh & (1 << 27) or (src >> 54) & 31 != 1: continue
+        off = (src >> 38) & 0xffff
+        # Only 8-byte-aligned words are candidates for the buffer base. Leave raw pool accesses alone.
+        if off & 7 or off + 4 > len(c1): continue
+        # MOV Ra, c[1][off] -> MOV Ra, imm32. Preserve the scheduling word.
+        if out is None: out = bytearray(code)
+        struct.pack_into('<H', out, mov, 0x7802)
+        out[mov+4:mov+8] = c1[off:off+4]
+    return code if out is None else out
+
+
 def run_batch(batch, count=True):
     """Translate a batch of shaders in one translator call, finish each (fin) and write its result file (count: they are in the progress's total)"""
     bd = tempfile.mkdtemp(prefix='b_', dir=w); jobs, c1s = {}, {}
     for key in batch:
         name, k = loc[key]
-        jobs[key], c1s[key] = NS['job_for'](key, name, _rec(name, k), bd)
-        jobs[key].update(ANSWERS)
-        if STAGE_OF[key] == 'ms': jobs[key]['gl_depth_spec'] = VK['SPEC_GL_DEPTH']
+        record = _rec(name, k)
+        job, c1 = NS['job_for'](key, name, record, bd)
+        if job.get('nvn2_cs') and c1 and b'\xb9\x7a' in record and b'\x02\x7a' in record:
+            # Use job_for's instruction range. Only an actual fold rewrites the temporary translator input.
+            ci = record.find(struct.pack('<I', dmsh_ampere.CTL_MAGIC))
+            code = record[0x38:min(ci, 0x38 + dmsh_ampere.inst_len(record[ci:]))]
+            folded = fold_push_offsets(code, c1, job['nvn2_cs'])
+            if folded is not code:
+                with open(job['code'], 'wb') as f: f.write(folded)
+        job.update(ANSWERS)
+        if STAGE_OF[key] == 'ms': job['gl_depth_spec'] = VK['SPEC_GL_DEPTH']
+        jobs[key], c1s[key] = job, c1
     r = translate([jobs[k] for k in batch], bd, batch[0])
     xerr = {}
     for ln in r.stderr.splitlines():
         mm = re.match(r'\[RED\] (\w+): (.*)', ln)
-        if mm: xerr[mm.group(1)] = mm.group(2)[:160]
+        if mm: xerr.setdefault(mm.group(1), mm.group(2)[:160])
     if r.returncode not in (0, 1):   # the translator itself failed (killed, crashed): nothing of this batch is a result
         shutil.rmtree(bd, ignore_errors=True)
         raise RuntimeError(f'translator exit code {r.returncode} on {len(batch)} shaders from {batch[0]}: ' + (r.stderr.strip().splitlines() or [''])[-1][:200])
@@ -1040,7 +1154,8 @@ def run_batch(batch, count=True):
         if stopped(): break   # a worker told to stop (Pool.close): the shaders left have no result, a rerun translates them
         res = fin(key, bd, jobs[key], c1s[key], xerr)
         if res[1] == 'translation failed' and key not in xerr: continue   # neither a module nor the translator's reason: not a result (a rerun translates it again)
-        write_result(key, *res[1:], PS_INPUTS.get(key) if STAGE_OF[key] != 'vs' else None)
+        write_result(key, *res[1:], PS_INPUTS.get(key) if STAGE_OF[key] != 'vs' else None,
+                     arch={None: 'Maxwell', 'sm86': 'Ampere'}.get(jobs[key].get('arch'), '?') if res[1] != 'ok' else None)
     shutil.rmtree(bd, ignore_errors=True)
     if count: progress('translate', len(batch))
 
@@ -1582,6 +1697,7 @@ if _bad and os.environ.get('DMSH_VK_REQUIRE_ALL') == '1':   # the phone's job: a
                 examples.append(f"{key}: {' '.join(error.split())[:180]}")
                 if len(examples) == 2: break
         print(f'[RED] {lvl}: {n} shaders, e.g. ' + ', '.join(examples), flush=True)
+    if _bad: report_failures(_bad)
     if _bad: sys.exit(f'[RED] {len(_bad)} of {len(results)} shaders did not build: no library written (DMSH_VK_REQUIRE_ALL)')
 if not want:
     for n in os.listdir(out):

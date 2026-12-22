@@ -153,6 +153,10 @@ class Pending(unittest.TestCase):
             self.assertEqual(self.java('pending', d, 'aaaaaaaaaaaa'), '2 1111111111111111,3333333333333333')
             self.assertEqual(self.java('pending', d, 'bbbbbbbbbbbb'), '1 2222222222222222')
             self.assertEqual(self.java('built', d, 'aaaaaaaaaaaa'), '1'); self.assertEqual(self.java('built', d, 'bbbbbbbbbbbb'), '2')
+            with (d / 'lib/v-aaaaaaaaaaaa/built.tsv').open('a') as f:
+                f.write('1111111111111111\tok\taaaaaaaaaaaa\t{"local":[64,1,1],"shared":0}\n')
+            self.assertEqual(self.java('pending', d, 'aaaaaaaaaaaa'), '1 3333333333333333')
+            self.assertEqual(self.java('built', d, 'aaaaaaaaaaaa'), '2')
         finally: shutil.rmtree(d, ignore_errors=True)
 
     def test_layer_folder_in_pack(self):

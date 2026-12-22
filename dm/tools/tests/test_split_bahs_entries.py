@@ -6,6 +6,7 @@ its agl and terrain files, none ever loaded. The terrain file's lowest one also 
 import struct
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -48,6 +49,55 @@ class ControlWordsAreNoEntry(unittest.TestCase):
         off, z, csz, rel = struct.unpack_from('<IIIi', d, 0x1a0)
         c = 0x1a0 + rel
         self.assertTrue(ss.nvn2_ctl(d[c:c + csz]) and not z and off % 0x100 == 0 and ss.check('f', 'vs', d[c:c + csz], d[REGION + off:REGION + off + CODE]) is None)
+
+
+def nv_archive():
+    """One mesh and one compute record. Words late in the mesh record also point to the compute control but start at the mesh code."""
+    d = bytearray(REGION + 2 * CODE)
+    d[:4] = b'BAHS'
+    struct.pack_into('<II', d, 0x18, 2 * CODE, REGION)
+    struct.pack_into('<II', d, 0x28, 0x308, 2)
+    for rec, kind, stage, off in ((0x30, 5, 7, 0), (0x1b0, 3, 5, CODE)):
+        struct.pack_into('<II', d, rec, 0x180, kind)
+        struct.pack_into('<IIIi', d, rec + 0x10, off, 0, 0xe0, 0x20)
+        d[rec + 0x30:rec + 0x110] = nvn2_ctl(stage)
+    struct.pack_into('<IIIi', d, 0x184, 0, 0, 0x150, 0x1e0 - 0x184)
+    struct.pack_into('<II', d, 0x330, 40, 2)
+    struct.pack_into('<4I', d, 0x338, 16, 0, 32, 0)
+    struct.pack_into('<4I', d, 0x348, 16, 0, 8, 1)
+    struct.pack_into('<I', d, REGION, 0x000c0481)
+    return d
+
+
+class BinaryRecords(unittest.TestCase):
+    def scan(self, d, generic=True):
+        with patch.object(ss, 'GENERIC', generic), patch.dict(ss.BAHS_VAR):
+            return [(w, st) for w, st, _, _ in ss.bahs_shaders(d, 'drive')]
+
+    def test_generated_scan_keeps_only_record_entries(self):
+        self.assertEqual(self.scan(nv_archive()), [('drive#BAHS@0x40', 'ms'), ('drive#BAHS@0x1c0', 'cs')])
+
+    def test_curated_map_stays_reproducible(self):
+        self.assertEqual(self.scan(nv_archive(), False), [('drive#BAHS@0x40', 'ms'), ('drive#BAHS@0x184', 'cs'), ('drive#BAHS@0x1c0', 'cs')])
+
+    def test_incomplete_tables_keep_the_scan(self):
+        for field, value in ((0x28, 0x304), (0x330, 36), (0x344, 1), (0x1c4, 1)):
+            with self.subTest(field=field):
+                d = nv_archive()
+                struct.pack_into('<I', d, field, value)   # binary size, program size, first binary or unreadable second entry
+                self.assertIn(('drive#BAHS@0x184', 'cs'), self.scan(d))
+
+    def test_no_filter_outside_binary_array(self):
+        d = nv_archive()
+        d[0x184:0x194] = bytes(16)
+        struct.pack_into('<IIIi', d, 0x360, 0, 0, 0x150, 0x1e0 - 0x360)
+        self.assertIn(('drive#BAHS@0x360', 'cs'), self.scan(d))
+
+    def test_switch_one_variation(self):
+        with patch.object(ss, 'GENERIC', True), patch.dict(ss.BAHS_VAR):
+            found = ss.bahs_shaders(fz.bahs(), 'pair')
+            self.assertEqual([st for _, st, _, _ in found], ['vs', 'ps'])
+            self.assertEqual(ss.var_pairs(found), {(ss.skey(*fz.VS), ss.skey(*fz.PS), 'bahs')})
 
 
 if __name__ == '__main__':

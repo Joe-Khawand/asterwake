@@ -393,6 +393,51 @@ class Rewrites(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             return subprocess.run(['spirv-dis', str(p)], capture_output=True, text=True).stdout if shutil.which('spirv-dis') else ''
 
+    def test_shuffle_subgroup_input_types(self):
+        source = """OpCapability Shader
+OpCapability GroupNonUniform
+OpCapability GroupNonUniformShuffle
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main" %lane %size %group
+OpExecutionMode %main LocalSize 32 1 1
+OpDecorate %lane BuiltIn SubgroupLocalInvocationId
+OpDecorate %size BuiltIn SubgroupSize
+OpDecorate %group BuiltIn SubgroupId
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%uint = OpTypeInt 32 0
+%int = OpTypeInt 32 1
+%pi = OpTypePointer Input %int
+%pu = OpTypePointer Input %uint
+%lane = OpVariable %pi Input
+%size = OpVariable %pi Input
+%group = OpVariable %pi Input
+%scope = OpConstant %uint 3
+%zero = OpConstant %uint 0
+%main = OpFunction %void None %fn
+%label = OpLabel
+%v = OpGroupNonUniformShuffle %uint %scope %zero %zero
+OpReturn
+OpFunctionEnd
+"""
+        for version in (0x10300, 0x10400):
+            for kind in ('signed', 'unsigned', 'absent'):
+                with self.subTest(version=version, kind=kind):
+                    text = source
+                    if kind == 'unsigned': text = text.replace('%pi Input', '%pu Input')
+                    if kind == 'absent':
+                        text = '\n'.join(line for line in source.replace(' %lane %size %group', '').splitlines()
+                                         if not line.startswith(('OpDecorate', '%lane ', '%size ', '%group ')))
+                    m = self.module(text)
+                    m.header[1] = version
+                    self.valid(m)
+                    before = m.data()
+                    self.assertEqual(spv.shuffle_lds(m, 1023), 0)
+                    self.assertEqual(m.data(), before)
+                    self.assertEqual(spv.shuffle_lds(m, 1024), 1024)
+                    self.valid(m)
+                    self.assertFalse(any(x[0] & 0xffff == spv.OP_GROUP_NON_UNIFORM_SHUFFLE for x in m.ins))
+
     def test_pushed_table_reads_rebased_handle(self):
         m = self.module(DYNAMIC_UBO.replace('cb4_0', 'cb24_0').replace('cb196612_', 'cb196632_'))
         self.assertEqual(spv.pool_ubo_textures(m, abi.PUSH_BANK), 2)

@@ -2,8 +2,10 @@
 on storage that lost the end of a renamed file (#82), is not a result: the start's check (result_file) has it translated again, and read_result raises ResultCut for one
 cut later, which the build translates again instead of stopping. The functions are taken from the script (it cannot be imported) with stand-in globals."""
 import ast
+import collections
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -15,7 +17,7 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/gfx/tools'
-NAMES = ('ResultCut', 'Stored', 'stored_bytes', 'StoredRefl', 'refl_of', 'result_path', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
+NAMES = ('report_failures', 'load_mismatch', 'ResultCut', 'Stored', 'stored_bytes', 'StoredRefl', 'refl_of', 'result_path', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
 
 
 def vk_functions(res):
@@ -85,6 +87,30 @@ class Results(unittest.TestCase):
         self.ns['write_result']('00000000000000ff', 'translation failed', 'no spv', None, None)
         h, cut = self.ns['result_file'](str(self.res / '00000000000000ff.r'))
         self.assertEqual((h['st'], cut), ('translation failed', False))
+
+    def test_failed_module_diagnostics(self):
+        key = '00000000000000fa'
+        self.ns['STAGE_OF'][key] = 'cs'
+        self.ns.update(out=self.res, GAME=mock.Mock(id='fixture'), re=re, collections=collections)
+        err = 'OpLoad Result Type differs and does not match Pointer'
+        status = 'spirv-val failed'
+        self.ns['write_result'](key, status, err, {'vk_module': 4, 'raw_validation': 'pass'}, None, arch='Ampere')
+        report = self.res / 'last-failed-in0.jsonl'
+
+        def row(message):
+            with mock.patch('builtins.print'):
+                self.ns['report_failures']([(key, status, message, None)])
+            return json.loads(report.read_text())
+
+        failure = row(err)
+        self.assertEqual((failure['stage'], failure['architecture'], failure['vk_module'], failure['raw_validation']),
+                         ('compute', 'Ampere', 4, 'pass'))
+        self.assertEqual((failure['translation'], failure['validation']), ('pass', 'fail'))
+        self.assertNotIn('variant', failure)
+        self.assertNotIn('vk_module', row('unrelated failure'))
+        (self.res / (key + '.r')).write_bytes(b'cut')
+        self.assertNotIn('raw_validation', row(err))
+        self.assertEqual(row(err)['architecture'], '?')
 
     def test_not_a_result(self):
         (self.res / '0000000000000011.r').write_bytes(b'not a result')

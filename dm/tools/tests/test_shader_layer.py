@@ -27,6 +27,7 @@ with patch.dict(os.environ, DM_GAME=GAME):
 
 def nvn2(stage_byte, seed):
     ctl = bytearray(0xd8); ctl[:4] = bytes.fromhex('34127698'); ctl[4:8] = b'\xc9\0\0\0'; ctl[0x56] = stage_byte; ctl[0x60] = seed
+    if stage_byte == 5: struct.pack_into('<4I', ctl, 0x58, 8, 4, 2, 17)
     code = bytes([seed]) * 64
     struct.pack_into('<I', ctl, 0x44, len(code))
     return bytes(ctl), code
@@ -47,6 +48,24 @@ class Layer(unittest.TestCase):
         (self.req / f'{name or key}.ctl').write_bytes(ctl); (self.req / f'{name or key}.code').write_bytes(code)
         return key
 
+    def test_layer_package_order_and_replacement(self):
+        reqs = {}
+        for stage, seed in [('vs', 3), ('ps', 2), ('vs', 1)]:
+            ctl, code = nvn2(1 if stage == 'vs' else 4, seed)
+            reqs[L.S.skey(ctl, code)] = (ctl, code, stage)
+        for entries in (reqs, dict(reversed(reqs.items())), dict(list(reqs.items())[:1])):
+            pkg, profiles = L.make_inputs(self.game, entries, [], self.d / 'work')
+            rows = (profiles / GAME / 'shader_map.tsv').read_text().splitlines()[1:]
+            expected = []
+            for st in ('ps', 'vs'):
+                keys = sorted(k for k in entries if entries[k][2] == st)
+                path = pkg / f'{st}_req.bin'
+                self.assertEqual(path.exists(), bool(keys))
+                if keys:
+                    self.assertEqual(path.read_bytes(), b''.join(L.S.package_record(*entries[k][:2]) for k in keys))
+                    expected.extend([path.name, str(i), L.LONG[st], k] for i, k in enumerate(keys))
+            self.assertEqual([row.split('\t')[:4] for row in rows], expected)
+
     def test_requests_package_profile(self):
         a = self.put(5, 1); self.put(5, 2, name='0123456789abcdef')   # the second is not its bytes' hash
         reqs, bad, pairs = L.read_requests(self.req, self.game)
@@ -64,6 +83,74 @@ class Layer(unittest.TestCase):
         self.assertTrue((prof / 'game.tsv').is_file()); self.assertFalse((prof / 'vk_delta.tsv').exists()); self.assertFalse((prof / 'shader_seen.tsv').exists())
         self.assertIn(f'{a}\t{a}', (prof / 'shader_pairs.tsv').read_text())
         self.assertGreater(len((prof / 'shader_pairs.tsv').read_text().splitlines()), 17000)   # the game's own pairs stay
+
+    def test_nvn2_compute_layout(self):
+        profile = self.d / '0400000000010000'
+        profile.mkdir()
+        (profile / 'game.tsv').write_text('title_id\t' + profile.name + '\n')
+        game = L.G.Game(profile)
+        cs, partial, covered = (self.put(5, i) for i in (1, 2, 3))
+        table = game.table('shader_facts.tsv')
+        original = (f'{partial}\t{{"shared":64,"tex":{{"1":"2D"}}}}\n'
+                    f'{covered}\t{{"local":[32,1,1],"shared":0}}\n')
+        table.write_text(original)
+        requests, bad, pairs = L.read_requests(self.req, game)
+        self.assertEqual(bad, [])
+        def generated(keys):
+            _, profiles = L.make_inputs(game, {k: requests[k] for k in keys}, pairs, self.d / 'w')
+            return profiles / game.id / 'shader_facts.tsv'
+        self.assertEqual(generated([covered]).read_text(), original)
+        rows = dict(line.split('\t') for line in generated(requests).read_text().splitlines())
+        self.assertEqual(json.loads(rows[cs]), {'local': [8, 4, 2], 'shared': 32})
+        self.assertEqual(json.loads(rows[partial]), {'local': [8, 4, 2], 'shared': 64, 'tex': {'1': '2D'}})
+        self.assertEqual(json.loads(rows[covered]), {'local': [32, 1, 1], 'shared': 0})
+        self.assertEqual(table.read_text(), original)
+
+    def test_nvn2_bad_compute_controls(self):
+        for i, length in enumerate((0x58, 0x68, 0xd8), 1):
+            k = self.put(5, i)
+            f = self.req / (k + '.ctl')
+            ctl = bytearray(f.read_bytes()[:length])
+            if length == 0xd8: struct.pack_into('<I', ctl, 0x5c, 0)
+            f.write_bytes(ctl)   # these fields lie outside the shader key
+        valid = self.put(5, 4)
+        requests, bad, _ = L.read_requests(self.req, self.game)
+        self.assertEqual(len(bad), 3)
+        self.assertEqual(list(requests), [valid])
+
+    def test_nvn2_layout_rebuild(self):
+        """An interrupted replacement changes result provenance only. A completed build settles that layout."""
+        profile = self.d / '0400000000010000'
+        profile.mkdir()
+        (profile / 'game.tsv').write_text('title_id\t' + profile.name + '\n')
+        game = L.G.Game(profile)
+        key = self.put(5, 1)
+        args = ['--game', game.id, '--root', str(self.d), '--build', '--work', str(self.d / 'work')]
+        version = L.chain_version()
+        path = L.built_path(self.d, version)
+        path.parent.mkdir(parents=True)
+        path.write_text(f'{key}\tok\t{version}\n')   # before the layer supplied the missing layout
+        attempts = []
+        def build(pkg, lib, env, order, expected):
+            facts = (Path(env['DM_GAMES_DIR']) / game.id / 'shader_facts.tsv').read_text()
+            attempts.append(json.loads(facts.split('\t')[1])['local'])
+            if len(attempts) == 2: return 137
+            (path.parent / '_vk_build.json').write_text(json.dumps([{'key': key, 'st': 'ok'}]))
+            return 0
+        with patch.object(L.G, 'load', return_value=game), patch.object(L, 'run_build', build):
+            self.assertEqual(L.main(args), 0)
+            self.assertEqual(L.main(args), 0)
+            f = self.req / (key + '.ctl')
+            ctl = bytearray(f.read_bytes())
+            struct.pack_into('<3I', ctl, 0x58, 64, 1, 1)
+            f.write_bytes(ctl)
+            self.assertEqual(L.main(args), 137)
+            self.assertEqual(L.main(args), 0)
+            self.assertEqual(L.main(args), 0)
+            game.table('shader_facts.tsv').write_text(f'{key}\t{{"local":[32,1,1],"shared":0}}\n')
+            self.assertEqual(L.main(args), 0)
+            self.assertEqual(L.main(args), 0)
+        self.assertEqual(attempts, [[8, 4, 2], [64, 1, 1], [64, 1, 1], [32, 1, 1]])
 
     def test_maxwell_requests(self):
         profile = self.d / '0100000000010000'
@@ -197,6 +284,7 @@ class Layer(unittest.TestCase):
         result('aaaaaaaaaaaaaaaa', '111111111111')
         self.assertEqual(L.carry_results(res, state, 'g11111111111', '222222222222', partners), (0, 0))   # the game's own inputs changed: nothing is carried
         self.assertEqual(L.carry_results(res, None, 'g00000000000', '222222222222', partners), (0, 0))
+        self.assertEqual(L.carry_results(res, state, 'g00000000000', '222222222222', partners, {'aaaaaaaaaaaaaaaa'}), (0, 0))
         self.assertEqual(inputs('aaaaaaaaaaaaaaaa'), '111111111111')
 
     def test_quota_stops_the_build(self):

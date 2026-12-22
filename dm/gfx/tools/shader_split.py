@@ -209,25 +209,71 @@ def keep_set():
 
 KEEP = keep_set()
 
-def entry(where, st, ctl, code, key):
+def entry(where, st, ctl, code, key, sig=None):
     """One key's value in a scan's results: (where, stage, control section, code area, (shader_sig, record_problem, kept)). A shader whose code the package does not keep
     (KEEP) keeps only what the tables need of it: the first 0x80 bytes of its code area (a pixel shader's SPH input map: ps_inputs, mesh_facts) and of its control section
     (0x760 of a compute shader's: its thread group and shared memory). Task and mesh programs are kept whole (mesh_facts reads their code)"""
-    meta = (shader_sig(ctl, code), record_problem(ctl, code))
+    meta = (shader_sig(ctl, code) if sig is None else sig, record_problem(ctl, code))
     if KEEP is not None and key not in KEEP and st not in ('ts', 'ms'): return (where, st, ctl[:0x760 if st == 'cs' else 0x80], code[:0x80], meta + (False,))
     return (where, st, bytes(ctl), bytes(code), meta + (True,))
+
+def compute_layout(ctl):
+    """Translation inputs beyond the NVN2 lookup key. Match compute_facts and dmsh_build.job_for's nvn2_cs, ignoring padding."""
+    facts = compute_facts(ctl)
+    driver = ctl[0xa9:0xab] + ctl[0xb1:0xb6] + ctl[0xba:0xbc]
+    return tuple(facts['local']), facts['shared'], bytes(driver)
+
+def compute_rank(where):
+    """For equivalent layouts prefer a reader over a scan hit, then base over add-on content."""
+    return '#FOUND@' in where, where.startswith('/aoc/'), where
+
+def collect_compute(layouts, v):
+    layout = compute_layout(v[2])
+    old = layouts.get(layout)
+    if old is None or compute_rank(v[0]) < compute_rank(old[0]): layouts[layout] = v
+
+def resolve_compute(keys, compute):
+    """A package and its facts have one slot per runtime key. Wait for all jobs before resolving raw
+    alternatives: a structured reader in another file may identify the layout. Never break a layout tie by order."""
+    variants = {}
+    for key, layouts in compute.items():
+        copies = sorted(layouts.values(), key=lambda v: v[0])
+        candidates = [v for v in copies if '#FOUND@' not in v[0]] or copies
+        if len(candidates) != 1:
+            detail = []
+            for v in candidates[:2]:
+                local, shared, driver = compute_layout(v[2])
+                detail.append(f'{v[0]} local={local} shared={shared} driver={driver.hex()}')
+            red(f'ambiguous NVN2 compute layouts for key {key} ({" / ".join(detail)})')
+        if len(copies) > 1: variants[key] = copies
+        keys[key] = candidates[0]
+    return variants
 
 class Shaders:
     """The shaders a scan finds, one entry per key as they come (entry): the readers append (where, stage, control, code) here as to a list, and a copy of a key already
     found is compared and dropped at once instead of kept until the file ends (Pokopia's .fdata: 203,120 outputs, 125,950 keys). len() counts what was appended,
-    as a list's would. A key found twice with other bytes ends the split (as uniq_keys did). .uniq: {key: entry}; .seen: (where, stage, key) of every one, for var_pairs"""
+    as a list's would. A key found twice with other bytes ends the split (as uniq_keys did). .uniq: {key: entry}; .seen: (where, stage, key) of every one, for var_pairs.
+    NVN2 compute duplicates can share a signature but need different translations. Keep one entry per layout in an optional sixth field until all jobs report."""
     def __init__(self): self.uniq, self.seen = {}, []
     def append(self, item):
+        _, _, ctl, code = item
+        self.add_hashed(item, skey(ctl, code), shader_sig(ctl, code))
+    def add_hashed(self, item, key, sig):
+        """gen_add already calculated both digests of this item to check for conflicts."""
         where, st, ctl, code = item
-        key = skey(ctl, code); self.seen.append((where, st, key))
+        self.seen.append((where, st, key))
         old = self.uniq.get(key)
-        if old is None: self.uniq[key] = entry(where, st, ctl, code, key)
-        elif old[4][0] != shader_sig(ctl, code): red(f'key {key} is the same but the control section or code area differs ({where})')
+        if old is None: self.uniq[key] = entry(where, st, ctl, code, key, sig)
+        elif old[4][0] != sig: red(f'key {key} is the same but the control section or code area differs ({where})')
+        elif GENERIC and st == old[1] == 'cs' and nvn2_ctl(ctl):
+            if old[2] == ctl and len(old) == 5:
+                if compute_rank(where) < compute_rank(old[0]): self.uniq[key] = (where, *old[1:])
+                return
+            layouts = old[5] if len(old) > 5 else {compute_layout(old[2]): old}
+            # The signature already matched. Share the code even when KEEP kept only its prefix.
+            v = entry(where, st, ctl, code, key, sig)
+            collect_compute(layouts, (where, st, v[2], old[3], v[4]))
+            self.uniq[key] = next(iter(layouts.values())) if len(layouts) == 1 else old[:5] + (layouts,)
     def extend(self, items):
         for x in items: self.append(x)
     def __iadd__(self, items): self.extend(items); return self
@@ -348,9 +394,12 @@ def bahs_shaders(d, label):
     # shader's code, a shader the game never loads, and its SPH came to the translator as an instruction ("Ampere instruction 481 at 0x0"). Each section counts with its own
     # length (ctl_len), not the length an entry gives it, which for such a false entry covers real entries after it (from upstream seedds/nxnative 04df08d4)
     spans = {(c, c + ctl_len(s[2])) for _, c, s in found}
-    out = [s for a, _, s in found if not any(lo <= a < hi for lo, hi in spans)]
-    bahs_variations(d, label, [o[0] for o in out])
-    return out
+    out = {a: s for a, _, s in found if not any(lo <= a < hi for lo, hi in spans)}
+    stray = bahs_variations(d, label, out, region)
+    if GENERIC and stray:   # curated maps may still require the scan's old keys
+        for a in stray:
+            if nvn2_ctl(out[a][2]): del out[a]
+    return list(out.values())
 
 def sead_prim_shaders(d, label):
     """sead's primitive drawer for NVN2 (Lib/sead/primitive_renderer/primitive_drawer_nvn2_shader.bin, Donkey Kong Bananza): four u32 offsets (vertex control section,
@@ -441,14 +490,13 @@ def movie_networks(d, start, label, tag):
     return out
 
 BAHS_VAR = {}   # BAHS entry label → the program variation it belongs to (bahs_variations; var_pairs pairs by it)
-def bahs_variations(d, label, entries):
+def bahs_variations(d, label, taken, region):
     """The variations of an agl BAHS file's programs, for var_pairs. The table area holds a binary array (u32 byte size, u32 count, then per binary a record: u32 record size, u32 kind
     (0 vertex, 1 fragment, 3 compute), two u32, the 16-byte entry bahs_shaders reads) and right after it a program array (u32 byte size, u32 count, then per program: u32 record size,
     u32 name length, u32 stage mask, u32 index of its first binary, its name, its macros). A program's binaries run from its first index to the next program's; the n-th vertex binary
     and the n-th fragment binary in that range are one variation. Breath of the Wild: 109 of the 543 pairs drawn on a cold start in Zora's Domain came from these files, and none was in
-    shader_pairs.tsv, which paired only BNSH variations. A file whose arrays do not read back (another layout, or an entry bahs_shaders took that no record holds) gives no pairs"""
-    if not entries: return
-    taken = {int(e.rsplit('@', 1)[1], 16) for e in entries}
+    shader_pairs.tsv, which paired only BNSH variations. When both arrays read back and every binary was found, also return stray scan hits inside the binary array"""
+    if not taken: return
     arr = min(taken) - 0x18
     if arr < 0x20: return
     asz, acnt = struct.unpack_from('<II', d, arr)
@@ -461,7 +509,8 @@ def bahs_variations(d, label, entries):
         recs.append((o + 0x10, kind)); o += rs
     # every entry bahs_shaders took is a record's, but for a stray match of its scan (Donkey Kong Bananza's agl_common: 1,556 taken, 1,555 records): up to 1 % may lie
     # outside the array; only the records' entries are paired
-    if o != arr + asz or len(taken - {a for a, _ in recs}) > max(1, len(taken) // 100): return
+    stray = taken.keys() - {a for a, _ in recs}
+    if o != arr + asz or len(stray) > max(1, len(taken) // 100): return
     psz, pcnt = struct.unpack_from('<II', d, o)
     if o + psz > len(d) or not pcnt: return
     q, bases = o + 8, []
@@ -481,6 +530,9 @@ def bahs_variations(d, label, entries):
             if k not in (0, 1, 4, 5): continue   # compute and the other kinds pair with nothing
             if a in taken: BAHS_VAR[f'{label}#BAHS@{a:#x}'] = f'{label}#BAHS#prog{p}#var{seen[k]}'
             seen[k] += 1
+    # A record has one entry, at +0x10. Later words can pass the same checks, even outside any control header. Only trust complete tables before the code region.
+    if stray and len(taken) - len(stray) == acnt and bases[0] == 0 and q <= region:
+        return {a for a in stray if a + 16 <= arr + asz}
 
 def mshd_shaders(d, label):
     out, c = [], d.find(CTL_MAGIC)
@@ -972,6 +1024,7 @@ def kpka_entries(path):
         if h[:4] != KPKA: return None
         ver, feat, n = h[4], struct.unpack_from('<H', h, 6)[0], struct.unpack_from('<I', h, 8)[0]
         if ver != 4 or feat & ~KPKA_BLOCKS: red(f'{path}: PAK version {ver}, features {feat:#x}: only version 4 with a plain entry table, or with a block table (0x20), is known')
+        if 0x30 * n > os.stat(path).st_size - 16: red(f'{path}: truncated PAK index')
         t = f.read(0x30 * n)
     return [e[:5] for e in struct.iter_unpack('<Qqqqqq', t)]
 
@@ -986,6 +1039,7 @@ def kpka_blocks(path):
         if h[:4] != KPKA or not struct.unpack_from('<H', h, 6)[0] & KPKA_BLOCKS: return None
         f.seek(16 + 0x30 * struct.unpack_from('<I', h, 8)[0])
         bl, nb = struct.unpack('<II', f.read(8))
+        if not bl or nb * 8 > os.stat(path).st_size - f.tell(): red(f'{path}: invalid PAK blocks')
         return bl, [(b & (1 << 42) - 1, b >> 42) for b in struct.unpack(f'<{nb}Q', f.read(8 * nb))]
 
 def kpka_block_data(d, e, blocks, head=None):
@@ -993,26 +1047,46 @@ def kpka_block_data(d, e, blocks, head=None):
     bl, bs = blocks; out = bytearray(); want = min(head or e[3], e[3]); i = e[1]
     while len(out) < want:
         if i >= len(bs): red(f'PAK entry {e[0]:016x}: block {i} is past the block table ({len(bs)} blocks)'); return bytes(out)
-        off, n = bs[i]; raw = d[off:off + n]
-        out += raw if n == bl else zstd_mod().decompress(raw); i += 1
+        off, n = bs[i]
+        if not n or off + n > len(d): red(f'PAK block {i} outside file')
+        out += kpka_range(d, off, n, 0 if n == bl else 2, want - len(out) if head or n == bl else None)
+        i += 1
     return bytes(out[:want])
 
 def kpka_data(d, e, head=None, blocks=None):
     """An entry's data (head: only its first bytes); blocks: kpka_blocks of its PAK, for an entry with attribute KPKA_IN_BLOCKS"""
-    import zlib
     _, off, csz, usz, attr = e
+    if min(off, csz, usz) < 0: red(f'PAK entry {e[0]:016x}: invalid range')
     if attr & KPKA_IN_BLOCKS:
         if not blocks: return red(f'PAK entry {e[0]:016x}: its data is in blocks, but its PAK has no block table')
         if attr & 0xf: return red(f'PAK entry {e[0]:016x}: compression {attr & 0xf} inside blocks is not known')
         return kpka_block_data(d, e, blocks, head)
+    if off + csz > len(d): red(f'PAK entry {e[0]:016x} outside file')
+    codec = attr & 0xf
+    if codec not in (0, 1, 2): red(f'PAK entry {e[0]:016x}: compression {codec} is not known')
+    return kpka_range(d, off, csz, codec, head)
+
+def kpka_range(d, off, csz, codec, head):
+    import zlib
+    if codec == 0: return d[off:off + (min(csz, head) if head else csz)]
+    if head:
+        # Texture and audio entries can span many MiB. Stop as soon as we have their signature.
+        decoder = zlib.decompressobj(-15) if codec == 1 else zstd_mod().ZstdDecompressor()
+        prefix = b''
+        for start in range(off, off + csz, 4096):
+            chunk = d[start:min(start + 4096, off + csz)]
+            while chunk:
+                prefix += decoder.decompress(chunk, max_length=head - len(prefix))
+                if len(prefix) == head: return prefix
+                if not decoder.eof: break
+                if codec == 1: return prefix
+                # A Zstandard entry can span frames. Match the full read even when the first frame is empty.
+                chunk = decoder.unused_data
+                decoder = zstd_mod().ZstdDecompressor()
+        return prefix
     raw = d[off:off + csz]
-    if attr & 0xf == 0: return raw[:head] if head else raw
-    if attr & 0xf == 1: return zlib.decompressobj(-15).decompress(raw, head or 0)
-    if attr & 0xf == 2:
-        zstd = zstd_mod()
-        if not head: return zstd.decompress(raw)
-        return zstd.ZstdDecompressor().decompress(raw, max_length=head)
-    red(f'PAK entry {e[0]:016x}: compression {attr & 0xf} is not known')
+    if codec == 1: return zlib.decompressobj(-15).decompress(raw)
+    return zstd_mod().decompress(raw)
 
 def kpka_jobs(files, parts=64):
     """The game reads its PAKs as one view: a path in a later patch PAK (re_chunk_000.pak.patch_NNN.pak, in name order after re_chunk_000.pak) replaces the same path hash in earlier ones.
@@ -1070,10 +1144,11 @@ def sdf_shaders(d, label):
     return out
 
 def kpka_shaders(path, rel, ents, out):
-    from romfs import mmap
+    from romfs import byte_ranges
     blocks = kpka_blocks(path)
-    with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+    with open(path, 'rb') as f, byte_ranges(f) as d:
         for e in ents:
+            if e[3] < 0: red(f'{rel}: invalid PAK entry size')
             if e[3] < 0x10: continue
             head = kpka_data(d, e, 4, blocks)
             if head == b'SDF\0': out.extend(sdf_shaders(kpka_data(d, e, blocks=blocks), f'/{rel}#{e[0]:016x}'))
@@ -1338,13 +1413,11 @@ def runtime_nros(romfs, mainnso):
     return [(f'nro{i}.nro', got[h]) for i, h in enumerate(sorted(got))]   # named as nro_collect.py names them (nro<i>, hash order): the map's source column is the desktop split's
 
 CRA = b'CRA.'
-def cra_jobs(files, parts=64, nros=()):
+def cra_jobs(candidates, parts=64, nros=()):
     """Every file of Camelot's archive in ranges of about equal length (Mario Tennis Fever: the whole game in rom:/42, 8,671 files, 7.6 GB; cra.py). Its index is in the NRO the game decodes at run time,
     one of nros (runtime_nros). → ([(path, rel, entries), …], the archive paths)"""
     jobs, arcs = [], set()
-    for p, r in files:
-        with open(p, 'rb') as f: h = f.read(4)
-        if h != CRA: continue
+    for p, r in candidates:
         import cra
         idx = None
         for _, body in nros:
@@ -1373,13 +1446,10 @@ PDAT, PDAT_PMAP = b'PDAT', b'PMAP'
 PDAT_ZSTD, PDAT_CTL, PDAT_SPAN = b'\x28\xb5\x2f\xfd', CTL_MAGIC + b'\xc9\0\0\0', 1 << 20   # a PMAP frame never takes up 1 MB (the largest of Kirby Air Riders' 27,299: 186 KB inflated); pdat_shaders stops if one does
 PDAT_HEAD = 0x21000   # a frame's header and whole first block (128 KB at most): zstd gives no output before it has the block
 
-def pdat_jobs(files, parts=64):
+def pdat_jobs(candidates, parts=64):
     """The .dat archives of Kirby Air Riders' engine (phx; magic PDAT) in byte ranges of about equal length: 16.6 GB of records, each a flatbuffer whose tag is at +4, most of them one zstd frame
     each. → ([(path, rel, (PDAT, start, end)), …], the PDAT paths)"""
-    ds = []
-    for p, r in files:
-        with open(p, 'rb') as f: h = f.read(4)
-        if h == PDAT: ds.append((p, r, os.path.getsize(p)))
+    ds = [(p, r, os.path.getsize(p)) for p, r in candidates]
     step = max(sum(n for *_, n in ds) // parts, 1 << 24)
     return [(p, r, (PDAT, a, min(a + step, n))) for p, r, n in ds for a in range(0, n, step)], {p for p, _, _ in ds}
 
@@ -1465,17 +1535,12 @@ def viper_shader(d, label):
     if why := check(label, st, ctl, code): red(f'{label} ({st}): {why}')
     return [(f'{label}#VIPER', st, ctl, code)]
 
-def zip_jobs(files, parts=64):
+def zip_jobs(candidates, parts=64):
     """Every member of every zip archive in ranges of about equal length (Portal: the whole game in game.zip, 41,416 members, 4.6 GB inflated, Deflate or stored; its GLSLC outputs are the
     221 nxcontent/nvsb/*.nvsb files, but no name is relied on). → ([(path, rel, (ZIP, members)), …], the zip paths). An archive zipfile cannot read is scanned as one file, as before"""
     import zipfile
-    zs, shown = [], time.monotonic()
-    for i, (p, r) in enumerate(files):
-        # the full scan gives every RomFS file (186,583 in Ocarina of Time): a 'progress' line at most twice a second, so the phone's card counts them instead of
-        # standing still (the scan's own lines start again from 0 after it)
-        if len(files) >= 1000 and time.monotonic() - shown >= 0.5: print(f'progress: {i}/{len(files)}', flush=True); shown = time.monotonic()
-        with open(p, 'rb') as f: h = f.read(4)
-        if h not in (ZIP, VZIP): continue   # VZIP: Star Fox's data.zip
+    zs = []
+    for p, r in candidates:
         try:
             with open(p, 'rb') as source, zipfile.ZipFile(source) as z: zs.append((p, r, [(i.filename, i.file_size) for i in z.infolist() if not i.is_dir()]))
         except (zipfile.BadZipFile, OSError, ValueError) as e: print(f'[RED] /{r}: the zip cannot be read ({e}); scanned as one file', flush=True)
@@ -1488,15 +1553,48 @@ def zip_jobs(files, parts=64):
         if cur: jobs.append((p, r, (ZIP, tuple(cur))))
     return jobs, {p for p, _, _ in zs}
 
+def zip_stage_ok(st, ctl, code):
+    """A raw ZIP record must also hold the fields dmsh_build.job_for reads and at least one instruction after any header."""
+    if gen_why(st, ctl, code): return False
+    if nvn2_ctl(ctl):
+        if st == 'cs' and len(ctl) < 0xbc: return False   # driver constants through +0xba (u16)
+        size = struct.unpack_from('<I', ctl, 0x38)[0]   # includes the SPH for graphics
+        return (16 if st == 'cs' else 0x90) <= size <= len(code)
+    if st != 'cs': return len(code) >= 0x90   # code header, SPH, scheduling word and instruction
+    if code[:4] != CS_MAGIC: return len(code) >= 16
+    return len(code) >= 0x110 and not any(code[0x30:0x100])
+
 def zip_shaders(path, rel, names, out):
     """A range of zip members (zip_jobs), each inflated and scanned like a loose file: scan_blob, then whole GLSLC outputs (Portal's .nvsb files: a 0x60-byte 'NVSB' header, then one
-    GLSLC output of a vertex and a pixel shader)"""
+    GLSLC output of a vertex and a pixel shader). On a generic split, also take complete raw program records from otherwise unclaimed members"""
     import zipfile
+    raw, controls, codes = [], {}, {}
+    # Both GLSLC (check) and raw records require a control section. Search unrelated members once for the common magic.
+    magic = CTL_MAGIC if GENERIC else VIPER_GLSLC
     with open(path, 'rb') as source, zipfile.ZipFile(source) as z:
         for nm in names:
             d = zip_member(z, nm); n = len(out)
-            scan_blob(d, f'/{rel}/{nm}', out)
-            if len(out) == n and d[:4] != b'MSHD' and b'\x91\x68\x86\x19' in d: out += glslc_shaders(d, f'/{rel}/{nm}', need=False)
+            label = f'/{rel}/{nm}'
+            scan_blob(d, label, out)
+            if len(out) != n or magic not in d: continue
+            if d[:4] != b'MSHD': out += glslc_shaders(d, label, need=False)
+            # A ZIP job bypasses scan_buffer. Accept a raw program only when its code and controls fill this entire decoded member.
+            # The last control starts within 128 KiB of the end (gen_ctl bounds both its offset to extra data and the extra length below 64 KiB).
+            if GENERIC and len(out) == n and d.find(CTL_MAGIC, -0x20000) >= 0:
+                progs = gen_loose(d, label, (), GenState(len(d), False), whole_record=True)
+                if progs and len({nvn2_ctl(c) for _, _, c, _ in progs}) == 1 and all(zip_stage_ok(*p[1:]) for p in progs):
+                    for where, st, ctl, code in progs:
+                        # Several controls can refer to the same large code area.
+                        raw.append((where, st, controls.setdefault(ctl, ctl), codes.setdefault(code, code)))
+    # Let the structured readers win on conflicting keys, regardless of member order. Build the duplicate index once per range.
+    del controls, codes
+    if raw:
+        dropped = set()
+        gen_add(out, raw, dropped)
+        # Two raw copies can disagree here and a structured copy in another range can confirm the second.
+        # Retain only the disputed variations' keys and signatures for the final decision.
+        if dropped:
+            return stage_pairs((w, s, (skey(c, k), shader_sig(c, k))) for w, s, c, k in raw if w in dropped)
 
 def pgdat_members(d, label):
     """A PlatinumGames DAT archive: 'DAT\\0', u32 file count, then the offsets of five tables: file offsets (u32 each), extensions (4 bytes each), names (u32 name length, then one name of that
@@ -3839,7 +3937,7 @@ def gen_stage(ctl, code, exact):
     if not nvn2_ctl(ctl): return st if code[:4] in (GFX_MAGIC, CS_MAGIC) else None
     return st if st in ('vs', 'ps') else None
 
-def gen_loose(d, label, known, state):
+def gen_loose(d, label, known, state, *, whole_record=False):
     """Control sections no reader took (known: their key bytes), each paired with its code area by the layout around it → [(where, stage, control, code)]:
     · a record (Retro Studios' SNVN records, Metroid Prime 4: Beyond's NVN2 ones): two or more control sections back to back, after the code areas of the same stages back to
       back, so the code areas start their lengths' sum before the first control section. The sums pin each code area down, so a record is taken when every stage checks and
@@ -3848,7 +3946,8 @@ def gen_loose(d, label, known, state):
     · each other control section with its code area right after it (at its own length, or at the next 16 or 256 bytes) or right before it (ending there, or starting at the
       16 or 256 bytes before): the side that pairs more of the buffer's control sections is taken for all of them, so alternating code areas and control sections of equal
       lengths are not read half one way and half the other. On a tie a control section both sides pair is left out: its code area could be either
-    A control section neither pairs is counted (state.lost): its program is left out, and a fallback file is then not counted as read"""
+    With whole_record, only the first layout is taken, and only when it fills the buffer. Otherwise a control section neither pairs is counted
+    (state.lost): its program is left out, and a fallback file is then not counted as read"""
     ctls = {}
     for m in re.finditer(re.escape(CTL_MAGIC), d):
         c = m.start()
@@ -3862,6 +3961,7 @@ def gen_loose(d, label, known, state):
     for run in runs:
         k = base = run[0] - sum(ctls[c][1] for c in run)
         whole = base == 0 and run[-1] + ctls[run[-1]][0] == len(d)
+        if whole_record and not whole: continue
         progs = []
         for c in run:
             if k < 0: break
@@ -3871,6 +3971,7 @@ def gen_loose(d, label, known, state):
             where = f'{label}#FOUND@{run[0]:#x}' + ('#var' if len(set(sts)) == len(sts) > 1 else '')
             out += [(where, st, ctl, code) for st, (ctl, code) in zip(sts, progs)]
         else: rest += run
+    if whole_record: return out
     sides = []
     for after in (True, False):
         side = {}
@@ -4005,13 +4106,17 @@ def gen_why(st, ctl, code):
     if st == 'cs': return None if len(ctl) >= (0x68 if nvn2_ctl(ctl) else 0x758) and all(compute_facts(ctl)['local']) else 'its thread group is 0'
     return None if len(code) >= 0x80 else 'its code area is shorter than its program header'
 
-def gen_add(found, progs):
+def gen_add(found, progs, dropped=None):
     """The generic finder's programs added to a scan's (a Shaders or a list), every one, so var_pairs sees each stage of each variation. A copy of a key found with other
-    control or code bytes (the finder may take more of an NVN control section than a reader: the data GLSLC puts after it) is left out: the copy found first stands"""
+    control or code bytes (the finder may take more of an NVN control section than a reader: the data GLSLC puts after it) is left out. The first copy stands in this scan.
+    A ZIP range can request the labels of the affected variations in dropped."""
     have = {k: v[4][0] for k, v in found.uniq.items()} if isinstance(found, Shaders) else {skey(c, k): shader_sig(c, k) for _, _, c, k in found}
     for p in progs:
         k, sig = skey(p[2], p[3]), shader_sig(p[2], p[3])
-        if have.setdefault(k, sig) != sig: print(f'[RED] {p[0]}: key {k} was found before with other control or code bytes; this copy is left out', flush=True)
+        if have.setdefault(k, sig) != sig:
+            if dropped is not None: dropped.add(p[0])
+            print(f'[RED] {p[0]}: key {k} was found before with other control or code bytes; this copy is left out', flush=True)
+        elif isinstance(found, Shaders): found.add_hashed(p, k, sig)
         else: found.append(p)
     return found
 
@@ -4412,7 +4517,7 @@ def shared_shaders(romfs, main, files, ued, prefix, uniq, results=None):
             uniq[key] = value
     return taken
 
-def mesh_facts(key, st, ctl, code, keys, mesh_pairs):
+def mesh_facts(key, st, ctl, code, keys, mesh_pairs, rejected=None):
     """The translator's layout of an NVN2 task / mesh program (dmsh_xlate job "mesh", Ryujinx StructuredIr/MeshShaderInfo.cs; after azmasm/switch2mac nx2_split.py, MIT):
     "local" the workgroup (control +0x58 threads), "mesh" [max vertices (+0x60), max primitives (+0x62), task memory bytes (+0x5a), the per-vertex planes, then -1 and the
     per-primitive values]. The planes come from the SPH's output map in attribute order (byte 0x35 bit 3 the point size, bits 4..7 position x y z w, from byte 0x36 the
@@ -4423,19 +4528,20 @@ def mesh_facts(key, st, ctl, code, keys, mesh_pairs):
     The flat inputs (pixel SPH from byte 0x18, 2 bits per component, 1 = flat) of the pixel shaders its BAHS variation draws it with (var_pairs) that the mesh does not write
     per vertex must be those values: Mario Kart World 1.8.0's 19 mesh programs agree; a difference is a red line. A task program has [0, 0, task memory bytes].
     "pair": the mesh's pixel shaders / the task's mesh programs, for the library build"""
-    def warn(why):   # one program's layout not understood: a red line, and no layout (the translator then refuses it), not the end of the split
+    def warn(reason, why):   # one program's layout not understood: a red line, and no layout (the translator then refuses it), not the end of the split
+        if rejected is not None: rejected[key] = (st, reason)
         print(f'[RED] {st} program {key}: {why}', flush=True); return {'local': [max(threads, 1), 1, 1], 'shared': 0, 'pair': pairs}
     threads, payload = struct.unpack_from('<HH', ctl, 0x58); maxv, maxp = struct.unpack_from('<HH', ctl, 0x60)
     pairs = sorted(b for a, b, t in mesh_pairs if a == key)
-    if not threads: return warn('control +0x58 thread count is 0')
+    if not threads: return warn('threads', 'control +0x58 thread count is 0')
     if st == 'ts': return {'local': [threads, 1, 1], 'shared': 0, 'mesh': [0, 0, payload], 'pair': pairs}
     # the planes follow the output map in attribute order, one plane per output component: the point size (byte 0x35 bit 3, attribute 0x6c: Ocarina of Time's
     # point meshes store it in plane 0, before position), position and the generic vectors. Any other output-map bit (the other system values before position at
     # 0x30..0x35 bits 0..2, colours / clip distances after the generics) would be a plane whose meaning is not known and shift every one after it: none in Mario
     # Kart World 1.8.0's 19 mesh programs or Ocarina of Time's 500
-    if any(code[0x30:0x35]) or code[0x35] & 0x7 or any(code[0x46:0x50]): return warn('its SPH output map has outputs besides the point size, position and the generic vectors, whose planes are not known')
+    if any(code[0x30:0x35]) or code[0x35] & 0x7 or any(code[0x46:0x50]): return warn('vertex outputs', 'its SPH output map has outputs besides the point size, position and the generic vectors, whose planes are not known')
     topology = ctl[0x5f]
-    if topology not in (1, 3): return warn(f'control +0x5f output topology {topology} (vertices per primitive) is neither points (1) nor triangles (3)')
+    if topology not in (1, 3): return warn('topology', f'control +0x5f output topology {topology} (vertices per primitive) is neither points (1) nor triangles (3)')
     planes = [132] * (code[0x35] >> 3 & 1) + [c for c in range(4) if code[0x35] >> (4 + c) & 1] + [4 + i for i in range(128) if code[0x36 + i // 8] >> (i % 8) & 1]
     layout = [maxv, maxp, payload, *planes]
     flats, reads = set(), set()
@@ -4447,9 +4553,9 @@ def mesh_facts(key, st, ctl, code, keys, mesh_pairs):
         reads |= {i // 4 for i in range(128) if imap[i]}
     if len(flats) > 1: print(f'[RED] mesh program {key}: its pixel shaders {pairs} differ in flat inputs, one per-primitive layout cannot serve them', flush=True)
     second = struct.unpack_from('<I', ctl, 0x64)[0]
-    if second and len(code) < second + 0x50: return warn(f'control +0x64 {second:#x} is past its code area ({len(code):#x} bytes)')
+    if second and len(code) < second + 0x50: return warn('header offset', f'control +0x64 {second:#x} is past its code area ({len(code):#x} bytes)')
     h = code[second:second + 0x50] if second else bytes(0x50)
-    if any(h[0x30:0x35]) or h[0x35] & 0xf or any(h[0x46:0x50]): return warn('its per-primitive header has outputs besides position and the generic vectors')
+    if any(h[0x30:0x35]) or h[0x35] & 0xf or any(h[0x46:0x50]): return warn('primitive outputs', 'its per-primitive header has outputs besides position and the generic vectors')
     prim = tuple(c for c in range(4) if h[0x35] >> (4 + c) & 1) + tuple(4 + i for i in range(128) if h[0x36 + i // 8] >> (i % 8) & 1)
     if flats and next(iter(flats)) != prim: print(f'[RED] mesh program {key}: per-primitive values {list(prim)} (second header) are not the flat inputs {list(next(iter(flats)))} of its pixel shaders {pairs}', flush=True)
     if prim: layout += [-1, *prim]
@@ -4462,8 +4568,12 @@ def mesh_facts(key, st, ctl, code, keys, mesh_pairs):
 def var_pairs(found):
     """(vertex key, pixel key) within the same BNSH variation; (vertex key, pixel key, 'bahs') within the same BAHS program variation (bahs_variations).
     The tables stay separate; dmsh_build.py pads against both, as the pipeline prebuild uses both. found: a list of (where, stage, control, code), or a Shaders"""
+    return stage_pairs(found.seen if isinstance(found, Shaders) else ((w, s, skey(c, k)) for w, s, c, k in found))
+
+def stage_pairs(seen):
+    """Pair stages by variation. Disputed ZIP stages carry (key, shader_sig) in place of the key alone."""
     var = collections.defaultdict(dict)
-    for where, st, key in (found.seen if isinstance(found, Shaders) else ((w, s, skey(c, k)) for w, s, c, k in found)):
+    for where, st, key in seen:
         g = where if '#var' in where else BAHS_VAR.get(where)
         if g: var[g][st] = key
     out = {(v['vs'], v['ps']) + (('bahs',) if '#BAHS#prog' in g else ()) for g, v in var.items() if 'vs' in v and 'ps' in v}
@@ -4475,7 +4585,8 @@ def unreadable_why(e, name):
     return why if why.lstrip('/').startswith(name.lstrip('/')) else f'{name}: {why}'   # most red lines name the file already
 
 def scan_file(args, decoded=None):
-    """→ (relative path, {key: …}, pairs, extra); extra = this file's Unity type trees, 'defer' (no type tree, scanned again in the second pass), or ('unreadable', why).
+    """→ (relative path, {key: …}, pairs, extra); extra = this file's Unity type trees, 'defer' (no type tree, scanned again in the second pass),
+    ('unreadable', why), ('generic', why), or ('zip_pairs', disputed variations with signatures).
     A file no reader can read (a format revision the reader does not know: its red line, or the exception it raised) is left out, and the split goes on: one such
     archive used to end the whole split with nothing written (PR #282: one of Mario Strikers: Battle League's 879 Next Level Games archives). main reports them"""
     try:
@@ -4537,8 +4648,8 @@ def scan_file_in(args):
         pdat_shaders(path, rel, args[2][1], args[2][2], found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if len(args) > 2 and head[:4] in (ZIP, VZIP) and args[2][0] == ZIP:   # members of a zip archive (zip_jobs)
-        zip_shaders(path, rel, args[2][1], found)
-        return rel, uniq_keys(found), var_pairs(found), trees
+        disputed = zip_shaders(path, rel, args[2][1], found)
+        return rel, uniq_keys(found), var_pairs(found), ('zip_pairs', disputed) if disputed else trees
     if len(args) > 2 and args[2][0] == UE_LEGACY:   # files of a legacy Unreal pak (ue_legacy_jobs)
         lost = ue_legacy_shaders(path, rel, args[2][1], found, *args[2][2:])
         return rel, uniq_keys(found), var_pairs(found), lost or trees
@@ -5034,7 +5145,8 @@ def main(require_complete=False):
     global _OOZ, _decoder_restarts
     _decoder_restarts = 0
     close_paks()   # cached file descriptors belong to one mount
-    if sys.platform == 'android': refresh_mounts()
+    kpka_blocks.cache_clear()
+    if sys.platform == 'android' or '.zip.001' in sys.argv[1].lower(): refresh_mounts()
     uepak.aes_bytes, uepak.aes_seconds = 0, 0.0
     rd = os.environ.get('DM_SPLIT_RESUME')
     if sys.platform == 'android' and rd and os.path.isfile(os.path.join(rd, 'decoder.pending')):
@@ -5225,7 +5337,7 @@ def split(require_complete):
                 else: print('targeted split: its tables are the profile\'s, byte for byte', flush=True)
         if out is None: print(f'targeted split: not taken, {why}: every file is scanned', flush=True)
     if out is None:
-        print(f'split: looking for archives among {len(files):,} RomFS files', flush=True)   # each file is opened (zip_jobs): a minute or more on a large RomFS, before the first progress line
+        print(f'split: looking for archives among {len(files):,} RomFS files', flush=True)   # archive_candidates reports progress while opening the files
         stage(f'looking for archives among {len(files):,} files')
         if archive_sizes is not None: archive_sizes.clear()
         big, todo = scan_jobs(files, mains=main_v, nros=nros, archive_sizes=archive_sizes)
@@ -5392,6 +5504,32 @@ def absent_tables(name, text, absent):
         elif not absent.intersection(c): out.append(ln)
     return ''.join(out)
 
+def archive_candidates(files):
+    """Classify CRA, ZIP (including VZIP), PDAT and TT DAT in one pass. Keep each reader's input order and only retain matches."""
+    import ttdat
+    cra, zips, pdat, dat = [], [], [], set()
+    shown = time.monotonic()
+    for i, (p, r) in enumerate(files):
+        # the full scan gives every RomFS file (186,583 in Ocarina of Time): a 'progress' line at most twice a second, so the phone's card counts them instead of
+        # standing still (the scan's own lines start again from 0 after it)
+        if len(files) >= 1000 and time.monotonic() - shown >= 0.5: print(f'progress: {i}/{len(files)}', flush=True); shown = time.monotonic()
+        # Default read-ahead can inflate an entire small NUP member just to identify it.
+        with open(p, 'rb', buffering=8) as f:
+            head = f.read(8)
+            h = head[:4]
+            if h == CRA: cra.append((p, r)); continue
+            if h == PDAT: pdat.append((p, r)); continue
+            if h in (ZIP, VZIP): zips.append((p, r))
+            # A failed ZIP can still fall through to TT DAT. Rule out impossible spans here and leave signature reads to ttdat_jobs on unclaimed files.
+            at = ttdat.index_at(head)
+            if at and at[1]:
+                try:
+                    if sum(at) > f.seek(0, 2): continue
+                except (OSError, ValueError):
+                    pass  # let the DAT reader handle a failed size check
+                dat.add(p)
+    return cra, zips, pdat, dat
+
 def scan_jobs(files, want=None, mains=(), nros=(), archive_sizes=None):
     """The scan's jobs: (archive ranges, the other files). Each archive kind's index sees every file (a PAK's newest copy of a path, an index beside its data); with
     want, only the jobs of those files are kept, in the full scan's order. nros: the game's runtime NROs (runtime_nros), where Camelot's archive keeps its file table"""
@@ -5408,18 +5546,19 @@ def scan_jobs(files, want=None, mains=(), nros=(), archive_sizes=None):
     # file it is given: only the wanted ones, since none of them needs another file (Mario Kart World's 206,326 RomFS files took 29 s here on a Mac and minutes on a
     # Windows PC before the targeted scan had printed anything)
     by_head = files if want is None else [f for f in files if f[1] in want]
-    cr_jobs, cras = cra_jobs(by_head, nros=nros)
-    zp_jobs, zips = zip_jobs(by_head)
+    cra_files, zip_files, pdat_files, dat_paths = archive_candidates(by_head)
+    cr_jobs, cras = cra_jobs(cra_files, nros=nros)
+    zp_jobs, zips = zip_jobs(zip_files)
     ah_jobs, arhs = arh_jobs(files)   # Monolith's ARH1/ARD archives and embedded XBC1/HCPS programs
     fb_jobs, fbs = frostbite_jobs(files)   # EA SPORTS FC 27's Frostbite bundles, Oodle Leviathan decoded by the game's own decoder in the Mac host
-    pd_jobs, pdats = pdat_jobs(by_head)
+    pd_jobs, pdats = pdat_jobs(pdat_files)
     big += pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + pd_jobs
     files = [(p, r) for p, r in files if not linkdata_jobs(p, r) and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in pdats]
     # Digimon Story Time Stranger's 64-bit MVGL archives and LEGO CITY UNDERCOVER's TT Games DAT archives, among the files no reader above took (so none of theirs changes hands), and
-    # only the wanted ones, as by_head: each is opened for its first bytes. Their jobs come after the others', which keep their places
+    # only the wanted ones, as by_head. Only seek to a possible DAT signature here, after earlier readers have taken their files. Their jobs come after the others', which keep their places
     rest = files if want is None else [f for f in files if f[1] in want]
     mv_jobs, mvgls = mvgl_jobs(rest)
-    tt_jobs, tts = ttdat_jobs(rest)
+    tt_jobs, tts = ttdat_jobs([(p, r) for p, r in rest if p in dat_paths])
     big += mv_jobs + tt_jobs
     files = [(p, r) for p, r in files if p not in mvgls and p not in tts]
     if want is not None: big, files = [j for j in big if j[1] in want], [f for f in files if f[1] in want]
@@ -5461,25 +5600,55 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     generic = [extra[1] for *_, extra in results if isinstance(extra, tuple) and extra[0] == 'generic']   # files whose reader stopped, read by the generic finder instead (scan_file)
     scanned = {r for _, r, *_ in big + files}
     holding = list(dict.fromkeys(rel for rel, uniq, pr, _ in results if (uniq or pr) and rel in scanned))   # the files any shader was found in (DM_SPLIT_FILES), in scan order
-    per_src = collections.Counter(); pairs = set()
-    source_pairs = collections.Counter()
-    # One archive may have several scan jobs. Count each file once for a pair.
-    # Only stages observed together inside a decoded variation can warm a layout.
-    for _, parts in itertools.groupby(sorted(results, key=lambda r: r[0]), key=lambda r: r[0]):
-        source_pairs.update({p[:2] for _, _, pr, _ in parts for p in pr if len(p) == 2 or p[2:] == ('bahs',)})
-    for rel, uniq, pr, _ in results:
-        pairs |= pr
+    conflicts = set(); compute = {}
+    zip_sources = {j[1] for j in big if len(j) > 2 and isinstance(j[2], tuple) and j[2][:1] == (ZIP,)}
+    for rel, uniq, _, _ in results:
+        zip_range = GENERIC and rel in zip_sources
         for key, v in uniq.items():
+            if len(v) > 5:
+                layouts = compute.setdefault(key, {})
+                for copy in v[5].values(): collect_compute(layouts, copy)
+                v = v[:5]
             if key in keys:
                 old = keys[key]
                 if old[4][0] != v[4][0]:
                     if not GENERIC or not ('#FOUND@' in old[0] or '#FOUND@' in v[0]): red(f'key {key} is the same but the control section or code area differs ({v[0]} / {old[0]})')
                     print(f'[RED] key {key}: found by its layout with other control or code bytes ({v[0]} / {old[0]}); that copy is left out', flush=True)   # gen_add's rule, across files
-                    if '#FOUND@' in old[0] and '#FOUND@' not in v[0]: per_src[group(old[0])] -= 1; keys[key] = v; per_src[group(v[0])] += 1
+                    conflicts.add(key)
+                    if '#FOUND@' not in old[0] or '#FOUND@' in v[0]: continue
+                elif v[1] == old[1] == 'cs' and GENERIC and nvn2_ctl(v[2]):
+                    if key not in compute and old[2] == v[2]:
+                        if compute_rank(v[0]) < compute_rank(old[0]): keys[key] = v
+                    else:
+                        layouts = compute.setdefault(key, {})
+                        collect_compute(layouts, old)
+                        collect_compute(layouts, v)
                     continue
-                if old[0].startswith('/aoc/') and not v[0].startswith('/aoc/'): per_src[group(old[0])] -= 1; keys[key] = v; per_src[group(v[0])] += 1
-                continue
-            keys[key] = v; per_src[group(v[0])] += 1
+                # Match zip_shaders' structured-first rule across ranges of the same ZIP, including matching copies.
+                elif not (old[0].startswith('/aoc/') and not v[0].startswith('/aoc/') or
+                          zip_range and '#FOUND@' in old[0] and '#FOUND@' not in v[0] and old[0].startswith(f'/{rel}/')): continue
+            keys[key] = v
+    variants = resolve_compute(keys, compute)
+    per_src = collections.Counter(group(v[0]) for v in keys.values())
+    # A later job can displace a shader. Only revise pairs in jobs that lost a copy. Another observation of
+    # the same pair with matching bytes still counts, once per source file even across multiple ZIP ranges.
+    pairs = set(); source_pairs = collections.Counter()
+    for _, parts in itertools.groupby(sorted(results, key=lambda r: r[0]), key=lambda r: r[0]):
+        observed = set()
+        for _, uniq, pr, extra in parts:
+            if conflicts:
+                lost = {k for k in conflicts & uniq.keys() if uniq[k][4][0] != keys[k][4][0]}
+                if lost:
+                    pr = {p for p in pr if p[0] not in lost and p[1] not in lost}
+                    if isinstance(extra, tuple) and extra[0] == 'zip_pairs':
+                        for (a, sa), (b, sb), *tag in extra[1]:
+                            if keys[a][4][0] == sa and keys[b][4][0] == sb: pr.add((a, b, *tag))
+            if pr:
+                pairs |= pr
+                for p in pr:
+                    if len(p) == 2: observed.add(p)
+                    elif p[2:] == ('bahs',): observed.add(p[:2])
+        if observed: source_pairs.update(observed)
     del results
     mesh_pairs = {x for x in pairs if x[2:] in (('mesh',), ('task',))}; pairs -= mesh_pairs
     prog = {(a, b) for a, b, *t in pairs if t} - pairs; pairs = {x for x in pairs if len(x) == 2}
@@ -5488,7 +5657,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     order = sorted(keys, key=lambda k: (group(keys[k][0]), keys[k][0], k))   # the same input gives byte-identical output
     for key in order:
         if keys[key][4][1]: red(f'key {key}: {keys[key][4][1]}')
-    recs = collections.Counter(); rows = []; facts = {}; stat = collections.Counter()
+    recs = collections.Counter(); rows = []; facts = {}; stat = collections.Counter(); rejected = {}
     for key in order:
         where, st, ctl, code, _ = keys[key]
         name = f'{st}_{group(where)}.bin'
@@ -5497,7 +5666,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
             # NVN2: the thread group at +0x58 (32 1 1 in Donkey Kong Bananza's effects); shared memory taken from +0x64, not yet seen nonzero (unverified)
             facts[key] = compute_facts(ctl)
             if not all(facts[key]['local']): red(f'compute shader {key}: control +{0x58 if nvn2_ctl(ctl) else 0x748:#x} thread group is 0 ({where})')
-        if st in ('ts', 'ms'): facts[key] = mesh_facts(key, st, ctl, code, keys, mesh_pairs)
+        if st in ('ts', 'ms'): facts[key] = mesh_facts(key, st, ctl, code, keys, mesh_pairs, rejected)
     kinds = ' / '.join(k for k, hit in (('BNSH / BAHS', any('#BNSH@' in r[4] or '#BAHS@' in r[4] for r in rows)), ('Unity Shader', any('#var' in r[4] and '#PMAP@' not in r[4] and '#BNSH@' not in r[4] and '#MSHD#' not in r[4] and '#SDF#' not in r[4] and '#GLSLC@' not in r[4] and '#SNVN@' not in r[4] and '#FOUND@' not in r[4] for r in rows)),
                                         ('Retro Studios SNVN', any('#SNVN@' in r[4] for r in rows)), ('generic program finder', any('#FOUND@' in r[4] for r in rows)),
                                         ('phx PMAP', any('#PMAP@' in r[4] for r in rows)), ('MSHD', any('#MSHD#' in r[4] for r in rows)), ('GLSLC', any('#GLSLC@' in r[4] for r in rows)), ('RE Engine SDF', any('#SDF#' in r[4] for r in rows)),
@@ -5522,9 +5691,15 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
             + ''.join(f'{a}\t{b}\n' for a, b in sorted(prog - pairs)))
     summary = (f'shaders: {len(rows)} (' + ', '.join(f'{STAGE_NAME[s]} {n}' for s, n in sorted(stat.items())) + '); sources ' + ', '.join(f'{g} {n}' for g, n in per_src.most_common())
                + f'; compute shader answers {len(facts)} rows')
+    # Count only layouts still absent after manual facts. Keep reasons out of shader inputs and cache keys.
+    missing = collections.Counter(reason for k, reason in rejected.items() if not facts[k].get('mesh'))
+    if missing:
+        summary += '; missing layouts ' + ', '.join(f'{STAGE_NAME[st]} {reason} {n}' for (st, reason), n in sorted(missing.items()))
+    if variants: summary += f'; structured readers resolved {len(variants)} NVN2 compute layout conflicts'
     tfiles = ('# kind: evidence  the RomFS files the split found shaders in, first appearances or not (generated by dm/gfx/tools/shader_split.py with DM_SPLIT_FILES, do not edit): '
               'the targeted split reads these and the files shader_map.tsv names\n' + ''.join(r + '\n' for r in holding))
-    return {'keys': keys, 'order': order, 'rows': rows, 'map': tmap, 'facts': tfacts, 'pairs': tpairs, 'pso': tpso, 'source_pairs': source_pairs, 'files': tfiles, 'npairs': len(pairs), 'bad': bad, 'generic': generic, 'summary': summary}
+    return {'keys': keys, 'order': order, 'rows': rows, 'map': tmap, 'facts': tfacts, 'pairs': tpairs, 'pso': tpso, 'source_pairs': source_pairs, 'files': tfiles, 'npairs': len(pairs), 'bad': bad, 'generic': generic, 'summary': summary,
+            **({'compute_variants': variants} if variants else {})}
 
 def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=True):
     """The package (each record written as it is made: the package is never in memory whole) and the tables of split_tables"""
