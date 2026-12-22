@@ -127,6 +127,7 @@ typedef struct {
     int provoking_last;   // Last vertex and per-pipeline selection available together
     int cs_storage_robust;   // per-pipeline only, for address-derived storage operands
     int list_restart, patch_restart;
+    int border_max;   // samplers with a border colour of their own (VK_EXT_custom_border_color, without a format); 0: none
     PFN_vkCmdSetPrimitiveRestartIndexEXT set_restart_index;
     int push_desc, vin_dyn, sample_mask_dyn, null_desc, idx8, divisor, logic_op, dual_src, geom, tess, depth_clamp, cs_deriv, fsr_ahb, fill_lines, wide_lines, depth_bias_clamp, multi_vp, a2c;
     int depth_bounds;   // depthBounds: NVN's depth bounds test (nvnCommandBufferSetDepthBounds, vka_draw.c); without it the bounds are ignored, as before
@@ -420,6 +421,7 @@ typedef struct vka_img {
     uint64_t named_frame;    // the frame a texture ID was last found to name it, unused and its storage written (vka_tex.c reup_unused)
     uint64_t pfb_frame;      // the frame the GPU last read it through the texture pool (vka_tex.c pfb_hit; 0 = never): evicted, its slot reads 0 for a frame when read again
     uint8_t pool_named;      // a slot of the sampled pool table was written with a view of it (write_tex): parts in flight may read it through the pool until that slot is written again (mtl_tex_release)
+    int no_view;             // tries to remake it with another view format (sampled_need); VIEW_TRIES: refused, not tried again
     int no_storage;          // remaking it with storage use was refused (img_storage_upgrade): not tried again
     int holds;               // references taken from outside the recording thread (vka_tex_acquire / vka_tex_ref: the present, frame generation, capture), which read img unlocked: the image is not remade while held (img_storage_upgrade)
     // Content from guest storage (vka_tex.c storage_mode): track = re-uploaded when the CPU writes its pages (write-protected after each upload, nvn_dirty.c),
@@ -599,6 +601,7 @@ const char *vka_ctl_dir(void);                                         // vka_ct
 int vka_swap_rb(void);
 
 void vka_blend_att(const blend_st *s, VkPipelineColorBlendAttachmentState *a);
+void vka_img_view_format(vka_img *im, VkFormat f, VkCommandBuffer cb);
 VkImageView vka_rect_target(vka_img *im, VkFormat fmt, uint32_t lv, uint32_t layer);
 // Success holds the source across all targets. Release with vka_tex_drop.
 int vka_rect_source(uint64_t handle, VkCommandBuffer cb, vka_img **im, VkExtent2D *size, VkDescriptorImageInfo *ii);
@@ -630,7 +633,7 @@ VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int sto
 VkImageView vka_tex_output_view(int id, VkCommandBuffer cb, uint8_t dim, vka_img **out);   // storage image for an emitted draw or dispatch
 VkFormat vka_tex_id_vkfmt(int id);   // the format texture ID id is viewed in, not its (possibly shared) image's (vka_tex.c)
 VkImageView vka_tex_id_view_bits(int id, VkCommandBuffer cb, VkImageLayout *layout);   // a storage view of its image as R32_UINT (4-byte texels), not written into the bindless table (vka_tex.c)
-int vka_tex_id_pending_rec(int id, uint8_t dim);
+int vka_tex_id_pending_rec(int id, uint8_t dim, int sampled);   // sampled: also when a sampled view of that shape needs the image remade with another view format
 int vka_tex_ahead(const int *ids, int n);
 void vka_tex_ahead_end(void);
 int vka_tex_id_storage_pending(int id);            // texture ID id's image exists without storage use and would be remade with it at its next storage binding (a draw ends its pass first)

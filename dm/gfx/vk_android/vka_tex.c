@@ -40,6 +40,7 @@ uint64_t vka_frame(void);
 
 // ---------- Formats ----------
 typedef struct { VkFormat vk; uint8_t kind, srgb; } fmt_ent;
+static VkFormatFeatureFlags feats(VkFormat f);
 static fmt_ent fmt_ent_of(int f) {
 #define C(v) (fmt_ent){VK_FORMAT_##v, 0, 0}
 #define U(v) (fmt_ent){VK_FORMAT_##v, 1, 0}
@@ -68,7 +69,8 @@ static fmt_ent fmt_ent_of(int f) {
     case 0x36: return (fmt_ent){VK_FORMAT_D32_SFLOAT_S8_UINT, 5, 0};
     case 0x37: case 0x38: return SRGB(R8G8B8A8_UNORM);
     case 0x39: return C(A4B4G4R4_UNORM_PACK16);   // Maxwell's packed formats start with R in the low bits
-    case 0x3A: case 0x3B: return C(A1B5G5R5_UNORM_PACK16);
+    case 0x3A: case 0x3B: return feats(VK_FORMAT_A1B5G5R5_UNORM_PACK16) ? C(A1B5G5R5_UNORM_PACK16) : C(A1R5G5B5_UNORM_PACK16);   // (a driver without it: red and blue exchanged by the sampled view, view_of)
+    case 0x96: case 0x97: return C(A1R5G5B5_UNORM_PACK16); case 0x98: return C(R5G5B5A1_UNORM_PACK16);
     case 0x3C: return C(B5G6R5_UNORM_PACK16); case 0x95: return C(R5G6B5_UNORM_PACK16);
     case 0x3D: return C(A2B10G10R10_UNORM_PACK32); case 0x3E: case 0x6B: return U(A2B10G10R10_UINT_PACK32); case 0x69: return C(A2B10G10R10_SNORM_PACK32); case 0x6A: case 0x6C: return S(A2B10G10R10_SINT_PACK32);
     case 0x3F: return C(B10G11R11_UFLOAT_PACK32); case 0x40: return C(E5B9G9R9_UFLOAT_PACK32);
@@ -5336,7 +5338,8 @@ static VkSamplerAddressMode wrap(int w) {
     switch (w) {
     case NVN_WRAP_MODE_REPEAT: return VK_SAMPLER_ADDRESS_MODE_REPEAT; case NVN_WRAP_MODE_MIRRORED_REPEAT: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
     case NVN_WRAP_MODE_CLAMP_TO_BORDER: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
-    case NVN_WRAP_MODE_MIRROR_CLAMP: case NVN_WRAP_MODE_MIRROR_CLAMP_TO_EDGE: case NVN_WRAP_MODE_MIRROR_CLAMP_TO_BORDER: return VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
+    case NVN_WRAP_MODE_MIRROR_CLAMP: case NVN_WRAP_MODE_MIRROR_CLAMP_TO_BORDER: VRED_ONCE("sampler wrap mode %d (mirrored once, then the border) has no Vulkan equivalent: the edge is repeated instead", w); return VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
+    case NVN_WRAP_MODE_MIRROR_CLAMP_TO_EDGE: return VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
     default: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     }
 }
@@ -5369,13 +5372,20 @@ static samp_ent *sampler_entry(const samp_par *p, int expanded) {
         .compareOp = p->cmp_func >= 1 && p->cmp_func <= 8 ? (VkCompareOp)(p->cmp_func - 1) : VK_COMPARE_OP_NEVER,
         .minLod = p->lod_min, .maxLod = mip ? p->lod_max : (p->lod_min < 0.25f ? 0.25f : p->lod_min),
         .borderColor = white ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : opaque ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK : VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK};
+    // A border colour Vulkan does not list, where a coordinate can reach it
+    static int nborder; const float *bc = p->border; VkSamplerCustomBorderColorCreateInfoEXT cb = {VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT, .customBorderColor.float32 = {bc[0], bc[1], bc[2], bc[3]}};
+    int reached = ci.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER || ci.addressModeV == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER || ci.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    int listed = bc[0] == bc[1] && bc[1] == bc[2] && ((bc[0] == 0 && (bc[3] == 0 || bc[3] == 1)) || (bc[0] == 1 && bc[3] == 1));
+    int custom = reached && !listed && nborder < V.border_max;
+    if (custom) { ci.pNext = &cb; ci.borderColor = VK_BORDER_COLOR_FLOAT_CUSTOM_EXT; }
+    else if (reached && !listed) VRED_ONCE("sampler border colour %g %g %g %g: the driver takes %d of its own: the nearest of black, white and transparent instead", bc[0], bc[1], bc[2], bc[3], V.border_max);
     if (!(ci.maxLod >= ci.minLod)) {
         VRED_ONCE("sampler has invalid LOD bounds %g and %g", ci.minLod, ci.maxLod);
         return NULL;
     }
     // Reduction: a filtered sample takes the min or max of the texels it covers instead of their weighted average (NVN 1 min, 2 max: Vulkan's own numbers).
     // samplerFilterMinmax guarantees it for the depth formats and R32_SFLOAT among others (Vulkan 1.2, "Required Format Support"), the formats depth pyramids use
-    VkSamplerReductionModeCreateInfo red = {VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO, .reductionMode = (VkSamplerReductionMode)p->reduction};
+    VkSamplerReductionModeCreateInfo red = {VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO, .pNext = ci.pNext, .reductionMode = (VkSamplerReductionMode)p->reduction};
     if (p->reduction == 1 || p->reduction == 2) {
         if (ci.compareEnable) VRED_ONCE("sampler comparison requires weighted reduction, ignoring mode %d", p->reduction);
         else if (V.minmax) ci.pNext = &red;
@@ -5383,6 +5393,7 @@ static samp_ent *sampler_entry(const samp_par *p, int expanded) {
     } else if (p->reduction) VRED_ONCE("sampler reduction mode %d not applied: not an NVN reduction mode", p->reduction);
     VkSampler s = VK_NULL_HANDLE;
     if (vk.vkCreateSampler(V.dev, &ci, NULL, &s)) return NULL;
+    nborder += custom;
     samp_ent *entries = realloc(g_samp, (size_t)(g_nsamp + 1) * sizeof *g_samp);
     if (!entries) { vk.vkDestroySampler(V.dev, s, NULL); return NULL; }
     g_samp = entries;
@@ -5423,6 +5434,10 @@ void vka_tex_feedback(vka_img *const *ims, const uint32_t *levels, int n) {
         for (int i = 0; i < g_nfb; i++) g_fb_bits |= fb_bit(g_fb_im[i]);
     }
 }
+static VkImageAspectFlags view_aspect(const treg_ent *e, const vka_img *im) {   // what texture e's view reads: colour, depth, or stencil under DEPTH_STENCIL_MODE_STENCIL
+    return im->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_IMAGE_ASPECT_COLOR_BIT : (im->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) && (e->t.stencil || (e->has_v && e->v.set_dsmode && e->v.dsmode)) ? VK_IMAGE_ASPECT_STENCIL_BIT :
+           im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_STENCIL_BIT;
+}
 static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int storage, VkFormat ovr, VkFormat *actual) {
     vka_fmt f; const view_t *v = e->has_v ? &e->v : NULL;
     if (!vka_fmt_of(v && v->set_format ? v->format : e->t.d.format, &f)) f = im->f;
@@ -5437,7 +5452,16 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     if (storage) nl = 1;
     else if (v && v->set_swizzle) m = (VkComponentMapping){swz1(v->swz[0]), swz1(v->swz[1]), swz1(v->swz[2]), swz1(v->swz[3])};
     else if (e->t.set_swz) m = (VkComponentMapping){swz1(e->t.swz & 7), swz1(e->t.swz >> 3 & 7), swz1(e->t.swz >> 6 & 7), swz1(e->t.swz >> 9 & 7)};
-    else { int fmt = v && v->set_format ? v->format : e->t.d.format; if (fmt == 0x37 || fmt == 0x6D || fmt == 0x6E || fmt == 0x6F || fmt == 0x70 || (fmt >= 0x71 && fmt <= 0x78) || fmt == 0x99 || fmt == 0x9B) m.a = VK_COMPONENT_SWIZZLE_ONE; }
+    // A format without alpha reads 1 there; Vulkan's image has the unused bits. (The enum's identity stands for the component's own channel.)
+    int vf_ = v && v->set_format ? v->format : e->t.d.format;
+    if (!storage && (vf_ == NVN_FORMAT_RGBX8_SRGB || vf_ == NVN_FORMAT_RGB5 || vf_ == NVN_FORMAT_BGR5 || (vf_ >= NVN_FORMAT_RGBX8 && vf_ <= NVN_FORMAT_RGBX32I) || vf_ == NVN_FORMAT_BGRX8 || vf_ == NVN_FORMAT_BGRX8_SRGB)) {
+        VkComponentSwizzle *c[4] = {&m.r, &m.g, &m.b, &m.a};
+        for (int i = 0; i < 4; i++) if (*c[i] == VK_COMPONENT_SWIZZLE_A || (i == 3 && *c[i] == VK_COMPONENT_SWIZZLE_IDENTITY)) *c[i] = VK_COMPONENT_SWIZZLE_ONE;
+    }
+    if (!storage && f.vk == VK_FORMAT_A1R5G5B5_UNORM_PACK16 && (vf_ == NVN_FORMAT_RGB5 || vf_ == NVN_FORMAT_RGB5A1)) {   // (fmt_ent_of: the format with red low is missing)
+        VkComponentSwizzle *c[4] = {&m.r, &m.g, &m.b, &m.a};
+        for (int i = 0; i < 4; i++) { VkComponentSwizzle s = *c[i] == VK_COMPONENT_SWIZZLE_IDENTITY ? (VkComponentSwizzle)(VK_COMPONENT_SWIZZLE_R + i) : *c[i]; *c[i] = s == VK_COMPONENT_SWIZZLE_R ? VK_COMPONENT_SWIZZLE_B : s == VK_COMPONENT_SWIZZLE_B ? VK_COMPONENT_SWIZZLE_R : s; }
+    }
     VkImageViewType vt = vt_want >= 0 ? (VkImageViewType)vt_want : view_type(tgt, na);
     // A sampled cube array can contain just one cube. A plain cube view may also name that
     // cube as layer 0 + 1 (nvn_mtl.m tex_by_id). Only expand this unambiguous first cube.
@@ -5476,7 +5500,7 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     if (vt_want >= 0 && !storage) for (int i = 0; i < g_nfb; i++) if (g_fb_im[i] == im->img && g_fb_lv[i] > l0 && g_fb_lv[i] < l0 + nl) {
         static _Atomic int n; if (!atomic_exchange(&n, 1)) VLOG("a pass samples the texture it renders (serial %llu level %u) through levels %u+%u: sampled through the levels below it", (unsigned long long)im->serial, g_fb_lv[i], l0, nl);
         nl = g_fb_lv[i] - l0; }
-    VkImageAspectFlags asp = im->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_IMAGE_ASPECT_COLOR_BIT : e->t.stencil || (v && v->set_dsmode && v->dsmode) ? VK_IMAGE_ASPECT_STENCIL_BIT : im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_STENCIL_BIT;
+    VkImageAspectFlags asp = view_aspect(e, im);
     return image_view(im, ovr ? ovr : e->img || storage ? f.vk : f.view, vt, asp, l0, nl, a0, na, storage ? NULL : &m, actual);
 }
 
@@ -5493,19 +5517,23 @@ static int storage_able(const vka_img *im, VkFormat need) {
 // recording holds it (the present reads img unlocked): that binding stays unbound and the next one tries again. Caller holds g_tmu; no render pass open in cb
 // need: a view format the binding asks for (a texture view in another format of the same texel size, bound as a shader image): an image whose format list lacks it is remade
 // the same way, once the pair is learned (img_view_learn), so the view sees the image's bits in that format instead of reading as unbound
-static int img_storage_upgrade(vka_img *im, VkCommandBuffer cb, VkFormat need) {
+// storage = 0: the same for a sampled view or a render target view of need, without asking for storage use
+enum { VIEW_TRIES = 8 };
+static int img_remake(vka_img *im, VkCommandBuffer cb, VkFormat need, int storage) {
     int listed = !need || img_lists(im, need);
-    if ((im->usage & VK_IMAGE_USAGE_STORAGE_BIT) && listed) return 1;
+    if ((!storage || (im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) && listed) return 1;
+    if (!storage && (im->par || im->nkids)) return 0;
     if (im->par || im->nkids) { VRED_ONCE("texture serial %llu: a level child or its parent bound as a shader image needs remaking with storage use, which they do not take (vka_tex.c level_child): the binding reads as unbound", (unsigned long long)im->serial); return 0; }
-    if (!cb || !storage_able(im, need) || im->holds > 1) return 0;
-    tex_t t = {0}; t.serial = im->serial; t.mem = im->mem; t.d = im->d; t.d.flags |= NVN_TEXTURE_FLAGS_IMAGE; t.L = im->L;
+    if (!cb || (storage ? !storage_able(im, need) : im->no_view >= VIEW_TRIES || im->rs) || im->holds > 1) return 0;
+    tex_t t = {0}; t.serial = im->serial; t.mem = im->mem; t.d = im->d; if (storage || (im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) t.d.flags |= NVN_TEXTURE_FLAGS_IMAGE; t.L = im->L;
     g_imkind = im->gpu_owned || im->mode == ST_ZERO;
     vka_img *n = img_create(&t, &im->f, im->base);
     g_imkind = 0;
     if (!n) return 0;
     if (need && !img_lists(n, need)) {   // the pair is not in the table (full, or DM_VK_VIEW_LEARN=0): the image stays as it is
-        g_img_bytes -= n->bytes; img_destroy(n); return 0; }
-    if (!(n->usage & VK_IMAGE_USAGE_STORAGE_BIT)) {   // the format's image limits refuse storage at this shape
+        g_img_bytes -= n->bytes; img_destroy(n); if (!storage) im->no_view = VIEW_TRIES; return 0; }
+    if (!storage && (im->usage & ~n->usage)) { g_img_bytes -= n->bytes; img_destroy(n); im->no_view = VIEW_TRIES; return 0; }   // (a use it has would be lost)
+    if (storage && !(n->usage & VK_IMAGE_USAGE_STORAGE_BIT)) {   // the format's image limits refuse storage at this shape
         VRED("texture serial %llu %ux%u VkFormat %d: bound as a shader image, but the driver has no storage use for it at this shape: its writes go nowhere", (unsigned long long)im->serial, im->w, im->h, im->f.vk);
         g_img_bytes -= n->bytes; img_destroy(n); im->no_storage = 1; return 0; }
     vka_img_barrier(cb, n->img, im->aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
@@ -5517,7 +5545,7 @@ static int img_storage_upgrade(vka_img *im, VkCommandBuffer cb, VkFormat need) {
     vk.vkCmdCopyImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, n->img, VK_IMAGE_LAYOUT_GENERAL, nc, c);
     vka_barrier(cb);
     VkImage oi = im->img; vka_imem od = im->m; void *ov = im->views; uint64_t ob = im->bytes;
-    im->img = n->img; im->m = n->m; im->views = NULL; im->usage = n->usage; im->cflags = n->cflags; im->nvf = n->nvf; memcpy(im->vf, n->vf, sizeof im->vf); im->bytes = n->bytes; im->fl = n->fl;   // (the new image's list whole: its learned formats too, need among them)
+    im->img = n->img; im->m = n->m; im->views = NULL; im->usage = n->usage; im->cflags = n->cflags; im->nvf = n->nvf; memcpy(im->vf, n->vf, sizeof im->vf); im->bytes = n->bytes; im->fl = n->fl; im->no_view = 0;   // (the new image's list whole: its learned formats too, need among them)
     n->img = oi; n->m = od; n->views = ov; n->bytes = ob; g_img_bytes -= ob;
     if (im->holds) { n->zold = im->zold; im->zold = n; }
     else vka_after(vka_fence_last() + 1, img_retired, n);
@@ -5526,9 +5554,26 @@ static int img_storage_upgrade(vka_img *im, VkCommandBuffer cb, VkFormat need) {
     int named = 0;
     for (int id = 1; id < g_ntreg; id++) { smap_ent *e = g_treg[id].t.serial ? map_get(g_treg[id].t.serial) : NULL; if (e && e->im == im) { dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id); named++; } }
     static _Atomic int k; if (atomic_fetch_add(&k, 1) < 16)
-        VLOGQ(tex, "texture serial %llu %ux%u format %#x (VkFormat %d) flags %#x: bound as a shader image %s, remade with storage use%s (content copied, %d texture IDs rewritten)",
-             (unsigned long long)im->serial, im->w, im->h, im->d.format, im->f.vk, im->d.flags, listed ? "without the image flag" : "through a view in another format", listed ? "" : " and that format in its list", named);
+        VLOGQ(tex, "texture serial %llu %ux%u format %#x (VkFormat %d) flags %#x: %s, remade with storage use%s (content copied, %d texture IDs rewritten)",
+             (unsigned long long)im->serial, im->w, im->h, im->d.format, im->f.vk, im->d.flags, !storage ? "viewed in another format" : listed ? "bound as a shader image without the image flag" : "bound as a shader image through a view in another format", listed ? "" : " and that format in its list", named);
     return 1;
+}
+static int img_storage_upgrade(vka_img *im, VkCommandBuffer cb, VkFormat need) { return img_remake(im, cb, need, 1); }
+// A sampled or render target view's format, when im's format list lacks it and im can be remade with it (the pair is learned for the images of this format and size made from
+// now on, so this happens to those made before the first such view alone); else UNDEFINED. Caller holds g_tmu
+static VkFormat sampled_need(VkFormat need, vka_img *im) {
+    if (!need || im->no_view >= VIEW_TRIES || im->f.kind > 2 || compressed(&im->f) || im->rs || im->par || im->nkids || need == raw_unorm_twin(im->f.vk) || img_lists(im, need)) return VK_FORMAT_UNDEFINED;
+    VkFormat x[VKFL_MAX]; int has = 0;
+    pthread_mutex_lock(&g_vlmu);
+    vl_learn(im->f.vk, need, im->w, im->h);
+    for (int i = vl_formats(im->f.vk, im->w, im->h, ((im->usage & VK_IMAGE_USAGE_STORAGE_BIT) || (im->d.flags & NVN_TEXTURE_FLAGS_IMAGE)) != 0, x, VL_PER_IMAGE); i-- > 0;) has |= x[i] == need;
+    pthread_mutex_unlock(&g_vlmu);
+    if (!has) im->no_view = VIEW_TRIES;
+    return has ? need : VK_FORMAT_UNDEFINED;
+}
+void vka_img_view_format(vka_img *im, VkFormat f, VkCommandBuffer cb) {   // before a render pass draws into im through a view in f
+    if (f == im->f.vk) return;
+    pthread_mutex_lock(&g_tmu); VkFormat need = sampled_need(f, im); if (need) img_remake(im, cb, need, 0); pthread_mutex_unlock(&g_tmu);
 }
 
 // A shader-image binding's view format need, when it is another uncompressed format of im's texel size that im's format list lacks: the pair is learned for every size of
@@ -5753,6 +5798,7 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
     // (img_storage_upgrade runs without nvn_pool_use: it copies image to image and never reads the storage)
     if (im && e->img && im->m.z) { pthread_mutex_lock(&g_tmu); img_own(im, cb); pthread_mutex_unlock(&g_tmu); }   // (shaders write it: memory of its own first)
     if (im && e->img && !(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) { pthread_mutex_lock(&g_tmu); img_storage_upgrade(im, cb, VK_FORMAT_UNDEFINED); pthread_mutex_unlock(&g_tmu); }
+    if (im && !e->img) { pthread_mutex_lock(&g_tmu); VkFormat need = sampled_need(view_fmt(e, im).view, im); if (need) img_remake(im, cb, need, 0); pthread_mutex_unlock(&g_tmu); }
     if (im && e->img) { VkFormat need = img_view_learn(e, im); if (need) { pthread_mutex_lock(&g_tmu); img_storage_upgrade(im, cb, need); pthread_mutex_unlock(&g_tmu); } }
     VkImageView view = (im && !treg_dead(id, e)) ? view_of(e, im, -1, 0, VK_FORMAT_UNDEFINED, NULL) : VK_NULL_HANDLE;
     if (!view) view = g_null_view;
@@ -6278,10 +6324,10 @@ VkImageView vka_tex_sampled_view_rec(int id, VkCommandBuffer cb, uint8_t dim, Vk
     if (!v) *fmt = VK_FORMAT_UNDEFINED;
     return v;
 }
-static int tex_id_pending(int id, uint8_t dim);
-int vka_tex_id_pending_rec(int id, uint8_t dim) {   // 0 at once when the memo holds the ID (its image was made)
+static int tex_id_pending(int id, uint8_t dim, int sampled);
+int vka_tex_id_pending_rec(int id, uint8_t dim, int sampled) {   // 0 at once when the memo holds the ID (its image was made)
     if (id > 0 && id < (1 << 20) && VKA_ENV("DM_VK_TEX_MEMO", 1) && vm_hit(vm_slot(id, dim), id, dim)) return 0;
-    return tex_id_pending(id, dim);
+    return tex_id_pending(id, dim, sampled);
 }
 VkSampler vka_samp_id_rec(int id) {
     if (id <= 0 || id >= 4096 * 4 || !g_sver || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return vka_samp_id(id);
@@ -6473,6 +6519,7 @@ static VkImageView id_view_ex(int id, VkCommandBuffer cb, uint8_t dim, int stora
         if (!rect->height) rect->height = 1;
     }
     int want = dim & DMSH_VK_DIM_SINT ? 2 : dim & DMSH_VK_DIM_UINT ? 1 : 0, have = vf.kind == 1 ? 1 : vf.kind == 2 ? 2 : 0;
+    if (want == 1 && im->aspect != VK_IMAGE_ASPECT_COLOR_BIT && view_aspect(&e, im) == VK_IMAGE_ASPECT_STENCIL_BIT) have = 1;   // (the stencil aspect of any depth format is an integer)
     VkFormat ovr = VK_FORMAT_UNDEFINED;
     if (vka_r64_image(dim)) {
         if (!storage || !V.image_atomic64 || vf.bw != 1 || vf.bh != 1 || vf.bpb != 8 || im->aspect != VK_IMAGE_ASPECT_COLOR_BIT) {
@@ -6489,6 +6536,7 @@ static VkImageView id_view_ex(int id, VkCommandBuffer cb, uint8_t dim, int stora
         ovr = class_twin(vf.vk, want);
         if (!ovr || vf.kind > 2) { pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); return VK_NULL_HANDLE; }
     }
+    if (!storage && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT) { pthread_mutex_lock(&g_tmu); VkFormat x = sampled_need(ovr ? ovr : vf.view, im); if (x) img_remake(im, cb, x, 0); pthread_mutex_unlock(&g_tmu); }   // (tex_id_pending ended the pass)
     VkFormat need = storage ? img_view_learn_fmt(ovr ? ovr : vf.vk, im) : VK_FORMAT_UNDEFINED;   // (a storage view in a format the image's list lacks: learned, the image remade below)
     if (storage && im->m.z) { pthread_mutex_lock(&g_tmu); img_own(im, cb); pthread_mutex_unlock(&g_tmu); }   // (a shader image: memory of its own before the draw writes it; vka_tex_id_storage_pending ended the pass)
     if (!storage && im->m.size >= big_min()) { pthread_mutex_lock(&g_tmu); im->nsamp++; pthread_mutex_unlock(&g_tmu); }   // (DM_VK_BIGIMG_MB: bound for sampling)
@@ -6658,6 +6706,11 @@ int vka_tex_id_buffer(int id, uint64_t *addr, uint32_t *elems, int *format) {
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
+// The format a sampled binding of shape dim reads texture e in: its view's, or that one's twin in the shader's numeric class (UNDEFINED: none)
+static VkFormat sampled_format(const treg_ent *e, const vka_img *im, uint8_t dim) {
+    vka_fmt f = view_fmt(e, im); int want = dim & DMSH_VK_DIM_SINT ? 2 : dim & DMSH_VK_DIM_UINT ? 1 : 0, have = f.kind == 1 ? 1 : f.kind == 2 ? 2 : 0;
+    return f.kind > 2 ? VK_FORMAT_UNDEFINED : want == have ? f.view : class_twin(f.vk, want);
+}
 int vka_tex_id_storage_pending(int id) {
     pthread_mutex_lock(&g_tmu);
     const treg_ent *te = direct_texture(id);
@@ -6666,7 +6719,7 @@ int vka_tex_id_storage_pending(int id) {
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
-static int tex_id_pending(int id, uint8_t dim) {
+static int tex_id_pending(int id, uint8_t dim, int sampled) {
     pthread_mutex_lock(&g_tmu);
     const treg_ent *te = direct_texture(id);
     int r = 0;
@@ -6678,12 +6731,15 @@ static int tex_id_pending(int id, uint8_t dim) {
             vka_img *im = e->im;
             r = !img_lists(im, VK_FORMAT_R64_UINT) && im->f.bpb == 8 && !compressed(&im->f) &&
                 !im->par && !im->nkids && storage_able(im, VK_FORMAT_R64_UINT);
+        } else if (sampled && e && e->im && !e->im->holds) {
+            r = sampled_need(sampled_format(te, e->im, dim), e->im) != VK_FORMAT_UNDEFINED;   // (remade with that view format)
+            if (r) e->im->no_view++;   // (counted: a binding that never gets that far must not end a pass at every draw)
         }
     }
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
-int vka_tex_id_pending(int id) { return tex_id_pending(id, 0); }
+int vka_tex_id_pending(int id) { return tex_id_pending(id, 0, 0); }
 VkSampler vka_samp_id(int id) {
     pthread_mutex_lock(&g_tmu);
     VkSampler s = VK_NULL_HANDLE;

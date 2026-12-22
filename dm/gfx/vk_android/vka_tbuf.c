@@ -64,6 +64,7 @@ VkBufferView vka_tbuf_view(int id, int writes) {
             VRED("buffer texture ID %d at %#llx: offset %#llx in its segment is not a multiple of the device's texel buffer alignment %llu: not bound", id, (unsigned long long)t.addr, (unsigned long long)off, (unsigned long long)al);
         return VK_NULL_HANDLE;
     }
+    if ((t.format >= NVN_FORMAT_RGBX8 && t.format <= NVN_FORMAT_RGBX32I) || t.format == NVN_FORMAT_BGRX8) VRED_ONCE("buffer texture of format %#x, which has no alpha: a shader that reads its alpha gets the stored bits, not 1", t.format);   // (Vulkan's buffer views have no swizzle)
     VkFormat fmt = t.f.vk;   // (an sRGB format's raw twin: a texel buffer has no sRGB decode)
     VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, fmt, &fp);
     VkFormatFeatureFlags need = writes ? VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT : VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT;
