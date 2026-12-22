@@ -152,6 +152,15 @@ final class ShaderLibs {
 
     private static final java.util.regex.Pattern LAYER_TITLE = java.util.regex.Pattern.compile("(?:01|04)[0-9a-fA-F]{14}");
 
+    /** The largest set a first Prepare translates whole before the game may start: minutes on a phone. Metroid Prime 4's 259,989 would take more than ten hours on a Thor */
+    static final int WHOLE_SET_MAX = 3000;
+
+    /** A first Prepare of a game with no bundled profile ends after its shader scan when the set is larger than that: the layer then builds what the game asks for */
+    static boolean startsBeforeWholeSet(boolean covered, boolean firstPrepare, int total) { return covered && firstPrepare && total > WHOLE_SET_MAX; }
+
+    /** Whether the layer has the tables it builds with: a bundled profile's, or the ones a generated profile's scan published (LayerService) */
+    static boolean layerInputs(boolean generated, String inputs) { return !generated || inputs != null && !inputs.isEmpty(); }
+
     /** The host captures NVN1 and NVN2 programs. The platform byte is available before the first program is submitted. */
     static boolean layerCovers(String titleId, String gameEnv) {
         if (titleId == null || !LAYER_TITLE.matcher(titleId).matches()) return false;

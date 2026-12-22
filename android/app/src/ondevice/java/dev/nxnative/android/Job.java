@@ -626,7 +626,7 @@ final class Job {
             Pack p = Pack.read(pack());
             if (!titleId().equals(p.titleId) || p.unfinishedModule() != null) return false;
             if (buildKey() != null && (p.simulated || !buildKey().equals(p.generatedKey()))) return false;
-            return (buildKey() == null && codeOnly()) || Pack.libraryProblem(pack(), titleId()) == null;
+            return codeOnly() || Pack.libraryProblem(pack(), titleId()) == null;
         } catch (IOException e) { return false; }
     }
 

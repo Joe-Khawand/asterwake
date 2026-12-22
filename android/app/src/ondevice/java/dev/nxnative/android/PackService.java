@@ -679,6 +679,12 @@ public final class PackService extends Service {
                 if (!waitWhileAuto(j)) break;
                 if (!waitForLayer(j, Job.STEPS[i])) break;
                 String s = Job.STEPS[i];
+                if (s.equals("shaders") && playsBeforeWholeSet(j)) {
+                    stepLog(j, "the scan found " + j.profile().shaderTotal + " shaders: the game may start now and builds the ones it asks for; Build all makes the whole set");
+                    j.codeOnly(true);
+                    save(j, true);
+                    continue;
+                }
                 j.stepState(s, "running");
                 int starts = j.start(s);
                 save(j, true);
@@ -877,6 +883,13 @@ public final class PackService extends Service {
         }
     }
 
+    /** Whether this job of a game with no bundled profile stops before the translation (ShaderLibs.startsBeforeWholeSet): its scan is published, the layer builds the rest in play */
+    private boolean playsBeforeWholeSet(Job j) {
+        Profile p = j.buildKey() == null ? null : j.profile();
+        return p != null && ShaderLibs.layerInputs(p.generated, p.shaderInputs)
+                && ShaderLibs.startsBeforeWholeSet(ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(this, j.titleId())), j.adopted().isEmpty(), p.shaderTotal);
+    }
+
     /** Runs step i; null when it is done, else why it failed */
     private String step(Job j, int i) throws IOException {
         String s = Job.STEPS[i];
@@ -898,7 +911,7 @@ public final class PackService extends Service {
         Profile profile = j.profile();
         if (profile == null) return Tx.s(R.string.prepare_imported_profile_missing);
         boolean generated = profile.generated;
-        if (generated && (j.codeOnly() || profile.gamesDir == null)) return Tx.s(R.string.prepare_imported_full_required);
+        if (generated && (profile.gamesDir == null || j.codeOnly() && !ShaderLibs.layerInputs(true, profile.shaderInputs))) return Tx.s(R.string.prepare_imported_full_required);
         File profileDir = generated ? new File(profile.gamesDir, j.titleId()) : null;
         String v = String.valueOf(j.version());
         // The update's RomFS and main: folders of the dump, or (a .nup) <file>.nup:update/<version>/romfs and …/exefs/main (base/… for version 0), which the

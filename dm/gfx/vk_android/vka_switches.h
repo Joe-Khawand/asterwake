@@ -391,6 +391,7 @@
     X(DM_VK_GATE_SYNC_OPENS,     0, live, sync, "", 0, "1: the game's own SyncWait on a gated submission opens that gate after DM_VK_GATE_CPU_MS, as before 2026-12-06 (Ocarina of Time's blinking vegetation)") \
     X(DM_VK_GATE_CPU_MS,         2, live, sync, "", 0, "=<ms>: how long a gate waits for its event while a CPU thread is blocked on work at or after it (not the game's own SyncWait on it) before it opens") \
     X(DM_VK_GATE_AFTER_PRESENT,  1, live, present, "", 0, "0: the replay makes a gate without first waiting until the presents it filled are on the queue (vka_present_settle)") \
+    X(DM_VK_PIPE_CODE,           VKS_AT_USE, restart, pso, "", 0, "=<shader key>[,<key>...]: what the driver made of these shaders (statistics, NIR, machine code) in $DM_TEMP/pipe-<key>.txt...") \
     X(DM_VK_PRESENT_ORDER,       1, live, present, "", 0, "0: the present copy waits for its frame's timeline value again (as before upstream #604); 1: by the queue's order and a barrier when the frame is all on the queue") \
     X(DM_VK_PRESENT_PREWAIT,     1, live, present, "", 0, "0: the present thread does not wait on the CPU for the frame before it takes the queue lock (as before; for...") \
     X(DM_VK_PRESENT_SCALE,       VKS_AT_USE, live, present, "", 0, "=nearest|bilinear|bicubic|fsr1|sgsr1|device: how the present scales the picture to the screen, in place of...") \

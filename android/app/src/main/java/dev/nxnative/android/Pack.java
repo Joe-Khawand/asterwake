@@ -237,11 +237,12 @@ final class Pack {
      * The game plays with no shader library of this APK's version or one it can play on, and builds its shaders while it runs (ShaderLibs.onDemand): the shader layer covers
      * it (a Switch 2 title, DM_VK_LAYER not switched off in gameEnv: Prefs.gameEnv) and the pack has no library of this version, none of a playable ABI and none from before
      * the ABI field. Then {@link #libraryProblem} does not block Play; a game the layer does not cover keeps it. A game the app has no profile for never qualifies, nor
+     * a generated profile before its shader scan is published (ShaderLibs.layerInputs), nor
      * one whose layer has no folder it can be built in (ShaderLibs.layerWritable: the host would have no layer and an empty library, so nothing would be drawn)
      */
     static boolean shadersOnDemand(File dir, String titleId, String gameEnv) {
-        Profile p = Profile.of(titleId);
-        return p != null && !p.generated && ShaderLibs.onDemand(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, gameEnv)
+        Profile p = profileFor(dir, titleId);
+        return p != null && ShaderLibs.layerInputs(p.generated, p.shaderInputs) && ShaderLibs.onDemand(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, gameEnv)
                 && ShaderLibs.layerWritable(dir, ShaderLibs.tempOf(titleId));
     }
 

@@ -189,6 +189,17 @@ class Jvm(unittest.TestCase):
         self.assertEqual(k(1, 0, 0, 0), 'skip true', 'covered, the pack does not play yet')
         self.assertEqual(k(0, 0, 1, 0), 'skip false', 'nothing plays without the shaders')
 
+    def test_start_before_the_whole_set(self):
+        """A game with no bundled profile starts after its shader scan when its set is large, as a bundled one does; the layer needs what the scan published"""
+        e = lambda c, f, n: self.java('early', c, f, n)
+        self.assertEqual(e(1, 1, 259989), 'early true', 'Metroid Prime 4: more than ten hours of translation')
+        self.assertEqual(e(1, 1, 3001), 'early true'); self.assertEqual(e(1, 1, 3000), 'early false', 'minutes: the whole set, no pop-in')
+        self.assertEqual(e(0, 1, 259989), 'early false', 'the layer is off: nothing would build them')
+        self.assertEqual(e(1, 0, 259989), 'early false', 'Build all from the game page: what the player asked for')
+        i = lambda g, s: self.java('inputs', g, s)
+        self.assertEqual(i(0, '-'), 'inputs true'); self.assertEqual(i(1, 'a1b2'), 'inputs true')
+        self.assertEqual(i(1, 'empty'), 'inputs false', 'before the scan'); self.assertEqual(i(1, '-'), 'inputs false')
+
     def test_layer_writable(self):
         """The pack's shaders/layer, else the temporary folder's shader_layer; nothing is made by the check"""
         d = self.tmp / 'w'; pack = d / 'pack'; temp = d / 'temp/' / GAME
