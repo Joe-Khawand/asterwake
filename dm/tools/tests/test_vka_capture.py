@@ -162,5 +162,58 @@ int main(void) {
             subprocess.run(['./region'], cwd=temp, check=True, stdout=subprocess.PIPE)
 
 
+    def test_contents_of_textures_outside_the_captured_pools_are_read_back(self):
+        enc = (GFX / 'vk_android/vka_capture.c').read_text()
+        code = r"""
+#include "nvn_capture.h"
+#include "nvn_hmap.h"
+#include <assert.h>
+#define CRED(...) ((void)0)
+typedef struct { int inited, track, gpu_owned; uint32_t w, h, depth, levels, layers, samples; struct { int vk; } f; nvn_texdesc d; } vka_img;
+typedef struct { int b; uint8_t *p; } vcap_hbuf; typedef int VkCommandBuffer; typedef uint64_t VkDeviceSize;
+static vka_img im; static int reads, kinds; static cap_writer g_cap_w; static uint32_t g_cap_cur_submit;
+static vka_img *vka_tex_acquire(uint64_t s) { return s < 9 ? &im : NULL; }
+static vka_img *vka_cap_shared(const tex_t *t) { return NULL; }
+static void vka_tex_drop(vka_img *i) {}
+static int vka_cap_cpuw(uint64_t s) { return 0; }
+static int cap_in_pool(const tex_t *t) { return t->mem != NULL; }
+static void cap_fail(const char *w) { abort(); }
+static void cap_tex_enc(tex_t *t, const char *w) {}
+#define cap_buf_put(b, d, n) (kinds += (n) == sizeof(cap_tknd))
+#define cap_buf_free(b) ((void)0)
+static uint32_t vcap_subs(vka_img *i, cap_tsub **s, uint64_t *n) { *s = calloc(1, sizeof **s); *n = 0; return 1; }
+static uint64_t vcap_sub_off(const cap_tsub *s, uint32_t n) { return 0; }
+static int vcap_hbuf_make(vcap_hbuf *b, uint64_t n) { return 1; }
+static void vcap_hbuf_free(vcap_hbuf *b) {}
+static VkCommandBuffer vcap_cb_begin(void) { return 1; }
+static int vcap_cb_run(VkCommandBuffer c) { return 1; }
+static void vcap_img_copy(VkCommandBuffer c, vka_img *i, cap_tsub *s, uint32_t n, int b, int in) { reads++; }
+#define cap_put(...) ((void)0)
+static int g_cap_no_read; static uint64_t g_cap_lost, g_cap_tex_skip, g_cap_tex_bytes, g_cap_tex_n; static cap_buf g_cap_kind;
+static nvn_hmap g_cap_read = {.klen = 8}, g_cap_img = {.klen = 8};
+"""
+        code += section(enc, 'static void cap_tex_read(const tex_t *t, int rec) {', '\n}\n') + '\n}\n'
+        code += r"""
+static void read_back(uint64_t serial, void *mem, int want_reads, int want_kinds) {
+    tex_t t = {.magic = MAGIC('T', 'E', 'X', 0), .serial = serial, .mem = mem}; reads = kinds = 0; cap_tex_read(&t, 0);
+    assert(reads == want_reads && kinds == want_kinds);
+}
+int main(void) {
+    im = (vka_img){.inited = 1, .track = 1};   // follows its storage: made again from the pool, or read back without one
+    read_back(1, &im, 0, 1); read_back(2, NULL, 1, 0);
+    im.gpu_owned = 1;                          // one image under two textures: once by storage, always without
+    read_back(3, NULL, 1, 0); read_back(4, &im, 0, 0);
+    assert(!g_cap_lost); read_back(9, NULL, 0, 0); assert(g_cap_lost == 1);
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            src = Path(temp) / 'read.c'
+            src.write_text(code)
+            nvn = GFX / 'nvn'
+            subprocess.run(['cc', '-w', '-std=gnu11', '-U__APPLE__', '-D__ANDROID__', '-I', nvn, '-I', nvn / 'include', src, '-o', 'read'], cwd=temp, check=True)
+            subprocess.run(['./read'], cwd=temp, check=True, stdout=subprocess.PIPE)
+
+
 if __name__ == '__main__':
     unittest.main()

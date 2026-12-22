@@ -217,7 +217,7 @@ static int g_cap_active, g_cap_done, g_cap_failed;
 static uint32_t g_cap_submit, g_cap_cur_submit;
 static uint64_t g_cap_presents;
 static cap_writer g_cap_w;
-static uint64_t g_cap_gone, g_cap_nostore, g_cap_ns, g_cap_unmapped, g_cap_segs, g_cap_tex_bytes, g_cap_tex_n, g_cap_tex_skip;
+static uint64_t g_cap_lost, g_cap_gone, g_cap_nostore, g_cap_ns, g_cap_unmapped, g_cap_segs, g_cap_tex_bytes, g_cap_tex_n, g_cap_tex_skip;
 typedef struct { uint64_t lo, size; uint32_t kind, pending; uint64_t *hash; } cap_region;
 static cap_region *g_cap_reg; static uint32_t g_cap_nreg;
 static uint32_t *g_cap_rid; static uint32_t g_cap_nrid;
@@ -470,23 +470,27 @@ static void cap_seg_write(uint32_t idx) {
 // The images of textures the frame can reach (registered, or named by a record: rec). An image that follows its storage (tracked, not written by the GPU) is made again from
 // the pools at replay, as the live run made it; one the CPU wrote is marked so (CAP_TK_CPU) to take the same path. Every other image's content is read back now (CAP_TPIX,
 // pixfmt a VkFormat, pad bit 0 = the GPU wrote it): render targets, copy destinations, images filled once from storage. A texture without an image that would share a live
-// one's (same storage and shape, vka_tex_get) takes that image's content
+// one's (same storage and shape, vka_tex_get) takes that image's content.
+// A texture whose storage is outside the captured pools (cap_in_pool) has nothing else to be made from: its image is always read back, also one that follows its storage and
+// one read back for another texture already (the replay finds shared images by their storage). Mario Kart World's masks came back as zeros without it
 static void cap_tex_read(const tex_t *t, int rec) {
     if (g_cap_no_read || !t || !t->serial || t->magic != MAGIC('T', 'E', 'X', 0)) return;
     uintptr_t seen = (uintptr_t)nvn_hm_get(&g_cap_read, &t->serial);
     if (seen == 1 || (seen == 2 && !rec)) return;
     vka_img *im = vka_tex_acquire(t->serial); int shared = 0;
     if (!im && rec) { im = vka_cap_shared(t); shared = im != NULL; }
+    int here = cap_in_pool(t);
     nvn_hm_put(&g_cap_read, &t->serial, (void *)(uintptr_t)(!im && !rec ? 2 : 1));
     if (!seen) {
-        int cpu = vka_cap_cpuw(t->serial) || (im && !shared && im->track && !im->gpu_owned);
+        int cpu = here && (vka_cap_cpuw(t->serial) || (im && !shared && im->track && !im->gpu_owned));
         cap_tknd k = {*t, cpu ? CAP_TK_CPU : 0, 0};
         if (k.kind) { cap_tex_enc(&k.t, "texture kind"); cap_buf_put(&g_cap_kind, &k, sizeof k); }
     }
+    if (!im || !im->inited) { if (!here && !seen && g_cap_lost++ < 8) CRED("texture ser=%llu %ux%u format %#x: neither storage in a captured pool nor an image: zeros at replay", (unsigned long long)t->serial, t->d.width, t->d.height, t->d.format); }
     if (!im) return;
-    if (!im->inited || (im->track && !im->gpu_owned)) { vka_tex_drop(im); return; }
+    if (!im->inited || (here && im->track && !im->gpu_owned)) { vka_tex_drop(im); return; }
     uint64_t key = (uint64_t)(uintptr_t)im;
-    if (nvn_hm_get(&g_cap_img, &key)) { vka_tex_drop(im); return; }
+    if (here && nvn_hm_get(&g_cap_img, &key)) { vka_tex_drop(im); return; }
     nvn_hm_put(&g_cap_img, &key, (void *)1);
     cap_tsub *subs; uint64_t total; uint32_t nsub = vcap_subs(im, &subs, &total);
     if (!nsub) {
@@ -728,10 +732,10 @@ void nvn_cap_present(const tex_t *t, const int crop[4]) {
         g_cap_w.f = NULL;
     } else ok = cap_close(&g_cap_w);
     char hex[65]; for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", p.sha256[i]);
-    LOG("%sDM_NVN_CAPTURE: frame %d: %u submits, %llu segments, %u regions, %u textures (%llu read back, %.1f MB; %llu not captured), %llu addresses outside the pools, %llu registered textures outside them (%llu texture records written without storage); "
+    LOG("%sDM_NVN_CAPTURE: frame %d: %u submits, %llu segments, %u regions, %u textures (%llu read back, %.1f MB; %llu not captured), %llu addresses outside the pools, %llu registered textures outside them (%llu texture records written without storage, %llu textures with neither storage nor an image); "
         "%.1f MB in %.0f ms → %s%s; live digest %s (%ux%u VkFormat %u)",
         g_cap_failed || !ok ? "[RED] " : "", g_cap_frame, g_cap_submit, (unsigned long long)g_cap_segs, g_cap_nreg, g_cap_ntex, (unsigned long long)g_cap_tex_n, g_cap_tex_bytes / 1048576.0,
-        (unsigned long long)g_cap_tex_skip, (unsigned long long)g_cap_unmapped, (unsigned long long)g_cap_gone, (unsigned long long)g_cap_nostore, raw / 1048576.0, p.capture_ms, g_cap_path, ok ? "" : " (incomplete)", hex, p.width, p.height, p.pixfmt);
+        (unsigned long long)g_cap_tex_skip, (unsigned long long)g_cap_unmapped, (unsigned long long)g_cap_gone, (unsigned long long)g_cap_nostore, (unsigned long long)g_cap_lost, raw / 1048576.0, p.capture_ms, g_cap_path, ok ? "" : " (incomplete)", hex, p.width, p.height, p.pixfmt);
     g_cap_active = 0; g_cap_done = 1;
 }
 #endif
