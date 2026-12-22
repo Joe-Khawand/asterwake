@@ -170,7 +170,7 @@ class Mesh(unittest.TestCase):
         self.refused(program(stage(STAGE_STORE, 0x9800, rb=0)), 'stage memory mode 0x9800', stage='ms', local=[32, 1, 1], mesh=[32, 16, 128, 0, 1, 2, 3])
 
     def test_refused_window_of_the_other_stage(self):
-        self.refused(program(stage(STAGE_STORE, TASK_WRITE, rb=0, imm=4)), 'in a mesh program', stage='ms', local=[32, 1, 1], mesh=[32, 16, 128, 0, 1, 2, 3])
+        self.refused(program(stage(STAGE_STORE, TASK_WRITE, rb=0, imm=4)), 'outside the aligned record area', stage='ms', local=[32, 1, 1], mesh=[32, 16, 128, 0, 1, 2, 3])
         self.refused(program(stage(STAGE_STORE, PLANES, rb=0)), 'in a task program', stage='ts', local=[32, 1, 1], mesh=[0, 0, 64])
 
     def test_refused_outside_task_and_mesh(self):

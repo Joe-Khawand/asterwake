@@ -23,7 +23,7 @@ XLATE = os.environ.get('DMSH_TEST_XLATE')
 def functions():
     ns = dict(os=os, struct=struct, dmsh_ampere=dmsh_ampere, FACTS={}, re=re, abi=abi,
               VK=dict(DIM_UINT=128, DIM_SINT=64, DIM_MASK=7))
-    for file, names in [('dmsh_build.py', ('job_for', 'decode_ubo_tex')), ('vk_android_build.py', ('dim_byte', 'fold_push_offsets'))]:
+    for file, names in [('dmsh_build.py', ('job_for', 'decode_ubo_tex', 'early_fragment_tests')), ('vk_android_build.py', ('dim_byte', 'fold_push_offsets'))]:
         tree = ast.parse((TOOLS / file).read_text())
         funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
         exec(compile(ast.Module(funcs, []), file, 'exec'), ns)
