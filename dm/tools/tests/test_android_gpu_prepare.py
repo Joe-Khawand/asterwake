@@ -601,6 +601,8 @@ class ProgressTest {
         assert ComputeProgress.forBuild(context, "title", null) == null;
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"100 8092 0");
         assert ComputeProgress.forBuild(context, "title", null).done == 100;
+        Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"10 50 0");   // the shader parts' own record
+        assert ComputeProgress.forBuild(context, "title", null).done == 110 && ComputeProgress.forBuild(context, "title", null).total == 8142;
     }
 }
 ''')

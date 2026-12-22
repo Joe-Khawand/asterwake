@@ -8,7 +8,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
-/** Last complete checkpoint of the selected driver's offline compute pass. */
+/** Last complete checkpoint of the selected driver's offline pass: compute pipelines, then shader parts. */
 final class ComputeProgress {
     final int done, total;
     ComputeProgress(int done, int total) { this.done = done; this.total = total; }
@@ -35,7 +35,10 @@ final class ComputeProgress {
 
     static ComputeProgress forBuild(Context c, String title, String build) {
         File root = c.getExternalFilesDir(null);
-        return root == null ? null : read(file(c, GpuCacheLease.cacheDirectory(root, title, build), title));
+        if (root == null) return null;
+        File file = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
+        ComputeProgress compute = read(file), parts = read(new File(file + ".parts"));   // the graphics pipelines' shader parts, made after the compute pass (vka_parts.inc)
+        return compute == null || parts == null ? compute : new ComputeProgress(compute.done + parts.done, compute.total + parts.total);
     }
 
     String percent() {
