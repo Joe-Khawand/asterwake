@@ -10,6 +10,7 @@ extern const uint8_t nx_shader_edits[], nx_shader_edits_end[];
 extern const uint8_t nx_shader_edits_optional[], nx_shader_edits_optional_end[];
 #endif
 #include "vka_abi_compat.h"
+#include <dirent.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -100,6 +101,25 @@ int vka_shlib_empty(vka_shlib *L, dmsh_vk_header *h, const char *chain, const ch
     h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; h->subgroup_size = sg; h->ssbo_align = sa;
     h->blob_off = sizeof *h;   // (entry, binding and module tables: no records, at offset 0; an empty blob after the header)
     return vka_shlib_check(L, h, sizeof *h, chain, vk_chain, game, NULL, err, errn);
+}
+int vka_shlib_older_layer(const char *layers, const char *cur, const char *chain, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *out, size_t n) {
+    uint32_t have = 0, most = 0; time_t bt = 0; out[0] = 0;
+    for (int pass = 0; pass < 2; pass++) {   // what this version has and the fullest of the others, then the choice
+        DIR *d = opendir(layers); struct dirent *de;
+        while (d && (de = readdir(d))) {
+            char p[1200]; struct stat st; vka_shlib t;
+            if (strncmp(de->d_name, DMSH_VK_DIR_PREFIX, strlen(DMSH_VK_DIR_PREFIX)) || snprintf(p, sizeof p, "%s/%s/" DMSH_VK_LIB_FILE, layers, de->d_name) >= (int)sizeof p) continue;
+            if (vka_shlib_open_file(&t, p, chain, cur, game, abi, NULL, 0, &st) != 1) continue;
+            uint32_t c = t.h->entry_count; int own = !strcmp(de->d_name + strlen(DMSH_VK_DIR_PREFIX), cur), fits = t.by_abi == 1 && t.h->subgroup_size == sg && t.h->ssbo_align == sa;
+            vka_shlib_close(&t);
+            if (own) { have = c; continue; }
+            if (!fits) continue;
+            if (!pass) { if (c > most) most = c; }
+            else if (c > have && c >= most - most / 2 && (!out[0] || st.st_mtime > bt || (st.st_mtime == bt && strcmp(p, out) > 0)) && strlen(p) < n) { strcpy(out, p); bt = st.st_mtime; }
+        }
+        if (d) closedir(d);
+    }
+    return out[0] != 0;
 }
 int vka_shlib_extract(vka_shlib *out, const vka_shlib *L, const dmsh_vk_entry *e, char *err, size_t errn) {
     memset(out, 0, sizeof *out);

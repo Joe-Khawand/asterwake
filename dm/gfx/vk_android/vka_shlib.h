@@ -36,6 +36,11 @@ int vka_shlib_extract(vka_shlib *out, const vka_shlib *L, const dmsh_vk_entry *e
 // (vka_shader.c lib_load, android/SHADERS.md "Shaders the library lacks"): every key is a miss. 1 = L usable (0 only for a header string of the wrong length)
 int vka_shlib_empty(vka_shlib *L, dmsh_vk_header *h, const char *chain, const char *vk_chain, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *err, size_t errn);
 
+// After an update that moved the library version: the run-time layer an earlier version left in layers (<layer folder>/lib, folders v-<version>), to be played while this
+// version's is being made. It must read as this host's own ABI and translator answers and hold more shaders than this version's (cur, 12 hex digits) has so far; of several, the
+// newest that holds at least half of what the fullest does (one that only ran for a moment is passed over). 1 = its file's path in out
+int vka_shlib_older_layer(const char *layers, const char *cur, const char *chain, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *out, size_t n);
+
 uint64_t vka_shlib_key(const uint8_t md[8]);   // the host's 8-byte program key (prog_key) as the library's sort key: its 16 hex digits read as one big-endian number
 const dmsh_vk_entry *vka_shlib_find(const vka_shlib *L, uint64_t key);   // NULL = not in the library
 static inline const dmsh_vk_bind *vka_shlib_binds(const vka_shlib *L, const dmsh_vk_entry *e) { return L->bind + e->bind; }

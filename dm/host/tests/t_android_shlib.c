@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 static int g_fail;
@@ -514,6 +516,31 @@ static void test_compat(void) {
     free(I.p);
 }
 
+// ---------- After an update: the earlier version's run-time layer that is played while this version's is made (vka_shlib_older_layer) ----------
+static void put_layer(const char *root, const char *v, unsigned entries, const char *abi, long mtime) {
+    char p[600]; snprintf(p, sizeof p, "%s/v-%s", root, v); mkdir(p, 0777); snprintf(p, sizeof p, "%s/v-%s/dmsh_vk.lib", root, v);
+    img_t I = make_lib(); dmsh_vk_header *H = (dmsh_vk_header *)I.p; memset(H->vk_chain, 0, sizeof H->vk_chain); memcpy(H->vk_chain, v, strlen(v)); memcpy(H->abi, abi, 12); H->entry_count = entries; H->subgroup_size = 64; H->ssbo_align = 64;
+    FILE *f = fopen(p, "wb"); if (f) { fwrite(I.p, 1, I.n, f); fclose(f); } free(I.p);
+    struct timeval t[2] = {{mtime, 0}, {mtime, 0}}; utimes(p, t);
+}
+static void test_older_layer(void) {
+    char root[] = "/tmp/shlayerXXXXXX", got[600], cmd[64]; if (!mkdtemp(root)) { CHECK(0, "no folder"); return; }
+#define OLDER(sg) vka_shlib_older_layer(root, DMSH_VK_CHAIN, DMSH_CHAIN, "0100000000001000", DMSH_VK_ABI, sg, 64, got, sizeof got)
+    CHECK(!OLDER(64), "an empty folder gave %s", got);
+    put_layer(root, "aaaaaaaaaaaa", 2, DMSH_VK_ABI, 1000); put_layer(root, "bbbbbbbbbbbb", 2, "0123456789ab", 3000);
+    CHECK(OLDER(64) && strstr(got, "v-aaaaaaaaaaaa/"), "the one of this ABI, got %s", got);
+    CHECK(!OLDER(32), "other translator answers taken: %s", got);
+    put_layer(root, "cccccccccccc", 1, DMSH_VK_ABI, 2000);
+    CHECK(OLDER(64) && strstr(got, "v-cccccccccccc/"), "the newest with at least half, got %s", got);
+    put_layer(root, "cccccccccccc", 0, DMSH_VK_ABI, 2000);
+    CHECK(OLDER(64) && strstr(got, "v-aaaaaaaaaaaa/"), "a newer one that hardly ran is passed over, got %s", got);
+    put_layer(root, DMSH_VK_CHAIN, 1, DMSH_VK_ABI, 4000);
+    CHECK(OLDER(64) && strstr(got, "v-aaaaaaaaaaaa/"), "this version's still has fewer, got %s", got);
+    put_layer(root, DMSH_VK_CHAIN, 2, DMSH_VK_ABI, 4000);
+    CHECK(!OLDER(64), "this version's has them all, got %s", got);
+    snprintf(cmd, sizeof cmd, "rm -r %s", root); if (system(cmd)) printf("%s stays\n", root);
+}
+
 // ---------- The write log's two formats (vka_gml.h), written as the modules write them ----------
 static void gml_store_bitmap(uint32_t *w, int entry) { w[entry >> 5] |= 1u << (entry & 31); }   // GlobalToStorage since a319e773: the entry's bit (a load, then an atomic or)
 static void gml_store_pages(uint32_t *w, uint64_t addr) {   // before it: the page into the hash set, 8 compare-and-swap probes, word 0 when none is free
@@ -561,6 +588,7 @@ int main(void) {
     test_made();
     test_entry_hash(); test_extract();
     test_compat();
+    test_older_layer();
     test_gml();
     test_walk();
     test_real();

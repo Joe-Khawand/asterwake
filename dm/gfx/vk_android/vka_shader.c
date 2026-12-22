@@ -169,6 +169,10 @@ static int verify_scan(const char *dir, const char *path, const char *marker) {
     return n > 0 && (size_t)n < sizeof file && !strcmp(file, path) && lstat(marker, &st) < 0 && errno == ENOENT;
 }
 
+static int layer_older(char *out, size_t n) {   // (vka_shlib_older_layer in the layer folder)
+    char libs[1100]; snprintf(libs, sizeof libs, "%s/lib", layer_root());
+    return vka_shlib_older_layer(libs, DMSH_VK_CHAIN, DMSH_CHAIN, DM_GAME_ID, DMSH_VK_ABI, DMSH_VK_SUBGROUP_SIZE, DMSH_VK_SSBO_ALIGN, out, n);
+}
 static int lib_load(void) {
     if (g_lib_state) return g_lib_state > 0;
     g_lib_state = -1;
@@ -211,6 +215,11 @@ static int lib_load(void) {
             VRED("shader library %s: this host's version %s is %s; playing version %s, made before versioned shader updates (no ABI in its header, this host's is %s): "
                  "it may draw wrong. Update the shaders once in the app; later updates are then partial", path, DMSH_VK_CHAIN, why, v, DMSH_VK_ABI);
             snprintf(path, sizeof path, "%s", old); have = 1;
+        } else if (layer_root() && layer_older(best, sizeof best) && vka_shlib_open(&g_lib, best, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, err, sizeof err)) {
+            // No library, and an update left the run-time layer empty: the earlier version's layer is played like a sampled keep, so the game starts with its whole picture while
+            // this version's is made, and each shader the new tools make differently takes its place when it arrives. Until 2026-12-22 every update started such a game black
+            VLOG("shader library %s: none in the pack, and this version's shader layer has fewer shaders than an earlier one's: playing %s (%u shaders) while it is made", path, best, g_lib.h->entry_count);
+            snprintf(path, sizeof path, "%s", best); have = 1; g_kept = VKA_KEPT_SAMPLED;
         } else if (layer_root()) {
             // No library at all, but the run-time layer may make every shader the game asks for (android/SHADERS.md "Shaders the library lacks"): an empty library of this
             // host's header, so every key is a miss (noted, requested, its draws skipped until the layer has it). Its translator answers are the ones this host's tools build
