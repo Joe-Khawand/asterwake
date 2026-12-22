@@ -153,6 +153,10 @@ ondevice/java/dev/nxnative/android/PackService.java	) is not prepared:
 ondevice/java/dev/nxnative/android/PackService.java	) is prepared next
 ondevice/java/dev/nxnative/android/PackService.java	 is not prepared: 
 ondevice/java/dev/nxnative/android/PackService.java	tries again, and goes on without what still fails: 
+ondevice/java/dev/nxnative/android/PackService.java	going on while charging, after Android's daily limit for background work; 
+ondevice/java/dev/nxnative/android/PackService.java	pausing: Android ended the charging job; 
+ondevice/java/dev/nxnative/android/PackService.java	pausing: refused: no foreground service now
+ondevice/java/dev/nxnative/android/PackService.java	refused by Android: 
 
 # English source arrays of pickers: the UI shows the R.array.arr_* resources (Tx.arr); the constants stay for the tests, logs and the stored index order
 main/java/dev/nxnative/android/DlssTune.java	Nearest neighbor

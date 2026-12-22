@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">Не хватает шейдеров</string>
     <string name="home_show_defaults_for_all_games">Показать общие настройки игр</string>
     <string name="home_start_anyway">Всё равно запустить</string>
+    <string name="home_not_all_built">Ещё не всё скомпилировано</string>
+    <string name="home_build_first">Шейдеры этой игры компилируются до первого запуска, чтобы картинка была полной, а игра шла плавно. Если начать сейчас, части изображения могут отсутствовать, и возможны рывки.</string>
     <string name="home_that_file_is_not_a">Приложение не может прочитать этот файл как изображение.</string>
     <string name="home_that_sound_could_not_be">Не удалось прочитать звук. Нужен короткий аудиофайл до 2 МБ.</string>
     <string name="home_the_app_needs_all_files">Для чтения дампа игры приложению нужен доступ ко всем файлам. Разрешите доступ и вернитесь.</string>
@@ -936,6 +938,7 @@
     <string name="prepare_the_ones_it_has_stay">"Имеющиеся шейдеры остаются без изменений. Команда «Обновить шейдеры» пересоздаст их все в этой версии. "</string>
     <string name="prepare_shaders_older_built_while_playing">Шейдеры: старые, скомпилированы во время игры</string>
     <string name="prepare_also_build_all_shaders_now">Также скомпилировать все шейдеры сейчас</string>
+    <string name="prepare_code_and_all_shaders">Приложение перепишет код игры (несколько минут) и скомпилирует все её шейдеры (%1$s, лучше на зарядке). Без них части изображения могут отсутствовать, и возможны рывки.</string>
     <string name="prepare_recommended_build_all_shaders">Рекомендуем скомпилировать все шейдеры сейчас для более плавной игры (%1$s, лучше на зарядке).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">Уже можно играть. Недостающие шейдеры будут компилироваться во время игры.</string>
     <string name="prepare_you_can_play_now_older">Уже можно играть со старыми шейдерами.</string>
@@ -1310,10 +1313,6 @@
     <string name="prepare_build_all_on_the_game_2">Команда «Скомпилировать все» на странице игры создаст весь набор сейчас, а «Импортировать библиотеку» позволит загрузить библиотеку с компьютера.</string>
     <string name="prepare_a_label_at_the_top">"Индикатор вверху показывает ход работы. Следующие запуски будут намного быстрее, так как шейдеры сохраняются. "</string>
     <string name="prepare_longest_in_a_big_game">"дольше всего в большой игре (сначала заставка и вступление, затем каждое новое место). При компиляции первых шейдеров телефон нагревается, оставьте его на зарядке. "</string>
-    <string name="prepare_best_on_the_charger_or">, лучше на зарядке) или сделайте это позже через «Скомпилировать все» на странице игры.</string>
-    <string name="prepare_to_translate_it_in_the">», чтобы перевести их в рамках этой же задачи (</string>
-    <string name="prepare_the_whole_set_of_shaders">Полный набор шейдеров необязателен. Отметьте «</string>
-    <string name="prepare_the_app_rewrites_the_game">"Приложение перепишет код игры (несколько минут), после чего можно играть. Шейдеры компилируются во время игры, поэтому в первые минуты на новом месте возможны рывки.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">Сохранение уже переведённых шейдеров</string>
     <string name="prepare_still_working_last_update">" · работа продолжается, последнее обновление "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  шейдеры актуальны, перевод не требуется"</string>

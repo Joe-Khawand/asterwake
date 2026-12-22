@@ -1197,7 +1197,7 @@ public final class MainActivity extends Activity {
         if (!addWithPack(dir, id, pack)) return;
         String save = i.getStringExtra("save");
         if (save != null) Prefs.folder(this, "save_" + id, new File(save).getPath());
-        if (i.getBooleanExtra("run", false)) for (Game g : games) if (GameList.samePath(g.gameDir, dir.getPath())) { launch(g); break; }
+        if (i.getBooleanExtra("run", false)) for (Game g : games) if (GameList.samePath(g.gameDir, dir.getPath())) { startEarly.add(g.gameDir); launch(g); break; }   // (a test's start, never a question)
     }
 
     /** The intent without its adb control extras (AdbControl) while Prefs.adbControl refuses them: MainActivity is exported, so any app may send them (a toast and a
@@ -2920,6 +2920,7 @@ public final class MainActivity extends Activity {
                     .setNegativeButton(Tx.s(R.string.home_edition_choose_switch), (d, w) -> { Edition.set(this, c.titleId, false); launch(c, artCard); }).show();
             return;
         }
+        int program = 0;
         if (Edition.on(this, card.titleId) && Edition.offered(card)) {   // the card's edition switch: program 1 of its set, as a game of its own (Edition.forPlay)
             Game e = Edition.forPlay(this, card);
             if (e == null && Profile.curated(Edition.program1(new File(card.gameDir))) == null) {   // no pack and no profile of its own: the phone prepares it for the generic host
@@ -2932,6 +2933,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             card = e;
+            program = 1;
         }
         Game g = Folders.repack(this, card);   // a remembered pack folder that is gone: the usual search instead
         File saveGone = Folders.goneSave(this, g);
@@ -2982,6 +2984,7 @@ public final class MainActivity extends Activity {
         // The host loads <pack>/shaders/v-<its DMSH_VK_CHAIN>/dmsh_vk.lib: without it the game runs but draws nothing. Say so, and offer to prepare the shaders
         // (a dump) or another pack folder
         String lp = Pack.libraryProblem(new File(g.packDir), g.titleId);
+        if (buildsFirst(this, g)) { askBuildFirst(g, artCard, program); return; }
         if (lp != null && Pack.shadersOnDemand(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))) {   // no library to play on, the shader layer builds what the game asks for as it runs: no question
             if (!Prefs.layerExplained(this, g.titleId)) {   // the first start of this game on demand: once, what to expect (Prefs.layerExplained)
                 Prefs.markLayerExplained(this, g.titleId);
@@ -3025,6 +3028,35 @@ public final class MainActivity extends Activity {
             return;
         }
         start(g, artCard);
+    }
+
+    /** The games Start anyway was chosen for in this process (buildsFirst): asked once per launcher start, not at every Play */
+    private static final java.util.Set<String> startEarly = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Whether Play asks before it starts this game: it could start, but not everything it draws with is built (ComputeProgress.allBuilt), and this phone can build it. Every
+     * game builds all of it before its first play; an earlier start is the player's choice, after a warning. Reads files
+     */
+    static boolean buildsFirst(android.content.Context c, Game g) {
+        File pack = new File(g.packDir);
+        if ("fake".equals(BuildConfig.NX_PACK_ENGINE) || startEarly.contains(g.gameDir) || ComputeProgress.allBuilt(c, pack, g.titleId)) return false;
+        boolean plays = Pack.libraryBlock(pack, g.titleId, Prefs.layerEnv(c, g.titleId)) == null || Pack.playableLibrary(pack, g.titleId) != null || Pack.legacyLibrary(pack, g.titleId) != null;
+        return plays && (Ondevice.isDump(new File(g.gameDir)) || Ondevice.gpuRecheck(c, g) != null);
+    }
+
+    /** What is not built yet and what an early start costs: Build shaders (the preparation, or its progress when it runs already), Start anyway, or Cancel */
+    private void askBuildFirst(Game g, Game artCard, int program) {
+        File pack = new File(g.packDir);
+        Profile profile = Pack.profileFor(pack, g.titleId);
+        ComputeProgress made = Pack.libraryProblem(pack, g.titleId) != null ? null : ComputeProgress.forBuild(this, g.titleId, profile == null ? null : profile.buildKey);
+        String left = made != null ? made.detail() : Pack.libraryProblem(pack, g.titleId) != null ? Ondevice.shadersText(pack, g.titleId) : "";
+        new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_not_all_built)).setMessage(Tx.s(R.string.home_build_first) + (left.isEmpty() ? "" : "\n\n" + left))
+                .setPositiveButton(Tx.s(R.string.prepare_build_shaders), (d, w) -> Ondevice.buildFirst(this, g, program))
+                .setNeutralButton(Tx.s(R.string.home_start_anyway), (d, w) -> {
+                    startEarly.add(g.gameDir);
+                    Prefs.markLayerExplained(this, g.titleId);   // (this question said it)
+                    launch(g, artCard);
+                }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
     /** The games Play anyway was chosen for in this process (an untested game version): asked once per launcher start, not at every Play */

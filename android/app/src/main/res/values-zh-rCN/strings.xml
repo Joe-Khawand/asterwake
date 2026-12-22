@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">缺少着色器</string>
     <string name="home_show_defaults_for_all_games">显示所有游戏的默认设置</string>
     <string name="home_start_anyway">仍然启动</string>
+    <string name="home_not_all_built">尚未全部生成</string>
+    <string name="home_build_first">这个游戏的着色器会在首次游玩前生成，这样画面完整、运行流畅。如果现在启动，部分画面可能缺失，游戏也可能卡顿。</string>
     <string name="home_that_file_is_not_a">该文件不是本应用可读取的图片。</string>
     <string name="home_that_sound_could_not_be">无法读取该声音（短音频文件，最大 2 MB）。</string>
     <string name="home_the_app_needs_all_files">应用需要“所有文件”访问权限才能读取你的游戏转储。请允许后再返回。</string>
@@ -887,6 +889,7 @@
     <string name="prepare_the_ones_it_has_stay">已有的着色器保持原样；“更新着色器”会用此版本重新生成全部。</string>
     <string name="prepare_shaders_older_built_while_playing">着色器：版本较旧，游玩时生成</string>
     <string name="prepare_also_build_all_shaders_now">同时现在生成所有着色器</string>
+    <string name="prepare_code_and_all_shaders">应用会重写游戏代码（需要几分钟）并生成全部着色器（%1$s，最好接通充电器）。没有它们，部分画面可能缺失，游戏也可能卡顿。</string>
     <string name="prepare_recommended_build_all_shaders">推荐：现在构建所有着色器，游玩更流畅（%1$s，最好在充电时）。</string>
     <string name="prepare_you_can_play_now_built_as_you_play">现在就可以玩；缺少的着色器会在游玩时构建。</string>
     <string name="prepare_you_can_play_now_older">现在可以用旧的着色器游玩。</string>
@@ -1252,10 +1255,6 @@
     <string name="prepare_build_all_on_the_game_2">游戏页面上的“全部生成”会现在生成整套着色器，“导入库”可导入在电脑上生成的库。</string>
     <string name="prepare_a_label_at_the_top">"顶部的标签显示进度；由于着色器会保留，之后的启动会快得多。 "</string>
     <string name="prepare_longest_in_a_big_game">"在大型游戏中耗时最长（先处理标题和开场，然后是每个新地点）：手机正在生成首批着色器并会发热，请保持充电。 "</string>
-    <string name="prepare_best_on_the_charger_or">，最好接通充电器），或以后在游戏页面用“全部生成”完成。</string>
-    <string name="prepare_to_translate_it_in_the">”，在同一任务中转换它（</string>
-    <string name="prepare_the_whole_set_of_shaders">整套着色器是可选的：勾选“</string>
-    <string name="prepare_the_app_rewrites_the_game">"应用会重写游戏代码（需要几分钟），然后即可游玩。它会在你游玩时生成着色器，所以在新地点的最初几分钟可能卡顿。\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">保留已转换的着色器</string>
     <string name="prepare_still_working_last_update">" · 仍在进行，上次更新 "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  着色器已是最新：无需转换"</string>

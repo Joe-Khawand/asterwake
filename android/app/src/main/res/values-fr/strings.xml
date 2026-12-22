@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">Shaders manquants</string>
     <string name="home_show_defaults_for_all_games">Afficher les valeurs par défaut pour tous les jeux</string>
     <string name="home_start_anyway">Lancer quand même</string>
+    <string name="home_not_all_built">Tout n\'est pas encore créé</string>
+    <string name="home_build_first">Les shaders de ce jeu sont créés avant la première partie, pour que l\'image soit complète et le jeu fluide. Si vous lancez le jeu maintenant, des parties de l\'image peuvent manquer et le jeu peut saccader.</string>
     <string name="home_that_file_is_not_a">Ce fichier n\'est pas une image que l\'app peut lire.</string>
     <string name="home_that_sound_could_not_be">Ce son n\'a pas pu être lu (un court fichier audio, 2 Mo au maximum).</string>
     <string name="home_the_app_needs_all_files">L\'app a besoin de l\'accès à Tous les fichiers pour lire votre dump du jeu. Autorisez-le, puis revenez.</string>
@@ -897,6 +899,7 @@
     <string name="prepare_the_ones_it_has_stay">"Ceux qu'il a déjà restent tels quels ; Mettre à jour les shaders les refait tous avec cette version. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shaders : anciens, créés pendant le jeu</string>
     <string name="prepare_also_build_all_shaders_now">Créer aussi tous les shaders maintenant</string>
+    <string name="prepare_code_and_all_shaders">L\'app réécrit le code du jeu (quelques minutes) et crée tous ses shaders (%1$s, de préférence sur secteur). Sans eux, des parties de l\'image peuvent manquer et le jeu peut saccader.</string>
     <string name="prepare_recommended_build_all_shaders">Recommandé : construire tous les shaders maintenant pour un jeu plus fluide (%1$s, idéalement sur le chargeur).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">Tu peux jouer maintenant ; les shaders manquants se construisent pendant le jeu.</string>
     <string name="prepare_you_can_play_now_older">Tu peux jouer maintenant avec les anciens shaders.</string>
@@ -1268,10 +1271,6 @@
     <string name="prepare_build_all_on_the_game_2">Tout créer sur la page du jeu fait tout l\'ensemble maintenant, et Importer une bibliothèque y prend une bibliothèque créée sur un ordinateur.</string>
     <string name="prepare_a_label_at_the_top">"Une étiquette en haut montre la progression, et les démarrages suivants sont bien plus rapides car les shaders sont conservés. "</string>
     <string name="prepare_longest_in_a_big_game">"plus long dans un gros jeu (il commence par le titre et l'intro, puis chaque nouveau lieu) : le téléphone crée les premiers shaders et chauffe, gardez-le donc en charge. "</string>
-    <string name="prepare_best_on_the_charger_or">, de préférence sur secteur), ou faites-le plus tard avec Tout créer sur la page du jeu.</string>
-    <string name="prepare_to_translate_it_in_the">\" pour le traduire dans la même tâche (</string>
-    <string name="prepare_the_whole_set_of_shaders">L\'ensemble complet de shaders est facultatif : cochez \"</string>
-    <string name="prepare_the_app_rewrites_the_game">"L'app réécrit le code du jeu (quelques minutes), puis le jeu se lance. Il crée des shaders pendant que vous jouez, les premières minutes dans un nouveau lieu peuvent donc saccader.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">Conservation des shaders déjà traduits</string>
     <string name="prepare_still_working_last_update">" · toujours en cours, dernière mise à jour "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  shaders à jour : rien à traduire"</string>

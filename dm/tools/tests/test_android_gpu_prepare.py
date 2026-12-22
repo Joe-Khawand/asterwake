@@ -582,6 +582,14 @@ class Prefs {
 class AdvancedSettings { static String parts; static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; } }
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
 class R { static class string { static int compute_checkpoint, compute_empty; } }
+class Profile { String buildKey; }
+class Pack {
+    static String problem; static File older;
+    static String libraryProblem(File d, String t) { return problem; }
+    static File playableLibrary(File d, String t) { return older; }
+    static File legacyLibrary(File d, String t) { return null; }
+    static Profile profileFor(File d, String t) { return null; }
+}
 class Tx { static String s(int id, Object... args) { return java.util.Arrays.toString(args); } }
 class ProgressTest {
     public static void main(String[] args) throws Exception {
@@ -619,6 +627,14 @@ class ProgressTest {
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"10 50 0");   // the shader parts' own record
         assert ComputeProgress.forBuild(context, "title", null).done == 110 && ComputeProgress.forBuild(context, "title", null).total == 8142;
         AdvancedSettings.parts = null; assert ComputeProgress.forBuild(context, "title", null).total == 8092;   // turned off again
+        // Whether Play may start without a question: the whole set of shaders and every pass
+        assert !ComputeProgress.allBuilt(context, cache, "title");   // 100 of 8,092 pipelines
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0");
+        assert ComputeProgress.allBuilt(context, cache, "title");
+        AdvancedSettings.parts = "1"; assert !ComputeProgress.allBuilt(context, cache, "title");   // 10 of 50 shader parts
+        AdvancedSettings.parts = null; Pack.problem = "no library"; assert !ComputeProgress.allBuilt(context, cache, "title");   // built while playing
+        Pack.older = cache; assert ComputeProgress.allBuilt(context, cache, "title");   // a whole set of an older version
+        Files.delete(ComputeProgress.file(context, cache, "title").toPath()); assert !ComputeProgress.allBuilt(context, cache, "title");   // no pass ran for this driver
     }
 }
 ''')

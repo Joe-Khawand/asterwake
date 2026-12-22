@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">Gölgelendiriciler eksik</string>
     <string name="home_show_defaults_for_all_games">Tüm oyunların varsayılanlarını göster</string>
     <string name="home_start_anyway">Yine de başlat</string>
+    <string name="home_not_all_built">Henüz her şey oluşturulmadı</string>
+    <string name="home_build_first">Görüntü eksiksiz olsun ve oyun akıcı çalışsın diye bu oyunun gölgelendiricileri ilk oynayıştan önce oluşturulur. Şimdi başlatırsanız görüntünün bazı parçaları eksik olabilir ve oyun takılabilir.</string>
     <string name="home_that_file_is_not_a">Bu dosya, uygulamanın okuyabildiği bir resim değil.</string>
     <string name="home_that_sound_could_not_be">Bu ses okunamadı (kısa bir ses dosyası, en fazla 2 MB).</string>
     <string name="home_the_app_needs_all_files">Uygulamanın oyun dökümünü okuması için Tüm dosyalara erişim gerekir. İzin verip geri dönün.</string>
@@ -892,6 +894,7 @@
     <string name="prepare_the_ones_it_has_stay">"Mevcut olanlar yapıldıkları gibi kalır; Gölgelendiricileri güncelle hepsini bu sürümle yeniden yapar. "</string>
     <string name="prepare_shaders_older_built_while_playing">Gölgelendiriciler: eski, oynarken oluşturuldu</string>
     <string name="prepare_also_build_all_shaders_now">Tüm gölgelendiricileri de şimdi oluştur</string>
+    <string name="prepare_code_and_all_shaders">Uygulama oyunun kodunu yeniden yazar (birkaç dakika) ve tüm gölgelendiricilerini oluşturur (%1$s, en iyisi şarjda). Bunlar olmadan görüntünün bazı parçaları eksik olabilir ve oyun takılabilir.</string>
     <string name="prepare_recommended_build_all_shaders">Önerilen: daha akıcı oyun için tüm gölgelendiricileri şimdi derle (%1$s, en iyisi şarjdayken).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">Şimdi oynayabilirsin; eksik gölgelendiriciler oynarken derlenir.</string>
     <string name="prepare_you_can_play_now_older">Şimdi eski gölgelendiricilerle oynayabilirsin.</string>
@@ -1260,10 +1263,6 @@
     <string name="prepare_build_all_on_the_game_2">Oyun sayfasındaki Tümünü oluştur tüm seti şimdi yapar, oradaki Kitaplık içe aktar ise bir bilgisayarda oluşturulmuş birini alır.</string>
     <string name="prepare_a_label_at_the_top">"En üstteki bir etiket ilerlemeyi gösterir ve sonraki başlatmalar çok daha hızlıdır, çünkü gölgelendiriciler saklanır. "</string>
     <string name="prepare_longest_in_a_big_game">"büyük bir oyunda en uzunu (başlık ve girişle başlar, sonra her yeni yer): telefon ilk gölgelendiricileri yapıyor ve ısınıyor, bu yüzden şarjda tutun. "</string>
-    <string name="prepare_best_on_the_charger_or">, en iyisi şarjda) ya da sonra oyun sayfasındaki Tümünü oluştur ile yapın.</string>
-    <string name="prepare_to_translate_it_in_the">\" kutusunu işaretleyin, aynı işte çevrilsin (</string>
-    <string name="prepare_the_whole_set_of_shaders">Gölgelendiricilerin tüm seti isteğe bağlıdır: \"</string>
-    <string name="prepare_the_app_rewrites_the_game">"Uygulama oyunun kodunu yeniden yazar (birkaç dakika), sonra oyun oynanır. Gölgelendiricileri siz oynarken oluşturur, bu yüzden yeni bir yerdeki ilk dakikalar takılabilir.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">Önceden çevrilmiş gölgelendiriciler korunuyor</string>
     <string name="prepare_still_working_last_update">" · hâlâ çalışıyor, son güncelleme "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  gölgelendiriciler güncel: çevrilecek bir şey yok"</string>

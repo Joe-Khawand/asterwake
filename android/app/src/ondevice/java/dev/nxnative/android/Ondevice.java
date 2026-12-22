@@ -72,13 +72,25 @@ final class Ondevice {
         panel.picked(dump, false, null, again);
     }
 
+    /**
+     * Play's "Build shaders" (MainActivity.askBuildFirst): everything this listed game still lacks, with no further question: the shader translation and the code when it needs
+     * it, or only the GPU's pass. A preparation that runs already shows its progress. program: 1 for a set's Switch 2 Edition
+     */
+    static void buildFirst(MainActivity a, Game g, int program) {
+        if (panel == null || panel.a != a) return;
+        Job j = gpuRecheck(a, g);
+        if (j != null && !panel.alive()) { panel.select(j); panel.show(); panel.userAsked = true; panel.startService(j); return; }
+        panel.wantShaders = true;
+        panel.picked(new File(g.gameDir), true, null, false, false, false, program);
+    }
+
     /** Shaders a delta update of this pack translates (the profile's manifest rows for the pack's older libraries, ShaderLibs.toTranslate), -1 when the manifest has none of them */
     static int deltaShaders(File packDir, String titleId) { return Pack.deltaShaders(packDir, titleId); }
 
     /** What making a pack's shaders does and takes, for Prepare's dialogs: an update of the changed ones when the manifest knows the pack's older library, else all of them */
     static String shadersText(File packDir, String titleId) {
         int n = deltaShaders(packDir, titleId);
-        Profile p = Profile.of(titleId);
+        Profile p = Pack.profileFor(packDir, titleId);   // (an unlisted game's shader count is its build's, from the scan)
         if (n == 0) return Tx.s(R.string.prepare_shaders_up_to_date_nothing_2);
         if (n > 0 && p != null) return String.format(Locale.getDefault(), "Translating %,d new shaders (the other %,d are reused; %s, in the background).",
                 n, p.shaderTotal - n, ShaderLibs.minutesText(n));
@@ -568,7 +580,7 @@ final class Ondevice {
     static boolean busy(MainActivity a) { return panel != null && panel.a == a && panel.alive(); }
 
     /** Called by the ready tile's background check, including tiles for generated builds. */
-    static Job gpuRecheck(MainActivity a, Game g) {
+    static Job gpuRecheck(Context a, Game g) {
         File dump = new File(g.gameDir);
         if (!gpuAccess(a, g.gameDir, g.packDir)) return null;
         File f = Job.fileOf(DumpCheck.workOf(dump, g.titleId));
@@ -1316,15 +1328,17 @@ final class Ondevice {
                 boolean older = Pack.libraryOf(pd) == null && (Pack.playableLibrary(pd, r.titleId) != null || Pack.legacyLibrary(pd, r.titleId) != null);
                 boolean builds = onLayer || r.buildKey == null && Pack.shaderLayerFills(pd, r.titleId, env);   // what is missing is built while the game runs (else it plays on the older shaders as they are)
                 ShaderState.Need need = ShaderState.need(onLayer, older, code, shaders);
-                if (need == ShaderState.Need.NOTHING) { adopt(r, pd, false, false, card); return; }
+                if (need == ShaderState.Need.NOTHING) { adopt(r, pd, false, false, card, start && f.wantShaders); return; }
                 if (card && need == ShaderState.Need.CODE_AND_SHADERS) return;   // an automatic update never starts a whole Prepare: the card says what is needed
                 String why = (f.build != null ? f.build + "\n\n" : code ? Tx.s(R.string.prepare_the_pack_s_game_code_2) : "") + (lp != null ? lp + "\n\n" : "");
                 int delta = shaders ? deltaShaders(pd, r.titleId) : -1;
-                String minutes = ShaderLibs.minutesText(delta >= 0 ? delta : Profile.of(r.titleId).shaderTotal);
+                Profile scanned = Pack.profileFor(pd, r.titleId);
+                int total = (scanned != null ? scanned : Profile.of(r.titleId)).shaderTotal;
+                String minutes = ShaderLibs.minutesText(delta >= 0 ? delta : total);
                 if (need == ShaderState.Need.CODE_SHADERS_OPTIONAL) {
                     // a code update of a pack that plays without new shaders: the code only, keeping the pack's older library; the shaders are recommended, not forced
                     if (card && start) { adopt(r, pd, true, false, true); return; }
-                    if (start) { adopt(r, pd, true, false); return; }
+                    if (start) { adopt(r, pd, true, f.wantShaders); return; }
                     askCode(r, pd, why, PrepareText.recommendText(minutes, builds), f.wantShaders);
                     return;
                 }
@@ -1333,7 +1347,7 @@ final class Ondevice {
                 boolean optional = need == ShaderState.Need.SHADERS_OPTIONAL;   // Prepare shaders for a pack that plays without them (code only, an older library): offered, recommended
                 String what = optional ? (delta > 0 ? shadersText(pd, r.titleId) + " " : "") + PrepareText.recommendText(minutes, builds)
                         : code && shaders ? (delta >= 0 ? Tx.s(R.string.prepare_rewriting_the_game_s_code_3) + shadersText(pd, r.titleId)
-                                : Tx.s(R.string.prepare_rewriting_the_game_s_code_2) + ShaderLibs.jobMinutesText(Profile.of(r.titleId).shaderTotal) + Tx.s(R.string.prepare_in_the_background))
+                                : Tx.s(R.string.prepare_rewriting_the_game_s_code_2) + ShaderLibs.jobMinutesText(total) + Tx.s(R.string.prepare_in_the_background))
                         : code ? Tx.s(R.string.prepare_rewriting_the_game_s_code)
                         : shadersText(pd, r.titleId);
                 Ui.explain(a, code ? Tx.s(R.string.prepare_update_the_pack) : optional ? Tx.s(R.string.prepare_build_all_shaders_now) : Tx.s(R.string.prepare_prepare_shaders), what, why + "Pack: " + pd)
@@ -1368,8 +1382,7 @@ final class Ondevice {
                     a.error(Tx.s(R.string.err_cannot_start_reason, e.getMessage()));
                 }
             };
-            if (!r.untested && prof.prepareOnImport(r.build)) go.accept(true);
-            else if (start) go.accept(false);
+            if (start || !r.untested && prof.prepareOnImport(r.build)) go.accept(true);   // everything before the first play
             else askPrepare(r, prof, text, where, covered, go);
         }
 
@@ -1382,7 +1395,7 @@ final class Ondevice {
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             Ui.add(box, Ui.body(a, text), 0);
-            Ui.Setting all = alsoShaders(covered, false);
+            Ui.Setting all = alsoShaders(covered, true);   // everything before the first play, unless the player unticks it
             if (all != null) Ui.add(box, all.view, 8);
             Ui.add(box, Ui.details(a, where), 8);
             Ui.add(box, Ui.small(a, Tx.s(R.string.prepare_have_a_pack_made_elsewhere)), 16);
@@ -1421,13 +1434,16 @@ final class Ondevice {
             adopt(r, packDir, code, shaders, false);
         }
 
-        void adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, boolean card) {
+        void adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, boolean card) { adopt(r, packDir, code, shaders, card, false); }
+
+        /** gpu: also start the GPU's pass of a pack that fits (buildFirst) */
+        void adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, boolean card, boolean gpu) {
             try {
                 Job j = Job.adopt(r, packDir, code, shaders);
                 if (!writable(j)) return;
                 j.save();
                 select(j);
-                if (code || shaders) { show(); startService(j, card); return; }
+                if (code || shaders || gpu && j.needsPublishedGpuPass(a)) { show(); startService(j, card); return; }
                 Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
                 Pack p = Pack.read(packDir);
                 Game g = new Game(r.titleId, p.name.isEmpty() || j.buildKey() != null && p.name.equals(j.titleId()) ? j.name() : p.name, r.dump.getPath(), packDir.getPath());

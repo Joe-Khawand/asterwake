@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">المُظلِّلات مفقودة</string>
     <string name="home_show_defaults_for_all_games">إظهار الإعدادات الافتراضية لكل الألعاب</string>
     <string name="home_start_anyway">ابدأ على أي حال</string>
+    <string name="home_not_all_built">لم يكتمل البناء بعد</string>
+    <string name="home_build_first">تُبنى مُظلِّلات هذه اللعبة قبل اللعب لأول مرة، لتكون الصورة كاملة وتعمل اللعبة بسلاسة. إذا بدأت الآن فقد تغيب أجزاء من الصورة وقد تتقطّع اللعبة.</string>
     <string name="home_that_file_is_not_a">هذا الملف ليس صورة يستطيع التطبيق قراءتها.</string>
     <string name="home_that_sound_could_not_be">تعذّرت قراءة هذا الصوت (ملف صوتي قصير، 2 ميغابايت كحد أقصى).</string>
     <string name="home_the_app_needs_all_files">يحتاج التطبيق إلى إذن «الوصول إلى كل الملفات» لقراءة تفريغ لعبتك. اسمح به ثم عد.</string>
@@ -912,6 +914,7 @@
     <string name="prepare_the_ones_it_has_stay">"الموجودة منها تبقى كما صُنعت؛ «تحديث المُظلِّلات» يصنعها كلها من جديد بهذا الإصدار. "</string>
     <string name="prepare_shaders_older_built_while_playing">المُظلِّلات: أقدم، وتُبنى أثناء اللعب</string>
     <string name="prepare_also_build_all_shaders_now">ابنِ كل المُظلِّلات الآن أيضًا</string>
+    <string name="prepare_code_and_all_shaders">يعيد التطبيق كتابة رمز اللعبة (بضع دقائق) ويبني كل مُظلِّلاتها (%1$s، والأفضل مع الشاحن). من دونها قد تغيب أجزاء من الصورة وقد تتقطّع اللعبة.</string>
     <string name="prepare_recommended_build_all_shaders">يُنصح ببناء كل المظلّلات الآن لتشغيل أسلس (%1$s، والأفضل أثناء الشحن).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">يمكنك اللعب الآن؛ تُبنى المظلّلات الناقصة أثناء اللعب.</string>
     <string name="prepare_you_can_play_now_older">يمكنك اللعب الآن على المظلّلات الأقدم.</string>
@@ -1292,10 +1295,6 @@
     <string name="prepare_build_all_on_the_game_2">«بناء الكل» في صفحة اللعبة يصنع المجموعة كاملة الآن، و«استيراد مكتبة» هناك يأخذ مكتبة بُنيت على حاسوب.</string>
     <string name="prepare_a_label_at_the_top">"تُظهر تسمية في الأعلى التقدم، وتكون عمليات البدء اللاحقة أسرع بكثير لأن المُظلِّلات تُحفظ. "</string>
     <string name="prepare_longest_in_a_big_game">"الأطول في لعبة كبيرة (يبدأ بالعنوان والمقدمة، ثم كل مكان جديد): الهاتف يصنع أولى المُظلِّلات ويسخن، لذا أبقِه قيد الشحن. "</string>
-    <string name="prepare_best_on_the_charger_or">، والأفضل مع الشاحن)، أو افعل ذلك لاحقًا بـ «بناء الكل» في صفحة اللعبة.</string>
-    <string name="prepare_to_translate_it_in_the">» لتحويلها في المهمة نفسها (</string>
-    <string name="prepare_the_whole_set_of_shaders">المجموعة الكاملة من المُظلِّلات اختيارية: فعّل «</string>
-    <string name="prepare_the_app_rewrites_the_game">"يعيد التطبيق كتابة رمز اللعبة (بضع دقائق)، ثم تعمل اللعبة. تُبنى المُظلِّلات أثناء اللعب، لذا قد يحدث تقطّع في الدقائق الأولى في مكان جديد.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">الإبقاء على المُظلِّلات المحوّلة سابقًا</string>
     <string name="prepare_still_working_last_update">" · لا يزال يعمل، آخر تحديث "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  المُظلِّلات محدّثة: لا شيء للتحويل"</string>
