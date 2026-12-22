@@ -54,3 +54,6 @@ void dm_touch_script(const dm_touch *t, int n);   // scripted touches (DM_KEYS, 
 // Timing: when a save write fails (disk full etc.) within one of the game's save transactions (between two Commits), so that this Commit is refused and the previously committed save is unchanged, it is called once per refused transaction;
 // the next transaction that succeeds commits as usual, and the front end need not do any recovery. err = the first failing errno (ENOSPC = 28 means out of space). Called on the game thread; the front end switches to the main thread itself and must not block
 void front_save_failed(int err);
+// The error applet (nn::err, hle_err.c): the error's code as the title ("" none) and the game's own text (UTF-8, "" none); the calling thread waits until the player closes it.
+// 1 closed, -1 nothing shown (no window, or a front end without it: the weak default)
+int front_message(const char *title, const char *text);

@@ -300,6 +300,11 @@
     <string name="game_dynamic_rendering">العرض الديناميكي</string>
     <string name="game_edit_the_controls_layout">تعديل تخطيط عناصر التحكم…</string>
     <string name="game_enter_text">إدخال نص</string>
+    <string name="game_error">خطأ</string>
+    <string name="game_error_code">رمز الخطأ %1$s</string>
+    <string name="game_error_reported">أبلغت اللعبة عن خطأ.</string>
+    <string name="game_save_storage_full">مساحة التخزين ممتلئة. لم يُحفظ تقدمك.</string>
+    <string name="game_save_not_written">تعذّر حفظ تقدمك.</string>
     <string name="game_extra_environment">متغيرات بيئة إضافية</string>
     <string name="game_for_this_game_only_default">لهذه اللعبة فقط. الافتراضي يتبع الإعدادات.</string>
     <string name="game_frame_generation_lossless_scaling_yo">توليد الإطارات (Lossless Scaling، بملف Lossless.dll الخاص بك)</string>

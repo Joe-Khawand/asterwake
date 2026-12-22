@@ -70,6 +70,13 @@ int android_text_input(const char *title, const char *sub, const char *guide, co
 typedef int (*nxhost_user_select_fn)(void *ctx, const char *const *names, const int *offered, int n, int def);
 NXHOST_API void nxhost_user_select_callback(nxhost_user_select_fn fn, void *ctx);
 int android_user_select(const char *const *names, const int *offered, int n, int def);   // host-internal (front_android.c): -2 without a callback
+// Messages over the game, called from a guest thread. NXHOST_MESSAGE_ERROR: the game's error applet, title its code and text its own message (UTF-8, either may be empty); fn returns
+// once the player has closed it, and the input is held as for text. The two save kinds: a save was not written, the storage full or another reason; title and text are empty, and fn
+// returns at once. Without a callback nothing is shown
+enum { NXHOST_MESSAGE_ERROR = 0, NXHOST_MESSAGE_SAVE_FULL = 1, NXHOST_MESSAGE_SAVE_FAILED = 2 };
+typedef void (*nxhost_message_fn)(void *ctx, int kind, const char *title, const char *text);
+NXHOST_API void nxhost_message_callback(nxhost_message_fn fn, void *ctx);
+int android_message(int kind, const char *title, const char *text);   // host-internal (front_android.c): 1, or -1 without a callback
 // The controller applet's join screen (nn::hid::ShowControllerSupport, pad_join.h). The host calls fn(ctx, 1) from the guest thread when the screen opens and fn(ctx, 0) when
 // it ends (a short call each: the launcher shows or hides its screen on its own thread). While it is open, the pad keys the launcher sends go to the screen, not the game:
 // L and R held together join a controller, A on a joined one ends it once enough have joined, B cancels; sticks and touches are held. With no controller on player 1 the

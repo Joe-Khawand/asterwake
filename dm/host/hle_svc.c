@@ -114,6 +114,12 @@ static void alias_fault_explain(void *addr) {
     if (!shown) fprintf(stderr, "[dm] fault alias: no matching range in last %u physical mapping changes\n", ALIAS_HISTORY_SIZE);
 }
 #endif
+// Thread stacks. The SDK tries 512 random places in the stack region for each and aborts when none is free, so a region that is small for a game's stacks fails on some boots only.
+// Android has the address room for the region a console gives a 39-bit process, 2 GB: it goes behind the heap, so the alias region and the heap stay where the profile's layout puts
+// them, and the profile's own stack part (mem_stack) stays reserved and unused. It is address space only. Elsewhere, and when it cannot be reserved, stacks use the profile's part
+#ifndef STACK_REGION
+#define STACK_REGION (PLAT_ANDROID ? (size_t)2 << 30 : 0)
+#endif
 static void mem_init_once(void) {
     size_t pg = (size_t)getpagesize();
     if (RESERVE < 0x10000000 || DM_GAME_MEM_ALIAS > RESERVE - 0x10000000 ||
@@ -129,7 +135,9 @@ static void mem_init_once(void) {
 #endif
     g_reserve = RESERVE - DM_GAME_MEM_ALIAS + alias;
     // On Android at a fixed address on a 64 GiB boundary, at least 2 MiB-aligned, so the regions start where placed Vulkan memory can be mapped (plat_android.c, dm/gfx/vk_android)
-    g_as = plat_mem_reserve(g_reserve);
+    size_t stacks = STACK_REGION;
+    g_as = plat_mem_reserve(g_reserve + stacks);
+    if (!g_as && stacks) { LOG("[RED] guest AS: no room for a %#zx stack region: the profile's %#llx", stacks, (unsigned long long)DM_GAME_MEM_STACK); stacks = 0; g_as = plat_mem_reserve(g_reserve); }
     if (!g_as) die("reserve guest AS (%#llx bytes, errno %d)", (unsigned long long)g_reserve, errno);
     // Fixed partition (all inside the reserved block): alias 2.875 GB, stack 256 MB, heap the remaining 1.625 GB.
     // In newer SDKs the AddressRegionManager always takes 0x3fe00000 (~1 GB) at the start of the alias region as its node area (sdk 0x134728) before handing out regions; with a 512 MB alias region the very first AllocateAddressRegion fails (0x1803).
@@ -140,6 +148,7 @@ static void mem_init_once(void) {
     g_alias = g_as + 0x10000000; g_alias_cap = alias;
     g_stack = g_alias + g_alias_cap; g_stack_cap = DM_GAME_MEM_STACK;
     g_heap  = g_stack + g_stack_cap; g_heap_cap  = g_reserve - (size_t)(g_heap - g_as);
+    if (stacks) { g_stack = g_heap + g_heap_cap; g_stack_cap = stacks; g_reserve += stacks; }
     if (!(g_alias_bits = calloc((g_alias_cap >> 18) + 1, sizeof *g_alias_bits))) die("alias region page bitmap calloc");
     if (!(g_alias_exposed = calloc(g_alias_cap / pg / 64 + 1, sizeof *g_alias_exposed))) die("alias exposure bitmap calloc");
 #if PLAT_ANDROID || defined(DM_TEST_ALIAS_HISTORY)

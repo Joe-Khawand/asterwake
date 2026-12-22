@@ -75,6 +75,7 @@ void nxhost_fps_decouple_set(int on);
 void nxhost_fps_hold60_set(int on);   // hle_fpslock.c: a steps framework held at one step a frame at the cap of 60, live from the in-game panel   // hle_fpslock.c: sead's controller at the measured rate, live from the in-game panel
 #pragma weak nxhost_text_input_callback
 #pragma weak nxhost_user_select_callback
+#pragma weak nxhost_message_callback
 #pragma weak nxhost_ctrl_callback
 #pragma weak nxhost_program_callback
 void nxhost_program_callback(int (*fn)(void *ctx, int index, const void *param, size_t n, const char *users), void *ctx);   // hle_oe.c
@@ -285,6 +286,32 @@ static void user_select_setup(JNIEnv *env) {
     nxhost_user_select_callback(user_select, NULL);
 }
 
+// ---- Messages over the game (nxhost_message_callback): GameMessage.show returns when the player has closed a game's error, at once for a save notice; called as the input box is ----
+static jclass g_gm_class; static jmethodID g_gm_show;
+typedef struct { int kind; const char *title, *text; } message_req;
+static void *message_thread(void *p) {
+    message_req *q = p; JNIEnv *env = NULL; JavaVMAttachArgs a = {JNI_VERSION_1_6, "nxmessage", NULL};
+    if ((*g_vm)->AttachCurrentThread(g_vm, &env, &a) != JNI_OK) { fprintf(stderr, "[RED] [nxlaunch] message: cannot attach to the VM: not shown\n"); return NULL; }
+    (*env)->CallStaticVoidMethod(env, g_gm_class, g_gm_show, (jint)q->kind, jbytes(env, q->title), jbytes(env, q->text));
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] message: GameMessage.show threw\n"); }
+    (*g_vm)->DetachCurrentThread(g_vm);
+    return NULL;
+}
+static void message(void *ctx, int kind, const char *title, const char *text) {
+    (void)ctx; message_req q = {kind, title, text};
+    pthread_t t; int e = pthread_create(&t, NULL, message_thread, &q);
+    if (e) { fprintf(stderr, "[RED] [nxlaunch] message: cannot start its thread: %s: not shown\n", strerror(e)); return; }
+    pthread_join(t, NULL);
+}
+static void message_setup(JNIEnv *env) {
+    if (!nxhost_message_callback) return;
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/GameMessage");
+    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "show", "(I[B[B)V") : NULL;
+    if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] message: no GameMessage.show: messages only in the log\n"); return; }
+    g_gm_class = (*env)->NewGlobalRef(env, k); g_gm_show = m;
+    nxhost_message_callback(message, NULL);
+}
+
 // ---- The controller applet's join screen (nxhost_ctrl_callback): the host says when it opens and ends, from the guest thread that waits on it; CtrlScreen.changed shows or
 // hides the screen on the UI thread and returns at once, on a thread of this shim attached for the call. The screen reads the state (Native.ctrlState) while it shows ----
 static jclass g_cs_class; static jmethodID g_cs_changed;
@@ -408,6 +435,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
             nxhost_lifecycle ? "yes" : "not in this build");
     text_input_setup(env);
     user_select_setup(env);
+    message_setup(env);
     ctrl_setup(env);
     program_setup(env);
     return start_host_thread();

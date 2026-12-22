@@ -4,6 +4,7 @@
 #include "../dm.h"
 #include "../front.h"
 #include "../android/input_android.h"
+#include <errno.h>
 #include <malloc.h>
 #include <stdatomic.h>
 void front_run(void (*guest)(void)) { LOGQ(boot, "front end: the guest runs on this thread; presents go to the launcher's window (nxhost_set_window)"); guest(); }
@@ -22,6 +23,12 @@ int front_text_input(const char *title, const char *sub, const char *guide, cons
 int front_user_select(const char *const *names, const int *offered, int n, int def) { return android_user_select(names, offered, n, def); }
 // Controller applet (front.h): the launcher's join screen over the game (input_android.c, GameActivity's CtrlScreen); -2 without its callback (the host answers at once)
 int front_controller_support(const void *arg, int *count) { return android_controller_support(arg, count); }
+// The game's error messages and a save that was not written (front.h): the launcher's dialog and notice (input_android.c, GameActivity's GameMessage)
+int front_message(const char *title, const char *text) { return android_message(NXHOST_MESSAGE_ERROR, title, text); }
+void front_save_failed(int err) {
+    LOG("[RED] front end: a save was not written (errno=%d)", err);
+    android_message(err == ENOSPC || err == EDQUOT ? NXHOST_MESSAGE_SAVE_FULL : NXHOST_MESSAGE_SAVE_FAILED, "", "");
+}
 int main(int argc, char **argv);
 // The launcher (android/app) calls this on a thread of its own with an 8 MB stack, which is not attached to ART. Heap pointer tagging goes off first: Bionic's malloc hands
 // out pointers with a tag in the top byte (0xb4) since Android 11, and the host gives malloc'd blocks to the guest (its TLS and thread-local region, the libc passthrough),

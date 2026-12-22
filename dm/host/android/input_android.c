@@ -313,6 +313,18 @@ int android_user_select(const char *const *names, const int *offered, int n, int
     return r;
 }
 
+// ---- Messages over the game (front_message, front_save_failed) ----
+static nxhost_message_fn _Atomic g_msg_fn; static void *_Atomic g_msg_ctx;
+void nxhost_message_callback(nxhost_message_fn fn, void *ctx) { atomic_store(&g_msg_ctx, ctx); atomic_store(&g_msg_fn, fn); }
+int android_message(int kind, const char *title, const char *text) {
+    nxhost_message_fn fn = atomic_load(&g_msg_fn);
+    if (!fn) return -1;
+    if (kind == NXHOST_MESSAGE_ERROR) input_hold(1);
+    fn(atomic_load(&g_msg_ctx), kind, title, text);
+    if (kind == NXHOST_MESSAGE_ERROR) input_hold(0);
+    return 1;
+}
+
 // ---- Controller applet: the join screen (pad_join.h), drawn by the launcher (CtrlScreen.java), fed here by the pad keys (nxhost_input_key) and the screen's buttons ----
 static nxhost_ctrl_fn _Atomic g_ctrl_fn; static void *_Atomic g_ctrl_ctx;
 void nxhost_ctrl_callback(nxhost_ctrl_fn fn, void *ctx) {

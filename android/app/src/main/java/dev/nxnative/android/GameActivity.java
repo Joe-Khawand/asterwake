@@ -208,6 +208,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         clean(Prefs.clean(this));   // the saved clean picture applies to the controls and the panel strip too, not only to the overlay/log settings
         immersive();
         TextInput.screen(this);
+        GameMessage.screen(this);
         CtrlScreen.screen(this);   // the controller applet's join screen shows on this screen (again, when the game was waiting on it as the screen was recreated)
         Programs.screen(this);
         UserPicker.screen(this);   // the user selector shows on this screen, as the input box   // the keyboard applet's input box shows on this screen (again, when the game was waiting on it as the screen was recreated)
@@ -1583,6 +1584,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         TextInput.gone(this);
         UserPicker.gone(this);
         Programs.gone(this);
+        GameMessage.gone(this);
         CtrlScreen.gone(this);
         ui.removeCallbacksAndMessages(null);
         if (rumble != null) rumble.stopAll();

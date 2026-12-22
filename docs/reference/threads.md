@@ -206,6 +206,14 @@ The yield back-off (`DM_YIELD_BACKOFF`) and the rewriter's spin waits (`patch_ns
 - **Found on:** [Hyrule Warriors: Definitive Edition](../../dm/games/0100AE00096EA000/README.md#power) (KTGL, SDK 3.5.1): its main thread waits for its frame's event with `TimedWaitEvent(30 ns)` and `SleepThread(1 µs)` in turn, its update thread with `TimedWaitEvent(500 ns)` alone. In its first battle at 60 fps on the Mac: CPU 102% → 27% of a core, CPU energy 4.6 → 1.5 W, wakeups 358,000 → 72,000 a second, frame time p95 17.5 → 16.9 ms.
 - **Check:** `make -C dm/host/tests GAME=<id> build/t_pollwait && dm/host/tests/build/t_pollwait`: loops of waits alone and of waits between short sleeps (condition variable and `WaitSynchronization`) back off after 2 ms, a loop with 30 µs of work between its waits does not, and a lengthened wait returns at the signal.
 
+### Waits with a timeout of 0 are polls
+
+- **Symptom:** a guest thread keeps a core busy with millions of `WaitForAddress` or `WaitSynchronization` calls a second, all with a timeout of 0 and all timing out; no yields and no back-off sleeps in the power line.
+- **Cause:** the loop asks for an event or a light event with a timeout of 0 (`TryWaitSystemEvent`, `TimedWaitLightEvent(ev, 0)`) until another thread sets it. Such a wait answers at once, as on Horizon, and was no step of any run ([Short timed waits are polls](#short-timed-waits-are-polls) takes timeouts from 1 ns).
+- **Fix:** `zero_poll_end` in `hle_thread.c`: once a run of them has lasted the back-off's start (2 ms), the thread sleeps the back-off's length after a poll that timed out. The answer does not change, a poll that finds its object ready never sleeps, and the thread is no waiter while it sleeps. The run starts again when another SVC came between, when x19–x28, the return address or the polled object differ from the last two polls' (a loop that moves on), or after more than 2 µs of guest work: a worker that looks at a stop event between two pieces of work must not be slowed down.
+- **Found on:** no game run here: written from reports of audio and loading threads that poll this way.
+- **Check:** `t_pollwait`: such a loop sleeps from 2 ms on and not before; a changed value or a signalled event is answered at once; loops that move on, poll several objects in turn or work between their polls never sleep. A power line of a game on a device is still to be measured.
+
 ### Timed waits on the wall clock (Android)
 
 - **Symptom:** after the phone's clock is set back during play (network time, the user), a game thread that waits with a timeout sleeps for the time the clock went back; a game that polls with timed waits stops, as if a wake-up were lost.

@@ -272,6 +272,7 @@ The launcher's JNI shim (`android/app/src/main/cpp/nxlaunch.c`) includes the hos
 | `nxhost_pso_prepare_status(buf, n)`, `nxhost_pso_prepare_skip()` | the game screen every 300 ms over the first 3 minutes: "`<checked> <total> <seconds left or -1>`" while the boot hold runs past a second (`vka_pso.c`, `DM_VK_PREPARE`), else empty; `PrepareScreen` shows it, Skip ends the hold |
 | `nxhost_ndsr_status()` | from the in-game panel when it opens: 1 once the game has dispatched a neural upscaler network that the Upscaler can replace (`vka_draw.c`), else 0; the panel shows its Upscaler rows only then |
 | `nxhost_text_input_callback(fn, ctx)` | by the shim at `Native.start`: the keyboard applet's input box, a dialog `TextInput` shows over the game while the guest thread that opened the keyboard waits ([PORTING.md](PORTING.md#the-software-keyboard)) |
+| `nxhost_message_callback(fn, ctx)` | by the shim at `Native.start`: messages over the game (`GameMessage`): the game's own error, a dialog it waits for, and a save that was not written, a notice it does not wait for |
 
 
 ## Advanced switches

@@ -608,8 +608,9 @@ int main(void) {
     {   char neu[1200], m1[1200], nf[1300], cmd2[1300]; g_nmnt = 0;
         snprintf(neu, sizeof neu, "%s.new", save); snprintf(m1, sizeof m1, "%s.pend1", save); snprintf(nf, sizeof nf, "%s/a", neu); snprintf(p, sizeof p, "%s/a", save);
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && !g_mnt[0].ro, "mount the save");
-        setenv("DM_TEST_FS_FAILAT", "commitsync:1", 1);
+        setenv("DM_TEST_FS_FAILAT", "commitsync:1", 1); int told = g_nfail;
         CHECK(write_save("save:/a", "synced") == RES_OK && h_fs_Commit("save") == RES_FAIL, "a commit whose new version cannot be synced to the storage is refused");
+        CHECK(g_nfail == told + 1 && g_lasterr == ENOSPC, "and the player is told once, with its errno (%d)", g_lasterr);
         CHECK(same(p, geteuid() ? "again" : "pending") && access(neu, F_OK) != 0, "the committed a is unchanged and the unsynced .new is gone");
         unsetenv("DM_TEST_FS_FAILAT");
         CHECK(h_fs_Commit("save") == RES_OK && same(p, "synced"), "the next commit (the work directory still holds a=synced) goes through");

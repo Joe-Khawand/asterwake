@@ -298,6 +298,11 @@
     <string name="game_dynamic_rendering">Динамічний рендеринг</string>
     <string name="game_edit_the_controls_layout">Змінити розташування елементів керування…</string>
     <string name="game_enter_text">Введіть текст</string>
+    <string name="game_error">Помилка</string>
+    <string name="game_error_code">Код помилки %1$s</string>
+    <string name="game_error_reported">Гра повідомила про помилку.</string>
+    <string name="game_save_storage_full">Пам’ять заповнено. Прогрес не збережено.</string>
+    <string name="game_save_not_written">Не вдалося зберегти прогрес.</string>
     <string name="game_extra_environment">Додаткові змінні оточення</string>
     <string name="game_for_this_game_only_default">Лише для цієї гри. «За замовчуванням» бере значення з Налаштувань.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Генерація кадрів (Lossless Scaling, ваш власний Lossless.dll)</string>

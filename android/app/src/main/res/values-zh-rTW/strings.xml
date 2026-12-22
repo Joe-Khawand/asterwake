@@ -295,6 +295,11 @@
     <string name="game_dynamic_rendering">動態算繪</string>
     <string name="game_edit_the_controls_layout">編輯控制佈局…</string>
     <string name="game_enter_text">輸入文字</string>
+    <string name="game_error">錯誤</string>
+    <string name="game_error_code">錯誤代碼 %1$s</string>
+    <string name="game_error_reported">遊戲回報了一個錯誤。</string>
+    <string name="game_save_storage_full">儲存空間已滿。進度未儲存。</string>
+    <string name="game_save_not_written">無法儲存進度。</string>
     <string name="game_extra_environment">額外環境變量</string>
     <string name="game_for_this_game_only_default">僅針對此遊戲。預設跟隨設定。</string>
     <string name="game_frame_generation_lossless_scaling_yo">插影格（Lossless Scaling，使用你自己的 Lossless.dll）</string>

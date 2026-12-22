@@ -989,14 +989,14 @@ static Result commit_mount_locked(int i, int *notify_error) {
         return RES_FAIL;
     }
     char neu[1100]; snprintf(neu, sizeof neu, "%s.new", g_mnt[i].commit);
-    Result r = RES_OK;
+    Result r = RES_OK; int cerr = 0;   // the errno a failed commit tells the player with
     if (swap_journal_left(g_mnt[i].commit)) plat_swap_recover(g_mnt[i].commit);   // a swap an earlier commit of this run left part way: finished first, never its .new cleared
-    if (swap_journal_left(g_mnt[i].commit)) { LOG("[RED] save commit: an unfinished save swap journal is left beside %s: refused, the save and its .new are kept for the next start's recovery", g_mnt[i].commit); r = RES_FAIL; }
-    else if (clear_leftover(neu)) { commit_err_log(neu, COMMIT_ERR_CLEAR, errno); r = RES_FAIL; }
-    else if (plat_clone_tree(g_mnt[i].dir, neu)) { commit_err_log(neu, COMMIT_ERR_CLONE, errno); r = RES_FAIL; }
-    else if (dm_fs_test_fail("commitsync") || sync_tree(neu)) { LOG("[RED] save commit: the new version %s could not be written to the storage (fsync errno=%d; committed version unchanged)", neu, errno); rm_tree(neu); r = RES_FAIL; }
+    if (swap_journal_left(g_mnt[i].commit)) { LOG("[RED] save commit: an unfinished save swap journal is left beside %s: refused, the save and its .new are kept for the next start's recovery", g_mnt[i].commit); cerr = EBUSY; r = RES_FAIL; }
+    else if (clear_leftover(neu)) { cerr = errno; commit_err_log(neu, COMMIT_ERR_CLEAR, cerr); r = RES_FAIL; }
+    else if (plat_clone_tree(g_mnt[i].dir, neu)) { cerr = errno; commit_err_log(neu, COMMIT_ERR_CLONE, cerr); r = RES_FAIL; }
+    else if (dm_fs_test_fail("commitsync") || sync_tree(neu)) { cerr = errno; LOG("[RED] save commit: the new version %s could not be written to the storage (fsync errno=%d; committed version unchanged)", neu, cerr); rm_tree(neu); r = RES_FAIL; }
     else if (plat_rename_swap(neu, g_mnt[i].commit)) {
-        int e = errno;
+        int e = cerr = errno;
         if (swap_journal_left(g_mnt[i].commit)) LOG("[RED] save commit: the file-level swap stopped part way errno=%d: %s and its journal are kept, the next start (or commit) finishes it", e, neu);
         else { commit_err_log(neu, COMMIT_ERR_SWAP, e); rm_tree(neu); }
         r = RES_FAIL;
@@ -1007,6 +1007,7 @@ static Result commit_mount_locked(int i, int *notify_error) {
             (unsigned long long)((tc2 - tc1) / 1000), (unsigned long long)(tw0 ? (tc2 - tw0) / 1000 : 0)); atomic_fetch_add(&g_save_commits, 1);
         save_sync_committed();   // wakes the cloud sender, which clones the committed save through dm_fs_clone_committed above (save_sync.h)
     }
+    if (r != RES_OK) *notify_error = cerr ? cerr : EIO;   // the game may not say so itself
     return r;
 }
 HLE_FORCE("_ZN2nn2fs6CommitEPKc", "fsp-srv; transactional save: the whole work directory tree is cloned, then swapped atomically with the committed directory (renamex_np RENAME_SWAP)", Result, h_fs_Commit, const char *name) { dm_thread_service_request();

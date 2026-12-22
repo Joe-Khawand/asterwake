@@ -298,6 +298,11 @@
     <string name="game_dynamic_rendering">Динамический рендеринг</string>
     <string name="game_edit_the_controls_layout">Изменить расположение кнопок…</string>
     <string name="game_enter_text">Введите текст</string>
+    <string name="game_error">Ошибка</string>
+    <string name="game_error_code">Код ошибки %1$s</string>
+    <string name="game_error_reported">Игра сообщила об ошибке.</string>
+    <string name="game_save_storage_full">Память заполнена. Прогресс не сохранён.</string>
+    <string name="game_save_not_written">Не удалось сохранить прогресс.</string>
     <string name="game_extra_environment">Дополнительные переменные окружения</string>
     <string name="game_for_this_game_only_default">Только для этой игры. По умолчанию используются общие настройки.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Генерация кадров (Lossless Scaling, ваша Lossless.dll)</string>

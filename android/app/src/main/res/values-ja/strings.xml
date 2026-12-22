@@ -295,6 +295,11 @@
     <string name="game_dynamic_rendering">動的レンダリング</string>
     <string name="game_edit_the_controls_layout">操作レイアウトを編集…</string>
     <string name="game_enter_text">テキストを入力</string>
+    <string name="game_error">エラー</string>
+    <string name="game_error_code">エラーコード %1$s</string>
+    <string name="game_error_reported">ゲームがエラーを報告しました。</string>
+    <string name="game_save_storage_full">ストレージがいっぱいです。進行状況は保存されませんでした。</string>
+    <string name="game_save_not_written">進行状況を保存できませんでした。</string>
     <string name="game_extra_environment">追加の環境変数</string>
     <string name="game_for_this_game_only_default">このゲームのみ。デフォルトでは「設定」に従います。</string>
     <string name="game_frame_generation_lossless_scaling_yo">フレーム生成（Lossless Scaling、ご自身のLossless.dllを使用）</string>

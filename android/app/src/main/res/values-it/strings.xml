@@ -297,6 +297,11 @@
     <string name="game_dynamic_rendering">Dynamic rendering</string>
     <string name="game_edit_the_controls_layout">Modifica la disposizione dei comandi…</string>
     <string name="game_enter_text">Inserisci testo</string>
+    <string name="game_error">Errore</string>
+    <string name="game_error_code">Codice errore %1$s</string>
+    <string name="game_error_reported">Il gioco ha segnalato un errore.</string>
+    <string name="game_save_storage_full">Spazio di archiviazione pieno. I progressi non sono stati salvati.</string>
+    <string name="game_save_not_written">Impossibile salvare i progressi.</string>
     <string name="game_extra_environment">Ambiente aggiuntivo</string>
     <string name="game_for_this_game_only_default">Solo per questo gioco. Il predefinito segue le Impostazioni.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Frame generation (Lossless Scaling, la tua Lossless.dll)</string>

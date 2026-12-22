@@ -158,7 +158,7 @@ static void alias_lifecycle(void) {
     assert(g_alias_mapped == 6 * P);
     expect(alias + 7 * P, alias + 4 * P, 6 * P, 5, 0, 3);
     expect((uintptr_t)g_as, (uintptr_t)g_as, alias + 4 * P - (uintptr_t)g_as, 0, 0, 0);
-    expect(stack, alias + 10 * P, heap - alias - 10 * P, 0, 0, 0);
+    expect(alias + DM_GAME_MEM_ALIAS, alias + 10 * P, heap - alias - 10 * P, 0, 0, 0);
     for (size_t i = 0; i < 4 * P; ++i) assert(((uint8_t *)alias)[4 * P + i] == 0x53);
     for (size_t i = 8 * P; i < 10 * P; ++i) assert(((uint8_t *)alias)[i] == 0);
     unsigned before = protects;
@@ -592,6 +592,9 @@ int main(int argc, char **argv) {
     for (unsigned i = 0; i < 8; ++i) assert(!pthread_create(&threads[i], NULL, init_worker, &addresses[i]));
     for (unsigned i = 0; i < 8; ++i) { assert(!pthread_join(threads[i], NULL)); assert(addresses[i] == addresses[0]); }
     alias = addresses[0]; stack = info(I_StackAddr); heap = info(I_HeapAddr);
+    assert(heap == alias + DM_GAME_MEM_ALIAS + DM_GAME_MEM_STACK && info(I_HeapSize) == RESERVE - 0x10000000 - DM_GAME_MEM_ALIAS - DM_GAME_MEM_STACK);   // wherever the stacks are
+    assert(STACK_REGION ? stack == heap + info(I_HeapSize) && info(I_StackSize) == STACK_REGION && info(I_AslrSize) == RESERVE + STACK_REGION
+                        : stack == alias + DM_GAME_MEM_ALIAS && info(I_StackSize) == DM_GAME_MEM_STACK && info(I_AslrSize) == RESERVE);
     lazy_commit(); alias_lifecycle(); ownership(); unmap_gives_pages_back(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
     guest_helper(); read_mapped_race();
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
@@ -613,7 +616,7 @@ int main(int argc, char **argv) {
     g_mod[0].back_len = 0;
     assert(image_bytes() == 0x10000000);
     g_nmod = 0;
-    free(g_alias_bits); free(g_alias_exposed); assert(!munmap(g_as, RESERVE));
+    free(g_alias_bits); free(g_alias_exposed); assert(!munmap(g_as, g_reserve));
     printf("memory SVCs passed (map limit=%d, host page=%d)\n", DM_GAME_MEM_MAP_LIMIT, memory_getpagesize());
     return 0;
 }
