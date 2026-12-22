@@ -2014,8 +2014,17 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 
 - **Symptom:** a mesh or task shader that is not in the game's scan stays missing for good. The shader layer's log says `mesh program without a mesh layout` for it.
 - **Cause:** the translator needs the program's mesh layout. The split writes it into `shader_facts.tsv`, but the layer only made up missing answers for compute shaders.
-- **Fix:** `shader_layer.py` `compute_defaults` reads the layout from the captured control and code bytes with the split's own `mesh_facts`. A mesh with values per primitive is still left out: its pixel shader has to be built for per-primitive inputs, and the request does not say which pixel shader that is.
-- **Check:** `test_shader_layer.py` `test_mesh_program_the_scan_missed`, made-up programs only. Not run on a device.
+- **Fix:** `shader_layer.py` `compute_defaults` reads the layout from the captured control and code bytes with the split's own `mesh_facts`. It gives the split's layout for all 51 captured Ocarina of Time mesh and task programs.
+- **Limits:** the request does not name the mesh's pixel shader. Vectors that only the pixel shader reads are not padded (19 of the 1,082 programs with known layouts need that), and such a draw is still skipped. Where mesh draws run through compute (`DM_VK_MESH_EMU`, the default on a device without task shaders) values per primitive reach the pixel shader as they are. On a native mesh pipeline a pixel shader not built for them reads undefined values (16 of the 1,082 write such vectors; a primitive number alone needs nothing).
+- **Check:** `test_shader_layer.py` `test_mesh_program_the_scan_missed`. Not run on a device.
+
+### A mesh shader that writes a primitive number had no layout
+
+- **Symptom:** `mesh program without a mesh layout` for most mesh shaders of a game (PRAGMATA on 1.3.4: 490 of 535), and in the split `its per-primitive header has outputs besides position and the generic vectors`.
+- **Cause:** the second header's output map names the primitive number (byte 0x35 bit 0, attribute 0x60), which the reader refused.
+- **Fix:** general: `mesh_facts` gives it plane code -4 before the generic values, and the translator writes `PrimitiveId`. The scan knows it from the program's own bytes. All 36,649 PRAGMATA shaders then built on an AYN Thor.
+- **Open:** a layer or viewport index per primitive (bits 1 and 2) and other outputs are still refused. The split's summary counts them as `missing layouts`. No game with one is known here.
+- **Check:** `test_split_nvn_dumps.py`, `test_dmsh_ampere_mesh.py` `test_primitive_number`.
 
 ### Missing NVN2 compute layouts in the Android shader layer
 

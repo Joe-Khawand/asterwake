@@ -69,19 +69,24 @@ class Layer(unittest.TestCase):
 
     def test_mesh_program_the_scan_missed(self):
         """Its layout comes from its own bytes, as in the split. Without one the translator refuses it, and the shader stays missing"""
-        def mesh(stage_byte, primitive_vector=False):
+        def mesh(stage_byte, primitive=0):   # its second header: 1 the primitive number, 0xf0 generic vector 1
             ctl, code = map(bytearray, nvn2(stage_byte, 0)); code[:] = bytes(0x100); struct.pack_into('<I', ctl, 0x44, len(code))
-            struct.pack_into('<HHHBBHHI', ctl, 0x58, 32, 16, 0, 0, 3, 64, 126, 0x80 if primitive_vector else 0)
-            code[-1] = stage_byte; code[0x35] = 0xf0; code[0x36] = 0x0f   # position and generic vector 0 (the last byte: the key does not cover the stage)
-            if primitive_vector: code[0x80 + 0x36] = 0xf0
+            struct.pack_into('<HHHBBHHI', ctl, 0x58, 32, 16, 0, 0, 3, 64, 126, 0x80 if primitive else 0)
+            code[-1] = stage_byte + primitive; code[0x35] = 0xf0; code[0x36] = 0x0f   # position and generic vector 0 (the last byte: the key does not cover the stage)
+            if primitive: code[0x80 + 0x35] = primitive & 1; code[0x80 + 0x36] = primitive & 0xf0
             return bytes(ctl), bytes(code), {7: 'ms', 6: 'ts'}[stage_byte]
-        reqs = {L.S.skey(*m[:2]): m for m in (mesh(7), mesh(6), mesh(7, True))}
-        plain, task, primitive = reqs
+        reqs = {L.S.skey(*m[:2]): m for m in (mesh(7), mesh(6), mesh(7, 1), mesh(7, 0xf0))}
+        plain, task, number, vector = reqs
         _, profiles = L.make_inputs(self.game, reqs, [], self.d / 'work')
         facts = {k: json.loads(v) for k, v in (r.split('\t') for r in (profiles / GAME / 'shader_facts.tsv').read_text().splitlines()) if k in reqs}
         self.assertEqual(facts[plain], {'local': [32, 1, 1], 'shared': 0, 'pair': [], 'mesh': [64, 126, 16, 0, 1, 2, 3, 4, 5, 6, 7]})
         self.assertEqual(facts[task]['mesh'], [0, 0, 16])
-        self.assertNotIn(primitive, facts)   # its pixel shader must be built for per-primitive inputs, and which one that is is not known here
+        self.assertEqual(facts[number]['mesh'][11:], [-1, -4])   # the primitive number, which 490 of PRAGMATA's 535 mesh programs write
+        self.assertEqual(facts[vector]['mesh'][11:], [-1, 8, 9, 10, 11])
+        ctl, code, _ = mesh(7); code = code[:0x30]; key = L.S.skey(ctl, code)
+        (self.req / f'{key}.ctl').write_bytes(ctl); (self.req / f'{key}.code').write_bytes(code)
+        found, bad, _ = L.read_requests(self.req, self.game)
+        self.assertEqual(list(found), []); self.assertIn('short NVN2 mesh program', bad[0])   # one such program must not end the whole run
 
     def test_requests_package_profile(self):
         a = self.put(5, 1); self.put(5, 2, name='0123456789abcdef')   # the second is not its bytes' hash

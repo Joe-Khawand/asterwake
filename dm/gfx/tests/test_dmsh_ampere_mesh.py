@@ -31,6 +31,7 @@ MODEL_TASK, MODEL_MESH = 5364, 5365
 MODE_LOCAL_SIZE, MODE_OUTPUT_VERTICES, MODE_OUTPUT_PRIMITIVES, MODE_OUTPUT_TRIANGLES = 17, 26, 5270, 5298
 DEC_SPEC_ID, DEC_BUILTIN, DEC_LOCATION, DEC_PER_PRIMITIVE = 1, 11, 30, 5271
 BUILTIN_PRIMITIVE_TRIANGLE_INDICES = 5296
+BUILTIN_PRIMITIVE_ID = 7
 BUILTIN_POINT_SIZE, BUILTIN_PRIMITIVE_POINT_INDICES, BUILTIN_CULL_PRIMITIVE = 1, 5294, 5299
 MODE_OUTPUT_POINTS = 27
 OP_MEMBER_DECORATE = 72
@@ -118,6 +119,13 @@ class Mesh(unittest.TestCase):
         self.assertEqual(res['mesh'], {'max_vertices': 64, 'max_primitives': 32, 'vertex_locations': [0, 3], 'primitive_locations': [1]})
         # SPIR-V 1.4: the entry point lists every global variable
         self.assertEqual(set(ep[2 + (len(b'main') + 4) // 4:]), {v[1] for v in ops[OP_VARIABLE] if v[2] != 7})
+
+    def test_primitive_number(self):   # 490 of PRAGMATA's 535 mesh programs write only this per primitive (layout code -4)
+        (_, ops), res = self.translate(self.MESH, stage='ms', local=[32, 1, 1], mesh=[64, 32, 64, 0, 1, 2, 3, 4, 5, -1, -4])
+        decos = {}
+        for dc in ops[OP_DECORATE]: decos.setdefault(dc[0], {})[dc[1]] = dc[2:]
+        self.assertEqual([DEC_PER_PRIMITIVE in d for d in decos.values() if d.get(DEC_BUILTIN) == [BUILTIN_PRIMITIVE_ID]], [True])
+        self.assertEqual(res['mesh']['primitive_locations'], [])
 
     def test_mesh_without_payload(self):   # a mesh program run without a task reads only its index: no task payload declared
         (_, ops), _ = self.translate(program(stage(STAGE_LOAD, HEADER, rd=1), stage(STAGE_STORE, PLANES, rb=1), stage(STAGE_STORE, COUNTS, rb=RZ, imm=3)),

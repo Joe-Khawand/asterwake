@@ -112,6 +112,7 @@ def read_requests(req, game, now=None, grace=GRACE_S, with_size=False, links=Non
                 else:
                     if st == 'cs' and S.nvn2_ctl(ctl) and len(ctl) < 0xbc:
                         why = 'short NVN2 compute control'   # job_for reads the driver tables through +0xbb
+                    elif st in ('ts', 'ms') and (len(ctl) < 0x68 or len(code) < 0x50): why = 'short NVN2 mesh program'   # mesh_facts reads both headers
                     elif st == 'cs' or not S.nvn2_ctl(ctl):
                         why = S.check(key, st, ctl, code)
                         if not why and st == 'cs' and not all(S.compute_facts(ctl)['local']): why = 'empty compute workgroup'
@@ -227,10 +228,9 @@ def split_requests(reqs, pairs, kept, built, linked=()):
 
 def compute_defaults(game, reqs):
     """Only fields the split did not supply. Keep complete tables byte-identical, including manual answers. A task or mesh program the split missed has its layout read here too:
-    without one it cannot be translated. Not one with values per primitive: its pixel shader, unknown here, must be built for them"""
+    without one it cannot be translated. Its pixel shaders are not known here: nothing is padded for them"""
     defaults = {k: S.compute_facts(ctl) for k, (ctl, _, st) in reqs.items() if st == 'cs'}
-    meshes = {k: S.mesh_facts(k, st, ctl, code, {}, ()) for k, (ctl, code, st) in reqs.items() if st in ('ts', 'ms')}
-    defaults |= {k: f for k, f in meshes.items() if 'mesh' in f and -1 not in f['mesh']}
+    defaults |= {k: S.mesh_facts(k, st, ctl, code, {}, ()) for k, (ctl, code, st) in reqs.items() if st in ('ts', 'ms')}
     src = game.table('shader_facts.tsv')
     if defaults and src.is_file():
         for line in src.read_text().splitlines():
