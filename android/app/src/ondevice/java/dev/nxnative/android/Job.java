@@ -846,7 +846,7 @@ final class Job {
             case "play": return Tx.s(R.string.prepare_wait_play);
             case "battery": return "battery below 20 %: plug in the charger to go on";
             case "thermal": return "the phone reports it is too hot: it goes on when it has cooled";
-            case "timeout": return "Android's daily limit for background work: open the app and tap Resume";
+            case "timeout": return "Android's daily limit for background work. It goes on while the phone charges, or open the app and tap Resume";
             case "refused": return "Android did not let it start in the background: open the app and tap Resume";
             case "apk": return "the app was updated with other shader tools: the shaders are translated again";
             default: return r.isEmpty() ? "stopped" : r;
