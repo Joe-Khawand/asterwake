@@ -187,6 +187,33 @@ static void test_many_pairs(const char *root) {
     CHECK(g_nunw == 5 && fsize(path) == 34L * (cap + 3), "failed pair retried once");
 }
 
+static int64_t mtime_us(const char *root, uint64_t key) {
+    char f[900]; struct stat sb; snprintf(f, sizeof f, "%s/req/%016llx.ctl", root, (unsigned long long)key);
+    if (stat(f, &sb)) return -1;
+#ifdef __APPLE__
+    return sb.st_mtimespec.tv_sec * 1000000ll + sb.st_mtimespec.tv_nsec / 1000;
+#else
+    return sb.st_mtim.tv_sec * 1000000ll + sb.st_mtim.tv_nsec / 1000;
+#endif
+}
+// The order the builder takes: what the picture lacks now, a frame's last pass newest, before everything asked later but not drawn any more
+static void test_want(const char *root) {
+    static vka_lrq q = VKA_LRQ_INIT; static vka_keyset done; enum { N = 40 }; const char *s[1] = {"pixel"};
+    vka_lrq_want(&q, 1); CHECK(!q.nwant, "nothing asked yet: no writer to give it to");
+    for (uint64_t k = 1; k <= N; k++) CHECK(ask(&q, root, &done, &k, s, 1) == 1, "asked");
+    const uint64_t drawn[3] = {9, 2, 5};
+    for (int round = 0; round < 2; round++) {
+        for (int i = 0; i < 3; i++) vka_lrq_want(&q, drawn[i]);
+        vka_lrq_drain(&q);
+        int64_t t9 = mtime_us(root, 9), t2 = mtime_us(root, 2), t5 = mtime_us(root, 5);
+        CHECK(t9 > 0 && t9 < t2 && t2 < t5, "in the order drawn: %lld %lld %lld", (long long)t9, (long long)t2, (long long)t5);
+        for (uint64_t k = 1; k <= N; k++) if (k != 9 && k != 2 && k != 5) CHECK(mtime_us(root, k) <= t9, "%llu before the ones drawn now", (unsigned long long)k);
+    }
+    vka_lrq_want(&q, 0x77); vka_lrq_drain(&q); CHECK(mtime_us(root, 0x77) == -1, "no file is made for a key without a request");
+    pthread_mutex_lock(&q.mu); for (unsigned i = 0; i < VKA_WANT_CAP + 5; i++) q.want[q.nwant++ % VKA_WANT_CAP] = i ? 3 : 4; pthread_cond_signal(&q.cv); pthread_mutex_unlock(&q.mu);
+    vka_lrq_drain(&q); CHECK(q.ntouched == q.nwant && mtime_us(root, 3) > mtime_us(root, 5) && mtime_us(root, 4) < mtime_us(root, 5), "a frame past the ring keeps its last ones");
+}
+
 static void test_requests(void) {
     char root[512]; const char *tmp = getenv("TMPDIR"); snprintf(root, sizeof root, "%s/t_layerreq_XXXXXX", tmp && *tmp ? tmp : "/tmp");
     if (!mkdtemp(root)) { CHECK(0, "mkdtemp %s", root); return; }
@@ -269,6 +296,7 @@ static void test_requests(void) {
     CHECK(g_nunw == 1 && !vka_pairset_has(&pairs9, vka_lreq_pair_id(p6[0], p7[0])), "an unwritten pair handed back (%d)", g_nunw);
     CHECK(vka_lreq_pair_id(1, 2) != vka_lreq_pair_id(2, 1) && vka_lreq_pair_id(0, 0), "pair ids");
     test_many_pairs(root);
+    char wr[700]; snprintf(wr, sizeof wr, "%s/want", root); test_want(wr);
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); if (system(cmd)) {}
 }
 

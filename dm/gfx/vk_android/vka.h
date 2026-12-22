@@ -685,6 +685,7 @@ int vka_capture_shader_key(const prog_t *p, unsigned i, uint8_t md[8]);   // key
 int vka_prog_shaders(const prog_t *p, vka_progsh *out);      // 1 = resolved (stages the program lacks are NULL); 0 = no library or no program
 void vka_layer_pair(const prog_t *vs, const prog_t *ps, vka_shader **sh);
 unsigned vka_layer_gen(void);   // raised when the run-time shader layer (vka_shader.c) gains a library, or its requests are to be asked again: vka_progsh.layer_gen is zero for programs independent of layer updates
+void vka_layer_want(const prog_t *p);   // a draw skipped because p lacks a shader: the builder takes what the picture lacks now first (submit thread)
 void vka_layer_poll(void);    // once a second from the present path: maps a layer the packer made (cheap: one stat a second)
 void vka_prog_put(uint64_t serial, const vka_progsh *ps);   // a program made by the host itself (the selftest), by serial
 int vka_predict_on(void);   // DM_VK_PREDICT (vka_pso.c "The boot predictor"): the game's declared programs are kept and predicted

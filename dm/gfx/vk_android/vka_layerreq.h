@@ -149,6 +149,7 @@ static inline int vka_lreq_dirs(const char *root, const char *dir) {   // 1 = ro
 // The queue and its writer thread (started at the first push). Bounded by requests and bytes: a push past either is refused (the caller frees the request and leaves
 // its keys unmarked, so a later resolution asks again). unwritten (set before the first push; may be NULL) is called on the writer thread, without the queue's lock, for
 // each stage (pair 0: a = its key) or pair (1 = ordinary, 2 = link repair, a and b = vertex and pixel keys) it could not write, with the errno: the caller unmarks it, so it is asked for again
+#define VKA_WANT_CAP 4096   // more than one frame's missing shaders
 typedef struct vka_lrq {
     pthread_mutex_t mu; pthread_cond_t cv, idle;
     vka_lreq *head, *tail; unsigned n, max_n; size_t bytes, max_bytes;
@@ -159,6 +160,8 @@ typedef struct vka_lrq {
     int pairs_read, pairs_cut;   // (the writer thread's) pairs.tsv's pairs read into pseen; its last line lacks its newline
     vka_pairset pseen;          // (the writer thread's) the pairs in pairs.tsv
     uint64_t pending_pair;      // first pair that did not fit during replay
+    uint64_t want[VKA_WANT_CAP]; unsigned long long nwant, ntouched;   // keys the picture lacks now (vka_lrq_want), a ring: put in, given their time
+    int64_t touched;            // (the writer thread's) the last time given, in microseconds
 } vka_lrq;
 #define VKA_LRQ_INIT {.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .idle = PTHREAD_COND_INITIALIZER, .max_n = 256, .max_bytes = 64u << 20}
 static inline void vka_lrq_fail(vka_lrq *q, int pair, uint64_t a, uint64_t b, int err) {
@@ -192,6 +195,13 @@ static inline int vka_lrq_read_pairs(vka_lrq *q, const char *path) {
     q->pairs_cut = last != '\n';
     return 0;
 }
+// Gives a request file the time now, later than the file before it: the builder takes the newest first (shader_layer.py pick)
+static inline void vka_lreq_touch(vka_lrq *q, const char *f) {
+    struct timeval n; gettimeofday(&n, NULL);
+    int64_t t = n.tv_sec * 1000000ll + n.tv_usec; if (t <= q->touched) t = q->touched + 1;
+    q->touched = t;
+    struct timeval v = {t / 1000000, t % 1000000}; utimes(f, (struct timeval[2]){v, v});
+}
 // Writes r under root/req/ (made at the first request, and again when a file cannot be made in it: Storage may remove the folder while the game runs). A stage whose .ctl
 // is there already (an earlier run's request) is not written again, only given this time (the layer builds the newest asked first, shader_layer.py pick: what this run
 // misses goes before older runs' requests); a pair pairs.tsv has is not appended again. Returns the stages written
@@ -203,7 +213,7 @@ static inline unsigned vka_lreq_write(vka_lrq *q, const vka_lreq *r) {
         int e = err;
         if (!e) {
             snprintf(f, sizeof f, "%s/%016llx.ctl", dir, (unsigned long long)r->st[i].key);
-            if (!access(f, F_OK)) { utimes(f, NULL); continue; }   // (asked again: now; once a run per stage, on the writer's thread)
+            if (!access(f, F_OK)) { vka_lreq_touch(q, f); continue; }   // (asked again: now; once a run per stage, on the writer's thread)
             snprintf(fc, sizeof fc, "%s/%016llx.code", dir, (unsigned long long)r->st[i].key);
             for (int t = 0; t < 2; t++) {
                 e = 0;
@@ -255,7 +265,16 @@ static inline void *vka_lrq_thread(void *a) {
     vka_lrq *q = a;
     pthread_mutex_lock(&q->mu);
     for (;;) {
-        while (!q->head) pthread_cond_wait(&q->cv, &q->mu);
+        while (!q->head && q->ntouched == q->nwant) pthread_cond_wait(&q->cv, &q->mu);
+        if (!q->head) {   // (requests first: their files exist then)
+            if (q->nwant - q->ntouched > VKA_WANT_CAP) q->ntouched = q->nwant - VKA_WANT_CAP;
+            uint64_t k = q->want[q->ntouched++ % VKA_WANT_CAP]; q->busy = 1;
+            pthread_mutex_unlock(&q->mu);
+            char f[1100]; if (snprintf(f, sizeof f, "%s/req/%016llx.ctl", q->root, (unsigned long long)k) < (int)sizeof f) vka_lreq_touch(q, f);
+            pthread_mutex_lock(&q->mu);
+            q->busy = 0; if (!q->head && q->ntouched == q->nwant) pthread_cond_broadcast(&q->idle);
+            continue;
+        }
         vka_lreq *r = q->head; q->head = r->next; if (!q->head) q->tail = NULL;
         q->n--; q->bytes -= r->bytes; q->busy = 1;
         pthread_mutex_unlock(&q->mu);
@@ -263,7 +282,7 @@ static inline void *vka_lrq_thread(void *a) {
         vka_lreq_free(r);
         pthread_mutex_lock(&q->mu);
         q->written += w; q->busy = 0;
-        if (!q->head) pthread_cond_broadcast(&q->idle);
+        if (!q->head && q->ntouched == q->nwant) pthread_cond_broadcast(&q->idle);
     }
     return NULL;
 }
@@ -288,6 +307,12 @@ static inline int vka_lrq_push(vka_lrq *q, const char *root, vka_lreq *r) {
     pthread_mutex_unlock(&q->mu);
     return ok;
 }
+// A shader asked for before that the picture lacks now: its request gets the time again, in the order given
+static inline void vka_lrq_want(vka_lrq *q, uint64_t key) {
+    pthread_mutex_lock(&q->mu);
+    if (q->started > 0) { q->want[q->nwant++ % VKA_WANT_CAP] = key; pthread_cond_signal(&q->cv); }
+    pthread_mutex_unlock(&q->mu);
+}
 // 1 = the queue is at most half full (a request it refused may be asked again)
 static inline int vka_lrq_room(vka_lrq *q) {
     pthread_mutex_lock(&q->mu); int r = q->n <= q->max_n / 2 && q->bytes <= q->max_bytes / 2; pthread_mutex_unlock(&q->mu);
@@ -297,7 +322,7 @@ static inline unsigned long long vka_lrq_written(vka_lrq *q) { pthread_mutex_loc
 // Waits until every queued request is written (tests, and a caller that must see the files)
 static inline void vka_lrq_drain(vka_lrq *q) {
     pthread_mutex_lock(&q->mu);
-    while (q->head || q->busy) pthread_cond_wait(&q->idle, &q->mu);
+    while (q->head || q->busy || q->ntouched != q->nwant) pthread_cond_wait(&q->idle, &q->mu);
     pthread_mutex_unlock(&q->mu);
 }
 

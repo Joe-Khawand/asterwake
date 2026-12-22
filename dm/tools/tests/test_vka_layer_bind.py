@@ -37,7 +37,7 @@ PRE = r"""
 #include <assert.h>
 #define VRED(...) ((void)0)
 #define VRED_ONCE(...) ((void)0)
-typedef struct { unsigned nstage; struct { uint64_t data; } sd[2]; } prog_t;
+typedef struct { unsigned nstage; struct { uint64_t data; } sd[2]; uint64_t serial; } prog_t;
 typedef struct { dmsh_vk_entry e[16]; } vka_shlib;
 typedef struct { const vka_shlib *lib; const dmsh_vk_entry *e; uint64_t key, chash; uint32_t varyings; int bad, pred_only; } vka_shader;
 typedef struct { uint64_t key; vka_shader *sh; const vka_shlib *lib; uint64_t ch; } shent;
@@ -58,6 +58,9 @@ static const dmsh_vk_entry *vka_shlib_find(const vka_shlib *l, uint64_t k) {
     probes++; return l->e[k].key ? &l->e[k] : NULL;
 }
 static const dmsh_vk_entry *main_find(uint64_t k) { return vka_shlib_find(&g_lib, k); }
+static const dmsh_vk_entry *main_visible(uint64_t k, const dmsh_vk_entry *e) { (void)k; return e; }
+static uint64_t g_frame; static uint64_t vka_frame(void) { return g_frame; }
+void vka_layer_want(const prog_t *p);
 static vka_shader *vka_shader_make(const vka_shlib *l, uint64_t k) {
     assert(l == &g_lib); return &shader[k];
 }
@@ -72,6 +75,7 @@ static int prog_key(const prog_t *p, unsigned i, uint8_t *md) {
     keys++; md[0] = p->sd[i].data; return 1;
 }
 static uint64_t vka_shlib_key(const uint8_t *md) { return md[0]; }
+static const dmsh_vk_entry *program_entry(const prog_t *p, unsigned i, uint8_t *md, const vka_shlib *l) { (void)p; (void)i; (void)l; return main_find(md[0]); }
 static const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned i, uint32_t *size) {
     *size = 1; return (const uint8_t *)&p->sd[i].data;
 }
@@ -89,9 +93,23 @@ static void bind(prog_t *v, prog_t *f, int vi, int fi, int vo, int fo) {
     assert(sh[0] == (vo ? &replacement[vi] : &shader[vi]));
     assert(sh[1] == (fo ? &replacement[fi] : &shader[fi]));
 }
+// One whole frame's programs each WANT_EVERY_S, each once, in the order drawn, and of them only the shaders neither library has
+static void wants(void) {
+    a.serial = 11; b.serial = 12; map.e[2].key = 2;
+    vka_layer_want(&a); g_frame++; vka_layer_want(&a);
+    assert(!g_lrq.nwant);   // not due
+    atomic_store(&g_want_due, 1);
+    vka_layer_want(&b); assert(!g_lrq.nwant);   // the rest of this frame is not a whole one
+    g_frame++; for (int i = 0; i < 3; i++) { vka_layer_want(&b); vka_layer_want(&a); }
+    assert(g_lrq.nwant == 3 && g_lrq.want[0] == 8 && g_lrq.want[1] == 9 && g_lrq.want[2] == 1);
+    g_frame++; vka_layer_want(&a); vka_layer_want(&b);
+    assert(g_lrq.nwant == 3);
+    map.e[2].key = 0; g_lrq.nwant = g_lrq.ntouched = 0; g_lrq.started = 0; probes = keys = 0;
+}
 int main(void) {
     for (int i = 1; i < 10; i++) shader[i] = (vka_shader){&g_lib, &g_lib.e[i], i, i};
     assert(vka_ly_set(&g_ly, &map));
+    g_lrq.started = 1; wants();   // (no writer yet: the keys stay in the ring)
     bind(&a, &b, 1, 2, 0, 0);
     shader[2].lib = &map;
     map.e[2].key = 2; map.e[2].mod = 2;

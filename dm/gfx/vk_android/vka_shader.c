@@ -1836,6 +1836,28 @@ static void layer_request(const prog_t *p, const vka_shlib *LY, const uint64_t k
         if (kk[a] && kk[b] && st[a] && st[b] && !strcmp(st[a], "vertex") && !strcmp(st[b], "pixel")) vka_lreq_pair(r, kk[a], kk[b]);
     layer_submit(root, r);
 }
+// What the picture lacks now. A program asks once a run, at its first draw, and the builder takes the newest request first: the passes every frame needs asked first and
+// were built last (Mario Kart World without a library, 2026-12-22: 441 of the first 580 waiting after 150 s and the picture black; it came when the oldest 200 were moved to
+// the front). So every WANT_EVERY_S one frame's missing programs give their requests the time again in the order they are drawn: the frame's last passes, which make the
+// whole picture, are then the newest, its objects follow, and what only an earlier scene drew comes after them. Submit thread (vka_draw.c resolve)
+#define WANT_EVERY_S 4
+static _Atomic int g_want_due;
+void vka_layer_want(const prog_t *p) {
+    static uint64_t frame = ~0ull; static vka_keyset seen;
+    uint64_t f = vka_frame();
+    if (f != frame) {   // (a whole frame: the one after this)
+        if (atomic_load_explicit(&g_want_due, memory_order_relaxed)) { atomic_store(&g_want_due, 0); frame = f + 1; memset(&seen, 0, sizeof seen); }
+        return;
+    }
+    if (vka_keyset_add(&seen, p->serial) != 1) return;
+    vka_lyh *h = vka_ly_get(&g_ly); const vka_shlib *LY = h ? h->obj : NULL;
+    for (unsigned i = 0; i < p->nstage && i < 6; i++) {
+        uint8_t md[8]; if (!prog_key(p, i, md)) continue;
+        const dmsh_vk_entry *en = program_entry(p, i, md, LY); uint64_t key = vka_shlib_key(md);
+        if (!main_visible(key, en) && !(LY && vka_shlib_find(LY, key))) vka_lrq_want(&g_lrq, key);
+    }
+    vka_ly_put(&g_ly, h);
+}
 // Binding a vertex and pixel shader from different programs creates a pair neither program declared.
 // Use the resolved keys to select just those stages. The control lookup needs the original program.
 static void layer_request_pair(const char *root, const vka_shlib *LY, const prog_t *vs, const prog_t *ps, uint64_t v, uint64_t f, int link) {
@@ -2012,6 +2034,7 @@ void vka_layer_poll(void) {
     time_t now = time(NULL); if (now == g_layer_polled) return;
     pthread_mutex_lock(&g_mu);
     g_layer_polled = now;
+    static time_t want_at; if (now - want_at >= WANT_EVERY_S) { want_at = now; atomic_store(&g_want_due, 1); }
     layer_map(root);
     if (g_lib_state > 0) req_retry(now);
     pthread_mutex_unlock(&g_mu);
