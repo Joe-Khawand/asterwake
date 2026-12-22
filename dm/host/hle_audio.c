@@ -967,7 +967,7 @@ HLE_FORCE("_ZN2nn5audio25GetOutputStreamStatisticsEPNS0_16OutputStreamTypeEb", "
 // A Switch 2 lists it as RawAudioIn whether or not anything is plugged in, and Pikmin 4's Switch 2 program aborts when the list lacks it, when its properties cannot be read or when its stream
 // does not open. The host records nothing, so it is a muted microphone: a stream opens, starts, stops and closes like any other and never has a frame. The Legend of Zelda: Ocarina of Time asks
 // about its two streams whether it opened them or not (the SDK's versions read a null Impl), so every query also answers for a stream that is not open
-typedef struct { os_format fmt; int cap; _Atomic int state; _Atomic float gain; } istream;
+typedef struct { os_format fmt; int cap; _Atomic int state; _Atomic float gain; char name[64]; } istream;
 #define MIC_NAME "RawAudioIn"
 static int is_mic(const char *name) { return name && !strncmp(name, MIC_NAME, 0x100); }
 static bool mic_format_ok(const os_format *f) { return (f->format == OS_FLOAT || f->format == OS_PCM16) && f->channels > 0 && f->rate >= 0; }
@@ -1006,6 +1006,8 @@ HLE_FORCE("_ZN2nn5audio28GetInputStreamFreeFrameCountEPKNS0_15InputStreamTypeE",
 HLE_FORCE("_ZN2nn5audio32GetInputStreamCapacityFrameCountEPKNS0_15InputStreamTypeE", "input stream capacity", int, h_is_Capacity, const void *g) { istream *s = objmap_get(g); return s ? s->cap : 0; }
 HLE_FORCE("_ZN2nn5audio18GetInputStreamGainEPKNS0_15InputStreamTypeE", "input stream gain: as set, 1 at start", float, h_is_GetGain, const void *g) { istream *s = objmap_get(g); return s ? s->gain : 1.0f; }
 HLE_FORCE("_ZN2nn5audio18SetInputStreamGainEPNS0_15InputStreamTypeEfNS_8TimeSpanE", "input stream gain: kept for the getter", void, h_is_SetGain, void *g, float gain, int64_t ramp_ns) { (void)ramp_ns; istream *s = objmap_get(g); if (s) s->gain = gain; }
+HLE_FORCE("_ZN2nn5audio18SetInputStreamNameEPNS0_15InputStreamTypeERKNS0_15InputStreamNameE", "input stream name (at most 63 bytes): kept", void, h_is_SetName, void *g, const char *name) { istream *s = objmap_get(g); if (s) snprintf(s->name, 64, "%.63s", name); }
+HLE_FORCE("_ZN2nn5audio18GetInputStreamNameEPNS0_15InputStreamNameEPKNS0_15InputStreamTypeE", "input stream name: as the game set it", void, h_is_GetName, char *name, const void *g) { istream *s = objmap_get(g); if (s) memcpy(name, s->name, 64); else *name = 0; }
 
 // Host-internal PCM output (used by the in-process audio renderer, see hle_audren.c): the same AudioOut machinery (real output / silent sink / background take-over), keyed by a host-allocated dummy object
 void *dm_pcmout_open(int ch) {

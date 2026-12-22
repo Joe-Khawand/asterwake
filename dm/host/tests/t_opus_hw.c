@@ -44,6 +44,19 @@ static int s_decode(void *st, size_t *used, int *samples, int16_t *out, size_t o
     const soft_state *s = st; assert(s->size && s->work0 == s->work8);
     *used = in_size; *samples = 960; for (size_t i = 0; i < 960u * (size_t)s->ch && (i + 1) * 2 <= out_size; i++) out[i] = 1000; return 0;
 }
+// The multi-stream software decoder stand-in: rate and channels where the single-stream one has them; its frames hold 2000
+static int ms_finis, ms_resets, ms_streams, ms_stereo; static const uint8_t *ms_mapping;
+static size_t m_wsize(int rate, int ch, int streams, int stereo) { (void)rate; (void)ch; return 0x100 * (size_t)(streams + stereo); }
+static int m_init(void *st, int rate, int ch, int streams, int stereo, const uint8_t *mapping, void *buf, size_t size) { ms_streams = streams; ms_stereo = stereo; ms_mapping = mapping; return s_init(st, rate, ch, buf, size); }
+static void m_fini(void *st) { (void)st; ms_finis++; }
+static void m_reset(void *st) { (void)st; ms_resets++; }
+static int m_total(const void *st) { (void)st; return ms_streams; }
+static int m_stereo(const void *st) { (void)st; return ms_stereo; }
+static uint8_t ms_last;   // the first byte after the packet's header
+static int m_decode(void *st, size_t *used, int *samples, int16_t *out, size_t out_size, const void *in, size_t in_size) {
+    int ch = ((soft_state *)st)->ch; assert(out_size >= 2880u * 2 * (size_t)ch); ms_last = ((const uint8_t *)in)[8];
+    *used = in_size; *samples = 960; for (int i = 0; i < 960 * ch; i++) out[i] = 2000; return 0;
+}
 static void *soft_vtbl[4], *soft_ms_vtbl[4];   // the software classes' vtable symbols; an object's vtable pointer is the symbol + 0x10
 void *guest_sym(const char *name) {
     static const struct { const char *n; void *f; } t[] = {
@@ -55,6 +68,15 @@ void *guest_sym(const char *name) {
         {"_ZN2nn5codec24GetOpusDecoderSampleRateEPKNS0_15OpusDecoderTypeE", s_rate},
         {"_ZN2nn5codec26GetOpusDecoderChannelCountEPKNS0_15OpusDecoderTypeE", s_ch},
         {"_ZN2nn5codec21DecodeOpusInterleavedEPNS0_15OpusDecoderTypeEPmPiPsmPKvm", s_decode},
+        {"_ZN2nn5codec39GetOpusMultiStreamDecoderWorkBufferSizeEiiii", m_wsize},
+        {"_ZN2nn5codec32InitializeOpusMultiStreamDecoderEPNS0_26OpusMultiStreamDecoderTypeEiiiiPKhPvm", m_init},
+        {"_ZN2nn5codec30FinalizeOpusMultiStreamDecoderEPNS0_26OpusMultiStreamDecoderTypeE", m_fini},
+        {"_ZN2nn5codec27ResetOpusMultiStreamDecoderEPNS0_26OpusMultiStreamDecoderTypeE", m_reset},
+        {"_ZN2nn5codec35GetOpusMultiStreamDecoderSampleRateEPKNS0_26OpusMultiStreamDecoderTypeE", s_rate},
+        {"_ZN2nn5codec37GetOpusMultiStreamDecoderChannelCountEPKNS0_26OpusMultiStreamDecoderTypeE", s_ch},
+        {"_ZN2nn5codec41GetOpusMultiStreamDecoderTotalStreamCountEPKNS0_26OpusMultiStreamDecoderTypeE", m_total},
+        {"_ZN2nn5codec42GetOpusMultiStreamDecoderStereoStreamCountEPKNS0_26OpusMultiStreamDecoderTypeE", m_stereo},
+        {"_ZN2nn5codec32DecodeOpusMultiStreamInterleavedEPNS0_26OpusMultiStreamDecoderTypeEPmPiPsmPKvm", m_decode},
     };
     for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(t[i].n, name)) return t[i].f;
     return NULL;
@@ -82,6 +104,9 @@ int main(void) {
     static uint8_t gm[0x18], gd[0x30], ev[0x40]; uint8_t mbuf[0x1000];
     CHECK(h_codec_HwOpusMgrInit(gm, ev, 48000, 2, 20000000, 2, 4, mbuf, sizeof mbuf) == 0, "manager: initialize");
     CHECK(h_codec_HwOpusMgrDecInit(gd, 48000, 2, 20000000, gm) == 0, "manager: decoder");
+    CHECK(h_codec_HwOpusRate(gd) == 48000 && h_codec_HwOpusCh(gd) == 2, "manager: its decoder's rate and channels");
+    CHECK(h_codec_HwOpusFrame(gd) == 20000000 && h_codec_HwOpusMgrOf(gd) == gm, "manager: its decoder's frame time and manager");
+    CHECK(h_codec_HwOpusMgrFits(gm, 48000, 2, 20000000) && h_codec_HwOpusMgrFits(gm, 48000, 1, 20000000) && !h_codec_HwOpusMgrFits(gm, 48000, 3, 20000000), "manager: a decoder no larger than its own fits");
     CHECK(!objmap_get(gd), "manager: its decoder is not in objmap (the older interface's map)");
     uint8_t mp[8 + 16] = {0}; size_t c = 0;
     CHECK(h_codec_HwOpusEnqueue(gd, &c, mp, sizeof mp) == 0 && c == sizeof mp, "manager: enqueue");
@@ -102,6 +127,25 @@ int main(void) {
     CHECK(finis == f0 + 1 && !opus_mdec_find(gd, 0), "manager: Finalize finalizes its decoder and forgets it");
     CHECK(h_codec_HwOpusMgrUsingDec(gm) == 0 && h_codec_HwOpusMgrFreeDec(gm) == 2, "manager: the decoder is free again");
     h_codec_HwOpusMgrFini(gm);
+
+    // The same manager for multi-stream decoders (5.1 music: four streams, two of them stereo)
+    static uint8_t mm[0x18], md[0x30]; static const uint8_t map[6] = {0, 4, 1, 2, 3, 5}; static int16_t pcm6[2880 * 6]; int s0 = signals;
+    CHECK(h_codec_HwOpusMsMgrWorkSize(48000, 6, 4, 2, 20000000, 1, 2) > 0, "multi-stream manager: work buffer size");
+    CHECK(h_codec_HwOpusMsMgrInit(mm, ev, 48000, 6, 4, 2, 20000000, 1, 2, mbuf, sizeof mbuf) == 0, "multi-stream manager: initialize");
+    CHECK(h_codec_HwOpusMsMgrFits(mm, 48000, 6, 4, 2, 20000000) && !h_codec_HwOpusMsMgrFits(mm, 48000, 8, 5, 3, 20000000), "multi-stream manager: a decoder no larger than its own fits");
+    CHECK(h_codec_HwOpusMsMgrDecInit(md, 48000, 6, 4, 2, map, 20000000, mm) == 0 && ms_mapping == map, "multi-stream manager: decoder");
+    CHECK(h_codec_HwOpusMsRate(md) == 48000 && h_codec_HwOpusMsCh(md) == 6 && h_codec_HwOpusMsTotal(md) == 4 && h_codec_HwOpusMsStereo(md) == 2, "multi-stream manager: its decoder's parameters");
+    CHECK(h_codec_HwOpusMsFrame(md) == 20000000 && h_codec_HwOpusMsMgrOf(md) == mm, "multi-stream manager: its decoder's frame time and manager");
+    CHECK(h_codec_HwOpusMsMgrTotalDec(mm) == 1 && h_codec_HwOpusMsMgrUsingDec(mm) == 1 && h_codec_HwOpusMsMgrFreeDec(mm) == 0, "multi-stream manager: its only decoder in use");
+    static uint8_t big[0x2000]; big[8] = 77;   // four streams' bytes pass one stream's limit
+    CHECK(h_codec_HwOpusMsEnqueue(md, &c, big, sizeof big) == 0 && c == sizeof big && h_codec_HwOpusMsWaiting(md) == 1, "multi-stream manager: enqueue");
+    CHECK(h_codec_HwOpusMsMgrTotalIo(mm) == 2 && h_codec_HwOpusMsMgrUsingIo(mm) == 1 && h_codec_HwOpusMsMgrFreeIo(mm) == 1, "multi-stream manager: one of two I/O buffers in use");
+    CHECK(h_codec_HwOpusMsExecute(mm) == 0 && signals == s0 + 1 && ms_last == 77 && h_codec_HwOpusMsExecuting(md) == 0 && h_codec_HwOpusMsCompleted(md) == 1, "multi-stream manager: execute decodes and signals");
+    samples = 0;
+    CHECK(h_codec_HwOpusMsDequeue(md, &samples, pcm6, sizeof pcm6) == 0 && samples == 960 && pcm6[960 * 6 - 1] == 2000 && !pcm6[960 * 6], "multi-stream manager: dequeue a frame of six channels");
+    h_codec_HwOpusMsReset(md); h_codec_HwOpusMsFini(md);
+    CHECK(ms_resets == 1 && ms_finis == 1 && h_codec_HwOpusMsMgrFreeDec(mm) == 1, "multi-stream manager: reset and finalize reach its decoder");
+    h_codec_HwOpusMsMgrFini(mm); CHECK(!*(void **)mm, "multi-stream manager: finalize");
 
     // A decoder the software class built in the game's object (Just Dance 2022: HardwareOpusDecoder::Initialize, then DecodeOpusInterleavedWithHardware(this + 0x08)): the
     // vtable pointer, then the software OpusDecoderType the class initialized, and nothing in objmap

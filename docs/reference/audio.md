@@ -416,6 +416,14 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Check:** `t_opus_hw`.
 - **Found on:** Hogwarts Legacy's Switch 2 program (`04009570209F8000`, SDK 20.5.7), from a player's report; not run here.
 
+### The multi-stream decoder's manager, and the format of a manager's decoder
+
+- **Symptom:** an abort in the service connection under `nn::codec::GetHardwareOpusMultiStreamDecoderManagerWorkBufferSize`, as a game with surround Opus tracks sets up its sound; or `FATAL Opus decoder <addr> was not initialized by the host` when a game asks a manager's decoder for its sample rate or channel count.
+- **Cause:** SDK 21's manager interface exists once for `HardwareOpusDecoder` and once for `HardwareOpusMultiStreamDecoder`, and only the first was taken over. `GetHardwareOpusDecoderSampleRate` and `GetHardwareOpusDecoderChannelCount` serve both C interfaces and looked only in the older one's map. The frame duration, the decoder's manager and the check whether a decoder fits a manager had no handler.
+- **Fix:** `hle_codec.c`: the multi-stream calls share the manager's host state; a decoder with streams decodes with the `sdk`'s software `OpusMultiStreamDecoder`, and its frames have room for its channels. The format getters look for a manager's decoder first. A decoder fits a manager when the software decoder's size for it is no larger than for the manager's own format, as the SDK compares the service's sizes.
+- **Check:** `t_opus_hw`.
+- **Found on:** no game: a comparison of the SDK's exported calls with the ones taken over. Not run on a phone yet.
+
 ### `AudioOut` queries before the open and after the close
 
 - **Symptom:** `FATAL AudioOut … was not created by the host` as a movie starts.

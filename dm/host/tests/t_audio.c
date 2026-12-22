@@ -162,6 +162,7 @@ static int test_microphone(void) {   // the built-in microphone, muted
     ok &= h_is_Open(s, NULL, 0, names[0], &f, 1920) == RES_OK && h_is_State(s) == OS_STOPPED && h_is_Format(s).channels == 2 && h_is_Capacity(s) == 1920;
     ok &= h_is_Start(s) == RES_OK && h_is_State(s) == OS_STARTED && h_is_Filled(s) == 0 && h_is_Read(s, pcm, 4) == 0 && h_is_Free(s) == 1920;
     h_is_SetGain(s, 0.5f, 0); ok &= h_is_GetGain(s) == 0.5f;
+    char sn[64]; h_is_SetName(s, "voice"); h_is_GetName(sn, s); ok &= !strcmp(sn, "voice");
     h_is_Stop(s); ok &= h_is_State(s) == OS_STOPPED; h_is_Close(s); ok &= h_is_State(s) == OS_NONE;
     if (!ok) { puts("FAIL the muted built-in microphone"); return 1; }
     return 0;
