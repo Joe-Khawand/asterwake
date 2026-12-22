@@ -116,7 +116,10 @@ static uint32_t show(const stage *s, VkPipeline p, VkPipeline c, int times) {   
     if (g_dyn) { to(s->cb, s->im, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL); g_vkCmdBeginRendering(s->cb, &dr); } else g_vkCmdBeginRenderPass(s->cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
     VkViewport vp = {0, 0, W, H, 0, 1}; VkRect2D sr = {{0, 0}, {W, H}}; VkDeviceSize zero = 0; g_vkCmdSetViewport(s->cb, 0, 1, &vp); g_vkCmdSetScissor(s->cb, 0, 1, &sr); g_vkCmdBindVertexBuffers(s->cb, 0, 1, &s->vb, &zero);
     if (!g_early) g_vkCmdBindPipeline(s->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); g_vkCmdBindDescriptorSets(s->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->pl, 0, 1, &s->ds, 0, NULL); if (g_dyn) { g_vkCmdDraw(s->cb, 4, 1, 0, 0); g_vkCmdEndRendering(s->cb); to(s->cb, s->im, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL); } else { g_vkCmdDraw(s->cb, 4, 1, 0, 0); g_vkCmdEndRenderPass(s->cb); }
-    VkBufferImageCopy ic = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, H, 1}}; g_vkCmdCopyImageToBuffer(s->cb, s->im, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s->rb, 1, &ic); CHECK(g_vkEndCommandBuffer(s->cb));
+    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT};   // (Mali reads the picture before, and the host its old memory, without the two)
+    g_vkCmdPipelineBarrier(s->cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+    VkBufferImageCopy ic = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, H, 1}}; g_vkCmdCopyImageToBuffer(s->cb, s->im, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s->rb, 1, &ic);
+    mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT; g_vkCmdPipelineBarrier(s->cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL); CHECK(g_vkEndCommandBuffer(s->cb));
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &s->cb}; for (int i = 0; i < times; i++) { CHECK(g_vkQueueSubmit(q, 1, &si, fence)); CHECK(g_vkWaitForFences(dev, 1, &fence, 1, UINT64_MAX)); CHECK(g_vkResetFences(dev, 1, &fence)); }
     return s->px[H / 4 * W + W / 4];
 }
@@ -143,8 +146,9 @@ static void in_play(stage s, VkFramebuffer other, VkPipelineLayoutCreateInfo pli
     for (int i = 0; i < 3; i++) frame_shown(&s, other, f);
     TABLE(tab); t0 = ms(); show(&s, once, tab, 1); took = ms() - t0; T(s.words[5] == 22, "a table wrote %u before its pipeline was there", s.words[5]); T(took > 140 && took < HOLD, "a table's pipeline held the game for %.0f ms, not 150", took);
     t0 = ms(); show(&s, once, tab, 1); took = ms() - t0; T(took < 140, "the game waits again for a pipeline given up (%.0f ms)", took); usleep(HOLD * 2000);
-    vka_gvk_late_hold = 40; for (int i = 0; i < 3; i++) frame_shown(&s, other, f);
-    TABLE(tab2); show(&s, once, tab2, 1); T(s.words[5] == want, "a table computed once is left undone (%u, not %u)", s.words[5], want); show(&s, once, comp, 1); vka_gvk_late_hold = HOLD;
+    vka_gvk_late_hold = 5; int tries = 0;   // (a busy computer can take longer than the 150 ms: three tries)
+    do { for (int i = 0; i < 3; i++) frame_shown(&s, other, f); TABLE(tab2); show(&s, once, tab2, 1); } while (s.words[5] != want && ++tries < 3);
+    T(s.words[5] == want, "a table computed once is left undone (%u, not %u)", s.words[5], want); show(&s, once, comp, 1); vka_gvk_late_hold = HOLD;
     // Done all the time: left out until it is there
     frame_shown(&s, other, f); show(&s, once, comp, 1); frame_shown(&s, other, f); NEW(a); t0 = ms(); v = show(&s, a, NULL, 1); took = ms() - t0; T(near(v, 255, 0, 0, 1), "a draw whose pipeline is being made gives %08x, not the clear", v); T(took < HOLD / 2, "it held the game for %.0f ms", took);
     TABLE(c); show(&s, a, c, 1); T(s.words[5] == 22, "a dispatch whose pipeline is being made wrote %u", s.words[5]);

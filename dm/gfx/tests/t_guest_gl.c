@@ -1,5 +1,5 @@
 // A small OpenGL program written as a Switch game is: every call is an import resolved by name, EGL gives it a window, its shaders are text, and it runs on a 64 KB stack in the game's memory. Mesa's Zink
-// (DM_GL_LIB, third_party/mesa-zink) runs it on the renderer's device through vka_guestgl.c.   t_guest_gl   prints one FAIL line per wrong result
+// (DM_GL_LIB, android/tools/mesa-gl) runs it on the renderer's device through vka_guestgl.c.   t_guest_gl   prints one FAIL line per wrong result
 #include "vka.h"
 #include "../../../android/host/generic/generic_profile.h"
 #include "nvn_mtl.h"
@@ -35,6 +35,8 @@ typedef void *P; typedef const char *S; typedef const void *C; typedef unsigned 
 FNS(D)
 #undef D
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
+static double pss(void) { FILE *f = fopen("/proc/self/smaps_rollup", "r"); char l[200]; long kb = 0; while (f && fgets(l, sizeof l, f)) if (sscanf(l, "Pss: %ld", &kb) == 1) break; if (f) fclose(f); return (double)kb / 1024; }   // MB; 0 on a Mac
+static double cpu(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
 static int near(uint32_t px, int r, int g, int b) { return abs((int)(px & 255) - r) <= 2 && abs((int)(px >> 8 & 255) - g) <= 2 && abs((int)(px >> 16 & 255) - b) <= 2; }
 static U shader(U stage, S body) {
     S s[2] = {"#version 430 core\n", body}; U h = glCreateShader(stage); int ok = 0; glShaderSource(h, 2, s, NULL); glCompileShader(h); glGetShaderiv(h, 0x8b81, &ok);
@@ -58,7 +60,7 @@ static void *game(void *arg) {
     FNS(X)
 #undef X
     T(!V.dev, "resolving imports made the device before the game asked for OpenGL");
-    double t0 = ms(); P d = eglGetDisplay(NULL); int maj = 0, min = 0, n = 0; NEED(d != NULL, "no display"); NEED(eglInitialize(d, &maj, &min), "eglInitialize %#x", eglGetError()); NEED(eglBindAPI(0x30a2), "eglBindAPI %#x", eglGetError());
+    double mem = pss(), t0 = ms(); P d = eglGetDisplay(NULL); int maj = 0, min = 0, n = 0; NEED(d != NULL, "no display"); NEED(eglInitialize(d, &maj, &min), "eglInitialize %#x", eglGetError()); NEED(eglBindAPI(0x30a2), "eglBindAPI %#x", eglGetError());
     const int ca[] = {0x3033, 4, 0x3040, 8, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3025, 24, 0x3026, 8, 0x3038}; P cfg = NULL; NEED(eglChooseConfig(d, ca, &cfg, 1, &n) && n, "no window configuration %#x", eglGetError());   // a window, desktop OpenGL, 8 bits each, 24 depth, 8 stencil
     P win = eglCreateWindowSurface(d, cfg, &n, NULL); NEED(win != NULL, "no window %#x", eglGetError()); const int xa[] = {0x3098, 4, 0x30fb, 3, 0x30fd, 1, 0x3038}; P ctx = eglCreateContext(d, cfg, NULL, xa); NEED(ctx != NULL, "no OpenGL 4.3 context %#x", eglGetError());
     NEED(eglMakeCurrent(d, win, win, ctx), "eglMakeCurrent %#x", eglGetError()); int w = 0, h = 0; eglQuerySurface(d, win, 0x3057, &w); eglQuerySurface(d, win, 0x3056, &h); T(w == W && h == H, "the surface is %dx%d", w, h);
@@ -77,6 +79,10 @@ static void *game(void *arg) {
     // Calls whose last arguments come on the stack
     glCopyImageSubData(tx[2], TEX2D, 0, 8, 8, 0, tx[3], TEX2D, 0, 40, 4, 0, 16, 12, 1); glBindFramebuffer(FB, fb[1]); T(near(pixel(41, 5), 128, 255, 64) && near(pixel(55, 15), 128, 255, 64) && near(pixel(56, 16), 0, 0, 0) && near(pixel(39, 5), 0, 0, 0), "glCopyImageSubData copied to the wrong place");
     glBindFramebuffer(READFB, fb[0]); glBindFramebuffer(DRAWFB, fb[1]); glBlitFramebuffer(0, 0, 8, 8, 4, 40, 20, 60, COLORBIT, NEAREST); glBindFramebuffer(FB, fb[1]); T(near(pixel(5, 41), 128, 255, 64) && near(pixel(19, 59), 128, 255, 64) && near(pixel(21, 59), 0, 0, 0), "glBlitFramebuffer drew to the wrong place");
+    // What a draw with a changed uniform costs the game's thread, and the memory OpenGL took (with the renderer's own device)
+    enum { DRAWS = 2000, ROUNDS = 10 }; int tint = glGetUniformLocation(p, "tint"); double cost = 0, all = 0, busy = 0;
+    for (int k = 0; k <= ROUNDS; k++) { double t = ms(), c = cpu(); for (int i = 0; i < DRAWS; i++) { glUniform4f(tint, (float)(i & 255) / 255, 1, 1, 1); glDrawArrays(4, 0, 3); } if (k) cost += ms() - t; glFinish(); if (k) all += ms() - t, busy += cpu() - c; }
+    printf("COST %.2f us a draw on the game's thread, %.2f on all threads, %.2f until the GPU is done, %.0f MB for OpenGL and the device\n", cost * 1000 / (DRAWS * ROUNDS), busy * 1000 / (DRAWS * ROUNDS), all * 1000 / (DRAWS * ROUNDS), pss() - mem);
     // The window: OpenGL's upper half is the screen's
     uint64_t q0, d0, q1, d1; mtl_present_progress(&q0, &d0); enum { SWAPS = 30 }; glBindFramebuffer(FB, 0); glViewport(0, 0, W, H); double took[2];
     for (int k = 0; k < 2; k++) { eglSwapInterval(d, k + 1); double t = ms(); for (int i = 0; i < SWAPS; i++) { glClearColor(0, 0, 1, 1); glClear(COLORBIT); glEnable(SCISSOR); glScissor(0, H / 2, W, H / 2); glClearColor(1, 0, 0, 1); glClear(COLORBIT); glDisable(SCISSOR); if (!i) { v = pixel(10, H - 10); T(near(v, 255, 0, 0), "the window's back buffer is %08x at the top", v); } T(eglSwapBuffers(d, win), "eglSwapBuffers %#x", eglGetError()); } took[k] = (ms() - t) / SWAPS; }
