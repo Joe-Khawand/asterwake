@@ -558,7 +558,7 @@ static int init_once(void) {
     // characters as long spikes with the vertex input set per draw (vkCmdSetVertexInputEXT); 512.800 (Adreno 830), 512.863 and Turnip draw them correctly, and so
     // does 512.676 with the vertex input in the pipeline (the path of a device without the extension), which it gets here. DM_VK_VIN_DYN (restart only): 0 off, 1 on
     // wherever the device has it, unset as above
-    int vin_dyn_ext = V.vin_dyn;
+    int vin_dyn_ext = V.vin_dyn; V.vin_raw = VKA_ENV("DM_VK_VIN_RAW", 0) != 0;
     if (V.vin_dyn) {
         const char *e = getenv("DM_VK_VIN_DYN");
         if (e && *e) V.vin_dyn = strcmp(e, "0") != 0; else if (V.qcom_old) V.vin_dyn = 0;

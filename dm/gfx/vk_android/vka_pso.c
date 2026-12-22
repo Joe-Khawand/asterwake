@@ -2849,7 +2849,7 @@ static void *pw_main(void *a) {
             }
         }
         else {
-            vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r.klen < sizeof k ? r.klen : sizeof k);
+            vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r.klen < sizeof k ? r.klen : sizeof k); vka_vin_plain(&k);
             if (k.vin_static != (uint32_t)!V.vin_dyn || !conservative_supported(&k, sh) || !representative_supported(&k, sh)) { bad = 1; atomic_fetch_add(&g_pw_bad, 1); }   // retain for compatible devices
             else {
                 gkey_full fk; memset(&fk, 0, sizeof fk); memcpy(fk.sh, sh, sizeof fk.sh); fk.layout = lay.layout; fk.k = k;

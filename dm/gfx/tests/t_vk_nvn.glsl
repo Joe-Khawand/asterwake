@@ -9,7 +9,9 @@ layout(location = 0) in vec4 a;
 #endif
 layout(location = 0) out vec4 uv;
 void main() {
-#ifdef ATTR
+#ifdef WORDS
+    vec2 k = vec2(floatBitsToInt(a.xy));   // integers in an input declared float, as every translated shader reads them
+#elif defined ATTR
     vec2 k = a.xy;
 #else
     vec2 k = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1 & 1);

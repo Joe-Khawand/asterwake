@@ -111,7 +111,7 @@ static void pt_learn(void) {
     vkla_init(&g_pt_learned);
     for (size_t o = 0; g_pw_load && o + sizeof(pwrec) <= g_pw_load_len;) {
         pwrec r; memcpy(&r, g_pw_load + o, sizeof r); const uint8_t *kb = g_pw_load + o + sizeof r;
-        if (r.kind == VKA_PW_GFX && vka_pw_rec_ok(&r, kb)) { vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r.klen < sizeof k ? r.klen : sizeof k); vkla_learn(&g_pt_learned, r.key, &k, 0); }
+        if (r.kind == VKA_PW_GFX && vka_pw_rec_ok(&r, kb)) { vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r.klen < sizeof k ? r.klen : sizeof k); vka_vin_plain(&k); vkla_learn(&g_pt_learned, r.key, &k, 0); }
         o += vka_pw_size(&r);
     }
 }

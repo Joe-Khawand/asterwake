@@ -48,10 +48,10 @@ static uint32_t rnd(uint32_t x) { x *= 0x9E3779B1u; x ^= x >> 15; x *= 0x85EBCA7
 
 // ---------- The shader library, made in memory ----------
 #define ST DMSH_VK_STAGE_BINDINGS
-enum { S_VS, S_VSA, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_N };
+enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_N };
 static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftypes; const uint32_t *dual; size_t dn; } SH[S_N] = {
 #define V_(x) x, sizeof x
-    [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSV] = {V_(spv_vsv), 0},
+    [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSI] = {V_(spv_vsi), 0}, [S_VSV] = {V_(spv_vsv), 0},
     [S_FSF] = {V_(spv_fsf), 4, -1, 1}, [S_FSU] = {V_(spv_fsu), 4, -1, 1, DMSH_VK_TYPE_UINT}, [S_FSI] = {V_(spv_fsi), 4, -1, 1, DMSH_VK_TYPE_SINT}, [S_FS2] = {V_(spv_fs2), 4, -1, 3},
     [S_FSD] = {V_(spv_fs2), 4, -1, 3}, [S_FST] = {V_(spv_fst), 4, 1, 1},
     [S_CSF] = {V_(spv_csf), 5, 1}, [S_CSU] = {V_(spv_csu), 5, 1 | DMSH_VK_DIM_UINT}, [S_CSI] = {V_(spv_csi), 5, 1 | DMSH_VK_DIM_SINT}, [S_CSA] = {V_(spv_csa), 5, 1 | DMSH_VK_DIM_ARRAY},
@@ -64,7 +64,7 @@ static void library(void) {
     dmsh_vk_entry *e = (void *)(L + eo); dmsh_vk_bind *b = (void *)(L + bo); dmsh_vk_module *m = (void *)(L + mo); int nb = 0, nm = 0;
     for (int i = 0; i < S_N; i++) {
         int st = SH[i].stage, s0 = st == 5 ? 0 : st * ST;
-        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 ? DMSH_VK_F_GL_DEPTH : 0, .vin_mask = i == S_VSA, .local = {st == 5, st == 5, st == 5}};
+        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 ? DMSH_VK_F_GL_DEPTH : 0, .vin_mask = i == S_VSA || i == S_VSI, .local = {st == 5, st == 5, st == 5}};
         if (st == 5) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 0, .count = 1, .reg = 0, .flags = DMSH_VK_BF_RW, .soff = 0xFFFF};
         if (i != S_FST) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = 0, .soff = 0xFFFF};
         if (i == S_FST || st == 5) { int buf = (SH[i].dim & DMSH_VK_DIM_MASK) == 5;
@@ -354,6 +354,12 @@ static void g_vertex(void) {   // a vertex attribute of each format, x and y of 
         states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSA, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, big ? 1 : sc, big ? 1 : sc, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); attr_state(A[i].f, b0, (uintptr_t)v, 4 * b0);
         P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); read_rt(t, (size_t)i * 4 * K); }
     submit(); for (int i = 0; i < NA; i++) { int n = covered((size_t)i * 4 * K); T(n == 128, "vertex format %s: %d pixels covered, expected 128", A[i].n, n); }
+    // Integers read as integers: 128 and 255, or -1 and -2, of each width. Run with DM_VK_VIN_RAW=1 too: the module as it is, against one retyped to the format's class
+    static const struct { NVNformat f; const char *n; int bits, sg; } I[] = {{NVN_FORMAT_RG8UI, "RG8UI", 8, 0}, {NVN_FORMAT_RG8I, "RG8I", 8, 1}, {NVN_FORMAT_RG16UI, "RG16UI", 16, 0}, {NVN_FORMAT_RG16I, "RG16I", 16, 1}, {NVN_FORMAT_RG32UI, "RG32UI", 32, 0}, {NVN_FORMAT_RG32I, "RG32I", 32, 1}}; enum { NI = sizeof I / sizeof *I }; begin();
+    for (int i = 0; i < NI; i++) { uint8_t *v = base + O_VTX + 256 * i; int by = I[i].bits / 8, x = I[i].sg ? -1 : 128, y = I[i].sg ? -2 : 255; float s = I[i].sg ? -1 : 1 / 128.f; memset(v, 0, 256); for (int c = 0; c < 4; c++) { if (c & 1) memcpy(v + 2 * c * by, &x, by); if (c & 2) memcpy(v + (2 * c + 1) * by, &y, by); }
+        states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSI, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, s, s, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); attr_state(I[i].f, 2 * by, (uintptr_t)v, 8 * by);
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); read_rt(t, (size_t)i * 4 * K); }
+    submit(); for (int i = 0; i < NI; i++) { int n = covered((size_t)i * 4 * K); T(n == 128, "vertex format %s: %d pixels covered, expected 128", I[i].n, n); }
     free(t);
 }
 static void g_viewport(void) {
