@@ -125,5 +125,42 @@ int main(void) {
             subprocess.run(['./capture'], cwd=temp, check=True, stdout=subprocess.PIPE)
 
 
+    def test_replay_leaves_zero_pages_untouched_and_takes_the_texture_order(self):
+        dec = (GFX / 'vk_android/vka_replay.c').read_text()
+        self.assertRegex(dec, r'vka_set_nvn2\(atoi\(v\)\);[^\n]*\n\s*nvn_gob_switch2 = nvn_timestamp_ns = vka_nvn2\(\);')
+        code = r"""
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAP_FIXED_NOREPLACE 0
+#define posix_fadvise(...) 0
+#define POSIX_FADV_DONTNEED 0
+#define RFAIL(...) abort()
+static int copies; static void *count(void *d, const void *s, size_t n) { copies += n > 1; return memmove(d, s, n); }
+typedef struct { uint32_t index, kind; uint64_t old_lo, size; } cap_regn;
+"""
+        code += section(dec, 'typedef struct { uint64_t old_lo, size;', 'static pool_t *rp_po;')
+        code += '#define memcpy count\n' + section(dec, 'static uint64_t rp_moved;', 'static int rp_pools_added;') + '#undef memcpy\n'
+        code += r"""
+int main(void) {
+    enum { N = 5 * 4096 + 100 }; static uint8_t d[N];
+    d[4096] = 1; d[3 * 4096 - 1] = 2; d[N - 1] = 3;   // blocks 1, 2 and the short last one
+    cap_regn h = {3, 0, 0, N}; map_region(3, &h, d);
+    assert(rp_nrg == 4 && rp_rg[3].orig == d && !memcmp(rp_rg[3].mem, d, N) && copies == 3);
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            src = Path(temp) / 'region.c'
+            src.write_text(code)
+            subprocess.run(['cc', '-std=gnu11', '-Werror=implicit-function-declaration', src, '-o', 'region'], cwd=temp, check=True)
+            subprocess.run(['./region'], cwd=temp, check=True, stdout=subprocess.PIPE)
+
+
 if __name__ == '__main__':
     unittest.main()

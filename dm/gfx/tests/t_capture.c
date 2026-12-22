@@ -256,6 +256,9 @@ int main(void) {
     CHECK(!cap_rec_fields(OP_BIND_STATE, (uint8_t *)&cut, 24, &enc, NULL), "bad exclusive enable");
     box.slot++; memcpy(cut.bytes, &box, sizeof box);
     CHECK(!cap_rec_fields(OP_BIND_STATE, (uint8_t *)&cut, 24, &enc, NULL), "bad exclusive slot");
+    struct { int32_t kind; p_rate_palette pal; uint32_t pad; } rate = {BIND_RATE_PALETTE, {0, 1, {0x55555555, 0x55555555}}, 0};   // as hle_nvn.c bind_state writes it: padded to 8 bytes
+    CHECK(cap_rec_fields(OP_BIND_STATE, (uint8_t *)&rate, 8 + sizeof rate, &enc, NULL), "shading rate palette");
+    CHECK(!cap_rec_fields(OP_BIND_STATE, (uint8_t *)&rate, sizeof rate, &enc, NULL), "short shading rate palette");
     p_clear_color_exact color = { .words = { UINT32_MAX, 16777217, 0, 0x80000001 } };
     CHECK(cap_rec_fields(OP_CLEAR_COLOR, (uint8_t *)&color, 32, &enc, NULL), "ordinary color");
     CHECK(cap_rec_fields(OP_CLEAR_COLOR, (uint8_t *)&color, 48, &dec, NULL), "legacy extended clear");

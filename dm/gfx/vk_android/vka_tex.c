@@ -930,7 +930,9 @@ static int res_fits(uint32_t w, uint32_t h, uint32_t levels, uint32_t layers, ui
 }
 // The image of texture t from level base: a sparse residency image when it is one (res_candidate). One that does not fit the sparse address space starts at a coarser level
 // (bfloor: its finer levels are left out, sampled from the coarser one; a platform limit, logged), down to where it is no candidate any more, then dense from there
+uint32_t vka_tex_first_level;   // the frame replay: the captured image's first level (a sparse texture that left its finest ones out; the capture has no page tables to decide that from)
 static vka_img *img_create(const tex_t *t, const vka_fmt *f, uint32_t base) {
+    if (vka_tex_first_level) return img_create_(t, f, vka_tex_first_level, 0, NULL, NULL);
     uint32_t b = base; uint64_t need = 0; int wlast = 0;   // (the address space the last finer level asked for and did not get: once that much is free, a finer start is tried again, sparse_refresh)
     for (; res_candidate(t, f, b); b++) {
         int why = 0; vka_img *im = img_create_(t, f, b, 1, &why, &need); wlast = why;

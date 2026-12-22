@@ -112,7 +112,7 @@ int cap_rec_fields(uint32_t op, uint8_t *payload, uint32_t size, const cap_ops *
                 memcpy(&word, payload + offsetof(p_bind_state, bytes), sizeof word);
                 return kind == BIND_REPRESENTATIVE ? word <= 1 : nvn_cons_word_ok(kind, word);
             }
-            if (kind == BIND_RATE_PALETTE) return plen == offsetof(p_bind_state, bytes) + sizeof(p_rate_palette);
+            if (kind == BIND_RATE_PALETTE) return plen - (offsetof(p_bind_state, bytes) + sizeof(p_rate_palette)) < 8;   // (records are padded to 8 bytes)
             if (kind == BIND_RATE_MODE || kind == BIND_RATE_IMAGE) return plen == offsetof(p_bind_state, bytes) + 4;
             if (kind != 8) return 1;
             p_exclusive box;

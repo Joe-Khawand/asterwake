@@ -15,6 +15,8 @@
 #include "../nvn/nvn_mtl.h"
 #include "../nvn/nvn_dirty.h"
 #include "../nvn/nvn_hmap.h"
+#include "../nvn/nvn_timestamp.h"
+#include "../tex/nvn_deswizzle.h"
 void nvn_pool_note(const void *pool);   // hle_nvn.c: the replay reads pools only through the live pool table
 #include "../nvn/dmsh_chain.h"
 #include <fcntl.h>
@@ -106,6 +108,13 @@ static void apply_env(const char *head, size_t n) {
 // inside pool memory (pointers to buffers its shaders follow: docs/reference/shaders.md, global memory at an address loaded from memory), which a region moved elsewhere would leave
 // pointing at nothing; at a fresh address those reads go astray (the first replays of DKB's tunnel drew NaN blobs and black walls). Otherwise a fresh mapping at the same offset
 // within 64 KiB as the live one
+// The capture file's bytes once copied out: given back at once. Read quickly, its gigabytes fill the free memory with file pages, and Android closes other apps before it takes those back
+static uint8_t *rp_fm; static int rp_fd = -1;
+static void rp_used(const uint8_t *d, size_t n) {
+    uintptr_t a = ((uintptr_t)d + 4095) & ~(uintptr_t)4095, e = ((uintptr_t)d + n) & ~(uintptr_t)4095;
+    if (rp_fd < 0 || e <= a) return;
+    madvise((void *)a, e - a, MADV_DONTNEED); posix_fadvise(rp_fd, (off_t)(a - (uintptr_t)rp_fm), (off_t)(e - a), POSIX_FADV_DONTNEED);
+}
 static uint64_t rp_moved;
 static void map_region(uint32_t idx, const cap_regn *h, const uint8_t *bytes) {
     if (idx >= rp_nrg) { rp_rg = realloc(rp_rg, (idx + 1) * sizeof *rp_rg); memset(rp_rg + rp_nrg, 0, (idx + 1 - rp_nrg) * sizeof *rp_rg); rp_nrg = idx + 1; }
@@ -133,7 +142,9 @@ static void map_region(uint32_t idx, const cap_regn *h, const uint8_t *bytes) {
         base = (uint8_t *)(((uintptr_t)m + 0xffff) & ~(uintptr_t)0xffff) + lead;
         if (rp_moved++ < 4) printf("[RED] nxreplay: region %u (%#llx, %llu bytes) is not at its live address: GPU addresses the game keeps in pool memory do not follow it\n", idx, (unsigned long long)h->old_lo, (unsigned long long)h->size);
     }
-    memcpy(base, bytes, (size_t)h->size);
+    // Zero pages stay untouched: the mapping reads as zeros without taking memory (3.0 of the 5.1 GB of a Mario Kart World frame; with them the replay made Android close other apps)
+    static const uint8_t zero[4096];
+    for (size_t o = 0; o < h->size; o += 4096) { size_t l = (size_t)MIN(4096, h->size - o); if (memcmp(bytes + o, zero, l)) memcpy(base + o, bytes + o, l); }
     rp_rg[idx] = (region){h->old_lo, h->size, h->kind, base, bytes};
 }
 static int rp_pools_added;
@@ -187,7 +198,9 @@ static void fill_tex(const uint8_t *d, size_t n) {
     memcpy(&h, d, sizeof h); cap_tex_fields(&h.t, &rp_dec, NULL);
     const uint8_t *cs = d + sizeof h, *px = cs + (size_t)h.nsub * sizeof(cap_tsub);
     VkCommandBuffer cb = vcap_cb_begin(); if (!cb) RFAIL("no command buffer");
-    vka_img *im = vka_tex_get(&h.t, cb);
+    extern uint32_t vka_tex_first_level;
+    if (h.t.d.levels > (int)h.levels && MAX(h.t.d.width >> (h.t.d.levels - (int)h.levels), 1) == (int)h.width) vka_tex_first_level = (uint32_t)h.t.d.levels - h.levels;
+    vka_img *im = vka_tex_get(&h.t, cb); vka_tex_first_level = 0;
     if (!im) { vcap_cb_run(cb); RFAIL("texture ser=%llu %ux%u: the replay made no image for it", (unsigned long long)h.t.serial, h.width, h.height); }
     cap_tsub *subs; uint64_t total; uint32_t ns = vcap_subs(im, &subs, &total);
     // Another format of the same texel size: live, the texture shared an image another texture of that memory made first (vka_tex.c same_shape, learned view formats);
@@ -277,10 +290,10 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     }
     uint64_t tl0 = mono();
     nvn_serial_floor(1ull << 61);   // the replay's own objects take serials above the capture's (docs/reference/nvn-objects.md)
-    // The file is mapped (private: decoding writes into the chunks); chunks of up to 16 MB are copied out, aligned, the large ones (pool bytes, texture contents) are read in place
+    // The file is mapped (private: decoding writes into the chunks); pool bytes and texture contents are read in place, the other chunks of up to 16 MB are copied out, aligned
     int fd = open(path, O_RDONLY); if (fd < 0) RFAIL("%s: cannot read", path);
     struct stat sb; fstat(fd, &sb); size_t fn = (size_t)sb.st_size;
-    uint8_t *fm = fn >= 16 ? mmap(NULL, fn, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0) : MAP_FAILED; close(fd);
+    uint8_t *fm = fn >= 16 ? mmap(NULL, fn, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0) : MAP_FAILED; rp_fd = fd; rp_fm = fm;
     if (fm == MAP_FAILED) RFAIL("%s: cannot map", path);
     uint32_t ver; memcpy(&ver, fm + 8, 4);
     if (memcmp(fm, CAP_MAGIC, 8) || ver != CAP_VERSION) RFAIL("%s: not a capture of format %u", path, CAP_VERSION);
@@ -292,7 +305,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         if (c.stored > fn - pos) RFAIL("%s: corrupt chunk at byte %zu", path, pos);
         if (c.codec != CAP_RAW || c.stored != c.raw) RFAIL("%s: a compressed chunk (a Mac capture?): this replayer reads Android captures", path);
         uint8_t *d = fm + pos;
-        if (c.raw <= (16u << 20)) { uint8_t *k = malloc(c.raw ? (size_t)c.raw : 1); memcpy(k, d, (size_t)c.raw); d = k; }
+        if (c.raw <= (16u << 20) && c.tag != CAP_REGN && c.tag != CAP_TPIX) { uint8_t *k = malloc(c.raw ? (size_t)c.raw : 1); memcpy(k, d, (size_t)c.raw); d = k; }
         rp_ch = realloc(rp_ch, (rp_nch + 1) * sizeof *rp_ch); rp_ch[rp_nch++] = (chunk){c, d};
         pos += c.stored;
     }
@@ -327,6 +340,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     mtl_set_origin_lower_left(origin_ll);
     if (head_get(stat, sn, "depth_zero", v, sizeof v)) mtl_set_depth_zero(atoi(v));
     if (head_get(stat, sn, "nvn2", v, sizeof v)) vka_set_nvn2(atoi(v));   // the replayer loads no sdk module, so dm_sdk_ounce() cannot tell
+    nvn_gob_switch2 = nvn_timestamp_ns = vka_nvn2();   // as nvnDeviceInitialize sets them; without the first, every texture the game tiled itself is read in the Switch 1's order
     int qll = head_get(stat, sn, "queue_origin_ll", v, sizeof v) ? atoi(v) : 1;
     if (flip < 0) flip = origin_ll;
     // regions first, then the object tables, sized before any is filled
@@ -334,7 +348,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
 #define GROW(n, idx) do { if ((idx) >= (n)) n = (idx) + 1; } while (0)
     for (size_t i = 0; i < rp_nch; i++) {
         cap_chunk *c = &rp_ch[i].c; const uint8_t *d = rp_ch[i].d; uint32_t idx;
-        if (c->tag == CAP_REGN) { cap_regn h; if (c->raw < sizeof h) RFAIL("short region chunk"); memcpy(&h, d, sizeof h); if (h.size != c->raw - sizeof h) RFAIL("region %u: size mismatch", h.index); map_region(h.index, &h, d + sizeof h); }
+        if (c->tag == CAP_REGN) { cap_regn h; if (c->raw < sizeof h) RFAIL("short region chunk"); memcpy(&h, d, sizeof h); if (h.size != c->raw - sizeof h) RFAIL("region %u: size mismatch", h.index); map_region(h.index, &h, d + sizeof h); rp_used(d, c->raw); }
         if (c->tag == CAP_SUBM) nsub = MAX(nsub, c->submit);
         if (c->tag == CAP_PRES && c->raw == sizeof *pres) pres = (const cap_pres *)d;
         if (c->tag == CAP_POBJ) for (size_t o = 0; o + sizeof(cap_pobj) <= c->raw; o += sizeof(cap_pobj)) { memcpy(&idx, d + o, 4); GROW(rp_npo, idx); }
@@ -423,7 +437,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
                 else if (c->tag == CAP_TREG) for (size_t o = 0; o + sizeof(cap_treg) <= c->raw; o += sizeof(cap_treg)) { cap_treg *e = (cap_treg *)(d + o); if (!e->ok) continue;
                     if (e->pad) mtl_reg_image(e->tid, &e->t, e->has_v ? &e->v : NULL); else mtl_reg_tex(e->tid, &e->t, e->has_v ? &e->v : NULL); }
                 else if (c->tag == CAP_SREG) for (size_t o = 0; o + sizeof(cap_sreg) <= c->raw; o += sizeof(cap_sreg)) { cap_sreg e; memcpy(&e, d + o, sizeof e); mtl_reg_samp(e.sid, &e.p); }
-                else if (c->tag == CAP_TPIX) fill_tex(d, c->raw);
+                else if (c->tag == CAP_TPIX) { fill_tex(d, c->raw); rp_used(d, c->raw); }
             }
             uint32_t nh = 0; const uint32_t *top = NULL; rp_nseg = 0;
             for (size_t i = 0; i < rp_nch; i++) { cap_chunk *c = &rp_ch[i].c; if (c->submit != s) continue;
