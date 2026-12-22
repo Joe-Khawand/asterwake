@@ -3244,7 +3244,8 @@ static void copy_bt(const p_copy_b2t *c, int to_tex) {
     if (packed > SIZE_MAX / (size_t)nz) { VRED_ONCE("buffer copy staging size overflow"); return; }
     bt_run first_run, *split = NULL;
     uint64_t physical = c->src;
-    const p_copy_kept *k = to_tex ? copy_kept(c) : NULL;
+    const p_copy_kept *k = to_tex ? copy_kept(c) : NULL; p_copy_kept early;
+    if (to_tex && !k) { early = (p_copy_kept){.row = S.copy_stride, .img = S.copy_img_stride}; if ((early.data = vka_staging_kept(c, early.row, early.img, &early.n))) k = &early; }
     if (to_tex && vka_picture_trace(c->r.width)) VLOG("[codec-trace] B2T frame=%llu tex=%llu mem=%p src=%#llx %dx%d pitch=%zu kept=%d ns=%llu",
         (unsigned long long)vka_frame(), (unsigned long long)c->tex->serial, (const void *)im->mem, (unsigned long long)c->src,
         c->r.width, c->r.height, row, k != NULL, (unsigned long long)now_ns());

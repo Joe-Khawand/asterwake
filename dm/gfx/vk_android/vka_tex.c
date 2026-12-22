@@ -1313,6 +1313,7 @@ static _Atomic uint64_t g_ub_write_epoch;
 uint64_t vka_ub_write_epoch(void) { return atomic_load_explicit(&g_ub_write_epoch, memory_order_acquire); }
 static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t value, const void *data) {
     if (!n) return;
+    vka_staging_gpu(dst, n);
 #ifdef DM_GENERIC_HOST
     if (kind != GW_OPAQUE && DM_GAME_RENDER_COND == 2) vka_rc_transfer(dst, n);
 #endif
@@ -1424,10 +1425,12 @@ static void gml_entry(void *arg, int k) {
     if (run) { a = p; b = p + run; }   // a sparse pool's pages: the write is to the physical memory behind them, as for a bound buffer (vka_draw.c ssbo_desc)
     for (int j = g_ngw - 1; j >= 0 && j >= g_ngw - 32; j--)
         if (g_gw[j].kind == GW_OPAQUE && !g_gw[j].value && g_gw[j].fence == log->fence && g_gw[j].lo <= a && g_gw[j].hi >= b) return;
+    vka_staging_gpu(a, b - a);
     gw_grow(); g_gw[g_ngw++] = (gw_t){a, b, 0, g_gwseq++, log->fence, GW_OPAQUE, 0, NULL}; g_gml_pages += (b - a) >> 12;
 }
 static void gml_page(void *arg, uint64_t a) {   // the page-hash set of an older ABI: the 4 KiB page at a was written
     const gml_log *log = arg;
+    vka_staging_gpu(a, 4096);
     gw_grow(); g_gw[g_ngw++] = (gw_t){a, a + 4096, 0, g_gwseq++, log->fence, GW_OPAQUE, 0, NULL}; g_gml_pages++;
 }
 static void gml_poll(void) {   // caller holds g_tmu
@@ -1605,6 +1608,10 @@ static int gml_may_write(uint64_t a, uint64_t n, uint64_t done) {
             if (log->map->ranges[i][0] < a + n && log->map->ranges[i][1] > a) return 1;
     }
     return 0;
+}
+// A raw store not yet read from its log could reach [a, a + n): until then vka_staging.h cannot tell the GPU's writes from the CPU's
+int vka_tex_raw_pending(uint64_t a, uint64_t n) {
+    pthread_mutex_lock(&g_tmu); int r = gml_may_write(a, n, 0); pthread_mutex_unlock(&g_tmu); return r;
 }
 #ifdef DM_GENERIC_HOST
 // Mode 2 only. A report supplies the initial count, so ignore writes recorded before it.

@@ -44,6 +44,7 @@ typedef struct qs_sub {
     struct qs_sub *next;
     uint64_t serial, fence, frame, seq; int origin_ll;   // fence 0: a queue-level wait (wait_fence), no commands
     const uint8_t **h; int nh;                            // the command handles (owned: freed with the submission)
+    void *stg;                                            // its uploads' sources at the submit (vka_worker.c stg_*; freed there once it is replayed whole)
     qs_wsnap *ws; int nws, wsi;                           // its WAIT_SYNC snapshots in replay order (owned), the next one
     uint64_t wait_fence;                                  // nvnQueueWaitSync: the fence its queue's later work waits for
     int hi, resumed; qs_cont cont;                        // replay goes on at handle hi (at cont when resumed)

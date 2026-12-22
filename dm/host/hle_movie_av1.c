@@ -38,6 +38,7 @@ struct mav1 {
     nx_mck keep; const char *fail; long fail_code; uint64_t pkts;   // packets since the last key frame (mc_fail); why and with what the hardware decoder failed; packets of the stream
     int64_t spts[64]; int sh, sn;   // after a failure, while pictures wait in q: the times of the packets given to dav1d, one a picture
 #endif
+    int fp;                       // this stream decodes on frame-parallel dav1d (fp_dav1d at its start: a change of mind takes the next stream)
     int soft;                     // dav1d decodes: no hardware decoder, DM_AV1_DAV1D=1, or a stream the hardware decoder refused (until mav1_reset)
     Dav1dContext *dav1d; Dav1dPicture pic; int has_pic;
     uint8_t *y8, *uv; size_t ny8, nuv;   // dav1d's picture as NV12: the chroma interleaved, and the luma of a 10- or 12-bit stream shifted to 8 bits
@@ -48,15 +49,16 @@ static int fp_dav1d(void) { return 0; }
 static int hw_av1(void) { const char *e = getenv("DM_AV1_DAV1D"); return !(e && *e && *e != '0') && VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1); }
 #elif PLAT_ANDROID
 static _Atomic int g_mc_av1 = -1;   // the phone has a hardware AV1 decoder: -1 not known yet (the first stream finds out), 0 no, 1 yes
+static _Atomic int g_mc_slow;       // a stream this session decoded slower on the hardware decoder than it plays (mav1_note_slow)
 // Profile av1_decoder dav1d (dm/games/README.md): this game's movies decode on dav1d frame-parallel (mav1_send), never on the phone's hardware decoder. Fire Emblem Fortune's
 // Weave's 2560x1440 movies on the Thor's c2.qti.av1.decoder: 22-23 fps with 521 of 1200 frames dropped (NR14_00), dav1d frame-parallel at 30 fps, 0 dropped in 1,500-1,800. DM_AV1_DAV1D_FP=1 / 0 overrides it
-static int fp_dav1d(void) { const char *e = getenv("DM_AV1_DAV1D_FP"); return e && *e ? *e != '0' : DM_GAME_AV1_DAV1D; }
+static int fp_dav1d(void) { const char *e = getenv("DM_AV1_DAV1D_FP"); return e && *e ? *e != '0' : DM_GAME_AV1_DAV1D || atomic_load(&g_mc_slow); }
 static int hw_av1(void) { const char *e = getenv("DM_AV1_DAV1D"); return !(e && *e && *e != '0') && atomic_load(&g_mc_av1) != 0 && !fp_dav1d(); }
 #else
 static int fp_dav1d(void) { return 0; }
 static int hw_av1(void) { return 0; }
 #endif
-mav1 *mav1_new(void) { mav1 *a = calloc(1, sizeof *a); if (!a) die("movie: AV1 decoder allocation failed"); a->soft = !hw_av1(); return a; }
+mav1 *mav1_new(void) { mav1 *a = calloc(1, sizeof *a); if (!a) die("movie: AV1 decoder allocation failed"); a->soft = !hw_av1(); a->fp = fp_dav1d(); return a; }
 #if PLAT_ANDROID
 const char *mav1_backend(const mav1 *a) { return a->soft ? "dav1d" : a->mcname[0] ? a->mcname : "MediaCodec"; }
 #else
@@ -86,6 +88,7 @@ static void av1_close(mav1 *a) {
 }
 void mav1_reset(mav1 *a) {
     unlock_picture(a); av1_close(a); a->nseq = 0; if (a->dav1d) dav1d_flush(a->dav1d); a->soft = !hw_av1();
+    if (a->fp != fp_dav1d()) { a->fp = !a->fp; if (a->dav1d) dav1d_close(&a->dav1d); }   // the two ways open dav1d with their own settings
 #if PLAT_ANDROID
     nx_mck_clear(&a->keep); a->pkts = 0;
 #endif
@@ -542,7 +545,17 @@ void mav1_set_time(mav1 *a, int64_t ts) {   // the next temporal unit's time, wh
 // its whole picture. Frame-parallel decoding keeps up to max_frame_delay frames in flight: a picture leaves that many packets later, through the callback, with its packet's
 // timestamp (Dav1dData.m.timestamp). DM_DAV1D_THREADS (task threads, 1-16) and DM_DAV1D_FRAME_DELAY (frames in flight, 1-8); defaults from the Pad 3 A/B (NR14_00 at 50-70 Mbit/s):
 // 8 / 5 dropped 8-24 frames of 300 where 6 / 3 dropped 23-41 and 2 / 1 fell to 9-12 fps
-int mav1_async(const mav1 *a) { return a->soft && fp_dav1d(); }
+int mav1_async(const mav1 *a) { return a->soft && a->fp; }
+// ponytail: the stream that shows it plays on as it is and each session learns again; replay from its last key frame (as mc_fail) if the first movie matters
+void mav1_note_slow(mav1 *a) {
+#if PLAT_ANDROID
+    const char *e = getenv("DM_AV1_SLOW_DAV1D");
+    if (a->soft || (e && *e == '0') || sysconf(_SC_NPROCESSORS_ONLN) < 8 || atomic_exchange(&g_mc_slow, 1)) return;
+    LOG("[movie] AV1: %s decodes this stream slower than it plays: the session's later AV1 streams go to dav1d, frame-parallel (DM_AV1_SLOW_DAV1D=0: no)", mav1_backend(a));
+#else
+    (void)a;
+#endif
+}
 static int fp_env(const char *k, int def, int lo, int hi) { const char *e = getenv(k); if (!e || !*e) return def; int v = atoi(e); return v < lo ? lo : v > hi ? hi : v; }
 static void fp_threads(int *threads, int *delay) {
     long n = sysconf(_SC_NPROCESSORS_ONLN);

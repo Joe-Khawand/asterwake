@@ -350,8 +350,7 @@ static int snap_read(void) {   // the guest block's runs from the text; caller h
         if (!gb || !gs) return 0;
         g_pg_lo = (uintptr_t)gb & ~(((uintptr_t)1 << PBLK_SHIFT) - 1); g_pg_hi = (uintptr_t)gb + gs; g_pgmask = (uintptr_t)getpagesize() - 1;
         _Atomic uint64_t *b = calloc(((g_pg_hi - g_pg_lo) >> PBLK_SHIFT) + 1, sizeof *b); if (!b) return 0;
-        g_psub = VKA_ENV("DM_VK_MAPS_SUBBLOCK",
-            V.driver_id == VK_DRIVER_ID_MESA_TURNIP && !strcmp(DM_GAME_ID, "0400486024DEC000")) != 0;
+        g_psub = VKA_ENV("DM_VK_MAPS_SUBBLOCK", V.driver_id == VK_DRIVER_ID_MESA_TURNIP) != 0;   // every game: a snapshot read grows with the process's mappings, whichever game made them
         if (g_psub && VKA_ENV("DM_VK_MAPS_KNOWN", 1)) g_pkn = calloc((g_pg_hi - g_pg_lo) >> PSUB_SHIFT, 1);
         atomic_store_explicit(&g_pblk, b, memory_order_release);
     }

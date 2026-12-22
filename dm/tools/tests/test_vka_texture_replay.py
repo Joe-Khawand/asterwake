@@ -16,6 +16,8 @@ def section(first, end):
 
 
 def run_fixture(code, *sources, args=((),)):
+    if "vka_staging_gpu(" in code:  # vka_worker.c: the rest of the replay only reports its GPU writes to it
+        code = "#include <stdint.h>\n__attribute__((weak)) void vka_staging_gpu(uint64_t a, uint64_t n) { (void)a; (void)n; }\n" + code
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "replay.c"
         source.write_text("""#define vka_grid_enabled 0
@@ -73,7 +75,9 @@ typedef struct { int kind, nh, origin_ll; uint64_t serial, frame, fence; const u
 static job_t g_cur;
 static int g_pend_serial, g_pend_origin;
 enum { J_SUB };
-#define fence_syncs(...) ((void)0)
+#define fence_syncs(...) ((void)sq)
+#define stg_mode() 0
+#define stg_queue(serial) 0
 static void push(job_t *j) { free(j->h); }
 static void retire(void *arg) { assert(arg == &img); destroyed++; }
 static void *other(void *arg) {

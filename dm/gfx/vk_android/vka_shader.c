@@ -628,10 +628,13 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
 // divides by a sum that can be 0 and blends the result with alpha 0: Ocarina of Time's ground mist, whose NaN colour Adreno keeps and the later passes spread into a white
 // cloud (docs/reference/shaders.md "A pixel shader that writes NaN with alpha 0 left a white cloud"). DM_VK_FS_NAN_ZERO (restart; read once): 0 = the profile's keys off;
 // <key>[,<key>...] = those keys too
-static uint64_t g_fnz_env[16]; static int g_fnz_nenv, g_fnz_off;
+// all = every pixel shader. The console's GPU can blend with zero times anything as zero (NV9097_SET_BLEND_FLOAT_OPTION), so a NaN colour under a zero alpha adds nothing there;
+// Adreno's blend keeps the NaN. Whether NVN sets that option is not shown here: the games' pictures say so
+static uint64_t g_fnz_env[16]; static int g_fnz_nenv, g_fnz_off, g_fnz_all;
 static void fs_nan_zero_env(void) {
     const char *q = getenv("DM_VK_FS_NAN_ZERO");
     if (q && !strcmp(q, "0")) g_fnz_off = 1;
+    else if (q && !strcmp(q, "all")) { g_fnz_all = 1; VLOG("every pixel shader's NaN / infinite colour outputs are written as 0 (DM_VK_FS_NAN_ZERO=all)"); }
     else for (; q && *q && g_fnz_nenv < 16;) { char *e; uint64_t v = strtoull(q, &e, 16); if (e == q) break; if (v) g_fnz_env[g_fnz_nenv++] = v; q = *e ? e + 1 : e; }
     if (DM_GAME_NFS_NAN_ZERO || g_fnz_nenv) VLOG("profile fs_nan_zero (%d shader key%s): %s%s", DM_GAME_NFS_NAN_ZERO, DM_GAME_NFS_NAN_ZERO == 1 ? "" : "s",
                                                  g_fnz_off ? "off (DM_VK_FS_NAN_ZERO=0)" : "on (DM_VK_FS_NAN_ZERO=0: off)", g_fnz_nenv ? ", plus DM_VK_FS_NAN_ZERO's keys" : "");
@@ -639,12 +642,14 @@ static void fs_nan_zero_env(void) {
 static int fs_nan_zero_key(uint64_t key) {
     static const uint64_t prof[] = DM_GAME_FS_NAN_ZERO; static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, fs_nan_zero_env);
+    if (g_fnz_all) return 1;
     for (int i = 0; i < g_fnz_nenv; i++) if (g_fnz_env[i] == key) return 1;
     if (!g_fnz_off) for (int i = 0; i < DM_GAME_NFS_NAN_ZERO; i++) if (prof[i] == key) return 1;
     return 0;
 }
 static void fs_nan_zero(uint64_t key, uint32_t **w, size_t *nb) {
     size_t on = 0; int sites = 0; char e[256] = ""; uint32_t *o = vka_spv_fout_finite(*w, *nb / 4, &on, &sites, e, sizeof e);
+    if (!o && !e[0] && g_fnz_all) return;   // no float colour output: nothing to do
     if (!o) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: its NaN / infinite colour outputs are not written as 0 (profile fs_nan_zero): %s", (unsigned long long)key, e[0] ? e : "no store into a float colour output"); return; }
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: NaN / infinite colour outputs written as 0 at %d stores (profile fs_nan_zero / DM_VK_FS_NAN_ZERO)", (unsigned long long)key, sites);
     free(*w); *w = o; *nb = on * 4;

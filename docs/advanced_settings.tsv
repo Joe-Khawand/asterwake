@@ -38,6 +38,7 @@ DM_AV1_DAV1D	developer	Diagnostics			text			both
 DM_AV1_DAV1D_FP	developer	Game			text			both							
 DM_AV1_MC_FAIL	developer	Diagnostics			text			both							
 DM_AV1_RGBA_EARLY	developer	Game			text			both							
+DM_AV1_SLOW_DAV1D	developer	Game			text			both							
 DM_BOOTPROF	internal	Diagnostics			text			both						Mac or iOS only	
 DM_BUILD_COMMIT	developer	Diagnostics			text			both							
 DM_BUNDLE_ID	internal	Game			text			both						Mac or iOS only	
@@ -46,7 +47,9 @@ DM_CHEATS_ANY_BUILD	developer	Packing			text			both
 DM_CHEATS_DEBUG	developer	Diagnostics			text			both							
 DM_CHEATS_ON	developer	Packing			text			both							
 DM_CHEATS_WINDOW	internal	Packing			text			both						Mac or iOS only	
+DM_CODEC_FIRST_FILL	developer	Game			text			both							
 DM_CODEC_PICTURE_TRACE	developer	Diagnostics			text			both							
+DM_CODEC_PREVIEW_GATE	developer	Diagnostics			text			both							
 DM_CODEC_STATS	developer	Diagnostics			text			both							
 DM_CODEC_THREAD	developer	Performance			text			both							
 DM_COOP	developer	Game			text			both							
@@ -750,7 +753,7 @@ DM_VK_MAPS_COMPACT_N	developer	Graphics			text			both
 DM_VK_MAPS_HIST	developer	Diagnostics			text			both							
 DM_VK_MAPS_KNOWN	developer	Memory			text			both							
 DM_VK_MAPS_PERIOD_S	developer	Diagnostics			text			both							
-DM_VK_MAPS_SUBBLOCK	developer	Diagnostics			text		1 for Ocarina of Time on Turnip, 0 elsewhere	both							
+DM_VK_MAPS_SUBBLOCK	developer	Diagnostics			text		1 on Turnip, 0 elsewhere	both							
 DM_VK_MDI_GPU	developer	Graphics			text			both							
 DM_VK_MEMLOG	developer	Diagnostics			text			both							
 DM_VK_MEMU_ARG_ALIGN	developer	Performance			text			both							
@@ -953,6 +956,7 @@ DM_VK_SPEC_FOLD	developer	Graphics			text			both
 DM_VK_SPEC_MAPS_PCT	developer	Graphics			text			both							
 DM_VK_SPV_DIR	internal	Diagnostics			text			both						test harness	
 DM_VK_SPV_OVERRIDE	developer	Diagnostics			text			both							
+DM_VK_STAGING_KEEP	developer	Graphics			text			both							
 DM_VK_STATS	developer	Diagnostics			text			both							
 DM_VK_STORAGE_FIRST_USE	advanced	Graphics	Textures from game memory	Textures flicker or show old pictures (Off gives the older behaviour).	choice	Off=0;On=1	On	both					textures		
 DM_VK_STRETCH	developer	Graphics			text			both							

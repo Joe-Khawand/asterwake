@@ -489,6 +489,7 @@
     X(DM_VK_SPEC_MAPS_PCT,       VKS_AT_USE, live, pso, "", 0, "=<n>: speculative pipeline compiles (prewarm, optimizer) wait while the memory maps are at n % of...") \
     X(DM_VK_SPV_DIR,             VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dir> t_android_spvpatch: runs the vertex input retype rewrite on every .spv module there and checks them") \
     X(DM_VK_SPV_OVERRIDE,        VKS_AT_USE, restart, shader, "", 0, "=<original.spv>:<patched.spv>[,…]: a library module whose SPIR-V is byte for byte the original file is...") \
+    X(DM_VK_STAGING_KEEP,        1, restart, tex, "", 0, "0: upload sources are read when the replay reaches the copy; 2: every submission keeps their bytes from the start") \
     X(DM_VK_STATS,               1, live, perf, "", 0, "0: no replay up to frame statistics lines every 300 frames; the replayer sets it to 0") \
     X(DM_VK_STORAGE_FIRST_USE,   1, live, tex, "", 0, "=0: an uncompressed texture first used as a sampled texture ID is not taken from its storage (cleared...") \
     X(DM_VK_STRETCH,             0, live, present, "", 0, "1: the game's picture is stretched over the whole window instead of fitted with its aspect ratio kept...") \

@@ -186,6 +186,7 @@ static struct { typeof(regions) *regions; typeof(move) *move; } vk = {regions, m
 #define vka_img_lv(...) 1
 #define copy_aspect(...) image.aspect
 #define vka_picture_trace(...) 0
+#define vka_staging_kept(...) NULL
 #define vka_addr(a,len,b,o,p) (*(o)=32,*(b)=VK_NULL_HANDLE,(a)==0)
 #define vka_scratch(size,al,p) (assert((size)==(fragmented?16:12)),(p)->off=128,1)
 #define vka_tex_gw_opaque(a,len) track(a,len)

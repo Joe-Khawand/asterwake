@@ -32,6 +32,7 @@ int mav1_decode(mav1 *a, const uint8_t *data, size_t n, mav1_picture *out) { (vo
 const char *mav1_backend(const mav1 *a) { (void)a; return "none (test)"; }
 void mav1_set_time(mav1 *a, int64_t ts) { (void)a; (void)ts; }
 int mav1_async(const mav1 *a) { (void)a; return 0; }
+void mav1_note_slow(mav1 *a) { (void)a; }
 int mav1_send(mav1 *a, const uint8_t *data, size_t n, int64_t ts, mav1_emit emit, void *ctx) { (void)a; (void)data; (void)n; (void)ts; (void)emit; (void)ctx; return 0; }
 int mav1_flush(mav1 *a, mav1_emit emit, void *ctx) { (void)a; (void)emit; (void)ctx; return 0; }
 
@@ -82,6 +83,29 @@ static void test_preview_first_picture(void *pool) {
     preview_buffer(r, 0);
     assert(r[8] == 3);
     assert(!h_cv_vp9fin(dec));
+}
+
+// The same start without the game's own gate: the player reads the initial buffer it never released, and gets the first picture, on the submitting thread or the decode thread
+static void test_initial_buffer_read(void *pool, const char *thread) {
+    static _Alignas(16) uint8_t dec[0x400]; uint32_t idx; cv_sync sync; uint16_t w, h, cw, ch; int64_t ts; bool eos; uint64_t id;
+    setenv("DM_CODEC_THREAD", thread, 1); memset(dec, 0, sizeof dec);
+    assert(!h_cv_vp9init2(dec, 0x10000, 16, 16, 1, 1, 3) && !h_cv_vp9reg(dec, 0, pool, 0) && !h_cv_vp9acq(&idx, &sync, dec) && !h_cv_vp9start(dec));
+    assert(h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 0) == CV_NONE);   // nothing sent yet: no picture to give
+    assert(!h_cv_vp9submit(&id, dec, vp9, sizeof vp9, 77, false));
+    assert(!h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 0) && w == 16 && ts == 77);
+    h_cv_vp9rel(dec, 0, sync);   // released after its picture: the ordinary protocol from here on
+    assert(!h_cv_vp9acq(&idx, &sync, dec) && !h_gs_trywait(&sync) && h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 0) == CV_NONE);
+    assert(!h_cv_vp9fin(dec));
+    setenv("DM_CODEC_THREAD", "0", 1);
+}
+static void test_slow_hardware(void) {   // 30 fps stream: 45 ms a packet is too slow, 20 ms is not, and one long packet is no verdict
+    cv_dec d = {0}; int hit = 0;
+    for (int i = 0; i < 200; i++) hit += cv_too_slow(&d, 45000000, i * 33333333ll);
+    assert(hit == 1);
+    memset(&d, 0, sizeof d);
+    for (int i = 0; i < 200; i++) assert(!cv_too_slow(&d, i == 90 ? 400000000 : 20000000, i * 33333333ll));
+    memset(&d, 0, sizeof d);
+    for (int i = 0; i < 200; i++) assert(!cv_too_slow(&d, 45000000, 0));   // no usable times
 }
 
 int main(void) {
@@ -161,6 +185,7 @@ int main(void) {
     assert(!h_cv_vp9flush(dec) && d->nheld == 0 && d->vpx_ok && ev_set(ev));
     assert(!h_cv_vp9fin(dec) && !cv_of(dec) && !g_ev[ev_slot(ev)].bound);
     test_preview_first_picture(pool[0]);
+    test_initial_buffer_read(pool[0], "0"); test_initial_buffer_read(pool[0], "1"); test_slow_hardware();
     // A decoder initialised again in the same memory, cleared in between (Donkey Kong Bananza's second movie): its event is bound anew
     memset(dec, 0, sizeof dec);
     assert(!h_cv_vp9init2(dec, 0x10000, 16, 16, 1, 1, 3) && cv_of(dec) && g_ev[ev_slot(ev)].bound && ev_set(ev));
@@ -244,7 +269,7 @@ int main(void) {
     {   _Alignas(16) static uint8_t dh[0x400], ph[0x40], mh[64 * 64 * 4]; static uint8_t yuv[64 * 64 * 3 / 2];
         cv_pref p64 = h_cv_pref(64, 64, 3, 0);
         assert(!h_cv_poolsize(&size, &align, &p64, 1) && !h_cv_pool(ph, mh, size, &p64, 1, 0));
-        assert(!h_cv_h264init2(dh, 0x10000, 64, 64, 1, 1, 3) && cv_of(dh) && cv_of(dh)->codec == CV_H264 && cv_of(dh)->avc);
+        assert(!h_cv_h264init2(dh, 0x10000, 64, 64, 1, 1, 3, NULL, 0) && cv_of(dh) && cv_of(dh)->codec == CV_H264 && cv_of(dh)->avc);
         assert(!h_cv_h264reg(dh, 0, ph, 0) && !h_cv_h264acq(&idx, &sync, dh));
         h_cv_h264rel(dh, 0, sync); assert(!h_cv_h264acq(&idx, &sync, dh) && !h_gs_trywait(&sync));
         assert(!h_cv_h264submit(&id, dh, h264, sizeof h264, 5000000, true) && h_gs_trywait(&sync));   // end of stream: VideoToolbox gives its picture out

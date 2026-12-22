@@ -2828,6 +2828,7 @@ static size_t copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row_st, 
     *row = (int64_t)rs; *img = (int64_t)is;
     return n;
 }
+size_t dm_copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row_st, int64_t img_st, int64_t *row, int64_t *img) { return copy_span(t, r, row_st, img_st, row, img); }   // vka_worker.c
 // Lazy placement can wait on the GPU. Request backing at record time, and remember
 // holes for MapVirtual. Replay resolves the current runs, never a saved physical pointer.
 static inline void copy_buffer_need(const cmd_t *cb, const p_copy_b2t *o) {

@@ -20,6 +20,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_qsched.h"
+#include "vka_staging.h"
 #include "../nvn/nvn_mtl.h"
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,7 @@ typedef struct {
     uint64_t serial, fence, frame; int origin_ll;   // J_SUB: the queue, its window origin, the fence reserved for it, the game's frame when it submitted; J_WAIT: the queue, the fence it waits for
     const uint8_t **h; int nh;                   // J_SUB: the command handles, in order
     qs_wsnap *ws; int nws;                       // J_SUB: what the syncs of its WAIT_SYNC records held when it was submitted
+    struct stgs *stg;                            // J_SUB: its uploads' sources at the submit
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
     uint64_t ticket; tex_t t; double period; int has_crop, crop[4];   // J_PRESENT
 } job_t;
@@ -54,6 +56,52 @@ typedef struct retired { struct retired *next; uint64_t after; void *keys; } ret
 static retired *g_retired;   // (g_mu)
 // The submission being gathered on the game's thread (the host submits under its own lock: one at a time)
 static job_t g_cur; static int g_cur_cap, g_in_sub; static uint64_t g_pend_serial; static int g_pend_origin;
+
+// ---------- Upload sources at the submit (vka_staging.h) ----------
+typedef struct stgs { int n, cap; vka_stg *v; } stgs;
+static _Atomic uint64_t g_stg_bytes;
+static stgs *g_stg_cur; static int g_stg_at;   // the submission being replayed (replay thread), and where its next copy is expected
+size_t dm_copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row_st, int64_t img_st, int64_t *row, int64_t *img);   // hle_nvn.c
+void vka_staging_gpu(uint64_t a, uint64_t n) { vka_stg_gpu(a, n); }
+static int stg_mode(void) { static int m = -1; if (m < 0) { const char *e = getenv("DM_VK_STAGING_KEEP"); m = e && *e ? atoi(e) : 1; } return m; }
+// The copy strides are the queue's, across its submissions (vka_exec.c S). ponytail: 16 queues; one past them has strides 0, which vka_staging_kept refuses when wrong
+static struct { uint64_t serial; int64_t row, img; } g_stg_q[16];
+static int stg_queue(uint64_t serial) { for (int i = 0; i < 16; i++) { if (!g_stg_q[i].serial) g_stg_q[i].serial = serial; if (g_stg_q[i].serial == serial) return i; } return -1; }
+static void stg_copy(job_t *j, const p_copy_b2t *c, int64_t row, int64_t img) {   // game's thread, at the submit
+    int64_t r, m; size_t n = c->tex && !(c->flags & DM_COPY_KEPT) ? dm_copy_span(c->tex, &c->r, row, img, &r, &m) : 0;
+    void *b; uint64_t bo;
+    if (!n || n > VKS_ONE_MAX || vka_stg_gpu_over(c->src, n) || !mtl_addr(c->src, n, &b, &bo)) return;
+    if (!j->stg && !(j->stg = calloc(1, sizeof *j->stg))) return;
+    stgs *g = j->stg;
+    if (g->n == g->cap) { int nc = g->cap ? 2 * g->cap : 16; vka_stg *v = realloc(g->v, (size_t)nc * sizeof *v); if (!v) return; g->v = v; g->cap = nc; }
+    vka_stg s = {.rec = c, .src = c->src, .n = n, .row = row, .img = img};
+    const uint8_t *p = (const uint8_t *)(uintptr_t)c->src;
+    s.stamp = vka_stg_stamp(p, n);
+    if (stg_mode() == 2 || vka_stg_keeping()) {
+        if (atomic_fetch_add(&g_stg_bytes, n) + n <= VKS_CAP) s.data = malloc(n);
+        if (s.data) memcpy(s.data, p, n);
+        else { atomic_fetch_sub(&g_stg_bytes, n); static _Atomic int k; if (!atomic_fetch_add(&k, 1)) VLOG("staging uploads: over %u MB waiting for the replay: some read the memory, which the game may have reused", VKS_CAP >> 20); }
+    }
+    g->v[g->n++] = s;
+}
+static void stg_free(stgs *g) {
+    if (!g) return;
+    for (int i = 0; i < g->n; i++) if (g->v[i].data) { free(g->v[i].data); atomic_fetch_sub(&g_stg_bytes, g->v[i].n); }
+    free(g->v); free(g);
+}
+const uint8_t *vka_staging_kept(const void *rec, int64_t row_st, int64_t img_st, uint64_t *n) {
+    const stgs *g = g_stg_cur; if (!g) return NULL;
+    int i = g_stg_at < g->n && g->v[g_stg_at].rec == rec ? g_stg_at : -1;
+    for (int k = 0; i < 0 && k < g->n; k++) if (g->v[k].rec == rec) i = k;
+    if (i < 0) return NULL;
+    g_stg_at = i + 1; const vka_stg *s = &g->v[i];
+    if (s->row != row_st || s->img != img_st || vka_tex_raw_pending(s->src, s->n)) return NULL;
+    int was = vka_stg_keeping(), use = vka_stg_use(s);
+    if (!was && vka_stg_keeping()) VLOG("staging uploads: this game reuses an upload's source before the replay reads it (%#llx, %llu bytes): from now on each submit keeps those bytes (DM_VK_STAGING_KEEP=0: no)",
+                                        (unsigned long long)s->src, (unsigned long long)s->n);
+    if (!use) return NULL;
+    *n = s->n; return s->data;
+}
 
 int vka_worker_on(void) {
     if (g_on < 0) { const char *e = getenv("DM_VK_WORKER"); g_on = !e || atoi(e); e = getenv("DM_VK_WORKER_FRAMES"); g_frames = e && atoi(e) > 0 ? atoi(e) : 1; }
@@ -194,12 +242,13 @@ static int qs_run_cb(void *c, qs_sub *s) {
     (void)c;
     vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
     vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont(s->resumed || s->hi > 0); vka_rp_next_fence(s->fence); vka_rp_sub_begin();
-    int parked = 0;
+    int parked = 0; g_stg_cur = s->stg; g_stg_at = 0;
     while (s->hi < s->nh) {
         int r = s->resumed ? vka_rp_resume(&s->cont, s->fence, &s->cont) : vka_rp_exec_pk(s->h[s->hi], s->fence, &s->cont);
         if (r) { s->resumed = 1; parked = 1; break; }
         s->resumed = 0; s->hi++;
     }
+    g_stg_cur = NULL; if (!parked) { stg_free(s->stg); s->stg = NULL; }
     uint64_t sig = qs_commit(&g_qs, s->fence, !parked);
     vka_rp_sub_commit_sig(s->fence, sig);
     vka_qtrace(QT_COMMIT, s->serial, s->fence, sig, !parked, (uint32_t)vka_done(), (uint32_t)vka_fence_queued(), 0, NULL);
@@ -330,14 +379,16 @@ static void *worker_main(void *arg) {
         aff_check();
         if (j.kind == J_SUB && qon) {
             qs_sub *q = calloc(1, sizeof *q);
-            q->serial = j.serial; q->fence = j.fence; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws;
+            q->serial = j.serial; q->fence = j.fence; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws; q->stg = j.stg;
             q->w0kind = j.w0kind; q->w0word = j.w0word; q->w0mode = j.w0mode; q->w0value = j.w0value; q->w0fence = j.w0fence;
             vka_qtrace(QT_SUB, j.serial, j.fence, j.frame, (uint32_t)j.w0kind, j.w0mode, j.w0value, 0, j.w0word);
             qs_submit(&g_qs, q); qs_poll(&g_qs); qs_publish();
         } else if (j.kind == J_SUB) {
             vka_rp_queue_activate(j.serial); vka_rp_set_queue_origin(j.origin_ll);
             vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_next_fence(j.fence); vka_rp_sub_begin();
+            g_stg_cur = j.stg; g_stg_at = 0;
             for (int i = 0; i < j.nh; i++) vka_rp_exec(j.h[i], j.fence);
+            g_stg_cur = NULL; stg_free(j.stg);
             vka_rp_sub_commit(j.fence);
             free(j.h); free(j.ws);
         } else if (j.kind == J_WAIT) {
@@ -402,13 +453,13 @@ static void push(const job_t *j) {
 
 // Syncs fenced inside the submission's command lists (OP_FENCE_SYNC), given the submission's fence now: the lists are walked as exec walks them (jumps, calls). On the
 // way, each WAIT_SYNC record's sync as it stands at that point (a fence earlier in the same submission included): what the replay's wait looks at (vka_qsched.h qs_wait_sync)
-static void fence_syncs(const uint8_t *p, uint64_t fence, int depth, job_t *j, int *cap) {
+static void fence_syncs(const uint8_t *p, uint64_t fence, int depth, job_t *j, int *cap, const int *sq) {   // sq: the queue's copy strides (stg_queue), -1: uploads are not looked at
     for (;;) {
         op_hdr h; memcpy(&h, p, sizeof h);
         const void *a = p + 8;
         if (h.op == OP_END) return;
         if (h.op == OP_JUMP) { memcpy(&p, a, 8); continue; }
-        if (h.op == OP_CALL) { uint64_t t; memcpy(&t, a, 8); if (depth < 16) fence_syncs((const uint8_t *)(uintptr_t)t, fence, depth + 1, j, cap); }
+        if (h.op == OP_CALL) { uint64_t t; memcpy(&t, a, 8); if (depth < 16) fence_syncs((const uint8_t *)(uintptr_t)t, fence, depth + 1, j, cap, sq); }
         if (h.op == OP_FENCE_SYNC) { sync_t *s; memcpy(&s, a, 8); s->fence = fence; s->fenced = 1; }
         if (h.op == OP_WAIT_SYNC && j) {
             const sync_t *s; memcpy(&s, a, 8);
@@ -417,6 +468,8 @@ static void fence_syncs(const uint8_t *p, uint64_t fence, int depth, job_t *j, i
             if (!j->w0done) { j->w0done = 1; j->w0kind = 2; j->w0fence = j->ws[j->nws - 1].fence; }
         }
         if (h.op == OP_WAIT_EVENT && j && !j->w0done) { p_wait_event w; memcpy(&w, a, sizeof w); j->w0done = 1; if (w.val) { j->w0kind = 1; j->w0word = w.val; j->w0mode = w.mode; j->w0value = w.value; } }
+        if (h.op == OP_COPY_STRIDE && *sq >= 0) { const p_copy_stride *cs = a; if (cs->image) g_stg_q[*sq].img = cs->stride; else g_stg_q[*sq].row = cs->stride; }
+        if (h.op == OP_COPY_B2T && *sq >= 0 && j) stg_copy(j, a, g_stg_q[*sq].row, g_stg_q[*sq].img);
         if (h.op == OP_SIGNAL_EVENT && j) j->w0done = 1;   // a wait after a signal of its own: another queue may wait for that signal, so it is cut at the wait instead
         if (h.size < 8) return;
         p += h.size;
@@ -446,7 +499,7 @@ uint64_t mtl_sub_commit(void) {
     job_t j = {J_SUB}; j.serial = g_pend_serial; j.origin_ll = g_pend_origin; j.nh = g_cur.nh;
     j.h = malloc((size_t)(j.nh ? j.nh : 1) * sizeof *j.h); if (j.nh) memcpy(j.h, g_cur.h, (size_t)j.nh * sizeof *j.h);
     j.fence = vka_fence_next(); j.frame = vka_frame();
-    int cap = 0; for (int i = 0; i < j.nh; i++) fence_syncs(j.h[i], j.fence, 0, &j, &cap);
+    int cap = 0, sq = stg_mode() ? stg_queue(j.serial) : -1; for (int i = 0; i < j.nh; i++) fence_syncs(j.h[i], j.fence, 0, &j, &cap, &sq);
     push(&j);
     return j.fence;
 }

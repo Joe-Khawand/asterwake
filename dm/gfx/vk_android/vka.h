@@ -233,6 +233,11 @@ void vka_rp_queue_activate(uint64_t serial);
 void vka_rp_queue_forget(uint64_t serial);
 void vka_rp_prog_forget(const prog_t *p);   // a finalized program leaves every queue's bindings (replay thread)
 void vka_rp_set_queue_origin(int on);
+// CPU staging blocks reused before the replay reads them (vka_staging.h, vka_worker.c). gpu: the GPU may write [a, a + n). kept (replay thread): the bytes the copy recorded at rec
+// read at the submit, into *row / *img laid out with the submit's strides, or NULL to read the memory
+void vka_staging_gpu(uint64_t a, uint64_t n);
+int vka_tex_raw_pending(uint64_t a, uint64_t n);   // vka_tex.c
+const uint8_t *vka_staging_kept(const void *rec, int64_t row_st, int64_t img_st, uint64_t *n);
 int vka_worker_on(void);                              // DM_VK_WORKER (default 1): submissions are replayed on the replay worker thread
 uint64_t vka_present_reserve(void);
 void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int crop[4]); void vka_present_settle(void);

@@ -63,6 +63,7 @@ typedef struct {
     uint32_t fifo[8], fhead, fcount;          // acquirable indices
     uint32_t pend[CV_BUFS], phead, pcount;    // released, waiting for a picture
     vpx_image_t *held[CV_HOLDMAX]; int64_t held_ts[CV_HOLDMAX]; uint8_t held_eos[CV_HOLDMAX]; int nheld;
+    int slow_n, slow_done; uint64_t slow_ns; int64_t slow_ts0;   // cv_too_slow
     int eos_pending, input_ended;   // EOS waiting for an output slot; separately, the last input was accepted
     int avc_trace;
     unsigned startup_trace_left;   // DM_CODEC_STATS=2, under mu after Initialize
@@ -105,6 +106,8 @@ static cv_pool *pool_of(const void *t) { cv_pool *p = t ? *(cv_pool *const *)t :
 static void kirby_preview_buffer(uint64_t *r, int param) {
     (void)param;
     if ((uint32_t)r[8] != 3) return;
+    static int off = -1; if (off < 0) { const char *e = getenv("DM_CODEC_PREVIEW_GATE"); off = e && *e == '0'; }   // 0: cv_first_fill alone, to show this gate is not needed
+    if (off) return;
     const uint8_t *node = *(const uint8_t **)(uintptr_t)(r[29] + 0x18);
     cv_sync ready;
     memcpy(&ready, node + 0x98, sizeof ready);
@@ -610,7 +613,7 @@ static Result cv_dec_reset(void *t, const char *call) {   // Stop / Flush: pictu
     if (d->th_ok) cv_qwait(d);   // queued packets dropped, a decode running finishes (its pictures given up) before the codec starts over
     for (int i = 0; i < d->nheld; i++) cv_img_free(d->held[i]);
     if (cv_stat_on()) { cv_stat_flush(d, now_ns(), " (to Stop / Flush)"); d->st.last_pic_ns = 0; }
-    d->nheld = 0; d->eos_pending = 0; d->input_ended = 0; d->stream_pkts = 0; d->ref_pending = 0;
+    d->nheld = 0; d->eos_pending = 0; d->input_ended = 0; d->stream_pkts = 0; d->ref_pending = 0; d->slow_n = 0; d->slow_done = 0;
     cv_open(d);
     if (d->event) hle_signal_system_event(d->event);
     cv_startup_call(d, call, -1, 0);
@@ -727,6 +730,20 @@ static void cv_qdrop(cv_dec *d) {   // packets not yet taken by the decode threa
     for (cv_pkt *p = d->q, *nx; p; p = nx) { nx = p->next; free(p); d->nq--; }
     d->q = NULL; d->qtail = &d->q;
 }
+// Whether the decoder takes longer than the stream plays: the decode time of 60 packets against their times, once a stream (1 at the packet that shows it). The first 10
+// packets are left out (the decoder opens there). The packet's own time is used, so a stream whose times do not move gives no answer
+static int cv_too_slow(cv_dec *d, uint64_t dec_ns, int64_t ts) {
+    enum { SKIP = 10, WINDOW = 60 };
+    if (d->slow_done) return 0;
+    int k = d->slow_n++;
+    if (k < SKIP) return 0;
+    if (k == SKIP) { d->slow_ts0 = ts; d->slow_ns = dec_ns; return 0; }
+    if (k < SKIP + WINDOW) { d->slow_ns += dec_ns; return 0; }
+    int64_t span = ts - d->slow_ts0; uint64_t ns = d->slow_ns;
+    d->slow_n = SKIP + 1; d->slow_ts0 = ts; d->slow_ns = dec_ns;
+    if (span <= 0 || span > WINDOW * 100000000ll || ns * 10 <= (uint64_t)span * 11) return 0;   // over 1.1 times the playing time
+    d->slow_done = 1; return 1;
+}
 static void *cv_worker(void *a) {
     cv_dec *d = a; char name[16]; snprintf(name, sizeof name, "dm-codec%u", d->id); plat_thread_set_name(name);
     pthread_mutex_lock(&d->mu);
@@ -742,6 +759,7 @@ static void *cv_worker(void *a) {
         vpx_image_t *pic[CV_HOLDMAX]; int64_t pts[CV_HOLDMAX]; uint64_t t0 = now_ns();
         int n = cap > 0 ? cv_decode(d, p->data, p->size, p->ts, p->eos, pic, pts, cap) : 0;
         uint64_t dns = now_ns() - t0;
+        if (d->codec == CV_AV1 && p->size && !mav1_async(d->av1) && cv_too_slow(d, dns, p->ts)) mav1_note_slow(d->av1);
         pthread_mutex_lock(&d->mu);
         // Submit signalled for this packet when it took it (drain took = 1); here the event rises only if room came back. Signalling again (took = 1) gave two signals for one
         // packet, and Mario Tennis Fever's player counts each as a packet it may send (CV_HOLD)
@@ -834,9 +852,23 @@ static void cv_dec_rel(void *t, uint32_t i, cv_sync sync) {
     cv_startup_call(d, "release", (int)i, 0);
     pthread_mutex_unlock(&d->mu);
 }
+// A buffer the client registered and never released, read after the decoder got packets: the client counts on the first picture being there (a player that starts before its worker
+// recycled the initial buffers). It takes the oldest picture as if released, waiting for one still being decoded. Before any packet there is none to give (3604).
+// DM_CODEC_FIRST_FILL=0: 3604 as before. Decoder lock held
+static void cv_first_fill(cv_dec *d, uint32_t i) {
+    static int on = -1; if (on < 0) { const char *e = getenv("DM_CODEC_FIRST_FILL"); on = !(e && *e == '0'); }
+    if (!on || !d->buf[i].reg || d->buf[i].gen || d->buf[i].filled || d->pcount) return;
+    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl); dl.tv_nsec += 200000000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
+    uint32_t gen = d->qgen;
+    while (!d->nheld && d->nq && gen == d->qgen && !d->quit && !pthread_cond_timedwait(&d->idle, &d->mu, &dl)) {}
+    if (!d->nheld || d->pcount || d->buf[i].gen || d->buf[i].filled) return;
+    d->pend[d->phead] = i; d->pcount = 1; drain(d, 0);
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) LOGQ(codec, "[codec] %s decoder %u: initial buffer %u read before its first release: it takes the first picture", k_cv_name[d->codec], d->id, i);
+}
 static Result cv_dec_props(uint16_t *w, uint16_t *h, uint16_t *cw, uint16_t *ch, int64_t *ts, bool *eos, void *t, uint32_t i) {
     cv_dec *d = cv_of(t); if (!d || i >= CV_BUFS) return CV_R(2004);
     pthread_mutex_lock(&d->mu);
+    cv_first_fill(d, i);
     int ok = d->buf[i].filled;
     if (ok) { *w = *cw = d->buf[i].w; *h = *ch = d->buf[i].h; *ts = d->buf[i].ts; *eos = d->buf[i].eos != 0; }
     if (cv_stat_on()) {   // the game taking a picture (the first read of a fill), or asking before the decoder filled the buffer
