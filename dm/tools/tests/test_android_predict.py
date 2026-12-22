@@ -155,7 +155,7 @@ static VkResult create_cache(VkDevice d, const VkPipelineCacheCreateInfo *ci, co
 }
 static void destroy_cache(VkDevice d, VkPipelineCache c, const void *a) { (void)d; (void)a; free(c); caches--; }
 static struct { VkResult (*vkCreatePipelineCache)(VkDevice, const VkPipelineCacheCreateInfo *, const void *, VkPipelineCache *); void (*vkDestroyPipelineCache)(VkDevice, VkPipelineCache, const void *); } vk = {create_cache, destroy_cache};
-static struct { VkDevice dev; struct { uint8_t pipelineCacheUUID[16]; struct { uint32_t maxDrawIndexedIndexValue; } limits; } props; } V;
+static struct { VkDevice dev; struct { uint8_t pipelineCacheUUID[16]; struct { uint32_t maxDrawIndexedIndexValue; } limits; } props; int clip_ctl; } V;
 static uint64_t g_pc_lib = 77;
 static uint64_t g_pc_carried_from;
 static int g_pred_fresh;
@@ -415,6 +415,7 @@ static int store_ok = 1;
 static int ps_obtain(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, uint64_t t, int bg) { (void)len; (void)sh; (void)lay; (void)k; (void)t; assert(bg); loads++; if (store_ok) g->p = (void *)1; return store_ok; }
 static int ps_has(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k, size_t len) { (void)sh; (void)k; (void)len; return 1; }
 """
+        fixture += 'typedef struct pstate pstate;\nstatic int parts_ready(const as_job *j, pstate **P) { (void)j; *P = NULL; return 0; }\nstatic void pstate_free(pstate *P) { (void)P; }\n'   # (shader parts made before: none here)
         fixture += section(pso, 'static void *as_main(void *a) {', '\nstatic int g_as_n;')
         fixture += section(pso, 'static void as_queue(gval *g', '\n}') + '\n}\n'
         fixture += r"""
