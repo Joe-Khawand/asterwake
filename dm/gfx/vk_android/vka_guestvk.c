@@ -190,6 +190,10 @@ GVK(vkQueueWaitIdle, VkResult, VkQueue q) { (void)q; idle(); return vka_is_lost(
 GVK(vkDeviceWaitIdle, VkResult, VkDevice d) { (void)d; idle(); return vka_is_lost() ? VK_ERROR_DEVICE_LOST : VK_SUCCESS; }
 void dm_vk_drain(void) { if (vka_guest_vulkan && vka_ok()) idle(); }   // dm_gfx_suspend (hle_nvn.c)
 
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static nvn_hmap g_rp = {.klen = 8}, g_cb = {.klen = 8}, g_modw = {.klen = 8}, g_modh = {.klen = 8};   // g_modh: a compute module's name in the log
+#define KEY(h) (&(uint64_t){(uint64_t)(uintptr_t)(h)})
+static _Atomic uint64_t g_shown, g_shown_ns; static _Thread_local uint64_t t_pass;   // frames presented, when the last one was; the frame this thread last began a render pass in, plus one (vka_guestlate.h late_on)
+#include "vka_guestonce.h"
 // ---------- Window and swapchain ----------
 typedef struct { VkStructureType sType; const void *pNext; VkFlags flags; void *window; } vi_surface_info;   // VkViSurfaceCreateInfoNN
 typedef VkResult (VKAPI_PTR *PFN_vkCreateViSurfaceNN)(VkInstance, const vi_surface_info *, const VkAllocationCallbacks *, VkSurfaceKHR *);
@@ -239,7 +243,7 @@ static vka_img *window_image(const VkSwapchainCreateInfoKHR *ci, int nvn, VkForm
 }
 GVKB(vkDestroySwapchainKHR, void, VkDevice d, VkSwapchainKHR s, const VkAllocationCallbacks *a) {
     (void)d; (void)a; chain_t *c = (chain_t *)s; if (!c) return;
-    for (uint32_t i = 0; i < c->n; i++) { mtl_present_wait(c->ticket[i]); vka_tex_drop(c->im[i]); }   // (a present still reading one holds it)
+    for (uint32_t i = 0; i < c->n; i++) { mtl_present_wait(c->ticket[i]); forget(&g_wr, H64(c->img[i])); vka_tex_drop(c->im[i]); }   // (a present still reading one holds it)
     free(c);
 }
 GVKB(vkCreateSwapchainKHR, VkResult, VkDevice d, const VkSwapchainCreateInfoKHR *ci, const VkAllocationCallbacks *a, VkSwapchainKHR *out) {
@@ -250,7 +254,7 @@ GVKB(vkCreateSwapchainKHR, VkResult, VkDevice d, const VkSwapchainCreateInfoKHR 
     for (; c->n < n; c->n++) {
         if (!(c->im[c->n] = window_image(ci, WFMT[f].nvn, WFMT[f].vk == VK_FORMAT_B8G8R8A8_SRGB ? VK_FORMAT_B8G8R8A8_UNORM : WFMT[f].vk == VK_FORMAT_R8G8B8A8_SRGB ? VK_FORMAT_R8G8B8A8_UNORM : WFMT[f].vk))) {
             h_vkDestroySwapchainKHR(d, (VkSwapchainKHR)c, a); return VK_ERROR_OUT_OF_DEVICE_MEMORY; }
-        c->img[c->n] = c->im[c->n]->img;
+        c->img[c->n] = c->im[c->n]->img; window_picture(c->img[c->n]);
     }
     VLOG("guest swapchain %ux%u format %d, %u images", ci->imageExtent.width, ci->imageExtent.height, ci->imageFormat, n);
     *out = (VkSwapchainKHR)c; return VK_SUCCESS;
@@ -259,7 +263,6 @@ GVK(vkGetSwapchainImagesKHR, VkResult, VkDevice d, VkSwapchainKHR s, uint32_t *n
     (void)d; chain_t *c = (chain_t *)s; if (!out) { *n = c->n; return VK_SUCCESS; }
     uint32_t k = *n < c->n ? *n : c->n; memcpy(out, c->img, k * sizeof *out); *n = k; return k < c->n ? VK_INCOMPLETE : VK_SUCCESS;
 }
-static _Atomic uint64_t g_shown, g_shown_ns; static _Thread_local uint64_t t_pass;   // frames presented, when the last one was; the frame this thread last began a render pass in, plus one (vka_guestlate.h late_on)
 static uint64_t now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 GVKB(vkAcquireNextImageKHR, VkResult, VkDevice d, VkSwapchainKHR s, uint64_t timeout, VkSemaphore sem, VkFence f, uint32_t *idx) {
     (void)d; (void)timeout; chain_t *c = (chain_t *)s; uint32_t i = atomic_fetch_add(&c->next, 1) % c->n;
@@ -310,10 +313,8 @@ GVK(vkCmdPipelineBarrier2, void, VkCommandBuffer cb, const VkDependencyInfo *di)
 // The render passes the game made, and the pass each command buffer is in. keep: the same pass storing everything; resume: it going on from there (both VK_NULL_HANDLE for several subpasses)
 typedef struct { VkRenderPass keep, resume; int split, whole; } rp_t;   // split: seen split; whole: times it ended unsplit
 enum { WHOLE_ENOUGH = 120 };
-static int later(int kind, uint64_t h); enum { DEAD_MODULE, DEAD_LAYOUT, DEAD_PASS };   // vka_guestlate.h
-typedef struct { rp_t *rp; VkRenderPass orig; VkFramebuffer fb; VkRect2D area; VkSubpassContents how; int again, runs; } in_t;   // again: may run more than once as recorded; runs: how often it did
-static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static nvn_hmap g_rp = {.klen = 8}, g_cb = {.klen = 8}, g_modw = {.klen = 8};
-#define KEY(h) (&(uint64_t){(uint64_t)(uintptr_t)(h)})
+struct late_t; static void late_draw(VkCommandBuffer cb, struct late_t *l); static int later(int kind, uint64_t h); enum { DEAD_MODULE, DEAD_LAYOUT, DEAD_PASS };   // vka_guestlate.h
+typedef struct { rp_t *rp; VkRenderPass orig; VkFramebuffer fb; VkRect2D area; VkSubpassContents how; int again, runs, inpass, redone, nset; struct late_t *comp, *draw; VkDescriptorSet set[8]; } in_t;   // again: may run more than once as recorded; runs: how often it did; redone: its pass draws what the game draws all the time; comp, draw: the pipelines bound, when still being made
 #define PASS_VARIANTS(ci, att, make, rec) do { \
     if ((ci)->subpassCount != 1) break; \
     for (uint32_t i = 0; i < (ci)->attachmentCount; i++) att[i].storeOp = att[i].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE; \
@@ -341,14 +342,24 @@ GVK(vkDestroyRenderPass, void, VkDevice d, VkRenderPass rp, const VkAllocationCa
 GVKB(vkCmdBeginRenderPass, void, VkCommandBuffer cb, const VkRenderPassBeginInfo *bi, VkSubpassContents how) {
     t_pass = atomic_load(&g_shown) + 1; pthread_mutex_lock(&g_mu); rp_t *rp = nvn_hm_get(&g_rp, KEY(bi->renderPass)); in_t *in = nvn_hm_get(&g_cb, KEY(cb)); int split = rp && rp->keep && rp->resume && (rp->split || rp->whole < WHOLE_ENOUGH);
     if (!in && (in = calloc(1, sizeof *in))) nvn_hm_put(&g_cb, KEY(cb), in);   // (one small record a command buffer handle, kept: drivers reuse the handles. A pass begun with more than the core fields, such as an imageless framebuffer's views, is not split)
-    if (in) *in = (in_t){bi->pNext ? NULL : rp, bi->renderPass, bi->framebuffer, bi->renderArea, how, in->again, in->runs};
-    pthread_mutex_unlock(&g_mu);
+    int redone = pass_redone(bi->framebuffer, bi->pNext); if (in) { in->rp = bi->pNext ? NULL : rp; in->orig = bi->renderPass; in->fb = bi->framebuffer; in->area = bi->renderArea; in->how = how; in->redone = redone; in->inpass = 1; }
+    pthread_mutex_unlock(&g_mu); if (in && in->draw && !redone) { late_draw(cb, in->draw); in->draw = NULL; }   // (bound before this pass)
     VkRenderPassBeginInfo b = *bi; if (split) b.renderPass = rp->keep;
     DRV(vkCmdBeginRenderPass)(cb, &b, how);
 }
 GVKB(vkCmdBeginRenderPass2, void, VkCommandBuffer cb, const VkRenderPassBeginInfo *bi, const VkSubpassBeginInfo *si) { h_vkCmdBeginRenderPass(cb, bi, si->contents); }
+static in_t *record(VkCommandBuffer cb) { pthread_mutex_lock(&g_mu); in_t *in = nvn_hm_get(&g_cb, KEY(cb)); pthread_mutex_unlock(&g_mu); return in; }   // (one thread records a command buffer at a time)
 static in_t *inside(VkCommandBuffer cb) { pthread_mutex_lock(&g_mu); in_t *in = nvn_hm_get(&g_cb, KEY(cb)); pthread_mutex_unlock(&g_mu); return in && in->rp ? in : NULL; }
-GVKB(vkCmdEndRenderPass, void, VkCommandBuffer cb) { in_t *in = inside(cb); if (in) { if (in->rp->whole < WHOLE_ENOUGH) in->rp->whole++; in->rp = NULL; } DRV(vkCmdEndRenderPass)(cb); }
+GVKB(vkCmdEndRenderPass, void, VkCommandBuffer cb) { in_t *in = record(cb); if (in) in->inpass = 0; in = inside(cb); if (in) { if (in->rp->whole < WHOLE_ENOUGH) in->rp->whole++; in->rp = NULL; } DRV(vkCmdEndRenderPass)(cb); }
+GVKB(vkCmdBeginRendering, void, VkCommandBuffer cb, const VkRenderingInfo *ri) {
+    t_pass = atomic_load(&g_shown) + 1; in_t *in = record(cb); int redone = 1, n = 0; pthread_mutex_lock(&g_mu);
+    for (uint32_t i = 0; i < ri->colorAttachmentCount + 2; i++) {
+        const VkRenderingAttachmentInfo *a = i < ri->colorAttachmentCount ? ri->pColorAttachments + i : i == ri->colorAttachmentCount ? ri->pDepthAttachment : ri->pStencilAttachment; if (!a || !a->imageView) continue;
+        n++; redone &= written(view_image(a->imageView)); if (a->resolveMode && a->resolveImageView) redone &= written(view_image(a->resolveImageView)); }
+    pthread_mutex_unlock(&g_mu); redone = redone && n; if (in) { in->inpass = 1; in->redone = redone; if (in->draw && !redone) { late_draw(cb, in->draw); in->draw = NULL; } }
+    DRV(vkCmdBeginRendering)(cb, ri);
+}
+GVK(vkCmdEndRendering, void, VkCommandBuffer cb) { in_t *in = record(cb); if (in) in->inpass = 0; DRV(vkCmdEndRendering)(cb); }
 GVKB(vkCmdEndRenderPass2, void, VkCommandBuffer cb, const VkSubpassEndInfo *e) { (void)e; h_vkCmdEndRenderPass(cb); }
 // Most games record every frame anew without saying so (ONE_TIME_SUBMIT), a few submit old recordings again: one seen doing that is one whose recordings must be whole (vkCmdBindPipeline)
 static _Atomic int g_reruns;
@@ -359,7 +370,9 @@ static void ran(uint32_t n, const VkCommandBuffer *cb) {
 GVK(vkCmdExecuteCommands, void, VkCommandBuffer cb, uint32_t n, const VkCommandBuffer *s) { ran(n, s); DRV(vkCmdExecuteCommands)(cb, n, s); }
 GVK(vkBeginCommandBuffer, VkResult, VkCommandBuffer cb, const VkCommandBufferBeginInfo *bi) {
     pthread_mutex_lock(&g_mu); in_t *in = nvn_hm_get(&g_cb, KEY(cb)); if (!in && (in = calloc(1, sizeof *in))) nvn_hm_put(&g_cb, KEY(cb), in);
-    if (in) *in = (in_t){.again = bi->flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT ? 2 : !(bi->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)}; pthread_mutex_unlock(&g_mu); return DRV(vkBeginCommandBuffer)(cb, bi);
+    if (in) *in = (in_t){.again = bi->flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT ? 2 : !(bi->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)};
+    if (in && bi->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT && bi->pInheritanceInfo) { in->inpass = 1; in->redone = pass_redone(bi->pInheritanceInfo->framebuffer, NULL); }   // (a secondary one, whose pass may not be known)
+    pthread_mutex_unlock(&g_mu); return DRV(vkBeginCommandBuffer)(cb, bi);
 }
 static void full_barrier(VkCommandBuffer cb) {
     VkMemoryBarrier m = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT, .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
@@ -389,8 +402,6 @@ OUTSIDE(vkCmdUpdateBuffer, (VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkDe
 OUTSIDE(vkCmdFillBuffer, (VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkDeviceSize n, uint32_t v), (cb, b, o, n, v))
 OUTSIDE(vkCmdClearColorImage, (VkCommandBuffer cb, VkImage i, VkImageLayout l, const VkClearColorValue *c, uint32_t n, const VkImageSubresourceRange *r), (cb, i, l, c, n, r))
 OUTSIDE(vkCmdClearDepthStencilImage, (VkCommandBuffer cb, VkImage i, VkImageLayout l, const VkClearDepthStencilValue *c, uint32_t n, const VkImageSubresourceRange *r), (cb, i, l, c, n, r))
-OUTSIDE(vkCmdDispatch, (VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z), (cb, x, y, z))
-OUTSIDE(vkCmdDispatchIndirect, (VkCommandBuffer cb, VkBuffer b, VkDeviceSize o), (cb, b, o))
 OUTSIDE(vkCmdResetQueryPool, (VkCommandBuffer cb, VkQueryPool p, uint32_t f, uint32_t n), (cb, p, f, n))
 
 // ---------- Shaders and pipelines ----------
@@ -438,11 +449,12 @@ GVKB(vkCreateShaderModule, VkResult, VkDevice d, const VkShaderModuleCreateInfo 
     (void)a; size_t n = ci->codeSize / 4, sn = 0; uint64_t fp = vka_fp_host(NULL); uint32_t *fix = vka_gvk_strides(ci->pCode, n, &n), *two = vka_gvk_second(fix ? fix : ci->pCode, n, &sn);
     VkResult r = module(d, fix ? fix : ci->pCode, n, out); words_t *k = !r && two ? malloc(sizeof *k + sn * 4) : NULL;
     if (k) { k->n = sn; memcpy(k->w, two, sn * 4); pthread_mutex_lock(&g_mu); free(nvn_hm_put(&g_modw, KEY(*out), k)); pthread_mutex_unlock(&g_mu); }
+    if (!r) { uint64_t name = nvn_hm_hash(ci->pCode, (uint32_t)ci->codeSize) | 1; pthread_mutex_lock(&g_mu); nvn_hm_put(&g_modh, KEY(*out), (void *)(uintptr_t)name); pthread_mutex_unlock(&g_mu); }
     free(fix); free(two); vka_fp_back(fp); return r;
 }
 GVK(vkDestroyShaderModule, void, VkDevice d, VkShaderModule m, const VkAllocationCallbacks *a) {
     (void)a; if (!m || later(DEAD_MODULE, (uint64_t)(uintptr_t)m)) return;
-    pthread_mutex_lock(&g_mu); free(nvn_hm_del(&g_modw, KEY(m))); pthread_mutex_unlock(&g_mu); DRV(vkDestroyShaderModule)(d, m, NULL);
+    pthread_mutex_lock(&g_mu); free(nvn_hm_del(&g_modw, KEY(m))); nvn_hm_del(&g_modh, KEY(m)); pthread_mutex_unlock(&g_mu); DRV(vkDestroyShaderModule)(d, m, NULL);
 }
 static VkPipelineCache g_pc; static char g_pc_path[1100]; static _Atomic uint64_t g_made; static _Atomic uint64_t g_made_ns;
 static void *cache_saver(void *arg) {   // written once no pipeline was made for 5 seconds
@@ -509,9 +521,34 @@ static void bury(int kind, uint64_t h) {
 #define MAKE_COMPUTE(n, ci, out) DRV(vkCreateComputePipelines)(d, g_pc, n, ci, NULL, out)
 GVKB(vkCreateGraphicsPipelines, VkResult, VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) { CREATE(VkGraphicsPipelineCreateInfo, MAKE_GRAPHICS, ci + i, NULL) }
 GVKB(vkCreateComputePipelines, VkResult, VkDevice d, VkPipelineCache pc, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) { CREATE(VkComputePipelineCreateInfo, MAKE_COMPUTE, NULL, ci + i) }
-GVK(vkCmdBindPipeline, void, VkCommandBuffer cb, VkPipelineBindPoint at, VkPipeline p) {
-    late_t *l = late_of(p); if (!l) { DRV(vkCmdBindPipeline)(cb, at, p); return; }
-    int again = 0; if (!atomic_load(&l->state)) { pthread_mutex_lock(&g_mu); in_t *in = nvn_hm_get(&g_cb, KEY(cb)); again = in && (in->again == 2 || (in->again && atomic_load(&g_reruns))); pthread_mutex_unlock(&g_mu); }
-    DRV(vkCmdBindPipeline)(cb, at, late_bound(l, again));
+static void late_draw(VkCommandBuffer cb, late_t *l) { late_wait(l, 0); DRV(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, late_now(l)); }
+GVKB(vkCmdBindPipeline, void, VkCommandBuffer cb, VkPipelineBindPoint at, VkPipeline p) {
+    late_t *l = late_of(p); in_t *in = record(cb); int comp = at == VK_PIPELINE_BIND_POINT_COMPUTE; if (in) *(comp ? &in->comp : &in->draw) = NULL;
+    if (!l) { DRV(vkCmdBindPipeline)(cb, at, p); return; }
+    if (!atomic_load(&l->state)) {
+        if (!in || in->again == 2 || (in->again && atomic_load(&g_reruns))) { VRED_ONCE("guest Vulkan: a command buffer kept for more than one submission waits for its pipeline"); late_wait(l, 0); }
+        else *(comp ? &in->comp : &in->draw) = l;   // what it writes is known at the dispatch, or at the pass's begin
+        if (!comp && in && in->inpass && !in->redone) { late_wait(l, 0); in->draw = NULL; }
+    }
+    DRV(vkCmdBindPipeline)(cb, at, late_now(l));
 }
+GVK(vkCmdBindDescriptorSets, void, VkCommandBuffer cb, VkPipelineBindPoint at, VkPipelineLayout l, uint32_t first, uint32_t n, const VkDescriptorSet *s, uint32_t nd, const uint32_t *dyn) {
+    in_t *in = at == VK_PIPELINE_BIND_POINT_COMPUTE ? record(cb) : NULL;
+    if (in) for (uint32_t i = 0; i < n && first + i < 8; i++) { while (in->nset <= (int)(first + i)) in->set[in->nset++] = VK_NULL_HANDLE; in->set[first + i] = s[i]; }
+    DRV(vkCmdBindDescriptorSets)(cb, at, l, first, n, s, nd, dyn);
+}
+// Descriptors pushed into the commands are not followed: a dispatch with them counts as done once
+static void pushed(VkCommandBuffer cb, uint32_t set) { in_t *in = record(cb); if (in && set < 8) { while (in->nset <= (int)set) in->set[in->nset++] = VK_NULL_HANDLE; in->set[set] = UNKNOWN_SET; } }
+GVKB(vkCmdPushDescriptorSetKHR, void, VkCommandBuffer cb, VkPipelineBindPoint at, VkPipelineLayout l, uint32_t set, uint32_t n, const VkWriteDescriptorSet *w) { if (at == VK_PIPELINE_BIND_POINT_COMPUTE) pushed(cb, set); DRV(vkCmdPushDescriptorSetKHR)(cb, at, l, set, n, w); }
+GVKB(vkCmdPushDescriptorSetWithTemplateKHR, void, VkCommandBuffer cb, VkDescriptorUpdateTemplate t, VkPipelineLayout l, uint32_t set, const void *p) { pushed(cb, set); DRV(vkCmdPushDescriptorSetWithTemplateKHR)(cb, t, l, set, p); }
+static void dispatches(VkCommandBuffer cb) {   // before each dispatch: notes what it writes; a missing pipeline is waited for when the game does this only once
+    in_t *in = record(cb); if (!in) return;
+    pthread_mutex_lock(&g_mu); int redone = sets_redone(in->set, in->nset); pthread_mutex_unlock(&g_mu); late_t *l = in->comp; if (!l) return;
+    if (!redone) late_wait(l, LATE_COMPUTE_MS);
+    if (atomic_load(&l->state) == 1) { in->comp = NULL; DRV(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, l->real); }
+}
+#define DISPATCH(name, params, args) GVKB(name, void, PLAIN params) { dispatches(cb); in_t *in = leave(cb, #name); DRV(name) args; back(cb, in); }
+DISPATCH(vkCmdDispatch, (VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z), (cb, x, y, z))
+DISPATCH(vkCmdDispatchIndirect, (VkCommandBuffer cb, VkBuffer b, VkDeviceSize o), (cb, b, o))
+DISPATCH(vkCmdDispatchBase, (VkCommandBuffer cb, uint32_t a, uint32_t b, uint32_t c, uint32_t x, uint32_t y, uint32_t z), (cb, a, b, c, x, y, z))
 int vka_gvk_features_missing(const VkPhysicalDeviceFeatures *want, const VkPhysicalDeviceFeatures *have) { return features_missing(want, have); }   // t_guest_vulkan

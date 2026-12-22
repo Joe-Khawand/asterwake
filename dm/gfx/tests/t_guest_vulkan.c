@@ -25,7 +25,7 @@ static int g_checks, g_fails;
     X(vkBindBufferMemory) X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreatePipelineCache) X(vkDestroyPipelineCache) X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) \
     X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkAllocateDescriptorSets) \
     X(vkUpdateDescriptorSets) X(vkCreateSampler) X(vkDestroySampler) X(vkDestroySurfaceKHR) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdBindVertexBuffers) X(vkCmdSetViewport) \
-    X(vkCmdSetScissor) X(vkCmdPushConstants) X(vkCmdDraw) X(vkCmdDispatch) X(vkCmdPipelineBarrier) X(vkCmdCopyImage) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkGetPipelineCacheData) X(vkCmdExecuteCommands)
+    X(vkCmdSetScissor) X(vkCmdPushConstants) X(vkCmdDraw) X(vkCmdDispatch) X(vkCmdPipelineBarrier) X(vkCmdCopyImage) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkGetPipelineCacheData) X(vkCmdExecuteCommands) X(vkCmdBeginRendering) X(vkCmdEndRendering)
 #define X(f) static PFN_##f g_##f;
 FNS(X)
 #undef X
@@ -89,7 +89,7 @@ static void *make(void *a) {   // on a thread of its own, as games compile
     VkPipelineColorBlendStateCreateInfo cb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &ba}; VkDynamicState dy[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dn = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 2, .pDynamicStates = dy};
     VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = 2, .pStages = st, .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs, .pMultisampleState = &ms,
-        .pDepthStencilState = &ds, .pColorBlendState = &cb, .pDynamicState = &dn, .layout = j->l, .renderPass = j->rp};
+        .pDepthStencilState = &ds, .pColorBlendState = &cb, .pDynamicState = &dn, .layout = j->l, .renderPass = j->rp}; VkFormat cf = VK_FORMAT_R8G8B8A8_UNORM; VkPipelineRenderingCreateInfo ri = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = 1, .pColorAttachmentFormats = &cf}; if (!j->rp) ci.pNext = &ri;
     CHECK(g_vkCreateGraphicsPipelines(dev, j->pc, 1, &ci, NULL, &j->out)); return NULL;
 }
 uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr);   // hle_svc.c
@@ -105,30 +105,62 @@ int vka_gvk_features_missing(const VkPhysicalDeviceFeatures *want, const VkPhysi
 // Pipelines asked for in play (vka_guestlate.h): the call returns at once, what uses them is left out until they are there, and nothing the game frees meanwhile is missed
 extern int vka_gvk_late_hold; enum { HOLD = 400 };
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
-typedef struct { VkRenderPass rp; VkFramebuffer fb; VkPipelineLayout pl; VkDescriptorSet ds; VkBuffer vb, rb; VkImage im; const uint32_t *px, *words; VkCommandBuffer cb; } stage;
+static int g_dyn;   // show draws with dynamic rendering
+typedef struct { VkImageView iv; VkRenderPass rp; VkFramebuffer fb; VkPipelineLayout pl; VkDescriptorSet ds; VkBuffer vb, rb; VkImage im; const uint32_t *px, *words; VkCommandBuffer cb; VkSwapchainKHR chain; } stage;
+static int g_early;   // show binds its pipeline before the pass begins
 static uint32_t show(const stage *s, VkPipeline p, VkPipeline c, int times) {   // records and submits a pass with p (and a dispatch with c): the pixel in the quad
     VkCommandBufferBeginInfo bb = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; CHECK(g_vkResetCommandPool(dev, pool, 0)); CHECK(g_vkBeginCommandBuffer(s->cb, &bb)); VkClearValue cv[2] = {{.color = {{1, 0, 0, 1}}}, {.depthStencil = {1, 0}}};
     if (c) { g_vkCmdBindPipeline(s->cb, VK_PIPELINE_BIND_POINT_COMPUTE, c); g_vkCmdBindDescriptorSets(s->cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl, 0, 1, &s->ds, 0, NULL); g_vkCmdDispatch(s->cb, 4, 1, 1); }
-    VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = s->rp, .framebuffer = s->fb, .renderArea = {{0, 0}, {W, H}}, .clearValueCount = 2, .pClearValues = cv}; g_vkCmdBeginRenderPass(s->cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+    VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = s->rp, .framebuffer = s->fb, .renderArea = {{0, 0}, {W, H}}, .clearValueCount = 2, .pClearValues = cv}; if (g_early) g_vkCmdBindPipeline(s->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = s->iv, .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .clearValue = cv[0]};
+    VkRenderingInfo dr = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = rbi.renderArea, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &ca};
+    if (g_dyn) { to(s->cb, s->im, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL); g_vkCmdBeginRendering(s->cb, &dr); } else g_vkCmdBeginRenderPass(s->cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
     VkViewport vp = {0, 0, W, H, 0, 1}; VkRect2D sr = {{0, 0}, {W, H}}; VkDeviceSize zero = 0; g_vkCmdSetViewport(s->cb, 0, 1, &vp); g_vkCmdSetScissor(s->cb, 0, 1, &sr); g_vkCmdBindVertexBuffers(s->cb, 0, 1, &s->vb, &zero);
-    g_vkCmdBindPipeline(s->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); g_vkCmdBindDescriptorSets(s->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->pl, 0, 1, &s->ds, 0, NULL); g_vkCmdDraw(s->cb, 4, 1, 0, 0); g_vkCmdEndRenderPass(s->cb);
+    if (!g_early) g_vkCmdBindPipeline(s->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); g_vkCmdBindDescriptorSets(s->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->pl, 0, 1, &s->ds, 0, NULL); if (g_dyn) { g_vkCmdDraw(s->cb, 4, 1, 0, 0); g_vkCmdEndRendering(s->cb); to(s->cb, s->im, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL); } else { g_vkCmdDraw(s->cb, 4, 1, 0, 0); g_vkCmdEndRenderPass(s->cb); }
     VkBufferImageCopy ic = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, H, 1}}; g_vkCmdCopyImageToBuffer(s->cb, s->im, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s->rb, 1, &ic); CHECK(g_vkEndCommandBuffer(s->cb));
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &s->cb}; for (int i = 0; i < times; i++) { CHECK(g_vkQueueSubmit(q, 1, &si, fence)); CHECK(g_vkWaitForFences(dev, 1, &fence, 1, UINT64_MAX)); CHECK(g_vkResetFences(dev, 1, &fence)); }
     return s->px[H / 4 * W + W / 4];
 }
-static void in_play(stage s, VkPipelineLayoutCreateInfo pli, VkShaderModule vs, VkPipeline comp) {
-    uint32_t run = (uint32_t)time(NULL) | 1; VkSpecializationMapEntry e = {0, 0, 4}; VkSpecializationInfo z = {1, &e, 4, &run}; vka_gvk_late_hold = HOLD; double t0;
-#define NEW(to_) do { VkPipelineLayout l; CHECK(g_vkCreatePipelineLayout(dev, &pli, NULL, &l)); VkShaderModule m = shader(spv_late, sizeof spv_late); job j = {.rp = s.rp, .l = l, .vs = vs, .fs = m, .z = &z}; run += 2; make(&j); to_ = j.out; g_vkDestroyShaderModule(dev, m, NULL); g_vkDestroyPipelineLayout(dev, l, NULL); } while (0)
-    VkPipeline a, b, c, d, f; t0 = ms(); NEW(a); double took = ms() - t0; printf("LATE a new pipeline came back in %.2f ms\n", took); T(took < HOLD / 2, "a pipeline asked for in play held the game for %.0f ms", took);
-    uint32_t v = show(&s, a, NULL, 1); T(near(v, 255, 0, 0, 1), "a draw whose pipeline is being made gives %08x, not the clear", v);
-    VkShaderModule cm = shader(spv_later, sizeof spv_later); uint32_t want = run += 2; VkComputePipelineCreateInfo cci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = cm, .pName = "main", .pSpecializationInfo = &z}, .layout = s.pl};
-    CHECK(g_vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cci, NULL, &c)); g_vkDestroyShaderModule(dev, cm, NULL); show(&s, a, c, 1); T(s.words[5] == 22, "a dispatch whose pipeline is being made wrote %u", s.words[5]);
-    t0 = ms(); while (ms() - t0 < 8000 && (near(show(&s, a, c, 1), 255, 0, 0, 1) || s.words[5] != want)) usleep(20000);
+static void frame_shown(const stage *s, VkFramebuffer other, VkPipeline p) {   // a frame that draws another picture
+    stage o = *s; o.fb = other; show(&o, p, NULL, 1);
+    uint32_t k; CHECK(g_vkAcquireNextImageKHR(dev, s->chain, UINT64_MAX, VK_NULL_HANDLE, fence, &k)); CHECK(g_vkWaitForFences(dev, 1, &fence, 1, UINT64_MAX)); CHECK(g_vkResetFences(dev, 1, &fence));
+    VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .swapchainCount = 1, .pSwapchains = &s->chain, .pImageIndices = &k}; CHECK(g_vkQueuePresentKHR(q, &pi));
+}
+static VkShaderModule fresh(const uint32_t *w, size_t bytes, uint32_t v) {   // the shader with v as its specialization constant's default: MoltenVK's cache goes by the SPIR-V alone
+    uint32_t *c = malloc(bytes); int hit = 0; memcpy(c, w, bytes); for (size_t i = 5; i < bytes / 4 && c[i] >> 16; i += c[i] >> 16) if ((c[i] & 0xffff) == 50) { c[i + 3] = v; hit = 1; }
+    T(hit, "the test shader has no specialization constant"); VkShaderModule m = shader(c, bytes); free(c); return m;
+}
+static void in_play(stage s, VkFramebuffer other, VkPipelineLayoutCreateInfo pli, VkShaderModule vs, VkPipeline comp) {
+    uint32_t run = (uint32_t)time(NULL) << 6 | 1; VkSpecializationMapEntry e = {0, 0, 4}; VkSpecializationInfo z = {1, &e, 4, &run}; vka_gvk_late_hold = HOLD; double t0;
+#define NEW(to_) do { VkPipelineLayout l; CHECK(g_vkCreatePipelineLayout(dev, &pli, NULL, &l)); VkShaderModule m = fresh(spv_late, sizeof spv_late, run); job j = {.rp = s.rp, .l = l, .vs = vs, .fs = m, .z = &z}; run += 2; make(&j); to_ = j.out; g_vkDestroyShaderModule(dev, m, NULL); g_vkDestroyPipelineLayout(dev, l, NULL); } while (0)
+    VkPipeline a, b, c, d, f, once, tab, tab2; uint32_t v, want; VkShaderModule cm;
+    VkComputePipelineCreateInfo cci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .pName = "main", .pSpecializationInfo = &z}, .layout = s.pl};
+#define TABLE(to_) do { want = run += 2; cci.stage.module = cm = fresh(spv_later, sizeof spv_later, want); CHECK(g_vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cci, NULL, &to_)); g_vkDestroyShaderModule(dev, cm, NULL); } while (0)
+    VkShaderModule m = fresh(spv_late, sizeof spv_late, run); f = pipeline((job){.rp = s.rp, .l = s.pl, .vs = vs, .fs = m, .z = &z}); g_vkDestroyShaderModule(dev, m, NULL); run += 2; v = show(&s, f, NULL, 1); T(near(v, 0, 0, 255, 1), "a pipeline made on a loading thread draws %08x", v);
+    // Done once: the picture and the buffer were not written in the two frames before. The picture waits however long it takes, the table at most 150 ms
+    for (int i = 0; i < 3; i++) frame_shown(&s, other, f);
+    t0 = ms(); NEW(once); double took = ms() - t0; printf("LATE a new pipeline came back in %.2f ms\n", took); T(took < HOLD / 2, "a pipeline asked for in play held the game for %.0f ms", took);
+    t0 = ms(); v = show(&s, once, NULL, 1); took = ms() - t0; T(near(v, 0, 0, 255, 1), "a picture drawn once is left without its draw (%08x)", v); T(took > HOLD / 2, "it waited %.0f ms only", took);
+    for (int i = 0; i < 3; i++) frame_shown(&s, other, f);
+    TABLE(tab); t0 = ms(); show(&s, once, tab, 1); took = ms() - t0; T(s.words[5] == 22, "a table wrote %u before its pipeline was there", s.words[5]); T(took > 140 && took < HOLD, "a table's pipeline held the game for %.0f ms, not 150", took);
+    t0 = ms(); show(&s, once, tab, 1); took = ms() - t0; T(took < 140, "the game waits again for a pipeline given up (%.0f ms)", took); usleep(HOLD * 2000);
+    vka_gvk_late_hold = 40; for (int i = 0; i < 3; i++) frame_shown(&s, other, f);
+    TABLE(tab2); show(&s, once, tab2, 1); T(s.words[5] == want, "a table computed once is left undone (%u, not %u)", s.words[5], want); show(&s, once, comp, 1); vka_gvk_late_hold = HOLD;
+    // Done all the time: left out until it is there
+    frame_shown(&s, other, f); show(&s, once, comp, 1); frame_shown(&s, other, f); NEW(a); t0 = ms(); v = show(&s, a, NULL, 1); took = ms() - t0; T(near(v, 255, 0, 0, 1), "a draw whose pipeline is being made gives %08x, not the clear", v); T(took < HOLD / 2, "it held the game for %.0f ms", took);
+    TABLE(c); show(&s, a, c, 1); T(s.words[5] == 22, "a dispatch whose pipeline is being made wrote %u", s.words[5]);
+    t0 = ms(); while (ms() - t0 < 8000 && (near(show(&s, a, c, 1), 255, 0, 0, 1) || s.words[5] != want)) { frame_shown(&s, other, f); usleep(20000); }
     v = show(&s, a, comp, 1); T(near(v, 0, 0, 255, 1), "a pipeline made in the background draws %08x, not blue", v); T(s.words[5] == 22, "the older compute pipeline wrote %u", s.words[5]); show(&s, a, c, 1); T(s.words[5] == want, "a compute pipeline made in the background wrote %u, not %u", s.words[5], want);
+    g_early = 1; NEW(d); v = show(&s, d, NULL, 1); T(near(v, 255, 0, 0, 1), "a repeated draw bound before its pass gives %08x, not the clear", v); for (int i = 0; i < 3; i++) { g_early = 0; frame_shown(&s, other, f); }
+    g_early = 1; NEW(b); v = show(&s, b, NULL, 1); T(near(v, 0, 0, 255, 1), "a picture drawn once, bound before its pass, is left without its draw (%08x)", v); g_early = 0; g_vkDestroyPipeline(dev, b, NULL); g_vkDestroyPipeline(dev, d, NULL);
+    if (V.props.apiVersion >= VK_API_VERSION_1_3) {   // the same without render passes
+        VkRenderPass rp = s.rp; for (int i = 0; i < 3; i++) frame_shown(&s, other, f); s.rp = VK_NULL_HANDLE; g_dyn = 1;
+        NEW(b); v = show(&s, b, NULL, 1); T(near(v, 0, 0, 255, 1), "a picture drawn once with dynamic rendering is left without its draw (%08x)", v);
+        g_dyn = 0; s.rp = rp; frame_shown(&s, other, f); g_dyn = 1; s.rp = VK_NULL_HANDLE;
+        NEW(d); v = show(&s, d, NULL, 1); T(near(v, 255, 0, 0, 1), "a repeated draw with dynamic rendering gives %08x, not the clear", v); g_vkDestroyPipeline(dev, b, NULL); g_vkDestroyPipeline(dev, d, NULL); s.rp = rp; g_dyn = 0;
+    } else printf("LIMIT this driver has no Vulkan 1.3: dynamic rendering is not checked\n");
     NEW(d); g_vkDestroyPipeline(dev, d, NULL);   // freed while it is being made
     v = show(&s, a, NULL, 2); T(near(v, 0, 0, 255, 1), "a recording submitted twice gives %08x", v); NEW(b); v = show(&s, b, NULL, 2); T(near(v, 0, 0, 255, 1), "in a game that submits recordings again a draw was left out (%08x)", v);
-    VkShaderModule m = shader(spv_late, sizeof spv_late); run += 2; f = pipeline((job){.rp = s.rp, .l = s.pl, .vs = vs, .fs = m, .z = &z}); v = show(&s, f, NULL, 1); T(near(v, 0, 0, 255, 1), "a pipeline made on a loading thread draws %08x", v); g_vkDestroyShaderModule(dev, m, NULL);
-    g_vkDestroyPipeline(dev, a, NULL); g_vkDestroyPipeline(dev, b, NULL); g_vkDestroyPipeline(dev, c, NULL); g_vkDestroyPipeline(dev, f, NULL);
+    g_vkDestroyPipeline(dev, once, NULL); g_vkDestroyPipeline(dev, tab, NULL); g_vkDestroyPipeline(dev, tab2, NULL); g_vkDestroyPipeline(dev, a, NULL); g_vkDestroyPipeline(dev, b, NULL); g_vkDestroyPipeline(dev, c, NULL); g_vkDestroyPipeline(dev, f, NULL);
 }
 
 static void *game(void *arg) {
@@ -218,8 +250,8 @@ static void *game(void *arg) {
     }
     for (int i = 0; i < 16; i++) T(sb[i] == (uint32_t)i * 3 + 7, "compute word %d = %u", i, sb[i]);
     g_vkDeviceWaitIdle(dev); mtl_present_flush(); uint64_t q1, d1; mtl_present_progress(&q1, &d1); T(q1 - q0 == 8 && d1 == q1, "%llu presents queued, %llu done", (unsigned long long)(q1 - q0), (unsigned long long)(d1 - d0));
-    VkImage lt = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT); VkImageView lv = view(lt, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT); VkRenderPass lp = pass(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ATTACHMENT_LOAD_OP_CLEAR); VkFramebuffer lf = frame(lp, lv, dv);
-    in_play((stage){lp, lf, pl, ds, vbuf, rb, lt, b, sb, cb}, pli, vs, comp); g_vkDestroyFramebuffer(dev, lf, NULL); g_vkDestroyImageView(dev, lv, NULL); g_vkDestroyRenderPass(dev, lp, NULL); g_vkDestroyImage(dev, lt, NULL);
+    VkImage lt = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT); VkImageView lv = view(lt, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT); VkImage lt2 = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT); VkImageView lv2 = view(lt2, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT); VkRenderPass lp = pass(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ATTACHMENT_LOAD_OP_CLEAR); VkFramebuffer lf = frame(lp, lv, dv); VkFramebuffer lf2 = frame(lp, lv2, dv);
+    in_play((stage){lv, lp, lf, pl, ds, vbuf, rb, lt, b, sb, cb, chain}, lf2, pli, vs, comp); g_vkDestroyFramebuffer(dev, lf, NULL); g_vkDestroyFramebuffer(dev, lf2, NULL); g_vkDestroyImageView(dev, lv2, NULL); g_vkDestroyImage(dev, lt2, NULL); g_vkDestroyImageView(dev, lv, NULL); g_vkDestroyRenderPass(dev, lp, NULL); g_vkDestroyImage(dev, lt, NULL);
     // Everything goes
     g_vkDestroyPipeline(dev, draw, NULL); g_vkDestroyPipeline(dev, comp, NULL); if (dual) g_vkDestroyPipeline(dev, dual, NULL); g_vkDestroyPipelineCache(dev, pc, NULL); g_vkDestroyShaderModule(dev, vs, NULL); g_vkDestroyShaderModule(dev, fs, NULL); g_vkDestroyShaderModule(dev, f2, NULL); g_vkDestroyShaderModule(dev, cs, NULL);
     for (int i = 0; i < 3; i++) { g_vkDestroyFramebuffer(dev, fb[i], NULL); g_vkDestroyImageView(dev, iv[i], NULL); } g_vkDestroyRenderPass(dev, rp, NULL); g_vkDestroyImageView(dev, dv, NULL); g_vkDestroyImageView(dev, tv, NULL);
