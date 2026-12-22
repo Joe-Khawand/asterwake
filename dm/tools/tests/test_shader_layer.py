@@ -88,6 +88,44 @@ class Layer(unittest.TestCase):
         found, bad, _ = L.read_requests(self.req, self.game)
         self.assertEqual(list(found), []); self.assertIn('short NVN2 mesh program', bad[0])   # one such program must not end the whole run
 
+    def test_late_mesh_program_knows_its_pixel_shader(self):
+        """The host records a mesh program's pixel shader too: its layout is padded for it, and the library build decorates the inputs the mesh writes per primitive"""
+        def stage(byte, seed, flat=()):
+            ctl, code = map(bytearray, nvn2(byte, 0)); code[:] = bytes(0x100); struct.pack_into('<I', ctl, 0x44, len(code)); code[-1] = seed
+            if byte == 7:
+                struct.pack_into('<HHHBBHHI', ctl, 0x58, 32, 16, 0, 0, 3, 64, 126, 0x80); code[0x35] = 0xf0; code[0x36] = 0x0f; code[0x80 + 0x36] = 0xf0
+            else: struct.pack_into('<I', code, 0, {1: 0x461, 4: 0x1462}[byte])   # the program header names the stage
+            for g in flat: code[0x18 + g] = 0x55
+            return L.S.skey(bytes(ctl), bytes(code)), (bytes(ctl), bytes(code), {1: 'vs', 7: 'ms', 4: 'ps'}[byte])
+        profile = self.d / '0400000000010000'; profile.mkdir(); (profile / 'game.tsv').write_text('title_id\t' + profile.name + '\n')
+        game = L.G.Game(profile)
+        (m, ms), (p, ps), (q, qs), (v, vs) = stage(7, 1), stage(4, 2, (0, 1)), stage(4, 3, (1, 3)), stage(1, 4)
+        for k, (ctl, code, _) in ((m, ms), (p, ps), (q, qs), (v, vs)): (self.req / f'{k}.ctl').write_bytes(ctl); (self.req / f'{k}.code').write_bytes(code)
+        pairs, version = self.req / 'pairs.tsv', L.chain_version()
+        path = L.built_path(self.d, version); runs = []
+        def build(pkg, lib, env, order, expected):
+            prof = Path(env['DM_GAMES_DIR']) / game.id
+            digest = json.loads((path.parent / L.STATE).read_text())['layer']; res = path.parent / 'results'; res.mkdir(exist_ok=True); made = set()
+            for k in order:
+                if (res / f'{k}.r').exists() and json.loads((res / f'{k}.r').read_bytes()[12:])['inputs'] == digest: continue
+                made.add(k); head = json.dumps({'inputs': digest}, separators=(',', ':')).encode()
+                (res / f'{k}.r').write_bytes(b'DMVKRES1' + struct.pack('<I', len(head)) + head)
+            facts = {k: json.loads(r) for k, r in (x.split('\t') for x in (prof / 'shader_facts.tsv').read_text().splitlines())}
+            runs.append((made, facts[m]['pair'], facts[m]['mesh'][11:], (prof / 'shader_pairs.tsv').read_text().splitlines()[1:]))
+            (path.parent / '_vk_build.json').write_text(json.dumps([{'key': k, 'st': 'ok'} for k in order])); return 0
+        args = ['--game', game.id, '--root', str(self.d), '--build', '--work', str(self.d / 'work')]
+        prim = [-1, 8, 9, 10, 11]
+        with patch.object(L.G, 'load', return_value=game), patch.object(L, 'run_build', build):
+            for text in (f'{m}\t{p}\n{v}\t{p}\n', f'{m}\t{p}\n{v}\t{p}\n{m}\t{q}\n', None):
+                if text: pairs.write_text(text)
+                self.assertEqual(L.main(args), 0)
+        self.assertEqual(runs, [({m, p, q, v}, [p], prim, [f'{v}\t{p}']),
+                                ({m, q}, sorted([p, q]), prim + [-2, 3], [f'{v}\t{p}'])])   # q is made again for the mesh and p is not; then nothing is
+        game.table('shader_facts.tsv').write_text(f'{m}\t' + json.dumps({'local': [32, 1, 1], 'shared': 0, 'mesh': [64, 126, 16, 0, 1, 2, 3, 4, 5, 6, 7, *prim, -2, 5], 'pair': ['f' * 16]}) + '\n')
+        reqs, _, found = L.read_requests(self.req, game)
+        self.assertEqual(L.compute_defaults(game, reqs, found)[m], {'mesh': [64, 126, 16, 0, 1, 2, 3, 4, 5, 6, 7, *prim, -2, 3, 5], 'pair': sorted([p, q, 'f' * 16])})   # a scanned mesh keeps its own partners
+        self.assertEqual(L.compute_defaults(game, reqs, []), {})
+
     def test_requests_package_profile(self):
         a = self.put(5, 1); self.put(5, 2, name='0123456789abcdef')   # the second is not its bytes' hash
         reqs, bad, pairs = L.read_requests(self.req, self.game)

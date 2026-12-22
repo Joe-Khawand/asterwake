@@ -227,7 +227,7 @@ final class LayerGuard {
         if (fs == null || fs.length == 0) return 0;
         Set<String> keys = new TreeSet<>();
         for (File f : fs) keys.add(f.getName().substring(0, 16));
-        Set<String> covered = new HashSet<>(), meshOnly = new HashSet<>();
+        Set<String> covered = new HashSet<>(), meshOnly = new HashSet<>(), mesh = new HashSet<>();
         try (RandomAccessFile f = new RandomAccessFile(lib, "r")) {
             long[] t = entries(f, titleId);
             if (t == null) return 0;
@@ -237,6 +237,7 @@ final class LayerGuard {
                 long info = stageInfo(f, t[0], t[1], v);
                 if (info < 0) continue;
                 covered.add(k);
+                if ((info & 255) == STAGE_MS) mesh.add(k);
                 if ((info & 255) == STAGE_FS && ((info >>> 16) & F_MESH_PRIM) != 0) meshOnly.add(k);
             }
         } catch (IOException e) {
@@ -253,7 +254,7 @@ final class LayerGuard {
                     if (repair) repaired.add(c[0]);
                     if (c.length != 2 && !repair) continue;
                     boolean a = keys.contains(c[0]) && !covered.contains(c[0]), b = keys.contains(c[1]) && !covered.contains(c[1]);
-                    if (repair || a || b || (keys.contains(c[0]) && meshOnly.contains(c[1]))) { keep.add(c[0]); keep.add(c[1]); }
+                    if (repair || a || b || (keys.contains(c[0]) && !mesh.contains(c[0]) && meshOnly.contains(c[1]))) { keep.add(c[0]); keep.add(c[1]); }
                 }
                 keepPixels(pairs, repaired, keys, keep);
             } catch (IOException e) {
@@ -293,7 +294,7 @@ final class LayerGuard {
     }
 
     // dmsh_abi_vk.h, dmsh_vk_entry bytes 16..19 hold stage, module count and flags. -1 means absent.
-    private static final int STAGE_FS = 4, F_MESH_PRIM = 8192;
+    private static final int STAGE_FS = 4, STAGE_MS = 7, F_MESH_PRIM = 8192;
     private static long stageInfo(RandomAccessFile f, long count, long off, long key) throws IOException {
         long lo = 0, hi = count - 1;
         byte[] b = new byte[20];

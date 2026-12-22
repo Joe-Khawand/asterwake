@@ -2,7 +2,7 @@
 // unit test (dm/host/tests/t_android_layerreq.c) runs it: where the layer lives, a set of keys already handled this run, the writer of requests, which takes a program's stages
 // (control section and code, copied by the caller) on a bounded queue and writes them on a thread of its own, so the render path that met the miss does no file work, and the
 // references that keep a layer mapped while a lookup uses it.
-// A request is req/<key>.code, then req/<key>.ctl (last: it says the pair is whole), and the program's (vertex, pixel) pairs appended to req/pairs.tsv (a link repair can promote a pair once; the
+// A request is req/<key>.code, then req/<key>.ctl (last: it says the pair is whole), and the program's (vertex or mesh, pixel) pairs appended to req/pairs.tsv (a link repair can promote a pair once; the
 // writer reads the file's pairs first). A stage or pair the writer could not write is handed back (vka_lrq.unwritten), so the caller unmarks it and asks again
 #ifndef VKA_LAYERREQ_H
 #define VKA_LAYERREQ_H
@@ -91,7 +91,7 @@ static inline int vka_pairset_del(vka_pairset *s, uint64_t k) {
     return 0;
 }
 
-// One program's request: its stages the layer is asked for (each with its own malloc'd copies) and its (vertex, pixel) pairs. A request may hold pairs only (a program
+// One program's request: its stages the layer is asked for (each with its own malloc'd copies) and its (vertex or mesh, pixel) pairs. A request may hold pairs only (a program
 // whose stages were all asked for before)
 #define VKA_LREQ_STAGES 6
 typedef struct vka_lreq {
@@ -127,6 +127,8 @@ static inline int vka_lreq_add(vka_lreq *r, uint64_t key, const void *ctl, uint3
     r->bytes += (size_t)nctl + ncode;
     return 1;
 }
+// The stages whose pair the layer is told: a vertex shader is padded for its pixel shader, and so is a mesh shader, whose values per primitive also mark the pixel shader's inputs
+static inline int vka_lreq_pairs(const char *a, const char *b) { return a && b && (!strcmp(a, "vertex") || !strcmp(a, "mesh")) && !strcmp(b, "pixel"); }
 static inline int vka_lreq_pair(vka_lreq *r, uint64_t vs, uint64_t ps) {   // 0 = full, or there already
     if (!vs || !ps || r->np >= VKA_LREQ_STAGES * VKA_LREQ_STAGES) return 0;
     for (unsigned i = 0; i < r->np; i++) if (r->pr[i].vs == vs && r->pr[i].ps == ps) return 0;

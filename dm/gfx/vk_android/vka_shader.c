@@ -1734,7 +1734,7 @@ static int miss_note(const prog_t *p, unsigned i, uint64_t key) {   // 1 = a key
 
 // ---- The run-time layer (android/SHADERS.md "Shaders the library lacks"): a second, small library of the shaders the game asked for and the prepared one lacks, made while
 // the game runs by the app's packer (dm/gfx/tools/shader_layer.py) in $DM_TEMP/shader_layer/. Requests: for a program with a shader the library lacks, each stage's control section
-// (nvn_prog_ctl) and code as req/<key>.ctl and .code (.ctl last: it says the pair is whole), and the program's (vertex, pixel) pairs as req/pairs.tsv. The layer is
+// (nvn_prog_ctl) and code as req/<key>.ctl and .code (.ctl last: it says the pair is whole), and the program's (vertex or mesh, pixel) pairs as req/pairs.tsv. The layer is
 // lib/v-<DMSH_VK_CHAIN>/dmsh_vk.lib, polled once a second (vka_layer_poll, from the present path). A new layer is a new mapping; the one it replaces is unmapped as soon as
 // no lookup holds it (g_ly, vka_layerreq.h), which frees the disk space of the file the packer replaced: a shader made from a layer keeps a copy of its entry (layer_make,
 // vka_shlib_extract) and is found again by key and entry hash, so a rebuilt layer whose entry is unchanged gives the same shader, modules and pipelines. DM_VK_LAYER=0:
@@ -1878,7 +1878,7 @@ static void layer_request(const prog_t *p, const vka_shlib *LY, const uint64_t k
         layer_stage(r, root, LY, p, i, kk[i], ctl, size);
     }
     for (unsigned a = 0; a < 6; a++) for (unsigned b = 0; b < 6; b++)   // (pairs already recorded this run: not again)
-        if (kk[a] && kk[b] && st[a] && st[b] && !strcmp(st[a], "vertex") && !strcmp(st[b], "pixel")) vka_lreq_pair(r, kk[a], kk[b]);
+        if (kk[a] && kk[b] && vka_lreq_pairs(st[a], st[b])) vka_lreq_pair(r, kk[a], kk[b]);
     layer_submit(root, r);
 }
 // What the picture lacks now. A program asks once a run, at its first draw, and the builder takes the newest request first: the passes every frame needs asked first and
