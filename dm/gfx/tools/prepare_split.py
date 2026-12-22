@@ -76,7 +76,7 @@ class FileWorkers:
             for f in finished:
                 first, jobs = futures.pop(f)
                 try: results, decoded, hits, text = pickle.loads(f.result())
-                except concurrent.futures.BrokenExecutor as e:
+                except Exception as e:   # whatever stopped it there: a fault of the files themselves shows again below, in this interpreter
                     why = e
                     results, decoded, hits, text = [None] * len(jobs), 0, 0, ''
                 if text: print(text, end='', flush=True)
@@ -85,7 +85,7 @@ class FileWorkers:
                 if None in results: here.append((first, jobs, results))
                 else: yield first, results
             yield None
-        if why: print(f'split: the file workers stopped ({why}); the rest is scanned by one', flush=True)
+        if why: print(f'split: the file workers stopped ({type(why).__name__}: {str(why)[:200]}); the rest is scanned by one', flush=True)
         for first, jobs, results in here:
             yield first, [r if r is not None else self.scan_here.batch([job])[0] for job, r in zip(jobs, results)]
 
@@ -238,4 +238,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    # Not this copy, whose name split_android.py takes in main(): a worker finds scan_in_worker by its module's name (Mario Kart World's Prepare stopped at the first
+    # loose files on the Thor, 2026-12-22)
+    import prepare_split
+    prepare_split.main()

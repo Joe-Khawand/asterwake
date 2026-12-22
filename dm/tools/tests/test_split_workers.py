@@ -3,8 +3,10 @@ import contextlib
 import io
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -73,6 +75,34 @@ class Workers(unittest.TestCase):
             many, _, said = self.scan(3)
         self.assertEqual(many, one)
         self.assertIn('split: the file workers stopped', said)
+
+    def test_workers_start_as_on_the_phone(self):
+        # There prepare_split.py is __main__ and runs split_android.py, which takes that name: the workers' function must be found by a name that stays
+        tmp = Path(self.files[0][0]).parents[1]
+        (tmp / 'stand_in.py').write_text(
+            'import sys, shader_split as split\n'
+            f'files = {self.files!r}\n'
+            'split._pool_init(None, {}, {})\n'
+            'one = split.scan_batch(files)\n'
+            'with split.PREPARE_SCAN.file_workers(files, None, {}) as ex: many = split.pooled(ex, files, len(files), chunk=16)\n'
+            'print("SAME" if many == one else "DIFFERENT")\n')
+        (tmp / 'phone.py').write_text(
+            'import runpy, sys\n'
+            'real = runpy.run_path\n'
+            f'runpy.run_path = lambda path, **k: real({str(tmp / "stand_in.py")!r}, **k)\n'
+            f'sys.argv = ["prepare_split.py", "3", "", "split_android.py", {str(tmp / "romfs")!r}, "main", {str(tmp)!r}]\n'
+            f'real({prepare_split.__file__!r}, run_name="__main__")\n')
+        ran = subprocess.run([sys.executable, '-B', tmp / 'phone.py'], capture_output=True, text=True)
+        self.assertIn('SAME', ran.stdout, ran.stderr[-600:])
+        self.assertNotIn('the file workers stopped', ran.stdout)
+
+    def test_work_a_worker_refuses_is_done_here(self):
+        one, _, _ = self.scan(1)
+        with patch.object(prepare_split, 'scan_in_worker', threading.Lock()):   # nothing another interpreter can be given
+            many, _, said = self.scan(3)
+        self.assertEqual(many, one)
+        self.assertIn('split: the file workers stopped', said)
+        self.assertLess(max(map(len, said.splitlines())), 400)
 
     def test_a_stop_drops_the_batches_not_begun(self):
         class Stop(Exception): pass
