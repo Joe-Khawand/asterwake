@@ -26,6 +26,7 @@ class ComputeLayout(unittest.TestCase):
 #include "vka_psogate.h"
 #include "../nvn/dmsh_abi_vk.h"
 #define VLOGQ(...)
+#define VLOG(...)
 #define VKA_NSTAGE 6
 typedef struct { uint64_t key; } vka_shader;
 typedef int vka_layout;
