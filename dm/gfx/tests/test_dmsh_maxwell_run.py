@@ -25,6 +25,7 @@
 """Maxwell control flow, memory and atomic rules, run on values: each program is translated as a compute shader and its SPIR-V interpreted."""
 import itertools
 import json
+import math
 from pathlib import Path
 import re
 import struct
@@ -100,6 +101,9 @@ class Lane(spirv.Lane):
             p, old = self.v(a[1]), self.load(self.v(a[1]), a[0])
             self.store(p, ATOMICS[op[8:]](old, self.v(a[4])) & MASK)
             return old
+        if op == 'OpExtInst' and a[2] in ('SClamp', 'UClamp'):
+            v, low, high = (signed(self.v(x), 32) if a[2] == 'SClamp' else self.v(x) for x in a[3:6])
+            return min(max(v, low), high) & MASK
         if op == 'OpExtInst' and a[2] == 'UnpackHalf2x16':
             v = self.v(a[3]); return half(v & 0xffff), half(v >> 16)
         if op == 'OpExtInst' and a[2] == 'PackHalf2x16':
@@ -149,8 +153,8 @@ def c3(words):
 
 # ---- control flow ----
 
-FLOW = dict(BRA=0xe240, CAL=0xe260, PLONGJMP=0xe280, SSY=0xe290, PBK=0xe2a0, PCNT=0xe2b0, EXIT=0xe300, LONGJMP=0xe310, RET=0xe320, BRK=0xe340, CONT=0xe350, SYNC=0xf0f8)
-PUSH = dict(SSY='SYNC', PBK='BRK', PCNT='CONT', PLONGJMP='LONGJMP')
+FLOW = dict(BRA=0xe240, CAL=0xe260, PRET=0xe270, PLONGJMP=0xe280, SSY=0xe290, PBK=0xe2a0, PCNT=0xe2b0, EXIT=0xe300, LONGJMP=0xe310, RET=0xe320, BRK=0xe340, CONT=0xe350, SYNC=0xf0f8)
+PUSH = dict(SSY='SYNC', PBK='BRK', PCNT='CONT', PLONGJMP='LONGJMP', PRET='RET')
 
 
 def assemble(program):
@@ -195,7 +199,7 @@ def simulate(program, predicates, count, limit=1000):
             while True:
                 kind, target = stack.pop()
                 if kind == op: break
-            pc = target if op == 'RET' else labels[target]
+            pc = labels.get(target, target)
     raise AssertionError('does not end')
 
 
@@ -226,6 +230,11 @@ PROGRAMS = {
     'exit': [M(1), ('EXIT', None, 1), M(2)],
     'exit on a code': [M(1), ('DEC', 0), ('EXIT', None, PT, 0, 2), M(2)],
     'call': [M(1), ('CAL', 'f'), M(2), ('CAL', 'f'), ('BRA', 'END'), L('f'), M(3), ('RET', None, 1), M(4), ('RET', None)],
+    'pushed return': [('PRET', 'back'), M(1), ('SSY', 'join'), ('BRA', 'x', 1), M(2), ('SYNC', None), L('x'), M(3), ('RET', None, 2), ('SYNC', None), L('join'), M(4), ('RET', None),
+                      L('back'), M(5)],
+    'one return, two pushed': [('BRA', 'b', 1), ('PRET', 'one'), M(1), ('BRA', 'pop'), L('b'), ('PRET', 'two'), M(2), L('pop'), M(3), ('RET', None, 2), M(6), ('RET', None),
+                               L('one'), M(4), ('BRA', 'END'), L('two'), M(5)],
+    'pushed return in a call': [('CAL', 'f'), M(1), ('BRA', 'END'), L('f'), M(2), ('PRET', 'back'), M(3), ('RET', None), L('back'), M(4), ('RET', None, 1), M(5), ('RET', None)],
     'return on a code': [M(1), ('DEC', 0), ('CAL', 'f'), M(2), ('BRA', 'END'), L('f'), M(3), ('RET', None, PT, 0, 2), M(4), ('RET', None)],
 }
 
@@ -242,6 +251,64 @@ class Flow(unittest.TestCase):
                 with self.subTest(program=name, count=count, predicates=predicates):
                     shared, *_ = execute(mod, c3([count, predicates]))
                     self.assertEqual(shared.get(SINK), simulate(program, predicates, count))
+
+
+    def test_jump_table(self):
+        # BRX R2 through a table in c1: IMNMX.U32 bounds the index, SHL and LDC read the word, which leads from the instruction after BRX. The entries repeat one target
+        at = lambda i: 8 * (i + i // 3 + 1)
+        code = load_c3(1) + [word(0x3820, 2, 4, *i20(3), (39, 3, PT)), word(0x3848, 2, 2, *i20(2)), word(0xef90, 2, 2, (20, 16, 8), (36, 5, 1), (48, 3, 4)), word(0xe250, 0, 2) | 15]
+        jump = len(code) - 1
+        targets = [len(code) + 3 * i for i in range(3)]
+        for i in range(3): code += [word(0x0100, 0, 0, (20, 32, 100 + i), (12, 4, 15)), sts(0, SINK), EXIT]
+        table = [0, 0] + [at(targets[i]) - at(jump) - 8 for i in (2, 0, 1, 0)]
+        ((mod, _),), log = translate([code], c1=struct.pack('<6i', *table).hex())
+        self.assertNotIn('Failed', log)
+        for index, want in enumerate((102, 100, 101, 100, 100)):
+            with self.subTest(index=index): self.assertEqual(execute(mod, c3([index]) | {('c1', i): v & MASK for i, v in enumerate(table)})[0][SINK], want)
+
+
+def rounded(value, bits, greatest, mode):
+    """An integer → the float of that many fraction bits, exactly rounded: mode 0 to nearest even, 1 down, 2 up, 3 towards 0"""
+    x = abs(value)
+    shift = max(x.bit_length() - bits - 1, 0)
+    x, rest = x >> shift, x & (1 << shift) - 1
+    up = (rest * 2 > 1 << shift or rest * 2 == 1 << shift and x & 1) if mode == 0 else rest and mode == (1 if value < 0 else 2)
+    x = (x + bool(up)) << shift
+    if x > greatest: x = math.inf if mode == 0 or mode == (1 if value < 0 else 2) else greatest
+    return math.copysign(x, value) if value else 0.0
+
+
+class IntegerToFloat(unittest.TestCase):
+    def test_every_rounding(self):
+        # I2F.F16 from 16 and 32 bits in each direction, and I2F.F32 / .F64 from a pair of registers or constant words
+        i2f = lambda d, b, dst, size, sign, mode, constant: word(0x4cb8 if constant else 0x5cb8, d, 0, (8, 2, dst), (10, 2, size), (13, 1, sign), (39, 2, mode), *(((20, 14, b - 4), (34, 5, 3)) if constant else ((20, 8, b),)))
+        cases = [(1, size, sign, mode, constant) for size in (1, 2) for sign in (0, 1) for mode in (1, 2, 3) for constant in (0, 1)]
+        cases += [(dst, 3, sign, 0, constant) for dst in (2, 3) for sign in (0, 1) for constant in (0, 1)] + [(2, 3, 0, 2, constant) for constant in (0, 1)]
+        modules, log = translate([load_c3(2) + [i2f(0, 4, *case), sts(0, SINK), sts(1, SINK + 1), EXIT] for case in cases])
+        self.assertNotIn('nvalid', log)
+        edges = [(1 << e) + d for e in (0, 10, 11, 12, 15, 16, 24, 25, 31, 32, 53, 54, 63) for d in (-3, -1, 0, 1, 2, 3)] + [65503, 65504, 65505, 65519, 65520, 0, 5 << 29, (1 << 54) + (1 << 30) + 1, (3 << 60) + 1]
+        for (dst, size, sign, mode, constant), (mod, _) in zip(cases, modules):
+            for v in edges + [-v for v in edges]:
+                v &= (1 << 64) - 1
+                value = v & (1 << (8 << size)) - 1
+                if sign: value = signed(value, 8 << size)
+                with self.subTest(to=dst, size=size, sign=sign, mode=mode, constant=constant, value=value):
+                    shared = execute(mod, c3([v & MASK, v >> 32]))[0]
+                    fraction, greatest, layout = {1: (10, 65504.0, '<e'), 2: (23, (2 - 2.0 ** -23) * 2.0 ** 127, '<f'), 3: (52, sys.float_info.max, '<d')}[dst]
+                    want = struct.pack(layout, rounded(value, fraction, greatest, mode))
+                    got = struct.pack('<2I', shared[SINK], shared[SINK + 1])
+                    self.assertEqual(got[:len(want)].hex(), want.hex())
+
+
+class Vertices(unittest.TestCase):
+    def test_out(self):
+        # OUT with its stream in a register, an immediate and a constant: 39 emits the vertex, 40 then ends the primitive. The output handle in Ra goes on to Rd, whose value nothing else needs
+        header = struct.pack('<5I', 1 | 3 << 5 | 4 << 10, 0, 4 << 24, 6 << 24, 4) + bytes(60)
+        kinds = (1, 2, 3)
+        programs = [header + fixture.maxwell_pack([word(op, 0, RZ, (20, 8, RZ if op == 0xfbe0 else 0), (39, 2, kind)) for kind in kinds] + [EXIT]) for op in (0xfbe0, 0xf6e0, 0xebe0)]
+        ampere = header + bytes(0x80 - len(header)) + b''.join([fixture.ampere_inst(0x324, 0, RZ, [(32, 8, RZ), (78, 2, kind)]) for kind in kinds] + [fixture.ampere_inst(0x94d, 0, 0, [(87, 3, PT)])])
+        for _, asm in translate(programs, 'gs')[0] + translate([ampere], 'gs', arch='sm86')[0]:
+            self.assertEqual(re.findall('OpEmitVertex|OpEndPrimitive', asm), ['OpEmitVertex', 'OpEndPrimitive', 'OpEmitVertex', 'OpEndPrimitive'])
 
 
 # ---- memory and atomics ----
@@ -333,6 +400,27 @@ class Memory(unittest.TestCase):
                 memory[offset % 4:offset % 4 + min(n, 4)] = data[:4]
                 self.assertEqual(shared[SINK + 4], int.from_bytes(memory, 'little'))
 
+    def test_global(self):
+        """LDG and STG, and LD and ST, which take the same address"""
+        def access(op, size, r, offset):
+            if op in (0xeed0, 0xeed8): return word(op, r, 2, (20, 24, offset & 0xffffff), (45, 1, 1), (48, 3, size))
+            return word(op, r, 2, (20, 32, offset & MASK), (52, 1, 1), (53, 3, size), (58, 3, PT))
+
+        cases = [(size, n, sign, offset, ADDRESS + load_c3() + [access(store, size, 4, offset), access(load, size, 20, offset)] + [sts(20 + i, SINK + i) for i in range(max(1, n // 4))] + [EXIT])
+                 for load, store in ((0xeed0, 0xeed8), (0x8000, 0xa000)) for size, (n, sign) in self.SIZES.items() for offset in ((16, 16 + n) if n < 16 else (16, 32))]
+        modules, log = translate([c[-1] for c in cases])
+        self.assertNotIn('not implemented', log)
+        words = (0x8182f384, 0x01020304, 0xfffefdfc, 0x7f008000)
+        for (size, n, sign, offset, _), (mod, _) in zip(cases, modules):
+            with self.subTest(size=size, offset=offset):
+                shared, storage, _ = execute(mod, c3(words) | {('c0', 0x44): STORAGE}, {4 + i: 0xa5b6c7d8 for i in range(16)})   # as in Atomics, the address is 16 bytes in
+                data = struct.pack('<4I', *words)[:n]
+                want = [int.from_bytes(data, 'little', signed=sign) & MASK] if n < 4 else struct.unpack(f'<{n // 4}I', data)
+                self.assertEqual([shared[SINK + i] for i in range(len(want))], list(want))
+                memory = bytearray(struct.pack('<I', 0xa5b6c7d8) * 16)
+                memory[offset:offset + n] = data
+                self.assertEqual(struct.pack('<16I', *(storage[4 + i] for i in range(16))), memory)
+
 
 # ---- surfaces ----
 
@@ -369,6 +457,7 @@ class ImageLane(Lane):
 class Surfaces(unittest.TestCase):
     """R4.. = the coordinates, R8.. = the data, R12 = the handle; results from R0"""
     COORD, DATA, HANDLE = 4, 8, 12
+    PREDICATED = word(0xeb80, 0, 0, (51, 3, PT))   # the form of SUATOM.B with a predicate result, here none
     SIZES = {4: 1, 5: 2, 6: 4}   # .D sizes with whole words: 32, 64 and 128 bits
 
     def load_raw(self, dim, size, bound): return word(0xeb18 if bound else 0xeb10, 0, 4, (20, 3, size), (33, 3, dim), *self.handle(bound))
@@ -425,6 +514,7 @@ class Surfaces(unittest.TestCase):
                 for old, b in INTEGERS if kind == '2d' else INTEGERS[5:7]:
                     cases.append(((kind, bound, OPS[op], size, hex(old), hex(b)), self.atomic(dim, op, size, bound), ('R32Uint', 'R32Sint')[size], at + [b, 0, 0, 0], {where: [old]}, [old],
                                   {where: [result(OPS[op], size, old, b)]}))
+                    if not bound and self.PREDICATED: cases.append(((kind, 'predicated', OPS[op], size, hex(old), hex(b)), self.PREDICATED | self.atomic(dim, op, size, bound) & (1 << 49) - 1, *cases[-1][2:]))
             cases += [((kind, bound, 'swap', old), self.swap(dim, bound), 'R32Uint', at + [5, 9, 0, 0], {where: [old]}, [old], {where: [new]}) for old, new in ((5, 9), (7, 7))]
             cases += [((kind, bound, 'reduce', OPS[op]), self.reduce(dim, op, bound), 'R32Uint', at + [0xf0000003, 0, 0, 0], {where: [0x3005]}, None, {where: [result(OPS[op], U32, 0x3005, 0xf0000003)]})
                       for op in (0, 1, 2, 5, 6, 7)]
@@ -450,6 +540,11 @@ class Registers(unittest.TestCase):
                 env = Env(mod, {})
                 for _ in Placed(env, 0).run(): pass
                 self.assertEqual(next(iter(env.shared.values())), registers[sr])
+
+    def test_addresses(self):
+        # AL2P: Ra plus the attribute's address. ISBERD: the vertex's own index
+        modules, _ = translate([load_c3(1) + [code, sts(0, SINK), EXIT] for code in (word(0xefa0, 0, 4, (20, 11, 0x84), (44, 3, PT)), word(0xefd0, 0, 4))])
+        self.assertEqual([execute(mod, c3([20]))[0][SINK] for mod, _ in modules], [20 + 0x84, 20])
 
     def test_fchk(self):
         # A quotient a refinement can lose must be reported; one in the middle of the range must not
@@ -493,7 +588,7 @@ class HalfMultiply(unittest.TestCase):
 TEXEL = tuple(spirv.f2b(v) for v in (10.0, 20.0, 30.0, 40.0))
 HANDLE, HANDLE_WORD = 0x48414e44, 8   # in place of a register's value: texture 0's handle, read from c2[0x20]
 OFFSETS = (0x3e2, 0x3c05, 0x04030201, 0x3c3d3e3f, 0xe20000, 0xe20003)
-IMAGE_OPERANDS = ('Bias', 'Lod', 'Grad', 'ConstOffset', 'Offset', 'ConstOffsets', 'Sample')
+IMAGE_OPERANDS = ('Bias', 'Lod', 'Grad', 'ConstOffset', 'Offset', 'ConstOffsets', 'Sample', 'MinLod')
 
 
 def flat(v):
@@ -513,17 +608,22 @@ def texture_call(lane, op, a):
     return op[7:], coord, extra, operands
 
 
+RESIDENT = 0x5a   # a residency code: only OpImageSparseTexelsResident may read it
+
+
 class PixelRunner(unittest.TestCase):
     ATTRIBUTE, DX, DY = 1.5, 2.0, -3.0   # the generic attribute at the pixel's centre, and how it changes a pixel to the right and down
 
     def program(self, code):
         header = bytearray(0x50)
         struct.pack_into('<I', header, 0, 2 | (3 << 5) | (5 << 10))
-        header[0x18] = 0b11111111   # generic attribute 0: linear on the screen
+        header[0x18] = header[0x19] = 0b11111111   # generic attributes 0 and 1: linear on the screen
         struct.pack_into('<I', header, 18 * 4, 0xf)
         return bytes(header) + fixture.maxwell_pack(code + [EXIT])
 
-    def run_pixels(self, codes, constants, helper=False, lane=0, calls=None, **job):
+    COVERAGE = 0b1011   # the samples of the pixel the primitive covers
+
+    def run_pixels(self, codes, constants, helper=False, lane=0, calls=None, resident=True, **job):
         """The first output's four words of each program: R0..R3 at the end"""
         modules, log = translate([self.program(code) for code in codes], 'ps', fout={'0': 'uint'}, **job)
         test = self
@@ -531,14 +631,16 @@ class PixelRunner(unittest.TestCase):
         class Fragment(Lane):
             def load(self, p, tid):
                 if p.mem != 'in': return super().load(p, tid)
-                v = {'HelperInvocation': helper, 'SubgroupLocalInvocationId': lane, 'FragCoord': (0, 0, 0, spirv.f2b(1.0))}.get(self.mod.builtin.get(p.key))
+                v = {'HelperInvocation': helper, 'SubgroupLocalInvocationId': lane, 'FragCoord': (0, 0, 0, spirv.f2b(1.0)), 'SampleMask': (test.COVERAGE,)}.get(self.mod.builtin.get(p.key))
                 return spirv.getpath((spirv.f2b(test.ATTRIBUTE),) * 4 if v is None else v, p.path)
 
             def exec(self, op, a):
                 if op == 'OpImage': return self.v(a[1])
+                if op == 'OpImageSparseTexelsResident': return self.v(a[1]) == RESIDENT
                 if op.startswith('OpImage'):
                     calls.append(texture_call(self, op, a))
                     size = 4 if 'QuerySize' not in op else self.mod.types[a[0]][1][1:] and int(self.mod.types[a[0]][1][1])
+                    if 'Sparse' in op: return RESIDENT if resident else 0, TEXEL[0] if 'Dref' in op and 'Gather' not in op else TEXEL
                     if 'Dref' in op and 'Gather' not in op: return TEXEL[0]
                     if op in ('OpImageQuerySamples', 'OpImageQueryLevels'): return 8 if 'Samples' in op else 5
                     return TEXEL[:size]
@@ -570,6 +672,16 @@ class Pixel(PixelRunner):
                 x, y = signed(at >> 8, 4) / 16, signed(at >> 24, 4) / 16
                 (got,), _ = self.run_pixels([code], c3([at]))
                 self.assertEqual([spirv.b2f(v) for v in got[:3]], [self.ATTRIBUTE + self.DX * x + self.DY * y, self.ATTRIBUTE, self.ATTRIBUTE])
+
+    def test_centroid(self):
+        """An attribute read only at the centroid is interpolated there; one read at the pixel's centre too stays there"""
+        read = lambda location, centroid: word(0xe000, location + 2 * centroid, RZ, (28, 10, 0x80 + 16 * location), (20, 8, RZ), (39, 8, RZ), (52, 2, centroid))
+        self.check_centroid([[read(0, 1), read(1, 0)], [read(0, 1), read(1, 0), read(1, 1)], [read(0, 0), read(1, 1)]])
+
+    def check_centroid(self, codes, **job):
+        modules, _ = translate([self.program(code) for code in codes], 'ps', fout={'0': 'uint'}, **job)
+        for (_, asm), location in zip(modules, (0, 0, 1)):
+            self.assertEqual([re.search(rf'OpDecorate {v} Location (\d)', asm)[1] for v in re.findall(r'OpDecorate (%\d+) Centroid', asm)], [str(location)])
 
     def test_covered(self):
         for helper in (False, True):
@@ -606,6 +718,19 @@ class Pixel(PixelRunner):
                     want = {1: {'Lod': [0]}, 2: {'Bias': [f(2.0)]}, 3: {'Lod': [f(2.0)]}}.get(lod, {})
                     if offset: want['Offset'] = [v & MASK for v in (2, -2, 3)[:n]] + [0] * (n == 1)
                     self.assertEqual(operands, want)
+
+    def test_tex_least_level(self):
+        # .LC (58, in a register handle's form 40): the array index's register has the least level in its high half, 8.8 fixed point, and is there without an array too
+        f = spirv.f2b
+        for kind, (dim, n, array) in self.DIMS.items():
+            for lod in (0, 2):
+                words = ([0x01800000 | 3 * array, f(0.25), f(0.5), f(0.75)][:n + 1] + [0] * 4)[:4] + [f(2.0), 0, 0, 0]
+                code = word(0xc038, 0, 4, (20, 8, 8), (28, 3, dim), (31, 4, 15), (36, 13, 8), (55, 2, lod), (58, 1, 1))
+                with self.subTest(kind=kind, lod=lod):
+                    got, calls = self.sample(code, words, kind)
+                    (op, coord, _, operands), = calls
+                    self.assertEqual((got, [spirv.b2f(x) for x in coord]), (self.results(15), [0.25, 0.5, 0.75][:n] + [0.0] * (n == 1) + [3.0] * array))
+                    self.assertEqual(operands, {**({'Bias': [f(2.0)]} if lod else {}), 'MinLod': [f(1.5)]})
 
     def test_tld(self):
         for kind, ms in (('1d', 0), ('2d', 0), ('2darray', 0), ('3d', 0), ('2dms', 1), ('2dmsarray', 1)):
@@ -680,6 +805,7 @@ class Pixel(PixelRunner):
         cases = [('tex', word(0xdeb8, 0, 4, *fields(15, (37, 3, 3))), xy + [HANDLE, f(2.0)], ([f(0.25), f(0.5)], None, {'Lod': [f(2.0)]})),
                  ('tex offset', word(0xdeb8, 0, 4, *fields(15, (36, 1, 1))), xy + [HANDLE, 0x3e2], ([f(0.25), f(0.5)], None, {'Offset': [2, MASK - 1]})),
                  ('tex compare', word(0xdeb8, 0, 4, *fields(1, (50, 1, 1))), xy + [HANDLE, f(0.125)], ([f(0.25), f(0.5)], f(0.125), {})),
+                 ('tex least level', word(0xdeb8, 0, 4, *fields(15, (40, 1, 1))), [0x01800000] + xy[:2] + [0, HANDLE], ([f(0.25), f(0.5)], None, {'MinLod': [f(1.5)]})),
                  ('tld', word(0xdd38, 0, 4, *fields(15, (55, 1, 1))), [11, 12, 0, 0, HANDLE, 2], ([11, 12], None, {'Lod': [2]})),
                  ('tld4', word(0xdef8, 0, 4, *fields(15, (38, 2, 2))), xy + [HANDLE], ([f(0.25), f(0.5)], 2, {})),
                  ('txd', word(0xde78, 0, 4, (20, 8, 8), (28, 3, 2), (31, 4, 15)), [HANDLE, f(0.25), f(0.5), 0] + [f(v) for v in (1.0, 2.0, 3.0, 4.0)],

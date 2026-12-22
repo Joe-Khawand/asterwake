@@ -745,6 +745,11 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
                         context.Decorate(spvVar, Decoration.NoPerspective);
                         break;
                 }
+
+                if (ioVariable == IoVariable.UserDefined && iq != PixelImap.Constant && !context.Definitions.IaIndexing && context.Definitions.IsCentroidInput(ioDefinition.Location))
+                {
+                    context.Decorate(spvVar, Decoration.Centroid);
+                }
             }
             else if (context.Definitions.TryGetTransformFeedbackOutput(
                 ioVariable,

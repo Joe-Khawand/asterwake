@@ -143,13 +143,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.TranslatorContext.GpuAccessor.Log("Shader instruction Jmx is not implemented.");
         }
 
-        public static void Ld(EmitterContext context)
-        {
-            context.GetOp<InstLd>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction Ld is not implemented.");
-        }
-
         public static void Lepc(EmitterContext context)
         {
             context.GetOp<InstLepc>();
@@ -162,13 +155,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.GetOp<InstPexit>();
 
             context.TranslatorContext.GpuAccessor.Log("Shader instruction Pexit is not implemented.");
-        }
-
-        public static void Pret(EmitterContext context)
-        {
-            context.GetOp<InstPret>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction Pret is not implemented.");
         }
 
         public static void PrmtR(EmitterContext context)
@@ -331,13 +317,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.GetOp<InstSetlmembase>();
 
             context.TranslatorContext.GpuAccessor.Log("Shader instruction Setlmembase is not implemented.");
-        }
-
-        public static void St(EmitterContext context)
-        {
-            context.GetOp<InstSt>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction St is not implemented.");
         }
 
         public static void Stp(EmitterContext context)

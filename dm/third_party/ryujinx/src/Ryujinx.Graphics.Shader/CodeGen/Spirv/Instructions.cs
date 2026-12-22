@@ -1574,12 +1574,20 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
                 lodBias = Src(AggregateType.FP32);
             }
 
+            SpvInstruction lodClamp = (texOp.Flags & TextureFlags.LodClamp) != 0 ? Src(AggregateType.FP32) : null;
+
             if (!isGather && !intCoords && !isMultisample && !hasLodLevel && !hasDerivatives && context.Definitions.Stage != ShaderStage.Fragment)
             {
                 // Implicit LOD is only valid on fragment.
                 // Use the LOD bias as explicit LOD if available.
 
                 lod = lodBias ?? context.Constant(context.TypeFP32(), 0f);
+
+                if (lodClamp != null)
+                {
+                    lod = context.GlslFMax(context.TypeFP32(), lod, lodClamp);
+                    lodClamp = null;
+                }
 
                 lodBias = null;
                 hasLodBias = false;
@@ -1635,6 +1643,13 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
                 operandsList.Add(sample);
             }
 
+            if (lodClamp != null)
+            {
+                context.AddCapability(Capability.MinLod);
+                operandsMask |= ImageOperandsMask.MinLod;
+                operandsList.Add(lodClamp);
+            }
+
             bool colorIsVector = isGather || !isShadow;
 
             SpvInstruction resultType = colorIsVector ? context.TypeVector(context.TypeFP32(), 4) : context.TypeFP32();
@@ -1647,6 +1662,28 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
             SpvInstruction[] operands = operandsList.ToArray();
 
             SpvInstruction result;
+
+            if ((texOp.Flags & TextureFlags.Residency) != 0)
+            {
+                context.AddCapability(Capability.SparseResidency);
+                SpvInstruction sparseType = context.TypeStruct(false, context.TypeS32(), resultType);
+
+                result = (intCoords, isGather, isShadow, hasLodLevel || hasDerivatives) switch
+                {
+                    (true, _, _, _) => context.ImageSparseFetch(sparseType, image, pCoords, operandsMask, operands),
+                    (_, true, true, _) => context.ImageSparseDrefGather(sparseType, image, pCoords, dRef, operandsMask, operands),
+                    (_, true, false, _) => context.ImageSparseGather(sparseType, image, pCoords, compIdx, operandsMask, operands),
+                    (_, _, true, true) => context.ImageSparseSampleDrefExplicitLod(sparseType, image, pCoords, dRef, operandsMask, operands),
+                    (_, _, true, false) => context.ImageSparseSampleDrefImplicitLod(sparseType, image, pCoords, dRef, operandsMask, operands),
+                    (_, _, false, true) => context.ImageSparseSampleExplicitLod(sparseType, image, pCoords, operandsMask, operands),
+                    _ => context.ImageSparseSampleImplicitLod(sparseType, image, pCoords, operandsMask, operands),
+                };
+
+                SpvInstruction resident = context.ImageSparseTexelsResident(context.TypeBool(), context.CompositeExtract(context.TypeS32(), result, 0));
+
+                return new OperationResult(AggregateType.FP32,
+                    context.Select(context.TypeFP32(), resident, context.Constant(context.TypeFP32(), 0f), context.Constant(context.TypeFP32(), 1f)));
+            }
 
             if (intCoords)
             {

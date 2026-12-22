@@ -159,6 +159,38 @@ namespace Ryujinx.Graphics.Shader.Instructions
             EmitLdg(context, op.LsSize, op.SrcA, op.Dest, Imm24ToSInt(op.Imm24), op.E);
         }
 
+        // LD and ST, on a generic address: global memory outside the windows onto local and shared memory that the driver sets below 4 GiB. A 32-bit address may lie in one: refused
+        public static void Ld(EmitterContext context)
+        {
+            InstLd op = context.GetOp<InstLd>();
+
+            if (IsGlobalAccess(context, op.E, op.SrcPred))
+            {
+                EmitLdg(context, op.LsSize, op.SrcA, op.Dest, op.Imm32, op.E);
+            }
+        }
+
+        public static void St(EmitterContext context)
+        {
+            InstSt op = context.GetOp<InstSt>();
+
+            if (IsGlobalAccess(context, op.E, op.SrcPred))
+            {
+                EmitStg(context, (LsSize2)op.LsSize, op.SrcA, op.Dest, op.Imm32, op.E);
+            }
+        }
+
+        private static bool IsGlobalAccess(EmitterContext context, bool extended, int pred)
+        {
+            if (extended && pred == RegisterConsts.PredicateTrueIndex)
+            {
+                return true;
+            }
+
+            context.TranslatorContext.GpuAccessor.Log("LD / ST of a 32-bit generic address or with a predicate operand is not implemented.");
+            return false;
+        }
+
         public static void Ldl(EmitterContext context)
         {
             InstLdl op = context.GetOp<InstLdl>();

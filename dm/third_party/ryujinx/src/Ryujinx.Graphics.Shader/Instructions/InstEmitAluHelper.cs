@@ -136,8 +136,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     zero = context.FP32ConvertToFP64(zero);
                 }
 
-                context.Copy(GetZF(), context.FPCompareEqual(dest, zero, fpType));
-                context.Copy(GetNF(), context.FPCompareLess(dest, zero, fpType));
+                // A result that is not a number sets both flags: what the condition codes NAN and the unordered comparisons read
+                Operand nan = context.IsNan(dest, fpType);
+                context.Copy(GetZF(), context.BitwiseOr(context.FPCompareEqual(dest, zero, fpType), nan));
+                context.Copy(GetNF(), context.BitwiseOr(context.FPCompareLess(dest, zero, fpType), nan));
             }
         }
 

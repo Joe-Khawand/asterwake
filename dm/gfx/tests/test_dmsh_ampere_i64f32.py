@@ -5,6 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_dmsh_ampere_convert import converts
 import test_dmsh_ampere_i64f64 as pair
 
 fixture = pair.fixture
@@ -125,4 +126,4 @@ class LongToSingle(unittest.TestCase):
         for form in (0, 2, 3, 4, 7):
             word = encode() & ~(7 << 9) | form << 9
             bad.append(((word,), f'Ampere {word & 4095:03x} at 0x0: I2F from 64 bits'))
-        video.Video.batch(self, bad, pixel, arch='sm86')
+        video.Video.batch(self, [case for case in bad if not converts(case[0][0])], pixel, arch='sm86')

@@ -171,10 +171,43 @@ class Float(Checks):
 
         self.check(cases, reference, [w[:3] + (p,) for w, p in zip(SINGLES, itertools.cycle((0, 1, 2, 3)))], floats=True)
 
+    def test_minimum_modes(self):
+        """.NAN: a NaN in either source gives the canonical one. .XORSIGN: the sign is the exclusive or of the sources' own, before their modifiers"""
+        def mode(a, b, least, nan, xorsign, absolute, canonical):
+            x, y = source(a, 0, absolute), b
+            bad = [spirv.isnan_b(v) for v in (x, y)]
+            if all(bad) or (nan and any(bad)): return canonical
+            r = (spirv.nmin if least else spirv.nmax)(x, y)
+            return r & 0x7fffffff | (a ^ b) & 0x80000000 if xorsign else r
+
+        def reference(w, op, *m):
+            if op == 'fmnmx': return mode(w[0], w[1], *m, 0x7fffffff)
+            lanes = [to_half(mode(half(w[0] >> s & 0xffff), half(w[1] >> s & 0xffff), *m, 0x7fffffff)) for s in (0, 16)]
+            return lanes[0] | lanes[1] << 16
+
+        modes = list(itertools.product((0, 1), repeat=4))
+        fields = lambda least, nan, xorsign, absolute: ((87, 3, PT), (90, 1, 1 - least), (81, 1, nan), (82, 1, xorsign), (73, 1, absolute))
+        words = [w for w in SINGLES if w[0] | w[1] << 1 and (w[0] | w[1]) & 0x7fffffff] + [(0xffc00001, 0x7fc00002, 0, 0), (F(-9.0), F(2.0), 0, 0), (F(1.0), 0xffc00000, 0, 0)]
+        self.check([([alu(0x09, 0, 4, 5, RZ, *fields(*m))], ('fmnmx', *m)) for m in modes], reference, words, floats=True)
+        halves = [(0xc2003800, 0x4000c400, 0, 0), (0x3c00bc00, 0xc200c200, 0, 0), (0x7e00c000, 0x4200fe00, 0, 0)]
+        self.check([([alu(0x40, 0, 4, 5, RZ, *fields(*m))], ('hmnmx', *m)) for m in modes], reference, halves)
+
     def test_mufu(self):
         functions = {0: lambda x: math.cos(2 * math.pi * x), 1: lambda x: math.sin(2 * math.pi * x), 2: lambda x: 2.0 ** x, 3: math.log2, 4: lambda x: 1 / x, 5: lambda x: x ** -0.5, 8: math.sqrt}
         self.check([([alu(0x108, 0, RZ, 4, RZ, (74, 6, op), (63, 1, neg), (62, 1, 1))], (op, neg)) for op in functions for neg in (0, 1) if op in (0, 1, 2, 4) or not neg],
                    lambda w, op, neg: F(functions[op](spirv.b2f(w[0] & 0x7fffffff) * (-1 if neg else 1))), [(F(v), 0, 0, 0) for v in (0.125, 1.0, 3.5, -7.25)], close=True)
+
+    def test_guard_band_cull(self):
+        # The end of a vertex shader's position: with no predicate result it does nothing, and as an EXIT's guard it never drops the vertex (P0 was true)
+        header = struct.pack('<I', 1 | 3 << 5 | 1 << 10) + bytes(0x7c)
+        cull = lambda immediate, predicate: inst(0x80d, 0, RZ, [(32, 32, immediate), (76, 3, 6), (81, 3, predicate), (84, 3, PT), (87, 3, PT)])
+        attribute = lambda register, word: inst(0x322, 0, RZ, [(32, 8, register), (40, 10, 0x80 + 4 * word), (64, 8, RZ)])
+        code = to_predicates(4) + [cull(0xc4321111, PT), predicate(0, 0), attribute(0, 0), cull(0x80000000, 0), (int.from_bytes(EXIT, 'little') & ~(7 << 12)).to_bytes(16, 'little'), predicate(0, 1), attribute(1, 1), EXIT]
+        ((mod, _),), _ = run.translate([header + b''.join(load(1) + code)], 'vs', arch='sm86')
+        env = run.Env(mod, run.c3([1]))
+        for _ in run.Lane(env, 0).run(): pass
+        got = {path[-1]: v for _, path, v in env.out if path and len(path) == 1}
+        self.assertEqual((got.get(0), got.get(1)), (1, 0), env.out)
 
     def test_integer_to_float(self):
         self.check([([alu(0x45 if u else 0x106, 0, RZ, 4, RZ, (74, 1, s), (75, 2, 2), (84, 2, 2), form=1)], (s,)) for s in (0, 1) for u in (0, 1)],
@@ -265,6 +298,11 @@ class Integer(Checks):
         self.check([([alu(0x25, 0, 4, 5, 6, (73, 1, s), (81, 3, PT), (87, 3, PT), (90, 1, 1))], (s, 0)) for s in (0, 1)], wide, INTS)
         # IMAD.HI: the high word of a * b + c, c a 64-bit pair as WIDE's
         self.check([([alu(0x27, 0, 4, 5, 6, (73, 1, s), (81, 3, PT), (87, 3, PT), (90, 1, 1))], (s, 0)) for s in (0, 1)], lambda w, s, neg: wide(w, s, neg)[1], INTS)
+        # A negated addend: the 64-bit negation, or with .X (74) the pair's bitwise not plus the carry in
+        less = lambda w, s, x: wide([w[0], w[1], *carry_free(-(w[2] | w[3] << 32) - (x and not w[2] & 1) & (1 << 64) - 1)], s, 0)
+        for op, pick in ((0x25, lambda v: v), (0x27, lambda v: v[1])):
+            self.check([(to_predicates(6) * x + [alu(op, 0, 4, 5, 6, (73, 1, s), (75, 1, 1), (74, 1, x), (81, 3, PT), (87, 3, 0 if x else PT), (90, 1, 1 - x))], (s, x)) for s in (0, 1) for x in (0, 1)],
+                       lambda w, s, x: pick(less(w, s, x)), INTS + [(3, 5, 0, 7), (0, 0, 0, 0), (1, 1, 1, 0)])
 
     def test_lop3(self):
         def reference(w, form, table):

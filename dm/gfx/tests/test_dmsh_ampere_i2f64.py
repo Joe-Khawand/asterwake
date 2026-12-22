@@ -5,6 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_dmsh_ampere_convert import converts
 import test_dmsh_ampere_widen as wide
 
 fixture = wide.fixture
@@ -134,4 +135,4 @@ class IntegerToDouble(unittest.TestCase):
         for form in (0, 2, 3, 7):
             word = encode() & ~(7 << 9) | form << 9
             bad.append(((word,), f'Ampere {word & 4095:03x} at 0x0: I2F.F64 operand'))
-        wide.video.Video.batch(self, bad, pixel, arch='sm86')
+        wide.video.Video.batch(self, [case for case in bad if not converts(case[0][0])], pixel, arch='sm86')

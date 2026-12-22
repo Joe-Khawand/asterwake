@@ -5,6 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_dmsh_ampere_convert import converts
 import test_dmsh_ampere_i2f64 as i32
 
 fixture = i32.fixture
@@ -94,4 +95,4 @@ class HalfwordToDouble(unittest.TestCase):
                 other = (i32.encode(8, b) ^ 3 << 84) | upper << 60
                 pc = 16 if b == 8 else 0
                 bad.append(((other,), f'Ampere {other & 4095:03x} at 0x{pc:x}: I2F from 64 bits'))
-        video.Video.batch(self, bad, i32.pixel, arch='sm86')
+        video.Video.batch(self, [case for case in bad if not converts(case[0][0])], i32.pixel, arch='sm86')

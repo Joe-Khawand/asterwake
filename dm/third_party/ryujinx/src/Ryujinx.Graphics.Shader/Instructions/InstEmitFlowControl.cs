@@ -224,11 +224,27 @@ namespace Ryujinx.Graphics.Shader.Instructions
             EmitPbkPcntSsy(context);
         }
 
+        // PRET pushes the address the next RET goes to, as SSY's for SYNC
+        public static void Pret(EmitterContext context)
+        {
+            if (context.GetOp<InstPret>().Ca)
+            {
+                throw new NotSupportedException("Maxwell PRET of an address in a constant buffer.");
+            }
+
+            EmitPbkPcntSsy(context);
+        }
+
         public static void Ret(EmitterContext context)
         {
             InstRet op = context.GetOp<InstRet>();
 
-            if (context.IsNonMain)
+            // ponytail: a RET reached both with and without a PRET always takes the pushed address; a selector for the caller's, if a shader ever does so
+            if (context.CurrBlock.SyncTargets.Count != 0)
+            {
+                EmitBrkContSync(context);
+            }
+            else if (context.IsNonMain)
             {
                 EmitIfCondition(context, op.Ccc, () => context.Return());
             }

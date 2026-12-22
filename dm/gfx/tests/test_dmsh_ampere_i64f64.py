@@ -5,6 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_dmsh_ampere_convert import converts
 import test_dmsh_ampere_i2f64 as i32
 
 fixture = i32.fixture
@@ -116,4 +117,4 @@ class LongToDouble(unittest.TestCase):
             word = encode() & ~(7 << 9) | form << 9
             pc = 16 if form == 6 else 0
             bad.append(((word,), f'Ampere {word & 4095:03x} at 0x{pc:x}: I2F.F64 from integer pair'))
-        video.Video.batch(self, bad, pixel, arch='sm86')
+        video.Video.batch(self, [case for case in bad if not converts(case[0][0])], pixel, arch='sm86')

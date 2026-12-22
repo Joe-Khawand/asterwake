@@ -6,6 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_dmsh_ampere_convert import converts
 import test_dmsh_ampere_narrow as narrow
 
 wide = narrow.wide
@@ -169,4 +170,4 @@ class DoubleToInteger(unittest.TestCase):
         for form in (0, 2, 3, 4, 5, 6, 7):
             word = encode(0, 8, True, True) & ~(7 << 9) | form << 9
             bad.append(((word,), f'Ampere {word & 0xfff:03x} at 0x0: F2I from F64 operand'))
-        video.Video.batch(self, bad, pixel, arch='sm86')
+        video.Video.batch(self, [case for case in bad if not converts(case[0][0])], pixel, arch='sm86')

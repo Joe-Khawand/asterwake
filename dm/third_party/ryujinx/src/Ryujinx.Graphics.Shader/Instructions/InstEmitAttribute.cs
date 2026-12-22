@@ -158,12 +158,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
             InstIpa op = context.GetOp<InstIpa>();
 
             EmitIpa(context, op.Idx ? GetSrcReg(context, op.SrcA) : null, op.Imm10, op.IpaOp, op.SrcB, op.Sat, op.Dest,
-                op.Msi == 2 ? GetSrcReg(context, op.SrcC) : null);
+                op.Msi == 2 ? GetSrcReg(context, op.SrcC) : null, op.Msi == 1);
         }
 
         // idxAddress: the whole attribute address of IPA.IDX (null otherwise)
         // nxnative: at (null: none) is the word of an IPA at an offset from the pixel centre (sample location 2: AIpa, and Maxwell's third register)
-        internal static void EmitIpa(EmitterContext context, Operand idxAddress, int imm10, IpaOp ipaOp, int srcB, bool sat, int dest, Operand at = null)
+        internal static void EmitIpa(EmitterContext context, Operand idxAddress, int imm10, IpaOp ipaOp, int srcB, bool sat, int dest, Operand at = null, bool centroid = false)
         {
             Operand res;
 
@@ -185,6 +185,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 if (imm10 is >= AttributeConsts.UserAttributeBase and < AttributeConsts.UserAttributeEnd)
                 {
                     int index = (imm10 - AttributeConsts.UserAttributeBase) >> 4;
+
+                    // The multiplication by 1 / w below is undone by the shader's own by w, so both may stay the centre's
+                    context.TranslatorContext.Definitions.AddInterpolatedInput(index, centroid);
 
                     if (context.TranslatorContext.Definitions.ImapTypes[index].GetFirstUsedType() == PixelImap.Perspective)
                     {

@@ -26,6 +26,7 @@
 import functools
 import itertools
 from pathlib import Path
+import random
 import struct
 import sys
 import unittest
@@ -51,17 +52,17 @@ class Texture(run.PixelRunner):
     def program(self, code):
         header = bytearray(0x80)
         struct.pack_into('<I', header, 0, 2 | (4 << 5) | (5 << 10))
-        header[0x18] = 0b11111111
+        header[0x18] = header[0x19] = 0b11111111
         header[0x48] = 15
         return bytes(header) + b''.join(code) + EXIT
 
-    def sample(self, op, words, kind, *fields, bound=True, b=8, second=2):
+    def sample(self, op, words, kind, *fields, bound=True, b=8, second=2, after=(), resident=True):
         """R0..R3 and the image instructions of one texture instruction: Ra = R4.. = words[:4], Rb = R8.. = words[4:]; the results go to R0, R1 and R[second].."""
         calls = []
         start = [inst(0xa02, 4 + i, 0, [*cbuf(HANDLE_WORD, 2), (72, 4, 15)]) if w == HANDLE else mov32(4 + i, w) if w in OFFSETS else inst(0xa02, 4 + i, 0, [*cbuf(i), (72, 4, 15)]) for i, w in enumerate(words)] + [mov32(i, BACKGROUND) for i in range(4)]
         start.append(inst(0xab9, 4, 0, [(38, 16, 4 * HANDLE_WORD), (54, 5, 2), (73, 3, 4)]))   # UR4 = the handle too
-        code = inst(op, 0, 4, [(32, 8, b), (64, 8, second), *(TEXTURE if bound else ()), NO_FAULT, *fields])
-        (got,), log = self.run_pixels([start + [code]], c3(words), calls=calls, tex={'0': kind}, arch='sm86')
+        code = inst(op, 0, 4, [(32, 8, b), (64, 8, second), *(TEXTURE if bound else ()), *(() if any(f[0] == 81 for f in fields) else (NO_FAULT,)), *fields])
+        (got,), log = self.run_pixels([start + [code, *after]], c3(words), calls=calls, resident=resident, tex={'0': kind}, arch='sm86')
         self.assertNotRegex(log, 'nvalid|not implemented')
         return got, calls
 
@@ -80,6 +81,33 @@ class Texture(run.PixelRunner):
                     want = {1: {'Lod': [0]}, 2: {'Bias': [F(2.0)]}, 3: {'Lod': [F(2.0)]}}.get(lod, {})
                     if offset: want['Offset'] = [v & MASK for v in (2, -2, 3)[:n]] + [0] * (n == 1)
                     self.assertEqual(operands, want)
+
+    def test_tex_least_level(self):
+        # Modes 4 (clamp) and 5 (bias, clamp): the array index's register has the least level in its high half, 8.8 fixed point, and is there without an array too
+        for kind, (dim, n, array) in DIMS.items():
+            for lod in (4, 5):
+                a = [0x01800000 | 3 * array, F(0.25), F(0.5), F(0.75)][:n + 1]
+                with self.subTest(kind=kind, lod=lod):
+                    got, calls = self.sample(0xb60, (a + [0] * 4)[:4] + [F(2.0), 0, 0, 0], kind, (61, 3, dim), (72, 4, 15), (87, 3, lod))
+                    (op, coord, _, operands), = calls
+                    self.assertEqual((got, [spirv.b2f(x) for x in coord]), (self.results(15), [0.25, 0.5, 0.75][:n] + [0.0] * (n == 1) + [3.0] * array))
+                    self.assertEqual(operands, {**({'Bias': [F(2.0)]} if lod == 5 else {}), 'MinLod': [F(1.5)]})
+
+    def test_residency(self):
+        # The predicate at 81..84: a texel read is not resident. R2 = the predicate, by SEL
+        xy, grad = [F(0.25), F(0.5), 0, 0], [F(v) for v in (1.0, 2.0, 3.0, 4.0)]
+        cases = [('tex', 0xb60, xy, [0] * 4, ((87, 3, 0),)), ('level', 0xb60, xy, [F(2.0), 0, 0, 0], ((87, 3, 3),)), ('compare', 0xb60, xy, [F(0.5), 0, 0, 0], ((87, 3, 0), (78, 1, 1))),
+                 ('compare level', 0xb60, xy, [F(2.0), F(0.5), 0, 0], ((87, 3, 3), (78, 1, 1))), ('tld', 0xb66, [1, 2, 0, 0], [0] * 4, ((87, 3, 1),)), ('tld4', 0xb63, xy, [0] * 4, ((87, 2, 1),)),
+                 ('tld4 compare', 0xb63, xy, [F(0.5), 0, 0, 0], ((78, 1, 1),)), ('txd', 0xb6c, xy, grad, ())]
+        select = alu(0x007, 2, RZ, 0xffffffff, RZ, (87, 3, 3), (90, 1, 1), form=4)
+        for name, op, a, b, fields in cases:
+            for resident in (True, False):
+                with self.subTest(case=name, resident=resident):
+                    got, calls = self.sample(op, a + b, '2d', (61, 3, 1), (72, 4, 1), (81, 3, 3), *fields, after=[select], resident=resident, second=RZ)
+                    self.assertEqual(len(calls), 2)
+                    self.assertEqual(calls[0][1:], calls[1][1:])
+                    self.assertEqual({'Sparse' in c[0] for c in calls}, {True, False})
+                    self.assertEqual(got[2], 0 if resident else MASK)
 
     def test_packed_sources_and_half_results(self):
         # .SCR (60): all sources across Ra, Ra + 1 and Rb; .F16 (79): two halves a register
@@ -172,7 +200,18 @@ class Texture(run.PixelRunner):
             self.assertEqual(spirv.b2f(got[0]), want, lane)
         for helper in (False, True):
             (got,), _ = self.run_pixels([[inst(0x925, 0, 0, [(78, 3, 1), NO_FAULT])]], {}, helper, arch='sm86')
-            self.assertEqual(got[0], int(not helper))
+            self.assertEqual(got[0], 0 if helper else self.COVERAGE)
+
+    def test_centroid(self):
+        read = lambda location, centroid: inst(0x326, location + 2 * centroid, 0, [(64, 8, 0x20 + 4 * location), (32, 8, RZ), (76, 2, centroid), NO_FAULT])
+        run.Pixel.check_centroid(self, [[read(0, 1), read(1, 0)], [read(0, 1), read(1, 0), read(1, 1)], [read(0, 0), read(1, 1)]], arch='sm86')
+
+    def test_words_of_the_vertices(self):
+        # LDTRAM: an attribute's word as the triangle's vertices hold it: vertices 0 and 1, or (72) vertex 2. An input of its own for each
+        reads = {0: ['dm_pv1_0', 'dm_pv1_1'], 1: ['dm_pv1_2']}
+        modules, _ = run.translate([self.program([inst(0x3ad, 0, 0, [(64, 8, (0x90 + 8) // 4), (72, 1, third)])]) for third in reads], 'ps', arch='sm86', fout={'0': 'uint'})
+        for (third, names), (mod, asm) in zip(reads.items(), modules):
+            with self.subTest(third=third): self.assertEqual(sorted(n for n in mod.names.values() if n.startswith('dm_pv')), names)
 
     def test_interpolation(self):
         for at in (0, 0x100, 0x800, 0x07000000, 0x0f000f00):
@@ -186,6 +225,7 @@ def shared_store(r, index, size=4): return inst(0x388, 0, RZ, [(32, 8, r), (40, 
 
 
 class Surfaces(run.Surfaces):
+    PREDICATED = None
     """The image rules with the handle in c2 and in a register (R12)"""
     JOB = dict(arch='sm86')
 
@@ -252,6 +292,23 @@ class Memory(unittest.TestCase):
                 elif kind == 'store': self.assertEqual(storage, memory | {at + i: words[i] for i in range(n // 4)})
                 else: self.assertEqual((shared[run.SINK], storage), (words[0], before | {at: words[1]}))
 
+    def test_uniform_global(self):
+        # LDCG: one or two uniform registers from the address in a uniform pair plus a signed offset, and 0 where the uniform predicate says to skip it
+        address = [inst(0xab9, 12, 0, [(38, 16, 4 * 0x44), (73, 3, 5)]), inst(0xab9, 20, 0, [(38, 16, 0), (54, 5, 3), (73, 3, 4)]),
+                   inst(0x28c, 0, 20, [(32, 6, 63), (68, 3, PT), (76, 3, 5), (81, 3, 2), (84, 3, PT), (87, 3, PT), (91, 1, 1)])]   # UP2 = c3[0] != 0
+        cases = [(size, offset, up) for size in range(6) for offset in (0, 16, -16) for up in (PT, 2)]
+        out = [x for i in range(2) for x in (inst(0xc02, i, 0, [(32, 6, 8 + i), (72, 4, 15), (91, 1, 1)]), shared_store(i, run.SINK + i))] + [EXIT]
+        modules, _ = run.translate([b''.join(address + [inst(0x8b8, 8, 12, [(38, 32, offset), (73, 3, size), (87, 3, up), (90, 1, up == PT), (91, 1, 1)])] + out) for size, offset, up in cases], arch='sm86')
+        memory = {i: 0x9181f1e0 + i for i in range(16)}
+        for (size, offset, up), (mod, _) in zip(cases, modules):
+            n, sign = run.Memory.SIZES[size]
+            data = b''.join(struct.pack('<I', memory[4 + offset // 4 + i]) for i in range(2))[:n]
+            loaded = [int.from_bytes(data, 'little', signed=sign) & MASK] if n < 8 else list(struct.unpack('<2I', data))
+            for skip in ((0, 1) if up != PT else (0,)):
+                with self.subTest(size=size, offset=offset, predicate=up, skip=skip):
+                    shared, _, _ = run.execute(mod, c3([skip]) | {('c0', 0x44): run.STORAGE}, memory)
+                    self.assertEqual([shared[run.SINK + i] for i in range(len(loaded))], [0] * len(loaded) if skip else loaded)
+
     def test_atomics(self):
         # ATOMG and RED on storage buffer 0, ATOMS on a shared word; other invocations' stores between the read and the swap are kept
         address = [inst(0xa02, 2 + i, 0, [*cbuf(0x44 + i, 0), (72, 4, 15)]) for i in range(2)]
@@ -284,6 +341,11 @@ class Memory(unittest.TestCase):
         for mod, asm in modules:
             self.assertEqual(asm.count('OpControlBarrier'), 1)
             self.assertEqual(run.execute(mod, c3([77, 0, 0, 0]))[0], {run.SINK: 77})
+
+    def test_program_address(self):
+        # LEPC: its own place in the program, the second word 0
+        ((mod, _),), _ = run.translate([b''.join([inst(0x357)] * 3 + [inst(0x34e, 0)] + [shared_store(i, run.SINK + i) for i in range(2)] + [EXIT])], arch='sm86')
+        self.assertEqual(run.execute(mod, {})[0], {run.SINK: 48, run.SINK + 1: 0})
 
     def test_system_registers(self):
         registers = {0x20: 2 | 1 << 16, 0x21: 2, 0x22: 1, 0x23: 0, 0x25: 3, 0x26: 5, 0x27: 7}
@@ -320,24 +382,48 @@ class Memory(unittest.TestCase):
         modules, _ = run.translate([b''.join(word + code + out) for _, code, _ in cases], arch='sm86', local=[32, 1, 1], shared=1024)
         for (name, _, want), (mod, _) in zip(cases, modules):
             with self.subTest(case=name):
-                env = run.Env(mod, {})
+                got = self.warp(mod, values)
+                self.assertEqual([hex(got[128 + i]) for i in range(32)], [hex(w) for w in want()])
 
-                class InWarp(run.Lane):
-                    def load(self, p, tid):
-                        builtin = self.mod.builtin.get(p.key) if p.mem == 'in' else None
-                        if builtin == 'SubgroupLocalInvocationId': return self.lane
-                        if p.mem == 'shared' and 64 <= p.path[0] < 96: return values[p.path[0] - 64]
-                        return super().load(p, tid)
+    def warp(self, mod, values):
+        """Runs 32 lanes with the shared words from 64 on = values → {shared word: what was stored}"""
+        env = run.Env(mod, {})
 
-                lanes = [InWarp(env, i).run() for i in range(32)]
-                requests = [next(x) for x in lanes]
-                while requests:
-                    kind = requests[0][0]
-                    if kind == 'ballot': answers = [(sum(1 << i for i, q in enumerate(requests) if q[2]), 0, 0, 0)] * 32
-                    else: answers = [requests[q[3]][2] if q[3] < 32 else 0 for q in requests]
-                    requests = [q for q in (step(x, a) for x, a in zip(lanes, answers)) if q]
-                got = {path[0] - 128: v for (_, path), v in env.shared.items()}
-                self.assertEqual([hex(got[i]) for i in range(32)], [hex(w) for w in want()])
+        class InWarp(run.Lane):
+            def load(self, p, tid):
+                builtin = self.mod.builtin.get(p.key) if p.mem == 'in' else None
+                if builtin == 'SubgroupLocalInvocationId': return self.lane
+                if p.mem == 'shared' and 0 <= p.path[0] - 64 < len(values): return values[p.path[0] - 64]
+                return super().load(p, tid)
+
+        lanes = [InWarp(env, i).run() for i in range(32)]
+        requests = [next(x) for x in lanes]
+        while requests:
+            kind = requests[0][0]
+            if kind == 'ballot': answers = [(sum(1 << i for i, q in enumerate(requests) if q[2]), 0, 0, 0)] * 32
+            else: answers = [requests[q[3]][2] if q[3] < 32 else 0 for q in requests]
+            requests = [q for q in (step(x, a) for x, a in zip(lanes, answers)) if q]
+        return {path[0]: v for (_, path), v in env.shared.items()}
+
+    def test_half_matrices(self):
+        # HMMA D = A (16 x k) * B (k x 8) + C with a single-precision C and D: k = 8 or 16. Lane 4g + t holds A's rows g and g + 8 and B's column g, at k = 2t and 2t + 1 (+ 8 in
+        # the registers after), and C's and D's rows g and g + 8 at columns 2t and 2t + 1
+        small = random.Random(4)
+        for k in (8, 16):
+            a, b, c = ([[float(small.randint(-6, 6)) for _ in range(columns)] for _ in range(rows)] for rows, columns in ((16, k), (k, 8), (16, 8)))
+            pack = lambda x, y: to_half(F(x)) | to_half(F(y)) << 16
+            registers = [[pack(a[g + 8 * (r & 1)][2 * t + 8 * (r >> 1)], a[g + 8 * (r & 1)][2 * t + 1 + 8 * (r >> 1)]) for g in range(8) for t in range(4)] for r in range(k // 4)]
+            registers += [[pack(b[2 * t + 8 * r][g], b[2 * t + 1 + 8 * r][g]) for g in range(8) for t in range(4)] for r in range(k // 8)]
+            registers += [[F(c[g + 8 * (r >> 1)][2 * t + (r & 1)]) for g in range(8) for t in range(4)] for r in range(4)]
+            names = [*range(8, 8 + k // 4), *range(12, 12 + k // 8), *range(16, 20)]
+            code = [inst(0x919, 7, 0, [(72, 8, 0)])] + [inst(0x984, name, 7, [(78, 2, 1), (40, 24, 256 + 128 * i), (73, 3, 4)]) for i, name in enumerate(names)]
+            code += [inst(0x23c, 0, 8, [(32, 8, 12), (64, 8, 16), (75, 1, k // 16), (76, 1, 1)])] + [inst(0x388, 0, 7, [(78, 2, 1), (32, 8, r), (40, 24, 2048 + 128 * r), (73, 3, 4)]) for r in range(4)] + [EXIT]
+            ((mod, _),), _ = run.translate([b''.join(code)], arch='sm86', local=[32, 1, 1], shared=4096)
+            got = self.warp(mod, [v for r in registers for v in r])
+            for row, column in itertools.product(range(16), range(8)):
+                with self.subTest(k=k, row=row, column=column):
+                    word = got[512 + 32 * (2 * (row // 8) + column % 2) + 4 * (row % 8) + column // 2]
+                    self.assertEqual(spirv.b2f(word), sum(a[row][i] * b[i][column] for i in range(k)) + c[row][column])
 
 
 def step(generator, value):

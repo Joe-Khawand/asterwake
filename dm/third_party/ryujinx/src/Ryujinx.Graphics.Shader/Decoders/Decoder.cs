@@ -321,6 +321,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                     case InstName.Pbk:
                     case InstName.Pcnt:
                     case InstName.Plongjmp:
+                    case InstName.Pret:
                     case InstName.Ssy:
                         block.AddPushOp(op);
                         break;
@@ -343,6 +344,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                     case InstName.Atom:
                     case InstName.AtomCas:
                     case InstName.Red:
+                    case InstName.St:
                     case InstName.Stg:
                     case InstName.Suatom:
                     case InstName.SuatomB:
@@ -570,7 +572,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
         {
             InstConditional condOp = new(op.RawOpCode);
 
-            if ((op.Name is InstName.Bra or InstName.Exit or InstName.Kil or InstName.Ret || IsPopBranch(op.Name)) && condOp.Ccc != Ccc.T)
+            if ((op.Name is InstName.Bra or InstName.Exit or InstName.Kil || IsPopBranch(op.Name)) && condOp.Ccc != Ccc.T)
             {
                 return false;
             }
@@ -753,6 +755,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
             Brk,
             Cont,
             Longjmp,
+            Ret,
             Sync,
         }
 
@@ -929,6 +932,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                     // - BRK can only consume addresses pushed by PBK.
                     // - CONT can only consume addresses pushed by PCNT.
                     // - LONGJMP can only consume addresses pushed by PLONGJMP.
+                    // - RET can only consume addresses pushed by PRET, or by the call when none is found.
                     // - SYNC can only consume addresses pushed by SSY.
                     if (found)
                     {
@@ -967,7 +971,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
 
         public static bool IsPopBranch(InstName name)
         {
-            return name is InstName.Brk or InstName.Cont or InstName.Longjmp or InstName.Sync;
+            return name is InstName.Brk or InstName.Cont or InstName.Longjmp or InstName.Ret or InstName.Sync;
         }
 
         private static MergeType GetMergeTypeFromPush(InstName name)
@@ -977,6 +981,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                 InstName.Pbk => MergeType.Brk,
                 InstName.Pcnt => MergeType.Cont,
                 InstName.Plongjmp => MergeType.Longjmp,
+                InstName.Pret => MergeType.Ret,
                 _ => MergeType.Sync,
             };
         }
@@ -988,6 +993,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                 InstName.Brk => MergeType.Brk,
                 InstName.Cont => MergeType.Cont,
                 InstName.Longjmp => MergeType.Longjmp,
+                InstName.Ret => MergeType.Ret,
                 _ => MergeType.Sync,
             };
         }

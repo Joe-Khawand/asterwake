@@ -89,6 +89,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
             InstI2fR op = context.GetOp<InstI2fR>();
 
             Operand src = GetSrcReg(context, op.SrcB);
+            if ((op.SrcB & 1) == 0 && op.SrcB <= 252 &&
+                CanEmitI2fPair(op.ISrcFmt, op.DstFmt, op.Dest, op.ByteSel, op.AbsB, op.NegB, op.RoundMode, op.WriteCC))
+            {
+                EmitI2fPair(context, src, GetSrcReg(context, op.SrcB + 1), op.ISrcFmt, op.DstFmt, op.Dest, op.RoundMode);
+                return;
+            }
 
             EmitI2F(context, op.ISrcFmt, op.DstFmt, src, op.ByteSel, op.Dest, op.AbsB, op.NegB, op.RoundMode, op.WriteCC);
         }
@@ -107,6 +113,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
             InstI2fC op = context.GetOp<InstI2fC>();
 
             Operand src = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
+            if ((op.CbufOffset & 1) == 0 &&
+                CanEmitI2fPair(op.ISrcFmt, op.DstFmt, op.Dest, op.ByteSel, op.AbsB, op.NegB, op.RoundMode, op.WriteCC))
+            {
+                EmitI2fPair(context, src, GetSrcCbuf(context, op.CbufSlot, op.CbufOffset + 1), op.ISrcFmt, op.DstFmt, op.Dest, op.RoundMode);
+                return;
+            }
 
             EmitI2F(context, op.ISrcFmt, op.DstFmt, src, op.ByteSel, op.Dest, op.AbsB, op.NegB, op.RoundMode, op.WriteCC);
         }
@@ -335,6 +347,27 @@ namespace Ryujinx.Graphics.Shader.Instructions
             // TODO: CC.
         }
 
+        private static bool CanEmitI2fPair(ISrcFmt srcType, DstFmt dstType, int rd, ByteSel byteSel,
+            bool absolute, bool negate, RoundMode mode, bool writeCC)
+        {
+            return srcType is ISrcFmt.S64 or ISrcFmt.U64 &&
+                   (dstType == DstFmt.F32 || (dstType == DstFmt.F64 && (rd & 1) == 0 && rd <= 252)) &&
+                   byteSel == ByteSel.B0 && !absolute && !negate && !writeCC &&
+                   (mode == RoundMode.Rn || (mode == RoundMode.Rp && srcType == ISrcFmt.U64 && dstType == DstFmt.F32));
+        }
+
+        private static void EmitI2fPair(EmitterContext context, Operand low, Operand high, ISrcFmt srcType,
+            DstFmt dstType, int rd, RoundMode mode)
+        {
+            bool single = dstType == DstFmt.F32;
+            var result = ConvertIntegerPair(context, low, high, srcType == ISrcFmt.S64, single, (int)mode);
+            context.Copy(GetDest(rd), result.Low);
+            if (!single)
+            {
+                context.Copy(GetDest(rd + 1), result.High);
+            }
+        }
+
         private static void EmitI2F(
             EmitterContext context,
             ISrcFmt srcType,
@@ -371,6 +404,19 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     : context.BitfieldExtractU32(srcB, Const((int)byteSelection * 8), Const(size));
             }
 
+            if (dstType == DstFmt.F16 && (srcType is ISrcFmt.S16 or ISrcFmt.U16 or ISrcFmt.S32 or ISrcFmt.U32) &&
+                byteSelection == ByteSel.B0 && !absolute && !negate && !writeCC && roundMode != RoundMode.Rn)
+            {
+                if (isSmallInt && src.Type == OperandType.Constant)
+                {
+                    // Fold the B0 halfword of a sign-extended 20-bit literal before rounding.
+                    srcB = Const(isSignedInt ? (int)(short)src.Value : (ushort)src.Value);
+                }
+
+                context.Copy(GetDest(rd), DirectedIntegerHalf(context, srcB, isSignedInt, roundMode, isSmallInt));
+                return;
+            }
+
             if (dstType == DstFmt.F64)
             {
                 srcB = isSignedInt
@@ -392,6 +438,40 @@ namespace Ryujinx.Graphics.Shader.Instructions
             WriteFP(context, dstType, srcB, rd);
 
             // TODO: CC.
+        }
+
+        private static Operand DirectedIntegerHalf(EmitterContext context, Operand src, bool signed, RoundMode mode, bool halfword)
+        {
+            // Every integer in binary16 range is exact in binary32. Nonzero integers
+            // are normal, so subtract the bias difference and drop 13 fraction bits.
+            // Out-of-range values clamp to max finite or infinity in the chosen direction.
+            const int rebase = 112 << 23;
+            if (src.Type == OperandType.Constant)
+            {
+                long value = signed ? src.Value : (long)(uint)src.Value;
+                bool up = mode == (value < 0 ? RoundMode.Rm : RoundMode.Rp);
+                int bits = BitConverter.SingleToInt32Bits(Math.Abs(value));
+                int code = Math.Clamp((bits - rebase + (up ? 0x1fff : 0)) >> 13, 0, up ? 0x7c00 : 0x7bff);
+                return Const(code | (value < 0 ? 0x8000 : 0));
+            }
+
+            Operand fp = signed ? context.IConvertS32ToFP32(src) : context.IConvertU32ToFP32(src);
+            Operand magnitude = signed ? context.BitwiseAnd(fp, Const(int.MaxValue)) : fp;
+            Operand sign = signed ? context.ShiftRightS32(src, Const(31)) : Const(0);
+            Operand away = mode switch
+            {
+                RoundMode.Rm => sign,
+                RoundMode.Rp => signed ? context.BitwiseNot(sign) : Const(-1),
+                _ => Const(0),
+            };
+
+            Operand bias = context.BitwiseAnd(away, Const(0x1fff));
+            Operand rebased = context.ISubtract(magnitude, Const(rebase));
+            Operand half = context.ShiftRightS32(context.IAdd(rebased, bias), Const(13));
+            // S16 fits. U16 reaches at most 0x7bff when truncated and 0x7c00 when rounded up.
+            half = halfword ? context.IMaximumS32(half, Const(0))
+                            : context.IClampS32(half, Const(0), context.ISubtract(Const(0x7bff), away));
+            return signed ? context.BitwiseOr(half, context.BitwiseAnd(halfword ? src : sign, Const(0x8000))) : half;
         }
 
         private static Operand ConvertDirectedI2F(EmitterContext context, Operand src, bool signed, RoundMode mode)

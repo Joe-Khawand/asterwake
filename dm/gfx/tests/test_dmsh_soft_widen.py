@@ -128,6 +128,10 @@ class SoftWiden(unittest.TestCase):
                                            (0x3ff00000, 0xfff00000, 0xfff00000)):
                             self.assertEqual(video.red_bits(asm, (a, b, 0)), high)
                         continue
+                    if key in ('dadd', 'dmul', 'dfma'):
+                        # Double precision in integer code, with no detour through single precision (test_dmsh_doubles.py has the values).
+                        self.assertNotRegex(asm, 'OpFunctionCall|OpF(Add|Mul)')
+                        continue
                     self.assertIn('OpFunctionCall %void', asm)
                     bodies.add(helper(asm))
                     # The straight-line evaluator covers direct bit inputs and

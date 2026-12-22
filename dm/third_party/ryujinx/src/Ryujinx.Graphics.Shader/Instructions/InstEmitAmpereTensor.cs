@@ -592,18 +592,22 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             AmpereOp x = new(context.CurrOp);
 
-            if (x.Bit(78) || x.Bit(81) || x.Bit(82) || x.Bit(85))
+            if (x.Bit(78) || x.Bit(85))
             {
-                throw AFail(context, "HMNMX2 .F32 / .NAN / .XORSIGN / .BF16");
+                throw AFail(context, "HMNMX2 .F32 / .BF16");
             }
 
             (Operand[] a, Operand[] b) = AHalfSecond(context, x);
             Operand p = APred(context, x, 87, 90);
             Operand[] r = new Operand[2];
+            (ASrc plainA, ASrc plainB) = ASecond(context, x, neg: false, abs: false);
 
             for (int i = 0; i < 2; i++)
             {
+                int lane = i;
                 r[i] = context.ConditionalSelect(p, context.FPMinimum(a[i], b[i]), context.FPMaximum(a[i], b[i]));
+                r[i] = AMinMaxModes(context, x, r[i], a[i], b[i], () => context.BitwiseExclusiveOr(
+                    AHalfLanes(context, plainA, x.Bits(74, 76))[lane], AHalfLanes(context, plainB, x.Bits(60, 62))[lane]));
             }
 
             ASet(context, x, context.PackHalf2x16(r[0], r[1]));

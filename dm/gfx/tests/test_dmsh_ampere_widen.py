@@ -5,6 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_dmsh_ampere_convert import converts
 import test_dmsh_maxwell_video as video
 import test_dmsh_ampere_dsetp as dp
 from ampere_uniform import input_rows
@@ -123,4 +124,4 @@ class Widen(unittest.TestCase):
         for src, dst in ((1, 3), (3, 1), (3, 3), (2, 2), (0, 3), (3, 0)):
             raw = (encode() & ~(3 << 75 | 3 << 84)) | dst << 75 | src << 84
             invalid.append(((raw,), 'Ampere 310 at 0x10: F2F.F64.F32 operand'))
-        video.Video.batch(self, invalid, pixel, arch='sm86')
+        video.Video.batch(self, [case for case in invalid if not converts(case[0][0])], pixel, arch='sm86')

@@ -417,6 +417,11 @@ namespace Ryujinx.Graphics.Shader.Translation.Transforms
                 sources[dstIndex++] = texOp.GetSource(srcIndex++);
             }
 
+            if ((texOp.Flags & TextureFlags.LodClamp) != 0)
+            {
+                sources[dstIndex++] = texOp.GetSource(srcIndex++);
+            }
+
             if (isGather && !isShadow)
             {
                 sources[dstIndex++] = texOp.GetSource(srcIndex++);
