@@ -1361,9 +1361,11 @@ typedef struct {
     int gaps;   // mapped pages without placed memory were left unbound: storage views only
 } geo_view;
 enum { GEO_STORAGE = 2, GEO_KINDS };   // the `index` argument below: 0 vertex, 1 index, 2 storage
-// The directory owns no lifetime. Each reference corresponds to one
-// registered retirement or a registration in progress. Only a successfully
-// queued immutable mapping may be published to later submissions.
+// Each reference corresponds to one registered retirement or a registration
+// in progress. Only a successfully queued immutable mapping may be published
+// to later submissions. A published view without references stays here idle:
+// making one takes 4 to 8 ms in the kernel (Adreno 740, 256 MiB), and dropping
+// them each time the GPU caught up made 12 to 25 a frame in PRAGMATA.
 typedef struct { geo_view v; unsigned refs; } geo_link;
 typedef struct { VkBuffer buf; uint64_t bytes; geo_link *slot; } geo_resource;
 static geo_link geo_links[64];
@@ -1384,7 +1386,37 @@ static unsigned long long geo_total(const char *reason) {
     }
     return 0;
 }
+// Moves the view's page version forward over changes that all missed it
+static int geo_current(geo_view *c) {
+    return c->segments == vka_mem_gen() && c->fin == nvn_pool_fin() &&
+           (c->pages == nvn_sparse_gen() || nvn_geometry_disjoint(c->lo, c->hi, &c->pages));
+}
+// Drops the idle views whose memory changed, which would pin what the game freed, and the ones used longest ago beyond `keep`.
+// Idle views take no more than half of the address space: sparse images need it too. Destroying takes milliseconds: outside the lock
+enum { GEO_IDLE = 32 };
+static void geo_sweep(int keep) {
+    enum { N = sizeof geo_links / sizeof *geo_links };
+    VkBuffer dead[N]; uint64_t bytes = 0; int n = 0;
+    if (vks_va_free() < V.props.limits.sparseAddressSpaceSize / 2) keep = 0;
+    pthread_mutex_lock(&geo_mu);
+    for (;;) {
+        geo_link *drop = NULL; int idle = 0, stale = 0;
+        for (int i = 0; i < N && !stale; ++i) {
+            geo_link *s = &geo_links[i];
+            if (s->refs || !s->v.buf) continue;
+            ++idle; stale = !geo_current(&s->v);
+            if (stale || !drop || s->v.fence < drop->v.fence) drop = s;
+        }
+        if (!drop || (!stale && idle <= keep)) break;
+        dead[n++] = drop->v.buf; bytes += drop->v.hi - drop->v.lo; drop->v.buf = VK_NULL_HANDLE;
+    }
+    geo_active -= n; geo_active_bytes -= bytes;
+    pthread_mutex_unlock(&geo_mu);
+    for (int i = 0; i < n; ++i) vk.vkDestroyBuffer(V.dev, dead[i], NULL);
+    if (n) vks_va_give(bytes);
+}
 void vka_geometry_stats(uint64_t frame) {
+    geo_sweep(GEO_IDLE);
     pthread_mutex_lock(&geo_mu);
     uint64_t active = geo_active, peak = geo_peak, bytes = geo_active_bytes;
     uint64_t shared = geo_shared, fresh = geo_fresh, untracked = geo_untracked;
@@ -1403,7 +1435,7 @@ static void geo_track(geo_resource *r, const geo_view *v) {
     if (++geo_active > geo_peak) geo_peak = geo_active;
     geo_active_bytes += r->bytes;
     for (unsigned i = 0; i < sizeof geo_links / sizeof *geo_links; ++i) {
-        if (geo_links[i].refs) continue;
+        if (geo_links[i].refs || geo_links[i].v.buf) continue;
         r->slot = &geo_links[i];
         *r->slot = (geo_link){*v, 1};
         break;
@@ -1433,8 +1465,10 @@ static const char *geo_changed(geo_view *v) {
 static void geo_release(void *copy) {
     geo_resource *r = copy;
     pthread_mutex_lock(&geo_mu);
-    if (r->slot && --r->slot->refs) {
+    if (r->slot && (--r->slot->refs || r->slot->v.buf)) {
+        int idle = !r->slot->refs;
         pthread_mutex_unlock(&geo_mu);
+        if (idle) geo_sweep(GEO_IDLE);
         return;
     }
     --geo_active;
@@ -1449,8 +1483,8 @@ static int geo_retain(geo_view *v, int index) {
     pthread_mutex_lock(&geo_mu);
     for (unsigned i = 0; i < sizeof geo_links / sizeof *geo_links; ++i) {
         geo_link *s = &geo_links[i];
-        const geo_view *c = &s->v;
-        if (!s->refs || !c->buf || c->fence >= f || c->fence <= vka_done() ||
+        geo_view *c = &s->v;
+        if (!c->buf || c->fence >= f || !geo_current(c) ||
             c->pages != v->pages || c->segments != v->segments || c->fin != v->fin ||
             c->lo > v->lo || c->hi < v->hi || (c->gaps && index != GEO_STORAGE)) continue;
         *v = *c;
@@ -1546,7 +1580,10 @@ static VkBuffer geo_create(geo_view *v, int index) {
         geo_notice("placement-refresh", index, bytes, mapped, nr, count);
     }
     if ((reason = geo_changed(v))) goto out;
-    if (!vks_va_take(bytes)) { reason = "address-space"; goto out; }
+    if (!vks_va_take(bytes)) {
+        geo_sweep(0);
+        if (!vks_va_take(bytes)) { reason = "address-space"; goto out; }
+    }
     res.bytes = bytes;
     geo_track(&res, v);
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,

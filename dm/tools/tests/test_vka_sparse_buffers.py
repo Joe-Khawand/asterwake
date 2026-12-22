@@ -523,6 +523,109 @@ int main(void) {
             subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined", "-pthread", source, "-o", exe], check=True)
             subprocess.run([exe], check=True)
 
+    def test_idle_views_are_kept_until_their_memory_changes(self):
+        mem = (GFX / "vk_android/vka_mem.c").read_text()
+        lo = mem.index("extern int nvn_geometry_disjoint(")
+        code = r"""
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+static void VLOG(const char *f, ...) { (void)f; }
+typedef uint64_t VkBuffer, VkDeviceSize, VkDeviceMemory;
+typedef struct { uint64_t resourceOffset, size; VkDeviceMemory memory; uint64_t memoryOffset; int flags; } VkSparseMemoryBind;
+typedef struct { int sType, flags; uint64_t size; int usage, sharingMode; } VkBufferCreateInfo;
+typedef struct { uint64_t size, alignment; uint32_t memoryTypeBits; } VkMemoryRequirements;
+typedef struct { uintptr_t lo, hi; VkBuffer buf; uint32_t head; VkDeviceMemory mem; int fd_alias; uint64_t allocation; } seg_t;
+enum { VK_NULL_HANDLE, GEO_BIND_MAX = 8, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO = 0, VK_BUFFER_CREATE_SPARSE_BINDING_BIT = 0, VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT = 0,
+       VK_BUFFER_CREATE_SPARSE_ALIASED_BIT = 0, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT = 0, VK_BUFFER_USAGE_INDEX_BUFFER_BIT = 0, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT = 0,
+       VK_BUFFER_USAGE_TRANSFER_SRC_BIT = 0, VK_SHARING_MODE_EXCLUSIVE = 0, PG = 4096, PAGES = 256, BUFS = 40000 };
+static const uint64_t BASE = 1ull << 40;
+static struct { uint64_t dev; unsigned guest_type; int sparse_geom, placed, fd_alias; struct { struct { uint64_t sparseAddressSpaceSize; } limits; } props; } V;
+static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
+static seg_t g_sg[1] = {{0x1000, 0x1000 + PAGES * PG, 1, 0, 5, 0, PAGES * PG}};
+static int g_nsg = 1;
+static uint64_t gen = 1, seg = 1, fin = 1, fence = 1, done, va, page[PAGES], log_[65536];   // log_: the page each change touched
+static struct { uint64_t lo, n, used, seg, fin, page[PAGES]; int live; } B[BUFS];
+static unsigned made, live;
+static struct { uint64_t f; void (*fn)(void *); char d[64]; } Q[4096]; static int nq;
+static uint64_t vka_mem_gen(void) { return seg; }
+static uint64_t nvn_sparse_gen(void) { return gen; }
+static uint64_t nvn_pool_fin(void) { return fin; }
+static uint64_t vka_rp_fence(void) { return fence; }
+static uint64_t vka_rp_prep_fence(void) { return fence; }
+static uint64_t vka_fence_last(void) { return fence; }
+static uint64_t vka_done(void) { return done; }
+static int sg_find(uintptr_t a) { return a >= g_sg[0].lo ? 0 : -1; }
+static uint64_t nvn_sparse_index_remaining(uint64_t a) { return BASE + PAGES * PG - a; }
+static int vks_va_take(uint64_t n) { if (va + n > V.props.limits.sparseAddressSpaceSize) return 0; va += n; return 1; }
+static void vks_va_give(uint64_t n) { assert(va >= n); va -= n; }
+static uint64_t vks_va_free(void) { return V.props.limits.sparseAddressSpaceSize - va; }
+static int vka_after_copy(uint64_t f, void (*fn)(void *), void *d, size_t n) { assert(nq < 4096 && n <= 64); Q[nq].f = f; Q[nq].fn = fn; memcpy(Q[nq++].d, d, n); return 1; }
+static int vka_geometry_queue(VkBuffer b, const VkSparseMemoryBind *s, unsigned n) { (void)s; return B[b].live && n; }
+int nvn_geometry_walk(uint64_t a, uint64_t n, uint64_t (*r)[3], unsigned cap, uint64_t *m) { (void)cap; r[0][0] = 0; r[0][1] = 0x1000 + a - BASE; r[0][2] = *m = n; return 1; }
+int nvn_geometry_disjoint(uint64_t lo, uint64_t hi, uint64_t *v) {
+    if (gen - *v > 64) return 0;
+    for (uint64_t g = *v + 1; g <= gen; g++) if (BASE + log_[g] * PG >= lo && BASE + log_[g] * PG < hi) return 0;
+    *v = gen; return 1;
+}
+static int create(uint64_t d, const VkBufferCreateInfo *i, void *x, VkBuffer *b) { (void)d; (void)x; *b = ++made; assert(made < BUFS); B[made].n = i->size; B[made].live = 1; live++; return 0; }
+static void destroy(uint64_t d, VkBuffer b, void *x) { (void)d; (void)x; assert(B[b].live && B[b].used <= done); B[b].live = 0; live--; }
+static void needs(uint64_t d, VkBuffer b, VkMemoryRequirements *m) { (void)d; *m = (VkMemoryRequirements){B[b].n, 4096, 1}; }
+static struct { int (*vkCreateBuffer)(uint64_t, const VkBufferCreateInfo *, void *, VkBuffer *); void (*vkDestroyBuffer)(uint64_t, VkBuffer, void *);
+                void (*vkGetBufferMemoryRequirements)(uint64_t, VkBuffer, VkMemoryRequirements *); } vk = {create, destroy, needs};
+""" + mem[lo:mem.index("extern void nvn_geometry_retry(int);", lo)] + r"""
+static VkBuffer use(unsigned p, unsigned n) {   // a view of n pages at p, checked against the memory of this moment
+    VkBuffer b; VkDeviceSize o; unsigned was = made;
+    int r = geo_resolve(BASE + p * PG, n * PG, 1, GEO_STORAGE, &b, &o, fence, fin); if (r != 1) return 0;
+    assert(B[b].live);
+    if (made != was) { B[b].lo = p - o / PG; memcpy(B[b].page, page, sizeof page); B[b].seg = seg; B[b].fin = fin; }
+    assert(B[b].seg == seg && B[b].fin == fin && B[b].lo * PG + o == p * PG && o + n * PG <= B[b].n);
+    for (unsigned i = p; i < p + n; i++) assert(B[b].page[i] == page[i]);
+    B[b].used = fence; return b;
+}
+static void finish(uint64_t f) {   // the GPU is through with fence f
+    int k = 0; done = f; int n = nq; nq = 0;
+    for (; k < n; k++) if (Q[k].f <= f) Q[k].fn(Q[k].d); else Q[nq++] = Q[k];
+}
+static void remap(unsigned p) { log_[++gen] = p; page[p] = gen; }
+int main(void) {
+    V.props.limits.sparseAddressSpaceSize = 4096 * PG;
+    VkBuffer a = use(10, 4); assert(a);
+    finish(fence++); assert(use(10, 4) == a);              // the GPU caught up: the view is still there
+    finish(fence++); remap(100); assert(use(10, 4) == a);  // a change elsewhere
+    remap(12); VkBuffer b = use(10, 4); assert(b && b != a && B[a].live);   // one inside it, while the GPU still reads the old view
+    finish(fence++); assert(!B[a].live && B[b].live);
+    seg++; assert(use(10, 4) != b); finish(fence++); assert(!B[b].live);    // memory placed or freed
+    fin++; vka_geometry_stats(0); assert(!live && !va);                      // no use since: nothing stays pinned
+    for (unsigned i = 0; i < 100; i++) { assert(use(i, 1 + i % 3)); finish(fence++); assert(live <= 32); }
+    vka_geometry_stats(0); V.props.limits.sparseAddressSpaceSize = va; V.props.limits.sparseAddressSpaceSize += 8 * PG;
+    assert(use(0, 200) == 0 && !live && !va);              // short of address space: idle views go first (this one never fits)
+    V.props.limits.sparseAddressSpaceSize = 100 * PG;
+    assert(use(0, 40)); finish(fence++); assert(live); assert(use(100, 30)); finish(fence++); assert(!live);   // over half of it: left to sparse images
+    V.props.limits.sparseAddressSpaceSize = 600 * PG; srand(1);
+    for (int i = 0; i < 60000; i++) {
+        int k = rand() % 100;
+        if (k < 70) { unsigned p = rand() % 24 * 8; use(p, 8 + rand() % 3 * 8); }
+        else if (k < 80) { fence++; if (nq > 3000) finish(fence - 1); }
+        else if (k < 95) { if (fence - 1 > done) finish(done + 1 + rand() % (fence - 1 - done)); }
+        else if (k < 98) { if (gen < 65535) remap(rand() % PAGES); }
+        else if (k == 98) { if (!(rand() % 4)) seg++; } else if (!(rand() % 8)) fin++;
+        assert(va <= 600 * PG && live <= 64 + geo_untracked);
+    }
+    finish(fence++); seg++; vka_geometry_stats(0); assert(!live && !va && !geo_active && !geo_active_bytes);
+    assert(geo_shared > 1000 && made > 100);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source, binary = Path(tmp, "test.c"), Path(tmp, "test")
+            source.write_text(code)
+            subprocess.run(["clang", "-std=gnu11", "-Wall", "-Werror", "-Wno-unused-function", "-fsanitize=address,undefined",
+                            "-pthread", str(source), "-o", str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_page_walks_follow_remaps(self):
         """The walks step over runs of pages counted per leaf. After any mapping they must find what a look at every page finds."""
         nvn = (GFX / "nvn/hle_nvn.c").read_text()
