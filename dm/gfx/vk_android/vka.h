@@ -663,6 +663,7 @@ typedef struct vka_shader {
     struct vka_texmod *tex;             // stage modules with float textures and images retyped for integer textures (vka_shader_tex_module)
     uint32_t inst_bind;                 // an instanced variant: the uniform binding it was made for + 1 (the prewarm list records it with the base key)
     struct vka_gslink *gslink;          // a geometry shader's modules with outputs added for a pixel shader's inputs, by vertex / pixel pair (vka_shader_gs_link_module)
+    uint8_t srgb_opaque;                // a compute shader: 1 its module decodes sRGB into opaque texels, 2 it does not, 0 not read yet (vka_shader_srgb_opaque)
     uint8_t fcomp[8];                   // a pixel shader: the components of each colour output its module can write (vka_spv_fout_comps), for the write mask; all 0xf when not read
     struct vka_memu_sh *memu_d;         // a task / mesh shader drawn through compute: its layout and compute / vertex forms (vka_memu.c), made at its first draw
     uint8_t memu;                       // such a form itself: 1 a mesh shader as compute (the arena, records and push constant in its layout), 3 a task shader as compute (those
@@ -726,6 +727,7 @@ VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func);  
 uint32_t vka_shader_sg_pin(int stage);              // DMSH_VK_STAGE_*: the subgroup size its subgroup shaders' pipelines require (vka_shader.c sg_plan), 0 = none
 VkShaderModule vka_shader_cs_module(vka_shader *s);  // a compute shader's module: its DMSH_VK_MOD_SHUFFLE_LDS one where the device takes it (vka_shader.c shuffle_plan) and the shader does not run as one-invocation subgroups, else the base
 VkShaderModule vka_shader_spec_module(vka_shader *s, int gl);   // a task / mesh module with its specialization constants folded (GL depth = gl), VK_NULL_HANDLE = not needed
+int vka_shader_srgb_opaque(vka_shader *s);   // whether its library module decodes sRGB into opaque texels (vka_spv_srgb_opaque), read once; the replay thread only
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask);   // 1 = vka_shader_img_module has a module for these masks (asked without holding one)
 VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t smask);   // a compute module with the float storage images at bindings umask / smask as uint / int (vka_spv_img_retype); VK_NULL_HANDLE = cannot
 VkShaderModule vka_shader_inst_module(vka_shader *s, uint32_t binding, uint32_t loc);   // an instanced variant of the base module (vka_spv_instance), made each call

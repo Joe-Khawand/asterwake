@@ -13,6 +13,9 @@ uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint3
 uint32_t *vka_spv_subgroup_single(const uint32_t *w, size_t nw, size_t *out_nw, int *changed, char *err, size_t errn);
 // 1 when module w (nw words) decorates BuiltIn SubgroupId or NumSubgroups: it addresses whole subgroups, which vka_spv_subgroup_single leaves as the device has them
 int vka_spv_subgroup_rows(const uint32_t *w, size_t nw);
+// 1 when a compute module decodes sRGB and stores the result opaque: it holds the decode's constants (0.04045, 1 / 12.92, 1 / 1.055, 2.4) and not the encode's (0.0031308),
+// and the last component of every texel it writes is the constant 1. For a network known by its interface to scale one image into another (vka_draw.c ndsr_iface)
+int vka_spv_srgb_opaque(const uint32_t *w, size_t nw);
 // Each scalar shuffle of lane (SubgroupLocalInvocationId & ~31) | k, k a constant under 32, as broadcasts of lanes k and 32 + k and a select on the half: right only where
 // the subgroup has exactly 64 lanes (vka_spv_bcast.c). A malloc'd copy (*out_nw words, *sites the shuffles rewritten); NULL with err empty when the module has none, NULL
 // with the reason in err when it cannot be read

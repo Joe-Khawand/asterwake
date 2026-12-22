@@ -154,6 +154,28 @@ int vka_spv_subgroup_rows(const uint32_t *w, size_t nw) {
     }
     return 0;
 }
+int vka_spv_srgb_opaque(const uint32_t *w, size_t nw) {
+    enum { OpImageWrite = 99 };
+    static const float want[] = {0.04045f, 1 / 12.92f, 1 / 1.055f, 2.4f}, encode = 0.0031308f, one = 1;
+    if (nw < 5 || w[0] != 0x07230203 || !w[3] || w[3] > nw) return 0;   // (an id is made by an instruction of its own, so the bound is below the words)
+    uint32_t *last = calloc(w[3], sizeof *last);   // the fourth component's id of each vector of four built here
+    if (!last) return 0;
+    uint32_t f32 = 0, ones = 0; unsigned seen = 0; int writes = 0, ok = 1;
+    for (size_t i = 5; ok && i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw) { ok = 0; break; }
+        if (op == OpTypeFloat && len >= 3 && w[i + 2] == 32) f32 = w[i + 1];
+        else if (op == OpConstant && len == 4 && w[i + 1] == f32) {   // (an integer can have the bits of 1.0)
+            for (int k = 0; k < 4; k++) if (!memcmp(&w[i + 3], &want[k], 4)) seen |= 1u << k;
+            if (!memcmp(&w[i + 3], &encode, 4)) ok = 0;
+            if (!memcmp(&w[i + 3], &one, 4)) ones = w[i + 2];
+        } else if (op == OpCompositeConstruct && len == 7 && w[i + 2] < w[3]) last[w[i + 2]] = w[i + 6];
+        else if (op == OpImageWrite && len >= 4) { writes++; if (!ones || w[i + 3] >= w[3] || last[w[i + 3]] != ones) ok = 0; }
+        i += len;
+    }
+    free(last);
+    return ok && writes && seen == 15;
+}
 uint32_t *vka_spv_subgroup_single(const uint32_t *w, size_t nw, size_t *out_nw, int *changed, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
     uint8_t *bi = NULL, *chain = NULL; int32_t *cval = NULL; vec_t o = {0}; *changed = 0;

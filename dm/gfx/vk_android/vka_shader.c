@@ -1000,6 +1000,15 @@ unsigned vka_shader_module_diag(vka_shader *s, VkShaderModule mod, uint64_t umas
     return result;
 }
 #endif
+int vka_shader_srgb_opaque(vka_shader *s) {
+    if (!s->srgb_opaque) {
+        const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
+        size_t nb = 0; char err[256] = ""; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
+        s->srgb_opaque = w && vka_spv_srgb_opaque(w, nb / 4) ? 1 : 2;
+        free(w);
+    }
+    return s->srgb_opaque == 1;
+}
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask) { MOD_ASK(img_find(s->img, umask, smask), vka_shader_img_module(s, umask, smask)) }
 // A graphics stage's module with its float textures and images at the bindings of tex_u / tex_s (of its binding range) retyped as uint / int (vka_spv_img_retype), for
 // integer texture views bound there (an R16G16_UINT, R32_UINT or RGBA8_UINT view: the hardware hands the shader their integer bits, and a float view of the same size,

@@ -6243,7 +6243,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         VkFormat fa = tin ? vka_tex_id_vkfmt(tin) : VK_FORMAT_UNDEFINED, fb = tout ? vka_tex_id_vkfmt(tout) : VK_FORMAT_UNDEFINED;
         // A matched UNORM pair needs a known shader output transfer before any fast path can replace it.
         int unorm_pair = vka_ndsr_rgb10a2_pair(a, b, fa, fb);
-        int unorm_spatial = unorm_pair && ndsr_iface(sh[5]) && vka_ndsr_srgb_opaque(sh[5]->key);
+        int unorm_spatial = unorm_pair && ndsr_iface(sh[5]) && vka_shader_srgb_opaque(sh[5]);
         int sq = -1; char iv[16];
         if (a) sq = fa == VK_FORMAT_B10G11R11_UFLOAT_PACK32 || known || unorm_spatial ? 0 : fa == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 ? 1 : -1;
         if (vka_env_str("DM_VK_NDSR_INPUT", iv, sizeof iv) > 0 && iv[0]) sq = !strcmp(iv, "sqrt") ? 1 : !strcmp(iv, "linear") ? 0 : sq;
