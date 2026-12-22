@@ -5,7 +5,7 @@
 //       default 1), so a still edge lands on the same output pixels every frame instead of crawling.
 //   3 = Snapdragon GSR2 3-pass (the default; BSD-3-Clause shaders in gsr2/, LICENSE there): convert, activate (depth clip, luma history), upscale (history
 //       accumulation: the temporal anti-aliasing DLSS did), then RCAS and the tonemap undone. DM_VK_GSR2_CLARITY 0..4 (default 2) picks the row c0..c4 of G_TUNES (c2 is m2),
-//       from more history (steadier) to less ghosting; DM_VK_GSR2_TUNE (0..7) forces a row; DM_VK_GSR2_VREJ / _VLO / _VK / _SFCAP / _MVNEAR / _BOXMOTW / _BSMOV override fields.
+//       from more history (steadier) to less ghosting; DM_VK_GSR2_TUNE (0..7) forces a row; DM_VK_GSR2_VREJ / _VLO / _VK / _SFCAP / _MVNEAR / _BOXMOTW / _BSMOV / _LAG override fields.
 // The colour is read through the input texture's own view format (sfmt; vka_exec.c dlss_eval takes it from the texture, as an image may be shared by a texture and
 // its sRGB twin), so an sRGB input arrives linear; RCAS sRGB-encodes for an sRGB output (enc), which the replay stores as its UNORM twin.
 // Both end in a 1:1 blit of an RGBA16F work image into the output texture, whose alpha RCAS takes from the input colour (bilinear, where the output pixel lies in the
@@ -24,20 +24,20 @@
 
 enum { P_PREP, P_EASU, P_RCAS, P_GCONV, P_GACT, P_GUP, P_COPY, NPIPE };
 typedef struct { VkImage img; VkDeviceMemory mem; VkImageView view; uint32_t w, h; } wimg;
-// GSR2's tunes: motion -> current weight, motion -> box shrink, history weight scale, 3-pass box tolerance, the motion ramp (lo, hi; hi <= lo = off), history
+// GSR2's tunes: motion -> current weight, motion -> box shrink, history weight scale, the most a lagging history gives way, the motion ramp (lo, hi; hi <= lo = off), history
 // weight scale on the ramp (-1 = hscale), anti-flicker fade and box shrink on the ramp, Catmull-Rom history (1 everywhere, 2 along the ramp), the cap of the
 // still-pixel box size (upstream 20), velocity rejection (strength, threshold and slope in pixels of a 640x360 grid), the motion of the output pixel's render
 // texel (1) in place of the bilinear one (0)
-typedef struct { const char *name; float motw, boxmotw, hscale, boxtol3, mlo, mhi, hsmov, afmot, bsmov, hcr, sfcap, vrej, vlo, vk, mvnear; } g_tune;
+typedef struct { const char *name; float motw, boxmotw, hscale, lag, mlo, mhi, hsmov, afmot, bsmov, hcr, sfcap, vrej, vlo, vk, mvnear; } g_tune;
 static const g_tune G_TUNES[] = {
-    {"m1", 0.05f, 0.12f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 0,     2, 20, 0,    0,     0,     0},
-    {"r3", 0.03f, 0.02f, 1.25f, 0.03f, 0,    0,    -1, 0, 0,     0, 20, 0,    0,     0,     0},   // dev A/B only
-    {"up", 0.05f, 0.05f, 1.0f,  0.05f, 0,    0,    -1, 0, 0,     0, 20, 0,    0,     0,     0},
-    {"c0", 0.05f, 0.15f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 0.5f,  2, 12, 0,    0,     0,     1},   // the clarity steps, DM_VK_GSR2_CLARITY 0..4
-    {"c1", 0.05f, 0.20f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 0.75f, 2, 8,  0.25f, 0.5f, 1,     1},
-    {"m2", 0.05f, 0.30f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 1,     2, 4,  0.5f, 0.5f,  1,     1},   // c2, the default
-    {"c3", 0.05f, 0.50f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 1,     2, 2,  0.9f, 0.5f,  1,     1},
-    {"c4", 0.05f, 0.50f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 1,     2, 2,  1.0f, 0.75f, 0.75f, 1},
+    {"m1", 0.05f, 0.12f, 1.25f, 0,    2.0f, 8.0f, -1, 0, 0,     2, 20, 0,    0,     0,     0},
+    {"r3", 0.03f, 0.02f, 1.25f, 0,    0,    0,    -1, 0, 0,     0, 20, 0,    0,     0,     0},   // dev A/B only
+    {"up", 0.05f, 0.05f, 1.0f,  0,    0,    0,    -1, 0, 0,     0, 20, 0,    0,     0,     0},
+    {"c0", 0.05f, 0.15f, 1.25f, 0.7f, 2.0f, 8.0f, -1, 0, 0.5f,  2, 12, 0,    0,     0,     1},   // the clarity steps, DM_VK_GSR2_CLARITY 0..4
+    {"c1", 0.05f, 0.20f, 1.25f, 0.7f, 2.0f, 8.0f, -1, 0, 0.75f, 2, 8,  0.25f, 0.5f, 1,     1},
+    {"m2", 0.05f, 0.30f, 1.25f, 0.7f, 2.0f, 8.0f, -1, 0, 1,     2, 4,  0.5f, 0.5f,  1,     1},   // c2, the default
+    {"c3", 0.05f, 0.50f, 1.25f, 0.7f, 2.0f, 8.0f, -1, 0, 1,     2, 2,  0.9f, 0.5f,  1,     1},
+    {"c4", 0.05f, 0.50f, 1.25f, 0.7f, 2.0f, 8.0f, -1, 0, 1,     2, 2,  1.0f, 0.75f, 0.75f, 1},
 };
 enum { G_NT = sizeof G_TUNES / sizeof G_TUNES[0], G_CLARITY0 = 3 };
 static float ovr(float v, float o) { return isnan(o) ? v : o; }
@@ -290,14 +290,14 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             g_tune T = G_TUNES[ti];
             T.vrej = ovr(T.vrej, VKA_ENVF("DM_VK_GSR2_VREJ", NAN)); T.vlo = ovr(T.vlo, VKA_ENVF("DM_VK_GSR2_VLO", NAN)); T.vk = ovr(T.vk, VKA_ENVF("DM_VK_GSR2_VK", NAN));
             T.sfcap = ovr(T.sfcap, VKA_ENVF("DM_VK_GSR2_SFCAP", NAN)); T.mvnear = ovr(T.mvnear, VKA_ENVF("DM_VK_GSR2_MVNEAR", NAN));
-            T.boxmotw = ovr(T.boxmotw, VKA_ENVF("DM_VK_GSR2_BOXMOTW", NAN)); T.bsmov = ovr(T.bsmov, VKA_ENVF("DM_VK_GSR2_BSMOV", NAN));
+            T.boxmotw = ovr(T.boxmotw, VKA_ENVF("DM_VK_GSR2_BOXMOTW", NAN)); T.bsmov = ovr(T.bsmov, VKA_ENVF("DM_VK_GSR2_BSMOV", NAN)); T.lag = ovr(T.lag, VKA_ENVF("DM_VK_GSR2_LAG", NAN));
             float sg = VKA_ENVF("DM_VK_GSR2_MV", 1), kfov = VKA_ENVF("DM_VK_GSR2_KFOV", 1), minlerp = VKA_ENVF("DM_VK_GSR2_MINLERP", 0.3f), hmin = VKA_ENVF("DM_VK_GSR2_HMIN", 0.1f);
             float hsmov = T.hsmov < 0 ? T.hscale : T.hsmov;
-            float sig[20] = {sg, jsx, jsy, kfov, minlerp, hmin, (float)ti, sharp, 0, (float)cl, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, T.boxmotw, T.bsmov, 0, 0, 0};
+            float sig[20] = {sg, jsx, jsy, kfov, minlerp, hmin, (float)ti, sharp, 0, (float)cl, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, T.boxmotw, T.bsmov, T.lag, 0, 0};
             if (memcmp(sig, D.lsig, sizeof sig) || D.lmode != 3) { memcpy(D.lsig, sig, sizeof sig);
-                VLOGQ(present, "DLSS stand-in: GSR2 3-pass, tune %s (clarity %d; motw %.2f boxmotw %.2f bsmov %.2f hscale %.2f boxtol %.2f ramp %.0f..%.0f hcr %.0f sfcap %.0f vrej %.2f/%.2f/%.2f mvnear %.0f), RCAS %.0f, "
+                VLOGQ(present, "DLSS stand-in: GSR2 3-pass, tune %s (clarity %d; motw %.2f boxmotw %.2f bsmov %.2f hscale %.2f lag %.2f ramp %.0f..%.0f hcr %.0f sfcap %.0f vrej %.2f/%.2f/%.2f mvnear %.0f), RCAS %.0f, "
                      "signs: motion %+.0f, jitter x %+.0f y %+.0f; Kfov %.2f, min lerp %.2f, hmin %.2f",
-                     T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.boxtol3, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, sg, jsx, jsy, kfov, minlerp, hmin); }
+                     T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.lag, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, sg, jsx, jsy, kfov, minlerp, hmin); }
             float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / (float)iw * sg, (o->mv[1] ? o->mv[1] : 1.0f) / (float)ih * sg};
             float rst = (o->reset || f) ? 1.0f : 0.0f;
             struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk, align; int32_t dbase[2], mbase[2], pad[14]; } pc3 = {{(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
@@ -308,9 +308,9 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             { VkImageView in[4] = {D.luma[m ^ 1].view, D.mda[m].view, D.ycc.view, D.mda[m ^ 1].view}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GACT, in, sm, D.mdc.view, D.luma[m].view, &pc3, iw, ih); }
             D.m = m;
             int cur = D.hc ^ 1; float area = (float)ow * oh / ((float)iw * ih), sr = area * area * area;
-            struct { float rs[2], os[2], rr[2], orr[2], jit[2], scale[2], minlerp, reset; int32_t tm, tap9; float hmin, motw, boxtol, boxmotw, hscale, mlo, mrcp, hsmov, afmot, bsmov, hcr, mvnear, pad[4]; } pc1 = {
+            struct { float rs[2], os[2], rr[2], orr[2], jit[2], scale[2], minlerp, reset; int32_t tm, tap9; float hmin, motw, lag, boxmotw, hscale, mlo, mrcp, hsmov, afmot, bsmov, hcr, mvnear, pad[4]; } pc1 = {
                 {(float)iw, (float)ih}, {(float)ow, (float)oh}, {1.0f / iw, 1.0f / ih}, {1.0f / ow, 1.0f / oh}, {jx, jy}, {(float)ow / iw, sr < T.sfcap ? sr : T.sfcap}, minlerp, rst, 1, 1,
-                hmin, T.motw, T.boxtol3, T.boxmotw, T.hscale, T.mlo, T.mhi > T.mlo ? 1.0f / (T.mhi - T.mlo) : 0.0f, hsmov, T.afmot, T.bsmov, T.hcr, T.mvnear, {0}};
+                hmin, T.motw, T.lag, T.boxmotw, T.hscale, T.mlo, T.mhi > T.mlo ? 1.0f / (T.mhi - T.mlo) : 0.0f, hsmov, T.afmot, T.bsmov, T.hcr, T.mvnear, {0}};
             _Static_assert(sizeof pc1 == 128 && sizeof pc3 == 128, "push constants");
             { VkImageView in[4] = {D.h[D.hc].view, D.mdc.view, D.ycc.view, D.ycc.view}; VkSampler sm[4] = {D.ls, D.ls, D.ns, D.ns}; dpass(cb, P_GUP, in, sm, D.h[cur].view, D.e.view, &pc1, ow, oh); }
             D.hc = cur;

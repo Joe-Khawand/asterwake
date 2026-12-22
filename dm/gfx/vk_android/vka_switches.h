@@ -190,6 +190,7 @@
     X(DM_VK_GSR2_CLARITY,        2, live, present, "", 0, "=<0..4>: the GSR2 stand-in's Motion clarity step: 0 Steadiest .. 2 Balanced (tune m2) .. 4 Clearest (less...") \
     X(DM_VK_GSR2_HMIN,           0.1f, live, present, "", 0, "=<h>: GSR2's history weight floor") \
     X(DM_VK_GSR2_KFOV,           1, live, present, "", 0, "=<k>: GSR2's depth-clip field-of-view factor") \
+    X(DM_VK_GSR2_LAG,            NAN, live, present, "", 0, "=<0..1>: overrides the GSR2 tune's lag check: the most a history that lags behind gives way to the new frame (0 = off)") \
     X(DM_VK_GSR2_MINLERP,        0.3f, live, present, "", 0, "=<m>: GSR2's minimum lerp contribution") \
     X(DM_VK_GSR2_MV,             1, live, present, "", 0, "the sign of the game's motion vectors for GSR2 (default 1; -1 for A/B)") \
     X(DM_VK_GSR2_MVNEAR,         NAN, live, present, "", 0, "=<0|1>: overrides the GSR2 tune's motion source: 1 the output pixel's render texel, 0 bilinear") \
