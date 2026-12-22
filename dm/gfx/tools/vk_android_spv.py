@@ -2304,7 +2304,7 @@ def direct_raw_loads(m, tables, runs):
 def lower_image_offsets(m):
     """Lower dynamic Offset operands on OpImageFetch instructions to explicit coordinate addition (OpIAdd),
     satisfying Vulkan 1.3 SPIR-V VUID-RuntimeSpirv-Offset-10213."""
-    if not any(x[0] & 0xffff == 95 and len(x) >= 6 and x[5] & 0x10 for x in m.ins): return
+    if not any(x[0] & 0xffff == 95 and len(x) >= 6 and x[5] & 0x10 for x in m.ins): return lower_sample_offsets(m)
     type_of = {}
     for x in m.ins:
         if len(x) >= 3 and x[1] in m.types:
