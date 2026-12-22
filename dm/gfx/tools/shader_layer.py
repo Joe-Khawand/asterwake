@@ -4,7 +4,7 @@
     python3 shader_layer.py --game <title ID> --root <layer folder> [--build [--live]]
 
 The host (dm/gfx/vk_android/vka_shader.c, DM_VK_LAYER) writes, for a program with a shader the library lacks, the control section and code of each of the program's stages
-to <layer folder>/req/<key>.ctl and <key>.code, and the pairs (vertex key, pixel key) of its stages to <layer folder>/req/pairs.tsv. This tool makes a package of those records, a
+to <layer folder>/req/<key>.ctl and <key>.code, and the pairs (vertex or mesh key, pixel key) of its stages to <layer folder>/req/pairs.tsv. This tool makes a package of those records, a
 temporary profile folder that is the game's own with a shader_map.tsv of the requests (and their pairs added to shader_pairs.tsv) and runs vk_android_build.py on them
 (DM_GAMES_DIR + DM_GAMES_FIRST: the build tool reads that profile), so every module is the one a full build makes of the same shader. The library is
 <layer folder>/lib/v-<DMSH_VK_CHAIN>/dmsh_vk.lib; the prepared library (shaders/v-<V>/) is never touched, and this file is not one of the chain's files, so no library version moves.
@@ -226,17 +226,37 @@ def split_requests(reqs, pairs, kept, built, linked=()):
     return set(reqs) - verify, verify
 
 
-def compute_defaults(game, reqs):
-    """Only fields the split did not supply. Keep complete tables byte-identical, including manual answers. A task or mesh program the split missed has its layout read here too:
-    without one it cannot be translated. Its pixel shaders are not known here: nothing is padded for them"""
+def mesh_partners(reqs, pairs):
+    """{mesh key: its pixel keys} of the requested pairs, whose first key is a vertex or a mesh program"""
+    out = {}
+    for m, p in pairs:
+        if m in reqs and reqs[m][2] == 'ms': out.setdefault(m, set()).add(p)
+    return out
+
+
+def add_partners(new, row):
+    """A mesh program the split knows, drawn with pixel shaders the split did not pair it with: both sets of partners, and the inputs padded for either (after -2, mesh_facts)"""
+    if 'mesh' not in new or 'mesh' not in row or set(new['pair']) <= set(row.get('pair', ())): return {}
+    split = lambda l: (l[:l.index(-2)], l[l.index(-2) + 1:]) if -2 in l else (l, [])
+    (layout, a), (_, b) = split(row['mesh']), split(new['mesh'])
+    return {'mesh': layout + ([-2, *sorted({*a, *b})] if a or b else []), 'pair': sorted({*new['pair'], *row.get('pair', ())})}
+
+
+def compute_defaults(game, reqs, pairs=()):
+    """Only fields the split did not supply, and a mesh program's new pixel shaders. Keep complete tables byte-identical, including manual answers. A task or mesh program the
+    split missed has its layout read here too: without one it cannot be translated"""
     defaults = {k: S.compute_facts(ctl) for k, (ctl, _, st) in reqs.items() if st == 'cs'}
-    defaults |= {k: S.mesh_facts(k, st, ctl, code, {}, ()) for k, (ctl, code, st) in reqs.items() if st in ('ts', 'ms')}
+    codes = {k: (None, None, None, code) for k, (_, code, st) in reqs.items() if st == 'ps'}   # (mesh_facts reads the inputs of the pixel shaders)
+    late = mesh_partners(reqs, pairs)
+    defaults |= {k: S.mesh_facts(k, st, ctl, code, codes, [(k, p, 'mesh') for p in late.get(k, ())]) for k, (ctl, code, st) in reqs.items() if st in ('ts', 'ms')}
     src = game.table('shader_facts.tsv')
     if defaults and src.is_file():
         for line in src.read_text().splitlines():
             key, _, row = line.partition('\t')
             if key in defaults:
-                for field in json.loads(row): defaults[key].pop(field, None)
+                row = json.loads(row); more = add_partners(defaults[key], row)
+                for field in row: defaults[key].pop(field, None)
+                defaults[key].update(more)
                 if not defaults[key]: del defaults[key]
     return defaults
 
@@ -257,7 +277,8 @@ def game_inputs(game):
 
 
 def make_inputs(game, reqs, pairs, work, defaults=None):
-    """<work>/pkg (the package: <stage>_req.bin, one record per key) and <work>/profile/<id>/ (the game's profile with the requests' map and pairs) → (pkg, profile root)"""
+    """<work>/pkg (the package: <stage>_req.bin, one record per key) and <work>/profile/<id>/ (the game's profile with the requests' map and pairs) → (pkg, profile root).
+    pairs: the vertex programs' (a mesh program's are in defaults, compute_defaults)"""
     work = Path(work)
     if work.exists(): shutil.rmtree(work)
     pkg, prof = work / 'pkg', work / 'profile' / game.id
@@ -281,7 +302,7 @@ def make_inputs(game, reqs, pairs, work, defaults=None):
             for line in src.read_text().splitlines():
                 if line.strip() and not line.startswith('#'):
                     key, row = line.split('\t', 1)
-                    facts.setdefault(key, {}).update(json.loads(row))   # preserve the profile's answers, including manual overrides
+                    facts[key] = {**json.loads(row), **facts.get(key, {})}   # preserve the profile's answers, including manual overrides (compute_defaults leaves them out)
         (prof / 'shader_facts.tsv').write_text(''.join(k + '\t' + json.dumps(facts[k], sort_keys=True, separators=(',', ':')) + '\n' for k in sorted(facts)))
     for f in game.dir.iterdir():
         if f.name == 'shader_facts.tsv' and facts: continue
@@ -536,7 +557,7 @@ def main(argv=None):
     except (OSError, ValueError): state = None
     # NVN2 hashes only the first 0x48 control bytes. The workgroup and shared bytes start at +0x58.
     # A new layout or a result built without these facts must not inherit the old translation.
-    defaults = compute_defaults(game, reqs)
+    defaults = compute_defaults(game, reqs, pairs)
     # built.tsv describes the last publication. The state saved before translation can belong
     # to an interrupted replacement, so it is only evidence for individual result files.
     # A legacy key also omits the driver table. Keep those bytes out of the translator's facts.
@@ -554,9 +575,17 @@ def main(argv=None):
     keys = pick(reqs, pairs, built, version, a.batch, repair_vs)
     run = {k: reqs[k] for k in keys}; run_pairs = [(v, p) for v, p in pairs if v in run and p in run]
     # A new edge can involve two settled shaders. Only publication settles the new padding and pixel variant.
+    meshes = mesh_partners(run, run_pairs)
+    run_pairs = [(v, p) for v, p in run_pairs if v not in meshes]
     partners = vs_partners(game.dir, run, run_pairs)
     stamps.update({v: ','.join(ps) for v, ps in partners.items() if v in run})
-    stamps.update(dict.fromkeys(paired_pixels(partners), 'paired'))
+    paired = paired_pixels(partners)
+    stamps.update(dict.fromkeys(paired, 'paired'))
+    # A mesh program's layout and its pixel shaders' decorations follow their pairs, and a pixel shader's also whether a vertex program uses it
+    late = {m: defaults[m] for m in meshes if m in defaults}
+    for p in paired_pixels(meshes): late[p] = {'mesh': sorted(m for m, ps in meshes.items() if p in ps), 'paired': p in paired}
+    provenance.update(late)
+    stamps.update({k: json.dumps(v, sort_keys=True, separators=(',', ':')) for k, v in late.items()})
     if any(k not in run and not settled(built.get(k), version) for k in reqs): pair_bytes = None
     todo = [k for k in keys if changed(k) or built.get(k, ('',))[0] != 'ok']
     if not todo:

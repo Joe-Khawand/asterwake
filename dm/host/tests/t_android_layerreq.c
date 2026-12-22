@@ -104,7 +104,7 @@ static char *slurp(const char *p) {
     char *b = calloc(1, (size_t)n + 1); if (fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; } fclose(f); return b;
 }
 
-// What vka_shader.c does at a program whose shaders the (empty) library lacks: every stage is asked for, the program's (vertex, pixel) pairs with them
+// What vka_shader.c does at a program whose shaders the (empty) library lacks: every stage is asked for, the program's (vertex or mesh, pixel) pairs with them
 static vka_lreq *program(const vka_keyset *done, const uint64_t *keys, const char *const *stage, unsigned n) {
     vka_lreq *r = calloc(1, sizeof *r); uint8_t ctl[0xd8], code[300];
     for (unsigned i = 0; i < n; i++) {
@@ -113,7 +113,7 @@ static vka_lreq *program(const vka_keyset *done, const uint64_t *keys, const cha
         vka_lreq_add(r, keys[i], ctl, sizeof ctl, code, 100 + 50 * i);
     }
     for (unsigned a = 0; r->ns && a < n; a++) for (unsigned b = 0; b < n; b++)
-        if (!strcmp(stage[a], "vertex") && !strcmp(stage[b], "pixel")) vka_lreq_pair(r, keys[a], keys[b]);
+        if (vka_lreq_pairs(stage[a], stage[b])) vka_lreq_pair(r, keys[a], keys[b]);
     return r;
 }
 // The caller's unmarking (vka_shader.c req_unwritten): the keys and pairs handed back
@@ -227,6 +227,8 @@ static void test_requests(void) {
     CHECK(ask(&q, lr, &done, p1, s1, 3) == 0, "the same program again: nothing asked");
     const uint64_t p3[1] = {0x3333000000000005ull}; const char *s3[1] = {"compute"};
     CHECK(ask(&q, lr, &done, p3, s3, 1) == 1, "a compute program queued");
+    const uint64_t pm[3] = {0x4444000000000007ull, 0x4444000000000008ull, 0x1111000000000002ull}; const char *sm[3] = {"task", "mesh", "pixel"};   // a mesh program is told its pixel shader
+    CHECK(ask(&q, lr, &done, pm, sm, 3) == 2, "a mesh program queued");
     vka_lrq_drain(&q);
     char f[800];
     for (int i = 0; i < 3; i++) {
@@ -236,9 +238,9 @@ static void test_requests(void) {
     snprintf(f, sizeof f, "%s/req/%016llx.code", lr, (unsigned long long)p2[1]); CHECK(fsize(f) == 150, "%s: %ld", f, fsize(f));   // (the program's stage 1: 150 bytes)
     snprintf(f, sizeof f, "%s/req/%016llx.ctl", lr, (unsigned long long)p3[0]); CHECK(fsize(f) == 0xd8, "compute request");
     snprintf(f, sizeof f, "%s/req/pairs.tsv", lr); char *pairs = slurp(f);
-    CHECK(pairs && !strcmp(pairs, "1111000000000001\t1111000000000002\n1111000000000001\t2222000000000002\n"), "pairs.tsv: %s", pairs ? pairs : "(none)");
+    CHECK(pairs && !strcmp(pairs, "1111000000000001\t1111000000000002\n1111000000000001\t2222000000000002\n4444000000000008\t1111000000000002\n"), "pairs.tsv: %s", pairs ? pairs : "(none)");
     free(pairs);
-    CHECK(q.written == 5, "%llu stages written", q.written);
+    CHECK(q.written == 7, "%llu stages written", q.written);
     // A later run (a new key set): an earlier run's request is on disk, so it is not written again, and its program adds no pairs
     static vka_keyset done2; static vka_lrq q2 = VKA_LRQ_INIT;
     snprintf(f, sizeof f, "%s/req/%016llx.ctl", lr, (unsigned long long)p3[0]); FILE *o = fopen(f, "wb"); fputs("x", o); fclose(o);   // (marked: a 1-byte .ctl)

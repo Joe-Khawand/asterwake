@@ -430,8 +430,8 @@ class Pending(unittest.TestCase):
             lib, game = Path(tmp) / 'pack/dmsh_vk.lib', '0000000000000001'
             self.library(lib, game, (v, p, m, other))
             data = bytearray(lib.read_bytes())
-            # dmsh_vk_entry stage, module count, flags. Only a per-primitive pixel requires a vertex variant.
-            for i, stage, flags in [(1, 4, 8192), (2, 7, 8192), (3, 4, 16384)]:
+            # dmsh_vk_entry stage, module count, flags. Only a per-primitive pixel requires a vertex variant, and its mesh program is no vertex program.
+            for i, stage, flags in [(1, 4, 8192), (2, 7, 8192), (3, 4, 8192)]:
                 struct.pack_into('<BBH', data, 128 + i * 64 + 16, stage, 1, flags)
             lib.write_bytes(data)
             self.assertEqual(self.java('drop', layer, lib, game), '2')

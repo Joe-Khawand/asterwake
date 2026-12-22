@@ -2015,8 +2015,9 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Symptom:** a mesh or task shader that is not in the game's scan stays missing for good. The shader layer's log says `mesh program without a mesh layout` for it.
 - **Cause:** the translator needs the program's mesh layout. The split writes it into `shader_facts.tsv`, but the layer only made up missing answers for compute shaders.
 - **Fix:** `shader_layer.py` `compute_defaults` reads the layout from the captured control and code bytes with the split's own `mesh_facts`. It gives the split's layout for all 51 captured Ocarina of Time mesh and task programs.
-- **Limits:** the request does not name the mesh's pixel shader. Vectors that only the pixel shader reads are not padded (19 of the 1,082 programs with known layouts need that), and such a draw is still skipped. Where mesh draws run through compute (`DM_VK_MESH_EMU`, the default on a device without task shaders) values per primitive reach the pixel shader as they are. On a native mesh pipeline a pixel shader not built for them reads undefined values (16 of the 1,082 write such vectors; a primitive number alone needs nothing).
-- **Check:** `test_shader_layer.py` `test_mesh_program_the_scan_missed`. Not run on a device.
+- **Its pixel shader:** the host records a program's (mesh, pixel) pair in `pairs.tsv` beside the (vertex, pixel) ones. `compute_defaults` then pads the vectors only the pixel shader reads (19 of the 1,082 programs with known layouts need that), and the library build marks the inputs the mesh writes per primitive (16 of the 1,082), which a native mesh pipeline otherwise reads as undefined values. A new pair translates the mesh and that pixel shader again. Without the pair, 3 of the 7 pixel shaders of 11 captured Mario Kart World mesh programs lost those inputs; with it all 19 modules are the full scan's, byte for byte, as are 118 of Ocarina of Time (48 mesh programs).
+- **Limits:** a mesh and a pixel shader bound from two different programs are paired only when one program names both. A program that lacks nothing records no pair.
+- **Check:** `test_shader_layer.py` `test_mesh_program_the_scan_missed` and `test_late_mesh_program_knows_its_pixel_shader`, `t_android_layerreq`. Not run on a device.
 
 ### A mesh shader that writes a primitive number had no layout
 
