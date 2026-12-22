@@ -162,7 +162,7 @@ static int layout_make(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout
         L = calloc(1, sizeof *L);
         if (!L) { pthread_mutex_unlock(&g_mu); return 0; }
     }
-    L->ndesc = ndesc; L->push = V.push_desc && ndesc <= V.max_push;
+    L->ndesc = ndesc; L->push = V.push_desc && ndesc <= V.max_push; L->id = h;
     VkDescriptorSetLayoutBinding *lb = calloc(k.n ? k.n : 1, sizeof *lb);
     if (!lb) {
         if (!target) { free(L); pthread_mutex_unlock(&g_mu); }
@@ -579,6 +579,7 @@ typedef struct {
     VkPipelineColorBlendAttachmentState cb[8]; VkPipelineColorBlendStateCreateInfo bs; VkDynamicState dyn[24]; VkPipelineDynamicStateCreateInfo dy;
     VkFormat cf[8]; VkPipelineRenderingCreateInfo ri; VkGraphicsPipelineCreateInfo ci; int tess, mesh;   // mesh: a task / mesh pipeline (pstate_fill)
     VkDescriptorSetLayout set0;   // the layout's set 0 (the library probe's independent-sets layout)
+    uint64_t lay_id;              // the layout's vka_layout.id
     VkShaderModule generated;   // optional pass-through tessellation control stage
     vka_shader *sh[VKA_NSTAGE]; int pinned;   // pinned: pstate_fill holds sh's modules until pstate_free (vka_shader_pin)
 } pstate;
@@ -648,7 +649,7 @@ static int conservative_supported(const vka_gkey *k, vka_shader *const sh[VKA_NS
 // 0 = a stage's module is missing (logged by vka_shader_module). The stage modules are the caller's until its pstate_free, also after a 0
 static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {
     memset(P, 0, sizeof *P);
-    memcpy(P->sh, sh, sizeof P->sh);
+    memcpy(P->sh, sh, sizeof P->sh); P->lay_id = lay->id;
     vka_shader_pin(P->sh, VKA_NSTAGE); P->pinned = 1;
     // Stages: vertex, tess control, tess evaluation, geometry, fragment; the GL depth constant on the last of the first four. A mesh pipeline (NVN2 task and mesh programs,
     // nvnCommandBufferDrawMeshTasks): task (optional), mesh, fragment, the GL depth constant on the mesh stage; it has no vertex input or input assembly state
@@ -1249,13 +1250,14 @@ static void lib_why(int kind, const void *key, char *out, size_t cap) {
     for (unsigned b = 0; b < sizeof name / sizeof name[0]; b++) if (d & (1u << b) && o < cap) o += (size_t)snprintf(out + o, cap - o, " %s", name[b]);
 }
 // cached: PART_CACHED only a part that is made already or that a cache holds: nothing is compiled, no other thread waited for (VK_NULL_HANDLE: neither, and the key is free again);
-// PART_STORE made for the parts store (vka_parts.inc): into this thread's own cache t_part_pc, in no map, and let go (returned only as made or not). A PART_CACHED part comes
-// from t_part_pc when there is one
+// PART_STORE made for the parts store (vka_parts.inc): into this thread's own cache t_part_pc (none for a part: it is not made), in no map, and let go (returned only as made
+// or not). A PART_CACHED part comes from t_part_pc when there is one. t_part_pc: the pre-rasterization part's and the fragment part's
 enum { PART_CACHED = 1, PART_STORE = 2 };
-static _Thread_local VkPipelineCache t_part_pc; static _Thread_local int t_part_alone;   // alone: the only compile of the pass now, so a crash is this shader's
+static _Thread_local VkPipelineCache t_part_pc[2]; static _Thread_local int t_part_alone;   // alone: the only compile of the pass now, so a crash is this shader's
 static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPipelineCreateInfo *ci, VkGraphicsPipelineLibraryFlagsEXT part, int *refused, uint64_t vs, uint64_t fs, int cached) {
     uint64_t h = fnv(key, klen, 1469598103934665603ull);
-    void *hit = NULL;
+    void *hit = NULL; VkPipelineCache own = t_part_pc[kind == L_FS];
+    if (cached == PART_STORE && !own) return VK_NULL_HANDLE;
     if (cached != PART_STORE) {
         pthread_mutex_lock(&g_mu);
         while ((hit = km_get(&g_lib[kind], key, h)) == LIB_BUSY) {
@@ -1275,7 +1277,7 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
     uint64_t t0 = now_ns();
     if (cached == PART_STORE && t_part_alone) spec_begin(vs ? vs : fs);
     int bs = build_begin(g_lib_name[kind], vs, fs);
-    VkPipeline p = VK_NULL_HANDLE; VkResult r = pc_graphics(t_part_pc ? t_part_pc : shp && (g_pre_adapt & A_NOCACHE) ? VK_NULL_HANDLE : g_pc, ci, &p);
+    VkPipeline p = VK_NULL_HANDLE; VkResult r = pc_graphics(own ? own : shp && (g_pre_adapt & A_NOCACHE) ? VK_NULL_HANDLE : g_pc, ci, &p);
     build_end(bs);
     ci->pNext = li.pNext;
     if (cached == PART_STORE) {
@@ -1418,21 +1420,22 @@ static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
     fk->layout = P->ci.layout; fk->rp = rp; fk->samples = (uint8_t)P->ms.rasterizationSamples; fk->a2c = (uint8_t)P->ms.alphaToCoverageEnable; fk->vin_static = (uint8_t)k->vin_static;
     fk->disabled_samples = k->disabled_samples;
 }
-static int parts_on(void); static int parts_load(pstate *P, gpl_parts *G, int frame);   // the shader parts made before play (vka_parts.inc)
-// 1 = both shader parts of G are made already (in the map, neither refused nor being made): a link of them compiles no shader
-static int gpl_ready(const gpl_parts *G) {
+static int parts_on(void); static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame);   // the shader parts made before play (vka_parts.inc)
+// The shader parts of G made already (in the map, neither refused nor being made): 1 pre-rasterization, 2 fragment
+static int gpl_made(const gpl_parts *G) {
     int r;
     pthread_mutex_lock(&g_mu);
     if (g_pre_adapt & A_COMBINED) {
-        void *v = km_get(&g_lib[L_PREFS], &G->key, fnv(&G->key, sizeof G->key, 1469598103934665603ull)); r = v && v != LIB_BUSY && v != LIB_REFUSED;
+        void *v = km_get(&g_lib[L_PREFS], &G->key, fnv(&G->key, sizeof G->key, 1469598103934665603ull)); r = v && v != LIB_BUSY && v != LIB_REFUSED ? 3 : 0;
     } else {
         void *a = km_get(&g_lib[L_PRE], &G->key.pre, fnv(&G->key.pre, sizeof G->key.pre, 1469598103934665603ull));
         void *b = km_get(&g_lib[L_FS], &G->key.fs, fnv(&G->key.fs, sizeof G->key.fs, 1469598103934665603ull));
-        r = a && a != LIB_BUSY && a != LIB_REFUSED && b && b != LIB_BUSY && b != LIB_REFUSED;
+        r = (a && a != LIB_BUSY && a != LIB_REFUSED) | (b && b != LIB_BUSY && b != LIB_REFUSED) << 1;
     }
     pthread_mutex_unlock(&g_mu);
     return r;
 }
+static int gpl_ready(const gpl_parts *G) { return gpl_made(G) == 3; }   // both: a link of them compiles no shader
 // DM_VK_GPL_PAR_FS (restart, default 0 while it is measured): when neither shader part of a pipeline is made or being made, its fragment shader library is made on a
 // helper thread while the caller makes the pre-rasterization one, so a draw waits for the longer of the two instead of both (Turnip on the Adreno 740, Ocarina of
 // Time's first area visits, 2026-11-29: 600-935 ms a new pre-rasterization library, 57-446 ms a new fragment one, one after the other on the frame path)
@@ -1503,7 +1506,7 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int *ready) {
         if (k->vin_static) { memcpy(key.va, k->va, sizeof key.va); memcpy(key.vb, k->vb, sizeof key.vb); }
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pVertexInputState = &P->vi, .pInputAssemblyState = &P->ia, .pDynamicState = &G.dy[L_VI]};
         if (!(part[nparts++] = lib_make(L_VI, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, NULL, 0, 0, 0))) return VK_NULL_HANDLE; }
-    if (parts_on() && !gpl_ready(&G)) parts_load(P, &G, 0);
+    if (parts_on() && !gpl_ready(&G)) parts_load(P, k, &G, 0);
     if (!gpl_shader_parts(P, &G, part, &nparts, 0)) return VK_NULL_HANDLE;
     {   fokey key; memset(&key, 0, sizeof key);
         memcpy(key.cfmt, k->cfmt, sizeof key.cfmt); key.dfmt = k->dfmt; key.sfmt = k->sfmt; key.ncolor = k->ncolor; key.samples = (uint8_t)P->ms.rasterizationSamples; key.a2c = k->a2c;
@@ -3220,7 +3223,7 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
             // in the try above (DRV_PROBE_NS): there only parts made this run are used
             enum { DRV_PROBE_NS = 2000000 };
             if (!p && !P->generated && !P->mesh && !k->exclusive && !k->conservative && !k->representative && VKA_ENV("DM_VK_PSO_JOIN", 1)) {
-                gpl_parts G; VkPipeline part[2]; uint32_t np = 0; gpl_keys(P, k, &G); ready = dns < DRV_PROBE_NS ? gpl_shader_parts(P, &G, part, &np, PART_CACHED) || parts_load(P, &G, 1) : gpl_ready(&G);
+                gpl_parts G; VkPipeline part[2]; uint32_t np = 0; gpl_keys(P, k, &G); ready = dns < DRV_PROBE_NS ? gpl_shader_parts(P, &G, part, &np, PART_CACHED) || parts_load(P, k, &G, 1) : gpl_ready(&G);
             }
         }
         pstate_free(P);
