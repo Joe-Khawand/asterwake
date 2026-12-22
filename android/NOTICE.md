@@ -114,6 +114,12 @@ headers (MIT, [dm/third_party/fidelityfx-fsr1](../dm/third_party/fidelityfx-fsr1
 Super Resolution 3.1's upscaler passes from the FidelityFX SDK 1.1.4, compiled to SPIR-V (`dm/gfx/vk_android/fsr3/*.h`): Copyright (c) Advanced Micro Devices, Inc., under the MIT
 license in [dm/third_party/fidelityfx-fsr3](../dm/third_party/fidelityfx-fsr3/LICENSE.txt).
 
+**OpenGL games.** For games that draw with OpenGL the APK carries Mesa's EGL and Zink, OpenGL on Vulkan by Mike Blumenkrantz, Erik Faye-Lund, Dave Airlie and the other
+[Mesa](https://gitlab.freedesktop.org/mesa/mesa) contributors, at [commit 01638af](https://gitlab.freedesktop.org/mesa/mesa/-/commit/01638af585b5) with Asterwake's
+[host-vulkan.patch](tools/mesa-gl/host-vulkan.patch), and [libdrm](https://gitlab.freedesktop.org/mesa/libdrm) 2.4.133 linked in. Both are MIT-licensed, with some Mesa files under the SGI Free
+Software License B 2.0, the Boost Software License 1.0 or the Apache License 2.0: [the texts](tools/mesa-gl/LICENSE.txt), also in the archive in the APK (`assets/gl/mesa-gl.zip`).
+[The build script](tools/mesa-gl/build.sh) makes it.
+
 `Lossless.dll` belongs to Lossless Scaling (proprietary, sold separately). It is never in this repository or in an APK: the user supplies their own copy, which the
 launcher finds on the phone or lets the user pick, and copies into the app's private files.
 

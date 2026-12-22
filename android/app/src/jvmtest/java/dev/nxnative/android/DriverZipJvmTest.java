@@ -99,6 +99,11 @@ public final class DriverZipJvmTest {
         check(!new File(d, ".hidden").exists(), "dot files skipped");
         unchanged(root, "after the install");
 
+        File gl = new File(t, "mesa-gl");   // Mesa's OpenGL (MesaGl): one folder, named by the build
+        for (String id : new String[] {"6bcf77be9ac0d39a", "0123456789abcdef"})
+            DriverZip.installOnly(gl, new java.io.ByteArrayInputStream(zip(new String[][] {{"libEGL_aw.so", id}, {"libgallium_dri.so", "g"}, {"meta.json", "{}"}})), id, "libEGL_aw.so");
+        check(gl.list().length == 1 && read(new File(gl, "0123456789abcdef/libEGL_aw.so")).equals("0123456789abcdef"), "the newer build replaces the older one");
+
         String why = refused(root, nonUtf8Name(), "an entry name that is not UTF-8");
         check(why.contains("not UTF-8"), "the malformed zip (an IllegalArgumentException in the zip reader)'s reason: " + why);
         unchanged(root, "malformed name");

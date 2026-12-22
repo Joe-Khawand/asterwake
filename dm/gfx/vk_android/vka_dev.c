@@ -115,6 +115,8 @@ static void fp_wrap_compiles(void) {
 }
 // Keep the device recipe (including all pointed-to data) for the hold's compiler.
 static VkDeviceCreateInfo g_dci;
+#include "vka_glext.h"
+const VkDeviceCreateInfo *vka_device_info(void) { return &g_dci; }
 VkResult vka_hold_device(VkDevice *dev) { return vk.vkCreateDevice(V.pd, &g_dci, NULL, dev); }
 static int init_once(void) {
     void *lib = vka_driver_open();   // DM_VK_DRIVER: a custom driver through libadrenotools (vka_driver.c); NULL = the system's
@@ -175,7 +177,7 @@ static int init_once(void) {
 
     uint32_t nde = 0; vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, NULL);
     VkExtensionProperties *de = calloc(nde ? nde : 1, sizeof *de); vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de);
-    static const char *dext[40]; uint32_t ndext = 0;
+    static const char *dext[VKA_MAX_DEXT]; uint32_t ndext = 0;
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
       if (qn) VLOGQ(dev, "device extensions of the vendor:%s", q); }
@@ -428,7 +430,10 @@ static int init_once(void) {
             V.cs_storage_robust, x_pr, x_pr && fpr.pipelineRobustness, x_rob && frob.robustBufferAccess2, uab_ok);
         if (x_pr) fpr.pipelineRobustness = V.cs_storage_robust;
     }
-    f2.features.robustBufferAccess = VK_FALSE; f13.robustImageAccess = VK_FALSE;
+    if (vka_guest_vulkan) f12.descriptorBindingUniformBufferUpdateAfterBind = f12.descriptorBindingStorageBufferUpdateAfterBind = f12.descriptorBindingUniformTexelBufferUpdateAfterBind =
+        f12.descriptorBindingStorageTexelBufferUpdateAfterBind = VK_FALSE;   // (not together with robustBufferAccess on every device; the host's own sets use neither)
+    else f2.features.robustBufferAccess = VK_FALSE;
+    f13.robustImageAccess = VK_FALSE;
     f12.bufferDeviceAddressCaptureReplay = VK_FALSE; f12.bufferDeviceAddressMultiDevice = VK_FALSE;
     frob.robustBufferAccess2 = VK_FALSE; frob.robustImageAccess2 = VK_FALSE;   // only nullDescriptor: unbound slots read a null descriptor
     ffault.deviceFaultVendorBinary = VK_FALSE; g_fault_on = x_fault && ffault.deviceFault;   // (the vendor's binary dump: not read)
@@ -449,6 +454,7 @@ static int init_once(void) {
     V.minmax = f12.samplerFilterMinmax;   // (enabled with the rest of f12)
     V.bda = f12.bufferDeviceAddress; V.uab = f12.descriptorBindingSampledImageUpdateAfterBind && f12.descriptorBindingPartiallyBound && f12.runtimeDescriptorArray;
     V.placed = placed && fmp.memoryMapPlaced; V.placed_range = placed && fmp.memoryMapRangePlaced; V.unmap_reserve = placed && fmp.memoryUnmapReserve;
+    if (vka_guest_gl) ndext = gl_exts(&f2, dext, ndext);
     static const float prio = 1.f;
     static VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueCount = 1, .pQueuePriorities = &prio};
     qci.queueFamilyIndex = V.qf;

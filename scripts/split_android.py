@@ -16,6 +16,7 @@ import dmsh_chain
 import game
 
 TABLES = ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
+MAP_HEADER = 'package\tindex\tstage\tdm_ctl_sha16\tsource\n'
 STAGES = {'vs': 'vertex', 'hs': 'hull', 'ds': 'domain', 'gs': 'geometry', 'ps': 'pixel', 'cs': 'compute', 'ts': 'task', 'ms': 'mesh'}
 
 
@@ -23,6 +24,20 @@ def records(path):
     with path.open(encoding='utf-8') as f:
         for line in f:
             if line.strip() and not line.startswith('#'): yield line.rstrip('\n').split('\t')
+
+
+def publish_none(g, pkg, outputs):
+    """A game that draws with Vulkan itself hands the phone's driver its own SPIR-V while it runs (dm/gfx/vk_android/vka_guestvk.c), one that draws with OpenGL gives Mesa its
+    shaders' text (vka_guestgl.c): there is nothing to scan or translate, and the marker says so ('none')"""
+    gl = g.get('graphics') == 'gl'   # (the launcher unpacks Mesa for it: MesaGl.java)
+    pkg.mkdir(parents=True, exist_ok=True)
+    for name, out in zip(TABLES, outputs, strict=True):
+        text = MAP_HEADER if name == TABLES[0] else ''
+        out.write_text(text, encoding='utf-8'); g.table(name).write_text(text, encoding='utf-8')
+    tmp = g.table('split.tsv.partial')
+    tmp.write_text(f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t0\nnone\t1\n' + ('api\tgl\n' if gl else ''), encoding='utf-8')
+    os.replace(tmp, g.table('split.tsv'))
+    print(f'shaders: {g.id} draws with {"OpenGL" if gl else "Vulkan"} and brings its own shaders: nothing to translate', flush=True)
 
 
 def publish(g, pkg, sources, unreadable=0):
@@ -33,7 +48,7 @@ def publish(g, pkg, sources, unreadable=0):
         tmp = Path(td)
         for name, src in zip(TABLES, sources): shutil.copyfile(src, tmp / name)
         rows = records(tmp / TABLES[0])
-        if next(rows, None) != ['package', 'index', 'stage', 'dm_ctl_sha16', 'source']:
+        if next(rows, None) != MAP_HEADER.split():
             raise ValueError('invalid split shader map header')
         indices, keys = collections.Counter(), set()
         for row in rows:
@@ -105,8 +120,7 @@ def main():
         os.environ['NX_OODLE_BUILD'] = '\t'.join(['v' + os.environ['NX_PACK_VERSION'], *[f'{m}={observed[m]}' for m in mods]])
     api = g.get('graphics')
     if api == 'ambiguous': raise ValueError(f'{g.id} imports multiple guest graphics APIs; the required renderer is ambiguous')
-    if api in ('vulkan', 'gl'):
-        raise ValueError(f'{g.id} uses guest {api}; this Android renderer translates guest NVN')
+    if api in ('vulkan', 'gl'): return publish_none(g, Path(sys.argv[3]), [Path(p) for p in sys.argv[4:8]])
     # A provisional profile has no independently known list of shaders. Always scan the whole dump.
     os.environ['DM_SPLIT_TARGETED'] = '0'
     os.environ['DM_SPLIT_SELECTED'] = '0'

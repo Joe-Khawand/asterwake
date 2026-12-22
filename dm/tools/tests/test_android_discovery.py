@@ -122,18 +122,39 @@ class Discovery(unittest.TestCase):
         other_id = TITLE + 0x200000
         p = self.exe / 'main.npdm'; b = bytearray(p.read_bytes())
         struct.pack_into('<Q', b, 0x90, other_id); p.write_bytes(b)
-        (self.exe / 'main').write_bytes(module('other', ('vkCreateDevice',)))
+        (self.exe / 'main').write_bytes(module('other', ('vkCreateDevice', 'vkCmdDrawMeshTasksEXT')))   # one the Metal layer lacks
+        (self.exe / 'subsdk7').write_bytes(module('loader', (), ('vkCreateDevice', 'vkCmdDrawMeshTasksEXT')))   # the console's Vulkan loader: would take every vk* call
         other = android_profile.discover(self.profiles, other_id, 32, self.exe, self.rom, [self.base], {}, can_create=True)
         self.assertEqual(other.get('modules'), 'main sdk')
         self.assertEqual(other.get('graphics'), 'vulkan')
         self.assertNotEqual(first.get('survey_key'), other.get('survey_key'))
         self.assertEqual(game.Game(first.dir).get('graphics'), 'nvn')
         args = [self.rom, self.exe / 'main', self.root / 'pkg', *[self.root / n for n in split_android.TABLES]]
-        log = self.root / 'unsupported.log'
-        rc = pack_android.run_in_process(REPO / 'scripts/split_android.py', args, {'DM_GAME': other.id}, log)
-        self.assertNotEqual(rc, 0)
-        self.assertIn('uses guest vulkan', log.read_text())
+        log = self.root / 'split.log'
+        # A game that draws with Vulkan itself: nothing to scan, said in the marker, and a pack without a library
+        with mock.patch('shader_split.main') as scan:
+            self.assertEqual(pack_android.run_in_process(REPO / 'scripts/split_android.py', args, {'DM_GAME': other.id}, log), 0, log.read_text())
+        scan.assert_not_called()
+        self.assertEqual(dict(r.split('\t') for r in other.table('split.tsv').read_text().splitlines()),
+                         {'game': other.id, 'inputs': dmsh_chain.inputs(other), 'count': '0', 'none': '1'})
+        self.assertTrue((self.root / 'pkg').is_dir() and all((self.root / n).is_file() for n in split_android.TABLES))
+        self.assertIsNone(pack_android.pack_shaders(None, other, self.root, self.root / 'pack', None, generated=True))
+        android_profile.replace_value(other, 'graphics', 'ambiguous')
+        self.assertNotEqual(pack_android.run_in_process(REPO / 'scripts/split_android.py', args, {'DM_GAME': other.id}, log), 0)
+        self.assertIn('multiple guest graphics APIs', log.read_text())
         self.assertFalse(other.table('split.tsv').exists())
+
+    def test_opengl_game(self):
+        (self.exe / 'main').write_bytes(module('other', ('eglCreateWindowSurface', 'glShaderSource')))
+        (self.exe / 'subsdk7').write_bytes(module('gpu', (), ('eglCreateWindowSurface', 'glShaderSource', 'SDK MW+Nintendo+NintendoSDK_OpenGL-18_3_0-Release')))   # NVIDIA's driver: never loaded
+        g = self.discover()
+        self.assertEqual((g.get('graphics'), g.get('modules')), ('gl', 'main sdk'))
+        args = [self.rom, self.exe / 'main', self.root / 'pkg', *[self.root / n for n in split_android.TABLES]]; log = self.root / 'split.log'
+        with mock.patch('shader_split.main') as scan:
+            self.assertEqual(pack_android.run_in_process(REPO / 'scripts/split_android.py', args, {'DM_GAME': g.id}, log), 0, log.read_text())
+        scan.assert_not_called()
+        self.assertIn('none\t1\napi\tgl\n', g.table('split.tsv').read_text())
+        self.assertIsNone(pack_android.pack_shaders(None, g, self.root, self.root / 'pack', None, generated=True))
 
     def test_invalid_modules_and_architecture(self):
         p = self.exe / 'main.npdm'; b = bytearray(p.read_bytes()); b[0xc] = 0; p.write_bytes(b)

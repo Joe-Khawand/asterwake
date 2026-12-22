@@ -585,7 +585,7 @@ final class Job {
         boolean[] done = new boolean[n], present = new boolean[n];
         for (int i = 0; i < n; i++) { done[i] = "done".equals(stepState(STEPS[i])); present[i] = true; }
         present[REWRITE] = Outputs.codeComplete(pack(), codeModules());
-        present[SHADERS] = codeOnly() || Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN);   // a code-only job has no library to lose
+        present[SHADERS] = codeOnly() || Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN) || noShaders();   // a code-only job has no library to lose
         boolean[] r = Outputs.redo(done, present, USES);
         java.util.List<String> out = new java.util.ArrayList<>();
         try {
@@ -618,8 +618,11 @@ final class Job {
         return -1;
     }
 
+    /** The game brings its own shaders (Profile.noShaders): nothing to translate or to compile ahead */
+    boolean noShaders() { Profile p = profile(); return p != null && p.noShaders; }
+
     /** Pack publication is durable across a paused or interrupted GPU pass. */
-    synchronized boolean preparesGpu() { return !codeOnly() && !"fake".equals(BuildConfig.NX_PACK_ENGINE); }
+    synchronized boolean preparesGpu() { return !codeOnly() && !noShaders() && !"fake".equals(BuildConfig.NX_PACK_ENGINE); }
     synchronized boolean gpuPhase() { return preparesGpu() && next() < 0 && !"done".equals(state()); }
     boolean publishedPack() {
         try {

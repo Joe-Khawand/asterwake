@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "Mesa OpenGL (Zink)",
+  "description": "OpenGL on Vulkan for games that draw with OpenGL. Not a GPU driver: Asterwake loads it itself.",
+  "author": "Mesa contributors",
+  "packageVersion": "1",
+  "driverVersion": "27.0.0-devel 01638af585b5",
+  "libraryName": "libEGL_aw.so"
+}

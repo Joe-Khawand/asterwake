@@ -403,9 +403,11 @@ static unsigned relr_apply(module_t *m, uint64_t relr, uint64_t relrsz, uint64_t
 // The address a symbol relocation of module m binds to, as Horizon's rtld would with the modules loaded now (forced take-over, then the loaded modules in load order, then HLE / stub).
 // *other: the module's own definition was taken over by an earlier module's; *weak0: an undefined weak symbol nothing defines, bound to 0
 __attribute__((weak)) void *dm_gfx_guest_memcpy(void) { return NULL; }   // the memcpy the game's modules get (vka_mem.c "Fresh writes"); NULL: the SDK's
+static module_t *g_alone;   // the module nro_load_alone is relocating: its own definitions are not taken over
 static uint64_t bind_sym(module_t *m, const Elf64_Sym *s, int *other, int *weak0) {
-    uint64_t v = (uint64_t)force_lookup(m->strtab + s->st_name);
     *other = *weak0 = 0;
+    if (m == g_alone && s->st_shndx) return (uint64_t)m->base + s->st_value;
+    uint64_t v = (uint64_t)force_lookup(m->strtab + s->st_name);
     if (!v && !strcmp(m->strtab + s->st_name, "memcpy") && (v = (uint64_t)dm_gfx_guest_memcpy())) return v;
     // Symbols the module defines itself are also looked up globally in load order (the ELF default; Horizon's rtld does the same): the definition of an earlier-loaded module overrides a later one; only local / non-default visibility binds to itself.
     // Engage's main defines its own operator new / delete (Unity's memory manager) and sdk has a copy too (forwarding to malloc / free): previously sdk bound its own delete,
@@ -548,8 +550,7 @@ static unsigned rebind(module_t *k, module_t *nm, int load) {
     return n;
 }
 
-void nro_load(module_t *m) {
-    pthread_rwlock_wrlock(&g_modules_mu);
+static void nro_restore(module_t *m) {   // the data as rewritten, before relocation
     // No guest code can modify an inactive NRO before its first load. Copy here, before relocation/init: eagerly copying FFX/X-2's 1,432 modules committed 5.8 GB of mostly unused bss.
     if (!m->pristine) {
         if (!(m->pristine = malloc(m->pristine_len ? m->pristine_len : 1))) die("%s: pristine data copy", m->name);
@@ -559,12 +560,26 @@ void nro_load(module_t *m) {
         memcpy(m->base + m->data_off, m->pristine, m->pristine_len);
         memset(m->base + m->data_off + m->pristine_len, 0, m->key_page_off - m->data_off - m->pristine_len);
     }
+}
+
+void nro_load(module_t *m) {
+    pthread_rwlock_wrlock(&g_modules_mu);
+    nro_restore(m);
     m->loads++; m->loaded = 1; g_loaded[g_nloaded++] = m;
     relocate(m);
     unsigned n = 0;
     for (int i = 0; i < g_nmod; i++) if (g_mod[i].loaded && &g_mod[i] != m) n += rebind(&g_mod[i], m, 1);
     pthread_rwlock_unlock(&g_modules_mu);
     LOGQ(boot, "NRO %s loaded (load %u, base %p): %u imports of the modules loaded before bound to it", m->name, m->loads, m->base, n);
+}
+
+// A JIT plugin (hle_jit.c) runs in a process of its own on Horizon: the game sees none of its symbols, and it sees none of the game's in place of its own
+void nro_load_alone(module_t *m) {
+    pthread_rwlock_wrlock(&g_modules_mu);
+    if (m->loaded) die("%s: loaded by the game already, cannot be a JIT plugin too", m->name);
+    nro_restore(m); m->loads++;
+    g_alone = m; relocate(m); g_alone = NULL;
+    pthread_rwlock_unlock(&g_modules_mu);
 }
 
 void nro_unload(module_t *m) {

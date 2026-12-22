@@ -34,6 +34,12 @@ def thorExtras = [oq: [providers.gradleProperty('nxThorDriverOq').getOrNull(), '
 if (thorExtras && !thorDriverPath) throw new GradleException('The extra Thor drivers are bundled beside nxThorDriver: set it too')
 thorExtras.each { kind, v -> if (!file(v[0]).isFile()) throw new GradleException("The requested $kind Thor driver archive is missing.") }
 if (nxLive && (nxPlay || nxApp)) throw new GradleException('nxLive builds the release app: give neither nxPlay nor nxApp')
+// Mesa's OpenGL on Vulkan for the games that draw with OpenGL (android/tools/mesa-gl/build.sh's zip): -PnxMesaGl or NX_MESA_GL, checked against its pinned SHA-256 and stored as
+// assets/gl/mesa-gl.zip; the launcher unpacks it only when such a game starts (MesaGl). Without it the APK starts no OpenGL game
+def mesaGlPath = providers.gradleProperty('nxMesaGl').orElse(providers.environmentVariable('NX_MESA_GL')).getOrNull()
+def mesaGlSha = '6bcf77be9ac0d39ad704f01c5498793c99e62b66c10bdb0188c9e9d2a8b3d3f2'
+if (nxLive && !mesaGlPath) throw new GradleException('Set nxMesaGl or NX_MESA_GL to the zip that android/tools/mesa-gl/build.sh made (ASTERWAKE.md)')
+if (mesaGlPath && !file(mesaGlPath).isFile()) throw new GradleException('The requested Mesa OpenGL archive is missing.')
 def nxVersion = providers.gradleProperty('nxVersion').getOrElse('0.1-bringup')
 // -PnxReleaseKind=major|hotfix|critical|preview says which kind of release this build is (the release notes' "Update type" line; preview for a vX.Y.Z-preview tag). The launcher shows a
 // Preview or Hotfix chip on Home and a line in Settings › Updates for it, and the logs name it. Empty (the default) is a test build of unknown kind; a versionName ending in "-preview" is a preview
@@ -294,6 +300,7 @@ android {
         // The play app and the release behave alike (saves/<id>, the user's build tag, no test switches); every other app is a test app
         buildConfigField 'boolean', 'NX_PLAY', "${nxPlay || nxLive}"
         buildConfigField 'boolean', 'NX_THOR_DRIVER', "${!!thorDriverPath}"
+        buildConfigField 'String', 'NX_MESA_GL', "\"${mesaGlPath ? mesaGlSha.substring(0, 16) : ''}\""
         buildConfigField 'boolean', 'NX_THOR_DRIVER_OQ', "${thorExtras.containsKey('oq')}"
         buildConfigField 'boolean', 'NX_THOR_DRIVER_R3', "${thorExtras.containsKey('r3')}"
         // The release app (dev.asterwake.android, -PnxLive=true) alone checks Asterwake's GitHub releases at start (Updater; a test app only through its update.txt)
@@ -451,6 +458,21 @@ if (thorDriverPath) {
     }
     android.sourceSets.main.assets.srcDir(driverAssets)
     tasks.named('preBuild') { dependsOn driverTask }
+}
+
+if (mesaGlPath) {
+    def glAssets = layout.buildDirectory.dir('generated/mesaGl/assets')
+    def glTask = tasks.register('mesaGlAssets', Sync) {
+        inputs.property('expectedSha256', mesaGlSha)
+        from(file(mesaGlPath)) { into 'gl'; rename { 'mesa-gl.zip' } }
+        into glAssets
+        doFirst {
+            if (java.security.MessageDigest.getInstance('SHA-256').digest(file(mesaGlPath).bytes).encodeHex().toString() != mesaGlSha)
+                throw new GradleException('The Mesa OpenGL archive does not match the pinned build.')
+        }
+    }
+    android.sourceSets.main.assets.srcDir(glAssets)
+    tasks.named('preBuild') { dependsOn glTask }
 }
 
 // Second-screen companion packages (dm/third_party/eden-duo-mods/packages.tsv): -PnxCompanions=<folder that fetch_packages.py filled> puts each

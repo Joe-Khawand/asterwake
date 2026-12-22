@@ -1,0 +1,304 @@
+diff -ruN a/src/egl/drivers/dri2/egl_dri2.c b/src/egl/drivers/dri2/egl_dri2.c
+--- a/src/egl/drivers/dri2/egl_dri2.c
++++ b/src/egl/drivers/dri2/egl_dri2.c
+@@ -519,7 +519,7 @@
+       };
+ 
+       dri2_conf = dri2_add_config(disp, dri2_dpy->driver_configs[i],
+-                                  EGL_PBUFFER_BIT, attr_list);
++                                  EGL_PBUFFER_BIT | EGL_WINDOW_BIT, attr_list);
+       if (dri2_conf)
+          format_count[idx]++;
+    }
+diff -ruN a/src/egl/drivers/dri2/platform_surfaceless.c b/src/egl/drivers/dri2/platform_surfaceless.c
+--- a/src/egl/drivers/dri2/platform_surfaceless.c
++++ b/src/egl/drivers/dri2/platform_surfaceless.c
+@@ -173,7 +173,85 @@
+                                           attrib_list);
+ }
+ 
++/* A window: the program that loaded us shows it (VK_NN_vi_surface), and its native window starts with the size */
++struct vi_window {
++   VkStructureType sType;
++   const void *pNext;
++   VkFlags flags;
++   void *window;
++};
++
++static struct _egl_surface *
++surfaceless_create_window_surface(struct _egl_display *disp, struct _egl_config *conf,
++                                  void *native_window, const EGLint *attrib_list)
++{
++   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
++   const uint32_t *size = native_window;
++   struct dri2_egl_surface *dri2_surf = calloc(1, sizeof *dri2_surf);
++   const struct dri_config *config;
++
++   if (!dri2_surf) {
++      _eglError(EGL_BAD_ALLOC, "eglCreateWindowSurface");
++      return NULL;
++   }
++   if (!dri2_init_surface(&dri2_surf->base, disp, EGL_WINDOW_BIT, conf, attrib_list,
++                          false, native_window))
++      goto fail;
++   config = dri2_get_dri_config(dri2_egl_config(conf), EGL_WINDOW_BIT, dri2_surf->base.GLColorspace);
++   if (!config) {
++      _eglError(EGL_BAD_MATCH, "Unsupported surfacetype/colorspace configuration");
++      goto fail;
++   }
++   dri2_surf->base.Width = size[0];
++   dri2_surf->base.Height = size[1];
++   if (!dri2_create_drawable(dri2_dpy, config, dri2_surf, dri2_surf))
++      goto fail;
++   return &dri2_surf->base;
++
++fail:
++   free(dri2_surf);
++   return NULL;
++}
++
++static void
++vi_set_surface_create_info(void *_draw, struct kopper_loader_info *ci)
++{
++   struct dri2_egl_surface *dri2_surf = _draw;
++   if (dri2_surf->base.Type != EGL_WINDOW_BIT)
++      return;
++   struct vi_window *vi = (struct vi_window *)&ci->bos;
++   *vi = (struct vi_window){VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN, NULL, 0, dri2_surf->base.NativeSurface};
++   ci->has_alpha = 0;
++   ci->initial_swap_interval = 1;
++   ci->present_opaque = true;
++}
++
++static void
++vi_get_drawable_info(struct dri_drawable *draw, int *w, int *h, void *loaderPrivate)
++{
++   struct dri2_egl_surface *dri2_surf = loaderPrivate;
++   if (dri2_surf->base.Type == EGL_WINDOW_BIT) {
++      const uint32_t *size = dri2_surf->base.NativeSurface;
++      dri2_surf->base.Width = size[0];
++      dri2_surf->base.Height = size[1];
++   }
++   *w = dri2_surf->base.Width;
++   *h = dri2_surf->base.Height;
++}
++
++static EGLBoolean
++surfaceless_swap_buffers(struct _egl_display *disp, struct _egl_surface *draw,
++                         const EGLint *rects, EGLint n)
++{
++   if (draw->Type == EGL_WINDOW_BIT)
++      kopperSwapBuffers(dri2_egl_surface(draw)->dri_drawable,
++                        __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY, n, rects);
++   return EGL_TRUE;
++}
++
+ static const struct dri2_egl_display_vtbl dri2_surfaceless_display_vtbl = {
++   .create_window_surface = surfaceless_create_window_surface,
++   .swap_buffers = surfaceless_swap_buffers,
+    .create_pbuffer_surface = dri2_surfaceless_create_pbuffer_surface,
+    .destroy_surface = surfaceless_destroy_surface,
+    .create_image = dri2_create_image_khr,
+@@ -215,9 +293,21 @@
+    .swrast = &swrast_pbuffer_loader_extension,
+ };
+ 
++static unsigned
++vi_get_capability(void *loaderPrivate, enum dri_loader_cap cap)
++{
++   return cap == DRI_LOADER_CAP_RGBA_ORDERING;
++}
++
++static const __DRIkopperLoaderExtension vi_kopper_loader_extension = {
++   .SetSurfaceCreateInfo = vi_set_surface_create_info,
++   .GetDrawableInfo = vi_get_drawable_info,
++   .getCapability = vi_get_capability,
++};
++
+ static const struct dri_loader_funcs kopper_loader_funcs = {
+    .image_lookup = &image_lookup_extension,
+-   .kopper = &kopper_pbuffer_loader_extension,
++   .kopper = &vi_kopper_loader_extension,
+ };
+ 
+ static bool
+diff -ruN a/src/egl/main/eglapi.c b/src/egl/main/eglapi.c
+--- a/src/egl/main/eglapi.c
++++ b/src/egl/main/eglapi.c
+@@ -1049,8 +1049,7 @@
+    if (native_window == NULL)
+       RETURN_EGL_ERROR(disp, EGL_BAD_NATIVE_WINDOW, EGL_NO_SURFACE);
+ 
+-   if (disp && (disp->Platform == _EGL_PLATFORM_SURFACELESS ||
+-                disp->Platform == _EGL_PLATFORM_DEVICE)) {
++   if (disp && disp->Platform == _EGL_PLATFORM_DEVICE /* surfaceless has windows here: platform_surfaceless.c */) {
+       /* From the EGL_MESA_platform_surfaceless spec (v1):
+        *
+        *    eglCreatePlatformWindowSurface fails when called with a <display>
+diff -ruN a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -60,6 +60,14 @@
+ #endif
+ }
+ 
++/* VkViSurfaceCreateInfoNN */
++struct vi_window {
++   VkStructureType sType;
++   const void *pNext;
++   VkFlags flags;
++   void *window;
++};
++
+ static void
+ init_dt_type(struct kopper_displaytarget *cdt)
+ {
+@@ -80,6 +88,9 @@
+       cdt->type = KOPPER_WIN32;
+       break;
+ #endif
++   case VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN:
++      cdt->type = KOPPER_VI;
++      break;
+    default:
+       UNREACHABLE("unsupported!");
+    }
+@@ -119,6 +130,12 @@
+       break;
+    }
+ #endif
++   case VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN: {
++      VkResult (VKAPI_PTR *make)(VkInstance, const struct vi_window *, const VkAllocationCallbacks *, VkSurfaceKHR *) =
++         (void *)screen->vk_GetInstanceProcAddr(screen->instance, "vkCreateViSurfaceNN");
++      error = make ? make(screen->instance, (struct vi_window *)&cdt->info.bos, NULL, &surface) : VK_ERROR_EXTENSION_NOT_PRESENT;
++      break;
++   }
+    default:
+       UNREACHABLE("unsupported!");
+    }
+@@ -248,6 +265,9 @@
+       break;
+    }
+ #endif
++   case KOPPER_VI:
++      he = _mesa_hash_table_search(&screen->dts, ((struct vi_window *)&cdt->info.bos)->window);
++      break;
+    default:
+       UNREACHABLE("unsupported!");
+    }
+@@ -346,6 +366,7 @@
+          cswap->scci.imageExtent.height = cdt->caps.currentExtent.height;
+       }
+       break;
++   case KOPPER_VI:
+    case KOPPER_WAYLAND:
+       /* On Wayland, currentExtent is the special value (0xFFFFFFFF, 0xFFFFFFFF), indicating that the
+        * surface size will be determined by the extent of a swapchain targeting the surface. Whatever the
+@@ -465,6 +486,7 @@
+             break;
+          case KOPPER_WAYLAND:
+          case KOPPER_WIN32:
++         case KOPPER_VI:
+             _mesa_hash_table_init(&screen->dts, screen, _mesa_hash_pointer, _mesa_key_pointer_equal);
+             break;
+          default:
+@@ -537,6 +559,9 @@
+       break;
+    }
+ #endif
++   case KOPPER_VI:
++      _mesa_hash_table_insert(&screen->dts, ((struct vi_window *)&cdt->info.bos)->window, cdt);
++      break;
+    default:
+       UNREACHABLE("unsupported!");
+    }
+diff -ruN a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
+--- a/src/gallium/drivers/zink/zink_kopper.h
++++ b/src/gallium/drivers/zink/zink_kopper.h
+@@ -76,7 +76,8 @@
+ enum kopper_type {
+    KOPPER_X11,
+    KOPPER_WAYLAND,
+-   KOPPER_WIN32
++   KOPPER_WIN32,
++   KOPPER_VI
+ };
+ 
+ struct kopper_displaytarget
+diff -ruN a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -1863,11 +1863,21 @@
+    return -1;
+ }
+ 
++static PFN_vkGetInstanceProcAddr host_gipa;
++static PFN_vkGetDeviceProcAddr host_gdpa;
++PUBLIC void zink_set_host_vulkan(PFN_vkGetInstanceProcAddr gipa, PFN_vkGetDeviceProcAddr gdpa);
++PUBLIC void
++zink_set_host_vulkan(PFN_vkGetInstanceProcAddr gipa, PFN_vkGetDeviceProcAddr gdpa)
++{
++   host_gipa = gipa;
++   host_gdpa = gdpa;
++}
++
+ static void
+ choose_pdev(struct zink_screen *screen, int64_t dev_major, int64_t dev_minor, uint64_t adapter_luid)
+ {
+-   bool cpu = debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false) ||
+-              debug_get_bool_option("D3D_ALWAYS_SOFTWARE", false);
++   /* the program that loaded Zink chose the device; there is no DRM device, so EGL comes here by its software path */
++   bool cpu = !host_gipa && debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false);
+ 
+    if (cpu || zink_picks_device(dev_major, adapter_luid)) {
+       uint32_t pdev_count;
+@@ -1934,7 +1944,7 @@
+    VKSCR(GetPhysicalDeviceProperties)(screen->pdev, &screen->info.props);
+ 
+    /* allow software rendering only if forced by the user */
+-   if (((!cpu || screen->driver_name_is_inferred) && screen->info.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU)) {
++   if (!host_gipa && ((!cpu || screen->driver_name_is_inferred) && screen->info.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU)) {
+       screen->pdev = VK_NULL_HANDLE;
+       return;
+    }
+@@ -3796,15 +3806,16 @@
+ 
+    u_trace_state_init();
+ 
+-   screen->loader_lib = util_dl_open(VK_LIBNAME);
+-   if (!screen->loader_lib) {
++   if (!host_gipa)
++      screen->loader_lib = util_dl_open(VK_LIBNAME);
++   if (!host_gipa && !screen->loader_lib) {
+       if (!screen->driver_name_is_inferred)
+          mesa_loge("ZINK: failed to load "VK_LIBNAME);
+       goto fail;
+    }
+ 
+-   screen->vk_GetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)util_dl_get_proc_address(screen->loader_lib, "vkGetInstanceProcAddr");
+-   screen->vk_GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)util_dl_get_proc_address(screen->loader_lib, "vkGetDeviceProcAddr");
++   screen->vk_GetInstanceProcAddr = host_gipa ? host_gipa : (PFN_vkGetInstanceProcAddr)util_dl_get_proc_address(screen->loader_lib, "vkGetInstanceProcAddr");
++   screen->vk_GetDeviceProcAddr = host_gdpa ? host_gdpa : (PFN_vkGetDeviceProcAddr)util_dl_get_proc_address(screen->loader_lib, "vkGetDeviceProcAddr");
+    if (!screen->vk_GetInstanceProcAddr ||
+        !screen->vk_GetDeviceProcAddr) {
+       if (!screen->driver_name_is_inferred)
+@@ -3882,7 +3893,7 @@
+ 
+    if (!zink_get_physical_device_info(screen)) {
+       if (!screen->driver_name_is_inferred)
+-         debug_printf("ZINK: failed to detect features\n");
++         mesa_loge("ZINK: failed to detect features");
+       goto fail;
+    }
+ 
+diff -ruN a/src/gallium/targets/dri/dri.sym.in b/src/gallium/targets/dri/dri.sym.in
+--- a/src/gallium/targets/dri/dri.sym.in
++++ b/src/gallium/targets/dri/dri.sym.in
+@@ -12,6 +12,7 @@
+ 		@apitrace_symbols@
+ 
+ 		ddebug_screen_create;
++		zink_set_host_vulkan;
+ 		noop_screen_create;
+ 		util_run_tests;
+ 		trace_screen_create;

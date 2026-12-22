@@ -194,6 +194,7 @@ def guess(F, hooks=None, nro_imports=()):
     # Code modules: a subsdk main takes nothing from (nothing the host does not supply itself) is not loaded: NVIDIA's OpenGL / Vulkan drivers and the Vulkan loader under a Vulkan game
     # (the host's Vulkan layer answers main's vk* calls, and a loaded driver would take them first), GLSLC and nn::pcm under Super Mario Galaxy. The movie modules stay.
     # NVIDIA's OpenGL and Vulkan drivers are never loaded: they program the GPU through NvRm, which the host does not have. Absolum (FNA3D on NVN) imports EGL for SDL3's GL support, never used
+    if 'nvnBootstrapLoader' not in imp: hooks = hooks | {s for s in (*imp, *nro_imports) if re.match(r'vk[A-Z]', s)}   # also a function only the phone's driver has (vka_guestvk.c)
     keep = {n for n in ('main', 'sdk') if n in mods}
     want = set(nro_imports)
     while True:
