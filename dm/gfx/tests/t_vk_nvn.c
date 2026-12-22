@@ -500,11 +500,18 @@ static void g_capture(void) {   // transform feedback of a triangle's two output
     uint8_t k[8]; CHECK(prog_key((prog_t *)&p, 0, k)); static dmsh_vk_entry e; static vka_shader vs; e = *g_sh[S_VS]->e; vs = *g_sh[S_VS]; vs.key = e.key = vka_shlib_key(k); vs.e = &e;
     vka_progsh s = {.sh = {&vs}}; vka_prog_put(((prog_t *)&p)->serial, &s);
     NVNtexture *t = rt32(); float *v = (float *)(base + O_VTX); uintptr_t a = (uintptr_t)v; memset(v, 0x7f, 4 * K); begin();
+    enum { GEN = NVN_COUNTER_TYPE_PRIMITIVES_GENERATED, WR = NVN_COUNTER_TYPE_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN }; uint64_t *c = (uint64_t *)(v + 512);
+    P(nvnCommandBufferResetCounter)(&cmd, GEN); P(nvnCommandBufferResetCounter)(&cmd, WR);
     for (int on = 0; on < 2; on++) { states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, !on); P(nvnCommandBufferBindProgram)(&cmd, program(-1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); P(nvnCommandBufferBindProgram)(&cmd, &p, NVN_SHADER_STAGE_VERTEX_BIT);
         vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); P(nvnCommandBufferBindTransformFeedbackBuffer)(&cmd, 0, a + 256 * on, 256); P(nvnCommandBufferBeginTransformFeedback)(&cmd, 0);
         P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3); P(nvnCommandBufferEndTransformFeedback)(&cmd, a + 1024 + 32 * on); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 0);
+        P(nvnCommandBufferReportCounter)(&cmd, GEN, (uintptr_t)(c + 4 * on)); P(nvnCommandBufferReportCounter)(&cmd, WR, (uintptr_t)(c + 4 * on + 2));
         P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 0); barrier(); to_buf(t, NULL, 0, 0, 0, W, H, 1, (size_t)on * 4 * K); }
-    submit();
+    // counters: two triangles of which one fits, a reset before it, then one more of two instances with room for both; one command buffer later the count goes on
+    for (int k = 0; k < 2; k++) { if (!k) { P(nvnCommandBufferResetCounter)(&cmd, GEN); P(nvnCommandBufferResetCounter)(&cmd, WR); } P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 1); P(nvnCommandBufferBindProgram)(&cmd, program(-1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); P(nvnCommandBufferBindProgram)(&cmd, &p, NVN_SHADER_STAGE_VERTEX_BIT); vs_const(-1, -1, 2, 2, 0.5f);
+        P(nvnCommandBufferBindTransformFeedbackBuffer)(&cmd, 0, a + 512, k ? 256 : 40); P(nvnCommandBufferBeginTransformFeedback)(&cmd, 0); if (k) P(nvnCommandBufferDrawArraysInstanced)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3, 0, 2); else P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 6); P(nvnCommandBufferEndTransformFeedback)(&cmd, a + 1088); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 0);
+        P(nvnCommandBufferReportCounter)(&cmd, GEN, (uintptr_t)(c + 8 + 4 * k)); P(nvnCommandBufferReportCounter)(&cmd, WR, (uintptr_t)(c + 10 + 4 * k)); submit(); if (!k) begin(); }
+    { static const int want[4][2] = {{1, 1}, {2, 2}, {2, 1}, {4, 3}}; for (int k = 0; k < 4; k++) T(c[4 * k] == (uint64_t)want[k][0] && c[4 * k + 2] == (uint64_t)want[k][1], "feedback counters, report %d: %llu generated, %llu written, expected %d and %d", k, (unsigned long long)c[4 * k], (unsigned long long)c[4 * k + 2], want[k][0], want[k][1]); }
     for (int on = 0; on < 2; on++) { const float *g = v + 64 * on, w[6] = {0, 0, 1, 0, 0, 1}; int n = covered((size_t)on * 4 * K); T(!memcmp(g, w, sizeof w), "capture with the rasterizer %s: %g %g  %g %g  %g %g, expected 0 0  1 0  0 1", on ? "on" : "off", g[0], g[1], g[2], g[3], g[4], g[5]);
         T(on ? n >= 120 && n <= 136 : !n, "a captured triangle with the rasterizer %s covers %d pixels", on ? "on" : "off", n); }
     free(t);
@@ -631,11 +638,24 @@ static void g_enables(void) {
     dm_generic_render_cond = rc;
 #endif
 }
+// SetFloatBlendClamp: what the driver makes of a blend past a float format's range. The console's clamp gives the largest finite value; infinity here is a known limit
+static void g_floatclamp(void) {
+    static const struct { NVNformat f; const char *n; float max; } F[] = {{NVN_FORMAT_RGBA16F, "RGBA16F", 65504}, {NVN_FORMAT_R11G11B10F, "R11G11B10F", 65024}};
+    for (int k = 0; k < 2; k++) { NVNtexture *t = TEX(F[k].f, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE); begin(); states(); target(t, NULL); ((void (*)(NVNcommandBuffer *, int))proc("nvnCommandBufferSetFloatBlendClamp"))(&cmd, 1); clearf(60000, 60000, 60000, 1);
+        NVNcolorState cs; P(nvnColorStateSetDefaults)(&cs); P(nvnColorStateSetBlendEnable)(&cs, 0, 1); P(nvnCommandBufferBindColorState)(&cmd, &cs);
+        NVNblendState b; P(nvnBlendStateSetDefaults)(&b); P(nvnBlendStateSetBlendFunc)(&b, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ONE); P(nvnCommandBufferBindBlendState)(&cmd, &b);
+        quad(S_VS, S_FSF, (float[4]){60000, 60000, 60000, 0}, 16, 0.5f); barrier(); fetch(S_CSF, handle(t, NULL, nearest()), 0, 0, W, 0); submit(); float v = px(0, 5, 5)[0];
+        T(!(v < 60000), "%s: 60000 + 60000 gives %g", F[k].n, v); if (v != F[k].max) { g_limits++; printf("LIMIT float blend clamp on %s: 60000 + 60000 gives %g, expected %g\n", F[k].n, v, F[k].max); } else printf("NOTE float blend clamp on %s: the driver clamps\n", F[k].n);
+        free(t); }
+}
 static void g_answers(void) {   // calls that only answer
     static const struct { const char *n; uint64_t v; } A[] = {{"nvnCommandBufferInsertCheckpointStatic", 1}, {"nvnCommandBufferInsertCheckpointDynamic", 1}, {"nvnDeviceSetAutomaticCheckpointsEnable", 1}, {"nvnDeviceSetAutomaticCheckpointsSamplingInterval", 1},
         {"nvnDeviceSetAutomaticCheckpointsByDebugGroup", 1}, {"nvnDeviceSetAutomaticCheckpointsMask", 1}, {"nvnDeviceSetCheckpointCallStacksEnable", 1}, {"nvnDeviceSetCheckpointMaxCallStacksDepth", 1}, {"nvnCommandBufferSetSubpixelPrecisionBias", 0},
-        {"nvnCommandBufferOverrideSubtileSize", 0}, {"nvnDeviceApplyDeferredFinalizes", 0}, {"nvnQueueGetTotalCommandMemoryUsed", 0}, {"nvnQueueGetTotalControlMemoryUsed", 0}, {"nvnQueueGetTotalComputeMemoryUsed", 0}, {"nvnQueueResetMemoryUsageCounts", 0}};
+        {"nvnCommandBufferOverrideSubtileSize", 0}, {"nvnDeviceApplyDeferredFinalizes", 0}, {"nvnQueueGetTotalCommandMemoryUsed", 0}, {"nvnQueueGetTotalControlMemoryUsed", 0}, {"nvnQueueGetTotalComputeMemoryUsed", 0}, {"nvnQueueResetMemoryUsageCounts", 0}, {"nvnProgramSetSubroutineLinkage", 0}};
     begin(); for (unsigned i = 0; i < sizeof A / sizeof *A; i++) { uint64_t v = ((uint64_t (*)(void *, uint64_t, uint64_t))proc(A[i].n))(strstr(A[i].n, "CommandBuffer") ? (void *)&cmd : strstr(A[i].n, "Queue") ? (void *)&queue : (void *)&dev, 0, 0); T(v == A[i].v, "%s answers %llu", A[i].n, (unsigned long long)v); }
+    uint64_t wb[32]; memset(wb, 0x5A, sizeof wb); ((void (*)(void *, float, float, float, float, float, float, float, float, float, float))proc("nvnWindowBuilderSetHdrDisplayMetadata"))(wb, .64f, .33f, .3f, .6f, .15f, .06f, .3127f, .329f, 1000, 0.01f);
+    int kept = 1; for (int i = 0; i < 32; i++) kept &= wb[i] == 0x5A5A5A5A5A5A5A5A; T(kept, "HDR display metadata leaves the builder alone");
+    ((void (*)(void *, const float *))proc("nvnCommandBufferBindCoverageModulationTable"))(&cmd, (float[16]){0, .25f, .5f, 1}); ((void (*)(void *, void *, int, int, int, const int *))proc("nvnCommandBufferSetProgramSubroutines"))(&cmd, NULL, 0, 0, 1, (int[1]){0});
     submit();
 }
 // Shader modules made for the draws, without the optimizer's thread, which makes the whole pipeline after a join
@@ -799,7 +819,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"parts", g_parts}, {"joins", g_joins}};
+        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"joins", g_joins}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_parts; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);

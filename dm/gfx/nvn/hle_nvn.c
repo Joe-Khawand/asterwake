@@ -3184,6 +3184,24 @@ static const char *const g_nops[] = {
 #endif
 };
 #ifdef __ANDROID__
+// Float blend results past a format's range become its largest finite value instead of infinity (the driver sets one register: sdk+0x686920). Vulkan has no such switch and leaves the
+// result to the GPU: tests/t_vk_nvn.c "floatclamp" shows which of the two a driver does
+NVN_NOPROTO(nvnCommandBufferSetFloatBlendClamp, void, NVNcommandBuffer *c, uint32_t en) { (void)c; if (en & 0xff) ONCE_LOGQ(nvn, "SetFloatBlendClamp on: float blend results past the format's range are the driver's"); }
+// Subroutines: the values choose among the functions a program's linkage maps name. A program with such maps is refused (below and ProgramInitializeFromBuilder), so on every program the
+// host accepts there is nothing to choose. The driver answers 0 for a linkage it does not take
+NVN_NOPROTO(nvnCommandBufferSetProgramSubroutines, void, NVNcommandBuffer *c, NVNprogram *p, NVNshaderStage st, int first, int n, const int *v) {
+    (void)c; (void)p; (void)v; if (n > 0) ONCE_LOG("[RED] SetProgramSubroutines stage %d, %d values from %d: no program with subroutines is linked", (int)st, n, first);
+}
+NVN_NOPROTO(nvnProgramSetSubroutineLinkage, NVNboolean, NVNprogram *p, int n, const NVNsubroutineLinkageMapPtr *maps) {
+    (void)p; if (n > 0 && maps) ONCE_LOG("[RED] ProgramSetSubroutineLinkage: %d subroutine maps are not linked: refused", n);
+    return 0;
+}
+// The colours and brightness of the display a game's HDR picture was made for. The present is SDR and maps nothing by them
+NVN_NOPROTO(nvnWindowBuilderSetHdrDisplayMetadata, void, NVNwindowBuilder *b, float rx, float ry, float gx, float gy, float bx, float by, float wx, float wy, float high, float low) {
+    (void)b; (void)rx; (void)ry; (void)gx; (void)gy; (void)bx; (void)by; (void)wx; (void)wy; ONCE_LOGQ(nvn, "HDR display metadata: brightness %g to %g, not used by the present", low, high);
+}
+// How coverage scales colour when there are more raster samples than colour samples. The host draws with the colour samples alone, where the table has no use
+NVN_NOPROTO(nvnCommandBufferBindCoverageModulationTable, void, NVNcommandBuffer *c, const float *t) { (void)c; if (t) ONCE_LOGQ(nvn, "coverage modulation table %g %g %g %g: no use without extra raster samples", t[0], t[1], t[2], t[3]); }
 // Calls without a visible effect. The checkpoint calls only answer 1 in the console's own driver (sdk+0x64bf60 to +0x64bfd0). The precision bias counts for conservative
 // rasterization alone and the subtile size is a cache hint. The queue's memory counters are for development: this queue uses none of the memory they count
 #define ANSWERS(name, v) NVN_NOPROTO(name, uint64_t, void) { return v; }

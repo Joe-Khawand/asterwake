@@ -4801,6 +4801,7 @@ static void tf_close(int *capture) {
     if (*capture) {
         vka_rp_end();
         if (*capture < 0) vka_tf_gather();   // only once the draw that produced the scratch records was actually recorded
+        vka_tf_count();
     }
 }
 // Facility trial: snapshot the two read-only lighting bindings in GPU command order.

@@ -70,6 +70,8 @@ static double g_sq_ns = 1;
 #define vka_qtrace(...) ((void)0)
 #define vka_floor_done(...) ((void)0)
 #define vka_floor_span(...) ((void)0)
+#define tfc_done(...) ((void)0)
+#define tfc_read(t) 0ull
 '''
         source += replay[replay.index('typedef struct { uint64_t addr; unsigned mask, next; } rc_store_slot;'):
                          replay.index('static unsigned g_rc_live;') + len('static unsigned g_rc_live;')] + '\n'

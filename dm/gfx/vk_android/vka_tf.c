@@ -432,6 +432,7 @@ static const char *tf_index_prepare(const p_draw_idx *di, const p_prim_restart *
     return why;
 }
 
+static struct { int recorded; uint32_t primitive, generated; } counted;   // the last capture draw, for vka_tf_count
 vka_shader *vka_tf_prepare(const vka_dstate *d, vka_shader *const sh[], const p_draw *dw, const p_draw_idx *di,
                            vka_tf_indices *indices, unsigned *over_limit) {
     *over_limit = 0;
@@ -512,6 +513,9 @@ vka_shader *vka_tf_prepare(const vka_dstate *d, vka_shader *const sh[], const p_
     else if (stage) why = tf_geometry_job(v, tf_gs_inputs(dw->count, prim, strip), NULL, 0, args, indices);
     if (why) TF_FAIL("%s", why);
     bound = v->bindings; streams_written = v->streams;
+    // ponytail: a geometry shader's primitives past the end of the buffers are not known (the compaction stops there), so its count is of those written
+    counted.recorded = 0; counted.primitive = args[TF_PRIMITIVE - TF_FIRST];
+    counted.generated = stage ? UINT32_MAX : args[TF_REQUESTED - TF_FIRST] / counted.primitive;
     VkCommandBuffer cb = vka_rp_cb();
     vka_rp_end();
     VkBufferCopy r = {q->job.off + 32, q->job.off, 32};
@@ -530,7 +534,23 @@ int vka_tf_descriptors(VkWriteDescriptorSet writes[5], VkDescriptorBufferInfo bu
     }
     return n;
 }
+// The draw's snapshot and live control words both stay in the job until the next capture draw: words 4 and 12 are the vertices captured before and after it
+void vka_tf_count(void) {
+    vka_tf_queue *q = vka_tf_current(); vka_span s;
+    int recorded = counted.recorded; counted.recorded = 0;
+    if (!recorded || !vka_tf_counting()) return;
+    if (!vka_scratch_indices(36, 4, &s)) { VRED_ONCE("no scratch memory for the transform feedback counters: a draw is not counted"); return; }
+    memset(s.ptr, 0, 36);
+    VkCommandBuffer cb = vka_rp_cb();
+    VkBufferCopy r = {q->job.off + 16, s.off, 36};
+    vk.vkCmdCopyBuffer(cb, q->job.buf, s.buf, 1, &r);
+    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_HOST_READ_BIT | VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
+    vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+    vka_tf_counted(s.ptr, counted.primitive, counted.generated);
+}
 int vka_tf_written(void) {
+    counted.recorded = 1;
     static int first = 1;
     if (first) { VLOG("transform feedback: first capture draw recorded"); first = 0; }
     vka_tf_queue *q = vka_tf_current();

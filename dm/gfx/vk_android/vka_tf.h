@@ -35,6 +35,8 @@ uint32_t *vka_tf_gs_spv(const uint32_t *w, size_t words, const vka_tf_layout *la
 #include "vka.h"
 typedef struct { p_tf_bind stream[4]; vka_span job; int initialized; } vka_tf_queue;
 vka_tf_queue *vka_tf_current(void);
+int vka_tf_counting(void);   // the game reset or reported a feedback counter (vka_exec.c, as the next)
+void vka_tf_counted(const uint32_t *words, uint32_t primitive, uint32_t generated);
 int vka_tf_enabled(void);
 void vka_tf_state(vka_tf_queue *q, VkCommandBuffer cb, const p_tf_state *s);
 typedef struct { VkBuffer buf; VkDeviceSize off; uint32_t count; VkIndexType type; } vka_tf_indices;
@@ -49,6 +51,7 @@ uint32_t vka_tf_bindings(const vka_shader *s);  // bit 0 = job, bits 1..4 = stre
 int vka_tf_descriptors(VkWriteDescriptorSet writes[5], VkDescriptorBufferInfo buffers[5]);
 VkShaderModule vka_tf_module(vka_shader *s, const vka_gkey *k);
 int vka_tf_geometry_active(void);
+void vka_tf_count(void);   // after a capture draw's pass and gather: its primitives for the feedback counters, when the game asks for them
 int vka_tf_written(void);   // a recorded draw needs the compute pass at tf_close
 void vka_tf_gather(void);   // after a recorded indexed-vertex or geometry capture pass has ended
 #endif
