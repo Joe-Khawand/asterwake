@@ -212,6 +212,7 @@ static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout
 static uint64_t g_pc_lib;   // the library this run's cache file is stamped with (0: none known; no stamp written)
 static uint64_t g_pc_carried_from;   // old library of a retained, content-checked driver cache (prediction candidates only)
 static int g_pc_persisted;   // under g_save_mu after startup
+static int g_pc_warm;        // this start read back the game's saved cache (set once, before the prewarm threads)
 static _Atomic size_t g_pc_size;     // what the driver reported for the cache when its file was last read or written (0: not known), as g_pc_persisted: save_now skips a cache that did not grow
 static vka_pck_stamp g_pck;   // the shaders the file was read with that this library has the same, and the stale estimate (the stamp's; written again with this run's)
 static uint64_t pck_hash_of(void *ctx, uint64_t key) { (void)ctx; return vka_shader_content(key); }
@@ -363,7 +364,7 @@ static void pc_open_once(void) {
     else VLOGQ(pso, "pipeline cache %s: %zu bytes read (its stamp lists %zu shaders, %llu stale)%s", g_pc_path[0] ? g_pc_path : e && !strcmp(e, "0") ? "(none: DM_VK_PCACHE=0)" : vka_fp_guest() ? "(none: DM_VK_GUEST_FPCR=1)" : "(not kept: no DM_TEMP or HOME)", n,
               g_pck.n, (unsigned long long)g_pck.dead, by_ref ? "; its entries stay in the mapped file until a pipeline asks for them" : n ? "; the driver copied every entry" : "");
     if (!r && n) atomic_store(&g_save_ns, now_ns());   // the loaded snapshot already covers startup; an ordinary save is due after its interval
-    g_pc_persisted = !r && n && g_pc_lib;
+    g_pc_persisted = g_pc_warm = !r && n && g_pc_lib;
     if (g_pc_persisted) {   // (a size query copies nothing: Mesa adds up its objects' sizes)
         uint64_t t0 = now_ns(); size_t q = 0;
         if (vk.vkGetPipelineCacheData(V.dev, g_pc, &q, NULL) == VK_SUCCESS) g_pc_size = q;
@@ -2387,7 +2388,7 @@ static void prep_end(const char *why) {   // why NULL: the stop's own reason (th
     if (!was) return;
     int freed = late ? hw_release() : 0;   // (first: a frame's compile waits for no build of the hold from here on)
     atomic_store(&g_gate_t, 0);   // the slots read again at the next compile: gate_cap's own from now on
-    VLOG("prepare: the game goes on (%s) after %.1f s: %u of %u pipeline keys checked, %u made, %u already in the pipeline cache, %u incompatible, %u left for the frame path%s",
+    VLOG("prepare: the game goes on (%s) after %.1f s: %u of %u pipeline keys checked, %u ready (read from the saved cache or compiled now), %u already made by the game, %u incompatible, %u left for the frame path%s",
          why, (now_ns() - g_prep_t0) / 1e9, (unsigned)atomic_load(&g_pw_checked), g_pw_target, (unsigned)atomic_load(&g_pw_made), (unsigned)atomic_load(&g_pw_had),
          (unsigned)atomic_load(&g_pw_bad), (unsigned)atomic_load(&g_pw_left), atomic_load(&g_pw_done) < (uint32_t)g_pw_threads ? "; the prewarm threads go on with what is left" : "");
     if (late) VRED("prepare: %d builds of the hold still compiling (%s): the game goes on, %d gate slots handed back, what the predictions make is discarded and their "
@@ -2478,10 +2479,12 @@ void vka_pso_prepare_hold(void) {
 static _Atomic unsigned g_hc_total, g_hc_checked; static _Atomic int g_hold_planned;
 // The library list's share of one boot hold (DM_VK_HOLD_COMPUTE_S; 0 no limit): it holds every compute entry of the game, most of which play never asks for (Pragmata: 6,800
 // after 575 recorded pipelines, 29 to 412 minutes by the screen's own estimate). The record keeps the place, so the next start goes on there, and a dispatch whose pipeline
-// is missing waits for it or is made beside the game (DM_VK_CS_WAIT_MS, DM_VK_CS_ASYNC)
+// is missing waits for it or is made beside the game (DM_VK_CS_WAIT_MS, DM_VK_CS_ASYNC). -1: 20 s, but no list at a start that read the
+// game's saved cache back (hc_list), to measure what the list saves in play: Ocarina of Time waits 32 s with every recorded pipeline cached, 8 s without the list
+static int hc_limit(void) { int s = VKA_ENV("DM_VK_HOLD_COMPUTE_S", 20); return s < 0 ? 20 : s; }
 static _Atomic uint64_t g_hc_t0;   // the list's first claim
 static int hc_seconds_left(void) {   // -1 no limit
-    int lim = VKA_ENV("DM_VK_HOLD_COMPUTE_S", 20); if (lim <= 0) return -1;
+    int lim = hc_limit(); if (lim <= 0) return -1;
     uint64_t t0 = atomic_load(&g_hc_t0); double left = lim - (t0 ? (now_ns() - t0) / 1e9 : 0);
     return left > 0 ? (int)(left + 0.999) : 0;
 }
@@ -2496,7 +2499,7 @@ __attribute__((visibility("default"))) void nxhost_pso_prepare_status(char *buf,
     if (!atomic_load(&g_prep) || !atomic_load(&g_hold_planned)) return;
     double s = (now_ns() - g_prep_t0) / 1e9;
     if (s * 1000.0 < VKA_ENV("DM_VK_PREPARE_SHOW_MS", 1000)) return;
-    int hl = VKA_ENV("DM_VK_HOLD_COMPUTE_S", 20); uint32_t hn = atomic_load(&g_hc_total), hc = vkpg_timed_total(hn, hl), hd = vkpg_timed_done(atomic_load(&g_hc_checked), hn, hl, hc_seconds_left());
+    int hl = hc_limit(); uint32_t hn = atomic_load(&g_hc_total), hc = vkpg_timed_total(hn, hl), hd = vkpg_timed_done(atomic_load(&g_hc_checked), hn, hl, hc_seconds_left());
     uint32_t tot = g_pw_target + hc + atomic_load(&g_pred_total), done = atomic_load(&g_pw_checked) + hd + atomic_load(&g_pred_checked);
     if (done > tot) done = tot;
     unsigned pt = atomic_load(&g_pred_total), h0 = atomic_load(&g_pred_heavy0);
@@ -2542,7 +2545,7 @@ static int hc_finish(unsigned made);
 static int pred_enter(void); static void pred_leave(void);
 // A declaration-only hold takes just its predictions. RAM saver can defer every loaded recipe while the library compute pass still has work.
 static void hc_list(void) {
-    if (!g_pw_load_n) return;
+    if (!g_pw_load_n || (g_pc_warm && VKA_ENV("DM_VK_HOLD_COMPUTE_S", 20) < 0)) return;
     g_hc_n = vka_compute_pass_list(&g_hc_keys, &g_hc_resume, &g_hc_skipped);
     if (!g_hc_n) return;
     g_hc_result = malloc(g_hc_n);
@@ -2714,7 +2717,7 @@ static void hold_compute(void) {
     pthread_mutex_unlock(&g_prep_mu);
     if (!last) { pred_leave(); return; }
     if (g_hc_next < g_hc_n && !hc_seconds_left())
-        VLOGQ(pso, "library compute pipelines in the boot hold: %u of %u checked in its %d s (DM_VK_HOLD_COMPUTE_S); the next start goes on from there", g_hc_next, g_hc_n, VKA_ENV("DM_VK_HOLD_COMPUTE_S", 20));
+        VLOGQ(pso, "library compute pipelines in the boot hold: %u of %u checked in its %d s (DM_VK_HOLD_COMPUTE_S); the next start goes on from there", g_hc_next, g_hc_n, hc_limit());
     hc_publish(1);
     atomic_store(&g_hc_total, atomic_load(&g_hc_checked));   // (the screen counts what is left to do now)
     free(g_hc_result); free(g_hc_keys);

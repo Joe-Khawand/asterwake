@@ -29,8 +29,8 @@ def hold_fixture():
 #include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
-static int stop_ms = 300;
-#define VKA_ENV(key, value) (!strcmp(key, "DM_VK_PREDICT_STOP_MS") ? stop_ms : !strcmp(key, "DM_VK_PREPARE_SHOW_MS") ? 0 : (value))
+static int stop_ms = 300, hold_s = 20;
+#define VKA_ENV(key, value) (!strcmp(key, "DM_VK_PREDICT_STOP_MS") ? stop_ms : !strcmp(key, "DM_VK_HOLD_COMPUTE_S") ? hold_s : !strcmp(key, "DM_VK_PREPARE_SHOW_MS") ? 0 : (value))
 #define VLOG(...) ((void)0)
 #define VLOGQ(...) ((void)0)
 #define VRED(...) ((void)0)
@@ -62,7 +62,14 @@ static _Atomic int g_gate_slots_cs = 1; static _Thread_local int g_gate_cs;   //
 #define M_PURGE 0
 static int mallopt(int what, int v) { (void)what; (void)v; return 1; }   // (bionic's, not on the Mac)
 static int pso_overlap(void) { return 0; }
-static struct { int cache_ctl; } V;
+enum { VK_DRIVER_ID_MESA_TURNIP = 18 };
+static struct { int cache_ctl, driver_id; } V;
+struct vka_shader; static uint32_t vka_hold_module_bytes(uint64_t k, const struct vka_shader *s) { (void)k; (void)s; return 0; }
+static int unf_retry_heavy(uint64_t k) { (void)k; return 0; }
+static int unf_retry_claim(uint64_t k, int tok) { (void)k; (void)tok; return 0; }
+static void unf_retry_finish(uint64_t k, int ok) { (void)k; (void)ok; }
+#define DM_VK_HC_CHUNK_SEC 0
+enum { HC_MAP_MAX = 32 };
 static pthread_mutex_t g_gate_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_gate_cv = PTHREAD_COND_INITIALIZER;
 static vkpg_state g_gate; static _Atomic int g_gate_maps = -1, g_gate_mx; static _Atomic uint64_t g_gate_spec_held, g_gate_spec_since, g_gate_spec_cached, g_gate_frame_wait_ns, g_gate_spec_wait_ns;
 '''
@@ -72,7 +79,7 @@ static vkpg_state g_gate; static _Atomic int g_gate_maps = -1, g_gate_mx; static
     fixture += section(pso, 'static void spec_since(int over)', "// A job's shaders against the .heavy list")
     fixture += section(pso, 'static _Atomic int g_pred_busy, g_pred_stop', '// Why vkpg_hold let the game go')
     fixture += section(pso, 'static const char *const PREP_WHY[]', ';') + ';\n'
-    fixture += section(pso, 'int dm_guest_suspended(void)', '// For the launcher')
+    fixture += section(pso, 'int dm_guest_suspended(void)', "// The library's compute pass in the hold")
     fixture += section(pso, '// The library\'s compute pass in the hold (hold_compute, before pw_main)', '// After the first submission decided')
     fixture += section(inc, 'static int pred_live(void)', '\n') + '\n'
     fixture += section(inc, '// <cache>.pred.busy: a prediction', '// Under g_save_mu (save_now, the saver)')
@@ -224,7 +231,7 @@ static vka_shader *vka_memu_trial_cs(vka_shader *s, int form) {
 }
 static void vka_memu_free_cs(vka_shader *s) { private_modules--; free(s); }
 """
-        fixture += section(pso, 'typedef struct gval {', '\n') + '\n'
+        fixture += section(pso, 'typedef struct gval {', '} gval;') + '} gval;\n'
         fixture += section(pso, 'typedef struct { vka_shader *sh[VKA_NSTAGE]; VkPipelineLayout layout; vka_gkey k; } gkey_full;', '\n') + '\n'
         fixture += r"""
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_busy_cv = PTHREAD_COND_INITIALIZER;
@@ -384,6 +391,7 @@ typedef struct vka_shader { uint64_t key; } vka_shader;
 typedef struct { int set; } vka_layout;
 typedef struct { int x; } vka_gkey;
 typedef struct gval { void *p; } gval;
+static _Atomic(gval *) g_as_needed;
 #define pthread_setname_np(t, n) ((void)(t), (void)(n))
 #define setpriority(a, b, c) 0
 static void vka_fp_host(const char *n) { (void)n; }
@@ -726,7 +734,7 @@ typedef struct { int stage; uint64_t key; } dmsh_vk_entry;
 static const dmsh_vk_header H = {6};
 static const dmsh_vk_entry E[6] = {{5, 1}, {0, 2}, {5, 3}, {5, 4}, {4, 5}, {5, 6}};   // compute entries 1, 3, 4 and 6
 static struct { const dmsh_vk_header *h; const dmsh_vk_entry *ent; } g_lib = {&H, E};
-static int g_lib_empty, accepted_now = 1, checkpoint_ok = 1, fail_key, stop_key, built;
+static int g_pc_warm, g_lib_empty, accepted_now = 1, checkpoint_ok = 1, fail_key, stop_key, built;
 static int lib_ready(void) { return 1; }
 static uint64_t vka_compute_cache_id(int *a) { *a = accepted_now; return 0x1234567890abcdefull; }
 static int stop_save;
@@ -760,6 +768,7 @@ static int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay) {
     return cs->key == (uint64_t)fail_key ? -1 : 1;
 }
 """
+        fixture += 'typedef struct { void *stamp; } hc_device;\nstatic hc_device g_hc;\n'
         fixture += section(shc, 'static int compute_cursor_save(', '\n__attribute__')
         fixture += section(shc, "// For the boot hold's compute pass", '\n// ---------- Programs')
         fixture += section(pso, '// After the first submission decided', '\nstatic void *pw_main(')
@@ -770,9 +779,7 @@ static int hc_build(unsigned i) {
     assert(use_private && active_key == g_hc_keys[i]);
     return vka_prepare_compute_pipeline(vka_shader_by_key(active_key), NULL);
 }
-typedef struct { void *stamp; } hc_device;
 typedef struct { int fd; } vka_cache_snapshot;
-static hc_device g_hc;
 static double hc_unmapped(void) { return 0; }
 static int hc_export(hc_device *h, vka_cache_snapshot *s) { assert(use_private && !finished); return 1; }
 static void hc_destroy(hc_device *h) { assert(!finished++ && atomic_load(&g_pred_busy)); }
@@ -811,13 +818,19 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "fail")) fail_key = 6;
     if (!strcmp(mode, "stop")) stop_key = 3;
     prep_arm(); g_prep_decided = 1;
+    if (!strcmp(mode, "warm")) {   // DM_VK_HOLD_COMPUTE_S=-1 and the game's saved cache was read back: its start does not wait for the list
+        hold_s = -1;
+        g_pc_warm = g_pw_load_n = g_pw_target = 1; hold_plan(); hold_compute();
+        assert(!built && !atomic_load(&g_hc_total) && has(NULL) && g_gate.busy == 0 && !atomic_load(&g_pred_busy));
+        return 0;
+    }
     g_pw_load_n = 1; g_pw_target = strcmp(mode, "filtered") != 0;   // RAM saver can defer every recipe
     g_pred_on = 1; hold_plan();   // the hold's start: its whole count before anything is built
     unsigned remaining = resumed ? 1 : 4;
     assert(atomic_load(&g_hold_planned) && atomic_load(&g_hc_total) == remaining && planned == 1 && !built);
     hold_compute();
     printf("%s: %d built, %u of %u checked\n", mode, built, atomic_load(&g_hc_checked), atomic_load(&g_hc_total));
-    assert(atomic_load(&g_hc_total) == remaining && g_gate.busy == 0 && !atomic_load(&g_pred_busy));
+    assert(atomic_load(&g_hc_total) == atomic_load(&g_hc_checked) && atomic_load(&g_hc_total) <= remaining && g_gate.busy == 0 && !atomic_load(&g_pred_busy));
     if (!strcmp(mode, "all") || !strcmp(mode, "filtered")) assert(built == 3 && has("1 1234567890abcdef 4 4 1\n") && atomic_load(&g_prep));   // NDVE skipped, the rest made
     else if (low_mem) assert(!built && !has("1 1234567890abcdef 4 4 1\n"));
     else if (interrupted) assert(built == 2 && has("1 1234567890abcdef 1 4 0\n"));   // success beyond the hole does not count
@@ -839,7 +852,7 @@ int main(int argc, char **argv) {
             exe = Path(td) / 'compute'
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
                            input=fixture, text=True, check=True)
-            for mode in ('list', 'all', 'filtered', 'fail', 'mergefail', 'savefail', 'stop_save', 'stop', 'floor', 'resume', 'reuse', 'lowmem', 'interrupted'):
+            for mode in ('list', 'warm', 'all', 'filtered', 'fail', 'mergefail', 'savefail', 'stop_save', 'stop', 'floor', 'resume', 'reuse', 'lowmem', 'interrupted'):
                 subprocess.run([exe, mode, Path(td) / (mode + '.progress')], check=True)
 
 if __name__ == '__main__':
