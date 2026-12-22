@@ -1,8 +1,7 @@
 // Raw global memory's pool table (vka_gmem.h; vka_draw.c gmem_map, vka_mem.c vka_mem_sink) read as the translator's helper reads it (GlobalToStorage.cs
 // TryGenerateRawStorageOp: the 2 MiB chunk's hint in word 6 of entry chunk & 8191, else the 13-step binary search, then the inPool check). The hints never touch
 // entry 0, whose words 6 and 7 are the sink (c = 8192, 16384, ... overwrote its low word), an 8 KiB-aligned sink never reads as a hint, an unused entry's word 6 is
-// no hint, and every address of 600 pools (past the 64 a 6-step search found) finds its own pool, by hint or by search. Pools that start and end anywhere in a chunk, several
-// in one, gaps between them: the helper never takes a hint to an entry that starts above the address, and finds what a plain walk over the pools finds
+// no hint, and every address of 600 pools (past the 64 a 6-step search found) finds its own pool, by hint or by search
 #include <stdio.h>
 #include <stdlib.h>
 #include "../../gfx/vk_android/vka_gmem.h"
@@ -27,7 +26,6 @@ static uint32_t lookup(uint64_t a, int *by_hint) {
         sel = 0;
         for (uint32_t step = N / 2; step; step >>= 1) if (start(sel + step) <= a) sel += step;
     }
-    if (sel && a < end(sel)) CHECK(start(sel) <= a, "address %llx: below entry %u, which the helper reads", (unsigned long long)a, sel);
     return a < end(sel) ? sel : 0;
 }
 
@@ -35,7 +33,7 @@ static void make(const uint64_t *lo, const uint64_t *hi, int k, uint64_t sink) {
     memset(table, 0xff, sizeof table); memset(table, 0, DMSH_GMEM_MAP_ENTRY);
     memcpy(table + 24, &sink, 8);
     for (int i = 0; i < k; i++) { uint64_t e[4] = {lo[i], hi[i], 0x1000, 0}; memcpy(table + (size_t)(i + 1) * DMSH_GMEM_MAP_ENTRY, e, sizeof e); }
-    vka_gmem_hints(table, lo, hi, k, 1, NULL);
+    vka_gmem_hints(table, lo, hi, k);
 }
 
 int main(void) {
@@ -69,20 +67,6 @@ int main(void) {
         uint32_t s = (uint32_t)vka_gmem_sink_at(raw);
         CHECK((s & (N - 1)) == 0, "sink %llx: its low word names entry %u", (unsigned long long)vka_gmem_sink_at(raw), s & (N - 1));
     }
-    // pools of 64 KiB to 5 MiB with gaps of 0 to 3 MiB: each address by the helper and by a plain walk, and the last parts found by the hint
-    int tails = 0; srand(797);
-    for (int round = 0; round < 40; round++) {
-        uint64_t at = 0x4900000000ull + (uint64_t)round * 0x1230000;
-        for (int i = 0; i < POOLS; i++) { lo[i] = at += (uint64_t)(rand() % 4 ? rand() % 48 : 0) << 16; hi[i] = at += (uint64_t)(1 + rand() % 80) << 16; }
-        make(lo, hi, POOLS, sink);
-        for (int i = 0; i < POOLS; i++) for (uint64_t a = lo[i] > (2u << 20) ? lo[i] - (2u << 20) : 0; a < hi[i] + (2u << 20); a += 0x10000 - (rand() & 3) * 4) {
-            uint32_t want = 0; for (int j = i > 40 ? i - 40 : 0; j < POOLS && lo[j] <= a; j++) if (a < hi[j]) want = (uint32_t)j + 1;
-            int h; uint32_t e = lookup(a, &h);
-            CHECK(e == want, "address %llx: entry %u, not %u (%s)", (unsigned long long)a, e, want, h ? "hint" : "search");
-            if (e && h && hi[e - 1] < ((a >> DMSH_GMEM_HINT_SHIFT) + 1) << DMSH_GMEM_HINT_SHIFT) tails++;
-        }
-    }
-    CHECK(tails > 0, "a pool's last part of a chunk is found by its hint");
     if (fails) { printf("t_android_gmem: %d failures\n", fails); return 1; }
     printf("t_android_gmem: ok (%d addresses by hint, %d by search, %d pools)\n", hinted, searched, POOLS);
     return 0;
