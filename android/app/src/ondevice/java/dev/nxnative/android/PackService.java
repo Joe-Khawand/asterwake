@@ -92,6 +92,7 @@ public final class PackService extends Service {
     private NotificationManager nm;
     private PowerManager pm;
     private PowerManager.WakeLock wake;
+    private static final long WAKE_MS = 7 * 3600_000L;   // one term of the wake lock; policy() renews it while the worker runs
     private PackEngine engine;
     private volatile Job job;
     private volatile Thread worker;
@@ -565,6 +566,9 @@ public final class PackService extends Service {
             else Log.i(TAG, "going on: " + readings());
             synchronized (lock) { lock.notifyAll(); }
         }
+        // Renewed at every look (PLAY_POLL_MS): a step can take longer than one term, and with the screen off the phone would sleep in the middle of it. The term ends a lock
+        // whose process hung. A lock the worker let go meanwhile ends with the service (onDestroy)
+        if (r == null && working && wake.isHeld()) wake.acquire(WAKE_MS);
     }
 
     // ---- The job ----
@@ -609,7 +613,7 @@ public final class PackService extends Service {
     private void work() {
         Thread self = Thread.currentThread();
         Job j = job;
-        wake.acquire(7 * 3600_000L);
+        wake.acquire(WAKE_MS);
         boolean ownsPython = !gpuRecheckOnly;
         if (ownsPython) PackLock.beginJob();
         try {
@@ -782,7 +786,7 @@ public final class PackService extends Service {
                 if (stopReason != null) j.state("paused", stopReason, null);
                 return false;
             }
-            if (!wake.isHeld()) wake.acquire(7 * 3600_000L);
+            if (!wake.isHeld()) wake.acquire(WAKE_MS);
             j.stepNote("pack", getString(R.string.prepare_gpu));
             save(j, true);
             GpuPrepareService.Result gpu = GpuPrepareService.run(this, j,
@@ -904,7 +908,7 @@ public final class PackService extends Service {
             if (yield) PackLock.reclaimJob();
         }
         if (stopReason != null) return false;
-        wake.acquire(7 * 3600_000L);
+        wake.acquire(WAKE_MS);
         j.state("running", null, null);
         save(j, true);
         return true;

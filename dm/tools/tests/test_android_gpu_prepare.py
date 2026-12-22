@@ -206,6 +206,42 @@ class GpuPrepareClient(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn('ok:', r.stdout)
 
+    def test_wake_lock_is_renewed_while_the_worker_runs(self):
+        """A step longer than one term of the wake lock: each look at the policy starts the term again, but not during a pause or with no worker."""
+        java = SERVICE.parent
+        worker = (java / 'PackService.java').read_text()
+        policy = worker[worker.index('    private void policy()'):worker.index('    // ---- The job ----')]
+        source = 'import java.util.*;\npublic class Renew {\n' + policy + """
+    static final long WAKE_MS = 1;
+    static class Job { boolean gpuPhase() { return true; } }
+    static class Log { static void i(String t, String m) {} }
+    static class Engine { void interrupt() {} }
+    static class Ondevice { static boolean gameRunning(Object o) { return false; } }
+    static class PackPolicy { static final int BATTERY_MIN = 20;
+        static String reason(int pct, boolean c, int t, String was, boolean h, boolean play) { return pct < BATTERY_MIN && !c ? "battery" : null; }
+        static String thermalName(int t) { return ""; } }
+    static class Wake { boolean held = true; int renewed; boolean isHeld() { return held; } void acquire(long ms) { held = true; renewed++; } }
+    static final String TAG = ""; final Object lock = new Object(); final Engine engine = new Engine(); final Wake wake = new Wake();
+    Job job = new Job(); Thread worker; boolean gpuRecheckOnly, heatOverride, inTool, charging; int batteryPct = 50, thermal; String autoReason;
+    void stepLog(Job j, String m) {} String readings() { return ""; } void stopDecoder() {}
+    static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
+    public static void main(String[] a) throws Exception {
+        Renew r = new Renew();
+        r.policy(); check(r.wake.renewed == 0, "no worker");
+        r.worker = new Thread(() -> { try { Thread.sleep(60_000); } catch (InterruptedException e) { } }); r.worker.start();
+        r.policy(); r.policy(); check(r.wake.renewed == 2, "a running step");
+        r.batteryPct = 10; r.policy(); check(r.wake.renewed == 2, "a pause");
+        r.batteryPct = 50; r.wake.held = false; r.policy(); check(!r.wake.held, "a lock the worker let go");
+        r.worker.interrupt();
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            file = Path(td) / 'Renew.java'
+            file.write_text(source)
+            subprocess.run(['javac', '-d', td, str(file)], check=True)
+            subprocess.run(['java', '-cp', td, 'Renew'], check=True)
+
     def test_job_publication_pause_retry_and_native_failure(self):
         """Run the production worker loop and the launcher's readiness predicate with controlled job and compiler outcomes."""
         java = SERVICE.parent
@@ -235,6 +271,7 @@ public class Handoff {
     Job job; boolean gpuRecheckOnly;
     Object lock = new Object();
     Wake wake = new Wake();
+    static final long WAKE_MS = 1;
     File getNoBackupFilesDir() { return new File("."); }
     String getString(int id) { return Integer.toString(id); }
     boolean waitWhileAuto(Job j) { return stopReason == null; }

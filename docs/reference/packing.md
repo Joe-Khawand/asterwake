@@ -275,6 +275,13 @@
 
 ## Packing on the phone
 
+### A preparation of more than seven hours stopped with the screen off
+
+- **Symptom:** none reported; found by reading the code for builds of 8 hours and more.
+- **Cause:** the job's worker took its wake lock once, with a limit of 7 hours, and nothing renewed it. After that the phone may sleep in the middle of a step, and the work stands still until the screen comes on.
+- **Fix:** `PackService.policy`, which looks at the battery and at a running game every 5 seconds, starts the 7 hours again while the worker runs and no pause applies. A process that hangs still loses its lock after one term. Test: `test_android_gpu_prepare.py`.
+- **Time limits:** Android 13 and 14 have none for this service. On Android 15 and later it is six hours after the app was last on the screen, then the job pauses until **Resume** (next entry).
+
 ### Resume stays paused after the Android background time limit
 
 - **Symptom:** After a long battery pause, tapping **Resume** on a charging phone leaves Prepare at the same checkpoint. The log says `Time limit already exhausted for foreground service type dataSync`.
