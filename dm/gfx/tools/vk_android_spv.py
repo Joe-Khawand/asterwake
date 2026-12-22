@@ -65,12 +65,17 @@ class Module:
         self.ins = ins
         self.index()
 
+    def copy(self):   # Module(self.data()) without packing and reading the words again
+        c = object.__new__(Module); c.header, c.ins = list(self.header), [list(x) for x in self.ins]; c.index()
+        return c
+
     def index(self):
         self.names, self.decos, self.types, self.consts, self.vars, self.caps, self.exts = {}, {}, {}, {}, {}, [], []
         self.entry = None; self.modes = []
         for x in self.ins:
             op = x[0] & 0xffff
-            if op not in INDEXED: continue   # (most of a module: the function bodies)
+            if op == OP_FUNCTION: break
+            if op not in INDEXED: continue
             if op == OP_NAME: self.names[x[1]] = string_at(x, 2)[0]
             elif op == OP_DECORATE: self.decos.setdefault(x[1], {})[x[2]] = x[3:]
             elif op == OP_CAPABILITY: self.caps.append(x[1])
@@ -80,6 +85,7 @@ class Module:
             elif 19 <= op <= 39: self.types[x[1]] = x
             elif op == OP_CONSTANT: self.consts[x[2]] = (x[1], x[3:])
             elif op == OP_VARIABLE and len(x) >= 4: self.vars[x[2]] = (x[1], x[3])
+        self.vars.update([(x[2], (x[1], x[3])) for x in self.ins[self.first_function():] if x[0] & 0xffff == OP_VARIABLE and len(x) >= 4])   # all a function body adds
 
     def data(self):
         w = list(self.header)
@@ -171,6 +177,7 @@ class Module:
 
     def set_binding(self, vid, s, b):
         for x in self.ins:
+            if x[0] & 0xffff == OP_FUNCTION: break
             if x[0] & 0xffff == OP_DECORATE and x[1] == vid:
                 if x[2] == DEC_SET: x[3] = s
                 elif x[2] == DEC_BINDING: x[3] = b
@@ -577,10 +584,11 @@ def gl_depth(m, spec_id):
     return n > 0
 
 
-def value_uses(m):
-    """id → [(instruction, operand position)] for the instructions of function bodies whose operands are ids at known positions"""
+def value_uses(m, want):
+    """id → [(instruction, operand position)] of the ids in want, for the instructions of function bodies whose operands are ids at known positions"""
     u = {}
     for x in m.ins:
+        if want.isdisjoint(x): continue
         op = x[0] & 0xffff
         if op in (OP_LOAD,): ids = [(3, x[3])]
         elif op == OP_STORE: ids = [(1, x[1]), (2, x[2])]
@@ -589,14 +597,30 @@ def value_uses(m):
         elif op in (OP_COPY_OBJECT, OP_BITCAST): ids = [(3, x[3])]
         elif op == OP_ENTRY_POINT or op == OP_NAME or op == OP_DECORATE or op == OP_MEMBER_DECORATE: continue
         else: ids = [(p, x[p]) for p in range(1, len(x))]   # conservative: every word may be an id
-        for p, v in ids: u.setdefault(v, []).append((x, p))
+        for p, v in ids:
+            if v in want: u.setdefault(v, []).append((x, p))
     return u
+
+
+def input_values(m, ptrs):
+    """ptrs and every id a value read through them reaches by access chains, loads, copies, component reads and stores to a local: the ids integer_only_inputs asks about"""
+    flow = [x for x in m.ins if x[0] & 0xffff in (OP_LOAD, OP_STORE, OP_ACCESS_CHAIN, OP_IN_BOUNDS_ACCESS_CHAIN, OP_COMPOSITE_EXTRACT, OP_COPY_OBJECT)]
+    want, n = set(ptrs), -1
+    while n != len(want):   # (a loop's load can come before the store it reads)
+        n = len(want)
+        for x in flow:
+            if x[0] & 0xffff == OP_STORE:
+                if x[2] in want: want.add(x[1])
+            elif x[3] in want: want.add(x[2])
+    return want
 
 
 def integer_only_inputs(m):
     """Vertex inputs declared float that the shader only uses as integer bits (dmsh_build.py int_inputs, here on the SPIR-V): every value loaded from the input, whole or
     by component, is only bit-cast to an integer type, copied, or stored to a function variable whose loads are such values in turn. → {location: 'uint'}"""
-    u = value_uses(m)
+    inputs = {loc: (var, t) for loc, (var, t) in m.io(SC_INPUT).items() if not m.int_type(m.scalar_of(t))}
+    if not inputs: return {}
+    u = value_uses(m, input_values(m, [var for var, _ in inputs.values()]))
     def int_bits(val, seen):
         if val in seen: return True
         seen.add(val)
@@ -618,8 +642,7 @@ def integer_only_inputs(m):
             return False
         return True
     out = {}
-    for loc, (var, t) in m.io(SC_INPUT).items():
-        if m.int_type(m.scalar_of(t)): continue
+    for loc, (var, t) in inputs.items():
         vals, ok = [], True
         for x, p in u.get(var, []):
             op = x[0] & 0xffff
@@ -636,19 +659,10 @@ def integer_only_inputs(m):
 
 def int_outputs(m):
     """Colour outputs (fragment Output locations) some store writes from integer bits (a bit cast of an integer value, whole or through an access chain)"""
-    u = value_uses(m); defs = {}
-    for x in m.ins:
-        d = defined_id(x)
-        if d is not None: defs[d] = x
-    found = set()
-    for loc, (var, _) in m.io(SC_OUTPUT).items():
-        ptrs = [var] + [x[2] for x, p in u.get(var, []) if x[0] & 0xffff in (OP_ACCESS_CHAIN, OP_IN_BOUNDS_ACCESS_CHAIN) and p == 3]
-        for ptr in ptrs:
-            for x, p in u.get(ptr, []):
-                if x[0] & 0xffff == OP_STORE and p == 1:
-                    d = defs.get(x[2])
-                    if d and d[0] & 0xffff == OP_BITCAST: found.add(loc)   # the translator bit-casts only between integers and floats
-    return found
+    ptrs = {var: loc for loc, (var, _) in m.io(SC_OUTPUT).items()}
+    ptrs.update([(x[2], ptrs[x[3]]) for x in m.ins if x[0] & 0xffff in (OP_ACCESS_CHAIN, OP_IN_BOUNDS_ACCESS_CHAIN) and x[3] in ptrs])
+    bits = {x[2] for x in m.ins if x[0] & 0xffff == OP_BITCAST}   # the translator bit-casts only between integers and floats
+    return {ptrs[x[1]] for x in m.ins if x[0] & 0xffff == OP_STORE and x[1] in ptrs and x[2] in bits}
 
 
 def functions_named(m):
@@ -1316,9 +1330,9 @@ def simplify_helpers(m):
     docs/reference/shaders.md, Global memory at an address loaded from memory; the cut came back once with a merge, A search cut that came back). The helpers' own fast
     paths (the entry chosen last, the 2 MiB chunk's hint) are what make most lookups short now. The inPool branch goes only when it is the branch around the access
     (the physical pointer inside its true block): the helpers since a319e773 open with the last-entry and hint branches, whose blocks hold no access, so they keep
-    every branch"""
+    every branch. → whether anything changed"""
     ent = m.entry_function()
-    ro_fns = {}
+    ro_fns, changed = {}, False
     for f in [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION and x[2] != ent]:
         a, e = m.function_range(f)
         body = m.ins[a:e + 1]
@@ -1332,7 +1346,7 @@ def simplify_helpers(m):
                 km = next((i for i in range(ksel + 2, len(body)) if (body[i][0] & 0xffff) == OP_LABEL and body[i][1] == mlbl), None)
                 if km is not None:
                     gone = {y[2] for y in body[k0 + 1:km + 1] if len(y) > 2 and (y[0] & 0xffff) not in NO_RESULT_OPS} | {y[1] for y in body[k0 + 1:km + 1] if y[0] & 0xffff == OP_LABEL}
-                    del body[k0 + 1:km + 1]
+                    del body[k0 + 1:km + 1]; changed = True
                     m.ins[a:e + 1] = body
                     m.ins = [y for y in m.ins if not (y[0] & 0xffff in (OP_NAME, OP_DECORATE) and y[1] in gone)]
                     a, e = m.function_range(f); body = m.ins[a:e + 1]
@@ -1345,6 +1359,7 @@ def simplify_helpers(m):
             km_lbl = next((i for i in range(ksel + 2, len(body)) if (body[i][0] & 0xffff) == OP_LABEL and body[i][1] == merge_lbl), None)
             around = km_lbl is not None and any(body[i][0] & 0xffff == OP_CONVERT_U_TO_PTR for i in range(kbr, km_lbl))   # the branch guards the access
             if around and km_lbl + 1 < len(body) and (body[km_lbl + 1][0] & 0xffff) in (OP_RETURN, OP_RETURN_VALUE) and gmem_sink(m, body, cond):
+                changed = True
                 km_lbl = next(i for i in range(ksel + 2, len(body)) if (body[i][0] & 0xffff) == OP_LABEL and body[i][1] == merge_lbl)
                 a, e = m.function_range(f)   # (constants were declared before the functions)
                 ret_true = body[km_lbl - 1]
@@ -1416,7 +1431,8 @@ def simplify_helpers(m):
                     x[4 + idx] = r
             out.append(x)
         m.ins = out
-    m.index()
+    if ro_fns or changed: m.index()
+    return bool(ro_fns) or changed
 
 
 OP_INOT_EQUAL, OP_PHI, LOOP_DONT_UNROLL = 171, 245, 0x2
@@ -2668,76 +2684,82 @@ def scale_identity(m):
 PROMOTE_OPS = frozenset((OP_LABEL, OP_BRANCH, OP_BRANCH_CONDITIONAL, OP_SWITCH, OP_VARIABLE, OP_STORE, OP_LOAD))
 
 
+def _promote_function(m, body, gone):
+    """promote_locals for one function's instructions → what is left of them; the variables taken away are added to gone"""
+    blks = [x[1] for x in body if x[0] & 0xffff == OP_LABEL]
+    fvars = {x[2] for x in body if x[0] & 0xffff == OP_VARIABLE and len(x) == 4 and x[3] == SC_FUNCTION and x[2] not in m.decos}
+    if not fvars or not blks: return body
+    preds = {b: set() for b in blks}
+    bad, stores, loads = set(), {}, {}
+    blk = None
+    for idx, x in enumerate(body):
+        op = x[0] & 0xffff
+        if op not in PROMOTE_OPS:
+            if not fvars.isdisjoint(x): bad.update(fvars.intersection(x[1:]))
+            continue
+        if op == OP_LABEL: blk = x[1]
+        elif op == OP_BRANCH: preds[x[1]].add(blk)
+        elif op == OP_BRANCH_CONDITIONAL: preds[x[2]].add(blk); preds[x[3]].add(blk)
+        elif op == OP_SWITCH:
+            preds[x[2]].add(blk)
+            for t in x[4::2]: preds[t].add(blk)
+        if op == OP_VARIABLE and x[2] in fvars: continue
+        if op == OP_STORE and len(x) == 3 and x[1] in fvars and x[2] not in fvars:
+            if x[1] in stores: bad.add(x[1])
+            else: stores[x[1]] = (blk, idx, x[2])
+            continue
+        if op == OP_LOAD and len(x) == 4 and x[3] in fvars:
+            loads.setdefault(x[3], []).append((blk, idx, x[2]))
+            continue
+        bad.update(fvars.intersection(x[1:]))
+    dominates = _dominance(blks, preds)
+    good, remap = set(), {}
+    for v in fvars - bad:
+        ls = loads.get(v, [])
+        if v not in stores:
+            if not ls: good.add(v)
+            continue
+        sblk, sidx, val = stores[v]
+        if all(dominates(sblk, lblk) and (lblk != sblk or lidx > sidx) for lblk, lidx, _ in ls):
+            good.add(v)
+            for _, _, lres in ls: remap[lres] = val
+    if not good: return body
+    gone |= good
+    for k in list(remap):
+        v = remap[k]
+        while v in remap: v = remap[v]
+        remap[k] = v
+    out, moved = [], remap.keys()
+    for x in body:
+        op = x[0] & 0xffff
+        if op not in PROMOTE_OPS:
+            if not moved.isdisjoint(x): _remap_operands(x, remap)
+            out.append(x)
+            continue
+        if op == OP_VARIABLE and x[2] in good: continue
+        if op == OP_STORE and len(x) == 3 and x[1] in good: continue
+        if op == OP_LOAD and len(x) == 4 and x[3] in good: continue
+        if remap: _remap_operands(x, remap)
+        out.append(x)
+    return out
+
+
 def promote_locals(m):
     """Single-store (or unused) Function variables whose store dominates every load of them replaced by the stored value, so the translator's per-expression temporaries
     and lowered helper arguments do not leave tens of thousands of Function variables for the driver's pre-SSA passes (nir_opt_copy_prop_vars)"""
     lower_image_offsets(m)
     simplify_helpers(m)
+    # One pass a function: a variable's own instructions name no other candidate (one that does makes both bad), so taking some away changes no test of the rest, and a
+    # second pass over the same function finds nothing.
     def _promote():
-        for f in [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION]:
-            while True:
-                a, e = m.function_range(f)
-                body = m.ins[a:e + 1]
-                blks = [x[1] for x in body if x[0] & 0xffff == OP_LABEL]
-                fvars = {x[2] for x in body if x[0] & 0xffff == OP_VARIABLE and len(x) == 4 and x[3] == SC_FUNCTION and x[2] not in m.decos}
-                if not fvars or not blks: break
-                preds = {b: set() for b in blks}
-                bad, stores, loads = set(), {}, {}
-                blk = None
-                for idx, x in enumerate(body):
-                    op = x[0] & 0xffff
-                    if op not in PROMOTE_OPS:
-                        if not fvars.isdisjoint(x): bad.update(fvars.intersection(x[1:]))
-                        continue
-                    if op == OP_LABEL: blk = x[1]
-                    elif op == OP_BRANCH: preds[x[1]].add(blk)
-                    elif op == OP_BRANCH_CONDITIONAL: preds[x[2]].add(blk); preds[x[3]].add(blk)
-                    elif op == OP_SWITCH:
-                        preds[x[2]].add(blk)
-                        for t in x[4::2]: preds[t].add(blk)
-                    if op == OP_VARIABLE and x[2] in fvars: continue
-                    if op == OP_STORE and len(x) == 3 and x[1] in fvars and x[2] not in fvars:
-                        if x[1] in stores: bad.add(x[1])
-                        else: stores[x[1]] = (blk, idx, x[2])
-                        continue
-                    if op == OP_LOAD and len(x) == 4 and x[3] in fvars:
-                        loads.setdefault(x[3], []).append((blk, idx, x[2]))
-                        continue
-                    bad.update(fvars.intersection(x[1:]))
-                dominates = _dominance(blks, preds)
-                good, remap = set(), {}
-                for v in fvars - bad:
-                    ls = loads.get(v, [])
-                    if v not in stores:
-                        if not ls: good.add(v)
-                        continue
-                    sblk, sidx, val = stores[v]
-                    if all(dominates(sblk, lblk) and (lblk != sblk or lidx > sidx) for lblk, lidx, _ in ls):
-                        good.add(v)
-                        for _, _, lres in ls: remap[lres] = val
-                if not good: break
-                for k in list(remap):
-                    v = remap[k]
-                    while v in remap: v = remap[v]
-                    remap[k] = v
-                out, moved = [], remap.keys()
-                for x in body:
-                    op = x[0] & 0xffff
-                    if op not in PROMOTE_OPS:
-                        if not moved.isdisjoint(x): _remap_operands(x, remap)
-                        out.append(x)
-                        continue
-                    if op == OP_VARIABLE and x[2] in good: continue
-                    if op == OP_STORE and len(x) == 3 and x[1] in good: continue
-                    if op == OP_LOAD and len(x) == 4 and x[3] in good: continue
-                    if remap: _remap_operands(x, remap)
-                    out.append(x)
-                m.ins[a:e + 1] = out
-                f0 = m.first_function(); m.ins[:f0] = [y for y in m.ins[:f0] if not (y[0] & 0xffff in (OP_NAME, OP_DECORATE) and y[1] in good)]
+        head, out, gone = m.first_function(), [], set()
+        at = head
+        for end in [k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_FUNCTION_END]:
+            out += _promote_function(m, m.ins[at:end + 1], gone); at = end + 1
+        if gone: m.ins = [y for y in m.ins[:head] if not (y[0] & 0xffff in (OP_NAME, OP_DECORATE) and y[1] in gone)] + out + m.ins[at:]
         m.index()
     _promote()
-    simplify_helpers(m)
-    _promote()
+    if simplify_helpers(m): _promote()
 
 
 def hmma_helper(m):

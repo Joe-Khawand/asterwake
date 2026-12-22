@@ -739,7 +739,7 @@ def finish(key, w, job, c1):
                         return 'reflection failed', f'mesh inputs differ in variant {variant}', None
                     mods.append((variant | VK['MOD_MESH'], copy.data()))
     if stage == 'cs':   # its subgroup shuffles through workgroup memory, for drivers without an arbitrary-index shuffle instruction (vk_android_spv.py shuffle_lds)
-        x = spv.Module(m.data())
+        x = m.copy()
         if spv.shuffle_lds(x, VK['SHARED_MAX']): mods.append((VK['MOD_SHUFFLE_LDS'], x.data()))
     for variant, data in mods:
         err = validate(data, w, f'{key}_{variant}')
@@ -776,13 +776,13 @@ def ps_variants(key, m):
     fl = {l for l, (_, t) in m.io(spv.SC_OUTPUT).items() if not m.int_type(m.scalar_of(t))}
     from_int = spv.int_outputs(m) & fl
     if from_int or spv.const_written_outputs(m):
-        u = spv.Module(m.data())
+        u = m.copy()
         if spv.retype_outputs(u, fl): out.append((VK['MOD_UINT'], u.data()))
         if from_int and fl - from_int:
-            u = spv.Module(m.data()); done = spv.retype_outputs(u, from_int)
+            u = m.copy(); done = spv.retype_outputs(u, from_int)
             if done: out.append((VK['MOD_UINT_MIXED'], u.data())); mask = sum(1 << l for l in done if l < 8)
     if key in DUAL_WANT:
-        d = spv.Module(m.data())
+        d = m.copy()
         if spv.dual_source(d): out.append((VK['MOD_DUAL'], d.data()))
     return out, mask
 

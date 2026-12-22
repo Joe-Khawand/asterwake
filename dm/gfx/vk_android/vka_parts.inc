@@ -14,7 +14,7 @@
 //   The pass (nxhost_vk_prepare_parts) runs in the import process after the compute pass, with the same crash record and result codes.
 #include <sys/statvfs.h>
 #include <zlib.h>
-enum { PT_MB = 4096, PT_FREE_MB = 2048, PT_GROUP = 8, PT_FRAME_NS = 2000000, PT_WINDOW_NS = 16000000, PT_NEED = 3 };   // PT_GROUP: pairs a worker takes per drained group; PT_NEED: parts a pair can need
+enum { PT_MB = 4096, PT_FREE_MB = 2048, PT_GROUP = 32, PT_GROUP_MAX = VKPB_MAX / 2, PT_FRAME_NS = 2000000, PT_WINDOW_NS = 16000000, PT_NEED = 3 };   // PT_GROUP: pairs a worker takes per drained group (the workers wait for the slowest at its end: 8 left four of them idle 8 to 13 % of the time by Ocarina of Time's shader sizes), PT_GROUP_MAX: at most, what the crash record holds; PT_NEED: parts a pair can need
 typedef struct { uint64_t id, off, sum, check; uint32_t len, raw; } ptrec;   // len 0: the driver made none (not tried again); check 0: to be made by this pass
 typedef struct { uint64_t vs, fs; } ptpair;
 static ptrec *g_pt; static uint32_t g_pt_n, *g_pt_slot, g_pt_cap;   // the index and its hash slots (i + 1); not changed while a game runs
@@ -279,13 +279,13 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     t0 = now_ns();
     pt_progress(total - left, total, 0);
     while (at < todo && !rc) {
-        int slots = pt_slots(limit(arg)), alone, ng = 0, nkey = 0, nt = 0; uint64_t keys[2 * PT_GROUP * VKPG_CAP_MAX]; pthread_t th[VKPG_CAP_MAX];
+        int slots = pt_slots(limit(arg)), alone, ng = 0, nkey = 0, nt = 0; uint64_t keys[2 * PT_GROUP_MAX]; pthread_t th[VKPG_CAP_MAX];
         if (!slots) { rc = 1; break; }
         if (!pt_room()) { full = left; VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u parts are left to be made in play", (unsigned long long)(g_pt_end >> 20), full); pt_progress(total, total, full); break; }
         if (slots != last) { VLOGQ(pso, "shader parts before play: up to %d workers with %u parts left", slots, left); last = slots; }
         #define PT_ALONE(i) (vka_pso_prep_heavy(p[i].p.vs) || vka_pso_prep_heavy(p[i].p.fs))   /* a shader known to take long, or one of a group that ended the process */
         alone = PT_ALONE(at);
-        while (at + ng < todo && ng < (alone ? 1 : slots * PT_GROUP) && (alone || !PT_ALONE(at + ng))) { keys[nkey++] = p[at + ng].p.vs; keys[nkey++] = p[at + ng].p.fs; ng++; }
+        while (at + ng < todo && ng < (alone ? 1 : slots * PT_GROUP < PT_GROUP_MAX ? slots * PT_GROUP : PT_GROUP_MAX) && (alone || !PT_ALONE(at + ng))) { keys[nkey++] = p[at + ng].p.vs; keys[nkey++] = p[at + ng].p.fs; ng++; }
         pt_group g = {.p = p + at, .n = ng, .alone = alone};
         if (!alone) vka_pso_prep_begin(keys, nkey);
         while (nt + 1 < slots && nt + 1 < ng && !vka_compiler_thread(&th[nt], pt_main, &g)) nt++;
