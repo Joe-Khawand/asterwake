@@ -525,6 +525,13 @@ public final class GameListJvmTest {
                 "one that says which shader did not build plays, and the player is told: " + Pack.libraryProblem(pack.dir, tid));
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
         check(Pack.incomplete(pack.dir, tid).contains("Files not read: 2"), "what the scan could not read is counted: " + Pack.incomplete(pack.dir, tid));
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t4\n");
+        check(Pack.playableLibrary(pack.dir, tid) == null, "a library that lacks shaders of its own scan does not play");
+        Files.delete(stamp.toPath());
+        check(Pack.libraryProblem(pack.dir, tid) != null && lib.equals(Pack.playableLibrary(pack.dir, tid)), "the game plays on while its scan is made again, and when that failed");
+        write(stamp, "game\t" + tid + "\ninputs\tfedcba654321\ncount\t4\n");
+        check(Pack.libraryProblem(pack.dir, tid) != null && lib.equals(Pack.playableLibrary(pack.dir, tid)), "and while the shaders of the new scan are translated");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
         Files.delete(lost.toPath()); Files.delete(lib.toPath());
         check(Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 0"), "a game that starts with no library still says what its scan could not read");
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
@@ -568,9 +575,11 @@ public final class GameListJvmTest {
 
     /** A shader library of this version, scan 123456abcdef, with n empty entries (dmsh_vk_header) */
     static byte[] library(String tid, int n) {
-        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(128 + 64 * n).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        int end = b.capacity();
-        b.putInt(0, ShaderLibs.MAGIC).putInt(4, ShaderLibs.VERSION).putInt(72, n).putInt(76, 128).putInt(84, end).putInt(92, end).putLong(96, end);
+        int end = 128 + 64 * n;
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(end + 16 + 24).order(java.nio.ByteOrder.LITTLE_ENDIAN);   // n entries of one module, which is 20 bytes of the blob
+        b.putInt(0, ShaderLibs.MAGIC).putInt(4, ShaderLibs.VERSION).putInt(72, n).putInt(76, 128).putInt(84, end).putInt(88, 1).putInt(92, end).putLong(96, end + 16).putLong(104, 24);
+        for (int i = 0; i < n; i++) b.putLong(128 + 64 * i, i + 1).put(128 + 64 * i + 17, (byte) 1);
+        b.putInt(end + 4, 20).putInt(end + 8, 20);
         String[] text = {"c0ffee000001", tid, "123456abcdef", "abc123abc123"};
         int[] at = {24, 40, 56, 116};
         for (int i = 0; i < at.length; i++) { b.position(at[i]); b.put(text[i].getBytes(StandardCharsets.US_ASCII)); }

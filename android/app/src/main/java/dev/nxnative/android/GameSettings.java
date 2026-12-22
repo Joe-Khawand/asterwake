@@ -240,7 +240,8 @@ final class GameSettings {
         } catch (java.io.IOException e) {
             return false;
         }
-        return Pack.libraryProblem(pd, titleId) != null && (Pack.libraryOf(pd) != null || Pack.playableLibrary(pd, titleId) == null && Pack.legacyLibrary(pd, titleId) == null);
+        File own = Pack.libraryOf(pd), plays = Pack.playableLibrary(pd, titleId);
+        return Pack.libraryProblem(pd, titleId) != null && (own != null && !own.equals(plays) || plays == null && Pack.legacyLibrary(pd, titleId) == null);
     }
 
     /**
