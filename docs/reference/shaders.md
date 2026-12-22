@@ -778,10 +778,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** the per-mode entry points of [04, section 5](../agents/04-graphics.md#5-depth-convention).
 - **Found on:** [The Legend of Zelda: Link's Awakening](../../dm/games/01006BB00C6F0000/README.md) (Mac and iPhone): the depth-of-field composite (`52fcbb4ca2a78907`, `postprocess.bfsha`) blends the sharp frame with two blurred levels by a blur amount computed from the half-size depth copy: `pow(clamp((c5[2].y / (depth + c5[2].x) − c5[3].x) · c5[3].y), c5[3].z)` above a screen line, by screen position below it. Found with a save file from the iPhone (Mabe Village outside the house), `DM_NVN_PASSDUMP` / `DM_NVN_TEXDUMP` of that frame, and LASRecomp, which rewrites z only for the GL mode.
 
-### Open: the window Y-direction register `SR_Y_DIRECTION`
+### The window Y-direction register `SR_Y_DIRECTION` stays 1
 
-- The register is −1 under a lower-left origin. The Ryujinx recompiler answers a constant +1 (a TODO in `InstEmitMove.cs`; LASRecomp, a static recompilation of Link's Awakening, answers −1). Answering it per profile means a translator change, i.e. every game's chain.
-- **Found on:** [The Legend of Zelda: Link's Awakening](../../dm/games/01006BB00C6F0000/README.md): 2,487 of its pixel shaders read it; in the room shader the value only scales a depth slope under `abs()`; other shaders may use its sign (`dFdy`-based effects).
+- On the console the register is −1 under a lower-left window origin and 1 under an upper-left one. The translator answers 1 always (`InstEmitMove.cs`), and that is right for a derivative on this host: do not turn it into −1.
+- **Why:** the compiler reads it for `dFdy` alone: `SR_Y_DIRECTION` × (`FSWZADD` of the quad's lower row minus its upper row, lanes 2 and 3 minus 0 and 1). `dFdy` is the change per step of `gl_FragCoord.y`. The host keeps the console's memory rows in both origins ([Lower-left window origin](rendering.md#lower-left-window-origin)), and both its fragment coordinate and its quad lanes count along those rows, so the lane difference already has the sign of `dFdy` under either origin. With −1, every `dFdy` of a lower-left game would point against its own `gl_FragCoord.y`.
+- **Checked:** the six pixel shaders on the Mac that read it (Metroid Prime 4, upper-left) use it only as that factor; two of them multiply by it twice, which drops the sign. No shader of a lower-left game was on the Mac, so for those this follows from the rows above and is not a comparison of pictures. A shader that used the register for anything but a derivative would need another look.
+- A renderer that turns the picture over instead of keeping the rows needs −1 (a static recompilation of Link's Awakening answers −1).
+- **Found on:** [The Legend of Zelda: Link's Awakening](../../dm/games/01006BB00C6F0000/README.md): 2,487 of its pixel shaders read it; in the room shader the value only scales a depth slope under `abs()`.
 
 ### Subgroup operations rewritten for a one-lane subgroup
 
