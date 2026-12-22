@@ -238,13 +238,14 @@ class SplitDecoder(unittest.TestCase):
                 found = []
                 split.ue_inline_shaders(head + export + export, '/Game.uasset', found, 'package')
                 self.assertEqual(found, [])
-                ask.assert_called_once_with(struct.pack('<Q', 0xb8c), 30650)
-                ask.reset_mock()
-            ask.assert_not_called()
+                ask.assert_not_called()   # an export's offset and size are no Oodle stream, whatever their first bytes
             with patch.object(split, '_PROBE_DECODER', split.possible_decoder(b'program without codec')):
                 split.ue_inline_shaders(export, 'unclassified package', [])
+                split.ue_inline_shaders(export, 'material.uexp', [], 'export')
+                stream = b'\x8c\x06\0\1\xf3' + bytes(500)
+                table = struct.pack('<I', 1) + bytes(range(1, 21)) + struct.pack('<II', 1, len(stream)) + stream + struct.pack('<IB', 900, 3)
                 with self.assertRaisesRegex(SystemExit, 'possible compressed shader table'):
-                    split.ue_inline_shaders(export, 'material.uexp', [], 'export')
+                    split.ue_inline_shaders(table, 'material.uexp', [], 'export')
                 ask.assert_not_called()
                 with patch.object(split, 'oodle_red', side_effect=ValueError('strict request')):
                     with self.assertRaisesRegex(ValueError, 'strict request'): split.oodle(b'known', 8)

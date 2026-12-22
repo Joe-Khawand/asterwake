@@ -905,14 +905,15 @@ def mount_order(path):
     m = re.search(r'(?:_(\d+))?_P\.(?:utoc|pak)$', os.path.basename(path), re.IGNORECASE)
     return (1, int(m.group(1) or 0), path) if m else (0, 0, path)
 
-def read_tocs(paths, *, strict):
-    """Mount the listed containers, distinguishing an unrelated file from an unreadable container."""
+def read_tocs(paths, *, strict, bad=None):
+    """Mount the listed containers, distinguishing an unrelated file from an unreadable container. bad(path, error) records an unreadable one, and the others are still mounted"""
     out = []
     for path in paths:
         try: out.append(Toc(path))
         except NotContainer: continue
         except (OSError, ValueError, IndexError, struct.error) as e:
-            if strict: raise ValueError(f'{path}: {e}') from e
+            if bad: bad(path, e)
+            elif strict: raise ValueError(f'{path}: {e}') from e
     return sorted(out, key=lambda t: mount_order(t.path))
 
 def io_tocs(romfs):
@@ -1016,8 +1017,8 @@ def close_partitions(tocs):
         for f in toc.files.values(): f.close()
 
 
-def pak_libraries(paths, keys, taken, *, strict, readers=None):
-    """Resolve shared members by mounted path before either reader opens their data."""
+def pak_libraries(paths, keys, taken, *, strict, readers=None, bad=None):
+    """Resolve shared members by mounted path before either reader opens their data. bad: as in read_tocs"""
     winners = {}
     live = collections.Counter()
     def remove(name):
@@ -1033,7 +1034,8 @@ def pak_libraries(paths, keys, taken, *, strict, readers=None):
         try: pak = Pak(path, keys(path))
         except NotContainer: continue
         except (OSError, ValueError, IndexError, struct.error) as e:
-            if strict: raise ValueError(f'{path}: {e}') from e
+            if bad: bad(path, e)
+            elif strict: raise ValueError(f'{path}: {e}') from e
             continue
         if readers is not None: readers.enter_context(pak.f)
         for member in pak.files:
@@ -1050,11 +1052,11 @@ def pak_libraries(paths, keys, taken, *, strict, readers=None):
     # Keep the desktop job's order for distinct members.
     return sorted(winners.values(), key=lambda v: (v[0].path, v[1]))
 
-def mounted_libraries(romfs, tocs, paths, keys, taken, *, strict, readers=None):
+def mounted_libraries(romfs, tocs, paths, keys, taken, *, strict, readers=None, bad=None):
     names = archive_names(romfs) if tocs else []
     entries = [(io_library_name(t, i, names) + '.ushaderbytecode', t.ids[i].hex(), (t, i, lookup))
                for t, i, lookup in io_libraries(tocs)]
-    for pak, member in pak_libraries(paths, keys, taken, strict=strict, readers=readers):
+    for pak, member in pak_libraries(paths, keys, taken, strict=strict, readers=readers, bad=bad):
         entries.append((os.path.basename(member), posixpath.normpath(pak.mount + member), (pak, member)))
     counts = collections.Counter(name.casefold() for name, _, _ in entries)
     result, used = {}, set()
@@ -1338,6 +1340,20 @@ def sage_record(s):
     return bytes(s[:c - 4]).rstrip(b'\0').rsplit(b'\0', 1)[-1].decode('latin1'), s[k:k + nctl], s[c:c + ncode]
 
 OODLE_BLOCK = re.compile(b'\x8c[\x06\x0a\x0b\x0c]')   # the first bytes of a stream: Kraken, Mermaid, Selkie, Leviathan
+def oodle_stream(b, raw):
+    """Whether b can be one whole Oodle stream of raw bytes, by its headers alone (Kraken_ParseHeader and Kraken_ParseQuantumHeader in dm/third_party/ooz/kraken.cpp). Each 256 KiB of the output
+    have a block: {0x0c, bit 6: stored, bit 7: starts afresh, as the first does; decoder type (Unreal writes 6, 10 and 12), bit 7: with checksums}, then, unless stored, a big-endian u24 with the
+    length - 1 in its low 18 bits (all ones: a fill byte follows) and the checksum. The blocks must end where b does. Asked before the game's own decoder is: that one can abort on other bytes"""
+    at = 0
+    while raw > 0:
+        if len(b) - at < 3 or b[at] & 0x3f != 0x0c or not (at or b[at] & 0x80) or b[at + 1] & 0x7f not in (6, 10, 12): return False
+        out = min(raw, 0x40000); size = int.from_bytes(b[at + 2:at + 5], 'big') & 0x3ffff
+        if b[at] & 0x40: at += 2 + out
+        elif size == 0x3ffff: at += 6
+        elif size < out: at += 6 + size + 3 * (b[at + 1] >> 7)
+        else: return False
+        raw -= out
+    return at == len(b)
 # Positive little-endian int32 up to 2**20. Search in C, including unaligned
 # counts. Jump over the code bytes once a complete table has been recognized.
 # The match is the count's top byte, a literal the search skips to. Left out at once:

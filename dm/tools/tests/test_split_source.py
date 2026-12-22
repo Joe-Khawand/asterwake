@@ -1,4 +1,5 @@
 """Synthetic two-volume, nested RomFS and staged module preparation."""
+import contextlib
 import hashlib
 import io
 import json
@@ -390,6 +391,53 @@ class Source(unittest.TestCase):
             out = []
             ss.kpka_shaders(path, PAK, ss.kpka_entries(path), out)
             self.assertEqual([x[1:] for x in out], [('cs', *nvn2('cs', 7))])
+
+    def pak_shaders(self, *paks):
+        """(shader keys, unreadable reasons, log) of a scan of PAKs given as (name, bytes)."""
+        for name, raw in paks: (self.root / name).write_bytes(raw)
+        ss.kpka_blocks.cache_clear()
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            jobs, taken = ss.kpka_jobs([(str(self.root / name), name) for name, _ in paks])
+            results = [ss.scan_file(j) for j in jobs]
+        self.assertEqual(taken, {str(self.root / name) for name, _ in paks})
+        lost = [r[3] for r in results if isinstance(r[3], tuple)]
+        return {k for r in results for k in r[1]}, lost, log.getvalue()
+
+    def test_tables_between_the_entries_and_the_blocks(self):
+        # Each header feature adds its own table. Only the block table's place depends on them.
+        extra = {0x10: b'\xff' * 4, 0x4: b'\x01\x02\0\x57\x57' + b'\xff' * 4, 0x40: struct.pack('<II8I', 2, 0x80000, *range(1, 9))}
+        want = {ss.skey(*nvn2('cs', 7))}
+        for features in ((), (0x40,), (0x10,), (0x4,), (0x10, 0x4, 0x40)):
+            for blocks in (False, True):
+                with self.subTest(features=features, blocks=blocks):
+                    between = b''.join(extra[f] for f in features)
+                    feature = sum(features) | (ss.KPKA_BLOCKS if blocks else 0)
+                    block = sdf(7).ljust(2048, b'\0'); raw = zstd.compress(block) if blocks else sdf(7)
+                    table = struct.pack('<IIQ', len(block), 1, 16 + 48 + len(between) + 16 | len(raw) << 42) if blocks else b''
+                    entry = (5, 0, len(raw), len(sdf(7)), ss.KPKA_IN_BLOCKS, 0) if blocks else (5, 64 + len(between), len(raw), len(raw), 0, 0)
+                    head = struct.pack('<4sBBHIIQqqqqq', b'KPKA', 4, 2, feature, 1, 0, *entry)
+                    keys, lost, _ = self.pak_shaders((PAK, head + between + table + raw))
+                    self.assertEqual((keys, lost), (want, []))
+
+    def test_one_pak_that_does_not_read_costs_that_pak(self):
+        good = pak(7, 5)
+        for feature, why in ((0x8, 'encrypted'), (0x80, 'features 0x80')):
+            bad = bytearray(pak(9, 6)); struct.pack_into('<H', bad, 6, feature)
+            keys, lost, _ = self.pak_shaders((PAK, good), (PAK + '.patch_001.pak', bytes(bad)))
+            self.assertEqual(keys, {ss.skey(*nvn2('cs', 7))})
+            self.assertEqual(len(lost), 1)
+            self.assertRegex(lost[0][1], rf'patch_001\.pak: .*{why}')
+
+    def test_one_pak_entry_that_does_not_read_costs_that_entry(self):
+        good, bad = sdf(7), b'not a zstd frame'
+        head = struct.pack('<4sBBHII', b'KPKA', 4, 2, 0, 2, 0)
+        head += struct.pack('<Qqqqqq', 5, 112, len(bad), 4096, 2, 0) + struct.pack('<Qqqqqq', 6, 112 + len(bad), len(good), len(good), 0, 0)
+        keys, lost, log = self.pak_shaders((PAK, head + bad + good))
+        self.assertEqual(keys, {ss.skey(*nvn2('cs', 7))})
+        self.assertEqual([(x[0], x[2]) for x in lost], [('unreadable', 1)])
+        self.assertIn('#0000000000000005', lost[0][1])
+        self.assertIn(lost[0][1], log)
 
     def test_range_cost_and_blocks(self):
         data = b'SDF\0' + random.Random(0).randbytes(65532)
