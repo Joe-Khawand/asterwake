@@ -1358,7 +1358,9 @@ static _Atomic uint64_t geo_disjoint;
 typedef struct {
     uint64_t fence, pages, segments, fin, lo, hi;
     VkBuffer buf;
+    int gaps;   // mapped pages without placed memory were left unbound: storage views only
 } geo_view;
+enum { GEO_STORAGE = 2, GEO_KINDS };   // the `index` argument below: 0 vertex, 1 index, 2 storage
 // The directory owns no lifetime. Each reference corresponds to one
 // registered retirement or a registration in progress. Only a successfully
 // queued immutable mapping may be published to later submissions.
@@ -1372,12 +1374,13 @@ static const char *const geo_reasons[] = {"bound", "page-change", "placement-cha
         "budget", "allocation", "empty", "extent", "physical-page", "address-space", "buffer",
         "requirements", "queue", "feature", "cached-miss", "retry-bound", "retry-changing", "retry-rejected", "placement-refresh"};
 enum { GEO_N = sizeof geo_reasons / sizeof geo_reasons[0] };
-static _Atomic uint64_t geo_samples[2][GEO_N+1];
+static _Atomic uint64_t geo_samples[GEO_KINDS][GEO_N+1];
 static unsigned long long geo_total(const char *reason) {
     for (unsigned i = 0; i < GEO_N; ++i) {
         if (strcmp(reason, geo_reasons[i])) continue;
         return atomic_load_explicit(&geo_samples[0][i], memory_order_relaxed) +
-               atomic_load_explicit(&geo_samples[1][i], memory_order_relaxed);
+               atomic_load_explicit(&geo_samples[1][i], memory_order_relaxed) +
+               atomic_load_explicit(&geo_samples[2][i], memory_order_relaxed);
     }
     return 0;
 }
@@ -1440,7 +1443,7 @@ static void geo_release(void *copy) {
     if (r->buf) vk.vkDestroyBuffer(V.dev, r->buf, NULL);
     vks_va_give(r->bytes);
 }
-static int geo_retain(geo_view *v) {
+static int geo_retain(geo_view *v, int index) {
     uint64_t f = v->fence;
     geo_resource res = {0};
     pthread_mutex_lock(&geo_mu);
@@ -1449,7 +1452,7 @@ static int geo_retain(geo_view *v) {
         const geo_view *c = &s->v;
         if (!s->refs || !c->buf || c->fence >= f || c->fence <= vka_done() ||
             c->pages != v->pages || c->segments != v->segments || c->fin != v->fin ||
-            c->lo > v->lo || c->hi < v->hi) continue;
+            c->lo > v->lo || c->hi < v->hi || (c->gaps && index != GEO_STORAGE)) continue;
         *v = *c;
         v->fence = f;
         ++s->refs;
@@ -1474,7 +1477,7 @@ static int geo_retain(geo_view *v) {
 }
 // Only ordinary non-dedicated allocations whose original bind succeeded.
 // A mapped page without a complete placement must never become a zero hole.
-static int geo_translate(uint64_t (*rows)[3], int nr, VkSparseMemoryBind *binds, unsigned *count, const char **reason, uint64_t *generation) {
+static int geo_translate(uint64_t (*rows)[3], int nr, VkSparseMemoryBind *binds, unsigned *count, const char **reason, uint64_t *generation, int *gaps) {
     int ok = 1;
     *reason = "placement";
     pthread_rwlock_rdlock(&g_rw);
@@ -1486,6 +1489,12 @@ static int geo_translate(uint64_t (*rows)[3], int nr, VkSparseMemoryBind *binds,
         while (left) {
             int j = sg_find(p);
             const seg_t *s = j >= 0 ? &g_sg[j] : NULL;
+            if ((!s || p >= s->hi) && gaps) {   // to the next placed segment: vka_mem_gen moves when one comes, and the view is made again
+                uint64_t next = j + 1 < g_nsg ? g_sg[j + 1].lo - p : left;
+                next = next < left ? (next + 4095) & ~4095ull : left;
+                dest += next; p += next; left -= next; *gaps = 1;
+                continue;
+            }
             if (!s || p >= s->hi) { *reason = "segment-gap"; ok = 0; break; }
             if (!s->buf || !s->mem || !s->allocation) { *reason = "missing-storage"; ok = 0; break; }
             if (s->fd_alias || s->head) { *reason = "unsupported-storage"; ok = 0; break; }
@@ -1505,10 +1514,10 @@ static void geo_notice(const char *reason, int index, uint64_t bytes, uint64_t m
     // queue, lifetime and allocation failures.
     unsigned i = 0;
     while (i < GEO_N && strcmp(geo_reasons[i], reason)) ++i;
-    uint64_t k = atomic_fetch_add_explicit(&geo_samples[!!index][i], 1, memory_order_relaxed) + 1;
+    uint64_t k = atomic_fetch_add_explicit(&geo_samples[index][i], 1, memory_order_relaxed) + 1;
     if (k <= 4 || !(k & (k - 1)))
         VLOG("geometry view %s #%llu %s bytes %llu mapped %llu runs %d binds %u sparse %d placed %d fd %d",
-             index ? "index" : "vertex", (unsigned long long)k, reason, (unsigned long long)bytes,
+             ((const char *[]){"vertex", "index", "storage"})[index], (unsigned long long)k, reason, (unsigned long long)bytes,
              (unsigned long long)mapped, runs, binds, V.sparse_geom, V.placed, V.fd_alias);
 }
 static VkBuffer geo_create(geo_view *v, int index) {
@@ -1529,7 +1538,7 @@ static VkBuffer geo_create(geo_view *v, int index) {
     binds = malloc(GEO_BIND_MAX * sizeof *binds);
     if (!binds) goto out;
     uint64_t translated;
-    if (!geo_translate(rows, nr, binds, &count, &reason, &translated)) goto out;
+    if (!geo_translate(rows, nr, binds, &count, &reason, &translated, index == GEO_STORAGE ? &v->gaps : NULL)) goto out;
     // Adopt only the version used for every bind under the same read lock.
     // Later changes and the original page, pool and fence checks still apply.
     if (translated != v->segments) {
@@ -1542,7 +1551,8 @@ static VkBuffer geo_create(geo_view *v, int index) {
     geo_track(&res, v);
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .flags = VK_BUFFER_CREATE_SPARSE_BINDING_BIT | VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT | VK_BUFFER_CREATE_SPARSE_ALIASED_BIT,
-        .size = bytes, .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+        .size = bytes, .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
     if (vk.vkCreateBuffer(V.dev, &bi, NULL, &res.buf)) { res.buf = VK_NULL_HANDLE; reason = "buffer"; goto out; }
     VkMemoryRequirements mr;
@@ -1577,7 +1587,7 @@ static int geo_resolve(uint64_t a, uint64_t n, unsigned width, int index, VkBuff
     static __thread geo_view cache[32];
     static __thread unsigned cursor;
     for (int attempt = 0; attempt < 2; ++attempt) {
-        geo_view v = {fence, nvn_sparse_gen(), vka_mem_gen(), fin, a & ~4095ull, 0, VK_NULL_HANDLE};
+        geo_view v = {fence, nvn_sparse_gen(), vka_mem_gen(), fin, a & ~4095ull, 0, VK_NULL_HANDLE, 0};
         const char *why = geo_changed(&v);
         int reported = 0;
         if (!why) {
@@ -1589,14 +1599,14 @@ static int geo_resolve(uint64_t a, uint64_t n, unsigned width, int index, VkBuff
             for (unsigned i = 0; i < 32; ++i) {
                 geo_view *c = &cache[i];
                 if (c->fence != v.fence || c->pages != v.pages || c->segments != v.segments || c->fin != v.fin ||
-                    c->lo > v.lo || c->hi < v.hi) continue;
+                    c->lo > v.lo || c->hi < v.hi || (c->gaps && index != GEO_STORAGE)) continue;
                 if (!c->buf && (c->lo != v.lo || c->hi != v.hi)) continue;
                 hit = 1;
                 v = *c;
                 break;
             }
             if (!hit) {
-                int retained = geo_retain(&v);
+                int retained = geo_retain(&v, index);
                 if (retained < 0) { geo_notice("retirement", index, bytes, 0, 0, 0); return 0; }
                 if (!retained) v.buf = geo_create(&v, index);
             }
@@ -1632,6 +1642,24 @@ int vka_geometry_view(uint64_t a, uint64_t n, unsigned width, int index, VkBuffe
     nvn_geometry_retry(0);
     geo_notice(result > 0 ? "retry-bound" : result < 0 ? "retry-changing" : "retry-rejected", index, n, 0, 0, 0);
     return result > 0;
+}
+#endif
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+// A storage buffer whose pages lie in separate physical pieces. Bound as its first piece alone, a store past the page break is dropped and a load reads 0.
+// Windows of the reservation, two descriptor ranges long and one range apart: every address in one has a full range behind it, so buffers near each other share a view.
+// Returns the bytes bound (at most n), or 0 when there is no view. Stores through it and through the pieces' own buffers are ordered by vka_barrier's full barrier
+// (Turnip flushes its shader cache between aliases while sparseResidencyAliased is enabled).
+uint64_t vka_storage_view(uint64_t a, uint64_t n, VkBuffer *buf, VkDeviceSize *off) {
+    extern int nvn_sparse_extent(uint64_t, uint64_t *, uint64_t *);
+    uint64_t lo, hi, w = V.sb_range & ~4095ull;
+    if (!w || w > (512ull << 20)) w = 512ull << 20;   // (a view is at most 1 GiB: geo_create)
+    if (!n || !nvn_sparse_extent(a, &lo, &hi)) return 0;
+    lo += (a - lo) / w * w;
+    if (hi - lo > 2 * w) hi = lo + 2 * w;
+    if (n > hi - a) n = hi - a;
+    if (!vka_geometry_view(lo, hi - lo, 1, GEO_STORAGE, buf, off)) return 0;
+    *off += a - lo;
+    return n;
 }
 #endif
 

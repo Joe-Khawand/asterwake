@@ -339,6 +339,7 @@ int vka_mem_release(uintptr_t lo, uintptr_t hi);    // the host gives [lo, hi) b
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
 int vka_geometry_capable(void);
 int vka_geometry_queue(VkBuffer, const VkSparseMemoryBind *, unsigned);
+uint64_t vka_storage_view(uint64_t a, uint64_t n, VkBuffer *buf, VkDeviceSize *off);   // a storage buffer over separate physical pieces (vka_mem.c)
 int vka_geometry_view(uint64_t, uint64_t, unsigned, int, VkBuffer *, VkDeviceSize *);
 #endif
 uint64_t vka_buffer_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, uint64_t *physical);   // GPU buffers only, through sparse mappings

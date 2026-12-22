@@ -34,6 +34,21 @@ typedef int VkCommandBuffer;
 enum { VK_DRIVER_ID_QUALCOMM_PROPRIETARY = 8, VK_DRIVER_ID_MESA_TURNIP = 18 };
 static struct { uint64_t sb_range; int driver_id, ub_join, ub_shadows; } V = {65536, VK_DRIVER_ID_MESA_TURNIP};
 static int errors, copies, g_cb = 1;
+static uint64_t ssbo_piece;
+// Diagnostics the extracted functions call. Only an unplaced buffer counts as an error here.
+static int g_crumb_lv;
+#define VKA_ENV(name, value) (value)
+static void ssbo_unplaced(uint64_t a, uint64_t n, int mapped) { errors++; }
+static void prefix_dropped(uint64_t a, uint64_t n, const char *op, unsigned missing) {}
+static void prefix_transfer_note(VkBuffer b, VkDeviceSize o, VkDeviceSize n, const char *op) {}
+static void prefix_update_drop(uint64_t a, uint64_t n, uint64_t issued, const char *op) {}
+// A continuous view of the whole reservation (vka_mem.c vka_storage_view), or none.
+static uint64_t view_lo, view_hi;
+static uint64_t vka_storage_view(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o) {
+    if (a < view_lo || a >= view_hi) return 0;
+    *b = 9; *o = a - view_lo;
+    return n < view_hi - a ? n : view_hi - a;
+}
 static uint64_t need, recorded, copied;
 static void mtl_pool_need(const void *p, uint64_t n, const char *why) {
     assert(!pthread_mutex_trylock(&g_vp_mu));
@@ -156,7 +171,7 @@ static int mesh_args(uint64_t address) {
         code += function(draw, "static uint32_t mdi_gather(")
         code += function(draw, "static int mdi_pending(")
         code += function(draw, "static uint32_t mdi_prepare(")
-        code += function(draw, "static int ssbo_desc(")
+        code += "#define DM_VK_SPARSE_GEOMETRY 1\n" + function(draw, "static int ssbo_desc(") + "#undef DM_VK_SPARSE_GEOMETRY\n"
         code += function(replay, "static void buf_copy(")
         code += function(replay, "static void fill_range(")
         code += function(replay, "static void buf_fill(")
@@ -319,6 +334,14 @@ int main(void) {
     assert(copied == 48 && copies == 2 && write_dst == pa);
     assert(!ssbo_desc(va + 0x1ff0, 48, &bi, &p));
     assert(errors == 2);
+    // A pointer from a uniform buffer has no size. Its store past a page break must not be cut off.
+    assert(ssbo_desc(va + 0x1ff0, 0, &bi, &p) && bi.buffer == 2 && bi.range == 16);  // no view: the first piece
+    view_lo = va; view_hi = va + 0x3000;
+    assert(ssbo_desc(va + 0x1ff0, 0, &bi, &p) && bi.buffer == 9 && bi.offset == 0x1ff0 && bi.range == 0x1010 && p == pa + 0x2ff0);
+    assert(ssbo_desc(va + 0x1ff0, 48, &bi, &p) && bi.buffer == 9 && bi.range == 48);
+    assert(ssbo_desc(va + 0x100, 64, &bi, &p) && bi.buffer == 2 && bi.range == 64);  // one piece: bound directly
+    view_lo = view_hi = 0;
+    errors = 2;
     sparse_buffer_need(va + 0x1ff0, 48);
     assert(recorded == 96 && need == pa);
     vpt_set(&v, 0, 0x1000, phys + 0x4000);
@@ -443,6 +466,61 @@ int main(void) {
             exe = source.with_suffix("")
             subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined",
                             "-pthread", "-I", GFX / "vk_android", source, "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
+    def test_storage_view_window_and_gaps(self):
+        mem = (GFX / "vk_android/vka_mem.c").read_text()
+        code = r"""
+#include <assert.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+typedef uint64_t VkBuffer, VkDeviceSize, VkDeviceMemory;
+typedef struct { uint64_t resourceOffset, size; VkDeviceMemory memory; uint64_t memoryOffset; int flags; } VkSparseMemoryBind;
+typedef struct { uintptr_t lo, hi; VkBuffer buf; uint32_t head; VkDeviceMemory mem; int fd_alias; uint64_t allocation; } seg_t;
+enum { GEO_BIND_MAX = 8, GEO_STORAGE = 2 };
+static struct { uint64_t sb_range; } V = {1 << 27};
+static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
+static seg_t g_sg[2] = {{0x10000, 0x12000, 1, 0, 5, 0, 0x2000}, {0x20000, 0x21000, 2, 0, 6, 0, 0x1000}};
+static int g_nsg = 2;
+static uint64_t vka_mem_gen(void) { return 3; }
+static int sg_find(uintptr_t a) { int k = -1; while (k + 1 < g_nsg && g_sg[k + 1].lo <= a) k++; return k; }
+static uint64_t base = 1ull << 40, size, asked, bytes;
+int nvn_sparse_extent(uint64_t a, uint64_t *lo, uint64_t *hi) { *lo = base; *hi = base + size; return a >= base && a < base + size; }
+int vka_geometry_view(uint64_t a, uint64_t n, unsigned w, int kind, VkBuffer *b, VkDeviceSize *o) {
+    assert(kind == GEO_STORAGE && n <= 1ull << 30); asked = a; bytes = n; *b = 9; *o = 0; return 1;
+}
+"""
+        code += function(mem, "static int geo_translate(") + function(mem, "uint64_t vka_storage_view(")
+        code += r"""
+int main(void) {
+    // 0x10000 to 0x21000 is placed at both ends only. Storage keeps both ends at their own offsets; geometry refuses the view.
+    uint64_t rows[1][3] = {{0x4000, 0x10000, 0x12000}}, gen;
+    VkSparseMemoryBind b[8];
+    unsigned n = 0; const char *why; int gaps = 0;
+    assert(!geo_translate(rows, 1, b, &n, &why, &gen, NULL) && !strcmp(why, "segment-gap"));
+    n = 0;
+    assert(geo_translate(rows, 1, b, &n, &why, &gen, &gaps) && gaps && n == 2 && gen == 3);
+    assert(b[0].resourceOffset == 0x4000 && b[0].size == 0x2000 && b[0].memory == 5);
+    assert(b[1].resourceOffset == 0x14000 && b[1].size == 0x1000 && b[1].memory == 6);
+    // Neighbours share a window, each with a whole range behind it, up to the reservation's end.
+    VkBuffer buf; VkDeviceSize off; uint64_t r = V.sb_range, first;
+    size = 5 * r;
+    assert(vka_storage_view(base + r + 0x140, r, &buf, &off) == r && off == 0x140 && asked == base + r && bytes == 2 * r);
+    first = asked;
+    assert(vka_storage_view(base + 2 * r - 16, r, &buf, &off) == r && asked == first && off == r - 16);
+    assert(vka_storage_view(base + size - 64, r, &buf, &off) == 64 && asked + bytes == base + size);
+    assert(!vka_storage_view(base + size, r, &buf, &off) && !vka_storage_view(base, 0, &buf, &off));
+    V.sb_range = 1ull << 32; size = 3ull << 30;  // a driver with a 4 GiB range: the view stays within 1 GiB
+    assert(vka_storage_view(base + 64, 1ull << 32, &buf, &off) == (1ull << 30) - 64);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "view.c"
+            source.write_text(code)
+            exe = source.with_suffix("")
+            subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined", "-pthread", source, "-o", exe], check=True)
             subprocess.run([exe], check=True)
 
     def test_texture_before_full_map(self):

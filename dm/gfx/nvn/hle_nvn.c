@@ -5610,6 +5610,15 @@ uint64_t nvn_sparse_index_remaining(uint64_t a) {
     pthread_mutex_unlock(&g_vp_mu);
     return left;
 }
+// The reservation around a: its bounds, or 0 outside live sparse pools.
+int nvn_sparse_extent(uint64_t a, uint64_t *lo, uint64_t *hi) {
+    pthread_mutex_lock(&g_vp_mu);
+    const struct vpool *v = vpool_at(NULL, a);
+    int ok = v && v->size <= v->len && a - (uintptr_t)v->base < v->size;
+    if (ok) { *lo = (uintptr_t)v->base; *hi = *lo + v->size; }
+    pthread_mutex_unlock(&g_vp_mu);
+    return ok;
+}
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
 // A virtual hole may precede live indices. Preserve its extent and collect
 // every mapped page in the requested range, never a truncated prefix.

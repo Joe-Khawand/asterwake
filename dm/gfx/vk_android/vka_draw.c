@@ -2067,10 +2067,20 @@ static __attribute__((cold, noinline)) void ssbo_unplaced(uint64_t addr, uint64_
     VRED("storage buffer at %#llx is not in placed guest RAM: it is not bound (size %llu, sparse run %s, page now %s, mapping %llu)",
          (unsigned long long)addr, (unsigned long long)size, mapped ? "found" : "absent", page, (unsigned long long)gen);
 }
+// ponytail: only the first piece is marked as written for images over the same memory, as before views; mark every piece if a game samples what a split store wrote
+static uint64_t ssbo_piece;   // bytes from *physical that are one physical piece (the last ssbo_desc)
 static int ssbo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi, uint64_t *physical) {
     VkBuffer b; VkDeviceSize o;
     uint64_t want = size && size < V.sb_range ? size : V.sb_range;
     uint64_t run = vka_buffer_run(addr, want, &b, &o, physical);
+    ssbo_piece = run;
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    if (run && *physical != addr && run < want) {
+        VkBuffer vb; VkDeviceSize vo;
+        uint64_t all = vka_storage_view(addr, want, &vb, &vo);
+        if (all > run) { *bi = (VkDescriptorBufferInfo){vb, vo, all}; return 1; }
+    }
+#endif
     if (run && *physical != addr && size && run < want) {
         VRED_ONCE("storage buffer at %#llx spans separate physical ranges: it is not bound", (unsigned long long)addr);
         return 0;
@@ -2617,7 +2627,7 @@ static inline __attribute__((always_inline)) int stage_write_descriptors(const v
             case VKA_R_BUF:
                 ok = !storage ? ubo_desc(r[i].addr, r[i].size, bi) :
                      meta ? cs_meta_desc(sh, &r[i], k, bi, &physical) : ssbo_desc(r[i].addr, r[i].size, bi, &physical);
-                if (ok && storage && (r[i].flags & DMSH_VK_BF_RW)) vka_tex_gw_opaque(physical, bi->range);   // the shader may store into it
+                if (ok && storage && (r[i].flags & DMSH_VK_BF_RW)) vka_tex_gw_opaque(physical, bi->range < ssbo_piece ? bi->range : ssbo_piece);   // the shader may store into it
                 if (ok && storage) sb_peek_note(sh->key, st, &r[i]);
                 if (ok && !storage) ub_peek_note(sh->key, st, &r[i]);
                 if (ok) sb_watch_use(sh->key, st, &r[i], storage, bi);
