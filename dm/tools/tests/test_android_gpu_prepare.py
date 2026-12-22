@@ -206,6 +206,13 @@ class GpuPrepareClient(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn('ok:', r.stdout)
 
+    def test_the_game_s_renderer_settings_reach_the_preparation(self):
+        """All of them, or pipelines are made in another state than play's; and before the preparation's own lines, which must win."""
+        service = SERVICE.read_text()
+        rows = service.index('if (line.startsWith("DM_VK_")) env.add(line);')
+        for own in ('GpuDriver.env(this, title, env)', 'env.add("DM_VK_SHLIB="', 'env.add("DM_VK_PREWARM=0")', 'env.add("DM_VK_PSO_ASYNC=0")', 'env.add("DM_VK_LAYER=0")'):
+            self.assertLess(rows, service.index(own), own)
+
     def test_wake_lock_is_renewed_while_the_worker_runs(self):
         """A step longer than one term of the wake lock: each look at the policy starts the term again, but not during a pause or with no worker."""
         java = SERVICE.parent
