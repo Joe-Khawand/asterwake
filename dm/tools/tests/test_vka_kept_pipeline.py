@@ -73,6 +73,8 @@ static int late_draw(vka_shader *const *sh, const vka_gkey *k) { return late; }
 static uint64_t fnv(const void *p, size_t n, uint64_t h) { return h; }
 static gval *km_get(int *map, const gkey_full *key, uint64_t h) { lookups++; return &entry; }
 static void pw_used(gval *g) {}
+static uint64_t now_ns(void) { return 400; }
+static void kept_time(uint64_t t0) {}
 static void busy_wait(gval *g) { waits++; g->p = 81; g->busy = 0; }
 // Finish the worker's publication immediately after the reader sees an empty handle.
 #define __atomic_load_n(addr, order) ({ \
@@ -150,7 +152,6 @@ def queue_worker(pso):
     account = pso[pso.index('        if (!needed) {', pso.index('        gate_leave(tok);', start)):]
     return MOCK.split('static void busy_wait(')[0].replace('lookups, publish,', 'lookups,') + job + r"""
 #include "vka_psogate.h"
-static uint64_t now_ns(void) { return 400; }
 static int g_as_order = 1;
 static uint64_t g_as_fair_ns = 500, g_as_needed_n, g_as_old_n, g_as_cheap_n, g_as_lat_cheap_ns, g_as_lat_old_ns;
 static int64_t g_as_credit;
