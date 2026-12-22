@@ -63,6 +63,8 @@ NXHOST_API void nxhost_rumble_route(int player, bool available);
 // Without a callback the applet takes its no-window path (cancel). While fn runs the pads and touches the game saw are let go and no input reaches it
 typedef int (*nxhost_text_input_fn)(void *ctx, const char *title, const char *sub, const char *guide, const char *initial, int max_chars, int min_chars, char *out, int out_cap);
 NXHOST_API void nxhost_text_input_callback(nxhost_text_input_fn fn, void *ctx);
+// What the box takes, asked from fn: 1 digits only (and up to two more ASCII keys, in bits 8-15 and 16-23), 2 a password (hidden), 4 line breaks
+NXHOST_API int nxhost_text_input_kind(void);
 // Host-internal (front_android.c): asks the callback (-1 without one), with the input held around it
 int android_text_input(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, int min_chars, char *out, int out_cap);
 // The user selector (nn::account::ShowUserSelector): fn shows the launcher's picker over the game with the n users' names (UTF-8), offered[i] = whether user i may be

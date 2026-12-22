@@ -7,6 +7,8 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.text.method.DigitsKeyListener;
+import android.text.method.PasswordTransformationMethod;
 import android.view.KeyEvent;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -32,14 +34,14 @@ final class TextInput {
 
     private static final class Request {
         final String title, sub, guide, initial;
-        final int max, min;
+        final int max, min, kind;
         String typed;          // the text so far, kept when the screen goes and the box is shown again
         String result;         // the confirmed text; null = cancelled
         boolean done;
         AlertDialog dialog;
 
-        Request(String title, String sub, String guide, String initial, int max, int min) {
-            this.title = title; this.sub = sub; this.guide = guide; this.initial = initial; this.max = max; this.min = min;
+        Request(String title, String sub, String guide, String initial, int max, int min, int kind) {
+            this.title = title; this.sub = sub; this.guide = guide; this.initial = initial; this.max = max; this.min = min; this.kind = kind;
         }
     }
 
@@ -49,9 +51,11 @@ final class TextInput {
 
     private static String utf8(byte[] b) { return b == null ? "" : new String(b, StandardCharsets.UTF_8); }
 
+    private static final int DIGITS = 1, PASSWORD = 2, LINES = 4;   // kind (nxhost_text_input_kind); with DIGITS bits 8-15 and 16-23 are two more keys, 0 = none
+
     /** Called by nxlaunch.c on a thread of its own: shows the box and returns the confirmed text as UTF-8, or null for cancel */
-    static byte[] ask(byte[] title, byte[] sub, byte[] guide, byte[] initial, int maxChars, int minChars) {
-        Request r = new Request(utf8(title), utf8(sub), utf8(guide), utf8(initial), Math.max(0, maxChars), Math.max(0, minChars));
+    static byte[] ask(byte[] title, byte[] sub, byte[] guide, byte[] initial, int maxChars, int minChars, int kind) {
+        Request r = new Request(utf8(title), utf8(sub), utf8(guide), utf8(initial), Math.max(0, maxChars), Math.max(0, minChars), kind);
         if (r.max > 0 && r.min > r.max) Native.note("[RED] keyboard: minimum length " + r.min + " above the maximum " + r.max + ": the maximum is used as the minimum");
         synchronized (TextInput.class) { pending = r; }
         UI.post(TextInput::show);
@@ -107,10 +111,19 @@ final class TextInput {
 
         EditText field = new EditText(a);
         field.setId(android.R.id.edit);
-        field.setSingleLine(true);
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        boolean lines = (r.kind & LINES) != 0;
+        field.setSingleLine(!lines);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | ((r.kind & PASSWORD) != 0 ? InputType.TYPE_TEXT_VARIATION_PASSWORD : InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+                | (lines ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
+        if (lines) field.setMaxLines(4);
+        if ((r.kind & DIGITS) != 0) {
+            StringBuilder keys = new StringBuilder("0123456789");
+            for (int s = 8; s <= 16; s += 8) if ((r.kind >> s & 0x7f) != 0) keys.append((char) (r.kind >> s & 0x7f));
+            field.setKeyListener(DigitsKeyListener.getInstance(keys.toString()));   // brings up the number pad
+            if ((r.kind & PASSWORD) != 0) field.setTransformationMethod(PasswordTransformationMethod.getInstance());
+        }
         // Done on the soft keyboard; no full-screen extract editor in landscape, so the box, its title and the game stay in view
-        field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        field.setImeOptions((lines ? EditorInfo.IME_ACTION_NONE : EditorInfo.IME_ACTION_DONE) | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         if (r.max > 0) field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(r.max)});
         String text = r.typed != null ? r.typed : r.initial;
         if (r.max > 0 && text.length() > r.max) text = text.substring(0, r.max);
@@ -145,7 +158,7 @@ final class TextInput {
             }
         });
         // Done on the soft keyboard, Enter on a physical one (IME_NULL with its key-down; the key-up is taken too, so it never reaches anything else)
-        field.setOnEditorActionListener((v, id, e) -> {
+        if (!lines) field.setOnEditorActionListener((v, id, e) -> {   // with several lines Enter breaks the line
             if (id == EditorInfo.IME_ACTION_DONE || e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
                 if (e == null || e.getAction() == KeyEvent.ACTION_DOWN) confirm.run();
                 return true;

@@ -271,3 +271,14 @@ HLE_FORCE("_ZN2nn7account12AsyncContext6CancelEv", "async context cancel; no req
 HLE_FORCE("_ZN2nn7account12AsyncContext7HasDoneEPb", "async context: always done", Result, h_acc_AcHasDone, void *self, uint8_t *done) { (void)self; *done = 1; return RES_OK; }
 HLE_FORCE("_ZN2nn7account12AsyncContextD1Ev", "async context destructor; no session to close", void, h_acc_AcDtor, void *self) { (void)self; }
 HLE_FORCE("_ZN2nn7account12AsyncContextaSEOS1_", "async context move assignment; the object holds no host state", void *, h_acc_AcMove, void *self, void *other) { (void)other; return self; }
+
+// ---- The same calls in their other forms: const members, and the application or the error named ----
+HLE_FORCE("_ZNK2nn7account12AsyncContext9GetResultEv", "async result; networking is cut, always fails", Result, h_acc_AcGetResC, void *self) { return h_acc_AcGetRes(self); }
+HLE_FORCE("_ZNK2nn7account12AsyncContext7HasDoneEPb", "async context: always done", Result, h_acc_AcHasDoneC, void *self, uint8_t *done) { return h_acc_AcHasDone(self, done); }
+HLE_FORCE("_ZNK2nn7account42NintendoAccountAuthorizationRequestContext34GetResultWithInteractionIfRequiredEv", "authorization result; always fails", Result, h_acc_NaGetResC, void *self) { return h_acc_NaGetRes(self); }
+HLE_FORCE("_ZN2nn7account18ListQualifiedUsersEPiPNS0_3UidEiRKNS_13ApplicationIdE", "list of qualified users: every user, for any application", Result, h_acc_ListQualApp, int *n, Uid *out, int max, const uint64_t *app) { (void)app; return h_acc_ListQual(n, out, max); }
+HLE_FORCE("_ZN2nn7account27StoreSaveDataThumbnailImageERKNS0_3UidERKNS_13ApplicationIdEPKvm", "save-data thumbnail; the host keeps none", Result, h_acc_StoreThumbApp, const Uid *uid, const uint64_t *app, const void *img, uint64_t n) { (void)app; return h_acc_StoreThumb(uid, img, n); }
+HLE_FORCE("_ZN2nn7account28DeleteSaveDataThumbnailImageERKNS0_3UidERKNS_13ApplicationIdE", "save-data thumbnail; the host keeps none", Result, h_acc_DeleteThumbApp, const Uid *uid, const uint64_t *app) { (void)app; return h_acc_DeleteThumb(uid); }
+HLE_FORCE("_ZN2nn7account40ShowLicenseRequirementsForNetworkServiceERKNS0_10UserHandleERKNS_3err9ErrorCodeE", "online membership notice applet, out of scope; cut", Result, h_acc_ShowLicErr, const UserHandle *h, const uint64_t *code) { (void)code; return h_acc_ShowLic(h); }
+HLE_FORCE("_ZN2nn7account40ShowLicenseRequirementsForNetworkServiceERKNS0_3UidE", "online membership notice applet, out of scope; cut", Result, h_acc_ShowLicUid, const Uid *u) { (void)u; return RES_FAIL; }
+HLE_FORCE("_ZN2nn7account40ShowLicenseRequirementsForNetworkServiceERKNS0_3UidERKNS_3err9ErrorCodeE", "online membership notice applet, out of scope; cut", Result, h_acc_ShowLicUidErr, const Uid *u, const uint64_t *code) { (void)u; (void)code; return RES_FAIL; }

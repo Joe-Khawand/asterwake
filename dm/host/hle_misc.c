@@ -376,3 +376,9 @@ HLE_FORCE("_ZN2nn4chat27RequestNextLocalCameraImageEPNS_2gs16NativeSyncHandleEPN
           uint32_t, h_chat_LocalNext, void *sync, void *t, int i) { (void)t; (void)i; cam_never(sync); return 0; }
 HLE_FORCE("_ZN2nn4chat28RequestNextRemoteCameraImageEPNS_2gs16NativeSyncHandleEPNS0_21RemoteCameraVideoTypeEiS2_RKNS_7account23NetworkServiceAccountIdE", "GameChat camera picture: never comes (nobody streams)",
           uint32_t, h_chat_RemoteNext, void *sync, void *t, int i) { (void)t; (void)i; cam_never(sync); return 0; }
+
+HLE_FORCE("_ZN2nn3aoc19PrepareAddOnContentEi", "make an add-on content ready to mount: the host's are plain files", Result, h_aoc_Prepare, int index) { (void)index; return RES_OK; }
+// The ambient light sensor (through am): a console in its dock has none to read
+HLE_FORCE("_ZN2nn2pl22IsIlluminanceAvailableEv", "ambient light sensor: none", unsigned, h_pl_LuxQ, void) { return 0; }
+HLE_FORCE("_ZN2nn2pl21GetCurrentIlluminanceEv", "ambient light: a lit room", float, h_pl_Lux, void) { return 300.0f; }
+HLE_FORCE("_ZN2nn2pl21GetCurrentIlluminanceEPb", "ambient light: a lit room, not over the sensor's range", float, h_pl_LuxOver, uint8_t *over) { if (over) *over = 0; return 300.0f; }

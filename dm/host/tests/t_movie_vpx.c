@@ -36,6 +36,7 @@ static void decode(int type, int format, const uint8_t *packet, int size) {
 static uint64_t test_now = 1000000000ull;
 uint64_t now_ns(void) { return test_now; }
 __thread _Atomic int dm_host_work;   // hle_thread.c
+void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack) { (void)fn; (void)arg; (void)prio; (void)stack; return NULL; }   // hle_thread.c: no signalling thread here
 void dm_host_lock(pthread_mutex_t *m) { pthread_mutex_lock(m); }
 void mavc_drop(mavc *a) { (void)a; }   // hle_movie_avc.c: no H.264 here
 static void playing(void) {
@@ -48,6 +49,10 @@ static void playing(void) {
     assert(!h_movie_AcqOut(as, &idx, &pts, &flags, &left) && idx == 0 && !dm_movie_playing());
     video.outq[0] = 3; video.noutq = 1;
     assert(!h_movie_AcqOut(vs, &idx, &pts, &flags, &left) && idx == 3 && dm_movie_playing());
+    g_dfthr = 1; assert(!g_ndfq);   // no signalling thread: the queue is looked at here. Several outputs ready behind one notification: each one taken announces the rest
+    video.outq[0] = 4; video.outq[1] = 5; video.noutq = 2;
+    assert(!h_movie_AcqOut(vs, &idx, &pts, &flags, &left) && left == 1 && g_ndfq == 1 && g_dfq[0].ev == 1); g_ndfq = 0;
+    assert(!h_movie_AcqOut(vs, &idx, &pts, &flags, &left) && !left && !g_ndfq); g_dfthr = 0;
     test_now += MD_PLAYING_NS - 1; assert(dm_movie_playing());
     assert(h_movie_AcqOut(vs, &idx, &pts, &flags, &left) == MD_NO_OUTPUT && dm_movie_playing());   // no picture ready: nothing handed out, the signal is not renewed
     test_now += 1; assert(!dm_movie_playing());
@@ -152,6 +157,40 @@ static void aac_flush(unsigned ch) {
     pthread_mutex_destroy(&d.dmu); pthread_mutex_destroy(&d.mu);
     printf("AAC %u channels: seek / repeated Flush restarts with the original PCM and frame count\n", ch);
 }
+// HE-AAC from the system's encoder: its cookie is an ES descriptor, as the SDK's demuxer hands over in "esds". A 24 kHz core with SBR decodes to 2,048 samples a packet at 48 kHz
+static void aac_he(void) {
+    static const uint8_t lc[] = {0x13, 0x10}, he[] = {0x2b, 0x11, 0x88, 0x00}, both[] = {0x13, 0x10, 0x56, 0xe5, 0x98}, ps[] = {0xeb, 0x09, 0x88, 0x00};   // 24 kHz: AAC-LC; SBR first; SBR after; parametric stereo
+    aac_info in;
+    assert(aac_config(lc, 2, &in) && in.rate == 24000 && in.ch == 2 && !in.sbr);
+    assert(aac_config(he, 4, &in) && in.rate == 48000 && in.ch == 2 && in.sbr);
+    assert(aac_config(both, 5, &in) && in.rate == 48000 && in.ch == 2 && in.sbr);
+    assert(aac_config(ps, 4, &in) && in.rate == 48000 && in.ch == 2 && in.sbr);
+    assert(!aac_config(lc, 1, &in));
+    aac_input *input = calloc(1, sizeof *input); assert(input); input->ch = 2;
+    for (unsigned i = 0; i < 48000 * 2; i++) input->samples[i] = (int16_t)((i * 37u % 24000) - 12000);
+    AudioStreamBasicDescription pcm = {.mSampleRate = 48000, .mFormatID = kAudioFormatLinearPCM, .mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+        .mBytesPerPacket = 4, .mFramesPerPacket = 1, .mBytesPerFrame = 4, .mChannelsPerFrame = 2, .mBitsPerChannel = 16};
+    AudioStreamBasicDescription out = {.mSampleRate = 48000, .mFormatID = kAudioFormatMPEG4AAC_HE, .mFramesPerPacket = 2048, .mChannelsPerFrame = 2};
+    AudioConverterRef enc = NULL; assert(!AudioConverterNew(&pcm, &out, &enc));
+    static uint8_t packets[8][8192]; unsigned lengths[8]; uint8_t box[4 + 256] = {0}; UInt32 cn = 256;
+    for (int i = 0; i < 8; i++) {
+        UInt32 n = 1; AudioStreamPacketDescription desc; AudioBufferList b = {1, {{2, sizeof packets[i], packets[i]}}};
+        assert(!AudioConverterFillComplexBuffer(enc, aac_pcm, input, &n, &b, &desc) && n == 1);
+        lengths[i] = b.mBuffers[0].mDataByteSize;
+    }
+    assert(!AudioConverterGetProperty(enc, kAudioConverterCompressionMagicCookie, &cn, box + 4));
+    AudioConverterDispose(enc); free(input);
+    size_t an = 0, bn = 0; const uint8_t *asc = aac_esds(box + 4, cn, &an), *boxed = aac_esds(box, cn + 4, &bn);
+    assert(asc && asc == boxed && an == bn && an >= 2 && aac_config(asc, an, &in) && in.sbr && in.rate == 48000);
+    for (size_t cut = 0; cut < (size_t)(asc - (box + 4)) + an; cut++) assert(!aac_esds(box + 4, cut, &bn));   // cut short anywhere: refused
+    mdec_t d = {.type = MD_TYPE_AAC, .nout = MD_NOUT_AAC, .mode = 1, .started = 1, .ch = 2, .rate = 24000};   // what the demuxer says: the core's rate
+    d.vhdr[0] = malloc(an); memcpy(d.vhdr[0], asc, an); d.vhdr_n[0] = (int)an;
+    md_aac_config(&d, NULL); assert(d.rate == 48000 && d.sbr);
+    void *self[2] = {NULL, &d}; int size = 0, mode = 0; assert(!h_movie_OutSize(self, &size, &mode) && size == 2048 * 2 * 2);
+    for (int i = 0; i < 8; i++) assert(md_aac(&d, packets[i], (int)lengths[i], 0) && (!i || d.out[0].bytes == 2048 * 2 * 2));   // the first gives less: the converter's start-up
+    AudioConverterDispose(d.aac); free(d.out[0].frm); free(d.vhdr[0]);
+    puts("HE-AAC: the configuration is read from esds, and a packet is 2,048 samples at the full rate");
+}
 // At a window change each packet leaves with (previous blocksize + its blocksize) / 4 samples. With blocksizes 64 / 256, stb_vorbis gives 176 and 32 for a long window before a short one and the short one,
 // where the specification has 128 and 80. Samples kept across a change do not survive a Flush
 static void vorbis_window_change(void) {
@@ -188,7 +227,7 @@ static void vorbis_split(void) {
 int main(void) {
     playing();
     vorbis_flush();
-    aac_flush(2); aac_flush(6);
+    aac_flush(2); aac_flush(6); aac_he();
     vorbis_window_change();
     vorbis_split();
     int w = 0, h = 0;

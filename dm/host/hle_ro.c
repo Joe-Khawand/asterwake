@@ -132,3 +132,5 @@ HLE_FORCE("_ZN2nn2ro18RegisterModuleInfoEPNS0_16RegistrationInfoEPKv", "register
 }
 
 HLE_FORCE("_ZN2nn2ro20UnregisterModuleInfoEPNS0_16RegistrationInfoE", "NRRs are not registered", void, h_ro_UnregisterModuleInfo, void *info) { (void)info; }
+
+HLE_FORCE("_ZN2nn2ro18RegisterModuleInfoEPNS0_16RegistrationInfoEPKvj", "register an NRR of a given kind: as without it", Result, h_ro_RegisterModuleInfoKind, void *info, const void *nrr, uint32_t kind) { (void)kind; return h_ro_RegisterModuleInfo(info, nrr); }

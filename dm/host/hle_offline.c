@@ -244,3 +244,5 @@ HLE_FORCE("_ZN2nn5album21GetSharePostedLastUrlEPcmRKNS0_7ShareIdE", "URL of the 
 HLE_FORCE("_ZN2nn5album14ShowAlbumFilesEv", "album applet: not shown", Result, h_album_Show, void) { return RES_FAIL; }
 // Pokémon Legends: Z-A (SDK 19): a screenshot of the current frame, taken by the capture service
 HLE_FORCE("_ZN2nn5album21SaveCurrentScreenshotENS0_17AlbumReportOptionE", "screenshot of the current frame (capsrv): no album, fails", Result, h_album_SaveCur, int report) { (void)report; LOGQ(hle, "album::SaveCurrentScreenshot (no album)"); return RES_FAIL; }
+
+HLE_FORCE("_ZN2nn4bcat25MountDeliveryCacheStorageENS_13ApplicationIdE", "mount another application's delivery cache: no delivery data, fails", Result, h_bcat_MountApp, uint64_t app) { (void)app; return RES_FAIL; }

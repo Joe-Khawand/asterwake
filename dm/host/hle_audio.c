@@ -800,9 +800,9 @@ HLE_FORCE("_ZN2nn5audio21ContainsAudioInBufferEPKNS0_7AudioInEPKNS0_13AudioInBuf
 HLE_FORCE("_ZN2nn5audio19FlushAudioInBuffersEPNS0_7AudioInE", "flush the recording buffers: nothing recording", bool, h_ai_Flush, void *g) { (void)g; return false; }
 
 // ---------- SDK 21's OutputStream (Xenoblade Chronicles 2's Switch 2 Edition, SDK 21.4.4) ----------
-enum { OS_NONE = 0, OS_STOPPED = 1, OS_STARTED = 2, OS_FLOAT = 5, OS_PCM16 = 2 };
+enum { OS_NONE = 0, OS_STOPPED = 1, OS_STARTED = 2, OS_PCM8 = 1, OS_PCM16 = 2, OS_PCM24 = 3, OS_PCM32 = 4, OS_FLOAT = 5 };   // nn::audio::SampleFormat
 typedef struct { int32_t format, channels, rate; } os_format;   // nn::audio::StreamFormat, 12 bytes: returned in registers
-typedef struct { uint8_t key[64]; pthread_mutex_t m; os_format format; int ch, fmt, cap, queued, nblk, state;
+typedef struct { uint8_t key[64]; pthread_mutex_t m; os_format format; int ch, fmt, cap, queued, nblk, state; char name[64];
                  uint64_t writes, frames, refused, polls, polls_full, purges, purged, starts, stops, last_ns, t0_ns; int peak_queued; } ostream;   // the counters since the last log line (under m)   // key: the AudioOut's object (au_info writes its first 16 bytes)
 typedef struct { gbuf b; int frames; int16_t pcm[]; } oblock;
 static ostream *os_of(const void *g) { ostream *o = objmap_get(g); if (!o) die("OutputStream %p was not opened by the host", g); return o; }
@@ -831,14 +831,25 @@ HLE_FORCE("_ZN2nn5audio32GetVirtualOutputDevicePropertiesEPNS0_23VirtualDevicePr
     memcpy(props, dev, 0x100);
     return RES_OK;
 }
+// What a stream opens with: the device side converts any rate AudioOut takes, os_pcm16 every linear format. The query below gives the same answer, so a game that asks first and one that just opens agree
+static bool os_format_ok(int f, int ch, int rate) { return f >= OS_PCM8 && f <= OS_FLOAT && ch > 0 && (!rate || (rate >= RATE_MIN && rate <= RATE_MAX)); }
+static void os_pcm16(int16_t *out, const void *data, size_t n, int fmt) {
+    const uint8_t *b = data; const int32_t *w = data; const float *in = data;
+    switch (fmt) {
+    case OS_PCM8:  for (size_t i = 0; i < n; i++) out[i] = (int16_t)((int8_t)b[i] * 256); break;
+    case OS_PCM16: memcpy(out, data, n * 2); break;
+    case OS_PCM24: for (size_t i = 0; i < n; i++) out[i] = (int16_t)(b[3 * i + 1] | b[3 * i + 2] << 8); break;   // three bytes a sample, little endian: the upper two
+    case OS_PCM32: for (size_t i = 0; i < n; i++) out[i] = (int16_t)(w[i] >> 16); break;
+    default: for (size_t i = 0; i < n; i++) { float v = in[i] * 32767.0f; out[i] = (int16_t)(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : v); }
+    }
+}
 static Result os_open(void *g, void *ev, const int32_t *fmt, int frames, void *lr) {
     int f = fmt[0], ch = fmt[1], rate = fmt[2];
-    if (f != OS_FLOAT && f != OS_PCM16) { LOG("[RED] OutputStream sample format %d: not supported, the open fails", f); return RES_FAIL; }
-    if (rate && rate != RATE) { LOG("[RED] OutputStream sample rate %d: not supported (48 kHz only), the open fails", rate); return RES_FAIL; }
-    if (ch <= 0 || frames <= 0) return RES_FAIL;
+    if (!os_format_ok(f, ch, rate) || frames <= 0) { LOG("[RED] OutputStream of sample format %d, %d channels, %d Hz, %d frames: not supported, the open fails", f, ch, rate, frames); return RES_FAIL; }
+    if (!rate) rate = RATE;
     ostream *o = calloc(1, sizeof *o); if (!o) die("OutputStream calloc");
-    pthread_mutex_init(&o->m, NULL); o->ch = ch; o->fmt = f; o->cap = frames; o->state = OS_STOPPED; o->format = (os_format){f, ch, RATE};
-    uint8_t param[8] = {0}; *(int32_t *)param = RATE; *(uint16_t *)(param + 4) = (uint16_t)ch;
+    pthread_mutex_init(&o->m, NULL); o->ch = ch; o->fmt = f; o->cap = frames; o->state = OS_STOPPED; o->format = (os_format){f, ch, rate};
+    uint8_t param[8] = {0}; *(int32_t *)param = rate; *(uint16_t *)(param + 4) = (uint16_t)ch;
     Result r = au_open_at(o->key, ev, "OutputStream", param, lr);
     if (r) { free(o); return r; }
     objmap_put(g, o);
@@ -871,7 +882,7 @@ HLE_FORCE("_ZN2nn5audio24ListVirtualOutputDevicesEPNS0_15AudioDeviceNameEi", "co
     h_os_DefaultDev(names); return 1;
 }
 HLE_FORCE("_ZN2nn5audio42IsVirtualOutputDeviceStreamFormatSupportedERKNS0_15AudioDeviceNameERKNS0_12StreamFormatE", "connect to auddmg:u; what a stream opens with", bool, h_os_FmtOk, const char *name, const os_format *f) {
-    (void)name; return (f->format == OS_FLOAT || f->format == OS_PCM16) && f->channels > 0 && (!f->rate || f->rate == RATE);
+    (void)name; return os_format_ok(f->format, f->channels, f->rate);
 }
 // A stream that has just started has its whole capacity free, so its event fires then too, not only as written blocks play: eFootball Kick-Off! waits for it before its first write
 static Result os_started(ostream *o, void *lr) {
@@ -926,14 +937,7 @@ HLE_FORCE("_ZN2nn5audio17WriteOutputStreamEPNS0_16OutputStreamTypeEPKvi", "frame
     pthread_mutex_lock(&o->m); os_reclaim(o);
     if (o->nblk >= QMAX - 1 || frames > o->cap - o->queued) { o->refused++; os_log_stats(o, NULL); pthread_mutex_unlock(&o->m); return 0; }
     oblock *k = malloc(sizeof *k + (size_t)frames * o->ch * 2); if (!k) die("OutputStream block malloc");
-    size_t n = (size_t)frames * o->ch;
-    if (o->fmt == OS_FLOAT) {
-        const float *in = data;
-        for (size_t i = 0; i < n; i++) {
-            float v = in[i] * 32767.0f;
-            k->pcm[i] = (int16_t)(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : v);
-        }
-    } else memcpy(k->pcm, data, n * 2);
+    os_pcm16(k->pcm, data, (size_t)frames * o->ch, o->fmt);
     k->b.ptr = k->pcm; k->b.cap = k->b.size = (uint64_t)frames * o->ch * 2; k->frames = frames;
     if (!h_au_Append(o->key, &k->b)) { o->refused++; pthread_mutex_unlock(&o->m); free(k); return 0; }
     o->queued += frames; o->nblk++;
@@ -950,6 +954,11 @@ HLE_FORCE("_ZN2nn5audio31GetOutputStreamFilledFrameCountEPKNS0_16OutputStreamTyp
     pthread_mutex_lock(&o->m); os_reclaim(o); int n = o->queued; pthread_mutex_unlock(&o->m);
     return n;
 }
+HLE_FORCE("_ZN2nn5audio33GetOutputStreamCapacityFrameCountEPKNS0_16OutputStreamTypeE", "frames the stream holds, as it was opened", int, h_os_Cap, const void *g) { return os_of(g)->cap; }
+HLE_FORCE("_ZN2nn5audio19GetOutputStreamGainEPKNS0_16OutputStreamTypeE", "stream gain: the AudioOut's volume", float, h_os_GetGain, const void *g) { return h_au_GetVol(os_of(g)->key); }
+HLE_FORCE("_ZN2nn5audio19SetOutputStreamNameEPNS0_16OutputStreamTypeERKNS0_16OutputStreamNameE", "stream name (at most 63 bytes): kept", void, h_os_SetName, void *g, const char *name) { snprintf(os_of(g)->name, 64, "%.63s", name); }
+HLE_FORCE("_ZN2nn5audio19GetOutputStreamNameEPNS0_16OutputStreamNameEPKNS0_16OutputStreamTypeE", "stream name: as the game set it", void, h_os_GetName, char *name, const void *g) { memcpy(name, os_of(g)->name, 64); }
+HLE_FORCE_BIG("_ZN2nn5audio17StopOutputStreamsEPKPNS0_16OutputStreamTypeEi", "stop several streams' outputs", void, h_os_StopN, void *const *gs, int n) { for (int i = 0; i < n; i++) h_os_Stop(gs[i]); }
 typedef struct { int64_t a, b, c; } os_stats;
 HLE_FORCE("_ZN2nn5audio25GetOutputStreamStatisticsEPNS0_16OutputStreamTypeEb", "stream statistics: none kept", os_stats, h_os_Stats, void *g, int reset) {
     (void)g; (void)reset; os_stats s = {0}; return s;

@@ -31,7 +31,7 @@ static void touch_to(const dm_touch *t, int n) { if (n > 0) { touch_new |= !touc
 void (*_Atomic dm_touch_observer)(const dm_touch *t, int n);
 void dm_touch_set(const dm_touch *t, int n) { touch_to(t, n); void (*o)(const dm_touch *, int) = atomic_load(&dm_touch_observer); if (o) o(t, n); }
 void dm_touch_script(const dm_touch *t, int n) { touch_to(t, n); }
-int touch_fill_n(void *out, int max, uint64_t now) { (void)out; (void)max; (void)now; return 0; }
+int touch_states(void *out, int max, int n, uint64_t now, int on) { (void)out; (void)max; (void)n; (void)now; (void)on; return 0; }
 int gesture_fill(void *out, int n, uint64_t now) { (void)out; (void)n; (void)now; return 0; }
 void dm_gfx_shot_at(long frame, const char *path) { (void)frame; (void)path; }
 void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }
@@ -329,13 +329,26 @@ static void t_join(void) {
 static dm_haptic_state vibration[DM_PLAYERS];
 static int vibration_calls;
 static void vibration_sink(dm_haptic_state s) { vibration[s.player] = s; vibration_calls++; }
+static void t_six_settings(void) {   // the fusion settings read back per sensor, from the console's defaults
+    uint32_t a = 3, b = 0x103; float p = 0, r = 0; int loose = 0;   // the full-key sensors of two controllers
+    CHECK(h_hid_SixFusionQ(&a) && h_hid_GyroGet(&a) == 1, "fusion on, standard zero drift");
+    h_hid_FusionGet(&p, &r, &a); CHECK(p == 0.03f && r == 0.4f, "the console's default parameters");
+    h_hid_SixFusionOn(&a, 0); h_hid_GyroSet(&a, &loose); h_hid_FusionSet(&a, 0.5f, 0.0f); h_hid_FusionGet(&p, &r, &a);
+    CHECK(!h_hid_SixFusionQ(&a) && h_hid_GyroGet(&a) == 0 && p == 0.5f && r == 0.0f, "set values read back");
+    CHECK(h_hid_SixFusionQ(&b) && h_hid_GyroGet(&b) == 1, "the other controller keeps its own");
+    h_hid_FusionReset(&a); h_hid_FusionGet(&p, &r, &a); CHECK(p == 0.03f && r == 0.4f, "reset"); h_hid_SixFusionOn(&a, 1);
+}
+static void t_absent_styles(void) {
+    uint8_t s[0x30]; uint32_t id = 0; memset(s, 0xaa, sizeof s);
+    CHECK(h_hid_StatesGc((void *)s, 4, &id) == 1, "one state"); for (int i = 8; i < 0x30; i++) CHECK(!s[i], "an absent GameCube controller is all zero");
+}
 static void t_vibration(void) {
     uint32_t h[2] = {0}, id = 0, info[2];
     dm_vibration v = {0.25, 160, 0.5, 320}, got;
     g_mode = 1; ids((uint32_t[]){0, 1, NPAD_HANDHELD}, 3); dm_pad_players(3);
     CHECK(!h_hid_VibPermit() && !h_hid_VibHandles(h, 2, &id, STYLE_FULLKEY), "no sink: no vibration devices");
     dm_haptics_init(vibration_sink, 1);
-    CHECK(!h_hid_VibPermit() && h_hid_VibHandles(h, 2, &id, STYLE_FULLKEY) == 2,
+    CHECK(h_hid_VibPermit() && h_hid_VibHandles(h, 2, &id, STYLE_FULLKEY) == 2,
           "startup handles do not wait for a routed haptics output");
     CHECK(h_hid_VibMounted(&h[0]) && h_hid_VibMounted(&h[1]) && h_hid_VibMountedOunce(&h[0]) && h_hid_VibMountedOunce(&h[1]), "no routed output yet: both channels are mounted");
     h_hid_VibInfo(info, &h[0]); CHECK(info[0] == 1 && info[1] == 1, "left motor answers before routing");
@@ -382,7 +395,7 @@ static void t_vibration(void) {
     CHECK(!h_hid_VibMounted(&(uint32_t){3}) && h_hid_VibMounted(&h[0]), "mounted follows the connected controller's style");
     CHECK(!h_hid_VibMountedOunce(&(uint32_t){3}) && h_hid_VibMountedOunce(&h[0]), "Ounce mounted follows the connected controller's style");
     dm_haptics_route(1, 0);
-    CHECK(!h_hid_VibPermit(), "disconnecting the last output disables vibration");
+    CHECK(h_hid_VibPermit() && !dm_haptics_available(), "the permission is the setting: no output does not take it back");
     dm_haptics_init(vibration_sink, 0); dm_haptics_route(0, 1);
     CHECK(!h_hid_VibPermit() && !h_hid_VibHandles(h, 2, &id, STYLE_HANDHELD), "rumble disabled: no vibration devices");
 }
@@ -814,7 +827,7 @@ int main(void) {
     t_slots();
     t_npads();
     t_script();
-    t_vibration();
+    t_vibration(); t_six_settings(); t_absent_styles();
     t_rumble_log();
     t_motion_threads();
     t_motion_live();

@@ -1342,7 +1342,7 @@ int front_text_input(const char *title, const char *sub, const char *guide, cons
             a.messageText = title && *title ? @(title) : @"Input";
             a.informativeText = info;
             [a addButtonWithTitle:@"OK"]; [a addButtonWithTitle:@"Cancel"];
-            NSTextField *f = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
+            NSTextField *f = [[g_swkbd_kind & SWKBD_PASSWORD ? NSSecureTextField.class : NSTextField.class alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
             f.stringValue = text ?: (initial ? @(initial) : @"");
             if (guide && *guide) f.placeholderString = @(guide);
             a.accessoryView = f; a.window.initialFirstResponder = f;

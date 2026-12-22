@@ -74,6 +74,7 @@ void nxhost_fps_decouple_set(int on);
 #pragma weak nxhost_fps_hold60_set
 void nxhost_fps_hold60_set(int on);   // hle_fpslock.c: a steps framework held at one step a frame at the cap of 60, live from the in-game panel   // hle_fpslock.c: sead's controller at the measured rate, live from the in-game panel
 #pragma weak nxhost_text_input_callback
+#pragma weak nxhost_text_input_kind
 #pragma weak nxhost_user_select_callback
 #pragma weak nxhost_message_callback
 #pragma weak nxhost_ctrl_callback
@@ -215,7 +216,7 @@ static char *jstr(JNIEnv *env, jstring s) { const char *c = (*env)->GetStringUTF
 // takes modified UTF-8, which a character outside the BMP in the game's text would break ----
 static JavaVM *g_vm;
 static jclass g_ti_class; static jmethodID g_ti_ask;
-typedef struct { const char *title, *sub, *guide, *initial; int max_chars, min_chars; char *out; int out_cap, ok; } text_req;
+typedef struct { const char *title, *sub, *guide, *initial; int max_chars, min_chars; char *out; int out_cap, ok, kind; } text_req;
 static jbyteArray jbytes(JNIEnv *env, const char *s) {
     jsize n = (jsize)strlen(s); jbyteArray a = (*env)->NewByteArray(env, n);
     if (a && n) (*env)->SetByteArrayRegion(env, a, 0, n, (const jbyte *)s);
@@ -226,7 +227,7 @@ static void *text_input_thread(void *p) {
     JavaVMAttachArgs a = {JNI_VERSION_1_6, "nxkeyboard", NULL};
     if ((*g_vm)->AttachCurrentThread(g_vm, &env, &a) != JNI_OK) { fprintf(stderr, "[RED] [nxlaunch] keyboard: cannot attach to the VM: cancel\n"); return NULL; }
     jbyteArray t = jbytes(env, q->title), s = jbytes(env, q->sub), g = jbytes(env, q->guide), i = jbytes(env, q->initial);
-    jbyteArray r = (*env)->CallStaticObjectMethod(env, g_ti_class, g_ti_ask, t, s, g, i, (jint)q->max_chars, (jint)q->min_chars);
+    jbyteArray r = (*env)->CallStaticObjectMethod(env, g_ti_class, g_ti_ask, t, s, g, i, (jint)q->max_chars, (jint)q->min_chars, (jint)q->kind);
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] keyboard: TextInput.ask threw: cancel\n"); r = NULL; }
     if (r && q->out_cap > 0) {
         jsize n = (*env)->GetArrayLength(env, r); if (n > q->out_cap - 1) n = q->out_cap - 1;
@@ -236,7 +237,7 @@ static void *text_input_thread(void *p) {
     return NULL;
 }
 static int text_input(void *ctx, const char *title, const char *sub, const char *guide, const char *initial, int max_chars, int min_chars, char *out, int out_cap) {
-    (void)ctx; text_req q = {title, sub, guide, initial, max_chars, min_chars, out, out_cap, 0};
+    (void)ctx; text_req q = {title, sub, guide, initial, max_chars, min_chars, out, out_cap, 0, nxhost_text_input_kind ? nxhost_text_input_kind() : 0};
     pthread_t t; int e = pthread_create(&t, NULL, text_input_thread, &q);
     if (e) { fprintf(stderr, "[RED] [nxlaunch] keyboard: cannot start its thread: %s: cancel\n", strerror(e)); return 0; }
     pthread_join(t, NULL);
@@ -245,7 +246,7 @@ static int text_input(void *ctx, const char *title, const char *sub, const char 
 static void text_input_setup(JNIEnv *env) {
     if (!nxhost_text_input_callback) { fprintf(stderr, "[nxlaunch] keyboard: not in this host (the applet cancels)\n"); return; }
     jclass k = (*env)->FindClass(env, "dev/nxnative/android/TextInput");
-    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "([B[B[B[BII)[B") : NULL;
+    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "([B[B[B[BIII)[B") : NULL;
     if (!m || (*env)->GetJavaVM(env, &g_vm) != JNI_OK) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] keyboard: no TextInput.ask: the applet cancels\n"); return; }
     g_ti_class = (*env)->NewGlobalRef(env, k); g_ti_ask = m;
     nxhost_text_input_callback(text_input, NULL);

@@ -59,3 +59,14 @@ HLE_FORCE("_ZN2nn3err20ShowApplicationErrorERKNS0_19ApplicationErrorArgE", "appl
     snprintf(title, sizeof title, "%u", number); snprintf(text, sizeof text, "%.*s%s%.*s", mn, m, mn && dn ? "\n\n" : "", dn, d);
     err_show(title, text);
 }
+
+// The same with what the console adds to its error report: a context, the caller, a backtrace. The host shows the code alone
+#define ERR_MORE(mangled, cname, type, call) HLE_FORCE(mangled, "error applet, with details for the console's error report: shown as without them", void, cname, type v, const void *a, const void *b) { (void)a; (void)b; call(v); }
+ERR_MORE("_ZN2nn3err9ShowErrorENS_6ResultERKNS0_12ErrorContextE", h_err_ResCtx, Result, h_err_ShowError)
+ERR_MORE("_ZN2nn3err9ShowErrorENS_6ResultERKNS0_12ErrorContextERKNS0_16CallerIdentifierE", h_err_ResCtxCaller, Result, h_err_ShowError)
+ERR_MORE("_ZN2nn3err9ShowErrorENS_6ResultERKNS0_16CallerIdentifierE", h_err_ResCaller, Result, h_err_ShowError)
+ERR_MORE("_ZN2nn3err9ShowErrorENS_6ResultERKNS0_15ResultBacktraceE", h_err_ResTrace, Result, h_err_ShowError)
+ERR_MORE("_ZN2nn3err9ShowErrorENS_6ResultERKNS0_15ResultBacktraceERKNS0_16CallerIdentifierE", h_err_ResTraceCaller, Result, h_err_ShowError)
+ERR_MORE("_ZN2nn3err9ShowErrorENS0_9ErrorCodeERKNS0_12ErrorContextE", h_err_CodeCtx, uint64_t, h_err_ShowCode)
+ERR_MORE("_ZN2nn3err9ShowErrorENS0_9ErrorCodeERKNS0_12ErrorContextERKNS0_16CallerIdentifierE", h_err_CodeCtxCaller, uint64_t, h_err_ShowCode)
+ERR_MORE("_ZN2nn3err9ShowErrorENS0_9ErrorCodeERKNS0_16CallerIdentifierE", h_err_CodeCaller, uint64_t, h_err_ShowCode)

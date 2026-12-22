@@ -14,7 +14,8 @@
 #include <unistd.h>
 #include "front.h"
 
-enum { ARG_HEADER = 0x24, ARG_SUB = 0xa6, ARG_GUIDE = 0x1a8, ARG_MAXLEN = 0x3ac, ARG_MINLEN = 0x3b0, ARG_UTF8 = 0x3bd,
+enum { ARG_TYPE = 0, ARG_LEFT_KEY = 0x16, ARG_RIGHT_KEY = 0x18, ARG_PASSWORD = 0x3b4, ARG_FORM = 0x3b8, ARG_RETURN = 0x3bc, ARG_CHECK = 0x3d0, ARG_CHECK_FN = 0x3d8, ARG_CHECK_FN2 = 0x4c8, ARG_CHECK_USER = 0x4d0,
+       ARG_HEADER = 0x24, ARG_SUB = 0xa6, ARG_GUIDE = 0x1a8, ARG_MAXLEN = 0x3ac, ARG_MINLEN = 0x3b0, ARG_UTF8 = 0x3bd,
        ARG_INIT_OFF = 0x3c0, ARG_INIT_LEN = 0x3c4, ARG_WORKBUF_SDK3 = 0x400, ARG_WORKBUF = 0x4d0, ARG_WORKBUF_SDK18 = 0x518,
        HEADER_N = 65, SUB_N = 129, GUIDE_N = 257 };
 #define SWKBD_RESULT_CANCELED 0x29Fu   // swkbd module 159 / description 1: the constant the SDK returns when CloseResult != 0
@@ -59,6 +60,33 @@ int g_swkbd_name_panel;
 int g_swkbd_min_chars = -1;     // ≥0 = this input needs at least that many characters (ShowKeyboardArg's minimum length; the applet keeps OK disabled until the text is long enough, so the front end's box keeps itself up until then)
 int g_swkbd_numeric_max = -1;   // ≥0 = this input is a quantity box, value = upper limit (set by dm_textinput.c, read by the front end input box, set back to -1 after use)
 int (*g_swkbd_unfilter)(void);   // registered by the host (dm_charname_unfilter in hle_charname.c; NULL in unit tests): keyboard requests from the naming panel bypass the game's ASCII typing filter
+int g_swkbd_kind;   // what the box takes (SWKBD_* in front.h): the keyboard's type, password and return-key fields, set for one request
+static int swkbd_kind(unsigned type, unsigned password, int lines, uint16_t left, uint16_t right) {
+    int k = (type == 1 ? SWKBD_DIGITS : 0) | (password ? SWKBD_PASSWORD : 0) | (lines ? SWKBD_LINES : 0);   // type 1: the number pad, with up to two more keys (a point, a minus)
+    return type == 1 ? k | (left < 0x80 ? left : 0) << 8 | (right < 0x80 ? right : 0) << 16 : k;
+}
+// The game's own look at the text before the keyboard accepts it (SetTextCheckCallback: a name already taken, a word it refuses). The callback gets a buffer for its message, the message's
+// length to set, and the text in the caller's String with its byte count; it answers 0 accept, 1 refuse with the message, 2 ask with the message, 3 refuse silently. SDK 18 added a form with a
+// user pointer. The arg's SDK code: GetInteractiveOutStorageCallback, which hands the String and these fields over in this order
+enum { CHECK_OK, CHECK_REFUSE, CHECK_ASK, CHECK_SILENT };
+static int swkbd_check(void *out, const uint8_t *arg, int sdk, size_t work_off, const uint16_t *u16, size_t n, char *msg, size_t msg_cap) {
+    int (*fn)(void *, uint64_t *, void *) = NULL; int (*fn2)(void *, uint64_t *, const void *, void *) = NULL; void *user = NULL, *mbuf; uint8_t *buf; uint64_t cap, len = 0;
+    msg[0] = 0;
+    if (!arg[ARG_CHECK]) return CHECK_OK;
+    memcpy(&fn, arg + ARG_CHECK_FN, 8); if (sdk >= 18) { memcpy(&fn2, arg + ARG_CHECK_FN2, 8); memcpy(&user, arg + ARG_CHECK_USER, 8); }
+    memcpy(&buf, out, 8); memcpy(&cap, (uint8_t *)out + 8, 8); memcpy(&mbuf, arg + work_off + 0x10, 8);
+    if ((!fn && !fn2) || !buf || cap < 2) return CHECK_OK;
+    static uint8_t spare[0x7d4]; if (!mbuf) mbuf = spare;
+    memset(mbuf, 0, sizeof spare); memset(buf, 0, cap);   // 0x7d4: GetRequiredTextCheckWorkBufferSize
+    uint64_t bytes = arg[ARG_UTF8] ? swkbd_u16_to_u8(u16, n, (char *)buf, cap) : (n + 1) * 2 <= cap ? n * 2 : (cap / 2 - 1) * 2;
+    if (!arg[ARG_UTF8]) memcpy(buf, u16, bytes);
+    memcpy((uint8_t *)out + 8, &bytes, 8);
+    int r = fn2 ? fn2(mbuf, &len, out, user) : fn(mbuf, &len, out);   // guest code on the guest thread that called ShowKeyboard, as in the SDK
+    memcpy((uint8_t *)out + 8, &cap, 8);
+    if (arg[ARG_UTF8]) snprintf(msg, msg_cap, "%.*s", (int)sizeof spare, (char *)mbuf); else swkbd_u16_to_u8(mbuf, sizeof spare / 2, msg, msg_cap);
+    LOGQ(hle, "swkbd: the game's text check answers %d '%s'", r, msg);
+    return r;
+}
 typedef int (*swkbd_input_fn)(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, char *out, int out_cap);
 Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     const uint8_t *arg = arg_;
@@ -71,7 +99,8 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     // Where the config keeps the initial text's buffer moved twice: +0x400 in SDK 3 to 5 (Cuphead), +0x4d0 after, +0x518 from SDK 18 (the config grew). Read at the wrong place it is
     // a zeroed field, and the box opened empty: a rename that starts from the current name lost it. When between 12 and 18 it moved is not known
     int sdk = dm_sdk_major();
-    const uint8_t *work; memcpy(&work, arg + (sdk >= 18 ? ARG_WORKBUF_SDK18 : sdk >= 3 && sdk <= 5 ? ARG_WORKBUF_SDK3 : ARG_WORKBUF), 8);
+    size_t work_off = sdk >= 18 ? ARG_WORKBUF_SDK18 : sdk >= 3 && sdk <= 5 ? ARG_WORKBUF_SDK3 : ARG_WORKBUF;
+    const uint8_t *work; memcpy(&work, arg + work_off, 8);
     if (ilen > 0 && work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)ilen, init, sizeof init);
 
     const char *script = getenv("DM_KBD");
@@ -82,7 +111,23 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     // Test switch DM_TEST_SWKBD_HOLD_MS=<ms> (with DM_KBD): the keyboard stays up that long before DM_KBD's text is returned, the way a player types into the input box (for reproducing on the Mac what the game's other threads do meanwhile)
     static int hold = -1; if (hold < 0) { const char *h = getenv("DM_TEST_SWKBD_HOLD_MS"); hold = h ? atoi(h) : 0; }
     if (script && hold > 0) usleep((useconds_t)hold * 1000);
-    int r = script ? (snprintf(text, sizeof text, "%s", script), 1) : (g_swkbd_min_chars = minlen > 0 ? minlen : -1, input(title, sub, guide, init, maxlen > 0 ? maxlen : 0, text, sizeof text));
+    uint32_t type, password, form; uint16_t left, right; memcpy(&type, arg + ARG_TYPE, 4); memcpy(&password, arg + ARG_PASSWORD, 4); memcpy(&form, arg + ARG_FORM, 4); memcpy(&left, arg + ARG_LEFT_KEY, 2); memcpy(&right, arg + ARG_RIGHT_KEY, 2);
+    // ponytail: the default preset allows line breaks even for names; a box of 32 characters or fewer stays one line, so Enter confirms it
+    int kind = swkbd_kind(type, password, arg[ARG_RETURN] && form == 1 && (maxlen <= 0 || maxlen > 32), left, right), r;
+    static uint16_t u16[1003]; static char msg[0x7d4 * 3 + 1], asked[sizeof text]; size_t n = 0; asked[0] = 0; const char *from = init, *note = sub;   // off the guest stack, as text
+    for (;;) {
+        g_swkbd_kind = kind;
+        r = script ? (snprintf(text, sizeof text, "%s", script), 1) : (g_swkbd_min_chars = minlen > 0 ? minlen : -1, input(title, note, guide, from, maxlen > 0 ? maxlen : 0, text, sizeof text));
+        if (r <= 0) break;
+        n = swkbd_u8_to_u16(text, maxlen > 0 ? (size_t)maxlen : 1002, u16, 1003);   // truncate to the character limit (counted in UTF-16 units)
+        int c = swkbd_check(out, arg, sdk, work_off, u16, n, msg, sizeof msg);
+        if (c == CHECK_OK || (c == CHECK_ASK && asked[0] && !strcmp(asked, text))) break;
+        if (script) { r = 0; break; }   // the same text would be refused for ever
+        // Refused: the box comes back with the text and the game's message. A question is answered the same way: OK on the same text again is a yes, changing it or Cancel a no
+        snprintf(init, sizeof init, "%s", text); from = init; note = msg[0] ? msg : sub;
+        snprintf(asked, sizeof asked, "%s", c == CHECK_ASK ? text : "");
+    }
+    g_swkbd_kind = 0;
     g_swkbd_numeric_max = -1;   // the numeric box mark applies to this one time only (set by dm_textinput.c before bringing up the keyboard)
     g_swkbd_min_chars = -1;     // the minimum length applies to this one time only
     LOGQ(hle, "swkbd: title '%s' initial '%s' limit %d min %d → %s%s%s", title, init, maxlen, minlen,
@@ -93,7 +138,6 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     uint8_t *buf; uint64_t cap; memcpy(&buf, (uint8_t *)out, 8); memcpy(&cap, (uint8_t *)out + 8, 8);
     if (!buf || !cap) return RES_OK;                         // same as the SDK: if String has no buffer, the text is not read
     memset(buf, 0, cap);
-    uint16_t u16[1003]; size_t n = swkbd_u8_to_u16(text, maxlen > 0 ? (size_t)maxlen : 1002, u16, 1003);   // truncate to the character limit (counted in UTF-16 units)
     if (arg[ARG_UTF8]) swkbd_u16_to_u8(u16, n, (char *)buf, cap);   // String's +8 stays the game's capacity: ReadCloseResultAndString only reads it (Pikmin 4's sdk+0x39b81c)
     else memcpy(buf, u16, (n + 1) * 2 <= cap ? n * 2 : (cap / 2 - 1) * 2);
     { const char *lag = getenv("DM_TEST_SWKBD_LAG_MS"); if (lag) usleep((useconds_t)atoi(lag) * 1000); }   // test: slow down "keyboard handed back → the game's thread gets the result" to verify that auto-accept does not jump the gun   // front end path cleanup (dm_cursor.c): auto-accept after the name is typed on the naming page
@@ -105,6 +149,8 @@ HLE_FORCE("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", "s
     DM_APPLET("software keyboard");
     return swkbd_show(out, arg, front_text_input);
 }
+HLE_FORCE("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgENS0_7TriggerE", "the same with what opened it (a button or a touch), which only places the applet's cursor",
+          Result, h_swkbd_ShowTrig, void *out, const void *arg, int trigger) { (void)trigger; return h_swkbd_Show(out, arg); }
 
 // ---------- InlineKeyboard (Super Mario 3D World + Bowser's Fury) ----------
 // On hardware Initialize starts a resident keyboard applet (swkbd::detail::InlineKeyboardImpl::Launch -> applet::CreateLibraryApplet); after that Calc collects its results every frame and calls the callbacks the game registered,
@@ -122,7 +168,7 @@ _Static_assert(offsetof(ikb_str_arg, length) == 0x3ec && offsetof(ikb_str_arg, c
 typedef void (*ikb_cb1)(const ikb_str_arg *);
 // state: what Calc returns (nn::swkbd::State as Monster Hunter Rise reads it at main+0x6fb3e6c: it finishes an entered name only when Calc returns 1 after a non-zero value):
 // 0 until initialization has finished, 1 ready / hidden, 3 shown. The hook used to return nothing, leaving w0 as whatever the host last held
-static struct { const void *kb; ikb_cb0 cancel, fin_init, released, finished; ikb_cb1 enter, changed; int pending, fin_init_due, released_due, finished_due, echo_due, max_len, state; } g_ikb[4];   // finished: called on the Calc after Disappear (the keyboard has closed)
+static struct { const void *kb; ikb_cb0 cancel, fin_init, released, finished; ikb_cb1 enter, changed; int pending, fin_init_due, released_due, finished_due, echo_due, max_len, state, kind; } g_ikb[4];   // finished: called on the Calc after Disappear (the keyboard has closed)
 static ikb_str_arg g_ikb_text[4];   // each keyboard's text as SetInputText last set it: what Appear is answered with and the box starts from
 static pthread_mutex_t g_ikb_mu = PTHREAD_MUTEX_INITIALIZER;
 static int ikb_slot(const void *kb) {   // the caller holds the lock
@@ -155,15 +201,15 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard27SetFinishedKeyboardCallbackEPFvvE", "in
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb[i].finished = fn; pthread_mutex_unlock(&g_ikb_mu);
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard6AppearERKNS0_9AppearArgE", "inline keyboard appears: the next Calc asks for the text (DM_KBD or the front end's input box)", void, h_ikb_Appear, void *kb, const void *arg) {
-    int32_t max = 0; if (arg) memcpy(&max, (const uint8_t *)arg + 0x20, 4);
-    pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = 1; g_ikb[i].echo_due = 1; g_ikb[i].state = 3; g_ikb[i].max_len = max > 0 && max <= 500 ? max : 0; } pthread_mutex_unlock(&g_ikb_mu);
+    int32_t max = 0; uint32_t type = 0; uint16_t key[2] = {0}; if (arg) { memcpy(&max, (const uint8_t *)arg + 0x20, 4); memcpy(&type, arg, 4); memcpy(key, (const uint8_t *)arg + ARG_LEFT_KEY, 4); }   // the type and the two keys lie as in the config above
+    pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = 1; g_ikb[i].echo_due = 1; g_ikb[i].state = 3; g_ikb[i].max_len = max > 0 && max <= 500 ? max : 0; g_ikb[i].kind = swkbd_kind(type, 0, 0, key[0], key[1]); } pthread_mutex_unlock(&g_ikb_mu);
     LOGQ(hle, "swkbd: inline keyboard Appear %p (at most %d characters) → text asked for on the next tick", kb, max);
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard9DisappearEv", "inline keyboard hidden: the finished callback follows on the next Calc", void, h_ikb_Disappear, void *kb) {
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = 0; g_ikb[i].echo_due = 0; g_ikb[i].finished_due = 1; if (g_ikb[i].state) g_ikb[i].state = 1; } pthread_mutex_unlock(&g_ikb_mu);
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame update: a pending Appear gets the text and the game's callbacks; returns the keyboard state", int, h_ikb_Calc, void *kb) {
-    ikb_cb0 fn = NULL, init = NULL, rel = NULL, fin = NULL; ikb_cb1 enter = NULL, changed = NULL; int ask = 0, max = 0;
+    ikb_cb0 fn = NULL, init = NULL, rel = NULL, fin = NULL; ikb_cb1 enter = NULL, changed = NULL; int ask = 0, max = 0, kind = 0;
     ikb_cb1 echo = NULL; ikb_str_arg start; memset(&start, 0, sizeof start);
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb);
     if (i >= 0) start = g_ikb_text[i];
@@ -171,7 +217,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame upda
     if (i >= 0 && g_ikb[i].fin_init_due) { if (!g_ikb[i].state) g_ikb[i].state = 1; if (g_ikb[i].fin_init) { g_ikb[i].fin_init_due = 0; init = g_ikb[i].fin_init; } }
     if (i >= 0 && g_ikb[i].released_due && g_ikb[i].released) { g_ikb[i].released_due = 0; rel = g_ikb[i].released; }
     if (i >= 0 && g_ikb[i].finished_due) { g_ikb[i].finished_due = 0; fin = g_ikb[i].finished; }
-    if (i >= 0 && g_ikb[i].pending) { g_ikb[i].pending = 0; ask = 1; fn = g_ikb[i].cancel; enter = g_ikb[i].enter; changed = g_ikb[i].changed; max = g_ikb[i].max_len; }
+    if (i >= 0 && g_ikb[i].pending) { g_ikb[i].pending = 0; ask = 1; fn = g_ikb[i].cancel; enter = g_ikb[i].enter; changed = g_ikb[i].changed; max = g_ikb[i].max_len; kind = g_ikb[i].kind; }
     pthread_mutex_unlock(&g_ikb_mu);
     if (init) init();   // guest code, called on the guest thread that called Calc (as on hardware)
     if (rel) rel();
@@ -186,7 +232,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame upda
     if (enter) {   // as swkbd_show: DM_KBD answers without a box; the guest clock stands still while the box is up
         const char *script = getenv("DM_KBD");
         if (script) { snprintf(text, sizeof text, "%s", script); r = 1; }
-        else { guest_clock_freeze_for(2, 1); r = front_text_input("", "", "", init_text, max, text, sizeof text); guest_clock_freeze_for(2, 0); }
+        else { guest_clock_freeze_for(2, 1); g_swkbd_kind = kind; r = front_text_input("", "", "", init_text, max, text, sizeof text); g_swkbd_kind = 0; guest_clock_freeze_for(2, 0); }
     }
     LOGQ(hle, "swkbd: inline keyboard %p → %s%s%s", kb, r > 0 ? "OK '" : enter ? "cancel" : "no enter callback, cancel", r > 0 ? text : "", r > 0 ? "'" : "");
     pthread_mutex_lock(&g_ikb_mu); if (g_ikb[i].kb == kb) g_ikb[i].state = 1; pthread_mutex_unlock(&g_ikb_mu);   // the keyboard closes once the text is decided or cancelled
@@ -231,3 +277,33 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard12SetCursorPosEi", "inline keyboard: set 
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard8GetImageEPvm", "inline keyboard image: none (returns false)", unsigned, h_ikb_GetImage, void *kb, void *buf, size_t n) { (void)kb; (void)buf; (void)n; return 0; }
 // The keyboard draws into a 1280 × 720 picture on hardware; Monster Hunter Rise makes three textures of this size for it (a 0 × 0 answer made its texture creation return null, then a null read at main+0x7713044)
 HLE_FORCE("_ZNK2nn5swkbd14InlineKeyboard13GetWindowSizeEPiS2_", "inline keyboard window size: 1280 × 720 as on hardware (no picture is ever delivered)", void, h_ikb_WinSize, const void *kb, int *w, int *h) { (void)kb; if (w) *w = 1280; if (h) *h = 720; }
+
+// ---------- ModelessKeyboard (SDK 20 and later) ----------
+// A keyboard over the running game that hands over no text: what is typed reaches the game as nn::hid keyboard input, and the callbacks only say that it was confirmed or cancelled. The object
+// is a pointer to the game's work buffer, where the SDK keeps the state (+0x10: 0 not started, 1 appearing, 2 shown, 3 going, 4 hidden) and the callbacks with their user pointers; its own setters
+// write them there and keep running. Initialize, Appear, Disappear and Calc talk to the applet, which the host does not have
+// ponytail: Appear is answered with a cancel; to take text, show front_text_input and feed it to hle_hid's keyboard state as key presses
+enum { MKB_STATE = 0x10, MKB_ON_INIT = 0x20, MKB_ON_CANCEL = 0x38, MKB_USERS = 0x28, MKB_MUTEX = 0x1f0, MKB_SIZE = 0x280 };   // MKB_USERS: from a callback to its user pointer
+static int32_t *mkb_state(void **kb) { return kb && *kb ? (int32_t *)((uint8_t *)*kb + MKB_STATE) : NULL; }
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard10InitializeEPvm", "modeless keyboard: no applet started; ready on the next Calc", unsigned, h_mkb_Init, void **kb, void *work, size_t n) {
+    if (!work || n < MKB_SIZE || *kb == work) return 0;
+    memset(work, 0, MKB_SIZE);
+    void (*mutex)(void *, int, int) = guest_sym("_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi"); if (mutex) mutex((uint8_t *)work + MKB_MUTEX, 1, 0);   // the setters lock it
+    *kb = work; LOGQ(hle, "swkbd: modeless keyboard Initialize (the host starts no applet; Appear is answered with a cancel)");
+    return 1;
+}
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard6AppearERKNS0_19ModelessKeyboardArgE", "modeless keyboard appears: cancelled on the next Calc", unsigned, h_mkb_Appear, void **kb, const void *arg) {
+    (void)arg; int32_t *st = mkb_state(kb); if (!st || *st != 4) return 0;
+    *st = 1; return 1;
+}
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard9DisappearEv", "modeless keyboard hidden: never shown", unsigned, h_mkb_Disappear, void **kb) { (void)kb; return 0; }
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard4CalcEv", "modeless keyboard per-frame update: the initialized callback, or the cancel of an Appear; returns the state", int, h_mkb_Calc, void **kb) {
+    int32_t *st = mkb_state(kb); if (!st) return 0;
+    int at = *st == 0 ? MKB_ON_INIT : *st == 1 ? MKB_ON_CANCEL : 0; if (!at) return *st;
+    *st = 4;
+    void (*fn)(void *const *), *user; memcpy(&fn, (uint8_t *)*kb + at, 8); memcpy(&user, (uint8_t *)*kb + at + MKB_USERS, 8);
+    if (fn) fn(&user);   // guest code on the guest thread that called Calc; the argument holds only the user pointer
+    return kb && *kb ? *st : 0;
+}
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard8FinalizeEv", "modeless keyboard: no applet to close", void, h_mkb_Fin, void **kb) { *kb = NULL; }
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboardD1Ev", "modeless keyboard: no applet to close", void, h_mkb_D1, void **kb) { *kb = NULL; }

@@ -1,11 +1,12 @@
-// Touchscreen unit test: dm_touch_set -> touch_fill, and the TouchScreenState<16> written out (0x290 bytes) matches the hand-computed expectation byte for byte.
+// Touchscreen unit test: dm_touch_set -> touch_states, and the TouchScreenState<16> written out (0x290 bytes) matches the hand-computed expectation byte for byte.
 // Expected values are hand-written by layout (sample number / touch count / per point delta_time attribute finger_id x y diameter rotation angle), not computed by calling the implementation under test.
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
 typedef struct { uint32_t id; float x, y; } dm_touch;
 void dm_touch_set(const dm_touch *t, int n);
-int touch_fill(void *out, uint64_t now_ns);
+int touch_states(void *out, int max, int n, uint64_t now_ns, int on);
+static int touch_fill(void *out, uint64_t now_ns) { touch_states(out, 16, 1, now_ns, 1); int32_t n; memcpy(&n, (uint8_t *)out + 8, 4); return n; }
 static int fails, cases;
 typedef struct { int64_t dt; uint32_t attr; int32_t fid, x, y; } want_pt;
 static void expect(const char *what, uint64_t now, int64_t samp, int n, const want_pt *w) {
@@ -55,6 +56,18 @@ int main(void) {
     dm_touch_set(NULL, 0); e.x = 0.5f; e.y = 0.5f; dm_touch_set(&e, 1);
     expect("re-press: the old End first (320, 180)", T0 + 233333338, 15, 1, (want_pt[]){{16666667, 2, 3, 320, 180}});
     expect("re-press: then the new Start (640, 360)", T0 + 250000005, 16, 1, (want_pt[]){{16666667, 1, 3, 640, 360}});
+    // 8 Two readers in one frame: the second, within 4 ms, gets the same sample, Start included; the history holds the samples before it, newest first
+#define OK(c, what) do { cases++; if (!(c)) fails++; printf("%s %s\n", (c) ? "✓" : "✗", what); } while (0)
+    typedef struct { int64_t samp; int32_t n, pad; struct { int64_t dt; uint32_t attr; int32_t rest[7]; } p[1]; } st1;
+    uint64_t t = T0 + 300000000; st1 r[20];
+    dm_touch_set(NULL, 0); touch_fill((uint8_t[0x290]){0}, t); touch_fill((uint8_t[0x290]){0}, t += 16666667);   // samples 17 (End), 18 (empty)
+    dm_touch f = {0, 0.5f, 0.5f}; dm_touch_set(&f, 1);
+    expect("first reader: Start", t += 16666667, 19, 1, (want_pt[]){{16666667, 1, 0, 640, 360}});
+    expect("second reader 1 ms later: the same sample", t + 1000000, 19, 1, (want_pt[]){{16666667, 1, 0, 640, 360}});
+    OK(touch_states(r, 1, 3, t + 5000000, 1) == 3 && r[0].samp == 20 && r[0].n == 1 && !r[0].p[0].attr && r[1].samp == 19 && r[1].p[0].attr == 1 && r[2].samp == 18 && !r[2].n, "a read 5 ms on: a new sample, and the history below it");
+    OK(touch_states(r, 1, 20, t + 6000000, 1) == 16 && r[15].samp == 5, "16 samples are kept");
+    OK(touch_states(r, 1, 1, t + 6100000, 0) == 1 && r[0].samp == 21 && !r[0].n, "docked: an empty sample at once, in the same sequence");
+    OK(touch_states(r, 1, 1, t + 6200000, 1) == 1 && r[0].samp == 22 && r[0].n == 1, "undocked: the finger is back, with a higher number");
     printf("== %d checks, %d failed ==\n", cases, fails);
     return fails != 0;
 }

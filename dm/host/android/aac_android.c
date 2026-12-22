@@ -12,11 +12,6 @@ maac *maac_new(int *rate, int *ch, const uint8_t *asc_in, int an) {
     static const int rates[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
     uint8_t asc[64]; if (an < 0 || an > (int)sizeof asc) an = 0;
     if (an) memcpy(asc, asc_in, (size_t)an);
-    if (an >= 2) {   // sampling frequency index and channel configuration, as md_aac_open reads them on the Mac
-        int fi = (asc[0] & 7) << 1 | asc[1] >> 7, cc = asc[1] >> 3 & 15;
-        if (fi < 13 && *rate <= 0) *rate = rates[fi];
-        if (cc && cc < 8 && *ch <= 0) *ch = cc == 7 ? 8 : cc;
-    }
     if (*rate <= 0) *rate = 48000; if (*ch <= 0) *ch = 2;
     if (!an) { int fi = 3; for (int i = 0; i < 13; i++) if (rates[i] == *rate) fi = i; asc[0] = (uint8_t)(2 << 3 | fi >> 1); asc[1] = (uint8_t)((fi & 1) << 7 | (*ch & 15) << 3); an = 2; }
     AMediaCodec *c = AMediaCodec_createDecoderByType("audio/mp4a-latm");

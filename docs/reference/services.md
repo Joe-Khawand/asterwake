@@ -723,6 +723,15 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md).
 - **Check:** on the Mac `DM_KBD=<text> DM_TEST_SWKBD_HOLD_MS=8000` holds the keyboard up: frozen, 8.8 fps and 7,936 wakeups a second in that window; running, 30 fps and 1,788.
 
+### The keyboard's kind and the game's own text check
+
+- **Symptom:** a game's name or password box takes text the game cannot use: letters where it wants a number, a password shown in the clear, no line breaks; or a game goes on with a text it would have refused.
+- **Cause:** the front end's box ignored `KeyboardConfig`'s mode, password and line settings, and `ShowKeyboard` never called the game's text check callback.
+- **Fix:** `g_swkbd_kind` (`front.h`: digits and their extra keys, password, several lines) goes with each request to the Mac's and Android's boxes. `swkbd_check` in `hle_swkbd.c` calls the game's check in both callback forms and opens the box again, with the game's message, when the text is refused. SDK 20's `ModelessKeyboard` answers `Appear` with a cancel.
+- **Open:** the iOS box does not use the kind; the modeless keyboard takes no text; the OK button keeps the front end's own label.
+- **Check:** `t_swkbd`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
 ### The inline keyboard as a resident library applet
 
 - **Symptom:** null read in `applet::CreateLibraryApplet` under `swkbd::InlineKeyboard::Initialize` (3D World, entering the save select after the character select).
@@ -1517,3 +1526,28 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** `PlayReport::Send` returns a nontrivial `AsyncContext` in the caller's x8 storage that expects an initialized state and connects to `prepo:u` if unhandled.
 - **Fix:** in `dm/host/hle_offline.c`, `h_prepo_SendU` invokes the guest's `nn::prepo::AsyncContext::AsyncContext(Result)` constructor with `RES_OK` via x8, completing the asynchronous telemetry report offline without requiring a service session.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+
+### SDK calls that reached a service in a form the host did not take over
+
+- **Symptom:** a null read or `nn::diag` abort in `sdk+…` in a call whose other overload works: `account`, `err`, `fs`, `hid`, `oe`, `ro`, `aoc` and `pl` calls.
+- **Cause:** the host replaces SDK functions by their full mangled name, so each overload, and each newer or older form, needs its own entry. One without it runs the SDK's code, which reads a service object the host never opens.
+- **Fix:** about 130 more forms are taken over, compared against SDK 22's export list. Settings without an effect on the host do nothing; questions get a console's answer without the device in question (no Pro Controller by cable, no light sensor); `oe::ExitApplication` ends the host as a restart request does. A controller style the host does not have (GameCube, Poke Ball Plus, Famicom, Super Famicom, Nintendo 64, Mega Drive) reads as not connected.
+- **Open:** calls of `web`, `album`, `nfp` settings, `time` and `ngc` that no known game reaches yet.
+- **Check:** `t_oe`, `t_hid`, `t_fs`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### Files on a RAM disk, and an SD card with no free space
+
+- **Symptom:** a game that mounts memory or a cache through the SDK (`fs::MountRam` and the like) cannot open its own files there; a game says there is no space to save.
+- **Cause:** the host answered every path itself, also those of a mount only the SDK holds; `GetTotalSpaceSize` had no answer.
+- **Fix:** `hle_fs.c` hands a path on an SDK-held mount to the SDK's own functions, and answers the total space.
+- **Check:** `t_fs`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### Touch history, rumble permission and motion filter settings
+
+- **Symptom:** quick swipes are missed by a game that reads several touch states at once; rumble options show as off, or do nothing; a game's motion setting reads back as another value.
+- **Cause:** `GetTouchScreenStates` repeated one state, `IsVibrationPermitted` did not follow the player's switch, and the six-axis filter calls kept nothing.
+- **Fix:** `touch_states` in `hle_touch.c` keeps the last 16 samples with rising sampling numbers, the permission is the rumble setting, and the fusion switch, its parameters and the zero-drift mode are kept per sensor (`six_fusion_t`), starting at the SDK's defaults.
+- **Check:** `t_touch`, `t_hid`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).

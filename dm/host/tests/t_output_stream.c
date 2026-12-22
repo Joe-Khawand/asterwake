@@ -28,9 +28,23 @@ int main(void) {
     int32_t fmt[3] = {OS_FLOAT, 2, 48000};
     if (h_os_Open(stream, ev, NULL, 0, name, fmt, CAP, CAP - FRAMES, 0)) FAIL("open");
     if (h_os_State(stream) != OS_STOPPED || h_os_Free(stream) != CAP) FAIL("after open: state %d, free %d", h_os_State(stream), h_os_Free(stream));
-    int32_t bad[3] = {OS_FLOAT, 2, 44100};
+    int32_t bad[3] = {6, 2, 48000};   // ADPCM
     char other[0x350] = {0};
-    if (!h_os_Open(other, NULL, NULL, 0, name, bad, CAP, 0, 0) || h_os_State(other) != OS_NONE) FAIL("a 44.1 kHz stream opened");
+    if (!h_os_Open(other, NULL, NULL, 0, name, bad, CAP, 0, 0) || h_os_State(other) != OS_NONE || h_os_FmtOk(name, (const os_format *)bad)) FAIL("an ADPCM stream opened");
+    // every linear format, at another rate: the queue is played at the stream's own rate, and a query agrees with the open
+    { static const uint8_t p8[2] = {0x40, 0x80}, p24[6] = {9, 0, 0x40, 9, 0, 0x80}; static const int32_t p32[2] = {0x40000009, INT32_MIN}; static const int16_t p16[2] = {0x4000, INT16_MIN};
+      const void *in[] = {p8, p16, p24, p32}; char label[64] = "movie", got[64];
+      for (int f = OS_PCM8; f <= OS_PCM32; f++) {
+          int32_t fm[3] = {f, 2, 44100};
+          if (!h_os_FmtOk(name, (const os_format *)fm) || h_os_Open(other, NULL, NULL, 0, name, fm, CAP, 0, 0)) FAIL("format %d at 44.1 kHz", f);
+          ostream *s = os_of(other); aout *out = ao(s->key);
+          if (h_os_Write(other, in[f - 1], 1) != 1) FAIL("format %d: write", f);
+          const int16_t *q = ((oblock *)out->q[0])->pcm;
+          if (out->rate != 44100 || h_os_Format(other)->rate != 44100 || q[0] != 0x4000 || q[1] != INT16_MIN) FAIL("format %d: rate %d, samples %d %d", f, out->rate, q[0], q[1]);
+          h_os_Gain(other, 0.5f, 0); h_os_SetName(other, label); h_os_GetName(got, other);
+          if (h_os_GetGain(other) != 0.5f || h_os_Cap(other) != CAP || strcmp(got, "movie")) FAIL("gain, capacity or name");
+          void *const all[] = {other}; h_os_StopN(all, 1); h_os_Purge(other); h_os_Close(other);
+      } }
 
     // interleaved float, as the game writes it (Xenoblade Chronicles 2's Switch 2 program; read as planar, all its sound came out an octave low): the block keeps the order, scaled to 16 bits and clamped
     static float pcm[2 * FRAMES];

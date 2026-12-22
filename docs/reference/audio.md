@@ -358,6 +358,14 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Focus:** Star Fox closes its stream when its window loses focus and opens a new one when it regains it; 14 rounds went by with the sound intact.
 - **Found on:** Xenoblade Chronicles 2, Nintendo Switch 2 Edition (`0400E95004038001`) (SDK 21.4.4, one or two 2-channel streams at 48 kHz, 10 ms periods, 40 ms capacity; the second when the active device is `AudioExternalOutput`); [Star Fox](../../dm/games/0400E88025B1A000/README.md) (Wwise 2024.1, SDK 21.4.4).
 
+### OutputStream in other sample formats and rates
+
+- **Symptom:** `[RED] OutputStream sample rate 44100: not supported (48 kHz only), the open fails`, or the same line for a sample format, then no sound; a crash in `audio::detail::OutputStreamImpl` when the game asks for a stream's gain, name or capacity.
+- **Cause:** the host's streams took float and PCM16 at 48 kHz only, though its AudioOut already plays 8 to 96 kHz, and `GetOutputStreamGain`, `GetOutputStreamCapacityFrameCount`, `Get`/`SetOutputStreamName` and `StopOutputStreams` had no handler.
+- **Fix:** `os_pcm16` in `hle_audio.c` converts every linear format (PCM8, 16, 24, 32, float), a stream plays at its own rate, and `IsVirtualOutputDeviceStreamFormatSupported` gives the same answer as the open. The five calls are answered.
+- **Check:** `t_output_stream`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
 ### Underruns on an output whose burst is longer than the game's queue (Android)
 
 - **Symptom:** (Android) one of a game's outputs crackles at a steady frame rate; the output's statistics show about one underrun per callback (Octopath Traveler 0: 2,500 underruns per 2,000 callbacks on its six-channel output, 11 % of the stream zero-padded), while its other output, with longer blocks, has none.

@@ -269,6 +269,8 @@ void nxhost_text_input_callback(nxhost_text_input_fn fn, void *ctx) {
     atomic_store(&g_ti_ctx, ctx); atomic_store(&g_ti_fn, fn);
     LOGQ(input, "input: the keyboard applet goes to the launcher's input box%s", fn ? "" : " (none: cancel)");
 }
+extern int g_swkbd_kind;   // hle_swkbd.c: SWKBD_* (front.h)
+int nxhost_text_input_kind(void) { return g_swkbd_kind; }
 static void input_hold(int on) {
     pthread_mutex_lock(&g_mu);
     g_held = on;

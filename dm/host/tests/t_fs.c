@@ -269,6 +269,25 @@ extern void *(*t_guest_sym)(const char *);
 static int g_sdk_cache_mounted, g_sdk_asked, g_sdk_unmounts, g_sdk_no_is_mounted;
 static int sdk_is_mounted(const char *name) { g_sdk_asked++; return g_sdk_cache_mounted && !strcmp(name, "cache"); }
 static void sdk_unmount(const char *name) { g_sdk_unmounts++; if (!g_sdk_cache_mounted || strcmp(name, "cache")) abort(); g_sdk_cache_mounted = 0; }   // as the SDK's: not mounted aborts
+// a RAM disk "ram" of the SDK's: its calls record what reached them, and its handles are heap addresses, as the SDK's are
+static struct { int open, read, close, dir, dread, dclose, type; } g_ram; static uint64_t g_ram_file[4], g_ram_dir[4] = {0x1234};
+static int ram_is_mounted(const char *name) { return !strcmp(name, "ram"); }
+static Result ram_open(uint64_t *out, const char *path, int mode) { (void)mode; g_ram.open += !strcmp(path, "ram:/a"); *out = (uint64_t)g_ram_file; return RES_OK; }
+static Result ram_read(size_t *out, uint64_t h, int64_t off, void *buf, size_t sz) { g_ram.read += h == (uint64_t)g_ram_file && off == 3; memset(buf, 7, sz); *out = sz; return RES_OK; }
+static void ram_close(uint64_t h) { g_ram.close += h == (uint64_t)g_ram_file; }
+static Result ram_type(int32_t *out, const char *path) { (void)path; g_ram.type++; *out = ENT_FILE; return RES_OK; }
+static Result ram_dir(uint64_t *out, const char *path, int mode) { (void)path; (void)mode; g_ram.dir++; *out = (uint64_t)g_ram_dir; return RES_OK; }
+static Result ram_dread(int64_t *n, DirectoryEntry *e, uint64_t h, int64_t max) { (void)e; (void)max; g_ram.dread += h == (uint64_t)g_ram_dir; *n = 0; return RES_OK; }
+static void ram_dclose(uint64_t h) { g_ram.dclose += h == (uint64_t)g_ram_dir; }
+static void *ram_sym(const char *name) {
+    static const struct { const char *n; void *f; } t[] = {
+        {"_ZN2nn2fs9IsMountedEPKc", (void *)ram_is_mounted}, {"_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", (void *)ram_open},
+        {"_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", (void *)ram_read}, {"_ZN2nn2fs9CloseFileENS0_10FileHandleE", (void *)ram_close},
+        {"_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", (void *)ram_type}, {"_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", (void *)ram_dir},
+        {"_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandleEl", (void *)ram_dread}, {"_ZN2nn2fs14CloseDirectoryENS0_15DirectoryHandleE", (void *)ram_dclose}};
+    for (size_t i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(name, t[i].n)) return t[i].f;
+    return NULL;
+}
 static void *sdk_sym(const char *name) {
     if (!strcmp(name, "_ZN2nn2fs9IsMountedEPKc")) return g_sdk_no_is_mounted ? NULL : (void *)sdk_is_mounted;
     if (!strcmp(name, "_ZN2nn2fs7UnmountEPKc")) return (void *)sdk_unmount;
@@ -550,6 +569,25 @@ int main(void) {
         g_sdk_cache_mounted = 1; g_sdk_no_is_mounted = 1; h_fs_Unmount("cache");
         CHECK(g_sdk_unmounts == 1 && g_sdk_cache_mounted, "an SDK without an IsMounted symbol: no blind Unmount");
         t_guest_sym = NULL;
+    }
+    {   // a mount only the SDK holds (a RAM disk): its paths and handles go to the SDK's calls, the host's own stay with the host
+        int32_t ty = -1; uint64_t h = 0, d = 0; size_t n = 0; int64_t dn = -1; uint8_t b[4] = {0}, yes = 0; DirectoryEntry e;
+        CHECK(h_fs_GetEntryType(&ty, "ram:/a") == RES_PATH_NOT_FOUND, "no SDK: a path on an unknown mount is not found");
+        t_guest_sym = ram_sym;
+        CHECK(h_fs_IsMounted("ram") && h_fs_IsPathMounted("ram:/a") && !h_fs_IsPathMounted("nowhere:/a") && h_fs_IsPathMounted("save:/a"), "the RAM disk counts as mounted");
+        CHECK(h_fs_GetEntryType(&ty, "ram:/a") == RES_OK && ty == ENT_FILE && g_ram.type == 1, "an entry's type comes from the SDK");
+        CHECK(h_fs_OpenFile(&h, "ram:/a", MODE_READ) == RES_OK && g_ram.open == 1, "a file opens in the SDK");
+        CHECK(h_fs_ReadFile(&n, h, 3, b, 4) == RES_OK && n == 4 && b[3] == 7 && h_fs_ReadFileExact(h, 3, b, 4) == RES_OK && g_ram.read == 2, "and is read there, by every read form");
+        h_fs_CloseFile(h); CHECK(g_ram.close == 1, "and closed there");
+        CHECK(h_fs_OpenDirectory(&d, "ram:/", 3) == RES_OK && h_fs_ReadDirectory(&dn, &e, d, 1) == RES_OK && !dn, "a directory lists there"); h_fs_CloseDirectory(d);
+        CHECK(g_ram.dir == 1 && g_ram.dread == 1 && g_ram.dclose == 1, "and closes there");
+        CHECK(h_fs_OpenFile(&h, "save:/a", MODE_READ) == RES_OK && h_fs_ReadFile(&n, h, 0, b, 1) == RES_OK, "the host's own file still opens"); h_fs_CloseFile(h);
+        CHECK(h_fs_OpenDirectory(&d, "save:/", 3) == RES_OK && h_fs_ReadDirectory(&dn, &e, d, 1) == RES_OK && dn == 1, "the host's own directory still lists"); h_fs_CloseDirectory(d);
+        CHECK(g_ram.open == 1 && g_ram.read == 2 && g_ram.close == 1 && g_ram.dir == 1 && g_ram.dclose == 1, "without reaching the SDK");
+        t_guest_sym = NULL;
+        CHECK(h_fs_DeviceSaveExists(0) && !h_fs_DeviceSaveExists(1), "device save data of another program does not exist, this game's does");
+        CHECK(h_fs_SaveExistsOut(&yes, NULL) == RES_OK && yes == 1 && h_fs_SaveExistingOut(&yes, 1, NULL) == RES_OK && !yes, "save data exists, answered in the argument");
+        CHECK(h_fs_MountSaveUser("save", 0, 0) == RES_OK && h_fs_MountSaveApp("other", 1, NULL) == RES_TARGET_NOT_FOUND, "a user by value mounts; another program's save does not");
     }
 
     printf("⑩ a leftover .new this process cannot delete (its folders belong to another user: a save copied in over adb)\n");

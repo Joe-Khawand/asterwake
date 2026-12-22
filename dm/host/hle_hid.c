@@ -1185,7 +1185,7 @@ static void vib_send(const uint32_t *handles, const dm_vibration *values, int n)
     dm_haptics_send(updates, count);
     pthread_mutex_unlock(&g_vib_lock);
 }
-HLE_FORCE("_ZN2nn3hid20IsVibrationPermittedEv", "vibration permission: enabled and an output available", unsigned, h_hid_VibPermit, void) { return dm_haptics_available() != 0; }
+HLE_FORCE("_ZN2nn3hid20IsVibrationPermittedEv", "vibration permission: the user's setting", unsigned, h_hid_VibPermit, void) { return dm_haptics_enabled() != 0; }   // as the console's setting, whether or not a pad is connected yet: a game that asked once at boot, before one was, never rumbled
 // Games can cache handles once at startup, before GameController routes the pad's haptics (Unicorn Overlord kept an empty answer and sent every value to handle 0).
 // On Horizon handles are computed from npad id and style (libnx _hidGetVibrationDeviceHandles); vib_send checks for an output at each send.
 HLE_FORCE("_ZN2nn3hid25GetVibrationDeviceHandlesEPNS0_21VibrationDeviceHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", "vibration devices for a controller slot and style",
@@ -1282,21 +1282,20 @@ HLE_FORCE("_ZN2nn3hid24ShowControllerStrapGuideEv", "strap guide applet; not sho
 HLE_FORCE("_ZN2nn3hid24ShowControllerStrapGuideERKNS0_13StrapGuideArgE", "strap guide applet with its argument (SDK 22); not shown by the host", Result, h_hid_StrapArg, const void *arg) { DM_APPLET("controller strap guide"); (void)arg; return RES_OK; }
 HLE_FORCE("_ZN2nn3hid28ShowControllerFirmwareUpdateERKNS0_27ControllerFirmwareUpdateArgE", "controller firmware update applet; not shown by the host", Result, h_hid_FwUpd, const void *arg) { DM_APPLET("controller firmware update"); (void)arg; return RES_OK; }
 
-// Touch screen: TouchScreenState<N> = { int64 sampling number; int32 count; int32 reserved; TouchState[N] }, filled from the front end's touch points (hle_touch.c touch_fill_n:
+// Touch screen: TouchScreenState<N> = { int64 sampling number; int32 count; int32 reserved; TouchState[N] }, filled from the front end's touch points (hle_touch.c touch_states:
 // the Mac's mouse, the iPhone touches no gamepad control takes, DM_KEYS taps) in handheld mode, as on the Switch, whose screen is out of reach when docked: a game may read touches
 // without checking the mode, so in console mode the state stays empty (only the header is written). Super Mario Galaxy's pointer is the touch screen in handheld mode
-int touch_fill_n(void *out, int max, uint64_t now_ns);
-static void touch_read(void *s, int n) {
+int touch_states(void *out, int max, int n, uint64_t now_ns, int on);
+static int touch_read(void *s, int max, int n) {
     keys_sync();   // DM_KEYS frame steps due in this frame (their touches), before the read
-    if (dm_opmode() == 0) { touch_fill_n(s, n, now_ns()); return; }
-    int64_t *p = s; p[0] = atomic_fetch_add(&g_sampling, 1) + 1; ((int32_t *)s)[2] = 0; ((int32_t *)s)[3] = 0;
+    return touch_states(s, max, n, now_ns(), dm_opmode() == 0);
 }
 HLE_FORCE("_ZN2nn3hid21InitializeTouchScreenEv", "connect to the hid touch screen; the host takes touch points from the front end", void, h_hid_InitTouch, void) {}
 // SDK 18 overload with two ints (Super Mario Galaxy); the SDK's own one opens the hid service and aborts in sm::Initialize
 HLE_FORCE("_ZN2nn3hid21InitializeTouchScreenEii", "connect to the hid touch screen (SDK 18 two-argument version); the host takes touch points from the front end", void, h_hid_InitTouch2, int a, int b) { (void)a; (void)b; }
 #define TOUCH(N) \
-    HLE_FORCE("_ZN2nn3hid19GetTouchScreenStateILm" #N "EEEvPNS0_16TouchScreenStateIXT_EEE", "touch screen current state (touch points only in handheld mode)", void, h_hid_Touch1_##N, void *s) { touch_read(s, N); } \
-    HLE_FORCE("_ZN2nn3hid20GetTouchScreenStatesILm" #N "EEEiPNS0_16TouchScreenStateIXT_EEEi", "touch screen states: 1 entry (touch points only in handheld mode)", int, h_hid_TouchN_##N, void *s, int n) { if (n <= 0) return 0; touch_read(s, N); return 1; }
+    HLE_FORCE("_ZN2nn3hid19GetTouchScreenStateILm" #N "EEEvPNS0_16TouchScreenStateIXT_EEE", "touch screen current state (touch points only in handheld mode)", void, h_hid_Touch1_##N, void *s) { touch_read(s, N, 1); } \
+    HLE_FORCE("_ZN2nn3hid20GetTouchScreenStatesILm" #N "EEEiPNS0_16TouchScreenStateIXT_EEEi", "touch screen states, newest first (touch points only in handheld mode)", int, h_hid_TouchN_##N, void *s, int n) { return touch_read(s, N, n); }
 TOUCH(1) TOUCH(2) TOUCH(3) TOUCH(4) TOUCH(5) TOUCH(6) TOUCH(7) TOUCH(8) TOUCH(9) TOUCH(10) TOUCH(11) TOUCH(12) TOUCH(13) TOUCH(14) TOUCH(15) TOUCH(16)
 // Gestures: recognized from the same touch points (hle_touch.c gesture_fill), so only in handheld mode too
 int gesture_fill(void *out, int n, uint64_t now_ns);
@@ -1334,8 +1333,13 @@ HLE_FORCE("_ZN2nn3hid17GetDebugPadStatesEPNS0_13DebugPadStateEi", "debug pad sta
     return n > 0 ? n : 0;
 }
 HLE_FORCE("_ZN2nn3hid20FinalizeSensorFusionEv", "end of sensor fusion (SDK 22): the host keeps no IMU state to disable", void, h_hid_FusionFin, void) {}
-HLE_FORCE("_ZN2nn3hid25EnableSixAxisSensorFusionERKNS0_19SixAxisSensorHandleEb", "six-axis sensor fusion; ignored by the host", void, h_hid_SixFusionOn, const uint32_t *h, uint32_t on) { (void)h; (void)on; }
-HLE_FORCE("_ZN2nn3hid28IsSixAxisSensorFusionEnabledERKNS0_19SixAxisSensorHandleE", "six-axis sensor fusion: off", unsigned, h_hid_SixFusionQ, const uint32_t *h) { (void)h; return 0; }
+// The sensor-fusion settings are kept per sensor, as the passthrough below: a game that turns fusion off or tunes it reads its own values back. Fusion starts on, with the console's
+// parameters (revise power 0.03, revise range 0.4) and the standard zero-drift mode. The host's attitude comes from the phone's own fusion or the pad's gyroscope whatever is set
+#define SIX_KEPT(cname, h) int slot, dev; int ok = six_handle_slot(cname, *(h), &slot, &dev) == RES_OK; six_fusion_t *f = ok ? &g_six_fusion[slot][six_cal_dev(dev)] : NULL
+typedef struct { _Atomic uint8_t off, tuned; _Atomic int drift; _Atomic float power, range; } six_fusion_t;   // all 0 = the console's defaults
+static six_fusion_t g_six_fusion[SIX_NPADS][SIX_DEVICES];
+HLE_FORCE("_ZN2nn3hid25EnableSixAxisSensorFusionERKNS0_19SixAxisSensorHandleEb", "six-axis sensor fusion: kept", void, h_hid_SixFusionOn, const uint32_t *h, uint32_t on) { SIX_KEPT("EnableSixAxisSensorFusion", h); if (f) f->off = !(on & 1); }
+HLE_FORCE("_ZN2nn3hid28IsSixAxisSensorFusionEnabledERKNS0_19SixAxisSensorHandleE", "six-axis sensor fusion: on until the game turns it off", unsigned, h_hid_SixFusionQ, const uint32_t *h) { SIX_KEPT("IsSixAxisSensorFusionEnabled", h); return !f || !f->off; }
 // Unaltered passthrough (SDK 13 and later): the sensor's values without the user calibration. The SDK asks the hid service, which the host does not serve, and reads its null object
 // (Nintendo Switch Sports at boot). The host applies no user calibration, so its values stay as they are; the setting is kept per sensor (device 2 is device 0's, as its calibration)
 static _Atomic uint8_t g_six_pass[SIX_NPADS][SIX_DEVICES];
@@ -1347,11 +1351,11 @@ HLE_FORCE("_ZN2nn3hid30EnableSixAxisSensorPassthroughERKNS0_19SixAxisSensorHandl
 HLE_FORCE("_ZN2nn3hid33IsSixAxisSensorPassthroughEnabledERKNS0_19SixAxisSensorHandleE", "six-axis unaltered passthrough: as the game last set it", unsigned, h_hid_SixPassQ, const uint32_t *h) {
     int slot, dev; return six_handle_slot("IsSixAxisSensorPassthroughEnabled", *h, &slot, &dev) == RES_OK ? g_six_pass[slot][six_cal_dev(dev)] : 0;
 }
-HLE_FORCE("_ZN2nn3hid25GetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleE", "gyroscope zero-drift mode: standard", int, h_hid_GyroGet, const uint32_t *h) { (void)h; return 1; }
-HLE_FORCE("_ZN2nn3hid25SetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleERKNS0_22GyroscopeZeroDriftModeE", "gyroscope zero-drift mode; ignored by the host", void, h_hid_GyroSet, const uint32_t *h, const int *m) { (void)h; (void)m; }
-HLE_FORCE("_ZN2nn3hid32GetSixAxisSensorFusionParametersEPfS1_RKNS0_19SixAxisSensorHandleE", "six-axis sensor fusion parameters: 0", void, h_hid_FusionGet, float *a, float *b, const uint32_t *h) { (void)h; *a = 0; *b = 0; }
-HLE_FORCE("_ZN2nn3hid32SetSixAxisSensorFusionParametersERKNS0_19SixAxisSensorHandleEff", "six-axis sensor fusion parameters; ignored by the host", void, h_hid_FusionSet, const uint32_t *h, float a, float b) { (void)h; (void)a; (void)b; }
-HLE_FORCE("_ZN2nn3hid34ResetSixAxisSensorFusionParametersERKNS0_19SixAxisSensorHandleE", "six-axis sensor fusion parameters; ignored by the host", void, h_hid_FusionReset, const uint32_t *h) { (void)h; }
+HLE_FORCE("_ZN2nn3hid25GetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleE", "gyroscope zero-drift mode: standard until the game sets another", int, h_hid_GyroGet, const uint32_t *h) { SIX_KEPT("GetGyroscopeZeroDriftMode", h); return f && f->drift ? f->drift - 1 : 1; }   // kept + 1: 0 (loose) is a mode
+HLE_FORCE("_ZN2nn3hid25SetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleERKNS0_22GyroscopeZeroDriftModeE", "gyroscope zero-drift mode: kept", void, h_hid_GyroSet, const uint32_t *h, const int *m) { SIX_KEPT("SetGyroscopeZeroDriftMode", h); if (f) f->drift = *m + 1; }
+HLE_FORCE("_ZN2nn3hid32GetSixAxisSensorFusionParametersEPfS1_RKNS0_19SixAxisSensorHandleE", "six-axis sensor fusion parameters: the console's until the game sets others", void, h_hid_FusionGet, float *a, float *b, const uint32_t *h) { SIX_KEPT("GetSixAxisSensorFusionParameters", h); int t = f && f->tuned; *a = t ? f->power : 0.03f; *b = t ? f->range : 0.4f; }
+HLE_FORCE("_ZN2nn3hid32SetSixAxisSensorFusionParametersERKNS0_19SixAxisSensorHandleEff", "six-axis sensor fusion parameters: kept", void, h_hid_FusionSet, const uint32_t *h, float a, float b) { SIX_KEPT("SetSixAxisSensorFusionParameters", h); if (f) { f->power = a; f->range = b; f->tuned = 1; } }
+HLE_FORCE("_ZN2nn3hid34ResetSixAxisSensorFusionParametersERKNS0_19SixAxisSensorHandleE", "six-axis sensor fusion parameters: back to the console's", void, h_hid_FusionReset, const uint32_t *h) { SIX_KEPT("ResetSixAxisSensorFusionParameters", h); if (f) f->tuned = 0; }
 HLE_FORCE("_ZN2nn3hid41IsFirmwareUpdateAvailableForSixAxisSensorERKNS0_19SixAxisSensorHandleE", "six-axis sensor firmware update: none", unsigned, h_hid_SixFw, const uint32_t *h) { (void)h; return 0; }
 // GetActual returns the sanitized guest value accepted by the host, before output-device adaptation.
 HLE_FORCE("_ZN2nn3hid22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_21VibrationDeviceHandleE", "vibration: linear resonant actuator, left or right", void, h_hid_VibInfo, uint32_t *info, const uint32_t *h) {
@@ -1411,3 +1415,36 @@ PALMA_FAIL("_ZN2nn3hid37SetPalmaDataBaseIdentificationVersionERKNS0_21PalmaConne
 PALMA_FAIL("_ZN2nn3hid19SuspendPalmaFeatureERKNS0_21PalmaConnectionHandleERKNS_4util10BitFlagSetILi32ENS0_12PalmaFeatureEEE", "feature suspension", h_hid_PalmaSuspend, const void *h, const void *f)
 PALMA_FAIL("_ZN2nn3hid16ReadPalmaPlayLogERKNS0_21PalmaConnectionHandleERKt", "play log read", h_hid_PalmaLogRead, const void *h, const uint16_t *i)
 PALMA_FAIL("_ZN2nn3hid17ResetPalmaPlayLogERKNS0_21PalmaConnectionHandleERKt", "play log reset", h_hid_PalmaLogReset, const void *h, const uint16_t *i)
+
+// Controllers the host never presents (GameCube, Poké Ball Plus, the retro ones): a game that polls every style reads "not connected". The states with more after the common part are 0x30 bytes
+#define PAD_ABSENT(len, name, bit, more) \
+    HLE_FORCE("_ZN2nn3hid12GetNpadStateEPNS0_" #len "Npad" #name "StateERKj", "controller of a kind the host does not present: not connected", void, h_hid_State##name, NpadState *s, const uint32_t *id) { fill(s, *id, 1u << (bit)); if (more) memset(s + 1, 0, 8); } \
+    HLE_FORCE("_ZN2nn3hid13GetNpadStatesEPNS0_" #len "Npad" #name "StateEiRKj", "controller of a kind the host does not present: one state, not connected", int, h_hid_States##name, NpadState *s, int n, const uint32_t *id) { if (n <= 0) return 0; h_hid_State##name(s, id); return 1; }
+PAD_ABSENT(11, Gc, 5, 1)
+PAD_ABSENT(14, Palma, 6, 0)
+PAD_ABSENT(13, Lark, 7, 1)
+PAD_ABSENT(21, HandheldLark, 8, 1)
+PAD_ABSENT(14, Lucia, 9, 1)
+PAD_ABSENT(14, Lager, 10, 0)
+HLE_FORCE("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateERKNS0_11MouseHandleE", "state of one mouse: as the only one", void, h_hid_MouseStateOf, void *s, const uint32_t *h) { (void)h; h_hid_MouseState(s); }
+
+// Settings the SDK hands to the hid service, which the host does not open: nothing here changes with them. The answers are a console's without the device in question
+#define HID_IGNORED(mangled, cname) HLE_FORCE(mangled, "hid service setting without an effect on the host's input", Result, cname, void) { return RES_OK; }
+HID_IGNORED("_ZN2nn3hid32EnableNpadAnalogStickCenterClampEv", h_hid_ClampOn)
+HID_IGNORED("_ZN2nn3hid33DisableNpadAnalogStickCenterClampEv", h_hid_ClampOff)
+HID_IGNORED("_ZN2nn3hid31EnableVibrationNxCompatibleModeEv", h_hid_VibNxOn)
+HID_IGNORED("_ZN2nn3hid32DisableVibrationNxCompatibleModeEv", h_hid_VibNxOff)
+HID_IGNORED("_ZN2nn3hid41EnableNxTouchScreenEmulationForTouchEnterEv", h_hid_TouchNxOn)
+HID_IGNORED("_ZN2nn3hid42DisableNxTouchScreenEmulationForTouchEnterEv", h_hid_TouchNxOff)
+HID_IGNORED("_ZN2nn3hid32SetTouchScreenConfigurationForNxERKNS0_29TouchScreenConfigurationForNxE", h_hid_TouchNxCfg)
+HID_IGNORED("_ZN2nn3hid27EnableControlPadRestrictionERKNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEEb", h_hid_DpadLimit)
+HID_IGNORED("_ZN2nn3hid28SetControlPadRestrictionTypeENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEENS0_25ControlPadRestrictionTypeE", h_hid_DpadLimitType)
+HID_IGNORED("_ZN2nn3hid30SetNpadCaptureButtonAssignmentENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEENS2_ILi64ENS0_10NpadButtonEEE", h_hid_CaptureBtn)
+HID_IGNORED("_ZN2nn3hid32ClearNpadCaptureButtonAssignmentEv", h_hid_CaptureBtnOff)
+HID_IGNORED("_ZN2nn3hid26EnableUsbFullKeyControllerEb", h_hid_UsbPadOn)
+HID_IGNORED("_ZN2nn3hid19EnableShowingCursorEb", h_hid_CursorOn)
+HID_IGNORED("_ZN2nn3hid24SendKeyboardLockKeyEventENS_4util10BitFlagSetILi32ENS0_20KeyboardLockKeyEventEEE", h_hid_LockKeys)
+HID_IGNORED("_ZN2nn3hid25SendVibrationGcErmCommandERKNS0_21VibrationDeviceHandleERKNS0_21VibrationGcErmCommandE", h_hid_GcErm)
+HID_IGNORED("_ZN2nn3hid35SetSevenSixAxisSensorFusionStrengthEf", h_hid_SevenStrength)
+HLE_FORCE("_ZN2nn3hid29IsUsbFullKeyControllerEnabledEv", "Pro Controller by cable: off", unsigned, h_hid_UsbPadQ, void) { return 0; }
+HLE_FORCE("_ZN2nn3hid31IsUsbFullKeyControllerConnectedERKj", "Pro Controller by cable: not by cable", unsigned, h_hid_UsbPadConn, const uint32_t *id) { (void)id; return 0; }

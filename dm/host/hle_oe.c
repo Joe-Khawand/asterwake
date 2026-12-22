@@ -533,3 +533,42 @@ HLE_FORCE("_ZN2nn2oe17GetPseudoDeviceIdEPNS_4util4UuidE", "pseudo device ID; a f
     static const uint8_t k[16] = {0x78, 0x62, 0x6c, 0x00, 0x53, 0x57, 0x4e, 0x41, 0x54, 0x49, 0x56, 0x45, 0x31, 0x30, 0x30, 0x31};
     memcpy(uuid, k, 16);
 }
+
+HLE_FORCE("_ZN2nn2oe40SendServerMaintenanceOverlayNotificationENS_4time9PosixTimeE", "server maintenance overlay without an end time; the host has no system overlay", void, h_oe_MaintOverlay1, int64_t a) { (void)a; }
+
+// ---- Calls that reach the am services through the SDK's own code: the host opens none, so each of these read a null object ----
+// Sections and switches of system features the host does not have (the recording of the last 30 seconds, HOME and capture button handling, auto-dimming, the TV's power, wireless priority): nothing to do
+#define OE_NOTHING(mangled, cname) HLE_FORCE(mangled, "a system feature the host does not have (through am): nothing to do", void, cname, void) {}
+OE_NOTHING("_ZN2nn2oe25BeginMediaPlaybackSectionEv", h_oe_No_BeginMediaPlaybackSection)
+OE_NOTHING("_ZN2nn2oe23EndMediaPlaybackSectionEv", h_oe_No_EndMediaPlaybackSection)
+OE_NOTHING("_ZN2nn2oe22PauseGamePlayRecordingEv", h_oe_No_PauseGamePlayRecording)
+OE_NOTHING("_ZN2nn2oe24RestartGamePlayRecordingEv", h_oe_No_RestartGamePlayRecording)
+OE_NOTHING("_ZN2nn2oe35BeginBlockingHomeButtonShortPressedEv", h_oe_No_BeginBlockingHomeButtonShortPressed)
+OE_NOTHING("_ZN2nn2oe35BeginBlockingHomeButtonShortPressedENS_8TimeSpanE", h_oe_No_BeginBlockingHomeButtonShortPressedFor)
+OE_NOTHING("_ZN2nn2oe33EndBlockingHomeButtonShortPressedEv", h_oe_No_EndBlockingHomeButtonShortPressed)
+OE_NOTHING("_ZN2nn2oe38BeginHandlingCaptureButtonShortPressedEv", h_oe_No_BeginHandlingCaptureButtonShortPressed)
+OE_NOTHING("_ZN2nn2oe36EndHandlingCaptureButtonShortPressedEv", h_oe_No_EndHandlingCaptureButtonShortPressed)
+OE_NOTHING("_ZN2nn2oe18ReportUserIsActiveEv", h_oe_No_ReportUserIsActive)
+OE_NOTHING("_ZN2nn2oe26ReportUserIsActiveInternalEv", h_oe_No_ReportUserIsActiveInternal)
+OE_NOTHING("_ZN2nn2oe20SetAudioOutputPolicyENS0_17AudioOutputPolicyE", h_oe_No_SetAudioOutputPolicy)
+OE_NOTHING("_ZN2nn2oe21SetExpectedThemeColorENS0_14ThemeColorTypeE", h_oe_No_SetExpectedThemeColor)
+OE_NOTHING("_ZN2nn2oe23SetWirelessPriorityModeENS0_20WirelessPriorityModeE", h_oe_No_SetWirelessPriorityMode)
+OE_NOTHING("_ZN2nn2oe27SetTvPowerStateMatchingModeENS0_24TvPowerStateMatchingModeE", h_oe_No_SetTvPowerStateMatchingMode)
+OE_NOTHING("_ZN2nn2oe31SetRtcModeChangedMessageEnabledEb", h_oe_No_SetRtcModeChangedMessageEnabled)
+OE_NOTHING("_ZN2nn2oe20SetupGpuErrorHandlerEv", h_oe_No_SetupGpuErrorHandler)
+OE_NOTHING("_ZN2nn2oe29SetDelayTimeToAbortOnGpuErrorENS_8TimeSpanE", h_oe_No_SetDelayTimeToAbortOnGpuError)
+OE_NOTHING("_ZN2nn2oe33SuppressDisablingSleepTemporarilyENS_8TimeSpanE", h_oe_No_SuppressDisablingSleepTemporarily)
+OE_NOTHING("_ZN2nn2oe20NotifyRunningForTestEv", h_oe_No_NotifyRunningForTest)
+HLE_FORCE("_ZN2nn2oe38SetHidInputMagnificationForApplicationERKNS0_10LayoutRectE", "input magnification: the front end maps touches to the whole picture", void, h_oe_HidMagnify, const void *rect) { (void)rect; }
+#define OE_ANSWER(mangled, cname, why, v) HLE_FORCE(mangled, why, unsigned, cname, void) { return v; }
+OE_ANSWER("_ZN2nn2oe28IsGamePlayRecordingSupportedEv", h_oe_RecSupported, "recording of the last 30 seconds: not supported", 0)
+OE_ANSWER("_ZN2nn2oe27IsApplicationLicenseLimitedEv", h_oe_LicLimited, "trial license: never, the game is the full one", 0)
+OE_ANSWER("_ZN2nn2oe32GetLimitedApplicationLicenseTypeEv", h_oe_LicType, "trial license: none", 0)
+OE_ANSWER("_ZN2nn2oe14IsSleepEnabledEv", h_oe_SleepOn, "console sleep: enabled, as a console's default", 1)
+OE_ANSWER("_ZN2nn2oe26IsDisablingSleepSuppressedEv", h_oe_SleepSupp, "sleep suppression: none", 0)
+HLE_FORCE("_ZN2nn2oe15ExitApplicationEv", "the game's own exit: the host ends cleanly; never returns", void, h_oe_Exit, void) {
+    LOG("oe::ExitApplication: the game ends itself");
+    kill(getpid(), SIGTERM);
+    for (;;) pause();   // as RequestToRelaunchApplication
+}
+HLE_FORCE("_ZN2nn2oe17GetDeviceNickNameEPNS0_14DeviceNickNameE", "the console's name (set:sys), 128 bytes of UTF-8", void, h_oe_NickName, char *name) { memset(name, 0, 128); strcpy(name, "Nintendo Switch"); }

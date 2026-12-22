@@ -9,17 +9,20 @@ int front_text_input(const char *t, const char *s, const char *g, const char *i,
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  ✗ "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+static char g_sub[256]; static int g_kind; extern int g_swkbd_kind;
+static const char *g_second; // the reply from the second box on (NULL: the first again)
 // Input stub: record the arguments received and return as configured
 static const char *g_reply; static int g_ret, g_called; static char g_title[256], g_init[256]; static int g_max;
 static int stub(const char *t, const char *s, const char *g, const char *i, int m, char *o, int c) {
-    (void)s; (void)g; g_called++; snprintf(g_title, sizeof g_title, "%s", t); snprintf(g_init, sizeof g_init, "%s", i); g_max = m;
+    (void)g; if (g_called++ && g_second) g_reply = g_second; snprintf(g_sub, sizeof g_sub, "%s", s); g_kind = g_swkbd_kind; snprintf(g_title, sizeof g_title, "%s", t); snprintf(g_init, sizeof g_init, "%s", i); g_max = m;
     if (g_ret > 0) snprintf(o, c, "%s", g_reply);
     return g_ret;
 }
 
 static int g_sdk = 12;
 int dm_sdk_major(void) { return g_sdk; }
-static uint8_t arg[0x528], work[0x1000], sbuf[0x7d4];
+static uint8_t arg[0x540], work[0x1000], sbuf[0x7d4];
+#define REQ(field, v) do { __typeof__(v) x = (v); memcpy(arg + (field), &x, sizeof x); } while (0)
 static struct { uint8_t *p; uint64_t n; } str = {sbuf, sizeof sbuf};
 static void mkarg(int utf8, int maxlen, const uint16_t *init, int ilen) {
     memset(arg, 0, sizeof arg); memset(work, 0, sizeof work); memset(sbuf, 0xAA, sizeof sbuf);
@@ -38,6 +41,20 @@ static int bytes_eq(const uint8_t *want, size_t n) {   // the first n bytes equa
     return 1;
 }
 
+// The game's text check: refuses "bad" with a message, asks about "odd", refuses "shh" silently; the text comes in the String with its byte count
+static int g_checked;
+static int check(void *msg, uint64_t *n, void *s_) {
+    struct { char *p; uint64_t n; } *s = s_; g_checked++;
+    CHECK(s->n == strlen(s->p), "the check got %llu bytes for '%s'", (unsigned long long)s->n, s->p);
+    if (!strcmp(s->p, "bad")) { strcpy(msg, "taken"); *n = 5; return 1; }
+    if (!strcmp(s->p, "odd")) { strcpy(msg, "sure?"); *n = 5; return 2; }
+    return !strcmp(s->p, "shh") ? 3 : 0;
+}
+static int check_user(void *msg, uint64_t *n, void *s, void *user) { CHECK(user == work, "user pointer differs"); return check(msg, n, s); }
+void *guest_sym(const char *name) { (void)name; return NULL; }
+static int g_minit, g_mcancel;
+static void on_minit(void *const *user) { g_minit += *user == work; }
+static void on_mcancel(void *const *user) { g_mcancel += *user == work; }
 void dm_applet_enter(const char *name) { (void)name; }   // hle_oe.c: ShowKeyboard holds the game out of focus; swkbd_show, tested here, does not
 void dm_applet_leave(void) {}
 void guest_clock_freeze_for(int reason, int on) { (void)reason; (void)on; }   // the real implementation is in hle_os.c; the unit test does not care about the clock
@@ -134,6 +151,30 @@ int main(void) {
     g_nseen = 0; init(kb, NULL); appear(kb, appear_arg); calc(kb);
     CHECK(g_nseen == 2 && seen(0, "") && seen(1, "Kbd"), "after Initialize it starts empty (%d callbacks)", g_nseen);
     unsetenv("DM_KBD");
+    printf("10 the box's kind: number pad with its extra key, password, several lines only for long texts\n");
+    g_sdk = 12; g_ret = 1; g_reply = "1"; g_second = NULL;
+    mkarg(1, 16, hero, 0); REQ(0, 1); REQ(0x16, (uint16_t)'.'); swkbd_show(&str, arg, stub); CHECK(g_kind == (1 | '.' << 8), "number pad: %#x", g_kind);
+    mkarg(1, 16, hero, 0); REQ(0, 2); REQ(0x3b4, 1); swkbd_show(&str, arg, stub); CHECK(g_kind == 2, "password: %#x", g_kind);
+    mkarg(1, 16, hero, 0); REQ(0x3b8, 1); arg[0x3bc] = 1; swkbd_show(&str, arg, stub); CHECK(g_kind == 0, "a short text is one line: %#x", g_kind);
+    mkarg(1, 200, hero, 0); REQ(0x3b8, 1); arg[0x3bc] = 1; swkbd_show(&str, arg, stub); CHECK(g_kind == 4 && !g_swkbd_kind, "a long text has lines: %#x", g_kind);
+
+    printf("11 the game's text check\n");
+    for (int form = 0; form < 2; form++) {   // the callback, and SDK 18's with a user pointer
+        g_sdk = form ? 20 : 12;
+#define CHECKED(first, then) do { mkarg(1, 16, hero, 4); arg[0x3d0] = 1; if (form) { REQ(0x4c8, (void *)check_user); REQ(0x4d0, (void *)work); } else REQ(0x3d8, (void *)check); g_reply = first; g_second = then; g_checked = 0; r = swkbd_show(&str, arg, stub); } while (0)
+        CHECKED("good", NULL); CHECK(!r && g_called == 1 && g_checked == 1 && !strcmp((char *)sbuf, "good") && str.n == sizeof sbuf, "accepted text: %#x, %d boxes", r, g_called);
+        CHECKED("bad", "good"); CHECK(!r && g_called == 2 && !strcmp(g_sub, "taken") && !strcmp(g_init, "bad") && !strcmp((char *)sbuf, "good"), "refused: %d boxes, '%s', from '%s'", g_called, g_sub, g_init);
+        CHECKED("odd", NULL); CHECK(!r && g_called == 2 && !strcmp(g_sub, "sure?") && !strcmp((char *)sbuf, "odd"), "asked, then confirmed: %d boxes, '%s'", g_called, g_sub);
+        CHECKED("shh", "good"); CHECK(!r && g_called == 2 && !g_sub[0], "refused silently: %d boxes, '%s'", g_called, g_sub);
+        setenv("DM_KBD", "bad", 1); CHECKED("", NULL); CHECK(r == 0x29F, "DM_KBD's refused text: %#x", r); unsetenv("DM_KBD");
+    }
+    printf("12 modeless keyboard: ready on the first Calc, and an Appear is cancelled\n");
+    unsigned (*minit)(void **, void *, size_t) = hook("_ZN2nn5swkbd16ModelessKeyboard10InitializeEPvm"), (*mappear)(void **, void *) = hook("_ZN2nn5swkbd16ModelessKeyboard6AppearERKNS0_19ModelessKeyboardArgE"); int (*mcalc)(void **) = hook("_ZN2nn5swkbd16ModelessKeyboard4CalcEv");
+    static uint64_t mwork[0x280 / 8]; void *mk = NULL; CHECK(!mcalc(&mk) && !mappear(&mk, arg), "used before Initialize");
+    CHECK(minit(&mk, mwork, sizeof mwork) == 1 && mk == mwork, "Initialize");
+    mwork[0x20 / 8] = (uint64_t)on_minit; mwork[0x48 / 8] = (uint64_t)work; mwork[0x38 / 8] = (uint64_t)on_mcancel; mwork[0x60 / 8] = (uint64_t)work;   // as the SDK's setters store them
+    CHECK(!mappear(&mk, arg) && mcalc(&mk) == 4 && g_minit == 1 && !g_mcancel, "the first Calc");
+    CHECK(mappear(&mk, arg) == 1 && mcalc(&mk) == 4 && g_mcancel == 1 && mcalc(&mk) == 4 && g_mcancel == 1 && g_minit == 1, "Appear, then a cancel once");
     printf("%s: %d/%d\n", fails ? "FAILED" : "all passed", checks - fails, checks);
     return fails != 0;
 }

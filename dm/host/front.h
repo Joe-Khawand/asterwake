@@ -30,6 +30,8 @@ void front_progress(const char *title, long done, long total);
 // Confirm returns 1 and writes the result into out (including the terminating 0); cancel returns 0;
 // with no window (front_metal_layer() == NULL) nothing is shown and -1 is returned.
 int front_text_input(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, char *out, int out_cap);
+enum { SWKBD_DIGITS = 1, SWKBD_PASSWORD = 2, SWKBD_LINES = 4 };   // g_swkbd_kind (hle_swkbd.c), what the input box takes: digits (and the ASCII keys in bits 8-15 and 16-23), hidden text, line breaks
+extern int g_swkbd_kind;
 // User selector (nn::account::ShowUserSelector, hle_account.c): the front end shows the n users' names (UTF-8), offered[i] = whether user i may be picked (the game leaves
 // some out), def = the preselected user; the calling thread blocks until one is picked. The picked index, -1 for a cancel, -2 when the front end has no picker (the host
 // then takes the preselected user). Android: the launcher's picker (front_android.c); elsewhere a weak default returns -2

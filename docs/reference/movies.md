@@ -197,6 +197,29 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 - **Fix:** an AAC decoder now reports one frame: 1024 samples per channel, 2048 with SBR (object type 5 or 29 in the AudioSpecificConfig), which is what each output holds; Vorbis keeps the bound, its packets vary in length.
 - **Found on:** [Mario vs. Donkey Kong](../../dm/games/0100B99019412000/README.md) (1.0.1, the same movie as in [AAC decoders offer at most 32 outputs](#aac-decoders-offer-at-most-32-outputs)).
 
+### Movie sound twice as fast, or silent: HE-AAC and the ES descriptor
+
+- **Symptom:** a movie's sound plays at double speed or an octave high, or the movie has no sound.
+- **Cause:** HE-AAC's AudioSpecificConfig names the core's rate, half of what the decoder puts out, and it can signal SBR either in its object type (5, 29) or in an extension at its end (0x2b7). Some players hand the configuration over as an ES descriptor (`esds`) in place of `csd-0`.
+- **Fix:** `hle_movie_aac.h` reads both forms, with or without the MP4 box header, and `md_aac_config` in `hle_movie.c` sets the decoded rate, channels and SBR once for the Mac's and Android's decoders.
+- **Check:** `t_movie_vpx`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### A movie stops on its last pictures
+
+- **Symptom:** a movie plays to nearly its end, then the last picture stays and the player waits for good.
+- **Cause:** a player that takes one picture for each output announcement got one announcement for several queued pictures, so the rest were never asked for.
+- **Fix:** `h_movie_AcqOut` announces an output again while more pictures are queued.
+- **Check:** `t_movie_vpx`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### A black movie on SDK 3: an output buffer declared as luma only
+
+- **Symptom:** a movie's sound plays and its picture stays black on an early Switch 1 game.
+- **Cause:** SDK 3's `GetOutputBuffer` never reads the buffer's capacity: it writes the luma rows and the chroma rows after them. A player can allocate the whole frame (`GetOutputBufferSize`) and give the buffer only width x height, which the host refused as too small.
+- **Fix:** for SDK 3's buffers `h_movie_GetOut` takes a capacity of at least the luma plane, writes the whole frame as the SDK does and keeps the reported range within the capacity. A smaller one is still refused.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
 ## Native-texture output
 
 ### Decoding into the client's NVN texture
