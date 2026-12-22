@@ -184,6 +184,21 @@ def kept_keys(lib):
     except (OSError, ValueError, ImportError): return set()
 
 
+# ponytail: a run whose library would lose more than this many shaders publishes at its end only. Keeping the old entries in the growing library would need
+# vk_android_build.py's writer, which is part of the shader version
+LIVE_LOSS = 16
+
+def unproven(lib, res, layer_in):
+    """The published library's shaders without a result of this run's digest: the build translates them again, and a growing library (--live) lacks them until then"""
+    pat = f'"inputs":"{layer_in}"'.encode(); proven = set()
+    for f in Path(res).glob('*.r'):
+        try:
+            with open(f, 'rb') as h: d = h.read(256)
+        except OSError: continue
+        if d[:8] == b'DMVKRES1' and pat in d: proven.add(f.name[:-2])
+    return kept_keys(lib) - proven
+
+
 def split_requests(reqs, pairs, kept, built, linked=()):
     """(the keys of an ordinary run, the keys to verify) when a kept library plays: a request whose key the kept library has is only to verify, unless it is built already (the
     layer's entry wins over the library's in the host, so it stays in the layer) or it is paired with a request the kept library lacks (that program takes its stages from the layer
@@ -540,7 +555,9 @@ def main(argv=None):
     lap('carry'); save_state(vdir, game_in, layer_in, partners, layouts); lap('state')
     print('shader_layer setup: ' + ', '.join(f'{n} {t - (laps[i - 1][1] if i else T0):.2f} s' for i, (n, t) in enumerate(laps)) + '; the build\'s own start follows', flush=True)
     env = {'DM_GAME': game.id, 'DM_GAMES_DIR': str(profs), 'DM_GAMES_FIRST': '1', 'DMSH_VK_KEEP': '1', 'DMSH_VK_DELTA_FROM': '', 'DMSH_VK_REQUIRE_ALL': '', 'DMSH_VK_RESULTS': ''}   # (a failed shader is left out of the layer, not a stop for the others)
-    env['DMSH_VK_LIVE'] = '1' if a.live else '0'
+    lost = len(unproven(vdir / 'dmsh_vk.lib', vdir / 'results', layer_in)) if a.live else 0
+    if lost > LIVE_LOSS: print(f'shader_layer: {lost} shaders of the published library are translated again: it stays until the run ends', flush=True)
+    env['DMSH_VK_LIVE'] = '1' if a.live and lost <= LIVE_LOSS else '0'
     expected, sources = prior_layer(lib, version, game.id, game_in, run, partners)
     for k in refresh: expected.pop(k, None)
     if expected: env['DMSH_VK_DELTA_FROM'] = sources

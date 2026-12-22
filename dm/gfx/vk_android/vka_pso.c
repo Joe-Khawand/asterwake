@@ -2476,6 +2476,15 @@ void vka_pso_prepare_hold(void) {
 // The library's compute pass in the hold (hold_compute, before pw_main): its entries and how many are checked, for the status; g_hold_planned: the hold's whole count
 // is known (hold_plan)
 static _Atomic unsigned g_hc_total, g_hc_checked; static _Atomic int g_hold_planned;
+// The library list's share of one boot hold (DM_VK_HOLD_COMPUTE_S; 0 no limit): it holds every compute entry of the game, most of which play never asks for (Pragmata: 6,800
+// after 575 recorded pipelines, 29 to 412 minutes by the screen's own estimate). The record keeps the place, so the next start goes on there, and a dispatch whose pipeline
+// is missing waits for it or is made beside the game (DM_VK_CS_WAIT_MS, DM_VK_CS_ASYNC)
+static _Atomic uint64_t g_hc_t0;   // the list's first claim
+static int hc_seconds_left(void) {   // -1 no limit
+    int lim = VKA_ENV("DM_VK_HOLD_COMPUTE_S", 20); if (lim <= 0) return -1;
+    uint64_t t0 = atomic_load(&g_hc_t0); double left = lim - (t0 ? (now_ns() - t0) / 1e9 : 0);
+    return left > 0 ? (int)(left + 0.999) : 0;
+}
 // For the launcher (Native.prepareStatus, PrepareScreen): "<checked> <total> <seconds left or -1> <step> <builds being finished after a Skip, 0 none>" while the hold runs,
 // its whole count is known and it has run DM_VK_PREPARE_SHOW_MS, else "". One count over the hold's steps, the total fixed from its start: the recorded keys, the library's
 // compute entries still to make, the planned predictions. Step: the first not yet taken in that order (0 recorded, 1 compute, 2 predicted, 3 the predictions with a
@@ -2492,8 +2501,8 @@ __attribute__((visibility("default"))) void nxhost_pso_prepare_status(char *buf,
     unsigned hc = atomic_load(&g_hc_total), pt = atomic_load(&g_pred_total), h0 = atomic_load(&g_pred_heavy0);
     int step = atomic_load(&g_pw_checked) < g_pw_target ? 0 : atomic_load(&g_hc_checked) < hc ? 1 : pt ? (h0 < pt && atomic_load(&g_pred_checked) >= h0 ? 3 : 2) : hc ? 1 : 0;
     pthread_mutex_lock(&g_eta_mu); int eta = vkpg_eta_left(&g_prep_eta, step, s, done, tot); pthread_mutex_unlock(&g_eta_mu);
-    if (step >= 2) {
-        int left = pred_seconds_left(now_ns());
+    if (step >= 1) {
+        int left = step == 1 ? hc_seconds_left() : pred_seconds_left(now_ns());
         if (left >= 0 && eta > left) eta = left;
     }
     int lim = VKA_ENV("DM_VK_PREPARE_MAX_S", 0);
@@ -2658,7 +2667,8 @@ static void hc_publish(int final) {
 static unsigned hc_claim(void) {
     pthread_mutex_lock(&g_hc_mu);
     unsigned i = g_hc_n;
-    while (g_hc_next < g_hc_n && !g_hc_lost && pred_live() && !atomic_load(&g_prep_low)) {
+    if (!g_hc_next) atomic_store(&g_hc_t0, now_ns());
+    while (g_hc_next < g_hc_n && hc_seconds_left() && !g_hc_lost && pred_live() && !atomic_load(&g_prep_low)) {
         if (DM_VK_HC_CHUNK_SEC > 0 && g_hc_private && g_hc_parts + 1 < HC_MAP_MAX) {
             uint64_t t = now_ns();
             if (g_hc_next == g_hc_base) g_hc_epoch = t;
@@ -2702,7 +2712,10 @@ static void hold_compute(void) {
     if (last) g_hc_end = 1;
     pthread_mutex_unlock(&g_prep_mu);
     if (!last) { pred_leave(); return; }
+    if (g_hc_next < g_hc_n && !hc_seconds_left())
+        VLOGQ(pso, "library compute pipelines in the boot hold: %u of %u checked in its %d s (DM_VK_HOLD_COMPUTE_S); the next start goes on from there", g_hc_next, g_hc_n, VKA_ENV("DM_VK_HOLD_COMPUTE_S", 20));
     hc_publish(1);
+    atomic_store(&g_hc_total, atomic_load(&g_hc_checked));   // (the screen counts what is left to do now)
     free(g_hc_result); free(g_hc_keys);
     pred_leave();
 }

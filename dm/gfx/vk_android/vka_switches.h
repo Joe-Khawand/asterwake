@@ -212,6 +212,7 @@
     X(DM_VK_HANG_EXIT,           1, live, sync, "", 0, "0: after a GPU hang the game runs on without the GPU instead of the host exiting") \
     X(DM_VK_HANG_S,              6.0, live, sync, "", 0, "=<s>: the seconds a fence may stay unreached before a GPU hang is declared") \
     X(DM_VK_HOLD_COMPUTE_DEVICE, 1, restart, pso, "", 0, "0: build the boot hold's library compute pipelines on the game device. By default Turnip with mapped cache entries uses a temporary device.") \
+    X(DM_VK_HOLD_COMPUTE_S,      20, live, pso, "", 0, "=<s>: the longest one boot hold works on the library's compute pipelines no recorded key names; the next start goes on from...") \
     X(DM_VK_HOOKDIR,             VKS_AT_USE, restart, dev, "", 0, "=<folder>: where libadrenotools' hook libraries are for DM_VK_DRIVER; default the folder libnxhost.so was...") \
     X(DM_VK_HOSTMEM,             0, restart, mem, "", 0, "=1: the instance and the device are made with an allocator of the replay's (vka_hostmem.c), and the memory...") \
     X(DM_VK_I64_PTR,             VKS_AT_USE, restart, shader, "", 0, "Lower pointer-only Int64 use to two 32-bit words. Enabled by default without shaderInt64.") \

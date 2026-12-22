@@ -536,6 +536,31 @@ class Layer(unittest.TestCase):
         self.assertEqual(head(stray)['inputs'], '999999999999')
         self.assertEqual(set(L.read_built(root, v)), {a, b, c})
 
+    def test_growing_library_never_replaces_a_fuller_one(self):
+        """--live publishes the shaders done so far. When the results behind the published library are lost or have another digest, the growing one would take its shaders from a
+        running game (Pragmata: 4 of 650 published over the whole library after one new request, the title from 41 to 106 ms), so that run publishes at its end only"""
+        root = self.d / 'layer'; root.mkdir()
+        self.req = root / 'req'; self.req.mkdir()
+        many = [f'{i:016x}' for i in range(L.LIVE_LOSS + 1)]
+        vdir = root / 'lib' / f'v-{L.chain_version()}'; (vdir / 'results').mkdir(parents=True)
+        self.put(5, 1); live = []
+        def result(k, digest):
+            j = json.dumps({'vk': 't', 'inputs': digest, 'key': k}, separators=(',', ':')).encode()
+            (vdir / 'results' / f'{k}.r').write_bytes(b'DMVKRES1' + struct.pack('<I', len(j)) + j)
+        def run(pkg, lib, env, order, expected=None):
+            live.append(env['DMSH_VK_LIVE']); return 1
+        def go(published, digest=None):
+            for k in published:
+                if digest: result(k, digest)
+            with patch.object(L, 'run_build', run), patch.object(L, 'kept_keys', lambda lib: set(published)):
+                L.main(['--game', GAME, '--root', str(root), '--build', '--live', '--work', str(self.d / 'w')])
+            return live[-1]
+        self.assertEqual(go([]), '1')             # no library yet: every shader is a gain
+        self.assertEqual(go(many), '0')           # a library whose results are gone
+        self.assertEqual(go(many, 'f' * 12), '0') # results of another digest: translated again as well
+        self.assertEqual(go(many, json.loads((vdir / L.STATE).read_text())['layer']), '1')
+        self.assertEqual(go(many[:L.LIVE_LOSS] + []), '1')
+
     def test_verify_batch_and_xlate_batch(self):
         """A verify run takes at most --verify-batch new shaders; --xlate-batch is that run's DMSH_VK_BATCH only (the launcher's background verify: a stop lands between calls)"""
         root = self.d / 'layer'; root.mkdir()
