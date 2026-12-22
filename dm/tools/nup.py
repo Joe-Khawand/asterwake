@@ -20,7 +20,7 @@ picked with the system file picker, which the app may not open by any path; the 
 
 Usage: nup.py <file>.nup [packages | ls [<name>] | cat <name> | verify [<name>]]   (exit 1 on a bad file; <name> is a selector with a path)
 """
-import errno, functools, hashlib, io, os, re, stat as _stat, struct, sys, tempfile
+import contextlib, errno, functools, hashlib, io, os, re, stat as _stat, struct, sys, tempfile, threading, time
 
 MAGIC, TOC_MAGIC = b'NUP\x01', b'TOC\x01'
 SB = struct.Struct('<4sHHQQ32sQQII16s32s')     # superblock, 0x80 bytes (SPEC §2)
@@ -77,15 +77,53 @@ def fd_of(path):
     return int(fd) if same else None
 
 
+HOLD = 1.0      # seconds a held .nup goes without a look at whether its path still names the same file
+_held = None    # {path: [when it was looked at, its stat, a descriptor of it]} inside held(), else None
+_held_lock = threading.Lock()   # a replaced file's descriptor is closed: not while another thread duplicates it
+
+
+@contextlib.contextmanager
+def held():
+    """Keep each .nup open for a step that opens its files by the ten thousand. Every open of a file inside one looked up the .nup's own path several times over (with
+    DM_NUP_FD, dozens of lstat calls through the phone's shared storage). A replaced .nup is noticed within HOLD seconds; until then the old one is read whole"""
+    global _held
+    if _held is not None: yield; return
+    _held = {}
+    try: yield
+    finally:
+        kept, _held = _held, None
+        for _, _, fd in kept.values(): os.close(fd)
+
+
+def look_again():
+    for k in (_held or {}).values(): k[0] = float('-inf')
+
+
+def _hold(path):
+    path = os.fsdecode(path); k = _held.get(path); now = time.monotonic()
+    if k and now - k[0] < HOLD: return k
+    given = fd_of(path); st = os.fstat(given) if given is not None else os.stat(path)
+    if k and (k[1].st_dev, k[1].st_ino, k[1].st_size, k[1].st_mtime_ns, k[1].st_ctime_ns) == (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns):
+        k[0] = now; return k
+    fd = os.dup(given) if given is not None else os.open(path, O_RDONLY)
+    if k: os.close(k[2])
+    _held[path] = k = [now, os.fstat(fd), fd]
+    return k
+
+
 def open_fd(path):
     """A read descriptor of a .nup: a duplicate of DM_NUP_FD's for its path, else the file opened (O_RDONLY | O_BINARY). The caller closes it. Read it with pread
     only: a duplicate shares its file position with the descriptor it came from"""
+    if _held is not None:
+        with _held_lock: return os.dup(_hold(path)[2])
     fd = fd_of(path)
     return os.dup(fd) if fd is not None else os.open(path, O_RDONLY)
 
 
 def stat(path):
     """os.stat of a .nup, or fstat of DM_NUP_FD's descriptor for its path"""
+    if _held is not None:
+        with _held_lock: return _hold(path)[1]
     fd = fd_of(path)
     return os.fstat(fd) if fd is not None else os.stat(path)
 

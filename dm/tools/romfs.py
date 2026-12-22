@@ -13,6 +13,7 @@ import fnmatch
 import functools
 import hashlib
 import io
+import json
 import mmap as _mmap
 import os as _os
 from pathlib import Path as _Path
@@ -195,6 +196,7 @@ def refresh_mounts():
     # Reopen its directory and per-member digests for each Prepare.
     _image.cache_clear()
     _nup._open.cache_clear()
+    _nup.look_again()
     if 'split_romfs' in sys.modules:
         sys.modules['split_romfs'].mount.cache_clear()
 
@@ -214,6 +216,45 @@ def file_identity(path):
         identity += (image.ino(node), image.entry(node)[1])
     if st.st_ino and st.st_ctime_ns % 1_000_000_000 and _os.name != 'nt': return identity
     with open(path, 'rb') as f: return (*identity, hashlib.file_digest(f, 'sha256').hexdigest())
+
+
+def content_identity(path):
+    """What stays the same while a file's bytes do: in a .nup the SHA-256 its record has, so another version of the game that keeps the file keeps this; else file_identity"""
+    resolved = _resolve(path)
+    if resolved and isinstance(resolved[0], _NupView) and not resolved[0].nup.synthetic:
+        size, _, _, sha, _ = resolved[0].nup.record(resolved[0].find(resolved[1]))
+        return size, sha
+    return file_identity(path)
+
+
+# The first bytes of a package's files, kept between the steps of a Prepare (DM_PREPARE_HEADS=<file>): the survey reads them of every file, and the split asked for
+# them again. Only for a .nup, whose table of contents says in one look that no file changed.
+def _package(root):
+    resolved = _resolve(root)
+    if not resolved or not isinstance(resolved[0], _NupView): return None
+    n = resolved[0].nup; st = n.stat
+    return [_os.fspath(root), hashlib.sha256(n.toc).hexdigest(), st.st_size, st.st_mtime_ns]
+
+
+def saved_heads(root=None):
+    """(root, {path in it: [size, first 32 bytes in hex]}) of the package last saved, when it is still the same (and root's); None otherwise"""
+    file = _os.environ.get('DM_PREPARE_HEADS')
+    if not file: return None
+    try:
+        with builtins.open(file, encoding='ascii') as f: package, heads = json.load(f)
+        if root is not None and package[0] != _os.fspath(root) or package != _package(package[0]): return None
+        return package[0], heads
+    except (OSError, ValueError, LookupError, TypeError): return None   # none yet, a cut file, a package gone: they are read again
+
+
+def save_heads(root, heads):
+    file = _os.environ.get('DM_PREPARE_HEADS')
+    if not file or not (package := _package(root)): return
+    try:
+        _os.makedirs(_os.path.dirname(file), exist_ok=True)
+        with builtins.open(file + '.tmp', 'w', encoding='ascii') as f: json.dump([package, heads], f, separators=(',', ':'))
+        _os.replace(file + '.tmp', file)
+    except OSError as e: print(f'prepare: the first bytes of the files are not kept: {e}', flush=True)
 
 
 def _entry_stat(image, k):

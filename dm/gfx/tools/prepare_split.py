@@ -1,4 +1,5 @@
 """Full Prepare split. The game's loose files are scanned by several worker interpreters; archives are read in order here, with small independent frames decoded ahead."""
+import ast
 import collections
 import contextlib
 import functools
@@ -14,6 +15,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import shader_split as split
+import nup
 
 INPUT_LIMIT = 8 << 20
 OUTPUT_LIMIT = 16 << 20
@@ -52,7 +54,7 @@ def scan_in_worker(jobs):
     """→ pickled (results with None for a file only the main interpreter may scan, frames decoded, cached results used, what the scan printed)"""
     scan = split.PREPARE_SCAN
     hits, decoded, results, said = scan.hits, scan.decoded, [], io.StringIO()
-    with contextlib.redirect_stdout(said):
+    with contextlib.redirect_stdout(said), nup.held():
         for job in jobs:
             try: results += scan.batch([job])
             except split.ForParent: results.append(None)
@@ -103,11 +105,30 @@ def prepared_dictionary(data):
     return split.zstd_mod().ZstdDict(data)
 
 
+def search_tools():
+    """A digest of the search itself: shader_split.py, this file and every module of the tools' folders they import, directly or not. A changed reader finds other shaders"""
+    folders = (HERE, HERE / '../../tools', HERE / '../../games')
+    done, todo, h = {}, [Path(__file__).stem, 'shader_split'], hashlib.sha256(sys.version.encode())
+    while todo:
+        name = todo.pop()
+        path = next((p for d in folders if (p := d / f'{name}.py').is_file()), None)
+        if name in done or path is None: continue
+        done[name] = path.read_bytes()
+        for n in ast.walk(ast.parse(done[name])):
+            if isinstance(n, ast.Import): todo += [a.name.partition('.')[0] for a in n.names]
+            elif isinstance(n, ast.ImportFrom) and n.module: todo.append(n.module.partition('.')[0])
+            elif isinstance(n, ast.Call) and getattr(n.func, 'id', '') == '__import__' and isinstance(n.args[0], ast.Constant): todo.append(n.args[0].value)
+    if not {Path(__file__).stem, 'shader_split'} <= done.keys(): return os.urandom(32)   # no source to go by: nothing is taken as known
+    for name in sorted(done): h.update(name.encode() + b'\0' + hashlib.sha256(done[name]).digest())
+    return h.digest()
+
+
 class PrepareScan:
     def __init__(self, threads, width, cache, share=1):
         self.threads, self.width = threads, width
         self.cache = cache
         self.hits = self.decoded = 0
+        self.known, self.empty = {}, set()
         if cache:
             cache.mkdir(parents=True, exist_ok=True)
             self.used = sum(p.stat().st_size for p in cache.iterdir() if p.is_file())
@@ -198,6 +219,40 @@ class PrepareScan:
         return FileWorkers(self, self.width, dict(env=dict(os.environ), argv=sys.argv, path=sys.path, keep=split.KEEP, generic=split.GENERIC, common=common,
                                                   zdicts=zdicts, cache=self.cache, share=self.width))
 
+    # The loose files an earlier search of this game read to the end without a shader, a type tree or a fault in them: KEY bytes for each, a digest of the file's path
+    # in the game and its content, after a digest of the search and what else it goes by. A changed file has another key and is searched; so is every file after a change
+    # of the search. The app starts a new version's cache folder with the last one's (ShaderResults.seed), so an update searches only the files it changed.
+    EMPTY, KEY = 'files-without-shaders', 12
+
+    def file_key(self, path, rel):
+        return hashlib.blake2b(repr((rel, split.content_identity(path))).encode('utf-8', 'surrogatepass'), digest_size=self.KEY).digest()
+
+    def may_hold(self, files, common, zdicts):
+        """The files left to search: files itself when nothing is known of them"""
+        self.known = {}
+        if not self.cache: return files
+        self.searched = hashlib.sha256(search_tools() + repr((split.KEY_SKIP, sorted(split.KEEP) if split.KEEP is not None else None, split.GENERIC,
+            os.environ.get('DM_SPLIT_NVN'), split._PROBE_DECODER, common, sorted((k, hashlib.sha256(v).digest()) for k, v in zdicts.items()))).encode()).digest()
+        try: data = (self.cache / self.EMPTY).read_bytes()
+        except OSError: data = b''
+        keys = data[32:] if data[:32] == self.searched else b''
+        kept = {keys[i:i + self.KEY] for i in range(0, len(keys), self.KEY)}
+        # A Next Level Games index reads the files beside it: no file of such a set stands for itself.
+        sets = {rel[:-5] for _, rel in files if rel.endswith('.dict')}
+        self.known = {rel: self.file_key(path, rel) for path, rel in files if os.path.splitext(rel)[0] not in sets}
+        self.empty = {k for k in self.known.values() if k in kept}
+        return [f for f in files if self.known.get(f[1]) not in self.empty] if self.empty else files
+
+    def remember(self, files, results):
+        """After the whole search: the results of files, in their order"""
+        if not self.cache or not self.known: return
+        self.empty |= {self.known[rel] for (_, rel), r in zip(files, results, strict=True) if rel in self.known and r == (rel, {}, set(), {})}
+        try:
+            tmp = self.cache / (self.EMPTY + '.tmp')
+            tmp.write_bytes(self.searched + b''.join(sorted(self.empty)))
+            os.replace(tmp, self.cache / self.EMPTY)
+        except OSError as e: print(f'split cache: {e}', flush=True)
+
     def batch(self, jobs):
         results = []
         # A batch may contain many more files than workers. Bound outstanding input and output buffers.
@@ -218,7 +273,7 @@ def main():
     sys.argv = [tool, *sys.argv[4:]]
     width = max(1, min(4, int(workers)))
     os.environ['J'] = '1'
-    with concurrent.futures.ThreadPoolExecutor(width) as pool:
+    with concurrent.futures.ThreadPoolExecutor(width) as pool, nup.held():
         scan = PrepareScan(pool if width > 1 else None, width, Path(cache) if cache else None)
         split.PREPARE_SCAN = scan
         try:

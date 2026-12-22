@@ -1237,8 +1237,11 @@ public final class PackService extends Service {
                 roots.append(File.pathSeparator).append(new File(other, "shaders").getPath());
             PackEngine.setenv("DMSH_VK_DELTA_FROM", roots.toString());
         }
+        PackEngine.setenv("DM_PREPARE_HEADS", "");
         if (!j.codeOnly() && !engine.simulated()) {
             File cache = new File(new File(getCacheDir(), "prepare"), splitScan.getName());
+            // the survey keeps the first bytes of a package's files here, and the split need not open them all again for them (dm/tools/romfs.py)
+            if (prepareReuse.equals("1")) PackEngine.setenv("DM_PREPARE_HEADS", new File(cache, "heads").getPath());
             if (prepareReuse.equals("1") && (s.equals("split") || s.equals("shaders"))) {
                 try {   // a new version of a generated game: only the shaders that changed are done again
                     String seeded = ShaderResults.seed(cache, j.titleId(), s);

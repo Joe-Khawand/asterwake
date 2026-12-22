@@ -13,7 +13,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'tools')); import nso_syms   # dynamic symbols, the host's hooks
-from romfs import Path, os, open, is_image, source
+import nup
+from romfs import Path, os, open, is_image, save_heads, saved_heads, source
 from romfs_image import ARTIFACTS   # a dump tool's files in a RomFS folder, not game files
 
 MAGICS = [(b'UnityFS\0', 'UnityFS'), (b'UnityWeb', 'UnityWeb'), (b'UnityRaw', 'UnityRaw'), (b'BNSH', 'BNSH'), (b'BAHS', 'BAHS'), (b'SARC', 'SARC'), (b'Yaz0', 'Yaz0'),
@@ -60,12 +61,19 @@ def romfs_files(romfs):   # (path, size, first 32 bytes) of every RomFS file: fr
             if line.startswith('#'): continue
             path, size, head = line.split('\t'); yield path, int(size), bytes.fromhex(head)
         return
-    for d, _, names in os.walk(romfs):
-        for n in names:
-            if os.fsencode(n) in ARTIFACTS: continue
-            p = Path(d) / n
-            with open(p, 'rb', buffering=0) as f: head = f.read(32)
-            yield '/' + str(p.relative_to(romfs)), p.stat().st_size, head
+    if known := saved_heads(romfs):
+        for path, (size, head) in known[1].items(): yield '/' + path, size, bytes.fromhex(head)
+        return
+    heads = {}
+    with nup.held():
+        for d, _, names in os.walk(romfs):
+            for n in names:
+                if os.fsencode(n) in ARTIFACTS: continue
+                p = Path(d) / n
+                with open(p, 'rb', buffering=0) as f: head, size = f.read(32), f.seek(0, 2)
+                path = str(p.relative_to(romfs)); heads[path] = size, head.hex()
+                yield '/' + path, size, head
+        save_heads(romfs, heads)
 
 
 def npdm(path):   # (system resource size, program ID) from main.npdm; a non-zero system resource means virtual address memory (Engage 16 MB); (0, None) without the file

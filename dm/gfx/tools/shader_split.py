@@ -82,7 +82,7 @@
 import base64, collections, concurrent.futures as cf, contextlib, errno, functools, glob, hashlib, heapq, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 from typing import NoReturn
-from romfs import os, open, is_image, file_identity, refresh_mounts
+from romfs import os, open, is_image, file_identity, refresh_mounts, content_identity, saved_heads
 import nup
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../games')); import game as _game
 from profile_guess import glsl_sources
@@ -5510,7 +5510,11 @@ def split(require_complete):
         stage(f'looking for archives among {len(files):,} files')
         if archive_sizes is not None: archive_sizes.clear()
         big, todo = scan_jobs(files, mains=main_v, nros=nros, archive_sizes=archive_sizes)
-        stage(f'reading every file of the game ({len(files):,})')
+        if PREPARE_SCAN and (more := PREPARE_SCAN.may_hold(todo, common, zdicts)) is not todo:
+            print(f'split: {len(todo) - len(more):,} of {len(todo):,} files are known to hold no shader', flush=True)
+            todo = more
+            stage(f'reading the {len(big) + len(todo):,} files that hold shaders')
+        else: stage(f'reading every file of the game ({len(files):,})')
         cd = (os.path.join(rd, 'full') if targeted or sys.platform == 'android' else rd) if rd else None
         out = split_tables(list(results), big, todo, dumps, J, common, zdicts, ScanCache(cd, scan_digest(inputs, big + todo + mains)) if cd else None,
                            archive_sizes=archive_sizes)
@@ -5678,13 +5682,16 @@ def archive_candidates(files):
     import ttdat
     cra, zips, pdat, dat = [], [], [], set()
     shown = time.monotonic()
+    root, heads = saved_heads() or ('', {})   # what the survey read of the package (Prepare)
+    top = len(root) + 1
     for i, (p, r) in enumerate(files):
         # the full scan gives every RomFS file (186,583 in Ocarina of Time): a 'progress' line at most twice a second, so the phone's card counts them instead of
         # standing still (the scan's own lines start again from 0 after it)
         if len(files) >= 1000 and time.monotonic() - shown >= 0.5: print(f'progress: {i}/{len(files)}', flush=True); shown = time.monotonic()
         # Default read-ahead can inflate an entire small NUP member just to identify it.
-        with open(p, 'rb', buffering=8) as f:
-            head = f.read(8)
+        known = heads.get(p[top:]) if heads and p.startswith(root) else None
+        with contextlib.nullcontext() if known else open(p, 'rb', buffering=8) as f:
+            head = bytes.fromhex(known[1][:16]) if known else f.read(8)
             h = head[:4]
             if h == CRA: cra.append((p, r)); continue
             if h == PDAT: pdat.append((p, r)); continue
@@ -5693,7 +5700,7 @@ def archive_candidates(files):
             at = ttdat.index_at(head)
             if at and at[1]:
                 try:
-                    if sum(at) > f.seek(0, 2): continue
+                    if sum(at) > (known[0] if known else f.seek(0, 2)): continue
                 except (OSError, ValueError):
                     pass  # let the DAT reader handle a failed size check
                 dat.add(p)
@@ -5745,7 +5752,9 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
         results += pooled(ex, big, n, cache=cache, archive_sizes=archive_sizes)
         workers = PREPARE_SCAN.file_workers(files, common, zdicts) if PREPARE_SCAN and isinstance(ex, InProcess) else None
         with workers or contextlib.nullcontext(ex) as fx:
-            results += pooled(fx, files, n, len(big), chunk=16, cache=cache, after_archives=has_archives)
+            loose = pooled(fx, files, n, len(big), chunk=16, cache=cache, after_archives=has_archives)
+        if PREPARE_SCAN: PREPARE_SCAN.remember(files, loose)
+        results += loose
     stage('sorting the shaders found')
     trees, defer = {}, []
     for rel, uniq, pr, extra in results:
