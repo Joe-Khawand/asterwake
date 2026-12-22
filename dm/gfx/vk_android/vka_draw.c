@@ -1639,6 +1639,13 @@ static blend_st adv_blend(blend_st b) {
     b.eq_rgb = b.eq_a = NVN_BLEND_EQUATION_ADD;
     return b;
 }
+// A target's blending as fixed-function Vulkan state, for the replay's own draws of one colour (DrawTexture): SRC1 factors read a zero second source
+void vka_blend_att(const blend_st *s, VkPipelineColorBlendAttachmentState *a) {
+    blend_st b = adv_blend(*s);
+    a->blendEnable = VK_TRUE;
+    a->srcColorBlendFactor = bfac(zero_src1(b.src_rgb)); a->dstColorBlendFactor = bfac(zero_src1(b.dst_rgb)); a->colorBlendOp = bop(b.eq_rgb);
+    a->srcAlphaBlendFactor = bfac(zero_src1(b.src_a)); a->dstAlphaBlendFactor = bfac(zero_src1(b.dst_a)); a->alphaBlendOp = bop(b.eq_a);
+}
 // NVN primitive → Vulkan topology; *expand: 1 quads, 2 line loop (indices made on the CPU), 0 none; -1 = not drawable
 static VkPrimitiveTopology topology(int prim, int *expand) {
     *expand = 0;

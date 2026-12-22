@@ -598,6 +598,7 @@ int vka_png_rgb(const char *path, const uint8_t *rgb, int w, int h);   // vka_ct
 const char *vka_ctl_dir(void);                                         // vka_ctl.c: the folder of DM_CTL's file
 int vka_swap_rb(void);
 
+void vka_blend_att(const blend_st *s, VkPipelineColorBlendAttachmentState *a);
 VkImageView vka_rect_target(vka_img *im, VkFormat fmt, uint32_t lv, uint32_t layer);
 // Success holds the source across all targets. Release with vka_tex_drop.
 int vka_rect_source(uint64_t handle, VkCommandBuffer cb, vka_img **im, VkExtent2D *size, VkDescriptorImageInfo *ii);

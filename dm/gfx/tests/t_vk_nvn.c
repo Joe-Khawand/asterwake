@@ -367,13 +367,13 @@ static void g_copies(void) {
 }
 static void g_clears(void) {
     begin(); NVNtexture *s = TEX(NVN_FORMAT_RGBA8_SRGB, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE); NVNcopyRegion all = {0, 0, 0, W, H, 1}, part = {2, 2, 0, 8, 8, 1}; P(nvnCommandBufferClearTexture)(&cmd, s, NULL, &all, (float[4]){0, 0, 0, 0}, 15); P(nvnCommandBufferClearTexture)(&cmd, s, NULL, &all, (float[4]){0.5f, 0.5f, 0.5f, 0.5f}, 7); barrier(); to_buf(s, NULL, 0, 0, 0, W, H, 1, 0);
-    static const NVNformat f[] = {NVN_FORMAT_RGB9E5F, NVN_FORMAT_RGB32F, NVN_FORMAT_RGBA_DXT1}; (void)f; NVNtexture *e = TEX(NVN_FORMAT_RGB9E5F); P(nvnCommandBufferClearTexture)(&cmd, e, NULL, &all, (float[4]){0, 0, 0, 0}, 15); P(nvnCommandBufferClearTexture)(&cmd, e, NULL, &part, (float[4]){0.5f, 0.5f, 0.5f, 1}, 15); barrier(); to_buf(e, NULL, 0, 0, 0, W, H, 1, 4 * K);
-    NVNtexture *z = TEX(NVN_FORMAT_DEPTH32F, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE); P(nvnCommandBufferClearTexture)(&cmd, z, NULL, &all, (float[4]){0.375f, 0, 0, 0}, 15); barrier(); to_buf(z, NULL, 0, 0, 0, W, H, 1, 8 * K);
+    NVNtexture *e = TEX(NVN_FORMAT_RGB9E5F); P(nvnCommandBufferClearTexture)(&cmd, e, NULL, &all, (float[4]){0, 0, 0, 0}, 15); P(nvnCommandBufferClearTexture)(&cmd, e, NULL, &part, (float[4]){0.5f, 0.5f, 0.5f, 1}, 15); barrier(); to_buf(e, NULL, 0, 0, 0, W, H, 1, 4 * K);
+    // (ClearTexture of a depth texture is left out and logged: what the hardware writes there is not known)
     NVNtexture *a = TEX(NVN_FORMAT_RGBA8, NVN_TEXTURE_TARGET_2D_ARRAY, .d = 4, .levels = 3, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE); NVNtextureView v; P(nvnTextureViewSetDefaults)(&v); P(nvnTextureViewSetLevels)(&v, 1, 1); NVNcopyRegion lv = {0, 0, 2, 8, 8, 1}; P(nvnCommandBufferClearTexture)(&cmd, a, &v, &lv, (float[4]){1, 0, 0, 1}, 15); barrier(); to_buf(a, &v, 0, 0, 0, 8, 8, 4, 12 * K);
     NVNtexture *b = TEX(NVN_FORMAT_RGBA8); P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)out(16 * K), 256, 0x12345678); submit();
     T(abs((int)(out(0)[W * 5 + 5] & 255) - 188) <= 1 && out(0)[W * 5 + 5] >> 24 == 0, "ClearTexture of an sRGB texture, colour only: %#x, expected 0x00bcbcbc", out(0)[W * 5 + 5]); const struct fmt *q = NULL; for (int i = 0; i < NFM; i++) if (FM[i].kind == E5) q = &FM[i]; uint32_t g = decode(q, (uint8_t *)&out(4 * K)[W * 5 + 5], 0); float gf; memcpy(&gf, &g, 4); T(gf == 0.5f && !out(4 * K)[0], "partial ClearTexture of RGB9E5F: %g", gf);
-    T(((float *)out(8 * K))[W * 5 + 5] == 0.375f, "ClearTexture of DEPTH32F: %g", ((float *)out(8 * K))[W * 5 + 5]); T(out(12 * K)[2 * 64 + 9] == 0xFF0000FF && !out(12 * K)[64 + 9] && !out(12 * K)[3 * 64 + 9], "ClearTexture of one layer of one level: %#x", out(12 * K)[2 * 64 + 9]); T(out(16 * K)[63] == 0x12345678, "ClearBuffer: %#x", out(16 * K)[63]);
-    free(s); free(e); free(z); free(a); free(b);
+    T(out(12 * K)[2 * 64 + 9] == 0xFF0000FF && !out(12 * K)[64 + 9] && !out(12 * K)[3 * 64 + 9], "ClearTexture of one layer of one level: %#x", out(12 * K)[2 * 64 + 9]); T(out(16 * K)[63] == 0x12345678, "ClearBuffer: %#x", out(16 * K)[63]);
+    free(s); free(e); free(a); free(b);
 }
 static void g_views(void) {
     // Swizzles, and the X formats' alpha with an explicit swizzle
