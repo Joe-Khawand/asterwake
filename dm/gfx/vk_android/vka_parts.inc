@@ -17,7 +17,7 @@ typedef struct { uint64_t vs, fs, content, off, sum, check; uint32_t len, raw; }
 typedef struct { uint64_t vs, fs; } ptpair;
 static ptrec *g_pt; static _Atomic uint32_t g_pt_n; static uint32_t *g_pt_slot, g_pt_cap;   // the index and its hash slots (i + 1); not changed while a game runs
 static int g_pt_fd = -1, g_pt_ix = -1; static uint64_t g_pt_end; static pthread_mutex_t g_pt_mu = PTHREAD_MUTEX_INITIALIZER;
-static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_max;   // loads that gave both parts, that did not (another state), damaged blobs, their time
+static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns, g_pt_max;   // loads that gave both parts, that did not (another state), damaged blobs, their time (read: without the driver's)
 
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
 static uint32_t *pt_find(uint64_t vs, uint64_t fs) {   // the pair's slot, or the free one it would take
@@ -82,6 +82,7 @@ static int parts_load(pstate *P, gpl_parts *G, int frame) {
     uint8_t *z = malloc(r->len), *b = malloc(r->raw); uLongf raw = r->raw; int ok = 0;
     if (z && b && pread(g_pt_fd, z, r->len, (off_t)r->off) == (ssize_t)r->len && vka_pw_fnv(z, r->len, VKA_PW_FNV0) == r->sum && uncompress(b, &raw, z, r->len) == Z_OK && raw == r->raw) {
         VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = raw, .pInitialData = b};
+        atomic_fetch_add(&g_pt_read_ns, now_ns() - t0);
         if (vk.vkCreatePipelineCache(V.dev, &ci, NULL, &t_part_pc) == VK_SUCCESS) {
             VkPipeline part[2]; uint32_t np = 0;
             ok = gpl_shader_parts(P, G, part, &np, PART_CACHED);
@@ -99,8 +100,8 @@ static int parts_load(pstate *P, gpl_parts *G, int frame) {
 }
 static int parts_line(char *out, size_t n) {
     uint64_t l = atomic_load(&g_pt_loads), o = atomic_load(&g_pt_other), b = atomic_load(&g_pt_bad), all = l + o + b;
-    return all ? snprintf(out, n, ", shader parts store (DM_VK_PARTS): %llu loaded, %llu of another state, %llu damaged, %.2f ms each, longest %.2f", (unsigned long long)l, (unsigned long long)o,
-                          (unsigned long long)b, atomic_load(&g_pt_ns) / 1e6 / all, atomic_load(&g_pt_max) / 1e6) : 0;
+    return all ? snprintf(out, n, ", shader parts store (DM_VK_PARTS): %llu loaded, %llu of another state, %llu damaged, %.2f ms each (%.2f of it read and unpacked), longest %.2f", (unsigned long long)l, (unsigned long long)o,
+                          (unsigned long long)b, atomic_load(&g_pt_ns) / 1e6 / all, atomic_load(&g_pt_read_ns) / 1e6 / all, atomic_load(&g_pt_max) / 1e6) : 0;
 }
 
 // ---- The pass ----
@@ -110,7 +111,7 @@ static void pt_learn(void) {
     vkla_init(&g_pt_learned);
     for (size_t o = 0; g_pw_load && o + sizeof(pwrec) <= g_pw_load_len;) {
         pwrec r; memcpy(&r, g_pw_load + o, sizeof r); const uint8_t *kb = g_pw_load + o + sizeof r;
-        if (r.kind == VKA_PW_GFX && vka_pw_rec_ok(&r, kb)) { vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r.klen < sizeof k ? r.klen : sizeof k); vkla_learn(&g_pt_learned, r.key, &k, 0); }
+        if (r.kind == VKA_PW_GFX && vka_pw_rec_ok(&r, kb)) { vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r.klen < sizeof k ? r.klen : sizeof k); vka_vin_plain(&k); vkla_learn(&g_pt_learned, r.key, &k, 0); }
         o += vka_pw_size(&r);
     }
 }
@@ -171,15 +172,14 @@ static uint32_t pt_pairs(ptpair **out) {
     return n;
 }
 // How far the pass is, beside the compute pass's record and in its form (ComputeProgress.java adds the two): a full store counts as done, with the rest as skipped
-static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped) {
+static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped) {   // (n 0: nothing to make, which is done too)
     const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100], rec[120];
     if (!base || snprintf(path, sizeof path, "%s.parts", base) >= (int)sizeof path) return;
-    if (!n) unlink(path);
-    else vka_cache_replace(path, rec, (size_t)snprintf(rec, sizeof rec, "1 %016x %u %u %u\n", n, done, n, skipped));
+    vka_cache_replace(path, rec, (size_t)snprintf(rec, sizeof rec, "1 %016x %u %u %u\n", n, done, n, skipped));
 }
 // 0 = all there is to make is made (or the store is full), 1 = the memory or map limit: go on in a new process, -3 = not saved
 __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(void *), void *arg) {
-    if (!parts_on()) { pt_progress(0, 0, 0); return 0; }
+    if (!parts_on()) return 0;
     vka_fp_host("vk-import");
     if (!vka_init()) return -1;
     pc_open();
@@ -193,13 +193,13 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         p[todo] = all[i]; content[todo++] = h;
     }
     pt_learn();
-    VLOGQ(pso, "shader parts before play: %u of %u pairs to make, %d earlier recipes' states known", todo, n, g_pt_learned.pre.n);
+    VLOG("shader parts before play: %u of %u pairs to make, %d earlier recipes' states known", todo, n, g_pt_learned.pre.n);
     uint32_t had = n - todo, full = 0;   // (made earlier, or not to be made)
     pt_progress(had, n, 0);
     while (p && done < todo && !rc) {
         int slots = pt_slots(limit(arg)), alone, ng = 0, nkey = 0, nt = 0; uint64_t keys[2 * PT_GROUP * VKPG_CAP_MAX]; pthread_t th[VKPG_CAP_MAX];
         if (!slots) { rc = 1; break; }
-        if (!pt_room()) { VLOGQ(pso, "shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u pairs are left to be made in play", (unsigned long long)(g_pt_end >> 20), todo - done); full = todo - done; pt_progress(n, n, full); break; }
+        if (!pt_room()) { VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u pairs are left to be made in play", (unsigned long long)(g_pt_end >> 20), todo - done); full = todo - done; pt_progress(n, n, full); break; }
         if (slots != last) { VLOGQ(pso, "shader parts before play: up to %d workers at %u/%u", slots, done, todo); last = slots; }
         #define PT_ALONE(i) (vka_pso_prep_heavy(p[i].vs) || vka_pso_prep_heavy(p[i].fs))   /* a shader known to take long, or one of a group that ended the process */
         alone = PT_ALONE(done);
@@ -216,7 +216,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         if (now_ns() - noted > 30000000000ull) { noted = now_ns(); VLOGQ(pso, "shader parts before play: %u/%u, %.0f s, %llu MiB", done, todo, (noted - t0) / 1e9, (unsigned long long)((g_pt_end - start) >> 20)); }
     }
     double s = (now_ns() - t0) / 1e9;
-    VLOGQ(pso, "shader parts before play: %u of %u pairs made in %.1f s (%.1f ms each), %u with no part, %llu bytes on disk each, result %d", made, todo, s, made ? s * 1000 / made : 0.0, none,
+    VLOG("shader parts before play: %u of %u pairs made in %.1f s (%.1f ms each), %u with no part, %llu bytes on disk each, result %d", made, todo, s, made ? s * 1000 / made : 0.0, none,
           (unsigned long long)(made ? (g_pt_end - start) / made : 0), rc);
     free(all); free(content);
     return rc;

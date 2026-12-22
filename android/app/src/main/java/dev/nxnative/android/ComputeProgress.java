@@ -38,7 +38,15 @@ final class ComputeProgress {
         if (root == null) return null;
         File file = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
         ComputeProgress compute = read(file), parts = read(new File(file + ".parts"));   // the graphics pipelines' shader parts, made after the compute pass (vka_parts.inc)
-        return compute == null || parts == null ? compute : new ComputeProgress(compute.done + parts.done, compute.total + parts.total);
+        if (compute == null || !partsWanted(c, title)) return compute;
+        // No record yet: a game prepared before the parts were asked for. One step open, so its pass runs again and makes them
+        return parts == null ? new ComputeProgress(compute.done, compute.total + 1) : new ComputeProgress(compute.done + parts.done, compute.total + parts.total);
+    }
+
+    /** Whether both shader parts of every graphics program are made before this game's first play (DM_VK_PARTS) */
+    static boolean partsWanted(Context c, String title) {
+        String v = AdvancedSettings.effective(c, "DM_VK_PARTS", title);
+        return v != null && !v.equals("0");
     }
 
     String percent() {

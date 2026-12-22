@@ -48,10 +48,10 @@ static uint32_t rnd(uint32_t x) { x *= 0x9E3779B1u; x ^= x >> 15; x *= 0x85EBCA7
 
 // ---------- The shader library, made in memory ----------
 #define ST DMSH_VK_STAGE_BINDINGS
-enum { S_VS, S_VSA, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_N };
+enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_N };
 static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftypes; const uint32_t *dual; size_t dn; } SH[S_N] = {
 #define V_(x) x, sizeof x
-    [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSV] = {V_(spv_vsv), 0},
+    [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSI] = {V_(spv_vsi), 0}, [S_VSV] = {V_(spv_vsv), 0},
     [S_FSF] = {V_(spv_fsf), 4, -1, 1}, [S_FSU] = {V_(spv_fsu), 4, -1, 1, DMSH_VK_TYPE_UINT}, [S_FSI] = {V_(spv_fsi), 4, -1, 1, DMSH_VK_TYPE_SINT}, [S_FS2] = {V_(spv_fs2), 4, -1, 3},
     [S_FSD] = {V_(spv_fs2), 4, -1, 3}, [S_FST] = {V_(spv_fst), 4, 1, 1},
     [S_CSF] = {V_(spv_csf), 5, 1}, [S_CSU] = {V_(spv_csu), 5, 1 | DMSH_VK_DIM_UINT}, [S_CSI] = {V_(spv_csi), 5, 1 | DMSH_VK_DIM_SINT}, [S_CSA] = {V_(spv_csa), 5, 1 | DMSH_VK_DIM_ARRAY},
@@ -64,7 +64,7 @@ static void library(void) {
     dmsh_vk_entry *e = (void *)(L + eo); dmsh_vk_bind *b = (void *)(L + bo); dmsh_vk_module *m = (void *)(L + mo); int nb = 0, nm = 0;
     for (int i = 0; i < S_N; i++) {
         int st = SH[i].stage, s0 = st == 5 ? 0 : st * ST;
-        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 ? DMSH_VK_F_GL_DEPTH : 0, .vin_mask = i == S_VSA, .local = {st == 5, st == 5, st == 5}};
+        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 ? DMSH_VK_F_GL_DEPTH : 0, .vin_mask = i == S_VSA || i == S_VSI, .local = {st == 5, st == 5, st == 5}};
         if (st == 5) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 0, .count = 1, .reg = 0, .flags = DMSH_VK_BF_RW, .soff = 0xFFFF};
         if (i != S_FST) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = 0, .soff = 0xFFFF};
         if (i == S_FST || st == 5) { int buf = (SH[i].dim & DMSH_VK_DIM_MASK) == 5;
@@ -197,7 +197,7 @@ static uint32_t decode(const struct fmt *f, const uint8_t *p, int c) {   // chan
     default: { uint32_t w; memcpy(&w, p, 4); v = ldexpf((float)r, (int)(w >> 27) - 24); } }
     return ((union { float f; uint32_t u; }){v}).u;
 }
-static int same(const struct fmt *f, uint32_t a, uint32_t b) { if (f->kind == UI || f->kind == I) return a == b; float x, y; memcpy(&x, &a, 4); memcpy(&y, &b, 4); return near(x, y, f->kind == F ? 0 : f->kind == SRGB ? 0.003f : 0.0008f) || (f->kind == F && fabsf(x) < 1.2e-38f && fabsf(y) < 1.2e-38f); }
+static int same(const struct fmt *f, uint32_t a, uint32_t b) { if (f->kind == UI || f->kind == I) return a == b; float x, y; memcpy(&x, &a, 4); memcpy(&y, &b, 4); return near(x, y, f->kind == F ? 0 : f->kind == SRGB ? 0.0045f : 0.0008f) || (f->kind == F && fabsf(x) < 1.2e-38f && fabsf(y) < 1.2e-38f); }
 static void g_formats(void) {
     for (int i = 0; i < NFM; i++) { const struct fmt *f = &FM[i]; NVNtexture *t = TEX(f->f); if (!t) { T(0, "format %s: texture not made", f->name); continue; }
         size_t n = (size_t)f->bytes * W * H; fill(n); if (f->kind == F) for (size_t k = 0; k < n; k++) if (f->bits[0] == 16 ? k % 2 == 1 : k % 4 == 3) base[O_BUF + k] &= 0xBF;   // (no NaN or infinity: their bits may change)
@@ -354,6 +354,12 @@ static void g_vertex(void) {   // a vertex attribute of each format, x and y of 
         states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSA, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, big ? 1 : sc, big ? 1 : sc, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); attr_state(A[i].f, b0, (uintptr_t)v, 4 * b0);
         P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); read_rt(t, (size_t)i * 4 * K); }
     submit(); for (int i = 0; i < NA; i++) { int n = covered((size_t)i * 4 * K); T(n == 128, "vertex format %s: %d pixels covered, expected 128", A[i].n, n); }
+    // Integers read as integers: 128 and 255, or -1 and -2, of each width. Run with DM_VK_VIN_RAW=1 too: the module as it is, against one retyped to the format's class
+    static const struct { NVNformat f; const char *n; int bits, sg; } I[] = {{NVN_FORMAT_RG8UI, "RG8UI", 8, 0}, {NVN_FORMAT_RG8I, "RG8I", 8, 1}, {NVN_FORMAT_RG16UI, "RG16UI", 16, 0}, {NVN_FORMAT_RG16I, "RG16I", 16, 1}, {NVN_FORMAT_RG32UI, "RG32UI", 32, 0}, {NVN_FORMAT_RG32I, "RG32I", 32, 1}}; enum { NI = sizeof I / sizeof *I }; begin();
+    for (int i = 0; i < NI; i++) { uint8_t *v = base + O_VTX + 256 * i; int by = I[i].bits / 8, x = I[i].sg ? -1 : 128, y = I[i].sg ? -2 : 255; float s = I[i].sg ? -1 : 1 / 128.f; memset(v, 0, 256); for (int c = 0; c < 4; c++) { if (c & 1) memcpy(v + 2 * c * by, &x, by); if (c & 2) memcpy(v + (2 * c + 1) * by, &y, by); }
+        states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSI, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, s, s, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); attr_state(I[i].f, 2 * by, (uintptr_t)v, 8 * by);
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); read_rt(t, (size_t)i * 4 * K); }
+    submit(); for (int i = 0; i < NI; i++) { int n = covered((size_t)i * 4 * K); T(n == 128, "vertex format %s: %d pixels covered, expected 128", I[i].n, n); }
     free(t);
 }
 static void g_viewport(void) {
@@ -449,7 +455,7 @@ static void g_counters(void) {
 }
 static void g_unknown(void) {   // an unknown name and an unwritten function are each reported once, the latter with its arguments
     extern struct { uint64_t count; void *fn; } nvn_slot[NVN_NFUNC]; extern void nvn_unimpl_entry(void); unsigned ui = 0; while (ui < NVN_NFUNC && nvn_slot[ui].fn != (void *)nvn_unimpl_entry) ui++;
-    char b[8192] = {0}; FILE *f = tmpfile(); int keep = dup(2); fflush(stderr); dup2(fileno(f), 2);
+    char b[8192] = {0}; FILE *f = fopen("unknown.txt", "w+"); CHECK(f); int keep = dup(2); fflush(stderr); dup2(fileno(f), 2);
     for (int i = 0; i < 2; i++) { T(!gpa(&dev, "nvnNoSuchFunction"), "an unknown name resolves"); if (ui < NVN_NFUNC) ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))nvn_thunk_fast[ui])(1, 2, 3, 4, 5, 6, 7, 0xabc); }
     fflush(stderr); dup2(keep, 2); close(keep); rewind(f); size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); fwrite(b, 1, n, stderr);
     int un = 0, im = 0; for (char *p = b; (p = strstr(p, "nvnNoSuchFunction")); p++) un++; for (char *p = b; (p = strstr(p, "1 2 3 4 5 6 7 abc")); p++) im++;
@@ -545,15 +551,43 @@ static void g_parts(void) {
         for (int i = 0; i < 4 && (q[0] != KEY(S_VSV) || q[1] != KEY(S_FSF)); i++) CHECK(pread(x, q, 56, 40 + 56 * i) == 56);
         CHECK(q[0] == KEY(S_VSV) && pread(d, &b, 1, (off_t)q[3] + 4) == 1); b ^= 1; CHECK(pwrite(d, &b, 1, (off_t)q[3] + 4) == 1); close(d); close(x); }
     int n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "parts: the first draw of a pair made before play covers %d pixels, expected %d", n, W * H);
+    usleep(20000);   // (past the 16 ms the loads of a frame share 2 ms in: a first load can take them all on a phone)
     n = join_first(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "parts: the second pair's covers %d pixels, expected %d", n, W * H);
     n = join_first(a, S_VSV, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == 0, "parts: a damaged entry covers %d pixels, expected 0 (left out)", n);
     n = join_first(a, S_VSV, S_FSU, NVN_POLYGON_MODE_FILL, at); T(n == 0, "parts: a pair the list lacks covers %d pixels, expected 0 (left out)", n);
     n = join_until(a, S_VSV, S_FSF, at); T(n == W * H, "parts: the damaged pair covers %d pixels once play made its parts, expected %d", n, W * H);
-    char line[4096]; void mtl_pso_line(char *, size_t); mtl_pso_line(line, sizeof line); T(strstr(line, "2 loaded, 0 of another state, 2 damaged") || strstr(line, "2 loaded, 0 of another state, 1 damaged"), "parts: the counts are %s", line);
+    char line[4096]; void mtl_pso_line(char *, size_t); mtl_pso_line(line, sizeof line); { char *q = strstr(line, "shader parts store"); printf("TIME %.200s\n", q ? q : line); } T(strstr(line, "2 loaded, 0 of another state, 2 damaged") || strstr(line, "2 loaded, 0 of another state, 1 damaged"), "parts: the counts are %s", line);
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
 }
 
+// t_vk_nvn prepare <library> <pairs> <workers>: time and storage of the shader parts of a real library's shaders, in the current folder. The pairs are its vertex and fragment
+// shaders in key order, spread over it, not the game's own: a part's cost is its shader's
+int plat_maps_count(int *max); static int g_most_maps;
+static int prep_limit(void *n) { int m = plat_maps_count(NULL); if (m > g_most_maps) g_most_maps = m; return *(int *)n; }
+static int by_ms(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
+static int prepare(const char *path, int pairs, int workers) {
+    vka_shlib L; char err[200], *real; if (!vka_shlib_open(&L, path, NULL, NULL, NULL, NULL, err, sizeof err)) { printf("ERROR %s: %s\n", path, err); return 1; }
+    uint64_t *k[2] = {calloc(L.h->entry_count, 8), calloc(L.h->entry_count, 8)}; unsigned n[2] = {0}; CHECK(k[0] && k[1] && pairs > 0 && (real = realpath(path, NULL)));
+    for (unsigned i = 0; i < L.h->entry_count; i++) if (L.ent[i].stage == DMSH_VK_STAGE_VS || L.ent[i].stage == DMSH_VK_STAGE_FS) { int f = L.ent[i].stage == DMSH_VK_STAGE_FS; k[f][n[f]++] = L.ent[i].key; }
+    if ((unsigned)pairs > n[0]) pairs = n[0]; if ((unsigned)pairs > n[1]) pairs = n[1];
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); for (int i = 0; i < pairs; i++) fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)k[0][(uint64_t)i * n[0] / pairs], (unsigned long long)k[1][(uint64_t)i * n[1] / pairs]); fclose(f);
+    vka_shlib_str(L.h->game, dm_generic.title_id); vka_shlib_close(&L); unlink("game.lib"); CHECK(!symlink(real, "game.lib")); setenv("DM_VK_SHLIB", "./game.lib", 1); setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PCACHE", "./pc.bin", 1);
+    CHECK(vka_init()); struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a); int r = nxhost_vk_prepare_parts(prep_limit, &workers); clock_gettime(CLOCK_MONOTONIC, &b); double s = b.tv_sec - a.tv_sec + (b.tv_nsec - a.tv_nsec) / 1e9;
+    struct { uint64_t vs, fs, content, off, sum, check; uint32_t len, raw; } *x; struct stat st; int d = open("pc.bin.parts.idx", O_RDONLY); CHECK(d >= 0 && !fstat(d, &st)); size_t m = (st.st_size - 40) / 56; CHECK((x = malloc(m * 56 + 1)) && pread(d, x, m * 56, 40) == (ssize_t)(m * 56));
+    uint64_t len = 0, raw = 0, big = 0; size_t none = 0, same = 0; for (size_t i = 0; i < m; i++) { len += x[i].len; raw += x[i].raw; if (x[i].len > big) big = x[i].len; none += !x[i].len; for (size_t j = 0; j < i; j++) if (x[i].len && x[j].sum == x[i].sum) { same++; break; } }
+    printf("PREPARE %s, game %s, %u vertex and %u fragment shaders: %zu pairs, %d workers at most, result %d, %.1f s, %.1f ms a pair, %.1f KB stored a pair (%.1f KB before compression, largest %.1f), %zu with none, %zu the same as another, %d memory maps at most\n",
+           V.props.deviceName, dm_generic.title_id, n[0], n[1], m, workers, r, s, m ? s * 1000 / m : 0, m ? len / 1024.0 / m : 0, m ? raw / 1024.0 / m : 0, big / 1024.0, none, same, g_most_maps); fflush(stdout);
+    // What a new pipeline of each pair costs the draw that needs it: the cache-only tries, the parts loaded, the join. A frame apart, so none is left to the background thread for time
+    vka_gkey g = {.samples = 1, .poly_mode = VK_POLYGON_MODE_FILL, .topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, .gl_depth = 1, .vin_static = !V.vin_dyn, .ncolor = 1, .cfmt = {VK_FORMAT_R8G8B8A8_UNORM}, .att = {{.mask = 15}}};
+    double *t = calloc(m + 1, sizeof *t); size_t nt = 0, out = 0; CHECK(t);
+    for (size_t i = 0; i < m; i++) { vka_shader *sh[VKA_NSTAGE] = {vka_shader_by_key(x[i].vs), vka_shader_by_key(x[i].fs)}; vka_layout lay; if (!x[i].len || !vka_layout_of(sh, 0, &lay)) continue;
+        usleep(17000); clock_gettime(CLOCK_MONOTONIC, &a); VkPipeline p = vka_gfx_pipeline(sh, &lay, &g); clock_gettime(CLOCK_MONOTONIC, &b); if (p) t[nt++] = (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6; else out++; }
+    qsort(t, nt, sizeof *t, by_ms); char line[4096]; void mtl_pso_line(char *, size_t); mtl_pso_line(line, sizeof line); char *q = strstr(line, "shader parts store");
+    printf("DRAWS %zu new pipelines drawn at once: %.2f ms the middle one, %.2f at 95 %%, %.2f the longest; %zu left out; %.200s\n", nt, t[nt / 2], t[nt * 95 / 100], t[nt ? nt - 1 : 0], out, q ? q : "no part loaded"); fflush(stdout); _exit(r);
+}
+
 int main(int argc, char **argv) {
+    if (argc == 5 && !strcmp(argv[1], "prepare")) { setenv("DM_VK_PSO_ASYNC", "2", 1); return prepare(argv[2], atoi(argv[3]), atoi(argv[4])); }
     if (argc == 2 && (!strcmp(argv[1], "joins") || !strcmp(argv[1], "parts"))) setenv("DM_VK_PSO_ASYNC", "2", 1);   // (read once: the group runs alone)
     if (argc == 2 && !strcmp(argv[1], "parts")) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3; i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)

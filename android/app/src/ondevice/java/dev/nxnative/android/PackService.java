@@ -926,10 +926,10 @@ public final class PackService extends Service {
         }
     }
 
-    /** Whether this job of a game with no bundled profile stops before the translation (ShaderLibs.startsBeforeWholeSet): its scan is published, the layer builds the rest in play */
+    /** Whether this job of a game with no bundled profile stops before the translation (ShaderLibs.startsBeforeWholeSet): its scan is published, the layer builds the rest in play. Not with the shader parts made before play: they need the whole set */
     private boolean playsBeforeWholeSet(Job j) {
         Profile p = j.buildKey() == null ? null : j.profile();
-        return p != null && ShaderLibs.layerInputs(p.generated, p.shaderInputs)
+        return p != null && !ComputeProgress.partsWanted(this, j.titleId()) && ShaderLibs.layerInputs(p.generated, p.shaderInputs)
                 && ShaderLibs.startsBeforeWholeSet(ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(this, j.titleId())), j.adopted().isEmpty(), p.shaderTotal);
     }
 

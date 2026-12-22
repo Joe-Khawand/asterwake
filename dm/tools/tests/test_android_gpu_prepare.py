@@ -572,6 +572,7 @@ class Prefs {
     static String driverChoice(Context c, String t) { return "driver"; }
     static boolean fp16(Context c, String t) { return false; }
 }
+class AdvancedSettings { static String parts; static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; } }
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
 class R { static class string { static int compute_checkpoint, compute_empty; } }
 class Tx { static String s(int id, Object... args) { return java.util.Arrays.toString(args); } }
@@ -601,8 +602,16 @@ class ProgressTest {
         assert ComputeProgress.forBuild(context, "title", null) == null;
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"100 8092 0");
         assert ComputeProgress.forBuild(context, "title", null).done == 100;
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0");
+        for (String off : new String[]{null, "0"}) { AdvancedSettings.parts = off; assert ComputeProgress.forBuild(context, "title", null).total == 8092; }
+        AdvancedSettings.parts = "1";   // a game prepared before the parts were asked for: not complete until their pass ran
+        assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8093;
+        Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"0 0 0");   // (nothing to make on this driver)
+        assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8092;
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"100 8092 0");
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"10 50 0");   // the shader parts' own record
         assert ComputeProgress.forBuild(context, "title", null).done == 110 && ComputeProgress.forBuild(context, "title", null).total == 8142;
+        AdvancedSettings.parts = null; assert ComputeProgress.forBuild(context, "title", null).total == 8092;   // turned off again
     }
 }
 ''')
