@@ -206,6 +206,7 @@
     X(DM_VK_GS_LINK,             1, live, shader, "", 0, "0: a geometry shader is not given outputs for the pixel shader's inputs it does not write (vka_spv_gs_link):...") \
     X(DM_VK_GS_SPV,              VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<file>: a geometry shader SPIR-V module t_android_spvpatch runs the memory write claim rewrite on and checks") \
     X(DM_VK_GUEST_FPCR,          VKS_AT_USE, restart, dev, "", 0, "1: the replay's threads and the driver's compiles (device creation, shader modules, pipelines) keep the FPCR...") \
+    X(DM_VK_GUEST_LATE,          VKS_AT_USE, live, dev, "", 1, "0: a game that draws with Vulkan itself waits for every pipeline it asks for in play; 1: one the cache lacks is made in the background") \
     X(DM_VK_GW_HOSTWRITE,        0, live, tex, "", 1, "=<mode>: what a CPU write into a GPU-written image does (experiment)") \
     X(DM_VK_GW_HOSTWRITE_LOG,    64, live, tex, "", 1, "=<n> (default 64): with DM_VK_GW_HOSTWRITE, the most lines") \
     X(DM_VK_GW_SORT_KEEP,        1, live, tex, "", 0, "0: the live images are sorted by storage address again at every submission start with a done GPU write into...") \

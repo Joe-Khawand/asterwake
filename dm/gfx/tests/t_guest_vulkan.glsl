@@ -18,3 +18,11 @@ void main() { a = vec4(0, 0, 1, 1); b = vec4(0.5, 0.25, 0, 1); }
 #version 450
 layout(local_size_x=4) in; layout(set=0,binding=2) buffer B { uint w[]; } b;
 void main() { b.w[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x * 3u + 7u; }
+//// late frag
+#version 450
+layout(constant_id=0) const uint run = 0; layout(location=0) in vec2 v; layout(location=0) out vec4 o;
+void main() { o = vec4(run == 0u ? 1 : 0, 0, 1, 1); }
+//// later comp
+#version 450
+layout(constant_id=0) const uint run = 0; layout(local_size_x=4) in; layout(set=0,binding=2) buffer B { uint w[]; } b;
+void main() { b.w[gl_GlobalInvocationID.x] = run; }
