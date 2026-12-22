@@ -1639,12 +1639,12 @@
     <string name="prepare_incomplete">This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.</string>
     <string name="prepare_gpu">Preparing GPU</string>
     <string name="compute_cache_report">Compute pipelines created during frames · %1$s cache hits · %2$s misses · %3$s unknown · %4$s image variants · %5$s ms creating · %6$s failed</string>
-    <string name="compute_tile">Offline compute · %1$s</string>
+    <string name="compute_tile">Building graphics for play · %1$s</string>
     <string name="source_ready">Shader warmup · 100%</string>
     <string name="source_incomplete">Shader warmup incomplete</string>
     <string name="loading_shaders">Loading shaders · %1$s</string>
     <string name="compute_empty">This library has no compute pipelines</string>
-    <string name="compute_checkpoint">Offline compute · %1$s · %2$s of %3$s saved</string>
+    <string name="compute_checkpoint">Building graphics for play · %1$s · %2$s of %3$s done</string>
     <string name="compute_paused">Compute paused · %1$s</string>
     <string name="pipelines_ready">Warmup complete · 100%</string>
     <string name="pipelines_incomplete">Pipeline warmup incomplete</string>
