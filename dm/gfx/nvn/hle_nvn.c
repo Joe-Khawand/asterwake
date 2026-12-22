@@ -64,9 +64,9 @@ void *nvn_real[NVN_NFUNC];               // DM_NVN_PROF: the real implementation
 _Atomic uint64_t nvn_prof_ticks[NVN_NFUNC]; // DM_NVN_PROF: cumulative time of each function (cntvct counts)
 static uint8_t g_unimpl_seen[NVN_NFUNC];
 
-uint64_t nvn_unimpl_c(nvn_slot_t *slot, uint64_t x0, uint64_t x1, uint64_t x2) {
+uint64_t nvn_unimpl_c(nvn_slot_t *slot, const uint64_t x[8]) {
     unsigned i = (unsigned)(slot - nvn_slot);
-    if (!g_unimpl_seen[i]++) LOGQ(nvn, "[RED] NVN unimplemented function called: %s (x0=%#llx x1=%#llx x2=%#llx)", nvn_names[i], x0, x1, x2);
+    if (!g_unimpl_seen[i]++) LOG("[RED] NVN function not implemented: %s (x0-x7 %llx %llx %llx %llx %llx %llx %llx %llx): it does nothing and returns 0", nvn_names[i], x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]);
     return 0;
 }
 
@@ -127,7 +127,10 @@ static void *nvn_lookup(const char *name) {
 #endif
         return nvn_thunk_fast[i];
     }
-    LOGQ(nvn, "[RED] NVN address lookup of an unknown name: %s", name ? name : "(null)");
+    // Each name once (by hash): a game may look the same name up for every device or every frame
+    static _Atomic uint32_t seen[64]; static _Atomic unsigned nseen; uint32_t h = 2166136261u; for (const char *p = name ? name : ""; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+    unsigned n = atomic_load(&nseen), k = 0; while (k < n && k < 64 && atomic_load(&seen[k]) != h) k++;
+    if (k == n && n < 64) { atomic_store(&seen[atomic_fetch_add(&nseen, 1) & 63], h); LOG("[RED] NVN address lookup of an unknown name: %s: the game gets no function", name ? name : "(null)"); }
     return NULL;
 }
 
@@ -5077,7 +5080,7 @@ NVN_NOPROTO(nvnProgramInitializeFromBuilder, NVNboolean, NVNprogram *p, const vo
     // Neither backend currently links these modules or maps. Never turn an
     // unsupported pipeline into a successful program with missing stages.
     if (o->nmodule || o->nlink) {
-        ONCE_LOGQ(nvn, "unsupported program linkage: %d modules, %d subroutines", o->nmodule, o->nlink);
+        ONCE_LOG("[RED] ProgramInitializeFromBuilder: %d ray tracing modules and %d subroutine maps are not linked: the program is refused", o->nmodule, o->nlink);
         return 0;
     }
     if (o->n < 0 || o->n > 6 || (o->n && !o->sd)) return 0;
@@ -5478,7 +5481,7 @@ NVN_NOPROTO(nvnCommandBufferPopDebugGroup, void, NVNcommandBuffer *c, uint32_t d
 // nvnProgramSetSampleShading (NVN 53+): whether the program's fragment shader runs once per sample of a multisampled target. Metroid Prime Remastered sets it on its programs
 // (modes 0, 1 and 2, from CGraphicsDeviceContext's sample shading state). Metal has no such switch: a fragment function runs per sample when it reads the sample index ([[sample_id]],
 // what PIXLD.MYINDEX translates to) or interpolates at a sample, and once per pixel otherwise, so the mode is not applied; on the single-sample targets met so far the two agree
-NVN_NOPROTO(nvnProgramSetSampleShading, NVNboolean, NVNprogram *p, int mode) { (void)p; ONCE_LOGQ(nvn, "nvnProgramSetSampleShading mode %d: Metal shades per sample only where the shader reads the sample index", mode); return 1; }
+NVN_NOPROTO(nvnProgramSetSampleShading, NVNboolean, NVNprogram *p, int mode) { (void)p; if (mode) ONCE_LOG("[RED] ProgramSetSampleShading mode %d: not applied, only a shader that reads the sample index runs per sample", mode); return 1; }
 
 // ---------- Commands used by newer-SDK games (SMBW): most map onto existing record formats, the replay layer is unchanged ----------
 // Singular / combined forms → plural / separate forms; state the replay layer does not have yet (conditional render, depth bounds, ...) is logged once and drawing continues (better to over-draw than to drop).
@@ -5934,11 +5937,11 @@ NVN(nvnCommandBufferDrawElementsIndirect, void, NVNcommandBuffer *c, NVNdrawPrim
 NVN(nvnCommandBufferSetViewport, void, NVNcommandBuffer *c, int x, int y, int w, int h) { float v[4] = {(float)x, (float)y, (float)w, (float)h}; h_nvnCommandBufferSetViewports(c, 0, 1, v); }
 NVN(nvnCommandBufferSetScissors, void, NVNcommandBuffer *c, int first, int n, const int *r) {
     if (first == 0 && n >= 1) h_nvnCommandBufferSetScissor(c, r[0], r[1], r[2], r[3]);
-    if (first + n > 1) ONCE_LOGQ(nvn, "SetScissors first=%d n=%d: the host uses only index 0", first, n);
+    if (first + n > 1) ONCE_LOG("[RED] SetScissors first=%d n=%d: the host uses only index 0", first, n);
 }
 NVN(nvnCommandBufferSetDepthRanges, void, NVNcommandBuffer *c, int first, int n, const float *r) {
     if (first == 0 && n >= 1) h_nvnCommandBufferSetDepthRange(c, r[0], r[1]);
-    if (first + n > 1) ONCE_LOGQ(nvn, "SetDepthRanges first=%d n=%d: the host uses only index 0", first, n);
+    if (first + n > 1) ONCE_LOG("[RED] SetDepthRanges first=%d n=%d: the host uses only index 0", first, n);
 }
 
 // GPU waits: the commands after one run once the event holds the value (EQUAL, or GEQUAL_WRAP: (uint32_t)(event - value) < 0x80000000) or the sync is reached. Recorded; the
@@ -5993,7 +5996,7 @@ NVN(nvnCommandBufferSetLineWidth, void, NVNcommandBuffer *c, float w) {
     (void)c; if (w != 1.0f) ONCE_LOGQ(nvn, "SetLineWidth %.2f: Metal has only 1-pixel lines", w);
 #endif
 }
-NVN(nvnCommandBufferSetPointSize, void, NVNcommandBuffer *c, float s) { (void)c; (void)s; ONCE_LOGQ(nvn, "SetPointSize: the point size comes from the shader"); }
+NVN(nvnCommandBufferSetPointSize, void, NVNcommandBuffer *c, float s) { (void)c; if (s != 1.f) ONCE_LOG("[RED] SetPointSize %g: not applied, a shader that writes no point size draws 1-pixel points", s); }
 NVN(nvnCommandBufferSetPrimitiveRestart, void, NVNcommandBuffer *c, uint32_t en, int idx) { *REC(c, OP_PRIM_RESTART, p_prim_restart) = (p_prim_restart){(en & 0xff) != 0, (uint32_t)idx}; }
 #ifdef __ANDROID__
 static uint32_t exclusive_axis(int start, int extent) {
