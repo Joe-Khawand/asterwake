@@ -73,6 +73,7 @@ static vka_shader *vka_shader_make(void *lib, uint64_t k) {
 static int vka_layout_of(vka_shader **sh, int cs, int *out) { *out = sh[5]->key; return 1; }
 static int vka_prepare_compute_pipeline(vka_shader *s, int *layout) {
     int k = s->key;
+    if (k == 106) while (!seen[107]) {}   // the last group holds both kinds, in no order: here the mesh form always starts first
     assert(k == *layout && k != 22 && !atomic_exchange(&seen[k], 1));
     atomic_fetch_add(&active, 1);
     if (k <= 7) {
@@ -85,7 +86,9 @@ static int vka_prepare_compute_pipeline(vka_shader *s, int *layout) {
 }
 static int vka_prepare_mesh_pipeline(uint64_t key, int form) {
     int k = key ^ vka_memu_tag(form);
-    assert(k >= 107 && k <= 109 && seen[106] && !atomic_exchange(&seen[k], 1));   // (after the compute shaders)
+    atomic_fetch_add(&active, 1);
+    assert(k >= 107 && k <= 109 && !atomic_exchange(&seen[k], 1));
+    atomic_fetch_sub(&active, 1);
     return k != 108;   // one that has no such form
 }
 static int vka_pso_checkpoint(void) {
