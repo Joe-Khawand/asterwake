@@ -104,6 +104,21 @@ static const glx_t GLX[] = {
 #ifdef VK_KHR_shader_subgroup_rotate
     {"VK_KHR_shader_subgroup_rotate", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_ROTATE_FEATURES_KHR, sizeof(VkPhysicalDeviceShaderSubgroupRotateFeaturesKHR)},
 #endif
+#ifdef VK_EXT_provoking_vertex
+    {"VK_EXT_provoking_vertex", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT, sizeof(VkPhysicalDeviceProvokingVertexFeaturesEXT)},   // without it Mesa puts a geometry shader into every draw, for OpenGL's last vertex rule
+#endif
+#ifdef VK_EXT_extended_dynamic_state
+    {"VK_EXT_extended_dynamic_state", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, sizeof(VkPhysicalDeviceExtendedDynamicStateFeaturesEXT)},
+#endif
+#ifdef VK_EXT_4444_formats
+    {"VK_EXT_4444_formats", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_4444_FORMATS_FEATURES_EXT, sizeof(VkPhysicalDevice4444FormatsFeaturesEXT)},
+#endif
+#ifdef VK_KHR_unified_image_layouts
+    {"VK_KHR_unified_image_layouts", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_UNIFIED_IMAGE_LAYOUTS_FEATURES_KHR, sizeof(VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR)},
+#endif
+#ifdef VK_KHR_shader_fma
+    {"VK_KHR_shader_fma", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FMA_FEATURES_KHR, sizeof(VkPhysicalDeviceShaderFmaFeaturesKHR)},
+#endif
     // No features of their own, or an older name of an extension the renderer enables with them
     {"VK_EXT_robustness2", 0, 0}, {"VK_EXT_index_type_uint8", 0, 0}, {"VK_EXT_vertex_attribute_divisor", 0, 0}, {"VK_EXT_calibrated_timestamps", 0, 0},
     {"VK_EXT_shader_stencil_export", 0, 0}, {"VK_EXT_blend_operation_advanced", 0, 0}, {"VK_EXT_sample_locations", 0, 0}, {"VK_EXT_post_depth_coverage", 0, 0}, {"VK_EXT_shader_viewport_index_layer", 0, 0},

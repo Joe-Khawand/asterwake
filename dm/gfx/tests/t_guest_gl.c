@@ -14,6 +14,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr);   // hle_svc
 void mtl_present_progress(uint64_t *queued, uint64_t *done);   // vka_present.c
 extern vka_img *vka_gvk_shown;
 static int g_checks, g_fails;
+const VkDeviceCreateInfo *vka_device_info(void);
 #define T(ok, ...) do { g_checks++; if (!(ok)) { g_fails++; printf("FAIL " __VA_ARGS__); printf("\n"); } } while (0)
 #define NEED(ok, ...) do { T(ok, __VA_ARGS__); if (!(ok)) { fflush(stdout); _exit(1); } } while (0)
 enum { W = 1280, H = 720, TEX2D = 0xde1, TEX3D = 0x806f, RGBA = 0x1908, RGBA8 = 0x8058, UBYTE = 0x1401, FB = 0x8d40, READFB = 0x8ca8, DRAWFB = 0x8ca9, COLOR0 = 0x8ce0, COLORBIT = 0x4000, NEAREST = 0x2600, MINF = 0x2801, MAGF = 0x2800, BC3 = 0x83f3, BUF = 0x8892, SCISSOR = 0xc11 };
@@ -79,6 +80,10 @@ static void *game(void *arg) {
     // Calls whose last arguments come on the stack
     glCopyImageSubData(tx[2], TEX2D, 0, 8, 8, 0, tx[3], TEX2D, 0, 40, 4, 0, 16, 12, 1); glBindFramebuffer(FB, fb[1]); T(near(pixel(41, 5), 128, 255, 64) && near(pixel(55, 15), 128, 255, 64) && near(pixel(56, 16), 0, 0, 0) && near(pixel(39, 5), 0, 0, 0), "glCopyImageSubData copied to the wrong place");
     glBindFramebuffer(READFB, fb[0]); glBindFramebuffer(DRAWFB, fb[1]); glBlitFramebuffer(0, 0, 8, 8, 4, 40, 20, 60, COLORBIT, NEAREST); glBindFramebuffer(FB, fb[1]); T(near(pixel(5, 41), 128, 255, 64) && near(pixel(19, 59), 128, 255, 64) && near(pixel(21, 59), 0, 0, 0), "glBlitFramebuffer drew to the wrong place");
+    // OpenGL takes flat values from a triangle's last corner. A device without that makes Mesa put a geometry shader into every draw, ten times slower on Mali
+    VkPhysicalDeviceProvokingVertexFeaturesEXT pv = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT}; vk.vkGetPhysicalDeviceFeatures2(V.pd, &(VkPhysicalDeviceFeatures2){.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &pv});
+    const VkDeviceCreateInfo *dci = vka_device_info(); int on = 0; for (uint32_t i = 0; i < dci->enabledExtensionCount; i++) on |= !strcmp(dci->ppEnabledExtensionNames[i], VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME);
+    T(on || !pv.provokingVertexLast, "the driver can take the last corner, the device was made without it");
     // What a draw with a changed uniform costs the game's thread, and the memory OpenGL took (with the renderer's own device)
     enum { DRAWS = 2000, ROUNDS = 10 }; int tint = glGetUniformLocation(p, "tint"); double cost = 0, all = 0, busy = 0;
     for (int k = 0; k <= ROUNDS; k++) { double t = ms(), c = cpu(); for (int i = 0; i < DRAWS; i++) { glUniform4f(tint, (float)(i & 255) / 255, 1, 1, 1); glDrawArrays(4, 0, 3); } if (k) cost += ms() - t; glFinish(); if (k) all += ms() - t, busy += cpu() - c; }
