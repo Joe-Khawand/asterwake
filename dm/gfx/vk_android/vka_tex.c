@@ -4728,7 +4728,8 @@ static void img_written_locked(vka_img *im, const char *file, int line, int kind
     block_changed(im);   // a direct GPU write supersedes the cached RT contents
     im->gpu_owned = 1;   // A bind reserves the image. Only gpu_written confirms a new write.
     gpr_note(im);
-    { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_run = f - im->wr_frame <= VKTL_KEEP_FRAMES ? im->wr_run + 1 : 1; im->wr_prev = im->wr_frame; im->wr_frame = f; im->gpu_first = 0; } }   // (vka_draw.c pass_redrawn)
+    { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_run = f - im->wr_frame <= VKTL_KEEP_FRAMES ? im->wr_run + 1 : 1; im->wr_prev = im->wr_frame; im->wr_frame = f; im->gpu_first = 0; }   // (vka_draw.c pass_redrawn)
+      if (im->kept_ns && im->wr_run >= 8) { vka_pso_kept_every(im->kept_ns); im->kept_ns = 0; } }
     if (kind != VKA_SUP_BIND) gpu_written(im);
     if (kind && vka_sup_diag()) sup_mark(im, kind);
     img_used(im);

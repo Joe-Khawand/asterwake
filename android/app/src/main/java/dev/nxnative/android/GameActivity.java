@@ -705,13 +705,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String tod = Prefs.timeOverride(this);
             if (!tod.isEmpty()) env.add("DM_TIME=" + tod);
         }
-        if (prof != null && prof.vegetationDetail && !Prefs.fullVegetation(this, id)) env.add("DM_VK_VEGETATION=0");
-        if (prof != null) {
-            List<String> options = prof.optionsEnv(optEnv -> Prefs.gameOption(this, id, optEnv));
-            if (options.contains("DM_VK_OCCLUSION=0") && GpuDriver.turnip8xx(this, GpuDriver.selected(this, id)))
-                Readiness.keepOcclusionCounts(options);
-            env.addAll(options);
-        }
+        RendererEnv.settings(this, id, env);   // what reaches the shaders and pipelines: the pass before play reads the same
         Lsfg.env(this, env, npu.mlfg ? null : npu.motion ? motionDll : Lsfg.find(this));   // frame generation: the user's Lossless.dll and the settings
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
         if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(this, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
@@ -739,12 +733,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         int xb = Prefs.xboxButtons(this, id);   // Xbox button label swap (Game settings, Settings)
         if (xb > 0) env.add("DM_XBOX_LABELS=1");
         if (xb == 2) env.add("DM_PAD_LABELLED=2");
-        if (Prefs.instancedDraws(this, id)) env.add("DM_VK_INSTANCE=1");   // Game settings › Instanced draws
-        if (Prefs.classicPasses(this, id)) env.add("DM_VK_CLASSIC_RP=1");   // Game settings › Classic render passes
         if (Prefs.keepGpuUp(this, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");   // Game settings › Keep GPU clock up (off: the ADPF reports keep the span only for the ADPF floor)
         if (!Prefs.layerBuild(this, id)) env.add("DM_VK_LAYER=0");   // Game settings › Shaders while playing off: no run-time shader layer (the game then needs a library, as before)
-        if (Prefs.skipLayersGame(id) && Prefs.skipLayers(this, id)) env.add("DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id));   // Game settings › Skip hidden layers
-        if (Prefs.fp16(this, id)) { env.add("TU_DEBUG=fp16"); env.add("FD_MESA_DEBUG=fp16"); }   // Game settings › Fast FP16 shader math
         env.add("DM_VK_PSO_ASYNC=" + (Prefs.psoAsync(this, id) ? 2 : 0));   // Game settings › Background pipelines (an env.txt line of the player's comes later and wins)
         if (Prefs.predictPipelines(this, id)) env.add("DM_VK_PREDICT=1");   // Game settings › Predict unseen pipelines (an owned row: AdvancedSettings.active leaves it out)
         if (Prefs.ramSaver(this, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(this, id));   // Game settings › RAM saver: 1 On (70% of MemTotal for the process, one background compile in play), 2 Strong (also softest textures, fewer pipelines made ahead); env.txt lines win
@@ -820,10 +810,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // process's first Vulkan device, and a driver reads some variables only then (FD_DEV_FEATURES, TU_DEBUG: GitHub #40)
         List<String> genv = new ArrayList<>();
         settingsEnv(id, genv);
-        genv.addAll(AdvancedSettings.lines(this, id, PROTECTED));   // Advanced rows come before env.txt's lines
-        genv.addAll(quietEnv(new File(files, "env.txt")));
-        genv.addAll(envLines(Prefs.gameEnv(this, id)));
-        genv.addAll(quietEnv(new File(files, "env-" + id + ".txt")));
+        genv.addAll(RendererEnv.lines(this, id));
         GpuDriver.queryWaitEnv(this, id, genv);
         String[] denv = Readiness.gameEnv(genv, PROTECTED);
         readinessEnv = denv.length;
@@ -852,7 +839,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     private volatile boolean probeDone;
 
-    private List<String> quietEnv(File f) {
+    static List<String> quietEnv(File f) {
         try { return f.isFile() ? envLines(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)) : new ArrayList<>(); }
         catch (IOException | SecurityException e) { return new ArrayList<>(); }
     }

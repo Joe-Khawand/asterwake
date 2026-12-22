@@ -131,6 +131,7 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_android_deaddraw
 	$(B)/t_memload
 	$(B)/t_android_lateblend
+	$(B)/t_android_buildset
 	$(B)/t_android_libsahead
 	$(B)/t_android_cachefile
 	$(B)/t_android_fiber_entry
@@ -704,6 +705,11 @@ $(B)/t_memload: t_memload.c ../plat/plat_load.h | $(B)
 run: $(B)/t_android_deaddraw
 $(B)/t_android_deaddraw: t_android_deaddraw.c $(VKA)/vka_deaddraw.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_deaddraw.c
+# The switches the pipelines made before play are compared by at a game's start (vka_buildset.h; vka_parts.inc, vka_pso.c vka_compute_cache_id)
+run: $(B)/t_android_buildset
+$(B)/t_android_buildset: t_android_buildset.c $(VKA)/vka_buildset.h $(VKA)/vka_switches.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -I.. -o $@ t_android_buildset.c
+
 # A program's shader libraries made ahead: the state guessed from earlier keys, the known programs (vka_libsahead.h; vka_pso.c la_main, DM_VK_PSO_LIBS_AHEAD)
 run: $(B)/t_android_libsahead
 $(B)/t_android_libsahead: t_android_libsahead.c $(VKA)/vka_predict.h $(VKA)/vka_pwlist.h $(VKA)/vka_libsahead.h $(VKA)/vka_gkey.h | $(B)

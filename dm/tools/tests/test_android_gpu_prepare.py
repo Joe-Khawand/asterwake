@@ -209,9 +209,17 @@ class GpuPrepareClient(unittest.TestCase):
     def test_the_game_s_renderer_settings_reach_the_preparation(self):
         """All of them, or pipelines are made in another state than play's; and before the preparation's own lines, which must win."""
         service = SERVICE.read_text()
-        rows = service.index('if (line.startsWith("DM_VK_")) env.add(line);')
+        rows = service.index('env.addAll(RendererEnv.forPass(this, title));')
         for own in ('GpuDriver.env(this, title, env)', 'env.add("DM_VK_SHLIB="', 'env.add("DM_VK_PREWARM=0")', 'env.add("DM_VK_PSO_ASYNC=0")', 'env.add("DM_VK_LAYER=0")'):
             self.assertLess(rows, service.index(own), own)
+        # The game's start reads them through the same class, and reads none of them beside it
+        java = REPO / 'android/app/src/main/java/dev/nxnative/android'
+        start, shared = (java / 'GameActivity.java').read_text(), (java / 'RendererEnv.java').read_text()
+        self.assertIn('RendererEnv.settings(this, id, env)', start)
+        self.assertIn('RendererEnv.lines(this, id)', start)
+        for own in ('optionsEnv(', 'Prefs.fullVegetation(', 'Prefs.instancedDraws(', 'Prefs.classicPasses(', 'Prefs.skipLayersKeys(', 'Prefs.fp16('):
+            self.assertIn(own, shared, own)
+            self.assertNotIn(own, start, own)
 
     def test_wake_lock_is_renewed_while_the_worker_runs(self):
         """A step longer than one term of the wake lock: each look at the policy starts the term again, but not during a pause or with no worker."""

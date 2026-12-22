@@ -513,7 +513,9 @@ uint64_t vka_compute_cache_id(int *accepted) {
     // it can still contain valid entries built by earlier game runs.
     uint32_t plan[] = {2, vka_bindless_layout() != VK_NULL_HANDLE, vka_pfb_layout() != VK_NULL_HANDLE,
                        vka_tex_pfb_flags(), vka_shader_sg_pin(DMSH_VK_STAGE_CS)};
-    return fnv(plan, sizeof plan, fnv(V.props.pipelineCacheUUID, VK_UUID_SIZE, g_pc_lib));
+    uint64_t id = fnv(plan, sizeof plan, fnv(V.props.pipelineCacheUUID, VK_UUID_SIZE, g_pc_lib));
+    char set[2048]; size_t n = vka_build_switches(set, sizeof set);
+    return n ? fnv(set, n, id) : id;   // (none set: the id of records made before this was part of it)
 }
 int vka_pso_checkpoint(void) {
     if (!g_pc) return 0;
@@ -1261,9 +1263,9 @@ static void lib_why(int kind, const void *key, char *out, size_t cap) {
 }
 // cached: PART_CACHED only a part that is made already or that a cache holds: nothing is compiled, no other thread waited for (VK_NULL_HANDLE: neither, and the key is free again);
 // PART_STORE made for the parts store (vka_parts.inc): into this thread's own cache t_part_pc (none for a part: it is not made), in no map, and let go (returned only as made
-// or not). A PART_CACHED part comes from t_part_pc when there is one. t_part_pc: the pre-rasterization part's and the fragment part's
+// or not; with t_part_try only if t_part_pc holds it already). A PART_CACHED part comes from t_part_pc when there is one. t_part_pc: the pre-rasterization part's and the fragment part's
 enum { PART_CACHED = 1, PART_STORE = 2 };
-static _Thread_local VkPipelineCache t_part_pc[2]; static _Thread_local int t_part_alone;   // alone: the only compile of the pass now, so a crash is this shader's
+static _Thread_local VkPipelineCache t_part_pc[2]; static _Thread_local int t_part_try, t_part_alone;   // alone: the only compile of the pass now, so a crash is this shader's
 static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPipelineCreateInfo *ci, VkGraphicsPipelineLibraryFlagsEXT part, int *refused, uint64_t vs, uint64_t fs, int cached) {
     uint64_t h = fnv(key, klen, 1469598103934665603ull);
     void *hit = NULL; VkPipelineCache own = t_part_pc[kind == L_FS];
@@ -1284,7 +1286,7 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
     int shp = kind == L_PRE || kind == L_PREFS;
     VkGraphicsPipelineLibraryCreateInfoEXT li = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, .pNext = shp && (g_pre_adapt & A_NORI) ? NULL : ci->pNext, .flags = part};
     ci->pNext = &li; ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | (g_pre_adapt & A_RETAIN ? VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0)
-                                | (cached == PART_CACHED ? VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT : 0);
+                                | (cached == PART_CACHED || t_part_try ? VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT : 0);
     uint64_t t0 = now_ns();
     if (cached == PART_STORE && t_part_alone) spec_begin(vs ? vs : fs);
     int bs = build_begin(g_lib_name[kind], vs, fs);
@@ -3081,9 +3083,32 @@ static void busy_wait(gval *g) {
 // (DM_VK_CS_ASYNC, cs_obtain). Open: the cause, slow library compiles on Turnip, is not addressed. cs: a compute job (sh[5] its shader, g an entry of g_cs; len, k unused)
 int vka_pso_redrawn = 1;
 static _Atomic uint64_t g_as_kept, g_as_kept_ns, g_as_kept_max;   // frame-path builds for passes whose targets are not drawn every frame, the frame's time in them and the longest
+// Which targets those were, by size and format, and how much of the time went to one the game then drew in 8 frames in a row: a picture of its every frame after all, whose
+// draws could have been left out as anywhere else (the first frame of a new scene looks like a picture drawn once). Logged at each further whole second
+vka_img *vka_pso_kept_im;
+static _Atomic uint64_t g_kept_every_ns;
+void vka_pso_kept_every(uint64_t ns) { atomic_fetch_add(&g_kept_every_ns, ns); }
+static void kept_target(uint64_t d) {   // (the frame path is one thread)
+    static struct { uint32_t w, h, layers, fmt, n; uint64_t ns; } t[32]; static int nt; static uint64_t logged;
+    vka_img *im = vka_pso_kept_im; if (!im) return;
+    int i = 0; while (i < nt && !(t[i].w == im->w && t[i].h == im->h && t[i].layers == im->layers && t[i].fmt == (uint32_t)im->d.format)) i++;
+    if (i == nt) { if (nt < 31) nt++; else i = 31; t[i].w = im->w; t[i].h = im->h; t[i].layers = im->layers; t[i].fmt = (uint32_t)im->d.format; }   // (the last row takes what does not fit)
+    t[i].n++; t[i].ns += d; im->kept_ns += d;
+    uint64_t all = atomic_load(&g_as_kept_ns); if (all / 1000000000 == logged) return;
+    logged = all / 1000000000;
+    char b[500]; size_t o = 0; uint32_t used = 0; b[0] = 0;
+    for (int k = 0; k < 6; k++) {
+        int best = -1; for (int j = 0; j < 32; j++) if (t[j].n && !(used >> j & 1) && (best < 0 || t[j].ns > t[best].ns)) best = j;
+        if (best < 0) break;
+        used |= 1u << best; o += (size_t)snprintf(b + o, sizeof b - o, "%s%ux%ux%u format %#x: %u in %.0f ms", k ? ", " : "", t[best].w, t[best].h, t[best].layers, t[best].fmt, t[best].n, t[best].ns / 1e6);
+        if (o >= sizeof b) break;
+    }
+    VLOGQ(pso, "waited for pipelines of pictures not drawn in the two frames before: %.1f s, %.1f s of them for pictures then drawn every frame; by target: %s", all / 1e9, atomic_load(&g_kept_every_ns) / 1e9, b);
+}
 static void kept_time(uint64_t t0) {
     uint64_t d = now_ns() - t0, m = atomic_load(&g_as_kept_max);
     atomic_fetch_add(&g_as_kept_ns, d); while (d > m && !atomic_compare_exchange_weak(&g_as_kept_max, &m, d)) {}
+    kept_target(d);
 }
 typedef struct as_job { struct as_job *next; gval *g; size_t len; vka_shader *sh[VKA_NSTAGE]; vka_layout lay; vka_gkey k; uint64_t t0, cost; int cs, load; uint64_t umask, smask; } as_job;   // umask, smask: a compute job's retyped images (cs_obtain); load: from the prediction store first (ps_obtain)
 static as_job *g_as_head, **g_as_tail = &g_as_head; static pthread_mutex_t g_as_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_as_cv = PTHREAD_COND_INITIALIZER;

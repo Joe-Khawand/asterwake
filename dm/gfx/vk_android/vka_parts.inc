@@ -11,6 +11,8 @@
 //   Files: <cache>.parts holds the blobs (vkGetPipelineCacheData of a cache with that part alone, deflated), <cache>.parts.idx one ptrec a part, written after its
 //   blob: a stop at any moment loses only the parts in work, and the next pass goes on after them. The id is only where to look: the driver takes a blob by its own key, so a
 //   wrong one is a miss, never a wrong shader. A start reads the index only (40 bytes a part).
+//   <cache>.parts.set: the switches they were made with that change what the driver compiles (vka_buildset.h). A start with others says so and marks the parts' record open, so the
+//   pass runs again; it then tries each stored part in the driver, compiling nothing, and makes only those that no longer fit.
 //   The pass (nxhost_vk_prepare_parts) runs in the import process after the compute pass, with the same crash record and result codes.
 #include <sys/statvfs.h>
 #include <zlib.h>
@@ -85,7 +87,27 @@ static int pt_put(ptrec *r, const uint8_t *blob, uint32_t len, uint32_t raw) {  
     pthread_mutex_unlock(&g_pt_mu);
     return ok;
 }
-static void pt_open_play(void) { if (parts_on()) pt_open(0); }
+// The switches the store was made with against those in force: 1 = the same; both texts for the log
+static int pt_set_same(char *made, size_t nm, char *now, size_t nn) {
+    char path[1120]; snprintf(path, sizeof path, "%s.parts.set", g_pc_path); made[0] = 0;
+    vka_build_switches(now, nn);
+    FILE *f = fopen(path, "r"); if (f) { made[fread(made, 1, nm - 1, f)] = 0; fclose(f); }
+    return !strcmp(made, now);
+}
+static int pt_set_save(void) {
+    char path[1120], now[2048]; snprintf(path, sizeof path, "%s.parts.set", g_pc_path);
+    return vka_cache_replace(path, now, vka_build_switches(now, sizeof now));
+}
+static void pt_line(char *s) { for (; *s; s++) if (*s == '\n') *s = s[1] ? ' ' : 0; }   // a switch a line, as one line
+static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped);
+static void pt_open_play(void) {
+    char made[2048], now[2048];
+    if (!parts_on() || !pt_open(0) || !g_pt_n || pt_set_same(made, sizeof made, now, sizeof now)) return;
+    pt_line(made); pt_line(now);
+    VRED("shader parts made before play: with other settings than this start's, so some are not found and are compiled during play. Made with: %s. Now: %s. The next preparation makes those again",
+         made[0] ? made : "none", now[0] ? now : "none");
+    pt_progress(0, g_pt_n, 0);
+}
 static VkPipelineCache pt_cache(const ptrec *r) {   // the driver's cache of one stored part, VK_NULL_HANDLE when the blob is damaged
     uint8_t *z = malloc(r->len), *b = malloc(r->raw); uLongf raw = r->raw; VkPipelineCache c = VK_NULL_HANDLE; uint64_t t0 = now_ns();
     if (z && b && pread(g_pt_fd, z, r->len, (off_t)r->off) == (ssize_t)r->len && vka_pw_fnv(z, r->len, VKA_PW_FNV0) == r->sum && uncompress(b, &raw, z, r->len) == Z_OK && raw == r->raw) {
@@ -134,7 +156,7 @@ static int parts_line(char *out, size_t n) {
 
 // ---- The pass ----
 typedef struct { ptpair p; ptrec *need[PT_NEED]; } ptjob;   // a pair and the parts this pass makes with it: vertex in state 0, in state 1, fragment
-typedef struct { const ptjob *p; int n, alone; _Atomic int next, made, none, failed; } pt_group;
+typedef struct { const ptjob *p; int n, alone; _Atomic int next, made, none, failed, kept; } pt_group;   // kept: stored parts tried that still fit
 static vkla_state g_pt_learned;   // the state of earlier runs' recipes, by shader (read only while the workers run)
 static void pt_learn(void) {
     vkla_init(&g_pt_learned);
@@ -171,9 +193,21 @@ static void pt_one(const ptjob *j, pt_group *g) {
     for (int i = 0; i < nk; i++) {
         ptrec *need[2] = {j->need[i], i ? NULL : j->need[2]}; VkPipeline part[2] = {0}; uint32_t np = 0; VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
         if (!need[0] && !need[1]) continue;
+        pstate *P = calloc(1, sizeof *P); gpl_parts G; int filled = P && ok && pstate_fill(P, sh, &lay, &k[i]);
+        if (filled) gpl_keys(P, &k[i], &G);
+        // Parts stored with other settings (check is set): those the driver finds in their own blob stay
+        for (int q = 0; q < 2; q++) t_part_pc[q] = need[q] && need[q]->check && need[q]->len ? pt_cache(need[q]) : VK_NULL_HANDLE;
+        if (t_part_pc[0] || t_part_pc[1]) {
+            t_part_try = 1; if (filled) gpl_shader_parts(P, &G, part, &np, PART_STORE); t_part_try = 0;
+            for (int q = 0; q < 2; q++) {
+                if (t_part_pc[q]) vk.vkDestroyPipelineCache(V.dev, t_part_pc[q], NULL);
+                if (part[q]) { atomic_fetch_add(&g->kept, 1); need[q] = NULL; }
+                t_part_pc[q] = VK_NULL_HANDLE; part[q] = VK_NULL_HANDLE;
+            }
+            np = 0;
+        }
         for (int q = 0; q < 2; q++) if (need[q] && vk.vkCreatePipelineCache(V.dev, &ci, NULL, &t_part_pc[q]) != VK_SUCCESS) { t_part_pc[q] = VK_NULL_HANDLE; atomic_fetch_add(&g->failed, 1); need[q] = NULL; }
-        pstate *P = calloc(1, sizeof *P);
-        if (P && ok && pstate_fill(P, sh, &lay, &k[i])) { gpl_parts G; gpl_keys(P, &k[i], &G); gpl_shader_parts(P, &G, part, &np, PART_STORE); }
+        if (filled && (need[0] || need[1])) gpl_shader_parts(P, &G, part, &np, PART_STORE);
         if (P) pstate_free(P);
         for (int q = 0; q < 2; q++) if (need[q]) {
             int r = pt_store(need[q], t_part_pc[q], part[q] != VK_NULL_HANDLE);
@@ -240,17 +274,23 @@ static int pt_compact(const uint8_t *used, uint32_t more) {
     free(r);
     return pt_open(more);
 }
-// The pairs with a part still to make, each part with the first pair that needs it; *parts: the different parts of all pairs, *used: the bytes of those stored already
-static uint32_t pt_jobs(const ptpair *all, uint32_t n, ptjob *job, uint32_t *parts, uint8_t *seen, uint64_t *used) {
-    uint32_t todo = 0, had = g_pt_n; *parts = 0; *used = 0;
+// The pairs with a part still to make (retry: or stored with other settings, to be tried), each part with the first pair that needs it; *parts: the different parts of all pairs,
+// *left: those of them to make or try, *used: the bytes of those stored already
+static uint32_t pt_jobs(const ptpair *all, uint32_t n, int retry, ptjob *job, uint32_t *parts, uint32_t *left, uint8_t *seen, uint64_t *used) {
+    uint32_t todo = 0, had = g_pt_n; *parts = *left = 0; *used = 0;
     for (uint32_t i = 0; i < n; i++) {   // in the list's order (the most used first)
         vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; ptjob j = {all[i]}; int any = 0;
         if (vka_pso_prep_skip(all[i].vs) || vka_pso_prep_skip(all[i].fs) || !pt_pair(&all[i], sh, &lay)) continue;
         int nk = pt_states(sh[0]->key, all[i].fs, k);   // (recipes name the shader drawn)
         for (int q = 0; q < PT_NEED; q++) if (q == 2 || q < nk) {
             uint64_t id = pt_id(sh, lay.id, &k[q == 2 ? 0 : q], q == 2); uint32_t *s = pt_find(id);
-            if (*s) { if (*s <= had && !seen[*s - 1]) { seen[*s - 1] = 1; ++*parts; *used += g_pt[*s - 1].len; } continue; }
-            g_pt[g_pt_n].id = id; j.need[q] = &g_pt[g_pt_n]; *s = ++g_pt_n; ++*parts; any = 1;
+            if (*s) {
+                if (*s > had || seen[*s - 1]) continue;
+                seen[*s - 1] = 1; ++*parts; *used += g_pt[*s - 1].len;
+                if (retry) { j.need[q] = &g_pt[*s - 1]; ++*left; any = 1; }
+                continue;
+            }
+            g_pt[g_pt_n].id = id; j.need[q] = &g_pt[g_pt_n]; *s = ++g_pt_n; ++*parts; ++*left; any = 1;
         }
         if (any) job[todo++] = j;
     }
@@ -264,18 +304,21 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     pc_open();
     ptpair *all = NULL; uint32_t n = pt_pairs(&all), todo = 0, at = 0, total = 0, left = 0, made = 0, none = 0, full = 0; int rc = 0, last = 0;
     if (!n || !gpl_on() || g_pre_adapt || !pt_open(PT_NEED * n)) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
-    uint64_t t0 = now_ns(), noted = t0, used = 0;
+    uint64_t t0 = now_ns(), noted = t0, used = 0; uint32_t kept = 0;
+    char set[2048], set_now[2048]; int same = pt_set_same(set, sizeof set, set_now, sizeof set_now), retry = g_pt_n && !same;
+    if (!g_pt_n && !pt_set_save()) { free(all); return -3; }   // (nothing stored yet: what follows is made with this start's)
+    if (retry) { pt_line(set); pt_line(set_now); VLOG("shader parts before play: the %u stored ones were made with other settings (%s; now %s): each is tried in the driver, those that no longer fit are made again", g_pt_n, set[0] ? set : "none", set_now[0] ? set_now : "none"); }
     pt_learn();
     ptjob *p = calloc(n, sizeof *p); uint8_t *seen = calloc(g_pt_n + 1, 1);
-    if (p && seen) todo = pt_jobs(all, n, p, &total, seen, &used);
+    if (p && seen) todo = pt_jobs(all, n, retry, p, &total, &left, seen, &used);
     if (p && seen && g_pt_end > 2 * used) {
         g_pt_n = atomic_load(&g_pt_disk); memset(p, 0, n * sizeof *p);
         if (!pt_compact(seen, PT_NEED * n)) { free(all); free(p); free(seen); return -3; }
-        free(seen); seen = calloc(g_pt_n + 1, 1); todo = seen ? pt_jobs(all, n, p, &total, seen, &used) : 0;
+        free(seen); seen = calloc(g_pt_n + 1, 1); todo = seen ? pt_jobs(all, n, retry, p, &total, &left, seen, &used) : 0;
     }
     if (!p || !seen) { free(all); free(p); free(seen); return 1; }
-    uint64_t start = g_pt_end; left = g_pt_n - atomic_load(&g_pt_disk);
-    VLOG("shader parts before play: %u pairs use %u different parts, %u to make, %d earlier recipes' states known (%.1f s to look)", n, total, left, g_pt_learned.pre.n, (now_ns() - t0) / 1e9);
+    uint64_t start = g_pt_end;
+    VLOG("shader parts before play: %u pairs use %u different parts, %u to make or try, %d earlier recipes' states known (%.1f s to look)", n, total, left, g_pt_learned.pre.n, (now_ns() - t0) / 1e9);
     t0 = now_ns();
     pt_progress(total - left, total, 0);
     while (at < todo && !rc) {
@@ -292,12 +335,14 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         pt_main(&g);
         for (int i = 0; i < nt; i++) pthread_join(th[i], NULL);
         if (!alone) vka_pso_prep_end(keys, nkey);
-        at += ng; made += g.made; none += g.none; left -= g.made + g.none;
+        at += ng; made += g.made; none += g.none; kept += g.kept; left -= g.made + g.none + g.kept;
         if (g.failed) rc = -3;
         else pt_progress(total - left, total, 0);
         if (now_ns() - noted > 30000000000ull) { noted = now_ns(); VLOGQ(pso, "shader parts before play: %u parts left, %.0f s, %llu MiB", left, (noted - t0) / 1e9, (unsigned long long)((g_pt_end - start) >> 20)); }
     }
     double s = (now_ns() - t0) / 1e9;
+    if (!rc && retry && !full && !pt_set_save()) rc = -3;
+    if (retry) VLOG("shader parts before play: %u stored parts still fit and stay", kept);
     VLOG("shader parts before play: %u parts made in %.1f s (%.1f ms each), %llu bytes on disk each, %u the driver refused, %u left, result %d", made, s, made ? s * 1000 / made : 0.0,
          (unsigned long long)(made ? (g_pt_end - start) / made : 0), none, left, rc);
     free(all); free(p); free(seen);

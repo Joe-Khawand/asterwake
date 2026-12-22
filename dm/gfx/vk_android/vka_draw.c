@@ -1282,7 +1282,8 @@ static int rp_area_fits(const p_scissor *sc, int has_sc, const vka_dstate *d, co
 static void pass_redrawn(vka_img *const *im, int n) {
     uint64_t vka_frame(void);
     uint64_t f = vka_frame(); int ok = 1;
-    for (int i = 0; i < n && ok; i++) ok = im[i] && im[i]->wr_prev && f - im[i]->wr_prev <= 2;
+    vka_pso_kept_im = NULL;
+    for (int i = 0; i < n && ok; i++) if (!(ok = im[i] && im[i]->wr_prev && f - im[i]->wr_prev <= 2)) vka_pso_kept_im = im[i];
     vka_pso_redrawn = ok;
 }
 // Opens the pass over the bound targets: 0 = it cannot (no target can be an attachment), logged

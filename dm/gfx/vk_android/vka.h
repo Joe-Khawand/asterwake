@@ -417,6 +417,7 @@ typedef struct vka_img {
     int is_video;
     uint64_t last_frame;
     uint64_t wr_frame, wr_prev;   // last two frames with a GPU write or target bind (vka_img_written): vka_draw.c pass_redrawn
+    uint64_t kept_ns;   // the frame's time in pipelines it waited for because this target was not drawn in the two frames before (vka_pso.c kept_time)
     uint64_t gpu_last;       // most recent actual write, including a second submission in the same frame
     uint64_t gpu_first;      // first recorded write's fence in wr_frame (0 for a bind alone)
     uint64_t gpu_until;      // first redraw after recreation: earlier pool reads can still arrive (pfb_hit)
@@ -526,6 +527,7 @@ extern _Thread_local struct grid_tag vka_grid_tag;
 void vka_grid_flush(VkCommandBuffer cb);
 void vka_grid_commit(uint64_t fence);
 void vka_img_read(vka_img *im);    // copy source
+extern vka_img *vka_pso_kept_im; void vka_pso_kept_every(uint64_t ns);   // the target that made the open pass wait; and its time, once the game drew it in many frames in a row
 extern int vka_pso_redrawn;   // the open pass's targets were all drawn in the two frames before (vka_draw.c pass_redrawn): its draws may be skipped for a pipeline made in the background (vka_pso.c)
 #include "vka_lateblend.h"
 extern vklb_draw vka_pso_late;   // the next pipeline call's draw state the key does not hold (vka_draw.c, before vka_gfx_pipeline): DM_VK_PSO_ASYNC_BLEND (vka_pso.c late_draw)
@@ -786,6 +788,7 @@ VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay);
 VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay);   // a dispatch's: VK_NULL_HANDLE while the asynchronous threads make it (DM_VK_CS_ASYNC), the dispatch then skipped
 VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask);   // with vka_shader_img_module's module; VK_NULL_HANDLE = none (then the base one)
 uint64_t vka_compute_cache_id(int *accepted);
+size_t vka_build_switches(char *b, size_t n);   // the switches in force that change what the driver compiles (vka_ctl.c, vka_buildset.h)
 unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped);   // remaining library keys after the verified prefix
 int vka_compute_pass_done(unsigned done, unsigned skipped);   // caller checkpoints first, then publishes the prefix including prior skips
 void vka_compute_report_log(void);
