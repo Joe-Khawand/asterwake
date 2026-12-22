@@ -30,7 +30,9 @@ int vka_guest_vulkan;   // set before the device is made: it then keeps the driv
 enum { NSLOT = 1024 };
 void *vka_gvk_slot[NSLOT] __attribute__((used, visibility("hidden")));
 static const char *g_slot_name[NSLOT]; static int g_nslot;
-// Two ways to each slot's function: straight (recording commands, which is most calls) and through the thread's big host stack
+// Two ways to each slot's function: straight, and through the thread's big host stack. A driver may compile a shader of its own inside any call, a copy or a draw too (the Pixel's Mali driver
+// overran a 64 KB game stack in vkCmdCopyBufferToImage), so only calls that set state go straight. So does vkCmdWaitEvents: its last arguments are on the game's stack
+static int straight(const char *n) { return !strncmp(n, "vkCmdBind", 9) || !strncmp(n, "vkCmdSet", 8) || !strncmp(n, "vkCmdPush", 9) || !strcmp(n, "vkCmdWaitEvents"); }
 extern const char vka_gvk_thunks[], vka_gvk_bthunks[];
 #define THUNKS(label, jump) __asm__(".text\n.p2align 2\n.globl " PLAT_ASM_SYM(label) "\n" PLAT_ASM_HIDDEN " " PLAT_ASM_SYM(label) "\n" PLAT_ASM_SYM(label) ":\n.set " #label "_i, 0\n.rept 1024\n" \
         "    adrp x16, " PLAT_ASM_PAGE(vka_gvk_slot) "+" #label "_i\n    ldr x16, [x16, " PLAT_ASM_PAGEOFF(vka_gvk_slot) "+" #label "_i]\n    " jump "\n.set " #label "_i, " #label "_i + 8\n.endr\n")
@@ -60,7 +62,7 @@ static void *guest_fn(const char *name, int must) {   // must: an address even w
     pthread_mutex_lock(&mu); int i = 0; while (i < g_nslot && strcmp(g_slot_name[i], name)) i++;
     if (i == g_nslot && i < NSLOT && (g_slot_name[i] = strdup(name))) { vka_gvk_slot[i] = V.dev ? driver(name) : NULL; if (!vka_gvk_slot[i]) vka_gvk_slot[i] = (void *)absent; g_nslot++; }
     int ok = i < g_nslot && (must || vka_gvk_slot[i] != (void *)absent); pthread_mutex_unlock(&mu);
-    return ok ? (void *)((strncmp(name, "vkCmd", 5) ? vka_gvk_bthunks : vka_gvk_thunks) + 12 * i) : NULL;
+    return ok ? (void *)((straight(name) ? vka_gvk_thunks : vka_gvk_bthunks) + 12 * i) : NULL;
 }
 void *vka_guest_fn(const char *name) { return guest_fn(name, 1); }   // hle.c resolve_import: an import the host has no entry for
 GVK(vkGetInstanceProcAddr, PFN_vkVoidFunction, VkInstance i, const char *name) { (void)i; return (PFN_vkVoidFunction)guest_fn(name, 0); }
@@ -303,7 +305,8 @@ GVK(vkCmdPipelineBarrier2, void, VkCommandBuffer cb, const VkDependencyInfo *di)
     VkDependencyInfo d = *di; BARRIERS(VkImageMemoryBarrier2, d.imageMemoryBarrierCount, d.pImageMemoryBarriers, DRV(vkCmdPipelineBarrier2)(cb, &d));
 }
 // The render passes the game made, and the pass each command buffer is in. keep: the same pass storing everything; resume: it going on from there (both VK_NULL_HANDLE for several subpasses)
-typedef struct { VkRenderPass keep, resume; int split; } rp_t;
+typedef struct { VkRenderPass keep, resume; int split, whole; } rp_t;   // split: seen split; whole: times it ended unsplit
+enum { WHOLE_ENOUGH = 120 };
 typedef struct { rp_t *rp; VkRenderPass orig; VkFramebuffer fb; VkRect2D area; VkSubpassContents how; } in_t;
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static nvn_hmap g_rp = {.klen = 8}, g_cb = {.klen = 8}, g_modw = {.klen = 8};
 #define KEY(h) (&(uint64_t){(uint64_t)(uintptr_t)(h)})
@@ -331,36 +334,37 @@ GVK(vkDestroyRenderPass, void, VkDevice d, VkRenderPass rp, const VkAllocationCa
     if (r) { DRV(vkDestroyRenderPass)(d, r->keep, NULL); DRV(vkDestroyRenderPass)(d, r->resume, NULL); free(r); }
     DRV(vkDestroyRenderPass)(d, rp, NULL);
 }
-GVK(vkCmdBeginRenderPass, void, VkCommandBuffer cb, const VkRenderPassBeginInfo *bi, VkSubpassContents how) {
-    pthread_mutex_lock(&g_mu); rp_t *rp = nvn_hm_get(&g_rp, KEY(bi->renderPass)); in_t *in = nvn_hm_get(&g_cb, KEY(cb)); int split = rp && rp->split;
+GVKB(vkCmdBeginRenderPass, void, VkCommandBuffer cb, const VkRenderPassBeginInfo *bi, VkSubpassContents how) {
+    pthread_mutex_lock(&g_mu); rp_t *rp = nvn_hm_get(&g_rp, KEY(bi->renderPass)); in_t *in = nvn_hm_get(&g_cb, KEY(cb)); int split = rp && rp->keep && rp->resume && (rp->split || rp->whole < WHOLE_ENOUGH);
     if (!in && (in = calloc(1, sizeof *in))) nvn_hm_put(&g_cb, KEY(cb), in);   // (one small record a command buffer handle, kept: drivers reuse the handles. A pass begun with more than the core fields, such as an imageless framebuffer's views, is not split)
     if (in) *in = (in_t){bi->pNext ? NULL : rp, bi->renderPass, bi->framebuffer, bi->renderArea, how};
     pthread_mutex_unlock(&g_mu);
     VkRenderPassBeginInfo b = *bi; if (split) b.renderPass = rp->keep;
     DRV(vkCmdBeginRenderPass)(cb, &b, how);
 }
-GVK(vkCmdBeginRenderPass2, void, VkCommandBuffer cb, const VkRenderPassBeginInfo *bi, const VkSubpassBeginInfo *si) { h_vkCmdBeginRenderPass(cb, bi, si->contents); }
+GVKB(vkCmdBeginRenderPass2, void, VkCommandBuffer cb, const VkRenderPassBeginInfo *bi, const VkSubpassBeginInfo *si) { h_vkCmdBeginRenderPass(cb, bi, si->contents); }
 static in_t *inside(VkCommandBuffer cb) { pthread_mutex_lock(&g_mu); in_t *in = nvn_hm_get(&g_cb, KEY(cb)); pthread_mutex_unlock(&g_mu); return in && in->rp ? in : NULL; }
-GVK(vkCmdEndRenderPass, void, VkCommandBuffer cb) { in_t *in = inside(cb); if (in) in->rp = NULL; DRV(vkCmdEndRenderPass)(cb); }
-GVK(vkCmdEndRenderPass2, void, VkCommandBuffer cb, const VkSubpassEndInfo *e) { (void)e; h_vkCmdEndRenderPass(cb); }
+GVKB(vkCmdEndRenderPass, void, VkCommandBuffer cb) { in_t *in = inside(cb); if (in) { if (in->rp->whole < WHOLE_ENOUGH) in->rp->whole++; in->rp = NULL; } DRV(vkCmdEndRenderPass)(cb); }
+GVKB(vkCmdEndRenderPass2, void, VkCommandBuffer cb, const VkSubpassEndInfo *e) { (void)e; h_vkCmdEndRenderPass(cb); }
 GVK(vkBeginCommandBuffer, VkResult, VkCommandBuffer cb, const VkCommandBufferBeginInfo *bi) { in_t *in = inside(cb); if (in) in->rp = NULL; return DRV(vkBeginCommandBuffer)(cb, bi); }
 static void full_barrier(VkCommandBuffer cb) {
     VkMemoryBarrier m = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT, .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
     DRV(vkCmdPipelineBarrier)(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &m, 0, NULL, 0, NULL);
 }
-// A command Vulkan allows only outside a render pass, inside one: the pass is ended before it and goes on after it. The first time an attachment the pass does not store is lost; from then
-// on the pass stores everything
+// A command Vulkan allows only outside a render pass, inside one: the pass is ended before it and goes on after it. Nothing the pass drops at its end may be lost there (its depth, which a
+// tile-based GPU then really has not got), so a pass stores everything until it ended WHOLE_ENOUGH times unsplit, and always once it was split. Only a pass first split after that loses it, once
 static in_t *leave(VkCommandBuffer cb, const char *what) {
     in_t *in = inside(cb); if (!in) return NULL;
     if (!in->rp->resume) { VRED_ONCE("%s inside a render pass of several subpasses: given to the driver as it is", what); return NULL; }
-    if (!in->rp->split) { in->rp->split = 1; VLOGQ(vk, "%s inside a render pass: the pass is split there", what); }
+    if (!in->rp->split) { if (in->rp->whole >= WHOLE_ENOUGH) VRED_ONCE("%s: a render pass is split for the first time after %d uses, what it does not store is lost this once", what, WHOLE_ENOUGH); in->rp->split = 1; VLOGQ(vk, "%s inside a render pass: the pass is split there", what); }
     DRV(vkCmdEndRenderPass)(cb); full_barrier(cb); return in;
 }
 static void back(VkCommandBuffer cb, const in_t *in) {
     if (!in) return;
     full_barrier(cb); VkRenderPassBeginInfo b = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = in->rp->resume, .framebuffer = in->fb, .renderArea = in->area}; DRV(vkCmdBeginRenderPass)(cb, &b, in->how);
 }
-#define OUTSIDE(name, params, args) static void h_##name params; HLE_ENTRY(name, h_##name) static void h_##name params { in_t *in = leave(cb, #name); DRV(name) args; back(cb, in); }
+#define PLAIN(...) __VA_ARGS__
+#define OUTSIDE(name, params, args) GVKB(name, void, PLAIN params) { in_t *in = leave(cb, #name); DRV(name) args; back(cb, in); }
 OUTSIDE(vkCmdCopyImage, (VkCommandBuffer cb, VkImage s, VkImageLayout sl, VkImage d, VkImageLayout dl, uint32_t n, const VkImageCopy *r), (cb, s, sl, d, dl, n, r))
 OUTSIDE(vkCmdBlitImage, (VkCommandBuffer cb, VkImage s, VkImageLayout sl, VkImage d, VkImageLayout dl, uint32_t n, const VkImageBlit *r, VkFilter f), (cb, s, sl, d, dl, n, r, f))
 OUTSIDE(vkCmdResolveImage, (VkCommandBuffer cb, VkImage s, VkImageLayout sl, VkImage d, VkImageLayout dl, uint32_t n, const VkImageResolve *r), (cb, s, sl, d, dl, n, r))
