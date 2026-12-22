@@ -1164,6 +1164,7 @@ void vka_rp_end(void) {
     g_zlog_pass = 0;
     vka_oq_pass_end();   // an occlusion query active in the pass ends inside it
     if (R.classic) vk.vkCmdEndRenderPass(g_cb); else vk.vkCmdEndRendering(g_cb);
+    vka_rcg_results();   // its occlusion queries' results, for conditions later in this submission: the barrier below orders the copy too
     vka_barrier(g_cb);   // the pass's writes before whatever reads them next (copies, the present, the next pass's samples)
 #if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
     if (geo_current) geo_active_flush();
@@ -1929,9 +1930,13 @@ static void gmem_reach(uint64_t key, const sb_peek *p) {
     static int span = -1; if (span < 0) span = VKA_ENV("DM_VK_GMEM_REACH", 0);
     if (span <= 0) return;
     static uint64_t lo[DMSH_GMEM_MAP_ENTRIES], hi[DMSH_GMEM_MAP_ENTRIES], bda[DMSH_GMEM_MAP_ENTRIES];
-    static uint8_t table[DMSH_GMEM_MAP_ENTRIES * DMSH_GMEM_MAP_ENTRY];   // (for its hints)
+    static uint32_t slot[DMSH_GMEM_MAP_ENTRIES];   // the hint each slot holds as gmem_map writes it: chunk << 13 | entry
     int k = vka_mem_chunks(lo, hi, bda, DMSH_GMEM_MAP_ENTRIES - 1);
-    vka_gmem_hints(table, lo, hi, k, VKA_ENV("DM_VK_GMEM_HINTS", 1), NULL);
+    memset(slot, 0, sizeof slot);
+    for (int i = 0; i < k; i++) {
+        uint64_t sz = 1ull << DMSH_GMEM_HINT_SHIFT, first = (lo[i] + sz - 1) >> DMSH_GMEM_HINT_SHIFT, last = hi[i] >> DMSH_GMEM_HINT_SHIFT;
+        for (uint64_t c = first; c < last && c < (1ull << (32 - 13)); c++) slot[c % DMSH_GMEM_MAP_ENTRIES] = (uint32_t)(c << 13 | (unsigned)(i + 1));
+    }
     #define SEG(a, out) do { int l_ = 0, h_ = k - 1; out = -1; while (l_ <= h_) { int m_ = (l_ + h_) / 2; if ((a) < lo[m_]) h_ = m_ - 1; else if ((a) >= hi[m_]) l_ = m_ + 1; else { out = m_; break; } } } while (0)
     for (int w = 0; w + 1 < p->n && w < 32; w += 2) {
         uint64_t ptr = (uint64_t)p->w[w] | (uint64_t)p->w[w + 1] << 32; int s0; SEG(ptr, s0);
@@ -1940,7 +1945,7 @@ static void gmem_reach(uint64_t key, const sb_peek *p) {
         for (uint64_t a = ptr; a < ptr + ((uint64_t)span << 20); a += 1u << 16, n++) {
             int s; SEG(a, s);
             if (s < 0) { none++; continue; }
-            uint64_t c = a >> DMSH_GMEM_HINT_SHIFT; uint32_t h; memcpy(&h, table + c % DMSH_GMEM_MAP_ENTRIES * DMSH_GMEM_MAP_ENTRY + VKA_GMEM_HINT_WORD * 4, 4);
+            uint64_t c = a >> DMSH_GMEM_HINT_SHIFT; uint32_t h = slot[c % DMSH_GMEM_MAP_ENTRIES];
             int e = s + 1; if (e > maxe) maxe = e;
             if ((h & 8191) == (uint32_t)e && (h >> 13) == (uint32_t)c && (a >> 32) < 256) hint++;
             else if (e <= 63) srch6++;
@@ -2172,9 +2177,7 @@ static int gmem_map(VkDescriptorBufferInfo *bi) {
     static uint64_t lo[DMSH_GMEM_MAP_ENTRIES], hi[DMSH_GMEM_MAP_ENTRIES], bda[DMSH_GMEM_MAP_ENTRIES];
     int k = vka_mem_chunks(lo, hi, bda, DMSH_GMEM_MAP_ENTRIES - 1);
     for (int i = 0; i < k && i + 1 < DMSH_GMEM_MAP_ENTRIES; i++) { uint64_t e[4] = {lo[i], hi[i], bda[i] - lo[i], 0}; memcpy(s.ptr + (size_t)(i + 1) * DMSH_GMEM_MAP_ENTRY, e, sizeof e); }
-    int seen[4] = {0}, mode = VKA_ENV("DM_VK_GMEM_HINTS", 1); vka_gmem_hints(s.ptr, lo, hi, k, mode, seen);   // the 2 MiB chunks' lookup hints, none at entry 0 (the sink's words: vka_gmem.h)
-    static unsigned made; if (!(++made & (made - 1)))
-        VLOG("raw global memory's table #%u: %d entries; 2 MiB chunks held whole %d, a pool's last part %d, its first part %d, of several pools %d; hints %d (DM_VK_GMEM_HINTS)", made, k, seen[0], seen[1], seen[2], seen[3], mode);
+    vka_gmem_hints(s.ptr, lo, hi, k);   // the 2 MiB chunks' lookup hints, none at entry 0 (the sink's words: vka_gmem.h)
     g_gm.valid = 1; g_gm.count = k; g_gm.gen = gen; g_gm.s = s;   // (a segment that came between the read of gen and the table: the next draw sees a new gen and builds it again)
     *bi = (VkDescriptorBufferInfo){s.buf, s.off, n}; return 1;
 }

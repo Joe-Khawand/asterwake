@@ -2496,10 +2496,11 @@ __attribute__((visibility("default"))) void nxhost_pso_prepare_status(char *buf,
     if (!atomic_load(&g_prep) || !atomic_load(&g_hold_planned)) return;
     double s = (now_ns() - g_prep_t0) / 1e9;
     if (s * 1000.0 < VKA_ENV("DM_VK_PREPARE_SHOW_MS", 1000)) return;
-    uint32_t tot = g_pw_target + atomic_load(&g_hc_total) + atomic_load(&g_pred_total), done = atomic_load(&g_pw_checked) + atomic_load(&g_hc_checked) + atomic_load(&g_pred_checked);
+    int hl = VKA_ENV("DM_VK_HOLD_COMPUTE_S", 20); uint32_t hn = atomic_load(&g_hc_total), hc = vkpg_timed_total(hn, hl), hd = vkpg_timed_done(atomic_load(&g_hc_checked), hn, hl, hc_seconds_left());
+    uint32_t tot = g_pw_target + hc + atomic_load(&g_pred_total), done = atomic_load(&g_pw_checked) + hd + atomic_load(&g_pred_checked);
     if (done > tot) done = tot;
-    unsigned hc = atomic_load(&g_hc_total), pt = atomic_load(&g_pred_total), h0 = atomic_load(&g_pred_heavy0);
-    int step = atomic_load(&g_pw_checked) < g_pw_target ? 0 : atomic_load(&g_hc_checked) < hc ? 1 : pt ? (h0 < pt && atomic_load(&g_pred_checked) >= h0 ? 3 : 2) : hc ? 1 : 0;
+    unsigned pt = atomic_load(&g_pred_total), h0 = atomic_load(&g_pred_heavy0);
+    int step = atomic_load(&g_pw_checked) < g_pw_target ? 0 : hd < hc ? 1 : pt ? (h0 < pt && atomic_load(&g_pred_checked) >= h0 ? 3 : 2) : hc ? 1 : 0;
     pthread_mutex_lock(&g_eta_mu); int eta = vkpg_eta_left(&g_prep_eta, step, s, done, tot); pthread_mutex_unlock(&g_eta_mu);
     if (step >= 1) {
         int left = step == 1 ? hc_seconds_left() : pred_seconds_left(now_ns());

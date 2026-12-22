@@ -467,6 +467,9 @@ static void rcg_flush(void) {   // sub_commit, outside any pass: the queries thi
     }
     g_rcg_copied = g_oq_head;
 }
+// vka_rp_end: a game may ask what is visible and use the answer in one submission (Pokémon Legends: Z-A, 300 to 500 draws a frame), so each pass's results are copied when
+// it has ended, not only at the commit. Nothing is recorded for a pass without queries
+void vka_rcg_results(void) { if (VKA_ENV("DM_VK_RC_GPU", 0)) rcg_flush(); }
 static void rcg_resolve(void) {   // sub_begin: the predicated blocks of finished submissions, from the predicate buffer (what the GPU decided)
     while (g_rcgr_t < g_rcgr_h) {
         const rcg_ent *r = &g_rcgr[g_rcgr_t % RCG_RING];

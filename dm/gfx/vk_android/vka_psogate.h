@@ -96,6 +96,14 @@ static inline int vkpg_eta_left(vkpg_eta *e, int step, double s, uint32_t done, 
     }
     return e->rate > 0 && s - e->t0 >= VKPG_ETA_MIN_S && done < total ? (int)((total - done) / e->rate + 0.5) : -1;
 }
+// A step of n builds that may take limit seconds at most (0: no limit) counts as those seconds when it has more builds than that: the screen's total stays as it was and the
+// share ends at 100 %, not at 11 % beside "Almost done". left: the seconds of the limit still to go
+static inline uint32_t vkpg_timed_total(uint32_t n, int limit) { return limit > 0 && n > (uint32_t)limit ? (uint32_t)limit : n; }
+static inline uint32_t vkpg_timed_done(uint32_t done, uint32_t n, int limit, int left) {
+    uint32_t t = vkpg_timed_total(n, limit);
+    if (t == n || done >= n) return done < t ? done : t;
+    return left <= 0 ? t : (uint32_t)left >= t ? 0 : t - (uint32_t)left;
+}
 static inline int vkpg_hold(int on, int threads, int done, uint64_t held_ns, int limit_s, int stalled, int lost) {
     if (!on) return VKPG_HOLD_OFF;
     if (threads <= 0 || done >= threads) return VKPG_HOLD_DONE;   // (no prewarm thread running: nothing to wait for)
