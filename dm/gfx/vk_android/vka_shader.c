@@ -669,6 +669,7 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
             return NULL;
         }
     }
+    if (w && (m->variant & ~DMSH_VK_MOD_MESH) == DMSH_VK_MOD_DUAL) { size_t n = *nb / 4; vka_spv_dual_source(&w, &n); *nb = n * 4; }   // (made from the base module: fs_module)
     if (w && e && e->stage == DMSH_VK_STAGE_FS && fs_nan_zero_key(e->key)) fs_nan_zero(e->key, &w, nb);
     if (w && V.memu && e && e->stage == DMSH_VK_STAGE_FS && (e->flags & DMSH_VK_F_MESH_PRIM)) {
         size_t on = 0; char e2[160]; uint32_t *o = vka_memu_fs_flat(w, *nb / 4, &on, e2, sizeof e2);
@@ -773,11 +774,21 @@ vka_shader *vka_shader_remap(vka_shader *s, uint64_t map) {
 // A boot prediction's lookups (vka_shader_trial; vka_pso.c vka_prediction.inc): a shader refused then is undone instead of kept (a later draw makes it again and decides),
 // one made then is marked pred_only, and a module refused then marks the trial bad instead of being remembered
 static _Thread_local int g_trial, g_trial_bad;
+// A pixel shader's library module of a variant. A library has MOD_DUAL only for the shaders its profile lists; for any other that writes exactly float colours 0 and 1 it is
+// the base module (in *made), which lib_words rewrites
+int vka_shader_dual(const vka_shader *s) {
+    return s->e->stage == DMSH_VK_STAGE_FS && !s->own_mod && (vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_DUAL) || (s->e->fout_mask == 3 && !(s->e->fout_types & 15) && !s->e->uint_mask));
+}
+static const dmsh_vk_module *fs_module(const vka_shader *s, int variant, dmsh_vk_module *made) {
+    const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, variant);
+    if (m || (variant & ~DMSH_VK_MOD_MESH) != DMSH_VK_MOD_DUAL || !vka_shader_dual(s) || !(m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE | (variant & DMSH_VK_MOD_MESH)))) return m;
+    *made = *m; made->variant = variant; return made;
+}
 VkShaderModule vka_shader_module(vka_shader *s, int variant) {
     if (variant < 0 || variant > DMSH_VK_MOD_SHUFFLE_LDS) return VK_NULL_HANDLE;
     pthread_mutex_lock(&g_mu); held(s, "library"); VkShaderModule have = s->mods[variant]; pthread_mutex_unlock(&g_mu);
     if (have || (variant == DMSH_VK_MOD_BASE && s->own_mod)) return have;   // (own_mod: its maker's module, which the library's words do not give)
-    const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, variant);
+    dmsh_vk_module made; const dmsh_vk_module *m = fs_module(s, variant, &made);
     if (!m) return VK_NULL_HANDLE;
     const char *why = NULL; char err[256];
     VkShaderModule mod = spv_module(s->lib, s->e, m, s->key, &why, err, sizeof err);
@@ -1005,6 +1016,15 @@ unsigned vka_shader_module_diag(vka_shader *s, VkShaderModule mod, uint64_t umas
     return result;
 }
 #endif
+int vka_shader_multi_vp(vka_shader *s) {
+    if (!s->multi_vp) {
+        size_t nb = 0; char err[256] = ""; uint32_t *w = s->own_mod ? NULL : base_words(s, &nb, err, sizeof err);
+        int m = w && vka_spv_builtin(w, nb / 4, 10); free(w);
+        if (m && !V.multi_vp) { VRED_ONCE("shader %016llx picks a viewport and the device has one: drawn through viewport 0", (unsigned long long)s->key); m = 0; }
+        s->multi_vp = m ? 1 : 2;
+    }
+    return s->multi_vp == 1;
+}
 int vka_shader_srgb_opaque(vka_shader *s) {
     if (!s->srgb_opaque) {
         const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
@@ -1038,7 +1058,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
     struct vka_texmod *v = tex_find(s->tex, &k); int again = v != NULL, have = v && vka_mh_get(&v->h, &mod);
     pthread_mutex_unlock(&g_mu);
     if (have) return mod;
-    const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, k.variant);
+    dmsh_vk_module made; const dmsh_vk_module *m = fs_module(s, k.variant, &made);
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
     if (!m) snprintf(err, sizeof err, "no module of variant %d", k.variant);
     if (w) prep_words(s->e, s->key, &w, &nb);

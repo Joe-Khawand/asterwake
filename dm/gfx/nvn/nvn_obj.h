@@ -208,6 +208,7 @@ enum {
     OP_GRAPHICS_PRIORITY, // graphics hint and engine report
     OP_ENGINE_MARKER, // engine, event, domain and copied label
     OP_TESS_INNER, OP_TESS_OUTER,
+    OP_VP_ARRAY,   // scissors or depth ranges of viewports 1 to 15 (p_vp_array); viewport 0's are OP_SCISSOR and OP_DEPTH_RANGE
     OP_COUNT_
 };
 // Payload (immediately follows op_hdr)
@@ -264,6 +265,7 @@ typedef struct {
 } p_viewports;
 typedef struct { int32_t x, y, w, h; } p_scissor;
 typedef struct { float n, f; } p_depth_range;
+typedef struct { int32_t first, n, depth, pad; union { p_scissor sc; p_depth_range dr; } v[15]; } p_vp_array;   // depth: v holds depth ranges, else scissors
 typedef struct { uint32_t on, index; } p_prim_restart;
 typedef struct { int32_t size; } p_patch_size;
 typedef struct { uint32_t value[2]; } p_tess_inner;

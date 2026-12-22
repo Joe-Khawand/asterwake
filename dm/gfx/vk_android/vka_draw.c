@@ -2,7 +2,7 @@
 // and each draw resolves its program to shaders (vka_shader.c), opens the dynamic-rendering pass of the bound targets if none is open, takes a pipeline keyed on the state
 // Vulkan cannot set dynamically here (vka_pso.c), writes set 0 from the binding records (vka_bind.c's walker: push descriptors when they fit, else a set from the submission
 // slot's pool), sets the dynamic state and draws. The pass stays open across draws and closes at anything else (vka_rp_end), followed by a full barrier.
-// What is not here yet, each logged once: SINT attachments and integer vertex formats (no variants), indexed and indirect transform feedback, DrawTexture, line loops and quads through indirect draws,
+// What is not here yet, each logged once: SINT attachments and integer vertex formats (no variants), indexed and indirect transform feedback, line loops and quads through indirect draws,
 // texel buffers, viewport swizzles other than a y flip, indexed patch restart without device support
 #if defined(__ANDROID__)
 #include "vka.h"
@@ -110,7 +110,7 @@ void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults (nvn_mtl.m state_rese
     d->color = (color_st){0, NVN_LOGIC_OP_COPY, NVN_ALPHA_FUNC_ALWAYS}; d->chmask.mask = 0xffffffffu;
     d->poly = (poly_st){NVN_FACE_NONE, NVN_FRONT_FACE_CCW, NVN_POLYGON_MODE_FILL, 0};
     d->ds = (ds_st){0, 1, NVN_DEPTH_FUNC_LESS, 0, NVN_STENCIL_FUNC_ALWAYS, NVN_STENCIL_FUNC_ALWAYS, 1, 1, 1, 1, 1, 1};
-    d->st_vmask[0] = d->st_vmask[1] = d->st_wmask[0] = d->st_wmask[1] = 0xff; d->dr[1] = 1; d->b.samples = 1;
+    d->st_vmask[0] = d->st_vmask[1] = d->st_wmask[0] = d->st_wmask[1] = 0xff; d->dr[1] = 1; d->b.samples = 1; for (int i = 0; i < 16; i++) d->drx[i][1] = 1;
     d->s_vfmt = vka_stamp(); d->s_vbuf = vka_stamp(); d->s_push = vka_stamp();
     for (int st = 0; st < VKA_NSTAGE; st++) { d->s_ssbo[st] = vka_stamp(); d->s_tex[st] = vka_stamp(); }
 }
@@ -345,6 +345,9 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
         }
         break; }
     case OP_DEPTH_RANGE: { const p_depth_range *b = a; d->dr[0] = b->n; d->dr[1] = b->f; break; }
+    case OP_VP_ARRAY: { const p_vp_array *b = a; if (b->first < 1 || b->n < 0 || b->first + b->n > 16) break;
+        for (int i = 0; i < b->n; i++) { if (b->depth) d->drx[b->first + i][0] = b->v[i].dr.n, d->drx[b->first + i][1] = b->v[i].dr.f; else d->scx[b->first + i] = b->v[i].sc, d->scx_mask |= 1u << (b->first + i); }
+        break; }
     case OP_DEPTH_CLAMP: d->depth_clamp = ((const p_depth_clamp *)a)->on; break;
     case OP_DEPTH_BOUNDS: d->dbnd = *(const p_depth_bounds *)a; break;
     case OP_VP_SWIZZLE: { const p_vp_swizzle *b = a; if (b->first >= 0 && b->first + b->n <= 16) memcpy(d->vp_sw[b->first], b->sw, 4 * (size_t)b->n); break; }
@@ -1262,7 +1265,7 @@ static p_set_rt g_miss_rt; static int g_miss_n;   // draws that did not fit a na
 static void rp_miss_reset(void) { g_miss_n = 0; }   // a new submission starts the count again (a later pass on those targets may narrow once more)
 static int rp_area_fits(const p_scissor *sc, int has_sc, const vka_dstate *d, const p_set_rt *rt, int has_rt) {
     if (!R.area_cut || d->rast_discard) return 1;
-    if (!has_sc) return 0;
+    if (!has_sc || d->vp_many) return 0;
     int64_t x1 = (int64_t)sc->x + sc->w, y1 = (int64_t)sc->y + sc->h;
     if (x1 > R.full_w) x1 = R.full_w; if (y1 > R.full_h) y1 = R.full_h;
     if (x1 <= (int64_t)R.area.extent.width && y1 <= (int64_t)R.area.extent.height) return 1;
@@ -1369,7 +1372,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     uint32_t aw = w, ah = h;
     // Passes on very large targets (>= 16M pixels: Splatoon Raiders' 6400x6400 ink map) that load the attachments (no pending clears) and draw inside a scissor covering at most
     // half the target area bound their renderArea to the scissor's far corner (DM_VK_RP_AREA, default 1); a later draw or clear outside that area ends the pass
-    if (VKA_ENV("DM_VK_RP_AREA", 1) && !R.half && (uint64_t)w * h >= (16ull << 20) && !(g_miss_n >= 2 && has_rt && rt_same(rt, 1, &g_miss_rt, 1)) && !PC.n && has_sc && !d->rast_discard) {
+    if (VKA_ENV("DM_VK_RP_AREA", 1) && !R.half && (uint64_t)w * h >= (16ull << 20) && !(g_miss_n >= 2 && has_rt && rt_same(rt, 1, &g_miss_rt, 1)) && !PC.n && has_sc && !d->rast_discard && !d->vp_many) {
         int64_t x0 = sc->x < 0 ? 0 : sc->x, y0 = sc->y < 0 ? 0 : sc->y, x1 = (int64_t)sc->x + sc->w, y1 = (int64_t)sc->y + sc->h;
         if (x1 > w) x1 = w; if (y1 > h) y1 = h;
         if (x1 > x0 && y1 > y0 && (uint64_t)x1 * y1 * 2 <= (uint64_t)w * h && ((uint32_t)x1 < w || (uint32_t)y1 < h)) {
@@ -1563,18 +1566,21 @@ static const VkFormat VSCALED[4][2][2] = {   // [components][8 / 16 bits][unsign
 // The Vulkan format for NVN vertex format f whose shader input has class want (DMSH_VK_TYPE_*): the format's own when its class matches, else the same layout in that class
 // (Vulkan wants the classes equal). An integer format into a float input keeps its own format and *retype says the input's class must change (DMSH_VK_TYPE_SINT / UINT):
 // Maxwell's fetch puts the integer's bits in the register the shader bit-casts, so the vertex module is rewritten to declare that input as an integer vector (vka_spvpatch.c).
+// 32-bit integers the state asks to convert to floats have no Vulkan format: *retype is VIN_CONVERT, the input is read as an integer and converted in the module.
 // VK_FORMAT_UNDEFINED = not mapped
+enum { VIN_CONVERT = 3 };
 static VkFormat vin_format(int f, int want, int *changed, int *retype) {
     *changed = 0; *retype = 0;
     int n = 0, col = -1;   // row (components) and column of VROW, or a scaled / packed format
     if (f >= 0x01 && f <= 0x30) { n = (f - 1) / 12 + 1; col = (f - 1) % 12; }
-    else if (f >= 0x51 && f <= 0x68) {   // integers read as floats (nvn_mtl.m vconv_i2f): USCALED / SSCALED, none for 32 bits
+    else if (f >= 0x51 && f <= 0x68) {   // integers read as floats (nvn_mtl.m vconv_i2f): USCALED / SSCALED, none for 32 bits (ponytail: read as signed there: an unsigned value from 2^31 up turns negative; a mask of its own in the pipeline key if a game has one)
         int i = (f - 0x51) >> 1, sg = (f - 0x51) & 1, bits = 8 << (i % 3); n = i / 3 + 1;
         if (bits < 32 && want == DMSH_VK_TYPE_FLOAT) return VSCALED[n - 1][bits == 16][sg];
-        col = bits == 8 ? 2 + sg : bits == 16 ? 7 + sg : 10 + sg; *changed = want == DMSH_VK_TYPE_FLOAT;
-        if (want == DMSH_VK_TYPE_FLOAT) return VROW[n - 1][col];
+        col = bits == 8 ? 2 + sg : bits == 16 ? 7 + sg : 10 + sg;
+        if (want == DMSH_VK_TYPE_FLOAT) { *retype = VIN_CONVERT; return VROW[n - 1][11]; }
     } else {
-        VkFormat p = f == 0x3D ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : f == 0x69 ? VK_FORMAT_A2B10G10R10_SNORM_PACK32 : f == 0x3F ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : f == 0x9A ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_UNDEFINED;
+        VkFormat p = f == 0x3D ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : f == 0x69 ? VK_FORMAT_A2B10G10R10_SNORM_PACK32 : f == 0x3F ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : f == 0x9A ? VK_FORMAT_B8G8R8A8_UNORM :
+                     f == NVN_FORMAT_RGB10A2_UI2F ? VK_FORMAT_A2B10G10R10_USCALED_PACK32 : f == NVN_FORMAT_RGB10A2_I2F ? VK_FORMAT_A2B10G10R10_SSCALED_PACK32 : VK_FORMAT_UNDEFINED;
         if (p && want != DMSH_VK_TYPE_FLOAT) { *changed = 1; return want == DMSH_VK_TYPE_UINT ? VK_FORMAT_R32_UINT : VK_FORMAT_R32_SINT; }
         return p;
     }
@@ -1586,6 +1592,19 @@ static VkFormat vin_format(int f, int want, int *changed, int *retype) {
     if (want == DMSH_VK_TYPE_FLOAT) return bits < 32 ? VSCALED[n - 1][bits == 16][sg] : VROW[n - 1][9];
     int base = bits == 8 ? 2 : bits == 16 ? 7 : 10;   // the integer of the same width, in the class asked
     return VROW[n - 1][base + (want == DMSH_VK_TYPE_SINT)];
+}
+// f as this device fetches it: one it has no vertex buffer use for is logged once, and a three-component one of 8 or 16 bits is read with the bytes after it as its fourth
+// component (which the shader sees in place of 1)
+static VkFormat vin_device(VkFormat f) {
+    static uint8_t st[256]; if ((unsigned)f >= sizeof st || !f) return f;
+    if (!st[f]) {
+        VkFormatProperties p; vk.vkGetPhysicalDeviceFormatProperties(V.pd, f, &p); st[f] = p.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT ? 1 : 2;
+        if (st[f] == 2) VRED("vertex attribute VkFormat %d is not a vertex buffer format on this device", f);
+    }
+    if (st[f] == 1) return f;
+    for (int c = 0; c < 9; c++) if (f == VROW[2][c]) return VROW[3][c];
+    for (int c = 0; c < 4; c++) if (f == VSCALED[2][c >> 1][c & 1]) return VSCALED[3][c >> 1][c & 1];
+    return f;
 }
 static VkBlendFactor bfac(int f) {
     switch (f) {
@@ -3536,8 +3555,8 @@ static void vin_build(const vka_dstate *d, const vka_shader *vs, vka_gkey *k) {
         if (!(vs->e->vin_mask >> loc & 1)) continue;
         int want = (int)(vs->e->vin_types >> (2 * loc) & 3), changed = 0, retype = 0;
         const va_st *a = (int)loc < d->nattr ? &d->attr[loc] : NULL;
-        VkFormat f = a && a->fmt ? vin_format(a->fmt, want, &changed, &retype) : VK_FORMAT_UNDEFINED;
-        if (retype == DMSH_VK_TYPE_UINT) k->vin_u |= 1u << loc; else if (retype == DMSH_VK_TYPE_SINT) k->vin_s |= 1u << loc;
+        VkFormat f = a && a->fmt ? vin_device(vin_format(a->fmt, want, &changed, &retype)) : VK_FORMAT_UNDEFINED;
+        if (retype == DMSH_VK_TYPE_UINT) k->vin_u |= 1u << loc; else if (retype == DMSH_VK_TYPE_SINT) k->vin_s |= 1u << loc; else if (retype == VIN_CONVERT) { k->vin_u |= 1u << loc; k->vin_s |= 1u << loc; }
         if (a && a->fmt && !f) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("vertex attribute format %#x is not mapped: the input reads zeros", a->fmt); }   // (absent: (0, 0, 0, 1.0))
         if (changed) { static uint64_t seen[4]; unsigned b = a->fmt & 255; if (!(seen[b >> 6] >> (b & 63) & 1)) { seen[b >> 6] |= 1ull << (b & 63);
             VRED("vertex attribute format %#x feeds a %s input: bound as VkFormat %d of that class (values may differ from Maxwell's fetch)", a->fmt, want == 0 ? "float" : want == 1 ? "sint" : "uint", f); } }
@@ -4130,18 +4149,33 @@ static int exclusive_read_only(const vka_shader *sh) {
 // A draw's Vulkan viewport (the draw site's, and the occlusion test's header in vka_memu_draw.inc); fw x fh: the implicit full-target viewport's size. The translator writes
 // clip space for Metal (y up, origin upper left): Metal's viewport, flipped for a lower-left window origin as on Metal, then given a negative height, maps it as Metal does
 // (android/SHADERS.md "Depth and Y")
-static VkViewport draw_viewport(const vka_dstate *d, uint32_t fw, uint32_t fh) {
-    int has_zero = d->vp_mask & 1u;
-    float vx = has_zero ? d->vp[0][0] : 0, vy = has_zero ? d->vp[0][1] : 0, vw = has_zero ? d->vp[0][2] : (float)fw, vh = has_zero ? d->vp[0][3] : (float)fh;
+static VkViewport draw_viewport_i(const vka_dstate *d, uint32_t fw, uint32_t fh, int i) {
+    const float *dr = i ? d->drx[i] : d->dr; if (!(d->vp_mask >> i & 1)) i = 0;   // (a viewport never set: viewport 0's rectangle)
+    int has = d->vp_mask >> i & 1;
+    float vx = has ? d->vp[i][0] : 0, vy = has ? d->vp[i][1] : 0, vw = has ? d->vp[i][2] : (float)fw, vh = has ? d->vp[i][3] : (float)fh;
     // The window origin is the one the viewport was recorded with (p_viewports.origin), not the device's now: the replay runs behind the game's thread, which may have
     // switched it since. A capture from before the origin was recorded, and the implicit full-target viewport, take the device's
-    if (has_zero && d->vp_origin[0] ? d->vp_origin[0] == NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT + 1 : vka_origin_ll()) { vy += vh; vh = -vh; }
-    { uint32_t sw; memcpy(&sw, d->vp_sw[0], 4);
+    if (has && d->vp_origin[i] ? d->vp_origin[i] == NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT + 1 : vka_origin_ll()) { vy += vh; vh = -vh; }
+    { uint32_t sw; memcpy(&sw, d->vp_sw[i], 4);
       if (sw == 0x100) { vy += vh; vh = -vh; }
-      else if (sw) VRED_ONCE("viewport swizzle %d,%d,%d,%d not implemented (drawn unswizzled)", d->vp_sw[0][0], d->vp_sw[0][1] ^ 2, d->vp_sw[0][2] ^ 4, d->vp_sw[0][3] ^ 6); }
-    float n0 = d->dr[0] < 0 ? 0 : d->dr[0] > 1 ? 1 : d->dr[0], n1 = d->dr[1] < 0 ? 0 : d->dr[1] > 1 ? 1 : d->dr[1];
+      else if (sw) VRED_ONCE("viewport swizzle %d,%d,%d,%d not implemented (drawn unswizzled)", d->vp_sw[i][0], d->vp_sw[i][1] ^ 2, d->vp_sw[i][2] ^ 4, d->vp_sw[i][3] ^ 6); }
+    float n0 = dr[0] < 0 ? 0 : dr[0] > 1 ? 1 : dr[0], n1 = dr[1] < 0 ? 0 : dr[1] > 1 ? 1 : dr[1];
     if (!vw) vw = 1; if (!vh) vh = 1;
     return (VkViewport){vx, vy + vh, vw, -vh, n0, n1};
+}
+static VkViewport draw_viewport(const vka_dstate *d, uint32_t fw, uint32_t fh) { return draw_viewport_i(d, fw, fh, 0); }
+// A scissor rectangle (none: the whole area) inside the render area, in the area's pixels; 0 when nothing of it is left
+static int draw_scissor(const p_scissor *sc, VkRect2D area, int half, VkRect2D *out) {
+    *out = area; if (!sc) return 1;
+    int64_t x0 = sc->x < 0 ? 0 : sc->x, y0 = sc->y < 0 ? 0 : sc->y, x1 = (int64_t)sc->x + sc->w, y1 = (int64_t)sc->y + sc->h;
+    if (half) {
+        x0 /= 2; y0 /= 2;
+        x1 = sc->w > 0 ? (x1 + 1) / 2 : x0;
+        y1 = sc->h > 0 ? (y1 + 1) / 2 : y0;
+    }
+    if (x1 > area.extent.width) x1 = area.extent.width; if (y1 > area.extent.height) y1 = area.extent.height;
+    if (x1 <= x0 || y1 <= y0) { *out = (VkRect2D){{0, 0}, {0, 0}}; return 0; }
+    *out = (VkRect2D){{(int32_t)x0, (int32_t)y0}, {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)}}; return 1;
 }
 // DM_VK_MESH_SKIP=<mesh key>,...: the draws of those mesh shaders are skipped. The draw site and the look-ahead of vka_memu_draw.inc both ask, so through compute a
 // skipped draw's task and mesh work is left out too (its writes as well: list a prepass that writes guest memory only together with the passes that read it)
@@ -5105,6 +5139,10 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         }
     }
 #endif
+    // The last stage before the rasterizer. When it picks a viewport the pass covers every scissor, not only the first (its module is read at its first pipeline, or here
+    // for a game that sets more than one)
+    const vka_shader *last_vp = mesh ? sh[7] : sh[2] ? sh[2] : sh[4] ? sh[4] : sh[0];
+    d->vp_many = last_vp->multi_vp == 1 || ((d->scx_mask | (d->vp_mask & ~1u)) && vka_shader_multi_vp((vka_shader *)last_vp));
     if (!rp_begin(rt, has_rt && !capture, sc, has_sc, d, capture)) { COUNT_SKIP(VKS_PASS); return; }
     if (mdi_step && src.ind) R.mdi = src;
     if ((R.df || R.sf) && !R.dread && depth_sampled(sh, d)) R.dread = 1;
@@ -5147,7 +5185,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         uint32_t fm = fs->e->fout_mask;
         if ((umask & fm) && (umask & fm) == (amask & fm) && vka_shlib_module(fs->lib, fs->e, DMSH_VK_MOD_UINT)) variant = DMSH_VK_MOD_UINT;
         else if ((umask & fm) && fs->e->uint_mask == (umask & fm) && vka_shlib_module(fs->lib, fs->e, DMSH_VK_MOD_UINT_MIXED)) variant = DMSH_VK_MOD_UINT_MIXED;
-        else if ((d->color.blend_en & 1) && V.dual_src && vka_shlib_module(fs->lib, fs->e, DMSH_VK_MOD_DUAL)) {
+        else if ((d->color.blend_en & 1) && V.dual_src && vka_shader_dual(fs)) {
             blend_st b0 = adv_blend(d->blend[0]);
             if (is_src1(b0.src_rgb) || is_src1(b0.dst_rgb) || is_src1(b0.src_a) || is_src1(b0.dst_a)) variant = DMSH_VK_MOD_DUAL;
         }
@@ -5186,7 +5224,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         }
     }
     if (src1_used) {
-        VRED_ONCE("a SRC1 blend factor with no dual-source module (MOD_DUAL; the profile's dual_want.tsv) or no dualSrcBlend: the second source reads as zero (DM_NVN_DUAL_WANT=<file> lists every such shader)");
+        VRED_ONCE("a SRC1 blend factor with a pixel shader that does not write exactly float colours 0 and 1, or no dualSrcBlend: the second source reads as zero (DM_NVN_DUAL_WANT=<file> lists every such shader)");
         dual_want_note(fs->key);
     }
 
@@ -5211,7 +5249,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // DM_VK_INSTANCE: a direct indexed draw of one instance with only vertex and pixel shaders, their base modules and no retyped inputs may join the open run (its
     // instanced pipeline stays bound) or start one (decided at the sets, below)
     VkBuffer i_ib = VK_NULL_HANDLE; VkDeviceSize i_io = 0; VkIndexType i_it = VK_INDEX_TYPE_UINT16;
-    int icand = g_inst_on && !d->exclusive_on && !lighting.info.buffer && !mesh && di && !di->ind && !expand && di->instances <= 1 && d->b.base_instance == 0 && sh[1] && !sh[2] && !sh[3] && !sh[4] && !d->rast_discard
+    int icand = g_inst_on && last_vp->multi_vp != 1 && !d->exclusive_on && !lighting.info.buffer && !mesh && di && !di->ind && !expand && di->instances <= 1 && d->b.base_instance == 0 && sh[1] && !sh[2] && !sh[3] && !sh[4] && !d->rast_discard
                 && !(k.vin_u | k.vin_s) && k.fs_variant == DMSH_VK_MOD_BASE && lay.push && vka_enc_on() && inst_ib(di, &i_ib, &i_io, &i_it);
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
     if (VG.mask) icand = 0;
@@ -5277,28 +5315,29 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         } else vin_bind_kept(d);
     }
 
-    // Viewport and scissor (draw_viewport)
+    // Viewport and scissor (draw_viewport). A shader that picks one has the other fifteen set at each of its draws (ponytail: not filtered, few draws do)
+    if (last_vp->multi_vp == 1) {
+        VkViewport vx[15]; VkRect2D sx[15];
+        for (int i = 1; i < 16; i++) {
+            vx[i - 1] = draw_viewport_i(d, R.full_w << R.half, R.full_h << R.half, i);
+            if (R.half) { VkViewport *q = &vx[i - 1]; q->x /= 2; q->y /= 2; q->width /= 2; q->height /= 2; }
+            draw_scissor(d->scx_mask >> i & 1 && !d->rast_discard ? &d->scx[i] : NULL, R.area, R.half, &sx[i - 1]);
+        }
+        vk.vkCmdSetViewport(g_cb, 1, 15, vx); vk.vkCmdSetScissor(g_cb, 1, 15, sx);
+    }
     VkViewport vp = draw_viewport(d, R.full_w << R.half, R.full_h << R.half);
     if (R.half) { vp.x /= 2; vp.y /= 2; vp.width /= 2; vp.height /= 2; }
     DY_SET(vp, vp, vk.vkCmdSetViewport(g_cb, 0, 1, &vp));
     VkRect2D scr = R.area;
     if (has_sc && !d->rast_discard) {
-        int64_t x0 = sc->x < 0 ? 0 : sc->x, y0 = sc->y < 0 ? 0 : sc->y, x1 = (int64_t)sc->x + sc->w, y1 = (int64_t)sc->y + sc->h;
-        if (R.half) {
-            x0 /= 2; y0 /= 2;
-            x1 = sc->w > 0 ? (x1 + 1) / 2 : x0;
-            y1 = sc->h > 0 ? (y1 + 1) / 2 : y0;
-        }
-        if (x1 > R.area.extent.width) x1 = R.area.extent.width; if (y1 > R.area.extent.height) y1 = R.area.extent.height;
-        if (x1 <= x0 || y1 <= y0) {
+        if (!draw_scissor(sc, R.area, R.half, &scr)) {
             // Clipping removes samples. Vertex writes and transform feedback must still run.
-            if (!mesh && !memu_e && !capture && !d->tf_on && !sh[2] && !sh[3] && !sh[4] && exclusive_read_only(sh[0])) {
+            if (!mesh && !memu_e && !capture && !d->tf_on && !sh[2] && !sh[3] && !sh[4] && last_vp->multi_vp != 1 && exclusive_read_only(sh[0])) {
                 if (R.grid_slots) grid_draw_note(d, sh, &k, dw, di, 0, "empty_scissor");
                 if (g_rtl_pass && rtl_room()) VLOG("rt log draw %u: fragment %016llx not drawn: empty scissor %d,%d %dx%d", g_rtl_d++, (unsigned long long)(sh[1] ? sh[1]->key : 0), sc->x, sc->y, sc->w, sc->h);
                 return;
             }
-            scr = (VkRect2D){{0, 0}, {0, 0}};
-        } else scr = (VkRect2D){{(int32_t)x0, (int32_t)y0}, {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)}};
+        }
     }
     { int xs = VKA_ENV("DM_VK_XP_SCISSOR", 0);   // experiment (wrong picture): every draw's scissor cut to xs x xs pixels, to split a pass's GPU time into per-pixel and per-draw work
       if (xs > 0) { if (scr.extent.width > (uint32_t)xs) scr.extent.width = (uint32_t)xs; if (scr.extent.height > (uint32_t)xs) scr.extent.height = (uint32_t)xs; } }

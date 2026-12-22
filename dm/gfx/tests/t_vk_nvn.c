@@ -38,7 +38,7 @@ static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftyp
 #define V_(x) x, sizeof x
     [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSV] = {V_(spv_vsv), 0},
     [S_FSF] = {V_(spv_fsf), 4, -1, 1}, [S_FSU] = {V_(spv_fsu), 4, -1, 1, DMSH_VK_TYPE_UINT}, [S_FSI] = {V_(spv_fsi), 4, -1, 1, DMSH_VK_TYPE_SINT}, [S_FS2] = {V_(spv_fs2), 4, -1, 3},
-    [S_FSD] = {V_(spv_fs2), 4, -1, 3, 0, V_(spv_fsd)}, [S_FST] = {V_(spv_fst), 4, 1, 1},
+    [S_FSD] = {V_(spv_fs2), 4, -1, 3}, [S_FST] = {V_(spv_fst), 4, 1, 1},
     [S_CSF] = {V_(spv_csf), 5, 1}, [S_CSU] = {V_(spv_csu), 5, 1 | DMSH_VK_DIM_UINT}, [S_CSI] = {V_(spv_csi), 5, 1 | DMSH_VK_DIM_SINT}, [S_CSA] = {V_(spv_csa), 5, 1 | DMSH_VK_DIM_ARRAY},
     [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1},
 };
@@ -342,7 +342,7 @@ static void g_viewport(void) {
     { clearf(0, 0, 0, 0); P(nvnCommandBufferSetScissors)(&cmd, 0, 1, (int[4]){2, 3, 5, 4}); quad(S_VS, S_FSF, one, 16, 0.5f); P(nvnCommandBufferSetScissor)(&cmd, 0, 0, W, H); read_rt(t, 20 * K); } submit();
     for (int s = 0; s < 4; s++) { int x = s & 1 ? 12 : 3, y = s & 2 ? 3 : 12; T(covered((size_t)s * 4 * K) == 64 && px((size_t)s * 4 * K, x, y)[0] == 1, "viewport swizzle x %s y %s: %d pixels, corner %g", s & 1 ? "negative" : "positive", s & 2 ? "negative" : "positive", covered((size_t)s * 4 * K), px((size_t)s * 4 * K, x, y)[0]); }
     T(covered(16 * K) == 128 && px(16 * K, 3, 3)[0] == 1 && px(16 * K, 12, 3)[0] == 0, "viewport swizzle exchanging x and y: %d pixels", covered(16 * K)); T(covered(20 * K) == 20 && px(20 * K, 2, 3)[0] == 1, "scissor 2,3 5x4: %d pixels", covered(20 * K));
-    if (V.multi_vp && getenv("T_VIEWPORTS")) { begin(); states(); target(t, NULL); clearf(0, 0, 0, 0); float vp[16]; int sc[16]; for (int i = 0; i < 4; i++) { float v4[4] = {(i & 1) * 8, (i >> 1) * 8, 8, 8}; memcpy(vp + 4 * i, v4, 16); int s4[4] = {(i & 1) * 8, (i >> 1) * 8, 8 - i, 8}; memcpy(sc + 4 * i, s4, 16); }
+    if (V.multi_vp) { begin(); states(); target(t, NULL); clearf(0, 0, 0, 0); float vp[16]; int sc[16]; for (int i = 0; i < 4; i++) { float v4[4] = {(i & 1) * 8, (i >> 1) * 8, 8, 8}; memcpy(vp + 4 * i, v4, 16); int s4[4] = {(i & 1) * 8, (i >> 1) * 8, 8 - i, 8}; memcpy(sc + 4 * i, s4, 16); }
         P(nvnCommandBufferSetViewports)(&cmd, 0, 4, vp); P(nvnCommandBufferSetScissors)(&cmd, 0, 4, sc); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSV, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, one, 16); P(nvnCommandBufferDrawArraysInstanced)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4, 0, 4); read_rt(t, 0); submit();
         T(covered(0) == 208, "four viewports with their own scissors: %d pixels, expected 208", covered(0)); }
     free(t);

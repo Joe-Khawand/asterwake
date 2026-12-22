@@ -58,7 +58,8 @@ _Static_assert(OP_GRAPHICS_PRIORITY == 66 && sizeof(p_graphics_priority) == 24, 
 _Static_assert(OP_ENGINE_MARKER == 67 && sizeof(nvn_marker_id) == 8 && offsetof(p_engine_marker, label) == 8, "stable engine marker");
 _Static_assert(OP_TESS_INNER == 68 && sizeof(p_tess_inner) == 8, "stable inner patch levels");
 _Static_assert(OP_TESS_OUTER == 69 && sizeof(p_tess_outer) == 16, "stable outer patch levels");
-_Static_assert(OP_COUNT_ == 70, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
+_Static_assert(OP_VP_ARRAY == 70 && sizeof(p_vp_array) == 16 + 15 * 16, "stable viewport arrays");
+_Static_assert(OP_COUNT_ == 71, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
 
 const char *cap_layout(void) {
     // sizes and pointer offsets as the walk knows them (the asserts above hold them to nvn_obj.h); bump this text with any change to the walk
@@ -100,7 +101,7 @@ int cap_rec_fields(uint32_t op, uint8_t *payload, uint32_t size, const cap_ops *
         case OP_CLEAR_COLOR: return plen == sizeof(p_clear_color) || plen == sizeof(p_clear_color_exact);
         case OP_END: case OP_BEGIN: case OP_CLEAR_DS: case OP_VIEWPORTS: case OP_SCISSOR: case OP_DEPTH_RANGE: case OP_BIND_VATTR:
         case OP_BIND_VSTREAM: case OP_BIND_TEX1: case OP_STENCIL: case OP_POLY_OFFSET: case OP_BARRIER: case OP_COPY_STRIDE: case OP_BLEND_COLOR: case OP_RESET_COUNTER:
-        case OP_DEPTH_CLAMP: case OP_DEPTH_BOUNDS: case OP_RAST_DISCARD: case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_DRAW_TEX:   // OP_DRAW_TEX: a texture handle, read through the pools at replay
+        case OP_VP_ARRAY: case OP_DEPTH_CLAMP: case OP_DEPTH_BOUNDS: case OP_RAST_DISCARD: case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_DRAW_TEX:   // OP_DRAW_TEX: a texture handle, read through the pools at replay
             return 1;
         case OP_BIND_STATE: {
             if (plen < offsetof(p_bind_state, bytes) + 4) return 0;

@@ -736,7 +736,8 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
             P->ts.pNext = &P->domain_origin;
         } else P->ts.patchControlPoints = 3;   // pre-rasterization libraries made speculatively without a draw topology
     }
-    P->vp = (VkPipelineViewportStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};   // one viewport, as nvn_mtl.m draws
+    P->vp = (VkPipelineViewportStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};   // one viewport, as nvn_mtl.m draws, unless
+    { vka_shader *last = mesh ? sh[7] : sh[2] ? sh[2] : sh[4] ? sh[4] : sh[0]; if (last && vka_shader_multi_vp(last)) P->vp.viewportCount = P->vp.scissorCount = 16; }   // the last stage before the rasterizer picks one
     P->rs = (VkPipelineRasterizationStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .depthClampEnable = k->depth_clamp && V.depth_clamp,
         .polygonMode = (VkPolygonMode)k->poly_mode, .lineWidth = 1.0f};
     if (k->provoking_last && V.provoking_last) {
@@ -1332,7 +1333,7 @@ static unsigned pre_probe(const VkGraphicsPipelineCreateInfo *ci0, const pstate 
     VkGraphicsPipelineCreateInfo c = *ci0; c.pNext = NULL;
     VkResult r_nori = try_lib(c, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT, g_pc, 0); NOTE("no VkPipelineRenderingCreateInfo", r_nori);
     VkViewport vp0 = {0, 0, 64, 64, 0, 1}; VkRect2D sc0 = {{0, 0}, {64, 64}};
-    VkPipelineViewportStateCreateInfo vps = P->vp; vps.pViewports = &vp0; vps.pScissors = &sc0;
+    VkPipelineViewportStateCreateInfo vps = P->vp; vps.pViewports = &vp0; vps.pScissors = &sc0; vps.viewportCount = vps.scissorCount = 1;
     c = *ci0; c.pViewportState = &vps; c.pDynamicState = NULL;
     VkResult r_nodyn = try_lib(c, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT, g_pc, 0); NOTE("no dynamic state", r_nodyn);
     VkPipelineShaderStageCreateInfo st[4]; int pinned = 0;

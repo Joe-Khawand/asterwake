@@ -284,7 +284,17 @@ int main(void) {
         free(o);
     }
     CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 4, 0, &on, err, sizeof err), "a location the module does not read is refused");
-    CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 1, 1, &on, err, sizeof err), "a location both uint and int is refused");
+    {   // vka_spv_dual_source: the output at location 1 goes to location 0, index 1; a module without one is left as it is
+        uint32_t m[] = {0x07230203, 0x00010000, 0, 8, 0, 4u << 16 | 71, 5, 30, 0, 4u << 16 | 71, 6, 30, 1, 4u << 16 | 59, 4, 5, 3, 4u << 16 | 59, 4, 6, 3};
+        size_t mn = sizeof m / 4; uint32_t *d = malloc(sizeof m); memcpy(d, m, sizeof m);
+        CHECK(vka_spv_dual_source(&d, &mn) == 1 && mn == sizeof m / 4 + 4 && d[8] == 0 && d[12] == 0 && d[13] == (4u << 16 | 71) && d[14] == 6 && d[15] == 32 && d[16] == 1 && d[17] == (4u << 16 | 59), "output 1 as the second source");
+        CHECK(vka_spv_dual_source(&d, &mn) == 0 && mn == sizeof m / 4 + 4, "a module already made so is unchanged");
+        free(d);
+    }
+    o = vka_spv_vin_retype(SPV_TRI_VERT, n, 1, 3, &on, err, sizeof err);
+    CHECK(o && count_op(o, on, 111) > count_op(SPV_TRI_VERT, n, 111), "a location in both masks is converted to floats: %s", err);
+    if (o && val) CHECK(validate(o, on, "selftest vertex, one input converted"), "valid SPIR-V");
+    free(o);
     {   // vka_spv_subgroup_rows: a module decorating BuiltIn SubgroupId (40) or NumSubgroups (38) addresses whole subgroups; SubgroupLocalInvocationId (41) alone does not
         uint32_t m[] = {0x07230203, 0x00010300, 0, 8, 0, 2u << 16 | 17, 1, 4u << 16 | 71, 5, 11, 41, 4u << 16 | 71, 6, 11, 40};   // OpCapability Shader; OpDecorate %5/%6 BuiltIn
         CHECK(vka_spv_subgroup_rows(m, sizeof m / 4), "SubgroupId found");

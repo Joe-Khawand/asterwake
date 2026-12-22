@@ -1408,6 +1408,16 @@ The Vulkan layer (`dm/gfx/vk/hle_vk.m`) was written for Hades; Super Mario Galax
 - **Fix:** `dmsh_build.py` `fs_dual` gives a pixel shader listed in the profile's `dual_want.tsv` that writes exactly colours 0 and 1 a second entry point, `main0_d`, the same body with output 1 as `[[color(0), index(1)]]` (`entry_d` in its reflection). `pso_desc` takes it for a pipeline whose output-0 target blends with a `SRC1` factor (`pso_reads_src1`); output 1's attachment, if the pass has one, is then left unwritten, as on Maxwell. A shader without the entry point blends with zero for the second source, as an unwritten one, with a red line naming it, and `DM_NVN_DUAL_WANT=<file>` appends every such key to a file for the profile's list. Only listed shaders get the entry point: 5,474 of Arceus's 6,156 pixel shaders write exactly colours 0 and 1, nearly all for a second render target. `t_missing_src1` checks both Metal pipeline paths with the entry point.
 - **Found on:** [Pokémon Legends: Arceus](../../dm/games/01001F5010DFA000/README.md): `f4f36a03b0c6691d` (`system_resource/gfx2/shader/env/system/ha_post_effects.bnsh`, variation 4: RGBA16Float, destination factor `SRC1_ALPHA`) and `ff45da02e225f961`, in the first minute.
 
+### Two-source blending, vertex integers and viewports without a profile (Android)
+
+- **Symptom:** (Android) three silent differences from the console: a pipeline blending with a `SRC1` factor used zero for the second source unless the profile's `dual_want.tsv` listed its pixel shader; 32-bit integer vertex attributes that NVN converts to floats (`*32_UI2F`, `*32_I2F`) reached the shader as raw bits; scissors, depth ranges and viewports of indexes 1 to 15 were dropped.
+- **Fix:** general, in the host:
+  - `vka_shader_dual` / `fs_module` (`vka_shader.c`): a pixel shader that writes exactly float colours 0 and 1 gets the module with output 1 at Location 0, Index 1 from its base module (`vka_spv_dual_source`) when a pipeline blends with `SRC1`.
+  - `vka_spv_vin_retype` (`vka_spvpatch.c`): a location in both masks is read as an integer and converted (`OpConvertSToF`). `RGB10A2_UI2F` / `_I2F` use the packed scaled formats. An attribute format the device cannot fetch is logged once, and an 8- or 16-bit one of three components is read with four (`vin_device`).
+  - `OP_VP_ARRAY` records the other scissors and depth ranges. A pipeline whose last stage before the rasterizer writes `ViewportIndex` (`vka_shader_multi_vp`) has 16 viewports and its draws set them all; every other pipeline and draw is as before.
+- **Limits:** a 32-bit unsigned attribute from 2^31 up converts as negative. `ViewportMask` (one primitive to several viewports) has no Vulkan counterpart on Adreno and still draws to viewport 0. Viewport swizzles other than a y flip are logged once and drawn unswizzled.
+- **Check:** `dm/gfx/tests/t_vk_nvn.c` groups `blend`, `vertex` and `viewport` on an Apple M3 through MoltenVK, `t_android_spvpatch`. No phone run yet.
+
 ### Dual-source blending from output location 1
 
 - **Symptom:** Metal refuses the pipeline: "Fragment shader does not write to render target color(0), index(1)".

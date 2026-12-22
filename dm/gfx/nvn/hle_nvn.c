@@ -5936,12 +5936,18 @@ NVN(nvnCommandBufferDrawElementsIndirect, void, NVNcommandBuffer *c, NVNdrawPrim
 // Viewport / scissor / depth range: single and multiple forms
 NVN(nvnCommandBufferSetViewport, void, NVNcommandBuffer *c, int x, int y, int w, int h) { float v[4] = {(float)x, (float)y, (float)w, (float)h}; h_nvnCommandBufferSetViewports(c, 0, 1, v); }
 NVN(nvnCommandBufferSetScissors, void, NVNcommandBuffer *c, int first, int n, const int *r) {
+    if ((unsigned)first > 16 || (unsigned)n > 16u - (unsigned)first) { LOG("[RED] SetScissors first=%d n=%d", first, n); return; }
     if (first == 0 && n >= 1) h_nvnCommandBufferSetScissor(c, r[0], r[1], r[2], r[3]);
-    if (first + n > 1) ONCE_LOG("[RED] SetScissors first=%d n=%d: the host uses only index 0", first, n);
+    int s = first == 0; if (n <= s) return;
+    p_vp_array *a = RECN(c, OP_VP_ARRAY, p_vp_array, v, n - s); a->first = first + s; a->n = n - s; a->depth = 0; a->pad = 0;
+    for (int i = s; i < n; i++) memcpy(&a->v[i - s].sc, r + 4 * i, 16);
 }
 NVN(nvnCommandBufferSetDepthRanges, void, NVNcommandBuffer *c, int first, int n, const float *r) {
+    if ((unsigned)first > 16 || (unsigned)n > 16u - (unsigned)first) { LOG("[RED] SetDepthRanges first=%d n=%d", first, n); return; }
     if (first == 0 && n >= 1) h_nvnCommandBufferSetDepthRange(c, r[0], r[1]);
-    if (first + n > 1) ONCE_LOG("[RED] SetDepthRanges first=%d n=%d: the host uses only index 0", first, n);
+    int s = first == 0; if (n <= s) return;
+    p_vp_array *a = RECN(c, OP_VP_ARRAY, p_vp_array, v, n - s); a->first = first + s; a->n = n - s; a->depth = 1; a->pad = 0;
+    for (int i = s; i < n; i++) a->v[i - s].sc = (p_scissor){0}, a->v[i - s].dr = (p_depth_range){r[2 * i], r[2 * i + 1]};
 }
 
 // GPU waits: the commands after one run once the event holds the value (EQUAL, or GEQUAL_WRAP: (uint32_t)(event - value) < 0x80000000) or the sync is reached. Recorded; the
