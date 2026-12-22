@@ -2,6 +2,13 @@
 
 ## Build tools
 
+### Prepare keeps stale shaders after a same-size rebuild
+
+- **Symptom:** Prepare finishes but the packed shader library still contains the previous shader after a rebuild of the same size.
+- **Cause:** The final copy accepted any equal size above 1 MiB. A shader can change a few words without changing its size. The new inputs stamp could then accompany the old library.
+- **Fix:** Compare distinct files in bounded chunks and replace the library before its stamp. A code-only job that adopts the same path needs no payload reads. Each module pass reads the shared rewriter inputs once and extends independent copies for the module checks. A later pass reads the inputs again.
+- **Found on:** Synthetic Android packing fixtures in `dm/tools/tests/test_pack_android.py`. This covers publication from a current cache. Selecting the right cache for changed source data is a separate check.
+
 ### Android refuses an unlisted Switch game before startup
 
 - **Symptom:** Add game says the app does not include an AArch64 Switch title. A generated pack for the same title reaches the native error `invalid selected title ID`.
@@ -124,6 +131,20 @@
 - **Cause:** `shader_split.py`'s `unzs` read a `.zs` file through `romfs.open`, which reads inside the image, but then handed its path to the `zstd` command, which can only open real files (`Not a directory`).
 - **Fix:** `unzs` feeds the command the bytes it read (`input=`). No other tool hands an external command a path inside the image. Test: `test_romfs_read.py` `test_zstd_file_inside_an_image`.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#shaders): every file of its RomFS is zstd-compressed, 13,744 left out in both versions; the first image-backed build after the folder extraction.
+
+### A shared storage alias misses a prepared build
+
+- **Symptom:** The launcher cannot find a generated pack through `/sdcard` when the same file was prepared under `/storage/emulated/0`.
+- **Cause:** The registry hashed the literal path while the game list already treated shared storage aliases as equivalent.
+- **Fix:** Use the frontend's normalized path for registration and lookup. Read a previous literal record only when a normalized record is absent. Keep each title and volume separate.
+- **Found on:** [Pokémon Legends Z-A](../../dm/games/0100F43008C44000/README.md#found-on-this-game). Checked for both generations in `GameListJvmTest`.
+
+### An automatically prepared NUP reports an unknown display version
+
+- **Symptom:** The pack selects the requested update and build IDs, yet the generic host receives `?` for `GetDisplayVersion`.
+- **Cause:** The survey reads loose control data. A NUP can store the same version in a package metadata record. The packer copied the unknown display field into the runtime profile.
+- **Fix:** Fill an unknown display field in the packed provisional profile from the selected package alone. Preserve the survey, rewrite keys, module IDs and numeric version. Missing or invalid metadata leaves the field unknown.
+- **Found on:** Synthetic Android imports from a file descriptor in `test_android_discovery.py`. The label alone cannot establish whether a game mounted its add-ons.
 
 ### A NUP reports two base packages before Play
 
@@ -345,6 +366,13 @@
 - **Fix:** general: the results live in the app's own storage, where the split's kept scan results already are (`getNoBackupFilesDir()/xlate/<title ID>`, `Outputs.results`; tests `OutputsJvmTest`, `test_android_outputs.py`). A job an earlier app began with its results beside it finishes there; Done, a changed app and Delete working files delete both places. `vk_android_build.py` is unchanged (`DMSH_VK_CHAIN` does not move).
 - **Checked:** Mario Tennis Fever's 35,045 shaders in about 14 minutes on a Galaxy Z Fold 7 (the same SM8750 / Adreno 830 as the Odin 3), up to about 3,300 a minute. The Odin 3 has not prepared it again since.
 - **Found on:** Mario Tennis Fever (`0400D4201C6EA000`, profile in pull request #268), the first game with this many shaders prepared on the phone; applies to every game prepared on the phone.
+
+### A generated update translates every shader again
+
+- **Symptom:** Prepare starts from the previous build's cache but reports zero translation results with matching inputs after a game update.
+- **Cause:** A generated profile lists a single build in `shader_versions`. Including this label in every entry's proof invalidates even unchanged shader records and pairs.
+- **Fix:** Keep the actual version in the library stamp. For individual results normalize only a single numeric label. Check the complete record, shader facts, tool configuration and dependencies. A previous index can supply its original label to reconstruct its proof on the audited tool version. The builder still verifies the candidate library entry against the index.
+- **Found on:** [Pokémon Legends Z-A](../../dm/games/0100F43008C44000/README.md#found-on-this-game), generated base to 2.0.2.
 
 ### A selected profile's shader update translates its whole selection again
 
