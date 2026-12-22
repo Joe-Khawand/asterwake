@@ -3777,6 +3777,22 @@ static uint32_t *read_indices(uint64_t addr, int itype, uint32_t count) {
     free(raw); return o;
 }
 
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+// A quad strip of n vertices has (n - 2) / 2 quads: an unpaired last vertex adds nothing, but the Vulkan triangle strip it is drawn as makes one more triangle of it.
+static int32_t quad_strip_count(int32_t n) { return n < 4 ? 0 : n & ~1; }
+// 1 = a part between restarts has such a vertex: the draw needs its complete quads as a list. Unreadable indices keep the strip (0)
+static int quad_strip_unpaired(const p_draw_idx *di, uint32_t cut) {
+    if (di->count < 3) return 0;
+    uint32_t *ix = read_indices(di->ibuf, di->itype, (uint32_t)di->count), part = 0; int found = 0;
+    if (!ix) return 0;
+    for (int32_t i = 0; i <= di->count && !found; i++) {
+        if (i < di->count && ix[i] != cut) { part++; continue; }
+        found = part >= 3 && (part & 1); part = 0;
+    }
+    free(ix); return found;
+}
+#endif
+
 static void index_release(uint32_t **p) {
     if (*p) free(*p);
 }
@@ -4899,6 +4915,9 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (!mesh && !memu_e && dead_draw(d, sh, rt, has_rt)) { g_dead_draws++; vka_rtlog_skip(rt, has_rt, d, "not drawn: it changes nothing"); return; }
     if (!g_pp_side) rd_run(d);   // rasterizer-discard runs (above draw_body)
     uint32_t compact_list = 0;
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+    p_draw even_dw; p_draw_idx even_di;
+#endif
     int prim = dw ? dw->prim : di->prim, expand = 0;
     VkPrimitiveTopology topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;   // (a mesh pipeline's: every translated mesh shader outputs triangles)
     if (memu_e) topo = memu_e->points ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -4908,6 +4927,11 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         if (expand == 2 && di && !capture && d->restart.on) topo = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
         if (expand < 0) SKIP("primitive type %d not on Vulkan: the draw is skipped", prim);
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+        if (prim == NVN_DRAW_PRIMITIVE_QUAD_STRIP && !capture && !(dw ? dw->ind : di->ind)) {   // (an indirect draw's count is the GPU's: still the plain strip)
+            if (dw) { even_dw = *dw; even_dw.count = quad_strip_count(dw->count); dw = &even_dw; }
+            else if (!d->restart.on) { even_di = *di; even_di.count = quad_strip_count(di->count); di = &even_di; }
+            else if (quad_strip_unpaired(di, d->restart.index)) { expand = 3; topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; }
+        }
         if (di && !capture && !expand && d->restart.on && !index_restart_ok(topo, di->itype, d->restart.index, !!di->ind, &compact_list))
             SKIPD(VKS_FEATURE, "indexed draw needs unavailable restart support (topology %d, type %d, index %#x)", topo, di->itype, d->restart.index);
 #endif
@@ -5451,10 +5475,10 @@ draw_part:
             vk.vkCmdDrawIndexedIndirect(g_cb, qb, qo, 1, 20);
         } else {
             uint32_t count = (uint32_t)(dw ? dw->count : di->count), *src = NULL;
-            if (count > INT32_MAX || count < (expand == 1 ? 4u : 2u)) return;
+            if (count > INT32_MAX || count < (expand == 2 ? 2u : 4u)) return;
             if (di && !(src = prepared_indices ? prepared_indices : read_indices(di->ibuf, di->itype, count))) SKIP("indices at %#llx are not readable: the draw is skipped", (unsigned long long)di->ibuf);
             // Upper bounds for all segments together. The source count is a positive signed 32-bit value.
-            uint32_t nout = expand == 1 ? count / 4 * 6 : restart ? count * 2 : count + 1; vka_span s;
+            uint32_t nout = expand == 1 ? count / 4 * 6 : expand == 3 ? count / 2 * 6 : restart ? count * 2 : count + 1; vka_span s;
             if (!nout || !vka_scratch_indices(4 * (VkDeviceSize)nout, 4, &s)) { if (!prepared_indices) free(src); return; }
             uint32_t *o = (uint32_t *)s.ptr, base = dw ? (uint32_t)dw->first : 0;
             // Compare before baseVertex. Restart ends the current primitive and starts a fresh group.
@@ -5466,6 +5490,10 @@ draw_part:
                     static const uint8_t t[6] = {0, 1, 2, 0, 2, 3};
                     for (uint32_t q = first; q + 4 <= end; q += 4)
                         for (int j = 0; j < 6; j++) o[nout++] = src ? src[q + t[j]] : base + q + t[j];
+                } else if (expand == 3) {   // a quad strip's part: the two triangles Vulkan's strip makes of each complete quad
+                    static const uint8_t t[6] = {0, 1, 2, 1, 3, 2};
+                    for (uint32_t q = first; q + 4 <= end; q += 2)
+                        for (int j = 0; j < 6; j++) o[nout++] = src[q + t[j]];
                 } else if (restart) {
                     if (end - first < 2) continue;
                     for (uint32_t i = first + 1; i < end; i++) { o[nout++] = src[i - 1]; o[nout++] = src[i]; }
