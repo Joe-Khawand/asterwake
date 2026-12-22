@@ -51,7 +51,7 @@ static int mode(int comp, int sampled, unsigned flags) {
 int main(int argc, char **argv) {
     nvn2 = atoi(argv[1]); assert(argc == 2);
     static const unsigned pools[] = {UNCACHED, CACHED, NOACCESS};
-    static const unsigned blocked[] = {NVN_TEXTURE_FLAGS_IMAGE, NVN_TEXTURE_FLAGS_COMPRESSIBLE, NVN_TEXTURE_FLAGS_SPARSE};
+    static const unsigned blocked[] = {NVN_TEXTURE_FLAGS_IMAGE, NVN_TEXTURE_FLAGS_COMPRESSIBLE};
     for (int p = 0; p < 3; p++) for (int bits = 0; bits < 16; bits++) {
         pool_flags = pools[p]; data = bits & 1; flushed = bits >> 1 & 1; gpu_over = bits >> 2 & 1; int comp = bits >> 3;
         key = 0; int off = mode(comp, 1, 0);
@@ -68,7 +68,8 @@ int main(int argc, char **argv) {
         int first = mode(comp, 0, 0);
         assert(first == (comp && data && pool_flags != NOACCESS ? ST_TRACK :
                          data && (comp || pool_flags != CACHED || flushed) ? ST_FILL : ST_ZERO));
-        for (int i = 0; i < 3; i++) assert(mode(comp, 1, blocked[i]) != ST_TRACK);
+        for (int i = 0; i < 2; i++) assert(mode(comp, 1, blocked[i]) != ST_TRACK);
+        assert(mode(comp, 1, NVN_TEXTURE_FLAGS_SPARSE) == ST_TRACK);   // the flag alone, in an ordinary pool, says nothing (test_vka_sparse_flag.py)
     }
     // An evicted render target made again over empty storage has lost its content, tracked or not: the eviction rule must still learn from it
     pool_flags = UNCACHED; flushed = gpu_over = 0; tex_t t = {.mem = storage};
