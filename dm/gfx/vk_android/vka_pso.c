@@ -3111,6 +3111,14 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t um
 // normal path then)
 static int ps_has(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k, size_t len);
 static int ps_obtain(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, uint64_t t_make, int bg);
+// 1 = both shader parts of j are made, or stored and loaded here. *P is j's state, the caller's to free once its build is done: it holds the shaders' modules, so the build makes none again
+static int parts_ready(const as_job *j, pstate **P) {
+    const vka_gkey *k = &j->k; gpl_parts G; *P = NULL;
+    if (j->cs || !gpl_on() || j->sh[7] || k->exclusive || k->conservative || k->representative || !VKA_ENV("DM_VK_PSO_JOIN", 1)) return 0;
+    if (!(*P = calloc(1, sizeof **P)) || !pstate_fill(*P, j->sh, &j->lay, k) || (*P)->generated) return 0;
+    gpl_keys(*P, k, &G);
+    return gpl_ready(&G) || parts_load(*P, k, &G, 0);
+}
 static void *as_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-psoasync"); vka_fp_host("vk-psoasync");
     setpriority(PRIO_PROCESS, 0, 10);   // as the prewarm threads, under the game
@@ -3139,12 +3147,15 @@ static void *as_main(void *a) {
         if (j->load && ps_obtain(j->g, j->len, j->sh, &j->lay, &j->k, j->t0, 1)) { atomic_fetch_add(&g_as_made, 1); atomic_fetch_sub(&g_as_depth, 1); free(j); continue; }   // (before the gate: a store load compiles nothing; one that fails is compiled below)
         const vka_shader *pre = j->cs ? j->sh[5] : j->sh[7] ? j->sh[7] : j->sh[0];
         uint64_t key = pre ? pre->key : (j->sh[1] ? j->sh[1]->key : 0);
-        int tok = gate_enter(1, gate_heavy(pre, j->cs ? NULL : j->sh[1]), NULL);   // the frame's: its draws (dispatches) are skipped until it is made, so it goes before the speculative ones
-        gate_hold(tok, key);
+        // A join of parts that are made or stored compiles nothing, so it does not wait for the gate either: in Mario Kart World's first play (the Thor, 2026-12-22) seven pipelines
+        // of 11 ms in all waited up to 810 ms there behind the optimizer's compiles, and 510 draws were left out
+        pstate *held; int joins = parts_ready(j, &held);
+        int tok = joins ? -1 : gate_enter(1, gate_heavy(pre, j->cs ? NULL : j->sh[1]), NULL);   // the frame's: its draws (dispatches) are skipped until it is made, so it goes before the speculative ones
+        if (!joins) gate_hold(tok, key);
         uint64_t t0 = now_ns();
         if (j->cs) cs_build(j->g, j->sh[5], &j->lay, j->umask, j->smask, 0, 1);
         else gfx_build(j->g, j->len, j->sh, &j->lay, &j->k, 0, 1, j->t0);
-        gate_leave(tok);
+        gate_leave(tok); pstate_free(held);
         uint64_t t1 = now_ns(), lat = t1 - j->t0, cur = atomic_load(&g_as_lat_max_ns);
         while (lat > cur && !atomic_compare_exchange_weak(&g_as_lat_max_ns, &cur, lat)) {}
         pthread_mutex_lock(&g_as_mu);

@@ -38,7 +38,10 @@ void main() {
 #endif
 }
 #endif
-#ifdef FS       // constant colours: output i is c[i] (T: vec4 / uvec4 / ivec4)
+#ifdef FS       // constant colours: output i is c[i] (T: vec4 / uvec4 / ivec4), the first one c[C0]
+#ifndef C0
+#define C0 0
+#endif
 layout(set = 0, binding = 256, std140) uniform C { T c[8]; } u;
 layout(location = 0) out T o0;
 #ifdef DUAL
@@ -47,7 +50,7 @@ layout(location = 0, index = 1) out T o1;
 layout(location = 1) out T o1;
 #endif
 void main() {
-    o0 = u.c[0];
+    o0 = u.c[C0];
 #if defined DUAL || defined TWO
     o1 = u.c[1];
 #endif
