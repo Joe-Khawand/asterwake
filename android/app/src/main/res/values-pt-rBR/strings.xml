@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">Faltam shaders</string>
     <string name="home_show_defaults_for_all_games">Mostrar padrões para todos os jogos</string>
     <string name="home_start_anyway">Iniciar mesmo assim</string>
+    <string name="home_not_all_built">Ainda falta compilar shaders</string>
+    <string name="home_build_first">Os shaders deste jogo são compilados antes da primeira partida, para que a imagem fique completa e o jogo rode sem travadinhas. Se você iniciar agora, partes da imagem podem faltar e o jogo pode dar travadinhas.</string>
     <string name="home_that_file_is_not_a">O app não consegue ler esse arquivo como imagem.</string>
     <string name="home_that_sound_could_not_be">Não foi possível ler o som (use um arquivo de áudio curto de até 2 MB).</string>
     <string name="home_the_app_needs_all_files">O app precisa de acesso a todos os arquivos para ler o dump do jogo. Conceda a permissão e volte.</string>
@@ -931,6 +933,7 @@
     <string name="prepare_the_ones_it_has_stay">"Os shaders existentes continuam como foram compilados. Atualizar shaders recompila todos com esta versão. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shaders antigos compilados durante o jogo</string>
     <string name="prepare_also_build_all_shaders_now">Também compilar todos os shaders agora</string>
+    <string name="prepare_code_and_all_shaders">O app reescreve o código do jogo (leva alguns minutos) e compila todos os shaders (%1$s, de preferência no carregador). Sem eles, partes da imagem podem faltar e o jogo pode dar travadinhas.</string>
     <string name="prepare_recommended_build_all_shaders">Recomendado: compile todos os shaders agora para jogar com mais fluidez (%1$s, de preferência no carregador).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">Você já pode jogar. Os shaders que faltam serão compilados durante o jogo.</string>
     <string name="prepare_you_can_play_now_older">Você já pode jogar com os shaders antigos.</string>
@@ -1302,10 +1305,6 @@
     <string name="prepare_build_all_on_the_game_2">Compilar todos na página do jogo compila o conjunto completo agora. Use Importar biblioteca na mesma página para usar uma biblioteca compilada em um computador.</string>
     <string name="prepare_a_label_at_the_top">"Um indicador no topo mostra o progresso. As próximas inicializações serão muito mais rápidas porque os shaders são mantidos. "</string>
     <string name="prepare_longest_in_a_big_game">"demora mais em jogos grandes (começa pelo título e a introdução e continua em cada novo local). O celular esquenta ao compilar os primeiros shaders, então mantenha-o no carregador. "</string>
-    <string name="prepare_best_on_the_charger_or">, de preferência no carregador) ou faça isso depois com Compilar todos na página do jogo.</string>
-    <string name="prepare_to_translate_it_in_the">\" para traduzi-los na mesma tarefa (</string>
-    <string name="prepare_the_whole_set_of_shaders">O conjunto completo de shaders é opcional. Marque \"</string>
-    <string name="prepare_the_app_rewrites_the_game">"O app reescreve o código do jogo (leva alguns minutos) e depois você já pode jogar. Os shaders são compilados durante o jogo, então pode haver travadinhas nos primeiros minutos em um novo local.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">Mantendo os shaders já traduzidos</string>
     <string name="prepare_still_working_last_update">" · ainda em andamento, última atualização "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  shaders atualizados: nada para traduzir"</string>

@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">Thiếu shader</string>
     <string name="home_show_defaults_for_all_games">Hiện cài đặt mặc định cho mọi trò chơi</string>
     <string name="home_start_anyway">Vẫn khởi động</string>
+    <string name="home_not_all_built">Chưa tạo xong tất cả</string>
+    <string name="home_build_first">Shader của trò chơi này được tạo trước lần chơi đầu tiên để hình ảnh đầy đủ và trò chơi chạy mượt. Nếu bắt đầu ngay, một số phần hình ảnh có thể bị thiếu và trò chơi có thể bị giật.</string>
     <string name="home_that_file_is_not_a">Ứng dụng không đọc được tệp này dưới dạng hình ảnh.</string>
     <string name="home_that_sound_could_not_be">Không đọc được âm thanh này (hãy chọn tệp âm thanh ngắn, tối đa 2 MB).</string>
     <string name="home_the_app_needs_all_files">Ứng dụng cần quyền truy cập tất cả các tệp để đọc bản trích xuất trò chơi. Hãy cấp quyền rồi quay lại.</string>
@@ -921,6 +923,7 @@
     <string name="prepare_the_ones_it_has_stay">"Các shader hiện có vẫn như lúc tạo. Cập nhật shader sẽ tạo lại tất cả bằng phiên bản này. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shader: bản cũ, đã tạo trong khi chơi</string>
     <string name="prepare_also_build_all_shaders_now">Tạo luôn tất cả shader</string>
+    <string name="prepare_code_and_all_shaders">Ứng dụng viết lại mã trò chơi (mất vài phút) và tạo tất cả shader (%1$s, nên cắm sạc). Nếu không có chúng, một số phần hình ảnh có thể bị thiếu và trò chơi có thể bị giật.</string>
     <string name="prepare_recommended_build_all_shaders">Đề xuất: tạo ngay tất cả shader để chơi mượt hơn (%1$s, nên cắm sạc).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">Bạn có thể chơi ngay. Shader còn thiếu sẽ được tạo trong khi chơi.</string>
     <string name="prepare_you_can_play_now_older">Bạn có thể chơi ngay bằng shader cũ.</string>
@@ -1286,10 +1289,6 @@
     <string name="prepare_build_all_on_the_game_2">Chọn Tạo tất cả trên trang trò chơi để tạo ngay trọn bộ hoặc Nhập thư viện để dùng thư viện tạo trên máy tính.</string>
     <string name="prepare_a_label_at_the_top">"Nhãn ở đầu màn hình hiển thị tiến trình. Những lần khởi động sau nhanh hơn nhiều vì shader được giữ lại. "</string>
     <string name="prepare_longest_in_a_big_game">"lâu nhất với trò chơi lớn (bắt đầu từ tiêu đề và phần giới thiệu, sau đó đến từng địa điểm mới). Điện thoại sẽ ấm lên khi tạo những shader đầu tiên nên hãy cắm sạc. "</string>
-    <string name="prepare_best_on_the_charger_or">, nên cắm sạc), hoặc thực hiện sau bằng Tạo tất cả trên trang trò chơi.</string>
-    <string name="prepare_to_translate_it_in_the">\" để chuyển đổi trong cùng tác vụ (</string>
-    <string name="prepare_the_whole_set_of_shaders">Không bắt buộc tạo trọn bộ shader. Đánh dấu \"</string>
-    <string name="prepare_the_app_rewrites_the_game">"Ứng dụng viết lại mã trò chơi (mất vài phút), sau đó bạn có thể chơi. Shader được tạo trong khi chơi nên vài phút đầu ở khu vực mới có thể bị giật.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">Giữ lại các shader đã chuyển đổi</string>
     <string name="prepare_still_working_last_update">" · vẫn đang xử lý, cập nhật gần nhất "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  · shader đã cập nhật, không cần chuyển đổi"</string>

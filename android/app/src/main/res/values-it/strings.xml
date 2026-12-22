@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">Shader mancanti</string>
     <string name="home_show_defaults_for_all_games">Mostra i predefiniti per tutti i giochi</string>
     <string name="home_start_anyway">Avvia comunque</string>
+    <string name="home_not_all_built">Non è ancora tutto pronto</string>
+    <string name="home_build_first">Gli shader di questo gioco vengono creati prima della prima partita, così l\'immagine è completa e il gioco è fluido. Se avvii ora, possono mancare parti dell\'immagine e il gioco può scattare.</string>
     <string name="home_that_file_is_not_a">Questo file non è un\'immagine che l\'app possa leggere.</string>
     <string name="home_that_sound_could_not_be">Impossibile leggere questo suono (un breve file audio, al massimo 2 MB).</string>
     <string name="home_the_app_needs_all_files">L\'app ha bisogno dell\'accesso a tutti i file per leggere il dump del tuo gioco. Consentilo, poi torna qui.</string>
@@ -897,6 +899,7 @@
     <string name="prepare_the_ones_it_has_stay">"Quelli che ha restano come furono creati; «Aggiorna shader» li ricrea tutti con questa versione. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shader: precedenti, creati durante il gioco</string>
     <string name="prepare_also_build_all_shaders_now">Crea ora anche tutti gli shader</string>
+    <string name="prepare_code_and_all_shaders">L\'app riscrive il codice del gioco (qualche minuto) e crea tutti i suoi shader (%1$s, meglio con il caricabatterie). Senza, possono mancare parti dell\'immagine e il gioco può scattare.</string>
     <string name="prepare_recommended_build_all_shaders">Consigliato: compila ora tutti gli shader per un gioco più fluido (%1$s, meglio sotto carica).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">Puoi giocare subito; gli shader mancanti vengono compilati mentre giochi.</string>
     <string name="prepare_you_can_play_now_older">Puoi giocare subito con gli shader precedenti.</string>
@@ -1268,10 +1271,6 @@
     <string name="prepare_build_all_on_the_game_2">«Crea tutti» nella pagina del gioco crea ora l\'intero set, e «Importa una libreria» lì ne prende uno creato su un computer.</string>
     <string name="prepare_a_label_at_the_top">"Un'etichetta in alto mostra l'avanzamento, e gli avvii successivi sono molto più veloci perché gli shader vengono conservati. "</string>
     <string name="prepare_longest_in_a_big_game">"al massimo in un gioco grande (parte con il titolo e l'intro, poi ogni nuovo luogo): il telefono sta creando i primi shader e si scalda, quindi tienilo in carica. "</string>
-    <string name="prepare_best_on_the_charger_or">, meglio con il caricabatterie), oppure fallo più tardi con «Crea tutti» nella pagina del gioco.</string>
-    <string name="prepare_to_translate_it_in_the">\" per tradurli nello stesso lavoro (</string>
-    <string name="prepare_the_whole_set_of_shaders">L\'intero set di shader è facoltativo: spunta \"</string>
-    <string name="prepare_the_app_rewrites_the_game">"L'app riscrive il codice del gioco (qualche minuto), poi il gioco parte. Crea gli shader mentre giochi, quindi i primi minuti in un luogo nuovo possono scattare.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">Si mantengono gli shader già tradotti</string>
     <string name="prepare_still_working_last_update">" · ancora al lavoro, ultimo aggiornamento "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  shader aggiornati: niente da tradurre"</string>

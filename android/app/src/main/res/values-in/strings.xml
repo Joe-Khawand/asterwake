@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">Ada shader yang belum tersedia</string>
     <string name="home_show_defaults_for_all_games">Tampilkan setelan default semua game</string>
     <string name="home_start_anyway">Tetap mulai</string>
+    <string name="home_not_all_built">Belum semuanya dikompilasi</string>
+    <string name="home_build_first">Shader game ini dikompilasi sebelum pertama kali dimainkan agar gambar lengkap dan game berjalan lancar. Jika Anda mulai sekarang, sebagian gambar bisa hilang dan game bisa tersendat.</string>
     <string name="home_that_file_is_not_a">Aplikasi tidak dapat membaca file itu sebagai gambar.</string>
     <string name="home_that_sound_could_not_be">Suara tidak dapat dibaca (gunakan file audio pendek, maksimal 2 MB).</string>
     <string name="home_the_app_needs_all_files">Aplikasi memerlukan akses ke semua file untuk membaca dump game. Berikan izin, lalu kembali.</string>
@@ -921,6 +923,7 @@
     <string name="prepare_the_ones_it_has_stay">"Shader yang ada tetap seperti saat dibuat. Perbarui shader mengompilasi ulang semuanya dengan versi ini. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shader: versi lama, dikompilasi saat bermain</string>
     <string name="prepare_also_build_all_shaders_now">Kompilasi juga semua shader sekarang</string>
+    <string name="prepare_code_and_all_shaders">Aplikasi menulis ulang kode game (beberapa menit) dan mengompilasi semua shadernya (%1$s, sebaiknya sambil mengisi daya). Tanpa itu, sebagian gambar bisa hilang dan game bisa tersendat.</string>
     <string name="prepare_recommended_build_all_shaders">Disarankan: kompilasi semua shader sekarang agar game lebih lancar (%1$s, sebaiknya sambil mengisi daya).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">Anda bisa bermain sekarang. Shader yang belum tersedia dikompilasi saat bermain.</string>
     <string name="prepare_you_can_play_now_older">Anda bisa bermain sekarang dengan shader lama.</string>
@@ -1286,10 +1289,6 @@
     <string name="prepare_build_all_on_the_game_2">Kompilasi semua di halaman game membuat set lengkap sekarang. Impor pustaka di halaman itu mengambil pustaka yang dibuat di komputer.</string>
     <string name="prepare_a_label_at_the_top">"Label di bagian atas menunjukkan progres. Sesi berikutnya dimulai jauh lebih cepat karena shader disimpan. "</string>
     <string name="prepare_longest_in_a_big_game">"paling lama pada game besar (dimulai dari judul dan intro, lalu setiap lokasi baru). Ponsel mengompilasi shader pertama dan menjadi hangat, jadi biarkan mengisi daya. "</string>
-    <string name="prepare_best_on_the_charger_or">, sebaiknya sambil mengisi daya), atau lakukan nanti dengan Kompilasi semua di halaman game.</string>
-    <string name="prepare_to_translate_it_in_the">\" untuk menerjemahkannya dalam tugas yang sama (</string>
-    <string name="prepare_the_whole_set_of_shaders">Set shader lengkap bersifat opsional. Centang \"</string>
-    <string name="prepare_the_app_rewrites_the_game">"Aplikasi menulis ulang kode game (beberapa menit), lalu game bisa dimainkan. Shader dikompilasi saat Anda bermain sehingga game mungkin tersendat pada menit-menit awal di lokasi baru.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">Mempertahankan shader yang sudah diterjemahkan</string>
     <string name="prepare_still_working_last_update">" · masih berjalan, pembaruan terakhir "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  shader sudah terbaru: tidak ada yang perlu diterjemahkan"</string>

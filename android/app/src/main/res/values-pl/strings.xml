@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">Brak shaderów</string>
     <string name="home_show_defaults_for_all_games">Pokaż domyślne dla wszystkich gier</string>
     <string name="home_start_anyway">Uruchom mimo to</string>
+    <string name="home_not_all_built">Nie wszystko jest jeszcze zbudowane</string>
+    <string name="home_build_first">Shadery tej gry są budowane przed pierwszą grą, żeby obraz był kompletny, a gra działała płynnie. Jeśli zaczniesz teraz, może brakować części obrazu, a gra może się zacinać.</string>
     <string name="home_that_file_is_not_a">Ten plik nie jest obrazem, który aplikacja potrafi odczytać.</string>
     <string name="home_that_sound_could_not_be">Nie udało się odczytać tego dźwięku (krótki plik audio, maks. 2 MB).</string>
     <string name="home_the_app_needs_all_files">Aplikacja potrzebuje dostępu do wszystkich plików, aby odczytać zrzut gry. Zezwól i wróć.</string>
@@ -902,6 +904,7 @@
     <string name="prepare_the_ones_it_has_stay">"Istniejące zostają takie, jakie powstały; Aktualizuj shadery tworzy je wszystkie ponownie w tej wersji. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shadery: starsze, zbudowane w trakcie gry</string>
     <string name="prepare_also_build_all_shaders_now">Zbuduj teraz także wszystkie shadery</string>
+    <string name="prepare_code_and_all_shaders">Aplikacja przepisuje kod gry (kilka minut) i buduje wszystkie jej shadery (%1$s, najlepiej na ładowarce). Bez nich może brakować części obrazu, a gra może się zacinać.</string>
     <string name="prepare_recommended_build_all_shaders">Zalecane: zbuduj teraz wszystkie shadery, by gra była płynniejsza (%1$s, najlepiej podczas ładowania).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">Możesz już grać; brakujące shadery budują się w trakcie gry.</string>
     <string name="prepare_you_can_play_now_older">Możesz już grać na starszych shaderach.</string>
@@ -1276,10 +1279,6 @@
     <string name="prepare_build_all_on_the_game_2">Zbuduj wszystko na stronie gry tworzy teraz cały zestaw, a Importuj bibliotekę tam przyjmuje bibliotekę zbudowaną na komputerze.</string>
     <string name="prepare_a_label_at_the_top">"Etykieta u góry pokazuje postęp, a kolejne uruchomienia są znacznie szybsze, bo shadery są zachowane. "</string>
     <string name="prepare_longest_in_a_big_game">"najdłużej w dużej grze (zaczyna się od tytułu i intra, potem każde nowe miejsce): telefon robi pierwsze shadery i się nagrzewa, więc trzymaj go na ładowarce. "</string>
-    <string name="prepare_best_on_the_charger_or">, najlepiej na ładowarce) albo zrób to później przez Zbuduj wszystko na stronie gry.</string>
-    <string name="prepare_to_translate_it_in_the">\", aby przetłumaczyć go w tym samym zadaniu (</string>
-    <string name="prepare_the_whole_set_of_shaders">Cały zestaw shaderów jest opcjonalny: zaznacz \"</string>
-    <string name="prepare_the_app_rewrites_the_game">"Aplikacja przepisuje kod gry (kilka minut), potem gra działa. Buduje shadery w trakcie gry, więc pierwsze minuty w nowym miejscu mogą się zacinać.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">Zachowywanie już przetłumaczonych shaderów</string>
     <string name="prepare_still_working_last_update">" · nadal pracuje, ostatnia aktualizacja "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  shadery aktualne: nie ma czego tłumaczyć"</string>

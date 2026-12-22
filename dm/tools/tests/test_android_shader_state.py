@@ -72,7 +72,7 @@ class Wiring(unittest.TestCase):
                       'adopting an imported build requires a current rewrite even on the first Prepare')
         self.assertIn('ShaderState.need(onLayer, older, code, shaders)', checked)
         self.assertNotIn('Pack.libraryOf(pd) == null) {', checked, 'the old rule: code only only for a covered pack with no library')
-        self.assertIn('if (start) { adopt(r, pd, true, false); return; }', checked)
+        self.assertIn('if (start) { adopt(r, pd, true, f.wantShaders); return; }', checked)
         self.assertIn('PrepareText.recommendText(minutes, builds)', checked)
         self.assertIn('if (card && need == ShaderState.Need.CODE_AND_SHADERS) return;', checked)
         self.assertIn('if (card && s.equals("paused") && "user".equals(j.reason())) return;', checked)
@@ -85,6 +85,17 @@ class Wiring(unittest.TestCase):
         self.assertIn('shaderUpdateOptional(dir, titleId, gameEnv));', pack[pack.index('static boolean deltaAutomatic('):pack.index('static boolean shadersKnownStale(')])
         self.assertIn('Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))', read(MAIN / 'GameSettings.java'))
         self.assertIn('j.o.put("redo_code", code);', read(J / 'ondevice/java/dev/nxnative/android/Job.java'))
+
+    def test_first_play_asks_while_not_everything_is_built(self):
+        """Every start by the player asks first (Home, a shortcut, a frontend); a test's start over adb never does; the answer Build shaders asks nothing more"""
+        ma, fl = read(MAIN / 'MainActivity.java'), read(MAIN / 'FrontendLaunch.java')
+        launch = ma[ma.index('    private void launch(Game card, Game artCard) {'):ma.index('    private static final java.util.Set<String> playAnyway')]
+        self.assertLess(launch.index('if (buildsFirst(this, g)) { askBuildFirst(g, artCard, program); return; }'), launch.index('start(g, artCard)'))
+        self.assertIn('MainActivity.buildsFirst(this, card)', fl[fl.index('private void dispatch('):])
+        self.assertIn('{ startEarly.add(g.gameDir); launch(g); break; }', ma)
+        od = read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java')
+        self.assertIn('panel.wantShaders = true;\n        panel.picked(new File(g.gameDir), true, null, false, false, false, program);', od)
+        self.assertIn('alsoShaders(covered, true)', od, 'a new Prepare makes everything unless the player unticks it')
 
     def test_prepare_is_a_ring_on_the_tile(self):   # the job shows as the tile's ring in every state, its details in the sheet; no wide card in the game list
         ma, od = read(MAIN / 'MainActivity.java'), read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java')

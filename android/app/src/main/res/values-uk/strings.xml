@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">Шейдери відсутні</string>
     <string name="home_show_defaults_for_all_games">Показати стандартні для всіх ігор</string>
     <string name="home_start_anyway">Усе одно запустити</string>
+    <string name="home_not_all_built">Ще не все зібрано</string>
+    <string name="home_build_first">Шейдери цієї гри збираються до першого запуску, щоб зображення було повним, а гра йшла плавно. Якщо почати зараз, частин зображення може бракувати, і можливі мікрофризи.</string>
     <string name="home_that_file_is_not_a">Цей файл не є зображенням, яке додаток може прочитати.</string>
     <string name="home_that_sound_could_not_be">Не вдалося прочитати цей звук (потрібен короткий аудіофайл до 2 МБ).</string>
     <string name="home_the_app_needs_all_files">Додатку потрібен доступ до всіх файлів, щоб прочитати дамп гри. Надайте його, а потім поверніться.</string>
@@ -902,6 +904,7 @@
     <string name="prepare_the_ones_it_has_stay">"Наявні шейдери залишаються такими, як були створені; «Оновити шейдери» перезбере їх усі в цій версії. "</string>
     <string name="prepare_shaders_older_built_while_playing">Шейдери: старіші, дозбируються під час гри</string>
     <string name="prepare_also_build_all_shaders_now">Також зібрати всі шейдери зараз</string>
+    <string name="prepare_code_and_all_shaders">Додаток перезапише код гри (кілька хвилин) і збере всі її шейдери (%1$s, найкраще на зарядці). Без них частин зображення може бракувати, і можливі мікрофризи.</string>
     <string name="prepare_recommended_build_all_shaders">Рекомендовано: зібрати всі шейдери зараз для плавнішої гри (%1$s, краще на зарядці).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">Можна грати зараз; відсутні шейдери збираються під час гри.</string>
     <string name="prepare_you_can_play_now_older">Можна грати зараз на старіших шейдерах.</string>
@@ -1276,10 +1279,6 @@
     <string name="prepare_build_all_on_the_game_2">«Зібрати всі» на сторінці гри створить весь набір зараз, а «Імпортувати бібліотеку» там само дозволяє додати набір, зібраний на комп\'ютері.</string>
     <string name="prepare_a_label_at_the_top">"Індикатор угорі показує прогрес, а наступні запуски відбуватимуться значно швидше, оскільки шейдери зберігаються. "</string>
     <string name="prepare_longest_in_a_big_game">"найдовше у великій грі (спершу на титульному екрані та у вступі, а потім у кожній новій локації): телефон створює перші шейдери й нагрівається, тому тримайте його на зарядці. "</string>
-    <string name="prepare_best_on_the_charger_or">, найкраще на зарядці), або зробіть це пізніше через «Зібрати всі» на сторінці гри.</string>
-    <string name="prepare_to_translate_it_in_the">\", щоб перекласти їх у межах цього ж завдання (</string>
-    <string name="prepare_the_whole_set_of_shaders">Повний набір шейдерів не обов\'язковий: позначте \"</string>
-    <string name="prepare_the_app_rewrites_the_game">"Додаток перезапише код гри (кілька хвилин), після чого гра запуститься. Вона збиратиме шейдери під час гри, тому перші хвилини в новій локації можуть бути мікрофризи.\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">Збереження вже перекладених шейдерів</string>
     <string name="prepare_still_working_last_update">" · ще працює, останнє оновлення "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  шейдери актуальні: перекладати нічого"</string>

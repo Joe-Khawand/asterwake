@@ -249,10 +249,9 @@ final class PrepareText {
     /** The checkbox of Prepare's dialog: the whole shader set in the same job */
     static String ALSO_SHADERS() { return Words.s("prepare_also_build_all_shaders_now", "Also build all shaders now"); }
 
-    /** Prepare's text for a game the layer covers: the code only, then the game plays; the shaders are the player's later, optional step */
+    /** Prepare's text for a game the layer covers: the code and, with the box ticked (the default), all shaders; without them it plays with parts of the picture missing */
     static String codeOnlyText(String timeText) {
-        return Words.s("prepare_the_app_rewrites_the_game", "The app rewrites the game's code (a few minutes), then the game plays. It builds shaders while you play, so the first minutes in a new place may stutter.\n\n")
-                + Words.s("prepare_the_whole_set_of_shaders", "The whole set of shaders is optional: tick \"") + ALSO_SHADERS() + Words.s("prepare_to_translate_it_in_the", "\" to translate it in the same job (") + timeText + Words.s("prepare_best_on_the_charger_or", ", best on the charger), or do it later with Build all on the game's page.");
+        return Words.s("prepare_code_and_all_shaders", "The app rewrites the game's code (a few minutes) and builds all its shaders (%1$s, best on the charger). Without them, parts of the picture can be missing and the game can stutter.", timeText);
     }
 
     /** The one-time explanation at the first start of a game with no shader library (MainActivity.launch, Prefs.layerExplained) */

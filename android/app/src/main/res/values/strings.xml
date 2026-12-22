@@ -165,6 +165,8 @@
     <string name="home_shaders_missing">Shaders missing</string>
     <string name="home_show_defaults_for_all_games">Show defaults for all games</string>
     <string name="home_start_anyway">Start anyway</string>
+    <string name="home_not_all_built">Not everything is built yet</string>
+    <string name="home_build_first">This game\'s shaders are built before the first play, so the picture is complete and the game runs smoothly. If you start now, parts of the picture can be missing and the game can stutter.</string>
     <string name="home_that_file_is_not_a">That file is not a picture this app can read.</string>
     <string name="home_that_sound_could_not_be">That sound could not be read (a short audio file, 2 MB at most).</string>
     <string name="home_the_app_needs_all_files">The app needs All files access to read your game dump. Allow it, then come back.</string>
@@ -979,6 +981,7 @@
     <string name="prepare_the_ones_it_has_stay">"The ones it has stay as they were made; Update shaders makes them all again with this version. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shaders: older, built while playing</string>
     <string name="prepare_also_build_all_shaders_now">Also build all shaders now</string>
+    <string name="prepare_code_and_all_shaders">The app rewrites the game\'s code (a few minutes) and builds all its shaders (%1$s, best on the charger). Without them, parts of the picture can be missing and the game can stutter.</string>
     <string name="prepare_recommended_build_all_shaders">Recommended: build all shaders now for smoother play (%1$s, best on the charger).</string>
     <string name="prepare_you_can_play_now_built_as_you_play">You can play now; missing shaders are built as you play.</string>
     <string name="prepare_you_can_play_now_older">You can play now on the older shaders.</string>
@@ -1369,10 +1372,6 @@
     <string name="prepare_build_all_on_the_game_2">Build all on the game\'s page makes the whole set now, and Import a library there takes one built on a computer.</string>
     <string name="prepare_a_label_at_the_top">"A label at the top shows the progress, and later starts are much faster because the shaders are kept. "</string>
     <string name="prepare_longest_in_a_big_game">"longest in a big game (it starts with the title and intro, then each new place): the phone is making the first shaders and gets warm, so keep it charging. "</string>
-    <string name="prepare_best_on_the_charger_or">, best on the charger), or do it later with Build all on the game\'s page.</string>
-    <string name="prepare_to_translate_it_in_the">\" to translate it in the same job (</string>
-    <string name="prepare_the_whole_set_of_shaders">The whole set of shaders is optional: tick \"</string>
-    <string name="prepare_the_app_rewrites_the_game">The app rewrites the game\'s code (a few minutes), then the game plays. It builds shaders while you play, so the first minutes in a new place may stutter.\n\n</string>
     <string name="prepare_keeping_the_shaders_already_transl">Keeping the shaders already translated</string>
     <string name="prepare_still_working_last_update">" · still working, last update "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  ·  shaders up to date: nothing to translate"</string>

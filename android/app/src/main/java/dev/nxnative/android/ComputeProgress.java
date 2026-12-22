@@ -43,6 +43,17 @@ final class ComputeProgress {
         return parts == null ? new ComputeProgress(compute.done, compute.total + 1) : new ComputeProgress(compute.done + parts.done, compute.total + parts.total);
     }
 
+    /**
+     * Whether everything the game draws with is built: a library of the whole set (this version's, or an older one it plays on), and every pass of the selected driver
+     * (forBuild). A game prepared before a pass existed is not, until that pass ran. Reads files
+     */
+    static boolean allBuilt(Context c, File pack, String title) {
+        if (Pack.libraryProblem(pack, title) != null && Pack.playableLibrary(pack, title) == null && Pack.legacyLibrary(pack, title) == null) return false;
+        Profile profile = Pack.profileFor(pack, title);
+        ComputeProgress all = forBuild(c, title, profile == null ? null : profile.buildKey);
+        return all != null && all.done == all.total;
+    }
+
     /** Whether both shader parts of every graphics program are made before this game's first play (DM_VK_PARTS) */
     static boolean partsWanted(Context c, String title) {
         String v = AdvancedSettings.effective(c, "DM_VK_PARTS", title);

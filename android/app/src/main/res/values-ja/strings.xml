@@ -152,6 +152,8 @@
     <string name="home_shaders_missing">シェーダーが不足しています</string>
     <string name="home_show_defaults_for_all_games">全ゲームのデフォルト設定を表示</string>
     <string name="home_start_anyway">このまま起動</string>
+    <string name="home_not_all_built">まだすべてビルドされていません</string>
+    <string name="home_build_first">画面が欠けず滑らかに動くよう、このゲームのシェーダーは最初のプレイ前にビルドします。今すぐ起動すると、画面の一部が表示されなかったり、カクついたりする場合があります。</string>
     <string name="home_that_file_is_not_a">このアプリで読み込める画像ではありません。</string>
     <string name="home_that_sound_could_not_be">音声を読み込めませんでした（2 MB以下の短い音声ファイルを選んでください）。</string>
     <string name="home_the_app_needs_all_files">ゲームのダンプを読み込むには「すべてのファイルへのアクセス」が必要です。許可してから戻ってください。</string>
@@ -921,6 +923,7 @@
     <string name="prepare_the_ones_it_has_stay">"現在のシェーダーは作成時のままです。「シェーダーを更新」でこのバージョンですべて作り直します。 "</string>
     <string name="prepare_shaders_older_built_while_playing">シェーダー：旧版、プレイ中にビルド済み</string>
     <string name="prepare_also_build_all_shaders_now">すべてのシェーダーも今すぐビルド</string>
+    <string name="prepare_code_and_all_shaders">ゲームのコードを書き換え（数分）、すべてのシェーダーをビルドします（%1$s、充電しながらの実行を推奨）。ビルドしない場合、画面の一部が表示されなかったり、カクついたりすることがあります。</string>
     <string name="prepare_recommended_build_all_shaders">推奨：より滑らかにプレイするため、今すぐすべてのシェーダーをビルドします（%1$s、充電しながらの実行を推奨）。</string>
     <string name="prepare_you_can_play_now_built_as_you_play">今すぐプレイできます。不足しているシェーダーはプレイ中にビルドされます。</string>
     <string name="prepare_you_can_play_now_older">旧シェーダーで今すぐプレイできます。</string>
@@ -1286,10 +1289,6 @@
     <string name="prepare_build_all_on_the_game_2">ゲームのページの「すべてビルド」で今すぐ一式を作成できます。「ライブラリをインポート」ではPCでビルドしたものを取り込めます。</string>
     <string name="prepare_a_label_at_the_top">"上部に進行状況が表示されます。シェーダーは保持されるため、次回からは起動が大幅に速くなります。 "</string>
     <string name="prepare_longest_in_a_big_game">"大きなゲームで最も時間がかかります（タイトルとオープニングから始まり、新しい場所ごとに処理します）。最初のシェーダーを作成する間は端末が温まるため、充電を続けてください。 "</string>
-    <string name="prepare_best_on_the_charger_or">、充電しながらの実行を推奨）。後でゲームのページの「すべてビルド」から実行することもできます。</string>
-    <string name="prepare_to_translate_it_in_the">」にチェックを入れると同じジョブで変換します（</string>
-    <string name="prepare_the_whole_set_of_shaders">シェーダー一式の作成は任意です。「</string>
-    <string name="prepare_the_app_rewrites_the_game">"ゲームのコードを書き換えると（数分）、プレイできるようになります。プレイ中にシェーダーをビルドするため、新しい場所では最初の数分間カクつく場合があります。\n\n"</string>
     <string name="prepare_keeping_the_shaders_already_transl">変換済みのシェーダーを保持しています</string>
     <string name="prepare_still_working_last_update">" · 処理中、最終更新 "</string>
     <string name="prepare_shaders_up_to_date_nothing">"  · シェーダーは最新です。変換は不要です"</string>

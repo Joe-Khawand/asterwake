@@ -196,7 +196,7 @@ final class GameSettings {
     /** The shader row's choices: the Shaders while playing switch, Build all (a dump or .nup the phone can prepare) and Import a library */
     private static void shadersDialog(MainActivity a, Game g, boolean dump, Runnable again) {
         boolean on = Prefs.layerBuild(a, g.titleId);
-        Profile prof = Profile.of(g.titleId);
+        Profile prof = Pack.profileFor(new File(g.packDir), g.titleId);
         java.util.List<String> items = new java.util.ArrayList<>();
         items.add(on ? Tx.s(R.string.game_shaders_while_playing_on_turn) : Tx.s(R.string.game_shaders_while_playing_off_turn));
         if (dump) items.add(PrepareText.buildAllLabel(ShaderLibs.minutes(prof != null ? prof.shaderTotal : 0)));

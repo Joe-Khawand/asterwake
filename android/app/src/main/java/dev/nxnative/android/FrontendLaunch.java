@@ -164,7 +164,7 @@ public final class FrontendLaunch extends Activity {
 
     /** Use Home's Play flow for a paired NUP so the first question, saved choice and Prepare work from shortcuts too. */
     private void dispatch(Game card, File game, String error) {
-        boolean choose = card != null && Nup.isNup(new File(card.gameDir)) && Edition.offered(card);
+        boolean choose = card != null && (Nup.isNup(new File(card.gameDir)) && Edition.offered(card) || MainActivity.buildsFirst(this, card));   // (Home asks)
         runOnUiThread(() -> {
             if (isFinishing()) return;
             if (error != null) fail(error);
