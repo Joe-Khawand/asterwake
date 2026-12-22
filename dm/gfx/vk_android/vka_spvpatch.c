@@ -611,7 +611,7 @@ fail:
 // specialization constants made plain constants reads its lanes right: SpecId spec_id takes value (a bool one: nonzero is true), the others keep their defaults, and the SpecId
 // decorations are dropped. A malloc'd copy (*out_nw words); NULL when the module reads no lane built-in or has no SpecId (nothing to do), or has a specialization constant
 // composite or operation (not folded here)
-uint32_t *vka_spv_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t value, size_t *out_nw) {
+static uint32_t *spec_fold(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t value, int any, size_t *out_nw) {
     if (nw < 5 || w[0] != 0x07230203) return NULL;
     enum { MAXSPEC = 16 }; uint32_t sid[MAXSPEC], sval[MAXSPEC]; int ns = 0, lane = 0;
     for (size_t i = 5; i < nw;) {
@@ -622,7 +622,7 @@ uint32_t *vka_spv_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, ui
         else if (op == OpSpecConstantComposite || op == OpSpecConstantOp) return NULL;
         i += len;
     }
-    if (!lane || !ns) return NULL;
+    if ((!lane && !any) || !ns) return NULL;
     uint32_t *o = malloc(nw * 4); if (!o) return NULL;
     size_t n = 0; memcpy(o, w, 5 * 4); n = 5;
     for (size_t i = 5; i < nw;) {
@@ -639,6 +639,8 @@ uint32_t *vka_spv_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, ui
     }
     *out_nw = n; return o;
 }
+uint32_t *vka_spv_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t value, size_t *out_nw) { return spec_fold(w, nw, spec_id, value, 0, out_nw); }
+uint32_t *vka_spv_spec_fold(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t value, size_t *out_nw) { return spec_fold(w, nw, spec_id, value, 1, out_nw); }
 
 // vka_spv_img_retype: shader images and textures the translator types as float, bound to textures of an integer format. On Maxwell / Ampere a formatted surface access
 // (SULD.P / SUST.P) and a texture fetch move 32-bit registers, and the bound texture's format decides how their bits are read and written: a float typed shader that packs RGB9E5

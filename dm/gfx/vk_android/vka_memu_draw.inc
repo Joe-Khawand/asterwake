@@ -172,7 +172,7 @@ static void occ_add(const vka_dstate *d, memu_ent *E) {
     }
     VkViewport v = draw_viewport(d, MB.occ_w, MB.occ_h);
     E->ovp[0] = v.x; E->ovp[1] = v.y; E->ovp[2] = v.width; E->ovp[3] = v.height; E->ovp[4] = v.minDepth; E->ovp[5] = v.maxDepth;
-    E->oflags = !vka_depth_zero() && (E->ms->e->flags & DMSH_VK_F_GL_DEPTH) ? 1 : 0;   // (as its mesh compute form was made: vka_memu_cs_of)
+    E->oflags = !vka_depth_zero() && (E->ms->e->flags & DMSH_VK_F_GL_DEPTH) ? 1 : 0;   // (the depth it is drawn with, by its compute form or the viewport)
     E->occ = 1; MB.occ_n++;
 }
 // MEMU_SETUP, before the batch's full barrier: the pyramid buffer (scratch: retired with the submission), each listed draw's header written and its rows copied from its
@@ -372,7 +372,7 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
         if (!mi || (ts && !ti)) return 1;
         // Component-major where the batch says so and an indexed draw's indices fit (vka_memu_soa_fits: the arena's size, the device's maxDrawIndexedIndexValue)
         E->soa = MB.soa && vka_memu_soa_fits(&mi->L, MB.cap, V.props.limits.maxDrawIndexedIndexValue);
-        E->ts = ts; E->ms = ms; E->vs = vka_memu_vs_of(ms, E->soa); E->mcs = vka_memu_cs_of(ms, !vka_depth_zero(), E->soa); E->tcs = ts ? vka_memu_cs_of(ts, 0, 0) : NULL;
+        E->ts = ts; E->ms = ms; E->vs = vka_memu_vs_of(ms, E->soa); E->mcs = vka_memu_cs_of(ms, !vka_depth_zero() && !V.clip_ctl, E->soa); E->tcs = ts ? vka_memu_cs_of(ts, 0, 0) : NULL;
         if (!E->vs || !E->mcs || (ts && !E->tcs)) return 1;
         vka_shader *c5[VKA_NSTAGE] = {0};
         c5[5] = E->mcs; if (!vka_layout_of(c5, 1, &E->ml) || !(E->mp = vka_cs_pipeline(E->mcs, &E->ml))) return 1;

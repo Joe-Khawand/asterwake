@@ -677,8 +677,8 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         uint32_t fu = 0, fsm = 0; if (fs && k->fs_variant == VKA_FS_RETYPE) fout_masks(s, k, &fu, &fsm);
         int capture = (order[i] == 0 || order[i] == 2) && vka_tf_shader(s);
         // GL's depth range by the viewport, as the game's GPU does it: the shader is then the same in both conventions, so one part serves both. Not where the position is also
-        // captured or was made by the compute form of a mesh shader, and not a mesh shader's, whose constants are folded into its module
-        if (gl && V.clip_ctl && !mesh && !capture && !s->memu) {
+        // captured, and not a mesh shader's, whose constants are folded into its module
+        if (gl && V.clip_ctl && !mesh && !capture) {
             gl = 0; P->clip = (VkPipelineViewportDepthClipControlCreateInfoEXT){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT, .negativeOneToOne = VK_TRUE};
         }
         int slot = fs && sh[0] && sh[0]->memu == 2 && sh[0]->memu_id ? vka_memu_fragment_slot(sh[0], s) : 0;

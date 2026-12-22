@@ -320,7 +320,7 @@ static void pred_mesh_plan(uint32_t nd, size_t *len) {
             vka_shader *s = vka_memu_parent_open(parent, &held);
             if (!s) continue;
             unsigned orders = vka_memu_orders(s);
-            int gl = s->e->stage == DMSH_VK_STAGE_MS && !zero && (s->e->flags & DMSH_VK_F_GL_DEPTH);
+            int gl = s->e->stage == DMSH_VK_STAGE_MS && !zero && !V.clip_ctl && (s->e->flags & DMSH_VK_F_GL_DEPTH);
             vka_memu_parent_close(s, held);
             if (!orders) continue;
             int first = orders == 3 ? prefer : orders == 2;

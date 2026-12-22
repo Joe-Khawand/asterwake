@@ -927,6 +927,13 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 - **Check:** `t_android_memu` (`dm/host/tests`): hand-written task, triangle, points and per-primitive fixtures converted and passed by `spirv-val`; with `DM_VK_MEMU_LIB=<dmsh_vk.lib>` every task and mesh module of a library (OoT: 20 task and 500 mesh modules at both GL depth values, 15 pixel shaders, all valid). The compute forms were also run against the original modules in a SPIR-V interpreter (one workgroup, random inputs, mesh-only and task configurations): 490 of the 500 mesh modules (10 too large for the interpreter) and all 20 task modules give bit-identical outputs. Not yet on the phone.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) on Turnip V39 (no mesh shading).
 
+### Mesh draws through compute drew at the wrong depth with GL's range
+
+- **Symptom:** In a game with the depth range of -w to w, everything a mesh shader draws lies nearer than it should, and what is nearer than the middle of the range is cut away. Only where the mesh shader never reads its lane number. Found by a test, not seen in a game.
+- **Cause:** The mesh shader turns its depth into Vulkan's range when its constant `DMSH_VK_SPEC_GL_DEPTH` is set. The compute form folds the constant in, but `vka_spv_spec_freeze` leaves a module without a lane built-in as it is, and the compute pipeline gives no constants: the shader ran with the default, off.
+- **Fix:** General, for every game. The compute form always folds its constants (`vka_spv_spec_fold`). With `DM_VK_CLIP_CONTROL` the generated vertex shader's pipeline takes GL's range by the viewport, as the others do, so one compute form serves both ranges.
+- **Check:** `test_vka_spec_freeze`; the `mesh` group of `dm/gfx/tests/t_vk_nvn.c` draws a mesh shader's triangles in both ranges and compares the stored depth.
+
 ### Mesh draws through compute could consume an unwritten record
 
 - **Symptom:** A mesh draw can read old geometry if the renderer prepares its pipeline but fails to record a required dispatch.
