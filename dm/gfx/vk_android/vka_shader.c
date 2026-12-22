@@ -1283,12 +1283,14 @@ int vka_shader_from_layer(const vka_shader *s) { return s && s->lib && s->lib !=
 int vka_prepare_source_pair(uint64_t vertex, uint64_t fragment) {
     if (!lib_ready() || g_lib_empty) return 0;
     const dmsh_vk_entry *vs = vka_shlib_find(&g_lib, vertex), *fs = vka_shlib_find(&g_lib, fragment);
-    if (!vs || !fs || vs->stage != DMSH_VK_STAGE_VS || fs->stage != DMSH_VK_STAGE_FS) return 0;
-    vka_shader *sh[VKA_NSTAGE] = {0};
-    sh[0] = vka_shader_make(&g_lib, vertex);
+    int mesh = vs && vs->stage == DMSH_VK_STAGE_MS;   // (in the vertex shader's place; drawn through compute, it gives the vertex shader of its output)
+    if (!vs || !fs || (vs->stage != DMSH_VK_STAGE_VS && !mesh) || fs->stage != DMSH_VK_STAGE_FS) return 0;
+    vka_shader *sh[VKA_NSTAGE] = {0}, *s = vka_shader_make(&g_lib, vertex);
+    if (s && mesh && V.memu) { s = vka_memu_vs_of(s, 0); mesh = 0; }
+    sh[mesh ? 7 : 0] = s;
     sh[1] = vka_shader_make(&g_lib, fragment);
     vka_layout layout;
-    return sh[0] && sh[1] && vka_layout_of(sh, 0, &layout);
+    return s && sh[1] && vka_layout_of(sh, 0, &layout);
 }
 
 // The pipeline cache's stamp (vka_pso.c, vka_pckeep.h): key's entry in the game's library as a hash of its bytes (vka_shlib_entry_hash); with no library (the empty one),
@@ -1360,13 +1362,32 @@ int vka_shlib_check_all(const vka_shlib *L) {
 typedef struct {
     vka_shader *cs;
     vka_layout layout;
-    int result;
+    uint64_t mesh;   // instead of cs: a task or mesh shader, its compute form `form`
+    int form, result;
 } import_job;
+
+// The pass's work in order: every compute shader (*compute of them), then with mesh draws through compute (V.memu) the forms a draw can ask of each task and mesh shader, which
+// are compute pipelines too: as it is, and with GL's depth range where the viewport does not give it. out NULL: only counted
+typedef struct { uint32_t entry; int form; } pass_item;   // form -1: a compute shader, else vka_memu_tag's
+static unsigned pass_items(pass_item *out, unsigned *compute) {
+    unsigned n = 0;
+    for (uint32_t i = 0; i < g_lib.h->entry_count; i++)
+        if (g_lib.ent[i].stage == DMSH_VK_STAGE_CS) { if (out) out[n] = (pass_item){i, -1}; n++; }
+    *compute = n;
+    for (uint32_t i = 0; V.memu && i < g_lib.h->entry_count; i++) {
+        const dmsh_vk_entry *e = &g_lib.ent[i];
+        if (e->stage != DMSH_VK_STAGE_TS && e->stage != DMSH_VK_STAGE_MS) continue;
+        int forms = e->stage == DMSH_VK_STAGE_MS && (e->flags & DMSH_VK_F_GL_DEPTH) && !V.clip_ctl ? 2 : 1;
+        for (int f = 0; f < forms; f++) { if (out) out[n] = (pass_item){i, f}; n++; }
+    }
+    return n;
+}
 
 static void *import_compile(void *arg) {
     import_job *job = arg;
     vka_fp_host("vk-import");
     if (job->cs) job->result = vka_prepare_compute_pipeline(job->cs, &job->layout);
+    else if (job->mesh) job->result = vka_prepare_mesh_pipeline(job->mesh, job->form);
     return NULL;
 }
 
@@ -1375,7 +1396,7 @@ static void import_run(import_job *jobs, int count) {
     uint64_t keys[VKPG_CAP_MAX];
     int n = 0, started = 0;
     for (int i = 0; i < count; i++)
-        if (jobs[i].cs) keys[n++] = jobs[i].cs->key;
+        if (jobs[i].cs || jobs[i].mesh) keys[n++] = jobs[i].cs ? jobs[i].cs->key : jobs[i].mesh ^ vka_memu_tag(jobs[i].form);
     vka_pso_prep_begin(keys, n);
     while (started < count && !vka_compiler_thread(&threads[started], import_compile, &jobs[started]))
         started++;
@@ -1392,14 +1413,14 @@ static int compute_cursor_save(const char *path, uint64_t id, unsigned done, uns
     return vka_cache_replace(path, record, (size_t)n) != 0;
 }
 
-// Both the offline importer and the hold count compute entries in library order.
-static unsigned compute_cursor_read(const char *path, uint64_t identity, unsigned total, unsigned *skipped) {
+// Both the offline importer and the hold count the pass's items in order (pass_items). A record of the compute shaders alone (compute of them) is a verified prefix.
+static unsigned compute_cursor_read(const char *path, uint64_t identity, unsigned total, unsigned compute, unsigned *skipped) {
     *skipped = 0;
     FILE *mark = path ? fopen(path, "r") : NULL;
     if (!mark) return 0;
     unsigned long long id; unsigned done, count, unused;
     int valid = fscanf(mark, "1 %llx %u %u %u", &id, &done, &count, &unused) == 4 &&
-                id == identity && count == total && done <= total && unused <= done;
+                id == identity && (count == total || count == compute) && done <= count && unused <= done;
     fclose(mark);
     if (!valid) return 0;
     *skipped = unused;
@@ -1409,16 +1430,17 @@ static unsigned compute_cursor_read(const char *path, uint64_t identity, unsigne
 __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit)(void *), void *arg) {
     vka_fp_host("vk-import");
     if (!vka_init() || !lib_ready() || g_lib_empty) return -1;
-    unsigned total = 0, made = 0, failed = 0, skipped = 0; int partial = 0;
-    for (unsigned i = 0; i < g_lib.h->entry_count; i++) total += g_lib.ent[i].stage == DMSH_VK_STAGE_CS;
+    unsigned made = 0, failed = 0, skipped = 0, compute, total = pass_items(NULL, &compute); int partial = 0;
+    pass_item *items = malloc((total + 1) * sizeof *items);
+    if (!items) return 1;
+    pass_items(items, &compute);
     const char *progress = getenv("DM_VK_IMPORT_PROGRESS");
     int accepted;
     uint64_t identity = vka_compute_cache_id(&accepted);
-    unsigned resume = compute_cursor_read(accepted ? progress : NULL, identity, total, &skipped), ordinal = 0;
+    unsigned resume = compute_cursor_read(accepted ? progress : NULL, identity, total, compute, &skipped), ordinal = resume;
     made = resume - skipped;
-    if (progress && !compute_cursor_save(progress, identity, resume, total, skipped)) return -3;
+    if (progress && !compute_cursor_save(progress, identity, resume, total, skipped)) { free(items); return -3; }
     VLOGQ(pso, "import GPU preparation: starting at %u/%u verified compute pipelines", resume, total);
-    unsigned i = 0;
     int last = 0;
     while (made + failed + skipped < total) {
         int slots = vka_pso_prep_slots(limit(arg));
@@ -1429,21 +1451,24 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
         }
         import_job jobs[VKPG_CAP_MAX];
         int count = 0;
-        while (count < slots && i < g_lib.h->entry_count) {
-            const dmsh_vk_entry *e = &g_lib.ent[i];
-            if (e->stage != DMSH_VK_STAGE_CS) { i++; continue; }
-            if (ordinal < resume) { i++; ordinal++; continue; }
+        while (count < slots && ordinal < total) {
+            const pass_item *it = &items[ordinal];
+            const dmsh_vk_entry *e = &g_lib.ent[it->entry];
+            uint64_t key = it->form < 0 ? e->key : e->key ^ vka_memu_tag(it->form);
             // Even on a cold cache, keep the large matrix kernels alone. On a
             // later run the driver also knows which other compiles took seconds.
-            int alone = vka_pso_prep_heavy(e->key) || (e->flags & DMSH_VK_F_HMMA);
+            int alone = vka_pso_prep_heavy(key) || (e->flags & DMSH_VK_F_HMMA);
             if (alone && count) break;
-            i++; ordinal++;
+            ordinal++;
             import_job *job = &jobs[count++];
-            vka_shader *sh[VKA_NSTAGE] = {0};
-            sh[5] = vka_shader_make(&g_lib, e->key);
-            job->cs = sh[5] && vka_layout_of(sh, 1, &job->layout) ? sh[5] : NULL;
-            job->result = job->cs ? 0 : -1;
-            if (job->cs && vka_pso_prep_skip(e->key)) job->cs = NULL;
+            *job = (import_job){0};
+            if (it->form < 0) {
+                vka_shader *sh[VKA_NSTAGE] = {0};
+                sh[5] = vka_shader_make(&g_lib, e->key);
+                job->cs = sh[5] && vka_layout_of(sh, 1, &job->layout) ? sh[5] : NULL;
+                job->result = job->cs ? 0 : -1;
+                if (job->cs && vka_pso_prep_skip(key)) job->cs = NULL;
+            } else if (!vka_pso_prep_skip(key)) { job->mesh = e->key; job->form = it->form; }
             if (alone || ordinal % 100 == 0) break;
         }
         import_run(jobs, count);
@@ -1455,33 +1480,34 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
         if (ordinal / 25 != (ordinal - count) / 25)
             VLOGQ(pso, "import GPU preparation: %u/%u compute pipelines, %u failed", ordinal, total, failed);
         if (progress && !failed && ordinal % 100 == 0 &&
-                (!vka_pso_checkpoint() || !compute_cursor_save(progress, identity, ordinal, total, skipped))) return -3;
+                (!vka_pso_checkpoint() || !compute_cursor_save(progress, identity, ordinal, total, skipped))) { free(items); return -3; }
     }
+    free(items);
     int saved = !made || vka_pso_checkpoint();
     if (progress && saved && !failed)
         saved = compute_cursor_save(progress, identity, made + skipped, total, skipped);
-    VLOGQ(pso, "import GPU preparation: %u/%u compute pipelines made, %u failed, %u unused by this renderer, resource limit %d, cache saved %d; graphics pipelines need recorded draw state",
-         made, total, failed, skipped, partial, saved);
+    VLOGQ(pso, "import GPU preparation: %u/%u compute pipelines made (%u of them for mesh and task shaders), %u failed, %u unused by this renderer, resource limit %d, cache saved %d; graphics pipelines need recorded draw state",
+         made, total, total - compute, failed, skipped, partial, saved);
     vka_compute_report_log();
     return failed ? -2 : !saved ? -3 : partial ? 1 : 0;
 }
-// For the boot hold's compute pass: return only the suffix the accepted cache has yet to cover.
+// For the boot hold's compute pass: return only the suffix the accepted cache has yet to cover, of the compute shaders alone (the mesh shaders' forms stay with the import).
 unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped) {
     const char *progress = getenv("DM_VK_IMPORT_PROGRESS");
     if (!progress || !*progress || !lib_ready() || g_lib_empty) return 0;
-    unsigned total = 0, n = 0;
-    for (unsigned i = 0; i < g_lib.h->entry_count; i++) total += g_lib.ent[i].stage == DMSH_VK_STAGE_CS;
+    unsigned n = 0, compute, total = pass_items(NULL, &compute);
     int accepted; uint64_t identity = vka_compute_cache_id(&accepted);
-    *resume = compute_cursor_read(accepted ? progress : NULL, identity, total, skipped);
-    if (*resume == total || !(*keys = malloc((total - *resume) * sizeof **keys))) return 0;
+    *resume = compute_cursor_read(accepted ? progress : NULL, identity, total, compute, skipped);
+    if (*resume >= compute || !(*keys = malloc((compute - *resume) * sizeof **keys))) return 0;
     unsigned ordinal = 0;
     for (unsigned i = 0; i < g_lib.h->entry_count; i++)
         if (g_lib.ent[i].stage == DMSH_VK_STAGE_CS && ++ordinal > *resume) (*keys)[n++] = g_lib.ent[i].key;
     return n;
 }
-int vka_compute_pass_done(unsigned done, unsigned total, unsigned skipped) {
+int vka_compute_pass_done(unsigned done, unsigned skipped) {
     const char *progress = getenv("DM_VK_IMPORT_PROGRESS"); int accepted;
     if (!progress) return 0;
+    unsigned compute, total = pass_items(NULL, &compute);
     uint64_t identity = vka_compute_cache_id(&accepted);
     return accepted && compute_cursor_save(progress, identity, done, total, skipped);
 }

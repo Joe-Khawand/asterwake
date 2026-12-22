@@ -155,7 +155,7 @@ static VkResult create_cache(VkDevice d, const VkPipelineCacheCreateInfo *ci, co
 }
 static void destroy_cache(VkDevice d, VkPipelineCache c, const void *a) { (void)d; (void)a; free(c); caches--; }
 static struct { VkResult (*vkCreatePipelineCache)(VkDevice, const VkPipelineCacheCreateInfo *, const void *, VkPipelineCache *); void (*vkDestroyPipelineCache)(VkDevice, VkPipelineCache, const void *); } vk = {create_cache, destroy_cache};
-static struct { VkDevice dev; struct { uint8_t pipelineCacheUUID[16]; struct { uint32_t maxDrawIndexedIndexValue; } limits; } props; } V;
+static struct { VkDevice dev; struct { uint8_t pipelineCacheUUID[16]; struct { uint32_t maxDrawIndexedIndexValue; } limits; } props; int clip_ctl; } V;
 static uint64_t g_pc_lib = 77;
 static uint64_t g_pc_carried_from;
 static int g_pred_fresh;
@@ -415,6 +415,7 @@ static int store_ok = 1;
 static int ps_obtain(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, uint64_t t, int bg) { (void)len; (void)sh; (void)lay; (void)k; (void)t; assert(bg); loads++; if (store_ok) g->p = (void *)1; return store_ok; }
 static int ps_has(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k, size_t len) { (void)sh; (void)k; (void)len; return 1; }
 """
+        fixture += 'typedef struct pstate pstate;\nstatic int parts_ready(const as_job *j, pstate **P) { (void)j; *P = NULL; return 0; }\nstatic void pstate_free(pstate *P) { (void)P; }\n'   # (shader parts made before: none here)
         fixture += section(pso, 'static void *as_main(void *a) {', '\nstatic int g_as_n;')
         fixture += section(pso, 'static void as_queue(gval *g', '\n}') + '\n}\n'
         fixture += r"""
@@ -734,6 +735,8 @@ typedef struct { int stage; uint64_t key; } dmsh_vk_entry;
 static const dmsh_vk_header H = {6};
 static const dmsh_vk_entry E[6] = {{5, 1}, {0, 2}, {5, 3}, {5, 4}, {4, 5}, {5, 6}};   // compute entries 1, 3, 4 and 6
 static struct { const dmsh_vk_header *h; const dmsh_vk_entry *ent; } g_lib = {&H, E};
+static unsigned forms;   // the mesh shaders' compute forms, which the hold leaves to the import
+static unsigned pass_items(void *out, unsigned *compute) { (void)out; *compute = 4; return 4 + forms; }
 static int g_lib_empty, accepted_now = 1, checkpoint_ok = 1, fail_key, stop_key, built;
 static int lib_ready(void) { return 1; }
 static uint64_t vka_compute_cache_id(int *a) { *a = accepted_now; return 0x1234567890abcdefull; }
@@ -803,6 +806,8 @@ int main(int argc, char **argv) {
         record("1 1234567890abcdef 4 4 1\n");  assert(!vka_compute_pass_list(&k, &resume, &skipped));          // complete for this driver and cache
         accepted_now = 0; assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k); accepted_now = 1;   // a cache not read as saved (a driver change): again
         record("1 1234567890abcdef 3 4 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 1 && resume == 3 && skipped == 1 && k[0] == 6); free(k);   // the import stopped part way
+        forms = 2; record("1 1234567890abcdef 4 6 1\n"); assert(!vka_compute_pass_list(&k, &resume, &skipped));   // the compute shaders done, the forms not
+        record("1 1234567890abcdef 3 6 1\n"); assert(vka_compute_pass_list(&k, &resume, &skipped) == 1 && resume == 3); free(k); assert(vka_compute_pass_done(4, 1) && has("1 1234567890abcdef 4 6 1\n")); forms = 0;
         record("1 0000000000000001 4 4 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k);   // another driver or library
         record("1 1234567890abcdef 5 5 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k);   // another entry count
         return 0;

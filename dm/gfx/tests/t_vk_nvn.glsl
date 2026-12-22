@@ -1,6 +1,21 @@
 #version 450
 // The shaders of t_vk_nvn.c, one per define, laid out as the shader library's ABI (dmsh_abi_vk.h). Hand-written: no game code
 #extension GL_ARB_shader_viewport_layer_array : enable
+#ifdef MS       // the whole target at z 0.5, as a mesh shader of two triangles
+#extension GL_EXT_mesh_shader : require
+layout(constant_id = 0) const bool GL_DEPTH = false;
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+out gl_MeshPerVertexEXT { vec4 gl_Position; } gl_MeshVerticesEXT[];
+layout(location = 0) out vec4 uv[];
+void main() {
+    uint i = gl_LocalInvocationIndex; vec2 k = vec2(i & 1, i >> 1); vec4 p = vec4(k * 2 - 1, 0.5, 1);
+    SetMeshOutputsEXT(4, 2);
+    if (GL_DEPTH) p.z = p.z * 0.5 + p.w * 0.5;
+    gl_MeshVerticesEXT[i].gl_Position = p; uv[i] = vec4(k, 0, 1);
+    if (i < 2) gl_PrimitiveTriangleIndicesEXT[i] = uvec3(i, 1 + 2 * i, 2);
+}
+#endif
 #ifdef VS       // a rectangle (or any primitive) from the uniform rectangle; vertex i is corner (i & 1, i >> 1), or a vertex buffer position with ATTR
 layout(set = 0, binding = 0, std140) uniform U { vec4 rect, z; } u;
 layout(constant_id = 0) const bool GL_DEPTH = false;
@@ -23,7 +38,10 @@ void main() {
 #endif
 }
 #endif
-#ifdef FS       // constant colours: output i is c[i] (T: vec4 / uvec4 / ivec4)
+#ifdef FS       // constant colours: output i is c[i] (T: vec4 / uvec4 / ivec4), the first one c[C0]
+#ifndef C0
+#define C0 0
+#endif
 layout(set = 0, binding = 256, std140) uniform C { T c[8]; } u;
 layout(location = 0) out T o0;
 #ifdef DUAL
@@ -32,7 +50,7 @@ layout(location = 0, index = 1) out T o1;
 layout(location = 1) out T o1;
 #endif
 void main() {
-    o0 = u.c[0];
+    o0 = u.c[C0];
 #if defined DUAL || defined TWO
     o1 = u.c[1];
 #endif

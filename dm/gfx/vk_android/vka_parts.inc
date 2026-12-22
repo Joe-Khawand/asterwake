@@ -24,8 +24,10 @@ static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns,
 
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
 // A part's id: its shader's bytes, the pair's binding layout, and the state that changes the module (the rest of vkla_pre and vkla_fs is left to the driver's key)
-static uint64_t pt_id(const vka_shader *sh, uint64_t layout, const vka_gkey *k, int fs) {
-    struct { uint64_t key, content, layout, tex_u, tex_s, out; uint32_t vin_u, vin_s; uint8_t fs, gl_depth, variant, alpha, pad[4]; } u = {sh->key, sh->chash, layout, .fs = (uint8_t)fs};
+static uint64_t pt_id(vka_shader *const pair[2], uint64_t layout, const vka_gkey *k, int fs) {
+    const vka_shader *sh = pair[fs];
+    struct { uint64_t key, content, layout, tex_u, tex_s, out; uint32_t vin_u, vin_s; uint8_t fs, gl_depth, variant, alpha, id_slot, pad[3]; } u = {sh->key, sh->chash, layout, .fs = (uint8_t)fs};
+    if (fs) u.id_slot = (uint8_t)vka_memu_fragment_slot(pair[0], pair[1]);   // (where a mesh draw through compute hands over the primitive's number; 0 for every other pair)
     u.tex_u = k->tex_u[fs ? 4 : 0]; u.tex_s = k->tex_s[fs ? 4 : 0];
     if (fs) { u.variant = k->fs_variant; u.alpha = k->alpha_func; if (u.variant == VKA_FS_RETYPE) u.out = vka_pw_fnv(k->cfmt, sizeof k->cfmt, VKA_PW_FNV0); }
     else { u.vin_u = k->vin_u; u.vin_s = k->vin_s; u.gl_depth = k->gl_depth && !V.clip_ctl && (sh->e->flags & DMSH_VK_F_GL_DEPTH); }
@@ -105,7 +107,7 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     if (!g_pt_n) return 0;
     const ptrec *r[2] = {0}; int have = gpl_made(G), n = 0;
     for (int i = 0; i < 2; i++) if (!(have >> i & 1)) {
-        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(s, P->lay_id, k, i)) : 0;
+        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, P->lay_id, k, i)) : 0;
         if (slot && g_pt[slot - 1].len) { r[i] = &g_pt[slot - 1]; n++; }
         else if (frame) return 0;   // (one part must be compiled: the background thread takes the other from here)
     }
@@ -149,8 +151,9 @@ static int pt_states(uint64_t vs, uint64_t fs, vka_gkey k[2]) {
     for (int i = 0; i < 2; i++) { k[i].samples = 1; k[i].poly_mode = VK_POLYGON_MODE_FILL; k[i].vin_static = (uint32_t)!V.vin_dyn; k[i].gl_depth = !i; }
     return V.clip_ctl ? 1 : 2;
 }
-static int pt_pair(const ptpair *p, vka_shader *sh[VKA_NSTAGE], vka_layout *lay) {   // 1 = a vertex and a fragment shader of the library, with a layout
+static int pt_pair(const ptpair *p, vka_shader *sh[VKA_NSTAGE], vka_layout *lay) {   // 1 = a vertex and a fragment shader of the library, with a layout; a mesh shader drawn through compute gives the vertex shader of its output
     sh[0] = vka_shader_by_key(p->vs); sh[1] = vka_shader_by_key(p->fs);
+    if (sh[0] && V.memu && sh[0]->e->stage == DMSH_VK_STAGE_MS) sh[0] = vka_memu_vs_of(sh[0], 0);
     return sh[0] && sh[1] && sh[0]->chash && sh[1]->chash && vka_nvn_stage(sh[0]->e->stage) == 0 && vka_nvn_stage(sh[1]->e->stage) == 1 && vka_layout_of(sh, 0, lay);
 }
 // The driver's cache of a part just made into its record: 1 stored, -1 not written
@@ -163,7 +166,7 @@ static int pt_store(ptrec *r, VkPipelineCache c, int made) {
     return ok ? 1 : -1;
 }
 static void pt_one(const ptjob *j, pt_group *g) {
-    vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; int nk = pt_states(j->p.vs, j->p.fs, k), ok = pt_pair(&j->p, sh, &lay);
+    vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; int ok = pt_pair(&j->p, sh, &lay), nk = pt_states(ok ? sh[0]->key : j->p.vs, j->p.fs, k);
     t_part_alone = g->alone;
     for (int i = 0; i < nk; i++) {
         ptrec *need[2] = {j->need[i], i ? NULL : j->need[2]}; VkPipeline part[2] = {0}; uint32_t np = 0; VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
@@ -243,9 +246,9 @@ static uint32_t pt_jobs(const ptpair *all, uint32_t n, ptjob *job, uint32_t *par
     for (uint32_t i = 0; i < n; i++) {   // in the list's order (the most used first)
         vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; ptjob j = {all[i]}; int any = 0;
         if (vka_pso_prep_skip(all[i].vs) || vka_pso_prep_skip(all[i].fs) || !pt_pair(&all[i], sh, &lay)) continue;
-        int nk = pt_states(all[i].vs, all[i].fs, k);
+        int nk = pt_states(sh[0]->key, all[i].fs, k);   // (recipes name the shader drawn)
         for (int q = 0; q < PT_NEED; q++) if (q == 2 || q < nk) {
-            uint64_t id = pt_id(sh[q == 2], lay.id, &k[q == 2 ? 0 : q], q == 2); uint32_t *s = pt_find(id);
+            uint64_t id = pt_id(sh, lay.id, &k[q == 2 ? 0 : q], q == 2); uint32_t *s = pt_find(id);
             if (*s) { if (*s <= had && !seen[*s - 1]) { seen[*s - 1] = 1; ++*parts; *used += g_pt[*s - 1].len; } continue; }
             g_pt[g_pt_n].id = id; j.need[q] = &g_pt[g_pt_n]; *s = ++g_pt_n; ++*parts; any = 1;
         }

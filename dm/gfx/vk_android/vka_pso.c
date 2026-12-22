@@ -677,8 +677,8 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         uint32_t fu = 0, fsm = 0; if (fs && k->fs_variant == VKA_FS_RETYPE) fout_masks(s, k, &fu, &fsm);
         int capture = (order[i] == 0 || order[i] == 2) && vka_tf_shader(s);
         // GL's depth range by the viewport, as the game's GPU does it: the shader is then the same in both conventions, so one part serves both. Not where the position is also
-        // captured or was made by the compute form of a mesh shader, and not a mesh shader's, whose constants are folded into its module
-        if (gl && V.clip_ctl && !mesh && !capture && !s->memu) {
+        // captured, and not a mesh shader's, whose constants are folded into its module
+        if (gl && V.clip_ctl && !mesh && !capture) {
             gl = 0; P->clip = (VkPipelineViewportDepthClipControlCreateInfoEXT){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT, .negativeOneToOne = VK_TRUE};
         }
         int slot = fs && sh[0] && sh[0]->memu == 2 && sh[0]->memu_id ? vka_memu_fragment_slot(sh[0], s) : 0;
@@ -2737,7 +2737,7 @@ static void hc_publish(int final) {
     for (unsigned i = 0; i < done; i++) skipped += g_hc_result[i] == HC_SKIPPED;
     unsigned total = g_hc_resume + g_hc_n;
     if (durable && done > g_hc_saved &&
-        vka_compute_pass_done(g_hc_resume + done, total, skipped)) g_hc_saved = done;
+        vka_compute_pass_done(g_hc_resume + done, skipped)) g_hc_saved = done;
     g_hc_base = g_hc_next;
     g_hc_parts++;
     if (final) {
@@ -3111,6 +3111,14 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t um
 // normal path then)
 static int ps_has(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k, size_t len);
 static int ps_obtain(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, uint64_t t_make, int bg);
+// 1 = both shader parts of j are made, or stored and loaded here. *P is j's state, the caller's to free once its build is done: it holds the shaders' modules, so the build makes none again
+static int parts_ready(const as_job *j, pstate **P) {
+    const vka_gkey *k = &j->k; gpl_parts G; *P = NULL;
+    if (j->cs || !gpl_on() || j->sh[7] || k->exclusive || k->conservative || k->representative || !VKA_ENV("DM_VK_PSO_JOIN", 1)) return 0;
+    if (!(*P = calloc(1, sizeof **P)) || !pstate_fill(*P, j->sh, &j->lay, k) || (*P)->generated) return 0;
+    gpl_keys(*P, k, &G);
+    return gpl_ready(&G) || parts_load(*P, k, &G, 0);
+}
 static void *as_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-psoasync"); vka_fp_host("vk-psoasync");
     setpriority(PRIO_PROCESS, 0, 10);   // as the prewarm threads, under the game
@@ -3139,12 +3147,15 @@ static void *as_main(void *a) {
         if (j->load && ps_obtain(j->g, j->len, j->sh, &j->lay, &j->k, j->t0, 1)) { atomic_fetch_add(&g_as_made, 1); atomic_fetch_sub(&g_as_depth, 1); free(j); continue; }   // (before the gate: a store load compiles nothing; one that fails is compiled below)
         const vka_shader *pre = j->cs ? j->sh[5] : j->sh[7] ? j->sh[7] : j->sh[0];
         uint64_t key = pre ? pre->key : (j->sh[1] ? j->sh[1]->key : 0);
-        int tok = gate_enter(1, gate_heavy(pre, j->cs ? NULL : j->sh[1]), NULL);   // the frame's: its draws (dispatches) are skipped until it is made, so it goes before the speculative ones
-        gate_hold(tok, key);
+        // A join of parts that are made or stored compiles nothing, so it does not wait for the gate either: in Mario Kart World's first play (the Thor, 2026-12-22) seven pipelines
+        // of 11 ms in all waited up to 810 ms there behind the optimizer's compiles, and 510 draws were left out
+        pstate *held; int joins = parts_ready(j, &held);
+        int tok = joins ? -1 : gate_enter(1, gate_heavy(pre, j->cs ? NULL : j->sh[1]), NULL);   // the frame's: its draws (dispatches) are skipped until it is made, so it goes before the speculative ones
+        if (!joins) gate_hold(tok, key);
         uint64_t t0 = now_ns();
         if (j->cs) cs_build(j->g, j->sh[5], &j->lay, j->umask, j->smask, 0, 1);
         else gfx_build(j->g, j->len, j->sh, &j->lay, &j->k, 0, 1, j->t0);
-        gate_leave(tok);
+        gate_leave(tok); pstate_free(held);
         uint64_t t1 = now_ns(), lat = t1 - j->t0, cur = atomic_load(&g_as_lat_max_ns);
         while (lat > cur && !atomic_compare_exchange_weak(&g_as_lat_max_ns, &cur, lat)) {}
         pthread_mutex_lock(&g_as_mu);
@@ -3792,6 +3803,15 @@ int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay) {
     if (!temporary.p) return -1;
     vk.vkDestroyPipeline(V.dev, temporary.p, NULL);
     return 1;
+}
+int vka_prepare_mesh_pipeline(uint64_t key, int form) {   // (private shaders, as pred_mesh_build's: nothing of a library's thousands stays in memory)
+    struct vka_lyh *held; vka_shader *parent = vka_memu_parent_open(key, &held);
+    if (!parent) return 0;
+    vka_shader *cs = vka_memu_trial_cs(parent, form), *sh[VKA_NSTAGE] = {[5] = cs}; vka_layout lay;
+    int made = cs && layout_slow(sh, 1, &lay, 0) && vka_prepare_compute_pipeline(cs, &lay) > 0;
+    if (cs) vka_memu_free_cs(cs);
+    vka_memu_parent_close(parent, held);
+    return made;
 }
 // Turnip keeps shader private memory at the device's high-water mark, even on a cache
 // hit. Compile on a disposable device. Only serialized cache data crosses devices.

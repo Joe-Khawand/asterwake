@@ -14,6 +14,7 @@
 #include "vka_memu_size.h"
 #include "vka_memu_helpers_spv.h"
 #include "vka_spvpatch.h"
+#include "vka_pwlist.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,7 +52,8 @@ static void memu_describe(vka_shader *s, vka_memu_sh *d, char *err, size_t errle
                 d->state = -1;
             }
         }
-        for (int o = 0; o < 2; o++) { memset(&d->ve[o], 0, sizeof d->ve[o]); d->ve[o].key = s->key ^ VKA_MEMU_KEY_VS ^ (o ? VKA_MEMU_KEY_SOA : 0); d->ve[o].stage = DMSH_VK_STAGE_VS; }
+        for (int o = 0; o < 2; o++) { memset(&d->ve[o], 0, sizeof d->ve[o]); d->ve[o].key = s->key ^ VKA_MEMU_KEY_VS ^ (o ? VKA_MEMU_KEY_SOA : 0); d->ve[o].stage = DMSH_VK_STAGE_VS;
+            if (V.clip_ctl) d->ve[o].flags = s->e->flags & DMSH_VK_F_GL_DEPTH; }   // (GL's depth range by the viewport, vka_pso.c pstate_fill: one compute form serves both conventions)
     } else d->state = -1;
     free(w);
 }
@@ -81,7 +83,7 @@ static void derive_init(vka_shader *v, vka_shader *s, const dmsh_vk_entry *e, Vk
 static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int trial) {
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
     uint32_t *w = vka_shader_memu_words(s, &nb, err, sizeof err);
-    uint32_t *fz = w ? vka_spv_spec_freeze(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &fn) : NULL;   // (folded: Qualcomm's lanes read 0 in a compute module with a specialization constant)
+    uint32_t *fz = w ? vka_spv_spec_fold(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &fn) : NULL;   // (always folded: the compute pipeline gives no constants, and Qualcomm's lanes read 0 in a compute module that has one)
     uint32_t *o = w ? vka_memu_cs(fz ? fz : w, fz ? fn : nb / 4, soa, &on, err, sizeof err) : NULL;
     VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE;
     free(w); free(fz); free(o);
@@ -122,11 +124,11 @@ vka_shader *vka_memu_vs_of(vka_shader *s, int soa) {
     if (have) return have;
     char err[256] = ""; size_t on = 0;
     uint32_t *o = vka_memu_vs(&d->L, soa, &on, err, sizeof err);
-    VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE; free(o);
+    VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE; uint64_t content = o ? vka_pw_fnv(o, on * 4, VKA_PW_FNV0) : 0; free(o);
     if (!mod) { VRED_ONCE("mesh shader %016llx: the vertex shader of its output not made (%s); its draws are skipped", (unsigned long long)s->key, err[0] ? err : "vkCreateShaderModule failed"); return NULL; }
     vka_shader *v = malloc(sizeof *v);
     if (!v) { vk.vkDestroyShaderModule(V.dev, mod, NULL); return NULL; }
-    derive_init(v, s, &d->ve[soa], mod, 2);
+    derive_init(v, s, &d->ve[soa], mod, 2); v->chash = content;
     v->memu_locs = (uint32_t)vka_memu_vs_locs(&d->L);
     v->memu_id = (uint8_t)d->L.id_slot;
     memset(v->fcomp, 0xf, sizeof v->fcomp);
