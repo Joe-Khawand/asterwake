@@ -439,7 +439,7 @@ namespace Ryujinx.Graphics.Shader.Translation
                 Operand predSkipLbl = null;
                 Operand guardPred = null;
 
-                if (a.Pred != RegisterConsts.PredicateTrueIndex && a.Opcode != Instructions.AmpereOpcodes.Bra)
+                if (a.Pred != RegisterConsts.PredicateTrueIndex && op.Name != InstName.Bra)
                 {
                     Operand label;
 
@@ -512,7 +512,8 @@ namespace Ryujinx.Graphics.Shader.Translation
                 {
                     Operand dest = operation.GetDest(d);
 
-                    if (dest != null && dest.Type == OperandType.Register && !locals.ContainsKey(dest.GetRegister()))
+                    // A frontend scratch shadow has no architectural write to defer.
+                    if (dest != null && dest.Type == OperandType.Register && dest.GetRegister().Type != RegisterType.Shadow && !locals.ContainsKey(dest.GetRegister()))
                     {
                         if (freeShadows.Count == 0 && shadows == RegisterConsts.ShadowsCount)
                         {

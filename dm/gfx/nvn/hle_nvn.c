@@ -32,6 +32,7 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include <errno.h>
+#include <stdio.h>
 #if PLAT_MAC
 #define DM_MEM_CAP_DEFAULT_GB 24
 #else
@@ -114,6 +115,10 @@ static void *nvn_lookup(const char *name) {
 #ifdef __ANDROID__
         // The shared assembly entries need the slot in x16. Ordinary command
         // handlers use only their arguments, so avoid the extra jump per call.
+        // These two names have different signatures across generations.
+        // Keep their calls on the assembly path with x0 through x2 intact.
+        enum { SLOT_POP_DEBUG_GROUP = 486, SLOT_INSERT_DEBUG_MARKER = 490 };
+        if (i == SLOT_POP_DEBUG_GROUP || i == SLOT_INSERT_DEBUG_MARKER) return nvn_thunk_fast[i];
         void *fn = nvn_slot[i].fn;
         if (fn != (void *)nvn_unimpl_entry && fn != (void *)nvn_big_entry &&
             fn != (void *)nvn_prof_entry && fn != (void *)nvn_nop &&
@@ -142,9 +147,27 @@ HLE_FORCE("nvnBootstrapLoader", "the NVN graphics API is replaced wholesale with
 static _Atomic int g_integer_clears, g_sparse_copies, g_control_records;
 int nvn_sparse_copies(void) { return atomic_load_explicit(&g_sparse_copies, memory_order_relaxed); }
 #endif
+// Both marker interfaces use the previous value of one process-wide counter.
+static _Atomic uint32_t g_debug_domain;
+NVN(nvnDeviceGenerateDebugDomainId, NVNdebugDomainId, const NVNdevice *d, const char *name) {
+    (void)d; (void)name;
+    return (NVNdebugDomainId)atomic_fetch_add_explicit(&g_debug_domain, 1, memory_order_acq_rel);
+}
 NVN(nvnDeviceBuilderSetDefaults, void, NVNdeviceBuilder *b) { memset(b, 0, sizeof(dev_builder_t)); }
 NVN(nvnDeviceBuilderSetFlags, void, NVNdeviceBuilder *b, int f) { ((dev_builder_t *)b)->flags = f; }
 NVN(nvnDeviceBuilderGetFlags, int, const NVNdeviceBuilder *b) { return (int)((const dev_builder_t *)b)->flags; }
+#if defined(__ANDROID__) && DM_RELEASE_DIAGNOSTICS_TRIAL
+// The release backend has no attached debugger, object database or debugger IDs.
+// A diagnostic callback on a device does not attach an external debugger.
+NVN(nvnDeviceSetDebugLabel, void, NVNdevice *d, const char *label) { (void)d; (void)label; }
+NVN(nvnDeviceWalkDebugDatabase, void, const NVNdevice *d, NVNdebugObjectType type, PFNNVNWALKDEBUGDATABASECALLBACKPROC visit, void *data) {
+    (void)d; (void)type; (void)visit; (void)data;
+}
+NVN(nvnDeviceIsExternalDebuggerAttached, NVNboolean, const NVNdevice *d) { (void)d; return 0; }
+NVN(nvnBufferGetDebugID, uint64_t, const NVNbuffer *b) { (void)b; return 0; }
+NVN(nvnTextureGetDebugID, uint64_t, const NVNtexture *t) { (void)t; return 0; }
+NVN(nvnSamplerGetDebugID, uint64_t, const NVNsampler *s) { (void)s; return 0; }
+#endif
 NVN(nvnDeviceInitialize, NVNboolean, NVNdevice *d, const NVNdeviceBuilder *b) {
     dev_t_ *o = (dev_t_ *)d; memset(o, 0, sizeof *o);
     o->magic = MAGIC('D', 'E', 'V', 0); o->flags = ((const dev_builder_t *)b)->flags;
@@ -670,11 +693,238 @@ NVN(nvnMemoryPoolFlushMappedRange, void, const NVNmemoryPool *p, ptrdiff_t off, 
 }
 NVN(nvnMemoryPoolGetBufferAddress, NVNbufferAddress, const NVNmemoryPool *p) {
     const pool_t *o = (const pool_t *)p; pc_use(o, 'a', 0, 0);
+#ifdef __ANDROID__
+    // A client can record the address before it supplies any backing pages.
+    if (o->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) vpool_texture_ref(o);
+#endif
     if (o->mem && !shp_skip(SHK_ADDR, (uint64_t)(uintptr_t)o->mem, o->size)) mtl_pool_need(o->mem, o->size, "the pool's address");   // (a shader-code pool under DM_VK_PLACE_SHADER_POOLS=0: not)
     return (NVNbufferAddress)o->mem;
 }
 
 #ifdef __ANDROID__
+typedef struct { uint64_t stride; uint32_t component, layout; } nvn_coop_matrix;
+_Static_assert(sizeof(nvn_coop_matrix) == 16, "matrix descriptor");
+static nvn_coop_matrix coop_storage(nvn_coop_matrix m, uint32_t cols) {
+    // Layouts 2 and 3 use the device's tiled format. Type 1 stays row-major,
+    // with 16-byte pitch alignment. Types 8 and 9 share type 0's tile size.
+    if (m.layout == 2 || m.layout == 3) {
+        if (m.component == 1) {
+            m.layout = 0;
+            m.stride = (4ull * cols + 15) & ~15ull;
+        } else if (m.component == 8 || m.component == 9) m.component = 0;
+    }
+    return m;
+}
+static unsigned coop_shift(unsigned component) {
+    static const uint8_t shift[] = {1, 2, 0, 2, 0, 2};
+    return component < sizeof shift ? shift[component] : 0;
+}
+static int coop_paired(nvn_coop_matrix m) {
+    return m.layout == 2 && (m.component == 2 || m.component == 4 || m.component > 5);
+}
+NVN_NOPROTO(nvnDeviceGetCooperativeVectorMatrixSize, size_t, const NVNdevice *dev, const void *desc, uint32_t rows, uint32_t cols) {
+    (void)dev;
+    if (!desc || !rows || !cols) return 0;
+    nvn_coop_matrix m;
+    memcpy(&m, desc, sizeof m);
+    m = coop_storage(m, cols);
+    unsigned s = coop_shift(m.component);
+    if (m.layout < 2) {
+        size_t width = (size_t)(m.layout ? rows : cols) << s;
+        unsigned preceding = (m.layout ? cols : rows) - 1;
+        if (preceding && m.stride > (SIZE_MAX - width) / preceding) return 0;
+        return preceding * m.stride + width;
+    }
+    if (m.layout > 3) return 0;
+    // Tiles are eight rows by sixteen bytes. A final group of three reserves
+    // four slots. Layout 3 adds 512 bytes between successive groups.
+    uint64_t tiles = (uint64_t)(1 + ((rows - 1) >> 3)) * (1 + ((cols - 1) >> (4 - s)));
+    if ((tiles & 3) == 3) tiles++;
+    if (tiles > SIZE_MAX / 128) return 0;
+    size_t bytes = tiles * 128;
+    size_t extra = m.layout == 3 ? ((tiles - 1) / 4) * 512 : coop_paired(m) ? bytes : 0;
+    return bytes > SIZE_MAX - extra ? 0 : bytes + extra;
+}
+
+// The CPU conversion describes two matrices separately. Types 8 and 9 in
+// optimized layouts are quantized to FP8 precision but stored as binary16.
+typedef struct {
+    nvn_coop_matrix m;
+    uint32_t shift, across, tiles;
+    size_t bytes;
+    int quantize;
+} coop_view;
+static int coop_view_init(coop_view *v, const void *desc, uint32_t rows, uint32_t cols) {
+    nvn_coop_matrix raw;
+    memcpy(&raw, desc, sizeof raw);
+    if (raw.layout > 3 || raw.component > 9) return 0;
+    v->m = coop_storage(raw, cols);
+    v->quantize = (raw.component == 8 || raw.component == 9) && raw.component != v->m.component;
+    v->shift = coop_shift(v->m.component);
+    if (v->m.layout < 2) {
+        size_t width = (uint64_t)(v->m.layout ? rows : cols) << v->shift;
+        unsigned lines = v->m.layout ? cols : rows;
+        if (width > UINT32_MAX) return 0;
+        if (lines > 1 && (v->m.stride < width || v->m.stride > (UINT32_MAX - width) / (lines - 1) ||
+                          (v->m.stride & ((1u << v->shift) - 1)))) return 0;
+        v->bytes = (lines - 1) * v->m.stride + width;
+    } else {
+        v->across = 1 + ((cols - 1) >> (4 - v->shift));
+        uint64_t tiles = (uint64_t)v->across * (1 + ((rows - 1) >> 3));
+        if (tiles > UINT32_MAX / 256) return 0;
+        v->tiles = (uint32_t)tiles;
+        v->bytes = h_nvnDeviceGetCooperativeVectorMatrixSize(NULL, desc, rows, cols);
+        if (!v->bytes || v->bytes > UINT32_MAX) return 0;
+    }
+    return 1;
+}
+// Each group interleaves up to four tiles at word granularity. Layout 3
+// spaces groups 1024 bytes apart. The paired output rotates column bits 1..3.
+static unsigned coop_columns(unsigned c) { return (c & ~14u) | ((c >> 1) & 6) | ((c & 2) << 2); }
+static size_t coop_offset(const coop_view *v, unsigned r, unsigned c) {
+    if (!v->m.layout) return r * v->m.stride + ((size_t)c << v->shift);
+    if (v->m.layout == 1) return c * v->m.stride + ((size_t)r << v->shift);
+    unsigned x = c << v->shift;
+    unsigned tile = (r >> 3) * v->across + (x >> 4), first = tile & ~3u;
+    unsigned n = v->tiles - first;
+    if (n >= 3) n = 4;
+    unsigned word = (r & 7) * 4 + ((x >> 2) & 3);
+    return (size_t)first * (v->m.layout == 3 ? 256 : 128) + (word * n + (tile & 3)) * 4 + (x & 3);
+}
+// Represent intermediate floating-point values as binary32 bits. Preserve
+// the sign when encoding zero, but widen half and FP8 zero to +0.
+// E4M3 reserves just one magnitude for NaN and has no infinity.
+static uint32_t coop_decode(uint32_t bits, unsigned type) {
+    if (type == 1) return bits;
+    if (type != 0 && type != 8 && type != 9) return 0;
+    unsigned m = type == 0 ? 10 : type == 8 ? 3 : 2;
+    unsigned max = type == 8 ? 15 : 31;
+    unsigned sign = (bits >> (type ? 7 : 15)) << 31;
+    int exp = (bits >> m) & max;
+    unsigned frac = bits & ((1u << m) - 1);
+    if ((type == 8 && (bits & 127) == 127) || (type != 8 && exp == 31))
+        return sign | (frac ? 0x7fffffffu : 0x7f800000u);
+    if (!exp) {
+        if (!frac) return 0;
+        exp = 1;
+        while (!(frac & (1u << m))) { frac <<= 1; exp--; }
+        frac -= 1u << m;
+    }
+    return sign | ((unsigned)(exp + (type == 8 ? 120 : 112)) << 23) | (frac << (23 - m));
+}
+static uint32_t coop_encode(uint32_t bits, unsigned type) {
+    if (type == 1) return bits;
+    unsigned m = type == 0 ? 10 : type == 8 ? 3 : 2;
+    uint32_t sign = (bits >> 31) << (type ? 7 : 15);
+    unsigned frac = bits & 0x7fffffu;
+    int exp = (bits >> 23) & 255;
+    if (exp == 255 && (frac || type == 8)) return type ? 127 : 32767;
+    exp -= type == 8 ? 120 : 112;
+    if (exp < -(int)m) return sign;
+    if (exp > (type == 8 ? 15 : 30)) return type == 8 ? 127 : sign | (31u << m);
+    unsigned drop = 23 - m + (exp < 1 ? 1 - exp : 0);
+    unsigned mantissa = frac | (1u << 23), rounded = mantissa >> drop;
+    unsigned rem = mantissa & ((1u << drop) - 1), half = 1u << (drop - 1);
+    if (rem > half || (rem == half && (rounded & 1))) rounded++;
+    unsigned result = rounded + (exp > 0 ? ((unsigned)exp - 1) << m : 0);
+    return type == 8 && result > 127 ? 127 : sign | result;
+}
+NVN_NOPROTO(nvnDeviceConvertCooperativeVectorMatrix, NVNboolean, const NVNdevice *dev,
+            const void *src, uintptr_t unused2, const void *src_desc, void *dst, uintptr_t unused5,
+            const void *dst_desc, uint32_t rows, uint32_t cols) {
+    (void)dev; (void)unused2; (void)unused5;
+    if (!rows || !cols) return 1;
+    coop_view a, b;
+    if (!src || !dst || !src_desc || !dst_desc || !coop_view_init(&a, src_desc, rows, cols) ||
+        !coop_view_init(&b, dst_desc, rows, cols)) return 0;
+    // Padding writes and tile permutations can overwrite input before it is read.
+    uintptr_t x0 = (uintptr_t)src, y0 = (uintptr_t)dst;
+    if (x0 < y0 ? y0 - x0 < a.bytes : x0 - y0 < b.bytes) return 0;
+    size_t in = 1u << a.shift, out = 1u << b.shift;
+    unsigned from = a.m.component, to = b.m.component;
+    unsigned planes = coop_paired(b.m) ? 2 : 1;
+    if (planes == 2) b.bytes /= 2;
+    nvn_coop_matrix target;
+    memcpy(&target, dst_desc, sizeof target);
+    int copy = from == to && !a.quantize && !b.quantize;
+    int numeric = to <= 1 || to == 8 || to == 9;
+    if (b.m.layout < 2) {
+        size_t width = (b.m.layout ? rows : cols) * out;
+        unsigned lines = b.m.layout ? cols : rows;
+        // Common linear case. Do not touch bytes beyond the final element.
+        int linear = copy && a.m.layout == b.m.layout;
+        for (unsigned i = 0; i < lines; i++) {
+            uint8_t *line = (uint8_t *)dst + i * b.m.stride;
+            if (linear) memmove(line, (const uint8_t *)src + i * a.m.stride, width);
+            if (i + 1 < lines && b.m.stride > width) memset(line + width, 0, b.m.stride - width);
+        }
+        if (linear || (!copy && !numeric)) return 1;
+    }
+    for (unsigned p = 0; p < planes; p++) {
+        uint8_t *base = (uint8_t *)dst + p * b.bytes;
+        unsigned height = rows, width = cols;
+        if (b.m.layout >= 2) {
+            height = (rows + 7u) & ~7u;
+            width = b.across << (4 - b.shift);
+            // Every group in layout 3 starts on a 1024-byte boundary.
+            if (b.m.layout == 3)
+                for (size_t i = 512; i < b.bytes; i += 1024) memset(base + i, 0, 512);
+            if ((b.tiles & 3) == 3)
+                for (size_t i = b.bytes - 512 + 12; i < b.bytes; i += 16) memset(base + i, 0, 4);
+        }
+        for (unsigned r = 0; r < height; r++) for (unsigned c = 0; c < width; c++) {
+            size_t offset = coop_offset(&b, r, c);
+            unsigned x = p ? coop_columns(c) : c;
+            if (r >= rows || x >= cols) {
+                memset(base + offset, 0, out);
+                continue;
+            }
+            // Unmatched integer destinations retain their valid lanes.
+            const uint8_t *input = (const uint8_t *)src + coop_offset(&a, r, x);
+            if (copy) memcpy(base + offset, input, out);
+            else if (numeric) {
+                uint32_t raw = 0;
+                memcpy(&raw, input, in);
+                raw = coop_decode(raw, from);
+                if (b.quantize) raw = coop_decode(coop_encode(raw, target.component), target.component);
+                raw = coop_encode(raw, to);
+                memcpy(base + offset, &raw, out);
+            }
+        }
+    }
+    return 1;
+}
+
+// The device command buffer stores a borrowed pool and byte ranges. Its
+// handle is a GPU address, distinct from a host recording returned by EndRecording.
+typedef struct {
+    NVNdevice *dev;
+    const pool_t *pool;
+    ptrdiff_t offset;
+    size_t size, command, compute;
+} device_cmd_t;
+_Static_assert(sizeof(device_cmd_t) == 48, "device command buffer fields");
+NVN_NOPROTO(nvnDeviceCommandBufferSetDefaults, void, device_cmd_t *b) {
+    b->pool = NULL; b->offset = 0; b->size = b->command = b->compute = 0;
+}
+NVN_NOPROTO(nvnDeviceCommandBufferSetDevice, void, device_cmd_t *b, NVNdevice *dev) { b->dev = dev; }
+NVN_NOPROTO(nvnDeviceCommandBufferSetStorage, void, device_cmd_t *b, const NVNmemoryPool *p, ptrdiff_t off, size_t size) {
+    b->pool = (const pool_t *)p; b->offset = off; b->size = size;
+}
+NVN_NOPROTO(nvnDeviceCommandBufferSetCommandMemorySize, void, device_cmd_t *b, size_t size) { b->command = size; }
+NVN_NOPROTO(nvnDeviceCommandBufferSetComputeMemorySize, void, device_cmd_t *b, size_t size) { b->compute = size; }
+NVN_NOPROTO(nvnDeviceCommandBufferGetHandle, uint64_t, const device_cmd_t *b) {
+    // As with a texture descriptor, a published address must survive
+    // the first full mapping even when no commands have been recorded.
+    if (b->pool && (b->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL)) vpool_texture_ref(b->pool);
+    return b->pool ? (uint64_t)(uintptr_t)b->pool->mem + b->offset : 0;
+}
+// Only tag 2 carries a 24-bit word count. Aligned host recordings have no such payload.
+NVN_NOPROTO(nvnDeviceGetCommandHandleMemorySize, size_t, const NVNdevice *dev, NVNcommandHandle h) {
+    (void)dev;
+    return (h & 3) == 2 ? (h >> 40) * 4 : 0;
+}
+
 // CPU side of a device message buffer. The shared header is three 32-bit words.
 // Begin takes one snapshot of the limit. End discards the cursor, keeping storage.
 typedef struct {
@@ -725,6 +975,123 @@ NVN_NOPROTO(nvnDeviceMessageBufferBeginMessages, void, device_msg_t *b) {
     } else h_nvnDeviceMessageBufferEndMessages(b);
     nvn_pool_use(0);
 }
+
+static int message_stage(uint16_t execution_model) {
+    static const int stages[] = {0, 3, 4, 2, 1, 5};
+    if (execution_model < 6) return stages[execution_model];
+    if (execution_model == 0x1493 || execution_model == 0x14f4) return 6;
+    if (execution_model == 0x1494 || execution_model == 0x14f5) return 7;
+    if (execution_model >= 0x14c1 && execution_model <= 0x14c6) return 8;
+    return -1;
+}
+
+// Numeric shader printf records contain packed 32-bit scalars, or two words
+// for a long integer. Build a single validated conversion for each lane.
+// Never treat the message itself as a printf format or follow pointer arguments.
+static int message_text(char *out, size_t cap, const char *fmt, const char *nul, const uint8_t *arg, const uint8_t *end) {
+    size_t pos = 0;
+    while (fmt < nul) {
+        if (*fmt != '%' || (fmt + 1 < nul && fmt[1] == '%')) {
+            if (*fmt == '%') ++fmt;
+            if (pos < cap - 1) out[pos++] = *fmt;
+            ++fmt;
+            continue;
+        }
+        ++fmt;
+        char conv[32] = "%";
+        size_t k = 1;
+        for (int i = 0; i < 2; ++i) {
+            if (i) {
+                if (fmt == nul || *fmt != '.') break;
+                conv[k++] = *fmt++;
+            }
+            unsigned digits = 0;
+            while (fmt < nul && *fmt >= '0' && *fmt <= '9') {
+                digits = 10 * digits + (unsigned)(*fmt - '0');
+                if (digits > 4096 || k >= sizeof conv - 4) return 0;
+                conv[k++] = *fmt++;
+            }
+        }
+        int lanes = 1;
+        if (fmt < nul && *fmt == 'v') {
+            ++fmt;
+            if (fmt == nul || *fmt < '2' || *fmt > '4') return 0;
+            lanes = *fmt++ - '0';
+        }
+        int wide = fmt < nul && *fmt == 'l';
+        if (wide && k > sizeof conv - 4) return 0;
+        if (wide) { ++fmt; conv[k++] = 'l'; conv[k++] = 'l'; }
+        if (fmt == nul) return 0;
+        char type = *fmt;
+        if (!type) return 0;
+        ++fmt;
+        int fp = strchr("aAeEfFgG", type) != NULL, sign = type == 'i' || type == 'd';
+        if ((wide && fp) || (!fp && !sign && !strchr("ouxX", type))) return 0;
+        conv[k++] = type;
+        conv[k] = 0;
+        unsigned bytes = wide ? 8 : 4;
+        if ((size_t)(end - arg) < bytes * lanes) return 0;
+        for (int lane = 0; lane < lanes; ++lane, arg += bytes) {
+            if (pos == cap - 1) continue;
+            if (lane) {
+                out[pos++] = ',';
+                if (pos < cap - 1) out[pos++] = ' ';
+            }
+            uint64_t bits = 0;
+            memcpy(&bits, arg, bytes);
+            char *dst = out + pos;
+            size_t room = cap - pos;
+            int n;
+            if (fp) {
+                float f;
+                memcpy(&f, arg, sizeof f);
+                n = snprintf(dst, room, conv, (double)f);
+            } else if (wide) {
+                n = sign ? snprintf(dst, room, conv, (long long)bits) : snprintf(dst, room, conv, (unsigned long long)bits);
+            } else {
+                n = sign ? snprintf(dst, room, conv, (int32_t)bits) : snprintf(dst, room, conv, (uint32_t)bits);
+            }
+            if (n < 0) return 0;
+            pos += (size_t)n < room ? (size_t)n : room - 1;
+        }
+    }
+    out[pos] = 0;
+    return 1;
+}
+
+NVN_NOPROTO(nvnDeviceMessageBufferGetNextMessage, NVNboolean, device_msg_t *b, int32_t *info, char *text, size_t capacity) {
+    if (!info || !text || !capacity || b->cursor < 12 || b->cursor >= b->limit || b->limit > b->size) return 0;
+    uint32_t left = b->limit - b->cursor;
+    if (left < 28) return 0;
+    NVNboolean ok = 0;
+    nvn_pool_use(1);
+    uint8_t *base = message_header(b);
+    if (!base || base != b->base) goto done;
+    const uint8_t *record = base + b->cursor;
+    uint32_t bytes;
+    if (dm_guest_unmapped((uintptr_t)record, 4)) goto done;
+    memcpy(&bytes, record, 4);
+    if (bytes < 28 || bytes > left || (bytes & 3) || dm_guest_unmapped((uintptr_t)record, bytes)) goto done;
+    const uint8_t *end = record + bytes;
+    const char *fmt = (const char *)record + 24;
+    const char *nul = memchr(fmt, 0, bytes - 24);
+    if (!nul) goto done;
+    const uint8_t *arg = record + 24 + (((size_t)(nul - fmt) + 4) & ~(size_t)3);
+    if (!message_text(text, capacity, fmt, nul, arg, end)) goto done;
+    int16_t id;
+    uint16_t model;
+    memcpy(&id, record + 6, 2);
+    memcpy(&model, record + 4, 2);
+    info[0] = id;
+    info[1] = message_stage(model);
+    memcpy(info + 2, record + 8, 16);
+    b->cursor += bytes;
+    ok = 1;
+done:
+    nvn_pool_use(0);
+    return ok;
+}
+
 #endif
 
 // ---------- Descriptor pools ----------
@@ -782,10 +1149,55 @@ NVN(nvnTexturePoolRegisterTexture, void, const NVNtexturePool *tp, int id, const
 NVN(nvnTexturePoolRegisterImage, void, const NVNtexturePool *tp, int id, const NVNtexture *t, const NVNtextureView *v) {
     mtl_reg_image(dpool_base(&g_tpt, tp) + id, treg_live(id, t, "RegisterImage"), (const view_t *)v);
 }
-NVN(nvnSamplerPoolInitialize, NVNboolean, NVNsamplerPool *sp, const NVNmemoryPool *p, ptrdiff_t off, int n) {
-    *(dpool_t *)sp = (dpool_t){(const pool_t *)p, off, n}; OLOG("SamplerPool n=%d", n); dpool_add(&g_spt, sp, n, "sampler"); return 1;
+#ifdef __ANDROID__
+// Serialize raw publication with range reuse. Keep the backing generation off the guest object.
+static pthread_mutex_t g_sampler_write_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t g_sampler_generation[NVN_NDPOOL];
+// Typed registrations publish host state without encoding guest words. Keep one
+// bit per word until that word has been replaced in this pool's backing table.
+static uint8_t *g_sampler_typed[NVN_NDPOOL];
+static void sampler_reset(int slot, uint64_t gen) {
+    if (slot < 0) return;
+    free(g_sampler_typed[slot]);
+    g_sampler_typed[slot] = NULL;
+    g_sampler_generation[slot] = gen;
 }
-NVN(nvnSamplerPoolFinalize, void, NVNsamplerPool *sp) { dpool_release(&g_spt, sp); }   // (nvn_dpool.h)
+static int sampler_range(const NVNsamplerPool *sp, nvn_dpool_ent *range) {
+    int slot = -1;
+    pthread_mutex_lock(&g_dpool_mu);
+    for (int i = 0; i < g_spt.n; i++) if (g_spt.e[i].pool == sp) {
+        *range = g_spt.e[i];
+        slot = i;
+        break;
+    }
+    pthread_mutex_unlock(&g_dpool_mu);
+    return slot;
+}
+#endif
+NVN(nvnSamplerPoolInitialize, NVNboolean, NVNsamplerPool *sp, const NVNmemoryPool *p, ptrdiff_t off, int n) {
+#ifdef __ANDROID__
+    pthread_mutex_lock(&g_sampler_write_mu);
+#endif
+    *(dpool_t *)sp = (dpool_t){(const pool_t *)p, off, n}; OLOG("SamplerPool n=%d", n); dpool_add(&g_spt, sp, n, "sampler");
+#ifdef __ANDROID__
+    nvn_dpool_ent range;
+    int slot = sampler_range(sp, &range);
+    sampler_reset(slot, nvn_pool_live(p, NULL, NULL));
+    pthread_mutex_unlock(&g_sampler_write_mu);
+#endif
+    return 1;
+}
+NVN(nvnSamplerPoolFinalize, void, NVNsamplerPool *sp) {
+#ifdef __ANDROID__
+    pthread_mutex_lock(&g_sampler_write_mu);
+    nvn_dpool_ent range;
+    sampler_reset(sampler_range(sp, &range), 0);
+#endif
+    dpool_release(&g_spt, sp);
+#ifdef __ANDROID__
+    pthread_mutex_unlock(&g_sampler_write_mu);
+#endif
+}
 static void sampler_border_float(const samp_par *p, float *c) {
     if (p->border_type == BORDER_INT) for (int i = 0; i < 4; i++) c[i] = (float)p->border_i[i];
     else if (p->border_type == BORDER_UINT) for (int i = 0; i < 4; i++) c[i] = (float)p->border_ui[i];
@@ -799,9 +1211,129 @@ static void register_sampler(int id, const samp_par *p) {
     copy.border_type = BORDER_FLOAT;
     mtl_reg_samp(id, &copy);
 }
-NVN(nvnSamplerPoolRegisterSampler, void, const NVNsamplerPool *sp, int id, const NVNsampler *s) { register_sampler(dpool_base(&g_spt, sp) + id, &((const samp_t *)s)->p); }
+static void register_typed_sampler(const NVNsamplerPool *sp, int id, const samp_par *p) {
+#ifdef __ANDROID__
+    pthread_mutex_lock(&g_sampler_write_mu);
+    nvn_dpool_ent range = {0};
+    int slot = sampler_range(sp, &range);
+    if (slot >= 0 && g_sampler_generation[slot] && id >= 0 && id < range.cap) {
+        if (!g_sampler_typed[slot]) g_sampler_typed[slot] = calloc((size_t)range.cap, 1);
+        if (g_sampler_typed[slot]) g_sampler_typed[slot][id] = 0xf7;  // word 3 has no decoded state
+        else {
+            g_sampler_generation[slot] = 0;
+            LOG("[RED] sampler pool cannot track typed registrations, disabling raw writes for this pool");
+        }
+    }
+    register_sampler(range.base + id, p);
+    pthread_mutex_unlock(&g_sampler_write_mu);
+#else
+    register_sampler(dpool_base(&g_spt, sp) + id, p);
+#endif
+}
+#ifdef __ANDROID__
+// Decode an Ampere TEXSAMP record into the same state used by RegisterSampler.
+// A partial write may leave an incomplete record. Keep its bytes until the next write.
+static int decode_sampler(const uint8_t *record, samp_par *s, unsigned typed) {
+    static const uint8_t wrap[] = {
+        NVN_WRAP_MODE_REPEAT, NVN_WRAP_MODE_MIRRORED_REPEAT, NVN_WRAP_MODE_CLAMP_TO_EDGE, NVN_WRAP_MODE_CLAMP_TO_BORDER,
+        NVN_WRAP_MODE_CLAMP, NVN_WRAP_MODE_MIRROR_CLAMP_TO_EDGE, NVN_WRAP_MODE_MIRROR_CLAMP_TO_BORDER, NVN_WRAP_MODE_MIRROR_CLAMP
+    };
+    static const uint8_t anisotropy[] = {1, 2, 4, 6, 8, 10, 12, 16};
+    uint32_t w[8];
+    memcpy(w, record, sizeof w);
+    // The anisotropic mode and its degree span the first two words.
+    if (!(typed & 3)) {
+        unsigned mag = w[1] & 7, min = (w[1] >> 4) & 3, mip = (w[1] >> 6) & 3, reduction = (w[1] >> 10) & 3;
+        if ((w[0] >> 31) || !mag || mag > 2 || !min || !mip || reduction == 3 || (w[1] & (1u << 25))) return 0;
+        int bias = (w[1] >> 12) & 0x1fff;
+        if (bias & 0x1000) bias -= 0x2000;
+        s->ws = wrap[w[0] & 7]; s->wt = wrap[(w[0] >> 3) & 7]; s->wr = wrap[(w[0] >> 6) & 7];
+        s->cmp_mode = (w[0] >> 9) & 1; s->cmp_func = 1 + ((w[0] >> 10) & 7);
+        s->magf = mag - 1; s->minf = (mip - 1) * 2 + (min != 1); s->reduction = reduction;
+        s->aniso = min == 3 ? anisotropy[(w[0] >> 20) & 7] : 1;
+        s->lod_bias = bias / 256.0f;
+    }
+    if (!(typed & 4)) {
+        s->lod_min = (w[2] & 0xfff) / 256.0f;
+        s->lod_max = ((w[2] >> 12) & 0xfff) / 256.0f;
+    }
+    s->border_type = BORDER_FLOAT;
+    for (int k = 0; k < 4; k++) if (!(typed & (16u << k))) memcpy(&s->border[k], &w[4 + k], 4);
+    return 1;
+}
+NVN_NOPROTO(nvnSamplerPoolWriteDescriptorTableData, void, const NVNsamplerPool *sp, int id, ptrdiff_t off, size_t n, const void *words) {
+    static _Atomic int incomplete, rejected;
+    n &= ~(size_t)3;
+    if (!n) return;
+    if (!sp || !words || id < 0 || off < 0 || n > UINTPTR_MAX - (uintptr_t)words) goto invalid;
+    nvn_pool_use(1);
+    pthread_mutex_lock(&g_sampler_write_mu);
+    nvn_dpool_ent range;
+    int slot = sampler_range(sp, &range);
+    if (slot < 0 || range.base < 0 || !g_sampler_generation[slot]) goto unavailable;
+    const dpool_t *d = (const dpool_t *)sp;
+    if (id >= d->n || d->n > range.cap || d->off < 0) goto unavailable;
+    size_t start = 32 * (size_t)id + off, capacity = 32 * (size_t)d->n;
+    if (start >= capacity || n > capacity - start) goto unavailable;
+    int first = (int)(start / 32), last = (int)((start + n - 1) / 32);
+    if (last > INT32_MAX - range.base) goto unavailable;
+    const pool_t *pool = d->pool;
+    if (nvn_pool_live(pool, NULL, NULL) != g_sampler_generation[slot] || !pool_cpu_map(pool) ||
+        (size_t)d->off > pool->size || capacity > pool->size - d->off ||
+        (size_t)d->off + capacity > UINTPTR_MAX - (uintptr_t)pool->mem) goto unavailable;
+    uint8_t *table = pool->mem + d->off;
+    if (dm_guest_unmapped((uintptr_t)words, n) ||
+        dm_guest_unmapped((uintptr_t)table + 32 * (size_t)first, 32 * (size_t)(last - first + 1))) goto unavailable;
+    // Ordered word copies cover overlap and unaligned guest pointers.
+    for (size_t i = 0; i < n; i += 4) {
+        uint32_t word;
+        memcpy(&word, (const uint8_t *)words + i, 4);
+        memcpy(table + start + i, &word, 4);
+    }
+    if (pool->flags & NVN_MEMORY_POOL_FLAGS_CPU_CACHED)
+        h_nvnMemoryPoolFlushMappedRange((const NVNmemoryPool *)pool, d->off + start, n);
+    for (int i = first; i <= last; i++) {
+        size_t base = 32 * (size_t)i;
+        unsigned typed = g_sampler_typed[slot] ? g_sampler_typed[slot][i] : 0;
+        if (typed) {
+            // Only whole words replace typed state. A split header waits for
+            // its other half, and an incomplete word waits for a whole write.
+            unsigned pending = 0;
+            for (unsigned k = 0; k < 8; k++) {
+                size_t at = base + k * 4;
+                if (start <= at && at + 4 <= start + n) typed &= ~(1u << k);
+                else if (start < at + 4 && at < start + n) pending |= typed & (1u << k);
+            }
+            g_sampler_typed[slot][i] = typed;
+            if (pending || (typed & 3) == 1 || (typed & 3) == 2) {
+                static _Atomic int split;
+                if (!atomic_exchange(&split, 1)) LOG("[RED] sampler %d retains typed state for incomplete words or header", i);
+            }
+        }
+        samp_par s = {0};
+        if (typed && !mtl_registered_samp(range.base + i, &s)) continue;
+        if (decode_sampler(table + base, &s, typed)) register_sampler(range.base + i, &s);
+        else if (typed) {
+            static _Atomic int held;
+            if (!atomic_exchange(&held, 1)) LOG("[RED] sampler %d retains typed state for invalid header", i);
+        } else {
+            mtl_reg_samp(range.base + i, NULL);
+            if (!atomic_exchange(&incomplete, 1)) LOG("[RED] SamplerPoolWriteDescriptorTableData: incomplete or unsupported sampler %d", i);
+        }
+    }
+    pthread_mutex_unlock(&g_sampler_write_mu);
+    nvn_pool_use(0);
+    return;
+unavailable:
+    pthread_mutex_unlock(&g_sampler_write_mu);
+    nvn_pool_use(0);
+invalid:
+    if (!atomic_exchange(&rejected, 1)) LOG("[RED] SamplerPoolWriteDescriptorTableData: invalid or inaccessible range at ID %d", id);
+}
+#endif
+NVN(nvnSamplerPoolRegisterSampler, void, const NVNsamplerPool *sp, int id, const NVNsampler *s) { register_typed_sampler(sp, id, &((const samp_t *)s)->p); }
 // straight from a builder, without a sampler object (FINAL FANTASY TACTICS - The Ivalice Chronicles registers its samplers this way)
-NVN(nvnSamplerPoolRegisterSamplerBuilder, void, const NVNsamplerPool *sp, int id, const NVNsamplerBuilder *b) { register_sampler(dpool_base(&g_spt, sp) + id, &((const samp_builder_t *)b)->p); }
+NVN(nvnSamplerPoolRegisterSamplerBuilder, void, const NVNsamplerPool *sp, int id, const NVNsamplerBuilder *b) { register_typed_sampler(sp, id, &((const samp_builder_t *)b)->p); }
 // Unreal Engine reads a descriptor pool's size back at device setup (Octopath Traveler 0)
 NVN(nvnTexturePoolGetMemoryPool, const NVNmemoryPool *, const NVNtexturePool *tp) { return (const NVNmemoryPool *)((const dpool_t *)tp)->pool; }
 NVN(nvnTexturePoolGetMemoryOffset, ptrdiff_t, const NVNtexturePool *tp) { return (ptrdiff_t)((const dpool_t *)tp)->off; }
@@ -1247,7 +1779,12 @@ NVN(nvnProgramFinalize, void, NVNprogram *p) {
 // off[i]..off[i+1] is stage i's snapshot in ctl. The guest may release every control as soon as SetShaders returns.
 // A published table is not rewritten (only a key computed late, prog_key): the replay worker reads it without the game's locks, so SetShaders publishes a new one and
 // hands the old one to mtl_prog_retire, as Finalize does
-struct prog_keys { uint8_t key[6][8], ok; uint16_t off[7]; nvn_compute_tail tail; uint8_t reserved; uint8_t ctl[]; };
+struct prog_keys { uint8_t key[6][8], ok; uint16_t off[7]; nvn_compute_tail tail; uint8_t reserved;
+#if defined(__ANDROID__) && DM_VK_PUSH_PREFLIGHT
+    uint64_t ready_serial;  // SetShaders only, immutable after publication
+#endif
+    uint8_t ctl[];
+};
 _Static_assert(offsetof(struct prog_keys, ctl) % 8 == 0, "control alignment");
 static pthread_mutex_t g_pk_mu = PTHREAD_MUTEX_INITIALIZER; static plat_ptrmap_t *g_pk;   // a dedicated table (keys not shared with other side tables)
 static prog_keys_t *pk_get(const void *p, int make) {
@@ -1449,6 +1986,9 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
         // Both debug dumpers read the control through sd, possibly after the caller has freed its section.
         if (dump) o->sd[i].control = k->off[i + 1] > k->off[i] ? k->ctl + k->off[i] : NULL;
     }
+#if defined(__ANDROID__) && DM_VK_PUSH_PREFLIGHT
+    if (n == 1 && (k->ok & 1)) k->ready_serial = o->serial;
+#endif
     pk_publish(p, k);
     OLOG("ProgramSetShaders %p n=%d data0=%#llx", (void *)p, n, n ? (unsigned long long)sd[0].data : 0ull);
     mtl_prog_prefetch(o);   // its libraries load in the background now, not at its first draw
@@ -1860,6 +2400,21 @@ NVN_NOPROTO(nvnCommandBufferSetComputeWorkloadPriority, void, NVNcommandBuffer *
         record_compute_priority(c, priority);
 }
 
+// Model the full six-TPC device. Multiply in single precision and match
+// saturating FCVTZU. This hint only occupies guest control memory.
+static __attribute__((noinline)) void record_resource_occupancy(NVNcommandBuffer *c, uint32_t target, float fraction) {
+    float scaled = fraction * 6.0f;
+    uint32_t count = !(scaled > 0) ? 0 : scaled >= 0x1p32f ? UINT32_MAX : (uint32_t)scaled;
+    uint32_t word = 108 | (target << 8);
+    uint8_t *p = control_record(CB(c), 8);
+    if (!p) return;
+    memcpy(p, &word, 4);
+    memcpy(p + 4, &count, 4);
+}
+NVN_NOPROTO(nvnCommandBufferSetResourceOccupancy, void, NVNcommandBuffer *c, uint32_t target, float fraction) {
+    if (target <= 1 && atomic_load_explicit(&g_control_records, memory_order_relaxed))
+        record_resource_occupancy(c, target, fraction);
+}
 #endif
 // Get space for one record and keep `keep` bytes after it (OP_RESERVE, 0 for the END); if not enough, call back into the game per the NVN convention to add command memory
 static uint8_t *cmd_alloc_keep(cmd_t *o, uint32_t size, uint32_t keep) {
@@ -1963,7 +2518,17 @@ static inline void bind_indirect(uint64_t ind, uint64_t cnt, int i, int n, int s
     if (!i) shp_bind(SHK_IND, cnt, 4);
 }
 static void rec_draw(NVNcommandBuffer *c, p_draw d) { bind_indirect(d.ind, d.mdi_cnt, d.mdi_i, d.mdi_n, d.mdi_stride, 16); size_t n = d.ind || d.mdi_cnt ? sizeof d : offsetof(p_draw, ind); memcpy(rec(c, OP_DRAW, n), &d, n); }
+#if defined(__ANDROID__) && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+static void sparse_index_need(uint64_t);
+static int sparse_geometry_backed(uint64_t, uint64_t);
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+static int sparse_view_need(uint64_t, uint64_t);
+#endif
+#endif
 static void rec_draw_idx(NVNcommandBuffer *c, p_draw_idx d) {
+#if defined(__ANDROID__) && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+    if (d.ind && !d.mdi_i && (unsigned)d.itype <= 2) sparse_index_need(d.ibuf);
+#endif
     shp_bind(SHK_IBUF, d.ibuf, d.ind || d.count <= 0 ? 0 : (uint64_t)d.count << (d.itype == 0 ? 0 : d.itype == 1 ? 1 : 2));
     size_t n = offsetof(p_draw_idx, ind);
     if (d.ind || d.mdi_cnt) {
@@ -2089,6 +2654,22 @@ NVN(nvnCommandBufferBindVertexBuffers, void, NVNcommandBuffer *c, int first, int
     if (first >= 16 && n == 1 && !rg[0].address && !rg[0].size) return;
     if (n < 0 || first + n > 16) { static int red; if (red++ < 8) LOG("[RED] BindVertexBuffers first=%d n=%d", first, n); return; }
     for (int i = 0; i < n; i++) shp_bind(SHK_VBUF, rg[i].address, rg[i].size);
+#if defined(__ANDROID__) && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+    // Vertex fetch can use a complete bounded split. Do not request isolated pages.
+    extern uint64_t nvn_sparse_index_remaining(uint64_t), nvn_sparse_gen(void);
+    for (int i = 0; i < n; i++) {
+        uint64_t a = rg[i].address, bytes = rg[i].size;
+        if (!a || !bytes || a > UINT64_MAX - bytes ||
+            a < atomic_load_explicit(&g_vp_lo, memory_order_relaxed) ||
+            a >= atomic_load_explicit(&g_vp_hi, memory_order_relaxed)) continue;
+        uint64_t pages = nvn_sparse_gen(), fin = nvn_pool_fin();
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+        if (bytes > NVN_INDEX_GATHER_BYTES && sparse_view_need(a, bytes)) continue;
+#endif
+        if (bytes <= nvn_sparse_index_remaining(a) && sparse_geometry_backed(a, bytes) &&
+            pages == nvn_sparse_gen() && fin == nvn_pool_fin()) sparse_buffer_need(a, bytes);
+    }
+#endif
     if (n == 1 && (unsigned)first < 16 && rg[0].size <= UINT32_MAX) {
         *REC(c, OP_BIND_VBUF1, p_bind_vbuf1) = (p_bind_vbuf1){(uint32_t)first, (uint32_t)rg[0].size, rg[0].address}; return;
     }
@@ -2484,6 +3065,39 @@ void dm_gfx_suspend(int on) {
     pthread_mutex_unlock(&g_susp_mu);
     if (on) { dm_vk_drain(); dm_gl_drain(); mtl_drain(); LOGQ(nvn, "[nvn] graphics suspended: in-flight GPU work drained"); } else LOGQ(nvn, "[nvn] graphics resumed");   // the Vulkan and GL queues first: presents on the NVN queue wait for their frames
 }
+#if defined(__ANDROID__) && DM_VK_PUSH_PREFLIGHT
+// Only a still-published program can supply a serial. Never retain its table
+// or hold the publication lock across the shader lookup or a placement.
+static uint64_t push_serial(const prog_t *p, uint8_t key[8], uint32_t dims[4]) {
+    if (!p || pthread_mutex_trylock(&g_pk_mu)) return 0;
+    const prog_keys_t *k = g_pk ? plat_ptrmap_get(g_pk, p) : NULL;
+    uint64_t s = k && p->magic == MAGIC('P', 'R', 'O', 'G') ? p->serial : 0;
+    // Never read k->ok or a key that prog_key could still be writing.
+    if (s && k->ready_serial == s && p->nstage == 1 && !k->off[0] &&
+        k->off[1] == NVN2_CAPTURE_SIZE && k->ctl[0x56] == 5) {
+        memcpy(key, k->key[0], 8);
+        memcpy(dims, k->ctl + 0x58, 16);
+    }
+    pthread_mutex_unlock(&g_pk_mu);
+    return s;
+}
+static void push_need(uint64_t addr) {
+    sparse_buffer_need(addr, 0);  // one byte of demand, no inferred descriptor size
+#if DM_RELEASE_DIAGNOSTICS_TRIAL
+    static __thread uint64_t requested;
+    uint64_t count = ++requested;
+    if (count && !(count & (count - 1))) {
+        extern const char *nvn_sparse_buffer_snapshot(uint64_t, uint64_t *);
+        uint64_t gen;
+        const char *status = nvn_sparse_buffer_snapshot(addr, &gen);
+        LOG("[nvn] push demand #%llu on submitter, %s, generation %llu",
+            (unsigned long long)count, status, (unsigned long long)gen);
+    }
+#endif
+}
+extern void vka_push_preflight(int, const NVNcommandHandle *, uint64_t (*)(const prog_t *, uint8_t *, uint32_t *), void (*)(uint64_t));
+#endif
+
 // One submission at a time: the Metal replay keeps one command buffer and one upload batch for the submission in progress (nvn_mtl.m g_cb). Fire Emblem: Three Houses initializes two queues and
 // submits on both from two threads; the second submission arrived while the first was replaying and the host stopped with "submit re-entered" at the ninth frame. NVN orders work on different queues only
 // through syncs, so replaying the two queues' submissions in lock order is one valid order.
@@ -2491,6 +3105,9 @@ void dm_gfx_suspend(int on) {
 // graphics gate: inside it, going to the background meanwhile (dm_gfx_suspend, on the main thread) waited for it, minutes on a first start. It stays host work for the guest scheduler. The lock
 // comes before the gate: a second submission waiting for it must not count as in flight, or the suspend waits for it while the first waits to enter the closed gate holding the lock
 NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h) {
+#if defined(__ANDROID__) && DM_VK_PUSH_PREFLIGHT
+    vka_push_preflight(n, h, push_serial, push_need);
+#endif
     dm_host_mutex_lock(&g_sub_mu);
     dm_host_work++; mtl_prepare(); dm_host_work--;
     gfx_enter();
@@ -2522,7 +3139,6 @@ static const char *const g_nops[] = {
 #ifndef __ANDROID__
     "nvnCommandBufferSetShaderScratchMemory",
     "nvnCommandBufferSetComputeWorkloadPriority",
-#endif
     "nvnCommandBufferPushDebugGroupDynamic",
     "nvnCommandBufferPopDebugGroup",
     "nvnCommandBufferInsertDebugMarkerDynamic",
@@ -2532,11 +3148,48 @@ static const char *const g_nops[] = {
     "nvnCommandBufferPopDebugGroupId",
     "nvnCommandBufferInsertDebugMarkerStatic",
     "nvnCommandBufferSetGraphicsWorkloadPriority",
+#endif
     "nvnCommandBufferBindShadingRateImage",
     "nvnCommandBufferSetShadingRatePaletteMode",
     "nvnCommandBufferShadingRateImagePalette",
+#ifndef __ANDROID__
     "nvnWindowFinalize",
+#endif
 };
+#ifdef __ANDROID__
+// Display primaries, white point and luminance are independent of the content levels.
+NVN_NOPROTO(nvnWindowSetHdrDisplayMetadata, void, NVNwindow *w,
+            float rx, float ry, float gx, float gy, float bx, float by, float wx, float wy, float min_lum, float max_lum) {
+    win_ext_t *o = (win_ext_t *)w;
+    const float v[] = {rx, ry, gx, gy, bx, by, wx, wy, min_lum, max_lum};
+    memcpy(o->display, v, sizeof v);
+    o->base.has_display = 1;
+}
+NVN_NOPROTO(nvnWindowGetHdrDisplayMetadata, void, const NVNwindow *w,
+            float *rx, float *ry, float *gx, float *gy, float *bx, float *by, float *wx, float *wy, float *min_lum, float *max_lum) {
+    const win_ext_t *o = (const win_ext_t *)w;
+    static const float defaults[] = {.64f, .33f, .30f, .60f, .15f, .06f, .3127f, .329f, .03f, 1000.f};
+    float v[10];
+    memcpy(v, o->base.has_display ? o->display : defaults, sizeof v);
+    *rx = v[0]; *ry = v[1];
+    *gx = v[2]; *gy = v[3];
+    *bx = v[4]; *by = v[5];
+    *wx = v[6]; *wy = v[7];
+    *min_lum = v[8]; *max_lum = v[9];
+}
+#endif
+// Keep the caller stack for matrix columns, display luminance and the last
+// three output pointers. The stack switch and timing wrappers forward registers only.
+static int nvn_uses_stack_args(void *fn) {
+#ifdef __ANDROID__
+    return fn == (void *)h_nvnWindowGetHdrDisplayMetadata ||
+           fn == (void *)h_nvnWindowSetHdrDisplayMetadata ||
+           fn == (void *)h_nvnDeviceConvertCooperativeVectorMatrix;
+#else
+    (void)fn;
+    return 0;
+#endif
+}
 __attribute__((constructor)) static void nvn_nops_register(void) {
     // Empty implementations overwrite the unimplemented stubs after the slot table is initialized; a misspelled name (not in main's name table) reports a failure and aborts at startup
     nvn_init_slots();
@@ -2551,13 +3204,23 @@ __attribute__((constructor)) static void nvn_nops_register(void) {
     // Implemented functions other than command recording (nvnCommandBuffer*, tens of thousands per frame, where the host only appends records) run on the big host stack: submit / present / object creation do Metal work, and a game thread's stack may be too small (see nvn_entry.S nvn_big_entry)
     unsigned nbig = 0;
     for (unsigned i = 0; i < NVN_NFUNC; i++)
-        if (nvn_slot[i].fn != (void *)nvn_unimpl_entry && nvn_slot[i].fn != (void *)nvn_nop && strncmp(nvn_names[i], "nvnCommandBuffer", 16)) {
+        if (nvn_slot[i].fn != (void *)nvn_unimpl_entry &&
+#if defined(__ANDROID__) && DM_RELEASE_DIAGNOSTICS_TRIAL
+            // Detached diagnostics return directly without needing the large host stack.
+            strcmp(nvn_names[i], "nvnDeviceSetDebugLabel") && strcmp(nvn_names[i], "nvnDeviceWalkDebugDatabase") &&
+            strcmp(nvn_names[i], "nvnDeviceIsExternalDebuggerAttached") && strcmp(nvn_names[i], "nvnBufferGetDebugID") &&
+            strcmp(nvn_names[i], "nvnTextureGetDebugID") && strcmp(nvn_names[i], "nvnSamplerGetDebugID") &&
+#endif
+            !nvn_uses_stack_args(nvn_slot[i].fn) && nvn_slot[i].fn != (void *)nvn_nop && strncmp(nvn_names[i], "nvnCommandBuffer", 16)) {
             nvn_big_real[i] = nvn_slot[i].fn; nvn_slot[i].fn = (void *)nvn_big_entry; nbig++;
         }
     // DM_NVN_PROF=1: implemented functions (except unimplemented stubs and present: present includes the display-link wait and is counted separately) get a timing wrapper, used to break down the time spent in the "translation layer recording phase"
     if (getenv("DM_NVN_PROF"))
         for (unsigned i = 0; i < NVN_NFUNC; i++)
-            if (nvn_slot[i].fn != (void *)nvn_unimpl_entry && strcmp(nvn_names[i], "nvnQueuePresentTexture")) { nvn_real[i] = nvn_slot[i].fn; nvn_slot[i].fn = (void *)nvn_prof_entry; }
+            if (nvn_slot[i].fn != (void *)nvn_unimpl_entry &&
+                !nvn_uses_stack_args(nvn_slot[i].fn) && strcmp(nvn_names[i], "nvnQueuePresentTexture")) {
+                nvn_real[i] = nvn_slot[i].fn; nvn_slot[i].fn = (void *)nvn_prof_entry;
+            }
     LOGQ(nvn, "[nvn] null device: %u names, %u implemented (%u semantic + %u empty, %u of them on the large host stack), the other %u go to the red-reporting stub",
         NVN_NFUNC, g_nsem + nnop, g_nsem, nnop, nbig, NVN_NFUNC - g_nsem - nnop);
 }
@@ -2574,20 +3237,102 @@ NVN(nvnWindowBuilderSetDevice, void, NVNwindowBuilder *b, NVNdevice *d) { WB(b)-
 NVN(nvnWindowBuilderSetNativeWindow, void, NVNwindowBuilder *b, NVNnativeWindow w) { WB(b)->native = w; }
 NVN(nvnWindowBuilderGetNativeWindow, NVNnativeWindow, const NVNwindowBuilder *b) { return ((const win_builder_t *)b)->native; }
 NVN(nvnWindowBuilderSetTextures, void, NVNwindowBuilder *b, int n, NVNtexture *const *t) {
+#ifdef __ANDROID__
+    // The builder borrows the pointer array. Initialize snapshots only the live entries.
+    WB(b)->ntex = n;
+    WB(b)->tex = t;
+#else
     if (n < 0 || n > 4) { LOG("[RED] WindowBuilderSetTextures count %d", n); n = n < 0 ? 0 : 4; }
     WB(b)->ntex = n; for (int i = 0; i < n; i++) WB(b)->tex[i] = t[i];
+#endif
 }
+#ifdef __ANDROID__
+// Metadata belongs to the object. Surface format and presentation remain independent.
+static const win_metadata_t window_defaults = {0, 200.f, 60.f};
+static void window_content_set(win_metadata_t *m, float light, float average) {
+    m->light = light; m->average = average;
+}
+static void window_content_get(win_metadata_t m, float *light, float *average) {
+    *light = m.light; *average = m.average;
+}
+NVN_NOPROTO(nvnWindowBuilderSetColorSpace, void, NVNwindowBuilder *b, uint32_t color) {
+    if (!WB(b)->has_metadata) WB(b)->metadata = window_defaults;
+    WB(b)->metadata.color_space = color;
+    WB(b)->has_metadata = 1;
+}
+NVN_NOPROTO(nvnWindowBuilderGetColorSpace, uint32_t, const NVNwindowBuilder *b) {
+    return WB(b)->metadata.color_space;
+}
+NVN_NOPROTO(nvnWindowBuilderSetHdrContentMetadata, void, NVNwindowBuilder *b, float light, float average) {
+    window_content_set(&WB(b)->metadata, light, average);
+    WB(b)->has_metadata = 1;
+}
+NVN_NOPROTO(nvnWindowBuilderGetHdrContentMetadata, void, const NVNwindowBuilder *b, float *light, float *average) {
+    window_content_get(WB(b)->has_metadata ? WB(b)->metadata : window_defaults, light, average);
+}
+NVN_NOPROTO(nvnWindowSetHdrContentMetadata, void, NVNwindow *w, float light, float average) {
+    win_ext_t *o = (win_ext_t *)w;
+    if (!o->base.has_metadata) o->metadata.color_space = 0;
+    window_content_set(&o->metadata, light, average);
+    o->base.has_metadata = 1;
+}
+NVN_NOPROTO(nvnWindowGetHdrContentMetadata, void, const NVNwindow *w, float *light, float *average) {
+    const win_ext_t *o = (const win_ext_t *)w;
+    window_content_get(o->base.has_metadata ? o->metadata : window_defaults, light, average);
+}
+NVN_NOPROTO(nvnWindowBuilderGetDevice, NVNdevice *, const NVNwindowBuilder *b) { return WB(b)->dev; }
+NVN_NOPROTO(nvnWindowBuilderGetNumTextures, int, const NVNwindowBuilder *b) { return WB(b)->ntex; }
+NVN_NOPROTO(nvnWindowBuilderGetTexture, NVNtexture *, const NVNwindowBuilder *b, int i) {
+    return i >= 0 && i < WB(b)->ntex && WB(b)->tex ? WB(b)->tex[i] : NULL;
+}
+NVN_NOPROTO(nvnWindowBuilderSetNumActiveTextures, void, NVNwindowBuilder *b, int n) { WB(b)->active = n; }
+NVN_NOPROTO(nvnWindowBuilderGetNumActiveTextures, int, const NVNwindowBuilder *b) { return WB(b)->active; }
+#endif
 NVN(nvnWindowBuilderSetPresentInterval, void, NVNwindowBuilder *b, int v) { WB(b)->interval = dm_fpslocker_interval(v); }
 NVN(nvnWindowBuilderGetPresentInterval, int, const NVNwindowBuilder *b) { return ((const win_builder_t *)b)->interval; }
 NVN(nvnWindowInitialize, NVNboolean, NVNwindow *w, const NVNwindowBuilder *b) {
     const win_builder_t *s = (const win_builder_t *)b; win_t *o = (win_t *)w;
+#ifdef __ANDROID__
+    if (s->ntex < 0 || (s->ntex && !s->tex)) return 0;
+    int count = s->ntex > 4 ? 4 : s->ntex;
+    if (s->active < 0 || s->active > count) return 0;
+    memset(o, 0, sizeof *o); o->magic = MAGIC('W', 'I', 'N', 'D'); o->native = s->native; o->ntex = count; o->interval = dm_fpslocker_interval(s->interval);
+    o->active = s->active ? s->active : count;
+    if (s->has_metadata) {
+        ((win_ext_t *)w)->metadata = s->metadata;
+        o->has_metadata = 1;
+    }
+    if (count) memcpy(o->tex, s->tex, count * sizeof o->tex[0]);
+#else
     memset(o, 0, sizeof *o); o->magic = MAGIC('W', 'I', 'N', 'D'); o->native = s->native; o->ntex = s->ntex; o->interval = dm_fpslocker_interval(s->interval);
     memcpy(o->tex, s->tex, sizeof o->tex);
+#endif
     for (int i = 0; i < o->ntex; i++) if (o->tex[i]) mtl_xv_window_tex(CTX(o->tex[i])->serial);
     LOGQ(nvn, "[nvn] WindowInitialize swap chain %d textures, interval %d, first %dx%d format %#x", o->ntex, o->interval,
         o->ntex && o->tex[0] ? (int)CTX(o->tex[0])->d.width : 0, o->ntex && o->tex[0] ? (int)CTX(o->tex[0])->d.height : 0, o->ntex && o->tex[0] ? CTX(o->tex[0])->d.format : 0);
     return 1;
 }
+#ifdef __ANDROID__
+NVN_NOPROTO(nvnWindowGetNumTextures, int, const NVNwindow *w) { return ((const win_t *)w)->ntex; }
+NVN_NOPROTO(nvnWindowGetNumActiveTextures, int, const NVNwindow *w) { return ((const win_t *)w)->active; }
+NVN_NOPROTO(nvnWindowSetNumActiveTextures, void, NVNwindow *w, int n) {
+    win_t *o = (win_t *)w;
+    if (n > 0 && n <= o->ntex) o->active = n;
+}
+static int window_next_index(win_t *o) {
+    if (!o->active) return 0;
+    int idx = o->next % o->active;
+    o->next = idx + 1;
+    return idx;
+}
+NVN(nvnWindowFinalize, void, NVNwindow *w) {
+    win_t *o = (win_t *)w;
+    if (o->magic != MAGIC('W', 'I', 'N', 'D') || (unsigned)o->ntex > 4) return;
+    // A shrink can leave a pending present above the new active count.
+    for (int i = 0; i < o->ntex; i++) if (o->ticket[i]) mtl_present_wait(o->ticket[i]);
+    memset(o, 0, sizeof *o);
+}
+#endif
 NVN(nvnWindowGetPresentInterval, int, const NVNwindow *w) { return ((const win_t *)w)->interval; }   // Link's Awakening reads it back every frame
 NVN(nvnWindowGetNativeWindow, NVNnativeWindow, const NVNwindow *w) { return ((const win_t *)w)->native; }
 NVN(nvnWindowSetPresentInterval, void, NVNwindow *w, int v) {
@@ -2634,7 +3379,11 @@ extern uint64_t g_t0_ns;   // Host process start point (main.c; same base as the
 __attribute__((weak)) uint64_t mtl_acquire_fence(uint64_t presented) { (void)presented; return mtl_last_fence(); }
 NVN(nvnWindowAcquireTexture, NVNwindowAcquireTextureResult, NVNwindow *w, NVNsync *s, int *idx) {
     win_t *o = (win_t *)w;
+#ifdef __ANDROID__
+    *idx = window_next_index(o);
+#else
     *idx = o->ntex ? o->next++ % o->ntex : 0;
+#endif
     // Vsync blocks here (real-device NVN: when all textures in the swapchain are waiting for display, wait for the next one to be released), not in present -- the game often calls present while holding a lock
     uint64_t at = *idx < 4 ? o->avail[*idx] : 0, now = dm_detclock_enabled() ? guest_ns() : now_ns(), wait = at > now ? at - now : 0, pace_ns = 0;
     if (!dm_detclock_enabled()) {   // Register the acquire thread as a time-constraint thread (no longer registered only when it "arrived early": it must also declare itself when it is constantly behind in the hot state)
@@ -3420,6 +4169,10 @@ static int resolve_message(p_msg_reset *p, int binding) {
 NVN_NOPROTO(nvnCommandBufferResetDeviceMessageBuffer, void, NVNcommandBuffer *c, const device_msg_t *b) {
     p_msg_reset p = {(uintptr_t)b, 0, 1};
     if (!nvn_resolve_message_reset(&p)) { ONCE_LOG("[RED] invalid message buffer for GPU reset"); return; }
+#if defined(__ANDROID__) && defined(DM_NVN_MESSAGE_RESET_DEMAND) && DM_NVN_MESSAGE_RESET_DEMAND
+    // Immediate storage is known here. Request just the header, including pages mapped later.
+    sparse_buffer_need(p.target, 3 * sizeof(uint32_t));
+#endif
     *REC(c, OP_MESSAGE_RESET, p_msg_reset) = p;
 }
 NVN_NOPROTO(nvnCommandBufferResetDeviceMessageBufferDeferred, void, NVNcommandBuffer *c, const device_msg_t *b) {
@@ -3497,7 +4250,15 @@ NVN(nvnBufferInitialize, NVNboolean, NVNbuffer *buf, const NVNbufferBuilder *b) 
 }
 NVN(nvnBufferFinalize, void, NVNbuffer *buf) { ((buf_t *)buf)->magic = 0; }
 NVN(nvnBufferSetDebugLabel, void, NVNbuffer *buf, const char *s) { (void)buf; (void)s; }
-NVN(nvnBufferGetAddress, NVNbufferAddress, const NVNbuffer *buf) { if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)(BF(buf)->pool->mem + BF(buf)->off), BF(buf)->size)) mtl_pool_need(BF(buf)->pool->mem + BF(buf)->off, BF(buf)->size, "a buffer's address"); return (NVNbufferAddress)(BF(buf)->pool->mem + BF(buf)->off); }   // (again here: a virtual pool's storage may have moved since the buffer was made)
+NVN(nvnBufferGetAddress, NVNbufferAddress, const NVNbuffer *buf) {
+    const buf_t *b = BF(buf);
+#ifdef __ANDROID__
+    if (b->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) vpool_texture_ref(b->pool);
+#endif
+    uint8_t *addr = b->pool->mem + b->off;
+    if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)addr, b->size)) mtl_pool_need(addr, b->size, "a buffer's address");
+    return (NVNbufferAddress)addr;
+}
 // A buffer or pool the CPU has no access to (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS) maps to NULL, as in NVN, though the host's storage is CPU memory: EA SPORTS FC 27's Frostbite
 // renderer takes a buffer's GPU address as GetAddress + (its data pointer − Map), with a null data pointer for such a buffer (OpcodeCopySubresource), so a real pointer made the
 // copy's destination address 0 (FATAL buffer copy address is in no memory pool)
@@ -3551,7 +4312,7 @@ static pthread_mutex_t g_vp_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint64_t g_vp_gen;   // bumped per mapping request
 static struct vpool *vpool_of(const pool_t *o) { return o->vp; }
 #ifdef __ANDROID__
-// A descriptor can outlive the original texture. Keep its address valid until pool finalization.
+// A published address or descriptor must stay valid until pool finalization.
 static void vpool_texture_ref(const pool_t *o) {
     pthread_mutex_lock(&g_vp_mu);
     if (o->vp && !o->vmode) o->vp->texture_ref = 1;
@@ -3611,8 +4372,40 @@ static void vrun_set(struct vpool *v, uint64_t lo, uint64_t hi, int mapped) {
 }
 // Page table of a sparse pool (see above). Caller holds g_vp_mu
 static const vpte *vpt_get(const struct vpool *v, uint64_t o) { const vpte *l = v->pt[o >> 21]; return l ? &l[(o >> 12) & (VPT_LEAF - 1)] : NULL; }
+#if defined(__ANDROID__) && defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+// A global generation bump can come from a different reservation. Keep a
+// short history under the page table mutex. A gap, wrap or intersection
+// always falls back to the original retry. No page data is retained.
+enum { GEOMETRY_HISTORY = 64 };
+typedef struct { uint64_t gen, lo, hi; } geometry_change;
+static geometry_change geometry_changes[GEOMETRY_HISTORY];
+static void geometry_note(const struct vpool *v, uint64_t gen, uint64_t off, uint64_t n) {
+    uint64_t base = (uintptr_t)v->base;
+    geometry_change c = {gen, 0, UINT64_MAX};
+    if (n && off <= v->len && n <= v->len - off && base <= UINT64_MAX - (off + n))
+        c = (geometry_change){gen, base + off, base + off + n};
+    geometry_changes[gen % GEOMETRY_HISTORY] = c;
+}
+int nvn_geometry_disjoint(uint64_t lo, uint64_t hi, uint64_t *version) {
+    if (!lo || lo >= hi) return 0;
+    pthread_mutex_lock(&g_vp_mu);
+    uint64_t current = atomic_load(&g_vp_gen), start = *version;
+    int ok = current > start && current - start <= GEOMETRY_HISTORY;
+    while (ok && start != current) {
+        ++start;
+        geometry_change c = geometry_changes[start % GEOMETRY_HISTORY];
+        ok = c.gen == start && (hi <= c.lo || c.hi <= lo);
+    }
+    if (ok) *version = current;
+    pthread_mutex_unlock(&g_vp_mu);
+    return ok;
+}
+#endif
 static void vpt_set(struct vpool *v, uint64_t voff, uint64_t size, const uint8_t *phys) {
     uint64_t gen = atomic_fetch_add(&g_vp_gen, 1) + 1;
+#if defined(__ANDROID__) && defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    geometry_note(v, gen, voff, size);
+#endif
     for (uint64_t o = 0; o < size; o += 0x1000) {
         vpte **l = &v->pt[(voff + o) >> 21];
         if (!*l && !phys) continue;   // never mapped: stays unmapped
@@ -3640,7 +4433,7 @@ static int vpool_map(struct vpool *v, const map_req *r) {   // caller holds g_vp
     }
     uintptr_t from = (uintptr_t)ph->mem + (uintptr_t)r->poff;
 #if !PLAT_APPLE
-    (void)from; { static _Atomic int once; if (!atomic_exchange(&once, 1)) LOG("[RED] virtual pool %p: aliasing physical pool pages is not yet on Android (memfd / placed Vulkan memory, android/PORTING.md)", (const void *)v->pool); }
+    (void)from; { static _Atomic int once; if (!atomic_exchange(&once, 1)) LOG("[RED] virtual pool %p: aliasing physical pool pages is not yet on Android (memfd / placed Vulkan memory, android/PORTING.md), mapping %llu", (const void *)v->pool, (unsigned long long)atomic_load(&g_vp_gen)); }
     return 1;
 #else
     vm_prot_t cur, max;
@@ -3656,10 +4449,84 @@ static int vpool_map(struct vpool *v, const map_req *r) {   // caller holds g_vp
 }
 #ifdef __ANDROID__
 static void sparse_buffer_place(uint64_t a, uint64_t n, int record);
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+// Most draws complete on the first snapshot. After two consecutive
+// changes, give replay a short chance to finish before the next publication.
+// This never holds the page table lock over Vulkan or physical placement.
+static unsigned geometry_readers;
+static pthread_cond_t geometry_idle = PTHREAD_COND_INITIALIZER;
+void nvn_geometry_retry(int begin) {
+    pthread_mutex_lock(&g_vp_mu);
+    if (begin) ++geometry_readers;
+    else if (!--geometry_readers) pthread_cond_broadcast(&geometry_idle);
+    pthread_mutex_unlock(&g_vp_mu);
+}
+static void geometry_publish_wait(void) {
+    if (!geometry_readers) return;
+    struct timespec end;
+    if (clock_gettime(CLOCK_REALTIME, &end)) return;
+    end.tv_nsec += 1000000;
+    if (end.tv_nsec >= 1000000000) { ++end.tv_sec; end.tv_nsec -= 1000000000; }
+    // A slow queue cannot stop the mapper. The reader checks generations
+    // again and discards the result if this deadline expires under churn.
+    while (geometry_readers)
+        if (pthread_cond_timedwait(&geometry_idle, &g_vp_mu, &end)) break;
+}
+
+// MapVirtual normally requests placement after releasing the table lock.
+// For an ordered, entirely demanded batch, prepare new physical backing
+// first. Concurrent replay can still use the previous complete page table.
+// Enter and return holding g_vp_mu. Never wait on placement while holding it.
+static int sparse_prepare_map(pool_t *o, const map_req *r, int n) {
+    const struct vpool *v = o->vp;
+    if (!v || !v->buffer_pages || n <= 0 || !r) return 0;
+    uint64_t prev = 0, bytes = 0, end = v->len < v->size ? v->len : v->size;
+    for (int i = 0; i < n; ++i) {
+        const map_req *m = r + i;
+        uint64_t lo = (uint64_t)m->voff, len = m->size;
+        if (m->voff < 0 || !len || lo < prev || len > end || lo > end - len ||
+            ((lo | len | (uint64_t)m->poff) & 4095)) return 0;
+        prev = lo + len;
+        const pool_t *ph = (const pool_t *)m->phys;
+        if (!ph) continue;
+        if (!ph->mem || m->poff < 0 || len > ph->size || (uint64_t)m->poff > ph->size - len) return 0;
+        // Never request undemanded texture pages. Mixed or overwritten
+        // ranges use the existing post-map walk of final page contents.
+        for (uint64_t j = lo; j < prev;) {
+            if (!(j & 32767) && prev - j >= 32768) {
+                if (v->buffer_pages[j >> 15] != 255) return 0;
+                j += 32768;
+            } else {
+                if (!(v->buffer_pages[j >> 15] & (1u << ((j >> 12) & 7)))) return 0;
+                j += 4096;
+            }
+        }
+        bytes += len;
+    }
+    if (!bytes) return 0;
+    uint64_t fin = nvn_pool_fin();
+    pthread_mutex_unlock(&g_vp_mu);
+    for (int i = 0; i < n; ++i) {
+        const pool_t *ph = (const pool_t *)r[i].phys;
+        if (ph) mtl_pool_need(ph->mem + r[i].poff, r[i].size, "a buffer in a virtual pool");
+    }
+    static _Atomic uint64_t events;
+    uint64_t k = atomic_fetch_add_explicit(&events, 1, memory_order_relaxed) + 1;
+    if (k <= 4 || !(k & (k - 1)))
+        LOG("[nvn] geometry preplacement #%llu requests %d bytes %llu",
+            (unsigned long long)k, n, (unsigned long long)bytes);
+    pthread_mutex_lock(&g_vp_mu);
+    return fin == nvn_pool_fin() && v == o->vp;
+}
+#endif
 #endif
 NVN(nvnMemoryPoolMapVirtual, NVNboolean, NVNmemoryPool *p, int n, const NVNmappingRequest *rq) {
     pool_t *o = (pool_t *)p; const map_req *r = (const map_req *)rq;
     pthread_mutex_lock(&g_vp_mu);
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    int prepared = sparse_prepare_map(o, r, n);
+    if (o->vp && o->vp->buffer_pages) geometry_publish_wait();
+#endif
     int aliased = 0;
     if (o->vp && o->vmode == 0 && n > 0) {   // the first mapping decides (see the sparse pools above)
         const pool_t *ph = (const pool_t *)r[0].phys;
@@ -3682,7 +4549,11 @@ NVN(nvnMemoryPoolMapVirtual, NVNboolean, NVNmemoryPool *p, int n, const NVNmappi
     int mapped = 0;
     while (v && mapped < n && (ok = vpool_map(v, &r[mapped]))) mapped++;
 #ifdef __ANDROID__
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    uint64_t base = !prepared && v && v->buffer_pages ? (uintptr_t)v->base : 0, len = base ? v->len : 0;
+#else
     uint64_t base = v && v->buffer_pages ? (uintptr_t)v->base : 0, len = base ? v->len : 0;
+#endif
 #endif
     pthread_mutex_unlock(&g_vp_mu);
 #ifdef __ANDROID__
@@ -3932,15 +4803,142 @@ NVN_NOPROTO(nvnDeviceCalculateAccelerationStructureMemoryRequirements, void, con
     if (update_scratch) *update_scratch = 256;
     ONCE_LOGQ(nvn, "nvnDeviceCalculateAccelerationStructureMemoryRequirements: 256 bytes each (no ray tracing on the host)");
 }
+#ifdef __ANDROID__
+// Device-local fast-clear hints. Index zero is reserved. The value compared for
+// color is the packed 128-bit record, independent of how it was registered.
+// These indices must never replace the actual clear value during Vulkan replay.
+static pthread_mutex_t fast_clear_mu = PTHREAD_MUTEX_INITIALIZER;
+static int fast_clear_slot(void *table, uint8_t *used, int capacity, const void *key, size_t size) {
+    pthread_mutex_lock(&fast_clear_mu);
+    int i = 0;
+    uint8_t *slot = table;
+    for (; i < *used && i < capacity; i++, slot += size)
+        if (!memcmp(slot, key, size)) break;
+    if (i == *used && i < capacity) {
+        memcpy(slot, key, size);
+        ++*used;
+    }
+    pthread_mutex_unlock(&fast_clear_mu);
+    return i < capacity ? i + 1 : -1;
+}
+
+static uint32_t fast_clear_norm(float value, unsigned bits) {
+    if (!(value > 0)) return 0;
+    if (value >= 1) return (1u << bits) - 1;
+    // The fixed-point converter keeps four fractional bits and rounds ties down.
+    uint32_t fixed = (uint32_t)(value * (float)(1u << (bits + 4)));
+    return (fixed - (fixed >> bits) + 7) >> 4;
+}
+
+static uint32_t fast_clear_half(uint32_t bits) {
+    // This conversion truncates. The regular float-to-half cast rounds.
+    uint32_t sign = (bits >> 16) & 0x8000, mag = bits & 0x7fffffff;
+    if (mag > 0x7f800000) return sign | 0x7fff;
+    if (mag > 0x477fe000) return sign | 0x7c00;
+    if (mag >= 0x38800000) return sign | ((mag - 0x38000000) >> 13);
+    if (mag < 0x33800000) return sign;
+    return sign | ((0x800000 | (mag & 0x7fffff)) >> (126 - (mag >> 23)));
+}
+
+static int fast_clear_color(dev_t_ *d, const void *rgba, NVNformat format, int integer) {
+    if (!rgba || format < NVN_FORMAT_R8) return -1;
+    // For formats without a packer, accept only known uniform hardware records.
+    // Mixed sRGB and packed component values need a format-specific conversion.
+    if (format > NVN_FORMAT_RGBA32I) {
+        if (integer || format < NVN_FORMAT_RGBX8_SRGB || format > NVN_FORMAT_RGB10A2) return -1;
+        float c[4];
+        memcpy(c, rgba, sizeof c);
+        int rgb = format == NVN_FORMAT_RGBX8_SRGB || format == NVN_FORMAT_RGB5 || format == NVN_FORMAT_RGB565;
+        if (c[0] != c[1] || c[0] != c[2] || (!rgb && c[0] != c[3]) || (c[0] != 0.f && c[0] != 1.f)) return -1;
+        uint32_t solid[4];
+        memset(solid, c[0] == 0.f ? 0 : 255, sizeof solid);
+        return fast_clear_slot(d->clear_colors, &d->ncolors, 30, solid, sizeof solid);
+    }
+    // Each group of twelve has the same component encodings, from R to RGBA.
+    int components = 1 + ((int)format - 1) / 12, kind = 1 + ((int)format - 1) % 12;
+    int uns = kind == NVN_FORMAT_R8UI || kind == NVN_FORMAT_R16UI || kind == NVN_FORMAT_R32UI;
+    int sgn = kind == NVN_FORMAT_R8I || kind == NVN_FORMAT_R16I || kind == NVN_FORMAT_R32I;
+    if (integer != (uns || sgn)) return -1;
+    uint32_t values[4], key[4] = {0};
+    memcpy(values, rgba, sizeof values);
+    unsigned bits = kind <= NVN_FORMAT_R8I ? 8 : kind <= NVN_FORMAT_R16I ? 16 : 32;
+    // The all-zero shortcut also canonicalizes signed zero and ignores missing channels.
+    int zero = 1;
+    for (int i = 0; i < components; ++i)
+        if (values[i] & (integer ? UINT32_MAX : 0x7fffffffu)) zero = 0;
+    if (zero) return fast_clear_slot(d->clear_colors, &d->ncolors, 30, key, sizeof key);
+    if (bits == 32) {
+        memcpy(key, values, sizeof key);
+        if (components <= 2) { key[2] = key[0]; key[3] = key[1]; }
+        if (components == 1) key[1] = key[3] = key[0];
+    } else {
+        uint32_t mask = (1u << bits) - 1;
+        for (int i = 0; i < 4; i++) {
+            uint32_t u = values[components < 3 ? i % components : i];
+            int32_t v;
+            float f;
+            memcpy(&v, &u, sizeof v);
+            memcpy(&f, &u, sizeof f);
+            if (uns) u = u > mask ? mask : u;
+            else if (sgn) {
+                int32_t high = (int32_t)(mask >> 1), low = -high - 1;
+                u = (uint32_t)(v < low ? low : v > high ? high : v);
+            } else if (kind == NVN_FORMAT_R16F) u = fast_clear_half(u);
+            else if (kind == NVN_FORMAT_R8SN || kind == NVN_FORMAT_R16SN)
+                u = f < 0 ? 0u - fast_clear_norm(-f, bits - 1) : fast_clear_norm(f, bits - 1);
+            else u = fast_clear_norm(f, bits);
+            key[(i * bits) / 32] |= (u & mask) << ((i * bits) % 32);
+        }
+        if (bits == 8) key[1] = key[0];
+        key[2] = key[0]; key[3] = key[1];
+    }
+    return fast_clear_slot(d->clear_colors, &d->ncolors, 30, key, sizeof key);
+}
+NVN_NOPROTO(nvnDeviceRegisterFastClearColorIndex, int, NVNdevice *d, const float *c, NVNformat f) {
+    return fast_clear_color((dev_t_ *)d, c, f, 0);
+}
+NVN_NOPROTO(nvnDeviceRegisterFastClearColoriIndex, int, NVNdevice *d, const int32_t *c, NVNformat f) {
+    return fast_clear_color((dev_t_ *)d, c, f, 1);
+}
+NVN_NOPROTO(nvnDeviceRegisterFastClearColoruiIndex, int, NVNdevice *d, const uint32_t *c, NVNformat f) {
+    return fast_clear_color((dev_t_ *)d, c, f, 1);
+}
+NVN_NOPROTO(nvnDeviceRegisterFastClearDepthIndex, int, NVNdevice *d, float z) {
+    if (z != 0.f && z != 1.f) return -1;
+    dev_t_ *o = (dev_t_ *)d;
+    // Store the two accepted endpoints. Both signs of zero pass the same test above.
+    uint8_t endpoint = z == 1.f;
+    return fast_clear_slot(o->clear_depths, &o->ndepths, 2, &endpoint, sizeof endpoint);
+}
+NVN_NOPROTO(nvnDeviceRegisterFastClearStencilIndex, int, NVNdevice *d, int stencil, NVNformat format) {
+    int limit = format == NVN_FORMAT_DEPTH24_STENCIL8 ? 5 :
+                format == NVN_FORMAT_DEPTH32F_STENCIL8 || format == NVN_FORMAT_NONE ? 6 : 0;
+    if (!limit) return -1;
+    dev_t_ *o = (dev_t_ *)d;
+    uint8_t value = (uint8_t)stencil;
+    return fast_clear_slot(o->clear_stencils, &o->nstencils, limit, &value, sizeof value);
+}
+NVN_NOPROTO(nvnDeviceRegisterFastClearStencil, NVNboolean, NVNdevice *d, int stencil) {
+    return h_nvnDeviceRegisterFastClearStencilIndex(d, stencil, NVN_FORMAT_NONE) >= 0;
+}
+NVN(nvnDeviceRegisterFastClearColori, NVNboolean, NVNdevice *d, const int *c, NVNformat f) {
+    return fast_clear_color((dev_t_ *)d, c, f, 1) >= 0;
+}
+NVN(nvnDeviceRegisterFastClearColorui, NVNboolean, NVNdevice *d, const uint32_t *c, NVNformat f) {
+    return fast_clear_color((dev_t_ *)d, c, f, 1) >= 0;
+}
+#endif
 NVN(nvnDeviceRegisterFastClearColor, NVNboolean, NVNdevice *d, const float *c, NVNformat f) { (void)d; (void)c; (void)f; return 1; }
 // Same as the color one: a fast clear value is only a hint to the Tegra hardware (Tears of the Kingdom registers its depth clear at startup)
 NVN(nvnDeviceRegisterFastClearDepth, NVNboolean, NVNdevice *d, float v) { (void)d; (void)v; return 1; }
 // The size of the driver's cache for shaders it compiles from intermediate code (The Great Ace Attorney Chronicles sets 10 at startup); the host compiles nothing at run time
 NVN(nvnDeviceSetIntermediateShaderCache, void, NVNdevice *d, int n) { (void)d; (void)n; }
 
+#ifndef __ANDROID__
 // Window: number of active swapchain textures (the host rotates through the count given at creation; logged once)
 NVN_NOPROTO(nvnWindowBuilderSetNumActiveTextures, void, NVNwindowBuilder *b, int n) { (void)b; ONCE_LOGQ(nvn, "WindowBuilderSetNumActiveTextures %d (the host rotates through the SetTextures count)", n); }
 NVN_NOPROTO(nvnWindowSetNumActiveTextures, void, NVNwindow *w, int n) { (void)w; ONCE_LOGQ(nvn, "WindowSetNumActiveTextures %d (the host rotates through the SetTextures count)", n); }
+#endif
 
 // Command buffer memory usage: record bytes written in this recording (accumulated across segments; the host does not use control memory, always 0); the memory callback switch is ignored.
 // It used to be cur - begin: once a recording overflowed into a host segment, cur is in host memory (an address below the guest begin) and it returned 0. SMBW asks for this value after recording each material setup handle,
@@ -4115,6 +5113,80 @@ HLE_FORCE("_Z35nvnTextureInitializeFromNativeImageP10NVNtextureP14NVNnativeImage
 // NVN2's Z-cull compression hint for 32-bit float depth: the host's depth buffers keep their own compression, so there is nothing to set (Fire Emblem Fortune's Weave)
 NVN_NOPROTO(nvnCommandBufferSetZCullZF32CompressionEnable, void, NVNcommandBuffer *c, uint32_t on) { (void)c; (void)on; }
 
+// The dirty tile parameter block is copied by value. Texture and view are borrowed,
+// the 24-byte region is inline, and all query destinations are independently optional.
+typedef struct __attribute__((packed)) {
+    const NVNtexture *texture;
+    const NVNtextureView *view;
+    NVNcopyRegion region;
+    uint32_t input1, color1;
+    uint64_t output0;
+    uint32_t output1, output2;
+    uint64_t output3, color0, color3;
+    uint32_t color2, input2, input3, input0, depth, stencil;
+    uint8_t expand[4];
+} dirty_tile_t;
+_Static_assert(sizeof(dirty_tile_t) == 116 && offsetof(dirty_tile_t, region) == 16 &&
+               offsetof(dirty_tile_t, input1) == 40 && offsetof(dirty_tile_t, output0) == 48 &&
+               offsetof(dirty_tile_t, color0) == 72 && offsetof(dirty_tile_t, color2) == 88 &&
+               offsetof(dirty_tile_t, input0) == 100 && offsetof(dirty_tile_t, expand) == 112,
+               "dirty tile parameter fields");
+
+NVN_NOPROTO(nvnDirtyTileMapParametersSetDefaults, void, dirty_tile_t *p) {
+    *p = (dirty_tile_t){ .color2 = 1, .input2 = 16, .input3 = 16 };
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersSetTexture, void, dirty_tile_t *p, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r) {
+    p->texture = t; p->view = v; p->region = *r;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersGetTexture, void, const dirty_tile_t *p, const NVNtexture **t, const NVNtextureView **v, NVNcopyRegion *r) {
+    if (t) *t = p->texture;
+    if (v) *v = p->view;
+    if (r) *r = p->region;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersSetInputs, void, dirty_tile_t *p, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    p->input0 = a; p->input1 = b; p->input2 = c; p->input3 = d;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersGetInputs, void, const dirty_tile_t *p, uint32_t *a, uint32_t *b, uint32_t *c, uint32_t *d) {
+    if (a) *a = p->input0;
+    if (b) *b = p->input1;
+    if (c) *c = p->input2;
+    if (d) *d = p->input3;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersSetOutputs, void, dirty_tile_t *p, uint64_t a, uint32_t b, uint32_t c, uint64_t d) {
+    p->output0 = a; p->output1 = b; p->output2 = c; p->output3 = d;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersGetOutputs, void, const dirty_tile_t *p, uint64_t *a, uint32_t *b, uint32_t *c, uint64_t *d) {
+    if (a) *a = p->output0;
+    if (b) *b = p->output1;
+    if (c) *c = p->output2;
+    if (d) *d = p->output3;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersSetConstantColorTable, void, dirty_tile_t *p, uint64_t a, uint32_t b, uint32_t c, uint64_t d) {
+    p->color0 = a; p->color1 = b; p->color2 = c; p->color3 = d;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersGetConstantColorTable, void, const dirty_tile_t *p, uint64_t *a, uint32_t *b, uint32_t *c, uint64_t *d) {
+    if (a) *a = p->color0;
+    if (b) *b = p->color1;
+    if (c) *c = p->color2;
+    if (d) *d = p->color3;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersSetDepthStencilMask, void, dirty_tile_t *p, uint32_t depth, uint32_t stencil) {
+    p->depth = depth; p->stencil = stencil;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersGetDepthStencilMask, void, const dirty_tile_t *p, uint32_t *depth, uint32_t *stencil) {
+    if (depth) *depth = p->depth;
+    if (stencil) *stencil = p->stencil;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersSetExpandFootprint, void, dirty_tile_t *p, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    p->expand[0] = (uint8_t)a; p->expand[1] = (uint8_t)b; p->expand[2] = (uint8_t)c; p->expand[3] = (uint8_t)d;
+}
+NVN_NOPROTO(nvnDirtyTileMapParametersGetExpandFootprint, void, const dirty_tile_t *p, uint8_t *a, uint8_t *b, uint8_t *c, uint8_t *d) {
+    if (a) *a = p->expand[0];
+    if (b) *b = p->expand[1];
+    if (c) *c = p->expand[2];
+    if (d) *d = p->expand[3];
+}
+
 // ---------- NVN2's DLSS ----------
 // A Switch 2 game calls DLSS through NVN itself (Fire Emblem Fortune's Weave's gfxa::TaskDLSS: main+0x1913b48 makes the network, main+0xb70f00 evaluates it): a neural network on NVIDIA's GPU, with
 // no counterpart here. The replay draws a stand-in from the same things (colour, depth, motion vectors at the input's size, the jitter, a history reset): on Vulkan, vka_exec.c dlss_eval; upstream's Mac host, MetalFX
@@ -4280,12 +5352,106 @@ NVN_NOPROTO(nvnCommandBufferPushGraphicsConstantsDeferred, void, NVNcommandBuffe
 NVN_NOPROTO(nvnCommandBufferPushComputeConstantsDeferred, void, NVNcommandBuffer *c, int block, size_t off, size_t n, const void *data) {
     push_deferred(c, 1, block, off, n, data);
 }
+#ifdef __ANDROID__
+// Copy labels into the record. The replay queue retains only the event and domain.
+static void engine_marker(NVNcommandBuffer *c, uint32_t event, uint32_t domain, const char *label) {
+    size_t count = 0;
+    if ((event & ~NVN_MARK_COMPUTE) != NVN_MARK_POP) {
+        if (!label) return;
+        count = strnlen(label, NVN_MARK_BYTES);
+        if (count == NVN_MARK_BYTES) return;
+        count++;
+    }
+    p_engine_marker *r = RECN(c, OP_ENGINE_MARKER, p_engine_marker, label, count);
+    r->id.event = event;
+    r->id.domain = domain;
+    if (count) memcpy(r->label, label, count);
+}
+NVN_NOPROTO(nvnCommandBufferPushDebugGroupGraphics, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
+    engine_marker(c, NVN_MARK_PUSH, domain, label);
+}
+NVN_NOPROTO(nvnCommandBufferPushDebugGroupCompute, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
+    engine_marker(c, NVN_MARK_PUSH | NVN_MARK_COMPUTE, domain, label);
+}
+NVN_NOPROTO(nvnCommandBufferInsertDebugMarkerGraphics, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
+    engine_marker(c, NVN_MARK_INSERT, domain, label);
+}
+NVN_NOPROTO(nvnCommandBufferInsertDebugMarkerCompute, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
+    engine_marker(c, NVN_MARK_INSERT | NVN_MARK_COMPUTE, domain, label);
+}
+NVN_NOPROTO(nvnCommandBufferPopDebugGroupGraphics, void, NVNcommandBuffer *c, uint32_t domain) {
+    engine_marker(c, NVN_MARK_POP, domain, NULL);
+}
+NVN_NOPROTO(nvnCommandBufferPopDebugGroupCompute, void, NVNcommandBuffer *c, uint32_t domain) {
+    engine_marker(c, NVN_MARK_POP | NVN_MARK_COMPUTE, domain, NULL);
+}
+#endif
 // NVN2 command buffer modes Donkey Kong Bananza sets on every command buffer it begins: they tune how the GPU's front end runs the commands (whether compute may overlap the next
 // work, how geometry is processed, how commands are recorded), not what they produce. The host records and replays every command in order on Metal, so none changes its result.
 // Logged once each with the first value; open: what the values select on the console
+#ifdef __ANDROID__
+// Mode persists across recordings. Snapshot the engine route in each report.
+NVN_NOPROTO(nvnCommandBufferSetRecordingMode, void, NVNcommandBuffer *c, int mode) {
+    CB(c)->recording_mode = (uint32_t)mode;
+}
+static uint32_t report_compute(const cmd_t *o) {
+    return o->recording_mode == 1 || o->recording_mode == 4;
+}
+NVN_NOPROTO(nvnCommandBufferSetGraphicsWorkloadPriority, void, NVNcommandBuffer *c, uint32_t priority) {
+    p_graphics_priority *r = REC(c, OP_GRAPHICS_PRIORITY, p_graphics_priority);
+    r->immediate = priority & 0xffff;
+    r->index = 0x47f;
+    r->mask = 0x3f0000;
+    r->value = (priority & 63) << 16;
+    r->compute = report_compute(CB(c));
+    r->report = 0x801a | ((priority & 255) << 16);
+}
+#else
 NVN_NOPROTO(nvnCommandBufferSetRecordingMode, void, NVNcommandBuffer *c, int mode) { (void)c; ONCE_LOGQ(nvn, "nvnCommandBufferSetRecordingMode %d: the host records every command buffer alike", mode); }
+#endif
 NVN_NOPROTO(nvnCommandBufferSetGeometryProcessingMode, void, NVNcommandBuffer *c, int mode) { (void)c; ONCE_LOGQ(nvn, "nvnCommandBufferSetGeometryProcessingMode %d: no effect on Metal", mode); }
 NVN_NOPROTO(nvnCommandBufferSetComputeOverlapMode, void, NVNcommandBuffer *c, int mode) { (void)c; ONCE_LOGQ(nvn, "nvnCommandBufferSetComputeOverlapMode %d: the host runs compute in submission order", mode); }
+
+// Legacy marker calls share the graphics record format. Snapshot both
+// static and dynamic labels so captured records own their contents.
+#ifdef __ANDROID__
+NVN(nvnCommandBufferPushDebugGroupStatic, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
+    if (!dm_sdk_ounce()) engine_marker(c, NVN_MARK_PUSH, domain, label);
+}
+NVN(nvnCommandBufferPushDebugGroupDynamic, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
+    if (!dm_sdk_ounce()) engine_marker(c, NVN_MARK_PUSH, domain, label);
+}
+NVN(nvnCommandBufferPopDebugGroupId, void, NVNcommandBuffer *c, uint32_t domain) {
+    if (!dm_sdk_ounce()) engine_marker(c, NVN_MARK_POP, domain, NULL);
+}
+NVN(nvnCommandBufferInsertDebugMarkerStatic, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
+    if (!dm_sdk_ounce()) engine_marker(c, NVN_MARK_INSERT, domain, label);
+}
+NVN(nvnCommandBufferInsertDebugMarkerDynamic, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
+    if (!dm_sdk_ounce()) engine_marker(c, NVN_MARK_INSERT, domain, label);
+}
+
+// NVN2 routes the neutral calls by recording mode. Only push keeps
+// its original signature. Insert moves the label from x1 to x2 and
+// uses w1 for the domain. Pop gains the same domain argument.
+NVN(nvnCommandBufferPushDebugGroup, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
+    engine_marker(c, NVN_MARK_PUSH | (dm_sdk_ounce() && report_compute(CB(c)) ? NVN_MARK_COMPUTE : 0), domain, label);
+}
+NVN_NOPROTO(nvnCommandBufferInsertDebugMarker, void, NVNcommandBuffer *c, uintptr_t x1, const char *x2) {
+    if (!dm_sdk_ounce()) {
+        engine_marker(c, NVN_MARK_INSERT, 0, (const char *)x1);
+        return;
+    }
+    engine_marker(c, NVN_MARK_INSERT | (report_compute(CB(c)) ? NVN_MARK_COMPUTE : 0), (uint32_t)x1, x2);
+}
+NVN_NOPROTO(nvnCommandBufferPopDebugGroup, void, NVNcommandBuffer *c, uint32_t domain) {
+    if (!dm_sdk_ounce()) {
+        engine_marker(c, NVN_MARK_POP, 0, NULL);
+        return;
+    }
+    engine_marker(c, NVN_MARK_POP | (report_compute(CB(c)) ? NVN_MARK_COMPUTE : 0), domain, NULL);
+}
+#endif
 
 // nvnProgramSetSampleShading (NVN 53+): whether the program's fragment shader runs once per sample of a multisampled target. Metroid Prime Remastered sets it on its programs
 // (modes 0, 1 and 2, from CGraphicsDeviceContext's sample shading state). Metal has no such switch: a fragment function runs per sample when it reads the sample index ([[sample_id]],
@@ -4422,8 +5588,222 @@ static uint64_t sparse_run(uint64_t a, uint64_t n, uint64_t *physical, int mode)
     pthread_mutex_unlock(&g_vp_mu);
     return run;
 }
+#if (defined(DM_VK_SSBO_UB_ALIAS) && DM_VK_SSBO_UB_ALIAS) || (defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL)
+// Only a rejection filter. Reservations can go away inside these bounds.
+int nvn_sparse_buffer_candidate(uint64_t a) {
+    return a >= atomic_load_explicit(&g_vp_lo, memory_order_relaxed) &&
+           a < atomic_load_explicit(&g_vp_hi, memory_order_relaxed);
+}
+#endif
 uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical) {
     return sparse_run(a, n, physical, BUF_REPLAY);
+}
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+// A translated indirect buffer must cover every possible index. A hole
+// cannot terminate the range because a draw can start beyond that hole.
+uint64_t nvn_sparse_index_remaining(uint64_t a) {
+    if (!a || a < atomic_load_explicit(&g_vp_lo, memory_order_relaxed) ||
+        a >= atomic_load_explicit(&g_vp_hi, memory_order_relaxed)) return 0;
+    pthread_mutex_lock(&g_vp_mu);
+    const struct vpool *v = vpool_at(NULL, a);
+    uint64_t left = v && v->size <= v->len && a - (uintptr_t)v->base < v->size ? v->size - (a - (uintptr_t)v->base) : 0;
+    pthread_mutex_unlock(&g_vp_mu);
+    return left;
+}
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+// A virtual hole may precede live indices. Preserve its extent and collect
+// every mapped page in the requested range, never a truncated prefix.
+// Rows are {byte offset in view, physical address, byte count}. The page
+// table lock never nests a placement lock or a Vulkan call.
+int nvn_geometry_walk(uint64_t a, uint64_t n, uint64_t (*rows)[3], unsigned cap, uint64_t *mapped) {
+    *mapped = 0;
+    if (!a || !n || ((a | n) & 4095) || a > UINT64_MAX - n || n > (1ull << 30)) return -1;
+    pthread_mutex_lock(&g_vp_mu);
+    const struct vpool *v = vpool_at(NULL, a);
+    int count = -1;
+    if (v && v->size <= v->len && a - (uintptr_t)v->base <= v->size &&
+        n <= v->size - (a - (uintptr_t)v->base)) {
+        uint64_t base = a - (uintptr_t)v->base, last = 0;
+        count = 0;
+        for (uint64_t i = 0; i < n;) {
+            uint64_t o = base + i;
+            const vpte *e = vpt_get(v, o);
+            if (!e) {
+                last = 0;
+                i += (1ull << 21) - (o & ((1ull << 21) - 1));
+                continue;
+            }
+            if (e->phys) {
+                uint64_t p = (uintptr_t)e->phys;
+                *mapped += 4096;
+                if ((p & 4095) || p > UINT64_MAX - 4096) { count = -2; break; }
+                if (last == p && count) {
+                    if (rows) rows[count-1][2] += 4096;
+                } else {
+                    if ((unsigned)count == cap) { count = -3; break; }
+                    if (rows) {
+                        rows[count][0] = i;
+                        rows[count][1] = p;
+                        rows[count][2] = 4096;
+                    }
+                    count++;
+                }
+                last = p + 4096;
+            } else last = 0;
+            i += 4096;
+        }
+    }
+    pthread_mutex_unlock(&g_vp_mu);
+    return count;
+}
+extern int vka_geometry_capable(void);
+static int sparse_view_need(uint64_t a, uint64_t n) {
+    if (!vka_geometry_capable() || !a || !n || a > UINT64_MAX - n || a + n > UINT64_MAX - 4095) return 0;
+    uint64_t lo = a & ~4095ull, hi = (a + n + 4095) & ~4095ull;
+    uint64_t epoch = atomic_load(&g_vp_gen), fin = nvn_pool_fin();
+    typedef struct { uint64_t lo, hi, epoch, fin; int ok; } demand;
+    static __thread demand history[16];
+    static __thread unsigned cursor;
+    for (unsigned i = 0; i < 16; i++) {
+        const demand *d = &history[i];
+        if (d->epoch == epoch && d->fin == fin && d->lo <= lo && d->hi >= hi &&
+            (d->ok || (lo == d->lo && hi == d->hi))) return d->ok;
+    }
+    uint64_t mapped;
+    int ok = nvn_geometry_walk(lo, hi - lo, NULL, 4096, &mapped) >= 0;
+    if (epoch != atomic_load(&g_vp_gen) || fin != nvn_pool_fin()) return 0;
+    // Mark the holes too, so later MapVirtual operations request placement.
+    if (ok) sparse_buffer_need(lo, hi - lo);
+    history[cursor++ & 15] = (demand){lo, hi, epoch, fin, ok};
+    return ok;
+}
+#endif
+// Demand the full tail or nothing. Only small tails can use the split replay path.
+static int sparse_geometry_backed(uint64_t a, uint64_t n) {
+    unsigned runs = 0;
+    for (uint64_t pos = 0; pos < n;) {
+        uint64_t p;
+        if (runs++ == NVN_INDEX_GATHER_RUNS) return 0;
+        uint64_t k = nvn_sparse_buffer_run(a + pos, n - pos, &p);
+        if (!k || !p || (k != n && n > NVN_INDEX_GATHER_BYTES)) return 0;
+        pos += k;
+    }
+    return 1;
+}
+static void sparse_index_need(uint64_t a) {
+    if (!a || a < atomic_load_explicit(&g_vp_lo, memory_order_relaxed) ||
+        a >= atomic_load_explicit(&g_vp_hi, memory_order_relaxed)) return;
+    uint64_t epoch = atomic_load(&g_vp_gen), fin = nvn_pool_fin();
+    typedef struct { uint64_t addr, epoch, fin; } rejected_tail;
+    static __thread rejected_tail last[8];
+    rejected_tail *r = &last[((a >> 12) ^ (a >> 4)) & 7];
+    if (r->addr == a && r->epoch == epoch && r->fin == fin) return;
+    uint64_t n = nvn_sparse_index_remaining(a);
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    if (n && sparse_view_need(a, n)) return;
+#endif
+    if (!n || n > (32ull << 20) || a > UINT64_MAX - n) return;
+    if (!sparse_geometry_backed(a, n)) {
+        *r = (rejected_tail){a, epoch, fin};
+        return;
+    }
+    if (epoch != atomic_load(&g_vp_gen) || fin != nvn_pool_fin() ||
+        nvn_sparse_index_remaining(a) != n) return;
+    sparse_buffer_need(a, n);
+}
+#endif
+
+
+// Diagnostic only. Include pages before the binding and beyond the prefix,
+// including holes. Clip at 16 MiB back and 48 MiB forward. Mask bits 1/2
+// indicate missing reservation sides, 4/8 mark uncertain first/last rows.
+int nvn_geometry_rows(uint64_t addr, uint64_t (*rows)[2], unsigned cap, unsigned *holes, unsigned *mask) {
+    if (pthread_mutex_trylock(&g_vp_mu)) return -1;
+    const struct vpool *v = vpool_at(NULL, addr);
+    int result = -2;
+    *holes = *mask = 0;
+    if (!v) goto done;
+    uint64_t size = v->len < v->size ? v->len : v->size;
+    uint64_t at = (addr - (uintptr_t)v->base) & ~4095ull;
+    if (size % 4096 || at >= size) goto done;
+    uint64_t first = at > (16ull << 20) ? at - (16ull << 20) : 0;
+    uint64_t end = size - at > (48ull << 20) ? at + (48ull << 20) : size;
+    *mask = !!first | ((end < size) << 1);
+    unsigned n = 0;
+    uint64_t next = 0;
+    for (uint64_t o = first; o < end; o += 4096) {
+        const vpte *e = vpt_get(v, o);
+        if (!e || !e->phys) { ++*holes; next = 0; continue; }
+        uint64_t p = (uintptr_t)e->phys;
+        if (p % 4096 || p > UINTPTR_MAX - 4096) goto done;
+        if (p != next) {
+            if (n == cap) { result = -3; goto done; }
+            if (o == first && first) *mask |= 4;
+            rows[n++][0] = p;
+        }
+        rows[n-1][1] = next = p + 4096;
+    }
+    if (next && end < size) *mask |= 8;
+    result = (int)n;
+done:
+    pthread_mutex_unlock(&g_vp_mu);
+    return result;
+}
+// Diagnostic only. Count physical runs and bytes on undemanded pages in a
+// mapped prefix of ONE reservation. A result is never a draw authorization.
+uint64_t nvn_geometry_window(uint64_t a, uint64_t n, unsigned *runs, uint64_t *cold,
+                             uint64_t *remaining, uint64_t (*span)[2], unsigned capacity) {
+    if (remaining) *remaining = 0;
+    uint64_t done = 0, next = 0;
+    *runs = 0;
+    *cold = 0;
+    if (!n || n > (32ull << 20) || a > UINT64_MAX - (n - 1)) return 0;
+    pthread_mutex_lock(&g_vp_mu);
+    const struct vpool *v = vpool_at(NULL, a);
+    if (v) {
+        uint64_t off = a - (uintptr_t)v->base, end = v->len < v->size ? v->len : v->size;
+        if (remaining) *remaining = end - off;
+        while (done < n && off < end) {
+            const vpte *e = vpt_get(v, off);
+            if (!e || !e->phys) break;
+            uint64_t p = (uintptr_t)e->phys + (off & 4095);
+            uint64_t k = 4096 - (off & 4095);
+            if (k > n - done) k = n - done;
+            if (k > end - off) k = end - off;
+            if (!done || p != next) {
+                if (*runs < capacity) span[*runs][0] = p;
+                (*runs)++;
+            }
+            if (*runs <= capacity) span[*runs - 1][1] = p + k;
+            if (!v->buffer_pages || !(v->buffer_pages[off >> 15] & (1u << ((off >> 12) & 7)))) *cold += k;
+            next = p + k;
+            off += k;
+            done += k;
+        }
+    }
+    pthread_mutex_unlock(&g_vp_mu);
+    return done;
+}
+uint64_t nvn_geometry_prefix(uint64_t a, uint64_t n, unsigned *runs, uint64_t *cold) {
+    return nvn_geometry_window(a, n, runs, cold, NULL, NULL, 0);
+}
+// First failed storage descriptor only. This snapshot may be newer than the failed lookup.
+// Inspect pool metadata under the existing lock, without reading the buffer or requesting placement.
+const char *nvn_sparse_buffer_snapshot(uint64_t a, uint64_t *generation) {
+    const char *status = "outside live sparse pools";
+    *generation = 0;
+    pthread_mutex_lock(&g_vp_mu);
+    const struct vpool *v = vpool_at(NULL, a);
+    if (v) {
+        uint64_t o = a - (uintptr_t)v->base;
+        const vpte *e = vpt_get(v, o);
+        int requested = v->buffer_pages && (v->buffer_pages[o >> 15] & (1u << ((o >> 12) & 7)));
+        if (e) *generation = e->gen;
+        if (e && e->phys) status = requested ? "mapped, requested" : "mapped, no request";
+        else status = requested ? "hole, requested" : "hole, no request";
+    }
+    pthread_mutex_unlock(&g_vp_mu);
+    return status;
 }
 // Placement may wait for GPU work. Keep it outside the page table lock and off the replay thread.
 static void sparse_buffer_place(uint64_t a, uint64_t n, int record) {
@@ -4581,6 +5961,20 @@ NVN_NOPROTO(nvnCommandBufferSetProvokingVertexMode, void, NVNcommandBuffer *c, u
 }
 #endif
 NVN(nvnCommandBufferSetPatchSize, void, NVNcommandBuffer *c, int size) { REC(c, OP_PATCH_SIZE, p_patch_size)->size = size; }
+#ifdef __ANDROID__
+NVN(nvnCommandBufferSetInnerTessellationLevels, void, NVNcommandBuffer *c, const float *levels) {
+    if (!levels) return;
+    p_tess_inner value;
+    memcpy(&value, levels, sizeof value);
+    memcpy(REC(c, OP_TESS_INNER, p_tess_inner), &value, sizeof value);
+}
+NVN(nvnCommandBufferSetOuterTessellationLevels, void, NVNcommandBuffer *c, const float *levels) {
+    if (!levels) return;
+    p_tess_outer value;
+    memcpy(&value, levels, sizeof value);
+    memcpy(REC(c, OP_TESS_OUTER, p_tess_outer), &value, sizeof value);
+}
+#endif
 // Rasterizer discard: draws run their vertex stage only (with transform feedback, the capture); recorded, and at replay such a draw rasterizes nothing (nvn_mtl.m)
 NVN(nvnCommandBufferSetRasterizerDiscard, void, NVNcommandBuffer *c, uint32_t en) { REC(c, OP_RAST_DISCARD, p_rast_discard)->on = (en & 0xff) != 0; }
 NVN(nvnCommandBufferSetSampleMask, void, NVNcommandBuffer *c, int m) {
@@ -4592,7 +5986,27 @@ NVN(nvnCommandBufferSetSampleMask, void, NVNcommandBuffer *c, int m) {
     (void)c; if ((m & 0xffff) != 0xffff) ONCE_LOGQ(nvn, "SetSampleMask %#x: ignored by the host for now", m);
 #endif
 }
+#ifdef __ANDROID__
+NVN(nvnCommandBufferSetConservativeRasterEnable, void, NVNcommandBuffer *c, uint32_t en) {
+    uint32_t on = (en & 255) != 0;
+    bind_state(c, BIND_CONS_ENABLE, &on, sizeof on);
+}
+NVN(nvnCommandBufferSetConservativeRasterDilate, void, NVNcommandBuffer *c, float pixels) {
+    // Round outward in quarter pixels and saturate before any integer conversion.
+    uint32_t quarters = (pixels > 0) + (pixels > 0.25f) + (pixels > 0.5f);
+    bind_state(c, BIND_CONS_DILATE, &quarters, sizeof quarters);
+}
+NVN_NOPROTO(nvnCommandBufferSetConservativeRasterMode, void, NVNcommandBuffer *c, uint32_t mode, uint32_t precision) {
+    uint32_t policy = ((precision & 15) << 2) | (mode == 0 ? 0 : mode == 2 ? 2 : 1);
+    bind_state(c, BIND_CONS_MODE, &policy, sizeof policy);
+}
+NVN_NOPROTO(nvnCommandBufferSetRepresentativeFragmentTest, void, NVNcommandBuffer *c, uint32_t enable) {
+    uint32_t on = (enable & 255) != 0;
+    bind_state(c, BIND_REPRESENTATIVE, &on, sizeof on);
+}
+#else
 NVN(nvnCommandBufferSetConservativeRasterEnable, void, NVNcommandBuffer *c, uint32_t en) { (void)c; if (en & 0xff) ONCE_LOGQ(nvn, "SetConservativeRasterEnable on: ignored by the host for now"); }
+#endif
 NVN(nvnCommandBufferSetTiledCacheAction, void, NVNcommandBuffer *c, NVNtiledCacheAction a) { (void)c; (void)a; }        // Tegra tiled cache hint, no Metal equivalent
 // A bound target's contents may be discarded: they are undefined afterwards, so keeping them is correct (The Great Ace Attorney Chronicles discards colour target 0)
 NVN(nvnCommandBufferDiscardColor, void, NVNcommandBuffer *c, int i) { (void)c; (void)i; }

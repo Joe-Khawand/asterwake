@@ -1620,21 +1620,38 @@ unknown:
 // Resolve one contiguous run of a copied range. Follow earlier copies backwards
 // at their position in the log. A later write into the source cannot change it.
 // A full shadow still rejects any pending source write, even a known one.
-static const gw_t *gw_source(int before, uint64_t *src, uint64_t *len, uint64_t done, int handles) {
+static const gw_t *gw_source(int before, uint64_t *src, uint64_t *len, uint64_t done, int follow,
+                             int (*pending_store)(uint64_t, uint64_t, uint64_t)) {
+    int base_copy = -1;
     for (int i = before - 1; i >= 0; i--) {
         const gw_t *w = &g_gw[i];
         if ((w->fence && w->fence <= done) || w->hi <= *src || w->lo >= *src + *len) continue;
-        if (!handles) return w;
+        if (!follow) return w;
         if (w->lo > *src) { *len = w->lo - *src; continue; }
         if (*len > w->hi - *src) *len = w->hi - *src;
         if (w->kind != GW_COPY || w->data) return w;
-        *src = w->src + (*src - w->lo);
+        uint64_t off = *src - w->lo;
+        // A raw shader store has no ordered byte payload. Check every link of an index copy.
+        if (pending_store && (off > UINT64_MAX - w->src || *len > UINT64_MAX - (w->src + off) ||
+                              pending_store(w->src + off, *len, done))) return w;
+        base_copy = i;
+        *src = w->src + off;
+    }
+    // If we need host bytes, a submitted write after the copy may already have
+    // reached its source. Recorded payloads above and unsubmitted edits are safe.
+    if (pending_store && base_copy >= 0 && g_gw[base_copy].fence) {
+        for (int i = base_copy + 1; i < g_ngw; i++) {
+            const gw_t *w = &g_gw[i];
+            if (w->fence > done && w->lo < *src + *len && *src < w->hi)
+                return &g_gw[base_copy];
+        }
     }
     return NULL;
 }
 // Overlay pending writes in GPU order (g_tmu held). Only handle prefetch
 // accepts a partial result, revisiting unknown words when their fence lands.
-static int gw_overlay(uint64_t a, uint64_t n, uint8_t *c, uint64_t done, uint64_t *retry) {
+static int gw_overlay(uint64_t a, uint64_t n, uint8_t *c, uint64_t done, uint64_t *retry,
+                      int (*pending_store)(uint64_t, uint64_t, uint64_t)) {
     uint64_t b = a + n;
     static uint8_t unknown[65536];   // one byte per UBO byte, used only for partial handle tables
     int partial = 0;
@@ -1643,12 +1660,18 @@ static int gw_overlay(uint64_t a, uint64_t n, uint8_t *c, uint64_t done, uint64_
         if (w->fence && w->fence <= done) continue;
         if (w->hi <= a || w->lo >= b) continue;
         uint64_t lo = w->lo > a ? w->lo : a, hi = w->hi < b ? w->hi : b;
+        // A later update may cover an opaque write. For generated indices, switch
+        // to final runs on the first such write or copy. Keep the linear path for fills and updates.
+        int resolve = pending_store && (w->kind == GW_OPAQUE || w->kind == GW_COPY);
+        if (resolve) { lo = a; hi = b; }
         while (lo < hi) {
             const gw_t *x = w;
             uint64_t src = lo, len = hi - lo;
-            if (w->kind == GW_COPY && !w->data) {
+            if (resolve) {
+                x = gw_source(g_ngw, &src, &len, done, 1, pending_store);
+            } else if (w->kind == GW_COPY && !w->data) {
                 src = w->src + (lo - w->lo);
-                x = gw_source(i, &src, &len, done, retry != NULL);
+                x = gw_source(i, &src, &len, done, retry != NULL, NULL);
                 if (x && !retry) return 0;
             }
             int opaque = x && (x->kind == GW_OPAQUE || x->kind == GW_COPY);
@@ -1658,13 +1681,19 @@ static int gw_overlay(uint64_t a, uint64_t n, uint8_t *c, uint64_t done, uint64_
                 if (!partial) { memset(unknown, 0, n); partial = 1; }
             } else if (c) {
                 uint8_t *dst = c + (lo - a);
-                if (!x) gw_base(dst, src, len, done);
-                else if (x->kind == GW_UPDATE) memcpy(dst, x->data + (src - x->lo), len);
+                if (!x) {
+                    // Untouched index spans already have their CPU bytes.
+                    if (!resolve || src != lo) {
+                        uint64_t holes = gw_base(dst, src, len, done);
+                        if (resolve && holes) return 0;
+                    }
+                } else if (x->kind == GW_UPDATE) memcpy(dst, x->data + (src - x->lo), len);
                 else for (uint64_t k = 0; k < len; k++) dst[k] = ((const uint8_t *)&x->value)[(src - x->lo + k) & 3];
             }
             if (partial) memset(unknown + (lo - a), opaque, len);
             lo += len;
         }
+        if (resolve) return 1;
     }
     // Never assemble a handle from a partial update and unknown bytes.
     if (partial) for (uint64_t i = 0; i < n; i += 4)
@@ -1681,7 +1710,7 @@ int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out) {
         else dm_guest_read_mapped(out, (uintptr_t)addr, (size_t)n);
     } else if (!vka_addr(addr, n, NULL, NULL, NULL) && dm_guest_unmapped((uintptr_t)addr, n)) return 0;
     pthread_mutex_lock(&g_tmu);
-    int ok = gw_overlay(addr, n, out, done, NULL);
+    int ok = gw_overlay(addr, n, out, done, NULL, NULL);
     pthread_mutex_unlock(&g_tmu);
     return ok;
 }
@@ -1706,10 +1735,23 @@ int vka_tex_handle_words(uint64_t addr, uint32_t *words, size_t n) {
     if (!entry) { entry = &seen[slot]; slot = (slot + 1) & 15; }
     *entry = (table){addr, bytes, fence, g_gwseq, UINT64_MAX};
     gw_base((uint8_t *)words, addr, bytes, done);
-    gw_overlay(addr, bytes, (uint8_t *)words, done, &entry->retry);
+    gw_overlay(addr, bytes, (uint8_t *)words, done, &entry->retry, NULL);
     pthread_mutex_unlock(&g_tmu);
     return 1;
 }
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+// Pending inline updates outlive the pass that recorded them. Use the same
+// completion cutoff for the CPU snapshot, copies and pending stores.
+int vka_tex_generated_indices(uint64_t addr, void *out, size_t n) {
+    if (!n || addr > UINT64_MAX - n) return 0;
+    pthread_mutex_lock(&g_tmu);
+    uint64_t done = vka_done();
+    int ok = !gml_may_write(addr, n, done) && vka_cpu_read(addr, out, n) &&
+             gw_overlay(addr, n, out, done, NULL, gml_may_write);
+    pthread_mutex_unlock(&g_tmu);
+    return ok;
+}
+#endif
 const char *vka_tex_index_read(uint64_t addr, size_t n, void *out) {
     pthread_mutex_lock(&g_tmu);
     uint64_t done = vka_done();
@@ -5208,25 +5250,38 @@ int vka_tex_id_is_buffer(int id) {   // low IDs stay lock-free on the draw path
 void mtl_reg_tex(int id, const tex_t *t, const view_t *v) { treg(id, t, v, 0); }
 void mtl_reg_image(int id, const tex_t *t, const view_t *v) { treg(id, t, v, 1); }
 typedef struct { samp_par p; int registered; } high_sampler;
-static const samp_par *direct_sampler(int id) {
+static const samp_par *registered_sampler(int id, int allow_high) {
     if ((unsigned)id < (unsigned)g_nsreg) return &g_sreg[id];
-    if (id < SAMP_IDS || !vka_direct_pools) return NULL;
+    if (id < SAMP_IDS || !allow_high) return NULL;
     high_sampler *e = page_entry(&g_high_samp, id, sizeof *e, 0);
     return e && e->registered ? &e->p : NULL;
+}
+static const samp_par *direct_sampler(int id) {
+    return registered_sampler(id, vka_direct_pools);
+}
+int mtl_registered_samp(int id, samp_par *out) {
+    pthread_mutex_lock(&g_tmu);
+    const samp_par *p = registered_sampler(id, 1);
+    if (p) *out = *p;
+    int found = p != NULL;
+    pthread_mutex_unlock(&g_tmu);
+    return found;
 }
 void mtl_reg_samp(int id, const samp_par *p) {
     if (id < 0) return;
     pthread_mutex_lock(&g_tmu);
     if (id >= SAMP_IDS) {
-        high_sampler *e = page_entry(&g_high_samp, id, sizeof *e, 1);
-        if (e) *e = (high_sampler){*p, 1};
-        else VRED_ONCE("cannot allocate sampler registry page for ID %d", id);
+        high_sampler *e = page_entry(&g_high_samp, id, sizeof *e, p != NULL);
+        if (e) *e = p ? (high_sampler){*p, 1} : (high_sampler){0};
+        else if (p) VRED_ONCE("cannot allocate sampler registry page for ID %d", id);
         pthread_mutex_unlock(&g_tmu);
         return;
     }
+    // An incomplete raw descriptor must invalidate the old sampler and its memoized handle.
+    if (!p && id >= g_nsreg) { pthread_mutex_unlock(&g_tmu); return; }
     if (id >= g_nsreg) { int n = g_nsreg ? g_nsreg : 256; while (n <= id) n *= 2; g_sreg = realloc(g_sreg, (size_t)n * sizeof *g_sreg); memset(g_sreg + g_nsreg, 0, (size_t)(n - g_nsreg) * sizeof *g_sreg); g_nsreg = n; }
     if (id < g_nsres) g_sres[id] = VK_NULL_HANDLE;
-    g_sreg[id] = *p; dirty(&g_sdirty, &g_nsd, &g_sdcap, &g_sdflag, 4096 * 4, id);
+    g_sreg[id] = p ? *p : (samp_par){0}; dirty(&g_sdirty, &g_nsd, &g_sdcap, &g_sdflag, 4096 * 4, id);
     if (!g_sver) g_sver = calloc(4096 * 4, sizeof *g_sver);
     if (g_sver) atomic_fetch_add_explicit(&g_sver[id], 1, memory_order_release);
     pthread_mutex_unlock(&g_tmu);
@@ -5270,11 +5325,16 @@ static samp_ent *sampler_entry(const samp_par *p, int expanded) {
         .compareOp = p->cmp_func >= 1 && p->cmp_func <= 8 ? (VkCompareOp)(p->cmp_func - 1) : VK_COMPARE_OP_NEVER,
         .minLod = p->lod_min, .maxLod = mip ? p->lod_max : (p->lod_min < 0.25f ? 0.25f : p->lod_min),
         .borderColor = white ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : opaque ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK : VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK};
+    if (!(ci.maxLod >= ci.minLod)) {
+        VRED_ONCE("sampler has invalid LOD bounds %g and %g", ci.minLod, ci.maxLod);
+        return NULL;
+    }
     // Reduction: a filtered sample takes the min or max of the texels it covers instead of their weighted average (NVN 1 min, 2 max: Vulkan's own numbers).
     // samplerFilterMinmax guarantees it for the depth formats and R32_SFLOAT among others (Vulkan 1.2, "Required Format Support"), the formats depth pyramids use
     VkSamplerReductionModeCreateInfo red = {VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO, .reductionMode = (VkSamplerReductionMode)p->reduction};
     if (p->reduction == 1 || p->reduction == 2) {
-        if (V.minmax) ci.pNext = &red;
+        if (ci.compareEnable) VRED_ONCE("sampler comparison requires weighted reduction, ignoring mode %d", p->reduction);
+        else if (V.minmax) ci.pNext = &red;
         else VRED_ONCE("sampler reduction mode %d not applied: the device has no samplerFilterMinmax", p->reduction);
     } else if (p->reduction) VRED_ONCE("sampler reduction mode %d not applied: not an NVN reduction mode", p->reduction);
     VkSampler s = VK_NULL_HANDLE;
@@ -6205,9 +6265,9 @@ VkSampler vka_samp_view_rec(int id, const VkFormat *formats, int n) {
                        (p.minf != NVN_MIN_FILTER_NEAREST && p.minf != NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST);
         if (fmt != VK_FORMAT_UNDEFINED && filtered) {
             VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-            if (V.minmax && (p.reduction == NVN_SAMPLER_REDUCTION_MIN || p.reduction == NVN_SAMPLER_REDUCTION_MAX))
+            if (p.cmp_mode == NVN_COMPARE_MODE_COMPARE_R_TO_TEXTURE) need = 0;
+            else if (V.minmax && (p.reduction == NVN_SAMPLER_REDUCTION_MIN || p.reduction == NVN_SAMPLER_REDUCTION_MAX))
                 need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_MINMAX_BIT;
-            else if (p.cmp_mode == NVN_COMPARE_MODE_COMPARE_R_TO_TEXTURE) need = 0;
             for (int i = 0; need && i < n; i++) if (!(feats(formats[i]) & need)) {
                 p.minf = p.minf >= NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST ? NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST : NVN_MIN_FILTER_NEAREST;
                 p.magf = NVN_MAG_FILTER_NEAREST;

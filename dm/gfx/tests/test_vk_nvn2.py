@@ -152,6 +152,51 @@ class StageBanks(unittest.TestCase):
         return spv.Module((self.work / 'k.spv').read_bytes())
 
     @unittest.skipUnless(XLATE, 'set DMSH_TEST_XLATE')
+    def test_pixel_push_address_plus_constant(self):
+        # ULDC.64 from the stage's push block and c1, then UIMAD.WIDE with a multiplier of one.
+        header = bytearray(0x80)
+        struct.pack_into('<I', header, 0, 2 | (4 << 5) | (5 << 10))
+        struct.pack_into('<I', header, 18 * 4, 0xf)
+        one = inst(0x000fe20000000000, 1 << 32 | 12 << 16 | 0x7882)
+        push = inst(0x000fe20000000a00, 29 << 54 | 32 << 38 | 6 << 16 | 0x7ab9)
+        offset = inst(0x000fe20000000a00, 1 << 54 | 4 << 16 | 0x7ab9)
+        add = inst(0x000fe2000f8e0004, 0x000000060c0472a5)
+        load = inst(0x000fe20008000900, 4 << 32 | 255 << 24 | 0x7981)
+        value = inst(0x000fe20000000f00, 0x11223344 << 32 | 6 << 16 | 0x7802)
+        store = inst(0x000fe20008000904, 6 << 32 | 255 << 24 | 0x7986)
+        for access, flags in ((load, 0), (value + store, 1)):
+            with self.subTest(flags=flags):
+                job = self.job('ps', header + one + push + offset + add + access + EXIT)
+                job.update(c1=struct.pack('<II', 16, 0).hex(), ssbo_align=64)
+                self.translate(job)
+                buf, = json.loads((self.work / 'k.res.json').read_text())['sbufs']
+                self.assertEqual((buf['cb_slot'], buf['cb_offset'], buf['flags']), (24, 0x520 // 4, flags))
+
+    @unittest.skipUnless(XLATE, 'set DMSH_TEST_XLATE')
+    def test_compute_push_address_plus_constant(self):
+        # The second push block follows the padded first one. UIMAD.WIDE adds a c1 offset.
+        one = inst(0x000fe20000000000, 1 << 32 | 12 << 16 | 0x7882)
+        add = inst(0x000fe2000f8e0004, 0x000000060c0472a5)
+        load = inst(0x000fe20008000900, 4 << 32 | 255 << 24 | 0x7981)
+        keep = inst(0x000fe80000000800, 0xff << 24 | 0x7388)  # STS.U32 [RZ], R0
+        value = inst(0x000fe20000000f00, 0x11223344 << 32 | 6 << 16 | 0x7802)
+        store = inst(0x000fe20008000904, 6 << 32 | 255 << 24 | 0x7986)
+        for first, words, byte, literal in ((0, 2, 0, 0), (4, 10, 32, 8), (20, 64, 248, 16)):
+            address = 16 + ((first + 15) & ~15) + byte
+            push = inst(0x000fe20000000a00, address << 38 | 6 << 16 | 0x7ab9)
+            offset = inst(0x000fe20000000a00, 1 << 54 | literal << 38 | 4 << 16 | 0x7ab9)
+            for access, flags in ((load + keep, 0), (value + store, 1)):
+                with self.subTest(first=first, byte=byte, flags=flags):
+                    job = self.job('cs', one + push + offset + add + access + EXIT, words)
+                    job['nvn2_cs'][4] = first
+                    job['nvn2_cs'][3] = 16 + ((first + 15) & ~15) + ((words * 4 + 15) & ~15) + 3 * 8
+                    job.update(shared=16, c1=(bytes(literal) + struct.pack('<II', 72, 0)).hex(), ssbo_align=64)
+                    self.translate(job)
+                    buf, = json.loads((self.work / 'k.res.json').read_text())['sbufs']
+                    self.assertEqual((buf['cb_slot'], buf['cb_offset'], buf['flags']), (24, 64 + byte // 4, flags))
+
+
+    @unittest.skipUnless(XLATE, 'set DMSH_TEST_XLATE')
     def test_pixel_uldc(self):
         header = bytearray(0x80)
         struct.pack_into('<I', header, 0, 2 | (4 << 5) | (5 << 10))

@@ -36,10 +36,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
         // The stage memories by the mode word (instruction bits 64..95), as nx2_lower numbers its windows:
         //   1 0x923 / 0x7800  the invocation's header word, address 0 (task and mesh): the workgroup's index
         //   2 0x923 / 0x3800  mesh: the task memory its task wrote (word 0 the mesh workgroup's index, records from 0x10)
-        //   3 0x927 / 0xb800  task: the task memory (+4 = the mesh workgroups to launch)
+        //   3 0x927 / 0xb800  task: the task memory (+4 = the mesh workgroups to launch). Mesh: interleaved vertex records after the planes
         //   4 0x927 / 0xf800  mesh: the per-vertex planes (one 0x80-byte plane per output component, 32 vertices a chunk), then the per-primitive values
         //   5 0x927 / 0x8000  mesh: the primitive index bytes (4 + n t ..., n the vertices per primitive: MeshShaderInfo.PrimitiveVertices), 8-bit stores
-        //   6 0x927 / 0x8800  mesh: the counts header (byte 3 = the primitive count), 8-bit stores
+        //   6 0x927 / 0x8800  mesh: 32-bit map stores addressed at the last byte (3 = primitive count, 7 onwards = indices)
         private enum AStageWindow
         {
             None,
@@ -47,9 +47,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
             TaskMemoryRead,
             TaskMemoryReadBack,
             TaskMemoryWrite,
+            VertexRecords,
             VertexPlanes,
             PrimitiveIndices,
-            PrimitiveHeader,
+            PrimitiveMapWord,
         }
 
         // 0x923 is ISBERD in the geometry and tessellation stages (InstEmitAmpereMem.cs AIsberd): outside a task / mesh program it stays that
@@ -83,8 +84,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
             int offset = x.Bits(40, 64);
 
             AStageWindow window = load
-                ? mode switch { 0x7800 => AStageWindow.Header, 0x3800 => AStageWindow.TaskMemoryRead, 0xb800 => AStageWindow.TaskMemoryReadBack, _ => AStageWindow.None }
-                : mode switch { 0xb800 => AStageWindow.TaskMemoryWrite, 0xf800 => AStageWindow.VertexPlanes, 0x8000 => AStageWindow.PrimitiveIndices, 0x8800 => AStageWindow.PrimitiveHeader, _ => AStageWindow.None };
+                ? mode switch { 0x7800 => AStageWindow.Header, 0x3800 => AStageWindow.TaskMemoryRead, 0xb800 => AStageWindow.TaskMemoryReadBack, 0xf800 => AStageWindow.VertexPlanes, _ => AStageWindow.None }
+                : mode switch { 0xb800 => mesh.IsMesh ? AStageWindow.VertexRecords : AStageWindow.TaskMemoryWrite, 0xf800 => AStageWindow.VertexPlanes, 0x8000 => AStageWindow.PrimitiveIndices, 0x8800 => AStageWindow.PrimitiveMapWord, _ => AStageWindow.None };
 
             if (window == AStageWindow.None)
             {
@@ -97,7 +98,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             }
 
             bool taskWindow = window is AStageWindow.TaskMemoryWrite or AStageWindow.TaskMemoryReadBack;
-            bool meshWindow = window is AStageWindow.TaskMemoryRead or AStageWindow.VertexPlanes or AStageWindow.PrimitiveIndices or AStageWindow.PrimitiveHeader;
+            bool meshWindow = window is AStageWindow.VertexRecords or AStageWindow.TaskMemoryRead or AStageWindow.VertexPlanes or AStageWindow.PrimitiveIndices or AStageWindow.PrimitiveMapWord;
 
             if ((taskWindow && !mesh.IsTask) || (meshWindow && !mesh.IsMesh))
             {
@@ -108,6 +109,11 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             switch (window)
             {
+                case AStageWindow.VertexPlanes when load:
+                    mesh.ReadsPlanes = true;
+                    ASet(context, x, context.Load(StorageKind.SharedMemory, mesh.PlaneMemoryId, context.ShiftRightU32(address, Const(2))));
+                    return;
+
                 case AStageWindow.Header:
                     // The workgroup's index (switch2mac: CtaId.x); only the word at 0 is known
                     if (x.Ra != RegisterConsts.RegisterZeroIndex || offset != 0)
@@ -165,9 +171,66 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     context.Store(StorageKind.SharedMemory, mesh.PayloadMemoryId, context.ShiftRightU32(context.BitwiseAnd(address, Const(mesh.PayloadWords * 4 - 1)), Const(2)), value);
                     break;
 
+                case AStageWindow.VertexRecords:
+                    // Record and plane addressing name the same output. A dynamic address outside the
+                    // record area must never alias a primitive, a payload word or another vertex.
+                    int start = mesh.PlaneWords * 4;
+                    int width = mesh.Planes.Length;
+                    int bytes = mesh.MaxVertices * width * 4;
+                    if ((offset & 3) != 0 || offset < start || offset - start >= bytes)
+                    {
+                        throw AFail(context, "vertex record offset outside the aligned record area");
+                    }
+
+                    Operand past = Const(start);
+                    Operand aligned = context.ICompareEqual(context.BitwiseAnd(address, Const(3)), Const(0));
+                    Operand plane = AosToSoa(context, address, start, width, bytes, false, past);
+                    Operand selected = context.ConditionalSelect(aligned, plane, past);
+                    context.Store(StorageKind.SharedMemory, mesh.PlaneMemoryId, context.ShiftRightU32(selected, Const(2)), value);
+                    break;
+
                 case AStageWindow.VertexPlanes:
                     // Not masked: the word goes to MeshPlaneStore, which drops a word outside the vertex and per-primitive chunks
                     context.Store(StorageKind.SharedMemory, mesh.PlaneMemoryId, context.ShiftRightU32(address, Const(2)), value);
+                    break;
+
+                case AStageWindow.PrimitiveMapWord:
+                    // A 32-bit map write ends at the addressed byte. The first word is a
+                    // count, stored separately from the following byte indices.
+                    if (offset == 3 && x.Ra == RegisterConsts.RegisterZeroIndex)
+                    {
+                        Operand count = mesh.MaxPrimitives == 256 ? value : context.BitwiseAnd(value, Const(0xff));
+                        context.Store(StorageKind.SharedMemory, mesh.PrimitiveMemoryId, Const(3), count);
+                        break;
+                    }
+
+                    int mapBytes = (4 + mesh.PrimitiveVertices * mesh.MaxPrimitives + 3) & ~3;
+                    if (offset < 7 || (offset & 3) != 3 || offset >= mapBytes)
+                    {
+                        throw AFail(context, "packed primitive word outside the aligned index area");
+                    }
+
+                    Operand done = null;
+                    if (x.Ra != RegisterConsts.RegisterZeroIndex)
+                    {
+                        // Subtract before the unsigned comparison so an underflow cannot overwrite the count.
+                        Operand inRange = context.ICompareLessUnsigned(context.ISubtract(address, Const(7)), Const(mapBytes - 7));
+                        Operand atEnd = context.ICompareEqual(context.BitwiseAnd(address, Const(3)), Const(3));
+                        done = Label();
+                        context.BranchIfFalse(done, context.BitwiseAnd(inRange, atEnd));
+                    }
+
+                    for (int i = 0; i < 4; i++)
+                    {
+                        Operand index = i == 0 ? value : context.ShiftRightU32(value, Const(8 * i));
+                        Operand slot = i == 0 ? address : context.ISubtract(address, Const(i));
+                        context.Store(StorageKind.SharedMemory, mesh.PrimitiveMemoryId, slot, context.BitwiseAnd(index, Const(0xff)));
+                    }
+
+                    if (done != null)
+                    {
+                        context.MarkLabel(done);
+                    }
                     break;
 
                 default:

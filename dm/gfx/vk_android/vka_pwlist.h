@@ -83,9 +83,9 @@ static inline int vka_pw_rec_ok(const pwrec *r, const uint8_t *kb) {
     if ((k.samples == 1 && k.disabled_samples) || (k.disabled_samples >> k.samples)) return 0;
     if (k.topo > VKA_PW_TOPO_MAX || k.poly_mode > VKA_PW_POLY_MAX || k.alpha_func > 8 || k.logic_op > VKA_PW_LOGIC_MAX) return 0;
     if (k.topo == VKA_PW_TOPO_MAX) {
-        if (r->kind != VKA_PW_GFX || !r->key[3] || !r->key[4] || !k.patch_cp || k.patch_cp > VKA_MAX_PATCH_SIZE) return 0;
+        if (r->kind != VKA_PW_GFX || !r->key[4] || !k.patch_cp || k.patch_cp > VKA_MAX_PATCH_SIZE) return 0;
     } else if (k.patch_cp) return 0;
-    if (k.raster_flags > 7 || k.a2c > 1 || k.logic_en > 1 || k.gl_depth > 1 || k.gs_fx > 1 || k.vin_static > 1) return 0;
+    if (k.reserved || k.conservative > 5 || k.a2c > 1 || k.logic_en > 1 || k.gl_depth > 1 || k.gs_fx > 1 || k.vin_static > 1) return 0;
     for (int i = 0; i < 8; i++) if (k.att[i].en > 1 || k.att[i].src > VKA_PW_BLENDF_MAX || k.att[i].dst > VKA_PW_BLENDF_MAX || k.att[i].srca > VKA_PW_BLENDF_MAX
                                     || k.att[i].dsta > VKA_PW_BLENDF_MAX || k.att[i].op > VKA_PW_BLENDOP_MAX || k.att[i].opa > VKA_PW_BLENDOP_MAX) return 0;
     if (k.vin_static) { for (int i = 0; i < 32; i++) if (k.va[i].used > 1 || (k.va[i].used && k.va[i].binding > 32)) return 0;

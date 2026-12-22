@@ -1079,6 +1079,85 @@ static void message_buffer(void) {
 
 #endif
 
+// Check the field positions independently of the getters, including both ends of the block.
+static void dirty_tile_queries(void) {
+    uint32_t storage[34], expected[34], snapshot[34];
+    memset(storage, 0xa5, sizeof storage);
+    memcpy(expected, storage, sizeof storage);
+    uint32_t *p = storage + 2, *ref = expected + 2;
+    memset(ref, 0, 116);
+    ref[22] = 1;
+    ref[23] = ref[24] = 16;
+#define TILE(name, ...) ((void (*)(__VA_ARGS__))proc("nvnDirtyTileMapParameters" #name))
+#define SAME(label) EXPECT(label, 0, memcmp(storage, expected, sizeof expected))
+    TILE(SetDefaults, void *)(p);
+    SAME("tile defaults and guards");
+    memcpy(snapshot, expected, sizeof expected);
+
+    NVNtexture tex = {0};
+    NVNtextureView view = {0};
+    NVNcopyRegion region = {-5, 6, 7, 103, 211, 5}, original = region;
+    const NVNtexture *t = &tex;
+    const NVNtextureView *v = &view;
+    TILE(SetTexture, void *, const NVNtexture *, const NVNtextureView *, const NVNcopyRegion *)(p, t, v, &region);
+    memcpy(ref, &t, 8); memcpy(ref+2, &v, 8); memcpy(ref+4, &region, 24);
+    memset(&region, 0, sizeof region);
+    SAME("tile borrowed handles and copied region");
+    TILE(SetInputs, void *, uint32_t, uint32_t, uint32_t, uint32_t)(p, 0xfedcba98, 0x80000001, 0x1234, 0x9abc);
+    ref[25]=0xfedcba98; ref[10]=0x80000001; ref[23]=0x1234; ref[24]=0x9abc;
+    SAME("tile input offsets");
+    TILE(SetOutputs, void *, uint64_t, uint32_t, uint32_t, uint64_t)(p, 0xfedcba9876543210ull, 3, 4, 0xa112233445566778ull);
+    ref[12]=0x76543210; ref[13]=0xfedcba98; ref[14]=3; ref[15]=4; ref[16]=0x45566778; ref[17]=0xa1122334;
+    SAME("tile output widths");
+    TILE(SetConstantColorTable, void *, uint64_t, uint32_t, uint32_t, uint64_t)(p, 0x8000000100000002ull, 9, 10, 0x9000000300000004ull);
+    ref[18]=2; ref[19]=0x80000001; ref[11]=9; ref[22]=10; ref[20]=4; ref[21]=0x90000003;
+    SAME("tile color table offsets");
+    TILE(SetDepthStencilMask, void *, uint32_t, uint32_t)(p, 0x89abcdef, 0xffffffff);
+    ref[26]=0x89abcdef; ref[27]=0xffffffff;
+    SAME("tile masks retain all bits");
+    TILE(SetExpandFootprint, void *, uint32_t, uint32_t, uint32_t, uint32_t)(p, 0x107, 0xffa9, 0xffff0080, 0xffffffff);
+    ref[28]=0xff80a907;
+    SAME("tile footprint uses four low bytes");
+
+    // Read from independently constructed bytes, after resetting the original object.
+    TILE(SetDefaults, void *)(p);
+    EXPECT("tile reset after all fields", 0, memcmp(storage, snapshot, sizeof storage));
+    memcpy(snapshot, expected, sizeof expected);
+    for (unsigned m=0; m<16; ++m) {
+        uint32_t a=5,b=5,c=5,d=5;
+        uint64_t first=5,last=5;
+#define OUT(bit, var) ((m & (bit)) ? &(var) : NULL)
+        TILE(GetInputs, const void *, uint32_t *, uint32_t *, uint32_t *, uint32_t *)(ref, OUT(1,a), OUT(2,b), OUT(4,c), OUT(8,d));
+        EXPECT("tile optional inputs", 1, a==(m&1?0xfedcba98u:5u) && b==(m&2?0x80000001u:5u) && c==(m&4?0x1234u:5u) && d==(m&8?0x9abcu:5u));
+        b=c=5;
+        TILE(GetOutputs, const void *, uint64_t *, uint32_t *, uint32_t *, uint64_t *)(ref, OUT(1,first), OUT(2,b), OUT(4,c), OUT(8,last));
+        EXPECT("tile optional outputs", 1, first==(m&1?0xfedcba9876543210ull:5) && b==(m&2?3u:5u) && c==(m&4?4u:5u) && last==(m&8?0xa112233445566778ull:5));
+        first=last=b=c=5;
+        TILE(GetConstantColorTable, const void *, uint64_t *, uint32_t *, uint32_t *, uint64_t *)(ref, OUT(1,first), OUT(2,b), OUT(4,c), OUT(8,last));
+        EXPECT("tile optional colors", 1, first==(m&1?0x8000000100000002ull:5) && b==(m&2?9u:5u) && c==(m&4?10u:5u) && last==(m&8?0x9000000300000004ull:5));
+        uint8_t pad[8] = {0,0,0,0,0,1,2,3};
+        TILE(GetExpandFootprint, const void *, uint8_t *, uint8_t *, uint8_t *, uint8_t *)(ref, OUT(1,pad[1]), OUT(2,pad[2]), OUT(4,pad[3]), OUT(8,pad[4]));
+        uint8_t want[8] = {0, m&1?7:0, m&2?0xa9:0, m&4?0x80:0, m&8?0xff:0, 1, 2, 3};
+        EXPECT("tile footprint byte guards", 0, memcmp(pad, want, sizeof pad));
+        if (m<8) {
+            const NVNtexture *rt = NULL;
+            const NVNtextureView *rv = NULL;
+            NVNcopyRegion rr = {0}, blank = {0};
+            TILE(GetTexture, const void *, const NVNtexture **, const NVNtextureView **, NVNcopyRegion *)(ref, OUT(1,rt), OUT(2,rv), OUT(4,rr));
+            EXPECT("tile optional texture outputs", 1, rt==(m&1?t:NULL) && rv==(m&2?v:NULL) && !memcmp(&rr, m&4?&original:&blank, sizeof rr));
+        }
+        if (m<4) {
+            a=b=5;
+            TILE(GetDepthStencilMask, const void *, uint32_t *, uint32_t *)(ref, OUT(1,a), OUT(2,b));
+            EXPECT("tile optional masks", 1, a==(m&1?0x89abcdefu:5u) && b==(m&2?0xffffffffu:5u));
+        }
+#undef OUT
+    }
+    EXPECT("tile queries preserve copied object", 0, memcmp(snapshot, expected, sizeof expected));
+#undef SAME
+#undef TILE
+}
+
 int main(void) {
     // Call counts are opt-in (the uncounted trampolines unless DM_NVN_COUNT=1, hle_nvn.c nvn_counting); the Barrier and
     // unimplemented-function counts below read them. nvn_counting caches its answer at its first call, which comes later.
@@ -1148,6 +1227,7 @@ int main(void) {
     object_queries(); program_queries(); control_sizes();
     message_buffer();
 #endif
+    dirty_tile_queries();
     native_defaults(); builder_queries(); pool_access(); program_controls();
     int v; P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_UNIFORM_BUFFER_ALIGNMENT, &v);
     EXPECT("uniform buffer alignment (256 measured on X1)", 256, v);

@@ -877,8 +877,10 @@ static uint32_t smod_sig(const spvmod_t *m, uint32_t t) {
     if (m->op[t] == OpTypeInt && m->a1[t] == 32) return (m->a2[t] ? 2u : 3u) << 4 | n;
     return 0;
 }
-void vka_spv_vin_arrays(const uint32_t *w, size_t nw, uint32_t *mask, uint64_t *types) {
+void vka_spv_vin_arrays(const uint32_t *w, size_t nw, uint32_t *mask, uint64_t *types, uint32_t *outputs) {
     spvmod_t m;
+    uint32_t out = 0;
+    *outputs = ~0u;
     if (nw < 5 || w[3] > 0x3fffff) return;   // SPIR-V ID bound limit
     if (!smod_open(&m, w, nw)) { smod_close(&m); return; }
     for (size_t i = 5; i < nw; i += w[i] >> 16) {
@@ -886,11 +888,13 @@ void vka_spv_vin_arrays(const uint32_t *w, size_t nw, uint32_t *mask, uint64_t *
         if (op == OpFunction) break;
         if (op != OpDecorate || len != 4 || w[i + 2] != DecLocation) continue;
         uint32_t var = w[i + 1], loc = w[i + 3];
-        if (var >= m.bound || loc >= 32 || m.op[var] != OpVariable || m.a2[var] != SCInput) continue;
+        if (var >= m.bound || loc >= 32 || m.op[var] != OpVariable) continue;
+        int output = m.a2[var] == SCOutput;
+        if (!output && m.a2[var] != SCInput) continue;
         uint32_t ptr = m.a1[var];
-        if (ptr >= m.bound || m.op[ptr] != OpTypePointer) continue;
+        if (ptr >= m.bound || m.op[ptr] != OpTypePointer) { if (output) out = ~0u; continue; }
         uint32_t type = m.a2[ptr];
-        if (type >= m.bound || m.op[type] != OpTypeArrayL) continue;
+        if (!output && (type >= m.bound || m.op[type] != OpTypeArrayL)) continue;
 
         uint32_t count = 1;
         for (unsigned depth = 0; type < m.bound && m.op[type] == OpTypeArrayL; depth++) {
@@ -902,6 +906,11 @@ void vka_spv_vin_arrays(const uint32_t *w, size_t nw, uint32_t *mask, uint64_t *
             type = m.a1[type];
         }
         uint32_t sig = smod_sig(&m, type);
+        if (output) {
+            if (!sig) out = ~0u;
+            else for (uint32_t l = loc; l < loc + count; l++) out |= 1u << l;
+            continue;
+        }
         if (!sig) continue;
         uint64_t kind = (sig >> 4) - 1;   // packed classes are float = 0, sint = 1, uint = 2
         for (uint32_t l = loc; l < loc + count; l++) {
@@ -909,6 +918,7 @@ void vka_spv_vin_arrays(const uint32_t *w, size_t nw, uint32_t *mask, uint64_t *
             *types = (*types & ~(3ull << (2 * l))) | (kind << (2 * l));
         }
     }
+    *outputs = out;
     smod_close(&m);
 }
 // The user Input or Output variables (sc) by Location: sig[loc] their type's signature (0 none, 0xff a location whose variable has another type or a Component)
@@ -1156,8 +1166,10 @@ fail:
 // writes all of the variable's components, a chain with a constant index its component, any other use of the variable (a chain with a variable index, a copy, a call) all
 // of them; a component the variable does not have (a vec3 output at an RGBA target) is never written. 0 = done; -1 when the module is not read (outputs split by Component
 // decorations, not SPIR-V): the caller then masks nothing more than before
-int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8]) {
+int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8], uint32_t *inputs) {
     enum { DecComponent = 2 };
+    uint32_t in = 0;
+    *inputs = 0;
     memset(comp, 0, 8);
     if (nw < 5 || w[0] != 0x07230203) return -1;
     uint32_t bound = w[3];
@@ -1175,6 +1187,10 @@ int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8]) {
         else if (op == OpTypeVector && len >= 4 && w[i + 2] < bound && ty[w[i + 2]] && w[i + 1] < bound) ty[w[i + 1]] = w[i + 3];
         else if (op == OpTypePointer && len >= 4 && w[i + 2] == SCOutput && w[i + 1] < bound) ptee[w[i + 1]] = w[i + 3];
         else if (op == OpConstant && len >= 4 && w[i + 2] < bound) { isc[w[i + 2]] = 1; cval[w[i + 2]] = w[i + 3]; }
+        else if (op == OpVariable && len >= 4 && w[i + 3] == SCInput && w[i + 2] < bound) {
+            uint32_t l = loc[w[i + 2]];
+            if (l < 32) in |= 1u << l;
+        }
         else if (op == OpVariable && len >= 4 && w[i + 3] == SCOutput && w[i + 1] < bound && w[i + 2] < bound) {
             uint32_t id = w[i + 2], l = loc[id], pt = ptee[w[i + 1]], n = pt < bound ? ty[pt] : 0;
             if (l < 8 && n >= 1 && n <= 4) { var[id] = 1; var_of[l] = id; ncomp_of[l] = n; if (len > 4) comp[l] = (uint8_t)((1u << n) - 1); }   // (an initializer writes them all)
@@ -1184,7 +1200,7 @@ int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8]) {
     (void)t_f32;
     for (size_t i = 5; i < nw;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (op != OpVariable && op != OpDecorate && op != OpName && op != OpEntryPoint && op != OpLoad && op != OpConstant && op > 17) {   // (not the literals of debug, mode and constant instructions)
+        if (op != OpVariable && op != OpDecorate && op != OpMemberDecorate && op != OpName && op != OpEntryPoint && op != OpLoad && op != OpConstant && op > 17) {   // (not the literals of debug, mode and constant instructions)
             int chain = (op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 5;
             for (uint32_t k = 1; k < len; k++) {
                 uint32_t id = w[i + k]; if (id >= bound || !var[id]) continue;
@@ -1196,6 +1212,7 @@ int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8]) {
         i += len;
     }
     (void)var_of;
+    *inputs = in;
     rc = 0;
 out:
     free(loc); free(ty); free(ptee); free(cval); free(isc); free(var);

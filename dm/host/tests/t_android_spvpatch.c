@@ -249,7 +249,9 @@ int main(void) {
         };
         uint32_t mask = 0x10010001u;
         uint64_t types = 2ull << 32;   // a separate, already reflected uint input
-        vka_spv_vin_arrays(inputs, sizeof inputs / 4, &mask, &types);
+        uint32_t outputs;
+        vka_spv_vin_arrays(inputs, sizeof inputs / 4, &mask, &types, &outputs);
+        CHECK(!outputs, "vertex inputs mistaken for outputs");
         CHECK(mask == 0xf001ffffu && types == (0x5500000000000000ull | (2ull << 32)),
               "vertex array metadata includes every location and type, keeping ordinary inputs");
     }
@@ -305,13 +307,30 @@ int main(void) {
         CHECK(!vka_spv_fout_retype(SPV_TRI_FRAG, fn, 2, 0, &on, err, sizeof err), "a location the module does not write is refused");
         CHECK(!vka_spv_fout_retype(SPV_TRI_FRAG, fn, 1, 1, &on, err, sizeof err), "a location both uint and int is refused");
     }
+    {   // Direct vertex / pixel pairing. Distinguish input and output decorations, including location 31.
+        static const uint32_t io[] = {
+            0x07230203, 0x00010300, 0, 7, 0,
+            0x00040047, 5, 30, 31, 0x00040047, 6, 30, 2,
+            0x00030016, 1, 32, 0x00040017, 2, 1, 4,
+            0x00040020, 3, 1, 2, 0x00040020, 4, 3, 2,
+            0x0004003b, 3, 5, 1, 0x0004003b, 4, 6, 3,
+        };
+        uint32_t mask = 0, inputs, outputs;
+        uint64_t types = 0;
+        uint8_t comp[8];
+        vka_spv_vin_arrays(io, sizeof io / 4, &mask, &types, &outputs);
+        CHECK(outputs == 4, "vertex output mask %#x", outputs);
+        CHECK(!vka_spv_fout_comps(io, sizeof io / 4, comp, &inputs) && inputs == (1u << 31), "pixel input mask %#x", inputs);
+    }
     {   // The components a pixel shader's colour outputs write (vka_spv_fout_comps): the selftest's whole vec4 store, and a module that stores only z and w of location 0
         uint8_t m[8]; size_t fn = sizeof SPV_TRI_FRAG / 4;
-        CHECK(!vka_spv_fout_comps(SPV_TRI_FRAG, fn, m) && m[0] == 0xf && !m[1], "selftest fragment: location 0 all four components (%x %x)", m[0], m[1]);
+        CHECK(!vka_spv_fout_comps(SPV_TRI_FRAG, fn, m, &(uint32_t){0}) && m[0] == 0xf && !m[1], "selftest fragment: location 0 all four components (%x %x)", m[0], m[1]);
         // ids: 1 float, 2 vec4, 3 ptr Output vec4, 4 ptr Output float, 5 int, 6 const 2, 7 const 3, 8 the output, 9 / 10 chains, 11 const 1.0, 12 void, 13 fn type, 14 fn, 15 label
-        static const uint32_t zw[] = {0x07230203, 0x00010000, 0, 16, 0,
+        static const uint32_t zw[] = {0x07230203, 0x00010000, 0, 17, 0,
+            5u << 16 | 72, 16, 0, 35, 8,               // OpMemberDecorate %16 0 Offset 8. Literal 8 is not a use of output %8.
             4u << 16 | 71, 8, 30, 0,                    // OpDecorate %8 Location 0
             3u << 16 | 22, 1, 32,                       // OpTypeFloat
+            3u << 16 | 30, 16, 1,                      // OpTypeStruct %16 with one float member
             4u << 16 | 23, 2, 1, 4,                     // OpTypeVector %2 %1 4
             4u << 16 | 32, 3, 3, 2, 4u << 16 | 32, 4, 3, 1,
             4u << 16 | 21, 5, 32, 1,
@@ -322,7 +341,7 @@ int main(void) {
             5u << 16 | 65, 4, 9, 8, 6, 3u << 16 | 62, 9, 11,    // z
             5u << 16 | 65, 4, 10, 8, 7, 3u << 16 | 62, 10, 11,  // w
             1u << 16 | 253, 1u << 16 | 56};
-        CHECK(!vka_spv_fout_comps(zw, sizeof zw / 4, m) && m[0] == 0xc, "stores into z and w only: mask %x", m[0]);
+        CHECK(!vka_spv_fout_comps(zw, sizeof zw / 4, m, &(uint32_t){0}) && m[0] == 0xc, "stores into z and w only: mask %x", m[0]);
     }
     {   // A pixel shader's NaN / infinite colour outputs written as 0 (vka_spv_fout_finite, the profile's fs_nan_zero): the selftest's whole vec4 store, and component stores
         size_t fn = sizeof SPV_TRI_FRAG / 4; int sites = -1;

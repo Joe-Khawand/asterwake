@@ -121,7 +121,12 @@ typedef struct {
     int minmax;      // samplerFilterMinmax (Vulkan 1.2): NVN's min / max sampler reduction (vka_tex.c sampler_of)
     int draw_count;                                 // drawIndirectCount (Vulkan 1.2): an indirect-count multi-draw's count read by the GPU (vka_draw.c vka_mdi_gpu)
     int discard_rect;
+    int conservative, cons_under, cons_lines, representative;
+    float cons_extra, cons_step, cons_size;
     int provoking_last;   // Last vertex and per-pipeline selection available together
+    int cs_storage_robust;   // per-pipeline only, for address-derived storage operands
+    int list_restart, patch_restart;
+    PFN_vkCmdSetPrimitiveRestartIndexEXT set_restart_index;
     int push_desc, vin_dyn, sample_mask_dyn, null_desc, idx8, divisor, logic_op, dual_src, geom, tess, depth_clamp, cs_deriv, fsr_ahb, fill_lines, wide_lines, depth_bias_clamp, multi_vp, a2c;
     int depth_bounds;   // depthBounds: NVN's depth bounds test (nvnCommandBufferSetDepthBounds, vka_draw.c); without it the bounds are ignored, as before
     int vstores, fstores;   // vertexPipelineStoresAndAtomics, fragmentStoresAndAtomics: texture-use feedback of the pool (vka_tex.c "Texture pool reads") writes from those stages
@@ -152,12 +157,23 @@ typedef struct {
     uint32_t guest_type, local_type, upload_type;   // guest RAM (DEVICE_LOCAL|HOST_VISIBLE|HOST_COHERENT|HOST_CACHED, or the nearest), images, upload arenas
     VkSemaphore tl;                                 // the timeline: value n = submission n has completed
     pthread_mutex_t qmu;                            // the queue is shared by the submit and present threads
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    int sparse_geom;
+#endif
     int sparse_res;                                 // sparse residency images can be made (vka_sparse.c): binding on the queue, 2D residency, standard block shape, strict non-resident reads
     uint64_t tl_queued;                             // the highest timeline value a vkQueueSubmit so far signals (under qmu): what a later submission on the queue may wait for
     int tl_host;                                    // the GPU signals no timeline: submissions get fences and the host signals their values (vka_dev.c "Host-signalled timelines")
     int cube_views, image_cube_array;   // sampled single-cube views experiment and the enabled Vulkan feature
 } vka_dev;
 extern vka_dev V;
+
+// Only the effective flags enter a pipeline key. Keep the requested state for re-enable.
+typedef struct { uint8_t flags, on, quarters, policy; } vka_raster_state;
+static inline int vka_cons_quarters(unsigned q) {
+    float extra = q * 0.25f;
+    return q <= 3 && extra <= V.cons_extra &&
+        (V.cons_step == 0 || (V.cons_step > 0 && __builtin_fmodf(extra, V.cons_step) == 0));
+}
 // Custom GPU drivers (vka_driver.c): DM_VK_DRIVER=<folder with meta.json, or a .so> loads that driver through libadrenotools (restart only); unset, empty or "system" = the
 // system libvulkan.so. vka_driver_open returns the libvulkan handle (NULL = use the system one); vka_driver_tag is a file-name-safe name of the custom driver in use, NULL for the system's
 void *vka_driver_open(void);
@@ -250,9 +266,19 @@ void vka_qtrace(int kind, uint64_t q, uint64_t fence, uint64_t x, uint32_t a, ui
 int vka_qtrace_on(void);
 void vka_qtrace_dump(void);
 // GPU breadcrumbs (vka_exec.c, DM_VK_CRUMBS): the GPU writes a number into host memory at each point; after a lost device the last number written says how far it got
-enum { CR_PART_BEGIN = 1, CR_PART_END, CR_DISPATCH, CR_PASS_END, CR_GATE };   // (CR_GATE: past a gate's wait, level 1)
+enum { CR_PART_BEGIN = 1, CR_PART_END, CR_DISPATCH, CR_PASS_END, CR_GATE, CR_DISPATCH_END };   // (CR_GATE: past a gate's wait, level 1)
 void vka_crumb(VkCommandBuffer cb, int kind, uint64_t key);
+#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
+enum { VKA_RENDER_RING_N = 4096 };
+void vka_render_save(uint32_t id, uint64_t fence);
+void vka_render_report(uint32_t id, uint64_t fence);
+#endif
+#if defined(DM_VK_PREHANG) && DM_VK_PREHANG
+void vka_stall_tail(uint64_t want, uint64_t done);
+#endif
 int vka_crumbs_level(void);
+typedef struct { uint32_t groups[3], indirect, spill, storage, fallback, first, smallest; } vka_dispatch_note;
+void vka_dispatch_crumb(VkCommandBuffer cb, uint64_t key, VkBuffer ib, VkDeviceSize io, vka_dispatch_note note, const VkWriteDescriptorSet *writes, uint32_t count, VkBuffer sink, VkDeviceSize sink_off);
 void vka_after(uint64_t fence, void (*fn)(void *), void *arg);   // deferred destruction: fn(arg) once fence is done
 // Copy a small retirement record. The callback borrows the copy. Returns 0 without scheduling on allocation failure.
 int vka_after_copy(uint64_t fence, void (*fn)(void *), const void *data, size_t size);
@@ -310,6 +336,11 @@ uint64_t vks_bytes_nolock(void);
 // the CPU and GPU see the same bytes. A placed range is a segment with one VkBuffer over it
 int vka_addr(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, VkDeviceAddress *bda);   // 1 = [addr, addr + len) lies in one placed segment
 int vka_mem_release(uintptr_t lo, uintptr_t hi);    // the host gives [lo, hi) back: segments there are given back first; 0 = the host releases the range itself
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+int vka_geometry_capable(void);
+int vka_geometry_queue(VkBuffer, const VkSparseMemoryBind *, unsigned);
+int vka_geometry_view(uint64_t, uint64_t, unsigned, int, VkBuffer *, VkDeviceSize *);
+#endif
 uint64_t vka_buffer_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, uint64_t *physical);   // GPU buffers only, through sparse mappings
 static inline int vka_indirect_range(uint64_t addr, uint64_t size, VkBuffer *b, VkDeviceSize *o) {
     return size && vka_buffer_run(addr, size, b, o, NULL) == size;
@@ -624,6 +655,7 @@ typedef struct vka_shader {
     int gs_fx;                          // a geometry shader's memory writes (vka_spv_gs_claim): above 0, its draws bind a claim buffer at VKA_GS_CLAIM_BINDING
     VkShaderModule gs_claim;            // its module with those writes under the per-primitive claim, made when a pipeline first asks
     VkShaderModule frz[2]; int frz_none;   // a task / mesh module with its specialization constants folded, by GL depth (vka_shader_spec_module); frz_none: it needs none
+    uint32_t varyings;                  // VS outputs or FS inputs by location, taken once from the base module
     struct vka_imgmod *img;             // compute modules with float storage images retyped for integer textures, by masks (vka_shader_img_module)
     struct vka_texmod *tex;             // stage modules with float textures and images retyped for integer textures (vka_shader_tex_module)
     uint32_t inst_bind;                 // an instanced variant: the uniform binding it was made for + 1 (the prewarm list records it with the base key)
@@ -643,10 +675,12 @@ typedef struct vka_shader {
 static inline int vka_shader_is_variant(const vka_shader *s) { return s && s->e && s->key != s->e->key; }
 vka_shader *vka_inst_variant(vka_shader *s, uint32_t binding);   // the instanced variant of s for that binding (vka_draw.c), for the prewarm threads; NULL with DM_VK_INSTANCE off
 int vka_shader_variant_key(uint64_t key);   // 1 when a key is no library key but an instanced variant's (an older prewarm list's record), without a red line
-typedef struct { vka_shader *sh[VKA_NSTAGE]; unsigned bad; } vka_progsh;   // by NVN stage; bad: stages whose shader is refused (bit = NVN stage) or VKA_BAD_MISSING (their draws are skipped)
+typedef struct { vka_shader *sh[VKA_NSTAGE]; unsigned bad, layer_gen; } vka_progsh;   // by NVN stage; bad: stages whose shader is refused (bit = NVN stage) or VKA_BAD_MISSING (their draws are skipped)
 #define VKA_BAD_MISSING (1u << VKA_NSTAGE)   // vka_progsh.bad: a stage's shader is not in the library (its NVN stage unknown)
+int vka_capture_shader_key(const prog_t *p, unsigned i, uint8_t md[8]);   // key to restore when replay has no control snapshot
 int vka_prog_shaders(const prog_t *p, vka_progsh *out);      // 1 = resolved (stages the program lacks are NULL); 0 = no library or no program
-unsigned vka_layer_gen(void);   // raised when the run-time shader layer (vka_shader.c) gains a library, or its requests are to be asked again: a cached vka_progsh with VKA_BAD_MISSING is stale
+void vka_layer_pair(const prog_t *vs, const prog_t *ps, vka_shader **sh);
+unsigned vka_layer_gen(void);   // raised when the run-time shader layer (vka_shader.c) gains a library, or its requests are to be asked again: vka_progsh.layer_gen is zero for programs independent of layer updates
 void vka_layer_poll(void);    // once a second from the present path: maps a layer the packer made (cheap: one stat a second)
 void vka_prog_put(uint64_t serial, const vka_progsh *ps);   // a program made by the host itself (the selftest), by serial
 int vka_predict_on(void);   // DM_VK_PREDICT (vka_pso.c "The boot predictor"): the game's declared programs are kept and predicted
@@ -669,6 +703,7 @@ int vka_shader_from_layer(const vka_shader *s);   // s came from the run-time la
 int vka_shader_memu_key(uint64_t key);      // key is no library entry but a task / mesh shader's compute form or vertex shader (vka_memu.h VKA_MEMU_KEY_*: a run through compute)
 uint32_t *vka_shader_memu_words(vka_shader *s, size_t *nb, char *err, size_t errn);   // a task / mesh shader's words for its compute form (vka_memu.c), malloc'd
 vka_shader *vka_shader_loaded(uint64_t key);   // lookup only, in the prepared library
+uint32_t vka_hold_module_bytes(uint64_t key, const vka_shader *cs);
 vka_shader *vka_hold_shader(uint64_t key);   // caller frees the metadata after the build
 VkShaderModule vka_hold_module(VkDevice dev, vka_shader *cs);
 vka_shader *vka_shader_by_key(uint64_t key);   // the game library's shader of key (the library loaded first if needed); NULL = not there or refused
@@ -740,13 +775,15 @@ typedef struct {
     blend_st blend[8]; color_st color; chmask_st chmask; ms_st ms; poly_st poly; ds_st ds;
     va_st attr[32]; int nattr; vs_st stream[16]; int nstream; NVNbufferRange vbuf[16];
     uint32_t st_vmask[2], st_wmask[2], st_ref[2];
-    p_poly_offset po; float vp[16][4]; float dr[2]; unsigned vp_mask; int depth_clamp, provoking_last; uint8_t vp_sw[16][4];
+    p_poly_offset po; float vp[16][4]; float dr[2]; unsigned vp_mask; int depth_clamp; vka_raster_state raster; uint8_t vp_sw[16][4];
     p_depth_bounds dbnd;               // SetDepthBounds as the game passed it (resolved at the draw: nvn_dbnd.h)
     uint8_t vp_origin[16];             // per viewport: the recording device's window origin, 1 + NVNwindowOriginMode (p_viewports.origin), 0 = the device origin now
     float blend_color[4], alpha_ref, line_width;
     uint32_t sample_mask;   // Independent of BindMultisampleState
     p_prim_restart restart; int rast_discard, tf_on;
     uint32_t exclusive_on; p_exclusive exclusive[16];
+    uint32_t patch_levels[6];   // outer[4] followed by inner[2], preserved as raw bits
+    uint32_t patch_set;         // 1 outer, 2 inner, reset with queue state
     int32_t patch_size;   // zero until the queue replays SetPatchSize
     int inited;
     uint32_t bind_gen;                 // raised by every state record but a uniform buffer bind (vka_draw.c's instanced runs: a draw that joins without its walk)
@@ -846,6 +883,9 @@ int vka_tex_counter_read(uint64_t addr, uint64_t since, uint64_t done, uint64_t 
 void vka_tex_gw_update(uint64_t dst, uint64_t n, const void *data);
 void vka_tex_gw_opaque(uint64_t dst, uint64_t n);   // bytes the host does not know at recording (shader stores, texture → buffer copies)
 int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out);   // [addr, addr + n) as the GPU sees it now (guest RAM + pending gw_t writes); out NULL = only whether known (no opaque write)
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+int vka_tex_generated_indices(uint64_t addr, void *out, size_t n);   // resolved CPU bytes plus known pending transfers
+#endif
 const char *vka_tex_index_read(uint64_t addr, size_t n, void *out);  // NULL = a fault-checked index snapshot taken after checking for pending writers
 int vka_tex_gml_take(VkDescriptorBufferInfo *bi, const uint8_t *table, int count);  // track stores through this exact table until the submission completes
 void vka_tex_gw_commit(uint64_t fence);

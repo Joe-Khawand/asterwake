@@ -2,7 +2,7 @@
 // unit test (dm/host/tests/t_android_layerreq.c) runs it: where the layer lives, a set of keys already handled this run, the writer of requests, which takes a program's stages
 // (control section and code, copied by the caller) on a bounded queue and writes them on a thread of its own, so the render path that met the miss does no file work, and the
 // references that keep a layer mapped while a lookup uses it.
-// A request is req/<key>.code, then req/<key>.ctl (last: it says the pair is whole), and the program's (vertex, pixel) pairs appended to req/pairs.tsv (each pair once: the
+// A request is req/<key>.code, then req/<key>.ctl (last: it says the pair is whole), and the program's (vertex, pixel) pairs appended to req/pairs.tsv (a link repair can promote a pair once; the
 // writer reads the file's pairs first). A stage or pair the writer could not write is handed back (vka_lrq.unwritten), so the caller unmarks it and asks again
 #ifndef VKA_LAYERREQ_H
 #define VKA_LAYERREQ_H
@@ -60,12 +60,43 @@ static inline int vka_keyset_del(vka_keyset *s, uint64_t k) {
     return 1;
 }
 
+// More pairs than stages can be played. Keep the first table inline and grow in 256 KiB pages, without rehashing on the submit thread.
+// The caller and writer each hold one set for the process lifetime. Bound both the lookup and the memory (16 tables, 262144 pairs per set).
+typedef struct { vka_keyset first, *extra[15]; unsigned n; } vka_pairset;
+static inline int vka_pairset_has(const vka_pairset *s, uint64_t k) {
+    if (vka_keyset_has(&s->first, k)) return 1;
+    for (unsigned i = 0; i < s->n; i++) if (vka_keyset_has(s->extra[i], k)) return 1;
+    return 0;
+}
+static inline int vka_pairset_add(vka_pairset *s, uint64_t k) {
+    // After a deletion an earlier table may have room for a key already held by a later one.
+    if (s->n) {
+        if (!k || vka_pairset_has(s, k)) return 0;
+        if (s->first.n < VKA_KEYSET_CAP) return vka_keyset_add(&s->first, k);
+    } else {
+        int added = vka_keyset_add(&s->first, k);
+        if (added >= 0) return added;
+    }
+    for (unsigned i = 0; i < s->n; i++)
+        if (s->extra[i]->n < VKA_KEYSET_CAP) return vka_keyset_add(s->extra[i], k);
+    if (s->n == sizeof s->extra / sizeof s->extra[0]) return -1;
+    vka_keyset *page = calloc(1, sizeof *page);
+    if (!page) return -1;
+    s->extra[s->n++] = page;
+    return vka_keyset_add(page, k);
+}
+static inline int vka_pairset_del(vka_pairset *s, uint64_t k) {
+    if (vka_keyset_del(&s->first, k)) return 1;
+    for (unsigned i = 0; i < s->n; i++) if (vka_keyset_del(s->extra[i], k)) return 1;
+    return 0;
+}
+
 // One program's request: its stages the layer is asked for (each with its own malloc'd copies) and its (vertex, pixel) pairs. A request may hold pairs only (a program
 // whose stages were all asked for before)
 #define VKA_LREQ_STAGES 6
 typedef struct vka_lreq {
     struct vka_lreq *next;
-    unsigned ns, np;
+    unsigned ns, np, link;
     struct { uint64_t key; uint8_t *ctl, *code; uint32_t nctl, ncode; } st[VKA_LREQ_STAGES];
     struct { uint64_t vs, ps; } pr[VKA_LREQ_STAGES * VKA_LREQ_STAGES];
     size_t bytes;   // what it holds (the queue's bound)
@@ -74,6 +105,12 @@ typedef struct vka_lreq {
 static inline uint64_t vka_lreq_pair_id(uint64_t vs, uint64_t ps) {
     uint64_t h = (vs ^ 0x9E3779B97F4A7C15ull) * 0xBF58476D1CE4E5B9ull; h ^= h >> 31; h = (h ^ ps) * 0x94D049BB133111EBull; h ^= h >> 29;
     return h ? h : 1;
+}
+// A missing interface can be discovered after an ordinary pair has already been recorded.
+static inline uint64_t vka_lreq_edge_id(uint64_t vs, uint64_t ps, int link) {
+    uint64_t id = vka_lreq_pair_id(vs, ps);
+    if (link) id ^= 0xD6E8FEB86659FD93ull;
+    return id ? id : 1;
 }
 static inline void vka_lreq_free(vka_lreq *r) {
     if (!r) return;
@@ -93,7 +130,7 @@ static inline int vka_lreq_add(vka_lreq *r, uint64_t key, const void *ctl, uint3
 static inline int vka_lreq_pair(vka_lreq *r, uint64_t vs, uint64_t ps) {   // 0 = full, or there already
     if (!vs || !ps || r->np >= VKA_LREQ_STAGES * VKA_LREQ_STAGES) return 0;
     for (unsigned i = 0; i < r->np; i++) if (r->pr[i].vs == vs && r->pr[i].ps == ps) return 0;
-    r->pr[r->np].vs = vs; r->pr[r->np].ps = ps; r->np++; r->bytes += 34;
+    r->pr[r->np].vs = vs; r->pr[r->np].ps = ps; r->np++; r->bytes += r->link ? 39 : 34;
     return 1;
 }
 
@@ -111,7 +148,7 @@ static inline int vka_lreq_dirs(const char *root, const char *dir) {   // 1 = ro
 }
 // The queue and its writer thread (started at the first push). Bounded by requests and bytes: a push past either is refused (the caller frees the request and leaves
 // its keys unmarked, so a later resolution asks again). unwritten (set before the first push; may be NULL) is called on the writer thread, without the queue's lock, for
-// each stage (pair 0: a = its key) or pair (pair 1: a, b = vertex, pixel key) it could not write, with the errno: the caller unmarks it, so it is asked for again
+// each stage (pair 0: a = its key) or pair (1 = ordinary, 2 = link repair, a and b = vertex and pixel keys) it could not write, with the errno: the caller unmarks it, so it is asked for again
 typedef struct vka_lrq {
     pthread_mutex_t mu; pthread_cond_t cv, idle;
     vka_lreq *head, *tail; unsigned n, max_n; size_t bytes, max_bytes;
@@ -120,25 +157,40 @@ typedef struct vka_lrq {
     unsigned long long written, refused, failed;   // stages written; requests refused (full); stages and pairs not written
     void (*unwritten)(void *ctx, int pair, uint64_t a, uint64_t b, int err); void *ctx;
     int pairs_read, pairs_cut;   // (the writer thread's) pairs.tsv's pairs read into pseen; its last line lacks its newline
-    vka_keyset pseen;            // (the writer thread's) the pairs in pairs.tsv
+    vka_pairset pseen;          // (the writer thread's) the pairs in pairs.tsv
+    uint64_t pending_pair;      // first pair that did not fit during replay
 } vka_lrq;
 #define VKA_LRQ_INIT {.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .idle = PTHREAD_COND_INITIALIZER, .max_n = 256, .max_bytes = 64u << 20}
 static inline void vka_lrq_fail(vka_lrq *q, int pair, uint64_t a, uint64_t b, int err) {
     pthread_mutex_lock(&q->mu); q->failed++; pthread_mutex_unlock(&q->mu);
     if (q->unwritten) q->unwritten(q->ctx, pair, a, b, err);
 }
-// The pairs pairs.tsv holds (an earlier run's, or this run's), read once, so a pair is appended once
-static inline void vka_lrq_read_pairs(vka_lrq *q, const char *path) {
-    q->pairs_read = 1;
-    FILE *f = fopen(path, "rb"); if (!f) return;
-    char ln[128]; int last = '\n';
+// Read pairs.tsv once. Never append on an incomplete index. If growth failed, retry that allocation before scanning the file again.
+static inline int vka_lrq_read_pairs(vka_lrq *q, const char *path) {
+    if (q->pending_pair && vka_pairset_add(&q->pseen, q->pending_pair) < 0) return ENOMEM;
+    q->pending_pair = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        if (errno != ENOENT) return errno ? errno : EIO;
+        q->pairs_read = 1;
+        return 0;
+    }
+    char ln[128]; int last = '\n', err = 0;
     while (fgets(ln, sizeof ln, f)) {
         size_t l = strlen(ln); if (l) last = ln[l - 1];
         unsigned long long vs, ps;
-        if (l >= 33 && ln[16] == '\t' && sscanf(ln, "%16llx\t%16llx", &vs, &ps) == 2 && ln[l - 1] == '\n') vka_keyset_add(&q->pseen, vka_lreq_pair_id(vs, ps));
+        int link = l == 39 && !strcmp(ln + 33, "\tlink\n");
+        if ((l == 34 || link) && ln[16] == '\t' && sscanf(ln, "%16llx\t%16llx", &vs, &ps) == 2 && ln[l - 1] == '\n') {
+            uint64_t id = vka_lreq_edge_id(vs, ps, link);
+            if (vka_pairset_add(&q->pseen, id) < 0) { q->pending_pair = id; err = ENOMEM; break; }
+        }
     }
-    q->pairs_cut = last != '\n';
+    if (ferror(f)) err = errno ? errno : EIO;
     fclose(f);
+    if (err) return err;
+    q->pairs_read = 1;
+    q->pairs_cut = last != '\n';
+    return 0;
 }
 // Writes r under root/req/ (made at the first request, and again when a file cannot be made in it: Storage may remove the folder while the game runs). A stage whose .ctl
 // is there already (an earlier run's request) is not written again, only given this time (the layer builds the newest asked first, shader_layer.py pick: what this run
@@ -165,27 +217,38 @@ static inline unsigned vka_lreq_write(vka_lrq *q, const vka_lreq *r) {
     }
     if (!r->np) return wrote;
     snprintf(f, sizeof f, "%s/pairs.tsv", dir);
-    if (!err && !q->pairs_read) vka_lrq_read_pairs(q, f);
-    char txt[VKA_LREQ_STAGES * VKA_LREQ_STAGES * 34 + 2]; size_t tl = 0; unsigned want[VKA_LREQ_STAGES * VKA_LREQ_STAGES], nw = 0;
+    if (!err && !q->pairs_read) err = vka_lrq_read_pairs(q, f);
+    char txt[VKA_LREQ_STAGES * VKA_LREQ_STAGES * 39 + 2]; size_t tl = 0; unsigned want[VKA_LREQ_STAGES * VKA_LREQ_STAGES], nw = 0;
     for (unsigned i = 0; i < r->np; i++) {
-        if (vka_keyset_has(&q->pseen, vka_lreq_pair_id(r->pr[i].vs, r->pr[i].ps))) continue;
+        uint64_t vs = r->pr[i].vs, ps = r->pr[i].ps, id = vka_lreq_edge_id(vs, ps, r->link);
+        if (!r->link && vka_pairset_has(&q->pseen, vka_lreq_edge_id(vs, ps, 1))) continue;
+        if (err) {
+            if (!vka_pairset_has(&q->pseen, id)) vka_lrq_fail(q, r->link ? 2 : 1, vs, ps, err);
+            continue;
+        }
+        // Reserve before appending. If the set cannot grow, hand the pair back instead of writing an untracked duplicate on every retry.
+        int added = vka_pairset_add(&q->pseen, id);
+        if (added < 0) vka_lrq_fail(q, r->link ? 2 : 1, vs, ps, ENOMEM);
+        if (added <= 0) continue;
         want[nw++] = i;
-        tl += (size_t)snprintf(txt + tl, sizeof txt - tl, "%016llx\t%016llx\n", (unsigned long long)r->pr[i].vs, (unsigned long long)r->pr[i].ps);
+        tl += (size_t)snprintf(txt + tl, sizeof txt - tl, "%016llx\t%016llx%s\n", (unsigned long long)vs, (unsigned long long)ps, r->link ? "\tlink" : "");
     }
     if (!nw) return wrote;
-    int e = err;
-    if (!e) {
-        FILE *o = fopen(f, "a");
-        if (!o && (errno == ENOENT || errno == ENOTDIR) && (q->dirs_made = vka_lreq_dirs(q->root, dir))) o = fopen(f, "a");
-        if (!o) e = errno ? errno : EIO;
-        else {
-            int ok = (!q->pairs_cut || fputc('\n', o) != EOF) && fwrite(txt, 1, tl, o) == tl;   // (a line an earlier stop cut short is ended first)
-            if (!ok) e = errno ? errno : EIO;
-            if (fclose(o) && ok) { ok = 0; e = errno ? errno : EIO; }
-            if (ok) { q->pairs_cut = 0; for (unsigned k = 0; k < nw; k++) vka_keyset_add(&q->pseen, vka_lreq_pair_id(r->pr[want[k]].vs, r->pr[want[k]].ps)); return wrote; }
-        }
+    FILE *o = fopen(f, "a");
+    if (!o && (errno == ENOENT || errno == ENOTDIR) && (q->dirs_made = vka_lreq_dirs(q->root, dir))) o = fopen(f, "a");
+    if (!o) err = errno ? errno : EIO;
+    else {
+        int ok = (!q->pairs_cut || fputc('\n', o) != EOF) && fwrite(txt, 1, tl, o) == tl;   // (a line an earlier stop cut short is ended first)
+        if (!ok) err = errno ? errno : EIO;
+        if (fclose(o) && ok) { ok = 0; err = errno ? errno : EIO; }
+        if (ok) { q->pairs_cut = 0; return wrote; }
+        q->pairs_read = 0;   // some complete lines may have reached disk before the write failed
     }
-    for (unsigned k = 0; k < nw; k++) vka_lrq_fail(q, 1, r->pr[want[k]].vs, r->pr[want[k]].ps, e);
+    for (unsigned k = 0; k < nw; k++) {
+        uint64_t vs = r->pr[want[k]].vs, ps = r->pr[want[k]].ps;
+        vka_pairset_del(&q->pseen, vka_lreq_edge_id(vs, ps, r->link));
+        vka_lrq_fail(q, r->link ? 2 : 1, vs, ps, err);
+    }
     return wrote;
 }
 static inline void *vka_lrq_thread(void *a) {

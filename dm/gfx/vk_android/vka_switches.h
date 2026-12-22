@@ -165,6 +165,7 @@
     X(DM_VK_FSR_SHARP,           0.25, live, present, "", 0, "=<stops>: DM_VK_FSR's RCAS sharpening in stops: 0 is the strongest, each stop halves it (AMD's scale,...") \
     X(DM_VK_FS_NAN_ZERO,         VKS_AT_USE, restart, shader, "", 0, "0 disables profile output filtering. A list of shader keys adds NaN and infinity filtering.") \
     X(DM_VK_GATE_EVENT,          VKS_AT_USE, restart, sync, "", 0, "0: a gate (a GPU wait for an event the CPU sets, DM_VK_EVENT_GATE) has no host event: the gated work waits...") \
+    X(DM_VK_GEOMETRY_MISS,       0, restart, draw, "", 0, "Sample missing geometry mappings. Mode 2 includes spans and mode 3 also reports paired prefixes.") \
     X(DM_VK_GMEM_REACH,          0, restart, mem, "", 0, "=<MiB>: with DM_VK_SB_PEEK, each 64-bit word among the first 32 of a peeked storage buffer that lies in a...") \
     X(DM_VK_GPL,                 VKS_AT_USE, restart, pso, "", 0, "0: graphics pipeline libraries off: a pipeline the cache lacks is made whole instead of linked from stage...") \
     X(DM_VK_GPL_GIVEUP,          3, live, pso, "", 0, "=<n>: graphics pipeline libraries are turned off for the run after n refused pre-rasterization libraries...") \
@@ -448,7 +449,7 @@
     X(DM_VK_ROWS,                1, live, tex, "", 0, "0: a tracked linear 2D texture whose storage the CPU wrote is re-uploaded whole instead of only the rows...") \
     X(DM_VK_RP_AREA,             1, live, draw, "", 0, "0: a pass that loads attachments of at least 16M pixels (Splatoon Raiders' 6400x6400 ink map) and draws...") \
     X(DM_VK_RP_SHARED,           0, restart, draw, "", 0, "1: with classic render passes (DM_VK_CLASSIC_RP), graphics pipelines are made against the same VkRenderPass...") \
-    X(DM_VK_RT_LOG,              VKS_AT_USE, live, draw, "", 0, "=<w>x<h>: every render pass of that size logs its begin (rt log pass: targets, load ops, clear values, late...") \
+    X(DM_VK_RT_LOG,              VKS_AT_USE, live, draw, "", 0, "=<w>x<h> logs matching passes or =skips[@frame] samples up to four counted draw shader pairs per reason") \
     X(DM_VK_RT_LOG_LINES,        400, live, draw, "", 0, "=<n>: with DM_VK_RT_LOG, the most lines in a run (default 400; only logged lines count, so raising it later...") \
     X(DM_VK_SAMP_FILTER,         1, restart, tex, "", 0, "1: select direct samplers by the bound view format and size the sampler cache to the device limit") \
     X(DM_VK_SAMP_RAW,            1, live, tex, "", 0, "Read a type-2 sampler ID from its uniform word") \
@@ -542,6 +543,7 @@
     X(DM_VK_VATTR_CLEAR,         1, live, draw, "", 0, "0: a vertex attribute state bind keeps the attributes past its count from the earlier binds (the old merge)...") \
     X(DM_VK_VB_FILTER,           1, live, draw, "", 0, "vertex buffers (consecutive slots in one call), the vertex input state and the index buffer are bound only...") \
     X(DM_VK_VEGETATION,          1, live, draw, "", 0, "Full vegetation (default 1). 0 omits the reviewed vegetation mesh draws in a game profile.") \
+    X(DM_VK_VERIFY_SCAN,         VKS_AT_USE, restart, shader, "", 0, "Launcher only: verify played entries of the matching generated scan fallback") \
     X(DM_VK_VIEW_LEARN,          1, live, tex, "", 0, "a texture of another format over a live image's memory, or a view in a format the image's list lacks, is...") \
     X(DM_VK_VIN_DYN,             VKS_AT_USE, restart, shader, "", 0, "0 / 1 the vertex input set per draw (VK_EXT_vertex_input_dynamic_state) off / on wherever the device has it;...") \
     X(DM_VK_VIN_SKIP,            1, live, draw, "", 0, "0: the vertex input descriptions are built and the vertex buffers bound (and compared) at every draw instead...") \

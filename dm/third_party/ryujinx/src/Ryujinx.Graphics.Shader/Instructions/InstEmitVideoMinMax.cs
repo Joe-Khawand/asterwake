@@ -119,56 +119,76 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.Copy(GetDest(op.Dest), res);
         }
 
+        private static Operand VideoCompare(
+            EmitterContext context, int ra, int rbOrImm, VectorSelect aSelect, VectorSelect bSelect,
+            bool bRegister, IComp cmp)
+        {
+            var (a, b, aSigned, bSigned) = GetVideoSources(context, ra, rbOrImm, aSelect, bSelect, bRegister);
+
+            if (aSigned == bSigned || cmp is IComp.F or IComp.T)
+            {
+                return GetIntComparison(context, cmp, a, b, aSigned);
+            }
+
+            // Narrow unsigned lanes and immediates fit in S32, even opposite a full-width signed operand.
+            if (aSelect != VectorSelect.U32 && (!bRegister || bSelect != VectorSelect.U32))
+            {
+                return GetIntComparison(context, cmp, a, b, isSigned: true);
+            }
+
+            // A negative signed operand is strictly below any U32. Otherwise compare both as unsigned.
+            Operand negative = context.ICompareLess(aSigned ? a : b, Const(0));
+            Operand result = GetIntComparison(context, cmp, a, b, isSigned: false);
+            bool whenNegative = cmp switch
+            {
+                IComp.Lt or IComp.Le => aSigned,
+                IComp.Gt or IComp.Ge => bSigned,
+                IComp.Ne => true,
+                _ => false,
+            };
+
+            return whenNegative
+                ? context.BitwiseOr(negative, result)
+                : context.BitwiseAnd(context.BitwiseNot(negative), result);
+        }
+
+        public static void Vset(EmitterContext context)
+        {
+            InstVset op = context.GetOp<InstVset>();
+            if (op.WriteCC)
+            {
+                throw new System.NotSupportedException("Video condition codes are not supported.");
+            }
+            if (op.VComp is IComp.F or IComp.T)
+            {
+                throw new System.NotSupportedException("Video comparison is unsupported on VSET.");
+            }
+
+            int imm16 = (int)((context.CurrOp.RawOpCode >> 20) & 0xffff);
+            Operand test = VideoCompare(context, op.SrcA, op.BVideo ? op.SrcB : imm16,
+                op.ASelect, op.BSelect, op.BVideo, op.VComp);
+            Operand value = context.ConditionalSelect(test, Const(1), Const(0));
+            Operand c = GetSrcReg(context, op.SrcC);
+            Operand result = op.VideoOp switch
+            {
+                VideoOp.Min => context.IMinimumU32(value, c),
+                VideoOp.Max => context.IMaximumU32(value, c),
+                _ => MergeVideoResult(context, op.VideoOp, value, c),
+            };
+
+            context.Copy(GetDest(op.Dest), result);
+        }
+
         public static void Vsetp(EmitterContext context)
         {
             InstVsetp op = context.GetOp<InstVsetp>();
-
-            Operand srcA = InstEmitAluHelper.Extend(context, GetSrcReg(context, op.SrcA), op.ASelect);
-            Operand srcB;
-
-            if (op.BVideo)
+            if (op.BoolOp > BoolOp.Xor)
             {
-                srcB = InstEmitAluHelper.Extend(context, GetSrcReg(context, op.SrcB), op.BSelect);
-            }
-            else
-            {
-                int imm = op.Imm16;
-
-                if ((op.BSelect & VectorSelect.S8B0) != 0)
-                {
-                    imm = (imm << 16) >> 16;
-                }
-
-                srcB = Const(imm);
+                throw new System.NotSupportedException("Video predicate operator is reserved.");
             }
 
-            Operand p0Res;
-
-            bool signedA = (op.ASelect & VectorSelect.S8B0) != 0;
-            bool signedB = (op.BSelect & VectorSelect.S8B0) != 0;
-
-            if (signedA != signedB)
-            {
-                bool a32 = (op.ASelect & ~VectorSelect.S8B0) == VectorSelect.U32;
-                bool b32 = (op.BSelect & ~VectorSelect.S8B0) == VectorSelect.U32;
-
-                if (!a32 && !b32)
-                {
-                    // Both values are extended small integer and can always fit in a S32, just do a signed comparison.
-                    p0Res = GetIntComparison(context, op.VComp, srcA, srcB, isSigned: true, extended: false);
-                }
-                else
-                {
-                    // TODO: Mismatching sign case.
-                    p0Res = Const(0);
-                }
-            }
-            else
-            {
-                // Sign matches, just do a regular comparison.
-                p0Res = GetIntComparison(context, op.VComp, srcA, srcB, signedA, extended: false);
-            }
-
+            Operand p0Res = VideoCompare(context, op.SrcA, op.BVideo ? op.SrcB : op.Imm16,
+                op.ASelect, op.BSelect, op.BVideo, op.VComp);
             Operand p1Res = context.BitwiseNot(p0Res);
 
             Operand pred = GetPredicate(context, op.SrcPred, op.SrcPredInv);

@@ -378,7 +378,7 @@ static int cap_enc_obj(void *ctx, int kind, uint64_t *field, uint8_t *payload, u
             uint32_t idx = g_cap_nprog++; nvn_hm_put(&g_cap_prog, k, (void *)(uintptr_t)(idx + 1));
             cap_prog o = {idx, p->nstage, p->serial, {{0}}, 0, {0}, {0}};
             for (unsigned s = 0; s < p->nstage && s < 6; s++) {
-                if (!prog_key(p, s, o.key[s])) continue;
+                if (!vka_capture_shader_key(p, s, o.key[s])) continue;
                 o.ok |= (uint8_t)(1u << s);
                 uint32_t size;
                 const uint8_t *ctl = nvn_prog_ctl(p, s, &size);

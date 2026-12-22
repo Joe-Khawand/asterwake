@@ -165,13 +165,17 @@ static int init_once(void) {
            (unsigned long long)V.props.limits.bufferImageGranularity);
       // Sparse residency images (vka_sparse.c) need it all: binding on the replay's queue, 2D residency, the standard block shape (NVN's 64 KB tiles) and strict non-resident reads
       // (an unbound tile reads 0, as an unmapped NVN page). The features are enabled with every other supported one (vkGetPhysicalDeviceFeatures2 below)
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+      V.sparse_geom = pf.sparseBinding && pf.sparseResidencyBuffer && pf.sparseResidencyAliased &&
+                      sp->residencyNonResidentStrict && V.qf < nq && (qp[V.qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT);
+#endif
       V.sparse_res = pf.sparseBinding && pf.sparseResidencyImage2D && sp->residencyStandard2DBlockShape && sp->residencyNonResidentStrict && V.qf < nq && (qp[V.qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT); }
     free(qp);
     if (V.qf == UINT32_MAX) { VRED("no graphics + compute queue family"); return 0; }
 
     uint32_t nde = 0; vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, NULL);
     VkExtensionProperties *de = calloc(nde ? nde : 1, sizeof *de); vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de);
-    static const char *dext[32]; uint32_t ndext = 0;
+    static const char *dext[35]; uint32_t ndext = 0;
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
       if (qn) VLOGQ(dev, "device extensions of the vendor:%s", q); }
@@ -198,6 +202,16 @@ static int init_once(void) {
     if (x_push) dext[ndext++] = VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME;
     if (x_vin) dext[ndext++] = VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME;
     if (x_rob) dext[ndext++] = x_rob;
+    const int cs_guard = VKA_ENV("DM_VK_CS_STORAGE_ROBUST", 0) == 1;
+    const int x_pr = cs_guard && x_rob && has_ext(de, nde, VK_EXT_PIPELINE_ROBUSTNESS_EXTENSION_NAME);
+    if (x_pr) dext[ndext++] = VK_EXT_PIPELINE_ROBUSTNESS_EXTENSION_NAME;
+    int x_list_restart = 0, x_restart_index = 0;
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+    x_list_restart = has_ext(de, nde, VK_EXT_PRIMITIVE_TOPOLOGY_LIST_RESTART_EXTENSION_NAME);
+    x_restart_index = has_ext(de, nde, VK_EXT_PRIMITIVE_RESTART_INDEX_EXTENSION_NAME);
+    if (x_list_restart) dext[ndext++] = VK_EXT_PRIMITIVE_TOPOLOGY_LIST_RESTART_EXTENSION_NAME;
+    if (x_restart_index) dext[ndext++] = VK_EXT_PRIMITIVE_RESTART_INDEX_EXTENSION_NAME;
+#endif
     if (x_i8) dext[ndext++] = x_i8;
     if (x_div) dext[ndext++] = x_div;
     int x_gpl = has_ext(de, nde, VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME) && has_ext(de, nde, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
@@ -209,8 +223,10 @@ static int init_once(void) {
     // driver's fault). Keyed on the driver ID it reports. DM_VK_MESH=1 takes the extension there, =0 leaves it off on every driver
     VkPhysicalDeviceDriverProperties pdr0 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
     VkPhysicalDeviceProperties2 pp0 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pdr0};
-    int x_provoking = 0, x_discard = 0;
+    int x_provoking = 0, x_discard = 0, x_cons = 0, x_rep = 0;
 #ifdef __ANDROID__
+    x_rep = has_ext(de, nde, VK_NV_REPRESENTATIVE_FRAGMENT_TEST_EXTENSION_NAME);
+    x_cons = has_ext(de, nde, VK_EXT_CONSERVATIVE_RASTERIZATION_EXTENSION_NAME);
     x_discard = has_ext(de, nde, VK_EXT_DISCARD_RECTANGLES_EXTENSION_NAME);
     x_provoking = has_ext(de, nde, VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME);
 #endif
@@ -218,7 +234,17 @@ static int init_once(void) {
     if (x_provoking) pp0.pNext = &pprov;
     VkPhysicalDeviceDiscardRectanglePropertiesEXT pdiscard = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DISCARD_RECTANGLE_PROPERTIES_EXT, .pNext = pp0.pNext};
     if (x_discard) pp0.pNext = &pdiscard;
+    VkPhysicalDeviceConservativeRasterizationPropertiesEXT pc = {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CONSERVATIVE_RASTERIZATION_PROPERTIES_EXT, .pNext = pp0.pNext};
+    if (x_cons) pp0.pNext = &pc;
     vk.vkGetPhysicalDeviceProperties2(V.pd, &pp0);
+    if (x_cons) dext[ndext++] = VK_EXT_CONSERVATIVE_RASTERIZATION_EXTENSION_NAME;
+    V.conservative = x_cons;
+    V.cons_under = pc.primitiveUnderestimation;
+    V.cons_lines = pc.conservativePointAndLineRasterization;
+    V.cons_extra = pc.maxExtraPrimitiveOverestimationSize;
+    V.cons_step = pc.extraPrimitiveOverestimationSizeGranularity;
+    V.cons_size = pc.primitiveOverestimationSize;
     // A list may switch mode between draws in a single render pass.
     if (x_provoking && pprov.provokingVertexModePerPipeline) dext[ndext++] = VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME;
     else x_provoking = 0;
@@ -322,8 +348,15 @@ static int init_once(void) {
     void *chain = placed ? &fmp : NULL;
 #define LINK(on, st) if (on) { (st).pNext = chain; chain = &(st); }
     static struct { VkStructureType sType; void *pNext; VkBool32 queuePerfHint; } fph = {(VkStructureType)1000302001};   // VkPhysicalDeviceQueuePerfHintFeaturesQCOM (not in the NDK's headers yet)
+    static VkPhysicalDevicePipelineRobustnessFeaturesEXT fpr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_ROBUSTNESS_FEATURES_EXT};
+    static VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT flist = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_TOPOLOGY_LIST_RESTART_FEATURES_EXT};
+    static VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT fcut = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_RESTART_INDEX_FEATURES_EXT};
+    LINK(x_list_restart, flist) LINK(x_restart_index, fcut)
+    LINK(x_pr, fpr)
     LINK(x_provoking, fprov)
     LINK(x_image64, fimage64) LINK(merge, f8) LINK(x_vin, fvin) LINK(x_rob, frob) LINK(x_i8, fi8) LINK(x_div, fdiv) LINK(x_ph, fph) LINK(x_gpl, fgpl) LINK(x_mesh, fmesh) LINK(x_fault, ffault) LINK(x_cr, fcr) LINK(x_tba, ftba) LINK(x_cderiv, fcd)
+    static VkPhysicalDeviceRepresentativeFragmentTestFeaturesNV frep = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_REPRESENTATIVE_FRAGMENT_TEST_FEATURES_NV};
+    LINK(x_rep, frep)
     static VkPhysicalDeviceExtendedDynamicState3FeaturesEXT fmask = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
     LINK(x_mask, fmask)
 #undef LINK
@@ -341,6 +374,13 @@ static int init_once(void) {
                                                                        .pNext = fmask.pNext, .extendedDynamicState3SampleMask = VK_TRUE};
         } else f13.pNext = fmask.pNext;
     }
+    V.representative = x_rep && frep.representativeFragmentTest;
+    if (V.representative) dext[ndext++] = VK_NV_REPRESENTATIVE_FRAGMENT_TEST_EXTENSION_NAME;
+    else if (x_rep) {
+        // The optional sample mask is the only node that can precede frep here.
+        if (f13.pNext == &frep) f13.pNext = frep.pNext;
+        else fmask.pNext = frep.pNext;
+    }
     V.provoking_last = x_provoking && fprov.provokingVertexLast;
     fprov.transformFeedbackPreservesProvokingVertex = VK_FALSE;
     V.image_cube_array = f2.features.imageCubeArray;
@@ -352,6 +392,20 @@ static int init_once(void) {
         VkFormatProperties p;
         vk.vkGetPhysicalDeviceFormatProperties(V.pd, VK_FORMAT_R64_UINT, &p);
         V.image_atomic64 = !!(p.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT);
+    }
+    // Diagnostic. Address-only guest descriptors may end at a discontiguous run.
+    // Keep the normal device feature mask and opt in only on relevant pipelines.
+    V.cs_storage_robust = 0;
+    if (cs_guard) {
+        VkPhysicalDeviceDescriptorIndexingProperties ix = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES};
+        VkPhysicalDeviceProperties2 ip = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &ix};
+        vk.vkGetPhysicalDeviceProperties2(V.pd, &ip);
+        const int uab_ok = ix.robustBufferAccessUpdateAfterBind ||
+            !(f12.descriptorBindingStorageBufferUpdateAfterBind || f12.descriptorBindingStorageTexelBufferUpdateAfterBind);
+        V.cs_storage_robust = x_pr && fpr.pipelineRobustness && frob.robustBufferAccess2 && uab_ok;
+        VLOG("compute storage robustness2 %d (pipeline extension %d feature %d buffer2 %d uab compatible %d)",
+            V.cs_storage_robust, x_pr, x_pr && fpr.pipelineRobustness, x_rob && frob.robustBufferAccess2, uab_ok);
+        if (x_pr) fpr.pipelineRobustness = V.cs_storage_robust;
     }
     f2.features.robustBufferAccess = VK_FALSE; f13.robustImageAccess = VK_FALSE;
     f12.bufferDeviceAddressCaptureReplay = VK_FALSE; f12.bufferDeviceAddressMultiDevice = VK_FALSE;
@@ -382,6 +436,10 @@ static int init_once(void) {
     if ((r = vk.vkCreateDevice(V.pd, &g_dci, vka_hostmem_callbacks(), &V.dev))) { VRED("vkCreateDevice %d", r); return 0; }
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
+    V.list_restart = x_list_restart && flist.primitiveTopologyListRestart;
+    V.patch_restart = x_list_restart && flist.primitiveTopologyPatchListRestart;
+    V.set_restart_index = x_restart_index && fcut.primitiveRestartIndex ?
+        (PFN_vkCmdSetPrimitiveRestartIndexEXT)vk.vkGetDeviceProcAddr(V.dev, "vkCmdSetPrimitiveRestartIndexEXT") : NULL;
     V.sample_mask_dyn = x_mask && fmask.extendedDynamicState3SampleMask && vk.vkCmdSetSampleMaskEXT;
     V.discard_rect = x_discard && pdiscard.maxDiscardRectangles && vk.vkCmdSetDiscardRectangleEXT;
 #undef D
@@ -693,6 +751,40 @@ VkResult vka_submit_fence(VkCommandBuffer cb, uint64_t signal, VkFence fence, ui
     VkSemaphore gs = gate ? vka_gate_sem() : VK_NULL_HANDLE; VkPipelineStageFlags st = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     return submit_x(cb, signal, gs ? 1 : 0, &gs, &gate, &st, VK_NULL_HANDLE, fence);
 }
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+// Only fresh buffers are bound. Chain their timeline values so waiting for
+// the newest one covers all geometry views, even if sparse binds reorder.
+// The replay's queue submission waits before any command can read a view.
+static VkSemaphore geo_order;
+static uint64_t geo_value;
+int vka_geometry_capable(void) {
+    return V.sparse_geom && V.placed && !V.fd_alias && V.guest_type < 32 && vk.vkQueueBindSparse;
+}
+int vka_geometry_queue(VkBuffer buf, const VkSparseMemoryBind *binds, unsigned count) {
+    pthread_mutex_lock(&V.qmu);
+    int ok = 0;
+    if (!vka_hung() && !geo_order) {
+        VkSemaphoreTypeCreateInfo type = {VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE};
+        VkSemaphoreCreateInfo info = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type};
+        if (vk.vkCreateSemaphore(V.dev, &info, NULL, &geo_order)) geo_order = VK_NULL_HANDLE;
+    }
+    if (!vka_hung() && geo_order && count) {
+        uint64_t next = geo_value + 1;
+        VkSparseBufferMemoryBindInfo bind = {buf, count, binds};
+        VkTimelineSemaphoreSubmitInfo order = {VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
+            .waitSemaphoreValueCount = !!geo_value, .pWaitSemaphoreValues = &geo_value,
+            .signalSemaphoreValueCount = 1, .pSignalSemaphoreValues = &next};
+        VkBindSparseInfo info = {VK_STRUCTURE_TYPE_BIND_SPARSE_INFO, .pNext = &order,
+            .waitSemaphoreCount = !!geo_value, .pWaitSemaphores = &geo_order,
+            .bufferBindCount = 1, .pBufferBinds = &bind, .signalSemaphoreCount = 1, .pSignalSemaphores = &geo_order};
+        VkResult r = vk.vkQueueBindSparse(V.q, 1, &info, VK_NULL_HANDLE);
+        if (r == VK_SUCCESS) { geo_value = next; ok = 1; }
+        else VRED_ONCE("geometry sparse bind rejected %d", r);
+    }
+    pthread_mutex_unlock(&V.qmu);
+    return ok;
+}
+#endif
 static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore bin_signal, VkFence fence) {
     if (vka_hung()) return VK_ERROR_DEVICE_LOST;
     VkSemaphore sig[2]; uint64_t sv[2]; uint32_t ns = 0;
@@ -700,13 +792,22 @@ static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, co
     if (signal && !hf) { sig[ns] = V.tl; sv[ns++] = signal; }
     if (bin_signal) { sig[ns] = bin_signal; sv[ns++] = 0; }
     // The waits, and one more for the sparse binds queued before it (vks_queue_locked)
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    VkSemaphore ws[10]; uint64_t wv[10]; VkPipelineStageFlags wst[10];
+#else
     VkSemaphore ws[9]; uint64_t wv[9]; VkPipelineStageFlags wst[9];
+#endif
     if (nwait > 8) { VRED_ONCE("vka_submit: %u waits, at most 8 taken: the rest are dropped", nwait); nwait = 8; }
     for (uint32_t i = 0; i < nwait; i++) { ws[i] = wait[i]; wv[i] = wait_vals[i]; wst[i] = stages[i]; }
     uint64_t t0 = now_ns();
     pthread_mutex_lock(&V.qmu);
     uint64_t t1 = now_ns();
     if (!vka_hung()) vks_queue_locked(&nwait, ws, wv, wst);
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    if (geo_value) {
+        ws[nwait] = geo_order; wv[nwait] = geo_value; wst[nwait++] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    }
+#endif
     VkTimelineSemaphoreSubmitInfo ti = {VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, .waitSemaphoreValueCount = nwait, .pWaitSemaphoreValues = wv, .signalSemaphoreValueCount = ns, .pSignalSemaphoreValues = sv};
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &ti, .waitSemaphoreCount = nwait, .pWaitSemaphores = ws, .pWaitDstStageMask = wst,
                        .commandBufferCount = cb ? 1 : 0, .pCommandBuffers = &cb, .signalSemaphoreCount = ns, .pSignalSemaphores = sig};
@@ -1190,6 +1291,9 @@ static void *completion_main(void *arg) {
             else v = r ? done : want;
             uint64_t t = now_ns();
             if (r == VK_TIMEOUT && v <= done) {   // no progress in this wait
+#if defined(DM_VK_PREHANG) && DM_VK_PREHANG
+                if (!stall_t0 || stall_at != done) vka_stall_tail(want, done);
+#endif
                 if (!stall_t0 || stall_at != done) { stall_t0 = t - 500000000ull; stall_at = done; stall_logged = 0; }
                 double st = (t - stall_t0) / 1e9;
                 if (st >= 2 && !stall_logged) { stall_logged = 1; VRED("GPU: fence %llu not reached after %.1f s (at %llu, %llu handed to the queue)", (unsigned long long)want, st, (unsigned long long)v, (unsigned long long)vka_fence_queued()); }
@@ -1244,6 +1348,10 @@ static sblk *sblk_new(VkDeviceSize n, int indices) {
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                                                          VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT};   // indirect: the {count, 1, 1} copies of indirect mesh draws (vka_exec.c mdx_copy)
     if (indices) bi.usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+    // Split vertex streams share the transfer-capable index scratch class.
+    if (indices) bi.usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+#endif
     if (vk.vkCreateBuffer(V.dev, &bi, NULL, &b->buf)) { free(b); return NULL; }
     VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, b->buf, &mr);
     uint32_t t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);

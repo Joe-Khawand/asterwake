@@ -17,7 +17,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcReg(context, op.SrcB);
 
-            EmitIadd(context, srcA, srcB, op.Dest, op.AvgMode, op.X, op.WriteCC);
+            EmitIadd(context, srcA, srcB, op.Dest, op.AvgMode, op.X, op.WriteCC, op.Sat);
         }
 
         public static void IaddI(EmitterContext context)
@@ -27,7 +27,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
 
-            EmitIadd(context, srcA, srcB, op.Dest, op.AvgMode, op.X, op.WriteCC);
+            EmitIadd(context, srcA, srcB, op.Dest, op.AvgMode, op.X, op.WriteCC, op.Sat && op.AvgMode != AvgMode.NegB);
         }
 
         public static void IaddC(EmitterContext context)
@@ -37,7 +37,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
 
-            EmitIadd(context, srcA, srcB, op.Dest, op.AvgMode, op.X, op.WriteCC);
+            EmitIadd(context, srcA, srcB, op.Dest, op.AvgMode, op.X, op.WriteCC, op.Sat);
         }
 
         public static void Iadd32i(EmitterContext context)
@@ -47,7 +47,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcImm(context, op.Imm32);
 
-            EmitIadd(context, srcA, srcB, op.Dest, op.AvgMode, op.X, op.WriteCC);
+            EmitIadd(context, srcA, srcB, op.Dest, op.AvgMode, op.X, op.WriteCC, op.Sat && op.AvgMode != AvgMode.NegB);
         }
 
         public static void Iadd3R(EmitterContext context)
@@ -91,7 +91,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcReg(context, op.SrcB);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.Sat && !op.X && !op.WriteCC);
         }
 
         public static void ImadI(EmitterContext context)
@@ -102,7 +102,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.Sat && !op.X && !op.WriteCC);
         }
 
         public static void ImadC(EmitterContext context)
@@ -113,7 +113,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.Sat && !op.X && !op.WriteCC);
         }
 
         public static void ImadRc(EmitterContext context)
@@ -124,7 +124,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcReg(context, op.SrcC);
             Operand srcC = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.Sat && !op.X && !op.WriteCC);
         }
 
         public static void Imad32i(EmitterContext context)
@@ -136,6 +136,50 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcC = GetSrcReg(context, op.Dest);
 
             EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo);
+        }
+
+        public static void ImadspR(EmitterContext context)
+        {
+            InstImadspR op = context.GetOp<InstImadspR>();
+
+            Operand srcA = GetSrcReg(context, op.SrcA);
+            Operand srcB = GetSrcReg(context, op.SrcB);
+            Operand srcC = GetSrcReg(context, op.SrcC);
+
+            EmitImadsp(context, srcA, srcB, srcC, op.Dest, op.ASelect, op.BSelect, op.CSelect);
+        }
+
+        public static void ImadspI(EmitterContext context)
+        {
+            InstImadspI op = context.GetOp<InstImadspI>();
+
+            Operand srcA = GetSrcReg(context, op.SrcA);
+            Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
+            Operand srcC = GetSrcReg(context, op.SrcC);
+
+            EmitImadsp(context, srcA, srcB, srcC, op.Dest, op.ASelect, op.BSelect, op.CSelect);
+        }
+
+        public static void ImadspC(EmitterContext context)
+        {
+            InstImadspC op = context.GetOp<InstImadspC>();
+
+            Operand srcA = GetSrcReg(context, op.SrcA);
+            Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
+            Operand srcC = GetSrcReg(context, op.SrcC);
+
+            EmitImadsp(context, srcA, srcB, srcC, op.Dest, op.ASelect, op.BSelect, op.CSelect);
+        }
+
+        public static void ImadspRc(EmitterContext context)
+        {
+            InstImadspRc op = context.GetOp<InstImadspRc>();
+
+            Operand srcA = GetSrcReg(context, op.SrcA);
+            Operand srcB = GetSrcReg(context, op.SrcC);
+            Operand srcC = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
+
+            EmitImadsp(context, srcA, srcB, srcC, op.Dest, op.ASelect, op.BSelect, op.CSelect);
         }
 
         public static void ImulR(EmitterContext context)
@@ -321,23 +365,87 @@ namespace Ryujinx.Graphics.Shader.Instructions
             int rd,
             AvgMode avgMode,
             bool extended,
-            bool writeCC)
+            bool writeCC,
+            bool saturate = false)
         {
-            srcA = context.INegate(srcA, avgMode == AvgMode.NegA);
-            srcB = context.INegate(srcB, avgMode == AvgMode.NegB);
-
-            Operand res = context.IAdd(srcA, srcB);
+            bool subtract = !extended && (avgMode == AvgMode.NegA || avgMode == AvgMode.NegB);
+            Operand res;
 
             if (extended)
             {
-                res = context.IAdd(res, context.BitwiseAnd(GetCF(), Const(1)));
+                // High words subtract with A + ~B + C, where C means no borrow.
+                srcA = context.BitwiseNot(srcA, avgMode == AvgMode.NegA);
+                srcB = context.BitwiseNot(srcB, avgMode == AvgMode.NegB);
+                res = context.IAdd(context.IAdd(srcA, srcB), context.BitwiseAnd(GetCF(), Const(1)));
+            }
+            else
+            {
+                if (avgMode == AvgMode.NegA)
+                {
+                    (srcA, srcB) = (srcB, srcA);
+                }
+
+                // Leave SAT combined with CC, X or PO on the original path.
+                if (saturate && !writeCC && avgMode != AvgMode.PlusOne)
+                {
+                    res = SaturatingIadd(context, srcA, srcB, subtract);
+                }
+                else
+                {
+                    res = subtract ? context.ISubtract(srcA, srcB) : context.IAdd(srcA, srcB);
+                }
             }
 
-            SetIaddFlags(context, res, srcA, srcB, writeCC, extended);
-
-            // TODO: SAT.
-
+            SetIaddFlags(context, res, srcA, srcB, writeCC, extended, subtract);
             context.Copy(GetDest(rd), res);
+        }
+
+        private static Operand SaturatingIadd(EmitterContext context, Operand a, Operand b, bool subtract)
+        {
+            // For x + k or k - x, only one bound can overflow. Clamp x before the operation.
+            // k - x = ~(x + ~k), so the same bounds work even for k = int.MinValue.
+            Operand literal = subtract ? a : b;
+
+            if (literal.Type == OperandType.Constant)
+            {
+                Operand x = subtract ? b : a;
+                int offset = subtract ? ~literal.Value : literal.Value;
+
+                if (offset > 0)
+                {
+                    x = context.IMinimumS32(x, Const(int.MaxValue - offset));
+                }
+                else if (offset < 0)
+                {
+                    x = context.IMaximumS32(x, Const(int.MinValue - offset));
+                }
+
+                return subtract ? context.ISubtract(a, x) : context.IAdd(x, b);
+            }
+
+            // RZ + x and x - RZ cannot overflow.
+            Operand other = subtract ? b : a;
+
+            if (other.Type == OperandType.Constant && other.Value == 0)
+            {
+                return subtract ? a : b;
+            }
+
+            if (subtract && a.Type == OperandType.Register && b.Type == OperandType.Register && a.Value == b.Value)
+            {
+                return Const(0);
+            }
+
+            // Without overflow, a negative b moves the result down for add and up for subtract.
+            Operand result = subtract ? context.ISubtract(a, b) : context.IAdd(a, b);
+            Operand negative = context.ICompareLess(b, Const(0));
+            Operand moved = subtract ? context.ICompareGreater(result, a) : context.ICompareLess(result, a);
+            Operand overflow = context.BitwiseExclusiveOr(negative, moved);
+            Operand limit = context.ConditionalSelect(negative,
+                Const(subtract ? int.MaxValue : int.MinValue),
+                Const(subtract ? int.MinValue : int.MaxValue));
+
+            return context.ConditionalSelect(overflow, limit, result);
         }
 
         private static void EmitIadd3(
@@ -381,10 +489,20 @@ namespace Ryujinx.Graphics.Shader.Instructions
             srcB = context.INegate(Extend(srcB, partB), negateB);
             srcC = context.INegate(Extend(srcC, partC), negateC);
 
-            Operand res = context.IAdd(srcA, srcB);
+            Operand res;
 
-            if (mode != Lrs.None)
+            if (mode == Lrs.RightShift && (partA == HalfSelect.B32 || partB == HalfSelect.B32 || negateA || negateB))
             {
+                // The sum before shifting is 33 bits. Halve it first without losing carry or requiring Int64.
+                Operand common = context.BitwiseAnd(srcA, srcB);
+                Operand different = context.BitwiseExclusiveOr(srcA, srcB);
+                Operand half = context.IAdd(common, context.ShiftRightU32(different, Const(1)));
+                res = context.ShiftRightU32(half, Const(15));
+            }
+            else
+            {
+                res = context.IAdd(srcA, srcB);
+
                 if (mode == Lrs.LeftShift)
                 {
                     res = context.ShiftLeft(res, Const(16));
@@ -392,10 +510,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 else if (mode == Lrs.RightShift)
                 {
                     res = context.ShiftRightU32(res, Const(16));
-                }
-                else
-                {
-                    // TODO: Warning.
                 }
             }
 
@@ -415,7 +529,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
             AvgMode avgMode,
             bool signedA,
             bool signedB,
-            bool high)
+            bool high,
+            bool saturate = false)
         {
             srcB = context.INegate(srcB, avgMode == AvgMode.NegA);
             srcC = context.INegate(srcC, avgMode == AvgMode.NegB);
@@ -449,12 +564,69 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             if (srcC.Type != OperandType.Constant || srcC.Value != 0)
             {
-                res = context.IAdd(res, srcC);
+                Operand product = res;
+                res = context.IAdd(product, srcC);
+
+                if (saturate && high && signedA && signedB && avgMode == AvgMode.NoNeg)
+                {
+                    // IMAD.HI.SAT clamps the signed sum when its sign differs from both inputs.
+                    Operand changed = context.BitwiseAnd(
+                        context.BitwiseExclusiveOr(res, product),
+                        context.BitwiseExclusiveOr(res, srcC));
+                    Operand limit = context.ConditionalSelect(context.ICompareLess(srcC, Const(0)), Const(int.MinValue), Const(int.MaxValue));
+                    res = context.ConditionalSelect(context.ICompareLess(changed, Const(0)), limit, res);
+                }
             }
 
-            // TODO: CC, X, SAT, and more?
+            // TODO: CC, X and other SAT combinations.
 
             context.Copy(GetDest(rd), res);
+        }
+
+        private static void EmitImadsp(
+            EmitterContext context,
+            Operand srcA,
+            Operand srcB,
+            Operand srcC,
+            int rd,
+            ImadspASelect aSelect,
+            ImadspBSelect bSelect,
+            ImadspASelect cSelect)
+        {
+            if ((context.CurrOp.RawOpCode & (1UL << 47)) != 0)
+            {
+                throw new System.NotSupportedException("IMADSP condition codes are not supported.");
+            }
+
+            // A and C share the sign bit. The upper half is only selectable on A.
+            if (cSelect is ImadspASelect.U16h1 or ImadspASelect.S16h1)
+            {
+                throw new System.NotSupportedException("IMADSP reserved addend selector.");
+            }
+
+            Operand Extract(Operand value, ImadspASelect select) => select switch
+            {
+                ImadspASelect.U32 or ImadspASelect.S32 => value,
+                ImadspASelect.U24 => context.BitfieldExtractU32(value, Const(0), Const(24)),
+                ImadspASelect.S24 => context.BitfieldExtractS32(value, Const(0), Const(24)),
+                ImadspASelect.U16h0 => context.BitfieldExtractU32(value, Const(0), Const(16)),
+                ImadspASelect.S16h0 => context.BitfieldExtractS32(value, Const(0), Const(16)),
+                ImadspASelect.U16h1 => context.BitfieldExtractU32(value, Const(16), Const(16)),
+                ImadspASelect.S16h1 => context.BitfieldExtractS32(value, Const(16), Const(16)),
+                _ => throw new System.NotSupportedException("IMADSP invalid selector."),
+            };
+
+            ImadspASelect bMode = bSelect switch
+            {
+                ImadspBSelect.U24 => ImadspASelect.U24,
+                ImadspBSelect.S24 => ImadspASelect.S24,
+                ImadspBSelect.U16h0 => ImadspASelect.U16h0,
+                ImadspBSelect.S16h0 => ImadspASelect.S16h0,
+                _ => throw new System.NotSupportedException("IMADSP invalid multiplier selector."),
+            };
+
+            Operand product = context.IMultiply(Extract(srcA, aSelect), Extract(srcB, bMode));
+            context.Copy(GetDest(rd), context.IAdd(product, Extract(srcC, cSelect)));
         }
 
         private static void EmitIscadd(
@@ -466,16 +638,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
             AvgMode avgMode,
             bool writeCC)
         {
-            srcA = context.ShiftLeft(srcA, Const(shift));
-
-            srcA = context.INegate(srcA, avgMode == AvgMode.NegA);
-            srcB = context.INegate(srcB, avgMode == AvgMode.NegB);
-
-            Operand res = context.IAdd(srcA, srcB);
-
-            SetIaddFlags(context, res, srcA, srcB, writeCC, false);
-
-            context.Copy(GetDest(rd), res);
+            Operand scaled = context.ShiftLeft(srcA, Const(shift));
+            EmitIadd(context, scaled, srcB, rd, avgMode, extended: false, writeCC);
         }
 
         public static void EmitLea(EmitterContext context, Operand srcA, Operand srcB, int rd, bool negateA, int shift)
@@ -603,12 +767,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             srcA = Extend16To32(srcA, highA, signedA);
             srcB = Extend16To32(srcB, highB, signedB);
 
-            Operand res = context.IMultiply(srcA, srcB);
-
-            if (productShiftLeft)
-            {
-                res = context.ShiftLeft(res, Const(16));
-            }
+            Operand product = context.IMultiply(srcA, srcB);
 
             switch (mode)
             {
@@ -627,10 +786,22 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     break;
 
                 case XmadCop.Csfu:
-                    Operand signAdjustA = context.ShiftLeft(context.ShiftRightU32(srcA, Const(31)), Const(16));
-                    Operand signAdjustB = context.ShiftLeft(context.ShiftRightU32(srcB, Const(31)), Const(16));
+                    // One negative factor requires a correction only if the other is nonzero.
+                    // A signed 16-bit factor keeps the unshifted product in signed 32-bit range.
+                    // Merge discards the corrected bits unless a condition code also observes them.
+                    if ((signedA || signedB) && (!merge || writeCC))
+                    {
+                        Operand adjust = context.ShiftLeft(context.ShiftRightU32(product, Const(31)), Const(16));
 
-                    srcC = context.ISubtract(srcC, context.IAdd(signAdjustA, signAdjustB));
+                        if (signedA && signedB)
+                        {
+                            Operand both = context.BitwiseAnd(srcA, srcB);
+                            Operand twice = context.ShiftLeft(context.ShiftRightU32(both, Const(31)), Const(17));
+                            adjust = context.BitwiseOr(adjust, twice);
+                        }
+
+                        srcC = context.ISubtract(srcC, adjust);
+                    }
                     break;
 
                 default:
@@ -638,17 +809,16 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     return;
             }
 
-            Operand product = res;
+            if (productShiftLeft)
+            {
+                product = context.ShiftLeft(product, Const(16));
+            }
+
+            Operand res = context.IAdd(product, srcC);
 
             if (extended)
             {
-                // Add with carry.
                 res = context.IAdd(res, context.BitwiseAnd(GetCF(), Const(1)));
-            }
-            else
-            {
-                // Add (no carry in).
-                res = context.IAdd(res, srcC);
             }
 
             SetIaddFlags(context, res, product, srcC, writeCC, extended);
@@ -662,7 +832,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.Copy(GetDest(rd), res);
         }
 
-        private static void SetIaddFlags(EmitterContext context, Operand res, Operand srcA, Operand srcB, bool setCC, bool extended)
+        private static void SetIaddFlags(EmitterContext context, Operand res, Operand srcA, Operand srcB, bool setCC, bool extended, bool subtract = false)
         {
             if (!setCC)
             {
@@ -679,17 +849,22 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
                 context.Copy(GetCF(), context.BitwiseOr(tempC0, tempC1));
             }
+            else if (subtract)
+            {
+                // Negating B first would discard the carry when B is zero.
+                context.Copy(GetCF(), context.ICompareGreaterOrEqualUnsigned(srcA, srcB));
+            }
             else
             {
                 // C = d < a
                 context.Copy(GetCF(), context.ICompareLessUnsigned(res, srcA));
             }
 
-            // V = (d ^ a) & ~(a ^ b) < 0
+            // Overflow needs opposite source signs for subtraction and equal signs for addition.
             Operand tempV0 = context.BitwiseExclusiveOr(res, srcA);
             Operand tempV1 = context.BitwiseExclusiveOr(srcA, srcB);
 
-            tempV1 = context.BitwiseNot(tempV1);
+            tempV1 = context.BitwiseNot(tempV1, !subtract);
 
             Operand tempV = context.BitwiseAnd(tempV0, tempV1);
 

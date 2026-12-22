@@ -13,7 +13,16 @@
 #define FITS(T, H) _Static_assert(sizeof(T) <= sizeof(H), #T " exceeds the reserved size of " #H)
 
 typedef struct { uint32_t flags; } dev_builder_t;                       FITS(dev_builder_t, NVNdeviceBuilder);
-typedef struct { uint32_t magic, flags, origin, depth_mode; void *dbg_cb, *dbg_data; } dev_t_;  FITS(dev_t_, NVNdevice);
+typedef struct {
+    uint32_t magic, flags, origin, depth_mode;
+    void *dbg_cb, *dbg_data;
+#ifdef __ANDROID__
+    uint32_t clear_colors[30][4];
+    uint8_t clear_depths[2];
+    uint8_t clear_stencils[6], ncolors, ndepths, nstencils;
+#endif
+} dev_t_;
+FITS(dev_t_, NVNdevice);
 
 typedef struct {
     NVNdevice *dev;
@@ -96,11 +105,42 @@ typedef struct { uint32_t magic, fenced; uint64_t fence; } sync_t;   /* fenced 2
 typedef struct { const pool_t *pool; int64_t off; } ev_builder_t;                             FITS(ev_builder_t, NVNeventBuilder);
 typedef struct { uint32_t magic; volatile uint32_t *val; const pool_t *pool; int64_t off; } ev_t; FITS(ev_t, NVNevent);   // pool / off: EventGetMemoryPool / Offset
 
+#ifdef __ANDROID__
+typedef struct { uint32_t color_space; float light, average; } win_metadata_t;
+typedef struct {
+    NVNdevice *dev;
+    void *native;
+    int32_t ntex, interval;
+    NVNtexture *const *tex;
+    int32_t active;
+    uint32_t has_metadata;
+    win_metadata_t metadata;
+    uint8_t reserved[4];
+} win_builder_t;
+_Static_assert(sizeof(win_builder_t) == 56, "legacy window builder footprint");
+#else
 typedef struct { NVNdevice *dev; void *native; int32_t ntex, interval; NVNtexture *tex[4]; } win_builder_t;
+#endif
 FITS(win_builder_t, NVNwindowBuilder);
 // avail[i]: time at which swapchain image i can be acquired again (ns, monotonic clock) = its display time + one present period; pace: target time of this window's present pacer
-typedef struct { uint32_t magic; void *native; int32_t ntex, interval, next, crop[4]; NVNtexture *tex[4]; uint64_t presents, avail[4], pace, ticket[4], pfence[4]; } win_t;   // ticket[i]: ticket of the most recent present of image i; pfence[i]: the last fence reserved when it was presented
+typedef struct { uint32_t magic;
+#ifdef __ANDROID__
+    uint8_t has_metadata, has_display, reserved[2];
+#endif
+    void *native; int32_t ntex, interval, next, crop[4];
+#ifdef __ANDROID__
+    int32_t active;
+#endif
+    NVNtexture *tex[4]; uint64_t presents, avail[4], pace, ticket[4], pfence[4]; } win_t;   // ticket[i]: ticket of the most recent present of image i; pfence[i]: the last fence reserved when it was presented
 FITS(win_t, NVNwindow);
+#ifdef __ANDROID__
+_Static_assert(__builtin_offsetof(win_t, tex) == 48 && sizeof(win_t) == 192, "legacy window footprint");
+// Only an explicit metadata setter uses storage beyond the legacy footprint.
+typedef struct { win_t base; win_metadata_t metadata; float display[10]; } win_ext_t;
+_Static_assert(__builtin_offsetof(win_ext_t, display) == 204, "window display metadata");
+FITS(win_ext_t, NVNwindow);
+_Static_assert(__builtin_offsetof(win_ext_t, metadata) == 192 && sizeof(win_metadata_t) == 12, "window metadata");
+#endif
 
 // Command buffer: commands are written into the command memory given by the game (AddCommandMemory), handle = segment start address; when it runs out, the game is called back for more memory
 typedef struct {
@@ -122,8 +162,12 @@ typedef struct {
     uint8_t *ctl_base;
     size_t ctl_used;                     // Retained across recordings until AddControlMemory
     uint8_t cmd_disabled, ctl_disabled, ctl_link;
+    uint32_t recording_mode;
 #endif
 } cmd_t;                                                                                   FITS(cmd_t, NVNcommandBuffer);
+#ifdef __ANDROID__
+_Static_assert(sizeof(cmd_t) == 136 && offsetof(cmd_t, recording_mode) == 132, "command buffer footprint");
+#endif
 
 // ---------- State objects (defaults follow the NVN / GL defaults) ----------
 typedef struct { uint32_t blend_en : 8, logic_op : 4, alpha_func : 4; } color_st;            FITS(color_st, NVNcolorState);
@@ -161,9 +205,38 @@ enum {
     OP_BIND_ACCEL,  // acceleration structure addresses, by stage
     OP_CLEAR_COLOR_I, OP_CLEAR_COLOR_UI,  // Android integer words, same size as a float clear
     OP_RESOLVE_DEPTH, // make the bound depth surface readable
+    OP_GRAPHICS_PRIORITY, // graphics hint and engine report
+    OP_ENGINE_MARKER, // engine, event, domain and copied label
+    OP_TESS_INNER, OP_TESS_OUTER,
     OP_COUNT_
 };
 // Payload (immediately follows op_hdr)
+// The 13-bit method count includes three prefix words.
+enum {
+    NVN_MARK_POP = 1u << 24, NVN_MARK_PUSH = 3u << 24, NVN_MARK_INSERT = 5u << 24,
+    NVN_MARK_COMPUTE = 1u << 23, NVN_MARK_BYTES = (0x1fff - 3) * 4
+};
+typedef struct { uint32_t event, domain; } nvn_marker_id;
+typedef struct { nvn_marker_id id; char label[]; } p_engine_marker;
+static inline int nvn_marker_read(const void *payload, uint32_t size, nvn_marker_id *id) {
+    if (size < 16 || (size & 7) || size > 16 + NVN_MARK_BYTES) return 0;
+    memcpy(id, payload, sizeof *id);
+    uint32_t event = id->event & ~NVN_MARK_COMPUTE;
+    if (event == NVN_MARK_POP) return size == 16;
+    if ((event != NVN_MARK_PUSH && event != NVN_MARK_INSERT) || size == 16) return 0;
+    const uint8_t *s = (const uint8_t *)payload + sizeof *id;
+    size_t n = size - 16;
+    const uint8_t *end = memchr(s, 0, n);
+    if (!end || end < s + n - 8) return 0;
+    for (; end < s + n; end++) if (*end) return 0;
+    return 1;
+}
+typedef struct { uint32_t immediate, index, mask, value, compute, report; } p_graphics_priority;
+static inline int nvn_graphics_priority_valid(const p_graphics_priority *p) {
+    return p->immediate <= 0xffff && p->index == 0x47f && p->mask == 0x3f0000 &&
+           p->value == ((p->immediate & 63) << 16) && p->compute <= 1 &&
+           p->report == (0x801a | ((p->immediate & 255) << 16));
+}
 typedef struct { uint64_t target; uint32_t bytes, deferred; } p_msg_reset;
 int nvn_resolve_message_reset(p_msg_reset *p);
 typedef struct { p_msg_reset dst; uint32_t stage, value; } p_msg_bind;
@@ -193,10 +266,19 @@ typedef struct { int32_t x, y, w, h; } p_scissor;
 typedef struct { float n, f; } p_depth_range;
 typedef struct { uint32_t on, index; } p_prim_restart;
 typedef struct { int32_t size; } p_patch_size;
+typedef struct { uint32_t value[2]; } p_tess_inner;
+typedef struct { uint32_t value[4]; } p_tess_outer;
 typedef struct { int32_t on; float lo, hi; } p_depth_bounds;   // SetDepthBounds: the enable and the bounds as the game passed them (clamped and checked at replay, nvn_dbnd.h)
 typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
 typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;
+// Independent raster setters, each with one 32-bit word.
+enum { BIND_CONS_ENABLE = 10, BIND_CONS_DILATE = 11, BIND_CONS_MODE = 12, BIND_REPRESENTATIVE = 13 };
+static inline int nvn_cons_word_ok(int kind, uint32_t word) {
+    if (kind == BIND_CONS_ENABLE) return word <= 1;
+    if (kind == BIND_CONS_DILATE) return word <= 3;
+    return kind == BIND_CONS_MODE && word < 64 && (word & 3) != 3;
+}
 // kind: 0 blend 1 color 2 chmask 3 ms 4 poly 5 ds 6 line width 7 provoking vertex 8 exclusive scissor 9 sample mask (Android). Recorded with the state object's own bytes only (hle_nvn.c bind_state): 16 bytes with the header for color, channel mask and polygon state,
 // 24 for blend, multisample and depth-stencil, instead of 40 for all. Readers take that kind's size from bytes. Games size display-list heaps by GetCommandMemoryUsed: Super Mario Odyssey's
 // "DisplayList" GPU heap (62 MB, a bump allocator, main+0x5e8280) filled while a kingdom loaded with 40-byte state binds (39% of its bytes), and every display list after that got no memory
@@ -263,6 +345,10 @@ typedef struct { float factor, units, clamp; } p_poly_offset;
 // Recorded on Android only, where the Vulkan replay draws it through a mesh pipeline (vka_draw.c); the Mac host keeps the unimplemented stub (after switch2mac, MIT)
 #define NVN_PRIM_MESH 0x100
 typedef struct { int32_t prim, first, count, instances, base_instance; uint64_t ind; uint64_t mdi_cnt; int32_t mdi_i; uint16_t mdi_n, mdi_stride; } p_draw;   // instances 0 counts as 1; ind != 0: DrawArraysIndirect, the arguments are read by the GPU from that address; mdi_cnt != 0: draw mdi_i of an indirect-count multi-draw of mdi_n draws mdi_stride bytes apart (drawn only while mdi_i < the u32 at mdi_cnt; mdi_stride 0: not representable)
+#if defined(__ANDROID__) && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+// Cold-path limits for one complete split index binding. Never trim a draw.
+enum { NVN_INDEX_GATHER_BYTES = 256 * 1024, NVN_INDEX_GATHER_RUNS = 8 };
+#endif
 typedef struct { int32_t prim, itype, count, base_vertex, base_instance, instances; uint64_t ibuf, ind; uint64_t mdi_cnt; int32_t mdi_i; uint16_t mdi_n, mdi_stride; } p_draw_idx;   // ind != 0: DrawElementsIndirect, {count, instances, first index, base vertex, base instance} read by the GPU from that address; mdi_cnt: as in p_draw
 // A draw record stops before ind unless it is an indirect draw or a multi-draw (hle_nvn.c rec_draw); read it with draw_rec / draw_idx_rec, which give the missing fields as 0.
 // Games size command memory by what nvnCommandBufferGetCommandMemoryUsed reports, so a plain draw must not take more of it than the real driver's commands do. Breath of the Wild
@@ -390,6 +476,9 @@ enum { NVN2_CAPTURE_SIZE = 0xd8 };  // includes the stage and compute layout, pa
 const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned stage, uint32_t *size);   // owned until the next SetShaders or Finalize. NULL and size 0 for an uncaptured stage
 void nvn_ctl_lens(const void *control, uint32_t *nctl, uint32_t *ncode);   // a control section's bytes in the shader key and its code area's length (NVN or NVN2), hle_nvn.c
 void mtl_reg_samp(int id, const samp_par *p);
+#ifdef __ANDROID__
+int mtl_registered_samp(int id, samp_par *out);
+#endif
 void mtl_prog_release(prog_t *p);
 void mtl_prog_forget(const prog_t *p);   // program finalize, submit lock held: drop it from every queue's bindings
 void mtl_prog_retire(void *keys);   // a program's replaced or finalized key table (hle_nvn.c pk_publish): freed once no replay work queued before can read it

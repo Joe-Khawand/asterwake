@@ -15,7 +15,7 @@ class LayerRefresh(unittest.TestCase):
     def test_replace_and_retry(self):
         code = (VK / "vka_shader.c").read_text()
         state = code[code.index("static void layer_drop("):code.index("static char g_lib_path")]
-        loader = code[code.index("static void missing_stale("):code.index("// Requests the queue refused")]
+        loader = code[code.index("static unsigned g_layer_retry;"):code.index("// Requests the queue refused")]
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "refresh.c"
             src.write_text(PRE + state + loader + RUN)
@@ -44,8 +44,6 @@ static struct { unsigned sb_align; } V = {16};
 static dmsh_vk_header main_header;
 static vka_shlib g_lib = {.h=&main_header};
 static int g_lib_state = 1;
-static struct { uint64_t serial; struct { unsigned bad; } ps; } g_pr[2];
-static size_t g_prcap = 2;
 static void publish(unsigned key, unsigned sg);
 static void *try_alloc(size_t n, size_t b) {
     attempts++;
@@ -77,8 +75,7 @@ int main(int argc, char **argv) {
     publish(1, 32);
     layer_map(".");
     vka_lyh *old = vka_ly_get(&g_ly);
-    assert(old && vka_shlib_find(old->obj, 1) && g_layer_gen == 1);
-    g_pr[0].serial = 7; g_pr[0].ps.bad = VKA_BAD_MISSING; g_pr[1].serial = 8;
+    assert(old && vka_shlib_find(old->obj, 1) && g_layer_gen == 2);
     int backoff = !strcmp(argv[1], "backoff"), invalid = !strcmp(argv[1], "invalid");
     fail_alloc = backoff || !strcmp(argv[1], "allocation");
     fail_set = !strcmp(argv[1], "publish");
@@ -97,11 +94,11 @@ int main(int argc, char **argv) {
     }
     layer_map(".");
     if (fail_alloc || fail_set || reject || invalid) {
-        assert(g_ly.cur == old && g_layer_gen == 1 && g_pr[0].serial == 7 && errors == 1);
+        assert(g_ly.cur == old && g_layer_gen == 2 && !g_layer_retry && errors == 1);
         if (backoff) {
             for (int i=1; i<=128; i++) layer_map(".");
             // Retries at polls 1, 3, 7, 15, 31, 63 and 127. A newer file bypasses the delay.
-            assert(attempts == 9 && errors == 1 && g_ly.cur == old && g_layer_gen == 1);
+            assert(attempts == 9 && errors == 1 && g_ly.cur == old && g_layer_gen == 2);
             publish(2, 32);
         }
         if (reject || invalid) {
@@ -112,14 +109,16 @@ int main(int argc, char **argv) {
         fail_alloc = fail_set = 0;
     }
     layer_map(".");
-    assert(g_layer_gen == 2 && vka_shlib_find(g_ly.cur->obj, key));
-    assert(g_pr[0].serial == ~0ull && !g_pr[0].ps.bad && g_pr[1].serial == 8);
+    assert(g_layer_gen == 3 && vka_shlib_find(g_ly.cur->obj, key));
     assert(g_ly.live == 2 && vka_shlib_find(old->obj, 1));
     vka_ly_put(&g_ly, old);
     assert(g_ly.live == 1 && g_ly.dropped == 1);
     unsigned done = attempts;
     for (int i=0; i<100; i++) layer_map(".");
-    assert(g_layer_gen == 2 && attempts == done);
+    assert(g_layer_gen == 3 && attempts == done);
+    assert(!g_layer_retry);
+    layer_stale(1);
+    assert(g_layer_gen == 4 && g_layer_retry == 4);
     vka_ly_put(&g_ly, g_ly.cur);
     return 0;
 }

@@ -3,7 +3,9 @@ on storage that lost the end of a renamed file (#82), is not a result: the start
 cut later, which the build translates again instead of stopping. The functions are taken from the script (it cannot be imported) with stand-in globals."""
 import ast
 import collections
+import hashlib
 import json
+import stat
 import os
 import re
 import shutil
@@ -17,14 +19,14 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/gfx/tools'
-NAMES = ('report_failures', 'load_mismatch', 'ResultCut', 'Stored', 'stored_bytes', 'StoredRefl', 'refl_of', 'result_path', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
+NAMES = ('split_files', 'report_failures', 'load_mismatch', 'ResultCut', 'Stored', 'stored_bytes', 'StoredRefl', 'refl_of', 'result_path', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
 
 
 def vk_functions(res):
     src = (TOOLS / 'vk_android_build.py').read_text()
     keep = [n for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in NAMES
             or isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'RESULT_MAGIC' for t in n.targets)]
-    ns = {'os': os, 'sys': sys, 'json': json, 'struct': struct, 'RES': str(res), 'TOOLS': 'tools0', 'VKV': 'vk0', 'INPUTS': 'in0', 'RAW': False, 'VAL_ID': 'val0',
+    ns = {'stat': stat, 're': re, 'hashlib': hashlib, 'os': os, 'sys': sys, 'json': json, 'struct': struct, 'RES': str(res), 'TOOLS': 'tools0', 'VKV': 'vk0', 'INPUTS': 'in0', 'RAW': False, 'VAL_ID': 'val0',
           'STAGE_OF': {}, 'VK': {'CODEC_ZSTD': 1}, 'zstd': None}
     exec(compile(ast.Module(body=keep, type_ignores=[]), 'vk_android_build.py', 'exec'), ns)
     return ns
@@ -42,6 +44,42 @@ class Results(unittest.TestCase):
         self.ns['STAGE_OF'][key] = 'ps'
         self.ns['write_result'](key, 'ok', '', ({'stage': 'ps'}, [(v, len(b), b, 0, None) for v, b in mods]), {'in0'})
         return self.res / f'{key}.r'
+
+    def test_split_retry_requires_matching_inputs_and_all_stored_bytes(self):
+        key = '00000000000000aa'
+        read = self.ns['result_file']
+        path = self.write(key)
+        scope = 'a' * 64
+        self.assertIsNone(read(str(path), scope)[0])
+        self.ns['_split_scope'] = scope
+        self.write(key)
+        self.assertEqual(read(str(path), scope)[0]['key'], key)
+        self.assertIsNone(read(str(path), 'b' * 64)[0])
+        saved = path.read_bytes()
+        for bad in (saved[:-1], saved[:-1] + b'x', saved.replace(b'in0', b'in1')):
+            path.write_bytes(bad)
+            self.assertIsNone(read(str(path), scope)[0])
+        self.ns['write_result'](key, 'translation failed', 'retry', None, None)
+        self.assertIsNone(read(str(path), scope)[0])
+
+    def test_split_retry_reclaims_only_the_unpublished_library(self):
+        self.ns['VK']['LIB_FILE'] = 'dmsh_vk.lib'
+        files = self.ns['split_files']
+        old = self.res / 'dmsh_vk.lib'
+        old.write_bytes(b'previous')
+        partial = self.res / 'dmsh_vk.lib.tmp'
+        partial.write_bytes(b'unfinished')
+        saved = self.write('00000000000000bb')
+        self.assertEqual(files(self.res, self.res), {saved.stem})
+        self.assertFalse(partial.exists())
+        partial.symlink_to(old)
+        with self.assertRaises(ValueError): files(self.res, self.res)
+        self.assertTrue(partial.is_symlink())
+        partial.unlink()
+        saved.unlink()
+        os.link(old, saved)
+        with self.assertRaises(ValueError): files(self.res, self.res)
+        self.assertEqual(old.read_bytes(), b'previous')
 
     def test_whole_file(self):
         p = self.write('00000000000000aa')

@@ -29,7 +29,7 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
                         // (nx2android c6b211c: Pokémon Legends: Z-A's culling compute shaders did each warp's atomic add twice, and the GPU time grew every frame)
                         if (propVar.Defs.Count == 1 && isWorthPropagating && !HasSideEffects(assignment.Source))
                         {
-                            PropagateExpression(propVar, assignment.Source);
+                            PropagateExpression(propVar, assignment.Source, targetLanguage);
                         }
 
                         // Banana Native: not when the source has side effects: an atomic whose result is never read went with its assignment (nx2android 44eca7e:
@@ -73,7 +73,7 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
             return srcOp.GetSource(0) is AstOperand || srcOp.Inst == Instruction.Copy;
         }
 
-        private static void PropagateExpression(AstOperand propVar, IAstNode source)
+        private static void PropagateExpression(AstOperand propVar, IAstNode source, TargetLanguage targetLanguage)
         {
             IAstNode[] uses = propVar.Uses.ToArray();
 
@@ -85,6 +85,13 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
                 }
                 else if (useNode is AstOperation useOperation)
                 {
+                    // SPIR-V calls pass the address of each argument local prepared by
+                    // StructuredProgram. Substituting its value loses that pointer.
+                    if (targetLanguage == TargetLanguage.Spirv && (useOperation.Inst & Instruction.Mask) == Instruction.Call)
+                    {
+                        continue;
+                    }
+
                     for (int srcIndex = 0; srcIndex < useOperation.SourcesCount; srcIndex++)
                     {
                         if (useOperation.GetSource(srcIndex) == propVar)

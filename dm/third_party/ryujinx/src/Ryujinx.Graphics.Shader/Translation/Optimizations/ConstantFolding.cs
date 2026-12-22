@@ -266,7 +266,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
             int lsb = operation.GetSource(1).Value;
             int length = operation.GetSource(2).Value;
 
-            return value.Extract(lsb, length);
+            return length == 0 ? 0 : value.Extract(lsb, length);
         }
 
         private static void UnpackHalf2x16(Operation operation)

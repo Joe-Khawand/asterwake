@@ -363,6 +363,15 @@ static void test_walk(void) {
     dmsh_vk_bind pushed = {.kind = DMSH_VK_KIND_IMG_UBO, .desc = 3, .count = 1, .reg = DMSH_PUSH_BANK - 3, .off = DMSH_PUSH_SIZE};
     n = vka_walk(&s, 5, &ec, &pushed, 0, 16, NULL, NULL, r, 32, NULL, why, sizeof why);
     CHECK(n == 1 && r[0].tid == 17 + s.tex_base, "compute image in second push block");
+    dmsh_vk_bind addr = {.kind = DMSH_VK_KIND_SBUF_UBO, .desc = 7, .count = 1, .reg = DMSH_PUSH_BANK - 3, .off = sizeof s.push.graphics - 8};
+    n = vka_walk(&s, 7, &e1, &addr, 0, 16, NULL, NULL, r, 32, NULL, why, sizeof why);
+    CHECK(n == 1 && r[0].what == VKA_R_NULL, "zero push pointer stays unbound");
+    uint64_t pointer = 0xa0000000;
+    memcpy(s.push.graphics + addr.off, &pointer, sizeof pointer);
+    n = vka_walk(&s, 7, &e1, &addr, 0, 16, NULL, NULL, r, 32, NULL, why, sizeof why);
+    CHECK(n == 1 && r[0].what == VKA_R_BUF && r[0].addr == pointer && !r[0].size, "mesh storage pointer at end of graphics push table");
+    n = vka_walk(&s, 5, &ec, &addr, 0, 16, NULL, NULL, r, 32, NULL, why, sizeof why);
+    CHECK(n == 1 && r[0].what == VKA_R_NULL, "graphics pointer outside compute push table");
     static uint8_t sup[65536]; vka_support_fill(sup, sizeof sup); float one; memcpy(&one, sup + 192 + 16 * 72, 4); CHECK(one == 1.0f && sup[0] == 0, "support buffer");
     CHECK(vka_vk_stage(1) == DMSH_VK_STAGE_FS && vka_vk_stage(2) == DMSH_VK_STAGE_GS && vka_nvn_stage(DMSH_VK_STAGE_TCS) == 3 && vka_nvn_stage(vka_vk_stage(4)) == 4, "stage maps");
     CHECK(vka_vk_stage(6) == DMSH_VK_STAGE_TS && vka_vk_stage(7) == DMSH_VK_STAGE_MS && vka_nvn_stage(DMSH_VK_STAGE_TS) == 6 && vka_nvn_stage(DMSH_VK_STAGE_MS) == 7
@@ -396,6 +405,12 @@ static void test_real(void) {
         for (int r = 0; r < VKA_NTEX; r++) s.tex[st][r] = (uint64_t)(1 + r) | (uint64_t)(1 + r % 64) << 20;
         for (int r = 0; r < 128; r++) s.samp[st][r] = (uint64_t)(1 + r % 64) << 20;
         for (int r = 0; r < 32; r++) s.img[st][r] = 300 + r;
+    }
+    // Include the NVN2 push tables in the fully bound fixture. Storage bindings can read an address from any block.
+    for (unsigned i = 0; i + 8 <= sizeof s.push.graphics; i += 8) {
+        uint64_t pointer = 0xa0000000ull + i * 32u;
+        memcpy(s.push.graphics + i, &pointer, 8);
+        if (i + 8 <= sizeof s.push.compute) memcpy(s.push.compute + i, &pointer, 8);
     }
     s.samples = 1;
     unsigned n = L.h->entry_count, refused = 0, nvpass = 0, decoded = 0, maxd[8] = {0}, nts = 0, nms = 0, nprim = 0, nmsg = 0; uint64_t spv = 0;
@@ -443,6 +458,14 @@ static void test_real(void) {
     CHECK(nmsg == nts + nms, "%u of %u task / mesh shaders with subgroup operations (the phone has them in both stages: a change here is worth a look)", nmsg, nts + nms);
     for (unsigned i = 0; i < n; i++) {   // every variant module decompresses, and a mixed module comes with its targets
         const dmsh_vk_entry *e = &L.ent[i];
+        if (e->flags & DMSH_VK_F_MESH_SHARED) {
+            CHECK(e->stage == DMSH_VK_STAGE_FS && !(e->flags & DMSH_VK_F_MESH_PRIM), "%016llx invalid shared stage or flags", (unsigned long long)e->key);
+            for (int v = DMSH_VK_MOD_BASE; v <= DMSH_VK_MOD_DUAL; v++) {
+                int ordinary = vka_shlib_module(&L, e, v) != NULL;
+                int mesh = vka_shlib_module(&L, e, v | DMSH_VK_MOD_MESH) != NULL;
+                CHECK(ordinary == mesh, "%016llx unpaired native mesh variant %d", (unsigned long long)e->key, v);
+            }
+        }
         if (e->uint_mask) CHECK(vka_shlib_module(&L, e, DMSH_VK_MOD_UINT_MIXED) != NULL, "%016llx has uint_mask %#x and no mixed module", (unsigned long long)e->key, e->uint_mask);
         for (unsigned m = 1; m < e->mod_count; m++) { size_t nb; uint32_t *w = vka_shlib_spirv(&L, &L.mod[e->mod + m], &nb, err, sizeof err); CHECK(w != NULL, "%016llx variant: %s", (unsigned long long)e->key, err); free(w); }
     }

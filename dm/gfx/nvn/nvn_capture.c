@@ -54,7 +54,11 @@ _Static_assert(OP_MESSAGE_RESET == 60 && sizeof(p_msg_reset) == 16 && offsetof(p
 _Static_assert(OP_BIND_MESSAGE == 61 && sizeof(p_msg_bind) == 24 && offsetof(p_msg_bind, stage) == 16, "stable message bind");
 _Static_assert(OP_BIND_ACCEL == 62 && offsetof(p_accel_bind, addr) == 16 && offsetof(p_accel_bind, n) == 2, "stable AS bind");
 _Static_assert(OP_RESOLVE_DEPTH == 65, "stable depth resolve record");
-_Static_assert(OP_COUNT_ == 66, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
+_Static_assert(OP_GRAPHICS_PRIORITY == 66 && sizeof(p_graphics_priority) == 24, "stable graphics priority");
+_Static_assert(OP_ENGINE_MARKER == 67 && sizeof(nvn_marker_id) == 8 && offsetof(p_engine_marker, label) == 8, "stable engine marker");
+_Static_assert(OP_TESS_INNER == 68 && sizeof(p_tess_inner) == 8, "stable inner patch levels");
+_Static_assert(OP_TESS_OUTER == 69 && sizeof(p_tess_outer) == 16, "stable outer patch levels");
+_Static_assert(OP_COUNT_ == 70, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
 
 const char *cap_layout(void) {
     // sizes and pointer offsets as the walk knows them (the asserts above hold them to nvn_obj.h); bump this text with any change to the walk
@@ -101,6 +105,12 @@ int cap_rec_fields(uint32_t op, uint8_t *payload, uint32_t size, const cap_ops *
         case OP_BIND_STATE: {
             if (plen < offsetof(p_bind_state, bytes) + 4) return 0;
             int32_t kind; memcpy(&kind, payload, sizeof kind);
+            if (kind >= BIND_CONS_ENABLE && kind <= BIND_REPRESENTATIVE) {
+                uint32_t word;
+                if (plen != offsetof(p_bind_state, bytes) + sizeof word) return 0;
+                memcpy(&word, payload + offsetof(p_bind_state, bytes), sizeof word);
+                return kind == BIND_REPRESENTATIVE ? word <= 1 : nvn_cons_word_ok(kind, word);
+            }
             if (kind != 8) return 1;
             p_exclusive box;
             if (plen < offsetof(p_bind_state, bytes) + sizeof box) return 0;
@@ -109,6 +119,16 @@ int cap_rec_fields(uint32_t op, uint8_t *payload, uint32_t size, const cap_ops *
             return box.slot < 16 && (box.x >> 16) >= (box.x & 65535) && (box.y >> 16) >= (box.y & 65535);
         }
         case OP_RESOLVE_DEPTH: return size == 8;
+        case OP_ENGINE_MARKER: {
+            nvn_marker_id id;
+            return nvn_marker_read(payload, size, &id);
+        }
+        case OP_GRAPHICS_PRIORITY: {
+            p_graphics_priority p;
+            if (plen != sizeof p) return 0;
+            memcpy(&p, payload, sizeof p);
+            return nvn_graphics_priority_valid(&p);
+        }
         case OP_PUSH_CONST: {
             if (plen < sizeof(p_push_const)) return 0;
             const p_push_const *b = (const p_push_const *)payload;
@@ -117,6 +137,8 @@ int cap_rec_fields(uint32_t op, uint8_t *payload, uint32_t size, const cap_ops *
             if (!(b->size & NVN_PUSH_DEFERRED)) return n <= plen - sizeof *b;
             return n && HAS(8) && ops->addr(ctx, F(8), n, 0);
         }
+        case OP_TESS_INNER: return plen == sizeof(p_tess_inner);
+        case OP_TESS_OUTER: return plen == sizeof(p_tess_outer);
         case OP_PATCH_SIZE: return plen >= sizeof(p_patch_size);
         case OP_JUMP: case OP_CALL: return HAS(0) && ops->obj(ctx, CAP_K_SEG, F(0), payload, (uint32_t)plen);
         case OP_SIGNAL_EVENT: return HAS(0) && ops->addr(ctx, F(0), 4, 1);   // volatile uint32_t *val, mode, value

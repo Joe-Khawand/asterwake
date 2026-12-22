@@ -56,6 +56,9 @@ static int64_t rk_avail_mb(void);
 typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; VkDeviceAddress bda; int refs, fd_alias;
     // A tail placed straight in the pending join's buffer. Only [lo, hi) is visible, at byte offset head.
     uint32_t head; int join_fd; void *join_map;
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    VkDeviceSize allocation;
+#endif
 } seg_t;
 static seg_t *g_sg; static int g_nsg, g_sgcap;   // sorted by lo, disjoint
 // Bumped (under g_rw for writing) whenever a segment comes or goes: the replay's per-thread lookup cache (vka_addr, vka_addr_run) holds while it stands
@@ -671,7 +674,15 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, uint32_t head) 
             if (n <= V.max_alloc || !V.max_alloc) VRED("pool memory %#lx+%#llx: vkAllocateMemory %d (%.2f GiB placed so far)", (unsigned long)lo, (unsigned long long)n, r, g_placed_bytes / 1073741824.0);
             vk.vkDestroyBuffer(V.dev, s.buf, NULL); return 0;
         }
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+        if (vk.vkBindBufferMemory(V.dev, s.buf, s.mem, 0)) {
+        VRED_ONCE("guest buffer memory bind failed");
+        vk.vkDestroyBuffer(V.dev, s.buf, NULL); vk.vkFreeMemory(V.dev, s.mem, NULL); return 0;
+    }
+    s.allocation = mr.size;
+#else
         vk.vkBindBufferMemory(V.dev, s.buf, s.mem, 0);
+#endif
     }
     p1 = mono_ns(); g_ph[0] += p1 - p0;
     prot_warm(lo, hi);
@@ -1337,6 +1348,293 @@ uint64_t vka_buffer_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize
     return n;
 }
 
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+extern int nvn_geometry_walk(uint64_t, uint64_t, uint64_t (*)[3], unsigned, uint64_t *);
+extern uint64_t nvn_sparse_gen(void), nvn_pool_fin(void), nvn_sparse_index_remaining(uint64_t);
+extern int nvn_sparse_buffer_candidate(uint64_t);
+enum { GEO_BIND_MAX = 4096 };
+extern int nvn_geometry_disjoint(uint64_t, uint64_t, uint64_t *);
+static _Atomic uint64_t geo_disjoint;
+typedef struct {
+    uint64_t fence, pages, segments, fin, lo, hi;
+    VkBuffer buf;
+} geo_view;
+// The directory owns no lifetime. Each reference corresponds to one
+// registered retirement or a registration in progress. Only a successfully
+// queued immutable mapping may be published to later submissions.
+typedef struct { geo_view v; unsigned refs; } geo_link;
+typedef struct { VkBuffer buf; uint64_t bytes; geo_link *slot; } geo_resource;
+static geo_link geo_links[64];
+static pthread_mutex_t geo_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t geo_active, geo_peak, geo_shared, geo_untracked, geo_fresh, geo_active_bytes;
+static const char *const geo_reasons[] = {"bound", "page-change", "placement-change", "pool-change",
+        "reservation", "retirement", "segment-gap", "missing-storage", "unsupported-storage", "placement-range", "bind-limit", "run-budget",
+        "budget", "allocation", "empty", "extent", "physical-page", "address-space", "buffer",
+        "requirements", "queue", "feature", "cached-miss", "retry-bound", "retry-changing", "retry-rejected", "placement-refresh"};
+enum { GEO_N = sizeof geo_reasons / sizeof geo_reasons[0] };
+static _Atomic uint64_t geo_samples[2][GEO_N+1];
+static unsigned long long geo_total(const char *reason) {
+    for (unsigned i = 0; i < GEO_N; ++i) {
+        if (strcmp(reason, geo_reasons[i])) continue;
+        return atomic_load_explicit(&geo_samples[0][i], memory_order_relaxed) +
+               atomic_load_explicit(&geo_samples[1][i], memory_order_relaxed);
+    }
+    return 0;
+}
+void vka_geometry_stats(uint64_t frame) {
+    pthread_mutex_lock(&geo_mu);
+    uint64_t active = geo_active, peak = geo_peak, bytes = geo_active_bytes;
+    uint64_t shared = geo_shared, fresh = geo_fresh, untracked = geo_untracked;
+    pthread_mutex_unlock(&geo_mu);
+    VLOG("geometry lifetime frame %llu fresh %llu reused %llu active %llu peak %llu virtual %llu untracked %llu",
+         (unsigned long long)frame, (unsigned long long)fresh, (unsigned long long)shared,
+         (unsigned long long)active, (unsigned long long)peak, (unsigned long long)bytes, (unsigned long long)untracked);
+    VLOG("geometry changes frame %llu pages %llu placements %llu refreshed %llu retry-bound %llu retry-changing %llu retry-rejected %llu disjoint %llu",
+        (unsigned long long)frame, geo_total("page-change"), geo_total("placement-change"),
+        geo_total("placement-refresh"), geo_total("retry-bound"), geo_total("retry-changing"), geo_total("retry-rejected"),
+        (unsigned long long)atomic_load_explicit(&geo_disjoint, memory_order_relaxed));
+}
+static void geo_track(geo_resource *r, const geo_view *v) {
+    pthread_mutex_lock(&geo_mu);
+    ++geo_fresh;
+    if (++geo_active > geo_peak) geo_peak = geo_active;
+    geo_active_bytes += r->bytes;
+    for (unsigned i = 0; i < sizeof geo_links / sizeof *geo_links; ++i) {
+        if (geo_links[i].refs) continue;
+        r->slot = &geo_links[i];
+        *r->slot = (geo_link){*v, 1};
+        break;
+    }
+    if (!r->slot) ++geo_untracked;
+    pthread_mutex_unlock(&geo_mu);
+}
+// Only changing page and placement snapshots may be retried. Never change
+// the reserved fence or pool lifetime underneath a recorded draw.
+static const char *geo_changed(geo_view *v) {
+    if (!v->fence || v->fence != vka_rp_fence() || v->fence != vka_rp_prep_fence() ||
+        v->fence <= vka_done() || v->fence > vka_fence_last()) return "reservation";
+    if (v->fin != nvn_pool_fin()) return "pool-change";
+    if (v->pages != nvn_sparse_gen()) {
+        // Prove that all intervening maps and unmaps missed this entire
+        // view, including holes and the full indirect tail.
+        if (!nvn_geometry_disjoint(v->lo, v->hi, &v->pages) || v->pages != nvn_sparse_gen())
+            return "page-change";
+        if (v->fin != nvn_pool_fin()) return "pool-change";
+        if (v->fence != vka_rp_fence() || v->fence != vka_rp_prep_fence() ||
+            v->fence <= vka_done() || v->fence > vka_fence_last()) return "reservation";
+        atomic_fetch_add_explicit(&geo_disjoint, 1, memory_order_relaxed);
+    }
+    if (v->segments != vka_mem_gen()) return "placement-change";
+    return NULL;
+}
+static void geo_release(void *copy) {
+    geo_resource *r = copy;
+    pthread_mutex_lock(&geo_mu);
+    if (r->slot && --r->slot->refs) {
+        pthread_mutex_unlock(&geo_mu);
+        return;
+    }
+    --geo_active;
+    geo_active_bytes -= r->bytes;
+    pthread_mutex_unlock(&geo_mu);
+    if (r->buf) vk.vkDestroyBuffer(V.dev, r->buf, NULL);
+    vks_va_give(r->bytes);
+}
+static int geo_retain(geo_view *v) {
+    uint64_t f = v->fence;
+    geo_resource res = {0};
+    pthread_mutex_lock(&geo_mu);
+    for (unsigned i = 0; i < sizeof geo_links / sizeof *geo_links; ++i) {
+        geo_link *s = &geo_links[i];
+        const geo_view *c = &s->v;
+        if (!s->refs || !c->buf || c->fence >= f || c->fence <= vka_done() ||
+            c->pages != v->pages || c->segments != v->segments || c->fin != v->fin ||
+            c->lo > v->lo || c->hi < v->hi) continue;
+        *v = *c;
+        v->fence = f;
+        ++s->refs;
+        res = (geo_resource){v->buf, v->hi - v->lo, s};
+        break;
+    }
+    pthread_mutex_unlock(&geo_mu);
+    if (!res.slot) return 0;
+    // The callback may run synchronously. Do not hold the directory lock.
+    if (!vka_after_copy(f, geo_release, &res, sizeof res)) {
+        geo_release(&res);
+        v->buf = VK_NULL_HANDLE;
+        return -1;
+    }
+    pthread_mutex_lock(&geo_mu);
+    if (vka_done() < f && res.slot->refs && res.slot->v.buf == v->buf) {
+        if (res.slot->v.fence < f) res.slot->v.fence = f;
+        ++geo_shared;
+    }
+    pthread_mutex_unlock(&geo_mu);
+    return 1;
+}
+// Only ordinary non-dedicated allocations whose original bind succeeded.
+// A mapped page without a complete placement must never become a zero hole.
+static int geo_translate(uint64_t (*rows)[3], int nr, VkSparseMemoryBind *binds, unsigned *count, const char **reason, uint64_t *generation) {
+    int ok = 1;
+    *reason = "placement";
+    pthread_rwlock_rdlock(&g_rw);
+    // This is the first read of physical placements for a fresh view. A
+    // writer may have finished while the virtual rows were being collected.
+    *generation = vka_mem_gen();
+    for (int i = 0; ok && i < nr; ++i) {
+        uint64_t dest = rows[i][0], p = rows[i][1], left = rows[i][2];
+        while (left) {
+            int j = sg_find(p);
+            const seg_t *s = j >= 0 ? &g_sg[j] : NULL;
+            if (!s || p >= s->hi) { *reason = "segment-gap"; ok = 0; break; }
+            if (!s->buf || !s->mem || !s->allocation) { *reason = "missing-storage"; ok = 0; break; }
+            if (s->fd_alias || s->head) { *reason = "unsupported-storage"; ok = 0; break; }
+            uint64_t off = p - s->lo, n = s->hi - p;
+            if (n > left) n = left;
+            if (((off | n) & 4095) || off > s->allocation || n > s->allocation - off) { *reason = "placement-range"; ok = 0; break; }
+            if (*count >= GEO_BIND_MAX) { *reason = "bind-limit"; ok = 0; break; }
+            binds[(*count)++] = (VkSparseMemoryBind){dest, n, s->mem, off, 0};
+            dest += n; p += n; left -= n;
+        }
+    }
+    pthread_rwlock_unlock(&g_rw);
+    return ok;
+}
+static void geo_notice(const char *reason, int index, uint64_t bytes, uint64_t mapped, int runs, unsigned binds) {
+    // Independent sampling prevents frequent placement misses from hiding
+    // queue, lifetime and allocation failures.
+    unsigned i = 0;
+    while (i < GEO_N && strcmp(geo_reasons[i], reason)) ++i;
+    uint64_t k = atomic_fetch_add_explicit(&geo_samples[!!index][i], 1, memory_order_relaxed) + 1;
+    if (k <= 4 || !(k & (k - 1)))
+        VLOG("geometry view %s #%llu %s bytes %llu mapped %llu runs %d binds %u sparse %d placed %d fd %d",
+             index ? "index" : "vertex", (unsigned long long)k, reason, (unsigned long long)bytes,
+             (unsigned long long)mapped, runs, binds, V.sparse_geom, V.placed, V.fd_alias);
+}
+static VkBuffer geo_create(geo_view *v, int index) {
+    uint64_t bytes = v->hi - v->lo, mapped = 0;
+    int nr = 0, retired = 0;
+    unsigned count = 0;
+    const char *reason = "budget";
+    VkBuffer result = VK_NULL_HANDLE;
+    geo_resource res = {0};
+    uint64_t (*rows)[3] = NULL;
+    VkSparseMemoryBind *binds = NULL;
+    if (bytes > (1ull << 30)) goto out;
+    reason = "allocation";
+    rows = malloc(GEO_BIND_MAX * sizeof *rows);
+    if (!rows) goto out;
+    nr = nvn_geometry_walk(v->lo, bytes, rows, GEO_BIND_MAX, &mapped);
+    if (nr <= 0) { reason = nr == 0 ? "empty" : nr == -1 ? "extent" : nr == -2 ? "physical-page" : "run-budget"; goto out; }
+    binds = malloc(GEO_BIND_MAX * sizeof *binds);
+    if (!binds) goto out;
+    uint64_t translated;
+    if (!geo_translate(rows, nr, binds, &count, &reason, &translated)) goto out;
+    // Adopt only the version used for every bind under the same read lock.
+    // Later changes and the original page, pool and fence checks still apply.
+    if (translated != v->segments) {
+        v->segments = translated;
+        geo_notice("placement-refresh", index, bytes, mapped, nr, count);
+    }
+    if ((reason = geo_changed(v))) goto out;
+    if (!vks_va_take(bytes)) { reason = "address-space"; goto out; }
+    res.bytes = bytes;
+    geo_track(&res, v);
+    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .flags = VK_BUFFER_CREATE_SPARSE_BINDING_BIT | VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT | VK_BUFFER_CREATE_SPARSE_ALIASED_BIT,
+        .size = bytes, .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
+    if (vk.vkCreateBuffer(V.dev, &bi, NULL, &res.buf)) { res.buf = VK_NULL_HANDLE; reason = "buffer"; goto out; }
+    VkMemoryRequirements mr;
+    vk.vkGetBufferMemoryRequirements(V.dev, res.buf, &mr);
+    if (mr.alignment != 4096 || mr.size != bytes || V.guest_type >= 32 ||
+        !(mr.memoryTypeBits & (1u << V.guest_type))) { reason = "requirements"; goto out; }
+    // Reserve retirement before giving anything to the queue. Never mutate a
+    // buffer the GPU can see. A remap gets its own view and timeline value.
+    if ((reason = geo_changed(v))) goto out;
+    if (!vka_after_copy(v->fence, geo_release, &res, sizeof res)) { reason = "retirement"; goto out; }
+    retired = 1;
+    if ((reason = geo_changed(v))) goto out;
+    if (!vka_geometry_queue(res.buf, binds, count)) { reason = "queue"; goto out; }
+    if ((reason = geo_changed(v))) goto out;
+    if (res.slot) {
+        pthread_mutex_lock(&geo_mu);
+        if (vka_done() < v->fence && res.slot->refs && res.slot->v.fence == v->fence)
+            res.slot->v.buf = res.buf;
+        pthread_mutex_unlock(&geo_mu);
+    }
+    result = res.buf;
+    reason = "bound";
+out:
+    if (res.bytes && !retired) geo_release(&res);
+    free(rows); free(binds);
+    geo_notice(reason, index, bytes, mapped, nr, count);
+    return result;
+}
+// A zero size denotes an indirect index buffer. Its logical end is the
+// reservation end, independent of where the first missing page occurs.
+static int geo_resolve(uint64_t a, uint64_t n, unsigned width, int index, VkBuffer *buf, VkDeviceSize *off, uint64_t fence, uint64_t fin) {
+    static __thread geo_view cache[32];
+    static __thread unsigned cursor;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        geo_view v = {fence, nvn_sparse_gen(), vka_mem_gen(), fin, a & ~4095ull, 0, VK_NULL_HANDLE};
+        const char *why = geo_changed(&v);
+        int reported = 0;
+        if (!why) {
+            uint64_t left = nvn_sparse_index_remaining(a);
+            uint64_t bytes = (!n && index) ? left : n;
+            if (bytes < width || bytes > left || bytes > UINT64_MAX - a || a + bytes > UINT64_MAX - 4095) return 0;
+            v.hi = (a + bytes + 4095) & ~4095ull;
+            int hit = 0;
+            for (unsigned i = 0; i < 32; ++i) {
+                geo_view *c = &cache[i];
+                if (c->fence != v.fence || c->pages != v.pages || c->segments != v.segments || c->fin != v.fin ||
+                    c->lo > v.lo || c->hi < v.hi) continue;
+                if (!c->buf && (c->lo != v.lo || c->hi != v.hi)) continue;
+                hit = 1;
+                v = *c;
+                break;
+            }
+            if (!hit) {
+                int retained = geo_retain(&v);
+                if (retained < 0) { geo_notice("retirement", index, bytes, 0, 0, 0); return 0; }
+                if (!retained) v.buf = geo_create(&v, index);
+            }
+            why = geo_changed(&v);
+            if (!why) {
+                if (!hit) cache[cursor++ & 31] = v;
+                if (!v.buf) {
+                    if (hit) geo_notice("cached-miss", index, bytes, 0, 0, 0);
+                    return 0;
+                }
+                *buf = v.buf; *off = a - v.lo;
+                return 1;
+            }
+            // geo_create has already reported its own rejections.
+            reported = !hit && !v.buf;
+        }
+        if (!reported) geo_notice(why, index, n, 0, 0, 0);
+        if (strcmp(why, "page-change") && strcmp(why, "placement-change")) return 0;
+    }
+    return -1;
+}
+extern void nvn_geometry_retry(int);
+int vka_geometry_view(uint64_t a, uint64_t n, unsigned width, int index, VkBuffer *buf, VkDeviceSize *off) {
+    if (!a || !width || a % width || !nvn_sparse_buffer_candidate(a)) return 0;
+    if (!vka_geometry_capable()) { geo_notice("feature", index, n, 0, 0, 0); return 0; }
+    const uint64_t fence = vka_rp_fence(), fin = nvn_pool_fin();
+    int result = geo_resolve(a, n, width, index, buf, off, fence, fin);
+    if (result >= 0) return result;
+    // Preserve the original lifetime, offset and reservation. Never retry
+    // missing backing, a queue error or a failed retirement registration.
+    nvn_geometry_retry(1);
+    result = geo_resolve(a, n, width, index, buf, off, fence, fin);
+    nvn_geometry_retry(0);
+    geo_notice(result > 0 ? "retry-bound" : result < 0 ? "retry-changing" : "retry-rejected", index, n, 0, 0, 0);
+    return result > 0;
+}
+#endif
+
 // Raw global memory's sink (dmsh_abi.h DMSH_GMEM_MAP_*, entry 0's words 6 and 7; vk_android_spv.py gmem_sink): the device address of a buffer of its own that the library's
 // branchless helpers load from and store to when an address lies in no pool, so such an access touches no guest memory (the translator's helpers skipped it in a branch).
 // The buffer is 16 KiB, the sink the 8 KiB-aligned address in it. Made once; 0 without buffer device addresses or when it could not be made (logged)
@@ -1384,6 +1682,11 @@ int vka_mem_chunks(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max) {
 // replay's next submission (Joining parts, below)
 typedef struct { uintptr_t mem; uint64_t size; seglist segs; int lazy, part; uint64_t id, pbytes; uint32_t nparts, nspan; uint64_t *gmap; } pool_ent;   // gmap: a pool placed by parts, one bit a granule placed (under g_pmu)   // lazy: 1 not (wholly) placed yet, 2 being placed (mtl_pool_need); part: placed by parts (pbytes placed so far, in nparts placements); id: unique (two pools may share a start)
 static pool_ent *g_pool; static int g_npool, g_poolcap;
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+// Pool bounds are immutable between registration and removal. These events
+// can change ownership without inserting or detaching a Vulkan segment.
+static _Atomic uint64_t g_pool_epoch = 1;
+#endif
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_lzcv = PTHREAD_COND_INITIALIZER;   // g_lzcv: a placement by mtl_pool_need ended
 static _Atomic int g_nlazy; static uint64_t g_lazy_bytes, g_pool_id;   // pools not (wholly) placed yet and their bytes not placed (g_lazy_bytes, g_pool_id under g_pmu)
 static _Atomic uint64_t g_lzgen = 1;   // bumped when a pool not placed yet comes (mtl_pool_add): mtl_pool_need's per-thread record of ranges with nothing left to place holds while it stands
@@ -1447,6 +1750,9 @@ void mtl_pool_add(const void *mem, uint64_t size) {
     if (work.list) sl_end(&work);
     if (g_npool == g_poolcap) { g_poolcap = g_poolcap ? g_poolcap * 2 : 64; g_pool = realloc(g_pool, (size_t)g_poolcap * sizeof *g_pool); }
     g_pool[g_npool++] = (pool_ent){(uintptr_t)mem, size, l, lazy, part, ++g_pool_id, 0, 0, 0, part ? calloc((size_t)(size / part_gran() / 64 + 1), 8) : NULL};
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+    atomic_fetch_add_explicit(&g_pool_epoch, 1, memory_order_release);
+#endif
     if (lazy) { atomic_fetch_add(&g_nlazy, 1); g_lazy_bytes += size; atomic_fetch_add(&g_lzgen, 1); }
     static int nlog; int first = nlog++ < 8;
     pthread_mutex_unlock(&g_pmu);
@@ -1507,7 +1813,10 @@ static int join_queue(uint64_t id, uintptr_t a, uintptr_t e, const char *why) { 
     g_join[g_njoin++] = (typeof(g_join[0])){id, a, e, why}; atomic_store(&g_join_n, g_njoin);
     return 1;
 }
-typedef struct { uint64_t gen; uintptr_t a, e; } negent;
+// A failed part leaves the pool lazy. Give the next matching request one more
+// chance before suppressing it like a normal negative hit. Per thread and slot,
+// valid only for the original range and lazy-pool generation.
+typedef struct { uint64_t gen; uintptr_t a, e; unsigned retry; } negent;
 static __thread negent t_neg[NNEG];
 // [a, e) lies in parts of pool *p that were all placed by earlier asks (a buffer made over two parts that two other buffers placed): no placement, but it may lie across
 // two of them as well. Called without the locks
@@ -1552,7 +1861,12 @@ void mtl_pool_need(const void *addr, uint64_t len, const char *why) {
     if (vka_addr(a, e - a, NULL, NULL, NULL)) return;   // placed already (the common case: one lookup, cached per thread)
     negent *ng = &t_neg[(a >> 16) & (NNEG - 1)];
     uint64_t gen = atomic_load_explicit(&g_lzgen, memory_order_acquire);
-    if (ng->gen == gen && a >= ng->a && e <= ng->e) return;
+    int retrying = ng->gen == gen && a >= ng->a && e <= ng->e;
+    if (retrying) {
+        if (!ng->retry) return;
+        ng->retry = 0;   // consume before work, even if this request is shorter or exits early
+    }
+    unsigned failed_part = 0;
     uint64_t done[NDONE]; int ndone = 0;   // pools placed by parts this call has placed its part of (each is still not wholly placed: the scan skips it)
     for (;;) {
         pthread_mutex_lock(&g_pmu);
@@ -1564,7 +1878,15 @@ void mtl_pool_need(const void *addr, uint64_t len, const char *why) {
             if (g_pool[i].lazy == 2) busy = 1; else { k = i; break; }
         }
         if (k < 0 && busy) { pthread_cond_wait(&g_lzcv, &g_pmu); pthread_mutex_unlock(&g_pmu); continue; }
-        if (k < 0) { *ng = (negent){gen, a, e}; pthread_mutex_unlock(&g_pmu); if (cp.id) join_placed(&cp, a, e, why); return; }   // (gen read before the scan: a pool added since bumped it)
+        if (k < 0) {
+            // Keep the original extent on retry so alternating shorter and longer
+            // requests cannot keep rearming a failed placement. A pool added
+            // during either scan has already advanced the generation.
+            if (!retrying) *ng = (negent){gen, a, e, failed_part};
+            pthread_mutex_unlock(&g_pmu);
+            if (cp.id) join_placed(&cp, a, e, why);
+            return;
+        }
         if (ndone == NDONE) { pthread_mutex_unlock(&g_pmu); static _Atomic int nr; if (!atomic_fetch_add(&nr, 1)) VRED("the GPU is given %#lx+%#lx across more than %d memory pools placed by parts: the rest is not placed", (unsigned long)a, (unsigned long)(e - a), NDONE); return; }
         pool_ent pe = g_pool[k]; g_pool[k].lazy = 2;
         sl_work work;
@@ -1599,6 +1921,7 @@ void mtl_pool_need(const void *addr, uint64_t len, const char *why) {
             nparts = p->nparts; nspan = span ? p->nspan : 0;
             break;
         }
+        if (!placed && !whole) failed_part = 1;
         if ((!whole || pe.part) && ndone < NDONE) done[ndone++] = pe.id;
         pthread_cond_broadcast(&g_lzcv);
         static int nlog; int first = nlog++ < 8 || (whole && (pe.pbytes || pe.part));   // (a pool placed by parts placed whole: always said, with the ask that did it)
@@ -1617,6 +1940,108 @@ void mtl_pool_need(const void *addr, uint64_t len, const char *why) {
         if (lg) placed_line(tot);
     }
 }
+// Already sampled mode 4 indirect misses with level 5 breadcrumbs only.
+// A physical run can cross several owners. Treat those as ambiguous.
+// This measures shape alone, never authorizes placement or a draw.
+static void geometry_owners(uint64_t sample, uint64_t addr, uint64_t sg, uint64_t mg) {
+    extern int nvn_geometry_rows(uint64_t, uint64_t (*)[2], unsigned, unsigned *, unsigned *);
+    extern uint64_t nvn_sparse_gen(void);
+    uint64_t rows[16][2];
+    unsigned holes = 0, mask = 0, exact = 0, partial = 0, multi = 0, absent = 0, clipped = 0, cold = 0;
+    int nr = nvn_geometry_rows(addr, rows, 16, &holes, &mask);
+    const char *why = nr == -1 ? "busy" : nr == -3 ? "row-cap" : nr < 0 ? "mapping" : NULL;
+    if (why) goto done;
+    if (pthread_mutex_trylock(&g_pmu)) { why = "busy"; goto done; }
+    if (g_npool > 2048) why = "pool-cap";
+    for (int i = 0; i < nr && !why; ++i) {
+        if ((!i && (mask & 4)) || (i == nr-1 && (mask & 8))) { ++clipped; continue; }
+        const pool_ent *p = NULL;
+        uint64_t a = rows[i][0], e = rows[i][1];
+        int many = 0;
+        for (int j = 0; j < g_npool; ++j) {
+            const pool_ent *q = &g_pool[j];
+            if (!q->size || q->mem >= e) continue;
+            if (q->size > UINTPTR_MAX - q->mem) { why = "overflow"; break; }
+            if (q->mem + q->size <= a) continue;
+            if (p) { many = 1; break; }
+            p = q;
+        }
+        if (many) ++multi;
+        else if (!p) ++absent;
+        else if (a != p->mem || e-a != p->size) ++partial;
+        else {
+            ++exact;
+            if (p->lazy == 1 && !p->part && !p->pbytes && !p->segs.lo) ++cold;
+        }
+    }
+    pthread_mutex_unlock(&g_pmu);
+done:
+    if (sg != nvn_sparse_gen() || mg != vka_mem_gen()) why = "changed";
+    if (why) VRED("geometry owners #%llu status=%s", (unsigned long long)sample, why);
+    else VRED("geometry owners #%llu scope=%s rows=%d exact=%u coldExact=%u partial=%u multi=%u absent=%u clipped=%u holePages=%u",
+              (unsigned long long)sample, mask ? "window" : "reservation", nr, exact, cold, partial, multi, absent, clipped, holes);
+}
+// Mode 4, sampled vertex and indirect index misses. Report cold request windows, never demand or authorize.
+// Overlapping pool owners, existing segment coverage and partial window overlap stay unknown.
+void vka_geometry_projection(uint64_t sample, uint64_t addr, uint64_t bytes, uint64_t sg, uint64_t mg, int indirect) {
+    extern uint64_t nvn_geometry_window(uint64_t, uint64_t, unsigned *, uint64_t *, uint64_t *, uint64_t (*)[2], unsigned);
+    extern uint64_t nvn_sparse_gen(void);
+    const uint64_t cap = 16ull << 20, mask = pg_align() - 1;
+    uint64_t span[16][2], lo[16], hi[16], owner[16], total = 0, cold = 0, remaining = 0, prefix = 0;
+    unsigned runs = 0, windows = 0, parts = 0;
+    int ordinary = V.placed && V.placed_range && !V.fd_alias;
+    const char *hold = NULL, *scope = "unknown";
+    // The index sample ends at the first hole, reservation end, or walk cap. No draw length is known.
+    uint64_t limit = indirect ? 32ull << 20 : bytes;
+    if (!limit || (!indirect && limit > cap) || addr > UINT64_MAX - limit) { hold = "extent"; goto report; }
+    prefix = nvn_geometry_window(addr, limit, &runs, &cold, &remaining, span, 16);
+    scope = !remaining ? "outside" : prefix < limit && prefix < remaining ? "hole" :
+            !indirect && prefix == limit ? "binding" : prefix == remaining ? "reservation-end" : "truncated";
+    if (!prefix || (!indirect && prefix != bytes)) { hold = "incomplete"; goto report; }
+    if (indirect ? runs > 16 : runs < 2 || runs > 8) { hold = "runs"; goto report; }
+    if (pthread_mutex_trylock(&g_pmu)) { hold = "busy"; goto report; }
+    if (pthread_rwlock_tryrdlock(&g_rw)) { pthread_mutex_unlock(&g_pmu); hold = "busy"; goto report; }
+    for (unsigned i = 0; i < runs && !hold; ++i) {
+        uint64_t a = span[i][0], e = span[i][1];
+        if (!a || e <= a) { hold = "mapping"; break; }
+        const pool_ent *p = NULL;
+        for (int j = 0; j < g_npool; ++j) {
+            const pool_ent *q = &g_pool[j];
+            if (!q->size || q->mem >= e) continue;
+            if (q->size > UINT64_MAX - q->mem) { hold = "overflow"; break; }
+            if (q->mem + q->size <= a) continue;
+            if (p || q->mem > a || q->mem + q->size < e) { hold = "owner"; break; }
+            p = q;
+        }
+        if (hold) break;
+        if (!p || p->lazy != 1) { hold = !p ? "absent" : p->lazy ? "busy" : "nonlazy"; break; }
+        if (parts_placed(p, a, e)) { hold = "placed"; break; }
+        uint64_t l = p->mem, h = l + p->size;
+        int part = p->part && vkp_part(p->mem, p->size, a, e, part_gran(), &l, &h);
+        if (h > UINT64_MAX - mask) { hold = "overflow"; break; }
+        l &= ~mask; h = (h + mask) & ~mask;
+        int k = sg_find(h - 1);
+        if (k >= 0 && g_sg[k].hi > l) { hold = "coverage"; break; }
+        unsigned j = 0;
+        for (; j < windows; ++j) {
+            if (owner[j] == p->id && l == lo[j] && h == hi[j]) break;
+            if (l < hi[j] && lo[j] < h) { hold = "overlap"; break; }
+        }
+        if (hold || j < windows) continue;
+        owner[windows] = p->id; lo[windows] = l; hi[windows++] = h; parts += part; total += h - l;
+    }
+    pthread_rwlock_unlock(&g_rw);
+    pthread_mutex_unlock(&g_pmu);
+report:
+    if (sg != nvn_sparse_gen() || mg != vka_mem_gen()) hold = "changed";
+    VRED("geometry projection #%llu draw=%s scope=%s prefix=%llu demand=%s placed=%d range=%d fd=%d align=%llu bytes=%llu cold=%llu runs=%u windows=%u parts=%u projected=%llu status=%s",
+         (unsigned long long)sample, indirect ? "index-unknown" : "vertex", scope, (unsigned long long)prefix,
+         !prefix ? "unknown" : !cold ? "all" : cold == prefix ? "none" : "partial",
+         !!V.placed, !!V.placed_range, !!V.fd_alias, (unsigned long long)(mask + 1),
+         (unsigned long long)bytes, (unsigned long long)cold, runs, hold ? 0 : windows, hold ? 0 : parts,
+         (unsigned long long)(hold ? 0 : total), hold ? hold : !ordinary ? "mode" : indirect ? "prefix-only" : total > cap ? "over-cap" : "fits");
+    if (indirect && VKA_ENV("DM_VK_CRUMBS", 0) >= 5) geometry_owners(sample, addr, sg, mg);
+}
 static void lazy_release_note(uintptr_t lo, uintptr_t hi) {
     pthread_mutex_lock(&g_pmu);   // pools not placed yet (DM_VK_PLACE_LAZY) over the range: their storage leaves the guest too
     for (int i = 0; i < g_npool; i++) if (g_pool[i].lazy && g_pool[i].mem < hi && lo < g_pool[i].mem + g_pool[i].size) {
@@ -1630,6 +2055,9 @@ void mtl_pool_del(const void *mem) {
     for (int i = 0; i < g_npool; i++) if (g_pool[i].mem == (uintptr_t)mem) {
         if (g_pool[i].lazy == 2) { pthread_cond_wait(&g_lzcv, &g_pmu); i = -1; continue; }   // being placed (mtl_pool_need): its segments are given back below once it is
         e = g_pool[i]; g_pool[i] = g_pool[--g_npool];
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+        atomic_fetch_add_explicit(&g_pool_epoch, 1, memory_order_release);
+#endif
         if (e.segs.n) sl_begin(&work, &e.segs);
         if (e.lazy == 1) { atomic_fetch_sub(&g_nlazy, 1); g_lazy_bytes -= e.size - (e.pbytes < e.size ? e.pbytes : e.size); }   // (a pool placed by parts: its parts are in segs)
         break;
@@ -1659,7 +2087,15 @@ static int join(int k0, int k1) {
         VRED("joining pool memory %#lx+%#zx: no allocation for it (%.2f GiB placed): its %d parts stay apart", (unsigned long)lo, n, g_placed_bytes / 1073741824.0, cnt);
         vk.vkDestroyBuffer(V.dev, s.buf, NULL); return 0;
     }
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    if (vk.vkBindBufferMemory(V.dev, s.buf, s.mem, 0)) {
+        VRED_ONCE("guest buffer memory bind failed");
+        vk.vkDestroyBuffer(V.dev, s.buf, NULL); vk.vkFreeMemory(V.dev, s.mem, NULL); return 0;
+    }
+    s.allocation = mr.size;
+#else
     vk.vkBindBufferMemory(V.dev, s.buf, s.mem, 0);
+#endif
     if (vk.vkMapMemory(V.dev, s.mem, 0, VK_WHOLE_SIZE, 0, &p) || !p) { VRED("joining pool memory %#lx+%#zx: vkMapMemory failed", (unsigned long)lo, n); vk.vkDestroyBuffer(V.dev, s.buf, NULL); vk.vkFreeMemory(V.dev, s.mem, NULL); return 0; }
     seg_t *old = malloc((size_t)cnt * sizeof *old); if (!old) { vk.vkUnmapMemory(V.dev, s.mem); vk.vkDestroyBuffer(V.dev, s.buf, NULL); vk.vkFreeMemory(V.dev, s.mem, NULL); return 0; }
     memcpy(old, &g_sg[k0], (size_t)cnt * sizeof *old);
@@ -1925,6 +2361,40 @@ uint64_t vka_capture_run(uint64_t *start, uint64_t end) {
     pthread_rwlock_unlock(&g_rw);
     return n;
 }
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+// For GPU-written indirect arguments the base alone must identify one live
+// pool. Two owners can imply different bounds, even with the same placement.
+uint64_t vka_pool_remaining(uint64_t a) {
+    // Cache only a bound for this exact base. Resolve placements and copy
+    // current bytes at every use, including after deferred GPU writes.
+    static __thread uint64_t last_epoch, last_addr, last_size;
+    uint64_t epoch = atomic_load_explicit(&g_pool_epoch, memory_order_acquire);
+    if (epoch == last_epoch && a == last_addr) return last_size;
+    uint64_t n = 0;
+    pthread_mutex_lock(&g_pmu);
+    for (int i = 0; i < g_npool; i++) {
+        const pool_ent *p = &g_pool[i];
+        if (a < p->mem || a - p->mem >= p->size) continue;
+        if (n) { n = 0; break; }
+        n = p->size - (a - p->mem);
+    }
+    pthread_mutex_unlock(&g_pmu);
+    last_epoch = epoch; last_addr = a; last_size = n;
+    return n;
+}
+// A range across two adjacent placements may belong to two unrelated pools.
+int vka_pool_covers(uint64_t a, uint64_t n) {
+    if (!n || n > UINT64_MAX - a) return 0;
+    int found = 0;
+    pthread_mutex_lock(&g_pmu);
+    for (int i = 0; i < g_npool; i++) {
+        const pool_ent *p = &g_pool[i];
+        if (a >= p->mem && n <= p->size && a - p->mem <= p->size - n) { found = 1; break; }
+    }
+    pthread_mutex_unlock(&g_pmu);
+    return found;
+}
+#endif
 // The live memory pools (the frame capture's regions, vka_capture.c): at most max of them, the count returned
 int vka_pools(uint64_t *lo, uint64_t *size, int max) {
     pthread_mutex_lock(&g_pmu);

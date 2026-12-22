@@ -125,6 +125,19 @@ namespace Ryujinx.Graphics.Shader.Instructions
             EmitPopc(context, GetSrcCbuf(context, op.CbufSlot, op.CbufOffset), op.Dest, op.NegB);
         }
 
+        private static (Operand, Operand) GetBitfieldRange(EmitterContext context, Operand range, bool signedExtract)
+        {
+            // A nonempty signed field past the end replicates bit 31. Other fields
+            // past the end are empty. Keep position + size within the SPIR-V word.
+            Operand position = context.BitwiseAnd(range, Const(0xff));
+            Operand size = context.BitfieldExtractU32(range, Const(8), Const(8));
+
+            position = context.IMinimumU32(position, Const(signedExtract ? 31 : 32));
+            size = context.IMinimumU32(size, context.ISubtract(Const(32), position));
+
+            return (position, size);
+        }
+
         private static void EmitBfe(
             EmitterContext context,
             Operand srcA,
@@ -138,9 +151,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 srcA = context.BitfieldReverse(srcA);
             }
 
-            Operand position = context.BitwiseAnd(srcB, Const(0xff));
-
-            Operand size = context.BitfieldExtractU32(srcB, Const(8), Const(8));
+            (Operand position, Operand size) = GetBitfieldRange(context, srcB, isSigned);
 
             Operand res = isSigned
                 ? context.BitfieldExtractS32(srcA, position, size)
@@ -148,14 +159,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             context.Copy(GetDest(rd), res);
 
-            // TODO: CC, X, corner cases.
+            // TODO: CC, X.
         }
 
         private static void EmitBfi(EmitterContext context, Operand srcA, Operand srcB, Operand srcC, int rd)
         {
-            Operand position = context.BitwiseAnd(srcB, Const(0xff));
-
-            Operand size = context.BitfieldExtractU32(srcB, Const(8), Const(8));
+            (Operand position, Operand size) = GetBitfieldRange(context, srcB, false);
 
             Operand res = context.BitfieldInsert(srcC, srcA, position, size);
 
@@ -164,7 +173,11 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
         private static void EmitFlo(EmitterContext context, Operand src, int rd, bool invert, bool sh, bool isSigned)
         {
-            Operand srcB = context.BitwiseNot(src, invert);
+            // Signed shift counts bits equal to the sign. Normalizing to a zero
+            // sign also cancels any complement of the entire source.
+            Operand srcB = sh && isSigned
+                ? context.BitwiseExclusiveOr(src, context.ShiftRightS32(src, Const(31)))
+                : context.BitwiseNot(src, invert);
 
             Operand res;
 

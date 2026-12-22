@@ -40,6 +40,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             x(0x388, InstName.Sts, AStLocalShared, N, writesRd: false);
             x(0x988, InstName.Sts, AStLocalShared, N, writesRd: false);
             x(0x38c, InstName.Atoms, AAtoms, N);
+            x(0x98c, InstName.Atoms, AAtoms, N);
             x(0x38d, InstName.Atoms, AAtomsCas, N);
             x(0x992, InstName.Membar, AMembar, N, writesRd: false);
             x(0x9ab, InstName.Membar, AErrbar, N, writesRd: false);
@@ -249,18 +250,22 @@ namespace Ryujinx.Graphics.Shader.Instructions
         // components and 160 vertices give vertex 109 for word 5609), else as an integer division
         private static Operand AosToSoa(EmitterContext context, Operand off, int[] stage, bool subword = false)
         {
-            int n = Math.Max(stage[5], 1);
-            Operand rel = context.ISubtract(off, Const(stage[4]));
-            Operand inside = context.ICompareLessUnsigned(rel, Const(stage[6]));
+            return AosToSoa(context, off, stage[4], Math.Max(stage[5], 1), stage[6], subword, off);
+        }
+
+        private static Operand AosToSoa(EmitterContext context, Operand off, int start, int n, int bytes, bool subword, Operand outside)
+        {
+            Operand rel = context.ISubtract(off, Const(start));
+            Operand inside = context.ICompareLessUnsigned(rel, Const(bytes));
             Operand w = context.ShiftRightU32(rel, Const(2));
-            Operand v = AosVertex(context, w, n, (uint)Math.Max(stage[6], 0) / 4);
+            Operand v = AosVertex(context, w, n, (uint)Math.Max(bytes, 0) / 4);
             Operand c = context.ISubtract(w, context.IMultiply(v, Const(n)));
             Operand soa = context.IAdd(context.IAdd(context.IMultiply(context.ShiftRightU32(v, Const(5)), Const(n * 0x80)), context.ShiftLeft(context.BitwiseAnd(v, Const(31)), Const(2))), context.ShiftLeft(c, Const(7)));
             if (subword)
             {
                 soa = context.IAdd(soa, context.BitwiseAnd(rel, Const(3)));
             }
-            return context.ConditionalSelect(inside, soa, off);
+            return context.ConditionalSelect(inside, soa, outside);
         }
 
         // w / n for every w below words: by the reciprocal when it gives the quotient for all of them (and w * m stays within 32 bits), else by a division
@@ -484,7 +489,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             if (op is AtomOp.Inc or AtomOp.Dec && x.Bits(73, 75) is 0 or 1)
             {
-                AGlobalIncDec(context, op, lo, hi, Register(x.Rb, RegisterType.Gpr));
+                AGlobalIncDec(context, op, (AtomSize)x.Bits(73, 76), lo, hi, Register(x.Rb, RegisterType.Gpr));
                 return;
             }
 
@@ -500,7 +505,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand value = x.Rb >= RegisterConsts.RegisterZeroIndex ? Const(0) : Register(x.Rb, RegisterType.Gpr);
 
             Operand res = op is AtomOp.Inc or AtomOp.Dec && x.Bits(73, 75) is 0 or 1
-                ? AGlobalIncDec(context, op, lo, hi, value)
+                ? AGlobalIncDec(context, op, (AtomSize)x.Bits(73, 76), lo, hi, value)
                 : EmitAtomicOp(context, StorageKind.GlobalMemory, op, (AtomSize)x.Bits(73, 76), lo, hi, value);
 
             ASet(context, x, res);
@@ -508,11 +513,15 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
         // INC (3) / DEC (4) on global memory, CUDA's atomicInc / atomicDec: EmitAtomicOp has no case for them (the operation vanished, its result 0). A compare-and-swap loop, as ATOMS's:
         // INC: old >= b ? 0 : old + 1; DEC: old == 0 || old > b ? b : old - 1 (unsigned), retried until the word did not change meanwhile; the old value
-        private static Operand AGlobalIncDec(EmitterContext context, AtomOp op, Operand lo, Operand hi, Operand value)
+        private static Operand AGlobalIncDec(EmitterContext context, AtomOp op, AtomSize size, Operand lo, Operand hi, Operand value)
         {
             Operand loop = Label();
             context.MarkLabel(loop);
-            Operand cur = context.Load(StorageKind.GlobalMemory, lo, hi);
+            // Read the word atomically alongside concurrent exchanges. Comparing zero with zero
+            // leaves it unchanged and shares the update's address helper for physical pointers.
+            Operand cur = size == AtomSize.U32
+                ? context.AtomicCompareAndSwap(StorageKind.GlobalMemory, lo, hi, Const(0), Const(0))
+                : context.Load(StorageKind.GlobalMemory, lo, hi);
             Operand next = op == AtomOp.Inc
                 ? context.ConditionalSelect(context.ICompareGreaterOrEqualUnsigned(cur, value), Const(0), context.IAdd(cur, Const(1)))
                 : context.ConditionalSelect(context.BitwiseOr(context.ICompareEqual(cur, Const(0)), context.ICompareGreaterUnsigned(cur, value)), value, context.IAdd(cur, Const(-1)));
@@ -556,6 +565,13 @@ namespace Ryujinx.Graphics.Shader.Instructions
         public static void AAtomsCas(EmitterContext context)
         {
             AmpereOp x = new(context.CurrOp);
+
+            // The two register sources and destination hold single words. SPIN requires CAST.
+            if (x.Bits(72, 78) != 0 || x.Bits(80, 87) != 0 || x.Bits(87, 89) == 2 || x.Bits(89, 105) != 0)
+            {
+                throw AFail(context, "ATOMS.CAS word form");
+            }
+
             Operand ra = x.Ra >= RegisterConsts.RegisterZeroIndex ? Const(0) : AStride(context, x, Register(x.Ra, RegisterType.Gpr));
             Operand offset = context.ShiftRightU32(context.IAdd(ra, Const((int)x.SignedField(40, 64))), Const(2));
             Operand expected = context.Copy(x.Rb >= RegisterConsts.RegisterZeroIndex ? Const(0) : Register(x.Rb, RegisterType.Gpr));
@@ -615,10 +631,31 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             AmpereOp x = new(context.CurrOp);
             bool one = x.Opcode == 0xf8c;
+            bool uniform = x.Opcode == 0x98c;
+            AtomOp op = (AtomOp)x.Bits(87, 91);
+            AtomSize type = (AtomSize)x.Bits(73, 76);
+
+            // SM86 ATOMS [Ra * stride + UR + signed byte offset]. The uniform register occupies 64..69.
+            // Signed words allow ADD, MIN and MAX. Shared F32 allows ADD and preserves subnormals.
+            if (uniform)
+            {
+                bool valid = type switch
+                {
+                    AtomSize.U32 => op <= AtomOp.Exch,
+                    AtomSize.S32 => op <= AtomOp.Max,
+                    AtomSize.F32FtzRn => op == AtomOp.Add,
+                    _ => false,
+                };
+
+                if (!valid || !x.Bit(91) || x.Bits(70, 73) != 0 || x.Bits(76, 78) != 0 || x.Bits(80, 87) != 0 || x.Bits(92, 105) != 0)
+                {
+                    throw AFail(context, "ATOMS uniform address form");
+                }
+            }
 
             // 0xf8c, ATOMS.POPC.INC: an increment by 1 with no source register, the operation field 10 (the hardware sums the warp's lanes on one address; per lane an add of 1). Its one user is
             // Pokemon Pokopia's luminance histogram, hist[bin]++ (2118ab534fac88c6): the field for Rb names a register the shader never wrote on three of its four paths. Other encodings stop here
-            if (one ? x.Bits(87, 91) != 10 || !x.Bit(91) || x.Rd != RegisterConsts.RegisterZeroIndex : x.Bit(91))
+            else if (one ? op != AtomOp.Safeadd || !x.Bit(91) || x.Rd != RegisterConsts.RegisterZeroIndex : x.Bit(91))
             {
                 throw AFail(context, "ATOMS with a uniform register");
             }
@@ -628,30 +665,61 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             if (one)
             {
-                EmitAtomicOp(context, StorageKind.SharedMemory, AtomOp.Add, (AtomSize)x.Bits(73, 76), id, offset, Const(1));
+                EmitAtomicOp(context, StorageKind.SharedMemory, AtomOp.Add, type, id, offset, Const(1));
                 return;
             }
 
             Operand value = x.Rb >= RegisterConsts.RegisterZeroIndex ? Const(0) : Register(x.Rb, RegisterType.Gpr);
-            AtomOp op = (AtomOp)x.Bits(87, 91);
 
             // INC (3) and DEC (4), CUDA's atomicInc / atomicDec: EmitAtomicOp has no case for them and gave 0 with no access. A compare-and-swap loop: the new value from the old one,
             // INC: old >= b ? 0 : old + 1; DEC: old == 0 || old > b ? b : old - 1 (unsigned), retried until the word did not change meanwhile; Rd the old value
             if (op is AtomOp.Inc or AtomOp.Dec && x.Bits(73, 75) is 0 or 1)
             {
+                bool registerCounter = x.Opcode == 0x38c && type == AtomSize.U32 && x.Bits(64, 73) == 0 &&
+                    x.Bits(76, 78) == 0 && x.Bits(80, 87) == 0 && x.Bits(92, 105) == 0;
+
+                // A failed compare-exchange already returned the next expected word. Carry it in
+                // Rd, snapshotting an aliased limit first. RZ has no storage for the retry.
+                bool reuse = registerCounter && x.Rd != RegisterConsts.RegisterZeroIndex;
+
+                if (reuse)
+                {
+                    if (x.Rd == x.Rb)
+                    {
+                        value = context.Copy(value);
+                    }
+
+                    ASet(context, x, context.AtomicAdd(StorageKind.SharedMemory, id, offset, Const(0)));
+                }
+
                 Operand loop = Label();
                 context.MarkLabel(loop);
-                Operand cur = context.Load(StorageKind.SharedMemory, id, offset);
+                Operand cur = reuse
+                    ? Register(x.Rd, RegisterType.Gpr)
+                    : uniform || registerCounter
+                        ? context.AtomicAdd(StorageKind.SharedMemory, id, offset, Const(0))
+                        : context.Load(StorageKind.SharedMemory, id, offset);
                 Operand next = op == AtomOp.Inc
                     ? context.ConditionalSelect(context.ICompareGreaterOrEqualUnsigned(cur, value), Const(0), context.IAdd(cur, Const(1)))
                     : context.ConditionalSelect(context.BitwiseOr(context.ICompareEqual(cur, Const(0)), context.ICompareGreaterUnsigned(cur, value)), value, context.IAdd(cur, Const(-1)));
                 Operand prev = context.AtomicCompareAndSwap(StorageKind.SharedMemory, id, offset, cur, next);
-                context.BranchIfFalse(loop, context.ICompareEqual(prev, cur));
-                ASet(context, x, cur);
+                Operand success = context.ICompareEqual(prev, cur);
+                if (reuse)
+                {
+                    ASet(context, x, prev);
+                }
+
+                context.BranchIfFalse(loop, success);
+
+                if (!reuse)
+                {
+                    ASet(context, x, cur);
+                }
+
                 return;
             }
 
-            Operand res = EmitAtomicOp(context, StorageKind.SharedMemory, op, (AtomSize)x.Bits(73, 76), id, offset, value);
+            Operand res = EmitAtomicOp(context, StorageKind.SharedMemory, op, type, id, offset, value);
 
             ASet(context, x, res);
         }

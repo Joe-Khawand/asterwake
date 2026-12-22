@@ -4,11 +4,15 @@
 // not written again, and a full queue refuses without losing the keys; a stage or pair it cannot write is handed back (unmarked), a removed folder is made again, a pair is
 // appended once across runs; and the layer's mappings: a replaced one is dropped when its last lookup gives it back
 #include "../../gfx/vk_android/vka_shlib.h"
+#include <stdlib.h>
+static int fail_alloc;
+static void *test_calloc(size_t n, size_t size) { return fail_alloc ? NULL : calloc(n, size); }
+#define calloc test_calloc
 #include "../../gfx/vk_android/vka_layerreq.h"
+#undef calloc
 #include "../../gfx/nvn/dmsh_chain.h"
 #include "../../gfx/nvn/dmsh_chain_vk.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
@@ -113,10 +117,10 @@ static vka_lreq *program(const vka_keyset *done, const uint64_t *keys, const cha
     return r;
 }
 // The caller's unmarking (vka_shader.c req_unwritten): the keys and pairs handed back
-static vka_keyset *g_unmark_keys, *g_unmark_pairs; static int g_nunw, g_unw_err;
+static vka_keyset *g_unmark_keys; static vka_pairset *g_unmark_pairs; static int g_nunw, g_unw_err;
 static void unwritten(void *ctx, int pair, uint64_t a, uint64_t b, int err) {
     (void)ctx; g_nunw++; g_unw_err = err;
-    if (pair) { if (g_unmark_pairs) vka_keyset_del(g_unmark_pairs, vka_lreq_pair_id(a, b)); }
+    if (pair) { if (g_unmark_pairs) vka_pairset_del(g_unmark_pairs, vka_lreq_pair_id(a, b)); }
     else if (g_unmark_keys) vka_keyset_del(g_unmark_keys, a);
 }
 static int ask(vka_lrq *q, const char *root, vka_keyset *done, const uint64_t *keys, const char *const *stage, unsigned n) {   // (layer_request) the stages queued
@@ -124,6 +128,63 @@ static int ask(vka_lrq *q, const char *root, vka_keyset *done, const uint64_t *k
     for (unsigned i = 0; i < ns; i++) ks[i] = r->st[i].key;
     if (ns && vka_lrq_push(q, root, r)) { for (unsigned i = 0; i < ns; i++) vka_keyset_add(done, ks[i]); return (int)ns; }
     vka_lreq_free(r); return ns ? -1 : 0;
+}
+
+static void test_many_pairs(const char *root) {
+    static vka_pairset done;
+    const unsigned cap = VKA_KEYSET_CAP;
+    uint64_t first = vka_lreq_pair_id(1, 1), next = vka_lreq_pair_id(1, cap + 1);
+    for (unsigned i = 1; i <= cap; i++) CHECK(vka_pairset_add(&done, vka_lreq_pair_id(1, i)) == 1, "add %u", i);
+    fail_alloc = 1;
+    CHECK(vka_pairset_add(&done, next) == -1 && vka_pairset_has(&done, first) && !vka_pairset_has(&done, next), "failed growth");
+    fail_alloc = 0;
+    for (unsigned i = cap + 1; i <= 2 * cap + 1; i++) CHECK(vka_pairset_add(&done, vka_lreq_pair_id(1, i)) == 1, "grow %u", i);
+    CHECK(vka_pairset_del(&done, first) && !vka_pairset_add(&done, next), "no duplicate in a freed slot");
+    CHECK(vka_pairset_del(&done, next) && !vka_pairset_has(&done, next) && !vka_pairset_del(&done, next), "remove overflow pair");
+    CHECK(vka_pairset_add(&done, first) == 1 && vka_pairset_add(&done, next) == 1, "retry removed pairs");
+    for (unsigned i = 1; i <= 2 * cap + 1; i++) CHECK(vka_pairset_has(&done, vka_lreq_pair_id(1, i)), "lost %u", i);
+
+    // Exercise the writer synchronously, first with a full table and two new pairs.
+    static vka_lrq q = VKA_LRQ_INIT;
+    snprintf(q.root, sizeof q.root, "%s", root);
+    q.unwritten = unwritten; g_unmark_pairs = &done; g_nunw = 0;
+    char path[800]; snprintf(path, sizeof path, "%s/req", root); mkdir(path, 0777);
+    snprintf(path, sizeof path, "%s/req/pairs.tsv", root);
+    FILE *f = fopen(path, "w");
+    if (!f) { CHECK(0, "open pairs"); return; }
+    for (unsigned i = 1; i <= cap; i++) fprintf(f, "%016x\t%016x\n", 1, i);
+    fclose(f);
+    vka_lreq r = {0};
+    vka_lreq_pair(&r, 1, 1); vka_lreq_pair(&r, 1, cap + 1); vka_lreq_pair(&r, 1, cap + 2);
+    fail_alloc = 1;
+    static vka_lrq full = VKA_LRQ_INIT;
+    snprintf(full.root, sizeof full.root, "%s", root);
+    vka_lreq_write(&full, &r); vka_lreq_write(&full, &r);
+    CHECK(full.failed == 4 && full.pairs_read && fsize(path) == 34L * cap, "failed reservations never append untracked pairs");
+    // A later run starts with the first overflow pair already on disk.
+    f = fopen(path, "a");
+    if (!f) { fail_alloc = 0; CHECK(0, "append pairs"); return; }
+    fprintf(f, "%016x\t%016x\n", 1, cap + 1); fclose(f);
+    vka_lreq_write(&q, &r); vka_lreq_write(&q, &r);
+    CHECK(g_nunw == 4 && g_unw_err == ENOMEM && !q.pairs_read && fsize(path) == 34L * (cap + 1), "no appends after incomplete replay");
+    CHECK(vka_pairset_has(&done, first) && !vka_pairset_has(&done, next), "unmark only unconfirmed pairs");
+    fail_alloc = 0;
+    vka_lreq_write(&q, &r); vka_lreq_write(&q, &r);
+    CHECK(q.pairs_read && g_nunw == 4 && fsize(path) == 34L * (cap + 2), "replay and retry append one new pair");
+    static vka_lrq fresh = VKA_LRQ_INIT;
+    snprintf(fresh.root, sizeof fresh.root, "%s", root);
+    vka_lreq_write(&fresh, &r);
+    CHECK(!fresh.failed && vka_pairset_has(&fresh.pseen, vka_lreq_pair_id(1, cap + 2)) && fsize(path) == 34L * (cap + 2), "no duplicates next run");
+
+    // Reserve a pair, fail the append, then retry it after the path becomes writable.
+    char saved[800]; snprintf(saved, sizeof saved, "%s/req/saved", root);
+    CHECK(!rename(path, saved) && !mkdir(path, 0777), "block append");
+    vka_lreq_pair(&r, 1, cap + 3);
+    vka_lreq_write(&q, &r);
+    CHECK(g_nunw == 5 && !vka_pairset_has(&q.pseen, vka_lreq_pair_id(1, cap + 3)), "failed append releases reservation");
+    CHECK(!rmdir(path) && !rename(saved, path), "restore pairs");
+    vka_lreq_write(&q, &r); vka_lreq_write(&q, &r);
+    CHECK(g_nunw == 5 && fsize(path) == 34L * (cap + 3), "failed pair retried once");
 }
 
 static void test_requests(void) {
@@ -202,11 +263,12 @@ static void test_requests(void) {
     pt = slurp(f);
     CHECK(pt && !strcmp(pt, "6666000000000006\t7777000000000007\n6666000000000006\t88\n7777000000000007\t6666000000000006\n"), "a later run: %s", pt ? pt : "(none)"); free(pt);
     // A pair that cannot be appended is handed back
-    static vka_keyset pairs9; static vka_lrq q9 = VKA_LRQ_INIT; q9.unwritten = unwritten; g_unmark_pairs = &pairs9; g_nunw = 0;
-    vka_keyset_add(&pairs9, vka_lreq_pair_id(p6[0], p7[0]));
+    static vka_pairset pairs9; static vka_lrq q9 = VKA_LRQ_INIT; q9.unwritten = unwritten; g_unmark_pairs = &pairs9; g_nunw = 0;
+    vka_pairset_add(&pairs9, vka_lreq_pair_id(p6[0], p7[0]));
     r = calloc(1, sizeof *r); vka_lreq_pair(r, p6[0], p7[0]); vka_lrq_push(&q9, bad, r); vka_lrq_drain(&q9);
-    CHECK(g_nunw == 1 && !vka_keyset_has(&pairs9, vka_lreq_pair_id(p6[0], p7[0])), "an unwritten pair handed back (%d)", g_nunw);
+    CHECK(g_nunw == 1 && !vka_pairset_has(&pairs9, vka_lreq_pair_id(p6[0], p7[0])), "an unwritten pair handed back (%d)", g_nunw);
     CHECK(vka_lreq_pair_id(1, 2) != vka_lreq_pair_id(2, 1) && vka_lreq_pair_id(0, 0), "pair ids");
+    test_many_pairs(root);
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); if (system(cmd)) {}
 }
 

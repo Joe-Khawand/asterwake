@@ -24,6 +24,55 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.Copy(GetDest(op.Dest), res);
         }
 
+        // Maxwell packs the comparator and replacement in consecutive registers.
+        // CAS has its own width and layout fields, but uses the same signed offsets
+        // as ATOM (bytes) and ATOMS (words). Only packed 32-bit CAS is lowered.
+        public static void AtomCas(EmitterContext context)
+        {
+            InstAtomCas op = context.GetOp<InstAtomCas>();
+            ulong bits = context.CurrOp.RawOpCode;
+
+            if (((bits >> 49) & 1) != 0 || op.BcRz != 0 || op.SrcB >= RegisterConsts.RegisterZeroIndex - 1)
+            {
+                throw new System.NotSupportedException("Maxwell AtomCas requires a packed 32-bit register pair.");
+            }
+
+            int offset = (int)(bits >> 28) << 12 >> 12;
+            (Operand lo, Operand hi) = Get40BitsAddress(context, new Register(op.SrcA, RegisterType.Gpr), op.E, offset);
+
+            EmitPackedCas(context, StorageKind.GlobalMemory, lo, hi, op.SrcB, op.Dest);
+        }
+
+        public static void AtomsCas(EmitterContext context)
+        {
+            InstAtomsCas op = context.GetOp<InstAtomsCas>();
+            ulong bits = context.CurrOp.RawOpCode;
+
+            if (context.TranslatorContext.Definitions.Stage != ShaderStage.Compute)
+            {
+                throw new System.NotSupportedException("Maxwell AtomsCas requires a compute shader.");
+            }
+
+            if (((bits >> 52) & 0xf) != 4 || op.AtomsBcRz != 0 || op.SrcB >= RegisterConsts.RegisterZeroIndex - 1)
+            {
+                throw new System.NotSupportedException("Maxwell AtomsCas requires a packed 32-bit register pair.");
+            }
+
+            int words = (int)(bits >> 30) << 10 >> 10;
+            Operand index = context.IAdd(context.ShiftRightU32(GetSrcReg(context, op.SrcA), Const(2)), Const(words));
+
+            EmitPackedCas(context, StorageKind.SharedMemory, Const(context.ResourceManager.SharedMemoryId), index, op.SrcB, op.Dest);
+        }
+
+        private static void EmitPackedCas(EmitterContext context, StorageKind kind, Operand e0, Operand e1, int rb, int rd)
+        {
+            Operand expected = GetSrcReg(context, rb);
+            Operand replacement = GetSrcReg(context, rb + 1);
+            Operand old = context.AtomicCompareAndSwap(kind, e0, e1, expected, replacement);
+
+            context.Copy(GetDest(rd), old);
+        }
+
         public static void Atoms(EmitterContext context)
         {
             if (context.TranslatorContext.Definitions.Stage != ShaderStage.Compute)
@@ -134,7 +183,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             InstRed op = context.GetOp<InstRed>();
 
-            (Operand addrLow, Operand addrHigh) = Get40BitsAddress(context, new Register(op.SrcA, RegisterType.Gpr), op.E, op.Imm20);
+            int sOffset = (op.Imm20 << 12) >> 12;
+
+            (Operand addrLow, Operand addrHigh) = Get40BitsAddress(context, new Register(op.SrcA, RegisterType.Gpr), op.E, sOffset);
 
             EmitAtomicOp(context, StorageKind.GlobalMemory, (AtomOp)op.RedOp, op.RedSize, addrLow, addrHigh, GetDest(op.SrcB));
         }
@@ -208,7 +259,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand lblRetry = Label();
             context.MarkLabel(lblRetry);
 
-            Operand expected = context.Load(storageKind, e0, e1);
+            // Read atomically on every attempt. Integer CAS preserves signed zeros and NaN payloads.
+            Operand expected = context.AtomicCompareAndSwap(storageKind, e0, e1, Const(0), Const(0));
             Operand sum = context.FPAdd(expected, value);
             Operand found = context.AtomicCompareAndSwap(storageKind, e0, e1, expected, sum);
 
@@ -568,7 +620,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
             {
                 Operand carry = context.ICompareLessUnsigned(addrLow, offs);
 
-                addrHigh = context.IAdd(addrHigh, context.ConditionalSelect(carry, Const(1), Const(0)));
+                // Include the signed offset's high word in the carry selection.
+                // For negative offsets the carry cancels the borrow.
+                int offsetHigh = offset >> 31;
+                addrHigh = context.IAdd(addrHigh, context.ConditionalSelect(carry, Const(offsetHigh + 1), Const(offsetHigh)));
             }
 
             return (addrLow, addrHigh);

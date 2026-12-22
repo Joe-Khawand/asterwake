@@ -86,17 +86,65 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
             // nxnative: the host binds storage buffers from bindless constant buffer handles and from the push constants (IGpuAccessor.QueryHostStorageHandles)
             public readonly bool HostAddressBanks;
 
-            public GtsContext(HelperFunctionManager hfm, bool ampere, bool hostAddressBanks)
+            private readonly int _stageBlock;
+            private readonly int _literalWords;
+            private readonly int _computePushWords;
+            private readonly IGpuAccessor _computeConstants;
+
+            public GtsContext(HelperFunctionManager hfm, bool ampere, IGpuAccessor gpuAccessor)
             {
                 _entries = [];
                 _sharedEntries = new Dictionary<LsKey, Dictionary<uint, SearchResult>>();
                 _hfm = hfm;
                 Ampere = ampere;
-                HostAddressBanks = hostAddressBanks;
+                HostAddressBanks = gpuAccessor.QueryHostStorageHandles();
+                if (ampere && !HostAddressBanks)
+                {
+                    _stageBlock = gpuAccessor.QueryAmpereStageBank() - PushCb;
+                    _literalWords = gpuAccessor.QueryConstantBuffer1Size() / 4;
+
+                    // AMapC0 maps compute push block 1 to c[24] + 0x100. Its declared length
+                    // excludes the alignment padding before the following descriptor tables.
+                    if (_stageBlock < 0 && _literalWords >= 2 &&
+                        gpuAccessor.QueryAmpereComputeC0Layout() is { Length: >= 8 } layout &&
+                        (uint)layout[4] <= 0x100 && layout[7] is >= 8 and <= 0x100 &&
+                        ((layout[4] | layout[7]) & 3) == 0)
+                    {
+                        _computePushWords = layout[7] / 4;
+                        _computeConstants = gpuAccessor;
+                    }
+                }
             }
 
             // nxnative: the raw vector load helpers by word count (TryGenerateRawStorageOp), kept apart from _entries, where a scalar load would find them
             public readonly Dictionary<int, int> RawVectorFunctions = [];
+
+            // A shader can add an immutable c1 offset to an address from its push block.
+            // The operands below are in words. Keep unaligned candidates on their existing path.
+            public bool IsStageAddressWithLiteral(Operand address, Operand literal)
+            {
+                if (address.GetCbufSlot() != PushCb || literal.GetCbufSlot() != 1)
+                {
+                    return false;
+                }
+
+                int pointer = address.GetCbufOffset();
+                int word = literal.GetCbufOffset();
+                if (((pointer | word) & 1) != 0 || (uint)word >= _literalWords)
+                {
+                    return false;
+                }
+
+                const int BlockWords = 0x100 / 4;
+                if (_computePushWords != 0)
+                {
+                    // Both 64-bit operands must fit. Only treat a zero-extended c1 pair as an offset.
+                    return (uint)(pointer - BlockWords) < _computePushWords - 1 &&
+                           word + 1 < _literalWords && _computeConstants.ConstantBuffer1Read((word + 1) * 4) == 0;
+                }
+
+                return _stageBlock is >= 1 and <= 5 && pointer / BlockWords == _stageBlock;
+            }
 
             public int AddRawVectorFunction(int count, Function function)
             {
@@ -243,7 +291,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
             TargetLanguage targetLanguage,
             bool ampere)
         {
-            GtsContext gtsContext = new(hfm, ampere, gpuAccessor.QueryHostStorageHandles());
+            GtsContext gtsContext = new(hfm, ampere, gpuAccessor);
 
             foreach (BasicBlock block in blocks)
             {
@@ -1151,14 +1199,9 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
                     int bitSize = operation.StorageKind is StorageKind.GlobalMemoryS8 or StorageKind.GlobalMemoryU8 ? 8 : 16;
                     Operand bitOffset = HelperFunctionManager.GetBitOffset(context, addrLow);
 
-                    Operand lblLoopHead = Label();
-                    context.MarkLabel(lblLoopHead);
-
-                    Operand oldValue = context.Load(StorageKind.GlobalMemory, hostLow, hostHigh);
-                    Operand newValue = context.BitfieldInsert(oldValue, value, bitOffset, Const(bitSize));
-                    Operand casResult = context.AtomicCompareAndSwap(StorageKind.GlobalMemory, hostLow, hostHigh, oldValue, newValue);
-
-                    context.BranchIfTrue(lblLoopHead, context.ICompareNotEqual(casResult, oldValue));
+                    Operand initial = context.AtomicAdd(StorageKind.GlobalMemory, hostLow, hostHigh, Const(0));
+                    GeneratePackedStore(context, initial, value, bitOffset, bitSize, (expected, replacement) =>
+                        context.AtomicCompareAndSwap(StorageKind.GlobalMemory, hostLow, hostHigh, expected, replacement));
                 }
                 else
                 {
@@ -1369,10 +1412,19 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
                 {
                     Operand bitOffset = HelperFunctionManager.GetBitOffset(context, offset);
 
-                    GenerateAtomicCasLoop(context, wordOffset, binding, (memValue) =>
+                    if (targetLanguage == TargetLanguage.Spirv)
                     {
-                        return context.BitfieldInsert(memValue, value, bitOffset, Const(bitSize));
-                    });
+                        Operand initial = context.AtomicAdd(StorageKind.StorageBuffer, binding, Const(0), wordOffset, Const(0));
+                        GeneratePackedStore(context, initial, value, bitOffset, bitSize, (expected, replacement) =>
+                            context.AtomicCompareAndSwap(StorageKind.StorageBuffer, binding, Const(0), wordOffset, expected, replacement));
+                    }
+                    else
+                    {
+                        GenerateAtomicCasLoop(context, wordOffset, binding, (memValue) =>
+                        {
+                            return context.BitfieldInsert(memValue, value, bitOffset, Const(bitSize));
+                        });
+                    }
                 }
                 else
                 {
@@ -1412,6 +1464,30 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
             }
 
             return true;
+        }
+
+        // Neighboring byte and half-word stores can share one word. Start with an atomic
+        // snapshot, then retry with the word returned by the unsuccessful exchange.
+        private static void GeneratePackedStore(
+            EmitterContext context,
+            Operand initial,
+            Operand value,
+            Operand bitOffset,
+            int bitSize,
+            Func<Operand, Operand, Operand> exchange)
+        {
+            Operand current = Local();
+            context.Copy(current, initial);
+            Operand loop = Label();
+            context.MarkLabel(loop);
+
+            // The branch condition may be emitted after the assignment to current.
+            Operand expected = context.Copy(current);
+            Operand replacement = context.BitfieldInsert(expected, value, bitOffset, Const(bitSize));
+            Operand observed = exchange(expected, replacement);
+            Operand retry = context.ICompareNotEqual(observed, expected);
+            context.Copy(current, observed);
+            context.BranchIfTrue(loop, retry);
         }
 
         private static Operand GenerateAtomicCasLoop(EmitterContext context, Operand wordOffset, int binding, Func<Operand, Operand> opCallback)
@@ -1522,7 +1598,8 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
             // NVN2's push constants (c[24]) hold addresses too: PRAGMATA's compute shaders add an offset from c1 to a buffer entry the game pushed (push block 1), and the c1
             // operand, the shader's own constants, was taken for the base (its first word, 8): the buffer had no slot and the shader did not load
             if (base1.Type == OperandType.ConstantBuffer && base2.Type == OperandType.ConstantBuffer &&
-                IsAddressCb(gtsContext, base1.GetCbufSlot()) && !IsAddressCb(gtsContext, base2.GetCbufSlot()))
+                ((IsAddressCb(gtsContext, base1.GetCbufSlot()) && !IsAddressCb(gtsContext, base2.GetCbufSlot())) ||
+                 gtsContext.IsStageAddressWithLiteral(base1, base2)))
             {
                 return GetBaseAddressCbWithOffset(base1, src2, constOffset, handle1);
             }
