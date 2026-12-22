@@ -420,6 +420,7 @@ typedef struct vka_img {
     // Content from guest storage (vka_tex.c storage_mode): track = re-uploaded when the CPU writes its pages (write-protected after each upload, nvn_dirty.c),
     // stamp = the dirty-page generation taken before the last upload, span = the tracked pool range that holds the storage
     int track, wb_pending; uint64_t stamp; const void *span;
+    int follow, gpr_in; uint64_t up_rp;   // tracked by cpu_storage alone; in the set of GPU-drawn ranges (vka_gpuranges.h); the submission (vka_rp_fence) of its last upload
     uint64_t mip_serial;     // newest texture bound over the chain as a color target
     uint64_t mip_pgen;       // generation at the first upload of a minimally tiled mip chain
     uint64_t wb_fence;       // the fence of the submission that holds the last copy of its GPU content back into its storage (vka_tex_writeback; 0: none): vka_wbfollow.h

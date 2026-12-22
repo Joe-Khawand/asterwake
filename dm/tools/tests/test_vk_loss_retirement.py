@@ -74,7 +74,7 @@ static double g_sq_ns = 1;
                          replay.index('static unsigned g_rc_live;') + len('static unsigned g_rc_live;')] + '\n'
         source += function(replay, 'static inline void rc_store(') + '\n'
         functions = ['static VkResult replay_query(', 'static int replay_begin_buffer(',
-                     'static uint64_t sh_get(', 'static void oq_done(', 'static void post_run(']
+                     'static uint64_t sh_get(', 'static uint64_t seg_time(', 'static void oq_done(', 'static void post_run(']
         for signature in functions:
             source += function(replay, signature) + '\n'
         source += device[device.index('enum { POST_RING ='):device.index('uint64_t vka_done(void) {')]

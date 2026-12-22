@@ -496,7 +496,7 @@ static void rc_stats(char *b, size_t n, double frames) {   // every 300 frames w
 }
 uint64_t guest_ns(void);
 static _Atomic uint64_t g_cal_post[NSLOT];   // when a slot's submission had its completion processed (post_run): the tick's measure and DM_VK_TSCAL (below)
-// Counter timestamps by segment (profile gpu_timestamps segment; DM_NVN_GPU_TS=segment / submission overrides it), as nvn_mtl.m's: a timestamp report also writes a GPU
+// Counter timestamps by segment (every game, as the console records them; the profile's gpu_timestamps submission turns it off, DM_NVN_GPU_TS=segment / submission wins): a timestamp report also writes a GPU
 // timestamp where it is recorded (TOP_OF_PIPE for TIMESTAMP_TOP, else BOTTOM_OF_PIPE), and once the submission is done each report gets the completion time less the GPU time
 // from it to the submission's last report, so two reports of one submission bracket the GPU work between them (a game's dynamic resolution and frame pacing read that).
 // Without it every report of a submission reads the same time (the completion)
@@ -509,8 +509,15 @@ static PFN_vkGetQueryPoolResults g_sq_get; static double g_sq_ns;
 enum { SHN = 4 };
 static uint64_t g_sh[NSLOT][SHN][SEGQ]; static _Atomic uint32_t g_sh_use[NSLOT][SHN], g_slot_use[NSLOT]; static int g_slot_nq[NSLOT];
 static void sh_save(unsigned slot);
+static int seg_mode(const char *env, int profile_submission) { return env && *env ? !strcmp(env, "segment") : !profile_submission; }
+// The time (ns) a report gets: its submission's completion less the GPU time from it to the last report. A completion is handled some time after the GPU's end, so the first
+// report of the next submission could read earlier than the last of this one, and a game's unsigned difference of the two would be huge: never before floor, the latest given so far
+static uint64_t seg_time(uint64_t done, uint64_t back, uint64_t floor) {
+    uint64_t t = done > back ? done - back : 0;
+    return t > floor ? t : floor;
+}
 static int seg_ts(void) {
-    if (g_seg < 0) { const char *e = getenv("DM_NVN_GPU_TS"); g_seg = e && *e ? !strcmp(e, "segment") : DM_GAME_GPU_TS_SEGMENT;
+    if (g_seg < 0) { g_seg = seg_mode(getenv("DM_NVN_GPU_TS"), DM_GAME_GPU_TS_SUBMISSION);
                      VLOGQ(perf, "counter timestamps: %s (profile key gpu_timestamps; DM_NVN_GPU_TS=segment / submission)", g_seg ? "GPU time of their place in the submission" : "one time for the whole submission"); }
     return g_seg;
 }
@@ -620,6 +627,8 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
     uint64_t g = guest_ns(); if (!g) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); g = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
     uint64_t ticks = nvn_timestamp_from_ns(g);
     uint64_t gq[SEGQ], tmax = 0; int nq = 0;   // segment timestamps: each report's GPU time, the latest of them
+    static _Atomic uint64_t ts_last; uint64_t ts_floor = atomic_load(&ts_last);   // (the completion of the last submission with reports: seg_time)
+    for (int i = 0; i < n; i++) if (ops[i].kind == 2) { if (g > ts_floor) atomic_store(&ts_last, g); break; }
     for (int i = 0; i < n && g_sqp; i++) if (ops[i].kind == 2 && ops[i].v) {
         uint64_t t = sh_get(ops[i].v - 1, (uint32_t)ops[i].q0, g_sq_get);
         if (!t) { ops[i].v = 0; continue; }
@@ -631,7 +640,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
     // report's type, address and time relative to the completion (negative: earlier), as written into memory below
     static _Atomic int tslog = -1; int tsl = atomic_load(&tslog); if (tsl < 0) { tsl = VKA_ENV("DM_VK_TS_LOG", 0); atomic_store(&tslog, tsl); }
     if (tsl > 0) { char b[700], lb[160]; int k = 0, nt = 0, shown = 0; uint64_t first = 0, last = 0; lb[0] = 0;
-        for (int i = 0, q = 0; i < n; i++) if (ops[i].kind == 2) { uint64_t tk = ticks; double gms = -1; if (ops[i].v && g_sqp && q < nq) { gms = (double)(tmax - gq[q]) * g_sq_ns / 1e6; uint64_t back = (uint64_t)((double)(tmax - gq[q]) * g_sq_ns); tk = nvn_timestamp_from_ns(g > back ? g - back : 0); } q += ops[i].v ? 1 : 0;
+        for (int i = 0, q = 0; i < n; i++) if (ops[i].kind == 2) { uint64_t tk = ticks; double gms = -1; if (ops[i].v && g_sqp && q < nq) { gms = (double)(tmax - gq[q]) * g_sq_ns / 1e6; tk = nvn_timestamp_from_ns(seg_time(g, (uint64_t)((double)(tmax - gq[q]) * g_sq_ns), ts_floor)); } q += ops[i].v ? 1 : 0;
             if (ops[i].type != NVN_COUNTER_TYPE_TIMESTAMP && ops[i].type != NVN_COUNTER_TYPE_TIMESTAMP_TOP) continue;
             uint64_t ns = nvn_timestamp_to_ns(tk); if (!nt) first = ns; last = ns; nt++;
             char one[160]; snprintf(one, sizeof one, " [%s %#llx %+.2f%s%s slot %d gpu-%.2f]", ops[i].type == NVN_COUNTER_TYPE_TIMESTAMP_TOP ? "top" : "bot", (unsigned long long)ops[i].addr, ((double)ns - (double)nvn_timestamp_to_ns(ticks)) / 1e6, ops[i].v ? "" : " completion", "", ops[i].v ? (int)((ops[i].v - 1) / SEGQ) : -1, gms);
@@ -648,7 +657,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
             continue;
         }
         if (ops[i].kind == 2 && ops[i].v) {   // a segment timestamp: the completion time less the GPU time from this report to the last
-            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); uint64_t tk = nvn_timestamp_from_ns(g > back ? g - back : 0), tt = ops[i].type;
+            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); uint64_t tk = nvn_timestamp_from_ns(seg_time(g, back, ts_floor)), tt = ops[i].type;
             uint64_t rec[2] = {DM_GAME_RENDER_COND ? 0 : tk, tk}; (void)tt;
             rc_store(&ops[i], rec); continue;
         }

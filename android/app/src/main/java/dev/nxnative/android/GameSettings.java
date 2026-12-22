@@ -887,7 +887,7 @@ final class GameSettings {
     static String gpuTsLabel(MainActivity a, String id) {
         String m = Prefs.gpuTs(a, id);
         Profile p = Profile.of(id);
-        return m != null ? gpuTsName(m) : Tx.s(R.string.game_game_default_dot, gpuTsName(p == null ? "submission" : p.gpuTs));
+        return m != null ? gpuTsName(m) : Tx.s(R.string.game_game_default_dot, gpuTsName(p == null ? "segment" : p.gpuTs));
     }
 
     /**
@@ -897,7 +897,7 @@ final class GameSettings {
      */
     private static void gpuTiming(MainActivity a, Game g, Runnable done) {
         Profile p = Profile.of(g.titleId);
-        String[] labels = {Tx.s(R.string.game_game_default_name, gpuTsName(p == null ? "submission" : p.gpuTs)), Tx.s(R.string.game_per_segment), Tx.s(R.string.game_per_submission)};
+        String[] labels = {Tx.s(R.string.game_game_default_name, gpuTsName(p == null ? "segment" : p.gpuTs)), Tx.s(R.string.game_per_segment), Tx.s(R.string.game_per_submission)};
         String m = Prefs.gpuTs(a, g.titleId);
         int checked = m == null ? 0 : 1 + Math.max(0, Arrays.asList(GPU_TS).indexOf(m));
         LinearLayout box = new LinearLayout(a);

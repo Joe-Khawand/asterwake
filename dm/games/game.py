@@ -502,7 +502,8 @@ def header(g, runtime=False):
          f'#define DM_GAME_TEX_SOFT {int(tsf == "on")}',
          f'#define DM_GAME_OCCLUSION_SPLIT_PASS {int(oqs == "on")}',
          f'#define DM_GAME_EVENT_WAIT {int(evw == "on")}',
-         f'#define DM_GAME_GPU_TS_SEGMENT {int(gts == "segment")}',
+         f'#define DM_GAME_GPU_TS_SEGMENT {int(gts == "segment")}',   # (the Metal host)
+         f'#define DM_GAME_GPU_TS_SUBMISSION {int(g.get("gpu_timestamps", "") == "submission")}',   # (Android: segment unless the profile says submission)
          f'#define DM_GAME_DRAW_BARRIERS_GAME {int(dbr == "game")}',
          f'#define DM_GAME_VCONV_RANGE {int(vcr == "on")}',
          f'#define DM_GAME_AV1_DAV1D {int(av1 == "dav1d")}',

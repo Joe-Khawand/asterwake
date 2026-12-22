@@ -3289,6 +3289,7 @@ static int frame = 50;
 #define vka_rp_fence() (100 + frame)
 #define vka_frame() frame
 #define block_changed(im) ((void)0)
+#define gpr_note(im) ((void)0)
 """
         code += section("static void gpu_written(", "void vka_img_drawn(")
         code += "static void mark(vka_img *im, int kind) {\n"

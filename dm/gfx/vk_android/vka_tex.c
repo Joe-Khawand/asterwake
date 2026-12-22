@@ -186,9 +186,14 @@ static vka_img **g_live; static int g_nlive, g_livecap; static uint64_t g_live_g
 #include "vka_livemap.h"
 static vkl_index g_lvx;   // (under g_tmu)
 static void live_add(vka_img *im) { if (vkl_add(&g_live, &g_nlive, &g_livecap, &g_lvx, im)) g_live_gen++; }   // caller holds g_tmu
-static void live_del(vka_img *im) { if (vkl_del(g_live, &g_nlive, &g_lvx, im)) g_live_gen++; }                // caller holds g_tmu; nothing when im is not live
+static void gpr_gone(vka_img *im);
+static void live_del(vka_img *im) { gpr_gone(im); if (vkl_del(g_live, &g_nlive, &g_lvx, im)) g_live_gen++; }                // caller holds g_tmu; nothing when im is not live
 static vka_img *live_first(const uint8_t *mem, int *k) { return vkl_first(g_live, g_nlive, &g_lvx, mem, k); }   // the live images whose storage starts at mem: the first, then live_next
 static vka_img *live_next(const vka_img *im, const uint8_t *mem, int *k) { return vkl_next(g_live, g_nlive, &g_lvx, im, mem, k); }
+// GPU content over storage: the images the GPU draws, by range
+#define VKA_GPR_T vka_img
+#include "vka_gpuranges.h"
+static vka_gpr g_gpr;   // (under g_tmu)
 static vksm g_cpuw;   // (under g_tmu) serials the CPU wrote before their image existed (a set: vksm with no images)
 static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_img_bytes;
@@ -1215,9 +1220,30 @@ static int nvn2_sampled_content(const tex_t *t, const vka_fmt *f, unsigned pf, i
     if (d->flags & (NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET | NVN_TEXTURE_FLAGS_SPARSE)) return 0;
     return !gpu_image_over(t->mem);
 }
+static void gpr_gone(vka_img *im) { gpr_del(&g_gpr, im); }
+static void gpr_note(vka_img *im) { if (im->live_ix) gpr_add(&g_gpr, im); }   // (live_del takes it out)
+static uint64_t gpr_drawn(vka_img *im) { return im->refs && im->gpu_owned && !img_pool_dead(im) ? im->gpu_last : 0; }   // (refs 0: parked, its texture finalized: the storage is another texture's)
+static uint64_t gpu_drawn_over(const uint8_t *mem, uint64_t n, const vka_img *self) { return gpr_newest(&g_gpr, mem, n, self, gpr_drawn); }   // caller holds g_tmu
+// The CPU wrote the storage of an image followed with no profile key: 1 = the GPU drew over that storage, through another texture, after the image's last upload. The storage does
+// not hold what was drawn, so nothing is uploaded and the image stops following. In the submission of that upload (up_rp) a draw came after it: one before it would have kept the
+// image from following. Caller holds g_tmu
+static int follow_ends(vka_img *im) {
+    if (!im->follow || gpu_drawn_over(im->mem, im->L.size, im) < im->up_rp) return 0;
+    im->track = im->follow = 0; im->mode = ST_FILL;
+    static uint64_t n; if (n++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x: the GPU drew over its storage after its last upload: it no longer follows the storage", (unsigned long long)im->serial, im->w, im->h, im->d.format);
+    return 1;
+}
+// Whether a sampled texture's storage is its content with no profile key: a block-compressed one is no render target itself (a target drawn over its storage makes it
+// GPU content: gpu_image_over, block_copy), and an uncached pool or a range flushed with nvnMemoryPoolFlushMappedRange is what the CPU published. Left to the profile: a Switch 1
+// uncompressed texture in a cached pool with no such flush, which cannot be told from a target not drawn yet (tex_dirty_upload), and one with the IMAGE flag or first used
+// other than by a sample that the CPU writes again later (tex_flush_upload)
+static int cpu_storage(const tex_t *t, int comp, unsigned pf) {
+    return VKA_ENV("DM_VK_STORAGE_FIRST_USE", 1) != 0 && (comp || (pf & NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED) || nvn_flushed(t->mem, t->L.size));
+}
 static uint64_t g_nvn2_first[2];   // textures taken from their storage at a first sample (nvn2_sampled_content): [0] with data, [1] storage all zero (tracked from zeros)
+static int g_follow;   // (under g_tmu) the last storage_mode chose ST_TRACK by cpu_storage alone
 static int storage_mode(const tex_t *t, const uint8_t *c, const vka_fmt *f, int cpuw, int sampled) {   // c: the storage's content as the GPU will see it (t->mem or gw_content's copy)
-    const nvn_texdesc *d = &t->d;
+    const nvn_texdesc *d = &t->d; g_follow = 0;
     if (!t->mem || d->samples > 1 || f->kind >= 3 || d->target == NVN_TEXTURE_TARGET_BUFFER) return ST_ZERO;
     // A sparse virtual pool's texture (nvn_mtl.m tex_from_storage): a sampled one holds what the CPU wrote into the physical pages mapped behind it (streamed textures), read
     // through the page table and uploaded again when its mappings or those pages change (ST_SPARSE); render targets and images are GPU content. Its address is reserved, inaccessible
@@ -1250,8 +1276,9 @@ static int storage_mode(const tex_t *t, const uint8_t *c, const vka_fmt *f, int 
     // registered it), not linear, and no GPU-written image over its storage (a render target or copy destination sampled through another texture: its storage is
     // stale, and an upload would replace what the GPU drew). A compressed texture stays in: with empty storage it is uploaded from its (zero) storage either way
     // (vka_tex_new, Vulkan cannot clear it), a GPU copy into it ends its tracking (gpu_owned), and left out, a CPU fill after its first sample would never be seen
-    else if (DM_GAME_TEX_DIRTY_UPLOAD && sampled && t->pool && !linear && !(d->flags & (NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_SPARSE))
-             && !(pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL)) && !gpu_image_over(t->mem)) want = ST_TRACK;
+    // Every game gets this where the storage is the texture's content by NVN's own rules (cpu_storage), the key adds the rest
+    else if (sampled && t->pool && !linear && !(d->flags & (NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_SPARSE))
+             && !(pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL)) && !gpu_image_over(t->mem) && (DM_GAME_TEX_DIRTY_UPLOAD || (cpu_storage(t, comp, pf) && !gpu_drawn_over(t->mem, t->L.size, NULL)))) { want = ST_TRACK; g_follow = !DM_GAME_TEX_DIRTY_UPLOAD; }
     else if (!(d->flags & NVN_TEXTURE_FLAGS_COMPRESSIBLE) && t->pool && ((pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED)) || nvn_flushed(t->mem, t->L.size))
              && mem_any_mapped(c, t)) want = ST_FILL;
     // No later CPU writes to follow: a pool the CPU cannot access, a virtual pool (its pages are not the storage's), storage outside every tracked pool, or tracking off
@@ -1264,6 +1291,8 @@ static int storage_mode(const tex_t *t, const uint8_t *c, const vka_fmt *f, int 
                (unsigned long long)t->serial, d->width, d->height, d->depth, d->levels, d->format, d->target, d->flags, pf, t->has_layout, sampled, cpuw, gpu_image_over(t->mem)); }
     return want;
 }
+// Whether a new image starts with no content: zeros, or tracked from storage that is still empty. A GPU-drawn image evicted and made again so has lost what the GPU drew
+static int starts_empty(const tex_t *t, int mode) { return mode == ST_ZERO || (mode == ST_TRACK && !mem_any_mapped(t->mem, t)); }   // caller holds g_tmu
 static uint64_t mem_hash(const uint8_t *p, uint64_t n) { uint64_t h = 1469598103934665603ull, v; uint64_t i = 0; for (; i + 8 <= n; i += 8) { memcpy(&v, p + i, 8); h = (h ^ v) * 1099511628211ull; } for (; i < n; i++) h = (h ^ p[i]) * 1099511628211ull; return h; }
 // GPU writes into guest memory. On the Switch a texture is its storage, so a copy, fill or inline update into that memory (or a shader's store into a storage buffer over it)
 // changes what the texture reads from then on, in GPU order. Here a texture is an image of its own, which the CPU uploads from the storage when the replay records its first use
@@ -1894,6 +1923,7 @@ static void late_hash(vka_img *im, int direct) {
 }
 static void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, int first) {   // stamp, protect, then read (nvn_mtl.m pkg_upload): a write during the copy is seen at the next check
     uint64_t t0 = first ? now_ns() : 0;
+    im->up_rp = vka_rp_fence();
     im->stamp = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size);
     uint64_t t1 = first ? now_ns() : 0;
     // The copy can fault source pages in on the upload helpers before the replay thread hashes the edges.
@@ -3079,7 +3109,7 @@ static void img_first_use(vka_img *im, const tex_t *t, VkCommandBuffer cb, int m
     im->mode = (uint8_t)mode;
     if (im->rs && mode == ST_ZERO && sparse_gpu(t, &im->f)) { im->vbind = 1; sparse_bind(im, cb, 1); }   // (a GPU-written sparse texture: its tiles bound before the clear below)
     // (an upload into the upload batch may send it and go on in the next one: vka_up_cur is where it ended; NULL: none could be begun after a GPU hang)
-    if (mode == ST_TRACK) { im->track = 1; im->span = nvn_dirty_span(t->mem, t->L.size); upload_tracked(im, t, cb, 1); g_st_up[mode]++; if ((cb = vka_up_cur(cb))) vka_barrier(cb); return; }
+    if (mode == ST_TRACK) { im->track = 1; im->follow = g_follow; im->span = nvn_dirty_span(t->mem, t->L.size); upload_tracked(im, t, cb, 1); g_st_up[mode]++; if ((cb = vka_up_cur(cb))) vka_barrier(cb); return; }
     if (mode == ST_SPARSE) { im->vtrack = 1; upload_sparse(im, cb, 1); g_st_up[mode]++; if ((cb = vka_up_cur(cb))) vka_barrier(cb); return; }
     if (mode == ST_FILL) { upload_fill(im, t, cb); g_st_up[mode]++; if ((cb = vka_up_cur(cb))) vka_barrier(cb); return; }   // the copy before the draw or copy that reads it
     g_st_up[ST_ZERO]++;
@@ -4306,8 +4336,9 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             }
             if (im) {
                 uint64_t key = vktl_gone_key(t->mem, t->d.width, t->d.height, t->d.format), frame = vka_frame();
-                im->gpu_again = gpu_take(key, frame, mode == ST_ZERO);
-                if (mode == ST_ZERO && vktl_gone_take(g_sup_gone, key, frame, 3600)) {
+                im->gpu_again = gpu_take(key, frame, mode == ST_ZERO || mode == ST_TRACK);
+                if (im->gpu_again && !starts_empty(t, mode)) im->gpu_again = 0;   // (the storage is read only for an image noted as evicted)
+                if ((mode == ST_ZERO || mode == ST_TRACK) && vktl_gone_take(g_sup_gone, key, frame, 3600) && starts_empty(t, mode)) {
                     im->sup_again = 1;
                     if (vka_sup_diag()) sup_take(im);
                 }
@@ -4659,6 +4690,7 @@ static void img_written_locked(vka_img *im, const char *file, int line, int kind
     if (imgwatch(im->serial)) { static int nl; uint64_t f0 = vka_frame(); if (im->wr_frame != f0 && nl < VKA_ENV("DM_VK_IMG_WATCH_LINES", 400)) { nl++; VLOG("img watch: frame %llu serial %llu %ux%u format %#x written at %s:%d (GPU-drawn before %d)", (unsigned long long)f0, (unsigned long long)im->serial, im->w, im->h, im->d.format, file, line, im->gpu_owned); } }
     block_changed(im);   // a direct GPU write supersedes the cached RT contents
     im->gpu_owned = 1;   // A bind reserves the image. Only gpu_written confirms a new write.
+    gpr_note(im);
     { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_run = f - im->wr_frame <= VKTL_KEEP_FRAMES ? im->wr_run + 1 : 1; im->wr_prev = im->wr_frame; im->wr_frame = f; im->gpu_first = 0; } }   // (vka_draw.c pass_redrawn)
     if (kind != VKA_SUP_BIND) gpu_written(im);
     if (kind && vka_sup_diag()) sup_mark(im, kind);
@@ -6735,6 +6767,7 @@ static void reup_img_(vka_img *im, VkCommandBuffer cb, size_t lo, size_t hi, uin
     reup_log(im, lo, hi);
     if (wbf) { uint64_t k = ++g_wbf_up; if (k <= 4 || !(k & (k - 1))) VLOGQ(tex, "texture serial %llu %ux%u format %#x: the CPU wrote it after its copy-back, its written part uploaded (%llu so far; %llu scans waited for a copy-back; DM_VK_WB_FOLLOW=0 turns this off)",
                                                                  (unsigned long long)im->serial, im->w, im->h, im->d.format, (unsigned long long)k, (unsigned long long)g_wbf_waits); }
+    im->up_rp = vka_rp_fence();
     int rows = VKA_ENV("DM_VK_ROWS", 1);
     if (rows && upload_rows_tracked(im, &t, cb, lo, hi, stamp)) return;
     if (upload_bands_tracked(im, &t, cb, lo, hi, stamp)) { if (g_reup++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x: the bands of its storage that changed re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format); return; }
@@ -6744,7 +6777,7 @@ static void reup_img_(vka_img *im, VkCommandBuffer cb, size_t lo, size_t hi, uin
 // Only a write confined to shared pages could have been skipped. Without the old hashes a write to the
 // texture itself on those pages counts too: an upper bound. This test never supplies a clean verdict.
 static void reup_img(vka_img *im, VkCommandBuffer cb) {
-    if (img_edges_clean(im)) return;
+    if (img_edges_clean(im) || follow_ends(im)) return;
     // A write outside the bounds during or after the scan must stay dirty for the next prepare.
     uint64_t stamp = nvn_dirty_now();
     size_t lo, hi;
@@ -7012,7 +7045,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
             for (uint32_t r = 0; r < g_nrdp; r++) unused[g_rdp[r].k].gpu = 1;   // (a texture ID names it: a shader may read it through the pool, so it is kept and uploaded)
             for (int k = 0; k < nunused; k++) {
                 vka_img *im = unused[k].im;
-                if (ok && !unused[k].gpu) { reup_dropped(im); cpuw_take(im->serial, 1); img_evict_(im, 0, RC_RELEASE); g_unused_n++; continue; }   // (cpuw: made again, its content is the storage's)
+                if (ok && !unused[k].gpu) { reup_dropped(im); if (!im->follow) cpuw_take(im->serial, 1); img_evict_(im, 0, RC_RELEASE); g_unused_n++; continue; }   // (cpuw: made again, its content is the storage's)
                 im->named_frame = vka_frame();
                 reup_img(im, cb);
             }
