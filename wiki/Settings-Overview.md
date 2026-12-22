@@ -62,7 +62,7 @@ Which games recommend what is on each game's page in [Games](Games).
 | | **Time of day** | [Settings: Game](Settings-Game#time-of-day) |
 | | **Advanced** | every switch with a search box: [Settings: Advanced](Settings-Advanced) |
 | | **Shader workers** | Auto shows how many workers the device can use now. It considers available CPU cores, memory and heat. A number sets a lower ceiling. Each start or resume of shader preparation checks the limit again. |
-| | **Users** (the round button with your letter at the top right of Home: **Player ID**, **Choose a picture**, **Use an icon instead**, **Miis**: a list where **Create Mii** adds one and **Import Miis** reads another emulator's Mii database or a ZIP holding it; games that ask for a Mii see these), **Folders**, **Storage**, **Keep the screen on while preparing** | [Saves and storage](Saves-and-Storage), [First start and Prepare](First-Start-and-Prepare) |
+| | **Users** (the round button with your letter at the top right of Home: **Player ID**, **Choose a picture**, **Use an icon instead**, **Miis**: a list where **Create Mii** adds one and **Import Miis** reads another emulator's Mii database or a ZIP holding it; games that ask for a Mii see these), **Folders**, **Storage**, **Keep the screen on while preparing**, **Find missing names and pictures online** (for games whose own files have none; it sends only the game's title ID) | [Saves and storage](Saves-and-Storage), [First start and Prepare](First-Start-and-Prepare) |
 | Help | **Readiness check**, **Graphics self-test**, **Share log**, **Tester settings** | [Troubleshooting](Troubleshooting) |
 | About | build tag, the games this build includes | the list tells you whether your game is in this app |
 

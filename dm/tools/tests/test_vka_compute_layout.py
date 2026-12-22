@@ -27,7 +27,7 @@ def vectors():
 
 def source():
     code = (VK / 'vka_shader.c').read_text()
-    native = code[code.index('static int local_match('):code.index('// DM_VK_LAYER_DIR=')]
+    native = code[code.index('static int local_match(const dmsh_vk_entry *e, const uint32_t dims[4]) {'):code.index('// DM_VK_LAYER_DIR=')]
     def array(b): return '{' + ','.join(map(str, b)) + '}'
     rows = []
     for ctl, body in vectors():
