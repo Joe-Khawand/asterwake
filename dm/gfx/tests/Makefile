@@ -56,6 +56,8 @@ t_dirty_slots: t_dirty_slots.c ../nvn/nvn_dirty.c ../../host/crash.c ../nvn/nvn_
 	clang $(CFLAGS) -o $@ t_dirty_slots.c ../../host/crash.c ../nvn/nvn_dirty.c
 t_dirty_race: t_dirty_race.c ../nvn/nvn_dirty.c ../../host/crash.c ../nvn/nvn_dirty.h $(GAME_H)
 	clang $(CFLAGS) -o $@ t_dirty_race.c ../../host/crash.c
+t_remap_probe: t_remap_probe.c ../vk_android/vka_remap_probe.h
+	clang $(CFLAGS) -I../../third_party/vulkan-headers/include -o $@ t_remap_probe.c
 t_dirty_maps: t_dirty_maps.c ../nvn/nvn_dirty.c ../../host/crash.c ../nvn/nvn_dirty.h ../vk_android/vka_mapbudget.h $(GAME_H)
 	clang $(CFLAGS) -o $@ t_dirty_maps.c ../../host/crash.c
 t_dirty_mpfail: t_dirty_mpfail.c ../nvn/nvn_dirty.c ../../host/crash.c ../nvn/nvn_dirty.h $(GAME_H)

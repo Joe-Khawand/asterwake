@@ -43,14 +43,14 @@ static int vka_placed_probe_n(VkDeviceSize n, int adv) {
     VkDeviceMemory mem; if (vk.vkAllocateMemory(V.dev, &mai, NULL, &mem)) return 0;
     uintptr_t al = adv && V.placed_align > 4096 ? (uintptr_t)V.placed_align : 4096;
     void *base = mmap(NULL, n + al, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0), *at = base == MAP_FAILED ? base : (void *)(((uintptr_t)base + al - 1) & ~(al - 1));
-    int ok = 0; void *q = NULL; VkResult r = VK_ERROR_UNKNOWN;
+    int ok = 0, taken = 0; void *q = NULL; VkResult r = VK_ERROR_UNKNOWN;
     if (base != MAP_FAILED) {
         VkMemoryMapPlacedInfoEXT pi = {VK_STRUCTURE_TYPE_MEMORY_MAP_PLACED_INFO_EXT, .pPlacedAddress = at};
         VkMemoryMapInfoKHR mi = {VK_STRUCTURE_TYPE_MEMORY_MAP_INFO_KHR, .pNext = &pi, .flags = VK_MEMORY_MAP_PLACED_BIT_EXT, .memory = mem, .offset = 0, .size = VK_WHOLE_SIZE};
         r = vk.vkMapMemory2KHR(V.dev, &mi, &q);
         if (!r && q == at) { volatile uint32_t *w = q; w[0] = 0x5eed1234u; w[n / 4 - 1] = 0xc0ffee00u; ok = w[0] == 0x5eed1234u && w[n / 4 - 1] == 0xc0ffee00u; }
-        if (!r) { VkMemoryUnmapInfoKHR ui = {VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO_KHR, .memory = mem}; vk.vkUnmapMemory2KHR(V.dev, &ui); }
-        munmap(base, n + al);
+        if (!r) { VkMemoryUnmapInfoKHR ui = {VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO_KHR, .memory = mem}; taken = !vk.vkUnmapMemory2KHR(V.dev, &ui) && q == at; }
+        vka_probe_release(base, n + al, (uintptr_t)at, n, taken);
     }
     vk.vkFreeMemory(V.dev, mem, NULL);
     if (adv) { if (ok) VLOGQ(dev, "placed maps: advertised by the driver; a test map of %llu KiB works (vkMapMemory2 %d, asked %p, got %p)", (unsigned long long)(n >> 10), r, at, q);
