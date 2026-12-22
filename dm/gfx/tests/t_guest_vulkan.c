@@ -100,6 +100,7 @@ static void guest_thread(void *(*fn)(void *), void *arg, size_t stack) {   // a 
 static VkPipeline pipeline(job j) { guest_thread(make, &j, 16 << 10); return j.out; }
 static int near(uint32_t px, int r, int g, int b, int e) { return abs((int)(px & 255) - r) <= e && abs((int)(px >> 8 & 255) - g) <= e && abs((int)(px >> 16 & 255) - b) <= e; }
 uint32_t *vka_gvk_strides(const uint32_t *w, size_t n, size_t *out); uint32_t *vka_gvk_second(const uint32_t *w, size_t n, size_t *out);
+int vka_gvk_features_missing(const VkPhysicalDeviceFeatures *want, const VkPhysicalDeviceFeatures *have);
 
 static void *game(void *arg) {
     (void)arg;
@@ -116,7 +117,7 @@ static void *game(void *arg) {
     VkPhysicalDevice pd; n = 1; CHECK(g_vkEnumeratePhysicalDevices(inst, &n, &pd));
     VkPhysicalDeviceProperties pp; g_vkGetPhysicalDeviceProperties(pd, &pp); T(pp.vendorID == 0x10de && pp.apiVersion == VK_API_VERSION_1_1, "vendor %#x api %#x", pp.vendorID, pp.apiVersion);
     printf("DEVICE %s (reported as %s)\n", V.props.deviceName, pp.deviceName);
-    g_vkGetPhysicalDeviceMemoryProperties(pd, &mp); VkPhysicalDeviceFeatures ft; g_vkGetPhysicalDeviceFeatures(pd, &ft);
+    g_vkGetPhysicalDeviceMemoryProperties(pd, &mp); for (uint32_t i = 0; i < mp.memoryHeapCount; i++) T(mp.memoryHeaps[i].size <= (uint64_t)sysconf(_SC_PHYS_PAGES) * (uint64_t)sysconf(_SC_PAGESIZE) / 4, "the game is offered more than a quarter of the RAM"); VkPhysicalDeviceFeatures ft; g_vkGetPhysicalDeviceFeatures(pd, &ft);
     VkQueueFamilyProperties qf[4]; n = 4; g_vkGetPhysicalDeviceQueueFamilyProperties(pd, &n, qf); T(n == 1 && qf[0].queueCount >= 3 && (qf[0].queueFlags & 7) == 7, "%u queue families", n);
     struct { VkStructureType t; const void *p; VkFlags f; void *w; } si = {(VkStructureType)1000062000, NULL, 0, &n}; VkSurfaceKHR surf;
     VkResult (*mk)(VkInstance, const void *, const void *, VkSurfaceKHR *) = (void *)g_vkGetInstanceProcAddr(inst, "vkCreateViSurfaceNN"); T(mk != NULL, "vkCreateViSurfaceNN"); CHECK(mk(inst, &si, NULL, &surf));
@@ -124,7 +125,7 @@ static void *game(void *arg) {
     VkBool32 ok = 0; g_vkGetPhysicalDeviceSurfaceSupportKHR(pd, 0, surf, &ok); T(ok, "the surface is not supported");
     VkSurfaceCapabilitiesKHR sc; CHECK(g_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(pd, surf, &sc)); T(sc.currentExtent.width == 1280 || sc.currentExtent.width == 1920, "surface width %u", sc.currentExtent.width);
     float pr[3] = {1, 1, 1}; VkDeviceQueueCreateInfo qi = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueCount = 3, .pQueuePriorities = pr};
-    VkDeviceCreateInfo di = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qi, .enabledExtensionCount = 4, .ppEnabledExtensionNames = de}; CHECK(g_vkCreateDevice(pd, &di, NULL, &dev));
+    VkDeviceCreateInfo di = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qi, .enabledExtensionCount = 4, .ppEnabledExtensionNames = de, .pEnabledFeatures = &(VkPhysicalDeviceFeatures){.samplerAnisotropy = 1}}; CHECK(g_vkCreateDevice(pd, &di, NULL, &dev));
     VkQueue q2; g_vkGetDeviceQueue(dev, 0, 0, &q); g_vkGetDeviceQueue(dev, 0, 2, &q2); T(q == q2 && q == V.q, "the queues are not the host's one queue");
     VkSwapchainCreateInfoKHR ci = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = surf, .minImageCount = 3, .imageFormat = VK_FORMAT_R8G8B8A8_SRGB, .imageExtent = {W, H}, .imageArrayLayers = 1,
         .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, .preTransform = VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR, .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = VK_PRESENT_MODE_FIFO_KHR};
@@ -152,6 +153,8 @@ static void *game(void *arg) {
     // Shaders and pipelines, with the console driver's habits
     static uint32_t moved[4096]; size_t mn = sizeof spv_tex / 4, on = 0; memcpy(moved, spv_tex, sizeof spv_tex); int mc = misplace(moved, mn); mn += mc == 1; T(mc == 1, "the test moved %d array strides", mc);
     uint32_t *fixed = vka_gvk_strides(moved, mn, &on); T(fixed && on == mn - 1, "a misplaced ArrayStride is not put on the array type"); if (fixed) { FILE *f = fopen("stride.spv", "wb"); fwrite(fixed, 4, on, f); fclose(f); } free(fixed);
+    VkPhysicalDeviceFeatures want = {.tessellationShader = 1, .geometryShader = 1, .samplerAnisotropy = 1}, have = {.geometryShader = 1, .samplerAnisotropy = 1};
+    T(vka_gvk_features_missing(&want, &have) == 1 && !vka_gvk_features_missing(&have, &want), "a feature the driver lacks is not told");
     T(!vka_gvk_strides(spv_tex, sizeof spv_tex / 4, &on), "a right module is changed"); T(!vka_gvk_second(spv_tex, sizeof spv_tex / 4, &on), "a shader with one output gets a second source");
     uint32_t *sec = vka_gvk_second(spv_two, sizeof spv_two / 4, &on); T(sec != NULL, "the second source is not found"); if (sec) { FILE *f = fopen("second.spv", "wb"); fwrite(sec, 4, on, f); fclose(f); T(!vka_gvk_second(sec, on, &on), "a shader with an Index is changed"); } free(sec);
     static uint8_t junk[64] = {32, 0, 0, 0, 1, 0, 0, 0, 0xde, 0x10}; VkPipelineCacheCreateInfo pci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = sizeof junk, .pInitialData = junk}; VkPipelineCache pc; CHECK(g_vkCreatePipelineCache(dev, &pci, NULL, &pc));

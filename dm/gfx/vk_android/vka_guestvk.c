@@ -131,16 +131,42 @@ static void family(VkQueueFamilyProperties *p) {
     p->queueFlags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT; p->queueCount = 16; p->minImageTransferGranularity = (VkExtent3D){1, 1, 1};
     uint32_t n = V.qf + 1; VkQueueFamilyProperties *q = calloc(n, sizeof *q); DRV(vkGetPhysicalDeviceQueueFamilyProperties)(V.pd, &n, q); p->timestampValidBits = q[V.qf].timestampValidBits; free(q);
 }
+// A phone's driver offers most of its RAM as GPU memory; the console shares 4 GB with everything else. An engine sizes its texture pools by this number, so on an 8 GB phone it would take what the
+// game's own heap and Android need. A quarter of the RAM: 2 GB of 8, 3 GB of 12. Only the number: no allocation is refused here
+static VkDeviceSize heap_limit(void) { return (VkDeviceSize)sysconf(_SC_PHYS_PAGES) * (VkDeviceSize)sysconf(_SC_PAGESIZE) / 4; }
+static void heaps(VkPhysicalDeviceMemoryProperties *m) { for (uint32_t i = 0; i < m->memoryHeapCount; i++) if (m->memoryHeaps[i].size > heap_limit()) m->memoryHeaps[i].size = heap_limit(); }
+GVK(vkGetPhysicalDeviceMemoryProperties, void, VkPhysicalDevice pd, VkPhysicalDeviceMemoryProperties *m) { DRV(vkGetPhysicalDeviceMemoryProperties)(pd, m); heaps(m); }
+GVK(vkGetPhysicalDeviceMemoryProperties2, void, VkPhysicalDevice pd, VkPhysicalDeviceMemoryProperties2 *m) {
+    DRV(vkGetPhysicalDeviceMemoryProperties2)(pd, m); heaps(&m->memoryProperties);
+    for (VkBaseOutStructure *x = m->pNext; x; x = x->pNext) if (x->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT) {
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT *b = (void *)x; for (uint32_t i = 0; i < m->memoryProperties.memoryHeapCount; i++) if (b->heapBudget[i] > heap_limit()) b->heapBudget[i] = heap_limit(); }
+}
 GVK(vkGetPhysicalDeviceQueueFamilyProperties, void, VkPhysicalDevice pd, uint32_t *n, VkQueueFamilyProperties *p) { (void)pd; if (p && *n) family(p); *n = !p || *n ? 1 : 0; }
 GVK(vkGetPhysicalDeviceQueueFamilyProperties2, void, VkPhysicalDevice pd, uint32_t *n, VkQueueFamilyProperties2 *p) { (void)pd; if (p && *n) family(&p->queueFamilyProperties); *n = !p || *n ? 1 : 0; }
 GVK(vkEnumerateDeviceExtensionProperties, VkResult, VkPhysicalDevice pd, const char *layer, uint32_t *n, VkExtensionProperties *p) {
     (void)pd; if (layer) { *n = 0; return VK_ERROR_LAYER_NOT_PRESENT; }
     const char *e[COUNT(CORE_EXT) + COUNT(MORE_EXT)]; int k = dev_exts(e); return list_exts(e, (uint32_t)k, n, p);
 }
+// The console's GPU has every feature a game turns on; a phone's driver may not. The device is the host's, so the game goes on and the log says what may draw wrongly. Returns how many are missing
+static int features_missing(const VkPhysicalDeviceFeatures *want, const VkPhysicalDeviceFeatures *have) {
+    static const struct { const char *name; size_t at; } F[] = {
+#define FEAT(f) {#f, offsetof(VkPhysicalDeviceFeatures, f)}
+        FEAT(geometryShader), FEAT(tessellationShader), FEAT(fillModeNonSolid), FEAT(multiViewport), FEAT(depthBounds), FEAT(shaderClipDistance), FEAT(shaderCullDistance), FEAT(textureCompressionBC),
+        FEAT(textureCompressionASTC_LDR), FEAT(dualSrcBlend), FEAT(logicOp), FEAT(multiDrawIndirect), FEAT(pipelineStatisticsQuery), FEAT(shaderInt64), FEAT(shaderFloat64), FEAT(shaderInt16), FEAT(sparseBinding),
+#undef FEAT
+    };
+    int n = 0;
+    for (size_t i = 0; i < COUNT(F); i++)
+        if (*(const VkBool32 *)((const char *)want + F[i].at) && !*(const VkBool32 *)((const char *)have + F[i].at)) { n++; LOG("[RED] guest vulkan: the game turns on %s, which this driver lacks", F[i].name); }
+    return n;
+}
 static void cache_start(void);
 GVKB(vkCreateDevice, VkResult, VkPhysicalDevice pd, const VkDeviceCreateInfo *ci, const VkAllocationCallbacks *a, VkDevice *out) {
     (void)pd; (void)a; const char *e[COUNT(CORE_EXT) + COUNT(MORE_EXT)]; int k = dev_exts(e);
     if (ext_missing("device", ci->ppEnabledExtensionNames, ci->enabledExtensionCount, e, k)) return VK_ERROR_EXTENSION_NOT_PRESENT;
+    const VkPhysicalDeviceFeatures *want = ci->pEnabledFeatures;
+    for (const VkBaseInStructure *x = ci->pNext; x; x = x->pNext) if (x->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2) want = &((const VkPhysicalDeviceFeatures2 *)x)->features;
+    if (want) { VkPhysicalDeviceFeatures have; DRV(vkGetPhysicalDeviceFeatures)(V.pd, &have); features_missing(want, &have); }
     cache_start(); *out = V.dev; return VK_SUCCESS;
 }
 static void idle(void) { vka_queue_idle(); }   // (takes the queue lock itself)
@@ -450,3 +476,4 @@ out:
 GVKB(vkCreateComputePipelines, VkResult, VkDevice d, VkPipelineCache pc, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) {
     (void)a; (void)pc; uint64_t fp = vka_fp_host(NULL); VkResult r = DRV(vkCreateComputePipelines)(d, g_pc, n, ci, NULL, out); made(n); vka_fp_back(fp); return r;
 }
+int vka_gvk_features_missing(const VkPhysicalDeviceFeatures *want, const VkPhysicalDeviceFeatures *have) { return features_missing(want, have); }   // t_guest_vulkan
