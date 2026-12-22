@@ -954,6 +954,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         regs[0] = 0; return 0;
     }
     case 0x07:   // ExitProcess(): a success answer let the SDK's exit path run on into its abort, a crash report for a game that only quit
+        dm_program_ended();   // a program that a collection's menu started gives way to that menu (hle_oe.c); it returns when nothing does
         dm_host_shutdown("svcExitProcess");
         for (;;) pause();   // another thread is ending the host already
     case 0x26: {  // Break(reason, ptr, size): SDK fatal abort
@@ -1026,9 +1027,6 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         }
         regs[0] = 0; regs[1] = v; return 0;
     }
-    case 0x07:   // ExitProcess: a program that a collection's menu started gives way to that menu (hle_oe.c); it returns when nothing does, and the answer is the one below
-        dm_program_ended();
-        __attribute__((fallthrough));
     default:
         if (!g_seen[num & 0xff]) { g_seen[num & 0xff] = 1; LOG("SVC %#x x0=%#llx x1=%#llx x2=%#llx (placeholder returns success)", num, regs[0], regs[1], regs[2]); }
         regs[0] = 0; return 0;
