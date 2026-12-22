@@ -236,6 +236,8 @@ static int init_once(void) {
 #endif
     VkPhysicalDeviceProvokingVertexPropertiesEXT pprov = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_PROPERTIES_EXT, .pNext = pp0.pNext};
     if (x_provoking) pp0.pNext = &pprov;
+    int x_clip = VKA_ENV("DM_VK_CLIP_CONTROL", 0) && has_ext(de, nde, VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
+    if (x_clip) dext[ndext++] = VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME;
     VkPhysicalDeviceDiscardRectanglePropertiesEXT pdiscard = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DISCARD_RECTANGLE_PROPERTIES_EXT, .pNext = pp0.pNext};
     if (x_discard) pp0.pNext = &pdiscard;
     VkPhysicalDeviceConservativeRasterizationPropertiesEXT pc = {
@@ -364,6 +366,8 @@ static int init_once(void) {
     LINK(x_list_restart, flist) LINK(x_restart_index, fcut)
     LINK(x_pr, fpr)
     LINK(x_provoking, fprov)
+    static VkPhysicalDeviceDepthClipControlFeaturesEXT fclip = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT};
+    LINK(x_clip, fclip)
     LINK(x_image64, fimage64) LINK(x_code, fcode) LINK(merge, f8) LINK(x_vin, fvin) LINK(x_rob, frob) LINK(x_i8, fi8) LINK(x_div, fdiv) LINK(x_ph, fph) LINK(x_gpl, fgpl) LINK(x_mesh, fmesh) LINK(x_fault, ffault) LINK(x_cr, fcr) LINK(x_tba, ftba) LINK(x_cderiv, fcd)
     static VkPhysicalDeviceRepresentativeFragmentTestFeaturesNV frep = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_REPRESENTATIVE_FRAGMENT_TEST_FEATURES_NV};
     LINK(x_rep, frep)
@@ -392,6 +396,7 @@ static int init_once(void) {
         else fmask.pNext = frep.pNext;
     }
     V.provoking_last = x_provoking && fprov.provokingVertexLast;
+    V.clip_ctl = x_clip && fclip.depthClipControl;
     fprov.transformFeedbackPreservesProvokingVertex = VK_FALSE;
     V.image_cube_array = f2.features.imageCubeArray;
     V.cube_views = VKA_ENV("DM_VK_CUBE_VIEWS", 0);

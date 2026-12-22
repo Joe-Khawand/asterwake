@@ -575,6 +575,7 @@ typedef struct {
     VkPipelineRasterizationProvokingVertexStateCreateInfoEXT provoking;
     VkPipelineRasterizationConservativeStateCreateInfoEXT conservative;
     VkSampleMask sample_mask;
+    VkPipelineViewportDepthClipControlCreateInfoEXT clip;
     VkPipelineViewportStateCreateInfo vp; VkPipelineRasterizationStateCreateInfo rs; VkPipelineMultisampleStateCreateInfo ms; VkPipelineDepthStencilStateCreateInfo ds;
     VkPipelineColorBlendAttachmentState cb[8]; VkPipelineColorBlendStateCreateInfo bs; VkDynamicState dyn[24]; VkPipelineDynamicStateCreateInfo dy;
     VkFormat cf[8]; VkPipelineRenderingCreateInfo ri; VkGraphicsPipelineCreateInfo ci; int tess, mesh;   // mesh: a task / mesh pipeline (pstate_fill)
@@ -675,6 +676,11 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         int fs = order[i] == 1, gl = k->gl_depth && order[i] == last_pre && (s->e->flags & DMSH_VK_F_GL_DEPTH);
         uint32_t fu = 0, fsm = 0; if (fs && k->fs_variant == VKA_FS_RETYPE) fout_masks(s, k, &fu, &fsm);
         int capture = (order[i] == 0 || order[i] == 2) && vka_tf_shader(s);
+        // GL's depth range by the viewport, as the game's GPU does it: the shader is then the same in both conventions, so one part serves both. Not where the position is also
+        // captured or was made by the compute form of a mesh shader, and not a mesh shader's, whose constants are folded into its module
+        if (gl && V.clip_ctl && !mesh && !capture && !s->memu) {
+            gl = 0; P->clip = (VkPipelineViewportDepthClipControlCreateInfoEXT){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT, .negativeOneToOne = VK_TRUE};
+        }
         int slot = fs && sh[0] && sh[0]->memu == 2 && sh[0]->memu_id ? vka_memu_fragment_slot(sh[0], s) : 0;
         if (slot < 0) return 0;
         int rg = vka_shader_tex_range(s);
@@ -743,6 +749,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
     }
     P->vp = (VkPipelineViewportStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};   // one viewport, as nvn_mtl.m draws, unless
     { vka_shader *last = mesh ? sh[7] : sh[2] ? sh[2] : sh[4] ? sh[4] : sh[0]; if (last && vka_shader_multi_vp(last)) P->vp.viewportCount = P->vp.scissorCount = 16; }   // the last stage before the rasterizer picks one
+    if (P->clip.negativeOneToOne) P->vp.pNext = &P->clip;
     P->rs = (VkPipelineRasterizationStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .depthClampEnable = k->depth_clamp && V.depth_clamp,
         .polygonMode = (VkPolygonMode)k->poly_mode, .lineWidth = 1.0f};
     if (k->provoking_last && V.provoking_last) {
@@ -1188,7 +1195,7 @@ enum { L_VI, L_PRE, L_FS, L_FO, L_PREFS, NLIB };
 typedef struct { uint8_t topo; uint32_t vin_static; uint8_t va[sizeof(((vka_gkey *)0)->va)], vb[sizeof(((vka_gkey *)0)->vb)]; } vikey;
 // rp: with classic render passes (DM_VK_CLASSIC_RP) the shader parts are made against the pipeline's render pass (vka_rp_compat), which must be the same for every part
 // of one link; the fragment output's key holds the formats and samples that pick it
-typedef struct { uint64_t mod_id[4]; VkShaderStageFlagBits stage[4]; uint32_t pin[4]; uint8_t gl[4]; VkPipelineLayout layout; VkRenderPass rp; uint8_t depth_clamp, poly_mode, tess, vin_static, patch_cp, provoking_last; } prekey;
+typedef struct { uint64_t mod_id[4]; VkShaderStageFlagBits stage[4]; uint32_t pin[4]; uint8_t gl[4]; VkPipelineLayout layout; VkRenderPass rp; uint8_t depth_clamp, poly_mode, tess, vin_static, patch_cp, provoking_last, clip; } prekey;
 typedef struct { uint64_t mod_id; uint32_t pin, afunc; VkPipelineLayout layout; VkRenderPass rp; uint8_t samples, a2c, vin_static; uint16_t disabled_samples; } fskey;
 typedef struct { uint32_t cfmt[8], dfmt, sfmt; uint8_t ncolor, samples, a2c, logic_en, logic_op, vin_static, att[8][8]; uint16_t disabled_samples; } fokey;
 typedef struct { prekey pre; fskey fs; } prefskey;
@@ -1419,7 +1426,7 @@ static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
                                           pk->pin[i] = pre[i].pNext ? ((const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *)pre[i].pNext)->requiredSubgroupSize : 0; }
     VkRenderPass rp = G->rp = P->ci.renderPass;   // (VK_NULL_HANDLE with dynamic rendering; pstate_fill sets it for classic render passes)
     pk->layout = P->ci.layout; pk->rp = rp; pk->depth_clamp = (uint8_t)P->rs.depthClampEnable; pk->poly_mode = (uint8_t)P->rs.polygonMode; pk->tess = (uint8_t)P->tess; pk->vin_static = (uint8_t)k->vin_static;
-    pk->patch_cp = (uint8_t)k->patch_cp; pk->provoking_last = k->provoking_last && V.provoking_last;
+    pk->patch_cp = (uint8_t)k->patch_cp; pk->provoking_last = k->provoking_last && V.provoking_last; pk->clip = P->clip.negativeOneToOne != 0;
     if (fs) { fk->mod_id = vka_shader_module_id(fs->module); fk->afunc = fs->pSpecializationInfo ? P->afunc : 0; fk->pin = fs->pNext ? ((const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *)fs->pNext)->requiredSubgroupSize : 0; }
     fk->layout = P->ci.layout; fk->rp = rp; fk->samples = (uint8_t)P->ms.rasterizationSamples; fk->a2c = (uint8_t)P->ms.alphaToCoverageEnable; fk->vin_static = (uint8_t)k->vin_static;
     fk->disabled_samples = k->disabled_samples;

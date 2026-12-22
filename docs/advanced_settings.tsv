@@ -551,6 +551,7 @@ DM_VK_CB_RELEASE	developer	Diagnostics			text			both
 DM_VK_CHUNK	advanced	Performance	Submission part size	the GPU waits while a long frame is recorded (smaller parts start it sooner)	number	0..2000 draws|96,300,600	600 draws (0: the whole frame at once)	both					slow;fps		
 DM_VK_CHUNK_PASS	developer	Graphics			text			both							
 DM_VK_CLASSIC_RP	advanced	Performance	Classic render passes		toggle			game		Game settings > Classic render passes					
+DM_VK_CLIP_CONTROL	developer	Graphics			text			both							
 DM_VK_COALESCE_PCT	developer	Graphics			text			both							
 DM_VK_COPY_FMT	developer	Graphics			text		1	both							
 DM_VK_COPY_SLICES	developer	Graphics			text			both							

@@ -28,7 +28,7 @@ static uint64_t pt_id(const vka_shader *sh, uint64_t layout, const vka_gkey *k, 
     struct { uint64_t key, content, layout, tex_u, tex_s, out; uint32_t vin_u, vin_s; uint8_t fs, gl_depth, variant, alpha, pad[4]; } u = {sh->key, sh->chash, layout, .fs = (uint8_t)fs};
     u.tex_u = k->tex_u[fs ? 4 : 0]; u.tex_s = k->tex_s[fs ? 4 : 0];
     if (fs) { u.variant = k->fs_variant; u.alpha = k->alpha_func; if (u.variant == VKA_FS_RETYPE) u.out = vka_pw_fnv(k->cfmt, sizeof k->cfmt, VKA_PW_FNV0); }
-    else { u.vin_u = k->vin_u; u.vin_s = k->vin_s; u.gl_depth = k->gl_depth && (sh->e->flags & DMSH_VK_F_GL_DEPTH); }
+    else { u.vin_u = k->vin_u; u.vin_s = k->vin_s; u.gl_depth = k->gl_depth && !V.clip_ctl && (sh->e->flags & DMSH_VK_F_GL_DEPTH); }
     return vka_pw_fnv(&u, sizeof u, VKA_PW_FNV0);
 }
 static uint32_t *pt_find(uint64_t id) {   // the part's slot, or the free one it would take
@@ -142,12 +142,12 @@ static void pt_learn(void) {
         o += vka_pw_size(&r);
     }
 }
-// The states a pair's parts are made in: earlier runs', else the plain one for both depth conventions
+// The states a pair's parts are made in: earlier runs', else the plain one for both depth conventions (one part for both with V.clip_ctl)
 static int pt_states(uint64_t vs, uint64_t fs, vka_gkey k[2]) {
     if (vkla_guess(&g_pt_learned, vs, fs, (uint32_t)!V.vin_dyn, &k[0])) return 1;
     memset(k, 0, 2 * sizeof *k);
     for (int i = 0; i < 2; i++) { k[i].samples = 1; k[i].poly_mode = VK_POLYGON_MODE_FILL; k[i].vin_static = (uint32_t)!V.vin_dyn; k[i].gl_depth = !i; }
-    return 2;
+    return V.clip_ctl ? 1 : 2;
 }
 static int pt_pair(const ptpair *p, vka_shader *sh[VKA_NSTAGE], vka_layout *lay) {   // 1 = a vertex and a fragment shader of the library, with a layout
     sh[0] = vka_shader_by_key(p->vs); sh[1] = vka_shader_by_key(p->fs);
