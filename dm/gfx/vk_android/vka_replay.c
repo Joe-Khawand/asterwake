@@ -322,6 +322,9 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     if (!head_get(head, hn, "iface", v, sizeof v) || atoi(v) != VCAP_IFACE) RFAIL("the capture's shader interface hashes are of another kind: capture again");
     printf("capture %s: %s frame %s, build %s, host %s, chain %s (this build: chain %s)\n", path, title, frame, build, commit, chain, DMSH_CHAIN);
     apply_env(head, hn);
+#ifdef DM_GENERIC_HOST
+    generic_render_configure(getenv("DM_VK_RENDER_COND"));   // as main.c does at the app's start: without it the game's conditional clears wipe what the live run kept
+#endif
     setenv("DM_VK_STATS", "0", 0);   // frame numbers jump between replays: no every-300-frames lines
     setenv("DM_VK_PREWARM", "0", 0);   // no background pipeline making beside the replay's timings (vka_pso.c prewarm list)
     if (!getenv("DM_VK_SHLIB") && head_get(head, hn, "vk_shlib", v, sizeof v)) setenv("DM_VK_SHLIB", v, 1);
