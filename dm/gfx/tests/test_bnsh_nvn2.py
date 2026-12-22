@@ -3,6 +3,7 @@ control section's stage byte, and words in those slots that are not NVN2 stage r
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
@@ -43,6 +44,16 @@ class Nvn2SlotTests(unittest.TestCase):
         found = split.bnsh_shaders(bnsh({4: (0, 1), 7: (6, 2), 8: (7, 3)}), 0, 'Shader/x.bfsha')
         self.assertEqual(sorted(st for _, st, _, _ in found), ['ms', 'ps', 'ts'])
         self.assertEqual({st: code[0] for _, st, _, code in found}, {'ps': 1, 'ts': 2, 'ms': 3})
+
+    def test_mesh_pair_is_listed_for_preparation(self):
+        """The mesh shader stands in the vertex shader's column; the task shader is no part of the list, and the vertex tables stay without both"""
+        found = split.bnsh_shaders(bnsh({4: (0, 1), 7: (6, 2), 8: (7, 3)}), 0, 'Shader/x.bfsha')
+        tables = split.split_tables([('a', split.last_entries(found), split.var_pairs(found), {})], [], [], [], 1, None, {}, None)
+        key = {st: split.skey(c, code) for _, st, c, code in found}
+        with tempfile.TemporaryDirectory() as d:
+            split.write_outputs(tables, d, None, None, None, None)
+            self.assertEqual((Path(d) / 'source-programs.tsv').read_text(), f'{key["ms"]}\t{key["ps"]}\t1\n')
+        self.assertNotIn(key['ms'], tables['pairs'] + tables['pso'])
 
     def test_other_words_left_alone(self):
         """past slot 5, a word that points outside the file or at no NVN2 control section is not a stage record"""

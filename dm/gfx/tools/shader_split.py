@@ -5811,7 +5811,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
                 pairs |= pr
                 for p in pr:
                     if len(p) == 2: observed.add(p)
-                    elif p[2:] == ('bahs',): observed.add(p[:2])
+                    elif p[2:] in (('bahs',), ('mesh',)): observed.add(p[:2])   # (a mesh shader stands in the vertex shader's column)
         if observed: source_pairs.update(observed)
     del results
     mesh_pairs = {x for x in pairs if x[2:] in (('mesh',), ('task',))}; pairs -= mesh_pairs

@@ -14,6 +14,7 @@
 #include "vka_memu_size.h"
 #include "vka_memu_helpers_spv.h"
 #include "vka_spvpatch.h"
+#include "vka_pwlist.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -123,11 +124,11 @@ vka_shader *vka_memu_vs_of(vka_shader *s, int soa) {
     if (have) return have;
     char err[256] = ""; size_t on = 0;
     uint32_t *o = vka_memu_vs(&d->L, soa, &on, err, sizeof err);
-    VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE; free(o);
+    VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE; uint64_t content = o ? vka_pw_fnv(o, on * 4, VKA_PW_FNV0) : 0; free(o);
     if (!mod) { VRED_ONCE("mesh shader %016llx: the vertex shader of its output not made (%s); its draws are skipped", (unsigned long long)s->key, err[0] ? err : "vkCreateShaderModule failed"); return NULL; }
     vka_shader *v = malloc(sizeof *v);
     if (!v) { vk.vkDestroyShaderModule(V.dev, mod, NULL); return NULL; }
-    derive_init(v, s, &d->ve[soa], mod, 2);
+    derive_init(v, s, &d->ve[soa], mod, 2); v->chash = content;
     v->memu_locs = (uint32_t)vka_memu_vs_locs(&d->L);
     v->memu_id = (uint8_t)d->L.id_slot;
     memset(v->fcomp, 0xf, sizeof v->fcomp);

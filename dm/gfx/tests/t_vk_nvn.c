@@ -508,10 +508,14 @@ static void g_indirect(void) {
 // Background pipelines on (DM_VK_PSO_ASYNC): a new pipeline whose two shader parts exist is joined at the draw, one that needs a compile leaves its draw out until it is made. One frame:
 // target t cleared, then one draw; the pixels it covered
 void nxhost_env_changed(void);
+static void mesh_quad(int fs, const void *c, size_t n) {
+    P(nvnCommandBufferBindProgram)(&cmd, program(S_MS, fs, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, c, n);
+    ((void (*)(NVNcommandBuffer *, int, int))proc("nvnCommandBufferDrawMeshTasks"))(&cmd, 0, 1);
+}
 static int join_frame(NVNtexture *t, int vs, int fs, NVNpolygonMode mode, size_t at) {
     static uint64_t fr = 100; mtl_set_frame(++fr); begin(); states(); target(t, NULL); clearf(0, 0, 0, 0);
     if (fs >= 0) { NVNpolygonState g; P(nvnPolygonStateSetDefaults)(&g); P(nvnPolygonStateSetCullFace)(&g, NVN_FACE_NONE); P(nvnPolygonStateSetPolygonMode)(&g, mode); P(nvnCommandBufferBindPolygonState)(&cmd, &g);
-                   quad(vs, fs, (float[8]){0.3f, 0.7f, 0.1f, 1, 0.2f, 0.4f, 0.6f, 1}, 32, 0.5f); }
+                   float v[8] = {0.3f, 0.7f, 0.1f, 1, 0.2f, 0.4f, 0.6f, 1}; if (vs == S_MS) mesh_quad(fs, v, 32); else quad(vs, fs, v, 32, 0.5f); }
     NVNformat f = P(nvnTextureGetFormat)(t); int w = f == NVN_FORMAT_RGBA32F ? 4 : f == NVN_FORMAT_RGBA16F ? 2 : 1, n = 0;   // words a pixel
     memset(out(at), 0, W * H * 16); read_rt(t, at); submit(); for (int i = 0; i < W * H; i++) n += out(at)[w * i] != 0; return n;
 }
@@ -541,10 +545,6 @@ static void g_cliprange(void) {
     V.clip_ctl = had; P(nvnDeviceSetDepthMode)(&dev, NVN_DEPTH_MODE_NEAR_IS_ZERO);
 }
 // A mesh shader's triangles, on a driver without mesh shaders made by its compute form and drawn by a vertex shader, for both depth conventions: coverage and stored depth
-static void mesh_quad(int fs, const void *c, size_t n) {
-    P(nvnCommandBufferBindProgram)(&cmd, program(S_MS, fs, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, c, n);
-    ((void (*)(NVNcommandBuffer *, int, int))proc("nvnCommandBufferDrawMeshTasks"))(&cmd, 0, 1);
-}
 static void g_mesh(void) {   // (GL's range by the viewport where the driver can; DM_VK_CLIP_CONTROL=0 runs the shader's constant)
     static const NVNformat F[2] = {NVN_FORMAT_RGBA32F, NVN_FORMAT_RGBA16F}; float w1[4] = {1, 1, 1, 1};   // (a format each: a pipeline is made once per key)
     for (int k = 0; k < 2; k++) { P(nvnDeviceSetDepthMode)(&dev, k ? NVN_DEPTH_MODE_NEAR_IS_MINUS_W : NVN_DEPTH_MODE_NEAR_IS_ZERO); const char *by = !k ? "depth from zero" : V.clip_ctl ? "depth from -w, by the viewport" : "depth from -w, by the shader";
@@ -610,20 +610,28 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_make(VkDevice d, VkPipelineCache pc, uin
 }
 void vka_gpl_line(char *, size_t);
 static int some(void *n) { return *(int *)n; }
-int nxhost_vk_prepare_parts(int (*limit)(void *), void *arg);
+// Compute programs never seen before, by their code
+static PFN_vkCreateComputePipelines g_cscreate; static _Atomic int g_newcs;
+static VKAPI_ATTR VkResult VKAPI_CALL m_cs(VkDevice d, VkPipelineCache pc, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
+    static uint64_t had[64]; static int nhad; uint64_t h = 0; pthread_mutex_lock(&g_mmu);
+    for (int i = 0; i < 256; i++) if (g_mm[i].m == ci->stage.module) h = g_mm[i].h;
+    int k = 0; while (k < nhad && had[k] != h) k++; if (k == nhad && k < 64) { had[nhad++] = h; g_newcs++; }
+    pthread_mutex_unlock(&g_mmu); return g_cscreate(d, pc, n, ci, a, p);
+}
+int nxhost_vk_prepare_parts(int (*limit)(void *), void *arg); int vka_memu_helpers(VkPipeline *, VkPipeline *, VkPipelineLayout *);
 static void g_parts(void) {
     if (!V.gpl) { printf("LIMIT parts: no pipeline libraries on this driver\n"); g_limits++; return; }
     g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = m_make; g_mkmod = vk.vkCreateShaderModule; vk.vkCreateShaderModule = m_mod;
     g_cnew = vk.vkCreatePipelineCache; vk.vkCreatePipelineCache = m_cnew; g_cget = vk.vkGetPipelineCacheData; vk.vkGetPipelineCacheData = m_cget;
     char ix[1100], bl[1100]; snprintf(bl, sizeof bl, "%s.parts", getenv("DM_VK_PCACHE")); snprintf(ix, sizeof ix, "%s.idx", bl); unlink(bl); unlink(ix); struct stat st; NVNtexture *a = rt32(), *u = TEX(NVN_FORMAT_RGBA32UI); size_t at = 64 * K;
-    static const int pair[6][2] = {{S_VS, S_FSF}, {S_VS, S_FS2}, {S_VSV, S_FSF}, {S_VS, S_FSU}, {S_VS, S_FS1}, {S_CSF, S_FSF}};   // (the last: not a vertex shader)
-    #define LIST(n) do { FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); for (int i = 0; i < (n); i++) fprintf(f, "%016llx\t%016llx\t%d\n", (unsigned long long)KEY(pair[i][0]), (unsigned long long)KEY(pair[i][1]), 6 - i); fclose(f); } while (0)
+    static const int pair[7][2] = {{S_VS, S_FSF}, {S_VS, S_FS2}, {S_VSV, S_FSF}, {S_VS, S_FSU}, {S_VS, S_FS1}, {S_MS, S_FSF}, {S_CSF, S_FSF}};   // (the last: not a vertex shader)
+    #define LIST(n) do { FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); for (int i = 0; i < (n); i++) fprintf(f, "%016llx\t%016llx\t%d\n", (unsigned long long)KEY(pair[i][0]), (unsigned long long)KEY(pair[i][1]), 7 - i); fclose(f); } while (0)
     #define STORED() (stat(ix, &st) ? -1 : (int)(st.st_size - 40) / 40)
-    LIST(6);
+    LIST(7);
     for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }   // (the draws' shaders are those of the library, as in a game)
     int none = 0, two = 2, r = nxhost_vk_prepare_parts(some, &none); T(r == 1 && !g_compiled, "parts: with no memory for a worker the pass returns %d after %d compiles, expected 1 and none", r, g_compiled);
-    r = nxhost_vk_prepare_parts(some, &two); int made = g_compiled; int nv = V.clip_ctl ? 1 : 2, all7 = 2 * nv + 4;
-    T(r == 0 && made == all7, "parts: the pass returns %d after %d compiles, expected 0 and %d (5 pairs of 2 vertex shaders, each for %d depth conventions, and 4 pixel shaders)", r, made, all7, nv);
+    r = nxhost_vk_prepare_parts(some, &two); int made = g_compiled; int nv = V.clip_ctl ? 1 : 2, all7 = 2 * nv + 4 + 2;   // (a mesh draw's pair: the vertex shader of its output, and the pixel shader with that pair's bindings)
+    T(r == 0 && made == all7, "parts: the pass returns %d after %d compiles, expected 0 and %d (5 pairs of 2 vertex shaders, each for %d depth conventions, and 4 pixel shaders; a mesh draw's 2)", r, made, all7, nv);
     T(STORED() == made, "parts: %d parts in the index, expected %d", STORED(), made);
     { unsigned d = 0, all = 0; FILE *q = fopen("cursor.parts", "r"); T(q && fscanf(q, "1 %*x %u %u", &d, &all) == 2 && d == (unsigned)all7 && all == d, "parts: the progress record says %u of %u, expected %d of both", d, all, all7); if (q) fclose(q); }
     r = nxhost_vk_prepare_parts(some, &two); T(r == 0 && g_compiled == made, "parts: the pass again returns %d after %d more compiles, expected none", r, g_compiled - made);
@@ -637,10 +645,14 @@ static void g_parts(void) {
     for (int i = 0; i < 100 && !g_compiling; i++) usleep(1000);
     n = join_first(a, S_VS, S_FS1, NVN_POLYGON_MODE_FILL, at); for (int i = 0; i < 100 && !n && g_compiling; i++) n = join_frame(a, S_VS, S_FS1, NVN_POLYGON_MODE_FILL, at);
     T(n == W * H && g_compiling, "parts: a pair made before play, left to the background thread, covers %d pixels while another shader compiles (%d), expected %d", n, g_compiling, W * H); g_slow = 0;
+    g_cscreate = vk.vkCreateComputePipelines; vk.vkCreateComputePipelines = m_cs; { VkPipeline h[2]; VkPipelineLayout l; CHECK(vka_memu_helpers(&h[0], &h[1], &l)); }   // (the renderer's own compute programs apart)
+    int cs = g_newcs; r = vka_prepare_mesh_pipeline(KEY(S_MS), 0); T(r == 1 && g_newcs == cs + 1, "parts: a mesh shader's compute program is made (%d), %d new, expected 1 and 1", r, g_newcs - cs); cs = g_newcs;   // (as the compute pass, which needs /proc)
+    n = join_first(a, S_MS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == W * H && g_newcs == cs, "parts: a mesh draw made before play covers %d pixels, expected %d, with %d new compute programs, expected none", n, W * H, g_newcs - cs);
+    vk.vkCreateComputePipelines = g_cscreate;
     { int d = open(bl, O_RDWR); uint8_t b[8192]; ssize_t z = pread(d, b, sizeof b, 0); CHECK(d >= 0 && z > 0 && z < (ssize_t)sizeof b); for (ssize_t i = 0; i < z; i++) b[i] ^= 1; CHECK(pwrite(d, b, (size_t)z, 0) == z); close(d); }   // every blob damaged
     n = join_first(u, S_VS, S_FSU, NVN_POLYGON_MODE_FILL, at); T(n == 0, "parts: a damaged entry covers %d pixels, expected 0 (left out)", n);
     n = join_until(u, S_VS, S_FSU, at); T(n == W * H, "parts: the damaged pair covers %d pixels once play made its parts, expected %d", n, W * H);
-    char line[4096]; void mtl_pso_line(char *, size_t); mtl_pso_line(line, sizeof line); { char *q = strstr(line, "shader parts store"); printf("TIME %.200s\n", q ? q : line); } T(strstr(line, "4 loaded, 0 of another state, ") && !strstr(line, "state, 0 damaged"), "parts: the counts are %s", line);
+    char line[4096]; void mtl_pso_line(char *, size_t); mtl_pso_line(line, sizeof line); { char *q = strstr(line, "shader parts store"); printf("TIME %.200s\n", q ? q : line); } T(strstr(line, "5 loaded, 0 of another state, ") && !strstr(line, "state, 0 damaged"), "parts: the counts are %s", line);
     LIST(1); r = nxhost_vk_prepare_parts(some, &two); T(r == 0 && STORED() == nv + 1, "parts: a list without most of the pairs keeps %d parts (result %d), expected %d", STORED(), r, nv + 1);
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
 }

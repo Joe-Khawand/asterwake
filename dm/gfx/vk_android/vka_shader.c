@@ -1283,12 +1283,14 @@ int vka_shader_from_layer(const vka_shader *s) { return s && s->lib && s->lib !=
 int vka_prepare_source_pair(uint64_t vertex, uint64_t fragment) {
     if (!lib_ready() || g_lib_empty) return 0;
     const dmsh_vk_entry *vs = vka_shlib_find(&g_lib, vertex), *fs = vka_shlib_find(&g_lib, fragment);
-    if (!vs || !fs || vs->stage != DMSH_VK_STAGE_VS || fs->stage != DMSH_VK_STAGE_FS) return 0;
-    vka_shader *sh[VKA_NSTAGE] = {0};
-    sh[0] = vka_shader_make(&g_lib, vertex);
+    int mesh = vs && vs->stage == DMSH_VK_STAGE_MS;   // (in the vertex shader's place; drawn through compute, it gives the vertex shader of its output)
+    if (!vs || !fs || (vs->stage != DMSH_VK_STAGE_VS && !mesh) || fs->stage != DMSH_VK_STAGE_FS) return 0;
+    vka_shader *sh[VKA_NSTAGE] = {0}, *s = vka_shader_make(&g_lib, vertex);
+    if (s && mesh && V.memu) { s = vka_memu_vs_of(s, 0); mesh = 0; }
+    sh[mesh ? 7 : 0] = s;
     sh[1] = vka_shader_make(&g_lib, fragment);
     vka_layout layout;
-    return sh[0] && sh[1] && vka_layout_of(sh, 0, &layout);
+    return s && sh[1] && vka_layout_of(sh, 0, &layout);
 }
 
 // The pipeline cache's stamp (vka_pso.c, vka_pckeep.h): key's entry in the game's library as a hash of its bytes (vka_shlib_entry_hash); with no library (the empty one),

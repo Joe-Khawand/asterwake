@@ -687,7 +687,7 @@ typedef struct vka_shader {
     uint8_t memu_id;                    // generated vertex shader: flat PrimitiveId location + 1. Pixel shader: reads PrimitiveId
     uint8_t memu_known;                 // pixel input information, under vka_memu.c's lock: 0 unread, 1 known, 2 unsupported
     uint32_t memu_locs;                 // generic output (generated vertex) or input (pixel) locations
-    uint64_t chash;                     // its library entry's hash (vka_shlib_entry_hash), for the pipeline cache's stamp (vka_pso.c); 0 = not in the library
+    uint64_t chash;                     // its library entry's hash (vka_shlib_entry_hash), for the pipeline cache's stamp (vka_pso.c); of a mesh draw's generated vertex shader its words'; 0 = not in the library
 } vka_shader;
 // An instanced variant's key (vka_draw.c's instanced runs): its base shader's key XOR this. It is no key of the shader library, and the variant depends on the uniform
 // binding it was made for, which a pipeline key does not record: the prewarm list records the base key and the binding instead (pwrec.inst)
