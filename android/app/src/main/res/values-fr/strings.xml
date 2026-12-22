@@ -391,6 +391,9 @@
     <string name="game_hide_everything_clean_picture">Tout masquer (image propre)</string>
     <string name="game_show_everything">Tout afficher</string>
     <string name="game_pause_when_the_game_comes">Pause quand le jeu revient de l\'arrière-plan</string>
+    <string name="game_finishing_before_stop">"Le jeu termine d\'abord, le plus souvent une sauvegarde.\n\nToucher pour arrêter maintenant"</string>
+    <string name="game_hold_channel">Jeu en arrière-plan</string>
+    <string name="game_hold_waiting">En attente en arrière-plan. Toucher pour revenir.</string>
     <string name="game_paused_n_ntap_to_continue">"En pause\n\nToucher pour continuer  (A ou Start sur une manette)"</string>
     <string name="game_per_segment">Par segment</string>
     <string name="game_pick_the_save_folder_the">Choisissez le dossier de sauvegarde de jeu (celui qui contient les fichiers de la sauvegarde)</string>

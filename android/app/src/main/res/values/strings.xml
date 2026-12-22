@@ -407,6 +407,9 @@
     <string name="game_hide_everything_clean_picture">Hide everything (clean picture)</string>
     <string name="game_show_everything">Show everything</string>
     <string name="game_pause_when_the_game_comes">Pause when the game comes back from the background</string>
+    <string name="game_finishing_before_stop">"The game is finishing first, usually a save.\n\nTap to stop now"</string>
+    <string name="game_hold_channel">Game in the background</string>
+    <string name="game_hold_waiting">Waiting in the background. Tap to go back.</string>
     <string name="game_paused_n_ntap_to_continue">"Paused\n\nTap to continue  (A or Start on a gamepad)"</string>
     <string name="game_per_segment">Per segment</string>
     <string name="game_pick_the_save_folder_the">Pick the save folder (the one that holds the save\'s files)</string>

@@ -377,6 +377,14 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md): its 1920x1080 AV1 opening movie, which a new game plays right after the main menu.
 - **Open:** which phones' decoders fail, and how (no player log yet); a failure after more than 4,096 packets since a key frame resumes the pictures only at the next key frame. Seen beside it, with and without this change: the opening's end of stream came after 9,251, 9,252 or 9,253 of its 9,254 pictures in three of ten runs (11 pictures waiting for a buffer at most: the end-of-stream drain in `cv_decode` takes only up to `CV_HOLD` less those waiting, the rest stay in the decoder); the game went on.
 
+### Android takes the decoder away in the background (H.264 and AAC)
+
+- **Symptom:** after a trip to another app during a movie, the picture stands still or the sound is gone for the rest of the movie.
+- **Cause:** Android reclaims `MediaCodec` decoders from apps in the background; every later call on them fails with a code below -3. `movie_avc_android.c` and `aac_android.c` kept calling the dead decoder.
+- **Fix:** both open a new decoder. H.264 decodes the packets since the last key frame again (at most 16 MiB kept) and drops the pictures already given, so none repeats; it tries five times for one key frame. AAC continues at the next packet.
+- **Check:** `dm/host/tests/t_android_codec_lost.c` (also built as `t_android_aac_lost`) runs both against a stand-in `MediaCodec` that dies; the old H.264 decoder fails it.
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+
 ## Movie players
 
 ### Unity's video planes and checking the movie path

@@ -909,6 +909,40 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Check:** `dm/tools/tests/test_android_gametask.py` (`ResumedBeforeStart`).
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) (AYN Thor, 2026-11-24; fixed in 0.3.51-aw51, not yet run on the phone).
 
+### A game is never told it resumed or that the player wants to stop
+
+- **Symptom:** a game that acts on the resume message (`oe` message 16) does nothing on return from the background; Stop during an autosave loses the save.
+- **Cause:** `hle_oe.c` accepted `SetResumeNotificationEnabled` and never queued message 16. Stop ended the process at once: message 4 (exit requested) was never sent, and `EnterExitRequestHandlingSection` / `LeaveExitRequestHandlingSection` recorded nothing. A console sends message 16 on the way back from its HOME menu or sleep, and gives a game inside that section up to 15 seconds after the exit request.
+- **Fix:** `dm_focus_set` queues 16 when the game leaves Background (focus 3), before the focus message, once the game asked for it. `nxhost_lifecycle(7)`, called by `GameActivity.stop()`, sends 4 and waits up to 15 seconds for a game inside the section; a game outside it ends at once, as before. The screen shows a note after 400 ms, and a tap or a second Stop ends the game immediately.
+- **Check:** `dm/host/tests/t_oe.c`.
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+- **Open:** swiping the game's card out of Recents still ends it at once.
+
+### Android ends a suspended game first (Android)
+
+- **Symptom:** back from another app the game starts over; what was not saved is lost.
+- **Cause:** with its screen gone, the `:game` process counted as cached, the first kind Android ends for memory, and it is by far the largest one. A console keeps the suspended game.
+- **Fix:** `GameHold`, a foreground service in the `:game` process (type `specialUse`), runs from the screen's `onStop` to its return or the game's end. The game stays suspended and no wake lock is held. Its notification goes back to the game. When Android refuses the start, the log has `[RED] background: Android refused to hold the game` and the game waits as before.
+- **Check:** `dm/tools/tests/test_android_manifest.py` (the service is declared). How often a game now survives, and what the suspended process costs in battery now that Android no longer freezes it, are unmeasured.
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+
+### Player 1's controller goes away during play (Android)
+
+- **Symptom:** a Bluetooth controller runs out of battery and the game plays on with no input.
+- **Cause:** nothing acted on the removal of player 1's controller. A console interrupts the game with its controller screen.
+- **Fix:** `GameActivity.onInputDeviceRemoved` pauses the game when player 1's external controller stays away for 1.5 seconds, unless another external controller took player 1 or the controller screen is open. `PadOrder.removed()` hands player 1 to the built-in controls, so they can continue the game.
+- **Check:** `dm/tools/tests/test_android_padorder.py`.
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+- **Open:** the game itself is not told that player 1's controller disconnected.
+
+### Player 1 without a controller in a mode the game does not support
+
+- **Symptom:** a game that supports only handheld play gets no input in console mode, the default; a game without the Handheld style gets none from player 1 in handheld mode.
+- **Cause:** player 1 was on No1 in console mode and on Handheld in handheld mode, whatever `SetSupportedNpadStyleSet` said.
+- **Fix:** `hle_hid.c` `connected_id()` keeps player 1 on No1 in handheld mode when the game takes no Handheld style. A game that takes the Handheld style alone for a second is moved to handheld mode (`undock_check`), with the notifications of a console taken out of its dock.
+- **Check:** `dm/host/tests/t_hid.c` (`t_joy_styles`).
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+
 ### Album calls fail with no album
 
 - **Symptom:** abort in `sm::Initialize` under `capsrv::InitializeForApplication` (`album::Initialize`); calls that reach the album service, found in the imports before they were met.

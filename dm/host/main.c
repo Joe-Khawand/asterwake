@@ -45,6 +45,7 @@ static void guest_main(void) {
     { void dm_oodle_job_maybe(void); dm_oodle_job_maybe(); }   // DM_OODLE_JOB: decode a job file with the game's own Oodle and exit (hle_oodle.c, for the offline shader tools)
     LOG(">>> nnMain"); ((fn0)req("nnMain"))();
     LOG("nnMain returned");
+    { void dm_exit_answered(void); dm_exit_answered(); }   // in answer to the player's Stop (hle_oe.c)
 }
 
 struct dm_flags g_flag;

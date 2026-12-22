@@ -1431,12 +1431,7 @@ int vka_compute_pass_done(unsigned done, unsigned total, unsigned skipped) {
 
 // ---------- Programs ----------
 // By serial (a new serial at every nvnProgramSetShaders; mtl_prog_release drops it): the program's stage keys resolved to shaders, each at the NVN stage its entry names
-typedef struct { uint64_t serial; vka_progsh ps; } prent;
-static prent *g_pr; static size_t g_prcap, g_prn;
-static prent *pr_find(uint64_t s) {
-    if (!g_prcap) return NULL;
-    for (size_t i = hslot(s, g_prcap);; i = (i + 1) & (g_prcap - 1)) { if (!g_pr[i].serial) return NULL; if (g_pr[i].serial == s) return &g_pr[i]; }
-}
+#include "vka_progtab.h"
 #if DM_VK_PUSH_PREFLIGHT
 #include "push_demand.h"
 static int local_match(const dmsh_vk_entry *e, const uint32_t dims[4]);
@@ -1560,22 +1555,10 @@ void vka_push_preflight(int n, const NVNcommandHandle *handles, uint64_t (*seria
     }
 }
 #endif
-
-static void pr_put(uint64_t s, const vka_progsh *ps) {
-    prent *e = pr_find(s); if (e) { e->ps = *ps; return; }
-    if (2 * (g_prn + 1) > g_prcap) {
-        size_t nc = g_prcap ? 2 * g_prcap : 1024; prent *n = calloc(nc, sizeof *n);
-        for (size_t i = 0; i < g_prcap; i++) if (g_pr[i].serial && g_pr[i].serial != ~0ull) { size_t j = hslot(g_pr[i].serial, nc); while (n[j].serial) j = (j + 1) & (nc - 1); n[j] = g_pr[i]; }
-        free(g_pr); g_pr = n; g_prcap = nc; size_t live = 0; for (size_t i = 0; i < nc; i++) live += n[i].serial != 0; g_prn = live;
-    }
-    size_t j = hslot(s, g_prcap); while (g_pr[j].serial && g_pr[j].serial != ~0ull) j = (j + 1) & (g_prcap - 1);
-    if (!g_pr[j].serial) g_prn++;
-    g_pr[j] = (prent){s, *ps};
-}
 void vka_prog_put(uint64_t serial, const vka_progsh *ps) { pthread_mutex_lock(&g_mu); pr_put(serial, ps); pthread_mutex_unlock(&g_mu); }
 void mtl_prog_release(prog_t *p) {
     if (!p || !p->serial) return;
-    pthread_mutex_lock(&g_mu); prent *e = pr_find(p->serial); if (e) { e->serial = ~0ull; memset(&e->ps, 0, sizeof e->ps); } pthread_mutex_unlock(&g_mu);   // a tombstone
+    pthread_mutex_lock(&g_mu); pr_drop(p->serial); pthread_mutex_unlock(&g_mu);
 }
 // Modules are made at the program's first draw (vka_prog_shaders). With DM_VK_PSO_LIBS_AHEAD the program's stage keys are queued for its two shader libraries
 // (vka_pso.c la_main): the game's thread, inside nvnProgramSetShaders, so nothing is resolved here. A stage an NVN2 control section names compute, task or mesh (+0x56,

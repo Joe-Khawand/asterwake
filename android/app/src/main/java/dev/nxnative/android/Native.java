@@ -109,7 +109,7 @@ final class Native {
     /** Display.getRotation(). */
     static native void motionRotation(int rotation);
 
-    /** 0 onPause, 1 onStop, 2 onStart, 3 onResume, 4 pause (the game suspended while its screen shows), 5 continue, 6 process stopping (input_android.h). */
+    /** 0 onPause, 1 onStop, 2 onStart, 3 onResume, 4 pause (the game suspended while its screen shows), 5 continue, 6 process stopping, 7 Stop: returns once the game may be ended (input_android.h). */
     static native void lifecycle(int event);
     static synchronized void stopping() { if (loaded != null) lifecycle(6); }
 

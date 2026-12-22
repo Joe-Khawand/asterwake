@@ -2,7 +2,9 @@
 // copied out through the output format's stride, slice height and crop (av_android.h). The interface is the one hle_movie_avc.c gives on VideoToolbox: SPS / PPS from Configure
 // (csd-0 / csd-1, Annex B or length-prefixed) or the avcC box, or from the stream; one access unit per mavc_decode; pictures in presentation order from mavc_take, all of them with flush.
 // MediaCodec reorders by itself and its pictures come in presentation order, so no reorder queue is needed: a picture is handed out as soon as the decoder gives it. The decoder is
-// asynchronous inside: mavc_decode waits briefly for a picture while none is held, and a flush sends end-of-stream and drains. A new SPS / PPS makes a new decoder, as on Apple
+// asynchronous inside: mavc_decode waits briefly for a picture while none is held, and a flush sends end-of-stream and drains. A new SPS / PPS makes a new decoder, as on Apple.
+// Android takes the decoder away from an app in the background when another app needs it (and a decoder can fail by itself): it then answers only errors. The packets since the last key
+// frame are kept, so a new decoder starts from that key frame and the pictures the game already has are left out: the movie goes on where it was
 #include "../dm.h"
 #include "../hle_movie_avc.h"
 #include "../android/av_android.h"
@@ -11,6 +13,8 @@
 #include <stdatomic.h>
 
 #define QMAX 16
+#define TRIES_MAX 5
+#define KEEP_MAX (16u << 20)   // bytes kept since a key frame; past it a new decoder starts at the next one
 #define PENDING_MAX 8   // packets in the decoder without a picture out before mavc_decode waits for one
 struct mavc {
     uint8_t sps[512], pps[512]; int nsps, npps, dirty;
@@ -21,17 +25,21 @@ struct mavc {
     int pending, eos_sent, eos_done;
     uint8_t *au; size_t aucap;
     int red, red_fmt, rgba;
+    nx_mck k; int failed, tries, notes;   // the packets since the last key frame; the decoder answered an error; decoders made again without a picture since, at most TRIES_MAX a key frame
+    int given, shown;              // pictures this decoder gave since that key frame (below 0: those still to come from before it), and the most any decoder gave: only new ones are kept
 };
 
 mavc *mavc_new(void) { mavc *a = calloc(1, sizeof *a); if (!a) die("movie: AVC decoder allocation failed"); return a; }
-static void close_codec(mavc *a) { if (a->c) { AMediaCodec_stop(a->c); AMediaCodec_delete(a->c); a->c = NULL; } a->pending = a->eos_sent = a->eos_done = 0; }
+static void close_codec(mavc *a) { if (a->c) { AMediaCodec_stop(a->c); AMediaCodec_delete(a->c); a->c = NULL; } a->pending = a->eos_sent = a->eos_done = a->failed = 0; }
+static void new_position(mavc *a) { nx_mck_clear(&a->k); a->given = a->shown = a->tries = 0; }
 void mavc_drop(mavc *a) {
     for (int i = 0; i < a->nq; i++) free(a->q[i].nv12);
     a->nq = 0;
-    if (a->c && (a->pending || a->eos_sent)) AMediaCodec_flush(a->c);   // the decoder's own pictures belong to the old position too; csd given at configure is sent again by MediaCodec
+    new_position(a);
+    if (a->failed || (a->c && (a->pending || a->eos_sent) && AMediaCodec_flush(a->c) != AMEDIA_OK)) close_codec(a);   // the next packet makes a new one; the decoder's own pictures belong to the old position too; csd given at configure is sent again by MediaCodec
     a->pending = a->eos_sent = a->eos_done = 0;
 }
-void mavc_free(mavc *a) { if (!a) return; mavc_drop(a); close_codec(a); free(a->au); free(a); }
+void mavc_free(mavc *a) { if (!a) return; mavc_drop(a); close_codec(a); nx_mck_free(&a->k); free(a->au); free(a); }
 int mavc_queued(const mavc *a) { return a->nq; }
 void mavc_set_rgba(mavc *a) { if (a) a->rgba = 1; }   // converted at mavc_take: the decoder stays as it is
 
@@ -162,6 +170,8 @@ static void out_format(mavc *a) {
 }
 static void keep_picture(mavc *a, const uint8_t *p, size_t n, int64_t pts) {
     nx_yuv_layout L = a->L;
+    if (++a->given <= a->shown) return;   // a picture from before the decoder was made again
+    a->shown = a->given; a->tries = 0;
     if (L.kind == NXYUV_NONE) return;
     if (n < nx_yuv_bytes(&L) && L.slice > L.ct + L.ch) L.slice = L.ct + L.ch;   // a decoder whose slice height overstates its buffer: try the picture's own height
     int W = (L.cw + 1) & ~1, H = (L.ch + 1) & ~1;
@@ -175,7 +185,7 @@ static void drain(mavc *a, int64_t wait_us) {
         AMediaCodecBufferInfo info; ssize_t i = AMediaCodec_dequeueOutputBuffer(a->c, &info, wait_us);
         if (i == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) { out_format(a); continue; }
         if (i == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) continue;
-        if (i < 0) return;
+        if (i < 0) { a->failed = nx_mc_failed((long)i); return; }
         wait_us = 0;
         size_t sz = 0; uint8_t *b = AMediaCodec_getOutputBuffer(a->c, (size_t)i, &sz);
         if (b && info.size > 0 && (size_t)info.offset + (size_t)info.size <= sz) { keep_picture(a, b + info.offset, (size_t)info.size, info.presentationTimeUs); if (a->pending) a->pending--; }
@@ -188,46 +198,67 @@ static ssize_t input_slot(mavc *a) {   // an input buffer, taking pictures out m
     for (int k = 0; k < 50; k++) {
         ssize_t i = AMediaCodec_dequeueInputBuffer(a->c, 10000);
         if (i >= 0) return i;
+        if (nx_mc_failed((long)i)) { a->failed = 1; return -1; }
         drain(a, 10000);
+        if (a->failed) return -1;
     }
     return -1;
 }
-typedef struct { mavc *a; size_t len; int picture; } au_ctx;
+typedef struct { mavc *a; size_t len; int picture, key; } au_ctx;
 static void au_add(void *ctx, const uint8_t *nal, size_t n) {   // the access unit in Annex B, without parameter sets (they are in the decoder's csd)
     au_ctx *c = ctx; mavc *a = c->a; int t = nal[0] & 31;
     if (t == 7 || t == 8) { keep_ps(a, nal, n); return; }
     if (t == 9) return;
     if (t >= 1 && t <= 5) c->picture = 1;
+    if (t == 5) c->key = 1;
     if (c->len + 4 + n > a->aucap) { a->aucap = (c->len + 4 + n) * 2; a->au = realloc(a->au, a->aucap); if (!a->au) die("movie: AVC buffer allocation failed"); }
     uint8_t *o = a->au + c->len; o[0] = o[1] = o[2] = 0; o[3] = 1; memcpy(o + 4, nal, n); c->len += 4 + n;
 }
-int mavc_decode(mavc *a, const uint8_t *p, int n, int64_t pts_us) {
-    au_ctx c = {a, 0, 0}; each_nal(p, (size_t)n, au_add, &c, a->nal_width);
-    if (!c.len) return 0;
-    if ((a->dirty || !a->c) && !open_codec(a)) return -1;
-    if (a->eos_sent) { AMediaCodec_flush(a->c); a->pending = a->eos_sent = a->eos_done = 0; }   // packets after the end of a stream without a seek: a new stream
+static int feed(mavc *a, const uint8_t *au, size_t len, int64_t pts_us, int picture) {   // one access unit into the decoder, and the pictures that are ready out of it
     ssize_t i = input_slot(a);
+    if (a->failed) return -1;
     if (i < 0) { if (!a->red++) LOG("[RED] movie: %s takes no input (first case): a packet is dropped", a->name); return -1; }
     size_t cap = 0; uint8_t *b = AMediaCodec_getInputBuffer(a->c, (size_t)i, &cap);
-    if (!b || c.len > cap) { AMediaCodec_queueInputBuffer(a->c, (size_t)i, 0, 0, 0, 0); if (!a->red++) LOG("[RED] movie: AVC access unit of %zu bytes, the input buffer has %zu", c.len, cap); return -1; }
-    memcpy(b, a->au, c.len);
-    if (AMediaCodec_queueInputBuffer(a->c, (size_t)i, 0, c.len, (uint64_t)(pts_us < 0 ? 0 : pts_us), 0) != AMEDIA_OK) { if (!a->red++) LOG("[RED] movie: AVC packet not queued (first case)"); return -1; }
-    if (c.picture) a->pending++;
+    if (!b || len > cap) { AMediaCodec_queueInputBuffer(a->c, (size_t)i, 0, 0, 0, 0); if (!a->red++) LOG("[RED] movie: AVC access unit of %zu bytes, the input buffer has %zu", len, cap); return -1; }
+    memcpy(b, au, len);
+    if (AMediaCodec_queueInputBuffer(a->c, (size_t)i, 0, len, (uint64_t)(pts_us < 0 ? 0 : pts_us), 0) != AMEDIA_OK) { a->failed = 1; return -1; }
+    if (picture) a->pending++;
     drain(a, a->nq ? 0 : 8000);
-    for (int k = 0; k < 10 && a->pending > PENDING_MAX && !a->nq; k++) drain(a, 20000);
-    return 0;
+    for (int k = 0; k < 10 && a->pending > PENDING_MAX && !a->nq && !a->failed; k++) drain(a, 20000);
+    return a->failed ? -1 : 0;
+}
+static int recover(mavc *a) {   // the decoder answered an error: a new one, from the last key frame on. 1 = it runs and has every packet
+    if (!a->failed || a->tries >= TRIES_MAX) return 0;
+    a->tries++;
+    if (a->notes++ < 8) LOG("movie: %s stopped answering (taken by Android in the background, or failed): a new decoder, %d packets again since the last key frame", a->name, a->k.n);
+    if (!open_codec(a)) { a->failed = 1; return 0; }
+    a->given = 0; if (a->shown < 0) a->shown = 0;
+    for (int i = 0; i < a->k.n && !a->failed; i++) feed(a, a->k.p[i].d, a->k.p[i].n, a->k.p[i].pts, 1);
+    return !a->failed;
+}
+int mavc_decode(mavc *a, const uint8_t *p, int n, int64_t pts_us) {
+    au_ctx c = {a, 0, 0, 0}; each_nal(p, (size_t)n, au_add, &c, a->nal_width);
+    if (!c.len) return 0;
+    if (a->eos_sent) { if (AMediaCodec_flush(a->c) != AMEDIA_OK) close_codec(a); new_position(a); a->pending = a->eos_sent = a->eos_done = 0; }   // packets after the end of a stream without a seek: a new stream
+    if ((a->dirty || (!a->c && !a->failed)) && !open_codec(a)) return -1;
+    if (c.key) { a->given = a->shown = -a->pending; a->tries = 0; }
+    if (c.picture) nx_mck_packet(&a->k, a->au, c.len, pts_us, c.key);
+    if (a->k.bytes > KEEP_MAX) { nx_mck_drop(&a->k); a->k.lost = 1; }
+    if (!a->failed && !feed(a, a->au, c.len, pts_us, c.picture)) return 0;
+    return a->failed && recover(a) ? 0 : -1;
 }
 static void end_of_stream(mavc *a) {   // flush: every picture still inside the decoder comes out
-    if (!a->c || a->eos_done) return;
+    if (!a->c || a->eos_done || a->failed) return;
     if (!a->eos_sent) {
         ssize_t i = input_slot(a); if (i < 0) return;
         AMediaCodec_queueInputBuffer(a->c, (size_t)i, 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM); a->eos_sent = 1;
     }
-    for (int k = 0; k < 50 && !a->eos_done && !a->nq; k++) drain(a, 20000);
+    for (int k = 0; k < 50 && !a->eos_done && !a->nq && !a->failed; k++) drain(a, 20000);
 }
 int mavc_take(mavc *a, int flush, uint8_t *dst, int w, int h, int64_t *pts_us) {
-    if (a->c) drain(a, 0);
-    if (!a->nq && flush) end_of_stream(a);
+    if (a->c && !a->failed) drain(a, 0);
+    if (a->failed) recover(a);
+    if (!a->nq && flush) { end_of_stream(a); if (a->failed && recover(a) && !a->nq) end_of_stream(a); }
     if (!a->nq) return 0;
     uint8_t *f = a->q[0].nv12; int pw = a->q[0].w, ph = a->q[0].h; if (pts_us) *pts_us = a->q[0].pts;
     memmove(a->q, a->q + 1, --a->nq * sizeof a->q[0]);

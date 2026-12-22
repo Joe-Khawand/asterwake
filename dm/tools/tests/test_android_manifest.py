@@ -1,4 +1,4 @@
-"""Every activity the app starts by class (new Intent(…, X.class)) is declared in the manifest: an undeclared one crashes the app at the tap
+"""Every activity or service the app starts by class (new Intent(…, X.class)) is declared in the manifest: an undeclared one crashes the app at the tap
 (ActivityNotFoundException; Settings › Display › Companion started CompanionImport, which had no entry)."""
 import re
 import unittest
@@ -14,7 +14,7 @@ class ManifestActivities(unittest.TestCase):
         started = set()
         for f in SRC.glob('*.java'):
             started |= set(re.findall(r'new Intent\([^;]*?,\s*([A-Z]\w*)\.class\)', f.read_text(encoding='utf-8')))
-        declared = set(re.findall(r'<activity\s+android:name="\.(\w+)"', MANIFEST.read_text(encoding='utf-8')))
+        declared = set(re.findall(r'<(?:activity|service)\s+android:name="\.(\w+)"', MANIFEST.read_text(encoding='utf-8')))
         self.assertIn('CompanionImport', started)
         self.assertEqual(sorted(started - declared), [])
 

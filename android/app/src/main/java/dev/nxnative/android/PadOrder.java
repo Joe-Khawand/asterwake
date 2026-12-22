@@ -20,6 +20,8 @@ import java.util.Set;
  *     the on-screen controls. A built-in controller (a handheld's) gets its player from its first press.</li>
  * <li>A device that gets a player takes player 1 when player 1 is free or held by a device of a worse rank (Host.first: they trade players); one that gets it by
  *     its input also when player 1's device is of the same rank and no controller (BUILT_IN, OTHER): the device the player uses wins over one that woke by itself.</li>
+ * <li>When player 1's device goes and nothing else has its player, a handheld's built-in controller that has a player becomes player 1: the player goes on with the
+ *     controller in the device. The one that went takes player 1 back when it returns (it ranks better).</li>
  * </ul>
  */
 final class PadOrder {
@@ -76,7 +78,15 @@ final class PadOrder {
         return atConnect(p, chosen) && join(p, false);
     }
 
-    void removed(int id) { pads.remove(id); playing.remove(id); }
+    /** A device went (the host has freed its player) */
+    void removed(int id) {
+        pads.remove(id); playing.remove(id);
+        if (holderOfFirst() != null) return;
+        for (int left : playing) {
+            Pad p = pads.get(left);
+            if (p != null && !p.external && rank(p, chosen) <= BUILT_IN) { host.first(p); return; }
+        }
+    }
 
     /** Whether the device's events go to the host: it has a player */
     boolean plays(int id) { return playing.contains(id); }

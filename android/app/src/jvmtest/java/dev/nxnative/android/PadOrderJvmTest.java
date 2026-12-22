@@ -81,6 +81,17 @@ public final class PadOrderJvmTest {
         o.connected(GAMESIR);
         check(h.player(22) == 0, "an external controller still comes first");
 
+        h.owner[0] = -1; o.removed(22);   // it goes: the built-in pad is player 1, not the phone's device
+        check(h.player(5) == 0 && h.player(3) == 1, "the external controller went: the built-in pad is player 1");
+        o.connected(GAMESIR);
+        check(h.player(22) == 0 && h.player(5) == 2, "it is back: player 1 again");
+        o.connected(XBOX); h.owner[0] = -1; o.removed(22);
+        check(h.player(5) == 0 && h.player(30) == 3, "with another external controller: that one keeps its player");
+        h = new Slots(); o = new PadOrder(h, "");
+        o.start(Arrays.asList(GAMESIR, XBOX));
+        h.owner[0] = -1; o.removed(22);
+        check(h.player(30) == 1, "two external controllers: player 2 stays player 2");
+
         // Two devices that are no controller: the one used second takes player 1 (no controller on player 1)
         PadOrder.Pad other = new PadOrder.Pad(9, "d-other", "Other", false, false, 0);
         h = new Slots(); o = new PadOrder(h, "");

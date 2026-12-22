@@ -392,6 +392,9 @@
     <string name="game_hide_everything_clean_picture">Скрыть всё (чистое изображение)</string>
     <string name="game_show_everything">Показать всё</string>
     <string name="game_pause_when_the_game_comes">Приостановить игру при возврате из фона</string>
+    <string name="game_finishing_before_stop">"Игра сначала завершает работу, обычно сохранение.\n\nНажмите, чтобы остановить сейчас"</string>
+    <string name="game_hold_channel">Игра в фоне</string>
+    <string name="game_hold_waiting">Ждёт в фоне. Нажмите, чтобы вернуться.</string>
     <string name="game_paused_n_ntap_to_continue">"Пауза\n\nНажмите для продолжения  (A или Start на геймпаде)"</string>
     <string name="game_per_segment">По сегментам</string>
     <string name="game_pick_the_save_folder_the">Выберите папку сохранения (с файлами сохранения)</string>

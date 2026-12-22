@@ -290,7 +290,21 @@ static void ctl_start(void) {
     pthread_t th; if (!pthread_create(&th, NULL, ctl_main, strdup(e))) { pthread_detach(th); LOGQ(input, "DM_CTL: reading key presses and screenshot requests from %s", e); }
 }
 
-static uint32_t connected_id(void) { return dm_opmode() == 0 ? NPAD_HANDHELD : NPAD_NO1; }
+static uint32_t g_styles_supported = 0xffffffffu;   // SetSupportedNpadStyleSet; every style until the game sets them
+#define STYLES_DETACHED (STYLE_FULLKEY | STYLE_JOYDUAL | STYLE_JOYLEFT | STYLE_JOYRIGHT)
+// Player 1's npad: No1 docked, Handheld in handheld mode. A game that takes no Handheld style (party games played with the controllers off the console) has its controller on No1
+// in handheld mode too, as on a console out of its dock with the controllers detached: the hid service connects none in a style the game does not support
+static uint32_t connected_id(void) { return dm_opmode() == 0 && (g_styles_supported & STYLE_HANDHELD || !(g_styles_supported & STYLES_DETACHED)) ? NPAD_HANDHELD : NPAD_NO1; }
+// A game that takes the Handheld style alone is played out of the dock only; a console in its dock connects no controller for it, and it asks the player to take the console out.
+// Once it has kept to that for a second (a game may set its styles in steps), the operation mode goes to handheld, with the messages of a console taken out of its dock
+#define UNDOCK_NS 1000000000ull
+static _Atomic uint64_t g_undock_at;   // 0: no such game, or done
+static void undock_check(void) {
+    uint64_t at = atomic_load_explicit(&g_undock_at, memory_order_relaxed);
+    if (!at || now_ns() < at || !atomic_exchange(&g_undock_at, 0) || dm_opmode() == 0) return;
+    LOG("hid: the game supports handheld play only: the operation mode is handheld from now on");
+    dm_set_opmode(0);
+}
 uint32_t hle_hid_connected_npad(void) { return connected_id(); }   // nfp's NFC device sits on player 1's controller (hle_sdk16.c)
 // Player n is on No n in handheld mode too, where No1 stays empty: games take Handheld and No1 both for player 1, so a second controller on No1 would act as player 1 again
 uint32_t dm_player_npad(int p) { return p <= 0 ? connected_id() : (uint32_t)p; }
@@ -324,7 +338,6 @@ static int styles_set(void) {
     }
     return v;
 }
-static uint32_t g_styles_supported = 0xffffffffu;   // SetSupportedNpadStyleSet; every style until the game sets them
 // The style a whole controller on No1..No8 is shown in. The hid service connects a controller only in a style the game supports, and games test the style before anything else.
 // A host controller is a whole pad (both sticks, every button), shown as FullKey; when the game takes no FullKey, it is the supported style closest to a whole pad: a JoyDual
 // pair (Nintendo Switch Sports Resort supports Handheld | JoyDual in its lobby, and with FullKey on No1 its player check found no player 1 and opened the controller applet
@@ -522,6 +535,7 @@ static uint64_t single_joy_fold(uint32_t style, uint64_t b, int32_t a[4]) {
     return f;
 }
 static void fill(NpadState *s, uint32_t id, uint32_t style) {
+    undock_check();
     styles_now(1, "the game reads a controller's state without having set its supported styles");   // a no-op once they are set
     memset(s, 0, sizeof *s);
     s->sampling = atomic_fetch_add(&g_sampling, 1) + 1;
@@ -610,7 +624,7 @@ HLE_FORCE("_ZN2nn3hid22SetSupportedNpadIdTypeEPKjm", "supported controller ids; 
     usable_changed();   // controllers on players the game no longer reads move to free ones it reads
 }
 HLE_FORCE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", "supported controller styles; the host records them and picks the reported style from them", void, h_hid_SetStyles, uint32_t styles) {
-    uint32_t was = pad_style();
+    uint32_t was = pad_style(), one = connected_id();
     if (styles != g_styles_supported) LOGQ(input, "hid supported controller styles %#x", styles); g_styles_supported = styles;
     uint32_t shown = pad_style();
     if (shown != was && styles_set()) {   // the controllers on No1..No8 change their style: the style events tell the game, and rumble sent to the old style's motors stops
@@ -618,9 +632,11 @@ HLE_FORCE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12
         for (int p = 0; p < DM_PLAYERS; p++) dm_haptics_clear(p);
         for (uint32_t id = 0; id < DM_PLAYERS; id++) if (style_of(id)) style_changed(id);
     }
+    if (one != connected_id() && styles_set()) dm_hid_opmode_changed();   // player 1's controller moved between No1 and Handheld, as with the mode
+    atomic_store(&g_undock_at, dm_opmode() == 1 && styles & STYLE_HANDHELD && !(styles & STYLES_DETACHED) ? now_ns() + UNDOCK_NS : 0);
     if (styles) styles_now(0, "the game set its supported styles");
 }
-HLE_FORCE("_ZN2nn3hid15GetNpadStyleSetERKj", "controller style query; follows DM_OPMODE", uint32_t, h_hid_GetStyle, const uint32_t *id) { return style_of(*id); }
+HLE_FORCE("_ZN2nn3hid15GetNpadStyleSetERKj", "controller style query; follows DM_OPMODE", uint32_t, h_hid_GetStyle, const uint32_t *id) { undock_check(); return style_of(*id); }
 HLE_FORCE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj", "full-key controller states", int, h_hid_StatesFullKey, NpadState *s, int n, const uint32_t *id) { return states(s, n, *id, STYLE_FULLKEY); }
 HLE_FORCE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj", "handheld controller states", int, h_hid_StatesHandheld, NpadState *s, int n, const uint32_t *id) { return states(s, n, *id, STYLE_HANDHELD); }
 HLE_FORCE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj", "dual Joy-Con states: a whole controller when the game takes no full-key one (pad_style)", int, h_hid_StatesJoyDual, NpadState *s, int n, const uint32_t *id) { return states(s, n, *id, STYLE_JOYDUAL); }

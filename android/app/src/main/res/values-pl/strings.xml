@@ -392,6 +392,9 @@
     <string name="game_hide_everything_clean_picture">Ukryj wszystko (czysty obraz)</string>
     <string name="game_show_everything">Pokaż wszystko</string>
     <string name="game_pause_when_the_game_comes">Wstrzymaj, gdy gra wraca z tła</string>
+    <string name="game_finishing_before_stop">"Gra najpierw kończy pracę, zwykle zapis.\n\nDotknij, aby zatrzymać teraz"</string>
+    <string name="game_hold_channel">Gra w tle</string>
+    <string name="game_hold_waiting">Czeka w tle. Dotknij, aby wrócić.</string>
     <string name="game_paused_n_ntap_to_continue">"Wstrzymano\n\nDotknij, aby kontynuować  (A lub Start na padzie)"</string>
     <string name="game_per_segment">Na segment</string>
     <string name="game_pick_the_save_folder_the">Wybierz folder zapisu (ten z plikami zapisu)</string>

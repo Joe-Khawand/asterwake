@@ -390,6 +390,9 @@
     <string name="game_hide_everything_clean_picture">Her şeyi gizle (temiz görüntü)</string>
     <string name="game_show_everything">Her şeyi göster</string>
     <string name="game_pause_when_the_game_comes">Oyun arka plandan dönünce duraklat</string>
+    <string name="game_finishing_before_stop">"Oyun önce işini bitiriyor, genellikle kayıt yapıyor.\n\nHemen durdurmak için dokunun"</string>
+    <string name="game_hold_channel">Arka plandaki oyun</string>
+    <string name="game_hold_waiting">Arka planda bekliyor. Dönmek için dokunun.</string>
     <string name="game_paused_n_ntap_to_continue">"Duraklatıldı\n\nDevam etmek için dokunun  (kumandada A veya Start)"</string>
     <string name="game_per_segment">Bölüm başına</string>
     <string name="game_pick_the_save_folder_the">Kayıt klasörünü seçin (kaydın dosyalarını içeren klasör)</string>

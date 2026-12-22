@@ -394,6 +394,9 @@
     <string name="game_hide_everything_clean_picture">إخفاء كل شيء (صورة نظيفة)</string>
     <string name="game_show_everything">إظهار كل شيء</string>
     <string name="game_pause_when_the_game_comes">إيقاف مؤقت عندما تعود اللعبة من الخلفية</string>
+    <string name="game_finishing_before_stop">"تُنهي اللعبة عملها أولاً، وغالباً ما يكون حفظاً.\n\nانقر للإيقاف الآن"</string>
+    <string name="game_hold_channel">لعبة في الخلفية</string>
+    <string name="game_hold_waiting">تنتظر في الخلفية. انقر للعودة.</string>
     <string name="game_paused_n_ntap_to_continue">"متوقفة مؤقتًا\n\nالمس للمتابعة  (A أو Start على ذراع التحكم)"</string>
     <string name="game_per_segment">لكل مقطع</string>
     <string name="game_pick_the_save_folder_the">اختر مجلد الحفظ (الذي يحتوي على ملفات الحفظ)</string>

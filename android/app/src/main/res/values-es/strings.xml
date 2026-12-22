@@ -391,6 +391,9 @@
     <string name="game_hide_everything_clean_picture">Ocultar todo (imagen limpia)</string>
     <string name="game_show_everything">Mostrar todo</string>
     <string name="game_pause_when_the_game_comes">Pausar cuando el juego vuelve del segundo plano</string>
+    <string name="game_finishing_before_stop">"El juego está terminando primero, normalmente guardando.\n\nToca para detenerlo ya"</string>
+    <string name="game_hold_channel">Juego en segundo plano</string>
+    <string name="game_hold_waiting">En espera en segundo plano. Toca para volver.</string>
     <string name="game_paused_n_ntap_to_continue">"En pausa\n\nToca para continuar  (A o Start en un mando)"</string>
     <string name="game_per_segment">Por segmento</string>
     <string name="game_pick_the_save_folder_the">Elige la carpeta de partidas guardadas (la que contiene los archivos de la partida)</string>

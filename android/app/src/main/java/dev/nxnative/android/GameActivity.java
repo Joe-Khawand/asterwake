@@ -1514,11 +1514,26 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         endProcess();   // now, not at onDestroy: Android may hold a finishing screen's destroy until the next one is idle
     }
 
-    /** Stop (the in-game panel): as the player asked, the game ends with its screen */
+    /**
+     * Stop (the in-game panel): as the player asked, the game ends with its screen. A game that asked the console to let it finish first (an exit request section, around
+     * a save usually) is told and runs on until it is done, 15 s at most, as on a console; every other game ends at once. A tap, or Stop again, ends it without waiting
+     */
     void stop() {
         Native.note("stopped by the user");
-        end();
+        if (!started || stopping) { end(); return; }
+        stopping = true;
+        paused = false;   // the host lets a paused game run again for this
+        ui.postDelayed(() -> {
+            if (isFinishing()) return;
+            pausedView.setText(Tx.s(R.string.game_finishing_before_stop));
+            pausedView.setOnClickListener(v -> end());
+            pausedView.setVisibility(View.VISIBLE);
+        }, STOP_NOTICE_MS);
+        new Thread(() -> { Native.lifecycle(7); ui.post(() -> { if (!isFinishing()) end(); }); }, "stop-request").start();
     }
+
+    private static final long STOP_NOTICE_MS = 400;
+    private boolean stopping;
 
     /**
      * The game ends with its screen: end() (Stop, Back at a start that cannot go on) and onDestroy of a screen that goes for good (RunGuard.endsProcess: any
@@ -1529,6 +1544,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     private void endProcess() {
         ThorLowerScreen.release(this);   // (an end through onDestroy: the cover goes first, as at end())
+        GameHold.stop();
         Companion.finish();
         ExitWatch.stopped();   // once per process: the player's end, not one to tell as unexpected
         GameReturn.homeInRecents(this, true);
@@ -1976,6 +1992,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onStart() {
         super.onStart();
+        GameHold.stop();
         if (audio != null) lowerScreen();   // (before the start: hostSetup shows it)
         if (!started) return;
         Native.audioVolume(AppVolume.gain(Prefs.volume(this, titleId())));   // a volume changed in the launcher meanwhile (the game's own, or the default)
@@ -2015,7 +2032,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     @Override protected void onStop() {
         ThorLowerScreen.release(this);
-        if (started) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; Native.lifecycle(1); }
+        if (started) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; Native.lifecycle(1); if (!isFinishing() && !isChangingConfigurations()) GameHold.start(this); }
         super.onStop();
     }
     @Override public void onConfigurationChanged(Configuration c) {
@@ -2086,11 +2103,24 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         deviceAxes.remove(id);
     }
     @Override public void onInputDeviceRemoved(int id) {
+        PadOrder.Pad one = order == null ? null : order.first();
         Native.deviceRemoved(id); deviceAxes.remove(id);
         if (padMotion != null) padMotion.detach(id);
         if (order != null) order.removed(id);
         if (pads.remove(id)) controls.setGamepad(!pads.isEmpty());
+        if (one != null && one.id == id && one.external) { ui.removeCallbacks(padLost); ui.postDelayed(padLost, PAD_LOST_MS); }
     }
+    /**
+     * Player 1's controller went (its battery, out of range, unplugged) and no controller has its place: the game pauses, as the console's games do with its controller screen, and
+     * does not run on with nobody playing. A tap, or A / Start on any controller, continues. The delay is for one that comes back at once or as a new device
+     */
+    private final Runnable padLost = () -> {
+        PadOrder.Pad now = order.first();
+        if (now != null && now.external || !resumedNow || paused || stopping || controls.editing() || CtrlScreen.showing()) return;
+        Native.note("player 1's controller went: the game is paused");
+        pause();
+    };
+    private static final long PAD_LOST_MS = 1500;
     private void padConnected(int id) {
         if (!pads.add(id)) return;
         controls.setGamepad(true);
