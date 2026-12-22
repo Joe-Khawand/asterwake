@@ -44,7 +44,7 @@ typedef struct { VkFormat vk, view; } vka_fmt;
 typedef struct vka_img {
     struct vka_img *par;
     VkImage img; VkImageAspectFlags aspect; VkImageCreateFlags cflags; vka_fmt f; nvn_texdesc d;
-    uint32_t base, levels, lvk, vtrack, vmin, layers, w, h, samples;
+    uint32_t base, levels, lvk, vtrack, vmin, layers, w, h, depth, samples;
     nvn_texlayout L; uint64_t bneed; int dcap;
     const void *vpool; const uint8_t *mem;
     uint8_t *vmins;
@@ -189,6 +189,22 @@ static void expect_view(vka_img *im, int base, int count, unsigned start, unsign
     assert((v != VK_NULL_HANDLE) == (levels > 0));
     if (levels) { assert(view_start == start); assert(view_count == levels); }
 }
+// One slice of a volume as a 2D texture (a texture view of a 3D texture): the view's first layer is the slice, and a level has half the slices of the one above.
+static void slice_views(void) {
+    vka_img im={.img=(VkImage)(uintptr_t)1,.aspect=VK_IMAGE_ASPECT_COLOR_BIT,.samples=1,.w=32,.h=32,.depth=8,.layers=1,.levels=3,
+                .cflags=VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT|VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT};
+    im.d=(nvn_texdesc){.target=NVN_TEXTURE_TARGET_3D,.width=32,.height=32,.depth=8,.levels=3};
+    treg_ent e={.has_v=1}; e.t.d=im.d;
+    e.v=(view_t){.set_layers=1,.min_layer=5,.nlayers=1,.set_target=1,.target=NVN_TEXTURE_TARGET_2D};
+    const int flat=VK_IMAGE_VIEW_TYPE_2D;
+    assert(view_of(&e,&im,flat,0,VK_FORMAT_UNDEFINED,NULL) && view_kind==flat && view_layer==5 && view_layers==1 && view_start==0 && view_count==1);
+    e.v.min_layer=8; assert(!view_of(&e,&im,flat,0,VK_FORMAT_UNDEFINED,NULL));   // past the last slice
+    e.v.set_levels=1; e.v.base_level=1; e.v.nlevels=1;
+    e.v.min_layer=3; assert(view_of(&e,&im,flat,0,VK_FORMAT_UNDEFINED,NULL) && view_layer==3 && view_start==1);
+    e.v.min_layer=4; assert(!view_of(&e,&im,flat,0,VK_FORMAT_UNDEFINED,NULL));
+    e.v.min_layer=0; im.cflags=0; assert(!view_of(&e,&im,flat,0,VK_FORMAT_UNDEFINED,NULL));   // a driver without 2D views of volumes
+    assert(view_of(&e,&im,VK_IMAGE_VIEW_TYPE_3D,0,VK_FORMAT_UNDEFINED,NULL) && view_kind==VK_IMAGE_VIEW_TYPE_3D);
+}
 static void sparse_views(void) {
     uint8_t limits[]={0,1,0,0,0,0,2,2,2,2,2,2};
     vka_img im={.img=(VkImage)(uintptr_t)1,.aspect=VK_IMAGE_ASPECT_COLOR_BIT,.samples=1,
@@ -315,6 +331,7 @@ static void sparse_views(void) {
 #undef LEVELS
 }
 int main(void) {
+    slice_views();
     sparse_views();
     cube_views(0); cube_views(1); cube_views(0);
     vka_img p={.img=(VkImage)(uintptr_t)1,.aspect=VK_IMAGE_ASPECT_DEPTH_BIT,.levels=4,.layers=1};

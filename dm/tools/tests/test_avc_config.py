@@ -13,7 +13,7 @@ prelude=r'''
 #define QMAX 16
 typedef struct mavc mavc;
 typedef void AMediaCodec;
-typedef int nx_yuv_layout;
+#include "av_android.h"
 void mavc_avcc(mavc *,const uint8_t *,size_t);
 static int fails, checks;
 #define TEST(cond) do { checks++; if (!(cond)) { if (fails < 12) fprintf(stderr,"failed line %d: %s\n",__LINE__,#cond); fails++; } } while (0)
@@ -24,9 +24,9 @@ static int match(const mavc *a) {
         && a->npps == 2 && !memcmp(a->pps,"\x68\xc0",2);
 }
 static void packet(mavc *a, const uint8_t *data, size_t n) {
-    au_ctx c = {a,0,0};
+    au_ctx c = {a,0,0,0};
     SPLIT;
-    TEST(c.picture && c.len == 6 && !memcmp(a->au,"\x00\x00\x00\x01\x65\x88",6));
+    TEST(c.picture && c.key && c.len == 6 && !memcmp(a->au,"\x00\x00\x00\x01\x65\x88",6));
 }
 int main(void) {
     const uint8_t annex[]={0,0,0,1,0x67,0x42,0,0x1e,0,0,1,0x68,0xc0,0,0};
@@ -67,9 +67,14 @@ int main(void) {
     record[13]=0; mavc_avcc(&a,record,sizeof record); TEST(a.dirty && a.sps[1]==0x64);
     // A four-byte size of 0x00000102 must not become a three-byte start code.
     uint8_t long_nal[262]={0,0,1,2,0x65,0x88}; long_nal[261]=0x81;
-    au_ctx c={&a,0,0}; const uint8_t *data=long_nal; size_t n=sizeof long_nal;
+    au_ctx c={&a,0,0,0}; const uint8_t *data=long_nal; size_t n=sizeof long_nal;
     SPLIT2;
-    TEST(c.picture && c.len==262 && a.au[4]==0x65 && a.au[261]==0x81); free(a.au);
+    TEST(c.picture && c.len==262 && a.au[4]==0x65 && a.au[261]==0x81);
+    // Only an IDR picture is a point a new decoder can start from.
+    const uint8_t slice[]={0,0,0,1,0x41,0x88};
+    c=(au_ctx){&a,0,0,0}; data=slice; n=sizeof slice;
+    SPLIT2;
+    TEST(c.picture && !c.key && c.len==6); free(a.au);
     printf("Android AVC config + access units %d checks, %d failures\n", checks, fails);
     return !!fails;
 }
@@ -78,14 +83,14 @@ def run(root):
     s=(root/SRC).read_text()
     struct=s[s.index('struct mavc {'):s.index('mavc *mavc_new(')]
     core=s[s.index('static void keep_ps('):s.index('static int open_codec(')]
-    unit=s[s.index('typedef struct { mavc *a; size_t len;'):s.index('int mavc_decode(')]
-    split=s[s.index('int mavc_decode('):].split('au_ctx c = {a, 0, 0}; ')[1].split(';')[0].replace('(size_t)n','n').replace('(p,','(data,')
+    unit=s[s.index('typedef struct { mavc *a; size_t len;'):s.index('static int feed(')]
+    split=s[s.index('int mavc_decode('):].split('au_ctx c = {a, 0, 0, 0}; ')[1].split(';')[0].replace('(size_t)n','n').replace('(p,','(data,')
     assert split.startswith('each_nal(') and 'au_add' in split,split
     test=cases.replace('SPLIT2;',split.replace('a->','a.')+';').replace('SPLIT;',split+';')
     with tempfile.TemporaryDirectory() as tmp:
         p=Path(tmp)/'test.c';p.write_text(prelude+struct+core+unit+test)
         exe=p.with_suffix('')
-        subprocess.run(['clang','-std=c11','-O2','-Wall','-Wextra','-Werror',str(p),'-o',str(exe)],check=True)
+        subprocess.run(['clang','-std=c11','-O2','-Wall','-Wextra','-Werror','-I',str(root/'dm/host/android'),str(p),'-o',str(exe)],check=True)
         return subprocess.run([str(exe)]).returncode
 class TestAndroidAvc(unittest.TestCase):
     def test_decoder_config(self):

@@ -13,7 +13,7 @@ HEADER = r"""
 #include <stdio.h>
 typedef struct mavc mavc;
 typedef void AMediaCodec;
-typedef int nx_yuv_layout;
+#include "av_android.h"
 #define QMAX 16
 #define LOG(...) ((void)0)
 void mavc_avcc(mavc *, const uint8_t *, size_t);
@@ -73,7 +73,7 @@ class TestDecoderInit(unittest.TestCase):
         unit += "\nint main(void) { int failures = 0;\n" + "\n".join(cases) + "\nreturn failures; }\n"
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "init"
-            subprocess.run(["clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "dm/host/android",
                             "-x", "c", "-", "-o", exe], input=unit, text=True, check=True)
             subprocess.run([exe], check=True)
 
