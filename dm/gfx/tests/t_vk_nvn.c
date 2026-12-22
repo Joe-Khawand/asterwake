@@ -30,9 +30,10 @@ static int g_limits;
 static void fail(const char *f, ...) {
     char m[600]; va_list a; va_start(a, f); vsnprintf(m, sizeof m, f, a); va_end(a);
     int apple = V.props.vendorID == 0x106b, soft = V.driver_id == VK_DRIVER_ID_GOOGLE_SWIFTSHADER;
-    const struct { int on; const char *has[2]; } L[] = {{1, {"advanced blend mode"}}, {1, {"viewport swizzle"}}, {1, {"MIRROR_CLAMP_TO_BORDER"}}, {1, {"2D view of slice 2"}}, {1, {"counter type"}}, {1, {"buffer texture", "channel 3 reads"}},
-        {!V.logic_op || apple, {"logic operation"}}, {!V.dual_src, {"blend source"}}, {soft, {"SN: "}}, {soft, {"target RGB5"}}, {soft, {"buffer texture", "16"}}, {soft, {"vertex format"}},
-        {apple, {"triangle fan"}}, {apple, {"polygon"}}, {apple, {"BORDER at"}}, {apple, {"border colour"}}, {apple, {"DEPTH16"}}, {apple, {"vertex format RGB10A2_"}}, {apple, {"target RGB"}}, {apple, {"(00000000 became 00000000)"}}};
+    const struct { int on; const char *has[2]; } L[] = {{1, {"advanced blend mode"}}, {1, {"viewport swizzle"}}, {1, {"MIRROR_CLAMP_TO_BORDER"}}, {1, {"2D view of slice 2"}}, {1, {"counter type", ": 0, expected"}}, {1, {"buffer texture RGBX", "channel 3"}}, {1, {"buffer texture BGRX", "channel 3"}},
+        {!V.logic_op || apple, {"logic operation"}}, {!V.dual_src, {"blend source"}}, {soft, {"target ", "SN: a draw"}}, {soft, {"target RGB5"}}, {soft, {"buffer texture", "16: "}}, {soft, {"buffer texture", "16SN: "}}, {soft, {"vertex format R11G11B10F"}}, {soft || apple, {"vertex format RGB10A2_"}},
+        {apple, {"triangle fan"}}, {apple, {"polygon"}}, {apple, {"BORDER at"}}, {apple, {"border colour"}}, {apple, {"DEPTH16", "0.5 over 0.5"}}, {apple, {"target RGB5", "a draw"}}, {apple, {"target RGBA4: a draw"}},
+        {apple, {"format R11G11B10F: a copy"}}, {apple, {"format RGB9E5F: a copy"}}};
     for (unsigned i = 0; i < sizeof L / sizeof *L; i++) if (L[i].on && strstr(m, L[i].has[0]) && (!L[i].has[1] || strstr(m, L[i].has[1]))) { g_limits++; printf("LIMIT %s\n", m); return; }
     g_fails++; if (g_group_fails++ < 60) printf("FAIL %s\n", m);
 }
@@ -198,7 +199,8 @@ static void g_formats(void) {
         size_t n = (size_t)f->bytes * W * H; fill(n); if (f->kind == F) for (size_t k = 0; k < n; k++) if (f->bits[0] == 16 ? k % 2 == 1 : k % 4 == 3) base[O_BUF + k] &= 0xBF;   // (no NaN or infinity: their bits may change)
         memset(out(0), 0xEE, 2 * M); begin(); from_buf(t, NULL, 0, 0, 0, W, H, 1, 0); barrier(); to_buf(t, NULL, 0, 0, 0, W, H, 1, 0);
         fetch(f->kind == UI ? S_CSU : f->kind == I ? S_CSI : S_CSF, handle(t, NULL, nearest()), 0, 0, W, M); submit();
-        T(!memcmp(out(0), base + O_BUF, n), "format %s: a copy in and out changes the bytes (%08x became %08x)", f->name, *(uint32_t *)(base + O_BUF), *out(0));
+        size_t at = 0; while (at + 4 < n && *(uint32_t *)(base + O_BUF + at) == out(0)[at / 4]) at += 4;
+        T(!memcmp(out(0), base + O_BUF, n), "format %s: a copy in and out changes the bytes (%08x became %08x)", f->name, *(uint32_t *)(base + O_BUF + at), out(0)[at / 4]);
         int bad = -1; for (int k = 0; k < W * H && bad < 0; k++) for (int c = 0; c < 4; c++) if (!same(f, out(M)[4 * k + c], decode(f, base + O_BUF + k * f->bytes, c))) bad = 4 * k + c;
         if (bad >= 0) { uint32_t g = out(M)[bad], w = decode(f, base + O_BUF + bad / 4 * f->bytes, bad % 4); float a, b; memcpy(&a, &g, 4); memcpy(&b, &w, 4); T(0, "format %s: texel %d channel %d reads %g (%#x), expected %g (%#x)", f->name, bad / 4, bad % 4, a, g, b, w); } else g_checks++;
         free(t); }
@@ -433,7 +435,7 @@ static void g_drawtexture(void) {
 }
 static void g_counters(void) {
     NVNtexture *t = rt32(); uint64_t *r = (uint64_t *)out(512 * K); memset(r, 0xEE, 256); begin(); states(); target(t, NULL); P(nvnCommandBufferResetCounter)(&cmd, NVN_COUNTER_TYPE_SAMPLES_PASSED); for (int i = 2; i <= 13; i++) P(nvnCommandBufferResetCounter)(&cmd, i); quad(S_VS, S_FSF, (float[4]){1, 1, 1, 1}, 16, 0.5f); for (int i = 0; i <= 13; i++) P(nvnCommandBufferReportCounter)(&cmd, i, (uintptr_t)(r + 2 * i)); submit();
-    static const int want[14] = {-1, W * H, 4, 2, -2, 0, 0, 0, W * H, 0, 0, 2, 2, 2}; for (int i = 1; i <= 13; i++) T(want[i] == -2 ? r[2 * i] >= 4 && r[2 * i] <= 6 : r[2 * i] == (uint64_t)want[i], "counter type %d after a full-target strip: %llu, expected %d", i, (unsigned long long)r[2 * i], want[i]); T(r[0] && r[0] != 0xEEEEEEEEEEEEEEEE, "timestamp counter: %llx", (unsigned long long)r[0]); free(t);
+    static const int want[14] = {-1, W * H, 4, 2, -2, 0, 0, 0, W * H, 0, 0, 2, 2, 2}; for (int i = 1; i <= 13; i++) T(want[i] == -2 ? r[2 * i] >= 4 && r[2 * i] <= 6 : r[2 * i] == (uint64_t)want[i], "%s %d after a full-target strip: %llu, expected %d", i == 1 ? "samples passed, counter" : "counter type", i, (unsigned long long)r[2 * i], want[i]); T(r[0] && r[0] != 0xEEEEEEEEEEEEEEEE, "timestamp counter: %llx", (unsigned long long)r[0]); free(t);
 }
 static void g_unknown(void) {   // an unknown name and an unwritten function are each reported once, the latter with its arguments
     extern struct { uint64_t count; void *fn; } nvn_slot[NVN_NFUNC]; extern void nvn_unimpl_entry(void); unsigned ui = 0; while (ui < NVN_NFUNC && nvn_slot[ui].fn != (void *)nvn_unimpl_entry) ui++;
