@@ -1414,7 +1414,7 @@ The Vulkan layer (`dm/gfx/vk/hle_vk.m`) was written for Hades; Super Mario Galax
 - **Fix:** general, in the host:
   - `vka_shader_dual` / `fs_module` (`vka_shader.c`): a pixel shader that writes exactly float colours 0 and 1 gets the module with output 1 at Location 0, Index 1 from its base module (`vka_spv_dual_source`) when a pipeline blends with `SRC1`.
   - `vka_spv_vin_retype` (`vka_spvpatch.c`): a location in both masks is read as an integer and converted (`OpConvertSToF`). `RGB10A2_UI2F` / `_I2F` use the packed scaled formats. An attribute format the device cannot fetch is logged once, and an 8- or 16-bit one of three components is read with four (`vin_device`).
-  - `OP_VP_ARRAY` records the other scissors and depth ranges. A pipeline whose last stage before the rasterizer writes `ViewportIndex` (`vka_shader_multi_vp`) has 16 viewports and its draws set them all; every other pipeline and draw is as before.
+  - `OP_VP_ARRAY` records the other scissors and depth ranges. A pipeline whose last stage before the rasterizer writes `ViewportIndex` (`vka_shader_multi_vp`) has 16 viewports and its draws set them all; every other pipeline and draw is as before. Such a draw also runs when scissor 0 is empty: rasterization was switched off for it, and nothing reached the other viewports.
 - **Limits:** a 32-bit unsigned attribute from 2^31 up converts as negative. `ViewportMask` (one primitive to several viewports) has no Vulkan counterpart on Adreno and still draws to viewport 0. Viewport swizzles other than a y flip are logged once and drawn unswizzled.
 - **Check:** `dm/gfx/tests/t_vk_nvn.c` groups `blend`, `vertex` and `viewport` on an Apple M3 through MoltenVK, `t_android_spvpatch`. No phone run yet.
 

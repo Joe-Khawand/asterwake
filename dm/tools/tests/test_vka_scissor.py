@@ -15,7 +15,9 @@ def source():
     rd = next(line for line in s.splitlines() if 'DY_SET1(rd,' in line)
     cull = s.index('    int culled = ')
     source = s[cull:s.index('    uint64_t ind = ', cull)]
-    return TYPES + source + '\n' + s[start:stop] + rd + '\n' + TEST
+    last = next(line for line in s.splitlines() if 'const vka_shader *last_vp = ' in line)
+    a = s.index('static int draw_scissor(')
+    return TYPES.replace('DRAW_SCISSOR', s[a:s.index('\n}\n', a) + 3]) + last + '\n' + source + '\n' + s[start:stop] + rd + '\n' + TEST
 
 
 @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
@@ -26,7 +28,7 @@ class Scissor(unittest.TestCase):
             f.write_text(source())
             subprocess.run(['cc', '-std=gnu11', '-O2', '-Wall', '-Werror', str(f), '-o', 'clip'], cwd=tmp, check=True)
             for mode in ('storage', 'feedback', 'mesh', 'geometry', 'readonly', 'full', 'half', 'discard',
-                         'fragment', 'points', 'lines', 'cull_write', 'cull_plain', 'cull_geometry'):
+                         'fragment', 'viewports', 'points', 'lines', 'cull_write', 'cull_plain', 'cull_geometry'):
                 with self.subTest(mode=mode):
                     subprocess.run(['./clip', mode], cwd=tmp, check=True)
 
@@ -38,8 +40,9 @@ TYPES = r"""
 typedef struct { struct { int32_t x, y; } offset; struct { uint32_t width, height; } extent; } VkRect2D;
 typedef struct { int32_t x, y, w, h; } p_scissor;
 typedef struct { int rast_discard, tf_on; struct { int cull; } poly; } state;
-typedef struct { int plain; } shader;
-static struct { VkRect2D area; int half, grid_slots; } R;
+typedef struct { int plain, multi_vp; } shader;
+typedef shader vka_shader;
+DRAW_SCISSORstatic struct { VkRect2D area; int half, grid_slots; } R;
 static struct { struct { int buffer; } info; } lighting;
 static int g_rtl_pass, mesh, memu_e, capture, expand;
 static shader *sh[8];
@@ -70,6 +73,8 @@ int main(int argc, char **argv) {
     R.area = (VkRect2D){{0, 0}, {8, 8}};
     state d = {.tf_on = !strcmp(mode, "feedback"), .rast_discard = !strcmp(mode, "discard")};
     mesh = !strcmp(mode, "mesh");
+    if (mesh) sh[7] = &vs;
+    vs.multi_vp = !strcmp(mode, "viewports");   // it picks its viewport: scissor 0 says nothing about the other fifteen
     if (!strcmp(mode, "geometry")) sh[2] = &vs;
     if (!strcmp(mode, "points") || !strcmp(mode, "lines") || !strncmp(mode, "cull_", 5)) {
         d.poly.cull = NVN_FACE_FRONT_AND_BACK;
@@ -100,7 +105,7 @@ int main(int argc, char **argv) {
             issue(&d, &empty[i], 1);
             if (d.rast_discard) assert(submitted && discard && !memcmp(&drawn, &R.area, sizeof drawn));
             else if (!strcmp(mode, "readonly") || !strcmp(mode, "fragment")) assert(!submitted);
-            else assert(submitted == 1 && discard && !drawn.extent.width && !drawn.extent.height);
+            else assert(submitted == 1 && discard == !vs.multi_vp && !drawn.extent.width && !drawn.extent.height);
         }
     }
     return lighting.info.buffer || memu_e || capture || expand;
