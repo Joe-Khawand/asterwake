@@ -788,7 +788,7 @@ def ps_variants(key, m):
 def key_int(k): return int(k, 16)
 
 
-ZSTD_LEVEL = 19   # SPIR-V of this translator compresses about 5:1 at 19 (3.5:1 at 3); a trained dictionary gained 1-7 % more and is not used
+ZSTD_LEVEL = int(os.environ.get('DMSH_VK_ZSTD') or 19)   # SPIR-V of this translator compresses about 5:1 at 19 (3.5:1 at 3); a trained dictionary gained 1-7 % more and is not used
 
 
 def pack_module(data):
@@ -1746,6 +1746,8 @@ def translate_live(ks, available):
     cap = 0 if fixed else 4 * limit   # (2 workers: groups of 4, 8, 16, 16, ...; on the Thor each publish took ~1.3 s of a small core, 6 a 24-shader run at a fixed 4)
     groups = list(live_groups(order, STAGE_OF, PAIRS, limit, cap))
     seq = [k for g in groups for k in g]
+    first = set((os.environ.get('DMSH_VK_LIVE_FIRST') or '').split())   # shaders of the library in use this run translates again: nothing is published without them
+    hold = max((i for i, g in enumerate(groups) if not first.isdisjoint(g)), default=-1)
     waits = {v: [p for p in PAIRS.get(v, ()) if p in pending and STAGE_OF.get(p) == 'ps'] for v in seq if STAGE_OF[v] == 'vs'}
     st = {'next': 0, 'done': 0, 'pub': None}
     def publish(rs, n):
@@ -1759,7 +1761,7 @@ def translate_live(ks, available):
         if not new: return
         available.update(read_results(new, in_memory=True))
         st['done'] += len(new)
-        if st['done'] < len(seq):
+        if st['done'] < len(seq) and st['next'] > hold:
             if st['pub']: st['pub'].join()
             st['pub'] = threading.Thread(target=publish, args=(list(available.values()), st['done']), name='live-publish')
             st['pub'].start()

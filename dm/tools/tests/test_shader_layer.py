@@ -547,7 +547,7 @@ class Layer(unittest.TestCase):
         running game (Pragmata: 4 of 650 published over the whole library after one new request, the title from 41 to 106 ms), so that run publishes at its end only"""
         root = self.d / 'layer'; root.mkdir()
         self.req = root / 'req'; self.req.mkdir()
-        many = [f'{i:016x}' for i in range(L.LIVE_LOSS + 1)]
+        many = [f'{i:016x}' for i in range(17)]
         vdir = root / 'lib' / f'v-{L.chain_version()}'; (vdir / 'results').mkdir(parents=True)
         self.put(5, 1); live = []
         def result(k, digest):
@@ -565,7 +565,7 @@ class Layer(unittest.TestCase):
         self.assertEqual(go(many), '0')           # a library whose results are gone
         self.assertEqual(go(many, 'f' * 12), '0') # results of another digest: translated again as well
         self.assertEqual(go(many, json.loads((vdir / L.STATE).read_text())['layer']), '1')
-        self.assertEqual(go(many[:L.LIVE_LOSS] + []), '1')
+        self.assertEqual(go([*many, *L.read_requests(self.req, self.game)[0]]), '1')   # one the run builds again: published once it is there
 
     def test_verify_batch_and_xlate_batch(self):
         """A verify run takes at most --verify-batch new shaders; --xlate-batch is that run's DMSH_VK_BATCH only (the launcher's background verify: a stop lands between calls)"""
@@ -632,6 +632,7 @@ class Layer(unittest.TestCase):
 
     def test_play_batch(self):
         self.assertEqual(L.play_batch(24, 10), 24); self.assertEqual(L.play_batch(24, 284), 94)   # a backlog: a third of it, not twelve runs of 24
+        self.assertEqual(L.play_batch(24, 1278), L.PLAY_BATCH_MAX); self.assertEqual(L.play_batch(200, 1278), 200)
 
     def test_kept_parse(self):
         """The build tool's borrowed functions: the same result from the kept parse, which is made once for a text"""
@@ -702,6 +703,20 @@ class LiveBuild(unittest.TestCase):
         self.assertEqual(reads, [['p', 'v'], ['bad', 'c'], ['last']])
         self.assertEqual(published, [['old', 'p', 'v'], ['old', 'p', 'v', 'c']])
         self.assertEqual(list(available), order)   # the ordinary final write takes the last group too
+
+    def test_publish_waits_for_the_shaders_in_use(self):
+        order = ['a', 'b', 'c', 'used', 'e', 'f']; published = []
+        class Ex:
+            n = t = 1
+            def __init__(self, nj): self.q = []
+            def submit(self, b): self.q.append(b)
+            def wait(self): return self.q.pop(0)
+            def close(self): pass
+        with patch.dict(self.vk, os=os, threading=threading, PROCS=1, NJ=1, XLATE_J=1, STAGE_OF={k: 'cs' for k in order}, PAIRS={}, VK_BUILD_ORDER=order,
+                        pool_for=lambda n: None, Threads=Ex, pixel_inputs=lambda ks: None, progress=lambda *a: None, read_results=lambda g, in_memory: {k: (k, 'ok') for k in g},
+                        write_library=lambda rs: published.append([k for k, st in rs]), live_published=lambda *args: None), patch.dict(os.environ, DMSH_VK_LIVE_GROUP='2', DMSH_VK_LIVE_FIRST='gone used'):
+            self.vk['translate_live'](order, {'old': ('old', 'ok')})
+        self.assertEqual(published, [['old', 'a', 'b', 'c', 'used']])   # (not after a and b; the last group is the final write's)
 
 
 class Timing(unittest.TestCase):

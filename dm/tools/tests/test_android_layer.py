@@ -672,7 +672,7 @@ class Pending(unittest.TestCase):
         self.assertEqual(self.java('pause', 0, -2147483648, 'false'), '-')   # unknown battery
         self.assertEqual(self.java('procs', 8, 0, 10), '2'); self.assertEqual(self.java('procs', 8, 1, 10), '1'); self.assertEqual(self.java('procs', 4, 0, 10), '1')
         # many requests waiting (a game that plays blank): more workers until the thermal pause, never past 3, never on a phone with fewer than 6 cores
-        self.assertEqual(self.java('procs', 8, 1, 1000), '3'); self.assertEqual(self.java('procs', 6, 1, 150), '3'); self.assertEqual(self.java('procs', 6, 0, 149), '2')
+        self.assertEqual(self.java('procs', 8, 1, 1000), '3'); self.assertEqual(self.java('procs', 6, 1, 32), '3'); self.assertEqual(self.java('procs', 6, 0, 31), '2')
         self.assertEqual(self.java('procs', 12, 0, 1000), '3'); self.assertEqual(self.java('procs', 8, 2, 1000), '3'); self.assertEqual(self.java('procs', 4, 1, 1000), '1')
 
     def test_tidy_removes_unfinished_library(self):

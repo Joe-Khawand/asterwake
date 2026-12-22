@@ -48,13 +48,14 @@ GRACE_S = 60                 # a request pair younger than this that does not re
 VERIFY_BATCH = 32            # new shaders a verify run translates at most (a kept library's played shaders, a few at a time, in the background)
 BATCH_MIN = 64               # new shaders a run builds at least (programs stay whole, so a run may take a few more)
 SMALL_RUN = 8                # up to this many new shaders in play, no worker interpreters: starting and closing them took 3.9 s on the Thor, the shaders 0.2 s each
+PLAY_BATCH_MAX = 96          # and at most this many, about 20 s on the Thor: Mario Kart World asked for 589 at its title and moved on to the next scene while 198 were built
 BACKLOG = 32                 # missing shaders in play from which the packer also takes the middle cores: the picture is incomplete, which is worse than a late frame
 
 
 def play_batch(asked, pending):
     """New shaders of a run in play: what the launcher asks for, more when many are missing. Each run costs seconds before its first shader, so 284 missing ones in runs of 24
-    (Metroid Prime 4, no library, 2026-12-22) paid that twelve times. A third keeps the runs short enough for the shaders of a room entered meanwhile"""
-    return max(asked, pending // 3)
+    (Metroid Prime 4, no library, 2026-12-22) paid that twelve times. A third, up to PLAY_BATCH_MAX, keeps the runs short enough for the shaders of a room entered meanwhile"""
+    return max(asked, min(pending // 3, PLAY_BATCH_MAX))
 
 
 def play_cores(backlog=0):
@@ -198,9 +199,6 @@ def kept_keys(lib):
     except (OSError, ValueError, ImportError): return set()
 
 
-# ponytail: a run whose library would lose more than this many shaders publishes at its end only. Keeping the old entries in the growing library would need
-# vk_android_build.py's writer, which is part of the shader version
-LIVE_LOSS = 16
 
 def unproven(lib, res, layer_in):
     """The published library's shaders without a result of this run's digest: the build translates them again, and a growing library (--live) lacks them until then"""
@@ -585,12 +583,15 @@ def main(argv=None):
     lap('carry'); save_state(vdir, game_in, layer_in, partners, layouts); lap('state')
     print('shader_layer setup: ' + ', '.join(f'{n} {t - (laps[i - 1][1] if i else T0):.2f} s' for i, (n, t) in enumerate(laps)) + '; the build\'s own start follows', flush=True)
     env = {'DM_GAME': game.id, 'DM_GAMES_DIR': str(profs), 'DM_GAMES_FIRST': '1', 'DMSH_VK_KEEP': '1', 'DMSH_VK_DELTA_FROM': '', 'DMSH_VK_REQUIRE_ALL': '', 'DMSH_VK_RESULTS': ''}   # (a failed shader is left out of the layer, not a stop for the others)
-    lost = len(unproven(vdir / 'dmsh_vk.lib', vdir / 'results', layer_in)) if a.live else 0
-    if lost > LIVE_LOSS: print(f'shader_layer: {lost} shaders of the published library are translated again: it stays until the run ends', flush=True)
-    env['DMSH_VK_LIVE'] = '1' if a.live and lost <= LIVE_LOSS else '0'
+    # The growing library waits for these (translate_live DMSH_VK_LIVE_FIRST), which come first in the order: no shader the game draws with goes missing meanwhile
+    lost = unproven(vdir / 'dmsh_vk.lib', vdir / 'results', layer_in) if a.live else set()
+    if lost: print(f'shader_layer: {len(lost)} shaders of the published library are translated again: it stays until they are done', flush=True)
+    env['DMSH_VK_LIVE'] = '1' if a.live and lost <= set(keys) else '0'   # (one this run does not build: published at its end only)
+    env['DMSH_VK_LIVE_FIRST'] = ' '.join(sorted(lost))
     expected, sources = prior_layer(lib, version, game.id, game_in, run, partners)
     for k in refresh: expected.pop(k, None)
     if expected: env['DMSH_VK_DELTA_FROM'] = sources
+    if a.live: env['DMSH_VK_ZSTD'] = '3'   # a full build's level 19 took 35 % of the packer's time in play (Mario Kart World, Thor); the file is 1.4 times the size
     if a.live and len(todo) <= SMALL_RUN: env['DMSH_VK_PROCS'] = '1'
     if a.xlate_batch > 0: env['DMSH_VK_BATCH'] = str(a.xlate_batch)   # (put back after the run, with the rest of env)
     clock = PhaseClock(clock=time.time); clock.t0 = T0   # (the run's start: argument parsing, the request list and the package are "setup")

@@ -145,8 +145,8 @@ final class LayerGuard {
     /** The watcher's label while a build waits */
     static String pausedText(String reason) { return "Shader build paused (" + reason + ")"; }
 
-    /** Requests waiting from which the build takes more workers (the scene is mostly missing then: a blank picture is worth more heat than a slow fill) */
-    static final int MANY_PENDING = 150, MAX_PROCS = 3;
+    /** Requests waiting from which the build takes more workers (objects are missing then: worth more heat than a slow fill). The packer moves to the middle cores at the same number (shader_layer.py BACKLOG) */
+    static final int MANY_PENDING = 32, MAX_PROCS = 3;
 
     /**
      * The packer's workers and translator calls at once (DMSH_VK_PROCS, DMSH_VK_XLATE_J). Few waiting: 2 on a phone with 6 or more cores that is not warm, else 1 (the game
