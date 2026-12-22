@@ -320,6 +320,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                         break;
                     case InstName.Pbk:
                     case InstName.Pcnt:
+                    case InstName.Pexit:
                     case InstName.Plongjmp:
                     case InstName.Pret:
                     case InstName.Ssy:
@@ -754,6 +755,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
         {
             Brk,
             Cont,
+            Exit,
             Longjmp,
             Ret,
             Sync,
@@ -931,6 +933,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                     // the push and pop instruction types must match, so:
                     // - BRK can only consume addresses pushed by PBK.
                     // - CONT can only consume addresses pushed by PCNT.
+                    // - EXIT can only consume addresses pushed by PEXIT, and ends the program when none is found.
                     // - LONGJMP can only consume addresses pushed by PLONGJMP.
                     // - RET can only consume addresses pushed by PRET, or by the call when none is found.
                     // - SYNC can only consume addresses pushed by SSY.
@@ -971,7 +974,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
 
         public static bool IsPopBranch(InstName name)
         {
-            return name is InstName.Brk or InstName.Cont or InstName.Longjmp or InstName.Ret or InstName.Sync;
+            return name is InstName.Brk or InstName.Cont or InstName.Exit or InstName.Longjmp or InstName.Ret or InstName.Sync;
         }
 
         private static MergeType GetMergeTypeFromPush(InstName name)
@@ -980,6 +983,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
             {
                 InstName.Pbk => MergeType.Brk,
                 InstName.Pcnt => MergeType.Cont,
+                InstName.Pexit => MergeType.Exit,
                 InstName.Plongjmp => MergeType.Longjmp,
                 InstName.Pret => MergeType.Ret,
                 _ => MergeType.Sync,
@@ -992,6 +996,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
             {
                 InstName.Brk => MergeType.Brk,
                 InstName.Cont => MergeType.Cont,
+                InstName.Exit => MergeType.Exit,
                 InstName.Longjmp => MergeType.Longjmp,
                 InstName.Ret => MergeType.Ret,
                 _ => MergeType.Sync,

@@ -155,6 +155,13 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             InstExit op = context.GetOp<InstExit>();
 
+            // ponytail: an EXIT reached both with and without a PEXIT always takes the pushed address, as RET does with PRET
+            if (context.CurrBlock.SyncTargets.Count != 0)
+            {
+                EmitBrkContSync(context);
+                return;
+            }
+
             if (context.IsNonMain)
             {
                 context.TranslatorContext.GpuAccessor.Log("Invalid exit on non-main function.");
@@ -215,6 +222,14 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.GetOp<InstLongjmp>();
 
             EmitBrkContSync(context);
+        }
+
+        // PEXIT pushes the address the next EXIT goes to instead of ending the program
+        public static void Pexit(EmitterContext context)
+        {
+            context.GetOp<InstPexit>();
+
+            EmitPbkPcntSsy(context);
         }
 
         public static void Plongjmp(EmitterContext context)

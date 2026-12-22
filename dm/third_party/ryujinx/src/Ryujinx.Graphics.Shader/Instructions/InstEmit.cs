@@ -150,13 +150,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.TranslatorContext.GpuAccessor.Log("Shader instruction Lepc is not implemented.");
         }
 
-        public static void Pexit(EmitterContext context)
-        {
-            context.GetOp<InstPexit>();
-
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction Pexit is not implemented.");
-        }
-
         public static void PrmtR(EmitterContext context)
         {
             InstPrmtR op = context.GetOp<InstPrmtR>();

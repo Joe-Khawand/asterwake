@@ -638,7 +638,7 @@ namespace Ryujinx.Graphics.Shader.Translation
 
                 Operand predSkipLbl = null;
 
-                if (Decoder.IsPopBranch(op.Name) && (op.Name != InstName.Ret || block.SyncTargets.Count != 0))
+                if (Decoder.IsPopBranch(op.Name) && (op.Name is not (InstName.Exit or InstName.Ret) || block.SyncTargets.Count != 0))
                 {
                     // If the instruction is a SYNC or BRK instruction with only one
                     // possible target address, then the instruction is basically

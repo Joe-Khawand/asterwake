@@ -153,8 +153,8 @@ def c3(words):
 
 # ---- control flow ----
 
-FLOW = dict(BRA=0xe240, CAL=0xe260, PRET=0xe270, PLONGJMP=0xe280, SSY=0xe290, PBK=0xe2a0, PCNT=0xe2b0, EXIT=0xe300, LONGJMP=0xe310, RET=0xe320, BRK=0xe340, CONT=0xe350, SYNC=0xf0f8)
-PUSH = dict(SSY='SYNC', PBK='BRK', PCNT='CONT', PLONGJMP='LONGJMP', PRET='RET')
+FLOW = dict(BRA=0xe240, PEXIT=0xe230, CAL=0xe260, PRET=0xe270, PLONGJMP=0xe280, SSY=0xe290, PBK=0xe2a0, PCNT=0xe2b0, EXIT=0xe300, LONGJMP=0xe310, RET=0xe320, BRK=0xe340, CONT=0xe350, SYNC=0xf0f8)
+PUSH = dict(SSY='SYNC', PBK='BRK', PCNT='CONT', PLONGJMP='LONGJMP', PRET='RET', PEXIT='EXIT')
 
 
 def assemble(program):
@@ -194,7 +194,7 @@ def simulate(program, predicates, count, limit=1000):
         if not p[q] ^ inverted or not {15: True, 2: zero, 5: not zero}[ccc]: continue
         if op == 'BRA': pc = labels[arg]
         elif op == 'CAL': stack.append(('RET', pc)); pc = labels[arg]
-        elif op == 'EXIT': return None
+        elif op == 'EXIT' and not any(kind == 'EXIT' for kind, _ in stack): return None
         else:
             while True:
                 kind, target = stack.pop()
@@ -229,6 +229,13 @@ PROGRAMS = {
                                     ('SYNC', None), L('one'), M(4), ('BRA', 'END'), L('two'), M(5)],
     'exit': [M(1), ('EXIT', None, 1), M(2)],
     'exit on a code': [M(1), ('DEC', 0), ('EXIT', None, PT, 0, 2), M(2)],
+    'pushed exit': [('PEXIT', 'back'), M(1), ('SSY', 'join'), ('BRA', 'x', 1), M(2), ('SYNC', None), L('x'), M(3), ('EXIT', None, 2), ('SYNC', None), L('join'), M(4), ('EXIT', None),
+                    L('back'), M(5), ('EXIT', None, 1), M(6)],
+    'pushed exit out of a loop': [('PEXIT', 'out'), ('PBK', 'brk'), L('top'), M(1), ('EXIT', None, 1), ('DEC', 0), ('BRA', 'top', 0), ('BRK', None), L('brk'), M(2), ('EXIT', None, PT, 0, 2),
+                                  M(6), ('EXIT', None), L('out'), M(3)],
+    'one exit, two pushed': [('BRA', 'b', 1), ('PEXIT', 'one'), M(1), ('BRA', 'pop'), L('b'), ('PEXIT', 'two'), M(2), L('pop'), M(3), ('EXIT', None, 2), M(6), ('EXIT', None),
+                             L('one'), M(4), ('BRA', 'END'), L('two'), M(5)],
+    'exits pushed twice': [('PEXIT', 'last'), ('PEXIT', 'first'), M(1), ('EXIT', None), L('first'), M(2), ('EXIT', None), L('last'), M(3)],
     'call': [M(1), ('CAL', 'f'), M(2), ('CAL', 'f'), ('BRA', 'END'), L('f'), M(3), ('RET', None, 1), M(4), ('RET', None)],
     'pushed return': [('PRET', 'back'), M(1), ('SSY', 'join'), ('BRA', 'x', 1), M(2), ('SYNC', None), L('x'), M(3), ('RET', None, 2), ('SYNC', None), L('join'), M(4), ('RET', None),
                       L('back'), M(5)],
