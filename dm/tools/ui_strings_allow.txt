@@ -157,6 +157,7 @@ ondevice/java/dev/nxnative/android/PackService.java	going on while charging, aft
 ondevice/java/dev/nxnative/android/PackService.java	pausing: Android ended the charging job; 
 ondevice/java/dev/nxnative/android/PackService.java	pausing: refused: no foreground service now
 ondevice/java/dev/nxnative/android/PackService.java	refused by Android: 
+ondevice/java/dev/nxnative/android/PackService.java	the game draws with Vulkan or OpenGL and brings its own shaders: nothing to translate
 
 # English source arrays of pickers: the UI shows the R.array.arr_* resources (Tx.arr); the constants stay for the tests, logs and the stored index order
 main/java/dev/nxnative/android/DlssTune.java	Nearest neighbor
