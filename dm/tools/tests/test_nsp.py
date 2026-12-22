@@ -478,7 +478,15 @@ public final class BuildConfig {
                 tree = folder / ('base' if kind == 'game' else f'dlc/{DLC:016X}/0')
                 subprocess.run(java + [str(output), selector, str(tree), f'{tid:016X}' if kind == 'game' else '-'], check=True)
                 if kind == 'game':
-                    subprocess.run(java + ['metadata', str(output), str(tree / 'control/icon_AmericanEnglish.dat')], check=True)
+                    for game in (output, plain):   # the converted game, and a plain NSP played as it is
+                        subprocess.run(java + ['metadata', str(game), str(tree / 'control/icon_AmericanEnglish.dat')], check=True)
+                    # A plain NSP with a damaged Control NCA has no name or icon, and still opens and plays.
+                    broken = bytearray(plain.read_bytes())
+                    control, = [i for i in range(0, len(broken), 16) if broken[i + 0x200:i + 0x204] == b'NCA3' and broken[i + 0x205] == 2]
+                    broken[control + 0x400:control + 0xc00] = b'\xff' * 0x800
+                    plain.write_bytes(broken)
+                    subprocess.run(java + [str(plain), selector, str(tree), f'{tid:016X}'], check=True)
+                    self.assertNotEqual(subprocess.run(java + ['metadata', str(plain), str(tree / 'control/icon_AmericanEnglish.dat')], capture_output=True).returncode, 0)
 
     @unittest.skipUnless(shutil.which('openssl'), 'no OpenSSL for independent ciphertext fixtures')
     def test_decrypt_sections_out_of_disk_order(self):

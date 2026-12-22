@@ -481,6 +481,18 @@ final class Nsp {
         return out;
     }
 
+    /** The name and icon of a plain NSP. The game plays without them, so a damaged or missing Control NCA only leaves them out. */
+    private static byte[] plainMeta(Nup.Source r, Ent n) {
+        if (n == null) return null;
+        try {
+            long[] it = new long[2];
+            List<Sec> ss = nca(r, n, it, null, null, false);
+            return it[1] == 2 && ss.size() == 1 && ss.get(0).romfs ? controlMeta(r, ss.get(0)) : null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** What reading one content meta needs from the archive around it. bases and baseMetadata are keyed by the original's program (application + program index) */
     private static final class Contents {
         final Nup.Source r;
@@ -516,6 +528,7 @@ final class Nsp {
             int at = 0x20 + exs + 0x38 * j;
             int contentType = c[at + 0x36] & 0xff;
             boolean control = verify && typ != 0x82 && contentType == 3;
+            if (!verify && typ != 0x82 && contentType == 3 && (c[at + 0x37] & 0xff) == program) metadata = plainMeta(r, in.byName.get(hex(c, at + 0x20) + ".nca"));
             if (!control && contentType != (typ == 0x82 ? 2 : 1)) continue;
             if (typ != 0x82 && (c[at + 0x37] & 0xff) != program) continue;
             String nm = hex(c, at + 0x20) + ".nca";

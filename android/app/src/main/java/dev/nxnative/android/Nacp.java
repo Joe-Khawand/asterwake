@@ -26,6 +26,17 @@ final class Nacp {
         final String title, publisher, version;   // null when the NACP has none
         final byte[] icon;                         // a JPEG, null when the folder has none
         Control(String title, String publisher, String version, byte[] icon) { this.title = title; this.publisher = publisher; this.version = version; this.icon = icon; }
+
+        /** This, with what it lacks taken from an older version's (null: none) */
+        Control or(Control older) {
+            return older == null ? this : new Control(title != null ? title : older.title, publisher != null ? publisher : older.publisher,
+                    version != null ? version : older.version, icon != null ? icon : older.icon);
+        }
+    }
+
+    /** Whether the bytes begin as a JPEG or PNG does */
+    static boolean isImage(byte[] b, int at, int len) {
+        return len > 4 && (b[at] & 0xff) == 0xFF && (b[at + 1] & 0xff) == 0xD8 || len > 8 && (b[at] & 0xff) == 0x89 && b[at + 1] == 'P';
     }
 
     /** The NACP language index for a language tag: the exact tag, else its language (fr-CA → fr, pt-PT → pt), else American English */
@@ -57,7 +68,8 @@ final class Nacp {
         return java.util.Arrays.copyOf(nacp, Math.min(nacp.length, 0x3000));
     }
 
-    private static String text(byte[] b, int at, int max) {
+    /** The text at at, up to a NUL or max bytes; null when it is empty, not UTF-8 or has control characters */
+    static String text(byte[] b, int at, int max) {
         int end = at;
         while (end < at + max && end < b.length && b[end] != 0) end++;
         if (end == at) return null;
@@ -94,16 +106,20 @@ final class Nacp {
         return new Control(title, publisher, version, icon);
     }
 
-    /** The icon for language index lang: icon_&lt;Language&gt;.dat, else American English's, else the first icon_*.dat there */
+    static final long MAX_ICON = 1 << 20;
+
+    /** The icon for language index lang: icon_&lt;Language&gt;.dat, else American English's, else the first icon_*.dat there; one that is not a picture is passed over */
     static byte[] icon(File control, int lang) throws IOException {
-        for (String n : new String[] {LANGUAGES[lang][1], LANGUAGES[0][1]}) {
-            File f = new File(control, "icon_" + n + ".dat");
-            if (f.isFile()) return Files.readAllBytes(f.toPath());
+        java.util.List<File> l = new java.util.ArrayList<>();
+        for (String n : new String[] {LANGUAGES[lang][1], LANGUAGES[0][1]}) l.add(new File(control, "icon_" + n + ".dat"));
+        File[] any = control.listFiles((d, n) -> n.startsWith("icon_") && n.endsWith(".dat"));
+        if (any != null) { java.util.Arrays.sort(any); l.addAll(java.util.Arrays.asList(any)); }
+        for (File f : l) {
+            if (!f.isFile() || f.length() > MAX_ICON) continue;
+            byte[] b = Files.readAllBytes(f.toPath());
+            if (isImage(b, 0, b.length)) return b;
         }
-        File[] l = control.listFiles((d, n) -> n.startsWith("icon_") && n.endsWith(".dat"));
-        if (l == null || l.length == 0) return null;
-        java.util.Arrays.sort(l);
-        return Files.readAllBytes(l[0].toPath());
+        return null;
     }
 
     /** The phone's language as a tag (Locale.toLanguageTag: en-US, zh-Hant-TW) */

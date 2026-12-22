@@ -21,13 +21,56 @@ final class DumpLayout {
     static final class Split {
         final File index, first;
         final String title;
-        final long version;
+        final long version, nro, nroSize;   // where the program (.nro) is in the joined volumes; size 0 when the index does not say
 
-        Split(File index, File first, String title, long version) {
+        Split(File index, File first, String title, long version, long nro, long nroSize) {
             this.index = index;
             this.first = first;
             this.title = title;
             this.version = version;
+            this.nro = nro;
+            this.nroSize = nroSize;
+        }
+
+        /** The index's name, without .json */
+        String label() { return index.getName().substring(0, index.getName().length() - 5); }
+
+        File second() { return new File(first.getParentFile(), first.getName().substring(0, first.getName().length() - 1) + "2"); }
+
+        /** The control data and icon an NRO carries after its image (its "ASET" block: icon, NACP and RomFS, each an offset from the block and a size); null when it has none */
+        Nacp.Control control(String lang) throws IOException {
+            final int head = 0x20, block = 0x38;
+            if (nroSize < head) return null;
+            try (java.io.RandomAccessFile a = new java.io.RandomAccessFile(first, "r"); java.io.RandomAccessFile b = new java.io.RandomAccessFile(second(), "r")) {
+                if (nro > a.length() + b.length() - nroSize) return null;
+                byte[] h = read(a, b, nro, head);
+                long image = Nup.u32(h, 0x18);
+                if (!magic(h, 0x10, "NRO0") || image < head || image > nroSize - block) return null;
+                byte[] set = read(a, b, nro + image, block);
+                if (!magic(set, 0, "ASET")) return null;
+                byte[][] part = new byte[2][];   // the icon, the NACP
+                for (int i = 0; i < 2; i++) {
+                    long at = Nup.u64(set, 8 + 16 * i), n = Nup.u64(set, 16 + 16 * i), room = nroSize - image;
+                    if (n > 0 && n <= Nacp.MAX_ICON && at >= block && at <= room - n) part[i] = read(a, b, nro + image + at, (int) n);
+                }
+                byte[] icon = part[0] != null && Nacp.isImage(part[0], 0, part[0].length) ? part[0] : null;
+                return Nacp.decode(part[1] == null ? new byte[0] : part[1], Nacp.language(lang), icon);
+            }
+        }
+
+        private static boolean magic(byte[] b, int at, String m) {
+            for (int i = 0; i < m.length(); i++) if (b[at + i] != m.charAt(i)) return false;
+            return true;
+        }
+
+        /** n bytes at pos of the two volumes joined */
+        private static byte[] read(java.io.RandomAccessFile a, java.io.RandomAccessFile b, long pos, int n) throws IOException {
+            byte[] out = new byte[n];
+            long cut = a.length();
+            int k = (int) Math.max(0, Math.min(n, cut - pos));
+            if (k > 0) { a.seek(pos); a.readFully(out, 0, k); }
+            if (k < n) { b.seek(pos + k - cut); b.readFully(out, k, n - k); }
+            return out;
         }
 
         static Split from(File stage) {
@@ -49,6 +92,8 @@ final class DumpLayout {
                 long a = Long.parseLong(sizes.group(1)), b = Long.parseLong(sizes.group(2));
                 File[] files = stage.getAbsoluteFile().getParentFile().listFiles();
                 if (files == null || a <= 0 || b <= 0) return null;
+                java.util.regex.Matcher program = java.util.regex.Pattern.compile("\\.nro\"\\s*:\\s*\\[\\s*(\\d{1,18})\\s*,\\s*(\\d{1,18})\\s*\\]", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
+                boolean known = program.find();
                 Split result = null;
                 for (File first : files) {
                     String n = first.getName();
@@ -57,7 +102,8 @@ final class DumpLayout {
                     if (!second.isFile() || second.length() != b) continue;
                     if (result != null || !first.canRead() || !second.canRead()
                             || java.nio.file.Files.isSymbolicLink(first.toPath()) || java.nio.file.Files.isSymbolicLink(second.toPath())) return null;
-                    result = new Split(index, first, title.group(1), Long.parseLong(profile.group(1)));
+                    result = new Split(index, first, title.group(1), Long.parseLong(profile.group(1)),
+                            known ? Long.parseLong(program.group(1)) : 0, known ? Long.parseLong(program.group(2)) : 0);
                 }
                 return result;
             } catch (IOException | NumberFormatException e) { return null; }
@@ -306,15 +352,63 @@ final class DumpLayout {
      * content goes with the update), which then stands for the game, as github.com/a55uka/nup pack takes it. null when none has it, and for a .nup
      */
     static File controlDir(File dump) {
-        if (Nup.isNup(dump)) return null;
+        List<File> all = controlDirs(dump);
+        return all.isEmpty() ? null : all.get(0);
+    }
+
+    /** Every version's, the newest first: what a newer one lacks, or has damaged, comes from the one before it (details) */
+    private static List<File> controlDirs(File dump) {
+        List<File> out = new ArrayList<>();
+        if (Nup.isNup(dump)) return out;
         List<File> vers = numbered(new File(dump, "updates"));
         vers.sort((a, b) -> Long.compare(Long.parseLong(b.getName()), Long.parseLong(a.getName())));
         vers.add(new File(dump, "base"));
         vers.add(dump);
         for (File v : vers)
             for (File d : new File[] {new File(root(v), "control"), new File(v, "program/0/control"), new File(v, "control")})
-                if (new File(d, "control.nacp").isFile()) return d;
-        return null;
+                if (new File(d, "control.nacp").isFile()) { out.add(d); break; }
+        return out;
+    }
+
+    /**
+     * A game's name, publisher, version and icon as its own files give them, in a language (a tag) where they hold several, whatever the dump's layout: a
+     * folder's control data, a .nup's or an NSP's metadata with the updates beside it, a split source's program. null when it has none
+     */
+    static Nacp.Control details(File dump, String lang) throws IOException {
+        if (Nup.isNup(dump)) return Nup.details(dump);
+        Split pair = Split.from(dump);
+        if (pair != null) {
+            Nacp.Control c = pair.control(lang), named = new Nacp.Control(pair.label(), null, null, null);
+            return c == null ? named : c.or(named);
+        }
+        Nacp.Control out = null;
+        for (File d : controlDirs(dump)) {
+            Nacp.Control c = Nacp.read(d, lang);
+            if (c != null) out = out == null ? c : out.or(c);
+        }
+        return out;
+    }
+
+    /** What changes when details may */
+    static String detailsKey(File dump, String lang) throws IOException {
+        if (Nup.isNup(dump)) return Nup.detailsKey(dump);
+        List<File> files = new ArrayList<>();
+        Split pair = Split.from(dump);
+        if (pair != null) files.addAll(List.of(pair.index, pair.first, pair.second()));
+        else for (File d : controlDirs(dump)) files.add(new File(d, "control.nacp"));
+        StringBuilder key = new StringBuilder(dump.getAbsolutePath()).append('|').append(lang);
+        for (File f : files) key.append('|').append(f.getPath()).append(':').append(f.length()).append(':').append(f.lastModified());
+        return key.toString();
+    }
+
+    /** The name in details, in the phone's language; null when there is none or it cannot be read (a game is never refused for its name) */
+    static String title(File dump) {
+        try {
+            Nacp.Control c = details(dump, Nacp.phoneLanguage());
+            return c == null ? null : c.title;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     private static List<File> numbered(File parent) {
@@ -485,8 +579,7 @@ final class DumpLayout {
                     }
                     f.titleId = pair.title;
                     f.version = f.build = pair.version;
-                    String label = pair.index.getName();
-                    f.profile = Profile.register(dump, pair.title, label.substring(0, label.length()-5), pair.version, f.buildIds);
+                    f.profile = Profile.register(dump, pair.title, title(dump), pair.version, f.buildIds);
                     return null;
                 } catch (IOException e) { return e.getMessage(); }
             }
@@ -657,7 +750,7 @@ final class DumpLayout {
             if (meta == null || meta.dir || meta.size > (4L << 20)) throw new IOException("Invalid or missing exefs/main.npdm.");
             npdm = n.read(meta, -1);
             for (Nup.Node node : n.children(n.dir(pkg.exefsDir))) if (!node.dir) names.add(node.name);
-            label = n.gameMeta().title;
+            label = title(dump);
         } else {
             File exe = new File(pd != null ? pd : dir(dump, version), "exefs");
             File meta = new File(exe, "main.npdm");
@@ -666,6 +759,8 @@ final class DumpLayout {
             File[] files = exe.listFiles(File::isFile);
             if (files == null) throw new IOException("Cannot read " + exe);
             for (File file : files) names.add(file.getName());
+            Nacp.Control own = pd == null ? null : Nacp.read(new File(pd, "control"), Nacp.phoneLanguage());
+            label = pd == null ? title(dump) : own == null ? null : own.title;
         }
         if (!Pack.checkedProgramId(npdm, "main.npdm").equals(id)) throw new IOException("The selected version belongs to another title.");
         if ((npdm[0xc] & 1) == 0) throw new IOException("This program uses 32-bit instructions. The Android host requires AArch64.");
@@ -673,6 +768,7 @@ final class DumpLayout {
             int end = 0x20;
             while (end < 0x30 && npdm[end] != 0) end++;
             label = new String(npdm, 0x20, end - 0x20, java.nio.charset.StandardCharsets.UTF_8);
+            if (label.equals("Application")) label = null;   // the SDK's default: no name (Profile.register takes the title ID)
         }
         for (String name : names) {
             if (name.equals("main.npdm")) continue;

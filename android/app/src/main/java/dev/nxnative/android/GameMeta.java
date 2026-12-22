@@ -11,15 +11,20 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * The icon, version and publisher of a game, for the game cards: what a .nup carries (Nup.gameMeta), or a folder dump's control data (DumpLayout.controlDir,
- * Nacp: control.nacp and icon_&lt;Language&gt;.dat, in the phone's language). It's read in the background, once per file (until the file changes), and handed to
- * the card on the main thread.
+ * The icon, name, version and publisher of a game, for the game cards, from its own files (DumpLayout.details), in the phone's language where they hold several.
+ * It's read in the background, once per file (until the file changes), and handed to the card on the main thread.
  */
 final class GameMeta {
     final Bitmap icon;
-    final String version, publisher;
+    final String title, version, publisher;
 
-    private GameMeta(Bitmap icon, String version, String publisher) { this.icon = icon; this.version = version; this.publisher = publisher; }
+    private GameMeta(Bitmap icon, String title, String version, String publisher) { this.icon = icon; this.title = title; this.version = version; this.publisher = publisher; }
+
+    private static GameMeta of(Nacp.Control c) {
+        if (c == null) return null;
+        Bitmap icon = c.icon == null ? null : BitmapFactory.decodeByteArray(c.icon, 0, c.icon.length);
+        return icon == null && c.title == null && c.version == null && c.publisher == null ? null : new GameMeta(icon, c.title, c.version, c.publisher);
+    }
 
     /** For example "1.8.0 · Nintendo", with whatever parts it has; null if it has neither */
     String line() {
@@ -27,8 +32,8 @@ final class GameMeta {
         return s.isEmpty() ? null : s;
     }
 
-    private static final Map<String, GameMeta> cache = new LinkedHashMap<String, GameMeta>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, GameMeta> e) { return size() > 16; }
+    private static final Map<String, GameMeta> cache = new LinkedHashMap<String, GameMeta>(16, 0.75f, true) {   // an icon is 256 KiB; a game past the limit is read again at each refresh of Home
+        @Override protected boolean removeEldestEntry(Map.Entry<String, GameMeta> e) { return size() > 64; }
     };
     private static final Handler main = new Handler(Looper.getMainLooper());
 
@@ -50,37 +55,28 @@ final class GameMeta {
         boolean local = nup || control != null || dump.isDirectory();
         if (!local && titleId == null) return;
         new Thread(() -> {
-            GameMeta m = !local ? null : nup && control == null ? read(dump) : readFolder(control != null ? control : DumpLayout.controlDir(dump));
+            GameMeta m = !local ? null : control == null ? read(dump) : readFolder(control);
             if (m != null) main.post(() -> done.accept(m));
             if (titleId == null || (m != null && m.icon != null)) return;
             Bitmap net = NetIcons.get(NxApp.app, titleId);
-            if (net != null) main.post(() -> done.accept(new GameMeta(net, m != null ? m.version : null, m != null ? m.publisher : null)));
+            if (net != null) main.post(() -> done.accept(new GameMeta(net, m != null ? m.title : null, m != null ? m.version : null, m != null ? m.publisher : null)));
         }, "nx-game-meta").start();
     }
 
     private static GameMeta readFolder(File control) {
-        if (control == null) return null;
         File nacp = new File(control, "control.nacp");
         String key = nacp.getAbsolutePath() + ":" + nacp.length() + ":" + nacp.lastModified() + ":" + Nacp.phoneLanguage();
         synchronized (cache) { if (cache.containsKey(key)) return cache.get(key); }
-        Nacp.Control c = Nacp.read(control, Nacp.phoneLanguage());
-        GameMeta g = null;
-        if (c != null) {
-            Bitmap icon = c.icon == null ? null : BitmapFactory.decodeByteArray(c.icon, 0, c.icon.length);
-            if (icon != null || c.version != null || c.publisher != null) g = new GameMeta(icon, c.version, c.publisher);
-        }
+        GameMeta g = of(Nacp.read(control, Nacp.phoneLanguage()));
         synchronized (cache) { cache.put(key, g); }
         return g;
     }
 
     private static GameMeta read(File dump) {
         try {
-            String key;
-            try (Nup.Source s = Nup.source(dump)) { key = s.key; }
+            String lang = Nacp.phoneLanguage(), key = DumpLayout.detailsKey(dump, lang);
             synchronized (cache) { if (cache.containsKey(key)) return cache.get(key); }
-            Nup.Meta m = Nup.peek(dump).gameMeta();
-            Bitmap icon = m.icon == null ? null : BitmapFactory.decodeByteArray(m.icon, 0, m.icon.length);
-            GameMeta g = icon == null && m.version == null && m.publisher == null ? null : new GameMeta(icon, m.version, m.publisher);
+            GameMeta g = of(DumpLayout.details(dump, lang));
             synchronized (cache) { cache.put(key, g); }
             return g;
         } catch (java.io.IOException | RuntimeException e) {

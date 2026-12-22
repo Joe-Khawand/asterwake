@@ -146,6 +146,13 @@
 - **Fix:** Fill an unknown display field in the packed provisional profile from the selected package alone. Preserve the survey, rewrite keys, module IDs and numeric version. Missing or invalid metadata leaves the field unknown.
 - **Found on:** Synthetic Android imports from a file descriptor in `test_android_discovery.py`. The label alone cannot establish whether a game mounted its add-ons.
 
+### A game without a profile shows its title ID and no picture
+
+- **Symptom:** on Android's Home a game added without a profile has its 16-digit title ID, or "Application", as its name, and no icon.
+- **Cause:** the pack of a package file or split source knows only the title ID, and Play from the Prepare sheet wrote that onto the card. A folder import took the name in `main.npdm`, which can be the SDK default "Application". A plain NSP's Control content was skipped, and a split source's program (`.nro`) was never searched for its control data. Cards already in the library were not looked at again.
+- **Fix:** `DumpLayout.details` reads the name, publisher, version and icon of every input layout: a folder's `control/`, a package file's metadata with the updates beside it, a plain NSP's Control content, and the `ASET` block after a split source's program. A folder or a split source holds several languages and gives the phone's, else American English, else the first there; a `.nup` holds one. A missing or damaged part comes from the next older version. Home reads it in the background for each card and corrects the card (`Game.ownName`). A name the player typed stays, and a profile in the APK keeps its own name.
+- **Found on:** PRAGMATA (`0400C76024710000`) as a split source without its profile. The layouts are covered by `dm/tools/tests/test_android_dumpmeta.py`, `test_nsp.py` and `GameNamesJvmTest`; the change has not run on a device yet.
+
 ### A NUP reports two base packages before Play
 
 - **Symptom:** Import stops at `has 2 base packages` before the launcher can offer an edition.

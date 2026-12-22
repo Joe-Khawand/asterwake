@@ -57,6 +57,7 @@ final class Nup {
         long titleId, romfsDir;   // a pair's program ID and data directory are resolved together
         final long version, rootDir, exefsDir;
         long metaOffset, metaSize;   // where its meta block is (icon, name, version...), 0 if it has none
+        byte[] meta;   // an NSP's, made from its Control content (Nsp.build); null: none, or a .nup's (metaOffset)
         private long compressedMax = -1;   // Only the summary lives as long as this verified archive.
 
         Pkg(int index, long titleId, long rootDir, long exefsDir, long romfsDir, long version, int kind, int flags) {
@@ -281,6 +282,7 @@ final class Nup {
                 Nsp.Built bt = Nsp.build(r, f.getName());
                 Nup n = new Nup(f, r.key, len, 0, bt.toc.length, 0, bt.dirs, bt.files, bt.poolOff, bt.poolSize, bt.packages);
                 n.synth = bt.toc;
+                for (int i = 0; i < bt.packages.size(); i++) bt.packages.get(i).meta = bt.metadata.get(i);
                 n.classifyBases(true);
                 return n;
             }
@@ -758,34 +760,29 @@ final class Nup {
                 if (n > b.length - o - 8) break;
                 int at = o + 8, len = (int) n;
                 switch (t) {
-                    case 3: if (len > 4 && (b[at] & 0xff) == 0xFF && (b[at + 1] & 0xff) == 0xD8 || len > 8 && (b[at] & 0xff) == 0x89 && b[at + 1] == 'P') m.icon = Arrays.copyOfRange(b, at, at + len); break;   // the spec asks to check the image's first bytes rather than trust the type
-                    case 4: m.version = text(b, at, len); break;
-                    case 5: m.title = text(b, at, len); break;
-                    case 6: m.publisher = text(b, at, len); break;
+                    case 3: if (Nacp.isImage(b, at, len)) m.icon = Arrays.copyOfRange(b, at, at + len); break;   // the spec asks to check the image's first bytes rather than trust the type
+                    case 4: m.version = Nacp.text(b, at, len); break;
+                    case 5: m.title = Nacp.text(b, at, len); break;
+                    case 6: m.publisher = Nacp.text(b, at, len); break;
                     default: break;
                 }
                 o = at + len;
             }
             return m;
         }
-
-        private static String text(byte[] b, int at, int len) {
-            String s = new String(b, at, len, StandardCharsets.UTF_8).trim();
-            return s.isEmpty() ? null : s;
-        }
     }
 
     /** The raw bytes of a package's meta block, or null if it has none */
     byte[] metaBlock(Pkg p) throws IOException {
-        if (p.metaSize == 0) return null;
+        if (p.meta != null || p.metaSize == 0) return p.meta;
         byte[] b = new byte[(int) p.metaSize];
         try (Source r = source(file)) { r.read(p.metaOffset, b, 0, b.length); }
         return b;
     }
 
     /**
-     * The game's details as the cards show them. The icon, title and publisher come from the base package (or the first package if there's no base, as the spec
-     * says), the version from the newest update (or the base). If one package lacks something, the other one is used.
+     * The game's details as the cards show them: the newest update's, as on the console, and what it lacks from the base package (or the first package if
+     * there's no base).
      */
     Meta gameMeta() throws IOException {
         Pkg app = null, upd = null;
@@ -797,14 +794,45 @@ final class Nup {
         byte[] ab = app == null ? null : metaBlock(app), ub = upd == null || upd == app ? null : metaBlock(upd);
         boolean shifted = Meta.shifted(ab) || Meta.shifted(ub);   // the shifted numbering applies to the whole file, also to blocks without a type 0 record
         Meta out = new Meta(), a = ab == null ? null : Meta.parse(ab, shifted), u = ub == null ? null : Meta.parse(ub, shifted);
-        for (Meta m : new Meta[] {a, u}) {
+        for (Meta m : new Meta[] {u, a}) {
             if (m == null) continue;
             if (out.icon == null) out.icon = m.icon;
             if (out.title == null) out.title = m.title;
             if (out.publisher == null) out.publisher = m.publisher;
+            if (out.version == null) out.version = m.version;
         }
-        out.version = u != null && u.version != null ? u.version : a != null ? a.version : null;
         return out;
+    }
+
+    /** gameMeta of a game with the updates beside it ({@link #companions}), the newest first */
+    static Nacp.Control details(File game) throws IOException {
+        List<Nup> all = new ArrayList<>();
+        all.add(peek(game));
+        for (Nup n : companions(game)) if (n.newest() != null) all.add(n);   // not a DLC, whose name is its own
+        all.sort((x, y) -> Long.compare(version(y), version(x)));
+        Nacp.Control out = null;
+        for (Nup n : all) {
+            Meta m;
+            try { m = n.gameMeta(); }
+            catch (IOException e) { continue; }   // a damaged one leaves the others' details
+            Nacp.Control c = new Nacp.Control(m.title, m.publisher, m.version, m.icon);
+            out = out == null ? c : out.or(c);
+        }
+        return out;
+    }
+
+    private static long version(Nup n) { Pkg p = n.newest(); return p == null || p.kind == BASE ? 0 : p.version; }
+
+    /** What changes when details may: the game's file, or a package file added, replaced or removed beside it */
+    static String detailsKey(File game) throws IOException {
+        StringBuilder key = new StringBuilder();
+        try (Source s = source(game)) { key.append(s.key); }
+        File parent = game.getAbsoluteFile().getParentFile();
+        File[] l = parent == null ? null : parent.listFiles(f -> extOf(f.getName()) != null);
+        if (l == null) return key.toString();
+        Arrays.sort(l);
+        for (File f : l) key.append('|').append(f.getName()).append(':').append(f.length()).append(':').append(f.lastModified());
+        return key.toString();
     }
 
     static MessageDigest sha256() {

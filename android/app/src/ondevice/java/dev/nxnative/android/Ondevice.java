@@ -1534,7 +1534,7 @@ final class Ondevice {
                 return;
             }
             Game g = new Game(job.titleId(), p.name.isEmpty() ? job.name() : p.name, job.dump().getPath(), job.pack().getPath());
-            Game.put(a, g);   // one card per game: replaces the entries of the same file or the same title and build (GameList)
+            g = Game.put(a, g);   // one card per game: replaces the entries of the same file or the same title and build (GameList)
             a.refresh();
             a.launch(g);
         }

@@ -1,7 +1,7 @@
 """A folder dump's control data and other programs in the Android launcher, on the JVM (Nacp, DumpLayout.controlDir and DumpLayout.programDir with
 android/app/src/jvmtest's DumpMetaJvmTest), and dm/tools/nacp.py on the same control data: the title, publisher and display version in the phone's language (a
 compressed title area too), the icon of that language, else American English's, else any; the newest version's control/ in the console's and the flattened
-layout; program 1 at program/1/, program1/ or Yoink's switch2/. Skipped without a JDK (the nacp.py part runs without one)."""
+layout; the name and icon of each kind of dump (DumpLayout.details: a folder, a .nup with an update beside it, a split source's program); program 1 at program/1/, program1/ or Yoink's switch2/. Skipped without a JDK (the nacp.py part runs without one)."""
 import shutil
 import struct
 import subprocess
@@ -15,8 +15,9 @@ REPO = Path(__file__).resolve().parents[3]
 WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/DumpMetaJvmTest.java'
-sys.path.insert(0, str(REPO / 'dm/tools'))
+sys.path[:0] = [str(REPO / 'dm/tools'), str(REPO / 'scripts')]
 import nacp  # noqa: E402
+import nup_meta  # noqa: E402
 
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
@@ -110,6 +111,68 @@ class DumpMetaJvm(unittest.TestCase):
         program(f / 'base'); program(f / 'updates/65536'); control(f / 'updates/65536/control', {0: ('Game', 'S')}, '1.0.1')
         self.assertEqual(self.java('control', f), 'updates/65536/control')
         self.assertEqual(self.java('control', self.tmp / 'nothing'), '-')
+
+    def test_damaged_parts(self):
+        """A damaged name or icon gives way to another language's, then to the version before; it never shows as text or stops the read"""
+        d = self.tmp / 'damaged'; program(d / 'base'); program(d / 'updates/65536')
+        control(d / 'base/control', {0: ('Old', 'S')}, '1.0.0', [('AmericanEnglish', 70)])
+        u = control(d / 'updates/65536/control', {0: ('Bad', 'S'), 2: ('ゲーム', 'S')}, '1.1.0', [('Japanese', 80)])
+        b = bytearray((u / 'control.nacp').read_bytes()); b[0:3] = b'\xff\xfe\x01'; (u / 'control.nacp').write_bytes(b)
+        (u / 'icon_AmericanEnglish.dat').write_bytes(b'not a picture')
+        self.assertEqual(self.java('details', d, 'en-US'), 'ゲーム|S|1.1.0|80')
+        (u / 'icon_Japanese.dat').write_bytes(b''); (u / 'control.nacp').write_bytes(b'\x07')
+        self.assertEqual(self.java('details', d, 'en-US'), 'Old|S|1.0.0|70')
+        self.assertEqual(self.java('details', self.tmp / 'nothing', 'en-US'), 'null')
+
+    def nup(self, out, tid, name, version, icon):   # a .nup of one version (0: the base), with its meta block
+        src = out.parent / (out.stem + '-src'); program(src / (f'updates/{version}' if version else 'base'), tid)
+        (src / (f'updates/{version}' if version else 'base') / 'romfs/a').write_bytes(b'a')
+        subprocess.run([sys.executable, str(REPO / 'dm/tools/nup_pack.py'), '--raw', str(src), str(out)], check=True, capture_output=True)
+        nup_meta.set_meta(str(out), None, icon and b'\xff\xd8' + b'\0' * (icon - 2), name, f'1.{version >> 16}', None)
+
+    def test_nup_and_the_update_beside_it(self):
+        d = self.tmp / 'nups/g'; d.mkdir(parents=True)
+        self.nup(d / 'game.nup', 0x0100000000AA0000, 'Game', 0, 100)
+        self.assertEqual(self.java('details', d / 'game.nup', 'en-US'), 'Game|None|1.0|100'.replace('None', 'null'))
+        key = self.java('key', d / 'game.nup')
+        self.nup(d / 'other.nup', 0x0100000000BB0000, 'Other', 131072, 90)   # another game's update: not this one's
+        self.nup(d / 'update.nup', 0x0100000000AA0000, 'Game: Complete', 65536, None)
+        self.assertNotEqual(self.java('key', d / 'game.nup'), key)   # Home reads it again
+        self.assertEqual(self.java('details', d / 'game.nup', 'en-US'), 'Game: Complete|null|1.1|100')   # the update's name, the base's icon
+
+    def split(self, d, assets, cut=0x90):
+        """A split source: an index, two staged modules and two volumes that hold the program (.nro) with its assets across the volumes' boundary"""
+        nro = bytearray(0x80); nro[0x10:0x14] = b'NRO0'; struct.pack_into('<I', nro, 0x18, len(nro))
+        joined = b'zip head' + bytes(nro) + assets + b'zip tail'
+        d.mkdir(parents=True)
+        (d / 'game.zip.001').write_bytes(joined[:cut]); (d / 'game.zip.002').write_bytes(joined[cut:])
+        for i, m in enumerate(('main', 'sdk')):
+            f = d / 'stage/exefs' / m; f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(b'NSO0' + bytes(0x3c) + bytes([i + 1]) * 0x20 + bytes(0xa0))
+        (d / 'stage/My Game.json').write_text('{"title": "0400000000AA0000", "profile": "v65536", "volumes": [%d, %d], "zip_members": {"romfs.bin.00": [1, 2], "g.nro": [\n 8,\n %d\n]}}'
+                                              % (cut, len(joined) - cut, len(nro) + len(assets)))
+        return d / 'stage'
+
+    def test_split_source(self):
+        icon, info = b'\xff\xd8' + bytes(60), nacp_bytes({i: ('Split Game', 'Studio') for i in range(12)}, '3.1')
+        def block(at, n): return b'ASET' + bytes(4) + struct.pack('<6Q', 0x38, len(icon), at, n, 0, 0)
+        good = block(0x38 + len(icon), len(info)) + icon + info
+        s = self.split(self.tmp / 'split/good', good)
+        self.assertEqual(self.java('details', s, 'fr-FR'), 'Split Game|Studio|3.1|62')
+        self.assertEqual(self.java('label', s, self.tmp / 'split/reg').splitlines(), ['Split Game|Split Game', 'New name'])   # the pack's name is the title ID: the card's is not
+        for name, assets in (('none', b''), ('short', good[:0x20]), ('outside', block(1 << 40, len(info)) + bytes(len(icon)))):
+            with self.subTest(name):   # no usable assets: the index's own name
+                self.assertEqual(self.java('details', self.split(self.tmp / 'split' / name, assets, cut=0x40), 'en-US'), 'My Game|null|null|-1')
+
+    def test_folder_import_label(self):
+        """An unlisted game's folder takes its control data's name; without one, main.npdm's own unless it is the SDK's default"""
+        for tid, npdm_name, titled, want in ((0xAA0000, b'Application', True, 'Ein Spiel'), (0xAB0000, b'Blaster', False, 'Blaster'), (0xAC0000, b'Application', False, '0100000000AC0000')):
+            with self.subTest(want):
+                d = self.tmp / f'label-{tid:x}'; p = d / 'base'; program(p, 0x0100000000000000 + tid); (p / 'romfs/a').write_bytes(b'a')
+                n = bytearray(npdm(0x0100000000000000 + tid)); n[0xc] = 1; n[0x20:0x20 + len(npdm_name)] = npdm_name; (p / 'exefs/main.npdm').write_bytes(n)
+                (p / 'exefs/main').write_bytes(b'NSO0' + bytes(0x3c) + b'\x05' * 0x20 + bytes(0xa0))
+                if titled: control(p / 'control', {4: ('Ein Spiel', 'S')}, '1.0')
+                self.assertEqual(self.java('label', d, self.tmp / 'label-reg').splitlines(), [f'{want}|{want}', 'New name'])
 
     def test_program_dir(self):
         c = self.tmp / 'p-console'; program(c / 'base/program/0'); program(c / 'updates/65536/program/1')

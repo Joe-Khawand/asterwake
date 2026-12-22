@@ -97,6 +97,30 @@ final class Game implements GameList.View {
         }
     }
 
+    /**
+     * The name a game's own files give it (GameMeta), for a game without a profile in this APK: its card takes it, also one added before the app could read it,
+     * and an update's new name; the player's own name stays. True when a card changed
+     */
+    static boolean ownName(Context c, Game g, String title) {
+        String own = GameNames.line(title);
+        if (own.isEmpty() || Profile.curated(g.titleId) != null) return false;
+        Profile.retitle(g.titleId, own);
+        synchronized (Game.class) {
+            String data = Prefs.gameNames(c), id = g.orderId(), next = GameNames.own(data, id, own);
+            if (!next.equals(data)) Prefs.gameNames(c, next);
+            List<Game> list = load(c);
+            boolean changed = false;
+            for (int i = 0; i < list.size(); i++) {
+                Game x = list.get(i);
+                if (!x.orderId().equals(id) || !x.gameDir.equals(g.gameDir) || x.name.equals(own) || GameNames.renamed(next, id, x.name)) continue;
+                list.set(i, new Game(x.titleId, own, x.gameDir, x.packDir, x.used));
+                changed = true;
+            }
+            if (changed) save(c, list);
+            return changed;
+        }
+    }
+
     /** True when the game carries a name the player gave it */
     static boolean renamed(Context c, Game g) { return GameNames.renamed(Prefs.gameNames(c), g.orderId(), g.name); }
 
@@ -142,7 +166,8 @@ final class Game implements GameList.View {
                 if (drop && at < 0) at = out.size();   // the card keeps its place
                 if (!drop) out.add(x);
             }
-            Game n = new Game(g.titleId, g.name, g.gameDir, g.packDir, used);
+            Game n = new Game(g.titleId, Profile.shownName(g.titleId, g.name), g.gameDir, g.packDir, used);
+            if (Profile.curated(g.titleId) == null) Prefs.gameNames(c, GameNames.own(Prefs.gameNames(c), n.orderId(), n.name));
             if (at < 0) out.add(n);
             else out.add(at, n);
             save(c, out);

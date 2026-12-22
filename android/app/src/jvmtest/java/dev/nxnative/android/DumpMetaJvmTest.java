@@ -5,7 +5,8 @@ import java.io.File;
 /**
  * A folder dump's control data and other programs on the JVM (dm/tools/tests/test_android_dumpmeta.py): Nacp.read, DumpLayout.controlDir and
  * DumpLayout.programDir. Commands, each printing one line: "nacp &lt;control folder&gt; &lt;language tag&gt;" → title|publisher|version|icon size;
- * "control &lt;dump&gt;" and "program &lt;dump&gt; &lt;n&gt;" → the folder found, relative to the dump ("-" for none); "playable &lt;dump&gt;" → the title its card is for
+ * "details &lt;dump&gt; &lt;language tag&gt;" → the same of a whole dump (DumpLayout.details), and "key &lt;dump&gt;" its detailsKey; "label &lt;dump&gt;" → the name an
+ * import registers and the one a card with only the title ID gets (Profile.shownName); "control &lt;dump&gt;" and "program &lt;dump&gt; &lt;n&gt;" → the folder found, relative to the dump ("-" for none); "playable &lt;dump&gt;" → the title its card is for
  * (Pack.playableIdOf); "missing &lt;title ID&gt;" → Profile.missing's sentence ("null" for none); "find &lt;dump&gt;" → why Prepare cannot start (DumpLayout.find, "null")
  */
 public final class DumpMetaJvmTest {
@@ -15,11 +16,25 @@ public final class DumpMetaJvmTest {
         return (p.startsWith(d) ? p.substring(d.length() + 1) : p).replace(File.separatorChar, '/');
     }
 
-    public static void main(String[] a) {
+    private static String line(Nacp.Control c) {
+        return c == null ? "null" : c.title + "|" + c.publisher + "|" + c.version + "|" + (c.icon == null ? -1 : c.icon.length);
+    }
+
+    public static void main(String[] a) throws java.io.IOException {
         switch (a[0]) {
             case "nacp": {
-                Nacp.Control c = Nacp.read(new File(a[1]), a[2]);
-                System.out.println(c == null ? "null" : c.title + "|" + c.publisher + "|" + c.version + "|" + (c.icon == null ? -1 : c.icon.length));
+                System.out.println(line(Nacp.read(new File(a[1]), a[2])));
+                break;
+            }
+            case "details": System.out.println(line(DumpLayout.details(new File(a[1]), a[2]))); break;
+            case "key": System.out.println(DumpLayout.detailsKey(new File(a[1]), "en-US")); break;
+            case "label": {
+                Profile.registry = new File(a[2]);
+                DumpLayout.Found f = DumpLayout.find(new File(a[1]), false);
+                if (f.error != null) { System.out.println("error: " + f.error); break; }
+                System.out.println(f.profile.name + "|" + Profile.shownName(f.titleId, f.titleId));
+                Profile.retitle(f.titleId, "New name");
+                System.out.println(Profile.shownName(f.titleId, f.titleId));
                 break;
             }
             case "control": System.out.println(rel(new File(a[1]), DumpLayout.controlDir(new File(a[1])))); break;

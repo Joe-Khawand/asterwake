@@ -598,6 +598,22 @@ final class Profile {
         }
     }
 
+    /**
+     * The name a game's card gets: for a game without a profile in this APK the one its files gave when it was added (register), since its pack knows only the
+     * title ID; else name
+     */
+    static String shownName(String id, String name) {
+        Profile p = curated(id) == null ? of(id) : null;
+        return p == null || p.name.equalsIgnoreCase(id) ? name : p.name;
+    }
+
+    /** The name a game's files give now, for the titles registered here (shownName) */
+    static void retitle(String id, String name) {
+        if (curated(id) != null || !canGenerate(id)) return;
+        File title = new File(new File(registry, id), "title");
+        try { if (title.isFile()) writeRegistry(title, name); } catch (IOException e) { /* the card has the name; the next look writes it */ }
+    }
+
     static boolean canGenerate(String id) {
         return registry != null && id != null && id.matches("0[14]00[0-9A-F]{12}");
     }

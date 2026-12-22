@@ -1525,6 +1525,11 @@ public final class MainActivity extends Activity {
     private final java.util.List<TileInfo> workTiles = new java.util.ArrayList<>();
     private final android.os.Handler workUi = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable workRun = this::workTick;
+    private final Runnable namesRun = () -> {   // a game's files gave its card another name (Game.ownName)
+        if (isFinishing() || isDestroyed() || moveId != null) return;   // while a game is being moved: the next refresh shows it
+        if (selectedTile != null && selectedTile.getTag() instanceof TileInfo && keepSelected == null) keepSelected = ((TileInfo) selectedTile.getTag()).id;
+        refresh();
+    };
 
     /** The tile of a game that is not listed yet, made from the job (its name, its picture from the .nup when it has one) */
     private View prepTile() {
@@ -1753,8 +1758,13 @@ public final class MainActivity extends Activity {
         ((TileInfo) c.getTag()).id = g.orderId();
         TextView tile = (TextView) c.getChildAt(0);
         boolean ownCover = Covers.show(tile, g);   // the player's own cover wins over the game's icon
-        GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), ownCover ? null : g.titleId, m -> {   // no icon of its own: one from the internet (NetIcons)
+        File edition = Edition.control(this, g);
+        GameMeta.loadControl(new File(g.gameDir), edition, ownCover ? null : g.titleId, m -> {   // no icon of its own: one from the internet (NetIcons)
             if (m.icon != null && !ownCover) Ui.tileIcon(tile, m.icon);
+            if (edition == null && Game.ownName(this, g, m.title)) {   // the cards are made again once, however many names came
+                workUi.removeCallbacks(namesRun);
+                workUi.postDelayed(namesRun, 300);
+            }
             TileInfo ti = (TileInfo) c.getTag();
             ti.version = m.version;
             HomeLayout.caption(ti);   // the grid's and the list's second line
@@ -2720,7 +2730,7 @@ public final class MainActivity extends Activity {
             if (k.error != null) { failed.add(k.plain != null ? k.game.getName() + ": " + k.plain : k.error); continue; }
             if (k.pack != null) {
                 String err = add(k.game, k.id, k.pack.dir, null);
-                if (err == null) ok.add(k.pack.pack.name.isEmpty() ? k.name : k.pack.pack.name);
+                if (err == null) ok.add(Profile.shownName(k.id, k.pack.pack.name.isEmpty() ? k.name : k.pack.pack.name));
                 else failed.add(k.game.getName() + ": " + err);
             } else if (k.dump) {
                 cardFor(k.game, k.id);
@@ -2824,7 +2834,7 @@ public final class MainActivity extends Activity {
         if (lp != null) note += Pack.shadersOnDemand(packDir, id, Prefs.layerEnv(this, id)) ? " " + ShaderState.onDemandNote(Pack.isDump(game)) : " " + lp;
         String name;
         try { name = Pack.read(packDir).name; } catch (IOException e) { name = id; }
-        Toast.makeText(this, Tx.s(R.string.home_added_name, name.isEmpty() ? id : name) + note, Toast.LENGTH_LONG).show();
+        Toast.makeText(this, Tx.s(R.string.home_added_name, Profile.shownName(id, name.isEmpty() ? id : name)) + note, Toast.LENGTH_LONG).show();
         return true;
     }
 
