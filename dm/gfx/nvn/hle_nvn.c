@@ -2659,6 +2659,8 @@ FITS(ms_obj, NVNmultisampleState);
 _Static_assert(offsetof(ms_obj, locations) == 4, "sample location offset");
 NVN(nvnCommandBufferBindMultisampleState, void, NVNcommandBuffer *c, const NVNmultisampleState *st) {
     const ms_obj *m = (const ms_obj *)st;
+    if (m->sl_en) ONCE_LOG("[RED] multisample state with sample positions of its own: not applied, the driver's standard positions are used");
+    if (m->raster_samples > (m->samples ? m->samples : 1)) ONCE_LOG("[RED] multisample state with %d raster samples for %d colour samples: drawn with the colour samples alone", m->raster_samples, m->samples);
     ms_st *r = (ms_st *)new_bind_state(c, 3, sizeof(ms_st));
     *r = (ms_st){m->enable, m->samples, m->a2c, m->a2c_dither, m->raster_samples,
                  m->cov_mod, m->cov2color_en, m->cov2color_out, m->sl_en, m->sl_grid};
