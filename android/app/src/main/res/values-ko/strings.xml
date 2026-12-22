@@ -1510,6 +1510,7 @@
     <string name="prepare_imported_full_required">이 빌드에는 전체 준비가 필요해요.</string>
     <string name="prepare_imported_rewrite_profile_missing">코드를 다시 쓰는 과정에서 이 빌드용으로 생성한 프로필을 내보내지 못했어요.</string>
     <string name="prepare_imported_incomplete_shader_scan">검사한 셰이더 입력 데이터가 모두 출력되지 않았어요.</string>
+    <string name="prepare_incomplete">이 게임은 불완전한 상태로 시작됩니다. 읽지 못한 파일: %1$d (해당 셰이더는 플레이하는 동안 만들어질 수 있습니다). 변환하지 못한 셰이더: %2$d (앱이 업데이트될 때까지 빠져 있습니다). 화면의 일부가 보이지 않을 수 있습니다.</string>
     <string name="compute_cache_report">프레임 렌더링 중 생성한 컴퓨트 파이프라인 · 캐시 적중 %1$s개 · 캐시 미적중 %2$s개 · 결과 미확인 %3$s개 · 이미지 변형 %4$s개 · 생성 시간 %5$sms · 생성 실패 %6$s개</string>
     <string name="compute_tile">게임 실행 전 컴퓨트 준비 · %1$s</string>
     <string name="source_ready">셰이더 예열 · 100%</string>

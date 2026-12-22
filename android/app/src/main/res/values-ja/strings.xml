@@ -1540,6 +1540,7 @@
     <string name="prepare_imported_full_required">このビルドには完全な準備が必要です。</string>
     <string name="prepare_imported_rewrite_profile_missing">書き換え処理でこのビルドの生成済みプロファイルが出力されませんでした。</string>
     <string name="prepare_imported_incomplete_shader_scan">スキャンでシェーダーの入力データがすべて出力されませんでした。</string>
+    <string name="prepare_incomplete">このゲームは不完全な状態で起動します。読み取れなかったファイル：%1$d（そのシェーダーはプレイ中に作成される場合があります）。変換できなかったシェーダー：%2$d（アプリが更新されるまで欠けたままです）。画面の一部が表示されないことがあります。</string>
     <string name="prepare_gpu">GPUを準備中</string>
     <string name="compute_cache_report">フレーム処理中に作成したコンピュートパイプライン · キャッシュヒット %1$s · ミス %2$s · 不明 %3$s · 画像バリエーション %4$s · 作成時間 %5$s ms · 失敗 %6$s</string>
     <string name="compute_tile">オフラインコンピュート · %1$s</string>

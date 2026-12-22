@@ -869,6 +869,9 @@ def pack_shaders(a, g, work, out, vdir, parts=None, aoc=(), generated=False):
         st = lib_stamp(lib); dmsh_chain.write_stamp(str(lib), st['game'], st['inputs'])
         if WINDOWS: write_lf(lib / dmsh_chain.STAMP, (lib / dmsh_chain.STAMP).read_text(encoding='utf-8'))   # written in text mode: CR LF there
     library_replaced = False
+    failed = lib / 'failed.tsv'   # the shaders the library was made without (vk_android_build.py DMSH_VK_PARTIAL): the launcher counts them. Before the library, which is not whole without it
+    if failed.is_file(): copy_file(failed, dst / 'failed.tsv.partial'); os.replace(dst / 'failed.tsv.partial', dst / 'failed.tsv')
+    else: (dst / 'failed.tsv').unlink(missing_ok=True)
     for f in (VK_LIB, dmsh_chain.STAMP):
         s_, d_ = lib / f, dst / f
         if same_copy(s_, d_): continue

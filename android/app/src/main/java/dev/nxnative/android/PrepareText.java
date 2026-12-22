@@ -80,6 +80,12 @@ final class PrepareText {
         return new Failure(what + Words.s("prepare_tap_retry_if_it_stops", " Tap Retry. If it stops again, Details has the log."), detail, FIX_RETRY);
     }
 
+    /** A stop on single items: files or parts the scan cannot read in a dump whose checksums are right (a damaged one says so instead), or shaders that do not translate */
+    static boolean canLeaveOut(String red) {
+        return red != null && (red.contains("cannot publish a complete shader survey") || red.contains("archive decoder service exited")
+                || red.contains("did not build: no library written"));
+    }
+
     /**
      * A step's log read for the reason of a stop: the last [RED] line, or a Python traceback's last line ("KeyError: 'x'") when it comes later. The packer's runner
      * (android/ondevice/dm_pack.c) writes an uncaught exception as a [RED] line of its own; the traceback is read too, so a tool run without it (or whose [RED] line

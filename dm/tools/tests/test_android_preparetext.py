@@ -81,6 +81,12 @@ class Wiring(unittest.TestCase):
         self.assertIn('j.tryAnyway() ? null : splitMatchesProfile(j, split)', src)
         self.assertIn('PackEngine.setenv("DMSH_VK_REQUIRE_ALL", !generated && j.tryAnyway() ? "0" : "1")', src)
         self.assertIn('PrepareText.toolStopped(Job.stepText(i), code, why, log.getPath(), generated)', src)
+        # what is left out without asking: only for a game the layer can still build shaders for in play, after a second try, and never what a damaged dump lacks (canLeaveOut)
+        self.assertIn('boolean asksInPlay = generated && ShaderLibs.layerCovers(', src)
+        self.assertIn('PackEngine.setenv("DMSH_VK_PARTIAL", s.equals("shaders") && leavesOut.contains(s) ? "1" : "0")', src)
+        self.assertIn('PackEngine.setenv("DM_SPLIT_INCOMPLETE", s.equals("split") && (j.tryAnyway() || leavesOut.contains(s)) ? "1" : "0")', src)
+        self.assertIn('if (asksInPlay && PrepareText.canLeaveOut(why) && leavesOut.add(s))', src)
+        self.assertLess(src.index('leavesOut.clear();'), src.index('while ((i = j.next()) >= 0)'), 'each run of the job tries everything again first')
         self.assertGreater(src.index('PackEngine.setenv("DMSH_VK_REQUIRE_ALL"'), src.index('else PackEngine.setenv(key, value);'))
 
     def test_generated_split_restarts_after_chain_change(self):

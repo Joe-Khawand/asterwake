@@ -22,6 +22,7 @@ import java.util.Map;
 final class Profile {
     final String titleId, name, shaderInputs, builds, reqs, status;
     final int shaderTotal;
+    int unreadable;   // the files and parts a generated profile's scan could not read and left out (split.tsv, scripts/split_android.py)
     boolean generated;
     static volatile File registry;
     String buildKey;
@@ -668,7 +669,7 @@ final class Profile {
 
     private static Profile provisional(String id, String name, String builds, File games) {
         String inputs = "";
-        int total = 0;
+        int total = 0, unreadable = 0;
         if (games != null) {
             File stamp = new File(new File(games, id), "split.tsv");
             try {
@@ -680,6 +681,7 @@ final class Profile {
                 if (id.equalsIgnoreCase(rows.get("game")) && rows.getOrDefault("inputs", "").matches("[0-9a-f]{12}")) {
                     total = Integer.parseInt(rows.getOrDefault("count", "0"));
                     if (total > 0) inputs = rows.get("inputs");
+                    unreadable = Integer.parseInt(rows.getOrDefault("unreadable", "0"));
                 }
             } catch (IOException | NumberFormatException e) {
                 // The split publishes its marker last. It may still be preparing or need a retry.
@@ -687,6 +689,7 @@ final class Profile {
         }
         Profile p = new Profile(id, name, Math.max(total, 0), inputs, builds, "", "bring-up");
         p.generated = true;
+        p.unreadable = unreadable;
         String[] fps = fpsPlan(id);   // the generic host takes the repo profile's timing plan from the launcher (GameActivity: DM_FPS_PROFILE_*)
         if (fps != null) p.fpsProfileCaps = java.util.Arrays.stream(fps[1].trim().split(" +")).mapToInt(Integer::parseInt).toArray();
         p.gamesDir = games;

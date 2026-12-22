@@ -166,6 +166,14 @@ class PrepareShared(unittest.TestCase):
         pak.write_bytes(b'unrelated format')
         self.assertEqual(len(self.publish()), 1)
 
+    def test_scan_without_shaders_names_what_it_read(self):   # an unknown container: the player's log is all there is to learn its format from
+        (self.rom / 'data').mkdir()
+        (self.rom / 'data/a.xyz').write_bytes(b'XYZ1' + bytes(996)); (self.rom / 'data/b.xyz').write_bytes(b'XYZ1' + bytes(996)); (self.rom / 'list').write_bytes(b'')
+        log = io.StringIO()
+        with patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(log), self.assertRaisesRegex(ValueError, 'no supported NVN shaders'): split_android.main()
+        self.assertIn("no shaders: 2 .xyz files from 58595a31 b'XYZ1', 0.0 MB\nno shaders: 1 (no extension) files from  b'', 0.0 MB\n", log.getvalue())
+        self.assertFalse(self.marker.exists())
+
     def predecode(self, root, out):
         work = self.root / 'desktop'
         entries, n = uepak.job(str(root), str(self.main), str(work), decode=lambda data, n: zlib.decompress(data))

@@ -1510,6 +1510,7 @@
     <string name="prepare_imported_full_required">此建置版本需要完整準備。</string>
     <string name="prepare_imported_rewrite_profile_missing">程式碼重寫後未發佈為此建置版本產生的設定檔。</string>
     <string name="prepare_imported_incomplete_shader_scan">掃描未發佈完整的著色器輸入資料。</string>
+    <string name="prepare_incomplete">此遊戲將以不完整的狀態啟動。未能讀取的檔案：%1$d（其著色器仍可能在遊戲過程中產生）。未能轉換的著色器：%2$d（在應用程式更新之前會一直缺少）。畫面可能會缺少部分內容。</string>
     <string name="prepare_gpu">正在準備 GPU</string>
     <string name="compute_cache_report">繪製影格時建立的計算管線 · 快取命中 %1$s 次 · 未命中 %2$s 次 · 結果未知 %3$s 次 · 影像變體 %4$s 個 · 建立耗時 %5$s 毫秒 · 建立失敗 %6$s 次</string>
     <string name="compute_tile">離線計算準備 · %1$s</string>

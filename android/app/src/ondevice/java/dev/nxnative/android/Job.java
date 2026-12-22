@@ -825,7 +825,8 @@ final class Job {
         String step = Tx.s(R.string.prepare_progress_step, current() + 1, STEPS.length);
         switch (s) {
             case "done":
-                return codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2);
+                String lacks = Pack.incomplete(pack(), titleId());
+                return (codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
             case "failed": return PrepareText.failedText(stepText(current()), error(), o.has("fix"));
             case "pending": return "Not started yet.";
             case "paused": return "Paused: " + reasonText(reason()) + ". " + stepText() + "." + (reasonDetail().isEmpty() ? "" : "\n" + capital(reasonDetail()) + ".")

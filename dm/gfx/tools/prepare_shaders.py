@@ -316,7 +316,7 @@ class SplitEntries:
     def commit(self, built):
         if not self.proofs or built['RAW']: return
         hashes = built['_hashes']
-        if hashes.keys() != set(built['keys']) or any(
+        if hashes.keys() != set(built['keys']) - built['FAILED'] or any(
                 k not in self.expected or hashes[k] != self.expected[k] for k in built['REUSED']):
             sys.exit('[RED] incomplete or inconsistent split library')
         try: save_index(self.index, self.proofs, self.pairs, hashes)

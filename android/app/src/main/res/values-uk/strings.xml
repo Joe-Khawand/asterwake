@@ -1534,6 +1534,7 @@
     <string name="prepare_imported_full_required">Ця збірка потребує повної підготовки.</string>
     <string name="prepare_imported_rewrite_profile_missing">Під час перезапису коду не опубліковано профіль, створений для цієї збірки.</string>
     <string name="prepare_imported_incomplete_shader_scan">Сканування не опублікувало повний набір вхідних даних шейдерів.</string>
+    <string name="prepare_incomplete">Ця гра запускається неповною. Непрочитані файли: %1$d (їхні шейдери ще можуть бути створені під час гри). Неперекладені шейдери: %2$d (їх бракуватиме до оновлення застосунку). Частин зображення може бракувати.</string>
     <string name="compute_cache_report">Обчислювальні конвеєри, створені під час рендерингу кадрів · влучань у кеш %1$s · промахів %2$s · невідомих результатів %3$s · варіантів зображення %4$s · створення %5$s мс · помилок %6$s</string>
     <string name="compute_tile">Обчислення поза грою · %1$s</string>
     <string name="source_ready">Прогрівання шейдерів · 100%</string>

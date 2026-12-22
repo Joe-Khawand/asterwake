@@ -51,7 +51,7 @@ class Space(unittest.TestCase):
 
         def stage(*args):
             sample()
-            if interrupt and (out / 'dmsh_vk.lib.tmp').exists() and (out / 'dmsh_vk.lib.tmp').stat().st_size >= 1 << 20:
+            if interrupt is True and (out / 'dmsh_vk.lib.tmp').exists() and (out / 'dmsh_vk.lib.tmp').stat().st_size >= 1 << 20:
                 raise InterruptedError
 
         ns = dict(globals(), **scope, RES=str(res), out=str(out), VK=delta.VK, RAW=True, VAL_ID='val',
@@ -72,13 +72,16 @@ class Space(unittest.TestCase):
         if interrupt == 'failure':
             ns['results'][0] = (keys[0], 'translation failed', 'failed', None)
             ns.update(load_manifest=lambda: (None,), report_failures=lambda rows: None)
+        if interrupt == 'all fail':
+            ns['results'] = [(k, 'translation failed', 'no tool', None) for k in keys]
+            ns.update(load_manifest=lambda: (None,), report_failures=lambda rows: None)
         sample()
         try:
             exec(self.source[self.source.index("progress('library')"):], ns)
         finally:
             sample()
             self.peaks.append(peak)
-        self.assertEqual(len(list(res.glob('*.r'))), 0 if scope else len(keys))
+        self.assertEqual(len(list(res.glob('*.r'))), 0 if scope and interrupt != 'failure' else 1 if scope else len(keys))
         return ns
 
     def build(self, disposable, interrupt=False):
@@ -147,6 +150,27 @@ class Space(unittest.TestCase):
 
     def test_strict_failure(self):
         self.build(True, 'failure')
+
+    def test_failed_shaders_left_out_and_recorded(self):
+        # a game with no bundled profile, whose missing shaders the layer can still be asked for in play: one shader in 9,769 no longer keeps the other 9,768 from it
+        out, res = self.root / 'out', self.root / 'res'; failed = out / 'failed.tsv'
+        out.mkdir(); res.mkdir()
+        def build(how):
+            log = io.StringIO()
+            with patch.dict(os.environ, dict(DMSH_VK_REQUIRE_ALL='1', DMSH_VK_RESULTS=str(res), DMSH_VK_PARTIAL='1'), clear=True), contextlib.redirect_stdout(log):
+                return self.fixture(out, how, _release_split_result=os.unlink), log.getvalue()
+        ns, log = build('failure')
+        lost, kept = ns['keys'][0], set(ns['keys'][1:])
+        self.assertEqual(failed.read_text(), f'{lost}\tcs\ttranslation failed\tfailed\n')
+        self.assertIn('[RED] 1 of 16 shaders did not build: the library is written without them', log)
+        self.assertEqual(ns['_hashes'].keys(), kept)
+        self.assertEqual({r['key'] for r in json.loads((out / '_vk_build.json').read_text()) if r['st'] == 'ok'}, kept)
+        (res / f'{lost}.r').unlink()
+        build(False)
+        self.assertFalse(failed.exists(), 'a complete library has no record of an earlier one')
+        whole = (out / 'dmsh_vk.lib').read_bytes()
+        with self.assertRaisesRegex(SystemExit, '16 of 16 shaders did not build: no library written'): build('all fail')   # the tools, not the shaders
+        self.assertEqual((out / 'dmsh_vk.lib').read_bytes(), whole)
 
     def test_only_owned_files(self):
         folder = self.root / 'results'

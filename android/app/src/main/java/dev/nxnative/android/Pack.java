@@ -276,6 +276,17 @@ final class Pack {
         return null;
     }
 
+    /**
+     * What the game is known to start without, for the player: files its scan could not read, whose shaders the layer builds if the game hands them over, and shaders that could
+     * not be translated, which stay missing. null when nothing is known to be missing
+     */
+    static String incomplete(File dir, String titleId) {
+        Profile p = profileFor(dir, titleId);
+        File lib = libraryOf(dir) != null ? libraryOf(dir) : playableLibrary(dir, titleId);
+        int files = p == null ? 0 : p.unreadable, shaders = lib == null ? 0 : ShaderLibs.failed(lib);
+        return files + shaders == 0 ? null : Words.s("prepare_incomplete", "This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.", files, shaders);
+    }
+
     /** The library versions a pack folder holds (shaders/v-<V>/dmsh_vk.lib) */
     static List<String> libraryVersions(File dir) {
         List<String> out = new ArrayList<>();
@@ -297,7 +308,7 @@ final class Pack {
             String error = ShaderLibs.importProblem(header, lib.length(), titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, "", prof.shaderInputs);
             if (error != null) return error;
             if (!BuildConfig.NX_DMSH_VK_CHAIN.equals(header.vkChain)) return "The shader library belongs to another tool version.";
-            if (header.entryCount < prof.shaderTotal) return "The shader library is missing entries from this build's scan.";
+            if (header.entryCount + ShaderLibs.failed(lib) < prof.shaderTotal) return "The shader library is missing entries from this build's scan.";
             return null;
         }
         if (lib != null) {

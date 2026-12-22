@@ -1535,6 +1535,7 @@
     <string name="prepare_imported_full_required">Ta kompilacja wymaga pełnego przygotowania.</string>
     <string name="prepare_imported_rewrite_profile_missing">Podczas przepisywania kodu nie opublikowano profilu wygenerowanego dla tej kompilacji.</string>
     <string name="prepare_imported_incomplete_shader_scan">Skanowanie nie udostępniło kompletnych danych wejściowych shaderów.</string>
+    <string name="prepare_incomplete">Ta gra uruchamia się niekompletna. Nieodczytane pliki: %1$d (ich shadery mogą jeszcze powstać podczas gry). Nieprzetłumaczone shadery: %2$d (będzie ich brakować do aktualizacji aplikacji). Może brakować części obrazu.</string>
     <string name="compute_cache_report">Potoki obliczeniowe utworzone podczas renderowania klatek · %1$s trafień w pamięci podręcznej · %2$s chybień · %3$s nieznanych wyników · %4$s wariantów obrazu · %5$s ms tworzenia · %6$s nieudanych prób</string>
     <string name="compute_tile">Obliczenia poza grą · %1$s</string>
     <string name="source_ready">Rozgrzewanie shaderów · 100%</string>

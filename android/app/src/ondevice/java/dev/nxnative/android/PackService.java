@@ -671,6 +671,7 @@ public final class PackService extends Service {
             }
             ranNow.clear();
             retriedRewrite = false;
+            leavesOut.clear();
             dropMissing(j, "before it goes on");
             j.state("running", null, null);
             save(j, true);
@@ -1098,7 +1099,7 @@ public final class PackService extends Service {
         PackEngine.setenv("DM_SPLIT_SELECTED", pair == null && s.equals("split") && selection(j) != null ? "1" : "0");
         // Try anyway: the split publishes without the files and parts it could not read (shader_split.py DM_SPLIT_INCOMPLETE), as a copy of Pokémon Legends: Z-A
         // with 72 MB of zeros over its French text needs; without it such a split stops (PrepareText.toolStopped offers Try anyway)
-        PackEngine.setenv("DM_SPLIT_INCOMPLETE", s.equals("split") && j.tryAnyway() ? "1" : "0");
+        PackEngine.setenv("DM_SPLIT_INCOMPLETE", s.equals("split") && (j.tryAnyway() || leavesOut.contains(s)) ? "1" : "0");
         // the split reads only the files the profile's shader_map.tsv names when the dump's build is the profile's, and keeps that result only when its tables are the
         // profile's; otherwise it scans every file (android/SHADERS.md, Targeted split)
         PackEngine.setenv("DM_SPLIT_TARGETED", pair == null ? "1" : "0");
@@ -1165,6 +1166,8 @@ public final class PackService extends Service {
             } catch (InterruptedException e) { return "interrupted"; }
             catch (IOException e) { return e.getMessage(); }
         }
+        boolean asksInPlay = generated && ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(this, j.titleId()));
+        PackEngine.setenv("DMSH_VK_PARTIAL", s.equals("shaders") && leavesOut.contains(s) ? "1" : "0");
         // Pack checks generated libraries against the complete scan, even after a Try anyway at an earlier step.
         PackEngine.setenv("DMSH_VK_REQUIRE_ALL", !generated && j.tryAnyway() ? "0" : "1");
         PackEngine.setenv("DM_GAMES_DIR", generated ? profile.gamesDir.getPath() : "");
@@ -1258,6 +1261,11 @@ public final class PackService extends Service {
         }
         if (code != 0) {
             String why = tail.reason();   // the last [RED] line, or a traceback's last line after it (PrepareText.StopReason)
+            // Once more, from the kept results: only what did not read or build is tried again, then left out and counted (Pack.incomplete tells the player)
+            if (asksInPlay && PrepareText.canLeaveOut(why) && leavesOut.add(s)) {
+                stepLog(j, "tries again, and goes on without what still fails: " + why);
+                return "interrupted";
+            }
             failure = PrepareText.toolStopped(Job.stepText(i), code, why, log.getPath(), generated);
             // a split that offers Try anyway (a damaged dump, files that did not read) keeps its scan: Try anyway publishes it and reads again only what did not read
             // (ScanCache keeps no unreadable result), not the whole game a second time (Yoshi and the Mysterious Book: 21 GB)
@@ -1286,6 +1294,8 @@ public final class PackService extends Service {
     /** The steps that finished in this run of the job (work()): a step whose outputs are already gone again is not run a third time */
     private final java.util.Set<String> ranNow = new java.util.HashSet<>();
     private boolean retriedRewrite;
+    /** The steps of this run that go on without what stopped them once (PrepareText.canLeaveOut) */
+    private final java.util.Set<String> leavesOut = new java.util.HashSet<>();
 
     private static String[] prepend(String[] args, String... prefix) {
         String[] result = java.util.Arrays.copyOf(prefix, prefix.length + args.length);

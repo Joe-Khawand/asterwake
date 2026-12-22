@@ -1527,6 +1527,7 @@
     <string name="prepare_imported_full_required">Esta compilación requiere una preparación completa.</string>
     <string name="prepare_imported_rewrite_profile_missing">La reescritura del código no publicó el perfil generado para esta compilación.</string>
     <string name="prepare_imported_incomplete_shader_scan">El análisis no publicó todos los datos de entrada de los sombreadores.</string>
+    <string name="prepare_incomplete">Este juego empieza incompleto. Archivos no leídos: %1$d (sus shaders aún pueden crearse mientras juegas). Shaders no traducidos: %2$d (faltarán hasta una actualización de la app). Pueden faltar partes de la imagen.</string>
     <string name="compute_cache_report">Canalizaciones de cómputo creadas durante el renderizado de fotogramas · %1$s aciertos de caché · %2$s fallos de caché · %3$s resultados desconocidos · %4$s variantes de imagen · %5$s ms de creación · %6$s creaciones fallidas</string>
     <string name="compute_tile">Cómputo fuera del juego · %1$s</string>
     <string name="source_ready">Precalentamiento de sombreadores · 100 %</string>

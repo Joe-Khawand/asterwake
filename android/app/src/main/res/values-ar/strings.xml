@@ -1551,6 +1551,7 @@
     <string name="prepare_imported_full_required">يتطلب هذا الإصدار تجهيزًا كاملًا.</string>
     <string name="prepare_imported_rewrite_profile_missing">لم تنشر عملية إعادة كتابة الشيفرة ملف التعريف الذي أنشأته لهذا الإصدار.</string>
     <string name="prepare_imported_incomplete_shader_scan">لم ينشر الفحص بيانات المُظلِّلات المطلوبة كاملة.</string>
+    <string name="prepare_incomplete">تبدأ هذه اللعبة غير مكتملة. ملفات لم تُقرأ: %1$d (قد تُنشأ مظللاتها أثناء اللعب). مظللات لم تُترجم: %2$d (تبقى ناقصة حتى تحديث التطبيق). قد تنقص أجزاء من الصورة.</string>
     <string name="compute_cache_report">مسارات الحوسبة المنشأة أثناء معالجة الإطارات · %1$s إصابة في ذاكرة التخزين المؤقت · %2$s إخفاق في العثور عليها · %3$s نتيجة غير معروفة · %4$s صيغة بديلة للصور · %5$s مللي ثانية للإنشاء · %6$s فشل إنشاؤها</string>
     <string name="compute_tile">الحوسبة دون اتصال · %1$s</string>
     <string name="source_ready">تهيئة المُظلِّلات · 100%</string>

@@ -1527,6 +1527,7 @@
     <string name="prepare_imported_full_required">Questa build richiede una preparazione completa.</string>
     <string name="prepare_imported_rewrite_profile_missing">La riscrittura del codice non ha pubblicato il profilo generato per questa build.</string>
     <string name="prepare_imported_incomplete_shader_scan">La scansione non ha pubblicato tutti i dati di input degli shader.</string>
+    <string name="prepare_incomplete">Questo gioco si avvia incompleto. File non letti: %1$d (i loro shader possono ancora essere creati mentre giochi). Shader non tradotti: %2$d (mancheranno fino a un aggiornamento dell\'app). Alcune parti dell\'immagine potrebbero mancare.</string>
     <string name="compute_cache_report">Pipeline di calcolo create durante il rendering dei fotogrammi · %1$s corrispondenze nella cache · %2$s mancate corrispondenze · %3$s risultati sconosciuti · %4$s varianti immagine · %5$s ms di creazione · %6$s errori di creazione</string>
     <string name="compute_tile">Calcolo fuori dal gioco · %1$s</string>
     <string name="source_ready">Preriscaldamento degli shader · 100%</string>

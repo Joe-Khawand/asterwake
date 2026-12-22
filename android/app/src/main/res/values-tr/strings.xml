@@ -1519,6 +1519,7 @@
     <string name="prepare_imported_full_required">Bu derleme için tam hazırlık gerekiyor.</string>
     <string name="prepare_imported_rewrite_profile_missing">Kod yeniden yazılırken bu derleme için oluşturulan profil yayımlanmadı.</string>
     <string name="prepare_imported_incomplete_shader_scan">Tarama, gölgelendirici girdilerinin tümünü yayımlamadı.</string>
+    <string name="prepare_incomplete">Bu oyun eksik başlıyor. Okunamayan dosyalar: %1$d (gölgelendiricileri siz oynarken yine de oluşturulabilir). Çevrilemeyen gölgelendiriciler: %2$d (uygulama güncellenene kadar eksik kalır). Görüntünün bazı bölümleri eksik olabilir.</string>
     <string name="compute_cache_report">Kareler işlenirken oluşturulan hesaplama hatları · %1$s önbellek isabeti · %2$s önbellek ıskalaması · %3$s bilinmeyen sonuç · %4$s görüntü çeşidi · %5$s ms oluşturma süresi · %6$s başarısız</string>
     <string name="compute_tile">Oyun dışında hesaplama · %1$s</string>
     <string name="source_ready">Gölgelendirici ön hazırlığı · %100</string>

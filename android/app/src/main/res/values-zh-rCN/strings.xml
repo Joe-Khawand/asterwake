@@ -1511,6 +1511,7 @@
     <string name="prepare_imported_full_required">此构建版本需要完整准备。</string>
     <string name="prepare_imported_rewrite_profile_missing">代码重写后未发布为此构建版本生成的配置。</string>
     <string name="prepare_imported_incomplete_shader_scan">扫描未发布完整的着色器输入数据。</string>
+    <string name="prepare_incomplete">此游戏将以不完整的状态启动。未能读取的文件：%1$d（其着色器仍可能在游戏过程中生成）。未能转换的着色器：%2$d（在应用更新之前会一直缺失）。画面可能会缺少部分内容。</string>
     <string name="compute_cache_report">渲染帧时创建的计算管线 · 缓存命中 %1$s 次 · 未命中 %2$s 次 · 结果未知 %3$s 次 · 图像变体 %4$s 个 · 创建耗时 %5$s 毫秒 · 创建失败 %6$s 次</string>
     <string name="compute_tile">离线计算准备 · %1$s</string>
     <string name="source_ready">着色器预热 · 100%</string>

@@ -517,6 +517,17 @@ public final class GameListJvmTest {
         File stamp = new File(new File(initial.profile.gamesDir, tid), "split.tsv");
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
         check(Pack.profileFor(pack.dir, tid).shaderTotal == 3 && Profile.of(tid).shaderInputs.isEmpty(), "shader metadata belongs only to its build");
+        File lib = new File(pack.dir, "shaders/v-c0ffee000001/dmsh_vk.lib"), lost = new File(lib.getParentFile(), "failed.tsv");
+        write(lib, library(tid, 2));
+        check(Pack.libraryProblem(pack.dir, tid) != null && Pack.incomplete(pack.dir, tid) == null, "a library that lacks a shader of the scan with no word about it is refused");
+        write(lost, "00000000000000bb\tps\ttranslation failed\tbad code\n");
+        check(Pack.libraryProblem(pack.dir, tid) == null && Pack.incomplete(pack.dir, tid).contains("Files not read: 0") && Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 1"),
+                "one that says which shader did not build plays, and the player is told: " + Pack.libraryProblem(pack.dir, tid));
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
+        check(Pack.incomplete(pack.dir, tid).contains("Files not read: 2"), "what the scan could not read is counted: " + Pack.incomplete(pack.dir, tid));
+        Files.delete(lost.toPath()); Files.delete(lib.toPath());
+        check(Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 0"), "a game that starts with no library still says what its scan could not read");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
         Process fresh = new ProcessBuilder(new File(System.getProperty("java.home"), "bin/java").getPath(), "-cp", System.getProperty("java.class.path"),
                 GameListJvmTest.class.getName(), "registered", Profile.registry.getPath(), nup.getPath(), tid).inheritIO().start();
         check(fresh.waitFor() == 0, "fresh process lookup");
@@ -545,6 +556,17 @@ public final class GameListJvmTest {
         check(DumpLayout.find(dump).error.contains("another title"), "version title mismatch refused");
         check(!Profile.of("040074A01BF12000").generated, "curated profile wins");
         Profile.registry = null;
+    }
+
+    /** A shader library of this version, scan 123456abcdef, with n empty entries (dmsh_vk_header) */
+    static byte[] library(String tid, int n) {
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(128 + 64 * n).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int end = b.capacity();
+        b.putInt(0, ShaderLibs.MAGIC).putInt(4, ShaderLibs.VERSION).putInt(72, n).putInt(76, 128).putInt(84, end).putInt(92, end).putLong(96, end);
+        String[] text = {"c0ffee000001", tid, "123456abcdef", "abc123abc123"};
+        int[] at = {24, 40, 56, 116};
+        for (int i = 0; i < at.length; i++) { b.position(at[i]); b.put(text[i].getBytes(StandardCharsets.US_ASCII)); }
+        return b.array();
     }
 
     static void buildCheck(File repo, File run, String python) throws Exception {

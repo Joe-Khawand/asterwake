@@ -1564,6 +1564,7 @@
     <string name="prepare_imported_full_required">Для этой сборки нужна полная подготовка.</string>
     <string name="prepare_imported_rewrite_profile_missing">При перезаписи не удалось сохранить созданный профиль этой сборки.</string>
     <string name="prepare_imported_incomplete_shader_scan">После сканирования входные данные шейдеров неполны.</string>
+    <string name="prepare_incomplete">Эта игра запускается неполной. Непрочитанные файлы: %1$d (их шейдеры ещё могут быть созданы во время игры). Непереведённые шейдеры: %2$d (их не будет до обновления приложения). Части изображения могут отсутствовать.</string>
     <string name="prepare_gpu">Подготовка GPU</string>
     <string name="compute_cache_report">Вычислительные конвейеры, созданные при отрисовке кадров · попаданий в кеш: %1$s · промахов: %2$s · неизвестно: %3$s · вариантов изображения: %4$s · создание: %5$s мс · ошибок: %6$s</string>
     <string name="compute_tile">Автономные вычисления · %1$s</string>

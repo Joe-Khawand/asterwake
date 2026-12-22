@@ -60,6 +60,11 @@ public final class PrepareTextJvmTest {
         plain(f.text, "decoder exit");
         check(f.fix.equals(PrepareText.FIX_ANYWAY) && f.text.contains("decoder") && f.text.contains("Try anyway") && f.detail.contains("256 → 259"), "decoder exit: Retry or Try anyway: " + f.text);
 
+        check(PrepareText.canLeaveOut("[RED] cannot publish a complete shader survey: 1 unreadable file(s), first: a.pak: bad")
+                && PrepareText.canLeaveOut("[RED] archive decoder service exited or sent an incomplete reply on a 256 \u2192 259 byte stream")
+                && PrepareText.canLeaveOut("[RED] 1 of 9769 shaders did not build: no library written (DMSH_VK_REQUIRE_ALL)"), "Prepare goes on by itself without single items");
+        check(!PrepareText.canLeaveOut("[RED] The .nup is damaged: x does not match its SHA-256") && !PrepareText.canLeaveOut("[RED] MemoryError") && !PrepareText.canLeaveOut(null),
+                "a damaged dump, a full memory: the player decides");
         f = PrepareText.toolStopped("Finding the shaders", 1, "[RED] MemoryError in 0x38f972af.fdata", log, false);
         plain(f.text, "memory");
         check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.contains("ran out of memory") && f.text.contains("Retry"), "memory: close apps, Retry: " + f.text);

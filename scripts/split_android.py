@@ -61,6 +61,20 @@ def publish(g, pkg, sources, unreadable=0):
     print(f'shaders: published {len(keys):,} shader keys for {g.id}', flush=True)
 
 
+def census(roots, top=12):
+    """The kinds of file a scan that found no shader went through, by bytes: extension, first four bytes, count. An unknown container is then named in the player's log"""
+    kinds = collections.defaultdict(lambda: [0, 0])
+    for root in roots:
+        for folder, _, names in os.walk(root):
+            for name in names:
+                path = os.path.join(folder, name)
+                with open(path, 'rb') as f: head = f.read(4)
+                kind = kinds[os.path.splitext(name)[1], head]
+                kind[0] += os.path.getsize(path); kind[1] += 1
+    for (ext, head), (size, count) in sorted(kinds.items(), key=lambda k: -k[1][0])[:top]:
+        print(f'no shaders: {count:,} {ext or "(no extension)"} files from {head.hex()} {head!r}, {size / 1e6:,.1f} MB', flush=True)
+
+
 def main():
     global reading
     reading = False
@@ -106,7 +120,10 @@ def main():
     if unreadable:
         parts = 'file or part' if unreadable == 1 else 'files or parts'
         print(f'[RED] The split left out {unreadable} unreadable {parts}. Publishing the shaders it found.', flush=True)
-    publish(g, Path(sys.argv[3]), [Path(p) for p in sys.argv[4:8]], unreadable)
+    try: publish(g, Path(sys.argv[3]), [Path(p) for p in sys.argv[4:8]], unreadable)
+    except ValueError as e:
+        if str(e).startswith('no supported NVN shaders'): census(shader_split.path_list(sys.argv[1]))
+        raise
 
 
 DAMAGED = 'The .nup is damaged'   # PrepareText.toolStopped matches it (nup.py's refused zstd extent says it too)

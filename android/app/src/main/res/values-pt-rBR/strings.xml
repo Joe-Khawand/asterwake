@@ -1556,6 +1556,7 @@
     <string name="prepare_imported_full_required">Esta versão requer uma preparação completa.</string>
     <string name="prepare_imported_rewrite_profile_missing">A reescrita não disponibilizou o perfil gerado para esta versão.</string>
     <string name="prepare_imported_incomplete_shader_scan">A busca não disponibilizou todos os dados de entrada dos shaders.</string>
+    <string name="prepare_incomplete">Este jogo inicia incompleto. Arquivos não lidos: %1$d (os shaders deles ainda podem ser criados enquanto você joga). Shaders não traduzidos: %2$d (vão faltar até uma atualização do app). Partes da imagem podem faltar.</string>
     <string name="prepare_gpu">Preparando a GPU</string>
     <string name="compute_cache_report">Pipelines de computação criados durante os quadros · %1$s acertos no cache · %2$s ausências · %3$s desconhecidos · %4$s variantes de imagem · %5$s ms de criação · %6$s falhas</string>
     <string name="compute_tile">Computação offline · %1$s</string>

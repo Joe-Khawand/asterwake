@@ -23,6 +23,8 @@
 #   for the library form, J for the program), DMSH_VK_REQUIRE_ALL=1 writes no library unless every shader built (exit 1; a key list's build too) but
 #   those the profile's manifest of this version (vk_delta.tsv, a full Mac build) has as "-": every shader the Mac's build holds. A shader the package does not hold stops
 #   the build (another game version's split) unless DMSH_VK_REQUIRE_ALL=0 (the phone's Try anyway): then it is left out and counted in one [RED] line (open_packs)
+#   DMSH_VK_PARTIAL=1 with DMSH_VK_REQUIRE_ALL=1: shaders that do not build no longer keep the others from the library. They are listed in <output>/v-<V>/failed.tsv (key,
+#   stage, status, error). When none builds, the tools are at fault and no library is written
 #   DMSH_VK_LIVE=1 publishes the layer as its requested programs finish, in groups of DMSH_VK_LIVE_GROUP new shaders (default: twice the worker count, at least 2, doubling after each group up to four times that)
 # Resumable: each shader's result (its modules, compressed, and its reflection) is one file <results>/<key>.r, written to a temporary name and renamed, stamped with
 #   the tools digest, the profile inputs digest, the validator's version and the key; a rerun skips every key with a valid result (a killed build resumes; a later build of the same version is a cache hit)
@@ -1788,6 +1790,9 @@ finally:
 shutil.rmtree(w, ignore_errors=True)
 progress('library')
 _bad = [r for r in results if r[1] != 'ok']
+FAILED = set()   # the shaders left out of a strict build's library (DMSH_VK_PARTIAL)
+_record = os.path.join(out, 'failed.tsv')   # beside the library it is of: ShaderLibs.failed counts its rows, pack_android.py copies it
+if os.path.exists(_record): os.unlink(_record)   # an earlier library's
 if _bad and os.environ.get('DMSH_VK_REQUIRE_ALL') == '1':   # the phone's job: a library without every shader the Mac's build of this version holds must not pass as finished
     # a key list (a profile's selected set, shader_seen.tsv) too: the card said Ready with 3,384 of Pokopia's 8,157 failed (docs/reference/shaders.md, A library with failed
     # shaders passed as finished). Only the manifest's "-" keys are excused: a key it lacks (another selection) must build
@@ -1804,7 +1809,12 @@ if _bad and os.environ.get('DMSH_VK_REQUIRE_ALL') == '1':   # the phone's job: a
                 if len(examples) == 2: break
         print(f'[RED] {lvl}: {n} shaders, e.g. ' + ', '.join(examples), flush=True)
     if _bad: report_failures(_bad)
-    if _bad: sys.exit(f'[RED] {len(_bad)} of {len(results)} shaders did not build: no library written (DMSH_VK_REQUIRE_ALL)')
+    if _bad and (os.environ.get('DMSH_VK_PARTIAL') != '1' or len(_bad) == len(results)): sys.exit(f'[RED] {len(_bad)} of {len(results)} shaders did not build: no library written (DMSH_VK_REQUIRE_ALL)')
+    if _bad:   # a game that can still ask for them in play: the others need not wait. The app counts these rows and tells the player
+        with open(_record, 'w', encoding='utf-8') as f:
+            for key, status, error, _ in _bad: f.write('\t'.join((key, STAGE_OF[key], status, ' '.join((error or '').split())[:400])) + '\n')
+        FAILED.update(r[0] for r in _bad)
+        print(f'[RED] {len(_bad)} of {len(results)} shaders did not build: the library is written without them (listed in failed.tsv)', flush=True)
 if not want:
     for n in os.listdir(out):
         if n == 'spv': shutil.rmtree(os.path.join(out, n))

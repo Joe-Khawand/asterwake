@@ -83,7 +83,7 @@ class StrictEntries(unittest.TestCase):
             self.paths = os.environ['DMSH_VK_DELTA_FROM']
             if effect:
                 effect()
-            return dict(out=self.out, RAW=False, _hashes=self.hashes.copy(),
+            return dict(out=self.out, RAW=False, _hashes=self.hashes.copy(), FAILED=getattr(self, 'failed', set()),
                         keys=self.keys, REUSED=set(self.allowed))
         with patch.object(sys, 'argv', argv), patch.object(prep.runpy, 'run_path', run):
             prep.main()
@@ -134,6 +134,13 @@ class StrictEntries(unittest.TestCase):
             self.build(1, lambda: self.hashes.pop(self.keys[0]))
         self.assertFalse(self.index.exists())
         self.assertFalse((self.out / '.split-source').is_file())
+
+    def test_a_recorded_failure_leaves_receipts_of_the_rest(self):
+        self.failed = {self.keys[1]}   # the pixel shader did not build, and the build said so: its vertex shader was padded without it, so only the compute shader is evidence
+        index = self.build(1, lambda: self.hashes.pop(self.keys[1]))
+        self.assertEqual(index.read_text().split('\t')[0], self.keys[2])
+        self.assertEqual(len(index.read_text().splitlines()), 1)
+        self.assertTrue((self.out / '.split-source').is_file())
 
     def test_reused_hash_is_verified_before_new_receipt(self):
         prior = self.build(1).read_bytes()

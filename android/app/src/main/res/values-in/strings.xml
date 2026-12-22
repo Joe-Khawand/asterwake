@@ -1540,6 +1540,7 @@
     <string name="prepare_imported_full_required">Build ini memerlukan persiapan lengkap.</string>
     <string name="prepare_imported_rewrite_profile_missing">Penulisan ulang tidak menyediakan profil yang dihasilkan untuk build ini.</string>
     <string name="prepare_imported_incomplete_shader_scan">Pemindaian tidak menyediakan input shader lengkap.</string>
+    <string name="prepare_incomplete">Game ini dimulai dalam keadaan tidak lengkap. File yang tidak terbaca: %1$d (shader-nya masih bisa dibuat saat Anda bermain). Shader yang tidak diterjemahkan: %2$d (tetap hilang sampai aplikasi diperbarui). Sebagian gambar mungkin hilang.</string>
     <string name="prepare_gpu">Menyiapkan GPU</string>
     <string name="compute_cache_report">Pipeline komputasi yang dibuat saat merender frame · %1$s ditemukan di cache · %2$s tidak ditemukan · %3$s tidak diketahui · %4$s varian gambar · %5$s ms pembuatan · %6$s gagal</string>
     <string name="compute_tile">Komputasi offline · %1$s</string>
