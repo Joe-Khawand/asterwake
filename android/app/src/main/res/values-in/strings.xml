@@ -652,6 +652,8 @@
     <string name="home_edition_choose">Game ini memiliki Nintendo Switch 2 Edition. Versi mana yang ingin Anda mulai dengan Mainkan? Keduanya menggunakan data simpanan yang sama. Anda dapat mengubahnya nanti di halaman game.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">Game ini memiliki bagian lain yang belum disiapkan. Mulai lagi game ini setelah bagian itu siap.</string>
+    <string name="game_program_missing">File game tidak memiliki bagian yang ingin dijalankan game. Tambahkan lagi game ini dari file aslinya.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_older_shaders_update_text">Anda bisa bermain sekarang. Perbarui shader memeriksa shader tersimpan dan mempertahankan yang cocok. Anda juga bisa memperbaruinya nanti di Penyimpanan › Siapkan ulang.</string>
     <string name="game_show_n">Tampilkan %1$d</string>

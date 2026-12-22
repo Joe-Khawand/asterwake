@@ -114,23 +114,40 @@ HLE_FORCE("_ZN2nn7account16ShowUserSelectorEPNS0_3UidERKNS0_21UserSelectionSetti
     LOGQ(hle, "account: user selector: %s (%d of %d offered)", g_users[pick].name, nof, g_nusers);
     *out = g_users[pick].uid; return RES_OK;
 }
+// The users the game has open, one bit a user: PushOpenUsers hands them to the next program of the application (hle_oe.c ExecuteProgram), which takes them with PopOpenUsers
+static _Atomic unsigned g_open, g_pushed;
+static void open_mark(const Uid *u, int on) { int k = user_index(u); if (k >= 0) { if (on) g_open |= 1u << k; else g_open &= ~(1u << k); } }
+static void handle_set(UserHandle *h, const Uid *u) { h->v[0] = u->v[0]; h->v[1] = u->v[1]; h->v[2] = HANDLE_MAGIC; open_mark(u, 1); }
+const char *dm_account_pushed_users(void) {   // <uid>,<uid>,... for DM_OPEN_USERS; the one caller holds a lock (hle_oe.c program_switch)
+    static char s[USERS_MAX * 33 + 1]; char *p = s; *p = 0;
+    for (int k = 0; k < g_nusers; k++) if (g_pushed & 1u << k) { if (p != s) *p++ = ','; uid_hex(&g_users[k].uid, p); p += 32; }
+    return s;
+}
 // Take the users the system opened on the application's behalf (Mario 1.2.1 asks this first and falls back to TryOpenPreselectedUser on 0; the game only reads the count, not the return value):
-// the host has no such users and returns 0, so the game opens the preselected user itself, as in v0
-HLE_FORCE("_ZN2nn7account12PopOpenUsersEPiPNS0_10UserHandleEi", "users opened by the system: none (the game falls back to the preselected user)", void, h_acc_PopOpen, int *n, UserHandle *out, int max) { (void)out; (void)max; *n = 0; }
-// Hand the open users to the next program of a multi-program application (Octopath Traveler 0 imports it with oe::ExecuteProgram): the host runs one program, so there is nothing to hand over
-HLE_FORCE("_ZN2nn7account13PushOpenUsersEv", "hand the open users to the next program: the host runs only this one", void, h_acc_PushOpen, void) {}
+// those the program before this one pushed (DM_OPEN_USERS), once; else none, so the game opens the preselected user itself, as in v0
+HLE_FORCE("_ZN2nn7account12PopOpenUsersEPiPNS0_10UserHandleEi", "users the program before this one handed over (DM_OPEN_USERS), else none", void, h_acc_PopOpen, int *n, UserHandle *out, int max) {
+    static _Atomic int popped; const char *e = getenv("DM_OPEN_USERS"); Uid u;
+    *n = 0;
+    if (!e || !out || atomic_exchange(&popped, 1)) return;
+    for (; *n < max && strlen(e) >= 32 && uid_parse(e, &u); e += 33) {
+        if (user_index(&u) >= 0) handle_set(&out[(*n)++], &u);
+        if (e[32] != ',') break;
+    }
+}
+// Octopath Traveler 0 imports it with oe::ExecuteProgram
+HLE_FORCE("_ZN2nn7account13PushOpenUsersEv", "hand the open users to the next program", void, h_acc_PushOpen, void) { g_pushed = g_open; }
 HLE_FORCE("_ZN2nn7account22TryOpenPreselectedUserEPNS0_10UserHandleE", "user preselected at launch: DM_USER (returns bool)", unsigned, h_acc_TryOpenPre, UserHandle *h) {
-    users(); h->v[0] = g_users[g_def].uid.v[0]; h->v[1] = g_users[g_def].uid.v[1]; h->v[2] = HANDLE_MAGIC; return 1;
+    users(); handle_set(h, &g_users[g_def].uid); return 1;
 }
 // The aborting form (Super Mario Odyssey, SDK 7): without the hook the SDK's IPC call fails and aborts with no message. In SDK 6 the same symbol returns a Result, and Fire Emblem: Three Houses
 // skips its save mount when it is non-zero (main+0x53b7e0); returning void left the handle pointer in w0, so the game never mounted "save" and its loading screen waited forever for save:/system.
 // It returns 0 now, which SDK 7+ callers ignore
 HLE_FORCE("_ZN2nn7account19OpenPreselectedUserEPNS0_10UserHandleE", "user preselected at launch: DM_USER (returns a Result in SDK 6, later versions abort on failure)", Result, h_acc_OpenPre, UserHandle *h) {
-    users(); h->v[0] = g_users[g_def].uid.v[0]; h->v[1] = g_users[g_def].uid.v[1]; h->v[2] = HANDLE_MAGIC; return RES_OK;
+    users(); handle_set(h, &g_users[g_def].uid); return RES_OK;
 }
 HLE_FORCE("_ZN2nn7account17GetLastOpenedUserEPNS0_3UidE", "last opened user: the preselected user (Super Mario Odyssey)", Result, h_acc_LastOpened, Uid *out) { users(); *out = g_users[g_def].uid; return RES_OK; }
 HLE_FORCE("_ZN2nn7account8OpenUserEPNS0_10UserHandleERKNS0_3UidE", "open user; the handle holds the Uid itself", Result, h_acc_OpenUser, UserHandle *h, const Uid *uid) {
-    h->v[0] = uid->v[0]; h->v[1] = uid->v[1]; h->v[2] = HANDLE_MAGIC; return RES_OK;
+    handle_set(h, uid); return RES_OK;
 }
 HLE_FORCE("_ZN2nn7account9GetUserIdEPNS0_3UidERKNS0_10UserHandleE", "gets the Uid from the handle", Result, h_acc_GetUserId, Uid *out, const UserHandle *h) {
     // The SDK's accessor copies the Uid, the handle's first 16 bytes, and returns 0; it never reads the third word (FC 27: nn::account::GetUserId sdk+0x1c0040 calls
@@ -249,7 +266,7 @@ HLE_FORCE("_ZN2nn7account27StoreSaveDataThumbnailImageERKNS0_3UidEPKvm", "save-d
 }
 HLE_FORCE("_ZN2nn7account28DeleteSaveDataThumbnailImageERKNS0_3UidE", "save-data thumbnail; the host keeps none", Result, h_acc_DeleteThumb, const Uid *uid) { (void)uid; return RES_OK; }
 HLE_FORCE("_ZN2nn7account32IsNetworkServiceAccountAvailableEPbRKNS0_10UserHandleE", "network service account, out of scope; always unavailable", Result, h_acc_NsaAvail, uint8_t *out, const UserHandle *h) { (void)h; *out = 0; return RES_OK; }
-HLE_FORCE("_ZN2nn7account9CloseUserERKNS0_10UserHandleE", "close user; the handle holds no session", void, h_acc_CloseUser, const UserHandle *h) { (void)h; }
+HLE_FORCE("_ZN2nn7account9CloseUserERKNS0_10UserHandleE", "close user; the handle holds no session", void, h_acc_CloseUser, const UserHandle *h) { open_mark((const Uid *)h, 0); }
 HLE_FORCE("_ZN2nn7account12AsyncContext6CancelEv", "async context cancel; no request", Result, h_acc_AcCancel, void *self) { (void)self; return RES_OK; }
 HLE_FORCE("_ZN2nn7account12AsyncContext7HasDoneEPb", "async context: always done", Result, h_acc_AcHasDone, void *self, uint8_t *done) { (void)self; *done = 1; return RES_OK; }
 HLE_FORCE("_ZN2nn7account12AsyncContextD1Ev", "async context destructor; no session to close", void, h_acc_AcDtor, void *self) { (void)self; }

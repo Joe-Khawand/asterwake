@@ -71,7 +71,7 @@ final class AdvancedSettings {
         SharedPreferences.Editor e = p.edit();
         for (String k : new ArrayList<>(p.getAll().keySet())) {
             if (!k.startsWith(PREFIX)) continue;
-            if (titleId == null || k.endsWith("@" + titleId)) e.remove(k);
+            if (titleId == null || k.endsWith("@" + Prefs.settingsId(titleId))) e.remove(k);
         }
         e.commit();
     }

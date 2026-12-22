@@ -20,7 +20,7 @@ Everywhere a path to a RomFS (or an ExeFS) is given, a `.nup` package is named a
 | selector | package |
 |---|---|
 | `base` | the original game in a pair, otherwise the single base |
-| `program/1` | the Switch 2 Edition in a verified pair |
+| `program/<n>` | program n of the application: the Switch 2 Edition of a pair, a collection's other games |
 | `update/<decimal version>` | the update of that NCM version, e.g. `update/458752` |
 | `addon/<16 hex digits>` | the add-on of that title ID (lower case), e.g. `addon/040074a01bf13001` |
 
@@ -29,7 +29,7 @@ base's when there is none. A selector naming no package is an error.
 
 A package stands where a package folder of a folder dump would (`base/`, `updates/<v>/`, `dlc/<tid>/<n>/`), and a path inside
 it may follow the selector, as inside that folder: `game.nup:update/458752/romfs`, `game.nup:update/458752/exefs/main`,
-`game.nup:addon/040074a01bf13001/romfs`. The selector's own form is fixed (`base`, `program/1`, `update/<digits>`, `addon/<16 hex>`), so
+`game.nup:addon/040074a01bf13001/romfs`. The selector's own form is fixed (`base`, `program/<n>`, `update/<digits>`, `addon/<16 hex>`), so
 the rest after it is unambiguous. Tools take these wherever they take the matching folder path. The host's `DM_ROMFS` takes
 `<file>.nup:<selector>/romfs` (also `<file>.nup:<selector>` and plain `<file>.nup`, both meaning that package's RomFS), and
 `pack.tsv` writes the full `/romfs` form.
@@ -56,6 +56,17 @@ is the exact directory referenced by that base. The edition must have its own Ro
 Updates in a pair must belong to the original application. Program 1 uses its own base code and
 RomFS at version 0, plus the original game's latest RomFS and add-ons. The indexed mounts in `pack.tsv` keep the two
 RomFS paths distinct. A single base keeps its usual meaning, even when that base is a standalone Switch 2 program.
+
+## Programs
+
+An application can hold more programs than the game: a collection's titles, or a part that the game starts itself. Program n has
+the application's title ID with n in its low byte. The import writes each as one more base record with its own program ID and
+version, so format 1 is unchanged, but app versions before this one refuse such a file. Program 0 is `base`, or only `update/<v>`
+when the file holds an update alone. A duplicate or unrelated program ID stops the import. A program with no RomFS of its own, or
+one that cannot be read, is left out and logged; the game is imported without it. The file grows by the size of the other programs.
+
+Home shows one card. Prepare makes the game's pack, then the other programs' (not a Switch 2 Edition's, which waits until it is
+chosen). When the game starts another program, the app [starts it in a new process](../docs/reference/services.md#a-game-starts-another-of-its-programs).
 
 ## Host (dm/host/hle_fs.c, dm/host/nup_image.h)
 
@@ -105,14 +116,14 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
   `$DM_TEMP` only when a caller needs a descriptor for mmap. CLI: `packages`, `ls`, `cat`, `verify`.
 - `dm/tools/romfs.py` (`Path`, `open`, `os`, `mmap` for paths inside images) is the access layer: a path with `.nup:` goes to
   a NUP view, so `shader_split.py`, `romfs_image.py` and `pack_dump.py` (scan, pack_version, pack_dlc) take `.nup` paths with
-  no code of their own. `<file>.nup:` with an empty selector is the container root (folders `base`, `program/1` for a pair, `update/<v>`,
+  no code of their own. `<file>.nup:` with an empty selector is the container root (folders `base`, `program/<n>`, `update/<v>`,
   `addon/<tid>`); a path naming a missing package is not found.
 - zstd module: `compression.zstd` (Python 3.14: bananative-env on the Mac, the phone's CPython 3.14.6), else
   `backports.zstd`; imported at the first compressed file, so a raw-only `.nup` needs none.
 - The rewriter reads plain files: `pack_android.py` copies a NUP module into the pack's `.nup-src/<module>/` for
   `patch_nso.py` and deletes it after (`rewriter_src`). `nso.py` and the other `REWRITER` files are unchanged, so the rewrite
   key is the same for a folder and a `.nup` of it, and packs made before this branch keep their modules.
-- In `pack.tsv`, `romfs` names `<name>.nup:update/<version>/romfs`, `:base/romfs` or `:program/1/romfs`.
+- In `pack.tsv`, `romfs` names `<name>.nup:update/<version>/romfs`, `:base/romfs` or `:program/<n>/romfs`.
   A program 1 pack also records the original and edition paths in `romfs_program` rows 0 and 1. Each `aoc` row
   names `<name>.nup:addon/<tid>/romfs`. Paths are relative to the NUP's folder. The pack goes to
   `<title ID>-work/android-pack` beside the file.
@@ -133,11 +144,11 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
 - `Nup.java` checks the superblock and TOC hash. `Zstd.java` decodes zstd frames without dictionaries for
   `main.npdm`, NSO build IDs and the rewrite key check.
 - `GameActivity` resolves `DM_ROMFS` from the pack selector and the current NUP path, so a renamed file still
-  works. For program 1, `Pack.romfsProgramPaths` resolves both indexed mounts against the paired NUP.
+  works. `Pack.romfsProgramPaths` resolves the indexed mounts of every program against the current NUP.
   `DM_AOC_DIR/<index>.nup` links each add-on to the archive holding it.
 - `DumpLayout` accepts a base, a complete update or both. A version can use the base's ExeFS or RomFS when
   the update lacks it. `DumpCheck` checks the selected version's code, module build IDs and RomFS markers.
-  For program 1, `PackService` passes `--program 1` to the packer and splits shaders using the edition's
+  For program n, `PackService` passes `--program n` to the packer and splits shaders using the edition's
   `exefs/main` and the original game's latest RomFS.
 - Readiness: a "Game files" row per game (a `.nup` must open and pass its TOC hash).
 - Tests: `NupJvmTest` (javac + java, no Gradle runner yet; see its header): 293 checks on a synthetic `.nup`, 30 on the

@@ -121,19 +121,25 @@ public final class FrontendLaunch extends Activity {
         List<Integer> same = GameList.matches(list, id, game.getPath(), Game.key(game.getPath(), id), Game::key);   // its card: the same file (any spelling), or the same title and build
         Game card = same.isEmpty() ? null : list.get(same.get(0));
         File packDir = card != null ? new File(card.packDir) : Folders.packFor(this, game, id);
-        if (packDir == null || SaveUi.busy(id)) return null;
+        Pack p = packDir == null ? null : playable(this, game, id, packDir);
+        if (p == null) return null;
+        if (card != null) return card;
+        Game g = new Game(id, p.name.isEmpty() ? id : p.name, game.getPath(), packDir.getPath());
+        return Game.put(this, g);
+    }
+
+    /** The pack when title id can start now on it (ready, ProgramLaunch), else null */
+    static Pack playable(android.content.Context c, File game, String id, File packDir) {
+        if (SaveUi.busy(id)) return null;
         Pack p;
         try {
             p = Pack.read(packDir);
             if (!p.titleId.equalsIgnoreCase(id)) return null;
-            if (!NxPlayback.only(this, id, game) && (Nup.isNup(game) ? p.romfsPath(game) == null : p.romfs(game) == null)) return null;
+            if (!NxPlayback.only(c, id, game) && (Nup.isNup(game) ? p.romfsPath(game) == null : p.romfs(game) == null)) return null;
         } catch (IOException e) {
             return null;
         }
-        if (PackCheck.blocking(this, p, game) != null || Pack.libraryBlock(packDir, id, Prefs.layerEnv(this, id)) != null) return null;
-        if (card != null) return card;
-        Game g = new Game(id, p.name.isEmpty() ? id : p.name, game.getPath(), packDir.getPath());
-        return Game.put(this, g);
+        return PackCheck.blocking(c, p, game) != null || Pack.libraryBlock(packDir, id, Prefs.layerEnv(c, id)) != null ? null : p;
     }
 
     private void byTitleId(String tid) {

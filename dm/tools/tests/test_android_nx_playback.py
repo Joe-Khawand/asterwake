@@ -147,7 +147,8 @@ class Test {
         static final String EXT = ".nup";
         static boolean paired;
         static Nup open(File file) { return new Nup(); }
-        Object find(String selector) { return paired && selector.equals("program/1") ? this : null; }
+        static final int PROGRAM = 5;
+        List<Object> of(int kind) { return paired && kind == PROGRAM ? List.of(this) : List.of(); }
     }
     static class ParcelFileDescriptor {
         static int MODE_READ_ONLY;

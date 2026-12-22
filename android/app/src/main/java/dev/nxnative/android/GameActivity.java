@@ -209,6 +209,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         immersive();
         TextInput.screen(this);
         CtrlScreen.screen(this);   // the controller applet's join screen shows on this screen (again, when the game was waiting on it as the screen was recreated)
+        Programs.screen(this);
         UserPicker.screen(this);   // the user selector shows on this screen, as the input box   // the keyboard applet's input box shows on this screen (again, when the game was waiting on it as the screen was recreated)
         // The host starts once per process. A screen created again while it runs (Android recreated the activity: "Don't keep activities", a font or language
         // change while in the background) takes its window over; a screen restored into a new process (Android ended the old one while it was in the background)
@@ -1198,9 +1199,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (LayerDir.inPack(layerRoot, temp)) env.add("DM_VK_LAYER_DIR=" + layerRoot);
             seedDump = !nxOnly && runLayer && !runLibrary ? game.getPath() : null; seedVersion = pack.version;
             env.add(0, "NX_BUILD_TAG=" + Prefs.buildTag(this) + " \u00b7 signer " + Prefs.signerId(this));   // nxlaunch.c writes it as the log's first line; the signer says which key signed the APK (Signer)
-            // a program pack (a Switch 2 Edition's program 1): each program index's RomFS for the indexed MountRom (hle_fs.c DM_ROMFS_PROGRAM_<i>; 0 is the game's, "conorig")
+            // a game of several programs: each program index's RomFS for the indexed MountRom (hle_fs.c DM_ROMFS_PROGRAM_<i>; 0 is the game's, an Edition's "conorig")
             for (Map.Entry<Integer, String> e : pack.romfsProgramPaths(game).entrySet())
                 env.add("DM_ROMFS_PROGRAM_" + e.getKey() + "=" + (nupFd >= 0 ? PickedPath.forHost(e.getValue(), game, nupFd) : e.getValue()));
+            if (getIntent().hasExtra(Programs.PREVIOUS)) {   // another program of the game started this one (ProgramLaunch)
+                env.add("DM_PREV_PROGRAM=" + getIntent().getIntExtra(Programs.PREVIOUS, 0));
+                env.add("DM_LAUNCH_PARAM=" + getIntent().getStringExtra(Programs.PARAM));
+                env.add("DM_OPEN_USERS=" + getIntent().getStringExtra(Programs.USERS));
+            }
             try (java.io.InputStream fin = getAssets().open(GameFonts.ASSET)) {   // the shared-font stand-in (dm/third_party/fonts): the host serves it instead of the phone's own fonts; a DM_FONT_DIR line of the user's comes later and wins
                 File fontDir = new File(getFilesDir(), "fonts");
                 GameFonts.place(fontDir, GameFonts.STANDARD, Streams.readAll(fin));
@@ -1332,7 +1338,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             input = Native.hasInput();
             started = true;
             hostSetup();
-            Shortcuts.played(this, getIntent().getStringExtra("title_id"), name, game, packDir);
+            if (!getIntent().hasExtra(Programs.PREVIOUS)) Shortcuts.played(this, getIntent().getStringExtra("title_id"), name, game, packDir);
             overlay.setText(fullLog() ? Tx.s(R.string.game_name_starting_log, name, log) : Tx.s(R.string.game_name_starting, bootName));
             ui.postDelayed(this::tail, 500);
             ui.postDelayed(this::fpsTick, 500);
@@ -1480,6 +1486,22 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // process again just to restore the cover's still-open task (an empty game process left running, a splash on the lower screen)
         ThorLowerScreen.release(this);
         backToHome();
+        leave();
+    }
+
+    /** Another program of the game takes over (Programs.ask, on the main thread): next, ProgramLaunch, starts it once this process has ended */
+    boolean handOver(Intent next) {
+        if (isFinishing() || isDestroyed()) return false;
+        try { startActivity(next); }
+        catch (RuntimeException e) { Native.note("[RED] programs: " + e); return false; }
+        trackPlayTime(false);
+        ExitWatch.stopped();
+        ThorLowerScreen.release(this);
+        leave();
+        return true;
+    }
+
+    private void leave() {
         finishAndRemoveTask();   // the game's own task (taskAffinity <application ID>.game) leaves Recents with it
         endProcess();   // now, not at onDestroy: Android may hold a finishing screen's destroy until the next one is idle
     }
@@ -1560,6 +1582,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (layer != null) { layer.stop(); layer = null; }
         TextInput.gone(this);
         UserPicker.gone(this);
+        Programs.gone(this);
         CtrlScreen.gone(this);
         ui.removeCallbacksAndMessages(null);
         if (rumble != null) rumble.stopAll();
@@ -1641,7 +1664,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */
     // The locker opt-in belongs to this title. A shared env.txt cannot enable it.
-    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_VK_LAYER_DIR", "DM_VK_VERIFY_SCAN", "HOME", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
+    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_VK_LAYER_DIR", "DM_VK_VERIFY_SCAN", "HOME", "DM_LAUNCH_PARAM", "DM_PREV_PROGRAM", "DM_OPEN_USERS", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
     private final List<String> refused = new ArrayList<>();
     private String testSave;   // DM_SAVE from env-<id>.txt in the test app: a test run's own save folder (a copied seed), never the user's
 

@@ -68,6 +68,17 @@ int main(void) {
     }
     // The network service account check of a local account is the account applet's cancellation, ResultCancelledByUser (2124-0001)
     assert(h_acc_TryOpenPre(&h) && h_acc_EnsureNsa(&h) == 0x27c);
+    // The next program takes the users this one pushed, once, and only users the front end still has
+    assert(!*dm_account_pushed_users());
+    int n = -1; UserHandle got[2];
+    unsetenv("DM_OPEN_USERS"); h_acc_PopOpen(&n, got, 2); assert(n == 0);
+    assert(h_acc_OpenUser(&h, &k_uid) == RES_OK); h_acc_CloseUser(&h); h_acc_PushOpen(); assert(!*dm_account_pushed_users());
+    assert(h_acc_OpenUser(&h, &k_uid) == RES_OK); h_acc_PushOpen(); h_acc_CloseUser(&h);
+    char want[33], env[80]; uid_hex(&k_uid, want);
+    assert(!strcmp(dm_account_pushed_users(), want));
+    snprintf(env, sizeof env, "00000000000000010000000000000002,%s", want); setenv("DM_OPEN_USERS", env, 1);
+    h_acc_PopOpen(&n, got, 2); assert(n == 1 && !memcmp(&got[0], &k_uid, sizeof k_uid) && got[0].v[2] == HANDLE_MAGIC);
+    h_acc_PopOpen(&n, got, 2); assert(n == 0);
     puts("t_account: OK");
     return 0;
 }

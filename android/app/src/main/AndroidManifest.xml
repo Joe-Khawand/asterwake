@@ -99,6 +99,15 @@
                 <data android:pathPattern=".*\\.nup" />
             </intent-filter>
         </activity-alias>
+        <!-- Between two programs of a game (Programs): waits for the game's process to end, then starts the other program in a new one -->
+        <activity
+            android:name=".ProgramLaunch"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- The game runs in a process of its own: the host starts once per process and ends it when it stops, the launcher stays. sensorLandscape is for a phone: GameActivity.fitOrientation drops the request on a large screen (GameOrientation), where it would letterbox the window -->
         <!-- Its own task (taskAffinity), whoever starts it: never stacked on Home's task, so the launcher's icon (which brings Home's task forward) cannot close the
              game's screen while its process runs on, and Recents has the game's card; the card goes when the screen finishes (autoRemoveFromRecents), and the

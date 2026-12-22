@@ -125,11 +125,13 @@ final class DumpLayout {
                 all.addAll(Nup.companions(dump));   // the DLC and other versions beside an NSP game, each an NSP of its own
                 for (Nup n : all)
                 for (Nup.Pkg p : n.packages) {
-                    if (p.kind == Nup.PROGRAM1 || (p.kind == Nup.BASE && n.find("program/1") != null)) {
+                    Nup.Pkg edition = n.edition();
+                    if (edition != null && (p == edition || p.kind == Nup.BASE)) {
                         String title = p.kind == Nup.BASE ? Words.s("home_edition_choose_switch", "Nintendo Switch")
                                 : Words.s("home_edition_choose_edition", "Nintendo Switch 2 Edition");
                         out.add(new Item("base", title, p.titleIdHex()));
-                    } else if (p.kind == Nup.BASE) out.add(new Item("base", "Base game", p.exefsDir == Nup.NONE ? "no game code of its own" : null));
+                    } else if (p.kind == Nup.PROGRAM) out.add(new Item("base", "Program " + (p.titleId & 0xff), p.titleIdHex()));
+                    else if (p.kind == Nup.BASE) out.add(new Item("base", "Base game", p.exefsDir == Nup.NONE ? "no game code of its own" : null));
                     else if (p.kind == Nup.UPDATE)
                         out.add(new Item("update", "Update " + versionLabel(prof, p.version), "version " + p.version + (supported.contains(p.version) ? ", a build this app supports" : "")
                                 + (p.flags != 0 ? ", a whole game (packed from an update dump)" : "")));
@@ -217,8 +219,10 @@ final class DumpLayout {
      */
     static long programVersion(File dump, int n) {
         if (Nup.isNup(dump)) {
-            try { return Nup.open(dump).find("program/" + n) == null ? -1 : 0; }
-            catch (IOException e) { return -1; }
+            try {
+                Nup.Pkg p = Nup.open(dump).find("program/" + n);
+                return p == null ? -1 : p.version;
+            } catch (IOException e) { return -1; }
         }
         Object[] p = program(dump, n);
         return p == null ? -1 : (Long) p[0];
@@ -232,6 +236,38 @@ final class DumpLayout {
         }
         File dir = programDir(dump, n);
         return dir == null ? null : Pack.programId(new File(dir, "exefs/main.npdm"));
+    }
+
+    /** The indexes of the dump's programs beside the game (program 0), lowest first: a Switch 2 Edition's 1, a collection's games. Empty when it cannot be read */
+    static List<Integer> programs(File dump) {
+        java.util.TreeSet<Integer> out = new java.util.TreeSet<>();
+        if (Nup.isNup(dump)) {
+            try { for (Nup.Pkg p : Nup.open(dump).of(Nup.PROGRAM)) out.add((int) (p.titleId & 0xFF)); }
+            catch (IOException e) { return new ArrayList<>(); }   // the start reports the file
+            return new ArrayList<>(out);
+        }
+        List<File> vers = numbered(new File(dump, "updates"));
+        vers.add(new File(dump, "base"));
+        vers.add(dump);
+        for (File v : vers)
+            for (File parent : new File[] {v, new File(v, "program")}) {
+                File[] found = parent.listFiles(f -> f.isDirectory() && f.getName().matches(parent.equals(v) ? "program0*[1-9]\\d{0,2}" : "[1-9]\\d{0,2}"));
+                if (found != null) for (File f : found) out.add(Integer.parseInt(f.getName().replace("program", "")));
+            }
+        out.add(1);   // also in Yoink's switch2/
+        out.removeIf(n -> n > 0xFF || programDir(dump, n) == null);
+        return new ArrayList<>(out);
+    }
+
+    /** Program n's RomFS (a folder, or &lt;file&gt;.nup:program/&lt;n&gt;/romfs), null when it has none */
+    static String programRomfs(File dump, int n) throws IOException {
+        if (Nup.isNup(dump)) {
+            Nup nup = Nup.open(dump);
+            Nup.Pkg p = nup.find("program/" + n);
+            return p != null && hasRomfs(nup, p) ? Nup.spec(dump, "program/" + n, "romfs") : null;
+        }
+        File d = programDir(dump, n), romfs = d == null ? null : new File(d, "romfs");
+        return romfs != null && romfs.isDirectory() ? romfs.getPath() : null;
     }
 
     /** programDir's search: {its version, its folder}, null when none has it */
@@ -472,7 +508,7 @@ final class DumpLayout {
         }
         try {
             f.titleId = program > 0 ? programId(dump, program) : Pack.titleIdOf(dump);
-            if (f.titleId == null) return fn + " has no program " + program + " (a Switch 2 Edition's updates/<version>/program/" + program + "/exefs/main.npdm, or the base's).";
+            if (f.titleId == null) return fn + " has no program " + program + " (a folder dump keeps it in updates/<version>/program/" + program + "/ or base/program/" + program + "/).";
         } catch (IOException e) {
             return e.getMessage();
         }

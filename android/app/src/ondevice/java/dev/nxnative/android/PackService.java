@@ -744,6 +744,7 @@ public final class PackService extends Service {
             save(j, true);
         } finally {
             if (ownsPython) PackLock.endJob();
+            if ("done".equals(j.state()) && !gpuRecheckOnly) programs = otherPrograms(j);
             if (wake.isHeld()) wake.release();
             main.post(() -> finished(self));
         }
@@ -820,9 +821,46 @@ public final class PackService extends Service {
         return false;
     }
 
+    private volatile List<String> programs = new ArrayList<>();   // the finished job's otherPrograms, for the queue (its one writer is the main thread)
+
+    /**
+     * The jobs of the other programs of a game that is now prepared: a collection's games, which its menu starts (Programs). They are prepared without being asked for,
+     * one after the other. Not a Switch 2 Edition, which the player chooses at Play. A program that cannot be prepared is left out: the game itself plays, and says
+     * so when it asks for that program
+     */
+    private List<String> otherPrograms(Job j) {
+        List<String> out = new ArrayList<>();
+        if (j.program() != 0) return out;
+        for (int n : DumpLayout.programs(j.dump())) {
+            try {
+                String id = DumpLayout.programId(j.dump(), n);
+                File pack = id == null ? null : Programs.pack(this, j.dump(), id);
+                if (id == null || Edition.isEdition(id, j.titleId()) || pack != null && FrontendLaunch.playable(this, j.dump(), id, pack) != null) continue;
+                DumpCheck.Result r = DumpCheck.check(j.dump(), true, false, n);
+                if (!r.ok()) { stepLog(j, "program " + n + " (" + id + ") is not prepared: " + r.error + " " + r.detail); continue; }
+                File file = Job.fileOf(r.work);
+                Job of = file.isFile() ? readJob(file.getPath()) : null;
+                if (of == null || "done".equals(of.state()) && !of.apkChanged() || !of.dump().getPath().equals(r.dump.getPath()) || of.version() != r.version) {
+                    of = Job.create(r, AppStorage.pack(this, r.dump, r.titleId));
+                    of.save();
+                }
+                stepLog(j, "program " + n + " (" + id + ") is prepared next");
+                out.add(file.getPath());
+            } catch (IOException | org.json.JSONException | RuntimeException e) {
+                stepLog(j, "program " + n + " is not prepared: " + e.getMessage());
+            }
+        }
+        return out;
+    }
+
     private void finished(Thread completed) {
         if (worker != completed) return;
         worker = null;
+        List<String> next = programs;
+        programs = new ArrayList<>();
+        List<String> waiting = queued(this);
+        next.removeAll(waiting);
+        if (waiting.addAll(0, next)) storeQueue(waiting, active(this));
         finished();
     }
 

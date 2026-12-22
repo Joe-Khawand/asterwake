@@ -652,6 +652,8 @@
     <string name="home_edition_choose">このゲームにはNintendo Switch 2 Editionがあります。「プレイ」で起動するバージョンを選択してください。セーブは共通です。後でゲームのページから変更できます。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">このゲームには、まだ準備されていない別のパートがあります。準備ができたら、ゲームをもう一度起動してください。</string>
+    <string name="game_program_missing">ゲームのファイルに、ゲームが起動しようとしているパートが含まれていません。元のファイルからゲームをもう一度追加してください。</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_older_shaders_update_text">今すぐプレイできます。「シェーダーを更新」で保存済みのシェーダーを確認し、一致するものを保持します。「ストレージ › 再準備」から後で更新することもできます。</string>
     <string name="game_show_n">%1$d件表示</string>

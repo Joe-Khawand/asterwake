@@ -138,7 +138,9 @@ final class Prefs {
 
     // ---- A game's own settings (its Manage sheet › Game settings, the in-game panel), stored per title ID as "<key>@<title ID>"; a game without its own value
     // takes the default (the main screen's Settings, global). DKB with nothing of its own set runs exactly as before ----
-    static String gameKey(String key, String titleId) { return key + "@" + titleId; }
+    static String gameKey(String key, String titleId) { return key + "@" + settingsId(titleId); }
+    /** A collection's games (programs 1 and up of a Switch application) use the settings of its card, program 0; a Switch 2 Edition's program 1 has its own */
+    static String settingsId(String titleId) { return titleId != null && titleId.length() == 16 && titleId.startsWith("01") ? titleId.substring(0, 14) + "00" : titleId; }
     /** Game settings › Console mode: DM_OPMODE at the next start, 1 docked or 0 handheld; -1 the mode Resolution gives. A game with graphics_scale rows starts on a row of the mode (Profile.inMode) */
     static int opMode(Context c, String id) { return of(c).getInt(gameKey("op_mode", id), -1); }
     static void opMode(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("op_mode", id)) : e.putInt(gameKey("op_mode", id), v)).commit(); }

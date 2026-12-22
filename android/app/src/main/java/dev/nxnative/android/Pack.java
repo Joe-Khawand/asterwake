@@ -79,16 +79,25 @@ final class Pack {
     String programSelector() { return program > 0 ? "program/" + program : null; }
 
     /**
-     * The program pack's indexed mounts. Resolve NUP selectors against the current dump so renaming the file keeps both mounts together.
+     * The RomFS of each program for the indexed mounts: a program pack's own and the game's, and every other program's in the dump
      */
     Map<Integer, String> romfsProgramPaths(File game) throws IOException {
+        Map<Integer, String> out = program == 0 ? new LinkedHashMap<>() : ownProgramPaths(game);
+        for (int n : DumpLayout.programs(game)) {
+            String romfs = out.containsKey(n) ? null : DumpLayout.programRomfs(game, n);
+            if (romfs != null) out.put(n, romfs);
+        }
+        return out;
+    }
+
+    /** A program pack's indexed mounts. Resolve NUP selectors against the current dump so renaming the file keeps both mounts together. */
+    private Map<Integer, String> ownProgramPaths(File game) throws IOException {
         Map<Integer, String> out = new LinkedHashMap<>();
-        if (program == 0) return out;
         if (Nup.isNup(game)) {
             Nup nup = Nup.open(game);
             Nup.Pkg ownBase = nup.find(programSelector());
-            if (ownBase == null || !titleId.equals(ownBase.titleIdHex()) || !application.equals(nup.base().titleIdHex()))
-                throw new IOException("This edition pack does not match the editions in " + game.getName());
+            if (ownBase == null || !titleId.equals(ownBase.titleIdHex()) || !application.equals(nup.programId()))
+                throw new IOException("This program pack does not match the programs in " + game.getName());
             Nup.Ref original, edition;
             try {
                 original = Nup.parse(romfsProgram.get(0));

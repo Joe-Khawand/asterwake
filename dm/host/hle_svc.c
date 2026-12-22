@@ -699,6 +699,7 @@ static void *regions_thread(void *arg) {
 
 int svc_thread(int num, uint64_t *regs);   // hle_thread.c: thread and synchronization kind
 
+__attribute__((weak)) void dm_program_ended(void) {}   // hle_oe.c; the weak default is for builds without it (the unit tests that include this file)
 uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
     { void hlecount_svc(int); hlecount_svc(num); }   // DM_HLECOUNT: svc counts by number
     mem_init();
@@ -1012,6 +1013,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         }
         regs[0] = 0; regs[1] = v; return 0;
     }
+    case 0x07:   // ExitProcess: a program that a collection's menu started gives way to that menu (hle_oe.c); it returns when nothing does, and the answer is the one below
+        dm_program_ended();
+        __attribute__((fallthrough));
     default:
         if (!g_seen[num & 0xff]) { g_seen[num & 0xff] = 1; LOG("SVC %#x x0=%#llx x1=%#llx x2=%#llx (placeholder returns success)", num, regs[0], regs[1], regs[2]); }
         regs[0] = 0; return 0;

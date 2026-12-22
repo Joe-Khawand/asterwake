@@ -2,9 +2,9 @@
 """A reader of NUP files (github.com/a55uka/nup SPEC.md at commit 92089de3, format 1.0-draft): one file that holds a game's base, its updates and its
 add-ons, each an ExeFS and a RomFS tree (android/NUP.md). The file is only ever read.
 
-A package is named as android/NUP.md says: `<file>.nup:<selector>[/<path in the package>]`, the selector being `base`, `program/1`, `update/<decimal version>` or
+A package is named as android/NUP.md says: `<file>.nup:<selector>[/<path in the package>]`, the selector being `base`, `program/<n>`, `update/<decimal version>` or
 `addon/<16 hex digits>`, and a package standing where a package folder of a folder dump would (`game.nup:update/458752/romfs`,
-`game.nup:update/458752/exefs/main`). `<file>.nup:` alone is the container's root, whose folders are `base`, `program` (paired bases), `update` and `addon`.
+`game.nup:update/458752/exefs/main`). `<file>.nup:` alone is the container's root, whose folders are `base`, `program` (the application's other programs), `update` and `addon`.
 
 Open() checks the file per SPEC §6.1 before anything is read from it: the superblock, the TOC's SHA-256 (before any TOC value is used), the bounds of every
 record, extent and name, the regions not overlapping, the tree (sorted, unique, acyclic), and it refuses an unknown codec, package kind (>= 5) or flags bit.
@@ -30,16 +30,21 @@ DIR = struct.Struct('<IIIIQ')                  # directory record, 0x18 (§3.2)
 FILE = struct.Struct('<IIQQQ32sBBH12s')       # file record, 0x50 (§3.4)
 NONE = 0xFFFFFFFF
 BASE, UPDATE, ADDON = 0, 1, 2
-PROGRAM1 = 5   # internal only, never accepted as a package kind on disk
-KINDS = {BASE: 'base', UPDATE: 'update', ADDON: 'addon', 3: 'addon_update', 4: 'system', PROGRAM1: 'program/1'}   # 3 and 4 are reserved: accepted in a file, never selected
+PROGRAM = 5   # another program of the application (a base on disk, _classify_bases): internal only, never accepted as a package kind on disk
+KINDS = {BASE: 'base', UPDATE: 'update', ADDON: 'addon', 3: 'addon_update', 4: 'system', PROGRAM: 'program'}   # 3 and 4 are reserved: accepted in a file, never selected
 RAW, ZSTD = 0, 1
 ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'   # a zstd frame's first four bytes (RFC 8878 §3.1.1)
 SMALL = 64 << 20   # a zstd file up to this size is decompressed into memory at its first read; a larger one is streamed
 PEEK = 1 << 20     # a read that ends within this many bytes of a file's start, and before its end, decompresses only up to the read's end (_Zstd._prefix)
-SELECTOR = re.compile(r'(base|program/1|update/[0-9]+|addon/[0-9a-fA-F]{16})(?:/(.*))?', re.S)
+SELECTOR = re.compile(r'(base|program/[1-9][0-9]*|update/[0-9]+|addon/[0-9a-fA-F]{16})(?:/(.*))?', re.S)
 
 
 class Error(ValueError): pass
+
+
+def is_program_of(pid, app):
+    """Whether pid is program n > 0 of the application app: the same title with n in the low byte, on its platform or the Switch 2 (04) beside a Switch game (01)"""
+    return bool(app and not app & 0xfff and pid & 0xff) and not (pid ^ app) & 0x00ffffffffffff00 and (pid >> 56 == app >> 56 or (pid >> 56, app >> 56) == (4, 1))
 
 
 # Windows has no os.pread, and os.open there opens in text mode (CR LF read as LF) unless O_BINARY is given: every descriptor of a .nup (and romfs.py's of an
@@ -135,7 +140,7 @@ class Package:
 
     @property
     def selector(self):
-        if self.kind == PROGRAM1: return 'program/1'
+        if self.kind == PROGRAM: return f'program/{self.title_id & 0xff}'
         return 'base' if self.kind == BASE else f'update/{self.version}' if self.kind == UPDATE else f'addon/{self.title_id:016x}' if self.kind == ADDON else None
 
     def __repr__(self): return f'<{KINDS.get(self.kind, self.kind)} {self.title_id:016X} v{self.version}>'
@@ -192,42 +197,57 @@ class Nup:
             if moff and (moff < toc_off + toc_size or moff + msize > fsize): raise Error(f'{path}: package {i} meta block out of bounds')
             self.packages.append(Package(i, tid, root, exe, rom, ver, kind, pflags))
         self._check_dirs(); self._check_files(); self._check_tree()
-        bases = [p for p in self.packages if p.kind == BASE]
-        if len(bases) > 1: self._classify_bases(bases)
+        self._classify_bases()
 
-    def _classify_bases(self, bases):
-        """Two records can name the same application. Identify each program from its own code before assigning selectors."""
-        if len(bases) != 2: raise Error(f'{self.path}: {len(bases)} base packages')
-        for p in bases:
-            where = f'{self.path}: base package {p.index + 1} ({p.title_id:016X})'
-            if p.exefs == NONE or not self.file_size(self.lookup(p.exefs, 'main')):
-                raise Error(f'{where} has no exefs/main')
-            meta = self.lookup(p.exefs, 'main.npdm')
-            if not 0 < self.file_size(meta) <= 4 << 20 or self.record(meta)[2] > 4 << 20:
-                raise Error(f'{where} has no usable exefs/main.npdm')
-            data = self.read(meta)
-            if not self.synthetic and hashlib.sha256(data).digest() != self.record(meta)[3]:
-                raise Error(f'{where}: main.npdm does not match its SHA-256')
-            pid = read_program_id(io.BytesIO(data), len(data), f'{where} exefs/main.npdm')
-            if p.title_id and (p.title_id ^ pid) & 0x00fffffffffffffe:
-                raise Error(f'{where} belongs to a different title than program ID {pid:016X}')
-            p.title_id = pid
-        app, edition = sorted(bases, key=lambda p: p.title_id)
-        if (app.title_id >> 48 != 0x0100 or app.title_id & 0xfff
-                or edition.title_id != (0x0400000000000001 | (app.title_id & 0x00ffffffffffffff))):
-            raise Error(f'{self.path}: base packages with program IDs {app.title_id:016X} and {edition.title_id:016X} do not form a pair')
-        if any(p.kind == UPDATE and p.title_id not in (app.title_id, app.title_id | 0x800) for p in self.packages):
-            raise Error(f'{self.path}: update does not belong to the Switch base')
+    def _classify_bases(self):
+        """Name the programs of an application that has more than one (a collection's games, a Switch 2 Edition beside the Switch game). Each is a base package on
+        disk, and its record may name the application for all of them, so each program is identified from its own code: its ID is the application's with the
+        program's index in the low byte. Program 0 stays base (or it is only in an update), program n becomes program/<n> (Nup.classifyBases is the launcher's)"""
+        bases = [p for p in self.packages if p.kind == BASE]
+        if not bases or (len(bases) == 1 and not bases[0].title_id & 0xff): return
+        app = next((i for p in self.packages if p.kind == UPDATE and (i := self._code_id(p)) and not i & 0xfff), 0)
+        if len(bases) == 1 and not app: return   # program n with no program 0: a dump of that program alone, which stays base
+        ids = [self._base_id(p) for p in bases]
+        app = next((i for i in ids if not i & 0xfff), app)
+        for i in ids:
+            if ids.count(i) > 1: raise Error(f'{self.path}: {len(bases)} base packages, two with the same program ID {i:016X}')
+            if i != app and not is_program_of(i, app): raise Error(f'{self.path}: base packages with unrelated program IDs: {i:016X}' + (f' and {app:016X}' if app else ''))
+        for p, i in zip(bases, ids):
+            p.title_id = i
+            if i != app: p.kind = PROGRAM
+        if any(p.kind == UPDATE and p.title_id not in (app, app | 0x800) for p in self.packages):
+            raise Error(f'{self.path}: update does not belong to the application {app:016X}')
         for p in bases:
             if p.romfs != NONE: continue
             try:
-                root = self.find(f'program/{p.title_id & 1}', p.root)
-                if self.lookup(root, 'exefs') != p.exefs: continue
-                rom = self.lookup(root, 'romfs')
+                root = self.find(f'program/{p.title_id & 0xff}', p.root)
+                rom = self.lookup(root, 'romfs') if self.lookup(root, 'exefs') == p.exefs else None
                 if rom is not None and rom < self.nd: p.romfs = rom
             except (FileNotFoundError, NotADirectoryError): pass
-        if edition.romfs == NONE: raise Error(f'{self.path}: program {edition.title_id:016X} has no matching RomFS')
-        edition.kind = PROGRAM1
+            if p.kind == PROGRAM and p.romfs == NONE: raise Error(f'{self.path}: program {p.title_id:016X} has no matching RomFS')
+
+    def _base_id(self, p):
+        """A base package's program ID from its main.npdm, checked against its record"""
+        where = f'{self.path}: base package {p.index + 1} ({p.title_id:016X})'
+        if p.exefs == NONE or not self.file_size(self.lookup(p.exefs, 'main')):
+            raise Error(f'{where} has no exefs/main')
+        meta = self.lookup(p.exefs, 'main.npdm')
+        if not 0 < self.file_size(meta) <= 4 << 20 or self.record(meta)[2] > 4 << 20:
+            raise Error(f'{where} has no usable exefs/main.npdm')
+        data = self.read(meta)
+        if not self.synthetic and hashlib.sha256(data).digest() != self.record(meta)[3]:
+            raise Error(f'{where}: main.npdm does not match its SHA-256')
+        pid = read_program_id(io.BytesIO(data), len(data), f'{where} exefs/main.npdm')
+        if p.title_id and (p.title_id ^ pid) & 0x00ffffffffffff00:
+            raise Error(f'{where} belongs to a different title than program ID {pid:016X}')
+        return pid
+
+    def _code_id(self, p):
+        """The program ID in a package's main.npdm, 0 when it has none"""
+        meta = None if p.exefs == NONE else self.lookup(p.exefs, 'main.npdm')
+        if meta is None or not 0 < self.file_size(meta) <= 4 << 20: return 0
+        data = self.read(meta)
+        return read_program_id(io.BytesIO(data), len(data), f'{self.path}: {p.selector}/exefs/main.npdm')
 
     # ---- checks (SPEC §6.1) ----
     def _name_ok(self, off, ln):
@@ -326,14 +346,14 @@ class Nup:
         except OSError: return None   # unavailable optional metadata leaves the display version unknown
 
     def select(self, selector):
-        """The package of a selector (`base`, `program/1`, `update/<version>`, `addon/<title id>`; None or '' = default())"""
+        """The package of a selector (`base`, `program/<n>`, `update/<version>`, `addon/<title id>`; None or '' = default())"""
         if not selector: return self.default()
-        m = re.fullmatch(r'base|program/1|update/([0-9]+)|addon/([0-9a-fA-F]{16})', selector)
-        if not m: raise Error(f'{selector!r} is not a package selector (base, program/1, update/<version>, addon/<16 hex digits>)')
+        m = re.fullmatch(r'base|program/([1-9][0-9]*)|update/([0-9]+)|addon/([0-9a-fA-F]{16})', selector)
+        if not m: raise Error(f'{selector!r} is not a package selector (base, program/<n>, update/<version>, addon/<16 hex digits>)')
         if selector == 'base': hits = [p for p in self.packages if p.kind == BASE]
-        elif selector == 'program/1': hits = [p for p in self.packages if p.kind == PROGRAM1]
-        elif m.group(1) is not None: hits = [p for p in self.packages if p.kind == UPDATE and p.version == int(m.group(1))]
-        else: hits = [p for p in self.packages if p.kind == ADDON and p.title_id == int(m.group(2), 16)]
+        elif m.group(1) is not None: hits = [p for p in self.packages if p.kind == PROGRAM and p.selector == selector]
+        elif m.group(2) is not None: hits = [p for p in self.packages if p.kind == UPDATE and p.version == int(m.group(2))]
+        else: hits = [p for p in self.packages if p.kind == ADDON and p.title_id == int(m.group(3), 16)]
         if not hits:
             raise Error(f'{self.path}: no package {selector} (has: {", ".join(p.selector for p in self.packages if p.selector) or "none"})')
         if len(hits) > 1: raise Error(f'{self.path}: {len(hits)} packages {selector}')
@@ -345,11 +365,10 @@ class Nup:
         if k == '':
             base = [p for p in self.packages if p.kind == BASE]
             return ([('addon', 'addon')] if any(p.kind == ADDON for p in self.packages) else []) + ([('base', ('pkg', base[0].index))] if base else []) + \
-                   ([('program', 'program')] if any(p.kind == PROGRAM1 for p in self.packages) else []) + \
+                   ([('program', 'program')] if any(p.kind == PROGRAM for p in self.packages) else []) + \
                    ([('update', 'update')] if any(p.kind == UPDATE for p in self.packages) else [])
-        if k == 'program': return [('1', ('pkg', p.index)) for p in self.packages if p.kind == PROGRAM1]
-        if k in ('update', 'addon'):
-            ps = [p for p in self.packages if p.kind == (UPDATE if k == 'update' else ADDON)]
+        if k in ('program', 'update', 'addon'):
+            ps = [p for p in self.packages if p.kind == {'program': PROGRAM, 'update': UPDATE, 'addon': ADDON}[k]]
             return sorted(((p.selector.split('/')[1], ('pkg', p.index)) for p in ps), key=lambda c: c[0].encode())
         if isinstance(k, tuple):
             p = self.packages[k[1]]

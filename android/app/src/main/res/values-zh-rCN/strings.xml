@@ -618,6 +618,8 @@
     <string name="home_edition_choose">此游戏有 Nintendo Switch 2 Edition。要启动哪个版本？两者使用同一个存档。之后可以在游戏页面中更改。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">此游戏还有另一部分尚未准备好。准备完成后，请重新启动游戏。</string>
+    <string name="game_program_missing">游戏文件缺少游戏要启动的部分。请从原始文件重新添加游戏。</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_older_shaders_update_text">现在就能玩。更新时会保留匹配的着色器。也可以稍后在“存储 › 重新准备”中更新。</string>
     <string name="game_show_n">显示 %1$d</string>

@@ -656,6 +656,8 @@
     <string name="home_edition_choose">Este jogo tem uma Nintendo Switch 2 Edition. Qual versão a opção Jogar deve iniciar? Ambas usam os mesmos dados salvos. Você pode mudar isso depois na página do jogo.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">Este jogo tem outra parte que ainda não foi preparada. Inicie o jogo novamente quando ela estiver pronta.</string>
+    <string name="game_program_missing">Falta no arquivo do jogo a parte que o jogo quer iniciar. Adicione o jogo novamente a partir do arquivo original.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_older_shaders_update_text">Você já pode jogar. Atualizar shaders verifica os shaders salvos e mantém os compatíveis. Também é possível atualizar depois em Armazenamento › Preparar novamente.</string>
     <string name="game_show_n">Mostrar %1$d</string>

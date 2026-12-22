@@ -624,6 +624,8 @@
     <string name="home_edition_choose">Ta gra ma wersję Nintendo Switch 2 Edition. Którą wersję uruchomić? Obie korzystają z tego samego zapisu. Możesz to później zmienić na stronie gry.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">Ta gra ma jeszcze jedną część, która nie jest przygotowana. Uruchom grę ponownie, gdy będzie gotowa.</string>
+    <string name="game_program_missing">W pliku gry brakuje części, którą gra chce uruchomić. Dodaj grę ponownie z jej oryginalnego pliku.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_older_shaders_update_text">Możesz już grać. Aktualizacja zachowuje pasujące shadery. Możesz też zaktualizować je później w sekcji Pamięć › Przygotuj ponownie.</string>
     <string name="game_show_n">Pokaż %1$d</string>

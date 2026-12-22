@@ -658,6 +658,8 @@
     <string name="home_edition_choose">У этой игры есть Nintendo Switch 2 Edition. Какую версию запускать кнопкой «Играть»? Сохранение у них общее. Позже выбор можно изменить на странице игры.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">У этой игры есть ещё одна часть, которая пока не подготовлена. Запустите игру снова, когда она будет готова.</string>
+    <string name="game_program_missing">В файле игры нет части, которую игра хочет запустить. Добавьте игру снова из исходного файла.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_older_shaders_update_text">Уже можно играть. Команда «Обновить шейдеры» проверит сохранённые шейдеры и оставит подходящие. Обновить их можно и позже в разделе «Хранилище › Подготовить заново».</string>
     <string name="game_show_n">Показать %1$d</string>

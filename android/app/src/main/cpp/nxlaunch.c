@@ -76,6 +76,8 @@ void nxhost_fps_hold60_set(int on);   // hle_fpslock.c: a steps framework held a
 #pragma weak nxhost_text_input_callback
 #pragma weak nxhost_user_select_callback
 #pragma weak nxhost_ctrl_callback
+#pragma weak nxhost_program_callback
+void nxhost_program_callback(int (*fn)(void *ctx, int index, const void *param, size_t n, const char *users), void *ctx);   // hle_oe.c
 #pragma weak nxhost_ctrl_state
 #pragma weak nxhost_ctrl_button
 
@@ -314,6 +316,37 @@ JNIEXPORT jbyteArray JNICALL Java_dev_nxnative_android_Native_ctrlState(JNIEnv *
 }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_ctrlButton(JNIEnv *env, jclass cls, jint what) { (void)env; (void)cls; if (nxhost_ctrl_button) nxhost_ctrl_button(what); }
 
+// ---- Another program of the application (nxhost_program_callback: hle_oe.c ExecuteProgram, a restart, a program that ended): Programs.ask hands over to a new game process and
+// answers whether it did; called the way the user selector is. Taken, GameActivity ends this process ----
+static jclass g_pr_class; static jmethodID g_pr_ask;
+typedef struct { int index; const void *param; size_t n; const char *users; int taken; } program_req;
+static void *program_thread(void *p) {
+    program_req *q = p; JNIEnv *env = NULL; JavaVMAttachArgs a = {JNI_VERSION_1_6, "nxprogram", NULL};
+    if ((*g_vm)->AttachCurrentThread(g_vm, &env, &a) != JNI_OK) { fprintf(stderr, "[RED] [nxlaunch] programs: cannot attach to the VM\n"); return NULL; }
+    jbyteArray pa = (*env)->NewByteArray(env, (jsize)q->n);
+    if (pa && q->n) (*env)->SetByteArrayRegion(env, pa, 0, (jsize)q->n, q->param);
+    jstring us = (*env)->NewStringUTF(env, q->users);   // hex digits and commas
+    if (pa && us) q->taken = (*env)->CallStaticBooleanMethod(env, g_pr_class, g_pr_ask, (jint)q->index, pa, us);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] programs: Programs.ask threw\n"); q->taken = 0; }
+    (*g_vm)->DetachCurrentThread(g_vm);
+    return NULL;
+}
+static int program_ask(void *ctx, int index, const void *param, size_t n, const char *users) {
+    (void)ctx; program_req q = {index, param, n, users, 0};
+    pthread_t t; int e = pthread_create(&t, NULL, program_thread, &q);
+    if (e) { fprintf(stderr, "[RED] [nxlaunch] programs: cannot start its thread: %s\n", strerror(e)); return 0; }
+    pthread_join(t, NULL);
+    return q.taken;
+}
+static void program_setup(JNIEnv *env) {
+    if (!nxhost_program_callback) { fprintf(stderr, "[nxlaunch] programs: not in this host (another program of the game does not start)\n"); return; }
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/Programs");
+    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "(I[BLjava/lang/String;)Z") : NULL;
+    if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] programs: no Programs.ask: another program of the game does not start\n"); return; }
+    g_pr_class = (*env)->NewGlobalRef(env, k); g_pr_ask = m;
+    nxhost_program_callback(program_ask, NULL);
+}
+
 // A surface can arrive while the readiness dialog is still up, before Native.start opens the log file and applies env.txt / env-<id>.txt (DM_VK_DRIVER, DM_VK_GPL,
 // DM_VK_MESH, DM_VK_VALIDATE, ...). Hold the window here and hand it to nxhost_set_window only once Native.start has set the environment
 static ANativeWindow *g_window;
@@ -376,6 +409,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
     text_input_setup(env);
     user_select_setup(env);
     ctrl_setup(env);
+    program_setup(env);
     return start_host_thread();
 }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_note(JNIEnv *env, jclass cls, jstring line) {   // a launcher line into the same log

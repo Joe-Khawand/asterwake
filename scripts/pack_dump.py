@@ -92,12 +92,11 @@ def program_dir(dump, n):
     package: the folder with exefs/ and romfs/) of the newest version that has its exefs/main.npdm (an update's, else the base's), or None. Where the dump tools
     keep it (github.com/a55uka/nup discover.py): program/<n>/ in the version folder in the console's layout (program/<n>/program/ when a data content shares the
     index), program<n>/ beside the version's own exefs/ and romfs/ in the flattened one (leading zeros allowed; scripts/dump_layout.py), and Yoink's switch2/base/
-    and switch2/updates/<version>/ (program 1, flattened); a one-version folder's own program<n>/ is the base's. A paired NUP exposes the second base as program/1."""
+    and switch2/updates/<version>/ (program 1, flattened); a one-version folder's own program<n>/ is the base's. A NUP exposes the application's other programs as program/<n>."""
     if nup.is_nup(dump):
         archive = nup.open_nup(dump)
-        if n == 1 and any(p.kind == nup.PROGRAM1 for p in archive.packages):
-            return 0, romfs.Path(f'{archive.path}:program/1')
-        return None
+        # ponytail: this file's own program n; a newer version's in an NSP beside it is not looked for
+        return next(((p.version, romfs.Path(f'{archive.path}:{p.selector}')) for p in archive.packages if p.selector == f'program/{n}'), None)
     def numbered(p): return sorted(((int(c.name), c) for c in p.iterdir() if c.is_dir() and c.name.isdigit()), key=lambda t: t[0]) if p.is_dir() else []
     def flat(v): return sorted(c for c in v.iterdir() if c.is_dir() and re.fullmatch(r'program0*([1-9]\d*)', c.name) and int(c.name[7:]) == n) if v.is_dir() else []
     found = [(ver, r) for ver, v in numbered(dump / 'updates') + [(0, dump / 'base'), (0, dump)]
@@ -135,8 +134,7 @@ def nup_scan(path):
     # the title ID: the base's main.npdm, else the newest update's (a NUP file with only an update package that carries the whole game)
     code = [p for p in base + sorted((p for p in n.packages if p.kind == nup.UPDATE), key=lambda p: -p.version) if p.exefs != nup.NONE and (pkg(p) / 'exefs/main.npdm').is_file()]
     if not code: raise Error(f'{path}: no package with exefs/main.npdm (neither the base nor an update)')
-    # A pair already has verified program IDs from both executable metadata files.
-    app = base[0].title_id if any(p.kind == nup.PROGRAM1 for p in n.packages) else program_id(pkg(code[0]) / 'exefs/main.npdm')
+    app = program_id(pkg(code[0]) / 'exefs/main.npdm')
     # as scan(): the program's index is in the low byte. A NUP file's packages carry no program index, but one made from a folder whose base/ is a Switch 2 Edition's
     # program 1 (exefs of 04004D300C5AE001) holds that program, whose profile is its own
     if app & 0xF00: raise Error(f'{path}: base program ID {app:016X} is not a base title ID')

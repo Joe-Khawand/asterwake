@@ -1180,7 +1180,7 @@ public final class MainActivity extends Activity {
         if (!BuildConfig.NX_LIVE && i.getBooleanExtra("release_page_sample", false)) Updater.popup(this, ReleasePage.sample(this));   // test builds: --ez release_page_sample true shows the release page with a sample body
         PackUi.fromIntent(this, i);   // test app: --es pack_title <id> --es pack_export <folder> | --es pack_import <zip or folder>
         String fg = i.getStringExtra("frontend_game");   // FrontendLaunch: a game it could not start at once
-        if (fg != null) { fromFrontend(new File(fg)); return; }
+        if (fg != null) { fromFrontend(new File(fg), i.getIntExtra(Programs.PROGRAM, 0)); return; }
         String ag = i.getStringExtra("add_game");   // Add game's own path for a picked folder or .nup (gamePicked), without the picker
         if (ag != null) { if (!needAccess(new File(ag))) gamePicked(new File(ag)); return; }
         String game = i.getStringExtra("game");
@@ -1211,10 +1211,15 @@ public final class MainActivity extends Activity {
     }
 
     /** A game a frontend sent that needs the user (FrontendLaunch.ready): its card's Play says what is missing and offers the fix; a new game takes the steps of a picked one */
-    private void fromFrontend(File game) {
+    private void fromFrontend(File game, int program) {
         if (!onHome()) page(false);
         refresh();   // FrontendLaunch may have added its card
         if (needAccess(game)) return;
+        if (program > 0) {   // a running game asked for another of its programs, which is not ready (ProgramLaunch)
+            Toast.makeText(this, Tx.s(R.string.home_program_needs_prepare), Toast.LENGTH_LONG).show();
+            Ondevice.prepareProgram(this, game, program);
+            return;
+        }
         for (Game g : games) if (GameList.samePath(g.gameDir, game.getPath())) { launch(g); return; }
         gamePicked(game);
     }

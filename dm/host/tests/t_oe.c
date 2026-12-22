@@ -16,12 +16,18 @@ static int ev_bound, ev_sig, defres_sig;   // defres_sig: signals of any other e
 void hle_bind_system_event(void *g, int autoclear) { (void)autoclear; if (g == g_mq_ev) ev_bound = 1; }
 void hle_signal_system_event(void *g) { if (g == g_mq_ev) ev_sig = 1; else defres_sig++; }
 void hle_clear_system_event(void *g) { (void)g; ev_sig = 0; }
+int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }   // hle_bigstack.c: no game thread here
 static int checks, fails;
 #define CHECK(c, s) do { checks++; int ok = !!(c); fails += !ok; printf("%s %s\n", ok ? "✓" : "✗", s); } while (0)
 static void reset(void) { g_mqh = g_mqn = 0; g_focus = 1; g_seen = 1; g_applets = 0; g_opmode = 1; g_ntf_opmode = g_ntf_perfmode = g_ntf_gfxscale = 0; g_gfx_scale = 3; g_focus_mode = -1; }
 static int pop_is(uint32_t want) { uint32_t m = 999; return h_oe_TryPopMsg(&m) && m == want; }
 static int empty(void) { uint32_t m = 999; return !h_oe_TryPopMsg(&m) && m == 999; }
 static int child_kind;
+static struct { int calls, index, take; size_t n; uint8_t param[8]; } asked;   // what the front end was asked (nxhost_program_callback)
+static int on_program(void *ctx, int index, const void *param, size_t n, const char *users) {
+    (void)users; asked.calls++; asked.index = index; asked.n = n; if (n && n <= sizeof asked.param) memcpy(asked.param, param, n);
+    return ctx == &asked && asked.take;
+}
 static void abort_exit(int sig) { (void)sig; dprintf(2, "[RED] t_oe child kind=%d: 10 s watchdog timeout\n", child_kind); _exit(97); } // the old-version die in the child process can be checked, avoiding a crash report or core
 static void *focus_burst(void *p) { (void)p; for (int i = 0; i < 17; i++) { dm_focus_set(2); dm_focus_set(1); } return NULL; }
 static void *mode_burst(void *p) { (void)p; for (int i = 0; i < 17; i++) dm_set_opmode(i % 2); return NULL; }
@@ -254,6 +260,31 @@ int main(void) {
         fflush(stdout); pid_t child = fork(); int st = 0;
         if (!child) { signal(SIGTERM, SIG_DFL); alarm(10); h_oe_Relaunch(); _exit(1); }
         CHECK(waitpid(child, &st, 0) == child && WIFSIGNALED(st) && WTERMSIG(st) == SIGTERM, "RequestToRelaunchApplication ends the host with SIGTERM");
+    }
+    {   // Another program of the application: the front end is asked; refused, the game carries on; taken, the thread waits for the front end to end the process
+        h_oe_ExecProgram(1, "ab", 2);
+        CHECK(asked.calls == 0, "ExecuteProgram without a front end that starts programs returns");
+        nxhost_program_callback(on_program, &asked);
+        h_oe_ExecProgram(3, "a\0b", 3);
+        CHECK(asked.calls == 1 && asked.index == 3 && asked.n == 3 && !memcmp(asked.param, "a\0b", 3), "ExecuteProgram passes the index and the parameter's bytes, and returns when refused");
+        h_oe_ExecProgram(-1, NULL, 9);
+        CHECK(asked.calls == 1, "ExecuteProgram with no program index is not asked");
+        h_oe_ExecProgram(0, NULL, 9);
+        CHECK(asked.calls == 2 && asked.index == 0 && asked.n == 0, "ExecuteProgram without a parameter passes none");
+        dm_program_ended();
+        CHECK(asked.calls == 3 && asked.index == PROGRAM_ENDED, "ExitProcess asks the front end and returns when refused");
+        for (int k = 0; k < 2; k++) {
+            fflush(stdout); pid_t child = fork(); int st = 0;
+            if (!child) { signal(SIGALRM, SIG_DFL); alarm(1); asked.take = 1; if (k) h_oe_Relaunch(); else h_oe_ExecProgram(1, NULL, 0); _exit(1); }
+            CHECK(waitpid(child, &st, 0) == child && WIFSIGNALED(st) && WTERMSIG(st) == SIGALRM, k ? "a restart the front end took never returns to the game" : "ExecuteProgram the front end took never returns to the game");
+        }
+        uint8_t b[4] = {9, 9, 9, 9}; size_t n = 7;
+        unsetenv("DM_LAUNCH_PARAM"); unsetenv("DM_PREV_PROGRAM");
+        CHECK(!h_oe_PopLaunchParam(&n, b, 4) && n == 0 && h_oe_PrevProgram() == -1, "started from the launcher: no parameter, previous program -1");
+        setenv("DM_LAUNCH_PARAM", "610062", 1); setenv("DM_PREV_PROGRAM", "2", 1);
+        CHECK(h_oe_PopLaunchParam(&n, b, 4) && n == 3 && !memcmp(b, "a\0b\x09", 4) && h_oe_PrevProgram() == 2, "the parameter's bytes and the previous program arrive");
+        CHECK(!h_oe_PopLaunchParam(&n, b, 4) && n == 0, "the parameter is popped once");
+        unsetenv("DM_LAUNCH_PARAM"); unsetenv("DM_PREV_PROGRAM");
     }
     CHECK(h_oe_TensorRt() == 0, "no Tensor RT cores");
     printf("== oe %d checks, %d failed ==\n", checks, fails); return fails != 0;

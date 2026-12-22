@@ -36,6 +36,7 @@ final class Nsp {
         File baseSource;
         long externalApplication;
         final List<Long> applications = new ArrayList<>();
+        final List<String> skipped = new ArrayList<>();   // programs n > 0 of the application left out, each with the reason: the game itself still imports
         List<Nup.Pkg> packages = new ArrayList<>();
         List<byte[]> metadata = new ArrayList<>();
         long dirs, files, poolOff, poolSize;
@@ -83,7 +84,7 @@ final class Nsp {
         final List<long[]> dirs = new ArrayList<>();    // name offset, name length, first child slot, child count
         final List<long[]> files = new ArrayList<>();   // name offset, name length, size, offset in the NSP
         final List<Long> kids = new ArrayList<>();      // node ids; a file's has FILE set until the directory count is known
-        final java.io.ByteArrayOutputStream pool = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream pool = new java.io.ByteArrayOutputStream();
 
         long name(byte[] n) throws IOException {
             int at = pool.size();
@@ -381,7 +382,7 @@ final class Nsp {
         Set<Long> applications = new HashSet<>();
         Map<Long, List<Sec>> bases = new HashMap<>();
         Map<Long, byte[]> baseMetadata = new HashMap<>();
-        long manifestBytes = 0, metadataBytes = 0;
+        long manifestBytes = 0;
         for (Ent m : metas) {
             if (verify) {
                 need(m.name.matches("[0-9a-f]{32}\\.cnmt\\.nca"), "Invalid content ID for " + m.name);
@@ -420,83 +421,32 @@ final class Nsp {
             boolean baseForPatch = typ == 0x80 && ver == 0 && patched.contains(id);
             if (!patch && typ != 0x80 && typ != 0x82)
                 throw new Refused(typ == 0x81 ? CONVERT : typ == 0x83 ? PATCH : NOT_PACKAGE, m.name + ": a content meta of type 0x" + Integer.toHexString(typ) + "; only a game snapshot or a DLC is read");
-            int romfs = -1, exefs = -1;
-            boolean hasProgram = false;
-            byte[] metadata = null;
-            for (int j = 0; j < cnt; j++) {
+            java.util.TreeSet<Integer> programs = new java.util.TreeSet<>(List.of(0));   // program 0 is the game (or the DLC); each other program is a package of its own
+            for (int j = 0; j < cnt && typ != 0x82; j++) {
                 int at = 0x20 + exs + 0x38 * j;
-                int contentType = c[at + 0x36] & 0xff;
-                boolean control = verify && typ != 0x82 && contentType == 3 && c[at + 0x37] == 0;
-                if (!control && contentType != (typ == 0x82 ? 2 : 1)) continue;
-                if (layers != null && c[at + 0x37] != 0 && typ != 0x82) continue;
-                String nm = hex(c, at + 0x20) + ".nca";
-                Ent n = byName.get(nm);
-                need(n != null, "content " + nm + " is not in the NSP");
-                if (verify) {
-                    need((u64(c, at + 0x30) & 0xffffffffffL) == n.size, nm + ": content size does not match the NSP");
-                    byte[] expected = Arrays.copyOfRange(c, at, at + 32);
-                    need(matchesDigest((NspCrypto) r, n, cancelled, d -> Arrays.equals(d, expected)), nm + ": SHA-256 does not match the content metadata");
-                }
-                long[] t2 = new long[2];
-                List<Sec> ss = nca(r, n, t2, layers, patch && !control ? bases.get(app) : null, baseForPatch && !control);
-                need(t2[0] == id || (patch && t2[0] == app), nm + ": program ID " + Long.toHexString(t2[0]) + ", the record's is " + Long.toHexString(id));
-                if (verify) {
-                    need(typ != 0x82 ? t2[1] == (control ? 2 : 0) : t2[1] == 4 || t2[1] == 5, nm + ": unexpected NCA content type");
-                }
-                if (control) {
-                    need(ss.size() == 1 && ss.get(0).romfs, nm + ": expected a Control RomFS");
-                    metadata = controlMeta(r, ss.get(0));
-                    if (metadata != null) metadataBytes += metadata.length;
-                    need(metadataBytes <= (32 << 20), "Control metadata exceeds 32 MiB");
-                    continue;
-                }
-                hasProgram = true;
-                if (baseForPatch) {
-                    need(bases.put(id, ss) == null, "Ambiguous base Program for update");
-                    continue;
-                }
-                for (Sec s : ss) {
-                    if (s.absent) continue;
-                    if (s.romfs && romfs < 0) romfs = romfs(r, b, s);
-                    else if (!s.romfs && typ != 0x82 && exefs < 0) exefs = exefs(r, b, s, nm);
+                if (c[at + 0x36] == 1) programs.add(c[at + 0x37] & 0xff);
+            }
+            if (patch) for (long base : bases.keySet()) if ((base & ~0xffL) == app) programs.add((int) (base & 0xff));   // a program the update leaves as it was
+            for (int program : programs) {
+                int dirs = b.dirs.size(), files = b.files.size(), kids = b.kids.size(), names = b.pool.size();
+                try {
+                    addPackage(program, c, app, patch, baseForPatch, new Contents(r, b, byName, layers, cancelled, bases, baseMetadata), rec, out);
+                } catch (IOException | RuntimeException e) {
+                    checkStopped(cancelled);
+                    if (program == 0 || !verify) throw e;
+                    b.dirs.subList(dirs, b.dirs.size()).clear();
+                    b.files.subList(files, b.files.size()).clear();
+                    b.kids.subList(kids, b.kids.size()).clear();
+                    byte[] pool = b.pool.toByteArray();
+                    b.pool = new ByteArrayOutputStream();
+                    b.pool.write(pool, 0, names);
+                    out.skipped.add("Program " + program + " of " + Long.toHexString(app) + ": " + e.getMessage());
                 }
             }
-            if (baseForPatch) {
-                baseMetadata.put(id, metadata);
-                continue;  // A sparse base can hold only the sectors used by the patch.
-            }
-            if (patch) {
-                need(ver > 0 && hasProgram && bases.containsKey(app), "Update has no matching base Program");
-                if (metadata == null) metadata = baseMetadata.get(app);
-                if (exefs < 0) {
-                    Sec original = findSection(bases.get(app), false);
-                    if (original != null && !original.absent) {
-                        original.map((NspCrypto)r);
-                        exefs = exefs(r, b, original, "Base ExeFS");
-                    }
-                }
-                if (romfs < 0) {
-                    Sec original = findSection(bases.get(app), true);
-                    if (original != null && !original.absent) {
-                        original.map((NspCrypto)r);
-                        romfs = romfs(r, b, original);
-                    }
-                }
-            }
-            int root = b.dirs.size();
-            b.dirs.add(new long[] {b.name(new byte[0]), 0, b.kids.size(), 0});
-            if (exefs >= 0) { b.dirs.get(root)[3]++; b.kids.add((long) exefs); }   // "exefs" sorts before "romfs"
-            if (romfs >= 0) {
-                long[] rd = b.dirs.get(romfs);
-                byte[] rn = "romfs".getBytes(StandardCharsets.UTF_8);
-                rd[0] = b.name(rn); rd[1] = rn.length;   // the RomFS root, whose own name is empty, is the package's "romfs" folder
-                b.dirs.get(root)[3]++;
-                b.kids.add((long) romfs);
-            }
-            int kind = typ == 0x82 ? ADDON : ver != 0 ? UPDATE : BASE, flags = kind == UPDATE ? 1 : 0;   // a snapshot of a version is a base-less update
-            rec.add(new long[] {app, ver, root, romfs, kind, flags, exefs});
-            out.metadata.add(metadata);
         }
+        long metadataBytes = 0;
+        for (byte[] metadata : out.metadata) if (metadata != null) metadataBytes += metadata.length;
+        need(metadataBytes <= (32 << 20), "Control metadata exceeds 32 MiB");
         long nd = b.dirs.size(), nf = b.files.size(), np = rec.size();
         byte[] pool = b.pool.toByteArray();
         long oDir = 0x30 + 0x40 * np, oFile = oDir + 0x18 * nd, oKids = oFile + 0x50 * nf, oPool = oKids + 4L * b.kids.size();
@@ -529,6 +479,136 @@ final class Nsp {
         out.toc = t.array();
         out.dirs = nd; out.files = nf; out.poolOff = oPool; out.poolSize = pool.length;
         return out;
+    }
+
+    /** What reading one content meta needs from the archive around it. bases and baseMetadata are keyed by the original's program (application + program index) */
+    private static final class Contents {
+        final Nup.Source r;
+        final B b;
+        final Map<String, Ent> byName;
+        final Layers layers;
+        final BooleanSupplier cancelled;
+        final Map<Long, List<Sec>> bases;
+        final Map<Long, byte[]> baseMetadata;
+
+        Contents(Nup.Source r, B b, Map<String, Ent> byName, Layers layers, BooleanSupplier cancelled, Map<Long, List<Sec>> bases, Map<Long, byte[]> baseMetadata) {
+            this.r = r;
+            this.b = b;
+            this.byName = byName;
+            this.layers = layers;
+            this.cancelled = cancelled;
+            this.bases = bases;
+            this.baseMetadata = baseMetadata;
+        }
+    }
+
+    /** Adds one program of the content meta c to the TOC and the package records. The original below an update only has its sections kept for that update */
+    private static void addPackage(int program, byte[] c, long app, boolean patch, boolean baseForPatch, Contents in, List<long[]> rec, Built out) throws IOException {
+        Nup.Source r = in.r;
+        B b = in.b;
+        boolean verify = in.layers != null;
+        long id = u64(c, 0), ver = u32(c, 8), key = app + program, own = app;
+        int typ = c[12] & 0xff, exs = Nup.u16(c, 14), cnt = Nup.u16(c, 16);
+        int romfs = -1, exefs = -1;
+        boolean hasProgram = false;
+        byte[] metadata = null;
+        for (int j = 0; j < cnt; j++) {
+            int at = 0x20 + exs + 0x38 * j;
+            int contentType = c[at + 0x36] & 0xff;
+            boolean control = verify && typ != 0x82 && contentType == 3;
+            if (!control && contentType != (typ == 0x82 ? 2 : 1)) continue;
+            if (typ != 0x82 && (c[at + 0x37] & 0xff) != program) continue;
+            String nm = hex(c, at + 0x20) + ".nca";
+            Ent n = in.byName.get(nm);
+            need(n != null, "content " + nm + " is not in the NSP");
+            if (verify) {
+                need((u64(c, at + 0x30) & 0xffffffffffL) == n.size, nm + ": content size does not match the NSP");
+                byte[] expected = Arrays.copyOfRange(c, at, at + 32);
+                need(matchesDigest((NspCrypto) r, n, in.cancelled, d -> Arrays.equals(d, expected)), nm + ": SHA-256 does not match the content metadata");
+            }
+            long[] t2 = new long[2];
+            List<Sec> ss = nca(r, n, t2, in.layers, patch && !control ? in.bases.get(key) : null, baseForPatch && !control);
+            boolean mine = (program == 0 || control) && (t2[0] == id || patch && t2[0] == app) || Nup.isProgramOf(t2[0], app) && (t2[0] & 0xff) == program;
+            need(mine, nm + ": program ID " + Long.toHexString(t2[0]) + ", the record's is " + Long.toHexString(id));
+            if (verify) {
+                need(typ != 0x82 ? t2[1] == (control ? 2 : 0) : t2[1] == 4 || t2[1] == 5, nm + ": unexpected NCA content type");
+            }
+            if (control) {
+                need(ss.size() == 1 && ss.get(0).romfs, nm + ": expected a Control RomFS");
+                metadata = controlMeta(r, ss.get(0));
+                continue;
+            }
+            hasProgram = true;
+            if (program != 0) own = t2[0];
+            if (baseForPatch) {
+                need(in.bases.put(key, ss) == null, "Ambiguous base Program for update");
+                continue;
+            }
+            for (Sec s : ss) {
+                if (s.absent) continue;
+                if (s.romfs && romfs < 0) romfs = romfs(r, b, s);
+                else if (!s.romfs && typ != 0x82 && exefs < 0) exefs = exefs(r, b, s, nm);
+            }
+        }
+        if (baseForPatch) {
+            in.baseMetadata.put(key, metadata);
+            return;  // A sparse base can hold only the sectors used by the patch.
+        }
+        if (patch) {
+            List<Sec> base = in.bases.get(key);
+            need(ver > 0 && (program != 0 || hasProgram && base != null), "Update has no matching base Program");
+            if (metadata == null) metadata = in.baseMetadata.get(key);
+            if (exefs < 0) {
+                Sec original = findSection(base, false);
+                if (original != null && !original.absent) {
+                    original.map((NspCrypto)r);
+                    exefs = exefs(r, b, original, "Base ExeFS");
+                }
+            }
+            if (romfs < 0) {
+                Sec original = findSection(base, true);
+                if (original != null && !original.absent) {
+                    original.map((NspCrypto)r);
+                    romfs = romfs(r, b, original);
+                }
+            }
+        }
+        if (program != 0) {
+            need(romfs >= 0, "it has no RomFS");
+            if (verify) own = codeId(r, b, exefs, app, program);
+        }
+        int root = b.dirs.size();
+        b.dirs.add(new long[] {b.name(new byte[0]), 0, b.kids.size(), 0});
+        if (exefs >= 0) { b.dirs.get(root)[3]++; b.kids.add((long) exefs); }   // "exefs" sorts before "romfs"
+        if (romfs >= 0) {
+            long[] rd = b.dirs.get(romfs);
+            byte[] rn = "romfs".getBytes(StandardCharsets.UTF_8);
+            rd[0] = b.name(rn); rd[1] = rn.length;   // the RomFS root, whose own name is empty, is the package's "romfs" folder
+            b.dirs.get(root)[3]++;
+            b.kids.add((long) romfs);
+        }
+        // A snapshot of a version is a base-less update. Another program is a base package with its own ID, whatever its version (Nup.classifyBases)
+        int kind = typ == 0x82 ? ADDON : ver != 0 && program == 0 ? UPDATE : BASE, flags = kind == UPDATE ? 1 : 0;
+        rec.add(new long[] {own, ver, root, romfs, kind, flags, exefs});
+        out.metadata.add(metadata);
+    }
+
+    /** The program ID in the main.npdm of program n &gt; 0's ExeFS, checked: the package reader refuses the whole file for a program that does not belong to it */
+    private static long codeId(Nup.Source r, B b, int exefs, long app, int program) throws IOException {
+        need(exefs >= 0, "it has no ExeFS");
+        byte[] names = b.pool.toByteArray();
+        long[] dir = b.dirs.get(exefs);
+        long id = 0, main = 0;
+        for (int i = (int) dir[2]; i < dir[2] + dir[3]; i++) {
+            long[] file = b.files.get((int) (b.kids.get(i) & ~FILE));
+            String name = new String(names, (int) file[0], (int) file[1], StandardCharsets.UTF_8);
+            if (name.equals("main")) main = file[2];
+            if (!name.equals("main.npdm")) continue;
+            need(file[2] <= (4L << 20), "main.npdm exceeds the maximum metadata size");
+            id = Long.parseUnsignedLong(Pack.checkedProgramId(rd(r, file[3], file[2], name), name), 16);
+        }
+        need(main > 0 && Nup.isProgramOf(id, app) && (id & 0xff) == program, "its ExeFS is not that program's (" + Long.toHexString(id) + ")");
+        return id;
     }
 
     /** Turn the Control RomFS into the NUP metadata records consumed by the launcher. */

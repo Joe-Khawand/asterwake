@@ -105,6 +105,7 @@ final class NspImport {
                     a.runOnUiThread(() -> progress.setText(Tx.s(R.string.home_decrypted_progress, CopyPlan.gib(written))));
                 });
             }
+            for (String program : built.skipped) android.util.Log.w("nxnative", "[RED] Import left out " + program);
             if (!stopped) {
                 File dest = new File(games, UUID.randomUUID() + ".nup");
                 Files.move(part.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE);

@@ -118,21 +118,56 @@ HLE_FORCE("_ZN2nn2oe15EnableRecordingEv", "video recording switch; the host has 
 // Applet resource user ID (ARUID, the number am assigns to this process): the host has no am, and the SDK's own getter returns 0. SDK 20's OpenAudioRenderer (the CPU rendering + manual execution path, sdk+0x221730)
 //   aborts when it gets 0 (The Legend of Zelda: Breath of the Wild 1.9.0); SDK 16 did not check. Report a fixed non-zero ID, used only as an identifier
 HLE_FORCE("_ZN2nn6applet23GetAppletResourceUserIdEv", "applet resource user ID; the host returns a fixed non-zero value", uint64_t, h_applet_Aruid, void) { return 0x80; }
-// Launch parameter (present only when another program launched this one with one; returns bool): the host never passes one
-HLE_FORCE("_ZN2nn2oe21TryPopLaunchParameterEPmPvm", "launch parameter: none", unsigned, h_oe_PopLaunchParam, size_t *out, void *buf, size_t n) { (void)buf; (void)n; if (out) *out = 0; return 0; }
+// ---------- Programs of a multi-program application ----------
+// The host starts once per process, so another program is another process. The front end that can start one registers nxhost_program_callback: asked with the program's index, the
+// parameter and the open users, it answers 1 once it has taken the request and ends this process as its Stop does; the thread that asked never runs on. The new process gets them back in its environment: DM_LAUNCH_PARAM (hex), DM_PREV_PROGRAM and DM_OPEN_USERS (hle_account.c). 0, or no callback (the Mac, iOS): the game carries on
+enum { PROGRAM_RESTART = -1, PROGRAM_ENDED = -2, LAUNCH_PARAM_MAX = 4096 };   // 4096: the largest parameter am takes
+typedef int (*program_fn)(void *ctx, int index, const void *param, size_t n, const char *users);
+static program_fn g_program_fn; static void *g_program_ctx;
+__attribute__((visibility("default"))) void nxhost_program_callback(program_fn fn, void *ctx) { g_program_ctx = ctx; g_program_fn = fn; }   // before the host starts
+__attribute__((weak)) const char *dm_account_pushed_users(void) { return ""; }   // hle_account.c PushOpenUsers; "" in the unit test, which builds this file alone
+static void end_process(void) { kill(getpid(), SIGTERM); for (;;) pause(); }   // another thread ends the host
+static void program_switch(int index, const void *param, size_t n) {   // returns only when nothing took the request
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+    if (!g_program_fn) return;
+    pthread_mutex_lock(&one);   // kept once taken: a second caller waits for the end of the process
+    if (g_program_fn(g_program_ctx, index, param, n, dm_account_pushed_users())) for (;;) pause();
+    pthread_mutex_unlock(&one);
+}
+// ExitProcess (hle_svc.c): the front end starts program 0 again when this is another program of a collection (a game chosen from its menu); else returns
+void dm_program_ended(void) { program_switch(PROGRAM_ENDED, NULL, 0); }
+
+HLE_FORCE_BIG("_ZN2nn2oe21TryPopLaunchParameterEPmPvm", "launch parameter: what the program that started this one passed (DM_LAUNCH_PARAM), once", unsigned, h_oe_PopLaunchParam, size_t *out, uint8_t *buf, size_t cap) {
+    static _Atomic int popped;
+    if (out) *out = 0;
+    const char *e = getenv("DM_LAUNCH_PARAM");
+    if (!e || !*e || !buf || atomic_exchange(&popped, 1)) return 0;
+    size_t n = 0; unsigned v; int used;
+    for (; n < cap && sscanf(e, "%2x%n", &v, &used) == 1 && used == 2; e += 2) buf[n++] = (uint8_t)v;
+    if (*e) LOG("[RED] oe::TryPopLaunchParameter: the parameter does not fit the game's %zu bytes, or is not hex: %zu given", cap, n);
+    if (out) *out = n;
+    return n != 0;
+}
 // Tears of the Kingdom (SDK 20.5.22): the index of the program that launched this one in a multi-program application. The SDK asks the applet proxy, which the host never opens
 // (null read in applet::GetPreviousProgramIndex right after the window setup); -1 = launched from the home menu
-HLE_FORCE("_ZN2nn2oe23GetPreviousProgramIndexEv", "previous program index: launched from HOME, -1", int, h_oe_PrevProgram, void) { return -1; }
-// Launch another program of a multi-program application (Octopath Traveler 0 imports it); on hardware it does not return. The host has only this program: logged, and the game carries on
-HLE_FORCE("_ZN2nn2oe14ExecuteProgramEiPKvm", "launch another program of the application: the host runs only this one (logged)", void, h_oe_ExecProgram, int index, const void *param, size_t n) {
-    (void)param; LOG("[RED] oe::ExecuteProgram(%d, %zu bytes of parameters): the host runs only this program; the game carries on", index, n);
+HLE_FORCE("_ZN2nn2oe23GetPreviousProgramIndexEv", "previous program index: DM_PREV_PROGRAM, else -1 (launched from HOME)", int, h_oe_PrevProgram, void) {
+    const char *e = getenv("DM_PREV_PROGRAM"); return e && *e ? atoi(e) : -1;
 }
-// Restart the application (Super Smash Bros. Ultimate after a language change, once the choice is saved); on hardware it does not return. The SDK reads the null applet proxy. The host
-// cannot start itself again, so it ends as for SIGTERM (hle_lifecycle.c: the caches are written and the graphics drained) and the player opens the game again
-HLE_FORCE("_ZN2nn2oe28RequestToRelaunchApplicationEv", "restart the application: the host ends cleanly, the player starts it again; never returns", void, h_oe_Relaunch, void) {
-    LOG("oe::RequestToRelaunchApplication: the game asks to restart; it ends here, start it again");
-    kill(getpid(), SIGTERM);
-    for (;;) pause();   // another thread ends the host
+// Launch another program of a multi-program application (a collection's games, a Switch 2 Edition's original game); on hardware it does not return
+HLE_FORCE_BIG("_ZN2nn2oe14ExecuteProgramEiPKvm", "launch another program of the application: the front end starts it in a new process", void, h_oe_ExecProgram, int index, const void *param, size_t n) {
+    LOG("oe::ExecuteProgram(%d, %zu bytes of parameters)", index, n);
+    if (!param) n = 0;
+    if (n > LAUNCH_PARAM_MAX) { LOG("[RED] oe::ExecuteProgram: parameter cut to %d bytes", LAUNCH_PARAM_MAX); n = LAUNCH_PARAM_MAX; }
+    if (index >= 0 && index <= 0xff) program_switch(index, param, n);
+    LOG("[RED] oe::ExecuteProgram(%d): not started; the game carries on", index);
+}
+// Restart the application (Super Smash Bros. Ultimate after a language change, once the choice is saved); on hardware it does not return. The SDK reads the null applet proxy.
+// Without a front end that starts it again the host only ends, and the player opens the game
+HLE_FORCE_BIG("_ZN2nn2oe28RequestToRelaunchApplicationEv", "restart the application: the front end starts it again in a new process; never returns", void, h_oe_Relaunch, void) {
+    LOG("oe::RequestToRelaunchApplication: the game asks to restart");
+    program_switch(PROGRAM_RESTART, NULL, 0);
+    LOG("[RED] oe::RequestToRelaunchApplication: nothing starts it again; it ends here, start it again");
+    end_process();
 }
 // Super Mario Party Jamboree's Switch 2 program asks at boot; the SDK's version asks the applet proxy, which the host never opens
 HLE_FORCE("_ZN2nn2oe19IsTensorRtSupportedEv", "Tensor RT cores: the host has none", unsigned, h_oe_TensorRt, void) { return 0; }

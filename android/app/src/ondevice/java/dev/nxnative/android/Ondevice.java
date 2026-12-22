@@ -58,9 +58,10 @@ final class Ondevice {
     static void prepare(MainActivity a, File dump, boolean again) { if (panel != null && panel.a == a) panel.picked(dump, false, null, again); }
 
     /**
-     * Prepare program n of a dump folder (MainActivity.launch: the player picked the Switch 2 Edition, program 1, and this APK has no profile of it nor a pack):
+     * Prepare program n of a dump (MainActivity.launch: the player picked the Switch 2 Edition, program 1, and this APK has no profile of it nor a pack; ProgramLaunch:
+     * a running game asked for one that is not ready. PackService prepares a collection's after the game itself, otherPrograms):
      * the generic host's job for that program (DumpCheck with program n, pack_android.py --program n), started without a question as Add game starts an unlisted
-     * game's. Its pack goes to the app's packs/&lt;program n's ID&gt;-&lt;build&gt;, where Edition.forPlay finds it; the game's card stays the game's (addGame)
+     * game's. Its pack goes to the app's packs/&lt;program n's ID&gt;-&lt;build&gt;, where Programs.pack finds it; the game's card stays the game's (addGame)
      */
     static void prepareProgram(MainActivity a, File dump, int program) { if (panel != null && panel.a == a) panel.picked(dump, true, null, false, false, false, program); }
 
@@ -1154,7 +1155,7 @@ final class Ondevice {
             Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
             if (j.program() > 0) {   // program n's pack: no card of its own (it would replace the game's card, the same dump: GameList); the game's card plays it (Edition.forPlay)
                 Game c = listedGame(j);
-                if (c != null) android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, Edition.name(c)), android.widget.Toast.LENGTH_LONG).show();
+                if (c != null && Edition.offered(c)) android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, Edition.name(c)), android.widget.Toast.LENGTH_LONG).show();
                 return;
             }
             if (listed(j)) return;
@@ -1203,7 +1204,7 @@ final class Ondevice {
         /** anyBuild: Try anyway for a dump of a build this app does not list (asked first: untested); a job beside the dump that was tried anyway keeps it */
         void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild) { picked(dump, start, packOverride, again, card, anyBuild, 0); }
 
-        /** program: 0 the game, 1 a Switch 2 Edition's program 1 on the generic host (prepareProgram): its ID names the job, the work and the pack folders */
+        /** program: 0 the game, n a Switch 2 Edition's program 1 or a collection's game on the generic host (prepareProgram): its ID names the job, the work and the pack folders */
         void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int program) {
             boolean want = wantShaders && !card;
             wantShaders = false;
@@ -1215,7 +1216,7 @@ final class Ondevice {
                 f.wantShaders = want;
                 boolean any = anyBuild;
                 try {
-                    String id = program > 0 ? Edition.program1(dump) : Pack.titleIdOf(dump);   // a .nup, a folder's base, or an update-only dump's newest update
+                    String id = program > 0 ? DumpLayout.programId(dump, program) : Pack.titleIdOf(dump);   // a .nup, a folder's base, or an update-only dump's newest update
                     File jf = id == null ? null : Job.fileOf(DumpCheck.workOf(dump, id));
                     if (jf != null && jf.isFile()) {
                         f.existing = jf;

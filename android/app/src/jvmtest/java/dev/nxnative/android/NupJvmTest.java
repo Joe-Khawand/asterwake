@@ -213,6 +213,13 @@ public final class NupJvmTest {
                 check(ed.titleIdHex().equals("040019A01E2F2001") && DumpLayout.find(f, false, 1).error == null, name + " edition");
                 check(new String(nup.read(nup.lookup(ed, "romfs/which"), -1), StandardCharsets.UTF_8).equals("edition"), name + " data");
             }
+            File collection = new File(t, "collection/Pair.nup");
+            check(Nup.open(collection).find("program/1").titleIdHex().equals("010019A01E2F2001") && Nup.open(collection).edition() == null, "a collection's program is not an edition");
+            check(DumpLayout.find(collection, false, 1).error == null && DumpLayout.programId(collection, 1).equals("010019A01E2F2001"), "a collection's program prepares");
+            check(DumpLayout.contents(collection, null).stream().anyMatch(i -> i.title.equals("Program 1")), "a collection's program label");
+            check(DumpLayout.programs(collection).equals(List.of(1)) && DumpLayout.programs(new File(t, "missing.nup")).isEmpty(), "a collection's programs");
+            check(DumpLayout.programRomfs(collection, 1).equals(collection + ":program/1/romfs") && DumpLayout.programRomfs(collection, 2) == null, "a collection program's RomFS");
+            check(Nup.open(game).edition() == Nup.open(game).find("program/1"), "a Switch 2 program beside a Switch game is its edition");
             File bundled = new File(t, "bundled/Pair.nup");
             check(Profile.curated("040015100B514001") != null && Pack.playableIdOf(bundled).equals("010015100B514000"), "bundled edition keeps original card");
             check(DumpLayout.find(bundled, false, 0).error == null, "generic original with a bundled edition");

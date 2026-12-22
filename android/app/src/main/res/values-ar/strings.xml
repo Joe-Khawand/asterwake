@@ -628,6 +628,8 @@
     <string name="home_edition_choose">لهذه اللعبة إصدار Nintendo Switch 2 Edition. أي إصدار تريد تشغيله؟ يستخدم الإصداران حفظًا واحدًا. يمكنك تغيير ذلك لاحقًا من صفحة اللعبة.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">لهذه اللعبة جزء آخر لم يتم تجهيزه بعد. شغّل اللعبة مرة أخرى عندما يصبح جاهزًا.</string>
+    <string name="game_program_missing">ملف اللعبة لا يحتوي على الجزء الذي تريد اللعبة تشغيله. أضف اللعبة مرة أخرى من ملفها الأصلي.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_older_shaders_update_text">يمكنك اللعب الآن. يحتفظ التحديث بالمظللات المتطابقة. يمكنك أيضًا التحديث لاحقًا من التخزين › التحضير مجددًا.</string>
     <string name="game_show_n">إظهار %1$d</string>

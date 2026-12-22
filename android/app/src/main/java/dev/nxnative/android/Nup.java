@@ -14,10 +14,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -26,7 +28,7 @@ import java.util.regex.Pattern;
  * is streamed through the hash, not kept) and keeps the package records; a package's tree (exefs/main, main.npdm, whether romfs/ has files) is then read from the
  * TOC by position. Files are read whole or by their first bytes, raw or zstd (Zstd); a whole read is checked against the file's SHA-256.
  * <p>
- * Naming (NUP.md "Naming a package"): {@code <file>.nup:<selector>[/<path>]}, split at the last ".nup:", with the selector {@code base}, {@code program/1}, {@code update/<version>}
+ * Naming (NUP.md "Naming a package"): {@code <file>.nup:<selector>[/<path>]}, split at the last ".nup:", with the selector {@code base}, {@code program/<n>}, {@code update/<version>}
  * or {@code addon/<16 hex digits>}. {@link #parse} reads one, {@link #spec} writes one. No Android classes: the JVM test runs it on the Mac.
  * <p>
  * Reading goes through a {@link Source}: a plain file, or, for a .nup the user picked with the system file picker (no path the app may open without All files
@@ -35,7 +37,7 @@ import java.util.regex.Pattern;
  */
 final class Nup {
     static final int BASE = 0, UPDATE = 1, ADDON = 2;
-    static final int PROGRAM1 = 5;   // internal only, never a valid on-disk kind
+    static final int PROGRAM = 5;   // another program of the application (a base on disk, classifyBases): internal only, never a valid on-disk kind
     static final long NONE = 0xFFFFFFFFL;
     static final String EXT = ".nup";
     /** A plaintext NSP (NSP Box) is read as a NUP file too: {@link Nsp} makes its TOC, its files are extents of it */
@@ -70,11 +72,11 @@ final class Nup {
 
         String titleIdHex() { return String.format(Locale.ROOT, "%016X", titleId); }
 
-        /** This package's selector: base, program/1, update/&lt;version&gt;, addon/&lt;title ID, lower case&gt; (null for another kind) */
+        /** This package's selector: base, program/&lt;n&gt;, update/&lt;version&gt;, addon/&lt;title ID, lower case&gt; (null for another kind) */
         String selector() {
             switch (kind) {
                 case BASE: return "base";
-                case PROGRAM1: return "program/1";
+                case PROGRAM: return "program/" + (titleId & 0xff);
                 case UPDATE: return "update/" + version;
                 case ADDON: return "addon/" + String.format(Locale.ROOT, "%016x", titleId);
                 default: return null;
@@ -197,7 +199,7 @@ final class Nup {
 
     // ---- Naming ----
 
-    private static final Pattern SEL = Pattern.compile("(base|program/1|update/[0-9]+|addon/[0-9a-fA-F]{16})(/.*)?");
+    private static final Pattern SEL = Pattern.compile("(base|program/[1-9][0-9]*|update/[0-9]+|addon/[0-9a-fA-F]{16})(/.*)?");
 
     /** A parsed name: the .nup's path, its selector (null: none, the default package) and the path after it ("" when none; no leading '/') */
     static final class Ref {
@@ -216,7 +218,7 @@ final class Nup {
         String path = spec.substring(0, k + EXT.length()), rest = spec.substring(k + EXT.length() + 1);
         if (rest.isEmpty()) return new Ref(path, null, "");
         Matcher m = SEL.matcher(rest);
-        if (!m.matches()) throw new IllegalArgumentException("not a package of a .nup: \"" + rest + "\" (base, program/1, update/<version> or addon/<16 hex digits>)");
+        if (!m.matches()) throw new IllegalArgumentException("not a package of a .nup: \"" + rest + "\" (base, program/<n>, update/<version> or addon/<16 hex digits>)");
         String sel = m.group(1);
         if (sel.startsWith("addon/")) sel = sel.toLowerCase(Locale.ROOT);
         if (sel.startsWith("update/")) sel = "update/" + Long.parseLong(sel.substring(7));   // no leading zeros
@@ -279,6 +281,7 @@ final class Nup {
                 Nsp.Built bt = Nsp.build(r, f.getName());
                 Nup n = new Nup(f, r.key, len, 0, bt.toc.length, 0, bt.dirs, bt.files, bt.poolOff, bt.poolSize, bt.packages);
                 n.synth = bt.toc;
+                n.classifyBases(true);
                 return n;
             }
             if (sb[0] != 'N' || sb[1] != 'U' || sb[2] != 'P')
@@ -318,7 +321,6 @@ final class Nup {
             if (dirs > tocSize / 0x18 || files > tocSize / 0x50 || kidsEnd > tocSize || poolOff < kidsEnd || poolOff + poolSize > tocSize)
                 throw new IOException(f.getName() + ": the TOC's tables do not fit in it");
             List<Pkg> pk = new ArrayList<>();
-            int bases = 0;
             for (int i = 0; i < pkgCount; i++) {
                 int o = 0x30 + 0x40 * i;
                 int kind = head[o + 0x18] & 0xff;
@@ -329,52 +331,83 @@ final class Nup {
                 if (p.rootDir == NONE) throw new IOException(f.getName() + ": package " + i + " has no root");
                 long mo = u64(head, o + 0x20), ms = u32(head, o + 0x28);
                 if (mo != 0 && ms != 0 && ms <= META_MAX && mo + ms <= len) { p.metaOffset = mo; p.metaSize = ms; }   // a block that doesn't fit is just ignored, it's only used for display
-                if (kind == BASE) bases++;
                 pk.add(p);
             }
             Nup n = new Nup(f, r.key, len, tocOff, tocSize, blob, dirs, files, poolOff, poolSize, pk);
-            if (bases > 1) n.classifyBases(verify);
+            n.classifyBases(verify);
             return n;
         }
     }
 
-    /** The package title may identify the application for both bases. Only the two programs can establish a pair. */
+    /**
+     * Names the programs of an application that has more than one (a collection's games, a Switch 2 Edition beside the Switch game). Each is a base package on disk; the
+     * package's title may be the application's for all of them, so each program is identified from its own code: its ID is the application's with the program's index in
+     * the low byte. Program 0 stays base (or it is only in an update), program n becomes program/&lt;n&gt;.
+     */
     private void classifyBases(boolean verify) throws IOException {
         List<Pkg> bases = of(BASE);
-        if (bases.size() != 2) throw new IOException("Found " + bases.size() + " base packages. Only a single game or a pair is supported.");
-        if (verify) for (Pkg p : bases) {
-            String where = "Base package " + (p.index + 1) + " (" + p.titleIdHex() + ")";
-            Node meta = lookup(p, "exefs/main.npdm"), main = lookup(p, "exefs/main");
-            if (meta == null || meta.dir || meta.size <= 0 || meta.size > (4L << 20) || meta.extentSize <= 0 || meta.extentSize > (4L << 20))
-                throw new IOException(where + " has no usable exefs/main.npdm.");
-            if (main == null || main.dir || main.size <= 0) throw new IOException(where + " has no usable exefs/main.");
-            String id = Pack.checkedProgramId(read(meta, -1), where + " exefs/main.npdm");
-            long program = Long.parseUnsignedLong(id, 16);
-            if (p.titleId != 0 && ((p.titleId ^ program) & Profile.TITLE_NUMBER & ~1L) != 0)
-                throw new IOException(where + " belongs to a different title than program ID " + id + ".");
-            p.titleId = program;
+        if (bases.isEmpty() || bases.size() == 1 && (bases.get(0).titleId & 0xff) == 0) return;
+        long app = 0;
+        for (Pkg p : of(UPDATE)) {
+            long id = verify ? codeId(p) : p.titleId & ~0x800L;
+            if (id != 0 && (id & 0xfff) == 0) app = id;
         }
-        bases.sort((a, b) -> Long.compareUnsigned(a.titleId, b.titleId));
-        Pkg app = bases.get(0), edition = bases.get(1);
-        if (app.titleId >>> 48 != 0x0100 || (app.titleId & 0xfff) != 0
-                || edition.titleId != (0x0400000000000001L | (app.titleId & Profile.TITLE_NUMBER))) {
+        if (bases.size() == 1 && app == 0) return;   // program n with no program 0: a dump of that program alone, which stays base
+        Map<Pkg, Long> ids = new LinkedHashMap<>();
+        for (Pkg p : bases) ids.put(p, verify ? baseId(p) : p.titleId);
+        for (long id : ids.values()) if ((id & 0xfff) == 0) app = id;
+        Set<Long> seen = new HashSet<>();
+        for (long id : ids.values()) {
+            boolean twice = !seen.add(id);
+            if (!twice && (id == app || isProgramOf(id, app))) continue;
             if (!verify) return;   // a cold peek reads only records. Leave ambiguous labels for open().
-            if (app.titleId == edition.titleId)
-                throw new IOException("Both base packages contain the same program ID " + app.titleIdHex() + ".");
-            throw new IOException("The base packages have unrelated program IDs " + app.titleIdHex() + " and " + edition.titleIdHex() + ".");
+            String hex = String.format(Locale.ROOT, "%016X", id);
+            throw new IOException(twice ? bases.size() + " base packages, two with the same program ID " + hex + "."
+                    : "The base packages have unrelated program IDs: " + hex + (app == 0 ? "" : String.format(Locale.ROOT, " and %016X", app)) + ".");
         }
-        edition.kind = PROGRAM1;
+        for (Map.Entry<Pkg, Long> e : ids.entrySet()) {
+            e.getKey().titleId = e.getValue();
+            if (e.getValue() != app) e.getKey().kind = PROGRAM;
+        }
         if (!verify) return;
         for (Pkg p : of(UPDATE))
-            if (p.titleId != app.titleId && p.titleId != (app.titleId | 0x800))
-                throw new IOException("Update " + p.titleIdHex() + " does not belong to the Switch base " + app.titleIdHex() + ".");
+            if (p.titleId != app && p.titleId != (app | 0x800))
+                throw new IOException("Update " + p.titleIdHex() + " does not belong to the application " + String.format(Locale.ROOT, "%016X", app) + ".");
         // A nested program may only index ExeFS. Its sibling RomFS must be under that same program.
         for (Pkg p : bases) if (p.romfsDir == NONE) {
-            String root = "program/" + (p.titleId & 1);
+            String root = "program/" + (p.titleId & 0xff);
             Node exe = lookup(p, root + "/exefs"), rom = lookup(p, root + "/romfs");
             if (exe != null && exe.dir && exe.index == p.exefsDir && rom != null && rom.dir) p.romfsDir = rom.index;
+            if (p.kind == PROGRAM && p.romfsDir == NONE) throw new IOException("Program " + p.titleIdHex() + " has no matching RomFS.");
         }
-        if (edition.romfsDir == NONE) throw new IOException("Program " + edition.titleIdHex() + " has no matching RomFS.");
+    }
+
+    /** Whether id is program n &gt; 0 of the application app: the same title with n in the low byte, on the application's platform or the Switch 2 (04) beside a Switch game (01) */
+    static boolean isProgramOf(long id, long app) {
+        long platform = id >>> 56, own = app >>> 56;
+        return app != 0 && (app & 0xfff) == 0 && (id & 0xff) != 0 && (id & Profile.TITLE_NUMBER & ~0xffL) == (app & Profile.TITLE_NUMBER)
+                && (platform == own || platform == 4 && own == 1);
+    }
+
+    /** A base package's program ID from its main.npdm, checked against its record */
+    private long baseId(Pkg p) throws IOException {
+        String where = "Base package " + (p.index + 1) + " (" + p.titleIdHex() + ")";
+        Node meta = lookup(p, "exefs/main.npdm"), main = lookup(p, "exefs/main");
+        if (meta == null || meta.dir || meta.size <= 0 || meta.size > (4L << 20) || meta.extentSize <= 0 || meta.extentSize > (4L << 20))
+            throw new IOException(where + " has no usable exefs/main.npdm.");
+        if (main == null || main.dir || main.size <= 0) throw new IOException(where + " has no usable exefs/main.");
+        String id = Pack.checkedProgramId(read(meta, -1), where + " exefs/main.npdm");
+        long program = Long.parseUnsignedLong(id, 16);
+        if (p.titleId != 0 && ((p.titleId ^ program) & Profile.TITLE_NUMBER & ~0xffL) != 0)
+            throw new IOException(where + " belongs to a different title than program ID " + id + ".");
+        return program;
+    }
+
+    /** The program ID in a package's main.npdm, 0 when it has none */
+    private long codeId(Pkg p) throws IOException {
+        Node meta = p.exefsDir == NONE ? null : lookup(p, "exefs/main.npdm");
+        if (meta == null || meta.dir || meta.size <= 0 || meta.size > (4L << 20)) return 0;
+        return Long.parseUnsignedLong(Pack.programId(read(meta, -1), file.getName() + ":" + p.selector() + "/exefs/main.npdm"), 16);
     }
 
     // ---- NSPs beside an NSP ----
@@ -439,6 +472,12 @@ final class Nup {
     Pkg base() {
         for (Pkg p : packages) if (p.kind == BASE) return p;
         return null;
+    }
+
+    /** The Switch 2 Edition beside a Switch game (program 1 on the Switch 2's platform), null when the file has none */
+    Pkg edition() {
+        Pkg p = find("program/1");
+        return p != null && p.titleId >>> 56 == 4 && (base() == null || base().titleId >>> 56 == 1) ? p : null;
     }
 
     List<Pkg> of(int kind) {

@@ -622,6 +622,8 @@
     <string name="home_edition_choose">Este juego tiene una Nintendo Switch 2 Edition. ¿Qué versión quieres iniciar? Ambas usan la misma partida guardada. Puedes cambiarlo más tarde en la página del juego.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">Este juego tiene otra parte que aún no está preparada. Vuelve a iniciar el juego cuando esté lista.</string>
+    <string name="game_program_missing">Al archivo del juego le falta la parte que el juego quiere iniciar. Vuelve a añadir el juego desde su archivo original.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_older_shaders_update_text">Ya puedes jugar. Actualizar shaders conserva los que coinciden. También puedes hacerlo después en Almacenamiento › Volver a preparar.</string>
     <string name="game_show_n">Mostrar %1$d</string>

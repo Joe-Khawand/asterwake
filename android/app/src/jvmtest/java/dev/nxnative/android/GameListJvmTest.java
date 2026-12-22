@@ -456,10 +456,15 @@ public final class GameListJvmTest {
         check(pack.program == 1 && f.profile.buildKey.equals(pack.generatedKey()) && Pack.profileFor(pack.dir, p1) != null, "the --program 1 pack is of the registered build");
         BuildCheck.Result b = BuildCheck.build(pack, dump);
         check(b.ok(), "program 1's pack fits program 1's folder: " + b.kind + " " + b.detail);
+        version(new File(dump, "updates/65536/program2"), "0100000000CB0002", 18, true);   // a flattened folder, as pack_dump.py takes it
+        check(DumpLayout.programs(dump).equals(List.of(1, 2)), "the programs of a folder: " + DumpLayout.programs(dump));
+        Map<Integer, String> mounts = pack(new File(run, "game-pack"), app, "0", "main=" + id(16), "sdk=" + id(3)).romfsProgramPaths(dump);
+        check(mounts.equals(Map.of(1, prog + "/romfs", 2, dump + "/updates/65536/program2/romfs")), "the game's pack mounts every program's RomFS by index: " + mounts);
         File plain = new File(run, "no-edition");
         version(new File(plain, "base"), app, 16, true);
         String none = DumpLayout.find(plain, false, 1).error;
         check(none != null && none.contains("no program 1"), "a dump without program 1: " + none);
+        check(DumpLayout.programs(plain).isEmpty(), "a game of one program");
         Profile.registry = null;
     }
 

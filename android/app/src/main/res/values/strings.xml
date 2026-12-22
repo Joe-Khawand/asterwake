@@ -685,6 +685,8 @@
     <string name="home_edition_choose">This game has a Nintendo Switch 2 Edition. Which version should Play start? Both use the same save. You can change this later on the game\'s page.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">This game has another part that is not prepared yet. Start the game again when it is ready.</string>
+    <string name="game_program_missing">The game\'s file lacks the part that the game wants to start. Add the game again from its original file.</string>
 
     <!-- titles of the game dialogs: "Setting · Game" -->
     <string name="game_title_for">%1$s · %2$s</string>

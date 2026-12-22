@@ -80,17 +80,17 @@ def lz4_section(payload, bad=False):
     return bytes(head), bytes(512) + layer + bytes(-len(layer) % 512)
 
 
-def archive(program, patch=False, version=0):
+def archive(program, patch=False, version=0, others=None):   # others: the application's other programs, {index: its NCA}
     digest = hashlib.sha256(program).digest()
     tid = fx.TID + (0x800 if patch else 0)
     ext = struct.pack('<QII', fx.TID if patch else fx.TID + 0x800, 0, 0)
-    meta = fx.cnmt(tid, version, 0x81 if patch else 0x80, [(digest, program, 1)], ext)
+    meta = fx.cnmt(tid, version, 0x81 if patch else 0x80, [(digest, program, 1)] + [(hashlib.sha256(p).digest(), p, 1, i) for i, p in (others or {}).items()], ext)
     meta = fx.nca([fx.section(1, fx.pfs0([('program.cnmt', meta)]))], tid, 1)
-    return [(digest[:16].hex() + '.nca', program), (hashlib.sha256(meta).hexdigest()[:32] + '.cnmt.nca', meta)]
+    return [(hashlib.sha256(p).hexdigest()[:32] + '.nca', p) for p in [program, *(others or {}).values()]] + [(hashlib.sha256(meta).hexdigest()[:32] + '.cnmt.nca', meta)]
 
 
-def exefs(main):
-    return fx.section(1, fx.pfs0([('main', main), ('main.npdm', fx.npdm(fx.TID))]))
+def exefs(main, tid=fx.TID):
+    return fx.section(1, fx.pfs0([('main', main), ('main.npdm', fx.npdm(tid))]))
 
 
 def sparse_program(ex, tree, bad=False):
@@ -122,7 +122,7 @@ def sparse_program(ex, tree, bad=False):
     return bytes(program)
 
 
-def patch_program(ex, base_section, updated, bad=False):
+def patch_program(ex, base_section, updated, bad=False, tid=fx.TID + 0x800):
     head, logical = fx.section(0, updated)
     marker = logical.index(b'unchanged from base')
     base_marker = base_section.index(b'unchanged from base')
@@ -146,7 +146,7 @@ def patch_program(ex, base_section, updated, bad=False):
     body += encrypt(stored[48:], iv[:4] + struct.pack('>I', 14), 48)
     body += encrypt(table(rows, len(logical)) + table(sub, len(stored)), iv, len(stored))
     sections = ([ex] if ex else []) + [(head, body.ljust(fx.align(len(body), 512), b'\0'))]
-    program = bytearray(fx.nca(sections, fx.TID + 0x800, 0))
+    program = bytearray(fx.nca(sections, tid, 0))
     program[0x300:0x340] = aes('ecb', Fixture.area, bytes(32) + Fixture.section + bytes(16))
     program[:0xc00] = xts_header(program[:0xc00], Fixture.header)
     return bytes(program)
@@ -315,6 +315,25 @@ class Formats(fx.Base):
                 package = fx.nup.open_nup(self.convert(source, base=original))
                 for path, contents in [('exefs/main', b'updated main'), ('romfs/extra', b'new'), ('romfs/kept', common), ('romfs/last', b'changed')]:
                     self.assertEqual(package.read(package.node('update/65536/' + path)), contents)
+
+    def test_every_program(self):
+        """The programs of an application import with it: one the update patches, one only the update has (a whole NCA), one the update leaves as it was. A program
+        that cannot be read is left out and the game still imports"""
+        common = b'unchanged from base'.ljust(8192, b'!')
+        old = fx.section(0, fx.romfs({'kept': common, 'which': b'old'}))
+        after = lambda name: fx.romfs({'kept': common, 'which': name})
+        whole = lambda n, name, tid=None: fx.nca([exefs(name, tid or fx.TID + n), fx.section(0, fx.romfs({'which': name}))], fx.TID + n, 0)
+        base = archive(fx.nca([exefs(b'game v0'), old], fx.TID, 0), others={1: fx.nca([exefs(b'one v0', fx.TID + 1), old], fx.TID + 1, 0), 3: whole(3, b'three v0')})
+        patch = archive(patch_program(exefs(b'game v1'), old[1], after(b'game v1')), True, 65536, others={
+            1: patch_program(exefs(b'one v1', fx.TID + 1), old[1], after(b'one v1'), tid=fx.TID + 1), 2: whole(2, b'two v1'), 4: whole(4, b'four', fx.TID + 0x2004)})
+        for name, parts, want in [('base', base, {'base': b'game v0', 'program/1': b'one v0', 'program/3': b'three v0'}),
+                                  ('both', base + patch, {'update/65536': b'game v1', 'program/1': b'one v1', 'program/2': b'two v1', 'program/3': b'three v0'})]:
+            with self.subTest(name):
+                package = fx.nup.open_nup(self.convert(self.write(name + '.nsp', fx.pfs0(parts))))
+                self.assertEqual({p.selector for p in package.packages}, set(want))
+                for selector, code in want.items():
+                    self.assertEqual(package.read(package.node(selector + '/exefs/main')), code)
+                    self.assertEqual(package.read(package.node(selector + '/romfs/which')), b'old' if code in (b'game v0', b'one v0') else code)
 
     def test_update_inherits_exefs(self):
         common = b'unchanged from base'.ljust(8192, b'!')

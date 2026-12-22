@@ -652,6 +652,8 @@
     <string name="home_edition_choose">Trò chơi này có bản Nintendo Switch 2 Edition. Bạn muốn nút Chơi khởi động bản nào? Cả hai dùng chung dữ liệu lưu. Bạn có thể thay đổi sau trên trang trò chơi.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="home_program_needs_prepare">Trò chơi này có một phần khác chưa được chuẩn bị. Hãy khởi động lại trò chơi khi phần đó sẵn sàng.</string>
+    <string name="game_program_missing">Tệp trò chơi thiếu phần mà trò chơi muốn khởi động. Hãy thêm lại trò chơi từ tệp gốc.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_older_shaders_update_text">Bạn có thể chơi ngay. Cập nhật shader sẽ kiểm tra các shader đã lưu và giữ lại những shader phù hợp. Bạn cũng có thể cập nhật sau trong Bộ nhớ › Chuẩn bị lại.</string>
     <string name="game_show_n">Hiện %1$d</string>

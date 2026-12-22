@@ -404,6 +404,20 @@ class Editions(unittest.TestCase):
                 self.assertEqual((p / 'exefs/main').read_bytes(), module(b'edition'))
                 self.assertIsNone(pack_dump.program_dir(f, 2))
 
+    def test_collection(self):   # programs of the application's own platform, and program 0 only in its update, as an imported base and update are
+        with tempfile.TemporaryDirectory() as tmp:
+            f = two_bases(Path(tmp).resolve(), second=SWITCH + 1, record=SWITCH + 1)
+            n = nup.open_nup(f)
+            self.assertEqual({p.selector: p.title_id for p in n.packages if p.kind != nup.ADDON}, {'base': SWITCH, 'program/1': SWITCH + 1, f'update/{VER}': SWITCH})
+            b = bytearray(f.read_bytes())
+            start = 0x80 + nup.TOC.size
+            struct.pack_into('<IB', b, start + 0x14, VER - 1, nup.UPDATE)   # the first record: the original
+            write_toc(f, b)
+            n = nup.Nup(f)
+            self.assertEqual([p.selector for p in n.packages if p.kind != nup.ADDON], [f'update/{VER - 1}', 'program/1', f'update/{VER}'])
+            self.assertEqual(pack_dump.scan(f)[0], SWITCH)
+            self.assertEqual(n.read(n.node('program/1/romfs/which')), b'edition')
+
     def test_sibling_game_is_not_an_update(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -574,6 +588,7 @@ public final class BuildConfig {
             two_bases(t / 'run/unrelated', record=SWITCH, second=EDITION + 0x2000)
             two_bases(t / 'run/data', data_only=True)
             two_bases(t / 'run/duplicate', second=SWITCH)
+            two_bases(t / 'run/collection', second=SWITCH + 1, record=SWITCH + 1)
             two_bases(t / 'run/mislabeled', second=SWITCH, record=EDITION)
             jvm = ['java', '-cp', str(t / 'classes'), 'dev.nxnative.android.NupJvmTest']
             r = subprocess.run(jvm + ['editions', str(t / 'run')], capture_output=True, text=True)
