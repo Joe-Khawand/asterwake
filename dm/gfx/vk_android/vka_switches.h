@@ -455,6 +455,7 @@
     X(DM_VK_READTEXELS,          1, live, tex, "", 0, "0: the game's CPU texel reads (nvnTextureReadTexels) leave its destination unwritten, as before (vka_tex.c...") \
     X(DM_VK_RECREATE_DIAG,       0, live, tex, "", 1, "1: log first recreations of recent victims and a shadow swap estimate every ten seconds") \
     X(DM_VK_REMAP_SPV,           VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<pixel module .spv>:<map, 16 hex digits>: that module's inputs moved or made constant by vka_spv_input_remap...") \
+    X(DM_VK_RENDER_COND,         VKS_AT_USE, restart, sync, "", 0, "1 | 2: how a game without a host of its own evaluates conditional rendering (generic_render_configure; also read...") \
     X(DM_VK_REPLAY_BINDING,      -1, restart, sync, "", 0, "=<binding>: with DM_VK_CRUMBS=6@<key>,..., also keeps up to 128 words of this storage buffer binding") \
     X(DM_VK_REPLAY_HOT,          0, restart, draw, "", 0, "Use lock-free fence reads, larger descriptor memos and single-pass push comparisons.") \
     X(DM_VK_REPLAY_NICE,         -8, live, sync, "", 0, "=<nice>: the replay thread's priority, as the command encoder's and the completion thread's; 0 leaves it as...") \
