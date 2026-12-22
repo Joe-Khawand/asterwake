@@ -159,7 +159,7 @@ static uint64_t lead_cpu(int tid) {   // the processor time of one thread of thi
 }
 static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
     static struct lead { int tid, was, on, seen; uint64_t cpu, t; } had[AFF_THREADS]; static int nhad;
-    int tid[AFF_THREADS], core[AFF_THREADS], prio[AFF_THREADS], n = nice ? dm_guest_pinned(tid, core, prio, AFF_THREADS) : 0, lead = 0, busy = 0;
+    int tid[AFF_THREADS], core[AFF_THREADS], prio[AFF_THREADS], n = nice ? dm_guest_pinned(tid, core, prio, AFF_THREADS) : 0, lead = 0, busy = 0, ln = 0; char shares[160] = "";
     for (int k = 0; k < nhad; k++) had[k].seen = 0;
     for (int i = 0; i < n; i++) {
         if (core[i] || prio[i] > LEAD_PRIO) continue;
@@ -168,6 +168,7 @@ static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
         if (k == nhad) { if (nhad == AFF_THREADS) break; had[nhad++] = (struct lead){.tid = tid[i], .was = now, .cpu = c, .t = t, .seen = 1}; continue; }   // its share is known at the next look
         struct lead *h = &had[k]; double share = t > h->t ? (double)(c - h->cpu) / (double)(t - h->t) : 0; h->seen = 1; h->cpu = c; h->t = t;
         int on = share < (h->on ? 0.5 : 0.34);
+        if (ln < (int)sizeof shares - 24) ln += snprintf(shares + ln, sizeof shares - (size_t)ln, " %d %.0f %%%s", h->tid, 100 * share, on ? "" : "!");
         if (on != h->on && !on) busy++;
         if (on ? now != nice : h->on) setpriority(PRIO_PROCESS, (id_t)h->tid, on ? nice : h->was); else if (!on) h->was = now;
         h->on = on; lead += on;
@@ -184,7 +185,8 @@ static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
         errno = 0; if (k == nhad && getpriority(PRIO_PROCESS, (id_t)t) == nice && !errno) setpriority(PRIO_PROCESS, (id_t)t, -4);
     }
     if (d) closedir(d);
-    static int was_lead = -1; if (log || busy || lead != was_lead) VLOGQ(perf, "DM_VK_LEAD_NICE=%d: %d game threads of Switch core 0 go first%s", nice, lead, busy ? " (one keeps its own priority: it is busy more than half of the time)" : "");
+    static int was_lead = -1; if (log || busy || lead != was_lead || looks % 32 == 1)
+        VLOGQ(perf, "DM_VK_LEAD_NICE=%d: %d game threads of Switch core 0 go first; their processor time (thread, share of a core, ! = too busy, keeps its own priority):%s", nice, lead, shares);
     was_lead = lead;
 }
 static void aff_check(void) {
