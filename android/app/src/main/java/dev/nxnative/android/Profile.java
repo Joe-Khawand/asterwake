@@ -583,8 +583,9 @@ final class Profile {
         return all;
     }
 
+    /** A file "<title ID>.no-profile" beside the generated ones (made by hand, for tests) leaves the game's profile out: the same app then prepares and plays it as any new game */
     static Profile curated(String titleId) {
-        for (Profile p : all()) if (p.titleId.equals(titleId)) return p;
+        for (Profile p : all()) if (p.titleId.equals(titleId)) return registry != null && new File(registry, titleId + ".no-profile").isFile() ? null : p;
         return null;
     }
 

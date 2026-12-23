@@ -570,6 +570,9 @@ public final class GameListJvmTest {
         write(new File(upd, "exefs/main.npdm"), npdm(FIX_TID));
         check(DumpLayout.find(dump).error.contains("another title"), "version title mismatch refused");
         check(!Profile.of("040074A01BF12000").generated, "curated profile wins");
+        File without = new File(Profile.registry, "040074A01BF12000.no-profile");
+        Files.createDirectories(without.getParentFile().toPath()); Files.createFile(without.toPath());
+        check(Profile.curated("040074A01BF12000") == null, "a game marked no-profile is prepared as a new one"); Files.delete(without.toPath());
         Profile.registry = null;
     }
 
