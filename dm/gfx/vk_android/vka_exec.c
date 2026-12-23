@@ -528,6 +528,9 @@ static _Atomic uint64_t g_cal_post[NSLOT];   // when a slot's submission had its
 // from it to the submission's last report, so two reports of one submission bracket the GPU work between them (a game's dynamic resolution and frame pacing read that).
 // Without it every report of a submission reads the same time (the completion)
 enum { SEGQ = 128 };   // queries per submission slot
+// ponytail: one share for every game while its dynamic resolution is held (hle_oe.c dm_auto_hold): 30 % leaves a 50 ms frame under a 60 fps game's period; lower it if a slower one still drops
+enum { HOLD_PCT = 30 };
+__attribute__((weak)) int dm_auto_hold(void) { return 0; }   // hle_oe.c; the weak default is for the replay tools
 static VkQueryPool g_sqp; static int g_sq_n, g_sq_base, g_seg = -1;
 static PFN_vkGetQueryPoolResults g_sq_get; static double g_sq_ns;
 // Segment timestamps are read when a submission's effects run (post_run), which for a report carried to a later signal can be after its slot has been reused and its
@@ -685,7 +688,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
             continue;
         }
         if (ops[i].kind == 2 && ops[i].v) {   // a segment timestamp: the completion time less the GPU time from this report to the last
-            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); int pct = VKA_ENV("DM_VK_TS_PCT", 100); if (pct >= 0 && pct < 100) back = back * (uint64_t)pct / 100; uint64_t tk = nvn_timestamp_from_ns(seg_time(g, back, ts_floor)), tt = ops[i].type;
+            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); int pct = VKA_ENV("DM_VK_TS_PCT", 100); if (pct == 100 && dm_auto_hold()) pct = HOLD_PCT; if (pct >= 0 && pct < 100) back = back * (uint64_t)pct / 100; uint64_t tk = nvn_timestamp_from_ns(seg_time(g, back, ts_floor)), tt = ops[i].type;
             uint64_t rec[2] = {DM_GAME_RENDER_COND ? 0 : tk, tk}; (void)tt;
             rc_store(&ops[i], rec); continue;
         }

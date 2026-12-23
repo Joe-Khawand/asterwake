@@ -252,7 +252,7 @@
     X(DM_VK_IMG_LIMIT_MB,        0, live, tex, "", 0, "=<MiB>: the texture cache's limit instead of the measured one and of the profile's low_ram_img_cache_max_mb...") \
     X(DM_VK_IMG_PARK_DRAWN_ONCE, 1, live, tex, "", 0, "=0: a parked GPU-written image the game read long after drawing it expires after DM_VK_IMG_PARK frames like the others (its content is lost: Ocarina's plaid floor); default 1: it stays until a new image is made over its storage or its pool goes") \
     X(DM_VK_IMG_PARK_ONCE_MB,    16, live, tex, "", 0, "=<MiB> (default 16, capped at 4 on Strong, 0 = off): with DM_VK_IMG_PARK_DRAWN_ONCE, parked GPU-written images of at most 1 MiB drawn in one or two frames and not read since stay too, up to that many MiB (Ocarina's far terrain maps: the road at Lon Lon Ranch streaky)") \
-    X(DM_VK_IMG_PARK,            0, live, tex, "", 0, "=<frames>: an image whose last texture object was finalized waits that many frames and a new texture object of the same storage and shape takes it again") \
+    X(DM_VK_IMG_PARK,           30, live, tex, "", 0, "=<frames> (default 30, 0 = off): an image whose last texture object was finalized waits that many frames and a new texture object of the same storage and shape takes it again; off, what the GPU drew into it is lost (a ridge of Hyrule Field dark)") \
     X(DM_VK_IMG_PSI,             1, live, tex, "", 0, "1 / 0: the texture cache's answer to memory pressure (/proc/pressure/memory): 1 watches it with hysteresis...") \
     X(DM_VK_IMG_PSI_EASE,        VKS_AT_USE, live, tex, "", 0, "=<percent>: the some avg10 below which the pressure policy lets go, once MemAvailable also holds the reserve...") \
     X(DM_VK_IMG_PSI_HOLD,        VKS_AT_USE, live, tex, "", 0, "=<percent>: the some avg10 at which the texture cache answers memory pressure: the reserve becomes an eighth...") \
@@ -504,7 +504,7 @@
     X(DM_VK_SPEC_MAPS_PCT,       VKS_AT_USE, live, pso, "", 0, "=<n>: speculative pipeline compiles (prewarm, optimizer) wait while the memory maps are at n % of...") \
     X(DM_VK_SPV_DIR,             VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dir> t_android_spvpatch: runs the vertex input retype rewrite on every .spv module there and checks them") \
     X(DM_VK_SPV_OVERRIDE,        VKS_AT_USE, restart, shader, "", 0, "=<original.spv>:<patched.spv>[,…]: a library module whose SPIR-V is byte for byte the original file is...") \
-    X(DM_VK_STAGING_KEEP,        1, restart, tex, "", 0, "0: upload sources are read when the replay reaches the copy; 2: every submission keeps their bytes from the start") \
+    X(DM_VK_STAGING_KEEP,        2, restart, tex, "", 0, "0: upload sources are read when the replay reaches the copy; 1: every submission keeps their bytes once two were changed before the copy; 2 (default): from the start") \
     X(DM_VK_STATS,               1, live, perf, "", 0, "0: no replay up to frame statistics lines every 300 frames; the replayer sets it to 0") \
     X(DM_VK_STORAGE_FIRST_USE,   1, live, tex, "", 0, "=0: an uncompressed texture first used as a sampled texture ID is not taken from its storage (cleared...") \
     X(DM_VK_STRETCH,             0, live, present, "", 0, "1: the game's picture is stretched over the whole window instead of fitted with its aspect ratio kept...") \
@@ -587,7 +587,7 @@
     X(DM_VK_ZLOG_LINES,          30000, restart, draw, "", 0, "=<n>: the most lines DM_VK_ZLOG writes in a run") \
     X(DM_VK_ZLOG_MIN,            4096, restart, draw, "", 0, "=<px>: the smallest side of a depth pass DM_VK_ZLOG logs") \
     X(DM_VK_ZSHARE,              1, live, tex, "", 0, "0: every image has memory of its own, as before; on, a large image whose content is the GPU's and that...") \
-    X(DM_VK_ZSHARE_BIND_MB,      0.0, live, tex, "", 0, "=<MiB>: images DM_VK_ZSHARE shares take no memory from this much storage on (Turnip): bound to one block of zeros; 0 off") \
+    X(DM_VK_ZSHARE_BIND_MB,      V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? 32.0 : 0.0, live, tex, "", 0, "=<MiB>: images DM_VK_ZSHARE shares take no memory from this much storage on (Turnip): bound to one block of zeros; 0 off") \
     X(DM_VK_ZSHARE_MAX_MB,       -1.0, live, tex, "", 0, "=<MiB>: the largest color image that may share zeroed memory (DM_VK_ZSHARE); 0 no limit; default no limit on...") \
     X(DM_VK_ZSHARE_MB,           4.0, live, tex, "", 0, "=<MiB>: the smallest storage of an image DM_VK_ZSHARE shares; 0 turns it off") \
     X(FD_DEV_FEATURES,           VKS_AT_USE, driver, driver, "", 0, "enable_tp_ubwc_flag_hint=0|1 on an Adreno 740 with Turnip (vka_driver.c ubwc_hint, DM_VK_TU_UBWC_HINT=0 leaves it); a value set already is kept") \

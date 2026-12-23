@@ -42,7 +42,7 @@ typedef struct {
     uint64_t serial, fence, frame; int origin_ll;   // J_SUB: the queue, its window origin, the fence reserved for it, the game's frame when it submitted; J_WAIT: the queue, the fence it waits for
     const uint8_t **h; int nh;                   // J_SUB: the command handles, in order
     qs_wsnap *ws; int nws;                       // J_SUB: what the syncs of its WAIT_SYNC records held when it was submitted
-    struct stgs *stg;                            // J_SUB: its uploads' sources at the submit
+    struct stgs *stg; int waited;                // J_SUB: its uploads' sources at the submit; an event wait was met on the way
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
     uint64_t ticket; tex_t t; double period; int has_crop, crop[4];   // J_PRESENT
 } job_t;
@@ -63,7 +63,7 @@ static _Atomic uint64_t g_stg_bytes;
 static stgs *g_stg_cur; static int g_stg_at;   // the submission being replayed (replay thread), and where its next copy is expected
 size_t dm_copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row_st, int64_t img_st, int64_t *row, int64_t *img);   // hle_nvn.c
 void vka_staging_gpu(uint64_t a, uint64_t n) { vka_stg_gpu(a, n); }
-static int stg_mode(void) { static int m = -1; if (m < 0) { const char *e = getenv("DM_VK_STAGING_KEEP"); m = e && *e ? atoi(e) : 1; } return m; }
+static int stg_mode(void) { static int m = -1; if (m < 0) { const char *e = getenv("DM_VK_STAGING_KEEP"); m = e && *e ? atoi(e) : 2; } return m; }
 // The copy strides are the queue's, across its submissions (vka_exec.c S). ponytail: 16 queues; one past them has strides 0, which vka_staging_kept refuses when wrong
 static struct { uint64_t serial; int64_t row, img; } g_stg_q[16];
 static int stg_queue(uint64_t serial) { for (int i = 0; i < 16; i++) { if (!g_stg_q[i].serial) g_stg_q[i].serial = serial; if (g_stg_q[i].serial == serial) return i; } return -1; }
@@ -77,7 +77,7 @@ static void stg_copy(job_t *j, const p_copy_b2t *c, int64_t row, int64_t img) { 
     vka_stg s = {.rec = c, .src = c->src, .n = n, .row = row, .img = img};
     const uint8_t *p = (const uint8_t *)(uintptr_t)c->src;
     s.stamp = vka_stg_stamp(p, n);
-    if (stg_mode() == 2 || vka_stg_keeping()) {
+    if (vka_stg_keep_now(stg_mode(), j->waited)) {
         if (atomic_fetch_add(&g_stg_bytes, n) + n <= VKS_CAP) s.data = malloc(n);
         if (s.data) memcpy(s.data, p, n);
         else { atomic_fetch_sub(&g_stg_bytes, n); static _Atomic int k; if (!atomic_fetch_add(&k, 1)) VLOG("staging uploads: over %u MB waiting for the replay: some read the memory, which the game may have reused", VKS_CAP >> 20); }
@@ -547,6 +547,7 @@ static void fence_syncs(const uint8_t *p, uint64_t fence, int depth, job_t *j, i
             if (!j->w0done) { j->w0done = 1; j->w0kind = 2; j->w0fence = j->ws[j->nws - 1].fence; }
         }
         if (h.op == OP_WAIT_EVENT && j && !j->w0done) { p_wait_event w; memcpy(&w, a, sizeof w); j->w0done = 1; if (w.val) { j->w0kind = 1; j->w0word = w.val; j->w0mode = w.mode; j->w0value = w.value; } }
+        if (h.op == OP_WAIT_EVENT && j) j->waited = 1;
         if (h.op == OP_COPY_STRIDE && *sq >= 0) { const p_copy_stride *cs = a; if (cs->image) g_stg_q[*sq].img = cs->stride; else g_stg_q[*sq].row = cs->stride; }
         if (h.op == OP_COPY_B2T && *sq >= 0 && j) stg_copy(j, a, g_stg_q[*sq].row, g_stg_q[*sq].img);
         if (h.op == OP_SIGNAL_EVENT && j) j->w0done = 1;   // a wait after a signal of its own: another queue may wait for that signal, so it is cut at the wait instead

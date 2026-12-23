@@ -350,7 +350,7 @@ static int zomb_keep_locked(vka_img *im) {
     g_zomb[g_nzomb++] = (zomb_t){im, vka_frame()}; g_zomb_n++;
     return 1;
 }
-// Parked images (DM_VK_IMG_PARK=<frames>, live, default 0 = off): an image whose last texture object was finalized waits that many frames, unmapped but live (refs 0, on the
+// Parked images (DM_VK_IMG_PARK=<frames>, live, default 30, 0 = off: what the GPU drew is lost with the last texture object then, where the console keeps it in the storage): an image whose last texture object was finalized waits that many frames, unmapped but live (refs 0, on the
 // live list), before it goes, and a texture object made over the same storage and shape in that time takes it again (vka_tex_get's live_first walk) instead of a new image.
 // Ocarina of Time finalizes and makes again its half- and quarter-resolution targets' texture objects: one 960x540 target was made 118 times in 30 s, and 1.5-3 GiB of images
 // were made per 30 s, most of them over a storage and shape made before. Only the Finalize path parks (g_park_ok, mtl_tex_release). An entry holds only while the image's refs
@@ -555,7 +555,7 @@ static void sup_log_again(const vka_img *im) {
     }
 }
 static int supersede_on(void) { return VKA_ENV("DM_VK_IMG_SUPERSEDE", VKA_ENV("DM_VK_RAM_SAVER", 0) > 0) != 0; }
-static int park_frames(void) { int n = VKA_ENV("DM_VK_IMG_PARK", 0); return n > 0 ? n : 0; }
+static int park_frames(void) { int n = VKA_ENV("DM_VK_IMG_PARK", 30); return n > 0 ? n : 0; }
 static int park_once_mb(void) { return vktl_park_once_mb(VKA_ENV("DM_VK_RAM_SAVER", 0), VKA_ENV("DM_VK_IMG_PARK_ONCE_MB", 16)); }
 // Its content is nowhere else: 1 = the game went on reading it after drawing it (vktl_park_keep), 2 = drawn once and small, kept within DM_VK_IMG_PARK_ONCE_MB (live, default 16;
 // vktl_park_keep_once: Ocarina's far terrain maps, painted at the area load and drawn with later), 0 = it expires after DM_VK_IMG_PARK frames
@@ -972,11 +972,12 @@ static VkResult image_create_(const vka_img *im, const void *next, VkImageCreate
 static VkResult image_create_handle(const vka_img *im, VkImage *out) { return image_create_(im, NULL, im->cflags, out); }
 // Zeros without memory (DM_VK_ZSHARE_BIND_MB, live: images made from then on): a zero-shared image of at least that many MiB of storage takes no zeroed allocation of its create
 // info's size either. It is a sparse-binding image whose every piece is bound to one 4 MiB block of zeros (vka_sparse.c vks_zero). Mario Kart World's three such allocations
-// (342, 341 and 172 MiB, zeroed by the kernel on the replay thread: 31 to 110 ms of a frame each) go. The driver's compression is off for it: compressed, the pages of its
+// (342, 341 and 172 MiB, zeroed by the kernel on the replay thread: 31 to 110 ms of a frame each) go: 1 GiB more
+// stays free on the Thor, at the same speed. The driver's compression is off for it: compressed, the pages of its
 // metadata would be the pages of its texels. For the same reason its first use does not clear it (img_first_use): the block holds zeros. That relies on the layout change
 // from UNDEFINED leaving uncompressed memory as it is, which Turnip does and Vulkan does not promise, so only Turnip gets it. 1 = made (im->img, im->m, *mr)
 static int img_zero_bound(vka_img *im, uint64_t storage, VkMemoryRequirements *mr) {
-    double mb = VKA_ENVF("DM_VK_ZSHARE_BIND_MB", 0.0);
+    double mb = VKA_ENVF("DM_VK_ZSHARE_BIND_MB", V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? 32.0 : 0.0);
     if (mb <= 0 || !V.zero_bind || V.driver_id != VK_DRIVER_ID_MESA_TURNIP || im->f.kind >= 3 || (double)storage < mb * 1048576.0 || vks_va_free() < 16ull << 30) return 0;   // (the address space: enough left for the game's sparse textures)
     VkImageCompressionControlEXT cc = {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT, .flags = VK_IMAGE_COMPRESSION_DISABLED_EXT};
     if (image_create_(im, &cc, (im->cflags & ~(VkImageCreateFlags)VK_IMAGE_CREATE_ALIAS_BIT) | VK_IMAGE_CREATE_SPARSE_BINDING_BIT | VK_IMAGE_CREATE_SPARSE_ALIASED_BIT, &im->img)) { im->img = VK_NULL_HANDLE; return 0; }

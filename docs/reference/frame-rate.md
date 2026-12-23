@@ -116,6 +116,15 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** a slot keeps the results of its last four uses (`sh_save`, at its reuse, once its work is done) and a report carries its slot's use number (`pop.q0`); `post_run` takes the time from there (`sh_get`). Two reports of one frame now read their GPU distance whatever the cuts.
 - **Found on:** [Ocarina of Time](../../dm/games/0400486024DEC000/README.md#scene-resolution) (the game's GPU-load profiler at `main+0x5a8f0` subtracts the reports at its buffer offsets 0x28 and 0x40; its dynamic resolution controller at `main+0x805aa0` takes that load, `LoadThreshold` 95).
 
+### A game's own dynamic resolution on top of the automatic console mode (Android)
+
+- **Symptom:** a game without a profile looks much softer than with one, at nearly the same speed. The log has `NDSR upscaler replaced by SGSR 1: 569x320 -> 1280x720` (683x384 -> 2048x1152 docked), where the profile gives 960x540 -> 1280x720.
+- **Cause:** the automatic console mode (`DM_AUTO_MODE`) lowers the output from 2048x1152 to 1280x720 when the GPU does not keep up. The game measures the GPU time as well and lowers its scene to the smallest level, and stays there, because the scene's pixels are not what costs the time. Ocarina of Time's profile replaces the levels with one fixed scale.
+- **Fix:** a third step of the automatic mode (`hle_oe.c` `dm_auto_mode_down`, `dm_auto_hold`; `vka_draw.c` `vka_scene_low`). When the frame is still too slow at graphics scale 2 and the game's upscaler starts from under 0.7 of the output height, the game's timestamp reports show 30 % of the GPU time, so its scene goes to the largest level. The step is kept for the next starts. A game that reaches its rate with a small scene never gets there, nor does one whose console mode the player chose.
+- **Check:** `t_oe` (the steps, and the next start). Live on the AYN Thor, Ocarina of Time without its profile, handheld at graphics scale 2, on the castle road, `DM_VK_TS_PCT` 100 / 30 / 100 / 30 (2026-12-23): 23.4 / 21.9 / 23.2 / 21.8 fps, GPU 41.1 / 44.7 / 41.6 / 44.4 ms, the scene 569x320 at 100 and 960x540 at 30, reached level by level within a second.
+- **Open:** a game that also chooses its frame interval by the GPU time would run too fast for the GPU while the step is on. None is known that gets there.
+- **Found on:** [Ocarina of Time](../../dm/games/0400486024DEC000/README.md#scene-resolution).
+
 ### Scene resolution from the game's own palette (Android)
 
 - **Symptom:** a gsys / agl game is GPU-bound on a phone at its smallest window crop (Ocarina of Time: 1280x720, its handheld scale 2), and Game resolution has no lower choice that changes anything: the scene the game draws below the crop follows its own dynamic resolution palette, whose levels it picks by its GPU load against the palette's `LoadThreshold`.

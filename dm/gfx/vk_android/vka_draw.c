@@ -6053,7 +6053,9 @@ static int ndsr_fsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int 
 // motion or depth, so a spatial upscaler can take its place
 // Whether a network that DM_VK_NDSR can replace has been dispatched in this run (its input and output fit, whatever the mode): the launcher's in-game panel shows its
 // Upscaler rows only then (Native.ndsrStatus, nxlaunch.c). 0 = not yet
-static _Atomic int g_ndsr_fits;
+static _Atomic int g_ndsr_fits, g_scene_low;
+// The game's dynamic resolution made its scene small: under 0.7 of the upscaler's output (agl's largest level is 0.75), for the automatic console mode's last step (hle_oe.c)
+int vka_scene_low(void) { return atomic_load_explicit(&g_scene_low, memory_order_relaxed); }
 __attribute__((visibility("default"))) int nxhost_ndsr_status(void) { return atomic_load_explicit(&g_ndsr_fits, memory_order_relaxed); }
 static int ndsr_iface(const vka_shader *s) {
     const dmsh_vk_entry *e = s->e;
@@ -6414,7 +6416,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         if (vka_env_str("DM_VK_NDSR_INPUT", iv, sizeof iv) > 0 && iv[0]) sq = !strcmp(iv, "sqrt") ? 1 : !strcmp(iv, "linear") ? 0 : sq;
         int fits = a && b && sq >= 0 && a->aspect == VK_IMAGE_ASPECT_COLOR_BIT && b->aspect == VK_IMAGE_ASPECT_COLOR_BIT && a->samples <= 1 && b->samples <= 1
                    && !unorm_pair && (known || fb == VK_FORMAT_B10G11R11_UFLOAT_PACK32);
-        if (fits || unorm_spatial) atomic_store_explicit(&g_ndsr_fits, 1, memory_order_relaxed);
+        if (fits || unorm_spatial) { atomic_store_explicit(&g_ndsr_fits, 1, memory_order_relaxed); atomic_store_explicit(&g_scene_low, a->h * 10 < b->h * 7, memory_order_relaxed); }
         if (!on) goto ndsr_net;   // DM_VK_NDSR=0: the network itself
         if ((mode == 1 || mode == 3 || mode >= 4) && unorm_spatial) {
           if (!vka_ndsr_sgsr_unorm_geometry(a, b, sq)) {

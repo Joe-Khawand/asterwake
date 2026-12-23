@@ -2,6 +2,7 @@
 // submit; the replay gets there later, so a game that hands the block to its next upload at once has the copy read the next upload's bytes. What the console's GPU would have
 // read is what the block held at the submit. So each such copy's source is sampled at the submit (vka_stg_stamp) and again when the replay reaches it: a source the CPU
 // changed in between shows that this game reuses its blocks early, and from then on each submit keeps the bytes of its uploads (VKS_CAP bounds them), which the replay uploads.
+// Those first two stay wrong until the game loads them again (Mario Kart World: two pictures of its menus in every session), so mode 2 keeps the bytes from the first submit.
 // A source the GPU writes changes too, and there the replay must read the memory: every 64 KiB block the GPU was given to write is remembered (vka_stg_gpu), and a source over
 // one is never kept nor counted. Pure C; tested by dm/host/tests/t_android_staging.c
 #ifndef VKA_STAGING_H
@@ -42,6 +43,8 @@ static int vka_stg_gpu_over(uint64_t a, uint64_t n) {
 }
 static _Atomic int g_stg_seen;       // sources found changed by the CPU between submit and replay
 static int vka_stg_keeping(void) { return atomic_load_explicit(&g_stg_seen, memory_order_relaxed) >= VKS_LEARN; }
+// waited: the submission waits for an event before this copy, and the game may write the source until it gives the signal: only a game known to reuse early has it kept
+static int vka_stg_keep_now(int mode, int waited) { return mode && (vka_stg_keeping() || (mode == 2 && !waited)); }
 // The replay reaches the copy: 1 = upload s->data, 0 = read the memory
 static int vka_stg_use(const vka_stg *s) {
     if (vka_stg_gpu_over(s->src, s->n)) return 0;

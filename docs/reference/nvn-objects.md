@@ -594,6 +594,15 @@ Games read this count as a position in their own command memory and size their h
 - **Fix:** for the call site the profile names (`tex_copy_staging <main build ID>:<return address offset>`), the recording keeps the source bytes (`hle_nvn.c` `copy_keep`): it sizes the copy from the texture's format, the region and the command buffer's last copy strides, copies them into a host block and marks the record `DM_COPY_KEPT` with a `p_copy_kept` after the texture snapshot (`nvn_obj.h`). The Vulkan replay (`vka_exec.c` `copy_bt`) uploads those bytes from scratch memory instead of the guest address. A block lives as long as its record: it dies when the game gives out the command memory the record is in again (`hostseg_release`, as for host-lent segments) and is freed three frames later; live blocks are capped at 256 MB, past which a `[RED]` line says the copy reads guest memory again. Only a verified call site keeps bytes, since an ordinary copy may read what the GPU wrote earlier in the same submission. The record's guest address stays, so the Metal replay, which does not read the bit, is unchanged, and a capture (`DM_NVN_CAPTURE`) clears the bit in its copy. The graphics self-test checks the replay side: a kept copy writes the kept texel, not the guest bytes at its source.
 - **Found on:** [Catherine: Full Body](../../dm/games/0100BF00112C0000/README.md#rendering) 1.0.1a, found and fixed upstream on the Mac (nxnative ff18e88a4); the Vulkan replay half is this project's. Not run on Android: no dump of the game was at hand.
 
+### CPU staging recycled before a texture upload, in every game (Android)
+
+- **Symptom:** a picture shows another picture's texels until the game loads it again: two pictures of Mario Kart World's menus in every session. The log has `staging uploads: this game reuses an upload's source before the replay reads it`.
+- **Cause:** as in [the entry above](#cpu-staging-recycled-before-a-texture-upload-tex_copy_staging), without a call site in a profile.
+- **Fix:** every game (`vka_staging.h`, `vka_worker.c` `stg_copy`; `DM_VK_STAGING_KEEP`). Each submission keeps the bytes of its uploads as they were at the submit, at most 128 MB of them, never a source the GPU writes. Mode 1 began after two sources had changed, which left those two wrong; mode 2, the default since 2026-12-23, begins with the first submission. Behind an event wait in the same submission mode 2 still reads the memory at the copy, since the game may write the source until it signals.
+- **Check:** `t_android_staging`. Ocarina of Time on the AYN Thor: the same speed with both modes.
+- **Open:** Mario Kart World's menus with mode 2, and a game that streams while driving (Burnout Paradise).
+- **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md).
+
 ### `ReadTexels` from guest memory and textures written after first use
 
 - **Symptom:** a texture the game builds from CPU-filled textures read back with `nvnTextureReadTexels` comes out zero.

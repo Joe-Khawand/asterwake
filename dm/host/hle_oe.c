@@ -11,14 +11,16 @@
 static _Atomic int g_opmode = -1;
 // Automatic console mode (DM_AUTO_MODE=1: the launcher sets it for a game without a profile whose player picked no mode). Such a game starts docked and draws at its docked size.
 // When the GPU keeps missing the period the game asks for (vka_perf.c pace_tick), the renderer asks for one step down: 1 handheld mode, then, for a game that reads the graphics
-// scale (Switch 2), 2 graphics scale 2 as well: what a player would pick by hand, with the console's own notifications. The step is kept in $DM_TEMP/auto-mode, so the next
+// scale (Switch 2), 2 graphics scale 2 as well: what a player would pick by hand, with the console's own notifications. 3 is for a game whose own dynamic resolution lowered the
+// scene on top of that and still does not keep up: it is told a smaller GPU time (dm_auto_hold), so its scene stays at its largest level for the smaller output (Ocarina of Time
+// drew 569x320 there instead of 960x540, for about 10 % of the GPU time). The step is kept in $DM_TEMP/auto-mode, so the next
 // start begins with it and the picture changes size once a game, not once a start. A mode or scale from the environment is the player's and wins
 static int auto_on(void) { const char *e = getenv("DM_AUTO_MODE"); return e && !strcmp(e, "1") && !getenv("DM_OPMODE") && !getenv("DM_GRAPHICS_SCALE"); }
 static int auto_file(char *b, size_t n) { const char *t = getenv("DM_TEMP"); return t && *t && snprintf(b, n, "%s/auto-mode", t) < (int)n; }
 static int auto_step(void) {   // the step kept by an earlier start, 0 without one
     char p[1100]; int v = 0; if (!auto_on() || !auto_file(p, sizeof p)) return 0;
     FILE *f = fopen(p, "re"); if (!f) return 0;
-    if (fscanf(f, "%d", &v) != 1 || v < 0 || v > 2) v = 0;
+    if (fscanf(f, "%d", &v) != 1 || v < 0 || v > 3) v = 0;
     fclose(f); return v;
 }
 int dm_opmode(void) {
@@ -269,7 +271,7 @@ static int gfx_setting(void) {
     if (v < 0) {
         const char *e = getenv("DM_GRAPHICS_SCALE");
         if (e && *e >= '0' && *e <= '2' && !e[1]) { v = *e - '0'; LOGQ(hle, "oe: graphics scale %d in every operation mode (DM_GRAPHICS_SCALE)", v); }
-        else { if (e && *e) LOG("[RED] DM_GRAPHICS_SCALE=%s: must be 0, 1 or 2; the scale follows the operation mode", e); v = auto_step() == 2 ? 2 : 3; }
+        else { if (e && *e) LOG("[RED] DM_GRAPHICS_SCALE=%s: must be 0, 1 or 2; the scale follows the operation mode", e); v = auto_step() >= 2 ? 2 : 3; }
         int exp = -1; atomic_compare_exchange_strong(&g_gfx_scale, &exp, v); v = g_gfx_scale;
     }
     return v;
@@ -311,13 +313,20 @@ static void oe_state_set(int m, int scale, int64_t size) {
 // One step down of the automatic console mode (above): the step taken, 0 when there is none left, the mode is not ours to change or more than one player holds a controller (player
 // 1's moves to the Handheld npad, which can bring up a game's controller screen in the middle of a match)
 __attribute__((weak)) int dm_pad_several(void) { return 0; }   // hle_hid.c; the weak default is for the unit tests that include this file
-int dm_auto_mode_down(void) {
+static _Atomic int g_auto_hold = -1;
+int dm_auto_hold(void) {   // 1: the game's own dynamic resolution is held (step 3)
+    int v = g_auto_hold;
+    if (v < 0) { v = auto_step() == 3; int exp = -1; atomic_compare_exchange_strong(&g_auto_hold, &exp, v); v = g_auto_hold; }
+    return v;
+}
+int dm_auto_mode_down(int scene_low) {   // scene_low: the game's upscaler starts from a scene its dynamic resolution made small (vka_draw.c)
     if (!auto_on() || dm_pad_several()) return 0;
-    int step = opmode() == 1 ? 1 : atomic_load(&g_gfx_asked) && gfx_setting() == 3 ? 2 : 0; if (!step) return 0;
+    int step = opmode() == 1 ? 1 : atomic_load(&g_gfx_asked) && gfx_setting() == 3 ? 2 : scene_low && gfx_setting() == 2 && !dm_auto_hold() ? 3 : 0;
+    if (!step) return 0;
     char p[1100]; FILE *f = auto_file(p, sizeof p) ? fopen(p, "we") : NULL;
     if (f) { fprintf(f, "%d\n", step); fclose(f); }
-    LOG("oe: the graphics chip does not keep up: %s from now on, kept for the next starts (DM_AUTO_MODE)%s", step == 1 ? "handheld mode" : "handheld mode at graphics scale 2", f ? "" : ", could not be kept");
-    oe_state_set(0, step == 2 ? 2 : -2, -1);
+    LOG("oe: the graphics chip does not keep up: %s from now on, kept for the next starts (DM_AUTO_MODE)%s", step == 1 ? "handheld mode" : step == 2 ? "handheld mode at graphics scale 2" : "the game's own dynamic resolution held at its largest scene", f ? "" : ", could not be kept");
+    if (step == 3) g_auto_hold = 1; else oe_state_set(0, step == 2 ? 2 : -2, -1);
     return step;
 }
 // The launcher's in-game panel (Game resolution while the game runs, Native.graphicsSet): the graphics scale, operation mode and graphics size of the choice's graphics_scale row
