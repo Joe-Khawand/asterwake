@@ -24,6 +24,7 @@ class CompletionOrder(unittest.TestCase):
 #include "vka_qsched.h"
 static int last;
 #define VKA_ENV(key, def) last
+#define vka_late_check(v) ((void)0)
 #define VRED(...) abort()
 """
         code += part("enum { POST_RING =", "uint64_t vka_fence_last(")
