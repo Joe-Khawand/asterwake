@@ -1478,6 +1478,15 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Check:** `dm/host/tests/t_android_spvpatch.c`; all 15 pass `spirv-val`.
 - **Open:** not timed on a device.
 
+### Mesh shaders that find out late that they draw nothing
+
+- **Symptom:** (Android) grass and plants cost several milliseconds a frame even where few of them are visible: Ocarina of Time's Zora's Domain, about 2 ms a frame more than with hand-edited shaders (AYN Thor, Dev 761).
+- **Cause:** the shader works out every vertex of a workgroup and only then tests whether the workgroup draws at all, though the distance and flags that decide it are known near its top. A driver cannot move that test: what lies between has too many inputs.
+- **Fix:** general, at run time (`vka_spv_early`, `dm/gfx/vk_android/vka_spv_early.inc`; `memu_make_cs` calls it before the conversion to compute; `DM_VK_EARLY_OUT`, restart, default 1). The test's own logic is asked at the top of the longest part without an outside effect. When no lane of the subgroup can draw, a copy of what follows that part runs (the same writes a lane that draws nothing makes) and the shader returns. An input of the test that cannot be worked out early counts as "may draw". A shader whose copy would need a value of the long part is left alone. No library needs preparing again.
+- **Measured** (Mac): of 187 modules of Zora's Domain it changes every version of four shaders (`a76e46990e6799ba`, `eb021183bf9b0092`, `ea764d91256c4b4d`, `65a079a285d693a0`), the ones a hand edit was written for. All pass `spirv-val` before and after the conversion to compute, whose layout stays the same; at most 2 ms a shader.
+- **Check:** `dm/host/tests/t_android_spvpatch.c`.
+- **Open:** not timed on a device. A device with real mesh shaders does not get the rewrite, since its modules do not pass through the conversion; none has been seen yet.
+
 ### Geometry shader memory writes repeated by the Adreno driver
 
 - **Symptom:** (Android) jagged black polygons on terrain, in the same places every run, right after a level loads: Donkey Kong Bananza's far cave wall. The depth prepass draws those triangles (their depth hides what is behind) and the colour pass does not. No `[RED]` line.

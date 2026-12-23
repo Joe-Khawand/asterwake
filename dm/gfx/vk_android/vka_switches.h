@@ -124,6 +124,7 @@
     X(DM_VK_DS_FIRST_HERE,       1, live, tex, "", 0, "=0: a depth / stencil target's first content (its zero clear, a zero-shared image's new memory) goes through...") \
     X(DM_VK_DYN_FILTER,          1, live, draw, "", 0, "0 / 2: 1 skips dynamic state and pipeline binds equal to the last ones; 0 sets them at every draw; 2 sets...") \
     X(DM_VK_EAGER_TEX,           0, live, tex, "", 0, "1: a texture pool slot makes and uploads its texture when the slot is written, and the image cache keeps...") \
+    X(DM_VK_EARLY_OUT,           1, restart, shader, "", 0, "0: a mesh or task shader run through compute finishes a workgroup that draws nothing as the game wrote it") \
     X(DM_VK_EDGE_LATE_SKIP,      1, live, tex, "", 0, "1: under pressure or on Strong with block tracking, skip the first late edge hashes of tracked compressed CPU textures and count subsequent dirty uploads") \
     X(DM_VK_FAIR,                1, restart, shader, "", 0, "0: compute shaders that wait on other workgroups do not ask Turnip for fair scheduling") \
     X(DM_VK_FSR4_720,             1, restart, present, "", 0, "Android FSR 4.1 Lite NPU uses the matching 1280x720 tier when available, 0 disables") \

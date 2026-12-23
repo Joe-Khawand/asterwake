@@ -85,3 +85,6 @@ uint32_t *vka_spv_lowbits(const uint32_t *w, size_t nw, size_t *out_nw, int *fol
 // A vertex module that reads through physical storage pointers, with every load and calculation of a block placed right before its first user (vka_spvpatch.c):
 // malloc'd (*out_nw == nw words, the same instructions), NULL when it is another kind of module, writes anything but its own variables or is in that order already
 uint32_t *vka_spv_sink(const uint32_t *w, size_t nw, size_t *out_nw);
+// A task or mesh module that ends its lanes late with a test it could have made early, with the test asked for the whole subgroup before the long part (vka_spv_early.inc):
+// malloc'd, NULL when it is another kind of module or has no such test. Uses subgroupAny: only where the device has the vote operations
+uint32_t *vka_spv_early(const uint32_t *w, size_t nw, size_t *out_nw);

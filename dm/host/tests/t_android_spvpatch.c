@@ -734,6 +734,33 @@ int main(void) {
         x = vka_spv_sink(m, mn - 3, &xn); CHECK(!x && !xn, "a module cut inside an instruction is left alone"); free(x);
         x = vka_spv_sink(SPV_TRI_VERT, sizeof SPV_TRI_VERT / 4, &xn); CHECK(!x && !xn, "a vertex module without such a read is left alone"); free(x);
     }
+    {   // vka_spv_early: a mesh shader that works for 500 instructions, writes a buffer and only then gives up when the number in its constant buffer is 0
+        enum { VOID = 1, FT, B, U, S1, S2, PS1, PS2, PU1, PU2, V1, V2, K0, K3, MAIN, LAB, A1, A2, NUM, OTHER, ALIVE, LIVE, DEAD, SUM };
+#define I(op, ...) (uint32_t)((sizeof (uint32_t[]){__VA_ARGS__} / 4 + 1) << 16 | (op)), __VA_ARGS__
+        for (int k = 0; k < 5; k++) {   // 0: as above; 1: no subgroup capability; 2: the write needs the long part's result; 3: a compute shader; 4: as 2, but the result follows from the 0
+            const uint32_t head[] = {0x07230203, 0x10500, 0, SUM + 600, 0, I(17, 1), I(17, k == 1 ? 1 : 61), I(17, 5283), I(10, 0x5f565053, 0x5f545845, 0x6873656d, 0x6168735f, 0x726564), I(14, 0, 1), I(15, k == 3 ? 5 : 5365, MAIN, 0x6e69616d, 0, V1, V2),
+                I(16, MAIN, 17, 1, 1, 1), I(16, MAIN, 26, 3), I(16, MAIN, 5270, 1), I(16, MAIN, 5298), I(71, S1, 2), I(71, S2, 2), I(72, S1, 0, 35, 0), I(72, S2, 0, 35, 0), I(71, V1, 34, 0), I(71, V1, 33, 0), I(71, V2, 34, 0), I(71, V2, 33, 1),
+                I(19, VOID), I(33, FT, VOID), 2 << 16 | 20, B, I(21, U, 32, 0), I(30, S1, U), I(30, S2, U), I(32, PS1, 2, S1), I(32, PS2, 12, S2), I(32, PU1, 2, U), I(32, PU2, 12, U), I(59, PS1, V1, 2), I(59, PS2, V2, 12), I(43, U, K0, 0), I(43, U, K3, 3),
+                I(54, VOID, MAIN, 0, FT), I(248, LAB), I(65, PU1, A1, V1, K0), I(61, U, NUM, A1), I(65, PU2, A2, V2, K0), I(61, U, OTHER, A2), I(128, U, SUM, k == 4 ? NUM : OTHER, K3)};
+            uint32_t m[4000], r = 3; size_t mn = sizeof head / 4, xn = 0; memcpy(m, head, sizeof head);
+#define ADD(...) do { const uint32_t a_[] = {__VA_ARGS__}; memcpy(m + mn, a_, sizeof a_); mn += sizeof a_ / 4; } while (0)
+            for (uint32_t j = 1; j < 500; j++) { ADD(I(j & 1 ? 132 : 128, U, SUM + j, SUM + j - 1, K3)); r = j & 1 ? r * 3 : r + 3; }
+            ADD(I(62, A2, k == 2 || k == 4 ? SUM + 499 : K3), I(171, B, ALIVE, NUM, K0), I(247, LIVE, 0), I(250, ALIVE, LIVE, DEAD), I(248, DEAD), 1 << 16 | 253, I(248, LIVE), I(5295, K3, K0), I(62, A2, SUM + 499), 1 << 16 | 253, 1 << 16 | 56);
+#undef ADD
+            if (val && k != 3) CHECK(validate(m, mn, "early out, before"), "the test's own module");
+            uint32_t *x = vka_spv_early(m, mn, &xn);
+            if (k && k < 4) { CHECK(!x && !xn, "case %d is left alone", k); free(x); continue; }
+            CHECK(x, "a mesh shader that gives up late"); if (!x) continue;
+            size_t ask = 0, ret = 0, mul = 0, st = 0;   // the question, the copy with its write and return, then the long part
+            for (size_t i = 5; i < xn; i += x[i] >> 16) { uint32_t op = x[i] & 0xffff; if (op == 335 && !ask) ask = i; if (op == 253 && !ret) ret = i; if (op == 132 && !mul) mul = i; if (op == 62 && !st) st = i; }
+            CHECK(ask && ask < st && st < ret && ret < mul, "asked at %zu, write %zu, return %zu, long part %zu", ask, st, ret, mul);
+            for (size_t i = 5; k == 4 && i < xn; i += x[i] >> 16) if (st && (x[i] & 0xffff) == 43 && x[i + 2] == x[st + 2]) { CHECK(x[i + 3] == r, "the copy writes what the lane would have written: %u, not %u", x[i + 3], r); r = 0; }
+            CHECK(k != 4 || !r, "the copy writes a constant");
+            if (val) CHECK(validate(x, xn, "early out"), "valid");
+            free(x); x = vka_spv_early(m, mn - 3, &xn); CHECK(!x && !xn, "a module cut inside an instruction is left alone"); free(x);
+        }
+#undef I
+    }
     {   // vka_spv_i64_ptr: the pointer made from the two words, no Int64 left; a real 64-bit use refused; a module without Int64 untouched
         size_t pn = sizeof SPV_I64_PTR / 4, xn = 0; int sites = -1;
         uint32_t *x = vka_spv_i64_ptr(SPV_I64_PTR, pn, &xn, &sites, err, sizeof err);

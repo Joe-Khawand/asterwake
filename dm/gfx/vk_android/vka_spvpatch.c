@@ -2340,3 +2340,4 @@ out:
     if (!ok) { free(o.w); o.w = NULL; } else *out_nw = o.n;
     free(sc); free(ptr); free(at); free(stack); free(done); return o.w;
 }
+#include "vka_spv_early.inc"

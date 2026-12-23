@@ -83,10 +83,17 @@ static void derive_init(vka_shader *v, vka_shader *s, const dmsh_vk_entry *e, Vk
 static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int trial) {
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
     uint32_t *w = vka_shader_memu_words(s, &nb, err, sizeof err);
-    uint32_t *fz = w ? vka_spv_spec_fold(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &fn) : NULL;   // (always folded: the compute pipeline gives no constants, and Qualcomm's lanes read 0 in a compute module that has one)
-    uint32_t *o = w ? vka_memu_cs(fz ? fz : w, fz ? fn : nb / 4, soa, &on, err, sizeof err) : NULL;
+    size_t en = 0; uint32_t *ew = w && VKA_ENV("DM_VK_EARLY_OUT", 1) && (V.subgroup_ops & VK_SUBGROUP_FEATURE_VOTE_BIT) ? vka_spv_early(w, nb / 4, &en) : NULL;   // before the conversion: after it nothing says where the shader gives up
+    uint32_t *fz = NULL, *o = NULL;
+    for (int early = ew != NULL; w && !o && early >= 0; early--) {   // (a rewrite that does not convert: the shader as built)
+        const uint32_t *x = early ? ew : w; size_t xn = early ? en : nb / 4;
+        free(fz); fz = vka_spv_spec_fold(x, xn, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &fn);   // (always folded: the compute pipeline gives no constants, and Qualcomm's lanes read 0 in a compute module that has one)
+        o = vka_memu_cs(fz ? fz : x, fz ? fn : xn, soa, &on, err, sizeof err);
+        static _Atomic int n; int c = early && o ? atomic_fetch_add(&n, 1) + 1 : 0;
+        if (c && !(c & (c - 1))) VLOGQ(shader, "%s shader %016llx: a workgroup that draws nothing stops early (DM_VK_EARLY_OUT; %d so far)", stage_name(s->e->stage), (unsigned long long)s->key, c);
+    }
     VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE;
-    free(w); free(fz); free(o);
+    free(w); free(ew); free(fz); free(o);
     if (!mod) { static _Atomic int n; if (!trial && atomic_fetch_add(&n, 1) < 16) VRED("%s shader %016llx: its compute form not made (%s); its draws are skipped", stage_name(s->e->stage), (unsigned long long)s->key, err[0] ? err : "vkCreateShaderModule failed"); return NULL; }
     vka_shader *v = malloc(sizeof *v + sizeof(dmsh_vk_entry));
     if (!v) { vk.vkDestroyShaderModule(V.dev, mod, NULL); return NULL; }
