@@ -104,6 +104,7 @@ public final class MainActivity extends Activity {
             for (Game g : Game.load(this)) if (g.gameDir.equals(saved.getString("game_settings"))) { settingsGame = g; break; }
         FrameLayout frame = new FrameLayout(this);
         bananas = new BananaBackgroundView(this);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Ui.col(this, R.color.bn_bg)));
         frame.addView(bananas, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         bananas.setOnPop(() -> {   // a burst star: counted, a light tick, and Settings' counter if it shows
             long n = Prefs.addBananaPopped(this);
@@ -250,6 +251,7 @@ public final class MainActivity extends Activity {
             }
             return true;   // elsewhere Y does nothing: Android's fallback made it Back, which closed the app from the top bar or Add game
         }
+        if (groupsPage != null && groupsPage.key(e)) return true;
         int step = PadFocus.tabStep(k);
         if (step != 0 && settingsGame != null) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && GameSettings.stepTab(settingsGame, step)) gameSettingsTop();
@@ -292,6 +294,7 @@ public final class MainActivity extends Activity {
         FrameLayout frame = (FrameLayout) bananas.getParent();
         return frame.getChildCount() > 1 && frame.getChildAt(1) instanceof android.widget.ScrollView ? (android.widget.ScrollView) frame.getChildAt(1) : null;
     }
+    GroupsPage groupsPage;   // a page in the Groups look, else null
     private android.widget.ScrollView splitScroll;   // the right pane of a split page (newPane), else null
     private int scrollY() { android.widget.ScrollView s = splitScroll != null ? splitScroll : pageScroll(); return s == null ? 0 : s.getScrollY(); }
     private void scrollTo(int y) { android.widget.ScrollView s = splitScroll != null ? splitScroll : pageScroll(); if (s != null && y > 0) s.post(() -> s.scrollTo(0, y)); }
@@ -346,11 +349,13 @@ public final class MainActivity extends Activity {
         if (!home && gameBox != null && selectedTile != null && selectedTile.getTag() instanceof TileInfo && keepSelected == null)
             keepSelected = ((TileInfo) selectedTile.getTag()).id;   // Home left: Back comes back to this game (refresh), not to the first one
         splitScroll = null;
+        groupsPage = null;
+        Ui.Setting.hush = false;
         // A wide window (a phone sideways, a tablet): Home, a game's page and Settings are full width and the page itself does not scroll; the two pages are a left column
         // (back, the game or "Settings", the list of sections) and a right pane that scrolls on its own (newPane). The Advanced switches page keeps the scrolling page
         groups = null;
         LinearLayout content;
-        if (home && !advancedOpen && HomeLayout.mode(this) == HomeLayout.GROUPS) {   // Groups draws to the screen's edges
+        if (!advancedOpen && (home || settingsGame != null) && Ui.groups()) {   // Groups draws to the screen's edges
             content = new LinearLayout(this);
             content.setOrientation(LinearLayout.VERTICAL);
             frame.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -369,20 +374,22 @@ public final class MainActivity extends Activity {
         else if (usersPage) { accessCard = null; gameBox = null; overlayRow = null; UsersUi.build(this, content, usersEdit); }
         else if (settingsPage) buildSettings(content);
         else buildHome(content);
-        hint = new HintBar(this);
+        if (groupsPage != null) splitScroll = groupsPage.scroll;
+        hint = groupsPage != null ? null : new HintBar(this);   // its buttons carry their letters themselves
         FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         hl.bottomMargin = dp(12);
-        hint.setOnApplyWindowInsetsListener((v, in) -> {   // above the navigation bar: over it the gesture handle ran through the hints
+        if (hint != null) hint.setOnApplyWindowInsetsListener((v, in) -> {   // above the navigation bar: over it the gesture handle ran through the hints
             hl.bottomMargin = in.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom + dp(6);
             v.setLayoutParams(hl);
             return in;
         });
-        frame.addView(hint, hl);
+        if (hint != null) frame.addView(hint, hl);
         hintUpdate();
         bananaTaps(frame);
         noFocusTint(frame);
         if (settingsGame != null || settingsPage || usersPage || advancedOpen) frame.post(() -> {   // a controller: the focus starts on the page's selected tab, else its first row (Home: selectTile)
-            View v = PadFocus.first(PadFocus.focusables(frame));
+            View v = groupsPage == null ? null : PadFocus.first(PadFocus.focusables(groupsPage.scroll));
+            if (v == null) v = PadFocus.first(PadFocus.focusables(frame));
             if (v == null) return;
             v.setFocusedByDefault(true);   // in touch mode the first D-pad press lands here too (ViewRootImpl.leaveTouchMode), not on whatever is first on the screen
             if (frame.isInTouchMode() || getCurrentFocus() != null && frame.hasFocus()) return;
@@ -1474,21 +1481,21 @@ public final class MainActivity extends Activity {
         if (groups == null && shownGames().size() > 1) { labels.add(Tx.s(R.string.home_move_game)); acts.add(() -> startMove(g)); }
         labels.add(Tx.s(R.string.game_cover_set)); acts.add(() -> CoverUi.start(this, g));
         if (CoverUi.has(this, g)) { labels.add(Tx.s(R.string.game_cover_reset)); acts.add(() -> CoverUi.reset(this, g)); }
-        labels.add(Tx.s(R.string.home_rename_game)); acts.add(() -> renameGame(g));
+        labels.add(Tx.s(R.string.home_rename_game)); acts.add(() -> renameGame(g, () -> {}));
         if (Game.renamed(this, g)) { labels.add(Tx.s(R.string.home_reset_name)); acts.add(() -> { Game.rename(this, g, ""); refresh(); }); }
         labels.add(Tx.s(R.string.home_delete_game_menu)); acts.add(() -> GameDelete.ask(this, g));
         new PadFocus.Builder(this).setTitle(g.name).setItems(labels.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 
     /** Rename game: a text box with the game's name; Save keeps what was typed (Game.rename), an empty box gives the game's own name back */
-    private void renameGame(Game g) {
+    void renameGame(Game g, Runnable then) {
         android.widget.EditText t = new android.widget.EditText(this);
         t.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         t.setSingleLine(true);
         t.setText(g.name);
         t.setSelection(t.getText().length());
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_rename_game)).setView(t)
-                .setPositiveButton(Tx.s(R.string.game_save), (x, w) -> { Game.rename(this, g, t.getText().toString()); refresh(); })
+                .setPositiveButton(Tx.s(R.string.game_save), (x, w) -> { Game.rename(this, g, t.getText().toString()); refresh(); then.run(); })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 

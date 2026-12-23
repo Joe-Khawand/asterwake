@@ -1792,4 +1792,12 @@
     <string name="groups_update_paused">التحديث متوقف مؤقتًا عند %1$s. يمكنك اللعب الآن</string>
     <string name="groups_update_waiting">التحديث ينتظر دوره. يمكنك اللعب الآن</string>
     <string name="home_layout_groups">مجموعات</string>
+    <string name="groups_controls_sound">التحكم والصوت</string>
+    <string name="groups_files_mods">الملفات والتعديلات</string>
+    <string name="groups_about_picture">كيف تبدو اللعبة</string>
+    <string name="groups_about_speed">مدى سلاسة عمل اللعبة</string>
+    <string name="groups_about_controls_sound">لهذه اللعبة فقط</string>
+    <string name="groups_about_saves">تقدمك في هذه اللعبة</string>
+    <string name="groups_about_files">اللعبة نفسها</string>
+    <string name="groups_about_advanced">للاختبار وإصلاح المشكلات</string>
 </resources>

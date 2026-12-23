@@ -1751,4 +1751,12 @@
     <string name="groups_update_paused">Cập nhật tạm dừng ở %1$s. Bạn có thể chơi ngay</string>
     <string name="groups_update_waiting">Cập nhật đang chờ đến lượt. Bạn có thể chơi ngay</string>
     <string name="home_layout_groups">Nhóm</string>
+    <string name="groups_controls_sound">Điều khiển và âm thanh</string>
+    <string name="groups_files_mods">Tệp và mod</string>
+    <string name="groups_about_picture">Hình ảnh của trò chơi</string>
+    <string name="groups_about_speed">Trò chơi chạy mượt đến đâu</string>
+    <string name="groups_about_controls_sound">Chỉ cho trò chơi này</string>
+    <string name="groups_about_saves">Tiến trình của bạn trong trò chơi này</string>
+    <string name="groups_about_files">Bản thân trò chơi</string>
+    <string name="groups_about_advanced">Để thử nghiệm và khắc phục sự cố</string>
 </resources>

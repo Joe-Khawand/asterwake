@@ -1768,4 +1768,12 @@
     <string name="groups_update_paused">Mise à jour en pause à %1$s. Vous pouvez déjà jouer</string>
     <string name="groups_update_waiting">La mise à jour attend son tour. Vous pouvez déjà jouer</string>
     <string name="home_layout_groups">Groupes</string>
+    <string name="groups_controls_sound">Commandes et son</string>
+    <string name="groups_files_mods">Fichiers et mods</string>
+    <string name="groups_about_picture">L’apparence du jeu</string>
+    <string name="groups_about_speed">La fluidité du jeu</string>
+    <string name="groups_about_controls_sound">Pour ce jeu uniquement</string>
+    <string name="groups_about_saves">Votre progression dans ce jeu</string>
+    <string name="groups_about_files">Le jeu lui-même</string>
+    <string name="groups_about_advanced">Pour tester et résoudre des problèmes</string>
 </resources>

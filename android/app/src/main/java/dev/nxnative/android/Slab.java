@@ -15,6 +15,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /** The leaning shapes the Groups design is made of. A {@link Board} leans everything drawn in it; pictures and words lean back by themselves with {@link #upright}.
@@ -299,4 +300,39 @@ final class Slab {
     }
 
     static int mix(int a, int b, float t) { return (int) new android.animation.ArgbEvaluator().evaluate(t, a, b); }
+
+    /** A night bar at the edge of the screen with one leaning end: the foot, its row of buttons (lilac at the start), the corner */
+    static final class Lean extends LinearLayout {
+        private final Slab s;
+        private final int left;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Boolean start;   // true the foot, false its action row, null the corner
+
+        Lean(Slab s, Boolean start, int left) {
+            super(s.c);
+            this.s = s;
+            this.left = left;
+            this.start = start;
+            setWillNotDraw(false);
+        }
+
+        @Override protected void onDraw(Canvas k) {
+            float w = getWidth(), h = getHeight(), slant = Math.abs(s.lean) * h, over = s.px(200);
+            Path p = new Path();
+            if (start == null) { p.moveTo(slant, 0); p.lineTo(w + over, 0); p.lineTo(w + over, h); p.lineTo(0, h); }
+            else {
+                float end = start ? w - slant : s.px(66) + left;
+                p.moveTo(-over, 0);
+                p.lineTo(end + slant, 0);
+                p.lineTo(end, h);
+                p.lineTo(-over, h);
+            }
+            p.close();
+            paint.setColor(s.col(Boolean.FALSE.equals(start) ? R.color.groups_lilac : R.color.groups_night));
+            int n = k.save();
+            if (s.rtl) k.scale(-1, 1, w / 2, 0);
+            k.drawPath(p, paint);
+            k.restoreToCount(n);
+        }
+    }
 }

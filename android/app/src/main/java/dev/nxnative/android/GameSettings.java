@@ -291,7 +291,7 @@ final class GameSettings {
 
     /** A controller's L1 / R1: the next (+1) or previous (-1) tab of the game's page, round; false when there is nothing to switch to */
     static boolean stepTab(Game g, int delta) {
-        String[] keys = Profile.missing(g.titleId, g.name) == null ? new String[] {PERFORMANCE, GAME, SAVES, STORAGE} : new String[] {SAVES, STORAGE};
+        String[] keys = keys(Profile.missing(g.titleId, g.name) == null);
         int cur = Math.max(0, Arrays.asList(keys).indexOf(tab));
         int next = PadPanel.tab(cur, delta, keys.length);
         if (next == cur) return false;
@@ -323,12 +323,17 @@ final class GameSettings {
     }
 
     /** Builds the page into content (Ui.page's column); again builds it once more after a choice (keeping the place), close returns to Home */
+    private static String[] keys(boolean all) {
+        return Ui.groups() ? GroupsGame.keys(all) : all ? new String[] {PERFORMANCE, GAME, SAVES, STORAGE} : new String[] {SAVES, STORAGE};
+    }
+
     static void build(MainActivity a, LinearLayout outer, Game g, Runnable again, Runnable close) {
         String id = g.titleId;
         if (!id.equals(customFor)) { customFor = id; custom = Prefs.customPicked(a, id); }
         boolean wide = a.getResources().getConfiguration().screenWidthDp >= 600;
         String missing = Profile.missing(id, g.name);
-        String[] keys = missing == null ? new String[] {PERFORMANCE, GAME, SAVES, STORAGE} : new String[] {SAVES, STORAGE};
+        String[] keys = keys(missing == null);
+        boolean grouped = Ui.groups();
         String[] labels = missing == null ? new String[] {Tx.s(R.string.game_performance), Tx.s(R.string.game_game), Tx.s(R.string.game_saves), Tx.s(R.string.game_storage)} : new String[] {Tx.s(R.string.game_saves), Tx.s(R.string.game_storage)};
         NxPlayback.Source nxSource = NxPlayback.source(a, g);
         boolean convertible = NxPlayback.canConvert(a, g);
@@ -337,7 +342,13 @@ final class GameSettings {
         int t = Math.max(0, Arrays.asList(keys).indexOf(tab));
         tab = keys[t];
         final LinearLayout content;
-        if (wide) content = split(a, outer, g, missing == null, keys, labels, t, close, playNx);
+        boolean hasRecommendations = Recommend.hasRecommendations(Prefs.recStates(a, id));
+        if (grouped) {
+            boolean back = missing == null && hasRecommendations && Recommend.changedCount(Prefs.recStates(a, id)) > 0;
+            content = GroupsGame.page(a, outer, g, keys, t, k -> { tab = keys[k]; a.gameSettingsTop(); }, missing == null ? playLabel(playNx) : null,
+                    R.string.game_use_recommended, back ? () -> recommended(a, g, again) : null, close).pane;
+        }
+        else if (wide) content = split(a, outer, g, missing == null, keys, labels, t, close, playNx);
         else {
             topBar(a, outer, g, missing == null, close, playNx);
             Ui.add(outer, Ui.tabs(a, labels, t, k -> { tab = keys[k]; a.gameSettingsTop(); }), 4);
@@ -347,14 +358,14 @@ final class GameSettings {
         if (tab.equals(STORAGE)) a.nxPlaybackCard(content, g, nxSource, convertible);
         if (tab.equals(PERFORMANCE) && convertible)
             a.nxAdvice(content, g, () -> { tab = STORAGE; a.gameSettingsTop(); });
-        long played = Prefs.playedMs(a, id);
+        long played = grouped ? 0 : Prefs.playedMs(a, id);   // Groups says it at the foot
         if (played > 0) {
             LinearLayout stats = Ui.add(content, Ui.listCard(a), 12);
             Ui.Setting row = new Ui.Setting(a, "🕒", Tx.s(R.string.game_played), null).value(playedTime(a, played));
             row.view.setClickable(false);
             stats.addView(row.view);
         }
-        if (Edition.offered(g)) {   // a set with a Switch 2 Edition (program 1), with a profile of its own or on the generic host: which one Play starts (Edition); one save for both
+        if (Edition.offered(g) && (!grouped || t == 0)) {   // a set with a Switch 2 Edition (program 1), with a profile of its own or on the generic host: which one Play starts (Edition); one save for both
             LinearLayout ed = Ui.add(content, Ui.listCard(a), 12);
             boolean on = Edition.on(a, id);
             Ui.Setting s = new Ui.Setting(a, "🎮", Tx.s(R.string.game_switch_2_edition), null)
@@ -363,24 +374,24 @@ final class GameSettings {
             if (Nup.isNup(new File(g.gameDir))) s.badge(Tx.s(R.string.game_experimental));
             ed.addView(s.view);
         }
-        shaderUpdateCard(a, content, g, again);
-        if (!tab.equals(PERFORMANCE) && !tab.equals(GAME)) { a.gameTab(content, g, tab.equals(SAVES)); return; }
-        boolean perf = tab.equals(PERFORMANCE);
+        if (!grouped || t == 0) shaderUpdateCard(a, content, g, again);
+        if (grouped && tab.equals(STORAGE)) GroupsGame.looks(a, content, g, again);
+        if (tab.equals(SAVES) || tab.equals(STORAGE)) { a.gameTab(content, g, tab.equals(SAVES)); return; }
+        boolean perf = !tab.equals(GAME);
         if (perf) {
-            Ui.add(content, Ui.statusChip(a, chipText(a, id)), 12, Ui.wrap());
-            if (NpuSettings.AVAILABLE)
+            if (!grouped) Ui.add(content, Ui.statusChip(a, chipText(a, id)), 12, Ui.wrap());
+            if (NpuSettings.AVAILABLE && (!grouped || tab.equals(GroupsGame.SPEED)))
                 Ui.add(content, Ui.listCard(a), 12).addView(NpuSettings.toggle(a, id, again).view);
         }
-        TextView hint = Ui.add(content, Ui.small(a, Tx.s(R.string.game_for_this_game_only_default)), 6);
+        TextView hint = Ui.add(grouped ? new LinearLayout(a) : content, Ui.small(a, Tx.s(R.string.game_for_this_game_only_default)), 6);
         hint.setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0);
 
         // Keep the summary short. Each setting shows its own recommendation.
         java.util.Map<String, Ui.Setting> recRows = new java.util.HashMap<>();
         Runnable[] refresh = {() -> {}};
-        boolean hasRecommendations = Recommend.hasRecommendations(Prefs.recStates(a, id));
         if (hasRecommendations) {
             // the card shows on Performance; on Game it is built off the page, so the rows it tags (Full vegetation) keep their Recommended / Changed tags
-            LinearLayout card = Ui.add(perf ? content : new LinearLayout(a), Ui.card(a), 12);
+            LinearLayout card = Ui.add(perf && !grouped ? content : new LinearLayout(a), Ui.card(a), 12);
             card.setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12));
             card.addView(Ui.text(a, Tx.s(R.string.game_recommended_for_this_phone), 15, R.color.bn_text, 700));
             Ui.Segmented[] seg = new Ui.Segmented[1];
@@ -644,8 +655,21 @@ final class GameSettings {
         View reset = hasRecommendations ? null : Ui.button(a, Tx.s(R.string.game_reset_to_defaults), Ui.Kind.SOFT, v -> new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.game_reset_to_defaults), g.name))
                 .setMessage(Tx.s(R.string.game_the_game_will_follow_global))
                 .setPositiveButton(Tx.s(R.string.game_reset), (x, w) -> { Prefs.resetGame(a, id); again.run(); }).setNegativeButton(Tx.s(R.string.common_cancel), null).show());
-        column(a, content, all, reset);
+        if (grouped) {
+            Section[] open = tab.equals(PERFORMANCE) ? new Section[] {picture} : tab.equals(GroupsGame.SPEED) ? new Section[] {speed} : perf ? new Section[] {advanced} : all;
+            for (Section s : open) if (!s.empty()) Ui.add(content, s.rows, s == open[0] ? 0 : 6);
+            if (reset != null && tab.equals(GroupsGame.ADVANCED)) Ui.add(content, reset, 20, Ui.wrap());
+        }
+        else column(a, content, all, reset);
         refresh[0].run();   // the tags, the Recommended: lines and the card summary
+    }
+
+    /** Asks, then gives the settings the player changed back to what is recommended for this phone */
+    private static void recommended(MainActivity a, Game g, Runnable again) {
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.game_use_recommended), g.name))
+                .setMessage(Tx.s(R.string.game_the_settings_you_changed_for))
+                .setPositiveButton(Tx.s(R.string.game_use_recommended), (x, w) -> { Prefs.backToRecommended(a, g.titleId); custom = false; again.run(); })
+                .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
     /** A phone: the sections one under the other, each a label over its card and its line; Advanced folded under its label until opened (Show / Hide) */

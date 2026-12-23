@@ -462,7 +462,7 @@ final class GroupsHome extends FrameLayout {
     // ---- The bottom: the chosen game and what can be done with it ----
 
     private void buildFoot() {
-        LinearLayout foot = s.wide ? new Lean(true) : new LinearLayout(a);
+        LinearLayout foot = s.wide ? new Slab.Lean(s, true, edge.left) : new LinearLayout(a);
         foot.setOrientation(LinearLayout.VERTICAL);
         foot.setClickable(true);   // a tap beside the buttons is not one on the slices behind
         foot.setClipChildren(false);
@@ -493,7 +493,7 @@ final class GroupsHome extends FrameLayout {
         main = new Slab.Btn(s, "", s.col(R.color.groups_lilac), s.col(R.color.groups_night), s.wide ? 40 : 28, s.wide ? 44 : 14, Slab.HEAVY, false, null);
         main.setAllCaps(true);
         more = new Slab.Btn(s, "", s.col(R.color.groups_second), s.col(R.color.groups_white), s.wide ? 29 : 25, s.wide ? 30 : 14, Slab.BOLD, false, null);
-        LinearLayout row = s.wide ? new Lean(false) : new LinearLayout(a);
+        LinearLayout row = s.wide ? new Slab.Lean(s, false, edge.left) : new LinearLayout(a);
         row.setClipChildren(false);
         if (s.wide) {
             row.setPaddingRelative(s.px(73) + edge.left, 0, 0, 0);
@@ -521,7 +521,7 @@ final class GroupsHome extends FrameLayout {
     }
 
     private void buildCorner(boolean none) {
-        LinearLayout corner = s.wide ? new Lean(null) : new LinearLayout(a);
+        LinearLayout corner = s.wide ? new Slab.Lean(s, null, edge.left) : new LinearLayout(a);
         corner.setClipChildren(false);
         float tall = s.wide ? 58 : 46, size = s.wide ? 29 : 23, side = s.wide ? 28 : 14;
         int fill = s.col(R.color.groups_second), ink = s.col(R.color.groups_white);
@@ -758,36 +758,6 @@ final class GroupsHome extends FrameLayout {
         for (int i = 0; i < 40; i++) {
             paint.setAlpha(60 + at.nextInt(120));
             k.drawCircle(at.nextFloat() * getWidth(), at.nextFloat() * getHeight(), dp * (.5f + at.nextFloat() * .7f), paint);
-        }
-    }
-
-    /** The dark leaning ground under the bottom's buttons, and the bright piece the action row starts with */
-    private final class Lean extends LinearLayout {
-        private final Boolean start;   // true the foot, false its action row, null the corner
-
-        Lean(Boolean start) {
-            super(a);
-            this.start = start;
-            setWillNotDraw(false);
-        }
-
-        @Override protected void onDraw(Canvas k) {
-            float w = getWidth(), h = getHeight(), slant = Math.abs(s.lean) * h, over = s.px(200);
-            Path p = new Path();
-            if (start == null) { p.moveTo(slant, 0); p.lineTo(w + over, 0); p.lineTo(w + over, h); p.lineTo(0, h); }
-            else {
-                float end = start ? w - slant : s.px(66) + edge.left;
-                p.moveTo(-over, 0);
-                p.lineTo(end + slant, 0);
-                p.lineTo(end, h);
-                p.lineTo(-over, h);
-            }
-            p.close();
-            paint.setColor(s.col(Boolean.FALSE.equals(start) ? R.color.groups_lilac : R.color.groups_night));
-            int n = k.save();
-            if (s.rtl) k.scale(-1, 1, w / 2, 0);
-            k.drawPath(p, paint);
-            k.restoreToCount(n);
         }
     }
 }

@@ -1751,4 +1751,12 @@
     <string name="groups_update_paused">Pembaruan dijeda pada %1$s. Kamu sudah bisa bermain</string>
     <string name="groups_update_waiting">Pembaruan menunggu giliran. Kamu sudah bisa bermain</string>
     <string name="home_layout_groups">Grup</string>
+    <string name="groups_controls_sound">Kontrol dan suara</string>
+    <string name="groups_files_mods">File dan mod</string>
+    <string name="groups_about_picture">Tampilan game</string>
+    <string name="groups_about_speed">Seberapa lancar game berjalan</string>
+    <string name="groups_about_controls_sound">Hanya untuk game ini</string>
+    <string name="groups_about_saves">Progres Anda di game ini</string>
+    <string name="groups_about_files">Game itu sendiri</string>
+    <string name="groups_about_advanced">Untuk menguji dan memperbaiki masalah</string>
 </resources>

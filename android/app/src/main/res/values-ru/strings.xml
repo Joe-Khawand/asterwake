@@ -1775,4 +1775,12 @@
     <string name="groups_update_paused">Обновление приостановлено на %1$s. Уже можно играть</string>
     <string name="groups_update_waiting">Обновление ждёт своей очереди. Уже можно играть</string>
     <string name="home_layout_groups">Группы</string>
+    <string name="groups_controls_sound">Управление и звук</string>
+    <string name="groups_files_mods">Файлы и моды</string>
+    <string name="groups_about_picture">Как выглядит игра</string>
+    <string name="groups_about_speed">Насколько плавно идёт игра</string>
+    <string name="groups_about_controls_sound">Только для этой игры</string>
+    <string name="groups_about_saves">Ваш прогресс в этой игре</string>
+    <string name="groups_about_files">Сама игра</string>
+    <string name="groups_about_advanced">Для проверки и устранения проблем</string>
 </resources>

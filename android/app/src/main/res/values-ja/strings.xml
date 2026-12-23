@@ -1751,4 +1751,12 @@
     <string name="groups_update_paused">更新は %1$s で一時停止中。今すぐ遊べます</string>
     <string name="groups_update_waiting">更新は順番待ちです。今すぐ遊べます</string>
     <string name="home_layout_groups">グループ</string>
+    <string name="groups_controls_sound">操作とサウンド</string>
+    <string name="groups_files_mods">ファイルとMOD</string>
+    <string name="groups_about_picture">ゲームの見た目</string>
+    <string name="groups_about_speed">ゲームの滑らかさ</string>
+    <string name="groups_about_controls_sound">このゲームのみ</string>
+    <string name="groups_about_saves">このゲームの進行状況</string>
+    <string name="groups_about_files">ゲーム本体</string>
+    <string name="groups_about_advanced">テストと問題の解決用</string>
 </resources>

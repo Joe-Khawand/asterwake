@@ -1760,4 +1760,12 @@
     <string name="groups_update_paused">Güncelleme %1$s ilerlemede duraklatıldı. Şimdi oynayabilirsin</string>
     <string name="groups_update_waiting">Güncelleme sırasını bekliyor. Şimdi oynayabilirsin</string>
     <string name="home_layout_groups">Gruplar</string>
+    <string name="groups_controls_sound">Kontroller ve ses</string>
+    <string name="groups_files_mods">Dosyalar ve modlar</string>
+    <string name="groups_about_picture">Oyunun görünümü</string>
+    <string name="groups_about_speed">Oyunun ne kadar akıcı çalıştığı</string>
+    <string name="groups_about_controls_sound">Yalnızca bu oyun için</string>
+    <string name="groups_about_saves">Bu oyundaki ilerlemeniz</string>
+    <string name="groups_about_files">Oyunun kendisi</string>
+    <string name="groups_about_advanced">Test ve sorun giderme için</string>
 </resources>
