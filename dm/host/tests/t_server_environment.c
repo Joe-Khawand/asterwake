@@ -48,6 +48,20 @@ int main(void) {
         // oe::ServerEnvironmentType 1 is lp1 (the game's enum-to-name table): the type agrees with the identifier. oe::GetServerEnvironmentType reaches it through the sdk's PLT
         CHECK(type() == 1, "the server environment type is retail lp1 (1)");
     }
+    // Address to name: a caller that ignores the error still reads terminated strings, and a buffer of size 0 is not written
+    typedef int name_info32(const void *, unsigned, char *, unsigned, char *, unsigned, int);
+    typedef int name_info64(const void *, unsigned, char *, size_t, char *, size_t, int);
+    name_info32 *n32[2] = {hook("_ZN2nn6socket11GetNameInfoEPK8sockaddrjPcjS4_ji"), hook("_ZN2nn6socket11GetNameInfoEPK8sockaddrjPcjS4_jiPKNS0_14ResolverOptionEm")};
+    name_info64 *n64[2] = {hook("_ZN2nn6socket11GetNameInfoEPKNS0_8SockAddrEjPcmS4_mNS0_12NameInfoFlagE"), hook("_ZN2nn6socket11GetNameInfoEPKNS0_8SockAddrEjPcmS4_mNS0_12NameInfoFlagEPKNS0_14ResolverOptionEm")};
+    for (int i = 0; i < 4; i++) {
+        char h[2] = "h", v[2] = "v"; int first, second;
+        if (i < 2 ? !n32[i] : !n64[i - 2]) continue;
+        if (i < 2) { first = n32[i]("", 16, h, 0, v, 2, 0); CHECK(*h == 'h' && !*v, "only the service name is cleared"); second = n32[i]("", 16, h, 2, NULL, 2, 0); }
+        else { first = n64[i - 2]("", 16, h, 0, v, 2, 0); CHECK(*h == 'h' && !*v, "only the service name is cleared"); second = n64[i - 2]("", 16, h, 2, NULL, 2, 0); }
+        CHECK(first == SK_EAI_FAIL && second == SK_EAI_FAIL && !*h, "no name, and an error");
+    }
+    static const char *const texts[] = {"_ZN2nn6socket11GAIStrErrorEi", "_ZN2nn6socket11GAIStrErrorENS0_7AiErrnoE", "_ZN2nn6socket9HStrErrorEi", "_ZN2nn6socket9HStrErrorENS0_6HErrnoE"};
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) { const char *(*text)(int) = hook(texts[i]); CHECK(text && text(1) && *text(1), "a resolver error has a text"); }
     CHECK(unexpected == 0, "environment queries need no event, applet or network operation");
     printf("server environment: %d checks, %d failed\n", checks, failed);
     return failed != 0;

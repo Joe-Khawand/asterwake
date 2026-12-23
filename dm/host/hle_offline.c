@@ -98,6 +98,15 @@ HLE_FORCE("_ZN2nn6socket8RecvFromEiPvmiP8sockaddrPj", "offline (cut)", long, h_s
 HLE_FORCE("_ZN2nn6socket11GetAddrInfoEPKcS2_PK8addrinfoPPS3_", "name resolution (cut): EAI_FAIL", int, h_sk_Gai2, const char *h, const char *s, const void *hint, void **res) { (void)hint; NET_TRACE("socket::GetAddrInfo \"%.80s\" \"%.20s\" -> EAI_FAIL", h ? h : "(null)", s ? s : "(null)"); if (res) *res = NULL; return SK_EAI_FAIL; }
 HLE_FORCE("_ZN2nn6socket12FreeAddrInfoEP8addrinfo", "pairs with GetAddrInfo (cut)", void, h_sk_FreeAi2, void *ai) { (void)ai; }
 HLE_FORCE("_ZN2nn6socket11GAIStrErrorENS0_7AiErrnoE", "resolver error text", const char *, h_sk_GaiStr, int e) { (void)e; return "network unavailable"; }
+HLE_FORCE("_ZN2nn6socket11GAIStrErrorEi", "resolver error text", const char *, h_sk_GaiStr2, int e) { return h_sk_GaiStr(e); }
+HLE_FORCE("_ZN2nn6socket9HStrErrorEi", "resolver error text", const char *, h_sk_HStr, int e) { return h_sk_GaiStr(e); }
+HLE_FORCE("_ZN2nn6socket9HStrErrorENS0_6HErrnoE", "resolver error text", const char *, h_sk_HStr2, int e) { return h_sk_GaiStr(e); }
+// Address to name. A caller that ignores the error still reads terminated strings. The forms with a ResolverOption pass only that after these arguments
+static int sk_no_name(char *host, size_t hn, char *serv, size_t sn) { if (host && hn) *host = 0; if (serv && sn) *serv = 0; return SK_EAI_FAIL; }
+HLE_FORCE("_ZN2nn6socket11GetNameInfoEPK8sockaddrjPcjS4_ji", "address to name (cut): EAI_FAIL", int, h_sk_NameInfo, const void *a, unsigned an, char *h, unsigned hn, char *s, unsigned sn, int f) { (void)a; (void)an; (void)f; return sk_no_name(h, hn, s, sn); }
+HLE_FORCE("_ZN2nn6socket11GetNameInfoEPK8sockaddrjPcjS4_jiPKNS0_14ResolverOptionEm", "address to name (cut): EAI_FAIL", int, h_sk_NameInfoOpt, const void *a, unsigned an, char *h, unsigned hn, char *s, unsigned sn, int f) { (void)a; (void)an; (void)f; return sk_no_name(h, hn, s, sn); }
+HLE_FORCE("_ZN2nn6socket11GetNameInfoEPKNS0_8SockAddrEjPcmS4_mNS0_12NameInfoFlagE", "address to name (cut): EAI_FAIL", int, h_sk_NameInfo2, const void *a, unsigned an, char *h, size_t hn, char *s, size_t sn, int f) { (void)a; (void)an; (void)f; return sk_no_name(h, hn, s, sn); }
+HLE_FORCE("_ZN2nn6socket11GetNameInfoEPKNS0_8SockAddrEjPcmS4_mNS0_12NameInfoFlagEPKNS0_14ResolverOptionEm", "address to name (cut): EAI_FAIL", int, h_sk_NameInfoOpt2, const void *a, unsigned an, char *h, size_t hn, char *s, size_t sn, int f) { (void)a; (void)an; (void)f; return sk_no_name(h, hn, s, sn); }
 // SDK 11's overloads with plain sockaddr / int arguments (Big Brain Academy: Brain vs. Brain, through Pia)
 HLE_FORCE("_ZN2nn6socket7ConnectEiPK8sockaddrj", "offline (cut)", int, h_sk_Connect2, int s, const void *a, unsigned n) { (void)s; (void)a; (void)n; NET_TRACE("socket::Connect -> fail"); return sk_plain_fail(); }
 HLE_FORCE("_ZN2nn6socket6AcceptEiP8sockaddrPj", "offline (cut)", int, h_sk_Accept2, int s, void *a, unsigned *n) { (void)s; (void)a; (void)n; return sk_plain_fail(); }

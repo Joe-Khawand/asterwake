@@ -75,6 +75,7 @@ static int swkbd_check(void *out, const uint8_t *arg, int sdk, size_t work_off, 
     if (!arg[ARG_CHECK]) return CHECK_OK;
     memcpy(&fn, arg + ARG_CHECK_FN, 8); if (sdk >= 18) { memcpy(&fn2, arg + ARG_CHECK_FN2, 8); memcpy(&user, arg + ARG_CHECK_USER, 8); }
     memcpy(&buf, out, 8); memcpy(&cap, (uint8_t *)out + 8, 8); memcpy(&mbuf, arg + work_off + 0x10, 8);
+    if (sdk >= 13 && sdk < 18) mbuf = NULL;   // where these SDKs keep it is not known (swkbd_show): never write through a guess
     if ((!fn && !fn2) || !buf || cap < 2) return CHECK_OK;
     static uint8_t spare[0x7d4]; if (!mbuf) mbuf = spare;
     memset(mbuf, 0, sizeof spare); memset(buf, 0, cap);   // 0x7d4: GetRequiredTextCheckWorkBufferSize

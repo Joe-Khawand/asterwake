@@ -852,6 +852,10 @@ HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKci", "fsp-srv; cache storage → host 
 HLE_FORCE("_ZN2nn2fs18DeleteCacheStorageEi", "fsp-srv; cache storage → deletes the host directory", Result, h_fs_DeleteCache, int index) {
     char b[1100]; rm_tree(cache_dir(index, b, sizeof b)); return RES_OK;
 }
+// Deleting a save by its ID: a game learns IDs only from the save list, which the host does not give, so no ID names a save here. Nothing is deleted
+static Result delete_save_by_id(uint64_t id) { LOG("[YELLOW] fs DeleteSaveData %#llx: no save has this ID, nothing deleted", (unsigned long long)id); return RES_FS(1002); }
+HLE_FORCE("_ZN2nn2fs14DeleteSaveDataEm", "fsp-srv; no save has an ID on the host: target not found", Result, h_fs_DeleteSaveId, uint64_t id) { return delete_save_by_id(id); }
+HLE_FORCE("_ZN2nn2fs14DeleteSaveDataENS0_15SaveDataSpaceIdEm", "fsp-srv; no save has an ID on the host: target not found", Result, h_fs_DeleteSaveIdIn, int space, uint64_t id) { (void)space; return delete_save_by_id(id); }
 HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKc", "fsp-srv; cache storage 0 → host directory (SDK 11 one-argument form, Monster Hunter Rise)", Result, h_fs_MountCache0, const char *name) { return h_fs_MountCache(name, 0); }
 // Save data size (Monster Hunter Rise, SDK 11): the save directory has no size of its own, so it reports 256 MB of data, more than a game asks for, and a 16 MB journal: a
 // journal is the smaller of the two on a console, and with both equal a game that takes data - journal as its free room found none. An extension is remembered for the run, as a game may

@@ -187,14 +187,15 @@ HLE_FORCE_BIG("_ZN2nn2oe14ExecuteProgramEiPKvm", "launch another program of the 
 }
 // Restart the application (Super Smash Bros. Ultimate after a language change, once the choice is saved); on hardware it does not return. The SDK reads the null applet proxy.
 // Without a front end that starts it again the host only ends, and the player opens the game
-HLE_FORCE_BIG("_ZN2nn2oe28RequestToRelaunchApplicationEv", "restart the application: the front end starts it again in a new process; never returns", void, h_oe_Relaunch, void) {
-    LOG("oe::RequestToRelaunchApplication: the game asks to restart");
-    program_switch(PROGRAM_RESTART, NULL, 0);
-    LOG("[RED] oe::RequestToRelaunchApplication: nothing starts it again; it ends here, start it again");
+static void restart(const char *call, const void *param, size_t n) {
+    LOG("oe::%s(%zu bytes of parameters): the game asks to restart", call, n);
+    if (n > LAUNCH_PARAM_MAX) { LOG("[RED] oe::%s: parameter cut to %d bytes", call, LAUNCH_PARAM_MAX); n = LAUNCH_PARAM_MAX; }
+    program_switch(PROGRAM_RESTART, param, n);
+    LOG("[RED] oe::%s: nothing starts it again; it ends here, start it again", call);
     end_process();
 }
-// ponytail: the launch parameters for the next start are dropped with the restart itself
-HLE_FORCE("_ZN2nn2oe14RestartProgramEPKvm", "restart this program with parameters: as RequestToRelaunchApplication; never returns", void, h_oe_RestartProgram, const void *param, size_t n) { (void)param; (void)n; h_oe_Relaunch(); }
+HLE_FORCE_BIG("_ZN2nn2oe28RequestToRelaunchApplicationEv", "restart the application: the front end starts it again in a new process; never returns", void, h_oe_Relaunch, void) { restart("RequestToRelaunchApplication", NULL, 0); }
+HLE_FORCE_BIG("_ZN2nn2oe14RestartProgramEPKvm", "restart this program; the next start pops the parameters; never returns", void, h_oe_RestartProgram, const void *param, size_t n) { restart("RestartProgram", param, param ? n : 0); }
 // Super Mario Party Jamboree's Switch 2 program asks at boot; the SDK's version asks the applet proxy, which the host never opens
 HLE_FORCE("_ZN2nn2oe19IsTensorRtSupportedEv", "Tensor RT cores: the host has none", unsigned, h_oe_TensorRt, void) { return 0; }
 HLE_FORCE("_ZN2nn2oe16DisableRecordingEv", "video recording switch; the host has no system recording", void, h_oe_DisableRec, void) {}

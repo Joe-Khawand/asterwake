@@ -28,6 +28,10 @@ static int on_program(void *ctx, int index, const void *param, size_t n, const c
     (void)users; asked.calls++; asked.index = index; asked.n = n; if (n && n <= sizeof asked.param) memcpy(asked.param, param, n);
     return ctx == &asked && asked.take;
 }
+static int on_restart(void *ctx, int index, const void *param, size_t n, const char *users) {   // in a child: the exit code says what arrived
+    (void)ctx; (void)users;
+    _exit(index != PROGRAM_RESTART ? 2 : n == 3 && !memcmp(param, "a\0b", 3) ? 50 : n == 0 ? 51 : n == LAUNCH_PARAM_MAX ? 52 : 3);
+}
 static void abort_exit(int sig) { (void)sig; dprintf(2, "[RED] t_oe child kind=%d: 10 s watchdog timeout\n", child_kind); _exit(97); } // the old-version die in the child process can be checked, avoiding a crash report or core
 static void *focus_burst(void *p) { (void)p; for (int i = 0; i < 17; i++) { dm_focus_set(2); dm_focus_set(1); } return NULL; }
 static void *mode_burst(void *p) { (void)p; for (int i = 0; i < 17; i++) dm_set_opmode(i % 2); return NULL; }
@@ -300,6 +304,15 @@ int main(void) {
             fflush(stdout); pid_t child = fork(); int st = 0;
             if (!child) { signal(SIGALRM, SIG_DFL); alarm(1); asked.take = 1; if (k) h_oe_Relaunch(); else h_oe_ExecProgram(1, NULL, 0); _exit(1); }
             CHECK(waitpid(child, &st, 0) == child && WIFSIGNALED(st) && WTERMSIG(st) == SIGALRM, k ? "a restart the front end took never returns to the game" : "ExecuteProgram the front end took never returns to the game");
+        }
+        for (int k = 0; k < 3; k++) {   // a restart hands its parameters to the next start: given, absent, too long
+            static uint8_t big[LAUNCH_PARAM_MAX + 9]; fflush(stdout); pid_t child = fork(); int st = 0;
+            if (!child) {
+                alarm(5); nxhost_program_callback(on_restart, NULL);
+                if (k == 0) h_oe_RestartProgram("a\0b", 3); else if (k == 1) h_oe_RestartProgram(NULL, 9); else h_oe_RestartProgram(big, sizeof big);
+                _exit(1);
+            }
+            CHECK(waitpid(child, &st, 0) == child && WIFEXITED(st) && WEXITSTATUS(st) == 50 + k, k == 0 ? "RestartProgram passes the parameter's bytes" : k == 1 ? "RestartProgram without a parameter passes none" : "RestartProgram cuts a parameter that is too long");
         }
         uint8_t b[4] = {9, 9, 9, 9}; size_t n = 7;
         unsetenv("DM_LAUNCH_PARAM"); unsetenv("DM_PREV_PROGRAM");

@@ -168,6 +168,8 @@ int main(void) {
         CHECKED("shh", "good"); CHECK(!r && g_called == 2 && !g_sub[0], "refused silently: %d boxes, '%s'", g_called, g_sub);
         setenv("DM_KBD", "bad", 1); CHECKED("", NULL); CHECK(r == 0x29F, "DM_KBD's refused text: %#x", r); unsetenv("DM_KBD");
     }
+    g_sdk = 15; mkarg(1, 16, hero, 4); arg[0x3d0] = 1; REQ(0x3d8, (void *)check); REQ(0x4e0, (void *)8); g_reply = "bad"; g_second = "good"; g_checked = 0;   // a wild pointer where the message's buffer would be
+    r = swkbd_show(&str, arg, stub); CHECK(!r && g_checked == 2 && !strcmp(g_sub, "taken") && !strcmp((char *)sbuf, "good"), "SDK 15: the message goes to the host's own buffer: %#x, '%s'", r, g_sub);
     printf("12 modeless keyboard: ready on the first Calc, and an Appear is cancelled\n");
     unsigned (*minit)(void **, void *, size_t) = hook("_ZN2nn5swkbd16ModelessKeyboard10InitializeEPvm"), (*mappear)(void **, void *) = hook("_ZN2nn5swkbd16ModelessKeyboard6AppearERKNS0_19ModelessKeyboardArgE"); int (*mcalc)(void **) = hook("_ZN2nn5swkbd16ModelessKeyboard4CalcEv");
     static uint64_t mwork[0x280 / 8]; void *mk = NULL; CHECK(!mcalc(&mk) && !mappear(&mk, arg), "used before Initialize");

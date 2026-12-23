@@ -62,6 +62,8 @@ int main(void) {
     IS(h_fs_FileTimeStamp(times, "s:/f"), OK); CHECK(times[0] > 1700000000 && times[1] >= times[0] && times[2] > 1700000000, "created, modified and read times in seconds");
     IS(h_fs_FileTimeStamp(times, "s:/none"), NOT_FOUND); IS(h_fs_FileTimeStamp(times, "s:/d"), NOT_FOUND);
 
+    IS(h_fs_DeleteSaveId(1), 1002); IS(h_fs_DeleteSaveIdIn(1, 1), 1002); IS(h_fs_FileTimeStamp(times, "s:/f"), OK);
+
     IS(h_fs_Commit("s"), OK); CHECK(g_nfail == 0, "a refused call is no failed save write: the save commits");
 
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
