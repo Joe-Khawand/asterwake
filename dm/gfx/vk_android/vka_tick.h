@@ -17,4 +17,14 @@ static inline int vka_tick_add(vka_tick *t, int64_t ns) {
 }
 // Whether the vsyncs come at 60 Hz and are still coming. A 90, 144 or 50 Hz panel has none to give: the caller keeps its own clock
 static inline int vka_tick_60(const vka_tick *t, int64_t now) { return t->ms > 0 && fabs(t->ms - VKT_MS) < 0.5 && now - t->last < 100000000; }
+
+// Frames too many in line for the screen. ms: how long a finished frame waited for the compositor. When every one of 300 frames waited more than a whole vsync (and 3 ms to spare),
+// one frame can go without the screen ever running dry: 1 = the game may sit out one vsync. A stutter that used the line up within those frames keeps it
+#define VKT_LINE 300
+typedef struct { double low; int n; } vka_line;
+static inline int vka_line_add(vka_line *l, double ms) {
+    if (!l->n || !(ms >= l->low)) l->low = ms;
+    if (++l->n < VKT_LINE) return 0;
+    l->n = 0; return l->low > VKT_MS + 3;
+}
 #endif

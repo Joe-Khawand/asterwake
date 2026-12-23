@@ -23,5 +23,14 @@ int main(void) {
     CHECK(t.n == 103, "two refreshes nobody saw still count: %llu", (unsigned long long)t.n);
     CHECK(!vka_tick_60(&t, ns + 200000000), "no refresh for 0.2 s (screen off): not followed");
     vka_tick_add(&t, ns + 60000000000); CHECK(t.n == 104 && vka_tick_60(&t, ns + 60000000000), "after a minute's pause one vsync, followed again");
+    // A screen that takes one frame a vsync, a GPU that needs 5 ms a frame but 60 ms for one in the middle: the frames waiting before, after and once the line is short again
+    vka_line l = {0}; double most = 0, last = 0; int skips = 0; double ready = 0, taken = 0; int64_t tick = 0;
+    for (int f = 0; f < 3000; f++, tick++) {
+        double sub = tick * VKT_MS; ready = fmax(sub, ready) + (f == 500 ? 60 : 5); taken = fmax(ceil(ready / VKT_MS) * VKT_MS, taken + VKT_MS); last = taken - ready; most = fmax(most, last);
+        if (vka_line_add(&l, last)) { skips++; tick++; }
+    }
+    CHECK(most > 2 * VKT_MS && last < VKT_MS + 3 && skips >= 1 && skips <= 4, "one slow frame left %.0f ms of waiting, %d vsyncs sat out, %.0f ms at the end", most, skips, last);
+    l = (vka_line){0}; skips = 0; for (int f = 0; f < 3000; f++) skips += vka_line_add(&l, f % 200 ? 45 : 2);
+    CHECK(!skips, "a stutter every 200 frames uses the line: it stays");
     printf("== %d failed ==\n", g_bad); return g_bad != 0;
 }

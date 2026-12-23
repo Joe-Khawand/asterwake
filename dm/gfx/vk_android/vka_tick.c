@@ -1,7 +1,8 @@
 // The game's pace follows the panel (DM_PRESENT_LINK, live, on; 0 = a clock of the host's own, as before). As with the display link on the Mac (nvn_mtl.m mtl_link_wait_tick),
 // AcquireTexture waits for the next vsync, and goes on at once when one has already passed. On a clock of its own the game ran at 60.00 Hz while a panel that calls itself 60 Hz
 // showed 59.75 (AYN Thor): every four seconds one more frame waited in the swapchain, until all of its images did, and each frame of a game that holds 60 fps reached the screen
-// 75 to 111 ms after its last submission (five to seven refreshes; games below 60 fps: 26 ms). The player felt it as late controls. One frame a vsync never fills the queue.
+// 75 to 111 ms after its last submission (five to seven refreshes; games below 60 fps: 26 ms). The player felt it as late controls. One frame a vsync does not add to the line;
+// what a loading screen or a slow GPU frame left in it goes one frame at a time: the game sits out one vsync while the screen shows the next in line (vka_tick_skip)
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_tick.h"
@@ -12,7 +13,7 @@
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cv, g_wake;   // a vsync came; the ticks are wanted again. CLOCK_MONOTONIC (tick_start)
-static vka_tick g_t; static uint64_t g_want; static int g_up;   // g_want: when somebody last asked; g_up: 1 = the thread runs, -1 = no ticks on this system
+static vka_tick g_t; static uint64_t g_want; static int g_up, g_skip;   // g_want: when somebody last asked; g_up: 1 = the thread runs, -1 = no ticks on this system
 void vka_perf_thread(int nice); uint64_t now_ns(void);   // vka_perf.c, the host
 int vka_present_generates(void);  // vka_present.c: frame generation is on
 
@@ -52,10 +53,11 @@ static int tick_until(uint64_t n, uint64_t timeout_ns) {
     while (g_t.n < n) if (pthread_cond_timedwait(&g_cv, &g_mu, &ts)) return g_t.n >= n;
     return 1;
 }
+void vka_tick_skip(void) { pthread_mutex_lock(&g_mu); g_skip = 1; pthread_mutex_unlock(&g_mu); }
 int mtl_link_wait_tick(int vsyncs, uint64_t timeout_ns) {
     if (!mtl_link_active()) return 0;
     static uint64_t started;   // the vsync the frame before started on
-    pthread_mutex_lock(&g_mu); int ok = tick_until(started + (uint64_t)(vsyncs < 1 ? 1 : vsyncs), timeout_ns); if (ok) started = g_t.n; pthread_mutex_unlock(&g_mu);
+    pthread_mutex_lock(&g_mu); int ok = tick_until(started + (uint64_t)(vsyncs < 1 ? 1 : vsyncs) + (uint64_t)g_skip, timeout_ns); g_skip = 0; if (ok) started = g_t.n; pthread_mutex_unlock(&g_mu);
     return ok;
 }
 // vi::GetDisplayVsyncEvent (hle_sdk16.c): the next vsync after *seen

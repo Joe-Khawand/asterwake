@@ -21,6 +21,7 @@
 #endif
 #include "vka_present_fit.h"
 #include "vka_ovl.h"
+#include "vka_tick.h"
 #include "../../host/companion.h"
 #include "../../host/audio_sync.h"
 #include <android/native_window.h>
@@ -767,20 +768,25 @@ static pq_item g_pq[PQ];
 static uint64_t g_pq_in, g_pq_read, g_pq_done, g_pq_fill;   // tickets: reserved, taken by the present thread, shown; filled (a ticket is reserved by the game's present, filled when the replay reaches it: vka_worker.c)
 
 static void pres_note(uint64_t n, double t) { if (!n) return; g_pres[n % PRING].n = n; g_pres[n % PRING].t = t; }
+void vka_tick_skip(void);   // vka_tick.c
 static void timing_poll(void) {
     if (!V.display_timing || !g_swap || !vk.vkGetPastPresentationTimingGOOGLE) return;
     VkPastPresentationTimingGOOGLE pt[16]; uint32_t n = 16;
     if (vk.vkGetPastPresentationTimingGOOGLE(V.dev, g_swap, &n, pt) < 0) return;
     for (uint32_t i = 0; i < n; i++) pres_note(pt[i].presentID, pt[i].actualPresentTime / 1e9);
     // Every 300 game frames: from the moment a frame's last submission was handed to the queue to its first refresh on screen (the host's share of the input latency)
-    static double lat[300]; static int nl;
+    static double lat[300], low = 1e9; static int nl; static vka_line line;
     for (uint32_t i = 0; i < n; i++) {
+        // From the frame's work done to the compositor taking it: the loader gives that time as whole refreshes (actual - earliest) and the rest (the margin)
+        double waited = pt[i].actualPresentTime < pt[i].earliestPresentTime ? 0 : (pt[i].actualPresentTime - pt[i].earliestPresentTime + pt[i].presentMargin) / 1e6;
+        if (vka_line_add(&line, waited)) vka_tick_skip();
+        if (waited < low) low = waited;
         uint64_t id = pt[i].presentID; if (!id || g_filled[id % PRING].n != id || pt[i].actualPresentTime <= g_filled[id % PRING].ns) continue;
         lat[nl++] = (pt[i].actualPresentTime - g_filled[id % PRING].ns) / 1e6;
         if (nl == 300) {
             for (int a = 1; a < nl; a++) for (int b = a; b > 0 && lat[b - 1] > lat[b]; b--) { double x = lat[b]; lat[b] = lat[b - 1]; lat[b - 1] = x; }
-            VLOG("present latency: last submission to screen p50/p90 %.1f/%.1f ms over %d frames (DM_VK_PRESENT_ORDER=%d)", lat[150], lat[270], nl, (int)VKA_ENV("DM_VK_PRESENT_ORDER", 1));
-            nl = 0;
+            VLOG("present latency: last submission to screen p50/p90 %.1f/%.1f ms over %d frames (DM_VK_PRESENT_ORDER=%d); finished frames waited at least %.1f ms", lat[150], lat[270], nl, (int)VKA_ENV("DM_VK_PRESENT_ORDER", 1), low);
+            nl = 0; low = 1e9;
         }
     }
 }
