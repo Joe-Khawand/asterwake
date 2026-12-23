@@ -19,12 +19,9 @@ final class ThorProfile {
     /** The default before it (aw391 to aw403), kept as the backup in every game's driver picker (NX_THOR_DRIVER_OQ): Mesa 944ddb8, also without the occlusion query wait
      *  (android/tools/thor-turnip/build.sh oq) */
     static final String OQ = "Turnip_944ddb8_aw_oqnowfi";
-    /** Kirby Air Riders' default (NX_THOR_DRIVER_R3): Turnip v27.0.0-20261117-r3 (Mesa 01638af, the bundled driver until 0.3.51-aw186). Its menus' one-time lighting
-     *  bake comes out faded on the Mesa 944ddb8 builds and right on this one (2026-12-05); no host or profile cause found, the host's pool fixes check no driver */
+    /** Turnip v27.0.0-20261117-r3 (Mesa 01638af, the bundled driver until 0.3.51-aw186), a pick in every game's driver picker (NX_THOR_DRIVER_R3). Kirby Air Riders started on
+     *  it until 2026-12-23: its menus' one-time lighting bake came out faded on the Mesa 944ddb8 builds (2026-12-05). Every game starts on DRIVER now */
     static final String R3 = "Mesa_Turnip_v27.0.0-20261117-r3";
-    /** The bundled driver Ocarina and Kirby start on without a pick of their own (the main screen's pick does not count): R3 for Kirby when the APK has it, else DRIVER */
-    static String driverFor(String title) { return KIRBY_AIR_RIDERS.equals(title) && BuildConfig.NX_THOR_DRIVER_R3 ? R3 : DRIVER; }
-    private static String assetOf(String name) { return R3.equals(name) ? "thor/turnip-r3.zip" : "thor/turnip.zip"; }
     /** What the driver picker shows for our own builds, null for any other folder (R3 keeps its own name). Their folders stay the IDs a game's pick stores */
     static String label(String folder) {
         return DRIVER.equals(folder) ? Tx.s(R.string.thor_driver_default) : OQ.equals(folder) ? Tx.s(R.string.thor_driver_oq) : null;
@@ -63,15 +60,15 @@ final class ThorProfile {
         return present(c, DRIVER) && String.valueOf(BuildConfig.VERSION_CODE).equals(readStamp(stamp(c, DRIVER))) ? DRIVER : null;
     }
     static boolean needsDriver(Context c, String title) {
-        return BuildConfig.NX_THOR_DRIVER && supportsBundledDriver(title) && GpuDriver.choice(c, title) == null && !present(c, driverFor(title));
+        return BuildConfig.NX_THOR_DRIVER && supportsBundledDriver(title) && GpuDriver.choice(c, title) == null && !present(c, DRIVER);
     }
     /** The game's Thor default, which only its own pick (GpuDriver.choice, checked first) replaces: the main screen's pick, which every driver install also sets, does not */
     static boolean bundledSelected(Context c, String title) {
-        return supportsBundledDriver(title) && present(c, driverFor(title));
+        return supportsBundledDriver(title) && present(c, DRIVER);
     }
     // The importer and game run in separate processes and may first request the same archive concurrently.
     static synchronized void ensureDriver(Context c, String title) throws IOException {
-        if (needsDriver(c, title)) installOnce(c, driverFor(title), assetOf(driverFor(title)));
+        if (needsDriver(c, title)) installOnce(c, DRIVER, "thor/turnip.zip");
     }
     /** The bundled builds on any Adreno phone, so every game's driver picker lists them (DRIVER is the default on the 6xx, 7xx and 8xx: startsOnBundled); a
      *  removed one comes back at the next start, as the bundled companions do. Reads files: off the UI thread */
@@ -93,7 +90,7 @@ final class ThorProfile {
         java.util.List<String[]> l = new java.util.ArrayList<>();
         if (BuildConfig.NX_THOR_DRIVER) l.add(new String[] {DRIVER, "thor/turnip.zip"});
         if (BuildConfig.NX_THOR_DRIVER_OQ) l.add(new String[] {OQ, "thor/turnip-oq.zip"});
-        if (BuildConfig.NX_THOR_DRIVER_R3) l.add(new String[] {R3, assetOf(R3)});
+        if (BuildConfig.NX_THOR_DRIVER_R3) l.add(new String[] {R3, "thor/turnip-r3.zip"});
         return l;
     }
     /** A bundled build installed by an older APK (its stamp another version code): the game's start installs them again (GameActivity.readinessHold) before it opens

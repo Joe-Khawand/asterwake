@@ -9,8 +9,8 @@ On supported Adreno 6xx, 7xx and 8xx devices, Asterwake defaults to **Universal 
 **Turnip c5ef4bd · Asterwake, Adreno 6xx–8xx** in the driver list. Other devices default to **System**.
 
 A driver you pick for a game takes priority. Otherwise, the game uses its recommended driver if it has one,
-then the default from Settings. On supported Adreno devices, Ocarina of Time uses Universal v3 and Kirby Air Riders
-uses the bundled R3 driver when available for correct outdoor lighting. Changing the default in Settings alone
+then the default from Settings. On supported Adreno devices, Ocarina of Time and Kirby Air Riders
+use Universal v3. Changing the default in Settings alone
 won't switch these games to a different driver.
 
 | Game | Driver |

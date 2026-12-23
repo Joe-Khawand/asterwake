@@ -71,7 +71,7 @@ class Fixture {
         GpuDriver.selected = null; Prefs.in.put("gpu_driver",0); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==1);   // a main-screen pick (a driver install sets one) keeps the game's default
         Prefs.in.clear();
         ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==1);
-        check(new File(c.dir, ThorProfile.R3).isDirectory() && ThorProfile.driverFor(k).equals(ThorProfile.R3) && ThorProfile.driverFor(o).equals(ThorProfile.DRIVER));   // Kirby starts on r3, Ocarina on the default
+        check(new File(c.dir, ThorProfile.DRIVER).isDirectory() && !new File(c.dir, ThorProfile.R3).exists());   // Kirby starts on the same driver as every game
         for (String old : new String[] {"old_bundled", "old_picked", "by_hand"}) {   // builds of an older APK (our stamp), one of them picked, and one the player installed
             new File(c.dir, old).mkdir(); if (!old.equals("by_hand")) new File(new File(c.dir, old), ".bundled").createNewFile();
         }

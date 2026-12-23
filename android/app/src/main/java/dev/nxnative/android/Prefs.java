@@ -353,7 +353,7 @@ final class Prefs {
     static String recommendedDriver(Context c, String titleId) {
         if (titleId == null) return null;
         if (titleId.equals(pinnedFor)) return pinnedDriver;
-        if (ThorProfile.bundledSelected(c, titleId)) return ThorProfile.driverFor(titleId);
+        if (ThorProfile.bundledSelected(c, titleId)) return ThorProfile.DRIVER;
         Profile p = Profile.of(titleId);
         if (p == null) return null;
         if (p.recommend.isEmpty()) return ThorProfile.defaultRecommendation(c);
@@ -362,7 +362,7 @@ final class Prefs {
         if (want == null) return ThorProfile.defaultRecommendation(c);
         java.util.Map<String, java.util.Map<String, String>> inst = new java.util.LinkedHashMap<>();
         java.util.List<GpuDriver.Info> drivers = GpuDriver.installed(c);   // the bundled Turnip first: the stock and test builds beside it sort ahead of it by folder
-        drivers.sort(java.util.Comparator.comparing(i -> !i.dir.getName().equals(ThorProfile.driverFor(titleId))));
+        drivers.sort(java.util.Comparator.comparing(i -> !i.dir.getName().equals(ThorProfile.DRIVER)));
         for (GpuDriver.Info i : drivers) inst.put(i.dir.getName(), facts(c, i.dir.getName()));
         return Recommend.resolveDriver(want, sys, inst, of(c).getString("gpu_driver", ""));
     }

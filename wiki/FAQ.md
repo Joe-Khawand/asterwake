@@ -14,7 +14,7 @@ Short answers, with links to the page that has the detail.
 
 **Do I need a computer?** No, except it is recommended for Mario Kart World.
 
-**Which GPU driver should I use?** Start with Universal v3 on supported Adreno 6xx, 7xx or 8xx devices. Kirby Air Riders recommends R3 for lighting. Other GPUs start on System. See [GPU drivers](GPU-Drivers).
+**Which GPU driver should I use?** Start with Universal v3 on supported Adreno 6xx, 7xx or 8xx devices. Other GPUs start on System. See [GPU drivers](GPU-Drivers).
 
 **The game is slow or the phone is hot.** See [Getting higher FPS](Getting-Higher-FPS) and [Heat and battery](Heat-and-Battery). A phone cooler helps.
 
