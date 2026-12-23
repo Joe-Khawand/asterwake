@@ -477,6 +477,7 @@ class Tools(Fixture):
         def fake_rewrite(py, srcs, out, jobs, g, in_process=False, reuse=None):   # the rewriter's input as it reads it (nso.py), as its output
             for m, src in srcs.items():
                 (out / f'{m}.patched.bin').write_bytes(bytes(nso.read(str(pack_android.rewriter_src(src, out, m))).image)); (out / f'{m}.android.key').write_text(pack_android.rewrite_key(src, g) + '\n')
+            return []   # no parts for swap_in: the files are in the pack already
         packs = {}
         for tag, src in (('folder', self.dump), ('nup', self.nup)):
             out = self.root / f'pack-{tag}'; self.addCleanup(shutil.rmtree, out, True)
@@ -543,6 +544,7 @@ class Descriptor(Fixture):
         def fake_rewrite(py, srcs, out, jobs, g, in_process=False, reuse=None):
             for m, src in srcs.items():
                 (out / f'{m}.patched.bin').write_bytes(bytes(nso.read(str(pack_android.rewriter_src(src, out, m))).image)); (out / f'{m}.android.key').write_text(pack_android.rewrite_key(src, g) + '\n')
+            return []   # no parts for swap_in: the files are in the pack already
         packs = {}
         for tag, src in (('file', self.nup), ('fd', self.stand)):
             out = self.root / f'pack-{tag}'; self.addCleanup(shutil.rmtree, out, True)
