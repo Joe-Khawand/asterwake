@@ -830,7 +830,7 @@ public final class PackService extends Service {
             if (!finishGpu(j)) { save(j, true); return; }
         } else if (!j.interruptedGpuPass() || !j.gpuCompleteFor(this)) {
             return;   // a stale request must never claim completion
-        } else j.finishGpu();
+        } else j.finishGpu(this);
         j.state("done", null, null);
         save(j, true);
     }
@@ -863,7 +863,7 @@ public final class PackService extends Service {
                     () -> stopReason != null || autoReason != null || gameNeedsGpu(j, scope));
             stepLog(j, gpu.message);
             if (stopReason != null) break;
-            if (gpu.complete) { j.finishGpu(); return true; }
+            if (gpu.complete) { j.finishGpu(this); return true; }
             if (gpu.again && again++ < GPU_AGAIN) continue;   // (a shader whose compile ended the process is left out by the next one)
             if (!gpu.cancelled) {
                 j.fail(new PrepareText.Failure(getString(R.string.prepare_gpu_failed), gpu.message, PrepareText.FIX_RETRY));

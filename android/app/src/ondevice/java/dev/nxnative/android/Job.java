@@ -659,11 +659,14 @@ final class Job {
     }
 
     boolean gpuCompleteFor(Context context) {
-        if (!gpuComplete()) return false;
+        if (!gpuComplete() || !gpuPassOf(installed(context))) return false;
         ComputeProgress progress = ComputeProgress.forBuild(context, titleId(), buildKey());
         return progress != null && progress.done == progress.total;
     }
 
+    /** Whether the pass ended under this install of the app. An app update can change what the stored shader parts must contain, which only the native pass can tell: one pass runs
+     *  after each update (it compiles nothing when all still fit), so that the first play does not find them old */
+    synchronized boolean gpuPassOf(long installed) { return o.optLong("gpu_app", 0) == installed; }
     synchronized boolean gpuComplete() { return o.optBoolean("gpu_complete"); }
     synchronized boolean gpuRecheck() { return o.optBoolean("gpu_recheck"); }
     synchronized boolean interruptedGpuPass() {
@@ -703,10 +706,10 @@ final class Job {
         try { o.put("old_built", library); }
         catch (JSONException e) { throw new IllegalStateException(e); }
     }
-    synchronized void finishGpu() {
+    synchronized void finishGpu(Context context) {
         o.remove("gpu_recheck");
         o.remove("old_built");
-        try { o.put("gpu_complete", true); }
+        try { o.put("gpu_complete", true).put("gpu_app", installed(context)); }
         catch (JSONException e) { throw new IllegalStateException(e); }
     }
 

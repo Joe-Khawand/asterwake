@@ -374,6 +374,13 @@
 - **Fix:** general: every module is rewritten in `<pack>/.rewrite-<module>/` and all go in together at the end (`swap_in`), by renames, under the marker `.swapping`. The swap waits while a game runs (`NX_GAME_RECORD`), and a game that starts waits for a swap. A stop at any point leaves the old version whole or a pack the next run completes. Until the new library and its GPU pass are complete, Play uses the older whole library (`Pack.olderLibrary`; after a failed GPU pass the new one); the job pauses while the game runs. An older library whose shader ABI is neither this app's nor in `NX_DMSH_VK_ABI_COMPAT` cannot be played: that update has to finish first. The pack holds both versions until the update is done. Tests: `test_pack_android.py` (`Swap`), `test_android_gamelist.py`, `test_android_gpu_prepare.py`. Not yet run on a phone.
 - **Found on:** every prepared game (seen with Burnout Paradise and Mario Kart World).
 
+### The first play after an app update compiles shaders that were already made (Android)
+
+- **Symptom:** (Android) a completely prepared game stutters in its first play after an app update. The game's log says `shader parts made before play: with other settings than this start's`, and only after that play does Home make them again.
+- **Cause:** which switches the stored shader parts were made with (`<cache>.parts.set`) is compared by the native side alone: at the game's first start, or in the GPU pass. Home saw a complete record and ran no pass.
+- **Fix:** general: `Job.finishGpu` notes the app's install time (`gpu_app` in `job.json`), and a complete record counts only for that install (`Job.gpuPassOf`). After an update Home runs the GPU pass once for each prepared game, in the background; the pass tries the stored parts and compiles only those that no longer fit. Play during it starts at once with the old parts. Test: `test_android_gpu_prepare.py`.
+- **Found on:** Ocarina of Time; applies to every prepared game whose shader parts are made before play.
+
 ### Play asks "Not everything is built yet" while an update renews a complete game (Android)
 
 - **Symptom:** (Android) after an app update, Play on a game that was built completely shows "Not everything is built yet" with **Start anyway** while its drawing parts are renewed: about one minute in Mario Kart World, six in Ocarina of Time.

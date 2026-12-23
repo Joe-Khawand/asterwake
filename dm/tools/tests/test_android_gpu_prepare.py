@@ -325,7 +325,7 @@ public class Handoff {
         int next() { return nextStep; } String state() { return stage; }
         boolean publishedPack() { return packOk; } boolean apkChanged() { return !fresh; }
         String buildKey() { return generated ? "key" : null; } String titleId() { return "id"; } int program() { return 0; }
-        void finishGpu() { completed=true; recheck=false; }
+        void finishGpu(Handoff c) { completed=true; recheck=false; }
         void stepNote(String step, String text) { if (!"pack".equals(step)) throw new AssertionError(step); }
         void state(String s, String reason, String error) { stage=s; why=reason; }
         void fail(PrepareText.Failure f) { stage="failed"; }
@@ -451,6 +451,7 @@ public class Handoff {
         receipts = job_src[job_src.index('    boolean needsPublishedGpuPass'):job_src.index('    synchronized boolean gpuComplete()')]
         eligible = job_src[job_src.index('    synchronized boolean interruptedGpuPass()'):job_src.index('    synchronized void startGpuRecheck()')]
         phase = next(line for line in job_src.splitlines() if 'synchronized boolean gpuPhase()' in line)
+        noted = job_src[job_src.index('    synchronized void finishGpu(Context context)'):job_src.index('    /** The step to show:')]
         # Replace only the Android framework types, keeping the tile discovery and queue implementation intact.
         code = r'''
 import java.io.*;
@@ -466,6 +467,13 @@ class Context {
     static int BIND_AUTO_CREATE=1; static String ACTIVITY_SERVICE="activity";
     Object getSystemService(String name) { return new ActivityManager(); }
     String getPackageName() { return "example"; }
+}
+class JSONException extends Exception {}
+class JSONObject {
+    Map<String,Object> m=new HashMap<>();
+    JSONObject put(String k, Object v) throws JSONException { m.put(k,v); return this; }
+    void remove(String k) { m.remove(k); }
+    long optLong(String k, long other) { return m.containsKey(k) ? (Long)m.get(k) : other; }
 }
 class Home {
     static class MainActivity extends Context {
@@ -509,7 +517,9 @@ class Home {
         boolean gpuUserPaused() { return userPause; } boolean gpuComplete() { return savedComplete; }
         boolean preparesGpu() { return true; } boolean apkChanged() { return false; }
         boolean publishedPack() { return true; } int next() { return -1; }
+        JSONObject o=new JSONObject(); static long install=1; static long installed(Context c) { return install; }
         PHASE
+        NOTED
         RECEIPTS
         ELIGIBLE
     }
@@ -548,7 +558,10 @@ class Home {
         assert DumpCheck.work.mkdir(); j.file=Job.fileOf(DumpCheck.work); assert j.file.createNewFile();
         j.dump=new File(root,"dump"); j.pack=new File(root,"pack"); g.gameDir=j.dump.getPath(); g.packDir=j.pack.getPath();
         assert gpuRecheck(p.a,g)==j;
-        ComputeProgress.v2.done=100; assert gpuRecheck(p.a,g)==null; ComputeProgress.v2.done=50;
+        // a complete record counts for the app install whose pass ended: an update runs one pass before the next play, and only one
+        ComputeProgress.v2.done=100; assert gpuRecheck(p.a,g)==j;   // no note: from an app before it
+        j.finishGpu(p.a); assert gpuRecheck(p.a,g)==null;
+        Job.install=2; assert gpuRecheck(p.a,g)==j; j.finishGpu(p.a); assert gpuRecheck(p.a,g)==null; ComputeProgress.v2.done=50;
         j.state="paused"; assert gpuRecheck(p.a,g)==null; j.state="done";
         g.packDir=new File(root,"other").getPath(); assert gpuRecheck(p.a,g)==null; g.packDir=j.pack.getPath();
         int reads=Job.reads; g.gameDir="/external/game"; assert gpuRecheck(p.a,g)==null && Job.reads==reads;
@@ -599,7 +612,7 @@ class Home {
             src = Path(d) / 'Home.java'
             src.write_text(code.replace('METHODS', methods).replace('DRAIN', drain)
                            .replace('COMEBACK', resume).replace('POLLING', polling)
-                           .replace('PLAYING', playing).replace('PHASE', phase).replace('RECEIPTS', receipts).replace('ELIGIBLE', eligible)
+                           .replace('PLAYING', playing).replace('PHASE', phase).replace('NOTED', noted).replace('RECEIPTS', receipts).replace('ELIGIBLE', eligible)
                            .replace('android.os.', '').replace('android.app.ActivityManager', 'ActivityManager').replace('android.util.Log', 'Log'))
             subprocess.run(['javac', '-d', d, str(src)], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'Home', d], check=True)
