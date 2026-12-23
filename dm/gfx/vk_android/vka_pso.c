@@ -219,7 +219,7 @@ static VkPipelineCache g_pc; static char g_pc_path[1024], g_pw_path[1100], g_pw_
 static uint64_t g_ngfx, g_ncs, g_nfail, g_ncs_over, g_create_ns, g_frame_made;   // all pipelines made (frame path, background and prewarm); g_frame_made / g_create_ns: on the frame path only
 static uint64_t g_probe_hit, g_probe_miss, g_probe_miss_ns;          // GPL: the cache-only try before a link (VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)
 static _Atomic uint64_t g_save_ns_total, g_hy_draws, g_pw_wait_ns;
-static void pw_load(void); static void pw_start(void); static int pw_save(void); static void unf_load(void); static int pw_pick_on(void);
+static void pw_load(void); static void pw_start(int nt, int hold); static int pw_save(void); static void unf_load(void); static int pw_pick_on(void);
 static void *saver_main(void *a);
 static pthread_mutex_t g_save_mu = PTHREAD_MUTEX_INITIALIZER;   // one save at a time (the saver thread, a forced save)
 // Mesa's Android API 35 build hides maintenance8. Without synchronized merge,
@@ -374,7 +374,7 @@ static void pc_open_once(void) {
     pred_conf(n == 0);
     pthread_t th;
     if (!pthread_create(&th, NULL, saver_main, NULL)) { pthread_detach(th); g_sv_up = 1; }
-    pw_start();
+    pw_start(VKA_ENV("DM_VK_PREWARM", V.qcom_old ? 0 : 4), VKA_ENV("DM_VK_PREPARE", 1) ? VKA_ENV("DM_VK_PREPARE_SLOTS", VKPG_CAP_MAX) : 0);
 }
 static void pc_open(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, pc_open_once); }   // (the prewarm threads it starts call it too: they wait for it)
 // The cache and the prewarm list to their files. vkGetPipelineCacheData runs without g_mu (the cache is internally synchronized): holding it there kept the replay thread's
@@ -2018,7 +2018,7 @@ static char g_pw_cost_path[1100];
 static int g_pw_cost_dirty;
 static pw_entry *g_pw_set; static size_t g_pw_setcap, g_pw_setn;   // their hashes
 static uint8_t *g_pw_load; static size_t g_pw_load_len; static uint32_t g_pw_load_n;   // the loaded records, read by the prewarm threads (not changed after pw_load)
-static _Atomic uint32_t g_pw_next, g_pw_next_mesh, g_pw_tix, g_pw_done, g_pw_made, g_pw_had, g_pw_bad; static int g_pw_threads; static uint64_t g_pw_t0;
+static _Atomic uint32_t g_pw_next, g_pw_next_mesh, g_pw_tix, g_pw_done, g_pw_made, g_pw_had, g_pw_bad; static int g_pw_threads; static uint64_t g_pw_t0; static pthread_mutex_t g_pw_start_mu = PTHREAD_MUTEX_INITIALIZER;
 // -2 opening, -1 disabled for this run, 0..99 checking recipes or saving, 100 complete,
 // -3 some recipes failed, -4 the session is warm but its files could not be saved.
 static _Atomic int g_prepare_state = -2;
@@ -2853,7 +2853,7 @@ static void hold_plan(void) {
 
 static void *pw_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-prewarm"); vka_fp_host("vk-prewarm");
-    pc_open();   // wait until pw_start has published the actual number of workers
+    pc_open(); pthread_mutex_lock(&g_pw_start_mu); pthread_mutex_unlock(&g_pw_start_mu);   // wait until pw_start has published the actual number of workers
     setpriority(PRIO_PROCESS, 0, 10);   // this thread (Linux: per-thread nice), under the game's threads
     uint32_t n = g_pw_target, nm = g_pw_mesh, me = atomic_fetch_add(&g_pw_tix, 1);
     const size_t *offs = g_pw_order;
@@ -3066,10 +3066,9 @@ static void pw_source_start(void) {
     else { fclose(f); atomic_store(&g_source_progress, -3); }
 }
 static int pw_running(void) { return g_pw_threads > 0 && atomic_load(&g_pw_done) < (uint32_t)g_pw_threads; }   // (after pc_open: the threads are counted; each adds to g_pw_done as it ends)
-static void pw_start(void) {
+static void pw_start(int nt, int hold) {   // nt threads (0: off); hold: the boot hold's slots, 0 without it
     g_prep_floor = VKA_ENV("DM_VK_PSO_PREP_MIN_AVAIL_MB", 1024);
     g_prep_guard = VKA_ENV("DM_VK_PSO_PREP_GUARD", 1);
-    int nt = VKA_ENV("DM_VK_PREWARM", V.qcom_old ? 0 : 4);
     uint32_t max = (uint32_t)VKA_ENV("DM_VK_PREWARM_MAX", 8192);
     g_pw_target = g_pw_load_n < max ? g_pw_load_n : max;
     if (nt > 0 && max && !g_pw_load_n) pw_source_start();
@@ -3080,15 +3079,35 @@ static void pw_start(void) {
     if (saver) heavy_load();   // select with the shaders earlier runs found long on this driver
     if (g_pw_target && !pw_order(saver)) { atomic_store(&g_prepare_state, -3); return; }
     // With the boot hold, as many threads as its slots (DM_VK_PREPARE_SLOTS); once play starts, the gate's play cap applies. Without the hold, at most 4 threads.
-    int hold = VKA_ENV("DM_VK_PREPARE", 1) ? VKA_ENV("DM_VK_PREPARE_SLOTS", VKPG_CAP_MAX) : 0;
     if (hold > nt) nt = hold;
     if (nt > (hold ? VKPG_CAP_MAX : 4)) nt = hold ? VKPG_CAP_MAX : 4;
     if (!saver) heavy_load();   // the shaders earlier runs found long on this driver (build_end)
     g_pw_t0 = now_ns(); g_pw_threads = 0;
     atomic_store(&g_prepare_state, 0);
+    pthread_mutex_lock(&g_pw_start_mu);
     for (int i = 0; i < nt; i++) { pthread_t th; if (!vka_compiler_thread(&th, pw_main, NULL)) { pthread_detach(th); g_pw_threads++; } }
+    pthread_mutex_unlock(&g_pw_start_mu);
     if (!g_pw_threads) { free(g_pw_order); atomic_store(&g_prepare_state, -3); }
     VLOGQ(pso, "prewarm: %u pipeline keys of earlier runs made ahead on %d background threads (DM_VK_PREWARM=0 off)", saver ? g_pw_target : g_pw_load_n, g_pw_threads);
+}
+
+// The import process, after the compute pass and the shader parts: the pipelines earlier runs recorded, into the driver's cache, so the first start after an app update that changed
+// their shaders finds them there instead of making them in its hold. limit(arg) (only on this thread): the workers the phone allows now, 0 = stop. 0 = done, or nothing it can
+// do (what is left is made at the start, as before), 1 = stopped at a limit with some made: a new process goes on (those are read from the cache), -1 = no renderer
+__attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)(void *), void *arg) {
+    vka_fp_host("vk-import");
+    if (!vka_init()) return -1;
+    pc_open();
+    if (!g_pw_load_n || V.qcom_old || g_pw_threads || limit(arg) <= 0) return 0;
+    pthread_mutex_lock(&g_prep_mu); g_prep_decided = 1; pthread_mutex_unlock(&g_prep_mu);   // (no submission decides here: there is no hold, and no work of one)
+    pw_start(4, 0);   // (the gate sets how many compile at once)
+    int stopped = 0;
+    for (uint64_t saved = now_ns(); pw_running(); usleep(100000)) {
+        if (!stopped && limit(arg) <= 0) { stopped = 1; atomic_store(&g_prep_low, 1); }
+        if (now_ns() - saved > 30000000000ull) { saved = now_ns(); vka_pso_checkpoint(); }   // (Play ends this process: what it made stays)
+    }
+    vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
+    return atomic_load(&g_prep_low) && atomic_load(&g_pw_made);
 }
 
 // ---------- Graphics pipelines: the lookup ----------

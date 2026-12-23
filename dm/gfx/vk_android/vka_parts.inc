@@ -115,7 +115,11 @@ static void pt_open_play(void) {
     pt_line(made); pt_line(now);
     VRED("shader parts made before play: with other settings than this start's, so some are not found and are compiled during play. Made with: %s. Now: %s. The next preparation makes those again",
          made[0] ? made : "none", now[0] ? now : "none");
-    pt_progress(0, g_pt_n, 0);
+    // The record goes back to 0 of what the pass had (all its parts, which the store may not hold); one a pass has opened already says how far that pass is, and stays
+    const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100]; unsigned done = 0, all = 0; FILE *f = NULL;
+    if (base && snprintf(path, sizeof path, "%s.parts", base) < (int)sizeof path) f = fopen(path, "r");
+    int read = f && fscanf(f, "1 %*x %u %u", &done, &all) == 2 && all; if (f) fclose(f);
+    if (!read) pt_progress(0, g_pt_n, 0); else if (done >= all) pt_progress(0, all, 0);
 }
 static VkPipelineCache pt_cache(const ptrec *r) {   // the driver's cache of one stored part, VK_NULL_HANDLE when the blob is damaged
     uint8_t *z = malloc(r->len), *b = malloc(r->raw); uLongf raw = r->raw; VkPipelineCache c = VK_NULL_HANDLE; uint64_t t0 = now_ns();

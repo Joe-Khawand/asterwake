@@ -381,6 +381,13 @@
 - **Fix:** general: `Job.finishGpu` notes the app's install time (`gpu_app` in `job.json`), and a complete record counts only for that install (`Job.gpuPassOf`). After an update Home runs the GPU pass once for each prepared game, in the background; the pass tries the stored parts and compiles only those that no longer fit. Play during it starts at once with the old parts. Test: `test_android_gpu_prepare.py`.
 - **Found on:** Ocarina of Time; applies to every prepared game whose shader parts are made before play.
 
+### The first start after an app update waits minutes on "Compiling pipelines" (Android)
+
+- **Symptom:** (Android) after an app update that changes a game's shaders, the first start stays on "Compiling pipelines" for minutes, although Home had finished the update (Ocarina of Time: 2,488 pipelines, 188 made after about 50 s).
+- **Cause:** the pipelines earlier runs recorded (`<cache>.keys`) were made only by the game itself, in the hold at its start. The background pass made the compute pipelines and the shader parts, not these. A start during that pass also set its count of made shader parts back to 0.
+- **Fix:** general: after the shader parts, the pass makes the recorded pipelines into the driver's cache (`nxhost_vk_prepare_logged`), within the same limits for memory and heat, and saves every 30 s, so a pass ended by Play keeps its work. The next start finds them in the cache. A first start with nothing recorded waits as before, and what the pass did not reach is made at the start. `pt_open_play` leaves the count of an open pass alone. Tests: `t_vk_nvn.c`, groups `logged` and `parts`. Not yet run on a phone.
+- **Found on:** Ocarina of Time; applies to every game that has been played before.
+
 ### Play asks "Not everything is built yet" while an update renews a complete game (Android)
 
 - **Symptom:** (Android) after an app update, Play on a game that was built completely shows "Not everything is built yet" with **Start anyway** while its drawing parts are renewed: about one minute in Mario Kart World, six in Ocarina of Time.
