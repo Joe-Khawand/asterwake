@@ -1144,7 +1144,11 @@ HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv; host mounts: an add-on content or c
         if (aoc_release(name) || (dm_account_users() < 2 && !getenv("DM_UNMOUNT_DROP"))) return;
         PATH_LOCK(); pthread_mutex_lock(&g_lock);
         for (int i = 0; i < g_nmnt; i++)
-            if (g_mnt[i].save && !strcmp(g_mnt[i].name, name)) { LOGQ(fs, "fs unmount %s (save %s)", name, g_mnt[i].commit[0] ? g_mnt[i].commit : g_mnt[i].dir); g_mnt[i].name[0] = 0; }
+            if (g_mnt[i].save && !strcmp(g_mnt[i].name, name)) {
+                LOGQ(fs, "fs unmount %s (save %s)", name, g_mnt[i].commit[0] ? g_mnt[i].commit : g_mnt[i].dir); g_mnt[i].name[0] = 0;
+                int txn = g_mnt[i].txn_root, shared = 0; for (int j = 0; j < g_nmnt; j++) shared |= g_mnt[j].name[0] && g_mnt[j].txn_root == txn;
+                if (txn >= 0 && !shared && atomic_load(&g_mnt[txn].first_write_ns)) LOG("fs unmount %s: the game wrote to this save without a Commit, the writes are dropped (as on the console)", name);
+            }
         pthread_mutex_unlock(&g_lock);
         return;
     }
