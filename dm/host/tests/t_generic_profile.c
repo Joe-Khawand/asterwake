@@ -41,11 +41,7 @@ int main(void) {
     generic_render_configure("3");
     assert(!dm_generic_render_cond);
     generic_render_configure(NULL);
-#ifdef DM_GENERIC_COND_TRIAL
-    assert(dm_generic_render_cond == 2);
-#else
-    assert(!dm_generic_render_cond);
-#endif
+    assert(dm_generic_render_cond == 2);   // a game without a profile honours its render conditions
     generic_render_configure("10");
     assert(!dm_generic_render_cond);
     generic_render_configure("0");

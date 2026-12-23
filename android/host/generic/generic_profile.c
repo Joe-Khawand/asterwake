@@ -8,10 +8,8 @@ struct generic_profile dm_generic;
 int dm_generic_render_cond;
 
 void generic_render_configure(const char *value) {
-#ifdef DM_GENERIC_COND_TRIAL
-    // Only the separate comparison build. Explicit values still select the control paths.
+    // Honoured in every game: 2 draws what no recorded report decides, so a pair somebody else writes hides nothing.
     if (!value) { dm_generic_render_cond = 2; return; }
-#endif
     dm_generic_render_cond = value && !strcmp(value, "2") ? 2 : value && !strcmp(value, "1");
 }
 
