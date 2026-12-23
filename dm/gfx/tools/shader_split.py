@@ -3645,8 +3645,8 @@ NV_STAGES = ['vs', 'ps', 'gs', 'hs', 'ds', 'cs']   # NVN stage order
 COMMON, TREES = None, {}   # Unity common strings and borrowed type trees (given when the pool starts)
 ZDICTS, _ZD = {}, {}       # zstd dictionaries by ID (given when the pool starts) and their digested form in this process
 
-LARGE_FILE = int(os.environ.get('DM_SPLIT_LARGE', 256 << 20))   # bytes: a file read whole at least this large is read by one pool worker at a time (scan_file_in)
-WORKER_FILE = 64 << 20   # bytes: the largest file a file worker of the phone reads whole (PackService allows each worker 512 MiB)
+LARGE_FILE = int(os.environ.get('DM_SPLIT_LARGE', 256 << 20))   # bytes: a file no archive reader takes at least this large is scanned by one pool worker at a time (scan_file_in)
+WORKER_FILE = 64 << 20   # bytes: from here on a file is mapped, not read whole (scan_whole), and left to the phone's main interpreter (PackService allows each file worker 512 MiB)
 LARGE_LOCK = None   # the pool's lock for such files; None in this process (InProcess runs one job at a time)
 
 def _pool_init(common, trees, zdicts={}, large_lock=None):
@@ -4836,9 +4836,7 @@ def scan_open(args, ext, stream):
     found = Shaders(); trees = {}
     if head and ext.lower() == '.ucas' and len(args) == 2:
         # A physical partition may start with a block from any member. Keep its offsets and map its bytes.
-        from romfs import mapped_bytes
-        with open(path, 'rb') as f, mapped_bytes(f) as d:
-            return scan_buffer(d, path, rel, head, found, trees)
+        return scan_buffer(map_file(path), path, rel, head, found, trees)
     if len(args) > 2 and args[2][0] == b'ARH':   # ARH1 and ARH2 share archive jobs
         arh_shaders(path, rel, args[2][1], found)
         return rel, uniq_keys(found), var_pairs(found), trees
@@ -4965,10 +4963,19 @@ def scan_open(args, ext, stream):
     finally:
         if large: LARGE_LOCK.release()
 
-def scan_whole(path, rel, head, found, trees, stream):   # scan_file_in for a file no archive reader took: read whole, decoded by its first bytes, then scanned
-    if head and path.lower().endswith('.pak') and head[:4] != ZSTD_MAGIC:
-        from romfs import mapped_bytes
-        with open(path, 'rb') as f, mapped_bytes(f) as d:
+def map_file(path):
+    """A file's bytes as a mapping: its pages are the system's to take back, where a copy of a 4 GB movie file in the process had Android stop the preparation.
+    Not closed here: a reader that stops leaves searches of it in its traceback, and closing it under them raises BufferError in place of the reader's reason.
+    It goes with its last user"""
+    from romfs import mapped_bytes
+    with open(path, 'rb') as f: return mapped_bytes(f)
+
+def scan_whole(path, rel, head, found, trees, stream):   # scan_file_in for a file no archive reader took: mapped when large, else read whole, decoded by its first bytes, then scanned
+    if head and head[:4] != ZSTD_MAGIC and (path.lower().endswith('.pak') or os.path.getsize(path) >= min(LARGE_FILE, WORKER_FILE)):
+        try: d = map_file(path)
+        except OSError as e: print(f'/{rel}: read whole, not mapped ({e})', flush=True)   # a split file has no single fd to map, and an expanded .nup member needs disk space
+        else:
+            stream.close()
             return scan_buffer(d, path, rel, head, found, trees)
     # Drop header read-ahead before rewinding. A seek within the buffer would join
     # the buffered prefix and the rest of the file, briefly holding a second copy.

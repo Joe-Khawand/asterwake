@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import tracemalloc
 import unittest
 from unittest.mock import patch
 
@@ -77,6 +78,24 @@ class Workers(unittest.TestCase):
         self.assertEqual(many, one)
         self.assertNotIn('lz4', said)
         self.assertNotIn('the file workers stopped', said)
+
+    def test_a_large_file_is_not_copied_into_memory(self):
+        # Kirby Air Riders' 4 GB movie file, searched as one copy, had Android stop the preparation at every try
+        path = Path(self.files[0][0]).parent / 'movie.bin'
+        path.write_bytes(bytes(16 << 20) + bnsh(vs(900), ps(900)) + bytes(16 << 20))
+        broken = path.with_name('broken.bin')   # an exception's traceback holds searches of the mapping
+        broken.write_bytes(b'UnityFS\0' + bytes(4 << 20))
+        for generic in (False, True):
+            with self.subTest(generic=generic), patch.object(split, 'GENERIC', generic), patch.object(split, 'WORKER_FILE', 2 << 20):
+                split._pool_init(None, {}, {})
+                tracemalloc.start()
+                try: got = split.scan_file((str(path), path.name)); peak = tracemalloc.get_traced_memory()[1]
+                finally: tracemalloc.stop()
+                self.assertEqual(len(got[1]), 2)
+                self.assertLess(peak, 8 << 20)
+                with contextlib.redirect_stdout(io.StringIO()): why = split.scan_file((str(broken), broken.name))[3]
+                self.assertNotIn('BufferError', repr(why))
+                self.assertTrue(why)
 
     def test_unreadable_file_is_named_once(self):
         bad = Path(self.files[1][0])

@@ -415,6 +415,14 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Check:** `dm/tools/tests/test_split_stream.py`. Pokopia's split of update 655360 from a `.nup` on the Mac, J=1: before 109 s, peak footprint 15.49 GB (max RSS 7.49 GB); after, a full package 69 s, 6.41 GB (byte-identical tables and package); with `DM_SPLIT_SELECTED=1` 72 s, 0.91 GB footprint (max RSS 2.80 GB, mostly the files' mapped pages), identical tables, 8,161 records byte-identical to the full package's and 123,265 empty ones (a 206 MB package instead of 4.3 GB).
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#android) (GitHub issues #33, #39, #68 and two discussions).
 
+### A shader split that copies a large file into memory (Android)
+
+- **Symptom:** the phone's Prepare stops during "Finding the shaders" ("stopped by Android … times"), each resume a few seconds after it starts and at the same file count; Android's `lowmemorykiller` names the pack process at 4.1 to 4.5 GB.
+- **Cause:** `scan_whole` read every loose file no archive reader takes into memory as one copy, so the process grew by the size of the largest one: a 4 GB movie file in Kirby Air Riders. The file never finished, so every resume began with it again. With or without the profile-free finder.
+- **Fix:** general: such a file of 64 MB or more (`WORKER_FILE`) that is not a zstd frame is searched through a mapping, whose pages the kernel can take back. A compressed member of a `.nup` is expanded into an unlinked temporary file first (`$DM_TEMP`, the member's size on disk while it is read). A split dump, which has no single file to map, and a member with no room for its temporary file are still read whole (a line in `split.log` says so).
+- **Check:** `dm/tools/tests/test_split_workers.py` (`test_a_large_file_is_not_copied_into_memory`). On the Mac, peak memory footprint: a 1 GB file without shaders 1,128 MB before, 54 MB after, 11 s and 13 s; 300 MB files with a shader in a `.nup`, stored raw 370 and 55 MB, compressed 729 and 100 MB, the same shaders. Not run on a phone yet.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md), prepared without its profile.
+
 ### A null-pool buffer from a game heap that ran out
 
 - **Symptom:** a null-pool buffer even with virtual pools working ([Virtual memory pools mapped onto one physical pool](nvn-objects.md#virtual-memory-pools-mapped-onto-one-physical-pool)).

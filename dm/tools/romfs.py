@@ -401,6 +401,10 @@ class _Map:
 class _BytesMap(_mmap.mmap):
     # Match bytes and the virtual _Map for multi-byte shader marker searches.
     def __contains__(self, value): return self.find(value) >= 0
+    def index(self, value, *span):
+        found = self.find(value, *span)
+        if found < 0: raise ValueError('subsection not found')
+        return found
 
 
 def mapped_bytes(f):
