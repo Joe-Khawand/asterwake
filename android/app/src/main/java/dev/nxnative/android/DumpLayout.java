@@ -389,6 +389,16 @@ final class DumpLayout {
         return out;
     }
 
+    /** The language codes the game says it has (Nacp.languages), null when its files do not say or cannot be read (no limit then) */
+    static String languages(File dump) {
+        try {
+            Nacp.Control c = details(dump, "en-US");
+            return c == null ? null : c.languages;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** What changes when details may */
     static String detailsKey(File dump, String lang) throws IOException {
         if (Nup.isNup(dump)) return Nup.detailsKey(dump);

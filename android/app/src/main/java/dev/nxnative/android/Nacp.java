@@ -25,12 +25,16 @@ final class Nacp {
     static final class Control {
         final String title, publisher, version;   // null when the NACP has none
         final byte[] icon;                         // a JPEG, null when the folder has none
-        Control(String title, String publisher, String version, byte[] icon) { this.title = title; this.publisher = publisher; this.version = version; this.icon = icon; }
+        final String languages;                    // the codes the game says it has, separated by spaces; null when unknown
+        Control(String title, String publisher, String version, byte[] icon) { this(title, publisher, version, icon, null); }
+        Control(String title, String publisher, String version, byte[] icon, String languages) {
+            this.title = title; this.publisher = publisher; this.version = version; this.icon = icon; this.languages = languages;
+        }
 
         /** This, with what it lacks taken from an older version's (null: none) */
         Control or(Control older) {
             return older == null ? this : new Control(title != null ? title : older.title, publisher != null ? publisher : older.publisher,
-                    version != null ? version : older.version, icon != null ? icon : older.icon);
+                    version != null ? version : older.version, icon != null ? icon : older.icon, languages != null ? languages : older.languages);
         }
     }
 
@@ -103,7 +107,20 @@ final class Nacp {
         String title = entry < 0 ? null : text(titles, entry * 0x300, 0x200);
         String publisher = entry < 0 ? null : text(titles, entry * 0x300 + 0x200, 0x100);
         String version = b.length >= 0x3070 ? text(b, 0x3060, 0x10) : null;
-        return new Control(title, publisher, version, icon);
+        return new Control(title, publisher, version, icon, languages(b));
+    }
+
+    /**
+     * The languages of SupportedLanguageFlag (a u32 at 0x302C, one bit per language), null when the NACP is short or the flag is 0. Bits 16 and 17 are taken as
+     * Polish and Thai, the two SDK 21 added after the 16 (their order in its settings table; not seen in a NACP yet)
+     */
+    static String languages(byte[] b) {
+        if (b.length < 0x3030) return null;
+        long flag = Nup.u32(b, 0x302C);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < LANGUAGES.length + 2; i++)
+            if ((flag >> i & 1) != 0) out.append(out.length() == 0 ? "" : " ").append(i < LANGUAGES.length ? LANGUAGES[i][0] : i == LANGUAGES.length ? "pl" : "th");
+        return out.length() == 0 ? null : out.toString();
     }
 
     static final long MAX_ICON = 1 << 20;

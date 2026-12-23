@@ -5,7 +5,7 @@ import java.io.File;
 /**
  * A folder dump's control data and other programs on the JVM (dm/tools/tests/test_android_dumpmeta.py): Nacp.read, DumpLayout.controlDir and
  * DumpLayout.programDir. Commands, each printing one line: "nacp &lt;control folder&gt; &lt;language tag&gt;" → title|publisher|version|icon size;
- * "details &lt;dump&gt; &lt;language tag&gt;" → the same of a whole dump (DumpLayout.details), and "key &lt;dump&gt;" its detailsKey; "label &lt;dump&gt;" → the name an
+ * "details &lt;dump&gt; &lt;language tag&gt;" → the same of a whole dump (DumpLayout.details), and "key &lt;dump&gt;" its detailsKey, "languages &lt;dump&gt;" its language codes; "label &lt;dump&gt;" → the name an
  * import registers and the one a card with only the title ID gets (Profile.shownName); "control &lt;dump&gt;" and "program &lt;dump&gt; &lt;n&gt;" → the folder found, relative to the dump ("-" for none); "playable &lt;dump&gt;" → the title its card is for
  * (Pack.playableIdOf); "missing &lt;title ID&gt;" → Profile.missing's sentence ("null" for none); "find &lt;dump&gt;" → why Prepare cannot start (DumpLayout.find, "null")
  */
@@ -27,6 +27,7 @@ public final class DumpMetaJvmTest {
                 break;
             }
             case "details": System.out.println(line(DumpLayout.details(new File(a[1]), a[2]))); break;
+            case "languages": System.out.println(DumpLayout.languages(new File(a[1]))); break;
             case "key": System.out.println(DumpLayout.detailsKey(new File(a[1]), "en-US")); break;
             case "label": {
                 Profile.registry = new File(a[2]);
