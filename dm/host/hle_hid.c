@@ -391,6 +391,7 @@ static void note_merged(void) {   // logs the players whose npad the game does n
     }
 }
 static _Atomic uint32_t g_front_players = 1;   // the front end's last dm_pad_players mask (the scripted players of DM_CTL "P<n>" are added to it)
+int dm_pad_several(void) { return (atomic_load(&g_players) & ~1u) != 0; }   // more than player 1 (hle_oe.c, the automatic console mode)
 static void players_refresh(void) { dm_pad_players(atomic_load(&g_front_players)); }
 void dm_pad_players(uint32_t mask) {
     atomic_store(&g_front_players, mask);

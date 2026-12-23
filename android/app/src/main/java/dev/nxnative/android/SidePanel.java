@@ -944,7 +944,7 @@ final class SidePanel extends FrameLayout {
             for (int i = -1; i < 2; i++) {
                 RadioButton b = new RadioButton(act);
                 b.setId(ID_MODE + 1 + i);
-                b.setText(i < 0 ? Tx.s(R.string.game_default_value, Profile.modeName(1 - def)) : Profile.modeName(i));
+                b.setText(i < 0 ? Tx.s(R.string.game_default_value, p == null ? Tx.s(R.string.game_automatic) : Profile.modeName(1 - def)) : Profile.modeName(i));
                 g.addView(b);
             }
             g.check(mode < 0 ? ID_MODE : ID_MODE + 2 - mode);

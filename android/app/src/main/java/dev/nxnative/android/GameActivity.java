@@ -698,6 +698,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         int opMode = Prefs.opMode(this, id);
         if (prof != null) env.addAll(prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
         if ((prof == null || !prof.resolutionLive()) && opMode >= 0) env.add("DM_OPMODE=" + opMode);
+        else if (prof == null) env.add("DM_AUTO_MODE=1");   // docked until the graphics chip does not keep up, then handheld (hle_oe.c)
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target
         // pool for it, and the in-game panel compares a pick with it (Profile.renderRestartNote)
         if (prof != null && prof.renderCfg()) { startRender = Prefs.render(this, prof, id); env.addAll(Profile.renderEnv(startRender)); }

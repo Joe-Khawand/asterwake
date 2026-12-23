@@ -411,7 +411,7 @@ final class GameSettings {
 
         // ---- Picture ----
         if (prof == null || prof.modes() == null)   // Console mode; a game whose Resolution is the two choices Docked and Handheld (Profile.modes) has them there
-            picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(Profile.modeName(modeIndex(a, prof, id))).chevron(a));
+            picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(prof == null && Prefs.opMode(a, id) < 0 ? Tx.s(R.string.game_automatic) : Profile.modeName(modeIndex(a, prof, id))).chevron(a));
         List<ResPresets.Preset> rps = ResPresets.presets(prof);
         boolean simple = Prefs.simpleRes(a, id);   // a game with Resolution presets and the tester rows off (Settings › Help): Resolution's choices alone, no Advanced, and Dynamic resolution only where the profile recommends it (the Upscaler is there for every game)
         if (!rps.isEmpty()) {   // a profile with res_preset rows: one Resolution (window and 3D scene together, ResPresets); Advanced shows the two settings apart
@@ -1258,7 +1258,7 @@ final class GameSettings {
         Profile p = Profile.of(g.titleId);
         int own = Prefs.opMode(a, g.titleId);
         choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_console_mode), g.name), new String[] {Profile.modeName(0), Profile.modeName(1)},
-               Tx.s(R.string.game_default_value, Profile.modeName(defaultModeIndex(a, p, g.titleId))), own >= 0, own >= 0 ? 1 - own : 0,
+               Tx.s(R.string.game_default_value, p == null ? Tx.s(R.string.game_automatic) : Profile.modeName(defaultModeIndex(a, p, g.titleId))), own >= 0, own >= 0 ? 1 - own : 0,
                v -> Prefs.opMode(a, g.titleId, v == null ? -1 : 1 - v), done);
     }
 

@@ -48,6 +48,15 @@ static inline void vkpace_intervals(const vkpace *p, char *b, size_t n) {
         if (w < 0) break; o += (size_t)w;
     }
 }
+// Automatic console mode: 1 once in VKP_HEAVY windows in a row a 3D scene's median GPU time did not fit the period the game asked for most (10 % of slack), then it counts anew.
+// Against the period asked for, not the shortest: a 30 fps game whose menu runs at 60 is not too heavy at 20 ms
+enum { VKP_HEAVY = 4, VKP_SCENE_DRAWS = 200 };
+static inline int vkpace_heavy(int *run, const vkpace *p, double gpu_p50_ms, double draws) {
+    int k = 1; for (int i = 2; i <= VKP_MAXITV; i++) if (p->itv[i] > p->itv[k]) k = i;
+    *run = p->itv[k] && draws >= VKP_SCENE_DRAWS && gpu_p50_ms > k * (1000 / 60.0) * 1.1 ? *run + 1 : 0;
+    if (*run < VKP_HEAVY) return 0;
+    *run = 0; return 1;
+}
 // A thread's scheduling counters (the pace line's second line: where the replay and the encoder threads' wall time goes): /proc/<pid>/task/<tid>/schedstat is
 // "<ns on a core> <ns runnable, waiting for a core> <timeslices>", status has "voluntary_ctxt_switches:" (the thread blocked: a lock, a futex, a fence) and
 // "nonvoluntary_ctxt_switches:" (it was preempted). 1 = parsed

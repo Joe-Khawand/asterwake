@@ -9,9 +9,21 @@
 #include <stdatomic.h>
 #include <unistd.h>
 static _Atomic int g_opmode = -1;
+// Automatic console mode (DM_AUTO_MODE=1: the launcher sets it for a game without a profile whose player picked no mode). Such a game starts docked and draws at its docked size.
+// When the GPU keeps missing the period the game asks for (vka_perf.c pace_tick), the renderer asks for one step down: 1 handheld mode, then, for a game that reads the graphics
+// scale (Switch 2), 2 graphics scale 2 as well: what a player would pick by hand, with the console's own notifications. The step is kept in $DM_TEMP/auto-mode, so the next
+// start begins with it and the picture changes size once a game, not once a start. A mode or scale from the environment is the player's and wins
+static int auto_on(void) { const char *e = getenv("DM_AUTO_MODE"); return e && !strcmp(e, "1") && !getenv("DM_OPMODE") && !getenv("DM_GRAPHICS_SCALE"); }
+static int auto_file(char *b, size_t n) { const char *t = getenv("DM_TEMP"); return t && *t && snprintf(b, n, "%s/auto-mode", t) < (int)n; }
+static int auto_step(void) {   // the step kept by an earlier start, 0 without one
+    char p[1100]; int v = 0; if (!auto_on() || !auto_file(p, sizeof p)) return 0;
+    FILE *f = fopen(p, "re"); if (!f) return 0;
+    if (fscanf(f, "%d", &v) != 1 || v < 0 || v > 2) v = 0;
+    fclose(f); return v;
+}
 int dm_opmode(void) {
     int m = g_opmode;
-    if (m < 0) { const char *e = getenv("DM_OPMODE"); int v = e ? atoi(e) : DM_GAME_OPMODE; int exp = -1; atomic_compare_exchange_strong(&g_opmode, &exp, v); m = g_opmode; }
+    if (m < 0) { const char *e = getenv("DM_OPMODE"); int v = e ? atoi(e) : auto_step() ? 0 : DM_GAME_OPMODE; int exp = -1; atomic_compare_exchange_strong(&g_opmode, &exp, v); m = g_opmode; }
     return m;
 }
 // ---------- System notification queue (AppletMessage): front end state changes → fetched by the game every frame with TryPopNotificationMessage ----------
@@ -257,15 +269,16 @@ static int gfx_setting(void) {
     if (v < 0) {
         const char *e = getenv("DM_GRAPHICS_SCALE");
         if (e && *e >= '0' && *e <= '2' && !e[1]) { v = *e - '0'; LOGQ(hle, "oe: graphics scale %d in every operation mode (DM_GRAPHICS_SCALE)", v); }
-        else { if (e && *e) LOG("[RED] DM_GRAPHICS_SCALE=%s: must be 0, 1 or 2; the scale follows the operation mode", e); v = 3; }
+        else { if (e && *e) LOG("[RED] DM_GRAPHICS_SCALE=%s: must be 0, 1 or 2; the scale follows the operation mode", e); v = auto_step() == 2 ? 2 : 3; }
         int exp = -1; atomic_compare_exchange_strong(&g_gfx_scale, &exp, v); v = g_gfx_scale;
     }
     return v;
 }
 static int gfx_scale_of(int setting, int mode) { return setting < 3 ? setting : mode == 1; }
+static _Atomic int g_gfx_asked;   // the game reads the graphics scale (automatic console mode's second step)
 static int gfx_scale(void) { return dm_render_active() ? 0 : gfx_scale_of(gfx_setting(), opmode()); }   // render_cfg: 0, the configurations carry the sizes
-HLE_FORCE("_ZN2nn2oe23GetCurrentGraphicsScaleEv", "graphics scale (Switch 2, through am): 0 handheld, 1 console (DM_GRAPHICS_SCALE or the in-game panel: 0-2 in every mode)", int, h_oe_GfxScale, void) { return gfx_scale(); }
-HLE_FORCE("_ZN2nn2oe28GetGraphicsScalingParametersEv", "graphics scaling parameters (Switch 2, through am): 10 / 20 / 30 for graphics scale 0 / 1 / 2", unsigned, h_oe_GfxScaleParams, void) { return 10u * (gfx_scale() + 1); }
+HLE_FORCE("_ZN2nn2oe23GetCurrentGraphicsScaleEv", "graphics scale (Switch 2, through am): 0 handheld, 1 console (DM_GRAPHICS_SCALE or the in-game panel: 0-2 in every mode)", int, h_oe_GfxScale, void) { atomic_store(&g_gfx_asked, 1); return gfx_scale(); }
+HLE_FORCE("_ZN2nn2oe28GetGraphicsScalingParametersEv", "graphics scaling parameters (Switch 2, through am): 10 / 20 / 30 for graphics scale 0 / 1 / 2", unsigned, h_oe_GfxScaleParams, void) { atomic_store(&g_gfx_asked, 1); return 10u * (gfx_scale() + 1); }
 HLE_FORCE("_ZN2nn2oe42SetGraphicsScaleChangedNotificationEnabledEb", "graphics scale change notification switch (Switch 2, through am): message 300",
           void, h_oe_GfxScaleNotify, unsigned on) { g_ntf_gfxscale = on & 0xff; }
 // Default display resolution change events the game asked for (GetDefaultDisplayResolutionChangeEvent): signalled when an operation mode change changes the resolution
@@ -294,6 +307,18 @@ static void oe_state_set(int m, int scale, int64_t size) {
         dm_hid_opmode_changed();   // player 1's controller moves between No1 and Handheld with the mode: the style events fire, as on the console
     }
     if ((scale_changed || size_changed) && g_ntf_gfxscale) mq_push(MSG_GFXSCALE);
+}
+// One step down of the automatic console mode (above): the step taken, 0 when there is none left, the mode is not ours to change or more than one player holds a controller (player
+// 1's moves to the Handheld npad, which can bring up a game's controller screen in the middle of a match)
+__attribute__((weak)) int dm_pad_several(void) { return 0; }   // hle_hid.c; the weak default is for the unit tests that include this file
+int dm_auto_mode_down(void) {
+    if (!auto_on() || dm_pad_several()) return 0;
+    int step = opmode() == 1 ? 1 : atomic_load(&g_gfx_asked) && gfx_setting() == 3 ? 2 : 0; if (!step) return 0;
+    char p[1100]; FILE *f = auto_file(p, sizeof p) ? fopen(p, "we") : NULL;
+    if (f) { fprintf(f, "%d\n", step); fclose(f); }
+    LOG("oe: the graphics chip does not keep up: %s from now on, kept for the next starts (DM_AUTO_MODE)%s", step == 1 ? "handheld mode" : "handheld mode at graphics scale 2", f ? "" : ", could not be kept");
+    oe_state_set(0, step == 2 ? 2 : -2, -1);
+    return step;
 }
 // The launcher's in-game panel (Game resolution while the game runs, Native.graphicsSet): the graphics scale, operation mode and graphics size of the choice's graphics_scale row
 // (Profile.resolutionLive), set together with one round of notifications. scale -1 follows the mode and m -1 is the profile's op_mode: both -1 is what a start without the lines
