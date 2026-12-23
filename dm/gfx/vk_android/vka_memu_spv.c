@@ -404,8 +404,8 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
     pthread_once(&task_guard_once, init_task_guard);
     int guard = task_guard;
     const char *direct_env = getenv("DM_VK_MESH_PAYLOAD_DIRECT");
-    int direct = 0;
-    if (!L.task && payload && direct_env && !strcmp(direct_env, "1")) {
+    int direct = 0;   // reads of the payload it cannot resolve leave the copy as it was
+    if (!L.task && payload && !(direct_env && !strcmp(direct_env, "0"))) {
         pindex = calloc(m.bound, sizeof *pindex); if (!pindex) FAIL("out of memory");
         direct = direct_payload_reads(&m, payload, B.t_u32, pindex);
     }

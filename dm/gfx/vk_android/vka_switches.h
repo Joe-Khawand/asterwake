@@ -322,7 +322,7 @@
     X(DM_VK_MESH_IND,            1, live, shader, "", 0, "0: draws an indirect mesh draw from its NVN2 record itself (x = count, y = first workgroup: nothing drawn)...") \
     X(DM_VK_MESH_LOG,            0, live, shader, "1", 0, "1: logs each task / mesh / pixel shader triple of a mesh draw once, with its first draw's workgroup count and...") \
     X(DM_VK_MESH_OCCLUSION,      0, live, shader, "", 0, "1: a batch of mesh draws through compute with a task shader the profile's mesh_occlusion lists builds a depth...") \
-    X(DM_VK_MESH_PAYLOAD_DIRECT, VKS_AT_USE, env, shader, "", 0, "1: enables direct mesh payload reads for shader accesses the compute translator can resolve.") \
+    X(DM_VK_MESH_PAYLOAD_DIRECT, 1, env, shader, "", 0, "0: a mesh shader run as compute copies its whole payload first instead of reading the words it uses.") \
     X(DM_VK_MESH_PREPASS_DEPTH,  1, live, shader, "", 0, "0: the mesh_prepass_cut workaround without its depth draw: the colour pass tests LEQUAL instead of EQUAL and...") \
     X(DM_VK_MESH_PREPASS_SIDE,   1, live, shader, "", 0, "0: with the mesh_prepass_cut workaround, a cut prepass draw whose task or mesh shader writes guest memory is...") \
     X(DM_VK_MESH_PREPASS_SKIP,   -1, live, shader, "", 0, "0 / 1: the profile's mesh_prepass_cut workaround: 0 draws the listed depth-only mesh prepass draws as the...") \
