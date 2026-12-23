@@ -116,7 +116,7 @@ final class Nacp {
      */
     static String languages(byte[] b) {
         if (b.length < 0x3030) return null;
-        long flag = Nup.u32(b, 0x302C);
+        int flag = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(0x302C);
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < LANGUAGES.length + 2; i++)
             if ((flag >> i & 1) != 0) out.append(out.length() == 0 ? "" : " ").append(i < LANGUAGES.length ? LANGUAGES[i][0] : i == LANGUAGES.length ? "pl" : "th");
