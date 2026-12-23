@@ -390,7 +390,7 @@ static int explicit_shader_cap(const uint32_t *w, size_t nw) {
 }
 
 uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, char *err, size_t errn) {
-    const char *ro_env = getenv("DM_VK_BUF_RO"); int ro_on = !ro_env || !*ro_env || (int)strtod(ro_env, NULL); size_t nro = 0;
+    const char *ro_env = getenv("DM_VK_BUF_RO"); int ro_on = ro_env && *ro_env && (int)strtod(ro_env, NULL); size_t nro = 0;
     uint32_t *ro = ro_on ? vka_spv_buf_ro(win, nw, &nro) : NULL; if (ro) { win = ro; nw = nro; }   // the outputs' buffer below is written: the game's own stay marked as only read
     const char *sink_env = getenv("DM_VK_MEMU_SINK"); uint32_t *sunk = !sink_env || !*sink_env || (int)strtod(sink_env, NULL) ? vka_memu_sink(win, nw, NULL) : NULL; const uint32_t *w = sunk ? sunk : win;   // guest loads moved down to their first use (vka_memu_sink.h; NULL: nothing moved, the module as it came)
     mod_t m; bld_t B; memset(&B, 0, sizeof B); sb_t A = {0}, F = {0}, O = {0};

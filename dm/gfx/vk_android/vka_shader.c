@@ -405,7 +405,7 @@ static _Atomic uint64_t g_pfb_mods, g_pfb_sites, g_pfb_early, g_pfb_blind;
 static VkResult VKAPI_CALL csm_pfb_(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     unsigned fl = vka_tex_pfb_flags();
     if (!fl || !ci || !ci->pCode || ci->codeSize < 20) return g_csm_next(d, ci, a, m);
-    size_t nin = ci->codeSize / 4, nro = 0; uint32_t *ro = VKA_ENV("DM_VK_BUF_RO", 1) ? vka_spv_buf_ro(ci->pCode, nin, &nro) : NULL;   // the report below is a buffer write
+    size_t nin = ci->codeSize / 4, nro = 0; uint32_t *ro = VKA_ENV("DM_VK_BUF_RO", 0) ? vka_spv_buf_ro(ci->pCode, nin, &nro) : NULL;   // the report below is a buffer write
     const uint32_t *in = ro ? ro : ci->pCode; if (ro) nin = nro;
     size_t on = 0; int sites = 0, kind = 0; char err[200] = "";
     uint32_t *o = vka_spv_pool_fb(in, nin, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl, DMSH_VK_SPEC_ALPHA_FUNC, &on, &sites, &kind, err, sizeof err);

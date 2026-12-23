@@ -1413,7 +1413,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 ### Read-only buffers
 
 - **Cause:** Mesa lifts a storage buffer read that is the same for the whole draw or dispatch out of the per-lane code (ir3's preamble) only when it may be reordered: nothing in the module writes a buffer, or the variable is marked `NonWritable`. Our own rewrites add buffer writes (a mesh shader's outputs as compute, the texture pool's report), so the reads of the game's constants lost that.
-- **Fix:** general, `vka_spv_buf_ro` (`vka_spvpatch.c`): a module that writes no memory at all gets `NonWritable` on every storage buffer before those rewrites, and the mesh shader's own record buffer is marked too. A store through a pointer of unknown class or an image write leaves the module as it came. `DM_VK_BUF_RO=0` is off (restart; the shaders' pipelines are made again).
+- **Fix:** general, `vka_spv_buf_ro` (`vka_spvpatch.c`): a module that writes no memory at all gets `NonWritable` on every storage buffer before those rewrites, and the mesh shader's own record buffer is marked too. A store through a pointer of unknown class or an image write leaves the module as it came. `DM_VK_BUF_RO=1` turns it on (off until its gain is measured on a phone; restart, the shaders' pipelines are made again).
 - **Check:** `t_android_spvpatch`, `t_android_memu`. The gain on a phone is not measured yet.
 
 ### Raw global memory loads cost a time per draw
