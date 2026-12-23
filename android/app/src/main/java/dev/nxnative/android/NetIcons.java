@@ -73,7 +73,7 @@ final class NetIcons {
         File d = f.getParentFile(), tmp = new File(d, f.getName() + ".tmp");
         if (!d.isDirectory() && !d.mkdirs()) { Log.w(TAG, "cannot make " + d); return; }
         try (FileOutputStream o = new FileOutputStream(tmp)) {
-            b.compress(Bitmap.CompressFormat.JPEG, 90, o);
+            if (!b.compress(Bitmap.CompressFormat.JPEG, 90, o)) throw new IOException("the picture was not written whole");
         } catch (IOException e) {
             Log.w(TAG, "cannot keep " + f + ": " + e);   // shown this time, fetched again next start
             tmp.delete();
