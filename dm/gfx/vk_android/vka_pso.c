@@ -1754,7 +1754,7 @@ static opt_job *g_opt_head, **g_opt_tail = &g_opt_head; static pthread_mutex_t g
 static uint64_t g_opt_waiting;
 // The share of the time the optimizer compiles while the game runs. Linux gives a thread that never sleeps the fastest core whatever its priority: in Ocarina of Time played from
 // parts made before play (the Thor, 2026-12-22) it held core 7 through 35 of 36 samples, and recording one standing frame took 15 ms, 10 with the optimizer off and 11 at 25 %,
-// back and forth in one run; the graphics time was 28 ms in all of them, so a later optimized pipeline costs nothing that shows
+// back and forth in one run. That is the thread's cost on the CPU: pipelines once made whole stay whole, so that run says nothing about what a joined one costs the GPU
 // So the optimizer stays off the fastest cores, which the replay thread has (DM_VK_PSO_OPT_CORES=0: on any core), and may then compile all the time; 25 % where all cores are alike
 static int g_opt_off;   // (only the optimizer's thread)
 static double opt_pct(void) { double p = VKA_ENV("DM_VK_PSO_OPT_PCT", -1); return p >= 0 ? p : g_opt_off ? 100 : 25; }
@@ -1762,8 +1762,8 @@ static void opt_rest(uint64_t worked_ns) {   // read again every 50 ms: a live c
     for (uint64_t t0 = now_ns();; usleep(50000)) { double p = opt_pct(); if (p >= 100 || (p > 0 && (double)(now_ns() - t0) >= worked_ns * (100 - p) / p)) return; }
 }
 // The next job: of those waiting, the one whose linked pipeline drew the most since the last job was taken (oldest among equals), so an area's own pipelines go before those of
-// one left behind. Ocarina of Time without a profile (the Thor, 2026-12-23): up to 117 waited for five minutes and Zora's Domain's first visit cost 48 ms of graphics time
-// against 40 on the second. Each count is halved here, so an old lead fades. ponytail: a walk over the list a job; some hundred entries against a compile of a second
+// one left behind. Ocarina of Time without a profile (the Thor, 2026-12-23): up to 117 waited, for minutes, while the game walked on through new areas
+// Each count is halved here, so an old lead fades. ponytail: a walk over the list a job; some hundred entries against a compile of a second
 static opt_job *opt_take(opt_job **head, opt_job ***tail) {
     opt_job **best = head; uint32_t most = 0;
     for (opt_job **at = head; *at; at = &(*at)->next) {
