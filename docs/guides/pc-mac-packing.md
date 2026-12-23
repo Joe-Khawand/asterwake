@@ -112,6 +112,10 @@ python3 scripts/import_nx.py /path/to/Game.nx /path/to/Game
 Use a new output folder. An archive with several applications produces one dump folder for each application under it.
 Select the dump in the desktop packer, or copy it to the phone and pick a file inside it with **Add game**.
 
+The command-line packer also takes the archive itself, for example `scripts/bananative.command pack /path/to/Game.nx`
+or `linux/tools/linux-pack.sh /path/to/Game.nx`. It extracts the archive to `/path/to/Game` first, packs from there and
+uses the same folder the next time. If the archive has several applications, it names their folders so you can pack one.
+
 ## If it fails
 
 - The window's log and its tool check say what is missing. `scripts/bananative.command check` (or

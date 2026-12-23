@@ -1082,7 +1082,7 @@ def pack_profile(g, dest, generated, vdir, version):
 
 def main():
     ap = argparse.ArgumentParser(description='Pack a dumped game for the Android launcher: its code modules rewritten with --target android, no RomFS')
-    ap.add_argument('game', type=Path, help='the game folder (base/exefs, base/romfs or an update\'s romfs, updates/<version>/, dlc/), or a .nup file')
+    ap.add_argument('game', type=Path, help='the game folder (base/exefs, base/romfs or an update\'s romfs, updates/<version>/, dlc/), a .nup file, or an .nx archive (extracted beside itself first, needs nxconvert)')
     ap.add_argument('--version', type=int, help='the update version to pack (default: the newest in updates/; 0 = the base game)')
     ap.add_argument('--program', type=int, default=0, help='pack program n > 0 of a dump folder or a NUP instead of the game '
                                                             '(program 0): its own profile and pack folder; program 0\'s newest RomFS and the add-ons are named beside its own RomFS')
@@ -1127,6 +1127,9 @@ def main():
                 raise Error(f'invalid split source: {e}') from None
             vers, dlc = {ver: folder.parent}, {}
         else:
+            if folder.suffix.lower() == '.nx' and folder.is_file():
+                import import_nx
+                folder = a.game = import_nx.dump_of(folder)
             app, vers, dlc = pack_dump.scan(folder)
         a.dlc_count = len(dlc)   # for split_shaders' message (lacking_shaders): a dump without add-on content whose missing shaders come from files it does not have
         app0, conorig = app, None
