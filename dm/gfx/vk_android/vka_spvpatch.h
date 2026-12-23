@@ -77,3 +77,5 @@ uint32_t *vka_spv_rawload(const uint32_t *w, size_t nw, int mode, size_t *out_nw
 uint32_t *vka_spv_i64_ptr(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn);
 // A compute module whose workgroups wait for one another in a loop, with a request for fair scheduling added (vka_spvpatch.c): malloc'd (*out_nw words), NULL when there is nothing to do
 uint32_t *vka_spv_fair(const uint32_t *w, size_t nw, size_t *out_nw);
+// A module that writes no memory, with every storage buffer marked NonWritable, for the rewrites that add writes (DM_VK_BUF_RO, vka_spvpatch.c): malloc'd (*out_nw words), NULL when there is nothing to do
+uint32_t *vka_spv_buf_ro(const uint32_t *w, size_t nw, size_t *out_nw);

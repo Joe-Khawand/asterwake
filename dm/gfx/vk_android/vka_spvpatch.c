@@ -2200,3 +2200,40 @@ uint32_t *vka_spv_fair(const uint32_t *w, size_t nw, size_t *out_nw) {
     if (!ok || !imported || !signalled) { free(o.w); return NULL; }
     o.w[3] += 2; *out_nw = o.n; return o.w;
 }
+// ---------- Storage buffers a module only reads, marked NonWritable (DM_VK_BUF_RO; docs/reference/shaders.md, Read-only buffers) ----------
+// Mesa may move a storage buffer read, and lift one that is the same for the whole draw or dispatch out of the per-lane code, when nothing in the module writes a buffer or the
+// variable is marked read-only (nir_opt_access). Our rewrites (mesh shaders as compute, the texture pool's report) add buffer writes to modules that had none, which took that
+// from every read of the game's buffers. So a module that writes no memory at all gets the mark on each of its storage buffers before those rewrites. A store through a pointer
+// of unknown class and any image write count as memory writes: such a module is left as it came. Returns a malloc'd copy (*out_nw words), NULL when there is nothing to do
+uint32_t *vka_spv_buf_ro(const uint32_t *w, size_t nw, size_t *out_nw) {
+    enum { DecNonWritable = 24 };
+    *out_nw = 0;
+    if (nw < 5 || w[0] != 0x07230203 || !w[3]) return NULL;
+    uint32_t bound = w[3], *psc = calloc(bound, 4), *rt = calloc(bound, 4);   // per id: a pointer type's storage class + 1; a value's type
+    uint8_t *var = calloc(bound, 1);                                          // per id: 1 a storage buffer variable, 2 marked already
+    vec_t o = {0}; size_t at = 0; int todo = 0, in_fn = 0, ok = psc && rt && var;
+    for (size_t i = 5; ok && i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw) { ok = 0; break; }
+        if (!at && (is_annot(op) || (op >= 19 && op <= OpTypeForwardPointer))) at = i;   // the first annotation, or the first type when there is none
+        if (op == OpDecorate && len >= 3 && w[i + 1] < bound && w[i + 2] == DecNonWritable) var[w[i + 1]] |= 2;
+        else if ((op == OpTypePointer || op == OpTypeForwardPointer) && len >= 3 && w[i + 1] < bound) psc[w[i + 1]] = w[i + 2] + 1;
+        else if (op == OpVariable && len >= 4 && w[i + 2] < bound) { rt[w[i + 2]] = w[i + 1]; if (w[i + 3] == SCStorageBuffer) { todo += !(var[w[i + 2]] & 2); var[w[i + 2]] |= 1; } }
+        if (op == OpFunction) in_fn = 1;
+        if (op == OpImageWrite) ok = 0;
+        else if (in_fn && pf_mem_write(op)) {
+            uint32_t p = op == OpStore || op == OpCopyMemory || op == OpCopyMemorySized || op == OpAtomicStore ? (len >= 2 ? w[i + 1] : 0) : len >= 4 ? w[i + 3] : 0;
+            uint32_t sc = p < bound && rt[p] < bound && psc[rt[p]] ? psc[rt[p]] - 1 : SCUniform;
+            if (sc_mem(sc)) ok = 0;
+        }
+        if (in_fn && !no_result(op) && len >= 3 && w[i + 2] < bound) rt[w[i + 2]] = w[i + 1];
+        i += len;
+    }
+    ok = ok && todo && at && put_n(&o, w, at);
+    for (uint32_t v = 1; ok && v < bound; v++)
+        if (var[v] == 1) { uint32_t d[3] = {3 << 16 | OpDecorate, v, DecNonWritable}; ok = put_n(&o, d, 3); }
+    ok = ok && put_n(&o, w + at, nw - at);
+    free(psc); free(rt); free(var);
+    if (!ok) { free(o.w); return NULL; }
+    *out_nw = o.n; return o.w;
+}
