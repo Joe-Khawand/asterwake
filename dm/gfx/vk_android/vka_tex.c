@@ -1265,7 +1265,8 @@ static int follow_ends(vka_img *im) {
 // uncompressed texture in a cached pool with no such flush, which cannot be told from a target not drawn yet (tex_dirty_upload), and one with the IMAGE flag or first used
 // other than by a sample that the CPU writes again later (tex_flush_upload)
 static int cpu_storage(const tex_t *t, int comp, unsigned pf) {
-    return VKA_ENV("DM_VK_STORAGE_FIRST_USE", 1) != 0 && (comp || (pf & NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED) || nvn_flushed(t->mem, t->L.size));
+    int rule = VKA_ENV("DM_VK_STORAGE_FIRST_USE", 1);   // 2 (a trial): the case left to the profile too. A target not drawn yet is followed from its zeros until the GPU draws it
+    return rule != 0 && (rule == 2 || comp || (pf & NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED) || nvn_flushed(t->mem, t->L.size));
 }
 static uint64_t g_nvn2_first[2];   // textures taken from their storage at a first sample (nvn2_sampled_content): [0] with data, [1] storage all zero (tracked from zeros)
 static int g_follow;   // (under g_tmu) the last storage_mode chose ST_TRACK by cpu_storage alone

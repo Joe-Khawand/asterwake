@@ -64,6 +64,8 @@ int main(int argc, char **argv) {
         key = 1; int on = mode(comp, 1, 0); key = 0;
         int open = !nvn2 && !comp && pool_flags == CACHED && !flushed && !gpu_over;
         assert((on != off) == open);
+        // DM_VK_STORAGE_FIRST_USE=2 decides that case as the key does, but ends the following at a draw, and changes no other
+        first_use = 2; int all = mode(comp, 1, 0); assert(all == on && (!open || g_follow)); assert(mode(comp, 0, 0) == (first_use = 1, mode(comp, 0, 0)));
         // A render target, copy destination or shader image first: decided as before
         int first = mode(comp, 0, 0);
         assert(first == (comp && data && pool_flags != NOACCESS ? ST_TRACK :
@@ -89,9 +91,12 @@ int main(int argc, char **argv) {
     im.follow = 0; assert(!follow_ends(&im) && im.track); im.follow = 1;
     assert(follow_ends(&im) && !im.track && im.mode == ST_FILL);
     gpr_del(&g_gpr, &big); gpr_del(&g_gpr, &big); gpr_del(&g_gpr, &in); assert(!g_gpr.n);
-    assert(storage_mode(&o, o.mem, &f, 0, 1) == ST_TRACK && g_follow == !nvn2); free(g_gpr.v);
+    assert(storage_mode(&o, o.mem, &f, 0, 1) == ST_TRACK && g_follow == !nvn2);
+    // =2: a drawn target that only overlaps the storage still keeps a texture in a cached pool from following
+    if (!nvn2) { first_use = 2; pool_flags = CACHED; flushed = 0; over = (vka_img){.mem = o.mem, .gpu_owned = 1, .refs = 1, .gpu_last = 3, .L = {16}};
+        assert(storage_mode(&o, o.mem, &f, 0, 1) == ST_TRACK && g_follow); gpr_add(&g_gpr, &over); assert(storage_mode(&o, o.mem, &f, 0, 1) != ST_TRACK); }
     first_use = 0; pool_flags = UNCACHED; data = flushed = gpu_over = 0;   // the switch turns the rule off
-    assert(mode(1, 1, 0) == ST_ZERO);
+    assert(mode(1, 1, 0) == ST_ZERO); free(g_gpr.v);
 }
 """
 
