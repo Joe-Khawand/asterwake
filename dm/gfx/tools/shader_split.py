@@ -248,9 +248,10 @@ def collect_compute(layouts, v):
     old = layouts.get(layout)
     if old is None or compute_rank(v[0]) < compute_rank(old[0]): layouts[layout] = v
 
-def resolve_compute(keys, compute, qualified):
+def resolve_compute(keys, compute, qualified, bad):
     """Each distinct structured layout needs a runtime key. Wait for all jobs before resolving raw
-    alternatives: a structured reader in another file may identify the layout. Never break a layout tie by order."""
+    alternatives: a structured reader in another file may identify the layout. Never break a layout tie by order:
+    a key that stays open is left out and added to bad, so one such shader does not stop the split (the layer can build it from the game's own control section)."""
     variants = {}
     for key, layouts in compute.items():
         copies = sorted(layouts.values(), key=lambda v: v[0])
@@ -272,7 +273,9 @@ def resolve_compute(keys, compute, qualified):
             for v in candidates[:2]:
                 local, shared, driver = compute_layout(v[2])
                 detail.append(f'{v[0]} local={local} shared={shared} driver={driver.hex()}')
-            red(f'ambiguous NVN2 compute layouts for key {key} ({" / ".join(detail)})')
+            bad.append(f'ambiguous NVN2 compute layouts for key {key} ({" / ".join(detail)})')
+            del keys[key]
+            continue
         if len(copies) > 1: variants[key] = copies
         keys[key] = candidates[0]
     return variants
@@ -5871,7 +5874,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
                           zip_range and '#FOUND@' in old[0] and '#FOUND@' not in v[0] and old[0].startswith(f'/{rel}/')): continue
             keys[key] = v
     qualified = set()
-    variants = resolve_compute(keys, compute, qualified)
+    variants = resolve_compute(keys, compute, qualified, bad)
     per_src = collections.Counter(group(v[0]) for v in keys.values())
     # A later job can displace a shader. Only revise pairs in jobs that lost a copy. Another observation of
     # the same pair with matching bytes still counts, once per source file even across multiple ZIP ranges.

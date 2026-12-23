@@ -411,8 +411,12 @@ class ZipRecords(unittest.TestCase):
                 members = [('a', encode(ctl, code)), ('b', encode(other, code))]
                 for jobs in self.compute_splits(members):
                     if encode is not zip_bahs:
-                        with self.assertRaisesRegex(SystemExit, f'ambiguous NVN2 compute layouts for key {key}'):
-                            ss.split_tables([], jobs, [], [], 1, {}, {}, None)
+                        # Left out and reported: neither record is picked, and the other shaders are kept
+                        t = ss.split_tables([], jobs, [], [], 1, {}, {}, None)
+                        self.assertNotIn(key, t['keys'])
+                        self.assertNotIn(key, t['facts'])
+                        self.assertEqual(len(t['bad']), 1)
+                        self.assertIn(f'ambiguous NVN2 compute layouts for key {key}', t['bad'][0])
                         continue
                     t = ss.split_tables([], jobs, [], [], 1, {}, {}, None)
                     self.assertNotIn(key, t['keys'])
