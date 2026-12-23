@@ -209,7 +209,7 @@ public final class MainActivity extends Activity {
         nxCheck = null;
         settingsGame = g;
         settingsPage = false;
-        Ondevice.pause(this);
+        if (!Ui.groups() || !Ondevice.shows(g)) Ondevice.pause(this);   // the Groups page of a game that is getting ready follows its job
         build();
         if (resumed) onResumeViews();
     }
@@ -335,6 +335,7 @@ public final class MainActivity extends Activity {
         if (advancedOpen) closeAdvanced();
         else if (usersPage) { if (usersEdit != null) usersBack(); else page(false); }
         else if (settingsPage && settingsGame == null && settingsOpen >= 0 && getResources().getConfiguration().screenWidthDp < 600) { settingsOpen = -1; build(); }   // a section back to the list
+        else if (groupsPage != null) groupsPage.back.run();
         else if (settingsPage || settingsGame != null) page(false);
         else super.onBackPressed();
     }

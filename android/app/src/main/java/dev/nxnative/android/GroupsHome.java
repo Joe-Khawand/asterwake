@@ -603,8 +603,12 @@ final class GroupsHome extends FrameLayout {
     private static void set(TextView t, CharSequence words) { if (!TextUtils.equals(t.getText(), words)) t.setText(words); }
 
     /** The sheet of the running work, or the queue for a game that waits in it */
+    /** Whether the game cannot be played before it is prepared, as its last check said */
+    static boolean needsPreparing(Game g) { return PREP.getOrDefault(g.titleId, true); }
+
     private void details(Item i) {
-        if (i.ti != null && i.ti.work) Ondevice.sheet(a); else Ondevice.queueButton().performClick();
+        Game job = i.ti != null && i.ti.work ? i.g != null ? i.g : Ondevice.jobGame() : null;
+        if (job != null) GameSettings.openWork(a, job); else Ondevice.queueButton().performClick();
     }
 
     private void say(Item i) {
@@ -620,11 +624,11 @@ final class GroupsHome extends FrameLayout {
         i.cover.say(words, tag, i.ready ? -1 : done, i.name + ", " + state);
     }
 
-    private static String percent(float part) { return NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
+    static String percent(float part) { return NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
 
     private String line(Item i) {
         if (i.ti == null) return Tx.s(R.string.groups_turn);
-        if (i.ti.work) return working(i);
+        if (i.ti.work) return working(i.ready);
         if (i.g != null && a.lacksAccess(i.g)) return Tx.s(R.string.groups_needs_access);
         if (!i.ready && i.turn >= 0) return Tx.s(R.string.groups_turn);
         boolean hidden = i.ti.st.getTag() instanceof Integer kind && (kind & MainActivity.ST_HIDDEN) != 0;
@@ -635,13 +639,14 @@ final class GroupsHome extends FrameLayout {
         return played > 0 ? Tx.s(R.string.groups_played, GameSettings.playedTime(a, played)) : Tx.s(R.string.groups_ready_to_play);
     }
 
-    private String working(Item i) {
+    /** How the running job stands; `ready` when its game can be played meanwhile */
+    static String working(boolean ready) {
         float part = Ondevice.progress();
         String done = percent(Math.max(0, part)), more = Ondevice.progressLine();
         return switch (Ondevice.tileState()) {
-            case Ondevice.TILE_RUNNING -> i.ready ? Tx.s(R.string.groups_update_running, done) : join(Tx.s(R.string.groups_getting_ready, done), more);
-            case Ondevice.TILE_PAUSED -> join(Tx.s(i.ready ? R.string.groups_update_paused : R.string.groups_paused, done), more.equals(Tx.s(R.string.prepare_paused)) ? "" : more.replace(Tx.s(R.string.prepare_paused_name, ""), ""));
-            case Ondevice.TILE_QUEUED -> Tx.s(i.ready ? R.string.groups_update_waiting : R.string.groups_turn);
+            case Ondevice.TILE_RUNNING -> ready ? Tx.s(R.string.groups_update_running, done) : join(Tx.s(R.string.groups_getting_ready, done), more);
+            case Ondevice.TILE_PAUSED -> join(Tx.s(ready ? R.string.groups_update_paused : R.string.groups_paused, done), more.equals(Tx.s(R.string.prepare_paused)) ? "" : more.replace(Tx.s(R.string.prepare_paused_name, ""), ""));
+            case Ondevice.TILE_QUEUED -> Tx.s(ready ? R.string.groups_update_waiting : R.string.groups_turn);
             default -> more.isEmpty() ? Tx.s(R.string.groups_ready_to_play) : more;
         };
     }

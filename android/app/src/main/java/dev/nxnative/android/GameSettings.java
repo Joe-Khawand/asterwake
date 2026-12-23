@@ -38,7 +38,9 @@ final class GameSettings {
     static final String PERFORMANCE = "performance", GAME = "game", SAVES = "saves", STORAGE = "storage";
 
     /** The tab, the section the rail shows on a wide window, and whether Advanced is open on a narrow one: kept while the app runs, so the page built again after a choice keeps its place */
+    private static final String WORK = "work";   // the page of a game that is getting ready (GroupsWork)
     private static String tab = PERFORMANCE;
+    private static boolean fromWork;   // Home opened that page: the way back leads over it
     private static String shown = "picture";
     private static boolean advancedOpen;
     private static boolean custom;   // the player picked Custom while nothing was changed yet (else the choice follows the changed count)
@@ -46,8 +48,22 @@ final class GameSettings {
 
     /** Opens a game's page (a tap on its tile) at its first tab */
     static void open(MainActivity a, Game g) {
+        fromWork = false;
         tab = Profile.missing(g.titleId, g.name) == null ? PERFORMANCE : SAVES;   // a game this app has no profile for has no settings
         a.gameSettings(g);
+    }
+
+    /** The large page of a game that is getting ready, from Home */
+    static void openWork(MainActivity a, Game g) {
+        fromWork = true;
+        tab = WORK;
+        a.gameSettings(g);
+    }
+
+    /** The same from the game's own page */
+    static void work(MainActivity a) {
+        tab = WORK;
+        a.gameSettingsTop();
     }
 
     /**
@@ -339,6 +355,11 @@ final class GameSettings {
         boolean convertible = NxPlayback.canConvert(a, g);
         if (convertible || nxSource != NxPlayback.Source.ORIGINAL) labels[labels.length - 1] += " · NX";
         boolean playNx = nxSource == NxPlayback.Source.NX;
+        if (grouped && tab.equals(WORK) && GroupsWork.on(g)) {
+            Runnable sections = () -> { tab = keys[0]; a.gameSettingsTop(); };
+            GroupsGame.show(a, outer, g, new GroupsWork(a, g, !GroupsHome.needsPreparing(g), sections, fromWork ? close : sections));
+            return;
+        }
         int t = Math.max(0, Arrays.asList(keys).indexOf(tab));
         tab = keys[t];
         final LinearLayout content;
@@ -346,7 +367,7 @@ final class GameSettings {
         if (grouped) {
             boolean back = missing == null && hasRecommendations && Recommend.changedCount(Prefs.recStates(a, id)) > 0;
             content = GroupsGame.page(a, outer, g, keys, t, k -> { tab = keys[k]; a.gameSettingsTop(); }, missing == null ? playLabel(playNx) : null,
-                    R.string.game_use_recommended, back ? () -> recommended(a, g, again) : null, close).pane;
+                    R.string.game_use_recommended, back ? () -> recommended(a, g, again) : null, () -> { if (fromWork && GroupsWork.on(g)) work(a); else close.run(); }).pane;
         }
         else if (wide) content = split(a, outer, g, missing == null, keys, labels, t, close, playNx);
         else {

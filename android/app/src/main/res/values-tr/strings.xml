@@ -1768,4 +1768,19 @@
     <string name="groups_about_saves">Bu oyundaki ilerlemeniz</string>
     <string name="groups_about_files">Oyunun kendisi</string>
     <string name="groups_about_advanced">Test ve sorun giderme için</string>
+    <string name="groups_updating">Güncelleniyor, %1$s</string>
+    <string name="groups_preparing">Oynamaya hazırlanıyor</string>
+    <string name="groups_work_once">Her oyun bunu bir kez yapar, böylece oynarken akıcı çalışır.</string>
+    <string name="groups_work_play">Şimdi oynayabilirsin. Güncelleme sen oynarken bekler, sonra devam eder.</string>
+    <string name="groups_work_leave">Uygulamadan çıkabilir veya ekranı kapatabilirsin. Başka bir oyun oynamak bunu duraklatır.</string>
+    <string name="job_not_started">Henüz başlamadı.</string>
+    <string name="job_paused">Duraklatıldı: %1$s.</string>
+    <string name="job_interrupted">Şurada kesildi: %1$s</string>
+    <string name="job_by_you">senin tarafından</string>
+    <string name="job_battery">pil yüzde 20\'nin altında: devam etmek için şarj cihazını tak</string>
+    <string name="job_hot">telefon çok sıcak: soğuyunca devam eder</string>
+    <string name="job_limit">Android\'in arka plan çalışması için günlük sınırı. Telefon şarj olurken devam eder ya da uygulamayı açıp Sürdür\'e dokun</string>
+    <string name="job_refused">Android arka planda başlamasına izin vermedi: uygulamayı açıp Sürdür\'e dokun</string>
+    <string name="job_tools">uygulama başka gölgelendirici araçlarıyla güncellendi: gölgelendiriciler yeniden çevriliyor</string>
+    <string name="job_stopped">durduruldu</string>
 </resources>

@@ -1760,4 +1760,19 @@
     <string name="groups_about_saves">你在此游戏中的进度</string>
     <string name="groups_about_files">游戏本身</string>
     <string name="groups_about_advanced">用于测试和解决问题</string>
+    <string name="groups_updating">正在更新，%1$s</string>
+    <string name="groups_preparing">正在为游玩做准备</string>
+    <string name="groups_work_once">每个游戏只需做一次，之后游玩会更流畅。</string>
+    <string name="groups_work_play">现在就可以玩。游玩时更新会等待，结束后继续。</string>
+    <string name="groups_work_leave">你可以离开应用或关闭屏幕。玩其他游戏会暂停准备。</string>
+    <string name="job_not_started">尚未开始。</string>
+    <string name="job_paused">已暂停：%1$s。</string>
+    <string name="job_interrupted">在 %1$s 中断</string>
+    <string name="job_by_you">由你暂停</string>
+    <string name="job_battery">电量低于 20 %：接上充电器以继续</string>
+    <string name="job_hot">手机过热：冷却后会继续</string>
+    <string name="job_limit">Android 对后台工作的每日限制。手机充电时会继续，或打开应用并点按“继续”</string>
+    <string name="job_refused">Android 不允许在后台启动：请打开应用并点按“继续”</string>
+    <string name="job_tools">应用更新了着色器工具：正在重新转换着色器</string>
+    <string name="job_stopped">已停止</string>
 </resources>

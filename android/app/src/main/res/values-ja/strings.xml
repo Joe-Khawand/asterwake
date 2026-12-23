@@ -1759,4 +1759,19 @@
     <string name="groups_about_saves">このゲームの進行状況</string>
     <string name="groups_about_files">ゲーム本体</string>
     <string name="groups_about_advanced">テストと問題の解決用</string>
+    <string name="groups_updating">更新中、%1$s</string>
+    <string name="groups_preparing">プレイの準備をしています</string>
+    <string name="groups_work_once">どのゲームでも一度だけ行います。これでプレイ中の動きがなめらかになります。</string>
+    <string name="groups_work_play">今すぐ遊べます。更新はプレイ中は待機し、終わったあとに続きます。</string>
+    <string name="groups_work_leave">アプリを離れても、画面を消しても大丈夫です。別のゲームを遊ぶと一時停止します。</string>
+    <string name="job_not_started">まだ始まっていません。</string>
+    <string name="job_paused">一時停止中: %1$s。</string>
+    <string name="job_interrupted">%1$s で中断しました</string>
+    <string name="job_by_you">あなたの操作</string>
+    <string name="job_battery">バッテリーが 20 % 未満です。続けるには充電器をつないでください</string>
+    <string name="job_hot">本体が熱くなりすぎています。冷めると再開します</string>
+    <string name="job_limit">バックグラウンド作業に対する Android の 1 日の上限です。充電中に続きます。またはアプリを開いて「再開」をタップしてください</string>
+    <string name="job_refused">Android がバックグラウンドでの開始を許可しませんでした。アプリを開いて「再開」をタップしてください</string>
+    <string name="job_tools">アプリの更新でシェーダーツールが変わったため、シェーダーをもう一度変換します</string>
+    <string name="job_stopped">停止</string>
 </resources>

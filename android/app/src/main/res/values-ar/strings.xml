@@ -1800,4 +1800,19 @@
     <string name="groups_about_saves">تقدمك في هذه اللعبة</string>
     <string name="groups_about_files">اللعبة نفسها</string>
     <string name="groups_about_advanced">للاختبار وإصلاح المشكلات</string>
+    <string name="groups_updating">جارٍ التحديث، %1$s</string>
+    <string name="groups_preparing">يتم التجهيز للعب</string>
+    <string name="groups_work_once">تفعل كل لعبة هذا مرة واحدة لتعمل بسلاسة أثناء اللعب.</string>
+    <string name="groups_work_play">يمكنك اللعب الآن. ينتظر التحديث أثناء اللعب ثم يكمل بعده.</string>
+    <string name="groups_work_leave">يمكنك مغادرة التطبيق أو إطفاء الشاشة. تشغيل لعبة أخرى يوقفه مؤقتًا.</string>
+    <string name="job_not_started">لم يبدأ بعد.</string>
+    <string name="job_paused">متوقف مؤقتًا: %1$s.</string>
+    <string name="job_interrupted">انقطع عند %1$s</string>
+    <string name="job_by_you">بواسطتك</string>
+    <string name="job_battery">البطارية أقل من 20 %: وصّل الشاحن للمتابعة</string>
+    <string name="job_hot">الهاتف ساخن جدًا: سيكمل بعد أن يبرد</string>
+    <string name="job_limit">حد Android اليومي للعمل في الخلفية. يكمل أثناء شحن الهاتف، أو افتح التطبيق واضغط على استئناف</string>
+    <string name="job_refused">لم يسمح Android بالبدء في الخلفية: افتح التطبيق واضغط على استئناف</string>
+    <string name="job_tools">تم تحديث التطبيق بأدوات شيدر أخرى: تُترجم الشيدرات من جديد</string>
+    <string name="job_stopped">متوقف</string>
 </resources>

@@ -1866,4 +1866,19 @@
     <string name="groups_about_saves">Your progress in this game</string>
     <string name="groups_about_files">The game itself</string>
     <string name="groups_about_advanced">For testing and fixing problems</string>
+    <string name="groups_updating">Updating, %1$s</string>
+    <string name="groups_preparing">Getting ready to play</string>
+    <string name="groups_work_once">Each game does this once, so it runs smoothly when you play.</string>
+    <string name="groups_work_play">You can play now. The update waits while you play and goes on afterwards.</string>
+    <string name="groups_work_leave">You can leave the app or turn the screen off. Playing another game pauses it.</string>
+    <string name="job_not_started">Not started yet.</string>
+    <string name="job_paused">Paused: %1$s.</string>
+    <string name="job_interrupted">Interrupted at %1$s</string>
+    <string name="job_by_you">by you</string>
+    <string name="job_battery">battery below 20 %: plug in the charger to go on</string>
+    <string name="job_hot">the phone reports it is too hot: it goes on when it has cooled</string>
+    <string name="job_limit">Android\'s daily limit for background work. It goes on while the phone charges, or open the app and tap Resume</string>
+    <string name="job_refused">Android did not let it start in the background: open the app and tap Resume</string>
+    <string name="job_tools">the app was updated with other shader tools: the shaders are translated again</string>
+    <string name="job_stopped">stopped</string>
 </resources>

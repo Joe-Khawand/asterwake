@@ -120,7 +120,7 @@ class Test {
         self.assertIn('playLabel(playNx)', settings)
         self.assertIn('playNx ? R.string.nx_play_archive : R.string.nx_play_original', settings)
         self.assertNotIn('Nup.isNup', card)
-        self.assertLess(settings.index('a.nxPlaybackCard('), settings.index('long played = Prefs.playedMs('))
+        self.assertLess(settings.index('a.nxPlaybackCard('), settings.index('Prefs.playedMs(a, id)'))
 
     def test_source_only_loader_and_picker(self):
         source = (JAVA / 'NxPlayback.java').read_text()

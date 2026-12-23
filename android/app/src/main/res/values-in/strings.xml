@@ -1759,4 +1759,19 @@
     <string name="groups_about_saves">Progres Anda di game ini</string>
     <string name="groups_about_files">Game itu sendiri</string>
     <string name="groups_about_advanced">Untuk menguji dan memperbaiki masalah</string>
+    <string name="groups_updating">Memperbarui, %1$s</string>
+    <string name="groups_preparing">Sedang disiapkan untuk dimainkan</string>
+    <string name="groups_work_once">Setiap game melakukan ini sekali agar berjalan lancar saat Anda bermain.</string>
+    <string name="groups_work_play">Anda bisa bermain sekarang. Pembaruan menunggu selama Anda bermain dan berlanjut setelahnya.</string>
+    <string name="groups_work_leave">Anda bisa keluar dari aplikasi atau mematikan layar. Memainkan game lain akan menjedanya.</string>
+    <string name="job_not_started">Belum dimulai.</string>
+    <string name="job_paused">Dijeda: %1$s.</string>
+    <string name="job_interrupted">Terhenti di %1$s</string>
+    <string name="job_by_you">oleh Anda</string>
+    <string name="job_battery">baterai di bawah 20 %: colokkan pengisi daya untuk melanjutkan</string>
+    <string name="job_hot">ponsel terlalu panas: akan berlanjut setelah dingin</string>
+    <string name="job_limit">batas harian Android untuk kerja di latar belakang. Berlanjut saat ponsel mengisi daya, atau buka aplikasi dan ketuk Lanjutkan</string>
+    <string name="job_refused">Android tidak mengizinkannya mulai di latar belakang: buka aplikasi dan ketuk Lanjutkan</string>
+    <string name="job_tools">aplikasi diperbarui dengan alat shader lain: shader diterjemahkan ulang</string>
+    <string name="job_stopped">berhenti</string>
 </resources>

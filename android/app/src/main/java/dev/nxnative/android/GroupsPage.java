@@ -439,7 +439,7 @@ class GroupsPage extends FrameLayout {
         say(footLine, help == null || help.isEmpty() ? " " : help);
     }
 
-    private static void say(TextView t, String words) { if (!TextUtils.equals(t.getText(), words)) t.setText(words); }
+    static void say(TextView t, String words) { if (!TextUtils.equals(t.getText(), words)) t.setText(words); }
 
     @Override protected void onDraw(Canvas k) { k.drawColor(s.col(R.color.groups_night)); }
 

@@ -1784,4 +1784,19 @@
     <string name="groups_about_saves">Twoje postępy w tej grze</string>
     <string name="groups_about_files">Sama gra</string>
     <string name="groups_about_advanced">Do testów i rozwiązywania problemów</string>
+    <string name="groups_updating">Aktualizacja, %1$s</string>
+    <string name="groups_preparing">Przygotowywanie do gry</string>
+    <string name="groups_work_once">Każda gra robi to raz, aby potem działać płynnie.</string>
+    <string name="groups_work_play">Możesz już grać. Aktualizacja czeka, gdy grasz, i potem trwa dalej.</string>
+    <string name="groups_work_leave">Możesz wyjść z aplikacji lub wyłączyć ekran. Granie w inną grę wstrzymuje przygotowanie.</string>
+    <string name="job_not_started">Jeszcze nie rozpoczęto.</string>
+    <string name="job_paused">Wstrzymano: %1$s.</string>
+    <string name="job_interrupted">Przerwano na: %1$s</string>
+    <string name="job_by_you">przez ciebie</string>
+    <string name="job_battery">bateria poniżej 20 %: podłącz ładowarkę, aby kontynuować</string>
+    <string name="job_hot">telefon jest zbyt gorący: praca ruszy dalej, gdy ostygnie</string>
+    <string name="job_limit">dzienny limit pracy w tle systemu Android. Praca trwa podczas ładowania telefonu albo otwórz aplikację i stuknij Wznów</string>
+    <string name="job_refused">Android nie pozwolił na start w tle: otwórz aplikację i stuknij Wznów</string>
+    <string name="job_tools">aplikację zaktualizowano z innymi narzędziami shaderów: shadery są tłumaczone ponownie</string>
+    <string name="job_stopped">zatrzymano</string>
 </resources>

@@ -1775,4 +1775,19 @@
     <string name="groups_about_saves">Seu progresso neste jogo</string>
     <string name="groups_about_files">O jogo em si</string>
     <string name="groups_about_advanced">Para testar e resolver problemas</string>
+    <string name="groups_updating">Atualizando, %1$s</string>
+    <string name="groups_preparing">Preparando para jogar</string>
+    <string name="groups_work_once">Cada jogo faz isso uma vez, para rodar sem engasgos quando você joga.</string>
+    <string name="groups_work_play">Você já pode jogar. A atualização espera enquanto você joga e continua depois.</string>
+    <string name="groups_work_leave">Você pode sair do app ou desligar a tela. Jogar outro jogo pausa o preparo.</string>
+    <string name="job_not_started">Ainda não começou.</string>
+    <string name="job_paused">Pausado: %1$s.</string>
+    <string name="job_interrupted">Interrompido em %1$s</string>
+    <string name="job_by_you">por você</string>
+    <string name="job_battery">bateria abaixo de 20 %: conecte o carregador para continuar</string>
+    <string name="job_hot">o celular está quente demais: continua quando esfriar</string>
+    <string name="job_limit">limite diário do Android para trabalho em segundo plano. Continua enquanto o celular carrega, ou abra o app e toque em Retomar</string>
+    <string name="job_refused">o Android não deixou começar em segundo plano: abra o app e toque em Retomar</string>
+    <string name="job_tools">o app foi atualizado com outras ferramentas de shader: os shaders são traduzidos de novo</string>
+    <string name="job_stopped">parado</string>
 </resources>

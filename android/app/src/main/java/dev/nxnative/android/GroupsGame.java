@@ -42,14 +42,22 @@ final class GroupsGame {
             long played = Prefs.playedMs(a, g.titleId);
             return played > 0 ? Tx.s(R.string.groups_played, GameSettings.playedTime(a, played)) : "";
         }, close);
-        if (play != null) page.act(() -> play, "X", KeyEvent.KEYCODE_BUTTON_X, v -> a.launch(g));
+        boolean ready = !GroupsHome.needsPreparing(g);
+        if (!ready && Ondevice.shows(g)) page.act(() -> GroupsWork.on(g) ? GroupsWork.brief(false) : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> GameSettings.work(a));
+        if (play != null) page.act(() -> ready || !GroupsWork.on(g) ? play : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> a.launch(g));
         if (reset != null) page.act(() -> Tx.s(resetText), "Y", KeyEvent.KEYCODE_BUTTON_Y, v -> reset.run());
+        if (ready && Ondevice.shows(g)) page.act(() -> GroupsWork.on(g) ? GroupsWork.brief(true) : null, "", KeyEvent.KEYCODE_UNKNOWN, v -> GameSettings.work(a));
+        show(a, outer, g, page);
+        return page;
+    }
+
+    /** Puts a page of the game on the screen, with the game's picture */
+    static void show(MainActivity a, LinearLayout outer, Game g, GroupsPage page) {
         Bitmap own = Covers.bitmap(a, g);
         if (own != null) page.cover(new BitmapDrawable(a.getResources(), own));
         else GameMeta.loadControl(new File(g.gameDir), Edition.control(a, g), g.titleId, null, m -> { if (m.icon != null) page.cover(new BitmapDrawable(a.getResources(), m.icon)); });
         outer.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         a.groupsPage = page;
-        return page;
     }
 
     /** What Home's menu for a game offers in the other looks: its picture and its name */

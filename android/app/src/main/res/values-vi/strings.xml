@@ -1759,4 +1759,19 @@
     <string name="groups_about_saves">Tiến trình của bạn trong trò chơi này</string>
     <string name="groups_about_files">Bản thân trò chơi</string>
     <string name="groups_about_advanced">Để thử nghiệm và khắc phục sự cố</string>
+    <string name="groups_updating">Đang cập nhật, %1$s</string>
+    <string name="groups_preparing">Đang chuẩn bị để chơi</string>
+    <string name="groups_work_once">Mỗi trò chơi chỉ làm việc này một lần để chạy mượt khi bạn chơi.</string>
+    <string name="groups_work_play">Bạn có thể chơi ngay. Bản cập nhật sẽ chờ trong lúc bạn chơi rồi tiếp tục sau đó.</string>
+    <string name="groups_work_leave">Bạn có thể rời ứng dụng hoặc tắt màn hình. Chơi trò khác sẽ tạm dừng việc này.</string>
+    <string name="job_not_started">Chưa bắt đầu.</string>
+    <string name="job_paused">Đã tạm dừng: %1$s.</string>
+    <string name="job_interrupted">Bị gián đoạn ở %1$s</string>
+    <string name="job_by_you">do bạn</string>
+    <string name="job_battery">pin dưới 20 %: cắm sạc để tiếp tục</string>
+    <string name="job_hot">điện thoại quá nóng: sẽ tiếp tục khi nguội</string>
+    <string name="job_limit">giới hạn hằng ngày của Android cho việc chạy nền. Việc này tiếp tục khi điện thoại đang sạc, hoặc mở ứng dụng và chạm Tiếp tục</string>
+    <string name="job_refused">Android không cho bắt đầu trong nền: mở ứng dụng và chạm Tiếp tục</string>
+    <string name="job_tools">ứng dụng được cập nhật với công cụ shader khác: shader được dịch lại</string>
+    <string name="job_stopped">đã dừng</string>
 </resources>

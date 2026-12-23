@@ -1783,4 +1783,19 @@
     <string name="groups_about_saves">Ваш прогресс в этой игре</string>
     <string name="groups_about_files">Сама игра</string>
     <string name="groups_about_advanced">Для проверки и устранения проблем</string>
+    <string name="groups_updating">Обновление, %1$s</string>
+    <string name="groups_preparing">Подготовка к игре</string>
+    <string name="groups_work_once">Каждая игра делает это один раз, чтобы потом работать плавно.</string>
+    <string name="groups_work_play">Можно играть уже сейчас. Обновление ждёт, пока вы играете, и продолжается потом.</string>
+    <string name="groups_work_leave">Можно выйти из приложения или выключить экран. Запуск другой игры ставит подготовку на паузу.</string>
+    <string name="job_not_started">Ещё не начато.</string>
+    <string name="job_paused">Пауза: %1$s.</string>
+    <string name="job_interrupted">Прервано: %1$s</string>
+    <string name="job_by_you">остановлено вами</string>
+    <string name="job_battery">заряд ниже 20 %: подключите зарядку, чтобы продолжить</string>
+    <string name="job_hot">телефон слишком горячий: работа продолжится, когда он остынет</string>
+    <string name="job_limit">дневной лимит Android на работу в фоне. Работа идёт, пока телефон заряжается, или откройте приложение и нажмите «Продолжить»</string>
+    <string name="job_refused">Android не разрешил запуск в фоне: откройте приложение и нажмите «Продолжить»</string>
+    <string name="job_tools">приложение обновлено с другими инструментами шейдеров: шейдеры переводятся заново</string>
+    <string name="job_stopped">остановлено</string>
 </resources>
