@@ -80,6 +80,12 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;', od)
         lost = od[od.index('if (card && occupied()) {'):]   # two games' updates after an app update: the second one waits, it is not "stopped"
         self.assertIn('autoTried.remove("code:" + dump.getPath());', lost[:lost.index('return;')])
+        # a Prepare cut off by an app update keeps its place in the line: no other game's check starts (Home checked every game again every 2 s), and it goes on by itself
+        for start in ('static void autoUpdate(', 'static boolean autoCodeUpdate('):
+            self.assertIn('panel.occupied()', od[od.index(start):][:400])
+        self.assertIn('h.postDelayed(this::resumeCutOff, 2600);', od)
+        cut = od[od.index('private void resumeCutOff() {'):]
+        self.assertIn('ACTION_RESUME_QUEUE', cut[:cut.index('void pause()')])
         rule = lambda f, name: re.search(name + r' = (\d+)', (REPO / f).read_text())[1]
         self.assertEqual(rule('android/app/src/main/java/dev/nxnative/android/ShaderLibs.java', 'PAIRS_RULE'), rule('dm/gfx/tools/shader_split.py', 'SOURCE_PAIRS_RULE'))
         self.assertIn('ShaderState.canSkipShaders(', od); self.assertIn('j.redoesCode()', od)

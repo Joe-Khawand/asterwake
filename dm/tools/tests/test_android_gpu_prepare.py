@@ -462,7 +462,8 @@ class Home {
         Intent setAction(String a) { action=a; return this; }
         Intent putExtra(String s, Object v) { if (v instanceof ResultReceiver) reply=(ResultReceiver)v; return this; }
     }
-    static class PackService { static String ACTION_GPU_RECHECK="gpu", EXTRA_JOB="job", EXTRA_RECHECK_REPLY="reply"; }
+    static class PackService { static String ACTION_GPU_RECHECK="gpu", ACTION_RESUME_QUEUE="queue", EXTRA_JOB="job", EXTRA_RECHECK_REPLY="reply", active; static String active(Context c) { return active; } }
+    static Set<String> autoTried=new HashSet<>();
     static class Environment { static boolean manager; static boolean isExternalStorageManager() { return manager; } }
     static class CopyPlan { static boolean inApp(File root, String s) { return new File(s).getParentFile().equals(root); } }
     static class AppStorage { static File dir; static File root(Context c) { return dir; } }
@@ -495,7 +496,7 @@ class Home {
     static class SystemClock { static long elapsedRealtime() { return 1; } }
     static class PackUi { static boolean busy(String id) { return false; } }
     static class GameCopy { static boolean running() { return false; } }
-    static class Log { static void i(String tag, String s) {} }
+    static class Log { static void i(String tag, String s) {} static void w(String tag, String s) {} }
     static Home panel;
     MainActivity a=new MainActivity(); Timer h=new Timer(); Job job; File gpuSent, silentGpu;
     Map<File, Job> gpuQueue=new LinkedHashMap<>();
@@ -504,9 +505,9 @@ class Home {
     boolean alive() { return running; } boolean sampleAny() { return false; }
     boolean listed(Job j) { return inList; }
     static class Timer {
-        Runnable due;
+        Runnable due, cut;
         boolean hasCallbacks(Runnable r) { return due==r; }
-        void postDelayed(Runnable r, long delay) { assert due==null && delay==1000; due=r; }
+        void postDelayed(Runnable r, long delay) { if (delay==2600) { cut=r; return; } assert due==null && delay==1000; due=r; }
         void fire() { Runnable r=due; due=null; r.run(); }
     }
     Object service; boolean jobAlive;
@@ -514,7 +515,7 @@ class Home {
     View view=new View(), queueButton=new View();
     void collectCompleted() {} void refreshQueue() {} void load() { job=Job.saved; } void show() {}
     POLLING
-    RESUME
+    COMEBACK
     PLAYING
     METHODS
     DRAIN
@@ -562,12 +563,18 @@ class Home {
         ExitWatch.run.put("pid","101"); ExitWatch.run.put("state","native"); assert !gameRunning(p.a);
         ExitWatch.run.put("state","running"); assert gameRunning(p.a);
         ActivityManager.process.processName="other:game"; assert !gameRunning(p.a);
+        // An app update cut a Prepare off while it ran: its place in the line stays and nothing runs it. It goes on once; not while something runs or a game plays
+        p=panel=new Home(); p.resumed=false; p.resume(); p.h.cut.run(); assert p.a.starts==0;   // an empty line
+        PackService.active="cut/job.json"; p.running=true; p.h.cut.run(); assert p.a.starts==0; p.running=false;
+        ActivityManager.process.processName="example:game"; p.h.cut.run(); assert p.a.starts==0; ActivityManager.process.pid=0;
+        p.h.cut.run(); assert p.a.starts==1 && p.a.intent.action.equals("queue");
+        p.h.cut.run(); assert p.a.starts==1;
     }
 }'''
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'Home.java'
             src.write_text(code.replace('METHODS', methods).replace('DRAIN', drain)
-                           .replace('RESUME', resume).replace('POLLING', polling)
+                           .replace('COMEBACK', resume).replace('POLLING', polling)
                            .replace('PLAYING', playing).replace('PHASE', phase).replace('RECEIPTS', receipts).replace('ELIGIBLE', eligible)
                            .replace('android.os.', '').replace('android.app.ActivityManager', 'ActivityManager').replace('android.util.Log', 'Log'))
             subprocess.run(['javac', '-d', d, str(src)], check=True)

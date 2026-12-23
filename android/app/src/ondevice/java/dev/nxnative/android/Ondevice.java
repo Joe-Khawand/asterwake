@@ -107,7 +107,7 @@ final class Ondevice {
      * (a game added with another pack, e.g. the play app's beside the dump), never a whole job, never a job for another pack folder
      */
     static void autoUpdate(MainActivity a, File dump, File packDir, String titleId) {
-        if (panel == null || panel.a != a || panel.alive()) return;
+        if (panel == null || panel.a != a || panel.occupied()) return;
         if (sampledKeep(a, dump, packDir, titleId)) return;   // the quick check first (below): the older library may stand as this version's; a difference goes on to the update as before
         // (never an optional update, which the layer makes unnecessary for play: Pack.deltaAutomatic is false for it, and the game's page offers it)
         if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;
@@ -537,7 +537,7 @@ final class Ondevice {
      * running; once per dump per app process. The rewrite goes through the job's staging and swap, so a stopped update never leaves new code beside old tables
      */
     static boolean autoCodeUpdate(MainActivity a, File dump, File packDir) {
-        if (panel == null || panel.a != a || panel.alive() || gameRunning(a) || !autoTried.add("code:" + dump.getPath())) return false;
+        if (panel == null || panel.a != a || panel.occupied() || gameRunning(a) || !autoTried.add("code:" + dump.getPath())) return false;
         panel.picked(dump, true, packDir, true, true);
         return true;
     }
@@ -865,6 +865,19 @@ final class Ondevice {
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, 0);   // 0: only while the service runs; never starts it
             tick();
             if (job != null && job.interruptedGpuPass()) queueGpuRecheck(a, job);
+            h.postDelayed(this::resumeCutOff, 2600);   // after alive()'s wait for the binding
+        }
+
+        /**
+         * A Prepare cut off while it ran by an app update (Android brings its service back only after a kill): it still holds the line's first place, so every other game's
+         * update waits for it. It goes on, once per app process; the service takes the next one, or frees the place, when it cannot
+         */
+        private void resumeCutOff() {
+            String active = PackService.active(a);
+            if (active == null || alive() || gameRunning(a) || !autoTried.add("cut:" + active)) return;
+            try { a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE)); }
+            catch (IllegalStateException e) { android.util.Log.w("nxpack", "the cut-off Prepare waits: " + e); return; }
+            scheduleTick();
         }
 
         void pause() {
