@@ -63,7 +63,9 @@ final class ComputeProgress {
     /** Whether they all are: every pipeline is then joined at its draw, and a start needs no list of an earlier play's pipelines */
     static boolean partsBuilt(Context c, String title, String build) {
         ComputeProgress all = partsWanted(c, title) ? forBuild(c, title, build) : null;
-        return all != null && all.done == all.total;
+        if (all == null || all.done != all.total) return false;
+        ComputeProgress parts = read(new File(file(c, GpuCacheLease.cacheDirectory(c.getExternalFilesDir(null), title, build), title) + ".parts"));
+        return parts != null && parts.total > 0;   // (0 of 0: the game's files name no pairs, nothing was made: the start keeps its other help)
     }
 
     String percent() {

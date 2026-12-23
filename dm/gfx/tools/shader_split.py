@@ -4283,6 +4283,11 @@ def ps_inputs(code):
     sph = 0x30 if code[:4] == GFX_MAGIC else 0
     return {i for i in range(32) if struct.unpack_from('<I', code, sph + 4 * (6 + (i >> 2)))[0] >> ((i & 3) * 8) & 0xff}
 
+def vs_outputs(code):
+    """Generic attributes a vertex shader writes: the SPH's OmapGenericVector (byte 0x36), 4 bits for each of the 32 attributes, non-zero = written (header or not: ps_inputs)"""
+    omap = (0x30 if code[:4] == GFX_MAGIC else 0) + 0x36
+    return {i for i in range(32) if code[omap + (i >> 1)] >> ((i & 1) * 4) & 15}
+
 def pixel_input_cover(shaders):
     """{pixel key: code} → a deterministic greedy cover of their generic inputs; ties take the smaller key."""
     ins = {k: ps_inputs(code) for k, code in shaders.items()}
@@ -4306,6 +4311,26 @@ def separable_pairs(keys):
     if not single: return set(), []
     cover = pixel_input_cover({k: v[3] for k, v in keys.items() if v[1] == 'ps'})
     return {(v, p) for v in single for p in cover}, cover
+
+FIT_PAIRS = 20000   # ponytail: a ceiling on guessed pairs (a part takes about 30 ms of the Thor's time); parts that do not depend on the other stage's bindings would need no pairs at all
+def fitting_pairs(keys, limit=FIT_PAIRS):
+    """Single-stage programs → {(vertex key, pixel key)} the game can draw with, for the shader parts made before play (source-programs.tsv; not the padding tables): the pixel shader reads
+    only what the vertex shader writes. True of 2,733 of 2,740 pairs that Ocarina of Time's and Mario Kart World's files name (22 December 2026). Pairs that leave the fewest outputs unread
+    come first, and a group that would pass the limit ends the list"""
+    by = {'vs': collections.defaultdict(list), 'ps': collections.defaultdict(list)}
+    for k in sorted(keys):
+        where, st, _, code = keys[k][:4]
+        if st in by and len(code) >= 0x80 and any(s in where for s in SINGLE_STAGE) and '#var' not in where:   # (0x80: both headers; a cut-off shader is no reason to stop)
+            by[st][frozenset(vs_outputs(code) if st == 'vs' else ps_inputs(code))].append(k)
+    unread = collections.defaultdict(list)
+    for o, vs in by['vs'].items():
+        for i, ps in by['ps'].items():
+            if i <= o: unread[len(o - i)].append((vs, ps))
+    out = set()
+    for n in sorted(unread):
+        if len(out) + sum(len(vs) * len(ps) for vs, ps in unread[n]) > limit: break
+        out.update((v, p) for vs, ps in unread[n] for v in vs for p in ps)
+    return out
 
 SMASH_ARC = struct.pack('<Q', 0xABCDEF9876543210)   # smash_arc.MAGIC (scan_file reads only the first bytes, without importing the reader)
 BND2 = b'bnd2'
@@ -5868,6 +5893,8 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     prog = {(a, b) for a, b, *t in pairs if t} - pairs; pairs = {x for x in pairs if len(x) == 2}
     sp, cover = separable_pairs(keys); pairs |= sp
     if cover: print(f'single-stage programs: {len({v for v, _ in sp}):,} vertex shaders are paired with a cover of {len(cover)} pixel shader(s) ({" ".join(cover)})')
+    fit = fitting_pairs(keys) - source_pairs.keys()
+    if fit: print(f'single-stage programs: {len(fit):,} pairs that fit, for the parts made before play'); source_pairs.update(fit)
     order = sorted(keys, key=lambda k: (group(keys[k][0]), keys[k][0], k))   # the same input gives byte-identical output
     for key in order:
         if keys[key][4][1]: red(f'key {key}: {keys[key][4][1]}')
