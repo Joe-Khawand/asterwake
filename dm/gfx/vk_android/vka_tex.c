@@ -1342,6 +1342,7 @@ uint64_t vka_ub_write_epoch(void) { return atomic_load_explicit(&g_ub_write_epoc
 static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t value, const void *data) {
     if (!n) return;
     vka_staging_gpu(dst, n);
+    vka_late_gpu(dst, n);
 #ifdef DM_GENERIC_HOST
     if (kind != GW_OPAQUE && DM_GAME_RENDER_COND == 2) vka_rc_transfer(dst, n);
 #endif

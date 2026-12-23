@@ -9,6 +9,7 @@
 #include "vka_texprobe.h"
 #include "vka_tf.h"
 #include "vka_ub_defer.h"
+#include "vka_late_write.h"
 #include "vka_skipwarn.h"
 #include "vka_gmem.h"
 #include "../nvn/nvn_mtl.h"
@@ -1884,6 +1885,35 @@ static void peek_done(void *arg) {
     }
 }
 void vka_draw_peek_commit(uint64_t fence) { sb_peek *p = g_peek; g_peek = NULL; for (sb_peek *q = p; q; q = q->next) q->fence = fence; if (p) vka_after(fence, peek_done, p); }
+// DM_VK_LATE_WRITE=<KiB> (diagnostic, vka_late_write.h): the first KiB of every uniform, storage and vertex buffer a draw or dispatch reads, kept when it is recorded and compared when
+// its GPU work ends, before the game is told: `late write` names what the CPU changed in between. A line for the 1st to 8th change of a shader's binding, then for each power of two;
+// a total every 512 fences. For telling whether a one-frame fault is data the game reused too early (or we read too late)
+static int late_read(uint64_t addr, void *out, size_t n) { return vka_addr(addr, n, NULL, NULL, NULL) ? (memcpy(out, (const void *)(uintptr_t)addr, n), 1) : !plat_mem_read(addr, out, n); }
+static void late_note(uint64_t key, int st, int binding, uint64_t addr, uint64_t size) {
+    int kib = VKA_ENV("DM_VK_LATE_WRITE", 0); if (kib <= 0) return;
+    uint64_t vka_frame(void); uint32_t max = (uint32_t)(kib > 1024 ? 1024 : kib) << 10; VkBuffer b; VkDeviceSize o;
+    uint64_t run = vka_addr_run(addr, size && size < max ? size : max, &b, &o);
+    lw_note(addr, run ? run : size, max, key, st, binding, vka_frame(), now_ns(), cpu_read);
+}
+static void late_hit(const lw_rec *r, uint32_t off, uint32_t was, uint32_t now, uint32_t words) {   // (the completion thread only)
+    static struct { uint64_t h; uint32_t n; } seen[4096]; uint64_t h = ((r->key * 0x9E3779B97F4A7C15ull) ^ ((uint64_t)r->st << 40) ^ (uint64_t)(uint32_t)r->binding) | 1; uint32_t i = (uint32_t)(h ^ h >> 29) & 4095, k = 0;
+    while (seen[i].h && seen[i].h != h && k++ < 4096) i = (i + 1) & 4095;
+    if (k > 4096) return;
+    seen[i].h = h; uint32_t n = ++seen[i].n; if (n > 8 && (n & (n - 1))) return;
+    float f[2]; memcpy(&f[0], &was, 4); memcpy(&f[1], &now, 4);
+    VLOG("late write: frame %llu fence %llu shader %016llx stage %d binding %d addr %#llx+%#x of %#x: %08x -> %08x (%g -> %g), %u words changed within %.2f ms of recording; change %u of this binding", (unsigned long long)r->frame,
+         (unsigned long long)r->fence, (unsigned long long)r->key, r->st, r->binding, (unsigned long long)r->addr, off, r->n, was, now, f[0], f[1], words, (double)(now_ns() - r->ns) / 1e6, n);
+}
+void vka_late_gpu(uint64_t addr, uint64_t n) { if (VKA_ENV("DM_VK_LATE_WRITE", 0) > 0) lw_gpu(addr, n); }
+void vka_late_commit(uint64_t fence) { if (VKA_ENV("DM_VK_LATE_WRITE", 0) > 0) lw_commit(fence); }
+void vka_late_check(uint64_t done) {
+    if (VKA_ENV("DM_VK_LATE_WRITE", 0) <= 0) return;
+    lw_check(done, late_read, late_hit);
+    static uint64_t next; if (!LW.ranges || done < next) return;   // the first line says the check runs
+    next = done + 512;
+    VLOG("late write: total at fence %llu: %llu ranges, %llu MiB compared, %llu changed by the CPU, %llu left out (memory limit), %llu not readable", (unsigned long long)done, (unsigned long long)LW.ranges,
+         (unsigned long long)(LW.bytes >> 20), (unsigned long long)LW.changed, (unsigned long long)LW.dropped, (unsigned long long)LW.unread);
+}
 // DM_VK_RANGE_WATCH=<hex addr>[+<hex bytes>] (diagnostic, default 16 bytes, at most 64): who writes those guest bytes, whatever the path (a storage binding, a store through a
 // loaded address, a copy, a fill, inline data). In DM_VK_RANGE_WATCH_FRAMES (default 3) frames from DM_VK_RANGE_WATCH_FROM, the GPU copies the range into a slot of its own
 // before the submission's first dispatch or transfer (vka_rw_pre) and after each one (vka_rw_point); once the submission is done, every step that changed the bytes is logged with its
@@ -2682,6 +2712,7 @@ static inline __attribute__((always_inline)) int stage_write_descriptors(const v
                 ok = !storage ? ubo_desc(r[i].addr, r[i].size, bi) :
                      meta ? cs_meta_desc(sh, &r[i], k, bi, &physical) : ssbo_desc(r[i].addr, r[i].size, bi, &physical);
                 if (ok && storage && (r[i].flags & DMSH_VK_BF_RW)) vka_tex_gw_opaque(physical, bi->range < ssbo_piece ? bi->range : ssbo_piece);   // the shader may store into it
+                if (ok) late_note(sh->key, st, (int)r[i].binding, r[i].addr, r[i].size);
                 if (ok && storage) sb_peek_note(sh->key, st, &r[i]);
                 if (ok && !storage) ub_peek_note(sh->key, st, &r[i]);
                 if (ok) sb_watch_use(sh->key, st, &r[i], storage, bi);
@@ -3702,7 +3733,7 @@ static void vin_bind(const vka_dstate *d) {
 #endif
                     if (size && run < size && size <= NVN_INDEX_GATHER_BYTES) VG.pending = 1;
 #endif
-                    if (run) { b = cb; o = co; sz = run; }
+                    if (run) { b = cb; o = co; sz = run; late_note(0, 100, (int)st, addr, size); }   // (stage 100: a vertex stream)
                     else {
                         geometry_miss(size ? GEO_VERTEX : GEO_VERTEX_UNKNOWN, addr, size, 1);
                         VRED_ONCE("vertex stream at %#llx is not in placed guest RAM: it reads zeros", (unsigned long long)addr);

@@ -549,6 +549,7 @@
     X(DM_VK_UBWC,                1, live, tex, "", 0, "0: every colour image is MUTABLE_FORMAT without a format list, as before (any view format; no UBWC...") \
     X(DM_VK_UB_DEFER,            1, live, draw, "", 0, "0: an inline uniform update (OP_UPDATE_UB) ends an open render pass at once, as before; by default it is...") \
     X(DM_VK_UB_JOIN,             0, restart, draw, "", 0, "Join touching inline uniform writes and stage them together at pass end.") \
+    X(DM_VK_LATE_WRITE,          VKS_AT_USE, restart, draw, "", 0, "=<KiB>: compares the first KiB of each buffer a draw reads when recorded and when its GPU work ends, and logs what the CPU...") \
     X(DM_VK_UB_PEEK,             VKS_AT_USE, restart, draw, "", 0, "=<hex key>[,…]: logs the uniform buffers (constant buffers) those shaders' draws and dispatches bind from...") \
     X(DM_VK_UB_PEEK_AT,          VKS_AT_USE, live, draw, "", 0, "=<word>[,<word>…]: with DM_VK_UB_PEEK, the first of the 16 words each line shows (default 0); a list (at most...") \
     X(DM_VK_UB_SHADOWS,          0, restart, draw, "", 0, "Reuse up to eight uniform buffer shadows until their contents change.") \

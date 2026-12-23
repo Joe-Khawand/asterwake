@@ -748,6 +748,7 @@ DM_VK_INTEGER_CLEARS	developer	Graphics			text			both
 DM_VK_KGSL_FILTER	developer	Graphics			text			both							
 DM_VK_KIRBY_PROBE_SHOT	developer	Diagnostics			text			both							
 DM_VK_KIRBY_TILE_LIGHTS	developer	Diagnostics			text			both							
+DM_VK_LATE_WRITE	developer	Diagnostics			text			both							
 DM_VK_LAYER	advanced	Graphics	Shaders while playing		toggle			game		Game settings > Shaders while playing					
 DM_VK_LAYER_DIR	internal	Graphics			text			both						set by the launcher	
 DM_VK_LAYER_DROP	developer	Graphics			text			both							
