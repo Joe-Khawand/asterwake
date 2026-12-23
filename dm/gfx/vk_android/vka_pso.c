@@ -2098,10 +2098,11 @@ static void pw_used(gval *g) {
     g->pw_hash = 0;
     if (g_sv_up) vka_save_request(&g_save_queue, VKA_SAVE_RECIPES);
 }
-static void pw_cost_load(void) {
-    if (!g_pc_path[0]) return;
-    snprintf(g_pw_cost_path, sizeof g_pw_cost_path, "%s.priority", g_pc_path);
-    FILE *f = fopen(g_pw_cost_path, "rb");
+// other: another driver's file of the game (pw_load). How often play asked for a recipe is the game's, not the driver's: the higher count is taken, so the prewarm pick of a
+// driver new to the game does not leave out all that its one session did not draw (Ocarina's second start on a new driver: 338 of 2,795 made ahead, 2,040 then made on
+// the frame path). Build times and the built marks stay each driver's own
+static void pw_cost_read(const char *path, int other) {
+    FILE *f = fopen(path, "rb");
     if (!f) return;
     char magic[8]; pw_cost cost;
     if (fread(magic, 1, sizeof magic, f) == sizeof magic && !memcmp(magic, "NXVKPRI1", 8)) {
@@ -2109,10 +2110,17 @@ static void pw_cost_load(void) {
             pw_entry *slot = pw_slot(cost.hash);
             // built only with the pipeline cache read back (g_pc_persisted): the pick defers a built recipe to first use as a cache hit, so after a cache that started
             // empty (another driver build, a stale library) the marks would turn those first uses into full compiles on the frame path; the run marks them again as it makes them
-            if (slot && cost.hash && slot->cost.hash == cost.hash) { slot->cost = cost; slot->built = g_pc_persisted; }
+            if (!slot || !cost.hash || slot->cost.hash != cost.hash) continue;
+            if (!other) { slot->cost = cost; slot->built = g_pc_persisted; }
+            else if (cost.sessions > slot->cost.sessions) slot->cost.sessions = cost.sessions;
         }
     }
     fclose(f);
+}
+static void pw_cost_load(void) {
+    if (!g_pc_path[0]) return;
+    snprintf(g_pw_cost_path, sizeof g_pw_cost_path, "%s.priority", g_pc_path);
+    pw_cost_read(g_pw_cost_path, 0);
 }
 // Every record is kept in memory for the run (the loaded ones first, then the new ones); DM_VK_PREWARM_KEEP applies when the list is written (pw_save keeps the newest).
 // The cap was checked here against the count including the loaded records, so a list that had reached it took no new key ever again: it froze
@@ -2267,6 +2275,7 @@ static void pw_load(void) {
           if (t > 0) others += t;
       } }
     pw_cost_load();
+    { DIR *dd = NULL; char p[1200]; while (g_pw_cost_path[0] && game_list_next(&dd, g_pw_cost_path, ".priority", p, sizeof p)) pw_cost_read(p, 1); }
     g_pw_load = malloc(g_pw_len ? g_pw_len : 1); if (g_pw_load) { memcpy(g_pw_load, g_pw_buf, g_pw_len); g_pw_load_len = g_pw_len; g_pw_load_n = g_pw_n; }
     pthread_mutex_unlock(&g_pw_mu);
     // The shader libraries made ahead (la_main): the loaded vertex pipelines' states are its donors, their programs known when prewarm makes them (pw_start's switch)
