@@ -15,7 +15,7 @@ import java.util.Locale;
  *  Once the work is done it says so and offers Play. The numbers, the words and Pause / Resume / Retry are the job's own (Ondevice). */
 @SuppressLint("ViewConstructor")
 final class GroupsWork extends GroupsPage {
-    private static final float ART_LEFT = -100, ART_WIDE = 760, TEXT_LEFT = 760, TEXT_WIDE = 470, TEXT_TOP = 56, CORNER_HIGH = 130;   // wide, in the design's units
+    private static final float ART_LEFT = -100, ART_WIDE = 760, TEXT_LEFT = 760, TEXT_WIDE = 470, TEXT_TOP = 56;   // wide, in the design's units
     private static final float BAND_TOP = 108, BAND_PART = .3f, HEAD_FOOT = 86;   // phone
     private static final float EDGE = 6;
 
@@ -86,7 +86,7 @@ final class GroupsWork extends GroupsPage {
         cl.topMargin = s.px(s.wide ? 20 : 14);
         pane.addView(charging, cl);
         put(leave = lines(text(Tx.s(R.string.groups_work_leave), s.wide ? 29 : 19, R.color.groups_line, Slab.SEMI)), 14);   // last: the only part that may be left out
-        if (s.wide) s.put(this, scroll, TEXT_LEFT, TEXT_TOP, Math.min(TEXT_WIDE, across - TEXT_LEFT - 24 - edge.right / s.unit), high - TEXT_TOP - CORNER_HIGH);
+        if (s.wide) s.put(this, scroll, TEXT_LEFT, TEXT_TOP, Math.min(TEXT_WIDE, across - TEXT_LEFT - 24 - edge.right / s.unit), high - TEXT_TOP - BAR - 12 - edge.bottom / s.unit);
         else {
             float from = top + band + slant + 14;
             s.put(this, scroll, 22, from, across - 44, high - HEAD_FOOT - edge.bottom / s.unit - from);

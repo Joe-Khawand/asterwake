@@ -406,7 +406,7 @@ final class GroupsHome extends FrameLayout {
     private void covers(Group g, FrameLayout panel, float inset, float inner, int which) {
         boolean lines = g.key.equals("ready");
         int n = g.items.size(), per = lines ? 1 : s.wide ? n <= 4 ? n : g.key.equals("all") ? 6 : 4 : n == 1 ? 1 : n <= 6 ? 2 : 3, rows = (n + per - 1) / per;
-        float top = s.wide ? COVER_TOP : lines ? PHONE_COVER_TOP + PHONE_SWITCH : PHONE_COVER_TOP, room = s.wide ? high - WIDE_REST : board.open(which) - top - 14, each;
+        float top = s.wide ? COVER_TOP : lines ? PHONE_COVER_TOP + PHONE_SWITCH : PHONE_COVER_TOP, room = s.wide ? high - WIDE_REST - edge.bottom / s.unit : board.open(which) - top - 14, each;
         if (lines) each = s.wide ? (room - GroupsBoard.GAP) / Math.max(2, Math.min(3, n)) - GroupsBoard.GAP / 2 : 110;
         else if (s.wide) each = (room - GroupsBoard.GAP * (Math.min(3, rows) - 1)) / Math.min(3, rows);
         else each = Math.min(320, Math.max(150, (room - GroupsBoard.GAP * (rows - 1)) / rows));
