@@ -278,11 +278,11 @@ class Discovery(unittest.TestCase):
             for embedded in (False, True):
                 out = self.root / str(embedded)
                 out.mkdir()
-                pack_android.rewrite(sys.executable, {'main': src}, out, 1, g, in_process=embedded)
+                pack_android.swap_in(out, pack_android.rewrite(sys.executable, {'main': src}, out, 1, g, in_process=embedded))
                 self.assertIn('base cut', (out / 'main.cuts.tsv').read_text())
                 self.assertEqual((out / 'main.patched.bin').read_bytes()[0x40:0x48],
                                  bytes.fromhex('c0035fd6 1f2003d5'))
-                pack_android.rewrite_variants(sys.executable, {'main': src}, out, g, in_process=embedded)
+                pack_android.swap_in(out, pack_android.rewrite_variants(sys.executable, {'main': src}, out, g, in_process=embedded))
                 self.assertIn('wide cut', (out / 'wide/main.cuts.tsv').read_text())
                 self.assertEqual((out / 'wide/main.patched.bin').read_bytes()[0x40:0x48], bytes.fromhex('1f2003d5 1f2003d5'))
                 self.assertEqual((out / 'wide/main.android.key').read_text().strip(), pack_android.rewrite_key(src, g) + ' variant=wide')

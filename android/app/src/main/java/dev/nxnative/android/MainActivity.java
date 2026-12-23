@@ -1870,7 +1870,7 @@ public final class MainActivity extends Activity {
             s.resume = j != null;
             s.reason = dump || j != null ? PrepareText.needsPreparing(pd.isDirectory() && readError != null && new File(pd, "pack.tsv").isFile(), unfinished != null, j != null)
                     : Tx.s(R.string.home_this_game_has_no_pack_3);
-            s.detail = (j != null ? j.statusText(false) + "\n\n" : "") + (readError != null ? readError : unfinished + ".android.key is missing: the rewrite of " + unfinished + " did not finish.")
+            s.detail = (j != null ? j.statusText(false) + "\n\n" : "") + (readError != null ? readError : "The code of " + unfinished + " is not whole: replacing it did not finish.")
                     + "\nPack: " + pd + (j != null ? "\n" + j.errorDetail() : "");
             return s;
         }
@@ -3034,8 +3034,8 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * After an app update the service brings each game's code up to date by itself, a minute or two in which the pack cannot start. Play in that time says so with the
-     * progress and starts the game when the code is there. false: no such update runs on this pack
+     * After an app update the service brings each game's code up to date by itself. The old code plays until the new one goes in, a moment in which the pack cannot start.
+     * Play in that moment says so and starts the game when the code is there. false: this pack's code is not being replaced
      */
     private boolean startWhenUpdated(Game g, Game artCard, File pack, File gd) {
         Job job = PackCheck.updating(this, pack, gd, g.titleId);
@@ -3068,6 +3068,7 @@ public final class MainActivity extends Activity {
     static boolean buildsFirst(android.content.Context c, Game g) {
         File pack = new File(g.packDir);
         if ("fake".equals(BuildConfig.NX_PACK_ENGINE) || startEarly.contains(g.gameDir) || ComputeProgress.allBuilt(c, pack, g.titleId)) return false;
+        if (PackCheck.olderWhileBuilding(c, pack, new File(g.gameDir), g.titleId) != null) return false;   // an update builds the new shaders: the old ones play
         boolean plays = Pack.libraryBlock(pack, g.titleId, Prefs.layerEnv(c, g.titleId)) == null || Pack.playableLibrary(pack, g.titleId) != null || Pack.legacyLibrary(pack, g.titleId) != null;
         return plays && (Ondevice.isDump(new File(g.gameDir)) || Ondevice.gpuRecheck(c, g) != null);
     }

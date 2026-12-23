@@ -1102,19 +1102,26 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // responsive, but finish cleanup before opening the save or starting the host and its watcher.
     private boolean layerStarted, layerReady;
     private String verifyScan;
+    private File olderLib;   // the library to play instead of this version's (PackCheck.olderWhileBuilding)
+    private static final int SWAP_WAIT_MS = 30_000;
 
     private void prepareLayer(String id, File packDir, File temp) {
         if (layerStarted) return;
         layerStarted = true;
         LayerPending.selfPackage = getPackageName();
         boolean enabled = ShaderLibs.layerCovers(id, Prefs.layerEnv(this, id));
+        File game = new File(getIntent().getStringExtra("game"));
         new Thread(() -> {
             try {
+                // An update may be replacing the pack's code (renames, a moment). This game's record is written (ExitWatch.game), so none starts from here on
+                for (long end = System.currentTimeMillis() + SWAP_WAIT_MS; Pack.swapping(packDir); android.os.SystemClock.sleep(100))
+                    if (System.currentTimeMillis() > end) throw new IllegalStateException("The pack's game code is unfinished: an update of the pack was stopped while it replaced the code. Prepare again finishes it.");
+                File older = PackCheck.olderWhileBuilding(this, packDir, game, id);
                 File root = LayerDir.resolve(packDir, temp);
                 boolean stale = LayerPending.clearStale(root, System.currentTimeMillis());
                 String tidy = LayerDir.tidy(root, BuildConfig.NX_DMSH_VK_CHAIN);
-                File hostLib = ShaderLibs.hostLibrary(packDir, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
-                String scan = Pack.verifyScan(packDir, id, hostLib, enabled && LayerDir.inPack(root, temp), null);
+                File hostLib = older != null ? older : ShaderLibs.hostLibrary(packDir, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+                String scan = Pack.verifyScan(packDir, id, older != null ? null : hostLib, enabled && LayerDir.inPack(root, temp), null);
                 int dropped = enabled && scan == null ? LayerGuard.dropCovered(root, hostLib, id) : 0;
                 File kept = scan != null || ShaderLibs.keptVerifies(hostLib) ? hostLib : null;
                 ui.post(() -> {
@@ -1124,6 +1131,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     runLibrary = hostLib != null;
                     runKept = kept;
                     verifyScan = scan;
+                    olderLib = older;
+                    if (older != null) unknownNotes.add("[nxlaunch] an update is still building the new shaders: playing on " + older.getParentFile().getName());
                     if (stale) unknownNotes.add("[nxlaunch] shader layer: the marker of a stopped build is removed");
                     if (!tidy.isEmpty()) unknownNotes.add("[nxlaunch] shader layer: " + tidy);
                     if (dropped > 0) unknownNotes.add("[nxlaunch] shader layer: " + dropped + " requests the shader library already has are dropped");
@@ -1253,6 +1262,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     env.add("DM_LOG=perf,draw,sync,shader,tex,present");
             }
             if (Prefs.debugLogs(this)) env.add("DM_LOG=all");   // Debug logs (Settings); a DM_LOG line of the player's (user, next) wins: the last line wins
+            if (olderLib != null) env.add("DM_VK_SHLIB=" + olderLib.getPath());
             env.addAll(user);
             if (verifyScan != null && ShaderLibs.layerCovers(id, String.join("\n", user)))
                 env.add("DM_VK_VERIFY_SCAN=" + verifyScan);

@@ -34,36 +34,55 @@ final class PackCheck {
     static BuildCheck.Mod mod(File game, String version, String m) { return BuildCheck.mod(game, version, m); }
 
     /**
-     * null when the pack's code can be started with the game folder, else why not: a module whose rewrite did not finish (no key file: Pack.unfinishedModule),
-     * a job rewriting this pack's code now or stopped while it did (the job beside the dump, or the one the launcher shows), or code of another game build (build)
+     * null when the pack's code can be started with the game folder, else why not: code that is being replaced now or was cut short in it (Pack.unfinishedModule),
+     * or code of another game build (build). An update that is still making the new code does not block: the old code plays until the new one is complete
      */
     static String blocking(Context c, Pack p, File game) {
-        Job now = updating(c, p.dir, game, p.titleId);   // first: a running rewrite has removed the key files itself
+        Job now = updating(c, p.dir, game, p.titleId);
         if (now != null) return "The pack's game code is being rewritten (" + now.name() + ": " + now.statusText(true) + "). It is ready in a few minutes.";
         String m = p.unfinishedModule();
-        if (m != null) return "The pack's game code is unfinished (" + m + ".android.key is missing: an update of the pack was stopped part way). Prepare again finishes it (a few minutes; shaders are kept).";
-        Job j = rewriting(c, p.dir, game, p.titleId);
-        if (j != null) return "The pack's game code is being rewritten (" + j.name() + ": " + j.statusText(false) + "). Let preparing finish first.";
+        if (m != null) return "The pack's game code is unfinished (" + m + ": an update of the pack was stopped while it replaced the code). Prepare again finishes it (a few minutes; shaders are kept).";
         return NxPlayback.build(c, p, game).message;
     }
 
-    /** The job the service is rewriting this pack folder's code with at this moment (after an app update it does so by itself), else null */
+    /** The job with which the service replaces this pack folder's code at this moment, so it cannot start (rewriting), else null */
     static Job updating(Context c, File packDir, File game, String titleId) {
         Job j = rewriting(c, packDir, game, titleId);
         String active = j == null || !"running".equals(j.state()) ? null : PackService.active(c);
         return active != null && new File(active).getParentFile().getAbsolutePath().equals(j.dir().getAbsolutePath()) ? j : null;
     }
 
-    /** The job that is rewriting the code of this pack folder or stopped while it did (its rewrite step is running in job.json), else null */
+    /** The job whose rewrite step (running in job.json, or stopped in it) left this pack folder without whole code: the first one, or the moment the new code goes in. Else null */
     static Job rewriting(Context c, File packDir, File game, String titleId) {
+        try { if (Pack.read(packDir).unfinishedModule() == null) return null; } catch (IOException e) { /* no pack yet */ }
+        Job j = jobOf(c, packDir, game, titleId);
+        return j != null && "running".equals(j.stepState("rewrite")) ? j : null;
+    }
+
+    /**
+     * The older shader library to play while an update builds the graphics driver's shaders of the new one (PackService.finishGpu): those of the older one are built, those
+     * of the new one would be compiled as the game draws. null when the new library is the one to play: its shaders are built, their build failed, or the older one's never were
+     */
+    static File olderWhileBuilding(Context c, File packDir, File game, String titleId) {
+        if (Pack.libraryProblem(packDir, titleId) != null) return null;   // the new one is not in the pack yet: the host plays the older one by itself
+        Job j = jobOf(c, packDir, game, titleId);
+        if (j == null || !j.preparesGpu() || j.gpuComplete() || j.gpuRecheck() || "failed".equals(j.state())) return null;
+        File older = Pack.olderLibrary(packDir, titleId);
+        if (older == null) return null;
+        String built = j.oldBuilt();   // before that pass begins the driver's record is still the older library's
+        return built != null ? built.equals(older.getParentFile().getName()) ? older : null : ComputeProgress.allBuilt(c, packDir, titleId) ? older : null;
+    }
+
+    /** The unfinished job of this pack folder (the job beside the dump, or the one the launcher shows), else null */
+    private static Job jobOf(Context c, File packDir, File game, String titleId) {
         File[] cands = {Job.remembered(c), Job.fileOf(DumpCheck.workOf(game, titleId))};
         for (File f : cands) {
             if (f == null || !f.isFile()) continue;
             try {
                 Job j = Job.read(f);
-                if (j.pack().getAbsolutePath().equals(packDir.getAbsolutePath()) && !"done".equals(j.state()) && "running".equals(j.stepState("rewrite"))) return j;
+                if (j.pack().getAbsolutePath().equals(packDir.getAbsolutePath()) && !"done".equals(j.state())) return j;
             } catch (IOException e) {
-                // not a job of this app's format: it rewrites nothing
+                // not a job of this app's format: it changes nothing
             }
         }
         return null;

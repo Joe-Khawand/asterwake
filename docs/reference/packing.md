@@ -367,6 +367,13 @@
 - **Fix:** general: the collection is written in place in `android-nro/`, with `android-nro.key` as its marker: deleted first, written last by a file's rename. A folder without its key counts as unfinished: it is collected again, and `collected_nros` (the split's `DM_NRO_DIR`, `--keep-code`) does not use it. Tests: `test_pack_android_nro.py` (`test_no_folder_rename` fails any folder rename with EPERM; `test_unfinished_collection_is_redone`).
 - **Found on:** [Mario Tennis Fever](../../dm/games/0400D4201C6EA000/README.md#found-on-this-game) (BananaNative issue #296, an Ayn Odin 3 Max, Android 15, v0.3.24); applies to every game whose NRR files register NROs, prepared on the phone.
 
+### A prepared game cannot be played until its update is done (Android)
+
+- **Symptom:** (Android) after an app update, Play on a game that was already prepared shows the update's progress and starts the game only when the update is done: seconds for a small game, many minutes when code and shaders are all made again.
+- **Cause:** `pack_android.py` replaced the rewritten modules one at a time in the pack and removed their keys first, so the old version was broken from the first module on, although its shader library was still there (libraries stand side by side, one folder per version).
+- **Fix:** general: every module is rewritten in `<pack>/.rewrite-<module>/` and all go in together at the end (`swap_in`), by renames, under the marker `.swapping`. The swap waits while a game runs (`NX_GAME_RECORD`), and a game that starts waits for a swap. A stop at any point leaves the old version whole or a pack the next run completes. Until the new library and its GPU pass are complete, Play uses the older whole library (`Pack.olderLibrary`; after a failed GPU pass the new one); the job pauses while the game runs. An older library whose shader ABI is neither this app's nor in `NX_DMSH_VK_ABI_COMPAT` cannot be played: that update has to finish first. The pack holds both versions until the update is done. Tests: `test_pack_android.py` (`Swap`), `test_android_gamelist.py`, `test_android_gpu_prepare.py`. Not yet run on a phone.
+- **Found on:** every prepared game (seen with Burnout Paradise and Mario Kart World).
+
 ### Prepare stays at 1 % while it rewrites the code
 
 - **Symptom:** Prepare's bar sits at 1 % under "Rewriting the game code" for minutes, with no count, and looks stalled; players reported it on 0.2.1.

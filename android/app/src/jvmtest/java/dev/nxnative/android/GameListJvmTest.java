@@ -546,7 +546,22 @@ public final class GameListJvmTest {
             write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t4\n");
             check(Pack.playableLibrary(pack.dir, tid) == null, "but not one that lacks shaders of its own scan: " + abi);
         }
+        // While the driver's shaders of the finished new library are built, the older one still plays; an older one the host cannot read never does
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
+        write(lib, library(tid, 3));
+        check(Pack.libraryProblem(pack.dir, tid) == null && Pack.olderLibrary(pack.dir, tid) == null, "an older library of an ABI the host does not play is not offered: " + Pack.olderLibrary(pack.dir, tid));
+        write(before, library(tid, 3, "c0ffee000002", "abc123abc123"));
+        check(Pack.libraryProblem(pack.dir, tid) == null && before.equals(Pack.olderLibrary(pack.dir, tid)), "the new library is this version's own, the older one is still there to play");
         Files.delete(before.toPath());
+        // The code: whole while a new rewrite is made beside it, not while the new files go in
+        for (String m : pack.modules) write(new File(pack.dir, m + ".android.key"), "k");
+        write(new File(pack.dir, ".rewrite-" + pack.modules[0] + "/" + pack.modules[0] + ".patched.bin"), "new");
+        check(pack.modules.length > 0 && pack.unfinishedModule() == null, "a rewrite beside the old code leaves it playable");
+        File swapping = new File(pack.dir, Pack.SWAPPING);
+        write(swapping, "");
+        check(pack.modules[0].equals(pack.unfinishedModule()), "code that is being replaced is not whole");
+        Files.delete(swapping.toPath());
+        check(pack.unfinishedModule() == null, "and is again once it is all there");
         write(lib, library(tid, 2));
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
         Files.delete(lost.toPath()); Files.delete(lib.toPath());

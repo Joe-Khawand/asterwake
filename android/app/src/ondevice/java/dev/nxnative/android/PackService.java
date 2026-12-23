@@ -836,6 +836,7 @@ public final class PackService extends Service {
     private boolean finishGpu(Job j) throws InterruptedException {
         int again = 0;
         File scope = GpuCacheLease.scope(getNoBackupFilesDir(), j.titleId(), j.buildKey());
+        keepOlder(j);
         while (waitWhileAuto(j)) {
             if (gameNeedsGpu(j, scope)) {
                 j.stepNote("pack", getString(R.string.prepare_gpu_wait_game));
@@ -863,6 +864,15 @@ public final class PackService extends Service {
 
     private boolean gameNeedsGpu(Job j, File scope) {
         return GpuCacheLease.playRequested(scope) || Ondevice.gameRunning(this);
+    }
+
+    /** Before the driver builds the new library's shaders: an older library it has built completely plays until they are done (PackCheck.olderWhileBuilding) */
+    private void keepOlder(Job j) {
+        if (j.gpuComplete() || j.gpuRecheck() || !ComputeProgress.allBuilt(this, j.pack(), j.titleId())) return;   // the record is still the older library's
+        File older = Pack.olderLibrary(j.pack(), j.titleId());
+        if (older == null) return;
+        j.oldBuilt(older.getParentFile().getName());
+        save(j, true);
     }
 
     /**
@@ -1159,6 +1169,7 @@ public final class PackService extends Service {
         int cores = Runtime.getRuntime().availableProcessors();
         int workers = PackPolicy.workers(cores - 2, thermal);   // heat: one worker, never a pause (PackPolicy)
         PackEngine.setenv("DM_GAME", j.titleId());
+        PackEngine.setenv("NX_GAME_RECORD", ExitWatch.record(this).getPath());   // the rewrite puts its new code in when no game runs (pack_android.py swap_in)
         PackEngine.setenv("DM_REWRITE_J", String.valueOf(PackPolicy.workers(Math.min(4, cores), thermal)));   // native scan threads, one on a hot start
         PackEngine.setenv("NX_PACK_JOBS", String.valueOf(workers));
         PackEngine.setenv("J", s.equals("split") ? "1" : String.valueOf(workers));   // the split's J is its process pool: 1 = in this process

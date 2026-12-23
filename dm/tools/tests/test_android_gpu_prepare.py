@@ -291,6 +291,7 @@ public class Handoff {
     String getString(int id) { return Integer.toString(id); }
     boolean waitWhileAuto(Job j) { return stopReason == null; }
     void save(Job j, boolean send) {}
+    void keepOlder(Job j) {}
     void stepLog(Job j, String s) {}
     static class R { static class string { static int prepare_gpu_wait_game=1, prepare_gpu=2, prepare_gpu_failed=3; } }
     static class Wake { boolean isHeld() { return true; } void release() {} void acquire(long ms) {} }

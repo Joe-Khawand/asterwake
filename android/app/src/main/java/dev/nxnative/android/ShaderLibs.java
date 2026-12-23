@@ -129,7 +129,7 @@ final class ShaderLibs {
     }
 
     /** whole: only libraries the host takes as whole ({@link #structureProblem}), as lib_load goes past a damaged one */
-    private static File playable(File packDir, String titleId, String current, String abi, String compat, boolean whole) {
+    static File playable(File packDir, String titleId, String current, String abi, String compat, boolean whole) {
         if (abi == null || !abi.matches("[0-9a-f]{12}")) return null;
         Set<String> older = new HashSet<>();
         if (compat != null) for (String c : compat.trim().split("\\s+")) if (c.matches("[0-9a-f]{12}") && !c.equals(abi)) older.add(c);

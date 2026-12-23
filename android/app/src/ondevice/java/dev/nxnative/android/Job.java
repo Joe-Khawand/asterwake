@@ -221,6 +221,7 @@ final class Job {
     synchronized void resetChainSteps() throws JSONException {
         o.remove("gpu_complete");
         o.remove("gpu_recheck");
+        o.remove("old_built");
         if (codeOnly()) {   // no shader step to start over: nothing of the job depends on the chain
             o.put("apk", apk());
             return;
@@ -691,8 +692,15 @@ final class Job {
         state("paused", "user", null);
     }
     synchronized void resumeGpuByUser() { o.remove("gpu_user_pause"); }
+    /** The older shader library (its folder's name) whose driver shaders were all built when the pass for the new one began, else null: it plays until that pass is done */
+    synchronized String oldBuilt() { return o.has("old_built") ? o.optString("old_built") : null; }
+    synchronized void oldBuilt(String library) {
+        try { o.put("old_built", library); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
     synchronized void finishGpu() {
         o.remove("gpu_recheck");
+        o.remove("old_built");
         try { o.put("gpu_complete", true); }
         catch (JSONException e) { throw new IllegalStateException(e); }
     }

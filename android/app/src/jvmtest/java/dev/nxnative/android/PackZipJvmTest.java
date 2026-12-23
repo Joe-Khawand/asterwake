@@ -120,7 +120,7 @@ public final class PackZipJvmTest {
             check(names.equals(new java.util.TreeSet<>(java.util.List.of("pack.tsv", "main.patched.bin", "main.android.key", "shaders/v-c0ffee/dmsh_vk.lib", "shaders/v-c0ffee/inputs.tsv",
                     "shaders/layered.txt"))), "the export holds the pack without its shader layer and half-written files: " + names);
         }
-        check(PackZip.exported("shaders/v-x/dmsh_vk.lib") && !PackZip.exported("shaders/layer") && !PackZip.exported("shaders/layer/built.tsv") && !PackZip.exported("a.partial"), "exported()");
+        check(PackZip.exported("shaders/v-x/dmsh_vk.lib") && !PackZip.exported("shaders/layer") && !PackZip.exported("shaders/layer/built.tsv") && !PackZip.exported("a.partial") && !PackZip.exported(".rewrite-main/main.patched.bin"), "exported()");
     }
 
     static void slip(File t) throws Exception {
