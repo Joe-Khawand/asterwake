@@ -276,6 +276,9 @@ final class Profile {
         return size(c) == null ? name : name + " \u00b7 draws " + c + " here";
     }
 
+    /** The console mode is automatic (DM_AUTO_MODE) unless the player picks one: no profile written by hand speaks for the game */
+    static boolean autoMode(Profile p) { return p == null || p.generated; }
+
     static String modeName(int k) { return k == 0 ? Words.s("game_docked", "Docked") : Words.s("game_handheld", "Handheld"); }
 
     /**
