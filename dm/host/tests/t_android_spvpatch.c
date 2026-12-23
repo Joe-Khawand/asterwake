@@ -628,26 +628,10 @@ int main(void) {
             free(r); free(x);
         }
     }
-    // vka_spv_buf_ro: a module that only reads its storage buffer gets the mark once; one that stores to it (or through a pointer of unknown class) is left alone
-    for (int st = 0; st < 3; st++) {
-#define I(op, n) ((n) << 16 | (op))
-        uint32_t m[] = {0x07230203, 0x10500, 0, 15, 0, I(17, 2), 1, I(14, 3), 0, 1, I(15, 5), 5, 10, 'm', 6, I(16, 6), 10, 17, 1, 1, 1, I(71, 3), 4, 2, I(72, 5), 4, 0, 35, 0,
-                        I(71, 4), 6, 34, 0, I(71, 4), 6, 33, 0, I(19, 2), 1, I(33, 3), 2, 1, I(21, 4), 3, 32, 0, I(30, 3), 4, 3, I(32, 4), 5, 12, 4, I(32, 4), 7, 12, 3,
-                        I(43, 4), 3, 8, 0, I(32, 4), 9, 7, 3, I(59, 4), 5, 6, 12, I(54, 5), 1, 10, 0, 2, I(248, 2), 11, I(59, 4), 9, 12, 7, I(65, 5), 7, 13, 6, 8, I(61, 4), 3, 14, 13,
-                        I(62, 3), st == 0 ? 12 : st == 1 ? 13 : 0, 14, I(253, 1), I(56, 1)};
-#undef I
-        size_t mn = sizeof m / 4, rn = 0, r2 = 0; uint32_t *x = vka_spv_buf_ro(m, mn, &rn);
-        CHECK(!x == (st != 0), "read-only buffers: store kind %d", st);
-        if (!x) continue;
-        CHECK(rn == mn + 3 && count_op(x, rn, 71) == 4, "one mark added");
-        if (val) CHECK(validate(x, rn, "buf_ro"), "read-only buffer marked valid");
-        uint32_t *y = vka_spv_buf_ro(x, rn, &r2); CHECK(!y, "a marked module is left alone");
-        free(y); free(x);
-    }
     // DM_VK_PFB_SPV_DIR=<folder of .spv modules>: each one that reads the pool rewritten (vertex-pipeline stores allowed, early tests asked for) and validated
     const char *pd = getenv("DM_VK_PFB_SPV_DIR");
     if (pd) {
-        DIR *dir = opendir(pd); int nmod = 0, nrw = 0, nro = 0;
+        DIR *dir = opendir(pd); int nmod = 0, nrw = 0;
         struct dirent *de;
         while (dir && (de = readdir(dir))) {
             size_t l = strlen(de->d_name); if (l < 5 || strcmp(de->d_name + l - 4, ".spv")) continue;
@@ -658,14 +642,13 @@ int main(void) {
             uint32_t *w = malloc((size_t)sz); size_t nw = w ? fread(w, 1, (size_t)sz, f) / 4 : 0; fclose(f);
             if (!w) continue;
             int sites = 0, early = 0; nmod++;
-            size_t rn = 0; uint32_t *ro = vka_spv_buf_ro(w, nw, &rn); if (ro) { nro++; if (val) CHECK(validate(ro, rn, path), "%s read-only buffers valid", path); free(w); w = ro; nw = rn; }
             uint32_t *x = vka_spv_pool_fb(w, nw, 1, 0, 2, 0, VKA_PFB_VTX_STORES | VKA_PFB_EARLY, 1, &on, &sites, &early, err, sizeof err);
             CHECK(x || !err[0], "%s: pool reads refused: %s", path, err);
             if (x) { nrw++; if (val) CHECK(validate(x, on, path), "%s pool reads valid", path); free(x); }
             free(w);
         }
         if (dir) closedir(dir);
-        printf("t_android_spvpatch: %d of %d modules in %s read the pool and were rewritten, %d had buffers marked read-only\n", nrw, nmod, pd, nro);
+        printf("t_android_spvpatch: %d of %d modules in %s read the pool and were rewritten\n", nrw, nmod, pd);
     }
     {   // vka_spv_rawload on the selftest vertex shader (no physical pointer, so no raw load): left alone
         int calls = 1; uint32_t *x = vka_spv_rawload(SPV_TRI_VERT, sizeof SPV_TRI_VERT / 4, 1, &on, &calls, err, sizeof err);

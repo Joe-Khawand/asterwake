@@ -18,7 +18,6 @@
 #include "vka_memu_spv.h"
 #include "vka_memu_abi.h"
 #include "vka_memu_sink.h"
-#include "vka_spvpatch.h"
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -390,15 +389,13 @@ static int explicit_shader_cap(const uint32_t *w, size_t nw) {
 }
 
 uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, char *err, size_t errn) {
-    const char *ro_env = getenv("DM_VK_BUF_RO"); int ro_on = ro_env && *ro_env && (int)strtod(ro_env, NULL); size_t nro = 0;
-    uint32_t *ro = ro_on ? vka_spv_buf_ro(win, nw, &nro) : NULL; if (ro) { win = ro; nw = nro; }   // the outputs' buffer below is written: the game's own stay marked as only read
     const char *sink_env = getenv("DM_VK_MEMU_SINK"); uint32_t *sunk = !sink_env || !*sink_env || (int)strtod(sink_env, NULL) ? vka_memu_sink(win, nw, NULL) : NULL; const uint32_t *w = sunk ? sunk : win;   // guest loads moved down to their first use (vka_memu_sink.h; NULL: nothing moved, the module as it came)
     mod_t m; bld_t B; memset(&B, 0, sizeof B); sb_t A = {0}, F = {0}, O = {0};
     chain_t *ch = NULL; uint32_t *oid = NULL, *pindex = NULL;   // oid: per id, 1 + the output it is (an output variable or a chain into one), 0 none
     uint8_t *wgch = NULL;   // per id: a chain into the workgroup ID variable (retyped as Private)
     outvar ov[64]; int nov = 0; vka_memu_layout L; uint32_t payload = 0, lidvar = 0, wgvar = 0;
     err[0] = 0;
-    if (!mod_read(&m, w, nw, err, errn)) { mod_free(&m); free(sunk); free(ro); return NULL; }
+    if (!mod_read(&m, w, nw, err, errn)) { mod_free(&m); free(sunk); return NULL; }
     if (!layout_read(&m, &L, ov, &nov, &payload, &lidvar, &wgvar, err, errn)) goto fail;
     int stored_id = 0;
     if (L.task) soa = 0;
@@ -436,7 +433,6 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
     uint32_t arena = gvar(&B, p_sbw, SCStorageBuffer), recs = gvar(&B, p_sbw, SCStorageBuffer), ctl = gvar(&B, p_sbw, SCStorageBuffer);
     INS(&A, OpDecorate, arena, DecDescriptorSet, 0); INS(&A, OpDecorate, arena, DecBinding, VKA_MEMU_ARENA_BINDING);
     INS(&A, OpDecorate, recs, DecDescriptorSet, 0); INS(&A, OpDecorate, recs, DecBinding, VKA_MEMU_REC_BINDING);
-    if (ro_on) INS(&A, OpDecorate, recs, DecNonWritable);
     INS(&A, OpDecorate, ctl, DecDescriptorSet, 0); INS(&A, OpDecorate, ctl, DecBinding, VKA_MEMU_CTL_BINDING);
     uint32_t pcs = B.next++; INS(&B.T, OpTypeStruct, pcs, B.t_u32); INS(&A, OpDecorate, pcs, DecBlock); INS(&A, OpMemberDecorate, pcs, 0, DecOffset, 0);
     uint32_t pc = gvar(&B, ptr(&B, SCPushConstant, pcs), SCPushConstant), p_pc_u32 = ptr(&B, SCPushConstant, B.t_u32);
@@ -773,11 +769,11 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
         uint32_t *o = malloc((O.n + B.T.n) * 4); if (!o) FAIL("out of memory");
         memcpy(o, O.w, tpos * 4); memcpy(o + tpos, B.T.w, B.T.n * 4); memcpy(o + tpos + B.T.n, O.w + tpos, (O.n - tpos) * 4);
         o[3] = B.next; *out_nw = O.n + B.T.n;
-        free(O.w); free(A.w); free(B.T.w); free(F.w); free(ch); free(oid); free(wgch); free(pindex); mod_free(&m); free(sunk); free(ro);
+        free(O.w); free(A.w); free(B.T.w); free(F.w); free(ch); free(oid); free(wgch); free(pindex); mod_free(&m); free(sunk);
         return o;
     }
 fail:
-    free(O.w); free(A.w); free(B.T.w); free(F.w); free(ch); free(oid); free(wgch); free(pindex); mod_free(&m); free(sunk); free(ro);
+    free(O.w); free(A.w); free(B.T.w); free(F.w); free(ch); free(oid); free(wgch); free(pindex); mod_free(&m); free(sunk);
     return NULL;
 }
 
