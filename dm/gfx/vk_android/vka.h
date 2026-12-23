@@ -424,6 +424,7 @@ typedef struct vka_img {
     uint64_t gpu_until;      // first redraw after recreation: earlier pool reads can still arrive (pfb_hit)
     uint32_t wr_run;         // the frames in a row (at most VKTL_KEEP_FRAMES apart) with a GPU write, up to wr_frame: a target the game draws all the time (vktl_load_gpu)
     uint32_t sup_frame;      // low bits of wr_frame when observed (the switch is live)
+    uint64_t atlas_bytes;    // counted in vka_tex.c g_atlas_bytes: an atlas made at its slot write and kept while the slot names it (DM_VK_ATLAS_PREFETCH)
     uint64_t pool_frame;     // the last prune that found a live texture pool slot naming it (vka_tex_prune_locked): shaders may read it through the pool, so it is in use
     uint64_t last_fence;
     uint64_t first_fence;    // the fence of the part that holds its first content (vka_tex.c img_first_use; 0: none yet): a pool slot that named another image names it once the parts before that one are done (slot_late_locked)

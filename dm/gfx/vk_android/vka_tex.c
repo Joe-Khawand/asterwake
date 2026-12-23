@@ -199,6 +199,7 @@ static vka_gpr g_gpr;   // (under g_tmu)
 static vksm g_cpuw;   // (under g_tmu) serials the CPU wrote before their image existed (a set: vksm with no images)
 static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_img_bytes;
+static uint64_t g_atlas_bytes;   // bytes of the images with atlas_bytes (under g_tmu)
 // Observation owns no image references. All data except the fast gate is under g_tmu.
 _Atomic int vka_atlas_active;
 enum { AO_POOL, AO_DIRECT, AO_REGISTER, AO_WRITE, AO_UPLOAD, AO_EVENTS };
@@ -636,7 +637,7 @@ static void unref_locked(vka_img *im) {
     if (rc_on()) rc_note(im);
     live_del(im);
     for (int i = 0; i < g_nbig; i++) if (g_big[i] == im) { g_big[i] = g_big[--g_nbig]; break; }
-    g_img_bytes -= im->bytes;
+    g_img_bytes -= im->bytes; g_atlas_bytes -= im->atlas_bytes; im->atlas_bytes = 0;
     if (im->soft) { g_soft_n--; g_soft_bytes -= im->soft_saved; }
     if (im->pool_named && VKA_ENV("DM_VK_POOL_REL_REWRITE", 1)) { if (g_nrel < REL_MAX) g_rel[g_nrel++] = im->serial; else g_rel_over = 1; }
     int kept = zomb_keep_locked(im);
@@ -3649,8 +3650,8 @@ static int prune_cmp(const void *a, const void *b) { const prune_ent *x = a, *y 
 // prune could take and that can be uploaded again: never a GPU-written one (it would come back empty), a held one, a playing video's, one whose submission is not done, a level child's parent, or one that something besides its serials holds
 // (vksm_cache_only). Off with DM_VK_EAGER_TEX=1:
 // an image only a pool slot names never moves its last_frame, so it would go and be made again at every pass (vka_tex_prune_locked's pool_keep)
-static int oot_atlas_prefetch(void) { return !strcmp(DM_GAME_ID, "0400486024DEC000") && VKA_ENV("DM_VK_OOT_LIGHT_ATLAS_PREFETCH", 0); }
-static int oot_light_atlas(const treg_ent *e);
+static int atlas_prefetch(void) { return VKA_ENV("DM_VK_ATLAS_PREFETCH", 1); }
+static int light_atlas(const treg_ent *e);
 static void img_age_out(uint64_t cur_frame) {
     int age = VKA_ENV("DM_VK_IMG_AGE", 0); static uint64_t last; static vka_img **c; static int ccap;
     if (age <= 0 || cur_frame - last < 60 || VKA_ENV("DM_VK_EAGER_TEX", 0)) return;
@@ -4135,16 +4136,16 @@ static void vka_tex_prune_locked(void) {
     // so its last_frame does not move: evicting it rewrote its slot (redirty_ids), write_tex made it again at the next submission, and the cache evicted and
     // remade thousands of images a second (Turnip under 1 fps, a crash in Qualcomm's driver). An image a live pool slot names is in use: it stays, and a working
     // set over the limit is kept (logged below). Only with DM_VK_EAGER_TEX=1 (default 0): without it no image is made for a slot alone, so nothing to keep
-    // Ocarina's baked-lighting atlases are such images too (DM_VK_OOT_LIGHT_ATLAS_PREFETCH): evicted after 300 frames unread and made again by write_tex one frame later,
+    // Atlases made at their slot write are such images too (DM_VK_ATLAS_PREFETCH; Ocarina's baked lighting): evicted after 300 frames unread and made again one frame later,
     // up to 187 MB of them in one frame every 301 frames in Zora's Domain (frames of 100-355 ms under the RAM saver)
-    int eager = VKA_ENV("DM_VK_EAGER_TEX", 0), pool_keep = eager || oot_atlas_prefetch(), npool = 0;
+    int eager = VKA_ENV("DM_VK_EAGER_TEX", 0), pool_keep = eager || (atlas_prefetch() && g_atlas_bytes), npool = 0;
     if (pool_keep)
         for (int id = 1; id < g_ntreg; id++) {
             const treg_ent *te = &g_treg[id];
-            if (!eager && !oot_light_atlas(te)) continue;
+            if (!eager && !light_atlas(te)) continue;
             if (!te->t.serial || (te->t.pool && te->pgen && nvn_pool_live(te->t.pool, NULL, NULL) != te->pgen)) continue;   // (a finalized pool's slot has the null view: treg_dead)
             smap_ent *se = map_get(te->t.serial);
-            if (se && se->im && se->im->pool_frame != cur_frame) { se->im->pool_frame = cur_frame; npool++; }
+            if (se && se->im && (eager || se->im->atlas_bytes) && se->im->pool_frame != cur_frame) { se->im->pool_frame = cur_frame; npool++; }
         }
     uint64_t gpu_kept = 0; int ngpu_kept = 0;
     // The shipped pressure policy (DM_VK_IMG_PSI=1) also keeps the working set out of the candidates: the target is never under it, but the array order is the LRU order and
@@ -5790,15 +5791,14 @@ void vka_tex_handle_prefetch(VkCommandBuffer cb, const uint32_t *wd, size_t n) {
     }
     pthread_mutex_unlock(&g_tmu);
 }
-// Ocarina's baked lighting uses single-mip BC5 maps and three-layer BC6H/BC7 arrays of varying sizes.
-// Prepare them when writing sampled pool slots so indirect reads have an image on the first use.
-static int oot_light_atlas(const treg_ent *e) {
+// DM_VK_ATLAS_PREFETCH (live, default 1): a data atlas (vktl_atlas_shape) is made when its sampled pool slot is written, so the first read through the pool finds it. Without
+// it that read gets 0 and the image comes a frame or more later: a flash of wrong light (Ocarina of Time's cliffs in Hyrule Field, single-level BC5 maps and BC6H/BC7 arrays)
+static int light_atlas(const treg_ent *e) {
     const nvn_texdesc *d = &e->t.d;
-    if (e->img || !e->t.mem || (d->flags && d->flags != NVN_TEXTURE_FLAGS_IMAGE) || d->levels != 1 || d->samples > 1) return 0;
-    if (d->format == NVN_FORMAT_RGTC2_UNORM && d->target == NVN_TEXTURE_TARGET_2D && d->depth == 1)
-        return 1;
-    return d->target == NVN_TEXTURE_TARGET_2D_ARRAY && d->depth == 3 &&
-           (d->format == NVN_FORMAT_BPTC_UFLOAT || d->format == NVN_FORMAT_BPTC_UNORM);
+    if (e->img || !e->t.mem || (d->flags && d->flags != NVN_TEXTURE_FLAGS_IMAGE) || (d->target != NVN_TEXTURE_TARGET_2D && d->target != NVN_TEXTURE_TARGET_2D_ARRAY)) return 0;
+    int f = d->format;
+    return vktl_atlas_shape(f == NVN_FORMAT_RGTC2_UNORM || f == NVN_FORMAT_RGTC2_SNORM, f == NVN_FORMAT_BPTC_UFLOAT || f == NVN_FORMAT_BPTC_SFLOAT,
+                            f == NVN_FORMAT_BPTC_UNORM || f == NVN_FORMAT_BPTC_UNORM_SRGB, d->target == NVN_TEXTURE_TARGET_2D_ARRAY, d->depth, d->levels, d->samples);
 }
 static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDescriptorImageInfo *ii, uint64_t *serial) {   // caller holds g_tmu; it is let go while the image is made. serial: the image's (0: the null view)
     treg_ent ent = g_treg[id], *e = &ent;
@@ -5811,7 +5811,8 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
     // (docs/reference/rendering.md "Textures read only through the pool were never made", issue #97). Open: make such a texture at its first read through the pool
     // A slot the GPU read through the pool while it held the null view (PFB_WANT, "Texture pool reads") is made here as a first use: the image the read asked for
     int want = g_pfb_st && (g_pfb_st[id] & PFB_WANT), eager = want || VKA_ENV("DM_VK_EAGER_TEX", 0);
-    if (!eager && oot_atlas_prefetch() && oot_light_atlas(e)) eager = 1;
+    int atlas = atlas_prefetch() && light_atlas(e) && vktl_atlas_room(g_atlas_bytes, g_img_base_lim);
+    if (atlas) eager = 1;
     if (want) g_pfb_st[id] &= (uint8_t)~PFB_WANT;
     // A texture object whose storage and shape a live image already holds (another texture object over the same storage drew it or uploaded it) reads that image now:
     // vka_tex_get takes the image without making one ("Texture objects over storage an image holds", docs/reference/rendering.md)
@@ -5824,7 +5825,11 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
         im = treg_dead(id, e) ? NULL : vka_tex_get(&e->t, cb);
         g_first_sampled = 0;
         nvn_pool_use(0);
-        if (im) { pthread_mutex_lock(&g_tmu); im->holds++; pthread_mutex_unlock(&g_tmu); }
+        if (im) {
+            pthread_mutex_lock(&g_tmu); im->holds++;
+            if (atlas && !im->atlas_bytes) { im->atlas_bytes = im->bytes; g_atlas_bytes += im->bytes; }
+            pthread_mutex_unlock(&g_tmu);
+        }
     } else {
         smap_ent *se = e->t.serial ? map_get(e->t.serial) : NULL;
         im = se ? se->im : NULL;

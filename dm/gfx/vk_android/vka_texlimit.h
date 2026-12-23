@@ -404,4 +404,13 @@ static inline double vktl_psi_field(const char *b, const char *key) {
 }
 #define VKTL_PSI_SOME "some avg10="
 #define VKTL_PSI_FULL "full avg10="
+// Baked-lighting and other data atlases (DM_VK_ATLAS_PREFETCH): shaders read them only through the texture pool, so no draw names them before the first read, and that read
+// finds an empty slot. Told by what the texture is: one level, one sample, and a block format for data (BC5, BC6H) or a BC7 array. An ordinary material has levels,
+// a menu picture is BC7 / BC3 2D. The formats are the caller's: bc5 = BC5, hdr = BC6H, bc7 = BC7
+static inline int vktl_atlas_shape(int bc5, int hdr, int bc7, int array, int layers, int levels, int samples) {
+    if (levels != 1 || samples > 1 || layers < 1) return 0;
+    return array ? layers > 1 && (bc5 || hdr || bc7) : layers == 1 && (bc5 || hdr);
+}
+// Atlases made ahead and kept hold at most a quarter of the cache's limit (0: not known yet, no bound). Past it they are made at their first read, as any pool texture
+static inline int vktl_atlas_room(uint64_t held, uint64_t limit) { return !limit || held < limit / 4; }
 #endif

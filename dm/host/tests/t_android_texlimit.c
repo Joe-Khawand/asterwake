@@ -595,6 +595,9 @@ int main(void) {
       CHECK(vktl_kgsl_update(&kgsl, 1, GIB) && kgsl.bytes == GIB, "a successful KGSL sample becomes the source");
       CHECK(vktl_kgsl_update(&kgsl, 0, 2 * GIB) && kgsl.bytes == GIB, "an incomplete KGSL read keeps the last successful sample");
       CHECK(vktl_kgsl_update(&kgsl, 1, 0) && vktl_kgsl_update(&kgsl, 0, MIB) && kgsl.bytes == 0, "a valid zero is still a KGSL sample"); }
+    CHECK(vktl_atlas_shape(1, 0, 0, 0, 1, 1, 0) && vktl_atlas_shape(0, 1, 0, 1, 3, 1, 1) && vktl_atlas_shape(0, 0, 1, 1, 3, 1, 1), "baked lighting: BC5 2D, BC6H and BC7 arrays");
+    CHECK(!vktl_atlas_shape(0, 0, 1, 0, 1, 1, 1) && !vktl_atlas_shape(1, 0, 0, 0, 1, 9, 1) && !vktl_atlas_shape(0, 0, 0, 1, 3, 1, 1), "not a menu picture, a material with levels or another format");
+    CHECK(vktl_atlas_room(0, 0) && vktl_atlas_room(255 * MIB, GIB) && !vktl_atlas_room(256 * MIB, GIB), "atlases made ahead: a quarter of the limit");
     if (!fails) printf("t_android_texlimit: ok\n");
     return fails != 0;
 }
