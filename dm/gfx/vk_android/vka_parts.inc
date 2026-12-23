@@ -7,12 +7,13 @@
 //   State: what a part does depend on (vkla_pre, vkla_fs: vka_libsahead.h) is taken from earlier runs' recipes, else the plain one, for both depth conventions, since the
 //   game chooses that only when it runs. In 4,806 recorded pipelines of Ocarina of Time and 4,266 of Kirby Air Riders the plain state is right for 99.9 % and 100 % of the
 //   fragment shaders and 80 % and 100 % of the vertex shaders; the others compile as before (integer vertex formats without DM_VK_VIN_RAW).
-//   Parts, not pairs, are stored: a shader's part also depends on the pair's binding layout, and most pairs of one shader have the same. A pair whose parts other pairs have
+//   Parts, not pairs, are stored: a pixel shader's part also depends on the pair's binding layout, and most pairs of one shader have the same; a vertex shader's only on its own bindings
+//   (pre_layout_of; on the pair's too with another driver than Turnip). A pair whose parts other pairs have
 //   costs nothing, listed or not (Monster Hunter Rise: 102,345 pairs of 20,617 vertex and 21,475 fragment shaders).
 //   Files: <cache>.parts holds the blobs (vkGetPipelineCacheData of a cache with that part alone, deflated), <cache>.parts.idx one ptrec a part, written after its
 //   blob: a stop at any moment loses only the parts in work, and the next pass goes on after them. The id is only where to look: the driver takes a blob by its own key, so a
 //   wrong one is a miss, never a wrong shader. A start reads the index only (40 bytes a part).
-//   <cache>.parts.set: the switches they were made with that change what the driver compiles (vka_buildset.h). A start with others says so and marks the parts' record open, so the
+//   <cache>.parts.set: the switches they were made with that change what the driver compiles (vka_buildset.h), and whether vertex parts have their own layout. A start with others says so and marks the parts' record open, so the
 //   pass runs again; it then tries each stored part in the driver, compiling nothing, and makes only those that no longer fit.
 //   The pass (nxhost_vk_prepare_parts) runs in the import process after the compute pass, with the same crash record and result codes.
 #include <sys/statvfs.h>
@@ -26,7 +27,7 @@ static int g_pt_fd = -1, g_pt_ix = -1; static uint64_t g_pt_end; static pthread_
 static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns, g_pt_max, g_pt_raw;   // loads that gave both parts, that did not (another state), damaged blobs, their time (read: without the driver's)
 
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
-// A part's id: its shader's bytes, the pair's binding layout, and the state that changes the module (the rest of vkla_pre and vkla_fs is left to the driver's key)
+// A part's id: its shader's bytes, the layout it is made with (the pair's, or pre_layout_of's), and the state that changes the module (the rest of vkla_pre and vkla_fs is left to the driver's key)
 static uint64_t pt_id(vka_shader *const pair[2], uint64_t layout, const vka_gkey *k, int fs) {
     const vka_shader *sh = pair[fs];
     struct { uint64_t key, content, layout, tex_u, tex_s, out; uint32_t vin_u, vin_s; uint8_t fs, gl_depth, variant, alpha, id_slot, pad[3]; } u = {sh->key, sh->chash, layout, .fs = (uint8_t)fs};
@@ -89,15 +90,21 @@ static int pt_put(ptrec *r, const uint8_t *blob, uint32_t len, uint32_t raw) {  
     return ok;
 }
 // The switches the store was made with against those in force: 1 = the same; both texts for the log
+static size_t pt_set_now(char *b, size_t n) {
+    static const char own[] = "vertex parts by their own bindings\n";   // (not a switch line: it is on without one, and a store from before it must be told apart)
+    size_t m = vka_build_switches(b, n);
+    if (pre_layout_on() && m + sizeof own <= n) { memcpy(b + m, own, sizeof own); m += sizeof own - 1; }
+    return m;
+}
 static int pt_set_same(char *made, size_t nm, char *now, size_t nn) {
     char path[1120]; snprintf(path, sizeof path, "%s.parts.set", g_pc_path); made[0] = 0;
-    vka_build_switches(now, nn);
+    pt_set_now(now, nn);
     FILE *f = fopen(path, "r"); if (f) { made[fread(made, 1, nm - 1, f)] = 0; fclose(f); }
     return !strcmp(made, now);
 }
 static int pt_set_save(void) {
     char path[1120], now[2048]; snprintf(path, sizeof path, "%s.parts.set", g_pc_path);
-    return vka_cache_replace(path, now, vka_build_switches(now, sizeof now));
+    return vka_cache_replace(path, now, pt_set_now(now, sizeof now));
 }
 static void pt_line(char *s) { for (; *s; s++) if (*s == '\n') *s = s[1] ? ' ' : 0; }   // a switch a line, as one line
 static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped);
@@ -130,7 +137,7 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     if (!g_pt_n) return 0;
     const ptrec *r[2] = {0}; int have = gpl_made(G), n = 0;
     for (int i = 0; i < 2; i++) if (!(have >> i & 1)) {
-        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, P->lay_id, k, i)) : 0;
+        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->lay_id : P->pre_lay.id, k, i)) : 0;
         if (slot && g_pt[slot - 1].len) { r[i] = &g_pt[slot - 1]; n++; }
         else if (frame) return 0;   // (one part must be compiled: the background thread takes the other from here)
     }
@@ -282,9 +289,10 @@ static uint32_t pt_jobs(const ptpair *all, uint32_t n, int retry, ptjob *job, ui
     for (uint32_t i = 0; i < n; i++) {   // in the list's order (the most used first)
         vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; ptjob j = {all[i]}; int any = 0;
         if (vka_pso_prep_skip(all[i].vs) || vka_pso_prep_skip(all[i].fs) || !pt_pair(&all[i], sh, &lay)) continue;
+        const uint64_t pre_id = pre_layout_of(sh, &lay).id;
         int nk = pt_states(sh[0]->key, all[i].fs, k);   // (recipes name the shader drawn)
         for (int q = 0; q < PT_NEED; q++) if (q == 2 || q < nk) {
-            uint64_t id = pt_id(sh, lay.id, &k[q == 2 ? 0 : q], q == 2); uint32_t *s = pt_find(id);
+            uint64_t id = pt_id(sh, q == 2 ? lay.id : pre_id, &k[q == 2 ? 0 : q], q == 2); uint32_t *s = pt_find(id);
             if (*s) {
                 if (*s > had || seen[*s - 1]) continue;
                 seen[*s - 1] = 1; ++*parts; *used += g_pt[*s - 1].len;

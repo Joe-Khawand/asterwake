@@ -583,6 +583,7 @@ typedef struct {
     VkFormat cf[8]; VkPipelineRenderingCreateInfo ri; VkGraphicsPipelineCreateInfo ci; int tess, mesh;   // mesh: a task / mesh pipeline (pstate_fill)
     VkDescriptorSetLayout set0;   // the layout's set 0 (the library probe's independent-sets layout)
     uint64_t lay_id;              // the layout's vka_layout.id
+    vka_layout pre_lay;           // the layout the pre-rasterization part is made with (pre_layout_of)
     VkShaderModule generated;   // optional pass-through tessellation control stage
     vka_shader *sh[VKA_NSTAGE]; int pinned;   // pinned: pstate_fill holds sh's modules until pstate_free (vka_shader_pin)
 } pstate;
@@ -649,12 +650,30 @@ static int conservative_supported(const vka_gkey *k, vka_shader *const sh[VKA_NS
     return k->conservative == 5 ? V.cons_under : vka_cons_quarters(k->conservative - 1);
 }
 
+// The layout the pre-rasterization part of these stages is made with. The pipeline's own (lay) is the union of both shaders' bindings, so a vertex shader drawn with pixel
+// shaders of different bindings was compiled once for each of their layouts: 15,850 vertex shaders of Ocarina of Time in 21,562 parts, the largest most often. Its code is
+// the same in all of them: set 0 is sorted by binding, the vertex shader's come first (DMSH_VK_STAGE_BINDINGS a stage), so what the pixel shader adds moves none of its
+// descriptors, and sets 1 and 2 are the same in every layout. So the part is made with the vertex shader's bindings alone, and joined under the union (gpl_link).
+// Vulkan wants the same set 0 in both parts of a join; Turnip compiles offsets into the code and takes the layout of the join from the join itself (tu_pipeline.cc), so it
+// needs only the offsets to agree. Another driver may not: there it stays off. DM_VK_PRE_LAYOUT=0 / 1 (restart). A vertex and a pixel shader alone (nearly every pipeline)
+static int pre_layout_on(void) {
+    static _Atomic int v = -1; int r = atomic_load(&v);
+    if (r < 0) { r = VKA_ENV("DM_VK_PRE_LAYOUT", V.driver_id == VK_DRIVER_ID_MESA_TURNIP) != 0 && !vka_classic_rp(); atomic_store(&v, r); }
+    return r;
+}
+static vka_layout pre_layout_of(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay) {
+    for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i]) return *lay;
+    if (!sh[0] || !sh[1] || !pre_layout_on() || vka_tf_shader(sh[0])) return *lay;
+    vka_shader *const own[VKA_NSTAGE] = {sh[0]}; vka_layout o;
+    return vka_layout_of(own, 0, &o) ? o : *lay;
+}
+
 // The keys of the two shader parts of the pipeline this thread makes now, both made already (parts_known): pstate_fill then makes no shader module, and gpl_keys takes these. NULL: none
 static _Thread_local const void *t_known;
 // 0 = a stage's module is missing (logged by vka_shader_module). The stage modules are the caller's until its pstate_free, also after a 0
 static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {
     memset(P, 0, sizeof *P);
-    memcpy(P->sh, sh, sizeof P->sh); P->lay_id = lay->id;
+    memcpy(P->sh, sh, sizeof P->sh); P->lay_id = lay->id; P->pre_lay = pre_layout_of(sh, lay);
     vka_shader_pin(P->sh, VKA_NSTAGE); P->pinned = 1;
     // Stages: vertex, tess control, tess evaluation, geometry, fragment; the GL depth constant on the last of the first four. A mesh pipeline (NVN2 task and mesh programs,
     // nvnCommandBufferDrawMeshTasks): task (optional), mesh, fragment, the GL depth constant on the mesh stage; it has no vertex input or input assembly state
@@ -1429,7 +1448,7 @@ static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
     for (uint32_t i = 0; i < npre; i++) { pk->mod_id[i] = vka_shader_module_id(pre[i].module); pk->stage[i] = pre[i].stage; pk->gl[i] = pre[i].pSpecializationInfo != NULL;
                                           pk->pin[i] = pre[i].pNext ? ((const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *)pre[i].pNext)->requiredSubgroupSize : 0; }
     VkRenderPass rp = G->rp = P->ci.renderPass;   // (VK_NULL_HANDLE with dynamic rendering; pstate_fill sets it for classic render passes)
-    pk->layout = P->ci.layout; pk->rp = rp; pk->depth_clamp = (uint8_t)P->rs.depthClampEnable; pk->poly_mode = (uint8_t)P->rs.polygonMode; pk->tess = (uint8_t)P->tess; pk->vin_static = (uint8_t)k->vin_static;
+    pk->layout = g_pre_adapt & A_COMBINED ? P->ci.layout : P->pre_lay.layout; pk->rp = rp; pk->depth_clamp = (uint8_t)P->rs.depthClampEnable; pk->poly_mode = (uint8_t)P->rs.polygonMode; pk->tess = (uint8_t)P->tess; pk->vin_static = (uint8_t)k->vin_static;
     pk->patch_cp = (uint8_t)k->patch_cp; pk->provoking_last = k->provoking_last && V.provoking_last; pk->clip = P->clip.negativeOneToOne != 0;
     if (fs) { fk->mod_id = vka_shader_module_id(fs->module); fk->afunc = fs->pSpecializationInfo ? P->afunc : 0; fk->pin = fs->pNext ? ((const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *)fs->pNext)->requiredSubgroupSize : 0; }
     fk->layout = P->ci.layout; fk->rp = rp; fk->samples = (uint8_t)P->ms.rasterizationSamples; fk->a2c = (uint8_t)P->ms.alphaToCoverageEnable; fk->vin_static = (uint8_t)k->vin_static;
@@ -1509,7 +1528,7 @@ static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t 
         if (!(part[(*nparts)++] = lib_make(L_PREFS, &G->key, sizeof G->key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT | VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, vs_key, fs_key, cached))) return 0;
     } else {
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &G->ri0, .stageCount = npre, .pStages = pre, .pTessellationState = P->tess ? &P->ts : NULL,
-                                           .pViewportState = &P->vp, .pRasterizationState = &P->rs, .pDynamicState = &G->dy[L_PRE], .layout = P->ci.layout, .renderPass = rp};
+                                           .pViewportState = &P->vp, .pRasterizationState = &P->rs, .pDynamicState = &G->dy[L_PRE], .layout = P->pre_lay.layout, .renderPass = rp};
         int refused = 0;
         VkGraphicsPipelineCreateInfo ci_probe = ci;   // (lib_make chains its own structure onto ci and restores it)
         VkGraphicsPipelineCreateInfo cf = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &G->ri0, .stageCount = fs ? 1 : 0, .pStages = fs, .pMultisampleState = &P->ms,
@@ -1786,7 +1805,7 @@ static void opt_queue(gval *g, vka_shader *const sh[VKA_NSTAGE], const vka_layou
 // ---------- A program's shader libraries made ahead (DM_VK_PSO_LIBS_AHEAD, 2026-11-24) ----------
 // A pipeline seen for the first time compiled its pre-rasterization and fragment shader libraries on the frame path (Turnip on the Adreno 740: 50-877 ms a
 // pre-rasterization library, 55-306 ms a fragment one; the first kill of an enemy in Ocarina of Time froze the game 4.6 s for 30 pipelines). Prewarm makes whole pipelines
-// of recorded keys only. Both library keys hold the pipeline layout, which is made from the union of the stages' bindings (vka_layout_of), so a library can be made ahead
+// of recorded keys only. The fragment library's key holds the pipeline layout, which is made from the union of the stages' bindings (vka_layout_of; the other's too where pre_layout_of gives it), so a library can be made ahead
 // only for a known set of stages: a program. The game creates its programs while it loads (nvnProgramSetShaders, vka_shader.c mtl_prog_prefetch), and each new one is
 // queued here with its stage keys; DM_VK_PSO_LIBS_AHEAD=<n> threads (vk-pslib, nice 10; at most 8) resolve its shaders and, unless a pipeline of the same five stages is known already (the prewarm list
 // as loaded or a pipeline noted this run: its whole pipelines are in the driver's cache), makes its two shader libraries in a state guessed from earlier pipelines

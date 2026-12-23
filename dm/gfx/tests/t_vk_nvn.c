@@ -701,6 +701,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_cget(VkDevice d, VkPipelineCache c, size
 static VKAPI_ATTR VkResult VKAPI_CALL m_make(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
     uint64_t h = 1; const VkBaseInStructure *x = ci->pNext; while (x && x->sType != VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT) x = x->pNext;
     if (x) h += ((const VkGraphicsPipelineLibraryCreateInfoEXT *)x)->flags;
+    if (ci->stageCount) h = vka_pw_fnv(&ci->layout, sizeof ci->layout, h);   // (as Turnip: the layout is in the key of a compiled part)
     pthread_mutex_lock(&g_mmu);
     for (uint32_t s = 0; s < ci->stageCount; s++) { for (int i = 0; i < 256; i++) if (g_mm[i].m == ci->pStages[s].module) h = vka_pw_fnv(&g_mm[i].h, 8, h);
         if (ci->pStages[s].pSpecializationInfo) h = vka_pw_fnv(ci->pStages[s].pSpecializationInfo->pData, ci->pStages[s].pSpecializationInfo->dataSize, h); }
@@ -729,14 +730,14 @@ static void g_parts(void) {
     g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = m_make; g_mkmod = vk.vkCreateShaderModule; vk.vkCreateShaderModule = m_mod;
     g_cnew = vk.vkCreatePipelineCache; vk.vkCreatePipelineCache = m_cnew; g_cget = vk.vkGetPipelineCacheData; vk.vkGetPipelineCacheData = m_cget;
     char ix[1100], bl[1100]; snprintf(bl, sizeof bl, "%s.parts", getenv("DM_VK_PCACHE")); snprintf(ix, sizeof ix, "%s.idx", bl); unlink(bl); unlink(ix); struct stat st; NVNtexture *a = rt32(), *u = TEX(NVN_FORMAT_RGBA32UI); size_t at = 64 * K;
-    static const int pair[7][2] = {{S_VS, S_FSF}, {S_VS, S_FS2}, {S_VSV, S_FSF}, {S_VS, S_FSU}, {S_VS, S_FS1}, {S_MS, S_FSF}, {S_CSF, S_FSF}};   // (the last: not a vertex shader)
-    #define LIST(n) do { FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); for (int i = 0; i < (n); i++) fprintf(f, "%016llx\t%016llx\t%d\n", (unsigned long long)KEY(pair[i][0]), (unsigned long long)KEY(pair[i][1]), 7 - i); fclose(f); } while (0)
+    static const int pair[8][2] = {{S_VS, S_FSF}, {S_VS, S_FS2}, {S_VSV, S_FSF}, {S_VS, S_FSU}, {S_VS, S_FS1}, {S_MS, S_FSF}, {S_CSF, S_FSF}, {S_VS, S_FST}};   // (the one before the last: not a vertex shader; the last: its pixel shader has other bindings)
+    #define LIST(n) do { FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); for (int i = 0; i < (n); i++) fprintf(f, "%016llx\t%016llx\t%d\n", (unsigned long long)KEY(pair[i][0]), (unsigned long long)KEY(pair[i][1]), 8 - i); fclose(f); } while (0)
     #define STORED() (stat(ix, &st) ? -1 : (int)(st.st_size - 40) / 40)
-    LIST(7);
+    LIST(8);
     for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }   // (the draws' shaders are those of the library, as in a game)
     int none = 0, two = 2, r = nxhost_vk_prepare_parts(some, &none); T(r == 1 && !g_compiled, "parts: with no memory for a worker the pass returns %d after %d compiles, expected 1 and none", r, g_compiled);
-    r = nxhost_vk_prepare_parts(some, &two); int made = g_compiled; int nv = V.clip_ctl ? 1 : 2, all7 = 2 * nv + 4 + 2;   // (a mesh draw's pair: the vertex shader of its output, and the pixel shader with that pair's bindings)
-    T(r == 0 && made == all7, "parts: the pass returns %d after %d compiles, expected 0 and %d (5 pairs of 2 vertex shaders, each for %d depth conventions, and 4 pixel shaders; a mesh draw's 2)", r, made, all7, nv);
+    r = nxhost_vk_prepare_parts(some, &two); int made = g_compiled; int nv = V.clip_ctl ? 1 : 2, own = atoi(getenv("DM_VK_PRE_LAYOUT")), all7 = 2 * nv + 4 + 2 + 1 + (own ? 0 : nv);   // (a mesh draw's pair: the vertex shader of its output, and the pixel shader with that pair's bindings)
+    T(r == 0 && made == all7, "parts: the pass returns %d after %d compiles, expected 0 and %d (6 pairs of 2 vertex shaders, each for %d depth conventions, and 5 pixel shaders; a mesh draw's 2; vertex parts %s)", r, made, all7, nv, own ? "with their own bindings, one for all pixel shaders" : "with the pair's bindings, one more for the pixel shader with others");
     T(STORED() == made, "parts: %d parts in the index, expected %d", STORED(), made);
     { unsigned d = 0, all = 0; FILE *q = fopen("cursor.parts", "r"); T(q && fscanf(q, "1 %*x %u %u", &d, &all) == 2 && d == (unsigned)all7 && all == d, "parts: the progress record says %u of %u, expected %d of both", d, all, all7); if (q) fclose(q); }
     r = nxhost_vk_prepare_parts(some, &two); T(r == 0 && g_compiled == made, "parts: the pass again returns %d after %d more compiles, expected none", r, g_compiled - made);
@@ -816,7 +817,7 @@ int main(int argc, char **argv) {
     setenv("DM_VK_ZSHARE_BIND_MB", "4", 0);
     setenv("DM_VK_CLIP_CONTROL", "1", 0);   // (every other group uses the depth range 0 to 1, where it changes nothing)
     if (argc == 2 && (!strcmp(argv[1], "joins") || !strcmp(argv[1], "parts"))) setenv("DM_VK_PSO_ASYNC", "2", 1);   // (read once: the group runs alone)
-    if (argc == 2 && !strcmp(argv[1], "parts")) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
+    if (argc == 2 && !strcmp(argv[1], "parts")) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3; i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
