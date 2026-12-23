@@ -526,6 +526,7 @@ DM_UE_FREE_CHECK	diagnostic	`=1` (restart) logs a block that is freed or moved b
 DM_UE_SHADERS	path	Folder of the Unreal shader code archives decoded by `uepak.py`, for `shader_split.py` (default `ue_shaders` beside the RomFS); needed when the RomFS has Unreal paks
 DM_UE_TEXTURE_POOL	switch	Megabytes Unreal's texture streaming pool (`r.Streaming.PoolSize`) is raised to, overriding the profile's `ue_texture_pool`; `0` keeps the game's own pool. On iOS only this switch turns it on (`Documents/env.txt`)
 DM_UI_NATIVE_WAIT	switch	`=1` (Android, on; =0 the old behaviour) the user picker and the controller join screen count as native waits while they are open
+DM_UNMOUNT_DROP	switch	`=1` (off) `nn::fs::Unmount` drops the writes a save has not committed, also with one user, as the console does; off, one user keeps them until the next Commit (`hle_fs.c`)
 DM_USER	switch	The Uid of the user the game starts with (the console's preselected user; default the first of `DM_USERS`)
 DM_USERS	switch	The console's users: `<uid>:<name>,…` (uid: 32 hex digits; name: UTF-8, percent-encoded, at most 32 bytes). Unset: one user, `DM_NICK`. The first user with the host's fixed Uid keeps `DM_SAVE`; another user's save is `<DM_SAVE>_user_<uid>` (`hle_account.c`; the Android launcher's Settings › Users sets it)
 DM_USER_IMAGES	switch	Directory of per-user 256×256 JPEGs named by Uid. Unset or missing picture: the built-in account icon.

@@ -30,6 +30,7 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_thread_leak
 	TMPDIR="$(abspath $(B))" $(B)/t_fs_case $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_mii_sysdata $(QUIET)
+	TMPDIR="$(abspath $(B))" $(B)/t_swap_tree $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_save_sync $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_save_sync_metadata $(QUIET)
 	$(B)/t_audio
@@ -290,6 +291,11 @@ $(B)/t_mii_sysdata: t_mii_sysdata.c ../hle_fs.c ../hle_mii.c ../../third_party/r
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_mii_sysdata.c ../hle_bigstack.c ../save_sync.c -lz
 $(B)/t_fs_case: t_fs_case.c ../hle_fs.c ../save_sync.c ../save_sync.h ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_fs_case.c ../hle_bigstack.c ../save_sync.c
+run: $(B)/t_swap_tree
+$(B)/swap_tree.inc: ../plat/plat_android.c | $(B)
+	sed -n '/^static int copy_file(/,/^\/\/ Linux keeps an application/p' $< > $@
+$(B)/t_swap_tree: t_swap_tree.c $(B)/swap_tree.inc
+	$(CLANG) -O1 -Wall -Wno-unused-function -I$(B) -o $@ t_swap_tree.c
 run: $(B)/t_save_sync $(B)/t_save_sync_metadata
 $(B)/t_save_sync: t_save_sync.c t_fs_stub.c ../hle_fs.c ../save_sync.c ../save_sync.h ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_save_sync.c t_fs_stub.c ../hle_bigstack.c ../save_sync.c

@@ -493,13 +493,13 @@ int main(void) {
     snprintf(p, sizeof p, "%s/d", save); CHECK(access(p, F_OK) != 0, "committed directory has no d");
     snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "good"), "committed a is still good");
     CHECK(write_save("save:/a", "ok2") == RES_OK && h_fs_Commit("save") == RES_OK, "the next transaction commits as usual");
-    // 6c Cloning the work directory at mount fails: do not exit; mount the committed directory read-only instead. Reads work, writes fail, commits are no-ops, the committed version is unchanged, and the front end is notified once; the next normal mount works as before
+    // 6c Cloning the work directory at mount fails: do not exit; mount the committed directory read-only instead. Reads work, writes fail, commits fail, the committed version is unchanged, and the front end is notified once; the next normal mount works as before
     setenv("DM_TEST_FS_FAILAT", "mountclone:1", 1); g_nmnt = 0; nf0 = g_nfail;
     snprintf(p, sizeof p, "rm -rf '%s'", work); system(p);
     CHECK(h_fs_MountSave("save", NULL) == RES_OK && g_nfail == nf0 + 1, "mount returns success, front end notified once (actually %d times)", g_nfail - nf0);
     CHECK(read_fs("save:/a", got, sizeof got) && !strcmp(got, "ok2"), "the read-only mount reads the committed a=ok2 (read %s)", got);
     CHECK(write_save("save:/a", "zzz") != RES_OK, "writes fail");
-    CHECK(h_fs_Commit("save") == RES_OK, "commit is a no-op");
+    CHECK(h_fs_Commit("save") == RES_FAIL, "commit fails: nothing was saved");
     snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "ok2"), "committed a is still ok2");
     unsetenv("DM_TEST_FS_FAILAT"); g_nmnt = 0;
     CHECK(h_fs_MountSave("save", NULL) == RES_OK && write_save("save:/a", "ok3") == RES_OK && h_fs_Commit("save") == RES_OK, "remount without injection: transactional as usual, writing a=ok3 and committing succeed");
@@ -518,6 +518,7 @@ int main(void) {
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && g_mnt[0].ro && g_nfail == nf1 + 1, "clonefile ENOTSUP: the committed save mounts read-only and the front end is told once");
         CHECK(read_fs("save:/a", got, sizeof got) && !strcmp(got, "ok3"), "the committed save still reads (a = %s)", got);
         CHECK(write_save("save:/a", "lost") != RES_OK, "a write is refused");
+        CHECK(h_fs_Commit("save") == RES_FAIL, "and so is the commit");
         snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "ok3"), "committed a is still ok3");
         g_clone_enotsup = 0; g_nmnt = 0;
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && !g_mnt[0].ro, "with cloning back, the save mounts writable");
@@ -530,6 +531,20 @@ int main(void) {
         CHECK(h_fs_CleanDirRec("save:/d") == RES_OK && access(lnk, F_OK) && same(vf, "keep"), "CleanDirectoryRecursively removes the symlink, not its target's files");
         snprintf(lnk, sizeof lnk, "%s/lnk2", root); symlink(victim, lnk); errno = 0;
         CHECK(rm_tree(lnk) == -1 && errno == ENOTDIR && same(vf, "keep"), "rm_tree of a symlink to a directory refuses it (ENOTDIR) and leaves the target alone");
+    }
+
+    printf("⑧b files left open across a refused commit\n");
+    {   uint64_t ha = 0, hb = 0;
+        CHECK(write_save("save:/a", "old") == RES_OK && write_save("save:/b", "old") == RES_OK && h_fs_Commit("save") == RES_OK, "a and b committed as old");
+        CHECK(h_fs_OpenFile(&ha, "save:/a", MODE_WRITE | MODE_APPEND) == RES_OK && h_fs_OpenFile(&hb, "save:/b", MODE_WRITE | MODE_APPEND) == RES_OK, "both open");
+        g_mode = 1; g_calls = 0; CHECK(h_fs_WriteFile(hb, 0, "new", 3, NULL) != RES_OK, "a write to b fails"); g_mode = 0;
+        CHECK(h_fs_Commit("save") == RES_FAIL, "the commit is refused");
+        CHECK(h_fs_WriteFile(ha, 0, "new", 3, NULL) != RES_OK && h_fs_SetFileSize(hb, 1) != RES_OK, "the handles from before it no longer write");
+        CHECK(h_fs_Commit("save") == RES_FAIL, "and the next commit is refused, not reported as saved");
+        h_fs_CloseFile(ha); h_fs_CloseFile(hb); snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "old"), "committed a is still old");
+        CHECK(write_save("save:/a", "new") == RES_OK && h_fs_Commit("save") == RES_OK && same(p, "new"), "opened again, the write is saved");
+        CHECK(h_fs_OpenFile(&ha, "save:/a", MODE_WRITE) == RES_OK && h_fs_Commit("save") == RES_OK && h_fs_WriteFile(ha, 0, "NEW", 3, NULL) == RES_OK, "a handle open across a good commit keeps writing");
+        h_fs_CloseFile(ha); CHECK(h_fs_Commit("save") == RES_OK && same(p, "NEW"), "and that is saved");
     }
 
     printf("⑨ Unmount: a no-op with one user; with more, a save's entry is freed and the next save mount takes it\n");
@@ -550,7 +565,13 @@ int main(void) {
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && g_nmnt == 3 && g_mnt[2].txn_root == 0, "a new mount of the save appends (entry 0 is the alias's transaction) and shares it (table holds %d)", g_nmnt);
         CHECK(read_fs("save:/a", got, sizeof got) && !strcmp(got, "pending") && h_fs_Commit("alias") == RES_OK, "and sees the alias's pending write (a = %s), which commits", got);
         snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "pending"), "committed a = pending");
-        g_test_users = 1;
+        uint64_t h = 0; g_nmnt = 0;
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && h_fs_OpenFile(&h, "save:/a", MODE_WRITE) == RES_OK, "a file is left open"); h_fs_Unmount("save");
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && h_fs_WriteFile(h, 0, "x", 1, NULL) != RES_OK, "over Unmount and mount: its write fails"); h_fs_CloseFile(h);
+        g_test_users = 1; g_nmnt = 0; setenv("DM_UNMOUNT_DROP", "1", 1);
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && write_save("save:/a", "drop") == RES_OK, "one user, DM_UNMOUNT_DROP=1: write without committing"); h_fs_Unmount("save");
+        CHECK(h_fs_Commit("save") == RES_FAIL && h_fs_MountSave("save", NULL) == RES_OK && h_fs_Commit("save") == RES_OK && same(p, "pending"), "Unmount drops the write, a later commit does not save it");
+        unsetenv("DM_UNMOUNT_DROP");
     }
     {   // Unmount follows who holds the mount: the host's table is permanent, the SDK's entry is released in the SDK, so the name can be mounted again
         CHECK(h_fs_IsMounted("save"), "the host holds save");
@@ -568,6 +589,8 @@ int main(void) {
         CHECK(g_sdk_unmounts == 1, "unmounting it again does not reach the SDK's Unmount");
         g_sdk_cache_mounted = 1; g_sdk_no_is_mounted = 1; h_fs_Unmount("cache");
         CHECK(g_sdk_unmounts == 1 && g_sdk_cache_mounted, "an SDK without an IsMounted symbol: no blind Unmount");
+        g_sdk_no_is_mounted = 0;
+        CHECK(h_fs_Commit("cache") == RES_OK && h_fs_Commit("nowhere") == RES_FAIL && h_fs_Commit("") == RES_FAIL && h_fs_Commit(NULL) == RES_FAIL, "Commit: an SDK mount has nothing to do; a name nobody mounted fails");
         t_guest_sym = NULL;
     }
     {   // a mount only the SDK holds (a RAM disk): its paths and handles go to the SDK's calls, the host's own stay with the host

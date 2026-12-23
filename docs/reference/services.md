@@ -122,6 +122,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** answer from the host's mount table (`hle_fs.c`).
 - **Note:** the C library's path checks read the same empty table through `IsPathMounted` ([C library path checks ask the file system's limits](#c-library-path-checks-ask-the-file-systems-limits)).
 
+### A save that was not written is never reported as saved
+
+- **Symptom:** the game says it saved and the progress is gone at the next start.
+- **Causes:** three ways to lose a save without an error, all found by reading and proven on the Mac with made-up saves, none reported from a game. `Commit` answered OK for a save that could only be mounted read-only (a full device) and for a name that is not mounted. A file left open across a refused `Commit` went on writing into the deleted work folder, and that write and the next `Commit` answered OK. A folder that could not be read to its end (`readdir` returning NULL with `errno` set) passed for a folder with fewer files while a save was copied or swapped, so the rest was left out or deleted.
+- **Fix:** `h_fs_Commit` answers the failure for the first two names; a mount without a transaction stays OK. A handle from before the work folder was made again is marked (`TXN_STALE`): its writes fail and the next `Commit` is refused (`hle_fs.c`). The save copy and the journaled swap (`plat_android.c`), `sync_tree` and the save copy's list of names (`save_sync.c`) take a read error as a failure, and only a file that is surely absent (`ENOENT`) counts as absent; the journal stays and the next mount finishes the swap.
+- **Uncommitted writes at `Unmount`:** with one user the host keeps them and a later `Commit` publishes them; a console drops them. `DM_UNMOUNT_DROP=1` does what the console does. It is off until several games have saved and loaded with it on a device.
+- **Check:** `t_fs`, `t_swap_tree`.
+
 ### A mount in the SDK's own table stays until the SDK releases it
 
 - **Symptom:** `game called nn::diag abort: Result 0x7802` (`MountNameAlreadyExists`) when a game mounts a RAM disk under a name it has just unmounted.

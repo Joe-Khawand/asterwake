@@ -44,12 +44,13 @@ static int by_name(const void *a, const void *b) { return strcmp(*(char *const *
 static int names_of(const char *dir, char ***out, size_t *count) {
     DIR *d = opendir(dir); if (!d) return -1;
     char **v = NULL; size_t n = 0, cap = 0; struct dirent *e; int r = 0;
-    while ((e = readdir(d))) {
+    while (errno = 0, (e = readdir(d))) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         if (n == cap) { char **w = realloc(v, (cap = cap ? cap * 2 : 16) * sizeof *v); if (!w) { r = -1; break; } v = w; }
         if (!(v[n] = strdup(e->d_name))) { r = -1; break; }
         n++;
     }
+    if (!e && errno) r = -1;   // the folder could not be read to its end
     closedir(d);
     if (r) { free_names(v, n); return -1; }
     if (n) qsort(v, n, sizeof *v, by_name);
