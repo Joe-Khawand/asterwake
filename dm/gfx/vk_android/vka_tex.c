@@ -1269,7 +1269,7 @@ static int follow_ends(vka_img *im) {
 // Whether a sampled texture's storage is its content with no profile key: a block-compressed one is no render target itself (a target drawn over its storage makes it
 // GPU content: gpu_image_over, block_copy), and an uncached pool or a range flushed with nvnMemoryPoolFlushMappedRange is what the CPU published. A Switch 1
 // uncompressed texture in a cached pool with no such flush cannot be told from a target not drawn yet: it is followed from what its storage holds until the GPU draws over it
-// (follow_ends). Left to the profile: one with the IMAGE flag or first used other than by a sample that the CPU writes again later (tex_flush_upload)
+// (follow_ends). One with the IMAGE flag or first used other than by a sample follows once the game flushes it (flush_drain_locked)
 static int cpu_storage(const tex_t *t, int comp, unsigned pf) {
     int rule = VKA_ENV("DM_VK_STORAGE_FIRST_USE", 2);   // 1: without the uncompressed texture in a cached pool that nothing flushed
     return rule != 0 && (rule == 2 || comp || (pf & NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED) || nvn_flushed(t->mem, t->L.size));
@@ -1450,6 +1450,20 @@ no_memory:
     return 0;
 }
 static int img_by_mem(const void *a, const void *b) { uintptr_t x = (uintptr_t)(*(vka_img *const *)a)->mem, y = (uintptr_t)(*(vka_img *const *)b)->mem; return x < y ? -1 : x > y; }
+// The live images with storage by start address (g_by), kept while none joins or leaves (g_live_gen; an image's storage address never changes), and the furthest end among
+// each one and those before it (g_by_end), so a search for the images over a range stops as soon as none before can reach it. Caller holds g_tmu
+static vka_img **g_by; static uint64_t *g_by_end, g_by_gen = ~0ull; static int g_bycap, g_nby;
+static void by_room(void) {
+    if (g_bycap >= g_nlive) return;
+    g_bycap = g_nlive + 256; g_by = realloc(g_by, (size_t)g_bycap * sizeof *g_by); g_by_end = realloc(g_by_end, (size_t)g_bycap * sizeof *g_by_end); g_by_gen = ~0ull;
+}
+static void by_sorted(void) {
+    by_room(); if (g_by_gen == g_live_gen) return;
+    g_nby = 0; for (int j = 0; j < g_nlive; j++) if (g_live[j]->mem) g_by[g_nby++] = g_live[j];
+    qsort(g_by, (size_t)g_nby, sizeof *g_by, img_by_mem); g_by_gen = g_live_gen;
+    uint64_t end = 0; for (int j = 0; j < g_nby; j++) { uint64_t e = (uint64_t)(uintptr_t)g_by[j]->mem + g_by[j]->L.size; if (e > end) end = e; g_by_end[j] = end; }
+}
+static int by_before(uint64_t hi) { int lo = 0, h = g_nby; while (lo < h) { int m = (lo + h) / 2; if ((uint64_t)(uintptr_t)g_by[m]->mem < hi) lo = m + 1; else h = m; } return lo; }   // how many start before hi
 static void gw_grow(void) { if (g_ngw == g_gwcap) { g_gwcap = g_gwcap ? 2 * g_gwcap : 256; g_gw = realloc(g_gw, (size_t)g_gwcap * sizeof *g_gw); } }
 extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical);
 static void gml_entry(void *arg, int k) {
@@ -2758,7 +2772,7 @@ static uint32_t d_levels_of(const tex_t *t) { return t->d.levels ? (uint32_t)t->
 // nvn_mtl.m tex_soft, tex_soft_level, soft_harden). Not ported: tex_soft_release / soft_sweep, which give the guest pages only level 0 holds back to the system. On Android
 // a texture's pool is placed Vulkan memory once the GPU has an address in it (vka_mem.c): one VkDeviceMemory, committed when allocated, mapped at the pool's address, so
 // dropping those pages (madvise) frees nothing; releasing them would take splitting the pool's allocation (open). DM_VK_TEX_SOFT=0 / 1 overrides the profile (live: images made from then on)
-static int g_soft_auto;   // (under g_tmu) DM_VK_TEX_SOFT_AUTO=1 found that the scene's images hardly fit (vksoft_auto, at each texture limit update)
+static int g_soft_auto, g_soft_tight;   // (under g_tmu) DM_VK_TEX_SOFT_AUTO found that the scene's images hardly fit; for how many texture limit updates in a row (vksoft_auto)
 static int soft_on(void) {
     // The profile's tex_soft (Mario Kart World: memory; Ocarina of Time: fewer image-making hitches); DM_VK_TEX_SOFT=0 / 1 wins (Game settings › Texture detail)
     int on = VKA_ENV("DM_VK_TEX_SOFT", vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) ? 1 : DM_GAME_TEX_SOFT || g_soft_auto) != 0;   // (RAM saver Strong: on in every game)
@@ -3463,7 +3477,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
                                                  in.ws_bytes / 1048576.0, in.mem_avail / 1048576.0, vktl_reserve(in.mem_total, &cfg, pressed) / 1048576.0);
     }
     g_img_lim = lim; g_img_ws = in.ws_bytes;
-    if (VKA_ENV("DM_VK_TEX_SOFT_AUTO", 0) && !g_soft_auto && vksoft_auto(0, in.ws_bytes, lim)) {
+    if (VKA_ENV("DM_VK_TEX_SOFT_AUTO", 1) && !g_soft_auto && (g_soft_tight = vksoft_auto(g_soft_tight, in.ws_bytes, lim)) >= VKSOFT_AUTO_RUN) {
         g_soft_auto = 1; VLOGQ(tex, "soft textures: on by themselves, the scene's images take %.0f MiB of the %.0f MiB this device can hold (DM_VK_TEX_SOFT_AUTO)", in.ws_bytes / 1048576.0, lim / 1048576.0);
     }
     if (saver_log_due) { saver_log_ns = tnow; img_saver_log(0); }
@@ -4880,6 +4894,44 @@ static void redo_add_locked(vka_img *im) {   // (g_tmu held) its guest storage h
     im->cpu_dirty = 1;
     if (g_nredo == g_redocap) { g_redocap = g_redocap ? g_redocap * 2 : 64; g_redo = realloc(g_redo, (size_t)g_redocap * sizeof *g_redo); }
     g_redo[g_nredo++] = im->serial;
+}
+// A range the game flushed (nvnMemoryPoolFlushMappedRange) is what the CPU publishes. An image over it whose content the GPU never made, first used as a shader image or before
+// the game filled it, is uploaded again and follows its storage from then on; a texture not made yet needs nothing here (nvn_flushed at its first use). An image the GPU wrote, or one
+// whose storage the GPU drew over through another texture, keeps its content, and a later such draw ends the following (follow_ends). Asked when the submission is prepared, not
+// at the flush: the draws before it are recorded by then. DM_VK_FLUSH_FOLLOW=0 turns it off. This is the profile key tex_flush_upload for every game
+typedef struct { uint64_t lo, hi; } flush_range;
+static flush_range *g_flr; static int g_nflr, g_flrcap; static pthread_mutex_t g_flr_mu = PTHREAD_MUTEX_INITIALIZER; static uint64_t g_flush_followed;
+void vka_tex_flushed(const void *p, uint64_t n) {   // on the game's thread
+    uint64_t lo = (uint64_t)(uintptr_t)p, hi = lo + n;
+    if (!p || !n || !VKA_ENV("DM_VK_FLUSH_FOLLOW", 1)) return;
+    pthread_mutex_lock(&g_flr_mu);
+    flush_range *l = g_nflr ? &g_flr[g_nflr - 1] : NULL;
+    if (l && lo <= l->hi && hi >= l->lo) { if (lo < l->lo) l->lo = lo; if (hi > l->hi) l->hi = hi; }   // (pieces flushed one after the other)
+    else {
+        if (g_nflr == g_flrcap) { g_flrcap = g_flrcap ? g_flrcap * 2 : 256; g_flr = realloc(g_flr, (size_t)g_flrcap * sizeof *g_flr); }
+        g_flr[g_nflr++] = (flush_range){lo, hi};
+    }
+    pthread_mutex_unlock(&g_flr_mu);
+}
+static int flush_takes(vka_img *im) {   // caller holds g_tmu
+    if (im->track || im->gpu_owned || im->cpu_dirty || im->par || im->vpool || im->wt || im->is_video || !im->inited || im->samples > 1 || im->f.kind >= 3) return 0;
+    if (im->d.flags & (NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) return 0;
+    return !img_pool_dead(im) && !gpu_drawn_over(im->mem, im->L.size, im) && nvn_dirty_span(im->mem, im->L.size);
+}
+static void flush_drain_locked(void) {
+    static flush_range *mine; static int cap;
+    pthread_mutex_lock(&g_flr_mu);
+    int n = g_nflr; flush_range *v = g_flr; int c = g_flrcap; g_flr = mine; g_flrcap = cap; mine = v; cap = c; g_nflr = 0;
+    pthread_mutex_unlock(&g_flr_mu);
+    if (!n) return;
+    by_sorted();
+    for (int i = 0; i < n; i++) for (int j = by_before(v[i].hi) - 1; j >= 0 && g_by_end[j] > v[i].lo; j--) {
+        vka_img *im = g_by[j];
+        if ((uint64_t)(uintptr_t)im->mem + im->L.size <= v[i].lo || !flush_takes(im)) continue;
+        im->follow = 1; redo_add_locked(im);
+        if (g_flush_followed++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x flags %#x: the game flushed its storage after its first use: uploaded again, and followed (DM_VK_FLUSH_FOLLOW)",
+                                          (unsigned long long)im->serial, im->w, im->h, im->d.format, im->d.flags);
+    }
 }
 void mtl_tex_cpu_written(const tex_t *t) {
     pthread_mutex_lock(&g_tmu);
@@ -6988,6 +7040,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     hostwrite_match_locked(cb);
     vka_tex_prune_locked();   // (the limit measured again every 60 frames; nothing to do under it)
     null_pend_prune();
+    flush_drain_locked();
     int n_up = 0;
     for (int i = 0; i < g_nredo; i++) {   // CPU writes to textures that already have an image (WriteTexels): from now on they follow their storage
         smap_ent *e = map_get(g_redo[i]); vka_img *im = e ? e->im : NULL;
@@ -7080,17 +7133,17 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         // all of them again (DM_VK_GW_SORT_KEEP, live, default 1; 0: filtered and sorted at each, as before). Which of them take part (from_mem, gpu_owned, vpool, a dead
         // pool can change) is checked at each use, and the scan's reach (maxsz) is the largest of those that take part, as before; images at one address keep an order qsort
         // does not promise either way
-        static vka_img **by; static int bycap, nall; static uint64_t by_gen = ~0ull; int nby = 0; uint64_t maxsz = 0, done = vka_done(); int k = 0, any = 0;
+        vka_img **by = g_by; int nby = 0; uint64_t maxsz = 0, done = vka_done(); int k = 0, any = 0;
         int keep = VKA_ENV("DM_VK_GW_SORT_KEEP", 1) != 0, diag = rc_on();
         #define GW_TAKES(im) ((im)->from_mem && (!(im)->gpu_owned || (im)->mip_pgen) && (im)->mem && !(im)->vpool && !img_pool_dead(im))
         for (int i = 0; i < g_ngw && !any; i++) any = g_gw[i].fence && g_gw[i].fence <= done;
         if (any) {
-            if (bycap < g_nlive) { bycap = g_nlive + 256; by = realloc(by, (size_t)bycap * sizeof *by); by_gen = ~0ull; }
+            by_room(); by = g_by;
             if (keep) {
-                if (by_gen != g_live_gen) { nall = 0; for (int j = 0; j < g_nlive; j++) if (g_live[j]->mem) by[nall++] = g_live[j]; qsort(by, (size_t)nall, sizeof *by, img_by_mem); by_gen = g_live_gen; }
-                nby = nall; for (int j = 0; j < nby; j++) if (GW_TAKES(by[j]) && by[j]->L.size > maxsz) maxsz = by[j]->L.size;
+                by_sorted();
+                nby = g_nby; for (int j = 0; j < nby; j++) if (GW_TAKES(by[j]) && by[j]->L.size > maxsz) maxsz = by[j]->L.size;
             } else {
-                by_gen = ~0ull;
+                g_by_gen = ~0ull;
                 for (int j = 0; j < g_nlive; j++) { vka_img *im = g_live[j]; if (GW_TAKES(im)) { by[nby++] = im; if (im->L.size > maxsz) maxsz = im->L.size; } }
                 qsort(by, (size_t)nby, sizeof *by, img_by_mem);
             }

@@ -31,8 +31,10 @@ static inline void vksoft_view(uint32_t base, uint32_t *l0, uint32_t *nl) {
     if (*l0 < base) { uint32_t cut = base - *l0; *nl = *nl > cut ? *nl - cut : 1; *l0 = 0; } else *l0 -= base;
 }
 // Whether soft textures turn on by themselves (DM_VK_TEX_SOFT_AUTO): the images the scene draws (ws) take seven eighths of what the device can hold (limit), so evicting the
-// others no longer helps. It stays on: the soft images are why the scene fits
-static inline int vksoft_auto(int was, uint64_t ws, uint64_t limit) { return was || (ws && limit && ws >= limit - limit / 8); }
+// others no longer helps, at VKSOFT_AUTO_RUN measurements in a row (each 60 frames: a loading screen or a short squeeze by another app costs no detail). n: the count before
+// this measurement; returns the new one. It stays on: the soft images are why the scene fits
+enum { VKSOFT_AUTO_RUN = 10 };
+static inline int vksoft_auto(int n, uint64_t ws, uint64_t limit) { return n >= VKSOFT_AUTO_RUN ? n : ws && limit && ws >= limit - limit / 8 ? n + 1 : 0; }
 // The bytes a soft texture leaves out: its level 0 in every layer (NVN storage bytes, which the image's size is close to). level1: where level 1 starts in a layer
 static inline uint64_t vksoft_saved(uint64_t level1, uint32_t layers) { return level1 * (layers ? layers : 1); }
 

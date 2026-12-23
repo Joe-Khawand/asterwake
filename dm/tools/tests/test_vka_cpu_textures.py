@@ -101,10 +101,56 @@ int main(int argc, char **argv) {
 }
 """
 
+FLUSH = r"""
+#include <assert.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nvn.h"
+typedef struct vka_img { const uint8_t *mem; struct { uint64_t size; } L; struct { uint32_t flags, format; } d; struct { int kind; } f; uint64_t serial; uint32_t w, h; int samples;
+    int track, follow, gpu_owned, cpu_dirty, vpool, wt, is_video, inited, over, dead; struct vka_img *par; } vka_img;
+#define VLOGQ(...) ((void)0)
+static int on = 1;
+#define VKA_ENV(n, d) on
+#define img_pool_dead(i) (i)->dead
+#define gpu_drawn_over(m, n, i) (i)->over
+#define nvn_dirty_span(m, n) 1
+static vka_img *g_live[8]; static int g_nlive; static uint64_t g_live_gen;
+""" + section("static int img_by_mem(", "static void gw_grow(") + section("static uint64_t *g_redo", "void mtl_tex_cpu_written(") + r"""
+static uint8_t m[0x10000];
+static void add(vka_img *i) { i->serial = (uint64_t)g_nlive + 1; i->inited = i->samples = 1; g_live[g_nlive++] = i; g_live_gen++; }
+static int took(uint64_t off, uint64_t n) { g_nredo = 0; vka_tex_flushed(m + off, n); flush_drain_locked();
+    for (int i = 0; i < g_nredo; i++) for (int j = 0; j < g_nlive; j++) if (g_live[j]->serial == g_redo[i]) g_live[j]->cpu_dirty = 0;   // (as the prepare's upload does)
+    return g_nredo; }
+int main(void) {
+    vka_img c = {.mem = m + 0x3000, .L = {0x1000}}, big = {.mem = m, .L = {0x8000}}, b = {.mem = m + 0x2000, .L = {0x1000}}, a = {.mem = m + 0x1000, .L = {0x1000}};
+    add(&c); add(&b); add(&a);
+    assert(took(0x2000, 0x1000) == 1 && g_redo[0] == b.serial && b.follow && !a.follow && !c.follow);   // the neighbours that only touch the range are left
+    assert(took(0x2fff, 2) == 2 && took(0x9000, 16) == 0);
+    add(&big); assert(took(0x7000, 16) == 1 && g_redo[0] == big.serial);   // it starts before all the others and still reaches the range
+    big.dead = 1;
+    // What the GPU made, or drew over, or what is followed already stays as it is
+    int *no[] = {&b.gpu_owned, &b.over, &b.track, &b.cpu_dirty, &b.vpool, &b.wt, &b.is_video, &b.dead};
+    for (unsigned i = 0; i < sizeof no / sizeof *no; i++) { *no[i] = 1; assert(!took(0x2000, 0x1000)); *no[i] = 0; assert(took(0x2000, 0x1000) == 1); }
+    b.par = &a; assert(!took(0x2000, 0x1000)); b.par = NULL; b.inited = 0; assert(!took(0x2000, 0x1000)); b.inited = 1; b.d.flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE; assert(!took(0x2000, 0x1000)); b.d.flags = 0;
+    // Asked when the submission is prepared: a draw recorded after the flush counts
+    g_nredo = 0; vka_tex_flushed(b.mem, 16); b.gpu_owned = 1; flush_drain_locked(); assert(!g_nredo); b.gpu_owned = 0;
+    vka_tex_flushed(b.mem, 16); vka_tex_flushed(c.mem, 16); vka_tex_flushed(b.mem + 64, 16); flush_drain_locked(); assert(g_nredo == 2); b.cpu_dirty = c.cpu_dirty = g_nredo = 0;   // once per submission
+    // Pieces one after the other are one range; an image freed since is not looked at
+    vka_tex_flushed(b.mem, 16); vka_tex_flushed(b.mem + 16, 16); assert(g_nflr == 1); vka_tex_flushed(c.mem + 64, 16); assert(g_nflr == 2);
+    g_live[1] = g_live[--g_nlive]; g_live_gen++; flush_drain_locked(); assert(g_nredo == 1 && g_redo[0] == c.serial && !g_nflr);
+    on = 0; assert(!took(0x1000, 0x1000) && !g_nflr);
+}
+"""
+
 
 class CpuTextures(unittest.TestCase):
     def test_storage_the_cpu_writes_is_followed_without_a_profile_key(self):
         run_fixture("#include <stdlib.h>\n" + FIXTURE, args=(("0",), ("1",)))
+
+    def test_a_texture_the_game_flushes_after_its_first_use_is_followed(self):
+        run_fixture(FLUSH)
 
 
 if __name__ == "__main__":

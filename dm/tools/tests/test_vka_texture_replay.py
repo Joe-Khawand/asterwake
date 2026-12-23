@@ -2839,7 +2839,7 @@ static gml_log *g_gml_pending;
 #define upload_fill(im, ...) ((im)->loads++)
 """
         code += section("enum { GW_COPY,", "uint64_t vka_ub_write_epoch(")
-        code += section("static int img_by_mem(", "\n") + "\n"
+        code += section("static int img_by_mem(", "static void gw_grow(")
         code += section("static void gw_grow(", "\n") + "\n"
         code += section("static void mip_published(", "void vka_tex_writeback(")
         code += section("void vka_tex_gw_commit(", "\n}") + "\n}\n"

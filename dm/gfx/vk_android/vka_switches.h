@@ -154,6 +154,7 @@
     X(DM_VK_FG_OWNFMT,           1, live, present, "", 0, "0: makes frame generation blit a window texture that shares its image with another format in the image's...") \
     X(DM_VK_FG_REFRESH_CAP,      1, live, present, "", 0, "frame generation makes no more images per game frame than the panel's refreshes in the game's period (display...") \
     X(DM_VK_FIRST_EDGES_AFTER_UPLOAD, 0, restart, tex, "", 0, "1: hash edges after the first tracked compressed texture upload") \
+    X(DM_VK_FLUSH_FOLLOW,         1, live, tex, "", 0, "0: a texture the game flushes after its first use is not uploaded again") \
     X(DM_VK_FOUT_COMPS,          1, live, shader, "", 0, "0: pixel shaders' colour outputs write every component of their targets, as before, instead of only the...") \
     X(DM_VK_FOUT_RETYPE,         1, live, draw, "", 0, "=0: a pixel shader's float output into a UINT / SINT attachment is not retyped (vka_spv_fout_retype); that...") \
     X(DM_VK_FRAME_RATE,          1, live, present, "", 0, "0: the window is not given the game's frame rate (ANativeWindow_setFrameRate, held by DM_VK_FRAME_RATE_HOLD);...") \
@@ -531,7 +532,7 @@
     X(DM_VK_TEX_RETYPE,          1, live, tex, "", 0, "0: a graphics stage's float textures and images bound to texture views of an integer format (R16G16_UINT,...") \
     X(DM_VK_TEX_SCOPED,          0, restart, tex, "", 0, "Expire views by texture serial bucket when a mapping is removed.") \
     X(DM_VK_TEX_SOFT,            VKS_AT_USE, live, tex, "", 0, "0 / 1: overrides the profile's tex_soft (on by default; Game settings › Texture detail Full is 0): large block-compressed...") \
-    X(DM_VK_TEX_SOFT_AUTO,       0, live, tex, "", 0, "1: soft textures turn on by themselves once the scene's own images take seven eighths of the texture limit") \
+    X(DM_VK_TEX_SOFT_AUTO,       1, live, tex, "", 0, "0: soft textures do not turn on by themselves when the scene's own images keep taking seven eighths of the texture limit") \
     X(DM_VK_TEX_SOFT_LEVELS,     VKS_AT_USE, live, tex, "", 0, "=<n>: how many of the finest levels a soft texture (DM_VK_TEX_SOFT) leaves out, 1 to 3, at least two levels...") \
     X(DM_VK_TEX_SPV,             VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<file>:<binding>[,…]: SPIR-V modules and the set 0 binding of a float texture (combined image and sampler,...") \
     X(DM_VK_TEX_STATS,           VKS_AT_USE, live, tex, "", 0, "=<fragment shader key>[,…]: the first draw of each frame with one of those fragment shaders has level 0 of...") \
