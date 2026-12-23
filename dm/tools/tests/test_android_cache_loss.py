@@ -175,6 +175,7 @@ class CacheLoss(unittest.TestCase):
 #include "vka_pckeep.h"
 #include "vka_pso_saver.h"
 #define VKA_ENV(key, value) (value)
+#define VKPG_CAP_MAX 8
 #include "vka_fpenv.h"
 static void note(const char *format, ...) { (void)format; }
 #define VLOG note
@@ -195,14 +196,14 @@ static int g_pc_persisted, g_sv_up, creates, snapshots, reject;
 static size_t g_pc_size;
 static VkPipelineCache g_pc;
 static vka_pck_stamp g_pck;
-static struct { VkDevice dev; VkPhysicalDeviceProperties props; int driver_id, pc_merge, sysmem_cache; } V;
+static struct { VkDevice dev; VkPhysicalDeviceProperties props; int driver_id, pc_merge, sysmem_cache, qcom_old; } V;
 #ifndef MADV_PAGEOUT
 #define MADV_PAGEOUT MADV_DONTNEED   // (Linux only; the test's host may not have it)
 #endif
 static vka_save_queue g_save_queue = VKA_SAVE_QUEUE_INIT;
 static pthread_mutex_t g_save_mu = PTHREAD_MUTEX_INITIALIZER;
 static void pw_load(void) {}
-static void pw_start(void) {}
+static void pw_start(int nt, int hold) { (void)nt; (void)hold; }
 static int g_pred_on;   // the boot predictor (vka_prediction.inc): off here
 static void pred_conf(int fresh) { (void)fresh; }
 static void pred_poke(uint64_t t) { (void)t; }
