@@ -1783,4 +1783,13 @@
     <string name="job_refused">Android hat den Start im Hintergrund nicht erlaubt: Öffne die App und tippe auf Fortsetzen</string>
     <string name="job_tools">Die App wurde mit anderen Shader-Werkzeugen aktualisiert: Die Shader werden neu übersetzt</string>
     <string name="job_stopped">angehalten</string>
+    <string name="groups_app_settings">Asterwake-Einstellungen</string>
+    <string name="groups_look">Aussehen</string>
+    <string name="groups_saves_files">Speicherstände und Dateien</string>
+    <string name="groups_about_look">Wie Asterwake aussieht und klingt</string>
+    <string name="groups_about_all_games">Für jedes Spiel. Ein Spiel kann auch eigene haben</string>
+    <string name="groups_about_controls">Tasten, Touch und Vibration</string>
+    <string name="groups_about_saves_files">Wo alles aufbewahrt wird</string>
+    <string name="groups_about_help">Wenn etwas nicht stimmt, und über Asterwake</string>
+    <string name="settings_built_in">Integriert</string>
 </resources>

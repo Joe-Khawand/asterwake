@@ -1774,4 +1774,13 @@
     <string name="job_refused">Android tidak mengizinkannya mulai di latar belakang: buka aplikasi dan ketuk Lanjutkan</string>
     <string name="job_tools">aplikasi diperbarui dengan alat shader lain: shader diterjemahkan ulang</string>
     <string name="job_stopped">berhenti</string>
+    <string name="groups_app_settings">Pengaturan Asterwake</string>
+    <string name="groups_look">Tampilan</string>
+    <string name="groups_saves_files">Simpanan dan file</string>
+    <string name="groups_about_look">Tampilan dan suara Asterwake</string>
+    <string name="groups_about_all_games">Untuk semua game. Sebuah game juga bisa punya pengaturan sendiri</string>
+    <string name="groups_about_controls">Tombol, sentuhan, dan getaran</string>
+    <string name="groups_about_saves_files">Tempat semuanya disimpan</string>
+    <string name="groups_about_help">Saat ada masalah, dan tentang Asterwake</string>
+    <string name="settings_built_in">Bawaan</string>
 </resources>

@@ -1774,4 +1774,13 @@
     <string name="job_refused">Android がバックグラウンドでの開始を許可しませんでした。アプリを開いて「再開」をタップしてください</string>
     <string name="job_tools">アプリの更新でシェーダーツールが変わったため、シェーダーをもう一度変換します</string>
     <string name="job_stopped">停止</string>
+    <string name="groups_app_settings">Asterwakeの設定</string>
+    <string name="groups_look">見た目</string>
+    <string name="groups_saves_files">セーブとファイル</string>
+    <string name="groups_about_look">Asterwakeの見た目と音</string>
+    <string name="groups_about_all_games">すべてのゲーム用。ゲームごとの設定もできます</string>
+    <string name="groups_about_controls">ボタン、タッチ、振動</string>
+    <string name="groups_about_saves_files">保存場所</string>
+    <string name="groups_about_help">困ったときと、Asterwakeについて</string>
+    <string name="settings_built_in">内蔵</string>
 </resources>

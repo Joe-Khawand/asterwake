@@ -1776,4 +1776,13 @@
     <string name="job_refused">Android 不允許在背景啟動：請開啟應用程式並點按「繼續」</string>
     <string name="job_tools">應用程式更新了著色器工具：正在重新轉換著色器</string>
     <string name="job_stopped">已停止</string>
+    <string name="groups_app_settings">Asterwake 設定</string>
+    <string name="groups_look">外觀</string>
+    <string name="groups_saves_files">存檔和檔案</string>
+    <string name="groups_about_look">Asterwake 的外觀和聲音</string>
+    <string name="groups_about_all_games">適用於所有遊戲。每個遊戲也可以有自己的設定</string>
+    <string name="groups_about_controls">按鍵、觸控和震動</string>
+    <string name="groups_about_saves_files">各種內容的存放位置</string>
+    <string name="groups_about_help">發生問題時，以及關於 Asterwake</string>
+    <string name="settings_built_in">內建</string>
 </resources>

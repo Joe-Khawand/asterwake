@@ -1775,4 +1775,13 @@
     <string name="job_refused">Android가 백그라운드 시작을 허용하지 않았습니다. 앱을 열고 재개를 누르세요</string>
     <string name="job_tools">앱이 다른 셰이더 도구로 업데이트되어 셰이더를 다시 변환합니다</string>
     <string name="job_stopped">중지됨</string>
+    <string name="groups_app_settings">Asterwake 설정</string>
+    <string name="groups_look">모양</string>
+    <string name="groups_saves_files">저장 및 파일</string>
+    <string name="groups_about_look">Asterwake의 모양과 소리</string>
+    <string name="groups_about_all_games">모든 게임에 적용됩니다. 게임마다 따로 설정할 수도 있습니다</string>
+    <string name="groups_about_controls">버튼, 터치, 진동</string>
+    <string name="groups_about_saves_files">보관 위치</string>
+    <string name="groups_about_help">문제가 있을 때, 그리고 Asterwake 정보</string>
+    <string name="settings_built_in">내장</string>
 </resources>

@@ -1791,4 +1791,13 @@
     <string name="job_refused">Android n\'a pas permis le démarrage en arrière-plan : ouvrez l\'application et touchez Reprendre</string>
     <string name="job_tools">l\'application a été mise à jour avec d\'autres outils de shaders : les shaders sont traduits à nouveau</string>
     <string name="job_stopped">arrêté</string>
+    <string name="groups_app_settings">Réglages d\'Asterwake</string>
+    <string name="groups_look">Apparence</string>
+    <string name="groups_saves_files">Sauvegardes et fichiers</string>
+    <string name="groups_about_look">L\'apparence et les sons d\'Asterwake</string>
+    <string name="groups_about_all_games">Pour tous les jeux. Un jeu peut aussi avoir les siens</string>
+    <string name="groups_about_controls">Boutons, écran tactile et vibrations</string>
+    <string name="groups_about_saves_files">Où tout est conservé</string>
+    <string name="groups_about_help">En cas de problème, et à propos d\'Asterwake</string>
+    <string name="settings_built_in">Intégré</string>
 </resources>

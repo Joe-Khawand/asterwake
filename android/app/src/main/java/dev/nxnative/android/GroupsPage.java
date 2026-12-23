@@ -71,7 +71,9 @@ class GroupsPage extends FrameLayout {
     Slab.Board board;
     Drawable cover;
     private ImageView badge;
+    private Drawable own;
     private TextView footTitle, footLine;
+    private Ui.Setting touched;
 
     private final Runnable live = new Runnable() {
         @Override public void run() {
@@ -134,8 +136,14 @@ class GroupsPage extends FrameLayout {
         if (board != null) for (int i = 0; i < board.getChildCount(); i++) board.getChildAt(i).invalidate();
     }
 
+    /** A picture for the badge alone: the slices stay plain */
+    void badge(Drawable d) {
+        own = d;
+        if (badge != null) { badge.setImageDrawable(d); badge.setVisibility(VISIBLE); }
+    }
+
     /** The badge needs bounds of its own, the slices draw the same picture much larger */
-    private Drawable picture() { return cover == null || cover.getConstantState() == null ? null : cover.getConstantState().newDrawable(getResources()); }
+    private Drawable picture() { return own != null ? own : cover == null || cover.getConstantState() == null ? null : cover.getConstantState().newDrawable(getResources()); }
 
     boolean key(KeyEvent e) {
         for (Act x : acts) if (x.key == e.getKeyCode() && x.btn != null && x.btn.getVisibility() == VISIBLE) {
@@ -221,12 +229,13 @@ class GroupsPage extends FrameLayout {
             if (i == open) {
                 float left = lean * (ROWS_TOP + ROWS_HIGH - high / 2), right = lean * (high / 2 - ROWS_TOP);
                 float in = SIDE + Math.max(0, 16 + edge.left / s.unit - (x + SIDE - left));   // the lowest row stays on the screen
-                float room = wide - in - SIDE;
+                float out = SIDE + (i == n - 1 ? 145 + right + edge.right / s.unit : 0);   // the last slice runs off the screen, its rows do not
+                float room = wide - in - out;
                 title(p, x + lean * (high / 2 - 55) + in, 22, room, 64);
                 TextView about = text(p.about, 28, R.color.groups_line, Slab.SEMI);
                 s.put(this, about, x + lean * (high / 2 - 108) + in, 92, room, LayoutParams.WRAP_CONTENT);
                 s.put(this, scroll, x - left, ROWS_TOP, wide + left + right, ROWS_HIGH);
-                pane.setPaddingRelative(s.px(left + in), 0, s.px(right + SIDE), s.px(16));
+                pane.setPaddingRelative(s.px(left + in), 0, s.px(right + out), s.px(16));
             } else {
                 String chip = !HintBar.hasPad(a) ? null : i == open - 1 ? "L" : i == open + 1 ? "R" : null;
                 float room = i == n - 1 ? 190 : shut - 12;
@@ -255,7 +264,7 @@ class GroupsPage extends FrameLayout {
                 s.put(this, scroll, 0, from, across, to - from);
                 pane.setPaddingRelative(s.px(16), 0, s.px(16), s.px(14));
             } else {
-                TextView t = name(p, 24, across - 60);
+                TextView t = name(p, p.name.length() > 20 ? 21 : 24, across - 60);   // a long name would run out of the leaning band
                 t.setMaxLines(1);
                 t.setGravity(Gravity.CENTER_VERTICAL);
                 float half = Math.min(across - 60, t.getPaint().measureText(t.getText().toString()) / s.unit) / 2;
@@ -266,11 +275,13 @@ class GroupsPage extends FrameLayout {
     }
 
     private void title(Part p, float x, float y, float w, float size) {
-        TextView t = text(p.name, p.name.length() > 16 ? size * .8f : size, p.title(), Slab.HEAVY);
+        boolean tall = p.name.codePoints().anyMatch(c -> c >= 0x370 && (c < 0x1E00 || c > 0x1EFF));   // letters the title's font has not: the phone's own stand taller
+        float k = p.name.length() > 16 || tall ? .8f : 1;
+        TextView t = text(p.name, size * k, p.title(), Slab.HEAVY);
         t.setAllCaps(true);
         t.setAccessibilityHeading(true);
         t.setPadding(0, 0, s.px(10), 0);
-        s.put(this, t, x, y + (p.name.length() > 16 ? size * .16f : 0), w, LayoutParams.WRAP_CONTENT);
+        s.put(this, t, x, y + (tall ? 0 : size * (1 - k) * .8f), w, LayoutParams.WRAP_CONTENT);
     }
 
     TextView text(CharSequence words, float size, int colour, int weight) {
@@ -336,8 +347,8 @@ class GroupsPage extends FrameLayout {
         ll.setMarginEnd(s.px(60));
         foot.addView(footTitle, tl);
         foot.addView(footLine, ll);
-        LinearLayout row = new Slab.Lean(s, false, edge.left);
-        row.setPaddingRelative(s.px(73) + edge.left, 0, 0, 0);
+        LinearLayout row = acts.isEmpty() ? new LinearLayout(a) : new Slab.Lean(s, false, edge.left);
+        row.setPaddingRelative(acts.isEmpty() ? side : s.px(73) + edge.left, 0, 0, 0);
         List<Slab.Btn> all = new ArrayList<>();
         for (int i = 0; i < acts.size(); i++) all.add(button(i, i == 0 ? 36 : 27, i == 0 ? 44 : 30));
         Slab.Btn leave = new Slab.Btn(s, Tx.s(R.string.common_back), s.col(R.color.groups_second), s.col(R.color.groups_white), 27, 30, Slab.BOLD, false, v -> back.run());
@@ -397,7 +408,7 @@ class GroupsPage extends FrameLayout {
         t.setImportantForAccessibility(s.wide ? IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         badge = new ImageView(a);
         badge.setImageDrawable(picture());
-        badge.setVisibility(cover == null ? GONE : VISIBLE);
+        badge.setVisibility(picture() == null ? GONE : VISIBLE);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s.px(size), s.px(size));
         lp.setMarginEnd(s.px(12));
         into.addView(badge, lp);
@@ -433,10 +444,21 @@ class GroupsPage extends FrameLayout {
     private void foot() {
         if (footTitle == null) return;
         View f = scroll.findFocus();
-        Ui.Setting on = f instanceof Ui.Setting.Row ? ((Ui.Setting.Row) f).of : null;
+        if (f instanceof Ui.Setting.Row) touched = null;
+        else if (isInTouchMode()) pressed(pane);
+        Ui.Setting on = f instanceof Ui.Setting.Row ? ((Ui.Setting.Row) f).of : touched;
         say(footTitle, on == null ? name : on.title.getText().toString());
         String help = on == null ? line.get() : on.helper().toString();
         say(footLine, help == null || help.isEmpty() ? " " : help);
+    }
+
+    /** Under a finger no row keeps the focus: the last one touched is the one the foot explains */
+    private void pressed(ViewGroup in) {
+        for (int i = 0; i < in.getChildCount(); i++) {
+            View v = in.getChildAt(i);
+            if (v instanceof Ui.Setting.Row) { if (v.isPressed()) touched = ((Ui.Setting.Row) v).of; }
+            else if (v instanceof ViewGroup) pressed((ViewGroup) v);
+        }
     }
 
     static void say(TextView t, String words) { if (!TextUtils.equals(t.getText(), words)) t.setText(words); }

@@ -1799,4 +1799,13 @@
     <string name="job_refused">Android nie pozwolił na start w tle: otwórz aplikację i stuknij Wznów</string>
     <string name="job_tools">aplikację zaktualizowano z innymi narzędziami shaderów: shadery są tłumaczone ponownie</string>
     <string name="job_stopped">zatrzymano</string>
+    <string name="groups_app_settings">Ustawienia Asterwake</string>
+    <string name="groups_look">Wygląd</string>
+    <string name="groups_saves_files">Zapisy i pliki</string>
+    <string name="groups_about_look">Jak Asterwake wygląda i brzmi</string>
+    <string name="groups_about_all_games">Dla każdej gry. Gra może mieć też własne</string>
+    <string name="groups_about_controls">Przyciski, dotyk i wibracje</string>
+    <string name="groups_about_saves_files">Gdzie wszystko jest przechowywane</string>
+    <string name="groups_about_help">Gdy coś nie działa, oraz o Asterwake</string>
+    <string name="settings_built_in">Wbudowany</string>
 </resources>

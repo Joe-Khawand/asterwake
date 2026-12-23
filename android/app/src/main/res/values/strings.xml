@@ -1881,4 +1881,13 @@
     <string name="job_refused">Android did not let it start in the background: open the app and tap Resume</string>
     <string name="job_tools">the app was updated with other shader tools: the shaders are translated again</string>
     <string name="job_stopped">stopped</string>
+    <string name="groups_app_settings">Asterwake settings</string>
+    <string name="groups_look">Look</string>
+    <string name="groups_saves_files">Saves and files</string>
+    <string name="groups_about_look">How Asterwake looks and sounds</string>
+    <string name="groups_about_all_games">For every game. A game can also have its own</string>
+    <string name="groups_about_controls">Buttons, touch and rumble</string>
+    <string name="groups_about_saves_files">Where things are kept</string>
+    <string name="groups_about_help">When something is wrong, and about Asterwake</string>
+    <string name="settings_built_in">Built-in</string>
 </resources>

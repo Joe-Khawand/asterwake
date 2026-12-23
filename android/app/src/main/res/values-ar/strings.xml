@@ -1815,4 +1815,13 @@
     <string name="job_refused">لم يسمح Android بالبدء في الخلفية: افتح التطبيق واضغط على استئناف</string>
     <string name="job_tools">تم تحديث التطبيق بأدوات شيدر أخرى: تُترجم الشيدرات من جديد</string>
     <string name="job_stopped">متوقف</string>
+    <string name="groups_app_settings">إعدادات Asterwake</string>
+    <string name="groups_look">المظهر</string>
+    <string name="groups_saves_files">الحفظ والملفات</string>
+    <string name="groups_about_look">شكل Asterwake وصوته</string>
+    <string name="groups_about_all_games">لكل الألعاب. ويمكن للعبة أن تكون لها إعداداتها الخاصة</string>
+    <string name="groups_about_controls">الأزرار واللمس والاهتزاز</string>
+    <string name="groups_about_saves_files">أين تُحفظ الأشياء</string>
+    <string name="groups_about_help">عند حدوث مشكلة، وحول Asterwake</string>
+    <string name="settings_built_in">مدمج</string>
 </resources>

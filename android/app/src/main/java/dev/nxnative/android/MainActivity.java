@@ -253,6 +253,11 @@ public final class MainActivity extends Activity {
         }
         if (groupsPage != null && groupsPage.key(e)) return true;
         int step = PadFocus.tabStep(k);
+        if (step != 0 && settingsPage && groupsPage != null) {
+            int to = settingsGroup + step;
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && to >= 0 && to < GroupsSettings.SECTIONS) { settingsGroup = to; build(); }
+            return true;
+        }
         if (step != 0 && settingsGame != null) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && GameSettings.stepTab(settingsGame, step)) gameSettingsTop();
             return true;
@@ -334,7 +339,7 @@ public final class MainActivity extends Activity {
         if (moveId != null) { endMove(false); return; }   // a lifted game goes back to its place
         if (advancedOpen) closeAdvanced();
         else if (usersPage) { if (usersEdit != null) usersBack(); else page(false); }
-        else if (settingsPage && settingsGame == null && settingsOpen >= 0 && getResources().getConfiguration().screenWidthDp < 600) { settingsOpen = -1; build(); }   // a section back to the list
+        else if (settingsPage && settingsGame == null && settingsOpen >= 0 && groupsPage == null && getResources().getConfiguration().screenWidthDp < 600) { settingsOpen = -1; build(); }   // a section back to the list
         else if (groupsPage != null) groupsPage.back.run();
         else if (settingsPage || settingsGame != null) page(false);
         else super.onBackPressed();
@@ -356,7 +361,7 @@ public final class MainActivity extends Activity {
         // (back, the game or "Settings", the list of sections) and a right pane that scrolls on its own (newPane). The Advanced switches page keeps the scrolling page
         groups = null;
         LinearLayout content;
-        if (!advancedOpen && (home || settingsGame != null) && Ui.groups()) {   // Groups draws to the screen's edges
+        if (!advancedOpen && (home || settingsGame != null || settingsPage && !usersPage) && Ui.groups()) {   // Groups draws to the screen's edges
             content = new LinearLayout(this);
             content.setOrientation(LinearLayout.VERTICAL);
             frame.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -772,6 +777,14 @@ public final class MainActivity extends Activity {
     private boolean defaultsOpen;   // "Defaults for all games" open (closed at first; kept while the page is rebuilt)
 
     private void buildSettings(LinearLayout target) {
+        if (Ui.groups()) {
+            LinearLayout built = new LinearLayout(this);
+            Ui.Setting.hush = getResources().getConfiguration().screenWidthDp >= 600;   // the rows are made before their page
+            buildSettingsInto(built);
+            settingsGroup = Math.max(0, Math.min(settingsGroup, GroupsSettings.SECTIONS - 1));
+            GroupsSettings.show(this, target, built, settingsGroup, i -> { settingsGroup = i; build(); }, () -> page(false));
+            return;
+        }
         boolean narrow = getResources().getConfiguration().screenWidthDp < 600;
         // Wide: the page is built as one column as always, then cut at its section labels: the labels become the left list, one section's rows show at the right
         LinearLayout col = new LinearLayout(this);
@@ -852,7 +865,7 @@ public final class MainActivity extends Activity {
     }
 
     /** The section label a view is or starts with (Ui.section's tag; "Defaults for all games" has it inside its head row), else null */
-    private static TextView sectionLabel(View v) {
+    static TextView sectionLabel(View v) {
         if ("section".equals(v.getTag()) && v instanceof TextView) return (TextView) v;
         if (v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0) return sectionLabel(((ViewGroup) v).getChildAt(0));
         return null;
@@ -925,7 +938,10 @@ public final class MainActivity extends Activity {
         lay.view.setOnClickListener(v -> new PadFocus.Builder(this).setTitle(Tx.s(R.string.settings_home_layout))
                 .setSingleChoiceItems(HomeLayout.names(), HomeLayout.place(HomeLayout.mode(this)), (d, w) -> {
                     d.dismiss();
+                    boolean groups = Ui.groups();
                     Prefs.homeLayout(this, HomeLayout.at(w));
+                    NxApp.applyTheme(this);
+                    if (groups != Ui.groups()) { recreate(); return; }   // Groups dresses every page, not only Home
                     lay.value(HomeLayout.names()[w]);   // Home is built again when Settings closes
                 }).setNegativeButton(Tx.s(R.string.common_cancel), null).show());
         lay.value(HomeLayout.names()[HomeLayout.place(HomeLayout.mode(this))]);
@@ -960,11 +976,11 @@ public final class MainActivity extends Activity {
         Ui.Setting snd = new Ui.Setting(this, "🎵", Tx.s(R.string.settings_my_sound), null).chevron(this);
         snd.view.setOnClickListener(v -> {
             if (UiSound.custom(this).isFile()) new PadFocus.Builder(this).setTitle(Tx.s(R.string.settings_my_sound)).setItems(new String[]{Tx.s(R.string.settings_pick_another_sound), Tx.s(R.string.settings_use_the_built_in_sounds)}, (d, w) -> {
-                if (w == 0) pickSound(); else { UiSound.clearCustom(this); snd.value("Built-in"); }
+                if (w == 0) pickSound(); else { UiSound.clearCustom(this); snd.value(Tx.s(R.string.settings_built_in)); }
             }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             else pickSound();
         });
-        snd.value(UiSound.custom(this).isFile() ? Tx.s(R.string.settings_your_sound) : "Built-in");
+        snd.value(UiSound.custom(this).isFile() ? Tx.s(R.string.settings_your_sound) : Tx.s(R.string.settings_built_in));
         look.addView(snd.view);
         look.addView(new Ui.Setting(this, "📳", Tx.s(R.string.settings_ui_haptics), null)
                 .toggle(this, Prefs.uiHaptics(this), (b, on) -> Prefs.uiHaptics(this, on)).view);

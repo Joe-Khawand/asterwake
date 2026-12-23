@@ -1774,4 +1774,13 @@
     <string name="job_refused">Android không cho bắt đầu trong nền: mở ứng dụng và chạm Tiếp tục</string>
     <string name="job_tools">ứng dụng được cập nhật với công cụ shader khác: shader được dịch lại</string>
     <string name="job_stopped">đã dừng</string>
+    <string name="groups_app_settings">Cài đặt Asterwake</string>
+    <string name="groups_look">Giao diện</string>
+    <string name="groups_saves_files">Bản lưu và tệp</string>
+    <string name="groups_about_look">Giao diện và âm thanh của Asterwake</string>
+    <string name="groups_about_all_games">Cho mọi trò chơi. Mỗi trò chơi cũng có thể có cài đặt riêng</string>
+    <string name="groups_about_controls">Nút bấm, cảm ứng và rung</string>
+    <string name="groups_about_saves_files">Nơi lưu giữ mọi thứ</string>
+    <string name="groups_about_help">Khi có sự cố, và giới thiệu về Asterwake</string>
+    <string name="settings_built_in">Có sẵn</string>
 </resources>

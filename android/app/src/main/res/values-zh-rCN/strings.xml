@@ -1775,4 +1775,13 @@
     <string name="job_refused">Android 不允许在后台启动：请打开应用并点按“继续”</string>
     <string name="job_tools">应用更新了着色器工具：正在重新转换着色器</string>
     <string name="job_stopped">已停止</string>
+    <string name="groups_app_settings">Asterwake 设置</string>
+    <string name="groups_look">外观</string>
+    <string name="groups_saves_files">存档和文件</string>
+    <string name="groups_about_look">Asterwake 的外观和声音</string>
+    <string name="groups_about_all_games">适用于所有游戏。每个游戏也可以有自己的设置</string>
+    <string name="groups_about_controls">按键、触控和振动</string>
+    <string name="groups_about_saves_files">各种内容的存放位置</string>
+    <string name="groups_about_help">出现问题时，以及关于 Asterwake</string>
+    <string name="settings_built_in">内置</string>
 </resources>

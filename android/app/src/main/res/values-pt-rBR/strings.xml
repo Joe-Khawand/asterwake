@@ -1790,4 +1790,13 @@
     <string name="job_refused">o Android não deixou começar em segundo plano: abra o app e toque em Retomar</string>
     <string name="job_tools">o app foi atualizado com outras ferramentas de shader: os shaders são traduzidos de novo</string>
     <string name="job_stopped">parado</string>
+    <string name="groups_app_settings">Configurações do Asterwake</string>
+    <string name="groups_look">Aparência</string>
+    <string name="groups_saves_files">Jogos salvos e arquivos</string>
+    <string name="groups_about_look">A aparência e os sons do Asterwake</string>
+    <string name="groups_about_all_games">Para todos os jogos. Um jogo também pode ter as suas</string>
+    <string name="groups_about_controls">Botões, toque e vibração</string>
+    <string name="groups_about_saves_files">Onde as coisas ficam guardadas</string>
+    <string name="groups_about_help">Quando algo dá errado, e sobre o Asterwake</string>
+    <string name="settings_built_in">Integrado</string>
 </resources>

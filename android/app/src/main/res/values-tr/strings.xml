@@ -1783,4 +1783,13 @@
     <string name="job_refused">Android arka planda başlamasına izin vermedi: uygulamayı açıp Sürdür\'e dokun</string>
     <string name="job_tools">uygulama başka gölgelendirici araçlarıyla güncellendi: gölgelendiriciler yeniden çevriliyor</string>
     <string name="job_stopped">durduruldu</string>
+    <string name="groups_app_settings">Asterwake ayarları</string>
+    <string name="groups_look">Görünüm</string>
+    <string name="groups_saves_files">Kayıtlar ve dosyalar</string>
+    <string name="groups_about_look">Asterwake\'in görünümü ve sesleri</string>
+    <string name="groups_about_all_games">Tüm oyunlar için. Bir oyunun kendi ayarları da olabilir</string>
+    <string name="groups_about_controls">Düğmeler, dokunma ve titreşim</string>
+    <string name="groups_about_saves_files">Her şeyin saklandığı yer</string>
+    <string name="groups_about_help">Bir sorun olduğunda ve Asterwake hakkında</string>
+    <string name="settings_built_in">Yerleşik</string>
 </resources>

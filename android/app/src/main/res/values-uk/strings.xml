@@ -1799,4 +1799,13 @@
     <string name="job_refused">Android не дозволив запуск у фоні: відкрийте застосунок і натисніть «Продовжити»</string>
     <string name="job_tools">застосунок оновлено з іншими інструментами шейдерів: шейдери перекладаються заново</string>
     <string name="job_stopped">зупинено</string>
+    <string name="groups_app_settings">Налаштування Asterwake</string>
+    <string name="groups_look">Вигляд</string>
+    <string name="groups_saves_files">Збереження та файли</string>
+    <string name="groups_about_look">Як виглядає і звучить Asterwake</string>
+    <string name="groups_about_all_games">Для всіх ігор. Гра може мати і власні</string>
+    <string name="groups_about_controls">Кнопки, дотики та вібрація</string>
+    <string name="groups_about_saves_files">Де все зберігається</string>
+    <string name="groups_about_help">Якщо щось не так, і про Asterwake</string>
+    <string name="settings_built_in">Вбудований</string>
 </resources>
