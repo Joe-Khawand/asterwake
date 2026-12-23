@@ -50,8 +50,8 @@ driver when you start the game. For developer details, see
 
 Open ⋯ › **Game** to see the visibility options available for your GPU and driver.
 
-For Ocarina of Time on Adreno 740 with the bundled Universal v3 driver, the app recommends **Skip query waits**
-on and **Skip occlusion counts** off once it has checked the GPU. Your saved choices still take priority.
+On Adreno 740 with the bundled Universal v3 driver, the app turns **Skip query waits** on for every game without
+recommended settings of its own. For Ocarina of Time it also recommends **Skip occlusion counts** off once it has checked the GPU. Your saved choices still take priority.
 
 **Skip query waits** keeps the game's occlusion counts. On supported Turnip drivers it lets the GPU finish a group of
 queries together. Universal v3 waits before publishing results, before a global draw condition needs them and when

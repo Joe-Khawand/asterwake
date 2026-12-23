@@ -373,21 +373,22 @@ final class Prefs {
         return i == null ? Recommend.SYSTEM : i.dir.getName();
     }
 
-    /** Resolve game options against the selected driver. Games without rows need no driver lookup for option getters. */
+    /** Resolve game options against the selected driver. A game without rows of its own takes Recommend.EVERY_GAME's. */
     private static java.util.Map<String, String> profileSettings(Context c, String titleId) {
         Profile p = titleId == null ? null : Profile.of(titleId);
-        if (p == null || p.recommend.isEmpty()) return java.util.Collections.emptyMap();
+        if (titleId == null) return java.util.Collections.emptyMap();
+        String rows = p == null || p.recommend.isEmpty() ? Recommend.EVERY_GAME : p.recommend;
         GpuDriver.Info driver = GpuDriver.selected(c, titleId);
         String folder = driver == null ? Recommend.SYSTEM : driver.dir.getName();
         java.util.Map<String, String> f = facts(c, folder);
         // A cached probe identifies the GPU, but the package in the same folder can change on update.
         String v3 = "feature.bundled_query_wait_v3";
-        if (p.recommend.contains(v3)) {
+        if (rows.contains(v3)) {
             boolean supported = driver != null && ThorProfile.bundledV3(c, folder, driver.packageVersion)
                     && Readiness.queryWaitSupported(driver.queryWaitSkip, f, true, 0);
             f.put(v3, supported ? "1" : "0");
         }
-        return Recommend.values(Recommend.parse(p.recommend), f);
+        return Recommend.values(Recommend.parse(rows), f);
     }
 
     /** The default driver can be recommended even when a game has no other settings to recommend. */

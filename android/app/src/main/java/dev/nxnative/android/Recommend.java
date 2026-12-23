@@ -59,6 +59,12 @@ final class Recommend {
         @Override public String toString() { return match + "|" + set; }
     }
 
+    /**
+     * The rows of a game whose profile has none (a game without a profile written by hand): what was measured to help in every game tried and to hurt in none. Skip query waits only
+     * where it ran: the Adreno 740 with the bundled driver that supports it
+     */
+    static final String EVERY_GAME = "gpu.vendor=0x5143,gpu.device=0x43050a01,driver.id=18,feature.bundled_query_wait_v3=1|skip_query_waits=on";
+
     /** build.gradle recommendOf's column (Profile.recommend): "&lt;match&gt;|&lt;setting&gt;=&lt;value&gt; …", ';' between rows; a malformed row is skipped (the build refuses one) */
     static List<Row> parse(String col) {
         List<Row> out = new ArrayList<>();

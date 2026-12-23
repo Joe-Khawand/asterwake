@@ -153,8 +153,11 @@ public final class RecommendJvmTest {
         probe.put("feature.bundled_query_wait_v3", "1");
         Map<String, String> v3 = Recommend.values(oot, probe);
         check("on".equals(v3.get(Recommend.SKIP_QUERY_WAITS)) && "off".equals(v3.get(skipCounts)), "bundled v3 on 740 keeps counts");
+        var every = Recommend.parse(Recommend.EVERY_GAME);   // a game without rows of its own
+        check(Recommend.values(every, probe).equals(Map.of(Recommend.SKIP_QUERY_WAITS, "on")) && Recommend.values(every, thorTurnip).isEmpty(), "every game: grouped query waits on the 740 with bundled v3 only");
         probe.put("gpu.device", "0x44050001");
         check(!Recommend.values(oot, probe).containsKey(Recommend.SKIP_QUERY_WAITS), "8xx keeps wait skipping optional");
+        check(Recommend.values(every, probe).isEmpty(), "every game: nothing on 8xx");
         check(Recommend.prefKeys(Recommend.SKIP_QUERY_WAITS, false).equals(List.of("skip_query_waits")), "reset the per-game wait choice");
         check(thorSettings.entrySet().containsAll(Map.of("res_preset", "performance", "upscaler", "sgsr1", "fps_cap", "60", "vegetation", "on",
                 "hold60", "off", "skip_layers", "off", "keep_gpu_up", "on", "pso_async", "on", "predict_pipelines", "on").entrySet()), "Ocarina of Time on Thor with Turnip: " + thorSettings);
