@@ -512,13 +512,13 @@ static int path_component(char *parent, size_t n, const char *name, int create, 
     }
     DIR *d = opendir(parent); if (!d) return 0;
     struct dirent *e; char physical[0x301] = "", guest[0x301];
-    while ((e = readdir(d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        if (!guest_name(parent, e->d_name, guest, sizeof guest)) { closedir(d); return 0; }
+    while ((e = dir_next(d))) {
+        if (!guest_name(parent, e->d_name, guest, sizeof guest)) { int err = errno; closedir(d); errno = err; return 0; }
         if (!strcmp(guest, name)) { strlcpy(physical, e->d_name, sizeof physical); break; }
     }
-    closedir(d);
+    int err = errno; closedir(d);
     if (!physical[0]) {
+        if (err) { errno = err; return 0; }   // the folder could not be read to its end: the name may be there
         if (!create) { errno = ENOENT; return 0; }
         strlcpy(physical, name, sizeof physical);
         char p[1280]; struct stat st;
@@ -633,9 +633,18 @@ static Result err_res(const char *op, const char *path) {
     if (errno == ENOTEMPTY) return RES_DIR_NOT_EMPTY;
     LOG("fs %s %s failed errno=%d", op, path, errno); return RES_FAIL;
 }
+// A refused change to a save. When the storage refused it (full, unreadable), the save's next commit is refused too, so the old save stays: a game that deletes a file, cannot create
+// the new one and commits all the same would lose both. What a console refuses as well (not found, exists, not empty, a name or size past the limits, a folder into itself) does not count
+static Result change_err(const char *op, const char *path, int txn) {
+    int e = errno; Result r = err_res(op, path);
+    if (r == RES_FAIL && e != ENAMETOOLONG && e != EFBIG && e != EINVAL && e != EXDEV) save_poison_txn(txn, e);
+    return r;
+}
 // Name resolution shares one lock with create/rename/enumerate, aliases and xattr are published to the guest together.
-#define HP_EX(path, create) PATH_LOCK(); char hp[1024]; int ro = 0; if (!host_path_ex(path, hp, sizeof hp, &ro, create)) return err_res("path", path)
-#define HP(path) HP_EX(path, 0)
+#define HP_EX(path, create, change) PATH_LOCK(); char hp[1024]; int ro = 0; hp[0] = 0; \
+    if (!host_path_ex(path, hp, sizeof hp, &ro, create)) return (change) ? change_err("path", path, in_txn_dir(hp)) : err_res("path", path)   // hp then holds the part that was found
+#define HP(path) HP_EX(path, 0, 0)
+#define HP_CHANGE(path, create) HP_EX(path, create, 1)
 #define RW() if (ro) { LOG("fs write to a read-only mount: %s", hp); return RES_FAIL; }
 // Create directory / create file: if the target exists, answer "already exists" as a writable mount would -- that is the only failure the game understands (the original save storage never fails to write); with a generic failure it carries on with a null handle
 #define RW_CREATE() if (ro) { if (!access(hp, F_OK)) return RES_PATH_EXISTS; LOG("fs write to a read-only mount: %s", hp); return RES_FAIL; }
@@ -1301,10 +1310,11 @@ HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Re
         if (g_flag.fs) LOG("fs open [%.2fs] %s mode=%d → image entry %lld", (now_ns() - g_t0_ns) / 1e9, path, mode, (long long)k);
         return RES_OK;
     }
-    HP(path);
-    if (mode & (MODE_WRITE | MODE_APPEND)) RW();
-    int fd = open(hp, (mode & (MODE_WRITE | MODE_APPEND)) ? ((mode & MODE_READ) ? O_RDWR : O_WRONLY) : O_RDONLY);
-    if (fd < 0) return err_res("open", hp);
+    int writes = mode & (MODE_WRITE | MODE_APPEND);
+    HP_EX(path, 0, writes);
+    if (writes) RW();
+    int fd = open(hp, writes ? ((mode & MODE_READ) ? O_RDWR : O_WRONLY) : O_RDONLY);
+    if (fd < 0) return writes ? change_err("open", hp, in_txn_dir(hp)) : err_res("open", hp);
     struct stat st; fstat(fd, &st);
     if (S_ISDIR(st.st_mode)) { close(fd); return RES_PATH_NOT_FOUND; }
     if (ro && (fd = folder_zcheck(fd, &st, path)) < 0) return RES_PATH_NOT_FOUND;   // a damaged *.zs game file (above)
@@ -1440,8 +1450,7 @@ HLE_FORCE("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", "fsp-srv → ftruncate(2)
     if (txn >= 0) { txn_guard = &g_txn_lock[txn]; pthread_rwlock_rdlock(txn_guard); }
     if (txn >= 0 && stale_write(fd, txn)) return err_res("ftruncate", "fd");
     if (!ftruncate((int)h, sz)) return RES_OK;
-    if (txn >= 0) save_poison_txn(txn, errno);
-    return err_res("ftruncate", "fd");
+    return change_err("ftruncate", "fd", txn);
 }
 HLE_FORCE("_ZN2nn2fs9FlushFileENS0_10FileHandleE", "fsp-srv; host writes are already in the page cache, flushing is a no-op", Result, h_fs_FlushFile, uint64_t h) { dm_thread_service_request(); SDK_FILE(h, h_fs_FlushFile, "_ZN2nn2fs9FlushFileENS0_10FileHandleE", h); (void)h; return RES_OK; }
 HLE_FORCE("_ZN2nn2fs9CloseFileENS0_10FileHandleE", "fsp-srv → close(2)", void, h_fs_CloseFile, uint64_t h) { dm_thread_service_request();
@@ -1642,22 +1651,22 @@ static int labels_open(const char *path, int mode) { (void)path; (void)mode; ret
 HLE_FORCE("_ZN2nn2fs10CreateFileEPKcl", "fsp-srv → open(O_CREAT|O_EXCL)+ftruncate", Result, h_fs_CreateFile, const char *path, int64_t sz) { dm_thread_service_request(); SDK_PATH(path, h_fs_CreateFile, "_ZN2nn2fs10CreateFileEPKcl", path, sz);
     if (sz < 0) return RES_OUT_OF_RANGE;
     int mi; int64_t k; if (img_path(path, &mi, &k)) return k >= 0 ? RES_PATH_EXISTS : RES_FAIL;   // as RW_CREATE answers on a read-only folder
-    HP_EX(path, 1); RW_CREATE();
+    HP_CHANGE(path, 1); RW_CREATE();
     int fd = open(hp, O_WRONLY | O_CREAT | O_EXCL, 0644);
-    if (fd < 0) return err_res("create", hp);
+    if (fd < 0) return change_err("create", hp, in_txn_dir(hp));
     int rc = ftruncate(fd, sz); int e = errno; close(fd);
     if (!rc && set_guest_name(hp, path)) { rc = -1; e = errno; }
     if (rc) unlink(hp);
-    errno = e; return rc ? err_res("create", hp) : RES_OK;
+    errno = e; return rc ? change_err("create", hp, in_txn_dir(hp)) : RES_OK;
 }
-HLE_FORCE("_ZN2nn2fs10DeleteFileEPKc", "fsp-srv → unlink(2)", Result, h_fs_DeleteFile, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_DeleteFile, "_ZN2nn2fs10DeleteFileEPKc", path); HP(path); RW();
+HLE_FORCE("_ZN2nn2fs10DeleteFileEPKc", "fsp-srv → unlink(2)", Result, h_fs_DeleteFile, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_DeleteFile, "_ZN2nn2fs10DeleteFileEPKc", path); HP_CHANGE(path, 0); RW();
     struct stat st; if (!lstat(hp, &st) && S_ISDIR(st.st_mode)) return RES_PATH_NOT_FOUND;   // no file of that name; unlink's own error for a folder is EISDIR or EPERM, by system
-    return unlink(hp) ? err_res("unlink", hp) : RES_OK; }
+    return unlink(hp) ? change_err("unlink", hp, in_txn_dir(hp)) : RES_OK; }
 HLE_FORCE("_ZN2nn2fs15CreateDirectoryEPKc", "fsp-srv → mkdir(2)", Result, h_fs_CreateDirectory, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_CreateDirectory, "_ZN2nn2fs15CreateDirectoryEPKc", path);
     int mi; int64_t k; if (img_path(path, &mi, &k)) return k >= 0 ? RES_PATH_EXISTS : RES_FAIL;
-    HP_EX(path, 1); RW_CREATE();
-    if (mkdir(hp, 0755)) return err_res("mkdir", hp);
-    if (set_guest_name(hp, path)) { int e = errno; rmdir(hp); errno = e; return err_res("mkdir name", hp); }
+    HP_CHANGE(path, 1); RW_CREATE();
+    if (mkdir(hp, 0755)) return change_err("mkdir", hp, in_txn_dir(hp));
+    if (set_guest_name(hp, path)) { int e = errno; rmdir(hp); errno = e; return change_err("mkdir name", hp, in_txn_dir(hp)); }
     return RES_OK; }
 // Delete one directory entry: a directory with its tree, anything else (a symlink too, never followed) with unlink. lstat, not d_type: a filesystem may report DT_UNKNOWN
 static int rm_entry(const char *c) {
@@ -1679,19 +1688,19 @@ static int rm_tree(const char *p) {
     return rmdir(p);
 }
 HLE_FORCE("_ZN2nn2fs26DeleteDirectoryRecursivelyEPKc", "fsp-srv → recursive delete (only inside writable mounts)", Result, h_fs_DeleteDirRec, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_DeleteDirRec, "_ZN2nn2fs26DeleteDirectoryRecursivelyEPKc", path);
-    HP(path); RW(); return rm_tree(hp) ? err_res("rmtree", hp) : RES_OK;
+    HP_CHANGE(path, 0); RW(); return rm_tree(hp) ? change_err("rmtree", hp, in_txn_dir(hp)) : RES_OK;
 }
 // empty a directory and keep the directory itself (13 Sentinels)
 HLE_FORCE("_ZN2nn2fs25CleanDirectoryRecursivelyEPKc", "fsp-srv → recursively deletes the directory's contents and keeps the directory (only inside writable mounts)", Result, h_fs_CleanDirRec, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_CleanDirRec, "_ZN2nn2fs25CleanDirectoryRecursivelyEPKc", path);
-    HP(path); RW();
-    DIR *d = opendir(hp); if (!d) return err_res("cleandir", hp);
+    HP_CHANGE(path, 0); RW();
+    DIR *d = opendir(hp); if (!d) return change_err("cleandir", hp, in_txn_dir(hp));
     struct dirent *e; char c[1024]; int rc = 0;
     while ((e = dir_next(d))) {
         snprintf(c, sizeof c, "%s/%s", hp, e->d_name);
         if ((rc = rm_entry(c))) break;
     }
     int err = errno; closedir(d);
-    if (rc || err) { errno = err; return err_res("cleandir", hp); }
+    if (rc || err) { errno = err; return change_err("cleandir", hp, in_txn_dir(hp)); }
     return RES_OK;
 }
 // file data cache (a global read cache in the fs process): the host reads through the page cache and leaves the buffer unused
@@ -1704,22 +1713,24 @@ HLE_FORCE("_ZN2nn2fs30DisableIndividualFileDataCacheEPKc", "fsp-srv read cache f
 HLE_FORCE("_ZN2nn2fs26DisableGlobalFileDataCacheEv", "fsp-srv global read cache; unused by the host (DRAGON QUEST XI S's nninitStartup turns it off again after its start-up thread)", void, h_fs_DisableGlobalCache, void) {}
 // SDK 11 (Metroid Dread): delete an empty directory
 HLE_FORCE("_ZN2nn2fs15DeleteDirectoryEPKc", "fsp-srv → rmdir(2) (the directory must be empty)", Result, h_fs_DeleteDir, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_DeleteDir, "_ZN2nn2fs15DeleteDirectoryEPKc", path);
-    HP(path); RW(); return rmdir(hp) ? err_res("rmdir", hp) : RES_OK;
+    HP_CHANGE(path, 0); RW(); return rmdir(hp) ? change_err("rmdir", hp, in_txn_dir(hp)) : RES_OK;
+}
+// A refused rename counts for both saves when the names are in two
+static Result rename_err(const char *op, const char *hp, const char *hp2) {
+    int e = errno; change_err(op, hp, in_txn_dir(hp));
+    errno = e; return change_err(op, hp2, in_txn_dir(hp2));
 }
 static Result rename_entry(const char *from, const char *to, int dir) {
-    HP(from); RW(); char hp2[1024];
-    if (!host_path_ex(to, hp2, sizeof hp2, NULL, 1)) return err_res("rename path", to);
+    HP_CHANGE(from, 0); RW(); char hp2[1024] = "";
+    if (!host_path_ex(to, hp2, sizeof hp2, NULL, 1)) return rename_err("rename path", hp, hp2);
     if (!access(hp2, F_OK)) return RES_PATH_EXISTS;
     struct stat st; if (!lstat(hp, &st) && S_ISDIR(st.st_mode) != dir) return RES_PATH_NOT_FOUND;   // no file, or no directory, of that name
-    if (rename(hp, hp2)) return err_res("rename", hp);
+    if (rename(hp, hp2)) return rename_err("rename", hp, hp2);
     if (dm_fs_test_fail("guestname") || set_guest_name(hp2, to)) { int e = errno ? errno : EIO;
-        if (dm_fs_test_fail("renameback") || rename(hp2, hp)) {   // the rollback fails too: the file stays at the new path with wrong guest-name metadata; do not exit -- inside a transactional save, this transaction's commit is refused (committed version unchanged; recloning restores it)
-            int from_txn = in_txn_dir(hp), to_txn = in_txn_dir(hp2);
-            LOG("[RED] fs rename: writing the name metadata failed and so did the rollback errno=%d: %s stays at the new path%s", errno, hp2, from_txn >= 0 || to_txn >= 0 ? ", the affected save commit(s) will be refused" : "");
-            if (from_txn >= 0) save_poison_txn(from_txn, e);
-            if (to_txn >= 0 && to_txn != from_txn) save_poison_txn(to_txn, e);
-        }
-        errno = e; return err_res("rename name", hp2); }
+        if (dm_fs_test_fail("renameback") || rename(hp2, hp)) {   // the rollback fails too: the file stays at the new path with wrong guest-name metadata; do not exit -- a save's commit is refused, whatever refused the name, and recloning restores it
+            LOG("[RED] fs rename: writing the name metadata failed (errno=%d) and so did the rollback errno=%d: %s stays at the new path", e, errno, hp2);
+            if (e != ENOSPC) e = EIO; }
+        errno = e; return rename_err("rename name", hp, hp2); }
     return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs10RenameFileEPKcS2_", "fsp-srv → rename(2)", Result, h_fs_RenameFile, const char *from, const char *to) { dm_thread_service_request(); SDK_PATH(from, h_fs_RenameFile, "_ZN2nn2fs10RenameFileEPKcS2_", from, to); return rename_entry(from, to, 0); }

@@ -2,10 +2,27 @@
 // Expected values are the fs module's (2) documented descriptions, written out here
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "../dm.h"
 static int g_reads, g_fail_at;   // the g_fail_at-th readdir answers NULL with EIO, as a folder on a failing card does; 0: none
 static struct dirent *t_readdir(DIR *d) { if (++g_reads == g_fail_at) { errno = EIO; return NULL; } return readdir(d); }
 #define readdir t_readdir
+// The next call of the function g_fail_fn names fails with g_fail_err, once, as the storage itself refuses it
+static const char *g_fail_fn = ""; static int g_fail_err;
+static int t_fail(const char *fn) { if (strcmp(fn, g_fail_fn)) return 0; g_fail_fn = ""; errno = g_fail_err; return 1; }
+#define open(...) (t_fail("open") ? -1 : open(__VA_ARGS__))
+#define ftruncate(...) (t_fail("ftruncate") ? -1 : ftruncate(__VA_ARGS__))
+#define unlink(...) (t_fail("unlink") ? -1 : unlink(__VA_ARGS__))
+#define mkdir(...) (t_fail("mkdir") ? -1 : mkdir(__VA_ARGS__))
+#define rmdir(...) (t_fail("rmdir") ? -1 : rmdir(__VA_ARGS__))
+#define rename(...) (t_fail("rename") ? -1 : rename(__VA_ARGS__))
+#define opendir(...) (t_fail("opendir") ? NULL : opendir(__VA_ARGS__))
+#define plat_removexattr(...) (t_fail("removexattr") ? -1 : plat_removexattr(__VA_ARGS__))
 #include "../hle_fs.c"
 #undef readdir
 struct dm_flags g_flag; uint64_t g_t0_ns; uint64_t now_ns(void) { return 0; }
@@ -15,6 +32,59 @@ static int checks, fails;
 #define CHECK(c, text) do { checks++; int ok_ = !!(c); fails += !ok_; printf("%s %s\n", ok_ ? "PASS" : "FAIL", text); } while (0)
 #define IS(call, desc) do { Result r_ = (call); checks++; int ok_ = r_ == ((desc) ? (2u | (desc) << 9) : 0u); fails += !ok_; printf("%s %s = 2-%u%s", ok_ ? "PASS" : "FAIL", #call, (unsigned)(desc), ok_ ? "\n" : ""); if (!ok_) printf(", got %#x\n", r_); } while (0)
 enum { OK = 0, NOT_FOUND = 1, EXISTS = 2, NOT_EMPTY = 8, RANGE = 3005, NULL_ARG = 6063, BAD_MODE = 6072, NEEDS_APPEND = 6201, NO_READ = 6202, NO_WRITE = 6203 };
+
+// One change to the save "s", refused by the storage at fn with err
+static Result change(int what) {
+    uint64_t h = 0; Result r;
+    switch (what) {
+    case 'c': return h_fs_CreateFile("s:/f", 8);
+    case 'C': return h_fs_CreateDirectory("s:/new");
+    case 'u': return h_fs_DeleteFile("s:/f");
+    case 'd': return h_fs_DeleteDir("s:/empty");
+    case 'R': return h_fs_DeleteDirRec("s:/d");
+    case 'K': return h_fs_CleanDirRec("s:/d");
+    case 'r': return h_fs_RenameFile("s:/f", "s:/f9");
+    case 'D': return h_fs_RenameDir("s:/d", "s:/d9");
+    case 'w': return h_fs_OpenFile(&h, "s:/f", MODE_WRITE);
+    case 'o': return h_fs_OpenFile(&h, "s:/f", MODE_READ);
+    default:
+        r = h_fs_OpenFile(&h, "s:/f", MODE_WRITE | MODE_APPEND); if (r) return r;
+        r = h_fs_SetFileSize(h, 100); h_fs_CloseFile(h); return r;
+    }
+}
+static const struct { int what; const char *fn; int err, commits; const char *text; } CHANGES[] = {
+    {'c', "open", ENOSPC, 0, "create file, storage full"}, {'c', "ftruncate", ENOSPC, 0, "create file, no room for its size"},
+    {'c', "removexattr", EIO, 0, "create file, its name not written"}, {'c', "readdir", EIO, 0, "create file, folder unreadable"}, {'c', "opendir", EIO, 0, "create file, folder cannot be opened"},
+    {'C', "mkdir", ENOSPC, 0, "create folder, storage full"}, {'C', "removexattr", ENOSPC, 0, "create folder, its name not written"},
+    {'u', "unlink", EIO, 0, "delete file"}, {'u', "readdir", EIO, 0, "delete file, folder unreadable"}, {'d', "rmdir", EIO, 0, "delete folder"},
+    {'R', "unlink", EIO, 0, "delete folder with its files"}, {'K', "unlink", EIO, 0, "empty a folder"}, {'K', "readdir", EIO, 0, "empty a folder, unreadable"},
+    {'r', "rename", ENOSPC, 0, "rename file"}, {'D', "rename", ENOSPC, 0, "rename folder"}, {'r', "removexattr", ENOSPC, 0, "rename file, its name not written and the rename undone"},
+    {'s', "ftruncate", ENOSPC, 0, "resize, storage full"}, {'w', "open", EIO, 0, "open for writing"},
+    // what a console refuses too, or what changes nothing
+    {'s', "ftruncate", EFBIG, 1, "resize past the largest file"}, {'c', "ftruncate", EFBIG, 1, "create past the largest file"},
+    {'D', "rename", EINVAL, 1, "rename a folder into itself"}, {'c', "open", EEXIST, 1, "create what exists"}, {'d', "rmdir", ENOTEMPTY, 1, "delete a folder with files"},
+    {'o', "open", EIO, 1, "open for reading"}, {'o', "readdir", EIO, 1, "open for reading, folder unreadable"},
+};
+static int has(const char *save, const char *name) { char p[1200]; snprintf(p, sizeof p, "%s/%s", save, name); return !access(p, F_OK); }
+// The game deletes a file, a later change is refused, the game commits all the same: the old save stays. Refused as a console refuses it: the commit goes through
+static void refused_changes(const char *save) {
+    extern int g_lasterr;
+    for (size_t i = 0; i < sizeof CHANGES / sizeof *CHANGES; i++) {
+        char t[300]; int rdir = !strcmp(CHANGES[i].fn, "readdir");
+        h_fs_CreateFile("s:/f", 8); h_fs_CreateFile("s:/old", 8); h_fs_CreateDirectory("s:/empty"); h_fs_CreateDirectory("s:/d"); h_fs_CreateFile("s:/d/in", 0);
+        IS(h_fs_Commit("s"), OK);
+        h_fs_DeleteFile("s:/old"); if (CHANGES[i].what == 'c') h_fs_DeleteFile("s:/f");
+        int before = g_nfail; g_fail_err = CHANGES[i].err;
+        if (rdir) { g_reads = 0; g_fail_at = 1; } else g_fail_fn = CHANGES[i].fn;
+        Result r = change(CHANGES[i].what); int fired = rdir ? g_reads > 0 : !*g_fail_fn;
+        g_fail_at = 0; g_fail_fn = "";
+        snprintf(t, sizeof t, "%s: the call is refused (%#x)", CHANGES[i].text, r); CHECK(fired && r, t);
+        r = h_fs_Commit("s"); snprintf(t, sizeof t, "%s: the commit %s", CHANGES[i].text, CHANGES[i].commits ? "goes through" : "is refused");
+        if (CHANGES[i].commits) { CHECK(!r && g_nfail == before && !has(save, "old"), t); continue; }
+        CHECK(r && g_nfail == before + 1 && g_lasterr == CHANGES[i].err && has(save, "old") && has(save, "f") && has(save, "d/in"), t);
+        IS(h_fs_DeleteFile("s:/old"), OK); IS(h_fs_Commit("s"), OK);   // the next transaction works as usual
+    }
+}
 
 int main(void) {
     char root[1024], save[1100]; const char *tmp = getenv("TMPDIR");
@@ -72,6 +142,8 @@ int main(void) {
     IS(h_fs_DeleteSaveId(1), 1002); IS(h_fs_DeleteSaveIdIn(1, 1), 1002); IS(h_fs_FileTimeStamp(times, "s:/f"), OK);
 
     IS(h_fs_Commit("s"), OK); CHECK(g_nfail == 0, "a refused call is no failed save write: the save commits");
+
+    refused_changes(save);
 
     // a commit is on the storage only when every folder was read to its end, whichever read fails
     g_reads = g_fail_at = 0; CHECK(!sync_tree(save) && g_reads > 4, "a save that can be read is synced"); int all = g_reads, caught = 0;
