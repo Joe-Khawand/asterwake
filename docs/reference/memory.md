@@ -514,6 +514,14 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Check:** Pokémon Pokopia on the phone: the stop at frame 1,200 (p4, the log cut at `translation up to frame 1200`) did not come back with the fix (p5: the log and the watchdog alive to the end). `t_log_groups` also checks that another thread can acquire stderr while a log argument is being evaluated.
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#memory).
 
+### A new texture waited for unrelated memory being moved (Android)
+
+- **Symptom:** single long frames while an area loads: a few new textures cost several milliseconds each on the thread that records the draws. In a `[longframe]` line most of `first content` is `write protection`, often with a pool placement in the same frame.
+- **Cause:** a placement, a join, a compaction and the give-back worker hold the write tracker while they copy and exchange guest pages (`nvn_dirty_hold`). The hold was the tracker's one lock, so the protection of a new texture anywhere in memory waited for the whole copy, though only the pages being exchanged must keep their protection.
+- **Fix:** the hold covers its own page range (`nvn_dirty.c`, `g_held`). A protection, a registration and a retirement wait only when they touch a page of a held range; two overlapping holds follow each other. `DM_DIRTY_HOLD_RANGE=0` holds the whole tracker as before.
+- **Check:** `make -C dm/gfx/tests GAME=<id> t_dirty_hold`, then `./t_dirty_hold`: unrelated ranges go on during a hold, touching ones wait and land after it, and the unrelated one waits with the switch at 0. In a `[longframe]` line, `all write protection waited` gives the time still spent waiting.
+- **Open:** how much of the time this removes on a phone is not measured.
+
 ### Upload staging grows within one Vulkan submission (Android)
 
 - **Symptom:** on the phone, a game is stopped by the low-memory killer before its first frame, or `MemAvailable` falls under a few hundred MB, while textures are first uploaded. `memory:` lines (`DM_VK_MEMLOG`, every 512 MiB of growth) show scratch rising by hundreds of MiB per line.

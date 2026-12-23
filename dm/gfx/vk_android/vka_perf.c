@@ -10,6 +10,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_pace.h"
+#include "../nvn/nvn_dirty.h"
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -418,8 +419,9 @@ static void *ts_main(void *a) {
     return NULL;
 }
 void mtl_frame_extra(uint64_t f, char *out, size_t n) {
-    static uint64_t proom, psub, penc, psave, ppw, ppl, pplb, ppln, pgv, pwr, pwo, pt, psc, pnn, pnns, pnsp[4], puq[9], pscn, pscns, pscr, pim[5]; static int init;
+    static uint64_t phw, proom, psub, penc, psave, ppw, ppl, pplb, ppln, pgv, pwr, pwo, pt, psc, pnn, pnns, pnsp[4], puq[9], pscn, pscns, pscr, pim[5]; static int init;
     uint64_t nn = 0, nns = 0, nsp[4], uq[9], scn = 0, scns = 0, scr = 0, imm[5]; vka_tex_new_stats(&nn, &nns); vka_tex_new_split(nsp); vka_tex_first_stats(uq); vka_scratch_made(&scn, &scns, &scr); vka_imem_made(imm);
+    uint64_t hw = nvn_dirty_protect_wait_ns();
     uint64_t room = 0, sub = 0, enc = vka_enc_waits(), save = 0, pw = 0, pl = 0, plb = 0, pln = 0, gv = 0, wr = 0, wo = 0, t = ts_now(), sc = vka_worker_sub_cpu(); vka_worker_waits(&room, &sub); vka_pso_waits(&save, &pw);
     vka_mem_waits(&pl, &plb, &pln, &gv, &wr, &wo);
     static int ts_on = -1; if (ts_on < 0) { ts_on = ts_period_ms() > 0; if (ts_on) { pthread_t th; if (pthread_create(&th, NULL, ts_main, NULL)) ts_on = 0; else pthread_detach(th); } }
@@ -427,12 +429,12 @@ void mtl_frame_extra(uint64_t f, char *out, size_t n) {
         uint64_t kl = vka_mem_keep_last(); char kp[48];
         if (kl == UINT64_MAX) snprintf(kp, sizeof kp, "off"); else snprintf(kp, sizeof kp, "%.1f MiB missing in its last pass", kl / 1048576.0);
         snprintf(out, n, "game waited for the replay worker %.1f, replay recording %.1f (its CPU %.1f), replay waited for the encoder %.1f, cache save %.1f, waited for prewarm %.1f; "
-                         "pool placement %.1f ms (%llu pools, %.1f MB), give-back %.1f ms, the pool table's lock waited for: replay %.1f, others %.1f; new images %llu, %.1f ms with their first content (pruning %.1f, storage scan %.1f, image and memory %.1f; %llu major faults on that thread (%llu minor); first content: write protection %.1f, edge hashes %.1f, upload batch %.1f; late edges %llu, %.2f ms wall, %.2f ms CPU, %llu major); staging blocks made %llu (%.1f ms; %llu taken ready); image memory: dedicated %llu (%.1f MB, %.1f ms), blocks %llu (%.1f ms); the parallel deswizzle's wait %.1f; "
+                         "pool placement %.1f ms (%llu pools, %.1f MB), give-back %.1f ms, the pool table's lock waited for: replay %.1f, others %.1f; new images %llu, %.1f ms with their first content (pruning %.1f, storage scan %.1f, image and memory %.1f; %llu major faults on that thread (%llu minor); first content: write protection %.1f (all write protection waited %.1f for memory being moved), edge hashes %.1f, upload batch %.1f; late edges %llu, %.2f ms wall, %.2f ms CPU, %llu major); staging blocks made %llu (%.1f ms; %llu taken ready); image memory: dedicated %llu (%.1f MB, %.1f ms), blocks %llu (%.1f ms); the parallel deswizzle's wait %.1f; "
                          "resident keeper %s",
                  (room - proom) / 1e6, (sub - psub) / 1e6, (sc - psc) / 1e6, (enc - penc) / 1e6, (save - psave) / 1e6, (pw - ppw) / 1e6,
                  (pl - ppl) / 1e6, (unsigned long long)(pln - ppln), (plb - pplb) / 1048576.0, (gv - pgv) / 1e6, (wr - pwr) / 1e6, (wo - pwo) / 1e6,
                  (unsigned long long)(nn - pnn), (nns - pnns) / 1e6, (nsp[0] - pnsp[0]) / 1e6, (nsp[1] - pnsp[1]) / 1e6, (nsp[2] - pnsp[2]) / 1e6, (unsigned long long)(nsp[3] - pnsp[3]), (unsigned long long)(uq[3] - puq[3]),
-                 (uq[0] - puq[0]) / 1e6, (uq[1] - puq[1]) / 1e6, (uq[2] - puq[2]) / 1e6,
+                 (uq[0] - puq[0]) / 1e6, (hw - phw) / 1e6, (uq[1] - puq[1]) / 1e6, (uq[2] - puq[2]) / 1e6,
                  (unsigned long long)(uq[5] - puq[5]), (uq[6] - puq[6]) / 1e6, (uq[7] - puq[7]) / 1e3, (unsigned long long)(uq[8] - puq[8]),
                  (unsigned long long)(scn - pscn), (scns - pscns) / 1e6, (unsigned long long)(scr - pscr), (unsigned long long)(imm[0] - pim[0]), (imm[1] - pim[1]) / 1048576.0, (imm[2] - pim[2]) / 1e6, (unsigned long long)(imm[3] - pim[3]), (imm[4] - pim[4]) / 1e6, (uq[4] - puq[4]) / 1e6, kp);
         size_t used = strlen(out); frame_rec_split(out + used, n - used);
@@ -443,7 +445,7 @@ void mtl_frame_extra(uint64_t f, char *out, size_t n) {
             pthread_mutex_unlock(&g_tsmu);
         }
     } else if (n) out[0] = 0;
-    proom = room; psub = sub; penc = enc; psave = save; ppw = pw; ppl = pl; pplb = plb; ppln = pln; pgv = gv; pwr = wr; pwo = wo; pt = t; psc = sc; pnn = nn; pnns = nns; memcpy(pnsp, nsp, sizeof pnsp); memcpy(puq, uq, sizeof puq); pscn = scn; pscns = scns; pscr = scr; memcpy(pim, imm, sizeof pim); init = 1;
+    proom = room; psub = sub; penc = enc; psave = save; ppw = pw; ppl = pl; pplb = plb; ppln = pln; pgv = gv; pwr = wr; pwo = wo; phw = hw; pt = t; psc = sc; pnn = nn; pnns = nns; memcpy(pnsp, nsp, sizeof pnsp); memcpy(puq, uq, sizeof puq); pscn = scn; pscns = scns; pscr = scr; memcpy(pim, imm, sizeof pim); init = 1;
 }
 void mtl_gpu_extra(uint64_t f, char *out, size_t n) {
     double s = vka_gpu_span_ms(f), b = mtl_gpu_ms(f);
