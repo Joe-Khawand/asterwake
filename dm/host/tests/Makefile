@@ -150,6 +150,7 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_android_vdef
 	$(B)/t_android_fpenv
 	$(B)/t_android_soft
+	$(B)/t_android_chunk
 	$(B)/t_android_qsched
 	$(B)/t_android_staging
 	$(B)/t_android_poolslot
@@ -573,7 +574,7 @@ coverage:
 	LLVM_PROFILE_FILE="$(call cov_profile,$(B)/cov)" $(MAKE) -i B=$(B)/cov SAN="$(COV_FLAGS)" run
 	@$(call cov_export,$(B)/cov)
 # The Android host's pure parts (dm/host/android): resampler, channel map, SPS size, MediaCodec picture layouts; gamepad / touch / sensor mapping
-run: $(B)/t_android_codec_lost $(B)/t_android_aac_lost $(B)/t_android_staging $(B)/t_android_av $(B)/t_android_input $(B)/t_android_shlib $(B)/t_android_spvpatch $(B)/t_android_imgmem $(B)/t_android_hwm $(B)/t_android_zshare $(B)/t_android_texlimit $(B)/t_android_tstick $(B)/t_android_lowram $(B)/t_android_livemap $(B)/t_android_smap $(B)/t_android_mapbudget $(B)/t_android_rsslog $(B)/t_android_hostmem $(B)/t_android_psogate $(B)/t_android_hangparts $(B)/t_android_wbfollow $(B)/t_android_pckeep $(B)/t_android_pwlist $(B)/t_android_fmtlist $(B)/t_android_place $(B)/t_android_ovl $(B)/t_android_pace $(B)/t_android_tick $(B)/t_lse_unaligned $(B)/t_android_skipwarn $(B)/t_android_gmem $(B)/t_android_vdef $(B)/t_android_fpenv $(B)/t_android_soft $(B)/t_android_qsched $(B)/t_android_poolslot $(B)/t_android_prepass $(B)/t_android_tlsig $(B)/t_android_texown $(B)/t_android_gbar $(B)/t_android_memu $(B)/t_android_memu_occ $(B)/t_android_auto $(B)/t_log_groups $(B)/t_android_layerreq $(B)/t_android_driverpath $(B)/t_android_placefail $(B)/t_android_rplist $(B)/t_android_quad_ind
+run: $(B)/t_android_codec_lost $(B)/t_android_aac_lost $(B)/t_android_staging $(B)/t_android_av $(B)/t_android_input $(B)/t_android_shlib $(B)/t_android_spvpatch $(B)/t_android_imgmem $(B)/t_android_hwm $(B)/t_android_zshare $(B)/t_android_texlimit $(B)/t_android_tstick $(B)/t_android_lowram $(B)/t_android_livemap $(B)/t_android_smap $(B)/t_android_mapbudget $(B)/t_android_rsslog $(B)/t_android_hostmem $(B)/t_android_psogate $(B)/t_android_hangparts $(B)/t_android_wbfollow $(B)/t_android_pckeep $(B)/t_android_pwlist $(B)/t_android_fmtlist $(B)/t_android_place $(B)/t_android_ovl $(B)/t_android_pace $(B)/t_android_tick $(B)/t_lse_unaligned $(B)/t_android_skipwarn $(B)/t_android_gmem $(B)/t_android_vdef $(B)/t_android_fpenv $(B)/t_android_soft $(B)/t_android_chunk $(B)/t_android_qsched $(B)/t_android_poolslot $(B)/t_android_prepass $(B)/t_android_tlsig $(B)/t_android_texown $(B)/t_android_gbar $(B)/t_android_memu $(B)/t_android_memu_occ $(B)/t_android_auto $(B)/t_log_groups $(B)/t_android_layerreq $(B)/t_android_driverpath $(B)/t_android_placefail $(B)/t_android_rplist $(B)/t_android_quad_ind
 $(B)/t_android_av: t_android_av.c ../android/av_android.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. $(WEAK_HOST) -o $@ t_android_av.c
 CODEC_LOST = t_android_codec_lost.c ../plat/movie_avc_android.c ../android/aac_android.c ../android/av_android.h stub_mediacodec/media/NdkMediaCodec.h stub_mediacodec/media/NdkMediaFormat.h
@@ -799,6 +800,8 @@ $(B)/t_android_tlsig: t_android_tlsig.c $(VKA)/vka_tlsig.h | $(B)
 # Soft textures and images that start at a finer texture level (vka_soft.h; vka_tex.c "Soft textures", sparse_base): candidates, level and view mapping, the whole-storage set
 $(B)/t_android_soft: t_android_soft.c $(VKA)/vka_soft.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_soft.c
+$(B)/t_android_chunk: t_android_chunk.c $(VKA)/vka_chunk.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_chunk.c
 # NVN2 task and mesh draws through compute (vka_memu_spv.c): the fixtures in memu/ converted and validated by spirv-val when it is on the PATH; DM_VK_MEMU_LIB=<dmsh_vk.lib> adds every task and mesh module of a real library,
 # DM_VK_MEMU_MODS=<folder> checks the guest loads moved down to their first use (vka_memu_sink.h) on a folder of folded modules (DM_VK_MEMU_OUT's .in.spv)
 $(B)/t_android_layerreq: t_android_layerreq.c $(VKA)/vka_layerreq.h $(VKA)/vka_shlib.c $(VKA)/vka_shlib.h ../../gfx/nvn/dmsh_abi_vk.h ../../gfx/nvn/dmsh_chain_vk.h $(B)/zstddeclib.o | $(B)

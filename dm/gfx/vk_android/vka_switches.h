@@ -84,6 +84,7 @@
     X(DM_VK_CB_RELEASE,          0, live, mem, "", 0, "=1: an experiment for the memory maps that grow at each area change: the replay's command buffers (submission...") \
     X(DM_VK_CENTROID,            0, restart, shader, "", 0, "1: pixel inputs keep their centroid mark with one sample too") \
     X(DM_VK_CHUNK,               600, live, sync, "", 0, "=<n>: a long submission goes to the queue in parts: after n draws of the part in progress it is ended and...") \
+    X(DM_VK_CHUNK_IDLE,          0, live, sync, "", 0, "=<n>: a part of n draws is submitted at the next pass boundary when the GPU has nothing left to do (0 = off)...") \
     X(DM_VK_CHUNK_PASS,          600, live, sync, "", 0, "=<n>: a part is also ended and submitted inside an open pass after n draws, when the pass can be split there...") \
     X(DM_VK_CLASSIC_RP,          VKS_AT_USE, restart, draw, "", 0, "1: the game's passes as VkRenderPasses begun with imageless framebuffers instead of dynamic rendering,...") \
     X(DM_VK_CLIP_CONTROL,        0, restart, dev, "", 0, "1: a game's OpenGL depth range is the viewport's state instead of a constant in its vertex shaders, so each...") \
