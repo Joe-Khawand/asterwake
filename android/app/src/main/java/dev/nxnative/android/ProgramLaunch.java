@@ -1,6 +1,7 @@
 package dev.nxnative.android;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -15,14 +16,22 @@ import android.widget.ProgressBar;
 import java.io.File;
 
 /**
- * Between two programs of a game (Programs.ask): waits until the game's process has ended, then starts the program it asked for in a new one. A program that cannot
- * start yet (no pack, an update to make) goes to Home, which prepares it. In the launcher's process, which outlives the game's.
+ * After a game (END) and between two programs of a game (Programs.ask): waits until the game's process has ended. Between two programs it then starts the program
+ * the game asked for in a new one. A program that cannot start yet (no pack, an update to make) goes to Home, which prepares it. In the launcher's process, which outlives the game's.
+ * <p>
+ * After a game it goes to Home once the game's process has ended and its memory is free: Home shown while the game still held its 8 to 10 GB made Android close
+ * other apps, the Thor's lower-screen home app among them. LowerEnd covers the lower screen for as long.
  */
-public final class ProgramLaunch extends Activity {
+public class ProgramLaunch extends Activity {
     private static final long POLL_MS = 50, KILL_AFTER_MS = 8000, GIVE_UP_MS = 12000;   // GameActivity.endProcess takes up to about 5.3 s (the lower screen's cover, the pipeline cache)
+    private static final long MEMORY_POLL_MS = 200, MEMORY_MS = 2000;
+    /** The game ended: Home comes next, not another program */
+    static final String END = "game_end";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private long since;
-    private boolean killed;
+    boolean mayKill = true;
+    private boolean visible;
+    private long goneAt, freeBefore = -1;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -37,14 +46,34 @@ public final class ProgramLaunch extends Activity {
     private void waitForEnd() {
         int pid = getIntent().getIntExtra(Programs.OLD_PID, 0);
         long waited = SystemClock.uptimeMillis() - since;
-        if (pid <= 0 || !ExitWatch.alive(this, pid)) { new Thread(this::resolve, "nx-program").start(); return; }
+        if (pid <= 0 || !ExitWatch.alive(this, pid)) {
+            if (pid > 0 && !memoryBack()) { ui.postDelayed(this::waitForEnd, MEMORY_POLL_MS); return; }
+            ended();
+            return;
+        }
         if (waited > GIVE_UP_MS) { Log.e("nxnative", "the game's process " + pid + " does not end"); home(); return; }
-        if (waited > KILL_AFTER_MS && !killed) {
-            killed = true;
+        if (waited > KILL_AFTER_MS && mayKill) {
+            mayKill = false;
             Log.w("nxnative", "the game's process " + pid + " did not end by itself");
             android.os.Process.killProcess(pid);
         }
         ui.postDelayed(this::waitForEnd, POLL_MS);
+    }
+
+    private boolean memoryBack() {
+        long now = SystemClock.uptimeMillis();
+        if (goneAt == 0) goneAt = now;
+        ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+        getSystemService(ActivityManager.class).getMemoryInfo(m);
+        boolean back = RunGuard.memoryBack(freeBefore, m.availMem, now - goneAt, MEMORY_MS);
+        freeBefore = m.availMem;
+        return back;
+    }
+
+    /** The game's process is gone, and its memory free */
+    void ended() {
+        if (getIntent().getBooleanExtra(END, false)) home();
+        else new Thread(this::resolve, "nx-program").start();
     }
 
     /** The program's pack, checked as a frontend's start is (reads files: off the main thread) */
@@ -70,16 +99,27 @@ public final class ProgramLaunch extends Activity {
         Intent to = new Intent(this, GameActivity.class).putExtras(getIntent()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("title_id", id).putExtra("name", name).putExtra("pack", pack.getPath());
         to.removeExtra(Programs.OLD_PID);
+        LowerEnd.close();
         startActivity(to);
         GameReturn.remember(this, id, name, game.getPath(), pack.getPath());   // the app's icon goes back to this program while it runs
         finish();
     }
 
-    private void home() {
-        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("frontend_game", game().getPath())
-                .putExtra(Programs.PROGRAM, getIntent().getIntExtra(Programs.PROGRAM, 0)));
+    void home() {
+        LowerEnd.close();   // before Home starts: the lower screen's task going last could take the keys with it
+        boolean end = getIntent().getBooleanExtra(END, false);
+        Intent to = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (!end) to.putExtra("frontend_game", game().getPath()).putExtra(Programs.PROGRAM, getIntent().getIntExtra(Programs.PROGRAM, 0));
+        if (!end || visible) startActivity(to);   // the player went elsewhere meanwhile: Home does not come over it
         finish();
     }
+
+    @Override protected void onStart() { super.onStart(); visible = true; }
+
+    @Override protected void onStop() { visible = false; super.onStop(); }
+
+    /** Back, pressed again while the game ends, does not close the wait: Home would not come */
+    @Override public void onBackPressed() { }
 
     @Override protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);

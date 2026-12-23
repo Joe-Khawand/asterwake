@@ -1494,14 +1494,16 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         ExitWatch.stopped();   // first, as before: the launcher never takes this end for an unexpected one
         // The Thor's lower-screen cover goes now: onStop (which releases it) may not come before endProcess kills the process, and Android then started the
         // process again just to restore the cover's still-open task (an empty game process left running, a splash on the lower screen)
-        ThorLowerScreen.release(this);
+        ThorLowerScreen.coverEnd(this);
         backToHome();
+        ThorLowerScreen.release(this);
         leave();
     }
 
     /** Another program of the game takes over (Programs.ask, on the main thread): next, ProgramLaunch, starts it once this process has ended */
     boolean handOver(Intent next) {
         if (isFinishing() || isDestroyed()) return false;
+        ThorLowerScreen.coverEnd(this);
         try { startActivity(next); }
         catch (RuntimeException e) { Native.note("[RED] programs: " + e); return false; }
         trackPlayTime(false);
@@ -1586,10 +1588,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * puts the phone's home screen between the game's task and Home's, and Android trims Home's task (left out of Recents while the game shows,
      * GameReturn.homeInRecents) as one behind the home screen: 0.3.51-aw39 to aw41 ended a game on the phone's home screen. ActivityManager.moveTaskToFront moves no
      * home screen, but left the lower screen focused with no window to take a key (aw42: the first button press ended in "Input dispatching timed out"), so that
-     * call stays as it is. Home's screen is made again if its task went
+     * call stays as it is. Home's screen is made again if its task went. ProgramLaunch, in the launcher's process, comes first and starts Home by name once this
+     * process has ended and its memory is free
      */
     void backToHome() {
-        try { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        Intent wait = new Intent(this, ProgramLaunch.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                .putExtra(ProgramLaunch.END, true).putExtra(Programs.OLD_PID, android.os.Process.myPid());
+        try { startActivity(wait); }
         catch (RuntimeException e) { android.util.Log.w("nxnative", "Home after the game: " + e); }
     }
 

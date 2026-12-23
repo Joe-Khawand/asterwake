@@ -102,13 +102,21 @@
                 <data android:pathPattern=".*\\.nup" />
             </intent-filter>
         </activity-alias>
-        <!-- Between two programs of a game (Programs): waits for the game's process to end, then starts the other program in a new one -->
+        <!-- After a game, and between two programs of one (Programs): waits for the game's process to end, then shows Home or starts the other program in a new one -->
         <activity
             android:name=".ProgramLaunch"
             android:exported="false"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <!-- The Thor's lower screen for as long -->
+        <activity
+            android:name=".LowerEnd"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- The game runs in a process of its own: the host starts once per process and ends it when it stops, the launcher stays. sensorLandscape is for a phone: GameActivity.fitOrientation drops the request on a large screen (GameOrientation), where it would letterbox the window -->

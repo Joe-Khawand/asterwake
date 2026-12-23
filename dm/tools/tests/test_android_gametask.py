@@ -47,7 +47,22 @@ class Wiring(unittest.TestCase):
         self.assertLess(end.index('backToHome();'), end.index('finishAndRemoveTask();'))
         home = g[g.index('    void backToHome() {'):]; home = home[:home.index('\n    }\n')]
         self.assertNotIn('getBooleanExtra("frontend"', home)
-        self.assertIn('new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)', home)
+        self.assertIn('new Intent(this, ProgramLaunch.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK', home)
+        self.assertIn('new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)', (SRC / 'ProgramLaunch.java').read_text(encoding='utf-8'))
+
+    def test_memory_is_back_before_another_screen_shows(self):
+        # Home, or the Thor's lower-screen home app, shown while the game still held 8 to 10 GB made Android close apps (Cocoon, 2026-12-23): both screens stay
+        # covered from the launcher's process, the lower one first (the last start gets the keys), and only then does the game's own cover go
+        g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
+        for start, stop, call in (('    void end() {', '    void stop() {', 'backToHome();'), ('    boolean handOver(', '    private void leave() {', 'startActivity(next);')):
+            part = g[g.index(start):]; part = part[:part.index(stop)]
+            order = [part.index(x) for x in ('ThorLowerScreen.coverEnd(this);', call, 'ThorLowerScreen.release(this);', 'leave();')]
+            self.assertEqual(order, sorted(order), start)
+        m = MANIFEST.read_text()
+        for name in ('ProgramLaunch', 'LowerEnd'):
+            act = re.search(r'<activity\s[^>]*android:name="\.%s"[^>]*>' % name, m).group(0)
+            self.assertNotIn('android:process', act)   # outlives the game's process
+            self.assertIn('android:excludeFromRecents="true"', act)
         # the lower screen's own call stays the one that gives the game's screen the focus back: moveTaskToFront left the lower screen focused with no window (aw42)
         self.assertIn('.moveToFront()', (SRC / 'ThorLowerScreen.java').read_text(encoding='utf-8'))
 

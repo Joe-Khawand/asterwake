@@ -34,4 +34,15 @@ final class RunGuard {
         if (asked == ENDED) return started && running != 0 ? 0 : -1;
         return asked;
     }
+
+    /** Free memory that grows by less than this between two looks (ProgramLaunch.MEMORY_POLL_MS apart) has come back */
+    private static final long STILL_FREEING = 32L << 20;
+
+    /**
+     * Whether the memory of a game's process that is gone is free again: Android takes about half a second to free 9 GB, and a screen shown meanwhile, or the
+     * device's home app, was closed for want of memory (the Thor). before: the free bytes at the last look, or -1 at the first; waited: ms since the process went
+     */
+    static boolean memoryBack(long before, long now, long waited, long limit) {
+        return waited >= limit || (before >= 0 && now - before < STILL_FREEING);
+    }
 }
