@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.UUID;
 
 /** Last complete checkpoint of the selected driver's offline pass: compute pipelines, then shader parts. */
@@ -49,10 +50,43 @@ final class ComputeProgress {
      * (forBuild). A game prepared before a pass existed is not, until that pass ran. Reads files
      */
     static boolean allBuilt(Context c, File pack, String title) {
-        if (Pack.libraryProblem(pack, title) != null && Pack.playableLibrary(pack, title) == null && Pack.legacyLibrary(pack, title) == null) return false;
+        if (!wholeLibrary(pack, title)) return false;
         Profile profile = Pack.profileFor(pack, title);
         ComputeProgress all = forBuild(c, title, profile == null ? null : profile.buildKey);
         return all != null && all.done == all.total;
+    }
+
+    /**
+     * Whether everything was built once and the old pipelines still serve: allBuilt, or a pass goes over them again (an update makes the shader parts in another way). The game then
+     * plays with what is there, the driver finds what still fits and makes the rest in play, and the pass goes on afterwards. Notes a complete record, so ask before a pass opens it
+     */
+    static boolean builtOnce(Context c, File pack, String title) {
+        if (!wholeLibrary(pack, title)) return false;
+        Profile profile = Pack.profileFor(pack, title);
+        return builtOnce(c, title, profile == null ? null : profile.buildKey);
+    }
+
+    private static boolean builtOnce(Context c, String title, String build) {
+        ComputeProgress all = forBuild(c, title, build);
+        if (all == null) return false;
+        File record = file(c, GpuCacheLease.cacheDirectory(c.getExternalFilesDir(null), title, build), title);
+        // The compute record's identity: the library, the driver and the build switches (vka_compute_cache_id). With another one little of what was made is found, and Play asks
+        File note = new File(record + (partsWanted(c, title) ? ".parts.whole" : ".whole"));
+        try {
+            String id = identity(record);
+            boolean noted = note.isFile() && note.length() == id.length() && id.equals(new String(Files.readAllBytes(note.toPath()), StandardCharsets.UTF_8));
+            if (all.done != all.total) return noted;
+            if (!noted) Files.write(note.toPath(), id.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) { android.util.Log.w("nxnative", title + ": the note that everything was built: " + e); }   // (then Play asks during the next renewal)
+        return all.done == all.total;
+    }
+
+    private static String identity(File record) throws IOException {   // (of a record read() took)
+        return new String(Files.readAllBytes(record.toPath()), StandardCharsets.UTF_8).split(" ")[1];
+    }
+
+    private static boolean wholeLibrary(File pack, String title) {
+        return Pack.libraryProblem(pack, title) == null || Pack.playableLibrary(pack, title) != null || Pack.legacyLibrary(pack, title) != null;
     }
 
     /** Whether both shader parts of every graphics program are made before this game's first play (DM_VK_PARTS) */
@@ -61,10 +95,9 @@ final class ComputeProgress {
         return v == null ? RendererEnv.partsByDefault(c, title) : !v.equals("0");
     }
 
-    /** Whether they all are: every pipeline is then joined at its draw, and a start needs no list of an earlier play's pipelines */
+    /** Whether they all are, or were once (builtOnce): every pipeline is then joined at its draw, and a start needs no list of an earlier play's pipelines */
     static boolean partsBuilt(Context c, String title, String build) {
-        ComputeProgress all = partsWanted(c, title) ? forBuild(c, title, build) : null;
-        if (all == null || all.done != all.total) return false;
+        if (!partsWanted(c, title) || !builtOnce(c, title, build)) return false;
         ComputeProgress parts = read(new File(file(c, GpuCacheLease.cacheDirectory(c.getExternalFilesDir(null), title, build), title) + ".parts"));
         return parts != null && parts.total > 0 && parts.skipped == 0;   // (0 of 0: the game's files name no pairs, nothing was made. Skipped: no room for the rest. The start keeps its other help)
     }

@@ -589,6 +589,7 @@ class Home {
             root = Path(d)
             (root / 'Context.java').write_text(
                 'package android.content; public class Context {public java.io.File getExternalFilesDir(String s){return null;}}')
+            (root / 'Log.java').write_text('package android.util; public class Log {public static int w(String t, String m){throw new AssertionError(m);}}')
             (root / 'ProgressTest.java').write_text('''package dev.nxnative.android;
 import java.io.File;
 import java.nio.file.Files;
@@ -664,11 +665,41 @@ class ProgressTest {
         AdvancedSettings.parts = null; Pack.problem = "no library"; assert !ComputeProgress.allBuilt(context, cache, "title");   // built while playing
         Pack.older = cache; assert ComputeProgress.allBuilt(context, cache, "title");   // a whole set of an older version
         Files.delete(ComputeProgress.file(context, cache, "title").toPath()); assert !ComputeProgress.allBuilt(context, cache, "title");   // no pass ran for this driver
+        assert !ComputeProgress.builtOnce(context, cache, "title");
+        // Play during a renewal: an update makes the shader parts again, over a game that was built completely
+        Pack.problem = null; Pack.older = null; AdvancedSettings.parts = "1";
+        File record = ComputeProgress.file(context, cache, "title"), parts = new File(record + ".parts");
+        Files.writeString(record.toPath(), stamp+"8092 8092 0"); Files.writeString(parts.toPath(), stamp+"10 50 0");
+        Files.deleteIfExists(new File(record + ".parts.whole").toPath());
+        assert !ComputeProgress.builtOnce(context, cache, "title") && !ComputeProgress.partsBuilt(context, "title", null);   // the parts were never complete
+        Files.writeString(parts.toPath(), stamp+"50 50 0"); assert ComputeProgress.builtOnce(context, cache, "title");   // complete: noted
+        Files.writeString(parts.toPath(), stamp+"0 50 0");
+        assert !ComputeProgress.allBuilt(context, cache, "title") && ComputeProgress.builtOnce(context, cache, "title") && ComputeProgress.partsBuilt(context, "title", null);
+        Files.writeString(record.toPath(), stamp+"0 8092 0"); assert ComputeProgress.builtOnce(context, cache, "title");   // new steps for the same library and driver
+        Pack.problem = "no library"; assert !ComputeProgress.builtOnce(context, cache, "title"); Pack.problem = null;
+        Files.writeString(record.toPath(), "1 fedcba0987654321 0 8092 0"); assert !ComputeProgress.builtOnce(context, cache, "title");   // another library, driver or build switches: nothing old fits
+        Files.writeString(record.toPath(), "1 fedcba0987654321 8092 8092 0"); assert !ComputeProgress.builtOnce(context, cache, "title");
+        Files.writeString(parts.toPath(), stamp+"50 50 0"); assert ComputeProgress.builtOnce(context, cache, "title");
+        Files.writeString(parts.toPath(), stamp+"0 50 0"); assert ComputeProgress.builtOnce(context, cache, "title");   // the note follows the new one
+        Files.delete(parts.toPath()); AdvancedSettings.parts = null; assert ComputeProgress.builtOnce(context, cache, "title");
+        AdvancedSettings.parts = "1"; Files.delete(new File(record + ".parts.whole").toPath());
+        assert !ComputeProgress.builtOnce(context, cache, "title");   // whole without the parts is no note for a game that now wants them
     }
 }
 ''')
-            subprocess.run(['javac', '-d', d, str(src), str(root / 'Context.java'), str(root / 'ProgressTest.java')], check=True)
+            subprocess.run(['javac', '-d', d, str(src), str(root / 'Context.java'), str(root / 'Log.java'), str(root / 'ProgressTest.java')], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.ProgressTest', d], check=True)
+
+    def test_play_starts_during_a_renewal(self):
+        """Play asks by what was built once, and the note is taken before the pass opens the record (Mario Kart World on Dev 758 asked for the 57 s of a renewal)"""
+        main = (REPO / 'android/app/src/main/java/dev/nxnative/android/MainActivity.java').read_text()
+        ask = main[main.index('static boolean buildsFirst('):]
+        self.assertIn('ComputeProgress.builtOnce(c, pack, g.titleId)) return false;', ask[:ask.index('\n    }')])
+        service = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/PackService.java').read_text()
+        keep = service[service.index('private void keepOlder('):]
+        self.assertLess(keep.index('ComputeProgress.builtOnce('), keep.index('return;'))
+        finish = service[service.index('private boolean finishGpu('):]
+        self.assertLess(finish.index('keepOlder(j);'), finish.index('GpuPrepareService.run('))
 
     def test_cross_process_game_priority(self):
         src = REPO / 'android/app/src/main/java/dev/nxnative/android'

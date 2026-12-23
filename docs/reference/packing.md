@@ -374,6 +374,13 @@
 - **Fix:** general: every module is rewritten in `<pack>/.rewrite-<module>/` and all go in together at the end (`swap_in`), by renames, under the marker `.swapping`. The swap waits while a game runs (`NX_GAME_RECORD`), and a game that starts waits for a swap. A stop at any point leaves the old version whole or a pack the next run completes. Until the new library and its GPU pass are complete, Play uses the older whole library (`Pack.olderLibrary`; after a failed GPU pass the new one); the job pauses while the game runs. An older library whose shader ABI is neither this app's nor in `NX_DMSH_VK_ABI_COMPAT` cannot be played: that update has to finish first. The pack holds both versions until the update is done. Tests: `test_pack_android.py` (`Swap`), `test_android_gamelist.py`, `test_android_gpu_prepare.py`. Not yet run on a phone.
 - **Found on:** every prepared game (seen with Burnout Paradise and Mario Kart World).
 
+### Play asks "Not everything is built yet" while an update renews a complete game (Android)
+
+- **Symptom:** (Android) after an app update, Play on a game that was built completely shows "Not everything is built yet" with **Start anyway** while its drawing parts are renewed: about one minute in Mario Kart World, six in Ocarina of Time.
+- **Cause:** Play asked while any record of the driver's pass was open. A change in how the shader parts are made starts their record again at 0, although the library and the compute pipelines are still complete and many parts still fit (Mario Kart World: 7,973 of 12,547).
+- **Fix:** general: `ComputeProgress.builtOnce` notes the identity of a complete compute record; Play asks only when that identity is another one or nothing was ever complete. The game's start then also skips the wait for a list of earlier pipelines (`partsBuilt`). An update that changes the library, the driver or a build switch still asks when no older library can play. Tests: `test_android_gpu_prepare.py`. Not yet run on a phone.
+- **Found on:** Mario Kart World; applies to every game with shader parts.
+
 ### Prepare stays at 1 % while it rewrites the code
 
 - **Symptom:** Prepare's bar sits at 1 % under "Rewriting the game code" for minutes, with no count, and looks stalled; players reported it on 0.2.1.

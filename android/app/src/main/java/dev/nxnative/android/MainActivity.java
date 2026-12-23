@@ -3062,12 +3062,12 @@ public final class MainActivity extends Activity {
     private static final java.util.Set<String> startEarly = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
-     * Whether Play asks before it starts this game: it could start, but not everything it draws with is built (ComputeProgress.allBuilt), and this phone can build it. Every
+     * Whether Play asks before it starts this game: it could start, but not everything it draws with was built once (ComputeProgress.builtOnce), and this phone can build it. Every
      * game builds all of it before its first play; an earlier start is the player's choice, after a warning. Reads files
      */
     static boolean buildsFirst(android.content.Context c, Game g) {
         File pack = new File(g.packDir);
-        if ("fake".equals(BuildConfig.NX_PACK_ENGINE) || startEarly.contains(g.gameDir) || ComputeProgress.allBuilt(c, pack, g.titleId)) return false;
+        if ("fake".equals(BuildConfig.NX_PACK_ENGINE) || startEarly.contains(g.gameDir) || ComputeProgress.builtOnce(c, pack, g.titleId)) return false;
         if (PackCheck.olderWhileBuilding(c, pack, new File(g.gameDir), g.titleId) != null) return false;   // an update builds the new shaders: the old ones play
         boolean plays = Pack.libraryBlock(pack, g.titleId, Prefs.layerEnv(c, g.titleId)) == null || Pack.playableLibrary(pack, g.titleId) != null || Pack.legacyLibrary(pack, g.titleId) != null;
         return plays && (Ondevice.isDump(new File(g.gameDir)) || Ondevice.gpuRecheck(c, g) != null);
