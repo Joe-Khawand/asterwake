@@ -4997,6 +4997,8 @@ def scan_buffer(d, path, rel, head, found, trees):
         try: pairs = unity_shaders(d, '/' + rel, found, trees if not TREES else dict(TREES))
         except unityfs.NoTree: return rel, {}, set(), 'defer'
         return rel, uniq_keys(found), var_pairs(found) | {x if len(x) == 3 else (*x, 'prog') for x in pairs}, trees
+    elif d[:8] == b'BNTX\0\0\0\0' and int.from_bytes(d[0x1c:0x20], 'little') == len(d):   # one whole texture file: 19 of Ocarina of Time's 25 GB, 70 % of the search's time
+        return rel, {}, set(), {}
     elif not may_hold_shaders(d):
         if not GENERIC: return rel, {}, set(), {}
         gen_more(found, d, '/' + rel)   # no marker in its bytes: its streams may hold programs
