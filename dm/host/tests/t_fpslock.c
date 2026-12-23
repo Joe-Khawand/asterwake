@@ -325,6 +325,29 @@ static void step_check(void) {
     dm_fps_state = NULL; nxhost_fps_limit_set(30); assert(dm_fps_limit_step() == 0 && nxhost_fps_limit_get() == 30);   // no frame step: the limiter alone
 }
 
+// The host's frame step on sead's controller without a profile (sead_step): the interval it stored and the divisor become the step hle_nvn.c hands out (+0x20)
+static void sead_auto_check(void) {
+    unsetenv("DM_FPS_TARGET"); unsetenv("DM_FPS_LIMIT"); unsetenv("DM_SEAD_STEP"); atomic_store(&g_target, 0); atomic_store(&g_fps_limit, 0);
+    int32_t ctl[0x20] = {0}; uint64_t r[30] = {0}; const int P = 8 | 21 << 5 | 20 << 10 | 0x48 / 4 << 15;
+    #define FRAME(own) (r[8] = 60, r[21] = (own), ctl[0x12] = (own), r[20] = (uintptr_t)ctl, sead_step_at(r, P))
+    r[8] = 60; r[21] = 2; r[20] = (uintptr_t)ctl; ctl[0] = 1; ctl[1] = 3; writes = 0;
+    sead_step(r, P); assert(!dm_fps_state && r[21] == 2 && !writes);   // off by default
+    ctl[0] = 0; FRAME(2); assert(!dm_fps_state && r[21] == 2);   // not set up yet
+    ctl[0] = 3; FRAME(3); assert(!dm_fps_state && r[21] == 3);   // a 20 fps game: left alone
+    static uint8_t stubs[0x48]; dm_fps_state = stubs; stubs[0x20] = 1; ctl[0] = 1; FRAME(2); assert(r[21] == 2 && !writes); dm_fps_state = NULL;   // a frame step of the main's own
+    FRAME(2); assert(dm_fps_state == g_step_page && step_page(g_step_page) == 60 && r[21] == 2 && !writes);   // no step handed out yet: the game's own interval
+    uint32_t *k = (uint32_t *)(void *)(g_step_page + 0x20); double game = 0; int vsyncs = 0;
+    for (int i = 0; i < 300; i++) {   // whatever the controller picked, the game steps the vsyncs the frame takes
+        *k = (uint32_t)(i / 100 + 1); FRAME(i % 3 + 1);
+        assert(r[21] == *k && ctl[0x12] == (int32_t)*k && r[8] == 60 && ctl[0] == 1 && ctl[1] == 3);
+        game += 1.0 / (int)(r[8] / r[21]); vsyncs += (int)*k;
+    }
+    assert(fabs(game - vsyncs / 60.0) < 1e-9 && *(uint64_t *)(void *)(g_step_page + 0x30) == 600 && writes == 300);
+    nxhost_fps_limit_set(30); assert(step_page(g_step_page) == 30 && dm_fps_limit_step() == 30);
+    nxhost_fps_limit_set(0); assert(step_page(g_step_page) == 60);   // without a limit or a cap: the game's own rate, never 0
+    #undef FRAME
+}
+
 // A framework's fixed steps per frame (steps_tick): the cap is the steps a frame through its mode, the game's own mode comes back, the frame limit folds in, presentation follows the game
 static void steps_check(int which) {
     size_t len = 0x200000; uint8_t *base = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); assert(base != MAP_FAILED);
@@ -406,6 +429,7 @@ int main(void) {
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { steps_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     sead_rate_check();
     { pid_t p = fork(); assert(p >= 0); if (!p) { step_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
+    { pid_t p = fork(); assert(p >= 0); if (!p) { sead_auto_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     // Each process starts the production one-time initialization with a fresh build and target.
     for (int i = 0; i < 36; i++) {
         pid_t p = fork(); assert(p >= 0);

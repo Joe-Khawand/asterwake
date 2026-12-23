@@ -207,8 +207,8 @@ def out_store(img, start, size, md):
 # nothing is gated. Found (each checked by disassembly, 2026-11-10): Donkey Kong Bananza v0 (main+0x1eadf0) and v458752 (main+0x204b20), The Legend of Zelda: Ocarina of
 # Time v65536 (main+0x3af19ec) and v131072 (main+0x3b4f05c), Splatoon Raiders (main+0x3df0e28). Not in Mario Kart World 1.8.0, whose framework has no dynamic interval
 # controller (a fixed interval, framework+0x88, and its own wait), nor in Mario Tennis Fever, the Welcome Tour or Pokemon Pokopia (KTGL). Only a profile that opts in gets
-# the gate: a game's speed follows the rate only if its framework steps by it, which is checked per game (Ocarina of Time's turns it back into a present interval and sets
-# its own rate from that: docs/reference/frame-rate.md). For the others the rewriter logs the site and leaves the code as it is.
+# this gate: a game's speed follows the rate only if its framework steps by it, which is checked per game (Ocarina of Time's turns it back into a present interval and sets
+# its own rate from that: docs/reference/frame-rate.md). For the others there is OBS_SEAD_STEP (below).
 #
 # A build's own OBS row for the gate (the profile's patches.py: OBS = {build ID: [(offset, OBS_SEAD_RATE | sead_param() << 8, the sdiv's word, why)]}) names the site for that build: the
 # place the gate goes, after sead_site()'s checks (sead_check()), whether the search finds it, another place or none (an override, and a fallback for a build whose function the search
@@ -218,6 +218,9 @@ def out_store(img, start, size, md):
 # dividend, and dead after the sdiv unless it is also its destination, so the write changes nothing else). Two forms: sdiv w8, w8, w21 (Donkey Kong Bananza), and the quotient in
 # another register, sdiv w1, w8, w21 then ldr w8 (The Legend of Zelda: Ocarina of Time) or sdiv w2, w8, w20 then mov w8, w2 (Splatoon Raiders).
 OBS_SEAD_RATE = 27   # dm/host/dm.h
+# Every other main with the controller gets gate OBS_SEAD_STEP at the same place: the host may then pick the interval itself, a frame's step in whole vsyncs (hle_fpslock.c
+# sead_step, DM_SEAD_STEP, off by default). It writes the interval where the controller just stored it as well, so its parameter also has that field (sead_step_param())
+OBS_SEAD_STEP = 42
 
 SDIV_W, SDIV_M = 0x1AC00C00, 0xFFE0FC00          # sdiv wd, wn, wm
 MOV60 = 0x52800780                               # movz wd, #60
@@ -289,6 +292,17 @@ def sead_controller(w, lo, hi, base):
 def sead_param(regs):
     n, m, c = regs
     return n | m << 5 | c << 10
+
+
+def sead_step_param(img, off, regs):
+    """OBS_SEAD_STEP's parameter for a site sead_find() found: sead_param() and, from bit 15, the interval's field / 4 in the controller. None when the field is too far in"""
+    _, m, c = regs
+    for k in range(1, 5):
+        u, = struct.unpack_from('<I', img, off - 4 * k)
+        if u & UIMM_M == STRW and u & 31 == m and _sead_rn(u) == c:
+            f = u >> 10 & 0xfff
+            return sead_param(regs) | f << 15 if 0 < f < 256 else None   # with the gate number below it, a positive int
+    return None
 
 
 def sead_check(img, text_end, off):

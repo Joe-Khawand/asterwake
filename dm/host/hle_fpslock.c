@@ -672,6 +672,39 @@ static void sead_pin(uint64_t ctl, int on) {
     } else if (g_pin_orig && v[1] == 1) { dm_guest_write_prepare(p, 4); __atomic_store_n(p, g_pin_orig, __ATOMIC_RELAXED); LOGQ(perf, "main: frame-rate controller's longest interval back to %d", g_pin_orig); g_pin_orig = 0; }
 }
 
+// The same controller in a main no profile speaks for (OBS_SEAD_STEP: nso_code.py), with DM_SEAD_STEP=1 (off by default). The controller picks its interval from the last
+// frame's time and steps the world by it, but here a frame lasts what the host's present makes it last: late frames run the game slow, or fast where it picks 2 and the
+// present takes 1. So the host picks: a state page of its own makes this a game with a frame step (hle_nvn.c fstep_tick: the vsyncs each frame may take, the presents paced
+// to them), and the gate puts that step where the controller would put its interval, in its field and in the divisor. Whoever reads either then agrees with the present: a
+// framework that steps by the rate, and one that turns the rate back into an interval (Ocarina of Time's; its profile's stub does the same at this place).
+// The target is the game's own: 60 / its shortest interval
+static _Alignas(8) uint8_t g_step_page[0x48];
+static int g_step_fps;   // 60 or 30 once the page is in use
+void dm_fps_step_fold(void);
+static void sead_step_at(uint64_t *r, int param) {
+    int m = (param >> 5) & 31, c = (param >> 10) & 31, field = (param >> 15 & 0xff) * 4; int32_t v[2];
+    if (m > 28 || c > 28 || !field) return;
+    if (!g_step_fps) {
+        if (dm_fps_state || !rd(r[c], v, sizeof v) || v[0] < 1 || v[0] > 2 || v[1] < v[0] || v[1] > 8) return;   // +0 shortest, +4 longest: not set up yet, or a rate the step has no page for
+        g_step_fps = 60 / v[0];
+        dm_fps_state = g_step_page; dm_fps_step_fold();
+        LOGQ(perf, "main: sead's controller (%#llx, intervals %d to %d): the host picks the interval, up to %d fps (DM_SEAD_STEP)", (unsigned long long)r[c], v[0], v[1], g_step_fps);
+    }
+    if (dm_fps_state != g_step_page) return;
+    uint32_t k = __atomic_load_n((uint32_t *)(void *)(g_step_page + 0x20), __ATOMIC_ACQUIRE);
+    if (k < 1 || k > 8) return;   // no step yet, or none to hold: the game's own interval
+    uint32_t *p = (uint32_t *)(uintptr_t)(r[c] + field);
+    dm_guest_write_prepare(p, 4); __atomic_store_n(p, k, __ATOMIC_RELAXED);
+    r[m] = k;
+    __atomic_fetch_add((uint64_t *)(void *)(g_step_page + 0x30), k, __ATOMIC_RELAXED);
+}
+static void sead_step(uint64_t *r, int param) {
+    static int en = -1;
+    if (en < 0) { const char *e = getenv("DM_SEAD_STEP"); en = PLAT_ANDROID && e && atoi(e) != 0; }
+    if (en) sead_step_at(r, param);
+}
+__attribute__((constructor)) static void sead_step_attach(void) { gate_obs_set(OBS_SEAD_STEP, sead_step); }
+
 static void sead_ctl_tune(uint64_t ctl, int target, const char *src) {
     static int retry_s = -1, nlog, nretry; static float patience_s = -1, frame_s; static int32_t game_patience; static struct timespec slow_since, last_tick; static int slow;
     if (!PLAT_ANDROID) return;   // the GPU clock trap this works around was measured on Android phones; the Mac and iOS keep the game's own tuning
@@ -840,6 +873,7 @@ void dm_fps_step_fold(void) {
     if (!dm_fps_state) return;
     uint32_t b = __atomic_load_n((uint32_t *)dm_fps_state, __ATOMIC_RELAXED); float was; memcpy(&was, &b, sizeof was);
     int t = dm_fps_target(), l = dm_fps_limit_step(), c = t == 30 || t == 60 ? t : 0;
+    if (!c && dm_fps_state == g_step_page) c = g_step_fps;   // no game's own logic to go back to (sead_step)
     if (l && (!c || l < c)) c = l;
     float f = c ? (c < 30 ? 30.0f : (float)c) : 0.0f;
     __atomic_store_n((uint32_t *)dm_fps_state, *(uint32_t *)&f, __ATOMIC_RELAXED);

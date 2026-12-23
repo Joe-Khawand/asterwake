@@ -58,12 +58,18 @@ def image(body, at=3, head=HEAD, second=None):
 
 class SeadRate(unittest.TestCase):
     def test_forms(self):
-        for body, at, regs in ((DKB, 3, (8, 21, 20)), (OOT, 2, (8, 21, 20)), (SPLAT, 3, (8, 20, 0))):
+        for body, at, regs, field in ((DKB, 3, (8, 21, 20), 0x40), (OOT, 2, (8, 21, 20), 0x48), (SPLAT, 3, (8, 20, 0), 0x40)):
             img, site = image(body, at, head=[0x29402c08] + HEAD[1:] if regs[2] == 0 else HEAD)   # ldp w8, w11, [x0] where the controller is in x0
             off, r, why = nso_code.sead_find(img, TEXT)
             self.assertEqual((off, r), (site, regs), why)
             self.assertEqual(nso_code.sead_check(img, TEXT, site), (regs, None))
+            self.assertEqual(nso_code.sead_step_param(img, off, r), nso_code.sead_param(regs) | field // 4 << 15)
         self.assertEqual(nso_code.sead_param((8, 21, 20)), 8 | 21 << 5 | 20 << 10)
+
+    def test_field_too_far_for_the_gate_number(self):
+        img, site = image([mov60(8), str_w(21, 20, 0x400), sdiv(8, 8, 21), str_w(8, 20, 0x50), RET], 2)
+        self.assertEqual(nso_code.sead_find(img, TEXT)[0], site)
+        self.assertIsNone(nso_code.sead_step_param(img, site, (8, 21, 20)))
 
     def test_not_the_controller(self):
         cases = {
