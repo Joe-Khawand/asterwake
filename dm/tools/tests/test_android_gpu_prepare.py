@@ -451,6 +451,7 @@ class Context {
 class Home {
     static class MainActivity extends Context {
         boolean home=true; int starts; Intent intent;
+        int refreshed; void refresh() { refreshed++; }
         boolean homeForeground() { return home; }
         void startForegroundService(Intent i) { starts++; intent=i; }
         boolean bindService(Intent i, Home p, int flags) { return true; }
@@ -502,12 +503,12 @@ class Home {
     Map<File, Job> gpuQueue=new LinkedHashMap<>();
     boolean resumed=true, bound, running, inList=true;
     long sampleNotBefore, resumedAt;
-    boolean alive() { return running; } boolean sampleAny() { return false; }
+    boolean alive() { return running; } boolean occupied() { return running || PackService.active != null; } boolean sampleAny() { return false; }
     boolean listed(Job j) { return inList; }
     static class Timer {
-        Runnable due, cut;
+        Runnable due, cut, free;
         boolean hasCallbacks(Runnable r) { return due==r; }
-        void postDelayed(Runnable r, long delay) { if (delay==2600) { cut=r; return; } assert due==null && delay==1000; due=r; }
+        void postDelayed(Runnable r, long delay) { if (delay==2600) { cut=r; return; } if (delay==3000) { free=r; return; } assert due==null && delay==1000; due=r; }
         void fire() { Runnable r=due; due=null; r.run(); }
     }
     Object service; boolean jobAlive;
@@ -568,6 +569,7 @@ class Home {
         PackService.active="cut/job.json"; p.running=true; p.h.cut.run(); assert p.a.starts==0; p.running=false;
         ActivityManager.process.processName="example:game"; p.h.cut.run(); assert p.a.starts==0; ActivityManager.process.pid=0;
         p.h.cut.run(); assert p.a.starts==1 && p.a.intent.action.equals("queue");
+        p.h.free.run(); assert p.a.refreshed==0; PackService.active=null; p.h.free.run(); assert p.a.refreshed==1; PackService.active="cut/job.json";
         p.h.cut.run(); assert p.a.starts==1;
     }
 }'''

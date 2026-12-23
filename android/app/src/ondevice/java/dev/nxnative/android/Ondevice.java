@@ -877,6 +877,7 @@ final class Ondevice {
             if (active == null || alive() || gameRunning(a) || !autoTried.add("cut:" + active)) return;
             try { a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE)); }
             catch (IllegalStateException e) { android.util.Log.w("nxpack", "the cut-off Prepare waits: " + e); return; }
+            h.postDelayed(() -> { if (!occupied()) a.refresh(); }, 3000);   // nothing to go on with: the place is free now
             scheduleTick();
         }
 

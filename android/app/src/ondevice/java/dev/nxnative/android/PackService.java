@@ -332,26 +332,42 @@ public final class PackService extends Service {
         worker = new Thread(this::work, "nxpack-job");
     }
 
-    // The service's main thread is the only writer. Promote the next path and remove it from the waiting list in one commit.
-    private static android.content.SharedPreferences queuePrefs(Context c) { return Prefs.open(c, "prepare_queue"); }
+    // The service's main thread is the only writer. Promote the next path and remove it from the waiting list in one step.
+    private static File queueFile(Context c) { return new File(c.getNoBackupFilesDir(), "prepare_queue"); }
 
-    static String active(Context c) { return queuePrefs(c).getString("active", null); }
+    private static List<String> queue(Context c) {
+        List<String> lines = new ArrayList<>();
+        try {
+            if (queueFile(c).isFile()) return PrepareQueue.read(queueFile(c));
+            android.content.SharedPreferences old = Prefs.open(c, "prepare_queue");   // written by an app before 2026-12-22
+            lines.add(old.getString("active", ""));
+            org.json.JSONArray entries = new org.json.JSONArray(old.getString("waiting", "[]"));
+            for (int i = 0; i < entries.length(); i++) lines.add(entries.getString(i));
+        } catch (IOException | org.json.JSONException e) {
+            Log.e(TAG, "Could not read Prepare queue", e);
+            if (lines.isEmpty()) lines.add("");
+        }
+        return lines;
+    }
+
+    static String active(Context c) {
+        String first = queue(c).get(0);
+        return first.isEmpty() ? null : first;
+    }
 
     static List<String> queued(Context c) {
-        List<String> paths = new ArrayList<>();
-        try {
-            org.json.JSONArray entries = new org.json.JSONArray(queuePrefs(c).getString("waiting", "[]"));
-            for (int i = 0; i < entries.length(); i++) paths.add(entries.getString(i));
-        } catch (org.json.JSONException e) {
-            Log.e(TAG, "Could not read Prepare queue", e);
-        }
-        return paths;
+        List<String> lines = queue(c);
+        return new ArrayList<>(lines.subList(1, lines.size()));
     }
 
     private boolean storeQueue(List<String> paths, String active) {
-        boolean saved = queuePrefs(this).edit().putString("waiting", new org.json.JSONArray(paths).toString()).putString("active", active).commit();
-        if (!saved) Log.e(TAG, "Could not save Prepare queue");
-        return saved;
+        try {
+            PrepareQueue.write(queueFile(this), paths, active);
+            return true;
+        } catch (IOException e) {
+            Log.e(TAG, "Could not save Prepare queue", e);
+            return false;
+        }
     }
 
     private static Job readJob(String path) {

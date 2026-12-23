@@ -1,0 +1,35 @@
+package dev.nxnative.android;
+
+import java.io.File;
+import java.util.List;
+
+/** PrepareQueue on the JVM. Run by dm/tools/tests/test_android_packpolicy.py */
+public final class PrepareQueueJvmTest {
+    public static void main(String[] a) throws Exception {
+        File f = new File(a[0], "queue");
+        PrepareQueue.write(f, List.of("/b/job.json", "/ü/job.json"), "/a/job.json");
+        check(PrepareQueue.read(f).equals(List.of("/a/job.json", "/b/job.json", "/ü/job.json")));
+        PrepareQueue.write(f, List.of("/b/job.json"), null);
+        check(PrepareQueue.read(f).equals(List.of("", "/b/job.json")));
+        PrepareQueue.write(f, List.of(), null);
+        check(PrepareQueue.read(f).equals(List.of("")));
+        // a reader at any moment sees a whole line of games, and never changes it
+        Thread reader = new Thread(() -> {
+            try { while (!Thread.interrupted()) { List<String> l = PrepareQueue.read(f); check(l.size() == 1 || l.size() == 3 && l.get(0).equals("/a")); } }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        boolean[] failed = {false};
+        reader.setUncaughtExceptionHandler((t, e) -> { e.printStackTrace(); failed[0] = true; });
+        reader.start();
+        for (int i = 0; i < 2000; i++) {
+            PrepareQueue.write(f, List.of("/b", "/c"), "/a");
+            PrepareQueue.write(f, List.of(), null);
+            check(PrepareQueue.read(f).equals(List.of("")));
+        }
+        reader.interrupt(); reader.join();
+        check(!failed[0]);
+        System.out.println("ok");
+    }
+
+    static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+}

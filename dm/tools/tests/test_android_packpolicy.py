@@ -30,6 +30,12 @@ class Policy(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.splitlines()
 
+    def test_the_line_of_games_is_whole_for_a_reader_in_another_process(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC.with_name('PrepareQueue.java')), str(TEST.with_name('PrepareQueueJvmTest.java'))], check=True)
+            r = subprocess.run(['java', '-Dfile.encoding=UTF-8', '-cp', d, 'dev.nxnative.android.PrepareQueueJvmTest', d], capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout), (0, 'ok\n'), r.stderr)
+
     def test_resume_in_pack_only_for_manual_quota_recovery(self):
         # API level, automatic, state, reason. A failed retry on an older install stored "refused" over "timeout".
         cases = [('35 0 paused timeout', True), ('37 0 paused refused', True), ('34 0 paused refused', False),
