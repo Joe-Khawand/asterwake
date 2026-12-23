@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">Thiếu shader</string>
     <string name="home_show_defaults_for_all_games">Hiện cài đặt mặc định cho mọi trò chơi</string>
     <string name="home_start_anyway">Vẫn khởi động</string>
+    <string name="home_update_then_start">Trò chơi này đang được cập nhật. Trò chơi sẽ tự khởi động khi xong.</string>
     <string name="home_not_all_built">Chưa tạo xong tất cả</string>
     <string name="home_build_first">Shader của trò chơi này được tạo trước lần chơi đầu tiên để hình ảnh đầy đủ và trò chơi chạy mượt. Nếu bắt đầu ngay, một số phần hình ảnh có thể bị thiếu và trò chơi có thể bị giật.</string>
     <string name="home_that_file_is_not_a">Ứng dụng không đọc được tệp này dưới dạng hình ảnh.</string>

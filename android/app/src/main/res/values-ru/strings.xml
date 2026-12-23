@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">Не хватает шейдеров</string>
     <string name="home_show_defaults_for_all_games">Показать общие настройки игр</string>
     <string name="home_start_anyway">Всё равно запустить</string>
+    <string name="home_update_then_start">Игра обновляется. После этого она запустится сама.</string>
     <string name="home_not_all_built">Ещё не всё скомпилировано</string>
     <string name="home_build_first">Шейдеры этой игры компилируются до первого запуска, чтобы картинка была полной, а игра шла плавно. Если начать сейчас, части изображения могут отсутствовать, и возможны рывки.</string>
     <string name="home_that_file_is_not_a">Приложение не может прочитать этот файл как изображение.</string>

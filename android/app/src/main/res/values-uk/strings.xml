@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">Шейдери відсутні</string>
     <string name="home_show_defaults_for_all_games">Показати стандартні для всіх ігор</string>
     <string name="home_start_anyway">Усе одно запустити</string>
+    <string name="home_update_then_start">Гра оновлюється. Після цього вона запуститься сама.</string>
     <string name="home_not_all_built">Ще не все зібрано</string>
     <string name="home_build_first">Шейдери цієї гри збираються до першого запуску, щоб зображення було повним, а гра йшла плавно. Якщо почати зараз, частин зображення може бракувати, і можливі мікрофризи.</string>
     <string name="home_that_file_is_not_a">Цей файл не є зображенням, яке додаток може прочитати.</string>

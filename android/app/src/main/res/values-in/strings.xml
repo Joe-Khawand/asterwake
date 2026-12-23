@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">Ada shader yang belum tersedia</string>
     <string name="home_show_defaults_for_all_games">Tampilkan setelan default semua game</string>
     <string name="home_start_anyway">Tetap mulai</string>
+    <string name="home_update_then_start">Game ini sedang diperbarui. Setelah selesai, game mulai sendiri.</string>
     <string name="home_not_all_built">Belum semuanya dikompilasi</string>
     <string name="home_build_first">Shader game ini dikompilasi sebelum pertama kali dimainkan agar gambar lengkap dan game berjalan lancar. Jika Anda mulai sekarang, sebagian gambar bisa hilang dan game bisa tersendat.</string>
     <string name="home_that_file_is_not_a">Aplikasi tidak dapat membaca file itu sebagai gambar.</string>

@@ -38,11 +38,20 @@ final class PackCheck {
      * a job rewriting this pack's code now or stopped while it did (the job beside the dump, or the one the launcher shows), or code of another game build (build)
      */
     static String blocking(Context c, Pack p, File game) {
+        Job now = updating(c, p.dir, game, p.titleId);   // first: a running rewrite has removed the key files itself
+        if (now != null) return "The pack's game code is being rewritten (" + now.name() + ": " + now.statusText(true) + "). It is ready in a few minutes.";
         String m = p.unfinishedModule();
         if (m != null) return "The pack's game code is unfinished (" + m + ".android.key is missing: an update of the pack was stopped part way). Prepare again finishes it (a few minutes; shaders are kept).";
         Job j = rewriting(c, p.dir, game, p.titleId);
         if (j != null) return "The pack's game code is being rewritten (" + j.name() + ": " + j.statusText(false) + "). Let preparing finish first.";
         return NxPlayback.build(c, p, game).message;
+    }
+
+    /** The job the service is rewriting this pack folder's code with at this moment (after an app update it does so by itself), else null */
+    static Job updating(Context c, File packDir, File game, String titleId) {
+        Job j = rewriting(c, packDir, game, titleId);
+        String active = j == null || !"running".equals(j.state()) ? null : PackService.active(c);
+        return active != null && new File(active).getParentFile().getAbsolutePath().equals(j.dir().getAbsolutePath()) ? j : null;
     }
 
     /** The job that is rewriting the code of this pack folder or stopped while it did (its rewrite step is running in job.json), else null */

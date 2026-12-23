@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">Shader mancanti</string>
     <string name="home_show_defaults_for_all_games">Mostra i predefiniti per tutti i giochi</string>
     <string name="home_start_anyway">Avvia comunque</string>
+    <string name="home_update_then_start">Questo gioco è in aggiornamento. Si avvierà da solo al termine.</string>
     <string name="home_not_all_built">Non è ancora tutto pronto</string>
     <string name="home_build_first">Gli shader di questo gioco vengono creati prima della prima partita, così l\'immagine è completa e il gioco è fluido. Se avvii ora, possono mancare parti dell\'immagine e il gioco può scattare.</string>
     <string name="home_that_file_is_not_a">Questo file non è un\'immagine che l\'app possa leggere.</string>

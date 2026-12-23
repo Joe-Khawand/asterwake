@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">Shader fehlen</string>
     <string name="home_show_defaults_for_all_games">Standards für alle Spiele anzeigen</string>
     <string name="home_start_anyway">Trotzdem starten</string>
+    <string name="home_update_then_start">Dieses Spiel wird aktualisiert. Es startet danach von selbst.</string>
     <string name="home_not_all_built">Noch nicht alles gebaut</string>
     <string name="home_build_first">Die Shader dieses Spiels werden vor dem ersten Spielen gebaut, damit das Bild vollständig ist und das Spiel flüssig läuft. Wenn du jetzt startest, können Teile des Bildes fehlen und das Spiel kann ruckeln.</string>
     <string name="home_that_file_is_not_a">Diese Datei ist kein Bild, das die App lesen kann.</string>

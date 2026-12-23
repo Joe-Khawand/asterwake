@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">المُظلِّلات مفقودة</string>
     <string name="home_show_defaults_for_all_games">إظهار الإعدادات الافتراضية لكل الألعاب</string>
     <string name="home_start_anyway">ابدأ على أي حال</string>
+    <string name="home_update_then_start">يجري تحديث هذه اللعبة. ستبدأ من تلقاء نفسها عند الانتهاء.</string>
     <string name="home_not_all_built">لم يكتمل البناء بعد</string>
     <string name="home_build_first">تُبنى مُظلِّلات هذه اللعبة قبل اللعب لأول مرة، لتكون الصورة كاملة وتعمل اللعبة بسلاسة. إذا بدأت الآن فقد تغيب أجزاء من الصورة وقد تتقطّع اللعبة.</string>
     <string name="home_that_file_is_not_a">هذا الملف ليس صورة يستطيع التطبيق قراءتها.</string>

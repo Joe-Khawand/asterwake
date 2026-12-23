@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">Faltam shaders</string>
     <string name="home_show_defaults_for_all_games">Mostrar padrões para todos os jogos</string>
     <string name="home_start_anyway">Iniciar mesmo assim</string>
+    <string name="home_update_then_start">Este jogo está sendo atualizado. Ele inicia sozinho quando terminar.</string>
     <string name="home_not_all_built">Ainda falta compilar shaders</string>
     <string name="home_build_first">Os shaders deste jogo são compilados antes da primeira partida, para que a imagem fique completa e o jogo rode sem travadinhas. Se você iniciar agora, partes da imagem podem faltar e o jogo pode dar travadinhas.</string>
     <string name="home_that_file_is_not_a">O app não consegue ler esse arquivo como imagem.</string>

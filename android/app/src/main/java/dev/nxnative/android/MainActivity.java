@@ -2962,6 +2962,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
+        if (startWhenUpdated(g, artCard, p.dir, gd)) return;
         // The pack's code must be of the game build in the folder (else the game crashes at once): a plain message, and Prepare again from the dump, instead of a
         // start that cannot work. A build this app has not been tested with (a pack made with Try anyway, or elsewhere) or another version's RomFS can still start:
         // Play anyway, after a warning
@@ -3030,6 +3031,31 @@ public final class MainActivity extends Activity {
             return;
         }
         start(g, artCard);
+    }
+
+    /**
+     * After an app update the service brings each game's code up to date by itself, a minute or two in which the pack cannot start. Play in that time says so with the
+     * progress and starts the game when the code is there. false: no such update runs on this pack
+     */
+    private boolean startWhenUpdated(Game g, Game artCard, File pack, File gd) {
+        Job job = PackCheck.updating(this, pack, gd, g.titleId);
+        if (job == null) return false;
+        AlertDialog d = new PadFocus.Builder(this).setTitle(g.name).setMessage(Tx.s(R.string.home_update_then_start) + "\n\n" + job.statusText(true))
+                .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
+        workUi.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!d.isShowing() || isFinishing()) return;
+                Job now = PackCheck.updating(MainActivity.this, pack, gd, g.titleId);
+                if (now != null) {
+                    d.setMessage(Tx.s(R.string.home_update_then_start) + "\n\n" + now.statusText(true));
+                    workUi.postDelayed(this, 1000);
+                    return;
+                }
+                d.dismiss();
+                if (resumed) launch(g, artCard);   // (done, or it stopped: then launch says why); never over another app
+            }
+        }, 1000);
+        return true;
     }
 
     /** The games Start anyway was chosen for in this process (buildsFirst): asked once per launcher start, not at every Play */

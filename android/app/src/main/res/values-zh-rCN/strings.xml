@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">缺少着色器</string>
     <string name="home_show_defaults_for_all_games">显示所有游戏的默认设置</string>
     <string name="home_start_anyway">仍然启动</string>
+    <string name="home_update_then_start">正在更新此游戏。完成后游戏会自动启动。</string>
     <string name="home_not_all_built">尚未全部生成</string>
     <string name="home_build_first">这个游戏的着色器会在首次游玩前生成，这样画面完整、运行流畅。如果现在启动，部分画面可能缺失，游戏也可能卡顿。</string>
     <string name="home_that_file_is_not_a">该文件不是本应用可读取的图片。</string>

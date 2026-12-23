@@ -152,6 +152,7 @@
     <string name="home_shaders_missing">Brak shaderów</string>
     <string name="home_show_defaults_for_all_games">Pokaż domyślne dla wszystkich gier</string>
     <string name="home_start_anyway">Uruchom mimo to</string>
+    <string name="home_update_then_start">Ta gra jest aktualizowana. Potem uruchomi się sama.</string>
     <string name="home_not_all_built">Nie wszystko jest jeszcze zbudowane</string>
     <string name="home_build_first">Shadery tej gry są budowane przed pierwszą grą, żeby obraz był kompletny, a gra działała płynnie. Jeśli zaczniesz teraz, może brakować części obrazu, a gra może się zacinać.</string>
     <string name="home_that_file_is_not_a">Ten plik nie jest obrazem, który aplikacja potrafi odczytać.</string>
