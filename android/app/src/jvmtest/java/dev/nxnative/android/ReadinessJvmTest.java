@@ -61,6 +61,12 @@ public final class ReadinessJvmTest {
         check(Readiness.turnip8xx(Map.of(), 830) && !Readiness.turnip8xx(Map.of(), 740), "protect bundled 8xx before probe");
         check(Readiness.turnip8xx(Readiness.facts(query + "\ngpu.device=0x08030000"), 0), "raw 8xx protects counts");
         check(Readiness.queryWaitSupported(true, Readiness.facts("driver.id=18\ngpu.device=0x44050001"), true, 0), "upgrade with cached 8xx family");
+        String parts = "driver.id=20\nfeature.graphicsPipelineLibrary=1\nfeature.graphicsPipelineLibraryFastLinking=1\nfeature.pipelineCreationCacheControl=1";
+        check(Readiness.shaderParts(Readiness.facts(parts), false), "shader parts on any driver that can make and join them");
+        for (String lacking : new String[]{"graphicsPipelineLibrary", "graphicsPipelineLibraryFastLinking", "pipelineCreationCacheControl"})
+            check(!Readiness.shaderParts(Readiness.facts(parts + "\ndriver.id=18\nfeature." + lacking + "=0"), true), "no shader parts without " + lacking + ", Turnip or not");
+        check(Readiness.shaderParts(Readiness.facts("driver.id=18"), false) && !Readiness.shaderParts(Readiness.facts("driver.id=20"), true), "older facts: Turnip only");
+        check(Readiness.shaderParts(Readiness.facts(""), true) && !Readiness.shaderParts(Readiness.facts(""), false), "no facts yet: the bundled driver only");
         List<String> saved = new java.util.ArrayList<>(List.of("DM_VK_DRIVER=/driver", "DM_VK_OCCLUSION=0", "KEEP=1"));
         Readiness.keepOcclusionCounts(saved);
         Readiness.addQueryWaitSkip(saved, "/driver");

@@ -10,8 +10,6 @@ import java.util.List;
  * agree, or play never finds what was built. The renderer compares them too (vka_buildset.h) and says so in the log.
  */
 final class RendererEnv {
-    private static final String TURNIP = "18";   // VK_DRIVER_ID_MESA_TURNIP
-
     private RendererEnv() {}
 
     /** The Game settings, with the profile's options */
@@ -27,21 +25,28 @@ final class RendererEnv {
         if (Prefs.instancedDraws(c, id)) env.add("DM_VK_INSTANCE=1");   // Game settings › Instanced draws
         if (Prefs.classicPasses(c, id)) env.add("DM_VK_CLASSIC_RP=1");   // Game settings › Classic render passes
         if (Prefs.skipLayersGame(id) && Prefs.skipLayers(c, id)) env.add("DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id));   // Game settings › Skip hidden layers
-        if (partsByDefault(c, id)) { env.add("DM_VK_PARTS=1"); env.add("DM_VK_CLIP_CONTROL=1"); env.add("DM_VK_VIN_RAW=1"); }
+        if (partsByDefault(c, id)) { env.add("DM_VK_PARTS=1"); env.add("DM_VK_CLIP_CONTROL=1"); }   // (without depth clip control: two versions of a vertex shader)
+        if (partsByDefault(c, id) && Readiness.turnip(facts(c, id), bundled(c, id))) env.add("DM_VK_VIN_RAW=1");   // right only where vertex fetch goes by the format alone
         if (Prefs.fp16(c, id)) { env.add("TU_DEBUG=fp16"); env.add("FD_MESA_DEBUG=fp16"); }   // Game settings › Fast FP16 shader math
     }
 
     /**
      * Both shader parts of every pair in the game's files are made before its first play, and a vertex shader has one version for every depth range and vertex format, so
-     * they are the ones play asks for. With Turnip only, where whole games were built and played (Mario Kart World and Ocarina of Time on the Thor, 2026-12-22). A line of
-     * the player's wins
+     * they are the ones play asks for. With every driver that can make and join them (Readiness.shaderParts). A line of the player's wins
      */
     static boolean partsByDefault(Context c, String id) {
-        GpuDriver.Info driver = GpuDriver.selected(c, id);
-        String folder = driver == null ? GpuDriver.SYSTEM : driver.dir.getName();
-        String known = Prefs.facts(c, folder).get("driver.id");   // none before the driver's first start: the bundled one is Turnip, another's pass runs again once it is known
-        return known == null ? ThorProfile.DRIVER.equals(folder) : TURNIP.equals(known);
+        return Readiness.shaderParts(facts(c, id), bundled(c, id));
     }
+
+    private static String folder(Context c, String id) {
+        GpuDriver.Info driver = GpuDriver.selected(c, id);
+        return driver == null ? GpuDriver.SYSTEM : driver.dir.getName();
+    }
+
+    private static boolean bundled(Context c, String id) { return ThorProfile.DRIVER.equals(folder(c, id)); }
+
+    /** What the game's driver reported at its last readiness check: empty before its first start, whose pass runs again once it is known */
+    private static java.util.Map<String, String> facts(Context c, String id) { return Prefs.facts(c, folder(c, id)); }
 
     /** The player's own lines, the later one wins: Advanced, env.txt, the game's own lines, env-<title ID>.txt. A file that cannot be read gives none (the start logs why) */
     static List<String> lines(Context c, String id) {

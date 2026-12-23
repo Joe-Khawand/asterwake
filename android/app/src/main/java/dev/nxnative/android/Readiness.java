@@ -236,6 +236,20 @@ final class Readiness {
         return "[RED] " + name + " (" + from + Words.s("ready_is_not_a_switch_of", ") is not a switch of this build: nothing reads it") + (near != null ? Words.s("ready_did_you_mean", "; did you mean ") + near + "?" : "") + Words.s("ready_docs_env_switches_tsv_lists", " (docs/env_switches.tsv lists the switches)");
     }
 
+    static boolean turnip(Map<String, String> facts, boolean bundled) {   // (the bundled driver is Turnip, before its first start as well)
+        return facts.containsKey("driver.id") ? "18".equals(facts.get("driver.id")) : bundled;
+    }
+
+    /**
+     * Whether shader parts can be made before play and joined in it (DM_VK_PARTS), by what the driver reports: graphics pipeline libraries, fast linking, and pipeline
+     * creation that says "not in the cache" instead of compiling. Facts kept from an older version name none of them: Turnip, which has all three, until the next start
+     */
+    static boolean shaderParts(Map<String, String> facts, boolean bundled) {
+        if (!facts.containsKey("feature.graphicsPipelineLibrary")) return turnip(facts, bundled);
+        return "1".equals(facts.get("feature.graphicsPipelineLibrary")) && "1".equals(facts.get("feature.graphicsPipelineLibraryFastLinking"))
+            && "1".equals(facts.get("feature.pipelineCreationCacheControl"));
+    }
+
     /** Mirrors the replay's restriction on skipping counts (vka_exec.c, oq_on). */
     static boolean turnip8xx(Map<String, String> facts, int bundledModel) {
         if (facts.containsKey("driver.id") && !"18".equals(facts.get("driver.id"))) return false;
