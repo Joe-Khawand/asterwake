@@ -711,6 +711,29 @@ int main(void) {
         free(x);
         x = vka_spv_lowbits(m, sizeof m / 4 - 3, &xn, &folds); CHECK(!x && !folds, "a module cut inside an instruction is left alone"); free(x);
     }
+    {   // vka_spv_sink: two reads through pointers and a sum, all at the top; each goes to its first user, the store of the first one moves nothing, the unused read stays in the block
+        enum { VOID = 1, FT, U, PP, UL, PF, OUT, K1, K2, K3, MAIN, LAB, P1, P2, P3, L1, L2, L3, SUM, N };
+#define I(op, ...) (uint32_t)((sizeof (uint32_t[]){__VA_ARGS__} / 4 + 1) << 16 | (op)), __VA_ARGS__
+#define SINK_M(model, sc, extra) {0x07230203, 0x10500, 0, N, 0, I(17, 1), I(17, 11), I(17, 5347), I(14, 5348, 1), I(15, model, MAIN, 0x6e69616d, 0, OUT), I(71, OUT, 30, 0), I(19, VOID), I(33, FT, VOID), I(21, U, 32, 0), I(21, UL, 64, 0), \
+            I(32, PP, 5349, U), I(32, PF, sc, U), I(43, UL, K1, 4096, 0), I(43, UL, K2, 8192, 0), I(43, U, K3, 3), I(59, PF, OUT, sc), I(54, VOID, MAIN, 0, FT), I(248, LAB), I(120, PP, P1, K1), I(120, PP, P2, K2), I(120, PP, P3, K1), \
+            I(61, U, L1, P1, 2, 4), I(61, U, L2, P2, 2, 4), I(61, U, L3, P3, 2, 4), I(128, U, SUM, L2, K3), I(62, OUT, L1), I(62, extra, SUM), 1 << 16 | 253, 1 << 16 | 56}
+        const uint32_t m[] = SINK_M(0, 3, OUT), px[] = SINK_M(5, 3, OUT), wr[] = SINK_M(0, 3, P3);
+#undef SINK_M
+#undef I
+        size_t xn = 0, mn = sizeof m / 4, k = 0, lab = 5; uint32_t *x = vka_spv_sink(m, mn, &xn);
+        static const uint32_t want[] = {P1, L1, 0, P2, L2, SUM, 0, P3, L3};   // (0: a store)
+        CHECK(x && xn == mn, "a vertex module that reads through pointers, with as many words");
+        while (x && lab < xn && (x[lab] & 0xffff) != 248) lab += x[lab] >> 16;
+        if (x) for (size_t i = lab + 2; i < xn && k < 9; i += x[i] >> 16, k++) if (want[k] != ((x[i] & 0xffff) == 62 ? 0 : x[i + 2])) break;
+        CHECK(k == 9, "each read right before its first user (%zu of 9)", k);
+        if (x && val) CHECK(validate(x, xn, "load sink"), "valid");
+        if (x) { size_t yn = 0; uint32_t *y = vka_spv_sink(x, xn, &yn); CHECK(!y && !yn, "nothing left to do the second time"); free(y); }
+        free(x);
+        x = vka_spv_sink(px, mn, &xn); CHECK(!x && !xn, "a pixel shader is left alone"); free(x);
+        x = vka_spv_sink(wr, mn, &xn); CHECK(!x && !xn, "a module that writes game memory is left alone"); free(x);
+        x = vka_spv_sink(m, mn - 3, &xn); CHECK(!x && !xn, "a module cut inside an instruction is left alone"); free(x);
+        x = vka_spv_sink(SPV_TRI_VERT, sizeof SPV_TRI_VERT / 4, &xn); CHECK(!x && !xn, "a vertex module without such a read is left alone"); free(x);
+    }
     {   // vka_spv_i64_ptr: the pointer made from the two words, no Int64 left; a real 64-bit use refused; a module without Int64 untouched
         size_t pn = sizeof SPV_I64_PTR / 4, xn = 0; int sites = -1;
         uint32_t *x = vka_spv_i64_ptr(SPV_I64_PTR, pn, &xn, &sites, err, sizeof err);

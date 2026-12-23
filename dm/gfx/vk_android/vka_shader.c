@@ -542,7 +542,7 @@ static void VKAPI_CALL dsm_pfb(VkDevice d, VkShaderModule m, const VkAllocationC
     if (t.full) dsm_twins(d, t.full, a);
     dsm_twins(d, m, a);
 }
-// The last rewrites of a module's words, after every one that looks for the translator's own forms (and so on each twin those make): DM_VK_LOW_BITS
+// The last rewrites of a module's words, after every one that looks for the translator's own forms (and so on each twin those make): DM_VK_LOW_BITS, then DM_VK_LOAD_SINK
 static PFN_vkCreateShaderModule g_lb_next;
 static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     if (!ci || !ci->pCode) return g_lb_next(d, ci, a, m);
@@ -553,7 +553,13 @@ static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci
         static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
         if (!(n & (n - 1))) VLOGQ(shader, "low bits: %llu modules with integer results made constant (%d in this one; DM_VK_LOW_BITS=0 leaves them)", (unsigned long long)n, folds);
     }
-    VkResult r = g_lb_next(d, &c2, a, m); free(lb); return r;
+    uint32_t *sk = VKA_ENV("DM_VK_LOAD_SINK", 1) ? vka_spv_sink(c2.pCode, c2.codeSize / 4, &on) : NULL;
+    if (sk) {
+        c2.codeSize = on * 4; c2.pCode = sk;
+        static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
+        if (!(n & (n - 1))) VLOGQ(shader, "load sink: %llu vertex modules with their memory reads next to their uses (DM_VK_LOAD_SINK=0 leaves them)", (unsigned long long)n);
+    }
+    VkResult r = g_lb_next(d, &c2, a, m); free(lb); free(sk); return r;
 }
 void vka_shader_pfb_hook(void) {
     if (!vk.vkCreateShaderModule || vk.vkCreateShaderModule == csm_pfb || !vk.vkDestroyShaderModule) return;

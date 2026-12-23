@@ -2268,3 +2268,75 @@ fail:
     if (!o.w) *folds = 0;
     free(val); free(bits); free(is32); free(c.w); free(b.w); return o.w;
 }
+// A vertex module that reads game memory through pointers does it for every attribute at its top, as the game's own compiler scheduled it, and holds up to 80 vec4s at
+// once: more than Turnip has registers, and its scheduler does not move a load across what lies between. Here each value goes right before its first user of the same
+// block, starting from the stores, calls and branches, which keep their order. That is safe because such a module writes nothing but its own variables (anything else
+// and it is left alone) and loads of those keep their order too. Other modules gained nothing from it (1,900 vertex shaders of three games: as often a little worse)
+static int sv_pure(const uint32_t *x, uint32_t glsl) {
+    uint32_t op = x[0] & 0xffff, len = x[0] >> 16;
+    if (op == 12) return len >= 5 && glsl && x[3] == glsl && x[4] != 35 && x[4] != 51;   // (Modf and Frexp write through a pointer)
+    return len >= 4 && (op == 65 || op == 66 || (op >= 79 && op <= 84) || (op >= 109 && op <= 124) || (op >= 126 && op <= 152) || (op >= 154 && op <= 191) || (op >= 194 && op <= 205));
+}
+uint32_t *vka_spv_sink(const uint32_t *w, size_t nw, size_t *out_nw) {
+    *out_nw = 0;
+    if (nw < 5 || w[0] != 0x07230203 || w[3] > (1u << 22)) return NULL;
+    uint32_t bound = w[3], glsl = 0, *sc = calloc(bound, 4), *ptr = calloc(bound, 4), *at = calloc(bound, 4), *stack = malloc(nw * 8); uint8_t *done = calloc(nw, 1);   // sc: a pointer type's class + 1; ptr: a pointer's; at: where a value that may move is made
+    vec_t o = {0}; size_t blk = 0, fn = 0; int vertex = 0, phys = 0, ok = 0;
+    if (!sc || !ptr || !at || !stack || !done) goto out;
+    for (size_t i = 5; i < nw;) {
+        const uint32_t *x = w + i; uint32_t op = x[0] & 0xffff, len = x[0] >> 16;
+        if (!len || i + len > nw) goto out;
+        if (op == 15) { if (vertex || len < 3 || x[1] != 0) goto out; vertex = 1; }
+        else if (op == 11 && len == 6 && !memcmp(x + 2, "GLSL.std.450", 13)) glsl = x[1];
+        else if (op == 32 && len == 4 && x[1] < bound) sc[x[1]] = x[2] + 1;
+        else if (op == OpFunction) fn = 1;
+        if (len >= 3 && x[1] < bound && x[2] < bound && sc[x[1]] && op != OpFunction) ptr[x[2]] = sc[x[1]];   // (an instruction with a pointer type first makes a pointer)
+        if (op == 63 || op == 64 || op == 99 || (op >= 224 && op <= 242) || (op >= 318 && op <= 319)) goto out;   // copies, image writes, barriers, atomics
+        if (op == 62) { uint32_t c = len >= 3 && x[1] < bound ? ptr[x[1]] : 0; if (c != 3 + 1 && c != 6 + 1 && c != 7 + 1) goto out; }
+        if (op == 61 && len >= 4 && x[2] < bound && x[3] < bound) {
+            uint32_t c = ptr[x[3]] - 1; phys |= c == 5349;
+            if ((c == 0 || c == 1 || c == 2 || c == 9 || c == 12 || c == 5349) && !(len > 4 && x[4] & 1)) at[x[2]] = (uint32_t)i;   // (not a volatile one)
+        } else if (fn && sv_pure(x, glsl) && x[2] < bound) at[x[2]] = (uint32_t)i;
+        i += len;
+    }
+    if (!vertex || !phys || !put_n(&o, w, 5)) goto out;
+    for (size_t i = 5, end; i < nw; i = end) {
+        const uint32_t *x = w + i; uint32_t op = x[0] & 0xffff, len = x[0] >> 16; end = i + len;
+        if (op == 248) blk = i;
+        if (!blk) { if (!put_n(&o, x, len)) goto out; continue; }
+        if (len >= 3 && x[2] < bound && at[x[2]] == i) continue;   // a value: placed by its first user
+        size_t n = 0; stack[n++] = (uint32_t)i; stack[n++] = 1;
+        if (op == 246 || op == 247) { if (end >= nw) goto out; end += w[end] >> 16; }   // a merge and its branch stay together: both go last
+        for (size_t u = i; u < end && op != 245; u += w[u] >> 16) {   // (a phi's values come from the blocks before)
+            if (u != i) { stack[0] = (uint32_t)u; stack[1] = 1; n = 2; }
+            while (n) {
+                const uint32_t *y = w + stack[n - 2]; uint32_t k = stack[n - 1], yl = y[0] >> 16;
+                while (k < yl && (y[k] >= bound || at[y[k]] < blk || at[y[k]] >= stack[n - 2] || done[at[y[k]]])) k++;   // made in this block, before its user, not placed yet
+                stack[n - 1] = k + 1;
+                if (k < yl) { stack[n++] = at[y[k]]; stack[n++] = 1; done[at[y[k]]] = 1; continue; }
+                if (n > 2 && !put_n(&o, y, yl)) goto out;
+                n -= 2;
+            }
+        }
+        if ((op >= 249 && op <= 255) || op == 246 || op == 247) {   // the block's end: values only later blocks use, then the end itself
+            for (size_t v = blk; v < i; v += w[v] >> 16) {
+                if ((w[v] >> 16) < 3 || w[v + 2] >= bound || at[w[v + 2]] != v || done[v]) continue;
+                n = 0; stack[n++] = (uint32_t)v; stack[n++] = 1; done[v] = 1;
+                while (n) {
+                    const uint32_t *y = w + stack[n - 2]; uint32_t k = stack[n - 1], yl = y[0] >> 16;
+                    while (k < yl && (y[k] >= bound || at[y[k]] < blk || at[y[k]] >= stack[n - 2] || done[at[y[k]]])) k++;
+                    stack[n - 1] = k + 1;
+                    if (k < yl) { stack[n++] = at[y[k]]; stack[n++] = 1; done[at[y[k]]] = 1; continue; }
+                    if (!put_n(&o, y, yl)) goto out;
+                    n -= 2;
+                }
+            }
+            blk = 0;
+        }
+        if (!put_n(&o, x, (uint32_t)(end - i))) goto out;
+    }
+    ok = o.n == nw && memcmp(o.w, w, nw * 4);
+out:
+    if (!ok) { free(o.w); o.w = NULL; } else *out_nw = o.n;
+    free(sc); free(ptr); free(at); free(stack); free(done); return o.w;
+}

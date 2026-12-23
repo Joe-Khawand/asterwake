@@ -764,6 +764,7 @@ DM_VK_LAYER_DROP	developer	Graphics			text			both
 DM_VK_LC_GLOBAL	developer	Graphics			text			both							
 DM_VK_LEAD_NICE	developer	Performance			text			both							
 DM_VK_LEVEL_SHARE	developer	Graphics			text			both							
+DM_VK_LOAD_SINK	developer	Graphics			text			both							
 DM_VK_LOG	internal	Diagnostics			text			both						Mac or iOS only	
 DM_VK_LOW_BITS	developer	Graphics			text			both							
 DM_VK_LOW_RAM	developer	Memory			text			both							
