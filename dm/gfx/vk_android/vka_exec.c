@@ -405,7 +405,7 @@ static void oq_stats(char *b, size_t n, double frames) {   // every 300 frames w
     dd0 = dd;
     r0 = g_oqs_reset; p0 = g_oqs_rep; c0 = g_oqs_const; q0 = g_oqs_q; f0 = g_oqs_full; s0 = g_oqs_skip; u0 = un; z0 = ze; g_oqs_fly = 0;
 }
-// ---------- Render conditions on the GPU (DM_VK_RC_GPU, live; default 0, on for Ocarina of Time on the Thor) ----------
+// ---------- Render conditions on the GPU (DM_VK_RC_GPU, live; on with Turnip, off with other drivers) ----------
 // Games cull with NVN render conditions on their own occlusion reports: Ocarina of Time draws each object under a condition on the count its draw reported a frame
 // earlier (record addr against addr + 16, which no report writes: "draw if not equal" = draw if it was seen), then resets, draws and reports again. A report reaches
 // memory only when its submission completes, and the GPU finishes about two frames after the replay records, so at record time every such condition was unknown and
@@ -483,7 +483,7 @@ typedef struct { VkCommandBuffer cb; uint32_t first, n; } rcg_cp;
 static void rcg_copy_cmd(const void *a) { rcg_cp w; memcpy(&w, a, sizeof w); if (!vka_hung()) G.copy(w.cb, OQ.pool, w.first, w.n, G.buf, 4ull * w.first, 4, VK_QUERY_RESULT_WAIT_BIT); }
 static void rcg_flush(void) {   // sub_commit, outside any pass: the queries this submission began (each ended in its pass), copied to their slots
     if (!g_cb || vka_hung() || g_oq != 1 || g_oq_head == g_rcg_copied || !rcg_init()) return;
-    if (!VKA_ENV("DM_VK_RC_GPU", 0)) { g_rcg_lo = g_rcg_copied = g_oq_head; return; }   // (none copied: no condition may use them)
+    if (!VKA_ENV("DM_VK_RC_GPU", V.driver_id == VK_DRIVER_ID_MESA_TURNIP)) { g_rcg_lo = g_rcg_copied = g_oq_head; return; }   // (none copied: no condition may use them)
     for (uint64_t s = g_rcg_copied; s < g_oq_head;) {
         uint32_t i = (uint32_t)(s % OQ_N), k = (uint32_t)(g_oq_head - s < OQ_N - i ? g_oq_head - s : OQ_N - i);
         rcg_cp w = {g_cb, i, k}; if (!vka_enc_call(rcg_copy_cmd, &w, sizeof w)) rcg_copy_cmd(&w);
@@ -493,7 +493,7 @@ static void rcg_flush(void) {   // sub_commit, outside any pass: the queries thi
 }
 // vka_rp_end: a game may ask what is visible and use the answer in one submission (Pokémon Legends: Z-A, 300 to 500 draws a frame), so each pass's results are copied when
 // it has ended, not only at the commit. Nothing is recorded for a pass without queries
-void vka_rcg_results(void) { if (VKA_ENV("DM_VK_RC_GPU", 0)) rcg_flush(); }
+void vka_rcg_results(void) { if (VKA_ENV("DM_VK_RC_GPU", V.driver_id == VK_DRIVER_ID_MESA_TURNIP)) rcg_flush(); }
 static void rcg_resolve(void) {   // sub_begin: the predicated blocks of finished submissions, from the predicate buffer (what the GPU decided)
     while (g_rcgr_t < g_rcgr_h) {
         const rcg_ent *r = &g_rcgr[g_rcgr_t % RCG_RING];
@@ -4519,7 +4519,7 @@ static uint64_t rc_address(uint64_t a, uint64_t n) {
 }
 #endif
 static int rc_cond(const p_render_cond *rc, const uint8_t *next) {
-    int on = next && VKA_ENV("DM_VK_RC_GPU", 0) != 0, why, which, inv;   // (next: the record after the condition; none for a condition the GPU does not take)
+    int on = next && VKA_ENV("DM_VK_RC_GPU", V.driver_id == VK_DRIVER_ID_MESA_TURNIP) != 0, why, which, inv;   // (next: the record after the condition; none for a condition the GPU does not take)
     uint64_t q[2]; rcg_side s[2];
     const rc_ent *a = rcm_find(rc->addr), *b = rcm_find(rc->addr + 16);
     int untracked = rcg_untracked(DM_GAME_RENDER_COND, a != NULL, b != NULL);

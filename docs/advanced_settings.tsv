@@ -875,7 +875,7 @@ DM_VK_PREPARE_CLOCK	developer	Graphics			text		1: the guest clock stands still w
 DM_VK_PREPARE_MAX_S	developer	Graphics			text		0: no limit (upstream: 90 s); the wait ends when the list is done	both							
 DM_VK_PREPARE_SHOW_MS	developer	Graphics			text		1000 ms	both							
 DM_VK_PREPARE_SLOTS	developer	Graphics			text		4 compiles at once while the game waits (Turnip: its own 1 unless set)	both							
-DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		30 ms with Turnip (150 ms with GPU occlusion culling on), 0 (off) with other drivers	both							
+DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		150 ms with Turnip (30 ms with GPU occlusion culling off), 0 (off) with other drivers	both							
 DM_VK_PRESENT_NEAREST	developer	Performance			text			both							
 DM_VK_PRESENT_ORDER	developer	Performance			text			both							
 DM_VK_PRESENT_OWNFMT	developer	Diagnostics			text			both							
@@ -924,7 +924,7 @@ DM_VK_RANGE_WATCH_FROM	developer	Diagnostics			text			both
 DM_VK_RANGE_WATCH_LINES	developer	Diagnostics			text			both							
 DM_VK_RAWLOAD	developer	Diagnostics			text			both							
 DM_VK_RAWLOAD_SPV	internal	Diagnostics			text			both						test harness	
-DM_VK_RC_GPU	advanced	Performance	GPU occlusion culling	the game is slow where much is hidden behind walls or hills (the GPU skips hidden draws itself)	toggle	Off=0;On=1	Off; Ocarina of Time's profile recommends it on the Adreno 740 with Turnip (Game settings)	both	Measured on Ocarina of Time with the Turnip driver only.			0100152000022000,01006F8002326000,0100B99019412000,0100F2C0115B6000,040015100B514001,0400380020056000,0400486024DEC000,040074A01BF12000,0400C3F00006E000	slow;fps		
+DM_VK_RC_GPU	advanced	Performance	GPU occlusion culling	the game is slow where much is hidden behind walls or hills (the GPU skips hidden draws itself)	toggle	Off=0;On=1	On with Turnip, off with other drivers	both	Measured on Ocarina of Time with the Turnip driver only.			0100152000022000,01006F8002326000,0100B99019412000,0100F2C0115B6000,040015100B514001,0400380020056000,0400486024DEC000,040074A01BF12000,0400C3F00006E000	slow;fps		
 DM_VK_RC_LOG	developer	Diagnostics			text			both							
 DM_VK_RC_LOG_FROM	developer	Diagnostics			text			both							
 DM_VK_RC_QUERY_MEM	developer	Diagnostics			text			both							

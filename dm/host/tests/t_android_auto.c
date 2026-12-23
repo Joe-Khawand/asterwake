@@ -19,7 +19,8 @@ int main(void) {
     // Turnip: the Turnip rules only
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_TURNIP, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_oq_split = 1}, r, 16);
     CHECK((v = val(r, n, "DM_VK_PSO_SLOTS")) && !strcmp(v, "1"), "Turnip: one compile slot");
-    CHECK((v = val(r, n, "DM_VK_PRESENT_GATE_WAIT")) && !strcmp(v, "30"), "Turnip: 30 ms present gate wait");
+    CHECK((v = val(r, n, "DM_VK_PRESENT_GATE_WAIT")) && !strcmp(v, "150"), "Turnip: 150 ms present gate wait");
+    CHECK((v = val(r, n, "DM_VK_RC_GPU")) && !strcmp(v, "1"), "Turnip: render conditions on the GPU");
     CHECK((v = val(r, n, "DM_VK_ZSHARE_MAX_MB")) && !strcmp(v, "0"), "Turnip: no color zero-share limit");
     CHECK((v = val(r, n, "DM_VK_FSR3_WAVE")) && !strcmp(v, "1"), "Turnip: FSR 3.1 quad shuffles");
     CHECK((v = val(r, n, "DM_VK_SUBGROUP_GS")) && !strcmp(v, "0"), "Turnip: one-lane geometry subgroups");
@@ -29,7 +30,7 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_HALF_BCAST")) && !strcmp(v, "1"), "Turnip: half-subgroup shuffles as broadcasts");
     CHECK((v = val(r, n, "DM_VK_MAPS_SUBBLOCK")) && !strcmp(v, "1"), "Turnip: map snapshot sub-blocks in every game");
     CHECK((v = val(r, n, "DM_VK_SHADING_RATE")) && !strcmp(v, "1"), "Turnip: coarse shading of Switch 2 games");
-    CHECK(n == 9, "Turnip: 9 rules, got %d", n);
+    CHECK(n == 10, "Turnip: 10 rules, got %d", n);
 
     // Qualcomm's driver (512.800 or later), mesh draws through compute, profile with every key
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .memu = 1, .vin_dyn_ext = 1, .prof_one_lane = 2, .prof_prepass_cut = 3, .prof_oq_split = 1}, r, 16);

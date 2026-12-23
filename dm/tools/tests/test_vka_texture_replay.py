@@ -1207,6 +1207,7 @@ int main(void) {
 #include <stdlib.h>
 #include <string.h>
 #define vka_tbuf_wrote(a,n) ((void)0)
+#define vka_late_gpu(a,n) ((void)0)
 #define grid_copy(...) abort()
 static struct { int ub_join, ub_shadows; } V;
 static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
@@ -1366,6 +1367,7 @@ static int gpu;
 #define vka_scratch(n,align,s) (*(s) = (vka_span){.ptr=scratch}, allow_scratch)
 #define vka_addr(a,n,b,c,d) ((n) == 1 ? ++source_reads : 1)
 #define vka_tbuf_wrote(a,n) ((void)0)
+#define vka_late_gpu(a,n) ((void)0)
 #define grid_copy(...) abort()
 #define vka_done() done
 #define vka_tf_enabled() 0
@@ -1376,7 +1378,7 @@ static int allow_scratch, source_reads;
 static uint8_t scratch[VKA_GML_BITMAP_BYTES];
 typedef struct { VkBuffer buf; VkDeviceSize off; uint8_t *ptr; } vka_span;
 static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
-static struct { int sb_align, ub_join, ub_shadows; } V;
+static struct { int sb_align, ub_join, ub_shadows, driver_id; } V;
 static struct { int rc_cat, rc_gpu, rc_slot, rc_inv; } S;
 static struct { int buf; } G;
 static uint64_t done, g_oq_head;
@@ -1791,6 +1793,7 @@ static int placed;
 #define vka_addr_run(a,n,b,o) (placed ? (n) : 0)
 #define vka_rp_fence() recording
 #define vka_tbuf_wrote(a,n) ((void)0)
+#define vka_late_gpu(a,n) ((void)0)
 #define grid_copy(src,dst,n,backed) assert(0)  // Diagnostics are off in this fixture.
 #define vka_addr(...) 0
 #define dm_guest_unmapped(...) 0
@@ -2631,6 +2634,7 @@ enum { MIP_CONDITIONAL = 2 };
 static uint64_t current;
 static struct { int ub_join, ub_shadows; } V = {1,0};
 #define vka_tbuf_wrote(...) ((void)0)
+#define vka_late_gpu(a,n) ((void)0)
 #define vka_rp_fence() current
 #define img_pool_dead(im) dead
 #define nvn_dirty_since_span(...) dirty
@@ -2705,6 +2709,7 @@ static uint64_t generation, done, current, live;
 static struct { int ub_join, ub_shadows; } V;
 enum { MIP_CONDITIONAL = 2 };
 #define vka_tbuf_wrote(...) ((void)0)
+#define vka_late_gpu(a,n) ((void)0)
 #define vka_rp_fence() current
 #define vka_done() done
 #define img_pool_dead(im) 0
@@ -2829,6 +2834,7 @@ static gml_log *g_gml_pending;
 #define rc_on() 0
 #define rc_writes(...) ((void)0)
 #define vka_tbuf_wrote(...) ((void)0)
+#define vka_late_gpu(a,n) ((void)0)
 #define upload_tracked(im, ...) ((im)->loads++)
 #define upload_fill(im, ...) ((im)->loads++)
 """
