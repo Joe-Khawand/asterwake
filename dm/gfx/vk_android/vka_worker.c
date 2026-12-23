@@ -110,7 +110,7 @@ int vka_worker_on(void) {
 // Core placement (live, CPU masks as decimal numbers, 0 = leave as is: 192 = cpus 6-7): DM_VK_AFF_REPLAY for this thread, DM_VK_AFF_ALL for every thread of the process (read at each job),
 // DM_VK_AFF_LANES one phone core for each Switch core: 345612 = the game's threads pinned to Switch core 0 run on cpu 3 alone, core 1's on cpu 4 ... It wins over DM_VK_AFF_ALL, which can keep every other
 // thread off those cores (docs/reference/threads.md, "Workers on different cores start milliseconds apart")
-// DM_VK_AFF_REPLAY=-1 (default): this thread on the cores with the phone's top clock, tried again while the phone has them parked (the kernel then refuses the mask, and parking a core later puts the thread back
+// DM_VK_AFF_REPLAY=-1 (not the default, it costs Mario Kart World a fifth of its frame rate): this thread on the cores with the phone's top clock, tried again while the phone has them parked (the kernel then refuses the mask, and parking a core later puts the thread back
 // on all cores)
 // DM_VK_LEAD_NICE=<n> (default -14, 0 = off): the game's threads pinned to Switch core 0 at the main thread's priority or better get this nice value, ahead of the workers of the other cores (they all have -4). On a console
 // each of them has its core at once; here they queue for a few fast cores, and the one on core 0 is the one the others build on (the main thread, the first worker of a job system)
@@ -199,7 +199,7 @@ static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
 }
 static void aff_check(void) {
     static unsigned a_was; static int l_was, r_was, p_was; static uint64_t l_t, r_t, p_t;
-    int r = VKA_ENV("DM_VK_AFF_REPLAY", -1), p = VKA_ENV("DM_VK_LEAD_NICE", -14); unsigned a = (unsigned)VKA_ENV("DM_VK_AFF_ALL", 0);
+    int r = VKA_ENV("DM_VK_AFF_REPLAY", 0), p = VKA_ENV("DM_VK_LEAD_NICE", -14); unsigned a = (unsigned)VKA_ENV("DM_VK_AFF_ALL", 0);
     if (a != a_was) { a_was = a; if (a) { DIR *d = opendir("/proc/self/task"); struct dirent *e; int n = 0;
             while (d && (e = readdir(d))) if (e->d_name[0] != '.') { aff_set((pid_t)atoi(e->d_name), a); n++; }
             if (d) closedir(d); VLOG("DM_VK_AFF_ALL=%#x: %d threads", a, n); } }

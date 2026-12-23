@@ -69,7 +69,7 @@
     X(DM_VK_ADPF_SPAN_ANY,       0, live, perf, "", 0, "1: the ADPF reports carry the frame's span against the game's shortest period (DM_VK_ADPF_SPAN 100) with any...") \
     X(DM_VK_AFF_ALL,             0, live, perf, "", 0, "=<mask>: sets the CPU affinity of every thread of the process to that CPU bit mask when the value changes...") \
     X(DM_VK_AFF_LANES,           0, live, perf, "", 0, "=<digits>: one phone core for each Switch core: the game's threads pinned to Switch core 0 run on the CPU of the first digit...") \
-    X(DM_VK_AFF_REPLAY,          -1, live, perf, "", 0, "=<mask>: sets the replay worker thread's CPU affinity to that CPU bit mask when the value changes; -1: kept on the...") \
+    X(DM_VK_AFF_REPLAY,          0, live, perf, "", 0, "=<mask>: sets the replay worker thread's CPU affinity to that CPU bit mask when the value changes; -1: kept on the...") \
     X(DM_VK_AHEAD_GROUP,         1, live, tex, "", 0, "1: hint up to eight pending samples under pressure (1 MiB outstanding), 2: measure the same group without early hints") \
     X(DM_VK_ATLAS_OBSERVE,       0, restart, tex, "", 0, "1: observe reuse of pool-named CPU images at area loads for up to 120 seconds (no cache changes)") \
     X(DM_VK_BANDS,               1, live, tex, "", 0, "0: a tracked block-linear 2D texture whose storage the CPU wrote is re-uploaded whole instead of only the...") \
@@ -145,7 +145,7 @@
     X(DM_VK_ATLAS_PREFETCH,      1, live, tex, "", 0, "0: baked-lighting and other data atlases are made at their first read through the texture pool, not when their slot is written") \
     X(DM_VK_ENC,                 1, live, sync, "", 0, "0: the replay makes its vkCmd* calls itself instead of through the command encoder thread (vka_enc.c,...") \
     X(DM_VK_ENC_BATCH,           4096, live, sync, "", 0, "=<bytes>: the replay feeds the command encoder thread in batches of that many bytes instead of waking it for...") \
-    X(DM_VK_ENC_SPIN,            50, live, sync, "", 0, "=<us>: how long the command encoder thread and the replay thread wait for each other on WFE before they sleep...") \
+    X(DM_VK_ENC_SPIN,            200, live, sync, "", 0, "=<us>: how long the command encoder thread and the replay thread wait for each other on WFE before they sleep...") \
     X(DM_VK_ENC_TAIL,            16384, live, sync, "", 0, "=<bytes>: the command encoder thread tells the replay thread how far it has got (its tail: a store, a full...") \
     X(DM_VK_EVENT_GATE,          VKS_AT_USE, restart, sync, "", 0, "0: a GPU wait for an event the CPU sets parks the replay of its queue, as in v0.2.8, instead of being a gate...") \
     X(DM_VK_EVENT_LOG,           VKS_AT_USE, restart, sync, "", 0, "=<n>: logs the first n parks, gates and releases at GPU waits: the queue, the submission, the wait and the...") \

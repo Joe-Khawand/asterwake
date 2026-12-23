@@ -75,8 +75,8 @@ int main(void) {
     /* the game moves one to another core; the switch goes off */
     moved = 1; second(12, 20); assert(nn[1] == -4 && nn[0] == -14);
     e_lead = 0; aff_check(); assert(nn[0] == -8 && nn[1] == -4);
-    /* both are on when nothing is set */
-    moved = 0; e_replay = e_lead = UNSET; aff_check(); second(12, 19); assert(self == 128 && nn[0] == -14 && nn[1] == -14 && nn[2] == -4);
+    /* with nothing set only the priority is on */
+    moved = 0; e_replay = e_lead = UNSET; aff_check(); second(12, 19); assert(self == ~0u && nn[0] == -14 && nn[1] == -14 && nn[2] == -4);
     return 0;
 }
 '''
