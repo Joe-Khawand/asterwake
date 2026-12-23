@@ -9,6 +9,7 @@
 #   sub sp, sp, xN      → xN rounded up to 16 first (Apple's kernel faults on a misaligned sp, Horizon does not; site_sp_align)
 #   sub sp, sp, #imm … add sp, sp, #imm with imm not a multiple of 16 → both rounded up to 16, when nothing between them reaches past the frame (odd_sp_frames)
 #   ldxr* / ldxp → ldaxr* / ldaxp, stxr* / stxp → stlxr* / stlxp: every exclusive access gets acquire or release ordering (exclusive_order_sites; the games ran on the Switch's Cortex-A57 without it, Apple cores need it)
+#   stlr* followed by a plain ldr* [Xn] → ldar*: the load sees no older value than the store allows (store_load_sites; two threads that each set a flag and read the other's hung without it)
 #   the completer of Trinity's per-frame rendezvous: dmb ish between its flag store and its load of the state word (trinity_completer_sites; exactly one such function in a module, or no change)
 #   spin wait loops     → a copy whose back-edges pass a spin gate (the host yields there; a busy poll costs nothing on the Switch, see "Spin waits")
 #   Registered cuts (CUTS of the patch files, restricted by NSO build ID, see "Registered patches"): before rewriting, the original bytes are asserted one by one and any mismatch aborts; results are listed in <name>.cuts.tsv
@@ -957,6 +958,26 @@ ORDERED = set(exclusive_order_sites(IMG, CODE_RANGES))   # changed_runs leaves t
 for o in ORDERED:
     struct.pack_into('<I', IMG, o, struct.unpack_from('<I', IMG, o)[0] | 0x8000)   # ldxr → ldaxr, stxr → stlxr, ldxp → ldaxp, stxp → stlxp
 if ORDERED: stats['exclusive_ordered'] = len(ORDERED)
+def store_load_sites(img, ranges):
+    """(offset, new word) of the plain loads right after a store-release that must see what another thread stored before it looked at that store: ldr* [Xn] → ldar* [Xn].
+    Two threads that each set a flag and then read the other's (Dekker's handshake) both read the old value when the load completes before the store is visible, and both sleep.
+    Armv8 allows that for stlr and a later plain ldr, not for stlr and ldar. The Switch's Cortex-A57 does not show it, Apple cores and the Thor's Cortex-X3 and A715 do: Unity's
+    ThreadedStreamBuffer hangs there (docs/reference/threads.md). Found by shape in every module: the first zero-offset load of a general register within 8 instructions after a
+    store-release, in a straight line (a condition's fall-through counts, a call, jump or return ends it), with nothing between that orders it already. Ordering only removes outcomes.
+    ponytail: a load with an offset in the instruction has no ldar form and stays plain; engines read atomics through an address of their own. A cave with a dmb ish if one turns up"""
+    out = {}
+    for s, e in ranges:
+        for m in re.finditer(rb'[\x08\x48\x88\xC8]', img[s:e]):   # the top byte of every stlr*: size << 6 | 0x08
+            o = s + m.start() - 3
+            if o & 3 or o < s or struct.unpack_from('<I', img, o)[0] & 0x3FFFFC00 != 0x089FFC00: continue
+            for p in range(o + 4, min(o + 36, e - 3), 4):
+                w = struct.unpack_from('<I', img, p)[0]
+                if w & 0x7C000000 == 0x14000000 or w & 0xFE000000 == 0xD6000000: break                          # b, bl; br, blr, ret
+                if w & 0xFFFFF3FF == 0xD50333BF or w & 0x3FFFFC00 in (0x08DFFC00, 0x085FFC00): break           # dmb of loads and stores; ldar*, ldaxr*
+                if w & 0x3FFFFC00 == 0x39400000: out[p] = w & 0xC00003FF | 0x08DFFC00; break
+    return sorted(out.items())
+for o, w in (found := store_load_sites(IMG, CODE_RANGES)): struct.pack_into('<I', IMG, o, w)
+if found: stats['store_load_ordered'] = len(found)
 def odd_sp_frames(img, ranges, md):
     """(sub offset, add offset, size) of stack frames whose size is not a multiple of 16: sub sp, sp, #imm, then within 64 instructions add sp, sp, #imm with the same imm. Horizon leaves stack
     alignment checking off for user code, Apple's kernel does not, so the first sp-based access in such a frame faults (SIGBUS, addr=0). Civilization VII's main has four hand-written blocks

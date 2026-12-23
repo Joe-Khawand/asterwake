@@ -149,13 +149,13 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 - **Fix:** type 3 compares the 64-bit value (`hle_thread.c`).
 - **Found on:** [Pokémon Legends: Z-A](../../dm/games/0100F43008C44000/README.md) (SDK 19.3.11): Z-A does not call it, but the SDK has it.
 
-### Unity's stream buffer handshake loses a wake-up on Apple cores
+### Unity's stream buffer handshake loses a wake-up
 
 - **Symptom:** boot stops before or soon after the first frame with the CPU at 0% and every guest thread waiting on a condition variable: the main thread in `nn::os::AcquireSemaphore` after posting a command to `UnityGfxDeviceWorker`, the worker in `AcquireSemaphore` too, one condition wait after it (`wait #` one higher); 3 of 5 Mac runs, at random points.
 - **Cause:** a memory-order race in the game's code, not a host bug. Unity 2018.4's `ThreadedStreamBuffer` (the ring buffer every Unity worker thread is fed through) wakes a sleeping side with a Dekker handshake: the reader that finds nothing sets "reader sleeping" with a store-release and loads the write position again before sleeping on its semaphore; a writer stores the write position with a store-release and then checks that flag (and the mirror pair for a writer short of space). The second access of each side is a plain `ldr`, and AArch64 lets a plain load complete before an earlier store-release is visible, so both sides can read the old value and neither signals. The Switch's Cortex-A57 allows it too, but Apple cores hit it within seconds.
-- **Fix:** a per-build cut turns each of those loads into a load-acquire (`ldar`), which a store-release before it orders after the store (eight sites in that build's `patches.py`); 14 of 14 runs boot and keep presenting.
-- **Found on:** [FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition](../../dm/games/0100CE4010AAC000/README.md) 1.0.0 and 1.0.3 (Unity 2018.4.2f1, SDK 8.2.1; its `patches.py`: 1.0.0 `main+0x1e425b0` and the stream functions after it, the same sites +0x25380 in 1.0.3).
-- **Check:** another Unity title that stops this way: look for `stlr` followed by a plain `ldr` of the other word in its `ThreadedStreamBuffer` (the functions around the `AcquireSemaphore` the worker waits in).
+- **Fix:** `patch_nso.py` turns the first plain load after a store-release into a load-acquire (`ldar`), which the store-release orders after the store (`store_load_sites`), in every module of every game, by shape: a zero-offset load of a general register within 8 instructions, in a straight line. `dm/tools/tests/test_store_load_order.py` checks the shape. Until 2026-12-22 this was a rule that recognised the four functions of Unity 2018.3 and 2018.4 by fingerprint; one function that differed made it skip all four.
+- **Found on:** [FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition](../../dm/games/0100CE4010AAC000/README.md) 1.0.0 and 1.0.3 (Unity 2018.4.2f1): 3 of 5 Mac runs hung, 14 of 14 booted with the loads changed. Pokemon Mystery Dungeon: Rescue Team DX 1.0.0 on the AYN Thor: a black screen at its second start, with the write position at 0x750f4, the worker's last look at it 0x750f0 and its "sleeping" flag set. The rule finds the eight known places there and 148 more.
+- **Check:** the two instruction sequences alone, 5 million rounds on the Thor: both threads missed each other 594,152 times on cores 3 and 7 and 1,424 times on cores 4 and 3 with `ldr`, never with `ldar`; the small cores 0 and 1 never did.
 
 ### Trinity's rendezvous loses its release on Apple cores
 

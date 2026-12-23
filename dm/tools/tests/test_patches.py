@@ -124,7 +124,6 @@ class Registry(unittest.TestCase):
         # engine-wide rules (engine_patches.py): function-matched cuts of a game's own modules, never of Nintendo's sdk, whatever the profile
         from nso_match import validate
         m = runpy.run_path(str(REPO / 'dm/tools/engine_patches.py'))
-        self.assertTrue(m['MATCH_CUTS'])
         self.assertFalse({k for k in m if k.isupper()} - {'MATCH_CUTS'}, 'engine_patches.py holds only MATCH_CUTS: no build-keyed tables')
         for module, rules in m['MATCH_CUTS'].items():
             self.assertNotEqual(module, 'sdk', "Nintendo's SDK fixes belong in sdk_patches.py")
