@@ -1,6 +1,7 @@
 package dev.nxnative.android;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -276,6 +277,21 @@ final class Readiness {
         if (support != null) return "1".equals(support) && facts.containsKey("driver.id") && facts.containsKey("gpu.device");
         return bundled && (turnip8xx(facts, bundledModel) || device == 0x43050a01L || bundledModel == 735 || bundledModel == 740
                 || bundledModel == 750 || bundledModel == 753);
+    }
+
+    /** Game settings › GPU driver features: the TU_DEBUG flag that turns each one from the driver's default to the other state (R.array.game_driver_features, in this order).
+     *  All of them act only while commands are recorded, so prepared shaders stay valid (vka_predict.h vkps_tu_debug has the same list). A driver ignores a flag it lacks */
+    static final String[] DRIVER_FEATURES = {"forcecb", "no_tess_gmem", "no_copy_batch", "no_pipeline_draw_state", "no_eocb_clean"};
+    /** Whether a feature is on when the driver decides (only the first one is off) */
+    static boolean driverFeatureDefault(int k) { return k > 0; }
+
+    /** Turnip's one TU_DEBUG line for a game's settings ("" = none): a later line of the same name replaces an earlier one, so the flags go into one */
+    static String tuDebug(boolean fp16, String features) {
+        List<String> flags = new ArrayList<>();
+        if (fp16) flags.add("fp16");
+        List<String> changed = Arrays.asList(features.split(","));
+        for (String f : DRIVER_FEATURES) if (changed.contains(f)) flags.add(f);
+        return flags.isEmpty() ? "" : "TU_DEBUG=" + String.join(",", flags);
     }
 
     /** Apply after all user lines. A driver override, a manual wait mode or skipped counts takes precedence. */

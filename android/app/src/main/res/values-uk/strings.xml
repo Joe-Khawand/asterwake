@@ -1571,6 +1571,16 @@
     <string name="boot_hold_skip">Пропустити</string>
     <string name="boot_hold_skip_note">Гра почнеться зараз і може пригальмовувати, поки решта компілюється.</string>
     <string name="game_fp16_default_precision">Точність за замовчуванням</string>
+    <string name="game_driver_features_title">Функції драйвера GPU</string>
+    <string name="game_driver_features_note">Частини драйвера Turnip, з наступного запуску. Драйвер без такої функції її пропускає.</string>
+    <string name="game_driver_features_changed">Змінено: %1$d</string>
+    <string-array name="game_driver_features">
+        <item>Сортування геометрії під час малювання</item>
+        <item>Теселяція за плитками</item>
+        <item>Копіювання групами</item>
+        <item>Стани малювання, готові заздалегідь</item>
+        <item>Очищення кешу після малювання</item>
+    </string-array>
     <string name="settings_build_preview">Ти користуєшся тестовою збіркою (v%1$s). Тестові збірки можуть ламати ігри. Стабільна v%2$s замінить її, коли вийде.</string>
     <string name="settings_build_preview_channel">Твій канал: %1$s. Коли вийде стабільна v%2$s, застосунок переведе тебе на неї.</string>
     <string name="settings_build_hotfix">Ти користуєшся хотфіксом (v%1$s): невеликим виправленням між щотижневими випусками. Наступний щотижневий випуск його містить.</string>

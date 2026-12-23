@@ -1505,6 +1505,16 @@
     <string name="game_fast_fp16_shader_math">Hızlı FP16 gölgelendirici matematiği</string>
     <string name="game_fp16_on_turnip_faster">Turnip\'te 16 bit yarım duyarlık: daha hızlı gölgelendirme, daha az ısı</string>
     <string name="game_fp16_default_precision">Varsayılan duyarlık</string>
+    <string name="game_driver_features_title">GPU sürücüsü özellikleri</string>
+    <string name="game_driver_features_note">Turnip sürücüsünün parçaları, sonraki başlatmadan itibaren. Özelliği olmayan sürücü bunu yok sayar.</string>
+    <string name="game_driver_features_changed">Değiştirilen: %1$d</string>
+    <string-array name="game_driver_features">
+        <item>Çizim sırasında geometriyi sırala</item>
+        <item>Karolarda mozaikleme</item>
+        <item>Toplu kopyalama</item>
+        <item>Önceden hazırlanan çizim durumları</item>
+        <item>Çizimden sonra önbelleği temizle</item>
+    </string-array>
     <string name="thor_preparing_driver">Grafik sürücüsü hazırlanıyor…</string>
     <string name="thor_quiet_screen">Alt ekranı kullan</string>
     <string name="thor_quiet_detail">Ayarlara göre istatistikleri, kapağı veya siyah ekranı gösterir.</string>

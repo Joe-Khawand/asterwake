@@ -27,7 +27,9 @@ final class RendererEnv {
         if (Prefs.skipLayersGame(id) && Prefs.skipLayers(c, id)) env.add("DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id));   // Game settings › Skip hidden layers
         if (partsByDefault(c, id)) { env.add("DM_VK_PARTS=1"); env.add("DM_VK_CLIP_CONTROL=1"); }   // (without depth clip control: two versions of a vertex shader)
         if (partsByDefault(c, id) && Readiness.turnip(facts(c, id), bundled(c, id))) env.add("DM_VK_VIN_RAW=1");   // right only where vertex fetch goes by the format alone
-        if (Prefs.fp16(c, id)) { env.add("TU_DEBUG=fp16"); env.add("FD_MESA_DEBUG=fp16"); }   // Game settings › Fast FP16 shader math
+        String tu = Readiness.tuDebug(Prefs.fp16(c, id), Prefs.driverFeatures(c, id));   // Game settings › Fast FP16 shader math, GPU driver features
+        if (!tu.isEmpty()) env.add(tu);
+        if (Prefs.fp16(c, id)) env.add("FD_MESA_DEBUG=fp16");
     }
 
     /**

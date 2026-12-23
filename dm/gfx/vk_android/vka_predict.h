@@ -141,6 +141,19 @@ static inline void vkps_header(vkps_hdr *h, const uint8_t uuid[16], uint64_t lib
     memset(h, 0, sizeof *h); memcpy(h->magic, VKPS_MAGIC, 8); memcpy(h->uuid, uuid, 16);
     h->lib = lib; h->gkey_size = sizeof(vka_gkey); h->layout = vka_pw_layout();
 }
+// What of TU_DEBUG changes a compiled part, as a hash (0: nothing). The flags of Game settings > GPU driver features act only while commands are recorded: with one of them
+// changed the stored parts stay right, so they are left out
+static inline uint64_t vkps_tu_debug(const char *s) {
+    static const char *const RECORD_ONLY[] = {"nocb", "forcecb", "no_eocb_clean", "no_tess_gmem", "no_copy_batch", "no_pipeline_draw_state"};
+    uint64_t h = 0;
+    for (s = s ? s : ""; *s; s += strspn(s, ", \n")) {
+        size_t n = strcspn(s, ", \n"); int skip = !n;
+        for (size_t i = 0; i < sizeof RECORD_ONLY / sizeof *RECORD_ONLY; i++) skip |= strlen(RECORD_ONLY[i]) == n && !memcmp(s, RECORD_ONLY[i], n);
+        if (!skip) h = vka_pw_fnv(s, n, h ? vka_pw_fnv(",", 1, h) : VKA_PW_FNV0);
+        s += n;
+    }
+    return h;
+}
 static inline uint64_t vkps_sum(const void *rec, uint32_t rlen, const void *blob, uint32_t blen) { return vka_pw_fnv(blob, blen, vka_pw_fnv(rec, rlen, VKA_PW_FNV0)); }
 // An entry's head and recipe at offset off of a file of size bytes (the blob is checked with the sum when it is loaded): 1 = a whole plain recipe whose blob is in the file
 static inline int vkps_ent_ok(const vkps_ent *e, const uint8_t *rec, uint64_t off, uint64_t size) {

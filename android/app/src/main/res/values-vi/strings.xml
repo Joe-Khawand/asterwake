@@ -1531,6 +1531,16 @@
     <string name="game_fast_fp16_shader_math">Tính toán shader FP16 nhanh</string>
     <string name="game_fp16_on_turnip_faster">Dùng độ chính xác một nửa 16 bit trên Turnip để tính toán shader nhanh hơn và giảm nhiệt</string>
     <string name="game_fp16_default_precision">Độ chính xác mặc định</string>
+    <string name="game_driver_features_title">Tính năng của trình điều khiển GPU</string>
+    <string name="game_driver_features_note">Các phần của trình điều khiển Turnip, từ lần khởi động sau. Trình điều khiển không có tính năng nào sẽ bỏ qua tính năng đó.</string>
+    <string name="game_driver_features_changed">Đã đổi: %1$d</string>
+    <string-array name="game_driver_features">
+        <item>Sắp xếp hình học trong khi vẽ</item>
+        <item>Chia nhỏ bề mặt theo ô</item>
+        <item>Sao chép theo nhóm</item>
+        <item>Trạng thái vẽ chuẩn bị trước</item>
+        <item>Dọn bộ nhớ đệm sau khi vẽ</item>
+    </string-array>
     <string name="thor_preparing_driver">Đang chuẩn bị trình điều khiển đồ họa…</string>
     <string name="thor_quiet_screen">Dùng màn hình dưới</string>
     <string name="thor_quiet_detail">Hiển thị số liệu, ảnh bìa hoặc màn hình đen theo cài đặt.</string>

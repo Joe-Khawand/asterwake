@@ -1495,6 +1495,16 @@
     <string name="game_fast_fp16_shader_math">快速 FP16 著色器運算</string>
     <string name="game_fp16_on_turnip_faster">Turnip 上的 16 位半精度：著色器更快，發熱更少</string>
     <string name="game_fp16_default_precision">預設精度</string>
+    <string name="game_driver_features_title">GPU 驅動程式功能</string>
+    <string name="game_driver_features_note">Turnip 驅動程式的各項功能，下次啟動時生效。沒有該功能的驅動程式會忽略它。</string>
+    <string name="game_driver_features_changed">已變更：%1$d</string>
+    <string-array name="game_driver_features">
+        <item>繪製時對幾何排序</item>
+        <item>區塊內曲面細分</item>
+        <item>批次複製</item>
+        <item>預先產生繪製狀態</item>
+        <item>繪製後清理快取</item>
+    </string-array>
     <string name="settings_build_preview">你正在使用預覽版（v%1$s）。預覽版可能導致遊戲出問題。穩定版 v%2$s 發佈後會取代它。</string>
     <string name="settings_build_preview_channel">你的更新頻道是%1$s：穩定版 v%2$s 發佈後，應用程式會將你切換到該版本。</string>
     <string name="settings_build_hotfix">你正在使用熱修復版（v%1$s）：兩次每週版本之間的小修復。下一個每週版本已包含它。</string>

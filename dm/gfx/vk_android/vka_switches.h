@@ -595,6 +595,6 @@
     X(FD_DEV_FEATURES,           VKS_AT_USE, driver, driver, "", 0, "enable_tp_ubwc_flag_hint=0|1 on an Adreno 740 with Turnip (vka_driver.c ubwc_hint, DM_VK_TU_UBWC_HINT=0 leaves it); a value set already is kept") \
     X(FD_MESA_DEBUG,             VKS_AT_USE, driver, driver, "", 0, "fp16 with TU_DEBUG (Fast FP16 shader math); Mesa's freedreno debug flags, read when the first device is made") \
     X(NXHOST_VK_SELFTEST,        VKS_AT_USE, restart, present, "", 0, "1: runs the Vulkan self-test at start") \
-    X(TU_DEBUG,                  VKS_AT_USE, driver, driver, "", 0, "fp16 when Game settings > Fast FP16 shader math is on (GameActivity); Turnip reads it when its first device is made") \
+    X(TU_DEBUG,                  VKS_AT_USE, driver, driver, "", 0, "fp16 when Game settings > Fast FP16 shader math is on, and the flags of Game settings > GPU driver features (RendererEnv); Turnip reads it when its first device is made") \
 
 #endif

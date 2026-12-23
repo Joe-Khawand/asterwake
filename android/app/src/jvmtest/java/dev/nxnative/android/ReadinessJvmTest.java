@@ -151,6 +151,9 @@ public final class ReadinessJvmTest {
         java.util.Set<String> paths = new java.util.HashSet<>(List.of("DM_SAVE", "DM_ROMFS", "HOME"));
         String[] ge = Readiness.gameEnv(List.of("DM_VK_DRIVER=/d/turnip", "DM_SAVE=/x", "FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1", "TU_DEBUG=startup", "HOME=/h", "DM_VK_DRIVER=system"), paths);
         check(String.join(",", ge).equals("DM_VK_DRIVER=/d/turnip,FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1,TU_DEBUG=startup,DM_VK_DRIVER=system"), "gameEnv: " + String.join(",", ge));
+        // One TU_DEBUG line for Fast FP16 and the driver features; a stored flag this version does not know is dropped
+        check(Readiness.tuDebug(false, "").isEmpty() && Readiness.tuDebug(true, "").equals("TU_DEBUG=fp16") && Readiness.tuDebug(false, "x").isEmpty(), "tuDebug: automatic adds nothing");
+        check(Readiness.tuDebug(true, "no_copy_batch,x,forcecb").equals("TU_DEBUG=fp16,forcecb,no_copy_batch"), "tuDebug: " + Readiness.tuDebug(true, "no_copy_batch,x,forcecb"));
         java.util.Set<String> known = new java.util.HashSet<>(List.of("DM_VK_PSO_ASYNC", "DM_VK_DRIVER", "DM_LANG", "DM_OVERLAY"));
         check(Readiness.unknownSwitches(List.of("DM_VK_PS0_ASYNC=1", "DM_LANG=fr", "FD_DEV_FEATURES=x", "DM_VK_PS0_ASYNC=2", "DM_NOPE=1"), known).equals(List.of("DM_VK_PS0_ASYNC", "DM_NOPE")),
                 "unknownSwitches: only DM_ names, once each");

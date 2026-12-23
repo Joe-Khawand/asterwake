@@ -1531,6 +1531,16 @@
     <string name="game_fast_fp16_shader_math">Perhitungan shader FP16 cepat</string>
     <string name="game_fp16_on_turnip_faster">Presisi setengah 16 bit di Turnip: perhitungan shader lebih cepat, panas berkurang</string>
     <string name="game_fp16_default_precision">Presisi default</string>
+    <string name="game_driver_features_title">Fitur driver GPU</string>
+    <string name="game_driver_features_note">Bagian dari driver Turnip, mulai start berikutnya. Driver yang tidak memilikinya akan mengabaikannya.</string>
+    <string name="game_driver_features_changed">Diubah: %1$d</string>
+    <string-array name="game_driver_features">
+        <item>Urutkan geometri saat menggambar</item>
+        <item>Teselasi per petak</item>
+        <item>Penyalinan sekaligus</item>
+        <item>Status gambar disiapkan lebih awal</item>
+        <item>Bersihkan cache setelah menggambar</item>
+    </string-array>
     <string name="thor_preparing_driver">Menyiapkan driver grafis…</string>
     <string name="thor_quiet_screen">Gunakan layar bawah</string>
     <string name="thor_quiet_detail">Tampilkan statistik, sampul, atau layar hitam sesuai pengaturan.</string>

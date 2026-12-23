@@ -192,6 +192,11 @@ static void test_store_format(void) {
     CHECK(memcmp(&a, &b, sizeof a), "another driver cache UUID gives another header (the store is discarded)");
     uuid[15] = 0; vkps_header(&b, uuid, 78);
     CHECK(memcmp(&a, &b, sizeof a), "another library gives another header");
+    CHECK(!vkps_tu_debug(NULL) && !vkps_tu_debug("forcecb,no_eocb_clean,no_tess_gmem,no_copy_batch,no_pipeline_draw_state") && !vkps_tu_debug("nocb"),
+          "driver flags that act only while commands are recorded leave the stored parts valid");
+    CHECK(vkps_tu_debug("fp16") == vka_pw_fnv("fp16", 4, VKA_PW_FNV0) && vkps_tu_debug("forcecb,fp16,no_copy_batch") == vkps_tu_debug("fp16"),
+          "fp16 keeps the hash it had, with or without them");
+    CHECK(vkps_tu_debug("nocbx") && vkps_tu_debug("fp16,nir") != vkps_tu_debug("fp16"), "any other flag makes other parts");
     struct { pwrec r; vka_gkey k; } rec; memset(&rec, 0, sizeof rec);
     rec.r = (pwrec){.kind = VKA_PW_GFX, .klen = sizeof(vka_gkey), .key = {1, 10}}; rec.k = full_key(0, RGBA8); rec.k.vin_static = 1;
     uint8_t blob[64]; memset(blob, 5, sizeof blob);

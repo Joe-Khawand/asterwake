@@ -1521,6 +1521,16 @@
     <string name="game_fast_fp16_shader_math">Szybkie obliczenia shaderów FP16</string>
     <string name="game_fp16_on_turnip_faster">16-bitowa połowiczna precyzja na Turnip: szybsze shadery, mniej ciepła</string>
     <string name="game_fp16_default_precision">Domyślna precyzja</string>
+    <string name="game_driver_features_title">Funkcje sterownika GPU</string>
+    <string name="game_driver_features_note">Części sterownika Turnip, od następnego uruchomienia. Sterownik bez danej funkcji ją pomija.</string>
+    <string name="game_driver_features_changed">Zmienione: %1$d</string>
+    <string-array name="game_driver_features">
+        <item>Sortowanie geometrii podczas rysowania</item>
+        <item>Teselacja w kafelkach</item>
+        <item>Kopie w jednej grupie</item>
+        <item>Stany rysowania przygotowane wcześniej</item>
+        <item>Czyszczenie pamięci podręcznej po rysowaniu</item>
+    </string-array>
     <string name="thor_preparing_driver">Przygotowywanie sterownika graficznego…</string>
     <string name="thor_quiet_screen">Używaj dolnego ekranu</string>
     <string name="thor_quiet_detail">Wyświetlaj statystyki, okładkę lub czarny ekran zgodnie z ustawieniami.</string>

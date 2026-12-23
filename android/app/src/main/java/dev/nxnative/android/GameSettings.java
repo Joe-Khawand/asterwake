@@ -607,6 +607,8 @@ final class GameSettings {
                 .says(Tx.s(R.string.game_less_cpu_a_pass_on), Tx.s(R.string.game_dynamic_rendering)));
         advanced.add(new Ui.Setting(a, "⚡", Tx.s(R.string.game_fast_fp16_shader_math), null).toggle(a, Prefs.fp16(a, id), (b, on) -> Prefs.fp16(a, id, on))
                 .says(Tx.s(R.string.game_fp16_on_turnip_faster), Tx.s(R.string.game_fp16_default_precision)));
+        advanced.add(new Ui.Setting(a, "🧪", Tx.s(R.string.game_driver_features_title), v -> driverFeatures(a, g, again))
+                .value(driverFeaturesLabel(a, id)).note(Tx.s(R.string.game_driver_features_note)).chevron(a));
         advanced.add(track(recRows, Recommend.PSO_ASYNC, new Ui.Setting(a, "🧵", Tx.s(R.string.game_background_pipelines), null)
                 .toggle(a, Prefs.psoAsync(a, id), (b, on) -> { Prefs.psoAsync(a, id, on); refresh[0].run(); })
                 .says(Tx.s(R.string.game_a_short_pop_in_not), Tx.s(R.string.game_made_when_first_drawn_may))));
@@ -1298,6 +1300,26 @@ final class GameSettings {
                           DlssTune.sharpName(DlssTune.SHARP_DEFAULT), GameUpscaler.ownDlssSharp(a, g.titleId), v -> GameUpscaler.dlssSharp(a, g.titleId, v), done);
     }
 
+    private static String driverFeaturesLabel(MainActivity a, String id) {   // Automatic, or how many differ from the driver's own choice
+        String own = Prefs.driverFeatures(a, id);
+        return own.isEmpty() ? Tx.s(R.string.game_automatic) : Tx.s(R.string.game_driver_features_changed, own.split(",").length);
+    }
+    private static void driverFeatures(MainActivity a, Game g, Runnable done) {   // Readiness.DRIVER_FEATURES (TU_DEBUG); read when the game starts
+        List<String> own = Arrays.asList(Prefs.driverFeatures(a, g.titleId).split(","));
+        String[] flags = Readiness.DRIVER_FEATURES;
+        boolean[] on = new boolean[flags.length];
+        for (int k = 0; k < on.length; k++) on[k] = own.contains(flags[k]) != Readiness.driverFeatureDefault(k);
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.game_driver_features_title), g.name))
+                .setMultiChoiceItems(Tx.arr(R.array.game_driver_features), on, (x, k, v) -> on[k] = v)
+                .setPositiveButton(Tx.s(R.string.game_save), (x, w) -> {
+                    List<String> changed = new ArrayList<>();
+                    for (int k = 0; k < on.length; k++) if (on[k] != Readiness.driverFeatureDefault(k)) changed.add(flags[k]);
+                    Prefs.driverFeatures(a, g.titleId, String.join(",", changed));
+                    done.run();
+                })
+                .setNeutralButton(Tx.s(R.string.game_automatic), (x, w) -> { Prefs.driverFeatures(a, g.titleId, ""); done.run(); })
+                .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
+    }
     private static void ramSaver(MainActivity a, Game g, Runnable done) {   // Prefs.ramSaverLevel (DM_VK_RAM_SAVER); read when the game starts
         StepSlider.dialog(a, Tx.s(R.string.game_ram_saver), " · " + g.name, Prefs.ramSaverNames(), Prefs.ramSaverLevel(a, g.titleId), null, null, Prefs.ramSaverNames()[Prefs.ramSaverDefault(a, g.titleId)],
                           Prefs.ownRamSaver(a, g.titleId), v -> Prefs.ramSaverLevel(a, g.titleId, v), done);

@@ -44,8 +44,7 @@ static uint32_t *pt_find(uint64_t id) {   // the part's slot, or the free one it
 }
 static uint64_t pt_check(const ptrec *r) { ptrec c = *r; c.check = 0; uint64_t h = vka_pw_fnv(&c, sizeof c, VKA_PW_FNV0); return h ? h : 1; }
 static void pt_header(vkps_hdr *h) {
-    const char *tu = getenv("TU_DEBUG");
-    vkps_header(h, V.props.pipelineCacheUUID, tu ? vka_pw_fnv(tu, strlen(tu), VKA_PW_FNV0) : 0); memcpy(h->magic, "NXVKPT02", 8);   // (its compile options, not a library: ptrec.id)
+    vkps_header(h, V.props.pipelineCacheUUID, vkps_tu_debug(getenv("TU_DEBUG"))); memcpy(h->magic, "NXVKPT02", 8);   // (its compile options, not a library: ptrec.id)
 }
 static void pt_close(void) {
     if (g_pt_fd >= 0) close(g_pt_fd);
