@@ -5982,6 +5982,8 @@ def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=Tr
     with open(os.path.join(pkg, 'source-programs.tsv'), 'w', encoding='ascii', newline='\n') as f:
         for (vs, fs), files in programs: f.write(f'{vs}\t{fs}\t{files}\n')
     with open(os.path.join(pkg, 'source-programs.rule'), 'w', encoding='ascii', newline='\n') as f: f.write(f'{SOURCE_PAIRS_RULE}\n')
+    # The movie library's enhancement network (ndve_shaders): the Vulkan replay leaves these out (vka_is_ndve_key), known by the pack they came from in every game
+    with open(os.path.join(pkg, 'film-networks.tsv'), 'w', encoding='ascii', newline='\n') as f: f.write(''.join(f'{k}\n' for k in t['order'] if '#NDVE' in keys[k][0]))
     sel = os.path.join(pkg, 'selected.txt')   # the keys whose code the package holds (DM_SPLIT_SELECTED): the phone's shaders step splits again when its selection needs others
     if KEEP is not None:
         with open(sel, 'w', encoding='utf-8', newline='\n') as f: f.write(''.join(k + '\n' for k in sorted(KEEP)))

@@ -5834,24 +5834,22 @@ int dm_sdk_ounce(void);
 static int g_nvn2 = -1;
 void vka_set_nvn2(int on) { g_nvn2 = on != 0; }
 int vka_nvn2(void) { if (g_nvn2 < 0) g_nvn2 = dm_sdk_ounce(); return g_nvn2; }   // first called at a dispatch or a capture, after the modules are loaded
-int vka_is_ndve_key(uint64_t k) {
-#ifdef DM_GENERIC_HOST
-    return 0;   // a generated profile has no known neural video-effect shaders
-#else
-    switch (k) {
-        case 0xc2fc2ddd604c25e7ull: case 0x4f41ccf24f163e0dull: case 0xba079f68ae288dbaull:
-        case 0xa8b4fb48fee0ccf8ull: case 0xe2eebd7ba18fe35full: case 0xe6be82d835fbe4d3ull:
-        case 0x9442573ee4ace011ull: case 0x0a56002cdc7e1fceull: case 0xd15370a382630d4eull:
-        case 0x7f7ff0f36b54d90full: case 0x5a7d69b067a7f011ull: case 0x329e4b0f0b3f2bc6ull:
-        case 0x7653fe5f6ef0b2f2ull: case 0xb6e34b46dea44278ull: case 0x3f18f89630c05813ull:
-        case 0x539ad3b353758de0ull: case 0xd72077c4b6cc264full: case 0xab9a92b55950ec02ull:
-        case 0xc41f451b88a050f6ull: case 0x55ee6dc89a2b64e2ull: case 0x49dff010b9832251ull:
-        case 0x8e98d86c0e4a7b53ull:
-            return 1;
-        default:
-            return 0;
-    }
-#endif
+// The movie library's enhancement network (NDVE) refines a film's decoded picture with tensor arithmetic an Adreno has no units for: 318 ms of the GPU a frame on the AYN Thor
+// (Ocarina of Time's menus at 3 fps; 60 without it), and the film shows without it. Its shaders are the ones the split found in such a pack: film-networks.tsv beside the
+// library (shader_split.py write_outputs), a key a line
+static uint64_t g_ndve[256]; static int g_ndve_n;
+static void ndve_load(void) {
+    const char *lib = vka_shader_lib_path(), *slash = strrchr(lib, '/'); char path[1100], line[32]; unsigned long long k;
+    snprintf(path, sizeof path, "%.*s/film-networks.tsv", slash ? (int)(slash - lib) : 1, slash ? lib : ".");
+    FILE *f = fopen(path, "r"); if (!f) return;
+    while (g_ndve_n < (int)(sizeof g_ndve / sizeof *g_ndve) && fgets(line, sizeof line, f)) if (sscanf(line, "%16llx", &k) == 1) g_ndve[g_ndve_n++] = k;
+    fclose(f);
+    if (g_ndve_n) VLOGQ(present, "film network: %d compute shaders left out (DM_VK_SKIP_NDVE=0 runs them)", g_ndve_n);
+}
+int vka_is_ndve_key(uint64_t k) {   // first called at a dispatch or for a pipeline, after the library is loaded
+    static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, ndve_load);
+    for (int i = 0; i < g_ndve_n; i++) if (g_ndve[i] == k) return 1;
+    return 0;
 }
 // A compute shader's float storage images bound to textures viewed in an integer format (Ocarina of Time packs RGB9E5 and R11G11B10 texels into integer bits and stores them
 // through R32_UINT texture views, agl_ndsr_vr_light a335c1db6270c355): on the Switch the shader's registers are written as the bound format's integers, bit for bit. The

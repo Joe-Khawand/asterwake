@@ -3,6 +3,7 @@ programs named only by the NDSR record table in the header, the pack let through
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
@@ -82,6 +83,18 @@ class NdveTests(unittest.TestCase):
         found = []
         split.scan_blob(pack(), 'Movie/Ndve/x.dat', found)
         self.assertEqual(len(found), 3)
+
+    def test_its_shaders_are_listed_for_the_replay(self):
+        """film-networks.tsv, beside the library: the shaders of such a pack and no other's (vka_is_ndve_key leaves them out)"""
+        found = []
+        split.scan_blob(pack(), 'Movie/Ndve/x.dat', found)
+        ctl_, code = ctl(0x14, 0x100, 0x100, group=(8, 8, 1)), bytes([0x19, 0x79, 9]) + bytes(0xfd)
+        other = [('Shader/a.bnsh', 'cs', bytes(ctl_), code)]
+        tables = split.split_tables([(n, split.last_entries(f), set(), {}) for n, f in (('film', found), ('scene', other))], [], [], [], 1, None, {}, None)
+        with tempfile.TemporaryDirectory() as d:
+            split.write_outputs(tables, d, None, None, None, None)
+            listed = (Path(d) / 'film-networks.tsv').read_text().split()
+        self.assertEqual(sorted(listed), sorted(split.skey(c, code) for _, _, c, code in found))
 
 
 if __name__ == '__main__':

@@ -636,7 +636,7 @@ VK_BUILD = REPO / 'dm/gfx/tools/vk_android_build.py'
 VK_BUILD_WIN = REPO / 'dm/gfx/tools/vk_android_win.py'   # vk_android_build.py with what Windows needs put around it (that file's header)
 SPLIT = REPO / 'dm/gfx/tools/shader_split.py'
 LIST_SEP = '\x1f'   # shader_split.py's list separator (path_list): the add-on roots it splits, any of which may hold a comma
-PAIR_LISTS = 'source-programs.tsv', 'source-programs.rule'   # beside the library: the shader pairs made before play, and the rule they were found by (shader_split.py SOURCE_PAIRS_RULE)
+PAIR_LISTS = 'source-programs.tsv', 'source-programs.rule', 'film-networks.tsv'   # beside the library: the shader pairs made before play, the rule they were found by (shader_split.py SOURCE_PAIRS_RULE) and the film shaders left out
 VK_LIB, VK_PREFIX = 'dmsh_vk.lib', 'v-'   # dmsh_abi_vk.h DMSH_VK_LIB_FILE / DMSH_VK_DIR_PREFIX
 
 
