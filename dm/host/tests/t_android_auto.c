@@ -33,7 +33,8 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_SHADING_RATE")) && !strcmp(v, "1"), "Turnip: coarse shading of Switch 2 games");
     CHECK((v = val(r, n, "DM_VK_RAWLOAD")) && !strcmp(v, "1"), "Turnip: raw loads through the entry kept last");
     CHECK((v = val(r, n, "DM_VK_ZSHARE_BIND_MB")) && !strcmp(v, "32"), "Turnip: large images of zeros take no memory");
-    CHECK(n == 13, "Turnip: 13 rules, got %d", n);
+    CHECK((v = val(r, n, "DM_VK_PRE_LAYOUT")) && !strcmp(v, "1"), "Turnip: one vertex part for every pixel shader");
+    CHECK(n == 14, "Turnip: 14 rules, got %d", n);
 
     // Qualcomm's driver (512.800 or later), mesh draws through compute, profile with every key
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .memu = 1, .vin_dyn_ext = 1, .prof_one_lane = 2, .prof_prepass_cut = 3, .prof_oq_split = 1}, r, 16);
