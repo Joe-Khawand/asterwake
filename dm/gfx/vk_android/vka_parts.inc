@@ -146,7 +146,7 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
         if (slot && g_pt[slot - 1].len) { r[i] = &g_pt[slot - 1]; n++; }
         else if (frame) return 0;   // (one part must be compiled: the background thread takes the other from here)
     }
-    if (!n) return 0;
+    if (!n) return have == 3;   // (3: another thread made both since the caller asked)
     uint64_t t0 = now_ns();
     if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > PT_FRAME_NS) return 0; }
     int ok = 0, bad = 0;

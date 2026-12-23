@@ -398,6 +398,7 @@
     X(DM_VK_PREFAULT,            VKS_AT_USE, restart, mem, "", 0, "0: placed maps are not faulted in after placing; a diagnostic to measure whether the driver needs it") \
     X(DM_VK_PRE_LAYOUT,          V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, pso, "", 0, "0 / 1: a vertex shader's library is made with its own bindings alone, once for all pixel shaders it is drawn with; default 1 on Turnip, 0 elsewhere (outside the Vulkan rules)") \
     X(DM_VK_PREPARE,             1, restart, pso, "", 0, "0: no boot hold: the prewarm list (vk_pipelines-<driver>.keys and the profile's seed,...") \
+    X(DM_VK_PREPARE_CACHED,      0, restart, pso, "", 0, "1: the boot hold (DM_VK_PREPARE) only loads the pipelines the driver's cache holds; one whose shader parts are...") \
     X(DM_VK_PREPARE_CLOCK,       1, live, pso, "", 0, "0: lets the guest clock run while the boot hold (DM_VK_PREPARE) keeps the game waiting, as before (default:...") \
     X(DM_VK_PREPARE_MAX_S,       0, restart, pso, "", 0, "=<s>: the longest the boot hold (DM_VK_PREPARE) keeps the game waiting; then the prewarm threads go on beside...") \
     X(DM_VK_PREPARE_SHOW_MS,     1000, live, pso, "", 0, "=<ms>: how long the boot hold must run before the host reports it to the launcher...") \

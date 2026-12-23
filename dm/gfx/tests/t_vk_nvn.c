@@ -698,10 +698,11 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_cnew(VkDevice d, const VkPipelineCacheCr
 static VKAPI_ATTR VkResult VKAPI_CALL m_cget(VkDevice d, VkPipelineCache c, size_t *n, void *b) {
     pthread_mutex_lock(&g_mmu); int i = mc_of(c); if (b) memcpy(b, g_mc[i].k, *n); else *n = g_mc[i].n * 8; pthread_mutex_unlock(&g_mmu); return VK_SUCCESS;
 }
+static int g_anylay;   // the layout left out of the key: a handle here, so another in each process
 static VKAPI_ATTR VkResult VKAPI_CALL m_make(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
     uint64_t h = 1; const VkBaseInStructure *x = ci->pNext; while (x && x->sType != VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT) x = x->pNext;
     if (x) h += ((const VkGraphicsPipelineLibraryCreateInfoEXT *)x)->flags;
-    if (ci->stageCount) h = vka_pw_fnv(&ci->layout, sizeof ci->layout, h);   // (as Turnip: the layout is in the key of a compiled part)
+    if (ci->stageCount && !g_anylay) h = vka_pw_fnv(&ci->layout, sizeof ci->layout, h);   // (as Turnip: the layout is in the key of a compiled part)
     pthread_mutex_lock(&g_mmu);
     for (uint32_t s = 0; s < ci->stageCount; s++) { for (int i = 0; i < 256; i++) if (g_mm[i].m == ci->pStages[s].module) h = vka_pw_fnv(&g_mm[i].h, 8, h);
         if (ci->pStages[s].pSpecializationInfo) h = vka_pw_fnv(ci->pStages[s].pSpecializationInfo->pData, ci->pStages[s].pSpecializationInfo->dataSize, h); }
@@ -763,7 +764,9 @@ static void g_parts(void) {
     n = join_first(u, S_VS, S_FSU, NVN_POLYGON_MODE_FILL, at); T(n == 0, "parts: a damaged entry covers %d pixels, expected 0 (left out)", n);
     n = join_until(u, S_VS, S_FSU, at); T(n == W * H, "parts: the damaged pair covers %d pixels once play made its parts, expected %d", n, W * H);
     char line[4096]; void mtl_pso_line(char *, size_t); mtl_pso_line(line, sizeof line); { char *q = strstr(line, "shader parts store"); printf("TIME %.200s\n", q ? q : line); } T(strstr(line, "5 loaded, 0 of another state, ") && !strstr(line, "state, 0 damaged"), "parts: the counts are %s", line);
+    vka_pso_save(1);   // (the keys drawn: the list of the group "held", run next in the same folder)
     LIST(1); r = nxhost_vk_prepare_parts(some, &two); T(r == 0 && STORED() == nv + 1, "parts: a list without most of the pairs keeps %d parts (result %d), expected %d", STORED(), r, nv + 1);
+    unlink(bl); unlink(ix); g_anylay = 1; r = nxhost_vk_prepare_parts(some, &two); T(r == 0 && STORED() == nv + 1, "parts: the first pair made for the next start gives %d parts (result %d), expected %d", STORED(), r, nv + 1);
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
 }
 
@@ -792,6 +795,24 @@ static void g_logged(void) {
     r = nxhost_vk_prepare_logged(some, &two); T(r == 0 && g_whole == made, "logged: the pass again returns %d after %d more, expected 0 and none", r, g_whole - made);
     int n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == W * H && g_whole == made, "logged: a draw of a recorded pipeline covers %d pixels with %d more made, expected %d and none", n, g_whole - made, W * H);
     vk.vkCreateGraphicsPipelines = g_create;
+}
+
+// A start after the group parts, in the same folder (DM_VK_PREPARE_CACHED): of the pipelines drawn there the driver's cache holds none, and only the first pair's parts are still stored. Its
+// pipeline is left to its draw, which is whole at once; the others are compiled ahead. With the switch off all are
+static VKAPI_ATTR VkResult VKAPI_CALL w_make(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
+    VkResult r = m_make(d, pc, n, ci, a, p); if (ci->stageCount > 1 && r == VK_SUCCESS && !(ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)) g_whole++; return r;
+}
+static void g_held(void) {
+    g_anylay = 1;
+    int nxhost_prepare_progress(void), on = atoi(getenv("DM_VK_PREPARE_CACHED")); if (!V.gpl) { printf("LIMIT held: no pipeline libraries on this driver\n"); g_limits++; return; }
+    g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = w_make; g_mkmod = vk.vkCreateShaderModule; vk.vkCreateShaderModule = m_mod;
+    g_cnew = vk.vkCreatePipelineCache; vk.vkCreatePipelineCache = m_cnew; g_cget = vk.vkGetPipelineCacheData; vk.vkGetPipelineCacheData = m_cget;
+    NVNtexture *a = rt32(); size_t at = 64 * K; for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
+    vka_pso_prepare_hold(); for (int i = 0; i < 3000 && (nxhost_prepare_progress() == -2 || (nxhost_prepare_progress() >= 0 && nxhost_prepare_progress() < 100)); i++) usleep(10000);
+    int whole = g_whole, st = nxhost_prepare_progress(), n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at);
+    printf("HELD switch %d: %d made whole, status %d\n", on, whole, st);
+    T(whole == 7 - on, "held: %d pipelines made whole before the first draw, expected %d", whole, 7 - on);
+    T(n == W * H, "held: the first draw covers %d pixels, expected %d", n, W * H);
 }
 
 // t_vk_nvn prepare <library> <pairs> <workers> [list]: time and storage of the shader parts of a real library's shaders, in the current folder. The pairs are the first ones of
@@ -847,16 +868,17 @@ int main(int argc, char **argv) {
     if ((argc == 5 || argc == 6) && !strcmp(argv[1], "prepare")) { setenv("DM_VK_PSO_ASYNC", "2", 1); return prepare(argv[2], atoi(argv[3]), atoi(argv[4]), argv[5]); }
     setenv("DM_VK_ZSHARE_BIND_MB", "4", 0);
     setenv("DM_VK_CLIP_CONTROL", "1", 0);   // (every other group uses the depth range 0 to 1, where it changes nothing)
-    if (argc == 2 && (!strcmp(argv[1], "joins") || !strcmp(argv[1], "parts"))) setenv("DM_VK_PSO_ASYNC", "2", 1);   // (read once: the group runs alone)
-    if (argc == 2 && !strcmp(argv[1], "parts")) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
-        for (int i = 0; i < 3; i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
+    if (argc == 2 && (!strcmp(argv[1], "joins") || !strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) setenv("DM_VK_PSO_ASYNC", "2", 1);   // (read once: the group runs alone)
+    if (argc == 2 && !strcmp(argv[1], "held")) { setenv("DM_VK_PREWARM", "2", 1); setenv("DM_VK_PREPARE_CACHED", "1", 0); }
+    if (argc == 2 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
+        for (int i = 0; i < 3 && strcmp(argv[1], "held"); i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
     if (argc == 2 && !strcmp(argv[1], "logged")) { setenv("DM_VK_PREWARM", "0", 1); setenv("DM_VK_PSO_ASYNC", "0", 1); setenv("DM_VK_SHLIB", "./parts.dmsh", 1);   // (as the import process: alone, with no prewarm of its own)
         if (!getenv("T_LOGGED")) for (int i = 0; i < 4; i++) { char k[1100]; snprintf(k, sizeof k, "%s%s", getenv("DM_VK_PCACHE"), ((const char *[]){"", ".keys", ".unfinished", ".busy"})[i]); unlink(k); } }
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"joins", g_joins}};
-    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_parts && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
+        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}};
+    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
 }
