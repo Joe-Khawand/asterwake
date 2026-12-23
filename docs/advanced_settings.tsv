@@ -855,6 +855,7 @@ DM_VK_POOL_FB_EARLY	developer	Diagnostics			text			both
 DM_VK_POOL_HANDLES	developer	Diagnostics			text			both							
 DM_VK_POOL_HANDLES_LOG	developer	Diagnostics			text			both							
 DM_VK_POOL_REFRESH	developer	Graphics			text			both							
+DM_VK_POOL_REL_NULL	developer	Diagnostics			text			both							
 DM_VK_POOL_REL_REWRITE	developer	Diagnostics			text			both							
 DM_VK_POOL_REWRITE	developer	Diagnostics			text			both							
 DM_VK_POOL_SHARE	developer	Graphics			text			both							

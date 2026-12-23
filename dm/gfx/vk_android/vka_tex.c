@@ -6840,6 +6840,12 @@ static void hostwrite_match_locked(VkCommandBuffer cb) {   // (g_tmu held) the r
     pthread_mutex_lock(&g_hwq_mu); memcpy(g_hwr, g_hwq, (size_t)g_nhwq * sizeof *g_hwq); g_nhwr = g_nhwq; g_nhwq = 0; pthread_mutex_unlock(&g_hwq_mu);
 }
 static int u64_cmp(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
+// g_tdflag of an ID whose slot names a released image. With no image to name instead, its slot gets the null descriptor: kept, it named freed memory, and a pool read of
+// it lost the device on a GPU whose reads of unmapped memory fault (Mali-G715, 2026-12-23: a lit surface read a 56 MB image evicted 20 s before). A slot whose image still
+// lives keeps it, as before. DM_VK_POOL_REL_NULL (live, default 1).
+// ponytail: Qualcomm's own driver crashes on null image views in vkUpdateDescriptorSets, so its slots stay as they were; a 1x1 placeholder view if it ever faults there
+enum { TD_GONE = 2 };
+static int rel_null(void) { return V.null_desc && V.driver_id != VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_ENV("DM_VK_POOL_REL_NULL", 1); }
 static void rel_rewrite_locked(void) {   // the IDs whose slot names a released image (g_rel; g_rel_over: any image not in the maps), written again now (caller holds g_tmu)
     qsort(g_rel, (size_t)g_nrel, sizeof *g_rel, u64_cmp);
     unsigned n = 0, lim = g_ntreg < (int)g_ntex_slots ? (unsigned)g_ntreg : g_ntex_slots;
@@ -6852,6 +6858,7 @@ static void rel_rewrite_locked(void) {   // the IDs whose slot names a released 
         // once, Ocarina of Time's pool-only lightmaps, evicted while unused by draws, were remade thousands at a time: 6,700 live images, out of memory, the field froze)
         if (g_tver) atomic_fetch_add_explicit(&g_tver[id], 1, memory_order_release);
         dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, (int)id);
+        g_tdflag[id] = TD_GONE;
         n++;
     }
     g_rel_n += (uint64_t)g_nrel; g_rel_ids += n;
@@ -7157,7 +7164,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
     int late[64], nlate = 0; g_prep_n++;   // (slot_late_locked: at most 64 put off at a time)
     for (int k = 0; k < g_ntd; k++) {
-        int id = g_tdirty[k]; g_tdflag[id] = 0;
+        int id = g_tdirty[k], gone = g_tdflag[id] == TD_GONE; g_tdflag[id] = 0;
         if (id >= (int)(g_treg[id].img ? g_nimg_slots : g_ntex_slots)) { VRED_ONCE("texture ID %d beyond the table", id); continue; }
         // Only a new image made by this prepare can have its first fence overestimated
         // here. Leave earlier images, including those made by a parked part, alone.
@@ -7166,7 +7173,10 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         uint64_t ser = 0; write_tex(id, cb, &w[nw], &ii[nw], &ser);
         if (fresh && g_tdflag[id]) fresh = 0;   // re-registered while write_tex let go of g_tmu
         if (!w[nw].dstBinding && ser) { int l = slot_late_locked(id, ser, fresh); if (l == 1) late[nlate++] = id; if (l) continue; }   // (its slot keeps the image it names until the next prepare)
-        if (w[nw].pImageInfo->imageView && slot_put_locked((int)w[nw].dstBinding, id, w[nw].pImageInfo->imageView, ser, 2)) nw++;   // (a slot that holds that view already: not written again)
+        if (gone && !w[nw].pImageInfo->imageView && !w[nw].dstBinding && rel_null() && vkps_clear(&g_sv[0], (uint32_t)id)) {
+            static uint64_t nc; if (++nc <= 4 || !(nc & (nc - 1))) VLOGQ(pool, "pool slot %d: its image was released and has no successor: null descriptor (%llu so far)", id, (unsigned long long)nc);
+            nw++;
+        } else if (w[nw].pImageInfo->imageView && slot_put_locked((int)w[nw].dstBinding, id, w[nw].pImageInfo->imageView, ser, 2)) nw++;   // (a slot that holds that view already: not written again)
         if (nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
     }
     g_ntd = 0;

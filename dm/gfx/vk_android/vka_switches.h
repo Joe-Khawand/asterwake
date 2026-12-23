@@ -377,6 +377,7 @@
     X(DM_VK_POOL_HANDLES,        1, live, pool, "", 0, "0: compute dispatches with a pool no longer make the images named by the handles in their uniform buffers before they run (default 1)") \
     X(DM_VK_POOL_HANDLES_LOG,    0, live, pool, "", 1, "=<lines>: with DM_VK_BIND_LOG, every handle of the logged dispatches: its texture and the slot image") \
     X(DM_VK_POOL_REL_REWRITE,    1, live, pool, "", 0, "0: a released pool-named image does not get its pool slots rewritten (default 1)") \
+    X(DM_VK_POOL_REL_NULL,       1, live, pool, "", 0, "0: a pool slot whose image was released keeps naming it until it gets another (default 1: null descriptor)") \
     X(DM_VK_POOL_REWRITE,        0, live, pool, "", 1, "=<n>: rewrites the texture pool tables (a change re-runs it)") \
     X(DM_VK_POOL_REFRESH,        0, restart, pool, "", 0, "Refresh a pending sampled slot after a GPU write when earlier pool reads have completed") \
     X(DM_VK_POOL_SHARE,          1, live, pool, "", 0, "0: a pool slot names only an image made for its texture's serial, as before 0.3.44-aw14; by default a texture...") \
