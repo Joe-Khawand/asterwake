@@ -97,6 +97,7 @@ static int vka_pso_checkpoint(void) {
     for (int k = 1; k <= 109 && (seen[k] || k == 22); k++) saved++;
     return !write_error;
 }
+static void vka_pso_logged_open(void) {}   // t_vk_nvn.c tests the real one
 static int vka_cache_replace(const char *path, const char *data, size_t n) {
     unsigned done;
     assert(sscanf(data, "1 %*x %u", &done) == 1 && done <= saved);
