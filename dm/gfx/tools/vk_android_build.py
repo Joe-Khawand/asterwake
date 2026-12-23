@@ -1822,15 +1822,22 @@ if not want:
         if n == 'spv': shutil.rmtree(os.path.join(out, n))
 
 
+# The translator's own messages (dmsh_xlate Log) that mean an instruction or a read was left out: the shader is made all the same and may draw wrongly. Its other messages say how it
+# solved something, and attribute 0x5C is the shading rate a vertex shader may name (Mesa: NAK_ATTR_VPRS_TABLE_INDEX): without it every pixel is shaded
+GAP = re.compile(r'translator: (?!Attribute offset 0x5C )(.*(?:not implemented|[Uu]nimplemented|not valid|not supported|[Uu]nsupported|Invalid|Unknown|Failed to|No enough|dropped|will be removed).*)')
+def gaps_of(notes): return {re.sub(r' at 0x[0-9A-F]+| \(0x([0-9A-F]{4})[0-9A-F]{12}\)', lambda a: f' ({a[1]}...)' if a[1] else '', m[1]) for m in map(GAP.match, notes) if m}   # one a shader and kind
+
+
 def reflection_counts(results):
     # The reflections made here (a kept entry's is in the older library), counted one at a time: as a list, a large game's (StoredRefl) would all be in memory again
     S, fl, var, caps, exts, kinds, dr, hm, bad_nr, bad_uk = collections.Counter(), *(collections.Counter() for _ in range(9))
-    mx = collections.defaultdict(int)
+    mx = collections.defaultdict(int); gaps = {}   # message: the shaders
     for r in results:
         if r[1] != 'ok': continue
         x = refl_of(r[3][0])
         if x.get('reused'): continue
         bs, c0 = x['bindings'], x['drv_reads'].get('0', {})
+        for g in gaps_of(x.get('notes', ())): gaps.setdefault(g, []).append(r[0])
         S['ok'] += 1; S['gl_depth'] += bool(x['flags'] & VK['F_GL_DEPTH']); S['soft64'] += bool(x['flags'] & VK['F_SOFTFLOAT64'])
         fl.update(n for n, v in VK.items() if n.startswith('F_') and x['flags'] & v)
         var.update(x['variants']); caps.update(x['caps']); exts.update(x['exts']); hm.update(x['hmma_fns']); dr.update(x['drv_reads'].keys())
@@ -1843,7 +1850,7 @@ def reflection_counts(results):
         S['c0_base'] += x['stage'] == 'vs' and abi.C0_BASE_INSTANCE in c0.get('offsets', ()); S['c0_dyn'] += bool(c0.get('dynamic'))
         S['f64'] += 'Float64' in x['caps']; S['vs_pad'] += bool(x['vs_pad']); S['vin'] += sum(1 for t in x['vin'].values() if t)
         S['hmma_lds'] += x.get('hmma_lds') or 0; S['hmma_lds_n'] += bool(x.get('hmma_lds')); S['lds'] += VK['MOD_SHUFFLE_LDS'] in x['variants']
-    return S, fl, var, caps, exts, kinds, dr, hm, bad_nr, bad_uk, mx
+    return S, fl, var, caps, exts, kinds, dr, hm, bad_nr, bad_uk, mx, gaps
 
 
 # Take the summary before releasing results. A retry after the write needs only the library.
@@ -1907,7 +1914,7 @@ if resuming:
 else:
     # ---- summary
     st = collections.Counter(r[1] for r in results)
-    S, fl, var, caps, exts, kinds, dr, hm, bad_nr, bad_uk, mx = counts if counts is not None else reflection_counts(results)
+    S, fl, var, caps, exts, kinds, dr, hm, bad_nr, bad_uk, mx, gaps = counts if counts is not None else reflection_counts(results)
     if REUSED: print(f'kept from older libraries: {len(REUSED)} shaders (the counts below are of the {S["ok"]} translated here)')
     print(f'shaders {len(results)}: ok {st["ok"]}, ' + ', '.join(f'{k} {v}' for k, v in st.items() if k != 'ok'))
     print('  by stage: ' + ', '.join(f'{s} {n}/{m}' for s, m in sorted(collections.Counter(STAGE_OF[r[0]] for r in results).items())
@@ -1927,6 +1934,8 @@ else:
     print('most set-0 bindings in one shader: ' + ', '.join(f'{s} {n}' for s, n in sorted(mx.items())) + f' (range {VK["STAGE_BINDINGS"]} a stage)')
     print(f'shaders with a binding whose slot was not decoded {S["noreg"]}, with an unrecognized binding kind {S["unk"]}')
     for e, n in (bad_nr + bad_uk).most_common(8): print(f'  {n:5d}  {e}')
+    if gaps: print(f'shaders the translator left something out of, they may draw wrongly: {len(set().union(*gaps.values()))}')   # (no [RED]: the app shows the last such line as why a step stopped)
+    for g, ks in sorted(gaps.items(), key=lambda i: -len(i[1]))[:12]: print(f'  {len(ks):5d}  {g} ({", ".join(ks[:3])})')
     print(f'min / max / clamp made NaN-exact (NMin / NMax / NClamp): {S["precise"]} in {S["precise_n"]} shaders')
     print('driver segment reads: ' + (', '.join(f'c{b} in {n} shaders' for b, n in sorted(dr.items())) or 'none') +
           f'; vertex shaders reading the base instance word c0 + {abi.C0_BASE_INSTANCE:#x}: {S["c0_base"]}' +

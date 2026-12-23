@@ -82,7 +82,8 @@ The Thor's completed offline pass checked 8,092 base compute programs. The next 
 
 - A crash seen once in dozens of runs, in a run slowed by another game on the same GPU: the game's own wait at `main+0x2ecff24` (`ldarb` on a thread object at +0x285, in a loop that sleeps between reads) read an alias page just unmapped, right after `[mem] alias region mapped` fell. Not caused by the host's page protection, which does not unmap; whether the host unmaps earlier than Horizon would is not known.
 - The 12x12 cube the vertex shader mixes with the probe values holds 4 to 27 with `tex_flush_upload`, and read zeros without it.
-- The guard band cull's real meaning, and the vertex output at `a[0x5c]` that 4,771 vertex shaders write and the translator drops (probably a shading rate, not checked).
+- The guard band cull's real meaning.
+- The vertex output at `a[0x5c]` that 4,771 vertex shaders write is the shading rate palette's index (Mesa's `NAK_ATTR_VPRS_TABLE_INDEX`). The translator drops it, so every pixel is shaded: the picture is right, and what it would save is not measured.
 - `nn::codec VP9: busy (result 3603), a packet refused with 12 pictures waiting for a released buffer` (4 lines at the first movie; since the decoder has its own thread the line also counts the packets still to decode, not seen on this game yet; a red line until a refusal was known to be no fault); the movies seen play.
 - A `pso_manifest.tsv` has not been recorded, so the first race compiles pipelines as it goes.
 - What `nvnTextureViewCompare`'s return value means is taken from its name.

@@ -150,6 +150,15 @@ class Results(unittest.TestCase):
         self.assertNotIn('raw_validation', row(err))
         self.assertEqual(row(err)['architecture'], '?')
 
+    def test_what_the_translator_left_out_is_named(self):   # the preparation's log counts these; how it solved something else is not one of them
+        src = (TOOLS / 'vk_android_build.py').read_text(); ns = {'re': re}
+        exec(src[src.index('GAP = re.compile('):src.index('def reflection_counts(')], ns)
+        self.assertEqual(ns['gaps_of'](['translator: Shader instruction Jmx is not implemented.', 'translator: Invalid instruction at 0x0001A8 (0x5080000000000000).',
+                                        'translator: Invalid instruction at 0x0002F0 (0x5080000000000000).', 'translator: Attribute offset 0x2C is not valid.', 'translator: Attribute offset 0x5C is not valid.',
+                                        'translator: Global memory operation "Load" traced to no storage buffer: it goes through the memory pool table.',
+                                        'FP64 lowered to FP32 (DoubleToFloat)']),
+                         {'Shader instruction Jmx is not implemented.', 'Invalid instruction (5080...).', 'Attribute offset 0x2C is not valid.'})
+
     def test_not_a_result(self):
         (self.res / '0000000000000011.r').write_bytes(b'not a result')
         self.assertEqual(self.ns['result_file'](str(self.res / '0000000000000011.r')), (None, False))
