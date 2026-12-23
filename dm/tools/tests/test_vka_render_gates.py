@@ -293,6 +293,15 @@ int main(void) {
         code += draw[start:draw.index('\n', draw.index('static VkViewport draw_viewport(', start)) + 1]
         code += r"""
 // The attachmentless branch in rp_begin still needs an area for shader side effects.
+#define VLOG(...) (void)0
+#define VKA_NSTAGE 8
+#define VKA_ENV(name, value) idle_skip
+typedef struct { int gs_fx; } vka_shader;
+static int idle_skip, counting;
+static int vka_oq_counting(void) { return counting; }
+static struct { int n[VKA_NSTAGE], pool[VKA_NSTAGE]; vka_res r[VKA_NSTAGE][2]; } g_wk;
+""" + draw[draw.index('static int draw_writes('):draw.index('// After a game barrier taken inside the pass')] + r"""
+static vka_shader *const *sh;
 static int no_targets(const vka_dstate *d, unsigned width, unsigned height) {
     uint32_t w = UINT32_MAX, h = UINT32_MAX, layers = UINT32_MAX;
     if (0) {}
@@ -312,7 +321,24 @@ static void check(const vka_dstate *d, const char *label, int explicit_zero) {
         failures++;
     }
 }
+// A draw without a target is left out only when nothing at all can observe it
+static void idle_draws(void) {
+    static vka_shader vs, fs; vka_shader *const both[VKA_NSTAGE] = {&vs, &fs}; sh = both;
+    vka_dstate d; vka_dstate_reset(&d); d.vp_mask = 1; d.vp[0][2] = d.vp[0][3] = 6144;
+    g_wk.n[1] = 1; g_wk.r[1][0].what = VKA_R_TEX;
+    assert(no_targets(&d, 6144, 6144) == 1);                     // the switch is off
+    idle_skip = 1; assert(no_targets(&d, 0, 0) == -1);
+    counting = 1; assert(no_targets(&d, 6144, 6144) == 1); counting = 0;
+    d.tf_on = 1; assert(no_targets(&d, 6144, 6144) == 1); d.tf_on = 0;
+    g_wk.pool[0] = 1; assert(no_targets(&d, 6144, 6144) == 1); g_wk.pool[0] = 0;
+    g_wk.n[0] = -1; assert(no_targets(&d, 6144, 6144) == 1); g_wk.n[0] = 0;
+    g_wk.r[1][0].what = VKA_R_IMG; assert(no_targets(&d, 6144, 6144) == 1); g_wk.r[1][0].what = VKA_R_TEX;
+    g_wk.r[1][0].flags = DMSH_VK_BF_RW; assert(no_targets(&d, 6144, 6144) == 1); g_wk.r[1][0].flags = 0;
+    assert(no_targets(&d, 0, 0) == -1);
+    idle_skip = 0;
+}
 int main(void) {
+    idle_draws();
     for (lower = 0; lower <= 1; lower++) {
         vka_dstate d;
         p_viewports other = {.first=1, .n=1, .v={{2,3,4,5}}}, zero = {.n=1, .v={{12,16,80,40}}};

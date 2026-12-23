@@ -1286,8 +1286,9 @@ static void pass_redrawn(vka_img *const *im, int n) {
     for (int i = 0; i < n && ok; i++) if (!(ok = im[i] && im[i]->wr_prev && f - im[i]->wr_prev <= 2)) vka_pso_kept_im = im[i];
     vka_pso_redrawn = ok;
 }
-// Opens the pass over the bound targets: 0 = it cannot (no target can be an attachment), logged
-static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d, int capture) {
+// Opens the pass over the bound targets: 0 = it cannot (no target can be an attachment), logged; -1 = no pass needed: the draw has no target and no other effect
+static int draw_idle(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d);
+static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d, int capture, vka_shader *const sh[VKA_NSTAGE]) {
     if (R.on) { if (!g_pass_keep || (rt_same(rt, has_rt, &R.rt, R.has_rt) && rp_area_fits(sc, has_sc, d, rt, has_rt))) return 1; vka_rp_end(); }   // a new SET_RT of other targets ends the pass at its first draw (exec does not)   // a new SET_RT of other targets ends the pass at its first draw (exec does not)
     if (vka_ind_split()) { void vka_part_split(void); vka_part_split(); }   // DM_VK_IND_PEEK=4: the work before this pass in a part of its own (ind_peek)
     if (PC.n && !rt_same(rt, has_rt, &PC.rt, 1)) pc_flush();                             // clears of other targets: done before
@@ -1370,6 +1371,12 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     }
     else if (w == UINT32_MAX) {   // no attachment at all (rasterizer discard, or targets Vulkan cannot take): the viewport's size, for side effects
         if (!d->vp_mask) { VRED_ONCE("a draw with no render target and no viewport: skipped"); return 0; }
+        // A sparse texture's unmapped level is no target here and drops what the console draws into it: a pass of the viewport's size (6144x6144 for a virtual shadow map)
+        // would shade every pixel for nothing (DM_VK_IDLE_SKIP)
+        if (VKA_ENV("DM_VK_IDLE_SKIP", 1) && draw_idle(sh, d)) {
+            static int told; if (!told++) VLOG("a draw with no target and no other effect: left out (DM_VK_IDLE_SKIP), %gx%g", fabsf(d->vp[0][2]), fabsf(d->vp[0][3]));
+            return -1;
+        }
         w = (uint32_t)fabsf(d->vp[0][2]); h = (uint32_t)fabsf(d->vp[0][3]); if (!w) w = 1; if (!h) h = 1; layers = 1;
     }
     R.full_w = w; R.full_h = h; R.area_cut = 0;
@@ -3136,6 +3143,12 @@ static int draw_writes(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) {
         for (int i = 0; i < g_wk.n[st]; i++) if ((r[i].flags & DMSH_VK_BF_RW) || r[i].what == VKA_R_IMG || r[i].what == VKA_R_GMEM_LOG) return 1;
     }
     return 0;
+}
+// Without a target the draw changes nothing: its bindings are all known and none writes memory, and no counter or transform feedback sees it
+static int draw_idle(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) {
+    if (d->tf_on || vka_oq_counting()) return 0;
+    for (int st = 0; st < VKA_NSTAGE; st++) if (sh[st] && (g_wk.n[st] < 0 || g_wk.pool[st])) return 0;
+    return !draw_writes(sh, d);
 }
 // After a game barrier taken inside the pass (vka_rp_game_barrier): this draw needs the pass ended first when it writes memory (earlier draws of the pass may read what it
 // overwrites), reads the texture pool directly (any texture, the pass's targets among them), or samples a texture whose image the pass draws into
@@ -5172,7 +5185,9 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // for a game that sets more than one)
     const vka_shader *last_vp = mesh ? sh[7] : sh[2] ? sh[2] : sh[4] ? sh[4] : sh[0];
     d->vp_many = last_vp->multi_vp == 1 || ((d->scx_mask | (d->vp_mask & ~1u)) && vka_shader_multi_vp((vka_shader *)last_vp));
-    if (!rp_begin(rt, has_rt && !capture, sc, has_sc, d, capture)) { COUNT_SKIP(VKS_PASS); return; }
+    int pass = rp_begin(rt, has_rt && !capture, sc, has_sc, d, capture, sh);
+    if (!pass) { COUNT_SKIP(VKS_PASS); return; }
+    if (pass < 0) return;
     if (mdi_step && src.ind) R.mdi = src;
     if ((R.df || R.sf) && !R.dread && depth_sampled(sh, d)) R.dread = 1;
     if (!R.swrite && draw_writes(sh, d)) {

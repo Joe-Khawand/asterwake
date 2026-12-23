@@ -221,6 +221,7 @@
     X(DM_VK_HOOKDIR,             VKS_AT_USE, restart, dev, "", 0, "=<folder>: where libadrenotools' hook libraries are for DM_VK_DRIVER; default the folder libnxhost.so was...") \
     X(DM_VK_HOSTMEM,             0, restart, mem, "", 0, "=1: the instance and the device are made with an allocator of the replay's (vka_hostmem.c), and the memory...") \
     X(DM_VK_I64_PTR,             VKS_AT_USE, restart, shader, "", 0, "Lower pointer-only Int64 use to two 32-bit words. Enabled by default without shaderInt64.") \
+    X(DM_VK_IDLE_SKIP,           1, live, draw, "", 0, "0: a draw with no render target and no other effect (no shader write, query or capture) still opens a pass and is drawn") \
     X(DM_VK_ID_LOG,              0, live, tex, "", 0, "=<first texture ID>: id log: lines for that texture ID and the DM_VK_ID_LOG_N - 1 after it: each registration...") \
     X(DM_VK_ID_LOG_N,            16, live, tex, "", 0, "=<n>: with DM_VK_ID_LOG, how many texture IDs from the first one are logged") \
     X(DM_VK_IMGMEM,              1, live, tex, "", 0, "images smaller than both 4 MiB and the block size can share blocks of their memory type...") \
