@@ -4747,7 +4747,7 @@ static void img_written_locked(vka_img *im, const char *file, int line, int kind
     // The draw confirms a target bind later, when a draw is actually recorded.
     // Don't retain an image here. An extra reference would prevent parking.
     if (!g_wb_mips && im->mip_pgen && im->L.size <= VKTL_PARK_ONCE_MAX &&
-        VKA_ENV("DM_VK_MIP_WRITEBACK", DM_GAME_TEX_MIP_WRITEBACK)) g_wb_mips = 1;
+        VKA_ENV("DM_VK_MIP_WRITEBACK", 1)) g_wb_mips = 1;
     if (img_wb_kind(im) && !im->wb_pending) {
         if (g_nwb == g_wbcap) { g_wbcap = g_wbcap ? 2 * g_wbcap : 32; g_wb = realloc(g_wb, (size_t)g_wbcap * sizeof *g_wb); }
         im->wb_pending = 1; im->refs++; g_wb[g_nwb++] = im;
