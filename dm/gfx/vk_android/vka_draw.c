@@ -3915,6 +3915,17 @@ static inline void draw_bind_pipeline(VkPipeline p, const vka_dstate *d) {
     if (d->line_width != 1.0f && DY.valid && g_dyn_filter && DY.line_width == d->line_width)
         vk.vkCmdSetLineWidth(g_cb, d->line_width);
 }
+// What a game asks for, once for each of its first eight states: the rates it gives (8 entries a word, the lowest first; nvn_obj.h) and whether they are kept
+static void coarse_told(const shading_st *s, unsigned c) {
+    static shading_st seen[8]; static int n;   // the replay thread's
+    for (int i = 0; i < n; i++) if (!memcmp(&seen[i], s, sizeof *s)) return;
+    if (n == 8) return;
+    seen[n++] = *s;
+    int full = s->pal.rate[0] == 0x55555555u && s->pal.rate[1] == 0x55555555u;   // every entry is one run a pixel, whoever chooses
+    if (c || full || (s->mode == 1 && !s->image && !nvn_coarse_rate(s))) VLOG("coarse shading: %ux%u pixels a pixel shader run (rates %08x %08x, %ux%u target)", 1u << (c & 15), 1u << (c >> 4), s->pal.rate[0], s->pal.rate[1], R.full_w, R.full_h);
+    else VRED("coarse shading by %s: every pixel is shaded (rates %08x %08x, %ux%u target)", s->image && s->mode != 1 ? "an image and the shader's palette" : s->image ? "an image" : s->mode != 1 ? "the shader's palette" : "viewport",
+              s->pal.rate[0], s->pal.rate[1], R.full_w, R.full_h);
+}
 static void set_coarse(unsigned c) {
     VkExtent2D e = {1u << (c & 15), 1u << (c >> 4)};
     const VkFragmentShadingRateCombinerOpKHR keep[2] = {VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR, VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR};
@@ -5501,11 +5512,10 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     DY_SET1(rd, (uint32_t)(d->rast_discard != 0 || xrd || culled || (last_vp->multi_vp != 1 && (!scr.extent.width || !scr.extent.height))), vk.vkCmdSetRasterizerDiscardEnable(g_cb, DY.rd));
     DY_SET(bc, d->blend_color, vk.vkCmdSetBlendConstants(g_cb, d->blend_color));
     DY_SET(line_width, d->line_width, vk.vkCmdSetLineWidth(g_cb, d->line_width));
-    if (V.shading_rate) {
-        unsigned c = d->vp_many ? 0 : nvn_coarse_rate(&d->shading);   // (one rate for the whole draw, and each viewport has its own palette)
-        if (c) { static _Atomic int told; if (!atomic_exchange(&told, 1)) VLOGQ(draw, "coarse shading: first draw with one pixel shader run per %ux%u pixels", 1u << (c & 15), 1u << (c >> 4)); }
-        else if (d->shading.pal.on && (d->shading.image || d->shading.mode != 1)) VRED_ONCE("coarse shading by an image or by the shader's palette: every pixel is shaded");
-        DY_SET1(coarse, c, set_coarse(c));
+    if (V.shading_rate || d->shading.pal.on) {
+        unsigned c = d->vp_many || !V.shading_rate ? 0 : nvn_coarse_rate(&d->shading);   // (one rate for the whole draw, and each viewport has its own palette)
+        if (d->shading.pal.on) coarse_told(&d->shading, c);
+        if (V.shading_rate) DY_SET1(coarse, c, set_coarse(c));
     }
     int restart = cuts;
     int indexed_capture = capture && di;   // restart in a capture list was resolved during preparation
