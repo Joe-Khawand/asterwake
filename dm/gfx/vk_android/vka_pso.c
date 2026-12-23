@@ -555,7 +555,7 @@ void vka_pso_waits(uint64_t *save_ns, uint64_t *pw_wait_ns) { if (save_ns) *save
 // ---------- Graphics pipelines ----------
 // The map's value: the pipeline (VK_NULL_HANDLE = failed, its draws skipped), whether it is a fast-linked one, and whether a thread is still making it (busy: the frame path
 // waits for that thread instead of making it a second time). p and linked change in place when the optimized pipeline replaces the linked one
-typedef struct gval { VkPipeline p; uint8_t linked, busy, pw; pid_t tid; uint64_t pw_hash;
+typedef struct gval { VkPipeline p; uint8_t linked, busy, pw; pid_t tid; uint32_t drawn; uint64_t pw_hash;   // drawn: its draws while it is a linked one (opt_take)
 #if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
     struct gval *diag_next; VkPipeline diag_p; uint64_t diag_key; unsigned diag_module;
 #endif
@@ -1747,7 +1747,7 @@ static uint64_t gate_hold(int tok, uint64_t key) {
     return t0 ? now_ns() - t0 : 0;
 }
 
-// The background thread that makes the optimized pipelines, one after another, oldest first; each takes its linked pipeline's place in its map entry
+// The background thread that makes the optimized pipelines, one after another, the most drawn one first; each takes its linked pipeline's place in its map entry
 // Queued jobs keep the shaders, layout and state. The optimizer's pstate_fill pins the shaders and gets their current modules when the job runs.
 typedef struct opt_job { struct opt_job *next; gval *g; vka_shader *sh[VKA_NSTAGE]; vka_layout lay; vka_gkey k; } opt_job;
 static opt_job *g_opt_head, **g_opt_tail = &g_opt_head; static pthread_mutex_t g_opt_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_opt_cv = PTHREAD_COND_INITIALIZER;
@@ -1755,9 +1755,24 @@ static uint64_t g_opt_waiting;
 // The share of the time the optimizer compiles while the game runs. Linux gives a thread that never sleeps the fastest core whatever its priority: in Ocarina of Time played from
 // parts made before play (the Thor, 2026-12-22) it held core 7 through 35 of 36 samples, and recording one standing frame took 15 ms, 10 with the optimizer off and 11 at 25 %,
 // back and forth in one run; the graphics time was 28 ms in all of them, so a later optimized pipeline costs nothing that shows
-static double opt_pct(void) { return VKA_ENV("DM_VK_PSO_OPT_PCT", 25); }
+// So the optimizer stays off the fastest cores, which the replay thread has (DM_VK_PSO_OPT_CORES=0: on any core), and may then compile all the time; 25 % where all cores are alike
+static int g_opt_off;   // (only the optimizer's thread)
+static double opt_pct(void) { double p = VKA_ENV("DM_VK_PSO_OPT_PCT", -1); return p >= 0 ? p : g_opt_off ? 100 : 25; }
 static void opt_rest(uint64_t worked_ns) {   // read again every 50 ms: a live change counts at once. 0: none is made until it is raised
     for (uint64_t t0 = now_ns();; usleep(50000)) { double p = opt_pct(); if (p >= 100 || (p > 0 && (double)(now_ns() - t0) >= worked_ns * (100 - p) / p)) return; }
+}
+// The next job: of those waiting, the one whose linked pipeline drew the most since the last job was taken (oldest among equals), so an area's own pipelines go before those of
+// one left behind. Ocarina of Time without a profile (the Thor, 2026-12-23): up to 117 waited for five minutes and Zora's Domain's first visit cost 48 ms of graphics time
+// against 40 on the second. Each count is halved here, so an old lead fades. ponytail: a walk over the list a job; some hundred entries against a compile of a second
+static opt_job *opt_take(opt_job **head, opt_job ***tail) {
+    opt_job **best = head; uint32_t most = 0;
+    for (opt_job **at = head; *at; at = &(*at)->next) {
+        uint32_t n = __atomic_load_n(&(*at)->g->drawn, __ATOMIC_RELAXED);
+        if (n > most) { most = n; best = at; }
+        __atomic_fetch_sub(&(*at)->g->drawn, n - n / 2, __ATOMIC_RELAXED);
+    }
+    opt_job *j = *best; *best = j->next; if (!j->next) *tail = best;
+    return j;
 }
 static void *opt_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-psopt"); vka_fp_host("vk-psopt");
@@ -1769,9 +1784,10 @@ static void *opt_main(void *a) {
         pause_point();
         pthread_mutex_lock(&g_opt_mu);
         while (!g_opt_head) pthread_cond_wait(&g_opt_cv, &g_opt_mu);
-        opt_job *j = g_opt_head; g_opt_head = j->next; if (!g_opt_head) g_opt_tail = &g_opt_head;
         pthread_mutex_unlock(&g_opt_mu);
-        opt_rest(worked);
+        g_opt_off = vka_off_top_cores(VKA_ENV("DM_VK_PSO_OPT_CORES", 1));   // (each time: Android puts a thread back on all cores when the app leaves the screen)
+        opt_rest(worked);   // (before the choice: the most drawn one is that of the area the game is in now)
+        pthread_mutex_lock(&g_opt_mu); opt_job *j = opt_take(&g_opt_head, &g_opt_tail); pthread_mutex_unlock(&g_opt_mu);
         const vka_shader *pre = j->sh[7] ? j->sh[7] : j->sh[0];
         uint64_t key = pre ? pre->key : (j->sh[1] ? j->sh[1]->key : 0);
         int left = unf_has(key);   // its compile did not finish in an earlier run (unf_load): the linked pipeline stays
@@ -3495,7 +3511,7 @@ _Thread_local int vka_pso_wait;   // set by the pipeline calls of a draw or disp
 static inline VkPipeline gval_use(gval *g) {
     vka_pso_wait = 0;
     if (!g) return VK_NULL_HANDLE;
-    if (__atomic_load_n(&g->linked, __ATOMIC_ACQUIRE)) atomic_fetch_add_explicit(&g_hy_draws, 1, memory_order_relaxed);
+    if (__atomic_load_n(&g->linked, __ATOMIC_ACQUIRE)) { atomic_fetch_add_explicit(&g_hy_draws, 1, memory_order_relaxed); __atomic_fetch_add(&g->drawn, 1, __ATOMIC_RELAXED); }
     VkPipeline p = __atomic_load_n(&g->p, __ATOMIC_ACQUIRE);
     if (!p) {
         if (__atomic_load_n(&g->busy, __ATOMIC_ACQUIRE)) { atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); vka_pso_wait = 1; }

@@ -431,7 +431,8 @@
     X(DM_VK_PSO_JOIN,            1, live, pso, "", 0, "0: a draw whose pipeline is new is left out until a background thread has made it, also when both its shader parts exist...") \
     X(DM_VK_PSO_LIBS_AHEAD,      0, restart, pso, "", 0, "0: a program's shader libraries are made at its first draw; 1 when the game creates a program...") \
     X(DM_VK_PSO_LIBS_AHEAD_MB,   512, restart, pso, "", 0, "=<MiB>: with DM_VK_PSO_LIBS_AHEAD: no more shader libraries are made ahead while the driver's pipeline cache...") \
-    X(DM_VK_PSO_OPT_PCT,         25,  live, pso, "", 0, "=<%>: the share of the time the background optimizer of linked pipelines may compile; 0: none is made until...") \
+    X(DM_VK_PSO_OPT_CORES,       1,   live, pso, "", 0, "0: the background optimizer of linked pipelines may run on the fastest cores too, as before...") \
+    X(DM_VK_PSO_OPT_PCT,         -1,  live, pso, "", 0, "=<%>: the share of the time the background optimizer of linked pipelines may compile; 0: none is made until...") \
     X(DM_VK_PSO_ORDER,           1, restart, pso, "", 0, "0: the asynchronous threads (DM_VK_PSO_ASYNC) take queued pipelines in arrival order; 1 the one of least...") \
     X(DM_VK_PSO_PREP_GUARD,      1, restart, pso, "", 0, "Record interrupted library compute compiles and omit them during the boot hold.") \
     X(DM_VK_PSO_PREP_MIN_AVAIL_MB, 1024, restart, pso, "", 0, "Stop boot pipeline preparation below this many MiB of available memory. Zero disables the floor.") \

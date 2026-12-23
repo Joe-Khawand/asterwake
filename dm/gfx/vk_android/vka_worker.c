@@ -147,6 +147,14 @@ static int aff_has(unsigned mask) {   // this thread is on exactly these cores
     for (int c = 0; c < 32; c++) if (!CPU_ISSET(c, &cs) != !(mask >> c & 1)) return 0;
     return 1;
 }
+// This thread on every core but those with the phone's top clock (on = 0: on all again); 1 = it is off them, 0 = the cores are all alike, or the kernel refused
+int vka_off_top_cores(int on) {
+    unsigned top = aff_top(), m = 0; int n = (int)sysconf(_SC_NPROCESSORS_CONF); for (int c = 0; c < n && c < 32; c++) if (!on || !(top >> c & 1)) m |= 1u << c;
+    if (!top || !m) return 0;
+    if (aff_has(m)) return on != 0;
+    cpu_set_t cs; CPU_ZERO(&cs); for (int c = 0; c < 32; c++) if (m >> c & 1) CPU_SET(c, &cs);
+    return !sched_setaffinity(0, sizeof cs, &cs) && on;
+}
 static void aff_top_keep(void) {
     unsigned m = aff_top(); if (!m || aff_has(m)) return;
     cpu_set_t cs; CPU_ZERO(&cs); for (int c = 0; c < 32; c++) if (m >> c & 1) CPU_SET(c, &cs);
