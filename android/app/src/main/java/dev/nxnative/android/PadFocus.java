@@ -53,7 +53,7 @@ final class PadFocus {
         final Drawable[] old = new Drawable[1];
         w.getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {
             if (lit[0] != null) { lit[0].setForeground(old[0]); lit[0] = null; old[0] = null; }
-            if (now == null || now.isInTouchMode() || now instanceof EditText || now instanceof ListView || now instanceof OwnRing) return;
+            if (now == null || now.isInTouchMode() || now instanceof EditText || now instanceof ListView || now instanceof OwnRing || now.getBackground() instanceof OwnRing) return;
             lit[0] = now;
             old[0] = now.getForeground();
             now.setForeground(frame(now.getContext()));

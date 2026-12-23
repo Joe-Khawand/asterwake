@@ -46,7 +46,7 @@ final class LowerStats extends LinearLayout {
         unknown = c.getString(R.string.lower_screen_unknown);
 
         setOrientation(VERTICAL);
-        setBackgroundColor(c.getColor(R.color.bn_bg));
+        setBackgroundColor(Ui.col(c, R.color.bn_bg));
         setPadding(px(18), px(16), px(18), px(20));
         LinearLayout header = Ui.row(c);
         addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, px(62)));

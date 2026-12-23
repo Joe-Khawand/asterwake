@@ -30,6 +30,9 @@
     <color name="groups_second">#3a2f55</color>
     <color name="groups_row">#2f2646</color>
     <color name="groups_row_on">#4a3a6e</color>
+    <color name="groups_switch_off">#5a4f74</color>
+    <color name="groups_quiet">#2b2440</color>
+    <color name="groups_danger">#ff7a7a</color>
     <color name="groups_line">#cfc6e0</color>
     <color name="groups_line_phone">#b5abc6</color>
     <color name="groups_title">#a99cf0</color>

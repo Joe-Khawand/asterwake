@@ -251,5 +251,52 @@ final class Slab {
         }
     }
 
+    /** A row's ground: its own colour, lighter under a finger, lilac while it has the focus */
+    static final class Ground extends android.graphics.drawable.StateListDrawable implements PadFocus.OwnRing {
+        Ground(Context c) {
+            addState(new int[] {android.R.attr.state_focused}, new android.graphics.drawable.ColorDrawable(c.getColor(R.color.groups_lilac)));
+            addState(new int[] {android.R.attr.state_pressed}, new android.graphics.drawable.ColorDrawable(c.getColor(R.color.groups_row_on)));
+            addState(new int[0], new android.graphics.drawable.ColorDrawable(c.getColor(R.color.groups_row)));
+        }
+    }
+
+    /** A switch: a square knob in its track; the two change places when it is on, and both turn over on a lilac row */
+    static final class Track extends android.graphics.drawable.Drawable {
+        private final Paint paint = new Paint();
+        private final int w, h, edge, on, off, night, white;
+
+        Track(Context c) {
+            w = Ui.dp(c, 42); h = Ui.dp(c, 22); edge = Ui.dp(c, 3);
+            on = c.getColor(R.color.groups_lilac); off = c.getColor(R.color.groups_switch_off);
+            night = c.getColor(R.color.groups_night); white = c.getColor(R.color.groups_white);
+        }
+
+        @Override public int getIntrinsicWidth() { return w; }
+        @Override public int getIntrinsicHeight() { return h; }
+        @Override public boolean isStateful() { return true; }
+        @Override protected boolean onStateChange(int[] state) { invalidateSelf(); return true; }
+
+        @Override public void draw(Canvas k) {
+            boolean checked = has(android.R.attr.state_checked), focused = has(android.R.attr.state_focused);
+            android.graphics.Rect b = getBounds();
+            float top = b.exactCenterY() - h / 2f, knob = h - 2 * edge;
+            boolean right = checked != (getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+            float x = right ? b.right - edge - knob : b.left + edge;
+            paint.setColor(checked ? focused ? night : on : off);
+            k.drawRect(b.left, top, b.right, top + h, paint);
+            paint.setColor(checked ? focused ? on : night : white);
+            k.drawRect(x, top + edge, x + knob, top + edge + knob, paint);
+        }
+
+        private boolean has(int state) {
+            for (int s : getState()) if (s == state) return true;
+            return false;
+        }
+
+        @Override public void setAlpha(int a) { paint.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { paint.setColorFilter(f); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
     static int mix(int a, int b, float t) { return (int) new android.animation.ArgbEvaluator().evaluate(t, a, b); }
 }
