@@ -5411,6 +5411,7 @@ static samp_ent *sampler_entry(const samp_par *p, int expanded) {
     int custom = reached && !listed && nborder < V.border_max;
     if (custom) { ci.pNext = &cb; ci.borderColor = VK_BORDER_COLOR_FLOAT_CUSTOM_EXT; }
     else if (reached && !listed) VRED_ONCE("sampler border colour %g %g %g %g: the driver takes %d of its own: the nearest of black, white and transparent instead", bc[0], bc[1], bc[2], bc[3], V.border_max);
+    if (ci.maxLod < ci.minLod) ci.maxLod = ci.minLod;   // (Vulkan forbids it; a sampler left out would lose the texture)
     if (!(ci.maxLod >= ci.minLod)) {
         VRED_ONCE("sampler has invalid LOD bounds %g and %g", ci.minLod, ci.maxLod);
         return NULL;

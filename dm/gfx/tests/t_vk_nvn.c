@@ -129,11 +129,12 @@ static NVNtexture *mktex(NVNformat f, texinfo i) {
 }
 #define TEX(f, ...) mktex(f, (texinfo){__VA_ARGS__})
 static uint64_t handle(NVNtexture *t, const NVNtextureView *v, int samp) { int id = next_id++; if (next_id == 4000) next_id = 256; P(nvnTexturePoolRegisterTexture)(&tpool, id, t, v); return P(nvnDeviceGetTextureHandle)(&dev, id, samp); }
-typedef struct { int minf, magf, wrap, cmp, func, red; const float *border; float lod_bias; } sampinfo;
+typedef struct { int minf, magf, wrap, cmp, func, red; const float *border; float lod_bias, lod_min, lod_max; } sampinfo;
 static int sampler(sampinfo i) {
     NVNsampler *s = calloc(1, sizeof *s); NVNsamplerBuilder b = {0}; P(nvnSamplerBuilderSetDevice)(&b, &dev); P(nvnSamplerBuilderSetDefaults)(&b);
     P(nvnSamplerBuilderSetMinMagFilter)(&b, i.minf, i.magf); P(nvnSamplerBuilderSetWrapMode)(&b, i.wrap, i.wrap, i.wrap); if (i.cmp) P(nvnSamplerBuilderSetCompare)(&b, i.cmp, i.func);
     if (i.red) P(nvnSamplerBuilderSetReductionFilter)(&b, i.red); if (i.border) P(nvnSamplerBuilderSetBorderColor)(&b, i.border); if (i.lod_bias) P(nvnSamplerBuilderSetLodBias)(&b, i.lod_bias);
+    if (i.lod_min || i.lod_max) P(nvnSamplerBuilderSetLodClamp)(&b, i.lod_min, i.lod_max);
     CHECK(P(nvnSamplerInitialize)(s, &b)); int id = next_samp++; CHECK(id < 1024); P(nvnSamplerPoolRegisterSampler)(&spool, id, s); return id;
 }
 static int nearest(void) { static int id; if (!id) id = sampler((sampinfo){NVN_MIN_FILTER_NEAREST, NVN_MAG_FILTER_NEAREST, NVN_WRAP_MODE_CLAMP_TO_EDGE}); return id; }
@@ -476,9 +477,10 @@ static void g_samplers(void) {   // coordinates outside the texture; border colo
     NVNtexture *t = TEX(NVN_FORMAT_RGBA8); for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) ((uint32_t *)(base + O_BUF))[y * W + x] = 0xFF000000 | x * 16; static const float bc[4][4] = {{0, 0, 0, 0}, {1, 1, 1, 1}, {1, 1, 1, 0}, {0.25f, 0.5f, 0.75f, 1}}; float c[16][4] = {{-0.5f / W, 0.5f}, {(W + 0.5f) / W, 0.5f}, {-1.5f / W, 0.5f}, {(W + 1.5f) / W, 0.5f}};
     static const struct { int w; const char *n; int x[4]; } M_[] = {{1, "REPEAT", {15, 0, 14, 1}}, {6, "MIRRORED_REPEAT", {0, 15, 1, 14}}, {7, "CLAMP_TO_EDGE", {0, 15, 0, 15}}, {3, "MIRROR_CLAMP_TO_EDGE", {0, 15, 1, 15}}, {4, "MIRROR_CLAMP_TO_BORDER", {0, -1, 1, -1}}, {5, "CLAMP_TO_BORDER", {-1, -1, -1, -1}}};
     begin(); from_buf(t, NULL, 0, 0, 0, W, H, 1, 0); barrier(); int n = 0;
-    for (int i = 0; i < 10; i++, n++) { int m = i < 6 ? M_[i].w : 5; const float *b = i < 6 ? bc[3] : bc[i - 6]; int s = sampler((sampinfo){NVN_MIN_FILTER_NEAREST, NVN_MAG_FILTER_NEAREST, m, .border = b}); P(nvnCommandBufferBindProgram)(&cmd, program(-1, -1, S_CSS), NVN_SHADER_STAGE_COMPUTE_BIT); P(nvnCommandBufferBindTexture)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, handle(t, NULL, s)); P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, (uintptr_t)out((size_t)n * K), K); ubo(NVN_SHADER_STAGE_COMPUTE, c, 256); P(nvnCommandBufferDispatchCompute)(&cmd, 1, 1, 1); barrier(); }
+    for (int i = 0; i < 11; i++, n++) { int m = i < 6 ? M_[i].w : i < 10 ? 5 : 1; const float *b = i < 6 || i == 10 ? bc[3] : bc[i - 6]; int s = sampler((sampinfo){i == 10 ? NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST : NVN_MIN_FILTER_NEAREST, NVN_MAG_FILTER_NEAREST, m, .border = b, .lod_min = i == 10 ? 2 : 0, .lod_max = i == 10 ? 1 : 0}); P(nvnCommandBufferBindProgram)(&cmd, program(-1, -1, S_CSS), NVN_SHADER_STAGE_COMPUTE_BIT); P(nvnCommandBufferBindTexture)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, handle(t, NULL, s)); P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, (uintptr_t)out((size_t)n * K), K); ubo(NVN_SHADER_STAGE_COMPUTE, c, 256); P(nvnCommandBufferDispatchCompute)(&cmd, 1, 1, 1); barrier(); }
     submit();
     for (int i = 0; i < 6; i++) for (int k = 0; k < 4; k++) { const float *g = (float *)out((size_t)i * K) + 4 * k; int x = M_[i].x[k]; float w = x < 0 ? bc[3][0] : x * 16 / 255.f; T(near(g[0], w, 2e-3f), "wrap mode %s at x = %g texels: %g, expected %g", M_[i].n, c[k][0] * W, g[0], w); }
+    { const float *g = (float *)out((size_t)10 * K); T(near(g[4], 0, 2e-3f) && near(g[7], 1, 2e-3f), "a sampler whose smallest level is above its largest keeps its wrap mode: %g, alpha %g", g[4], g[7]); }
     for (int i = 0; i < 4; i++) { const float *g = (float *)out((size_t)(6 + i) * K); int ok = 1; for (int k = 0; k < 4; k++) ok &= near(g[k], bc[i][k], 2e-3f); T(ok, "border colour %g %g %g %g: %g %g %g %g", bc[i][0], bc[i][1], bc[i][2], bc[i][3], g[0], g[1], g[2], g[3]); }
     free(t);
 }

@@ -248,7 +248,7 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
     case OP_BIND_STATE: {
         const p_bind_state *b = a; blend_st bs;
         switch (b->kind) {
-        case 0: memcpy(&bs, b->bytes, sizeof bs); d->blend[bs.target] = bs; break;
+        case 0: memcpy(&bs, b->bytes, sizeof bs); if ((unsigned)bs.target < sizeof d->blend / sizeof d->blend[0]) d->blend[bs.target] = bs; break;
         case 1: memcpy(&d->color, b->bytes, sizeof d->color); break;
         case 2: memcpy(&d->chmask, b->bytes, sizeof d->chmask); break;
         case 3: memcpy(&d->ms, b->bytes, sizeof d->ms); break;
