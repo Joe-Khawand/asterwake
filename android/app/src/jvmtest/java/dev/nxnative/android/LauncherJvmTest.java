@@ -67,6 +67,7 @@ public final class LauncherJvmTest {
         lockSameProcess(new File(t, "lock"));
         edges(new File(t, "edges"));
         review3(new File(t, "review3"));
+        unreadable(new File(t, "unreadable"));
         migrate(new File(t, "migrate"));
         System.out.println("ok " + n);
     }
@@ -477,6 +478,54 @@ public final class LauncherJvmTest {
         partial.setLastModified(old); broken.setLastModified(old);
         SaveStore.cleanStale(bk, System.currentTimeMillis());
         check(b.dir.isDirectory() && !partial.exists() && !broken.exists() && SaveStore.list(bk).stream().anyMatch(x -> x.name.equals(b.name)), "the verified .partial finished, the other removed");
+    }
+
+    interface Io { void run() throws IOException; }
+
+    static void refused(Io r, String what) {
+        try { r.run(); } catch (IOException e) { n++; return; }
+        throw new AssertionError(what);
+    }
+
+    /** A folder or file that cannot be read never passes for one that is empty or gone: refused, every file kept, and finished once it can be read again */
+    static void unreadable(File t) throws Exception {
+        for (int k = 1; k <= 2; k++) for (String shut : new String[] {"", "/common", null}) {   // a stopped commit; what cannot be read: the new version, a folder in it, the marker
+            File s = save(new File(t, "commit" + k + (shut == null ? "marker" : shut)), "old"), a = new File(s.getPath() + ".new");
+            write(new File(a, "slot0.bin"), "new");
+            write(new File(a, "common/common.bin"), "new");
+            SaveStore.Manifest want = SaveStore.scan(a);
+            if (k == 2) SaveStore.deleteTree(new File(s, "empty"));   // stage 1 had run
+            write(SaveStore.marker(s, k), a.getAbsolutePath());
+            File f = shut == null ? SaveStore.marker(s, k) : new File(a.getPath() + shut);
+            check(f.setReadable(false), "made unreadable");
+            refused(() -> SaveStore.recover(s), "recovery from .pend" + k + " with " + f + " unreadable is refused");
+            check(f.setReadable(true) && SaveStore.pending(s) && a.isDirectory(), "the marker and the new version stay");
+            check(SaveStore.recover(s) && SaveStore.scan(s).diff(want) == null && !SaveStore.pending(s) && !a.exists(), "finished once it can be read (.pend" + k + ", " + f + ")");
+        }
+        // a save that cannot be read: a restore is refused before anything changes, a migration does not take it for an empty one
+        File s = save(new File(t, "restore"), "cur"), bk = new File(t, "restore/bk");
+        SaveStore.Backup b = SaveStore.backup(s, bk, "20261101-000000");
+        write(new File(s, "slot0.bin"), "newer");
+        Map<String, String> before = snapshot(s);
+        check(s.setReadable(false), "made unreadable");
+        refused(() -> SaveStore.restore(b.dir, s, bk, "20261102-000000"), "a restore over a save that cannot be read is refused");
+        check(SaveStore.hasFiles(s), "a folder that cannot be read counts as holding files");
+        check(SaveMigrate.migrate(s, new File(t, "restore/app")).state == SaveMigrate.State.FAILED, "an old save that cannot be read is no missing one");
+        check(s.setReadable(true) && snapshot(s).equals(before), "and nothing changed");
+        // a stopped backup that cannot be read now may be a finished one: it stays, with its manifest
+        File partial = new File(bk, SaveStore.PARTIAL + b.name), mf = new File(bk, b.name + SaveStore.MANIFEST), main = new File(partial, "main");
+        check(b.dir.renameTo(partial), "made a stopped rename");
+        long old = System.currentTimeMillis() - 2 * SaveStore.STALE_MS;
+        check(partial.setLastModified(old) && mf.setLastModified(old) && main.setReadable(false), "old and unreadable");
+        SaveStore.cleanStale(bk, System.currentTimeMillis());
+        check(main.setReadable(true) && mf.isFile() && new File(main, "slot0.bin").isFile(), "a stopped backup that cannot be read stays");
+        SaveStore.cleanStale(bk, System.currentTimeMillis());
+        check(b.dir.isDirectory() && !partial.exists(), "and is finished once it can be read");
+        // a marker is written whole or not at all: a full disk cannot leave half a path, which every later start would refuse
+        File m = SaveStore.marker(s, 1), blocked = new File(m.getPath() + ".tmp/x");
+        write(blocked, "x");   // the write itself cannot start
+        refused(() -> SaveStore.writeSynced(m, "path".getBytes(StandardCharsets.UTF_8)), "a marker that cannot be written fails");
+        check(!m.exists(), "and leaves no marker");
     }
 
     static void edges(File t) throws Exception {

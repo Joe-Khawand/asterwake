@@ -19,6 +19,9 @@ static char g_log[8192];
 static int g_calls, g_fail_at, g_lstat_fail; static const char *g_lstat_name;
 static struct dirent *t_readdir(DIR *d) { if (++g_calls == g_fail_at) { errno = EIO; return NULL; } return readdir(d); }
 static int t_lstat(const char *p, struct stat *s) { const char *n = strrchr(p, '/'); if (g_lstat_name && n && !strcmp(n + 1, g_lstat_name) && strstr(p, g_lstat_fail ? ".new/" : "/")) { errno = EIO; return -1; } return lstat(p, s); }
+static int g_read_fail, g_short_write;   // a marker that cannot be read, a disk that fills up while one is written
+static ssize_t t_read(int fd, void *b, size_t n) { if (g_read_fail) { errno = EIO; return -1; } return read(fd, b, n); }
+static ssize_t t_write(int fd, const void *b, size_t n) { if (g_short_write) { ssize_t w = write(fd, b, n / 2); errno = ENOSPC; return w; } return write(fd, b, n); }
 static int t_syscall(int n, ...) { (void)n; errno = EINVAL; return -1; }   // shared storage's answer
 static ssize_t llistxattr(const char *p, char *b, size_t n) { (void)p; (void)b; (void)n; return 0; }
 static ssize_t lgetxattr(const char *p, const char *x, void *b, size_t n) { (void)p; (void)x; (void)b; (void)n; return -1; }
@@ -31,9 +34,13 @@ static int t_nftw(const char *p, int (*f)(const char *, const struct stat *, int
 #define readdir t_readdir
 #define lstat t_lstat
 #define syscall t_syscall
+#define read t_read
+#define write t_write
 #include "swap_tree.inc"
 #undef readdir
 #undef lstat
+#undef read
+#undef write
 
 static int checks, failed;
 #define CK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); puts(""); } } while (0)
@@ -71,6 +78,15 @@ int main(void) {
         CK(r == -1 && is(S, "a", "old"), "lstat failing (side %d): %d, the old file stays", side, r);
         g_lstat_name = NULL; plat_swap_recover(S); CK(is_new(), "lstat failing (side %d): recovery ends at the new version", side);
     }
+    for (int k = 1; k <= 2; k++) for (int shut = 0; shut < 2; shut++) {   // a marker that cannot be opened or read is not an empty one: dropping it would drop the commit
+        setup(); const char *m = k == 1 ? P1 : P2; FILE *f = fopen(m, "w"); fputs(N, f); fclose(f); if (k == 2) { char g[800]; snprintf(g, sizeof g, "%s/gone", S); unlink(g); }
+        if (shut) chmod(m, 0); else g_read_fail = 1;
+        plat_swap_recover(S); CK(there(m) && is(S, "a", "old") && is(N, "a", "new"), "marker %d unreadable (%d): everything stays", k, shut);
+        g_read_fail = 0; chmod(m, 0600); plat_swap_recover(S); CK(is_new() && !there(m), "marker %d readable again (%d): finished", k, shut);
+    }
+    setup(); g_short_write = 1; int w = plat_rename_swap(N, S); g_short_write = 0;   // half a marker would be refused at every later start
+    CK(w == -1 && !there(P1) && is(S, "a", "old") && is(S, "gone", "old") && is(N, "a", "new"), "a full disk while the marker is written: %d, nothing changed, no half marker", w);
+    CK(!plat_rename_swap(N, S) && is_new(), "and the next commit goes through");
     wipe(); rmdir(t);
     printf("t_swap_tree: %d checks, %d failed\n", checks, failed); return failed != 0;
 }

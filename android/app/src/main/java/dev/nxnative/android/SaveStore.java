@@ -70,7 +70,7 @@ final class SaveStore {
     static Map<String, File> parts(File save) {
         Map<String, File> m = new LinkedHashMap<>();
         m.put(MAIN, save);
-        if (device(save).isDirectory()) m.put(DEVICE, device(save));
+        if (!Files.notExists(device(save).toPath())) m.put(DEVICE, device(save));
         return m;
     }
 
@@ -202,7 +202,7 @@ final class SaveStore {
     /** A save's parts as one manifest: main/… and device/… */
     static Manifest scanParts(Map<String, File> parts) throws IOException {
         Manifest m = new Manifest();
-        for (Map.Entry<String, File> e : parts.entrySet()) m.add(e.getKey(), e.getValue().isDirectory() ? scan(e.getValue()) : new Manifest());
+        for (Map.Entry<String, File> e : parts.entrySet()) m.add(e.getKey(), Files.notExists(e.getValue().toPath()) ? new Manifest() : scan(e.getValue()));
         return m;
     }
 
@@ -244,9 +244,7 @@ final class SaveStore {
         s.append("layout\t").append(m.layout).append('\n').append("source\t").append(m.source).append('\n').append("files\t").append(m.files).append('\n')
                 .append("bytes\t").append(m.bytes).append('\n');
         for (Map.Entry<String, String> e : m.entries.entrySet()) s.append(e.getValue().replace(' ', '\t')).append('\t').append(e.getKey()).append('\n');
-        File tmp = new File(to.getPath() + ".tmp");
-        writeSynced(tmp, s.toString().getBytes(StandardCharsets.UTF_8));
-        if (!tmp.renameTo(to)) throw new IOException("cannot write " + to);
+        writeSynced(to, s.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     static Manifest readManifest(File f) throws IOException {
@@ -306,11 +304,11 @@ final class SaveStore {
 
     /**
      * What a stopped backup left in the backups folder, older than STALE_MS: a .partial-* folder that matches its manifest gets its name (the backup finished but for the
-     * rename); other .partial-* folders, and manifests (and their .tmp) without their folder, go. Never a finished backup (a folder with its manifest). Called under the
+     * rename), and one that cannot be read or renamed now stays, with its manifest; other .partial-* folders, and manifests (and their .tmp) without their folder, go. Never a finished backup (a folder with its manifest). Called under the
      * save's lock, so no backup of that save is being made; returns what was renamed or removed
      */
     static List<File> cleanStale(File backups, long now) {
-        List<File> gone = new ArrayList<>();
+        List<File> gone = new ArrayList<>(), keep = new ArrayList<>();
         File[] l = backups.listFiles();
         if (l == null) return gone;
         // a .partial-<name> whose manifest is beside it was checked and stopped before its rename: it matches its manifest, so it gets its name (a finished backup)
@@ -320,18 +318,21 @@ final class SaveStore {
             String name = n.substring(PARTIAL.length());
             File mf = new File(backups, name + MANIFEST), dir = new File(backups, name);
             try {
-                if (mf.isFile() && !dir.exists() && readManifest(mf).diff(scan(f)) == null && f.renameTo(dir)) gone.add(f);
+                if (Files.notExists(mf.toPath()) || dir.exists() || readManifest(mf).diff(scan(f)) != null) continue;
+                if (f.renameTo(dir)) { gone.add(f); continue; }
             } catch (IOException | RuntimeException e) {
-                // not verifiable: removed below as a stopped copy
+                // cannot be read now: it may be a finished backup
             }
+            keep.add(f);
+            keep.add(mf);
         }
         l = backups.listFiles();
         if (l == null) return gone;
         for (File f : l) {
             String n = f.getName();
-            if (now - f.lastModified() < STALE_MS) continue;
+            if (keep.contains(f) || now - f.lastModified() < STALE_MS) continue;
             boolean partial = n.startsWith(PARTIAL) && f.isDirectory();
-            boolean orphan = f.isFile() && (n.endsWith(MANIFEST) && !new File(backups, n.substring(0, n.length() - MANIFEST.length())).isDirectory()
+            boolean orphan = f.isFile() && (n.endsWith(MANIFEST) && Files.notExists(new File(backups, n.substring(0, n.length() - MANIFEST.length())).toPath())
                     || n.endsWith(MANIFEST + ".tmp"));
             if (partial || orphan) { deleteTree(f); gone.add(f); }
         }
@@ -349,7 +350,7 @@ final class SaveStore {
         recoverLocked(save);
         Map<String, File> parts = parts(save);
         if (!save.isDirectory() && !parts.containsKey(DEVICE)) throw new IOException("there is no save folder at " + save);
-        if (!save.isDirectory()) parts.remove(MAIN);
+        if (Files.notExists(save.toPath())) parts.remove(MAIN);
         if (!backups.isDirectory() && !backups.mkdirs()) throw new IOException("cannot create " + backups);
         for (File p : parts.values()) if (inside(backups, p) || inside(p, backups)) throw new IOException("the backups folder " + backups + " and the save folder " + p + " overlap");
         cleanStale(backups, System.currentTimeMillis());
@@ -367,6 +368,7 @@ final class SaveStore {
             if (changed != null) throw new IOException("the save changed while it was copied (" + changed + "): is the game running?");
             writeManifest(want, new File(backups, n + MANIFEST));
             if (!tmp.renameTo(dir)) { new File(backups, n + MANIFEST).delete(); throw new IOException("cannot name the backup " + dir); }
+            dirSync(dir);
         } finally {
             if (tmp.exists()) deleteTree(tmp);   // a partial copy (never a finished backup: it has its own name by now)
         }
@@ -433,7 +435,7 @@ final class SaveStore {
                         + "restored. A backup made by this app holds both");
             Restored r = new Restored();
             boolean any = false;
-            for (File p : parts(save).values()) { String[] c = p.list(); if (c != null && c.length > 0) any = true; }
+            for (File p : parts(save).values()) { String[] c = p.list(); if (c == null ? !Files.notExists(p.toPath()) : c.length > 0) any = true; }
             if (any) r.before = backupLocked(save, backups, stamp + BEFORE_RESTORE);
             Map<File, File> pairs = new LinkedHashMap<>();   // target → its copy
             try {
@@ -526,7 +528,7 @@ final class SaveStore {
     static boolean recoverLocked(File save) throws IOException {
         boolean did = false;
         File set = setFile(save);
-        if (set.isFile()) {   // a restore stopped after its set file: every pair it names gets its marker (a copy without one is complete, or the set file would not be there)
+        if (!Files.notExists(set.toPath())) {   // a restore stopped after its set file: every pair it names gets its marker (a copy without one is complete, or the set file would not be there)
             for (String line : Files.readAllLines(set.toPath(), StandardCharsets.UTF_8)) {
                 String[] c = line.split("\t");
                 if (c.length != 2) continue;
@@ -554,10 +556,10 @@ final class SaveStore {
         }
     }
 
-    /** Whether a folder holds a file anywhere below it (folders alone do not count: stage 2 leaves a as empty folders) */
+    /** Whether a folder holds a file anywhere below it (folders alone do not count: stage 2 leaves a as empty folders). One that cannot be read counts as holding one (plat_android.c swap_has_files) */
     static boolean hasFiles(File d) {
         String[] l = d.list();
-        if (l == null) return false;
+        if (l == null) return !Files.notExists(d.toPath());
         for (String n : l) {
             File f = new File(d, n);
             if (!Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS) || hasFiles(f)) return true;
@@ -582,7 +584,7 @@ final class SaveStore {
         }
         for (int k = 2; k >= 1; k--) {
             File m = marker(b, k);
-            if (!m.isFile()) continue;
+            if (Files.notExists(m.toPath())) continue;
             String a = new String(Files.readAllBytes(m.toPath()), StandardCharsets.UTF_8).trim();
             if (a.isEmpty()) { m.delete(); did = true; continue; }   // written but empty: that stage had not started; the other marker may hold the swap
             File af = new File(a);
@@ -605,18 +607,25 @@ final class SaveStore {
 
     private static void stage1(File a, File b) throws IOException {   // remove from b what a does not have
         String[] names = b.list();
-        if (names == null) return;
+        if (names == null) throw new IOException("cannot list " + b);
         for (String n : names) {
             File pa = new File(a, n), pb = new File(b, n);
             boolean da = Files.isDirectory(pa.toPath(), LinkOption.NOFOLLOW_LINKS), db = Files.isDirectory(pb.toPath(), LinkOption.NOFOLLOW_LINKS);
-            if (!Files.exists(pa.toPath(), LinkOption.NOFOLLOW_LINKS) || da != db) deleteTree(pb);
-            else if (db) stage1(pa, pb);
+            boolean gone = Files.notExists(pa.toPath(), LinkOption.NOFOLLOW_LINKS);
+            if (!gone && !Files.exists(pa.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot read " + pa);
+            if (gone || da != db) {
+                deleteTree(pb);
+                if (!Files.notExists(pb.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot remove " + pb);
+            } else if (db) stage1(pa, pb);
         }
     }
 
     private static void stage2(File a, File b) throws IOException {   // move a's files over b's
         String[] names = a.list();
-        if (names == null) return;
+        if (names == null) {
+            if (Files.notExists(a.toPath())) return;   // all of it was moved before the stop
+            throw new IOException("cannot list " + a);
+        }
         for (String n : names) {
             File pa = new File(a, n), pb = new File(b, n);
             if (Files.isDirectory(pa.toPath(), LinkOption.NOFOLLOW_LINKS)) {
@@ -629,7 +638,7 @@ final class SaveStore {
 
     // ---- Files ----
 
-    /** Copies a folder (files and folders only; no attributes: shared storage keeps none), each file synced */
+    /** Copies a folder (files and folders only; no attributes: shared storage keeps none), each file and folder synced */
     static void copyTree(File from, File to) throws IOException {
         if (Files.isSymbolicLink(from.toPath())) throw new IOException(from + " is a link");
         if (from.isDirectory()) {
@@ -637,6 +646,7 @@ final class SaveStore {
             String[] l = from.list();
             if (l == null) throw new IOException("cannot list " + from);
             for (String n : l) copyTree(new File(from, n), new File(to, n));
+            dirSync(new File(to, "x"));   // to itself
             return;
         }
         try (InputStream in = new FileInputStream(from); FileOutputStream out = new FileOutputStream(to)) {
@@ -647,11 +657,20 @@ final class SaveStore {
         }
     }
 
-    private static void writeSynced(File f, byte[] data) throws IOException {
-        try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write(data);
-            out.getFD().sync();
+    /** Writes a file whole or not at all: a stop or a full disk leaves no half of a marker, which every later start would refuse */
+    static void writeSynced(File f, byte[] data) throws IOException {
+        File tmp = new File(f.getPath() + ".tmp");
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(data);
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(f)) throw new IOException("cannot write " + f);
+        } catch (IOException e) {
+            tmp.delete();
+            throw e;
         }
+        dirSync(f);
     }
 
     static void deleteTree(File f) {

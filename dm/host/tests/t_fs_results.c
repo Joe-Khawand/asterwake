@@ -1,6 +1,13 @@
 // The result codes of the file calls: a game tells "not found", "exists" and "not empty" apart, and a call the console refuses must not be done, or counted as a failed save write.
 // Expected values are the fs module's (2) documented descriptions, written out here
+#include <dirent.h>
+#include <errno.h>
+#include <stddef.h>
+static int g_reads, g_fail_at;   // the g_fail_at-th readdir answers NULL with EIO, as a folder on a failing card does; 0: none
+static struct dirent *t_readdir(DIR *d) { if (++g_reads == g_fail_at) { errno = EIO; return NULL; } return readdir(d); }
+#define readdir t_readdir
 #include "../hle_fs.c"
+#undef readdir
 struct dm_flags g_flag; uint64_t g_t0_ns; uint64_t now_ns(void) { return 0; }
 void dm_guest_write_prepare(void *a, size_t n) { (void)a; (void)n; }
 extern int g_nfail;
@@ -65,6 +72,11 @@ int main(void) {
     IS(h_fs_DeleteSaveId(1), 1002); IS(h_fs_DeleteSaveIdIn(1, 1), 1002); IS(h_fs_FileTimeStamp(times, "s:/f"), OK);
 
     IS(h_fs_Commit("s"), OK); CHECK(g_nfail == 0, "a refused call is no failed save write: the save commits");
+
+    // a commit is on the storage only when every folder was read to its end, whichever read fails
+    g_reads = g_fail_at = 0; CHECK(!sync_tree(save) && g_reads > 4, "a save that can be read is synced"); int all = g_reads, caught = 0;
+    for (int k = 1; k <= all; k++) { g_reads = 0; g_fail_at = k; errno = 0; caught += sync_tree(save) == -1 && errno == EIO; }
+    g_fail_at = 0; CHECK(caught == all, "a folder that cannot be read to its end is no finished sync, and says why");
 
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
     printf("%d checks, %d failed\n", checks, fails); return !!fails;

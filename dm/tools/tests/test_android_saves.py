@@ -47,7 +47,7 @@ def swap_code():
     which bionic's and glibc's take, so on the Mac swap_rm_tree removes a file itself"""
     s = PLAT.read_text()
     a = s.index('static int swap_rm_cb'); b = s.index('// Linux keeps an application')
-    code = re.sub(r'int plat_rename_swap\(.*?\n}\n', '', s[a:b], flags=re.S)
+    code = re.search(r'^static struct dirent \*next_entry\(.*$', s, re.M)[0] + '\n' + re.sub(r'int plat_rename_swap\(.*?\n}\n', '', s[a:b], flags=re.S)
     rm = 'static int swap_rm_tree(const char *p) { return nftw(p, swap_rm_cb, 16, FTW_DEPTH | FTW_PHYS); }'
     assert rm in code
     return code.replace(rm, 'static int swap_rm_tree(const char *p) { struct stat st; if (!lstat(p, &st) && !S_ISDIR(st.st_mode)) return unlink(p); '

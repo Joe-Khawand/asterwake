@@ -2,6 +2,7 @@ package dev.nxnative.android;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Map;
 
 /**
@@ -81,7 +82,7 @@ final class SaveMigrate {
             if (!hasSave(old)) return new Result(State.NO_OLD_SAVE, null, null);
             if (oldPending(old)) return new Result(State.FAILED, "the save in " + old + " has an unfinished commit or restore: it is finished at this start, and copied at the next", null);
             Map<String, File> parts = SaveStore.parts(old);
-            if (!old.isDirectory()) parts.remove(SaveStore.MAIN);
+            if (Files.notExists(old.toPath())) parts.remove(SaveStore.MAIN);
             SaveStore.Manifest want = SaveStore.scanParts(parts);
             want.source = old.getAbsolutePath();
             File appDevice = SaveStore.device(app);
@@ -107,8 +108,9 @@ final class SaveMigrate {
             SaveStore.dirSync(app);
             Map<String, File> now = new java.util.LinkedHashMap<>();
             for (String k : parts.keySet()) now.put(k, k.equals(SaveStore.MAIN) ? app : appDevice);
-            String after = want.diff(SaveStore.scanParts(now));
-            if (after != null) {   // never seen: a rename is atomic. The app copy goes (the old save is untouched), so nothing half is played
+            String after;
+            try { after = want.diff(SaveStore.scanParts(now)); } catch (IOException e) { after = e.getMessage(); }
+            if (after != null) {   // never seen: a rename is atomic; or the copy cannot be read. The app copy goes (the old save is untouched), so nothing half is played
                 SaveStore.deleteTree(app);
                 SaveStore.deleteTree(appDevice);
                 throw new IOException("the app's copy does not match the save after the move (" + after + ")");

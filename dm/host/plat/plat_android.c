@@ -510,9 +510,10 @@ static int swap_stage2(const char *a, const char *b) {   // move a's files over 
     if (!r && errno) r = -1;
     int er = errno; closedir(d); errno = er; return r;
 }
+// A marker that could not be written whole goes again: half a folder name would be refused at every later start
 static int swap_marker(const char *m, const char *a) {
     int fd = open(m, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600); if (fd < 0) return -1;
-    size_t n = strlen(a); int r = write(fd, a, n) == (ssize_t)n ? fsync(fd) : -1; int e = errno; close(fd); errno = e; return r;
+    size_t n = strlen(a); int r = write(fd, a, n) == (ssize_t)n ? fsync(fd) : -1; int e = errno; close(fd); if (r) unlink(m); errno = e; return r;
 }
 // The folder holding b synced: a marker's unlink is on the storage before the stage it guards runs
 static void swap_dir_sync(const char *b) {
@@ -577,9 +578,10 @@ void plat_swap_recover(const char *b) {
     }
     for (int k = 2; k >= 1; k--) {
         snprintf(m, sizeof m, "%s.pend%d", b, k);
-        int fd = open(m, O_RDONLY | O_CLOEXEC); if (fd < 0) continue;
-        ssize_t n = read(fd, a, sizeof a - 1); close(fd);
-        if (n <= 0) { unlink(m); continue; }   // written but empty: that stage had not started; the other marker may still hold the swap
+        int fd = open(m, O_RDONLY | O_CLOEXEC); if (fd < 0 && errno == ENOENT) continue;
+        ssize_t n = fd < 0 ? -1 : read(fd, a, sizeof a - 1); int er = errno; if (fd >= 0) close(fd);
+        if (n < 0) { LOG("[RED] save swap journal %s cannot be read (errno %d): the save and the journal are left for the next start", m, er); return; }
+        if (!n) { unlink(m); continue; }   // written but empty: that stage had not started; the other marker may still hold the swap
         a[n] = 0;
         while (n > 0 && (a[n - 1] == '\n' || a[n - 1] == '\r' || a[n - 1] == ' ')) a[--n] = 0;
         struct stat st;
