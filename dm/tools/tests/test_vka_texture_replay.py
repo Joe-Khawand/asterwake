@@ -3209,6 +3209,84 @@ int main(void) {
 """
         run_fixture(code)
 
+    def test_block_made_ahead(self):
+        vk = DM / "gfx/vk_android"
+        mem, hdr = (vk / "vka_imgmem.c").read_text(), (vk / "vka.h").read_text().splitlines()
+        def part(first, end):
+            start = mem.index(first)
+            return mem[start:mem.index(end, start)]
+        code = r"""
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <time.h>
+#include <unistd.h>
+#include <vulkan/vulkan_core.h>
+#include "vka_extents.h"
+#include "vka_imgspare.h"
+#include "vka_zshare.h"
+static _Atomic int on = 1, fail, made, mine, live; static pthread_t self;
+#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_IMGMEM_READY") ? on : !strcmp(k, "DM_VK_IMGMEM_BLOCK_MB") ? 4 : (d))
+#define VRED_ONCE(...) abort()
+#define VLOGQ(...) ((void)0)
+#define pthread_setname_np(...) ((void)0)
+#define dedicated_free(m) abort()
+#define dedicated(...) VK_ERROR_OUT_OF_DEVICE_MEMORY
+#define sharable(...) 1
+#define anon_hint() NULL
+static uint64_t skip_ns;
+static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ull + t.tv_nsec + skip_ns; }
+static vkz_tab Z;
+static struct { VkDevice dev; VkPhysicalDeviceProperties props; } V;
+static void release(VkDevice dev, VkDeviceMemory dm, void *a) { live--; }
+static VkResult allocate(VkDevice d, const VkMemoryAllocateInfo *ai, const void *a, VkDeviceMemory *m) {
+    usleep(20000); if (fail) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    live++; mine += pthread_equal(self, pthread_self()) != 0; *m = (VkDeviceMemory)(uintptr_t)++made; return VK_SUCCESS;
+}
+static VkResult bind(VkDevice d, VkImage i, VkDeviceMemory m, VkDeviceSize o) { return VK_SUCCESS; }
+static struct { typeof(&release) vkFreeMemory; typeof(&allocate) vkAllocateMemory; typeof(&bind) vkBindImageMemory; } vk = {release, allocate, bind};
+"""
+        code += next(line for line in hdr if "} vka_imem;" in line) + "\n"
+        code += next(line for line in hdr if "VKA_PACK_IDLE" in line) + "\n"
+        code += part("#define UNIT", "void vka_imem_made(")
+        code += part("static int take(", "// Recheck the driver")
+        code += "VkResult vka_imem_bind_kind(VkImage, uint32_t, const VkMemoryRequirements *, int, vka_imem *);\nvoid vka_imem_free(vka_imem *);\n"
+        code += part('// "Block made ahead"', "// Zero-shared memory (")
+        code += part("static void block_release(", "// For the stats line:")
+        code += part("static int ready_drop(void) {", "// The block an image's memory is in")
+        code += r"""
+static void settle(void) { pthread_mutex_lock(&g_imu); while (g_making) pthread_cond_wait(&g_rdcv, &g_imu); pthread_mutex_unlock(&g_imu); }
+static vka_imem image(void) {   // a quarter of a block
+    vka_imem m; VkMemoryRequirements mr = {.size = 1 << 20, .alignment = 4096};
+    assert(!vka_imem_bind_kind(VK_NULL_HANDLE, 0, &mr, 0, &m)); return m;
+}
+int main(void) {
+    self = pthread_self();
+    vka_imem m[16];
+    m[0] = image(); assert(mine == 1); settle(); assert(made == 2 && S.blocks == 2 && S.ahead == 1);
+    for (int i = 1; i < 16; i++) m[i] = image();   // faster than the helper: waits for it, never allocates beside it
+    settle(); assert(mine == 1 && made == 5 && S.blocks == 5 && live == 5);
+    // Short of memory: the empty block goes, and the next need is met here until the pause is over
+    pthread_mutex_lock(&g_imu); int held = ready_held(); pthread_mutex_unlock(&g_imu);
+    assert(held && ready_drop() == 1 && S.blocks == 4 && live == 4 && !ready_drop());
+    vka_imem x = image(); settle(); assert(mine == 2 && made == 6);
+    skip_ns = READY_PAUSE_NS; vka_imem y = image(); settle(); assert(mine == 2 && made == 7);
+    // A failed helper pauses too
+    pthread_mutex_lock(&g_imu); ready_held(); pthread_mutex_unlock(&g_imu); ready_drop();
+    skip_ns *= 2; fail = 1; vka_imem z = image(); settle(); assert(made == 7 && g_ready_after > now_ns()); fail = 0;
+    vka_imem_free(&x); vka_imem_free(&y); vka_imem_free(&z);
+    for (int i = 0; i < 16; i++) vka_imem_free(&m[i]);
+    assert(!S.runs && S.blocks == 1 && live == 1);   // one empty block stays, as without the helper
+    // Off: as before
+    skip_ns *= 2; on = 0; for (int i = 0; i < 5; i++) m[i] = image();
+    settle(); assert(mine == 3 && S.blocks == 2);
+    pthread_mutex_lock(&g_imu); held = ready_held(); pthread_mutex_unlock(&g_imu); assert(!held);
+    for (int i = 0; i < 5; i++) vka_imem_free(&m[i]);
+    on = 1; ready_drop(); assert(!live && !S.blocks);
+}
+"""
+        run_fixture(code)
+
     def test_upload_batch_claims(self):
         code = r"""
 #include <assert.h>

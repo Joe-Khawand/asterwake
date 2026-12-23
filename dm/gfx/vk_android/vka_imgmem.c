@@ -19,6 +19,9 @@
 // with a 12 GB device's memory, and an area's first frame fills the blocks' free space without one; images given memory of their own from 512 KiB would lose that)
 // A freed large image's memory may be kept for the next one ("Spare image memory")
 // Large never-written GPU-content images instead alias one zeroed allocation per create info (vka_imem_bind_zero; vka_tex.c "Zero-shared images")
+// Block made ahead (DM_VK_IMGMEM_READY, live; default: on without RAM saver): allocating a 64 MiB block takes 8-19 ms on Turnip, which an area load paid on the replay thread
+// for each of its 2-5 blocks. Once a type's last empty block is in use a helper thread (vk-imgmem) allocates the next. It is an ordinary empty block of the list, so it costs
+// at most the one empty block a type may keep anyway. Under memory pressure it is freed, and none is made for READY_PAUSE_NS
 #if defined(__ANDROID__)
 #include "vka.h"
 #include <math.h>
@@ -45,7 +48,7 @@ static iblock *g_blocks[VK_MAX_MEMORY_TYPES];
 static uint64_t g_layout[VK_MAX_MEMORY_TYPES];   // changes to committed runs only, under g_imu
 static pthread_mutex_t g_imu = PTHREAD_MUTEX_INITIALIZER;
 // Stats (under g_imu): blocks, images in blocks (count, units' bytes, the images' own sizes), dedicated allocations (count, bytes), blocks freed, block allocations that failed
-static struct { uint64_t blocks, runs, run_bytes, req_bytes, ded, ded_bytes, freed, fail, returned, packed, idle; } S;
+static struct { uint64_t blocks, runs, run_bytes, req_bytes, ded, ded_bytes, freed, fail, returned, packed, idle, ahead; } S;
 // Allocations made since start (the long-frame line, vka_imem_made): dedicated ones (count, bytes, vkAllocateMemory time) and shared blocks (count, time)
 static _Atomic uint64_t g_ded_n, g_ded_b, g_ded_ns, g_blk_n, g_blk_ns;
 void vka_imem_made(uint64_t out[5]) {
@@ -110,7 +113,9 @@ static int spare_free_tab(vksp_tab *s, int drop) {
         vk.vkFreeMemory(V.dev, (VkDeviceMemory)(uintptr_t)e.mem, NULL);
     }
 }
-static int spare_free(int drop) { return spare_free_tab(&g_sp, drop) + spare_free_tab(&g_sps, drop); }
+static int ready_drop(void);
+static int ready_held(void);
+static int spare_free(int drop) { return (drop ? ready_drop() : 0) + spare_free_tab(&g_sp, drop) + spare_free_tab(&g_sps, drop); }
 static _Atomic int g_sp_freeing;
 static void *spare_free_main(void *drop) { spare_free(drop != NULL); atomic_store(&g_sp_freeing, 0); return NULL; }
 // Called at each prune. drop: the system is short of memory. Freed on a thread of its own: giving back hundreds of MiB takes tens of ms
@@ -118,6 +123,7 @@ void vka_imem_spare_tick(int drop) {
     uint64_t now = now_ns();
     pthread_mutex_lock(&g_imu);
     int due = (g_sp.n && now - g_sp.e[0].t >= spare_age(&g_sp, drop)) || (g_sps.n && now - g_sps.e[0].t >= spare_age(&g_sps, drop));
+    if (drop) due |= ready_held();
     pthread_mutex_unlock(&g_imu);
     pthread_t th;
     if (!due || atomic_exchange(&g_sp_freeing, 1)) return;
@@ -204,6 +210,53 @@ int vka_imem_bind_move(VkImage img, const vka_imem *dst) {
     return !vk.vkBindImageMemory(V.dev, img, dst->dm, dst->off);
 }
 
+// "Block made ahead"
+#define READY_PAUSE_NS 10000000000ull
+static pthread_cond_t g_rdcv = PTHREAD_COND_INITIALIZER;
+static uint32_t g_making;      // the memory type + 1 the helper allocates a block of, 0 none (under g_imu, as g_ready_after)
+static uint64_t g_ready_after;   // no block is made ahead before this time
+static int ready_on(void) { return VKA_ENV("DM_VK_IMGMEM_READY", VKA_ENV("DM_VK_RAM_SAVER", 0) <= 0) > 0; }
+static iblock *block_new(uint32_t type) {   // not in the list yet; NULL: no memory
+    iblock *b = calloc(1, sizeof *b);
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = anon_hint(), .allocationSize = BLOCK, .memoryTypeIndex = type};
+    if (!b) return NULL;
+    b->type = type;
+    if (!vke_init(&b->free, (uint32_t)(BLOCK / UNIT))) { free(b); return NULL; }
+    if (vk.vkAllocateMemory(V.dev, &ai, NULL, &b->dm)) { vke_fini(&b->free); free(b); return NULL; }
+    return b;
+}
+static void block_add(iblock *b) { b->next = g_blocks[b->type]; g_blocks[b->type] = b; S.blocks++; }   // under g_imu
+static void *ready_main(void *a) {
+    uint32_t type = (uint32_t)(uintptr_t)a;
+    pthread_setname_np(pthread_self(), "vk-imgmem");
+    uint64_t t0 = now_ns();
+    iblock *b = block_new(type);
+    double ms = (now_ns() - t0) / 1e6;
+    pthread_mutex_lock(&g_imu);
+    if (b) { block_add(b); S.ahead++; } else g_ready_after = now_ns() + READY_PAUSE_NS;
+    int log = b && S.ahead <= 6;
+    g_making = 0;
+    pthread_cond_broadcast(&g_rdcv);
+    pthread_mutex_unlock(&g_imu);
+    if (log) VLOGQ(mem, "image memory: a block of %llu MiB made ahead in %.1f ms", (unsigned long long)(BLOCK >> 20), ms);
+    return NULL;
+}
+static void ready_ask(const iblock *used) {   // under g_imu, after an image took space in used
+    if (g_making || used->free.used < used->free.units / 4 || !ready_on()) return;   // (a type with a few small images needs no second block)
+    for (const iblock *b = g_blocks[used->type]; b; b = b->next) if (vke_empty(&b->free)) return;
+    if (now_ns() < g_ready_after) return;
+    pthread_t th;
+    if (pthread_create(&th, NULL, ready_main, (void *)(uintptr_t)used->type)) { g_ready_after = now_ns() + READY_PAUSE_NS; return; }
+    g_making = used->type + 1;   // (the helper clears it under g_imu, so after this)
+    pthread_detach(th);
+}
+static int ready_held(void) {   // under g_imu, memory is short: whether an empty block can go; none is made for a while
+    if (!ready_on()) return 0;   // (the one empty block a type keeps stays, as without this)
+    g_ready_after = now_ns() + READY_PAUSE_NS;
+    for (int t = 0; t < VK_MAX_MEMORY_TYPES; t++) for (const iblock *b = g_blocks[t]; b; b = b->next) if (vke_empty(&b->free)) return 1;
+    return 0;
+}
+
 // The image's memory (type: the memory type the caller picked from mr's memoryTypeBits): space in a block, or a dedicated allocation as before; bound to the image.
 // VK_SUCCESS, or the Vulkan error with nothing allocated. kind: 0 an image made from the game's storage, 1 one whose content is the GPU's ("Two block lists")
 VkResult vka_imem_bind(VkImage img, uint32_t type, const VkMemoryRequirements *mr, vka_imem *m) { return vka_imem_bind_kind(img, type, mr, 1, m); }   // (the replay's own targets)
@@ -214,22 +267,25 @@ VkResult vka_imem_bind_kind(VkImage img, uint32_t type, const VkMemoryRequiremen
     if (al & (al - 1)) return dedicated(img, type, mr, m);   // (Vulkan alignments are powers of two)
     pthread_mutex_lock(&g_imu);
     int got = place(NULL, type, kind, n, al, mr, m);
-    if (got) g_layout[type]++;
+    if (!got && g_making == type + 1) {   // the helper is at it: no slower than a second allocation from here
+        uint64_t t0 = now_ns();
+        while (g_making == type + 1) pthread_cond_wait(&g_rdcv, &g_imu);
+        atomic_fetch_add_explicit(&g_blk_ns, now_ns() - t0, memory_order_relaxed);
+        got = place(NULL, type, kind, n, al, mr, m);
+    }
+    if (got) { g_layout[type]++; ready_ask(m->blk); }
     pthread_mutex_unlock(&g_imu);
     if (!got) {   // a new block, allocated without the lock; another thread may have added one meanwhile, which is tried first
-        iblock *nb = calloc(1, sizeof *nb);
-        VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = anon_hint(), .allocationSize = BLOCK, .memoryTypeIndex = type};
         uint64_t t0 = now_ns();
-        int ok = nb && vke_init(&nb->free, (uint32_t)(BLOCK / UNIT)) && !vk.vkAllocateMemory(V.dev, &ai, NULL, &nb->dm);
+        iblock *nb = block_new(type); int ok = nb != NULL;
         atomic_fetch_add_explicit(&g_blk_ns, now_ns() - t0, memory_order_relaxed); if (ok) atomic_fetch_add_explicit(&g_blk_n, 1, memory_order_relaxed);
-        if (nb && !ok) nb->dm = VK_NULL_HANDLE;
         pthread_mutex_lock(&g_imu);
         got = place(NULL, type, kind, n, al, mr, m);
-        if (!got && ok) { nb->type = type; nb->next = g_blocks[type]; g_blocks[type] = nb; S.blocks++; got = take(nb, kind, n, al, mr, m); nb = NULL; }
-        if (got) g_layout[type]++;
+        if (!got && ok) { block_add(nb); got = take(nb, kind, n, al, mr, m); nb = NULL; }
+        if (got) { g_layout[type]++; ready_ask(m->blk); }
         if (!ok) S.fail++;
         pthread_mutex_unlock(&g_imu);
-        if (nb) { if (nb->dm) vk.vkFreeMemory(V.dev, nb->dm, NULL); vke_fini(&nb->free); free(nb); }   // not needed (another thread's block had room) or not allocated
+        if (nb) { vk.vkFreeMemory(V.dev, nb->dm, NULL); vke_fini(&nb->free); free(nb); }   // not needed (another thread's block had room)
         if (!got) return dedicated(img, type, mr, m);   // the block could not be allocated: this image as before
     }
     VkResult r;
@@ -394,10 +450,24 @@ void vka_imem_stats(char *o, size_t n) {
     if (g_sps.n || g_sps_hit || g_sps_miss) { size_t l = strlen(o); snprintf(o + l, n - l, "; small spares: %d (%.0f MiB), %llu taken (%.0f MiB), %llu misses", g_sps.n, g_sps.bytes / 1048576.0, (unsigned long long)g_sps_hit, g_sps_hit_b / 1048576.0, (unsigned long long)g_sps_miss); }
     if (g_sp.n || g_sp_hit) { size_t l = strlen(o); snprintf(o + l, n - l, "; %d spare (%.0f MiB), spares taken %llu times (%.0f MiB)", g_sp.n, g_sp.bytes / 1048576.0, (unsigned long long)g_sp_hit, g_sp_hit_b / 1048576.0); }
     if (vka_imem_own_pages()) { size_t l = strlen(o); snprintf(o + l, n - l, "; in the app's own pages"); }
+    if (S.ahead) { size_t l = strlen(o); snprintf(o + l, n - l, "; %llu blocks made ahead", (unsigned long long)S.ahead); }
     if (S.fail) { size_t l = strlen(o); snprintf(o + l, n - l, "; %llu block allocations failed (those images dedicated)", (unsigned long long)S.fail); }
     if (Z.made) { uint64_t zi, za, zb, zs; vkz_stats(&Z, &zi, &za, &zb, &zs); size_t l = strlen(o);
         snprintf(o + l, n - l, "; zero-shared: %llu images in %llu allocations (%.0f MiB, %.0f MiB saved), %llu made their own", (unsigned long long)zi, (unsigned long long)za, zb / 1048576.0, zs / 1048576.0, (unsigned long long)Z.owned); }
     pthread_mutex_unlock(&g_imu);
+}
+static int ready_drop(void) {   // frees the empty blocks
+    iblock *gone = NULL; int n = 0;
+    if (!ready_on()) return 0;
+    pthread_mutex_lock(&g_imu);
+    for (int t = 0; t < VK_MAX_MEMORY_TYPES; t++) for (iblock **p = &g_blocks[t]; *p;) {
+        iblock *b = *p;
+        if (!vke_empty(&b->free)) { p = &b->next; continue; }
+        *p = b->next; b->next = gone; gone = b; S.blocks--; S.freed++; n++;
+    }
+    pthread_mutex_unlock(&g_imu);
+    while (gone) { iblock *b = gone; gone = b->next; block_release(b); }
+    return n;
 }
 // The block an image's memory is in (vka_tex.c's block drain): its images, the bytes they use and leave free, its memory type, and whether the type keeps another empty block
 // (spare 1: emptied, this one is freed; 0: it would be the type's kept empty block, vka_imem_free). 0 = not in a block (dedicated, zero-shared, no memory)

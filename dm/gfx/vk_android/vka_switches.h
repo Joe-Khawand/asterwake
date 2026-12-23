@@ -228,6 +228,7 @@
     X(DM_VK_IMGMEM,              1, live, tex, "", 0, "images smaller than both 4 MiB and the block size can share blocks of their memory type...") \
     X(DM_VK_IMGMEM_BLOCK_MB,     VKS_AT_USE, restart, tex, "", 0, "=<MiB>: the size of the blocks small images share, 4 to 64 (powers of two, default 64, 8 with RAM saver, 4 on Strong with unrestricted allocation count): a smaller block empties sooner...") \
     X(DM_VK_IMGMEM_FIT,          1, restart, tex, "", 0, "1: an image takes the fullest block it fits, so blocks drain and are freed; 0: the newest block first (before 2026-12-08)") \
+    X(DM_VK_IMGMEM_READY,        VKS_AT_USE, live, tex, "", 0, "=<0|1>: a helper (vk-imgmem) allocates the next shared image block before it is needed (default 1, 0 with RAM saver)") \
     X(DM_VK_IMGMEM_SPLIT,        -1, live, tex, "", 0, "1: image memory blocks hold either textures or images the GPU writes, never both; 0: one list of blocks; -1: 1...") \
     X(DM_VK_IMG_AGE,             0, live, tex, "", 0, "=<frames>: at most every 60 frames the texture cache evicts uploadable images unused for that many frames") \
     X(DM_VK_IMG_SPARE_MB,       320, live, tex, "", 0, "=<MiB>: the most memory of freed images of 128 MiB or more kept for the next ones; 0 none") \
