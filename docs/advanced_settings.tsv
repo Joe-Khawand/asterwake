@@ -1053,7 +1053,7 @@ DM_VK_XP_DISCARD_W	developer	Diagnostics			text			both
 DM_VK_XP_SCISSOR	developer	Diagnostics			text			both							
 DM_VK_XP_TS	developer	Diagnostics			text			both							
 DM_VK_XP_TS_SEL	developer	Diagnostics			text			both							
-DM_VK_ZCLEAR_DRAW	developer	Graphics			text			both							
+DM_VK_ZCLEAR_DRAW	developer	Graphics			text		1 with Turnip, 0 with other drivers	both							
 DM_VK_ZEROLOG	developer	Diagnostics			text			both							
 DM_VK_ZLOG	developer	Diagnostics			text			both							
 DM_VK_ZLOG_LINES	developer	Diagnostics			text			both							

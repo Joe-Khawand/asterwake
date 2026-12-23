@@ -1164,7 +1164,8 @@ static void geo_flush(void) {
 #endif
 
 
-enum { ZCLEAR_MIN_PIXELS = 1 << 20, TURNIP_FEW_DRAWS = 5 };   // DM_VK_ZCLEAR_DRAW: a smaller clear is not worth it; the driver's limit (tu_autotune.cc)
+enum { ZCLEAR_MIN_PIXELS = 1 << 20, ZCLEAR_MAX_DRAWS = 128 };   // DM_VK_ZCLEAR_DRAW: a smaller clear is not worth it; more draws would lose more to the missing early depth rejection
+// ponytail: 128 is as far as it is measured (Adreno 740, 3072x3072: 0.3 ms less at 60 to 119 draws alike); raise it when a heavier pass is measured
 void vka_rp_end(void) {
     vka_rcg_pass_end();   // conditional rendering begun in the pass ends in it, before anything else is recorded (vka_exec.c Render conditions on the GPU)
     if (PC.n) pc_flush();
@@ -1414,12 +1415,14 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
         } else if (inarea) late[nlate++] = c;
         else vka_clear_outside(c);
     }
-    // Turnip draws a pass of fewer than 5 draws straight to memory and clears its attachments with the 2D engine first, which costs more than the draws on a large shadow
-    // map. A pass over one depth layer alone, with so few draws the last time, takes its clear as a draw instead (DM_VK_ZCLEAR_DRAW). A wrong guess only costs time.
+    // Turnip draws a light pass straight to memory and clears its attachments with the 2D engine first, which costs more than the draws on a large shadow map.
+    // A pass over one depth layer alone, with fewer than ZCLEAR_MAX_DRAWS draws the last time, takes its clear as a draw instead (DM_VK_ZCLEAR_DRAW, the default on
+    // Turnip). A wrong guess only costs time.
     // 2: every such pass, for picture checks
     VkClearAttachment zclear = {0};
-    R.zdraws = 0; R.zlayer = dp && !sp && nfb == 1 && layers == 1 && R.dnl == 1 && (uint64_t)w * h >= ZCLEAR_MIN_PIXELS && VKA_ENV("DM_VK_ZCLEAR_DRAW", 0) > 0 ? 1u << (z_l0 & 31) : 0;
-    if (R.zlayer && ((s_im[8]->zfew & R.zlayer) || VKA_ENV("DM_VK_ZCLEAR_DRAW", 0) == 2) && da.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR && !vka_classic_rp()) {
+    int zmode = VKA_ENV("DM_VK_ZCLEAR_DRAW", V.driver_id == VK_DRIVER_ID_MESA_TURNIP);
+    R.zdraws = 0; R.zlayer = dp && !sp && nfb == 1 && layers == 1 && R.dnl == 1 && (uint64_t)w * h >= ZCLEAR_MIN_PIXELS && zmode > 0 ? 1u << (z_l0 & 31) : 0;
+    if (R.zlayer && ((s_im[8]->zfew & R.zlayer) || zmode == 2) && da.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR && !vka_classic_rp()) {
         zclear = (VkClearAttachment){VK_IMAGE_ASPECT_DEPTH_BIT, 0, da.clearValue}; da.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         static int told; if (!told++) VLOG("a depth pass of few draws cleared by a draw (DM_VK_ZCLEAR_DRAW), %ux%u", w, h);
     }
@@ -5797,7 +5800,7 @@ draw_part:
     }
     if (R.zlayer && emitted && R.target[8]) {
         R.zdraws += emitted;
-        if (R.zdraws < TURNIP_FEW_DRAWS) R.target[8]->zfew |= R.zlayer; else R.target[8]->zfew &= ~R.zlayer;
+        if (R.zdraws < ZCLEAR_MAX_DRAWS) R.target[8]->zfew |= R.zlayer; else R.target[8]->zfew &= ~R.zlayer;
     }
     if (atomic_load_explicit(&vka_crash_active, memory_order_relaxed) && emitted) {
         crash_draws += emitted; crash_kind = mesh || memu_e ? "render (last mesh)" : "render (last vertex)";

@@ -579,7 +579,7 @@
     X(DM_VK_XP_SCISSOR,          0, live, perf, "", 0, "=<px>: an experiment with a wrong picture: every draw's scissor is cut to px x px pixels, to split a pass's...") \
     X(DM_VK_XP_TS,               0, live, perf, "", 0, "=<mask>: an experiment: a bottom-of-pipe timestamp (on Turnip a wait for idle) after a pass end's barrier...") \
     X(DM_VK_XP_TS_SEL,           0, live, perf, "", 0, "=<mask>: narrows DM_VK_XP_TS bit 4: 1 only when the depth image differs from the last depth pass's, 2 only...") \
-    X(DM_VK_ZCLEAR_DRAW,         0, live, draw, "", 0, "1: a large pass over one depth layer that had fewer than 5 draws the last time clears it with a draw, not the load operation; 2: every such pass (picture checks)") \
+    X(DM_VK_ZCLEAR_DRAW,         V.driver_id == VK_DRIVER_ID_MESA_TURNIP, live, draw, "", 0, "1: a large pass over one depth layer that had fewer than 128 draws the last time clears it with a draw, not the load operation; 2: every such pass (picture checks)") \
     X(DM_VK_ZEROLOG,             0, live, tex, "64", 0, "=<n>: the first n textures made as zero images whose storage holds data at their first use (virtual pools...") \
     X(DM_VK_ZLOG,                0, restart, draw, "", 0, "1: with DM_VK_PARTLOG, logs each draw of a depth pass of at least DM_VK_ZLOG_MIN pixels a side (its depth...") \
     X(DM_VK_ZLOG_LINES,          30000, restart, draw, "", 0, "=<n>: the most lines DM_VK_ZLOG writes in a run") \
