@@ -691,6 +691,26 @@ int main(void) {
         free(x); free(m);
         x = vka_spv_centroid(SPV_TRI_VERT, pn, &xn); CHECK(!x && !xn, "a module without a centroid mark is left alone"); free(x);
     }
+    {   // vka_spv_lowbits: with x unknown, ((x * 48 + 40) >> 2) & 3 is 2, (x << 4) & 7 is 0 and (x * 48 + 40) - (x * 48) stays (only its low bits are followed); a specialization constant is unknown
+        enum { VOID = 1, FT, U, S, C48, C40, C2, C3, C4, C7, SPEC, PF, X, MAIN, LAB, V, A, B2, SHR, COMP, SL, Z, D, SP, BC, N };
+#define I(op, ...) (uint32_t)((sizeof (uint32_t[]){__VA_ARGS__} / 4 + 1) << 16 | (op)), __VA_ARGS__
+        const uint32_t m[] = {0x07230203, 0x10300, 0, N, 0, I(17, 1), I(14, 0, 1), I(15, 5, MAIN, 0x6e69616d, 0), I(16, MAIN, 17, 1, 1, 1), I(71, SPEC, 1, 0), I(19, VOID), I(33, FT, VOID), I(21, U, 32, 0), I(21, S, 32, 1),
+            I(43, U, C48, 48), I(43, U, C40, 40), I(43, U, C2, 2), I(43, U, C3, 3), I(43, U, C4, 4), I(43, U, C7, 7), I(50, U, SPEC, 2), I(32, PF, 6, U), I(59, PF, X, 6),
+            I(54, VOID, MAIN, 0, FT), I(248, LAB), I(61, U, V, X), I(132, U, A, V, C48), I(128, U, B2, A, C40), I(194, U, SHR, B2, C2), I(199, U, COMP, C3, SHR), I(196, U, SL, V, C4), I(199, U, Z, SL, C7),
+            I(130, U, D, B2, A), I(199, U, SP, SPEC, C3), I(124, S, BC, COMP), 1 << 16 | 253, 1 << 16 | 56};
+#undef I
+        size_t xn = 0; int folds = -1; uint32_t *x = vka_spv_lowbits(m, sizeof m / 4, &xn, &folds), cv[64] = {0}, got[N] = {0};
+        CHECK(x && folds == 2 && x[3] == N + 3, "two results a compiler may miss (%d), and the one that follows", folds);
+        for (size_t i = 5; x && i < xn; i += x[i] >> 16) {
+            if ((x[i] & 0xffff) == 43 && x[i + 2] < 64) cv[x[i + 2]] = x[i + 3];
+            if ((x[i] & 0xffff) == 83) got[x[i + 2]] = 1 + cv[x[i + 3]];
+        }
+        CHECK(got[COMP] == 3 && got[Z] == 1 && got[BC] == 3 && !got[D] && !got[SP] && !got[SHR], "the right ones, with the right values (%u %u %u)", got[COMP], got[Z], got[BC]);
+        if (x && val) CHECK(validate(x, xn, "low bits"), "valid");
+        if (x) { size_t yn = 0; uint32_t *y = vka_spv_lowbits(x, xn, &yn, &folds); CHECK(!y && !yn && !folds, "nothing left to do the second time"); free(y); }
+        free(x);
+        x = vka_spv_lowbits(m, sizeof m / 4 - 3, &xn, &folds); CHECK(!x && !folds, "a module cut inside an instruction is left alone"); free(x);
+    }
     {   // vka_spv_i64_ptr: the pointer made from the two words, no Int64 left; a real 64-bit use refused; a module without Int64 untouched
         size_t pn = sizeof SPV_I64_PTR / 4, xn = 0; int sites = -1;
         uint32_t *x = vka_spv_i64_ptr(SPV_I64_PTR, pn, &xn, &sites, err, sizeof err);

@@ -79,3 +79,6 @@ uint32_t *vka_spv_i64_ptr(const uint32_t *w, size_t nw, size_t *out_nw, int *sit
 uint32_t *vka_spv_fair(const uint32_t *w, size_t nw, size_t *out_nw);
 // A module without the Centroid marks of its inputs: malloc'd (*out_nw words), NULL when it has none
 uint32_t *vka_spv_centroid(const uint32_t *w, size_t nw, size_t *out_nw);
+// Integer results that follow from constants alone (the component of a constant buffer word in an array of records), written as those constants (vka_spvpatch.c):
+// malloc'd (*out_nw words, *folds the results that need more than constant folding), NULL when there is none
+uint32_t *vka_spv_lowbits(const uint32_t *w, size_t nw, size_t *out_nw, int *folds);

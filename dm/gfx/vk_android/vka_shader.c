@@ -542,9 +542,22 @@ static void VKAPI_CALL dsm_pfb(VkDevice d, VkShaderModule m, const VkAllocationC
     if (t.full) dsm_twins(d, t.full, a);
     dsm_twins(d, m, a);
 }
+// The last rewrites of a module's words, after every one that looks for the translator's own forms (and so on each twin those make): DM_VK_LOW_BITS
+static PFN_vkCreateShaderModule g_lb_next;
+static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
+    if (!ci || !ci->pCode) return g_lb_next(d, ci, a, m);
+    VkShaderModuleCreateInfo c2 = *ci; size_t on = 0; int folds = 0;
+    uint32_t *lb = VKA_ENV("DM_VK_LOW_BITS", 1) ? vka_spv_lowbits(c2.pCode, c2.codeSize / 4, &on, &folds) : NULL;
+    if (lb) {
+        c2.codeSize = on * 4; c2.pCode = lb;
+        static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
+        if (!(n & (n - 1))) VLOGQ(shader, "low bits: %llu modules with integer results made constant (%d in this one; DM_VK_LOW_BITS=0 leaves them)", (unsigned long long)n, folds);
+    }
+    VkResult r = g_lb_next(d, &c2, a, m); free(lb); return r;
+}
 void vka_shader_pfb_hook(void) {
     if (!vk.vkCreateShaderModule || vk.vkCreateShaderModule == csm_pfb || !vk.vkDestroyShaderModule) return;
-    g_csm_next = vk.vkCreateShaderModule; vk.vkCreateShaderModule = csm_pfb;
+    g_lb_next = vk.vkCreateShaderModule; g_csm_next = csm_lb; vk.vkCreateShaderModule = csm_pfb;
     g_dsm_next = vk.vkDestroyShaderModule; vk.vkDestroyShaderModule = dsm_pfb;
 }
 VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples) {
