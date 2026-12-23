@@ -6333,25 +6333,30 @@ static int u64_cmp(const void *a, const void *b) { uint64_t x = *(const uint64_t
 // The slots that still name an image destroyed now get the null descriptor: kept, they named freed memory. A pool read of one lost the device on a GPU whose reads of
 // unmapped memory fault (Mali-G715, 2026-12-23: a lit surface read a 56 MB image evicted 20 s before); elsewhere it reads, and through the image table writes, whatever
 // lies there now. Not at the release: the image stays ZOMB_FRAMES more, in which a read asks for the image again (PFB_NULL, rel_rewrite_locked) and its slot is written,
-// so a texture still in use never reads empty. DM_VK_POOL_REL_NULL (live, default 1).
+// so a texture still in use never reads empty. The new image has the serial of the old one (it is the texture's), so a slot that names a view of it is kept: cleared, it
+// read 0 for good, as nothing marked it empty. DM_VK_POOL_REL_NULL (live, default 1).
 // ponytail: Qualcomm's own driver crashes on null image views in vkUpdateDescriptorSets, so its slots stay as they were; a 1x1 placeholder view if it ever faults there
 static void slots_clear_locked(uint64_t *gone, int n) {
     if (!n || !g_set || !V.null_desc || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY || !VKA_ENV("DM_VK_POOL_REL_NULL", 1)) return;
-    static uint64_t total[3], images; static const VkDescriptorImageInfo none = {.imageLayout = VK_IMAGE_LAYOUT_GENERAL};
-    enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; int nw = 0; uint64_t before = total[0] + total[2];
+    static uint64_t total[3], images, kept; static const VkDescriptorImageInfo none = {.imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+    enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; int nw = 0; uint64_t before = total[0] + total[2] + kept;
     qsort(gone, (size_t)n, sizeof *gone, u64_cmp);
     for (int b = 0; b <= 2; b += 2) for (uint32_t id = 1; id < g_sv[b].n; id++) {
         uint64_t ss = vkps_serial(&g_sv[b], id);
-        if (!ss || !bsearch(&ss, gone, (size_t)n, sizeof *gone, u64_cmp) || !vkps_clear(&g_sv[b], id)) continue;
+        if (!ss || !bsearch(&ss, gone, (size_t)n, sizeof *gone, u64_cmp)) continue;
+        smap_ent *se = map_get(ss);
+        if (se && se->im && atlas_view(se->im, (VkImageView)g_sv[b].e[id].v)) { kept++; continue; }
+        if (!vkps_clear(&g_sv[b], id)) continue;
         total[b]++;
+        if (!b && g_pfb_st && id < (uint32_t)g_ntreg && !g_treg[id].img) g_pfb_st[id] |= PFB_NULL;   // (a read of it asks for the image)
         w[nw++] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = (uint32_t)b, .dstArrayElement = id, .descriptorCount = 1,
                                          .descriptorType = b ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &none};
         if (nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
     }
     if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
-    images += (uint64_t)n; uint64_t now = total[0] + total[2];
-    if (now != before && (now <= 4 || (now ^ before) > before)) VLOGQ(pool, "pool slots of destroyed images: null descriptors written (%llu sampled, %llu storage, %llu images so far; DM_VK_POOL_REL_NULL)",
-                                                                       (unsigned long long)total[0], (unsigned long long)total[2], (unsigned long long)images);
+    images += (uint64_t)n; uint64_t now = total[0] + total[2] + kept;
+    if (now != before && (now <= 4 || (now ^ before) > before)) VLOGQ(pool, "pool slots of destroyed images: null descriptors written (%llu sampled, %llu storage, %llu images so far; %llu slots kept, their texture has a new image; DM_VK_POOL_REL_NULL)",
+                                                                       (unsigned long long)total[0], (unsigned long long)total[2], (unsigned long long)images, (unsigned long long)kept);
 }
 // The images kept past their release (zomb_keep_locked) whose frames are over and whose slot no put-off write waits on: destroyed once the parts recorded so far are done
 static void zomb_poll_locked(void) {

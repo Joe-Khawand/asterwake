@@ -3032,6 +3032,54 @@ int main(void) {
 }
 """)
 
+    def test_slots_of_destroyed_images(self):
+        code = r"""
+#include <assert.h>
+#include <stdlib.h>
+#include <vulkan/vulkan_core.h>
+#include "vka_poolslot.h"
+#define VKA_ENV(k, d) (d)
+#define VLOGQ(...) ((void)0)
+enum { PFB_NULL = 2 };
+typedef struct view_ent { VkImageView v; struct view_ent *next; } view_ent;
+typedef struct { view_ent *views; } vka_img;
+typedef struct { vka_img *im; } smap_ent;
+static vkps g_sv[3];
+static uint8_t st[8], *g_pfb_st = st;
+static struct { void *img; } g_treg[8];
+static int g_ntreg = 8, writes[3][8];
+static VkDescriptorSet g_set = (VkDescriptorSet)1;
+static struct { int null_desc; VkDriverId driver_id; VkDevice dev; } V = {.null_desc = 1};
+static smap_ent remade;
+static smap_ent *map_get(uint64_t s) { return s == 10 ? &remade : NULL; }
+static void update(VkDevice d, uint32_t n, const VkWriteDescriptorSet *w, uint32_t c, const void *p) {
+    (void)d; (void)c; (void)p;
+    for (uint32_t i = 0; i < n; i++) { assert(!w[i].pImageInfo->imageView); writes[w[i].dstBinding][w[i].dstArrayElement]++; }
+}
+static struct { void (*vkUpdateDescriptorSets)(VkDevice, uint32_t, const VkWriteDescriptorSet *, uint32_t, const void *); } vk = {update};
+"""
+        code += section("static int atlas_view(", "void vka_atlas_draw(")
+        code += section("static int u64_cmp(", "// The images kept past their release")
+        run_fixture(code + r"""
+int main(void) {
+    int a, b, c; VkImageView old = (VkImageView)&a, new = (VkImageView)&b, other = (VkImageView)&c;
+    view_ent v = {new, NULL}; vka_img im = {&v}; remade.im = &im;
+    vkps_put(&g_sv[0], 1, new, 10, NULL);    // evicted and made again: the new image has its texture's serial
+    vkps_put(&g_sv[0], 2, old, 10, NULL);    // still the old image of that texture
+    vkps_put(&g_sv[0], 3, other, 20, NULL);  // gone, no new image
+    vkps_put(&g_sv[0], 4, other, 30, NULL);  // not destroyed
+    vkps_put(&g_sv[2], 5, other, 20, NULL);  // a storage slot
+    uint64_t gone[] = {20, 10};
+    slots_clear_locked(gone, 2);
+    assert(!writes[0][1] && g_sv[0].e[1].v == new && !(st[1] & PFB_NULL));
+    assert(writes[0][2] == 1 && (st[2] & PFB_NULL));
+    assert(writes[0][3] == 1 && (st[3] & PFB_NULL));
+    assert(!writes[0][4] && vkps_serial(&g_sv[0], 4) == 30);
+    assert(writes[2][5] == 1 && !st[5]);
+    vkps_free(&g_sv[0]); vkps_free(&g_sv[2]);
+}
+""")
+
     def test_load_drain(self):
         code = r"""
 #include <assert.h>
