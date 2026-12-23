@@ -179,6 +179,16 @@ On an Apple Silicon Mac, `make -C dm/host/tests GAME=010015100B514000 stall-dump
 
 **A test crash** (test app only): `DM_TEST_CRASH=java` throws an exception on the game's main thread 10 s after the start, `DM_TEST_CRASH=native` faults on a thread of its own; the game's screen goes and the launcher shows "The game stopped unexpectedly" with the cause and Share log ([README, When the game stops unexpectedly](README.md#the-launcher)). The log has `[RED] crash:` lines (java) or `CRASH sig=11` (native); `adb shell run-as dev.nxnative.android cat files/last-exit.txt` shows the record. Remove the line afterwards.
 
+## A game without its profile
+
+An empty file `<title ID>.no-profile` in the app's `no_backup/generated-profiles` leaves the game's hand-written profile out: the app then prepares and plays it as any new game. In a debuggable build:
+
+```bash
+adb shell run-as <package> touch no_backup/generated-profiles/<title ID>.no-profile
+```
+
+Start the app again, open the game's file and prepare it. This version gets a pack, a temp folder and a work folder of its own (`<title ID>-<version>-<checksum>`), so the version with the profile stays as it is and comes back when the file is removed. Compare at fixed places, with everything built in both.
+
 ## Frame capture and replay on the phone
 
 A graphics test that boots the game and plays into the first level takes 1–3 minutes. Instead: capture one level frame once, then replay it on the phone without the game, as often as needed, in about half a minute a run (a tenth of a second of it the frame itself). The replay runs the current build's NVN → Vulkan replay (`dm/gfx/vk_android`) on the frame's recorded commands, pool memory and textures, and reports the CPU recording time, the GPU time and the picture.

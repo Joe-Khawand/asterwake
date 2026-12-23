@@ -2,7 +2,8 @@
 // DM_VK_PARTS=1 (restart, 0; the app sets it with Turnip, RendererEnv.java): both shader parts (graphics pipeline libraries) of every vertex and fragment pair the game's files name are compiled
 // before the first play and kept on disk, and a draw whose pipeline is new takes them from there: read, unpacked and joined, no shader compiled. A part does not depend on
 // target formats, blending, depth or culling, so a pair needs one set of parts however many pipelines the game makes from it.
-//   Pairs: source-programs.tsv beside the shader library (shader_split.py: the pairs of the game's shader files).
+//   Pairs: source-programs.tsv beside the shader library (shader_split.py: the pairs of the game's shader files; where the files name none, every pair that fits,
+//   that is, whose pixel shader reads only what the vertex shader writes: fitting_pairs, at most 20,000).
 //   State: what a part does depend on (vkla_pre, vkla_fs: vka_libsahead.h) is taken from earlier runs' recipes, else the plain one, for both depth conventions, since the
 //   game chooses that only when it runs. In 4,806 recorded pipelines of Ocarina of Time and 4,266 of Kirby Air Riders the plain state is right for 99.9 % and 100 % of the
 //   fragment shaders and 80 % and 100 % of the vertex shaders; the others compile as before (integer vertex formats without DM_VK_VIN_RAW).

@@ -319,6 +319,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 
 `DM_VK_POOL_REFRESH=1` (Android, restart, default 0) lets the next pool bind pick up a GPU-written sampled image created after descriptor preparation. The normal storage search covers other texture objects and skips a slot's own serial. A reused slot can therefore keep sampling its previous image even when a readback of the copy destination is correct. The recording thread tracks the latest pool bind across submissions and defers the refresh if a reader can still be active. During worker preparation, the first-content estimate can include later fence reservations. The switch discounts that estimate only for an image just created for this registration, when all older work and all recorded pool reads have finished. It adds no wait and leaves alias selection unchanged.
 
+### Slots of the texture table that name a destroyed image (Android)
+
+- **Symptom:** (Android) the device is lost in a scene that drew fine for minutes, on a GPU whose reads of unmapped memory fault: Ocarina of Time inside the Deku Tree on a Mali-G715, a lit surface reading a 56 MB image evicted 20 s before. Elsewhere nothing shows: the shader reads, or through the image table writes, whatever lies there now.
+- **Cause:** an evicted or remade image's slots in the bindless table (set 1: binding 0 sampled, binding 2 storage) went on naming it until another image took them. A shader that indexes the table picks slots the replay cannot see.
+- **Fix:** general, in the host (2026-12-23). A slot that still names an image when it is destroyed gets the null descriptor (`vka_tex.c` `slots_clear_locked`, `DM_VK_POOL_REL_NULL`, live, default 1; not on Qualcomm's own driver, which crashes on null image views). Not at the release: the image stays three more frames (`ZOMB_FRAMES`) in which a read asks for the image again, so a texture in use does not read empty in between. Images named by storage slots are kept as long.
+- **Check:** `t_android_poolslot`. On the Thor, Ocarina of Time with `DM_VK_RAM_SAVER=1 DM_VK_RAM_BUDGET_MB=4000`, camera turned away and back: 3,172 images and 69,912 sampled slots cleared in three minutes, the picture right, no more single-frame changes than with it off, 40.1 ms of GPU time both ways. No storage slot came up there, and the Mali run was not repeated yet.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+
 ### A texture ID registered again reads black for a frame (Android)
 
 - **Symptom:** (Android) surfaces lit by baked lightmaps go black for single frames, in pairs four or five frames apart, with no red line; the rest of the picture is unchanged. Ocarina of Time, Castle Town after a trip to Hyrule Field and back: 3 to 6 such frames a visit, or one every 10 frames for minutes (39 and 40 in 388 and 391 frames standing at the gate).
@@ -1459,7 +1467,8 @@ Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it
 - Counters other than samples passed and timestamps: their reports read 0.
 - `ClearTexture` of a depth texture.
 - A Switch 2 game's coarse shading by an image or by the shader's palette number: every pixel is shaded, so the picture is right and the GPU does more work. A palette with no image bound is drawn at entry 0's rate
-  on Turnip (`DM_VK_SHADING_RATE`, `vka_draw.c` `set_coarse`; no phone run yet).
+  on Turnip (`DM_VK_SHADING_RATE`, `vka_draw.c` `set_coarse`; Mario Kart World on the Thor). What an image would save there is small: in a captured title scene 437 of its main picture's 882 draws have one bound (83x47, one value per
+  16x16 pixels), and 3.9 % of it asks for 4x4 pixels a run, the rest for every pixel. Ocarina of Time binds one too; its contents were not looked at. Turnip on Adreno 740 takes rate images of one value per 8x8 pixels.
 
 ### Dual-source blending from output location 1
 

@@ -58,7 +58,8 @@ If the game freezes with this on, turn it off and restart the game. Include the 
 inactive. Turnip on Adreno 8xx keeps real counts to avoid picture errors.
 
 For Ocarina of Time on Adreno 740 with the bundled Universal v3 driver, the app recommends **Skip query waits** on
-and **Skip occlusion counts** off after the GPU check. Your saved choices take priority.
+and **Skip occlusion counts** off after the GPU check. On the same device and driver, every
+game without a recommendation of its own starts with **Skip query waits** on. Your saved choices take priority.
 
 ### The game's own switches
 Ocarina of Time has these, each with a line saying what it does. They apply at the next start. A row that needs the game's code patched shows "Needs Prepare again: patches the game's code (Storage > Prepare again)" until you run Prepare again.

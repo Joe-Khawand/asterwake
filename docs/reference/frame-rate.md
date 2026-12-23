@@ -611,6 +611,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** cache stable segments of the bindless pool table and update descriptors incrementally, avoiding full table traversals and ghost ring churn.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
 
+### Frames shown several refreshes late in games that hold the panel's rate (Android)
+
+- **Symptom:** (Android) controls answer late in exactly the games that hold 60 fps, with no dropped frame and an even pace. The log's `present latency: last submission to screen` reads 87 to 111 ms (The Force Unleashed 111, Burnout Paradise Remastered 90, Metroid Dread 77) against about 26 ms in a game that runs below 60 fps.
+- **Cause:** the host paced the game by its own 60.00 Hz timer while the panel shows fewer frames (the AYN Thor: 59.75 Hz). Every four seconds one more frame waited in the swapchain, until it was full and stayed full. `AChoreographer` is no way out: the system's vsync on that device is a calculated 60.00 Hz as well, and a build that followed it stopped at 63 ms.
+- **Fix:** general, in the host (2026-12-23). The panel's vsyncs are reckoned from the times at which frames were shown (`VK_GOOGLE_display_timing`, `dm/gfx/vk_android/vka_tick.c`), and the texture acquire, a guest's Vulkan acquire and the vsync event wait for them. Frames left in line by a load or a slow frame go one at a time: when all of 300 frames waited longer than a refresh, the game sits out one. `DM_PRESENT_LINK=0` (live) goes back to the timer. A panel at another rate than 60 or 120 Hz, and a device without the extension, keep the timer.
+- **Check:** `t_android_tick`. On the Thor, switched live: The Force Unleashed 32 against 111 ms, Metroid Dread 31 against 77, Burnout 27 against 90, all still 60 fps with 0 dropped; Mario Kart World (43 fps) and Ocarina of Time (23 fps) the same frame rate and delay both ways.
+- **Found on:** Burnout Paradise Remastered (0100DBF01000A000), which has no profile.
+
 ### A frame limit for a game with no limiter the host can write (Android)
 
 - **Symptom:** (Android) a game that asks for present interval 1 runs at a rate that wanders below 60 (32-38 fps, p95 38.5 ms, max 56.5 ms) and heats the phone; `DM_FPS=30` changes nothing (it moves only the frame statistics' targets), and `fps_target 30` / the launcher's 30 fps cap are not applied (`[nvn] present cap 30 fps not applied`): the game has neither a frame step nor an engine limit the host writes. `DM_FPS_LIMIT=30` holds it (33.33 ms every frame, the phone 12 C warmer over a run in place of 23 C), but only paced games (`fps_decouple`) got it from the launcher. With frame generation on, the capped game got no generated frame on a 60 Hz panel, where one fits.

@@ -41,7 +41,8 @@ Adreno 740) with The Legend of Zelda: Ocarina of Time and Kirby Air Riders.
   devices. A driver you choose for one game takes priority. Ocarina of Time recommends Universal v3 and Kirby Air
   Riders uses R3 for lighting when available. Games without a specific choice or recommendation follow Settings.
 - **Ocarina of Time.** Once the app verifies an Adreno 740 with Universal v3, it recommends **Skip query waits**
-  on and **Skip occlusion counts** off. This keeps real visibility results. Other games keep their query defaults.
+  on and **Skip occlusion counts** off. This keeps real visibility results. On the same device and driver, games without a recommendation of
+  their own start with **Skip query waits** on too.
 - **The second screen.** **Lower screen** shows live stats (game and presented frame rate, frame and GPU time, a
   60-second frame-time graph, temperatures, battery and driver), the game's cover, its companion, or nothing. Hold
   the stats or cover page to open another app there. Close that app to return.
