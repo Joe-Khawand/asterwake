@@ -210,7 +210,7 @@ class GpuPrepareClient(unittest.TestCase):
         """All of them, or pipelines are made in another state than play's; and before the preparation's own lines, which must win."""
         service = SERVICE.read_text()
         rows = service.index('env.addAll(RendererEnv.forPass(this, title));')
-        for own in ('GpuDriver.env(this, title, env)', 'env.add("DM_VK_SHLIB="', 'env.add("DM_VK_PREWARM=0")', 'env.add("DM_VK_PSO_ASYNC=0")', 'env.add("DM_VK_LAYER=0")'):
+        for own in ('GpuDriver.env(this, title, env)', 'env.add("DM_VK_SHLIB="', 'env.add("DM_VK_PREWARM=0")', 'env.add("DM_VK_PREWARM_SEED=0")', 'env.add("DM_VK_PSO_ASYNC=0")', 'env.add("DM_VK_LAYER=0")'):
             self.assertLess(rows, service.index(own), own)
         # The game's start reads them through the same class, and reads none of them beside it
         java = REPO / 'android/app/src/main/java/dev/nxnative/android'

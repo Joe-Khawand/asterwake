@@ -74,6 +74,7 @@ public final class GpuPrepareService extends Service {
                 env.add("DM_VK_IMPORT_PROGRESS=" + ComputeProgress.file(this, temp, title));
                 env.add("DM_VK_SHLIB=" + library);
                 env.add("DM_VK_PREWARM=0");
+                env.add("DM_VK_PREWARM_SEED=0");   // nothing is made from the profile's list here, and it would be saved as the game's own, which the next start waits for (Ocarina: 6,279 pipelines)
                 env.add("DM_VK_PSO_ASYNC=0");
                 env.add("DM_VK_CS_ASYNC=0");
                 env.add("DM_VK_LAYER=0");
