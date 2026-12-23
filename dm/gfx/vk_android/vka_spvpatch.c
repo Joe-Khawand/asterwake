@@ -2341,3 +2341,4 @@ out:
     free(sc); free(ptr); free(at); free(stack); free(done); return o.w;
 }
 #include "vka_spv_early.inc"
+#include "vka_spv_vstore.inc"

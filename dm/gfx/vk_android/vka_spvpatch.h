@@ -88,3 +88,6 @@ uint32_t *vka_spv_sink(const uint32_t *w, size_t nw, size_t *out_nw);
 // A task or mesh module that ends its lanes late with a test it could have made early, with the test asked for the whole subgroup before the long part (vka_spv_early.inc):
 // malloc'd, NULL when it is another kind of module or has no such test. Uses subgroupAny: only where the device has the vote operations
 uint32_t *vka_spv_early(const uint32_t *w, size_t nw, size_t *out_nw);
+// A mesh module whose vertices go straight to their outputs instead of through a copy in workgroup memory (vka_spv_vstore.inc). Only for the way to the compute form, where
+// an output may be written at any time and by any lane. A malloc'd module, or NULL: not of that shape.
+uint32_t *vka_spv_vstore(const uint32_t *w, size_t nw, size_t *out_nw);

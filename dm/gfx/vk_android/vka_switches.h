@@ -310,6 +310,7 @@
     X(DM_VK_MEMU_PRODUCERS,     1, live, shader, "", 0, "Skip distribution, mesh work and draws missing a required dispatch. 0 restores the previous recording path.") \
     X(DM_VK_MEMU_SINK,           VKS_AT_USE, env, shader, "", 0, "0 disables moving guest memory loads closer to their uses during task and mesh conversion.") \
     X(DM_VK_MEMU_TASK_GUARD,     1, restart, shader, "", 0, "0: restore speculative arena reads for comparison. 1: read only allocated task offsets and payload words.") \
+    X(DM_VK_MEMU_VSTORE,         1, restart, shader, "", 0, "0: a mesh shader run through compute keeps a copy of its vertices in workgroup memory until its end") \
     X(DM_VK_MEM_LOCK_WHOLE,      0, restart, mem, "", 0, "1: a memory pool placement holds the segment table's write lock for its whole duration, as before 2026-11-03...") \
     X(DM_VK_MESH,                VKS_AT_USE, restart, shader, "", 0, "0 / 1: 0 leaves VK_EXT_mesh_shader off: NVN2 task and mesh shaders run through compute (DM_VK_MESH_EMU) or...") \
     X(DM_VK_MESH_EMU,            VKS_AT_USE, restart, shader, "", 0, "1 / 0: NVN2 task and mesh draws through compute and a generated vertex shader; 1 on a device with mesh...") \

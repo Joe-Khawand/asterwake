@@ -84,21 +84,27 @@ static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int trial) {
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
     uint32_t *w = vka_shader_memu_words(s, &nb, err, sizeof err);
     size_t en = 0; uint32_t *ew = w && VKA_ENV("DM_VK_EARLY_OUT", 1) && (V.subgroup_ops & VK_SUBGROUP_FEATURE_VOTE_BIT) ? vka_spv_early(w, nb / 4, &en) : NULL;   // before the conversion: after it nothing says where the shader gives up
-    int pair = w && VKA_ENV("DM_VK_MEMU_PAIR", 1) && vka_shader_cs_64() && V.props.limits.maxComputeWorkGroupInvocations >= 64 && vka_memu_pair_ok(w, nb / 4, V.props.limits.maxComputeSharedMemorySize, NULL), paired = 0;
+    size_t vn = 0; uint32_t *vw = w && VKA_ENV("DM_VK_MEMU_VSTORE", 1) ? vka_spv_vstore(ew ? ew : w, ew ? en : nb / 4, &vn) : NULL;
+    const struct { const uint32_t *w; size_t n; } form[3] = { { vw, vn }, { ew, en }, { w, nb / 4 } };
+    int may_pair = VKA_ENV("DM_VK_MEMU_PAIR", 1) && vka_shader_cs_64() && V.props.limits.maxComputeWorkGroupInvocations >= 64, paired = 0;
     uint32_t *fz = NULL, *o = NULL;
-    for (int early = ew != NULL; w && !o && early >= 0; early--) {   // (a rewrite that does not convert: the shader as built)
-        const uint32_t *x = early ? ew : w; size_t xn = early ? en : nb / 4;
+    for (int i = 0; i < 3 && !o; i++) {   // (a rewrite that does not convert: the form before it)
+        const uint32_t *x = form[i].w; size_t xn = form[i].n; if (!x) continue;
+        int early = i < 2 && ew != NULL, pair = may_pair && vka_memu_pair_ok(x, xn, V.props.limits.maxComputeSharedMemorySize, early, NULL);
+        if (pair && early) pair = vka_memu_pair_ok(w, nb / 4, ~0u, 0, NULL);   // (the shader has no votes of its own)
         free(fz); fz = vka_spv_spec_fold(x, xn, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &fn);   // (always folded: the compute pipeline gives no constants, and Qualcomm's lanes read 0 in a compute module that has one)
         o = pair ? vka_memu_cs2(fz ? fz : x, fz ? fn : xn, soa, 1, &on, err, sizeof err) : NULL;
         paired = o != NULL;
         if (!o) o = vka_memu_cs(fz ? fz : x, fz ? fn : xn, soa, &on, err, sizeof err);
         static _Atomic int np; int k = paired ? atomic_fetch_add(&np, 1) + 1 : 0;
         if (k && !(k & (k - 1))) VLOGQ(shader, "%s shader %016llx: two of its workgroups in one (DM_VK_MEMU_PAIR; %d so far)", stage_name(s->e->stage), (unsigned long long)s->key, k);
+        static _Atomic int nv; int q = i == 0 && o ? atomic_fetch_add(&nv, 1) + 1 : 0;
+        if (q && !(q & (q - 1))) VLOGQ(shader, "%s shader %016llx: writes its vertices without a copy in workgroup memory (DM_VK_MEMU_VSTORE; %d so far)", stage_name(s->e->stage), (unsigned long long)s->key, q);
         static _Atomic int n; int c = early && o ? atomic_fetch_add(&n, 1) + 1 : 0;
         if (c && !(c & (c - 1))) VLOGQ(shader, "%s shader %016llx: a workgroup that draws nothing stops early (DM_VK_EARLY_OUT; %d so far)", stage_name(s->e->stage), (unsigned long long)s->key, c);
     }
     VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE;
-    free(w); free(ew); free(fz); free(o);
+    free(w); free(ew); free(vw); free(fz); free(o);
     if (!mod) { static _Atomic int n; if (!trial && atomic_fetch_add(&n, 1) < 16) VRED("%s shader %016llx: its compute form not made (%s); its draws are skipped", stage_name(s->e->stage), (unsigned long long)s->key, err[0] ? err : "vkCreateShaderModule failed"); return NULL; }
     vka_shader *v = malloc(sizeof *v + sizeof(dmsh_vk_entry));
     if (!v) { vk.vkDestroyShaderModule(V.dev, mod, NULL); return NULL; }

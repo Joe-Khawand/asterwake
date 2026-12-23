@@ -457,12 +457,42 @@ static void t_pair(const uint32_t *w, size_t n, const char *tag) {   // two work
     char err[256] = ""; const char *why = ""; size_t on; uint32_t *m = malloc(n * 4), *x, *o;
     memcpy(m, w, n * 4); x = local_x(m, n); CHECK(x, "%s: a LocalSize", tag); if (!x) { free(m); return; }
     x[0] = 32; x[1] = x[2] = 1;
-    CHECK(vka_memu_pair_ok(m, n, 32768, &why), "%s: pairs (%s)", tag, why);
-    CHECK(!vka_memu_pair_ok(m, n, 0, &why) || !strcmp(tag, "pair_mesh"), "%s: no room for its workgroup memory twice", tag);
+    CHECK(vka_memu_pair_ok(m, n, 32768, 0, &why), "%s: pairs (%s)", tag, why);
+    CHECK(!vka_memu_pair_ok(m, n, 0, 0, &why) || !strcmp(tag, "pair_mesh"), "%s: no room for its workgroup memory twice", tag);
     o = vka_memu_cs2(m, n, 0, 1, &on, err, sizeof err); x = o ? local_x(o, on) : NULL;
     CHECK(x && x[0] == 64 && validate(o, on, tag), "%s: paired form valid (%s)", tag, err); free(o);
-    local_x(m, n)[0] = 16; CHECK(!vka_memu_pair_ok(m, n, 32768, &why), "%s: 16 invocations refused", tag);
+    size_t v = 5; while (v < n && (m[v] & 0xffff) != 128) v += m[v] >> 16;   // an OpIAdd made a subgroupAny of the same length
+    if (v < n) {
+        m[v] = 5u << 16 | 335; CHECK(!vka_memu_pair_ok(m, n, 32768, 0, &why), "%s: a vote of its own refused", tag);
+        CHECK(vka_memu_pair_ok(m, n, 32768, 1, &why), "%s: the early stop's vote allowed (%s)", tag, why); m[v] = 5u << 16 | 128;
+    }
+    local_x(m, n)[0] = 16; CHECK(!vka_memu_pair_ok(m, n, 32768, 0, &why), "%s: 16 invocations refused", tag);
     free(m);
+}
+
+static uint32_t shared_words(const uint32_t *w, size_t n) {   // the length of the workgroup array
+    uint32_t p = 0, a = 0, c = 0;
+    for (size_t i = 5; i < n; i += w[i] >> 16) if ((w[i] & 0xffff) == 59 && w[i + 3] == 4) p = w[i + 1];
+    for (int pass = 0; pass < 3; pass++) for (size_t i = 5; i < n; i += w[i] >> 16) {
+        uint32_t op = w[i] & 0xffff;
+        if (pass == 0 && op == 32 && w[i + 1] == p) a = w[i + 3];
+        if (pass == 1 && op == 28 && w[i + 1] == a) c = w[i + 3];
+        if (pass == 2 && op == 43 && w[i + 2] == c) return w[i + 3];
+    }
+    return 0;
+}
+static void t_vstore(void) {   // vertices written without the copy in workgroup memory (vka_spv_vstore)
+    size_t n = sizeof MEMU_MESH_COPY / 4, on, cn; char err[256] = ""; uint32_t m[sizeof MEMU_MESH_COPY / 4], *o = vka_spv_vstore(MEMU_MESH_COPY, n, &on), *c;
+    CHECK(o && validate(o, on, "vstore"), "a mesh with a vertex copy: converted, valid"); if (!o) return;
+    CHECK(shared_words(MEMU_MESH_COPY, n) == 160 && shared_words(o, on) == 32, "32 vertices of 5 values: 160 shared words, then one a vertex (%u)", shared_words(o, on));
+    CHECK(count_op(o, on, 224) == 2 && count_op(o, on, 241) == 2, "both barriers stay; position and location 0 marked apart, as only some vertices write location 0");
+    c = vka_memu_cs2(o, on, 0, 1, &cn, err, sizeof err); CHECK(c && validate(c, cn, "vstore_pair"), "its compute form in pairs valid (%s)", err); free(c); free(o);
+    CHECK(!vka_spv_vstore(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &on), "a mesh without a vertex copy stays");
+    for (int k = 0; k < 2; k++) {   // 124: the lane mask of the vertex' address; 128: the step between two values
+        memcpy(m, MEMU_MESH_COPY, sizeof m);
+        for (size_t i = 5; i < n; i += m[i] >> 16) if ((m[i] & 0xffff) == 43 && m[i + 3] == (k ? 128 : 124)) m[i + 3] ^= 4;
+        o = vka_spv_vstore(m, n, &on); CHECK(!o, "another address of the values: left alone (%d)", k); free(o);
+    }
 }
 
 int main(void) {
@@ -475,6 +505,7 @@ int main(void) {
     t_feeds();
     t_sink();
     t_pair(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, "pair_mesh"); t_pair(MEMU_TASK, sizeof MEMU_TASK / 4, "pair_task");
+    t_vstore();
     char err[256]; vka_memu_layout L; size_t on;
     if (vka_memu_layout_of(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_tri");
     if (vka_memu_layout_of(MEMU_MESH_PTS, sizeof MEMU_MESH_PTS / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_pts");

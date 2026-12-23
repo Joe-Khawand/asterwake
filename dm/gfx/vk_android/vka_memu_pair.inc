@@ -26,8 +26,9 @@ static uint32_t pair_bytes(const mod_t *m, uint32_t t, int depth) {
 
 // May two workgroups of the module (as the library has it, before any rewrite) share one? 32 invocations; every barrier outside selections and loops and after no early
 // return, so both halves reach it; no subgroup operation that joins the halves (a vote, a first-lane broadcast; a 64-lane library itself picks its half of a ballot and of SubgroupLtMask); no store to the game's memory and no atomic whose result
-// is read there (the repeated last workgroup); workgroup memory that still fits when doubled
-static int pair_ok(const mod_t *m, uint32_t shared_max, const char **why) {
+// is read there (the repeated last workgroup); workgroup memory that still fits when doubled. votes: subgroupAny is allowed, for a module whose only votes are those of
+// vka_spv_early: they ask "may any lane draw?", and asked of both halves the answer only stops less often
+static int pair_ok(const mod_t *m, uint32_t shared_max, int votes, const char **why) {
     #define NO(s) do { *why = (s); ok = 0; goto out; } while (0)
     int ok = 1; uint8_t *bar = calloc(m->bound, 1), *res = calloc(m->bound, 1);   // per function: it has a barrier; per id: a game atomic's result
     uint32_t stk[64], shared = 0;
@@ -61,7 +62,7 @@ static int pair_ok(const mod_t *m, uint32_t shared_max, const char **why) {
         else if (op == OpControlBarrier || op == OpEmitMeshTasksEXT || (op == OpFunctionCall && bar[x[3]])) {
             if (depth || left) NO("a barrier that one of the two could miss");
         } else if ((op >= 333 && op <= 366) || (op >= 4421 && op <= 4432)) {   // the subgroup operations a 64-lane library keeps inside a half
-            if (op != 337 && op != 339 && op != 345 && op != 349 && op != 357) NO("a subgroup operation over both");
+            if (op != 337 && op != 339 && op != 345 && op != 349 && op != 357 && !(op == 335 && votes)) NO("a subgroup operation over both");
         } else if (op == OpImageWrite) NO("an image write");
         else if ((op == OpStore || op == OpAtomicStore || op == OpCopyMemory || op == OpCopyMemorySized) && pair_mem_sc(pair_sc(m, x[1]))) NO("a store to the game's memory");
         else if (pair_is_atomic(op) && op != 227 && op != OpAtomicStore) {
@@ -146,8 +147,8 @@ fail:
     return ret;
 }
 
-int vka_memu_pair_ok(const uint32_t *w, size_t nw, uint32_t shared_max, const char **why) {
-    mod_t m; char err[128] = ""; const char *y = ""; int ok = mod_read(&m, w, nw, err, sizeof err) && pair_ok(&m, shared_max, &y);
+int vka_memu_pair_ok(const uint32_t *w, size_t nw, uint32_t shared_max, int votes, const char **why) {
+    mod_t m; char err[128] = ""; const char *y = ""; int ok = mod_read(&m, w, nw, err, sizeof err) && pair_ok(&m, shared_max, votes, &y);
     if (why) *why = ok ? "" : err[0] ? "not read" : y;
     mod_free(&m);
     return ok;
