@@ -221,6 +221,11 @@ OBS_SEAD_RATE = 27   # dm/host/dm.h
 # Every other main with the controller gets gate OBS_SEAD_STEP at the same place: the host may then pick the interval itself, a frame's step in whole vsyncs (hle_fpslock.c
 # sead_step, DM_SEAD_STEP, off by default). It writes the interval where the controller just stored it as well, so its parameter also has that field (sead_step_param())
 OBS_SEAD_STEP = 42
+# The sdiv is passed only when the controller picks: it leaves early for a frame without a measured time and while its flag holds the interval, and in Ocarina of Time on a phone that
+# was every frame (seen on a Thor, 2026-12-23), so the step above never came into play. Where the function shows the place all its paths meet, just before it hands the rate and the
+# interval on (sead_join()), the gate goes there instead, as OBS_SEAD_JOIN, and the host writes both fields: the parameter is the controller's register, the interval's field / 4
+# (bits 5-12) and the rate's (bits 13-20)
+OBS_SEAD_JOIN = 43
 
 SDIV_W, SDIV_M = 0x1AC00C00, 0xFFE0FC00          # sdiv wd, wn, wm
 MOV60 = 0x52800780                               # movz wd, #60
@@ -303,6 +308,48 @@ def sead_step_param(img, off, regs):
             f = u >> 10 & 0xfff
             return sead_param(regs) | f << 15 if 0 < f < 256 else None   # with the gate number below it, a positive int
     return None
+
+
+def _cond_target(u, k):
+    """The word index a conditional branch at word k goes to, else None"""
+    if u & 0xFF000010 == 0x54000000 or u & 0x7E000000 == 0x34000000: d, bits = u >> 5 & 0x7ffff, 19   # b.cond; cbz / cbnz
+    elif u & 0x7E000000 == 0x36000000: d, bits = u >> 5 & 0x3fff, 14                                  # tbz / tbnz
+    else: return None
+    return k + (d - (1 << bits) if d >> bits - 1 else d)
+
+
+def sead_join(img, text_end, off, regs):
+    """(offset, OBS_SEAD_JOIN's parameter) where the paths of the controller around the sdiv at off meet, or None: the one target after the sdiv of the branches before it, the move of the
+    controller into an argument register, with the interval read back from it soon after; reached from the sdiv in a straight line that leaves the controller's register alone"""
+    import bisect
+    n, m, c = regs
+    try: fns = fde_ranges(img)
+    except (AssertionError, ValueError, struct.error, IndexError): return None
+    j = bisect.bisect_right([s for s, _ in fns], off) - 1
+    if j < 0 or off >= fns[j][1]: return None
+    lo, hi, i = fns[j][0] // 4, min(fns[j][1], text_end) // 4, off // 4
+    w = struct.unpack_from(f'<{hi - lo}I', img, lo * 4); i -= lo
+    field = next((w[k] >> 10 & 0xfff for k in range(i - 1, max(i - 5, -1), -1) if w[k] & UIMM_M == STRW and w[k] & 31 == m and _sead_rn(w[k]) == c), None)
+    rate = next((w[k] >> 10 & 0xfff for k in range(i + 1, min(i + 5, len(w))) if w[k] & UIMM_M == STRW and w[k] & 31 == w[i] & 31 and _sead_rn(w[k]) == c), None)
+    if not field or not rate or max(field, rate) > 255: return None
+    early = {}
+    for k in range(i):
+        t = _cond_target(w[k], k)
+        if t is not None and i < t <= i + 12: early.setdefault(t, k)
+    if len(early) != 1: return None
+    (t, first), = early.items()
+    if t + 8 > len(w) or w[t] & 0xFFFFFFF8 != 0xAA0003E0 | c << 16: return None   # mov x0-x7, xC
+    if not any(u & UIMM_M == LDRW and _sead_rn(u) == c and u >> 10 & 0xfff == field for u in w[t + 1:t + 8]): return None
+    md = _sead_md()
+    for k in range(first, t):   # from the first early way out on, xC stays what it is there; past the sdiv nothing else leaves the line for good
+        ins = next(md.disasm(struct.pack('<I', w[k]), k * 4), None)
+        if ins is None or c in _sead_regs(ins, 1): return None
+        if k <= i or not any(ins.group(g) for g in (1, 2, 3, 7)): continue
+        b = _cond_target(w[k], k)   # a side path (the rate below its floor): back on the line within a few words
+        if b is None or not 0 <= b < len(w): return None
+        back = next((q for q in range(b, min(b + 8, len(w))) if w[q] & 0xFC000000 == 0x14000000), None)
+        if not i < b <= t and (back is None or not i < back + ((w[back] & 0x3ffffff ^ 0x2000000) - 0x2000000) <= t): return None
+    return (lo + t) * 4, c | field << 5 | rate << 13
 
 
 def sead_check(img, text_end, off):

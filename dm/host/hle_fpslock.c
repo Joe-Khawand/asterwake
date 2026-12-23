@@ -681,29 +681,42 @@ static void sead_pin(uint64_t ctl, int on) {
 static _Alignas(8) uint8_t g_step_page[0x48];
 static int g_step_fps;   // 60 or 30 once the page is in use
 void dm_fps_step_fold(void);
-static void sead_step_at(uint64_t *r, int param) {
-    int m = (param >> 5) & 31, c = (param >> 10) & 31, field = (param >> 15 & 0xff) * 4; int32_t v[2];
-    if (m > 28 || c > 28 || !field) return;
+static uint32_t sead_step_put(uint64_t ctl, int field) {   // the step this frame takes, written over the controller's interval; 0: the game's own interval
+    int32_t v[2];
     if (!g_step_fps) {
-        if (dm_fps_state || !rd(r[c], v, sizeof v) || v[0] < 1 || v[0] > 2 || v[1] < v[0] || v[1] > 8) return;   // +0 shortest, +4 longest: not set up yet, or a rate the step has no page for
+        if (dm_fps_state || !rd(ctl, v, sizeof v) || v[0] < 1 || v[0] > 2 || v[1] < v[0] || v[1] > 8) return 0;   // +0 shortest, +4 longest: not set up yet, or a rate the step has no page for
         g_step_fps = 60 / v[0];
         dm_fps_state = g_step_page; dm_fps_step_fold();
-        LOGQ(perf, "main: sead's controller (%#llx, intervals %d to %d): the host picks the interval, up to %d fps (DM_SEAD_STEP)", (unsigned long long)r[c], v[0], v[1], g_step_fps);
+        LOGQ(perf, "main: sead's controller (%#llx, intervals %d to %d): the host picks the interval, up to %d fps (DM_SEAD_STEP)", (unsigned long long)ctl, v[0], v[1], g_step_fps);
     }
-    if (dm_fps_state != g_step_page) return;
+    if (dm_fps_state != g_step_page) return 0;
     uint32_t k = __atomic_load_n((uint32_t *)(void *)(g_step_page + 0x20), __ATOMIC_ACQUIRE);
-    if (k < 1 || k > 8) return;   // no step yet, or none to hold: the game's own interval
-    uint32_t *p = (uint32_t *)(uintptr_t)(r[c] + field);
+    if (k < 1 || k > 8) return 0;   // no step yet, or none to hold: the game's own interval
+    uint32_t *p = (uint32_t *)(uintptr_t)(ctl + field);
     dm_guest_write_prepare(p, 4); __atomic_store_n(p, k, __ATOMIC_RELAXED);
-    r[m] = k;
     __atomic_fetch_add((uint64_t *)(void *)(g_step_page + 0x30), k, __ATOMIC_RELAXED);
+    return k;
 }
-static void sead_step(uint64_t *r, int param) {
+static void sead_step_at(uint64_t *r, int param) {   // at the controller's sdiv: the divisor too
+    int m = (param >> 5) & 31, c = (param >> 10) & 31, field = (param >> 15 & 0xff) * 4;
+    if (m > 28 || c > 28 || !field) return;
+    uint32_t k = sead_step_put(r[c], field); if (k) r[m] = k;
+}
+static void sead_join_at(uint64_t *r, int param) {   // where its paths meet, passed in every frame: the rate field too, which the game reads next
+    int c = param & 31, field = (param >> 5 & 0xff) * 4, rate = (param >> 13 & 0xff) * 4;
+    if (c > 28 || !field || !rate) return;
+    uint32_t k = sead_step_put(r[c], field); if (!k) return;
+    uint32_t *p = (uint32_t *)(uintptr_t)(r[c] + rate);
+    dm_guest_write_prepare(p, 4); __atomic_store_n(p, 60 / k, __ATOMIC_RELAXED);
+}
+static int sead_step_on(void) {
     static int en = -1;
     if (en < 0) { const char *e = getenv("DM_SEAD_STEP"); en = PLAT_ANDROID && e && atoi(e) != 0; }
-    if (en) sead_step_at(r, param);
+    return en;
 }
-__attribute__((constructor)) static void sead_step_attach(void) { gate_obs_set(OBS_SEAD_STEP, sead_step); }
+static void sead_step(uint64_t *r, int param) { if (sead_step_on()) sead_step_at(r, param); }
+static void sead_join(uint64_t *r, int param) { if (sead_step_on()) sead_join_at(r, param); }
+__attribute__((constructor)) static void sead_step_attach(void) { gate_obs_set(OBS_SEAD_STEP, sead_step); gate_obs_set(OBS_SEAD_JOIN, sead_join); }
 
 static void sead_ctl_tune(uint64_t ctl, int target, const char *src) {
     static int retry_s = -1, nlog, nretry; static float patience_s = -1, frame_s; static int32_t game_patience; static struct timespec slow_since, last_tick; static int slow;

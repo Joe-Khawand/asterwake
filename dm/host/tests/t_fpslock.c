@@ -343,6 +343,10 @@ static void sead_auto_check(void) {
         game += 1.0 / (int)(r[8] / r[21]); vsyncs += (int)*k;
     }
     assert(fabs(game - vsyncs / 60.0) < 1e-9 && *(uint64_t *)(void *)(g_step_page + 0x30) == 600 && writes == 300);
+    // the gate where the controller's paths meet: the interval's and the rate's field, whatever way the controller took, and nothing while no step is handed out
+    memset(r, 0, sizeof r); r[20] = (uintptr_t)ctl; ctl[0x12] = 1; ctl[0x16] = 60; *k = 3; sead_join_at(r, 20 | 0x48 / 4 << 5 | 0x58 / 4 << 13);
+    assert(ctl[0x12] == 3 && ctl[0x16] == 20 && ctl[0] == 1 && ctl[1] == 3 && !r[21] && *(uint64_t *)(void *)(g_step_page + 0x30) == 603);
+    *k = 0; ctl[0x12] = 1; ctl[0x16] = 60; sead_join_at(r, 20 | 0x48 / 4 << 5 | 0x58 / 4 << 13); assert(ctl[0x12] == 1 && ctl[0x16] == 60);
     nxhost_fps_limit_set(30); assert(step_page(g_step_page) == 30 && dm_fps_limit_step() == 30);
     nxhost_fps_limit_set(0); assert(step_page(g_step_page) == 60);   // without a limit or a cap: the game's own rate, never 0
     #undef FRAME

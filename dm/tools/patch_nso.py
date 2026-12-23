@@ -316,8 +316,8 @@ elif ue_region_why.startswith('[RED] '): print(f'[RED] {NAME}: {ue_region_why[6:
 # (below), its registers in the gate number's upper bits: the host makes the rate the measured one there (hle_fpslock.c sead_rate), so the game keeps its speed at any frame
 # rate. Another game's main is searched too: without a frame step of its own (PATCHES['FRAME_STEP']) it gets OBS_SEAD_STEP there, which does nothing unless DM_SEAD_STEP is on. A build's own OBS
 # row for the gate (its patches.py) is taken instead of the search, after the same checks of the place
-from nso_code import OBS_SEAD_RATE, OBS_SEAD_STEP, sead_check, sead_find, sead_param, sead_step_param
-SEAD_RATE = SEAD_REGS = SEAD_STEP = None
+from nso_code import OBS_SEAD_JOIN, OBS_SEAD_RATE, OBS_SEAD_STEP, sead_check, sead_find, sead_join, sead_param, sead_step_param
+SEAD_RATE = SEAD_REGS = SEAD_STEP = None   # SEAD_STEP: (gate, its parameter)
 def profile_rows(key):
     if SHARED_ONLY: return []
     prof = os.path.basename(os.environ.get('DM_GAME', '').rstrip('/'))
@@ -338,7 +338,9 @@ if NAME == 'main':
         if sead_why.startswith('[RED] '): print(f'[RED] {NAME}: {sead_why[6:]}: the game\'s speed keeps following its present interval' if sead_on else f'{NAME}: {sead_why[6:]}')
         elif off is not None and sead_on: SEAD_RATE, SEAD_REGS = off, regs; print(f'{NAME}: {sead_why}')
         elif off is not None and not FS_MATCH and BUILD_ID not in PATCHES['FRAME_STEP'] and (step := sead_step_param(bytes(IMG), off, regs)) is not None:
-            SEAD_RATE, SEAD_REGS, SEAD_STEP = off, regs, step; print(f'{NAME}: {sead_why}; the interval is the host\'s with DM_SEAD_STEP')
+            SEAD_RATE, SEAD_REGS, SEAD_STEP = off, regs, (OBS_SEAD_STEP, step)
+            if (join := sead_join(bytes(IMG), TEXT_END, off, regs)) is not None: SEAD_RATE, SEAD_STEP = join[0], (OBS_SEAD_JOIN, join[1])
+            print(f'{NAME}: {sead_why}; the interval is the host\'s with DM_SEAD_STEP' + (f', where the controller\'s paths meet ({join[0]:#x})' if join else ''))
         elif off is not None: print(f'{NAME}: sead rate site found at main+{off:#x}; not used: the profile has no fps_decouple sead')
 
 # ---- A frame-counting game's own draw flag (a build's OBS rows of kind OBS_MTF_SKIP in its profile's patches.py) ----
@@ -1608,7 +1610,7 @@ if UE_REGION is not None:
 # sead's frame-rate controller (above): the gate on its sdiv, the dividend, the divisor and the controller's registers in the gate number's upper bits
 if SEAD_RATE is not None:
     assert SEAD_RATE not in kinds and not any(lo <= SEAD_RATE < hi for wseg in windows for lo, hi in [(wseg[0].address, wseg[-1].address + 4)]), f'frame-rate controller gate conflicts with a rewrite site {SEAD_RATE:#x}'
-    region_obs.append((SEAD_RATE, OBS_SEAD_STEP | SEAD_STEP << 8 if SEAD_STEP is not None else OBS_SEAD_RATE | sead_param(SEAD_REGS) << 8, f'{struct.unpack_from("<I", IMG, SEAD_RATE)[0]:08x}',
+    region_obs.append((SEAD_RATE, SEAD_STEP[0] | SEAD_STEP[1] << 8 if SEAD_STEP is not None else OBS_SEAD_RATE | sead_param(SEAD_REGS) << 8, f'{struct.unpack_from("<I", IMG, SEAD_RATE)[0]:08x}',
                        f'sead\'s frame-rate controller: 60 / interval (w{SEAD_REGS[0]} / w{SEAD_REGS[1]}, the controller in x{SEAD_REGS[2]}); the host ' + ('may pick the interval (hle_fpslock.c sead_step)' if SEAD_STEP is not None else 'makes it the measured rate (hle_fpslock.c sead_rate)')))
 for off, oid, ow, why in region_obs: use_area(off); put_branch(off, site_obs(off, oid, int(ow, 16))); stat('obs')
 obs += region_obs
