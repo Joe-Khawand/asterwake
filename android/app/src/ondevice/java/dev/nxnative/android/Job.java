@@ -847,7 +847,8 @@ final class Job {
             case "pending": return "Not started yet.";
             case "paused": return "Paused: " + reasonText(reason()) + ". " + stepText() + "." + (reasonDetail().isEmpty() ? "" : "\n" + capital(reasonDetail()) + ".")
                     + (canGoOn() && serviceAlive ? Tx.s(R.string.prepare_nif_the_phone_is_not) : "");
-            case "running": return serviceAlive ? stepText() + " (" + step + ")" + quietText() + "."
+            case "running": if (gpuPhase()) return gpuStepText() + ".";   // Home runs this pass and goes on with it by itself: never "Interrupted"
+                return serviceAlive ? stepText() + " (" + step + ")" + quietText() + "."
                     : "Interrupted at " + stepText() + Tx.s(R.string.prepare_tap_resume_to_go_on);
             default: return s;
         }
