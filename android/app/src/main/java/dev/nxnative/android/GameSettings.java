@@ -396,7 +396,7 @@ final class GameSettings {
             ed.addView(s.view);
         }
         if (!grouped || t == 0) shaderUpdateCard(a, content, g, again);
-        if (grouped && tab.equals(STORAGE)) GroupsGame.looks(a, content, g, again);
+        if (tab.equals(STORAGE)) GroupsGame.looks(a, content, g, again);
         if (tab.equals(SAVES) || tab.equals(STORAGE)) { a.gameTab(content, g, tab.equals(SAVES)); return; }
         boolean perf = !tab.equals(GAME);
         if (perf) {
@@ -487,7 +487,7 @@ final class GameSettings {
         if (perf && NpuSettings.enabled(a, id)) {
             NpuSettings.rows(a, id, picture::add, again);
         }
-        picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.common_display), v -> display(a, g, again)).value(Tx.arr(R.array.arr_display)[Prefs.stretch(a, id) ? 1 : 0]).chevron(a));
+        picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_fit_to_screen), v -> display(a, g, again)).value(Tx.arr(R.array.arr_display)[Prefs.stretch(a, id) ? 1 : 0]).chevron(a));
         if (!aspects(prof).isEmpty())   // a profile with a native aspect mod (game.tsv variant rows labelled w:h)
             picture.add(new Ui.Setting(a, "🔳", Tx.s(R.string.game_aspect_ratio), v -> aspect(a, g, again)).value(aspectLabel(a, id)).chevron(a));
         picture.add(new Ui.Setting(a, "🧶", Tx.s(R.string.game_texture_detail), v -> texDetail(a, g, again))
@@ -603,33 +603,30 @@ final class GameSettings {
         }
 
         if (queryWait != null && queryWait.view.getParent() == null) options.add(queryWait);
-        CheatsUi.rows(a, g, options::add, again);   // every game: the switch (off by default) and the cheat files; a profile's own file (game.tsv cheats) is listed when it has one
-        ModsUi.row(a, g, options::add, again);   // every game: replacement files over the RomFS, and code mods (exefs/, exefs_patches/) built with Build with mods
         if (LinkPlay.has(id))
             options.add(new Ui.Setting(a, "🔗", Tx.s(R.string.game_link_play), v -> LinkPlay.dialog(a, g, again)).value(LinkPlay.label(a, id)).chevron(a));
-        options.add(Covers.row(a, g, again));
         options.add(new Ui.Setting(a, "🌐", Tx.s(R.string.game_game_language), v -> language(a, g, again)).value(GameLanguage.label(Prefs.gameLang(a, id), phoneTag())).chevron(a));   // not a tester's knob: with the game's options, never folded
         options.add(new Ui.Setting(a, "🔊", Tx.s(R.string.common_volume), v -> volume(a, g, again))
-                .value(ownLabel(Prefs.ownVolume(a, id), AppVolume.label(Prefs.volume(a, id)))).chevron(a));
+                .value(ownLabel(Prefs.ownVolume(a, id), AppVolume.label(Prefs.volume(a, id)))).note(Ui.groups() ? Tx.s(R.string.help_volume_game) : null).chevron(a));
         if (prof != null && prof.timeOfDay)   // the one global setting (Prefs.timeOverride → DM_TIME), here for a game whose day/night cycle follows the user clock
             options.add(new Ui.Setting(a, "🕒", Tx.s(R.string.common_time_of_day), v -> TimeOfDay.dialog(a, again)).value(TimeOfDay.label(a)).chevron(a));
 
         // ---- Controls ----
-        controls.add(new Ui.Setting(a, "📳", Tx.s(R.string.common_rumble), v -> ownChoice(a, g, Tx.s(R.string.common_rumble), new String[] {Tx.s(R.string.game_on), Tx.s(R.string.game_off)}, Prefs.ownRumble(a, id) ? (Prefs.rumble(a, id) ? 0 : 1) : -1,
-                Prefs.rumble(a) ? Tx.s(R.string.game_on) : Tx.s(R.string.game_off), w -> Prefs.rumbleOwn(a, id, w < 0 ? null : w == 0), again))
-                .value(ownLabel(Prefs.ownRumble(a, id), Prefs.rumble(a, id) ? Tx.s(R.string.game_on) : Tx.s(R.string.game_off))).chevron(a));
         controls.add(new Ui.Setting(a, "🎮", Tx.s(R.string.common_on_screen_controls), v -> ownChoice(a, g, Tx.s(R.string.common_on_screen_controls), Tx.arr(R.array.arr_touch_mode), TouchControls.ownMode(a, id) ? TouchControls.mode(a, id) : -1,
                 Tx.arr(R.array.arr_touch_mode)[TouchControls.mode(a)], w -> TouchControls.mode(a, id, w < 0 ? null : w), again))
                 .value(ownLabel(TouchControls.ownMode(a, id), Tx.arr(R.array.arr_touch_mode)[TouchControls.mode(a, id)])).chevron(a));
-        controls.add(new Ui.Setting(a, "🔄", Tx.s(R.string.common_screen_rotation), v -> ownChoice(a, g, Tx.s(R.string.common_screen_rotation), Tx.arr(R.array.arr_rotation), Prefs.ownRotationAuto(a, id) ? (Prefs.rotationAuto(a, id) ? 1 : 0) : -1,
-                Tx.arr(R.array.arr_rotation)[Prefs.rotationAuto(a) ? 1 : 0], w -> Prefs.rotationAuto(a, id, w < 0 ? null : w == 1), again))
-                .value(ownLabel(Prefs.ownRotationAuto(a, id), Tx.arr(R.array.arr_rotation)[Prefs.rotationAuto(a, id) ? 1 : 0])).chevron(a));
+        controls.add(new Ui.Setting(a, "🕹️", Tx.s(R.string.common_button_mapping), v -> PadMapUi.forGame(a, g, again)).value(PadMapUi.label(a, id)).chevron(a));
+        controls.add(new Ui.Setting(a, "📳", Tx.s(R.string.common_rumble), v -> ownChoice(a, g, Tx.s(R.string.common_rumble), new String[] {Tx.s(R.string.game_on), Tx.s(R.string.game_off)}, Prefs.ownRumble(a, id) ? (Prefs.rumble(a, id) ? 0 : 1) : -1,
+                Prefs.rumble(a) ? Tx.s(R.string.game_on) : Tx.s(R.string.game_off), w -> Prefs.rumbleOwn(a, id, w < 0 ? null : w == 0), again))
+                .value(ownLabel(Prefs.ownRumble(a, id), Prefs.rumble(a, id) ? Tx.s(R.string.game_on) : Tx.s(R.string.game_off))).chevron(a));
+        controls.add(new Ui.Setting(a, "🎯", Tx.s(R.string.game_motion_sensitivity), v -> motionSens(a, g, again)).value(Prefs.MOTION_NAMES[Prefs.motionSens(a, id)]).note(Tx.s(R.string.game_how_far_the_phone_s)).chevron(a));
+        controls.add(new Ui.Setting(a, "🅰️", Tx.s(R.string.game_xbox_button_labels), v -> xbox(a, g, again)).value(Prefs.xboxLabel(Prefs.xboxButtons(a, id))).chevron(a));
         controls.add(new Ui.Setting(a, "🎛️", Tx.s(R.string.settings_controller_in_game_panel), v -> ownChoice(a, g, Tx.s(R.string.common_open_the_in_game_panel), Tx.arr(R.array.arr_pad_open), Prefs.ownPanelPad(a, id) ? Prefs.panelPad(a, id) : -1,
                 Tx.arr(R.array.arr_pad_open)[Prefs.panelPad(a)], w -> Prefs.panelPad(a, id, w < 0 ? null : w), again))
                 .value(ownLabel(Prefs.ownPanelPad(a, id), Tx.arr(R.array.arr_pad_open)[Prefs.panelPad(a, id)])).chevron(a));
-        controls.add(new Ui.Setting(a, "🕹️", Tx.s(R.string.common_button_mapping), v -> PadMapUi.forGame(a, g, again)).value(PadMapUi.label(a, id)).chevron(a));
-        controls.add(new Ui.Setting(a, "🎯", Tx.s(R.string.game_motion_sensitivity), v -> motionSens(a, g, again)).value(Prefs.MOTION_NAMES[Prefs.motionSens(a, id)]).note(Tx.s(R.string.game_how_far_the_phone_s)).chevron(a));
-        controls.add(new Ui.Setting(a, "🅰️", Tx.s(R.string.game_xbox_button_labels), v -> xbox(a, g, again)).value(Prefs.xboxLabel(Prefs.xboxButtons(a, id))).chevron(a));
+        controls.add(new Ui.Setting(a, "🔄", Tx.s(R.string.common_screen_rotation), v -> ownChoice(a, g, Tx.s(R.string.common_screen_rotation), Tx.arr(R.array.arr_rotation), Prefs.ownRotationAuto(a, id) ? (Prefs.rotationAuto(a, id) ? 1 : 0) : -1,
+                Tx.arr(R.array.arr_rotation)[Prefs.rotationAuto(a) ? 1 : 0], w -> Prefs.rotationAuto(a, id, w < 0 ? null : w == 1), again))
+                .value(ownLabel(Prefs.ownRotationAuto(a, id), Tx.arr(R.array.arr_rotation)[Prefs.rotationAuto(a, id) ? 1 : 0])).chevron(a));
 
         // ---- Advanced: for testers ----
         advanced.add(new Ui.Setting(a, "🔍", Tx.s(R.string.game_gpu_diagnostics), null)
@@ -677,8 +674,8 @@ final class GameSettings {
                 .setMessage(Tx.s(R.string.game_the_game_will_follow_global))
                 .setPositiveButton(Tx.s(R.string.game_reset), (x, w) -> { Prefs.resetGame(a, id); again.run(); }).setNegativeButton(Tx.s(R.string.common_cancel), null).show());
         if (grouped) {
-            Section[] open = tab.equals(PERFORMANCE) ? new Section[] {picture} : tab.equals(GroupsGame.SPEED) ? new Section[] {speed} : perf ? new Section[] {advanced} : all;
-            for (Section s : open) if (!s.empty()) Ui.add(content, s.rows, s == open[0] ? 0 : 6);
+            Section[] open = tab.equals(PERFORMANCE) ? new Section[] {picture} : tab.equals(GroupsGame.SPEED) ? new Section[] {speed} : perf ? new Section[] {advanced} : new Section[] {controls, options};
+            for (Section s : open) if (!s.empty()) Ui.add(content, s.rows, content.getChildCount() == 0 ? 0 : 6);
             if (reset != null && tab.equals(GroupsGame.ADVANCED)) Ui.add(content, reset, 20, Ui.wrap());
         }
         else column(a, content, all, reset);
@@ -1195,7 +1192,7 @@ final class GameSettings {
 
     /** Display: Fit keeps the game's 16:9 picture with bars on a screen of another shape; Stretch fills the screen (DM_VK_STRETCH), the touch mapping with it */
     private static void display(MainActivity a, Game g, Runnable done) {
-        new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_display), g.name)).setSingleChoiceItems(Tx.arr(R.array.arr_display), Prefs.stretch(a, g.titleId) ? 1 : 0, (x, w) -> {
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.game_fit_to_screen), g.name)).setSingleChoiceItems(Tx.arr(R.array.arr_display), Prefs.stretch(a, g.titleId) ? 1 : 0, (x, w) -> {
             Prefs.stretch(a, g.titleId, w == 1);
             x.dismiss();
             done.run();

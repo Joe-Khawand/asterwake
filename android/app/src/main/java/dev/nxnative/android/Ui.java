@@ -734,6 +734,8 @@ final class Ui {
             }
         }
 
+        private final String help;   // the Groups look's plain line for this setting (GroupsHelp), instead of the row's own note; null: none
+
         Setting(Context c, String emoji, String title, View.OnClickListener l) {
             view = new Row(c, this);
             view.setGravity(Gravity.CENTER_VERTICAL);
@@ -750,6 +752,7 @@ final class Ui {
             col = new LinearLayout(c);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(c, 12), 0, dp(c, 8), 0);
+            help = GroupsHelp.of(title);
             this.title = text(c, title, 14, R.color.bn_text, 600);
             this.title.setMaxLines(3);   // one line at the normal font scale (titles are kept short); a large font scale wraps it rather than cut it
             this.title.setEllipsize(TextUtils.TruncateAt.END);
@@ -801,14 +804,15 @@ final class Ui {
             title.setTextColor(onRow(c, R.color.bn_text));
             value.setTextColor(onRow(c, R.color.bn_text_2));
             note.setTextColor(onRow(c, R.color.bn_text_2));
-            status.setTextColor(onRow(c, R.color.bn_danger));
-            for (View v : new View[] {col, title, value, note, status}) {   // added again: a parent passes its state on only to a child that asked for it before it was added
+            status.setTextColor(onRow(c, R.color.groups_danger));
+            for (View v : new View[] {col, title, value, note, status, tags, badge, tag}) {   // added again: a parent passes its state on only to a child that asked for it before it was added
                 ViewGroup in = (ViewGroup) v.getParent();
                 int at = in.indexOfChild(v);
                 in.removeViewAt(at);
                 v.setDuplicateParentStateEnabled(true);
                 in.addView(v, at);
             }
+            if (help != null) note(help);
         }
 
         private static final int SHORT = 22;   // letters of a value that still fits beside its title
@@ -818,17 +822,18 @@ final class Ui {
             t.setText(s);
             boolean empty = s == null || s.length() == 0;
             if (groups() && t == value) {
-                boolean end = toggle == null && !empty && s.length() <= SHORT && s.toString().indexOf('\n') < 0;
+                boolean end = toggle == null && !empty && (help != null || s.length() <= SHORT) && s.toString().indexOf('\n') < 0;
                 if (end != (value.getParent() == view)) {
                     ((ViewGroup) value.getParent()).removeView(value);
                     if (end) view.addView(value, view.indexOfChild(col) + 1, wrap());
                     else col.addView(value, 1, fill());
                     value.setTextSize(sp(end ? 15 : 12));
                     value.setMaxLines(end ? 1 : 8);
+                    value.setMaxWidth(end ? dp(view.getContext(), 170) : Integer.MAX_VALUE);   // a long one is cut; what the row opens has it whole
                     value.setPaddingRelative(0, 0, end ? dp(view.getContext(), 4) : 0, 0);
                 }
             }
-            boolean away = groups() && hush && t.getParent() == col;
+            boolean away = groups() && t.getParent() == col && (hush || t == value && help != null);   // one line under the title: its help
             t.setVisibility(empty || away ? View.GONE : View.VISIBLE);
         }
 
@@ -902,11 +907,14 @@ final class Ui {
             return this;
         }
         /** The muted line under the value (null: none) */
-        Setting note(CharSequence s) { line(note, s); return this; }
+        Setting note(CharSequence s) { line(note, help == null ? s : help); return this; }
 
         private CharSequence onText, offText;
         /** A switch row's value line in words for each state (what On does, what Off does): it follows the switch, so it never contradicts it */
-        Setting says(CharSequence on, CharSequence off) { onText = on; offText = off; says(); return this; }
+        Setting says(CharSequence on, CharSequence off) {
+            if (help != null) return this;
+            onText = on; offText = off; says(); return this;
+        }
         private void says() { if (toggle != null && (onText != null || offText != null)) value(toggle.isChecked() ? onText : offText); }
 
         /** A row that belongs to the row above it (Resolution's Window, the Upscaler's sharpness): set in, with a smaller tile */
@@ -1060,6 +1068,14 @@ final class Ui {
         return t;
     }
     private static void styleTag(Context c, TextView t, boolean warn) {
+        if (groups()) {   // an outline, dark on a lilac row
+            ColorStateList ink = onRow(c, warn ? R.color.groups_danger : R.color.bn_accent);
+            GradientDrawable line = new GradientDrawable();
+            line.setStroke(dp(c, 1.5f), ink);
+            t.setTextColor(ink);
+            t.setBackground(line);
+            return;
+        }
         t.setTextColor(col(c, warn ? R.color.bn_danger : R.color.bn_accent));
         t.setBackground(round(col(c, warn ? R.color.bn_warn_tint : R.color.bn_tint), dp(c, 999), 0, 0));
     }

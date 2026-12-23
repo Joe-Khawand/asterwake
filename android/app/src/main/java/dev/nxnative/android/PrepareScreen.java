@@ -57,7 +57,7 @@ final class PrepareScreen {
         return Words.s("boot_hold_left_minutes", "About %1$d min left", (s + 30) / 60);
     }
 
-    static String note() { return Words.s("boot_hold_note", "This happens once for each GPU driver, after the game or the driver changes. Later starts skip it."); }
+    static String note() { return Words.s("boot_hold_note", "This happens once for each graphics driver, after the game or the driver changes. Later starts skip it."); }
 
     /** "Start now" once a Skip waits for the builds already running */
     static String skip(int[] st) { return st != null && st[4] > 0 ? Words.s("boot_hold_start_now", "Start now") : Words.s("boot_hold_skip", "Skip"); }

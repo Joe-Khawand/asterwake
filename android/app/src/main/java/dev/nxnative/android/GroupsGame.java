@@ -60,11 +60,17 @@ final class GroupsGame {
         a.groupsPage = page;
     }
 
-    /** What Home's menu for a game offers in the other looks: its picture and its name */
+    /**
+     * Mods and cheats, for every game: replacement files over the RomFS, code mods (exefs/, exefs_patches/) built with Build with mods, and the cheats switch (off by default)
+     * with its files; a profile's own file (game.tsv cheats) is listed with them. Then the game's picture and, in Groups, its name: the other looks have that in Home's menu.
+     */
     static void looks(MainActivity a, LinearLayout pane, Game g, Runnable again) {
-        LinearLayout card = Ui.add(pane, Ui.listCard(a), 0);
+        LinearLayout card = Ui.add(pane, Ui.listCard(a), Ui.groups() && pane.getChildCount() > 0 ? 6 : 0);
+        ModsUi.row(a, g, s -> card.addView(s.view), again);
+        CheatsUi.rows(a, g, s -> card.addView(s.view), again);
         card.addView(Covers.row(a, g, again).view);
-        card.addView(new Ui.Setting(a, "✏️", Tx.s(R.string.home_rename_game), v -> a.renameGame(g, again)).value(g.name).chevron(a).view);
+        if (!Ui.groups()) return;
+        card.addView(new Ui.Setting(a, "✏️", Tx.s(R.string.game_name_row), v -> a.renameGame(g, again)).value(g.name).chevron(a).view);
         if (Game.renamed(a, g)) card.addView(new Ui.Setting(a, "↩️", Tx.s(R.string.home_reset_name), v -> { Game.rename(a, g, ""); a.refresh(); again.run(); }).view);
     }
 }

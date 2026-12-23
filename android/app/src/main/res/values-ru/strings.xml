@@ -42,7 +42,7 @@
     <string name="common_about">О приложении</string>
     <string name="common_appearance">Оформление</string>
     <string name="common_back">Назад</string>
-    <string name="common_button_mapping">Назначение кнопок</string>
+    <string name="common_button_mapping">Раскладка кнопок</string>
     <string name="common_cancel">Отмена</string>
     <string name="common_check_for_updates">Проверить обновления</string>
     <string name="common_close">Закрыть</string>
@@ -53,7 +53,7 @@
     <string name="common_done">Готово</string>
     <string name="common_dynamic_resolution">Динамическое разрешение</string>
     <string name="common_folders">Папки</string>
-    <string name="common_frame_rate_cap">Ограничение частоты кадров</string>
+    <string name="common_frame_rate_cap">Частота кадров</string>
     <string name="common_fsr_sharpness">Резкость FSR</string>
     <string name="common_game_pack_and_save_folders">Папки игр, пакетов и сохранений</string>
     <string name="common_gpu_driver">Драйвер GPU</string>
@@ -70,7 +70,7 @@
     <string name="common_prepare_again">Подготовить заново</string>
     <string name="common_prepare_shaders">Подготовить шейдеры</string>
     <string name="common_preparing">Подготовка</string>
-    <string name="common_readiness_check">Проверка готовности</string>
+    <string name="common_readiness_check">Подойдёт ли телефон?</string>
     <string name="common_resolution">Разрешение</string>
     <string name="common_rumble">Вибрация</string>
     <string name="common_screen_rotation">Поворот экрана</string>
@@ -82,10 +82,10 @@
     <string name="common_time_of_day">Время суток</string>
     <string name="common_game_upscaler">Масштабирование в игре (DLSS)</string>
     <string name="common_upscaler">Алгоритм масштабирования</string>
-    <string name="common_use_fast_cores">Использовать быстрые ядра</string>
+    <string name="common_use_fast_cores">Быстрые ядра</string>
     <string name="common_users">Пользователи</string>
     <string name="common_volume">Громкость</string>
-    <string name="home_a_command_from_another_app">Команда другого приложения проигнорирована (отключено в разделе «Настройки › Управление через ADB»)</string>
+    <string name="home_a_command_from_another_app">Команда другого приложения проигнорирована (отключено в разделе «Настройки › Управление с компьютера»)</string>
     <string name="home_a_shortcut_that_starts_this">Ярлык для запуска этой игры</string>
     <string name="home_a_zip_or_a_pack">Архив .zip или папка пакета</string>
     <string name="home_a_zip_or_a_save">Архив .zip или папка сохранения</string>
@@ -163,7 +163,7 @@
     <string name="home_without_them_the_game_draws">Без них игра ничего не отображает.</string>
     <string name="settings_a_tick_when_the_focus">Щелчок при смене фокуса и короткий сигнал при нажатии</string>
     <string name="settings_a_user_needs_a_name">Укажите имя пользователя</string>
-    <string name="settings_adb_control_debug">Управление через ADB (отладка)</string>
+    <string name="settings_adb_control_debug">Управление с компьютера</string>
     <string name="settings_add_user">Добавить пользователя</string>
     <string name="settings_advanced">Дополнительно</string>
     <string name="settings_allow_installs">Разрешить установку</string>
@@ -171,11 +171,11 @@
     <string name="settings_built_without_lsfg">" Сборка без LSFG."</string>
     <string name="settings_can_this_phone_run_your">Сможет ли этот телефон запускать ваши игры?</string>
     <string name="settings_checking_for_updates">Проверка обновлений…</string>
-    <string name="settings_controller_in_game_panel">Геймпад: игровая панель</string>
+    <string name="settings_controller_in_game_panel">Открыть игровую панель</string>
     <string name="settings_each_game_s_page_can">Эти настройки можно изменить на странице каждой игры.</string>
     <string name="settings_frame_generation">Генерация кадров</string>
     <string name="settings_games_start_with_this_user">Игры запускаются от имени этого пользователя</string>
-    <string name="settings_graphics_self_test">Самопроверка графики</string>
+    <string name="settings_graphics_self_test">Проверить графику</string>
     <string name="settings_project_page_note">Выпуски, новости и инструкция по установке (откроется браузер)</string>
     <string name="settings_hidden_a_game_with_resolution">Скрыто: в играх с выбором разрешения показаны только эти варианты</string>
     <string name="settings_installs_from_this_app_are">Установка из этого приложения запрещена. Обновление не установлено</string>
@@ -188,7 +188,7 @@
     <string name="settings_name">Имя</string>
     <string name="settings_needs_no_game">Игра не требуется</string>
     <string name="settings_on_the_controller_or_the">На геймпаде или на телефоне, если геймпада нет</string>
-    <string name="settings_overlay">Оверлей</string>
+    <string name="settings_overlay">Показатели во время игры</string>
     <string name="settings_lower_screen">Нижний экран</string>
     <string-array name="arr_lower_screen">
         <item>Статистика</item>
@@ -224,7 +224,7 @@
     <string name="settings_channel_hotfix_help">Все выпуски, включая мелкие исправления между еженедельными версиями.</string>
     <string name="settings_channel_preview">Предварительный</string>
     <string name="settings_channel_preview_help">Ранние сборки с крупными изменениями, например новой версией шейдеров, примерно за неделю до стабильного выпуска. Игры могут перестать работать. Для тестировщиков.</string>
-    <string name="settings_backup_before_update">Копировать сохранения перед обновлением</string>
+    <string name="settings_backup_before_update">Копия перед обновлением</string>
     <string name="settings_backup_before_update_note">Перед установкой обновления изменённые сохранения копируются в save-backups рядом с играми, вне хранилища приложения.</string>
     <string name="settings_update_backing_up">Копирование сохранений…</string>
     <string name="settings_update_backing_up_game">Копирование сохранений: %1$s (%2$d из %3$d)</string>
@@ -259,7 +259,7 @@
     <string name="settings_showing_the_rows_made_for">Показаны тестовые параметры: расширенные настройки разрешения и динамическое разрешение</string>
     <string name="settings_starting">Запуск…</string>
     <string name="settings_starting_a_game_pauses_music">При запуске игры музыка или видео приостанавливаются, как в большинстве игр</string>
-    <string name="settings_storage">Хранилище</string>
+    <string name="settings_storage">Освободить место</string>
     <string name="settings_test_builds_shows_sample_tiles">Тестовые сборки: примеры плиток на главной для оценки оформления</string>
     <string name="settings_tester_settings">Настройки тестировщика</string>
     <string name="settings_the_launcher_did_not_accept">Системная оболочка отклонила ярлык.</string>
@@ -269,7 +269,7 @@
     <string name="settings_this_launcher_cannot_pin_shortcuts">Эта оболочка не поддерживает закрепление ярлыков.</string>
     <string name="settings_this_release_has_no_notes">У этого выпуска нет описания.</string>
     <string name="settings_to_install_the_update_allow">Чтобы установить обновление, разрешите Asterwake устанавливать приложения («Установка неизвестных приложений») и вернитесь.</string>
-    <string name="settings_ui_sounds">Звуки интерфейса</string>
+    <string name="settings_ui_sounds">Звуки меню</string>
     <string name="settings_update">Обновить</string>
     <string name="settings_updates">Обновления</string>
     <string name="settings_volume_note">Для всех игр и звуков интерфейса. Настройку можно изменить для каждой игры.</string>
@@ -284,15 +284,15 @@
     <string name="game_advanced_for_testers_nwindow_and">Расширенные настройки (для тестировщиков)\nокно и 3D-сцена настраиваются отдельно</string>
     <string name="game_res_custom">Вручную\nползунки для окна и 3D-сцены</string>
     <string name="game_res_custom_title">Своё разрешение</string>
-    <string name="game_advanced_switches">Дополнительные параметры</string>
+    <string name="game_advanced_switches">Все переключатели</string>
     <string name="game_android_places_the_threads">Android распределяет потоки</string>
-    <string name="game_aspect_ratio">Соотношение сторон</string>
+    <string name="game_aspect_ratio">Широкий экран</string>
     <string name="game_back_from_the_background_paused">При возврате из фона: пауза до нажатия</string>
     <string name="game_back_from_the_background_runs">При возврате из фона: сразу продолжить</string>
     <string name="game_background_pipelines">Фоновая компиляция конвейеров</string>
     <string name="game_busy_threads_off_the_small">Загруженные потоки вне малых ядер</string>
     <string name="game_centre">По центру</string>
-    <string name="game_classic_render_passes">Классические проходы рендеринга</string>
+    <string name="game_classic_render_passes">Старый способ отрисовки</string>
     <string name="game_clear">Очистить</string>
     <string name="game_controller_panel">Панель геймпада</string>
     <string name="game_could_not_save_link_play">Не удалось сохранить настройки Link Play.</string>
@@ -328,10 +328,10 @@
     <string name="game_cover_crop_hint">Перетащите для перемещения, сведите или разведите пальцы для масштабирования. Геймпад: крестовина или левый стик — перемещение, L1 / R1 — масштаб, A — подтвердить, B — отменить.</string>
     <string name="game_cover_could_not_be_read">Не удалось прочитать изображение.</string>
     <string name="game_gpu_driver_takes_effect_at">Драйвер GPU (со следующего запуска игры)</string>
-    <string name="game_gpu_diagnostics">Диагностика GPU</string>
+    <string name="game_gpu_diagnostics">Найти проблемы графики</string>
     <string name="game_gpu_diagnostics_off">Включите при зависаниях GPU или дефектах изображения. Подробный журнал может замедлить игру.</string>
     <string name="game_gpu_diagnostics_on">Подробный журнал включится при следующем запуске и может замедлить игру. Воспроизведите проблему и выберите %1$s › %2$s.</string>
-    <string name="game_gpu_timing">Измерение времени GPU</string>
+    <string name="game_gpu_timing">Время графики</string>
     <string name="game_hidden_layers_off">Пропускать скрытые слои</string>
     <string name="game_hide_advanced">Скрыть раздел «Дополнительно»</string>
     <string name="game_hold_60_fps">Удерживать 60 кадр/с</string>
@@ -342,7 +342,7 @@
     <string name="game_import_a_library">Импортировать библиотеку</string>
     <string name="game_install">Установить…</string>
     <string name="game_install_a_driver_zip_with">Установить драйвер из zip (с meta.json)</string>
-    <string name="game_instanced_draws">Отрисовка экземпляров</string>
+    <string name="game_instanced_draws">Объединять одинаковое</string>
     <string name="game_internet_tailscale">Интернет / Tailscale</string>
     <string name="game_its_cheats_leave_the_in">При следующем запуске эти читы исчезнут с игровой панели. Собственный файл игры останется.</string>
     <string name="game_join_a_world_hosted_in">Подключитесь к миру, созданному в Recompia на ПК. Введите IPv4-адрес хоста, а для подключения через Интернет / Tailscale ещё и код комнаты.</string>
@@ -356,7 +356,7 @@
     <string name="game_lsfg_screen_limit">Экран поддерживает до %1$d Гц (настройки экрана Android). Более высокие частоты и варианты с большим числом кадров на кадр игры скрыты</string>
     <string name="game_motion_clarity">Чёткость в движении</string>
     <string name="game_motion_estimation_resolution_lower_i">Разрешение оценки движения (ниже — быстрее)</string>
-    <string name="game_motion_sensitivity">Чувствительность к движению</string>
+    <string name="game_motion_sensitivity">Прицел движением</string>
     <string name="game_needs_prepare_again">" · требуется «Подготовить заново»"</string>
     <string name="game_none">Нет</string>
     <string name="game_not_in_this_build_built">Недоступно в этой сборке (собрана с -PnxLsfg=false).</string>
@@ -364,11 +364,11 @@
     <string name="game_building_shaders_label">Индикатор компиляции шейдеров</string>
     <string name="settings_building_shaders_label">Индикатор компиляции шейдеров</string>
     <string name="settings_building_shaders_label_note">Если недостающие шейдеры компилируются во время игры, вверху экрана появляется небольшой полупрозрачный счётчик. Ожидание охлаждения телефона или зарядки батареи отображается всегда. Скрытие индикатора не прерывает компиляцию.</string>
-    <string name="settings_startup_log">Показывать журнал запуска</string>
+    <string name="settings_startup_log">Журнал запуска</string>
     <string name="settings_startup_log_note">Показывать журнал на чёрном экране до первого кадра игры. Сообщения о сбоях остаются видны, а журнал всегда сохраняется на диск.</string>
-    <string name="settings_debug_logs">Отладочные журналы</string>
+    <string name="settings_debug_logs">Подробные журналы</string>
     <string name="settings_debug_logs_note">Записывать все группы сообщений в журнал игры (DM_LOG=all), как при тестировании. Повышает нагрузку. Только для тестов. Со следующего запуска игры.</string>
-    <string name="settings_shader_workers">Потоки компиляции шейдеров</string>
+    <string name="settings_shader_workers">Используемые ядра</string>
     <string name="settings_shader_workers_note">Автоматический режим учитывает доступные ядра CPU, свободную память и температуру. Вручную задаётся верхний предел. Приложение повторяет проверку при запуске или возобновлении подготовки шейдеров.</string>
     <string-array name="arr_layer_label">
         <item>Выкл.</item>
@@ -459,7 +459,7 @@
     <string name="game_what_the_game_s_gpu">Что измеряют временные метки GPU в игре. Режим «По сегментам» позволяет динамическому разрешению учитывать реальное время GPU</string>
     <string name="game_window">Окно</string>
     <string name="game_with_the_device_save">, с сохранением устройства</string>
-    <string name="game_xbox_button_labels">Обозначения кнопок Xbox</string>
+    <string name="game_xbox_button_labels">Буквы кнопок Xbox</string>
     <string name="game_custom_summary">Изменения применяются только к этой игре.</string>
     <string name="prepare_build_shaders">Скомпилировать шейдеры</string>
     <string name="prepare_copy_and_use">Скопировать и использовать</string>
@@ -511,7 +511,7 @@
     <string name="err_undo">Отменить действие</string>
     <string name="err_what_it_means">Что это значит</string>
     <string name="game_performance">Производительность</string>
-    <string name="game_storage">Хранилище</string>
+    <string name="game_storage">Файлы и моды</string>
     <string name="nx_playback">Источник данных игры</string>
     <string name="nx_using_archive">При следующем запуске будет использоваться NX.</string>
     <string name="nx_using_original">При следующем запуске будет использоваться исходный формат.</string>
@@ -541,7 +541,7 @@
     <string name="nx_remove_action">Отменить выбор NX</string>
     <string name="nx_remove_confirm">Использовать исходные файлы игры и удалить копию NX, созданную Asterwake. Архив, выбранный через диалог выбора файлов, останется на месте.</string>
     <string name="nx_checking">Проверка архива NX…</string>
-    <string name="nx_pick_again">Снова выберите подходящий архив NX в разделе «Хранилище» в настройках игры.</string>
+    <string name="nx_pick_again">Снова выберите подходящий архив NX в настройках игры.</string>
     <string name="nx_single_program">Запуск в NX пока поддерживается для пакетов с одной программой.</string>
     <string name="nx_build_ids">Для запуска в NX нужен подготовленный пакет с идентификатором сборки каждого модуля. При необходимости подготовьте игру заново.</string>
     <string name="nx_read_failed">Не удалось использовать этот архив NX. %1$s</string>
@@ -570,13 +570,13 @@
     <string name="settings_rename">Переименовать</string>
     <string name="settings_remove">Удалить</string>
     <string name="prepare_save_folder_gone">Папка сохранения не найдена</string>
-    <string name="prepare_no_games_yet_add_game">Игр пока нет. Сначала нажмите «+ Добавить игру». У каждой игры свои папки (нажмите на плитку, затем «Хранилище › Папки…»).</string>
+    <string name="prepare_no_games_yet_add_game">Игр пока нет. Сначала нажмите «+ Добавить игру». У каждой игры свои папки (нажмите на плитку, затем «Файлы и моды › Папки…»).</string>
     <string name="common_pick_the_pack_folder_the">Выберите папку пакета (с pack.tsv и shaders/)</string>
     <string name="prepare_a_copy_is_already_running">Копирование уже идёт.</string>
     <string name="prepare_copy_into_the_app">Скопировать в приложение</string>
     <string name="game_remove_drivers">Удалить драйверы</string>
     <string name="settings_settings">Настройки</string>
-    <string name="settings_turn_adb_control_on">Включить управление через ADB?</string>
+    <string name="settings_turn_adb_control_on">Включить «Управление с компьютера»?</string>
     <string name="settings_turn_on">Включить</string>
     <string name="home_cannot_use_this_file">Невозможно использовать этот файл</string>
     <string name="home_cannot_use_this_nsp">Невозможно использовать этот NSP</string>
@@ -584,11 +584,11 @@
     <string name="home_no_pack_for_the_switch">Пока нет пакета для Switch 2 Edition</string>
     <string name="home_game_file_gone">Файл игры не найден</string>
     <string name="home_no_pack_for_this_game">Нет пакета для этой игры</string>
-    <string name="home_this_game_has_no_pack">У игры нет подходящего пакета. Выберите его на странице игры в разделе «Хранилище › Папки».</string>
+    <string name="home_this_game_has_no_pack">У игры нет подходящего пакета. Выберите его на странице игры в разделе «Файлы и моды › Папки».</string>
     <string name="home_unsupported_game_version">Версия игры не поддерживается</string>
     <string name="home_the_pack_cannot_start_this">Этот пакет не может запустить игру</string>
     <string name="home_n_nprepare_again_rewrites_the">"\n\nКоманда «Подготовить заново» перепишет код игры из вашего дампа (несколько минут, шейдеры сохранятся)."</string>
-    <string name="home_overlay">Оверлей</string>
+    <string name="home_overlay">Показатели во время игры</string>
     <string name="home_frame_generation">Генерация кадров</string>
     <string name="home_no_log_yet">Журнала пока нет.</string>
     <string name="home_no_log_of_this_game">У этой игры пока нет журнала.</string>
@@ -597,7 +597,7 @@
     <string name="prepare_shader_library_imported">Библиотека шейдеров импортирована</string>
     <string name="prepare_pack_not_imported">Пакет не импортирован</string>
     <string name="prepare_pack_imported">Пакет импортирован</string>
-    <string name="ready_readiness_check">Проверка готовности</string>
+    <string name="ready_readiness_check">Подойдёт ли телефон?</string>
     <string name="settings_update_ready">Версия v%1$s готова к установке</string>
     <string name="settings_update_elsewhere">Версия v%1$s доступна в канале «%2$s»</string>
     <string name="settings_channel_next">Следующее обновление: v%1$s</string>
@@ -674,7 +674,7 @@
     <string name="home_program_needs_prepare">У этой игры есть ещё одна часть, которая пока не подготовлена. Запустите игру снова, когда она будет готова.</string>
     <string name="game_program_missing">В файле игры нет части, которую игра хочет запустить. Добавьте игру снова из исходного файла.</string>
     <string name="game_title_for">%1$s · %2$s</string>
-    <string name="game_older_shaders_update_text">Уже можно играть. Команда «Обновить шейдеры» проверит сохранённые шейдеры и оставит подходящие. Обновить их можно и позже в разделе «Хранилище › Подготовить заново».</string>
+    <string name="game_older_shaders_update_text">Уже можно играть. Команда «Обновить шейдеры» проверит сохранённые шейдеры и оставит подходящие. Обновить их можно и позже в разделе «Файлы и моды › Подготовить заново».</string>
     <string name="game_show_n">Показать %1$d</string>
     <plurals name="game_show_advanced_n_settings">
         <item quantity="one">Показать раздел «Дополнительно», %1$d параметр</item>
@@ -706,7 +706,7 @@
     <string name="game_save_copied_to_app">Сохранение скопировано в хранилище приложения (%1$s). Старая папка %2$s осталась без изменений.</string>
     <string name="game_save_copy_failed">Не удалось скопировать сохранение в хранилище приложения (%1$s). При этом запуске игра использует его из текущей папки %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: проверка GPU телефона…</string>
-    <string name="game_details_also_in_readiness">Подробности также доступны в разделе «Настройки › Проверка готовности».</string>
+    <string name="game_details_also_in_readiness">Подробности также доступны в разделе «Настройки › Подойдёт ли телефон?».</string>
     <string name="game_name_starting">%1$s: запуск…</string>
     <string name="game_name_starting_log">%1$s: запуск. Журнал: %2$s</string>
     <string name="err_cannot_start_name">Не удалось запустить %1$s</string>
@@ -902,16 +902,16 @@
     <string name="game_experimental">Экспериментально</string>
     <string name="game_never_drops_to_30_less">Без перехода на 30, менее плавно при частоте ниже 60</string>
     <string name="game_drops_to_30_when_60">Переход на 30, если не удаётся удержать 60</string>
-    <string name="game_keep_gpu_clock_up">Поддерживать высокую частоту GPU</string>
+    <string name="game_keep_gpu_clock_up">Не давать чипу засыпать</string>
     <string name="game_keep_gpu_clock_up_on">В том числе после выхода из меню. Может устранить зависание на низкой частоте кадров, но телефон нагревается сильнее</string>
     <string name="game_keep_gpu_clock_up_off">Система может снижать частоту GPU в меню. Телефон меньше нагревается</string>
     <string name="game_normal_speed_when_the_frame">Обычная скорость при снижении частоты кадров</string>
     <string name="game_slows_down_with_the_frame">Замедление при снижении частоты кадров</string>
     <string name="game_all_grass_and_foliage">Вся трава и листва</string>
     <string name="game_less_grass_and_foliage_less">Меньше травы и листвы, ниже нагрузка на GPU</string>
-    <string name="game_needs_prepare_again_patches_the">Требуется «Подготовить заново» для изменения кода игры (Хранилище › Подготовить заново)</string>
+    <string name="game_needs_prepare_again_patches_the">Требуется «Подготовить заново» для изменения кода игры (Файлы и моды › Подготовить заново)</string>
     <string name="common_search_every_switch_each_starts">Поиск по всем параметрам. Изначально для каждого выбрано «Авто»</string>
-    <string name="game_needs_prepare_again_makes_this">Требуется «Подготовить заново» для создания 3D-сцены этого размера из файлов игры (Хранилище › Подготовить заново)</string>
+    <string name="game_needs_prepare_again_makes_this">Требуется «Подготовить заново» для создания 3D-сцены этого размера из файлов игры (Файлы и моды › Подготовить заново)</string>
     <string name="settings_your_sound">Ваш звук</string>
     <string name="home_release_app_only">" · только в официальной версии"</string>
     <string name="home_not_in_this_build">Недоступно в этой сборке</string>
@@ -935,7 +935,7 @@
     <string name="prepare_ready_u00b7_checking_shaders_u2026">Готово · проверка шейдеров…</string>
     <string name="prepare_ready_u00b7_older_shaders">Готово · старые шейдеры</string>
     <string name="prepare_the_whole_set_can_come">Через «Импортировать библиотеку» можно загрузить полный набор с компьютера.</string>
-    <string name="prepare_update_shaders_builds_the_whole">Команда «Обновить шейдеры» скомпилирует весь набор сейчас. Это займёт время, оставьте телефон на зарядке. Позже это можно сделать на странице игры в разделе «Хранилище › Подготовить заново».</string>
+    <string name="prepare_update_shaders_builds_the_whole">Команда «Обновить шейдеры» скомпилирует весь набор сейчас. Это займёт время, оставьте телефон на зарядке. Позже это можно сделать на странице игры в разделе «Файлы и моды › Подготовить заново».</string>
     <string name="prepare_the_ones_it_has_stay">"Имеющиеся шейдеры остаются без изменений. Команда «Обновить шейдеры» пересоздаст их все в этой версии. "</string>
     <string name="prepare_shaders_older_built_while_playing">Шейдеры: старые, скомпилированы во время игры</string>
     <string name="prepare_also_build_all_shaders_now">Также скомпилировать все шейдеры сейчас</string>
@@ -955,7 +955,7 @@
     <string name="game_the_base_game">основная игра</string>
     <string name="game_handheld">Портативный</string>
     <string name="game_docked">В док-станции</string>
-    <string name="game_console_mode">Режим консоли</string>
+    <string name="game_console_mode">Телевизор или портативный</string>
     <string name="game_hold_resolution">Удерживать полное разрешение</string>
     <string name="game_hold_resolution_note">Сохраняет полный размер 3D-сцены там, где игра уменьшила бы её. «Автоматически» делает это в играх, где это работает. Применяется при следующем запуске.</string>
     <string name="game_changed">Изменено</string>
@@ -1108,7 +1108,7 @@
     <string name="home_no_usable_pack">нет подходящего пакета</string>
     <string name="home_the_pack_is_for_another">Пакет предназначен для другого обновления игры. Команда «Подготовить заново» перепишет код игры (несколько минут, шейдеры сохранятся).</string>
     <string name="home_unsupported_version_parts_of_the">Версия не поддерживается. Часть изображения может отсутствовать или игра не запустится. Кнопка «Играть» запросит подтверждение.</string>
-    <string name="home_this_game_has_no_pack_3">Нет подходящего пакета, и этот дамп нельзя подготовить. Выберите пакет на странице игры в разделе «Хранилище › Папки» или загрузите готовый через «Хранилище › Импортировать пакет…».</string>
+    <string name="home_this_game_has_no_pack_3">Нет подходящего пакета, и этот дамп нельзя подготовить. Выберите пакет на странице игры в разделе «Файлы и моды › Папки» или загрузите готовый через «Файлы и моды › Импортировать пакет…».</string>
     <string name="game_16_9_as_shipped">16:9 (исходное)</string>
     <string name="game_sharper">Чётче</string>
     <string name="game_softer">Мягче</string>
@@ -1219,7 +1219,7 @@
     <string name="home_not_in_version_list">В этой версии приложения нет следующих игр: %1$s. Установите сборку с ними. Список игр текущей сборки доступен в разделе «Настройки › О приложении».</string>
     <string name="home_no_pack_found_list">Пакет не найден: %1$s. Добавьте игру отдельно, чтобы выбрать папку пакета.</string>
     <string name="home_not_added_list">Не добавлено: %1$s</string>
-    <string name="home_both_cards_kept">Другой дамп той же игры уже был в списке, поэтому обе карточки оставлены: %1$s. Убрать одну без удаления файлов можно на странице игры через «Хранилище › Убрать из списка».</string>
+    <string name="home_both_cards_kept">Другой дамп той же игры уже был в списке, поэтому обе карточки оставлены: %1$s. Убрать одну без удаления файлов можно на странице игры через «Файлы и моды › Убрать из списка».</string>
     <string name="game_backup_or_export_running">Идёт копирование сохранения или экспорт пакета %1$s. Дождитесь завершения.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">Удалить %1$d элемент?</item>
@@ -1340,16 +1340,16 @@
     <string name="prepare_it_has_not_been_tested">В таком режиме игра не проверялась. Дамп и сохранения не изменятся.</string>
     <string name="prepare_of_the_app_or_report">приложения или сообщите об ошибке, приложив журнал из раздела «Подробности».</string>
     <string name="prepare_it_has_no_shaders_for">"Для этой версии приложения нет шейдеров. Игра запустится и будет компилировать их на ходу. "</string>
-    <string name="prepare_the_game_plays_now_it">"Уже можно играть. Нужные шейдеры компилируются во время игры (в разделе «Настройки › Хранилище» они показаны как кеш шейдеров). При первом запуске экран несколько минут может быть чёрным или полупустым, а объекты некоторое время будут появляться с задержкой. "</string>
-    <string name="prepare_or_import_a_whole_pack">или импортируйте весь пакет (страница игры › Хранилище › Импортировать пакет…).</string>
+    <string name="prepare_the_game_plays_now_it">"Уже можно играть. Нужные шейдеры компилируются во время игры (в разделе «Настройки › Освободить место» они показаны как кеш шейдеров). При первом запуске экран несколько минут может быть чёрным или полупустым, а объекты некоторое время будут появляться с задержкой. "</string>
+    <string name="prepare_or_import_a_whole_pack">или импортируйте весь пакет (страница игры › Файлы и моды › Импортировать пакет…).</string>
     <string name="prepare_this_game_s_file_is_2">" Телефон не может подготовить файл этой игры. Создайте библиотеку на компьютере (scripts/pack_android.py) и добавьте её через «Импортировать библиотеку» на странице игры, "</string>
     <string name="prepare_the_game_s_code_is">, код игры сохраняется).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Команда «Подготовить шейдеры» создаст их из дампа ("</string>
     <string name="prepare_prepare_shaders_updates_them_none">" Команда «Подготовить шейдеры» обновит их без повторного перевода (код игры сохраняется)."</string>
-    <string name="prepare_free_some_space_or_pick">Освободите место или выберите доступную для записи папку пакета (страница игры › Хранилище › Папки).</string>
+    <string name="prepare_free_some_space_or_pick">Освободите место или выберите доступную для записи папку пакета (страница игры › Файлы и моды › Папки).</string>
     <string name="prepare_turns_off_building_them_while">" отключает компиляцию во время игры. Удалите этот параметр, чтобы играть сейчас и компилировать шейдеры на ходу."</string>
     <string name="prepare_to_play_now_and_build">), чтобы играть сейчас и компилировать шейдеры на ходу.</string>
-    <string name="game_storage_u203a_shader_cache_built">. Пункт «Хранилище › Кеш шейдеров, созданный во время игры» очищает этот кеш. Он создаётся заново во время игры.</string>
+    <string name="game_storage_u203a_shader_cache_built">. Пункт «Файлы и моды › Кеш шейдеров, созданный во время игры» очищает этот кеш. Он создаётся заново во время игры.</string>
     <string name="game_or_build_all">" или «Скомпилировать все»"</string>
     <string name="game_free_space_on_the_phone">Освободите место на телефоне или добавьте полный набор через «Импортировать библиотеку» (с компьютера)</string>
     <string name="game_stopped_the_shader_builder_could">" · остановлено (не удалось запустить компилятор шейдеров)"</string>
@@ -1551,10 +1551,10 @@
     <string name="game_mods_remove_note">Файлы мода будут удалены с телефона. Файлы самой игры останутся.</string>
     <string name="game_mods_imported">Импортировано: %1$s (файлов: %2$d). Применится при следующем запуске.</string>
     <string name="game_mods_refused">Ошибка импорта: %1$s</string>
-    <string name="game_skip_query_waits">Пропускать ожидание после запросов</string>
+    <string name="game_skip_query_waits">Без ожидания графики</string>
     <string name="game_skip_query_waits_note">Сохраняет подсчёт окклюзии. Графический процессор может зависнуть.</string>
     <string name="game_query_waits_need_counts">Чтобы использовать эту настройку, отключите «%1$s».</string>
-    <string name="game_fast_fp16_shader_math">Быстрые вычисления FP16 в шейдерах</string>
+    <string name="game_fast_fp16_shader_math">Быстрый расчёт шейдеров</string>
     <string name="game_fp16_on_turnip_faster">Половинная точность (16 бит) в Turnip: быстрее вычисления в шейдерах, меньше нагрев</string>
     <string name="game_fp16_default_precision">Точность по умолчанию</string>
     <string name="game_driver_features_title">Функции драйвера GPU</string>
@@ -1687,7 +1687,7 @@
         <item>Положение по горизонтали</item>
     </string-array>
     <string name="game_played">Время в игре</string>
-    <string name="settings_ui_haptics">Тактильный отклик интерфейса</string>
+    <string name="settings_ui_haptics">Вибрация меню</string>
     <string name="prepare_queue">Очередь подготовки</string>
     <string name="prepare_name_queued">В очередь подготовки добавлено: %1$s</string>
     <string name="prepare_cancel_queued_name">Убрать %1$s из очереди подготовки?</string>
@@ -1807,4 +1807,44 @@
     <string name="groups_about_saves_files">Где всё хранится</string>
     <string name="groups_about_help">Если что-то не так, и об Asterwake</string>
     <string name="settings_built_in">Встроенный</string>
+    <string name="game_fit_to_screen">По размеру экрана</string>
+    <string name="game_name_row">Название</string>
+    <string name="help_resolution">Выше — чётче, ниже — быстрее</string>
+    <string name="help_upscaler">Делает небольшую картинку чёткой на вашем экране</string>
+    <string name="help_fit_to_screen">Что делать, если форма игры и экрана не совпадает</string>
+    <string name="help_wide_screen">Форма, в которой рисует игра</string>
+    <string name="help_texture_detail">Ниже — меньше рывков в новых местах</string>
+    <string name="help_console_mode">Как игра думает, что в неё играют</string>
+    <string name="help_motion_clarity">Мягче или чётче в движении</string>
+    <string name="help_frame_rate">Сколько кадров в секунду может рисовать игра</string>
+    <string name="help_dynamic_resolution">Ненадолго снижает качество в тяжёлых сценах</string>
+    <string name="help_graphics_driver">Часть, которая общается с графическим чипом</string>
+    <string name="help_volume_game">Только для этой игры</string>
+    <string name="help_motion_aiming">Насколько поворот телефона двигает прицел</string>
+    <string name="help_cover">Картинка на главном экране</string>
+    <string name="help_name">Назовите игру как хотите</string>
+    <string name="help_back_up_saves">Хранит копию, к которой можно вернуться</string>
+    <string name="help_language">Язык меню Asterwake</string>
+    <string name="help_home_layout">Как расположены ваши игры</string>
+    <string name="help_menu_sounds">Тихий звук при перемещении и выборе</string>
+    <string name="help_lower_screen">Что показывает второй экран во время игры</string>
+    <string name="help_frame_generation">Добавляет промежуточные кадры для плавности</string>
+    <string name="help_npu">ИИ-чип вашего телефона. Он не обязателен</string>
+    <string name="help_fast_cores">Держит игры на самых быстрых ядрах телефона</string>
+    <string name="help_mods">Добавьте файлы, которые меняют игру</string>
+    <string name="help_ram_saver">Тратит меньше памяти. «Усиленная» — для телефонов с 8 ГБ</string>
+    <string name="help_gpu_timing">Измеряет графический чип, чтобы найти проблемы</string>
+    <string name="help_driver_features">Включает и выключает части графического драйвера</string>
+    <string name="help_hold_resolution">Не даёт игре снижать своё качество</string>
+    <string name="help_keep_chip_awake">Может исправить застрявшую низкую частоту. Греется сильнее</string>
+    <string name="help_skip_waits">Может работать быстрее. Может подвесить графический чип</string>
+    <string name="help_group_objects">Рисует повторяющееся за один раз</string>
+    <string name="help_older_drawing">Может работать быстрее на некоторых телефонах</string>
+    <string name="help_shader_math">Менее точные расчёты. Может работать быстрее и холоднее</string>
+    <string name="help_extra_environment">Дополнительные настройки текстом, для тестировщиков</string>
+    <string name="help_stats">Показывает частоту кадров и другое поверх игры</string>
+    <string name="help_screen_scaling">Как готовая картинка подгоняется под экран</string>
+    <string name="help_startup_log">Показывает текст при запуске игры, чтобы найти проблемы</string>
+    <string name="help_detailed_logs">Пишет больше в журнал, чтобы найти проблемы</string>
+    <string name="help_cores">Сколько ядер можно занять подготовкой игры</string>
 </resources>

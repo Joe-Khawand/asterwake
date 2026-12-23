@@ -42,7 +42,7 @@
     <string name="common_about">Informazioni</string>
     <string name="common_appearance">Aspetto</string>
     <string name="common_back">Indietro</string>
-    <string name="common_button_mapping">Mappatura dei tasti</string>
+    <string name="common_button_mapping">Disposizione dei tasti</string>
     <string name="common_cancel">Annulla</string>
     <string name="common_check_for_updates">Cerca aggiornamenti</string>
     <string name="common_close">Chiudi</string>
@@ -53,7 +53,7 @@
     <string name="common_done">Fatto</string>
     <string name="common_dynamic_resolution">Risoluzione dinamica</string>
     <string name="common_folders">Cartelle</string>
-    <string name="common_frame_rate_cap">Limite del frame rate</string>
+    <string name="common_frame_rate_cap">Fotogrammi al secondo</string>
     <string name="common_fsr_sharpness">Nitidezza FSR</string>
     <string name="common_game_pack_and_save_folders">Cartelle di gioco, pacchetto e salvataggi</string>
     <string name="common_gpu_driver">Driver GPU</string>
@@ -62,7 +62,7 @@
     <string name="common_import_pack">Importa pacchetto…</string>
     <string name="common_muted">Disattivato</string>
     <string name="common_not_in_this_app_version">Non in questa versione dell\'app</string>
-    <string name="common_on_screen_controls">Comandi su schermo</string>
+    <string name="common_on_screen_controls">Tasti sullo schermo</string>
     <string name="common_open_settings">Apri impostazioni</string>
     <string name="common_open_the_in_game_panel">Apri il pannello di gioco con un controller</string>
     <string name="common_play">Gioca</string>
@@ -70,7 +70,7 @@
     <string name="common_prepare_again">Prepara di nuovo</string>
     <string name="common_prepare_shaders">Prepara shader</string>
     <string name="common_preparing">Preparazione</string>
-    <string name="common_readiness_check">Controllo di idoneità</string>
+    <string name="common_readiness_check">Questo telefono va bene?</string>
     <string name="common_resolution">Risoluzione</string>
     <string name="common_rumble">Vibrazione</string>
     <string name="common_screen_rotation">Rotazione dello schermo</string>
@@ -82,10 +82,10 @@
     <string name="common_time_of_day">Ora del giorno</string>
     <string name="common_game_upscaler">Upscaler del gioco (DLSS)</string>
     <string name="common_upscaler">Upscaler</string>
-    <string name="common_use_fast_cores">Usa i core veloci</string>
+    <string name="common_use_fast_cores">Core veloci</string>
     <string name="common_users">Utenti</string>
     <string name="common_volume">Volume</string>
-    <string name="home_a_command_from_another_app">Un comando di un\'altra app è stato ignorato (Impostazioni › Controllo ADB è disattivato)</string>
+    <string name="home_a_command_from_another_app">Un comando di un\'altra app è stato ignorato (Impostazioni › Controllo dal computer è disattivato)</string>
     <string name="home_a_shortcut_that_starts_this">Un collegamento che avvia questo gioco</string>
     <string name="home_a_zip_or_a_pack">Un file .zip o una cartella di pacchetto</string>
     <string name="home_a_zip_or_a_save">Un file .zip o una cartella di salvataggio</string>
@@ -163,7 +163,7 @@
     <string name="home_without_them_the_game_draws">Senza di essi il gioco non disegna nulla.</string>
     <string name="settings_a_tick_when_the_focus">Un tic quando il focus si sposta e un cinguettio a ogni tocco</string>
     <string name="settings_a_user_needs_a_name">Un utente ha bisogno di un nome</string>
-    <string name="settings_adb_control_debug">Controllo ADB (debug)</string>
+    <string name="settings_adb_control_debug">Controllo dal computer</string>
     <string name="settings_add_user">Aggiungi utente</string>
     <string name="settings_advanced">Avanzate</string>
     <string name="settings_allow_installs">Consenti installazioni</string>
@@ -171,11 +171,11 @@
     <string name="settings_built_without_lsfg">" Compilata senza LSFG."</string>
     <string name="settings_can_this_phone_run_your">Questo telefono può eseguire i tuoi giochi?</string>
     <string name="settings_checking_for_updates">Ricerca di aggiornamenti…</string>
-    <string name="settings_controller_in_game_panel">Controller: pannello di gioco</string>
+    <string name="settings_controller_in_game_panel">Apri il pannello di gioco</string>
     <string name="settings_each_game_s_page_can">La pagina di ogni gioco può sovrascriverle.</string>
     <string name="settings_frame_generation">Frame generation</string>
     <string name="settings_games_start_with_this_user">I giochi si avviano con questo utente</string>
-    <string name="settings_graphics_self_test">Autotest grafico</string>
+    <string name="settings_graphics_self_test">Prova la grafica</string>
     <string name="settings_project_page_note">Versioni, novità e installazione (apre il browser)</string>
     <string name="settings_hidden_a_game_with_resolution">Nascosto: un gioco con scelte di risoluzione mostra solo quelle</string>
     <string name="settings_installs_from_this_app_are">Le installazioni da questa app non sono consentite: l\'aggiornamento non è stato installato</string>
@@ -188,7 +188,7 @@
     <string name="settings_name">Nome</string>
     <string name="settings_needs_no_game">Non richiede un gioco</string>
     <string name="settings_on_the_controller_or_the">Sul controller, o sul telefono senza</string>
-    <string name="settings_overlay">Overlay</string>
+    <string name="settings_overlay">Dati durante il gioco</string>
     <string name="settings_lower_screen">Schermo inferiore</string>
     <string-array name="arr_lower_screen">
         <item>Statistiche</item>
@@ -224,7 +224,7 @@
     <string name="settings_channel_hotfix_help">Ogni versione, anche le piccole correzioni tra quelle settimanali.</string>
     <string name="settings_channel_preview">Anteprima</string>
     <string name="settings_channel_preview_help">Versioni in anticipo di modifiche più grandi, come una nuova versione degli shader, circa una settimana prima di Stabile. Possono rompere i giochi; per i tester.</string>
-    <string name="settings_backup_before_update">Backup dei salvataggi prima dell\'aggiornamento</string>
+    <string name="settings_backup_before_update">Copia prima degli update</string>
     <string name="settings_backup_before_update_note">Prima di installare un aggiornamento, i salvataggi cambiati vengono copiati in save-backups accanto ai tuoi giochi, fuori dalla memoria dell\'app.</string>
     <string name="settings_update_backing_up">Backup dei salvataggi…</string>
     <string name="settings_update_backing_up_game">Backup dei salvataggi: %1$s (%2$d di %3$d)</string>
@@ -258,7 +258,7 @@
     <string name="settings_showing_the_rows_made_for">Mostra le righe pensate per i test: Risoluzione avanzata e Risoluzione dinamica</string>
     <string name="settings_starting">Avvio…</string>
     <string name="settings_starting_a_game_pauses_music">Avviare un gioco mette in pausa la musica o un video, come fa la maggior parte dei giochi</string>
-    <string name="settings_storage">Archiviazione</string>
+    <string name="settings_storage">Libera spazio</string>
     <string name="settings_test_builds_shows_sample_tiles">Build di test: mostra riquadri di esempio in Home per valutare l\'aspetto</string>
     <string name="settings_tester_settings">Impostazioni per i tester</string>
     <string name="settings_the_launcher_did_not_accept">Il launcher non ha accettato il collegamento.</string>
@@ -268,7 +268,7 @@
     <string name="settings_this_launcher_cannot_pin_shortcuts">Questo launcher non può fissare collegamenti.</string>
     <string name="settings_this_release_has_no_notes">Questa versione non ha note.</string>
     <string name="settings_to_install_the_update_allow">Per installare l\'aggiornamento, consenti a Asterwake di installare app («Installa app sconosciute»), poi torna qui.</string>
-    <string name="settings_ui_sounds">Suoni dell\'interfaccia</string>
+    <string name="settings_ui_sounds">Suoni del menu</string>
     <string name="settings_update">Aggiornamento</string>
     <string name="settings_updates">Aggiornamenti</string>
     <string name="settings_volume_note">Tutti i giochi e i suoni dell\'interfaccia; ogni gioco può ignorare questa impostazione.</string>
@@ -283,15 +283,15 @@
     <string name="game_advanced_for_testers_nwindow_and">Avanzate (per i tester)\nfinestra e scena 3D separate</string>
     <string name="game_res_custom">Personalizzato\nfinestra e scena 3D con cursori</string>
     <string name="game_res_custom_title">Risoluzione personalizzata</string>
-    <string name="game_advanced_switches">Interruttori avanzati</string>
+    <string name="game_advanced_switches">Tutte le opzioni</string>
     <string name="game_android_places_the_threads">Android assegna i thread</string>
-    <string name="game_aspect_ratio">Proporzioni</string>
+    <string name="game_aspect_ratio">Schermo largo</string>
     <string name="game_back_from_the_background_paused">Ritorno dallo sfondo: in pausa fino a un tocco</string>
     <string name="game_back_from_the_background_runs">Ritorno dallo sfondo: riprende subito</string>
     <string name="game_background_pipelines">Pipeline in background</string>
     <string name="game_busy_threads_off_the_small">Thread occupati lontani dai core piccoli</string>
     <string name="game_centre">Centro</string>
-    <string name="game_classic_render_passes">Render pass classici</string>
+    <string name="game_classic_render_passes">Metodo di disegno vecchio</string>
     <string name="game_clear">Cancella</string>
     <string name="game_controller_panel">Pannello del controller</string>
     <string name="game_could_not_save_link_play">Impossibile salvare le impostazioni di Link Play.</string>
@@ -327,10 +327,10 @@
     <string name="game_cover_crop_hint">Trascina per spostare, pizzica per ingrandire. Controller: croce direzionale o stick sinistro sposta, L1 / R1 ingrandisce, A conferma, B annulla.</string>
     <string name="game_cover_could_not_be_read">Impossibile leggere questa immagine.</string>
     <string name="game_gpu_driver_takes_effect_at">Driver GPU (ha effetto al prossimo avvio del gioco)</string>
-    <string name="game_gpu_diagnostics">Diagnostica GPU</string>
+    <string name="game_gpu_diagnostics">Trova problemi grafici</string>
     <string name="game_gpu_diagnostics_off">Attiva in caso di blocchi della GPU o difetti grafici. Il log dettagliato può rallentare il gioco.</string>
     <string name="game_gpu_diagnostics_on">Il log dettagliato sarà attivo dal prossimo avvio e può rallentare il gioco. Riproduci il problema, poi scegli %1$s › %2$s.</string>
-    <string name="game_gpu_timing">Temporizzazione GPU</string>
+    <string name="game_gpu_timing">Tempi della grafica</string>
     <string name="game_hidden_layers_off">Salta livelli nascosti</string>
     <string name="game_hide_advanced">Nascondi Avanzate</string>
     <string name="game_hold_60_fps">Mantieni 60 fps</string>
@@ -341,7 +341,7 @@
     <string name="game_import_a_library">Importa una libreria</string>
     <string name="game_install">Installa…</string>
     <string name="game_install_a_driver_zip_with">Installa uno zip di driver (con meta.json)</string>
-    <string name="game_instanced_draws">Instanced draw</string>
+    <string name="game_instanced_draws">Raggruppa oggetti ripetuti</string>
     <string name="game_internet_tailscale">Internet / Tailscale</string>
     <string name="game_its_cheats_leave_the_in">I suoi cheat escono dal pannello di gioco dal prossimo avvio. Il file del gioco stesso resta.</string>
     <string name="game_join_a_world_hosted_in">Unisciti a un mondo ospitato in Recompia su un PC. Inserisci l\'indirizzo IPv4 dell\'host e, per Internet / Tailscale, il suo codice stanza.</string>
@@ -355,7 +355,7 @@
     <string name="game_lsfg_screen_limit">Lo schermo funziona al massimo a %1$d Hz (impostazioni display di Android): obiettivi più veloci e più fotogrammi per fotogramma di gioco non sono proposti</string>
     <string name="game_motion_clarity">Nitidezza del movimento</string>
     <string name="game_motion_estimation_resolution_lower_i">Risoluzione della stima del movimento (più bassa è più veloce)</string>
-    <string name="game_motion_sensitivity">Sensibilità al movimento</string>
+    <string name="game_motion_sensitivity">Mira con il movimento</string>
     <string name="game_needs_prepare_again">" · richiede di nuovo Prepara"</string>
     <string name="game_none">Nessuno</string>
     <string name="game_not_in_this_build_built">Non in questa build (compilata con -PnxLsfg=false).</string>
@@ -363,11 +363,11 @@
     <string name="game_building_shaders_label">Etichetta «creazione shader»</string>
     <string name="settings_building_shaders_label">Etichetta «creazione shader»</string>
     <string name="settings_building_shaders_label_note">Un gioco che crea gli shader mancanti mentre giochi mostra in alto sullo schermo un piccolo conteggio semitrasparente. Una build che attende un telefono fresco o più batteria viene sempre segnalata. Nascondere l\'etichetta non ferma la build.</string>
-    <string name="settings_startup_log">Mostra log di avvio</string>
+    <string name="settings_startup_log">Log di avvio</string>
     <string name="settings_startup_log_note">Mostra il log di avvio sullo schermo nero finché il gioco non disegna il primo fotogramma. I crash vengono comunque mostrati e il log viene sempre salvato su disco.</string>
-    <string name="settings_debug_logs">Log di debug</string>
+    <string name="settings_debug_logs">Log dettagliati</string>
     <string name="settings_debug_logs_note">Scrive tutti i gruppi di log nel log del gioco (DM_LOG=all), come nei test. Più pesante: per i test, non per giocare. Vale dal prossimo avvio del gioco.</string>
-    <string name="settings_shader_workers">Processi degli shader</string>
+    <string name="settings_shader_workers">Core usati</string>
     <string name="settings_shader_workers_note">La modalità automatica usa i core disponibili, la RAM libera e la temperatura. Il valore manuale è un massimo. Il limite viene ricalcolato quando la preparazione degli shader inizia o riprende.</string>
     <string-array name="arr_layer_label">
         <item>No</item>
@@ -458,7 +458,7 @@
     <string name="game_what_the_game_s_gpu">Cosa misurano i timestamp GPU del gioco: «Per segmento» permette alla sua risoluzione dinamica di vedere il vero tempo GPU</string>
     <string name="game_window">Finestra</string>
     <string name="game_with_the_device_save">, con il salvataggio del dispositivo</string>
-    <string name="game_xbox_button_labels">Etichette dei tasti Xbox</string>
+    <string name="game_xbox_button_labels">Lettere dei tasti Xbox</string>
     <string name="game_custom_summary">Le modifiche valgono solo per questo gioco.</string>
     <string name="prepare_build_shaders">Crea shader</string>
     <string name="prepare_copy_and_use">Copia e usa</string>
@@ -510,7 +510,7 @@
     <string name="err_undo">Annulla</string>
     <string name="err_what_it_means">Cosa significa</string>
     <string name="game_performance">Prestazioni</string>
-    <string name="game_storage">Archiviazione</string>
+    <string name="game_storage">File e mod</string>
     <string name="game_recommended">Consigliato</string>
     <string name="game_custom">Personalizzato</string>
     <string name="game_per_submission">Per submission</string>
@@ -535,13 +535,13 @@
     <string name="settings_rename">Rinomina</string>
     <string name="settings_remove">Rimuovi</string>
     <string name="prepare_save_folder_gone">Cartella dei salvataggi mancante</string>
-    <string name="prepare_no_games_yet_add_game">Ancora nessun gioco: prima + Aggiungi gioco. Ogni gioco ha le sue cartelle (tocca il suo riquadro, poi Archiviazione › Cartelle…).</string>
+    <string name="prepare_no_games_yet_add_game">Ancora nessun gioco: prima + Aggiungi gioco. Ogni gioco ha le sue cartelle (tocca il suo riquadro, poi File e mod › Cartelle…).</string>
     <string name="common_pick_the_pack_folder_the">Scegli la cartella del pacchetto (quella con pack.tsv e shaders/)</string>
     <string name="prepare_a_copy_is_already_running">Una copia è già in corso.</string>
     <string name="prepare_copy_into_the_app">Copia nell\'app</string>
     <string name="game_remove_drivers">Rimuovi driver</string>
     <string name="settings_settings">Impostazioni</string>
-    <string name="settings_turn_adb_control_on">Attivare il controllo ADB?</string>
+    <string name="settings_turn_adb_control_on">Attivare “Controllo dal computer”?</string>
     <string name="settings_turn_on">Attiva</string>
     <string name="home_cannot_use_this_file">Impossibile usare questo file</string>
     <string name="home_cannot_use_this_nsp">Impossibile usare questo NSP</string>
@@ -549,11 +549,11 @@
     <string name="home_no_pack_for_the_switch">Ancora nessun pacchetto per la Switch 2 Edition</string>
     <string name="home_game_file_gone">File del gioco mancante</string>
     <string name="home_no_pack_for_this_game">Nessun pacchetto per questo gioco</string>
-    <string name="home_this_game_has_no_pack">Questo gioco non ha un pacchetto utilizzabile. La pagina del gioco › Archiviazione › Cartelle ne sceglie uno.</string>
+    <string name="home_this_game_has_no_pack">Questo gioco non ha un pacchetto utilizzabile. La pagina del gioco › File e mod › Cartelle ne sceglie uno.</string>
     <string name="home_unsupported_game_version">Versione del gioco non supportata</string>
     <string name="home_the_pack_cannot_start_this">Il pacchetto non può avviare questo gioco</string>
     <string name="home_n_nprepare_again_rewrites_the">"\n\n«Prepara di nuovo» riscrive il codice del gioco dal tuo dump (qualche minuto; gli shader vengono mantenuti)."</string>
-    <string name="home_overlay">Overlay</string>
+    <string name="home_overlay">Dati durante il gioco</string>
     <string name="home_frame_generation">Frame generation</string>
     <string name="home_no_log_yet">Ancora nessun log.</string>
     <string name="home_no_log_of_this_game">Ancora nessun log di questo gioco.</string>
@@ -562,7 +562,7 @@
     <string name="prepare_shader_library_imported">Libreria di shader importata</string>
     <string name="prepare_pack_not_imported">Pacchetto non importato</string>
     <string name="prepare_pack_imported">Pacchetto importato</string>
-    <string name="ready_readiness_check">Controllo di idoneità</string>
+    <string name="ready_readiness_check">Questo telefono va bene?</string>
     <string name="settings_update_ready">v%1$s è pronta da installare</string>
     <string name="settings_update_elsewhere">v%1$s è uscita sul canale %2$s</string>
     <string name="settings_channel_next">Prossimo aggiornamento: v%1$s</string>
@@ -638,7 +638,7 @@
     <string name="home_program_needs_prepare">Questo gioco ha un\'altra parte che non è ancora preparata. Riavvia il gioco quando sarà pronta.</string>
     <string name="game_program_missing">Nel file del gioco manca la parte che il gioco vuole avviare. Aggiungi di nuovo il gioco dal suo file originale.</string>
     <string name="game_title_for">%1$s · %2$s</string>
-    <string name="game_older_shaders_update_text">Puoi già giocare. Aggiorna shader conserva gli shader corrispondenti. Puoi aggiornare anche da Archiviazione › Prepara di nuovo.</string>
+    <string name="game_older_shaders_update_text">Puoi già giocare. Aggiorna shader conserva gli shader corrispondenti. Puoi aggiornare anche da File e mod › Prepara di nuovo.</string>
     <string name="game_show_n">Mostra %1$d</string>
     <plurals name="game_show_advanced_n_settings">
         <item quantity="one">Mostra Avanzate, %1$d impostazione</item>
@@ -669,7 +669,7 @@
     <string name="game_save_copied_to_app">Il tuo salvataggio è stato copiato nell\'archiviazione dell\'app (%1$s). La vecchia cartella %2$s resta com\'era.</string>
     <string name="game_save_copy_failed">Impossibile copiare il tuo salvataggio nell\'archiviazione dell\'app (%1$s). Questo avvio lo usa dove si trova, %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: controllo della GPU di questo telefono…</string>
-    <string name="game_details_also_in_readiness">I dettagli sono anche in Impostazioni › Controllo di idoneità.</string>
+    <string name="game_details_also_in_readiness">I dettagli sono anche in Impostazioni › Questo telefono va bene?.</string>
     <string name="game_name_starting">%1$s: avvio in corso…</string>
     <string name="game_name_starting_log">%1$s: avvio. Log: %2$s</string>
     <string name="err_cannot_start_name">Impossibile avviare %1$s</string>
@@ -863,16 +863,16 @@
     <string name="game_experimental">Sperimentale</string>
     <string name="game_never_drops_to_30_less">Non scende mai a 30; meno regolare sotto i 60</string>
     <string name="game_drops_to_30_when_60">Scende a 30 quando i 60 non reggono</string>
-    <string name="game_keep_gpu_clock_up">Mantieni alta la frequenza GPU</string>
+    <string name="game_keep_gpu_clock_up">Tieni attivo il chip</string>
     <string name="game_keep_gpu_clock_up_on">Anche dopo i menu: può sbloccare un gioco fermo a un frame rate basso; il telefono scalda di più</string>
     <string name="game_keep_gpu_clock_up_off">Il sistema può abbassare la frequenza GPU nei menu; il telefono resta più fresco</string>
     <string name="game_normal_speed_when_the_frame">Velocità normale quando il frame rate cala</string>
     <string name="game_slows_down_with_the_frame">Rallenta insieme al frame rate</string>
     <string name="game_all_grass_and_foliage">Tutta l\'erba e il fogliame</string>
     <string name="game_less_grass_and_foliage_less">Meno erba e fogliame, meno lavoro per la GPU</string>
-    <string name="game_needs_prepare_again_patches_the">Richiede di nuovo Prepara: modifica il codice del gioco (Archiviazione › Prepara di nuovo)</string>
+    <string name="game_needs_prepare_again_patches_the">Richiede di nuovo Prepara: modifica il codice del gioco (File e mod › Prepara di nuovo)</string>
     <string name="common_search_every_switch_each_starts">Cerca in tutti gli interruttori; ognuno parte da Auto</string>
-    <string name="game_needs_prepare_again_makes_this">Richiede di nuovo Prepara: crea questa dimensione della scena 3D dai file del tuo gioco (Archiviazione › Prepara di nuovo)</string>
+    <string name="game_needs_prepare_again_makes_this">Richiede di nuovo Prepara: crea questa dimensione della scena 3D dai file del tuo gioco (File e mod › Prepara di nuovo)</string>
     <string name="settings_your_sound">Il tuo suono</string>
     <string name="home_release_app_only">" · solo app di rilascio"</string>
     <string name="home_not_in_this_build">Non in questa build</string>
@@ -896,7 +896,7 @@
     <string name="prepare_ready_u00b7_checking_shaders_u2026">Pronto · controllo degli shader…</string>
     <string name="prepare_ready_u00b7_older_shaders">Pronto · shader precedenti</string>
     <string name="prepare_the_whole_set_can_come">L\'intero set può arrivare da un computer con «Importa una libreria».</string>
-    <string name="prepare_update_shaders_builds_the_whole">«Aggiorna shader» crea ora l\'intero set, il che richiede un po\' di tempo: tieni il telefono in carica. Più tardi: pagina del gioco › Archiviazione › Prepara di nuovo.</string>
+    <string name="prepare_update_shaders_builds_the_whole">«Aggiorna shader» crea ora l\'intero set, il che richiede un po\' di tempo: tieni il telefono in carica. Più tardi: pagina del gioco › File e mod › Prepara di nuovo.</string>
     <string name="prepare_the_ones_it_has_stay">"Quelli che ha restano come furono creati; «Aggiorna shader» li ricrea tutti con questa versione. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shader: precedenti, creati durante il gioco</string>
     <string name="prepare_also_build_all_shaders_now">Crea ora anche tutti gli shader</string>
@@ -916,7 +916,7 @@
     <string name="game_the_base_game">il gioco base</string>
     <string name="game_handheld">Portatile</string>
     <string name="game_docked">Modalità TV</string>
-    <string name="game_console_mode">Modalità console</string>
+    <string name="game_console_mode">TV o portatile</string>
     <string name="game_hold_resolution">Mantieni la risoluzione piena</string>
     <string name="game_hold_resolution_note">Mantiene la scena 3D a dimensione piena dove il gioco la ridurrebbe. Automatico lo fa nei giochi in cui funziona. Si applica dal prossimo avvio.</string>
     <string name="game_changed">Modificato</string>
@@ -1067,7 +1067,7 @@
     <string name="home_no_usable_pack">nessun pacchetto utilizzabile</string>
     <string name="home_the_pack_is_for_another">Il pacchetto è per un altro aggiornamento di questo gioco. «Prepara di nuovo» riscrive il codice del gioco (qualche minuto; gli shader vengono mantenuti).</string>
     <string name="home_unsupported_version_parts_of_the">Versione non supportata: probabilmente mancano parti dell\'immagine, oppure potrebbe non avviarsi. «Gioca» chiede prima conferma.</string>
-    <string name="home_this_game_has_no_pack_3">Questo gioco non ha un pacchetto adatto e non è un dump da cui Prepara possa partire. La pagina del gioco › Archiviazione › Cartelle sceglie un pacchetto, oppure Archiviazione › Importa pacchetto… ne porta uno creato altrove.</string>
+    <string name="home_this_game_has_no_pack_3">Questo gioco non ha un pacchetto adatto e non è un dump da cui Prepara possa partire. La pagina del gioco › File e mod › Cartelle sceglie un pacchetto, oppure File e mod › Importa pacchetto… ne porta uno creato altrove.</string>
     <string name="game_16_9_as_shipped">16:9 (come fornito)</string>
     <string name="game_sharper">Più nitido</string>
     <string name="game_softer">Più morbido</string>
@@ -1178,7 +1178,7 @@
     <string name="home_not_in_version_list">Non in questa versione dell\'app: %1$s. Installa una build che li includa (Impostazioni › Informazioni elenca i giochi di questa).</string>
     <string name="home_no_pack_found_list">Nessun pacchetto trovato: %1$s. Aggiungilo da solo per scegliere la sua cartella di pacchetto.</string>
     <string name="home_not_added_list">Non aggiunti: %1$s</string>
-    <string name="home_both_cards_kept">Un altro dump dello stesso gioco era già nell\'elenco, quindi entrambe le schede restano: %1$s. La pagina del gioco › Archiviazione › Rimuovi dall\'elenco ne toglie una (non viene eliminato nulla).</string>
+    <string name="home_both_cards_kept">Un altro dump dello stesso gioco era già nell\'elenco, quindi entrambe le schede restano: %1$s. La pagina del gioco › File e mod › Rimuovi dall\'elenco ne toglie una (non viene eliminato nulla).</string>
     <string name="game_backup_or_export_running">Un backup del salvataggio o un\'esportazione del pacchetto di %1$s è in corso: aspetta che finisca.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">Rimuovere %1$d elemento?</item>
@@ -1298,16 +1298,16 @@
     <string name="prepare_it_has_not_been_tested">Non è stato testato in questo modo. Il tuo dump e i tuoi salvataggi non vengono modificati.</string>
     <string name="prepare_of_the_app_or_report">dell\'app, oppure segnalalo con il log di «Dettagli».</string>
     <string name="prepare_it_has_no_shaders_for">"Non ha shader per questa versione dell'app: il gioco parte e li crea mentre giochi. "</string>
-    <string name="prepare_the_game_plays_now_it">"Il gioco parte ora. Crea gli shader che gli servono mentre giochi (Impostazioni › Archiviazione li elenca come cache degli shader); il primo avvio può essere nero o mezzo vuoto per diversi minuti e gli oggetti compaiono all'improvviso per un po'. "</string>
-    <string name="prepare_or_import_a_whole_pack">oppure importa un pacchetto intero (pagina del gioco › Archiviazione › Importa pacchetto…).</string>
+    <string name="prepare_the_game_plays_now_it">"Il gioco parte ora. Crea gli shader che gli servono mentre giochi (Impostazioni › Libera spazio li elenca come cache degli shader); il primo avvio può essere nero o mezzo vuoto per diversi minuti e gli oggetti compaiono all'improvviso per un po'. "</string>
+    <string name="prepare_or_import_a_whole_pack">oppure importa un pacchetto intero (pagina del gioco › File e mod › Importa pacchetto…).</string>
     <string name="prepare_this_game_s_file_is_2">" Il file di questo gioco non è uno che il telefono possa preparare: crea la libreria su un computer (scripts/pack_android.py) e aggiungila con «Importa una libreria» nella pagina del gioco, "</string>
     <string name="prepare_the_game_s_code_is">; il codice del gioco viene mantenuto).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" «Prepara shader» li crea dal tuo dump ("</string>
     <string name="prepare_prepare_shaders_updates_them_none">" «Prepara shader» li aggiorna; nessuno deve essere tradotto di nuovo (il codice del gioco viene mantenuto)."</string>
-    <string name="prepare_free_some_space_or_pick">Libera dello spazio, oppure scegli una cartella di pacchetto in cui l\'app possa scrivere (pagina del gioco › Archiviazione › Cartelle).</string>
+    <string name="prepare_free_some_space_or_pick">Libera dello spazio, oppure scegli una cartella di pacchetto in cui l\'app possa scrivere (pagina del gioco › File e mod › Cartelle).</string>
     <string name="prepare_turns_off_building_them_while">" disattiva la creazione durante il gioco. Rimuovilo per giocare subito e crearli mentre giochi."</string>
     <string name="prepare_to_play_now_and_build">) per giocare subito e crearli mentre giochi.</string>
-    <string name="game_storage_u203a_shader_cache_built">. Archiviazione › Cache degli shader creata durante il gioco libera questa cache; viene poi ricreata mentre giochi.</string>
+    <string name="game_storage_u203a_shader_cache_built">. File e mod › Cache degli shader creata durante il gioco libera questa cache; viene poi ricreata mentre giochi.</string>
     <string name="game_or_build_all">" o «Crea tutti»"</string>
     <string name="game_free_space_on_the_phone">Libera spazio sul telefono, oppure aggiungi l\'intero set con «Importa una libreria» (una creata su un computer)</string>
     <string name="game_stopped_the_shader_builder_could">" · fermo (il creatore di shader non ha potuto partire)"</string>
@@ -1509,10 +1509,10 @@
     <string name="game_mods_remove_note">I file della mod vengono eliminati da questo telefono. I file del gioco stesso restano.</string>
     <string name="game_mods_imported">%1$s importata (%2$d file). Si applica al prossimo avvio.</string>
     <string name="game_mods_refused">Non importata: %1$s</string>
-    <string name="game_skip_query_waits">Salta le attese delle query</string>
+    <string name="game_skip_query_waits">Salta le attese grafiche</string>
     <string name="game_skip_query_waits_note">Mantiene i conteggi di occlusione. La GPU può bloccarsi.</string>
     <string name="game_query_waits_need_counts">Disattiva «%1$s» per usare questa impostazione.</string>
-    <string name="game_fast_fp16_shader_math">Calcolo shader FP16 veloce</string>
+    <string name="game_fast_fp16_shader_math">Calcolo shader più veloce</string>
     <string name="game_fp16_on_turnip_faster">Mezza precisione a 16 bit su Turnip: calcolo shader più veloce, meno calore</string>
     <string name="game_fp16_default_precision">Precisione predefinita</string>
     <string name="game_driver_features_title">Funzioni del driver GPU</string>
@@ -1646,7 +1646,7 @@
         <item>Posizione orizzontale</item>
     </string-array>
     <string name="game_played">Tempo di gioco</string>
-    <string name="settings_ui_haptics">Feedback aptico dell’interfaccia</string>
+    <string name="settings_ui_haptics">Vibrazione del menu</string>
     <string name="prepare_queue">Coda di preparazione</string>
     <string name="prepare_name_queued">%1$s è stato aggiunto alla coda di preparazione</string>
     <string name="prepare_cancel_queued_name">Rimuovere %1$s dalla coda di preparazione?</string>
@@ -1695,7 +1695,7 @@
     <string name="nx_remove_action">Rimuovi selezione NX</string>
     <string name="nx_remove_confirm">Usa i file originali del gioco e rimuovi la copia NX creata da Asterwake. Un archivio scelto nel selettore resta nella sua posizione.</string>
     <string name="nx_checking">Verifica dell’archivio NX in corso…</string>
-    <string name="nx_pick_again">Seleziona di nuovo l’archivio NX corrispondente nelle impostazioni di archiviazione del gioco.</string>
+    <string name="nx_pick_again">Seleziona di nuovo l’archivio NX corrispondente nelle impostazioni del gioco.</string>
     <string name="nx_single_program">Al momento è possibile giocare da un archivio NX solo con pacchetti che contengono un unico programma.</string>
     <string name="nx_build_ids">Per giocare da un archivio NX serve un pacchetto preparato con un ID build per ogni modulo. Se necessario, prepara di nuovo il gioco.</string>
     <string name="nx_read_failed">Impossibile usare questo archivio NX. %1$s</string>
@@ -1800,4 +1800,44 @@
     <string name="groups_about_saves_files">Dove si trova tutto</string>
     <string name="groups_about_help">Quando qualcosa non va, e informazioni su Asterwake</string>
     <string name="settings_built_in">Integrato</string>
+    <string name="game_fit_to_screen">Adatta allo schermo</string>
+    <string name="game_name_row">Nome</string>
+    <string name="help_resolution">Più alta è più nitida, più bassa va più veloce</string>
+    <string name="help_upscaler">Rende nitida sullo schermo un\'immagine più piccola</string>
+    <string name="help_fit_to_screen">Cosa fare quando gioco e schermo hanno forme diverse</string>
+    <string name="help_wide_screen">La forma in cui disegna il gioco</string>
+    <string name="help_texture_detail">Più basso significa meno scatti nelle zone nuove</string>
+    <string name="help_console_mode">Come il gioco pensa di essere giocato</string>
+    <string name="help_motion_clarity">Più morbido o più nitido in movimento</string>
+    <string name="help_frame_rate">Quante immagini al secondo può disegnare un gioco</string>
+    <string name="help_dynamic_resolution">Abbassa l\'immagine per un attimo nelle scene pesanti</string>
+    <string name="help_graphics_driver">La parte che parla con il chip grafico</string>
+    <string name="help_volume_game">Solo per questo gioco</string>
+    <string name="help_motion_aiming">Quanto girare il telefono sposta la mira</string>
+    <string name="help_cover">L\'immagine mostrata nella Home</string>
+    <string name="help_name">Chiama il gioco come vuoi</string>
+    <string name="help_back_up_saves">Tiene una copia a cui puoi tornare</string>
+    <string name="help_language">La lingua dei menu di Asterwake</string>
+    <string name="help_home_layout">Come sono disposti i tuoi giochi</string>
+    <string name="help_menu_sounds">Un piccolo suono quando ti sposti e scegli</string>
+    <string name="help_lower_screen">Cosa mostra il secondo schermo mentre giochi</string>
+    <string name="help_frame_generation">Aggiunge immagini intermedie per un movimento più fluido</string>
+    <string name="help_npu">Il chip IA del tuo telefono. È facoltativo</string>
+    <string name="help_fast_cores">Tiene i giochi sui core più veloci del telefono</string>
+    <string name="help_mods">Aggiungi file che cambiano il gioco</string>
+    <string name="help_ram_saver">Usa meno memoria. Forte è per telefoni con 8 GB</string>
+    <string name="help_gpu_timing">Misura il chip grafico, per trovare problemi</string>
+    <string name="help_driver_features">Attiva o disattiva parti del driver grafico</string>
+    <string name="help_hold_resolution">Impedisce al gioco di abbassare la propria immagine</string>
+    <string name="help_keep_chip_awake">Può sbloccare un numero di fotogrammi basso. Scalda di più</string>
+    <string name="help_skip_waits">Può andare più veloce. Può bloccare il chip grafico</string>
+    <string name="help_group_objects">Disegna in una volta le cose ripetute</string>
+    <string name="help_older_drawing">Può andare più veloce su alcuni telefoni</string>
+    <string name="help_shader_math">Calcoli meno esatti. Può andare più veloce e più fresco</string>
+    <string name="help_extra_environment">Impostazioni extra scritte come testo, per chi fa prove</string>
+    <string name="help_stats">Mostra i fotogrammi al secondo e altro sul gioco</string>
+    <string name="help_screen_scaling">Come l’immagine finale si adatta allo schermo</string>
+    <string name="help_startup_log">Mostra del testo all’avvio di un gioco, per trovare problemi</string>
+    <string name="help_detailed_logs">Scrive di più nel log, per trovare problemi</string>
+    <string name="help_cores">Quanti core può usare la preparazione di un gioco</string>
 </resources>

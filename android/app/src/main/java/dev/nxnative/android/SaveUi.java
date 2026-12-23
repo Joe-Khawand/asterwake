@@ -76,7 +76,7 @@ final class SaveUi {
     static File target(Context c, Game g) { return exports(c, g) ? appBackups(c, g) : backups(g); }
 
     /** The Manage sheet's line under Back up saves */
-    static String backupLine(Context c, Game g) { return exports(c, g) ? Tx.s(R.string.game_as_a_zip_to_a) : Tx.s(R.string.game_backup_to, backups(g).toString()); }
+    static String backupLine(Context c, Game g) { return exports(c, g) ? Tx.s(R.string.game_as_a_zip_to_a) : Ui.groups() ? "" : Tx.s(R.string.game_backup_to, backups(g).toString()); }
 
     private static boolean ready(MainActivity a, Game g, String what) {
         File save = Folders.save(a, g);

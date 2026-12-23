@@ -997,7 +997,7 @@ public final class MainActivity extends Activity {
         sys.addView(new Ui.Setting(this, "\uD83D\uDC64", Tx.s(R.string.common_users), v -> openUsers()).chevron(this).value(UsersUi.summary(this)).view);
         sys.addView(new Ui.Setting(this, "\uD83D\uDD11", Tx.s(R.string.home_import_keys_file), v -> pickNspKeys(null)).chevron(this).view);
         if (NpuSettings.AVAILABLE)
-            sys.addView(new Ui.Setting(this, "\uD83E\uDDE0", Tx.s(R.string.npu_test), v -> NpuDevice.home(this)).chevron(this).value(NpuDevice.soc()).view);
+            sys.addView(new Ui.Setting(this, "\uD83E\uDDE0", Tx.s(R.string.settings_npu), v -> NpuDevice.home(this)).chevron(this).value(NpuDevice.soc()).view);
         // Every default a game inherits and its own page can override: one collapsed group, after the settings that only exist here
         LinearLayout perf = defaultsGroup(content);
         overlayRow = new Ui.Setting(this, "👀", Tx.s(R.string.settings_overlay), v -> overlayItems(false))
@@ -1051,7 +1051,7 @@ public final class MainActivity extends Activity {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show());
         padPanel.value(padPanelLabel(Prefs.panelPad(this)));
         ctl.addView(padPanel.view);
-        resRow = new Ui.Setting(this, "🖼️", Tx.s(R.string.common_resolution), v -> gameRes()).chevron(this);
+        resRow = new Ui.Setting(this, "🖼️", Tx.s(R.string.common_resolution), v -> gameRes()).note(Ui.groups() ? Tx.s(R.string.help_resolution) : null).chevron(this);
         perf.addView(resRow.view);
         if (!Profile.anyResolution()) resRow.view.setVisibility(View.GONE);   // no game of this APK has a window_fn or graphics_scale lever: the default would do nothing
         capRow = new Ui.Setting(this, "⏱️", Tx.s(R.string.common_frame_rate_cap), v -> fpsCap()).chevron(this);
@@ -1084,7 +1084,7 @@ public final class MainActivity extends Activity {
         sys.addView(gpuRow.view);
         timeRow = new Ui.Setting(this, "🕒", Tx.s(R.string.common_time_of_day), v -> TimeOfDay.dialog(this, this::refreshSettings)).chevron(this);   // the clock the next start gives the game (Prefs.timeOverride → DM_TIME)
         sys.addView(timeRow.view);
-        Ui.Setting advRow = new Ui.Setting(this, "🛠️", Tx.s(R.string.settings_advanced), null).chevron(this);   // every switch the host offers, by area, with search (AdvancedPage.java)
+        Ui.Setting advRow = new Ui.Setting(this, "🛠️", Tx.s(R.string.game_advanced_switches), null).chevron(this);   // every switch the host offers, by area, with search (AdvancedPage.java)
         advRow.view.setOnClickListener(v -> AdvancedPage.show(this, null, null, () -> advRow.value(AdvancedSettings.count(this, null) == 0 ? Tx.s(R.string.common_search_every_switch_each_starts) : Tx.n(R.plurals.common_n_set, AdvancedSettings.count(this, null), AdvancedSettings.count(this, null)))));
         advRow.value(AdvancedSettings.count(this, null) == 0 ? Tx.s(R.string.common_search_every_switch_each_starts) : Tx.n(R.plurals.common_n_set, AdvancedSettings.count(this, null), AdvancedSettings.count(this, null)));
         sys.addView(advRow.view);
@@ -2144,6 +2144,7 @@ public final class MainActivity extends Activity {
             saves.addView(new Ui.Setting(this, "💾", Tx.s(R.string.home_back_up_saves), v -> SaveUi.backup(this, g)).value(SaveUi.backupLine(this, g)).chevron(this).view);
             saves.addView(new Ui.Setting(this, "♻️", Tx.s(R.string.home_restore_saves), v -> SaveUi.restoreList(this, g)).value(Tx.s(R.string.home_from_a_backup_the_current)).chevron(this).view);
             saves.addView(new Ui.Setting(this, "📥", Tx.s(R.string.home_import_save), v -> SaveUi.importPick(this, g)).value(Tx.s(R.string.home_a_zip_or_a_save)).chevron(this).view);
+            if (Ui.groups()) return;   // the path stays out of the new look: Back up and Restore need none
             File save = Folders.userSave(this, g);   // the save of the user games start with (Back up / Restore / Import act on it)
             TextView where = Ui.add(content, Ui.small(this, Tx.s(R.string.home_the_save_at, save != null ? save.getPath() : Tx.s(R.string.home_not_set))), 6);
             where.setTextSize(12);
@@ -2492,6 +2493,11 @@ public final class MainActivity extends Activity {
         boolean saved = source != NxPlayback.Source.ORIGINAL;
         if (!saved && !convertible && !new File(g.packDir, "pack.tsv").isFile()) return;
         boolean nx = source == NxPlayback.Source.NX;
+        if (Ui.groups() && !saved && !convertible) {   // nothing to switch or convert yet: a row like the others
+            Ui.add(content, Ui.listCard(this), 6).addView(new Ui.Setting(this, "💿", Tx.s(R.string.nx_playback), v -> pickNx(g))
+                    .value(Tx.s(R.string.nx_using_original)).chevron(this).view);
+            return;
+        }
         String original = Tx.s(R.string.nx_original);
         Ui.add(content, Ui.section(this, Tx.s(R.string.nx_playback)), 10);
         LinearLayout card = Ui.add(content, Ui.card(this), 6);

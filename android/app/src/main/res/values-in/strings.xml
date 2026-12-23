@@ -42,7 +42,7 @@
     <string name="common_about">Tentang</string>
     <string name="common_appearance">Tampilan</string>
     <string name="common_back">Kembali</string>
-    <string name="common_button_mapping">Pemetaan tombol</string>
+    <string name="common_button_mapping">Tata letak tombol</string>
     <string name="common_cancel">Batal</string>
     <string name="common_check_for_updates">Periksa pembaruan</string>
     <string name="common_close">Tutup</string>
@@ -53,7 +53,7 @@
     <string name="common_done">Selesai</string>
     <string name="common_dynamic_resolution">Resolusi dinamis</string>
     <string name="common_folders">Folder</string>
-    <string name="common_frame_rate_cap">Batas laju frame</string>
+    <string name="common_frame_rate_cap">Laju bingkai</string>
     <string name="common_fsr_sharpness">Ketajaman FSR</string>
     <string name="common_game_pack_and_save_folders">Folder game, paket, dan data simpanan</string>
     <string name="common_gpu_driver">Driver GPU</string>
@@ -62,7 +62,7 @@
     <string name="common_import_pack">Impor paket…</string>
     <string name="common_muted">Dibisukan</string>
     <string name="common_not_in_this_app_version">Tidak tersedia di versi aplikasi ini</string>
-    <string name="common_on_screen_controls">Kontrol di layar</string>
+    <string name="common_on_screen_controls">Tombol di layar</string>
     <string name="common_open_settings">Buka setelan</string>
     <string name="common_open_the_in_game_panel">Buka panel dalam game dengan pengontrol</string>
     <string name="common_play">Mainkan</string>
@@ -70,7 +70,7 @@
     <string name="common_prepare_again">Siapkan ulang</string>
     <string name="common_prepare_shaders">Siapkan shader</string>
     <string name="common_preparing">Menyiapkan</string>
-    <string name="common_readiness_check">Pemeriksaan kesiapan</string>
+    <string name="common_readiness_check">Bisakah ponsel ini?</string>
     <string name="common_resolution">Resolusi</string>
     <string name="common_rumble">Getaran</string>
     <string name="common_screen_rotation">Rotasi layar</string>
@@ -82,10 +82,10 @@
     <string name="common_time_of_day">Waktu</string>
     <string name="common_game_upscaler">Peningkat resolusi game (DLSS)</string>
     <string name="common_upscaler">Peningkat resolusi</string>
-    <string name="common_use_fast_cores">Gunakan inti cepat</string>
+    <string name="common_use_fast_cores">Inti cepat</string>
     <string name="common_users">Pengguna</string>
     <string name="common_volume">Volume</string>
-    <string name="home_a_command_from_another_app">Perintah dari aplikasi lain diabaikan (Setelan › Kontrol ADB nonaktif)</string>
+    <string name="home_a_command_from_another_app">Perintah dari aplikasi lain diabaikan (Setelan › Kontrol dari komputer nonaktif)</string>
     <string name="home_a_shortcut_that_starts_this">Pintasan untuk memulai game ini</string>
     <string name="home_a_zip_or_a_pack">File .zip atau folder paket</string>
     <string name="home_a_zip_or_a_save">File .zip atau folder data simpanan</string>
@@ -163,7 +163,7 @@
     <string name="home_without_them_the_game_draws">Tanpa shader, game tidak menampilkan apa pun.</string>
     <string name="settings_a_tick_when_the_focus">Bunyi tik saat fokus berpindah dan bip saat diketuk</string>
     <string name="settings_a_user_needs_a_name">Pengguna harus memiliki nama</string>
-    <string name="settings_adb_control_debug">Kontrol ADB (debug)</string>
+    <string name="settings_adb_control_debug">Kontrol dari komputer</string>
     <string name="settings_add_user">Tambahkan pengguna</string>
     <string name="settings_advanced">Lanjutan</string>
     <string name="settings_allow_installs">Izinkan penginstalan</string>
@@ -171,11 +171,11 @@
     <string name="settings_built_without_lsfg">" Dibuat tanpa LSFG."</string>
     <string name="settings_can_this_phone_run_your">Bisakah ponsel ini menjalankan game Anda?</string>
     <string name="settings_checking_for_updates">Memeriksa pembaruan…</string>
-    <string name="settings_controller_in_game_panel">Pengontrol: panel dalam game</string>
+    <string name="settings_controller_in_game_panel">Buka panel dalam game</string>
     <string name="settings_each_game_s_page_can">Setelan ini bisa diganti di halaman masing-masing game.</string>
     <string name="settings_frame_generation">Pembuatan frame</string>
     <string name="settings_games_start_with_this_user">Game dimulai dengan pengguna ini</string>
-    <string name="settings_graphics_self_test">Uji mandiri grafis</string>
+    <string name="settings_graphics_self_test">Uji grafis</string>
     <string name="settings_project_page_note">Rilis, berita, dan cara menginstal (membuka browser)</string>
     <string name="settings_hidden_a_game_with_resolution">Tersembunyi: game dengan pilihan Resolusi hanya menampilkan pilihan tersebut</string>
     <string name="settings_installs_from_this_app_are">Penginstalan dari aplikasi ini tidak diizinkan. Pembaruan tidak diinstal</string>
@@ -188,7 +188,7 @@
     <string name="settings_name">Nama</string>
     <string name="settings_needs_no_game">Tidak memerlukan game</string>
     <string name="settings_on_the_controller_or_the">Di pengontrol atau di ponsel jika tidak ada pengontrol</string>
-    <string name="settings_overlay">Overlay</string>
+    <string name="settings_overlay">Statistik saat bermain</string>
     <string name="settings_lower_screen">Layar bawah</string>
     <string-array name="arr_lower_screen">
         <item>Statistik</item>
@@ -224,7 +224,7 @@
     <string name="settings_channel_hotfix_help">Semua rilis, termasuk perbaikan kecil di antara rilis mingguan.</string>
     <string name="settings_channel_preview">Pratinjau</string>
     <string name="settings_channel_preview_help">Versi awal untuk perubahan besar seperti versi shader baru, sekitar seminggu sebelum rilis Stabil. Game mungkin tidak berfungsi. Untuk penguji.</string>
-    <string name="settings_backup_before_update">Cadangkan data simpanan sebelum memperbarui</string>
+    <string name="settings_backup_before_update">Cadangkan sebelum pembaruan</string>
     <string name="settings_backup_before_update_note">Sebelum pembaruan diinstal, data simpanan yang berubah disalin ke save-backups di samping game, di luar penyimpanan aplikasi.</string>
     <string name="settings_update_backing_up">Mencadangkan data simpanan…</string>
     <string name="settings_update_backing_up_game">Mencadangkan data simpanan: %1$s (%2$d dari %3$d)</string>
@@ -256,7 +256,7 @@
     <string name="settings_showing_the_rows_made_for">Menampilkan opsi pengujian: Resolusi lanjutan dan Resolusi dinamis</string>
     <string name="settings_starting">Memulai…</string>
     <string name="settings_starting_a_game_pauses_music">Memulai game akan menjeda musik atau video, seperti kebanyakan game</string>
-    <string name="settings_storage">Penyimpanan</string>
+    <string name="settings_storage">Kosongkan ruang</string>
     <string name="settings_test_builds_shows_sample_tiles">Versi uji: tampilkan contoh ubin di Beranda untuk menilai tampilan</string>
     <string name="settings_tester_settings">Setelan penguji</string>
     <string name="settings_the_launcher_did_not_accept">Peluncur tidak menerima pintasan.</string>
@@ -266,7 +266,7 @@
     <string name="settings_this_launcher_cannot_pin_shortcuts">Peluncur ini tidak dapat menyematkan pintasan.</string>
     <string name="settings_this_release_has_no_notes">Rilis ini tidak memiliki catatan.</string>
     <string name="settings_to_install_the_update_allow">Untuk menginstal pembaruan, izinkan Asterwake menginstal aplikasi (\"Instal aplikasi tidak dikenal\"), lalu kembali.</string>
-    <string name="settings_ui_sounds">Suara antarmuka</string>
+    <string name="settings_ui_sounds">Suara menu</string>
     <string name="settings_update">Perbarui</string>
     <string name="settings_updates">Pembaruan</string>
     <string name="settings_volume_note">Semua game dan suara antarmuka. Setiap game dapat mengganti setelan ini.</string>
@@ -281,15 +281,15 @@
     <string name="game_advanced_for_testers_nwindow_and">Lanjutan (untuk penguji)\njendela dan adegan 3D diatur terpisah</string>
     <string name="game_res_custom">Kustom\npenggeser untuk jendela dan adegan 3D</string>
     <string name="game_res_custom_title">Resolusi kustom</string>
-    <string name="game_advanced_switches">Opsi lanjutan</string>
+    <string name="game_advanced_switches">Semua sakelar</string>
     <string name="game_android_places_the_threads">Android menempatkan thread</string>
-    <string name="game_aspect_ratio">Rasio aspek</string>
+    <string name="game_aspect_ratio">Layar lebar</string>
     <string name="game_back_from_the_background_paused">Saat kembali dari latar belakang: dijeda hingga diketuk</string>
     <string name="game_back_from_the_background_runs">Saat kembali dari latar belakang: langsung berjalan</string>
     <string name="game_background_pipelines">Pipeline di latar belakang</string>
     <string name="game_busy_threads_off_the_small">Thread sibuk tidak memakai inti kecil</string>
     <string name="game_centre">Tengah</string>
-    <string name="game_classic_render_passes">Tahap render klasik</string>
+    <string name="game_classic_render_passes">Cara menggambar lama</string>
     <string name="game_clear">Bersihkan</string>
     <string name="game_controller_panel">Panel pengontrol</string>
     <string name="game_could_not_save_link_play">Tidak dapat menyimpan setelan Link Play.</string>
@@ -325,10 +325,10 @@
     <string name="game_cover_crop_hint">Seret untuk memindahkan, cubit untuk memperbesar atau memperkecil. Pengontrol: D-pad atau stik kiri untuk memindahkan, L1 / R1 untuk zoom, A untuk mengonfirmasi, B untuk membatalkan.</string>
     <string name="game_cover_could_not_be_read">Gambar tidak dapat dibaca.</string>
     <string name="game_gpu_driver_takes_effect_at">Driver GPU (berlaku saat game dimulai lagi)</string>
-    <string name="game_gpu_diagnostics">Diagnostik GPU</string>
+    <string name="game_gpu_diagnostics">Cari masalah grafis</string>
     <string name="game_gpu_diagnostics_off">Aktifkan jika GPU macet atau tampilan bermasalah. Pencatatan tambahan bisa memperlambat permainan.</string>
     <string name="game_gpu_diagnostics_on">Pencatatan tambahan dimulai saat gim dibuka lagi dan bisa memperlambat permainan. Ulangi langkah hingga masalah muncul, lalu pilih %1$s › %2$s.</string>
-    <string name="game_gpu_timing">Pengukuran waktu GPU</string>
+    <string name="game_gpu_timing">Waktu grafis</string>
     <string name="game_hidden_layers_off">Lewati lapisan tersembunyi</string>
     <string name="game_hide_advanced">Sembunyikan Lanjutan</string>
     <string name="game_hold_60_fps">Pertahankan 60 fps</string>
@@ -339,7 +339,7 @@
     <string name="game_import_a_library">Impor pustaka</string>
     <string name="game_install">Instal…</string>
     <string name="game_install_a_driver_zip_with">Instal file zip driver (berisi meta.json)</string>
-    <string name="game_instanced_draws">Render dengan instans</string>
+    <string name="game_instanced_draws">Gabungkan objek berulang</string>
     <string name="game_internet_tailscale">Internet / Tailscale</string>
     <string name="game_its_cheats_leave_the_in">Cheat dari file ini tidak akan muncul di panel dalam game saat game dimulai lagi. File bawaan game tetap ada.</string>
     <string name="game_join_a_world_hosted_in">Bergabunglah ke dunia yang dihosting di Recompia pada PC. Masukkan alamat IPv4 host dan, untuk Internet / Tailscale, kode ruangnya.</string>
@@ -353,7 +353,7 @@
     <string name="game_lsfg_screen_limit">Layar mendukung hingga %1$d Hz (setelan layar Android). Target yang lebih tinggi dan opsi dengan lebih banyak frame per frame game disembunyikan</string>
     <string name="game_motion_clarity">Kejelasan gerakan</string>
     <string name="game_motion_estimation_resolution_lower_i">Resolusi estimasi gerakan (lebih rendah lebih cepat)</string>
-    <string name="game_motion_sensitivity">Sensitivitas gerakan</string>
+    <string name="game_motion_sensitivity">Membidik dengan gerakan</string>
     <string name="game_needs_prepare_again">" · perlu Siapkan ulang"</string>
     <string name="game_none">Tidak ada</string>
     <string name="game_not_in_this_build_built">Tidak tersedia dalam build ini (dibuat dengan -PnxLsfg=false).</string>
@@ -361,11 +361,11 @@
     <string name="game_building_shaders_label">Label kompilasi shader</string>
     <string name="settings_building_shaders_label">Label kompilasi shader</string>
     <string name="settings_building_shaders_label_note">Game yang mengompilasi shader yang belum tersedia saat Anda bermain menampilkan penghitung kecil transparan di bagian atas layar. Aplikasi selalu memberi tahu jika kompilasi menunggu ponsel mendingin atau daya baterai bertambah. Menyembunyikan label tidak menghentikan kompilasi.</string>
-    <string name="settings_startup_log">Tampilkan log awal</string>
+    <string name="settings_startup_log">Log saat mulai</string>
     <string name="settings_startup_log_note">Tampilkan log awal di atas layar hitam hingga game merender frame pertama. Kesalahan fatal tetap ditampilkan dan log selalu disimpan ke disk.</string>
-    <string name="settings_debug_logs">Log debug</string>
+    <string name="settings_debug_logs">Log terperinci</string>
     <string name="settings_debug_logs_note">Tulis semua grup log ke log game (DM_LOG=all) seperti saat pengujian. Lebih berat, khusus untuk pengujian. Berlaku saat game dimulai lagi.</string>
-    <string name="settings_shader_workers">Thread kompilasi shader</string>
+    <string name="settings_shader_workers">Inti prosesor dipakai</string>
     <string name="settings_shader_workers_note">Otomatis mempertimbangkan inti CPU yang tersedia, memori kosong, dan suhu. Pilihan manual menetapkan batas atas. Aplikasi memeriksa ulang saat persiapan shader dimulai atau dilanjutkan.</string>
     <string-array name="arr_layer_label">
         <item>Nonaktif</item>
@@ -456,7 +456,7 @@
     <string name="game_what_the_game_s_gpu">Yang diukur stempel waktu GPU game. Per segmen memungkinkan resolusi dinamis menggunakan waktu GPU sebenarnya</string>
     <string name="game_window">Jendela</string>
     <string name="game_with_the_device_save">, dengan data simpanan perangkat</string>
-    <string name="game_xbox_button_labels">Label tombol Xbox</string>
+    <string name="game_xbox_button_labels">Huruf tombol Xbox</string>
     <string name="game_custom_summary">Perubahan hanya berlaku untuk game ini.</string>
     <string name="prepare_build_shaders">Kompilasi shader</string>
     <string name="prepare_copy_and_use">Salin dan gunakan</string>
@@ -508,7 +508,7 @@
     <string name="err_undo">Urungkan</string>
     <string name="err_what_it_means">Artinya</string>
     <string name="game_performance">Performa</string>
-    <string name="game_storage">Penyimpanan</string>
+    <string name="game_storage">File dan mod</string>
     <string name="nx_playback">Sumber data game</string>
     <string name="nx_using_archive">Sesi berikutnya menggunakan NX.</string>
     <string name="nx_using_original">Sesi berikutnya menggunakan format asli.</string>
@@ -538,7 +538,7 @@
     <string name="nx_remove_action">Hapus pilihan NX</string>
     <string name="nx_remove_confirm">Gunakan file game asli dan hapus salinan NX yang dibuat Asterwake. Arsip yang Anda pilih melalui pemilih file tetap di lokasi asalnya.</string>
     <string name="nx_checking">Memeriksa arsip NX…</string>
-    <string name="nx_pick_again">Pilih kembali arsip NX yang sesuai di setelan Penyimpanan game.</string>
+    <string name="nx_pick_again">Pilih kembali arsip NX yang sesuai di setelan game.</string>
     <string name="nx_single_program">Saat ini NX mendukung paket dengan satu program.</string>
     <string name="nx_build_ids">Untuk bermain dengan NX, siapkan paket dengan ID build untuk setiap modul. Siapkan ulang game ini jika perlu.</string>
     <string name="nx_read_failed">Tidak dapat menggunakan arsip NX ini. %1$s</string>
@@ -567,13 +567,13 @@
     <string name="settings_rename">Ganti nama</string>
     <string name="settings_remove">Hapus</string>
     <string name="prepare_save_folder_gone">Folder data simpanan tidak ditemukan</string>
-    <string name="prepare_no_games_yet_add_game">Belum ada game. Pilih + Tambahkan game dahulu. Setiap game memiliki folder sendiri (ketuk ubinnya lalu Penyimpanan › Folder…).</string>
+    <string name="prepare_no_games_yet_add_game">Belum ada game. Pilih + Tambahkan game dahulu. Setiap game memiliki folder sendiri (ketuk ubinnya lalu File dan mod › Folder…).</string>
     <string name="common_pick_the_pack_folder_the">Pilih folder paket (yang berisi pack.tsv dan shaders/)</string>
     <string name="prepare_a_copy_is_already_running">Penyalinan sedang berlangsung.</string>
     <string name="prepare_copy_into_the_app">Salin ke aplikasi</string>
     <string name="game_remove_drivers">Hapus driver</string>
     <string name="settings_settings">Setelan</string>
-    <string name="settings_turn_adb_control_on">Aktifkan kontrol ADB?</string>
+    <string name="settings_turn_adb_control_on">Aktifkan “Kontrol dari komputer”?</string>
     <string name="settings_turn_on">Aktifkan</string>
     <string name="home_cannot_use_this_file">Tidak dapat menggunakan file ini</string>
     <string name="home_cannot_use_this_nsp">Tidak dapat menggunakan NSP ini</string>
@@ -581,11 +581,11 @@
     <string name="home_no_pack_for_the_switch">Belum ada paket untuk Switch 2 Edition</string>
     <string name="home_game_file_gone">File game tidak ditemukan</string>
     <string name="home_no_pack_for_this_game">Tidak ada paket untuk game ini</string>
-    <string name="home_this_game_has_no_pack">Game ini tidak memiliki paket yang dapat digunakan. Pilih di halaman game › Penyimpanan › Folder.</string>
+    <string name="home_this_game_has_no_pack">Game ini tidak memiliki paket yang dapat digunakan. Pilih di halaman game › File dan mod › Folder.</string>
     <string name="home_unsupported_game_version">Versi game tidak didukung</string>
     <string name="home_the_pack_cannot_start_this">Paket tidak dapat memulai game ini</string>
     <string name="home_n_nprepare_again_rewrites_the">"\n\nSiapkan ulang menulis ulang kode game dari dump Anda (beberapa menit, shader dipertahankan)."</string>
-    <string name="home_overlay">Overlay</string>
+    <string name="home_overlay">Statistik saat bermain</string>
     <string name="home_frame_generation">Pembuatan frame</string>
     <string name="home_no_log_yet">Belum ada log.</string>
     <string name="home_no_log_of_this_game">Belum ada log untuk game ini.</string>
@@ -594,7 +594,7 @@
     <string name="prepare_shader_library_imported">Pustaka shader diimpor</string>
     <string name="prepare_pack_not_imported">Paket tidak diimpor</string>
     <string name="prepare_pack_imported">Paket diimpor</string>
-    <string name="ready_readiness_check">Pemeriksaan kesiapan</string>
+    <string name="ready_readiness_check">Bisakah ponsel ini?</string>
     <string name="settings_update_ready">v%1$s siap diinstal</string>
     <string name="settings_update_elsewhere">v%1$s tersedia di saluran %2$s</string>
     <string name="settings_channel_next">Pembaruan berikutnya: v%1$s</string>
@@ -668,7 +668,7 @@
     <string name="home_program_needs_prepare">Game ini memiliki bagian lain yang belum disiapkan. Mulai lagi game ini setelah bagian itu siap.</string>
     <string name="game_program_missing">File game tidak memiliki bagian yang ingin dijalankan game. Tambahkan lagi game ini dari file aslinya.</string>
     <string name="game_title_for">%1$s · %2$s</string>
-    <string name="game_older_shaders_update_text">Anda bisa bermain sekarang. Perbarui shader memeriksa shader tersimpan dan mempertahankan yang cocok. Anda juga bisa memperbaruinya nanti di Penyimpanan › Siapkan ulang.</string>
+    <string name="game_older_shaders_update_text">Anda bisa bermain sekarang. Perbarui shader memeriksa shader tersimpan dan mempertahankan yang cocok. Anda juga bisa memperbaruinya nanti di File dan mod › Siapkan ulang.</string>
     <string name="game_show_n">Tampilkan %1$d</string>
     <plurals name="game_show_advanced_n_settings">
         <item quantity="other">Tampilkan Lanjutan, %1$d setelan</item>
@@ -697,7 +697,7 @@
     <string name="game_save_copied_to_app">Data simpanan disalin ke penyimpanan aplikasi (%1$s). Folder lama %2$s tidak berubah.</string>
     <string name="game_save_copy_failed">Data simpanan tidak dapat disalin ke penyimpanan aplikasi (%1$s). Kali ini game menggunakannya di lokasi saat ini, %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: memeriksa GPU ponsel ini…</string>
-    <string name="game_details_also_in_readiness">Detail juga tersedia di Setelan › Pemeriksaan kesiapan.</string>
+    <string name="game_details_also_in_readiness">Detail juga tersedia di Setelan › Bisakah ponsel ini?.</string>
     <string name="game_name_starting">%1$s: memulai…</string>
     <string name="game_name_starting_log">%1$s: memulai. Log: %2$s</string>
     <string name="err_cannot_start_name">Tidak dapat memulai %1$s</string>
@@ -887,16 +887,16 @@
     <string name="game_experimental">Eksperimental</string>
     <string name="game_never_drops_to_30_less">Tidak pernah turun ke 30, kurang stabil di bawah 60</string>
     <string name="game_drops_to_30_when_60">Turun ke 30 jika tidak mampu mempertahankan 60</string>
-    <string name="game_keep_gpu_clock_up">Pertahankan frekuensi GPU tinggi</string>
+    <string name="game_keep_gpu_clock_up">Jaga chip tetap aktif</string>
     <string name="game_keep_gpu_clock_up_on">Juga setelah keluar dari menu. Dapat mengatasi laju frame yang terus rendah, tetapi ponsel lebih panas</string>
     <string name="game_keep_gpu_clock_up_off">Sistem dapat menurunkan frekuensi GPU di menu agar ponsel lebih dingin</string>
     <string name="game_normal_speed_when_the_frame">Kecepatan normal saat laju frame turun</string>
     <string name="game_slows_down_with_the_frame">Melambat saat laju frame turun</string>
     <string name="game_all_grass_and_foliage">Semua rumput dan dedaunan</string>
     <string name="game_less_grass_and_foliage_less">Lebih sedikit rumput dan dedaunan, beban GPU lebih ringan</string>
-    <string name="game_needs_prepare_again_patches_the">Perlu Siapkan ulang untuk memodifikasi kode game (Penyimpanan › Siapkan ulang)</string>
+    <string name="game_needs_prepare_again_patches_the">Perlu Siapkan ulang untuk memodifikasi kode game (File dan mod › Siapkan ulang)</string>
     <string name="common_search_every_switch_each_starts">Cari semua opsi. Setiap opsi awalnya disetel ke Otomatis</string>
-    <string name="game_needs_prepare_again_makes_this">Perlu Siapkan ulang untuk membuat adegan 3D berukuran ini dari file game (Penyimpanan › Siapkan ulang)</string>
+    <string name="game_needs_prepare_again_makes_this">Perlu Siapkan ulang untuk membuat adegan 3D berukuran ini dari file game (File dan mod › Siapkan ulang)</string>
     <string name="settings_your_sound">Suara Anda</string>
     <string name="home_release_app_only">" · khusus aplikasi rilis"</string>
     <string name="home_not_in_this_build">Tidak tersedia dalam build ini</string>
@@ -920,7 +920,7 @@
     <string name="prepare_ready_u00b7_checking_shaders_u2026">Siap · memeriksa shader…</string>
     <string name="prepare_ready_u00b7_older_shaders">Siap · shader lama</string>
     <string name="prepare_the_whole_set_can_come">Gunakan Impor pustaka untuk mengambil set lengkap dari komputer.</string>
-    <string name="prepare_update_shaders_builds_the_whole">Perbarui shader mengompilasi set lengkap sekarang. Proses ini cukup lama, jadi biarkan ponsel mengisi daya. Untuk melakukannya nanti, buka halaman game › Penyimpanan › Siapkan ulang.</string>
+    <string name="prepare_update_shaders_builds_the_whole">Perbarui shader mengompilasi set lengkap sekarang. Proses ini cukup lama, jadi biarkan ponsel mengisi daya. Untuk melakukannya nanti, buka halaman game › File dan mod › Siapkan ulang.</string>
     <string name="prepare_the_ones_it_has_stay">"Shader yang ada tetap seperti saat dibuat. Perbarui shader mengompilasi ulang semuanya dengan versi ini. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shader: versi lama, dikompilasi saat bermain</string>
     <string name="prepare_also_build_all_shaders_now">Kompilasi juga semua shader sekarang</string>
@@ -940,7 +940,7 @@
     <string name="game_the_base_game">game dasar</string>
     <string name="game_handheld">Genggam</string>
     <string name="game_docked">Dok</string>
-    <string name="game_console_mode">Mode konsol</string>
+    <string name="game_console_mode">TV atau genggam</string>
     <string name="game_hold_resolution">Pertahankan resolusi penuh</string>
     <string name="game_hold_resolution_note">Menjaga adegan 3D tetap berukuran penuh saat gim akan mengecilkannya. Otomatis melakukannya di gim yang mendukungnya. Berlaku pada mulai berikutnya.</string>
     <string name="game_changed">Diubah</string>
@@ -1087,7 +1087,7 @@
     <string name="home_no_usable_pack">tidak ada paket yang bisa digunakan</string>
     <string name="home_the_pack_is_for_another">Paket ini untuk pembaruan lain game ini. Siapkan ulang menulis ulang kode game (beberapa menit, shader dipertahankan).</string>
     <string name="home_unsupported_version_parts_of_the">Versi tidak didukung: sebagian gambar mungkin hilang atau game tidak dapat dimulai. Mainkan akan meminta konfirmasi.</string>
-    <string name="home_this_game_has_no_pack_3">Game ini tidak memiliki paket yang cocok dan dump tidak bisa diproses dengan Siapkan. Pilih paket di halaman game › Penyimpanan › Folder atau gunakan Penyimpanan › Impor paket… untuk mengambil paket dari tempat lain.</string>
+    <string name="home_this_game_has_no_pack_3">Game ini tidak memiliki paket yang cocok dan dump tidak bisa diproses dengan Siapkan. Pilih paket di halaman game › File dan mod › Folder atau gunakan File dan mod › Impor paket… untuk mengambil paket dari tempat lain.</string>
     <string name="game_16_9_as_shipped">16:9 (bawaan)</string>
     <string name="game_sharper">Lebih tajam</string>
     <string name="game_softer">Lebih buram</string>
@@ -1198,7 +1198,7 @@
     <string name="home_not_in_version_list">Tidak tersedia di versi aplikasi ini: %1$s. Instal build yang menyertakannya (lihat daftar game versi ini di Setelan › Tentang).</string>
     <string name="home_no_pack_found_list">Paket tidak ditemukan: %1$s. Tambahkan secara terpisah untuk memilih folder paketnya.</string>
     <string name="home_not_added_list">Tidak ditambahkan: %1$s</string>
-    <string name="home_both_cards_kept">Dump lain untuk game yang sama sudah ada di daftar. Kedua kartu dipertahankan: %1$s. Untuk menghapus satu kartu tanpa menghapus file, buka halaman game › Penyimpanan › Hapus dari daftar.</string>
+    <string name="home_both_cards_kept">Dump lain untuk game yang sama sudah ada di daftar. Kedua kartu dipertahankan: %1$s. Untuk menghapus satu kartu tanpa menghapus file, buka halaman game › File dan mod › Hapus dari daftar.</string>
     <string name="game_backup_or_export_running">Pencadangan data simpanan atau ekspor paket %1$s sedang berlangsung. Tunggu hingga selesai.</string>
     <plurals name="game_remove_n_items">
         <item quantity="other">Hapus %1$d item?</item>
@@ -1316,16 +1316,16 @@
     <string name="prepare_it_has_not_been_tested">Cara ini belum diuji. Dump dan data simpanan tidak berubah.</string>
     <string name="prepare_of_the_app_or_report">aplikasi atau laporkan masalah ini dengan log dari Detail.</string>
     <string name="prepare_it_has_no_shaders_for">"Belum ada shader untuk versi aplikasi ini. Game berjalan dan mengompilasinya saat Anda bermain. "</string>
-    <string name="prepare_the_game_plays_now_it">"Anda bisa bermain sekarang. Shader yang diperlukan dikompilasi saat bermain (tercantum sebagai cache shader di Setelan › Penyimpanan). Saat pertama dimulai, layar bisa hitam atau sebagian kosong selama beberapa menit dan objek muncul mendadak untuk sementara. "</string>
-    <string name="prepare_or_import_a_whole_pack">atau impor paket lengkap (halaman game › Penyimpanan › Impor paket…).</string>
+    <string name="prepare_the_game_plays_now_it">"Anda bisa bermain sekarang. Shader yang diperlukan dikompilasi saat bermain (tercantum sebagai cache shader di Setelan › Kosongkan ruang). Saat pertama dimulai, layar bisa hitam atau sebagian kosong selama beberapa menit dan objek muncul mendadak untuk sementara. "</string>
+    <string name="prepare_or_import_a_whole_pack">atau impor paket lengkap (halaman game › File dan mod › Impor paket…).</string>
     <string name="prepare_this_game_s_file_is_2">" Ponsel tidak dapat menyiapkan file game ini. Buat pustaka di komputer (scripts/pack_android.py) lalu tambahkan dengan Impor pustaka di halaman game, "</string>
     <string name="prepare_the_game_s_code_is">, kode game dipertahankan).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Siapkan shader membuatnya dari dump Anda ("</string>
     <string name="prepare_prepare_shaders_updates_them_none">" Siapkan shader memperbaruinya tanpa perlu menerjemahkan ulang (kode game dipertahankan)."</string>
-    <string name="prepare_free_some_space_or_pick">Kosongkan ruang atau pilih folder paket yang bisa ditulisi aplikasi (halaman game › Penyimpanan › Folder).</string>
+    <string name="prepare_free_some_space_or_pick">Kosongkan ruang atau pilih folder paket yang bisa ditulisi aplikasi (halaman game › File dan mod › Folder).</string>
     <string name="prepare_turns_off_building_them_while">" menonaktifkan kompilasi saat bermain. Hapus opsi ini untuk bermain sekarang sambil mengompilasi shader."</string>
     <string name="prepare_to_play_now_and_build">) untuk bermain sekarang sambil mengompilasi shader.</string>
-    <string name="game_storage_u203a_shader_cache_built">. Penyimpanan › Cache shader yang dikompilasi saat bermain mengosongkan cache ini. Cache dibuat ulang saat Anda bermain.</string>
+    <string name="game_storage_u203a_shader_cache_built">. File dan mod › Cache shader yang dikompilasi saat bermain mengosongkan cache ini. Cache dibuat ulang saat Anda bermain.</string>
     <string name="game_or_build_all">" atau Kompilasi semua"</string>
     <string name="game_free_space_on_the_phone">Kosongkan ruang di ponsel atau tambahkan set lengkap dengan Impor pustaka (yang dibuat di komputer)</string>
     <string name="game_stopped_the_shader_builder_could">" · terhenti (kompiler shader tidak dapat berjalan)"</string>
@@ -1527,10 +1527,10 @@
     <string name="game_mods_remove_note">File mod dihapus dari ponsel ini. File bawaan game tetap ada.</string>
     <string name="game_mods_imported">%1$s diimpor (%2$d file). Berlaku saat game dimulai lagi.</string>
     <string name="game_mods_refused">Gagal mengimpor: %1$s</string>
-    <string name="game_skip_query_waits">Lewati waktu tunggu kueri</string>
+    <string name="game_skip_query_waits">Lewati jeda grafis</string>
     <string name="game_skip_query_waits_note">Tetap menghitung oklusi. GPU bisa macet.</string>
     <string name="game_query_waits_need_counts">Nonaktifkan “%1$s” untuk memakai pengaturan ini.</string>
-    <string name="game_fast_fp16_shader_math">Perhitungan shader FP16 cepat</string>
+    <string name="game_fast_fp16_shader_math">Hitungan shader cepat</string>
     <string name="game_fp16_on_turnip_faster">Presisi setengah 16 bit di Turnip: perhitungan shader lebih cepat, panas berkurang</string>
     <string name="game_fp16_default_precision">Presisi default</string>
     <string name="game_driver_features_title">Fitur driver GPU</string>
@@ -1663,7 +1663,7 @@
         <item>Posisi horizontal</item>
     </string-array>
     <string name="game_played">Waktu bermain</string>
-    <string name="settings_ui_haptics">Getaran antarmuka</string>
+    <string name="settings_ui_haptics">Getaran menu</string>
     <string name="prepare_queue">Antrean persiapan</string>
     <string name="prepare_name_queued">%1$s ditambahkan ke antrean persiapan</string>
     <string name="prepare_cancel_queued_name">Hapus %1$s dari antrean persiapan?</string>
@@ -1783,4 +1783,44 @@
     <string name="groups_about_saves_files">Tempat semuanya disimpan</string>
     <string name="groups_about_help">Saat ada masalah, dan tentang Asterwake</string>
     <string name="settings_built_in">Bawaan</string>
+    <string name="game_fit_to_screen">Sesuaikan dengan layar</string>
+    <string name="game_name_row">Nama</string>
+    <string name="help_resolution">Lebih tinggi lebih tajam, lebih rendah lebih cepat</string>
+    <string name="help_upscaler">Membuat gambar kecil tampak tajam di layar</string>
+    <string name="help_fit_to_screen">Yang dilakukan saat bentuk game dan layar berbeda</string>
+    <string name="help_wide_screen">Bentuk yang digambar game</string>
+    <string name="help_texture_detail">Lebih rendah berarti lebih sedikit tersendat di area baru</string>
+    <string name="help_console_mode">Bagaimana game mengira dimainkan</string>
+    <string name="help_motion_clarity">Lebih halus atau lebih tajam saat bergerak</string>
+    <string name="help_frame_rate">Berapa gambar per detik yang boleh digambar game</string>
+    <string name="help_dynamic_resolution">Menurunkan gambar sesaat ketika adegan berat</string>
+    <string name="help_graphics_driver">Bagian yang berbicara dengan chip grafis</string>
+    <string name="help_volume_game">Hanya untuk game ini</string>
+    <string name="help_motion_aiming">Seberapa jauh memutar ponsel menggerakkan bidikan</string>
+    <string name="help_cover">Gambar yang tampil di Beranda</string>
+    <string name="help_name">Namai game sesukamu</string>
+    <string name="help_back_up_saves">Menyimpan salinan yang bisa dipulihkan</string>
+    <string name="help_language">Bahasa menu Asterwake</string>
+    <string name="help_home_layout">Cara game Anda ditata</string>
+    <string name="help_menu_sounds">Suara kecil saat berpindah dan memilih</string>
+    <string name="help_lower_screen">Yang ditampilkan layar kedua saat bermain</string>
+    <string name="help_frame_generation">Menambah gambar di antaranya agar gerakan lebih mulus</string>
+    <string name="help_npu">Chip AI di ponsel Anda. Ini opsional</string>
+    <string name="help_fast_cores">Menjaga game di inti tercepat ponsel</string>
+    <string name="help_mods">Tambahkan file yang mengubah game</string>
+    <string name="help_ram_saver">Memakai lebih sedikit memori. “Maksimal” untuk ponsel 8 GB</string>
+    <string name="help_gpu_timing">Mengukur chip grafis untuk mencari masalah</string>
+    <string name="help_driver_features">Menyalakan atau mematikan bagian driver grafis</string>
+    <string name="help_hold_resolution">Mencegah game menurunkan gambarnya sendiri</string>
+    <string name="help_keep_chip_awake">Bisa memperbaiki laju bingkai yang tertahan rendah. Lebih hangat</string>
+    <string name="help_skip_waits">Bisa lebih cepat. Dapat membekukan chip grafis</string>
+    <string name="help_group_objects">Menggambar benda berulang sekaligus</string>
+    <string name="help_older_drawing">Bisa lebih cepat di sebagian ponsel</string>
+    <string name="help_shader_math">Hitungan kurang tepat. Bisa lebih cepat dan lebih sejuk</string>
+    <string name="help_extra_environment">Pengaturan tambahan berupa teks, untuk penguji</string>
+    <string name="help_stats">Menampilkan laju bingkai dan lainnya di atas game</string>
+    <string name="help_screen_scaling">Cara gambar akhir disesuaikan dengan layar</string>
+    <string name="help_startup_log">Menampilkan teks saat game dimulai, untuk mencari masalah</string>
+    <string name="help_detailed_logs">Menulis lebih banyak di log, untuk mencari masalah</string>
+    <string name="help_cores">Jumlah inti yang boleh dipakai saat menyiapkan game</string>
 </resources>

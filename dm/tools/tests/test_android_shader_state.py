@@ -154,7 +154,7 @@ class Jvm(unittest.TestCase):
         t = self.java('needed', 'ENV', 0, 0, -1, 22852)
         self.assertIn('DM_VK_LAYER=0', t); self.assertIn('Extra environment', t); self.assertIn('Import a library', t); self.assertNotIn('Prepare shaders', t)
         t = self.java('needed', 'UNWRITABLE', 0, 1, -1, 100)
-        self.assertIn('can be written', t); self.assertIn('Storage › Folders', t)
+        self.assertIn('can be written', t); self.assertIn('Files and mods › Folders', t)
         t = self.java('needed', 'PLATFORM', 0, 1, 512, 22852)
         self.assertIn('translates the 512 new ones (the other 22,340 are reused', t); self.assertNotIn('Shaders while playing', t)
         t = self.java('needed', 'PLATFORM', 0, 1, 0, 22852)
@@ -162,11 +162,11 @@ class Jvm(unittest.TestCase):
         t = self.java('needed', 'SWITCH', 1, 1, -1, 10)
         self.assertIn('other shader tables', t); self.assertNotIn('Shaders while playing', t, 'the layer cannot fill a library of this version: the switch is no way forward')
         t = self.java('needed', 'NONE', 0, 0, -1, 10)
-        self.assertIn('scripts/pack_android.py', t); self.assertIn('Storage › Import pack', t)
+        self.assertIn('scripts/pack_android.py', t); self.assertIn('Files and mods › Import pack', t)
 
     def test_on_demand_text(self):
         row, note = self.java('ondemand', 1).split('\t')
-        self.assertIn('Build all', row); self.assertIn('Settings › Storage', row); self.assertIn('Build all', note); self.assertNotIn('Prepare again', row + note)
+        self.assertIn('Build all', row); self.assertIn('Settings › Free up space', row); self.assertIn('Build all', note); self.assertNotIn('Prepare again', row + note)
         row, note = self.java('ondemand', 0).split('\t')
         self.assertNotIn('Build all', row + note, 'not a dump: no Build all on its page'); self.assertIn('Import a library', row); self.assertIn('Import a library', note)
         self.assertIn('Storage \u203a Prepare again', self.java('legacy', 1)); self.assertNotIn('Prepare', self.java('legacy', 0)); self.assertIn('Import a library', self.java('legacy', 0))

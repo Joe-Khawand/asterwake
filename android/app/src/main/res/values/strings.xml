@@ -53,7 +53,7 @@
     <string name="common_about">About</string>
     <string name="common_appearance">Appearance</string>
     <string name="common_back">Back</string>
-    <string name="common_button_mapping">Button mapping</string>
+    <string name="common_button_mapping">Button layout</string>
     <string name="common_cancel">Cancel</string>
     <string name="common_check_for_updates">Check for updates</string>
     <string name="common_close">Close</string>
@@ -64,16 +64,16 @@
     <string name="common_done">Done</string>
     <string name="common_dynamic_resolution">Dynamic resolution</string>
     <string name="common_folders">Folders</string>
-    <string name="common_frame_rate_cap">Frame rate cap</string>
+    <string name="common_frame_rate_cap">Frame rate</string>
     <string name="common_fsr_sharpness">FSR sharpness</string>
     <string name="common_game_pack_and_save_folders">Game, pack and save folders</string>
-    <string name="common_gpu_driver">GPU driver</string>
+    <string name="common_gpu_driver">Graphics driver</string>
     <string name="common_help">Help</string>
     <string name="common_hide">Hide</string>
     <string name="common_import_pack">Import pack…</string>
     <string name="common_muted">Muted</string>
     <string name="common_not_in_this_app_version">Not in this app version</string>
-    <string name="common_on_screen_controls">On-screen controls</string>
+    <string name="common_on_screen_controls">On-screen buttons</string>
     <string name="common_open_settings">Open settings</string>
     <string name="common_open_the_in_game_panel">Open the in-game panel with a controller</string>
     <string name="common_play">Play</string>
@@ -81,24 +81,24 @@
     <string name="common_prepare_again">Prepare again</string>
     <string name="common_prepare_shaders">Prepare shaders</string>
     <string name="common_preparing">Preparing</string>
-    <string name="common_readiness_check">Readiness check</string>
+    <string name="common_readiness_check">Can this phone run it?</string>
     <string name="common_resolution">Resolution</string>
     <string name="common_rumble">Rumble</string>
     <string name="common_screen_rotation">Screen rotation</string>
     <string name="common_screen_scaling">Screen scaling</string>
     <string name="common_screen_sharpness">Screen sharpness</string>
-    <string name="common_share_log">Share log</string>
+    <string name="common_share_log">Share a log</string>
     <string name="common_stop">Stop</string>
     <string name="common_system">System</string>
     <string name="common_time_of_day">Time of day</string>
     <string name="common_game_upscaler">Game upscaler (DLSS)</string>
     <string name="common_upscaler">Upscaler</string>
-    <string name="common_use_fast_cores">Use fast cores</string>
+    <string name="common_use_fast_cores">Fast cores</string>
     <string name="common_users">Users</string>
     <string name="common_volume">Volume</string>
 
     <!-- Home, the dock, adding and removing a game -->
-    <string name="home_a_command_from_another_app">A command from another app was ignored (Settings › ADB control is off)</string>
+    <string name="home_a_command_from_another_app">A command from another app was ignored (Settings › Control by computer is off)</string>
     <string name="home_a_shortcut_that_starts_this">A shortcut that starts this game</string>
     <string name="home_a_zip_or_a_pack">A .zip or a pack folder</string>
     <string name="home_a_zip_or_a_save">A .zip or a save folder</string>
@@ -178,7 +178,7 @@
     <!-- Settings, users, updates, the release page -->
     <string name="settings_a_tick_when_the_focus">A tick when the focus moves and a chirp on a tap</string>
     <string name="settings_a_user_needs_a_name">A user needs a name</string>
-    <string name="settings_adb_control_debug">ADB control (debug)</string>
+    <string name="settings_adb_control_debug">Control by computer</string>
     <string name="settings_add_user">Add user</string>
     <string name="settings_advanced">Advanced</string>
     <string name="settings_allow_installs">Allow installs</string>
@@ -186,24 +186,24 @@
     <string name="settings_built_without_lsfg">" Built without LSFG."</string>
     <string name="settings_can_this_phone_run_your">Can this phone run your games?</string>
     <string name="settings_checking_for_updates">Checking for updates…</string>
-    <string name="settings_controller_in_game_panel">Controller: in-game panel</string>
+    <string name="settings_controller_in_game_panel">Open the in-game panel</string>
     <string name="settings_each_game_s_page_can">Each game\'s page can override these.</string>
     <string name="settings_frame_generation">Frame generation</string>
     <string name="settings_games_start_with_this_user">Games start with this user</string>
-    <string name="settings_graphics_self_test">Graphics self-test</string>
+    <string name="settings_graphics_self_test">Test the graphics</string>
     <string name="settings_project_page_note">Releases, news and how to install (opens the browser)</string>
     <string name="settings_hidden_a_game_with_resolution">Hidden: a game with Resolution choices shows just those</string>
     <string name="settings_installs_from_this_app_are">Installs from this app are not allowed: the update was not installed</string>
     <string name="settings_keep_the_screen_on_while">Keep the screen on while preparing</string>
     <string name="settings_keeps_the_busiest_threads_off">Keeps the busiest threads off the small cores</string>
     <string name="settings_later">Later</string>
-    <string name="settings_lets_adb_commands_add_games">Lets adb commands add games, start Prepare and install GPU drivers. Off: only you, in the app</string>
+    <string name="settings_lets_adb_commands_add_games">Lets adb commands add games, start Prepare and install graphics drivers. Off: only you, in the app</string>
     <string name="settings_loading_picture">Loading picture…</string>
     <string name="settings_my_sound">My sound</string>
     <string name="settings_name">Name</string>
     <string name="settings_needs_no_game">Needs no game</string>
     <string name="settings_on_the_controller_or_the">On the controller, or the phone without one</string>
-    <string name="settings_overlay">Overlay</string>
+    <string name="settings_overlay">Stats while playing</string>
     <string name="settings_lower_screen">Lower screen</string>
     <string-array name="arr_lower_screen">
         <item>Stats</item>
@@ -228,7 +228,7 @@
     <string name="lower_screen_ms">%1$.1f ms</string>
     <string name="lower_screen_graph">Frame time · Last 60 s · Line at 33 ms</string>
     <string name="lower_screen_celsius">%1$d °C</string>
-    <string name="lower_screen_driver">GPU driver %1$s</string>
+    <string name="lower_screen_driver">Graphics driver %1$s</string>
     <string name="lower_screen_unknown">—</string>
     <string name="lower_screen_hold">Hold to open an app</string>
     <string name="settings_picture_from_the_release_notes">Picture from the release notes</string>
@@ -239,7 +239,7 @@
     <string name="settings_channel_hotfix_help">Every release, also the small fixes between the weekly ones.</string>
     <string name="settings_channel_preview">Preview</string>
     <string name="settings_channel_preview_help">Early builds of bigger changes, such as a new shader version, about a week before Stable. They may break games; for testers.</string>
-    <string name="settings_backup_before_update">Back up saves before updating</string>
+    <string name="settings_backup_before_update">Back up before updates</string>
     <string name="settings_backup_before_update_note">Before an update installs, changed saves are copied to save-backups beside your games, outside the app\'s storage.</string>
     <string name="settings_update_backing_up">Backing up saves…</string>
     <string name="settings_update_backing_up_game">Backing up saves: %1$s (%2$d of %3$d)</string>
@@ -272,7 +272,7 @@
     <string name="settings_showing_the_rows_made_for">Showing the rows made for testing: Advanced resolution and Dynamic resolution</string>
     <string name="settings_starting">Starting…</string>
     <string name="settings_starting_a_game_pauses_music">Starting a game pauses music or a video, as most games do</string>
-    <string name="settings_storage">Storage</string>
+    <string name="settings_storage">Free up space</string>
     <string name="settings_test_builds_shows_sample_tiles">Test builds: shows sample tiles on Home to judge the look</string>
     <string name="settings_tester_settings">Tester settings</string>
     <string name="settings_the_launcher_did_not_accept">The launcher did not accept the shortcut.</string>
@@ -282,10 +282,10 @@
     <string name="settings_this_launcher_cannot_pin_shortcuts">This launcher cannot pin shortcuts.</string>
     <string name="settings_this_release_has_no_notes">This release has no notes.</string>
     <string name="settings_to_install_the_update_allow">To install the update, allow Asterwake to install apps (\"Install unknown apps\"), then come back.</string>
-    <string name="settings_ui_sounds">UI sounds</string>
+    <string name="settings_ui_sounds">Menu sounds</string>
     <string name="settings_update">Update</string>
     <string name="settings_updates">Updates</string>
-    <string name="settings_volume_note">All games and UI sounds; each game can override this.</string>
+    <string name="settings_volume_note">All games and menu sounds; each game can override this.</string>
     <string name="settings_what_s_new">What\'s new</string>
     <string name="settings_while_home_shows_a_game">While Home shows a game being prepared</string>
     <string name="settings_xbox_button_label_swap">Xbox button label swap</string>
@@ -299,15 +299,15 @@
     <string name="game_advanced_for_testers_nwindow_and">Advanced (for testers)\nwindow and 3D scene set apart</string>
     <string name="game_res_custom">Custom\nwindow and 3D scene on sliders</string>
     <string name="game_res_custom_title">Custom resolution</string>
-    <string name="game_advanced_switches">Advanced switches</string>
+    <string name="game_advanced_switches">All switches</string>
     <string name="game_android_places_the_threads">Android places the threads</string>
-    <string name="game_aspect_ratio">Aspect ratio</string>
+    <string name="game_aspect_ratio">Wide screen</string>
     <string name="game_back_from_the_background_paused">Back from the background: paused until a tap</string>
     <string name="game_back_from_the_background_runs">Back from the background: runs at once</string>
     <string name="game_background_pipelines">Background pipelines</string>
     <string name="game_busy_threads_off_the_small">Busy threads off the small cores</string>
     <string name="game_centre">Centre</string>
-    <string name="game_classic_render_passes">Classic render passes</string>
+    <string name="game_classic_render_passes">Older drawing method</string>
     <string name="game_clear">Clear</string>
     <string name="game_controller_panel">Controller panel</string>
     <string name="game_could_not_save_link_play">Could not save Link Play settings.</string>
@@ -334,19 +334,19 @@
     <string name="game_full_vegetation">Full vegetation</string>
     <string name="game_game">Game</string>
     <string name="game_game_language">Game language</string>
-    <string name="game_cover_image">Cover image</string>
+    <string name="game_cover_image">Cover picture</string>
     <string name="game_cover_own">Your picture</string>
     <string name="game_cover_default">The game\'s own</string>
-    <string name="game_cover_set">Set cover image</string>
+    <string name="game_cover_set">Set cover picture</string>
     <string name="game_cover_reset">Reset cover</string>
     <string name="game_cover_use">Use this</string>
     <string name="game_cover_crop_hint">Drag to move, pinch to zoom. Controller: D-pad or left stick moves, L1 / R1 zooms, A confirms, B cancels.</string>
     <string name="game_cover_could_not_be_read">That picture could not be read.</string>
-    <string name="game_gpu_driver_takes_effect_at">GPU driver (takes effect at the next game start)</string>
-    <string name="game_gpu_diagnostics">GPU diagnostics</string>
+    <string name="game_gpu_driver_takes_effect_at">Graphics driver (takes effect at the next game start)</string>
+    <string name="game_gpu_diagnostics">Find graphics problems</string>
     <string name="game_gpu_diagnostics_off">Enable for GPU hangs or visual glitches. Extra logging may slow play.</string>
     <string name="game_gpu_diagnostics_on">Extra logging starts next launch and may slow play. Reproduce the issue, then choose %1$s › %2$s.</string>
-    <string name="game_gpu_timing">GPU timing</string>
+    <string name="game_gpu_timing">Graphics timing</string>
     <string name="game_hidden_layers_off">Skip hidden layers</string>
     <string name="game_hide_advanced">Hide Advanced</string>
     <string name="game_hold_60_fps">Hold 60 fps</string>
@@ -357,7 +357,7 @@
     <string name="game_import_a_library">Import a library</string>
     <string name="game_install">Install…</string>
     <string name="game_install_a_driver_zip_with">Install a driver zip (with meta.json)</string>
-    <string name="game_instanced_draws">Instanced draws</string>
+    <string name="game_instanced_draws">Group repeated objects</string>
     <string name="game_internet_tailscale">Internet / Tailscale</string>
     <string name="game_its_cheats_leave_the_in">Its cheats leave the in-game panel from the next start. The game\'s own file stays.</string>
     <string name="game_join_a_world_hosted_in">Join a world hosted in Recompia on a PC. Enter the host\'s IPv4 address and, for Internet / Tailscale, its room code.</string>
@@ -371,7 +371,7 @@
     <string name="game_lsfg_screen_limit">The screen runs at up to %1$d Hz (Android\'s display settings): faster targets and more frames per game frame are left out</string>
     <string name="game_motion_clarity">Motion clarity</string>
     <string name="game_motion_estimation_resolution_lower_i">Motion estimation resolution (lower is faster)</string>
-    <string name="game_motion_sensitivity">Motion sensitivity</string>
+    <string name="game_motion_sensitivity">Motion aiming</string>
     <string name="game_needs_prepare_again">" \u00b7 needs Prepare again"</string>
     <string name="game_none">None</string>
     <string name="game_not_in_this_build_built">Not in this build (built with -PnxLsfg=false).</string>
@@ -379,11 +379,11 @@
     <string name="game_building_shaders_label">Building shaders label</string>
     <string name="settings_building_shaders_label">Building shaders label</string>
     <string name="settings_building_shaders_label_note">A game that builds the shaders it lacks while you play shows a small see-through count at the top of the screen. A build that waits for a cool phone or more battery is always said. Hiding the label does not stop the build.</string>
-    <string name="settings_startup_log">Show startup log</string>
+    <string name="settings_startup_log">Startup log</string>
     <string name="settings_startup_log_note">Show the boot log over the black screen until the game draws its first frame. Crashes still show, and the log is always saved to disk.</string>
-    <string name="settings_debug_logs">Debug logs</string>
+    <string name="settings_debug_logs">Detailed logs</string>
     <string name="settings_debug_logs_note">Write every log group to the game\'s log (DM_LOG=all), as test runs do. Heavier: for testing, not for play. Applies from the next game start.</string>
-    <string name="settings_shader_workers">Shader workers</string>
+    <string name="settings_shader_workers">Processor cores used</string>
     <string name="settings_shader_workers_note">Auto uses available CPU cores, free memory and temperature. A manual choice sets an upper limit. The app checks again when shader preparation starts or resumes.</string>
     <string-array name="arr_layer_label">
         <item>Off</item>
@@ -460,7 +460,7 @@
     <string name="game_texture_full">Full</string>
     <string name="game_texture_softest">Softest</string>
     <string name="game_texture_detail_note">Softer leaves out the finest level of large textures: fewer hitches when new areas load, slightly softer up close. Full keeps every level, Softest leaves out two</string>
-    <string name="game_the_game_ends_unsaved_progress">The game ends; unsaved progress is lost. The log stays for Share log.</string>
+    <string name="game_the_game_ends_unsaved_progress">The game ends; unsaved progress is lost. The log stays for Share a log.</string>
     <string name="game_the_game_s_own">The game\'s own</string>
     <string name="game_the_game_will_follow_global">The game will follow global settings. Extra environment lines are kept.</string>
     <string name="game_the_settings_you_changed_for">The settings you changed for this game that have a recommendation for this phone take it again. Your other settings stay.</string>
@@ -474,7 +474,7 @@
     <string name="game_what_the_game_s_gpu">What the game\'s GPU timestamps measure: per segment lets its dynamic resolution see the real GPU time</string>
     <string name="game_window">Window</string>
     <string name="game_with_the_device_save">, with the device save</string>
-    <string name="game_xbox_button_labels">Xbox button labels</string>
+    <string name="game_xbox_button_labels">Xbox button letters</string>
     <string name="game_custom_summary">Your changes apply only to this game.</string>
 
     <!-- Prepare, packs, folders, the on-device preparation -->
@@ -521,7 +521,7 @@
     <!-- Readiness check and graphics self-test -->
     <string name="ready_checking">Checking…</string>
     <string name="ready_fail_this_host_has_no">FAIL: this host has no nxhost_vk_selftest</string>
-    <string name="ready_graphics_self_test_waiting_for">Graphics self-test: waiting for the surface</string>
+    <string name="ready_graphics_self_test_waiting_for">Graphics test: waiting for the surface</string>
     <string name="ready_readiness_report_copied">Readiness report copied</string>
     <string name="ready_run_again">Run again</string>
     <string name="ready_share">Share</string>
@@ -534,7 +534,7 @@
 
     <!-- more of the same, found by a second pass over array and list items -->
     <string name="game_performance">Performance</string>
-    <string name="game_storage">Storage</string>
+    <string name="game_storage">Files and mods</string>
     <string name="nx_playback">Game data source</string>
     <string name="nx_using_archive">Next launch uses NX.</string>
     <string name="nx_using_original">Next launch uses the original format.</string>
@@ -564,7 +564,7 @@
     <string name="nx_remove_action">Remove NX selection</string>
     <string name="nx_remove_confirm">Use the original game files and remove any NX copy made by Asterwake. An archive you selected from the file picker stays where it is.</string>
     <string name="nx_checking">Checking the NX archive…</string>
-    <string name="nx_pick_again">Choose the matching NX archive again in the game’s Storage settings.</string>
+    <string name="nx_pick_again">Choose the matching NX archive again in the game’s settings.</string>
     <string name="nx_single_program">NX playback currently supports single-program packs.</string>
     <string name="nx_build_ids">NX playback needs a prepared pack with a build ID for every module. Prepare this game again if needed.</string>
     <string name="nx_read_failed">Could not use this NX archive. %1$s</string>
@@ -595,13 +595,13 @@
 
     <!-- dialogs, sheets, headers and error lines -->
     <string name="prepare_save_folder_gone">Save folder gone</string>
-    <string name="prepare_no_games_yet_add_game">No games yet: + Add game first. Each game has its own folders (tap its tile, then Storage › Folders…).</string>
+    <string name="prepare_no_games_yet_add_game">No games yet: + Add game first. Each game has its own folders (tap its tile, then Files and mods › Folders…).</string>
     <string name="common_pick_the_pack_folder_the">Pick the pack folder (the one with pack.tsv and shaders/)</string>
     <string name="prepare_a_copy_is_already_running">A copy is already running.</string>
     <string name="prepare_copy_into_the_app">Copy into the app</string>
     <string name="game_remove_drivers">Remove drivers</string>
     <string name="settings_settings">Settings</string>
-    <string name="settings_turn_adb_control_on">Turn ADB control on?</string>
+    <string name="settings_turn_adb_control_on">Turn on Control by computer?</string>
     <string name="settings_turn_on">Turn on</string>
     <string name="home_cannot_use_this_file">Cannot use this file</string>
     <string name="home_cannot_use_this_nsp">Cannot use this NSP</string>
@@ -609,11 +609,11 @@
     <string name="home_no_pack_for_the_switch">No pack for the Switch 2 Edition yet</string>
     <string name="home_game_file_gone">Game file gone</string>
     <string name="home_no_pack_for_this_game">No pack for this game</string>
-    <string name="home_this_game_has_no_pack">This game has no pack that can be used. The game page › Storage › Folders picks one.</string>
+    <string name="home_this_game_has_no_pack">This game has no pack that can be used. The game page › Files and mods › Folders picks one.</string>
     <string name="home_unsupported_game_version">Unsupported game version</string>
     <string name="home_the_pack_cannot_start_this">The pack cannot start this game</string>
     <string name="home_n_nprepare_again_rewrites_the">\n\nPrepare again rewrites the game\'s code from your dump (a few minutes; shaders are kept).</string>
-    <string name="home_overlay">Overlay</string>
+    <string name="home_overlay">Stats while playing</string>
     <string name="home_frame_generation">Frame generation</string>
     <string name="home_no_log_yet">No log yet.</string>
     <string name="home_no_log_of_this_game">No log of this game yet.</string>
@@ -622,7 +622,7 @@
     <string name="prepare_shader_library_imported">Shader library imported</string>
     <string name="prepare_pack_not_imported">Pack not imported</string>
     <string name="prepare_pack_imported">Pack imported</string>
-    <string name="ready_readiness_check">Readiness check</string>
+    <string name="ready_readiness_check">Can this phone run it?</string>
     <string name="settings_update_ready">v%1$s is ready to install</string>
     <string name="settings_update_elsewhere">v%1$s is out on the %2$s channel</string>
     <string name="settings_channel_next">Next update: v%1$s</string>
@@ -684,7 +684,7 @@
     <string name="err_no_app_can_open">No app can open %1$s</string>
 
     <!-- placeholders (MainActivity dialogs) -->
-    <string name="settings_adb_control_warning">While it is on, adb, and any other app on this phone, can add games, start Prepare and install or pick a GPU driver through Asterwake\'s launcher, without asking you. A GPU driver is code that runs inside the game. Turn it on only while you use adb, then off again.</string>
+    <string name="settings_adb_control_warning">While it is on, adb, and any other app on this phone, can add games, start Prepare and install or pick a graphics driver through Asterwake\'s launcher, without asking you. A graphics driver is code that runs inside the game. Turn it on only while you use adb, then off again.</string>
     <string name="home_pick_dump_folder_again">Pick the dump folder of %1$s again</string>
     <string name="err_no_game_in_folder">%1$s has no main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ or exefs/), no .nup file and no game folder in it. Pick the game\'s own folder, its .nup file, or the folder that holds your games.</string>
     <string name="err_nup_rename">%1$s: rename it so that its name ends in ".nup" or ".nsp" (lower case); the game and the tools read only that name.</string>
@@ -705,7 +705,7 @@
     <string name="game_title_for">%1$s · %2$s</string>
 
     <!-- placeholders and long explanations (GameSettings) -->
-    <string name="game_older_shaders_update_text">You can play now. Update shaders checks the saved shaders and keeps matching ones. You can also update later under Storage › Prepare again.</string>
+    <string name="game_older_shaders_update_text">You can play now. Update shaders checks the saved shaders and keeps matching ones. You can also update later under Files and mods › Prepare again.</string>
     <string name="game_show_n">Show %1$d</string>
     <plurals name="game_show_advanced_n_settings">
         <item quantity="one">Show Advanced, %1$d setting</item>
@@ -739,19 +739,19 @@
     <string name="game_save_copied_to_app">Your save was copied into the app\'s storage (%1$s). The old folder %2$s is kept as it was.</string>
     <string name="game_save_copy_failed">Your save could not be copied into the app\'s storage (%1$s). This start plays it where it is, %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: checking this phone\'s GPU…</string>
-    <string name="game_details_also_in_readiness">Details are also in Settings › Readiness check.</string>
+    <string name="game_details_also_in_readiness">Details are also in Settings › Can this phone run it?.</string>
     <string name="game_name_starting">%1$s: starting…</string>
     <string name="game_name_starting_log">%1$s: starting. Log: %2$s</string>
     <string name="err_cannot_start_name">Cannot start %1$s</string>
     <string name="err_name_is_running">%1$s is running</string>
     <string name="err_stop_it_first_then_start">Stop it first (the in-game panel › Stop the game), then start %1$s. One game runs at a time.</string>
     <string name="game_menu_hint">Menu: press Back\nSettings: swipe in from the right edge</string>
-    <string name="game_menu_gpu_driver">GPU driver: %1$s</string>
+    <string name="game_menu_gpu_driver">Graphics driver: %1$s</string>
     <string name="game_menu_system_driver">System</string>
     <string name="game_n_fps">%1$d fps</string>
     <string name="game_uncapped">Uncapped</string>
     <string name="game_size_percent">Size %1$d %%</string>
-    <string name="game_button_mapping_applies">Button mapping: %1$s, applies at the next start</string>
+    <string name="game_button_mapping_applies">Button layout: %1$s, applies at the next start</string>
     <string name="game_whole_frames">This game moves in whole frames: %1$d fps runs at %2$d fps, at full game speed.</string>
     <string name="game_now_status">Now: %1$s</string>
     <string name="game_n_players">%1$s players</string>
@@ -803,9 +803,9 @@
     <string name="prepare_pack_exported_message">%1$s\n\n%2$s, checked against the pack file by file. Import pack… on another phone (or after a new install) puts it back.</string>
     <string name="prepare_sentence_nothing_changed">%1$s Nothing was changed.</string>
     <string name="game_installing_what">Installing %1$s…</string>
-    <string name="game_gpu_driver_not_installed">GPU driver not installed: %1$s</string>
-    <string name="game_gpu_driver_installed_picked">GPU driver installed and picked: %1$s</string>
-    <string name="game_gpu_driver_colon">GPU driver: %1$s</string>
+    <string name="game_gpu_driver_not_installed">Graphics driver not installed: %1$s</string>
+    <string name="game_gpu_driver_installed_picked">Graphics driver installed and picked: %1$s</string>
+    <string name="game_gpu_driver_colon">Graphics driver: %1$s</string>
     <string name="game_system_driver">system</string>
     <string name="game_remove_drivers_question">Remove selected drivers?</string>
     <string name="game_remove_driver_message">This deletes only the installed copies. Your ZIP files, games and saves are kept. Bundled drivers return when the app restarts.</string>
@@ -823,9 +823,9 @@
     <string name="settings_up_to_date">You\'re up to date (v%1$s)</string>
     <string name="settings_downloading_tag">Downloading %1$s</string>
     <string name="settings_mb_of_mb">%1$s of %2$s</string>
-    <string name="ready_selftest_running">Graphics self-test running (%1$d frames, about %2$d s)</string>
-    <string name="ready_selftest_pass">PASS (return code %1$d)\nBack to return; Share log sends this run\'s log.</string>
-    <string name="ready_selftest_fail">FAIL (return code %1$d)\nBack to return; Share log sends this run\'s log.</string>
+    <string name="ready_selftest_running">Graphics test running (%1$d frames, about %2$d s)</string>
+    <string name="ready_selftest_pass">PASS (return code %1$d)\nBack to return; Share a log sends this run\'s log.</string>
+    <string name="ready_selftest_fail">FAIL (return code %1$d)\nBack to return; Share a log sends this run\'s log.</string>
     <string name="common_details_copied">Details copied</string>
     <string name="common_hide_details">Hide details</string>
     <string name="common_details">Details</string>
@@ -943,16 +943,16 @@
     <string name="game_experimental">Experimental</string>
     <string name="game_never_drops_to_30_less">Never drops to 30; less even under 60</string>
     <string name="game_drops_to_30_when_60">Drops to 30 when 60 does not hold</string>
-    <string name="game_keep_gpu_clock_up">Keep GPU clock up</string>
+    <string name="game_keep_gpu_clock_up">Keep the chip awake</string>
     <string name="game_keep_gpu_clock_up_on">Also after menus: can fix a game stuck at a low frame rate; the phone runs warmer</string>
     <string name="game_keep_gpu_clock_up_off">The system may lower the GPU clock in menus; the phone stays cooler</string>
     <string name="game_normal_speed_when_the_frame">Normal speed when the frame rate drops</string>
     <string name="game_slows_down_with_the_frame">Slows down with the frame rate</string>
     <string name="game_all_grass_and_foliage">All grass and foliage</string>
     <string name="game_less_grass_and_foliage_less">Less grass and foliage, less GPU work</string>
-    <string name="game_needs_prepare_again_patches_the">Needs Prepare again: patches the game\'s code (Storage › Prepare again)</string>
+    <string name="game_needs_prepare_again_patches_the">Needs Prepare again: patches the game\'s code (Files and mods › Prepare again)</string>
     <string name="common_search_every_switch_each_starts">Search every switch; each starts at Auto</string>
-    <string name="game_needs_prepare_again_makes_this">Needs Prepare again: makes this 3D scene size from your game files (Storage › Prepare again)</string>
+    <string name="game_needs_prepare_again_makes_this">Needs Prepare again: makes this 3D scene size from your game files (Files and mods › Prepare again)</string>
     <string name="settings_your_sound">Your sound</string>
     <string name="home_release_app_only">" · release app only"</string>
     <string name="home_not_in_this_build">Not in this build</string>
@@ -978,7 +978,7 @@
     <string name="prepare_ready_u00b7_checking_shaders_u2026">Ready \u00b7 checking shaders\u2026</string>
     <string name="prepare_ready_u00b7_older_shaders">Ready \u00b7 older shaders</string>
     <string name="prepare_the_whole_set_can_come">The whole set can come from a computer with Import a library.</string>
-    <string name="prepare_update_shaders_builds_the_whole">Update shaders builds the whole set now, which takes a while: keep the phone charging. Later: the game page \u203a Storage \u203a Prepare again.</string>
+    <string name="prepare_update_shaders_builds_the_whole">Update shaders builds the whole set now, which takes a while: keep the phone charging. Later: the game page \u203a Files and mods \u203a Prepare again.</string>
     <string name="prepare_the_ones_it_has_stay">"The ones it has stay as they were made; Update shaders makes them all again with this version. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shaders: older, built while playing</string>
     <string name="prepare_also_build_all_shaders_now">Also build all shaders now</string>
@@ -998,7 +998,7 @@
     <string name="game_the_base_game">the base game</string>
     <string name="game_handheld">Handheld</string>
     <string name="game_docked">Docked</string>
-    <string name="game_console_mode">Console mode</string>
+    <string name="game_console_mode">TV or handheld</string>
     <string name="game_hold_resolution">Hold full resolution</string>
     <string name="game_hold_resolution_note">Keeps the 3D scene at its full size where the game would shrink it. Automatic does so in games where it works. Applies at the next start.</string>
     <string name="game_changed">Changed</string>
@@ -1048,7 +1048,7 @@
     <string name="err_android_closed_it_without_saying">Android closed it without saying why. This is often for memory: closing other apps before playing can help.</string>
     <string name="err_android_closed_it_while_it">Android closed it while it was in the background: the phone ran out of memory. Unsaved progress is lost.</string>
     <string name="err_android_closed_it_the_phone">Android closed it: the phone ran out of memory. Closing other apps before playing can help.</string>
-    <string name="err_the_gpu_driver_stopped_responding">The GPU driver stopped responding, so the game had to close.</string>
+    <string name="err_the_gpu_driver_stopped_responding">The graphics driver stopped responding, so the game had to close.</string>
     <string name="err_the_game_reached_something_the">The game reached something the app cannot handle yet, so it was stopped.</string>
     <string name="err_the_game_ran_into_an">The game ran into an error and crashed.</string>
     <string name="err_the_app_ran_into_an">The app ran into an error and had to close the game.</string>
@@ -1071,7 +1071,7 @@
     <string name="ready_dynamic_rendering_every_render_pas">Dynamic rendering: every render pass is recorded with it</string>
     <string name="ready_timeline_semaphores_the_game_s">Timeline semaphores: the game\'s fences are built on them</string>
     <string name="ready_a_graphics_and_compute_queue">A graphics and compute queue: everything is submitted to one such queue</string>
-    <string name="ready_vulkan_1_3_gpu_driver">Vulkan 1.3 GPU driver: the graphics replay is written for Vulkan 1.3</string>
+    <string name="ready_vulkan_1_3_gpu_driver">Vulkan 1.3 graphics driver: the graphics replay is written for Vulkan 1.3</string>
     <string name="ready_vulkan_1_3_loader_the">Vulkan 1.3 loader: the graphics replay is written for Vulkan 1.3</string>
     <string name="ready_android_12_or_newer_the">Android 12 or newer (experimental): the app is built for it</string>
     <string name="ready_android_13_or_newer_the">Android 13 or newer: the app is built for it</string>
@@ -1103,9 +1103,9 @@
     <string name="ready_every_game_s_needs_are_2">Every game\'s needs are met; see the warnings below.</string>
     <string name="ready_ready_with_limits">Ready, with limits</string>
     <string name="ready_not_ready">Not ready</string>
-    <string name="ready_its_own_gpu_driver">Its own GPU driver</string>
+    <string name="ready_its_own_gpu_driver">Its own graphics driver</string>
     <string name="ready_this_phone">This phone</string>
-    <string name="ready_gpu_driver_picked">GPU driver picked</string>
+    <string name="ready_gpu_driver_picked">Graphics driver picked</string>
     <string name="ready_gpu_and_driver">GPU and driver</string>
     <!-- Prepare's steps (Job.stepText) -->
     <string name="prepare_step_checking_the_dump">Checking the dump</string>
@@ -1155,7 +1155,7 @@
     <string name="home_no_usable_pack">no usable pack</string>
     <string name="home_the_pack_is_for_another">The pack is for another update of this game. Prepare again rewrites the game\'s code (a few minutes; shaders are kept).</string>
     <string name="home_unsupported_version_parts_of_the">Unsupported version: parts of the picture are likely missing, or it may not start. Play asks first.</string>
-    <string name="home_this_game_has_no_pack_3">This game has no pack that fits, and it is not a dump Prepare can start from. The game page › Storage › Folders picks a pack, or Storage › Import pack… brings one made elsewhere.</string>
+    <string name="home_this_game_has_no_pack_3">This game has no pack that fits, and it is not a dump Prepare can start from. The game page › Files and mods › Folders picks a pack, or Files and mods › Import pack… brings one made elsewhere.</string>
     <string name="game_16_9_as_shipped">16:9 (as shipped)</string>
     <string name="game_sharper">Sharper</string>
     <string name="game_softer">Softer</string>
@@ -1224,7 +1224,7 @@
     <string name="game_the_driver">the driver</string>
     <string name="game_download">Download…</string>
     <string name="game_pick_a_zip">Pick a zip…</string>
-    <string name="game_gpu_driver_system">GPU driver: system</string>
+    <string name="game_gpu_driver_system">Graphics driver: system</string>
     <string name="ready_frozen_in_the_background">frozen in the background</string>
     <string name="ready_a_signal">a signal</string>
     <string name="game_no_gamepad">no gamepad</string>
@@ -1272,7 +1272,7 @@
     <string name="home_not_in_version_list">Not in this app version: %1$s. Install a build that includes them (Settings › About lists the games this one has).</string>
     <string name="home_no_pack_found_list">No pack found: %1$s. Add it on its own to pick its pack folder.</string>
     <string name="home_not_added_list">Not added: %1$s</string>
-    <string name="home_both_cards_kept">Another dump of the same game was on the list already, so both cards are kept: %1$s. The game page › Storage › Remove from list takes one away (nothing is deleted).</string>
+    <string name="home_both_cards_kept">Another dump of the same game was on the list already, so both cards are kept: %1$s. The game page › Files and mods › Remove from list takes one away (nothing is deleted).</string>
     <string name="game_backup_or_export_running">A save backup or a pack export of %1$s is running: wait for it.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">Remove %1$d item?</item>
@@ -1292,9 +1292,9 @@
     <string name="err_stopped_in_background">The game was stopped while it was in the background (Android ended its process).</string>
     <string name="err_unsaved_progress_lost">Unsaved progress is lost; start it again from the launcher.</string>
     <string name="err_gpu_no_placed_maps">This GPU\'s own driver has no placed memory maps, so nothing is drawn: the screen stays black while the game runs. The custom drivers the app can install are for Adreno GPUs only, so this phone cannot draw the game yet.</string>
-    <string name="err_gpu_driver_black_pick_custom">With this GPU driver (%1$s) nothing is drawn: the screen stays black while the game runs. Pick a custom driver that has placed memory maps in Settings › GPU driver, or in this game\'s Game settings.</string>
-    <string name="err_gpu_driver_black_pick_system">With this GPU driver (%1$s) nothing is drawn: the screen stays black while the game runs. Pick System (the phone\'s own driver) in Settings › GPU driver, or in this game\'s Game settings.</string>
-    <string name="err_may_stop_custom_driver">The game may stop or draw wrongly. A custom GPU driver (Settings › GPU driver) may help.</string>
+    <string name="err_gpu_driver_black_pick_custom">With this graphics driver (%1$s) nothing is drawn: the screen stays black while the game runs. Pick a custom driver that has placed memory maps in Settings › Graphics driver, or in this game\'s Game settings.</string>
+    <string name="err_gpu_driver_black_pick_system">With this graphics driver (%1$s) nothing is drawn: the screen stays black while the game runs. Pick System (the phone\'s own driver) in Settings › Graphics driver, or in this game\'s Game settings.</string>
+    <string name="err_may_stop_custom_driver">The game may stop or draw wrongly. A custom graphics driver (Settings › Graphics driver) may help.</string>
     <string name="err_may_stop">The game may stop or draw wrongly.</string>
     <string name="game_controller_press_home">Controller: press Home</string>
     <string name="game_controller_hold_minus_plus">Controller: hold − and +</string>
@@ -1399,16 +1399,16 @@
     <string name="prepare_it_has_not_been_tested">It has not been tested this way. Your dump and saves are not changed.</string>
     <string name="prepare_of_the_app_or_report">of the app, or report this with the log from Details.</string>
     <string name="prepare_it_has_no_shaders_for">"It has no shaders for this app version: the game plays and builds them as you play. "</string>
-    <string name="prepare_the_game_plays_now_it">"The game plays now. It builds the shaders it needs while you play (Settings › Storage lists them as the shader cache); the first start can be black or half-empty for several minutes and objects pop in for a while. "</string>
-    <string name="prepare_or_import_a_whole_pack">or import a whole pack (the game page › Storage › Import pack…).</string>
+    <string name="prepare_the_game_plays_now_it">"The game plays now. It builds the shaders it needs while you play (Settings › Free up space lists them as the shader cache); the first start can be black or half-empty for several minutes and objects pop in for a while. "</string>
+    <string name="prepare_or_import_a_whole_pack">or import a whole pack (the game page › Files and mods › Import pack…).</string>
     <string name="prepare_this_game_s_file_is_2">" This game's file is not one the phone can prepare: build the library on a computer (scripts/pack_android.py) and add it with Import a library on the game's page, "</string>
     <string name="prepare_the_game_s_code_is">; the game\'s code is kept).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Prepare shaders makes them from your dump ("</string>
     <string name="prepare_prepare_shaders_updates_them_none">" Prepare shaders updates them; none needs translating again (the game's code is kept)."</string>
-    <string name="prepare_free_some_space_or_pick">Free some space, or pick a pack folder the app can write (the game page › Storage › Folders).</string>
+    <string name="prepare_free_some_space_or_pick">Free some space, or pick a pack folder the app can write (the game page › Files and mods › Folders).</string>
     <string name="prepare_turns_off_building_them_while">" turns off building them while you play. Remove it to play now and build them as you play."</string>
     <string name="prepare_to_play_now_and_build">) to play now and build them as you play.</string>
-    <string name="game_storage_u203a_shader_cache_built">. Storage \u203a Shader cache built while playing frees this cache; it is then built again as you play.</string>
+    <string name="game_storage_u203a_shader_cache_built">. Files and mods \u203a Shader cache built while playing frees this cache; it is then built again as you play.</string>
     <string name="game_or_build_all">" or Build all"</string>
     <string name="game_free_space_on_the_phone">Free space on the phone, or add the whole set with Import a library (one built on a computer)</string>
     <string name="game_stopped_the_shader_builder_could">" · stopped (the shader builder could not run)"</string>
@@ -1427,7 +1427,7 @@
     <string name="err_a_nup_holds_program_0">"a .nup holds program 0 only; this pack's "</string>
     <string name="ready_on_in_env_txt">"On in env.txt: "</string>
     <string name="ready_stopped_for_memory_in_the">" stopped for memory in the last 7 days, the last "</string>
-    <string name="ready_settings_share_log_sends_its">. Settings › Share log sends its log.</string>
+    <string name="ready_settings_share_log_sends_its">. Settings › Share a log sends its log.</string>
     <string name="ready_the_last_game">"The last game "</string>
     <string name="ready_a_game_s_pack_takes">: a game\'s pack takes several GB.</string>
     <string name="ready_on_the_phone">on the phone.</string>
@@ -1451,10 +1451,10 @@
     <string name="ready_what_it_needs">" what it needs"</string>
     <string name="ready_the_check_before_the_game">. The check before the game starts uses the game\'s driver, and its result can differ from this one.</string>
     <string name="ready_this_screen_checked">"; this screen checked "</string>
-    <string name="ready_this_game_uses_its_own">"This game uses its own GPU driver, "</string>
+    <string name="ready_this_game_uses_its_own">"This game uses its own graphics driver, "</string>
     <string name="ready_the_one_this_screen_checked">, the one this screen checked.</string>
-    <string name="ready_settings_gpu_driver">" (Settings › GPU driver)."</string>
-    <string name="ready_the_gpu_driver_was_changed">. The GPU driver was changed while this screen was open: leave it and open it again to check the new one.</string>
+    <string name="ready_settings_gpu_driver">" (Settings › Graphics driver)."</string>
+    <string name="ready_the_gpu_driver_was_changed">. The graphics driver was changed while this screen was open: leave it and open it again to check the new one.</string>
     <string name="err_is_on_home_add_it">" is on Home. Add it in "</string>
     <string name="err_no_game_with_title_id">"No game with title ID "</string>
     <string name="err_cannot_be_read_check_that">" cannot be read. Check that All files access is on."</string>
@@ -1492,7 +1492,7 @@
     <string name="game_gib_it_is_not_a">" GiB: it is not a save"</string>
     <string name="game_nin_the_app">"\nIn the app: "</string>
     <string name="err_the_game_process_ends_n">, the game process ends\n</string>
-    <string name="err_n_nshare_log_sends_the">\n\nShare log sends the log of that run, which says more.</string>
+    <string name="err_n_nshare_log_sends_the">\n\nShare a log sends the log of that run, which says more.</string>
     <string name="game_could_be_removed">" could be removed: "</string>
     <string name="game_not_all_of">"not all of "</string>
     <string name="game_a_save_folder_cannot_be">"a save folder cannot be resolved: "</string>
@@ -1536,7 +1536,7 @@
     <string name="prepare_translating_shaders_from_your_dump">Translating shaders from your dump (</string>
     <string name="ready_whether_this_gpu_has_what">): whether this GPU has what the game needs is not known.</string>
     <string name="ready_the_game_needs_vulkan_1">): the game needs Vulkan 1.3.</string>
-    <string name="ready_the_gpu_driver_could_not">The GPU driver could not be used (</string>
+    <string name="ready_the_gpu_driver_could_not">The graphics driver could not be used (</string>
 
     <!-- text of the classes without Android (Words.s): Prepare progress, Readiness report, Recommend, Storage, notices -->
     <string name="prepare_translator_does_not_match_the">"translator does not match the lock file: "</string>
@@ -1618,13 +1618,13 @@
     <string name="game_mods_remove_note">The mod\'s files are deleted from this phone. The game\'s own files stay.</string>
     <string name="game_mods_imported">Imported %1$s (%2$d files). Applies at the next start.</string>
     <string name="game_mods_refused">Not imported: %1$s</string>
-    <string name="game_skip_query_waits">Skip query waits</string>
+    <string name="game_skip_query_waits">Skip graphics waits</string>
     <string name="game_skip_query_waits_note">Keeps occlusion counts. May freeze the GPU.</string>
     <string name="game_query_waits_need_counts">Turn off “%1$s” to use this setting.</string>
-    <string name="game_fast_fp16_shader_math">Fast FP16 shader math</string>
+    <string name="game_fast_fp16_shader_math">Faster shader math</string>
     <string name="game_fp16_on_turnip_faster">16-bit half precision on Turnip: faster shader math, lower heat</string>
     <string name="game_fp16_default_precision">Default precision</string>
-    <string name="game_driver_features_title">GPU driver features</string>
+    <string name="game_driver_features_title">Graphics driver features</string>
     <string name="game_driver_features_note">Parts of the Turnip driver, from the next start. A driver without one ignores it.</string>
     <string name="game_driver_features_changed">Changed: %1$d</string>
     <string-array name="game_driver_features">
@@ -1682,7 +1682,7 @@
     <string name="boot_hold_left_soon">Almost done</string>
     <string name="boot_hold_left_seconds">About %1$d s left</string>
     <string name="boot_hold_left_minutes">About %1$d min left</string>
-    <string name="boot_hold_note">This happens once for each GPU driver, after the game or the driver changes. Later starts skip it.</string>
+    <string name="boot_hold_note">This happens once for each graphics driver, after the game or the driver changes. Later starts skip it.</string>
     <string name="boot_hold_skip">Skip</string>
     <string name="boot_hold_skip_note">The game starts now and may stutter while the rest compiles.</string>
     <string name="settings_build_preview">You\'re running a preview build (v%1$s). Previews may break games. The stable v%2$s replaces it when it\'s out.</string>
@@ -1756,7 +1756,7 @@
         <item>Horizontal position</item>
     </string-array>
     <string name="game_played">Played</string>
-    <string name="settings_ui_haptics">UI haptics</string>
+    <string name="settings_ui_haptics">Menu vibration</string>
     <string name="prepare_queue">Prepare queue</string>
     <string name="prepare_name_queued">%1$s added to the Prepare queue</string>
     <string name="prepare_cancel_queued_name">Remove %1$s from the Prepare queue?</string>
@@ -1890,4 +1890,45 @@
     <string name="groups_about_saves_files">Where things are kept</string>
     <string name="groups_about_help">When something is wrong, and about Asterwake</string>
     <string name="settings_built_in">Built-in</string>
+    <string name="game_fit_to_screen">Fit to screen</string>
+    <string name="game_name_row">Name</string>
+    <string name="help_resolution">Higher is sharper, lower runs faster</string>
+    <string name="help_upscaler">Makes a smaller picture look sharp on your screen</string>
+    <string name="help_fit_to_screen">What to do when the game and the screen have different shapes</string>
+    <string name="help_wide_screen">The shape the game draws in</string>
+    <string name="help_texture_detail">Lower means fewer hitches in new areas</string>
+    <string name="help_console_mode">How the game thinks it is played</string>
+    <string name="help_motion_clarity">Softer or sharper while things move</string>
+    <string name="help_frame_rate">How many pictures a second a game may draw</string>
+    <string name="help_dynamic_resolution">Lowers the picture for a moment when a scene is heavy</string>
+    <string name="help_graphics_driver">The part that talks to the graphics chip</string>
+    <string name="help_volume_game">Only for this game</string>
+    <string name="help_motion_aiming">How far turning the phone moves the aim</string>
+    <string name="help_cover">The picture shown on Home</string>
+    <string name="help_name">Call the game what you like</string>
+    <string name="help_back_up_saves">Keeps a copy you can go back to</string>
+    <string name="help_language">The language of Asterwake\'s menus</string>
+    <string name="help_home_layout">How your games are laid out</string>
+    <string name="help_menu_sounds">A small sound when you move and pick</string>
+    <string name="help_lower_screen">What the second screen shows while you play</string>
+    <string name="help_frame_generation">Adds pictures in between for smoother motion</string>
+    <string name="help_npu">The AI chip in your phone. It is optional</string>
+    <string name="help_fast_cores">Keeps games on the phone\'s fastest cores</string>
+    <string name="help_mods">Add files that change the game</string>
+    <string name="help_ram_saver">Uses less memory. Strong is for phones with 8 GB</string>
+    <string name="help_gpu_timing">Measures the graphics chip, to find problems</string>
+    <string name="help_driver_features">Turns parts of the graphics driver on or off</string>
+    <string name="help_hold_resolution">Stops the game from lowering its own picture</string>
+    <string name="help_keep_chip_awake">Can fix a stuck low frame rate. Runs warmer</string>
+    <string name="help_skip_waits">Can run faster. May freeze the graphics chip</string>
+    <string name="help_group_objects">Draws repeated things in one go</string>
+    <string name="help_older_drawing">Can run faster on some phones</string>
+    <string name="help_shader_math">Less exact math. Can run faster and cooler</string>
+    <string name="help_extra_environment">Extra settings typed as text, for testers</string>
+    <string name="help_stats">Shows the frame rate and more over the game</string>
+    <string name="help_screen_scaling">How the finished picture is fitted to your screen</string>
+    <string name="help_startup_log">Shows text while a game starts, to find problems</string>
+    <string name="help_detailed_logs">Writes more to the log, to find problems</string>
+    <string name="help_cores">How many cores getting a game ready may use</string>
+    <string name="settings_npu" translatable="false">NPU</string>
 </resources>

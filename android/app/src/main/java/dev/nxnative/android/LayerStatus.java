@@ -103,7 +103,7 @@ final class LayerStatus {
         return String.format(Locale.US, "Shader build paused: the phone is low on storage. The shaders built while playing take %,d MB, and %,d MB is all the phone can spare now. ", used >> 20, quota >> 20)
                 + (library ? Words.s("game_the_game_plays_with_its", "The game plays with its shader library meanwhile. ") : Words.s("game_until_there_is_room_what", "Until there is room, what the game asks for next is not built and may not show. "))
                 + Words.s("game_free_space_on_the_phone", "Free space on the phone, or add the whole set with Import a library (one built on a computer)") + (dump ? Words.s("game_or_build_all", " or Build all") : "")
-                + Words.s("game_storage_u203a_shader_cache_built", ". Storage \u203a Shader cache built while playing frees this cache; it is then built again as you play.");
+                + Words.s("game_storage_u203a_shader_cache_built", ". Files and mods \u203a Shader cache built while playing frees this cache; it is then built again as you play.");
     }
 
     /**
