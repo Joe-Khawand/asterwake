@@ -1242,7 +1242,7 @@ static int gpu_image_over(const uint8_t *mem) {   // caller holds g_tmu; images 
     return 0;
 }
 static int nvn2_sampled_content(const tex_t *t, const vka_fmt *f, unsigned pf, int sampled) {
-    static int on = -1; if (on < 0) on = VKA_ENV("DM_VK_STORAGE_FIRST_USE", 1) != 0 && vka_nvn2();   // (vka_nvn2: captures too)
+    static int on = -1; if (on < 0) on = VKA_ENV("DM_VK_STORAGE_FIRST_USE", 2) != 0 && vka_nvn2();   // (vka_nvn2: captures too)
     const nvn_texdesc *d = &t->d;
     if (!on || !sampled || !t->pool || t->has_layout || compressed(f) || f->kind >= 3) return 0;
     if (pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL)) return 0;
@@ -1263,11 +1263,11 @@ static int follow_ends(vka_img *im) {
     return 1;
 }
 // Whether a sampled texture's storage is its content with no profile key: a block-compressed one is no render target itself (a target drawn over its storage makes it
-// GPU content: gpu_image_over, block_copy), and an uncached pool or a range flushed with nvnMemoryPoolFlushMappedRange is what the CPU published. Left to the profile: a Switch 1
-// uncompressed texture in a cached pool with no such flush, which cannot be told from a target not drawn yet (tex_dirty_upload), and one with the IMAGE flag or first used
-// other than by a sample that the CPU writes again later (tex_flush_upload)
+// GPU content: gpu_image_over, block_copy), and an uncached pool or a range flushed with nvnMemoryPoolFlushMappedRange is what the CPU published. A Switch 1
+// uncompressed texture in a cached pool with no such flush cannot be told from a target not drawn yet: it is followed from what its storage holds until the GPU draws over it
+// (follow_ends). Left to the profile: one with the IMAGE flag or first used other than by a sample that the CPU writes again later (tex_flush_upload)
 static int cpu_storage(const tex_t *t, int comp, unsigned pf) {
-    int rule = VKA_ENV("DM_VK_STORAGE_FIRST_USE", 1);   // 2 (a trial): the case left to the profile too. A target not drawn yet is followed from its zeros until the GPU draws it
+    int rule = VKA_ENV("DM_VK_STORAGE_FIRST_USE", 2);   // 1: without the uncompressed texture in a cached pool that nothing flushed
     return rule != 0 && (rule == 2 || comp || (pf & NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED) || nvn_flushed(t->mem, t->L.size));
 }
 static uint64_t g_nvn2_first[2];   // textures taken from their storage at a first sample (nvn2_sampled_content): [0] with data, [1] storage all zero (tracked from zeros)

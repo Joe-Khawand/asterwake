@@ -508,7 +508,7 @@
     X(DM_VK_SPV_OVERRIDE,        VKS_AT_USE, restart, shader, "", 0, "=<original.spv>:<patched.spv>[,…]: a library module whose SPIR-V is byte for byte the original file is...") \
     X(DM_VK_STAGING_KEEP,        2, restart, tex, "", 0, "0: upload sources are read when the replay reaches the copy; 1: every submission keeps their bytes once two were changed before the copy; 2 (default): from the start") \
     X(DM_VK_STATS,               1, live, perf, "", 0, "0: no replay up to frame statistics lines every 300 frames; the replayer sets it to 0") \
-    X(DM_VK_STORAGE_FIRST_USE,   1, live, tex, "", 0, "=0: an uncompressed texture first used as a sampled texture ID is not taken from its storage (cleared...") \
+    X(DM_VK_STORAGE_FIRST_USE,   2, live, tex, "", 0, "=0: an uncompressed texture first used as a sampled texture ID is not taken from its storage (cleared...") \
     X(DM_VK_STRETCH,             0, live, present, "", 0, "1: the game's picture is stretched over the whole window instead of fitted with its aspect ratio kept...") \
     X(DM_VK_SUBGROUP_GS,         V.driver_id != VK_DRIVER_ID_MESA_TURNIP, restart, shader, "", 0, "0 / 1: 0: the geometry stage runs one-lane subgroups; 1: as the device reports; default 0 on Turnip (which...") \
     X(DM_VK_SUBGROUP_PIN,        1, restart, shader, "", 0, "=<stage mask>: the stages (VkShaderStageFlags) whose subgroup size is pinned to the shader library's; 0 none") \

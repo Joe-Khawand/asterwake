@@ -981,7 +981,7 @@ DM_VK_SPV_DIR	internal	Diagnostics			text			both						test harness
 DM_VK_SPV_OVERRIDE	developer	Diagnostics			text			both							
 DM_VK_STAGING_KEEP	developer	Graphics			text			both							
 DM_VK_STATS	developer	Diagnostics			text			both							
-DM_VK_STORAGE_FIRST_USE	advanced	Graphics	Textures from game memory	Textures flicker or show old pictures (Off gives the older behaviour, All follows more textures).	choice	Off=0;On=1;All=2	On	both					textures		
+DM_VK_STORAGE_FIRST_USE	advanced	Graphics	Textures from game memory	Textures flicker or show old pictures (Off gives the older behaviour, All follows more textures).	choice	Off=0;On=1;All=2	All	both					textures		
 DM_VK_STRETCH	developer	Graphics			text			both							
 DM_VK_SUBGROUP_GS	developer	Graphics			text		0 (one-lane geometry subgroups) with Turnip, 1 with other drivers	both							
 DM_VK_SUBGROUP_PIN	developer	Performance			text			both							

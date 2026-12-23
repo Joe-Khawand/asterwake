@@ -26,7 +26,7 @@ enum { VKTL_PARK_ONCE_MAX = 1 << 20 };
 static int first_use = 1, key, nvn2, data, flushed, gpu_over;
 static unsigned pool_flags;
 #define DM_GAME_TEX_DIRTY_UPLOAD key
-static int env(const char *n, int d) { return strcmp(n, "DM_VK_STORAGE_FIRST_USE") ? d : first_use; }
+static int env(const char *n, int d) { return strcmp(n, "DM_VK_STORAGE_FIRST_USE") || first_use < 0 ? d : first_use; }
 #define VKA_ENV(n, d) env(n, d)
 #define vka_nvn2() nvn2
 #define compressed(f) ((f)->bw > 1)
@@ -66,6 +66,7 @@ int main(int argc, char **argv) {
         assert((on != off) == open);
         // DM_VK_STORAGE_FIRST_USE=2 decides that case as the key does, but ends the following at a draw, and changes no other
         first_use = 2; int all = mode(comp, 1, 0); assert(all == on && (!open || g_follow)); assert(mode(comp, 0, 0) == (first_use = 1, mode(comp, 0, 0)));
+        first_use = -1; assert(mode(comp, 1, 0) == all); first_use = 1;   // with nothing set, every game gets that
         // A render target, copy destination or shader image first: decided as before
         int first = mode(comp, 0, 0);
         assert(first == (comp && data && pool_flags != NOACCESS ? ST_TRACK :
