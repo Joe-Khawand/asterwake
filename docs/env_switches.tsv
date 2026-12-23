@@ -1053,6 +1053,7 @@ DM_VK_UPLOAD_BATCH	switch	`=0` (Android, live, default 1) records a new image's 
 DM_VK_UPLOAD_BATCH_MB	switch	`=<MiB>` (Android, live, 64) the staging an upload batch takes before it goes to the queue. Defaults to 16 MiB during Strong load staging (`DM_VK_IMG_LOAD_STAGE`).
 DM_VK_UPLOAD_INFLIGHT_MB	switch	`=<MiB>` (Android, live, 256) the batch staging in flight above which the replay thread waits for the oldest upload batch. Defaults to 32 MiB during Strong load staging (`DM_VK_IMG_LOAD_STAGE`).
 DM_VK_UPLOAD_MT	switch	`=<n>` (Android, live, 3) helper threads (`vk-upload`) deswizzle big block-linear texture uploads with the replay thread, in runs of block rows; `0` the replay thread only
+DM_VK_UPLOAD_MT_LATE_US	switch	`=<us>` (Android, live, 2000) after the replay thread has waited this long for a `vk-upload` helper's last part, uploads under 4 MiB stay on the replay thread for 250 ms; `0` never (as before)
 DM_VK_UPLOAD_MT_MIN	switch	`=<bytes>` (Android, live, 262144) the smallest texture upload `DM_VK_UPLOAD_MT` spreads over the helper threads
 DM_VK_VALIDATE	diagnostic	`1` (Android, restart) turns on the Khronos validation layer when it is installed
 DM_VK_VATTR_CLEAR	switch	`0` (Android, live: the next submission, 1) a vertex attribute state bind keeps the attributes past its count from the earlier binds (the old merge) instead of replacing the whole attribute state, as the Metal backend does; a shader input past the count then reads an earlier mesh's format and offset instead of the zero buffer

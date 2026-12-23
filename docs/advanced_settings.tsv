@@ -1055,6 +1055,7 @@ DM_VK_UPLOAD_BATCH	developer	Graphics			text			both
 DM_VK_UPLOAD_BATCH_MB	developer	Graphics			text			both							
 DM_VK_UPLOAD_INFLIGHT_MB	developer	Graphics			text			both							
 DM_VK_UPLOAD_MT	developer	Graphics			text			both							
+DM_VK_UPLOAD_MT_LATE_US	developer	Graphics			text			both							
 DM_VK_UPLOAD_MT_MIN	developer	Graphics			text			both							
 DM_VK_VALIDATE	developer	Diagnostics			text			both							
 DM_VK_VATTR_CLEAR	developer	Graphics			text			both							

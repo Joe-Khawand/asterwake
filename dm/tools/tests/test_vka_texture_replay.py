@@ -3341,6 +3341,8 @@ int main(void) {
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <time.h>
 #include <sys/resource.h>
 #include <unistd.h>
 typedef int nvn_texdesc;
@@ -3354,7 +3356,7 @@ static _Atomic uint64_t g_ra_helper_maj, g_ra_helper_min;
 static _Atomic int visits[8];
 #define nvn_deswizzle_rows(d, lv, ly, src, dst, pitch, y0, y1) (atomic_fetch_add(&visits[y0], 1), 0)
 """
-        code += section("typedef struct { const nvn_texdesc *d; const uint8_t *src;", "static int upload_mt(")
+        code += (DM / "gfx/vk_android/vka_upmt.h").read_text()
         code += r"""
 int main(void) {
     alarm(10);  // A missed completion wakeup must fail the test.
@@ -3363,7 +3365,7 @@ int main(void) {
     for (int batch = 0; batch < 4000; batch++) {
         unsigned n = batch & 1 ? 2 : 8;
         int fail;
-        assert(up_parallel(&parts[8 - n], n, &fail) && !fail);
+        assert(up_parallel(&parts[8 - n], n, 1 << 20, &fail) && !fail);
         for (unsigned i = 0; i < 8; i++) assert(atomic_exchange(&visits[i], 0) == (i >= 8 - n));
     }
 }
