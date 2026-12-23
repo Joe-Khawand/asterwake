@@ -4315,21 +4315,26 @@ def separable_pairs(keys):
 FIT_PAIRS = 20000   # ponytail: a ceiling on guessed pairs (a part takes about 30 ms of the Thor's time); parts that do not depend on the other stage's bindings would need no pairs at all
 def fitting_pairs(keys, limit=FIT_PAIRS):
     """Single-stage programs → {(vertex key, pixel key)} the game can draw with, for the shader parts made before play (source-programs.tsv; not the padding tables): the pixel shader reads
-    only what the vertex shader writes. True of 2,733 of 2,740 pairs that Ocarina of Time's and Mario Kart World's files name (22 December 2026). Pairs that leave the fewest outputs unread
-    come first, and a group that would pass the limit ends the list"""
+    only what the vertex shader writes. True of 2,733 of 2,740 pairs that Ocarina of Time's and Mario Kart World's files name (22 December 2026). Past the limit every shader gets its closest
+    partner first (a part is stored per shader and binding layout, which most pairs of one shader share), then the pairs that leave the fewest outputs unread; what is left out is printed"""
     by = {'vs': collections.defaultdict(list), 'ps': collections.defaultdict(list)}
     for k in sorted(keys):
         where, st, _, code = keys[k][:4]
         if st in by and len(code) >= 0x80 and any(s in where for s in SINGLE_STAGE) and '#var' not in where:   # (0x80: both headers; a cut-off shader is no reason to stop)
             by[st][frozenset(vs_outputs(code) if st == 'vs' else ps_inputs(code))].append(k)
-    unread = collections.defaultdict(list)
-    for o, vs in by['vs'].items():
-        for i, ps in by['ps'].items():
-            if i <= o: unread[len(o - i)].append((vs, ps))
-    out = set()
-    for n in sorted(unread):
-        if len(out) + sum(len(vs) * len(ps) for vs, ps in unread[n]) > limit: break
-        out.update((v, p) for vs, ps in unread[n] for v in vs for p in ps)
+    fits = sorted(((len(o - i), vs, ps) for o, vs in by['vs'].items() for i, ps in by['ps'].items() if i <= o), key=lambda f: f[0])   # (stable: the keys' order decides ties)
+    total = sum(len(vs) * len(ps) for _, vs, ps in fits)
+    if total <= limit: return {(v, p) for _, vs, ps in fits for v in vs for p in ps}
+    out = set(); seen = set()
+    for _, vs, ps in fits:
+        for i in range(max(len(vs), len(ps))):
+            pair = vs[i % len(vs)], ps[i % len(ps)]
+            if len(out) < limit and not seen.issuperset(pair): out.add(pair); seen.update(pair)
+    for pair in (pair for _, vs, ps in fits for pair in itertools.product(vs, ps)):
+        if len(out) >= limit: break
+        out.add(pair)
+    have = {k for _, vs, ps in fits for k in (*vs, *ps)}
+    print(f'single-stage programs: {total:,} pairs fit, {total - len(out):,} past the limit of {limit:,} are not made before play; {len(have - seen):,} of {len(have):,} shaders are in none')
     return out
 
 SMASH_ARC = struct.pack('<Q', 0xABCDEF9876543210)   # smash_arc.MAGIC (scan_file reads only the first bytes, without importing the reader)

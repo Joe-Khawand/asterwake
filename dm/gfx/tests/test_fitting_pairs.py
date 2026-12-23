@@ -1,4 +1,6 @@
 """shader_split.fitting_pairs: programs of one stage whose files name no pairs get the pairs that can be drawn (the pixel shader reads only what the vertex shader writes)."""
+import contextlib
+import io
 import struct
 import sys
 import unittest
@@ -37,10 +39,16 @@ class FittingPairs(unittest.TestCase):
         k = keys(('v', 'vs', {0}, True), ('p', 'ps', {0}, True)); k['v'] = (*k['v'][:3], k['v'][3][:0x40], k['v'][4])
         self.assertEqual(split.fitting_pairs(k), set())
 
-    def test_the_limit_keeps_the_closest_pairs_whole(self):
-        k = keys(('v', 'vs', {0, 1}, True), ('exact', 'ps', {0, 1}, True), ('one', 'ps', {0}, True), ('two', 'ps', {1}, True))
-        self.assertEqual(split.fitting_pairs(k, limit=2), {('v', 'exact')})
-        self.assertEqual(split.fitting_pairs(k, limit=0), set())
+    def test_past_the_limit_every_shader_comes_first_and_the_rest_is_printed(self):
+        k = keys(*((f'v{i}', 'vs', {0, 1}, True) for i in range(3)), *((f'p{i}', 'ps', {0, 1}, True) for i in range(5)), ('far', 'ps', {0}, True))
+        for limit, unpaired in ((6, 0), (10, 0), (2, 5), (0, 9)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out): got = split.fitting_pairs(k, limit=limit)
+            self.assertEqual(len(got), limit)
+            self.assertEqual(len(k) - len({s for pair in got for s in pair}), unpaired)
+            self.assertIn(f'18 pairs fit, {18 - limit} past the limit of {limit} ', out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out: self.assertEqual(len(split.fitting_pairs(k, limit=18)), 18)
+        self.assertEqual(out.getvalue(), '')
 
 
 if __name__ == '__main__':
