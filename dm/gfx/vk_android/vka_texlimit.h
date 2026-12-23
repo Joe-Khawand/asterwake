@@ -404,6 +404,14 @@ static inline double vktl_psi_field(const char *b, const char *key) {
 }
 #define VKTL_PSI_SOME "some avg10="
 #define VKTL_PSI_FULL "full avg10="
+// How many frames an image that can be uploaded again may stay unused (DM_VK_IMG_AGE=-1). 0: as long as the cache's limit lets it, while a quarter of RAM is available. Less than
+// that: 3600 (two minutes at 30 fps), and under a sixth 1800. A scene's own images are used far more often, so only what the player left behind goes
+static inline int vktl_age_auto(uint64_t total, uint64_t avail) {
+    if (!total || !avail || avail >= total / 4) return 0;
+    return avail >= total / 6 ? 3600 : 1800;
+}
+// What the parked images kept for their content (vktl_park_keep) may hold together: a 64th of RAM, 256 MiB while RAM is not read yet
+static inline uint64_t vktl_park_keep_max(uint64_t total) { return total ? total / 64 : 256 * VKTL_MIB; }
 // Baked-lighting and other data atlases (DM_VK_ATLAS_PREFETCH): shaders read them only through the texture pool, so no draw names them before the first read, and that read
 // finds an empty slot. Told by what the texture is: one level, one sample, and a block format for data (BC5, BC6H) or a BC7 array. An ordinary material has levels,
 // a menu picture is BC7 / BC3 2D. The formats are the caller's: bc5 = BC5, hdr = BC6H, bc7 = BC7

@@ -230,7 +230,7 @@
     X(DM_VK_IMGMEM_FIT,          1, restart, tex, "", 0, "1: an image takes the fullest block it fits, so blocks drain and are freed; 0: the newest block first (before 2026-12-08)") \
     X(DM_VK_IMGMEM_READY,        VKS_AT_USE, live, tex, "", 0, "=<0|1>: a helper (vk-imgmem) allocates the next shared image block before it is needed (default 1, 0 with RAM saver)") \
     X(DM_VK_IMGMEM_SPLIT,        -1, live, tex, "", 0, "1: image memory blocks hold either textures or images the GPU writes, never both; 0: one list of blocks; -1: 1...") \
-    X(DM_VK_IMG_AGE,             0, live, tex, "", 0, "=<frames>: at most every 60 frames the texture cache evicts uploadable images unused for that many frames") \
+    X(DM_VK_IMG_AGE,             -1, live, tex, "", 0, "-1: while RAM is short, uploadable images unused for a minute or two go. =<frames>: always, after that many. 0 = off") \
     X(DM_VK_IMG_SPARE_MB,       320, live, tex, "", 0, "=<MiB>: the most memory of freed images of 128 MiB or more kept for the next ones; 0 none") \
     X(DM_VK_IMG_SPARE_S,        30, live, tex, "", 0, "=<s>: how long a freed large image's memory is kept for the next one (DM_VK_IMG_SPARE_MB)") \
     X(DM_VK_IMG_SPARE_SMALL_S,   VKS_AT_USE, live, tex, "", 0, "=<s>: how long such memory is kept unused... (10 s, 0 during Strong load staging)") \

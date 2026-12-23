@@ -366,6 +366,7 @@ enum { PARK_N = 256 };
 static struct park_ent { vka_img *im; uint64_t frame, stamp, sample; int keep, prot, sampled; } *g_park;   // keep: 1 read after drawing (vktl_park_keep), 2 drawn once and small (vktl_park_keep_once)
 static uint64_t g_park_pressure;   // extra keeps already replaced in storage, released first by Strong
 static uint64_t g_park_once_bytes;   // the bytes of the keep 2 entries (under g_tmu)   // prot, stamp: a drawn-once one's storage protected once it was parked DM_VK_IMG_PARK frames (park_expire, park_cpu_wrote)
+static uint64_t g_ram_total, g_ram_avail;   // MemTotal and MemAvailable at the image cache's last limit update (0: not read)
 static int g_npark, g_parkcap, g_npark_keep, g_park_ok; static uint64_t g_park_n, g_park_revived, g_park_expired, g_park_reused, g_park_stale, g_unused_n;   // (under g_tmu)
 static uint64_t g_sup_n, g_sup_b;   // DM_VK_IMG_SUPERSEDE: GPU-written images let go as overwritten, and their bytes (under g_tmu)
 static vktl_gone g_sup_gone[VKTL_GONE_N]; static int g_sup_regret;   // their textures, and how many were sampled again before the game drew them (under g_tmu)
@@ -668,7 +669,7 @@ static int park_once_stale(const vka_img *im, uint64_t cur, int pf) {
     return 0;
 }
 static void park_expire(uint64_t cur) {   // caller holds g_tmu: parked images past DM_VK_IMG_PARK frames (all of them once it is 0) go
-    int pf = park_frames();
+    int pf = park_frames(), old = -1; uint64_t kept = 0;
     for (int i = g_npark - 1; i >= 0; i--) {   // (from the end: park_drop_locked swaps the last entry, one already seen, into its slot)
         vka_img *im = g_park[i].im;
         if (im->refs) { park_take(i); g_park_revived++; continue; }   // (taken by another path: no longer parked)
@@ -680,6 +681,9 @@ static void park_expire(uint64_t cur) {   // caller holds g_tmu: parked images p
                 e->sampled = !dm_guest_read_mapped(&e->sample, (uintptr_t)im->mem, sizeof e->sample);
         }
     }
+    // The kept ones hold a 64th of RAM at most (vktl_park_keep_max): past it the one parked longest goes. ponytail: one a frame, a game that parks more than it frees overshoots a little
+    for (int i = 0; i < g_npark; i++) if (g_park[i].keep) { kept += g_park[i].im->bytes; if (old < 0 || g_park[i].frame < g_park[old].frame) old = i; }
+    if (old >= 0 && kept > vktl_park_keep_max(g_ram_total)) park_drop_locked(g_park[old].im);
 }
 
 // Textures of one memory and shape share an image (one storage, many texture objects: a clear through one and a present through another meet), and so do ones of another
@@ -3376,6 +3380,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
     int loaded = g_img_load.on, load = vktl_load_update(&g_img_load, env <= 0 && saver && VKA_ENV("DM_VK_IMG_LOAD_DROP", 1), cur_frame, imgs, in.ws_bytes, g_img_made_b);
     stage_update(&g_img_load, g_img_made_b, saver ? tnow : now_ns());
     int tight = vklr_tight(cfg.saver, g_img_tight, in.mem_avail);
+    g_ram_total = in.mem_total; g_ram_avail = in.mem_avail;
     if (tight != g_img_tight) {
         static _Atomic int nt; g_img_tight = tight;
         if (atomic_fetch_add(&nt, 1) < 32) VLOGQ(tex, "image cache: RAM saver Strong %s (MemAvailable %.0f MiB, images %.0f MiB, working set %.0f MiB)", tight ? "out of RAM: only what the last frames drew stays" : "has RAM again", in.mem_avail / 1048576.0, imgs / 1048576.0, in.ws_bytes / 1048576.0);
@@ -3645,31 +3650,15 @@ static void prune_blk_log(uint64_t cur_frame, uint64_t total, uint64_t target, u
           (int)g_img_keep_fr, (int)g_img_saver.keep_frames, g_img_tight);
 }
 static int prune_cmp(const void *a, const void *b) { const prune_ent *x = a, *y = b; return vktl_order(x->gpu, x->last, y->gpu, y->last); }
-// Age-out (DM_VK_IMG_AGE=<frames>, live, default 0 = off): at most every 60 frames, images unused for that many frames go whatever memory is left, so the cache does not
-// carry the areas the player left until an area change pushes it over (Ocarina of Time on an Odin 2: ~800 MiB outside the working set at each area change). Only images the
+// Age-out (DM_VK_IMG_AGE, live): at most every 60 frames, images unused for that many frames go, a few a pass, so the cache does not carry the areas the player left until an
+// area change pushes it over (Ocarina of Time on a 15 GB Thor: 1.9 of 3.3 GiB of images were of areas left, with 1.4 GiB of RAM available, and Android ended the launcher
+// on the second screen for it). Default -1: only while RAM is short (vktl_age_auto); <frames> = always; 0 = off. Only images the
 // prune could take and that can be uploaded again: never a GPU-written one (it would come back empty), a held one, a playing video's, one whose submission is not done, a level child's parent, or one that something besides its serials holds
-// (vksm_cache_only). Off with DM_VK_EAGER_TEX=1:
+// (vksm_cache_only), nor an atlas made ahead (DM_VK_ATLAS_PREFETCH: write_tex would make it again at once). One the GPU read through the pool stays ten times as long: its
+// slot reads 0 for a frame when it is read again. Off with DM_VK_EAGER_TEX=1:
 // an image only a pool slot names never moves its last_frame, so it would go and be made again at every pass (vka_tex_prune_locked's pool_keep)
 static int atlas_prefetch(void) { return VKA_ENV("DM_VK_ATLAS_PREFETCH", 1); }
 static int light_atlas(const treg_ent *e);
-static void img_age_out(uint64_t cur_frame) {
-    int age = VKA_ENV("DM_VK_IMG_AGE", 0); static uint64_t last; static vka_img **c; static int ccap;
-    if (age <= 0 || cur_frame - last < 60 || VKA_ENV("DM_VK_EAGER_TEX", 0)) return;
-    last = cur_frame;
-    if (ccap < g_nlive) { int n = g_nlive + 256; vka_img **a = realloc(c, (size_t)n * sizeof *a); if (!a) return; c = a; ccap = n; }
-    uint64_t done_fence = vka_done(); int video = dm_movie_playing(), nc = 0;
-    for (int i = 0; i < g_nlive; i++) {
-        vka_img *im = g_live[i];
-        if (im->nkids || im->gpu_owned || !im->last_frame || cur_frame - im->last_frame < (uint64_t)age) continue;
-        if (vktl_evictable(cur_frame, im->last_frame, im->holds, 0, im->is_video && video, im->last_fence && done_fence < im->last_fence, 0) && vksm_cache_only(&g_smap, im, im->refs)) c[nc++] = im;
-    }
-    if (!nc) return;
-    uint64_t freed = 0;
-    for (int k = 0; k < nc; k++) { uint64_t before = g_img_bytes + vka_imem_zbytes(); img_evict_locked(c[k]); uint64_t after = g_img_bytes + vka_imem_zbytes(); freed += before > after ? before - after : 0; }
-    g_img_evict_n += (uint64_t)nc; g_img_evict_b += freed;
-    static _Atomic int n;
-    if (atomic_fetch_add(&n, 1) < 128) VLOG("image cache age-out: evicted %d images unused for %d+ frames (%.1f MiB freed, %d live remaining, %.1f MiB; DM_VK_IMG_AGE)", nc, age, freed / 1048576.0, g_nlive, (g_img_bytes + vka_imem_zbytes()) / 1048576.0);
-}
 // The texture IDs of a prune's candidates, gathered in one pass over the registrations at its first eviction, instead of redirty_ids' pass per evicted image: an area
 // load in Ocarina of Time evicts hundreds of images a prune, and those passes took 0.42 s of the replay thread in 28 long frames (simpleperf, 2026-12-07). Pairs of a
 // candidate's index and an ID, sorted by index then ID (the order redirty_ids writes them in); the mapping cannot change before each candidate's own eviction (g_tmu held,
@@ -3691,6 +3680,30 @@ static int prune_ids_gather(const prune_ent *c, int nc) {
     for (int k = 0; k < nc; k++) c[k].im->pk = 0;
     if (ok) qsort(g_rdp, g_nrdp, sizeof *g_rdp, rdp_cmp);
     return ok;
+}
+static void img_age_out(uint64_t cur_frame) {
+    enum { AGE_PASS = 64 };   // (images a pass: a whole area's at once took tens of ms of the replay thread)
+    int age = VKA_ENV("DM_VK_IMG_AGE", -1), self = age < 0; static uint64_t last; static prune_ent c[AGE_PASS];
+    if (self) age = vktl_age_auto(g_ram_total, g_ram_avail);
+    if (age <= 0 || cur_frame - last < 60 || VKA_ENV("DM_VK_EAGER_TEX", 0)) return;
+    last = cur_frame;
+    uint64_t done_fence = vka_done(); int video = dm_movie_playing(), nc = 0;
+    for (int i = 0; i < g_nlive && nc < AGE_PASS; i++) {
+        vka_img *im = g_live[i];
+        if (im->nkids || im->gpu_owned || im->atlas_bytes || !im->last_frame || cur_frame - im->last_frame < (uint64_t)age) continue;
+        if (im->pfb_frame && cur_frame - im->pfb_frame < (uint64_t)age * 10) continue;
+        if (vktl_evictable(cur_frame, im->last_frame, im->holds, 0, im->is_video && video, im->last_fence && done_fence < im->last_fence, 0) && vksm_cache_only(&g_smap, im, im->refs)) c[nc++] = (prune_ent){.im = im, .last = im->last_frame};
+    }
+    if (!nc) return;
+    uint64_t before = g_img_bytes + vka_imem_zbytes(); int rd = prune_ids_gather(c, nc); uint32_t at = 0;
+    for (int k = 0; k < nc; k++) {
+        if (rd) { while (at < g_nrdp && g_rdp[at].k < (uint32_t)k) at++; for (; at < g_nrdp && g_rdp[at].k == (uint32_t)k; at++) redirty_id((int)g_rdp[at].id); }
+        img_evict_(c[k].im, !rd, RC_AGE);
+    }
+    uint64_t after = g_img_bytes + vka_imem_zbytes(), freed = before > after ? before - after : 0;
+    g_img_evict_n += (uint64_t)nc; g_img_evict_b += freed;
+    static _Atomic int n;
+    if (atomic_fetch_add(&n, 1) < 128) VLOG("image cache age-out: evicted %d images unused for %d+ frames (%.1f MiB freed, %d live remaining, %.1f MiB; %sDM_VK_IMG_AGE)", nc, age, freed / 1048576.0, g_nlive, after / 1048576.0, self ? "RAM is short, " : "");
 }
 // GPU-written images overwritten since (DM_VK_IMG_SUPERSEDE, live; unset: on with RAM saver): at most every 10 frames, a GPU-written image unused for 10 frames or more goes when
 // the GPU wrote, after its last use, another image over its storage (vktl_overwritten). On the console its content is gone then, so the game draws it again before it reads
