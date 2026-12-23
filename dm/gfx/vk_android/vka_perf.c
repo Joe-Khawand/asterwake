@@ -11,6 +11,7 @@
 #include "vka.h"
 #include "vka_pace.h"
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <sys/resource.h>
 #include <time.h>
@@ -229,6 +230,36 @@ static int pace_thr(int tid, vkpace_thr *o) {
     if (ok && (f = fopen(p, "re"))) { size_t k = fread(b, 1, sizeof b - 1, f); b[k] = 0; fclose(f); if (!vkpace_status(b, o)) o->vol = o->invol = 0; }
     return ok;
 }
+// The same counters every frame, for the [longframe] line: the file stays open, so a read is one call. vkpace_thr's switches are not read
+static int frame_thr(int tid, int *fd, int *ftid, vkpace_thr *o) {
+    if (tid != *ftid) {
+        if (*fd >= 0) close(*fd);
+        char p[64]; snprintf(p, sizeof p, "/proc/self/task/%d/schedstat", tid);
+        *fd = tid > 0 ? open(p, O_RDONLY | O_CLOEXEC) : -1; *ftid = tid;
+    }
+    char b[96]; ssize_t k = *fd >= 0 ? pread(*fd, b, sizeof b - 1, 0) : -1;
+    if (k <= 0) return 0;
+    b[k] = 0; return vkpace_schedstat(b, o);
+}
+// What held up the recording in this frame: its waits by name, and whether its thread and the encoder's ran, or were ready without a core. The rest of the recording's
+// wall time is a wait none of these names. Every counter is read every frame, so each number is that frame's own
+static void frame_rec_split(char *out, size_t n) {
+    static uint64_t p[10]; static int fd[2] = {-1, -1}, ft[2]; static vkpace_thr t0[2]; static int ok0[2];
+    uint64_t v[10] = {0}, qh[4] = {0}, x;
+    vka_exec_begin_parts(&v[0], &v[1]); vka_exec_commit_parts(&v[2], &v[3], &v[4]); vka_submit_stats(&v[5], &v[6], &x); vka_qhold_stats(qh); v[7] = qh[0]; v[8] = qh[1]; v[9] = qh[2];
+    int tid[2] = {vka_rec_tid(), vka_enc_tid()}; char th[2][64];
+    for (int i = 0; i < 2; i++) {
+        vkpace_thr t1 = {0}; int same = tid[i] == ft[i], ok = frame_thr(tid[i], &fd[i], &ft[i], &t1);
+        if (ok && same && ok0[i]) { vkpace_thr d = vkpace_thr_delta(&t0[i], &t1); snprintf(th[i], sizeof th[i], "on a core %.1f, ready without one %.1f", d.run_ns / 1e6, d.wait_ns / 1e6); }
+        else snprintf(th[i], sizeof th[i], "not read");
+        t0[i] = t1; ok0[i] = ok;
+    }
+#define MS(i) ((v[i] - p[i]) / 1e6)
+    if (n) snprintf(out, n, "; recording held by: slot's GPU work %.1f, segment joins %.1f, encoder drain %.1f, upload flush %.1f, its submit %.1f; all submits: queue lock %.1f, driver %.1f; queue lock held by the present's submit %.1f, vkQueuePresentKHR %.1f, clock floor %.1f; replay thread %s; encoder %s",
+                    MS(0), MS(1), MS(2), MS(3), MS(4), MS(5), MS(6), MS(7), MS(8), MS(9), th[0], th[1]);
+#undef MS
+    memcpy(p, v, sizeof p);
+}
 static void pace_cost(uint64_t f, double nf, uint64_t draws, double rec_ms) {
     static int rtid, etid; static vkpace_thr r0, e0; static uint64_t b0, p0, c0, ce0, cu0, cs0, ql0, qc0, qn0, qh0[4], sl0, jn0, ji0;
     uint64_t bg, pr, cm, ce, cu, cs, ql, qc, qn, qh[4], sl, jn, ji; vka_qhold_stats(qh); vka_exec_phases(&bg, &pr, &cm); vka_exec_commit_parts(&ce, &cu, &cs); vka_submit_stats(&ql, &qc, &qn);
@@ -404,6 +435,7 @@ void mtl_frame_extra(uint64_t f, char *out, size_t n) {
                  (uq[0] - puq[0]) / 1e6, (uq[1] - puq[1]) / 1e6, (uq[2] - puq[2]) / 1e6,
                  (unsigned long long)(uq[5] - puq[5]), (uq[6] - puq[6]) / 1e6, (uq[7] - puq[7]) / 1e3, (unsigned long long)(uq[8] - puq[8]),
                  (unsigned long long)(scn - pscn), (scns - pscns) / 1e6, (unsigned long long)(scr - pscr), (unsigned long long)(imm[0] - pim[0]), (imm[1] - pim[1]) / 1048576.0, (imm[2] - pim[2]) / 1e6, (unsigned long long)(imm[3] - pim[3]), (imm[4] - pim[4]) / 1e6, (uq[4] - puq[4]) / 1e6, kp);
+        size_t used = strlen(out); frame_rec_split(out + used, n - used);
         if (ts_on && t - pt >= 100000000ull) {   // a long frame: the sampler names its busiest threads (read back at print time, mtl_gpu_extra)
             pthread_mutex_lock(&g_tsmu);
             int q = (int)(f % TS_REQ); g_tsq[q].f = f; g_tsq[q].since = pt; g_tsq[q].state = 1; g_tsq[q].s[0] = 0;

@@ -51,6 +51,36 @@ static void *busy(void *arg) { place(0, (unsigned)(uintptr_t)arg); while (!atomi
 static int by_value(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
 static void line(const char *what, double *v, int n) { qsort(v, (size_t)n, sizeof *v, by_value); printf("  %-44s median %7.1f  p90 %7.1f  p99 %7.1f  max %8.1f us\n", what, v[n / 2], v[n * 9 / 10], v[n * 99 / 100], v[n - 1]); }
 
+// The [longframe] line's "ended by" text (gw_watch_begin): the thread that ends the presenting thread's waits first computes for 40 ms, then sleeps for 40 ms
+static _Atomic uint32_t told, asked, never;
+static void *waker(void *arg) {
+    static thr_t me; (void)arg; enter(&me, 1);
+    for (int i = 0; i < 3; i++) {
+        while (!atomic_load(&asked)) usleep(100);
+        atomic_store(&asked, 0);
+        if (i < 2) spin(40000000); else call(0x34, (uint64_t)&never, 2, 0, 40000000);
+        assert(!call(0x35, (uint64_t)&told, 1, 0, 1));   // 0 -> 1 and wake
+    }
+    return NULL;
+}
+static void check_waker_text(void) {
+    pthread_t th; uint64_t a, b, c, d; char what[340]; double cpu = 0, blk = 0, lng = 0, rest = 0;
+    assert(dm_guest_wait_take(&a, &b, &c, &d, what, sizeof what));   // from here on this thread's waits are watched
+    assert(!pthread_create(&th, NULL, waker, NULL));
+    for (int i = 0; i < 3; i++) {
+        atomic_store(&asked, 1);
+        while (!atomic_load(&told)) call(0x34, (uint64_t)&told, 2, 0, (uint64_t)-1);
+        atomic_store(&told, 0);
+        assert(dm_guest_wait_take(&a, &b, &c, &d, what, sizeof what));
+        const char *m = strstr(what, "meanwhile"); unsigned by = 0;
+        if (!i) { assert(!m); continue; }   // its waker was not known yet
+        printf("  %s\n", what);
+        assert(m && sscanf(m, "meanwhile on a core %lf, blocked %lf (longest %lf, ended by %x), neither %lf", &cpu, &blk, &lng, &by, &rest) == 5);
+        assert(i == 1 ? cpu > 15 && blk < 5 : cpu < 10 && blk > 30 && lng > 30);
+    }
+    pthread_join(th, NULL);
+}
+
 int main(int argc, char **argv) {
     int rounds = argc > 1 ? atoi(argv[1]) : 200, load = argc > 2 ? atoi(argv[2]) : 0;
     const char *lanes = argc > 3 ? argv[3] : "0"; unsigned rest = argc > 4 ? (unsigned)strtoul(argv[4], NULL, 0) : 0;
@@ -64,6 +94,7 @@ int main(int argc, char **argv) {
     int tid[NW + 1], core[NW + 1], prio[NW + 1], n = dm_guest_pinned(tid, core, prio, NW + 1), seen = 0;
     for (int i = 0; i < n; i++) { seen |= 1 << core[i]; if (lanes[0] != '0' && core[i] < (int)strlen(lanes)) place(tid[i], 1u << (lanes[core[i]] - '0')); }
     assert(n == NW && seen == 0x3f);
+    check_waker_text();
     double *sig = calloc((size_t)rounds, 8), *last = calloc((size_t)rounds, 8);
     for (int r = 0; r < rounds; r++) {
         atomic_store(&done, 0); usleep(500);

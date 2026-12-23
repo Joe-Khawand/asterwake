@@ -92,6 +92,9 @@ typedef struct thr {
     pthread_cond_t pcv;
     uint32_t woke_by;          // the guest thread whose wake() ended the current wait (its handle; 0 = a host thread or a timeout)
     uint64_t gw_ns, gw_max_ns; uint32_t gw_max_by; int gw_max_kind;
+    // What the thread that ends this one's waits did meanwhile (gw_watch_begin): only for a thread that calls dm_guest_wait_take (gw_takes). gw_by: who ended its last wait
+    // of 2 ms or more; the CPU time and blocked time of that thread when the current wait began. blk_ns: all the time this thread was blocked, never reset; blk_t0: since when it is (0 = not), its wake-up included
+    int gw_takes; uint32_t gw_by; int64_t gw_by_cpu; uint64_t gw_by_blk, blk_ns, blk_t0; char gw_did[120];
     uint64_t w_signal_ns, w_signal_lr;   // opt-in timestamp and guest caller of the current address wake
     uint64_t gw_before_signal_ns, gw_signal_lr, gw_signal_addr;   // address-wake detail for the longest wait
     uint64_t gsl_ns, gnat_ns, gnat_t0;   // time in SleepThread's sleeps and in native HLE waits (dm_thread_native_wait) since the last dm_guest_wait_take   // time blocked in guest waits since the last dm_guest_wait_take, and the longest one (who ended it, its kind)
@@ -311,6 +314,27 @@ static void wait_cv_init(pthread_cond_t *cv) { pthread_condattr_t a; pthread_con
 #define WAIT_CLOCK CLOCK_REALTIME
 static void wait_cv_init(pthread_cond_t *cv) { pthread_cond_init(cv, NULL); }
 #endif
+// The [longframe] line's "ended by" thread: was it computing, blocked itself, or ready without a core during the wait? A thread's waits are nearly always ended by the
+// same thread, so the one that ended the last is read when the next begins. Called with G held; two clock reads a wait, on the presenting thread only
+static uint64_t blocked_ns(const thr_t *t, uint64_t now) { return t->blk_ns + (t->blk_t0 && now > t->blk_t0 ? now - t->blk_t0 : 0); }
+static void gw_watch_begin(thr_t *t, uint64_t now) {
+    thr_t *by = t->gw_takes && t->gw_by ? h_peek(t->gw_by, O_THREAD) : NULL;
+    t->gw_by_cpu = by && by->mport && !by->exited ? plat_thread_cpu_us(by->mport) : -1;
+    if (t->gw_by_cpu < 0) return;
+    t->gw_by_blk = blocked_ns(by, now);
+    if (!by->gw_takes) { by->gw_max_ns = 0; by->gw_max_by = 0; }   // its longest wait from here on (a thread that takes its own keeps it)
+}
+static void gw_watch_end(thr_t *t, uint64_t now, uint64_t d) {
+    uint32_t by_h = t->woke ? t->woke_by : 0;
+    if (by_h && by_h == t->gw_by && t->gw_by_cpu >= 0 && d >= 20000000ull && d >= t->gw_max_ns) {
+        thr_t *by = h_peek(by_h, O_THREAD); int64_t c = by && by->mport && !by->exited ? plat_thread_cpu_us(by->mport) : -1;
+        if (c >= t->gw_by_cpu) {
+            double cpu = (c - t->gw_by_cpu) / 1e3, blk = (blocked_ns(by, now) - t->gw_by_blk) / 1e6, rest = d / 1e6 - cpu - blk;
+            snprintf(t->gw_did, sizeof t->gw_did, " (meanwhile on a core %.1f, blocked %.1f (longest %.1f, ended by %#x), neither %.1f)", cpu, blk, by->gw_max_ns / 1e6, by->gw_max_by, rest > 0 ? rest : 0.0);
+        }
+    }
+    if (by_h && d >= 2000000ull) t->gw_by = by_h;
+}
 // Suspend until woken or timed out (ns<0 infinite, 0 immediate timeout); returns wres or R_TIMEOUT
 static int64_t block_wait(thr_t *t, int kind, int64_t ns);
 static int64_t block(thr_t *t, int kind, int64_t ns) {
@@ -320,8 +344,12 @@ static int64_t block(thr_t *t, int kind, int64_t ns) {
     uint64_t t0 = now_ns(); t->woke_by = 0;
     if (g_guest_wait_trace && kind == 3) t->w_signal_ns = 0;
     t->w_t0 = t0; t->w_ns = ns;   // since when and with what timeout, for the state dump
+    if (t->gw_takes) gw_watch_begin(t, t0);
+    t->blk_t0 = t0;
     int64_t r = block_wait(t, kind, ns);
-    uint64_t d = now_ns() - t0; t->gw_ns += d;
+    uint64_t t1 = now_ns(), d = t1 - t0; t->gw_ns += d; t->blk_ns += d; t->blk_t0 = 0;
+    if (d > t->gw_max_ns) t->gw_did[0] = 0;
+    if (t->gw_takes) gw_watch_end(t, t1, d);
     t->w_dur += d;   // for the thread's SVC history (svc_thread)
     if (d > t->gw_max_ns) {
         t->gw_max_ns = d;
@@ -934,7 +962,7 @@ int dm_guest_wait_take(uint64_t *total_ns, uint64_t *max_ns, uint64_t *sleep_ns,
     else if (n) {
         thr_t *by = t->gw_max_by ? h_peek(t->gw_max_by, O_THREAD) : NULL; char nb[48]; int k = t->gw_max_kind >= 0 && t->gw_max_kind <= 4 ? t->gw_max_kind : 0;
         if (!t->gw_max_ns) what[0] = 0;
-        else if (by) snprintf(what, n, "%s, ended by %#x '%s'", g_wkname[k], by->handle, thr_name(by, nb, sizeof nb));
+        else if (by) snprintf(what, n, "%s, ended by %#x '%s'%s", g_wkname[k], by->handle, thr_name(by, nb, sizeof nb), t->gw_did);
         else snprintf(what, n, "%s, ended by %s", g_wkname[k], t->gw_max_by ? "an exited thread" : "a host thread or its timeout");
         if (t->gw_before_signal_ns) {
             size_t used = strlen(what);
@@ -946,6 +974,7 @@ int dm_guest_wait_take(uint64_t *total_ns, uint64_t *max_ns, uint64_t *sleep_ns,
                      t->gw_before_signal_ns / 1e6, (t->gw_max_ns - t->gw_before_signal_ns) / 1e6);
         }
     }
+    t->gw_takes = 1; t->gw_did[0] = 0;
     t->gw_ns = t->gw_max_ns = t->gw_before_signal_ns = 0; t->gw_max_by = 0; t->gw_max_kind = 0;
     pthread_mutex_unlock(&G);
     return 1;
