@@ -235,7 +235,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
             {
                 1 => x.Bits(40, 62) == 0 && !x.Bit(91),
                 4 => !x.Bit(91),
-                5 => x.Bits(32, 40) == 0 && x.Bits(59, 62) == 0 && !x.Bit(91),
+                // Bit 91 names the buffer by a handle, whose uniform register is at 32..37.
+                5 => x.Bits(x.Bit(91) ? 38 : 32, 40) == 0 && x.Bits(59, 62) == 0 && (!x.Bit(91) || x.Bits(54, 59) == 0),
                 6 => x.Bits(38, 62) == 0 && x.Bit(91),
                 _ => false,
             };

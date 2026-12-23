@@ -231,3 +231,16 @@ class FloatSet(unittest.TestCase):
     def test_ordinary(self):
         self.check(op=13, pred=True, ftz=False, mb=1)
         self.check(op=2, ftz=False)
+
+    def test_buffer_named_by_a_handle_flushes_too(self):
+        # bit 91 in form 5: UR4 and UR5 hold the buffer's handle, the offset stays at 38
+        handle = inst(0xab9, 4, 0, ((54, 5, 3), (73, 3, 5)))
+        for pred in (False, True):
+            for ftz in (False, True):
+                word = compare(4, pred, form=5, b=(0, 8), ftz=ftz)
+                bindless = (int.from_bytes(word, 'little') | 1 << 91 | 4 << 32).to_bytes(16, 'little')
+                code = pixel(word)
+                self.assertEqual(code.count(word), 1)
+                asm = fixture.IndexedFragmentInterpolation.translate(self, code.replace(word, handle + bindless), 'sm86')
+                self.assertIn('OpConvertUToPtr', asm)
+                self.assertEqual(f' {0x7f800000}\n' in asm, ftz, (pred, ftz))
