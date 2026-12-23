@@ -2200,3 +2200,20 @@ uint32_t *vka_spv_fair(const uint32_t *w, size_t nw, size_t *out_nw) {
     if (!ok || !imported || !signalled) { free(o.w); return NULL; }
     o.w[3] += 2; *out_nw = o.n; return o.w;
 }
+uint32_t *vka_spv_centroid(const uint32_t *w, size_t nw, size_t *out_nw) {
+    *out_nw = 0;
+    if (nw < 5 || w[0] != 0x07230203) return NULL;
+    uint32_t *o = NULL; size_t n = 5;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw) { free(o); return NULL; }
+        int mark = op == 71 && len == 3 && w[i + 2] == 16;   // OpDecorate, Centroid
+        if (mark && !o) { if (!(o = malloc(nw * 4))) return NULL; memcpy(o, w, i * 4); }
+        if (o && !mark) memcpy(o + n, w + i, len * 4);
+        if (!mark) n += len;
+        if (op == OpFunction) { if (!o) return NULL; memcpy(o + n, w + i + len, (nw - i - len) * 4); n += nw - i - len; break; }   // (no decorations after the first function)
+        i += len;
+    }
+    if (o) *out_nw = n;
+    return o;
+}

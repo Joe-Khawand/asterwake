@@ -478,28 +478,76 @@ static VkResult VKAPI_CALL csm_fair(VkDevice d, const VkShaderModuleCreateInfo *
     VkResult r = csm_rl(d, &c2, a, m);
     free(o); return r;
 }
+// ---------- Centroid inputs (DM_VK_CENTROID, vka_spv_centroid) ----------
+// With one sample a pixel's centroid is its centre, but Adreno pays for the mark all the same: Ocarina of Time's largest materials took up to 1.8 times as long with it as
+// without (the Thor, 2026-12-23). So a module is made without it, and a pipeline with several samples takes the module of the words as they were (vka_shader_pfb_pick)
+// ponytail: a coarse shading rate has centroids of its own at a triangle's edge; the pipeline does not know the rate, so those read the centre, as before the mark was translated
+typedef struct { VkShaderModule mod, full; uint32_t *w; size_t nb; } cen_twin;
+static cen_twin *g_cen; static size_t g_ncen, g_cencap; static pthread_mutex_t g_cenmu = PTHREAD_MUTEX_INITIALIZER;
+static int cen_keep(VkShaderModule m, const uint32_t *w, size_t nb) {
+    uint32_t *c = malloc(nb); if (!c) return 0;
+    memcpy(c, w, nb);
+    pthread_mutex_lock(&g_cenmu);
+    if (g_ncen == g_cencap) { size_t nc = g_cencap ? 2 * g_cencap : 256; cen_twin *n = realloc(g_cen, nc * sizeof *n); if (n) { g_cen = n; g_cencap = nc; } }
+    int ok = g_ncen < g_cencap; if (ok) g_cen[g_ncen++] = (cen_twin){m, VK_NULL_HANDLE, c, nb};
+    pthread_mutex_unlock(&g_cenmu);
+    if (!ok) free(c);
+    return ok;
+}
+static VkShaderModule cen_full(VkShaderModule m) {
+    VkShaderModule r = m;
+    pthread_mutex_lock(&g_cenmu);
+    for (size_t i = 0; i < g_ncen; i++) if (g_cen[i].mod == m) {
+        VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = g_cen[i].nb, .pCode = g_cen[i].w};
+        if (!g_cen[i].full && csm_fair(V.dev, &ci, NULL, &g_cen[i].full)) { g_cen[i].full = VK_NULL_HANDLE; VRED_ONCE("a pixel module with its centroid inputs was not made: a multisampled draw reads them at the pixel's centre"); }
+        if (g_cen[i].full) r = g_cen[i].full;
+        break;
+    }
+    pthread_mutex_unlock(&g_cenmu);
+    return r;
+}
+static void dsm_twins(VkDevice d, VkShaderModule m, const VkAllocationCallbacks *a);
+static VkResult csm_cen(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
+    size_t on = 0; uint32_t *o = d == V.dev && !VKA_ENV("DM_VK_CENTROID", 0) && ci && ci->pCode ? vka_spv_centroid(ci->pCode, ci->codeSize / 4, &on) : NULL;
+    if (!o) return csm_fair(d, ci, a, m);
+    VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
+    VkResult r = csm_fair(d, &c2, a, m);
+    free(o);
+    if (r || cen_keep(*m, ci->pCode, ci->codeSize)) return r;
+    dsm_twins(d, *m, a); return csm_fair(d, ci, a, m);   // (out of memory for the words: the module as it was, right for every pipeline)
+}
 static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
-    VkResult r = csm_fair(d, ci, a, m);
+    VkResult r = csm_cen(d, ci, a, m);
     if (!r && d == V.dev) atomic_fetch_add_explicit(&g_mod_made, 1, memory_order_relaxed);
     return r;
 }
 void vka_shader_mod_stats(uint64_t *made, uint64_t *freed) { *made = atomic_load(&g_mod_made); *freed = atomic_load(&g_mod_freed); }
-static void VKAPI_CALL dsm_pfb(VkDevice d, VkShaderModule m, const VkAllocationCallbacks *a) {
+static void dsm_twins(VkDevice d, VkShaderModule m, const VkAllocationCallbacks *a) {
     VkShaderModule late = VK_NULL_HANDLE;
-    if (m) atomic_fetch_add_explicit(&g_mod_freed, 1, memory_order_relaxed);
     if (m) { pthread_mutex_lock(&g_twmu);
              for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == m) { late = g_tw[i].late; g_tw[i] = g_tw[--g_ntw]; break; }
              pthread_mutex_unlock(&g_twmu); }
     if (late) g_dsm_next(d, late, a);
     g_dsm_next(d, m, a);
 }
+static void VKAPI_CALL dsm_pfb(VkDevice d, VkShaderModule m, const VkAllocationCallbacks *a) {
+    cen_twin t = {0};
+    if (m) atomic_fetch_add_explicit(&g_mod_freed, 1, memory_order_relaxed);
+    if (m) { pthread_mutex_lock(&g_cenmu);
+             for (size_t i = 0; i < g_ncen; i++) if (g_cen[i].mod == m) { t = g_cen[i]; g_cen[i] = g_cen[--g_ncen]; break; }
+             pthread_mutex_unlock(&g_cenmu); }
+    free(t.w);
+    if (t.full) dsm_twins(d, t.full, a);
+    dsm_twins(d, m, a);
+}
 void vka_shader_pfb_hook(void) {
     if (!vk.vkCreateShaderModule || vk.vkCreateShaderModule == csm_pfb || !vk.vkDestroyShaderModule) return;
     g_csm_next = vk.vkCreateShaderModule; vk.vkCreateShaderModule = csm_pfb;
     g_dsm_next = vk.vkDestroyShaderModule; vk.vkDestroyShaderModule = dsm_pfb;
 }
-VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func) {
+VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples) {
     if (!m) return m;
+    if (samples > 1) m = cen_full(m);
     VkShaderModule r = m;
     pthread_mutex_lock(&g_twmu);
     for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == m) { if (a2c || (g_tw[i].kind == 2 && alpha_func)) r = g_tw[i].late; break; }

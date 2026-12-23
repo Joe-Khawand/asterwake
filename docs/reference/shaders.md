@@ -1399,6 +1399,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
   - Checked by `dm/gfx/tests/test_vk_gmem_helpers.py` (a helper of today's shape keeps its 13 steps and every branch; the older shape keeps 13 steps, takes the sink and its log ORs 0; it fails on 600ace5d with 6 steps) and `dm/host/tests/t_android_gmem.c` (the table read as the helper reads it: 600 pools, each address finds its pool by hint or search, entry 0's sink intact).
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md), by review: its terrain needs the search past entry 63. Not checked on a phone.
 
+### Centroid inputs cost time without multisampling on Adreno
+
+- **Symptom:** a game's large materials take longer than before the translator carried over the centroid mark, with the same picture: Ocarina of Time's castle road went from 41.2 to 42.9 ms of GPU time a frame on the AYN Thor, one pixel shader from 0.87 to 1.61 ms for the same three draws.
+- **Cause:** with one sample a pixel's centroid is its centre, but the driver still asks the hardware for a second set of coordinates, and Adreno 740 pays for it.
+- **Fix:** `csm_cen` (`vka_shader.c`) makes every module without the mark (`vka_spv_centroid`). A pipeline with several samples takes the module with it (`vka_shader_pfb_pick`). `DM_VK_CENTROID=1` keeps the mark everywhere.
+- **Check:** `t_android_spvpatch` puts marks into a module and takes them out again, word for word.
+
 ### Raw global memory loads one block each on Turnip
 
 - **Symptom:** (Android, Turnip) a vertex shader that reads memory through pointers it loaded is 10-40x slower than on Qualcomm's driver: in Kokiri Forest the five draws of pixel shaders `06391f2e8fb464d4` / `560bba8ac990993d` took about 27 ms a frame on Turnip v32 (skipping them: 12.9-13.3 → 17.8-18.6 fps), not on Qualcomm's driver. The probe (Adreno 840, 87,576 vertices, a pixel shader that reads every varying) on vertex shader `b1f06157308e3b22`: Turnip 146-171 ms, 58,177 ir3 instructions, 48 registers (4 waves), 253 hardware loops, 1,859 spill stores and 3,832 spill loads; Qualcomm's driver 2.5 ms. Its pixel shaders are not the cost (25 registers, no spills, the same time a pixel on both drivers).

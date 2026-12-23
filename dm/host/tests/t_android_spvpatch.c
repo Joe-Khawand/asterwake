@@ -681,6 +681,16 @@ int main(void) {
             printf("t_android_spvpatch: %s: raw loads %d calls (mode 1), %d (mode 9)\n", rl, got[0], got[1]);
             free(w); }
     }
+    {   // vka_spv_centroid: two marks put before the first decoration are taken out again, word for word; a module without one is left alone
+        size_t pn = sizeof SPV_TRI_VERT / 4, at = 5, xn = 0; while (at < pn && (SPV_TRI_VERT[at] & 0xffff) != 71) at += SPV_TRI_VERT[at] >> 16;
+        CHECK(at < pn, "the selftest vertex shader has a decoration");
+        const uint32_t mark[6] = {3 << 16 | 71, SPV_TRI_VERT[at + 1], 16, 3 << 16 | 71, SPV_TRI_VERT[at + 1], 16};
+        uint32_t *m = malloc((pn + 6) * 4); memcpy(m, SPV_TRI_VERT, at * 4); memcpy(m + at, mark, sizeof mark); memcpy(m + at + 6, SPV_TRI_VERT + at, (pn - at) * 4);
+        uint32_t *x = vka_spv_centroid(m, pn + 6, &xn);
+        CHECK(x && xn == pn && !memcmp(x, SPV_TRI_VERT, pn * 4), "the centroid marks are gone and nothing else is (%zu of %zu words)", xn, pn);
+        free(x); free(m);
+        x = vka_spv_centroid(SPV_TRI_VERT, pn, &xn); CHECK(!x && !xn, "a module without a centroid mark is left alone"); free(x);
+    }
     {   // vka_spv_i64_ptr: the pointer made from the two words, no Int64 left; a real 64-bit use refused; a module without Int64 untouched
         size_t pn = sizeof SPV_I64_PTR / 4, xn = 0; int sites = -1;
         uint32_t *x = vka_spv_i64_ptr(SPV_I64_PTR, pn, &xn, &sites, err, sizeof err);
