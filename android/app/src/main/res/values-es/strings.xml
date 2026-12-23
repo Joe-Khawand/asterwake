@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">Oculto: un juego con opciones de Resolución muestra solo esas</string>
     <string name="settings_installs_from_this_app_are">No se permiten instalaciones desde esta app: no se instaló la actualización</string>
     <string name="settings_keep_the_screen_on_while">Mantener la pantalla encendida al preparar</string>
+    <string name="prepare_only_charging">Preparar solo mientras se carga</string>
     <string name="settings_keeps_the_busiest_threads_off">Mantiene los hilos más ocupados fuera de los núcleos pequeños</string>
     <string name="settings_later">Más tarde</string>
     <string name="settings_lets_adb_commands_add_games">Permite que los comandos adb añadan juegos, inicien Preparar e instalen controladores de GPU. Desactivado: solo tú, en la app</string>
@@ -1759,6 +1760,8 @@
     <string name="groups_next">Siguiente</string>
     <string name="groups_waiting">En espera</string>
     <string name="groups_turn">Espera su turno</string>
+    <string name="groups_first">Hacer este primero</string>
+    <string name="groups_charging">Solo al cargar</string>
     <string name="groups_played">%1$s jugado</string>
     <string name="groups_ready_to_play">Listo para jugar</string>
     <string name="groups_getting_ready">Preparándose, %1$s</string>
@@ -1786,6 +1789,7 @@
     <string name="job_interrupted">Interrumpido en %1$s</string>
     <string name="job_by_you">por ti</string>
     <string name="job_battery">batería por debajo del 20 %: conecta el cargador para continuar</string>
+    <string name="job_charger">conecta el cargador para continuar</string>
     <string name="job_hot">el teléfono está demasiado caliente: continuará cuando se enfríe</string>
     <string name="job_limit">límite diario de Android para el trabajo en segundo plano. Continúa mientras el teléfono se carga, o abre la app y toca Reanudar</string>
     <string name="job_refused">Android no permitió iniciarlo en segundo plano: abre la app y toca Reanudar</string>
@@ -1830,6 +1834,7 @@
     <string name="help_driver_features">Activa o desactiva partes del controlador gráfico</string>
     <string name="help_hold_resolution">Evita que el juego baje su propia imagen</string>
     <string name="help_keep_chip_awake">Puede arreglar fotogramas bajos atascados. Se calienta más</string>
+    <string name="help_only_charging">Reserva la batería para jugar. La preparación espera al cargador</string>
     <string name="help_skip_waits">Puede ir más rápido. Puede bloquear el chip gráfico</string>
     <string name="help_group_objects">Dibuja de una vez las cosas repetidas</string>
     <string name="help_older_drawing">Puede ir más rápido en algunos móviles</string>

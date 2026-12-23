@@ -68,6 +68,7 @@ import java.util.regex.Pattern;
 public final class PackService extends Service {
     static final String ACTION_START = "dev.nxnative.android.pack.START", ACTION_PAUSE = "dev.nxnative.android.pack.PAUSE";
     static final String ACTION_RESUME_QUEUE = "dev.nxnative.android.pack.RESUME_QUEUE", ACTION_CANCEL_QUEUED = "dev.nxnative.android.pack.CANCEL_QUEUED";
+    static final String ACTION_QUEUE_FIRST = "dev.nxnative.android.pack.QUEUE_FIRST";
     static final String EXTRA_AUTOMATIC = "automatic";
     static final String EXTRA_RESUME_REPLY = "resume_reply";
     static final String ACTION_GPU_RECHECK = "dev.nxnative.android.pack.GPU_RECHECK", EXTRA_RECHECK_REPLY = "recheck_reply";
@@ -190,6 +191,12 @@ public final class PackService extends Service {
         if (ACTION_CANCEL_QUEUED.equals(action)) {
             List<String> waiting = queued(this);
             if (waiting.remove(path)) storeQueue(waiting, active(this));
+            if (worker == null) stopSelf(startId);
+            return worker == null ? START_NOT_STICKY : restartWithQueue();
+        }
+        if (ACTION_QUEUE_FIRST.equals(action)) {   // Do this first: only the order of the waiting games changes, the running job goes on
+            List<String> waiting = queued(this);
+            if (PrepareQueue.first(waiting, path)) storeQueue(waiting, active(this));
             if (worker == null) stopSelf(startId);
             return worker == null ? START_NOT_STICKY : restartWithQueue();
         }
@@ -318,7 +325,7 @@ public final class PackService extends Service {
 
     private static boolean recoverable(Job j, boolean remembered) {
         return !j.gpuUserPaused() && ("running".equals(j.state()) || remembered && "pending".equals(j.state())
-                || "paused".equals(j.state()) && "play".equals(j.reason()));
+                || "paused".equals(j.state()) && PackPolicy.waits(j.reason()));
     }
 
     private void prepareWorker(Job j, boolean userStart, boolean receiptOnly, android.os.ResultReceiver reply) {
@@ -602,17 +609,18 @@ public final class PackService extends Service {
 
     private String readings() { return PackPolicy.readings(batteryPct, charging, thermal, headroom()); }
 
-    /** The automatic pause (PackPolicy): below 20 % on battery, or while one of this app's games runs (not in the GPU pass, which waits for play its own way). Heat does not pause: a step started hot uses one worker */
+    /** The automatic pause (PackPolicy): below 20 % on battery, or while one of this app's games runs (not in the GPU pass, which waits for play its own way), or off the charger when the player chose Only while charging (a renewal after an update is short and goes on). Heat does not pause: a step started hot uses one worker */
     private void policy() {
         Job j = job;
         boolean playing = !gpuRecheckOnly && (j == null || !j.gpuPhase()) && Ondevice.gameRunning(this);
-        String r = PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, playing);
+        String r = PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, playing, !gpuRecheckOnly && Prefs.onlyCharging(this));
         String was = autoReason;
         autoReason = r;
         boolean working = worker != null && worker.isAlive();
         if (r != null && !r.equals(was)) {
             String why = r.equals("battery") ? "battery below " + PackPolicy.BATTERY_MIN + " % and not charging"
-                    : r.equals("play") ? "a game of this app runs, so it has the memory; the job goes on when it ends" : "thermal status " + PackPolicy.thermalName(thermal);
+                    : r.equals("play") ? "a game of this app runs, so it has the memory; the job goes on when it ends"
+                    : r.equals("charger") ? "set to prepare only while charging" : "thermal status " + PackPolicy.thermalName(thermal);
             if (working) stepLog(j, "pausing: " + r + ": " + why + "; " + readings());
             else Log.i(TAG, "pausing: " + r + " (no job running): " + readings());
             stopDecoder();
@@ -970,12 +978,12 @@ public final class PackService extends Service {
         if (autoReason == null) return stopReason == null;
         if (wake.isHeld()) wake.release();
         String shown = null;
-        boolean yield = "play".equals(autoReason);   // no tool runs while a game plays: its shader layer builds meanwhile (PackLock.yieldJob); the step loop's waitForLayer stops it after
-        if (yield) PackLock.yieldJob();
+        boolean yielded = false;   // no tool runs while a game plays: its shader layer builds meanwhile (PackLock.yieldJob); the step loop's waitForLayer stops it after
         try {
             synchronized (lock) {
                 String r;
                 while ((r = autoReason) != null && stopReason == null) {
+                    if (!yielded && "play".equals(r)) { PackLock.yieldJob(); yielded = true; }   // also when the game starts during another pause
                     if (!r.equals(shown)) {   // the card and the notification: why, the readings, and whether Go on anyway applies
                         shown = r;
                         j.state("paused", r, null);
@@ -986,7 +994,7 @@ public final class PackService extends Service {
                 }
             }
         } finally {
-            if (yield) PackLock.reclaimJob();
+            if (yielded) PackLock.reclaimJob();
         }
         if (stopReason != null) return false;
         wake.acquire(WAKE_MS);

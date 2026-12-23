@@ -28,6 +28,9 @@ public final class PrepareQueueJvmTest {
         }
         reader.interrupt(); reader.join();
         check(!failed[0]);
+        List<String> line = new java.util.ArrayList<>(List.of("/a", "/b", "/c"));
+        check(PrepareQueue.first(line, "/c") && line.equals(List.of("/c", "/a", "/b"))); // do this first
+        check(!PrepareQueue.first(line, "/c") && !PrepareQueue.first(line, "/x") && line.equals(List.of("/c", "/a", "/b"))); // next already, or not waiting
         System.out.println("ok");
     }
 

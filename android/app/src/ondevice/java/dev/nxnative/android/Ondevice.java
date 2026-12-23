@@ -770,6 +770,11 @@ final class Ondevice {
         if (i.getBooleanExtra("ondevice_go_on", false) && panel != null) panel.goOnAnyway("adb");
     }
 
+    /** Do this first: the waiting game comes before the others in the queue */
+    static void first(android.app.Activity a, String path) {
+        a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_QUEUE_FIRST).putExtra(PackService.EXTRA_JOB, path));
+    }
+
     private static final class Panel implements ServiceConnection {
         final MainActivity a;
         final LinearLayout view, card;
@@ -949,9 +954,15 @@ final class Ondevice {
             }
             PadFocus.Builder dialog = new PadFocus.Builder(a);
             dialog.setTitle(Tx.s(R.string.prepare_queue))
-                    .setItems(labels, (d, i) -> confirm(Tx.s(R.string.prepare_queue), Tx.s(R.string.prepare_cancel_queued_name, labels[i]),
-                            Tx.s(R.string.common_remove), () -> a.startService(new Intent(a, PackService.class)
-                                    .setAction(PackService.ACTION_CANCEL_QUEUED).putExtra(PackService.EXTRA_JOB, paths.get(i)))))
+                    .setItems(labels, (d, i) -> {
+                        PadFocus.Builder one = new PadFocus.Builder(a);
+                        one.setTitle(labels[i]).setMessage(Tx.s(R.string.prepare_cancel_queued_name, labels[i]))
+                                .setPositiveButton(Tx.s(R.string.common_remove), (q, w) -> a.startService(new Intent(a, PackService.class)
+                                        .setAction(PackService.ACTION_CANCEL_QUEUED).putExtra(PackService.EXTRA_JOB, paths.get(i))))
+                                .setNegativeButton(Tx.s(R.string.common_cancel), null);
+                        if (i > 0) one.setNeutralButton(Tx.s(R.string.groups_first), (q, w) -> first(a, paths.get(i)));
+                        one.show();
+                    })
                     .setNegativeButton(Tx.s(R.string.common_close), null);
             if (!alive()) dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> {
                 // A timed-out service can leave only the queue, with no active job to tell us why it stopped.

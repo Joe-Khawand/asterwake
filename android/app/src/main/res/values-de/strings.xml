@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">Ausgeblendet: Ein Spiel mit Auflösungsoptionen zeigt nur diese</string>
     <string name="settings_installs_from_this_app_are">Installationen aus dieser App sind nicht erlaubt: Das Update wurde nicht installiert</string>
     <string name="settings_keep_the_screen_on_while">Bildschirm beim Vorbereiten eingeschaltet lassen</string>
+    <string name="prepare_only_charging">Nur beim Laden vorbereiten</string>
     <string name="settings_keeps_the_busiest_threads_off">Hält die ausgelastetsten Threads von den kleinen Kernen fern</string>
     <string name="settings_later">Später</string>
     <string name="settings_lets_adb_commands_add_games">Erlaubt ADB-Befehlen, Spiele hinzuzufügen, Vorbereiten zu starten und GPU-Treiber zu installieren. Aus: nur du, in der App</string>
@@ -1751,6 +1752,8 @@
     <string name="groups_next">Als Nächstes</string>
     <string name="groups_waiting">Wartet</string>
     <string name="groups_turn">Wartet, bis es an der Reihe ist</string>
+    <string name="groups_first">Zuerst dieses</string>
+    <string name="groups_charging">Nur beim Laden</string>
     <string name="groups_played">%1$s gespielt</string>
     <string name="groups_ready_to_play">Spielbereit</string>
     <string name="groups_getting_ready">In Vorbereitung, %1$s</string>
@@ -1778,6 +1781,7 @@
     <string name="job_interrupted">Unterbrochen bei %1$s</string>
     <string name="job_by_you">von dir</string>
     <string name="job_battery">Akku unter 20 %: Zum Fortsetzen das Ladegerät anschließen</string>
+    <string name="job_charger">Zum Fortsetzen das Ladegerät anschließen</string>
     <string name="job_hot">Das Handy ist zu heiß: Es geht weiter, wenn es abgekühlt ist</string>
     <string name="job_limit">Androids Tageslimit für Arbeit im Hintergrund. Es geht weiter, während das Handy lädt, oder öffne die App und tippe auf Fortsetzen</string>
     <string name="job_refused">Android hat den Start im Hintergrund nicht erlaubt: Öffne die App und tippe auf Fortsetzen</string>
@@ -1822,6 +1826,7 @@
     <string name="help_driver_features">Schaltet Teile des Grafiktreibers ein oder aus</string>
     <string name="help_hold_resolution">Hindert das Spiel daran, sein Bild selbst zu verkleinern</string>
     <string name="help_keep_chip_awake">Kann eine festhängende niedrige Bildrate beheben. Wird wärmer</string>
+    <string name="help_only_charging">Spart den Akku fürs Spielen. Das Vorbereiten wartet auf das Ladegerät</string>
     <string name="help_skip_waits">Kann schneller laufen. Kann den Grafikchip einfrieren</string>
     <string name="help_group_objects">Zeichnet Wiederholtes in einem Zug</string>
     <string name="help_older_drawing">Kann auf manchen Handys schneller laufen</string>

@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">Gizli: Çözünürlük seçenekleri olan oyun yalnızca onları gösterir</string>
     <string name="settings_installs_from_this_app_are">Bu uygulamadan kurulumlara izin verilmiyor: güncelleme kurulmadı</string>
     <string name="settings_keep_the_screen_on_while">Hazırlarken ekranı açık tut</string>
+    <string name="prepare_only_charging">Yalnızca şarj olurken hazırla</string>
     <string name="settings_keeps_the_busiest_threads_off">En yoğun iş parçacıklarını küçük çekirdeklerden uzak tutar</string>
     <string name="settings_later">Sonra</string>
     <string name="settings_lets_adb_commands_add_games">adb komutlarının oyun eklemesine, Hazırla\'yı başlatmasına ve GPU sürücüsü kurmasına izin verir. Kapalı: yalnızca siz, uygulamada</string>
@@ -1751,6 +1752,8 @@
     <string name="groups_next">Sıradaki</string>
     <string name="groups_waiting">Bekliyor</string>
     <string name="groups_turn">Sırasını bekliyor</string>
+    <string name="groups_first">Önce bunu yap</string>
+    <string name="groups_charging">Yalnızca şarjda</string>
     <string name="groups_played">%1$s oynandı</string>
     <string name="groups_ready_to_play">Oynamaya hazır</string>
     <string name="groups_getting_ready">Hazırlanıyor, %1$s</string>
@@ -1778,6 +1781,7 @@
     <string name="job_interrupted">Şurada kesildi: %1$s</string>
     <string name="job_by_you">senin tarafından</string>
     <string name="job_battery">pil yüzde 20\'nin altında: devam etmek için şarj cihazını tak</string>
+    <string name="job_charger">devam etmek için şarj cihazını takın</string>
     <string name="job_hot">telefon çok sıcak: soğuyunca devam eder</string>
     <string name="job_limit">Android\'in arka plan çalışması için günlük sınırı. Telefon şarj olurken devam eder ya da uygulamayı açıp Sürdür\'e dokun</string>
     <string name="job_refused">Android arka planda başlamasına izin vermedi: uygulamayı açıp Sürdür\'e dokun</string>
@@ -1822,6 +1826,7 @@
     <string name="help_driver_features">Grafik sürücüsünün parçalarını açar veya kapatır</string>
     <string name="help_hold_resolution">Oyunun kendi görüntüsünü düşürmesini önler</string>
     <string name="help_keep_chip_awake">Düşükte takılan kare hızını düzeltebilir. Daha çok ısınır</string>
+    <string name="help_only_charging">Pili oynamaya ayırır. Hazırlama şarj cihazını bekler</string>
     <string name="help_skip_waits">Daha hızlı çalışabilir. Grafik çipini dondurabilir</string>
     <string name="help_group_objects">Tekrarlanan şeyleri tek seferde çizer</string>
     <string name="help_older_drawing">Bazı telefonlarda daha hızlı çalışabilir</string>

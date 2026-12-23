@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">Скрыто: в играх с выбором разрешения показаны только эти варианты</string>
     <string name="settings_installs_from_this_app_are">Установка из этого приложения запрещена. Обновление не установлено</string>
     <string name="settings_keep_the_screen_on_while">Не выключать экран во время подготовки</string>
+    <string name="prepare_only_charging">Подготавливать только при зарядке</string>
     <string name="settings_keeps_the_busiest_threads_off">Не даёт самым загруженным потокам выполняться на малых ядрах</string>
     <string name="settings_later">Позже</string>
     <string name="settings_lets_adb_commands_add_games">Разрешает добавлять игры, запускать подготовку и устанавливать драйверы GPU командами adb. Если отключено, это можно делать только вручную в приложении</string>
@@ -1766,6 +1767,8 @@
     <string name="groups_next">Следующая</string>
     <string name="groups_waiting">Ожидает</string>
     <string name="groups_turn">Ждёт своей очереди</string>
+    <string name="groups_first">Сначала эту</string>
+    <string name="groups_charging">Только при зарядке</string>
     <string name="groups_played">Время в игре: %1$s</string>
     <string name="groups_ready_to_play">Готова к игре</string>
     <string name="groups_getting_ready">Подготовка, %1$s</string>
@@ -1793,6 +1796,7 @@
     <string name="job_interrupted">Прервано: %1$s</string>
     <string name="job_by_you">остановлено вами</string>
     <string name="job_battery">заряд ниже 20 %: подключите зарядку, чтобы продолжить</string>
+    <string name="job_charger">подключите зарядное устройство, чтобы продолжить</string>
     <string name="job_hot">телефон слишком горячий: работа продолжится, когда он остынет</string>
     <string name="job_limit">дневной лимит Android на работу в фоне. Работа идёт, пока телефон заряжается, или откройте приложение и нажмите «Продолжить»</string>
     <string name="job_refused">Android не разрешил запуск в фоне: откройте приложение и нажмите «Продолжить»</string>
@@ -1837,6 +1841,7 @@
     <string name="help_driver_features">Включает и выключает части графического драйвера</string>
     <string name="help_hold_resolution">Не даёт игре снижать своё качество</string>
     <string name="help_keep_chip_awake">Может исправить застрявшую низкую частоту. Греется сильнее</string>
+    <string name="help_only_charging">Бережёт заряд для игры. Подготовка ждёт подключения зарядки</string>
     <string name="help_skip_waits">Может работать быстрее. Может подвесить графический чип</string>
     <string name="help_group_objects">Рисует повторяющееся за один раз</string>
     <string name="help_older_drawing">Может работать быстрее на некоторых телефонах</string>

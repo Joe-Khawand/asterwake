@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">非表示：解像度を選べるゲームではその選択肢だけを表示します</string>
     <string name="settings_installs_from_this_app_are">このアプリからのインストールが許可されていないため、更新をインストールできませんでした</string>
     <string name="settings_keep_the_screen_on_while">準備中は画面をオンに保つ</string>
+    <string name="prepare_only_charging">充電中のみ準備する</string>
     <string name="settings_keeps_the_busiest_threads_off">負荷の高いスレッドが低性能コアで動かないようにします</string>
     <string name="settings_later">後で</string>
     <string name="settings_lets_adb_commands_add_games">adbコマンドでゲームの追加、準備の開始、GPUドライバのインストールを許可します。オフの場合はアプリ内でのみ操作できます</string>
@@ -1742,6 +1743,8 @@
     <string name="groups_next">次</string>
     <string name="groups_waiting">待機中</string>
     <string name="groups_turn">順番を待っています</string>
+    <string name="groups_first">これを先に準備</string>
+    <string name="groups_charging">充電中のみ</string>
     <string name="groups_played">プレイ時間 %1$s</string>
     <string name="groups_ready_to_play">プレイできます</string>
     <string name="groups_getting_ready">準備中、%1$s</string>
@@ -1769,6 +1772,7 @@
     <string name="job_interrupted">%1$s で中断しました</string>
     <string name="job_by_you">あなたの操作</string>
     <string name="job_battery">バッテリーが 20 % 未満です。続けるには充電器をつないでください</string>
+    <string name="job_charger">続けるには充電器をつないでください</string>
     <string name="job_hot">本体が熱くなりすぎています。冷めると再開します</string>
     <string name="job_limit">バックグラウンド作業に対する Android の 1 日の上限です。充電中に続きます。またはアプリを開いて「再開」をタップしてください</string>
     <string name="job_refused">Android がバックグラウンドでの開始を許可しませんでした。アプリを開いて「再開」をタップしてください</string>
@@ -1813,6 +1817,7 @@
     <string name="help_driver_features">グラフィックドライバーの一部をオン・オフします</string>
     <string name="help_hold_resolution">ゲームが自分で画質を下げるのを防ぎます</string>
     <string name="help_keep_chip_awake">低いままのフレームレートが直ることがあります。熱くなります</string>
+    <string name="help_only_charging">バッテリーをプレイ用に残します。充電器をつなぐまで準備を待ちます</string>
     <string name="help_skip_waits">速くなることがあります。グラフィックチップが固まることもあります</string>
     <string name="help_group_objects">繰り返しの物を一度に描きます</string>
     <string name="help_older_drawing">一部のスマホで速くなることがあります</string>

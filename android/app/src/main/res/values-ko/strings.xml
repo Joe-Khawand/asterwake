@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">숨김: 해상도 선택지가 있는 게임은 그 선택지만 표시해요</string>
     <string name="settings_installs_from_this_app_are">이 앱에서 설치가 허용되지 않아 업데이트를 설치하지 못했어요</string>
     <string name="settings_keep_the_screen_on_while">준비하는 동안 화면 켜두기</string>
+    <string name="prepare_only_charging">충전 중에만 준비</string>
     <string name="settings_keeps_the_busiest_threads_off">가장 바쁜 스레드를 저성능 코어에서 빼요</string>
     <string name="settings_later">나중에</string>
     <string name="settings_lets_adb_commands_add_games">adb 명령으로 게임 추가, 준비 시작, GPU 드라이버 설치를 허용해요. 끄면 앱에서 직접만 할 수 있어요</string>
@@ -1743,6 +1744,8 @@
     <string name="groups_next">다음</string>
     <string name="groups_waiting">대기 중</string>
     <string name="groups_turn">차례를 기다리는 중</string>
+    <string name="groups_first">이 게임 먼저</string>
+    <string name="groups_charging">충전 중에만</string>
     <string name="groups_played">%1$s 플레이함</string>
     <string name="groups_ready_to_play">플레이 가능</string>
     <string name="groups_getting_ready">준비 중, %1$s</string>
@@ -1770,6 +1773,7 @@
     <string name="job_interrupted">%1$s에서 중단됨</string>
     <string name="job_by_you">사용자가 멈춤</string>
     <string name="job_battery">배터리가 20 % 미만입니다. 계속하려면 충전기를 연결하세요</string>
+    <string name="job_charger">계속하려면 충전기를 연결하세요</string>
     <string name="job_hot">휴대전화가 너무 뜨겁습니다. 식으면 계속됩니다</string>
     <string name="job_limit">백그라운드 작업에 대한 Android의 일일 한도입니다. 충전하는 동안 계속되며, 또는 앱을 열고 재개를 누르세요</string>
     <string name="job_refused">Android가 백그라운드 시작을 허용하지 않았습니다. 앱을 열고 재개를 누르세요</string>
@@ -1814,6 +1818,7 @@
     <string name="help_driver_features">그래픽 드라이버의 일부를 켜거나 끕니다</string>
     <string name="help_hold_resolution">게임이 스스로 화질을 낮추지 못하게 합니다</string>
     <string name="help_keep_chip_awake">낮게 고정된 프레임 속도를 고칠 수 있습니다. 더 뜨거워집니다</string>
+    <string name="help_only_charging">배터리를 플레이용으로 아낍니다. 충전기를 연결할 때까지 준비를 기다립니다</string>
     <string name="help_skip_waits">더 빨라질 수 있습니다. 그래픽 칩이 멈출 수도 있습니다</string>
     <string name="help_group_objects">반복되는 것을 한 번에 그립니다</string>
     <string name="help_older_drawing">일부 휴대폰에서 더 빨라질 수 있습니다</string>

@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">Đã ẩn: trò chơi có các tùy chọn Độ phân giải sẽ chỉ hiển thị các tùy chọn đó</string>
     <string name="settings_installs_from_this_app_are">Không được phép cài đặt từ ứng dụng này nên bản cập nhật chưa được cài đặt</string>
     <string name="settings_keep_the_screen_on_while">Giữ màn hình sáng khi chuẩn bị</string>
+    <string name="prepare_only_charging">Chỉ chuẩn bị khi đang sạc</string>
     <string name="settings_keeps_the_busiest_threads_off">Không để các luồng bận nhất chạy trên nhân tiết kiệm điện</string>
     <string name="settings_later">Để sau</string>
     <string name="settings_lets_adb_commands_add_games">Cho phép lệnh adb thêm trò chơi, bắt đầu Chuẩn bị và cài trình điều khiển GPU. Khi tắt, chỉ bạn mới có thể thao tác trong ứng dụng</string>
@@ -1742,6 +1743,8 @@
     <string name="groups_next">Tiếp theo</string>
     <string name="groups_waiting">Đang chờ</string>
     <string name="groups_turn">Đang chờ đến lượt</string>
+    <string name="groups_first">Làm trò này trước</string>
+    <string name="groups_charging">Chỉ khi đang sạc</string>
     <string name="groups_played">Đã chơi %1$s</string>
     <string name="groups_ready_to_play">Sẵn sàng để chơi</string>
     <string name="groups_getting_ready">Đang chuẩn bị, %1$s</string>
@@ -1769,6 +1772,7 @@
     <string name="job_interrupted">Bị gián đoạn ở %1$s</string>
     <string name="job_by_you">do bạn</string>
     <string name="job_battery">pin dưới 20 %: cắm sạc để tiếp tục</string>
+    <string name="job_charger">cắm sạc để tiếp tục</string>
     <string name="job_hot">điện thoại quá nóng: sẽ tiếp tục khi nguội</string>
     <string name="job_limit">giới hạn hằng ngày của Android cho việc chạy nền. Việc này tiếp tục khi điện thoại đang sạc, hoặc mở ứng dụng và chạm Tiếp tục</string>
     <string name="job_refused">Android không cho bắt đầu trong nền: mở ứng dụng và chạm Tiếp tục</string>
@@ -1813,6 +1817,7 @@
     <string name="help_driver_features">Bật hoặc tắt các phần của trình điều khiển đồ họa</string>
     <string name="help_hold_resolution">Không cho trò chơi tự giảm hình</string>
     <string name="help_keep_chip_awake">Có thể sửa tốc độ khung hình bị kẹt thấp. Máy nóng hơn</string>
+    <string name="help_only_charging">Dành pin để chơi. Việc chuẩn bị chờ đến khi cắm sạc</string>
     <string name="help_skip_waits">Có thể chạy nhanh hơn. Có thể làm treo chip đồ họa</string>
     <string name="help_group_objects">Vẽ các vật lặp lại trong một lần</string>
     <string name="help_older_drawing">Có thể chạy nhanh hơn trên một số máy</string>

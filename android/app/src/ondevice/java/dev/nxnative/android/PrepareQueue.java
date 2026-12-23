@@ -28,5 +28,13 @@ final class PrepareQueue {
         Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 
+    /** Puts a waiting game before the others; false when it does not wait or is the next one already */
+    static boolean first(List<String> waiting, String path) {
+        int at = waiting.indexOf(path);
+        if (at <= 0) return false;
+        waiting.add(0, waiting.remove(at));
+        return true;
+    }
+
     private PrepareQueue() {}
 }

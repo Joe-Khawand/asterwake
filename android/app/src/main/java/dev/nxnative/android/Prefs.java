@@ -780,6 +780,9 @@ final class Prefs {
     /** Keep the screen on while a game is prepared (Settings › System, on by default): Home keeps it on while the job runs and its card shows (Ondevice) */
     static boolean keepScreenPreparing(Context c) { return of(c).getBoolean("keep_screen_preparing", true); }
     static void keepScreenPreparing(Context c, boolean on) { of(c).edit().putBoolean("keep_screen_preparing", on).commit(); }
+    /** Prepare games only while the device charges (PackService.policy reads it at every look) */
+    static boolean onlyCharging(Context c) { return of(c).getBoolean("prepare_only_charging", false); }
+    static void onlyCharging(Context c, boolean on) { of(c).edit().putBoolean("prepare_only_charging", on).commit(); }
 
     /** A picture or name a game's own files lack is asked for on the internet, by title ID (Settings › System, on by default; NetIcons) */
     static boolean onlineDetails(Context c) { return of(c).getBoolean("online_details", true); }

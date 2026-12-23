@@ -25,7 +25,7 @@ final class GroupsSettings {
                     R.string.settings_lower_screen, R.string.companion_title},
             {R.string.common_resolution, R.string.common_frame_rate_cap, R.string.common_dynamic_resolution, R.string.common_upscaler, R.string.common_fsr_sharpness,
                     R.string.settings_frame_generation, R.string.common_volume, R.string.settings_play_with_other_apps_sound, R.string.settings_overlay, R.string.settings_npu,
-                    R.string.common_gpu_driver, R.string.common_use_fast_cores, R.string.common_time_of_day, R.string.settings_building_shaders_label},
+                    R.string.common_gpu_driver, R.string.common_use_fast_cores, R.string.common_time_of_day, R.string.settings_building_shaders_label, R.string.prepare_only_charging},
             {R.string.common_on_screen_controls, R.string.common_button_mapping, R.string.common_rumble, R.string.game_xbox_button_labels, R.string.common_screen_rotation,
                     R.string.settings_controller_in_game_panel, R.string.settings_show_hide_button},
             {R.string.common_users, R.string.settings_backup_before_update, R.string.common_folders, R.string.settings_storage, R.string.home_import_keys_file,

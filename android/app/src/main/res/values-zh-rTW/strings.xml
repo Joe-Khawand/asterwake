@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">隱藏：有解析度選項的遊戲只顯示這些選項</string>
     <string name="settings_installs_from_this_app_are">不允許從本應用程式安裝：更新未安裝</string>
     <string name="settings_keep_the_screen_on_while">準備期間保持螢幕常亮</string>
+    <string name="prepare_only_charging">僅在充電時準備</string>
     <string name="settings_keeps_the_busiest_threads_off">讓最繁忙的執行緒避開小核心</string>
     <string name="settings_later">稍後</string>
     <string name="settings_lets_adb_commands_add_games">允許 adb 命令新增遊戲、開始準備並安裝 GPU 驅動。關閉：只有你能在應用程式中操作</string>
@@ -1744,6 +1745,8 @@
     <string name="groups_next">下一個</string>
     <string name="groups_waiting">等待中</string>
     <string name="groups_turn">正在排隊</string>
+    <string name="groups_first">先準備這個</string>
+    <string name="groups_charging">僅充電時</string>
     <string name="groups_played">已玩 %1$s</string>
     <string name="groups_ready_to_play">可以開始玩</string>
     <string name="groups_getting_ready">準備中，%1$s</string>
@@ -1771,6 +1774,7 @@
     <string name="job_interrupted">在 %1$s 中斷</string>
     <string name="job_by_you">由你暫停</string>
     <string name="job_battery">電量低於 20 %：接上充電器以繼續</string>
+    <string name="job_charger">接上充電器以繼續</string>
     <string name="job_hot">手機過熱：冷卻後會繼續</string>
     <string name="job_limit">Android 對背景工作的每日限制。手機充電時會繼續，或開啟應用程式並點按「繼續」</string>
     <string name="job_refused">Android 不允許在背景啟動：請開啟應用程式並點按「繼續」</string>
@@ -1815,6 +1819,7 @@
     <string name="help_driver_features">開啟或關閉圖形驅動程式的部分功能</string>
     <string name="help_hold_resolution">防止遊戲自行降低畫質</string>
     <string name="help_keep_chip_awake">可能修正一直偏低的影格率。手機會更熱</string>
+    <string name="help_only_charging">把電量留給遊戲。接上充電器後才會準備</string>
     <string name="help_skip_waits">可能更快。也可能讓圖形晶片當住</string>
     <string name="help_group_objects">一次畫完重複的物件</string>
     <string name="help_older_drawing">在部分手機上可能更快</string>

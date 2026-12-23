@@ -8,6 +8,7 @@ import java.util.Locale;
  * <li>battery below 20 % and not charging: the job waits (the card says battery, never heat);</li>
  * <li>one of this app's games runs: the job waits ("play") and goes on when the game ends, so the game has the memory; Android ending the job's process while a game runs
  *     does not count toward the step's failure ({@link #killCounts});</li>
+ * <li>the player chose Only while charging and the phone is not on a charger: the job waits ("charger"), and goes on by itself once it is;</li>
  * <li>heat never pauses it: from thermal status SEVERE (3) the next step starts with ONE worker ({@link #workers}), never none. At critical status Android itself may close the
  *     app; the next start goes on from the step's kept results.</li>
  * </ul>
@@ -45,10 +46,13 @@ final class PackPolicy {
     static final int NONE = 0, LIGHT = 1, MODERATE = 2, SEVERE = 3, CRITICAL = 4, EMERGENCY = 5, SHUTDOWN = 6;
     static final int BATTERY_MIN = 20;
 
-    /** Why the job waits ("battery", "play"), null when it may run. The other arguments are kept for the callers and the tests: heat is not a reason */
-    static String reason(int batteryPct, boolean charging, int thermal, String was, boolean heatOverride, boolean gameRunning) {
-        return batteryPct < BATTERY_MIN && !charging ? "battery" : gameRunning ? "play" : null;
+    /** Why the job waits ("battery", "play", "charger"), null when it may run. The other arguments are kept for the callers and the tests: heat is not a reason */
+    static String reason(int batteryPct, boolean charging, int thermal, String was, boolean heatOverride, boolean gameRunning, boolean onlyCharging) {
+        return batteryPct < BATTERY_MIN && !charging ? "battery" : gameRunning ? "play" : onlyCharging && !charging ? "charger" : null;
     }
+
+    /** Whether the job waits for something that ends by itself, so it comes back after Android ended its process */
+    static boolean waits(String reason) { return "battery".equals(reason) || "play".equals(reason) || "charger".equals(reason); }
 
     /** Whether Android ending the job's process counts toward the step's failure (PackService.MAX_STARTS): not while a game of this app runs, which is what needs the memory */
     static boolean killCounts(boolean gameRunning) { return !gameRunning; }

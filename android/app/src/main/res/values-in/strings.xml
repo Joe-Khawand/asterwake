@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">Tersembunyi: game dengan pilihan Resolusi hanya menampilkan pilihan tersebut</string>
     <string name="settings_installs_from_this_app_are">Penginstalan dari aplikasi ini tidak diizinkan. Pembaruan tidak diinstal</string>
     <string name="settings_keep_the_screen_on_while">Biarkan layar menyala selama persiapan</string>
+    <string name="prepare_only_charging">Siapkan hanya saat mengisi daya</string>
     <string name="settings_keeps_the_busiest_threads_off">Mencegah thread tersibuk berjalan di inti kecil</string>
     <string name="settings_later">Nanti</string>
     <string name="settings_lets_adb_commands_add_games">Mengizinkan perintah adb untuk menambahkan game, memulai persiapan, dan menginstal driver GPU. Jika nonaktif, hanya Anda yang bisa melakukannya di aplikasi</string>
@@ -1742,6 +1743,8 @@
     <string name="groups_next">Berikutnya</string>
     <string name="groups_waiting">Menunggu</string>
     <string name="groups_turn">Menunggu giliran</string>
+    <string name="groups_first">Dahulukan ini</string>
+    <string name="groups_charging">Hanya saat mengisi daya</string>
     <string name="groups_played">Dimainkan %1$s</string>
     <string name="groups_ready_to_play">Siap dimainkan</string>
     <string name="groups_getting_ready">Sedang disiapkan, %1$s</string>
@@ -1769,6 +1772,7 @@
     <string name="job_interrupted">Terhenti di %1$s</string>
     <string name="job_by_you">oleh Anda</string>
     <string name="job_battery">baterai di bawah 20 %: colokkan pengisi daya untuk melanjutkan</string>
+    <string name="job_charger">sambungkan pengisi daya untuk melanjutkan</string>
     <string name="job_hot">ponsel terlalu panas: akan berlanjut setelah dingin</string>
     <string name="job_limit">batas harian Android untuk kerja di latar belakang. Berlanjut saat ponsel mengisi daya, atau buka aplikasi dan ketuk Lanjutkan</string>
     <string name="job_refused">Android tidak mengizinkannya mulai di latar belakang: buka aplikasi dan ketuk Lanjutkan</string>
@@ -1813,6 +1817,7 @@
     <string name="help_driver_features">Menyalakan atau mematikan bagian driver grafis</string>
     <string name="help_hold_resolution">Mencegah game menurunkan gambarnya sendiri</string>
     <string name="help_keep_chip_awake">Bisa memperbaiki laju bingkai yang tertahan rendah. Lebih hangat</string>
+    <string name="help_only_charging">Menghemat baterai untuk bermain. Penyiapan menunggu pengisi daya</string>
     <string name="help_skip_waits">Bisa lebih cepat. Dapat membekukan chip grafis</string>
     <string name="help_group_objects">Menggambar benda berulang sekaligus</string>
     <string name="help_older_drawing">Bisa lebih cepat di sebagian ponsel</string>

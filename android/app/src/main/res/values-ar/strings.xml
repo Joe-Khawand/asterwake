@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">مخفي: اللعبة التي لها خيارات للدقة تعرض هذه الخيارات فقط</string>
     <string name="settings_installs_from_this_app_are">التثبيت من هذا التطبيق غير مسموح: لم يُثبَّت التحديث</string>
     <string name="settings_keep_the_screen_on_while">إبقاء الشاشة مضاءة أثناء التجهيز</string>
+    <string name="prepare_only_charging">التجهيز أثناء الشحن فقط</string>
     <string name="settings_keeps_the_busiest_threads_off">يُبعد أكثر الخيوط انشغالًا عن الأنوية الصغيرة</string>
     <string name="settings_later">لاحقًا</string>
     <string name="settings_lets_adb_commands_add_games">يسمح لأوامر adb بإضافة الألعاب وبدء التجهيز وتثبيت تعريفات GPU. متوقف: أنت فقط من داخل التطبيق</string>
@@ -1783,6 +1784,8 @@
     <string name="groups_next">التالية</string>
     <string name="groups_waiting">في الانتظار</string>
     <string name="groups_turn">تنتظر دورها</string>
+    <string name="groups_first">جهّز هذه أولًا</string>
+    <string name="groups_charging">أثناء الشحن فقط</string>
     <string name="groups_played">وقت اللعب: %1$s</string>
     <string name="groups_ready_to_play">جاهزة للعب</string>
     <string name="groups_getting_ready">قيد التجهيز، %1$s</string>
@@ -1810,6 +1813,7 @@
     <string name="job_interrupted">انقطع عند %1$s</string>
     <string name="job_by_you">بواسطتك</string>
     <string name="job_battery">البطارية أقل من 20 %: وصّل الشاحن للمتابعة</string>
+    <string name="job_charger">وصّل الشاحن للمتابعة</string>
     <string name="job_hot">الهاتف ساخن جدًا: سيكمل بعد أن يبرد</string>
     <string name="job_limit">حد Android اليومي للعمل في الخلفية. يكمل أثناء شحن الهاتف، أو افتح التطبيق واضغط على استئناف</string>
     <string name="job_refused">لم يسمح Android بالبدء في الخلفية: افتح التطبيق واضغط على استئناف</string>
@@ -1854,6 +1858,7 @@
     <string name="help_driver_features">يشغّل أجزاء من برنامج تشغيل الرسومات أو يوقفها</string>
     <string name="help_hold_resolution">يمنع اللعبة من خفض صورتها بنفسها</string>
     <string name="help_keep_chip_awake">قد يصلح معدل إطارات عالقًا ومنخفضًا. ترتفع الحرارة</string>
+    <string name="help_only_charging">يوفّر البطارية للعب. ينتظر التجهيز حتى توصيل الشاحن</string>
     <string name="help_skip_waits">قد يعمل أسرع. وقد يجمّد شريحة الرسومات</string>
     <string name="help_group_objects">يرسم الأشياء المتكررة دفعة واحدة</string>
     <string name="help_older_drawing">قد يعمل أسرع على بعض الهواتف</string>

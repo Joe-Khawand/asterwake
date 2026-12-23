@@ -671,7 +671,7 @@ final class Job {
     synchronized boolean gpuRecheck() { return o.optBoolean("gpu_recheck"); }
     synchronized boolean interruptedGpuPass() {
         return gpuPhase() && !gpuUserPaused() && ("running".equals(state()) || "paused".equals(state())
-                && ("game".equals(reason()) || "battery".equals(reason()) || "thermal".equals(reason())));
+                && ("game".equals(reason()) || "battery".equals(reason()) || "thermal".equals(reason()) || "charger".equals(reason())));
     }
     /** Stopped until the player acts on it (Resume, Retry) or, after the time limit, the phone charges: other games' updates do not wait for it */
     synchronized boolean stopped() {
@@ -883,6 +883,7 @@ final class Job {
             case "game": return Tx.s(R.string.prepare_gpu_wait_game);
             case "play": return Tx.s(R.string.prepare_wait_play);
             case "battery": return Tx.s(R.string.job_battery);
+            case "charger": return Tx.s(R.string.job_charger);
             case "thermal": return Tx.s(R.string.job_hot);
             case "timeout": return Tx.s(R.string.job_limit);
             case "refused": return Tx.s(R.string.job_refused);

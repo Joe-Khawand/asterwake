@@ -180,6 +180,7 @@
     <string name="settings_hidden_a_game_with_resolution">Masqué : un jeu avec des choix de Résolution n\'affiche que ceux-ci</string>
     <string name="settings_installs_from_this_app_are">Les installations depuis cette app ne sont pas autorisées : la mise à jour n\'a pas été installée</string>
     <string name="settings_keep_the_screen_on_while">Garder l\'écran allumé pendant la préparation</string>
+    <string name="prepare_only_charging">Préparer seulement en charge</string>
     <string name="settings_keeps_the_busiest_threads_off">Garde les threads les plus sollicités hors des petits cœurs</string>
     <string name="settings_later">Plus tard</string>
     <string name="settings_lets_adb_commands_add_games">Permet aux commandes adb d\'ajouter des jeux, de lancer Préparer et d\'installer des pilotes GPU. Désactivé : vous seul, dans l\'app</string>
@@ -1759,6 +1760,8 @@
     <string name="groups_next">Suivant</string>
     <string name="groups_waiting">En attente</string>
     <string name="groups_turn">Attend son tour</string>
+    <string name="groups_first">Faire en premier</string>
+    <string name="groups_charging">Seulement en charge</string>
     <string name="groups_played">%1$s de jeu</string>
     <string name="groups_ready_to_play">Prêt à jouer</string>
     <string name="groups_getting_ready">En préparation, %1$s</string>
@@ -1786,6 +1789,7 @@
     <string name="job_interrupted">Interrompu à %1$s</string>
     <string name="job_by_you">par vous</string>
     <string name="job_battery">batterie sous 20 % : branchez le chargeur pour continuer</string>
+    <string name="job_charger">branchez le chargeur pour continuer</string>
     <string name="job_hot">le téléphone est trop chaud : cela reprendra quand il aura refroidi</string>
     <string name="job_limit">limite quotidienne d\'Android pour le travail en arrière-plan. Cela continue pendant la charge, ou ouvrez l\'application et touchez Reprendre</string>
     <string name="job_refused">Android n\'a pas permis le démarrage en arrière-plan : ouvrez l\'application et touchez Reprendre</string>
@@ -1830,6 +1834,7 @@
     <string name="help_driver_features">Active ou coupe des parties du pilote graphique</string>
     <string name="help_hold_resolution">Empêche le jeu de baisser sa propre image</string>
     <string name="help_keep_chip_awake">Peut corriger un débit bloqué trop bas. Chauffe plus</string>
+    <string name="help_only_charging">Garde la batterie pour jouer. La préparation attend le chargeur</string>
     <string name="help_skip_waits">Peut aller plus vite. Peut figer la puce graphique</string>
     <string name="help_group_objects">Dessine en une fois ce qui se répète</string>
     <string name="help_older_drawing">Peut aller plus vite sur certains téléphones</string>

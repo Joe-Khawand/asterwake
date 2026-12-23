@@ -18,6 +18,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.function.BooleanSupplier;
+
 /** The leaning shapes the Groups design is made of. A {@link Board} leans everything drawn in it; pictures and words lean back by themselves with {@link #upright}.
  *  All sizes are in the design's own units (1280x720 on a wide screen, 412 wide on a phone) and one factor turns them into pixels. */
 final class Slab {
@@ -147,6 +149,14 @@ final class Slab {
         }
     }
 
+    /** The switch that keeps preparing for the times the device is plugged in */
+    static Btn charging(Slab s, float size, float sidePad, boolean onBoard) {
+        return new Btn(s, Tx.s(R.string.groups_charging), s.col(R.color.groups_second), s.col(R.color.groups_white), size, sidePad, BOLD, onBoard, v -> {
+            Prefs.onlyCharging(s.c, !Prefs.onlyCharging(s.c));
+            ((Btn) v).told();
+        }).toggle(() -> Prefs.onlyCharging(s.c));
+    }
+
     /** A leaning button. Outside a board it draws its own lean; inside one it is already leaning and only its words stand up. */
     @SuppressLint({"ViewConstructor", "AppCompatCustomView"})
     static final class Btn extends TextView implements PadFocus.OwnRing {
@@ -158,6 +168,7 @@ final class Slab {
         private final float sidePad;
         private String letter = "";
         private boolean dot;
+        private BooleanSupplier on;   // a small switch in place of the letter
 
         Btn(Slab s, CharSequence text, int fill, int ink, float size, float sidePad, int weight, boolean onBoard, OnClickListener act) {
             super(s.c);
@@ -185,12 +196,31 @@ final class Slab {
             return this;
         }
 
+        /** A switch before the words; it reads its setting again when it comes back into view */
+        Btn toggle(BooleanSupplier on) {
+            this.on = on;
+            pad();
+            told();
+            return this;
+        }
+
+        void told() {
+            if (on == null) return;
+            setStateDescription(Tx.s(on.getAsBoolean() ? R.string.game_on : R.string.game_off));
+            invalidate();
+        }
+
+        @Override public void onVisibilityAggregated(boolean seen) {
+            super.onVisibilityAggregated(seen);
+            if (seen) told();
+        }
+
         void dot(boolean on) { dot = on; invalidate(); }
 
         /** How much of the button's width is its slanted ends */
         static float slant(Slab s, float height) { return s.wide ? Math.abs(s.lean) * height : 0; }
 
-        private float chip() { return letter.isEmpty() ? 0 : letterPaint().measureText(letter) + getTextSize() * .5f; }
+        private float chip() { return on != null ? getTextSize() * 1.6f : letter.isEmpty() ? 0 : letterPaint().measureText(letter) + getTextSize() * .5f; }
 
         private Paint letterPaint() {
             paint.setTypeface(face(s.c, BOLD));
@@ -199,7 +229,7 @@ final class Slab {
         }
 
         private void pad() {
-            int side = s.px(sidePad), lead = letter.isEmpty() ? 0 : Math.round(chip() + getTextSize() * .32f);
+            int side = s.px(sidePad), lead = chip() == 0 ? 0 : Math.round(chip() + getTextSize() * .32f);
             setPaddingRelative(side + lead, 0, side, 0);
         }
 
@@ -225,7 +255,7 @@ final class Slab {
             }
             int n = k.save();
             if (onBoard) s.upright(k, w / 2, h / 2);
-            if (!letter.isEmpty()) letter(k, w, h);
+            if (chip() > 0) letter(k, w, h);
             if (dot) { paint.setColor(s.col(R.color.groups_lilac)); k.drawCircle(s.rtl ? s.px(16) : w - s.px(16), s.px(15), s.px(6), paint); }
             super.onDraw(k);
             k.restoreToCount(n);
@@ -235,6 +265,15 @@ final class Slab {
             float chip = chip(), text = Math.min(getLayout() == null ? 0 : getLayout().getLineWidth(0), w), gap = getTextSize() * .32f;
             float x = (w - chip - gap - text) / 2, r = getTextSize() * .52f;
             if (s.rtl) x = w - x - chip;
+            if (on != null) {
+                boolean is = on.getAsBoolean();
+                float half = getTextSize() * .42f, edge = getTextSize() * .11f, knob = 2 * (half - edge), at = is != s.rtl ? x + chip - edge - knob : x + edge;
+                paint.setColor(s.col(is ? R.color.groups_lilac : R.color.groups_switch_off));
+                k.drawRect(x, h / 2 - half, x + chip, h / 2 + half, paint);
+                paint.setColor(s.col(is ? R.color.groups_night : R.color.groups_white));
+                k.drawRect(at, h / 2 - half + edge, at + knob, h / 2 + half - edge, paint);
+                return;
+            }
             paint.setColor(ink);
             k.drawRoundRect(x, h / 2 - r, x + chip, h / 2 + r, r, r, paint);
             Paint p = letterPaint();

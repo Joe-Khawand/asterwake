@@ -119,7 +119,7 @@ final class GroupsHome extends FrameLayout {
     private GroupsBoard.Grid grid;
     private Item now;
     private TextView title, line;
-    private Slab.Btn main, more, add, settings, users, sort;
+    private Slab.Btn main, more, first, add, settings, users, sort;
 
     GroupsHome(MainActivity a) {
         super(a);
@@ -385,7 +385,7 @@ final class GroupsHome extends FrameLayout {
         s.put(panel, head, inset, top, inner, LayoutParams.WRAP_CONTENT);
         sort = null;
         if (g.key.equals("all")) sort = new Slab.Btn(s, Tx.s(byPlayed ? R.string.groups_sort_played : R.string.groups_sort_name), s.col(R.color.groups_second), s.col(R.color.groups_white), s.wide ? 27 : 20, s.wide ? 20 : 12, Slab.BOLD, true, v -> { byPlayed = !byPlayed; spot = "sort"; arrange(false); });
-        else if (g.key.equals("ready") && !PackService.queued(a).isEmpty()) sort = new Slab.Btn(s, Tx.s(R.string.prepare_queue), s.col(R.color.groups_second), s.col(R.color.groups_white), s.wide ? 27 : 20, s.wide ? 20 : 12, Slab.BOLD, true, v -> Ondevice.queueButton().performClick());
+        else if (g.key.equals("ready")) sort = Slab.charging(s, s.wide ? 27 : 20, s.wide ? 20 : 12, true);
         if (sort != null) {
             LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, s.px(s.wide ? 48 : 40), Gravity.TOP | Gravity.END);
             lp.setMarginEnd(s.px(s.wide ? last ? 205 : 26 : 18));
@@ -493,6 +493,8 @@ final class GroupsHome extends FrameLayout {
         main = new Slab.Btn(s, "", s.col(R.color.groups_lilac), s.col(R.color.groups_night), s.wide ? 40 : 28, s.wide ? 44 : 14, Slab.HEAVY, false, null);
         main.setAllCaps(true);
         more = new Slab.Btn(s, "", s.col(R.color.groups_second), s.col(R.color.groups_white), s.wide ? 29 : 25, s.wide ? 30 : 14, Slab.BOLD, false, null);
+        first = new Slab.Btn(s, Tx.s(R.string.groups_first), s.col(R.color.groups_second), s.col(R.color.groups_white), s.wide ? 29 : 25, s.wide ? 30 : 14, Slab.BOLD, false, v -> doFirst());
+        first.setVisibility(GONE);
         LinearLayout row = s.wide ? new Slab.Lean(s, false, edge.left) : new LinearLayout(a);
         row.setClipChildren(false);
         if (s.wide) {
@@ -501,14 +503,15 @@ final class GroupsHome extends FrameLayout {
             LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, s.px(tall));
             ml.setMarginStart(-s.px(Slab.Btn.slant(s, tall) - 7));
             row.addView(more, ml);
+            row.addView(first, new LinearLayout.LayoutParams(ml));
         } else {
             row.setPaddingRelative(side, 0, s.px(22) + edge.right, 0);
             row.addView(main, new LinearLayout.LayoutParams(0, s.px(tall), 1.6f));
             LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, s.px(tall), 1);
             ml.setMarginStart(s.px(8));
             row.addView(more, ml);
-            s.shrink(main);
-            s.shrink(more);
+            row.addView(first, new LinearLayout.LayoutParams(ml));
+            for (Slab.Btn b : new Slab.Btn[]{main, more, first}) s.shrink(b);
         }
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(s.wide ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         rl.topMargin = s.px(s.wide ? 8 : 14);
@@ -517,7 +520,8 @@ final class GroupsHome extends FrameLayout {
         addView(foot, new LayoutParams(s.wide ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT, s.wide ? LayoutParams.WRAP_CONTENT : s.px(PHONE_FOOT) + edge.bottom, Gravity.BOTTOM | Gravity.START));
         track(main, "main");
         track(more, "more");
-        if (pad) { main.letter("A"); more.letter("X"); }
+        track(first, "first");
+        if (pad) { main.letter("A"); more.letter("X"); first.letter("Y"); }
     }
 
     private void buildCorner(boolean none) {
@@ -566,6 +570,9 @@ final class GroupsHome extends FrameLayout {
         set(line, says);
         boolean blocked = now == null ? a.lacksAccess(null) : now.g != null && a.lacksAccess(now.g);
         more.setVisibility(now == null && !blocked ? GONE : VISIBLE);
+        boolean behind = now != null && !now.ready && now.turn > 0;
+        if (!behind && first.isFocused()) main.requestFocus();
+        first.setVisibility(behind ? VISIBLE : GONE);
         line.setOnClickListener(null);
         line.setClickable(false);
         if (now == null) {
@@ -592,6 +599,15 @@ final class GroupsHome extends FrameLayout {
             CharSequence label = i.ti.act.label.getText();
             set(main, label.length() == 0 ? Tx.s(R.string.common_play) : label);
             main.setOnClickListener(v -> i.ti.act.performClick());
+        }
+    }
+
+    /** Do this first: the chosen game goes to the front of those that wait */
+    private void doFirst() {
+        if (now == null) return;
+        for (String path : PackService.queued(a)) {
+            try { if (now.id.equals("queue" + Job.read(new File(path)).titleId()) || now.g != null && now.g.titleId.equals(Job.read(new File(path)).titleId())) Ondevice.first(a, path); }
+            catch (IOException e) { android.util.Log.w("nx", "Home: a queued job cannot be read: " + path, e); }
         }
     }
 
@@ -662,14 +678,15 @@ final class GroupsHome extends FrameLayout {
     boolean key(KeyEvent e) {
         int code = e.getKeyCode(), tab = PadFocus.tabStep(code);
         boolean move = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
-        boolean x = code == KeyEvent.KEYCODE_BUTTON_X, start = code == KeyEvent.KEYCODE_BUTTON_START, select = code == KeyEvent.KEYCODE_BUTTON_SELECT;
-        if (main == null || !move && tab == 0 && !x && !start && !select) return false;
-        boolean down = e.getAction() == KeyEvent.ACTION_DOWN, first = down && e.getRepeatCount() == 0;
+        boolean x = code == KeyEvent.KEYCODE_BUTTON_X, y = code == KeyEvent.KEYCODE_BUTTON_Y && first != null && first.getVisibility() == VISIBLE, start = code == KeyEvent.KEYCODE_BUTTON_START, select = code == KeyEvent.KEYCODE_BUTTON_SELECT;
+        if (main == null || !move && tab == 0 && !x && !y && !start && !select) return false;
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN, once = down && e.getRepeatCount() == 0;
         if (x) {
-            if (first) { held = false; postDelayed(hold, HOLD_MS); }
+            if (once) { held = false; postDelayed(hold, HOLD_MS); }
             if (!down) { removeCallbacks(hold); if (!held && now != null) more.performClick(); }
-        } else if (start) { if (first) settings.performClick(); }
-        else if (select) { if (first) a.addGame(); }
+        } else if (y) { if (once) first.performClick(); }
+        else if (start) { if (once) settings.performClick(); }
+        else if (select) { if (once) a.addGame(); }
         else if (down && tab != 0) { if (now != null && open + tab >= 0 && open + tab < groups.size()) go(open + tab, last(open + tab), true); }
         else if (down) {
             if (!hasFocus()) focus(now == null ? "main" : "cover");
@@ -684,7 +701,7 @@ final class GroupsHome extends FrameLayout {
             if (spot.equals("sort")) return;
             List<Slab.Btn> row = new ArrayList<>();
             boolean top = spot.equals("add") || spot.equals("settings") || spot.equals("users");
-            for (Slab.Btn b : s.wide ? new Slab.Btn[]{main, more, users, add, settings} : top ? new Slab.Btn[]{users, add, settings} : new Slab.Btn[]{main, more}) if (b != null && b.getVisibility() == VISIBLE) row.add(b);
+            for (Slab.Btn b : s.wide ? new Slab.Btn[]{main, more, first, users, add, settings} : top ? new Slab.Btn[]{users, add, settings} : new Slab.Btn[]{main, more, first}) if (b != null && b.getVisibility() == VISIBLE) row.add(b);
             int at = row.indexOf(findFocus()) + by;
             if (at >= 0 && at < row.size()) row.get(at).requestFocus();
             return;
@@ -718,7 +735,7 @@ final class GroupsHome extends FrameLayout {
                 else main.requestFocus();
             }
             case "sort" -> { if (by > 0) focus("cover"); else above(); }
-            case "main", "more" -> { if (by < 0) focus("cover"); }
+            case "main", "more", "first" -> { if (by < 0) focus("cover"); }
             default -> { if (s.wide ? by < 0 : by > 0) focus("cover"); }
         }
     }
@@ -742,6 +759,7 @@ final class GroupsHome extends FrameLayout {
         View v = switch (where) {
             case "main" -> main;
             case "more" -> more;
+            case "first" -> first;
             case "add" -> add;
             case "settings" -> settings;
             case "users" -> users;
