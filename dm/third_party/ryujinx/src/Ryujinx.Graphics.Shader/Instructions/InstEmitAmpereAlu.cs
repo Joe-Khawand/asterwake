@@ -162,7 +162,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             ASet(context, x, context.FPSaturate(res, x.Bit(77)));
         }
 
-        // .FMZ (Ampere: bit 76 of FMUL and FFMA, NAK's dnz; Maxwell: value 2 of the FMZ field): a product with a zero factor is zero, whatever the other factor (Direct3D 9's rule; Inf or NaN times 0 is 0, not NaN)
+        // .FMZ (Ampere: bit 76 of FMUL, FFMA, HMUL2 and HFMA2, NAK's dnz; Maxwell: value 2 of the FMZ field): a product with a zero factor is zero, whatever the other factor (Direct3D 9's rule; Inf or NaN times 0 is 0, not NaN)
         private static Operand EmitFmz(EmitterContext context, bool fmz, Operand a, Operand b, Operand res, Operand zeroProduct)
         {
             if (!fmz)
@@ -1625,7 +1625,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
             AmpereOp x = new(context.CurrOp);
             (Operand[] a, Operand[] b) = AHalfSecond(context, x);
 
-            AHalfResult(context, x, context.FPMultiply(a[0], b[0]), context.FPMultiply(a[1], b[1]));
+            Operand Lane(int i) => EmitFmz(context, x.Bit(76), a[i], b[i], context.FPMultiply(a[i], b[i]), ConstF(0));
+
+            AHalfResult(context, x, Lane(0), Lane(1));
         }
 
         public static void AHfma2(EmitterContext context)
@@ -1640,7 +1642,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 b = [context.FPNegate(b[1]), b[0]];
             }
 
-            AHalfResult(context, x, context.FPFusedMultiplyAdd(a[0], b[0], c[0]), context.FPFusedMultiplyAdd(a[1], b[1], c[1]));
+            Operand Lane(int i) => EmitFmz(context, x.Bit(76), a[i], b[i], context.FPFusedMultiplyAdd(a[i], b[i], c[i]), c[i]);
+
+            AHalfResult(context, x, Lane(0), Lane(1));
         }
 
         // ---- moves ----
