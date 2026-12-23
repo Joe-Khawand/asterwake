@@ -110,6 +110,8 @@ static int runs_64(int stage) {   // the stage's subgroups have exactly 64 lanes
     return stage >= 0 && stage < 8 && !g_sg_one[stage] && (V.subgroup_stages & g_stage_bit[stage]) &&
            (g_sg_pin[stage] == 64 || (!g_sg_pin[stage] && V.subgroup_min == 64 && V.subgroup_max == 64));
 }
+static unsigned g_lib_sg;   // the lanes the library is built for
+int vka_shader_cs_64(void) { return g_lib_sg == 64 && runs_64(DMSH_VK_STAGE_CS); }
 static void half_bcast(uint64_t key, int run, int lib_stage, uint32_t **w, size_t *nb) {
     if (lib_stage < 0 || lib_stage >= 8 || !(g_hb_stages & g_stage_bit[lib_stage]) || !runs_64(run)) return;
     size_t on = 0; int n = 0; char e[256] = ""; uint32_t *o = vka_spv_half_bcast(*w, *nb / 4, &on, &n, e, sizeof e);
@@ -251,7 +253,7 @@ static int lib_load(void) {
     // The translator's answers in the header against this device: modules built for 64-lane subgroups split ballots and shuffles into 32-lane halves, so they are right on
     // 32 or 64 lanes; storage buffers are bound rounded down to ssbo_align, which the device's alignment must divide (android/SHADERS.md "Translator answers")
     unsigned sg = g_lib.h->subgroup_size ? g_lib.h->subgroup_size : 32, sa = g_lib.h->ssbo_align;
-    sg_plan(sg); shuffle_plan(); half_bcast_plan(sg);
+    g_lib_sg = sg; sg_plan(sg); shuffle_plan(); half_bcast_plan(sg);
     if (sa && (sa % V.sb_align)) { VRED("shader library %s refused: built for storage buffers at %u-byte boundaries, the device needs %llu; nothing is drawn", path, sa, (unsigned long long)V.sb_align); vka_shlib_close(&g_lib); return 0; }
     char inputs[17]; vka_shlib_str(g_lib.h->inputs, inputs);
     VLOGQ(shader, "shader library %s: %u shaders, %u modules, %.1f MB (chain %s, Vulkan chain %s, inputs %s; %u-lane subgroups, storage buffers at %u)", g_lib_empty ? "(none: empty, the shader layer only)" : path,

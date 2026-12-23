@@ -388,7 +388,10 @@ static int explicit_shader_cap(const uint32_t *w, size_t nw) {
     return 0;
 }
 
-uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, char *err, size_t errn) {
+#include "vka_memu_pair.inc"
+
+uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, int soa, size_t *out_nw, char *err, size_t errn) { return vka_memu_cs2(w, nw, soa, 0, out_nw, err, errn); }
+uint32_t *vka_memu_cs2(const uint32_t *win, size_t nw, int soa, int pair, size_t *out_nw, char *err, size_t errn) {
     const char *sink_env = getenv("DM_VK_MEMU_SINK"); uint32_t *sunk = !sink_env || !*sink_env || (int)strtod(sink_env, NULL) ? vka_memu_sink(win, nw, NULL) : NULL; const uint32_t *w = sunk ? sunk : win;   // guest loads moved down to their first use (vka_memu_sink.h; NULL: nothing moved, the module as it came)
     mod_t m; bld_t B; memset(&B, 0, sizeof B); sb_t A = {0}, F = {0}, O = {0};
     chain_t *ch = NULL; uint32_t *oid = NULL, *pindex = NULL;   // oid: per id, 1 + the output it is (an output variable or a chain into one), 0 none
@@ -445,6 +448,7 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
     uint32_t pv_t = L.task ? 0 : gvar(&B, p_priv_u32, SCPrivate), pv_rem = L.task ? 0 : gvar(&B, p_priv_u32, SCPrivate);   // mesh: the search's task and the tasks left
     uint32_t pv_own = !L.task && guard ? gvar(&B, p_priv_u32, SCPrivate) : 0;
     uint32_t pv_payload = direct ? gvar(&B, p_priv_u32, SCPrivate) : 0;
+    uint32_t pv_live = pair ? gvar(&B, p_priv_u32, SCPrivate) : 0;   // 1; 0 in the half that repeats the draw's last workgroup
     uint32_t pv_width = direct ? gvar(&B, p_priv_u32, SCPrivate) : 0;
     uint32_t payload_read = direct ? B.next++ : 0;
     uint32_t new_wgvar = wgvar;   // the program's WorkgroupId variable, re-declared Private (same id) after the new types
@@ -480,7 +484,7 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
             size_t sw = strlen((const char *)(x + 3)) / 4 + 1;
             uint32_t ifc[256]; uint32_t ni = 0;
             for (size_t k = 3 + sw; k < len; k++) if (!(x[k] < m.bound && oid[x[k]]) && x[k] != wgvar && !(direct && x[k] == payload) && ni < 240) ifc[ni++] = x[k];
-            uint32_t add[] = {arena, recs, ctl, pc, in_wg, in_nwg, pv_a, pv_b, pv_c, new_wgvar, lidvar, pv_payload, pv_width, pv_t, pv_rem, pv_own};
+            uint32_t add[] = {arena, recs, ctl, pc, in_wg, in_nwg, pv_a, pv_b, pv_c, new_wgvar, lidvar, pv_payload, pv_width, pv_t, pv_rem, pv_own, pv_live};
             for (size_t k = 0; k < sizeof add / 4; k++) if (add[k]) { int dup = 0; for (uint32_t j = 0; j < ni; j++) dup |= ifc[j] == add[k]; if (!dup) ifc[ni++] = add[k]; }
             uint32_t pre[2] = {EMGLCompute, emu_main};
             sb_str_ins(&O, OpEntryPoint, pre, 2, (const char *)(x + 3), ifc, ni);
@@ -559,6 +563,11 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
         if ((op == OpCopyMemory || op == OpCopyMemorySized) && ((x[1] < m.bound && oid[x[1]]) || (x[2] < m.bound && oid[x[2]]))) FAIL("a copy of an output");
         if (op == OpFunctionCall) for (uint32_t k = 4; k < len; k++) if (x[k] < m.bound && oid[x[k]]) FAIL("an output passed to a function");
         if (op == OpSetMeshOutputsEXT) continue;
+        if (pair && pair_is_atomic(op) && op != 227 && op != OpAtomicStore && pair_sc(&m, x[3]) != SCWorkgroup) {   // the game's own atomic, its result unused (vka_memu_pair_ok)
+            if (!pair_atomic_zero(op) || len != 7) FAIL("an atomic that a repeat would change");
+            fn_t f = {&B, &O}; uint32_t v = op2(&f, OpIMul, x[1], x[6], ld(&f, B.t_u32, pv_live));
+            sb_raw(&O, x, 6); sb_put(&O, v); continue;
+        }
         // A Function bool without an initializer starts false: the translated code spills predicates to such locals and may read one its branch never wrote (a
         // visibility test passed over), which SPIR-V leaves undefined; a driver that kept the stale value dropped whole mesh workgroups (Forgejo PR #170's finding
         // on Qualcomm's driver: one primitive of 32 in most foliage workgroups). Numeric locals are left as they are
@@ -637,7 +646,13 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
         uint32_t flat = op2(&f, OpIAdd, B.t_u32, ext(&f, B.t_u32, wv, 0), op2(&f, OpIMul, B.t_u32, ext(&f, B.t_u32, wv, 1), ext(&f, B.t_u32, nv, 0)));
         uint32_t rb = op2(&f, OpIMul, B.t_u32, ld(&f, B.t_u32, chain1(&f, p_pc_u32, pc, c0)), c32);
         uint32_t lim = ld(&f, B.t_u32, RECW(&f, rb, L.task ? VKA_MEMU_R_NTASK : VKA_MEMU_R_TOTAL));
-        uint32_t mg = fn_if(&f, op2(&f, OpULessThan, B.t_bool, flat, lim));
+        uint32_t raw = flat;   // (a pair with one workgroup of the draw runs: its other half repeats that one)
+        uint32_t mg = fn_if(&f, op2(&f, OpULessThan, B.t_bool, pair ? op2(&f, OpBitwiseAnd, B.t_u32, flat, cu(&B, ~1u)) : flat, lim));
+        if (pair) {
+            uint32_t in = op2(&f, OpULessThan, B.t_bool, raw, lim);
+            INS(&O, OpStore, pv_live, sel(&f, B.t_u32, in, c1, c0));
+            flat = sel(&f, B.t_u32, in, raw, op2(&f, OpISub, B.t_u32, lim, c1));
+        }
         uint32_t first = ld(&f, B.t_u32, RECW(&f, rb, VKA_MEMU_R_FIRST));
         uint32_t own;
         if (L.task) {
@@ -724,7 +739,7 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
         uint32_t r = B.next++; INS(&O, OpFunctionCall, B.t_void, r, m.entry);
         {   // the statistics: the draw's workgroups, added once by invocation 0 of its first workgroup (one atomic a draw, not a workgroup: the control words are
             // host memory, and one word taken by every workgroup of a dispatch serializes them; device scope, relaxed)
-            uint32_t first0 = op2(&f, OpLogicalAnd, B.t_bool, op2(&f, OpIEqual, B.t_bool, flat, c0), op2(&f, OpIEqual, B.t_bool, ld(&f, B.t_u32, lidvar), c0));
+            uint32_t first0 = op2(&f, OpLogicalAnd, B.t_bool, op2(&f, OpIEqual, B.t_bool, raw, c0), op2(&f, OpIEqual, B.t_bool, ld(&f, B.t_u32, lidvar), c0));
             uint32_t m0 = fn_if(&f, first0);
             uint32_t ar = B.next++; INS(&O, OpAtomicIAdd, B.t_u32, ar, chain2(&f, p_sb_u32, ctl, c0, cu(&B, L.task ? VKA_MEMU_CTL_TASK_WG : VKA_MEMU_CTL_MESH_WG)), c1, c0, lim);
             fn_endif(&f, m0);
@@ -770,6 +785,7 @@ uint32_t *vka_memu_cs(const uint32_t *win, size_t nw, int soa, size_t *out_nw, c
         memcpy(o, O.w, tpos * 4); memcpy(o + tpos, B.T.w, B.T.n * 4); memcpy(o + tpos + B.T.n, O.w + tpos, (O.n - tpos) * 4);
         o[3] = B.next; *out_nw = O.n + B.T.n;
         free(O.w); free(A.w); free(B.T.w); free(F.w); free(ch); free(oid); free(wgch); free(pindex); mod_free(&m); free(sunk);
+        if (pair) { uint32_t *p = pair_lanes(o, *out_nw, out_nw, err, errn); free(o); return p; }
         return o;
     }
 fail:

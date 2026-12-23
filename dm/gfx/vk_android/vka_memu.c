@@ -84,11 +84,16 @@ static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int trial) {
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
     uint32_t *w = vka_shader_memu_words(s, &nb, err, sizeof err);
     size_t en = 0; uint32_t *ew = w && VKA_ENV("DM_VK_EARLY_OUT", 1) && (V.subgroup_ops & VK_SUBGROUP_FEATURE_VOTE_BIT) ? vka_spv_early(w, nb / 4, &en) : NULL;   // before the conversion: after it nothing says where the shader gives up
+    int pair = w && VKA_ENV("DM_VK_MEMU_PAIR", 1) && vka_shader_cs_64() && V.props.limits.maxComputeWorkGroupInvocations >= 64 && vka_memu_pair_ok(w, nb / 4, V.props.limits.maxComputeSharedMemorySize, NULL), paired = 0;
     uint32_t *fz = NULL, *o = NULL;
     for (int early = ew != NULL; w && !o && early >= 0; early--) {   // (a rewrite that does not convert: the shader as built)
         const uint32_t *x = early ? ew : w; size_t xn = early ? en : nb / 4;
         free(fz); fz = vka_spv_spec_fold(x, xn, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &fn);   // (always folded: the compute pipeline gives no constants, and Qualcomm's lanes read 0 in a compute module that has one)
-        o = vka_memu_cs(fz ? fz : x, fz ? fn : xn, soa, &on, err, sizeof err);
+        o = pair ? vka_memu_cs2(fz ? fz : x, fz ? fn : xn, soa, 1, &on, err, sizeof err) : NULL;
+        paired = o != NULL;
+        if (!o) o = vka_memu_cs(fz ? fz : x, fz ? fn : xn, soa, &on, err, sizeof err);
+        static _Atomic int np; int k = paired ? atomic_fetch_add(&np, 1) + 1 : 0;
+        if (k && !(k & (k - 1))) VLOGQ(shader, "%s shader %016llx: two of its workgroups in one (DM_VK_MEMU_PAIR; %d so far)", stage_name(s->e->stage), (unsigned long long)s->key, k);
         static _Atomic int n; int c = early && o ? atomic_fetch_add(&n, 1) + 1 : 0;
         if (c && !(c & (c - 1))) VLOGQ(shader, "%s shader %016llx: a workgroup that draws nothing stops early (DM_VK_EARLY_OUT; %d so far)", stage_name(s->e->stage), (unsigned long long)s->key, c);
     }
@@ -100,7 +105,8 @@ static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int trial) {
     dmsh_vk_entry *e = (dmsh_vk_entry *)(v + 1);
     *e = *s->e; e->stage = DMSH_VK_STAGE_CS; e->key = s->key ^ vka_memu_tag(gl + 3 * soa);
     e->flags &= (uint16_t)~DMSH_VK_F_GL_DEPTH;
-    derive_init(v, s, e, mod, s->e->stage == DMSH_VK_STAGE_TS ? 3 : 1);
+    if (paired) e->flags |= DMSH_VK_F_SUBGROUP;   // (pinned to 64 lanes)
+    derive_init(v, s, e, mod, s->e->stage == DMSH_VK_STAGE_TS ? 3 : 1); v->memu_pair = (uint8_t)paired;
     return v;
 }
 void vka_memu_free_cs(vka_shader *s) {

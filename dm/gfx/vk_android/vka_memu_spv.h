@@ -41,6 +41,10 @@ void vka_memu_rec_mesh(const vka_memu_layout *L, uint32_t rec[32]);
 // workgroups to the control word VKA_MEMU_CTL_MESH_WG / _TASK_WG (set 0 binding VKA_MEMU_CTL_BINDING). The search for the task takes the steps it needs unless the record has
 // VKA_MEMU_F_SEARCH_FULL (all 17, the old form; the result is the same)
 uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, int soa, size_t *out_nw, char *err, size_t errn);
+// pair: two of the draw's workgroups in one of 64 invocations (vka_memu_pair.inc), for a library built for 64 lanes and a pipeline pinned to 64. The draw's record has
+// VKA_MEMU_F_PAIR_MESH / _TASK then, and half the workgroups are dispatched. vka_memu_pair_ok: may this module (as the library has it) be paired? else *why
+uint32_t *vka_memu_cs2(const uint32_t *w, size_t nw, int soa, int pair, size_t *out_nw, char *err, size_t errn);
+int vka_memu_pair_ok(const uint32_t *w, size_t nw, uint32_t shared_max, const char **why);
 // The vertex shader that draws a mesh layout's arena words: indexed (VertexIndex = the arena vertex) or expanded (VertexIndex = slot x DRAWV + primitive x corners +
 // corner), with Position (Invariant), PointSize for points, every per-vertex location, and every per-primitive location as an output of each of its corners. Set 0
 // binding VKA_MEMU_ARENA_BINDING. soa: it reads the vertex region component-major, as vka_memu_cs(soa) wrote it. malloc'd (*out_nw words), NULL with the reason in err

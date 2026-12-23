@@ -452,6 +452,19 @@ static void t_recording(void) {
     }
 }
 
+static uint32_t *local_x(uint32_t *w, size_t n) { for (size_t i = 5; i < n; i += w[i] >> 16) if ((w[i] & 0xffff) == 16 && w[i + 2] == 17) return w + i + 3; return NULL; }
+static void t_pair(const uint32_t *w, size_t n, const char *tag) {   // two workgroups in one: only a module with 32 invocations
+    char err[256] = ""; const char *why = ""; size_t on; uint32_t *m = malloc(n * 4), *x, *o;
+    memcpy(m, w, n * 4); x = local_x(m, n); CHECK(x, "%s: a LocalSize", tag); if (!x) { free(m); return; }
+    x[0] = 32; x[1] = x[2] = 1;
+    CHECK(vka_memu_pair_ok(m, n, 32768, &why), "%s: pairs (%s)", tag, why);
+    CHECK(!vka_memu_pair_ok(m, n, 0, &why) || !strcmp(tag, "pair_mesh"), "%s: no room for its workgroup memory twice", tag);
+    o = vka_memu_cs2(m, n, 0, 1, &on, err, sizeof err); x = o ? local_x(o, on) : NULL;
+    CHECK(x && x[0] == 64 && validate(o, on, tag), "%s: paired form valid (%s)", tag, err); free(o);
+    local_x(m, n)[0] = 16; CHECK(!vka_memu_pair_ok(m, n, 32768, &why), "%s: 16 invocations refused", tag);
+    free(m);
+}
+
 int main(void) {
     setenv("DM_VK_MEMU_TASK_GUARD", "1", 1);
     g_val = system("spirv-val --version >/dev/null 2>&1") == 0;
@@ -461,6 +474,7 @@ int main(void) {
     t_primitive_id();
     t_feeds();
     t_sink();
+    t_pair(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, "pair_mesh"); t_pair(MEMU_TASK, sizeof MEMU_TASK / 4, "pair_task");
     char err[256]; vka_memu_layout L; size_t on;
     if (vka_memu_layout_of(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_tri");
     if (vka_memu_layout_of(MEMU_MESH_PTS, sizeof MEMU_MESH_PTS / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_pts");

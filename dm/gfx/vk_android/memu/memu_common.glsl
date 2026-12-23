@@ -40,9 +40,10 @@ void place(uint R, uint want) {
         if (vb == 0xffffffffu || pb == 0xffffffffu) { total = 0u; vb = pb = 0u; }
     }
     uint mx = max(min(r[R + VKA_MEMU_R_MAXG], 65535u), 1u);
-    uint x = min(total, mx);
+    uint groups = (flags & VKA_MEMU_F_PAIR_MESH) != 0u ? (total + 1u) >> 1 : total;
+    uint x = min(groups, mx);
     r[R + VKA_MEMU_R_TOTAL] = total; r[R + VKA_MEMU_R_VBASE] = vb; r[R + VKA_MEMU_R_PBASE] = pb;
-    uint y = x != 0u ? (total + x - 1u) / x : 1u;
+    uint y = x != 0u ? (groups + x - 1u) / x : 1u;
     r[R + VKA_MEMU_R_MESH_X] = x; r[R + VKA_MEMU_R_MESH_X + 1] = y; r[R + VKA_MEMU_R_MESH_X + 2] = 1u;
     r[R + VKA_MEMU_R_MESH_XA] = x; r[R + VKA_MEMU_R_MESH_XA + 1] = y; r[R + VKA_MEMU_R_MESH_XA + 2] = 1u;   // (the same, where the mesh dispatch reads it: vka_memu_abi.h)
     if ((flags & VKA_MEMU_F_INDEXED) != 0u) {
