@@ -3,6 +3,7 @@ the "Shaders needed" words with the player's way forward for each cause (ShaderS
 game is not treated as one that builds its shaders as it plays), and Import a library's check of a picked dmsh_vk.lib (ShaderLibs.importProblem), on the JVM with
 android/app/src/jvmtest's ShaderStateJvmTest; and the wiring of the fixes in the launcher's sources. No game files; the JVM part is skipped without a JDK."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,6 +80,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;', od)
         lost = od[od.index('if (card && occupied()) {'):]   # two games' updates after an app update: the second one waits, it is not "stopped"
         self.assertIn('autoTried.remove("code:" + dump.getPath());', lost[:lost.index('return;')])
+        rule = lambda f, name: re.search(name + r' = (\d+)', (REPO / f).read_text())[1]
+        self.assertEqual(rule('android/app/src/main/java/dev/nxnative/android/ShaderLibs.java', 'PAIRS_RULE'), rule('dm/gfx/tools/shader_split.py', 'SOURCE_PAIRS_RULE'))
         self.assertIn('ShaderState.canSkipShaders(', od); self.assertIn('j.redoesCode()', od)
         self.assertIn('Ondevice.prepareShaders(this, new File(g.gameDir), true)', ma)
         self.assertIn('!Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))', ma)

@@ -5943,6 +5943,10 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     return {'keys': keys, 'order': order, 'rows': rows, 'map': tmap, 'facts': tfacts, 'pairs': tpairs, 'pso': tpso, 'source_pairs': source_pairs, 'files': tfiles, 'npairs': len(pairs), 'bad': bad, 'generic': generic, 'summary': summary,
             **({'compute_variants': variants, 'layout_keys': qualified} if variants else {})}
 
+# How source-programs.tsv is made: raise it when a change finds other pairs, and a prepared game's files are searched again for them, its shaders kept (ShaderLibs.PAIRS_RULE, the same number).
+# 1 (no file beside the list) the files' own programs, 2 Unity before 2019.3 (unity_play_pairs), 3 every pair that fits where the files name none (fitting_pairs)
+SOURCE_PAIRS_RULE = 3
+
 def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=True):
     """The package (each record written as it is made: the package is never in memory whole) and the tables of split_tables"""
     bad = t['bad']
@@ -5967,6 +5971,7 @@ def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=Tr
                        if all(keys[key][4][2] for key in pair)), key=lambda item: (-item[1], item[0]))
     with open(os.path.join(pkg, 'source-programs.tsv'), 'w', encoding='ascii', newline='\n') as f:
         for (vs, fs), files in programs: f.write(f'{vs}\t{fs}\t{files}\n')
+    with open(os.path.join(pkg, 'source-programs.rule'), 'w', encoding='ascii', newline='\n') as f: f.write(f'{SOURCE_PAIRS_RULE}\n')
     sel = os.path.join(pkg, 'selected.txt')   # the keys whose code the package holds (DM_SPLIT_SELECTED): the phone's shaders step splits again when its selection needs others
     if KEEP is not None:
         with open(sel, 'w', encoding='utf-8', newline='\n') as f: f.write(''.join(k + '\n' for k in sorted(KEEP)))

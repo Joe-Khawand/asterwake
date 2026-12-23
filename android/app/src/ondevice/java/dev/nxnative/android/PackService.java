@@ -1092,6 +1092,11 @@ public final class PackService extends Service {
                 break;
             }
             case "pack": {
+                if (j.redoesPairs() && PackCheck.shaders(pack, j.titleId()) != null) {
+                    stepLog(j, "the search found other shader tables than the pack's library was made from: the shaders are made again");
+                    j.pairsNeedShaders();
+                    return "interrupted";
+                }
                 // the code and the library it takes may have gone since their steps were recorded done (the pack folder went with an uninstalled app, BananaNative
                 // issue #3): those steps run again first, instead of pack_android.py --keep-code stopping at a missing module
                 List<String> gone = dropMissing(j, "before the pack step");

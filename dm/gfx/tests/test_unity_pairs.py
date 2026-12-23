@@ -112,6 +112,7 @@ class UnityPassPairsTests(unittest.TestCase):
             package = Path(d)
             split.write_outputs(tables, package, None, None, None, None)
             self.assertEqual((package / 'source-programs.tsv').read_text(), '\t'.join((*pair, '2')) + '\n')
+            self.assertEqual((package / 'source-programs.rule').read_text(), f'{split.SOURCE_PAIRS_RULE}\n')
         self.assertIn('\t'.join(cover), tables['pso'])
 
     def test_scanner_routes_legacy_cover_to_supplemental_table(self):

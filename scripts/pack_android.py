@@ -636,6 +636,7 @@ VK_BUILD = REPO / 'dm/gfx/tools/vk_android_build.py'
 VK_BUILD_WIN = REPO / 'dm/gfx/tools/vk_android_win.py'   # vk_android_build.py with what Windows needs put around it (that file's header)
 SPLIT = REPO / 'dm/gfx/tools/shader_split.py'
 LIST_SEP = '\x1f'   # shader_split.py's list separator (path_list): the add-on roots it splits, any of which may hold a comma
+PAIR_LISTS = 'source-programs.tsv', 'source-programs.rule'   # beside the library: the shader pairs made before play, and the rule they were found by (shader_split.py SOURCE_PAIRS_RULE)
 VK_LIB, VK_PREFIX = 'dmsh_vk.lib', 'v-'   # dmsh_abi_vk.h DMSH_VK_LIB_FILE / DMSH_VK_DIR_PREFIX
 
 
@@ -883,14 +884,14 @@ def pack_shaders(a, g, work, out, vdir, parts=None, aoc=(), generated=False):
         else: copy_file(s_, tmp)
         os.replace(tmp, d_)   # replace: Windows' rename does not take an existing name
         if f == VK_LIB: library_replaced = True
-    programs = pkg / 'source-programs.tsv'
-    dest = dst / programs.name
-    if programs.is_file():
-        tmp = dest.with_suffix('.partial')
-        shutil.copyfile(programs, tmp)
-        os.replace(tmp, dest)
-    elif library_replaced:
-        dest.unlink(missing_ok=True)
+    for name_ in PAIR_LISTS:
+        programs, dest = pkg / name_, dst / name_
+        if programs.is_file():
+            tmp = dest.with_name(name_ + '.partial')
+            shutil.copyfile(programs, tmp)
+            os.replace(tmp, dest)
+        elif library_replaced:
+            dest.unlink(missing_ok=True)
     others = sorted(o.name for o in (out / 'shaders').iterdir() if o.name != name and o.name.startswith(VK_PREFIX) and o.is_dir())
     if others:   # kept: another APK (the test and the play app, an older build) may load one of them from this pack; delete by hand to save the space
         print(f'shaders: kept the libraries of other versions in {out / "shaders"}: {", ".join(others)} (about 350 MB each)')
@@ -1256,8 +1257,9 @@ def main():
                 dst.mkdir(parents=True)
                 shaders = dst / VK_LIB
                 copy_counted(lib / VK_LIB, shaders, 'copying the shader library into the pack')
-                for filename in (dmsh_chain.STAMP, 'source-programs.tsv'):
-                    if (lib / filename).is_file(): copy_file(lib / filename, dst / filename)
+                for filename in (dmsh_chain.STAMP, *PAIR_LISTS):
+                    from_ = next((d / filename for d in (a.shader_pkg, lib) if d and (d / filename).is_file()), None)   # the list of a search made for this pack first
+                    if from_: copy_file(from_, dst / filename)
                 if not (dst / dmsh_chain.STAMP).is_file(): dmsh_chain.write_stamp(str(dst), g.id, dmsh_chain.inputs(g))
             elif not a.optional_shaders or lib and (lib / VK_LIB).is_file():
                 raise Error('code mods need the normal pack shader library via --shader-cache, or --no-shaders')

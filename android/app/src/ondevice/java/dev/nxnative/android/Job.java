@@ -101,18 +101,20 @@ final class Job {
 
     /**
      * A job for a pack that is already there (PackCheck): ready (every step done, its pack that folder), or with what does not fit redone in that folder: the code
-     * (rewrite and pack; the shader library in the pack is kept), the shaders (split, shaders, pack; the code is kept), or both. The simulated engine never writes
+     * (rewrite and pack; the shader library in the pack is kept), the shaders (split, shaders, pack; the code is kept), or both. pairs: the list of shader pairs is of an
+     * older rule (Ondevice.pairsOld): split and pack, the library is kept. The simulated engine never writes
      * into a real pack: its rebuild goes to ondevice/fake-pack.
      */
-    static Job adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders) throws JSONException {
+    static Job adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, boolean pairs) throws JSONException {
         Job j = create(r, packDir);
         boolean fake = "fake".equals(BuildConfig.NX_PACK_ENGINE);
         if ((code || shaders) && DumpLayout.Split.from(r.dump) != null) code = shaders = true;
-        boolean ready = !code && !shaders;
+        pairs &= !shaders;
+        boolean ready = !code && !shaders && !pairs;
         if (ready || !fake) j.o.put("pack", packDir.getPath());
         for (String s : STEPS) {
             boolean shaderStep = s.equals("split") || s.equals("shaders");
-            if (ready || s.equals("identify") || !code && s.equals("rewrite") || !shaders && shaderStep) j.stepState(s, "done");
+            if (ready || s.equals("identify") || !code && s.equals("rewrite") || !shaders && shaderStep && !(pairs && s.equals("split"))) j.stepState(s, "done");
         }
         // the code only: the pack step takes the library already in the pack (pack_android.py --shader-cache <pack>/shaders: current there, so it stays as it is)
         if (!shaders && !ready && !fake) j.o.put("shader_cache", new File(packDir, "shaders").getPath());
@@ -121,6 +123,7 @@ final class Job {
         if (ready) j.o.put("state", "done");
         j.o.put("adopted", packDir.getPath());
         j.o.put("redo_code", code);
+        if (pairs) j.o.put("redo_pairs", true);
         return j;
     }
 
@@ -297,6 +300,16 @@ final class Job {
 
     /** A job with no shader translation (create / adopt codeOnly): its split and shaders steps are done as not wanted, and its pack step packs without a library when none is current */
     synchronized boolean codeOnly() { return o.optBoolean("code_only"); }
+
+    /** The search was repeated for the list of shader pairs alone (adopt's pairs), with the pack's library kept */
+    synchronized boolean redoesPairs() { return o.optBoolean("redo_pairs"); }
+
+    /** The repeated search found other shader tables than the pack's library was made from (a changed dump, a changed search): the shaders are made after all */
+    synchronized void pairsNeedShaders() {
+        o.remove("redo_pairs");
+        o.remove("shader_cache");
+        stepState("shaders", "pending");
+    }
 
     /** Whether the job makes the game's code: a whole Prepare, or an adopted pack's code update (adopt's redo_code; an adopted job from before that field: no) */
     synchronized boolean redoesCode() { return o.optBoolean("redo_code", !o.has("adopted")); }

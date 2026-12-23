@@ -1943,6 +1943,7 @@ public final class MainActivity extends Activity {
             Boolean ok = null;
             if (problem == null || problem.onDemand || problem.playable || problem.legacy)
                 try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }
+            if (Boolean.TRUE.equals(ok) && Ondevice.pairsOld(this, new File(g.gameDir), new File(g.packDir), g.titleId)) ok = false;   // brought up to date the same way
             Boolean code = ok;
             Job gpu = problem == null && !Boolean.FALSE.equals(code) ? Ondevice.gpuRecheck(this, g) : null;
             boolean own = Boolean.FALSE.equals(ok) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools

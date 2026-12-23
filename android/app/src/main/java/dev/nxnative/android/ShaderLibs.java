@@ -408,6 +408,15 @@ final class ShaderLibs {
     static final boolean SAMPLE_ON_BY_DEFAULT = true;
 
     /** Whether a library is one a sample kept (its folder holds the marker): its played shaders are verified by the layer, and requests it covers are not dropped (LayerGuard.dropCovered) */
+    /** How this app's search finds the pairs of source-programs.tsv (shader_split.py SOURCE_PAIRS_RULE, the same number) */
+    static final int PAIRS_RULE = 3;
+
+    /** Whether the pairs beside the library were found by an older rule: its number is in source-programs.rule, which packs made before rule 3 lack */
+    static boolean pairsOld(File lib) {
+        try { return Integer.parseInt(new String(Files.readAllBytes(new File(lib.getParentFile(), "source-programs.rule").toPath()), StandardCharsets.US_ASCII).trim()) < PAIRS_RULE; }
+        catch (IOException | NumberFormatException e) { return true; }
+    }
+
     static boolean kept(File lib) { return lib != null && lib.getParentFile() != null && new File(lib.getParentFile(), KEEP_FILE).isFile(); }
     /**
      * Whether the layer verifies a kept library's played shaders: a sampled keep's, since a sample can miss a difference. A library kept through a known transition (the

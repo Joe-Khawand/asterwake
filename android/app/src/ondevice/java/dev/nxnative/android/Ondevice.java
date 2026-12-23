@@ -542,6 +542,15 @@ final class Ondevice {
         return true;
     }
 
+    /**
+     * Whether the pack lists its shader pairs by an older rule than this app's search, or not at all: its files are searched again (split, pack), its code and shaders
+     * stay. Only where the list is used: parts made before play. (A dump in two archives redoes everything for it: left out.) Reads files: off the main thread
+     */
+    static boolean pairsOld(Context c, File dump, File packDir, String titleId) {
+        File lib = Pack.libraryOf(packDir);
+        return lib != null && ShaderLibs.pairsOld(lib) && ComputeProgress.partsWanted(c, titleId) && DumpLayout.Split.from(dump) == null && ownPack(dump, packDir, titleId);
+    }
+
     /** Whether the background code update of this dump was started in this process already (autoCodeUpdate tries once): the card then offers a tap to retry instead of waiting for ever */
     static boolean codeUpdateTried(File dump) { return autoTried.contains("code:" + dump.getPath()); }
 
@@ -1449,11 +1458,12 @@ final class Ondevice {
         /** gpu: also start the GPU's pass of a pack that fits (buildFirst) */
         void adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, boolean card, boolean gpu) {
             try {
-                Job j = Job.adopt(r, packDir, code, shaders);
+                boolean pairs = !shaders && pairsOld(a, r.dump, packDir, r.titleId);
+                Job j = Job.adopt(r, packDir, code, shaders, pairs);
                 if (!writable(j)) return;
                 j.save();
                 select(j);
-                if (code || shaders || gpu && j.needsPublishedGpuPass(a)) { show(); startService(j, card); return; }
+                if (code || shaders || pairs || gpu && j.needsPublishedGpuPass(a)) { show(); startService(j, card); return; }
                 Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
                 Pack p = Pack.read(packDir);
                 Game g = new Game(r.titleId, p.name.isEmpty() || j.buildKey() != null && p.name.equals(j.titleId()) ? j.name() : p.name, r.dump.getPath(), packDir.getPath());

@@ -50,6 +50,11 @@ class OptionalShaders(unittest.TestCase):
             (lib / pack_android.dmsh_chain.STAMP).write_text('stamp')
             output = pack_android.pack_shaders(args, g, d, d / 'out', d).parent / source.name
             self.assertEqual(output.read_bytes(), source.read_bytes())
+            rule = output.with_name('source-programs.rule')   # a pack from before the rule had a number: only the search is repeated, the library stays
+            self.assertFalse(rule.exists())
+            (args.shader_pkg / rule.name).write_text('3\n')
+            pack_android.pack_shaders(args, g, d, d / 'out', d)
+            self.assertEqual(rule.read_text(), '3\n')
             source.unlink()
             lost = output.with_name('failed.tsv')   # the shaders the library was made without go with it, and with it only
             (lib / lost.name).write_text('0123456789abcdef\tps\ttranslation failed\tbad code\n')
