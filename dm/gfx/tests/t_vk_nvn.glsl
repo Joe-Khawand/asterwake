@@ -62,7 +62,8 @@ layout(location = 0) in vec4 uv;
 layout(location = 0) out vec4 o0;
 void main() { o0 = texture(t0, uv.xy); }
 #endif
-#ifdef CS       // texel (x, y) of level c.x, layer / slice c.y of the texture of slot 0, as bits: word 4 * (y * c.z + x)
+#ifdef CS       // texel (x, y) of level c.x, layer / slice c.y of the texture of slot 0, as bits: word 4 * (y * c.z + x); the first c.z columns and rows only, as one
+                // invocation reads them all: two whole 3072 x 3072 textures were not finished after 2 s on an Adreno 740 and ended as a GPU hang
 layout(local_size_x = 1) in;
 layout(set = 0, binding = 0, std430) buffer B { uvec4 v[]; } b;
 layout(set = 0, binding = 1, std140) uniform C { ivec4 c; } u;
@@ -71,7 +72,8 @@ layout(set = 0, binding = 2) uniform S t0;
 #define SIZE textureSize(t0, u.c.x).xy
 #endif
 void main() {
-    for (int y = 0; y < SIZE.y; y++) for (int x = 0; x < SIZE.x; x++) b.v[y * u.c.z + x] = BITS(FETCH);
+    ivec2 n = min(SIZE, ivec2(u.c.z));
+    for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) b.v[y * u.c.z + x] = BITS(FETCH);
 }
 #endif
 #ifdef CSSAMP   // the texture of slot 0 sampled at 16 coordinates c[i].xyz with compare / level c[i].w
