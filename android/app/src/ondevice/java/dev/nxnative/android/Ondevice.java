@@ -1260,7 +1260,14 @@ final class Ondevice {
                         // no usable pack: the whole job
                     }
                 }
-                h.post(() -> checked(f, start, packOverride, again, card));
+                h.post(() -> {
+                    if (card && occupied()) {   // another card's job came first while this dump was checked: not tried, so Home starts it once that job is done
+                        autoTried.remove(dump.getPath());
+                        autoTried.remove("code:" + dump.getPath());
+                        return;
+                    }
+                    checked(f, start, packOverride, again, card);
+                });
             }, "nxpack-check").start();
         }
 
@@ -1273,7 +1280,6 @@ final class Ondevice {
                 show();
                 return;
             }
-            if (card && occupied()) return;
             if (f.existing != null && PackService.queued(a).contains(f.existing.getPath())) {
                 if (!card) showQueue();
                 return;

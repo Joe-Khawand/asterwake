@@ -77,6 +77,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (card && need == ShaderState.Need.CODE_AND_SHADERS) return;', checked)
         self.assertIn('if (card && s.equals("paused") && "user".equals(j.reason())) return;', checked)
         self.assertIn('if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;', od)
+        lost = od[od.index('if (card && occupied()) {'):]   # two games' updates after an app update: the second one waits, it is not "stopped"
+        self.assertIn('autoTried.remove("code:" + dump.getPath());', lost[:lost.index('return;')])
         self.assertIn('ShaderState.canSkipShaders(', od); self.assertIn('j.redoesCode()', od)
         self.assertIn('Ondevice.prepareShaders(this, new File(g.gameDir), true)', ma)
         self.assertIn('!Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))', ma)
