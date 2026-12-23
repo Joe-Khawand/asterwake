@@ -27,7 +27,7 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
 
                         // Banana Native: a source with side effects is never propagated: its assignment stays (below), so a copy at the use ran it twice
                         // (nx2android c6b211c: Pokémon Legends: Z-A's culling compute shaders did each warp's atomic add twice, and the GPU time grew every frame)
-                        if (propVar.Defs.Count == 1 && isWorthPropagating && !HasSideEffects(assignment.Source))
+                        if (propVar.Defs.Count == 1 && isWorthPropagating && !HasSideEffects(assignment.Source) && !ReadsWritableMemory(assignment.Source))
                         {
                             PropagateExpression(propVar, assignment.Source, targetLanguage);
                         }
@@ -54,6 +54,17 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
                 Instruction.AtomicAdd or Instruction.AtomicAnd or Instruction.AtomicCompareAndSwap or Instruction.AtomicMaxS32 or Instruction.AtomicMaxU32 or
                 Instruction.AtomicMinS32 or Instruction.AtomicMinU32 or Instruction.AtomicOr or Instruction.AtomicSwap or Instruction.AtomicXor or
                 Instruction.Call or Instruction.ImageAtomic => true,
+                _ => false,
+            };
+        }
+
+        // A read moved to its use could pass a write in between and return the new value: two values swapped in shared memory became one value twice
+        private static bool ReadsWritableMemory(IAstNode source)
+        {
+            return source is AstOperation operation && (operation.Inst & Instruction.Mask) switch
+            {
+                Instruction.ImageLoad => true,
+                Instruction.Load => operation.StorageKind is not (StorageKind.Input or StorageKind.InputPerPatch or StorageKind.ConstantBuffer),
                 _ => false,
             };
         }
