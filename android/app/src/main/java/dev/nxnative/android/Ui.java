@@ -802,7 +802,13 @@ final class Ui {
             value.setTextColor(onRow(c, R.color.bn_text_2));
             note.setTextColor(onRow(c, R.color.bn_text_2));
             status.setTextColor(onRow(c, R.color.bn_danger));
-            for (View v : new View[] {col, title, value, note, status}) v.setDuplicateParentStateEnabled(true);
+            for (View v : new View[] {col, title, value, note, status}) {   // added again: a parent passes its state on only to a child that asked for it before it was added
+                ViewGroup in = (ViewGroup) v.getParent();
+                int at = in.indexOfChild(v);
+                in.removeViewAt(at);
+                v.setDuplicateParentStateEnabled(true);
+                in.addView(v, at);
+            }
         }
 
         private static final int SHORT = 22;   // letters of a value that still fits beside its title
@@ -1077,9 +1083,11 @@ final class Ui {
     static void confirmDanger(Activity a, String title, CharSequence message, String yes, Runnable r) {
         AlertDialog d = new PadFocus.Builder(a).setTitle(title).setMessage(message)
                 .setPositiveButton(yes, (x, w) -> r.run()).setNegativeButton(Tx.s(R.string.common_cancel), null).create();
+        boolean groups = GroupsDialog.theme(a) != 0;
+        if (groups) GroupsDialog.danger(d);
         d.setOnShowListener(x -> {
             Button b = d.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (b != null) b.setTextColor(col(a, R.color.bn_danger));
+            if (b != null && !groups) b.setTextColor(col(a, R.color.bn_danger));
             Button n = d.getButton(AlertDialog.BUTTON_NEGATIVE);
             if (n != null) n.requestFocus();
         });

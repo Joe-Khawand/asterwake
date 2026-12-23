@@ -39,6 +39,10 @@ final class DrsSlider {
 
     /** A dialog with the slider; with dfltLabel non-null a switch of that label first ("Default (Settings: 40%)", "Recommended (50%)"; on: set.accept(null)). done after OK */
     static void dialog(Context c, String suffix, int index, String dfltLabel, boolean own, Consumer<Integer> set, Runnable done) {
+        if (GroupsDialog.theme(c) != 0) {
+            GroupsSteps.dialog(c, Tx.s(R.string.common_dynamic_resolution) + suffix, Prefs.DRS_NAMES, index, dfltLabel, -1, own, set, done);
+            return;
+        }
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = Ui.dp(c, 20); box.setPadding(pad, pad / 2, pad, 0);

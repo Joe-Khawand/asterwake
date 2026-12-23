@@ -75,8 +75,15 @@ final class PadFocus {
 
     /** An AlertDialog builder whose dialogs work with a controller: B cancels, the focus frame shows, a choice list shows its selection */
     static class Builder extends AlertDialog.Builder {
-        Builder(Context c) { super(c); }
-        Builder(Context c, int theme) { super(c, theme); }
+        private final Context screen;
+        private final boolean groups;
+
+        Builder(Context c) { this(c, GroupsDialog.theme(c)); }
+        Builder(Context c, int theme) {
+            super(c, theme);
+            screen = c;
+            groups = theme == R.style.Theme_Asterwake_GroupsDialog;
+        }
 
         private DialogInterface.OnClickListener feedback(DialogInterface.OnClickListener listener) {
             return listener == null ? null : (d, which) -> {
@@ -112,6 +119,7 @@ final class PadFocus {
                 if (e.getAction() == KeyEvent.ACTION_UP) di.cancel();
                 return true;
             });
+            if (groups) GroupsDialog.prepare(screen, d);
             return d;
         }
 
@@ -121,7 +129,7 @@ final class PadFocus {
             if (w != null) watch(w);
             ListView l = d.getListView();
             if (l != null) {
-                l.setSelector(frame(d.getContext()));
+                if (!groups) l.setSelector(frame(d.getContext()));
                 android.widget.AdapterView.OnItemClickListener click = l.getOnItemClickListener();
                 if (click != null) l.setOnItemClickListener((parent, row, pos, id) -> {
                     Ui.feedback(row != null ? row : parent, android.view.HapticFeedbackConstants.CLOCK_TICK);

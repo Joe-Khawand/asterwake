@@ -304,3 +304,6 @@ ondevice/java/dev/nxnative/android/Ondevice.java	; the sampled check decides)
 main/java/dev/nxnative/android/SelftestActivity.java	DM_VK_DRIVER=
 # A log line (Native.note), not shown in the interface
 main/java/dev/nxnative/android/GameActivity.java	 by the player
+
+# Android's own name for the title view of a pop-up, looked up by name, not shown
+main/java/dev/nxnative/android/GroupsDialog.java	alertTitle
