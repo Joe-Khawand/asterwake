@@ -331,7 +331,7 @@ static void sead_auto_check(void) {
     int32_t ctl[0x20] = {0}; uint64_t r[30] = {0}; const int P = 8 | 21 << 5 | 20 << 10 | 0x48 / 4 << 15;
     #define FRAME(own) (r[8] = 60, r[21] = (own), ctl[0x12] = (own), r[20] = (uintptr_t)ctl, sead_step_at(r, P))
     r[8] = 60; r[21] = 2; r[20] = (uintptr_t)ctl; ctl[0] = 1; ctl[1] = 3; writes = 0;
-    sead_step(r, P); assert(!dm_fps_state && r[21] == 2 && !writes);   // off by default
+    sead_step(r, P); assert(!dm_fps_state && r[21] == 2 && !writes);   // Android only
     ctl[0] = 0; FRAME(2); assert(!dm_fps_state && r[21] == 2);   // not set up yet
     ctl[0] = 3; FRAME(3); assert(!dm_fps_state && r[21] == 3);   // a 20 fps game: left alone
     static uint8_t stubs[0x48]; dm_fps_state = stubs; stubs[0x20] = 1; ctl[0] = 1; FRAME(2); assert(r[21] == 2 && !writes); dm_fps_state = NULL;   // a frame step of the main's own
