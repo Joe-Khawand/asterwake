@@ -31,9 +31,10 @@ typedef struct { unsigned m; } set_t; typedef struct { int dummy; } DIR; struct 
 
 
 
+#define UNSET 9999
 static int e_replay, e_lead, moved, parked, nn[8] = {-8, -4, -4, -4, -4, -14}, sets; static unsigned self = 255; static uint64_t now = 1000000000;
 static long clocks[8] = {2016000, 2016000, 2016000, 2803200, 2803200, 2803200, 2803200, 3187200};
-static int env_of(const char *n, int d) { return !strcmp(n, "DM_VK_AFF_REPLAY") ? e_replay : !strcmp(n, "DM_VK_LEAD_NICE") ? e_lead : d; }
+static int env_of(const char *n, int d) { return !strcmp(n, "DM_VK_AFF_REPLAY") ? (e_replay == UNSET ? d : e_replay) : !strcmp(n, "DM_VK_LEAD_NICE") ? (e_lead == UNSET ? d : e_lead) : d; }
 static uint64_t wns(void) { return now; }
 static long sysconf(int n) { (void)n; return 8; }
 static int sched_setaffinity(int t, size_t n, const set_t *s) { (void)t; (void)n; sets++; if (parked && s->m == 128) { errno = 22; return -1; } self = s->m; return 0; }
@@ -64,7 +65,7 @@ int main(void) {
     e_replay = -1; parked = 1; aff_check(); assert(self == 255 && sets == 1);
     aff_check(); assert(sets == 1); now += 200000000; parked = 0; aff_check(); assert(self == 128);
     now += 200000000; aff_check(); assert(sets == 2); self = 255; now += 200000000; aff_check(); assert(self == 128);
-    e_replay = 255; aff_check(); assert(self == 255);
+    e_replay = 0; aff_check(); assert(self == ~0u);   /* off again, without a restart */
     /* core 0's threads first, not its background thread and not the other cores'; a host thread that inherited the value goes back */
     nn[5] = -14; e_lead = -14; aff_check(); assert(nn[0] == -8 && nn[5] == -4); second(12, 19);
     assert(nn[0] == -14 && nn[1] == -14 && nn[2] == -4 && nn[3] == -4 && nn[4] == -4);
@@ -74,6 +75,8 @@ int main(void) {
     /* the game moves one to another core; the switch goes off */
     moved = 1; second(12, 20); assert(nn[1] == -4 && nn[0] == -14);
     e_lead = 0; aff_check(); assert(nn[0] == -8 && nn[1] == -4);
+    /* both are on when nothing is set */
+    moved = 0; e_replay = e_lead = UNSET; aff_check(); second(12, 19); assert(self == 128 && nn[0] == -14 && nn[1] == -14 && nn[2] == -4);
     return 0;
 }
 '''
