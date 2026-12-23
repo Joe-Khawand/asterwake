@@ -415,6 +415,7 @@ typedef struct vka_img {
     uint8_t block_stale;      // a compressed texture that missed its render target's earlier blocks: never loaded back into the target
     uint8_t sup_kind;        // DM_VK_SUP_DIAG: the last write seen in sup_frame, or just a binding
     int is_video;
+    uint32_t zfew;           // depth layers (bit = layer % 32) whose last pass alone had only a few draws (vka_draw.c DM_VK_ZCLEAR_DRAW)
     uint64_t last_frame;
     uint64_t wr_frame, wr_prev;   // last two frames with a GPU write or target bind (vka_img_written): vka_draw.c pass_redrawn
     uint64_t kept_ns;   // the frame's time in pipelines it waited for because this target was not drawn in the two frames before (vka_pso.c kept_time)
