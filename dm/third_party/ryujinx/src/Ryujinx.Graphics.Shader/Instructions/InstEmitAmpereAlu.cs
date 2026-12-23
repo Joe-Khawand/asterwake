@@ -1905,7 +1905,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             AmpereOp x = new(context.CurrOp);
 
-            ASet(context, x, context.FPSwizzleAdd(Register(x.Ra, RegisterType.Gpr), Register(x.Rc, RegisterType.Gpr), x.Bits(32, 40)));
+            // Maxwell keeps the first pixel's two bits lowest, Volta and later keep them highest.
+            int mask = x.Bits(38, 40) | x.Bits(36, 38) << 2 | x.Bits(34, 36) << 4 | x.Bits(32, 34) << 6;
+
+            ASet(context, x, context.FPSwizzleAdd(Register(x.Ra, RegisterType.Gpr), Register(x.Rc, RegisterType.Gpr), mask));
         }
 
         // ---- integer ----

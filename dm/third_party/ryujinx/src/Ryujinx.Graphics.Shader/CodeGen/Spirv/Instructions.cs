@@ -129,6 +129,7 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
             Add(Instruction.ShuffleDown,              GenerateShuffleDown);
             Add(Instruction.ShuffleUp,                GenerateShuffleUp);
             Add(Instruction.ShuffleXor,               GenerateShuffleXor);
+            Add(Instruction.QuadBroadcast,            GenerateQuadBroadcast);
             Add(Instruction.Sine,                     GenerateSine);
             Add(Instruction.SquareRoot,               GenerateSquareRoot);
             Add(Instruction.Store,                    GenerateStore);
@@ -530,11 +531,15 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
 
         private static OperationResult GenerateDdx(CodeGenContext context, AstOperation operation)
         {
+            context.AddCapability(Capability.DerivativeControl);
+
             return GenerateUnaryFP32(context, operation, context.Delegates.DPdx);
         }
 
         private static OperationResult GenerateDdy(CodeGenContext context, AstOperation operation)
         {
+            context.AddCapability(Capability.DerivativeControl);
+
             return GenerateUnaryFP32(context, operation, context.Delegates.DPdy);
         }
 
@@ -1301,6 +1306,18 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
             return new OperationResult(AggregateType.FP32, result);
         }
 
+        private static OperationResult GenerateQuadBroadcast(CodeGenContext context, AstOperation operation)
+        {
+            context.AddCapability(Capability.GroupNonUniformQuad);
+
+            SpvInstruction value = context.GetFP32(operation.GetSource(0));
+            SpvInstruction index = context.Constant(context.TypeU32(), ((AstOperand)operation.GetSource(1)).Value);
+
+            SpvInstruction result = context.GroupNonUniformQuadBroadcast(context.TypeFP32(), context.Constant(context.TypeU32(), (int)Scope.Subgroup), value, index);
+
+            return new OperationResult(AggregateType.FP32, result);
+        }
+
         private static OperationResult GenerateShuffleXor(CodeGenContext context, AstOperation operation)
         {
             // Only ShufflePass makes this form: a swap by 1 (horizontal), 2 (vertical) or 3 (diagonal) within the pixel quad
@@ -1344,8 +1361,9 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
             SpvInstruction one = context.Constant(context.TypeFP32(), 1.0f);
             SpvInstruction minusOne = context.Constant(context.TypeFP32(), -1.0f);
             SpvInstruction zero = context.Constant(context.TypeFP32(), 0.0f);
-            SpvInstruction xLut = context.ConstantComposite(v4float, one, minusOne, one, zero);
-            SpvInstruction yLut = context.ConstantComposite(v4float, one, one, minusOne, one);
+            // Two bits for each pixel of the quad, the first pixel lowest: 0 x + y, 1 x - y, 2 y - x, 3 y.
+            SpvInstruction xLut = context.ConstantComposite(v4float, one, one, minusOne, zero);
+            SpvInstruction yLut = context.ConstantComposite(v4float, one, minusOne, one, one);
 
             SpvInstruction three = context.Constant(context.TypeU32(), 3);
 
