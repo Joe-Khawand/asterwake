@@ -668,7 +668,7 @@ VkSampler vka_samp_default(void);                   // the sampler an unbound sa
 typedef struct vka_shader {
     uint64_t key; const dmsh_vk_entry *e; const dmsh_vk_bind *b;
     const vka_shlib *lib;               // the library the entry is in (its header's translator answers; its other modules)
-    VkShaderModule mods[5];             // by DMSH_VK_MOD_* variant, made when a pipeline build asks; given back when the last build of the shader ends (vka_shader_pin). With
+    VkShaderModule mods[DMSH_VK_MOD_SHUFFLE_ROWS + 1];             // by DMSH_VK_MOD_* variant, made when a pipeline build asks; given back when the last build of the shader ends (vka_shader_pin). With
                                         // DM_VK_MOD_RELEASE off, kept for the process (the base then made with the shader)
     int pins;                           // pipeline builds using its modules now (vka_shader_pin / vka_shader_unpin, under vka_shader.c's lock)
     uint8_t own_mod;                    // its base module was made by its maker from other words (an instanced, remapped or generated form): kept, never made again here
@@ -750,7 +750,7 @@ void vka_shader_pfb_hook(void);               // vka_dev.c, once the device's fu
 void vka_shader_i64_hook(void);               // vka_dev.c, before vka_shader_pfb_hook: on a device without shaderInt64, physical pointers made without 64-bit integers (vka_spv_i64_ptr)
 VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples);   // a pixel module given early tests, or its twin without them for a pipeline that needs late ones; with several samples, the one that keeps its centroid inputs
 uint32_t vka_shader_sg_pin(int stage);              // DMSH_VK_STAGE_*: the subgroup size its subgroup shaders' pipelines require (vka_shader.c sg_plan), 0 = none
-VkShaderModule vka_shader_cs_module(vka_shader *s);  // a compute shader's module: its DMSH_VK_MOD_SHUFFLE_LDS one where the device takes it (vka_shader.c shuffle_plan) and the shader does not run as one-invocation subgroups, else the base
+VkShaderModule vka_shader_cs_module(vka_shader *s);  // a compute shader's module: its DMSH_VK_MOD_SHUFFLE_LDS (or _ROWS) one where the device takes it (vka_shader.c shuffle_plan) and the shader does not run as one-invocation subgroups, else the base
 VkShaderModule vka_shader_spec_module(vka_shader *s, int gl);   // a task / mesh module with its specialization constants folded (GL depth = gl), VK_NULL_HANDLE = not needed
 vka_shader *vka_shader_gs_input(vka_shader *s, int vertices);   // a geometry shader for a draw whose primitives have that many vertices; NULL: refused (logged)
 int vka_shader_multi_vp(vka_shader *s);   // whether its library module picks a viewport (BuiltIn ViewportIndex), read once at its first pipeline

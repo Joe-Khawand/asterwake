@@ -1160,7 +1160,42 @@ class BlockValues:
             for p in x[4:]:
                 if p in self.fvars or p in self.fbase: self.bump(p)
 
-def shuffle_lds(m, shared_max):
+OP_LINES = (8, 317)   # OpLine, OpNoLine
+KEPT_MIN = 3   # exchanges of one value from which it gets a row of its own (_kept_values)
+
+
+def _kept_values(m, want, exch):
+    """The values a compute module shuffles in KEPT_MIN or more places: direct shuffles (counted once a block, where one store serves them all) and calls of a one-block
+    function that does nothing but shuffle one of its arguments (the translator's warp shuffle helper, called once a lane number by a shader that gathers a whole
+    subgroup). want: ids of the shuffle instructions, exch: the functions that exchange. → ([value id, most used first], {function: position of the shuffled argument},
+    the function that follows a value's bit casts and copies back)"""
+    scalar = lambda t: m.op(t) in (OP_TYPE_INT, OP_TYPE_FLOAT) and m.types[t][2] == 32
+    ty, src, body, params, shuf, plain, fn = {}, {}, set(), {}, {}, {}, None
+    for x in m.ins[m.first_function():]:
+        op = x[0] & 0xffff
+        if op == OP_FUNCTION: fn, blk = x[2], None; params[fn], shuf[fn], plain[fn] = [], [], 0; continue
+        if op == OP_LABEL: blk = x[1]; plain[fn] += 1; continue
+        if op in NO_RESULT_OPS or op in OP_LINES: continue
+        ty[x[2]] = x[1]
+        if op == OP_FUNCTION_PARAMETER: params[fn].append(x[2]); continue
+        body.add(x[2])
+        if op in (OP_BITCAST, OP_COPY_OBJECT): src[x[2]] = x[3]
+        elif op == OP_FUNCTION_CALL and x[3] in exch: plain[fn] = 99   # (not a function of one shuffle)
+        elif id(x) in want: shuf[fn].append((blk, x))
+        if set(m.decos.get(x[2], ())) - {0}: plain[fn] = 99   # (its copies would need the decorations; RelaxedPrecision, 0, is only a hint)
+    def root(i):
+        while i in src and scalar(ty.get(src[i], 0)): i = src[i]
+        return i
+    helpers = {f: params[f].index(root(l[0][1][4])) for f, l in shuf.items() if len(l) == 1 and plain[f] == 1 and root(l[0][1][4]) in params[f]}
+    n = {}
+    for f, l in shuf.items():
+        for v in {(b, root(x[4])) for b, x in l}: n[v[1]] = n.get(v[1], 0) + 1
+    for x in m.ins:
+        if x[0] & 0xffff == OP_FUNCTION_CALL and x[3] in helpers: v = root(x[4 + helpers[x[3]]]); n[v] = n.get(v, 0) + 1
+    return sorted((v for v, c in n.items() if c >= KEPT_MIN and v in body), key=lambda v: -n[v]), helpers, root
+
+
+def shuffle_lds(m, shared_max, keep=False):
     """The 32-bit subgroup shuffles of a compute module through workgroup memory (the library's DMSH_VK_MOD_SHUFFLE_LDS module, for drivers without an arbitrary-index
     shuffle instruction): each lane stores the value at its slot of its subgroup's row (SubgroupId * SubgroupSize + lane), a subgroup barrier, the slot of the lane asked
     for is read. Turnip has no such instruction: ir3 makes each OpGroupNonUniformShuffle a loop of rotates, one pass per distinct (index - lane) in the subgroup, up to 24
@@ -1168,7 +1203,12 @@ def shuffle_lds(m, shared_max):
     Qualcomm's driver shuffles natively and is faster with its base module (1.7 ms against 1.9). Two rows alternate, so a store comes after the other row's reads only
     with the barrier of the exchange between them; an exchange of the value a row still holds in the same block reads it without a store or barrier (LDSM's four reads of
     one address, MOVM's two); the last exchange before the block ends or another function is called gets a trailing barrier. The module is rewritten in place.
-    → bytes of workgroup memory added (0: not a compute module with such shuffles, or over shared_max with them; the module is then unchanged)"""
+    → bytes of workgroup memory added (0: not a compute module with such shuffles, or over shared_max with them; the module is then unchanged)
+
+    keep (DMSH_VK_MOD_SHUFFLE_ROWS): a value exchanged in many places (_kept_values) is stored once, right after it is made, in a row of its own that nothing else writes:
+    a barrier (a loop's last reads), the store, a barrier; its exchanges, in any block, are then plain reads, and the calls of a helper that shuffles it go to a copy of the
+    helper that reads its row. Ocarina of Time's e855420a39e60874 gathers four values from 32 lanes one call at a time: its 380 barriers become 132.
+    0 also when no value qualifies"""
     if m.model != 'cs': return 0
     shuf = [x for x in m.ins if x[0] & 0xffff == OP_GROUP_NON_UNIFORM_SHUFFLE and m.op(x[1]) in (OP_TYPE_INT, OP_TYPE_FLOAT) and m.types[x[1]][2] == 32
             and m.consts.get(x[3], (0, [0]))[1] == [SCOPE_SUBGROUP]]
@@ -1177,21 +1217,6 @@ def shuffle_lds(m, shared_max):
     if not shuf or ls is None or used is None: return 0
     words = -(-ls[0] * ls[1] * ls[2] // 128) * 128   # a row: SubgroupId * SubgroupSize + lane, subgroups of up to 128 lanes
     if used + 8 * words > shared_max: return 0
-    u32 = m.add_type(OP_TYPE_INT, 32, 0)
-    arr = m.add_type(OP_TYPE_ARRAY, u32, m.add_const(u32, 2 * words))
-    p_arr = m.add_type(OP_TYPE_POINTER, SC_WORKGROUP, arr); p_u = m.add_type(OP_TYPE_POINTER, SC_WORKGROUP, u32)
-    xs = m.new_id(); m._insert_decl([4 << 16 | OP_VARIABLE, p_arr, xs, SC_WORKGROUP])
-    if m.header[1] >= 0x10400:   # include the new Workgroup variable in the entry point
-        m.entry.append(xs)
-        m.entry[0] = len(m.entry) << 16 | OP_ENTRY_POINT
-    row_off = [None, m.add_const(u32, words)]; C = {v: m.add_const(u32, v) for v in (SCOPE_SUBGROUP, SEM_ACQ_REL_WORKGROUP)}
-    sgid, sgsz, sgl = (input_builtin(m, b, u32) for b in (BUILTIN_SUBGROUP_ID, BUILTIN_SUBGROUP_SIZE, BUILTIN_SUBGROUP_LOCAL_INVOCATION_ID))
-    if CAP_GROUP_NON_UNIFORM not in m.caps:
-        at = max(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_CAPABILITY); m.ins.insert(at + 1, [2 << 16 | OP_CAPABILITY, CAP_GROUP_NON_UNIFORM])
-    nm = lit_string('dm_shuffle_rows'); m.ins.insert(next(k for k, y in enumerate(m.ins) if y[0] & 0xffff in (OP_NAME, OP_DECORATE)), [(2 + len(nm)) << 16 | OP_NAME, xs, *nm])
-    barrier = [4 << 16 | OP_CONTROL_BARRIER, C[SCOPE_SUBGROUP], C[SCOPE_SUBGROUP], C[SEM_ACQ_REL_WORKGROUP]]
-    m.index()
-    boolean = m.add_type(OP_TYPE_BOOL)
     want = {id(x) for x in shuf}
     calls, cur = {}, None   # functions that exchange, themselves or through a call: a call of one ends the caller's run of exchanges
     for x in m.ins:
@@ -1204,6 +1229,25 @@ def shuffle_lds(m, shared_max):
         more = {f for f, (_, c) in calls.items() if f not in exch and c & exch}
         if not more: break
         exch |= more
+    kept, helpers, root = _kept_values(m, want, exch) if keep else ([], {}, None)
+    kept = {v: 2 + k for k, v in enumerate(kept[:(shared_max - used) // (4 * words) - 2])}   # value → its row
+    if keep and not kept: return 0
+    nrows = 2 + len(kept)
+    u32 = m.add_type(OP_TYPE_INT, 32, 0)
+    arr = m.add_type(OP_TYPE_ARRAY, u32, m.add_const(u32, nrows * words))
+    p_arr = m.add_type(OP_TYPE_POINTER, SC_WORKGROUP, arr); p_u = m.add_type(OP_TYPE_POINTER, SC_WORKGROUP, u32)
+    xs = m.new_id(); m._insert_decl([4 << 16 | OP_VARIABLE, p_arr, xs, SC_WORKGROUP])
+    if m.header[1] >= 0x10400:   # include the new Workgroup variable in the entry point
+        m.entry.append(xs)
+        m.entry[0] = len(m.entry) << 16 | OP_ENTRY_POINT
+    row_off = [None, *(m.add_const(u32, r * words) for r in range(1, nrows))]; C = {v: m.add_const(u32, v) for v in (SCOPE_SUBGROUP, SEM_ACQ_REL_WORKGROUP)}
+    sgid, sgsz, sgl = (input_builtin(m, b, u32) for b in (BUILTIN_SUBGROUP_ID, BUILTIN_SUBGROUP_SIZE, BUILTIN_SUBGROUP_LOCAL_INVOCATION_ID))
+    if CAP_GROUP_NON_UNIFORM not in m.caps:
+        at = max(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_CAPABILITY); m.ins.insert(at + 1, [2 << 16 | OP_CAPABILITY, CAP_GROUP_NON_UNIFORM])
+    nm = lit_string('dm_shuffle_rows'); m.ins.insert(next(k for k, y in enumerate(m.ins) if y[0] & 0xffff in (OP_NAME, OP_DECORATE)), [(2 + len(nm)) << 16 | OP_NAME, xs, *nm])
+    barrier = [4 << 16 | OP_CONTROL_BARRIER, C[SCOPE_SUBGROUP], C[SCOPE_SUBGROUP], C[SEM_ACQ_REL_WORKGROUP]]
+    m.index()
+    boolean = m.add_type(OP_TYPE_BOOL)
     out, trail = [], []   # trail: positions in out after an exchange's read that take a barrier
     V = BlockValues(m)
     rows, dirty, last = [None, None], [False, False], None   # the value each row holds in this block, rows read since the last barrier, the last exchange's read
@@ -1218,36 +1262,62 @@ def shuffle_lds(m, shared_max):
         ty = m.pointee(m.vars[var][0])[1]
         word = em(OP_LOAD, ty, var)
         return word if ty == u32 else em(OP_BITCAST, u32, word)
-    for x in m.ins:
-        op = x[0] & 0xffff
-        if op in (OP_LABEL, OP_FUNCTION_END) or (op == OP_FUNCTION_CALL and x[3] in exch): close()
-        V.see(x)
-        if op != OP_GROUP_NON_UNIFORM_SHUFFLE or id(x) not in want: out.append(x); continue
-        key = V(x[4])   # (a value number: the same in two shuffles of this block only when every lane's value is the same)
-        row = next((r for r in (0, 1) if rows[r] == key), None)
+    def place():   # → SubgroupSize, the first slot of the subgroup, the lane
         size = subgroup_word(sgsz)
-        sg = em(OP_IMUL, u32, subgroup_word(sgid), size)
-        lane = subgroup_word(sgl)
-        if row is None:   # store into a row nothing has read since the last barrier
-            clean = [r for r in (0, 1) if not dirty[r]]
-            if not clean: trail.append(last); clean = [0, 1]
-            row = next((r for r in clean if rows[r] is None), clean[0])
-            base = sg if row == 0 else em(OP_IADD, u32, sg, row_off[1])
-            v = x[4] if x[1] == u32 else em(OP_BITCAST, u32, x[4])
-            out.append([3 << 16 | OP_STORE, em(OP_ACCESS_CHAIN, p_u, xs, em(OP_IADD, u32, base, lane)), v])
-            out.append(list(barrier))
-            rows[row] = key; dirty = [False, False]   # the barrier orders every earlier read
-        else: base = sg if row == 0 else em(OP_IADD, u32, sg, row_off[1])
-        dirty[row] = True
+        return size, em(OP_IMUL, u32, subgroup_word(sgid), size), subgroup_word(sgl)
+    def store(base, lane, ty, v):
+        w = v if ty == u32 else em(OP_BITCAST, u32, v)
+        out.append([3 << 16 | OP_STORE, em(OP_ACCESS_CHAIN, p_u, xs, em(OP_IADD, u32, base, lane)), w])
+        out.append(list(barrier))
+    def fetch(x, base, size, lane):
         # A shuffle can discard its result after computing an invalid source (e.g. lane - delta).
         # Keep the unconditional LDS read within this subgroup even on those lanes.
         source = em(OP_SELECT, u32, em(OP_ULESS_THAN, boolean, x[5], size), x[5], lane)
         r = em(OP_LOAD, u32, em(OP_ACCESS_CHAIN, p_u, xs, em(OP_IADD, u32, base, source)))
         out.append([4 << 16 | (OP_COPY_OBJECT if x[1] == u32 else OP_BITCAST), x[1], x[2], r])
+    def fetch_kept(x, row):
+        size, sg, lane = place(); fetch(x, em(OP_IADD, u32, sg, row_off[row]), size, lane)
+    fresh, copies = [], {}   # kept values made since the last store of one (a block's phis come first); (helper, row) → its copy
+    for x in m.ins:
+        op = x[0] & 0xffff
+        if fresh and op != OP_PHI and op not in OP_LINES:   # (before anything reads them; the barrier orders every earlier read, a loop's last turn's included)
+            out.append(list(barrier)); dirty, last = [False, False], None
+            for ty, v in fresh: _, sg, lane = place(); store(em(OP_IADD, u32, sg, row_off[kept[v]]), lane, ty, v)
+            fresh = []
+        row = kept.get(root(x[4 + helpers[x[3]]])) if op == OP_FUNCTION_CALL and x[3] in helpers else None
+        if row is not None: x = [*x[:3], copies.setdefault((x[3], row), m.new_id()), *x[4:]]
+        if op in (OP_LABEL, OP_FUNCTION_END) or (op == OP_FUNCTION_CALL and x[3] in exch): close()
+        V.see(x)
+        if kept and op not in NO_RESULT_OPS and op not in (OP_LABEL, OP_FUNCTION, *OP_LINES) and len(x) > 2 and x[2] in kept: fresh.append((x[1], x[2]))
+        if op != OP_GROUP_NON_UNIFORM_SHUFFLE or id(x) not in want: out.append(x); continue
+        if kept and root(x[4]) in kept: fetch_kept(x, kept[root(x[4])]); continue
+        key = V(x[4])   # (a value number: the same in two shuffles of this block only when every lane's value is the same)
+        row = next((r for r in (0, 1) if rows[r] == key), None)
+        size, sg, lane = place()
+        if row is None:   # store into a row nothing has read since the last barrier
+            clean = [r for r in (0, 1) if not dirty[r]]
+            if not clean: trail.append(last); clean = [0, 1]
+            row = next((r for r in clean if rows[r] is None), clean[0])
+            base = sg if row == 0 else em(OP_IADD, u32, sg, row_off[1])
+            store(base, lane, x[1], x[4])
+            rows[row] = key; dirty = [False, False]   # the barrier orders every earlier read
+        else: base = sg if row == 0 else em(OP_IADD, u32, sg, row_off[1])
+        dirty[row] = True
+        fetch(x, base, size, lane)
         last = len(out)
+    for (f, row), new in copies.items():
+        a, e = m.function_range(f); remap = {f: new}
+        for x in m.ins[a:e + 1]:
+            op, y = x[0] & 0xffff, list(x)
+            if op in OP_LINES: continue
+            _clone_remap(y, remap)
+            at = 1 if op == OP_LABEL else 2 if op not in NO_RESULT_OPS else 0
+            if at: remap.setdefault(y[at], m.new_id()); y[at] = remap[y[at]]
+            if id(x) in want: fetch_kept(y, row)
+            else: out.append(y)
     for k in sorted(set(trail), reverse=True): out.insert(k, list(barrier))
     m.ins = out; m.index()
-    return 8 * words
+    return 4 * nrows * words
 
 
 HMMA_NAME = 'dmsh_hmma16816_f16'

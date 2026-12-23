@@ -80,16 +80,18 @@ uint32_t vka_shader_sg_pin(int stage) { return stage >= 0 && stage < 8 ? g_sg_pi
 // arbitrary-index shuffle instruction: ir3 makes each OpGroupNonUniformShuffle a loop of rotates, one pass per distinct (index - lane) in the subgroup, and the translator's
 // LDSM / MOVM gathers take up to 24 (agl's upscaler network in DKB, 14a8aaf3e0a9edbd: 10.7 ms a dispatch on the Adreno 840, 2.0 ms with the module through workgroup
 // memory). Qualcomm's driver shuffles natively and runs the base module faster (1.7 ms against 1.9). DM_VK_SHUFFLE_LDS (restart): 1 = those modules, 0 = the base ones;
+// 2 = the DMSH_VK_MOD_SHUFFLE_ROWS module where the library has one (a third of the barriers in Ocarina of Time's e855420a39e60874; not timed on a device yet), else as 1;
 // default 1 on VK_DRIVER_ID_MESA_TURNIP, 0 on other drivers. Needs DMSH_VK_SHARED_MAX bytes of shared memory (the library keeps the modules within it).
 // Those modules index workgroup memory by SubgroupId * SubgroupSize + lane. A shader whose subgroup operations run as one-invocation subgroups (single_lane) takes the
 // base module instead (cs_variant): the rewrite makes SubgroupSize 1 and the lane 0 but leaves SubgroupId, so every invocation of a subgroup would share one slot
 static int g_shuffle_lds = -1;
 static void shuffle_plan(void) {
     const char *ev = getenv("DM_VK_SHUFFLE_LDS");
-    int want = ev && *ev ? atoi(ev) != 0 : V.driver_id == VK_DRIVER_ID_MESA_TURNIP;
+    int want = ev && *ev ? atoi(ev) : V.driver_id == VK_DRIVER_ID_MESA_TURNIP;
     int fits = V.props.limits.maxComputeSharedMemorySize >= DMSH_VK_SHARED_MAX;
-    g_shuffle_lds = want && fits;
-    VLOGQ(shader, "compute subgroup shuffles: %s", g_shuffle_lds ? "through workgroup memory where the library has the module (DM_VK_SHUFFLE_LDS=0: the instruction)"
+    g_shuffle_lds = !fits ? 0 : want == 2 ? 2 : want != 0;
+    VLOGQ(shader, "compute subgroup shuffles: %s", g_shuffle_lds == 2 ? "through workgroup memory, values used often kept in rows of their own where the library has the module (DM_VK_SHUFFLE_LDS=2)"
+         : g_shuffle_lds ? "through workgroup memory where the library has the module (DM_VK_SHUFFLE_LDS=0: the instruction)"
          : want ? "the instruction (the device's shared memory is under DMSH_VK_SHARED_MAX)" : "the instruction (DM_VK_SHUFFLE_LDS=1: through workgroup memory)");
 }
 // Half-subgroup shuffles as broadcasts (vka_spv_half_bcast: ir3 makes each shuffle a loop of rotates, a constant lane is one broadcast). Only where the stage the module runs
@@ -125,11 +127,11 @@ static int one_lane_base(void) {
 static int one_lane_forced(uint64_t key);
 static int runs_one_lane(uint64_t key, int stage) { return stage >= 0 && stage < 8 && (g_sg_one[stage] || one_lane_forced(key)); }   // single_lane rewrites its modules
 static int one_lane_pick_base(const vka_shader *s) { return (s->e->flags & DMSH_VK_F_SUBGROUP) && one_lane_base() && runs_one_lane(s->key, s->e->stage); }
-// The compute module variant a pipeline of s uses: DMSH_VK_MOD_SHUFFLE_LDS where the device takes it and the shader does not run as one lane, else the base
+// The compute module variant a pipeline of s uses: DMSH_VK_MOD_SHUFFLE_LDS (DM_VK_SHUFFLE_LDS=2: _ROWS) where the device takes it and the shader does not run as one lane, else the base
 static int cs_variant(const vka_shader *s) {
     if (g_shuffle_lds < 0) shuffle_plan();
     if (s->e->stage != DMSH_VK_STAGE_CS || !g_shuffle_lds || !vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_SHUFFLE_LDS)) return DMSH_VK_MOD_BASE;
-    if (!one_lane_pick_base(s)) return DMSH_VK_MOD_SHUFFLE_LDS;
+    if (!one_lane_pick_base(s)) return g_shuffle_lds == 2 && vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_SHUFFLE_ROWS) ? DMSH_VK_MOD_SHUFFLE_ROWS : DMSH_VK_MOD_SHUFFLE_LDS;
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static uint64_t seen[32]; static int nseen; int fresh = 1;
     pthread_mutex_lock(&mu);
     for (int i = 0; i < nseen; i++) if (seen[i] == s->key) fresh = 0;
@@ -139,7 +141,7 @@ static int cs_variant(const vka_shader *s) {
     return DMSH_VK_MOD_BASE;
 }
 VkShaderModule vka_shader_cs_module(vka_shader *s) {
-    VkShaderModule m = cs_variant(s) == DMSH_VK_MOD_SHUFFLE_LDS ? vka_shader_module(s, DMSH_VK_MOD_SHUFFLE_LDS) : VK_NULL_HANDLE;
+    int v = cs_variant(s); VkShaderModule m = v != DMSH_VK_MOD_BASE ? vka_shader_module(s, v) : VK_NULL_HANDLE;
     return m ? m : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (that module not made: logged by vka_shader_module; the base one)
 }
 
@@ -844,7 +846,7 @@ static const dmsh_vk_module *fs_module(const vka_shader *s, int variant, dmsh_vk
     *made = *m; made->variant = variant; return made;
 }
 VkShaderModule vka_shader_module(vka_shader *s, int variant) {
-    if (variant < 0 || variant > DMSH_VK_MOD_SHUFFLE_LDS) return VK_NULL_HANDLE;
+    if (variant < 0 || variant > DMSH_VK_MOD_SHUFFLE_ROWS) return VK_NULL_HANDLE;
     pthread_mutex_lock(&g_mu); held(s, "library"); VkShaderModule have = s->mods[variant]; pthread_mutex_unlock(&g_mu);
     if (have || (variant == DMSH_VK_MOD_BASE && s->own_mod)) return have;   // (own_mod: its maker's module, which the library's words do not give)
     dmsh_vk_module made; const dmsh_vk_module *m = fs_module(s, variant, &made);
@@ -1078,7 +1080,7 @@ VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t sma
 #if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
     // Record only the source of the winning image rewrite. A racing loser uses that slot too.
     if (v && mod && !v->h.mod)
-        v->diag_module = var == DMSH_VK_MOD_SHUFFLE_LDS ? 2 : var == DMSH_VK_MOD_BASE ? 1 : 0;
+        v->diag_module = var == DMSH_VK_MOD_SHUFFLE_LDS || var == DMSH_VK_MOD_SHUFFLE_ROWS ? 2 : var == DMSH_VK_MOD_BASE ? 1 : 0;
 #endif
     if (v) mod = vka_mh_put(&v->h, mod, &drop);
     pthread_mutex_unlock(&g_mu);
@@ -1096,7 +1098,7 @@ unsigned vka_shader_module_diag(vka_shader *s, VkShaderModule mod, uint64_t umas
         if (v && v->h.mod == mod) result = v->diag_module;
     } else if (!s->own_mod) {
         int base = s->mods[DMSH_VK_MOD_BASE] == mod;
-        int lds = s->mods[DMSH_VK_MOD_SHUFFLE_LDS] == mod;
+        int lds = s->mods[DMSH_VK_MOD_SHUFFLE_LDS] == mod || s->mods[DMSH_VK_MOD_SHUFFLE_ROWS] == mod;
         if (base != lds) result = base ? 1 : 2;
     }
     pthread_mutex_unlock(&g_mu);
@@ -1382,8 +1384,8 @@ int vka_shlib_check_all(const vka_shlib *L) {
         made++;
         vka_shader *one[1] = {s}; vka_shader_pin(one, 1);
         if (rel_on() && !(V.memu && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS)) && !vka_shader_module(s, DMSH_VK_MOD_BASE)) nolayout++;
-        for (int v = 1; v <= DMSH_VK_MOD_SHUFFLE_LDS; v++)   // the variants through the compiler too (counted as failures); not the shuffle module of a one-lane shader (cs_variant)
-            if (vka_shlib_module(L, e, v) && !(v == DMSH_VK_MOD_SHUFFLE_LDS && e->stage == DMSH_VK_STAGE_CS && one_lane_pick_base(s)) && !vka_shader_module(s, v)) nolayout++;
+        for (int v = 1; v <= DMSH_VK_MOD_SHUFFLE_ROWS; v++)   // the variants through the compiler too (counted as failures); not the shuffle modules of a one-lane shader (cs_variant)
+            if (vka_shlib_module(L, e, v) && !(v >= DMSH_VK_MOD_SHUFFLE_LDS && e->stage == DMSH_VK_STAGE_CS && one_lane_pick_base(s)) && !vka_shader_module(s, v)) nolayout++;
         if (V.mesh && !V.memu && e->stage == DMSH_VK_STAGE_FS && (e->flags & DMSH_VK_F_MESH_SHARED)) {
             for (int v = DMSH_VK_MOD_BASE; v <= DMSH_VK_MOD_DUAL; v++) if (vka_shlib_module(L, e, v)) {
                 vka_texmod_key tk = {.variant = (uint16_t)(v | DMSH_VK_MOD_MESH), .frz = -1};

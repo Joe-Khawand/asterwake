@@ -739,8 +739,9 @@ def finish(key, w, job, c1):
                         return 'reflection failed', f'mesh inputs differ in variant {variant}', None
                     mods.append((variant | VK['MOD_MESH'], copy.data()))
     if stage == 'cs':   # its subgroup shuffles through workgroup memory, for drivers without an arbitrary-index shuffle instruction (vk_android_spv.py shuffle_lds)
-        x = m.copy()
-        if spv.shuffle_lds(x, VK['SHARED_MAX']): mods.append((VK['MOD_SHUFFLE_LDS'], x.data()))
+        for variant, keep in (VK['MOD_SHUFFLE_LDS'], False), (VK['MOD_SHUFFLE_ROWS'], True):
+            x = m.copy()
+            if spv.shuffle_lds(x, VK['SHARED_MAX'], keep): mods.append((variant, x.data()))
     for variant, data in mods:
         err = validate(data, w, f'{key}_{variant}')
         if err: return validation_failure(err, variant, sp)
@@ -1849,7 +1850,7 @@ def reflection_counts(results):
         S['precise'] += x['precise']; S['precise_n'] += bool(x['precise'])
         S['c0_base'] += x['stage'] == 'vs' and abi.C0_BASE_INSTANCE in c0.get('offsets', ()); S['c0_dyn'] += bool(c0.get('dynamic'))
         S['f64'] += 'Float64' in x['caps']; S['vs_pad'] += bool(x['vs_pad']); S['vin'] += sum(1 for t in x['vin'].values() if t)
-        S['hmma_lds'] += x.get('hmma_lds') or 0; S['hmma_lds_n'] += bool(x.get('hmma_lds')); S['lds'] += VK['MOD_SHUFFLE_LDS'] in x['variants']
+        S['hmma_lds'] += x.get('hmma_lds') or 0; S['hmma_lds_n'] += bool(x.get('hmma_lds')); S['lds'] += VK['MOD_SHUFFLE_LDS'] in x['variants']; S['lds_rows'] += VK['MOD_SHUFFLE_ROWS'] in x['variants']
     return S, fl, var, caps, exts, kinds, dr, hm, bad_nr, bad_uk, mx, gaps
 
 
@@ -1944,5 +1945,5 @@ else:
     print(f'vertex shaders padded for their pixel shaders: {S["vs_pad"]}; integer-only inputs retyped: {S["vin"]} inputs')
     if hm: print('matrix helpers (cooperative matrix candidates): ' + ', '.join(f'{n} in {c} shaders' for n, c in hm.items()))
     if hm: print(f"HMMA helper calls lowered at their sites (hmma_lds): {S['hmma_lds']} in {S['hmma_lds_n']} shaders")
-    print(f"compute modules with their shuffles through workgroup memory (MOD_SHUFFLE_LDS): {S['lds']}")
+    print(f"compute modules with their shuffles through workgroup memory (MOD_SHUFFLE_LDS): {S['lds']}, with rows kept (MOD_SHUFFLE_ROWS): {S['lds_rows']}")
 print(f'library: game {GAME.id}, inputs {INPUTS}, chain {CHAIN}, vk chain {VKV}' + (f' (tools {TOOLS}, vk_android_same.tsv)' if TOOLS != VKV else ''))
