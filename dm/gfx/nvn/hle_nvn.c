@@ -6238,6 +6238,12 @@ static void write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r
     uint32_t lw = t->d.width >> level ? t->d.width >> level : 1, lh = t->d.height >> level ? t->d.height >> level : 1, lz = is3d ? (t->d.depth >> level ? t->d.depth >> level : 1) : 1;
     size_t lp = (size_t)((lw + bw - 1) / bw) * bpb, lr = (lh + bh - 1) / bh;
     size_t wb = (size_t)((r->width + bw - 1) / bw) * bpb, hb = (size_t)(r->height + bh - 1) / bh;
+    // a region past the level would be written past the decoded copy
+    if (r->xoffset < 0 || r->yoffset < 0 || r->zoffset < 0 || r->width < 0 || r->height < 0 || nz < 0 || (uint64_t)(r->xoffset / bw) * bpb + wb > lp || (uint64_t)(r->yoffset / bh) + hb > lr ||
+        (is3d && (uint64_t)r->zoffset + nz > lz)) {
+        ONCE_LOG("[RED] WriteTexels: region %d,%d,%d %dx%dx%d does not fit level %u (%ux%ux%u): left out", r->xoffset, r->yoffset, r->zoffset, r->width, r->height, nz, level, lw, lh, lz);
+        return;
+    }
     if (!row) row = wb;
     if (!img) img = row * hb;
     uint8_t *lin = malloc(lp * lr * lz); if (!lin) die("WriteTexels allocation failed");

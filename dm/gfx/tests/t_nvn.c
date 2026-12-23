@@ -2053,6 +2053,21 @@ int main(void) {
         P(nvnMemoryPoolFinalize)(&ep);
     }
 
+    // 6b3. A region that does not fit the level (a 3D texture's slices, a column past the edge) leaves the storage as it is, and one that fits is written
+    {
+        static uint8_t vm[1 << 16] __attribute__((aligned(16384))), was[1 << 16], px[16 * 16 * 8 * 4], back[16 * 16 * 8 * 4];
+        NVNmemoryPoolBuilder mpb; NVNmemoryPool mp; P(nvnMemoryPoolBuilderSetDefaults)(&mpb); P(nvnMemoryPoolBuilderSetStorage)(&mpb, vm, sizeof vm); P(nvnMemoryPoolInitialize)(&mp, &mpb);
+        NVNtexture t; NVNtextureBuilder b; P(nvnTextureBuilderSetDevice)(&b, &dev); P(nvnTextureBuilderSetDefaults)(&b); P(nvnTextureBuilderSetTarget)(&b, NVN_TEXTURE_TARGET_3D);
+        P(nvnTextureBuilderSetSize3D)(&b, 16, 16, 8); P(nvnTextureBuilderSetFormat)(&b, NVN_FORMAT_RGBA8); P(nvnTextureBuilderSetStorage)(&b, &mp, 0); P(nvnTextureInitialize)(&t, &b);
+        for (unsigned i = 0; i < sizeof px; i++) px[i] = (uint8_t)(i * 7 + 1);
+        const NVNcopyRegion out[] = {{0, 0, 4, 16, 16, 8}, {0, 0, 8, 16, 16, 1}, {8, 0, 0, 16, 4, 1}, {0, 12, 7, 16, 8, 1}, {-4, 0, 0, 4, 4, 1}, {0, 0, -1, 4, 4, 1}}, all = {0, 0, 0, 16, 16, 8};
+        memset(vm, 0x5a, sizeof vm); memcpy(was, vm, sizeof vm);
+        for (unsigned i = 0; i < sizeof out / sizeof out[0]; i++) P(nvnTextureWriteTexels)(&t, NULL, &out[i], px);
+        EXPECT("WriteTexels outside a 3D texture leaves the storage alone", 0, memcmp(was, vm, sizeof vm));
+        P(nvnTextureWriteTexels)(&t, NULL, &all, px); P(nvnTextureReadTexels)(&t, NULL, &all, back);
+        EXPECT("WriteTexels of a whole 3D texture reads back as written", 0, memcmp(px, back, sizeof px));
+        P(nvnTextureFinalize)(&t); P(nvnMemoryPoolFinalize)(&mp);
+    }
     // 6c2. WriteTexels region writes: the result must be byte-identical to "decode the whole level → patch the region → re-encode" (Metroid Dread's minimap writes one texel at a time, which used to cost a whole-level round trip each).
     //      RGBA8 100×37 (width not a whole number of GOBs), BC1 64×64 (4×4 blocks, 8 bytes per block), RGBA16F 33×17 two-layer array; several regions each, including 1×1, a whole row, GOB-crossing and the whole level
     {
