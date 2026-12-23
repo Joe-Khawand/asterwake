@@ -1,35 +1,44 @@
-// Unit test (vka_tick.h): the panel's refreshes as 60 Hz vsyncs, and which panels have none to give
+// Unit test (vka_tick.h): the panel's 60 Hz vsyncs reckoned from shown frames, which panels have none to give, and the line in front of the screen
 #include "../../gfx/vk_android/vka_tick.h"
 #include <stdio.h>
+#include <stdlib.h>
 static int g_bad;
 #define CHECK(c, ...) do { int ok_ = !!(c); g_bad += !ok_; printf("  %s ", ok_ ? "✓" : "✗"); printf(__VA_ARGS__); printf("\n"); } while (0)
-// 10 s of a panel at hz: the vsyncs counted, and whether the game follows them
-static uint64_t panel(double hz, int *on) {
-    vka_tick t = {0}; int64_t ns = 0;
-    for (int i = 0; i < (int)(10 * hz); i++) vka_tick_add(&t, ns = 1000000000 + (int64_t)(i * 1e9 / hz));
-    *on = vka_tick_60(&t, ns + 1000000); return t.n;
+// 60 s on a panel that says it runs at says Hz and runs at hz, a frame shown every hold refreshes, told 80 ms later with 50 us of noise: the frames a game makes that waits for a vsync each
+static double paced(double says, double hz, int hold, int *known) {
+    vka_tick t = {0}; uint64_t last = 0; int64_t base = 5000000000, now = base; long frames = 0, told = 0;
+    for (int64_t end = base + 60000000000; now < end; frames++) {
+        for (;; told++) {
+            int64_t shown = base + (int64_t)((double)(told * hold) * 1e9 / hz); if (shown + 80000000 > now) break;
+            vka_tick_shown(&t, shown + rand() % 100000 - 50000, 1000 / says);
+        }
+        now = vka_tick_known(&t) ? vka_tick_next(&t, &last, 1, now + 3000000) : now + 16666667;   // the game needs 3 ms; its own clock until the vsyncs are known
+    }
+    *known = vka_tick_known(&t); return (double)frames / 60;
 }
 int main(void) {
-    int on; uint64_t n;
-    n = panel(59.752, &on); CHECK(on && n == 597, "59.75 Hz (AYN Thor): %llu vsyncs in 10 s, followed %d", (unsigned long long)n, on);
-    n = panel(60.24, &on); CHECK(on && n == 602, "60.24 Hz: %llu vsyncs, followed %d", (unsigned long long)n, on);
-    n = panel(120, &on); CHECK(on && n == 600, "120 Hz: every other refresh, %llu vsyncs, followed %d", (unsigned long long)n, on);
-    n = panel(240, &on); CHECK(on && n >= 599 && n <= 601, "240 Hz: every fourth, %llu vsyncs, followed %d", (unsigned long long)n, on);
-    const double other[] = {48, 50, 72, 90, 144, 165};
-    for (int i = 0; i < 6; i++) { panel(other[i], &on); CHECK(!on, "%.0f Hz: no 60 Hz vsyncs, the game keeps its clock", other[i]); }
-    vka_tick t = {0}; CHECK(!vka_tick_60(&t, 0), "nothing before the first refresh");
-    int64_t p = 16736000, ns = p; for (int i = 0; i < 100; i++, ns += p) vka_tick_add(&t, ns);
-    CHECK(t.n == 100 && vka_tick_60(&t, ns), "100 refreshes, 100 vsyncs"); ns += 2 * p; vka_tick_add(&t, ns);
-    CHECK(t.n == 103, "two refreshes nobody saw still count: %llu", (unsigned long long)t.n);
-    CHECK(!vka_tick_60(&t, ns + 200000000), "no refresh for 0.2 s (screen off): not followed");
-    vka_tick_add(&t, ns + 60000000000); CHECK(t.n == 104 && vka_tick_60(&t, ns + 60000000000), "after a minute's pause one vsync, followed again");
+    int on; double f;
+    f = paced(60, 59.752, 1, &on); CHECK(on && fabs(f - 59.752) < 0.05, "a panel that says 60 and runs at 59.75 Hz (AYN Thor): %.2f fps", f);
+    f = paced(60, 59.752, 2, &on); CHECK(on && fabs(f - 59.752) < 0.05, "the same with a frame every second refresh: %.2f vsyncs a second", f);
+    f = paced(60, 60.24, 1, &on); CHECK(on && fabs(f - 60.24) < 0.05, "60.24 Hz: %.2f fps", f);
+    f = paced(120, 119.6, 2, &on); CHECK(on && fabs(f - 59.8) < 0.05, "119.6 Hz: every second refresh, %.2f fps", f);
+    f = paced(120, 119.6, 3, &on); CHECK(on && fabs(f - 59.8) < 0.05, "119.6 Hz, a frame every third refresh: %.2f vsyncs a second", f);
+    const double other[] = {50, 72, 90, 144, 165};
+    for (int i = 0; i < 5; i++) { paced(other[i], other[i], 1, &on); CHECK(!on, "%.0f Hz: no 60 Hz vsyncs, the game keeps its clock", other[i]); }
+    vka_tick t = {0}; int64_t p = 16736000, ns = p; for (int i = 0; i < 100; i++, ns += p) vka_tick_shown(&t, ns, VKT_MS);
+    uint64_t last = vka_tick_count(&t, ns); int64_t at = vka_tick_next(&t, &last, 1, ns + 100000);
+    CHECK(llabs(at - ns - p) < 100000, "in time: the next vsync, %.2f ms away", (double)(at - ns) / 1e6);
+    at = vka_tick_next(&t, &last, 1, ns + 5 * p / 2); CHECK(at == ns + 5 * p / 2, "a vsync late: goes on at once");
+    at = vka_tick_next(&t, &last, 2, ns + 5 * p / 2); CHECK(llabs(at - ns - 4 * p) < 200000, "two vsyncs a frame: %.2f ms after that", (double)(at - ns - 5 * p / 2) / 1e6);
+    last += 1000; at = vka_tick_next(&t, &last, 1, ns + 4 * p); CHECK(at - ns - 4 * p <= p + 100000, "a count far ahead never holds the game");
+    vka_tick_shown(&t, ns + 600 * 60 * p, VKT_MS); CHECK(vka_tick_known(&t) && fabs(t.ms - 16.736) < 0.01, "ten minutes away: still known, %.3f ms", t.ms);
     // A screen that takes one frame a vsync, a GPU that needs 5 ms a frame but 60 ms for one in the middle: the frames waiting before, after and once the line is short again
-    vka_line l = {0}; double most = 0, last = 0; int skips = 0; double ready = 0, taken = 0; int64_t tick = 0;
+    vka_line l = {0}; double most = 0, end = 0; int skips = 0; double ready = 0, taken = 0; int64_t tick = 0;
     for (int f = 0; f < 3000; f++, tick++) {
-        double sub = tick * VKT_MS; ready = fmax(sub, ready) + (f == 500 ? 60 : 5); taken = fmax(ceil(ready / VKT_MS) * VKT_MS, taken + VKT_MS); last = taken - ready; most = fmax(most, last);
-        if (vka_line_add(&l, last)) { skips++; tick++; }
+        double sub = tick * VKT_MS; ready = fmax(sub, ready) + (f == 500 ? 60 : 5); taken = fmax(ceil(ready / VKT_MS) * VKT_MS, taken + VKT_MS); end = taken - ready; most = fmax(most, end);
+        if (vka_line_add(&l, end)) { skips++; tick++; }
     }
-    CHECK(most > 2 * VKT_MS && last < VKT_MS + 3 && skips >= 1 && skips <= 4, "one slow frame left %.0f ms of waiting, %d vsyncs sat out, %.0f ms at the end", most, skips, last);
+    CHECK(most > 2 * VKT_MS && end < VKT_MS + 3 && skips >= 1 && skips <= 4, "one slow frame left %.0f ms of waiting, %d vsyncs sat out, %.0f ms at the end", most, skips, end);
     l = (vka_line){0}; skips = 0; for (int f = 0; f < 3000; f++) skips += vka_line_add(&l, f % 200 ? 45 : 2);
     CHECK(!skips, "a stutter every 200 frames uses the line: it stays");
     printf("== %d failed ==\n", g_bad); return g_bad != 0;
