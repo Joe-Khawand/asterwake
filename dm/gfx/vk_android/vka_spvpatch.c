@@ -1953,15 +1953,19 @@ fail:
 // writes a NaN colour with alpha 0, which Adreno keeps in the scene colour and the later passes spread into a white cloud (docs/reference/shaders.md "A pixel shader that
 // writes NaN with alpha 0 left a white cloud"). A malloc'd copy (*out_nw words, *sites the stores rewritten); NULL with err empty when the module has no such store,
 // NULL with the reason in err when an output is used in a way this does not rewrite (an access chain of more than one index, a pointer handed on)
-enum { OpIsNan = 156, OpIsInf = 157, OpLogicalOr = 166 };
-uint32_t *vka_spv_fout_finite(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn) {
+// clear_only: only where the same output's alpha is 0, which is all the console's rule needs: its driver sets SET_BLEND_FLOAT_OPTION_ZERO_TIMES_ANYTHING_IS_ZERO at start
+// (the stream it sends first holds 0x80010670), so such a colour adds nothing under an alpha blend there. Any other NaN or infinity stays as the shader wrote it. Red, green
+// and blue stores move behind the alpha store of their block, whose value they test; the translator writes every output that way, so a whole-vector store is left alone
+enum { OpIsNan = 156, OpIsInf = 157, OpLogicalOr = 166, OpLogicalAnd = 167, OpFOrdEqual = 180 };
+uint32_t *vka_spv_fout_finite(const uint32_t *w, size_t nw, int clear_only, size_t *out_nw, int *sites, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
-    uint32_t *cls = NULL, *loc = NULL, *ty = NULL, *ptee = NULL; vec_t o = {0};   // cls[id]: the components (1..4) a store through this pointer writes; ty[type id]: a float type's components
+    uint32_t *cls = NULL, *loc = NULL, *ty = NULL, *ptee = NULL, *cst = NULL, *var = NULL; vec_t o = {0};   // cls[id]: the components (1..4) a store through this pointer writes; ty[type id]: a float type's components
     if (err && errn) err[0] = 0;
     if (sites) *sites = 0;
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     uint32_t bound = w[3];
-    if (!(cls = calloc(bound, 4)) || !(loc = calloc(bound, 4)) || !(ty = calloc(bound, 4)) || !(ptee = calloc(bound, 4))) FAIL("out of memory");
+    if (!(cls = calloc(bound, 4)) || !(loc = calloc(bound, 4)) || !(ty = calloc(bound, 4)) || !(ptee = calloc(bound, 4)) ||
+        !(cst = calloc(bound, 4)) || !(var = calloc(bound, 4))) FAIL("out of memory");
     for (uint32_t i = 0; i < bound; i++) loc[i] = ~0u;
     uint32_t t_f32 = 0, t_bool = 0, t_fvec[5] = {0}, t_bvec[5] = {0};
     size_t first_fn = nw;
@@ -1970,6 +1974,7 @@ uint32_t *vka_spv_fout_finite(const uint32_t *w, size_t nw, size_t *out_nw, int 
         if (!len || i + len > nw) FAIL("bad instruction at word %zu", i);
         if (op == OpDecorate && len >= 4 && w[i + 2] == DecLocation && w[i + 1] < bound) loc[w[i + 1]] = w[i + 3];
         else if (op == OpTypeFloat && len >= 3 && w[i + 2] == 32 && w[i + 1] < bound) { t_f32 = w[i + 1]; ty[t_f32] = 1; t_fvec[1] = t_f32; }
+        else if (op == OpConstant && len == 4 && w[i + 2] < bound) cst[w[i + 2]] = w[i + 3];
         else if (op == OpTypeBool && len >= 2) t_bool = w[i + 1];
         else if (op == OpTypeVector && len >= 4 && w[i + 3] >= 2 && w[i + 3] <= 4 && w[i + 1] < bound) {
             if (w[i + 2] == t_f32 && t_f32) { ty[w[i + 1]] = w[i + 3]; t_fvec[w[i + 3]] = w[i + 1]; }
@@ -1990,16 +1995,20 @@ uint32_t *vka_spv_fout_finite(const uint32_t *w, size_t nw, size_t *out_nw, int 
         if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && w[i + 3] < bound && cls[w[i + 3]]) {
             if (len != 5 || !(cls[w[i + 3]] & 16) || (cls[w[i + 3]] & 7) < 2 || w[i + 2] >= bound) FAIL("an access chain of %u indexes into a colour output", len - 4);
             cls[w[i + 2]] = 1;   // one component: a pointer to the float
+            var[w[i + 2]] = w[i + 3]; cst[w[i + 2]] = w[i + 4] < bound ? cst[w[i + 4]] : ~0u;   // and which one, of which output
         }
-        else if (op == OpStore && len >= 3 && w[i + 1] < bound && cls[w[i + 1]]) { need |= 1u << (cls[w[i + 1]] & 7); nsites++; }
+        else if (op == OpStore && len >= 3 && w[i + 1] < bound && cls[w[i + 1]]) {
+            if (clear_only && !var[w[i + 1]]) { i += len; continue; }   // a whole vector
+            need |= 1u << (cls[w[i + 1]] & 7); nsites++;
+        }
         else if (op == OpFunctionCall || op == OpImageTexelPointer || op == OpCopyMemory || op == OpCopyMemorySized || op == OpPtrAccessChain || op == OpInBoundsPtrAccessChain ||
                  op == OpCopyObject || op == OpSelect || op == OpPhi || op == OpReturnValue || (op >= 227 && op <= 242))
             for (uint32_t k = 1; k < len; k++) if (w[i + k] < bound && cls[w[i + k]]) FAIL("opcode %u hands on a colour output's pointer (id %u)", op, w[i + k]);
         i += len;
     }
-    if (!nsites) { free(cls); free(loc); free(ty); free(ptee); return NULL; }   // (err empty: nothing to do)
+    if (!nsites) { free(cls); free(loc); free(ty); free(ptee); free(cst); free(var); return NULL; }   // (err empty: nothing to do)
     // New ids: the bool types the module lacks, and a null constant per float type stored
-    uint32_t nb = bound, mk_bool = 0, mk_bvec[5] = {0}, zero[5] = {0};
+    uint32_t nb = bound, mk_bool = 0, mk_bvec[5] = {0}, zero[5] = {0}; size_t pend[32]; int npend = 0, done = 0;
     if (!t_bool) t_bool = mk_bool = nb++;
     for (int n = 2; n <= 4; n++) if ((need >> n & 1) && !t_bvec[n]) t_bvec[n] = mk_bvec[n] = nb++;
     t_bvec[1] = t_bool;
@@ -2012,7 +2021,26 @@ uint32_t *vka_spv_fout_finite(const uint32_t *w, size_t nw, size_t *out_nw, int 
             for (int n = 2; n <= 4; n++) if (mk_bvec[n]) { uint32_t x[4] = {4u << 16 | OpTypeVector, mk_bvec[n], t_bool, (uint32_t)n}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
             for (int n = 1; n <= 4; n++) if (zero[n]) { uint32_t x[3] = {3u << 16 | OpConstantNull, t_fvec[n], zero[n]}; if (!put_n(&o, x, 3)) FAIL("out of memory"); }
         }
-        if (i >= first_fn && op == OpStore && len >= 3 && w[i + 1] < bound && cls[w[i + 1]]) {
+        if (clear_only && i >= first_fn) {
+            int st = op == OpStore && len >= 3 && w[i + 1] < bound && var[w[i + 1]], alpha = st && cst[w[i + 1]] == 3, end = (op >= 246 && op <= 255 && op != OpLabel) || op == OpFunctionCall || (op == OpLoad && len >= 4 && w[i + 3] < bound && cls[w[i + 3]]);
+            if (st && !alpha && npend < 32) { pend[npend++] = i; i += len; continue; }
+            uint32_t clear = 0; int left = 0;
+            for (int k = 0; k < npend && (alpha || end); k++) {   // the waiting colour stores: behind their alpha's value, or unchanged at the block's end or before a read
+                const uint32_t *q = w + pend[k]; uint32_t v = q[2], ql = q[0] >> 16;
+                if (alpha && var[q[1]] != var[w[i + 1]]) { pend[left++] = pend[k]; continue; }
+                if (alpha) {
+                    if (!clear) { clear = nb++; uint32_t x[5] = {5u << 16 | OpFOrdEqual, t_bool, clear, w[i + 2], zero[1]}; if (!put_n(&o, x, 5)) FAIL("out of memory"); }
+                    uint32_t a = nb++, b = nb++, c = nb++, d = nb++; v = nb++; done++;
+                    uint32_t x[24] = {4u << 16 | OpIsNan, t_bool, a, q[2], 4u << 16 | OpIsInf, t_bool, b, q[2], 5u << 16 | OpLogicalOr, t_bool, c, a, b,
+                                      5u << 16 | OpLogicalAnd, t_bool, d, c, clear, 6u << 16 | OpSelect, t_f32, v, d, zero[1], q[2]};
+                    if (!put_n(&o, x, 24)) FAIL("out of memory");
+                }
+                if (!put_n(&o, q, ql)) FAIL("out of memory");
+                o.w[o.n - ql + 2] = v;
+            }
+            if (alpha || end) npend = left;
+        }
+        else if (i >= first_fn && op == OpStore && len >= 3 && w[i + 1] < bound && cls[w[i + 1]]) {
             uint32_t n = cls[w[i + 1]] & 7, a = nb++, b = nb++, c = nb++, d = nb++;
             uint32_t x[19] = {4u << 16 | OpIsNan, t_bvec[n], a, w[i + 2], 4u << 16 | OpIsInf, t_bvec[n], b, w[i + 2], 5u << 16 | OpLogicalOr, t_bvec[n], c, a, b,
                               6u << 16 | OpSelect, t_fvec[n], d, c, zero[n], w[i + 2]};
@@ -2023,12 +2051,14 @@ uint32_t *vka_spv_fout_finite(const uint32_t *w, size_t nw, size_t *out_nw, int 
         if (!put_n(&o, in, len)) FAIL("out of memory");
         i += len;
     }
+    if (clear_only) nsites = done;
     o.w[3] = nb;
-    free(cls); free(loc); free(ty); free(ptee);
+    free(cls); free(loc); free(ty); free(ptee); free(cst); free(var);
+    if (!nsites) { free(o.w); return NULL; }
     if (sites) *sites = nsites;
     *out_nw = o.n; return o.w;
 fail:
-    free(cls); free(loc); free(ty); free(ptee); free(o.w);
+    free(cls); free(loc); free(ty); free(ptee); free(cst); free(var); free(o.w);
     return NULL;
 #undef FAIL
 }
