@@ -2,6 +2,7 @@
 programs named only by the NDSR record table in the header, the pack let through the split's prefilter, and sections that are not programs left out."""
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -95,6 +96,31 @@ class NdveTests(unittest.TestCase):
             split.write_outputs(tables, d, None, None, None, None)
             listed = (Path(d) / 'film-networks.tsv').read_text().split()
         self.assertEqual(sorted(listed), sorted(split.skey(c, code) for _, _, c, code in found))
+
+    def test_a_library_without_the_list_leaves_the_known_shaders_out(self):
+        """vka_is_ndve_key: the built-in keys only where film-networks.tsv is missing (a library of an older version), not where it is there and empty"""
+        src = (Path(__file__).resolve().parents[1] / 'vk_android/vka_draw.c').read_text(encoding='utf-8')
+        part = src[src.index('static uint64_t g_ndve[256]'):src.index("// A compute shader's float storage images bound")]
+        code = """#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define VLOGQ(level, ...) (fprintf(stderr, __VA_ARGS__), fputc('\\n', stderr))
+static const char *g_lib;
+static const char *vka_shader_lib_path(void) { return g_lib; }
+""" + part + """
+int main(int n, char **a) { g_lib = a[1]; for (int i = 2; i < n; i++) printf("%d", vka_is_ndve_key(strtoull(a[i], NULL, 16))); return 0; }
+"""
+        known, listed, scene = 'c2fc2ddd604c25e7', '1111111111111111', '2222222222222222'
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 't.c').write_text(code)
+            subprocess.run(['cc', '-Wall', '-Werror', '-o', d / 't', d / 't.c', '-lpthread'], check=True)
+            for text, want in ((None, '100'), (listed + '\n', '010'), ('', '000')):
+                if text is not None: (d / 'film-networks.tsv').write_text(text)
+                r = subprocess.run([d / 't', d / 'dmsh_vk.lib', known, listed, scene], capture_output=True, text=True, check=True)
+                self.assertEqual(r.stdout, want, (text, r.stderr))
 
 
 if __name__ == '__main__':

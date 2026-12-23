@@ -5882,10 +5882,25 @@ int vka_nvn2(void) { if (g_nvn2 < 0) g_nvn2 = dm_sdk_ounce(); return g_nvn2; }  
 // (Ocarina of Time's menus at 3 fps; 60 without it), and the film shows without it. Its shaders are the ones the split found in such a pack: film-networks.tsv beside the
 // library (shader_split.py write_outputs), a key a line
 static uint64_t g_ndve[256]; static int g_ndve_n;
+// The shaders of the pack Ndve-Nvn2-vid_seq5, for a library without the list: the keys are hashes of the movie library's own code, so they hold in every game that carries this pack.
+// ponytail: this pack only; another version of it runs until the update has written the list
+static const uint64_t NDVE_BEFORE_LIST[] = {
+    0xc2fc2ddd604c25e7ull, 0x4f41ccf24f163e0dull, 0xba079f68ae288dbaull, 0xa8b4fb48fee0ccf8ull,
+    0xe2eebd7ba18fe35full, 0xe6be82d835fbe4d3ull, 0x9442573ee4ace011ull, 0x0a56002cdc7e1fceull,
+    0xd15370a382630d4eull, 0x7f7ff0f36b54d90full, 0x5a7d69b067a7f011ull, 0x329e4b0f0b3f2bc6ull,
+    0x7653fe5f6ef0b2f2ull, 0xb6e34b46dea44278ull, 0x3f18f89630c05813ull, 0x539ad3b353758de0ull,
+    0xd72077c4b6cc264full, 0xab9a92b55950ec02ull, 0xc41f451b88a050f6ull, 0x55ee6dc89a2b64e2ull,
+    0x49dff010b9832251ull, 0x8e98d86c0e4a7b53ull,
+};
 static void ndve_load(void) {
     const char *lib = vka_shader_lib_path(), *slash = strrchr(lib, '/'); char path[1100], line[32]; unsigned long long k;
     snprintf(path, sizeof path, "%.*s/film-networks.tsv", slash ? (int)(slash - lib) : 1, slash ? lib : ".");
-    FILE *f = fopen(path, "r"); if (!f) return;
+    FILE *f = fopen(path, "r");
+    if (!f) {   // a library made before the split wrote the list, played until its update is done
+        memcpy(g_ndve, NDVE_BEFORE_LIST, sizeof NDVE_BEFORE_LIST); g_ndve_n = sizeof NDVE_BEFORE_LIST / sizeof *NDVE_BEFORE_LIST;
+        VLOGQ(present, "film network: no list beside the shader library, the %d compute shaders known from before are left out (DM_VK_SKIP_NDVE=0 runs them)", g_ndve_n);
+        return;
+    }
     while (g_ndve_n < (int)(sizeof g_ndve / sizeof *g_ndve) && fgets(line, sizeof line, f)) if (sscanf(line, "%16llx", &k) == 1) g_ndve[g_ndve_n++] = k;
     fclose(f);
     if (g_ndve_n) VLOGQ(present, "film network: %d compute shaders left out (DM_VK_SKIP_NDVE=0 runs them)", g_ndve_n);
