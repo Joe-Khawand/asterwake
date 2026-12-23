@@ -2751,9 +2751,10 @@ static uint32_t d_levels_of(const tex_t *t) { return t->d.levels ? (uint32_t)t->
 // nvn_mtl.m tex_soft, tex_soft_level, soft_harden). Not ported: tex_soft_release / soft_sweep, which give the guest pages only level 0 holds back to the system. On Android
 // a texture's pool is placed Vulkan memory once the GPU has an address in it (vka_mem.c): one VkDeviceMemory, committed when allocated, mapped at the pool's address, so
 // dropping those pages (madvise) frees nothing; releasing them would take splitting the pool's allocation (open). DM_VK_TEX_SOFT=0 / 1 overrides the profile (live: images made from then on)
+static int g_soft_auto;   // (under g_tmu) DM_VK_TEX_SOFT_AUTO=1 found that the scene's images hardly fit (vksoft_auto, at each texture limit update)
 static int soft_on(void) {
     // The profile's tex_soft (Mario Kart World: memory; Ocarina of Time: fewer image-making hitches); DM_VK_TEX_SOFT=0 / 1 wins (Game settings › Texture detail)
-    int on = VKA_ENV("DM_VK_TEX_SOFT", vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) ? 1 : DM_GAME_TEX_SOFT) != 0;   // (RAM saver Strong: on in every game)
+    int on = VKA_ENV("DM_VK_TEX_SOFT", vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) ? 1 : DM_GAME_TEX_SOFT || g_soft_auto) != 0;   // (RAM saver Strong: on in every game)
     static _Atomic int logged; if (on && !atomic_exchange(&logged, 1)) VLOGQ(tex, "soft textures: large block-compressed textures from the game's files kept without their finest level (profile tex_soft or Texture detail; DM_VK_TEX_SOFT=0, Full, turns it off)");
     return on;
 }
@@ -3449,6 +3450,9 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
                                                  in.ws_bytes / 1048576.0, in.mem_avail / 1048576.0, vktl_reserve(in.mem_total, &cfg, pressed) / 1048576.0);
     }
     g_img_lim = lim; g_img_ws = in.ws_bytes;
+    if (VKA_ENV("DM_VK_TEX_SOFT_AUTO", 0) && !g_soft_auto && vksoft_auto(0, in.ws_bytes, lim)) {
+        g_soft_auto = 1; VLOGQ(tex, "soft textures: on by themselves, the scene's images take %.0f MiB of the %.0f MiB this device can hold (DM_VK_TEX_SOFT_AUTO)", in.ws_bytes / 1048576.0, lim / 1048576.0);
+    }
     if (saver_log_due) { saver_log_ns = tnow; img_saver_log(0); }
     uint64_t d = lim > old ? lim - old : old - lim;
     static _Atomic int nl;

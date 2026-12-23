@@ -996,6 +996,7 @@ DM_VK_TEX_RELOAD	developer	Diagnostics			text			both
 DM_VK_TEX_RETYPE	developer	Graphics			text			both							
 DM_VK_TEX_SCOPED	developer	Graphics			text			both							
 DM_VK_TEX_SOFT	advanced	Memory	Soft textures	the game runs out of memory; large textures lose their finest level and look a little softer	toggle	Off=0;On=1	The game's profile decides (Texture detail: Softer for Ocarina of Time and Mario Kart World, Full elsewhere)	game	Textures look slightly softer. Not measured on every game.				lmk-kill;killed;out of memory		
+DM_VK_TEX_SOFT_AUTO	developer	Graphics			text			both							
 DM_VK_TEX_SOFT_LEVELS	advanced	Memory	Soft texture levels	the game still runs out of memory with Soft textures on (more levels save more, textures get softer)	choice	1 level=1;2 levels=2;3 levels=3	1 level (Texture detail Softer; Softest is 2)	game	Textures look softer with more levels.						
 DM_VK_TEX_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_TEX_STATS	developer	Diagnostics			text			both							
