@@ -1733,18 +1733,25 @@ static uint64_t gate_hold(int tok, uint64_t key) {
 typedef struct opt_job { struct opt_job *next; gval *g; vka_shader *sh[VKA_NSTAGE]; vka_layout lay; vka_gkey k; } opt_job;
 static opt_job *g_opt_head, **g_opt_tail = &g_opt_head; static pthread_mutex_t g_opt_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_opt_cv = PTHREAD_COND_INITIALIZER;
 static uint64_t g_opt_waiting;
+// The share of the time the optimizer compiles while the game runs. Its compiles take memory bandwidth from the frame whatever its priority: in Ocarina of Time played from parts
+// made before play (the Thor, 2026-12-22) its queue never emptied, and every step of the recording took a third longer (Market: 31 ms a frame against 23)
+static double opt_pct(void) { return VKA_ENV("DM_VK_PSO_OPT_PCT", 100); }
+static void opt_rest(uint64_t worked_ns) {   // read again every 50 ms: a live change counts at once. 0: none is made until it is raised
+    for (uint64_t t0 = now_ns();; usleep(50000)) { double p = opt_pct(); if (p >= 100 || (p > 0 && (double)(now_ns() - t0) >= worked_ns * (100 - p) / p)) return; }
+}
 static void *opt_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-psopt"); vka_fp_host("vk-psopt");
     // Under the game's threads, as the prewarm and asynchronous threads: nothing waits for an optimized pipeline (its linked one draws meanwhile). Before 2026-11-10 it kept
     // the priority of the thread that queued its first job: nice 10 when that was an asynchronous thread, but the replay thread's -8 without DM_VK_PSO_ASYNC (the default),
     // so every optimized compile (60-130 ms each on Turnip) competed with the recording and the game's threads for a core
     setpriority(PRIO_PROCESS, 0, 10);
-    for (;;) {
+    for (uint64_t worked = 0;;) {
         pause_point();
         pthread_mutex_lock(&g_opt_mu);
         while (!g_opt_head) pthread_cond_wait(&g_opt_cv, &g_opt_mu);
         opt_job *j = g_opt_head; g_opt_head = j->next; if (!g_opt_head) g_opt_tail = &g_opt_head;
         pthread_mutex_unlock(&g_opt_mu);
+        opt_rest(worked);
         const vka_shader *pre = j->sh[7] ? j->sh[7] : j->sh[0];
         uint64_t key = pre ? pre->key : (j->sh[1] ? j->sh[1]->key : 0);
         int left = unf_has(key);   // its compile did not finish in an earlier run (unf_load): the linked pipeline stays
@@ -1752,7 +1759,9 @@ static void *opt_main(void *a) {
         if (!left) gate_hold(tok, key);
         pstate *P = left ? NULL : calloc(1, sizeof *P);
         if (P) spec_begin(key);
+        uint64_t t0 = now_ns();
         VkPipeline p = P && pstate_fill(P, j->sh, &j->lay, &j->k) ? full_pipeline(P, j->sh, " in the background") : VK_NULL_HANDLE;
+        worked = now_ns() - t0;
         if (P) spec_end(key);
         if (!left) gate_leave(tok);
         pthread_mutex_lock(&g_mu);
@@ -1889,7 +1898,7 @@ static int pw_running(void);
 static int la_behind(void) {
     if (pw_running()) return 1;
     pthread_mutex_lock(&g_mu); uint64_t w = g_opt_waiting; pthread_mutex_unlock(&g_mu);
-    return w != 0;
+    return w != 0 && opt_pct() > 0;
 }
 static void *la_main(void *a) {
     int slot = (int)(intptr_t)a;
