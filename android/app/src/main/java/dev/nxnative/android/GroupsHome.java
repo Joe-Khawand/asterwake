@@ -46,7 +46,7 @@ final class GroupsHome extends FrameLayout {
     private static final int FEW_GAMES = 6, RECENT_MAX = 8;
     private static final int LONG_LINE = 70;   // letters that fit in one line of the wide foot
     private static final long HOLD_MS = 500, REGROUP_MS = 120;
-    private static final float PHONE_TOP = 96, PHONE_FOOT = 214, PHONE_LEAN = 26, COVER_TOP = 138, WIDE_REST = 348;
+    private static final float PHONE_TOP = 96, PHONE_FOOT = 214, PHONE_LEAN = 26, COVER_TOP = 138, PHONE_COVER_TOP = 112, PHONE_SWITCH = 48, WIDE_REST = 348;
 
     /** What the player looked at last; Home is built anew after every change */
     private static String openKey, chosen, spot = "cover";
@@ -54,6 +54,9 @@ final class GroupsHome extends FrameLayout {
     /** Whether a game still has to be prepared, as last found: a new Home knows it before its checks are done */
     private static final Map<String, Boolean> PREP = new HashMap<>();
     private static final Map<String, String> LAST = new HashMap<>();
+    /** How far each group is scrolled, and what each game's check said last: a new Home looks as the one before it */
+    private static final Map<String, Integer> SCROLLED = new HashMap<>();
+    private static final Map<String, String> SAID = new HashMap<>();
 
     /** One game in one group */
     static final class Item {
@@ -304,7 +307,7 @@ final class GroupsHome extends FrameLayout {
             addView(chip, lp);
         }
         if (focused) focus(back);
-        else if (!isInTouchMode() && a.getCurrentFocus() == null) focus("cover");
+        else if (!isInTouchMode() && a.getCurrentFocus() == null) focus(back);
     }
 
     /** The group to open: the one the player was in, if it still has the chosen game */
@@ -384,12 +387,14 @@ final class GroupsHome extends FrameLayout {
         head.addView(note);
         s.put(panel, head, inset, top, inner, LayoutParams.WRAP_CONTENT);
         sort = null;
-        if (g.key.equals("all")) sort = new Slab.Btn(s, Tx.s(byPlayed ? R.string.groups_sort_played : R.string.groups_sort_name), s.col(R.color.groups_second), s.col(R.color.groups_white), s.wide ? 27 : 20, s.wide ? 20 : 12, Slab.BOLD, true, v -> { byPlayed = !byPlayed; spot = "sort"; arrange(false); });
+        if (g.key.equals("all")) sort = new Slab.Btn(s, Tx.s(byPlayed ? R.string.groups_sort_played : R.string.groups_sort_name), s.col(R.color.groups_second), s.col(R.color.groups_white), s.wide ? 27 : 20, s.wide ? 20 : 12, Slab.BOLD, true, v -> { byPlayed = !byPlayed; SCROLLED.remove("all"); spot = "sort"; arrange(false); });
         else if (g.key.equals("ready")) sort = Slab.charging(s, s.wide ? 27 : 20, s.wide ? 20 : 12, true);
         if (sort != null) {
-            LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, s.px(s.wide ? 48 : 40), Gravity.TOP | Gravity.END);
+            boolean under = !s.wide && g.key.equals("ready");   // a phone has no room for the switch beside the title
+            LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, s.px(s.wide ? 48 : 40), Gravity.TOP | (under ? Gravity.START : Gravity.END));
+            lp.setMarginStart(s.px(under ? inset : 0));
             lp.setMarginEnd(s.px(s.wide ? last ? 205 : 26 : 18));
-            lp.topMargin = s.px(top + 4);
+            lp.topMargin = s.px(under ? PHONE_COVER_TOP : top + 4);
             panel.addView(sort, lp);
             track(sort, "sort");
         }
@@ -401,7 +406,7 @@ final class GroupsHome extends FrameLayout {
     private void covers(Group g, FrameLayout panel, float inset, float inner, int which) {
         boolean lines = g.key.equals("ready");
         int n = g.items.size(), per = lines ? 1 : s.wide ? n <= 4 ? n : g.key.equals("all") ? 6 : 4 : n == 1 ? 1 : n <= 6 ? 2 : 3, rows = (n + per - 1) / per;
-        float top = s.wide ? COVER_TOP : 112, room = s.wide ? high - WIDE_REST : board.open(which) - top - 14, each;
+        float top = s.wide ? COVER_TOP : lines ? PHONE_COVER_TOP + PHONE_SWITCH : PHONE_COVER_TOP, room = s.wide ? high - WIDE_REST : board.open(which) - top - 14, each;
         if (lines) each = s.wide ? (room - GroupsBoard.GAP) / Math.max(2, Math.min(3, n)) - GroupsBoard.GAP / 2 : 110;
         else if (s.wide) each = (room - GroupsBoard.GAP * (Math.min(3, rows) - 1)) / Math.min(3, rows);
         else each = Math.min(320, Math.max(150, (room - GroupsBoard.GAP * (rows - 1)) / rows));
@@ -419,6 +424,7 @@ final class GroupsHome extends FrameLayout {
         scroll.setOverScrollMode(OVER_SCROLL_NEVER);
         scroll.addView(grid);
         scroll.setClipBounds(new android.graphics.Rect(0, 0, s.px(inner), s.px(room)));   // the panel around it lets its children draw outside themselves
+        GroupsBoard.keepScroll(scroll, SCROLLED, g.key);
         s.put(panel, scroll, inset, top, inner, room);
         for (Item i : g.items) say(i);
     }
@@ -596,8 +602,9 @@ final class GroupsHome extends FrameLayout {
         else if (i.ti == null || !i.ready && (work || i.turn >= 0)) act(R.string.common_details, v -> details(i));
         else if (i.ti.act == null) act(R.string.common_details, v -> a.manage(i.g));
         else {
-            CharSequence label = i.ti.act.label.getText();
-            set(main, label.length() == 0 ? Tx.s(R.string.common_play) : label);
+            String label = i.ti.act.label.getText().toString(), button = "button " + i.id;
+            if (label.isEmpty() && i.ti.prep == null) label = SAID.getOrDefault(button, ""); else SAID.put(button, label);
+            set(main, label.isEmpty() ? Tx.s(R.string.common_play) : label);
             main.setOnClickListener(v -> i.ti.act.performClick());
         }
     }
@@ -618,10 +625,10 @@ final class GroupsHome extends FrameLayout {
 
     private static void set(TextView t, CharSequence words) { if (!TextUtils.equals(t.getText(), words)) t.setText(words); }
 
-    /** The sheet of the running work, or the queue for a game that waits in it */
     /** Whether the game cannot be played before it is prepared, as its last check said */
     static boolean needsPreparing(Game g) { return PREP.getOrDefault(g.titleId, true); }
 
+    /** The sheet of the running work, or the queue for a game that waits in it */
     private void details(Item i) {
         Game job = i.ti != null && i.ti.work ? i.g != null ? i.g : Ondevice.jobGame() : null;
         if (job != null) GameSettings.openWork(a, job); else Ondevice.queueButton().performClick();
@@ -649,7 +656,9 @@ final class GroupsHome extends FrameLayout {
         if (!i.ready && i.turn >= 0) return Tx.s(R.string.groups_turn);
         boolean hidden = i.ti.st.getTag() instanceof Integer kind && (kind & MainActivity.ST_HIDDEN) != 0;
         String said = i.ti.st.getText().toString().replaceFirst("^[\\u25CF\\u2022\\s]+", "");
-        if (!hidden && !said.isEmpty()) return said;
+        if (i.ti.prep == null && SAID.containsKey(i.id)) return SAID.get(i.id);   // until this check is done
+        SAID.remove(i.id);
+        if (!hidden && !said.isEmpty()) { SAID.put(i.id, said); return said; }
         if (i.ti.prep == null && !i.ready) return Tx.s(R.string.home_needs_preparing);   // as its last check said, until this one is done
         long played = i.g == null ? 0 : Prefs.playedMs(a, i.g.titleId);
         return played > 0 ? Tx.s(R.string.groups_played, GameSettings.playedTime(a, played)) : Tx.s(R.string.groups_ready_to_play);

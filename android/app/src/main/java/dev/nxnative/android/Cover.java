@@ -38,6 +38,7 @@ final class Cover extends TextView implements PadFocus.OwnRing {
         this.pictureWidth = s.px(pictureWidth);
         s.style(this, textSize, s.col(R.color.groups_white), Slab.BOLD);
         setGravity((line ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM) | Gravity.START);
+        setTextAlignment(TEXT_ALIGNMENT_VIEW_START);   // a Latin name in an Arabic list too
         setMaxLines(line ? 3 : 2);
         setEllipsize(android.text.TextUtils.TruncateAt.END);
         setLineSpacing(0, .95f);

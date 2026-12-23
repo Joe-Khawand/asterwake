@@ -61,6 +61,7 @@ final class Slab {
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * unit * textScale);
         t.setTextColor(color);
         t.setIncludeFontPadding(false);
+        t.setFallbackLineSpacing(false);   // Arabic, Japanese and the like come from the system's font, whose taller lines would not fit
     }
 
     /** Lets long words of another language shrink to fit a button of a fixed width */

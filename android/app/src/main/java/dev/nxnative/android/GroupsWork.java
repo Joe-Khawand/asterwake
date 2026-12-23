@@ -73,7 +73,7 @@ final class GroupsWork extends GroupsPage {
         float slant = Math.abs(s.lean) * across / 2, band = high * BAND_PART, top = BAND_TOP + edge.top / s.unit;
         if (s.wide) s.put(board, art, ART_LEFT, 0, ART_WIDE, high);
         else s.put(board, art, 0, top, across, band);
-        percent = text("", s.wide ? 190 : 104, R.color.groups_lilac, Slab.HEAVY);
+        percent = text("", s.wide ? 140 : 104, R.color.groups_lilac, Slab.HEAVY);
         state = text("", s.wide ? 40 : 28, R.color.groups_white, Slab.BOLD);
         percent.setIncludeFontPadding(false);
         pane.removeAllViews();
@@ -81,11 +81,11 @@ final class GroupsWork extends GroupsPage {
         put(percent, 0);
         put(lines(state), s.wide ? 4 : 0);
         put(once = lines(text(Tx.s(ready ? R.string.groups_work_play : R.string.groups_work_once), s.wide ? 31 : 20, R.color.groups_white, Slab.SEMI)), s.wide ? 24 : 12);
-        put(leave = lines(text(Tx.s(R.string.groups_work_leave), s.wide ? 29 : 19, R.color.groups_line, Slab.SEMI)), 10);
         charging = Slab.charging(s, s.wide ? 27 : 20, s.wide ? 20 : 14, false);
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.px(s.wide ? 52 : 48));
         cl.topMargin = s.px(s.wide ? 20 : 14);
         pane.addView(charging, cl);
+        put(leave = lines(text(Tx.s(R.string.groups_work_leave), s.wide ? 29 : 19, R.color.groups_line, Slab.SEMI)), 14);   // last: the only part that may be left out
         if (s.wide) s.put(this, scroll, TEXT_LEFT, TEXT_TOP, Math.min(TEXT_WIDE, across - TEXT_LEFT - 24 - edge.right / s.unit), high - TEXT_TOP - CORNER_HIGH);
         else {
             float from = top + band + slant + 14;

@@ -12,15 +12,18 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ScrollView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /** The leaning slices of {@link GroupsHome}: one open, the others shut to their name. Beside each other on a wide screen, under each other on a phone. */
@@ -285,6 +288,20 @@ final class GroupsBoard extends Slab.Board {
         p.quadTo(x - in, y - in, x, y - size);
         p.close();
         return p;
+    }
+
+    /** Starts the list as far down as it was under this key, and remembers where it goes. Set before the first drawing, so that nothing jumps. */
+    static void keepScroll(ScrollView scroll, Map<String, Integer> kept, String key) {
+        int down = kept.getOrDefault(key, 0);
+        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> kept.put(key, y));
+        if (down > 0) scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                v.scrollTo(0, down);
+                View f = v.findFocus();
+                if (f != null) f.requestRectangleOnScreen(new Rect(0, 0, f.getWidth(), f.getHeight()), true);   // a controller's game stays in sight
+            }
+        });
     }
 
     /** Covers in rows. The chosen one is wider than the others of its row, and grows into it. */
