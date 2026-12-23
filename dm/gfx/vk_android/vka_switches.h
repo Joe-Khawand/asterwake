@@ -169,7 +169,7 @@
     X(DM_VK_FSR3_SHARP,          0.5, live, present, "", 0, "=<0-1>: FSR 3.1's sharpening (RCAS): 1 the most, 0 off; the launcher's Sharpness slider sets it (its step /...") \
     X(DM_VK_FSR3_WAVE,           V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, present, "", 0, "=0|1: FSR 3.1's luma and shading pyramids reduce with quad shuffles (1, where compute reports them) or with...") \
     X(DM_VK_FSR_SHARP,           0.25, live, present, "", 0, "=<stops>: DM_VK_FSR's RCAS sharpening in stops: 0 is the strongest, each stop halves it (AMD's scale,...") \
-    X(DM_VK_FS_NAN_ZERO,         VKS_AT_USE, restart, shader, "", 0, "0 disables profile output filtering. A list of shader keys adds NaN and infinity filtering.") \
+    X(DM_VK_FS_NAN_ZERO,         VKS_AT_USE, restart, shader, "", 0, "Unset: a NaN or infinite colour under alpha 0 is written as 0 in every pixel shader. 0 = off, with the profile's keys. A list of shader keys filters those at any alpha.") \
     X(DM_VK_GATE_EVENT,          VKS_AT_USE, restart, sync, "", 0, "0: a gate (a GPU wait for an event the CPU sets, DM_VK_EVENT_GATE) has no host event: the gated work waits...") \
     X(DM_VK_GEOMETRY_MISS,       0, restart, draw, "", 0, "Sample missing geometry mappings. Mode 2 includes spans and mode 3 also reports paired prefixes.") \
     X(DM_VK_GMEM_REACH,          0, restart, mem, "", 0, "=<MiB>: with DM_VK_SB_PEEK, each 64-bit word among the first 32 of a peeked storage buffer that lies in a...") \

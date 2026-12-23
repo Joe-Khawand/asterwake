@@ -94,6 +94,8 @@ static size_t pt_set_now(char *b, size_t n) {
     static const char own[] = "vertex parts by their own bindings\n";   // (not a switch line: it is on without one, and a store from before it must be told apart)
     size_t m = vka_build_switches(b, n);
     if (pre_layout_on() && m + sizeof own <= n) { memcpy(b + m, own, sizeof own); m += sizeof own - 1; }
+    static const char nan0[] = "colours under alpha 0 finite\n";   // (the same: DM_VK_FS_NAN_ZERO's default; set to 0 it is a switch line above)
+    if (!getenv("DM_VK_FS_NAN_ZERO") && m + sizeof nan0 <= n) { memcpy(b + m, nan0, sizeof nan0); m += sizeof nan0 - 1; }
     return m;
 }
 static int pt_set_same(char *made, size_t nm, char *now, size_t nn) {

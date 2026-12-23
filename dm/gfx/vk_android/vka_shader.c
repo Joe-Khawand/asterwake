@@ -683,18 +683,18 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
 }
 // Profile fs_nan_zero: pixel shaders whose float colour outputs are written as 0 where they are NaN or infinite (vka_spv_fout_finite), on every driver. For a shader that
 // divides by a sum that can be 0 and blends the result with alpha 0: Ocarina of Time's ground mist, whose NaN colour Adreno keeps and the later passes spread into a white
-// cloud (docs/reference/shaders.md "A pixel shader that writes NaN with alpha 0 left a white cloud"). DM_VK_FS_NAN_ZERO (restart; read once): 0 = the profile's keys off;
-// <key>[,<key>...] = those keys too
+// cloud (docs/reference/shaders.md "A pixel shader that writes NaN with alpha 0 left a white cloud"). DM_VK_FS_NAN_ZERO (restart; read once): 0 = none, the rule below
+// for every game included; <key>[,<key>...] = those keys too
 // all = every pixel shader. The console's GPU can blend with zero times anything as zero (NV9097_SET_BLEND_FLOAT_OPTION), so a NaN colour under a zero alpha adds nothing there;
 // Adreno's blend keeps the NaN. NVN's driver sets it for every game: the command stream it starts with holds 0x80010670
-// blend = every pixel shader, but only colours whose alpha is 0 (vka_spv_fout_finite's clear_only): the console's rule and nothing more (a trial)
-static uint64_t g_fnz_env[16]; static int g_fnz_nenv, g_fnz_off, g_fnz_all, g_fnz_blend;
+// Unset (or blend) = every pixel shader, but only colours whose alpha is 0 (vka_spv_fout_finite's clear_only): the console's rule and nothing more. In every game.
+// Parts made before play know it by their set (vka_parts.inc pt_set_now)
+static uint64_t g_fnz_env[16]; static int g_fnz_nenv, g_fnz_off, g_fnz_all;
 static void fs_nan_zero_env(void) {
     const char *q = getenv("DM_VK_FS_NAN_ZERO");
     if (q && !strcmp(q, "0")) g_fnz_off = 1;
     else if (q && !strcmp(q, "all")) { g_fnz_all = 1; VLOG("every pixel shader's NaN / infinite colour outputs are written as 0 (DM_VK_FS_NAN_ZERO=all)"); }
-    else if (q && !strcmp(q, "blend")) { g_fnz_blend = 1; VLOG("NaN / infinite colours whose alpha is 0 are written as 0 in every pixel shader (DM_VK_FS_NAN_ZERO=blend)"); }
-    else for (; q && *q && g_fnz_nenv < 16;) { char *e; uint64_t v = strtoull(q, &e, 16); if (e == q) break; if (v) g_fnz_env[g_fnz_nenv++] = v; q = *e ? e + 1 : e; }
+    else if (!q || strcmp(q, "blend")) for (; q && *q && g_fnz_nenv < 16;) { char *e; uint64_t v = strtoull(q, &e, 16); if (e == q) break; if (v) g_fnz_env[g_fnz_nenv++] = v; q = *e ? e + 1 : e; }
     if (DM_GAME_NFS_NAN_ZERO || g_fnz_nenv) VLOG("profile fs_nan_zero (%d shader key%s): %s%s", DM_GAME_NFS_NAN_ZERO, DM_GAME_NFS_NAN_ZERO == 1 ? "" : "s",
                                                  g_fnz_off ? "off (DM_VK_FS_NAN_ZERO=0)" : "on (DM_VK_FS_NAN_ZERO=0: off)", g_fnz_nenv ? ", plus DM_VK_FS_NAN_ZERO's keys" : "");
 }
@@ -710,7 +710,7 @@ static void fs_nan_zero(uint64_t key, int clear_only, uint32_t **w, size_t *nb) 
     size_t on = 0; int sites = 0; char e[256] = ""; uint32_t *o = vka_spv_fout_finite(*w, *nb / 4, clear_only, &on, &sites, e, sizeof e);
     if (!o && !e[0] && (g_fnz_all || clear_only)) return;   // no float colour output: nothing to do
     if (!o) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: its NaN / infinite colour outputs are not written as 0 (profile fs_nan_zero): %s", (unsigned long long)key, e[0] ? e : "no store into a float colour output"); return; }
-    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: NaN / infinite colour outputs written as 0 at %d stores (profile fs_nan_zero / DM_VK_FS_NAN_ZERO)", (unsigned long long)key, sites);
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: NaN / infinite colour outputs written as 0 at %d stores%s (DM_VK_FS_NAN_ZERO=0: off)", (unsigned long long)key, sites, clear_only ? " where alpha is 0" : "");
     free(*w); *w = o; *nb = on * 4;
 }
 // A library module's words. With the mesh draws drawn through compute (V.memu, vka_memu.c), a pixel shader of per-primitive inputs is only ever drawn behind the generated
@@ -729,7 +729,7 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
         }
     }
     if (w && (m->variant & ~DMSH_VK_MOD_MESH) == DMSH_VK_MOD_DUAL) { size_t n = *nb / 4; vka_spv_dual_source(&w, &n); *nb = n * 4; }   // (made from the base module: fs_module)
-    if (w && e && e->stage == DMSH_VK_STAGE_FS && (fs_nan_zero_key(e->key) || g_fnz_blend)) fs_nan_zero(e->key, !fs_nan_zero_key(e->key), &w, nb);
+    if (w && e && e->stage == DMSH_VK_STAGE_FS) { int named = fs_nan_zero_key(e->key); if (named || !g_fnz_off) fs_nan_zero(e->key, !named, &w, nb); }
     if (w && V.memu && e && e->stage == DMSH_VK_STAGE_FS && (e->flags & DMSH_VK_F_MESH_PRIM)) {
         size_t on = 0; char e2[160]; uint32_t *o = vka_memu_fs_flat(w, *nb / 4, &on, e2, sizeof e2);
         if (o) { free(w); w = o; *nb = on * 4; }
