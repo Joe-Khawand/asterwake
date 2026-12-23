@@ -195,7 +195,7 @@ DM_MEM_FILEBACK_KINDS	advanced	Memory	Textures in storage	Storage is nearly full
 DM_MEM_FILEBACK_MB	developer	Memory			text			both							
 DM_MEM_KEEP	developer	Memory			text			both							
 DM_MEM_KEEP_FLOOR_MB	developer	Memory			text			both							
-DM_MEM_KEEP_MB	developer	Memory			text			both							
+DM_MEM_KEEP_MB	developer	Memory			text		8	both							
 DM_MEM_RSSLOG	developer	Memory			text			both							
 DM_METAL_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only	
 DM_METAL_HUD	internal	Game			text			both						Mac or iOS only	
@@ -358,7 +358,7 @@ DM_OOT_FPS_UNLOCK	developer	Performance			text			both
 DM_OOT_LOD_SCALE	friendly	Graphics	Model detail distance	the game is slow in a town or field (models switch to simpler versions nearer)	choice	A little nearer (0.75)=0.75;Nearer (0.5)=0.5;Much nearer (0.3)=0.3	Full (the game's own)	game	Distant people, buildings and props look simpler and may change as you walk closer.			0400486024DEC000	slow;fps;lag		live
 DM_OOT_MAX_RESOLUTION	developer	Game			text			both							
 DM_OOT_SHADOW_RANGE	friendly	Graphics	Shadow range	the game is slow in a field or town (a shorter range draws fewer shadow casters)	choice	Long (500)=500;Medium (200)=200;Short (100)=100;Very short (50)=50	Full (the game's own)	game	Shadows end nearer to Link; at Short and Very short distant shadows stop at a line.			0400486024DEC000	slow;fps;lag		live
-DM_OOT_SHORT_YIELD	developer	Game			text			both							
+DM_OOT_SHORT_YIELD	developer	Game			text		2	both							
 DM_OOT_TEXTURE_POOL_X2	developer	Memory			text			both							
 DM_OOT_WIDE_KEEP	developer	Diagnostics			text			both							
 DM_OPEN_USERS	internal	Diagnostics			text			both						set by the launcher	
@@ -428,7 +428,7 @@ DM_PSO_RECORD	developer	Diagnostics			text			both
 DM_PSO_USER	developer	Diagnostics			text			both							
 DM_PSO_WAITLOG	developer	Diagnostics			text			both							
 DM_QOS_EDGES	developer	Game			text			both							
-DM_QOS_MAP	advanced	Performance	Favor game threads	the game hitches while it loads or streams (its main threads run ahead of its loading threads)	toggle	Off=0;On=1	Off: every game thread runs at the same priority; Ocarina of Time's profile recommends it on the Adreno 740 (Game settings)	both	Measured on Ocarina of Time only.				stutter;hitch;lag		
+DM_QOS_MAP	advanced	Performance	Favor game threads	the game hitches while it loads or streams (its main threads run ahead of its loading threads)	toggle	Off=0;On=1	On	both	Measured on Ocarina of Time only.				stutter;hitch;lag		
 DM_REC	developer	Diagnostics			text			both							
 DM_REGIONS	developer	Diagnostics			text			both							
 DM_RENDER_PCT	friendly	Graphics	Render size	the picture is too soft (raise it) or the game is too slow (lower it)	choice	33 %=33;50 %=50;59 %=59;67 %=67;100 %=100	50 %	game			render_cfg	04007EF01F8AE000			
@@ -615,7 +615,7 @@ DM_VK_FD_ALIAS	developer	Graphics			text			both
 DM_VK_FG	developer	Graphics			text			both							
 DM_VK_FG_OWNFMT	developer	Diagnostics			text			both							
 DM_VK_FG_REFRESH_CAP	developer	Graphics			text			both							
-DM_VK_FIRST_EDGES_AFTER_UPLOAD	developer	Graphics			text			both							
+DM_VK_FIRST_EDGES_AFTER_UPLOAD	developer	Graphics			text		1 (on)	both							
 DM_VK_FLUSH_FOLLOW	developer	Graphics			text			both							
 DM_VK_FOUT_COMPS	developer	Graphics			text			both							
 DM_VK_FOUT_RETYPE	developer	Graphics			text			both							
@@ -919,7 +919,7 @@ DM_VK_PSO_PREP_GUARD	developer	Memory			text			both
 DM_VK_PSO_PREP_MIN_AVAIL_MB	developer	Memory			text			both							
 DM_VK_PSO_SLOTS	developer	Performance			text		1 with Turnip, 4 with other drivers	both							
 DM_VK_PUSH_DEDUP	developer	Graphics			text			both							
-DM_VK_PUSH_DELTA	developer	Diagnostics			text			both							
+DM_VK_PUSH_DELTA	developer	Diagnostics			text		1 with Turnip, 0 (off) with other drivers	both							
 DM_VK_QS_TRACE	developer	Diagnostics			text			both							
 DM_VK_QUAD_IND	developer	Graphics			text			both							
 DM_VK_RAM_BUDGET_MB	developer	Memory			text			both							
@@ -946,7 +946,7 @@ DM_VK_RECREATE_DIAG	developer	Diagnostics			text			both
 DM_VK_REMAP_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_RENDER_COND	developer	Graphics			text			both							
 DM_VK_REPLAY_BINDING	developer	Diagnostics			text			both							
-DM_VK_REPLAY_HOT	developer	Performance			text			both							
+DM_VK_REPLAY_HOT	developer	Performance			text		1 (on)	both							
 DM_VK_REPLAY_NICE	developer	Graphics			text			both							
 DM_VK_RESOLVE_FIT	advanced	Graphics	Fit MSAA resolves	Menus or scenes appear garbled when resolving into a smaller image.	choice	Off=0;On=1	On	both							live
 DM_VK_REUP_LOG	developer	Diagnostics			text			both							
@@ -1039,7 +1039,7 @@ DM_VK_UB_JOIN	developer	Graphics			text			both
 DM_VK_UB_PEEK	developer	Diagnostics			text			both							
 DM_VK_UB_PEEK_AT	developer	Diagnostics			text			both							
 DM_VK_UB_SHADOWS	developer	Graphics			text			both							
-DM_VK_UNPLACE_ASYNC	developer	Graphics			text			both							
+DM_VK_UNPLACE_ASYNC	developer	Graphics			text		1 with Turnip, 0 (off) with other drivers	both							
 DM_VK_UNPLACE_REMAP	developer	Diagnostics			text			both							
 DM_VK_UNPLACE_SPARSE	developer	Memory			text			both							
 DM_VK_UPLOAD_BATCH	developer	Graphics			text			both							

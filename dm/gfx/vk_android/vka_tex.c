@@ -1986,7 +1986,7 @@ static void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, int 
     uint64_t t1 = first ? now_ns() : 0;
     // The copy can fault source pages in on the upload helpers before the replay thread hashes the edges.
     // img_edges_take invalidates the baseline if there was a write since the stamp taken above.
-    int late_edges = first && compressed(&im->f) && VKA_ENV("DM_VK_FIRST_EDGES_AFTER_UPLOAD", 0);
+    int late_edges = first && compressed(&im->f) && VKA_ENV("DM_VK_FIRST_EDGES_AFTER_UPLOAD", 1);
     if (!late_edges) img_edges_take(im);
     if (first) { atomic_fetch_add_explicit(&g_first_prot_ns, t1 - t0, memory_order_relaxed); if (!late_edges) atomic_fetch_add_explicit(&g_first_edge_ns, now_ns() - t1, memory_order_relaxed); }
     if (vka_nan_on()) { first_read(); im->hash = mem_hash(t->mem, t->L.size); }

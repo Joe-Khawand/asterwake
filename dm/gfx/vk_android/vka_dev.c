@@ -530,7 +530,7 @@ static int init_once(void) {
     V.descriptor_join = VKA_ENV("DM_VK_IMG_SAMP_MEMO", 0);
     V.ub_join = VKA_ENV("DM_VK_UB_JOIN", 0);
     V.ub_shadows = VKA_ENV("DM_VK_UB_SHADOWS", 0);
-    V.replay_hot = VKA_ENV("DM_VK_REPLAY_HOT", 0);
+    V.replay_hot = VKA_ENV("DM_VK_REPLAY_HOT", 1);
     V.tf_gs = VKA_ENV("DM_VK_TF_GS", 1);
     V.tf_indexed = VKA_ENV("DM_VK_TF_INDEXED", 1);
     if (vka_driver_tag()) {   // adrenotools hands back the system's driver when the custom one does not load (vka_driverpath.h): say so where the player's log shows it
@@ -603,7 +603,7 @@ static int init_once(void) {
     if (V.guest_type == UINT32_MAX) V.guest_type = vka_mem_type(~0u, HV, 0);
     // Background give-backs (DM_VK_UNPLACE_ASYNC, vka_mem.c) run only on the exported alias: with them asked for, the alias goes ahead of a driver's placed maps when it
     // works. On placed maps every give-back ran on the frame (Turnip c5ef4bd: 19 s of long frames in a 12-minute Ocarina route, against 0.4 s on the alias)
-    if (placed && V.placed && VKA_ENV("DM_VK_UNPLACE_ASYNC", 0) && x_fd && vka_fd_enabled()) {
+    if (placed && V.placed && VKA_ENV("DM_VK_UNPLACE_ASYNC", V.driver_id == VK_DRIVER_ID_MESA_TURNIP) && x_fd && vka_fd_enabled()) {
         char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why);
         VLOGQ(dev, "exported guest memory alias: %s (%s), ahead of placed maps for background give-backs", V.fd_alias ? "on" : "unavailable", why);
         if (V.fd_alias) V.placed = V.placed_range = V.unmap_reserve = 0;

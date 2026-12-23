@@ -154,7 +154,7 @@
     X(DM_VK_FG,                  VKS_AT_USE, env, host, "", 0, "(read outside vk_android) not read as a switch: a prefix in the Vulkan replayer's list of the live run's settings it does not take from...") \
     X(DM_VK_FG_OWNFMT,           1, live, present, "", 0, "0: makes frame generation blit a window texture that shares its image with another format in the image's...") \
     X(DM_VK_FG_REFRESH_CAP,      1, live, present, "", 0, "frame generation makes no more images per game frame than the panel's refreshes in the game's period (display...") \
-    X(DM_VK_FIRST_EDGES_AFTER_UPLOAD, 0, restart, tex, "", 0, "1: hash edges after the first tracked compressed texture upload") \
+    X(DM_VK_FIRST_EDGES_AFTER_UPLOAD, 1, restart, tex, "", 0, "1: hash edges after the first tracked compressed texture upload") \
     X(DM_VK_FLUSH_FOLLOW,         1, live, tex, "", 0, "0: a texture the game flushes after its first use is not uploaded again") \
     X(DM_VK_FOUT_COMPS,          1, live, shader, "", 0, "0: pixel shaders' colour outputs write every component of their targets, as before, instead of only the...") \
     X(DM_VK_FOUT_RETYPE,         1, live, draw, "", 0, "=0: a pixel shader's float output into a UINT / SINT attachment is not retyped (vka_spv_fout_retype); that...") \
@@ -441,7 +441,7 @@
     X(DM_VK_PSO_PREP_MIN_AVAIL_MB, 1024, restart, pso, "", 0, "Stop boot pipeline preparation below this many MiB of available memory. Zero disables the floor.") \
     X(DM_VK_PSO_SLOTS,           VKS_AT_USE, live, pso, "", 0, "=<n>: background pipeline compiles that run at once at most; fewer while MemAvailable is under 2 GiB plus 512...") \
     X(DM_VK_PUSH_DEDUP,          1, live, draw, "", 0, "0: a push descriptor update equal to the last one of its bind point is pushed again instead of skipped") \
-    X(DM_VK_PUSH_DELTA,          0, live, draw, "", 0, "1: push descriptor updates write only the descriptors that changed since the last push of the same set; off...") \
+    X(DM_VK_PUSH_DELTA,          V.driver_id == VK_DRIVER_ID_MESA_TURNIP, live, draw, "", 0, "1: push descriptor updates write only the descriptors that changed since the last push of the same set; off...") \
     X(DM_VK_QS_TRACE,            VKS_AT_USE, restart, sync, "", 0, "=<n>: keeps the last n events of the GPU-wait scheduler and the submissions (each submission taken, park,...") \
     X(DM_VK_QUAD_IND,            1, live, sync, "", 0, "0: converts non-indexed indirect QUADS draws (nvnCommandBufferDrawArraysIndirect) on compute before the...") \
     X(DM_VK_RAM_BUDGET_MB,       0, live, mem, "", 0, "=<MiB>: override the RAM saver's process budget at the next texture limit update. 0 uses the level's default.") \
@@ -469,7 +469,7 @@
     X(DM_VK_REMAP_SPV,           VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<pixel module .spv>:<map, 16 hex digits>: that module's inputs moved or made constant by vka_spv_input_remap...") \
     X(DM_VK_RENDER_COND,         VKS_AT_USE, restart, sync, "", 0, "1 | 2: how a game without a host of its own evaluates conditional rendering (generic_render_configure; also read...") \
     X(DM_VK_REPLAY_BINDING,      -1, restart, sync, "", 0, "=<binding>: with DM_VK_CRUMBS=6@<key>,..., also keeps up to 128 words of this storage buffer binding") \
-    X(DM_VK_REPLAY_HOT,          0, restart, draw, "", 0, "Use lock-free fence reads, larger descriptor memos and single-pass push comparisons.") \
+    X(DM_VK_REPLAY_HOT,          1, restart, draw, "", 0, "Use lock-free fence reads, larger descriptor memos and single-pass push comparisons.") \
     X(DM_VK_REPLAY_NICE,         -8, live, sync, "", 0, "=<nice>: the replay thread's priority, as the command encoder's and the completion thread's; 0 leaves it as...") \
     X(DM_VK_RESOLVE_FIT,         1, live, tex, "", 0, "Fit color resolves to both image rectangles and mip extents") \
     X(DM_VK_REUP_LOG,            0, live, tex, "64", 0, "=<n>: the first n re-uploads of tracked images whose pages the CPU wrote, one reup log: line each: the image,...") \
@@ -563,7 +563,7 @@
     X(DM_VK_UB_PEEK,             VKS_AT_USE, restart, draw, "", 0, "=<hex key>[,…]: logs the uniform buffers (constant buffers) those shaders' draws and dispatches bind from...") \
     X(DM_VK_UB_PEEK_AT,          VKS_AT_USE, live, draw, "", 0, "=<word>[,<word>…]: with DM_VK_UB_PEEK, the first of the 16 words each line shows (default 0); a list (at most...") \
     X(DM_VK_UB_SHADOWS,          0, restart, draw, "", 0, "Reuse up to eight uniform buffer shadows until their contents change.") \
-    X(DM_VK_UNPLACE_ASYNC,        0, restart, mem, "", 0, "1: the give-back worker waits for the GPU fence, then returns detached heap/alias pool pages to anonymous memory; also puts the exported alias ahead of a driver's placed maps when it works (vka_dev.c)") \
+    X(DM_VK_UNPLACE_ASYNC,        V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, mem, "", 0, "1: the give-back worker waits for the GPU fence, then returns detached heap/alias pool pages to anonymous memory; also puts the exported alias ahead of a driver's placed maps when it works (vka_dev.c)") \
     X(DM_VK_UNPLACE_REMAP,       0, live, mem, "", 0, "1: giving back a memory pool maps its Vulkan memory again where the driver likes before moving the anonymous...") \
     X(DM_VK_UNPLACE_SPARSE,      0, live, mem, "", 0, "Copy back only populated pages when returning pool memory.") \
     X(DM_VK_UPLOAD_BATCH,        1, live, tex, "", 0, "=0: records a new image's first content into the submission being recorded instead of an upload batch whose...") \
