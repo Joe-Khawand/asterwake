@@ -93,8 +93,13 @@ static size_t pt_set_now(char *b, size_t n) {
     static const char own[] = "vertex parts by their own bindings\n";   // (not a switch line: it is on without one, and a store from before it must be told apart)
     size_t m = vka_build_switches(b, n);
     if (pre_layout_on() && m + sizeof own <= n) { memcpy(b + m, own, sizeof own); m += sizeof own - 1; }
-    static const char nan0[] = "colours under alpha 0 finite\n";   // (the same: DM_VK_FS_NAN_ZERO's default; set to 0 it is a switch line above)
-    if (!getenv("DM_VK_FS_NAN_ZERO") && m + sizeof nan0 <= n) { memcpy(b + m, nan0, sizeof nan0); m += sizeof nan0 - 1; }
+    // The same: rules of the build that are on without their switch (set, a switch is a line above)
+    static const struct { const char *key, *line; } rule[] = {{"DM_VK_FS_NAN_ZERO", "colours under alpha 0 finite\n"},
+        {"DM_VK_LOW_BITS", "integer results from constants\n"}, {"DM_VK_LOAD_SINK", "memory reads next to their uses\n"}};
+    for (size_t i = 0; i < sizeof rule / sizeof *rule; i++) {
+        size_t k = strlen(rule[i].line);
+        if (!getenv(rule[i].key) && m + k < n) { memcpy(b + m, rule[i].line, k + 1); m += k; }
+    }
     return m;
 }
 static int pt_set_same(char *made, size_t nm, char *now, size_t nn) {
