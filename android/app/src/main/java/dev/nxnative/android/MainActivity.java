@@ -2780,7 +2780,7 @@ public final class MainActivity extends Activity {
         Logs.i("nxnative", "Add game: update or DLC kept beside its game " + g.gameDir + ": " + file);
         refresh();
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_added_to_name, g.name)).setMessage(Tx.s(R.string.home_companion_added, file.getName()))
-                .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepare(this, new File(g.gameDir), true))
+                .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepareNow(this, new File(g.gameDir), true))
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
@@ -3020,7 +3020,7 @@ public final class MainActivity extends Activity {
                     .setMessage(GameSettings.neededText(new File(g.packDir), g.titleId, ShaderState.Off.SWITCH, dump))
                     .setPositiveButton(Tx.s(R.string.home_turn_on_and_play), (d, w) -> { Prefs.layerBuild(this, g.titleId, true); refresh(); launch(g, artCard); })
                     .setNegativeButton(Tx.s(R.string.common_cancel), null);
-            if (dump) b.setNeutralButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepare(this, gd, false));
+            if (dump) b.setNeutralButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepareNow(this, gd, false));
             else b.setNeutralButton(Tx.s(R.string.home_pick_pack_folder), (d, w) -> pickPack.run());
             b.show();
             return;
@@ -3030,7 +3030,7 @@ public final class MainActivity extends Activity {
                     .setMessage((dump ? Ondevice.shadersText(new File(g.packDir), g.titleId) : Tx.s(R.string.home_without_them_the_game_draws))
                             + "\n\n" + lp)
                     .setNeutralButton(Tx.s(R.string.home_pick_pack_folder), (d, w) -> pickPack.run()).setNegativeButton(Tx.s(R.string.common_cancel), null);
-            if (dump) b.setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepare(this, gd, false));
+            if (dump) b.setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepareNow(this, gd, false));
             else b.setPositiveButton(Tx.s(R.string.home_start_anyway), (d, w) -> start(g, artCard));
             b.show();
             return;
@@ -3103,7 +3103,7 @@ public final class MainActivity extends Activity {
         AlertDialog.Builder b = Ui.explain(this, Tx.s(R.string.home_the_pack_cannot_start_this), why + (dump ? Tx.s(R.string.home_n_nprepare_again_rewrites_the) : ""),
                         (detail.isEmpty() ? "" : detail + "\n") + "Pack: " + g.packDir)
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).setNeutralButton(Tx.s(R.string.home_pick_pack_folder), (d, w) -> pickPack.run());
-        if (dump) b.setPositiveButton(Tx.s(R.string.common_prepare_again), (d, w) -> Ondevice.prepare(this, gd, false));
+        if (dump) b.setPositiveButton(Tx.s(R.string.common_prepare_again), (d, w) -> Ondevice.prepareNow(this, gd, false));
         b.show();
     }
 

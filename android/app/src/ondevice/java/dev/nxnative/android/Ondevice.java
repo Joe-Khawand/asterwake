@@ -57,6 +57,13 @@ final class Ondevice {
     /** Prepare the dump (MainActivity's Add game, a game card's Prepare again): checked off the main thread, then asked before anything is written */
     static void prepare(MainActivity a, File dump, boolean again) { if (panel != null && panel.a == a) panel.picked(dump, false, null, again); }
 
+    /** Prepare tapped in a dialog that already said what is missing: everything the game lacks starts at once. {@link #prepare} asks a second time, and Cancel or Back there leaves nothing started */
+    static void prepareNow(MainActivity a, File dump, boolean again) {
+        if (panel == null || panel.a != a) return;
+        panel.wantShaders = true;
+        panel.picked(dump, true, null, again);
+    }
+
     /**
      * Prepare program n of a dump (MainActivity.launch: the player picked the Switch 2 Edition, program 1, and this APK has no profile of it nor a pack; ProgramLaunch:
      * a running game asked for one that is not ready. PackService prepares a collection's after the game itself, otherPrograms):
@@ -652,9 +659,13 @@ final class Ondevice {
     static float progress() {
         Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
         if (j == null) return -1f;
-        if (j.gpuPhase()) return panel.compute == null ? -1f : panel.compute.total == 0 ? 1f : (float)panel.compute.done / panel.compute.total;
+        if (j.outdated()) return 0f;   // its update has not begun
+        if (j.gpuPhase()) return !counted(j) ? -1f : panel.compute.total == 0 ? 1f : (float)panel.compute.done / panel.compute.total;
         return (float)j.overall();
     }
+
+    /** Whether the pipelines' count says how far the job is: not once it is full while the job still runs, nor for an update that has not begun */
+    private static boolean counted(Job j) { return panel.compute != null && !j.outdated() && (panel.compute.measures() || !"running".equals(j.state())); }
 
     /** The tile ring's states (MainActivity.workTick): the job runs, waits to start (the ring goes round), is paused (heat, battery, the user), failed, or done */
     static final int TILE_RUNNING = 0, TILE_QUEUED = 1, TILE_PAUSED = 2, TILE_FAILED = 3, TILE_DONE = 4;
@@ -666,7 +677,7 @@ final class Ondevice {
         String st = j.state();
         boolean alive = panel.alive();
         if ("failed".equals(st)) return TILE_FAILED;
-        if ("done".equals(st)) return TILE_DONE;
+        if ("done".equals(st)) return j.outdated() ? TILE_PAUSED : TILE_DONE;
         if ("paused".equals(st) && !alive) return TILE_PAUSED;
         if ("pending".equals(st) || !alive && "running".equals(st)) return TILE_QUEUED;
         return TILE_RUNNING;
@@ -675,7 +686,7 @@ final class Ondevice {
     /** What the job is doing, in words (the card's state line) */
     static String progressLine() {
         if (panel == null) return "";
-        if (panel.compute != null) return Tx.s(R.string.compute_tile, panel.compute.percent());
+        if (panel.job != null && counted(panel.job)) return Tx.s(R.string.compute_tile, panel.compute.percent());
         return panel.status.getText().toString();
     }
 
@@ -1084,27 +1095,27 @@ final class Ondevice {
             tile.setText(n.isEmpty() ? "?" : n.substring(0, n.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT));
             // A job of a game this app version does not include (made by an APK that had it): one sentence, nothing to press but ⋯ (Forget, the deletes)
             String notIncluded = Profile.missing(job.titleId(), job.name());
-            boolean failed = "failed".equals(st);
-            title.setText((metaLine != null ? metaLine + " \u00b7 " : "") + (notIncluded != null ? Tx.s(R.string.common_not_in_this_app_version) : "done".equals(st) ? Tx.s(R.string.prepare_prepared) : "pending".equals(st) ? Tx.s(R.string.prepare_ready_to_prepare) : failed ? Tx.s(R.string.prepare_could_not_prepare)
+            boolean failed = "failed".equals(st), outdated = job.outdated();   // outdated: finished for an earlier app version, its update not begun
+            title.setText((metaLine != null ? metaLine + " \u00b7 " : "") + (notIncluded != null ? Tx.s(R.string.common_not_in_this_app_version) : outdated ? Tx.s(R.string.game_update_shaders) : "done".equals(st) ? Tx.s(R.string.prepare_prepared) : "pending".equals(st) ? Tx.s(R.string.prepare_ready_to_prepare) : failed ? Tx.s(R.string.prepare_could_not_prepare)
                     : "paused".equals(st) ? Tx.s(R.string.prepare_paused) : Tx.s(R.string.common_preparing)) + (job.tryAnyway() ? Tx.s(R.string.prepare_tried_anyway) : "") + sim);
             int pct = (int) Math.round(job.overall() * 1000);
             boolean optionalGpu = job.gpuPhase() && "running".equals(st);
             compute = job.gpuPhase() ? ComputeProgress.forBuild(a, job.titleId(), job.buildKey()) : null;
             if (compute != null) pct = compute.total == 0 ? 1000 : (int)(compute.done * 1000L / compute.total);
             status.setText(notIncluded != null ? notIncluded : optionalGpu ? job.gpuStepText() : job.statusText(alive));
-            boolean measuring = optionalGpu && compute == null;
+            boolean measuring = optionalGpu && (compute == null || !compute.measures());   // it runs, so a full count is not the end: no 100 %
             bar.setIndeterminate(measuring);
             bar.setProgress(pct);
-            String progress = compute != null ? compute.detail() : job.gpuPhase() ? job.stepText() : job.detailText(alive);
+            String progress = compute != null && !measuring ? compute.detail() : job.gpuPhase() ? job.stepText() : job.detailText(alive);
             bar.setStateDescription(progress);
             detail.setText(progress);
-            bar.setVisibility(notIncluded != null ? View.GONE : View.VISIBLE);
-            detail.setVisibility(notIncluded != null ? View.GONE : View.VISIBLE);
+            bar.setVisibility(notIncluded != null || outdated ? View.GONE : View.VISIBLE);
+            detail.setVisibility(notIncluded != null || outdated ? View.GONE : View.VISIBLE);
             why.set(failed || notIncluded != null ? job.errorDetail() : "");
             boolean running = alive && ("running".equals(st) || "paused".equals(st) && !"user".equals(job.reason()) && !"timeout".equals(job.reason()));
             boolean noFix = notIncluded != null || failed && PrepareText.FIX_NONE.equals(job.fix());   // nothing in this app can make it work: no Retry that cannot succeed
             boolean broken = failed && !alive && job.brokenApk(Job.installed(a));   // this app build cannot do it: no Retry until another install; an older pack may still play
-            go.setText(running ? Tx.s(R.string.prepare_pause) : "done".equals(st) && !job.apkChanged() ? Tx.s(R.string.common_prepare_again) : failed ? Tx.s(R.string.prepare_retry) : "pending".equals(st) ? Tx.s(R.string.prepare_start) : Tx.s(R.string.prepare_resume));
+            go.setText(running ? Tx.s(R.string.prepare_pause) : outdated ? Tx.s(R.string.settings_update) : "done".equals(st) && !job.apkChanged() ? Tx.s(R.string.common_prepare_again) : failed ? Tx.s(R.string.prepare_retry) : "pending".equals(st) ? Tx.s(R.string.prepare_start) : Tx.s(R.string.prepare_resume));
             go.setEnabled(!"done".equals(st) || job.apkChanged());
             go.setVisibility(noFix || broken ? View.GONE : View.VISIBLE);
             update.setVisibility(broken && Updater.available(a) ? View.VISIBLE : View.GONE);

@@ -12,8 +12,12 @@ import java.util.UUID;
 /** Last complete checkpoint of the selected driver's offline pass: compute pipelines, then shader parts. */
 final class ComputeProgress {
     final int done, total, skipped;   // skipped: counted as done but not made
-    ComputeProgress(int done, int total) { this(done, total, 0); }
-    private ComputeProgress(int done, int total, int skipped) { this.done = done; this.total = total; this.skipped = skipped; }
+    private final boolean uncounted;  // the shader parts are still to come and nobody knows how many: total holds one step for all of them
+    ComputeProgress(int done, int total) { this(done, total, 0, false); }
+    private ComputeProgress(int done, int total, int skipped, boolean uncounted) { this.done = done; this.total = total; this.skipped = skipped; this.uncounted = uncounted; }
+
+    /** Whether a running pass can be measured by this record. Not when its count is full (what still runs is not in it) or only the uncounted parts are left */
+    boolean measures() { return done < (uncounted ? total - 1 : total); }
 
     static File file(Context c, File cache, String title) {
         String choice = Prefs.driverChoice(c, title) + "\n" + Prefs.fp16(c, title);
@@ -31,7 +35,7 @@ final class ComputeProgress {
             if (fields.length != 5 || !fields[0].equals("1") || !fields[1].matches("[0-9a-f]{16}")) return null;
             int done = Integer.parseInt(fields[2]), total = Integer.parseInt(fields[3]);
             int skipped = Integer.parseInt(fields[4]);
-            return total >= 0 && done >= 0 && done <= total && skipped >= 0 && skipped <= done ? new ComputeProgress(done, total, skipped) : null;
+            return total >= 0 && done >= 0 && done <= total && skipped >= 0 && skipped <= done ? new ComputeProgress(done, total, skipped, false) : null;
         } catch (IOException | NumberFormatException e) { return null; }
     }
 
@@ -42,7 +46,7 @@ final class ComputeProgress {
         ComputeProgress compute = read(file), parts = read(new File(file + ".parts"));   // the graphics pipelines' shader parts, made after the compute pass (vka_parts.inc)
         if (compute == null || !partsWanted(c, title)) return compute;
         // No record yet: a game prepared before the parts were asked for. One step open, so its pass runs again and makes them
-        return parts == null ? new ComputeProgress(compute.done, compute.total + 1) : new ComputeProgress(compute.done + parts.done, compute.total + parts.total);
+        return parts == null ? new ComputeProgress(compute.done, compute.total + 1, 0, true) : new ComputeProgress(compute.done + parts.done, compute.total + parts.total);
     }
 
     /**

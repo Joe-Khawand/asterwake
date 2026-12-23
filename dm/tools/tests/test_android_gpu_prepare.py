@@ -673,13 +673,15 @@ class ProgressTest {
         assert ComputeProgress.forBuild(context, "title", null).done == 100;
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0");
         for (String off : new String[]{null, "0"}) { AdvancedSettings.parts = off; assert ComputeProgress.forBuild(context, "title", null).total == 8092; }
+        assert !ComputeProgress.forBuild(context, "title", null).measures();   // full while a pass runs: the screen may not say 100%
         AdvancedSettings.parts = "1";   // a game prepared before the parts were asked for: not complete until their pass ran
+        assert !ComputeProgress.forBuild(context, "title", null).measures();   // only the uncounted parts are left
         assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8093;
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"0 0 0");   // (nothing to make on this driver)
         assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8092;
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"100 8092 0");
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"10 50 0");   // the shader parts' own record
-        assert ComputeProgress.forBuild(context, "title", null).done == 110 && ComputeProgress.forBuild(context, "title", null).total == 8142;
+        assert ComputeProgress.forBuild(context, "title", null).measures() && ComputeProgress.forBuild(context, "title", null).done == 110 && ComputeProgress.forBuild(context, "title", null).total == 8142;
         AdvancedSettings.parts = null; assert ComputeProgress.forBuild(context, "title", null).total == 8092;   // turned off again
         // With no choice of the player's the driver decides, and a start leaves the recorded list out only once every part is made
         RendererEnv.on = true; assert ComputeProgress.forBuild(context, "title", null).total == 8142 && !ComputeProgress.partsBuilt(context, "title", null);
@@ -723,6 +725,22 @@ class ProgressTest {
 ''')
             subprocess.run(['javac', '-d', d, str(src), str(root / 'Context.java'), str(root / 'Log.java'), str(root / 'ProgressTest.java')], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.ProgressTest', d], check=True)
+
+    def test_the_screen_says_what_really_runs(self):
+        """A finished job of an earlier app version is no "Ready to play", a full count is no end while the job runs, and Prepare in a dialog that said what is missing starts
+        at once (Ocarina after the update to Dev 761: "Ready to play", 100 %, and an update that had not begun)"""
+        android = REPO / 'android/app/src'
+        job = (android / 'ondevice/java/dev/nxnative/android/Job.java').read_text()
+        done = job[job.index('case "done":', job.index('String statusText(')):]
+        self.assertLess(done.index('if (outdated()) return'), done.index('prepare_ready_to_play_2'))
+        screen = (android / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
+        self.assertIn('measuring = optionalGpu && (compute == null || !compute.measures())', screen)
+        self.assertIn('outdated ? Tx.s(R.string.game_update_shaders) : "done".equals(st) ? Tx.s(R.string.prepare_prepared)', screen)
+        now = screen[screen.index('static void prepareNow('):]
+        self.assertIn('panel.picked(dump, true, null, again);', now[:now.index('\n    }')])
+        main = (android / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
+        launch = main[main.index('home_turn_on_and_play'):main.index('home_start_anyway')]
+        self.assertEqual(launch.count('Ondevice.prepareNow(this, gd, false)'), 2)
 
     def test_play_starts_during_a_renewal(self):
         """Play asks by what was built once, and the note is taken before the pass opens the record (Mario Kart World on Dev 758 asked for the 57 s of a renewal)"""

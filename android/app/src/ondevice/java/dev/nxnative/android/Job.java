@@ -851,12 +851,16 @@ final class Job {
 
     private static String append(String text, String part) { return part.isEmpty() ? text : text + " · " + part; }
 
+    /** A finished job of an earlier app version whose shaders this version makes again: "done" is about the old ones, so no screen may call it ready or finished */
+    synchronized boolean outdated() { return "done".equals(state()) && apkChanged() && !keptLibrarySettles(); }
+
     /** One line for the screen and the notification: what the job is doing or why it stopped */
     synchronized String statusText(boolean serviceAlive) {
         String s = state();
         String step = Tx.s(R.string.prepare_progress_step, current() + 1, STEPS.length);
         switch (s) {
             case "done":
+                if (outdated()) return Tx.s(R.string.home_shaders_need_one_update);
                 String lacks = Pack.incomplete(pack(), titleId());
                 return (codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
             case "failed": return PrepareText.failedText(stepText(current()), error(), o.has("fix"));
