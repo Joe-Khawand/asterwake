@@ -866,9 +866,9 @@ class Pixel(PixelRunner):
                     self.assertEqual(bool(env.out), not (condition == 15 and value ^ guard >> 3))
 
     def test_fswzadd(self):
-        # Two bits a lane of the quad: a + b, b - a, a - b, b
+        # Two bits a lane of the quad, the first lane's lowest: a + b, a - b, b - a, b
         code = [load_c3() + [word(0x50f8, 0, 4, (20, 8, 5), (28, 8, 0b11100100))]]
-        for lane, want in enumerate((5.0, -1.0, 1.0, 2.0)):
+        for lane, want in enumerate((5.0, 1.0, -1.0, 2.0)):
             (got,), _ = self.run_pixels(code, c3([spirv.f2b(3.0), spirv.f2b(2.0)]), lane=lane)
             self.assertEqual(spirv.b2f(got[0]), want, lane)
 

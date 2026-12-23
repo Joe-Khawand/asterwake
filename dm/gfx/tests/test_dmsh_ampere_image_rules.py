@@ -195,7 +195,7 @@ class Texture(run.PixelRunner):
 
     def test_fswzadd_and_covered(self):
         code = [load() + [inst(0x822, 0, 4, [(64, 8, 5), (32, 8, 0b11100100)])]]
-        for lane, want in enumerate((5.0, -1.0, 1.0, 2.0)):
+        for lane, want in enumerate((2.0, -1.0, 1.0, 5.0)):   # the first lane's two bits are the highest
             (got,), _ = self.run_pixels(code, c3([F(3.0), F(2.0)]), lane=lane, arch='sm86')
             self.assertEqual(spirv.b2f(got[0]), want, lane)
         for helper in (False, True):
