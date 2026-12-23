@@ -96,7 +96,7 @@ No `patches.py`.
 - Outdoor exploration and battles have not been validated, as on Scarlet.
 - [The freeze in Trinity's rendezvous](../../../docs/reference/threads.md#trinitys-rendezvous-loses-its-release-on-apple-cores)
   was reported here too, by its return addresses only. No main of this game is
-  on the drive, so whether its completer matches the rewriter's rule is unchecked.
+  on the drive, so whether its completer has the shape the rewriter looks for (`flag_store_sites`) is unchecked.
 - [Conservative rasterization](../../../docs/reference/rendering.md#conservative-rasterization-remains-unimplemented)
   is unimplemented, as on Scarlet.
 

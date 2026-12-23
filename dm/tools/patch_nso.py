@@ -10,7 +10,7 @@
 #   sub sp, sp, #imm … add sp, sp, #imm with imm not a multiple of 16 → both rounded up to 16, when nothing between them reaches past the frame (odd_sp_frames)
 #   ldxr* / ldxp → ldaxr* / ldaxp, stxr* / stxp → stlxr* / stlxp: every exclusive access gets acquire or release ordering (exclusive_order_sites; the games ran on the Switch's Cortex-A57 without it, Apple cores need it)
 #   stlr* followed by a plain ldr* [Xn] → ldar*: the load sees no older value than the store allows (store_load_sites; two threads that each set a flag and read the other's hung without it)
-#   the completer of Trinity's per-frame rendezvous: dmb ish between its flag store and its load of the state word (trinity_completer_sites; exactly one such function in a module, or no change)
+#   a plain store of a constant followed by ldar* and a branch on it → the store, then dmb ish, in the patch area (flag_store_sites: a flag another thread must see first; Trinity's rendezvous parked for good)
 #   spin wait loops     → a copy whose back-edges pass a spin gate (the host yields there; a busy poll costs nothing on the Switch, see "Spin waits")
 #   Registered cuts (CUTS of the patch files, restricted by NSO build ID, see "Registered patches"): before rewriting, the original bytes are asserted one by one and any mismatch aborts; results are listed in <name>.cuts.tsv
 #   Function-matched cuts (MATCH_CUTS of the selected game's patches.py): unknown builds only, unique complete-function and direct-callee fingerprints, then original-byte assertions
@@ -1025,34 +1025,36 @@ for s, a, size in odd_sp_frames(IMG, CODE_RANGES, md):   # both immediates round
     r = (size + 15) & ~15
     struct.pack_into('<I', IMG, s, sp_adjust(0xD10003FF, r)); struct.pack_into('<I', IMG, a, sp_adjust(0x910003FF, r))
     stat('sp_frame')
-def trinity_completer_sites(img, ranges):
-    """Offsets of the completer of Trinity's per-frame rendezvous (Game Freak; Pokémon Scarlet 1.0.0 main+0x28f872c, 4.0.0 main+0x2d0010c):
-      stp x29,x30,[sp,#-0x20]!; stp x20,x19,[sp,#0x10]; mov x29,sp; ldr x8,[x0,#imm]; mov w9,#1; strb w9,[x8,#A]; ldrb w9,[x8,#A+1]; cbz w9,..;
-      ldr x20,[x8,#B]; add x9,x20,#C; ldar w8,[x9]; cmp w8,#2; b.ne ..
-    It sets the release flag with the plain strb and returns without a wake if the state word (ldar) is 2. A load-acquire does not order an earlier plain store, so the flag can stay
-    invisible while main resets the state to 0, reads the flag as 0 and parks for good (GitHub issue #1250, docs/reference/threads.md). The frame holds only the saved registers, so nothing
-    in the function reads x29"""
-    out, needle = [], struct.pack('<II', 0x88DFFD28, 0x7100091F)   # ldar w8,[x9]; cmp w8,#2
+def flag_store_sites(img, ranges):
+    """Offsets of the plain stores that set a flag another thread must see before this one looks at that thread's state: str* of a constant (a register just loaded by mov, or zr) through a
+    general register, then ldar* within 10 instructions in a straight line (a condition's fall-through counts), whose value a branch tests. A load-acquire does not order an earlier plain
+    store, so both threads can read the old value and one parks for good: Trinity's rendezvous completer does (Game Freak; Pokémon Scarlet 1.0.0 main+0x28f872c, GitHub issue #1250,
+    docs/reference/threads.md). Each gets a dmb ish right after the store, in the patch area. Ordering only removes outcomes, so a site that needs none is harmless.
+    Left alone: a store with a store-release after it (ordered already), a store to the stack, a static's guard (ldarb, then tbz / tbnz #0) and the first read of an atomic update (ldar, then ldaxr / ldxr)"""
+    out, word = set(), lambda o: struct.unpack_from('<I', img, o)[0]
+    def constant(rt, o, s):
+        for q in range(o - 4, max(o - 52, s - 4), -4):
+            v = word(q)
+            if v & 0x7F80001F == 0x52800000 | rt or v & 0x7F8003FF == 0x320003E0 | rt: return True   # movz; mov (orr with zr)
+            if v & 31 == rt and v & 0x3B000000 not in (0x39000000, 0x38000000) or v & 0x3B400000 in (0x39400000, 0x38400000) and v & 31 == rt: return False   # written by something else
+        return False
     for s, e in ranges:
-        o = img.find(needle, s, e)
-        while o >= 0:
-            f = o - 40
-            if o % 4 == 0 and f >= s and o + 12 <= e:
-                w = struct.unpack_from('<13I', img, f)
-                if w[:3] == (0xA9BE7BFD, 0xA9014FF4, 0x910003FD) and w[3] & 0xFFC003FF == 0xF9400008 and w[4] == 0x52800029 and w[5] & 0xFFC003FF == 0x39000109 and \
-                        w[6] & 0xFFC003FF == 0x39400109 and w[6] >> 10 & 0xFFF == (w[5] >> 10 & 0xFFF) + 1 and w[7] & 0xFF00001F == 0x34000009 and w[8] & 0xFFC003FF == 0xF9400114 and \
-                        w[9] & 0xFFC003FF == 0x91000289 and w[12] & 0xFF00001F == 0x54000001:
-                    out.append(f)
-            o = img.find(needle, o + 4, e)
-    return out
-def trinity_completer_barrier(img, f):
-    """The frame pointer's mov gives up its word: the ldr, the mov and the strb move up one and dmb ish follows the strb. Backtraces skip this frame, and nothing in it reads x29"""
-    struct.pack_into('<4I', img, f + 8, *struct.unpack_from('<3I', img, f + 12), 0xD5033BBF)
-trinity = trinity_completer_sites(IMG, CODE_RANGES)
-if len(trinity) > 1: print(f'[RED] {NAME}: {len(trinity)} functions have the shape of Trinity\'s rendezvous completer, so none gets its barrier: ' + ', '.join(hex(o) for o in trinity))
-elif trinity:
-    trinity_completer_barrier(IMG, trinity[0])
-    stat('trinity_completer')
+        for m in re.finditer(rb'[\x08\x48\x88\xC8]', img[s:e]):   # the top byte of every ldar*: size << 6 | 0x08
+            o = s + m.start() - 3
+            if o & 3 or o < s or word(o) & 0x3FFFFC00 != 0x08DFFC00: continue
+            after = [word(p) for p in range(o + 4, min(o + 20, e - 3), 4)]
+            if any(v & 0x3FFF7C00 == 0x085F7C00 for v in after): continue                                      # ldxr*, ldaxr*
+            tests = [v for v in after if v & 0x7C000000 == 0x34000000 or v & 0xFF000010 == 0x54000000]         # cbz, cbnz, tbz, tbnz; b.cond
+            if not tests or word(o) >> 30 == 0 and tests[0] & 0xFEF80000 == 0x36000000: continue
+            for p in range(o - 4, max(o - 44, s - 4), -4):
+                w = word(p)
+                if w & 0x7C000000 == 0x14000000 or w & 0xFE000000 == 0xD6000000: break                          # b, bl; br, blr, ret
+                if w & 0xFFFFF3FF == 0xD50333BF or w & 0x3FFFFC00 == 0x08DFFC00: break                          # dmb; another ldar*, a site of its own
+                if w & 0x3FFFFC00 == 0x089FFC00: break                                                          # stlr*: orders the stores before it, and itself before the ldar*
+                if (w & 0x3FC00000 == 0x39000000 or w & 0x3FE00C00 == 0x38000000) and w >> 5 & 31 not in (29, 31) and (w & 31 == 31 or constant(w & 31, p, s)):
+                    out.add(p); break
+    return sorted(out)
+FLAG_STORES = flag_store_sites(IMG, CODE_RANGES)   # on the unchanged stores; the barriers go in after the spin waits
 md_lite = Cs(CS_ARCH_ARM64, CS_MODE_ARM)   # no details: the x18 scan reads only the operand text
 R18 = re.compile(r'\b[xw]18\b')
 def x18_words(lo, hi):
@@ -1569,6 +1571,7 @@ def region_gates():
             return [], f'no observation gate possible at {off:#x}'
     return [(off, oid, f'{struct.unpack_from("<I", IMG, off)[0]:08x}', why) for off, oid, why in sites], None
 region_obs, why_not = region_gates()
+if NAME == 'sdk' and not region_obs and not why_not: why_not = 'VammManager::AllocateAddressRegion or FreeAddressRegion is not among its symbols'
 if why_not: print(f'{NAME}: no address region gates: {why_not}')
 # nn::mem::StandardAllocator::Initialize(this, void *address, size_t size[, bool]): at its entry the host gives a region of virtual address memory (address null) no more address space
 # than the alias region has room for (hle_svc.c "StandardAllocator's address space"): the SDK lays the region out from the size, so it holds all the way down. Both overloads (one may
@@ -1584,7 +1587,9 @@ def stdalloc_gates():
             print(f'{NAME}: no StandardAllocator gate at {off:#x}: a rewrite site'); continue
         out.append((off, OBS_STDALLOC_INIT, f'{struct.unpack_from("<I", IMG, off)[0]:08x}', f'StandardAllocator::Initialize(void *, size_t{", bool" if name.endswith("b") else ""}) entry: the size in x2, capped when the address in x1 is null'))
     return out
-region_obs += stdalloc_gates()
+stdalloc_obs = stdalloc_gates()
+if NAME == 'sdk' and not stdalloc_obs: print(f'{NAME}: no StandardAllocator gates: Initialize(void *, size_t) is not among its symbols or is a rewrite site')
+region_obs += stdalloc_obs
 # Unreal's FMallocBinned3 (above): the gate on each cut constructor call, a nop now; x0 is the object (the gate number's upper bits name the register, 0)
 for _c in UE_CALLS or ():
     assert _c not in kinds and not any(lo <= _c < hi for wseg in windows for lo, hi in [(wseg[0].address, wseg[-1].address + 4)]), f'FMallocBinned3 gate conflicts with a rewrite site {_c:#x}'
@@ -2022,6 +2027,12 @@ progress('spin')
 spin_regions = find_spin_regions()   # all found on the unchanged image first: emitting patches back-edges
 spin_sites = [(g['T'], sorted(g['valid']), sum(len(g['nodes'][a]['ins']) for a in g['R'])) for g in spin_regions]
 for g in spin_regions: spin_emit(g)
+# A flag store (flag_store_sites) runs in the patch area with a dmb ish after it
+_copied = {a for g in spin_regions for a in g['R']}
+_left = [o for o in FLAG_STORES if IMG[o:o + 4] != ORIG_TEXT[o:o + 4] or o in kinds or o in _copied or any(seg[0].address <= o < seg[-1].address + 4 for seg in windows)]
+for o in sorted(set(FLAG_STORES) - set(_left)):
+    use_area(o); at = here(); emit(struct.unpack_from('<I', IMG, o)[0]); emit(0xD5033BBF); emit(BX(here(), o + 4)); put_branch(o, at); stat('flag_store_ordered')
+if _left: print(f'{NAME}: no barrier after {len(_left)} flag stores, another rewrite is there: ' + ', '.join(hex(o) for o in _left))
 if os.environ.get('DM_SPIN_LIST'):
     for T, bes, n in spin_sites: print(f'{NAME} spin wait {T:#x} ({n} instructions), back-edges ' + ' '.join(f'{b:#x}' for b in bes))
 
