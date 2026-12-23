@@ -265,12 +265,7 @@ static uint32_t pt_pairs(ptpair **out) {
     *out = p;
     return n;
 }
-// How far the pass is, beside the compute pass's record and in its form (ComputeProgress.java adds the two): a full store counts as done, with the rest as skipped
-static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped) {   // (n 0: nothing to make, which is done too)
-    const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100], rec[120];
-    if (!base || snprintf(path, sizeof path, "%s.parts", base) >= (int)sizeof path) return;
-    vka_cache_replace(path, rec, (size_t)snprintf(rec, sizeof rec, "1 %016x %u %u %u\n", n, done, n, skipped));
-}
+static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped) { pass_progress("parts", done, n, skipped); }   // (a full store counts as done, with the rest as skipped)
 // The blobs of parts no pair uses any more (an update changed their shaders) are let go once they are the larger half (a rewrite then costs less than it frees): the used ones into new files, the index last
 static int pt_compact(const uint8_t *used, uint32_t more) {
     char path[1100], ix[1120], np[1120]; vkps_hdr h; uint32_t n = 0; uint64_t end = 0; uint8_t *b = NULL; int ok = 1;

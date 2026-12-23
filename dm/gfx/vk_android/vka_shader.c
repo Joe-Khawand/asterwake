@@ -1511,6 +1511,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
     unsigned resume = compute_cursor_read(accepted ? progress : NULL, identity, total, compute, &skipped), ordinal = resume;
     made = resume - skipped;
     if (progress && !compute_cursor_save(progress, identity, resume, total, skipped)) { free(items); return -3; }
+    vka_pso_logged_open();
     VLOGQ(pso, "import GPU preparation: starting at %u/%u verified compute pipelines", resume, total);
     int last = 0;
     while (made + failed + skipped < total) {

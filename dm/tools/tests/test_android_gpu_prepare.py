@@ -683,6 +683,19 @@ class ProgressTest {
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"10 50 0");   // the shader parts' own record
         assert ComputeProgress.forBuild(context, "title", null).measures() && ComputeProgress.forBuild(context, "title", null).done == 110 && ComputeProgress.forBuild(context, "title", null).total == 8142;
         AdvancedSettings.parts = null; assert ComputeProgress.forBuild(context, "title", null).total == 8092;   // turned off again
+        // The pipelines earlier plays recorded come last: a pass with every part made is not at its end (Ocarina on Dev 763: 39,558 of 39,558, and five minutes still to come)
+        File logged = new File(ComputeProgress.file(context, cache, "title") + ".logged");
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0"); Files.writeString(logged.toPath(), stamp+"0 2796 0");
+        assert ComputeProgress.forBuild(context, "title", null).measures() && ComputeProgress.forBuild(context, "title", null).total == 10888;
+        AdvancedSettings.parts = "1"; Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"50 50 0");
+        assert ComputeProgress.forBuild(context, "title", null).measures() && !ComputeProgress.allBuilt(context, cache, "title") && ComputeProgress.forBuild(context, "title", null).done == 8142;
+        Files.writeString(logged.toPath(), stamp+"2796 2796 0"); assert ComputeProgress.allBuilt(context, cache, "title");
+        Files.writeString(logged.toPath(), stamp+"0 0 0"); assert ComputeProgress.allBuilt(context, cache, "title");   // nothing recorded
+        assert ComputeProgress.builtOnce(context, cache, "title"); Files.writeString(logged.toPath(), stamp+"0 2796 0");
+        assert ComputeProgress.builtOnce(context, cache, "title") && ComputeProgress.partsBuilt(context, "title", null);   // Play during it: no question
+        Files.delete(logged.toPath()); Files.delete(new File(ComputeProgress.file(context, cache, "title") + ".parts.whole").toPath()); AdvancedSettings.parts = null;
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"100 8092 0");
+        Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"10 50 0");
         // With no choice of the player's the driver decides, and a start leaves the recorded list out only once every part is made
         RendererEnv.on = true; assert ComputeProgress.forBuild(context, "title", null).total == 8142 && !ComputeProgress.partsBuilt(context, "title", null);
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0"); assert !ComputeProgress.partsBuilt(context, "title", null);

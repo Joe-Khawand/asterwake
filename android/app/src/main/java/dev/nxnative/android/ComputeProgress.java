@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.UUID;
 
-/** Last complete checkpoint of the selected driver's offline pass: compute pipelines, then shader parts. */
+/** Last complete checkpoint of the selected driver's offline pass: compute pipelines, then shader parts, then the pipelines earlier plays recorded. */
 final class ComputeProgress {
     final int done, total, skipped;   // skipped: counted as done but not made
     private final boolean uncounted;  // the shader parts are still to come and nobody knows how many: total holds one step for all of them
@@ -44,7 +44,11 @@ final class ComputeProgress {
         if (root == null) return null;
         File file = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
         ComputeProgress compute = read(file), parts = read(new File(file + ".parts"));   // the graphics pipelines' shader parts, made after the compute pass (vka_parts.inc)
-        if (compute == null || !partsWanted(c, title)) return compute;
+        if (compute == null) return null;
+        // The pipelines earlier plays recorded, the pass's last part (vka_pso.c). No record: made by a version that did not count them, or no pass since
+        ComputeProgress logged = read(new File(file + ".logged"));
+        if (logged != null) compute = new ComputeProgress(compute.done + logged.done, compute.total + logged.total);
+        if (!partsWanted(c, title)) return compute;
         // No record yet: a game prepared before the parts were asked for. One step open, so its pass runs again and makes them
         return parts == null ? new ComputeProgress(compute.done, compute.total + 1, 0, true) : new ComputeProgress(compute.done + parts.done, compute.total + parts.total);
     }

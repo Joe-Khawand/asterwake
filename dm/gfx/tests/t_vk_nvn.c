@@ -776,10 +776,14 @@ static _Atomic int g_whole;
 static VKAPI_ATTR VkResult VKAPI_CALL m_whole(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
     VkResult r = g_create(d, pc, n, ci, a, p); if (r == VK_SUCCESS) g_whole++; return r;
 }
+void vka_pso_logged_open(void);
+static int logged_at(unsigned *done, unsigned *n) { FILE *f = fopen("cursor.logged", "rb"); int ok = f && fscanf(f, "1 %*16s %u %u", done, n) == 2; if (f) fclose(f); return ok; }   // the pass's own count of them
 static void g_logged(void) {
+    unsigned d = 9, c = 9;
     NVNtexture *a = rt32(); size_t at = 64 * K; int none = 0, two = 2, r;
     if (!getenv("T_LOGGED")) {
         r = nxhost_vk_prepare_logged(some, &two); T(r == 0, "logged: with no list the pass returns %d, expected 0", r);
+        vka_pso_logged_open(); T(logged_at(&d, &c) && !d && !c, "logged: with no list the record says %u of %u, expected 0 of 0", d, c);
         join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); join_first(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at);
         char keys[1100]; snprintf(keys, sizeof keys, "%s.keys", getenv("DM_VK_PCACHE")); uint32_t h[4] = {0};   // (h[3]: the records; the whole pipelines follow the joined ones from the optimizer's thread)
         for (int i = 0; i < 100 && h[3] < 2; i++) { usleep(50000); vka_pso_checkpoint(); FILE *f = fopen(keys, "rb"); if (f) { if (fread(h, sizeof h, 1, f) != 1) h[3] = 0; fclose(f); } }
@@ -789,8 +793,10 @@ static void g_logged(void) {
     }
     for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
     g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = m_whole;
-    r = nxhost_vk_prepare_logged(some, &none); T(r == 0 && !g_whole, "logged: with no memory for a worker the pass returns %d after %d pipelines, expected 0 and none", r, g_whole);
+    vka_pso_logged_open(); T(logged_at(&d, &c) && !d && c == 2, "logged: as the pass begins the record says %u of %u, expected 0 of 2", d, c);
+    r = nxhost_vk_prepare_logged(some, &none); T(logged_at(&d, &c) && d == c, "logged: with no memory for a worker the record stays open, %u of %u", d, c); vka_pso_logged_open(); T(r == 0 && !g_whole, "logged: with no memory for a worker the pass returns %d after %d pipelines, expected 0 and none", r, g_whole);
     r = nxhost_vk_prepare_logged(some, &two); int made = g_whole; T(r == 0 && made >= 2, "logged: the pass returns %d after %d pipelines, expected 0 and the 2 drawn before or more", r, made);
+    T(logged_at(&d, &c) && d == 2 && c == 2, "logged: after the pass the record says %u of %u, expected 2 of 2", d, c);
     struct stat st; T(!stat(getenv("DM_VK_PCACHE"), &st) && st.st_size, "logged: the driver's cache is not saved");
     r = nxhost_vk_prepare_logged(some, &two); T(r == 0 && g_whole == made, "logged: the pass again returns %d after %d more, expected 0 and none", r, g_whole - made);
     int n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == W * H && g_whole == made, "logged: a draw of a recorded pipeline covers %d pixels with %d more made, expected %d and none", n, g_whole - made, W * H);
@@ -872,7 +878,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "held")) { setenv("DM_VK_PREWARM", "2", 1); setenv("DM_VK_PREPARE_CACHED", "1", 0); }
     if (argc == 2 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3 && strcmp(argv[1], "held"); i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
-    if (argc == 2 && !strcmp(argv[1], "logged")) { setenv("DM_VK_PREWARM", "0", 1); setenv("DM_VK_PSO_ASYNC", "0", 1); setenv("DM_VK_SHLIB", "./parts.dmsh", 1);   // (as the import process: alone, with no prewarm of its own)
+    if (argc == 2 && !strcmp(argv[1], "logged")) { setenv("DM_VK_PREWARM", "0", 1); setenv("DM_VK_PSO_ASYNC", "0", 1); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);   // (as the import process: alone, with no prewarm of its own)
         if (!getenv("T_LOGGED")) for (int i = 0; i < 4; i++) { char k[1100]; snprintf(k, sizeof k, "%s%s", getenv("DM_VK_PCACHE"), ((const char *[]){"", ".keys", ".unfinished", ".busy"})[i]); unlink(k); } }
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);

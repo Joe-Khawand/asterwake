@@ -3120,6 +3120,19 @@ static void pw_start(int nt, int hold) {   // nt threads (0: off); hold: the boo
     VLOGQ(pso, "prewarm: %u pipeline keys of earlier runs made ahead on %d background threads (DM_VK_PREWARM=0 off)", saver ? g_pw_target : g_pw_load_n, g_pw_threads);
 }
 
+// How far a later part of the import's pass is, in a record beside the compute pass's and in its form (ComputeProgress.java adds them)
+static void pass_progress(const char *part, uint32_t done, uint32_t n, uint32_t skipped) {   // (n 0: nothing to make, which is done too)
+    const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100], rec[120];
+    if (!base || snprintf(path, sizeof path, "%s.%s", base, part) >= (int)sizeof path) return;
+    vka_cache_replace(path, rec, (size_t)snprintf(rec, sizeof rec, "1 %016x %u %u %u\n", n, done, n, skipped));
+}
+// As the pass begins: the recorded pipelines, its last part, are counted from the start, so that its count is not full while they are still to come
+void vka_pso_logged_open(void) {
+    pc_open();
+    uint32_t max = (uint32_t)VKA_ENV("DM_VK_PREWARM_MAX", 8192);
+    pass_progress("logged", 0, V.qcom_old ? 0 : g_pw_load_n < max ? g_pw_load_n : max, 0);
+}
+
 // The import process, after the compute pass and the shader parts: the pipelines earlier runs recorded, into the driver's cache, so the first start after an app update that changed
 // their shaders finds them there instead of making them in its hold. limit(arg) (only on this thread): the workers the phone allows now, 0 = stop. 0 = done, or nothing it can
 // do (what is left is made at the start, as before), 1 = stopped at a limit with some made: a new process goes on (those are read from the cache), -1 = no renderer
@@ -3127,16 +3140,19 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
     vka_fp_host("vk-import");
     if (!vka_init()) return -1;
     pc_open();
-    if (!g_pw_load_n || V.qcom_old || g_pw_threads || limit(arg) <= 0) return 0;
+    if (!g_pw_load_n || V.qcom_old || g_pw_threads || limit(arg) <= 0) { pass_progress("logged", 0, 0, 0); return 0; }   // (closed: left open, the pass would run again at every look)
     pthread_mutex_lock(&g_prep_mu); g_prep_decided = 1; pthread_mutex_unlock(&g_prep_mu);   // (no submission decides here: there is no hold, and no work of one)
     pw_start(4, 0);   // (the gate sets how many compile at once)
-    int stopped = 0;
+    int stopped = 0; uint64_t noted = 0;
     for (uint64_t saved = now_ns(); pw_running(); usleep(100000)) {
+        if (now_ns() - noted > 1000000000ull) { noted = now_ns(); uint32_t at = atomic_load(&g_pw_checked); pass_progress("logged", at < g_pw_target ? at : g_pw_target, g_pw_target, 0); }
         if (!stopped && limit(arg) <= 0) { stopped = 1; atomic_store(&g_prep_low, 1); }
         if (now_ns() - saved > 30000000000ull) { saved = now_ns(); vka_pso_checkpoint(); }   // (Play ends this process: what it made stays)
     }
     vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
-    return atomic_load(&g_prep_low) && atomic_load(&g_pw_made);
+    int again = atomic_load(&g_prep_low) && atomic_load(&g_pw_made);
+    if (!again) pass_progress("logged", g_pw_target, g_pw_target, 0);   // (what failed is made at the start, as before)
+    return again;
 }
 
 // ---------- Graphics pipelines: the lookup ----------
