@@ -951,6 +951,8 @@
     <string name="game_handheld">Portátil</string>
     <string name="game_docked">Modo TV</string>
     <string name="game_console_mode">Modo do console</string>
+    <string name="game_hold_resolution">Manter resolução total</string>
+    <string name="game_hold_resolution_note">Mantém a cena 3D no tamanho total quando o jogo a reduziria. Automático faz isso nos jogos em que funciona. Vale a partir do próximo início.</string>
     <string name="game_changed">Alterado</string>
     <string name="game_no_path">sem caminho</string>
     <string name="game_the_game_s_pack_with">O pacote do jogo com shaders, arquivos temporários, logs e links de DLC. Depois, será preciso usar Preparar novamente para jogar. Os dados salvos serão mantidos.</string>

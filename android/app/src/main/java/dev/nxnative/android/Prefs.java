@@ -143,7 +143,13 @@ final class Prefs {
     static String settingsId(String titleId) { return titleId != null && titleId.length() == 16 && titleId.startsWith("01") ? titleId.substring(0, 14) + "00" : titleId; }
     /** Game settings › Console mode: DM_OPMODE at the next start, 1 docked or 0 handheld; -1 the mode Resolution gives. A game with graphics_scale rows starts on a row of the mode (Profile.inMode) */
     static int opMode(Context c, String id) { return of(c).getInt(gameKey("op_mode", id), -1); }
-    static void opMode(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("op_mode", id)) : e.putInt(gameKey("op_mode", id), v)).commit(); }
+    static void opMode(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("op_mode", id)) : e.putInt(gameKey("op_mode", id), v)).commit(); autoNote(c, id).delete(); }
+    /** Game settings › Hold full resolution (DM_SCENE_HOLD at the next start): the game's own dynamic resolution does not shrink its 3D scene. 1 on, 0 off, -1 automatic: in a
+     *  game without a profile written by hand whose upscaler shows the scene's size (hle_oe.c dm_auto_hold) */
+    static int sceneHold(Context c, String id) { return of(c).getInt(gameKey("scene_hold", id), -1); }
+    static void sceneHold(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("scene_hold", id)) : e.putInt(gameKey("scene_hold", id), v)).commit(); autoNote(c, id).delete(); }
+    /** What the automatic console mode and the automatic hold learned about a game (DM_AUTO_FILE, written by the host): kept over game updates, begun anew when the player picks one of the two */
+    static java.io.File autoNote(Context c, String id) { java.io.File d = new java.io.File(c.getFilesDir(), "auto-mode"); d.mkdirs(); return new java.io.File(d, settingsId(id)); }
     /** Rumble (Rumble.java): the main screen's default (on), then each game's own */
     static boolean rumble(Context c) { return of(c).getBoolean("rumble", true); }
     static void rumbleDefault(Context c, boolean on) { of(c).edit().putBoolean("rumble", on).commit(); }

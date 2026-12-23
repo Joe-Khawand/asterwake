@@ -907,6 +907,8 @@
     <string name="game_handheld">掌機模式</string>
     <string name="game_docked">底座模式</string>
     <string name="game_console_mode">主機模式</string>
+    <string name="game_hold_resolution">維持完整解析度</string>
+    <string name="game_hold_resolution_note">在遊戲會縮小 3D 場景時維持其完整尺寸。「自動」會在有效的遊戲中這樣做。下次啟動時生效。</string>
     <string name="game_changed">已更改</string>
     <string name="game_no_path">無路徑</string>
     <string name="game_the_game_s_pack_with">遊戲的遊戲包，包含其著色器、臨時檔案、記錄檔和 DLC 連結。之後遊玩需要重新準備；存檔會保留。</string>

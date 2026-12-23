@@ -50,12 +50,12 @@ static inline void vkpace_intervals(const vkpace *p, char *b, size_t n) {
 }
 // Automatic console mode: 1 once in VKP_HEAVY windows in a row a 3D scene's median GPU time did not fit the period the game asked for most (10 % of slack), then it counts anew.
 // Against the period asked for, not the shortest: a 30 fps game whose menu runs at 60 is not too heavy at 20 ms.
-// 2 after half the windows when it is clear: the game's dynamic resolution made the scene small already (small) and the time is still 30 % over
+// 2 when it is clear: 30 % over after half the windows, twice the period after one (a first start at the docked size)
 enum { VKP_HEAVY = 4, VKP_SCENE_DRAWS = 200 };
-static inline int vkpace_heavy(int *run, const vkpace *p, double gpu_p50_ms, double draws, int small) {
+static inline int vkpace_heavy(int *run, const vkpace *p, double gpu_p50_ms, double draws) {
     int k = 1; for (int i = 2; i <= VKP_MAXITV; i++) if (p->itv[i] > p->itv[k]) k = i;
-    double asked = k * (1000 / 60.0); int clear = small && gpu_p50_ms > asked * 1.3;
-    *run = p->itv[k] && draws >= VKP_SCENE_DRAWS && gpu_p50_ms > asked * 1.1 ? *run + 1 + clear : 0;
+    double asked = k * (1000 / 60.0); int clear = gpu_p50_ms > asked * 1.3;
+    *run = p->itv[k] && draws >= VKP_SCENE_DRAWS && gpu_p50_ms > asked * 1.1 ? *run + (gpu_p50_ms > asked * 2 ? VKP_HEAVY : 1 + clear) : 0;
     if (*run < VKP_HEAVY) return 0;
     *run = 0; return 1 + clear;
 }

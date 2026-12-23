@@ -244,26 +244,35 @@ int main(void) {
       nxhost_graphics_set(0, 0, 0, 0); dm_graphics_size(&w, &h);
       CHECK(!w && !h && h_oe_GfxScale() == 0 && pop_is(300) && empty(), "540p to 1080p: size and scale together, one 300 (no 720p between)");
       nxhost_graphics_mode_set(2, 0); dm_graphics_size(&w, &h); CHECK(!w && !h && pop_is(300) && empty(), "the mode setter alone keeps the size"); }
-    // Automatic console mode: docked, then handheld, then graphics scale 2 for a game that reads the scale; each step kept for the next start, and never against a mode from outside
-    { char d[] = "/tmp/t_oe_auto.XXXXXX", f[64]; CHECK(mkdtemp(d) != NULL, "a folder"); snprintf(f, sizeof f, "%s/auto-mode", d); setenv("DM_TEMP", d, 1); unsetenv("DM_OPMODE"); unsetenv("DM_GRAPHICS_SCALE");
+    // Automatic console mode and Hold full resolution: docked with the scene held from the first frame; then the game's own resolution or a step down; kept for the next start
+    { char d[] = "/tmp/t_oe_auto.XXXXXX", f[64], g[64]; CHECK(mkdtemp(d) != NULL, "a folder"); snprintf(f, sizeof f, "%s/auto-mode", d); snprintf(g, sizeof g, "%s/note", d); setenv("DM_TEMP", d, 1);
+      unsetenv("DM_OPMODE"); unsetenv("DM_GRAPHICS_SCALE"); unsetenv("DM_SCENE_HOLD"); unsetenv("DM_AUTO_FILE");
       #define START() (reset(), g_opmode = -1, g_gfx_scale = -1, g_auto_hold = -1, g_gfx_asked = 0, h_oe_SetOpModeNtf(1), h_oe_GfxScaleNotify(1), dm_opmode())
-      unsetenv("DM_AUTO_MODE"); CHECK(START() == DM_GAME_OPMODE && !dm_auto_mode_down(0) && dm_opmode() == DM_GAME_OPMODE && empty(), "off: nothing changes");
+      #define DRAIN() while (h_oe_TryPopMsg(&(uint32_t){0})) {}
+      unsetenv("DM_AUTO_MODE"); CHECK(START() == DM_GAME_OPMODE && !dm_auto_hold() && !dm_auto_mode_down(1, 1) && dm_opmode() == DM_GAME_OPMODE && empty(), "off: nothing changes");
       setenv("DM_AUTO_MODE", "1", 1);
-      CHECK(START() == 1 && h_oe_GfxScale() == 1 && dm_auto_mode_down(2) == 3 && dm_opmode() == 0 && h_oe_GfxScale() == 2 && dm_auto_hold(), "far too slow with a small scene: all steps at once");
-      while (h_oe_TryPopMsg(&(uint32_t){0})) {}
-      CHECK(START() == 0 && h_oe_GfxScale() == 2 && dm_auto_hold() && !dm_auto_mode_down(2), "kept, and no step after it");
-      { char p[1100]; auto_file(p, sizeof p); unlink(p); }
-      CHECK(START() == 1 && dm_auto_mode_down(0) == 1 && dm_opmode() == 0 && pop_is(30), "the first step: handheld, with its message");
-      while (h_oe_TryPopMsg(&(uint32_t){0})) {}
-      CHECK(!dm_auto_mode_down(0) && empty(), "a game that never reads the scale has no second step");
-      CHECK(START() == 0 && h_oe_GfxScale() == 0 && dm_auto_mode_down(0) == 2 && h_oe_GfxScale() == 2 && pop_is(300) && empty(), "the next start is handheld; the second step: scale 2");
-      CHECK(!dm_auto_mode_down(0), "no third step while the game draws its scene at full size");
-      CHECK(START() == 0 && h_oe_GfxScale() == 2 && !dm_auto_hold(), "the start after begins there");
-      CHECK(dm_auto_mode_down(1) == 3 && dm_auto_hold() && h_oe_GfxScale() == 2 && empty(), "the third step: the scene the game made small on top is held, with no message");
-      CHECK(!dm_auto_mode_down(1), "no fourth step");
-      CHECK(START() == 0 && h_oe_GfxScale() == 2 && dm_auto_hold(), "the start after holds it from the beginning");
-      setenv("DM_OPMODE", "1", 1); CHECK(START() == 1 && !dm_auto_mode_down(0) && h_oe_GfxScale() == 1, "the player's docked stays docked"); unsetenv("DM_OPMODE");
-      FILE *b = fopen(f, "w"); fputs("7", b); fclose(b); CHECK(START() == 1, "a broken note counts as none");
+      CHECK(START() == 1 && dm_auto_hold() == 1 && h_oe_GfxScale() == 1 && dm_auto_mode_down(1, 0) == 2 && dm_opmode() == 0 && h_oe_GfxScale() == 2 && dm_auto_hold() == 1, "far too slow: the smallest output at once, the scene still held");
+      DRAIN();
+      CHECK(START() == 0 && h_oe_GfxScale() == 2 && dm_auto_hold() == 1, "the next start begins there");
+      CHECK(!dm_auto_mode_down(1, 0) && dm_auto_hold() == 2 && empty() && START() == 0 && dm_auto_hold() == 2 && h_oe_GfxScale() == 2, "clear with no step left: held for good, and kept with the step");
+      CHECK(!dm_auto_mode_down(0, 0) && dm_auto_hold() == 2, "for good: never given back");
+      unlink(f);
+      CHECK(START() == 1 && !dm_auto_mode_down(0, 0) && !dm_auto_hold() && dm_opmode() == 1 && empty() && START() == 1 && !dm_auto_hold(), "a little too slow: the game's own resolution first, kept");
+      CHECK(h_oe_GfxScale() == 1 && dm_auto_mode_down(0, 1) == 1 && dm_auto_hold() == 1 && pop_is(30), "still too slow with a small scene: handheld, and held again");
+      DRAIN();
+      CHECK(!dm_auto_mode_down(0, 0) && !dm_auto_hold() && dm_auto_mode_down(0, 0) == 2 && dm_auto_hold() == 1 && h_oe_GfxScale() == 2, "the same again before scale 2");
+      DRAIN(); unlink(f);
+      CHECK(START() == 1 && dm_auto_mode_down(0, -1) == 1 && pop_is(30), "no upscaler that shows the size: the step at once");
+      DRAIN(); CHECK(!dm_auto_mode_down(0, -1) && empty(), "a game that never reads the scale has no second step");
+      CHECK(START() == 0 && h_oe_GfxScale() == 0 && dm_auto_mode_down(0, -1) == 2 && h_oe_GfxScale() == 2 && pop_is(300) && empty(), "the next start is handheld; the second step: scale 2");
+      setenv("DM_AUTO_FILE", g, 1); CHECK(START() == 0 && h_oe_GfxScale() == 2, "the note of an earlier build is read");
+      unlink(f); CHECK(START() == 1 && h_oe_GfxScale() == 1 && dm_auto_mode_down(1, 0) == 2 && !access(g, F_OK) && access(f, F_OK), "the launcher's file takes the note"); unlink(g); unsetenv("DM_AUTO_FILE");
+      setenv("DM_SCENE_HOLD", "0", 1); CHECK(START() == 1 && !dm_auto_hold() && dm_auto_mode_down(0, 0) == 1 && !dm_auto_hold(), "the player's Off: never held, the steps stay"); unlink(f);
+      setenv("DM_SCENE_HOLD", "1", 1); CHECK(START() == 1 && dm_auto_hold() == 3 && dm_auto_mode_down(0, 0) == 1 && dm_auto_hold() == 3, "the player's On: always, the steps stay"); unlink(f);
+      setenv("DM_OPMODE", "1", 1); CHECK(START() == 1 && !dm_auto_mode_down(1, 0) && h_oe_GfxScale() == 1 && dm_auto_hold() == 3, "the player's docked stays docked");
+      setenv("DM_SCENE_HOLD", "auto", 1); CHECK(START() == 1 && dm_auto_hold() == 1 && !dm_auto_mode_down(1, 0) && dm_auto_hold() == 2 && dm_opmode() == 1, "held there too"); unsetenv("DM_OPMODE"); unsetenv("DM_SCENE_HOLD"); unlink(f);
+      const struct { const char *t; int m, h; } old[] = {{"3\n", 0, 1}, {"7", 1, 1}, {"1\n", 0, 1}, {"2 5\n", 1, 1}, {"0 0\n", 1, 0}};
+      for (int i = 0; i < 5; i++) { FILE *b = fopen(f, "w"); fputs(old[i].t, b); fclose(b); CHECK(START() == old[i].m && dm_auto_hold() == old[i].h, "an old note is read, a broken one counts as none"); }
       unlink(f); rmdir(d); unsetenv("DM_AUTO_MODE"); unsetenv("DM_TEMP"); }
     // DM_LANG: the console's codes as they are, BCP-47 style tags mapped to them (fr-FR fell back to Japanese when it went to the game as typed), others en-US
     static const char *const lang_in[][2] = {

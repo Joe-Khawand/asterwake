@@ -35,6 +35,7 @@ DM_AUDIO_MUTE	internal	Audio			text			both						Mac or iOS only
 DM_AUDIO_STALL_MS	developer	Diagnostics			text			both							
 DM_AUDIO_VOLUME	internal	Audio			text			both						the launcher sets it from the Volume setting	
 DM_AUDREN_TRACE	developer	Diagnostics			text			both							
+DM_AUTO_FILE	internal	Diagnostics			text			both						the launcher's own path	
 DM_AUTO_MODE	developer	Game			text			both							
 DM_AV1_DAV1D	developer	Diagnostics			text			both							
 DM_AV1_DAV1D_FP	developer	Game			text			both							
@@ -463,6 +464,7 @@ DM_RUMBLE_MIN	developer	Input			text			both
 DM_SAVE	internal	Diagnostics			text			both						Mac or iOS only	
 DM_SAVED_CHOICES	internal	Game			text			both						Mac or iOS only	
 DM_SAVE_SYNC	internal	Game			text			both						Mac or iOS only	
+DM_SCENE_HOLD	developer	Game			text			both							
 DM_SCHEME_NAME	developer	Game			text			both							
 DM_SCREEN_MATCH	internal	Game			text			both						Mac or iOS only	
 DM_SEAD_STEP	developer	Performance			text			both							

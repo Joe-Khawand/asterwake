@@ -699,6 +699,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (prof != null) env.addAll(prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
         if ((prof == null || !prof.resolutionLive()) && opMode >= 0) env.add("DM_OPMODE=" + opMode);
         else if (opMode < 0 && Profile.autoMode(prof)) env.add("DM_AUTO_MODE=1");   // docked until the graphics chip does not keep up, then handheld (hle_oe.c)
+        int hold = Prefs.sceneHold(this, id);   // Hold full resolution: the player's On or Off, else automatic where no profile written by hand sets the scene's size
+        if (hold >= 0 || Profile.autoMode(prof)) env.add("DM_SCENE_HOLD=" + (hold < 0 ? "auto" : hold));
+        env.add("DM_AUTO_FILE=" + Prefs.autoNote(this, id));
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target
         // pool for it, and the in-game panel compares a pick with it (Profile.renderRestartNote)
         if (prof != null && prof.renderCfg()) { startRender = Prefs.render(this, prof, id); env.addAll(Profile.renderEnv(startRender)); }
@@ -1696,7 +1699,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */
     // The locker opt-in belongs to this title. A shared env.txt cannot enable it.
-    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_VK_LAYER_DIR", "DM_VK_VERIFY_SCAN", "HOME", "DM_LAUNCH_PARAM", "DM_PREV_PROGRAM", "DM_OPEN_USERS", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
+    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_AUTO_FILE", "DM_VK_LAYER_DIR", "DM_VK_VERIFY_SCAN", "HOME", "DM_LAUNCH_PARAM", "DM_PREV_PROGRAM", "DM_OPEN_USERS", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
     private final List<String> refused = new ArrayList<>();
     private String testSave;   // DM_SAVE from env-<id>.txt in the test app: a test run's own save folder (a copied seed), never the user's
 

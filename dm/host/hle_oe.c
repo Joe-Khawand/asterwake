@@ -11,18 +11,25 @@
 static _Atomic int g_opmode = -1;
 // Automatic console mode (DM_AUTO_MODE=1: the launcher sets it for a game without a profile whose player picked no mode). Such a game starts docked and draws at its docked size.
 // When the GPU keeps missing the period the game asks for (vka_perf.c pace_tick), the renderer asks for one step down: 1 handheld mode, then, for a game that reads the graphics
-// scale (Switch 2), 2 graphics scale 2 as well: what a player would pick by hand, with the console's own notifications. 3 is for a game whose own dynamic resolution lowered the
-// scene on top of that and still does not keep up: it is told a smaller GPU time (dm_auto_hold), so its scene stays at its largest level for the smaller output (Ocarina of Time
-// drew 569x320 there instead of 960x540, for about 10 % of the GPU time). The step is kept in $DM_TEMP/auto-mode, so the next
-// start begins with it and the picture changes size once a game, not once a start. A mode or scale from the environment is the player's and wins
+// scale (Switch 2), 2 graphics scale 2 as well: what a player would pick by hand, with the console's own notifications. A mode or scale from the environment is the player's and wins.
+// Hold full resolution (DM_SCENE_HOLD, the game's own setting): a game with a dynamic resolution reads the GPU time, and on a phone its scene sinks to the smallest level and stays
+// there, though its pixels are not what costs the time (Ocarina of Time: 683x384 instead of 1536x864 docked, 569x320 instead of 960x540 handheld, for about 10 % of the GPU time).
+// Held, the game is told a small GPU time (vka_exec.c), so the scene keeps its largest level. 1 always, 0 never, auto (also the default of the automatic console mode) from the first
+// frame on, in games whose upscaler shows the scene's size (vka_scene_plain), and given back to the game once if it is only a little too slow, which a smaller scene can make up for.
+// What was learned is kept as "<step> <hold>" in DM_AUTO_FILE (the launcher's, one a game, over game updates), else $DM_TEMP/auto-mode, so the next start begins with it
 static int auto_on(void) { const char *e = getenv("DM_AUTO_MODE"); return e && !strcmp(e, "1") && !getenv("DM_OPMODE") && !getenv("DM_GRAPHICS_SCALE"); }
-static int auto_file(char *b, size_t n) { const char *t = getenv("DM_TEMP"); return t && *t && snprintf(b, n, "%s/auto-mode", t) < (int)n; }
-static int auto_step(void) {   // the step kept by an earlier start, 0 without one
-    char p[1100]; int v = 0; if (!auto_on() || !auto_file(p, sizeof p)) return 0;
-    FILE *f = fopen(p, "re"); if (!f) return 0;
-    if (fscanf(f, "%d", &v) != 1 || v < 0 || v > 3) v = 0;
-    fclose(f); return v;
+static int hold_auto(void) { const char *e = getenv("DM_SCENE_HOLD"); return e && *e ? !strcmp(e, "auto") : auto_on(); }
+static FILE *auto_open(const char *mode) {
+    const char *f = getenv("DM_AUTO_FILE"), *t = getenv("DM_TEMP"); FILE *o = f && *f ? fopen(f, mode) : NULL; char p[1100];
+    return o ? o : t && *t && snprintf(p, sizeof p, "%s/auto-mode", t) < (int)sizeof p ? fopen(p, mode) : NULL;   // (read there too: the note of a build before DM_AUTO_FILE)
 }
+static void auto_note(int *step, int *hold) {   // what an earlier start learned: step 0 and held without one
+    *step = 0; *hold = 1; FILE *f = auto_open("re"); if (!f) return;
+    int s = 0, h = 1, n = fscanf(f, "%d %d", &s, &h); fclose(f);
+    if (n < 1 || s < 0 || s > 3 || h < 0 || h > 2) return;
+    *step = s > 2 ? 2 : s; *hold = h;   // (3: scale 2 with the scene held, before the hold had its own number)
+}
+static int auto_step(void) { int s, h; if (!auto_on()) return 0; auto_note(&s, &h); return s; }
 int dm_opmode(void) {
     int m = g_opmode;
     if (m < 0) { const char *e = getenv("DM_OPMODE"); int v = e ? atoi(e) : auto_step() ? 0 : DM_GAME_OPMODE; int exp = -1; atomic_compare_exchange_strong(&g_opmode, &exp, v); m = g_opmode; }
@@ -314,20 +321,29 @@ static void oe_state_set(int m, int scale, int64_t size) {
 // 1's moves to the Handheld npad, which can bring up a game's controller screen in the middle of a match)
 __attribute__((weak)) int dm_pad_several(void) { return 0; }   // hle_hid.c; the weak default is for the unit tests that include this file
 static _Atomic int g_auto_hold = -1;
-int dm_auto_hold(void) {   // 1: the game's own dynamic resolution is held (step 3)
+int dm_auto_hold(void) {   // the game's own dynamic resolution: 0 left alone, 1 held (automatic), 2 held for good (automatic: a smaller scene did not or cannot help), 3 always (the player's)
     int v = g_auto_hold;
-    if (v < 0) { v = auto_step() == 3; int exp = -1; atomic_compare_exchange_strong(&g_auto_hold, &exp, v); v = g_auto_hold; }
+    if (v < 0) {
+        const char *e = getenv("DM_SCENE_HOLD"); int s; v = 0;
+        if (e && !strcmp(e, "1")) v = 3; else if (hold_auto()) auto_note(&s, &v);
+        int exp = -1; atomic_compare_exchange_strong(&g_auto_hold, &exp, v); v = g_auto_hold;
+    }
     return v;
 }
-int dm_auto_mode_down(int scene_low) {   // scene_low: the game's upscaler starts from a scene its dynamic resolution made small (vka_draw.c); 2: and is far too slow even so, all steps at once
-    if (!auto_on() || dm_pad_several()) return 0;
-    int step = scene_low == 2 && atomic_load(&g_gfx_asked) && !dm_auto_hold() ? 3 : opmode() == 1 ? 1 : atomic_load(&g_gfx_asked) && gfx_setting() == 3 ? 2 : scene_low && gfx_setting() == 2 && !dm_auto_hold() ? 3 : 0;
-    if (!step) return 0;
-    char p[1100]; FILE *f = auto_file(p, sizeof p) ? fopen(p, "we") : NULL;
-    if (f) { fprintf(f, "%d\n", step); fclose(f); }
-    LOG("oe: the graphics chip does not keep up: %s from now on, kept for the next starts (DM_AUTO_MODE)%s", step == 1 ? "handheld mode" : step == 2 ? "handheld mode at graphics scale 2" : "handheld mode at graphics scale 2 with the game's own dynamic resolution held at its largest scene", f ? "" : ", could not be kept");
-    if (step == 3) g_auto_hold = 1;
-    oe_state_set(0, step > 1 ? 2 : -2, -1);
+// The GPU does not keep up with a scene: clear 1 by more than 30 % (vka_pace.h vkpace_heavy), scene_low 1 when the game's upscaler starts from a small scene, -1 when it has none.
+// A little too slow gives the scene back to the game's dynamic resolution first; if that does not do, or the gap is clear, the output goes a step down and the scene is held again
+int dm_auto_mode_down(int clear, int scene_low) {
+    int on = auto_on() && !dm_pad_several(), automatic = hold_auto(), hold = dm_auto_hold();
+    int give = automatic && hold == 1 && !clear && scene_low >= 0, scale = atomic_load(&g_gfx_asked) && gfx_setting() == 3;
+    int step = !on || give ? 0 : scale && (clear || opmode() != 1) ? 2 : opmode() == 1 ? 1 : 0;
+    int nh = !automatic ? hold : give ? 0 : step ? 1 : clear || scene_low > 0 ? 2 : hold;
+    if (!step && nh == hold) return 0;
+    int kept = auto_step(); FILE *f = auto_open("we");
+    if (f) { fprintf(f, "%d %d\n", step ? step : kept, nh); fclose(f); }
+    LOG("oe: the graphics chip does not keep up: %s, %s; kept for the next starts (DM_AUTO_MODE, DM_SCENE_HOLD)%s", step == 2 ? "handheld mode at graphics scale 2" : step ? "handheld mode" : "the console mode stays",
+        nh ? "the 3D scene held at its full size" : "the 3D scene's size left to the game", f ? "" : ", could not be kept");
+    g_auto_hold = nh;
+    if (step) oe_state_set(0, step > 1 ? 2 : -2, -1);
     return step;
 }
 // The launcher's in-game panel (Game resolution while the game runs, Native.graphicsSet): the graphics scale, operation mode and graphics size of the choice's graphics_scale row

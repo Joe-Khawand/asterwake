@@ -922,6 +922,8 @@
     <string name="game_handheld">Портативний</string>
     <string name="game_docked">Док-режим</string>
     <string name="game_console_mode">Режим консолі</string>
+    <string name="game_hold_resolution">Утримувати повну роздільність</string>
+    <string name="game_hold_resolution_note">Зберігає повний розмір 3D-сцени там, де гра зменшила б її. «Автоматично» робить це в іграх, де це працює. Діє з наступного запуску.</string>
     <string name="game_changed">Змінено</string>
     <string name="game_no_path">немає шляху</string>
     <string name="game_the_game_s_pack_with">Пак гри разом із її шейдерами, тимчасовими файлами, логами та посиланнями на DLC. Для гри після цього знадобиться «Підготувати знову»; збереження залишаться.</string>

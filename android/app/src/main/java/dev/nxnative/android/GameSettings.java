@@ -412,6 +412,8 @@ final class GameSettings {
         // ---- Picture ----
         if (prof == null || prof.modes() == null)   // Console mode; a game whose Resolution is the two choices Docked and Handheld (Profile.modes) has them there
             picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(Profile.autoMode(prof) && Prefs.opMode(a, id) < 0 ? Tx.s(R.string.game_automatic) : Profile.modeName(modeIndex(a, prof, id))).chevron(a));
+        int sceneHold = Prefs.sceneHold(a, id);
+        picture.add(new Ui.Setting(a, "🔒", Tx.s(R.string.game_hold_resolution), v -> holdResolution(a, g, again)).value(Tx.s(sceneHold < 0 ? R.string.game_automatic : sceneHold == 1 ? R.string.game_on : R.string.game_off)).note(Tx.s(R.string.game_hold_resolution_note)).chevron(a));
         List<ResPresets.Preset> rps = ResPresets.presets(prof);
         boolean simple = Prefs.simpleRes(a, id);   // a game with Resolution presets and the tester rows off (Settings › Help): Resolution's choices alone, no Advanced, and Dynamic resolution only where the profile recommends it (the Upscaler is there for every game)
         if (!rps.isEmpty()) {   // a profile with res_preset rows: one Resolution (window and 3D scene together, ResPresets); Advanced shows the two settings apart
@@ -1262,6 +1264,12 @@ final class GameSettings {
         choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_console_mode), g.name), new String[] {Profile.modeName(0), Profile.modeName(1)},
                Tx.s(R.string.game_default_value, Profile.autoMode(p) ? Tx.s(R.string.game_automatic) : Profile.modeName(defaultModeIndex(a, p, g.titleId))), own >= 0, own >= 0 ? 1 - own : 0,
                v -> Prefs.opMode(a, g.titleId, v == null ? -1 : 1 - v), done);
+    }
+
+    private static void holdResolution(MainActivity a, Game g, Runnable done) {   // DM_SCENE_HOLD at the next start (Prefs.sceneHold)
+        int own = Prefs.sceneHold(a, g.titleId);
+        choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_hold_resolution), g.name), new String[] {Tx.s(R.string.game_on), Tx.s(R.string.game_off)},
+               Tx.s(R.string.game_default_value, Tx.s(R.string.game_automatic)), own >= 0, own == 0 ? 1 : 0, v -> Prefs.sceneHold(a, g.titleId, v == null ? -1 : 1 - v), done);
     }
 
     private static void upscaler(MainActivity a, Game g, Runnable done) {   // the Upscaler (GameUpscaler: DM_VK_NDSR and the present's scaling); the in-game panel changes it live

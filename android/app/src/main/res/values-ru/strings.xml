@@ -956,6 +956,8 @@
     <string name="game_handheld">Портативный</string>
     <string name="game_docked">В док-станции</string>
     <string name="game_console_mode">Режим консоли</string>
+    <string name="game_hold_resolution">Удерживать полное разрешение</string>
+    <string name="game_hold_resolution_note">Сохраняет полный размер 3D-сцены там, где игра уменьшила бы её. «Автоматически» делает это в играх, где это работает. Применяется при следующем запуске.</string>
     <string name="game_changed">Изменено</string>
     <string name="game_no_path">нет пути</string>
     <string name="game_the_game_s_pack_with">Пакет игры с шейдерами, временными файлами, журналами и ссылками на DLC. Для запуска потребуется «Подготовить заново». Сохранения останутся.</string>

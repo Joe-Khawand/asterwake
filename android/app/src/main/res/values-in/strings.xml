@@ -941,6 +941,8 @@
     <string name="game_handheld">Genggam</string>
     <string name="game_docked">Dok</string>
     <string name="game_console_mode">Mode konsol</string>
+    <string name="game_hold_resolution">Pertahankan resolusi penuh</string>
+    <string name="game_hold_resolution_note">Menjaga adegan 3D tetap berukuran penuh saat gim akan mengecilkannya. Otomatis melakukannya di gim yang mendukungnya. Berlaku pada mulai berikutnya.</string>
     <string name="game_changed">Diubah</string>
     <string name="game_no_path">tanpa jalur</string>
     <string name="game_the_game_s_pack_with">Paket game beserta shader, file sementara, log, dan tautan DLC. Setelah itu pilih Siapkan ulang untuk bermain. Data simpanan tetap ada.</string>

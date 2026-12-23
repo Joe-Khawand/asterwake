@@ -93,6 +93,12 @@ Every game has a **Cheats** switch (Experimental, off by default) and a **Cheat 
 - **When to toggle:** Handheld for a lighter picture and a higher frame rate; Docked for the sharper picture (more GPU work), or for features a game offers only docked.
 - **Default:** the mode the game's Resolution starts it in, else its profile's: Docked, or Handheld where the profile says so (Ocarina's Resolution presets are all handheld).
 
+### Hold full resolution
+- **What it does:** some games shrink their 3D scene by themselves when the graphics chip is busy. On a phone that often makes the picture soft and gains little speed. This setting keeps the scene at its full size. Applies at the next start.
+- **When to toggle:** **On** if a game looks soft or changes its sharpness while you play; **Off** if a game is too slow and you prefer a softer picture.
+- **What to expect:** a game that does not change its scene size looks and runs the same.
+- **Default:** **Automatic**: on in games where it works, except for a game that is only a little too slow, which gets its own scaling back. A game with its own profile keeps what the profile sets.
+
 ### Game language
 - **What it does:** the language the game starts in. **Phone's language · …** (the default) follows the phone when the game offers that language, else English (US); or pick one of the game's own languages. The list is the game's own.
 - **When to toggle:** if the game shows the wrong language, or you want it in another one.

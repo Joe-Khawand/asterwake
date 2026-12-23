@@ -917,6 +917,8 @@
     <string name="game_handheld">Portátil</string>
     <string name="game_docked">Sobremesa</string>
     <string name="game_console_mode">Modo de la consola</string>
+    <string name="game_hold_resolution">Mantener la resolución completa</string>
+    <string name="game_hold_resolution_note">Mantiene la escena 3D a tamaño completo cuando el juego la reduciría. Automático lo hace en los juegos donde funciona. Se aplica en el próximo inicio.</string>
     <string name="game_changed">Cambiado</string>
     <string name="game_no_path">sin ruta</string>
     <string name="game_the_game_s_pack_with">El paquete del juego con sus shaders, archivos temporales, registros y enlaces de DLC. Después, jugar requiere Preparar de nuevo; las partidas se conservan.</string>
