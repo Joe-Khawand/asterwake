@@ -3356,6 +3356,11 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
         if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
                        if (n > 0) { buf[n] = 0; in.mem_total = meminfo_kb(buf, "MemTotal:") << 10; in.mem_avail = meminfo_kb(buf, "MemAvailable:") << 10; } }
+        const char *rs = getenv("DM_VK_RAM_SAVER");
+        if (vklr_auto(VKA_ENV("DM_VK_RAM_SAVER_AUTO", 1), rs && *rs, in.mem_avail)) {   // (as a live "env" line does: every call site reads it at its next call, this update's cfg at the next one)
+            setenv("DM_VK_RAM_SAVER", "1", 1); atomic_fetch_add(&vka_env_gen, 1);
+            VLOGQ(mem, "RAM saver: on by itself for the rest of this run, MemAvailable %.0f of %.0f MiB (DM_VK_RAM_SAVER_AUTO)", in.mem_avail / 1048576.0, in.mem_total / 1048576.0);
+        }
         in.fb_bytes = img_fb_bytes();   // (vktl_fb_counted: off MemAvailable in the RAM rule only)
         // Memory pressure (vktl_pressure_limit): /proc/pressure/memory, read before the limit so the reserve rule and the pressure term decide on the same state
         if (cfg.psi) psi_read(&in.psi_some10, NULL);

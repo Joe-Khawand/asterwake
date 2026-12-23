@@ -42,6 +42,9 @@ static inline int vklr_strong(int saver) { return saver >= 2; }
 #define VKLR_STRONG_TIGHT_FRAMES 12
 #define VKLR_STRONG_TIGHT_ON (350 * VKTL_MIB)
 #define VKLR_STRONG_TIGHT_OFF (700 * VKTL_MIB)
+// RAM saver by itself, in any game: the player and the profile said nothing (set = DM_VK_RAM_SAVER is in the environment) and RAM is nearly gone, so level 1 comes on for the rest
+// of the run instead of Android closing the game (which turned it on for the next start only: Prefs.ramSaverDefault)
+static inline int vklr_auto(int sw, int set, uint64_t avail) { return sw > 0 && !set && avail && avail < VKLR_STRONG_TIGHT_ON; }
 static inline int vklr_tight(int saver, int was, uint64_t avail) { return vklr_strong(saver) && avail && avail < (was ? VKLR_STRONG_TIGHT_OFF : VKLR_STRONG_TIGHT_ON); }
 static inline int vklr_keep_frames(int saver, int tight, int frames) { int k = tight ? VKLR_STRONG_TIGHT_FRAMES : VKLR_STRONG_KEEP_FRAMES; return vklr_strong(saver) && frames > k ? k : frames; }
 // A keep-window switch read with VKS_AT_USE (NAN when unset): the window follows the out-of-RAM state as it changes. VKA_ENV keeps a call site's value until the next

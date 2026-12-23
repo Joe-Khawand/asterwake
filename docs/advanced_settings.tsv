@@ -919,6 +919,7 @@ DM_VK_QUAD_IND	developer	Graphics			text			both
 DM_VK_RAM_BUDGET_MB	developer	Memory			text			both							
 DM_VK_RAM_BUDGET_PLACED	developer	Memory			text			both							
 DM_VK_RAM_SAVER	developer	Memory			text			both							
+DM_VK_RAM_SAVER_AUTO	developer	Memory			text			both							
 DM_VK_RAM_SAVER_KEEP_FRAMES	developer	Memory			text			both							
 DM_VK_RAM_SAVER_PREWARM_MS	developer	Memory			text			both							
 DM_VK_RAM_SAVER_PREWARM_PCT	developer	Memory			text			both							

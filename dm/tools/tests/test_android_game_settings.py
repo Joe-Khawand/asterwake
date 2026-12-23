@@ -66,7 +66,7 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('if (strong && !ownTexDetail(c, titleId)) texDetail(c, titleId, 2);', prefs, 'Strong starts Texture detail at Softest')
         self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"ram_saver_strong", "ram_saver2", "ram_saver_level"', 'Reset to defaults clears the old and new keys')
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('if (Prefs.ramSaver(this, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(this, id));', act, 'On passes 1, Strong 2')
+        self.assertIn('if (Prefs.ramSaver(this, id) || Prefs.ownRamSaver(this, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(this, id));', act, 'On passes 1, Strong 2, a chosen Off 0')
         self.assertNotIn('env.add("DM_VK_TEX_SOFT', act, 'Texture detail is the Advanced rows: they come with the Advanced lines, once')
         self.assertIn('texDetail(c, titleId, null);   // (kept in its Advanced rows', prefs, 'Reset to defaults resets Texture detail')
         self.assertIn('picture.add(new Ui.Setting(a, "🧶", "Texture detail", v -> texDetail(a, g, again))', self.gs, 'a Picture row for every game')
