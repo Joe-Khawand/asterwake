@@ -528,8 +528,9 @@ static _Atomic uint64_t g_cal_post[NSLOT];   // when a slot's submission had its
 // from it to the submission's last report, so two reports of one submission bracket the GPU work between them (a game's dynamic resolution and frame pacing read that).
 // Without it every report of a submission reads the same time (the completion)
 enum { SEGQ = 128 };   // queries per submission slot
-// ponytail: one share for every game while its dynamic resolution is held (hle_oe.c dm_auto_hold): 30 % leaves a 50 ms frame under a 60 fps game's period; lower it if a slower one still drops
-enum { HOLD_PCT = 30 };
+// ponytail: one share for every game while its dynamic resolution is held (hle_oe.c dm_auto_hold): 10 % leaves a 150 ms frame under a 60 fps game's period (30 % let frames above 53 ms through:
+// Ocarina of Time dropped to 569x320 while running through Hyrule Field)
+enum { HOLD_PCT = 10 };
 __attribute__((weak)) int dm_auto_hold(void) { return 0; }   // hle_oe.c; the weak default is for the replay tools
 static VkQueryPool g_sqp; static int g_sq_n, g_sq_base, g_seg = -1;
 static PFN_vkGetQueryPoolResults g_sq_get; static double g_sq_ns;

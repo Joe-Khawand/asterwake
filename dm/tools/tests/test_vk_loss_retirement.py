@@ -36,7 +36,7 @@ class LossRetirement(unittest.TestCase):
 #define LOG_ON(g) 0
 #define VRED(...) ((void)0)
 #define VKA_ENV(key, def) (def)
-enum { HOLD_PCT = 30 };
+enum { HOLD_PCT = 10 };
 static int dm_auto_hold(void) { return 0; }
 #ifndef DM_GAME_RENDER_COND
 #define DM_GAME_RENDER_COND 0
