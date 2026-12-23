@@ -278,7 +278,7 @@ final class PrepareText {
     }
 
     /** Its Build all button; minutes: ShaderLibs.minutes of the game's shader count */
-    static String buildAllLabel(int[] minutes) { return String.format(Locale.US, "Build all (about %d-%d min)", minutes[0], minutes[1]); }
+    static String buildAllLabel(String minutes) { return "Build all (" + minutes + ")"; }
 
     /** The game page's row for a game the phone cannot prepare that plays on an older shader library (GameSettings.olderShadersRow) */
     static String OLDER_NO_DUMP() { return Words.s("prepare_the_game_plays_with_the_shader", "The game plays with the shaders it has, of an older version. This game's file is not one the phone can prepare, so the new ones come from a computer: ")

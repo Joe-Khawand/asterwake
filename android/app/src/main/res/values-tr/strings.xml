@@ -1391,7 +1391,6 @@
     <string name="prepare_remove_that_game_with_its">): önce o oyunu kopyasıyla birlikte kaldırın veya orada seçin</string>
     <string name="prepare_base_game">Temel oyun</string>
     <string name="prepare_rewriting_the_game_s_code">Oyunun kodu yeniden yazılıyor (birkaç dakika, arka planda). Gölgelendiriciler güncel: çevrilecek bir şey yok.</string>
-    <string name="prepare_about_20_35_minutes">yaklaşık 20-35 dakika</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Gölgelendiriciler güncel: çevrilecek bir şey yok.</string>
     <string name="prepare_tap_resume_to_go_on">. Devam etmek için Sürdür\'e dokunun.</string>
     <string name="prepare_nif_the_phone_is_not">"\nTelefon sıcak değilse Yine de devam et'e dokunun."</string>
@@ -1399,7 +1398,7 @@
     <string name="prepare_shaders_up_to_date_nothing_3">Gölgelendiriciler güncel: çevrilecek bir şey yok</string>
     <string name="prepare_under_a_minute_left">bir dakikadan az kaldı</string>
     <string name="prepare_n_na_new_prepare_starts">"\n\nYeni bir Hazırla baştan başlar."</string>
-    <string name="prepare_n_nthe_game_will_not">"\n\nOyun yeniden hazırlanana kadar başlamaz (yaklaşık 30-45 dakika)."</string>
+    <string name="prepare_n_nthe_game_will_not">"\n\nOyun yeniden hazırlanana kadar başlamaz."</string>
     <string name="prepare_saves_are_never_deleted_here">. Kayıtlar burada asla silinmez.</string>
     <string name="prepare_and_the_pack">, ve paket (</string>
     <string name="prepare_and_your_saves">) ve kayıtlarınız</string>

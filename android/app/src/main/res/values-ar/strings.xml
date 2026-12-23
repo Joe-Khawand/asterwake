@@ -1423,7 +1423,6 @@
     <string name="prepare_remove_that_game_with_its">): أزل تلك اللعبة مع نسختها أولًا، أو اخترها هناك</string>
     <string name="prepare_base_game">اللعبة الأساسية</string>
     <string name="prepare_rewriting_the_game_s_code">جارٍ إعادة كتابة رمز اللعبة (بضع دقائق، في الخلفية). المُظلِّلات محدّثة: لا شيء للتحويل.</string>
-    <string name="prepare_about_20_35_minutes">نحو 20-35 دقيقة</string>
     <string name="prepare_shaders_up_to_date_nothing_2">المُظلِّلات محدّثة: لا شيء للتحويل.</string>
     <string name="prepare_tap_resume_to_go_on">. المس «استئناف» للمتابعة.</string>
     <string name="prepare_nif_the_phone_is_not">"\nإن لم يكن الهاتف ساخنًا فالمس «المتابعة على أي حال»."</string>
@@ -1431,7 +1430,7 @@
     <string name="prepare_shaders_up_to_date_nothing_3">المُظلِّلات محدّثة: لا شيء للتحويل</string>
     <string name="prepare_under_a_minute_left">تبقى أقل من دقيقة</string>
     <string name="prepare_n_na_new_prepare_starts">"\n\nيبدأ «تجهيز» جديد من البداية."</string>
-    <string name="prepare_n_nthe_game_will_not">"\n\nلن تبدأ اللعبة حتى تُجهَّز من جديد (نحو 30-45 دقيقة)."</string>
+    <string name="prepare_n_nthe_game_will_not">"\n\nلن تبدأ اللعبة حتى تُجهَّز من جديد."</string>
     <string name="prepare_saves_are_never_deleted_here">. لا تُحذف ملفات الحفظ هنا أبدًا.</string>
     <string name="prepare_and_the_pack">، والحزمة (</string>
     <string name="prepare_and_your_saves">) وملفات الحفظ لديك</string>

@@ -94,7 +94,7 @@ final class Ondevice {
         if (n == 0) return Tx.s(R.string.prepare_shaders_up_to_date_nothing_2);
         if (n > 0 && p != null) return String.format(Locale.getDefault(), "Translating %,d new shaders (the other %,d are reused; %s, in the background).",
                 n, p.shaderTotal - n, ShaderLibs.minutesText(n));
-        return Tx.s(R.string.prepare_translating_shaders_from_your_dump) + (p != null ? ShaderLibs.minutesText(p.shaderTotal) : Tx.s(R.string.prepare_about_20_35_minutes)) + Tx.s(R.string.prepare_in_the_background);
+        return Tx.s(R.string.prepare_translating_shaders_from_your_dump) + ShaderLibs.minutesText(p != null ? p.shaderTotal : 0) + Tx.s(R.string.prepare_in_the_background);
     }
 
     private static final java.util.Set<String> autoTried = new java.util.HashSet<>();

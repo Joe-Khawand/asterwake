@@ -391,12 +391,15 @@ final class ShaderLibs {
         return best;
     }
 
+    private static final String UNKNOWN_TIME = "from a few minutes to over an hour";
+
     /**
-     * The phone's time for a shaders step that translates n shaders, as "a-b" minutes: the split of the dump (4-8 min, android/ONDEVICE.md "Time and power"), each shader
-     * translated (45-80 ms: the step's 20-35 min for DKB's 22,852 less the split), and the library written and checked (about 1 min)
+     * The phone's time for a shaders step that translates n shaders, as "a-b" minutes. The whole step (files searched, shaders translated, graphics parts built) took 25 ms
+     * a shader or less for small games and 55 ms for Mario Kart World (11,609 shaders, 10.7 min), but 147 ms for Ocarina of Time (42,850, 105 min: long compute shaders),
+     * all on the Thor in Dev 740 to 750. The count alone cannot tell which kind a game is, so the range is wide
      */
     static int[] minutes(int n) {
-        int lo = 4 + 1 + (int) Math.round(n * 0.045 / 60), hi = 8 + 1 + (int) Math.ceil(n * 0.080 / 60);
+        int lo = Math.max(1, (int) Math.round(n * 0.025 / 60)), hi = 1 + (int) Math.ceil(n * 0.150 / 60);
         return new int[] {lo, Math.max(hi, lo + 1)};
     }
 
@@ -718,18 +721,21 @@ final class ShaderLibs {
         return (paused ? Words.s("home_ready_shader_update_paused", "Ready · shader update paused") : Words.s("home_ready_updating_shaders", "Ready · updating shaders")) + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
     }
 
+    /** {@link #minutes} in words; n 0: the game's shader count is not known yet, so no number is promised */
     static String minutesText(int n) {
+        if (n <= 0) return UNKNOWN_TIME;
         int[] m = minutes(n);
         return String.format(Locale.ROOT, "about %d-%d minutes", m[0], m[1]);
     }
 
     /**
-     * A whole Prepare (the code rewritten, then every shader of the game's map, n: Profile.shaderTotal) as "a-b" minutes: the rewrite's 2-5 minutes on the phone
-     * (Donkey Kong Bananza 74 s, ONDEVICE.md "Phone test status") and the shaders step as {@link #minutes}. DKB (22,852 shaders) 24-45, Mario Kart World (11,604) 16-30
+     * A whole Prepare (the code rewritten, then every shader of the game's map, n: Profile.shaderTotal) as "a-b" minutes: the rewrite's 1-3 minutes on the phone
+     * (Mario Kart World 61 s, Ocarina of Time 2 min) and the shaders step as {@link #minutes}
      */
     static String jobMinutesText(int n) {
+        if (n <= 0) return UNKNOWN_TIME;
         int[] m = minutes(n);
-        return String.format(Locale.ROOT, "about %d-%d minutes", m[0] + 2, m[1] + 5);
+        return String.format(Locale.ROOT, "about %d-%d minutes", m[0] + 1, m[1] + 3);
     }
 
     /** The profile's selected shader set: its file in dm/games/&lt;title ID&gt;/ (rows "key&lt;TAB&gt;stage"; android/SHADERS.md "Selected shaders") */

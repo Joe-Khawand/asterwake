@@ -1383,7 +1383,6 @@
     <string name="prepare_remove_that_game_with_its">): 먼저 그 게임을 복사본과 함께 제거하거나, 거기서 선택하세요</string>
     <string name="prepare_base_game">기본 게임</string>
     <string name="prepare_rewriting_the_game_s_code">게임 코드를 다시 작성하는 중(몇 분, 백그라운드에서 진행). 셰이더 최신 상태: 변환할 것 없음.</string>
-    <string name="prepare_about_20_35_minutes">약 20~35분</string>
     <string name="prepare_shaders_up_to_date_nothing_2">셰이더 최신 상태: 변환할 것 없음.</string>
     <string name="prepare_tap_resume_to_go_on">. 계속하려면 재개를 탭하세요.</string>
     <string name="prepare_nif_the_phone_is_not">"\n휴대폰이 뜨겁지 않다면 그래도 계속을 탭하세요."</string>
@@ -1391,7 +1390,7 @@
     <string name="prepare_shaders_up_to_date_nothing_3">셰이더 최신 상태: 변환할 것 없음</string>
     <string name="prepare_under_a_minute_left">1분 미만 남음</string>
     <string name="prepare_n_na_new_prepare_starts">"\n\n새로 준비하면 처음부터 시작해요."</string>
-    <string name="prepare_n_nthe_game_will_not">"\n\n다시 준비하기 전까지 게임이 시작되지 않아요(약 30~45분)."</string>
+    <string name="prepare_n_nthe_game_will_not">"\n\n다시 준비하기 전까지 게임이 시작되지 않아요."</string>
     <string name="prepare_saves_are_never_deleted_here">. 여기서는 세이브를 절대 삭제하지 않아요.</string>
     <string name="prepare_and_the_pack">, 팩(</string>
     <string name="prepare_and_your_saves">), 세이브</string>

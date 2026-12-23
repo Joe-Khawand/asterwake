@@ -1417,7 +1417,6 @@
     <string name="prepare_remove_that_game_with_its">): trước tiên hãy gỡ trò chơi đó cùng bản sao hoặc chọn tại đó</string>
     <string name="prepare_base_game">Trò chơi gốc</string>
     <string name="prepare_rewriting_the_game_s_code">Đang viết lại mã trò chơi (mất vài phút, chạy trong nền). Shader đã cập nhật, không cần chuyển đổi.</string>
-    <string name="prepare_about_20_35_minutes">khoảng 20–35 phút</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Shader đã cập nhật, không cần chuyển đổi.</string>
     <string name="prepare_tap_resume_to_go_on">. Chạm Tiếp tục để làm tiếp.</string>
     <string name="prepare_nif_the_phone_is_not">"\nNếu điện thoại không nóng, hãy chạm Vẫn tiếp tục."</string>
@@ -1425,7 +1424,7 @@
     <string name="prepare_shaders_up_to_date_nothing_3">Shader đã cập nhật, không cần chuyển đổi</string>
     <string name="prepare_under_a_minute_left">còn chưa đến một phút</string>
     <string name="prepare_n_na_new_prepare_starts">"\n\nLần Chuẩn bị mới sẽ bắt đầu lại từ đầu."</string>
-    <string name="prepare_n_nthe_game_will_not">"\n\nTrò chơi chỉ khởi động được sau khi chuẩn bị lại (khoảng 30–45 phút)."</string>
+    <string name="prepare_n_nthe_game_will_not">"\n\nTrò chơi chỉ khởi động được sau khi chuẩn bị lại."</string>
     <string name="prepare_saves_are_never_deleted_here">. Dữ liệu lưu không bao giờ bị xóa ở đây.</string>
     <string name="prepare_and_the_pack">, và gói (</string>
     <string name="prepare_and_your_saves">) cùng dữ liệu lưu của bạn</string>

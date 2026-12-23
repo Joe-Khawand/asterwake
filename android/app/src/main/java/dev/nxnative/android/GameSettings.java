@@ -199,7 +199,7 @@ final class GameSettings {
         Profile prof = Pack.profileFor(new File(g.packDir), g.titleId);
         java.util.List<String> items = new java.util.ArrayList<>();
         items.add(on ? Tx.s(R.string.game_shaders_while_playing_on_turn) : Tx.s(R.string.game_shaders_while_playing_off_turn));
-        if (dump) items.add(PrepareText.buildAllLabel(ShaderLibs.minutes(prof != null ? prof.shaderTotal : 0)));
+        if (dump) items.add(PrepareText.buildAllLabel(ShaderLibs.minutesText(prof != null ? prof.shaderTotal : 0)));
         items.add(Tx.s(R.string.game_import_a_library));
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_shaders)).setMessage(on ? Tx.s(R.string.game_shaders_the_game_lacks_are) : Tx.s(R.string.game_off_a_game_without_a))
                 .setItems(items.toArray(new String[0]), (d, w) -> {

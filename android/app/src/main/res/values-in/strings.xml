@@ -1417,7 +1417,6 @@
     <string name="prepare_remove_that_game_with_its">): hapus dahulu game beserta salinannya atau pilih di sana</string>
     <string name="prepare_base_game">Game dasar</string>
     <string name="prepare_rewriting_the_game_s_code">Menulis ulang kode game (beberapa menit di latar belakang). Shader sudah terbaru: tidak ada yang perlu diterjemahkan.</string>
-    <string name="prepare_about_20_35_minutes">sekitar 20–35 menit</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Shader sudah terbaru: tidak ada yang perlu diterjemahkan.</string>
     <string name="prepare_tap_resume_to_go_on">. Ketuk Lanjutkan untuk meneruskan.</string>
     <string name="prepare_nif_the_phone_is_not">"\nJika ponsel tidak panas, ketuk Tetap lanjutkan."</string>
@@ -1425,7 +1424,7 @@
     <string name="prepare_shaders_up_to_date_nothing_3">Shader sudah terbaru: tidak ada yang perlu diterjemahkan</string>
     <string name="prepare_under_a_minute_left">tersisa kurang dari satu menit</string>
     <string name="prepare_n_na_new_prepare_starts">"\n\nPersiapan baru dimulai dari awal."</string>
-    <string name="prepare_n_nthe_game_will_not">"\n\nGame tidak dapat dimulai hingga disiapkan ulang (sekitar 30–45 menit)."</string>
+    <string name="prepare_n_nthe_game_will_not">"\n\nGame tidak dapat dimulai hingga disiapkan ulang."</string>
     <string name="prepare_saves_are_never_deleted_here">. Data simpanan tidak pernah dihapus di sini.</string>
     <string name="prepare_and_the_pack">, dan paket (</string>
     <string name="prepare_and_your_saves">) serta data simpanan Anda</string>

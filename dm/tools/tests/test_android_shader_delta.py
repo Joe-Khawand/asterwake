@@ -861,15 +861,18 @@ METHODS
         self.assertEqual(self.java('translate', '66d1dd2cd5ff=2322', 'b430e271aa8a'), '-1')
         self.assertEqual(self.java('translate', '', '66d1dd2cd5ff'), '-1')
         self.assertEqual(self.java('translate', '66d1dd2cd5ff=0', '66d1dd2cd5ff'), '0')
-        lo, hi, text = self.java('minutes', 22852).split(' ', 2)
-        self.assertTrue(18 <= int(lo) <= 25 and 32 <= int(hi) <= 42, (lo, hi))   # the full step's 20-35 minutes (android/ONDEVICE.md)
-        lo2, hi2, _ = self.java('minutes', 2322).split(' ', 2)
-        self.assertTrue(int(lo2) < int(lo) and int(hi2) < int(hi) and int(lo2) >= 5)
+        # The shaders step measured on the Thor (Dev 740 to 750) lies in the promised range: Mario Kart World 10.7 min, Ocarina of Time 105 min
+        for n, took in ((11609, 10.7), (42850, 105)):
+            lo, hi, text = self.java('minutes', n).split(' ', 2)
+            self.assertTrue(int(lo) <= took <= int(hi), (n, lo, hi))
+        lo2, hi2, _ = self.java('minutes', 700).split(' ', 2)
+        self.assertEqual((lo2, hi2), ('1', '3'), 'a small game takes a minute or less')
         self.assertRegex(text, r'^about \d+-\d+ minutes$')
-        # A whole Prepare: the rewrite and the shaders step, by the game's shader count (DKB 22,852 within the 30-45 minutes measured and estimated, MKW 11,604 less)
-        dkb = [int(x) for x in re.fullmatch(r'about (\d+)-(\d+) minutes', self.java('job', 22852)).groups()]
-        mkw = [int(x) for x in re.fullmatch(r'about (\d+)-(\d+) minutes', self.java('job', 11604)).groups()]
-        self.assertTrue(dkb[0] >= int(lo) and 40 <= dkb[1] <= 50 and mkw[0] < dkb[0] and mkw[1] < dkb[1], (dkb, mkw))
+        # A whole Prepare, the game's code too: 11.7 and 107 min
+        for n, took in ((11609, 11.7), (42850, 107)):
+            lo, hi = (int(x) for x in re.fullmatch(r'about (\d+)-(\d+) minutes', self.java('job', n)).groups())
+            self.assertTrue(lo <= took <= hi, (n, lo, hi))
+        self.assertNotRegex(self.java('job', 0), r'\d', 'no number for a game whose shaders are not counted yet')
 
 
 class RequireAll(unittest.TestCase):

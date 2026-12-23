@@ -1399,7 +1399,6 @@
     <string name="prepare_remove_that_game_with_its">) : retirez d\'abord ce jeu avec sa copie, ou choisissez-le là</string>
     <string name="prepare_base_game">Jeu de base</string>
     <string name="prepare_rewriting_the_game_s_code">Réécriture du code du jeu (quelques minutes, en arrière-plan). Shaders à jour : rien à traduire.</string>
-    <string name="prepare_about_20_35_minutes">environ 20 à 35 minutes</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Shaders à jour : rien à traduire.</string>
     <string name="prepare_tap_resume_to_go_on">. Touchez Reprendre pour continuer.</string>
     <string name="prepare_nif_the_phone_is_not">"\nSi le téléphone n'est pas chaud, touchez Continuer quand même."</string>
@@ -1407,7 +1406,7 @@
     <string name="prepare_shaders_up_to_date_nothing_3">Shaders à jour : rien à traduire</string>
     <string name="prepare_under_a_minute_left">moins d\'une minute restante</string>
     <string name="prepare_n_na_new_prepare_starts">"\n\nUn nouveau Préparer repart du début."</string>
-    <string name="prepare_n_nthe_game_will_not">"\n\nLe jeu ne démarrera pas tant qu'il n'est pas préparé à nouveau (environ 30 à 45 minutes)."</string>
+    <string name="prepare_n_nthe_game_will_not">"\n\nLe jeu ne démarrera pas tant qu'il n'est pas préparé à nouveau."</string>
     <string name="prepare_saves_are_never_deleted_here">. Les sauvegardes de jeu ne sont jamais supprimées ici.</string>
     <string name="prepare_and_the_pack">, et le pack (</string>
     <string name="prepare_and_your_saves">) et vos sauvegardes de jeu</string>
