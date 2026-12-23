@@ -10,8 +10,9 @@ import java.util.UUID;
 
 /** Last complete checkpoint of the selected driver's offline pass: compute pipelines, then shader parts. */
 final class ComputeProgress {
-    final int done, total;
-    ComputeProgress(int done, int total) { this.done = done; this.total = total; }
+    final int done, total, skipped;   // skipped: counted as done but not made
+    ComputeProgress(int done, int total) { this(done, total, 0); }
+    private ComputeProgress(int done, int total, int skipped) { this.done = done; this.total = total; this.skipped = skipped; }
 
     static File file(Context c, File cache, String title) {
         String choice = Prefs.driverChoice(c, title) + "\n" + Prefs.fp16(c, title);
@@ -29,7 +30,7 @@ final class ComputeProgress {
             if (fields.length != 5 || !fields[0].equals("1") || !fields[1].matches("[0-9a-f]{16}")) return null;
             int done = Integer.parseInt(fields[2]), total = Integer.parseInt(fields[3]);
             int skipped = Integer.parseInt(fields[4]);
-            return total >= 0 && done >= 0 && done <= total && skipped >= 0 && skipped <= done ? new ComputeProgress(done, total) : null;
+            return total >= 0 && done >= 0 && done <= total && skipped >= 0 && skipped <= done ? new ComputeProgress(done, total, skipped) : null;
         } catch (IOException | NumberFormatException e) { return null; }
     }
 
@@ -65,7 +66,7 @@ final class ComputeProgress {
         ComputeProgress all = partsWanted(c, title) ? forBuild(c, title, build) : null;
         if (all == null || all.done != all.total) return false;
         ComputeProgress parts = read(new File(file(c, GpuCacheLease.cacheDirectory(c.getExternalFilesDir(null), title, build), title) + ".parts"));
-        return parts != null && parts.total > 0;   // (0 of 0: the game's files name no pairs, nothing was made: the start keeps its other help)
+        return parts != null && parts.total > 0 && parts.skipped == 0;   // (0 of 0: the game's files name no pairs, nothing was made. Skipped: no room for the rest. The start keeps its other help)
     }
 
     String percent() {
