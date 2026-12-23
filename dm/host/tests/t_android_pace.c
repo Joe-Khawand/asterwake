@@ -59,14 +59,16 @@ int main(void) {
 
     // the automatic console mode's rule: four windows in a row over the period the game asks for most, in a scene
     vkpace h = {0}; int run = 0; for (int i = 0; i < 90; i++) vkpace_frame(&h, 1 / 60.0);
-    for (int i = 0; i < VKP_HEAVY - 1; i++) CHECK(!vkpace_heavy(&run, &h, 54.6, 2200), "not before %d windows", VKP_HEAVY);
-    CHECK(vkpace_heavy(&run, &h, 54.6, 2200) && !run && !vkpace_heavy(&run, &h, 54.6, 2200), "then once, counting anew");
-    CHECK(!vkpace_heavy(&run, &h, 16.6, 2200) && !run, "a window that fits starts over");
-    run = VKP_HEAVY - 1; CHECK(!vkpace_heavy(&run, &h, 300, 40) && !run, "a menu or a film is no scene");
+    for (int i = 0; i < VKP_HEAVY - 1; i++) CHECK(!vkpace_heavy(&run, &h, 54.6, 2200, 0), "not before %d windows", VKP_HEAVY);
+    CHECK(vkpace_heavy(&run, &h, 54.6, 2200, 0) && !run && !vkpace_heavy(&run, &h, 54.6, 2200, 0), "then once, counting anew");
+    CHECK(!vkpace_heavy(&run, &h, 16.6, 2200, 0) && !run, "a window that fits starts over");
+    run = VKP_HEAVY - 1; CHECK(!vkpace_heavy(&run, &h, 300, 40, 0) && !run, "a menu or a film is no scene");
     vkpace h30 = {0}; for (int i = 0; i < 90; i++) vkpace_frame(&h30, i < 60 ? 1 / 30.0 : 1 / 60.0);
-    run = VKP_HEAVY - 1; CHECK(!vkpace_heavy(&run, &h30, 30, 2200), "a 30 fps game at 30 ms fits");
-    run = VKP_HEAVY - 1; CHECK(vkpace_heavy(&run, &h30, 40, 2200), "a 30 fps game at 40 ms does not");
-    vkpace none = {0}; run = VKP_HEAVY - 1; CHECK(!vkpace_heavy(&run, &none, 99, 2200), "no frames, no verdict");
+    run = VKP_HEAVY - 1; CHECK(!vkpace_heavy(&run, &h30, 30, 2200, 0), "a 30 fps game at 30 ms fits");
+    run = VKP_HEAVY - 1; CHECK(vkpace_heavy(&run, &h30, 40, 2200, 0), "a 30 fps game at 40 ms does not");
+    run = 0; CHECK(!vkpace_heavy(&run, &h30, 47, 2200, 1) && vkpace_heavy(&run, &h30, 47, 2200, 1) == 2 && !run, "a small scene and still 40 %% over: clear after two windows");
+    run = VKP_HEAVY - 1; CHECK(vkpace_heavy(&run, &h30, 40, 2200, 1) == 1, "a small scene 20 %% over: one step, after all windows");
+    vkpace none = {0}; run = VKP_HEAVY - 1; CHECK(!vkpace_heavy(&run, &none, 99, 2200, 0), "no frames, no verdict");
 
     if (fails) { printf("t_android_pace: %d failed\n", fails); return 1; }
     printf("t_android_pace: ok\n");

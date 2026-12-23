@@ -248,7 +248,12 @@ int main(void) {
     { char d[] = "/tmp/t_oe_auto.XXXXXX", f[64]; CHECK(mkdtemp(d) != NULL, "a folder"); snprintf(f, sizeof f, "%s/auto-mode", d); setenv("DM_TEMP", d, 1); unsetenv("DM_OPMODE"); unsetenv("DM_GRAPHICS_SCALE");
       #define START() (reset(), g_opmode = -1, g_gfx_scale = -1, g_auto_hold = -1, g_gfx_asked = 0, h_oe_SetOpModeNtf(1), h_oe_GfxScaleNotify(1), dm_opmode())
       unsetenv("DM_AUTO_MODE"); CHECK(START() == DM_GAME_OPMODE && !dm_auto_mode_down(0) && dm_opmode() == DM_GAME_OPMODE && empty(), "off: nothing changes");
-      setenv("DM_AUTO_MODE", "1", 1); CHECK(START() == 1 && dm_auto_mode_down(0) == 1 && dm_opmode() == 0 && pop_is(30), "the first step: handheld, with its message");
+      setenv("DM_AUTO_MODE", "1", 1);
+      CHECK(START() == 1 && h_oe_GfxScale() == 1 && dm_auto_mode_down(2) == 3 && dm_opmode() == 0 && h_oe_GfxScale() == 2 && dm_auto_hold(), "far too slow with a small scene: all steps at once");
+      while (h_oe_TryPopMsg(&(uint32_t){0})) {}
+      CHECK(START() == 0 && h_oe_GfxScale() == 2 && dm_auto_hold() && !dm_auto_mode_down(2), "kept, and no step after it");
+      { char p[1100]; auto_file(p, sizeof p); unlink(p); }
+      CHECK(START() == 1 && dm_auto_mode_down(0) == 1 && dm_opmode() == 0 && pop_is(30), "the first step: handheld, with its message");
       while (h_oe_TryPopMsg(&(uint32_t){0})) {}
       CHECK(!dm_auto_mode_down(0) && empty(), "a game that never reads the scale has no second step");
       CHECK(START() == 0 && h_oe_GfxScale() == 0 && dm_auto_mode_down(0) == 2 && h_oe_GfxScale() == 2 && pop_is(300) && empty(), "the next start is handheld; the second step: scale 2");

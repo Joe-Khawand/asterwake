@@ -319,14 +319,15 @@ int dm_auto_hold(void) {   // 1: the game's own dynamic resolution is held (step
     if (v < 0) { v = auto_step() == 3; int exp = -1; atomic_compare_exchange_strong(&g_auto_hold, &exp, v); v = g_auto_hold; }
     return v;
 }
-int dm_auto_mode_down(int scene_low) {   // scene_low: the game's upscaler starts from a scene its dynamic resolution made small (vka_draw.c)
+int dm_auto_mode_down(int scene_low) {   // scene_low: the game's upscaler starts from a scene its dynamic resolution made small (vka_draw.c); 2: and is far too slow even so, all steps at once
     if (!auto_on() || dm_pad_several()) return 0;
-    int step = opmode() == 1 ? 1 : atomic_load(&g_gfx_asked) && gfx_setting() == 3 ? 2 : scene_low && gfx_setting() == 2 && !dm_auto_hold() ? 3 : 0;
+    int step = scene_low == 2 && atomic_load(&g_gfx_asked) && !dm_auto_hold() ? 3 : opmode() == 1 ? 1 : atomic_load(&g_gfx_asked) && gfx_setting() == 3 ? 2 : scene_low && gfx_setting() == 2 && !dm_auto_hold() ? 3 : 0;
     if (!step) return 0;
     char p[1100]; FILE *f = auto_file(p, sizeof p) ? fopen(p, "we") : NULL;
     if (f) { fprintf(f, "%d\n", step); fclose(f); }
-    LOG("oe: the graphics chip does not keep up: %s from now on, kept for the next starts (DM_AUTO_MODE)%s", step == 1 ? "handheld mode" : step == 2 ? "handheld mode at graphics scale 2" : "the game's own dynamic resolution held at its largest scene", f ? "" : ", could not be kept");
-    if (step == 3) g_auto_hold = 1; else oe_state_set(0, step == 2 ? 2 : -2, -1);
+    LOG("oe: the graphics chip does not keep up: %s from now on, kept for the next starts (DM_AUTO_MODE)%s", step == 1 ? "handheld mode" : step == 2 ? "handheld mode at graphics scale 2" : "handheld mode at graphics scale 2 with the game's own dynamic resolution held at its largest scene", f ? "" : ", could not be kept");
+    if (step == 3) g_auto_hold = 1;
+    oe_state_set(0, step > 1 ? 2 : -2, -1);
     return step;
 }
 // The launcher's in-game panel (Game resolution while the game runs, Native.graphicsSet): the graphics scale, operation mode and graphics size of the choice's graphics_scale row
