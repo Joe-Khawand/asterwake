@@ -430,6 +430,7 @@ typedef struct vka_img {
     uint64_t named_frame;    // the frame a texture ID was last found to name it, unused and its storage written (vka_tex.c reup_unused)
     uint64_t pfb_frame;      // the frame the GPU last read it through the texture pool (vka_tex.c pfb_hit; 0 = never): evicted, its slot reads 0 for a frame when read again
     uint8_t pool_named;      // a slot of the sampled pool table was written with a view of it (write_tex): parts in flight may read it through the pool until that slot is written again (mtl_tex_release)
+    uint8_t store_named;     // a slot of the image table (binding 2) was written with a view of it: kept as long as a pool-named one after its release, then the slot is cleared
     int no_view;             // tries to remake it with another view format (sampled_need); VIEW_TRIES: refused, not tried again
     int no_storage;          // remaking it with storage use was refused (img_storage_upgrade): not tried again
     int holds;               // references taken from outside the recording thread (vka_tex_acquire / vka_tex_ref: the present, frame generation, capture), which read img unlocked: the image is not remade while held (img_storage_upgrade)

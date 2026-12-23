@@ -345,7 +345,7 @@ static int idlog_serial(uint64_t serial);
 enum { REL_MAX = 1024 };
 static uint64_t g_rel[REL_MAX]; static int g_nrel, g_rel_over; static uint64_t g_rel_n, g_rel_ids;
 static int zomb_keep_locked(vka_img *im) {
-    if (!im->pool_named || !VKA_ENV("DM_VK_POOL_SWAP_LATE", 1)) return 0;
+    if ((!im->pool_named && !im->store_named) || !VKA_ENV("DM_VK_POOL_SWAP_LATE", 1)) return 0;
     if (g_nzomb == g_zombcap) { int n = g_zombcap ? g_zombcap * 2 : 256; zomb_t *a = realloc(g_zomb, (size_t)n * sizeof *a); if (!a) return 0; g_zomb = a; g_zombcap = n; }
     g_zomb[g_nzomb++] = (zomb_t){im, vka_frame()}; g_zomb_n++;
     return 1;
@@ -5839,7 +5839,7 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
     if (!view) view = g_null_view;
     *serial = view != g_null_view && im ? im->serial : 0;
     pthread_mutex_lock(&g_tmu);
-    if (im && view != g_null_view && !e->img) im->pool_named = 1;
+    if (im && view != g_null_view) { if (e->img) im->store_named = 1; else im->pool_named = 1; }
     if (g_pfb_st && !e->img) {   // (whether the slot holds the null view: a pool read of it asks for its image, pfb_hit)
         if (view == g_null_view) g_pfb_st[id] |= PFB_NULL; else g_pfb_st[id] &= (uint8_t)~PFB_NULL;
         if (view == g_null_view && e->t.mem && !treg_dead(id, e)) {
@@ -6253,17 +6253,43 @@ static int slot_late_locked(int id, uint64_t serial, uint64_t fresh) {
     return 1;
 }
 static int late_names(uint64_t serial) { for (int k = 0; k < g_nlate; k++) if (g_late[k].old == serial) return 1; return 0; }   // (img_movable; caller holds g_tmu)
+static int u64_cmp(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
+// The slots that still name an image destroyed now get the null descriptor: kept, they named freed memory. A pool read of one lost the device on a GPU whose reads of
+// unmapped memory fault (Mali-G715, 2026-12-23: a lit surface read a 56 MB image evicted 20 s before); elsewhere it reads, and through the image table writes, whatever
+// lies there now. Not at the release: the image stays ZOMB_FRAMES more, in which a read asks for the image again (PFB_NULL, rel_rewrite_locked) and its slot is written,
+// so a texture still in use never reads empty. DM_VK_POOL_REL_NULL (live, default 1).
+// ponytail: Qualcomm's own driver crashes on null image views in vkUpdateDescriptorSets, so its slots stay as they were; a 1x1 placeholder view if it ever faults there
+static void slots_clear_locked(uint64_t *gone, int n) {
+    if (!n || !g_set || !V.null_desc || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY || !VKA_ENV("DM_VK_POOL_REL_NULL", 1)) return;
+    static uint64_t total[3], images; static const VkDescriptorImageInfo none = {.imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+    enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; int nw = 0; uint64_t before = total[0] + total[2];
+    qsort(gone, (size_t)n, sizeof *gone, u64_cmp);
+    for (int b = 0; b <= 2; b += 2) for (uint32_t id = 1; id < g_sv[b].n; id++) {
+        uint64_t ss = vkps_serial(&g_sv[b], id);
+        if (!ss || !bsearch(&ss, gone, (size_t)n, sizeof *gone, u64_cmp) || !vkps_clear(&g_sv[b], id)) continue;
+        total[b]++;
+        w[nw++] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = (uint32_t)b, .dstArrayElement = id, .descriptorCount = 1,
+                                         .descriptorType = b ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &none};
+        if (nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+    }
+    if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
+    images += (uint64_t)n; uint64_t now = total[0] + total[2];
+    if (now != before && (now <= 4 || (now ^ before) > before)) VLOGQ(pool, "pool slots of destroyed images: null descriptors written (%llu sampled, %llu storage, %llu images so far; DM_VK_POOL_REL_NULL)",
+                                                                       (unsigned long long)total[0], (unsigned long long)total[2], (unsigned long long)images);
+}
 // The images kept past their release (zomb_keep_locked) whose frames are over and whose slot no put-off write waits on: destroyed once the parts recorded so far are done
 static void zomb_poll_locked(void) {
-    uint64_t fr = vka_frame();
+    uint64_t fr = vka_frame(), gone[REL_MAX]; int ngone = 0;
     for (int i = 0; i < g_nzomb;) {
         vka_img *im = g_zomb[i].im; int held = fr < g_zomb[i].frame + ZOMB_FRAMES;
         for (int k = 0; k < g_nlate && !held; k++) held = g_late[k].old == im->serial;
-        if (held) { i++; continue; }
+        if (held || ngone == REL_MAX) { i++; continue; }   // (more than fit: at the next prepare)
+        gone[ngone++] = im->serial;
         uint64_t f = vka_fence_last() + 1; if (f < im->last_fence) f = im->last_fence;
         vka_after(f, img_retired, im);
         g_zomb[i] = g_zomb[--g_nzomb];
     }
+    slots_clear_locked(gone, ngone);
 }
 // ---------- Per-draw lookups (vka_draw.c) ----------
 // A shader's binding names the shape it samples (dim: SPIR-V Dim, array, multisample, sampled type): the view is made in that shape when the image allows it, else none
@@ -6839,13 +6865,6 @@ static void hostwrite_match_locked(VkCommandBuffer cb) {   // (g_tmu held) the r
     if (!atomic_exchange_explicit(&g_hwq_any, 0, memory_order_acquire)) return;
     pthread_mutex_lock(&g_hwq_mu); memcpy(g_hwr, g_hwq, (size_t)g_nhwq * sizeof *g_hwq); g_nhwr = g_nhwq; g_nhwq = 0; pthread_mutex_unlock(&g_hwq_mu);
 }
-static int u64_cmp(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
-// g_tdflag of an ID whose slot names a released image. With no image to name instead, its slot gets the null descriptor: kept, it named freed memory, and a pool read of
-// it lost the device on a GPU whose reads of unmapped memory fault (Mali-G715, 2026-12-23: a lit surface read a 56 MB image evicted 20 s before). A slot whose image still
-// lives keeps it, as before. DM_VK_POOL_REL_NULL (live, default 1).
-// ponytail: Qualcomm's own driver crashes on null image views in vkUpdateDescriptorSets, so its slots stay as they were; a 1x1 placeholder view if it ever faults there
-enum { TD_GONE = 2 };
-static int rel_null(void) { return V.null_desc && V.driver_id != VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_ENV("DM_VK_POOL_REL_NULL", 1); }
 static void rel_rewrite_locked(void) {   // the IDs whose slot names a released image (g_rel; g_rel_over: any image not in the maps), written again now (caller holds g_tmu)
     qsort(g_rel, (size_t)g_nrel, sizeof *g_rel, u64_cmp);
     unsigned n = 0, lim = g_ntreg < (int)g_ntex_slots ? (unsigned)g_ntreg : g_ntex_slots;
@@ -6858,7 +6877,6 @@ static void rel_rewrite_locked(void) {   // the IDs whose slot names a released 
         // once, Ocarina of Time's pool-only lightmaps, evicted while unused by draws, were remade thousands at a time: 6,700 live images, out of memory, the field froze)
         if (g_tver) atomic_fetch_add_explicit(&g_tver[id], 1, memory_order_release);
         dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, (int)id);
-        g_tdflag[id] = TD_GONE;
         n++;
     }
     g_rel_n += (uint64_t)g_nrel; g_rel_ids += n;
@@ -7164,7 +7182,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
     int late[64], nlate = 0; g_prep_n++;   // (slot_late_locked: at most 64 put off at a time)
     for (int k = 0; k < g_ntd; k++) {
-        int id = g_tdirty[k], gone = g_tdflag[id] == TD_GONE; g_tdflag[id] = 0;
+        int id = g_tdirty[k]; g_tdflag[id] = 0;
         if (id >= (int)(g_treg[id].img ? g_nimg_slots : g_ntex_slots)) { VRED_ONCE("texture ID %d beyond the table", id); continue; }
         // Only a new image made by this prepare can have its first fence overestimated
         // here. Leave earlier images, including those made by a parked part, alone.
@@ -7173,10 +7191,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         uint64_t ser = 0; write_tex(id, cb, &w[nw], &ii[nw], &ser);
         if (fresh && g_tdflag[id]) fresh = 0;   // re-registered while write_tex let go of g_tmu
         if (!w[nw].dstBinding && ser) { int l = slot_late_locked(id, ser, fresh); if (l == 1) late[nlate++] = id; if (l) continue; }   // (its slot keeps the image it names until the next prepare)
-        if (gone && !w[nw].pImageInfo->imageView && !w[nw].dstBinding && rel_null() && vkps_clear(&g_sv[0], (uint32_t)id)) {
-            static uint64_t nc; if (++nc <= 4 || !(nc & (nc - 1))) VLOGQ(pool, "pool slot %d: its image was released and has no successor: null descriptor (%llu so far)", id, (unsigned long long)nc);
-            nw++;
-        } else if (w[nw].pImageInfo->imageView && slot_put_locked((int)w[nw].dstBinding, id, w[nw].pImageInfo->imageView, ser, 2)) nw++;   // (a slot that holds that view already: not written again)
+        if (w[nw].pImageInfo->imageView && slot_put_locked((int)w[nw].dstBinding, id, w[nw].pImageInfo->imageView, ser, 2)) nw++;   // (a slot that holds that view already: not written again)
         if (nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
     }
     g_ntd = 0;
