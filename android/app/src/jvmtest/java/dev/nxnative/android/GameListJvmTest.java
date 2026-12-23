@@ -531,6 +531,21 @@ public final class GameListJvmTest {
         check(Pack.libraryProblem(pack.dir, tid) != null && lib.equals(Pack.playableLibrary(pack.dir, tid)), "the game plays on while its scan is made again, and when that failed");
         write(stamp, "game\t" + tid + "\ninputs\tfedcba654321\ncount\t4\n");
         check(Pack.libraryProblem(pack.dir, tid) != null && lib.equals(Pack.playableLibrary(pack.dir, tid)), "and while the shaders of the new scan are translated");
+        // After an app update: the pack's only library is of another version, with this ABI or an older one the host also plays, or one it does not
+        Files.delete(lib.toPath());
+        File before = new File(pack.dir, "shaders/v-c0ffee000002/dmsh_vk.lib");
+        for (String abi : new String[] {"abc123abc123", "0dd1230dd123", "bad123bad123"}) {
+            boolean plays = !abi.startsWith("bad");
+            write(before, library(tid, 3, "c0ffee000002", abi));
+            write(stamp, "game\t" + tid + "\ninputs\tfedcba654321\ncount\t4\n");
+            check(before.equals(Pack.playableLibrary(pack.dir, tid)) == plays, "an earlier version's library plays while the new scan is translated, by its ABI: " + abi);
+            write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
+            check(before.equals(Pack.playableLibrary(pack.dir, tid)) == plays, "and one of the same scan: " + abi);
+            write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t4\n");
+            check(Pack.playableLibrary(pack.dir, tid) == null, "but not one that lacks shaders of its own scan: " + abi);
+        }
+        Files.delete(before.toPath());
+        write(lib, library(tid, 2));
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
         Files.delete(lost.toPath()); Files.delete(lib.toPath());
         check(Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 0"), "a game that starts with no library still says what its scan could not read");
@@ -577,13 +592,15 @@ public final class GameListJvmTest {
     }
 
     /** A shader library of this version, scan 123456abcdef, with n empty entries (dmsh_vk_header) */
-    static byte[] library(String tid, int n) {
+    static byte[] library(String tid, int n) { return library(tid, n, "c0ffee000001", "abc123abc123"); }
+
+    static byte[] library(String tid, int n, String chain, String abi) {
         int end = 128 + 64 * n;
         java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(end + 16 + 24).order(java.nio.ByteOrder.LITTLE_ENDIAN);   // n entries of one module, which is 20 bytes of the blob
         b.putInt(0, ShaderLibs.MAGIC).putInt(4, ShaderLibs.VERSION).putInt(72, n).putInt(76, 128).putInt(84, end).putInt(88, 1).putInt(92, end).putLong(96, end + 16).putLong(104, 24);
         for (int i = 0; i < n; i++) b.putLong(128 + 64 * i, i + 1).put(128 + 64 * i + 17, (byte) 1);
         b.putInt(end + 4, 20).putInt(end + 8, 20);
-        String[] text = {"c0ffee000001", tid, "123456abcdef", "abc123abc123"};
+        String[] text = {chain, tid, "123456abcdef", abi};
         int[] at = {24, 40, 56, 116};
         for (int i = 0; i < at.length; i++) { b.position(at[i]); b.put(text[i].getBytes(StandardCharsets.US_ASCII)); }
         return b.array();

@@ -185,12 +185,12 @@ final class Pack {
             if (header != null && header.inputs.equals(scan.shaderInputs)) return null;
             // A Prepare drops this build's scan record before it scans again. The pack folder is this build's alone and only a finished Prepare puts a library there, so the
             // game plays on it until the next one is done, also when that Prepare stops or fails (Mario Kart World could not start any more, 2026-12-22)
-            lib = ShaderLibs.hostLibrary(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, "");
+            lib = ShaderLibs.hostLibrary(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
             header = lib == null ? null : ShaderLibs.header(lib);
-            if (header == null || !BuildConfig.NX_DMSH_VK_ABI.equals(header.abi)) return null;
+            if (header == null || header.abi.isEmpty()) return null;   // no ABI: hostLibrary's last resort, never offered here
             if (!header.inputs.equals(scan.shaderInputs)) return lib;
             return ShaderLibs.playableScan(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN,
-                    BuildConfig.NX_DMSH_VK_ABI, scan.shaderInputs, scan.shaderTotal);
+                    BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, scan.shaderInputs, scan.shaderTotal);
         }
         return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
     }

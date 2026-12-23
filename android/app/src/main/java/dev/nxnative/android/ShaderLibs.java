@@ -103,20 +103,22 @@ final class ShaderLibs {
 
     /** A generated profile names the exact scan for this build. Only accept the library the host
      * will actually select, and never another update's scan, a partial set or a sampled copy. */
-    static File playableScan(File packDir, String titleId, String current, String abi, String inputs, int total) {
+    static File playableScan(File packDir, String titleId, String current, String abi, String compat, String inputs, int total) {
         if (total <= 0 || inputs == null || !inputs.matches("[0-9a-f]{12}")) return null;
-        File lib = playable(packDir, titleId, current, abi, "", true);
-        return scanToken(lib, titleId, current, abi, inputs, total) == null ? null : lib;
+        File lib = playable(packDir, titleId, current, abi, compat, true);
+        return scanToken(lib, titleId, current, abi, compat, inputs, total) == null ? null : lib;
     }
 
     /** Only for a whole library already selected by playable or hostLibrary. Never stamps the library. */
-    static String scanToken(File lib, String titleId, String current, String abi, String inputs, int total) {
+    static String scanToken(File lib, String titleId, String current, String abi, String inputs, int total) { return scanToken(lib, titleId, current, abi, "", inputs, total); }
+
+    private static String scanToken(File lib, String titleId, String current, String abi, String compat, String inputs, int total) {
         if (lib == null || total <= 0 || inputs == null || !inputs.matches("[0-9a-f]{12}")
                 || new File(lib.getParentFile(), KEEP_FILE).exists()) return null;
         Header h = header(lib);
         if (h == null || current.equals(h.vkChain) || !inputs.equals(h.inputs) || h.entryCount + failed(lib) != total
                 || !lib.getParentFile().getName().equals("v-" + h.vkChain)) return null;
-        return importProblem(h, lib.length(), titleId, current, abi, "", inputs) == null
+        return importProblem(h, lib.length(), titleId, current, abi, compat, inputs) == null
                 ? h.vkChain + ":" + inputs + ":" + h.entryCount : null;
     }
 

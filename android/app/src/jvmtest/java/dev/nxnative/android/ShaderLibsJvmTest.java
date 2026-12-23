@@ -37,7 +37,7 @@ public final class ShaderLibsJvmTest {
                 break;
             }
             case "scan": {
-                File f = ShaderLibs.playableScan(new File(a[1]), a[2], a[3], a[4], a[5], Integer.parseInt(a[6]));
+                File f = ShaderLibs.playableScan(new File(a[1]), a[2], a[3], a[4], "", a[5], Integer.parseInt(a[6]));
                 System.out.println("scan " + (f == null ? "none" : f.getParentFile().getName()));
                 break;
             }
