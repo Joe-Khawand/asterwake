@@ -672,7 +672,7 @@ static void sead_pin(uint64_t ctl, int on) {
     } else if (g_pin_orig && v[1] == 1) { dm_guest_write_prepare(p, 4); __atomic_store_n(p, g_pin_orig, __ATOMIC_RELAXED); LOGQ(perf, "main: frame-rate controller's longest interval back to %d", g_pin_orig); g_pin_orig = 0; }
 }
 
-// The same controller in a main no profile speaks for (OBS_SEAD_STEP: nso_code.py), with DM_SEAD_STEP=1 (off by default). The controller picks its interval from the last
+// The same controller in a main no profile speaks for (OBS_SEAD_STEP: nso_code.py), unless DM_SEAD_STEP=0. The controller picks its interval from the last
 // frame's time and steps the world by it, but here a frame lasts what the host's present makes it last: late frames run the game slow, or fast where it picks 2 and the
 // present takes 1. So the host picks: a state page of its own makes this a game with a frame step (hle_nvn.c fstep_tick: the vsyncs each frame may take, the presents paced
 // to them), and the gate puts that step where the controller would put its interval, in its field and in the divisor. Whoever reads either then agrees with the present: a
@@ -711,7 +711,7 @@ static void sead_join_at(uint64_t *r, int param) {   // where its paths meet, pa
 }
 static int sead_step_on(void) {
     static int en = -1;
-    if (en < 0) { const char *e = getenv("DM_SEAD_STEP"); en = PLAT_ANDROID && e && atoi(e) != 0; }
+    if (en < 0) { const char *e = getenv("DM_SEAD_STEP"); en = PLAT_ANDROID && !(e && !atoi(e)); }
     return en;
 }
 static void sead_step(uint64_t *r, int param) { if (sead_step_on()) sead_step_at(r, param); }

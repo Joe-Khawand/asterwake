@@ -219,7 +219,7 @@ def out_store(img, start, size, md):
 # another register, sdiv w1, w8, w21 then ldr w8 (The Legend of Zelda: Ocarina of Time) or sdiv w2, w8, w20 then mov w8, w2 (Splatoon Raiders).
 OBS_SEAD_RATE = 27   # dm/host/dm.h
 # Every other main with the controller gets gate OBS_SEAD_STEP at the same place: the host may then pick the interval itself, a frame's step in whole vsyncs (hle_fpslock.c
-# sead_step, DM_SEAD_STEP, off by default). It writes the interval where the controller just stored it as well, so its parameter also has that field (sead_step_param())
+# sead_step; DM_SEAD_STEP=0 off). It writes the interval where the controller just stored it as well, so its parameter also has that field (sead_step_param())
 OBS_SEAD_STEP = 42
 # The sdiv is passed only when the controller picks: it leaves early for a frame without a measured time and while its flag holds the interval, and in Ocarina of Time on a phone that
 # was every frame (seen on a Thor, 2026-12-23), so the step above never came into play. Where the function shows the place all its paths meet, just before it hands the rate and the

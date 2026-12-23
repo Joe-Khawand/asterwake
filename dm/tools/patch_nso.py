@@ -314,7 +314,7 @@ elif ue_region_why.startswith('[RED] '): print(f'[RED] {NAME}: {ue_region_why[6:
 # ---- sead's frame-rate controller (main: nso_code.sead_find finds its sdiv of 60 by the interval by the controller's own code, without a build ID) ----
 # For a profile that opts in (game.tsv fps_decouple sead, read with the build rows: pack_android.py build_rows keys them), observation gate OBS_SEAD_RATE goes on that sdiv
 # (below), its registers in the gate number's upper bits: the host makes the rate the measured one there (hle_fpslock.c sead_rate), so the game keeps its speed at any frame
-# rate. Another game's main is searched too: without a frame step of its own (PATCHES['FRAME_STEP']) it gets OBS_SEAD_STEP there, which does nothing unless DM_SEAD_STEP is on. A build's own OBS
+# rate. Another game's main is searched too: without a frame step of its own (PATCHES['FRAME_STEP']) it gets OBS_SEAD_STEP or OBS_SEAD_JOIN there, which do nothing with DM_SEAD_STEP=0. A build's own OBS
 # row for the gate (its patches.py) is taken instead of the search, after the same checks of the place
 from nso_code import OBS_SEAD_JOIN, OBS_SEAD_RATE, OBS_SEAD_STEP, sead_check, sead_find, sead_join, sead_param, sead_step_param
 SEAD_RATE = SEAD_REGS = SEAD_STEP = None   # SEAD_STEP: (gate, its parameter)
@@ -340,7 +340,7 @@ if NAME == 'main':
         elif off is not None and not FS_MATCH and BUILD_ID not in PATCHES['FRAME_STEP'] and (step := sead_step_param(bytes(IMG), off, regs)) is not None:
             SEAD_RATE, SEAD_REGS, SEAD_STEP = off, regs, (OBS_SEAD_STEP, step)
             if (join := sead_join(bytes(IMG), TEXT_END, off, regs)) is not None: SEAD_RATE, SEAD_STEP = join[0], (OBS_SEAD_JOIN, join[1])
-            print(f'{NAME}: {sead_why}; the interval is the host\'s with DM_SEAD_STEP' + (f', where the controller\'s paths meet ({join[0]:#x})' if join else ''))
+            print(f'{NAME}: {sead_why}; the interval is the host\'s' + (f', where the controller\'s paths meet ({join[0]:#x})' if join else ''))
         elif off is not None: print(f'{NAME}: sead rate site found at main+{off:#x}; not used: the profile has no fps_decouple sead')
 
 # ---- A frame-counting game's own draw flag (a build's OBS rows of kind OBS_MTF_SKIP in its profile's patches.py) ----
