@@ -541,6 +541,8 @@ public final class GameListJvmTest {
             check(before.equals(Pack.playableLibrary(pack.dir, tid)) == plays, "an earlier version's library plays while the new scan is translated, by its ABI: " + abi);
             write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
             check(before.equals(Pack.playableLibrary(pack.dir, tid)) == plays, "and one of the same scan: " + abi);
+            check((Pack.finishProblem(pack.dir, tid, true, "DM_VK_LAYER=0") == null) == plays, "a code update by itself is done as long as the game plays on the older library: " + abi);
+            check(Pack.finishProblem(pack.dir, tid, false, "DM_VK_LAYER=0") != null, "a preparation with shaders is not: " + abi);
             write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t4\n");
             check(Pack.playableLibrary(pack.dir, tid) == null, "but not one that lacks shaders of its own scan: " + abi);
         }

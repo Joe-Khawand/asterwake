@@ -270,6 +270,16 @@ final class Pack {
         return lp != null && shadersOnDemand(dir, titleId, gameEnv) ? null : lp;
     }
 
+    /**
+     * What keeps a finished pack step from being done, null when nothing does: this APK's shader library is missing ({@link #libraryProblem}). A code-only job makes none, so
+     * it is done as long as the game plays without it: on demand, or on the older library of the pack (the code update by itself after an app update that has a new shader
+     * translator; it was refused and the game's card said "Could not prepare", 2026-12-23)
+     */
+    static String finishProblem(File dir, String titleId, boolean codeOnly, String gameEnv) {
+        String lp = codeOnly ? libraryBlock(dir, titleId, gameEnv) : libraryProblem(dir, titleId);
+        return lp != null && codeOnly && playableLibrary(dir, titleId) != null ? null : lp;
+    }
+
     /** A library of another version made before versioned shader updates (no ABI): played with a warning when no playable one is there (ShaderLibs.legacy), null when none */
     static File legacyLibrary(File dir, String titleId) {
         Profile p = Profile.of(titleId);

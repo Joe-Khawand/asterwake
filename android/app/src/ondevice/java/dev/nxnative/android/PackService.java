@@ -1358,9 +1358,8 @@ public final class PackService extends Service {
             // the scan results go only once job.json records the split done (work()): a kill before that resumes from them instead of scanning everything again
         }
         if (generated && s.equals("pack")) {
-            String problem = Pack.libraryProblem(pack, j.titleId());
-            // no library is right for a job that stopped before the translation, as long as the game can build its shaders in play
-            if (problem != null && !(j.codeOnly() && Pack.shadersOnDemand(pack, j.titleId(), Prefs.layerEnv(this, j.titleId())))) return problem;
+            String problem = Pack.finishProblem(pack, j.titleId(), j.codeOnly(), Prefs.layerEnv(this, j.titleId()));
+            if (problem != null) return problem;
         }
         long t = j.stepTotal(i);
         j.stepProgress(s, t > 0 ? t : 1, t > 0 ? t : 1, "");
