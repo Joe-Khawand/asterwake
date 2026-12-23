@@ -84,6 +84,7 @@ class Wiring(unittest.TestCase):
         for start in ('static void autoUpdate(', 'static boolean autoCodeUpdate('):
             self.assertIn('panel.occupied()', od[od.index(start):][:400])
         self.assertIn('h.postDelayed(this::resumeCutOff, 2600);', od)
+        self.assertIn('if (ran && !jobAlive && silentGpu == null) h.postDelayed(a::refresh, 1500);', od)   # one paused by the player: the others' updates start
         cut = od[od.index('private void resumeCutOff() {'):]
         self.assertIn('ACTION_RESUME_QUEUE', cut[:cut.index('void pause()')])
         rule = lambda f, name: re.search(name + r' = (\d+)', (REPO / f).read_text())[1]

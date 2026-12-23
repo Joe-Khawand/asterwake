@@ -1016,7 +1016,9 @@ final class Ondevice {
             Bundle d = m.getData();
             Job j = Job.of(new File(d.getString("file", "")), d.getString("job", "{}"));
             if (j != null) job = j;
+            boolean ran = jobAlive;
             jobAlive = d.getBoolean("alive");
+            if (ran && !jobAlive && silentGpu == null) h.postDelayed(a::refresh, 1500);   // done, paused or failed: the line is free, the cards whose update waited are checked again
             scheduleTick();   // also pick up the final receipt when the service announces completion
             show();
             return true;
