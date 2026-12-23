@@ -3433,6 +3433,18 @@ extern uint64_t g_t0_ns;   // Host process start point (main.c; same base as the
 // The fence an acquire sync waits for. The default: every commit before the acquire, as the Metal layer has it. presented: the last fence reserved when this image was
 // last presented (the commits that drew it); the Vulkan layer (vka_present.c) waits only for that
 __attribute__((weak)) uint64_t mtl_acquire_fence(uint64_t presented) { (void)presented; return mtl_last_fence(); }
+// DM_NVN_ACQUIRE_REPLACED=1: on the console the display gives an image back only once the next presented image has replaced it on screen, so that next frame's GPU work is done as well.
+// The acquire fence covers only the frame that drew this image, one frame less: a game that reuses its per-frame data on the console's timing can overwrite what our GPU still reads.
+// Waits here, not in the sync, as a game may not wait for the sync on the CPU. Off by default: with two images it waits for the frame just presented, which costs frame rate
+static void acquire_replaced_wait(const win_t *o, int idx) {
+    static int on = -1; if (on < 0) { const char *e = getenv("DM_NVN_ACQUIRE_REPLACED"); on = e && *e == '1'; }
+    if (!on || o->active < 2 || idx < 0 || idx >= 4) return;
+    int next = (idx + 1) % o->active; if (next >= 4 || o->pfence[next] <= o->pfence[idx]) return;   // not presented since (the start, or a changed image count)
+    static unsigned n, waits, late; static uint64_t sum;
+    uint64_t t0 = now_ns(); int ok = mtl_wait_acq(o->pfence[next], POLL_WAIT_NS); uint64_t w = now_ns() - t0;
+    g_pq_wait_ns += w; sum += w; waits += w > 100000; late += !ok;
+    if (!(++n % 300)) { LOG("[nvn] acquire waits for the frame that replaced the image: %u of 300 waited, %.2f ms a frame, %u not done in time (%d images)", waits, sum / 300e6, late, o->active); waits = late = 0; sum = 0; }
+}
 NVN(nvnWindowAcquireTexture, NVNwindowAcquireTextureResult, NVNwindow *w, NVNsync *s, int *idx) {
     win_t *o = (win_t *)w;
 #ifdef __ANDROID__
@@ -3464,6 +3476,7 @@ NVN(nvnWindowAcquireTexture, NVNwindowAcquireTextureResult, NVNwindow *w, NVNsyn
     // The previous present of this texture has not yet been processed by the present thread (display cannot keep up, a whole swapchain round behind): wait for it to be returned, then hand it to the game to draw
     uint64_t tk = *idx < 4 ? o->ticket[*idx] : 0;
     if (tk) { uint64_t w0 = now_ns(); mtl_present_wait(tk); g_pq_wait_ns += now_ns() - w0; }
+    acquire_replaced_wait(o, *idx);
     if (s) { ((sync_t *)s)->fenced = 2; ((sync_t *)s)->fence = mtl_acquire_fence(*idx < 4 ? o->pfence[*idx] : 0); }   // The swapchain texture becomes available once the graphics layer says (mtl_acquire_fence) (fenced 2: an acquire sync, for the wait ledger)
     if (!g_fs_start) {   // the start and the resume count read as a pair: a pause between the two reads takes both again
         uint64_t sq; do { sq = atomic_load(&g_fs_settle_seq); g_fs_start = now_ns(); } while (sq != atomic_load(&g_fs_settle_seq));
