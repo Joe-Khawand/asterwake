@@ -588,6 +588,7 @@ class Prefs {
     static boolean fp16(Context c, String t) { return false; }
 }
 class AdvancedSettings { static String parts; static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; } }
+class RendererEnv { static boolean on; static boolean partsByDefault(Context c, String title) { return on; } }
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
 class R { static class string { static int compute_checkpoint, compute_empty; } }
 class Profile { String buildKey; }
@@ -635,6 +636,14 @@ class ProgressTest {
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"10 50 0");   // the shader parts' own record
         assert ComputeProgress.forBuild(context, "title", null).done == 110 && ComputeProgress.forBuild(context, "title", null).total == 8142;
         AdvancedSettings.parts = null; assert ComputeProgress.forBuild(context, "title", null).total == 8092;   // turned off again
+        // With no choice of the player's the driver decides, and a start leaves the recorded list out only once every part is made
+        RendererEnv.on = true; assert ComputeProgress.forBuild(context, "title", null).total == 8142 && !ComputeProgress.partsBuilt(context, "title", null);
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0"); assert !ComputeProgress.partsBuilt(context, "title", null);
+        Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"50 50 0"); assert ComputeProgress.partsBuilt(context, "title", null);
+        AdvancedSettings.parts = "0"; assert !ComputeProgress.partsBuilt(context, "title", null) && ComputeProgress.forBuild(context, "title", null).total == 8092;
+        AdvancedSettings.parts = null; RendererEnv.on = false; assert !ComputeProgress.partsBuilt(context, "title", null);
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"100 8092 0");
+        Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"10 50 0");
         // Whether Play may start without a question: the whole set of shaders and every pass
         assert !ComputeProgress.allBuilt(context, cache, "title");   // 100 of 8,092 pipelines
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0");

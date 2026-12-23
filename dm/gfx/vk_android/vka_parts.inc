@@ -1,5 +1,5 @@
 // ---------- Shader parts made before play (DM_VK_PARTS) ----------
-// DM_VK_PARTS=1 (restart, default 0 while it is measured): both shader parts (graphics pipeline libraries) of every vertex and fragment pair the game's files name are compiled
+// DM_VK_PARTS=1 (restart, 0; the app sets it with Turnip, RendererEnv.java): both shader parts (graphics pipeline libraries) of every vertex and fragment pair the game's files name are compiled
 // before the first play and kept on disk, and a draw whose pipeline is new takes them from there: read, unpacked and joined, no shader compiled. A part does not depend on
 // target formats, blending, depth or culling, so a pair needs one set of parts however many pipelines the game makes from it.
 //   Pairs: source-programs.tsv beside the shader library (shader_split.py: the pairs of the game's shader files).

@@ -57,7 +57,13 @@ final class ComputeProgress {
     /** Whether both shader parts of every graphics program are made before this game's first play (DM_VK_PARTS) */
     static boolean partsWanted(Context c, String title) {
         String v = AdvancedSettings.effective(c, "DM_VK_PARTS", title);
-        return v != null && !v.equals("0");
+        return v == null ? RendererEnv.partsByDefault(c, title) : !v.equals("0");
+    }
+
+    /** Whether they all are: every pipeline is then joined at its draw, and a start needs no list of an earlier play's pipelines */
+    static boolean partsBuilt(Context c, String title, String build) {
+        ComputeProgress all = partsWanted(c, title) ? forBuild(c, title, build) : null;
+        return all != null && all.done == all.total;
     }
 
     String percent() {

@@ -1733,9 +1733,10 @@ static uint64_t gate_hold(int tok, uint64_t key) {
 typedef struct opt_job { struct opt_job *next; gval *g; vka_shader *sh[VKA_NSTAGE]; vka_layout lay; vka_gkey k; } opt_job;
 static opt_job *g_opt_head, **g_opt_tail = &g_opt_head; static pthread_mutex_t g_opt_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_opt_cv = PTHREAD_COND_INITIALIZER;
 static uint64_t g_opt_waiting;
-// The share of the time the optimizer compiles while the game runs. Its compiles take memory bandwidth from the frame whatever its priority: in Ocarina of Time played from parts
-// made before play (the Thor, 2026-12-22) its queue never emptied, and every step of the recording took a third longer (Market: 31 ms a frame against 23)
-static double opt_pct(void) { return VKA_ENV("DM_VK_PSO_OPT_PCT", 100); }
+// The share of the time the optimizer compiles while the game runs. Linux gives a thread that never sleeps the fastest core whatever its priority: in Ocarina of Time played from
+// parts made before play (the Thor, 2026-12-22) it held core 7 through 35 of 36 samples, and recording one standing frame took 15 ms, 10 with the optimizer off and 11 at 25 %,
+// back and forth in one run; the graphics time was 28 ms in all of them, so a later optimized pipeline costs nothing that shows
+static double opt_pct(void) { return VKA_ENV("DM_VK_PSO_OPT_PCT", 25); }
 static void opt_rest(uint64_t worked_ns) {   // read again every 50 ms: a live change counts at once. 0: none is made until it is raised
     for (uint64_t t0 = now_ns();; usleep(50000)) { double p = opt_pct(); if (p >= 100 || (p > 0 && (double)(now_ns() - t0) >= worked_ns * (100 - p) / p)) return; }
 }

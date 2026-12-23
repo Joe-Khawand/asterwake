@@ -773,7 +773,7 @@ int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out);   // host-vis
 
 // ---------- Pipelines (vka_pso.c) ----------
 #include "vka_gkey.h"   // vka_gkey: what a graphics pipeline is made from beyond its shaders and layout (Vulkan-free: the prewarm list's unit test reads it)
-// DM_VK_VIN_RAW (restart, 0 while it is measured; V.vin_raw): an integer vertex format feeds an input declared float as it is, without a second module retyped to integers. A
+// DM_VK_VIN_RAW (restart, 0; the app sets it with Turnip; V.vin_raw): an integer vertex format feeds an input declared float as it is, without a second module retyped to integers. A
 // translated shader reads such an input's words, so the value is right wherever the fetch goes by the format alone, as on Turnip (ir3 loads an input untyped, and the pure
 // integer bit comes from the format). A vertex shader then has one state for every format, the plain one the parts made before play have (vka_parts.inc): 14 % of Ocarina
 // of Time's recorded vertex states were retyped ones. This is the same for a recorded key (vin_u and vin_s both set: 32-bit integers converted to floats, which stays)
