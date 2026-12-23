@@ -74,6 +74,13 @@ final class ExitNotice {
         return d.contains("lmk") || d.contains("low memory") || d.contains("lowmemory") || d.contains("oom");
     }
 
+    /** RAM saver's level while the player chose none: 0 Off, 1 On, 2 Strong. A game that needs it (its profile asks, or Android stopped it for memory while it was played) gets
+     *  Strong on a device of 8 GB or less (MemTotal at most 9 GiB) and On on one of 12 GB; a larger device gets On only once Android stopped the game there */
+    static int ramSaverStart(boolean asked, boolean killed, long totalMem) {
+        if (!asked && !killed) return 0;
+        return totalMem <= (9L << 30) ? 2 : killed || totalMem <= (12L << 30) ? 1 : 0;
+    }
+
     /**
      * The sentence for a run's end, or null when there is nothing to tell (the player stopped it, swiped it away, the app was updated, the game ended by itself).
      * reason / status / desc: the process's ApplicationExitInfo (reason NONE without one); background: Android's importance for it was below visible; logTail: the

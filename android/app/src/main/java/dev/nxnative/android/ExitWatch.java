@@ -189,6 +189,7 @@ final class ExitWatch {
         int reason = e == null ? ExitNotice.NONE : e.getReason(), status = e == null ? 0 : e.getStatus();
         String desc = e == null ? null : e.getDescription();
         String why = ExitNotice.cause(rec, reason, status, desc, bg, tail(logOf(c, rec), 32 * 1024));
+        if (why != null && !bg && ExitNotice.memoryKill(reason, desc)) Prefs.memoryKilled(c, rec.get("title"));   // its next start has RAM saver on, unless the player chose
         return why == null ? null : new End(why, reason, status, desc, bg);
     }
 

@@ -314,7 +314,7 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"npu_enabled", "npu_flow", "npu_fsr", "npu_mlfg", "window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "skip_query_waits", "gpu_ts", "gpu_diagnostics", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "ram_saver2", "ram_saver_level", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "quiet_lower_screen", "custom_card"};
+    static final String[] GAME_SETTINGS = {"npu_enabled", "npu_flow", "npu_fsr", "npu_mlfg", "window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "skip_query_waits", "gpu_ts", "gpu_diagnostics", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "ram_saver2", "ram_saver_level", "ram_saver_killed", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "quiet_lower_screen", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -692,15 +692,18 @@ final class Prefs {
         if (v == null) e.remove(gameKey("ram_saver_level", titleId)); else e.putInt(gameKey("ram_saver_level", titleId), v);
         e.commit();
     }
-    /** Off, unless the game's profile asks for it (game.tsv ram_saver on: Ocarina of Time): then Strong on a device of 8 GB or less (MemTotal at most 9 GiB), On on one of 12 GB */
+    /** Android stopped the game for memory while it was played (ExitWatch.end) */
+    static void memoryKilled(Context c, String titleId) { if (titleId != null) of(c).edit().putBoolean(gameKey("ram_saver_killed", titleId), true).commit(); }
+    /** Off, unless the game's profile asks for it (game.tsv ram_saver on: Ocarina of Time) or Android stopped the game for memory: then by the device's memory (ExitNotice.ramSaverStart) */
     static int ramSaverDefault(Context c, String titleId) {
         Profile pr = Profile.of(titleId);
-        if (pr == null || !pr.ramSaver) return 0;
+        boolean asked = pr != null && pr.ramSaver, killed = of(c).getBoolean(gameKey("ram_saver_killed", titleId), false);
+        if (!asked && !killed) return 0;
         android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
         if (am == null) return 0;
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         am.getMemoryInfo(m);
-        return m.totalMem <= (9L << 30) ? 2 : m.totalMem <= (12L << 30) ? 1 : 0;
+        return ExitNotice.ramSaverStart(asked, killed, m.totalMem);
     }
     static String[] ramSaverNames() { return new String[] {Tx.s(R.string.game_ram_saver_off), Tx.s(R.string.game_ram_saver_on), Tx.s(R.string.game_ram_saver_strong)}; }
     /** Until 2026-12-09 RAM saver had two switches. "ram_saver" is not carried over (soft textures, the part that helped, are everyone's default now); Strong

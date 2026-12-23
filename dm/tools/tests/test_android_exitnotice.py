@@ -55,6 +55,10 @@ class ExitNotice(unittest.TestCase):
         self.assertIsNone(self.cause(RUN + 'state=host_exit\nrc=0\n', EXIT_SELF, 0))    # the game returned by itself
         self.assertIsNone(self.cause(RUN, EXIT_SELF, 0, log='received SIGTERM: graceful exit\ngraceful exit done (0.1 s)\n'))
 
+    def test_ram_saver_start(self):   # (the profile asks, Android stopped it for memory, MemTotal in GiB) -> level
+        for asked, killed, gib, level in ((0, 0, 7, 0), (0, 0, 15, 0), (1, 0, 7, 2), (1, 0, 11, 1), (1, 0, 15, 0), (0, 1, 7, 2), (0, 1, 11, 1), (0, 1, 15, 1)):
+            self.assertEqual(self.java('ram', asked, killed, gib), str(level), (asked, killed, gib))
+
     def test_running_pid(self):   # GameReturn: the app's icon goes back to the game only while the record says the game started last runs
         self.assertEqual(self.java('running', self.file(RUN), '040074A01BF12000'), '1234')
         self.assertEqual(self.java('running', self.file(RUN), '040074a01bf12000'), '1234')        # a title ID in either case

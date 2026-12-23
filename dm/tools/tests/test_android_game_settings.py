@@ -61,8 +61,8 @@ class GameSettingsPage(unittest.TestCase):
     def test_ram_saver_and_texture_detail(self):   # RAM saver is one switch; Texture detail (soft textures) is its own Picture row; old Strong moves to both, once
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         self.assertIn('if (p.contains(gameKey("ram_saver2", titleId))) return p.getBoolean(gameKey("ram_saver2", titleId), false) ? 1 : 0;', prefs, 'a stored switch is On or Off, never Strong')
-        self.assertIn('if (pr == null || !pr.ramSaver) return 0;', prefs, 'never set: Off unless the profile asks for RAM saver (game.tsv ram_saver on)')
-        self.assertIn('return m.totalMem <= (9L << 30) ? 2 : m.totalMem <= (12L << 30) ? 1 : 0;', prefs, 'such a game: Strong on 8 GB or less, On on 12 GB')
+        self.assertIn('if (!asked && !killed) return 0;', prefs, 'never set: Off unless the profile asks for RAM saver (game.tsv ram_saver on) or Android stopped the game for memory')
+        self.assertIn('return ExitNotice.ramSaverStart(asked, killed, m.totalMem);', prefs, 'such a game: Strong on 8 GB or less, On on 12 GB')
         self.assertIn('if (strong && !ownTexDetail(c, titleId)) texDetail(c, titleId, 2);', prefs, 'Strong starts Texture detail at Softest')
         self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"ram_saver_strong", "ram_saver2", "ram_saver_level"', 'Reset to defaults clears the old and new keys')
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
