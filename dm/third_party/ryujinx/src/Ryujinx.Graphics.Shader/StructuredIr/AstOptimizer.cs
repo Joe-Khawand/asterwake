@@ -27,7 +27,7 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
 
                         // Banana Native: a source with side effects is never propagated: its assignment stays (below), so a copy at the use ran it twice
                         // (nx2android c6b211c: Pokémon Legends: Z-A's culling compute shaders did each warp's atomic add twice, and the GPU time grew every frame)
-                        if (propVar.Defs.Count == 1 && isWorthPropagating && !HasSideEffects(assignment.Source) && !ReadsWritableMemory(assignment.Source))
+                        if (propVar.Defs.Count == 1 && isWorthPropagating && !HasSideEffects(assignment.Source) && !DependsOnPlace(assignment.Source))
                         {
                             PropagateExpression(propVar, assignment.Source, targetLanguage);
                         }
@@ -58,14 +58,37 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
             };
         }
 
-        // A read moved to its use could pass a write in between and return the new value: two values swapped in shared memory became one value twice
-        private static bool ReadsWritableMemory(IAstNode source)
+        // Whether the value could be another one at its use, so that it has to be computed where the program has it:
+        // - a read moved to its use could pass a write in between and return the new value: two values swapped in shared memory became one value twice
+        // - so could a value made from a local with several assignments, such as a loop's: with next = a + b; a = b; b = next, the sum was made after a had changed
+        // - what a pixel's neighbours or a subgroup's other invocations take part in changes inside a branch or loop that only some of them enter
+        private static bool DependsOnPlace(IAstNode source)
         {
-            return source is AstOperation operation && (operation.Inst & Instruction.Mask) switch
+            if (source is AstOperand operand)
             {
-                Instruction.ImageLoad => true,
+                return operand.Defs.Count > 1;
+            }
+
+            if (source is not AstOperation operation)
+            {
+                return false;
+            }
+
+            for (int index = 0; index < operation.SourcesCount; index++)
+            {
+                if (operation.GetSource(index) is AstOperand { Defs.Count: > 1 })
+                {
+                    return true;
+                }
+            }
+
+            Instruction inst = operation.Inst & Instruction.Mask;
+
+            return inst switch
+            {
                 Instruction.Load => operation.StorageKind is not (StorageKind.Input or StorageKind.InputPerPatch or StorageKind.ConstantBuffer),
-                _ => false,
+                Instruction.ImageLoad or Instruction.TextureSample or Instruction.Lod or Instruction.Ddx or Instruction.Ddy or Instruction.SwizzleAdd => true,
+                _ => LoopExitCohort.IsSubgroupInst(inst),
             };
         }
 
