@@ -106,7 +106,7 @@ static thr_t *g_all;
 extern __thread _Atomic int dm_host_work;   // declared in hle.h too; defined in hle_nvn.c
 static _Atomic uint64_t g_preempt_n, g_preempt_ns;   // same-core handoffs: count and total wait (svc_thread)
 static int g_guest_wait_trace;  // DM_GUEST_WAIT_TRACE
-static int g_oot_short_yield;   // DM_OOT_SHORT_YIELD
+static int g_oot_short_yield;   // DM_OOT_SHORT_YIELD: 1 the named threads, 2 every thread once it waits in a yield loop
 static int g_core_preempt;   // also check already-runnable peers after every thread SVC (profile / DM_PREEMPT)
 
 static pthread_mutex_t G = PTHREAD_MUTEX_INITIALIZER;
@@ -534,7 +534,7 @@ static void *thread_main(void *p) {
     // The guest has named the thread before StartThread. Use the full name before the platform truncates it.
     char nb[48], hn[64];
     const char *name = thr_name(t, nb, sizeof nb);
-    t->short_yield = g_oot_short_yield && (!strncmp(name, "BaseProcExecutor", sizeof "BaseProcExecutor" - 1) ||
+    t->short_yield = g_oot_short_yield == 1 && (!strncmp(name, "BaseProcExecutor", sizeof "BaseProcExecutor" - 1) ||
                                          !strncmp(name, "ModuleSystemWorker", sizeof "ModuleSystemWorker" - 1));
     snprintf(hn, sizeof hn, "%#x %s", t->handle, name);
     plat_thread_set_name(hn);
@@ -805,13 +805,13 @@ uint32_t svc_thread_main_init(void) {
     g_guest_wait_trace = wait_trace && atoi(wait_trace) != 0;
 #ifdef __ANDROID__
     const char *short_yield = getenv("DM_OOT_SHORT_YIELD");
-    g_oot_short_yield = short_yield && atoi(short_yield) != 0;
+    g_oot_short_yield = short_yield ? atoi(short_yield) : 0;
 #endif
     { const char *e = getenv("DM_PREEMPT"); g_core_preempt = e ? atoi(e) != 0 : DM_GAME_CORE_PREEMPT; }
     pause_install();
     hitch_init();
     thr_t *t = calloc(1, sizeof *t);
-    t->short_yield = g_oot_short_yield;
+    t->short_yield = g_oot_short_yield == 1;
     wait_cv_init(&t->cv); wait_cv_init(&t->pcv);
     // Its affinity is its ideal core alone, as Horizon creates every thread (Mesosphere KThread::Initialize); it was 7, which a same-core handoff now takes for a thread that can run elsewhere (dm_yield_to_core_peers)
     t->started = t->entered = 1; t->prio = 44; t->core = 0; t->mask = 1; t->pt = pthread_self(); t->mport = plat_thread_of(t->pt); t->host_work = &dm_host_work;
@@ -1187,7 +1187,9 @@ static void thr_yield(thr_t *me, const uint64_t *regs) {
     me->nyield++; if (me->yrun_svc + 1 != me->nsvc || moved) me->yrun_t0 = y0; me->yrun_svc = me->nsvc; me->yrun_sig2 = me->yrun_sig; me->yrun_sig = sig;
     // Linux sched_yield() can leave OoT's frame workers runnable for tens of milliseconds before they resume.
     // Use a 10 us timed wait for the SDK's YieldThread (-1) on the affected threads until the normal back-off starts.
-    if (!moved) yield_for(me, y0 - me->yrun_t0, me->short_yield && (int64_t)regs[0] == -1 ? 10000 : 0);
+    // DM_OOT_SHORT_YIELD=2: the same for any thread of any game from the second yield of a run without progress (a wait); a single yield still returns at once
+    int brief = me->short_yield || (g_oot_short_yield == 2 && me->yrun_t0 != y0);
+    if (!moved) yield_for(me, y0 - me->yrun_t0, brief && (int64_t)regs[0] == -1 ? 10000 : 0);
     me->poll_ret = now_ns();
     if (me->handle == 0x1001) { g_main_yield_ns += me->poll_ret - y0; g_main_yield_n++; }
 }
