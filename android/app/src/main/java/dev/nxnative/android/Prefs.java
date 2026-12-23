@@ -726,7 +726,8 @@ final class Prefs {
     }
     /**
      * Texture detail (per game; the Advanced rows DM_VK_TEX_SOFT and DM_VK_TEX_SOFT_LEVELS hold it, also set on the Advanced page and by the fix finder): 0 Full (DM_VK_TEX_SOFT=0), 1 Softer (soft textures,
-     * one level left out), 2 Softest (DM_VK_TEX_SOFT_LEVELS=2; 3 from the Advanced row shows as Softest too). Unset: the profile's, texDetailDefault
+     * one level left out), 2 Softest (DM_VK_TEX_SOFT_LEVELS=2; 3 from the Advanced row shows as Softest too). Unset is Automatic: full detail (or the profile's, texDetailDefault),
+     * softer by itself only while the scene does not fit the memory (DM_VK_TEX_SOFT_AUTO) or with RAM saver Strong
      */
     static int texDetail(Context c, String titleId) {
         strongMoved(c, titleId);   // (the game page shows this row before RAM saver's)
@@ -735,7 +736,7 @@ final class Prefs {
         String lv = AdvancedSettings.effective(c, "DM_VK_TEX_SOFT_LEVELS", titleId);
         return lv != null && !"1".equals(lv) ? 2 : 1;   // (2 or 3 levels show as Softest)
     }
-    /** Full, or Softer for a profile with tex_soft on (Ocarina of Time, Mario Kart World): what the host does with no DM_VK_TEX_SOFT line */
+    /** Full, or Softer for a profile with tex_soft on (none now): what the host does with no DM_VK_TEX_SOFT line */
     static int texDetailDefault(String titleId) { Profile p = Profile.of(titleId); return p != null && p.texSoft ? 1 : 0; }
     static boolean ownTexDetail(Context c, String titleId) { return AdvancedSettings.own(c, "DM_VK_TEX_SOFT", titleId) != null || AdvancedSettings.own(c, "DM_VK_TEX_SOFT_LEVELS", titleId) != null; }
     /** null: the profile's default (texDetailDefault) */
@@ -743,6 +744,9 @@ final class Prefs {
         AdvancedSettings.set(c, "DM_VK_TEX_SOFT", titleId, v == null ? null : v == 0 ? "0" : "1");
         AdvancedSettings.set(c, "DM_VK_TEX_SOFT_LEVELS", titleId, v == null || v == 0 ? null : String.valueOf(v));
     }
+    /** The dialog's choices: Automatic (nothing set), then texDetailNames */
+    static String[] texDetailChoices() { String[] n = texDetailNames(); return new String[] {Tx.s(R.string.game_automatic), n[0], n[1], n[2]}; }
+    static int texDetailChoice(Context c, String titleId) { int v = texDetail(c, titleId); return ownTexDetail(c, titleId) ? v + 1 : 0; }   // (texDetail first: it moves an old Strong over)
     static String[] texDetailNames() { return new String[] {Tx.s(R.string.game_texture_full), Tx.s(R.string.game_softer), Tx.s(R.string.game_texture_softest)}; }
     /** Game settings › Classic render passes (DM_VK_CLASSIC_RP): VkRenderPasses with imageless framebuffers instead of dynamic rendering. Off by default (a GPU loss on Adreno 830 with Turnip, open) */
     static boolean classicPasses(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_classic_rp", titleId), false); }

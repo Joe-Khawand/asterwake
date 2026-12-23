@@ -455,7 +455,7 @@ final class GameSettings {
         if (!aspects(prof).isEmpty())   // a profile with a native aspect mod (game.tsv variant rows labelled w:h)
             picture.add(new Ui.Setting(a, "🔳", Tx.s(R.string.game_aspect_ratio), v -> aspect(a, g, again)).value(aspectLabel(a, id)).chevron(a));
         picture.add(new Ui.Setting(a, "🧶", Tx.s(R.string.game_texture_detail), v -> texDetail(a, g, again))
-                .value(dflt(Prefs.ownTexDetail(a, id), Prefs.texDetailNames()[Prefs.texDetail(a, id)])).note(Tx.s(R.string.game_texture_detail_note)).chevron(a));
+                .value(Prefs.texDetailChoices()[Prefs.texDetailChoice(a, id)]).note(Tx.s(R.string.game_texture_detail_note)).chevron(a));
 
         // ---- Speed ----
         {   // a game the host found no limiter for (Prefs.ownRateCaps) gets the host's own frame limit, experimental, as a present-only limit
@@ -1333,8 +1333,8 @@ final class GameSettings {
                           Prefs.ownRamSaver(a, g.titleId), v -> Prefs.ramSaverLevel(a, g.titleId, v), done);
     }
     private static void texDetail(MainActivity a, Game g, Runnable done) {   // soft textures (Prefs.texDetail: DM_VK_TEX_SOFT, DM_VK_TEX_SOFT_LEVELS); read when the game starts
-        StepSlider.dialog(a, Tx.s(R.string.game_texture_detail), " · " + g.name, Prefs.texDetailNames(), Prefs.texDetail(a, g.titleId), null, null, Prefs.texDetailNames()[Prefs.texDetailDefault(g.titleId)],
-                          Prefs.ownTexDetail(a, g.titleId), v -> Prefs.texDetail(a, g.titleId, v), done);
+        StepSlider.dialog(a, Tx.s(R.string.game_texture_detail), " · " + g.name, Prefs.texDetailChoices(), Prefs.texDetailChoice(a, g.titleId), null, null, null,
+                          true, v -> Prefs.texDetail(a, g.titleId, v == null || v == 0 ? null : v - 1), done);
     }
     private static void motionSens(MainActivity a, Game g, Runnable done) {   // the phone's gyro scale (Prefs.MOTION_PCT, DM_MOTION_SENS); read when the game starts
         StepSlider.dialog(a, Tx.s(R.string.game_motion_sensitivity), " · " + g.name, Prefs.MOTION_NAMES, Prefs.motionSens(a, g.titleId), "Slower", "Faster",

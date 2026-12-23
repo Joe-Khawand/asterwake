@@ -743,7 +743,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (ComputeProgress.partsBuilt(this, id, runProfileKey)) env.add("DM_VK_PREWARM_SEED=0");   // nine minutes at Ocarina of Time's first start for less than the parts give (the Thor, 2026-12-22)
         else if (Prefs.predictPipelines(this, id)) env.add("DM_VK_PREDICT=1");   // Game settings › Predict unseen pipelines (an owned row: AdvancedSettings.active leaves it out)
         if (Prefs.ramSaver(this, id) || Prefs.ownRamSaver(this, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(this, id));   // Game settings › RAM saver: 1 On (70% of MemTotal for the process, one background compile in play), 2 Strong (also softest textures, fewer pipelines made ahead); env.txt lines win
-        // (Game settings › Texture detail is the Advanced rows DM_VK_TEX_SOFT and DM_VK_TEX_SOFT_LEVELS: they come with the Advanced lines; unset, the profile's tex_soft)
+        // (Game settings › Texture detail is the Advanced rows DM_VK_TEX_SOFT and DM_VK_TEX_SOFT_LEVELS: they come with the Advanced lines; unset, Automatic: full detail until memory runs short)
         String padMap = Prefs.padMap(this, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names
         if (!padMap.isEmpty()) env.add("DM_PAD_MAP=" + padMap);
         env.add("DM_MOTION_SENS=" + Prefs.motionFactor(this, id));   // Game settings › Controls › Motion sensitivity (the phone's gyro, 50 % unless the player chose; env.txt lines come later and win)

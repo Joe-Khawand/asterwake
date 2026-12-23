@@ -62,10 +62,6 @@ skip_layers	47eb514f6d5e9faf
 fps_target	60
 
 # ---- Graphics ----
-# Large block-compressed textures from the game's files kept without their finest level (Android; dm/games/README.md tex_soft; Game settings › Texture detail shows it as
-# the default, Softer, and Full turns it off): on the AYN Thor (2026-12-09, aw395, 12-minute routes) image-making frames of 100 ms or more 26 -> 18, all frames of 100 ms or
-# more 77 -> 63, 3,645 images evicted instead of ~6,000 (smaller images: fewer made, more kept); peak GPU memory ~400 MB higher
-tex_soft	on
 # RAM saver starts Strong on devices of 8 GB, On on 12 GB (Prefs.ramSaverDefault; the player's pick stays): without it Android closes the game in Castle Town
 # or a few minutes in (AYN Thor held to 8 and 12 GB, 2026-12-10/11)
 ram_saver	on

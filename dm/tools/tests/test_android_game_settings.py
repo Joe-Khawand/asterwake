@@ -71,6 +71,10 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('texDetail(c, titleId, null);   // (kept in its Advanced rows', prefs, 'Reset to defaults resets Texture detail')
         self.assertIn('picture.add(new Ui.Setting(a, "🧶", "Texture detail", v -> texDetail(a, g, again))', self.gs, 'a Picture row for every game')
         self.assertIn('return p != null && p.texSoft ? 1 : 0;', prefs, 'the default is Full unless the profile says tex_soft on')
+        self.assertIn('return ownTexDetail(c, titleId) ? v + 1 : 0;', prefs, 'nothing chosen shows as Automatic, the first choice')
+        self.assertIn('v == null || v == 0 ? null : v - 1', self.gs, 'Automatic clears the stored choice')
+        for g in (REPO / 'dm/games').glob('*/game.tsv'):
+            self.assertNotRegex(g.read_text(encoding='utf-8'), r'(?m)^tex_soft\s+on', f'{g}: no game needs softer textures set for it')
 
     def test_step_slider_default_locks(self):   # Default ticked: the slider can't move (a move was dropped at OK); unticked: OK keeps where the slider is
         ss = (SRC / 'StepSlider.java').read_text(encoding='utf-8')
