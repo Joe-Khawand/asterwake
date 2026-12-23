@@ -2774,7 +2774,7 @@ static uint32_t d_levels_of(const tex_t *t) { return t->d.levels ? (uint32_t)t->
 // dropping those pages (madvise) frees nothing; releasing them would take splitting the pool's allocation (open). DM_VK_TEX_SOFT=0 / 1 overrides the profile (live: images made from then on)
 static int g_soft_auto, g_soft_tight;   // (under g_tmu) DM_VK_TEX_SOFT_AUTO found that the scene's images hardly fit; for how many texture limit updates in a row (vksoft_auto)
 static int soft_on(void) {
-    // The profile's tex_soft (Mario Kart World: memory; Ocarina of Time: fewer image-making hitches); DM_VK_TEX_SOFT=0 / 1 wins (Game settings › Texture detail)
+    // A profile's tex_soft (none sets it now); DM_VK_TEX_SOFT=0 / 1 wins (Game settings › Texture detail: Full, Softer; Automatic sets neither)
     int on = VKA_ENV("DM_VK_TEX_SOFT", vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) ? 1 : DM_GAME_TEX_SOFT || g_soft_auto) != 0;   // (RAM saver Strong: on in every game)
     static _Atomic int logged; if (on && !atomic_exchange(&logged, 1)) VLOGQ(tex, "soft textures: large block-compressed textures from the game's files kept without their finest level (profile tex_soft or Texture detail; DM_VK_TEX_SOFT=0, Full, turns it off)");
     return on;
@@ -3197,6 +3197,7 @@ static void img_evict_locked(vka_img *im) { img_evict_(im, 1, RC_AGE); }
 // set larger than the limit stays (logged), as uploading it again every frame costs far more than the memory
 static uint64_t g_img_lim, g_lim_frame, g_prune_dry, g_img_ws, g_img_keep, g_img_keep_fr;   // g_img_ws: the working set at the last limit update (vktl_in ws_bytes); g_img_keep, g_img_keep_fr: what the prune keeps, in bytes and frames (vktl_keep_set, vktl_keep_frames)
 static uint64_t g_img_base_lim;   // the ordinary limit also governs eviction of GPU-written images
+static uint64_t g_atlas_lim;      // the same without DM_VK_IMG_CAP_MB: light atlases are made ahead by what the device holds, a cap must not make them late
 static struct {
     uint64_t budget, anon, swap, gpu, placed, cache, cap, slack, keep, dry_bytes, dry_frame, drain_freed, remade, remade_bytes, evicted, evicted_bytes;   // placed: the placed pools in the total (vktl_saver_total_placed)
     const char *gpu_source;
@@ -3227,6 +3228,12 @@ static uint64_t img_used_bytes(uint64_t cur_frame, uint64_t frames) {   // calle
         const vka_img *im = g_live[i];
         if (im->last_frame && cur_frame >= im->last_frame && cur_frame - im->last_frame <= frames) b += im->bytes;
     }
+    return b;
+}
+// What DM_VK_IMG_CAP_MB leaves alone: images used within `frames`, GPU-written ones, whose content is nowhere else, and light atlases, which no draw names (pool_keep in vka_tex_prune_locked keeps them: evicted, they came back black)
+static uint64_t img_stay_bytes(uint64_t cur_frame, uint64_t frames) {   // caller holds g_tmu
+    uint64_t b = 0;
+    for (int i = 0; i < g_nlive; i++) if (g_live[i]->gpu_owned || g_live[i]->atlas_bytes || vktl_skip_keep(frames, cur_frame, g_live[i]->last_frame)) b += g_live[i]->bytes;
     return b;
 }
 static uint64_t img_ws_bytes(uint64_t cur_frame) { return img_used_bytes(cur_frame, VKTL_WS_FRAMES); }
@@ -3435,6 +3442,14 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
                                                 imgs / 1048576.0, in.ws_bytes / 1048576.0, load ? 0.0 : (g_img_evict_b - eb) / 1048576.0);
     }
     g_img_keep_fr = vktl_keep_frames(&in, &cfg, keep_frames);
+    // DM_VK_IMG_CAP_MB=<MiB> (live, default 0 = off): at most that many MiB of images kept, however much memory is free. RAM saver has its own ceiling and leaves this one out
+    uint64_t uncapped = lim, cap = env <= 0 && !saver && !load ? (uint64_t)(VKA_ENV("DM_VK_IMG_CAP_MB", 0) > 0 ? VKA_ENV("DM_VK_IMG_CAP_MB", 0) : 0) << 20 : 0;
+    g_atlas_lim = uncapped;
+    if (cap && cap < lim) {
+        uint64_t fr = keep_frames > VKTL_WS_FRAMES ? (uint64_t)keep_frames : 300, stay = img_stay_bytes(cur_frame, fr);
+        lim = g_img_base_lim = vktl_image_cap(lim, cap, stay);
+        if (lim < uncapped) { g_img_keep_fr = fr; if (stay > g_img_keep) g_img_keep = stay; }
+    }
     if (saver) {
         static int source_logged;
         int frames = vktl_saver_keep_frames(vklr_keep_window(VKA_ENVF("DM_VK_RAM_SAVER_KEEP_FRAMES", NAN), cfg.saver, g_img_tight, VKTL_SAVER_KEEP_FRAMES));
@@ -3477,15 +3492,15 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
                                                  in.ws_bytes / 1048576.0, in.mem_avail / 1048576.0, vktl_reserve(in.mem_total, &cfg, pressed) / 1048576.0);
     }
     g_img_lim = lim; g_img_ws = in.ws_bytes;
-    if (VKA_ENV("DM_VK_TEX_SOFT_AUTO", 1) && !g_soft_auto && (g_soft_tight = vksoft_auto(g_soft_tight, in.ws_bytes, lim)) >= VKSOFT_AUTO_RUN) {
-        g_soft_auto = 1; VLOGQ(tex, "soft textures: on by themselves, the scene's images take %.0f MiB of the %.0f MiB this device can hold (DM_VK_TEX_SOFT_AUTO)", in.ws_bytes / 1048576.0, lim / 1048576.0);
+    if (VKA_ENV("DM_VK_TEX_SOFT_AUTO", 1) && !g_soft_auto && (g_soft_tight = vksoft_auto(g_soft_tight, in.ws_bytes, cap ? uncapped : lim)) >= VKSOFT_AUTO_RUN) {
+        g_soft_auto = 1; VLOGQ(tex, "soft textures: on by themselves, the scene's images take %.0f MiB of the %.0f MiB this device can hold (DM_VK_TEX_SOFT_AUTO)", in.ws_bytes / 1048576.0, (cap ? uncapped : lim) / 1048576.0);
     }
     if (saver_log_due) { saver_log_ns = tnow; img_saver_log(0); }
     uint64_t d = lim > old ? lim - old : old - lim;
     static _Atomic int nl;
     if ((!old || d >= 512 * VKTL_MIB) && atomic_fetch_add(&nl, 1) < 16) {
         if (env > 0) VLOG("image cache limit %llu MiB (DM_VK_IMG_LIMIT_MB; images %.0f MiB)", (unsigned long long)(lim >> 20), imgs / 1048576.0);
-        else if (lim == g_img_base_lim && lim < measured) VLOGQ(tex, "image cache limit %llu MiB: the profile's ceiling on a low-RAM device (low_ram_img_cache_max_mb; measured %llu MiB): images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB",
+        else if (lim == g_img_base_lim && lim < measured) VLOGQ(tex, "image cache limit %llu MiB: a ceiling (DM_VK_IMG_CAP_MB, or the profile's low_ram_img_cache_max_mb on a low-RAM device; measured %llu MiB): images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB",
                                       (unsigned long long)(lim >> 20), (unsigned long long)(measured >> 20), imgs / 1048576.0, in.mem_total / 1048576.0, in.mem_avail / 1048576.0);
         else VLOGQ(tex, "image cache limit %llu MiB: images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB (reserve %.0f), image heap %.0f MiB, budget %.0f MiB, usage %.0f MiB%s",
                   (unsigned long long)(lim >> 20), imgs / 1048576.0, in.mem_total / 1048576.0, in.mem_avail / 1048576.0, vktl_reserve(in.mem_total, &cfg, pressed) / 1048576.0,
@@ -5881,7 +5896,7 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
     // (docs/reference/rendering.md "Textures read only through the pool were never made", issue #97). Open: make such a texture at its first read through the pool
     // A slot the GPU read through the pool while it held the null view (PFB_WANT, "Texture pool reads") is made here as a first use: the image the read asked for
     int want = g_pfb_st && (g_pfb_st[id] & PFB_WANT), eager = want || VKA_ENV("DM_VK_EAGER_TEX", 0);
-    int atlas = atlas_prefetch() && light_atlas(e) && vktl_atlas_room(g_atlas_bytes, g_img_base_lim);
+    int atlas = atlas_prefetch() && light_atlas(e) && vktl_atlas_room(g_atlas_bytes, g_atlas_lim);
     if (atlas) eager = 1;
     if (want) g_pfb_st[id] &= (uint8_t)~PFB_WANT;
     // A texture object whose storage and shape a live image already holds (another texture object over the same storage drew it or uploaded it) reads that image now:

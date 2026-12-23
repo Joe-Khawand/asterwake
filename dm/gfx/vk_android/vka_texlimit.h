@@ -198,6 +198,13 @@ static inline uint64_t vktl_saver_live_limit(uint64_t cap, uint64_t slack, uint6
     uint64_t live = vktl_sub(cap, slack);
     return live > keep ? live : keep;
 }
+// DM_VK_IMG_CAP_MB: a fixed ceiling on the images kept, over the measured limit. `stay` is what may not go for it (images of the last frames, GPU-written ones); the cache keeps
+// an eighth more than that, so a scene that needs more than the cap is neither evicted and made again nor searched every frame
+static inline uint64_t vktl_image_cap(uint64_t limit, uint64_t cap, uint64_t stay) {
+    if (!cap) return limit;
+    if (cap < stay + stay / 8) cap = stay + stay / 8;
+    return cap < limit ? cap : limit;
+}
 static inline uint64_t vktl_saver_limit(uint64_t limit, uint64_t cap) { return cap && cap < limit ? cap : limit; }
 // The limit in bytes; floor when nothing is known. MemAvailable under the reserve with DM_VK_IMG_DEFICIT=1 (live, default 0 = off): half the shortfall comes off the cache's own bytes at each update, so
 // the images outside the working set give it back (the prune never goes under the working set, vktl_target). Without it the limit stayed at the cache's own size while

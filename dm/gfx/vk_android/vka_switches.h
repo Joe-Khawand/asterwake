@@ -250,6 +250,7 @@
     X(DM_VK_IMG_LOAD_STAGE,      1, live, tex, "", 0, "Strong uses 16 MiB batches with 32 MiB in flight and releases small image spares during area loads and for 3 s after") \
     X(DM_VK_IMG_GPU_AVAIL_MB,    0, live, tex, "", 0, "=<MiB>: GPU-written images unused for 120 frames may be evicted while MemAvailable is under this many MiB") \
     X(DM_VK_IMG_GPU_REDRAWN,     1, live, tex, "", 0, "=0: under memory pressure any GPU-written image unused 120 frames may go, also one drawn once (its content is lost: Ocarina's plaid floor); default 1: only one the game draws again before reading") \
+    X(DM_VK_IMG_CAP_MB,          0, live, tex, "", 0, "=<MiB>: at most that many MiB of images kept, however much memory is free (default 0: off)") \
     X(DM_VK_IMG_HOLD,            0, live, tex, "", 0, "1: while MemAvailable is under the reserve the texture cache's limit does not rise above the last one") \
     X(DM_VK_IMG_KEEP_FRAMES,     VKS_AT_USE, live, tex, "", 0, "=<frames>: while the file-backed pools' deficit gives memory back, every image used in the last that many frames stays (default 300)") \
     X(DM_VK_IMG_LIMIT_MB,        0, live, tex, "", 0, "=<MiB>: the texture cache's limit instead of the measured one and of the profile's low_ram_img_cache_max_mb...") \
@@ -537,7 +538,7 @@
     X(DM_VK_TEX_RELOAD,          VKS_AT_USE, live, tex, "", 1, "=<serial>[,...]: reloads those textures from guest memory once per change") \
     X(DM_VK_TEX_RETYPE,          1, live, tex, "", 0, "0: a graphics stage's float textures and images bound to texture views of an integer format (R16G16_UINT,...") \
     X(DM_VK_TEX_SCOPED,          0, restart, tex, "", 0, "Expire views by texture serial bucket when a mapping is removed.") \
-    X(DM_VK_TEX_SOFT,            VKS_AT_USE, live, tex, "", 0, "0 / 1: overrides the profile's tex_soft (on by default; Game settings › Texture detail Full is 0): large block-compressed...") \
+    X(DM_VK_TEX_SOFT,            VKS_AT_USE, live, tex, "", 0, "0 / 1: overrides the profile's tex_soft (Game settings › Texture detail: Full is 0, Softer 1, Automatic unset): large block-compressed...") \
     X(DM_VK_TEX_SOFT_AUTO,       1, live, tex, "", 0, "0: soft textures do not turn on by themselves when the scene's own images keep taking seven eighths of the texture limit") \
     X(DM_VK_TEX_SOFT_LEVELS,     VKS_AT_USE, live, tex, "", 0, "=<n>: how many of the finest levels a soft texture (DM_VK_TEX_SOFT) leaves out, 1 to 3, at least two levels...") \
     X(DM_VK_TEX_SPV,             VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<file>:<binding>[,…]: SPIR-V modules and the set 0 binding of a float texture (combined image and sampler,...") \

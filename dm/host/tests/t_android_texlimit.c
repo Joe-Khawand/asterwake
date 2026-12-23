@@ -601,6 +601,9 @@ int main(void) {
     CHECK(!vktl_age_auto(0, GIB) && !vktl_age_auto(16 * GIB, 0) && !vktl_age_auto(16 * GIB, 4 * GIB), "age: nothing goes while a quarter of RAM is available, or unread");
     CHECK(vktl_age_auto(16 * GIB, 3 * GIB) == 3600 && vktl_age_auto(16 * GIB, 2 * GIB) == 1800, "age: two minutes at 30 fps, one when RAM is shorter");
     CHECK(vktl_park_keep_max(16 * GIB) == 256 * MIB && vktl_park_keep_max(8 * GIB) == 128 * MIB && vktl_park_keep_max(0) == 256 * MIB, "kept parked images: a 64th of RAM");
+    CHECK(vktl_image_cap(8 * GIB, 0, GIB) == 8 * GIB && vktl_image_cap(8 * GIB, 2 * GIB, GIB) == 2 * GIB, "image cap: off, and over a small scene");
+    CHECK(vktl_image_cap(8 * GIB, GIB, 2 * GIB) == 2 * GIB + 256 * MIB, "image cap: a scene that needs more keeps it, with room to load");
+    CHECK(vktl_image_cap(GIB, 2 * GIB, 0) == GIB && vktl_image_cap(GIB, 512 * MIB, 4 * GIB) == GIB, "image cap: never raises the measured limit");
     if (!fails) printf("t_android_texlimit: ok\n");
     return fails != 0;
 }
