@@ -73,9 +73,19 @@ class UnityPassPairsTests(unittest.TestCase):
             return struct.pack('<4i', 0, 0, len(ctl), len(code)) + ctl + code
         programs = [(19, 0, decoded(vertex)), (19, 8, decoded(fragment))]
         pairs, found = self.read(obj, programs)
-        self.assertEqual(pairs, {(key(vertex), key(fragment))})
+        self.assertEqual(pairs, {(key(vertex), key(fragment)), (key(vertex), key(fragment), 'play')})
         self.assertEqual(split.var_pairs(found), set())  # The two blob indices alone cannot pair them.
         self.assertEqual([p[1:] for p in found], [vertex, fragment])
+
+    def test_play_pairs_follow_the_keywords_in_force(self):
+        plain, fog = shader('vs'), shader('vs', tag=1)
+        base, fogged, bump, bump_fog = (shader('ps', tag=i) for i in range(4))
+        other = shader('vs', tag=9)   # another pass
+        obj = shader_object(shader_pass([0, 1], [2, 3, 4, 5]), shader_pass([6], [2]))
+        programs = {(19, i): p for i, p in enumerate((plain, fog, base, fogged, bump, bump_fog, other))}
+        words = {(19, 1): {'FOG'}, (19, 3): {'FOG'}, (19, 4): {'BUMP'}, (19, 5): {'FOG', 'BUMP'}}   # BUMP is the pixel stage's own
+        want = {(plain, base), (fog, fogged), (plain, bump), (fog, bump_fog), (other, base)}
+        self.assertEqual(split.unity_play_pairs(obj, programs, words), {(key(v), key(f), 'play') for v, f in want})
 
     def test_combined_program_keeps_its_existing_pair(self):
         vertex, fragment = shader('vs'), shader('ps', (1,))

@@ -3830,8 +3830,31 @@ def unity_pass_pairs(o, programs):
                 pairs.update((v, f) for v in stages['vs'] for f in cover)
     return pairs
 
+def unity_play_pairs(o, programs, keywords):
+    """Legacy one-stage programs → {(vertex key, pixel key, 'play')}: the pairs a pass draws with, for the pipelines made before play (source-programs.tsv; not the padding tables).
+    Unity picks each stage by itself for the keywords in force: the variant that shares the most of them, one with a keyword that is off only when nothing else is left. The keywords of
+    every variant of either stage are tried, so both stages' variants are all met. keywords: {(platform, blob index): the variant's keyword names}. A draw whose keywords no single variant
+    names in full may still ask for a pair not listed here; play makes that one as before"""
+    pairs = set()
+    for sub in (o.get('m_ParsedForm') or {}).get('m_SubShaders', []):
+        for p in sub.get('m_Passes', []):
+            for plat in {plat for plat, _ in programs}:
+                stages = []
+                for field, stage in (('progVertex', 'vs'), ('progFragment', 'ps')):
+                    at = {(plat, sp.get('m_BlobIndex')) for sp in (p.get(field) or {}).get('m_SubPrograms', [])}
+                    stages.append({(frozenset(keywords.get(k, ())), skey(*programs[k][1:])) for k in at if k in programs and programs[k][0] == stage})
+                if not all(stages): continue
+                for want in {kw for st in stages for kw, _ in st}:
+                    picked = []
+                    for st in stages:
+                        score = lambda kw: len(kw & want) - 16 * len(kw - want)
+                        best = max(score(kw) for kw, _ in st)
+                        picked.append([key for kw, key in st if score(kw) == best])
+                    pairs.update((v, f, 'play') for v in picked[0] for f in picked[1])
+    return pairs
+
 def unity_shaders(d, label, out, trees):
-    """Shaders and compute shaders in a UnityFS bundle or serialized file → out and legacy pass pairs; raises NoTree when no type tree is available"""
+    """Shaders and compute shaders in a UnityFS bundle or serialized file → out and legacy pass pairs (those of three items: unity_play_pairs); raises NoTree when no type tree is available"""
     import unityfs
     if COMMON is None: red(f'{label}: a Unity asset, but main has no Unity common string table')
     pairs = set(); empty = []   # the subprograms without code (below)
@@ -3841,17 +3864,17 @@ def unity_shaders(d, label, out, trees):
         for cid, pid, o in unityfs.serialized_objects(x, COMMON, {unityfs.CLASS_SHADER}, trees):
             name = o['m_ParsedForm']['m_Name'] if 'm_ParsedForm' in o else o.get('m_Name', '?')
             stages = unity_stages(o)
-            legacy = {}
+            legacy, keywords = {}, {}
             for plat, k, sp in unityfs.shader_programs(o, unity_code_blobs(o)):
                 where = f'{label}{":" + node if node else ""}#{name}#var{plat}.{k}'
                 # a blob entry of 0 bytes, or one whose program code is 0 bytes, is no program: left out and counted, as unity_compute does for a kernel without
                 # code. Reading it raised, and the whole file went as unreadable. None was met in a game's files yet
-                code = unityfs.subprogram(sp)[4] if sp else b''
+                _, _, kw, lkw, code, _ = unityfs.subprogram(sp) if sp else (0, 0, [], [], b'', 0)
                 if not code: empty.append(where); continue
                 programs = unity_program(code, where, stages.get(k))
                 out.extend((where, st, ctl, cd) for st, ctl, cd in programs)
-                if len(code) >= 0x14 and code[0x10:0x14] == CTL_MAGIC: legacy[plat, k] = programs[0]
-            pairs |= unity_pass_pairs(o, legacy)
+                if len(code) >= 0x14 and code[0x10:0x14] == CTL_MAGIC: legacy[plat, k], keywords[plat, k] = programs[0], {*kw, *lkw}
+            pairs |= unity_pass_pairs(o, legacy) | unity_play_pairs(o, legacy, keywords)
         out.extend(unity_compute(x, f'{label}{":" + node if node else ""}', trees))
         out.extend(unity_text_glslc(x, f'{label}{":" + node if node else ""}'))
     if empty: print(f'unity shaders: {len(empty)} subprogram(s) without code left out (first: {empty[0]})', flush=True)   # counted, not silent
@@ -4940,7 +4963,7 @@ def scan_buffer(d, path, rel, head, found, trees):
         import unityfs
         try: pairs = unity_shaders(d, '/' + rel, found, trees if not TREES else dict(TREES))
         except unityfs.NoTree: return rel, {}, set(), 'defer'
-        return rel, uniq_keys(found), var_pairs(found) | {(a, b, 'prog') for a, b in pairs}, trees
+        return rel, uniq_keys(found), var_pairs(found) | {x if len(x) == 3 else (*x, 'prog') for x in pairs}, trees
     elif not may_hold_shaders(d):
         if not GENERIC: return rel, {}, set(), {}
         gen_more(found, d, '/' + rel)   # no marker in its bytes: its streams may hold programs
@@ -5837,10 +5860,11 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
                 pairs |= pr
                 for p in pr:
                     if len(p) == 2: observed.add(p)
-                    elif p[2:] in (('bahs',), ('mesh',)): observed.add(p[:2])   # (a mesh shader stands in the vertex shader's column)
+                    elif p[2:] in (('bahs',), ('mesh',), ('play',)): observed.add(p[:2])   # (a mesh shader stands in the vertex shader's column)
         if observed: source_pairs.update(observed)
     del results
     mesh_pairs = {x for x in pairs if x[2:] in (('mesh',), ('task',))}; pairs -= mesh_pairs
+    pairs = {x for x in pairs if x[2:] != ('play',)}   # (counted above; the padding tables stay as they were)
     prog = {(a, b) for a, b, *t in pairs if t} - pairs; pairs = {x for x in pairs if len(x) == 2}
     sp, cover = separable_pairs(keys); pairs |= sp
     if cover: print(f'single-stage programs: {len({v for v, _ in sp}):,} vertex shaders are paired with a cover of {len(cover)} pixel shader(s) ({" ".join(cover)})')
