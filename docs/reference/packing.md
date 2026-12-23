@@ -381,6 +381,13 @@
 - **Fix:** general: `ComputeProgress.builtOnce` notes the identity of a complete compute record; Play asks only when that identity is another one or nothing was ever complete. The game's start then also skips the wait for a list of earlier pipelines (`partsBuilt`). An update that changes the library, the driver or a build switch still asks when no older library can play. Tests: `test_android_gpu_prepare.py`. Not yet run on a phone.
 - **Found on:** Mario Kart World; applies to every game with shader parts.
 
+### A game's update does not go on after playing, or waits for another game's paused job (Android)
+
+- **Symptom:** (Android) the driver's pass over a game's shaders stops when a game starts and goes on only once the launcher's Home is opened again; or the updates of all other games wait for as long as one game's Prepare is paused by Pause. The card says "paused" without a reason.
+- **Cause:** `PackService.finishGpu` ended the service when a game needed the GPU, and Android 12 and later do not let an app in the background start it again. `acceptGpuRecheck` and `Ondevice.drainGpuQueue` refused every pass while another job was unfinished, also one that only the player can continue.
+- **Fix:** general: the pass gives the GPU to the game, waits in the service and goes on when the game has ended (if Android ends the waiting process, Home goes on from the state on disk). A job that failed or was paused by the player, by Android's time limit or by a refused start (`Job.stopped`) holds up no other game's pass, and stays the remembered job with its Resume. The card of a paused update adds the reason. A pause by the time limit still goes on while the phone charges or with Resume, one by a refused start only with Resume. The preparing process stays in memory while the game runs, as it did for the earlier steps. Tests: `test_android_gpu_prepare.py`. Not yet run on a phone.
+- **Found on:** no single game; read from the code after paused jobs of Kirby Air Riders and PRAGMATA (both paused with Pause).
+
 ### Prepare stays at 1 % while it rewrites the code
 
 - **Symptom:** Prepare's bar sits at 1 % under "Rewriting the game code" for minutes, with no count, and looks stalled; players reported it on 0.2.1.

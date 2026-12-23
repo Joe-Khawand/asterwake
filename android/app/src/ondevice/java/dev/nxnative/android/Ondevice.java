@@ -961,7 +961,7 @@ final class Ondevice {
             if (gpuQueue.isEmpty() || gpuSent != null || !a.homeForeground() || !resumed || alive()
                     || sampleAny() || GameCopy.running()
                     || SystemClock.elapsedRealtime() < sampleNotBefore || gameRunning(a)) return;
-            Job j = job != null && !"done".equals(job.state())
+            Job j = job != null && !"done".equals(job.state()) && !job.stopped()
                     ? (job.interruptedGpuPass() ? gpuQueue.get(job.file) : null) : gpuQueue.values().iterator().next();
             if (j == null || PackUi.busy(j.titleId())) return;
             gpuQueue.remove(j.file);

@@ -326,7 +326,7 @@ public final class PackService extends Service {
         stopReason = null;
         heatOverride = false;   // asked again for each run of the job
         if (userStart) { j.resumeGpuByUser(); j.endedAll(); }
-        Job.remember(this, j.file);
+        if (!receiptOnly || otherDone(j)) Job.remember(this, j.file);   // a stopped job of another game keeps its card and its Resume
         recheckReply = reply;
         gpuRecheckOnly = receiptOnly || j.gpuRecheck() && !j.apkChanged() && j.next() < 0;
         worker = new Thread(this::work, "nxpack-job");
@@ -660,11 +660,17 @@ public final class PackService extends Service {
 
     private boolean acceptGpuRecheck(Job j) {
         if (j == null || !j.homeGpuPass(this) || Ondevice.gameRunning(this)) return false;
+        if (otherDone(j)) return true;
+        try { return Job.read(Job.remembered(this)).stopped(); }
+        catch (IOException e) { return false; }
+    }
+
+    /** Whether no other game's unfinished job is the remembered one */
+    private boolean otherDone(Job j) {
         File other = Job.remembered(this);
-        if (other != null && !other.equals(j.file) && other.isFile()) try {
-            if (!"done".equals(Job.read(other).state())) return false;
-        } catch (IOException e) { return false; }
-        return true;
+        if (other == null || other.equals(j.file) || !other.isFile()) return true;
+        try { return "done".equals(Job.read(other).state()); }
+        catch (IOException e) { return false; }
     }
 
     private void work() {
@@ -840,9 +846,15 @@ public final class PackService extends Service {
         while (waitWhileAuto(j)) {
             if (gameNeedsGpu(j, scope)) {
                 j.stepNote("pack", getString(R.string.prepare_gpu_wait_game));
-                j.deferGpuForPlay();
-                if (stopReason != null) j.state("paused", stopReason, null);
-                return false;
+                j.deferGpuForPlay();   // on disk too: if Android ends this process meanwhile, Home goes on with the pass
+                save(j, true);
+                if (wake.isHeld()) wake.release();
+                // Waits here: a service that ended could not start again until Home is in front, and a game may be left for another launcher
+                synchronized (lock) {
+                    while (stopReason == null && gameNeedsGpu(j, scope)) lock.wait(PLAY_POLL_MS);
+                }
+                if (stopReason == null) j.state("running", null, null);
+                continue;
             }
             if (!wake.isHeld()) wake.acquire(WAKE_MS);
             j.stepNote("pack", getString(R.string.prepare_gpu));

@@ -1328,6 +1328,10 @@ public final class MainActivity extends Activity {
                 done = true;
                 continue;
             }
+            if (j == null) {   // its own update stopped and waits for the player, while the launcher remembers another game's job
+                Job own = stoppedJob(new File(g.gameDir), g.titleId);
+                if (own != null && own.stopped()) j = own;
+            }
             if (j == null) {   // no update runs for this card: say why instead of "updating" with no count
                 boolean busy = Ondevice.busy(this);
                 if (!busy && !Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))) {
@@ -1347,7 +1351,8 @@ public final class MainActivity extends Activity {
                 continue;
             }
             if (j.currentStep().equals("rewrite")) { state(e.getKey(), s.equals("running") ? Tx.s(R.string.home_ready_updating_game_code) : Tx.s(R.string.home_ready_game_code_update_paused), R.color.bn_leaf, s.equals("running") ? ST_SOFT | ST_WORKING : ST_SOFT); continue; }   // (its progress once the rewrite step reports one)
-            state(e.getKey(), ShaderLibs.updatingText(java.util.Locale.getDefault(), j.shadersDone(), j.shadersTotal(), Job.etaText(j.shadersEta()), !s.equals("running")), R.color.bn_leaf, s.equals("running") ? ST_SOFT | ST_WORKING : ST_SOFT);
+            state(e.getKey(), ShaderLibs.updatingText(java.util.Locale.getDefault(), j.shadersDone(), j.shadersTotal(), Job.etaText(j.shadersEta()), !s.equals("running"))
+                    + (s.equals("paused") ? "\n" + Job.reasonText(j.reason()) : ""), R.color.bn_leaf, s.equals("running") ? ST_SOFT | ST_WORKING : ST_SOFT);
         }
         if (done) { refresh(); return; }   // the new library is in: the cards' states are checked again ("Ready")
         updateUi.postDelayed(updateRun, 2000);

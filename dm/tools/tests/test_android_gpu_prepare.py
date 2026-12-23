@@ -286,11 +286,16 @@ public class Handoff {
     Job job; boolean gpuRecheckOnly;
     Object lock = new Object();
     Wake wake = new Wake();
-    static final long WAKE_MS = 1;
+    static final long WAKE_MS = 1, PLAY_POLL_MS = 1;
+    boolean pauseInGame; int waits;
     File getNoBackupFilesDir() { return new File("."); }
     String getString(int id) { return Integer.toString(id); }
     boolean waitWhileAuto(Job j) { return stopReason == null; }
-    void save(Job j, boolean send) {}
+    void save(Job j, boolean send) {
+        if (!"paused".equals(j.state()) || !"game".equals(j.reason())) return;
+        waits++;
+        if (pauseInGame) stopReason="user"; else Ondevice.polls=3;   // the game ends some polls later
+    }
     void keepOlder(Job j) {}
     void stepLog(Job j, String s) {}
     static class R { static class string { static int prepare_gpu_wait_game=1, prepare_gpu=2, prepare_gpu_failed=3; } }
@@ -327,7 +332,7 @@ public class Handoff {
         PHASE
         ELIGIBILITY
     }
-    static class Ondevice { static boolean game; static boolean gameRunning(Handoff h) { return game; } }
+    static class Ondevice { static boolean game; static int polls; static boolean gameRunning(Handoff h) { if (polls>0 && --polls==0) game=false; return game; } }
     static class DumpLayout {
         static class Found { String error, titleId="id"; JobProfile profile=new JobProfile(); }
         static class JobProfile { String buildKey="key"; }
@@ -341,7 +346,7 @@ public class Handoff {
             switch(mode) {
                 case "stop": h.stopReason="user"; r.cancelled=interrupted.getAsBoolean(); break;
                 case "busy": mode="succeed"; r.cancelled=true; break;
-                case "play": Ondevice.game=true; r.cancelled=interrupted.getAsBoolean(); break;
+                case "play": mode="succeed"; Ondevice.game=true; r.cancelled=interrupted.getAsBoolean(); break;
                 case "succeed": r.complete=true; break;
                 case "partial": break;
                 case "dies": r.again=true; break;
@@ -381,7 +386,13 @@ public class Handoff {
         j.recheck=true; check(service.gameNeedsGpu(j, j.file)); j.recheck=false; Ondevice.game=false;
         Job.other = new Job(); Job.other.file = File.createTempFile("other", ".job"); Job.other.file.deleteOnExit();
         for (String state : new String[]{"pending","running","paused","failed"}) {
-            Job.other.stage=state; check(!service.acceptGpuRecheck(j));
+            Job.other.stage=state; check(service.acceptGpuRecheck(j) == state.equals("failed") && !service.otherDone(j));
+        }
+        // a job that waits for the player holds no other game's pass up; one that goes on by itself does
+        Job.other.stage="paused";
+        for (String why : new String[]{"user","timeout","refused","play","game","battery","thermal"}) {
+            Job.other.why=why;
+            check(service.acceptGpuRecheck(j) == (why.equals("user") || why.equals("timeout") || why.equals("refused")));
         }
         Job.other.stage="done"; check(service.acceptGpuRecheck(j)); Job.other=null;
         j.stage="paused"; check(!service.acceptGpuRecheck(j)); j.stage="done";
@@ -400,8 +411,15 @@ public class Handoff {
             j=service.job=new Job(); j.recheck=automatic; service.gpuRecheckOnly=automatic;
             check(service.restartMode()==START_NOT_STICKY);
             int before=GpuPrepareService.calls; GpuPrepareService.mode="play";
-            check(!service.finishGpu(j) && "paused".equals(j.state()) && "game".equals(j.reason()));
-            check(j.interruptedGpuPass() && !j.completed && GpuPrepareService.calls==before+1);
+            // the pass gives way to a game, waits, and goes on by itself when the game ended
+            service.waits=0; check(service.finishGpu(j) && j.completed && "running".equals(j.state()));
+            check(service.waits==1 && !Ondevice.game && GpuPrepareService.calls==before+2);
+            // Pause during that wait ends it
+            j.completed=false; service.pauseInGame=true; GpuPrepareService.mode="play";
+            check(!service.finishGpu(j) && "paused".equals(j.state()) && "user".equals(j.reason()) && !j.completed);
+            service.pauseInGame=false; service.stopReason=null;
+            // Android ended the process while it waited: Home goes on from the state on disk
+            j.state("paused","game",null); check(j.interruptedGpuPass());
             check(!service.acceptGpuRecheck(j)); Ondevice.game=false; check(service.acceptGpuRecheck(j));
             j.state("paused","user",null); check(!j.interruptedGpuPass() && !service.acceptGpuRecheck(j));
             j.userPaused=true; j.state("running",null,null); check(!service.acceptGpuRecheck(j));
@@ -410,7 +428,7 @@ public class Handoff {
         }
         service.gpuRecheckOnly=false; j.nextStep=3; check(service.restartMode()==START_STICKY && !j.interruptedGpuPass());
         j=new Job(); j.recheck=true; j.receiptCurrent=true; service.runGpuRecheck(j);
-        check(j.completed && j.stage.equals("done") && GpuPrepareService.calls==9);
+        check(j.completed && j.stage.equals("done") && GpuPrepareService.calls==13);
     }
 }
 """
@@ -544,6 +562,9 @@ class Home {
         p.drainGpuQueue(); assert p.a.starts==1 && p.gpuSent.equals(j.file) && p.a.intent.action.equals("gpu");
         queueGpuRecheck(p.a,j); p.drainGpuQueue(); assert p.gpuQueue.isEmpty() && p.a.starts==1;
         p.a.intent.reply.onReceiveResult(0,null); assert p.gpuSent==null;
+        // another game's job the player paused does not hold this one up
+        p.job=new Job(); p.job.file=new File(root,"paused.json"); p.job.state="paused"; p.job.reason="user";
+        queueGpuRecheck(p.a,j); p.drainGpuQueue(); assert p.a.starts==2; p.a.starts=1; p.gpuSent=null; p.job=null;
         j.dump=new File("/external/game"); queueGpuRecheck(p.a,j); p.drainGpuQueue(); assert p.a.starts==1;
         Environment.manager=true; p.inList=false; queueGpuRecheck(p.a,j); p.drainGpuQueue(); assert p.a.starts==1;
         p.inList=true; p.job=j; j.state="paused"; j.reason="game";

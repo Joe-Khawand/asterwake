@@ -670,6 +670,11 @@ final class Job {
         return gpuPhase() && !gpuUserPaused() && ("running".equals(state()) || "paused".equals(state())
                 && ("game".equals(reason()) || "battery".equals(reason()) || "thermal".equals(reason())));
     }
+    /** Stopped until the player acts on it (Resume, Retry) or, after the time limit, the phone charges: other games' updates do not wait for it */
+    synchronized boolean stopped() {
+        return "failed".equals(state()) || "paused".equals(state())
+                && (gpuUserPaused() || "user".equals(reason()) || "timeout".equals(reason()) || "refused".equals(reason()));
+    }
     boolean homeGpuPass(Context c) {
         if (gpuUserPaused()) return false;
         if (!"done".equals(state()) && !interruptedGpuPass()) return false;
