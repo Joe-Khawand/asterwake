@@ -186,6 +186,9 @@ static void crash_gate(int sig) {
     if (none == me) _exit(128 + sig);
     for (;;) pause();
 }
+// The game's main function returned: on the console the process ends there and takes every other thread along. Here they run on until the front end has closed, over heaps the game
+// has already taken down (Metroid Dread's film player, 2026-12-23), and a fault of theirs showed the player a crash after a normal end. The calling thread holds the gate from now on
+void crash_main_returned(void) { uintptr_t none = 0; atomic_compare_exchange_strong(&g_crash_owner, &none, (uintptr_t)pthread_self()); }
 #if PLAT_ANDROID
 static struct sigaction crash_prev[NSIG];   // the handlers before ours (crash_install), for the tombstone
 #endif
