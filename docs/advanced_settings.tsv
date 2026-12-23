@@ -876,6 +876,7 @@ DM_VK_PREDICT_MB	developer	Performance			text			both
 DM_VK_PREDICT_STOP_MS	developer	Performance			text			both							
 DM_VK_PREFAULT	developer	Diagnostics			text			both							
 DM_VK_PREPARE	developer	Graphics			text		1: the game waits at its start until the pipelines of earlier runs are made	both							
+DM_VK_PREPARE_CACHED	developer	Performance			text			both							
 DM_VK_PREPARE_CLOCK	developer	Graphics			text		1: the guest clock stands still while the game waits	both							
 DM_VK_PREPARE_MAX_S	developer	Graphics			text		0: no limit (upstream: 90 s); the wait ends when the list is done	both							
 DM_VK_PREPARE_SHOW_MS	developer	Graphics			text		1000 ms	both							
