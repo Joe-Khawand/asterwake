@@ -187,6 +187,8 @@ static int g_pc_persisted = 1;
 static pthread_mutex_t g_save_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_pc_lib = 123;
 #define fnv vka_pw_fnv
+static const char *build_set = "";   // vka_ctl.c: the renderer settings in force that change what the driver compiles
+static size_t vka_build_switches(char *b, size_t n) { return (size_t)snprintf(b, n, "%s", build_set); }
 IDENTITY
 static int observed;
 static VkResult capture(VkDevice dev, const VkPipelineLayoutCreateInfo *info,
@@ -220,6 +222,9 @@ int main(int argc, char **argv) {
     GUEST_PREPARE
     capture_layout();
     assert(observed == 1 + bindless + feedback && vka_compute_cache_id(&accepted) == offline);
+    build_set = "DM_VK_RAWLOAD=1 ";   // a pass made with other settings than the game's is another pass
+    assert(vka_compute_cache_id(&accepted) != offline);
+    build_set = "";
     g_pc_persisted = 0;
     assert(vka_compute_cache_id(&accepted) == offline && !accepted);
     printf("%llu\n", (unsigned long long)offline);

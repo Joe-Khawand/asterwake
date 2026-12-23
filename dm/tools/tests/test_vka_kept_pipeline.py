@@ -57,6 +57,7 @@ typedef struct { int slot; } vka_shader;
 #include "vka_gkey.h"
 typedef struct { VkPipelineLayout layout; } vka_layout;
 typedef struct { uint64_t wr_prev; } vka_img;
+static vka_img *vka_pso_kept_im;
 """
 
 MOCK = r"""
@@ -99,7 +100,7 @@ int main(int argc, char **argv) {
     g_lb_n = late = !strcmp(mode, "blend") || !strcmp(mode, "opaque");
     workers = !late;
     pass_redrawn(targets, 1);
-    assert(vka_pso_redrawn);
+    assert(vka_pso_redrawn && !vka_pso_kept_im);
     if (!strcmp(mode, "ready")) {
         entry.p = 10;
         assert(vka_gfx_pipeline(sh, &layout, &key) == 10);
@@ -137,7 +138,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (!strcmp(mode, "opaque")) late = 0;
-    else { pass_redrawn(targets, 2); assert(!vka_pso_redrawn); }
+    else { pass_redrawn(targets, 2); assert(!vka_pso_redrawn && vka_pso_kept_im == &kept); }   // (the wait is counted for the target that asks for it)
     assert(vka_gfx_pipeline(sh, &layout, &key) == 81);
     assert(waits == 1 && lookups == 2 && !vka_pso_wait && g_as_skips == 2);
     assert(vka_gfx_pipeline(sh, &layout, &key) == 81 && waits == 1 && lookups == 2);

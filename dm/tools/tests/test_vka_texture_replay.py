@@ -339,7 +339,7 @@ int main(void) {
 """)
 
     def test_sparse_size_limit_then_transient_failure(self):
-        create = section("static vka_img *img_create(const tex_t", "static VkResult image_create_handle(")
+        create = section("static vka_img *img_create(const tex_t", "static VkResult image_create_(")
         run_fixture(r"""
 #include <stdint.h>
 #include <assert.h>
@@ -353,6 +353,7 @@ typedef struct { uint32_t base, bfloor, dcap; uint64_t bneed; } vka_img;
 #define res_candidate(t,f,b) ((b) < 3)
 #define dense_floor(d,l,b) 3
 static int transient;
+static uint32_t vka_tex_first_level;
 static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t b, int res, int *why, uint64_t *need) {
     if (res && !b) { *why = 1; *need = UINT64_MAX; return NULL; }
     if (res && transient) { assert(b == 1); *why = 2; return NULL; }
@@ -3288,7 +3289,7 @@ typedef struct {
     struct { int vk; } f;
     unsigned levels, layers, depth;
     char *mem;
-    uint64_t gpu_first, gpu_last, gpu_until, last_frame, wr_frame, wr_prev, wr_run;
+    uint64_t gpu_first, gpu_last, gpu_until, last_frame, wr_frame, wr_prev, wr_run, kept_ns;
     int gpu_again, gpu_pfb, sup_again, gpu_owned;
 } vka_img;
 enum { VKA_SUP_BIND = 1, VKA_SUP_CLEAR, VK_FORMAT_R32_SFLOAT };
@@ -3297,6 +3298,7 @@ static int frame = 50;
 #define vka_frame() frame
 #define block_changed(im) ((void)0)
 #define gpr_note(im) ((void)0)
+#define vka_pso_kept_every(ns) ((void)(ns))
 """
         code += section("static void gpu_written(", "void vka_img_drawn(")
         code += "static void mark(vka_img *im, int kind) {\n"

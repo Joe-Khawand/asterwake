@@ -153,7 +153,8 @@ static uint64_t write_dst;
         code = (GFX / "vk_android/vka_memu_abi.h").read_text() + "\n" + code
         code += r"""
 static int mesh_args(uint64_t address) {
-    struct { uint64_t ind; } draw = {address}, *dw = &draw;
+    struct { uint64_t ind, mdi_cnt; int mdi_i; } draw = {address}, *dw = &draw;   // (no multi-draw: its count copy is not reached)
+    uint32_t r[VKA_MEMU_REC_WORDS];
     struct { vka_span rec; } MB = {{.buf=3, .off=64}};
     struct { int rec; } entry = {2}, *E = &entry;
 """ + mesh[start:mesh.index("} else", start)] + """
