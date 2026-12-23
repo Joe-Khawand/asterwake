@@ -3848,6 +3848,9 @@ static int present_itv(const win_t *o) { int c = fps_present_cap(), k = atomic_l
 // The acquire's wait for the display link: the present interval's vsyncs (60 Hz units), or with present_interval display above 60 Hz (DM_PRESENT_HZ=120 on a 120 Hz link,
 // DM_PRESENT_LINK=2) one tick of the present rate, as many link ticks as that takes. Before, a 120 Hz link waited two ticks per frame there, and display mode never went past 60 fps
 static int link_wait(const win_t *o, uint64_t timeout_ns) {
+#if !PLAT_APPLE
+    if (g_hz != 60) return 0;   // DM_PRESENT_HZ: the host's clock (vka_tick.c counts 60 Hz vsyncs only)
+#endif
     static int hz_was, rate_was, remainder;   // acquire thread only, as with mtl_link_wait_ticks
     int hz = g_display_mode && !fps_present_cap() && g_hz > 60 ? g_hz : 0, rate = mtl_link_rate();
     if (hz != hz_was || rate != rate_was) { remainder = 0; hz_was = hz; rate_was = rate; }

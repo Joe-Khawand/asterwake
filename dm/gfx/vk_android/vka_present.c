@@ -823,7 +823,8 @@ static void frame_rate(double period) {
     g_fps_set = fps; g_refresh_n = 1;   // the panel may switch within a few frames
 }
 void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)
-static int g_fg_on;   // frame generation on (present thread): its generated frames follow the panel's refresh (vka_framegen.c), so the refresh is read on while it runs
+static _Atomic int g_fg_on;   // frame generation on (set by the present thread): its generated frames follow the panel's refresh (vka_framegen.c), so the refresh is read on while it runs
+int vka_present_generates(void) { return atomic_load_explicit(&g_fg_on, memory_order_relaxed); }   // vka_tick.c
 static void refresh_poll(void) {
     if (!V.display_timing || !vk.vkGetRefreshCycleDurationGOOGLE) return;
     // After a window frame rate change every 30 presents until 300; with frame generation on also every 240 after that (the panel may change on its own: LTPO, thermal)
@@ -1251,12 +1252,10 @@ int mtl_fps_target(void) { static int v = -1; if (v < 0) { const char *e = geten
 uint64_t mtl_drawable_ns_take(void) { uint64_t v = g_drawable_ns; g_drawable_ns = 0; return v; }
 void mtl_xv_window_tex(uint64_t serial) { (void)serial; }
 // No display link on Android: hle_nvn.c paces acquires by its own clock, and FIFO plus display timing hold each image on screen
-int mtl_link_active(void) { return 0; }
 int mtl_link_rate(void) { return 0; }
 int mtl_link_stalled(void) { return 0; }
 int mtl_link_tick(uint64_t n, double *target, double *lead_ms, int *ticks, double *gap_ms) { (void)n; if (target) *target = 0; if (lead_ms) *lead_ms = 0; if (ticks) *ticks = 0; if (gap_ms) *gap_ms = 0; return 0; }
-int mtl_link_wait_tick(int vsyncs, uint64_t timeout_ns) { (void)vsyncs; (void)timeout_ns; return 0; }
-int mtl_link_wait_ticks(int ticks, uint64_t timeout_ns) { (void)ticks; (void)timeout_ns; return 0; }
+int mtl_link_wait_ticks(int ticks, uint64_t timeout_ns) { (void)ticks; (void)timeout_ns; return 0; }   // more than 60 fps: the host's clock. Up to 60: vka_tick.c
 int mtl_snap_on(void) { return 0; }
 uint64_t mtl_snap_acquire_wait(void) { return 0; }
 

@@ -345,6 +345,7 @@
     X(DM_VK_OQ_MIN1,             0, live, sync, "", 0, "1: a counted samples-passed report of 0 writes 1 (diagnostic: nothing is hidden by occlusion, report timing kept)") \
     X(DM_VK_OQ_SPLIT_PASS,       VKS_AT_USE, live, sync, "", 0, "0 or 1 to override closing a depth pass after an active occlusion query is reported. On Qualcomm when the...") \
     X(DM_VK_OVERLAY,             1, live, present, "", 0, "0: the launcher's overlay (build tag, frame rate and its items) is shown by Android views over the game...") \
+    X(DM_PRESENT_LINK,           1, live, present, "", 0, "0: the game is paced by the host's own 60 Hz clock instead of the panel's vsyncs (vka_tick.c)") \
     X(DM_VK_PACE_LOG,            5000, live, perf, "", 0, "=<ms>: a [vk] pace line every that many ms: intervals, fps, GPU busy and span p50/p90, the replay's recording...") \
     X(DM_VK_PACE_PROF,           16, live, perf, "", 0, "=<n>: with DM_VK_PACE_LOG, one draw in n is timed by phase for the [vk] pace cost line (ten counter reads in...") \
     X(DM_VK_PARTLOG,             0, live, sync, "", 0, "1: one line for each part a submission goes to the queue in (its draws, when it ended) and for each part the...") \

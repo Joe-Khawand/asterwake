@@ -284,10 +284,10 @@ static uint64_t now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t
 _Atomic int vka_gvk_interval = 1;   // frames per swap (eglSwapInterval)
 GVKB(vkAcquireNextImageKHR, VkResult, VkDevice d, VkSwapchainKHR s, uint64_t timeout, VkSemaphore sem, VkFence f, uint32_t *idx) {
     (void)d; (void)timeout; chain_t *c = (chain_t *)s; uint32_t i = atomic_fetch_add(&c->next, 1) % c->n;
-    // Paced by a clock of its own, one frame period after the acquire before (hle_nvn.c does the same without a display link)
+    // Paced by the panel's vsyncs, or without them by a clock of its own, one frame period after the acquire before (as hle_nvn.c does)
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static uint64_t next; uint64_t period = 1000000000ull * (uint64_t)atomic_load(&vka_gvk_interval) / (uint64_t)mtl_fps_target(), t = now(), at;
     pthread_mutex_lock(&mu); at = next > t && next - t <= period ? next : t; next = at + period; pthread_mutex_unlock(&mu);
-    if (at > t) { struct timespec ts = {0, (long)(at - t)}; nanosleep(&ts, NULL); }
+    if (!mtl_link_wait_tick((int)((period * 60 + 500000000ull) / 1000000000ull), 2 * period) && at > t) { struct timespec ts = {0, (long)(at - t)}; nanosleep(&ts, NULL); }   // the panel's vsync (vka_tick.c), else that clock
     mtl_present_wait(c->ticket[i]);   // its last present is on the queue: what the game submits next comes after that copy
     *idx = i; VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .signalSemaphoreCount = sem != VK_NULL_HANDLE, .pSignalSemaphores = &sem};
     return sem || f ? LOCKED(DRV(vkQueueSubmit)(V.q, 1, &si, f)) : VK_SUCCESS;
