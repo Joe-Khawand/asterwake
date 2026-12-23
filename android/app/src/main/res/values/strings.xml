@@ -1830,4 +1830,32 @@
     <string name="npu_return">Enable the NPU in the helper, then return here to recheck access.</string>
     <string name="npu_open_helper">Open helper</string>
     <string name="npu_manual">Already enabled manually…</string>
+
+    <!-- Home, sorted into groups -->
+    <string name="groups_yours">Your games</string>
+    <string name="groups_yours_note">Pick a game, then press Play</string>
+    <string name="groups_recent">Recent</string>
+    <string name="groups_recent_note">Carry on where you left off</string>
+    <string name="groups_new">New</string>
+    <string name="groups_new_note">Ready to play, not started yet</string>
+    <string name="groups_ready">Getting ready</string>
+    <string name="groups_ready_note">Each game does this once, before its first start</string>
+    <string name="groups_all">All games</string>
+    <string name="groups_all_note">Everything you have added</string>
+    <string name="groups_sort_name">Sorted A to Z</string>
+    <string name="groups_sort_played">Sorted by most played</string>
+    <string name="groups_empty">Add your first game</string>
+    <string name="groups_options">Options</string>
+    <string name="groups_next">Next</string>
+    <string name="groups_waiting">Waiting</string>
+    <string name="groups_turn">Waits for its turn</string>
+    <string name="groups_played">%1$s played</string>
+    <string name="groups_ready_to_play">Ready to play</string>
+    <string name="groups_getting_ready">Getting ready, %1$s</string>
+    <string name="groups_needs_access">Needs file access to be read</string>
+    <string name="groups_paused">Paused at %1$s</string>
+    <string name="groups_update_running">Updating in the background, %1$s. You can play now</string>
+    <string name="groups_update_paused">Update paused at %1$s. You can play now</string>
+    <string name="groups_update_waiting">Update waits for its turn. You can play now</string>
+    <string name="home_layout_groups">Groups</string>
 </resources>

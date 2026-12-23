@@ -66,7 +66,7 @@ final class Prefs {
     static String gameNames(Context c) { return of(c).getString("game_names", ""); }
     static void gameNames(Context c, String v) { of(c).edit().putString("game_names", v).commit(); }
     /** Home's layout (HomeLayout): 0 the sideways row of tiles (default), 1 a grid with the names, 2 a list */
-    static int homeLayout(Context c) { return of(c).getInt("home_layout", 0); }
+    static int homeLayout(Context c) { return of(c).getInt("home_layout", HomeLayout.GROUPS); }
     static void homeLayout(Context c, int v) { of(c).edit().putInt("home_layout", v).commit(); }
     /** Settings › Appearance › Card style: the shape of Home's game cards in every layout (HomeLayout.SQUARE, PORTRAIT, WIDE) */
     static int cardStyle(Context c) { return of(c).getInt("card_style", 0); }

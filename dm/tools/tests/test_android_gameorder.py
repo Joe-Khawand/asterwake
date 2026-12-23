@@ -34,7 +34,7 @@ class GameOrderSource(unittest.TestCase):
         card = self.main[self.main.index('private View gameCard(Game g)'):]
         card = card[:card.index('private View emptyCard') if 'private View emptyCard' in card else 3000]
         self.assertRegex(card, r'setOnLongClickListener\(v -> \{ optionsMenu\(g\)')
-        menu = self.main[self.main.index('private void optionsMenu(Game g)'):]
+        menu = self.main[self.main.index('void optionsMenu(Game g)'):]
         menu = menu[:menu.index('// ---- Move')]
         for key in ('home_move_game', 'game_cover_set', 'home_delete_game_menu'):
             self.assertIn('R.string.' + key, menu)

@@ -1,0 +1,255 @@
+package dev.nxnative.android;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+/** The leaning shapes the Groups design is made of. A {@link Board} leans everything drawn in it; pictures and words lean back by themselves with {@link #upright}.
+ *  All sizes are in the design's own units (1280x720 on a wide screen, 412 wide on a phone) and one factor turns them into pixels. */
+final class Slab {
+    private static final float WIDE_LEAN = (float) Math.tan(Math.toRadians(11)), PHONE_LEAN = (float) Math.tan(Math.toRadians(7));
+    /** How much of the system's larger text the fixed shapes can take */
+    private static final float MAX_TEXT_SCALE = 1.15f;
+    static final int BOLD = 0, SEMI = 1, HEAVY = 2;
+    private static Typeface[] faces;
+
+    final Context c;
+    final boolean wide, rtl;
+    /** Pixels in one design unit */
+    final float unit;
+    /** How far a point moves sideways (wide) or down (phone) for each pixel along the other axis */
+    final float lean;
+    private final float textScale;
+
+    Slab(Context c, boolean wide, float unit) {
+        this.c = c;
+        this.wide = wide;
+        this.unit = unit;
+        android.content.res.Configuration conf = c.getResources().getConfiguration();
+        rtl = conf.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        lean = (rtl ? 1 : -1) * (wide ? WIDE_LEAN : PHONE_LEAN);
+        textScale = Math.max(1f, Math.min(MAX_TEXT_SCALE, conf.fontScale));
+    }
+
+    int px(float units) { return Math.round(units * unit); }
+
+    int col(int res) { return c.getColor(res); }
+
+    static Typeface face(Context c, int weight) {
+        if (faces == null) faces = new Typeface[]{c.getResources().getFont(R.font.barlow_bold), c.getResources().getFont(R.font.barlow_semibold), c.getResources().getFont(R.font.barlow_black_italic)};
+        return faces[weight];
+    }
+
+    void style(TextView t, float size, int color, int weight) {
+        t.setTypeface(face(c, weight));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * unit * textScale);
+        t.setTextColor(color);
+        t.setIncludeFontPadding(false);
+    }
+
+    /** Lets long words of another language shrink to fit a button of a fixed width */
+    void shrink(TextView t) {
+        int now = Math.round(t.getTextSize());
+        t.setAutoSizeTextTypeUniformWithConfiguration(Math.min(px(15), now - 1), now, 1, TypedValue.COMPLEX_UNIT_PX);
+    }
+
+    /** Places a view by its design position, counted from the reading side. A negative size is one of LayoutParams' own. */
+    void put(ViewGroup p, View v, float x, float y, float w, float h) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w < 0 ? (int) w : px(w), h < 0 ? (int) h : px(h), Gravity.TOP | Gravity.START);
+        lp.setMarginStart(px(x));
+        lp.topMargin = px(y);
+        p.addView(v, lp);
+    }
+
+    /** Leans the canvas about the middle of an area of this size */
+    void lean(Canvas k, float w, float h) { skew(k, lean, w / 2, h / 2); }
+
+    /** Takes the lean away again for something whose middle is at x, y */
+    void upright(Canvas k, float x, float y) { skew(k, -lean, x, y); }
+
+    private void skew(Canvas k, float by, float x, float y) {
+        k.translate(x, y);
+        if (wide) k.skew(by, 0); else k.skew(0, by);
+        k.translate(-x, -y);
+    }
+
+    /** A picture's colours pulled towards the design's violet, and darker */
+    static ColorMatrixColorFilter tint(float amount, float brightness) {
+        float r = 0x5b, g = 0x4f, b = 0xa3, lt = .299f * r + .587f * g + .114f * b, keep = 1 - amount;
+        float lr = .299f * amount, lg = .587f * amount, lb = .114f * amount;
+        ColorMatrix m = new ColorMatrix(new float[]{
+                keep + lr, lg, lb, 0, amount * (r - lt),
+                lr, keep + lg, lb, 0, amount * (g - lt),
+                lr, lg, keep + lb, 0, amount * (b - lt),
+                0, 0, 0, 1, 0});
+        ColorMatrix dark = new ColorMatrix();
+        dark.setScale(brightness, brightness, brightness, 1);
+        m.postConcat(dark);
+        return new ColorMatrixColorFilter(m);
+    }
+
+    /** Leans its children, and leads touches back to where they really are */
+    @SuppressLint("ViewConstructor")
+    static class Board extends FrameLayout {
+        final Slab s;
+
+        Board(Slab s) { super(s.c); this.s = s; setClipChildren(false); }
+
+        @Override protected void dispatchDraw(Canvas k) {
+            int n = k.save();
+            s.lean(k, getWidth(), getHeight());
+            super.dispatchDraw(k);
+            k.restoreToCount(n);
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            Matrix m = new Matrix();
+            m.setSkew(s.wide ? -s.lean : 0, s.wide ? 0 : -s.lean, getWidth() / 2f, getHeight() / 2f);
+            MotionEvent flat = MotionEvent.obtain(e);
+            flat.transform(m);
+            boolean used = super.dispatchTouchEvent(flat);
+            flat.recycle();
+            return used;
+        }
+    }
+
+    /** Text inside a board that stands upright and still follows the slab it is on */
+    @SuppressLint({"ViewConstructor", "AppCompatCustomView"})
+    static final class Label extends TextView {
+        private final Slab s;
+
+        Label(Slab s, CharSequence text, float size, int color, int weight) {
+            super(s.c);
+            this.s = s;
+            s.style(this, size, color, weight);
+            setText(text);
+        }
+
+        @Override protected void onDraw(Canvas k) {
+            int n = k.save();
+            s.upright(k, getWidth() / 2f, getHeight() / 2f);
+            super.onDraw(k);
+            k.restoreToCount(n);
+        }
+    }
+
+    /** A leaning button. Outside a board it draws its own lean; inside one it is already leaning and only its words stand up. */
+    @SuppressLint({"ViewConstructor", "AppCompatCustomView"})
+    static final class Btn extends TextView implements PadFocus.OwnRing {
+        private final Slab s;
+        private final boolean onBoard;
+        private final int fill, ink;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path shape = new Path();
+        private final float sidePad;
+        private String letter = "";
+        private boolean dot;
+
+        Btn(Slab s, CharSequence text, int fill, int ink, float size, float sidePad, int weight, boolean onBoard, OnClickListener act) {
+            super(s.c);
+            this.s = s;
+            this.fill = fill;
+            this.ink = ink;
+            this.sidePad = sidePad;
+            this.onBoard = onBoard;
+            s.style(this, size, ink, weight);
+            setGravity(Gravity.CENTER);
+            setMaxLines(1);   // not setSingleLine: centred, it scrolls the canvas far away from the slab drawn under the words
+            setEllipsize(android.text.TextUtils.TruncateAt.END);
+            setText(text);
+            setDefaultFocusHighlightEnabled(false);
+            setFocusable(true);
+            setOnClickListener(act);
+            pad();
+        }
+
+        /** The controller button that does the same, or nothing */
+        Btn letter(String l) {
+            letter = l;
+            pad();
+            invalidate();
+            return this;
+        }
+
+        void dot(boolean on) { dot = on; invalidate(); }
+
+        /** How much of the button's width is its slanted ends */
+        static float slant(Slab s, float height) { return s.wide ? Math.abs(s.lean) * height : 0; }
+
+        private float chip() { return letter.isEmpty() ? 0 : letterPaint().measureText(letter) + getTextSize() * .5f; }
+
+        private Paint letterPaint() {
+            paint.setTypeface(face(s.c, BOLD));
+            paint.setTextSize(getTextSize() * .72f);
+            return paint;
+        }
+
+        private void pad() {
+            int side = s.px(sidePad), lead = letter.isEmpty() ? 0 : Math.round(chip() + getTextSize() * .32f);
+            setPaddingRelative(side + lead, 0, side, 0);
+        }
+
+        @Override protected void drawableStateChanged() { super.drawableStateChanged(); invalidate(); }
+
+        @Override protected void onDraw(Canvas k) {
+            float w = getWidth(), h = getHeight(), e = onBoard || !s.wide ? 0 : Math.abs(s.lean) * h;
+            shape.reset();
+            slab(w, h, e, 0);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(isPressed() ? mix(fill, ink, .18f) : fill);
+            if (!isEnabled()) paint.setAlpha(110);
+            k.drawPath(shape, paint);
+            if (isFocused()) {
+                float line = s.px(4);
+                shape.reset();
+                slab(w, h, e, line / 2);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(line);
+                paint.setColor(fill == s.col(R.color.groups_lilac) ? s.col(R.color.groups_night) : s.col(R.color.groups_white));
+                k.drawPath(shape, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            int n = k.save();
+            if (onBoard) s.upright(k, w / 2, h / 2);
+            if (!letter.isEmpty()) letter(k, w, h);
+            if (dot) { paint.setColor(s.col(R.color.groups_lilac)); k.drawCircle(s.rtl ? s.px(16) : w - s.px(16), s.px(15), s.px(6), paint); }
+            super.onDraw(k);
+            k.restoreToCount(n);
+        }
+
+        private void letter(Canvas k, float w, float h) {
+            float chip = chip(), text = Math.min(getLayout() == null ? 0 : getLayout().getLineWidth(0), w), gap = getTextSize() * .32f;
+            float x = (w - chip - gap - text) / 2, r = getTextSize() * .52f;
+            if (s.rtl) x = w - x - chip;
+            paint.setColor(ink);
+            k.drawRoundRect(x, h / 2 - r, x + chip, h / 2 + r, r, r, paint);
+            Paint p = letterPaint();
+            p.setColor(fill);
+            k.drawText(letter, x + (chip - p.measureText(letter)) / 2, h / 2 - (p.ascent() + p.descent()) / 2, p);
+        }
+
+        private void slab(float w, float h, float e, float in) {
+            float top = s.rtl ? 0 : e, bottom = s.rtl ? e : 0;
+            shape.moveTo(top + in, in);
+            shape.lineTo(w - bottom - in, in);
+            shape.lineTo(w - top - in, h - in);
+            shape.lineTo(bottom + in, h - in);
+            shape.close();
+        }
+    }
+
+    static int mix(int a, int b, float t) { return (int) new android.animation.ArgbEvaluator().evaluate(t, a, b); }
+}

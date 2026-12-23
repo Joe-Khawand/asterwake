@@ -101,7 +101,7 @@ class GameSettingsPage(unittest.TestCase):
 
     def test_one_page(self):   # ⋯ opens the game's page: Performance (the settings), Saves, Storage under tabs, Play in its header
         ma = (SRC / 'MainActivity.java').read_text(encoding='utf-8')
-        self.assertIn('private void manage(Game g) { GameSettings.open(this, g); }', ma, 'no floating menu')
+        self.assertIn('void manage(Game g) { GameSettings.open(this, g); }', ma, 'no floating menu')
         self.assertNotIn('Ui.sheet(this, null, box)', ma)
         self.assertIn('{"Performance", "Game", "Saves", "Storage"}', self.gs)
         self.assertIn('Ui.tabs(a, labels, t, ', self.gs)

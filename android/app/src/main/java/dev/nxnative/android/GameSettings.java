@@ -313,6 +313,15 @@ final class GameSettings {
         Ui.Setting add(Ui.Setting s) { rows.addView(s.view); titles.add(s.title.getText().toString()); return s; }
     }
 
+    /** How long a game was played, in the words of the phone's language */
+    static String playedTime(android.content.Context c, long played) {
+        long minutes = played / 60_000;
+        MeasureFormat time = MeasureFormat.getInstance(c.getResources().getConfiguration().getLocales().get(0), MeasureFormat.FormatWidth.SHORT);
+        return minutes >= 60
+                ? time.formatMeasures(new Measure(minutes / 60, MeasureUnit.HOUR), new Measure(minutes % 60, MeasureUnit.MINUTE))
+                : time.formatMeasures(minutes > 0 ? new Measure(minutes, MeasureUnit.MINUTE) : new Measure(played / 1_000, MeasureUnit.SECOND));
+    }
+
     /** Builds the page into content (Ui.page's column); again builds it once more after a choice (keeping the place), close returns to Home */
     static void build(MainActivity a, LinearLayout outer, Game g, Runnable again, Runnable close) {
         String id = g.titleId;
@@ -340,13 +349,8 @@ final class GameSettings {
             a.nxAdvice(content, g, () -> { tab = STORAGE; a.gameSettingsTop(); });
         long played = Prefs.playedMs(a, id);
         if (played > 0) {
-            long minutes = played / 60_000;
-            MeasureFormat time = MeasureFormat.getInstance(a.getResources().getConfiguration().getLocales().get(0), MeasureFormat.FormatWidth.SHORT);
-            String duration = minutes >= 60
-                    ? time.formatMeasures(new Measure(minutes / 60, MeasureUnit.HOUR), new Measure(minutes % 60, MeasureUnit.MINUTE))
-                    : time.formatMeasures(minutes > 0 ? new Measure(minutes, MeasureUnit.MINUTE) : new Measure(played / 1_000, MeasureUnit.SECOND));
             LinearLayout stats = Ui.add(content, Ui.listCard(a), 12);
-            Ui.Setting row = new Ui.Setting(a, "🕒", Tx.s(R.string.game_played), null).value(duration);
+            Ui.Setting row = new Ui.Setting(a, "🕒", Tx.s(R.string.game_played), null).value(playedTime(a, played));
             row.view.setClickable(false);
             stats.addView(row.view);
         }

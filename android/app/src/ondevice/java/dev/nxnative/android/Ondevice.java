@@ -690,6 +690,9 @@ final class Ondevice {
         return panel.status.getText().toString();
     }
 
+    /** The card's button that pauses, resumes, starts or retries the job, or null while the card offers none */
+    static TextView goButton() { return panel != null && panel.job != null && panel.go.getVisibility() == View.VISIBLE && panel.go.isEnabled() ? panel.go : null; }
+
     /** The job's game name */
     static String jobName() { return panel != null && panel.job != null ? panel.job.name() : ""; }
 
