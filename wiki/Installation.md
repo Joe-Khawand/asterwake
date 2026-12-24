@@ -41,10 +41,10 @@ You can skip it: a `.nup` file is then used where it is, and you can choose to c
 
 ## Check the phone
 
-Settings > **Readiness check** tells you whether this phone can run your games: Android, memory, file access, storage, the GPU and its driver, and each game's needs. Items that need fixing have a button that opens the right place.
+Settings > **Can this phone run it?** tells you whether this phone can run your games: Android, memory, file access, storage, the GPU and its driver, and each game's needs. Items that need fixing have a button that opens the right place.
 
 <!-- TODO screenshot: Home with the Allow file access card -->
-<!-- TODO screenshot: Settings > Readiness check result -->
+<!-- TODO screenshot: Settings > Can this phone run it? result -->
 
 ## Next
 

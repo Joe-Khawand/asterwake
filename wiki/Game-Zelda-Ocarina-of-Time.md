@@ -22,7 +22,7 @@ The GPU compiles recorded pipelines before play. The first launch and a launch a
 
 The game recommends the **Performance** preset and **Full vegetation** on. On Adreno 740 with Turnip it also recommends **SGSR 1** and **Predict unseen pipelines**.
 
-Once the app verifies an Adreno 740 with the current bundled Universal v3, it recommends **Skip query waits** on and **Skip occlusion counts** off. The game keeps real visibility results. These two recommendations apply only to this game on that configuration. Your manual choices take priority. See [GPU drivers](GPU-Drivers).
+Once the app verifies an Adreno 740 with the current bundled Universal v3, it recommends **Skip graphics waits** on and **Skip occlusion counts** off. The game keeps real visibility results. These two recommendations apply only to this game on that configuration. Your manual choices take priority. See [GPU drivers](GPU-Drivers).
 
 ## 8 GB and 12 GB devices
 
@@ -37,7 +37,7 @@ On 16 GB devices the game's texture data stays in RAM (Advanced > **Textures in 
 | Setting | What it does | When to toggle | What to expect | Default |
 |---|---|---|---|---|
 | Resolution | One setting, three choices, in Game settings and the in-game Display tab. **Quality**: window 1920x1080, the game's own dynamic resolution. **Balanced**: 1920x1080 window, fixed 1280x720 scene. **Performance**: 1280x720 window, fixed about 960x540 scene. | Quality if your phone has GPU headroom; Performance otherwise. | The window changes at once; the 3D scene at the next start. In Kokiri Forest on an Adreno 840 and the system driver the GPU time was 42.7 ms at Quality and 39.0 ms at Performance, so the scene size is not the main cost. | Performance (until you choose) |
-| Keep GPU clock up | Helps keep the GPU clock from dropping in menus. | Try it if the game stays at 20 fps after a menu when it usually runs at 30. | It helped on an AYN Odin 3 with Qualcomm's driver. The phone can run warmer in menus. | On for Adreno 740 with Turnip, otherwise off |
+| Keep the chip awake | Helps keep the GPU clock from dropping in menus. | Try it if the game stays at 20 fps after a menu when it usually runs at 30. | It helped on an AYN Odin 3 with Qualcomm's driver. The phone can run warmer in menus. | On for Adreno 740 with Turnip, otherwise off |
 | Shadow range | Shortens the moving shadows (Long 500, Medium 200, Short 100, Very short 50). Live slider. | When it is slow. | About 10 to 20 % fewer objects at Short and Very short. Distant shadows stop at a line at the short values. | Auto |
 | Foliage distance | Grass, bushes and small trees end at 75, 50 or 35 % of the game's distance. Live slider. | In vegetation-heavy places. | Not measured to lower the object count yet. | Auto |
 | Model detail distance | Models switch to simpler versions nearer (0.75, 0.5, 0.3). Live slider. | In towns and fields. | Does not lower the object count; any gain would be GPU time and is not confirmed. | Auto |
@@ -46,7 +46,7 @@ On 16 GB devices the game's texture data stays in RAM (Advanced > **Textures in 
 | Texture pool x2 | Twice the game's starting graphics memory. Max resolution needs it. | With Max resolution. | More memory. | Off |
 | Unlocked frame rate | Keeps game speed tied to real time as frame rate changes. | Try it if the game slows down when fps drops. | It does not increase fps. | On for Adreno 740 with Turnip, otherwise off |
 | Keep cave walls (Qualcomm) | Fixes walls and rocks that vanish on Death Mountain Trail with Qualcomm's driver. | If you see holes. | Costs GPU time on some phones. | Off |
-| Frame rate cap (in-game panel) | Uncapped, 45, 40, 30 or 20 fps. The game tops out at 60 fps. | Try 30 for steadier frame times and less heat. | In Link's house with Qualcomm's driver, the 30 fps cap gave 33.3 ms per frame. Uncapped ran at 37 to 38 fps. | Uncapped |
+| Frame rate (in-game panel) | Uncapped, 45, 40, 30 or 20 fps. The game tops out at 60 fps. | Try 30 for steadier frame times and less heat. | In Link's house with Qualcomm's driver, the 30 fps cap gave 33.3 ms per frame. Uncapped ran at 37 to 38 fps. | Uncapped |
 | Aspect ratio | 21:9, 4:3, 10:9, 1:1 and Screen shape. | For a wide or square screen. | The 3D view fills the picture. The HUD, menus and movies stay in the middle 16:9; some pages (the journal's tapestry pictures) show extra edge content at 1:1. | 16:9 |
 | Cheats | Rupees 999, ammunition and items 99, Gold Skulltula tokens 100, infinite health and magic (experimental). | If you want them. | Not phone-checked yet in the notes. See [Cheats](Cheats). | Off |
 

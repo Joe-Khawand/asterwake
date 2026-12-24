@@ -53,4 +53,4 @@ Pokopia is Pokémon Pokopia (`0400A3A01EE4C000`); the other games are listed on 
 - Model names are the strings the phone gives the app, so some are product codes. They are not matched to marketing names here.
 - The Adreno number is what the log reports; it is not a promise about the chip's name or memory size.
 - A result on an old app version may not hold on the current release. [Device reports](Device-Reports) gives the app version of each row.
-- To add your device, open an issue with the form and attach the log from **Share log** ([Troubleshooting](Troubleshooting)).
+- To add your device, open an issue with the form and attach the log from **Share a log** ([Troubleshooting](Troubleshooting)).

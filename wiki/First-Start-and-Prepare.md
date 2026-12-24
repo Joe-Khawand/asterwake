@@ -38,7 +38,7 @@ If it fails, the window's log and tool check say what is missing; `scripts/banan
 
 ## Moving a pack between phones
 
-On the game's **Storage** tab, **Export pack…** writes a zip you can move to another phone. **Import pack…** takes a zip or a pack folder. Both need All files access. See [Updates](Updates#after-an-app-update) for what happens to the shaders after an app update.
+On the game's **Files and mods** tab, **Export pack…** writes a zip you can move to another phone. **Import pack…** takes a zip or a pack folder. Both need All files access. See [Updates](Updates#after-an-app-update) for what happens to the shaders after an app update.
 
 ## Version warnings
 

@@ -11,9 +11,9 @@ How to start a game, stop it, start it from a launcher or frontend, and where it
 
 ## Settings
 
-- **Options for a game**: press and hold a game on Home (on a controller, hold **X** on it). The menu has **Move**, **Set cover image**, **Rename game** and **Remove game…**. With a controller, a strip at the bottom of Home shows the buttons.
+- **Options for a game**: press and hold a game on Home (on a controller, hold **X** on it). The menu has **Move**, **Set cover picture**, **Rename game** and **Remove game…**. With a controller, a strip at the bottom of Home shows the buttons.
 - **Move** lifts the game: move it with the arrows (a grid also moves up and down) or drag it, **A** or a tap puts it down, **B** cancels. The order is kept.
-- **Set cover image** picks a picture from your phone and lets you pan and zoom it under a frame (touch, or D-pad to move and the triggers to zoom, **A** confirms). The game's own picture comes back with **Reset cover**. The picture is kept inside the app only.
+- **Set cover picture** picks a picture from your phone and lets you pan and zoom it under a frame (touch, or D-pad to move and the triggers to zoom, **A** confirms). The game's own picture comes back with **Reset cover**. The picture is kept inside the app only.
 - **Rename game** gives the game your own name on Home and on its page (up to 60 characters). **Reset name** (in the same menu once you renamed it) brings back the game's own name. The name stays when you add the same game again.
 - **Remove game…** shows what it will delete and asks before removing the card and the game's data in app storage. That can include the pack, shaders, work files, logs, cover, copied or imported game and any NX conversion and recovery index. **An NX archive may be your only copy.** Keep a backup outside the app. Your saves and external game files stay.
 - **Home layout**: Settings > Appearance > **Home layout** picks a row of tiles (the default), a **grid with the game's name under each tile**, or a **list**.
@@ -25,7 +25,7 @@ How to start a game, stop it, start it from a launcher or frontend, and where it
 
 ## Controls
 
-On-screen controls with a layout editor, gamepad support, and phone motion are available; a text box appears for games that ask you to type. Fold-aware layouts switch live between the outer and inner screen of a foldable. Details: [Settings: controls](Settings-Controls).
+On-screen buttons with a layout editor, gamepad support, and phone motion are available; a text box appears for games that ask you to type. Fold-aware layouts switch live between the outer and inner screen of a foldable. Details: [Settings: controls](Settings-Controls).
 
 ## Starting from a frontend or home screen
 

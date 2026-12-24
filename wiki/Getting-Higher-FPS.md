@@ -1,6 +1,6 @@
 # Getting higher FPS
 
-A ladder of changes for a game that runs too slowly, cheapest first: each rung says what it costs. Work down it one step at a time and watch the frame rate in the [overlay](Settings-Performance#overlay) after each change. Not every game has every row; a row appears only when the game's profile has it.
+A ladder of changes for a game that runs too slowly, cheapest first: each rung says what it costs. Work down it one step at a time and watch the frame rate in the [overlay](Settings-Performance#stats-while-playing) after each change. Not every game has every row; a row appears only when the game's profile has it.
 
 Honest limits: the numbers below were measured on a few phones (mainly a Snapdragon 8 Elite Gen 5 class phone) and a few games. Where a rung has no measurement for a game it says "not measured yet". Results on your phone can differ; the fastest choice also depends on whether the CPU or the GPU is the limit.
 
@@ -14,18 +14,18 @@ Honest limits: the numbers below were measured on a few phones (mainly a Snapdra
 
 | Step | Change | What it costs | When it helps |
 |---|---|---|---|
-| 1 | **Frame rate cap** to 30 (or the game's lower choices) | the game looks less smooth | the game swings between rates; a steady 30 beats 25 to 40 |
+| 1 | **Frame rate** to 30 (or the game's lower choices) | the game looks less smooth | the game swings between rates; a steady 30 beats 25 to 40 |
 | 2 | **Resolution** one step down (or the Performance preset) | a softer picture | the GPU is the limit |
 | 3 | **Upscaler**: a cheaper one | sharpness | the game has a neural upscaler that the app replaces |
 | 4 | **Dynamic resolution** (Donkey Kong Bananza) or a game's Graphics quality | sharpness in heavy scenes | heavy scenes drop frames |
 | 5 | **Game options**: Full vegetation off, Skip hidden layers (experimental); Ocarina of Time: **Shadow range** | less foliage or a few layers; shadows end sooner | the game has the option; see [the Ocarina of Time page](Game-Zelda-Ocarina-of-Time) |
-| 6 | **GPU driver**: try the other | a new shader cache to build, and it can behave differently | the game runs better on one driver |
+| 6 | **Graphics driver**: try the other | a new shader cache to build, and it can behave differently | the game runs better on one driver |
 | 7 | **Frame generation** | needs a `Lossless.dll` you own; costs GPU; the picture is one game frame behind | you want more displayed frames from a game that already holds its rate |
 | 8 | **Advanced** rows | see below | testers |
 
 Each step's "what to expect" is on [Settings: Performance](Settings-Performance).
 
-### 1. Frame rate cap
+### 1. Frame rate
 No quality cost. A cap makes the game stop trying for more than you ask. For a game that cannot hold 60 it can give a steadier 30. A game that follows its frame rate runs at a normal speed when its rate drops (**Full game speed**, on by default). Do not use 40 or 45: they are not offered because games that step their logic by their frame time run at the wrong speed there.
 
 ### 2. Resolution
@@ -54,7 +54,7 @@ The phone's own Qualcomm driver (**System**) or a custom driver such as **Turnip
 
 Source for the first three rows and the table's last rows: [Game guides](Games), `docs/guides/gpu-drivers.md`, `docs/guides/experimental-games.md`. If a driver's default does not hold, pick the other and say which you used when you report a problem ([Troubleshooting](Troubleshooting)).
 
-Ocarina of Time has its own driver recommendation. To compare drivers, change the driver for that game under **Performance** > **GPU driver**. See [GPU drivers](GPU-Drivers).
+Ocarina of Time has its own driver recommendation. To compare drivers, change the driver for that game under **Performance** > **Graphics driver**. See [GPU drivers](GPU-Drivers).
 
 ### 7. Frame generation
 Frame generation adds frames; it does not make the game itself faster. It needs the GPU to do extra work, so it helps most when the game already holds its own rate. **Motion estimation resolution** (25 to 100 %) is the speed dial; the default is 50 %. A phone's cost for it is **not measured yet** here. Mario Kart World's note records runs with it on.
@@ -62,9 +62,9 @@ Frame generation adds frames; it does not make the game itself faster. It needs 
 ### 8. Advanced rows
 - **Background pipelines** (on): fewer freezes on a cold cache. In Donkey Kong Bananza's heaviest area with an empty cache the worst frame went from 8.1 s to 3.7 s (one measurement).
 - **RAM saver**: for phones short of RAM; writes to storage.
-- **Use fast cores**: not measured yet; off by default.
-- **Instanced draws** and **Classic render passes**: Qualcomm-driver speed-ups, off by default. With either on, a tester lost the GPU on Adreno 830 with Turnip in 1 to 2 of 5 starts (open). Qualcomm's own driver, Ocarina of Time, Kokiri Forest: **no change** from Classic render passes, Instanced draws or Background pipelines.
-- **GPU timing**: Per segment lets a game's dynamic resolution see the real GPU time.
+- **Fast cores**: not measured yet; off by default.
+- **Group repeated objects** and **Older drawing method**: Qualcomm-driver speed-ups, off by default. With either on, a tester lost the GPU on Adreno 830 with Turnip in 1 to 2 of 5 starts (open). Qualcomm's own driver, Ocarina of Time, Kokiri Forest: **no change** from Older drawing method, Group repeated objects or Background pipelines.
+- **Graphics timing**: Per segment lets a game's dynamic resolution see the real GPU time.
 
 ## When it still does not run well
 

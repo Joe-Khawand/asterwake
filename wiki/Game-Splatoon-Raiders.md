@@ -18,7 +18,7 @@ Splatoon Raiders starts on the phone and runs, but it is not playable yet: the f
 
 - **Slow:** the game is far below a playable frame rate. An earlier build ran its opening cutscene at about 2 fps on Turnip; a fix for the cause (an upscaler network that spilled registers on Adreno) is in, and the new figure is not measured.
 - **Missing text:** the text of the Yes / No window has been seen missing. A fix is in and the phone check is still open.
-- **Gyro aiming:** big movements work, steady aiming does not. Motion sensitivity and a dead zone were added, and the phone check is still open ([Settings Controls](Settings-Controls)).
+- **Gyro aiming:** big movements work, steady aiming does not. Motion aiming and a dead zone were added, and the phone check is still open ([Settings Controls](Settings-Controls)).
 - **First Prepare:** a normal long first Prepare ([First start and Prepare](First-Start-and-Prepare)).
 - **On a Mac** the game plays the opening and the first level; that is the project's upstream side and says nothing about the phone.
 

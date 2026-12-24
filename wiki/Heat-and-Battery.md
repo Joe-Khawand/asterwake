@@ -4,7 +4,7 @@ A game on a phone runs the CPU and the GPU hard, and the phone answers by warmin
 
 ## See it: the overlay
 
-With the [overlay](Settings-Performance#overlay) on (default), the top-right block has:
+With the [overlay](Settings-Performance#stats-while-playing) on (default), the top-right block has:
 
 - A **throttle dot**: **green** when nothing limits the phone; **yellow** for thermal status light, thermal headroom of 0.85 or more, or the main CPU cluster capped below 85 % of its top clock; **red** for thermal status moderate or worse, headroom of 1.0 or more, or the main cluster capped below 65 %. Grey when nothing could be read.
 - **CPU clock caps** and **Battery temperature and level** as separate items.
@@ -27,7 +27,7 @@ Fewer frames and fewer pixels mean less work, which tends to mean less heat. The
 2. **A lower resolution** or the **Performance** preset; **Full vegetation off** (Ocarina of Time).
 3. **Do not run frame generation** if the phone is already hot: it adds GPU work.
 4. **Turn the overlay's battery and CPU items on while you test**, so you can see when it starts to throttle.
-5. **Leave Keep GPU clock up off** (a game's page, Performance tab, Speed) unless a game needs it: on, the GPU stays at a higher clock in menus ([Settings: Performance](Settings-Performance#keep-gpu-clock-up)).
+5. **Leave Keep the chip awake off** (a game's page, Performance tab, Speed) unless a game needs it: on, the GPU stays at a higher clock in menus ([Settings: Performance](Settings-Performance#keep-the-chip-awake)).
 6. **Take the phone out of a case** or let it cool between sessions; hot phones also slow the first-start pipeline build ([Getting higher FPS](Getting-Higher-FPS#before-you-start)).
 
 ## Observations from the logs

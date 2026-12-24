@@ -35,7 +35,7 @@ Not every game shows every row. A row appears only when the game's profile has t
   - **Default:** follows the Upscaler choice in Settings, so **SGSR 1** unless you changed it (FSR 1 stays FSR 1, Bilinear and Native give Bilinear, Nearest neighbor gives Nearest neighbor). SGSR 1 and Device each use a few watts less than FSR 1 on a tablet.
   - **What to expect:** changes apply from the next frame in the in-game panel (Display tab). Bicubic, SGSR 1 and FSR 1 only act when the picture is enlarged; on a screen smaller than the game's picture they look like Bilinear. With Device, the overlay's text is drawn by the app instead of the game's picture; switching to or from Device rebuilds the picture's buffer (a short pause).
 
-### Display
+### Fit to screen
 - **What it does:** how the picture sits on the screen: **Fit (keep aspect)** or **Stretch to screen**. The in-game panel adds a size slider and a position; see [The in-game panel](Side-Panel-In-Game).
 - **When to toggle:** Stretch if you prefer to fill the screen over the right shape.
 - **Default:** Fit.
@@ -46,7 +46,7 @@ Not every game shows every row. A row appears only when the game's profile has t
 
 ## Speed
 
-### Frame rate cap
+### Frame rate
 - **What it does:** limits the game to a frame rate.
   - Most games: **Default**, **The game's own**, **60**, **30**, **20**, **15 fps**. The app writes the cap into the game's own frame limiter, so the game runs at that rate and at the right speed. A rate the game cannot hold is greyed.
   - A game whose speed follows its frame rate (Donkey Kong Bananza, Splatoon Raiders, Ocarina of Time, Pokopia): a frame limit instead, **60 / 45 / 40 / 30 / 20 fps**.
@@ -73,13 +73,13 @@ Not every game shows every row. A row appears only when the game's profile has t
 - **What to expect:** only Donkey Kong Bananza has this lever. Hidden for a game with Resolution presets unless Tester settings are on (Ocarina of Time's **Quality** is the game's own dynamic resolution).
 - **Default:** 40 % to 100 %.
 
-### Keep GPU clock up
+### Keep the chip awake
 - **What it does:** changes what the app tells Android about each frame's work, so the phone's system does not lower the GPU's top clock while you sit in a menu or a loading screen. On some phones (seen on an AYN Odin 3, Adreno 830, with Qualcomm's own driver) the system lowered it in a menu and kept it low when play began, and the game stayed at a low frame rate (Ocarina of Time at 20 fps in 1 of 6 starts).
 - **When to toggle:** turn it on if a game sometimes starts play at a low frame rate after a menu and stays there, while other starts of the same save run well.
 - **What to expect:** the GPU runs at a higher clock in menus and quiet scenes (about 570 to about 990 MHz in a menu on the Odin 3), so the phone runs warmer and uses more battery. On phones whose system does not do this it changes little.
 - **Default:** off, for every game.
 
-### GPU driver
+### Graphics driver
 - **What it does:** picks the Vulkan driver for this game: **System (the phone's own driver)**, or an installed one such as Turnip. First entry is **Default** (the one from Settings) or **Recommended (…)**. Applies at the next start. See [GPU drivers](GPU-Drivers).
 
 ## Advanced (testing and troubleshooting)
@@ -88,18 +88,20 @@ Folded on a phone; tap **Show**. These are for testers; the defaults are the tes
 
 | Row | What it does | Default |
 |---|---|---|
-| **GPU diagnostics** | Turn this on for a game that freezes or shows visual glitches. Restart the game, reproduce the problem, then choose **Storage** → **Share log**. Turn it off again for normal play because the extra logging can slow the game. | Off |
-| **GPU timing** | What the game's GPU timestamps measure. **Per segment** lets a game's dynamic resolution and frame pacing see the real GPU time; **Per submission** is the older behaviour. | Game default (from the profile) |
-| **Instanced draws** | Repeated meshes drawn as one. | Off. A tester lost the GPU on Adreno 830 with Turnip in 1 to 2 of 5 starts with it or Classic render passes on (open). |
-| **Classic render passes** | Less CPU for each pass on Qualcomm's driver. | Off (same open report) |
-| **Fast FP16 shader math** | 16-bit half-precision arithmetic in shaders on the Turnip driver (community change #83 by MOHAMM3DX): faster shader math and less heat. Not run by us; the author checked it on a device. | Off |
-| **GPU driver features** | Five parts of the Turnip driver, each on or off from the game's next start: geometry sorted while drawing, tessellation in tiles, copies in one batch, draw states made ahead, cache cleaned after drawing. For comparing speed or finding a drawing fault. A driver without a part ignores it; the bundled driver has only the first. | Automatic: the driver's own choice |
+| **Find graphics problems** | Turn this on for a game that freezes or shows visual glitches. Restart the game, reproduce the problem, then choose **Files and mods** > **Share a log**. Turn it off again for normal play because the extra logging can slow the game. | Off |
+| **Graphics timing** | What the game's GPU timestamps measure. **Per segment** lets a game's dynamic resolution and frame pacing see the real GPU time; **Per submission** is the older behaviour. | Game default (from the profile) |
+| **Group repeated objects** | Repeated meshes drawn as one. | Off. A tester lost the GPU on Adreno 830 with Turnip in 1 to 2 of 5 starts with it or Older drawing method on (open). |
+| **Older drawing method** | Less CPU for each pass on Qualcomm's driver. | Off (same open report) |
+| **Faster shader math** | 16-bit half-precision arithmetic in shaders on the Turnip driver (community change #83 by MOHAMM3DX): faster shader math and less heat. Not run by us; the author checked it on a device. | Off |
+| **Graphics driver features** | Five parts of the Turnip driver, each on or off from the game's next start: geometry sorted while drawing, tessellation in tiles, copies in one batch, draw states made ahead, cache cleaned after drawing. For comparing speed or finding a drawing fault. A driver without a part ignores it; the bundled driver has only the first. | Automatic: the driver's own choice |
 | **Background pipelines** | A pipeline the cache does not have is made on background threads and its draws are skipped until it is ready: "Built in the background: a brief pop-in, fewer stutters". A pass into a texture the game keeps still waits. Off, only effects (particles, glows) are made in the background and other new pipelines stop the frame: "Only effects in the background: new pipelines may stutter". | On |
 | **RAM saver** | Three levels. **On** keeps the game under about 70 % of the device's RAM: older textures are let go and loaded again when needed, render targets the game has drawn over in memory are let go, and background pipelines compile one at a time. **Strong** is for 8 GB devices: 63 % of the RAM, the softest textures and fewer pipelines prepared ahead. View distances stay as set in Advanced. More texture loading, so a little more stutter where new textures appear. | Off, and with nothing chosen it turns **On** by itself for the rest of a run once memory is nearly gone; Off chosen by you stays off. A game whose profile asks for it starts on it: Ocarina of Time starts on **Strong** on 8 GB devices and **On** on 12 GB devices |
-| **Use fast cores** | Keeps busy threads off the small cores. Also in **Settings**. | Off: "not measured yet", and it may work against the app's own performance hints |
+| **Fast cores** | Keeps busy threads off the small cores. Also in **Settings**. | Off: "not measured yet", and it may work against the app's own performance hints |
 | **Pause on return** | Returning from the background shows the game paused until a tap. | On |
 | **Use lower screen** | On the AYN Thor, use the global lower screen setting for this game. Stats shows the dashboard, Cover shows the game art and Off shows black. Turn this per-game switch off to keep the usual lower app. An enabled companion can still use the screen. | On |
 | **Extra environment** | One `KEY=VALUE` line per setting, for testers. | None |
+
+Below these rows, **All switches** opens every switch for this game, with a search box: [Settings: Advanced](Settings-Advanced).
 
 ## Optional NPU processing
 
@@ -116,7 +118,7 @@ Folded on a phone; tap **Show**. These are for testers; the defaults are the tes
 - **What to expect:** the game's own frame is shown last, so the picture is one game frame behind. The app also makes no more generated frames than the screen's refresh leaves room for. A game that is limited by the GPU gets no free frames from it: how much it costs on a phone is **not measured yet** in this wiki.
 - **Default:** off; motion estimation 50 %.
 
-## Overlay
+## Stats while playing
 
 - **What it does:** a text block over the game: top left the build tag, top right the frame rate and frame time, a **throttle dot** (green, yellow or red), GPU time per frame, CPU clock caps, battery temperature and level, and memory. A master switch and one switch per item (Frame rate and frame time, Throttle dot, GPU time a frame, CPU clock caps, Battery temperature and level, Build tag, Memory).
 - **When to toggle:** leave it on while you tune; turn it off for recordings or if it distracts. The text is drawn by the game's own present step rather than by Android views, to keep its cost low (what it costs is not measured here).

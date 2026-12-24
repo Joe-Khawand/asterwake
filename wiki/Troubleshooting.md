@@ -1,17 +1,17 @@
 # Troubleshooting
 
-Start with the Readiness check, try the other GPU driver, then share a log. This page lists the common problems and how to report one.
+Start with **Can this phone run it?** in Settings, try the other graphics driver, then share a log. This page lists the common problems and how to report one.
 
-## Readiness check
+## Can this phone run it?
 
-Settings > **Readiness check** checks Android, memory, file access, storage, the GPU and its driver, and each game's needs. An item that needs fixing has a button that opens the right place (for example **Allow file access**). **Run again** checks again; **Share** and **Copy report** give you the report for an issue.
+Settings > **Can this phone run it?** checks Android, memory, file access, storage, the GPU and its driver, and each game's needs. An item that needs fixing has a button that opens the right place (for example **Allow file access**). **Run again** checks again; **Share** and **Copy report** give you the report for an issue.
 
 ## Share a log
 
 Each game start writes a log.
 
-- The game's ... button > **Storage** > **Share log**: that game's newest log.
-- Settings > **Share log**: the newest log of any game.
+- The game's ... button > **Files and mods** > **Share a log**: that game's newest log.
+- Settings > **Share a log**: the newest log of any game.
 
 A shared log lists the settings you changed from the defaults (the Advanced switches, and any lines of your own env.txt or Extra environment), so a helper sees them without asking. Folders and secrets are left out of that list. Nothing is sent unless you share.
 
@@ -45,14 +45,14 @@ You do not need to read the log. These lines help us, and an issue is easier to 
 | **Add game** on a dump with no `updates/` does not offer Prepare | Known in some versions: only a pack made on a Mac worked; report your version and see [First start and Prepare](First-Start-and-Prepare). |
 | The picture is wrong or the game crashes | Try the other GPU driver ([GPU drivers](GPU-Drivers)). |
 | The phone gets hot and fps drops | Let it cool; a phone cooler helps ([Heat and battery](Heat-and-Battery)). |
-| The frame rate stays low after a menu or a loading screen, while other starts of the same save run fine | Turn on **Keep GPU clock up** (the game's page > Performance > Speed; applies at the next start). The phone runs warmer with it on ([Settings: Performance](Settings-Performance#keep-gpu-clock-up)). |
+| The frame rate stays low after a menu or a loading screen, while other starts of the same save run fine | Turn on **Keep the chip awake** (the game's page > Performance > Speed; applies at the next start). The phone runs warmer with it on ([Settings: Performance](Settings-Performance#keep-the-chip-awake)). |
 | The first start is slow or black | Normal for some games while the GPU driver builds its cache ([Playing](Playing#first-starts-can-be-slow)). |
 | "Game file gone" or "Save folder gone" | See [Saves and storage](Saves-and-Storage). |
 | A `.nup` stops right after boot with a "cannot be used as a NUP package" error | Reported on v0.2.2 for games with DLC (add-on) mounts; update the app and report if it persists. |
 | A game sees no DLC | Reported on Android with a `dlc/` folder in the dump; update the app and report with the log. |
 | A `.nup` game shows white or missing textures, or the log has `all zeros there` | The package file is damaged or was copied incompletely. Copy it again and compare its size or hash with the original. The app's **Copy into the app** now refuses a copy whose size differs from what the file provider reported |
 | Ocarina of Time crashes at the opening and your phone is set to a language the game lacks (for example Thai) | Fixed in 0.3.40: the game now gets the nearest language it has. Not yet confirmed on a phone ([#290](https://git.eden-emu.dev/moceure/BananaNative/issues/290)) |
-| The game's card says **Ready · game code update waits** (or **stopped, tap to retry**) | After an app update the app rewrites a game's code in the background, from your dump, and keeps the shaders. The game still plays. In 0.3.42 a tap on the card runs **Prepare again** (it asks first). If it does nothing, open the game's page > Storage > Prepare again. See [Updates](Updates). |
+| The game's card says **Ready · game code update waits** (or **stopped, tap to retry**) | After an app update the app rewrites a game's code in the background, from your dump, and keeps the shaders. The game still plays. In 0.3.42 a tap on the card runs **Prepare again** (it asks first). If it does nothing, open the game's page > Files and mods > Prepare again. See [Updates](Updates). |
 | A frontend starts the game but Home opens instead | Something needs you (no pack, Prepare, shaders, All files access); fix it, start again ([Playing](Playing)). |
 
 These entries come from the project's symptom index; a fix may already be in your version, so update first.
@@ -74,9 +74,9 @@ Open an [issue](https://github.com/Link-248/asterwake/issues/new/choose) with th
 
 - what happened, and what you did just before;
 - the phone, its chip and RAM, and the Android version;
-- the GPU driver (Settings > **GPU driver**) and its version if it is custom;
+- the GPU driver (Settings > **Graphics driver**) and its version if it is custom;
 - the game's title ID and version, and the Asterwake release;
-- the Readiness check result (**Copy report**);
-- the log (**Share log**).
+- the result of **Can this phone run it?** (**Copy report**);
+- the log (**Share a log**).
 
 Screenshots or a short video help for a wrong picture. Questions and "it runs on my phone" reports are welcome as issues too ([Device reports](Device-Reports)). Please don't attach, offer or link game files, keys or firmware.

@@ -1,6 +1,6 @@
 # Settings: Advanced
 
-**Settings > Advanced** lists the switches the game host offers, each with a plain name and a line that says when to try it. The same rows appear on a game's page, under **Advanced switches** in its Advanced section, for that game only; the page opens in place of the game page. Every row starts at **Auto**: nothing is written and the app or the game's profile decides. Pick another value only when the row's "Try this if" line matches what you see. A change applies at the next start.
+**Settings > All switches** lists the switches the game host offers, each with a plain name and a line that says when to try it. The same rows appear on a game's page, under **All switches** in its Advanced section, for that game only; the page opens in place of the game page. Every row starts at **Auto**: nothing is written and the app or the game's profile decides. Pick another value only when the row's "Try this if" line matches what you see. A change applies at the next start.
 
 <!-- TODO screenshot: Settings > Advanced with the search box and the area sections -->
 
@@ -70,7 +70,7 @@ These are in the Advanced group, collapsed. None is measured on every game.
 | **Frame generation floor** | generated frames look bad when the game runs slowly | 30 fps |
 | **Skipped-work notice** | the notice "Part of the picture is not drawn" appears and you want it off (0) or only for larger gaps | 5 % |
 
-Rows that a launcher control sets (**Frame rate cap**, **Keep GPU clock up**, **Instanced draws**, **Classic render passes**, **Background pipelines**, **RAM saver**, **Motion sensitivity**, **Full vegetation**, **Game language**, **GPU timing**, **GPU driver**, **Rumble**) are described on [Settings: Performance](Settings-Performance), [Settings: Game](Settings-Game) and [Settings: Controls](Settings-Controls).
+Rows that a launcher control sets (**Frame rate**, **Keep the chip awake**, **Group repeated objects**, **Older drawing method**, **Background pipelines**, **RAM saver**, **Motion aiming**, **Full vegetation**, **Game language**, **Graphics timing**, **Graphics driver**, **Rumble**) are described on [Settings: Performance](Settings-Performance), [Settings: Game](Settings-Game) and [Settings: Controls](Settings-Controls).
 
 ## Developer switches new in 0.3.40
 

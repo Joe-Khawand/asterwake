@@ -16,7 +16,7 @@ With **Cheats** off, nothing is passed to the game and the panel shows no cheat 
 
 ## The files
 
-- **The game's own file** comes with the app and is copied into the game's pack by Prepare. If the row says "Prepare again to add it to this game's pack", run **Storage > Prepare again** ([First start and Prepare](First-Start-and-Prepare)).
+- **The game's own file** comes with the app and is copied into the game's pack by Prepare. If the row says "Prepare again to add it to this game's pack", run **Files and mods > Prepare again** ([First start and Prepare](First-Start-and-Prepare)).
 - **Imported files**: Atmosphère-format `.txt` cheat files you add yourself for this game's build. Under **Cheat files**:
   - **Import cheat file…** takes one file.
   - **Remove** (a tap on an imported file) takes it out.
@@ -38,7 +38,7 @@ Values are written again on every pass while a cheat is on, and they ignore the 
 
 - Check that **Cheats** is on in the game's page and that the cheat's switch is on in the panel.
 - A cheat may write nothing for a short while at the start, until the game has created the data it needs. It stays on and writes once the data exists.
-- Open an issue ([Troubleshooting](Troubleshooting)) with the log from **Share log**, the game's version and the cheat's name.
+- Open an issue ([Troubleshooting](Troubleshooting)) with the log from **Share a log**, the game's version and the cheat's name.
 
 ## How it works (short)
 

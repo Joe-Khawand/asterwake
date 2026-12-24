@@ -20,7 +20,7 @@ Five steps from nothing to playing. Each step links to the page with the details
 
 ## If something looks wrong
 
-- The app has a self-check: **Settings** > **Readiness check** says whether the phone can run your games and has buttons that fix what is missing.
+- The app has a self-check: **Settings** > **Can this phone run it?** says whether the phone can run your games and has buttons that fix what is missing.
 - Low frame rate or heat: [Getting higher FPS](Getting-Higher-FPS) and [Heat and battery](Heat-and-Battery).
 - A crash or a black screen: [Troubleshooting](Troubleshooting). If that does not help, [open an issue](https://github.com/Link-248/asterwake/issues) and attach the log.
 

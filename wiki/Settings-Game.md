@@ -4,13 +4,13 @@ The **Game** tab of a game's page holds the options that belong to that game: it
 
 <!-- TODO screenshot: a game page, Game tab, Game options and Controls sections -->
 
-Rows appear only when the game's profile has them. If this app has no profile for a game at all, its page shows only **Saves** and **Storage**, with a line saying the game is not in this build (Settings > About lists the games this build includes).
+Rows appear only when the game's profile has them. If this app has no profile for a game at all, its page shows only **Saves** and **Files and mods**, with a line saying the game is not in this build (Settings > About lists the games this build includes).
 
 ## Game data source
 
 **Performance** shows an NX suggestion for a readable `.nup` with a matching pack for the original game. Paired NUPs and packs with separate data mounts for multiple programs are excluded. The check reads the active version's file index and leaves your selection alone. Large compressed files may load faster in small pieces. If the data is uncompressed, keep the original. The suggestion cannot predict frame rate or memory use.
 
-Open **Storage · NX** > **Game data source** to choose a matching NX archive or **Convert to NX on this device**. Keep Asterwake open. Allow at least the NUP's size (minimum 128 MiB) plus 1 GiB of free space. The converted file may need more.
+Open **Files and mods** > **Game data source** to choose a matching NX archive or **Convert to NX on this device**. Keep Asterwake open. Allow at least the NUP's size (minimum 128 MiB) plus 1 GiB of free space. The converted file may need more.
 
 The progress bar shows the share of expected file data processed. It can pause while the converter finishes writing. Asterwake then checks the archive. You can cancel before the switch and keep playing from the original.
 
@@ -37,6 +37,9 @@ When both formats are available, **Original format** and **NX** select the next 
 - **When to toggle:** on if first visits to new areas stutter; off to start faster (only recorded pipelines are built).
 - Usually off. Ocarina of Time recommends it on with Turnip on Adreno 740.
 
+## Prepare the newer version
+- **What it does:** shown under **Files and mods** > **Pack** when you have added a newer version of a game that is not prepared yet. The older version stays playable until the newer one is ready. Tap the row to start preparing it.
+
 ## Game options
 
 ### Full vegetation
@@ -49,20 +52,20 @@ When both formats are available, **Original format** and **NX** select the next 
 - **What to expect:** the layers were judged hidden by eye in a few places only; expect mistakes. Shown for Ocarina of Time.
 - **Default:** off.
 
-### Skip query waits
+### Skip graphics waits
 
-On supported Adreno 7xx and 8xx drivers, **Skip query waits** groups GPU waits while keeping real visibility results.
+On supported Adreno 7xx and 8xx drivers, **Skip graphics waits** groups GPU waits while keeping real visibility results.
 If the game freezes with this on, turn it off and restart the game. Include the selected driver and game log in your report.
 
-**Skip occlusion counts** treats every object as visible. It can reveal hidden objects and makes **Skip query waits**
+**Skip occlusion counts** treats every object as visible. It can reveal hidden objects and makes **Skip graphics waits**
 inactive. Turnip on Adreno 8xx keeps real counts to avoid picture errors.
 
-For Ocarina of Time on Adreno 740 with the bundled Universal v3 driver, the app recommends **Skip query waits** on
+For Ocarina of Time on Adreno 740 with the bundled Universal v3 driver, the app recommends **Skip graphics waits** on
 and **Skip occlusion counts** off after the GPU check. On the same device and driver, every
-game without a recommendation of its own starts with **Skip query waits** on. Your saved choices take priority.
+game without a recommendation of its own starts with **Skip graphics waits** on. Your saved choices take priority.
 
 ### The game's own switches
-Ocarina of Time has these, each with a line saying what it does. They apply at the next start. A row that needs the game's code patched shows "Needs Prepare again: patches the game's code (Storage > Prepare again)" until you run Prepare again.
+Ocarina of Time has these, each with a line saying what it does. They apply at the next start. A row that needs the game's code patched shows "Needs Prepare again: patches the game's code (Files and mods > Prepare again)" until you run Prepare again.
 
 | Row | What the app says | Notes |
 |---|---|---|
@@ -88,9 +91,10 @@ Every game has a **Cheats** switch (Experimental, off by default) and a **Cheat 
 - **What it does:** every game. Imports a mod as a .zip: replacement data files (text, textures, a translation) apply at the next start; code mods (`exefs/`, `exefs_patches/` .ips) apply after **Build with mods**. See [Mods](Mods).
 - **Default:** none installed.
 
-### Console mode
-- **What it does:** starts the game as on a docked console (**Docked**) or in the hand (**Handheld**), Switch 1 and Switch 2 games alike; a Switch 2 game's graphics scale follows the mode. In games whose **Resolution** sizes are the console's own docked and handheld outputs (Mario Kart World, Mario Tennis Fever, Splatoon Raiders, Ocarina of Time), Docked starts the game at its smallest docked size (2560x1440) and Handheld at its largest handheld size (1920x1080), whatever Resolution says; Resolution's quality presets keep their 3D scene. Fast Fusion has no Console mode row: its Resolution is already **Docked** or **Handheld**. Applies at the next start.
+### TV or handheld
+- **What it does:** starts the game as on a docked console (**Docked**) or in the hand (**Handheld**), Switch 1 and Switch 2 games alike; a Switch 2 game's graphics scale follows the mode. In games whose **Resolution** sizes are the console's own docked and handheld outputs (Mario Kart World, Mario Tennis Fever, Splatoon Raiders, Ocarina of Time), Docked starts the game at its smallest docked size (2560x1440) and Handheld at its largest handheld size (1920x1080), whatever Resolution says; Resolution's quality presets keep their 3D scene. Fast Fusion has no TV or handheld row: its Resolution is already **Docked** or **Handheld**. Applies at the next start.
 - **When to toggle:** Handheld for a lighter picture and a higher frame rate; Docked for the sharper picture (more GPU work), or for features a game offers only docked.
+- **Who changes it:** only you. The app never switches the mode by itself.
 - **Default:** the mode the game's Resolution starts it in, else its profile's: Docked, or Handheld where the profile says so (Ocarina's Resolution presets are all handheld).
 
 ### Hold full resolution
@@ -109,8 +113,8 @@ Every game has a **Cheats** switch (Experimental, off by default) and a **Cheat 
 - **When to change:** a game much louder or quieter than the others.
 - **Default:** the Settings page's Volume (100 %).
 
-### Cover image
-- **What it does:** **Set cover image** lets you use your own picture as the game's tile on Home and on its page. Pick a picture, then move it under the square frame (drag, pinch to zoom; with a controller the D-pad or left stick moves, L1 / R1 zooms, A confirms, B cancels) and tap **Use this**. **Reset cover** goes back to the game's own picture.
+### Cover picture
+- **What it does:** **Set cover picture** lets you use your own picture as the game's tile on Home and on its page. Pick a picture, then move it under the square frame (drag, pinch to zoom; with a controller the D-pad or left stick moves, L1 / R1 zooms, A confirms, B cancels) and tap **Use this**. **Reset cover** goes back to the game's own picture.
 - **Where it is kept:** a small copy (at most 1024 px) inside the app. Your picture file and the game's files are not changed.
 - **Default:** the game's own picture.
 
@@ -119,7 +123,7 @@ Every game has a **Cheats** switch (Experimental, off by default) and a **Cheat 
 
 ## Controls on this tab
 
-Rumble, Button mapping, Motion sensitivity and Xbox button labels are described in [Settings: Controls](Settings-Controls).
+Rumble, Button layout, Motion aiming and Xbox button letters are described in [Settings: Controls](Settings-Controls).
 
 ## Sources
 
