@@ -80,6 +80,19 @@ class Discovery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different dump metadata'): self.discover()
         self.assertNotEqual(g.get('survey_key'), self.discover(self.root / 'other-build').get('survey_key'))
 
+    def test_control_beside_a_nested_program(self):
+        # The console's layout keeps each content at program/0/, with the code in program/0/program/ when another content shares the index
+        nested = self.base / 'program/0/program'; nested.mkdir(parents=True)
+        for part in ('exefs', 'romfs'): (self.base / part).rename(nested / part)
+        package = pack_dump.base_dir(self.dump)
+        self.assertEqual(package, nested)
+        for i, place in enumerate((self.base / 'control', self.base / 'program/0/control', nested / 'control')):
+            if i: last.rename(place)
+            last = place
+            g = android_profile.discover(self.root / f'p{i}', TITLE, 0, nested / 'exefs', nested / 'romfs', pack_dump.control_roots(package), {}, can_create=True)
+            self.assertEqual((g.get('name'), g.builds()['v0']['display']), ('Test App', '1.2.3'), place)
+        self.assertEqual(pack_dump.control_roots(self.base), [self.base])   # never the dump's own folder
+
     def test_switch_program(self):
         app = 0x0100ACED00001000
         meta = bytearray(npdm(app))

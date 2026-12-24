@@ -28,6 +28,15 @@ static void fixture(const char *mods, const char *reserve, const char *pool, con
     assert(!fclose(f));
 }
 
+static void set_display(const char *from, const char *to) {   // the fixture's display string replaced
+    char data[4096] = {0};
+    FILE *f = fopen(path, "rb"); assert(f); assert(fread(data, 1, sizeof data - 1, f)); fclose(f);
+    char *at = strstr(data, from); assert(at);
+    f = fopen(path, "wb"); assert(f);
+    fprintf(f, "%.*s%s%s", (int)(at - data), data, to, at + strlen(from));
+    assert(!fclose(f));
+}
+
 static const char *read_profile(void) { return generic_profile_read(&p, path, title, MODS, BUILD); }
 
 int main(void) {
@@ -58,6 +67,10 @@ int main(void) {
     assert(!read_profile());
     assert(p.nmodules == 3 && !strcmp(p.modules[1], "subsdk8") && !strcmp(p.builds[1], SUB));
     assert(!strcmp(p.display, "1.2.0") && !strcmp(p.title_id, TITLE));
+    set_display("\t1.2.0\t", "\t?\t");   // a dump without control data: unknown, so GetDisplayVersion gives its default
+    assert(!read_profile() && !*p.display);
+    fixture(MODS, reserve, pool, "0", "");
+    assert(!read_profile());
     assert(p.program_id == UINT64_C(0x0400ABCD12340000) && p.used == (UINT64_C(64) << 20));
     assert(p.reserve == UINT64_C(0x1028000000) && p.pool == UINT64_C(0x240000000));
     assert(!p.sys_resource && p.console == 1);

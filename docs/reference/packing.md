@@ -141,9 +141,10 @@
 
 ### An automatically prepared NUP reports an unknown display version
 
-- **Symptom:** The pack selects the requested update and build IDs, yet the generic host receives `?` for `GetDisplayVersion`.
+- **Symptom:** The pack selects the requested update and build IDs, yet the generic host receives `?` for `GetDisplayVersion`, or a game without a profile shows `Ver. ?` on its title screen.
 - **Cause:** The survey reads loose control data. A NUP can store the same version in a package metadata record. The packer copied the unknown display field into the runtime profile.
 - **Fix:** Fill an unknown display field in the packed provisional profile from the selected package alone. Preserve the survey, rewrite keys, module IDs and numeric version. Missing or invalid metadata leaves the field unknown.
+- **Also:** Control data above the package in the console's layout (`program/0/control` beside `program/0/program`) was not looked for (`pack_dump.control_roots`). A game whose version stays unknown is told 1.0.0 instead of `?`, which no game can read as a version, with a profile too. The cheat panel still shows it as unknown.
 - **Found on:** Synthetic Android imports from a file descriptor in `test_android_discovery.py`. The label alone cannot establish whether a game mounted its add-ons.
 
 ### A game without a profile shows its title ID and no picture
