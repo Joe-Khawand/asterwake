@@ -281,6 +281,9 @@ int main(void) {
       setenv("DM_SCENE_HOLD", "0", 1); START(); CHECK(!dm_auto_hold(), "the player's Off: never held"); setenv("DM_SCENE_HOLD", "1", 1); START(); CHECK(dm_auto_hold() == 3, "the player's On: always"); unsetenv("DM_SCENE_HOLD");
       const struct { const char *t; int m, h; } old[] = {{"3\n", 0, 1}, {"9", 0, 1}, {"2 2\n", 0, 2}, {"4 1 1 1\n", 0, 1}, {"5 1 0 1 2 1327104 2073600 a\n", 0, 1}, {"6 1 0 1 3 1327104 2073600 60 0 0 0 0 a\n", 0, 1}, {"7 1 1 0 1327104 2073600 1 0\n", 1, 1}, {"7 2 1 0 9\n", 0, 2}};
       for (int i = 0; i < 8; i++) { FILE *b = fopen(f, "w"); fputs(old[i].t, b); fclose(b); CHECK(START() == old[i].m && dm_auto_hold() == old[i].h, "an earlier build's size (Dev 789) does not count, its hold does; a broken note counts as none"); }
+      // Taps on the picture take the console out of its dock (dm_touch_undock), and what is drawn then is not noted as Sharp's; the player's own mode stays
+      unlink(f); full = 768 * 432; small = 640 * 360; SESSION(1, 5); CHECK(IS_FULL(), "docked by its own choice"); unlink(f); CHECK(dm_touch_undock() && !dm_opmode(), "taps: handheld"); PLAY(); COST(60, 5); CHECK(access(f, F_OK), "nothing noted for the next start"); DRAIN();
+      setenv("DM_AUTO_MODE", "sharp", 1); START(); CHECK(!dm_touch_undock() && dm_opmode() == 1, "the player's Sharp stays"); setenv("DM_OPMODE", "1", 1); START(); CHECK(!dm_touch_undock() && dm_opmode() == 1, "and Docked"); unsetenv("DM_OPMODE");
       unlink(f); rmdir(d); unsetenv("DM_AUTO_MODE"); unsetenv("DM_TEMP"); }
     // DM_LANG: the console's codes as they are, BCP-47 style tags mapped to them (fr-FR fell back to Japanese when it went to the game as typed), others en-US
     static const char *const lang_in[][2] = {

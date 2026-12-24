@@ -79,7 +79,7 @@ static void publish_touch_pad(void) {   // under g_mu
 static void publish_fingers(void) {   // under g_mu
     _Static_assert(sizeof(nxin_finger) == sizeof(dm_touch), "finger layout");
     dm_touch t[16]; int n = nxin_touch_fingers(&g_touch, (nxin_finger *)t, 16);
-    dm_touch_set(t, n);
+    dm_touch_set(t, n); dm_touch_fingers(n);
 }
 static nxin_map g_map; static int g_map_on = -1;   // DM_PAD_MAP (the launcher's Button mapping), read once
 static const nxin_map *pad_map(void) {   // under g_mu

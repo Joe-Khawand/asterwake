@@ -365,6 +365,11 @@ static int auto_open_now(void) {
     if (g_auto_open < 0) { int on = auto_judges() == 1, exp = -1; if (on) { g_auto = (oe_auto){.fast = auto_small()}; auto_note(&g_auto.k); g_auto_kept = g_auto.k; } atomic_compare_exchange_strong(&g_auto_open, &exp, on); }
     return g_auto_open;
 }
+// Taps on the picture take the console out of its dock (hle_hid.c touch_fingers_at): not where the player picked docked or Sharp. The picture is no longer the game's own of the two
+int dm_touch_undock(void) {
+    if (getenv("DM_OPMODE") || auto_on() == 3) return 0;
+    g_auto_open = 0; dm_set_opmode(0); return 1;
+}
 void dm_auto_frame(double now_ms, long scene) { if (auto_open_now()) oa_frame(&g_auto, now_ms, scene, OE_STICK); }
 void dm_auto_window(double gpu_ms, double asked_ms) {
     if (!auto_open_now()) return;

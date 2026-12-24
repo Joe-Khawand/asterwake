@@ -717,9 +717,18 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** taps in handheld mode do nothing, though the game reads the touch screen (the title's PRESS ANY BUTTON, the menus' cards).
 - **Cause:** the game's touch handler (`main+0x42f1ac`) uses `GetTouchScreenState` only to track the finger and takes its taps, pans and swipes from `hid::GetGestureStates` (it acts on types 5–9), which the host answered with no entries.
-- **Fix:** the host now recognizes gestures from the same touch points, by yuzu's rules plus an 8 px slop before a touch counts as moving (`hle_touch.c` `gesture_sample`, unit test `t_gesture`; only in handheld mode, as touches): Touch, Press after 0.5 s, Pan, Pinch / Rotate with two fingers, Cancel on a change in the finger count, then Tap (IsDoubleTap within 0.35 s), Swipe above 400 px/s or Complete, and Idle. For every game.
+- **Fix:** the host now recognizes gestures from the same touch points, by yuzu's rules plus an 8 px slop before a touch counts as moving (`hle_touch.c` `gesture_sample`, unit test `t_gesture`; where the game gets touches): Touch, Press after 0.5 s, Pan, Pinch / Rotate with two fingers, Cancel on a change in the finger count, then Tap (IsDoubleTap within 0.35 s), Swipe above 400 px/s or Complete, and Idle. For every game.
 - **Check:** every menu, the cards, the map's drag and flick worked by touch with it. `DM_TOUCH_LOG=1` logs each gesture entry, and a `DM_CTL` line `drag <x0> <y0> <x1> <y1> [seconds]` moves a finger for testing pans and swipes on the Mac.
 - **Found on:** [Taiko Risshiden V DX](../../dm/games/0100346017304000/README.md) (SDK 12.3.3, Koei Tecmo's KTGL).
+
+### Touch does nothing in console mode
+
+- **Symptom:** a game played by touch on the Switch ignores every tap on the picture: the pointer, the cards or the menus only answer to buttons.
+- **Cause:** a game starts docked unless its profile says `op_mode handheld`, and a docked Switch's screen is out of reach: the host handed out no touch points there, and such a game does not ask for any.
+- **Fix:** a phone's screen is always in reach (`hle_hid.c` `touch_fingers_at`, for every game, no profile). A game that reads touches in console mode gets them. In a game that connected the touch screen but leaves it alone in console mode, the second tap in a row on the picture, outside the on-screen buttons, takes the console out of its dock, with the messages a console sends. Not when the player picked Docked or Sharp. `DM_TOUCH_DOCKED=0` turns both off.
+- **Check:** the host HID test `t_hid` (`t_touch_dock`), without a game. No game has been run with it yet. The log says `taps on the picture, and the game reads the touch screen in handheld mode only`.
+- **Limits:** handheld mode may draw a smaller picture. A game that reads touches in console mode only to ignore them stays docked: Console mode in its settings is the way there. The next start is docked again.
+- **Found on:** the profiles that needed `op_mode handheld` for touch: [Big Brain Academy: Brain vs. Brain](../../dm/games/0100620012D6E000/README.md), [Captain Toad: Treasure Tracker](../../dm/games/01009BF0072D4000/README.md), [Balatro](../../dm/games/0100CD801CE5E000/README.md) and [Taiko Risshiden V DX](../../dm/games/0100346017304000/README.md).
 
 ### Mac pointer stays over the game
 
