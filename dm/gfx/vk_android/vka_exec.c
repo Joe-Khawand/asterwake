@@ -1135,9 +1135,9 @@ void vka_rp_sub_begin(void) {
 // On the Adreno 840 phone, Donkey Kong Bananza's level recorded ~45 ms a frame before its GPU work (~30 ms) began, and the game waited for that frame's fence (@sync_ms ~64)
 typedef struct { VkCommandBuffer cb; uint32_t q; uint64_t gate; } part_arg;   // q: the part's bottom (part_submit) or top (part_begin) timestamp query, UINT32_MAX = none; gate: see g_gate_next
 // A gate (vka_qsched.h "Waits for the CPU", vka_dev.c "Gates"): the replay's next submission to the queue waits for this value of the gate semaphore (0: none)
-static uint64_t g_gate_next;
+static uint64_t g_gate_next, g_gate_rec;   // g_gate_rec: the last gate recorded, also after its submission
 static uint64_t gate_take(void) { uint64_t g = g_gate_next; g_gate_next = 0; return g; }
-int vka_rp_gate_pending(void) { return vka_gate_unsignalled(g_gate_next); }
+int vka_rp_gate_pending(void) { return vka_gate_unsignalled(g_gate_rec); }
 static void part_submit(const void *a) {   // the part ends and goes to the queue (on the encoder thread when it is on)
     part_arg pa; memcpy(&pa, a, sizeof pa); VkCommandBuffer cb = pa.cb;
     if (vka_hung()) return;
@@ -4225,6 +4225,7 @@ void vka_rp_gate(uint64_t g, VkEvent ev) {
     if (g_cb && vka_hung()) abandon_recording();
     if (g_cb && g_nx < NCHUNK && g_stat_ops > g_sub_ops0) { vka_disp_settle(g_cb); vka_rp_end(); chunk(); }
     mdx_write(); qdx_write();   // (indirect arguments copied ahead across the wait: the CPU may write them before it ends it)
+    if (g > g_gate_rec) g_gate_rec = g;
     if (g > g_gate_next) g_gate_next = g;   // (two gates before a submission: the later one, as gates open in order)
     if (g_cb && ev) {   // (outside a pass: a wait with the host stage may not be in one)
         vka_rp_end();

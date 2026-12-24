@@ -140,10 +140,13 @@ static void g_answer(void) {
       begin(); P(nvnCommandBufferWaitEvent)(&cmd, &f, NVN_EVENT_WAIT_MODE_EQUAL, 1); states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSA, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f);
       P(nvnCommandBufferBindUniformBuffer)(&cmd, NVN_SHADER_STAGE_FRAGMENT, 0, u, 256); attr_state(NVN_FORMAT_RGBA32F, 16, (uintptr_t)v, 64);
       P(nvnCommandBufferSetScissor)(&cmd, 0, 0, 1, H); P(nvnCommandBufferDrawArraysIndirect)(&cmd, NVN_DRAW_PRIMITIVE_QUADS, ind); P(nvnCommandBufferWaitEvent)(&cmd, &e, NVN_EVENT_WAIT_MODE_EQUAL, k);
-      P(nvnCommandBufferSetScissor)(&cmd, 1, 0, 1, H); P(nvnCommandBufferDrawArraysIndirect)(&cmd, NVN_DRAW_PRIMITIVE_QUADS, ind + 16); P(nvnCommandBufferSetScissor)(&cmd, 0, 0, W, H); read_rt(t, 0);
+      P(nvnCommandBufferSetScissor)(&cmd, 1, 0, 1, H); P(nvnCommandBufferDrawArraysIndirect)(&cmd, NVN_DRAW_PRIMITIVE_QUADS, ind + 16);
+      // another part of the same constants set inline while the pass is open: the rest is still the CPU's to write
+      P(nvnCommandBufferUpdateUniformBuffer)(&cmd, u, 256, 128, 16, q); P(nvnCommandBufferSetScissor)(&cmd, 2, 0, 1, H); P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_QUADS, 0, 4); P(nvnCommandBufferSetScissor)(&cmd, 0, 0, W, H); read_rt(t, 0);
       sy_fresh(); fetch(S_CSF, xh, 0, 0, W, 16 * K); sy_send(&queue, &cmd);
       usleep(20000); arg[4] = 4; for (int c = 0; c < 4; c++) ((float *)u)[c] = (float)k; memset(tm, (int)(0x20 * k), W * H * 4); P(nvnEventSignal)(&e, NVN_EVENT_SIGNAL_MODE_WRITE, k); P(nvnQueueFinish)(&queue);
       float g = px(0, 1, 5)[0]; T(g == (float)k, "answer %u: the indirect quads after the wait drew %g, expected %u (arguments and constants the CPU wrote before it)", k, g, k);
+      g = px(0, 2, 5)[0]; T(g == (float)k, "answer %u: a draw after an inline update of other bytes of its constants drew %g, expected %u (the CPU wrote them before its answer)", k, g, k);
       T(sy_rgba8(16 * K) == sy_word(0x20 * (int)k), "answer %u%s holds %#x, expected %#x", k, k < 3 ? ": the texture read after the wait" : ", recorded ahead of it: the texture read after the wait", sy_rgba8(16 * K), sy_word(0x20 * (int)k)); }
     free(t); free(x);
 }

@@ -3180,7 +3180,7 @@ static int index_pending(uint64_t addr, uint64_t n, int indirect) {
     VkBuffer b; VkDeviceSize off; uint64_t p;
     return !indirect && vka_buffer_run(addr, n, &b, &off, &p) == n && p != addr && vka_ub_overlaps(p, n);
 }
-// When inline updates are deferred in UB: a draw with raw global memory access, or whose storage, vertex, index or indirect buffer overlaps UB, or whose overlapping UBO has an uncompleted opaque GPU write, ends the pass first
+// When inline updates are deferred in UB: a draw with raw global memory access, or whose storage, vertex, index or indirect buffer overlaps UB, or whose overlapping UBO has an uncompleted opaque GPU write or bytes the CPU may still write before it answers a wait, ends the pass first
 static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int mesh, const p_draw *dw, const p_draw_idx *di) {
     for (int st = 0; st < VKA_NSTAGE; st++) {
         if (!sh[st] || (st == 1 && d->rast_discard)) continue;
@@ -3198,7 +3198,8 @@ static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int 
                 if (vka_ub_overlaps(r[i].addr, r[i].size ? r[i].size : V.sb_range)) return 1;
             } else if (r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
                 uint64_t sz = !r[i].size || r[i].size > V.ub_range ? (r[i].size ? V.ub_range : (65536 < V.ub_range ? 65536 : V.ub_range)) : r[i].size;
-                if (vka_ub_overlaps(r[i].addr, sz) && !vka_tex_gw_read(r[i].addr, sz, NULL)) return 1;
+                // (behind an unsignalled gate the shadow's other bytes are still the CPU's to write: the GPU reads them in place once the gate opens)
+                if (vka_ub_overlaps(r[i].addr, sz) && (!vka_tex_gw_read(r[i].addr, sz, NULL) || (vka_rp_gate_pending() && !ub_shadow_owned(&UB, r[i].addr, sz)))) return 1;
             }
         }
     }
