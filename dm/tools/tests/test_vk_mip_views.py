@@ -444,7 +444,7 @@ int main(void) {
         c.last_fence = 0; int got = vka_slot_img_samp(0, 3, sid, 1, filter, &f1, &e1, &v1, &s1);
         g_slots[1] = (isamp){0};
         int want = vka_slot_img_samp(1, 3, sid, 1, filter, &f0, &e0, &v0, &s0);
-        assert(got == want && v0 == v1 && s0 == s1 && (!got || (f0 == f1 && e0 == e1)));
+        assert(!got == !want && v0 == v1 && s0 == s1 && (!got || (f0 == f1 && e0 == e1)));
         assert(!vka_slot_ready(2, 3, 1));
     }
     vka_slot_stats(&hit, &miss); assert(hit > 20000);

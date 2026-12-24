@@ -6726,10 +6726,11 @@ int vka_slot_class(int at, int tid, uint8_t dim) {   // vka_tex_id_class_rec
     return s ? s->cls : vka_tex_id_class_rec(tid);
 }
 int vka_slot_img_samp(int at, int tid, int sid, uint8_t dim, int filter, uint64_t *frame, uint64_t *fence, VkImageView *view, VkSampler *sampler) {
+    int got = 1;
     const isamp *s = slot_of(at, tid, dim);
     if (s && *fence == UINT64_MAX) { *frame = vka_frame(); *fence = vka_rp_fence(); }
     if (s && s->sid == sid && s->filter == filter && s->frame == *frame && s->fence == *fence
-        && (!sid || s->sver == atomic_load_explicit(&g_sver[sid], memory_order_acquire)) && !in_fb_image(s->handle)) g_slot_hit++;
+        && (!sid || s->sver == atomic_load_explicit(&g_sver[sid], memory_order_acquire)) && !in_fb_image(s->handle)) { g_slot_hit++; got = 2; }
     else {
         g_slot_miss++;
         if (!(s = img_samp(tid, sid, dim, filter, frame, fence))) return 0;
@@ -6737,7 +6738,7 @@ int vka_slot_img_samp(int at, int tid, int sid, uint8_t dim, int filter, uint64_
     }
     *view = s->image.v;
     *sampler = s->sampler;
-    return 1;
+    return got;
 }
 void vka_slot_stats(uint64_t *hit, uint64_t *miss) { *hit = g_slot_hit; *miss = g_slot_miss; g_slot_hit = g_slot_miss = 0; }
 // The Vulkan format texture ID id is viewed in (its texture view's, else its own), UNDEFINED for none. Not its image's: textures of one memory and shape share an image made in

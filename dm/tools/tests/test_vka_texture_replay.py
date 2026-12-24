@@ -3913,6 +3913,7 @@ uint32_t *vka_shlib_spirv(const vka_shlib *l, const dmsh_vk_module *m, size_t *b
 #define vka_tex_id_can_cube(t) 0
 #define vka_tex_id_desc(...) ((void)0)
 #define class_note(...) ((void)0)
+#define vka_atlas_on() 0
 #define tex_peek(...) ((void)0)
 #define placeholder(...) VK_NULL_HANDLE
 #define placeholder_format(...) VK_FORMAT_UNDEFINED
