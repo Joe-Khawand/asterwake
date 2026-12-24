@@ -292,14 +292,6 @@ void vka_qtrace_dump(void);
 // GPU breadcrumbs (vka_exec.c, DM_VK_CRUMBS): the GPU writes a number into host memory at each point; after a lost device the last number written says how far it got
 enum { CR_PART_BEGIN = 1, CR_PART_END, CR_DISPATCH, CR_PASS_END, CR_GATE, CR_DISPATCH_END };   // (CR_GATE: past a gate's wait, level 1)
 void vka_crumb(VkCommandBuffer cb, int kind, uint64_t key);
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-enum { VKA_RENDER_RING_N = 4096 };
-void vka_render_save(uint32_t id, uint64_t fence);
-void vka_render_report(uint32_t id, uint64_t fence);
-#endif
-#if defined(DM_VK_PREHANG) && DM_VK_PREHANG
-void vka_stall_tail(uint64_t want, uint64_t done);
-#endif
 int vka_crumbs_level(void);
 typedef struct { uint32_t groups[3], indirect, spill, storage, fallback, first, smallest; } vka_dispatch_note;
 void vka_dispatch_crumb(VkCommandBuffer cb, uint64_t key, VkBuffer ib, VkDeviceSize io, vka_dispatch_note note, const VkWriteDescriptorSet *writes, uint32_t count, VkBuffer sink, VkDeviceSize sink_off);

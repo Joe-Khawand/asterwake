@@ -153,12 +153,6 @@ static void skipwarn_frame(uint64_t f) {
     static int th = -1; if (th < 0) th = VKA_ENV("DM_VK_SKIP_WARN", VKS_DEFAULT_PCT);
     if (th <= 0 || g_skipw.fired) return;
     uint64_t dev[VKS_N], work, other; vka_draw_skips(dev, &work, &other);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    if (!g_skipw.f0 || f >= g_skipw.f0 + VKS_WINDOW) {
-        extern void vka_geo_window(int, uint64_t);
-        vka_geo_window(!g_skipw.f0, dev[VKS_GUESTMEM]);
-    }
-#endif
     if (!vkskip_step(&g_skipw, f, work, dev, other, th)) return;
     // the largest cause, named first: this device has no mesh shading, or the pack lacks shaders (an incomplete dump, an older split), which no driver choice here changes
     int mesh = !strncmp(g_skipw.causes, vks_name[VKS_MESH], strlen(vks_name[VKS_MESH]));
@@ -1059,9 +1053,6 @@ void vka_rp_sub_cont(int on) { g_sub_cont = on != 0; }
 static uint64_t g_next_fence, g_prep_fence;
 void vka_rp_next_fence(uint64_t f) { g_next_fence = f; }
 uint64_t vka_rp_prep_fence(void) { return g_prep_fence; }
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-static void miss_complete(uint64_t);
-#endif
 void vka_rp_sub_begin(void) {
     int cont = g_sub_cont; g_sub_cont = 0; g_prep_fence = g_next_fence; g_next_fence = 0;
     uint64_t tb0 = now_ns();
@@ -1096,9 +1087,6 @@ void vka_rp_sub_begin(void) {
     if (vka_hung()) return;
     g_t_slot += now_ns() - ts0;
     sh_save(k);   // the slot's segment timestamps, kept for reports whose effects run later (carried to a signal), before this use resets them
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    miss_complete(vka_done());
-#endif
     uint64_t done = vka_tick_done();
     for (unsigned i = 0; i < NSLOT; i++) if (g_slot_ts[i] && g_slot[i].tick <= done) gpu_slot_done(i);
     if (vka_hung()) return;
@@ -1187,18 +1175,11 @@ static uint64_t g_cur_fence;   // (below)
 // and the ones recorded after it are printed (vka_exec_hang_report): the fault lies in what was recorded between the last one written and the next. Level 2 costs two
 // barriers a dispatch and a pass (timing changes; the barriers order nothing the game needs)
 enum { CRUMB_N = 4096 };
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-_Static_assert(VKA_RENDER_RING_N == CRUMB_N, "render notes match the marker ring");
-#endif
 // Level 3 only. The recorder owns both rings, paired by the pre-dispatch marker.
 static vka_dispatch_note g_dispatch_notes[CRUMB_N];
 // Record only in detailed diagnostics. The CPU can be hundreds of markers
 // ahead of the last GPU write. Keep the same lifetime as the marker ring.
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-enum { CRUMB_RANGES = 16 };
-#else
 enum { CRUMB_RANGES = 8 };
-#endif
 typedef struct { VkBuffer buf; VkDeviceSize off, size; uint32_t binding, intent; } crumb_range;
 typedef struct {
     VkBuffer buf;
@@ -1210,37 +1191,6 @@ static crumb_source g_dispatch_sources[CRUMB_N];
 
 typedef struct { uint64_t fence, q, key, frame; uint32_t kind, part; } crumb_t;
 static crumb_t g_crumb[CRUMB_N]; static uint32_t g_crumb_id; static uint64_t g_crumb_fence; static vka_span g_crumb_buf; static int g_crumb_lv = -1;   // g_crumb_fence: the fence of the submission being committed (sub_commit clears g_cur_fence first)
-#if defined(DM_VK_PREHANG) && DM_VK_PREHANG
-// Only the recorder reads g_crumb here. Publish a private copy by timeline
-// signal, which can differ from the logical fence. Never sample GPU memory.
-enum { STALL_TAIL = 8, STALL_SLOTS = 16 };
-typedef struct { uint64_t signal; uint32_t last, n; crumb_t tail[STALL_TAIL]; } stall_copy;
-static stall_copy stall_copies[STALL_SLOTS];
-static pthread_mutex_t stall_mu = PTHREAD_MUTEX_INITIALIZER;
-static void stall_publish(uint64_t signal) {
-    if (!signal || g_crumb_lv < 2 || !g_crumb_id) return;
-    stall_copy s = {.signal = signal, .last = g_crumb_id};
-    for (uint32_t id = s.last; id && s.n < STALL_TAIL; id--)
-        s.tail[s.n++] = g_crumb[id % CRUMB_N];
-    pthread_mutex_lock(&stall_mu);
-    stall_copies[signal % STALL_SLOTS] = s;
-    pthread_mutex_unlock(&stall_mu);
-}
-void vka_stall_tail(uint64_t want, uint64_t done) {
-    pthread_mutex_lock(&stall_mu);
-    stall_copy s = stall_copies[want % STALL_SLOTS];
-    pthread_mutex_unlock(&stall_mu);
-    if (!want || s.signal != want) return; // evicted or no recording
-    VLOG("GPU wait timeout: signal %llu done %llu, CPU recording tail only (GPU progress unknown)",
-         (unsigned long long)want, (unsigned long long)done);
-    for (unsigned i = s.n; i--;) {
-        const crumb_t *c = &s.tail[i];
-        VLOG("CPU crumb %u fence %llu serial %llu frame %llu part %u kind %u key %016llx",
-             s.last - i, (unsigned long long)c->fence, (unsigned long long)c->q,
-             (unsigned long long)c->frame, c->part, c->kind, (unsigned long long)c->key);
-    }
-}
-#endif
 // Level 4. Find indirect arguments used later in the recorded list. Only
 // sample twelve bytes inside a current storage binding, in the original
 // placed buffer. The CPU reads these samples only in the fault reporter.
@@ -1426,10 +1376,6 @@ static void prefix_binding(unsigned id, unsigned i, uint32_t binding) {
 
 // Read only the existing captures. An overlap is a candidate, not a
 // write. A changed mapping or a missing end marker weakens the evidence.
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-static void diag_history(uint32_t, uint64_t, const crumb_range *, const volatile uint32_t *);
-static void diag_origin(uint32_t, const volatile uint32_t *);
-#endif
 static void prefix_history(uint32_t id, unsigned which, unsigned origin, const volatile uint32_t *m,
                            unsigned byte, uint32_t value) {
     unsigned k = id % CRUMB_N;
@@ -1437,10 +1383,6 @@ static void prefix_history(uint32_t id, unsigned which, unsigned origin, const v
     const dispatch_watch *now = &g_watch[k];
     VkDeviceSize off = r->off + origin + byte;
     prefix_dropped_history(id, which, origin, byte, m);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    if (!byte && g_crumb_lv >= 6 && which < 2 && g_drops)
-        diag_history(id, g_drops->guest[k][which], r, m);
-#endif
     unsigned active = 0, unstable = 0, sampled = 0, changes = 0, omitted = 0, transfers = 0, shown[2][5] = {0};
     unsigned starts[2][3] = {0}, related = 0, writes = 0, observed = 0;
     for (unsigned i = 0; i < g_transfer_n; i++) {
@@ -1487,10 +1429,6 @@ static void prefix_history(uint32_t id, unsigned which, unsigned origin, const v
             uint32_t before = p ? p[0] : 0, after = p ? p[step] : 0;
             int changed = before != after;
             if (g_crumb_lv >= 6 && !byte) {
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-                if (!rel && a->intent <= 2 && starts[empty][a->intent] < 12)
-                    diag_origin(prev, m);
-#endif
                 if (!rel && a->intent <= 2 && ++starts[empty][a->intent] <= 12)
                     VRED("dispatch origin %u prior %u shader %016llx binding %u intent %u empty %d groups %u,%u,%u indirect %u size %llu fallback %u first %u generationEqual %d sampled %d before %u after %u",
                          id, prev, (unsigned long long)g_crumb[slot].key, a->binding, a->intent, empty,
@@ -1589,23 +1527,9 @@ static void prefix_report(uint32_t prev, unsigned k, const crumb_source *target,
             uint32_t origin = base[4 * PREFIX_WORDS] & g_taps[0].mask;
             unsigned j = origin / 4;
             int history = diff;
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-            // A stable oversized match can be stale or rewritten with identical counts.
-            // The prefix cap and the completed, stable matching pair checks above still apply.
-            const uint32_t *lim = V.props.limits.maxComputeWorkGroupCount;
-            int oversized = g_crumb_lv >= 6 && (groups[0] > lim[0] || groups[1] > lim[1] || groups[2] > lim[2]);
-            history |= oversized;
-#endif
             if (history && !(origin & 3) && j < words) {
                 prefix_binding(prev, i, r->binding);
                 prefix_binding(prev, 1-i, peer->binding);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-                if (oversized) {
-                    VRED("dispatch prefix %u history target binding %u relative %u changed %d", prev, r->binding, (unsigned)d, diff);
-                    prefix_history(prev, i, (unsigned)d, m, 0, a[0]);
-                    VRED("dispatch prefix %u history peer binding %u relative %u", prev, peer->binding, origin);
-                }
-#endif
                 prefix_history(prev, 1-i, origin, m, 0, p[j]);
                 if (j + 10 < words) prefix_history(prev, 1-i, origin, m, 40, p[j+10]);
                 prefix_neighbors(prev, 1-i, (unsigned)d, m);
@@ -1638,471 +1562,13 @@ static void prefix_report(uint32_t prev, unsigned k, const crumb_source *target,
     }
 }
 
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-// Optional diagnostic selector after the level and before the existing taps.
-// Example grammar: 6@<16 hex digits>:<binding>:<byte offset>,...
-// No device addresses, shader changes or frame-loop readback.
-static uint64_t diag_key;
-static uint32_t diag_binding, diag_rel;
-static int replay_binding = -1;
-enum { EXTRA_WORDS = 128, REPLAY_WORDS = EXTRA_WORDS + 2 };
-static void diag_parse(const char *s) {
-    diag_key = 0;
-    if (!s || s[0] != '6' || s[1] != '@') return;
-    const char *p = s + 2;
-    uint64_t key = 0;
-    for (unsigned i = 0; i < 16; ++i) {
-        unsigned c = (unsigned char)*p++;
-        if (c >= '0' && c <= '9') c -= '0';
-        else if ((c | 32) >= 'a' && (c | 32) <= 'f') c = (c | 32) - 'a' + 10;
-        else return;
-        key = (key << 4) | c;
-    }
-    uint32_t args[2];
-    for (unsigned i = 0; i < 2; ++i) {
-        if (*p++ != ':' || *p < '0' || *p > '9') return;
-        char *end;
-        unsigned long long v = strtoull(p, &end, 10);
-        if (v > UINT32_MAX) return;
-        args[i] = (uint32_t)v;
-        p = end;
-    }
-    if ((*p && *p != ',') || !key || args[0] > UINT16_MAX || (args[1] & 3)) return;
-    diag_binding = args[0];
-    diag_rel = args[1];
-    diag_key = key;
-    int aux = VKA_ENV("DM_VK_REPLAY_BINDING", -1);
-    replay_binding = aux >= 0 && aux <= UINT16_MAX ? aux : -1;
-}
-typedef struct {
-    uint32_t id, module, n, valid, selected, matches, state, range, miss, gaps, drift;
-    struct { unsigned bias, push; } attr[CRUMB_RANGES];
-    VkDeviceSize off;
-    VkDeviceSize input_off;
-    unsigned input, input_n, input_matches, extra_pair;
-} queue_note;
-static queue_note queue_notes[CRUMB_N];
-static int diag_offset(const crumb_range *r, unsigned bias, uint32_t rel, VkDeviceSize *off) {
-    uint64_t start = (uint64_t)bias + rel;
-    if (!r->buf || r->buf == g_crumb_buf.buf || r->size == UINT64_MAX || start > r->size ||
-        r->size - start < 8 || r->off > UINT64_MAX - start - 8 || ((r->off + start) & 3)) return 0;
-    *off = r->off + start;
-    return 1;
-}
-static size_t diag_words(unsigned slot) {
-    return (size_t)CRUMB_N * (4 + WATCH_WORDS + PREFIX_STRIDE) + slot * 4;
-}
-static void diag_report(uint32_t, const volatile uint32_t *);
-// Extra samples are restricted to the opted-in level 6 selector. Keep
-// recent counter locations and identify candidate overlaps in the *current*
-// descriptor, never read a buffer using a handle from an earlier dispatch.
-enum { TRACK_N = 32, BIND_N = 65536 };
-typedef struct { VkBuffer buf; VkDeviceSize off; uint32_t id; } tracked_word;
-typedef struct {
-    uint64_t guest, key, pages, segments;
-    VkBuffer buf;
-    VkDeviceSize off;
-    unsigned id, binding, intent, fallback;
-} binding_event;
-static tracked_word tracked[TRACK_N];
-static unsigned track_at;
-static binding_event events[BIND_N];
-static unsigned event_at, event_n;
-static void diag_event(uint32_t id, uint64_t key, const VkWriteDescriptorSet *w, unsigned i,
-                       VkBuffer sink, VkDeviceSize sink_off) {
-    extern uint64_t vka_diag_guest(const VkWriteDescriptorSet *, unsigned);
-    extern unsigned vka_cs_intent(const VkWriteDescriptorSet *, uint32_t);
-    uint64_t guest = vka_diag_guest(w, i);
-    const VkDescriptorBufferInfo *b = w->pBufferInfo;
-    if (!guest || !b) return;
-    unsigned fallback = !b->buffer ? 1 : b->buffer == sink && b->offset == sink_off ? 2 : 0;
-    const dispatch_watch *z = &g_watch[id % CRUMB_N];
-    events[event_at++ % BIND_N] = (binding_event){guest, key, z->pages, z->segments, b->buffer,
-        b->offset, id, w->dstBinding, vka_cs_intent(w, i), fallback};
-    if (event_n < BIND_N) ++event_n;
-}
-static void diag_history(uint32_t id, uint64_t guest, const crumb_range *r, const volatile uint32_t *m) {
-    if (!diag_key || !guest) return;
-    const dispatch_watch *z = &g_watch[id % CRUMB_N];
-    unsigned matched = 0, missed = 0, remapped = 0, writes = 0, aliases = 0;
-    for (unsigned i = 0; i < event_n; ++i) {
-        const binding_event *e = &events[(event_at - 1 - i) % BIND_N];
-        if (e->id >= id) continue;
-        unsigned same = !e->fallback && r->buf == e->buf && r->off == e->off;
-        if (!same && guest != e->guest) continue;
-        unsigned equal = e->pages == z->pages && e->segments == z->segments;
-        unsigned completed = 0;
-        if (g_crumb_id - e->id < CRUMB_N - 1) {
-            unsigned a = e->id % CRUMB_N, b = (e->id + 1) % CRUMB_N;
-            completed = m[a] == e->id && m[b] == e->id + 1 && g_crumb[a].kind == CR_DISPATCH &&
-                g_crumb[b].kind == CR_DISPATCH_END && g_crumb[a].key == e->key &&
-                g_crumb[b].key == e->key && g_crumb[a].fence == g_crumb[b].fence;
-        }
-        if (e->fallback) ++missed;
-        else if (!same) ++remapped;
-        if (guest != e->guest) ++aliases;
-        if (e->intent == 2) ++writes;
-        if (++matched <= 8 || (e->fallback && missed <= 3) || (e->intent == 2 && writes <= 4) ||
-            (!same && !e->fallback && remapped <= 3) || (guest != e->guest && aliases <= 3))
-            VRED("GPU input history %u prior %u shader %016llx binding %u intent %u fallback %u sameGuest %u sameBackingStart %u sameEpoch %u completed %u",
-                id, e->id, (unsigned long long)e->key, e->binding, e->intent, e->fallback,
-                guest == e->guest, same, equal, completed);
-    }
-    VRED("GPU input history %u retained %u matches %u fallback %u differentBacking %u aliases %u writable %u",
-         id, event_n, matched, missed, remapped, aliases, writes);
-}
-static void diag_append(dispatch_watch *w, const crumb_source *s, unsigned i, VkDeviceSize off) {
-    const crumb_range *r = &s->range[i];
-    if (r->intent != 2 || !r->buf || r->buf == g_crumb_buf.buf || r->size == UINT64_MAX ||
-        r->size < 12 || r->off > UINT64_MAX - r->size || off < r->off ||
-        (off & 3) || off - r->off > r->size - 12) return;
-    for (unsigned j = 0; j < w->count; ++j) {
-        const watch_record *a = &w->records[j];
-        if (s->range[a->range].buf == r->buf && a->off == off) return;
-    }
-    if (w->count >= WATCH_COUNT) { w->clipped = 1; return; }
-    w->records[w->count++] = (watch_record){i, off};
-}
-static void diag_follow(uint32_t id) {
-    if (!diag_key) return;
-    unsigned slot = id % CRUMB_N;
-    const queue_note *q = &queue_notes[slot];
-    const crumb_source *s = &g_dispatch_sources[slot];
-    dispatch_watch *w = &g_watch[slot];
-    if (q->id != id) return;
-    if (q->state == 1)
-        tracked[track_at++ % TRACK_N] = (tracked_word){s->range[q->range].buf, q->off, id};
-    // Keep the original indirect probes first. Reuse their bounded copy
-    // budget for recent counters and the last 256-byte block of each run.
-    for (unsigned j = 0; j < TRACK_N; ++j) {
-        const tracked_word *t = &tracked[(track_at - 1 - j) % TRACK_N];
-        if (!t->id || t->id >= id || id - t->id >= CRUMB_N) continue;
-        for (unsigned i = 0; i < s->n; ++i)
-            if (s->range[i].buf == t->buf) diag_append(w, s, i, t->off);
-    }
-    for (unsigned i = 0; i < s->n; ++i) {
-        const crumb_range *r = &s->range[i];
-        if (r->size > 256 && r->off <= UINT64_MAX - r->size)
-            diag_append(w, s, i, r->off + r->size - 256);
-    }
-}
-static void diag_origin(uint32_t id, const volatile uint32_t *m) {
-    const queue_note *q = &queue_notes[id % CRUMB_N];
-    if (q->id == id && q->selected) diag_report(id, m);
-}
-// One-shot samples live outside the wrapping marker ring. Recorder only.
-// Reuse its transfer barriers and the existing completed-fence observation.
-enum { MISS_LIMIT = 4, MISS_WORDS = 5 };
-typedef struct {
-    uint64_t key, fence;
-    uint32_t id, groups[3], indirect, binding, captured, done;
-    VkBuffer buf;
-    VkDeviceSize off;
-} first_miss;
-static first_miss misses[MISS_LIMIT];
-static unsigned miss_n;
-static size_t miss_word(unsigned i) {
-    return diag_words(0) + (diag_key ? 4 * CRUMB_N : 0) + (replay_binding >= 0 ? REPLAY_WORDS * CRUMB_N : 0) + MISS_WORDS * i;
-}
-static void miss_complete(uint64_t done) {
-    for (unsigned i = 0; i < miss_n; ++i) {
-        first_miss *x = misses + i;
-        if (x->done || !x->fence || x->fence > done) continue;
-        x->done = 1;
-        const volatile uint32_t *p = (const volatile uint32_t *)g_crumb_buf.ptr + miss_word(i);
-        if (p[0] != x->id) {
-            VRED("GPU storage miss %u sample unavailable", x->id);
-            continue;
-        }
-        const volatile uint32_t *g = x->indirect ? p + 1 : x->groups;
-        VRED("GPU storage miss %u completed groups %u,%u,%u indirect %u captured %u",
-             x->id, g[0], g[1], g[2], x->indirect, x->captured);
-        if (x->captured)
-            VRED("GPU storage miss %u binding %u writable word before %u", x->id, x->binding, p[4]);
-    }
-}
-static first_miss *miss_setup(uint32_t id, uint64_t key, const VkWriteDescriptorSet *writes,
-                              uint32_t count, VkBuffer sink, VkDeviceSize sink_off) {
-    extern uint64_t vka_diag_guest(const VkWriteDescriptorSet *, unsigned);
-    extern int vka_diag_bias(const VkWriteDescriptorSet *, unsigned, unsigned *, unsigned *);
-    extern unsigned vka_cs_intent(const VkWriteDescriptorSet *, uint32_t);
-    unsigned slot = id % CRUMB_N;
-    const vka_dispatch_note *n = g_dispatch_notes + slot;
-    if (!n->fallback || miss_n == MISS_LIMIT ||
-        (!n->indirect && (!n->groups[0] || !n->groups[1] || !n->groups[2]))) return NULL;
-    for (unsigned i = 0; i < miss_n; ++i) if (misses[i].key == key) return NULL;
-    first_miss *x = NULL;
-    for (unsigned i = 0; i < count; ++i) {
-        const VkWriteDescriptorSet *w = writes + i;
-        if (w->descriptorType != VK_DESCRIPTOR_TYPE_STORAGE_BUFFER || !vka_diag_guest(w, i)) continue;
-        const VkDescriptorBufferInfo *b = w->pBufferInfo;
-        if (b && (!b->buffer || (b->buffer == sink && b->offset == sink_off))) {
-            x = &misses[miss_n++];
-            x->id = id;
-            x->key = key;
-            x->indirect = n->indirect;
-            memcpy(x->groups, n->groups, sizeof x->groups);
-            break;
-        }
-    }
-    if (!x) return NULL;
-    const dispatch_watch *z = g_watch + slot;
-    VRED("GPU storage miss %u shader %016llx indirect %u directGroups %u,%u,%u fallback %u storage %u pages %llu segments %llu",
-         id, (unsigned long long)key, x->indirect, x->groups[0], x->groups[1], x->groups[2],
-         n->fallback, n->storage, (unsigned long long)z->pages, (unsigned long long)z->segments);
-    unsigned shown = 0;
-    for (unsigned i = 0; i < count && shown < CRUMB_RANGES; ++i) {
-        const VkWriteDescriptorSet *w = writes + i;
-        if (w->descriptorType != VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) continue;
-        ++shown;
-        const VkDescriptorBufferInfo *b = w->pBufferInfo;
-        unsigned intent = vka_cs_intent(w, i), bias = 0, push = 0;
-        int known = vka_diag_bias(w, i, &bias, &push);
-        int fallback = !b || !b->buffer || (b->buffer == sink && b->offset == sink_off);
-        uint64_t reach = !fallback && b->range != UINT64_MAX ? b->range : 0;
-        uint64_t tail = 0;
-#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-        extern uint64_t nvn_sparse_index_remaining(uint64_t);
-        uint64_t guest = vka_diag_guest(w, i);
-        if (known && guest && guest <= UINT64_MAX - bias) tail = nvn_sparse_index_remaining(guest + bias);
-#endif
-        uint64_t usable = known && reach >= bias ? reach - bias : 0;
-        VRED("GPU storage miss %u binding %u intent %u fallback %d pushKnown %d pushOffset %u bias %u bytes %llu usable %llu reservationTail %llu",
-             id, w->dstBinding, intent, fallback, known, push, bias, (unsigned long long)reach,
-             (unsigned long long)usable, (unsigned long long)tail);
-        if (!x->buf && intent == 2 && usable >= 4 && b->buffer != g_crumb_buf.buf &&
-            b->offset <= UINT64_MAX - bias - 4 && !((b->offset + bias) & 3)) {
-            x->binding = w->dstBinding;
-            x->buf = b->buffer;
-            x->off = b->offset + bias;
-        }
-    }
-    int stable = z->pages == nvn_sparse_gen() && z->segments == vka_mem_gen();
-    x->captured = stable && x->buf != VK_NULL_HANDLE;
-    VRED("GPU storage miss %u stable %d prefixScheduled %u", id, stable, x->captured);
-    return x;
-}
-// Independent of the four startup samples. Keep only bounded, anonymous
-// metadata for missing descriptors of the selected shader at recording time.
-enum { DIAG_GAPS = 4 };
-typedef struct {
-    const char *push, *page;
-    uint64_t generation, tail;
-    unsigned binding, intent, offset, bias;
-    uint8_t sink, direct, mapped, placed;
-} diag_gap;
-static diag_gap diag_gaps[CRUMB_N][DIAG_GAPS];
-static void diag_gap_save(diag_gap *g, const VkWriteDescriptorSet *w, unsigned i, int sink) {
-    extern const char *vka_diag_push(const VkWriteDescriptorSet *, unsigned, unsigned *, unsigned *);
-    extern uint64_t vka_diag_guest(const VkWriteDescriptorSet *, unsigned);
-    extern unsigned vka_cs_intent(const VkWriteDescriptorSet *, uint32_t);
-    extern const char *nvn_sparse_buffer_snapshot(uint64_t, uint64_t *);
-    extern uint64_t nvn_sparse_buffer_run(uint64_t, uint64_t, uint64_t *);
-    *g = (diag_gap){.binding = w->dstBinding, .intent = vka_cs_intent(w, i),
-                    .sink = sink, .page = "unavailable"};
-    g->push = vka_diag_push(w, i, &g->bias, &g->offset);
-    uint64_t a = vka_diag_guest(w, i), p = 0;
-    if (!a) return;
-    // A validated push locates the requested byte. Otherwise inspect the
-    // descriptor base only. Do not initiate placement or read its contents.
-    if (!strcmp(g->push, "matched")) {
-        if (a > UINT64_MAX - g->bias) return;
-        a += g->bias;
-    }
-    if (a == UINT64_MAX) return;
-    VkBuffer buf;
-    VkDeviceSize off;
-    g->page = nvn_sparse_buffer_snapshot(a, &g->generation);
-    g->direct = !!vka_addr_run(a, 1, &buf, &off);
-    g->mapped = !!nvn_sparse_buffer_run(a, 1, &p);
-    g->placed = g->mapped && !!vka_addr_run(p, 1, &buf, &off);
-#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    extern uint64_t nvn_sparse_index_remaining(uint64_t);
-    g->tail = nvn_sparse_index_remaining(a);
-#endif
-}
-static void diag_setup(uint32_t id, uint64_t key, const VkWriteDescriptorSet *writes, uint32_t count,
-                       VkBuffer sink, VkDeviceSize sink_off) {
-    extern int vka_diag_bias(const VkWriteDescriptorSet *, unsigned, unsigned *, unsigned *);
-    extern unsigned vka_diag_module(void);
-    unsigned slot = id % CRUMB_N;
-    queue_note *q = &queue_notes[slot];
-    *q = (queue_note){.id = id, .module = vka_diag_module(), .selected = diag_key && key == diag_key};
-    if (!diag_key) return;
-    const crumb_source *src = &g_dispatch_sources[slot];
-    for (uint32_t i = 0; i < count; ++i) {
-        const VkWriteDescriptorSet *w = writes + i;
-        if (w->descriptorType != VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) continue;
-        const VkDescriptorBufferInfo *b = w->pBufferInfo;
-        diag_event(id, key, w, i, sink, sink_off);
-        if (!q->selected) continue;
-        if (w->dstBinding == diag_binding) q->matches++;
-        if (replay_binding >= 0 && w->dstBinding == (unsigned)replay_binding) q->input_matches++;
-        if (!b || !b->buffer || (b->buffer == sink && b->offset == sink_off)) {
-            if (q->gaps < DIAG_GAPS)
-                diag_gap_save(&diag_gaps[slot][q->gaps], w, i, b && b->buffer);
-            ++q->gaps;
-            continue;
-        }
-        if (q->n >= src->n) continue;
-        unsigned j = q->n++;
-        const crumb_range *r = src->range + j;
-        if (r->binding != w->dstBinding || r->buf != b->buffer || r->off != b->offset ||
-            r->size != b->range || !vka_diag_bias(w, i, &q->attr[j].bias, &q->attr[j].push)) continue;
-        q->valid |= 1u << j;
-        if (replay_binding >= 0 && r->binding == (unsigned)replay_binding && r->intent == 1 &&
-            r->size >= EXTRA_WORDS * 4 && diag_offset(r, q->attr[j].bias, EXTRA_WORDS * 4 - 8, &q->input_off) &&
-            diag_offset(r, q->attr[j].bias, 0, &q->input_off)) {
-            q->input = j;
-            q->input_n = EXTRA_WORDS;
-        }
-        if (r->binding != diag_binding) continue;
-        q->range = j;
-        q->state = diag_offset(r, q->attr[j].bias, diag_rel, &q->off) ? 1 : 2;
-        VkDeviceSize end;
-        if (replay_binding >= 0 && q->state == 1 && diag_rel <= UINT32_MAX - 8)
-            q->extra_pair = diag_offset(r, q->attr[j].bias, diag_rel + 8, &end);
-    }
-    if (q->gaps)
-        q->drift = g_watch[slot].pages != nvn_sparse_gen() || g_watch[slot].segments != vka_mem_gen();
-    if (q->selected && q->matches != 1) q->state = 3;
-    if (q->input_matches != 1) q->input_n = 0;
-}
-// Level 6 already records bounded writable starts around dispatches. Reconstruct
-// ordered samples only at fault reporting time. Matching handles at different
-// epochs are leads, never proof of a common allocation. Never dereference them.
-static size_t replay_slot(unsigned slot) {
-    return diag_words(CRUMB_N) + slot * REPLAY_WORDS;
-}
-static void diag_replay_words(uint32_t id, const volatile uint32_t *m) {
-    const unsigned slot = id % CRUMB_N;
-    const crumb_source *s = &g_dispatch_sources[slot];
-    const dispatch_watch *now = &g_watch[slot];
-    if (g_crumb_id < id || g_crumb_id - id >= CRUMB_N) return;
-    const unsigned low = g_crumb_id >= CRUMB_N ? g_crumb_id - CRUMB_N + 1 : 1;
-    unsigned targets = 0;
-    for (unsigned i = 0; i < s->n && targets < 4; ++i) {
-        const crumb_range *r = s->range + i;
-        if (r->intent != 2 || prefix_words(r) < 3) continue;
-        ++targets;
-        unsigned shown = 0, hits = 0;
-        for (unsigned prior = id; prior && prior >= low; --prior) {
-            const unsigned a = prior % CRUMB_N, b = (prior + 1) % CRUMB_N;
-            if (m[a] != prior || g_crumb[a].kind != CR_DISPATCH || queue_notes[a].id != prior) continue;
-            const dispatch_watch *w = &g_watch[a];
-            const crumb_source *src = &g_dispatch_sources[a];
-            const int complete = prior < g_crumb_id && m[b] == prior + 1 && g_crumb[b].kind == CR_DISPATCH_END &&
-                g_crumb[b].key == g_crumb[a].key && g_crumb[b].fence == g_crumb[a].fence;
-            for (unsigned j = 0; j < w->count && j < WATCH_COUNT; ++j) {
-                const watch_record *sample = w->records + j;
-                if (sample->range >= src->n || sample->off != r->off) continue;
-                const crumb_range *p = src->range + sample->range;
-                if (p->buf != r->buf || p->off > sample->off || p->size < 12 || sample->off - p->off > p->size - 12) continue;
-                ++hits;
-                const volatile uint32_t *v = m + CRUMB_N * 4 + a * WATCH_WORDS + j * 6;
-                const int changed = complete && (v[0] != v[3] || v[1] != v[4] || v[2] != v[5]);
-                if (shown >= 12 || (shown >= 4 && !changed)) break;
-                ++shown;
-                VRED("GPU replay %u target %u at %u shader %016llx binding %u byte %llu epochs %llu,%llu stable %d fence %llu queue %llu before %u,%u,%u end %d changed %d after %u,%u,%u",
-                    id, r->binding, prior, (unsigned long long)g_crumb[a].key, p->binding, (unsigned long long)(sample->off - p->off),
-                    (unsigned long long)w->pages, (unsigned long long)w->segments, now->pages == w->pages && now->segments == w->segments,
-                    (unsigned long long)g_crumb[a].fence, (unsigned long long)g_crumb[a].q, v[0], v[1], v[2], complete, changed,
-                    complete ? v[3] : 0, complete ? v[4] : 0, complete ? v[5] : 0);
-                break;
-            }
-        }
-        VRED("GPU replay %u target %u samples %u shown %u clipped %u", id, r->binding, hits, shown, now->clipped);
-    }
-}
-
-static void diag_report(uint32_t id, const volatile uint32_t *m) {
-    unsigned slot = id % CRUMB_N;
-    const queue_note *q = &queue_notes[slot];
-    const crumb_source *s = &g_dispatch_sources[slot];
-    if (q->id != id || m[slot] != id || g_crumb[slot].kind != CR_DISPATCH) return;
-    VRED("GPU storage detail %u module %s ranges %u omitted %u pageEpoch %llu segmentEpoch %llu", id,
-         q->module == 1 ? "base" : q->module == 2 ? "LDS" : "unknown", s->n, s->omitted,
-         (unsigned long long)g_watch[slot].pages, (unsigned long long)g_watch[slot].segments);
-    for (unsigned j = 0; j < s->n; ++j) {
-        const crumb_range *r = &s->range[j];
-        unsigned known = !!(q->valid & (1u << j));
-        VRED("GPU storage detail %u binding %u intent %u bytes %llu pushKnown %u pushOffset %u bias %u usableKnown %d usable %llu",
-             id, r->binding, r->intent, (unsigned long long)r->size, known, q->attr[j].push, q->attr[j].bias,
-             known && r->size != UINT64_MAX && r->size >= q->attr[j].bias,
-             (unsigned long long)(known && r->size != UINT64_MAX && r->size >= q->attr[j].bias ? r->size - q->attr[j].bias : 0));
-    }
-    if (!q->selected) return;
-    diag_replay_words(id, m);
-    if (q->gaps) {
-        VRED("GPU selected gaps %u missing %u omitted %u epochDrift %u", id, q->gaps,
-             q->gaps > DIAG_GAPS ? q->gaps - DIAG_GAPS : 0, q->drift);
-        for (unsigned i = 0; i < q->gaps && i < DIAG_GAPS; ++i) {
-            const diag_gap *g = &diag_gaps[slot][i];
-            VRED("GPU selected gap %u binding %u intent %u sink %u push %s pushOffset %u bias %u probe %s page [%s] generation %llu directByte %u mappedByte %u placedMappedByte %u reservationTail %llu",
-                 id, g->binding, g->intent, g->sink, g->push, g->offset, g->bias,
-                 !strcmp(g->push, "matched") ? "biased" : "base", g->page, (unsigned long long)g->generation,
-                 g->direct, g->mapped, g->placed, (unsigned long long)g->tail);
-        }
-    }
-    if (q->state != 1) {
-        VRED("GPU counter pair %u binding %u byte %u unavailable %s", id, diag_binding, diag_rel,
-             q->state == 2 ? "range or alignment" : q->state == 3 ? "missing or ambiguous" :
-             q->state == 4 ? "generation changed" : "unresolved");
-        return;
-    }
-    if (replay_binding >= 0) {
-        const volatile uint32_t *v = m + replay_slot(slot);
-        if (q->extra_pair) VRED("GPU replay pair %u binding %u byte %u before %u,%u", id, diag_binding, diag_rel + 8, v[0], v[1]);
-        VRED("GPU replay input %u binding %d words %u", id, replay_binding, q->input_n);
-        v += 2;
-        for (unsigned k = 0; k < q->input_n; k += 8)
-            VRED("GPU replay data %u word %u %u %u %u %u %u %u %u %u", id, k, v[k], v[k+1], v[k+2], v[k+3], v[k+4], v[k+5], v[k+6], v[k+7]);
-    }
-    const volatile uint32_t *a = m + diag_words(slot);
-    unsigned end = (id + 1) % CRUMB_N;
-    VRED("GPU counter pair %u binding %u byte %u before %u,%u", id, diag_binding, diag_rel, a[0], a[1]);
-    if (id != UINT32_MAX && id < g_crumb_id && m[end] == id + 1 && g_crumb[end].kind == CR_DISPATCH_END &&
-        g_crumb[end].key == g_crumb[slot].key && g_crumb[end].fence == g_crumb[slot].fence)
-        VRED("GPU counter pair %u after %u,%u", id, a[2], a[3]);
-}
-#endif
 static void watch_copy(VkCommandBuffer cb, unsigned slot, int after) {
     const dispatch_watch *w = &g_watch[slot];
     int pair = prefix_pair(slot);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    const queue_note *q = &queue_notes[slot];
-    int sample = g_crumb_lv >= 6 && q->state == 1;
-    first_miss *x = !after && q->miss ? &misses[q->miss - 1] : NULL;
-    if (!w->count && !pair && !sample && !(x && x->captured)) return;
-#else
     if (!w->count && !pair) return;
-#endif
     VkMemoryBarrier b = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
                          .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT};
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &b, 0, NULL, 0, NULL);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    if (x && x->captured) {
-        VkBufferCopy c = {x->off, g_crumb_buf.off + 4 * (miss_word(q->miss - 1) + 4), 4};
-        vk.vkCmdCopyBuffer(cb, x->buf, g_crumb_buf.buf, 1, &c);
-    }
-    if (sample) {
-        const crumb_range *r = &g_dispatch_sources[slot].range[q->range];
-        VkBufferCopy region = {q->off, g_crumb_buf.off + diag_words(slot) * 4 + (after ? 8 : 0), 8};
-        vk.vkCmdCopyBuffer(cb, r->buf, g_crumb_buf.buf, 1, &region);
-        if (!after && replay_binding >= 0) {
-            VkDeviceSize pos = g_crumb_buf.off + 4 * replay_slot(slot);
-            if (q->extra_pair) {
-                VkBufferCopy more = {q->off + 8, pos, 8};
-                vk.vkCmdCopyBuffer(cb, r->buf, g_crumb_buf.buf, 1, &more);
-            }
-            if (q->input_n) {
-                const crumb_range *a = &g_dispatch_sources[slot].range[q->input];
-                VkBufferCopy in = {q->input_off, pos + 8, q->input_n * 4};
-                vk.vkCmdCopyBuffer(cb, a->buf, g_crumb_buf.buf, 1, &in);
-            }
-        }
-    }
-#endif
     if (pair) prefix_copy(cb, slot, after);
     VkDeviceSize base = g_crumb_buf.off + CRUMB_N * 16 + slot * WATCH_WORDS * 4;
     for (unsigned j = 0; j < w->count; j++) {
@@ -2153,22 +1619,11 @@ static void watch_report(uint32_t id, const volatile uint32_t *m, const volatile
 int vka_crumbs_level(void) {
     if (g_crumb_lv < 0) {
         const char *e = getenv("DM_VK_CRUMBS"); int lv = e && *e ? atoi(e) : 0;
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-if (lv == 6) diag_parse(e);
-        if (diag_key) VLOG("GPU counter capture configured shader %016llx binding %u byte %u",
-                           (unsigned long long)diag_key, diag_binding, diag_rel);
-#endif
         if (lv >= 5) prefix_parse(e);
         if (lv >= 4) {
             g_watch = calloc(CRUMB_N, sizeof *g_watch);
             if (!g_watch || !vka_static(CRUMB_N * (16 + WATCH_WORDS * 4 + (lv >= 5 ? PREFIX_STRIDE * 4 : 0)
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-                + (lv >= 6 && diag_key ? 16 + (replay_binding >= 0 ? REPLAY_WORDS * 4 : 0) : 0)
-#endif
                 )
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-                + (lv == 6 ? MISS_LIMIT * MISS_WORDS * 4 : 0)
-#endif
                 , 4, &g_crumb_buf)) {
                 free(g_watch);
                 g_watch = NULL;
@@ -2185,9 +1640,6 @@ if (lv == 6) diag_parse(e);
             lv = 0;
         }
         if (lv > 0) { memset(g_crumb_buf.ptr, 0, CRUMB_N * 4); VLOG("GPU breadcrumbs: level %d (%s; DM_VK_CRUMBS)", lv, lv >= 2 ? "each part, dispatch and render pass" : "each part of a submission"); }
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-        if (lv == 6) memset((uint32_t *)g_crumb_buf.ptr + miss_word(0), 0, MISS_LIMIT * MISS_WORDS * 4);
-#endif
         g_crumb_lv = lv;
     }
     return g_crumb_lv;
@@ -2214,19 +1666,9 @@ void vka_crumb(VkCommandBuffer cb, int kind, uint64_t key) {   // outside a rend
     }
     unsigned k = (g_slot_i - 1) % NSLOT;
     g_crumb[id % CRUMB_N] = (crumb_t){g_cur_fence ? g_cur_fence : g_crumb_fence, S.serial, key, g_job_frame_set ? g_job_frame : g_frame, (uint32_t)kind, g_slot_parts[k]};
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-    if (g_crumb_lv >= 6 && kind == CR_PASS_END) vka_render_save(id, g_crumb[id % CRUMB_N].fence);
-#endif
     VkMemoryBarrier b0 = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT};
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &b0, 0, NULL, 0, NULL);
     fill_range(cb, g_crumb_buf.buf, g_crumb_buf.off + (VkDeviceSize)(id % CRUMB_N) * 4, 4, id);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    if (g_crumb_lv == 6 && kind == CR_DISPATCH_END && id > 1) {
-        const queue_note *q = &queue_notes[(id - 1) % CRUMB_N];
-        if (q->miss && q->id == id - 1 && misses[q->miss - 1].key == key)
-            fill_range(cb, g_crumb_buf.buf, g_crumb_buf.off + 4 * miss_word(q->miss - 1), 4, id - 1);
-    }
-#endif
     VkMemoryBarrier b1 = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
     // Level 3 orders the next commands after the marker too. This changes timing.
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT |
@@ -2267,24 +1709,6 @@ void vka_dispatch_crumb(VkCommandBuffer cb, uint64_t key, VkBuffer ib, VkDeviceS
             w->count = 0;
             w->clipped = 1;
         }
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-if (g_crumb_lv >= 6) {
-            diag_setup(id, key, writes, count, sink, sink_off);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-            if (g_crumb_lv == 6) {
-                first_miss *x = miss_setup(id, key, writes, count, sink, sink_off);
-                if (x) queue_notes[slot].miss = 1 + (unsigned)(x - misses);
-            }
-#endif
-            diag_follow(id);
-            if (w->count && (w->pages != nvn_sparse_gen() || w->segments != vka_mem_gen())) {
-                w->count = 0;
-                w->clipped = 1;
-            }
-            if (queue_notes[slot].state == 1 &&
-                (w->pages != nvn_sparse_gen() || w->segments != vka_mem_gen())) queue_notes[slot].state = 4;
-        }
-#endif
         watch_copy(cb, slot, 0);
         if (prefix_pair(slot)) {
             extern int vka_compute_ssbo_meta(uint32_t, uint64_t [8], uint64_t *);
@@ -2301,12 +1725,6 @@ if (g_crumb_lv >= 6) {
         vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &b, 0, NULL, 0, NULL);
         VkBufferCopy region = {io, g_crumb_buf.off + CRUMB_N * 4 + slot * 12, 12};
         vk.vkCmdCopyBuffer(cb, ib, g_crumb_buf.buf, 1, &region);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-        if (g_crumb_lv == 6 && queue_notes[slot].miss) {
-            region.dstOffset = g_crumb_buf.off + 4 * (miss_word(queue_notes[slot].miss - 1) + 1);
-            vk.vkCmdCopyBuffer(cb, ib, g_crumb_buf.buf, 1, &region);
-        }
-#endif
     }
     if (g_crumb_lv >= 5 && note.fallback &&
         (note.indirect || ((int32_t)note.groups[0] > 0 && (int32_t)note.groups[1] > 0 && (int32_t)note.groups[2] > 0))) {
@@ -2418,9 +1836,6 @@ static void crumb_line(const char *what, uint32_t id) {
         const volatile uint32_t *g = n->indirect ? m + CRUMB_N + slot * 3 : n->groups;
         VRED("GPU dispatch crumb %u %s groups %u,%u,%u spill %u storage %u fallback %u firstBindingPlusOne %u minBoundBytes %u",
              id, n->indirect ? "indirect" : "direct", g[0], g[1], g[2], n->spill, n->storage, n->fallback, n->first, n->smallest);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-if (g_crumb_lv >= 6) diag_report(id, m);
-#endif
         if (n->indirect) crumb_sources(id, m, g);
     }
 }
@@ -2432,24 +1847,7 @@ void vka_crumbs_dump(void) {
     for (uint32_t i = 0; i < CRUMB_N; i++) { uint32_t v = m[i]; if (v >= lo && v <= g_crumb_id && v > last) last = v; }
     VRED("GPU hang: breadcrumbs (DM_VK_CRUMBS=%d): the GPU wrote up to %u of %u recorded; the fault lies after the last one written", g_crumb_lv, last, g_crumb_id);
     for (uint32_t i = last > 4 ? last - 4 : 1; i && i <= last && last; i++) if (i >= lo) crumb_line(i == last ? "the last written" : "written", i);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-if (g_crumb_lv >= 6 && diag_key && last > 5) {
-        unsigned shown = 0;
-        for (uint32_t i = last - 5; i && i >= lo && shown < 2; --i) {
-            unsigned j = i % CRUMB_N;
-            if (m[j] != i || g_crumb[j].key != diag_key || g_crumb[j].kind != CR_DISPATCH) continue;
-            diag_report(i, m);
-            ++shown;
-        }
-    }
-#endif
     for (uint32_t i = last + 1, n = 0; i && i <= g_crumb_id && n < 24; i++, n++) crumb_line(m[i % CRUMB_N] == i ? "written out of order" : "not reached", i);
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-    if (g_crumb_lv >= 6 && last && last < g_crumb_id) {
-        uint32_t next = last + 1, slot = next % CRUMB_N;
-        if (m[slot] != next && g_crumb[slot].kind == CR_PASS_END) vka_render_report(next, g_crumb[slot].fence);
-    }
-#endif
 }
 static void chunk(void) {
     unsigned k = (g_slot_i - 1) % NSLOT;
@@ -2532,10 +1930,6 @@ static uint64_t sub_commit(uint64_t reserved, int final) {
         if (!atomic_compare_exchange_strong(&tp, &was, me) && was != me) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("submission commit on another thread than the first (fence %llu)", (unsigned long long)fence); atomic_store(&tp, me); }
     }
     if (g_cb && vka_hung()) abandon_recording();
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    for (unsigned i = 0; i < miss_n; ++i)
-        if (!misses[i].fence) misses[i].fence = fence;
-#endif
     if (g_rc_rec) { g_rc_subf[g_n_sub % 64].sub = g_n_sub; g_rc_subf[g_n_sub % 64].fence = fence; g_rc_rec = 0; }   // (rc_sub_done)
     vka_late_commit(fence);   // DM_VK_LATE_WRITE
     vka_draw_peek_commit(fence);   // DM_VK_SB_PEEK: this submission's storage buffers, read again once it has completed
@@ -2587,9 +1981,6 @@ static uint64_t sub_commit(uint64_t reserved, int final) {
     if (g_slot_ts[ks]) cal_submit(ks * QPS + 2 * (g_slot_parts[ks] - 1) + 1);
     vka_ind_check();   // DM_VK_IND_PEEK=4 (vka_draw.c): the last part's indirect arguments, as the GPU will read them
     uint64_t gt = gate_take();
-#if defined(DM_VK_PREHANG) && DM_VK_PREHANG
-    if (!r) stall_publish(fence);
-#endif
     if (!r) r = vka_submit_gate(g_cb, &g_last_tick, gt);
 #if VKA_MLFG
     if (g_mlfg_recorded) { vka_mlfg_commit(r || vka_hung() ? 0 : g_last_tick); g_mlfg_recorded = 0; }

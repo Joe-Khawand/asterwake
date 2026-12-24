@@ -1077,9 +1077,6 @@ int vka_shader_fout_retyped(vka_shader *s, uint32_t umask, uint32_t smask) { MOD
 // there: made once per pair of masks from the module the pipeline would use (cs_variant, as vka_shader_cs_module). VK_NULL_HANDLE when it cannot be made (logged): the caller
 // keeps the base pipeline, whose bound views read the bits as floats (vka_tex.c class_twin)
 struct vka_imgmod { struct vka_imgmod *next; uint64_t u, s; vka_mh h;
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    unsigned diag_module;
-#endif
 };
 static struct vka_imgmod *img_find(struct vka_imgmod *l, uint64_t u, uint64_t s) { for (; l; l = l->next) if (l->u == u && l->s == s) break; return l; }
 VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t smask) {
@@ -1104,34 +1101,11 @@ VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t sma
                   (unsigned long long)s->key, (unsigned long long)umask, (unsigned long long)smask, err); } }
     pthread_mutex_lock(&g_mu);
     if (!(v = img_find(s->img, umask, smask)) && (v = calloc(1, sizeof *v))) { v->next = s->img; v->u = umask; v->s = smask; s->img = v; }
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    // Record only the source of the winning image rewrite. A racing loser uses that slot too.
-    if (v && mod && !v->h.mod)
-        v->diag_module = var == DMSH_VK_MOD_SHUFFLE_LDS || var == DMSH_VK_MOD_SHUFFLE_ROWS ? 2 : var == DMSH_VK_MOD_BASE ? 1 : 0;
-#endif
     if (v) mod = vka_mh_put(&v->h, mod, &drop);
     pthread_mutex_unlock(&g_mu);
     if (drop) vk.vkDestroyShaderModule(V.dev, drop, NULL);
     return mod;
 }
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-// Called with the shader pinned. A requested LDS module can fall back to base.
-unsigned vka_shader_module_diag(vka_shader *s, VkShaderModule mod, uint64_t umask, uint64_t smask) {
-    if (!mod) return 0;
-    unsigned result = 0;
-    pthread_mutex_lock(&g_mu);
-    if (umask | smask) {
-        struct vka_imgmod *v = img_find(s->img, umask, smask);
-        if (v && v->h.mod == mod) result = v->diag_module;
-    } else if (!s->own_mod) {
-        int base = s->mods[DMSH_VK_MOD_BASE] == mod;
-        int lds = s->mods[DMSH_VK_MOD_SHUFFLE_LDS] == mod || s->mods[DMSH_VK_MOD_SHUFFLE_ROWS] == mod;
-        if (base != lds) result = base ? 1 : 2;
-    }
-    pthread_mutex_unlock(&g_mu);
-    return result;
-}
-#endif
 int vka_shader_multi_vp(vka_shader *s) {
     if (!s->multi_vp) {
         size_t nb = 0; char err[256] = ""; uint32_t *w = s->own_mod && !s->gs_in ? NULL : base_words(s, &nb, err, sizeof err);
@@ -1623,129 +1597,6 @@ int vka_compute_pass_done(unsigned done, unsigned skipped) {
 // ---------- Programs ----------
 // By serial (a new serial at every nvnProgramSetShaders; mtl_prog_release drops it): the program's stage keys resolved to shaders, each at the NVN stage its entry names
 #include "vka_progtab.h"
-#if DM_VK_PUSH_PREFLIGHT
-#include "push_demand.h"
-static int local_match(const dmsh_vk_entry *e, const uint32_t dims[4]);
-
-// g_mu held. Only program_entry's structured CS base-key fast path.
-// A split layout or absent base can change the key. Neither is inferred.
-static const vka_shader *push_resident_cs(const uint8_t md[8], const uint32_t dims[4], const dmsh_vk_entry **prepared) {
-    if (!dims[0] || !dims[1] || !dims[2] || g_lib_state <= 0 ||
-        g_lib_empty || getenv("DM_VK_LAYER_DROP")) return NULL;
-    uint64_t key = vka_shlib_key(md);
-    const dmsh_vk_entry *base = vka_shlib_find(&g_lib, key);
-    if (!local_match(base, dims)) return NULL;
-    const vka_shlib *tag = &g_lib;
-    uint64_t hash = 0;
-    // Exactly one prepared stage, hence only a sampled keep consults
-    // the layer. Never compute hashes here or retain a layer mapping.
-    if (g_kept == VKA_KEPT_SAMPLED) {
-        if (pthread_mutex_trylock(&g_ly.mu)) return NULL;
-        const vka_shlib *ly = g_ly.cur ? g_ly.cur->obj : NULL;
-        const dmsh_vk_entry *en = ly ? vka_shlib_find(ly, key) : NULL;
-        int valid = 1;
-        if (en) {
-            uint64_t lh = ly->hash ? atomic_load_explicit(&ly->hash[en - ly->ent], memory_order_relaxed) : 0;
-            uint64_t mh = g_lib.hash ? atomic_load_explicit(&g_lib.hash[base - g_lib.ent], memory_order_relaxed) : 0;
-            if (!lh || !mh || !local_match(en, dims)) valid = 0;
-            else if (vka_kept_layer_wins(g_kept, 0, 1, lh == mh)) {
-                tag = &g_ly_tag;
-                hash = lh;
-            }
-        }
-        pthread_mutex_unlock(&g_ly.mu);
-        if (!valid) return NULL;
-    }
-    const shent *h = sh_find(key, tag, hash);
-    // A first dispatch can precede both cache insertions. Consult only
-    // immutable base metadata. A layer may be retired after unlock.
-    if (!h && tag == &g_lib && g_lib.bind && base->bind_count &&
-        base->bind <= g_lib.h->bind_count &&
-        base->bind_count <= g_lib.h->bind_count - base->bind)
-        *prepared = base;
-    const vka_shader *s = h ? h->sh : NULL;
-    return s && !s->bad && local_match(s->e, dims) && s->e->key == key ? s : NULL;
-}
-// A cached program, even a stale or refused one, precludes a cold lookup.
-// As in replay a resolved shader owns its binding metadata for process life.
-static const vka_shader *push_cached_cs(uint64_t serial, const uint8_t md[8], const uint32_t dims[4], unsigned gen,
-                                        const dmsh_vk_entry **prepared) {
-    *prepared = NULL;
-    if (!serial || serial == UINT64_MAX || pthread_mutex_trylock(&g_mu)) return NULL;
-    const prent *e = pr_find(serial);
-    const vka_shader *cs = NULL;
-    if (gen == vka_layer_gen()) {
-        if (!e) cs = push_resident_cs(md, dims, prepared);
-        else if (!(e->ps.bad & ((1u << 5) | VKA_BAD_MISSING)) &&
-                 (!e->ps.layer_gen || e->ps.layer_gen == gen)) cs = e->ps.sh[5];
-    }
-    pthread_mutex_unlock(&g_mu);
-    if (gen != vka_layer_gen()) { *prepared = NULL; return NULL; }
-    return cs;
-}
-// Submitter only, before g_sub_mu. Like replay this requires live, valid host
-// command handles. Inherited state from earlier submissions is unknown.
-void vka_push_preflight(int n, const NVNcommandHandle *handles, uint64_t (*serial)(const prog_t *, uint8_t *, uint32_t *), void (*need)(uint64_t)) {
-    push_demand push = {0};
-    const prog_t *prog = NULL;
-    const uint8_t *ret[16];
-    unsigned depth = 0, budget = 262144;
-    for (int i = 0; handles && i < n; ++i) {
-        const uint8_t *p = (const uint8_t *)(uintptr_t)handles[i];
-        for (;;) {
-            if (!budget-- || !p) return;
-            op_hdr h;
-            memcpy(&h, p, sizeof h);
-            if (h.size < sizeof h || (h.size & 7) || h.op >= OP_COUNT_) return;
-            const uint8_t *a = p + sizeof h;
-            unsigned len = h.size - sizeof h;
-            if (h.op == OP_END) {
-                if (len) return;
-                if (!depth) break;
-                p = ret[--depth];
-                continue;
-            }
-            if (h.op == OP_CALL || h.op == OP_JUMP) {
-                if (len != sizeof p) return;
-                if (h.op == OP_CALL) {
-                    if (depth == 16) return;
-                    ret[depth++] = p + h.size;
-                }
-                memcpy(&p, a, sizeof p);
-                continue;
-            }
-            if (h.op == OP_BIND_PROGRAM) {
-                p_bind_program b;
-                if (len != sizeof b) return;
-                memcpy(&b, a, sizeof b);
-                if (b.stages & 0x20) prog = b.prog;
-            } else if (h.op == OP_PUSH_CONST) {
-                p_push_const c;
-                if (len < sizeof c) return;
-                memcpy(&c, a, sizeof c);
-                unsigned bytes = c.size & NVN_PUSH_DEFERRED ? 8 : c.size;
-                if (bytes > len - sizeof c) return;
-                push_demand_write(&push, c.compute, c.offset, c.size, a + sizeof c);
-            } else if (h.op == OP_DISPATCH) {
-                p_dispatch d;
-                if (len != sizeof d) return;
-                memcpy(&d, a, sizeof d);
-                if (prog && (d.ind || (d.x > 0 && d.y > 0 && d.z > 0))) {
-                    uint8_t md[8] = {0};
-                    uint32_t dims[4] = {0};
-                    unsigned gen = vka_layer_gen();
-                    uint64_t id = serial(prog, md, dims);
-                    const dmsh_vk_entry *prepared;
-                    const vka_shader *cs = push_cached_cs(id, md, dims, gen, &prepared);
-                    if (cs) push_demand_visit(&push, cs->e, cs->b, gen, need);
-                    else if (prepared) push_demand_visit(&push, prepared, vka_shlib_binds(&g_lib, prepared), gen, need);
-                }
-            }
-            p += h.size;
-        }
-    }
-}
-#endif
 void vka_prog_put(uint64_t serial, const vka_progsh *ps) { pthread_mutex_lock(&g_mu); pr_put(serial, ps); pthread_mutex_unlock(&g_mu); }
 void mtl_prog_release(prog_t *p) {
     if (!p || !p->serial) return;

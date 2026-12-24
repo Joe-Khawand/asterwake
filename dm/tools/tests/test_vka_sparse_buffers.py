@@ -813,7 +813,7 @@ static void sparse_buffer_address(uint64_t a, uint64_t n);
         code += nvn[i:nvn.index("#define BB(b)", i)] + "#define BF(b) ((const buf_t *)(b))\n"
         code += nvn[nvn.index("typedef struct { NVNmemoryPool *phys;"):nvn.index("// Samplers: the getters")]
         code += function(nvn, "static struct vpool *vpool_at(")
-        code += nvn[nvn.index("enum { BUF_REPLAY"):nvn.index("#if (defined(DM_VK_SSBO_UB_ALIAS)")]
+        code += nvn[nvn.index("enum { BUF_REPLAY"):nvn.index("#if defined(DM_VK_GEOM_TRIAL)", nvn.index("enum { BUF_REPLAY"))]
         code += function(nvn, "static void sparse_buffer_place(uint64_t a, uint64_t n, int record) {")
         code += function(nvn, "static void sparse_buffer_need(uint64_t a, uint64_t n) {")
         if "static void sparse_buffer_address(uint64_t a, uint64_t n) {" in nvn:

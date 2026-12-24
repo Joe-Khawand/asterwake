@@ -1798,9 +1798,6 @@ NVN(nvnProgramFinalize, void, NVNprogram *p) {
 // A published table is not rewritten (only a key computed late, prog_key): the replay worker reads it without the game's locks, so SetShaders publishes a new one and
 // hands the old one to mtl_prog_retire, as Finalize does
 struct prog_keys { uint8_t key[6][8], ok; uint16_t off[7]; nvn_compute_tail tail; uint8_t reserved;
-#if defined(__ANDROID__) && DM_VK_PUSH_PREFLIGHT
-    uint64_t ready_serial;  // SetShaders only, immutable after publication
-#endif
     uint8_t ctl[];
 };
 _Static_assert(offsetof(struct prog_keys, ctl) % 8 == 0, "control alignment");
@@ -2002,9 +1999,6 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
         // Both debug dumpers read the control through sd, possibly after the caller has freed its section.
         if (dump) o->sd[i].control = k->off[i + 1] > k->off[i] ? k->ctl + k->off[i] : NULL;
     }
-#if defined(__ANDROID__) && DM_VK_PUSH_PREFLIGHT
-    if (n == 1 && (k->ok & 1)) k->ready_serial = o->serial;
-#endif
     pk_publish(p, k);
     OLOG("ProgramSetShaders %p n=%d data0=%#llx", (void *)p, n, n ? (unsigned long long)sd[0].data : 0ull);
     mtl_prog_prefetch(o);   // its libraries load in the background now, not at its first draw
@@ -3112,38 +3106,6 @@ void dm_gfx_suspend(int on) {
     pthread_mutex_unlock(&g_susp_mu);
     if (on) { dm_vk_drain(); dm_gl_drain(); mtl_drain(); LOGQ(nvn, "[nvn] graphics suspended: in-flight GPU work drained"); } else LOGQ(nvn, "[nvn] graphics resumed");   // the Vulkan and GL queues first: presents on the NVN queue wait for their frames
 }
-#if defined(__ANDROID__) && DM_VK_PUSH_PREFLIGHT
-// Only a still-published program can supply a serial. Never retain its table
-// or hold the publication lock across the shader lookup or a placement.
-static uint64_t push_serial(const prog_t *p, uint8_t key[8], uint32_t dims[4]) {
-    if (!p || pthread_mutex_trylock(&g_pk_mu)) return 0;
-    const prog_keys_t *k = g_pk ? plat_ptrmap_get(g_pk, p) : NULL;
-    uint64_t s = k && p->magic == MAGIC('P', 'R', 'O', 'G') ? p->serial : 0;
-    // Never read k->ok or a key that prog_key could still be writing.
-    if (s && k->ready_serial == s && p->nstage == 1 && !k->off[0] &&
-        k->off[1] == NVN2_CAPTURE_SIZE && k->ctl[0x56] == 5) {
-        memcpy(key, k->key[0], 8);
-        memcpy(dims, k->ctl + 0x58, 16);
-    }
-    pthread_mutex_unlock(&g_pk_mu);
-    return s;
-}
-static void push_need(uint64_t addr) {
-    sparse_buffer_need(addr, 0);  // one byte of demand, no inferred descriptor size
-#if DM_RELEASE_DIAGNOSTICS_TRIAL
-    static __thread uint64_t requested;
-    uint64_t count = ++requested;
-    if (count && !(count & (count - 1))) {
-        extern const char *nvn_sparse_buffer_snapshot(uint64_t, uint64_t *);
-        uint64_t gen;
-        const char *status = nvn_sparse_buffer_snapshot(addr, &gen);
-        LOG("[nvn] push demand #%llu on submitter, %s, generation %llu",
-            (unsigned long long)count, status, (unsigned long long)gen);
-    }
-#endif
-}
-extern void vka_push_preflight(int, const NVNcommandHandle *, uint64_t (*)(const prog_t *, uint8_t *, uint32_t *), void (*)(uint64_t));
-#endif
 
 // One submission at a time: the Metal replay keeps one command buffer and one upload batch for the submission in progress (nvn_mtl.m g_cb). Fire Emblem: Three Houses initializes two queues and
 // submits on both from two threads; the second submission arrived while the first was replaying and the host stopped with "submit re-entered" at the ninth frame. NVN orders work on different queues only
@@ -3152,9 +3114,6 @@ extern void vka_push_preflight(int, const NVNcommandHandle *, uint64_t (*)(const
 // graphics gate: inside it, going to the background meanwhile (dm_gfx_suspend, on the main thread) waited for it, minutes on a first start. It stays host work for the guest scheduler. The lock
 // comes before the gate: a second submission waiting for it must not count as in flight, or the suspend waits for it while the first waits to enter the closed gate holding the lock
 NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h) {
-#if defined(__ANDROID__) && DM_VK_PUSH_PREFLIGHT
-    vka_push_preflight(n, h, push_serial, push_need);
-#endif
     dm_host_mutex_lock(&g_sub_mu);
     dm_host_work++; mtl_prepare(); dm_host_work--;
     gfx_enter();
@@ -5693,7 +5652,7 @@ static uint64_t sparse_run(uint64_t a, uint64_t n, uint64_t *physical, int mode)
     pthread_mutex_unlock(&g_vp_mu);
     return run;
 }
-#if (defined(DM_VK_SSBO_UB_ALIAS) && DM_VK_SSBO_UB_ALIAS) || (defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL)
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
 // Only a rejection filter. Reservations can go away inside these bounds.
 int nvn_sparse_buffer_candidate(uint64_t a) {
     return a >= atomic_load_explicit(&g_vp_lo, memory_order_relaxed) &&

@@ -74,21 +74,7 @@ int vka_layer_on(void);
 #define SKIP_COUNT(bad) do { if (!((bad) & VKA_BAD_MISSING)) g_skip_dev[VKS_SHADER]++; else if (!vka_layer_on()) g_skip_dev[VKS_MISSING]++; } while (0)
 static uint32_t g_claim_words;   // the draw's claim words (an upper bound of its primitives): 0 = its geometry shader takes no claim
 #define SKIPD(c, ...) do { g_skip_dev[c]++; SKIP_AS(VKS_OTHER, c, __VA_ARGS__); } while (0)   // (SKIP, counted as a device cause)
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-static uint64_t geo_skips[5];
-#define GEO_SKIP(site, ...) do { geo_skips[site]++; SKIPD(VKS_GUESTMEM, __VA_ARGS__); } while (0)
-void vka_geo_window(int initial, uint64_t guest) {
-    static uint64_t prev[5], base;
-    unsigned long long d[5];
-    for (int i=0; i<5; i++) { d[i]=geo_skips[i]-prev[i]; prev[i]=geo_skips[i]; }
-    if (!initial && guest != base && vka_crumbs_level() >= 6)
-        VRED("GPU memory skips total %llu mesh %llu drawArgs %llu index %llu indexedArgs %llu dispatchArgs %llu",
-            (unsigned long long)(guest-base), d[0],d[1],d[2],d[3],d[4]);
-    base = guest;
-}
-#else
 #define GEO_SKIP(site, ...) SKIPD(VKS_GUESTMEM, __VA_ARGS__)
-#endif
 #define SKIP(...) SKIP_WHY(VKS_OTHER, __VA_ARGS__)
 #define SKIP_WHY(why, ...) SKIP_AS(why, VKS_N, __VA_ARGS__)
 #define SKIP_AS(why, c, ...) do { COUNT_SKIP_AS(why, c); static _Atomic int n_; if (atomic_fetch_add(&n_, 1) < 4) VRED(__VA_ARGS__); return; } while (0)
@@ -472,9 +458,6 @@ typedef struct {
     VkDeviceSize off, co;
     uint64_t ind, cnt, mappings, segments;
     uint32_t n, st, rec, step;
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    enum { GEO_DIRECT, GEO_RESTRIDED, GEO_GATHERED, GEO_GATHERED_GAPS } source;
-#endif
 } mdi_source;
 static struct {
     int on, classic; VkRect2D area; uint32_t full_w, full_h, layers, samples; int area_cut, half;   // half: over a half-size shadow map alone (vka_img.half); classic: begun as a VkRenderPass (DM_VK_CLASSIC_RP); area_cut: area narrowed by DM_VK_RP_AREA
@@ -851,318 +834,9 @@ int vka_rp_on(void) { return R.on; }
 static uint32_t crash_draws;
 static uint64_t crash_shader, crash_pixel;
 static const char *crash_kind;
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-// Only the recorder touches pending. Copy at the actual post-pass marker, since
-// ending a pass may itself record work. A busy reporter may lose a sample.
-// Recorder only, reset for every binding walk, copied only for an emitted
-// direct draw. A fallback identifies failed resolution, not a shader read.
-enum { RENDER_GAP_N = 4 };
-typedef struct { unsigned stage, binding, elem, type, requested; } render_gap;
-typedef struct { unsigned n; render_gap gap[RENDER_GAP_N]; } render_gaps;
-static render_gaps binding_gaps;
-static void render_missing(int st, const VkWriteDescriptorSet *w, int requested) {
-    if (st == 5) return;
-    unsigned i = binding_gaps.n++;
-    if (i < RENDER_GAP_N)
-        binding_gaps.gap[i] = (render_gap){(unsigned)st, w->dstBinding, w->dstArrayElement,
-                                          (unsigned)w->descriptorType, !!requested};
-}
-typedef struct {
-    uint64_t vs, fs;
-    unsigned direct, vin, streams, fout, colors, depth, dw, descriptors, ssbo, images;
-    render_gaps gaps;
-    uint64_t pass, fence, index_offset;
-    uint32_t id, draws, parts, width, count, first, instances, base_instance;
-    int32_t prim, itype, base_vertex, ordinal;
-    uint32_t limit, stride, step;
-    const char *path;
-    int ordinary, indexed, indirect;
-} render_draw;
-static render_draw pending_render, render_ring[VKA_RENDER_RING_N];
-static pthread_mutex_t render_mu = PTHREAD_MUTEX_INITIALIZER;
-void vka_render_save(uint32_t id, uint64_t fence) {
-    if (pending_render.pass != vka_n_rp || !pending_render.draws || pthread_mutex_trylock(&render_mu)) return;
-    pending_render.id = id;
-    pending_render.fence = fence;
-    render_ring[id % VKA_RENDER_RING_N] = pending_render;
-    pthread_mutex_unlock(&render_mu);
-}
-void vka_render_report(uint32_t id, uint64_t fence) {
-    if (pthread_mutex_trylock(&render_mu)) return;
-    render_draw n = render_ring[id % VKA_RENDER_RING_N];
-    pthread_mutex_unlock(&render_mu);
-    if (!id || n.id != id || n.fence != fence) return;
-    VRED("GPU render crumb %u unconfirmed pass %llu draws %u last recorded %s parts %u",
-         id, (unsigned long long)n.pass, n.draws, n.path, n.parts);
-    if (!n.ordinary) return;
-    if (n.direct) {
-        VRED("GPU render inputs %u vertex %016llx fragment %016llx vinMask %x streamMask %x foutMask %x colorMask %x depthFormat %u depthWrite %u descriptors %u storageBuffers %u storageImages %u fallback %u",
-             id, (unsigned long long)n.vs, (unsigned long long)n.fs, n.vin, n.streams,
-             n.fout, n.colors, n.depth, n.dw, n.descriptors, n.ssbo, n.images, n.gaps.n);
-        for (unsigned i = 0; i < n.gaps.n && i < RENDER_GAP_N; ++i) {
-            const render_gap *g = &n.gaps.gap[i];
-            VRED("GPU render fallback %u stage %u binding %u element %u type %u requested %u",
-                 id, g->stage, g->binding, g->elem, g->type, g->requested);
-        }
-    }
-    VRED("GPU render crumb %u prim %d indexed %d guestType %d boundIndexBytes %u indexBufferOffset %llu",
-         id, n.prim, n.indexed, n.itype, n.width, (unsigned long long)n.index_offset);
-    if (n.indirect)
-        VRED("GPU render crumb %u indirect payload unknown recordBytes %u guestMax %u ordinal %d guestStride %u commandStride %u",
-             id, n.indexed ? 20u : 16u, n.limit, n.ordinal, n.stride, n.step);
-    else
-        VRED("GPU render crumb %u recorded args count %u first %u baseVertex %d instances %u baseInstance %u",
-             id, n.count, n.first, n.base_vertex, n.instances, n.base_instance);
-}
-#endif
 static void crash_dispatch(const char *kind, uint64_t key) {
     if (atomic_load_explicit(&vka_crash_active, memory_order_relaxed)) vka_crash_mark(kind, 0, 0, key, 0);
 }
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-// 21 power-of-two samples plus six late probes. No waits or guest edits. The
-// snapshot is after this pass, before deferred updates. It can differ from
-// draw-time arguments if another draw writes storage in this pass.
-extern uint64_t nvn_sparse_index_remaining(uint64_t);
-extern uint64_t nvn_sparse_gen(void);
-extern uint64_t nvn_pool_fin(void);
-extern uint64_t vka_mem_gen(void);
-typedef struct {
-    uint64_t sample, frame, tail, sg, mg, fin;
-    VkCommandBuffer cb;
-    vka_span dst;
-    mdi_source src;
-    unsigned n, step, isz, bytes, multi, writes, changed;
-} geo_capture;
-// Off the power-of-two cadence to sample other records in repetitive batches.
-// Keep the existing per-pass cap. Late captures never request geometry scans.
-static int geo_late(uint64_t count) {
-    return count == 73733 || count == 98321 || count == 122887 ||
-           count == 163859 || count == 196637 || count == 229379;
-}
-static geo_capture geo_pending[21];
-static unsigned geo_n;
-// Completed snapshot only. Caller validates the active record count and
-// backing length. The enclosing interval may contain unused gaps.
-enum { GEO_INACTIVE, GEO_ZERO, GEO_NO_INDEX, GEO_NO_INSTANCE, GEO_BOTH, GEO_ACTIVE };
-typedef struct { unsigned first[2], totals[6]; } geo_classes;
-static void geo_extent(const volatile uint32_t *arg, uint32_t count, uint32_t stride_bytes,
-                       uint32_t index_size, uint64_t *first_byte, uint64_t *end_exclusive,
-                       uint32_t *nonempty, geo_classes *classes) {
-    uint64_t lo = UINT64_MAX, hi = 0;
-    uint32_t used = 0;
-    if (arg && (index_size == 1 || index_size == 2 || index_size == 4) &&
-        (count <= 1 || (stride_bytes >= 20 && !(stride_bytes & 3)))) {
-        const uint64_t step = stride_bytes / 4;
-        for (uint32_t i = 0; i < count; ++i) {
-            const volatile uint32_t *r = arg + i * step;
-            uint32_t indices = r[0], instances = r[1];
-            unsigned kind = indices ? (instances ? GEO_ACTIVE : GEO_NO_INSTANCE) :
-                            instances ? GEO_NO_INDEX : (r[2] | r[3] | r[4]) ? GEO_BOTH : GEO_ZERO;
-            ++classes->totals[kind];
-            if (i < 2) classes->first[i] = kind;
-            if (kind != GEO_ACTIVE) continue;
-            uint64_t first = r[2];
-            uint64_t end = first + indices;
-            if (first < lo) lo = first;
-            if (end > hi) hi = end;
-            ++used;
-        }
-    }
-    *first_byte = used ? lo * index_size : 0;
-    *end_exclusive = hi * index_size;
-    *nonempty = used;
-}
-
-static void geo_read(void *arg) {
-    const geo_capture *p = arg;
-    if (vka_hung()) return;
-    const volatile uint32_t *v = (const volatile uint32_t *)p->dst.ptr;
-    uint32_t raw = p->multi ? v[p->bytes / 4] : 1, used;
-    uint32_t n = raw < p->n ? raw : p->n;
-    uint64_t lo, hi;
-    static const char *const names[] = {"inactive", "allZero", "noIndices", "noInstances", "both", "active"};
-    static const char *const paths[] = {"direct", "restrided", "gathered", "gatheredWithGaps"};
-    geo_classes c = {0};
-    geo_extent(v, n, p->step, p->isz, &lo, &hi, &used, &c);
-    VRED("GPU index fetch #%llu frame %llu postpass count %u max %u nonempty %u indexBytes %u first %llu endExclusive %llu reservationTail %llu storageWrites %u changed %u"
-         " source %s stride %u r0 %s r1 %s allZero %u noIndices %u noInstances %u both %u active %u",
-        (unsigned long long)p->sample, (unsigned long long)p->frame, raw, p->n, used,
-        p->isz, (unsigned long long)lo, (unsigned long long)hi,
-        (unsigned long long)p->tail, p->writes, p->changed,
-        paths[p->src.source], p->step, names[c.first[0]], names[c.first[1]], c.totals[GEO_ZERO],
-        c.totals[GEO_NO_INDEX], c.totals[GEO_NO_INSTANCE], c.totals[GEO_BOTH], c.totals[GEO_ACTIVE]);
-}
-static void geo_arm(uint64_t sample, uint64_t addr, unsigned isz, const mdi_source *src, unsigned n, unsigned step, int multi) {
-    if (!sample || vka_crumbs_level() != 6) return;
-    uint64_t length = n ? (uint64_t)(n - 1) * step + 20 : 0;
-    uint64_t tail = nvn_sparse_index_remaining(addr);
-    if (!R.on || !g_cb || !vka_rp_fence() || vka_rp_fence() > vka_fence_last() || !src->args || (src->off & 3) || !n || step < 20 ||
-        (step & 3) || length > 65536 || (multi && (!src->count || (src->co & 3))) ||
-        geo_n >= 21 || vka_hung()) {
-        VRED("GPU index fetch #%llu unavailable records %u stride %u ready %d reservationTail %llu",
-            (unsigned long long)sample, n, step, !!src->args, (unsigned long long)tail);
-        return;
-    }
-    vka_span dst;
-    if (!vka_static(length + 4, 4, &dst) || dst.buf == src->args || (multi && dst.buf == src->count)) {
-        VRED("GPU index fetch #%llu no independent staging", (unsigned long long)sample);
-        return;
-    }
-    geo_pending[geo_n++] = (geo_capture){sample, vka_frame(), tail, nvn_sparse_gen(), vka_mem_gen(),
-        nvn_pool_fin(), g_cb, dst, *src, n, step, isz, (unsigned)length, !!multi, !!R.swrite, 0};
-}
-// Mode 5: inspect each eligible reject until a nonempty GPU argument is seen.
-// The CPU records placement now. Only the argument and count use a pass-end
-// copy. Never resolve guest addresses in a completion handler.
-enum { G_ACTIVE_BATCH = 128, G_ACTIVE_SLOTS = 16 };
-typedef struct {
-    geo_capture c;
-    uint64_t draws;
-    unsigned streams, zero, short_vb, valid, runs, ends[8], pending;
-    const char *stop;
-} geo_reject;
-typedef struct {
-    _Atomic int busy;
-    vka_span dst;
-    unsigned n;
-    geo_reject rec[G_ACTIVE_BATCH];
-} geo_batch;
-static geo_batch geo_batches[G_ACTIVE_SLOTS], *geo_current;
-static _Atomic uint64_t geo_first = UINT64_MAX;
-static uint64_t geo_drops;
-static void geo_drop(const char *why) {
-    uint64_t n = ++geo_drops;
-    if (!(n & (n - 1))) VRED("GPU index excluded %llu reason %s", (unsigned long long)n, why);
-}
-static void geo_complete(void *arg) {
-    geo_batch *b = *(geo_batch **)arg;
-    unsigned checked = 0;
-    for (unsigned i = 0; i < b->n && !vka_hung(); ++i) {
-        geo_reject *r = &b->rec[i];
-        const geo_capture *p = &r->c;
-        if (p->changed) continue;
-        ++checked;
-        const volatile uint32_t *v = (const volatile uint32_t *)p->dst.ptr;
-        unsigned raw = p->multi ? v[p->bytes / 4] : 1;
-        for (unsigned j = 0; j < raw && j < p->n; ++j) {
-            const volatile uint32_t *a = v + j * (p->step / 4);
-            if (!a[0] || !a[1]) continue;
-            // Callbacks on the same fence can arrive in reverse order.
-            uint64_t prior = atomic_load(&geo_first);
-            while (prior > p->sample && !atomic_compare_exchange_weak(&geo_first, &prior, p->sample)) {}
-            if (prior <= p->sample) break;
-            uint64_t lo = (uint64_t)a[2] * p->isz, hi = lo + (uint64_t)a[0] * p->isz;
-            unsigned covered = r->runs ? r->ends[r->runs-1] : 0, spans = 0;
-            for (unsigned k = 0; k < r->runs; ++k)
-                spans += r->ends[k] > lo && (!k || r->ends[k-1] < hi);
-            const char *result = hi <= covered ? (spans == 1 ? "placed" : "split") :
-                p->tail && hi > p->tail ? "past-tail" : lo <= covered ? r->stop : "beyond-prefix";
-            VRED("GPU active reject #%llu frame %llu raw %u max %u ordinal %u indices %u instances %u width %u first %llu endExclusive %llu tail %llu backing %s placedPrefix %u runsTouched %u stop %s prefixPending %u vbValid %u used %#x zero %#x short %#x storage %u",
-                (unsigned long long)p->sample, (unsigned long long)p->frame, raw, p->n, j, a[0], a[1], p->isz,
-                (unsigned long long)lo, (unsigned long long)hi, (unsigned long long)p->tail, result, covered,
-                spans, r->stop, r->pending, r->valid, r->streams, r->zero, r->short_vb, p->writes);
-            break;
-        }
-    }
-    static _Atomic uint64_t completed;
-    uint64_t previous = atomic_fetch_add(&completed, checked);
-    if (checked && (!previous || (previous >> 13) != ((previous + checked) >> 13)))
-        VRED("GPU index checked %llu eligible rejects", (unsigned long long)(previous + checked));
-    atomic_store(&b->busy, 0);
-}
-static void geo_active_arm(uint64_t id, uint64_t addr, unsigned width, const mdi_source *src,
-                           unsigned n, unsigned step, int multi, unsigned streams, unsigned zero,
-                           unsigned short_vb, unsigned valid) {
-    extern uint64_t nvn_sparse_buffer_run(uint64_t, uint64_t, uint64_t *);
-    if (atomic_load(&geo_first) != UINT64_MAX) return;
-    if (!R.on || !g_cb || !vka_rp_fence() || vka_rp_fence() > vka_fence_last() || vka_hung() ||
-        !src->args || (src->off & 3) || src->source == GEO_GATHERED_GAPS ||
-        !n || step < 20 || (step & 3) || (multi && (!src->count || (src->co & 3)))) return geo_drop("source");
-    uint64_t len = (uint64_t)(n - 1) * step + 20;
-    if (len > 60) return geo_drop("size");
-    if (!geo_current) for (unsigned i = 0; i < G_ACTIVE_SLOTS; ++i) {
-        geo_batch *b = &geo_batches[i];
-        if (atomic_exchange(&b->busy, 1)) continue;
-        if (!b->dst.buf && !vka_static(G_ACTIVE_BATCH * 64, 64, &b->dst)) {
-            atomic_store(&b->busy, 0);
-            return geo_drop("staging");
-        }
-        geo_current = b;
-        b->n = 0;
-        break;
-    }
-    geo_batch *b = geo_current;
-    if (!b || b->n == G_ACTIVE_BATCH) return geo_drop("capacity");
-    vka_span dst = b->dst;
-    if (dst.buf == src->args || (multi && dst.buf == src->count)) return geo_drop("alias");
-    dst.ptr += 64 * b->n;
-    dst.off += 64 * b->n;
-    geo_reject *r = &b->rec[b->n++];
-    *r = (geo_reject){ .draws=g_draws, .streams=streams, .zero=zero, .short_vb=short_vb, .valid=valid, .stop="limit" };
-    uint64_t sg = nvn_sparse_gen(), mg = vka_mem_gen(), fin = nvn_pool_fin();
-    uint64_t tail = nvn_sparse_index_remaining(addr), end = tail < 262144 ? tail : 262144;
-    r->c = (geo_capture){id, vka_frame(), tail, sg, mg, fin, g_cb, dst, *src, n, step, width, (unsigned)len, !!multi, !!R.swrite, 0};
-    if (!tail || end > UINT64_MAX - addr) { r->stop = "unknown"; return; }
-    for (uint64_t pos = 0; pos < end && r->runs < 8;) {
-        VkBuffer buf; VkDeviceSize off; uint64_t phys;
-        uint64_t mapped = nvn_sparse_buffer_run(addr + pos, end - pos, &phys);
-        if (!mapped) { r->stop = "hole"; break; }
-        uint64_t placed = vka_addr_run(phys, mapped, &buf, &off);
-        if (!placed) { r->stop = "unplaced"; break; }
-        if (UB.n && (vka_ub_overlaps(addr + pos, placed) || vka_ub_overlaps(phys, placed))) r->pending = 1;
-        pos += placed;
-        r->ends[r->runs++] = (unsigned)pos;
-        if (pos == tail) r->stop = "end";
-    }
-}
-static void geo_active_flush(void) {
-    geo_batch *b = geo_current;
-    geo_current = NULL;
-    unsigned copies = 0;
-    for (unsigned i = 0; i < b->n; ++i) {
-        geo_reject *r = &b->rec[i];
-        geo_capture *p = &r->c;
-        if (p->cb != g_cb || p->sg != nvn_sparse_gen() || p->mg != vka_mem_gen() ||
-            p->fin != nvn_pool_fin() || vka_hung() || (R.swrite && r->draws != g_draws)) {
-            p->changed = 1;
-            geo_drop("changed-or-writable");
-            continue;
-        }
-        VkBufferCopy region = {p->src.off, p->dst.off, p->bytes};
-        vk.vkCmdCopyBuffer(g_cb, p->src.args, p->dst.buf, 1, &region);
-        if (p->multi) {
-            region = (VkBufferCopy){p->src.co, p->dst.off + p->bytes, 4};
-            vk.vkCmdCopyBuffer(g_cb, p->src.count, p->dst.buf, 1, &region);
-        }
-        ++copies;
-    }
-    if (!copies) { atomic_store(&b->busy, 0); return; }
-    vka_barrier(g_cb);
-    // Quarantine on allocation failure. Never recycle a destination still in flight.
-    if (!vka_after_copy(vka_rp_fence(), geo_complete, &b, sizeof b)) geo_drop("completion");
-}
-static void geo_flush(void) {
-    for (unsigned i = 0; i < geo_n; ++i) {
-        geo_capture *p = &geo_pending[i];
-        p->writes |= !!R.swrite;
-        p->changed = p->sg != nvn_sparse_gen() || p->mg != vka_mem_gen() || p->fin != nvn_pool_fin();
-        if (p->changed || p->cb != g_cb || vka_hung()) {
-            VRED("GPU index fetch #%llu discarded on change", (unsigned long long)p->sample);
-            continue;
-        }
-        VkBufferCopy region = {p->src.off, p->dst.off, p->bytes};
-        vk.vkCmdCopyBuffer(g_cb, p->src.args, p->dst.buf, 1, &region);
-        if (p->multi) {
-            region = (VkBufferCopy){p->src.co, p->dst.off + p->bytes, 4};
-            vk.vkCmdCopyBuffer(g_cb, p->src.count, p->dst.buf, 1, &region);
-        }
-        if (!vka_after_copy(vka_rp_fence(), geo_read, p, sizeof *p))
-            VRED("GPU index fetch #%llu no completion", (unsigned long long)p->sample);
-    }
-    geo_n = 0;
-    vka_barrier(g_cb);
-}
-#endif
 
 
 enum { ZCLEAR_MIN_PIXELS = 1 << 20, ZCLEAR_MAX_DRAWS = 128 };   // DM_VK_ZCLEAR_DRAW: a smaller clear is not worth it; more draws would lose more to the missing early depth rejection
@@ -1177,10 +851,6 @@ void vka_rp_end(void) {
     if (R.classic) vk.vkCmdEndRenderPass(g_cb); else vk.vkCmdEndRendering(g_cb);
     vka_rcg_results();   // its occlusion queries' results, for conditions later in this submission: the barrier below orders the copy too
     vka_barrier(g_cb);   // the pass's writes before whatever reads them next (copies, the present, the next pass's samples)
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    if (geo_current) geo_active_flush();
-    if (geo_n) geo_flush();
-#endif
     if (atomic_load_explicit(&vka_crash_active, memory_order_relaxed) && crash_draws) {
         vka_crash_mark(crash_kind, vka_n_rp, crash_draws, crash_shader, crash_pixel);
         crash_draws = 0;
@@ -2413,53 +2083,6 @@ typedef struct {
 static struct { unsigned n, live, pair; int filter; cs_meta_row row[2]; } g_cs_meta;
 // Only the synchronous compute recorder reads these per-write flags.
 // 0 unknown, 1 read only, 2 writable. Intent is not proof of a store.
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-// Only used synchronously by the detailed compute marker. Decode alignment from
-// the same inline push bytes as the resource walker, never from guest memory.
-static const vka_shader *diag_cs;
-static const vka_dstate *diag_state;
-static VkPipeline diag_pipeline;
-unsigned vka_diag_module(void) {
-    extern unsigned vka_cs_module_diag(VkPipeline, uint64_t);
-    return diag_cs ? vka_cs_module_diag(diag_pipeline, diag_cs->key) : 0;
-}
-uint64_t vka_diag_guest(const VkWriteDescriptorSet *w, unsigned k) {
-    if (!diag_cs || k >= 512 || k >= g_w.n || w != &g_w.w[k] ||
-        w->pBufferInfo != &g_w.bi[k] || w->descriptorCount != 1 || w->dstArrayElement) return 0;
-    return g_w.ad[k];
-}
-// Separate a known push slot from a validated bias. No addresses leave this helper.
-const char *vka_diag_push(const VkWriteDescriptorSet *w, unsigned k, unsigned *bias, unsigned *offset) {
-    if (!diag_cs || !diag_state || k >= 512 || k >= g_w.n || w != &g_w.w[k] ||
-        w->pBufferInfo != &g_w.bi[k] || w->descriptorCount != 1 || w->dstArrayElement) return "unknown";
-    const dmsh_vk_bind *src = NULL;
-    for (unsigned j = 0; j < diag_cs->e->bind_count; ++j) {
-        const dmsh_vk_bind *b = &diag_cs->b[j];
-        if (b->set != DMSH_VK_SET_DRAW || b->binding != w->dstBinding || b->desc != VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) continue;
-        if (src || b->kind != DMSH_VK_KIND_SBUF_UBO || b->reg != DMSH_PUSH_BANK - 3 ||
-            (b->flags & DMSH_VK_BF_NOSLOT)) return "unknown";
-        src = b;
-    }
-    uint64_t raw;
-    if (!src || src->off > sizeof diag_state->b.push.compute - sizeof raw) return "unknown";
-    memcpy(&raw, diag_state->b.push.compute + src->off, sizeof raw);
-    uint32_t align = diag_cs->lib->h->ssbo_align;
-    if (!align) align = 1;
-    *offset = src->off;
-    if (!raw) return "null";
-    if (align & (align - 1)) return "bad-align";
-    *bias = (unsigned)(raw & (align - 1));
-    if (!g_w.ad[k] || raw - *bias != g_w.ad[k]) return "mismatch";
-    return "matched";
-}
-int vka_diag_bias(const VkWriteDescriptorSet *w, unsigned k, unsigned *bias, unsigned *offset) {
-    unsigned b = 0, o = 0;
-    if (strcmp(vka_diag_push(w, k, &b, &o), "matched")) return 0;
-    *bias = b;
-    *offset = o;
-    return 1;
-}
-#endif
 static uint8_t g_cs_intent[512];
 __attribute__((visibility("hidden"))) unsigned vka_cs_intent(const VkWriteDescriptorSet *w, uint32_t k) {
     return k < 512 && k < g_w.n && w == &g_w.w[k] && w->pBufferInfo == &g_w.bi[k] &&
@@ -2777,9 +2400,6 @@ static inline __attribute__((always_inline)) int stage_write_descriptors(const v
 #if DM_SSBO_ORIGIN_DIAG
                 if (storage && r[i].what == VKA_R_BUF && !r[i].size) ssbo_origin(sh, st, &r[i]);
 #endif
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-                render_missing(st, w, r[i].what == VKA_R_BUF && r[i].addr);
-#endif
                 if (V.null_desc) *bi = (VkDescriptorBufferInfo){VK_NULL_HANDLE, 0, VK_WHOLE_SIZE}; else *bi = (VkDescriptorBufferInfo){storage ? g_sink.buf : g_zero.buf, storage ? g_sink.off : g_zero.off, 65536};
             }
             w->pBufferInfo = bi;
@@ -2819,9 +2439,6 @@ static inline __attribute__((always_inline)) int stage_write_descriptors(const v
                         VLOGQ(draw, "%s binding fallback: shader %016llx binding %u, texture ID %d (%s): it reads as zeros (the shader may leave it unused)", dd == 2 ? "3D" : "cube", (unsigned long long)sh->key, r[i].binding, tid, why); }
                 } else if (tid && !v) { static _Atomic int nm; if (atomic_fetch_add(&nm, 1) < 8) { char why[320]; vka_tex_id_desc(tid, why, sizeof why);
                     VRED("shader %016llx binding %u: texture ID %d has no view of shape %#x%s: it reads as unbound (%s)", (unsigned long long)sh->key, r[i].binding, tid, r[i].dim, storage ? " (storage)" : "", why); } }
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-                if (!v) render_missing(st, w, (r[i].what == VKA_R_TEX || r[i].what == VKA_R_IMG) && r[i].tid);
-#endif
                 if (!v && !V.null_desc) {
                     v = placeholder(r[i].dim, storage);
                     if (filter && v) fmt = placeholder_format(r[i].dim);
@@ -2848,9 +2465,6 @@ static inline __attribute__((always_inline)) int stage_write_descriptors(const v
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: {   // a buffer texture over guest memory (vka_tbuf.c)
             int storage = r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
             VkBufferView bv = r[i].tid ? vka_tbuf_view(r[i].tid, storage) : VK_NULL_HANDLE;
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-            if (!bv) render_missing(st, w, r[i].tid);
-#endif
             if (!bv && !V.null_desc) { VRED_ONCE("an unbound texel buffer and no null descriptors: the draw is skipped"); g_skip_dev[VKS_FEATURE]++; return 0; }
             g_w.bv[k] = bv; w->pTexelBufferView = &g_w.bv[k];
             break; }
@@ -3090,9 +2704,6 @@ typedef struct {
 static int bind_sets(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, VkPipelineBindPoint bp, c0_at *c0, uint32_t first_write,
                      const lighting_snapshot *lighting) {
     if (V.descriptor_join) g_bind_fence = UINT64_MAX;   // sampled once, on the first combined binding hit
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-    binding_gaps.n = 0;
-#endif
     g_w.n = first_write;
     g_noutputs = g_atlas_n = 0;
     int any_pool = 0;
@@ -3253,9 +2864,6 @@ static __attribute__((cold, noinline)) uint64_t geometry_miss(unsigned kind, uin
     static uint64_t hits[4];
     uint64_t count = ++hits[kind];
     if (mode == 3 && kind == GEO_INDEX_INDIRECT) geometry_totals(count - 1);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    if (mode == 4 && kind == GEO_INDEX_INDIRECT && geo_late(count) && vka_crumbs_level() == 6) return count;
-#endif
     if (count > (1u << 20) || (count & (count - 1))) return 0;
     extern const char *nvn_sparse_buffer_snapshot(uint64_t, uint64_t *);
     extern uint64_t nvn_sparse_buffer_run(uint64_t, uint64_t, uint64_t *);
@@ -3292,9 +2900,6 @@ static __attribute__((cold, noinline)) uint64_t geometry_miss(unsigned kind, uin
          names[kind], (unsigned long long)count, (unsigned long long)bytes, (unsigned long long)probe,
          (unsigned long long)direct, (unsigned long long)mapped, (unsigned long long)placed, alignment,
          direct || placed ? (int)(off % alignment) : -1, page, (unsigned long long)gen, changed);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    if (mode == 4 && kind == GEO_INDEX_INDIRECT) return count;
-#endif
     return (mode == 2 || mode == 3) && kind == GEO_INDEX_INDIRECT ? count : 0;
 }
 
@@ -3328,9 +2933,6 @@ static __attribute__((cold, noinline)) void geometry_prefix_pair(const vka_dstat
 // Same rejected draw only. Limit the combined page walk across all used streams.
 static __attribute__((cold, noinline)) void geometry_pair(const vka_dstate *d, unsigned used, uint64_t sample,
                                                         int multi, unsigned records, int ready) {
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    if (sample & (sample - 1)) return; // Late capture only, no extra page walks.
-#endif
     extern uint64_t nvn_sparse_buffer_run(uint64_t, uint64_t, uint64_t *);
     extern uint64_t nvn_sparse_gen(void);
     uint64_t sg = nvn_sparse_gen(), mg = vka_mem_gen(), budget = 32ull << 20;
@@ -3544,17 +3146,6 @@ static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int 
             if (r[i].what != VKA_R_BUF) continue;
             if (r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
                 if (vka_ub_overlaps(r[i].addr, r[i].size ? r[i].size : V.sb_range)) return 1;
-#if defined(DM_VK_SSBO_UB_ALIAS) && DM_VK_SSBO_UB_ALIAS
-                // A direct alias can hold a pending update to the same physical bytes.
-                // Match ssbo_desc: unknown sizes expose only the first backed run.
-                extern int nvn_sparse_buffer_candidate(uint64_t);
-                if (nvn_sparse_buffer_candidate(r[i].addr)) {
-                    VkBuffer b; VkDeviceSize off; uint64_t p;
-                    uint64_t size = r[i].size, want = size && size < V.sb_range ? size : V.sb_range;
-                    uint64_t run = vka_buffer_run(r[i].addr, want, &b, &off, &p);
-                    if (run && p != r[i].addr && (!size || run == want) && vka_ub_overlaps(p, run)) return 1;
-                }
-#endif
             } else if (r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
                 uint64_t sz = !r[i].size || r[i].size > V.ub_range ? (r[i].size ? V.ub_range : (65536 < V.ub_range ? 65536 : V.ub_range)) : r[i].size;
                 if (vka_ub_overlaps(r[i].addr, sz) && !vka_tex_gw_read(r[i].addr, sz, NULL)) return 1;
@@ -4754,9 +4345,6 @@ static uint32_t mdi_gather(uint64_t ind, uint64_t cnt, uint32_t n, uint32_t st, 
     vka_span s;
     if ((ind & 3) || !vka_indirect_range(cnt, 4, &out->count, &out->co) || (out->co & 3)) return 0;
     uint32_t step = mdi_stride(ind, n, st, rec, out);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    out->source = step ? GEO_RESTRIDED : GEO_GATHERED;
-#endif
     if (step) return step;
     if (!vka_scratch_indirect((VkDeviceSize)n * rec, &s)) return 0;
     if (R.on) vka_rp_end();
@@ -4783,9 +4371,6 @@ static uint32_t mdi_gather(uint64_t ind, uint64_t cnt, uint32_t n, uint32_t st, 
             vk.vkCmdCopyBuffer(g_cb, b2, s.buf, 1, &tail);
         } else {
             memset((uint8_t *)s.ptr + (VkDeviceSize)i * rec, 0, rec);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-            out->source = GEO_GATHERED_GAPS; // Array-level, not an attribution to any one record.
-#endif
             VRED_ONCE("indirect multi-draw: incomplete argument record skipped");
         }
         i++;
@@ -5125,9 +4710,6 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         int ok = mdi ? vka_indirect_range(ind, bytes, &src.args, &src.off) && !(src.off & 3)
                      : single_indirect(ind, bytes, &src.args, &src.off);
         if (!ok) src.args = VK_NULL_HANDLE;
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-        src.source = ok == 2 ? GEO_GATHERED : GEO_DIRECT;
-#endif
     }
     if (!mesh && VKA_ENV("DM_VK_SHADER_STATS", 0)) {
         int slot = ss_slot(sh[0]->key, sh[1] ? sh[1]->key : 1, sh[2] ? sh[2]->key : 0); g_ss_last = slot;
@@ -5736,30 +5318,6 @@ draw_part:
                           ind || di->count <= 0 ? 0 : isz * (uint64_t)di->count, (unsigned)isz);
             if (sample && VKA_ENV("DM_VK_GEOMETRY_MISS", 0) == 3) geometry_prefix_pair(d, VI.used, sample, di->ibuf);
             if (sample) geometry_pair(d, VI.used, sample, !!mdi, mdi_n ? mdi_n : 1, mdi_n ? !!mdi_step : !!src.args);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-            int active = VKA_ENV("DM_VK_GEOMETRY_MISS", 0) == 5 && vka_crumbs_level() == 6;
-            static uint64_t reject_id;
-            if (active && ind) ++reject_id;
-            if ((active || sample) && ind && !expand && (mdi_n ? !!mdi_step : !mdi)) {
-                mdi_source captured = {.args=src.args};
-                if (src.args) captured.off = src.off;
-                if (mdi_n) {
-                    captured.count = src.count;
-                    captured.co = src.co;
-                }
-                captured.source = mdi_n && !src.ind ? GEO_DIRECT : src.source;
-                if (active) {
-                    unsigned zero = 0, short_vb = 0;
-                    if (VB.valid) for (unsigned s = 0; s < 16; ++s) if ((VI.used >> s) & 1) {
-                        if (VB.b[s] == g_zero.buf && VB.o[s] == g_zero.off) zero |= 1u << s;
-                        else if (VB.sz[s] < d->vbuf[s].size) short_vb |= 1u << s;
-                    }
-                    geo_active_arm(reject_id, di->ibuf, (unsigned)isz, &captured, mdi_n ? mdi_n : 1,
-                        mdi_n ? mdi_step : 20, !!mdi_n, VI.used, zero, short_vb, !!VB.valid);
-                } else geo_arm(sample, di->ibuf, (unsigned)isz, &captured,
-                        mdi_n ? mdi_n : 1, mdi_n ? mdi_step : 20, !!mdi_n);
-            }
-#endif
             GEO_SKIP(2, "index buffer at %#llx is not in placed guest RAM: skipped", (unsigned long long)di->ibuf);
         }
         ib_bind(ib, io, it);
@@ -5818,53 +5376,6 @@ draw_part:
         crash_draws += emitted; crash_kind = mesh || memu_e ? "render (last mesh)" : "render (last vertex)";
         crash_shader = memu_e ? memu_e->ms->key : mesh ? sh[7]->key : sh[0] ? sh[0]->key : 0;
         crash_pixel = sh[1] ? sh[1]->key : 0;
-#if defined(DM_VK_RENDER_CRUMB) && DM_VK_RENDER_CRUMB
-        if (vka_crumbs_level() >= 6) {
-            render_draw n = {.pass = vka_n_rp, .draws = crash_draws, .parts = part_count, .path = "transformed (details unavailable)"};
-            if (!indexed_capture && !memu_e && !mesh && !expand) {
-                n.prim = di ? di->prim : dw->prim;
-                n.ordinary = 1;
-                n.indexed = !!di;
-                n.itype = di ? di->itype : -1;
-                if (di && IB.valid) {
-                    n.width = IB.t == VK_INDEX_TYPE_UINT8 ? 1 : IB.t == VK_INDEX_TYPE_UINT16 ? 2 : IB.t == VK_INDEX_TYPE_UINT32 ? 4 : 0;
-                    n.index_offset = IB.o;
-                }
-                if (ind || istart) {
-                    n.path = istart ? "instance-run" : !mdi ? "indirect" : mdi_step ? "mdi-gpu" : mdi_n ? "mdi-cpu-loop" : "mdi-cpu-record";
-                    n.indirect = 1;
-                    n.limit = mdi ? (di ? di->mdi_n : dw->mdi_n) : 1;
-                    n.ordinal = mdi && !mdi_n ? mdi_i : -1;
-                    n.stride = mdi ? (di ? di->mdi_stride : dw->mdi_stride) : 0;
-                    n.step = mdi_step ? mdi_step : di ? 20 : 16;
-                } else {
-                    n.path = rc.buf ? "conditional-indirect-count (CPU arguments)" : "direct";
-                    n.count = (uint32_t)(di ? di->count : dw->count);
-                    n.first = di ? 0 : (uint32_t)dw->first;
-                    n.base_vertex = di ? di->base_vertex : 0;
-                    n.instances = inst;
-                    n.base_instance = binst;
-                    if (!di && !rc.buf && !ijoin) {
-                        n.direct = 1;
-                        n.vs = crash_shader;
-                        n.fs = fs ? fs->key : 0;
-                        n.vin = sh[0]->e->vin_mask;
-                        n.streams = VI.used;
-                        n.fout = fs ? fs->e->fout_mask : 0;
-                        n.colors = amask;
-                        n.depth = (unsigned)k.dfmt; n.dw = !!DY.dw;
-                        n.descriptors = g_w.n;
-                        n.gaps = binding_gaps;
-                        for (unsigned j = 0; j < g_w.n; ++j) {
-                            n.ssbo += g_w.w[j].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-                            n.images += g_w.w[j].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-                        }
-                    }
-                }
-            }
-            pending_render = n;
-        }
-#endif
     }
     g_draws++;
     if (capture && vka_tf_written()) capture = -capture;
@@ -6540,18 +6051,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (detailed_crumb) {
         vka_dispatch_note note = {{(uint32_t)dp->x, (uint32_t)dp->y, (uint32_t)dp->z}, (uint32_t)args, sb, 0, 0, 0, 0};
         if (capture_pair) g_cs_meta.live = 1;
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-if (crumb_level >= 6) {
-            diag_cs = sh[5];
-            diag_state = stage_bindings(d, 5);
-            diag_pipeline = p;
-        }
-#endif
         vka_dispatch_crumb(g_cb, sh[5]->key, ib, io, note, g_w.w, g_w.n, g_sink.buf, g_sink.off);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-diag_cs = NULL;
-        diag_state = NULL;
-#endif
         if (capture_pair) g_cs_meta.live = 0;
     } else vka_crumb(g_cb, CR_DISPATCH, sh[5]->key);
     static int captured;

@@ -549,9 +549,6 @@ void vka_pso_waits(uint64_t *save_ns, uint64_t *pw_wait_ns) { if (save_ns) *save
 // The map's value: the pipeline (VK_NULL_HANDLE = failed, its draws skipped), whether it is a fast-linked one, and whether a thread is still making it (busy: the frame path
 // waits for that thread instead of making it a second time). p and linked change in place when the optimized pipeline replaces the linked one
 typedef struct gval { VkPipeline p; uint8_t linked, busy, pw; pid_t tid; uint32_t drawn; uint64_t pw_hash;   // drawn: its draws while it is a linked one (opt_take)
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    struct gval *diag_next; VkPipeline diag_p; uint64_t diag_key; unsigned diag_module;
-#endif
 } gval;   // pw, tid: a prewarm thread is making it (busy), that thread (busy_wait)
 typedef struct { vka_shader *sh[VKA_NSTAGE]; VkPipelineLayout layout; vka_gkey k; } gkey_full;   // (sh[5], compute, stays NULL)
 // The graphics frame path can need a queued job after all. The worker only compares this hint to queued entries.
@@ -3812,33 +3809,7 @@ typedef struct {
     VkResult result;
     uint32_t subgroup;
     uint64_t driver_ns;
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    unsigned diag_module;
-#endif
 } cs_result;
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-extern unsigned vka_shader_module_diag(vka_shader *, VkShaderModule, uint64_t, uint64_t);
-// The primary cache owns these entries for its lifetime. Publish each once under g_mu,
-// before the pipeline becomes visible. The dispatch thread reads only immutable fields.
-static _Atomic(gval *) g_cs_diag[1024];
-static void cs_diag_publish(gval *g, VkPipeline p, uint64_t key, unsigned variant) {
-    if (!p) return;
-    unsigned i = key & 1023;
-    g->diag_next = atomic_load_explicit(&g_cs_diag[i], memory_order_relaxed);
-    g->diag_p = p; g->diag_key = key; g->diag_module = variant;
-    atomic_store_explicit(&g_cs_diag[i], g, memory_order_release);
-}
-unsigned vka_cs_module_diag(VkPipeline pipeline, uint64_t key) {
-    unsigned found = 0;
-    const gval *g = atomic_load_explicit(&g_cs_diag[key & 1023], memory_order_acquire);
-    for (; g; g = g->diag_next) {
-        if (g->diag_p != pipeline || g->diag_key != key) continue;
-        if (!g->diag_module || (found && found != g->diag_module)) return 0;
-        found = g->diag_module;
-    }
-    return found;
-}
-#endif
 static cs_result cs_compile(VkDevice dev, PFN_vkCreateComputePipelines create, VkPipelineCache cache, VkPipelineCreateFlags flags,
                             vka_shader *cs, const vka_layout *lay, VkShaderModule mod, int track) {
     cs_result out = {.result = VK_ERROR_INITIALIZATION_FAILED};
@@ -3878,9 +3849,6 @@ static cs_result cs_create(VkPipelineCache cache, VkPipelineCreateFlags flags, v
     vka_shader *one[] = {cs}; vka_shader_pin(one, 1);
     VkShaderModule mod = umask | smask ? vka_shader_img_module(cs, umask, smask) : vka_shader_cs_module(cs);
     cs_result out = cs_compile(V.dev, vk.vkCreateComputePipelines, cache, flags, cs, lay, mod, track);
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    if (out.p) out.diag_module = vka_shader_module_diag(cs, mod, umask, smask);
-#endif
     vka_shader_unpin(one, 1);
     return out;
 }
@@ -3920,9 +3888,6 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
             VkPipeline p = probe.p; uint64_t dns = now_ns() - t0;
             pthread_mutex_lock(&g_mu);
             g_create_ns += dns;
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-            cs_diag_publish(g, p, cs->key, probe.diag_module);
-#endif
             if (p) { g_ncs++; g_made++; g_frame_made++; g_probe_hit++; g_create_ms += dns / 1e6; g->p = p; g->busy = 0; pthread_cond_broadcast(&g_busy_cv); }
             else { g_probe_miss++; g_probe_miss_ns += dns; }
             pthread_mutex_unlock(&g_mu);
@@ -3961,9 +3926,6 @@ static int cs_cached(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint
     gval *g = calloc(1, sizeof *g);
     pthread_mutex_lock(&g_mu);
     int mine = g && !km_get(&g_cs, &k, h);   // (else a dispatch made it meanwhile: that one stays)
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    if (mine) cs_diag_publish(g, p, cs->key, probe.diag_module);
-#endif
     if (mine) { g->p = p; g->pw = 1; g->pw_hash = g_pw_build_hash; km_put(&g_cs, &k, h, g); g_ncs++; g_made++; g_create_ms += dns / 1e6; }
     pthread_mutex_unlock(&g_mu);
     if (!mine) { int there = g != NULL; free(g); vk.vkDestroyPipeline(V.dev, p, NULL); return there; }
@@ -3990,9 +3952,6 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t um
     pthread_mutex_lock(&g_mu);
     if (over) { p = VK_NULL_HANDLE; g_ncs_over++; } else if (r) { p = VK_NULL_HANDLE; g_nfail++; } else { g_ncs++; g_made++; if (!prewarm && !async) g_frame_made++; }
     { uint64_t dns = now_ns() - t0; g_create_ms += dns / 1e6; if (!prewarm && !async) g_create_ns += dns; }
-#if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    cs_diag_publish(g, p, cs->key, built.diag_module);
-#endif
     __atomic_store_n(&g->p, p, __ATOMIC_RELEASE); __atomic_store_n(&g->busy, 0, __ATOMIC_RELEASE); pthread_cond_broadcast(&g_busy_cv);
     pthread_mutex_unlock(&g_mu);
     if (r && !over) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VRED("compute pipeline %016llx: %d; its dispatches are skipped", (unsigned long long)cs->key, r); }

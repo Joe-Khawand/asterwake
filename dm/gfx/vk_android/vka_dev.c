@@ -1328,9 +1328,6 @@ static void *completion_main(void *arg) {
             v = r ? done : want;   // (the counter is never read: on a driver whose zero-timeout queries wait for the GPU, "Host-signalled timelines", that waited for everything queued)
             uint64_t t = now_ns();
             if (r == VK_TIMEOUT && v <= done) {   // no progress in this wait
-#if defined(DM_VK_PREHANG) && DM_VK_PREHANG
-                if (!stall_t0 || stall_at != done) vka_stall_tail(want, done);
-#endif
                 if (!stall_t0 || stall_at != done) { stall_t0 = t - 500000000ull; stall_at = done; stall_logged = 0; }
                 double st = (t - stall_t0) / 1e9;
                 if (st >= 2 && !stall_logged) { stall_logged = 1; VRED("GPU: fence %llu not reached after %.1f s (done up to %llu, %llu handed to the queue)", (unsigned long long)wf, st, (unsigned long long)at, (unsigned long long)vka_fence_queued()); }
