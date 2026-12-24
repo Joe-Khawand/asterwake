@@ -5237,7 +5237,7 @@ static VkImageView g_null_view;
 // depth tests (each one that reads the pool then runs its tests after shading). Needs fragmentStoresAndAtomics and update-after-bind storage buffers beyond set 0's
 // (a vertex-pipeline module also vertexPipelineStoresAndAtomics, else it reports nothing). Idea and bitmap layout after Anka Native's texture-use feedback (MIT, copyright 2026
 // seedds and 2026 EddizEge), which needs a library built with it; here no library change
-enum { PFB_BYTES = 1 << 17, PFB_RING = 8, PFB_WANT = 1, PFB_NULL = 2, PFB_MADE = 4, PFB_PENDING = 8 };
+enum { PFB_BYTES = 1 << 17, PFB_RING = 8, PFB_WANT = 1, PFB_NULL = 2, PFB_MADE = 4, PFB_PENDING = 8, PFB_NEW = 16 };
 static _Atomic int g_pfb = -1;   // -1 not decided; 0 off; 1 on (the bitmap and the ring made)
 static vka_span g_pfb_map, g_pfb_ring;
 static VkResult bitmap_layout(VkDevice dev, PFN_vkCreateDescriptorSetLayout create, VkDescriptorSetLayout *out) {
@@ -5250,6 +5250,7 @@ static struct { uint64_t fence, frame; uint32_t n; int busy, tag; } g_pfb_r[PFB_
 static _Atomic int g_pfb_any;   // the submission being recorded has a draw or dispatch that reads the pool
 static uint8_t *g_pfb_st;   // (under g_tmu) per texture ID: PFB_WANT, PFB_NULL (its slot was last written with the null view)
 static uint64_t g_pfb_nrb, g_pfb_skip, g_pfb_hits, g_pfb_wants, g_pfb_made, g_pfb_made_b, g_pfb_again, g_pfb_logged;   // (under g_tmu)
+static uint64_t g_ahead_n, g_ahead_b, g_ahead_prep, g_ahead_unread;   // (under g_tmu) DM_VK_TEX_AHEAD: images made, their bytes; bytes of this prepare; bytes made and not used yet, as this prepare found them
 static uint64_t g_np_named;   // (under g_tmu) of those, slots named when an image of their storage was made (vka_tex_null_flush)
 static uint64_t g_pool_share_once;   // (under g_tmu) left out: drawn in one frame only (storage_has_image, DM_VK_POOL_SHARE_REDRAWN)
 static uint64_t g_pool_share_old;   // (under g_tmu) GPU-drawn images of a slot's storage and shape left out: last drawn too long ago (storage_has_image)
@@ -5395,8 +5396,8 @@ static void pfb_consume_locked(void) {
     }
     if (g_pfb_nrb >= g_pfb_logged + 1800 || (g_pfb_nrb && !g_pfb_logged)) {
         g_pfb_logged = g_pfb_nrb;
-        VLOGQ(pool, "texture pool reads: %llu readbacks (%llu put off, every slot waiting), %llu IDs read in them, %llu slots made for a read (%llu images made, %.1f MiB, %llu of them for an ID made before: evicted and read again); %llu slots named the image of their storage at once, %llu when it was made, %llu drawn too long ago and %llu drawn once left out (DM_VK_POOL_SHARE)",
-             (unsigned long long)g_pfb_nrb, (unsigned long long)g_pfb_skip, (unsigned long long)g_pfb_hits, (unsigned long long)g_pfb_wants, (unsigned long long)g_pfb_made, g_pfb_made_b / 1048576.0, (unsigned long long)g_pfb_again, (unsigned long long)g_pool_share, (unsigned long long)g_np_named, (unsigned long long)g_pool_share_old, (unsigned long long)g_pool_share_once);
+        VLOGQ(pool, "texture pool reads: %llu readbacks (%llu put off, every slot waiting), %llu IDs read in them, %llu slots made for a read (%llu images made, %.1f MiB, %llu of them for an ID made before: evicted and read again); %llu slots named the image of their storage at once, %llu when it was made, %llu drawn too long ago and %llu drawn once left out (DM_VK_POOL_SHARE); %llu images made at their registration (%.1f MiB, %.1f MiB of them not used yet; DM_VK_TEX_AHEAD)",
+             (unsigned long long)g_pfb_nrb, (unsigned long long)g_pfb_skip, (unsigned long long)g_pfb_hits, (unsigned long long)g_pfb_wants, (unsigned long long)g_pfb_made, g_pfb_made_b / 1048576.0, (unsigned long long)g_pfb_again, (unsigned long long)g_pool_share, (unsigned long long)g_np_named, (unsigned long long)g_pool_share_old, (unsigned long long)g_pool_share_once, (unsigned long long)g_ahead_n, g_ahead_b / 1048576.0, g_ahead_unread / 1048576.0);
     }
 }
 
@@ -5474,6 +5475,7 @@ static void treg(int id, const tex_t *t, const view_t *v, int img) {
         VLOG("id log: frame %llu ID %d registered: serial %llu target %d format %#x %ux%ux%u storage %p size %#llx%s", (unsigned long long)vka_frame(), id, (unsigned long long)t->serial,
              t->d.target, t->d.format, t->d.width, t->d.height, t->d.depth, (void *)t->mem, (unsigned long long)t->L.size, img ? " (image table)" : ""); }
     if (id >= TEX_IDS) { pthread_mutex_unlock(&g_tmu); return; }
+    if (g_pfb_st && !img) g_pfb_st[id] |= PFB_NEW;   // (tex_ahead)
     dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id);
     if (!g_tver) g_tver = calloc(1 << 20, sizeof *g_tver);
     if (g_tver) atomic_fetch_add_explicit(&g_tver[id], 1, memory_order_release);
@@ -5964,6 +5966,27 @@ static int light_atlas(const treg_ent *e) {
     return vktl_atlas_shape(f == NVN_FORMAT_RGTC2_UNORM || f == NVN_FORMAT_RGTC2_SNORM, f == NVN_FORMAT_BPTC_UFLOAT || f == NVN_FORMAT_BPTC_SFLOAT,
                             f == NVN_FORMAT_BPTC_UNORM || f == NVN_FORMAT_BPTC_UNORM_SRGB, d->target == NVN_TEXTURE_TARGET_2D_ARRAY, d->depth, d->levels, d->samples);
 }
+// DM_VK_TEX_AHEAD (live, default 1): a block-compressed texture is made (and uploaded) at the first slot write after its registration, once the game was seen to read
+// textures through the pool. Such a read has no binding the host sees, so without this the first one gets 0 and the image comes a frame or more later. A game that streams
+// its textures registers a new one for every step of detail, and each step can show the surface black for a frame. Only block formats: nothing draws into them, so their
+// texels are in the storage. Tried once a registration, so an image evicted later is made by its next read, as before, and not again and again. Bounded by vktl_ahead_ok,
+// and off while memory is short
+static int tex_ahead(int id, const treg_ent *e) {
+    if (!g_pfb_st || !(g_pfb_st[id] & PFB_NEW)) return 0;
+    g_pfb_st[id] &= (uint8_t)~PFB_NEW;
+    vka_fmt f;
+    if (e->img || !g_pfb_wants || !e->t.serial || !e->t.mem || img_pressed() || map_get(e->t.serial) || !VKA_ENV("DM_VK_TEX_AHEAD", 1)) return 0;
+    if (!vka_fmt_of(e->t.d.format, &f) || !compressed(&f) || !vktl_ahead_ok(e->t.L.size, g_ahead_prep, g_ahead_unread)) return 0;
+    g_ahead_prep += e->t.L.size; g_ahead_unread += e->t.L.size;
+    return 1;
+}
+// A prepare starts: its share is whole again, and the images made so and used since no longer count as unread. Caller holds g_tmu
+static void tex_ahead_begin(void) {
+    g_ahead_prep = 0;
+    if (!g_ahead_unread || !g_ntd) return;   // (nothing registered: nothing to decide)
+    g_ahead_unread = 0;
+    for (int i = 0; i < g_nlive; i++) if (g_live[i]->ahead_frame && !g_live[i]->pfb_frame && g_live[i]->last_frame <= g_live[i]->ahead_frame) g_ahead_unread += g_live[i]->L.size;
+}
 static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDescriptorImageInfo *ii, uint64_t *serial) {   // caller holds g_tmu; it is let go while the image is made. serial: the image's (0: the null view)
     treg_ent ent = g_treg[id], *e = &ent;
     if (e->img && VKA_ENV("DM_VK_IMG_UPGRADE", 1)) e->t.d.flags |= NVN_TEXTURE_FLAGS_IMAGE;   // an image registration is image intent (nvn_mtl.m image_prepare), with or without the texture's IMAGE flag
@@ -5981,6 +6004,8 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
     // A texture object whose storage and shape a live image already holds (another texture object over the same storage drew it or uploaded it) reads that image now:
     // vka_tex_get takes the image without making one ("Texture objects over storage an image holds", docs/reference/rendering.md)
     if (!eager && storage_has_image(e, NULL)) eager = 1;
+    int ahead = !eager && tex_ahead(id, e);
+    if (ahead) eager = 1;
     vka_img *im = NULL;
     if (eager) {
         pthread_mutex_unlock(&g_tmu);
@@ -5992,6 +6017,7 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
         if (im) {
             pthread_mutex_lock(&g_tmu); im->holds++;
             if (atlas && !im->atlas_bytes) { im->atlas_bytes = im->bytes; g_atlas_bytes += im->bytes; }
+            if (ahead) { im->ahead_frame = im->last_frame; g_ahead_n++; g_ahead_b += im->bytes; }
             pthread_mutex_unlock(&g_tmu);
         }
     } else {
@@ -7385,6 +7411,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     if (!g_set) { g_ntd = g_nsd = 0; if (g_tdflag) memset(g_tdflag, 0, 1 << 20); if (g_sdflag) memset(g_sdflag, 0, 4096 * 4); pthread_mutex_unlock(&g_tmu); return; }
     if (g_nrel || g_rel_over) rel_rewrite_locked();
     enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
+    tex_ahead_begin();
     int late[64], nlate = 0; g_prep_n++;   // (slot_late_locked: at most 64 put off at a time)
     for (int k = 0; k < g_ntd; k++) {
         int id = g_tdirty[k]; g_tdflag[id] = 0;

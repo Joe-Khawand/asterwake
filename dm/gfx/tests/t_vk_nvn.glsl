@@ -197,6 +197,14 @@ layout(set = 0, binding = 1, std140) uniform C { vec4 c[16]; } u;
 layout(set = 0, binding = 2) uniform sampler2D t0;
 void main() { for (int i = 0; i < 16; i++) b.v[i] = textureLod(t0, u.c[i].xy, u.c[i].w); }
 #endif
+#ifdef CSPOOL   // the width of the texture whose pool ID stands in the storage buffer: a handle the host cannot see
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { uvec4 v[]; } b;
+layout(set = 1, binding = 0) uniform texture2D pool[];
+void main() { b.v[0] = uvec4(textureSize(pool[b.v[1].x], 0), 0, 0); }
+#endif
 #ifdef CSROW    // a word a workgroup: MUL times the read buffer's, plus c.x, plus what the shader may see of z (0 and 1); for jobs of several shaders between two barriers
 layout(local_size_x = 1) in;
 layout(set = 0, binding = 0, std430) buffer B { uint v[]; } b;
