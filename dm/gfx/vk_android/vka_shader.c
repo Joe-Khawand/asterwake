@@ -770,6 +770,37 @@ static void fs_nan_zero(uint64_t key, int clear_only, uint32_t **w, size_t *nb) 
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: NaN / infinite colour outputs written as 0 at %d stores%s (DM_VK_FS_NAN_ZERO=0: off)", (unsigned long long)key, sites, clear_only ? " where alpha is 0" : "");
     free(*w); *w = o; *nb = on * 4;
 }
+// Buffer textures read directly (vka_spv_rows.inc, DM_VK_TBUF_DIRECT). Which bindings of entry e are read as rows in every module it has: the binding records say what the
+// descriptors are for all of them, so one module that reads a slot otherwise keeps it an image. The library is not changed, and no game is prepared again
+enum { ROWS_MAX = 32 };
+static int rows_on(void) {   // read once: a shader's records and its modules, made later, must agree
+    static _Atomic int on = -1; int v = atomic_load(&on), now;
+    if (v < 0) { now = VKA_ENV("DM_VK_TBUF_DIRECT", 0) && VKA_ENV("DM_VK_TBUF", 1); if (atomic_compare_exchange_strong(&on, &v, now)) v = now; }
+    return v;
+}
+static int rows_slots(const vka_shlib *L, const dmsh_vk_entry *e, uint16_t out[ROWS_MAX]) {
+    const dmsh_vk_bind *b = vka_shlib_binds(L, e); int n = 0, base = e->stage == DMSH_VK_STAGE_VS ? vka_vs_base : 0;
+    for (unsigned i = 0; i < e->bind_count; i++)
+        if (n < ROWS_MAX && b[i].set == DMSH_VK_SET_DRAW && (b[i].kind == DMSH_VK_KIND_TEX || b[i].kind == DMSH_VK_KIND_TEX_UBO) && b[i].count == 1 && !(b[i].flags & DMSH_VK_BF_NOSLOT) &&
+            b[i].dim == 1 && (b[i].desc == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || b[i].desc == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)) out[n++] = (uint16_t)(b[i].binding + base);
+    for (unsigned j = 0; n && j < e->mod_count; j++) {
+        char err[128]; size_t nb = 0, on; uint16_t got[ROWS_MAX]; int k = 0, left = 0;
+        uint32_t *w = vka_shlib_spirv(L, L->mod + e->mod + j, &nb, err, sizeof err);
+        if (w) free(vka_spv_rows(w, nb / 4, out, n, got, ROWS_MAX, &k, &on));
+        free(w);
+        for (int i = 0; i < n; i++) for (int q = 0; q < k; q++) if (out[i] == got[q]) { out[left++] = out[i]; break; }
+        n = left;
+    }
+    return n;
+}
+void vka_shader_rows(const vka_shlib *L, const dmsh_vk_entry *e, uint32_t **w, size_t *nb) {
+    uint16_t only[ROWS_MAX], got[ROWS_MAX]; int k = 0; size_t on = 0;
+    if (!*w || !e || !rows_on()) return;
+    uint32_t *o = vka_spv_rows(*w, *nb / 4, NULL, 0, got, ROWS_MAX, &k, &on);   // (few modules have such a slot: the others stop here)
+    free(o); if (!o) return;
+    int n = rows_slots(L, e, only);
+    if (n && (o = vka_spv_rows(*w, *nb / 4, only, n, got, ROWS_MAX, &k, &on))) { free(*w); *w = o; *nb = on * 4; }
+}
 // A library module's words. With the mesh draws drawn through compute (V.memu, vka_memu.c), a pixel shader of per-primitive inputs is only ever drawn behind the generated
 // vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too. A pixel shader the
 // profile names in fs_nan_zero has its colour outputs made finite here for the same reason (fs_nan_zero)
@@ -792,6 +823,7 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
         if (o) { free(w); w = o; *nb = on * 4; }
         else if (e2[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: per-primitive inputs not made flat (%s): its pipelines are refused", (unsigned long long)e->key, e2); }
     }
+    vka_shader_rows(L, e, &w, nb);
     return w;
 }
 static VkShaderModule spv_module_(VkDevice dev, const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp, dmsh_vk_bind *legacy, dmsh_vk_entry *vin, uint32_t *varyings, int deferred) {
@@ -1249,7 +1281,8 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key, int private_parent
     for (unsigned i = 0; e && i < e->bind_count; i++)
         if (vka_mixed_candidate(&binds[i])) { mixed = 1; break; }
     const int moved = vka_vs_base && e && e->stage == DMSH_VK_STAGE_VS;
-    size_t copy_bytes = e && (moved || mixed || vka_texel_bindings(binds, e->bind_count, NULL)) ? e->bind_count * sizeof *binds : 0;
+    uint16_t rows[ROWS_MAX]; const int nrows = e && rows_on() ? rows_slots(L, e, rows) : 0;
+    size_t copy_bytes = e && (moved || mixed || nrows || vka_texel_bindings(binds, e->bind_count, NULL)) ? e->bind_count * sizeof *binds : 0;
     size_t vin_bytes = e && e->stage == DMSH_VK_STAGE_VS ? sizeof *e : 0;
     vka_shader *s = calloc(1, sizeof *s + vin_bytes + copy_bytes); if (!s) return NULL;
     dmsh_vk_entry *vin = vin_bytes ? memcpy(s + 1, e, vin_bytes) : NULL;
@@ -1271,6 +1304,13 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key, int private_parent
         if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module_(V.dev, L, e, m, key, &why, err, sizeof err,
             e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, mixed ? legacy : NULL, vin, &s->varyings, deferred);
         if (legacy) vka_texel_bindings(legacy, e->bind_count, legacy);  // after mixed-handle recovery, which uses the sampler metadata
+        for (int k = 0; k < nrows; k++) for (unsigned i = 0; i < e->bind_count; i++) if (legacy[i].set == DMSH_VK_SET_DRAW && legacy[i].binding == rows[k]) {
+            legacy[i].desc = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER; legacy[i].dim = 5; legacy[i].skind = 0;
+        }
+        if (nrows) {
+            static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
+            if (!(n & (n - 1))) VLOGQ(shader, "buffer textures: %llu shaders read theirs directly (%d in %016llx; DM_VK_TBUF_DIRECT)", (unsigned long long)n, nrows, (unsigned long long)key);
+        }
         if (!why && e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_CLAIM", 1)) {   // memory writes: made once per primitive (vka_spv_gs_claim)
             char e2[256] = ""; s->gs_fx = gs_words(s, NULL, NULL, e2, sizeof e2);
             if (s->gs_fx < 0) VRED("geometry shader %016llx: memory writes not put under a claim (%s): drawn as it is, its writes repeated by the device's runs of each primitive", (unsigned long long)key, e2);

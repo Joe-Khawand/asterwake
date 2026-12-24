@@ -765,6 +765,7 @@ VkShaderModule vka_shader_spec_module(vka_shader *s, int gl);   // a task / mesh
 vka_shader *vka_shader_gs_input(vka_shader *s, int vertices);   // a geometry shader for a draw whose primitives have that many vertices; NULL: refused (logged)
 int vka_shader_multi_vp(vka_shader *s);   // whether its library module picks a viewport (BuiltIn ViewportIndex), read once at its first pipeline
 int vka_shader_srgb_opaque(vka_shader *s);   // whether its library module decodes sRGB into opaque texels (vka_spv_srgb_opaque), read once; the replay thread only
+void vka_shader_rows(const vka_shlib *L, const dmsh_vk_entry *e, uint32_t **w, size_t *nb);   // a module of e just read from L: its buffer textures read directly (DM_VK_TBUF_DIRECT), as the shader's binding records say
 int vka_shader_first_group(vka_shader *s);    // whether its first workgroup sets up memory for the others (vka_spv_first_group), read once; any thread
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask);   // 1 = vka_shader_img_module has a module for these masks (asked without holding one)
 VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t smask);   // a compute module with the float storage images at bindings umask / smask as uint / int (vka_spv_img_retype); VK_NULL_HANDLE = cannot

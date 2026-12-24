@@ -2156,6 +2156,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** `DM_VK_FIRST_GROUP=1` (live, off until compared on a device): `vka_spv_first_group` finds such a shader by its shape, and `vka_dispatch` runs workgroup 0 alone, then a barrier, then the others. Any order is valid in Vulkan, so a shader taken by mistake costs a barrier only. The shaders are not changed and nothing is prepared again. Open: an indirect dispatch runs whole, as its workgroup count is known only on the GPU.
 - **Check:** `t_android_spv_first_group`.
 
+### A buffer texture read through a 2D slot (Android)
+
+- **Symptom:** a game that keeps its per-object data in buffer textures (Unreal Engine on the Switch 2) is slow: each submission copies them into images first, between full barriers.
+- **Cause:** the console's fetch does not say whether its texture is a buffer or 1D, so the translator reads a 2D slot at `(x & 0x3FFF, x >> 14)`, and Vulkan cannot read a buffer through an image descriptor.
+- **Fix:** `DM_VK_TBUF_DIRECT=1` (restart, off): when a shader is loaded, `vka_spv_rows` turns a slot that all its modules read only this way into a uniform texel buffer over the game's memory, and the binding record with it. The library stays as it is, so no game is prepared again and shaders without such a slot are untouched. Open: a real 1D texture bound to such a slot reads as zeros (logged). Not yet run in any game: no captured game has such a shader.
+- **Check:** `t_android_spv_rows`, and `t_vk_nvn rows` with the switch off and on.
+
 ### An early discard ahead of texture reads (Android)
 
 - **Symptom:** cut-out foliage is drawn from a far too coarse texture level, so leaves lose their shape; on Turnip the picture can change from run to run.

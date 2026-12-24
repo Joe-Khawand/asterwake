@@ -22,6 +22,9 @@ int vka_spv_subgroup_rows(const uint32_t *w, size_t nw);
 int vka_spv_srgb_opaque(const uint32_t *w, size_t nw);
 // Whether the first invocation of the first workgroup of a compute module sets up memory for the other workgroups (vka_spv_first.inc, DM_VK_FIRST_GROUP)
 int vka_spv_first_group(const uint32_t *w, size_t nw);
+// A module whose 2D texture slots read only as rows of 16384 texels are uniform texel buffers instead (vka_spv_rows.inc, DM_VK_TBUF_DIRECT): malloc'd (*out_nw words), their bindings in
+// slots (*nslots, at most max). only: take no other binding than those nonly (NULL: any). NULL: no such slot, or the module was not understood
+uint32_t *vka_spv_rows(const uint32_t *w, size_t nw, const uint16_t *only, int nonly, uint16_t *slots, int max, int *nslots, size_t *out_nw);
 // The other workgroups of a dispatch of x, y, z: up to three boxes {base x, y, z, count x, y, z} that with workgroup 0 cover it once. Returns how many
 static inline int vka_after_first_group(uint32_t x, uint32_t y, uint32_t z, uint32_t box[3][6]) {
     int n = 0;

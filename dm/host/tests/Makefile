@@ -853,6 +853,12 @@ $(B)/t_android_spv_first_group: t_android_spv_first_group.c $(VKA)/vka_spvpatch.
 	$(CLANG) -O1 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_spv_first_group.c $(VKA)/vka_spvpatch.c
 	$@
 
+# Buffer textures read through 2D slots made texel buffers (vka_spv_rows.inc, DM_VK_TBUF_DIRECT); needs a GLSL compiler, spirv-val checks the results when it is there
+run: $(B)/t_android_spv_rows
+$(B)/t_android_spv_rows: t_android_spv_rows.c $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_rows.inc $(VKA)/vka_spvpatch.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_spv_rows.c $(VKA)/vka_spvpatch.c
+	$@
+
 # Early discards ahead of texture reads made demotions to a helper invocation (vka_spv_demote.inc, DM_VK_KILL_DEMOTE); spirv-val checks the results when it is there
 run: $(B)/t_android_spv_kill_demote
 $(B)/t_android_spv_kill_demote: t_android_spv_kill_demote.c $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_demote.inc $(VKA)/vka_spvpatch.h | $(B)
