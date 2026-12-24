@@ -366,6 +366,7 @@
     X(DM_VK_OCCLUSION,           1, restart, sync, "", 0, "0: samples-passed reports are not counted with Vulkan occlusion queries: every one writes 1, as before...") \
     X(DM_VK_ONE_LANE,            VKS_AT_USE, restart, shader, "", 0, "=1: runs the profile's subgroup_one_lane shaders' subgroup operations as one-invocation subgroups on any...") \
     X(DM_VK_ONE_LANE_BASE,       VKS_AT_USE, restart, shader, "", 0, "0: a compute shader whose subgroup operations run as one-invocation subgroups takes its base module, not its...") \
+    X(DM_VK_COUNT_STATS,         0, restart, sync, "", 0, "1: pipeline statistics counters (NVN types 2 to 8, 10 to 12) hold real values from Vulkan queries; 0: their reports read 0") \
     X(DM_VK_OQ_MIN1,             0, live, sync, "", 0, "1: a counted samples-passed report of 0 writes 1 (diagnostic: nothing is hidden by occlusion, report timing kept)") \
     X(DM_VK_OQ_SPLIT_PASS,       VKS_AT_USE, live, sync, "", 0, "0 or 1 to override closing a depth pass after an active occlusion query is reported. On Qualcomm when the...") \
     X(DM_VK_OVERLAY,             1, live, present, "", 0, "0: the launcher's overlay (build tag, frame rate and its items) is shown by Android views over the game...") \

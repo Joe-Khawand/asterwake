@@ -115,7 +115,7 @@ typedef struct {
     int32_t active;
     uint32_t has_metadata;
     win_metadata_t metadata;
-    uint8_t has_display, reserved[3];   // the display's values lie behind this object (hle_nvn.c WB_DISPLAY)
+    uint8_t has_display, has_timeout, reserved[2];   // the display's values and the acquire timeout lie behind this object (hle_nvn.c WB_DISPLAY, WB_TIMEOUT)
 } win_builder_t;
 _Static_assert(sizeof(win_builder_t) == 56, "legacy window builder footprint");
 #else
@@ -125,7 +125,7 @@ FITS(win_builder_t, NVNwindowBuilder);
 // avail[i]: time at which swapchain image i can be acquired again (ns, monotonic clock) = its display time + one present period; pace: target time of this window's present pacer
 typedef struct { uint32_t magic;
 #ifdef __ANDROID__
-    uint8_t has_metadata, has_display, reserved[2];
+    uint8_t has_metadata, has_display, has_timeout, reserved;
 #endif
     void *native; int32_t ntex, interval, next, crop[4];
 #ifdef __ANDROID__
@@ -135,8 +135,8 @@ typedef struct { uint32_t magic;
 FITS(win_t, NVNwindow);
 #ifdef __ANDROID__
 _Static_assert(__builtin_offsetof(win_t, tex) == 48 && sizeof(win_t) == 192, "legacy window footprint");
-// Only an explicit metadata setter uses storage beyond the legacy footprint.
-typedef struct { win_t base; win_metadata_t metadata; float display[10]; } win_ext_t;
+// Only an explicit metadata or timeout setter uses storage beyond the legacy footprint.
+typedef struct { win_t base; win_metadata_t metadata; float display[10]; uint32_t timeout[2]; } win_ext_t;
 _Static_assert(__builtin_offsetof(win_ext_t, display) == 204, "window display metadata");
 FITS(win_ext_t, NVNwindow);
 _Static_assert(__builtin_offsetof(win_ext_t, metadata) == 192 && sizeof(win_metadata_t) == 12, "window metadata");

@@ -2558,12 +2558,15 @@ NVN(nvnCommandBufferFenceSync, void, NVNcommandBuffer *c, NVNsync *s, NVNsyncCon
     (void)cond; (void)flags;
     uint8_t *p = cmd_alloc(CB(c), 16); put_hdr(p, OP_FENCE_SYNC, 16); memcpy(p + 8, &s, 8);
 }
+// Type 17 (NVN2, not in this header): samples passed, counted while the GPU draws tile by tile. The driver resets it with the samples-passed register (sdk+0xc94dd4) and reports the
+// tiled count of it, which is the same number here
+static uint64_t counter_type(NVNcounterType t) { return (uint32_t)t == 17 ? NVN_COUNTER_TYPE_SAMPLES_PASSED : (uint64_t)t; }
 NVN(nvnCommandBufferResetCounter, void, NVNcommandBuffer *c, NVNcounterType t) {
-    uint8_t *p = cmd_alloc(CB(c), 16); put_hdr(p, OP_RESET_COUNTER, 16); uint64_t tt = t; memcpy(p + 8, &tt, 8);
+    uint8_t *p = cmd_alloc(CB(c), 16); put_hdr(p, OP_RESET_COUNTER, 16); uint64_t tt = counter_type(t); memcpy(p + 8, &tt, 8);
 }
 NVN(nvnCommandBufferReportCounter, void, NVNcommandBuffer *c, NVNcounterType t, NVNbufferAddress a) {
     shp_bind(SHK_REPORT, a, 16);
-    uint8_t *p = cmd_alloc(CB(c), 24); put_hdr(p, OP_REPORT_COUNTER, 24); uint64_t tt = t; memcpy(p + 8, &tt, 8); memcpy(p + 16, &a, 8);
+    uint8_t *p = cmd_alloc(CB(c), 24); put_hdr(p, OP_REPORT_COUNTER, 24); uint64_t tt = counter_type(t); memcpy(p + 8, &tt, 8); memcpy(p + 16, &a, 8);
 }
 NVN(nvnCommandBufferCopyBufferToBuffer, void, NVNcommandBuffer *c, NVNbufferAddress src, NVNbufferAddress dst, size_t n, int flags) {
     (void)flags; shp_bind(SHK_COPY, src, n); shp_bind(SHK_COPY, dst, n);
@@ -3268,6 +3271,13 @@ NVN_NOPROTO(nvnWindowBuilderGetHdrDisplayMetadata, void, const NVNwindowBuilder 
     const float *v = ((const win_builder_t *)b)->has_display ? WB_DISPLAY(b) : hdr_display_defaults;
     for (int i = 0; i < HDR_DISPLAY_N; i++) memcpy(out[i], &v[i], sizeof v[i]);
 }
+// How long an acquire may wait for a texture, in nanoseconds (-1, the default: without end). The console's driver stores it in the builder and the window and hands it back
+// (sdk+0x66d2d0, +0x66d380, +0x66d6b0, +0x66d770). An acquire here waits for the display's own pace alone and always hands out a texture, so nothing times out
+enum { WB_TIMEOUT_AT = 0x68 };   // behind the display's values
+NVN_NOPROTO(nvnWindowBuilderSetAcquireTimeout, void, NVNwindowBuilder *b, uint64_t ns) { memcpy((uint8_t *)b + WB_TIMEOUT_AT, &ns, 8); ((win_builder_t *)b)->has_timeout = 1; }
+NVN_NOPROTO(nvnWindowBuilderGetAcquireTimeout, uint64_t, const NVNwindowBuilder *b) { uint64_t ns = UINT64_MAX; if (((const win_builder_t *)b)->has_timeout) memcpy(&ns, (const uint8_t *)b + WB_TIMEOUT_AT, 8); return ns; }
+NVN_NOPROTO(nvnWindowSetAcquireTimeout, void, NVNwindow *w, uint64_t ns) { memcpy(((win_ext_t *)w)->timeout, &ns, 8); ((win_t *)w)->has_timeout = 1; }
+NVN_NOPROTO(nvnWindowGetAcquireTimeout, uint64_t, const NVNwindow *w) { uint64_t ns = UINT64_MAX; if (((const win_t *)w)->has_timeout) memcpy(&ns, ((const win_ext_t *)w)->timeout, 8); return ns; }
 // How coverage scales colour when there are more raster samples than colour samples. The host draws with the colour samples alone, where the table has no use
 NVN_NOPROTO(nvnCommandBufferBindCoverageModulationTable, void, NVNcommandBuffer *c, const float *t) { (void)c; if (t) ONCE_LOGQ(nvn, "coverage modulation table %g %g %g %g: no use without extra raster samples", t[0], t[1], t[2], t[3]); }
 // Calls without a visible effect. The checkpoint calls only answer 1 in the console's own driver (sdk+0x64bf60 to +0x64bfd0). The precision bias counts for conservative
@@ -3425,6 +3435,7 @@ NVN(nvnWindowInitialize, NVNboolean, NVNwindow *w, const NVNwindowBuilder *b) {
         memcpy(((win_ext_t *)w)->display, WB_DISPLAY(b), sizeof ((win_ext_t *)w)->display);
         o->has_display = 1;
     }
+    if (s->has_timeout) h_nvnWindowSetAcquireTimeout(w, h_nvnWindowBuilderGetAcquireTimeout(b));
     if (s->has_metadata) {
         ((win_ext_t *)w)->metadata = s->metadata;
         o->has_metadata = 1;

@@ -580,6 +580,7 @@ DM_VK_CLIP_CONTROL	developer	Graphics			text			both
 DM_VK_COALESCE_PCT	developer	Graphics			text			both							
 DM_VK_COPY_FMT	developer	Graphics			text		1	both							
 DM_VK_COPY_SLICES	developer	Graphics			text			both							
+DM_VK_COUNT_STATS	developer	Graphics			text			both							
 DM_VK_CRASH_TRACE	developer	Diagnostics			text			both							
 DM_VK_CRUMBS	developer	Diagnostics			text			both							
 DM_VK_CS_AHEAD	developer	Performance			text			both							

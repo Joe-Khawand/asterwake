@@ -143,6 +143,16 @@ static void g_missing(void) {   // calls without an implementation: each says in
     for (unsigned i = 0; i < sizeof NONE / sizeof *NONE; i++) T(!gpa(&dev, NONE[i]), "%s: a function, the console has none", NONE[i]);
     NVNprogram p; memset(&p, 0, sizeof p); uint32_t s = ((uint32_t (*)(const NVNprogram *))proc("nvnProgramGetScratchBytesPerWarp"))(&p); T(s == 0, "scratch bytes of a program without ray tracing: %u, expected 0", s);
 }
+static void g_timeout(void) {   // the acquire timeout: without end by default, else what was set, in the builder and in a window made from it
+    uint64_t wb[32] = {0}, win[64] = {0}; NVNtexture *wt[2] = {rt32(), rt32()}; const uint64_t V1 = 0x123456789abcull; NVNwindowBuilder *b = (NVNwindowBuilder *)wb; NVNwindow *w = (NVNwindow *)win;
+    uint64_t (*bget)(const void *) = proc("nvnWindowBuilderGetAcquireTimeout"), (*wget)(const void *) = proc("nvnWindowGetAcquireTimeout"); void (*bset)(void *, uint64_t) = proc("nvnWindowBuilderSetAcquireTimeout"), (*wset)(void *, uint64_t) = proc("nvnWindowSetAcquireTimeout");
+    for (int set = 0; set < 2; set++) {
+        P(nvnWindowBuilderSetDevice)(b, &dev); P(nvnWindowBuilderSetDefaults)(b); P(nvnWindowBuilderSetTextures)(b, 2, wt); wb[14] = 0x5A5A5A5A5A5A5A5A; if (set) bset(b, V1);
+        uint64_t want = set ? V1 : UINT64_MAX, got = bget(b); T(got == want && wb[14] == 0x5A5A5A5A5A5A5A5A, "builder's acquire timeout %#llx, expected %#llx", (unsigned long long)got, (unsigned long long)want);
+        int made = P(nvnWindowInitialize)(w, b); got = wget(w); T(made && got == want, "window's acquire timeout %#llx, expected %#llx", (unsigned long long)got, (unsigned long long)want);
+        wset(w, 7); T(wget(w) == 7 && P(nvnWindowGetPresentInterval)(w) == 1, "window's acquire timeout set to 7 reads %llu", (unsigned long long)wget(w)); P(nvnWindowFinalize)(w);
+    }
+}
 static void g_tess(void) {   // patches without a control shader: SetPatchSize says how many there are, the levels say how each is cut (shader TE: a level of 1 leaves nothing, 2 a triangle, 3 a trapezium)
     if (!V.tess) { g_limits++; printf("LIMIT tessellation: not on this driver\n"); return; }
     static const struct { const char *n; int size, edge; float in, out; int want; } C[] = {{"8 vertices in patches of 2, inner levels 2", 2, 0, 2, 1, 128}, {"in patches of 4, inner levels 2", 4, 0, 2, 1, 64}, {"in patches of 8, inner levels 3", 8, 0, 3, 1, 43}, {"in patches of 4, inner levels 1", 4, 0, 1, 1, 0},
