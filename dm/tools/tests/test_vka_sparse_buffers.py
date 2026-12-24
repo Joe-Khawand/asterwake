@@ -79,13 +79,15 @@ static void check_mesh_copy(int i, VkBuffer buf, uint64_t offset, int word, int 
     assert(mesh_region[i].src == offset && mesh_region[i].size == bytes);
     assert(mesh_region[i].dst == 64 + 4 * (2 * VKA_MEMU_REC_WORDS + VKA_MEMU_R_COUNT + word));
 }
-static uint64_t filled, updated, fill_offset, update_offset;
+static uint64_t filled, updated, fill_offset, update_offset, zeroed, zero_offset;
 static void update_word(int cb, VkBuffer b, uint64_t o, uint64_t n, const void *data) {
     assert(cb == g_cb && b == 2 && n == 4 && *(const uint32_t *)data == 42);
     updated += n; update_offset = o;
 }
 static void fill(int cb, VkBuffer b, uint64_t o, uint64_t n, uint32_t v) {
-    assert(cb == g_cb && b == 2 && v == 42 && !(o & 3) && n); filled += n; fill_offset = o;
+    assert(cb == g_cb && b == 2 && !(o & 3) && n);
+    if (!v) { zeroed += n; zero_offset = o; return; }   // the zeros of an unmapped page
+    assert(v == 42); filled += n; fill_offset = o;
 }
 static struct {
     void (*vkCmdCopyBuffer)(int, VkBuffer, VkBuffer, int, VkBufferCopy *);
@@ -173,9 +175,11 @@ static int mesh_args(uint64_t address) {
         code += function(draw, "static int mdi_pending(")
         code += function(draw, "static uint32_t mdi_prepare(")
         code += "#define DM_VK_SPARSE_GEOMETRY 1\n" + function(draw, "static int ssbo_desc(") + "#undef DM_VK_SPARSE_GEOMETRY\n"
+        code += function(nvn, "int nvn_sparse_alias(")
+        code += function(replay, "static uint64_t hole_run(") + "static void buf_fill(uint64_t dst, uint64_t n, uint32_t value);\n"
         code += function(replay, "static void buf_copy(")
         code += function(replay, "static void fill_range(")
-        code += function(replay, "static void buf_fill(")
+        code += function(replay, "static void buf_fill(uint64_t dst, uint64_t n, uint32_t value) {")
         code += function(replay, "int vka_update_inline(")
         code += function(draw, "static void ub_flush(")
         code += function(replay, "static void buf_update(")
@@ -233,6 +237,16 @@ int main(void) {
     copied = copies = 0;
     buf_copy(src, va + 0x1ff0, 48);
     assert(copied == 48 && copies == 2 && write_dst == pa);
+    // The page at va + 0x3000 has nothing mapped: what is copied or filled there goes nowhere and it reads as zeros, without an error, and the mapped rest of the command is done
+    copied = copies = 0;
+    buf_copy(src, va + 0x2ff0, 48);
+    assert(copied == 16 && copies == 1 && write_dst == pa + 0xff0 && !zeroed && !errors);
+    copied = copies = 0;
+    buf_copy(va + 0x3000, va + 0x180, 48);
+    assert(!copies && zeroed == 48 && zero_offset == 0x1180 && !filled && !errors);
+    buf_fill(va + 0x2ff0, 48, 42);
+    assert(filled == 16 && fill_offset == 0xff0 && !errors);
+    filled = zeroed = 0; copied = 48; copies = 2;   // (as before this block: the counts go on below)
     VkDescriptorBufferInfo bi;
     assert(ssbo_desc(va + 0xff0, 48, &bi, &p) && bi.buffer == 2 && bi.offset == 0x1ff0 && bi.range == 48);
     assert(mdi_ranges(va + 0xff0, va, 3, 20, 20, &b, &o, &cb, &co) && o == 0x1ff0 && co == 0x1000);
