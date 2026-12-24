@@ -4,7 +4,7 @@
 // mixed with those of other shaders. NVN gives them no order, so up to VKA_MEMU_MANY_MAX jobs of one shader become one dispatch of x by y by jobs (vka_spv_many): the shader takes each
 // buffer that differs between jobs from an array, by WorkgroupId.z. Jobs are held here with their descriptor writes, a row for each shader and size; what ends the rows records them all:
 // a barrier, a replay command that is not plain state (vka_exec.c), or, as the net under both, any command of the replay's (vka_gbar.c). Holding begins with a shader's second job since a
-// barrier. A job that touches what a held one of another row writes, or writes what it reads, ends the rows too: joined, it could run before it (join_clash). The textures and
+// barrier, or its first once its jobs were joined before. A job that touches what a held one of another row writes, or writes what it reads, ends the rows too: joined, it could run before it (join_clash). The textures and
 // images must be the same in all jobs of a dispatch.
 // Not joined: indirect dispatches, z above 1, spilled shared memory, texture pools, retyped images, and shaders vka_spv_many refuses
 enum { JOIN_BINDS = 24, JOIN_PROGS = 512, JOIN_FORMS = 3, JOIN_ROWS = 64, JOIN_RANGES = 1024 };   // JOIN_FORMS: modules made for one program while its set of differing buffers grows; the last has every buffer in an array
