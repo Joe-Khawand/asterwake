@@ -1,0 +1,212 @@
+diff --git a/src/freedreno/ir3/ir3_liveness.c b/src/freedreno/ir3/ir3_liveness.c
+index ac6afce..7218647 100644
+--- a/src/freedreno/ir3/ir3_liveness.c
++++ b/src/freedreno/ir3/ir3_liveness.c
+@@ -169,6 +169,16 @@ ir3_def_live_after(struct ir3_liveness *live, struct ir3_register *def,
+    /* Ok, now comes the tricky case, where "def" is killed somewhere in
+     * "instr"'s block and we have to check if it's before or after.
+     */
++   if (live->last_uses && def->name < live->definitions_count &&
++       live->definitions[def->name] == def) {
++      for (struct ir3_last_use *use = live->last_uses[def->name]; use;
++           use = use->next) {
++         if (use->block == instr->block)
++            return use->ip > instr->ip;
++      }
++      return false;
++   }
++
+    foreach_instr_rev (test_instr, &instr->block->instr_list) {
+       if (test_instr == instr)
+          break;
+diff --git a/src/freedreno/ir3/ir3_merge_regs.c b/src/freedreno/ir3/ir3_merge_regs.c
+index 593790a..04d824a 100644
+--- a/src/freedreno/ir3/ir3_merge_regs.c
++++ b/src/freedreno/ir3/ir3_merge_regs.c
+@@ -234,6 +234,37 @@ merge_merge_sets(struct ir3_merge_set *a, struct ir3_merge_set *b, int b_offset)
+    return a;
+ }
+ 
++/* Scanning a block for a value's last use for every pair of values made
++ * merging cubic: minutes for shaders with merge sets of thousands of values.
++ */
++static void
++index_last_uses(struct ir3_liveness *live, struct ir3 *ir, void *mem_ctx)
++{
++   live->last_uses = rzalloc_array(mem_ctx, struct ir3_last_use *,
++                                   live->definitions_count);
++   foreach_block (block, &ir->block_list) {
++      foreach_instr_rev (instr, &block->instr_list) {
++         for (unsigned i = 0; i < instr->srcs_count; i++) {
++            struct ir3_register *def = instr->srcs[i]->def;
++            if (!def || def->name >= live->definitions_count ||
++                live->definitions[def->name] != def ||
++                BITSET_TEST(live->live_out[block->index], def->name))
++               continue;
++
++            struct ir3_last_use **head = &live->last_uses[def->name];
++            if (*head && (*head)->block == block)
++               continue;
++
++            struct ir3_last_use *use = ralloc(mem_ctx, struct ir3_last_use);
++            use->next = *head;
++            use->block = block;
++            use->ip = instr->ip;
++            *head = use;
++         }
++      }
++   }
++}
++
+ static bool
+ merge_sets_interfere(struct ir3_liveness *live, struct ir3_merge_set *a,
+                      struct ir3_merge_set *b, int b_offset)
+@@ -241,7 +272,7 @@ merge_sets_interfere(struct ir3_liveness *live, struct ir3_merge_set *a,
+    if (b_offset < 0)
+       return merge_sets_interfere(live, b, a, -b_offset);
+ 
+-   struct merge_def dom[a->regs_count + b->regs_count];
++   unsigned total = a->regs_count + b->regs_count;
+    unsigned a_index = 0, b_index = 0;
+    int dom_index = -1;
+ 
+@@ -249,6 +280,20 @@ merge_sets_interfere(struct ir3_liveness *live, struct ir3_merge_set *a,
+    if ((a->alignment + b_offset) % b->alignment != 0)
+       return true;
+ 
++   /* Each entry on the stack has a list of the entries below it that may still
++    * be live after it. A value that is dead after an instruction is dead after
++    * everything that instruction dominates, so it is never looked at again
++    * there. The lists share one array: a list is its parent's plus the parent,
++    * in place, or a copy once half of it is dead, so twice the number of values
++    * holds them all, and one more the list being made.
++    */
++   struct dom_entry {
++      struct merge_def def;
++      unsigned start, count;
++   } *dom = malloc(total * (sizeof(*dom) + 3 * sizeof(unsigned)));
++   unsigned *below = (unsigned *)(dom + total);
++   bool interfere = false;
++
+    while (a_index < a->regs_count || b_index < b->regs_count) {
+       struct merge_def current;
+       if (a_index == a->regs_count) {
+@@ -272,7 +317,7 @@ merge_sets_interfere(struct ir3_liveness *live, struct ir3_merge_set *a,
+       }
+ 
+       while (dom_index >= 0 &&
+-             !def_dominates(dom[dom_index].reg, current.reg)) {
++             !def_dominates(dom[dom_index].def.reg, current.reg)) {
+          dom_index--;
+       }
+ 
+@@ -288,24 +333,48 @@ merge_sets_interfere(struct ir3_liveness *live, struct ir3_merge_set *a,
+        * value-chasing extension, but we'd have to come up with something
+        * ourselves for handling the similar problems that come up with
+        * allowing values to contain subregisters. For now we just test
+-       * everything in the stack.
++       * everything in the stack that can still be live.
+        */
+-      for (int i = 0; i <= dom_index; i++) {
+-         if (can_skip_interference(&current, &dom[i]))
+-            continue;
++      unsigned start = 0, count = 0;
++      if (dom_index >= 0) {
++         start = dom[dom_index].start;
++         count = dom[dom_index].count;
++         unsigned *kept = &below[start + count + 1], kept_count = 0;
++         below[start + count++] = dom_index;
++
++         for (unsigned i = start; i < start + count; i++) {
++            struct merge_def *other = &dom[below[i]].def;
++
++            /* Since we know that other dominates current, interference boils
++             * down to checking whether other is live after current.
++             */
++            if (ir3_def_live_after(live, other->reg, current.reg->instr)) {
++               if (!can_skip_interference(&current, other)) {
++                  interfere = true;
++                  goto out;
++               }
++            } else if (!(other->reg->flags & IR3_REG_SHARED)) {
++               continue;
++            }
+ 
+-         /* Ok, now we actually have to check interference. Since we know
+-          * that dom[i] dominates current, this boils down to checking
+-          * whether dom[i] is live after current.
+-          */
+-         if (ir3_def_live_after(live, dom[i].reg, current.reg->instr))
+-            return true;
++            /* (Shared registers also live along physical edges, which
++             * dominance knows nothing of: always kept.)
++             */
++            kept[kept_count++] = below[i];
++         }
++
++         if (kept_count <= count / 2) {
++            start += count;
++            count = kept_count;
++         }
+       }
+ 
+-      dom[++dom_index] = current;
++      dom[++dom_index] = (struct dom_entry){current, start, count};
+    }
+ 
+-   return false;
++out:
++   free(dom);
++   return interfere;
+ }
+ 
+ static void
+@@ -613,6 +682,9 @@ ir3_aggressive_coalesce(struct ir3_liveness *live,
+ void
+ ir3_merge_regs(struct ir3_liveness *live, struct ir3 *ir)
+ {
++   void *mem_ctx = ralloc_context(NULL);
++   index_last_uses(live, ir, mem_ctx);
++
+    /* First pass: coalesce phis, which must be together. */
+    foreach_block (block, &ir->block_list) {
+       foreach_instr (instr, &block->instr_list) {
+@@ -636,6 +708,9 @@ ir3_merge_regs(struct ir3_liveness *live, struct ir3 *ir)
+       }
+    }
+ 
++   live->last_uses = NULL;
++   ralloc_free(mem_ctx);
++
+    index_merge_sets(live, ir, false);
+ 
+    if (ir3_shader_debug & IR3_DBG_RAMSGS)
+diff --git a/src/freedreno/ir3/ir3_ra.h b/src/freedreno/ir3/ir3_ra.h
+index d55af1e..2b14e84 100644
+--- a/src/freedreno/ir3/ir3_ra.h
++++ b/src/freedreno/ir3/ir3_ra.h
+@@ -130,12 +130,24 @@ ra_reg_is_predicate(const struct ir3_register *reg)
+ #define RA_SHARED_HALF_SIZE (4 * 8)
+ #define RA_MAX_FILE_SIZE RA_FULL_SIZE
+ 
++/* The last use of a value in a block it doesn't leave alive. */
++struct ir3_last_use {
++   struct ir3_last_use *next;
++   struct ir3_block *block;
++   unsigned ip;
++};
++
+ struct ir3_liveness {
+    unsigned block_count;
+    unsigned interval_offset;
+    DECLARE_ARRAY(struct ir3_register *, definitions);
+    DECLARE_ARRAY(BITSET_WORD *, live_out);
+    DECLARE_ARRAY(BITSET_WORD *, live_in);
++
++   /* By def name, only while ir3_merge_regs() runs (instr->ip is valid and no
++    * instruction moves). NULL otherwise.
++    */
++   struct ir3_last_use **last_uses;
+ };
+ 
+ typedef bool (*reg_filter_cb)(const struct ir3_register *);
