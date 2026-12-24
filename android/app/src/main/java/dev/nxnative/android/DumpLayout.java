@@ -151,10 +151,11 @@ final class DumpLayout {
         @Override public String toString() { return kind + ": " + title + (detail == null ? "" : " — " + detail); }
     }
 
-    /** A version in the player's words: the profile's name for it ("1.2.1"), else its number */
-    static String versionLabel(Profile prof, long v) {
-        String d = prof == null ? null : prof.display(v);
-        return d != null ? d : String.valueOf(v);
+    /** An update in the player's words: "Update 1.2.1", or "Update" alone when neither the game's files nor the profile say its version (458752 is no version to show) */
+    static String updateName(File dump, Profile prof, long v) {
+        String d = displayVersion(dump, 0, v);
+        if (d == null && prof != null) d = prof.display(v);
+        return d == null ? "Update" : "Update " + d;
     }
 
     /**
@@ -179,8 +180,8 @@ final class DumpLayout {
                     } else if (p.kind == Nup.PROGRAM) out.add(new Item("base", "Program " + (p.titleId & 0xff), p.titleIdHex()));
                     else if (p.kind == Nup.BASE) out.add(new Item("base", "Base game", p.exefsDir == Nup.NONE ? "no game code of its own" : null));
                     else if (p.kind == Nup.UPDATE)
-                        out.add(new Item("update", "Update " + versionLabel(prof, p.version), "version " + p.version + (supported.contains(p.version) ? ", a build this app supports" : "")
-                                + (p.flags != 0 ? ", a whole game (packed from an update dump)" : "")));
+                        out.add(new Item("update", updateName(dump, prof, p.version), supported.contains(p.version)
+                                ? "a build this app supports" + (p.flags != 0 ? ", a whole game (packed from an update dump)" : "") : p.flags != 0 ? "a whole game (packed from an update dump)" : null));
                     else if (p.kind == Nup.ADDON) {
                         String name = null;
                         try { byte[] m = n.metaBlock(p); if (m != null) name = Nup.Meta.parse(m).title; } catch (IOException e) { /* no name */ }
@@ -191,7 +192,7 @@ final class DumpLayout {
             } else {
                 for (long v : versions(dump))
                     out.add(v == 0 ? new Item("base", "Base game", supported.contains(0L) ? "a build this app supports" : null)
-                            : new Item("update", "Update " + versionLabel(prof, v), "version " + v + (supported.contains(v) ? ", a build this app supports" : "")));
+                            : new Item("update", updateName(dump, prof, v), supported.contains(v) ? "a build this app supports" : null));
                 File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
                 if (dlc != null) {
                     java.util.Arrays.sort(dlc);
@@ -364,10 +365,15 @@ final class DumpLayout {
         vers.sort((a, b) -> Long.compare(Long.parseLong(b.getName()), Long.parseLong(a.getName())));
         vers.add(new File(dump, "base"));
         vers.add(dump);
-        for (File v : vers)
-            for (File d : new File[] {new File(root(v), "control"), new File(v, "program/0/control"), new File(v, "control")})
-                if (new File(d, "control.nacp").isFile()) { out.add(d); break; }
+        for (File v : vers) { File d = ownControl(v); if (d != null) out.add(d); }
         return out;
+    }
+
+    /** One version folder's own control data, null when it has none */
+    private static File ownControl(File v) {
+        for (File d : new File[] {new File(root(v), "control"), new File(v, "program/0/control"), new File(v, "control")})
+            if (new File(d, "control.nacp").isFile()) return d;
+        return null;
     }
 
     /**
@@ -386,7 +392,15 @@ final class DumpLayout {
             Nacp.Control c = Nacp.read(d, lang);
             if (c != null) out = out == null ? c : out.or(c);
         }
-        return out;
+        long newest = -1;
+        for (File u : numbered(new File(dump, "updates"))) newest = Math.max(newest, Long.parseLong(u.getName()));
+        return out == null || newest < 0 ? out : out.version(folderVersion(dump, newest));   // an older version's number is not the newest's
+    }
+
+    private static String folderVersion(File dump, long v) throws IOException {
+        File d = ownControl(new File(dump, v == 0 ? "base" : "updates/" + v));
+        Nacp.Control c = d == null ? null : Nacp.read(d, "en-US");
+        return c == null ? null : c.version;
     }
 
     /** A display version in a file's name, as dump tools write it: "Game [title ID][v1.2.1].nup". A bracket without a dot is the numeric version, not this */
@@ -404,9 +418,10 @@ final class DumpLayout {
                 Split pair = Split.from(dump);
                 Nacp.Control c = pair == null ? null : pair.control("en-US");
                 if (c != null) own = c.version;
+                else if (pair == null && program == 0) own = folderVersion(dump, v);
             }
         } catch (IOException | RuntimeException e) { /* the name may still say it; a game is never refused for its version */ }
-        if (own != null) return own;
+        if (own != null && !own.isEmpty() && Character.isDigit(own.charAt(0))) return own;   // a port's "update 3" is no version
         if (program > 0 || v != newest(dump)) return null;
         java.util.regex.Matcher m = NAMED_VERSION.matcher(dump.getName());
         if (!m.find()) return null;

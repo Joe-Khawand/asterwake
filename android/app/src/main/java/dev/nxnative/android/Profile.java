@@ -822,11 +822,11 @@ final class Profile {
         return versionName(v) + (ids.isEmpty() ? "" : " (" + ids + ")");
     }
 
-    /** The display version game.tsv's build row gives a build ("1.8.0"), null when it gives none */
+    /** The display version game.tsv's build row gives a build ("1.8.0"), null when it gives none ("?", or the number "v131072", which is no version) */
     String display(long v) {
         for (String b : builds.split(";")) {
             String[] c = b.trim().split(" ");
-            if (c.length > 1 && c[0].equals(String.valueOf(v))) for (String t : c) if (t.startsWith("@")) return t.substring(1);
+            if (c.length > 1 && c[0].equals(String.valueOf(v))) for (String t : c) if (t.length() > 1 && t.charAt(0) == '@' && Character.isDigit(t.charAt(1))) return t.substring(1);
         }
         return null;
     }

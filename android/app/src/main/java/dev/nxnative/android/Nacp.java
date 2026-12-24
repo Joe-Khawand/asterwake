@@ -31,6 +31,9 @@ final class Nacp {
             this.title = title; this.publisher = publisher; this.version = version; this.icon = icon; this.languages = languages;
         }
 
+        /** This with another version (null: not known) */
+        Control version(String v) { return new Control(title, publisher, v, icon, languages); }
+
         /** This, with what it lacks taken from an older version's (null: none) */
         Control or(Control older) {
             return older == null ? this : new Control(title != null ? title : older.title, publisher != null ? publisher : older.publisher,

@@ -26,6 +26,7 @@ public final class DumpMetaJvmTest {
                 System.out.println(line(Nacp.read(new File(a[1]), a[2])));
                 break;
             }
+            case "contents": for (DumpLayout.Item i : DumpLayout.contents(new File(a[1]), null)) System.out.println(i); break;
             case "details": System.out.println(line(DumpLayout.details(new File(a[1]), a[2]))); break;
             case "languages": System.out.println(DumpLayout.languages(new File(a[1]))); break;
             case "key": System.out.println(DumpLayout.detailsKey(new File(a[1]), "en-US")); break;

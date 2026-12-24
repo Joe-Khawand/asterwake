@@ -117,7 +117,7 @@ class DumpMetaJvm(unittest.TestCase):
         control(k / 'updates/65536/program/0/control', {0: ('Game', 'S')}, '1.0.1')
         self.assertEqual(self.java('control', k), 'updates/65536/program/0/control')   # 131072 has no control/: the newest that has one
         f = self.tmp / 'flat'   # the flattened layout: <version>/control
-        program(f / 'base'); program(f / 'updates/65536'); control(f / 'updates/65536/control', {0: ('Game', 'S')}, '1.0.1')
+        program(f / 'base', 0x0100000000CC0000); program(f / 'updates/65536', 0x0100000000CC0000); control(f / 'updates/65536/control', {0: ('Game', 'S')}, '1.0.1')
         self.assertEqual(self.java('control', f), 'updates/65536/control')
         self.assertEqual(self.java('control', self.tmp / 'nothing'), '-')
 
@@ -130,14 +130,14 @@ class DumpMetaJvm(unittest.TestCase):
         (u / 'icon_AmericanEnglish.dat').write_bytes(b'not a picture')
         self.assertEqual(self.java('details', d, 'en-US'), 'ゲーム|S|1.1.0|80')
         (u / 'icon_Japanese.dat').write_bytes(b''); (u / 'control.nacp').write_bytes(b'\x07')
-        self.assertEqual(self.java('details', d, 'en-US'), 'Old|S|1.0.0|70')
+        self.assertEqual(self.java('details', d, 'en-US'), 'Old|S|null|70')   # the base's name and icon, not its version
         self.assertEqual(self.java('details', self.tmp / 'nothing', 'en-US'), 'null')
 
-    def nup(self, out, tid, name, version, icon):   # a .nup of one version (0: the base), with its meta block
+    def nup(self, out, tid, name, version, icon, shown=None):   # a .nup of one version (0: the base), with its meta block
         src = out.parent / (out.stem + '-src'); program(src / (f'updates/{version}' if version else 'base'), tid)
         (src / (f'updates/{version}' if version else 'base') / 'romfs/a').write_bytes(b'a')
         subprocess.run([sys.executable, str(REPO / 'dm/tools/nup_pack.py'), '--raw', str(src), str(out)], check=True, capture_output=True)
-        nup_meta.set_meta(str(out), None, icon and b'\xff\xd8' + b'\0' * (icon - 2), name, f'1.{version >> 16}', None)
+        nup_meta.set_meta(str(out), None, icon and b'\xff\xd8' + b'\0' * (icon - 2), name, f'1.{version >> 16}' if shown is None else shown or None, None)
 
     def test_nup_and_the_update_beside_it(self):
         d = self.tmp / 'nups/g'; d.mkdir(parents=True)
@@ -148,6 +148,25 @@ class DumpMetaJvm(unittest.TestCase):
         self.nup(d / 'update.nup', 0x0100000000AA0000, 'Game: Complete', 65536, None)
         self.assertNotEqual(self.java('key', d / 'game.nup'), key)   # Home reads it again
         self.assertEqual(self.java('details', d / 'game.nup', 'en-US'), 'Game: Complete|null|1.1|100')   # the update's name, the base's icon
+        self.assertEqual(self.updates(d / 'game.nup'), ['update: Update 1.1'])
+
+    def updates(self, dump):
+        """The updates' names on the game's files page, without their details"""
+        return [l.split(' — ')[0] for l in self.java('contents', dump).splitlines() if l.startswith('update')]
+
+    def test_unknown_version_is_left_out(self):
+        """An update that does not say its version shows none: not the base's, not its number"""
+        d = self.tmp / 'unsaid'; d.mkdir()
+        self.nup(d / 'game.nup', 0x0100000000CC0000, 'Game', 0, 100); self.nup(d / 'update.nup', 0x0100000000CC0000, 'Game', 65536, None, '')
+        self.assertEqual(self.java('details', d / 'game.nup', 'en-US'), 'Game|null|null|100')
+        self.assertEqual(self.updates(d / 'game.nup'), ['update: Update'])
+        f = self.tmp / 'unsaid-folder'; program(f / 'base', 0x0100000000CC0000); program(f / 'updates/65536', 0x0100000000CC0000); control(f / 'base/control', {0: ('Game', 'S')}, '1.0.0')
+        for v in ('base', 'updates/65536'): (f / v / 'romfs/a').write_bytes(b'a')
+        self.assertEqual(self.java('details', f, 'en-US'), 'Game|S|null|-1')
+        self.assertEqual(self.updates(f), ['update: Update'])
+        control(f / 'updates/65536/control', {0: ('Game', 'S')}, '1.0.1')
+        self.assertEqual(self.java('details', f, 'en-US'), 'Game|S|1.0.1|-1')
+        self.assertEqual(self.updates(f), ['update: Update 1.0.1'])
 
     def split(self, d, assets, cut=0x90):
         """A split source: an index, two staged modules and two volumes that hold the program (.nro) with its assets across the volumes' boundary"""

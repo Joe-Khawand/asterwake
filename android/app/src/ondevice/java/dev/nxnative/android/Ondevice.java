@@ -1427,11 +1427,11 @@ final class Ondevice {
             // is a later, optional step (or "Also build all shaders now"). Any other game keeps the whole Prepare
             boolean covered = r.buildKey == null && ShaderLibs.layerCovers(r.titleId, Prefs.layerEnv(a, r.titleId));
             // what it makes, how long, and the space it needs, plainly; where the files go is in Details
-            String head = (r.version == 0 ? Tx.s(R.string.prepare_base_game) : "Update " + r.version) + (r.untested ? Tx.s(R.string.prepare_untested_version_try_anyway) : "") + ", " + r.dlc + " DLC.\n\n";
+            String head = (r.version == 0 ? Tx.s(R.string.prepare_base_game) : DumpLayout.updateName(r.dump, prof, r.version)) + (r.untested ? Tx.s(R.string.prepare_untested_version_try_anyway) : "") + ", " + r.dlc + " DLC.\n\n";
             String space = Tx.s(R.string.prepare_n_nneeds_about_1_5) + String.format(Locale.getDefault(), "%.1f", r.free / 1073741824.0) + Tx.s(R.string.prepare_gb_free_now);
             String text = covered ? head + PrepareText.codeOnlyText(ShaderLibs.minutesText(prof.shaderTotal)) + space
                     : String.format(Locale.getDefault(), "%s, %d DLC.\n\nThe app makes the game's pack from your dump: rewrites the game's code (a few minutes) and translates %,d shaders (%s in the background, best on the charger). You can pause any time.\n\nNeeds about 1.5 GB of free space (%.1f GB free now).",
-                    (r.version == 0 ? Tx.s(R.string.prepare_base_game) : "Update " + r.version) + (r.untested ? Tx.s(R.string.prepare_untested_version_try_anyway) : ""), r.dlc, prof.shaderTotal,
+                    (r.version == 0 ? Tx.s(R.string.prepare_base_game) : DumpLayout.updateName(r.dump, prof, r.version)) + (r.untested ? Tx.s(R.string.prepare_untested_version_try_anyway) : ""), r.dlc, prof.shaderTotal,
                     ShaderLibs.jobMinutesText(prof.shaderTotal), r.free / 1073741824.0);
             String where = "Dump: " + r.dump + "\nWorking files: " + r.work + "\nPack: " + AppStorage.pack(a, r.dump, r.titleId)
                     + (r.build >= 0 && r.build != r.version ? Tx.s(R.string.prepare_nits_code_is) + prof.buildName(r.build) : "") + (r.buildIds.isEmpty() ? "" : "\nBuild IDs: " + r.buildIds);

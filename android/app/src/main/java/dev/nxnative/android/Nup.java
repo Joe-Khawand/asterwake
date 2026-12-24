@@ -788,7 +788,7 @@ final class Nup {
 
     /**
      * The game's details as the cards show them: the newest update's, as on the console, and what it lacks from the base package (or the first package if
-     * there's no base).
+     * there's no base). Not the version: the base's is not the update's, so an update that does not say has none.
      */
     Meta gameMeta() throws IOException {
         Pkg app = null, upd = null;
@@ -805,7 +805,7 @@ final class Nup {
             if (out.icon == null) out.icon = m.icon;
             if (out.title == null) out.title = m.title;
             if (out.publisher == null) out.publisher = m.publisher;
-            if (out.version == null) out.version = m.version;
+            if (m == u || upd == null || upd == app) out.version = m.version;
             if (out.languages == null) out.languages = m.languages;
         }
         return out;
@@ -822,7 +822,7 @@ final class Nup {
             Meta m;
             try { m = n.gameMeta(); }
             catch (IOException e) { continue; }   // a damaged one leaves the others' details
-            Nacp.Control c = new Nacp.Control(m.title, m.publisher, m.version, m.icon, m.languages);
+            Nacp.Control c = new Nacp.Control(m.title, m.publisher, n == all.get(0) ? m.version : null, m.icon, m.languages);   // an older file's version is not the game's
             out = out == null ? c : out.or(c);
         }
         return out;
