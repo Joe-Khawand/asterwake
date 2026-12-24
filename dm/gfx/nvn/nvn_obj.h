@@ -357,7 +357,10 @@ typedef struct { int32_t face, value_mask, mask, ref, which; } p_stencil;  // wh
 typedef struct { float factor, units, clamp; } p_poly_offset;
 // p_draw.prim of an NVN2 nvnCommandBufferDrawMeshTasks (first, count: task workgroups, or mesh workgroups for a program without a task shader): outside NVN's primitives.
 // Recorded on Android only, where the Vulkan replay draws it through a mesh pipeline (vka_draw.c); the Mac host keeps the unimplemented stub (after switch2mac, MIT)
+// A draw in three dimensions (nvnCommandBufferDrawMeshTasks3D, *3DIndirect) keeps y | z << 16 in instances and x * y * z in count: its shaders see one flat workgroup number.
+// An indirect one has NVN_MESH_3D_IND there and {x, y, z} at ind. mdi_i is the draw's number in its multi-draw, also without a count (c0 + DMSH_C0_DRAW_NUMBER)
 #define NVN_PRIM_MESH 0x100
+#define NVN_MESH_3D_IND (-1)
 typedef struct { int32_t prim, first, count, instances, base_instance; uint64_t ind; uint64_t mdi_cnt; int32_t mdi_i; uint16_t mdi_n, mdi_stride; } p_draw;   // instances 0 counts as 1; ind != 0: DrawArraysIndirect, the arguments are read by the GPU from that address; mdi_cnt != 0: draw mdi_i of an indirect-count multi-draw of mdi_n draws mdi_stride bytes apart (drawn only while mdi_i < the u32 at mdi_cnt; mdi_stride 0: not representable)
 #if defined(__ANDROID__) && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
 // Cold-path limits for one complete split index binding. Never trim a draw.

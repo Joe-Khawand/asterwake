@@ -45,6 +45,39 @@ layout(set = 0, binding = 64, std140) uniform U { uvec4 n; } u;
 taskPayloadSharedEXT uint pl[1];
 void main() { pl[0] = gl_WorkGroupID.x * 2; EmitMeshTasksEXT(u.n.x, 1, 1); }
 #endif
+#ifdef MS3      // a pixel a workgroup of a mesh draw in three dimensions: x and z across, y and the draw's number down, split from the flat number with the driver's c0; TASK: split by a task
+#extension GL_EXT_mesh_shader : require
+layout(local_size_x = 32) in;
+struct P3 { uvec3 g; uint draw; };
+#ifdef MESH3
+layout(constant_id = 0) const bool GL_DEPTH = false;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(set = 0, binding = 0, std140) uniform U { vec4 w[160]; } c0;
+out gl_MeshPerVertexEXT { vec4 gl_Position; } gl_MeshVerticesEXT[];
+#else
+layout(set = 0, binding = 64, std140) uniform U { vec4 w[160]; } c0;
+#endif
+#ifdef TASK
+taskPayloadSharedEXT uint pl[4];
+#endif
+P3 split() { uvec4 n = floatBitsToUint(c0.w[142]); uint i = gl_WorkGroupID.x; return P3(uvec3(i % n.x, i / n.x % n.y, i / n.x / n.y), floatBitsToUint(c0.w[100].z)); }
+void main() {
+#ifdef MESH3
+    uint i = gl_LocalInvocationIndex; SetMeshOutputsEXT(4, 2);
+#ifdef TASK
+    P3 q = P3(uvec3(pl[0], pl[1], pl[2]), pl[3]);
+#else
+    P3 q = split();
+#endif
+    vec4 p = vec4((vec2(q.g.x + 4 * q.g.z, q.g.y + 4 * q.draw) + vec2(i & 1, i >> 1)) / 8 - 1, 0.5, 1);
+    if (GL_DEPTH) p.z = p.z * 0.5 + p.w * 0.5;
+    if (i < 4) gl_MeshVerticesEXT[i].gl_Position = p;
+    if (i < 2) gl_PrimitiveTriangleIndicesEXT[i] = uvec3(i, 1 + 2 * i, 2);
+#else
+    P3 q = split(); pl[0] = q.g.x; pl[1] = q.g.y; pl[2] = q.g.z; pl[3] = q.draw; EmitMeshTasksEXT(1, 1, 1);
+#endif
+}
+#endif
 #ifdef VS       // a rectangle (or any primitive) from the uniform rectangle; vertex i is corner (i & 1, i >> 1), or a vertex buffer position with ATTR
 layout(set = 0, binding = 0, std140) uniform U { vec4 rect, z; } u;
 layout(constant_id = 0) const bool GL_DEPTH = false;

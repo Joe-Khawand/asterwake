@@ -60,7 +60,7 @@ static uint32_t rnd(uint32_t x) { x *= 0x9E3779B1u; x ^= x >> 15; x *= 0x85EBCA7
 
 // ---------- The shader library, made in memory ----------
 #define ST DMSH_VK_STAGE_BINDINGS
-enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CIMG, S_CSEP, S_MS, S_MSU, S_MST, S_TSU, S_FSALPHA, S_TE, S_N };
+enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CIMG, S_CSEP, S_MS, S_MSU, S_MST, S_TSU, S_FSALPHA, S_TE, S_MS3, S_MST3, S_TS3, S_N };
 static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftypes; const uint32_t *dual; size_t dn; } SH[S_N] = {
 #define V_(x) x, sizeof x
     [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSI] = {V_(spv_vsi), 0}, [S_VSV] = {V_(spv_vsv), 0},
@@ -69,7 +69,7 @@ static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftyp
     [S_CSF] = {V_(spv_csf), 5, 1}, [S_CSU] = {V_(spv_csu), 5, 1 | DMSH_VK_DIM_UINT}, [S_CSI] = {V_(spv_csi), 5, 1 | DMSH_VK_DIM_SINT}, [S_CSA] = {V_(spv_csa), 5, 1 | DMSH_VK_DIM_ARRAY},
     [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1}, [S_CIMG] = {V_(spv_cimg), 5, 1}, [S_CSEP] = {V_(spv_css), 5, 1},
     [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_MSU] = {V_(spv_msu), DMSH_VK_STAGE_MS}, [S_MST] = {V_(spv_mst), DMSH_VK_STAGE_MS}, [S_TSU] = {V_(spv_tsu), DMSH_VK_STAGE_TS},
-    [S_FSALPHA] = {V_(spv_fsalpha), 4, -1, 1}, [S_TE] = {V_(spv_te), DMSH_VK_STAGE_TES},
+    [S_FSALPHA] = {V_(spv_fsalpha), 4, -1, 1}, [S_TE] = {V_(spv_te), DMSH_VK_STAGE_TES}, [S_MS3] = {V_(spv_ms3), DMSH_VK_STAGE_MS}, [S_MST3] = {V_(spv_mst3), DMSH_VK_STAGE_MS}, [S_TS3] = {V_(spv_ts3), DMSH_VK_STAGE_TS},
 };
 #define KEY(i) (0x7e57000000000001ull + (uint64_t)(i))
 static vka_shader *g_sh[S_N]; static int g_te;   // g_te: vertex programs made now have the evaluation shader too
@@ -80,7 +80,7 @@ static void library(void) {
         int st = SH[i].stage, ms = st == DMSH_VK_STAGE_MS, s0 = st == 5 || ms ? 0 : st == DMSH_VK_STAGE_TS ? ST : st * ST;
         e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 || ms ? DMSH_VK_F_GL_DEPTH : i == S_FSALPHA ? DMSH_VK_F_ALPHA_TEST : 0, .vin_mask = i == S_VSA || i == S_VSI, .local = {i == S_MS ? 4 : st > 5 ? 32 : st == 5, st >= 5, st >= 5}};
         if (st == 5) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 0, .count = 1, .reg = 0, .flags = DMSH_VK_BF_RW, .soff = 0xFFFF};
-        if (i != S_FST && i != S_MS) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = 0, .soff = 0xFFFF};
+        if (i != S_FST && i != S_MS && i != S_MST3) b[nb++] = (dmsh_vk_bind){.kind = i == S_MS3 || i == S_TS3 ? DMSH_VK_KIND_DRVCB : DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = 0, .soff = 0xFFFF};
         if (i == S_MSU || i == S_MST) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 1, .count = 1, .reg = 0, .soff = 0xFFFF};
         if (i == S_FSALPHA) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SUPPORT, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = s0 + 1, .count = 1, .soff = 0xFFFF};
         if (i == S_FST || st == 5) { int buf = (SH[i].dim & DMSH_VK_DIM_MASK) == 5;
@@ -103,7 +103,7 @@ static NVNprogram *program(int vs, int fs, int cs) {   // made once per combinat
     static struct { int k; prog_t p; } c[64]; static int n; int k = (vs + 1) | (fs + 1) << 8 | (cs + 1) << 16 | g_te << 24;
     for (int i = 0; i < n; i++) if (c[i].k == k) return (NVNprogram *)&c[i].p;
     CHECK(n < 64); prog_t *p = &c[n].p; c[n++].k = k; p->magic = MAGIC('P', 'R', 'O', 'G'); p->nstage = cs >= 0 ? 1 : 2; p->serial = nvn_new_serial();
-    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[SH[vs].stage] = g_sh[vs]; if (vs == S_MST) s.sh[6] = g_sh[S_TSU]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (g_te) s.sh[4] = g_sh[S_TE]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
+    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[SH[vs].stage] = g_sh[vs]; if (vs == S_MST) s.sh[6] = g_sh[S_TSU]; if (vs == S_MST3) s.sh[6] = g_sh[S_TS3]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (g_te) s.sh[4] = g_sh[S_TE]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
 }
 
 // ---------- NVN objects and recording ----------
@@ -632,6 +632,31 @@ static void g_meshmulti(void) {
     for (int k = 0; k < 2; k++) { int n = covered((size_t)(N + k) * 4 * K); T(n == !k * W * H, "DrawMeshTasks3D of %d x 1 x 1: %d pixels", !k, n); }
     free(t);
 }
+// Mesh draws in three dimensions: which workgroups ran and what their shaders are told, x, y, z of the draw and its number among the draws of one call. All forms, with and without a task shader
+static void g_mesh3d(void) {
+    typedef void (*one)(NVNcommandBuffer *, uint64_t); typedef void (*multi)(NVNcommandBuffer *, uint64_t, int, ptrdiff_t); typedef void (*counted)(NVNcommandBuffer *, uint64_t, uint64_t, int, ptrdiff_t);
+    static const char *const N[] = {"direct", "indirect", "indirect, written by the GPU", "3 records", "3 records, stride 16", "count 2 of 3"}; static const uint32_t G[3][3] = {{3, 2, 2}, {4, 3, 1}, {1, 4, 3}};
+    enum { KINDS = 6 }; float w1[4] = {1, 1, 1, 1}; NVNtexture *t = rt32();
+    if (!V.memu) { printf("LIMIT mesh draws in three dimensions, indirect: not drawn with the device's own mesh shaders\n"); g_limits++; }
+    for (int task = 0; task < 2; task++) { begin();
+        for (int k = 0; k < KINDS; k++) {
+            uint32_t *r = (uint32_t *)(base + O_VTX + 256 * (KINDS * task + k)), *cnt = r + 32; int st = k == 4 ? 4 : 3; memset(r, 0, 256); for (int i = 0; i < 3; i++) memcpy(r + st * i, G[i], 12); *cnt = 2;
+            if (k == 2) { memset(r, 0, 12); for (int i = 0; i < 3; i++) P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)(r + i), 4, G[0][i]); barrier(); }
+            states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(task ? S_MST3 : S_MS3, S_FSF, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, w1, 16);
+            if (!k) ((void (*)(NVNcommandBuffer *, int, int, int))proc("nvnCommandBufferDrawMeshTasks3D"))(&cmd, 3, 2, 2);
+            else if (k < 3) ((one)proc("nvnCommandBufferDrawMeshTasks3DIndirect"))(&cmd, (uintptr_t)r);
+            else if (k < 5) ((multi)proc("nvnCommandBufferMultiDrawMeshTasks3DIndirect"))(&cmd, (uintptr_t)r, 3, k == 4 ? 16 : 0);
+            else ((counted)proc("nvnCommandBufferMultiDrawMeshTasks3DIndirectCount"))(&cmd, (uintptr_t)r, (uintptr_t)cnt, 3, 12);
+            read_rt(t, (size_t)k * 4 * K);
+        }
+        submit();
+        for (int k = 0; k < (V.memu ? KINDS : 1); k++) { float want[W * H] = {0}; int bad = 0, drawn = 0;
+            for (int d = 0; d < (k < 3 ? 1 : k < 5 ? 3 : 2); d++) for (uint32_t x = 0; x < G[d][0]; x++) for (uint32_t y = 0; y < G[d][1]; y++) for (uint32_t z = 0; z < G[d][2]; z++) want[(H - 1 - (int)y - 4 * d) * W + (int)(x + 4 * z)] = 1;
+            for (int i = 0; i < W * H; i++) { bad += ((float *)out((size_t)k * 4 * K))[4 * i] != want[i]; drawn += want[i] != 0; }
+            T(!bad, "mesh draw in three dimensions, %s%s: %d pixels wrong of %d drawn", N[k], task ? ", behind a task shader" : "", bad, drawn); }
+    }
+    free(t);
+}
 // Draws of one shader in a row, each with its own buffers and workgroup count, some of them none (DM_VK_MEMU_MANY puts them in one dispatch): every pixel by the draw that owns it. More than one dispatch takes
 static void g_meshmany(void) {
     enum { N = 40 }; extern uint64_t vka_memu_n_many, vka_memu_n_many_in; NVNtexture *t = rt32();
@@ -1035,7 +1060,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
+        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);

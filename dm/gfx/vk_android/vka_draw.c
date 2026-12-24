@@ -1870,7 +1870,7 @@ static int ssbo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi, u
 // Graphics stages only: an indirect dispatch's counts are copied into its c0 by the GPU (vka_dispatch). A span lives until the submission's fence (vka_scratch_retire at
 // its commit), so the memo is forgotten at each submission's start (vka_draw_sub_begin)
 typedef struct { VkBuffer buf; VkDeviceSize off; } c0_at;
-static struct { int valid; vka_span s; uint64_t k[3]; uint8_t b[DMSH_DRV_SIZE]; } g_dm[VKA_NSTAGE][3];   // k: what the bytes were filled from (drv_key)
+static struct { int valid; vka_span s; uint64_t k[4]; uint8_t b[DMSH_DRV_SIZE]; } g_dm[VKA_NSTAGE][3];   // k: what the bytes were filled from (drv_key)
 static struct { int valid, count; uint64_t gen; vka_span s; } g_gm;
 static struct { int valid; uint32_t ref; vka_span s; } g_sm_ref;   // the support buffer with the alpha test's reference (stage_writes)
 static int g_drv_memo = 1, g_drv_stamp = 1; static uint64_t g_dm_hit, g_dm_miss, g_dm_stamp;
@@ -1884,8 +1884,9 @@ static const vka_dstate *prepass_colour;
 static const vka_dstate *stage_bindings(const vka_dstate *d, int st) {
     return prepass_colour && st != 1 ? prepass_colour : d;
 }
-static void drv_key(const vka_dstate *d, int st, int bi_, int pool, uint64_t k[3]) {
-    if (bi_ == 0) { k[0] = d->s_ssbo[st]; k[1] = d->b.base_instance; k[2] = d->b.samples; }
+static void drv_key(const vka_dstate *d, int st, int bi_, int pool, uint64_t k[4]) {
+    k[3] = 0;
+    if (bi_ == 0) { k[0] = d->s_ssbo[st]; k[1] = d->b.base_instance | (uint64_t)d->b.draw_number << 32; k[2] = d->b.samples | (uint64_t)d->b.mesh_groups[0] << 32; k[3] = d->b.mesh_groups[1] | (uint64_t)d->b.mesh_groups[2] << 32; }
     else if (bi_ == 1) { k[0] = d->s_tex[st]; k[1] = pool ? (uint64_t)(uint32_t)d->b.tex_base | (uint64_t)(uint32_t)d->b.samp_base << 32 : 0; k[2] = (uint64_t)(pool != 0); }
     else { k[0] = d->s_push; k[1] = k[2] = 0; }
 }
@@ -1913,16 +1914,25 @@ static void compute_driver_tail(const vka_dstate *d, uint8_t *dst) {
     }
     memcpy(dst + off, &d->b.message[5], 16);
 }
+// What c0 says about the draw itself, kept in the binding state for vka_drv_fill_stage
+void vka_draw_words(vka_bstate *b, const p_draw *dw, const p_draw_idx *di) {
+    b->base_instance = (uint32_t)(dw ? dw->base_instance : di->base_instance);
+    b->draw_number = (uint32_t)(dw ? dw->mdi_i : di->mdi_i);
+    uint32_t yz = dw && dw->prim == NVN_PRIM_MESH && dw->instances > 0 ? (uint32_t)dw->instances : 0, y = yz & 0xffff, z = yz >> 16;
+    b->mesh_groups[0] = y && z ? (uint32_t)dw->count / (y * z) : 0; b->mesh_groups[1] = z ? y : 0; b->mesh_groups[2] = z;
+}
+static const c0_at *g_mesh_c0;   // by stage - 6: the c0 of an indirect mesh draw in three dimensions, its counts copied in by the GPU (vka_memu_draw.inc); buf 0: none
 static int drv_seg(const vka_dstate *d, int st, int bank, int pool, VkDescriptorBufferInfo *bi, c0_at *c0) {
     if (bank == 2) d = stage_bindings(d, st);
     size_t sz = vka_drv_size(st, bank); vka_span s;
+    if (g_mesh_c0 && bank == 0 && (st == 6 || st == 7) && g_mesh_c0[st - 6].buf) { *bi = (VkDescriptorBufferInfo){g_mesh_c0[st - 6].buf, g_mesh_c0[st - 6].off, sz}; return 1; }
     // One memo slot per segment kind: c0, c2 and the push bank. Any other driver bank (an all-zero c17-style read of DMSH_DRV_SIZE bytes) takes the fill below: sharing
     // the push bank's slot, an all-zero push block matched it and the 0x100-byte span was bound with a 0xA00-byte range (other draws' scratch, or past the buffer)
     int bi_ = bank == 0 ? 0 : bank == 2 ? 1 : bank == DMSH_PUSH_BANK ? 2 : -1;
     if (g_drv_memo && bi_ >= 0 && st != 5 && sz <= DMSH_DRV_SIZE) {
         static uint8_t tmp[DMSH_DRV_SIZE];
         typeof(g_dm[0][0]) *m = &g_dm[st][bi_];
-        uint64_t key[3]; drv_key(d, st, bi_, pool, key);
+        uint64_t key[4]; drv_key(d, st, bi_, pool, key);
         if (g_drv_stamp && m->valid && !memcmp(m->k, key, sizeof key)) { g_dm_hit++; g_dm_stamp++; *bi = (VkDescriptorBufferInfo){m->s.buf, m->s.off, sz}; return 1; }
         vka_drv_fill_stage(&d->b, st, bank, pool, tmp, !(d->s_tex[st] & RECORDED_HANDLES));
         if (m->valid && !memcmp(m->b, tmp, sz)) { memcpy(m->k, key, sizeof key); g_dm_hit++; *bi = (VkDescriptorBufferInfo){m->s.buf, m->s.off, sz}; return 1; }
@@ -4553,7 +4563,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         static _Atomic int logged; if (!atomic_exchange(&logged, 1)) VLOGQ(draw, "indirect-count multi-draws: each made whole at its first record, its count read by the GPU (vkCmdDraw*IndirectCount; DM_VK_MDI_GPU=0: read on the CPU at replay)");
     } else if (mdi) { uint32_t cnt = 0; if (!indirect_count(mdi, &cnt) || (uint32_t)mdi_i >= cnt) { vka_rtlog_skip(rt, has_rt, d, "not drawn: past its multi-draw's count as the CPU reads it"); return; }   // past the multi-draw's count (read now: a count the GPU writes in this submission is not seen)
                VRED_ONCE("indirect-count multi-draws read their count on the CPU at replay (no drawIndirectCount, a stride it does not take, or DM_VK_MDI_GPU=0)"); }
-    d->b.base_instance = (uint32_t)(dw ? dw->base_instance : di->base_instance);
+    vka_draw_words(&d->b, dw, di);
     vka_shader *sh[VKA_NSTAGE] = {0}; unsigned bad = 0;
     PT(0);
     // An NVN2 mesh draw (nvnCommandBufferDrawMeshTasks, hle_nvn.c): the task (optional) and mesh shaders of one program, the fragment stage's shader, in a mesh pipeline
@@ -4595,6 +4605,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             VRED_ONCE("mesh draw: mesh shader %016llx writes per-primitive outputs and pixel shader %016llx has no per-primitive inputs: any it reads there are undefined", (unsigned long long)sh[7]->key, (unsigned long long)sh[1]->key);
         if (dw->first && !V.memu) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("mesh draw with first workgroup %d (count %d): drawn from 0 (the translated task / mesh shaders read their workgroup index with no base; open)", dw->first, dw->count); }
         if (!dw->ind && dw->count <= 0) return;
+        if (dw->instances == NVN_MESH_3D_IND && !V.memu) SKIPD(VKS_MESH, "indirect mesh draw in three dimensions on a device with VK_EXT_mesh_shader: skipped (its flat count is only made by the emulation's setup pass)");
         if (d->tf_on) VRED_ONCE("transform feedback with a mesh draw: drawn without capture");
         if (V.memu) {   // through compute: its mesh work was done before the pass opened; it draws the arena with the mesh shader's vertex shader
             memu_e = memu_find();

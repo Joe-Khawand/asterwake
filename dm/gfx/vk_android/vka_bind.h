@@ -33,6 +33,7 @@ typedef struct {
     nvn_push push;   // NVN2 pushed constants: graphics, compute
     int tex_base, samp_base;           // the bound pools' bases, for handles read from memory at replay (nvn_mtl.m ubo_tex_id)
     uint32_t base_instance;            // the draw's base instance (c0 + DMSH_C0_BASE_INSTANCE)
+    uint32_t draw_number, mesh_groups[3];   // the draw's number in its multi-draw (c0 + DMSH_C0_DRAW_NUMBER); x, y, z of a three-dimensional mesh draw (c0 + DMSH_C0_MESH_GROUPS), else 0
     uint32_t dispatch[3];              // the dispatch's group counts (c0 + DMSH_C0_DISPATCH, and with nvn2 also c0 + DMSH_C0_DISPATCH_NVN2)
     uint32_t nvn2;                     // a Switch 2 game (NVN2): its compute reads the group counts at c0 + DMSH_C0_DISPATCH_NVN2. Set by the replay (vka_nvn2), not here: this file stays host-free
     uint32_t samples;                  // the pass's sample count (the pixel stage's sample table)

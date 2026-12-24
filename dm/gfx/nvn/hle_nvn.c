@@ -2614,20 +2614,26 @@ NVN_NOPROTO(nvnCommandBufferDrawMeshTasks, void, NVNcommandBuffer *c, int first,
 NVN_NOPROTO(nvnCommandBufferDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind) { rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, 1, 0, ind}); }
 // Several of them: (records, draws, stride) and (records, address of the GPU's draw count, most draws, stride), a stride below 1 meaning records without a gap, 8 bytes each (the
 // driver's code, sdk+0x6816e0, +0x6817e0, +0x680e20). Each is recorded as indirect draws; the count is applied on the GPU by the mesh emulation's setup pass, else on the CPU
-static void rec_mesh_multi(NVNcommandBuffer *c, uint64_t ind, uint64_t cnt, int n, int stride) {
-    enum { MESH_MULTI_MAX = 1024, MESH_RECORD = 8 };
-    if (stride < 1) stride = MESH_RECORD;
+static void rec_mesh_multi(NVNcommandBuffer *c, uint64_t ind, uint64_t cnt, int n, int stride, int d3) {
+    enum { MESH_MULTI_MAX = 1024, MESH_RECORD = 8, MESH_RECORD_3D = 12 };
+    if (stride < 1) stride = d3 ? MESH_RECORD_3D : MESH_RECORD;
     if (!ind || (ind | (unsigned)stride | cnt) & 3 || stride > 0xFFFF) { ONCE_LOG("[RED] mesh multi-draw of %d records at %#llx, stride %d, count at %#llx: not drawn", n, (unsigned long long)ind, stride, (unsigned long long)cnt); return; }
     if (n > MESH_MULTI_MAX) { ONCE_LOG("[RED] mesh multi-draw of up to %d draws: only the first %d are made", n, MESH_MULTI_MAX); n = MESH_MULTI_MAX; }
-    for (int i = 0; i < n; i++) rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, 1, 0, ind + (uint64_t)i * (uint64_t)stride, cnt, cnt ? i : 0, cnt ? (uint16_t)n : 0, cnt ? (uint16_t)stride : 0});
+    for (int i = 0; i < n; i++) rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, d3 ? NVN_MESH_3D_IND : 1, 0, ind + (uint64_t)i * (uint64_t)stride, cnt, i, cnt ? (uint16_t)n : 0, cnt ? (uint16_t)stride : 0});
 }
-NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind, int n, ptrdiff_t stride) { rec_mesh_multi(c, ind, 0, n, (int)stride); }
-NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirectCount, void, NVNcommandBuffer *c, NVNbufferAddress ind, NVNbufferAddress cnt, int max, ptrdiff_t stride) { rec_mesh_multi(c, ind, cnt, max, (int)stride); }
-// The translated task and mesh shaders read a workgroup's number in one dimension
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind, int n, ptrdiff_t stride) { rec_mesh_multi(c, ind, 0, n, (int)stride, 0); }
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirectCount, void, NVNcommandBuffer *c, NVNbufferAddress ind, NVNbufferAddress cnt, int max, ptrdiff_t stride) { rec_mesh_multi(c, ind, cnt, max, (int)stride, 0); }
+// In three dimensions x * y * z workgroups run, numbered from 0 in one row; the shaders find the three with the counts the driver leaves in c0 + DMSH_C0_MESH_GROUPS (its
+// draw macro at sdk+0xc94734). Indirect records are {x, y, z}, 12 bytes
 NVN_NOPROTO(nvnCommandBufferDrawMeshTasks3D, void, NVNcommandBuffer *c, int x, int y, int z) {
-    if (y == 1 && z == 1) h_nvnCommandBufferDrawMeshTasks(c, 0, x);
-    else if (x > 0 && y > 0 && z > 0) ONCE_LOG("[RED] DrawMeshTasks3D of %d x %d x %d workgroups: more than one dimension is not drawn yet", x, y, z);
+    enum { MESH_SIDE_MAX = 0x7FFF };   // (kept in 16 bits; the hardware's limit is below it)
+    if (x <= 0 || y <= 0 || z <= 0) return;
+    if (y > MESH_SIDE_MAX || z > MESH_SIDE_MAX || (int64_t)y * z > INT32_MAX / x) { ONCE_LOG("[RED] DrawMeshTasks3D of %d x %d x %d workgroups: too many, not drawn", x, y, z); return; }
+    rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, x * y * z, y | z << 16, 0, 0});
 }
+NVN_NOPROTO(nvnCommandBufferDrawMeshTasks3DIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind) { rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, NVN_MESH_3D_IND, 0, ind}); }
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasks3DIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind, int n, ptrdiff_t stride) { rec_mesh_multi(c, ind, 0, n, (int)stride, 1); }
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasks3DIndirectCount, void, NVNcommandBuffer *c, NVNbufferAddress ind, NVNbufferAddress cnt, int max, ptrdiff_t stride) { rec_mesh_multi(c, ind, cnt, max, (int)stride, 1); }
 #endif
 static void copy_view(view_t *dst, uint8_t *has, const NVNtextureView *v) { *has = v != NULL; if (v) *dst = *(const view_t *)v; }
 // Records with textures snapshot the texture objects (0x80 bytes each, after the record struct) and replay reads the snapshots: an NVN command no longer depends on the API object once recorded, and the game may finalize, free or reuse it before submitting.

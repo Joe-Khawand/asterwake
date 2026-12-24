@@ -49,6 +49,7 @@
 #define VKA_MEMU_F_PAIR_MESH 16   // the mesh program's compute form runs two of the draw's workgroups in one (DM_VK_MEMU_PAIR): half as many are dispatched, rounded up
 #define VKA_MEMU_F_PAIR_TASK 32   // the task program's does
 #define VKA_MEMU_F_IDS 64         // indexed, with the primitives' numbers behind each workgroup's vertices (DM_VK_MEMU_SHARE): VBASE a multiple of VSTRIDE and PBASE of DRAWV, by which a draw that reads the numbers finds them
+#define VKA_MEMU_F_XYZ 128       // an indirect draw in three dimensions: {x, y, z} in words 0-2 before the setup pass, which makes COUNT their product
 // Bits 16-23 and 24-31: the mesh and the task dispatch this draw shares with other draws of its shader + 1 (DM_VK_MEMU_MANY; 0 its own alone)
 #define VKA_MEMU_MESH_GROUP_AT 16
 #define VKA_MEMU_TASK_GROUP_AT 24
