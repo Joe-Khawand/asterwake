@@ -407,8 +407,10 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     if (sharpen) { VkImageView v[] = {exposure, R->up[q].view, vout}; pass(cb, P_RCAS, v, dc(uw, 16), dc(uh, 16), off); }
 #undef MIP
     // Copy FSR 3.1's upscaled RGB into dst while preserving the input colour's alpha (sampled bilinearly with the frame's jitter, as GSR2/FSR 1 RCAS does)
+    // An output without alpha that the last pass wrote itself is finished: the copy would put the same picture back
     vka_barrier(cb);
-    if (!vka_dlss_scale_alpha(cb, direct ? vout : R->out.view, 0, 0, (int)uw, (int)uh, uw, uh,
+    if (direct && dst->f.vk == VK_FORMAT_B10G11R11_UFLOAT_PACK32) {}
+    else if (!vka_dlss_scale_alpha(cb, direct ? vout : R->out.view, 0, 0, (int)uw, (int)uh, uw, uh,
                               vcol, k.jitter[0], k.jitter[1], (int)rw, (int)rh, rw, rh,
                               dst, dl, d->xoffset, d->yoffset, (int)ow, (int)oh, enc)) { F.parity = q; return 0; }
     vka_barrier(cb);
