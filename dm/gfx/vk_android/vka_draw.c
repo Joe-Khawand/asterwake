@@ -1870,6 +1870,7 @@ static int ssbo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi, u
 // Graphics stages only: an indirect dispatch's counts are copied into its c0 by the GPU (vka_dispatch). A span lives until the submission's fence (vka_scratch_retire at
 // its commit), so the memo is forgotten at each submission's start (vka_draw_sub_begin)
 typedef struct { VkBuffer buf; VkDeviceSize off; } c0_at;
+static vka_c2_src g_c2[VKA_NSTAGE];   // the handles g_dm[st][1].b was made from (kept across submissions: only the span is forgotten)
 static struct { int valid; vka_span s; uint64_t k[3]; uint8_t b[DMSH_DRV_SIZE]; } g_dm[VKA_NSTAGE][3];   // k: what the bytes were filled from (drv_key)
 static struct { int valid, count; uint64_t gen; vka_span s; } g_gm;
 static struct { int valid; uint32_t ref; vka_span s; } g_sm_ref;   // the support buffer with the alpha test's reference (stage_writes)
@@ -1924,6 +1925,17 @@ static int drv_seg(const vka_dstate *d, int st, int bank, int pool, VkDescriptor
         typeof(g_dm[0][0]) *m = &g_dm[st][bi_];
         uint64_t key[3]; drv_key(d, st, bi_, pool, key);
         if (g_drv_stamp && m->valid && !memcmp(m->k, key, sizeof key)) { g_dm_hit++; g_dm_stamp++; *bi = (VkDescriptorBufferInfo){m->s.buf, m->s.off, sz}; return 1; }
+        if (bi_ == 1 && VKA_ENV("DM_VK_DRV_ROWS", 1)) {   // (live; 0: all of c2 filled and compared, as below)
+            if (vka_drv_c2(&d->b, st, pool, !(d->s_tex[st] & RECORDED_HANDLES), &g_c2[st], m->b)) m->valid = 0;
+            memcpy(m->k, key, sizeof key);
+            if (!m->valid) {
+                if (!vka_scratch(sz, V.ub_align, &s)) return 0;
+                memcpy(s.ptr, m->b, sz); m->s = s; m->valid = 1; g_dm_miss++;
+            } else g_dm_hit++;
+            *bi = (VkDescriptorBufferInfo){m->s.buf, m->s.off, sz};
+            return 1;
+        }
+        if (bi_ == 1) g_c2[st].valid = 0;
         vka_drv_fill_stage(&d->b, st, bank, pool, tmp, !(d->s_tex[st] & RECORDED_HANDLES));
         if (m->valid && !memcmp(m->b, tmp, sz)) { memcpy(m->k, key, sizeof key); g_dm_hit++; *bi = (VkDescriptorBufferInfo){m->s.buf, m->s.off, sz}; return 1; }
         if (!vka_scratch(sz, V.ub_align, &s)) return 0;

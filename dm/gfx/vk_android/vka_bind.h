@@ -82,6 +82,8 @@ int vka_walk(const vka_bstate *s, int nvn_stage, const dmsh_vk_entry *e, const d
 // Fills a driver segment as the GPU's driver would (nvn_mtl.m encode_args NVN_RB_DRV0 / DRV2 / PUSH): DMSH_DRV_SIZE bytes for banks 0 and 2, all blocks of the selected pipeline for the push bank.
 // pool: the shader reads the pools (c2 then holds the handles without the pools' bases, as the game wrote them)
 void vka_drv_fill(const vka_bstate *s, int nvn_stage, int bank, int pool, uint8_t *d);
+typedef struct { int valid, pool, layout, tex_base, samp_base; uint64_t tex[VKA_NTEX], samp[DMSH_C2_SEP_SLOTS], img[DMSH_C2_IMG_SLOTS]; } vka_c2_src;   // the handles a stage's c2 bytes were made from
+int vka_drv_c2(const vka_bstate *s, int nvn_stage, int pool, int all_local, vka_c2_src *from, uint8_t *d);   // d, made from from, brought to s's handles; 1 = a byte of it changed
 size_t vka_drv_size(int st, int bank);
 // The handle the driver's c2 holds at byte off for a stage (nvn_mtl.m c2_handle), and a combined texture slot's handle (tex_slot_h: past slot 31 an image slot shares the word)
 uint64_t vka_c2_handle(const vka_bstate *s, int nvn_stage, unsigned off);

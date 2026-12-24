@@ -298,6 +298,41 @@ void vka_drv_fill_stage(const vka_bstate *s, int st, int bank, int pool, uint8_t
     }
 }
 
+// A material change moves a few of a stage's 300 handles, and each such draw made all 2.5 KB of c2 again and compared them. Only the rows of handles that changed are made
+_Static_assert(DMSH_C2_IMG == DMSH_C2_TEX + DMSH_C2_ROW * 32, "an image row is the row of the combined texture slot 32 further");
+static int c2_row(uint8_t *d, uint32_t v) { if (!memcmp(d, &v, 4)) return 0; memcpy(d, &v, 4); return 1; }
+static int c2_tex_row(const vka_bstate *s, int st, int r, int pool, enum direct_layout layout, uint8_t *d) {   // as driver_c2 leaves it
+    uint64_t im = r >= 32 && r - 32 < DMSH_C2_IMG_SLOTS ? s->img[st][r - 32] : 0, tx = r < DMSH_C2_TEX_SLOTS ? s->tex[st][r] : 0;
+    return c2_row(d + DMSH_C2_TEX + DMSH_C2_ROW * r, im ? driver_handle(s, im, 0, layout) : driver_handle(s, tx, tx ? pool : 0, layout));
+}
+int vka_drv_c2(const vka_bstate *s, int st, int pool, int all_local, vka_c2_src *f, uint8_t *d) {
+    enum direct_layout layout = !vka_direct_pools ? RECORDED : all_local ? LOCAL : RESOLVED;
+    const uint64_t *tx = s->tex[st], *im = s->img[st], *sm = s->samp[st];
+    int changed = 0;
+    if (!f->valid || f->pool != pool || f->layout != (int)layout || s->accel_bound[st] || (pool && (f->tex_base != s->tex_base || f->samp_base != s->samp_base))) {
+        uint8_t next[DMSH_DRV_SIZE];
+        vka_drv_fill_stage(s, st, 2, pool, next, all_local);
+        changed = !f->valid || memcmp(d, next, sizeof next);
+        if (changed) memcpy(d, next, sizeof next);
+        *f = (vka_c2_src){.valid = !s->accel_bound[st], .pool = pool, .layout = layout, .tex_base = s->tex_base, .samp_base = s->samp_base};
+        memcpy(f->tex, tx, sizeof f->tex); memcpy(f->samp, sm, sizeof f->samp); memcpy(f->img, im, sizeof f->img);
+        return changed;
+    }
+    enum { RUN = 8 };   // handles compared at once: a cache line
+    for (int b = 0; b < VKA_NTEX; b += RUN) if (memcmp(f->tex + b, tx + b, RUN * sizeof *tx)) for (int r = b; r < b + RUN; r++) if (f->tex[r] != tx[r]) {
+        f->tex[r] = tx[r];
+        if (r < DMSH_C2_TEX_SLOTS) changed |= c2_tex_row(s, st, r, pool, layout, d);
+        if (r >= DMSH_SEPTEX_SLOT0) changed |= c2_row(d + DMSH_C2_SEPTEX + DMSH_C2_ROW * (r - DMSH_SEPTEX_SLOT0), driver_handle(s, tx[r], pool, layout));
+    }
+    for (int b = 0; b < DMSH_C2_IMG_SLOTS; b += RUN) if (memcmp(f->img + b, im + b, RUN * sizeof *im)) for (int r = b; r < b + RUN; r++) if (f->img[r] != im[r]) {
+        f->img[r] = im[r]; changed |= c2_tex_row(s, st, r + 32, pool, layout, d);
+    }
+    for (int b = 0; b < DMSH_C2_SEP_SLOTS; b += RUN) if (memcmp(f->samp + b, sm + b, RUN * sizeof *sm)) for (int r = b; r < b + RUN; r++) if (f->samp[r] != sm[r]) {
+        f->samp[r] = sm[r]; changed |= c2_row(d + DMSH_C2_SAMP + DMSH_C2_ROW * r, driver_handle(s, sm[r], pool, layout));
+    }
+    return changed;
+}
+
 void vka_drv_fill(const vka_bstate *s, int st, int bank, int pool, uint8_t *d) {
     vka_drv_fill_stage(s, st, bank, pool, d, 0);
 }
