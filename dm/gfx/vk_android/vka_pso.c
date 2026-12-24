@@ -565,6 +565,7 @@ typedef struct {
     VkPipelineVertexInputDivisorStateCreateInfo vds; VkPipelineVertexInputStateCreateInfo vi; VkPipelineInputAssemblyStateCreateInfo ia; VkPipelineTessellationStateCreateInfo ts;
     VkPipelineTessellationDomainOriginStateCreateInfo domain_origin;
     VkPipelineDiscardRectangleStateCreateInfoEXT discard;
+    VkPipelineSampleLocationsStateCreateInfoEXT own_pos;
     VkPipelineRepresentativeFragmentTestStateCreateInfoNV representative;
     VkPipelineRasterizationProvokingVertexStateCreateInfoEXT provoking;
     VkPipelineRasterizationConservativeStateCreateInfoEXT conservative;
@@ -788,6 +789,11 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         } else VRED_ONCE("conservative rasterization unavailable for this pipeline");
     }
     P->ms = (VkPipelineMultisampleStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = (VkSampleCountFlagBits)(k->samples ? k->samples : 1), .alphaToCoverageEnable = k->a2c};
+    if (k->own_pos && V.sample_pos) {   // the positions themselves are set at the draw
+        P->own_pos = (VkPipelineSampleLocationsStateCreateInfoEXT){VK_STRUCTURE_TYPE_PIPELINE_SAMPLE_LOCATIONS_STATE_CREATE_INFO_EXT, .sampleLocationsEnable = VK_TRUE,
+            .sampleLocationsInfo = {VK_STRUCTURE_TYPE_SAMPLE_LOCATIONS_INFO_EXT, .sampleLocationsPerPixel = P->ms.rasterizationSamples, .sampleLocationGridSize = {1, 1}}};
+        P->ms.pNext = &P->own_pos;
+    }
     int mask_dyn = V.sample_mask_dyn && k->samples > 1 && k->samples <= 16;
     if (!mask_dyn && k->disabled_samples) {
         P->sample_mask = ~(VkSampleMask)k->disabled_samples;
@@ -812,6 +818,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
     if (V.shading_rate) P->dyn[nd++] = VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR;
     if (V.depth_bounds) P->dyn[nd++] = VK_DYNAMIC_STATE_DEPTH_BOUNDS;   // NVN's SetDepthBounds, set at the draw (vka_draw.c); the pipeline's own (0, 1) otherwise
     if (k->exclusive && V.discard_rect) P->dyn[nd++] = VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT;
+    if (P->ms.pNext) P->dyn[nd++] = VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT;
     P->dy = (VkPipelineDynamicStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = nd, .pDynamicStates = P->dyn};
     for (int i = 0; i < k->ncolor; i++) P->cf[i] = (VkFormat)k->cfmt[i];
     P->ri = (VkPipelineRenderingCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = k->ncolor, .pColorAttachmentFormats = P->cf,
@@ -1527,7 +1534,7 @@ _Static_assert(offsetof(vka_gkey, vb) + sizeof ((vka_gkey *)0)->vb == sizeof(vka
 static kmap g_known = {.klen = sizeof(knkey)};   // values: prefskey *, never freed
 static int kn_key(vka_shader *const sh[VKA_NSTAGE], VkPipelineLayout layout, const vka_gkey *k, knkey *o) {
     for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i]) return 0;
-    if (!sh[0] || !sh[1] || vka_tf_shader(sh[0]) || k->exclusive || k->conservative || k->representative || vka_classic_rp()) return 0;
+    if (!sh[0] || !sh[1] || vka_tf_shader(sh[0]) || k->exclusive || k->own_pos || k->conservative || k->representative || vka_classic_rp()) return 0;
     vka_gkey c = *k; c.topo = c.logic_en = c.logic_op = 0;
     if (c.fs_variant != VKA_FS_RETYPE) { memset(c.cfmt, 0, sizeof c.cfmt); c.dfmt = c.sfmt = 0; c.ncolor = 0; }
     memset(o, 0, sizeof *o); o->vs = sh[0]; o->fs = sh[1]; o->layout = layout; o->vin_static = c.vin_static; memcpy(o->k, &c, sizeof o->k);
@@ -1997,7 +2004,7 @@ static void la_one(const la_job *j) {
     uint64_t key = sh[0]->key;
     if (unf_has(key)) { atomic_fetch_add(&g_la_left, 1); return; }   // its compile did not finish in an earlier run (unf_load): the frame path's
     if (store) {
-        pstate *S = calloc(1, sizeof *S); k.exclusive = 0; k.conservative = 0; k.representative = 0;
+        pstate *S = calloc(1, sizeof *S); k.exclusive = 0; k.own_pos = 0; k.conservative = 0; k.representative = 0;
         if (S && pstate_fill(S, sh, &lay, &k)) { gpl_parts G; gpl_keys(S, &k, &G); int had = gpl_made(&G); t_part_raw[0] = t_part_raw[1] = 0; if (parts_load(S, &k, &G, 0) || gpl_ready(&G)) atomic_fetch_add(&g_la_stored, 1); parts_note(S, &k, &G); la_hold(&G, had); }
         pstate_free(S);
         pthread_mutex_lock(&g_la_mu); vkla_prog_add(&la_state()->known, k5); pthread_mutex_unlock(&g_la_mu);   // (once a program: made again, its first draw loads what went back)
@@ -2009,6 +2016,7 @@ static void la_one(const la_job *j) {
     if (P) spec_begin(key);
     // Prepare the ordinary variant without the full pipeline overrides.
     k.exclusive = 0;
+    k.own_pos = 0;
     k.conservative = 0;
     k.representative = 0;
     if (P && gpl_on() && !(sh[4] && !sh[3]) && pstate_fill(P, sh, &lay, &k)) { gpl_parts G; gpl_keys(P, &k, &G); VkPipeline part[2]; uint32_t np = 0; gpl_shader_parts(P, &G, part, &np, 0);
@@ -2282,7 +2290,7 @@ static int pw_take(const uint8_t *d, size_t len, uint32_t *skipped, const char *
             if (vs != (uint32_t)!V.vin_dyn) continue;
         }
         vka_gkey local;
-        kb = vka_pw_local_key(&r, kb, V.provoking_last, V.discard_rect, V.sample_mask_dyn, &local);
+        kb = vka_pw_local_key(&r, kb, V.provoking_last, V.discard_rect, V.sample_pos != 0, V.sample_mask_dyn, &local);
         uint64_t hash = vka_pw_hash(&r, kb);
         size_t offset = g_pw_len;
         r.bad = starter ? 2 : 0;   // eligible for replay; exclude from local saves until requested in gameplay
@@ -3323,7 +3331,7 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t um
 // 1 = both shader parts of j are made, or stored and loaded here. *P is j's state, the caller's to free once its build is done: it holds the shaders' modules, so the build makes none again
 static int parts_ready(const as_job *j, pstate **P) {
     const vka_gkey *k = &j->k; gpl_parts G; *P = NULL;
-    if (j->cs || !gpl_on() || j->sh[7] || k->exclusive || k->conservative || k->representative || !VKA_ENV("DM_VK_PSO_JOIN", 1)) return 0;
+    if (j->cs || !gpl_on() || j->sh[7] || k->exclusive || k->own_pos || k->conservative || k->representative || !VKA_ENV("DM_VK_PSO_JOIN", 1)) return 0;
     if (!(*P = calloc(1, sizeof **P)) || !pstate_fill(*P, j->sh, &j->lay, k) || (*P)->generated) return 0;
     gpl_keys(*P, k, &G);
     return gpl_ready(&G) || parts_load(*P, k, &G, 0);
@@ -3512,7 +3520,7 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
             // queued here were such joins (1,104 of 41 device logs: 53 % ready within 7 ms of the miss). A driver that compiles before it answers a cache-only try shows it
             // in the try above (DRV_PROBE_NS): there only parts made this run are used
             enum { DRV_PROBE_NS = 2000000 };
-            if (!p && !P->generated && !P->mesh && !k->exclusive && !k->conservative && !k->representative && VKA_ENV("DM_VK_PSO_JOIN", 1)) {
+            if (!p && !P->generated && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative && VKA_ENV("DM_VK_PSO_JOIN", 1)) {
                 gpl_parts G; VkPipeline part[2]; uint32_t np = 0; gpl_keys(P, k, &G); ready = dns < DRV_PROBE_NS ? gpl_shader_parts(P, &G, part, &np, PART_CACHED) || parts_load(P, k, &G, 1) : gpl_ready(&G);
             }
         }
@@ -3551,12 +3559,12 @@ static void gfx_build(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], con
     if (!p && P && pstate_fill(P, sh, lay, k)) {   // (else logged by vka_shader_module)
         // These raster overrides use the full pipeline. Keep these
         // whole until the pre-raster library and its key carry the same state.
-        if (bg && gpl_on() && !P->generated && !P->mesh && !k->exclusive && !k->conservative && !k->representative) {
+        if (bg && gpl_on() && !P->generated && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative) {
             uint64_t t1 = now_ns();
             p = gpl_link(P, k, NULL);
             if (p) { linked = 1; pthread_mutex_lock(&g_mu); g_ngfx++; g_create_ms += (now_ns() - t1) / 1e6; pthread_mutex_unlock(&g_mu); }
         }
-        else if (!prewarm && !bg && gpl_on() && !P->generated && !P->mesh && !k->exclusive && !k->conservative && !k->representative) {   // (a mesh pipeline is made whole: the libraries here are cut for vertex input pipelines)
+        else if (!prewarm && !bg && gpl_on() && !P->generated && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative) {   // (a mesh pipeline is made whole: the libraries here are cut for vertex input pipelines)
             // The pipeline cache may already hold the optimized one (made in an earlier run): then it is made at once (a fraction of a millisecond), else linked from parts
             VkResult r = VK_PIPELINE_COMPILE_REQUIRED; uint64_t dns = 0, id[2];
             if (async != 2 && !crash_skip_sh(sh, id)) {

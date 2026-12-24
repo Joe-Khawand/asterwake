@@ -98,7 +98,7 @@ static int many_fits(const vka_shader *s) {
     return ub * most <= l->maxPerStageDescriptorUniformBuffers && ub * most <= l->maxDescriptorSetUniformBuffers &&
            sb * most + 4 <= l->maxPerStageDescriptorStorageBuffers && sb * most + 4 <= l->maxDescriptorSetStorageBuffers && (ub + sb) * most + 4 <= l->maxPerStageResources;
 }
-int vka_memu_many_now(void) { return V.memu_many_can ? VKA_ENV("DM_VK_MEMU_MANY", 0) : 0; }
+int vka_memu_many_now(void) { return V.memu_many_can ? VKA_ENV("DM_VK_MEMU_MANY", 1) : 0; }
 static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int many, int trial) {
     if (many && !many_fits(s)) return NULL;
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;

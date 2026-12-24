@@ -2615,20 +2615,26 @@ NVN_NOPROTO(nvnCommandBufferDrawMeshTasks, void, NVNcommandBuffer *c, int first,
 NVN_NOPROTO(nvnCommandBufferDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind) { rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, 1, 0, ind}); }
 // Several of them: (records, draws, stride) and (records, address of the GPU's draw count, most draws, stride), a stride below 1 meaning records without a gap, 8 bytes each (the
 // driver's code, sdk+0x6816e0, +0x6817e0, +0x680e20). Each is recorded as indirect draws; the count is applied on the GPU by the mesh emulation's setup pass, else on the CPU
-static void rec_mesh_multi(NVNcommandBuffer *c, uint64_t ind, uint64_t cnt, int n, int stride) {
-    enum { MESH_MULTI_MAX = 1024, MESH_RECORD = 8 };
-    if (stride < 1) stride = MESH_RECORD;
+static void rec_mesh_multi(NVNcommandBuffer *c, uint64_t ind, uint64_t cnt, int n, int stride, int d3) {
+    enum { MESH_MULTI_MAX = 1024, MESH_RECORD = 8, MESH_RECORD_3D = 12 };
+    if (stride < 1) stride = d3 ? MESH_RECORD_3D : MESH_RECORD;
     if (!ind || (ind | (unsigned)stride | cnt) & 3 || stride > 0xFFFF) { ONCE_LOG("[RED] mesh multi-draw of %d records at %#llx, stride %d, count at %#llx: not drawn", n, (unsigned long long)ind, stride, (unsigned long long)cnt); return; }
     if (n > MESH_MULTI_MAX) { ONCE_LOG("[RED] mesh multi-draw of up to %d draws: only the first %d are made", n, MESH_MULTI_MAX); n = MESH_MULTI_MAX; }
-    for (int i = 0; i < n; i++) rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, 1, 0, ind + (uint64_t)i * (uint64_t)stride, cnt, cnt ? i : 0, cnt ? (uint16_t)n : 0, cnt ? (uint16_t)stride : 0});
+    for (int i = 0; i < n; i++) rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, d3 ? NVN_MESH_3D_IND : 1, 0, ind + (uint64_t)i * (uint64_t)stride, cnt, i, cnt ? (uint16_t)n : 0, cnt ? (uint16_t)stride : 0});
 }
-NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind, int n, ptrdiff_t stride) { rec_mesh_multi(c, ind, 0, n, (int)stride); }
-NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirectCount, void, NVNcommandBuffer *c, NVNbufferAddress ind, NVNbufferAddress cnt, int max, ptrdiff_t stride) { rec_mesh_multi(c, ind, cnt, max, (int)stride); }
-// The translated task and mesh shaders read a workgroup's number in one dimension
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind, int n, ptrdiff_t stride) { rec_mesh_multi(c, ind, 0, n, (int)stride, 0); }
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasksIndirectCount, void, NVNcommandBuffer *c, NVNbufferAddress ind, NVNbufferAddress cnt, int max, ptrdiff_t stride) { rec_mesh_multi(c, ind, cnt, max, (int)stride, 0); }
+// In three dimensions x * y * z workgroups run, numbered from 0 in one row; the shaders find the three with the counts the driver leaves in c0 + DMSH_C0_MESH_GROUPS (its
+// draw macro at sdk+0xc94734). Indirect records are {x, y, z}, 12 bytes
 NVN_NOPROTO(nvnCommandBufferDrawMeshTasks3D, void, NVNcommandBuffer *c, int x, int y, int z) {
-    if (y == 1 && z == 1) h_nvnCommandBufferDrawMeshTasks(c, 0, x);
-    else if (x > 0 && y > 0 && z > 0) ONCE_LOG("[RED] DrawMeshTasks3D of %d x %d x %d workgroups: more than one dimension is not drawn yet", x, y, z);
+    enum { MESH_SIDE_MAX = 0x7FFF };   // (kept in 16 bits; the hardware's limit is below it)
+    if (x <= 0 || y <= 0 || z <= 0) return;
+    if (y > MESH_SIDE_MAX || z > MESH_SIDE_MAX || (int64_t)y * z > INT32_MAX / x) { ONCE_LOG("[RED] DrawMeshTasks3D of %d x %d x %d workgroups: too many, not drawn", x, y, z); return; }
+    rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, x * y * z, y | z << 16, 0, 0});
 }
+NVN_NOPROTO(nvnCommandBufferDrawMeshTasks3DIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind) { rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, NVN_MESH_3D_IND, 0, ind}); }
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasks3DIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind, int n, ptrdiff_t stride) { rec_mesh_multi(c, ind, 0, n, (int)stride, 1); }
+NVN_NOPROTO(nvnCommandBufferMultiDrawMeshTasks3DIndirectCount, void, NVNcommandBuffer *c, NVNbufferAddress ind, NVNbufferAddress cnt, int max, ptrdiff_t stride) { rec_mesh_multi(c, ind, cnt, max, (int)stride, 1); }
 #endif
 static void copy_view(view_t *dst, uint8_t *has, const NVNtextureView *v) { *has = v != NULL; if (v) *dst = *(const view_t *)v; }
 // Records with textures snapshot the texture objects (0x80 bytes each, after the record struct) and replay reads the snapshots: an NVN command no longer depends on the API object once recorded, and the game may finalize, free or reuse it before submitting.
@@ -2723,11 +2729,18 @@ FITS(ms_obj, NVNmultisampleState);
 _Static_assert(offsetof(ms_obj, locations) == 4, "sample location offset");
 NVN(nvnCommandBufferBindMultisampleState, void, NVNcommandBuffer *c, const NVNmultisampleState *st) {
     const ms_obj *m = (const ms_obj *)st;
+#ifdef __ANDROID__
+    if (m->sl_en && m->sl_grid) ONCE_LOG("[RED] multisample state with sample positions that differ from pixel to pixel: not applied, the driver's standard positions are used");
+    size_t size = m->sl_en ? sizeof(ms_pos_st) : sizeof(ms_st);
+#else
     if (m->sl_en) ONCE_LOG("[RED] multisample state with sample positions of its own: not applied, the driver's standard positions are used");
+    size_t size = sizeof(ms_st);
+#endif
     if (m->raster_samples > (m->samples ? m->samples : 1)) ONCE_LOG("[RED] multisample state with %d raster samples for %d colour samples: drawn with the colour samples alone", m->raster_samples, m->samples);
-    ms_st *r = (ms_st *)new_bind_state(c, 3, sizeof(ms_st));
+    ms_st *r = (ms_st *)new_bind_state(c, 3, size);
     *r = (ms_st){m->enable, m->samples, m->a2c, m->a2c_dither, m->raster_samples,
                  m->cov_mod, m->cov2color_en, m->cov2color_out, m->sl_en, m->sl_grid};
+    if (size > sizeof(ms_st)) memcpy(((ms_pos_st *)r)->pos, m->locations, NVN_SAMPLE_POS);
 }
 NVN(nvnCommandBufferBindPolygonState, void, NVNcommandBuffer *c, const NVNpolygonState *st) { bind_state(c, 4, st, sizeof(poly_st)); }
 NVN(nvnCommandBufferBindDepthStencilState, void, NVNcommandBuffer *c, const NVNdepthStencilState *st) { bind_state(c, 5, st, sizeof(ds_st)); }
@@ -3226,9 +3239,22 @@ NVN_NOPROTO(nvnProgramSetSubroutineLinkage, NVNboolean, NVNprogram *p, int n, co
     (void)p; if (n > 0 && maps) ONCE_LOG("[RED] ProgramSetSubroutineLinkage: %d subroutine maps are not linked: refused", n);
     return 0;
 }
-// The colours and brightness of the display a game's HDR picture was made for. The present is SDR and maps nothing by them
-NVN_NOPROTO(nvnWindowBuilderSetHdrDisplayMetadata, void, NVNwindowBuilder *b, float rx, float ry, float gx, float gy, float bx, float by, float wx, float wy, float high, float low) {
-    (void)b; (void)rx; (void)ry; (void)gx; (void)gy; (void)bx; (void)by; (void)wx; (void)wy; ONCE_LOGQ(nvn, "HDR display metadata: brightness %g to %g, not used by the present", low, high);
+// The colours and brightness of the display a game's HDR picture was made for: kept where the driver keeps them (builder + 0x40), past the older API's smaller builder, so a mark in
+// the builder says they are there. A window made from it takes them over. The present is SDR and maps nothing by them
+enum { WB_DISPLAY_AT = 0x40, HDR_DISPLAY_N = 10 };
+static const float hdr_display_defaults[HDR_DISPLAY_N] = {.64f, .33f, .30f, .60f, .15f, .06f, .3127f, .329f, .03f, 1000.f};
+#define WB_DISPLAY(b) ((float *)((uint8_t *)(b) + WB_DISPLAY_AT))
+NVN_NOPROTO(nvnWindowBuilderSetHdrDisplayMetadata, void, NVNwindowBuilder *b,
+            float rx, float ry, float gx, float gy, float bx, float by, float wx, float wy, float min_lum, float max_lum) {
+    const float v[HDR_DISPLAY_N] = {rx, ry, gx, gy, bx, by, wx, wy, min_lum, max_lum};
+    memcpy(WB_DISPLAY(b), v, sizeof v);
+    ((win_builder_t *)b)->has_display = 1;
+}
+NVN_NOPROTO(nvnWindowBuilderGetHdrDisplayMetadata, void, const NVNwindowBuilder *b,
+            float *rx, float *ry, float *gx, float *gy, float *bx, float *by, float *wx, float *wy, float *min_lum, float *max_lum) {
+    float *const out[HDR_DISPLAY_N] = {rx, ry, gx, gy, bx, by, wx, wy, min_lum, max_lum};
+    const float *v = ((const win_builder_t *)b)->has_display ? WB_DISPLAY(b) : hdr_display_defaults;
+    for (int i = 0; i < HDR_DISPLAY_N; i++) memcpy(out[i], &v[i], sizeof v[i]);
 }
 // How coverage scales colour when there are more raster samples than colour samples. The host draws with the colour samples alone, where the table has no use
 NVN_NOPROTO(nvnCommandBufferBindCoverageModulationTable, void, NVNcommandBuffer *c, const float *t) { (void)c; if (t) ONCE_LOGQ(nvn, "coverage modulation table %g %g %g %g: no use without extra raster samples", t[0], t[1], t[2], t[3]); }
@@ -3252,9 +3278,8 @@ NVN_NOPROTO(nvnWindowSetHdrDisplayMetadata, void, NVNwindow *w,
 NVN_NOPROTO(nvnWindowGetHdrDisplayMetadata, void, const NVNwindow *w,
             float *rx, float *ry, float *gx, float *gy, float *bx, float *by, float *wx, float *wy, float *min_lum, float *max_lum) {
     const win_ext_t *o = (const win_ext_t *)w;
-    static const float defaults[] = {.64f, .33f, .30f, .60f, .15f, .06f, .3127f, .329f, .03f, 1000.f};
     float v[10];
-    memcpy(v, o->base.has_display ? o->display : defaults, sizeof v);
+    memcpy(v, o->base.has_display ? o->display : hdr_display_defaults, sizeof v);
     *rx = v[0]; *ry = v[1];
     *gx = v[2]; *gy = v[3];
     *bx = v[4]; *by = v[5];
@@ -3268,6 +3293,8 @@ static int nvn_uses_stack_args(void *fn) {
 #ifdef __ANDROID__
     return fn == (void *)h_nvnWindowGetHdrDisplayMetadata ||
            fn == (void *)h_nvnWindowSetHdrDisplayMetadata ||
+           fn == (void *)h_nvnWindowBuilderGetHdrDisplayMetadata ||
+           fn == (void *)h_nvnWindowBuilderSetHdrDisplayMetadata ||
            fn == (void *)h_nvnDeviceConvertCooperativeVectorMatrix;
 #else
     (void)fn;
@@ -3382,6 +3409,10 @@ NVN(nvnWindowInitialize, NVNboolean, NVNwindow *w, const NVNwindowBuilder *b) {
     if (s->active < 0 || s->active > count) return 0;
     memset(o, 0, sizeof *o); o->magic = MAGIC('W', 'I', 'N', 'D'); o->native = s->native; o->ntex = count; o->interval = dm_fpslocker_interval(s->interval);
     o->active = s->active ? s->active : count;
+    if (s->has_display) {
+        memcpy(((win_ext_t *)w)->display, WB_DISPLAY(b), sizeof ((win_ext_t *)w)->display);
+        o->has_display = 1;
+    }
     if (s->has_metadata) {
         ((win_ext_t *)w)->metadata = s->metadata;
         o->has_metadata = 1;
@@ -6105,7 +6136,13 @@ NVN(nvnCommandBufferSetLineWidth, void, NVNcommandBuffer *c, float w) {
     (void)c; if (w != 1.0f) ONCE_LOGQ(nvn, "SetLineWidth %.2f: Metal has only 1-pixel lines", w);
 #endif
 }
-NVN(nvnCommandBufferSetPointSize, void, NVNcommandBuffer *c, float s) { (void)c; if (s != 1.f) ONCE_LOG("[RED] SetPointSize %g: not applied, a shader that writes no point size draws 1-pixel points", s); }
+NVN(nvnCommandBufferSetPointSize, void, NVNcommandBuffer *c, float s) {   // the size of points whose vertex shader writes none
+#ifdef __ANDROID__
+    if (s > 0 && __builtin_isfinite(s)) memcpy(new_bind_state(c, BIND_POINT_SIZE, sizeof s), &s, sizeof s);
+#else
+    (void)c; if (s != 1.f) ONCE_LOG("[RED] SetPointSize %g: not applied, a shader that writes no point size draws 1-pixel points", s);
+#endif
+}
 NVN(nvnCommandBufferSetPrimitiveRestart, void, NVNcommandBuffer *c, uint32_t en, int idx) { *REC(c, OP_PRIM_RESTART, p_prim_restart) = (p_prim_restart){(en & 0xff) != 0, (uint32_t)idx}; }
 #ifdef __ANDROID__
 static uint32_t exclusive_axis(int start, int extent) {
@@ -6183,7 +6220,9 @@ NVN_NOPROTO(nvnCommandBufferShadingRateImagePalette, void, NVNcommandBuffer *c, 
 }
 NVN_NOPROTO(nvnCommandBufferSetShadingRatePaletteMode, void, NVNcommandBuffer *c, uint32_t mode) { bind_state(c, BIND_RATE_MODE, &mode, sizeof mode); }
 NVN_NOPROTO(nvnCommandBufferBindShadingRateImage, void, NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v) {
-    (void)v; uint32_t on = t != NULL; bind_state(c, BIND_RATE_IMAGE, &on, sizeof on);
+    (void)v; p_rate_image p = {t != NULL, 0, t};
+    static int log = -1; if (log < 0) { const char *e = getenv("DM_VK_RATE_LOG"); log = e && atoi(e) > 0; }
+    bind_state(c, BIND_RATE_IMAGE, &p, log ? sizeof p : sizeof p.on);
 }
 NVN_NOPROTO(nvnCommandBufferSetRepresentativeFragmentTest, void, NVNcommandBuffer *c, uint32_t enable) {
     uint32_t on = (enable & 255) != 0;

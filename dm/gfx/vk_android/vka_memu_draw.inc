@@ -29,7 +29,7 @@ enum { MEMU_MAX = VKA_MEMU_ORDER_MAX };
 // occ: a draw of a task shader the occlusion test lists, with the source of its header (below: obuf / ooff its bank's rows 3-6 and row 771 in placed guest RAM, ovp its
 // viewport and depth range as drawn, oflags its depth fixup); ohdr: its header's place + 1 in the batch's pyramid buffer (0: it binds a header saying there is none)
 typedef struct { int ok, rec, indexed, points, soa, task, mesh; vka_shader *vs, *ts, *ms, *tcs, *mcs; vka_layout tl, ml; VkPipeline tp, mp;
-                 int tgrp, mgrp; int occ, ohdr; uint32_t oflags; float ovp[6]; VkBuffer obuf[2]; VkDeviceSize ooff[2]; } memu_ent;   // soa: its vertex order; tgrp, mgrp: the dispatch its task or mesh step shares + 1 (DM_VK_MEMU_MANY), 0 its own
+                 int tgrp, mgrp; int occ, ohdr; uint32_t oflags; c0_at c0[2]; float ovp[6]; VkBuffer obuf[2]; VkDeviceSize ooff[2]; } memu_ent;   // soa: its vertex order; tgrp, mgrp: the dispatch its task or mesh step shares + 1 (DM_VK_MEMU_MANY), 0 its own
 // A dispatch several draws of one shader share: its form, its members (batch entries, in the order their WorkgroupId.z counts them), the first one's writes (binding and type)
 typedef struct { vka_shader *cs; vka_layout lay; VkPipeline p; int st, n, room, at, pool; uint32_t nw; struct { uint32_t binding; VkDescriptorType type; } w[VKA_MEMU_MANY_BINDS]; } memu_grp;
 // soa, search: the batch's DM_VK_MESH_EMU_SOA and DM_VK_MESH_EMU_SEARCH, read once at its start, so a batch's compute forms, vertex shaders and records agree
@@ -46,6 +46,14 @@ uint64_t vka_memu_n_cross, vka_memu_n_dropped, vka_memu_n_nbar;   // entries mad
 uint64_t vka_memu_n_cond, vka_memu_n_cskip;   // entries made under a render condition not known ahead, those whose draw the condition skipped
 uint64_t vka_memu_n_vcut;   // entries given no mesh work: draws the vegetation cut omits (DM_VK_MESH_EMU_VCUT)
 uint64_t vka_memu_n_soa, vka_memu_n_soa_no;   // entries made component-major (DM_VK_MESH_EMU_SOA), entries the switch asked for whose indices did not fit
+// {x, y, z} of an indirect draw in three dimensions, copied to n places on the GPU a word at a time (a page boundary may separate them); 0, with nothing recorded, for a hole
+static int memu_copy_xyz(uint64_t addr, const c0_at *dst, int n) {
+    VkBuffer b[3]; VkDeviceSize o[3];
+    if ((addr & 3) || addr > UINT64_MAX - 11) return 0;
+    for (int i = 0; i < 3; i++) if (vka_buffer_run(addr + 4u * (unsigned)i, 4, &b[i], &o[i], NULL) != 4 || (o[i] & 3)) return 0;
+    for (int k = 0; k < n; k++) for (int i = 0; i < 3; i++) { VkBufferCopy c = {o[i], dst[k].off + 4u * (unsigned)i, 4}; vk.vkCmdCopyBuffer(g_cb, b[i], dst[k].buf, 1, &c); }
+    return 1;
+}
 // Read {count, first} on the GPU. A sparse page boundary can separate the two words.
 // Validate both before recording either copy so a hole cannot leave a partial draw.
 static inline int memu_copy_args(uint64_t addr, VkBuffer dst, VkDeviceSize off) {
@@ -288,7 +296,8 @@ static int memu_dispatch(const vka_dstate *d, int st, vka_shader *cs, const vka_
     for (int i = 0; i < n; i++) if ((r[i].what == VKA_R_TEX || r[i].what == VKA_R_IMG) && r[i].tid && (vka_tex_id_pending_rec(r[i].tid, r[i].dim, r[i].what == VKA_R_TEX) || (r[i].what == VKA_R_IMG && vka_tex_id_storage_pending(r[i].tid))))
         vka_tex_id_view(r[i].tid, g_cb, r[i].dim, wbf_view_of_binding(r[i].what == VKA_R_IMG, r[i].flags, DMSH_VK_BF_RW), NULL);   // (images first used: made now, outside the pass)
     g_w.n = g_noutputs = g_atlas_n = 0;
-    if (!stage_writes(d, st, cs, r, n, pool, NULL)) return MEMU_BIND_FAILED;
+    g_mesh_c0 = MB.e[idx].c0; int bound = stage_writes(d, st, cs, r, n, pool, NULL); g_mesh_c0 = NULL;
+    if (!bound) return MEMU_BIND_FAILED;
     if (!memu_own_writes(st, idx)) return MEMU_OCC_FAILED;
     if (!sets_push(lay, VK_PIPELINE_BIND_POINT_COMPUTE, pool)) return MEMU_SETS_FAILED;
     uint32_t pc[4] = {(uint32_t)idx, 0, 0, 0};
@@ -309,7 +318,7 @@ _Static_assert(MEMU_MAX == VKA_MEMU_RECS && VKA_MEMU_GROUPS == VKA_MEMU_RECS * V
 static void memu_group(int st) {
     for (int i = 0; i < MB.o.n; i++) {
         #define GRP(e) (st == 6 ? &(e)->tgrp : &(e)->mgrp)
-        #define FIT(e) ((e)->ok && !(e)->soa && !*GRP(e) && (st == 7 || ((e)->ts && !(e)->occ)))
+        #define FIT(e) ((e)->ok && !(e)->c0[0].buf && !(e)->c0[1].buf && !(e)->soa && !*GRP(e) && (st == 7 || ((e)->ts && !(e)->occ)))
         memu_ent *a = &MB.e[i]; if (!FIT(a)) continue;
         vka_shader *own = st == 6 ? a->tcs : a->mcs; int most = 0;
         for (int j = i; j < MB.o.n && most < VKA_MEMU_MANY_MAX; j++) most += FIT(&MB.e[j]) && (st == 6 ? MB.e[j].tcs : MB.e[j].mcs) == own;
@@ -487,7 +496,17 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
         r[VKA_MEMU_R_MAXG] = V.cs_groups < 65535 ? V.cs_groups : 65535;
         if (dw->ind) {   // {count, first}, as the GPU holds it now
             VkDeviceSize dst = MB.rec.off + ((VkDeviceSize)E->rec * VKA_MEMU_REC_WORDS + VKA_MEMU_R_COUNT) * 4;
-            if (!memu_copy_args(dw->ind, MB.rec.buf, dst)) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("indirect mesh draw record at %#llx not in placed guest RAM: skipped", (unsigned long long)dw->ind); return 1; }
+            int d3 = dw->instances == NVN_MESH_3D_IND, copied;
+            if (d3) {   // {x, y, z}: to the record, where the setup pass multiplies them, and to the c0 of each stage
+                c0_at to[3] = {{MB.rec.buf, MB.rec.off + (VkDeviceSize)E->rec * VKA_MEMU_REC_WORDS * 4}}; int nto = 1;
+                for (int st = ts ? 6 : 7; st < 8; st++) {
+                    vka_span s; if (!vka_scratch(vka_drv_size(st, 0), V.ub_align, &s)) return 1;
+                    vka_drv_fill_stage(&d->b, st, 0, 0, s.ptr, 0);
+                    E->c0[st - 6] = (c0_at){s.buf, s.off}; to[nto++] = (c0_at){s.buf, s.off + DMSH_C0_MESH_GROUPS};
+                }
+                copied = memu_copy_xyz(dw->ind, to, nto); r[VKA_MEMU_R_FLAGS] |= VKA_MEMU_F_XYZ;
+            } else copied = memu_copy_args(dw->ind, MB.rec.buf, dst);
+            if (!copied) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("indirect mesh draw record at %#llx not in placed guest RAM: skipped", (unsigned long long)dw->ind); return 1; }
             if (dw->mdi_cnt) {   // one record of a multi-draw: the setup pass compares its number with the count the GPU holds
                 VkBuffer cb; VkDeviceSize co;
                 if (!vka_indirect_range(dw->mdi_cnt, 4, &cb, &co) || (co & 3)) { VRED_ONCE("mesh multi-draw count at %#llx not in placed guest RAM: skipped", (unsigned long long)dw->mdi_cnt); return 1; }

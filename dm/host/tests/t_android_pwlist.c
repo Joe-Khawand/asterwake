@@ -78,17 +78,17 @@ static void test_records(void) {
         kk.provoking_last = last;
         const uint8_t *src = (const uint8_t *)&kk;
         CHECK(vka_pw_rec_ok(&g, src), "valid raster state");
-        CHECK(vka_pw_local_key(&g, src, 1, 1, 0, &live) == src, "retain first or last and clamp");
-        const uint8_t *effective = vka_pw_local_key(&g, src, 0, 0, 0, &live);
+        CHECK(vka_pw_local_key(&g, src, 1, 1, 1, 0, &live) == src, "retain first or last and clamp");
+        const uint8_t *effective = vka_pw_local_key(&g, src, 0, 0, 1, 0, &live);
         CHECK(!memcmp(effective, &first, g.klen) && kk.provoking_last == last, "foreign key follows device without changing the seed");
         CHECK(vka_pw_hash(&g, effective) == vka_pw_hash(&g, &first), "unsupported mode deduplicates with first");
     }
-    CHECK(vka_pw_local_key(&c, NULL, 0, 0, 0, &live) == NULL, "no graphics state in a compute key");
+    CHECK(vka_pw_local_key(&c, NULL, 0, 0, 1, 0, &live) == NULL, "no graphics state in a compute key");
     kk.raster_flags = 7;
     for (int cap = 0; cap < 4; cap++) {
         const uint8_t *src = (const uint8_t *)&kk;
         CHECK(vka_pw_rec_ok(&g, src), "valid exclusive raster state");
-        const uint8_t *local = vka_pw_local_key(&g, src, cap & 1, cap & 2, 0, &live);
+        const uint8_t *local = vka_pw_local_key(&g, src, cap & 1, cap & 2, 1, 0, &live);
         CHECK(local[offsetof(vka_gkey, raster_flags)] == 1 + 2 * cap && kk.raster_flags == 7, "apply independent device caps");
     }
     vka_gkey full = k;
@@ -98,13 +98,13 @@ static void test_records(void) {
         masked.disabled_samples = i;
         const uint8_t *src = (const uint8_t *)&masked;
         CHECK(vka_pw_rec_ok(&g, src), "valid coverage");
-        CHECK(vka_pw_local_key(&g, src, 1, 1, 0, &live) == src, "static coverage retained");
-        const uint8_t *local = vka_pw_local_key(&g, src, 1, 1, 1, &live);
+        CHECK(vka_pw_local_key(&g, src, 1, 1, 1, 0, &live) == src, "static coverage retained");
+        const uint8_t *local = vka_pw_local_key(&g, src, 1, 1, 1, 1, &live);
         CHECK(vka_pw_hash(&g, local) == vka_pw_hash(&g, &full) && masked.disabled_samples == i, "dynamic coverage deduplicates before prewarm");
     }
-    CHECK(vka_pw_local_key(&c, NULL, 0, 0, 1, &live) == NULL, "dynamic masks ignore compute records");
+    CHECK(vka_pw_local_key(&c, NULL, 0, 0, 1, 1, &live) == NULL, "dynamic masks ignore compute records");
     kk.raster_flags = 8;
-    CHECK(!vka_pw_rec_ok(&g, (const uint8_t *)&kk), "unknown raster flags");
+    CHECK(vka_pw_rec_ok(&g, (const uint8_t *)&kk) && vka_pw_local_key(&g, (const uint8_t *)&kk, 1, 1, 0, 0, &live)[offsetof(vka_gkey, raster_flags)] == 0, "own sample positions follow the device");
     // The identity ignores the in-memory bad flag and tells kinds apart (a mesh and a vertex record of the same keys are two pipelines)
     pwrec gb = g; gb.bad = 1; CHECK(vka_pw_hash(&g, &k) == vka_pw_hash(&gb, &k), "bad is not part of the identity");
     pwrec gm = g; gm.kind = VKA_PW_MESH; CHECK(vka_pw_hash(&g, &k) != vka_pw_hash(&gm, &k), "kinds differ");

@@ -27,7 +27,7 @@
     X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) \
     X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdBindVertexBuffers2) X(vkCmdBindIndexBuffer) \
     X(vkCmdDraw) X(vkCmdDrawIndexed) X(vkCmdDrawIndirect) X(vkCmdDrawIndexedIndirect) X(vkCmdDispatch) X(vkCmdDispatchIndirect) X(vkCmdDispatchBase) \
-    X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetDiscardRectangleEXT) X(vkCmdSetCullMode) X(vkCmdSetFrontFace) X(vkCmdSetPrimitiveTopology) \
+    X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetDiscardRectangleEXT) X(vkCmdSetSampleLocationsEXT) X(vkCmdSetCullMode) X(vkCmdSetFrontFace) X(vkCmdSetPrimitiveTopology) \
     X(vkCmdSetDepthTestEnable) X(vkCmdSetDepthWriteEnable) X(vkCmdSetDepthCompareOp) X(vkCmdSetDepthBoundsTestEnable) X(vkCmdSetDepthBounds) X(vkCmdSetStencilTestEnable) X(vkCmdSetStencilOp) \
     X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdSetStencilReference) X(vkCmdSetDepthBias) X(vkCmdSetDepthBiasEnable) \
     X(vkCmdSetRasterizerDiscardEnable) X(vkCmdSetPrimitiveRestartEnable) X(vkCmdSetBlendConstants) X(vkCmdSetLineWidth) X(vkCmdSetSampleMaskEXT) X(vkCmdSetFragmentShadingRateKHR) \
@@ -143,6 +143,7 @@ typedef struct { CB_FIELD uint32_t a, b, c, d; int32_t e; uint32_t f; } r_draw; 
 typedef struct { CB_FIELD VkBuffer b; VkDeviceSize o; uint32_t n, st; } r_ind;
 typedef struct { CB_FIELD VkBuffer b, cb2; VkDeviceSize o, o2; uint32_t n, st; } r_indc;   // an indirect-count draw: the records, the count, at most n records st bytes apart
 typedef struct { CB_FIELD uint32_t first, n; const void *p; } r_vps;   // viewports or scissors
+typedef struct { CB_FIELD uint32_t n; VkSampleLocationEXT p[8]; } r_sloc;
 typedef struct { CB_FIELD uint32_t v[5]; float f[4]; } r_val;               // the one-value states
 typedef struct { CB_FIELD VkPipelineBindPoint bp; VkPipelineLayout l; uint32_t set, n; const VkWriteDescriptorSet *w; } r_push;
 typedef struct { CB_FIELD uint32_t nb, na; const VkVertexInputBindingDescription2EXT *b; const VkVertexInputAttributeDescription2EXT *a; } r_vin;
@@ -325,6 +326,9 @@ static void VKAPI_CALL e_vkCmdSetSampleMaskEXT(VkCommandBuffer cb, VkSampleCount
     if (samples == VK_SAMPLE_COUNT_64_BIT) r->v[2] = mask[1];
     END();
 }
+static void VKAPI_CALL e_vkCmdSetSampleLocationsEXT(VkCommandBuffer cb, const VkSampleLocationsInfoEXT *i) {   // (a grid of one pixel, at most 8 samples: vka_draw.c)
+    DIRECT(vkCmdSetSampleLocationsEXT, cb, i); BEGIN(r_sloc, E_vkCmdSetSampleLocationsEXT, 0); r->n = i->sampleLocationsCount < 8 ? i->sampleLocationsCount : 8; memcpy(r->p, i->pSampleLocations, r->n * sizeof r->p[0]); END();
+}
 static void VKAPI_CALL e_vkCmdSetLineWidth(VkCommandBuffer cb, float w) { DIRECT(vkCmdSetLineWidth, cb, w); BEGIN(r_val, E_vkCmdSetLineWidth, 0); r->f[0] = w; END(); }
 static void VKAPI_CALL e_vkCmdSetFragmentShadingRateKHR(VkCommandBuffer cb, const VkExtent2D *e, const VkFragmentShadingRateCombinerOpKHR op[2]) {
     DIRECT(vkCmdSetFragmentShadingRateKHR, cb, e, op); BEGIN(r_val, E_vkCmdSetFragmentShadingRateKHR, 0); r->v[0] = e->width; r->v[1] = e->height; r->v[2] = op[0] | op[1] << 8; END();
@@ -432,6 +436,8 @@ static void run(const hdr *h) {
     case E_vkCmdSetPrimitiveRestartEnable: { C(r_val); R.vkCmdSetPrimitiveRestartEnable(r->cb, r->v[0]); break; }
     case E_vkCmdSetDepthBounds: { C(r_val); R.vkCmdSetDepthBounds(r->cb, r->f[0], r->f[1]); break; }
     case E_vkCmdSetBlendConstants: { C(r_val); R.vkCmdSetBlendConstants(r->cb, r->f); break; }
+    case E_vkCmdSetSampleLocationsEXT: { C(r_sloc); VkSampleLocationsInfoEXT i = {VK_STRUCTURE_TYPE_SAMPLE_LOCATIONS_INFO_EXT, .sampleLocationsPerPixel = (VkSampleCountFlagBits)r->n, .sampleLocationGridSize = {1, 1}, .sampleLocationsCount = r->n, .pSampleLocations = r->p};
+        R.vkCmdSetSampleLocationsEXT(r->cb, &i); break; }
     case E_vkCmdSetSampleMaskEXT: { C(r_val); R.vkCmdSetSampleMaskEXT(r->cb, (VkSampleCountFlagBits)r->v[0], &r->v[1]); break; }
     case E_vkCmdSetFragmentShadingRateKHR: { C(r_val); VkExtent2D e = {r->v[0], r->v[1]}; const VkFragmentShadingRateCombinerOpKHR op[2] = {r->v[2] & 255, r->v[2] >> 8}; R.vkCmdSetFragmentShadingRateKHR(r->cb, &e, op); break; }
     case E_vkCmdSetLineWidth: { C(r_val); R.vkCmdSetLineWidth(r->cb, r->f[0]); break; }
