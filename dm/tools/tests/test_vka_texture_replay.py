@@ -1793,6 +1793,7 @@ static int placed;
 #define vka_done() completed
 #define vka_rp_prep_fence() recording
 #define vka_addr_run(a,n,b,o) (placed ? (n) : 0)
+#define vka_buffer_run(a,n,b,o,p) (*(p) = (a), vka_addr_run(a,n,b,o))
 #define vka_rp_fence() recording
 #define vka_tbuf_wrote(a,n) ((void)0)
 #define vka_late_gpu(a,n) ((void)0)
@@ -1984,6 +1985,7 @@ static uint64_t vka_addr_run(uint64_t p, uint64_t n, VkBuffer *b, VkDeviceSize *
     uint64_t rest = 0x10000 - ((p - a) & 0xffff);
     return n < rest ? n : rest;
 }
+static uint64_t vka_buffer_run(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o, uint64_t *p) { if (p) *p = a; return vka_addr_run(a, n, b, o); }   // no virtual pool here
 // Guest pages may be CPU accessible but unreadable via process_vm_readv.
 static uint64_t dm_guest_read_mapped(void *out, uintptr_t p, size_t n) {
     reads++;
@@ -4005,6 +4007,7 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 typedef struct { struct { VkFormat view; } f; int format; unsigned elems; uint64_t addr, bytes; } tb_t;
 static tb_t tex = {{VK_FORMAT_R32_UINT}, 13, 16, 0x1000, 64};
 static int tb_of(int id, tb_t *t) { *t = tex; return id == 7; }
+static uint64_t vka_buffer_run(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o, uint64_t *p) { if (p) *p = a; return n; }   // no virtual pool here
 """
         vka_h = (DM / "gfx/vk_android/vka.h").read_text()
         code += vka_h[vka_h.index("typedef struct { VkDeviceMemory dm;"):].split("\n", 1)[0] + "\n"   # vka_imem: an image's memory
@@ -4074,6 +4077,7 @@ typedef struct { int id, format; uint64_t addr, bytes; uint32_t elems; fmt_t f; 
 // texture ID k: 16 * k texels at 0x10000 * k, an image whose memory is k MiB
 static int tb_of(int id, tb_t *t) { *t = (tb_t){id, 13, 0x10000ull * (unsigned)id, 64ull * (unsigned)id, 16u * (unsigned)id, {VK_FORMAT_R32_UINT, VK_FORMAT_R32_UINT, 4}}; return 1; }
 static uint64_t vka_addr_run(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o) { *b = VK_NULL_HANDLE; *o = 0; return n; }
+static uint64_t vka_buffer_run(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o, uint64_t *p) { if (p) *p = a; return vka_addr_run(a, n, b, o); }   // no virtual pool here
 static struct { VkDevice dev; struct { struct { uint32_t maxImageDimension1D, maxImageDimension2D; } limits; } props; } V = {.props.limits = {16384, 16384}};
 static uintptr_t made; static uint64_t size_of[MAXH], held, short_by, spare_mib, after_fence; static int gone[MAXH], binds, no_mem;
 static VkResult create_image(VkDevice d, const VkImageCreateInfo *c, const VkAllocationCallbacks *a, VkImage *o) {
