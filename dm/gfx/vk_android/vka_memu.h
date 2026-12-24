@@ -34,8 +34,8 @@ struct vka_shader *vka_memu_cs_of(struct vka_shader *s, int gl, int soa);   // i
 struct vka_lyh;
 struct vka_shader *vka_memu_parent_open(uint64_t key, struct vka_lyh **held);
 void vka_memu_parent_close(struct vka_shader *s, struct vka_lyh *held);
-unsigned vka_memu_orders(struct vka_shader *s);   // feasible arena orders for prediction (bit 0 vertex-major, bit 1 component-major)
-struct vka_shader *vka_memu_trial_cs(struct vka_shader *s, int form);   // private to one prediction
+unsigned vka_memu_orders(struct vka_shader *s);   // the arena orders that can come up (bit 0 vertex-major, bit 1 component-major)
+struct vka_shader *vka_memu_private_cs(struct vka_shader *s, int form);   // private to its caller (the preparation)
 void vka_memu_free_cs(struct vka_shader *s);
 struct vka_shader *vka_memu_vs_of(struct vka_shader *s, int soa);         // its vertex shader (a mesh shader's), NULL = not made
 struct vka_shader *vka_memu_by_key(uint64_t key);                // a compute form or vertex shader by its key (the prewarm list), NULL = none

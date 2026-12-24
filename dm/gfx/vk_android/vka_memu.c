@@ -79,7 +79,7 @@ static void derive_init(vka_shader *v, vka_shader *s, const dmsh_vk_entry *e, Vk
     v->frz_none = 1; v->memu = kind; v->e = e; v->key = e->key; v->chash = 0;
     if (kind == 2) { v->b = NULL; v->c1_len = 0; }
 }
-// Both the draw and the predictor build this module. Its entry is allocated with the shader.
+// Both the draw and the preparation build this module. Its entry is allocated with the shader.
 static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int trial) {
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
     uint32_t *w = vka_shader_memu_words(s, &nb, err, sizeof err);
@@ -120,7 +120,7 @@ void vka_memu_free_cs(vka_shader *s) {
         if (s->mods[i]) vk.vkDestroyShaderModule(V.dev, s->mods[i], NULL);
     free(s);
 }
-vka_shader *vka_memu_trial_cs(vka_shader *s, int form) {
+vka_shader *vka_memu_private_cs(vka_shader *s, int form) {
     int gl = vka_memu_tag_gl(form), soa = vka_memu_tag_soa(form);
     if ((gl && !(s->e->flags & DMSH_VK_F_GL_DEPTH)) || !(vka_memu_orders(s) & (1u << soa))) return NULL;
     return memu_make_cs(s, gl, soa, 1);

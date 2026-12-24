@@ -222,6 +222,7 @@
     X(DM_VK_HANG_S,              6.0, live, sync, "", 0, "=<s>: the seconds a fence may stay unreached before a GPU hang is declared") \
     X(DM_VK_HOLD_COMPUTE_DEVICE, 1, restart, pso, "", 0, "0: build the boot hold's library compute pipelines on the game device. By default Turnip with mapped cache entries uses a temporary device.") \
     X(DM_VK_HOLD_COMPUTE_S,      20, live, pso, "", 0, "=<s>: the longest one boot hold works on the library's compute pipelines no recorded key names; the next start goes on from...") \
+    X(DM_VK_HOLD_STOP_MS,        120000, live, pso, "", 0, "=<ms> (default 120000): the longest the boot hold waits after Skip or its end for the builds of the hold still compiling...") \
     X(DM_VK_HOOKDIR,             VKS_AT_USE, restart, dev, "", 0, "=<folder>: where libadrenotools' hook libraries are for DM_VK_DRIVER; default the folder libnxhost.so was...") \
     X(DM_VK_HOSTMEM,             0, restart, mem, "", 0, "=1: the instance and the device are made with an allocator of the replay's (vka_hostmem.c), and the memory...") \
     X(DM_VK_I64_PTR,             VKS_AT_USE, restart, shader, "", 0, "Lower pointer-only Int64 use to two 32-bit words. Enabled by default without shaderInt64.") \
@@ -399,10 +400,6 @@
     X(DM_VK_POOL_SWAP_LATE,      1, live, pool, "", 0, "0: a pool slot that gets a new image is written at once and an image is destroyed at its release, as before...") \
     X(DM_VK_POOL_SWAP_LATE_LIVE, 1, live, pool, "", 0, "0: a late pool slot swap looks for the old image in the map and the zombies only, not among the live images (default 1)") \
     X(DM_VK_POOL_SWAP_LATE_SAME, 1, live, pool, "", 0, "0: no late pool slot swap to the same image (default 1)") \
-    X(DM_VK_PREDICT,             0, restart, pso, "", 0, "1: in the boot hold, one recorded recipe for each declared program no recipe names, compiled into a prediction store and loaded when a draw needs it...") \
-    X(DM_VK_PREDICT_HEAVY,       2, restart, pso, "", 0, "=<n> (default 2): boot predictions with a .heavy shader compiling at once, each in an ordinary slot of the gate (1: one at a time; recorded keys' run alone)") \
-    X(DM_VK_PREDICT_MB,          1024, restart, pso, "", 0, "=<MiB> (default 1024): the most the boot predictions' store (DM_VK_PREDICT, <cache>.pstore) keeps on disk; nothing of it stays in memory") \
-    X(DM_VK_PREDICT_STOP_MS,     120000, live, pso, "", 0, "=<ms> (default 120000): the longest the boot hold waits after Skip or its end for the builds of the hold still compiling...") \
     X(DM_VK_PREFAULT,            VKS_AT_USE, restart, mem, "", 0, "0: placed maps are not faulted in after placing; a diagnostic to measure whether the driver needs it") \
     X(DM_VK_PIXEL_FIRST,         VKS_AT_USE, restart, pso, "", 0, "0 / 1: the pixel shader's descriptors come before the vertex shader's, so a pixel shader's library is made once for all vertex shaders it is drawn with; default 1 in a new store of shader parts, else as the store was made") \
     X(DM_VK_PRE_LAYOUT,          V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, pso, "", 0, "0 / 1: a vertex shader's library is made with its own bindings alone, once for all pixel shaders it is drawn with; default 1 on Turnip, 0 elsewhere (outside the Vulkan rules)") \

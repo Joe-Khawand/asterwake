@@ -6,14 +6,14 @@ import java.util.Locale;
  * The compiling-shaders screen's words and numbers (android/README.md, In-game notices; pure Java: dm/tools/tests/test_android_preparescreen.py runs it on the JVM).
  * While the host holds the game at its first submission to make the pipelines of earlier runs and of the game's profile (vka_pso.c, DM_VK_PREPARE), it answers
  * Native.prepareStatus() with "&lt;checked&gt; &lt;total&gt; &lt;seconds left or -1&gt; &lt;step&gt; &lt;builds being finished after a Skip&gt;" (an older host: the
- * first three); GameActivity shows the screen while that answer is not empty. One count over the hold's steps (recorded, compute, predicted pipelines, the slowest predicted ones), its total fixed
+ * first three); GameActivity shows the screen while that answer is not empty. One count over the hold's steps (recorded, compute pipelines), its total fixed
  * from the start; the step is a small line under it. A first Skip while builds run lets them finish ("Start now" then goes at once).
  * The text is Words' (res/values*&#47;strings.xml, keys boot_hold_*), English without a source.
  */
 final class PrepareScreen {
     private PrepareScreen() {}
 
-    /** The host's answer as {checked, total, seconds left (-1: not known yet), step (0 recorded, 1 compute, 2 predicted, 3 the slowest predicted), builds being finished}; null when there is
+    /** The host's answer as {checked, total, seconds left (-1: not known yet), step (0 recorded, 1 compute), builds being finished}; null when there is
      *  no hold to show (empty, or not three or five numbers) */
     static int[] parse(String s) {
         if (s == null) return null;
@@ -23,7 +23,7 @@ final class PrepareScreen {
             int done = Integer.parseInt(p[0]), total = Integer.parseInt(p[1]), eta = Integer.parseInt(p[2]);
             int step = p.length == 5 ? Integer.parseInt(p[3]) : 0, finishing = p.length == 5 ? Integer.parseInt(p[4]) : 0;
             if (total <= 0 || done < 0) return null;
-            return new int[] {Math.min(done, total), total, eta < 0 ? -1 : eta, Math.max(0, Math.min(step, 3)), Math.max(finishing, 0)};
+            return new int[] {Math.min(done, total), total, eta < 0 ? -1 : eta, Math.max(0, Math.min(step, 1)), Math.max(finishing, 0)};
         } catch (NumberFormatException e) {
             return null;
         }
@@ -34,12 +34,9 @@ final class PrepareScreen {
 
     static String title() { return Words.s("boot_hold_title", "Compiling pipelines"); }
 
-    /** The step under the count: "Recorded pipelines", "Compute pipelines", "Predicted pipelines", "Slowest predicted pipelines" */
+    /** The step under the count: "Recorded pipelines", "Compute pipelines" */
     static String step(int[] st) {
-        int s = st == null ? 0 : st[3];
-        return s == 3 ? Words.s("boot_hold_step_heavy", "Slowest predicted pipelines")
-                : s == 2 ? Words.s("boot_hold_step_predicted", "Predicted pipelines")
-                : s == 1 ? Words.s("boot_hold_step_compute", "Compute pipelines") : Words.s("boot_hold_step_recorded", "Recorded pipelines");
+        return st != null && st[3] == 1 ? Words.s("boot_hold_step_compute", "Compute pipelines") : Words.s("boot_hold_step_recorded", "Recorded pipelines");
     }
 
     /** "812 of 1,875" */

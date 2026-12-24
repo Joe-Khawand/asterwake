@@ -20,7 +20,7 @@ The GPU compiles recorded pipelines before play. The first launch and a launch a
 
 ## Recommended settings
 
-The game recommends the **Performance** preset and **Full vegetation** on. On Adreno 740 with Turnip it also recommends **SGSR 1** and **Predict unseen pipelines**.
+The game recommends the **Performance** preset and **Full vegetation** on. On Adreno 740 with Turnip it also recommends **SGSR 1**.
 
 Once the app verifies an Adreno 740 with the current bundled Universal v3, it recommends **Skip graphics waits** on and **Skip occlusion counts** off. The game keeps real visibility results. These two recommendations apply only to this game on that configuration. Your manual choices take priority. See [GPU drivers](GPU-Drivers).
 

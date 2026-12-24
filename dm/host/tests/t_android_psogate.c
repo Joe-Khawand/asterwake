@@ -195,7 +195,7 @@ int main(void) {
     int fifo_last = (NS + NF) * 5;   // every job before the last frame one ran first, one at a time
     CHECK(one < fifo_last / 2, "frame first beats arrival order by more than half (%d against %d)", one, fifo_last);
 
-    // The hold's time left: the current step's own pace, started again at a new step (recorded keys fast, .heavy predictions one at a time)
+    // The hold's time left: the current step's own pace, started again at a new step (recorded keys fast, .heavy ones one at a time)
     {
         vkpg_eta e = {.step = -1}; uint32_t done = 0; double s = 0; int left = 0;
         CHECK(vkpg_eta_left(&e, 0, s, done, 3000) == -1, "no time at the start");

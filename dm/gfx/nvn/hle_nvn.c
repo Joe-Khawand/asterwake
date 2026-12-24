@@ -1952,8 +1952,6 @@ NVN_NOPROTO(nvnProgramGetDeviceComputeMemorySize, size_t, const NVNprogram *p) {
 NVN_NOPROTO(nvnProgramGetSubtileSize, int, const NVNprogram *p) { return (int)program_stage_query(p, 1); }
 #endif
 // A stage's key only if nvnProgramSetShaders computed it (its code was in a pool): prog_key would hash it now, and a code area filled in later would then keep a wrong key
-// Every stage key nvnProgramSetShaders computed, from one look at the table (the boot predictor's declaration, vka_shader.c prog_declare): bit i of the result = key[i] set
-unsigned nvn_prog_keys_ready(const prog_t *p, uint8_t key[6][8]) { prog_keys_t *k = pk_get(p, 0); if (!k) return 0; memcpy(key, k->key, sizeof k->key); return k->ok; }
 int nvn_prog_key_ready(const prog_t *p, unsigned st, uint8_t key[8]) { prog_keys_t *k = st < 6 && st < p->nstage ? pk_get(p, 0) : NULL; if (!k || !(k->ok >> st & 1)) return 0; memcpy(key, k->key[st], 8); return 1; }
 // The Android frame replayer (vka_replay.c): a captured program's stage keys (its shader data is not in the capture)
 nvn_compute_tail nvn_prog_compute_tail(const prog_t *p) {

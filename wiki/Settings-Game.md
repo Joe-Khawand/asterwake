@@ -32,11 +32,6 @@ When both formats are available, **Original format** and **NX** select the next 
 - **When to toggle:** off if you want the game to wait for a complete shader library (a Prepare of all shaders, or an imported library) before it starts.
 - **Default:** on.
 
-## Predict unseen pipelines
-- **What it does:** guesses the graphics pipelines of places you have not visited yet and builds them once, in the *Compiling pipelines* screen when the game starts, so a first visit stutters less. Uses up to 1 GB of storage and almost no memory.
-- **When to toggle:** on if first visits to new areas stutter; off to start faster (only recorded pipelines are built).
-- Usually off. Ocarina of Time recommends it on with Turnip on Adreno 740.
-
 ## Prepare the newer version
 - **What it does:** shown under **Files and mods** > **Pack** when you have added a newer version of a game that is not prepared yet. The older version stays playable until the newer one is ready. Tap the row to start preparing it.
 

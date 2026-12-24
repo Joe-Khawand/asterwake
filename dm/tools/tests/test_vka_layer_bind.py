@@ -39,7 +39,7 @@ PRE = r"""
 #define VRED_ONCE(...) ((void)0)
 typedef struct { unsigned nstage; struct { uint64_t data; } sd[2]; uint64_t serial; } prog_t;
 typedef struct { dmsh_vk_entry e[16]; } vka_shlib;
-typedef struct { const vka_shlib *lib; const dmsh_vk_entry *e; uint64_t key, chash; uint32_t varyings; int bad, pred_only; } vka_shader;
+typedef struct { const vka_shlib *lib; const dmsh_vk_entry *e; uint64_t key, chash; uint32_t varyings; int bad; } vka_shader;
 typedef struct { uint64_t key; vka_shader *sh; const vka_shlib *lib; uint64_t ch; } shent;
 static shent table[8], *g_sh = table;
 static size_t g_shcap = 8;
@@ -218,18 +218,14 @@ int main(void) {
     mesh[0] = layer_v; mesh[1] = &replacement[5];
     layer_stale(0); vka_layer_pair(&d, &d, mesh);
     assert(mesh[0] == layer_v && mesh[1] == &shader[5]);
-    // A refreshed layer owns distinct shaders for the same key. Other keys, failed and
-    // speculative entries in its probe chain must never replace the one used previously.
+    // A refreshed layer owns distinct shaders for the same key. Other keys and failed
+    // entries in its probe chain must never replace the one used previously.
     vka_shader seen = *layer_v, rejected = *layer_v;
     seen.varyings = rejected.varyings = 0x27f; seen.chash = 4; rejected.bad = 1;
     g_lib.e[4].key = 0; shader[5].varyings = 0x208;
     table[4] = (shent){12, &seen, &g_ly_tag, 4};
     table[5] = (shent){4, &rejected, &g_ly_tag, 5};
     table[6] = (shent){4, &seen, &g_ly_tag, 4};
-    seen.pred_only = 1;
-    layer_stale(0); vka_layer_pair(&d, &d, mesh);
-    assert(mesh[0] == layer_v);
-    seen.pred_only = 0;
     layer_stale(0); vka_layer_pair(&d, &d, mesh);
     assert(mesh[0] == &seen && mesh[1] == &shader[5]);
     // Alternating between geometry and direct paths must not evict the other binding.

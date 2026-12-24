@@ -479,7 +479,6 @@ int nvn_tex_mirror_t2t(const tex_t *s, unsigned sl, unsigned ss, const NVNcopyRe
 // a stage whose code area was not yet in any memory pool then is computed the first time it is asked for. Returns 0 = no such stage
 int prog_key(const prog_t *p, unsigned stage, uint8_t key[8]);
 int nvn_prog_key_ready(const prog_t *p, unsigned stage, uint8_t key[8]);   // the stage's key when nvnProgramSetShaders computed it; 0 = not yet (prog_key would compute it)
-unsigned nvn_prog_keys_ready(const prog_t *p, uint8_t key[6][8]);   // all of them at once: bit i set = stage i's key, as nvn_prog_key_ready gives it
 // Compact layout in the seven formerly zero bytes of cap_prog. No guest
 // address or shader data travels with it. A zero tag means no layout.
 typedef struct {

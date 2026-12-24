@@ -705,6 +705,7 @@ DM_VK_HANG_EXIT	developer	Graphics			text			both
 DM_VK_HANG_S	developer	Graphics			text			both							
 DM_VK_HOLD_COMPUTE_DEVICE	developer	Memory			text		1	both							
 DM_VK_HOLD_COMPUTE_S	developer	Graphics			text			both							
+DM_VK_HOLD_STOP_MS	developer	Performance			text			both							
 DM_VK_HOOKDIR	developer	Diagnostics			text			both							
 DM_VK_HOSTMEM	developer	Diagnostics			text			both							
 DM_VK_I64_PTR	developer	Graphics			text		1 where the device reports no shaderInt64, 0 elsewhere	both							
@@ -885,10 +886,6 @@ DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both
 DM_VK_POOL_SWAP_LATE	developer	Graphics			text			both							
 DM_VK_POOL_SWAP_LATE_LIVE	developer	Graphics			text			both							
 DM_VK_POOL_SWAP_LATE_SAME	developer	Diagnostics			text			both							
-DM_VK_PREDICT	advanced	Performance	Predict unseen pipelines	first visits to new places stutter; it lengthens the first Compiling pipelines screen once to cut those stalls	toggle	Off=0;On=1	Off: only recorded pipelines are made in the boot hold	game	Not yet measured on a device. The predictions are kept in a file of their own (up to 256 MB on disk), not in memory.	Game settings > Predict unseen pipelines					
-DM_VK_PREDICT_HEAVY	developer	Performance			text			both							
-DM_VK_PREDICT_MB	developer	Performance			text			both							
-DM_VK_PREDICT_STOP_MS	developer	Performance			text			both							
 DM_VK_PREFAULT	developer	Diagnostics			text			both							
 DM_VK_PREPARE	developer	Graphics			text		1: the game waits at its start until the pipelines of earlier runs are made	both							
 DM_VK_PREPARE_CACHED	developer	Performance			text			both							

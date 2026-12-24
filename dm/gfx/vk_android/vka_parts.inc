@@ -43,8 +43,8 @@ static uint32_t *pt_find(uint64_t id) {   // the part's slot, or the free one it
     return &g_pt_slot[s];
 }
 static uint64_t pt_check(const ptrec *r) { ptrec c = *r; c.check = 0; uint64_t h = vka_pw_fnv(&c, sizeof c, VKA_PW_FNV0); return h ? h : 1; }
-static void pt_header(vkps_hdr *h) {
-    vkps_header(h, V.props.pipelineCacheUUID, vkps_tu_debug(getenv("TU_DEBUG"))); memcpy(h->magic, "NXVKPT02", 8);   // (its compile options, not a library: ptrec.id)
+static void pt_header(vkpt_hdr *h) {
+    vkpt_header(h, V.props.pipelineCacheUUID, vkpt_tu_debug(getenv("TU_DEBUG")));   // (its compile options, not a library: ptrec.id)
 }
 static void pt_close(void) {
     if (g_pt_fd >= 0) close(g_pt_fd);
@@ -53,7 +53,7 @@ static void pt_close(void) {
 }
 // The index read (more: room for that many new parts, 0 = a game's start, which only reads). 0 = no usable store
 static int pt_open(uint32_t more) {
-    char path[1100], ix[1120]; vkps_hdr want, h; struct stat st, bs;
+    char path[1100], ix[1120]; vkpt_hdr want, h; struct stat st, bs;
     if (!g_pc_path[0] || !V.cache_ctl) return 0;
     snprintf(path, sizeof path, "%s.parts", g_pc_path); snprintf(ix, sizeof ix, "%s.idx", path);
     pt_header(&want); pt_close();
@@ -83,7 +83,7 @@ static int pt_put(ptrec *r, const uint8_t *blob, uint32_t len, uint32_t raw) {  
     pthread_mutex_lock(&g_pt_mu);
     ptrec w = {.id = r->id, .off = g_pt_end, .sum = vka_pw_fnv(blob, len, VKA_PW_FNV0), .len = len, .raw = raw}; w.check = pt_check(&w);
     uint32_t n = atomic_load(&g_pt_disk);
-    int ok = (!len || pwrite(g_pt_fd, blob, len, (off_t)w.off) == (ssize_t)len) && pwrite(g_pt_ix, &w, sizeof w, (off_t)(sizeof(vkps_hdr) + n * sizeof w)) == sizeof w;
+    int ok = (!len || pwrite(g_pt_fd, blob, len, (off_t)w.off) == (ssize_t)len) && pwrite(g_pt_ix, &w, sizeof w, (off_t)(sizeof(vkpt_hdr) + n * sizeof w)) == sizeof w;
     if (ok) { *r = w; g_pt_end += len; atomic_store(&g_pt_disk, n + 1); }
     pthread_mutex_unlock(&g_pt_mu);
     return ok;
@@ -94,7 +94,7 @@ static int pt_put(ptrec *r, const uint8_t *blob, uint32_t len, uint32_t raw) {  
 static const char pt_pixel_first[] = "pixel bindings first\n";
 int vka_parts_order(void) {
     const int fresh = vka_importing;
-    char base[1024], path[1120], made[2048]; vkps_hdr want, h; struct stat st; FILE *f;
+    char base[1024], path[1120], made[2048]; vkpt_hdr want, h; struct stat st; FILE *f;
     if (!parts_on()) return 0;
     pc_name(base, sizeof base); if (!base[0]) return 0;
     snprintf(path, sizeof path, "%s.parts.idx", base); if (!(f = fopen(path, "rb"))) return fresh;
@@ -288,7 +288,7 @@ static uint32_t pt_pairs(ptpair **out) {
 static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped) { pass_progress("parts", done, n, skipped); }   // (a full store counts as done, with the rest as skipped)
 // The blobs of parts no pair uses any more (an update changed their shaders) are let go once they are the larger half (a rewrite then costs less than it frees): the used ones into new files, the index last
 static int pt_compact(const uint8_t *used, uint32_t more) {
-    char path[1100], ix[1120], np[1120]; vkps_hdr h; uint32_t n = 0; uint64_t end = 0; uint8_t *b = NULL; int ok = 1;
+    char path[1100], ix[1120], np[1120]; vkpt_hdr h; uint32_t n = 0; uint64_t end = 0; uint8_t *b = NULL; int ok = 1;
     snprintf(path, sizeof path, "%s.parts", g_pc_path); snprintf(ix, sizeof ix, "%s.idx", path); snprintf(np, sizeof np, "%s.new", path);
     int fd = open(np, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     ptrec *r = calloc(g_pt_n + 1, sizeof *r);

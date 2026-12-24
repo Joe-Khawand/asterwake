@@ -46,7 +46,7 @@ class Wiring(unittest.TestCase):
         for f in sorted(res.glob('values*/strings.xml')):
             t = f.read_text(encoding='utf-8')
             if 'name="boot_hold_title"' not in t: continue
-            for k in ('boot_hold_step_recorded', 'boot_hold_step_compute', 'boot_hold_step_predicted', 'boot_hold_step_heavy', 'boot_hold_finishing', 'boot_hold_start_now'):
+            for k in ('boot_hold_step_recorded', 'boot_hold_step_compute', 'boot_hold_finishing', 'boot_hold_start_now'):
                 self.assertIn('name="%s"' % k, t, f)
 
     def test_shader_libraries_line_is_wired(self):
@@ -79,8 +79,8 @@ class Screen(unittest.TestCase):
         self.assertEqual(self.java('parse', '3 1875 -1'), '3 1875 -1 0 0')
         self.assertEqual(self.java('parse', '1900 1875 0'), '1875 1875 0 0 0')   # more taken than listed (the threads count as they take): capped
         self.assertEqual(self.java('parse', '900 1875 30 1 4'), '900 1875 30 1 4')
-        self.assertEqual(self.java('parse', '900 1875 30 3 0'), '900 1875 30 3 0')
-        self.assertEqual(self.java('parse', '900 1875 30 7 0'), '900 1875 30 3 0')   # an unknown step: the last one
+        self.assertEqual(self.java('parse', '900 1875 30 0 0'), '900 1875 30 0 0')
+        self.assertEqual(self.java('parse', '900 1875 30 7 0'), '900 1875 30 1 0')   # an unknown step: the last one
         for s in ('-', '', '812 1875', 'a b c', '5 0 3', '1 2 3 4', '1 2 3 4 5 6'):
             self.assertEqual(self.java('parse', s if s else '-'), 'null', s)
 
@@ -97,9 +97,7 @@ class Screen(unittest.TestCase):
         self.assertEqual(self.java('words', '812 1875 41'), 'Compiling pipelines|Recorded pipelines|Skip')
         self.assertEqual(self.java('words', '812 1875 41 0 0'), 'Compiling pipelines|Recorded pipelines|Skip')
         self.assertEqual(self.java('words', '900 1875 30 1 0'), 'Compiling pipelines|Compute pipelines|Skip')
-        self.assertEqual(self.java('words', '900 1875 30 2 0'), 'Compiling pipelines|Predicted pipelines|Skip')
-        self.assertEqual(self.java('words', '900 1875 30 2 4'), 'Compiling pipelines|Predicted pipelines|Start now')
-        self.assertEqual(self.java('words', '1800 1875 600 3 0'), 'Compiling pipelines|Slowest predicted pipelines|Skip')
+        self.assertEqual(self.java('words', '900 1875 30 1 4'), 'Compiling pipelines|Compute pipelines|Start now')
 
 
 if __name__ == '__main__':

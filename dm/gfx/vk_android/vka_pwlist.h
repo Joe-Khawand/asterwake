@@ -46,7 +46,7 @@ static inline uint64_t vka_pw_hash(const pwrec *r, const void *kb) { pwrec c = *
 // Vk enum bounds the check uses (vka_pso.c asserts them against the Vulkan headers)
 enum { VKA_PW_TOPO_MAX = 10 /* PATCH_LIST */, VKA_PW_POLY_MAX = 2 /* POINT */, VKA_PW_LOGIC_MAX = 15 /* SET */, VKA_PW_BLENDF_MAX = 18 /* ONE_MINUS_SRC1_ALPHA */, VKA_PW_BLENDOP_MAX = 4 /* MAX */,
        VKA_PW_FS_VARIANT_MAX = 4 /* VKA_FS_RETYPE */ };
-// Apply the live device mode once, before deduplication, prediction and prewarm. Input is a validated record.
+// Apply the live device mode once, before deduplication and prewarm. Input is a validated record.
 static inline const uint8_t *vka_pw_local_key(const pwrec *r, const uint8_t *kb, int provoking_last, int discard_rect, int dynamic_mask, vka_gkey *copy) {
     unsigned unsupported = (provoking_last ? 0 : 2) | (discard_rect ? 0 : 4);
     if (vka_pw_is_compute(r->kind)) return kb;

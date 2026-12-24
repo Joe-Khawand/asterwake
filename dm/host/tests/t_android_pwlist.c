@@ -81,7 +81,7 @@ static void test_records(void) {
         CHECK(vka_pw_local_key(&g, src, 1, 1, 0, &live) == src, "retain first or last and clamp");
         const uint8_t *effective = vka_pw_local_key(&g, src, 0, 0, 0, &live);
         CHECK(!memcmp(effective, &first, g.klen) && kk.provoking_last == last, "foreign key follows device without changing the seed");
-        CHECK(vka_pw_hash(&g, effective) == vka_pw_hash(&g, &first), "unsupported mode deduplicates with first before prediction");
+        CHECK(vka_pw_hash(&g, effective) == vka_pw_hash(&g, &first), "unsupported mode deduplicates with first");
     }
     CHECK(vka_pw_local_key(&c, NULL, 0, 0, 0, &live) == NULL, "no graphics state in a compute key");
     kk.raster_flags = 7;

@@ -30,8 +30,7 @@ Adreno 740) with The Legend of Zelda: Ocarina of Time and Kirby Air Riders.
 
 - **Pipelines before play.** The game clock waits while the GPU compiles known pipelines. Ocarina of Time comes
   with 5,596 starter recipes. The app also remembers pipelines you discover. **Skip** lets you continue once active
-  builds finish. **Predict unseen pipelines** tries extra combinations and is recommended for Ocarina on Adreno 740
-  with Turnip.
+  builds finish.
 - **Shaders while playing.** Games with a bundled profile and a writable shader cache can start before translation
   finishes when this option is enabled. Games with generated profiles need a shader library first.
 - **Background pipelines** (on by default). A pipeline a game needs and the cache lacks is built on background

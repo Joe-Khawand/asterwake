@@ -736,7 +736,7 @@ $(B)/t_android_buildset: t_android_buildset.c $(VKA)/vka_buildset.h $(VKA)/vka_s
 
 # A program's shader libraries made ahead: the state guessed from earlier keys, the known programs (vka_libsahead.h; vka_pso.c la_main, DM_VK_PSO_LIBS_AHEAD)
 run: $(B)/t_android_libsahead
-$(B)/t_android_libsahead: t_android_libsahead.c $(VKA)/vka_predict.h $(VKA)/vka_pwlist.h $(VKA)/vka_libsahead.h $(VKA)/vka_gkey.h | $(B)
+$(B)/t_android_libsahead: t_android_libsahead.c $(VKA)/vka_partshdr.h $(VKA)/vka_pwlist.h $(VKA)/vka_libsahead.h $(VKA)/vka_gkey.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_libsahead.c
 # Of the parts loaded ahead the newest stay (vka_partslive.h; vka_pso.c la_sweep, DM_VK_PARTS_KEEP)
 run: $(B)/t_android_partslive

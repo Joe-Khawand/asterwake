@@ -84,7 +84,7 @@ static inline int vkpg_cap_default(int turnip) { return turnip ? 1 : VKPG_CAP; }
 // more gets made while the game waits; lost: the device is lost (vka_hung). Every way out but the limit is a state in which waiting cannot make anything more
 enum { VKPG_HOLD_ON = 0, VKPG_HOLD_OFF, VKPG_HOLD_DONE, VKPG_HOLD_LOST, VKPG_HOLD_STALLED, VKPG_HOLD_LIMIT };
 // The boot hold's time left (nxhost_pso_prepare_status): from the pace of its current step, a moving average over about VKPG_ETA_TAU_S that starts again when the step
-// changes. The steps go at very different paces (recorded keys mostly from the driver's cache, .heavy predictions one at a time at a second or more each), so the
+// changes. The steps go at very different paces (recorded keys mostly from the driver's cache, .heavy ones one at a time at a second or more each), so the
 // pace of the whole hold so far promised far too little at its end. -1 until the step has run VKPG_ETA_MIN_S. Start with step -1
 enum { VKPG_ETA_TAU_S = 20, VKPG_ETA_MIN_S = 5 };
 typedef struct { int step; double t0, t, rate; uint32_t done; } vkpg_eta;

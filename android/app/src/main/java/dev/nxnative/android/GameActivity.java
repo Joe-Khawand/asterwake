@@ -363,7 +363,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * (vka_pso.c, DM_VK_PREPARE), and answers Native.prepareStatus() while that hold runs past a second. Polled every 300 ms over the run's first 3 minutes until it shows,
      * then until the hold ends (this fork's hold has no time limit by default); it covers the picture (the game draws nothing meanwhile), a ring and the count, the time left,
      * and Skip, which ends the hold; while builds run, a first Skip lets them finish and turns the button into Start now, which ends it at once. One count over the
-     * hold's steps (recorded, compute, predicted pipelines) with its total fixed from the start; the step is a small line under it. Once per run
+     * hold's steps (recorded, compute pipelines) with its total fixed from the start; the step is a small line under it. Once per run
      */
     private static boolean prepareDone;
     private FrameLayout prepareView;
@@ -743,7 +743,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (!Prefs.layerBuild(this, id)) env.add("DM_VK_LAYER=0");   // Game settings › Shaders while playing off: no run-time shader layer (the game then needs a library, as before)
         env.add("DM_VK_PSO_ASYNC=" + (Prefs.psoAsync(this, id) ? 2 : 0));   // Game settings › Background pipelines (an env.txt line of the player's comes later and wins)
         if (ComputeProgress.partsBuilt(this, id, runProfileKey)) env.add("DM_VK_PREWARM_SEED=0");   // nine minutes at Ocarina of Time's first start for less than the parts give (the Thor, 2026-12-22)
-        else if (Prefs.predictPipelines(this, id)) env.add("DM_VK_PREDICT=1");   // Game settings › Predict unseen pipelines (an owned row: AdvancedSettings.active leaves it out)
         if (Prefs.ramSaver(this, id) || Prefs.ownRamSaver(this, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(this, id));   // Game settings › RAM saver: 1 On (70% of MemTotal for the process, one background compile in play), 2 Strong (also softest textures, fewer pipelines made ahead); env.txt lines win
         // (Game settings › Texture detail is the Advanced rows DM_VK_TEX_SOFT and DM_VK_TEX_SOFT_LEVELS: they come with the Advanced lines; unset, Automatic: full detail until memory runs short)
         String padMap = Prefs.padMap(this, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names

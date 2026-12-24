@@ -7,7 +7,7 @@ Back to the [guides](README.md).
 
 - On supported Adreno devices, Ocarina of Time defaults to the bundled [Universal v3 driver](gpu-drivers.md).
   The game recommends the **Performance** preset and **Full vegetation** on.
-- On Adreno 740 with Turnip, the game also recommends **SGSR 1** and **Predict unseen pipelines**.
+- On Adreno 740 with Turnip, the game also recommends **SGSR 1**.
   With Universal v3, see the [visibility settings](gpu-drivers.md#visibility-settings) for the recommended query options.
 - **Version:** only version 2.0 is tested. Other versions get a warning, and you can still try them.
 - The game plays with full vegetation. Intermittent white flashes and road texture corruption remain under investigation.

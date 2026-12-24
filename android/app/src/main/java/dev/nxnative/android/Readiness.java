@@ -286,7 +286,7 @@ final class Readiness {
     }
 
     /** Game settings › GPU driver features: the TU_DEBUG flag that turns each one from the driver's default to the other state (R.array.game_driver_features, in this order).
-     *  All of them act only while commands are recorded, so prepared shaders stay valid (vka_predict.h vkps_tu_debug has the same list). A driver ignores a flag it lacks */
+     *  All of them act only while commands are recorded, so prepared shaders stay valid (vka_partshdr.h vkpt_tu_debug has the same list). A driver ignores a flag it lacks */
     static final String[] DRIVER_FEATURES = {"forcecb", "no_tess_gmem", "no_copy_batch", "no_pipeline_draw_state", "no_eocb_clean"};
     /** Whether a feature is on when the driver decides (only the first one is off) */
     static boolean driverFeatureDefault(int k) { return k > 0; }

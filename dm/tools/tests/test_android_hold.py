@@ -1,0 +1,359 @@
+"""The boot hold (Compiling pipelines; dm/gfx/vk_android/vka_pso.c), checked on the real source with small stubs: its end while a build is still compiling, the library's
+compute pass and its record, and the files of the old pipeline guesses deleted"""
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+VK = Path(__file__).resolve().parents[2] / 'gfx/vk_android'
+REPO = Path(__file__).resolve().parents[3]
+
+
+def section(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i)]
+
+
+def hold_fixture():
+    """The boot hold and the gate of vka_pso.c with small stubs"""
+    pso = (VK / 'vka_pso.c').read_text()
+    fixture = r'''
+#include "vka_psogate.h"
+#include "vka_pwbusy.h"
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <time.h>
+#include <unistd.h>
+static int stop_ms = 300;
+#define VKA_ENV(key, value) (!strcmp(key, "DM_VK_HOLD_STOP_MS") ? stop_ms : !strcmp(key, "DM_VK_PREPARE_SHOW_MS") ? 0 : (value))
+#define VLOG(...) ((void)0)
+#define VLOGQ(...) ((void)0)
+#define VRED(...) ((void)0)
+static pid_t reniced;
+#define setpriority(which, who, prio) (reniced = (pid_t)(who), 0)
+static pid_t gettid(void) { uint64_t t; pthread_threadid_np(NULL, &t); return (pid_t)(t & 0x7fffffff) + 1; }
+static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
+static int vka_hung(void) { return 0; }
+static pthread_mutex_t g_prep_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_prep_cv = PTHREAD_COND_INITIALIZER;
+static _Atomic int g_prep, g_gate_t, g_pso_paused; static uint64_t g_prep_t0;
+static _Atomic unsigned g_pw_checked, g_pw_made, g_pw_had, g_pw_bad, g_pw_left, g_pw_done; static unsigned g_pw_target; static int g_pw_threads = 1;
+static void prep_clock(int on) { (void)on; }
+static void prep_arm(void) { static int armed; if (armed++) return; atomic_store(&g_prep, 1); g_prep_t0 = now_ns(); }   // (main arms it; the hold's own pthread_once call finds it armed)
+static int prep_state(int on) { (void)on; return VKPG_HOLD_ON; }   // (the prewarm thread is still at work)
+static void vka_pso_pause(int on) { (void)on; }
+static pthread_mutex_t g_unf_mu = PTHREAD_MUTEX_INITIALIZER; 
+static int g_spec_exiting;
+static vkpb_set g_busy;
+static char g_busy_path[] = "c.busy";
+static void unf_write(const char *path, const vkpb_set *s) {
+    FILE *f = fopen(path, "w"); assert(f); for (int i = 0; i < s->n; ++i) fprintf(f, "%016llx\n", (unsigned long long)s->k[i]); fclose(f);
+}
+static void pause_point(void) {}
+static uint64_t pso_heavy_ns(void) { return 1000000000ull; }
+static int heavy_has(uint64_t k) { (void)k; return 0; }
+static int slots = 1;   // (one compile at a time: Turnip's default in play)
+static int gate_slots(void) { return slots; }
+static _Atomic int g_gate_slots_cs = 1; static _Thread_local int g_gate_cs;   // (the slots of compute compiles)
+#define M_PURGE 0
+static int mallopt(int what, int v) { (void)what; (void)v; return 1; }   // (bionic's, not on the Mac)
+static int pso_overlap(void) { return 0; }
+enum { VK_DRIVER_ID_MESA_TURNIP = 18 };
+static struct { int cache_ctl, driver_id; } V;
+struct vka_shader; static uint32_t vka_hold_module_bytes(uint64_t k, const struct vka_shader *s) { (void)k; (void)s; return 0; }
+static int unf_retry_heavy(uint64_t k) { (void)k; return 0; }
+static int unf_retry_claim(uint64_t k, int tok) { (void)k; (void)tok; return 0; }
+static void unf_retry_finish(uint64_t k, int ok) { (void)k; (void)ok; }
+#define DM_VK_HC_CHUNK_SEC 0
+enum { HC_MAP_MAX = 32 };
+static pthread_mutex_t g_gate_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_gate_cv = PTHREAD_COND_INITIALIZER;
+static vkpg_state g_gate; static _Atomic int g_gate_maps = -1, g_gate_mx; static _Atomic uint64_t g_gate_spec_held, g_gate_spec_since, g_gate_spec_cached, g_gate_frame_wait_ns, g_gate_spec_wait_ns;
+'''
+    fixture += section(pso, 'enum { NBUILD = 16 };', '\n') + '\n'
+    fixture += section(pso, 'static struct { _Atomic pid_t tid; _Atomic uint64_t t0, vs, fs, id[2]; const char *_Atomic what; } g_build[NBUILD];', '\n') + '\n'
+    fixture += section(pso, 'enum { HW_MAX = 16 };', "// The background compiles' gate")
+    fixture += section(pso, 'static void spec_since(int over)', "// A job's shaders against the .heavy list")
+    fixture += section(pso, 'static _Atomic int g_hold_busy, g_hold_stop', '// Why vkpg_hold let the game go')
+    fixture += section(pso, 'static const char *const PREP_WHY[]', ';') + ';\n'
+    fixture += section(pso, 'int dm_guest_suspended(void)', "// The library's compute pass in the hold")
+    fixture += section(pso, '// The library\'s compute pass in the hold (hold_compute, before pw_main)', '// After the first submission decided')
+    fixture += section(pso, 'void vka_pso_clean_exit(void) {', '\n}\n') + '\n}\n'
+    return fixture
+
+
+class Hold(unittest.TestCase):
+    def test_hold_end_with_a_build_in_flight(self):
+        # a first Skip (or the hold's end) waits for the builds compiling: the hold ends when they return, or DM_VK_HOLD_STOP_MS later (300 ms here);
+        # "forced": a second Skip (Start now) ends it at once and hands the late build's gate slot back, so a frame's compile is admitted and not held by it
+        pso = (VK / 'vka_pso.c').read_text()
+        fixture = hold_fixture() + section(pso, 'static int hold_live(void) {', '// RAM saver can defer') + r'''
+int dm_guest_suspended(void) { return 0; }
+static int compile_ms;   // how long the build takes
+static void *build(void *a) {
+    (void)a;
+    assert(hold_enter());
+    usleep(compile_ms * 1000);
+    int late = !atomic_load(&g_prep);
+    hold_leave();
+    return (void *)(intptr_t)late;
+}
+static _Atomic int building, checked, admitted, frame_go;
+static pid_t late_tid;
+static void *late_build(void *a) {   // the gate token, the hold of a shader, then the compile under hold_enter
+    (void)a;
+    int cached = 1, tok = hw_enter(0, &cached);
+    assert(tok == 0 && !cached && hw_hold(tok, 77) && hold_enter());
+    late_tid = gettid();
+    atomic_store(&g_build[0].vs, 77); atomic_store(&g_build[0].t0, now_ns()); atomic_store(&g_build[0].tid, late_tid);   // (build_begin)
+    atomic_store(&building, 1);
+    while (!atomic_load(&checked)) usleep(1000);   // compiling until main has looked
+    int late = !atomic_load(&g_prep);
+    atomic_store(&g_build[0].tid, 0);   // (build_end)
+    hold_leave();
+    hw_leave(tok);
+    return (void *)(intptr_t)late;
+}
+static void *frame_compile(void *a) {   // an asynchronous thread's compile that a draw waits for (as_main): gate_enter(1) and gate_hold
+    (void)a;
+    int tok = gate_enter(1, 0, NULL);
+    assert(!pw_heavy_hold(77, UINT64_MAX));   // the released build of the same shader does not hold it
+    atomic_store(&admitted, 1);
+    while (!atomic_load(&frame_go)) usleep(1000);
+    gate_leave(tok);
+    return NULL;
+}
+static void status(int *f) { char b[96]; nxhost_pso_prepare_status(b, sizeof b); if (!b[0]) { f[0] = -9; return; } assert(sscanf(b, "%d %d %d %d %d", f, f + 1, f + 2, f + 3, f + 4) == 5); }
+static int forced(void) {
+    g_pw_target = 10; atomic_store(&g_hc_total, 5);
+    prep_arm();
+    pthread_t th, fr; assert(!pthread_create(&th, NULL, late_build, NULL));
+    while (!atomic_load(&building)) usleep(1000);
+    int st[5]; status(st); assert(st[0] == -9);                               // nothing shown before the hold's whole count is known (hold_plan)
+    atomic_store(&g_hold_planned, 1);
+    status(st); assert(st[1] == 15 && st[3] == 0 && st[4] == 0);              // one total from the start (10 recorded + 5 compute), the first step, nothing being finished
+    nxhost_pso_prepare_skip();                                                // the first Skip: stops new work, waits for the build
+    assert(atomic_load(&g_prep) && atomic_load(&g_hold_stop) && !atomic_load(&g_hold_force) && !hold_enter());
+    status(st); assert(st[4] == 1);                                          // one build being finished (the screen: Start now)
+    assert(pw_heavy_hold(77, UINT64_MAX));                                   // (before the forced end the build holds a frame build of its shader)
+    assert(!pthread_create(&fr, NULL, frame_compile, NULL));
+    usleep(100000); assert(!atomic_load(&admitted));                         // the hold's build has the only slot
+    uint64_t t0 = now_ns();
+    nxhost_pso_prepare_skip();                                               // the second Skip, Start now: the game goes on at once
+    assert(!atomic_load(&g_prep)); status(st); assert(st[0] == -9);
+    while (!atomic_load(&admitted)) { assert(now_ns() - t0 < 100000000ull); usleep(1000); }   // the frame's compile admitted at once
+    assert(g_gate.busy == 1 && reniced == late_tid);                         // only the frame's compile counts; the late build at nice 19
+    atomic_store(&checked, 1);
+    void *late; pthread_join(th, &late); assert(late);
+    atomic_store(&frame_go, 1); pthread_join(fr, NULL);
+    assert(g_gate.busy == 0 && g_gate.heavy_busy == 0);                      // the late build's own leave gave nothing back twice
+    printf("forced end: the frame's compile admitted after %.1f ms\n", (now_ns() - t0) / 1e6);
+    return 0;
+}
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    if (!strcmp(argv[1], "clean")) {
+        assert(vkpb_add(&g_busy, 3)); unf_write(g_busy_path, &g_busy);
+        assert(!access(g_busy_path, F_OK));
+        vka_pso_clean_exit();
+        assert(access(g_busy_path, F_OK) && !g_busy.n && g_spec_exiting);
+        return 0;
+    }
+    if (!strcmp(argv[1], "forced")) return forced();
+    compile_ms = atoi(argv[1]);
+    prep_arm();
+    pthread_t th; assert(!pthread_create(&th, NULL, build, NULL));
+    while (!atomic_load(&g_hold_busy)) usleep(1000);
+    uint64_t t0 = now_ns();
+    prep_end("the player skipped the rest");          // Skip, from the launcher's thread: never blocks
+    assert(now_ns() - t0 < 50000000ull && atomic_load(&g_prep) && atomic_load(&g_hold_stop));
+    assert(!hold_enter());                             // no new build after the stop
+    vka_pso_prepare_hold();                            // the game's thread
+    uint64_t ms = (now_ns() - t0) / 1000000;
+    void *late; pthread_join(th, &late);
+    if (compile_ms < stop_ms) assert(!late && ms < (uint64_t)compile_ms + 200);   // the compile returned: the hold ended with it
+    else assert(late && ms >= (uint64_t)stop_ms && ms < (uint64_t)stop_ms + 200);   // the bound
+    assert(!atomic_load(&g_prep));
+    printf("compile %d ms: hold ended after %llu ms, late %d\n", compile_ms, (unsigned long long)ms, late != NULL);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'hold'
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
+                           input=fixture, text=True, check=True)
+            for compile_ms in ('50', '900', 'forced', 'clean'):   # returns inside the bound (300 ms here), after it, or a second Skip
+                subprocess.run([exe, compile_ms], cwd=td, check=True)
+
+
+    def test_hold_compute_record(self):
+        # the library's compute pass in the boot hold (vka_pso.c hold_compute, vka_shader.c vka_compute_pass_list / vka_compute_pass_done): it runs while the import's
+        # record is not complete for this driver and cache, and writes it complete only when every entry was made or skipped, none failed, nothing stopped, the cache saved
+        pso, shc = ((VK / n).read_text() for n in ('vka_pso.c', 'vka_shader.c'))
+        game = (VK.parents[2] / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java').read_text()
+        self.assertIn('env.add("DM_VK_IMPORT_PROGRESS=" + ComputeProgress.file(this, temp, id));', game)   # the record the import service writes (GpuPrepareService)
+        self.assertIn('hold_compute();   // (the library', pso)
+        fixture = hold_fixture() + r"""
+int dm_guest_suspended(void) { return 0; }
+#undef VLOGQ
+#define VLOGQ(tag, ...) printf(__VA_ARGS__), printf("\n")
+#include <stdlib.h>
+typedef struct vka_shader { uint64_t key; } vka_shader;
+enum { VKA_NSTAGE = 8, DMSH_VK_STAGE_CS = 5 };
+typedef struct { int set; } vka_layout;
+typedef struct { unsigned entry_count; } dmsh_vk_header;
+typedef struct { int stage; uint64_t key; } dmsh_vk_entry;
+static const dmsh_vk_header H = {6};
+static const dmsh_vk_entry E[6] = {{5, 1}, {0, 2}, {5, 3}, {5, 4}, {4, 5}, {5, 6}};   // compute entries 1, 3, 4 and 6
+static struct { const dmsh_vk_header *h; const dmsh_vk_entry *ent; } g_lib = {&H, E};
+static unsigned forms;   // the mesh shaders' compute forms, which the hold leaves to the import
+static unsigned pass_items(void *out, unsigned *compute) { (void)out; *compute = 4; return 4 + forms; }
+static int g_lib_empty, accepted_now = 1, checkpoint_ok = 1, fail_key, stop_key, built;
+static int lib_ready(void) { return 1; }
+static uint64_t vka_compute_cache_id(int *a) { *a = accepted_now; return 0x1234567890abcdefull; }
+static int stop_save;
+static int vka_pso_checkpoint(void) {
+    if (stop_save) prep_end("the player skipped the rest");
+    if (checkpoint_ok) accepted_now = 1;
+    return checkpoint_ok;
+}
+static int vka_cache_replace(const char *path, const void *b, size_t n) { FILE *f = fopen(path, "w"); if (!f) return 0; fwrite(b, 1, n, f); fclose(f); return 1; }
+static vka_shader shaders[8];
+static vka_shader *vka_shader_by_key(uint64_t k) { shaders[k].key = k; return &shaders[k]; }
+static int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out) { (void)sh; (void)compute; out->set = 1; return 1; }
+static int vka_is_ndve_key(uint64_t k) { return k == 4; }   // one this renderer never makes
+static void vka_pso_save(int force) { (void)force; }
+static unsigned g_pw_load_n;
+static int g_prep_guard = 1, g_prep_floor = 1024;
+static int low_mem, interrupted, floor_stop, reuse;
+static _Atomic int g_prep_low;
+static uint64_t mem_avail_mb(void) { return low_mem ? 512 : 4096; }
+static int prep_low_memory(uint64_t mb) { return g_prep_low = mb < (unsigned)g_prep_floor || (floor_stop && built); }
+static int unf_has(uint64_t key) { return interrupted && key == 3; }
+static uint64_t active_key;
+static void spec_begin(uint64_t key) { assert(!active_key); active_key = key; }
+static void spec_end(uint64_t key) { assert(active_key == key); active_key = 0; }
+static int use_private, mergefail, finished;
+static int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay) {
+    (void)lay; assert(g_gate.busy == 1 && atomic_load(&g_hold_busy) == 1);   // through the gate, as hold work
+    built++;
+    if (cs->key == (uint64_t)stop_key) prep_end("the player skipped the rest");   // a Skip while it compiles: this one finishes, no other starts
+    return cs->key == (uint64_t)fail_key ? -1 : 1;
+}
+"""
+        fixture += 'typedef struct { void *stamp; } hc_device;\nstatic hc_device g_hc;\n'
+        fixture += section(shc, 'static int compute_cursor_save(', '\n__attribute__')
+        fixture += section(shc, "// For the boot hold's compute pass", '\n// ---------- Programs')
+        fixture += section(pso, '// After the first submission decided', '\nstatic void *pw_main(')
+        fixture += r"""
+static void hc_start(void) { g_hc_private = use_private; }
+static int hc_present(uint64_t key) { return reuse && key == 3; }
+static int hc_build(unsigned i) {
+    assert(use_private && active_key == g_hc_keys[i]);
+    return vka_prepare_compute_pipeline(vka_shader_by_key(active_key), NULL);
+}
+typedef struct { int fd; } vka_cache_snapshot;
+static double hc_unmapped(void) { return 0; }
+static int hc_export(hc_device *h, vka_cache_snapshot *s) { assert(use_private && !finished); return 1; }
+static void hc_destroy(hc_device *h) { assert(!finished++ && atomic_load(&g_hold_busy)); }
+static int transferred;
+static int hc_merge(vka_cache_snapshot *s, unsigned made) { assert(finished && made); transferred = made; return !mergefail; }
+static void vka_cache_snapshot_close(vka_cache_snapshot *s) {}
+"""
+        fixture += section(pso, 'static int hc_finish(unsigned made) {', '// A deliberate exit can kill')
+        fixture += r"""
+static const char *rec;
+static void record(const char *s) { FILE *f = fopen(rec, "w"); fputs(s, f); fclose(f); }
+static int has(const char *want) { char b[128] = {0}; FILE *f = fopen(rec, "r"); if (!f) return !want; size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); b[n] = 0; return want && !strcmp(b, want); }
+int main(int argc, char **argv) {
+    assert(argc == 3); rec = argv[2];
+    const char *mode = argv[1];
+    uint64_t *k = NULL; unsigned resume, skipped;
+    if (!strcmp(mode, "list")) {
+        assert(!vka_compute_pass_list(&k, &resume, &skipped));                            // no record asked for: nothing
+        setenv("DM_VK_IMPORT_PROGRESS", rec, 1);
+        assert(vka_compute_pass_list(&k, &resume, &skipped) == 4 && k[0] == 1 && k[1] == 3 && k[2] == 4 && k[3] == 6); free(k);   // none yet: the library's compute entries in order
+        record("1 1234567890abcdef 4 4 1\n");  assert(!vka_compute_pass_list(&k, &resume, &skipped));          // complete for this driver and cache
+        accepted_now = 0; assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k); accepted_now = 1;   // a cache not read as saved (a driver change): again
+        record("1 1234567890abcdef 3 4 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 1 && resume == 3 && skipped == 1 && k[0] == 6); free(k);   // the import stopped part way
+        forms = 2; record("1 1234567890abcdef 4 6 1\n"); assert(!vka_compute_pass_list(&k, &resume, &skipped));   // the compute shaders done, the forms not
+        record("1 1234567890abcdef 3 6 1\n"); assert(vka_compute_pass_list(&k, &resume, &skipped) == 1 && resume == 3); free(k); assert(vka_compute_pass_done(4, 1) && has("1 1234567890abcdef 4 6 1\n")); forms = 0;
+        record("1 0000000000000001 4 4 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k);   // another driver or library
+        record("1 1234567890abcdef 5 5 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k);   // another entry count
+        return 0;
+    }
+    setenv("DM_VK_IMPORT_PROGRESS", rec, 1); unlink(rec);
+    low_mem = !strcmp(mode, "lowmem"); interrupted = !strcmp(mode, "interrupted");
+    mergefail = !strcmp(mode, "mergefail");
+    checkpoint_ok = strcmp(mode, "savefail") != 0; stop_save = !strcmp(mode, "stop_save");
+    floor_stop = !strcmp(mode, "floor"); reuse = !strcmp(mode, "reuse");
+    int resumed = !strcmp(mode, "resume");
+    if (resumed) record("1 1234567890abcdef 3 4 1\n");
+    use_private = !checkpoint_ok || stop_save || mergefail || floor_stop || reuse || resumed || !strcmp(mode, "filtered") || !strcmp(mode, "stop");
+    if (!strcmp(mode, "fail")) fail_key = 6;
+    if (!strcmp(mode, "stop")) stop_key = 3;
+    prep_arm(); g_prep_decided = 1;
+    g_pw_load_n = 1; g_pw_target = strcmp(mode, "filtered") != 0;   // RAM saver can defer every recipe
+    hold_plan();   // the hold's start: its whole count before anything is built
+    unsigned remaining = resumed ? 1 : 4;
+    assert(atomic_load(&g_hold_planned) && atomic_load(&g_hc_total) == remaining && !built);
+    hold_compute();
+    printf("%s: %d built, %u of %u checked\n", mode, built, atomic_load(&g_hc_checked), atomic_load(&g_hc_total));
+    assert(atomic_load(&g_hc_total) == atomic_load(&g_hc_checked) && atomic_load(&g_hc_total) <= remaining && g_gate.busy == 0 && !atomic_load(&g_hold_busy));
+    if (!strcmp(mode, "all") || !strcmp(mode, "filtered")) assert(built == 3 && has("1 1234567890abcdef 4 4 1\n") && atomic_load(&g_prep));   // NDVE skipped, the rest made
+    else if (low_mem) assert(!built && !has("1 1234567890abcdef 4 4 1\n"));
+    else if (interrupted) assert(built == 2 && has("1 1234567890abcdef 1 4 0\n"));   // success beyond the hole does not count
+    else if (mergefail || !checkpoint_ok) assert(transferred == 3 && has(NULL));
+    else if (stop_save) assert(transferred == 3 && has("1 1234567890abcdef 3 4 1\n") && !atomic_load(&g_prep));
+    else if (resumed || reuse) assert(built == (resumed ? 1 : 2) && transferred == built && has("1 1234567890abcdef 4 4 1\n"));
+    else if (fail_key) assert(built == 3 && has("1 1234567890abcdef 3 4 1\n"));
+    else {
+        unsigned prefix = floor_stop ? 1 : 2;
+        assert(transferred == prefix && atomic_load(&g_hc_checked) == prefix);
+        assert(floor_stop ? has("1 1234567890abcdef 1 4 0\n") : has("1 1234567890abcdef 2 4 0\n") && !atomic_load(&g_prep));
+        assert(vka_compute_pass_list(&k, &resume, &skipped) == 4 - prefix && resume == prefix && !skipped && k[0] == (floor_stop ? 3 : 4));
+        free(k);
+    }
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'compute'
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
+                           input=fixture, text=True, check=True)
+            for mode in ('list', 'all', 'filtered', 'fail', 'mergefail', 'savefail', 'stop_save', 'stop', 'floor', 'resume', 'reuse', 'lowmem', 'interrupted'):
+                subprocess.run([exe, mode, Path(td) / (mode + '.progress')], check=True)
+
+    def test_old_guesses_are_deleted(self):
+        # the files Predict unseen pipelines left (up to 1 GiB), of this driver and the others'; the caches, the recorded lists, the shader parts and another program's files stay
+        pso = (VK / 'vka_pso.c').read_text()
+        self.assertIn('    guesses_drop();\n', section(pso, 'static void *saver_main(void *a) {', '\n}\n'))
+        fixture = r"""
+#include <dirent.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#define VLOG(...) (printf(__VA_ARGS__), printf("\n"))
+static char g_pc_path[1024], g_pw_shared[8] = "x";
+"""
+        fixture += section(pso, 'static int game_list_next(', '\n}\n') + '\n}\n' + section(pso, 'static void guesses_drop(void) {', '\n}\n') + '\n}\n'
+        fixture += 'int main(int argc, char **argv) { (void)argc; snprintf(g_pc_path, sizeof g_pc_path, "%s", argv[1]); guesses_drop(); guesses_drop(); return 0; }\n'
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / 'files'; d.mkdir(); exe = Path(td) / 'drop'
+            own, other = 'vk_pipelines_turnip.bin', 'vk_pipelines_qcom.bin'
+            gone = [c + e for c in (own, other) for e in ('.pstore', '.progs', '.pred.busy', '.pred.unfinished')]
+            kept = [c + e for c in (own, other) for e in ('', '.keys', '.parts', '.parts.idx', '.heavy', '.busy', '.unfinished')] + ['save.progs']
+            for n in gone + kept: (d / n).write_bytes(b'x' * 10)
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-fsanitize=address,undefined', '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
+            out = subprocess.run([exe, d / own], check=True, capture_output=True, text=True, env={'DM_TEMP': str(d)}).stdout
+            self.assertEqual(sorted(p.name for p in d.iterdir()), sorted(kept))
+            self.assertEqual(out.count('8 files'), 1)   # (said once: the second look finds none)
+
+
+if __name__ == '__main__':
+    unittest.main()

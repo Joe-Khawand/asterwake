@@ -56,8 +56,6 @@ static void vka_device_lost(const char *why) {
     assert(!strcmp(why, "pipeline cache read"));
     reports++; lost = 1;
 }
-static int g_pred_on;   // the boot predictor (vka_prediction.inc): off here
-static void pred_files_save(void) {}
 static void pc_map_prefetch(void) {}   // (the mapped file of a by-reference load: none here)
 static void pc_map_release(void) {}
 static int pw_save(void) {
@@ -183,7 +181,7 @@ static void note(const char *format, ...) { (void)format; }
 #define VRED note
 static int vka_fp_guest(void) { return 0; }
 static const char *vka_driver_tag(void) { return "test"; }
-static uint64_t clock_ns = 100000000000ull, g_pc_lib, g_pc_carried_from;
+static uint64_t clock_ns = 100000000000ull, g_pc_lib;
 static _Atomic uint64_t g_made = 1;
 static _Atomic int g_prep;   // (vka_pso.c: the boot hold; 0 here, outside it)
 static _Atomic uint64_t g_saved_at, g_save_ns;
@@ -204,9 +202,6 @@ static vka_save_queue g_save_queue = VKA_SAVE_QUEUE_INIT;
 static pthread_mutex_t g_save_mu = PTHREAD_MUTEX_INITIALIZER;
 static void pw_load(void) {}
 static void pw_start(int nt, int hold) { (void)nt; (void)hold; }
-static int g_pred_on;   // the boot predictor (vka_prediction.inc): off here
-static void pred_conf(int fresh) { (void)fresh; }
-static void pred_poke(uint64_t t) { (void)t; }
 static void *saver_main(void *a) { return a; }
 static int save_now(void) { snapshots++; return 1; }
 static void vka_compute_report_log(void) {}
@@ -269,7 +264,6 @@ int main(int argc, char **argv) {
     assert(vka_cache_replace("cache.hold.snapshot", "old", 3) == 1);
     pc_open_once();
     assert(access("cache.hold.snapshot", F_OK) != 0);
-    assert(g_pc_carried_from == (mode == 7 ? 2 : 0));   // only a carried, content-checked stamp permits a linked store
     g_sv_up = 0; // Exercise the synchronous saver on the test clock.
     assert(g_pc && creates == (reject ? 2 : 1));
     assert(g_pc_persisted == (mode == 0 || mode >= 5));
