@@ -40,7 +40,7 @@ import java.util.Set;
 @SuppressLint("ViewConstructor")
 final class GroupsHome extends FrameLayout {
     /** Up to this many games there is nothing to sort: one group */
-    private static final int FEW_GAMES = 6, RECENT_MAX = 8;
+    private static final int RECENT_MAX = 8;
     private static final long HOLD_MS = 500, REGROUP_MS = 120;
     private static final float HERO = 340, SHELF_TOP = 52, SHELF_SIDE = 16, GAP = 12, TILE = 112, PHONE_TILE = 180, PHONE_TABS = 60, PHONE_SHELF = 110, DOCK = 184, CARD = 124, ROW_STEP = 80, CHARGING = 44;
     private static final int NAME = 0, MOST_PLAYED = 1, LAST_PLAYED = 2, NEWEST = 3;
@@ -257,13 +257,9 @@ final class GroupsHome extends FrameLayout {
             waiting.add(i);
         }
         waiting.sort(Comparator.comparingInt((Item i) -> i.ti != null && i.ti.work ? -1 : i.turn < 0 ? Integer.MAX_VALUE : i.turn));
-        List<Group> out = new ArrayList<>();
-        if (all.size() <= FEW_GAMES) {
-            List<Item> few = new ArrayList<>(all);
-            for (Item i : waiting) if (i.g == null) few.add(i);
-            if (!few.isEmpty()) out.add(new Group("yours", R.string.groups_yours, few));
-            return out;
-        }
+        List<Item> yours = new ArrayList<>();
+        for (Item i : all) yours.add(i.copy());
+        for (Item i : waiting) if (i.g == null) yours.add(i.copy());
         recent.sort(Comparator.comparingLong((Item i) -> i.g.used).reversed());
         if (recent.size() > RECENT_MAX) recent = recent.subList(0, RECENT_MAX);
         Collator words = Collator.getInstance(getResources().getConfiguration().getLocales().get(0));
@@ -271,10 +267,14 @@ final class GroupsHome extends FrameLayout {
         List<Item> every = new ArrayList<>();
         for (Item i : all) every.add(i.copy());
         every.sort(by(name));
-        if (!recent.isEmpty()) out.add(new Group("recent", R.string.groups_recent, recent));
-        if (!fresh.isEmpty()) out.add(new Group("new", R.string.groups_new, fresh));
-        if (!waiting.isEmpty()) out.add(new Group("ready", R.string.groups_ready, waiting));
-        out.add(new Group("all", R.string.groups_all, every));
+        List<Group> out = new ArrayList<>();
+        for (String page : HomeWork.pages(all.size(), yours.size(), recent.size(), fresh.size(), waiting.size())) out.add(switch (page) {
+            case HomeWork.YOURS -> new Group(page, R.string.groups_yours, yours);
+            case HomeWork.RECENT -> new Group(page, R.string.groups_recent, recent);
+            case HomeWork.NEW -> new Group(page, R.string.groups_new, fresh);
+            case HomeWork.READY -> new Group(page, R.string.groups_ready, waiting);
+            default -> new Group(page, R.string.groups_all, every);
+        });
         return out;
     }
 
@@ -332,13 +332,9 @@ final class GroupsHome extends FrameLayout {
 
     /** The group to open: the one the player was in, if it still has the chosen game */
     private int home() {
-        int same = -1, with = -1;
-        for (int i = 0; i < groups.size(); i++) {
-            if (groups.get(i).key.equals(openKey)) same = i;
-            if (with < 0 && item(groups.get(i), chosen) != null) with = i;
-        }
-        if (same >= 0 && (with < 0 || item(groups.get(same), chosen) != null)) return same;
-        return with >= 0 ? with : 0;
+        List<String> pages = new ArrayList<>();
+        for (Group g : groups) pages.add(g.key);
+        return HomeWork.opens(pages, openKey, i -> item(groups.get(i), chosen) != null);
     }
 
     private static Item item(Group g, String id) {
