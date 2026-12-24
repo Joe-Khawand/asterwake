@@ -920,9 +920,11 @@
     <string name="game_handheld">Портативний</string>
     <string name="game_docked">Док-режим</string>
     <string name="game_console_mode">Телевізор або портативний</string>
-    <string name="game_auto_size_small">Гра запускається зі зменшеним зображенням, бо повне було надто повільним на цьому пристрої. Виберіть «Док-режим», щоб повернути повне зображення.</string>
-    <string name="game_auto_size_full">Гра запускається з повним зображенням.</string>
-    <string name="game_auto_size_open">Гра може запускатися зі зменшеним зображенням, щоб працювати плавно. Після кількох хвилин гри під час наступного запуску вона отримає повне, якщо цей пристрій достатньо швидкий.</string>
+    <string name="game_fast_or_sharp">Швидке чи чітке</string>
+    <string name="game_size_sharp">Чітке</string>
+    <string name="game_size_fast">Швидке</string>
+    <string name="game_size_note">«Швидке» малює зменшене зображення й збільшує його, тож гра працює швидше. «Чітке» малює повне зображення.</string>
+    <string name="game_size_room">У режимі «Швидке» ця гра мала запас. Спробуйте «Чітке», щоб побачити повне зображення.</string>
     <string name="game_hold_resolution">Утримувати повну роздільність</string>
     <string name="game_hold_resolution_note">Зберігає повний розмір 3D-сцени там, де гра зменшила б її. «Автоматично» робить це в іграх, де це працює. Діє з наступного запуску.</string>
     <string name="game_changed">Змінено</string>

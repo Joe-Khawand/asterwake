@@ -939,9 +939,11 @@
     <string name="game_handheld">携帯モード</string>
     <string name="game_docked">ドック接続</string>
     <string name="game_console_mode">テレビまたは携帯モード</string>
-    <string name="game_auto_size_small">この端末ではフルサイズの映像が遅すぎたため、小さい映像で起動します。フルサイズにするには「ドック接続」を選んでください。</string>
-    <string name="game_auto_size_full">フルサイズの映像で起動します。</string>
-    <string name="game_auto_size_open">スムーズに動くように、小さい映像で始まることがあります。数分プレイした後、この端末が十分に速ければ、次回の起動からフルサイズになります。</string>
+    <string name="game_fast_or_sharp">高速またはくっきり</string>
+    <string name="game_size_sharp">くっきり</string>
+    <string name="game_size_fast">高速</string>
+    <string name="game_size_note">「高速」は小さい映像を描いて拡大するので、ゲームが速く動きます。「くっきり」はフルサイズの映像を描きます。</string>
+    <string name="game_size_room">このゲームは「高速」で余裕がありました。フルサイズの映像にするには「くっきり」をお試しください。</string>
     <string name="game_hold_resolution">フル解像度を維持</string>
     <string name="game_hold_resolution_note">ゲームが3Dシーンを縮小する場面でも、フルサイズを保ちます。「自動」は効果のあるゲームで行います。次回の起動から適用されます。</string>
     <string name="game_changed">変更済み</string>

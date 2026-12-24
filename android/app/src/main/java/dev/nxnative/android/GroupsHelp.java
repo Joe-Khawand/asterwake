@@ -11,7 +11,7 @@ final class GroupsHelp {
     private static final int[][] LINES = {
             {R.string.common_upscaler, R.string.help_upscaler}, {R.string.game_fit_to_screen, R.string.help_fit_to_screen},
             {R.string.game_aspect_ratio, R.string.help_wide_screen}, {R.string.game_texture_detail, R.string.help_texture_detail},
-            {R.string.game_console_mode, R.string.help_console_mode}, {R.string.game_motion_clarity, R.string.help_motion_clarity},
+            {R.string.game_fast_or_sharp, R.string.game_size_note}, {R.string.game_console_mode, R.string.help_console_mode}, {R.string.game_motion_clarity, R.string.help_motion_clarity},
             {R.string.common_frame_rate_cap, R.string.help_frame_rate}, {R.string.common_dynamic_resolution, R.string.help_dynamic_resolution},
             {R.string.common_gpu_driver, R.string.help_graphics_driver}, {R.string.game_motion_sensitivity, R.string.help_motion_aiming},
             {R.string.game_cover_image, R.string.help_cover}, {R.string.game_name_row, R.string.help_name},

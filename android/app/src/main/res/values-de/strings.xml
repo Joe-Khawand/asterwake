@@ -910,9 +910,11 @@
     <string name="game_handheld">Handheld</string>
     <string name="game_docked">TV-Modus</string>
     <string name="game_console_mode">TV oder Handheld</string>
-    <string name="game_auto_size_small">Das Spiel startet mit dem kleineren Bild, weil das volle auf diesem Gerät zu langsam war. Wähle „TV-Modus“ für das volle Bild.</string>
-    <string name="game_auto_size_full">Das Spiel startet mit dem vollen Bild.</string>
-    <string name="game_auto_size_open">Das Spiel startet eventuell mit einem kleineren Bild, damit es flüssig läuft. Nach ein paar Minuten Spielzeit bekommt es beim nächsten Start das volle, wenn dieses Gerät schnell genug ist.</string>
+    <string name="game_fast_or_sharp">Schnell oder scharf</string>
+    <string name="game_size_sharp">Scharf</string>
+    <string name="game_size_fast">Schnell</string>
+    <string name="game_size_note">Schnell zeichnet ein kleineres Bild und vergrößert es, damit das Spiel schneller läuft. Scharf zeichnet das volle Bild.</string>
+    <string name="game_size_room">Mit Schnell hatte dieses Spiel noch Reserven. Probiere Scharf für das volle Bild.</string>
     <string name="game_hold_resolution">Volle Auflösung halten</string>
     <string name="game_hold_resolution_note">Hält die 3D-Szene in voller Größe, wo das Spiel sie verkleinern würde. „Automatisch“ macht das in Spielen, in denen es funktioniert. Gilt ab dem nächsten Start.</string>
     <string name="game_changed">Geändert</string>

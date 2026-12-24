@@ -939,9 +939,11 @@
     <string name="game_handheld">Genggam</string>
     <string name="game_docked">Dok</string>
     <string name="game_console_mode">TV atau genggam</string>
-    <string name="game_auto_size_small">Game dimulai dengan gambar yang lebih kecil karena gambar penuh terlalu lambat di perangkat ini. Pilih Dok untuk gambar penuh.</string>
-    <string name="game_auto_size_full">Game dimulai dengan gambar penuh.</string>
-    <string name="game_auto_size_open">Game mungkin dimulai dengan gambar yang lebih kecil agar berjalan lancar. Setelah beberapa menit bermain, game memakai gambar penuh saat dimulai lagi jika perangkat ini cukup cepat.</string>
+    <string name="game_fast_or_sharp">Cepat atau tajam</string>
+    <string name="game_size_sharp">Tajam</string>
+    <string name="game_size_fast">Cepat</string>
+    <string name="game_size_note">Cepat membuat gambar yang lebih kecil lalu memperbesarnya agar game berjalan lebih cepat. Tajam membuat gambar penuh.</string>
+    <string name="game_size_room">Game ini masih punya sisa tenaga di Cepat. Coba Tajam untuk gambar penuh.</string>
     <string name="game_hold_resolution">Pertahankan resolusi penuh</string>
     <string name="game_hold_resolution_note">Menjaga adegan 3D tetap berukuran penuh saat gim akan mengecilkannya. Otomatis melakukannya di gim yang mendukungnya. Berlaku pada mulai berikutnya.</string>
     <string name="game_changed">Diubah</string>

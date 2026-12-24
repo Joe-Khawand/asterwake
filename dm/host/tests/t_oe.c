@@ -256,37 +256,31 @@ int main(void) {
       #define SHOW(n) for (int i_ = 0; i_ < (n); i_++) dm_auto_frame(now += 1000 / 60.0, SCENE())
       #define BLACK(n) for (int i_ = 0; i_ < (n); i_++) dm_auto_frame(now += 1000 / 60.0, 0)
       #define PLAY() do { g_test_stick = 1; SHOW(400); g_test_stick = 0; } while (0)
-      #define COST(n, ms, of) for (int i_ = 0; i_ < (n); i_++) dm_auto_window(ms, of)
+      #define COST(n, ms) for (int i_ = 0; i_ < (n); i_++) dm_auto_window(ms, 33.3)
       #define IS_SMALL() (!dm_opmode() && h_oe_GfxScale() == 2)
       #define IS_FULL() (dm_opmode() == 1 && h_oe_GfxScale() == 1)
       full = 1536 * 864; small = 960 * 540;
-      unsetenv("DM_AUTO_MODE"); START(); SHOW(60); COST(1, 50, 33.3); BLACK(9); CHECK(IS_FULL() && !dm_auto_hold() && !dm_auto_hold_judge(1, 1) && empty() && access(f, F_OK), "off: nothing changes, nothing kept");
+      unsetenv("DM_AUTO_MODE"); START(); PLAY(); COST(60, 5); CHECK(IS_FULL() && !dm_auto_hold() && !dm_auto_hold_judge(1, 1) && empty() && access(f, F_OK), "off: nothing changes, nothing kept");
       setenv("DM_AUTO_MODE", "1", 1);
-      #define SESSION(n, ms) do { START(); SHOW(60); PLAY(); COST(n, ms, 33.3); START(); } while (0)   // one start's play, then the next start
-      // Dan, 2026-12-24: a title is never slow, so it proves nothing. Smaller from the first frame, full only after five minutes of play with room
-      START(); CHECK(IS_SMALL() && dm_auto_hold() == 1, "a first start begins smaller"); SHOW(60); COST(200, 3, 33.3); BLACK(9); CHECK(IS_SMALL() && empty() && access(f, F_OK), "a light title changes nothing and is not kept"); START(); CHECK(IS_SMALL(), "nor for the next start");
-      SESSION(59, 8); CHECK(IS_SMALL(), "under five minutes of play"); SESSION(1, 8); CHECK(IS_SMALL(), "(kept every half minute)"); SESSION(6, 8); CHECK(IS_FULL(), "five minutes with room: full"); COST(9, 90, 33.3); BLACK(9); CHECK(IS_FULL() && empty(), "nothing before play counts");
-      SESSION(3, 40); CHECK(IS_SMALL(), "three slow stretches at full: smaller"); SESSION(200, 5); CHECK(IS_SMALL(), "and not tried again: no back and forth");
-      setenv("DM_BUILD_COMMIT", "b", 1); START(); CHECK(IS_SMALL(), "a new build: still smaller"); SESSION(60, 8); CHECK(IS_FULL(), "with room it tries full again"); SESSION(3, 40); CHECK(IS_SMALL(), "once"); setenv("DM_VK_DRIVER", "/d", 1); SESSION(60, 8); CHECK(IS_FULL(), "another driver counts too");
-      SESSION(60, 30); setenv("DM_BUILD_COMMIT", "c", 1); START(); CHECK(IS_FULL(), "a full picture that fits stays over a new build"); unsetenv("DM_BUILD_COMMIT"); unsetenv("DM_VK_DRIVER");
-      unlink(f); SESSION(60, 38); CHECK(IS_SMALL(), "too slow at the smaller picture as well: stays"); CHECK(!dm_auto_hold_judge(0, 0) && dm_auto_hold() == 1, "and the scene is not given back (Dev 783: 569x320)");
-      unlink(f); SESSION(56, 8); SESSION(4, 25); SESSION(60, 8); CHECK(IS_SMALL(), "an easy hour does not outweigh the slow stretches"); SESSION(180, 8); CHECK(IS_FULL(), "unless they were one in sixty");
-      unlink(f); SESSION(60, 19); CHECK(IS_SMALL(), "fits the period, but full would not");
-      // Handheld is not the smaller picture in every game: the full size is looked at before play, in black, and left at once if it is the larger one
-      unlink(f); full = 768 * 432; small = 640 * 360; START(); SHOW(60); CHECK(IS_SMALL(), "a tiny scene"); COST(1, 5, 33.3); SHOW(9); CHECK(IS_SMALL() && empty(), "never in a scene"); BLACK(2); SHOW(1); CHECK(IS_SMALL(), "two frames are no moment"); BLACK(3);
-      CHECK(IS_FULL() && pop_is(30), "full looked at"); DRAIN(); SHOW(300); BLACK(9); CHECK(IS_FULL() && empty(), "and kept: it is small already (PRAGMATA)"); PLAY(); COST(60, 55, 33.3); START(); CHECK(IS_FULL(), "however slow");
-      unlink(f); full = 1536 * 864; small = 1920 * 1080; START(); SHOW(60); COST(1, 5, 16.7); BLACK(3); SHOW(60); CHECK(IS_FULL(), "handheld is the larger one (Kirby Air Riders): full"); PLAY(); COST(60, 30, 16.7); START(); CHECK(IS_FULL(), "and kept");
-      unlink(f); full = 2560 * 1440; START(); SHOW(60); COST(1, 5, 16.7); BLACK(3); CHECK(IS_FULL(), "full looked at"); DRAIN(); SHOW(40); CHECK(IS_SMALL() && pop_is(30), "larger still: back at once, without a black frame"); DRAIN(); BLACK(9); SHOW(60); COST(1, 5, 16.7); BLACK(9); CHECK(IS_SMALL() && empty(), "once");
-      unlink(f); full = 768 * 432; small = 640 * 360; START(); SHOW(60); PLAY(); COST(9, 5, 33.3); BLACK(9); CHECK(IS_SMALL() && empty(), "somebody plays: no look"); full = 1536 * 864; small = 960 * 540;
+      #define SESSION(n, ms) do { START(); PLAY(); COST(n, ms); CHECK(empty(), "never changed while the game runs"); START(); } while (0)   // one start's play, then the next start
+      #define ROOM() ({ oa_size k_; auto_note(&k_); oa_room(&k_); })
+      START(); CHECK(IS_SMALL() && dm_auto_hold() == 1, "a Switch 2 game starts Fast"); SHOW(400); COST(60, 3); CHECK(empty() && access(f, F_OK), "a title says nothing");
+      SESSION(60, 90); CHECK(IS_SMALL() && !ROOM(), "slow: still Fast"); CHECK(!dm_auto_hold_judge(0, 0) && dm_auto_hold() == 1, "and the scene is not given back (Dev 783: 569x320)");
+      unlink(f); SESSION(59, 8); CHECK(IS_SMALL() && !ROOM(), "under five minutes: no suggestion"); SESSION(6, 8); CHECK(IS_SMALL() && ROOM(), "room for Sharp: suggested, still Fast"); SESSION(6, 30); CHECK(IS_SMALL() && !ROOM(), "slow stretches take it back");
+      unlink(f); full = 1536 * 864; small = 1920 * 1080; SESSION(1, 5); CHECK(IS_FULL(), "Fast draws a large scene (Kirby Air Riders): Sharp next"); SESSION(1, 90); CHECK(IS_FULL(), "Sharp draws less: kept");
+      unlink(f); full = 2560 * 1440; SESSION(1, 5); CHECK(IS_FULL(), "Sharp seen once"); SESSION(1, 5); CHECK(IS_SMALL(), "Sharp draws more: Fast"); SESSION(1, 5); CHECK(IS_SMALL(), "for good");
+      unlink(f); full = 768 * 432; small = 640 * 360; SESSION(1, 5); SESSION(1, 90); CHECK(IS_FULL(), "small already (PRAGMATA): Sharp");
       // The player's own choice, the launcher's file, notes of other builds
-      unlink(f); setenv("DM_OPMODE", "1", 1); START(); SHOW(60); PLAY(); COST(60, 47, 33.3); BLACK(9); CHECK(IS_FULL() && access(f, F_OK), "the player's docked wins"); setenv("DM_OPMODE", "0", 1); CHECK(START() == 0 && h_oe_GfxScale() == 0, "the player's handheld too");
-      setenv("DM_SCENE_HOLD", "auto", 1); CHECK(dm_auto_hold_judge(0, 0) && !dm_auto_hold() && START() == 0 && !dm_auto_hold(), "his mode a little too slow: the game's own resolution first, kept"); CHECK(dm_auto_hold_judge(0, 1) && dm_auto_hold() == 2, "still too slow with a small scene: held for good");
+      setenv("DM_AUTO_MODE", "fast", 1); SESSION(60, 5); CHECK(IS_SMALL() && dm_auto_hold() == 1, "the player's Fast wins"); full = 1536 * 864; small = 960 * 540; unlink(f); setenv("DM_AUTO_MODE", "sharp", 1); SESSION(60, 90);
+      CHECK(IS_FULL() && dm_auto_hold() == 1 && !dm_auto_hold_judge(0, 0) && access(f, F_OK), "the player's Sharp too, at any speed"); setenv("DM_AUTO_MODE", "1", 1);
+      setenv("DM_OPMODE", "1", 1); SESSION(60, 47); CHECK(IS_FULL() && access(f, F_OK), "docked from the environment wins"); setenv("DM_OPMODE", "0", 1); CHECK(START() == 0 && h_oe_GfxScale() == 0, "an earlier Handheld choice keeps its size");
+      setenv("DM_SCENE_HOLD", "auto", 1); CHECK(dm_auto_hold_judge(0, 0) && !dm_auto_hold() && START() == 0 && !dm_auto_hold(), "there a little too slow: the game's own resolution first, kept"); CHECK(dm_auto_hold_judge(0, 1) && dm_auto_hold() == 2, "still too slow with a small scene: held for good");
       unlink(f); START(); CHECK(dm_auto_hold_judge(1, 0) && dm_auto_hold() == 2 && START() == 0 && dm_auto_hold() == 2, "a clear gap: held for good, and kept"); unlink(f); START(); CHECK(!dm_auto_hold_judge(0, -1) && dm_auto_hold() == 1, "no upscaler that shows the size: left as it is");
-      unsetenv("DM_SCENE_HOLD"); unsetenv("DM_OPMODE"); unlink(f); START(); SHOW(60); nxhost_graphics_mode_set(-1, 1); PLAY(); COST(60, 47, 33.3); BLACK(9); CHECK(IS_FULL() && access(f, F_OK), "the panel's choice while the game runs wins");
-      unlink(f); setenv("DM_AUTO_FILE", g, 1); SESSION(6, 47); CHECK(!access(g, F_OK) && access(f, F_OK), "the launcher's file takes the note"); unlink(g); unsetenv("DM_AUTO_FILE");
+      unsetenv("DM_SCENE_HOLD"); unsetenv("DM_OPMODE"); unlink(f); START(); nxhost_graphics_mode_set(-1, 1); PLAY(); COST(60, 47); CHECK(IS_FULL() && access(f, F_OK), "the panel's choice while the game runs wins"); DRAIN();
+      setenv("DM_AUTO_FILE", g, 1); SESSION(6, 47); CHECK(!access(g, F_OK) && access(f, F_OK), "the launcher's file takes the note"); unlink(g); unsetenv("DM_AUTO_FILE");
       setenv("DM_SCENE_HOLD", "0", 1); START(); CHECK(!dm_auto_hold(), "the player's Off: never held"); setenv("DM_SCENE_HOLD", "1", 1); START(); CHECK(dm_auto_hold() == 3, "the player's On: always"); unsetenv("DM_SCENE_HOLD");
-      const struct { const char *t; int m, h; } old[] = {{"3\n", 0, 1}, {"7", 0, 1}, {"2 2\n", 0, 2}, {"0 0\n", 0, 1}, {"4 1 1 1\n", 0, 1}, {"5 1 0 1 2 1327104 518400 a\n", 0, 1}, {"6 1 0 1 3 1327104 518400 60 0 0 0 0 a\n", 1, 1}, {"6 1 0 1 2 1327104 518400 60 0 0 0 0 a\n", 0, 1}, {"6 2 0 1 3 9\n", 0, 2}};
-      for (int i = 0; i < 9; i++) { FILE *b = fopen(f, "w"); fputs(old[i].t, b); fclose(b); CHECK(START() == old[i].m && dm_auto_hold() == old[i].h, "another build's size does not count, its hold does; a broken note counts as none"); }
+      const struct { const char *t; int m, h; } old[] = {{"3\n", 0, 1}, {"9", 0, 1}, {"2 2\n", 0, 2}, {"4 1 1 1\n", 0, 1}, {"5 1 0 1 2 1327104 2073600 a\n", 0, 1}, {"6 1 0 1 3 1327104 2073600 60 0 0 0 0 a\n", 0, 1}, {"7 1 1 0 1327104 2073600 1 0\n", 1, 1}, {"7 2 1 0 9\n", 0, 2}};
+      for (int i = 0; i < 8; i++) { FILE *b = fopen(f, "w"); fputs(old[i].t, b); fclose(b); CHECK(START() == old[i].m && dm_auto_hold() == old[i].h, "an earlier build's size (Dev 789) does not count, its hold does; a broken note counts as none"); }
       unlink(f); rmdir(d); unsetenv("DM_AUTO_MODE"); unsetenv("DM_TEMP"); }
     // DM_LANG: the console's codes as they are, BCP-47 style tags mapped to them (fr-FR fell back to Japanese when it went to the game as typed), others en-US
     static const char *const lang_in[][2] = {

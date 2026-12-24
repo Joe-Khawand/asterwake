@@ -915,9 +915,11 @@
     <string name="game_handheld">Portable</string>
     <string name="game_docked">TV</string>
     <string name="game_console_mode">Télé ou portable</string>
-    <string name="game_auto_size_small">Le jeu démarre avec l’image réduite, car l’image complète était trop lente sur cet appareil. Choisissez « TV » pour l’image complète.</string>
-    <string name="game_auto_size_full">Le jeu démarre avec l’image complète.</string>
-    <string name="game_auto_size_open">Le jeu peut démarrer avec une image réduite pour rester fluide. Après quelques minutes de jeu, il reçoit l’image complète au prochain démarrage si cet appareil est assez rapide.</string>
+    <string name="game_fast_or_sharp">Rapide ou net</string>
+    <string name="game_size_sharp">Net</string>
+    <string name="game_size_fast">Rapide</string>
+    <string name="game_size_note">Rapide dessine une image réduite puis l’agrandit, pour un jeu plus rapide. Net dessine l’image complète.</string>
+    <string name="game_size_room">Ce jeu avait de la marge en Rapide. Essayez Net pour l’image complète.</string>
     <string name="game_hold_resolution">Garder la pleine résolution</string>
     <string name="game_hold_resolution_note">Garde la scène 3D en taille réelle quand le jeu la réduirait. Automatique le fait dans les jeux où cela fonctionne. S’applique au prochain démarrage.</string>
     <string name="game_changed">Modifié</string>

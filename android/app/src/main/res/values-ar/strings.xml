@@ -930,9 +930,11 @@
     <string name="game_handheld">محمول</string>
     <string name="game_docked">مُرسى</string>
     <string name="game_console_mode">تلفاز أو محمول</string>
-    <string name="game_auto_size_small">تبدأ اللعبة بالصورة الأصغر، لأن الصورة الكاملة كانت بطيئة جدًا على هذا الجهاز. اختر «مُرسى» للحصول على الصورة الكاملة.</string>
-    <string name="game_auto_size_full">تبدأ اللعبة بالصورة الكاملة.</string>
-    <string name="game_auto_size_open">قد تبدأ اللعبة بصورة أصغر لتعمل بسلاسة. بعد بضع دقائق من اللعب تحصل على الصورة الكاملة عند التشغيل التالي إذا كان هذا الجهاز سريعًا بما يكفي.</string>
+    <string name="game_fast_or_sharp">سريعة أو واضحة</string>
+    <string name="game_size_sharp">واضحة</string>
+    <string name="game_size_fast">سريعة</string>
+    <string name="game_size_note">ترسم «سريعة» صورة أصغر ثم تكبّرها لتعمل اللعبة أسرع. وترسم «واضحة» الصورة الكاملة.</string>
+    <string name="game_size_room">كان لدى هذه اللعبة متسع على «سريعة». جرّب «واضحة» للحصول على الصورة الكاملة.</string>
     <string name="game_hold_resolution">الحفاظ على الدقة الكاملة</string>
     <string name="game_hold_resolution_note">يُبقي المشهد ثلاثي الأبعاد بحجمه الكامل حين تصغّره اللعبة. يفعل الوضع التلقائي ذلك في الألعاب التي ينجح فيها. يسري عند التشغيل التالي.</string>
     <string name="game_changed">تم التغيير</string>

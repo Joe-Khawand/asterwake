@@ -920,9 +920,11 @@
     <string name="game_handheld">Przenośny</string>
     <string name="game_docked">Zadokowany</string>
     <string name="game_console_mode">TV lub tryb przenośny</string>
-    <string name="game_auto_size_small">Gra uruchamia się z mniejszym obrazem, bo pełny był na tym urządzeniu zbyt wolny. Wybierz „Zadokowany”, aby mieć pełny obraz.</string>
-    <string name="game_auto_size_full">Gra uruchamia się z pełnym obrazem.</string>
-    <string name="game_auto_size_open">Gra może zacząć z mniejszym obrazem, aby działała płynnie. Po kilku minutach grania przy następnym uruchomieniu dostanie pełny, jeśli to urządzenie jest dość szybkie.</string>
+    <string name="game_fast_or_sharp">Szybki czy ostry</string>
+    <string name="game_size_sharp">Ostry</string>
+    <string name="game_size_fast">Szybki</string>
+    <string name="game_size_note">Szybki rysuje mniejszy obraz i go powiększa, więc gra działa szybciej. Ostry rysuje pełny obraz.</string>
+    <string name="game_size_room">W trybie Szybki ta gra miała zapas. Wypróbuj Ostry, aby zobaczyć pełny obraz.</string>
     <string name="game_hold_resolution">Utrzymuj pełną rozdzielczość</string>
     <string name="game_hold_resolution_note">Utrzymuje scenę 3D w pełnym rozmiarze, gdy gra by ją zmniejszyła. Tryb automatyczny robi to w grach, w których działa. Od następnego uruchomienia.</string>
     <string name="game_changed">Zmieniono</string>

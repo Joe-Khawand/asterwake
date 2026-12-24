@@ -949,9 +949,11 @@
     <string name="game_handheld">Portátil</string>
     <string name="game_docked">Modo TV</string>
     <string name="game_console_mode">TV ou portátil</string>
-    <string name="game_auto_size_small">O jogo começa com a imagem menor porque a completa era lenta demais neste aparelho. Escolha “Modo TV” para ter a imagem completa.</string>
-    <string name="game_auto_size_full">O jogo começa com a imagem completa.</string>
-    <string name="game_auto_size_open">O jogo pode começar com uma imagem menor para rodar com fluidez. Depois de alguns minutos de jogo, recebe a completa na próxima vez que iniciar, se este aparelho for rápido o bastante.</string>
+    <string name="game_fast_or_sharp">Rápida ou nítida</string>
+    <string name="game_size_sharp">Nítida</string>
+    <string name="game_size_fast">Rápida</string>
+    <string name="game_size_note">Rápida desenha uma imagem menor e a amplia, para o jogo rodar mais rápido. Nítida desenha a imagem completa.</string>
+    <string name="game_size_room">Este jogo tinha folga em Rápida. Experimente Nítida para ver a imagem completa.</string>
     <string name="game_hold_resolution">Manter resolução total</string>
     <string name="game_hold_resolution_note">Mantém a cena 3D no tamanho total quando o jogo a reduziria. Automático faz isso nos jogos em que funciona. Vale a partir do próximo início.</string>
     <string name="game_changed">Alterado</string>

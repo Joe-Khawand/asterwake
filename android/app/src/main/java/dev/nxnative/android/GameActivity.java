@@ -699,8 +699,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // Switch 2 game's graphics scale follows the mode
         int opMode = Prefs.opMode(this, id);
         if (prof != null) env.addAll(prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
-        if ((prof == null || !prof.resolutionLive()) && opMode >= 0) env.add("DM_OPMODE=" + opMode);
-        else if (opMode < 0 && Profile.autoMode(prof)) env.add("DM_AUTO_MODE=1");   // docked or handheld, decided in the first seconds of a game's first start (hle_oe.c)
+        int size = Profile.autoMode(prof) ? Prefs.sizeChoice(this, id) : 2;   // Fast or Sharp: the player's pick, else the game's own (hle_oe.c, oe_auto.h)
+        if (size < 2 && (opMode < 0 || prof == null || !prof.resolutionLive())) env.add("DM_AUTO_MODE=" + (size == 0 ? "sharp" : size == 1 ? "fast" : "1"));
+        else if ((prof == null || !prof.resolutionLive()) && opMode >= 0) env.add("DM_OPMODE=" + opMode);
         int hold = Prefs.sceneHold(this, id);   // Hold full resolution: the player's On or Off, else automatic where no profile written by hand sets the scene's size
         if (hold >= 0 || Profile.autoMode(prof)) env.add("DM_SCENE_HOLD=" + (hold < 0 ? "auto" : hold));
         env.add("DM_AUTO_FILE=" + Prefs.autoNote(this, id));

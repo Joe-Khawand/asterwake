@@ -120,14 +120,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 
 - **Symptom:** a game without a profile got slower after the app had put it in handheld mode by itself. Kirby Air Riders: about 28 fps with its old profile, 23 without, at 500 to 600 draws a frame.
 - **Cause:** the automatic console mode took handheld mode (and graphics scale 2) as the smaller picture and never compared. Kirby draws its scene at 1920x1080 there and at 1536x864 docked.
-- **Fix:** `DM_AUTO_MODE` picks the picture by speed (`dm/host/oe_auto.h`): full (docked) or smaller (handheld at graphics scale 2, its scene held at full size). The target is the period the game itself asks for: 33.3 ms for 30 fps, 16.7 ms for 60.
-  - A Switch 2 game starts smaller, a Switch 1 game full. A title or an intro is never asked: they are light in every game.
-  - Only 5 s windows of play count (the stick held over for 5 s in a 3D scene), and the slowest ones decide. Smaller becomes full at the next start after 60 windows of which at most one in 60 had no room: its GPU time, scaled up to the full picture's pixels, over the period. Full becomes smaller at the next start when at least 3 windows, and one in 20, are over 105 % of the period, and is then tried again only by another app build or driver, with room measured anew.
-  - The smaller picture is not smaller in every game. When its scene is over 1280x720 (Kirby Air Riders) or well under 960x540 (PRAGMATA, 640x360), the full size is looked at in the same start, before anybody plays, at three frames without a 3D scene. Full stays when its scene is about 960x540 or less, or when the smaller picture has not at least 30 % fewer pixels; else the game goes back at once.
-  - A fixed budget of pixels a second does not work: Ocarina of Time is too slow at 16 million scene pixels a second, Switch 1 games run at 124 million.
-  - A build that raises `OA_RULE` measures every game again. A mode the player picks wins.
-- **Check:** `t_oe`. In the log: `oe: automatic picture size: now smaller, the next start full`, with the GPU time, the windows and the pixels of both, and `the full picture now, before play` for the look.
-- **Open:** no device run yet. That 60 % of the GPU time grows with the pixels is an estimate (Ocarina of Time 22 %, PRAGMATA 44 %), as are the numbers of windows. A light Switch 2 game has the smaller picture for its first five minutes of play. A game played by touch or buttons alone never counts as played and keeps the size it starts with.
+- **Fix:** two pictures (`DM_AUTO_MODE`, `dm/host/oe_auto.h`): Fast is handheld at graphics scale 2 and Sharp is docked, both with the scene held at full size. Switch 2 games start Fast, Switch 1 games Sharp. Game settings > Fast or Sharp changes it per game, and that choice always wins. Speed never changes the picture.
+  - One thing is learned about a game: which of the two draws less, by the largest 3D scene in play (the stick held over for 5 s in a 3D scene), used from the next start on. A Fast scene over 1280x720 (Kirby Air Riders) or well under 960x540 (PRAGMATA, 640x360) makes the next start Sharp. Sharp then stays when its scene is about 960x540 or less, or when Fast has not at least 30 % fewer pixels; else the game goes back to Fast for good.
+  - When at least 60 windows of 5 s of play at Fast had room for Sharp, all but one in 60, the settings suggest Sharp. Nothing changes by itself.
+  - Notes of the rules before (Dev 789, by speed) do not count, only their hold does.
+  - A Docked choice made before is Sharp now. A Handheld choice made before keeps its size (graphics scale 0) and is listed until the player picks another.
+- **Check:** `t_oe`. In the log: `oe: picture Fast, the next start Sharp`, with the pixels of both.
+- **Open:** no device run yet. That 60 % of the GPU time grows with the pixels (for the suggestion) is an estimate. A game played by touch or buttons alone learns nothing and keeps its first picture. Kirby Air Riders and PRAGMATA run Fast once, at the first start.
 - **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md).
 
 ### A game's own dynamic resolution on top of the automatic console mode (Android)

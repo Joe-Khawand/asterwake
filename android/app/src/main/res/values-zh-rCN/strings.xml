@@ -905,9 +905,11 @@
     <string name="game_handheld">掌机模式</string>
     <string name="game_docked">底座模式</string>
     <string name="game_console_mode">电视或掌机</string>
-    <string name="game_auto_size_small">完整画面在此设备上太慢，因此游戏以较小的画面启动。选择“底座模式”可使用完整画面。</string>
-    <string name="game_auto_size_full">游戏以完整画面启动。</string>
-    <string name="game_auto_size_open">为了流畅运行，游戏可能会以较小的画面启动。游玩几分钟后，如果此设备足够快，下次启动时会使用完整画面。</string>
+    <string name="game_fast_or_sharp">快速或清晰</string>
+    <string name="game_size_sharp">清晰</string>
+    <string name="game_size_fast">快速</string>
+    <string name="game_size_note">“快速”会绘制较小的画面再放大，让游戏运行更快。“清晰”会绘制完整画面。</string>
+    <string name="game_size_room">此游戏在“快速”下仍有余力。可以试试“清晰”来获得完整画面。</string>
     <string name="game_hold_resolution">保持全分辨率</string>
     <string name="game_hold_resolution_note">在游戏会缩小 3D 场景时保持其完整尺寸。“自动”会在有效的游戏中这样做。下次启动时生效。</string>
     <string name="game_changed">已更改</string>
