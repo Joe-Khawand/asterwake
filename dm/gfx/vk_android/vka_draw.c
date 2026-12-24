@@ -2358,26 +2358,6 @@ static inline __attribute__((always_inline)) int stage_write_descriptors(const v
                 break;
             case VKA_R_DRV: { uint64_t td_ = g_prof ? cntvct() : 0;
                 if (!drv_seg(d, st, r[i].bank, pool, bi, c0)) return 0;
-                if (st == 1 && sh->key == 0x83be3c3da53308caULL && r[i].binding == 257 && r[i].bank == 0) {
-                    int mode = VKA_ENV("DM_VK_KIRBY_TILE_LIGHTS", 0);
-                    if (mode == 1 || mode == 2) {
-                        size_t size = vka_drv_size(st, 0);
-                        vka_span copy;
-                        if (vka_scratch(size, V.ub_align, &copy)) {
-                            vka_drv_fill(&d->b, st, 0, pool, copy.ptr);
-                            uint32_t bytes;
-                            memcpy(&bytes, copy.ptr + 0x528, sizeof bytes);
-                            if (mode == 2) memset(copy.ptr + 0x528, 0, sizeof bytes);
-                            *bi = (VkDescriptorBufferInfo){copy.buf, copy.off, size};
-                            static int previous;
-                            if (previous != mode) {
-                                VLOG("tile lights 83be mode %d original bytes %u pool bases %d/%d",
-                                     mode, bytes, d->b.tex_base, d->b.samp_base);
-                                previous = mode;
-                            }
-                        } else VRED_ONCE("tile lights 83be: no diagnostic scratch available");
-                    }
-                }
                 if (g_prof) g_ps[3] += cntvct() - td_;
                 break; }
             case VKA_R_GMEM_MAP: case VKA_R_GMEM_LOG:
@@ -6054,15 +6034,6 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         vka_dispatch_crumb(g_cb, sh[5]->key, ib, io, note, g_w.w, g_w.n, g_sink.buf, g_sink.off);
         if (capture_pair) g_cs_meta.live = 0;
     } else vka_crumb(g_cb, CR_DISPATCH, sh[5]->key);
-    static int captured;
-    int shot = 0;
-    if (sh[5]->key == 0xf59db619b5c0be33ULL && !dp->ind && dp->x > 0 && dp->y > 0 && dp->z > 0) {
-        int request = VKA_ENV("DM_VK_KIRBY_PROBE_SHOT", 0);
-        if (request > 0 && request != captured) {
-            if (vka_tex_pfb_capture(g_cb, vka_rp_fence(), 0)) shot = request;
-            vka_tex_pfb_draw();  // bind_sets marked this dispatch before the preceding copy
-        }
-    }
     vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, p);
     if (dp->ind) vk.vkCmdDispatchIndirect(g_cb, ib, io);
     else if (dp->x > 0 && dp->y > 0 && dp->z > 0) {
@@ -6071,15 +6042,6 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     }
     if (detailed_crumb) vka_crumb(g_cb, CR_DISPATCH_END, sh[5]->key);
     if (dp->ind || (dp->x > 0 && dp->y > 0 && dp->z > 0)) outputs_written();
-    if (shot && vka_tex_pfb_capture(g_cb, vka_rp_fence(), shot)) {
-        captured = shot;
-        VLOG("probe shot %d f59d frame %llu pool bases %d/%d b3 %#llx b4 %#llx b5 %#llx "
-             "b6 %#llx b7 %#llx b8 %#llx b11 %#llx", shot, (unsigned long long)vka_frame(),
-             d->b.tex_base, d->b.samp_base, (unsigned long long)d->b.ubo[5][1].addr,
-             (unsigned long long)d->b.ssbo[5][2].addr, (unsigned long long)d->b.ssbo[5][0].addr,
-             (unsigned long long)d->b.ssbo[5][4].addr, (unsigned long long)d->b.ssbo[5][3].addr,
-             (unsigned long long)d->b.ssbo[5][1].addr, (unsigned long long)d->b.ubo[5][0].addr);
-    }
     if (dp->ind || (dp->x > 0 && dp->y > 0 && dp->z > 0)) crash_dispatch("compute", sh[5]->key);
     disp_count(sh[5]->key, dp->caller, dp->ind ? 0 : (uint64_t)(dp->x > 0 ? dp->x : 0) * (uint64_t)(dp->y > 0 ? dp->y : 0) * (uint64_t)(dp->z > 0 ? dp->z : 0));
     if (sb || vka_nan_on() || VKA_ENV("DM_VK_DISPATCH_ORDER", 0)) vka_barrier(g_cb);   // (a spill: frees the shared memory spill buffer for the next dispatch)
