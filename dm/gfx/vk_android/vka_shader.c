@@ -1224,6 +1224,15 @@ int vka_shader_multi_vp(vka_shader *s) {
     }
     return s->multi_vp == 1;
 }
+int vka_shader_pixel_cuts(vka_shader *s) {
+    if (!s->pixel_cuts) {
+        const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
+        size_t nb = 0; char err[256] = ""; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
+        s->pixel_cuts = (uint16_t)((w ? vka_spv_pixel_cuts(w, nb / 4) : 255) + 1);
+        free(w);
+    }
+    return s->pixel_cuts - 1;
+}
 int vka_shader_srgb_opaque(vka_shader *s) {
     if (!s->srgb_opaque) {
         const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
