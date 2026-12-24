@@ -12,6 +12,15 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 - **Check:** the real start/exit and native-wait paths in `t_notify_sched`, both preemption modes, run under TSan with the `thr_runnable` suppression removed. The unsuppressed original reported the startup race. Changing priority before start and consuming the deferred update at a real gate also exposed the unlocked priority setter; the extended test covers that path with `DM_QOS_MAP=1`.
 - **Found on:** host unit tests; no particular game's hang was attributed to this race.
 
+### The cores a game may use
+
+- **Symptom:** Red Dead Redemption's Switch 2 program stays on a black screen.
+- **Cause:** `GetInfo(CoreMask)` answered cores 0 to 2 to every game. The game's `main.npdm` names the cores it may use, 0 to 5 there, and its save manager goes over them.
+- **Fix:** off by default, `DM_GAME_CORES=1` turns it on for every game: the answer is the mask in the played version's own `main.npdm` (`hle_svc.c` `core_mask`; the launcher reads it at each start, `DumpLayout.coreMask`). A file that is missing, damaged or does not say keeps cores 0 to 2. One log line gives both: `the game asked which cores it may use: its file says 0x3f, answered 0x7`.
+- **Open:** Ocarina of Time's file says cores 0 to 5 as well. Told so, a game may place its threads otherwise; the speed on a phone is not measured, which is why it is off.
+- **Found on:** Red Dead Redemption, by BananaNative (dff7c0c5af22), through 3decker-NX (d3e1f6348, a profile key there). The game is not here: not tried with it.
+- **Check:** `t_svc_memory` (the answers), `test_nup.py` `test_jvm` (whole, cut and damaged files). Not run on a device.
+
 ### Starting a higher-priority thread on the caller's core
 
 - **Symptom:** a parent returns from `StartThread` before a newly runnable higher-priority child pinned to its core finishes its work (deterministic regression, not attributed to a game failure).

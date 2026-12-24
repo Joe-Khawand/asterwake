@@ -581,6 +581,21 @@ static void alias_mapping_history(void) {
     assert(!alias_history_read(before + 2, &c));
     assert(alias_history_read(atomic_load(&g_alias_history_seq), &c) && !c.commit);
 }
+// GetInfo(CoreMask): cores 0 to 2, or the cores the game's file names, with DM_GAME_CORES=1 only. One answer for the whole run, so each case is a process
+static void core_answers(void) {
+    static const struct { const char *file, *on; uint64_t want; } k[] = {
+        {NULL, NULL, 7}, {"0x3f", NULL, 7}, {"0x3f", "0", 7}, {"0x3f", "1", 0x3f}, {"0x7", "1", 7}, {NULL, "1", 7}, {"", "1", 7}, {"0", "1", 7}, {"junk", "1", 7}, {"0x1ff", "1", 7}};
+    for (unsigned i = 0; i < sizeof k / sizeof *k; i++) {
+        pid_t c = fork(); int st = -1;
+        if (!c) {
+            if (k[i].file) setenv("DM_NPDM_CORES", k[i].file, 1); else unsetenv("DM_NPDM_CORES");
+            if (k[i].on) setenv("DM_GAME_CORES", k[i].on, 1); else unsetenv("DM_GAME_CORES");
+            uint64_t v = info(I_CoreMask); setenv("DM_GAME_CORES", "1", 1); setenv("DM_NPDM_CORES", "0x3f", 1);
+            _exit(v == k[i].want && info(I_CoreMask) == v ? 0 : 1);
+        }
+        assert(c > 0 && waitpid(c, &st, 0) == c && WIFEXITED(st) && !WEXITSTATUS(st));
+    }
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--heap-probe")) {
         mem_init();
@@ -589,6 +604,7 @@ int main(int argc, char **argv) {
         assert(resize(0x800000) == LIMIT);
         return 0;
     }
+    core_answers();
     pthread_t threads[8]; uint64_t addresses[8];
     for (unsigned i = 0; i < 8; ++i) assert(!pthread_create(&threads[i], NULL, init_worker, &addresses[i]));
     for (unsigned i = 0; i < 8; ++i) { assert(!pthread_join(threads[i], NULL)); assert(addresses[i] == addresses[0]); }

@@ -431,6 +431,19 @@ final class DumpLayout {
         return named;
     }
 
+    /** The cores version v of the game (0 the base) may use, from its own main.npdm (Pack.coreMask), read at each start; 0 when it cannot be read */
+    static int coreMask(File dump, int program, long v) {
+        try {
+            if (Nup.isNup(dump)) {
+                byte[] b = Nup.npdm(dump, program > 0 ? "program/" + program : v == 0 ? "base" : "update/" + v);
+                return b == null ? 0 : Pack.coreMask(b);
+            }
+            File d = program > 0 ? programDir(dump, program) : dir(dump, v), f = d == null ? null : new File(d, "exefs/main.npdm");
+            if (program == 0 && (f == null || !f.isFile())) f = Pack.npdmOf(dump);
+            return f == null || !f.isFile() || f.length() > (4L << 20) ? 0 : Pack.coreMask(java.nio.file.Files.readAllBytes(f.toPath()));
+        } catch (IOException | RuntimeException e) { return 0; }   // the host keeps its own answer
+    }
+
     /** The language codes the game says it has (Nacp.languages), null when its files do not say or cannot be read (no limit then) */
     static String languages(File dump) {
         try {

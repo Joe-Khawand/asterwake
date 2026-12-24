@@ -118,6 +118,7 @@ DM_GAME	developer	Game			text			both
 DM_GAMES_DIR	developer	Diagnostics			text			both							
 DM_GAMES_FIRST	developer	Game			text			both							
 DM_GAME_ARGS_ADD	developer	Game			text			both							
+DM_GAME_CORES	developer	Game			text			both							
 DM_GAME_ENV	developer	Game			text			both							
 DM_GFX_FIXTURE_OUT	internal	Diagnostics			text			both						test harness	
 DM_GFX_QUALITY	friendly	Graphics	Graphics quality	the game looks too plain (Quality) or runs too slowly (Performance)	choice	Performance=performance;Quality=quality	Performance	game			render_cfg	04007EF01F8AE000			
@@ -227,6 +228,7 @@ DM_MTF_SKIP_TEST	developer	Performance			text			both				0400D4201C6EA000
 DM_NET_NATIVE_WAIT	developer	Game			text			both							
 DM_NET_TRACE	developer	Diagnostics			text			both							
 DM_NICK	developer	Game			text			both							
+DM_NPDM_CORES	internal	Game			text			both						set by the launcher	
 DM_NRO	developer	Game			text			both							
 DM_NRO_COLLECT_J	developer	Game			text			both							
 DM_NRO_DIR	developer	Diagnostics			text			both							

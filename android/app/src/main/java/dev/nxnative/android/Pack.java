@@ -426,6 +426,22 @@ final class Pack {
         return id;
     }
 
+    /** The cores a main.npdm lets the program's threads use, as a mask (bit n: core n), from its kernel capabilities' ThreadInfo; 0 when it does not say or is damaged */
+    static int coreMask(byte[] npdm) {
+        if (npdm.length < 0x80 || npdm[0] != 'M' || npdm[1] != 'E' || npdm[2] != 'T' || npdm[3] != 'A') return 0;
+        long aci = le32(npdm, 0x70), size = le32(npdm, 0x74);
+        if (aci < 0x80 || size < 0x40 || aci + size > npdm.length) return 0;
+        long caps = le32(npdm, (int) aci + 0x30), n = le32(npdm, (int) aci + 0x34);
+        if (caps < 0x40 || caps + n > size) return 0;
+        for (long o = aci + caps; o + 4 <= aci + caps + n; o += 4) {
+            long w = le32(npdm, (int) o);
+            if ((w & 0xf) != 7) continue;   // ThreadInfo: three one bits, then lowest and highest priority (6 bits each), first and last core (8 bits each)
+            int first = (int) (w >> 16 & 0xff), last = (int) (w >> 24 & 0xff);
+            return first <= last && last < 8 ? (1 << last + 1) - (1 << first) : 0;
+        }
+        return 0;
+    }
+
     private static String aciProgramId(byte[] aci, String name) throws IOException {
         if (aci[0] != 'A' || aci[1] != 'C' || aci[2] != 'I' || aci[3] != '0') throw new IOException(name + ": no ACI0 section");
         long id = le32(aci, 0x10) | (le32(aci, 0x14) << 32);

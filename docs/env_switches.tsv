@@ -116,6 +116,7 @@ DM_GAME	switch	Selects the game profile (a title ID under `dm/games` or `DM_GAME
 DM_GAMES_DIR	path	Profile folders outside the repository, separated by `:`, searched after `dm/games`; the NSP script points it at a provisional or derived profile
 DM_GAMES_FIRST	switch	`=1` searches `DM_GAMES_DIR` before `dm/games`, so a provisional or derived profile wins over the game's own (the NSP script's `--provisional`)
 DM_GAME_ARGS_ADD	switch	Words, separated by spaces, that the game gets as arguments after the command line's or the profile's `game_args` (`main.c`, `game_args.h`; logged as `game arguments added:`); the Android launcher sets it to the chosen `scene_arg` row's arguments (Game settings › 3D scene), a line of the player's wins
+DM_GAME_CORES	switch	`1` (restart; off by default) tells the game it may use the processor cores its own `main.npdm` names (`DM_NPDM_CORES`) instead of cores 0 to 2 (`hle_svc.c` `core_mask`)
 DM_GAME_ENV	switch	`KEY=VALUE` pairs, separated by spaces, that the game's own `getenv` returns, in place of the profile's `game_env` (`hle_os.c`); any other name goes to the SDK's empty environment
 DM_GFX_FIXTURE_OUT	test	`=<dir>`: graphics tests write their raw result textures and buffers there
 DM_GFX_QUALITY	player	For a game with a profile `render_cfg` row: `quality` or `performance` (the default), the graphics quality: the performance mode and smallest largest-buffer level of the profile's `render_quality` row (Fire Emblem Fortune's Weave: quality = Boost, its docked shadows and detail; performance = Normal, its handheld ones; `hle_render.c`)
@@ -225,6 +226,7 @@ DM_MTF_SKIP_TEST	diagnostic	`=<n>` makes Mario Tennis Fever's frame skip leave o
 DM_NET_NATIVE_WAIT	switch	`=1` (on; =0 the old behaviour) blocking socket waits (`hle_net.c`: `sk_idle`, `efd_wait`, the co-op poll) count as native waits, so the core's other threads run meanwhile
 DM_NET_TRACE	diagnostic	`1` logs (`[dm] [net] …`) each nifm, nsd, network clock and socket call a game makes with the result the host gave, the first 400 of each call site. For finding what a game's online check asks (Pokopia, with `DM_ONLINE=1`: look for `nifm::IsNetworkAvailable -> 1`, then `nsd::ResolveEx`, `socket::GetAddrInfo`, `socket::Connect`)
 DM_NICK	switch	The account nickname the game sees (default `Player`) when `DM_USERS` is not set
+DM_NPDM_CORES	switch	`=<mask>`, such as `0x3f` for cores 0 to 5: the cores the game's `main.npdm` lets it use (`hle_svc.c` `core_mask`); answered with `DM_GAME_CORES=1` only. The Android launcher reads it from the player's file at each start
 DM_NRO	switch	`0` turns off loading of the NRO modules the game's NRR files register (on by default): every `nn::ro::LoadModule` then fails
 DM_NRO_COLLECT_J	switch	`1` makes `dm/tools/nro_collect.py` scan in its own process, without a pool (`pack_android.py --in-process`: the phone's packer must not fork)
 DM_NRO_DIR	path	folder of NROs the shader split reads like `main`, and in which it finds a CRA archive's file table (Mario Tennis Fever: `dm/tools/nro_collect.py`'s output folder)
