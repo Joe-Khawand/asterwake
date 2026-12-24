@@ -116,6 +116,7 @@
     X(DM_VK_DLSS_JY,             1, live, present, "", 0, "the sign of the DLSS jitter's y for the stand-in upscalers (default 1; -1 for A/B)") \
     X(DM_VK_DLSS_SHARP,          15, live, present, "", 0, "=<0..100>: the DLSS stand-in's RCAS sharpening; the launcher's Temporal sharpness (0..30) for dlss_standin...") \
     X(DM_VK_DLSS_LDR,            1, live, present, "", 0, "0: FSR 3.1 and GSR 2 squeeze bright colours also for a game that does not flag its DLSS input as HDR (small...") \
+    X(DM_VK_DLSS_SHOW,           0, live, present, "", 0, "1: the game's DLSS motion data is shown in place of the picture (red x, green y, positive part only)") \
     X(DM_VK_DLSS_UNJITTER,       1, live, present, "", 0, "FSR 1 stand-in: how much of the frame's jitter EASU's sampling position is moved by (default 1; 0 off, -1 for...") \
     X(DM_VK_DONE_LAST,           0, live, sync, "", 0, "1: the completion thread waits for the last fence handed to the queue instead of the next one, as before (it...") \
     X(DM_VK_DRAW,                -1, live, draw, "", 0, "0 / 1: turns draws and dispatches off or on (their records are skipped; events, counters and fences still...") \
