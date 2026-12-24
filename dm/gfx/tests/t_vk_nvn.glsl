@@ -105,6 +105,15 @@ void main() {
     for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) b.v[y * u.c.z + x] = BITS(FETCH);
 }
 #endif
+#ifdef CSFIRST  // workgroup 0 resets the counter to 100, every workgroup adds one and marks its own word (c.xyz: the workgroups)
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { uint count, v[]; } b;
+layout(set = 0, binding = 1, std140) uniform C { uvec4 c; } u;
+void main() {
+    if (gl_WorkGroupID.x + 64u * gl_WorkGroupID.y + 4096u * gl_WorkGroupID.z == 0u) b.count = 100u;
+    atomicAdd(b.count, 1u); atomicAdd(b.v[gl_WorkGroupID.x + u.c.x * (gl_WorkGroupID.y + u.c.y * gl_WorkGroupID.z)], 1u);
+}
+#endif
 #ifdef CSSAMP   // the texture of slot 0 sampled at 16 coordinates c[i].xyz with compare / level c[i].w
 layout(local_size_x = 1) in;
 layout(set = 0, binding = 0, std430) buffer B { vec4 v[]; } b;

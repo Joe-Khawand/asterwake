@@ -50,14 +50,14 @@ static uint32_t rnd(uint32_t x) { x *= 0x9E3779B1u; x ^= x >> 15; x *= 0x85EBCA7
 
 // ---------- The shader library, made in memory ----------
 #define ST DMSH_VK_STAGE_BINDINGS
-enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_MS, S_MSU, S_MST, S_TSU, S_N };
+enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CSG, S_MS, S_MSU, S_MST, S_TSU, S_N };
 static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftypes; const uint32_t *dual; size_t dn; } SH[S_N] = {
 #define V_(x) x, sizeof x
     [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSI] = {V_(spv_vsi), 0}, [S_VSV] = {V_(spv_vsv), 0},
     [S_FSF] = {V_(spv_fsf), 4, -1, 1}, [S_FSU] = {V_(spv_fsu), 4, -1, 1, DMSH_VK_TYPE_UINT}, [S_FSI] = {V_(spv_fsi), 4, -1, 1, DMSH_VK_TYPE_SINT}, [S_FS2] = {V_(spv_fs2), 4, -1, 3},
     [S_FSD] = {V_(spv_fs2), 4, -1, 3}, [S_FS1] = {V_(spv_fs1), 4, -1, 1}, [S_FST] = {V_(spv_fst), 4, 1, 1},
     [S_CSF] = {V_(spv_csf), 5, 1}, [S_CSU] = {V_(spv_csu), 5, 1 | DMSH_VK_DIM_UINT}, [S_CSI] = {V_(spv_csi), 5, 1 | DMSH_VK_DIM_SINT}, [S_CSA] = {V_(spv_csa), 5, 1 | DMSH_VK_DIM_ARRAY},
-    [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1},
+    [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1}, [S_CSG] = {V_(spv_csg), 5, 1},
     [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_MSU] = {V_(spv_msu), DMSH_VK_STAGE_MS}, [S_MST] = {V_(spv_mst), DMSH_VK_STAGE_MS}, [S_TSU] = {V_(spv_tsu), DMSH_VK_STAGE_TS},
 };
 #define KEY(i) (0x7e57000000000001ull + (uint64_t)(i))
@@ -492,6 +492,23 @@ static void g_drawtexture(void) {
     submit(); float a = 0x80 / 255.f; T(near(px(0, 6, 4)[0], 48 / 255.f, 1e-3f) && near(px(0, 6, 4)[1], 32 / 255.f, 1e-3f), "DrawTexture doubled: %g %g", px(0, 6, 4)[0], px(0, 6, 4)[1]); T(near(px(4 * K, 6, 4)[0], 48 / 255.f * a + 1 - a, 2e-3f), "DrawTexture blended: %g, expected %g", px(4 * K, 6, 4)[0], 48 / 255.f * a + 1 - a); T(near(px(8 * K, 6, 4)[0], 64 / 255.f, 1e-3f), "DrawTexture mirrored: %g", px(8 * K, 6, 4)[0]);
     T(near(px(12 * K, 6, 4)[0], 32 / 255.f, 1e-3f) && px(12 * K, 3, 4)[0] == 1, "DrawTexture at 4,2: %g outside %g", px(12 * K, 6, 4)[0], px(12 * K, 3, 4)[0]); free(s); free(t);
 }
+void nxhost_env_changed(void);
+static PFN_vkCmdDispatchBase g_dbase; static int g_nbase;
+static VKAPI_ATTR void VKAPI_CALL n_dbase(VkCommandBuffer cb, uint32_t a, uint32_t b, uint32_t c, uint32_t x, uint32_t y, uint32_t z) { g_nbase++; g_dbase(cb, a, b, c, x, y, z); }
+static void g_firstgroup(void) {   // a dispatch whose first workgroup resets what the others add to (DM_VK_FIRST_GROUP): every workgroup once, and the first one before the rest
+    static const int D[][4] = {{1, 1, 1, 0}, {9, 1, 1, 1}, {5, 4, 1, 2}, {3, 1, 4, 2}, {4, 3, 2, 3}};
+    g_dbase = vk.vkCmdDispatchBase; vk.vkCmdDispatchBase = n_dbase;
+    for (int on = 0; on < 2; on++) for (int k = 0; k < 5; k++) {
+        const int *d = D[k]; int n = d[0] * d[1] * d[2], bad = 0; uint32_t *o = out(0); memset(o, 0, 4 * K); o[0] = 5000; g_nbase = 0;
+        setenv("DM_VK_FIRST_GROUP", on ? "1" : "0", 1); nxhost_env_changed();
+        begin(); P(nvnCommandBufferBindProgram)(&cmd, program(-1, -1, S_CSG), NVN_SHADER_STAGE_COMPUTE_BIT); P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, (uintptr_t)o, 4 * K);
+        ubo(NVN_SHADER_STAGE_COMPUTE, d, 16); P(nvnCommandBufferDispatchCompute)(&cmd, d[0], d[1], d[2]); barrier(); submit();
+        for (int i = 0; i < 200; i++) bad += o[1 + i] != (i < n);
+        T(!bad && g_nbase == on * d[3], "first workgroup %s, %d x %d x %d: %d workgroups not run once, %d parts after the first, expected %d", on ? "first" : "with the rest", d[0], d[1], d[2], bad, g_nbase, on * d[3]);
+        T(!on || o[0] == 100u + (uint32_t)n, "first workgroup, %d x %d x %d: the counter is %u, expected %d", d[0], d[1], d[2], o[0], 100 + n);
+    }
+    unsetenv("DM_VK_FIRST_GROUP"); nxhost_env_changed(); vk.vkCmdDispatchBase = g_dbase;
+}
 static void g_firstreport(void) {   // samples passed reported with no reset before it (so it runs before any other group): the difference of two reports is what was drawn between them
     NVNtexture *t = rt32(); uint64_t *r = (uint64_t *)out(512 * K); memset(r, 0xEE, 256); begin(); states(); target(t, NULL);
     for (int i = 0; i < 4; i++) { if (i == 1 || i == 3) quad(S_VS, S_FSF, (float[4]){1, 1, 1, 1}, 16, 0.5f); P(nvnCommandBufferReportCounter)(&cmd, NVN_COUNTER_TYPE_SAMPLES_PASSED, (uintptr_t)(r + 2 * i)); }
@@ -554,7 +571,6 @@ static void g_indirect(void) {
 
 // Background pipelines on (DM_VK_PSO_ASYNC): a new pipeline whose two shader parts exist is joined at the draw, one that needs a compile leaves its draw out until it is made. One frame:
 // target t cleared, then one draw; the pixels it covered
-void nxhost_env_changed(void);
 static void mesh_quad(int fs, const void *c, size_t n) {
     P(nvnCommandBufferBindProgram)(&cmd, program(S_MS, fs, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, c, n);
     ((void (*)(NVNcommandBuffer *, int, int))proc("nvnCommandBufferDrawMeshTasks"))(&cmd, 0, 1);
@@ -1023,7 +1039,7 @@ int main(int argc, char **argv) {
         if (!getenv("T_LOGGED")) for (int i = 0; i < 4; i++) { char k[1100]; snprintf(k, sizeof k, "%s%s", getenv("DM_VK_PCACHE"), ((const char *[]){"", ".keys", ".unfinished", ".busy"})[i]); unlink(k); } }
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
-    static const struct { const char *n; void (*f)(void); } G[] = {{"firstreport", g_firstreport}, {"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
+    static const struct { const char *n; void (*f)(void); } G[] = {{"firstreport", g_firstreport}, {"firstgroup", g_firstgroup}, {"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
         {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }

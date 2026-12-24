@@ -6,6 +6,7 @@
 // texel buffers, viewport swizzles other than a y flip, indexed patch restart without device support
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_spvpatch.h"
 #include "vka_texprobe.h"
 #include "vka_tf.h"
 #include "vka_ub_defer.h"
@@ -1988,6 +1989,13 @@ static void spill_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t ns) {
     else for (uint32_t zz = 0; zz < z; zz++) for (uint32_t yy = 0; yy < y; yy++) for (uint32_t x0 = 0; x0 < x; x0 += (uint32_t)ns) PART(x0, yy, zz, MIN((uint32_t)ns, x - x0), 1, 1);
     #undef PART
     #undef MIN
+}
+// A dispatch whose first workgroup resets what the others add to (vka_spv_first.inc): that workgroup alone, then the rest. DM_VK_FIRST_GROUP
+static void first_group_dispatch(uint32_t x, uint32_t y, uint32_t z) {
+    uint32_t box[3][6]; int n = vka_after_first_group(x, y, z, box);
+    vk.vkCmdDispatch(g_cb, 1, 1, 1);
+    vka_barrier(g_cb);
+    for (int i = 0; i < n; i++) vk.vkCmdDispatchBase(g_cb, box[i][0], box[i][1], box[i][2], box[i][3], box[i][4], box[i][5]);
 }
 static int gmem_log(VkDescriptorBufferInfo *bi, const uint8_t *table, int count) {
     if (vka_tex_gml_take(bi, table, count)) return 1;   // read when the submission is done: the textures over the pages its stores wrote are uploaded again
@@ -6065,9 +6073,15 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         if (capture_pair) g_cs_meta.live = 0;
     } else vka_crumb(g_cb, CR_DISPATCH, sh[5]->key);
     vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, p);
+    int first = VKA_ENV("DM_VK_FIRST_GROUP", 0) && vka_shader_first_group(sh[5]) && !sb;
+    if (first) {   // (an indirect dispatch's group count is only known on the GPU: it runs whole)
+        static uint64_t split, whole; uint64_t n = dp->ind ? ++whole : ++split;
+        if (!(n & (n - 1))) VLOGQ(draw, "first workgroup: %llu dispatches ran it before the others, %llu indirect ones could not (now %016llx; DM_VK_FIRST_GROUP)", (unsigned long long)split, (unsigned long long)whole, (unsigned long long)sh[5]->key);
+    }
     if (dp->ind) vk.vkCmdDispatchIndirect(g_cb, ib, io);
     else if (dp->x > 0 && dp->y > 0 && dp->z > 0) {
         if (sb && (uint64_t)dp->x * dp->y * dp->z > ns) spill_dispatch((uint32_t)dp->x, (uint32_t)dp->y, (uint32_t)dp->z, ns);
+        else if (first && (dp->x > 1 || dp->y > 1 || dp->z > 1)) first_group_dispatch((uint32_t)dp->x, (uint32_t)dp->y, (uint32_t)dp->z);
         else vk.vkCmdDispatch(g_cb, (uint32_t)dp->x, (uint32_t)dp->y, (uint32_t)dp->z);
     }
     if (detailed_crumb) vka_crumb(g_cb, CR_DISPATCH_END, sh[5]->key);

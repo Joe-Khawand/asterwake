@@ -2149,6 +2149,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Cause:** Leviathan keeps backward match distances in `size_t` and adds them to a pointer; clang's optimizer assumes that addition does not wrap.
 - **Fix:** general (`dm/third_party/ooz/CMakeLists.txt`). The decoder is compiled with `-fwrapv -fno-strict-overflow`.
 
+### A counter that the first workgroup resets (Android)
+
+- **Symptom:** a list that a compute shader builds (scenery, grass) can lose entries, differently from run to run.
+- **Cause:** the very first invocation of the dispatch resets the list's counter, and every workgroup then adds to it. The console starts workgroups in order. Vulkan promises no order, so a workgroup can add before the reset.
+- **Fix:** `DM_VK_FIRST_GROUP=1` (live, off until compared on a device): `vka_spv_first_group` finds such a shader by its shape, and `vka_dispatch` runs workgroup 0 alone, then a barrier, then the others. Any order is valid in Vulkan, so a shader taken by mistake costs a barrier only. The shaders are not changed and nothing is prepared again. Open: an indirect dispatch runs whole, as its workgroup count is known only on the GPU.
+- **Check:** `t_android_spv_first_group`.
+
 ### An early discard ahead of texture reads (Android)
 
 - **Symptom:** cut-out foliage is drawn from a far too coarse texture level, so leaves lose their shape; on Turnip the picture can change from run to run.

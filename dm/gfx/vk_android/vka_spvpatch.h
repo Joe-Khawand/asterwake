@@ -20,6 +20,18 @@ int vka_spv_subgroup_rows(const uint32_t *w, size_t nw);
 // 1 when a compute module decodes sRGB and stores the result opaque: it holds the decode's constants (0.04045, 1 / 12.92, 1 / 1.055, 2.4) and not the encode's (0.0031308),
 // and the last component of every texel it writes is the constant 1. For a network known by its interface to scale one image into another (vka_draw.c ndsr_iface)
 int vka_spv_srgb_opaque(const uint32_t *w, size_t nw);
+// Whether the first invocation of the first workgroup of a compute module sets up memory for the other workgroups (vka_spv_first.inc, DM_VK_FIRST_GROUP)
+int vka_spv_first_group(const uint32_t *w, size_t nw);
+// The other workgroups of a dispatch of x, y, z: up to three boxes {base x, y, z, count x, y, z} that with workgroup 0 cover it once. Returns how many
+static inline int vka_after_first_group(uint32_t x, uint32_t y, uint32_t z, uint32_t box[3][6]) {
+    int n = 0;
+    #define BOX(...) do { const uint32_t b_[6] = {__VA_ARGS__}; for (int k_ = 0; k_ < 6; k_++) box[n][k_] = b_[k_]; n++; } while (0)
+    if (x > 1) BOX(1, 0, 0, x - 1, 1, 1);
+    if (y > 1) BOX(0, 1, 0, x, y - 1, 1);
+    if (z > 1) BOX(0, 0, 1, x, y, z - 1);
+    #undef BOX
+    return n;
+}
 // Each scalar shuffle of lane (SubgroupLocalInvocationId & ~31) | k, k a constant under 32, as broadcasts of lanes k and 32 + k and a select on the half: right only where
 // the subgroup has exactly 64 lanes (vka_spv_bcast.c). A malloc'd copy (*out_nw words, *sites the shuffles rewritten); NULL with err empty when the module has none, NULL
 // with the reason in err when it cannot be read

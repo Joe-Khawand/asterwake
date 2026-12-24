@@ -847,6 +847,12 @@ $(B)/t_android_tf_index: t_android_tf_index.c $(VKA)/vka_tf_index.h | $(B)
 $(B)/t_android_quad_ind: t_android_quad_ind.c $(VKA)/vka_quad_indirect_spv.h | $(B)
 	$(CLANG) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I$(VKA) -o $@ t_android_quad_ind.c
 
+# Compute shaders whose first workgroup resets what the others add to (vka_spv_first.inc, DM_VK_FIRST_GROUP); the shader cases need a GLSL compiler
+run: $(B)/t_android_spv_first_group
+$(B)/t_android_spv_first_group: t_android_spv_first_group.c $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_first.inc $(VKA)/vka_spvpatch.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_spv_first_group.c $(VKA)/vka_spvpatch.c
+	$@
+
 # Early discards ahead of texture reads made demotions to a helper invocation (vka_spv_demote.inc, DM_VK_KILL_DEMOTE); spirv-val checks the results when it is there
 run: $(B)/t_android_spv_kill_demote
 $(B)/t_android_spv_kill_demote: t_android_spv_kill_demote.c $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_demote.inc $(VKA)/vka_spvpatch.h | $(B)

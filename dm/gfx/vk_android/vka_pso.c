@@ -3823,6 +3823,7 @@ static cs_result cs_compile(VkDevice dev, PFN_vkCreateComputePipelines create, V
             if (cs->b[i].kind == DMSH_VK_KIND_SHARED_SPILL) flags |= VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;
             if (cs->b[i].kind == DMSH_VK_KIND_SBUF_UBO) address_storage = 1;
         }
+        if (cs->e->stage == DMSH_VK_STAGE_CS && vka_shader_first_group(cs)) flags |= VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;   // (whatever DM_VK_FIRST_GROUP says: it is live)
         VkPipelineRobustnessCreateInfoEXT guard = {VK_STRUCTURE_TYPE_PIPELINE_ROBUSTNESS_CREATE_INFO_EXT,
             .storageBuffers = VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2_EXT};
         VkPipelineCreationFeedbackCreateInfo feedback = {VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO, .pPipelineCreationFeedback = &out.fb};
