@@ -15,7 +15,11 @@
 // DM_VK_SPARSE_RES=0: dense images as before (read once)
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_sparse_room.h"
+#include <errno.h>
 #include <stdlib.h>
+#include <sys/sysinfo.h>
+#include <time.h>
 
 #define TILE 65536u
 #define BLOCK_TILES 1024u                     // 64 MiB tile blocks
@@ -260,6 +264,20 @@ void vks_free(vks_img *s) {
     free(s->slot); free(s->tail); free(s);
 }
 
+// Room before a bind batch (vka_sparse_room.h). DM_VK_SPARSE_ROOM_MB (live, 80; 0 = never wait): the free memory waited for. A Thor in play has 200 to 300 MiB free and is
+// under 80 in about one of 200 samples. DM_VK_SPARSE_ROOM_MS (live, 400): the longest one wait. The free memory is read with sysinfo(), a call of about a microsecond
+static int room_free_mb(void) { struct sysinfo si; return sysinfo(&si) ? -1 : (int)((uint64_t)si.freeram * si.mem_unit >> 20); }
+static double room_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+static void room_nap(void) { nanosleep(&(struct timespec){0, 2000000}, NULL); }
+static vksr g_room;   // (under g_ks)
+static void room_wait(void) {
+    static const vksr_sys sys = {room_free_mb, room_now, room_nap};
+    int found, left, room = VKA_ENV("DM_VK_SPARSE_ROOM_MB", 80); double t = vksr_wait(&g_room, &sys, room, VKA_ENVF("DM_VK_SPARSE_ROOM_MS", 400.0), &found, &left);
+    if (t > 0 && (g_room.waits <= 4 || !(g_room.waits & (g_room.waits - 1))))
+        VLOG("sparse bind batch: %d MiB of memory free, waited %.0f ms, now %d MiB (%u waits, %.0f ms in all, the longest %.0f ms, %u ran out; DM_VK_SPARSE_ROOM_MB=%d)",
+             found, t, left, g_room.waits, g_room.ms, g_room.longest, g_room.ran_out, room);
+}
+
 // Before a submission of the replay or of an upload batch (caller holds V.qmu): the pending binds to the queue, and the wait the submission adds for the last bind batch
 // (*nw grows by one when there was any batch: ws / wv / wst have room for one more)
 // By image, then tile (subresource and offset), then the order they were made: of several binds of one tile in a batch only the last is kept (an unbind then a bind, or the reverse)
@@ -290,7 +308,8 @@ void vks_queue_locked(uint32_t *nw, VkSemaphore *ws, uint64_t *wv, VkPipelineSta
         if (ii && oi && ib && ob) {
             // Everything handed to the queue before: an empty submission signals g_sig + 1 once all of it (and the batch before, which it waits for: a timeline's values are
             // signalled in order) is done. vkQueueBindSparse does not wait for earlier submissions by itself, and replay parts and upload batches do not all signal V.tl
-            uint64_t pre = g_sig + 1, n = pre + 1;
+            room_wait();
+            uint64_t pre = g_sig + 1, n = pre + 1; int err = 0;
             VkPipelineStageFlags pst = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
             VkTimelineSemaphoreSubmitInfo pti = {VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, .waitSemaphoreValueCount = g_sig ? 1 : 0, .pWaitSemaphoreValues = &g_sig,
                                                  .signalSemaphoreValueCount = 1, .pSignalSemaphoreValues = &pre};
@@ -304,8 +323,9 @@ void vks_queue_locked(uint32_t *nw, VkSemaphore *ws, uint64_t *wv, VkPipelineSta
                 VkTimelineSemaphoreSubmitInfo ti = {VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, .waitSemaphoreValueCount = 1, .pWaitSemaphoreValues = &pre, .signalSemaphoreValueCount = 1, .pSignalSemaphoreValues = &n};
                 VkBindSparseInfo bi = {VK_STRUCTURE_TYPE_BIND_SPARSE_INFO, .pNext = &ti, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_stl, .imageOpaqueBindCount = no, .pImageOpaqueBinds = oi,
                                        .imageBindCount = ni, .pImageBinds = ii, .signalSemaphoreCount = 1, .pSignalSemaphores = &g_stl};
-                r = vk.vkQueueBindSparse(V.q, 1, &bi, VK_NULL_HANDLE);
+                errno = 0; r = vk.vkQueueBindSparse(V.q, 1, &bi, VK_NULL_HANDLE); err = errno;
             }
+            if (r) VRED_ONCE("sparse bind batch: failed with %d MiB of memory free (errno %d, %u waits for memory before, %u ran out)", room_free_mb(), err, g_room.waits, g_room.ran_out);
             if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("a sparse bind batch");   // (it takes neither lock)
             if (r) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8) VRED("sparse bind batch of %u tile and %u tail binds: %s %d (kept for the next submission; what is uploaded into those tiles until then is lost until the game writes them again)",
                                                                                   g_npi, g_npo, g_sig == pre ? "vkQueueBindSparse" : "the submission before it", r); }
@@ -329,8 +349,8 @@ void vks_queue_locked(uint32_t *nw, VkSemaphore *ws, uint64_t *wv, VkPipelineSta
 void vks_stats(char *o, size_t n) {
     pthread_mutex_lock(&g_ks);
     uint64_t used = 0; uint32_t nb = 0; for (uint32_t i = 0; i < g_ntb; i++) if (g_tb[i]) { nb++; used += g_tb[i]->used; }
-    snprintf(o, n, "sparse images: %llu, %.0f MiB of address space; tiles %.1f MiB bound in %u blocks (%.0f MiB); %llu bind batches, %llu binds",
-             (unsigned long long)g_nimg, g_va / 1048576.0, used * (double)TILE / 1048576.0, nb, g_bytes / 1048576.0, (unsigned long long)g_nbatch, (unsigned long long)g_nbinds);
+    snprintf(o, n, "sparse images: %llu, %.0f MiB of address space; tiles %.1f MiB bound in %u blocks (%.0f MiB); %llu bind batches, %llu binds; %u waited for free memory, %.0f ms in all, the longest %.0f ms",
+             (unsigned long long)g_nimg, g_va / 1048576.0, used * (double)TILE / 1048576.0, nb, g_bytes / 1048576.0, (unsigned long long)g_nbatch, (unsigned long long)g_nbinds, g_room.waits, g_room.ms, g_room.longest);
     pthread_mutex_unlock(&g_ks);
 }
 uint64_t vks_bytes_nolock(void) { return g_bytes; }

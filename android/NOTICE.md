@@ -175,6 +175,7 @@ The Bitcount Project Authors ([TYPETR-Bitcount](https://github.com/petrvanblokla
 Also in this build, each under its own licence (the files name it where code was taken):
 [Peanuts Native](https://github.com/igawa6/peanuts-native) by igawa6 (host and renderer fixes, the frame clock, the Mii database, user pictures, the AES library and the companion host integration);
 the companion runtime from [Eden Duo](https://github.com/igawa6/eden-duo) and the packages from [eden-duo-companions](https://github.com/igawa6/eden-duo-companions), both by igawa6 (GPL-3.0);
+[3decker-NX](https://github.com/3decker/3decker-NX) by 3decker (GPL-3.0-or-later: the search for textures over a memory range in `vka_gpuranges.h`, the wait for free memory in `vka_sparse_room.h`, the present after a rejected submission in `vka_present.c`, clip distances of mesh programs in `shader_split.py`);
 [Swap2-Native](https://github.com/mamcjr/Swap2-Native) by mamcjr (MIT: the occlusion queries in `vka_exec.c` and host code, `dm/third_party/eden-duo-mods/LICENSE.host`);
 plumber-racer-2 by seedds (MIT: the soft texture format in `vka_soft.h` and `vka_tex.c`);
 [AstralChain-Dynamic-FPS](https://github.com/yogesh1239/AstralChain-Dynamic-FPS) by yogesh1239 (MIT, notice in `dm/games/01007300020FA000/patches.py`);

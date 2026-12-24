@@ -515,6 +515,8 @@
     X(DM_VK_SPARSE_LEVELS,       VKS_AT_USE, env, tex, "", 0, "=0: makes every sampled texture of a sparse pool an image at its full size, as before, instead of an image of...") \
     X(DM_VK_SPARSE_RES,          VKS_AT_USE, env, tex, "", 0, "=0: makes large sampled textures of sparse pools dense images again instead of sparse residency images bound...") \
     X(DM_VK_SPARSE_RES_MB,       32.0, live, tex, "", 0, "=<MiB>: the size from which a sampled sparse-pool texture's image (from its base level) is a sparse residency...") \
+    X(DM_VK_SPARSE_ROOM_MB,      80, live, tex, "", 0, "=<MiB>: the free memory a sparse bind batch waits for, a short while at most; 0 never waits") \
+    X(DM_VK_SPARSE_ROOM_MS,      400.0, live, tex, "", 0, "=<ms>: the longest one sparse bind batch waits for DM_VK_SPARSE_ROOM_MB") \
     X(DM_VK_SPEC_FOLD,           1, restart, shader, "", 0, "0: leaves task and mesh shaders' specialization constants as they are (a VkSpecializationInfo) instead of...") \
     X(DM_VK_SPEC_MAPS_PCT,       VKS_AT_USE, live, pso, "", 0, "=<n>: speculative pipeline compiles (prewarm, optimizer) wait while the memory maps are at n % of...") \
     X(DM_VK_SPV_DIR,             VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dir> t_android_spvpatch: runs the vertex input retype rewrite on every .spv module there and checks them") \
