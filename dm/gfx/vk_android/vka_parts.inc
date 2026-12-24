@@ -155,7 +155,7 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     uint64_t t0 = now_ns();
     if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > PT_FRAME_NS) return 0; }
     int ok = 0, bad = 0;
-    for (int i = 0; i < 2; i++) if (r[i] && !(t_part_pc[i] = pt_cache(r[i]))) bad = 1;
+    for (int i = 0; i < 2; i++) if (r[i]) { if ((t_part_pc[i] = pt_cache(r[i]))) t_part_raw[i] = r[i]->raw; else bad = 1; }
     if (!(frame && bad)) { VkPipeline part[2]; uint32_t np = 0; ok = gpl_shader_parts(P, G, part, &np, PART_CACHED); }
     for (int i = 0; i < 2; i++) { if (t_part_pc[i]) vk.vkDestroyPipelineCache(V.dev, t_part_pc[i], NULL); t_part_pc[i] = VK_NULL_HANDLE; }
     atomic_fetch_add(ok ? &g_pt_loads : bad ? &g_pt_bad : &g_pt_other, 1);
@@ -165,7 +165,8 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     while (ns > m && !atomic_compare_exchange_weak(&g_pt_max, &m, ns)) {}
     return ok;
 }
-static uint64_t parts_bytes(void) { return atomic_load(&g_pt_raw); }
+static uint64_t parts_bytes(void) { return atomic_load(&g_pt_raw); }   // loaded and not given back (parts_freed)
+static void parts_freed(uint64_t raw) { atomic_fetch_sub(&g_pt_raw, raw); }
 static int parts_line(char *out, size_t n) {
     uint64_t l = atomic_load(&g_pt_loads), o = atomic_load(&g_pt_other), b = atomic_load(&g_pt_bad), all = l + o + b;
     return all ? snprintf(out, n, ", shader parts store (DM_VK_PARTS): %llu loaded, %llu of another state, %llu damaged, %.2f ms each (%.2f of it read and unpacked), longest %.2f", (unsigned long long)l, (unsigned long long)o,

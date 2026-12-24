@@ -1722,6 +1722,7 @@ void vka_prog_put(uint64_t serial, const vka_progsh *ps) { pthread_mutex_lock(&g
 void mtl_prog_release(prog_t *p) {
     if (!p || !p->serial) return;
     pthread_mutex_lock(&g_mu); pr_drop(p->serial); pthread_mutex_unlock(&g_mu);
+    vka_pso_libs_gone(p->serial);
 }
 // Modules are made at the program's first draw (vka_prog_shaders). With DM_VK_PSO_LIBS_AHEAD the program's stage keys are queued for its two shader libraries
 // (vka_pso.c la_main): the game's thread, inside nvnProgramSetShaders, so nothing is resolved here. A stage an NVN2 control section names compute, task or mesh (+0x56,
