@@ -1503,6 +1503,20 @@ static int pf_pass(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_bind
                          5u << 16 | PF_ShiftLeftLogical, t_u32, bit_, c1, bt, 6u << 16 | OpAccessChain, p_uni_u32, p_, fbv, c0, wi}; \
         if (!put_n(o, y_, sizeof y_ / 4)) FAIL("out of memory"); } while (0)
     enum { PF_LogicalOr = 166, PF_PEND = 32 }; struct { uint32_t p, bit, clr, x; } pend[PF_PEND]; int npend = 0;   // the block's reads whose bit is still to be set
+    // Sets the bits of the waiting reads that are still clear, behind one branch
+#define PF_FLUSH() do { \
+    uint32_t any = pend[0].clr, a = nb++, l = nb++; \
+    for (int k = 1; k < npend; k++) { uint32_t y[] = {5u << 16 | PF_LogicalOr, t_bool, nb, any, pend[k].clr}; any = nb++; if (!put_n(o, y, 5)) FAIL("out of memory"); } \
+    uint32_t z[] = {3u << 16 | OpSelectionMerge, l, 0, 4u << 16 | OpBranchConditional, any, a, l, 2u << 16 | OpLabel, a}; if (!put_n(o, z, sizeof z / 4)) FAIL("out of memory"); \
+    for (int k = 0; k < npend; k++) { \
+        if (pend[k].x) PF_WORD(pend[k].x, rt[pend[k].x], pend[k].p, pend[k].bit); \
+        uint32_t bit = pend[k].bit; \
+        if (npend > 1) { uint32_t y[] = {6u << 16 | OpSelect, t_u32, nb, pend[k].clr, bit, c0}; bit = nb++; if (!put_n(o, y, 6)) FAIL("out of memory"); } \
+        uint32_t y[] = {7u << 16 | PF_AtomicOr, t_u32, nb++, pend[k].p, c1, c0, bit}; if (!put_n(o, y, 7)) FAIL("out of memory"); \
+    } \
+    uint32_t e[] = {2u << 16 | OpBranch, l, 2u << 16 | OpLabel, l}; if (!put_n(o, e, 4)) FAIL("out of memory"); \
+    npend = 0; if (rec && cur_orig < bound) rec[cur_orig] = l; \
+    } while (0)
     for (size_t i = 5; i < nw;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *in = w + i;
         if (op == OpEntryPoint && w[1] >= 0x10400) {   // SPIR-V 1.4 on: every global variable the entry point uses is in its interface
@@ -1531,20 +1545,10 @@ static int pf_pass(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_bind
             uint32_t x[] = {3u << 16 | OpExecutionMode, in[2], PF_EarlyFragmentTests}; if (!put_n(o, x, 3)) FAIL("out of memory");
             i += len; continue;
         }
-        // The block's bits are tested together at its end (or before a demote, which would make the invocation a helper, whose stores do not happen): a branch behind each load made the
+        // With VKA_PFB_AHEAD the block's bits are tested together at its end (or before a demote, which would make the invocation a helper, whose stores do not happen): a branch behind each load made the
         // driver wait for that load before the next texture read. Pixel shaders of Ocarina of Time waited 2.9 times as long with a branch a read (ir3's estimate), Kirby Air Riders' 2.0
         if (npend && (op == OpSelectionMerge || is_term(op) || op == PF_Demote || op == 57 /* OpFunctionCall: may discard */ || npend == PF_PEND)) {
-            uint32_t any = pend[0].clr, a = nb++, l = nb++;
-            for (int k = 1; k < npend; k++) { uint32_t y[] = {5u << 16 | PF_LogicalOr, t_bool, nb, any, pend[k].clr}; any = nb++; if (!put_n(o, y, 5)) FAIL("out of memory"); }
-            uint32_t z[] = {3u << 16 | OpSelectionMerge, l, 0, 4u << 16 | OpBranchConditional, any, a, l, 2u << 16 | OpLabel, a}; if (!put_n(o, z, sizeof z / 4)) FAIL("out of memory");
-            for (int k = 0; k < npend; k++) {
-                if (pend[k].x) PF_WORD(pend[k].x, rt[pend[k].x], pend[k].p, pend[k].bit);
-                uint32_t bit = pend[k].bit;
-                if (npend > 1) { uint32_t y[] = {6u << 16 | OpSelect, t_u32, nb, pend[k].clr, bit, c0}; bit = nb++; if (!put_n(o, y, 6)) FAIL("out of memory"); }
-                uint32_t y[] = {7u << 16 | PF_AtomicOr, t_u32, nb++, pend[k].p, c1, c0, bit}; if (!put_n(o, y, 7)) FAIL("out of memory");   // (scope Device, semantics None)
-            }
-            uint32_t e[] = {2u << 16 | OpBranch, l, 2u << 16 | OpLabel, l}; if (!put_n(o, e, 4)) FAIL("out of memory");
-            npend = 0; if (rec && cur_orig < bound) rec[cur_orig] = l;
+            PF_FLUSH();
         }
         if (op == OpLabel) { cur_orig = in[1]; ndone = 0; if (!put_n(o, in, len)) FAIL("out of memory"); i += len; continue; }
         if (op == OpPhi && last) {   // a parent block that was split ends in its last piece
@@ -1569,6 +1573,7 @@ static int pf_pass(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_bind
                     uint32_t z[] = {4u << 16 | OpLoad, t_u32, old, p, 5u << 16 | PF_BitwiseAnd, t_u32, has, old, bit, 5u << 16 | OpIEqual, t_bool, clr, has, c0};
                     if (!put_n(o, z, sizeof z / 4)) FAIL("out of memory");
                     pend[npend].x = 0; pend[npend].p = p; pend[npend].bit = bit; pend[npend++].clr = clr;
+                    if (!(flags & VKA_PFB_AHEAD)) PF_FLUSH();   // a branch a read, as ever: other code would make every game's pipelines new
                 }
             }
         }
@@ -1595,6 +1600,7 @@ fail:
     free(psc); free(rt); free(dset); free(dbind); free(ity); free(bi); free(vsc); free(pool);
     return -1;
 #undef PF_WORD
+#undef PF_FLUSH
 #undef FAIL
 }
 uint32_t *vka_spv_pool_fb(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_binding, uint32_t fb_set, uint32_t fb_binding, unsigned flags, uint32_t alpha_spec, size_t *out_nw, int *sites, int *early, char *err, size_t errn) {

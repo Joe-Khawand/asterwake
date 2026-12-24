@@ -399,7 +399,7 @@
     X(DM_VK_PLACE_SHADER_POOLS,  VKS_AT_USE, restart, host, "", 0, "(read outside vk_android) 1: NVN SHADER_CODE memory pools are placed for their address and buffer objects over them again, as before;...") \
     X(DM_VK_POOL_EAGER,          0, live, pool, "", 0, "1: before taking the texture pool readbacks that are done, the recording thread waits (at most the hang time)...") \
     X(DM_VK_POOL_FB,             1, restart, pool, "", 0, "0: the GPU no longer reports the texture IDs shaders read through the texture pool: every module made gets...") \
-    X(DM_VK_POOL_FB_AHEAD,       0, restart, shader, "", 0, "1: a shader asks whether a texture ID is reported as soon as it knows the ID, not when it reads the texture") \
+    X(DM_VK_POOL_FB_AHEAD,       0, restart, shader, "", 0, "1: a shader asks whether a texture ID is reported as soon as it knows the ID, not when it reads the texture, and a block's reads are reported behind one branch") \
     X(DM_VK_POOL_FB_EARLY,       1, live, pool, "", 0, "0: no pixel module that reports its pool reads gets EarlyFragmentTests; its depth and stencil tests then run...") \
     X(DM_VK_POOL_HANDLES,        1, live, pool, "", 0, "0: compute dispatches with a pool no longer make the images named by the handles in their uniform buffers before they run (default 1)") \
     X(DM_VK_POOL_HANDLES_LOG,    0, live, pool, "", 1, "=<lines>: with DM_VK_BIND_LOG, every handle of the logged dispatches: its texture and the slot image") \
