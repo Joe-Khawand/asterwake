@@ -1469,6 +1469,15 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game): 201 of the 227 vertex shaders of its phone library that bind the pool table (13,882 loads; the other 26 have more than one block in `main`).
 - **Open:** not compared bit for bit on the GPU (the picture of the recorded stretch differs from the baseline's as two baseline launches differ). Not measured on Qualcomm's driver, where nothing is known to hoist the entry search out of the vertex path. The search still runs once a draw: a host that handed each draw its pointers' entries would remove it (about 3 ms more at the market, an estimate). The 26 modules with control flow in `main`, and pixel and compute shaders, are not rewritten. 44 other vertex shaders cost more than 20 µs a draw at the market (179 draws, 7.3 ms; not looked at).
 
+### Storage buffer words read one at a time on Turnip
+
+- **Symptom:** (Android, Turnip) a shader that reads structures from storage buffers, such as a full-screen lighting shader over a list of lights, makes one fetch for each word.
+- **Cause:** the word of byte T + 4k is read as index `(T + 4k) >> 2`. Turnip reads up to four neighbouring words in one fetch when their indices are one value plus constants, and it does not take a constant out of a shift.
+- **Fix:** general, at run time (`vka_spv_wordidx`, `dm/gfx/vk_android/vka_spv_wordidx.inc`, `DM_VK_WORDIDX`, restart, Turnip only, default 0 until measured on a device): the index becomes `(T >> 2) + k`. The two agree in their low 30 bits for every T, and Turnip works out the byte in 32 bits, so the word is the same.
+- **Measured** (Mac, ir3 itself, 2026-12-24; no device time yet): a lighting shader from 363 to 164 texture unit instructions and 10 % shorter. Over the shaders that have such reads: 284 of Kirby's 25 % fewer fetches and 9 % fewer instructions, 131 of Ocarina's 11 and 3 %, 83 of a third game's 9 and 3 %. 4 shaders lose waves, 24 gain.
+- **Cost:** a changed module is a new one to the driver, so those pipelines compile once more after the switch changes.
+- **Check:** `dm/gfx/tests/test_vk_wordidx.py`.
+
 ### Array-of-record components the driver does not know
 
 - **Symptom:** (Android, Turnip) skinned character draws cost far more than their vertex count explains: Ocarina of Time's castle road, three vertex shaders, about 2.5 to 2.9 ms a frame together (AYN Thor, Dev 755).
