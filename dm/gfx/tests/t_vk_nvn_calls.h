@@ -128,6 +128,21 @@ static void g_feedbackdraw(void) {   // DrawTransformFeedback draws as many vert
     P(nvnCommandBufferBindProgram)(&cmd, program(S_VS, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f); P(nvnCommandBufferDrawTransformFeedback)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, a + 1024); read_rt(t, 0); submit(); int n = covered(0); T(n >= 120 && n <= 136, "DrawTransformFeedback of a captured triangle: %d pixels, expected about 128", n); free(t);
 }
 
+extern const char *nvn_names[], *nvn_unimpl_lack(const char *); extern void nvn_unimpl_entry(void);
+static void g_missing(void) {   // calls without an implementation: each says in the log what the game misses, refuses with 0 and writes nothing
+    uint64_t m[8][64]; memset(m, 0xA5, sizeof m); int n = 0;
+    for (unsigned i = 0; i < NVN_NFUNC; i++) {
+        if (nvn_slot[i].fn != (void *)nvn_unimpl_entry) continue;
+        uint64_t (*f)(void *, void *, void *, void *, void *, void *, void *, void *) = proc(nvn_names[i]); const char *lack = nvn_unimpl_lack(nvn_names[i]); n++;
+        T(lack != NULL, "%s: no word on what a game misses", nvn_names[i]); if (!f) { T(0, "%s: no function", nvn_names[i]); continue; }
+        uint64_t r = f(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]); int kept = 1; for (size_t k = 0; k < sizeof m; k++) kept &= ((uint8_t *)m)[k] == 0xA5;
+        T(!r && kept, "%s: answers %#llx, expected 0; what it was given %s", nvn_names[i], (unsigned long long)r, kept ? "is unchanged" : "was written");
+    }
+    printf("calls without an implementation: %d\n", n);
+    static const char *const NONE[] = {"nvnTextureGetNvRmSurfaceNVX", "nvnSyncInitializeFromNvRmSyncNVX", "nvnSyncGetNvRmSyncNVX", "nvnPrivate0"};   // not in the console's table either (Ocarina of Time's sdk)
+    for (unsigned i = 0; i < sizeof NONE / sizeof *NONE; i++) T(!gpa(&dev, NONE[i]), "%s: a function, the console has none", NONE[i]);
+    NVNprogram p; memset(&p, 0, sizeof p); uint32_t s = ((uint32_t (*)(const NVNprogram *))proc("nvnProgramGetScratchBytesPerWarp"))(&p); T(s == 0, "scratch bytes of a program without ray tracing: %u, expected 0", s);
+}
 static void g_tess(void) {   // patches without a control shader: SetPatchSize says how many there are, the levels say how each is cut (shader TE: a level of 1 leaves nothing, 2 a triangle, 3 a trapezium)
     if (!V.tess) { g_limits++; printf("LIMIT tessellation: not on this driver\n"); return; }
     static const struct { const char *n; int size, edge; float in, out; int want; } C[] = {{"8 vertices in patches of 2, inner levels 2", 2, 0, 2, 1, 128}, {"in patches of 4, inner levels 2", 4, 0, 2, 1, 64}, {"in patches of 8, inner levels 3", 8, 0, 3, 1, 43}, {"in patches of 4, inner levels 1", 4, 0, 1, 1, 0},
