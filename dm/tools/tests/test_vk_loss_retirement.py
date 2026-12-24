@@ -43,7 +43,7 @@ int vka_scene_plain(void) { return 0; }
 #define DM_GAME_RENDER_COND 0
 #endif
 enum { SEGQ = 128, SHN = 4, OQ_N = 16, OQ_RB = 4, NVN_COUNTER_TYPE_TIMESTAMP = 1,
-       NVN_COUNTER_TYPE_TIMESTAMP_TOP, NVN_COUNTER_TYPE_SAMPLES_PASSED, NVN_EVENT_SIGNAL_MODE_ADD };
+       NVN_COUNTER_TYPE_TIMESTAMP_TOP, NVN_COUNTER_TYPE_SAMPLES_PASSED, NVN_EVENT_SIGNAL_MODE_ADD, NVN_COUNTER_TYPE_ZCULL_STATS };
 typedef struct { int kind; uint32_t mode, v, type; uint64_t addr, q0, q1; } pop;
 static struct { VkDevice dev; int replay_hot; uint64_t tl_queued; pthread_mutex_t qmu; } V = {.qmu = PTHREAD_MUTEX_INITIALIZER};
 static struct { PFN_vkResetCommandBuffer vkResetCommandBuffer; PFN_vkBeginCommandBuffer vkBeginCommandBuffer; } vk;
@@ -74,6 +74,8 @@ static double g_sq_ns = 1;
 #define vka_floor_done(...) ((void)0)
 #define vka_floor_span(...) ((void)0)
 #define tfc_done(...) ((void)0)
+#define ps_done(...) ((void)0)
+#define ps_read(...) 0ull
 #define tfc_read(t) 0ull
 '''
         source += replay[replay.index('typedef struct { uint64_t addr; unsigned mask, next; } rc_store_slot;'):
