@@ -34,7 +34,10 @@ typedef struct {
     VkImageAspectFlags aspect;
     int par, nkids, no_storage, rs, no_view, holds;
     uint32_t w, h; nvn_texdesc d;
+    int twin;
 } vka_img;
+static int twin_on(void) { return 0; }   // DM_VK_TWIN off, as by default
+static vka_img *twin_newer(const vka_img *im) { return NULL; }
 typedef struct { struct { int serial; nvn_texdesc d; } t; } treg_ent;
 typedef struct { vka_img *im; } smap_ent;
 static treg_ent te1 = {.t.serial = 1};
