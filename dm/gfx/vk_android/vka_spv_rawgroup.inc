@@ -323,17 +323,16 @@ static void rg_write(rg_t *s) {
     }
     free(head); free(next);
 }
-uint32_t *vka_spv_rawgroup(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *groups, int *calls) {
-    rg_t S = {.m = {w, nw, nw, 0, NULL}, .seed = mode == 2}, *s = &S; rl_mod *m = &s->m; size_t ep = 0, nf = 0; uint32_t entry = 0; vec_t o = {0}; int any = 0; *out_nw = 0; *groups = *calls = 0;
-    if (mode < 1 || mode > 2 || nw < 5 || w[0] != 0x07230203 || w[3] > (1u << 22)) return NULL;
-    for (size_t i = 5; i < nw; i += w[i] >> 16) { if (!(w[i] >> 16) || i + (w[i] >> 16) > nw) return NULL; any |= (w[i] & 0xffff) == OpConvertUToPtr; nf += (w[i] & 0xffff) == OpFunction; }
-    if (!any || !(m->at = calloc(w[3] + 1, 4))) return NULL;
+// The module's types and definitions and its raw load functions: 1, 0 when it has none (or is not read)
+static int rg_read(rg_t *s, size_t *epp, int any, size_t nf) {
+    rl_mod *m = &s->m; const uint32_t *w = m->w; size_t nw = m->nw, ep = 0; uint32_t entry = 0;
+    if (!any || !(m->at = calloc(w[3] + 1, 4))) return 0;
     m->bound = w[3]; s->nb = m->bound;
     for (size_t i = 5; i < nw; i += w[i] >> 16) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16, r = 0;
         if (op == OpFunction && m->first_fn == nw) m->first_fn = i;
         if (i < m->first_fn) {
-            if (op == OpEntryPoint) { if (ep) goto out; ep = i; entry = w[i + 2]; }   // (one entry point)
+            if (op == OpEntryPoint) { if (ep) return 0; ep = i; entry = w[i + 2]; }   // (one entry point)
             if (op == 11 && !strcmp((const char *)(w + i + 2), "GLSL.std.450")) s->glsl = w[i + 1];
             if (op >= OpTypeVoid && op <= OpTypeForwardPointer && len >= 2) r = w[i + 1];
             else if (((op >= OpConstantTrue && op <= OpSpecConstantOp) || op == OpVariable) && len >= 3) r = w[i + 2];
@@ -342,13 +341,25 @@ uint32_t *vka_spv_rawgroup(const uint32_t *w, size_t nw, int mode, size_t *out_n
         else if (!no_result(op) && len >= 3) r = w[i + 2];
         if (r && r < m->bound) m->at[r] = (uint32_t)i;
     }
-    if (!ep || !w[ep + 1] || !s->tvoid || !s->tbool || !s->u32) goto out;   // (a vertex shader's loads are read direct in a copy of its main: vk_android_spv.py direct_raw_loads)
-    if (!(s->fn = calloc(nf, sizeof *s->fn)) || !(s->isfn = calloc(m->bound, 4)) || !(s->map = calloc(m->bound, 4))) goto out;
+    if (!ep || !w[ep + 1] || !s->tvoid || !s->tbool || !s->u32) return 0;   // (a vertex shader's loads are read direct in a copy of its main: vk_android_spv.py direct_raw_loads)
+    if (!(s->fn = calloc(nf, sizeof *s->fn)) || !(s->isfn = calloc(m->bound, 4)) || !(s->map = calloc(m->bound, 4))) return 0;
     for (size_t i = m->first_fn, a = i; i < nw; i += w[i] >> 16) {
         if ((w[i] & 0xffff) == OpFunction) a = i;
         else if ((w[i] & 0xffff) == OpFunctionEnd && w[a + 2] != entry && rg_shape(s, a, i, s->fn + s->nfn) && s->fn[s->nfn].pt[0] == s->fn[0].pt[0] && s->fn[s->nfn].pt[1] == s->fn[0].pt[1]) { s->isfn[w[a + 2]] = (uint32_t)++s->nfn; }
     }
-    if (!s->nfn) goto out;
+    if (!s->nfn) return 0;
+    *epp = ep; return 1;
+}
+static void rg_free(rg_t *s) {
+    free(s->m.at); free(s->fn); free(s->isfn); free(s->map); free(s->o.w); free(s->d.w); free(s->f.w); free(s->gv.w); free(s->g);
+    free(s->at); free(s->mv); free(s->grp); free(s->slot); free(s->from); free(s->last); free(s->seen);
+}
+#include "vka_spv_rawflat.inc"
+uint32_t *vka_spv_rawgroup(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *groups, int *calls) {
+    rg_t S = {.m = {w, nw, nw, 0, NULL}, .seed = mode == 2}, *s = &S; rl_mod *m = &s->m; size_t ep = 0, nf = 0; vec_t o = {0}; int any = 0; *out_nw = 0; *groups = *calls = 0;
+    if (mode < 1 || mode > 2 || nw < 5 || w[0] != 0x07230203 || w[3] > (1u << 22)) return NULL;
+    for (size_t i = 5; i < nw; i += w[i] >> 16) { if (!(w[i] >> 16) || i + (w[i] >> 16) > nw) return NULL; any |= (w[i] & 0xffff) == OpConvertUToPtr; nf += (w[i] & 0xffff) == OpFunction; }
+    if (!rg_read(s, &ep, any, nf)) goto out;
     if (!s->tb4) { s->tb4 = s->nb++; RGE(&s->d, RGI(4, OpTypeVector), s->tb4, s->tbool, 4); }
     int raw = 0;
     for (size_t i = m->first_fn, blk = 0; i < nw && !s->bad;) {
@@ -371,6 +382,5 @@ uint32_t *vka_spv_rawgroup(const uint32_t *w, size_t nw, int mode, size_t *out_n
     if (bad) { free(o.w); o.w = NULL; } else { o.w[3] = s->nb; *out_nw = o.n; }
 out:
     if (!o.w) *groups = *calls = 0;
-    free(m->at); free(s->fn); free(s->isfn); free(s->map); free(s->o.w); free(s->d.w); free(s->f.w); free(s->gv.w); free(s->g);
-    free(s->at); free(s->mv); free(s->grp); free(s->slot); free(s->from); free(s->last); free(s->seen); return o.w;
+    rg_free(s); return o.w;
 }
