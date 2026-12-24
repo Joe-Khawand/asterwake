@@ -88,6 +88,7 @@ final class PadFocus {
         private DialogInterface.OnClickListener feedback(DialogInterface.OnClickListener listener) {
             return listener == null ? null : (d, which) -> {
                 Ui.feedback(((AlertDialog)d).getButton(which), android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                UiSound.select(screen);
                 listener.onClick(d, which);
             };
         }
@@ -112,11 +113,29 @@ final class PadFocus {
             return this;
         }
 
+        private DialogInterface.OnClickListener leaving(DialogInterface.OnClickListener listener) {
+            return (d, which) -> {
+                UiSound.back(screen);
+                if (listener != null) listener.onClick(d, which);
+            };
+        }
+
+        @Override public Builder setNegativeButton(CharSequence text, DialogInterface.OnClickListener listener) {
+            super.setNegativeButton(text, leaving(listener));
+            return this;
+        }
+
+        @Override public Builder setNegativeButton(int text, DialogInterface.OnClickListener listener) {
+            super.setNegativeButton(text, leaving(listener));
+            return this;
+        }
+
         @Override public AlertDialog create() {
             AlertDialog d = super.create();
             d.setOnKeyListener((di, k, e) -> {
+                if (e.getAction() == KeyEvent.ACTION_DOWN && k >= KeyEvent.KEYCODE_DPAD_UP && k <= KeyEvent.KEYCODE_DPAD_RIGHT) UiSound.tick(screen);
                 if (!isBack(k)) return false;
-                if (e.getAction() == KeyEvent.ACTION_UP) di.cancel();
+                if (e.getAction() == KeyEvent.ACTION_UP) { UiSound.back(screen); di.cancel(); }
                 return true;
             });
             if (groups) GroupsDialog.prepare(screen, d);
@@ -133,6 +152,7 @@ final class PadFocus {
                 android.widget.AdapterView.OnItemClickListener click = l.getOnItemClickListener();
                 if (click != null) l.setOnItemClickListener((parent, row, pos, id) -> {
                     Ui.feedback(row != null ? row : parent, android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    UiSound.select(screen);
                     click.onItemClick(parent, row, pos, id);
                 });
             }

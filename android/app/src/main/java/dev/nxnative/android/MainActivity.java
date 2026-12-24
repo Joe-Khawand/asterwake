@@ -121,6 +121,7 @@ public final class MainActivity extends Activity {
             hintUpdate();
         });   // a controller or keyboard moves the focus
         PadFocus.watch(getWindow());   // a controller: the focus frame (PadFocus)
+        if (Prefs.uiSounds(this)) UiSound.init(this);   // ready before the first press
         build();
         if (saved == null) { setIntent(gated(getIntent())); fromIntent(getIntent()); GameReturn.back(this, getIntent()); }   // start() reads no_pause from getIntent() too; GameReturn: Home made anew by the app's icon while a game runs
         GpuGl.probe(this, () -> { if (!isFinishing() && settingsGame != null) gameSettingsAgain(); });   // the GPU's name and, before any readiness check, the system driver's facts for the recommendations
@@ -239,9 +240,10 @@ public final class MainActivity extends Activity {
             if (e.getAction() == KeyEvent.ACTION_UP) onBackPressed();
             return true;
         }
-        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && (k == KeyEvent.KEYCODE_BUTTON_A || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) UiSound.select(this);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && (k == KeyEvent.KEYCODE_BUTTON_A || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) && getCurrentFocus() != null) UiSound.press(getCurrentFocus());
+        boolean once = e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0;
         if (moveId != null && onHome() && moveKey(e)) return true;
-        if (groups != null && onHome() && !advancedOpen && groups.key(e)) return true;
+        if (groups != null && onHome() && !advancedOpen && groups.key(e)) { if (once && !isMove(k) && PadFocus.tabStep(k) == 0) UiSound.select(this); return true; }
         if (k == KeyEvent.KEYCODE_BUTTON_X && onHome() && !advancedOpen) {   // Hold X: the focused game's options, as a long press
             View f = getCurrentFocus();
             if (f != null && f.getTag() instanceof TileInfo && !((TileInfo) f.getTag()).work) {
@@ -256,19 +258,21 @@ public final class MainActivity extends Activity {
             }
             return true;   // elsewhere Y does nothing: Android's fallback made it Back, which closed the app from the top bar or Add game
         }
-        if (groupsPage != null && groupsPage.key(e)) return true;
+        if (groupsPage != null && groupsPage.key(e)) { if (once) UiSound.select(this); return true; }
         int step = PadFocus.tabStep(k);
         if (step != 0 && settingsPage && groupsPage != null) {
             int to = settingsGroup + step;
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && to >= 0 && to < GroupsSettings.SECTIONS) { settingsGroup = to; build(); }
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && to >= 0 && to < GroupsSettings.SECTIONS) { settingsGroup = to; build(); UiSound.tick(this); }
             return true;
         }
         if (step != 0 && settingsGame != null) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && GameSettings.stepTab(settingsGame, step)) gameSettingsTop();
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && GameSettings.stepTab(settingsGame, step)) { gameSettingsTop(); UiSound.tick(this); }
             return true;
         }
         return super.dispatchKeyEvent(e);
     }
+
+    private static boolean isMove(int k) { return k >= KeyEvent.KEYCODE_DPAD_UP && k <= KeyEvent.KEYCODE_DPAD_RIGHT; }
 
     private float tapX, tapY;
     private long tapAt;
@@ -280,20 +284,20 @@ public final class MainActivity extends Activity {
         else if (a == android.view.MotionEvent.ACTION_UP) {
             float slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
             boolean tap = Math.abs(e.getRawX() - tapX) <= slop && Math.abs(e.getRawY() - tapY) <= slop && e.getEventTime() - tapAt < android.view.ViewConfiguration.getLongPressTimeout();
-            if (tap && clickableAt(getWindow().getDecorView(), e.getRawX(), e.getRawY())) UiSound.select(this);
+            if (tap) UiSound.press(clickableAt(getWindow().getDecorView(), e.getRawX(), e.getRawY()));
         }
         return super.dispatchTouchEvent(e);
     }
 
-    private static boolean clickableAt(View v, float x, float y) {
+    private static View clickableAt(View v, float x, float y) {
         int[] at = new int[2];
         v.getLocationOnScreen(at);
-        if (v.getVisibility() != View.VISIBLE || x < at[0] || y < at[1] || x >= at[0] + v.getWidth() || y >= at[1] + v.getHeight()) return false;
+        if (v.getVisibility() != View.VISIBLE || x < at[0] || y < at[1] || x >= at[0] + v.getWidth() || y >= at[1] + v.getHeight()) return null;
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
-            for (int i = g.getChildCount() - 1; i >= 0; i--) if (clickableAt(g.getChildAt(i), x, y)) return true;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) { View hit = clickableAt(g.getChildAt(i), x, y); if (hit != null) return hit; }
         }
-        return v.hasOnClickListeners() && v.isEnabled();   // a view that is only "clickable" (a card with no action) is silent
+        return v.hasOnClickListeners() && v.isEnabled() ? v : null;   // a view that is only "clickable" (a card with no action) is silent
     }
 
     /** The game's page at its top (another tab) */
@@ -341,6 +345,7 @@ public final class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
+        if (!onHome() || moveId != null || advancedOpen) UiSound.back(this);   // on Home it leaves the app
         if (ReleasePage.back(this)) return;   // the release page over Home
         if (moveId != null) { endMove(false); return; }   // a lifted game goes back to its place
         if (advancedOpen) closeAdvanced();
