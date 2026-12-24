@@ -733,6 +733,19 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 - **Fix:** `SetDepthClamp` is recorded (`OP_DEPTH_CLAMP`) and replayed as Metal's depth clip mode (it used to be ignored).
 - **Found on:** [Fire Emblem: Three Houses](../../dm/games/010055D009F78000/README.md) (the game turns it on).
 
+### A game's own sample positions
+
+- **Symptom:** `nvnMultisampleStateSetSampleLocations` with its enable was logged and the standard positions were used.
+- **Fix:** the Vulkan replay sets them with `VK_EXT_sample_locations` where the device has it, and puts the same positions in the shader's sample table (`c0 + 0x620`). `DM_VK_SAMPLE_POS=0` turns this off.
+- **Limits:** positions that differ between the pixels of a grid are logged and left standard. Three scanned games refer to the call; no picture that depends on it has been seen.
+- **Check:** test group `samplepos` of `t_vk_nvn.c`, on a driver with the extension.
+
+### Point size
+
+- **Symptom:** `nvnCommandBufferSetPointSize` had no effect: Vulkan has no such state, so a vertex shader that writes no point size drew one-pixel points.
+- **Fix:** such a shader gets a variant that writes the size at its start (`vka_spv_point_size`), only once a game asks for a size other than 1. The size is limited to the device's range.
+- **Check:** test group `points` of `t_vk_nvn.c`. Five scanned games refer to the call; no log shows a size other than 1.
+
 ### Depth bounds
 
 - **Symptom:** `nvnCommandBufferSetDepthBounds` was a no-op (`g_nops` in `hle_nvn.c`) and the Vulkan replay always turned the test off, so a draw meant to touch only the pixels whose stored depth lies in `[min, max]` (a light volume, a decal) would draw over all of them. No red line.
@@ -1486,7 +1499,7 @@ Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it
 - What the GPU draws into a texture of a virtual pool is not seen through a second virtual address of the same physical page. Not logged.
 - A Switch 2 game's coarse shading by an image or by the shader's palette number: every pixel is shaded, so the picture is right and the GPU does more work. A palette with no image bound is drawn at entry 0's rate
   on Turnip (`DM_VK_SHADING_RATE`, `vka_draw.c` `set_coarse`; Mario Kart World on the Thor). What an image would save there is small: in a captured title scene 437 of its main picture's 882 draws have one bound (83x47, one value per
-  16x16 pixels), and 3.9 % of it asks for 4x4 pixels a run, the rest for every pixel. Ocarina of Time binds one too; its contents were not looked at. Turnip on Adreno 740 takes rate images of one value per 8x8 pixels.
+  16x16 pixels), and 3.9 % of it asks for 4x4 pixels a run, the rest for every pixel. Ocarina of Time binds one too; `DM_VK_RATE_LOG=20` logs what it holds (not run yet). Turnip on Adreno 740 takes rate images of one value per 8x8 pixels.
   The log names the first eight states a game draws with (`coarse shading: …` for a rate that is kept, `[RED] … coarse shading by …: every pixel is shaded` for one that is not) with the palette's
   16 entries, the lowest first in each word. 4,771 of Kirby Air Riders' vertex shaders pick the entry themselves (attribute 0x5C, dropped); a palette of only 5s there means nothing is lost.
 

@@ -11,6 +11,7 @@ void main() {
     if (j >= pc.n) return;
     uint R = (pc.first + j) * VKA_MEMU_REC_WORDS;
     uint count = r[R + VKA_MEMU_R_COUNT];
+    if ((r[R + VKA_MEMU_R_FLAGS] & VKA_MEMU_F_XYZ) != 0u) count = r[R] * r[R + 1u] * r[R + 2u];
     if (r[R + VKA_MEMU_R_NTASK] > r[R + VKA_MEMU_R_TOTAL]) count = 0u;   // past its multi-draw's count
     if ((r[R + VKA_MEMU_R_FLAGS] & VKA_MEMU_F_TASK) != 0u) {
         uint nt = min(count, max(min(r[R + VKA_MEMU_R_MAXG], 65535u), 1u)), wt = r[R + VKA_MEMU_R_WT];

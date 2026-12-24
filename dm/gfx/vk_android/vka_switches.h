@@ -103,6 +103,7 @@
     X(DM_VK_D16_ARRAY_UBWC,      0, restart, tex, "", 0, "1: D16 depth arrays that are drawn into and sampled keep their compression on the Adreno 740 with Turnip too") \
     X(DM_VK_DEAD_DRAWS,          1, live, draw, "", 0, "0: draws that change nothing (no colour, depth, stencil or memory write, no query counting) are drawn all the same...") \
     X(DM_VK_DEPTH_BOUNDS,        1, restart, dev, "", 0, "0: ignores NVN's depth bounds (nvnCommandBufferSetDepthBounds), as before they were applied; by default a...") \
+    X(DM_VK_SAMPLE_POS,          1, restart, dev, "", 0, "0: ignores a game's own sample positions and draws with the standard ones; by default used where the device has VK_EXT_sample_locations") \
     X(DM_VK_DEVICE_FAULT,        VKS_AT_USE, restart, sync, "", 0, "0: leaves VK_EXT_device_fault off; by default, on a device that has it, a lost device's fault report (the...") \
     X(DM_VK_DIRECT_POOLS,        1, live, tex, "", 0, "Resolve direct descriptors against the pools selected by the executing queue") \
     X(DM_VK_DISPATCH_LOG,        0, live, draw, "", 0, "1: logs one line per dispatch (its index in the frame, shader key, groups, workgroup size, shared memory,...") \
@@ -471,6 +472,7 @@
     X(DM_VK_RANGE_WATCH_FRAMES,  3, live, draw, "", 0, "=<n>: with DM_VK_RANGE_WATCH, how many frames are followed (default 3); each step costs a copy and a barrier") \
     X(DM_VK_RANGE_WATCH_FROM,    0, live, draw, "", 0, "=<frame>: with DM_VK_RANGE_WATCH, the first frame followed (default 0)") \
     X(DM_VK_RANGE_WATCH_LINES,   400, live, draw, "", 0, "=<n>: with DM_VK_RANGE_WATCH, the most lines logged in a run (default 400)") \
+    X(DM_VK_RATE_LOG,            0, restart, draw, "", 0, "=<n>: logs what the game's shading rate images hold, n lines at most, one every 30 frames: the share of the picture each...") \
     X(DM_VK_RAWGROUP,            0, restart, shader, "", 0, "1 or 2: a shader's raw global memory loads are checked and read in groups (docs/reference/shaders.md, Raw global memory loads one...") \
     X(DM_VK_RAWLOAD,             0, restart, shader, "", 0, "1 or 9: the 16-byte raw global memory loads of a shader (docs/reference/shaders.md, Raw global memory loads...") \
     X(DM_VK_RAWLOAD_SPV,         VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<file>: a SPIR-V module with a 16-byte raw global memory load helper that t_android_spvpatch rewrites with...") \
