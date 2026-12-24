@@ -440,6 +440,7 @@ typedef struct vka_img {
     uint64_t last_fence;
     uint64_t first_fence;    // the fence of the part that holds its first content (vka_tex.c img_first_use; 0: none yet): a pool slot that named another image names it once the parts before that one are done (slot_late_locked)
     uint64_t named_frame;    // the frame a texture ID was last found to name it, unused and its storage written (vka_tex.c reup_unused)
+    uint64_t ahead_frame;    // the frame it was made in at its texture's registration (DM_VK_TEX_AHEAD; 0: not so)
     uint64_t pfb_frame;      // the frame the GPU last read it through the texture pool (vka_tex.c pfb_hit; 0 = never): evicted, its slot reads 0 for a frame when read again
     uint8_t pool_named;      // a slot of the sampled pool table was written with a view of it (write_tex): parts in flight may read it through the pool until that slot is written again (mtl_tex_release)
     uint8_t store_named;     // a slot of the image table (binding 2) was written with a view of it: kept as long as a pool-named one after its release, then the slot is cleared

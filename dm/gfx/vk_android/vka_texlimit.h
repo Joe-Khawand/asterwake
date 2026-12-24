@@ -428,4 +428,11 @@ static inline int vktl_atlas_shape(int bc5, int hdr, int bc7, int array, int lay
 }
 // Atlases made ahead and kept hold at most a quarter of the cache's limit (0: not known yet, no bound). Past it they are made at their first read, as any pool texture
 static inline int vktl_atlas_room(uint64_t held, uint64_t limit) { return !limit || held < limit / 4; }
+// Block-compressed textures made at their registration (DM_VK_TEX_AHEAD): new: bytes of this one; prep: made so in this prepare; unread: made so and never used yet. One
+// that is larger than a prepare's share goes alone. A game that registers far more than it reads (Ocarina of Time: 6,000 textures) stops at the unread bound
+#define VKTL_AHEAD_PREP (4 * VKTL_MIB)
+#define VKTL_AHEAD_UNREAD (64 * VKTL_MIB)
+static inline int vktl_ahead_ok(uint64_t bytes, uint64_t prep, uint64_t unread) {
+    return bytes && (!prep || prep + bytes <= VKTL_AHEAD_PREP) && unread + bytes <= VKTL_AHEAD_UNREAD;
+}
 #endif
