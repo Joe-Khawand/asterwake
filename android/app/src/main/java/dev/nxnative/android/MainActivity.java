@@ -113,6 +113,7 @@ public final class MainActivity extends Activity {
             if (poppedText != null) poppedText.setText(poppedLine(n));
         });
         bananas.setLook(Prefs.background(this));
+        getWindow().setDecorFitsSystemWindows(false);   // the page reaches under the bars; only Ui.page said so, and the Overhaul pages are not made by it (purple bars before Android 15)
         setContentView(frame);
         frame.getViewTreeObserver().addOnGlobalFocusChangeListener((o, n) -> {
             if (n == null) return;

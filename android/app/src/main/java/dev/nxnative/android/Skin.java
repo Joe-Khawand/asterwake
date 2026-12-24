@@ -84,7 +84,8 @@ final class Skin extends Drawable implements PadFocus.OwnRing {
         box.set(b.left + insetX, b.top + insetY, b.right - insetX, b.bottom - insetY);
         int n = k.save();
         k.translate(b.exactCenterX(), b.exactCenterY());
-        k.skew(mirrored ? lean : -lean, 0);
+        float by = kind == Kind.ROW || kind == Kind.CHOICE ? Math.min(lean, 2 * (insetX + unit) / Math.max(1, b.height())) : lean;   // a tall row ends where the others do; past the list its corners were cut off
+        k.skew(mirrored ? by : -by, 0);
         k.translate(-b.exactCenterX(), -b.exactCenterY());
         fill(k);
         edge(k);

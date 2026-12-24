@@ -821,6 +821,8 @@ final class Ui {
             LinearLayout.LayoutParams tl = (LinearLayout.LayoutParams) tile.getLayoutParams();
             tl.width = tl.height = dp(c, 30);
             view.setBackground(new Skin(c.getResources().getDisplayMetrics().density, rtl(c), Skin.Kind.ROW, 11));
+            view.setClipToPadding(false);
+            view.setClipChildren(false);   // the icon box and the switch lean out of their own views
             view.setPadding(dp(c, 16), dp(c, 5), dp(c, 18), dp(c, 5));
             view.setMinimumHeight(dp(c, hush ? 48 : 62));
             Slab.press(view, .98f);
