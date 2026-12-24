@@ -116,13 +116,25 @@ void main()
     float boxscale = max(max(depthfactor, clamp(motion_viewport_len * params.boxmotw, 0.0, 1.0)), motramp * params.bsmov);
     float boxsize = mix(scalefactor, 1.0f, boxscale);
     // What moves without motion data (clouds, water, particles) drags a trail of some 50 frames, as the box along an edge spans both its colours. So compare the history,
-    // blurred to the render resolution, with this frame's mean (rectboxcenter has the same blur): equal for a still picture whatever its detail, apart when it lags
+    // blurred to the render resolution, with this frame's mean (rectboxcenter has the same blur): equal for a still picture whatever its detail, apart when it lags.
+    // Without motion the jitter alone moves that mean at thin lines and edges, which read as lag and broke them up: there the history is averaged at the nine samples'
+    // own places with their weights, and only a clear difference counts. A pixel with motion data keeps the cheaper blur
     float lag = 0.0;
     if (params.lag > 0.0 && rectboxvar.x > 0.01) {
-        vec2 o = 0.6 * params.renderSizeRcp;
-        vec3 d = abs(0.25 * (textureLod(PrevHistoryOutput, PrevUV + o, 0.0).xyz + textureLod(PrevHistoryOutput, PrevUV - o, 0.0).xyz + textureLod(PrevHistoryOutput, PrevUV + vec2(o.x, -o.y), 0.0).xyz
-                           + textureLod(PrevHistoryOutput, PrevUV + vec2(-o.x, o.y), 0.0).xyz) - rectboxcenter);
-        lag = clamp(max(d.x, max(d.y, d.z)) / (max(rectboxvar.x, max(rectboxvar.y, rectboxvar.z)) + 0.01) - 0.1, 0.0, 1.0) * params.lag;
+        vec3 hmean = vec3(0.0); float free = 0.1, gain = 1.0;
+        if (motion_viewport_len < 0.5) {   // about a quarter of an output pixel
+            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                vec2 off = srcpos_srcOutputPos + vec2(dx, dy);
+                hmean += textureLod(PrevHistoryOutput, PrevUV + off * params.renderSizeRcp, 0.0).xyz * exp(dot(off, off) * curvebias);
+            }
+            hmean *= rectboxweight; free = 0.5; gain = 2.0;
+        } else {
+            vec2 o = 0.6 * params.renderSizeRcp;
+            hmean = 0.25 * (textureLod(PrevHistoryOutput, PrevUV + o, 0.0).xyz + textureLod(PrevHistoryOutput, PrevUV - o, 0.0).xyz + textureLod(PrevHistoryOutput, PrevUV + vec2(o.x, -o.y), 0.0).xyz
+                          + textureLod(PrevHistoryOutput, PrevUV + vec2(-o.x, o.y), 0.0).xyz);
+        }
+        vec3 d = abs(hmean - rectboxcenter);
+        lag = clamp((max(d.x, max(d.y, d.z)) / (max(rectboxvar.x, max(rectboxvar.y, rectboxvar.z)) + 0.01) - free) * gain, 0.0, 1.0) * params.lag;
     }
     vec3 sboxvar = rectboxvar * boxsize;
     rectboxmax = min(rectboxmax, rectboxcenter + sboxvar);

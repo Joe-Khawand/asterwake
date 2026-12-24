@@ -2207,6 +2207,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** general: RCAS takes the alpha from the input colour, read bilinearly where the output pixel lies in the input rectangle, jitter included as for the colour (`vka_dlss.c` `vka_dlss_run`, the colour view on binding 1). FSR 3.1 (`DM_VK_DLSS=4`, `vka_fsr3.c`) now preserves it the same way through `vka_dlss_scale_alpha` (`fsr/dlss_copy.comp`).
 - **Found on:** [Fast Fusion](../../dm/games/040041E0212AE000/README.md#found-on-this-game) (main menu, 2026-11-19, Odin 3 on the system driver and Turnip v32).
 
+### The GSR 2 stand-in broke up thin lines in a still picture (Android)
+
+- **Symptom:** (Android, NVN2's DLSS on the GSR 2 stand-in) thin lines are broken into dashes and edges are rough and shimmer while the camera stands still; no `[RED]` line.
+- **Cause:** the stand-in's own check for a history that lags behind (`lag`, `gsr2/gsr2_upscale.comp`), made against trails of things that move without motion data. It compared the history around the output pixel with the mean of this frame's nine samples, whose places move with the jitter: at a thin line or an edge the jitter alone looked like lag, and up to 70 % of the accumulated picture was replaced by the one frame.
+- **Fix:** general: where a pixel has no motion, the history is averaged at the nine samples' own places with their weights, and only a difference above half the local spread counts, twice as strongly. A pixel with motion data is handled as before. `test_gsr2_lag.py`, software driver: still thin lines 0.016 (0.023 before, 0.015 without the check); the trail tests stay within their limits. Not yet run on a phone. In motion edges still step at the render size with these tunes.
+- **Found on:** [PRAGMATA](../../dm/games/0400C76024710000/README.md)'s screenshots (inferred from the software test, not confirmed in the game).
+
 ### DLSS debug overlay setters
 
 - **Symptom:** `[RED] NVN unimplemented function called: nvnDlssParametersSetOverlayDebugLayer`, `nvnDlssParametersSetOverlayFullScreen`, `nvnDlssParametersSetOverlayJitterDebug`, or `nvnDlssParametersSetOverlayShowNans` at startup or when configuring DLSS.

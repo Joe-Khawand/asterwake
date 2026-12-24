@@ -1,5 +1,5 @@
 // Runs the renderer's GSR2 shaders (gsr2/vka_gsr2_spv.h) on a software Vulkan driver over a made-up scene and prints the RMS error against the scene itself: a blue
-// cloud with an orange rim before a near-white sky, and fine dark lines. usage: test_gsr2_lag <lag> <0 still, 1 moving with motion data, 2 moving without> <pixels a frame>
+// cloud with an orange rim before a near-white sky, and fine dark lines. usage: test_gsr2_lag <lag> <0 still, 1 moving with motion data, 2 moving without, 3 still thin lines> <pixels a frame>
 // SWIFTSHADER: the driver's library. Built and judged by test_gsr2_lag.py
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
@@ -42,7 +42,14 @@ static void pass(VkPipeline p, const VkImageView *in, const VkSampler *sm, VkIma
 }
 static float ss(float a, float b, float x) { x = (x - a) / (b - a); x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
 // The scene in output pixels: blue cloud below a wavy edge, orange rim, near-white sky, and fine dark lines at the top left for sharpness
+static int lines;   // scene 3: a ship's rails, slanted bands and lines about a pixel wide
 static void scene(float x, float y, float *c) {
+    if (lines) {
+        float d = y - 0.55f * x - 20, v = d > 0 && d < 40 ? 0.45f : d > 90 ? 0.15f : 0.75f;
+        if (fabsf(d - 60) < 0.7f || fabsf(y + 1.7f * x - 300) < 0.7f) v = 0.1f;
+        if (fabsf(d + 30) < 1) v = 0.98f;
+        c[0] = v; c[1] = v * 0.95f; c[2] = v * 0.9f; return;
+    }
     float e = 110 + 26 * sinf(x * 0.045f) + 9 * sinf(x * 0.16f + 1) + 3 * sinf(x * 0.5f), d = y - e;
     float cl = ss(-2, 2, d), rim = expf(-(d + 4) * (d + 4) / 10) * (0.5f + 0.5f * sinf(x * 0.07f));
     float sky[3] = {0.86f, 0.90f, 0.90f}, blue[3] = {0.03f, 0.25f, 0.45f}, orange[3] = {0.80f, 0.50f, 0.34f};
@@ -53,7 +60,7 @@ static void scene(float x, float y, float *c) {
 static float halton(int i, int b) { float f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i /= b; } return r; }
 int main(int argc, char **argv) {
     if (argc != 4) return 2;
-    float lag = atof(argv[1]), speed = atof(argv[3]); int mode = atoi(argv[2]);
+    float lag = atof(argv[1]), speed = atof(argv[3]); int mode = atoi(argv[2]); if (mode == 3) { lines = 1; mode = 0; }
     void *lib = dlopen(getenv("SWIFTSHADER"), RTLD_NOW); if (!lib) { fprintf(stderr, "%s\n", dlerror()); return 1; }
     PFN_vkGetInstanceProcAddr gp = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vk_icdGetInstanceProcAddr"); vkCreateInstance = (PFN_vkCreateInstance)gp(0, "vkCreateInstance");
     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1}; VkInstanceCreateInfo ic = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app}; VkInstance in; OK(vkCreateInstance(&ic, 0, &in));
