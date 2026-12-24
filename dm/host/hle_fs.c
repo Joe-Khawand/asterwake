@@ -1291,11 +1291,17 @@ static int64_t img_serve(mount_t *m, int64_t k, const char *path) {
 // Xbox button labels (DM_XBOX_LABELS=1, below h_fs_GetFileOpenMode): a font archive the game opens is served patched from memory; -1 when it is not one or the patch did not apply
 static int labels_open(const char *path, int mode);
 // With DM_FS: every change of a file, in order, with the game's call site (a file that ends up empty or short is found by what the game asked for)
-static void fs_change(const char *op, const char *path, int fd, int64_t n, void *lr) {
-    module_t *m = lr ? module_of(lr) : NULL;
-    LOG("fs %s [%.2fs] %s %d: %lld bytes, called from %s+%#llx", op, (now_ns() - g_t0_ns) / 1e9, path, fd, (long long)n, m ? m->name : "host", m ? (unsigned long long)((uint8_t *)lr - m->base) : 0ull);
+static void fs_change(const char *op, const char *path, int fd, int64_t n, const uint64_t *fp) {
+    char where[400] = ""; size_t w = 0;
+    for (int i = 0, k = 0; i < 24 && k < 10 && fp && !((uintptr_t)fp & 7); i++) {   // the frame chain, through the big stack's switch; a frame record lies above the one before it on a stack
+        uint64_t lr = fp[1] & 0xffffffffffull; module_t *m = module_of((void *)lr);
+        if (m) { w += (size_t)snprintf(where + w, sizeof where - w, " %s+%#llx", m->name, (unsigned long long)((uint8_t *)lr - m->base)); k++; if (w > sizeof where - 40) break; }
+        else if (k) break;
+        fp = (const uint64_t *)(fp[0] & 0xffffffffffull);
+    }
+    LOG("fs %s [%.2fs] %s %d: %lld, called from%s", op, (now_ns() - g_t0_ns) / 1e9, path, fd, (long long)n, where);
 }
-#define FS_CHANGE(op, path, fd, n) do { if (g_flag.fs) fs_change(op, path, fd, n, dm_bigstack_caller(__builtin_return_address(0))); } while (0)
+#define FS_CHANGE(op, path, fd, n) do { if (g_flag.fs) fs_change(op, path, fd, n, __builtin_frame_address(0)); } while (0)
 HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Result, h_fs_OpenFile, uint64_t *out, const char *path, int mode) { dm_thread_service_request(); SDK_PATH(path, h_fs_OpenFile, "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", out, path, mode);
     if (!(mode & (MODE_READ | MODE_WRITE))) return RES_BAD_OPEN_MODE;
     pthread_once(&g_fslog_once, fslog_init);
@@ -1417,7 +1423,7 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
 }
 HLE_FORCE("_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", "fsp-srv → pwrite(2)", Result, h_fs_WriteFile, uint64_t h, int64_t off, const void *buf, size_t sz, const void *opt) { dm_thread_service_request(); SDK_FILE(h, h_fs_WriteFile, "_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", h, off, buf, sz, opt); h = FH_IN(h);
     if (!h) return RES_FAIL;
-    if (!sz) return RES_OK;
+    if (!sz) { FS_CHANGE("write of nothing", "fd", (int)h, off); return RES_OK; }
     // A call the console refuses is refused here before the save transaction: it changed nothing, so it must not count as a failed save write (which refuses the next Commit)
     Result bad = io_args(off, buf, sz); if (bad) return refused("write", h, off, sz, bad);
     int fd = (int)h & 0xffff;
