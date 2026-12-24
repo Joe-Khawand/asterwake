@@ -389,6 +389,32 @@ final class DumpLayout {
         return out;
     }
 
+    /** A display version in a file's name, as dump tools write it: "Game [title ID][v1.2.1].nup". A bracket without a dot is the numeric version, not this */
+    private static final java.util.regex.Pattern NAMED_VERSION = java.util.regex.Pattern.compile("\\[v?(\\d{1,4}(?:\\.\\d{1,4}){1,2})\\]", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * The version the game shows for itself (1.2.1) when version v of it is played (0 the base), read from the file at each start, so a game prepared before
+     * needs nothing new: what that version's own data says, else the one version in the file's name (for its newest version only). null when neither says
+     */
+    static String displayVersion(File dump, int program, long v) {
+        String own = null;
+        try {
+            if (Nup.isNup(dump)) own = Nup.displayVersion(dump, program > 0 ? "program/" + program : v == 0 ? "base" : "update/" + v);
+            else {
+                Split pair = Split.from(dump);
+                Nacp.Control c = pair == null ? null : pair.control("en-US");
+                if (c != null) own = c.version;
+            }
+        } catch (IOException | RuntimeException e) { /* the name may still say it; a game is never refused for its version */ }
+        if (own != null) return own;
+        if (program > 0 || v != newest(dump)) return null;
+        java.util.regex.Matcher m = NAMED_VERSION.matcher(dump.getName());
+        if (!m.find()) return null;
+        String named = m.group(1);
+        while (m.find()) if (!m.group(1).equals(named)) return null;   // two versions: no telling which
+        return named;
+    }
+
     /** The language codes the game says it has (Nacp.languages), null when its files do not say or cannot be read (no limit then) */
     static String languages(File dump) {
         try {

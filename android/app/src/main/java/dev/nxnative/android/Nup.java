@@ -757,11 +757,13 @@ final class Nup {
         static Meta parse(byte[] b, boolean shifted) {
             int shift = shifted ? 1 : 0;
             Meta m = new Meta();
+            String control = null;
             for (int o = 0; o + 8 <= b.length; ) {
                 int t = u16(b, o) + shift; long n = u32(b, o + 4);
                 if (n > b.length - o - 8) break;
                 int at = o + 8, len = (int) n;
                 switch (t) {
+                    case 2: if (len >= 0x3070) control = Nacp.text(b, at + 0x3060, 0x10); break;   // the whole control data (NACP), which may be all that says the version
                     case 3: if (Nacp.isImage(b, at, len)) m.icon = Arrays.copyOfRange(b, at, at + len); break;   // the spec asks to check the image's first bytes rather than trust the type
                     case 4: m.version = Nacp.text(b, at, len); break;
                     case 5: m.title = Nacp.text(b, at, len); break;
@@ -771,6 +773,7 @@ final class Nup {
                 }
                 o = at + len;
             }
+            if (m.version == null) m.version = control;
             return m;
         }
     }
@@ -823,6 +826,17 @@ final class Nup {
             out = out == null ? c : out.or(c);
         }
         return out;
+    }
+
+    /** The version a package calls itself (1.2.1), null when it does not say: never another package's, whose version is not this one's */
+    static String displayVersion(File game, String selector) throws IOException {
+        Nup n = open(holder(game, selector));
+        Pkg p = n.find(selector);
+        byte[] b = p == null ? null : n.metaBlock(p);
+        if (b == null) return null;
+        boolean shifted = Meta.shifted(b);
+        for (Pkg o : new Pkg[] {n.base(), n.newest()}) if (o != null && !shifted) shifted = Meta.shifted(n.metaBlock(o));   // the numbering is the whole file's (gameMeta)
+        return Meta.parse(b, shifted).version;
     }
 
     private static long version(Nup n) { Pkg p = n.newest(); return p == null || p.kind == BASE ? 0 : p.version; }

@@ -131,6 +131,40 @@ public final class NupJvmTest {
         check(m.icon == null && "Zelda".equals(m.title) && m.version == null, "meta: an icon that is no JPEG or PNG is not taken");
         m = Nup.Meta.parse(java.util.Arrays.copyOf(tlvs(5, "Cut"), 10));
         check(m.title == null, "meta: a record past the block's end is not read");
+        byte[] nacp = new byte[0x4000];
+        System.arraycopy("1.3.3".getBytes(StandardCharsets.UTF_8), 0, nacp, 0x3060, 5);
+        check("1.3.3".equals(Nup.Meta.parse(tlvs(1, npdm, 2, nacp, 5, "Kart")).version), "meta: the version in the control data");
+        check("1.3.3".equals(Nup.Meta.parse(tlvs(0, npdm, 1, nacp, 4, "Kart")).version), "meta: the same, one lower");
+        check("1.8.0".equals(Nup.Meta.parse(tlvs(1, npdm, 2, nacp, 4, "1.8.0")).version), "meta: the version record wins");
+        check(Nup.Meta.parse(tlvs(1, npdm, 2, new byte[0x3000])).version == null, "meta: control data cut short");
+    }
+
+    static void setMeta(File repo, File nup, String... args) throws IOException, InterruptedException {
+        List<String> cmd = new ArrayList<>(List.of("python3", new File(repo, "scripts/nup_meta.py").getPath(), nup.getPath()));
+        cmd.addAll(List.of(args));
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        String o = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (p.waitFor() != 0) throw new AssertionError("nup_meta.py failed: " + o);
+    }
+
+    /** The version a game is told: the played package's own, else the file's name, never another package's */
+    static void displayVersion(File repo, File d, File t) throws IOException, InterruptedException {
+        File dir = new File(t, "shown"); dir.mkdirs();
+        File f = pack(repo, d, new File(dir, "Game [040074A01BF12000][v458752].nup"), "python3", true);
+        check(DumpLayout.displayVersion(f, 0, 458752) == null, "shown: a file that does not say");
+        setMeta(repo, f, "--package", "base", "--version", "1.0.0");
+        check(DumpLayout.displayVersion(f, 0, 458752) == null, "shown: the base's version is not the update's");
+        check("1.0.0".equals(DumpLayout.displayVersion(f, 0, 0)), "shown: the base's own");
+        File named = new File(dir, "Game [040074A01BF12000][v458752][v1.3.3].nup");
+        Files.copy(f.toPath(), named.toPath());
+        check("1.3.3".equals(DumpLayout.displayVersion(named, 0, 458752)), "shown: the file's name");
+        check("1.0.0".equals(DumpLayout.displayVersion(named, 0, 0)), "shown: the name is not the older version's");
+        check(DumpLayout.displayVersion(named, 1, 0) == null, "shown: nor another program's");
+        File two = new File(dir, "Game [v1.0.0][v1.3.3].nup");
+        Files.copy(f.toPath(), two.toPath());
+        check(DumpLayout.displayVersion(two, 0, 458752) == null, "shown: two versions in the name");
+        setMeta(repo, named, "--package", "update/458752", "--version", "1.4.0");
+        check("1.4.0".equals(DumpLayout.displayVersion(named, 0, 458752)), "shown: the file's data before its name");
     }
 
     public static void main(String[] args) throws Exception {
@@ -164,6 +198,7 @@ public final class NupJvmTest {
             Map<String, String> l = Pack.read(packDir(t, "pack-nodlc2", nodlc.getName() + ":update/458752/romfs", row)).aocLinks(nodlc, skipped);
             check(l.isEmpty() && skipped.size() == 1 && skipped.get(0).contains("add-on 1") && skipped.get(0).contains("runs without it"), "no add-on anywhere (" + row + "): no link, one line " + l + " " + skipped);
         }
+        displayVersion(repo, d, t);
         folderRows(t);
         dumps(repo, d, t);
         System.out.println("ok " + n);

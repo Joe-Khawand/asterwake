@@ -11,17 +11,24 @@
 
 // ---------- oe ----------
 HLE_FORCE("_ZN2nn2oe15SetCpuBoostModeENS0_12CpuBoostModeE", "CPU boost mode; the host does not scale clocks", void, h_oe_CpuBoost, int m) { (void)m; }
-// DisplayVersion = char[16] (the application's display version): the value from that version's control data (NACP), chosen by main's build ID (the game profile's build rows); unknown builds get 1.0.0
+// DisplayVersion = char[16] (the application's display version): the value from that version's control data (NACP), chosen by main's build ID (the game profile's build rows).
+// A row that holds no version ("?", the numeric "v131072") or a build without one gets DM_DISPLAY_VERSION, which the launcher reads from the player's file at each start; with neither, the row, else 1.0.0
 HLE_FORCE("_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE", "display version (by the main build ID)", void, h_oe_DispVer, char *v) {
 #ifdef DM_GENERIC_HOST
     const char *ver = dm_generic.display;
 #else
     static const struct { const char *build, *ver; } k[] = {DM_GAME_DISPLAY_VERSIONS};
-    const char *ver = "1.0.0";
+    const char *ver = "";
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main"))
         for (unsigned j = 0; j < sizeof k / sizeof *k; j++) if (!strcmp(g_mod[i].build_id, k[j].build)) ver = k[j].ver;
 #endif
-    if (!*ver || !strcmp(ver, "?")) ver = "1.0.0";   // not known when the game was surveyed: no game can read "?" as a version
+    const char *said = getenv("DM_DISPLAY_VERSION");
+    int from_file = (*ver < '0' || *ver > '9') && said && *said >= '0' && *said <= '9' && strlen(said) < 16;
+    if (from_file) ver = said;
+    int unknown = !*ver || !strcmp(ver, "?");
+    if (unknown) ver = "1.0.0";   // no game can read "?" as a version
+    static atomic_int logged;
+    if (!atomic_exchange(&logged, 1)) LOG("game version: %s (%s)", ver, from_file ? "from the game's file" : unknown ? "not known, the default" : "from the pack");
     memset(v, 0, 16); strlcpy(v, ver, 16);
 }
 HLE_FORCE("_ZN2nn2oe24GetExpectedVolumeBalanceEPfS1_", "system / application volume balance; the host always reports 1:1", void, h_oe_GetVolBal, float *sys, float *app) { *sys = 1.0f; *app = 1.0f; }

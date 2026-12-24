@@ -27,7 +27,19 @@ static int checks, fails;
 #define CHECK(c, msg) do { checks++; if (!(c)) { fails++; fprintf(stderr, "FAIL: %s\n", msg); } } while (0)
 static const char *const codes[] = {"ja", "en-US", "fr", "de", "it", "es", "zh-CN", "ko", "nl", "pt", "ru", "zh-TW", "en-GB", "fr-CA", "es-419", "zh-Hans", "zh-Hant", "pt-BR", "pl", "th"};
 
+static void version(const char *file, const char *want, const char *msg) {
+    char v[16]; memset(v, 0xa5, sizeof v);
+    if (file) setenv("DM_DISPLAY_VERSION", file, 1); else unsetenv("DM_DISPLAY_VERSION");
+    h_oe_DispVer(v);
+    CHECK(!strcmp(v, want), msg);
+}
+
 int main(void) {
+    // No module is loaded, so no profile row matches: the player's file says the version, else the default
+    version(NULL, "1.0.0", "a version nothing says is 1.0.0");
+    version("1.3.3", "1.3.3", "the version of the player's file");
+    version("?", "1.0.0", "no version in the file's place");
+    version("1.2.3.4.5.6.7.8.9", "1.0.0", "a version longer than the field");
     // Check the full matrix: both Chinese spellings match their own script;
     // different scripts, region variants and every unrelated language stay distinct.
     for (int32_t lang = 0; lang < 20; lang++) for (int i = 0; i < 20; i++) {
