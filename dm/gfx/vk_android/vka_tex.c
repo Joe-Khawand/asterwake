@@ -7205,8 +7205,8 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         last = rw;
     }
     {   // DM_VK_TEX_RELOAD=<id>[,<id>…] (diagnostic, live): each new value uploads those texture IDs' images again from their guest storage and gives their content back to the storage
-        static char last[256]; char v[256];
-        if (vka_env_str("DM_VK_TEX_RELOAD", v, sizeof v) && strcmp(v, last)) {
+        static char last[256]; static uint32_t seen; char v[256]; uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_relaxed);
+        if (seen != g && (seen = g, vka_env_str("DM_VK_TEX_RELOAD", v, sizeof v)) && strcmp(v, last)) {
             snprintf(last, sizeof last, "%s", v);
             for (char *q = v; *q;) {
                 char *e; long id = strtol(q, &e, 10); if (e == q) break; q = *e == ',' ? e + 1 : e;
