@@ -955,6 +955,7 @@ DM_VK_RANGE_WATCH	developer	Diagnostics			text			both
 DM_VK_RANGE_WATCH_FRAMES	developer	Diagnostics			text			both							
 DM_VK_RANGE_WATCH_FROM	developer	Diagnostics			text			both							
 DM_VK_RANGE_WATCH_LINES	developer	Diagnostics			text			both							
+DM_VK_RATE_LOG	developer	Diagnostics			text			both							
 DM_VK_RAWGROUP	developer	Performance			text		1 with Turnip, 0 (off) with other drivers	both							
 DM_VK_RAWLOAD	developer	Diagnostics			text		1 with Turnip, 0 (off) with other drivers	both							
 DM_VK_RAWLOAD_SPV	internal	Diagnostics			text			both						test harness	
