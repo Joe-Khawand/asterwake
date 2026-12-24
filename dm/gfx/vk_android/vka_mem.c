@@ -538,8 +538,28 @@ static void unmap_placed(VkDeviceMemory m) { VkMemoryUnmapInfoKHR ui = {VK_STRUC
 // is the driver's to reuse. Reported in the maps thread's line ("CPU maps kept after vkUnmapMemory K of N")
 static _Atomic uint64_t g_um_n, g_um_kept;
 static void unmap_note(const void *p) { if (!p) return; atomic_fetch_add(&g_um_n, 1); if (!msync((void *)((uintptr_t)p & ~(uintptr_t)4095), 4096, MS_ASYNC)) atomic_fetch_add(&g_um_kept, 1); }
-static void copy_readable(uint8_t *to, uintptr_t lo, const prun *r, int n) {   // the readable runs of [lo, ...) into to; the rest zero
-    for (int i = 0; i < n; i++) { uint8_t *d = to + (r[i].lo - lo); size_t k = r[i].hi - r[i].lo; if (r[i].prot >= 0 && (r[i].prot & PROT_READ)) memcpy(d, (const void *)r[i].lo, k); else memset(d, 0, k); }
+static uint64_t copy_readable(uint8_t *to, uintptr_t lo, const prun *r, int n, int pm) {   // the readable runs of [lo, ...) into to; the rest zero. pm >= 0: pages never touched are not read (vkfb_copy_touched); returns their bytes
+    uint64_t skipped = 0;
+    for (int i = 0; i < n; i++) { uint8_t *d = to + (r[i].lo - lo); size_t k = r[i].hi - r[i].lo; if (r[i].prot < 0 || !(r[i].prot & PROT_READ)) memset(d, 0, k); else if (pm >= 0) skipped += vkfb_copy_touched(pm, d, r[i].lo, k); else memcpy(d, (const void *)r[i].lo, k); }
+    return skipped;
+}
+// /proc/self/pagemap when the copy of [lo, hi) may skip pages never touched, else -1. A large pool is mostly such pages when it is placed, and reading them faulted each one in
+// (Ocarina of Time: 306 MiB, 78,000 faults, 139 ms on the drawing thread). Only for private anonymous memory: a file's or the driver's pages may hold data and look untouched
+enum { PLACE_TOUCHED_MIN = 8 << 20 };   // below it the read of /proc/self/maps costs more than the faults
+static int place_pagemap(uintptr_t lo, uintptr_t hi) {   // caller holds g_pl; before the swap (it reads the text)
+    static int pm = -2;
+    if (hi - lo < PLACE_TOUCHED_MIN || !VKA_ENV("DM_VK_PLACE_TOUCHED", 1)) return -1;
+    if (pm == -2) pm = sysconf(_SC_PAGESIZE) == VKFB_PG ? open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC) : -1;
+    if (pm < 0) return -1;
+    FILE *f = fopen("/proc/self/maps", "re"); if (!f) return -1;
+    char ln[512]; int err = 0; uintptr_t at = lo; prun m;
+    while (at < hi && maps_line(f, ln, sizeof ln, &err)) {
+        if (!maps_range(ln, &m) || m.hi <= at) continue;
+        if (m.lo > at || !vkfb_line_anon(ln)) break;
+        at = m.hi;
+    }
+    fclose(f);
+    return at >= hi && !err ? pm : -1;
 }
 
 // Every page of a new placed map is faulted in at once, while the map is still one mapping. The Adreno 840's kernel driver (kgsl) fills a page of its mapping on the first
@@ -623,7 +643,7 @@ static void fd_alias_gpu_probe(void) {
 }
 // Place [lo, hi) (no segment overlaps it; caller holds g_pl, and g_rw for writing only under DM_VK_MEM_LOCK_WHOLE). 1 = placed, 0 = failed with the range as it was; *grow = the size the driver wants when it is larger than the range
 // Where a placement's time goes (logged every 256 placements): buffer and allocation, the protections read, the copy, the maps, the prefault, the protections put back
-static uint64_t g_ph[6], g_ph_n;
+static uint64_t g_ph[6], g_ph_n, g_ph_skip;
 static __thread uint64_t t_place_bytes, t_pend_ns;   // this thread's bytes placed and time in pend_wait (mtl_pool_add's attribution: other threads place while it waits)
 // Offset zero is all the normal alias probe covers. Check the exact offset and length on the new
 // allocation before touching guest memory. The placement copy overwrites both probe words.
@@ -687,12 +707,13 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, uint32_t head) 
     prot_warm(lo, hi);
     nvn_dirty_hold((const void *)lo, n);   // (see the note above prot_known; released after swap_end)
     prun pr[MAXRUN]; int npr = prot_runs(lo, hi, pr, MAXRUN), exact = prot_known(pr, &npr, lo, hi);
+    int pm = place_pagemap(lo, hi);
     p2 = mono_ns(); g_ph[1] += p2 - p1; p1 = p2;
     void *p = NULL, *q_placed = NULL; int ok = 0, replaced = 0;   // (q_placed: where the driver says it mapped, for the log: p is the plain map taken down before it)
     swap_begin(lo, hi);
     prot_readonly(pr, npr);   // writers wait in the fault hook from here
     if ((s.fd_alias ? (p = (uint8_t *)exported.mapped + head, 0) : vk.vkMapMemory(V.dev, s.mem, 0, VK_WHOLE_SIZE, 0, &p)) == 0 && p) {
-        copy_readable(p, lo, pr, npr);
+        g_ph_skip += copy_readable(p, lo, pr, npr, pm);
         p3 = mono_ns(); g_ph[2] += p3 - p2; p2 = p3;
         replaced = 1;   // (from here the range's pages are replaced: the placed map, or anonymous pages with the bytes after a failed one)
         if (s.fd_alias) {
@@ -729,8 +750,8 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, uint32_t head) 
     if (replaced) fb_placed(lo, hi);   // (a file-backed piece under it: its pages were replaced with its bytes; its file range is punched)
     p5 = mono_ns();
     g_ph[3] += p3 - p2; g_ph[4] += p4 - p3; g_ph[5] += p5 - p4;
-    if (!(++g_ph_n & 255)) VLOGQ(mem, "placed memory: %llu placements: allocation %.0f ms, protections read %.0f ms (%.0f lines of /proc/self/maps a read), copy %.0f ms, maps %.0f ms, prefault %.0f ms, protections back %.0f ms; %d memory maps of %d at the last count",
-                               (unsigned long long)g_ph_n, g_ph[0] / 1e6, g_ph[1] / 1e6, (double)g_maps_lines / g_ph_n, g_ph[2] / 1e6, g_ph[3] / 1e6, g_ph[4] / 1e6, g_ph[5] / 1e6, atomic_load(&g_maps_n), atomic_load(&g_maps_max));
+    if (!(++g_ph_n & 255)) VLOGQ(mem, "placed memory: %llu placements: allocation %.0f ms, protections read %.0f ms (%.0f lines of /proc/self/maps a read), copy %.0f ms (%.0f MiB never touched, not read), maps %.0f ms, prefault %.0f ms, protections back %.0f ms; %d memory maps of %d at the last count",
+                               (unsigned long long)g_ph_n, g_ph[0] / 1e6, g_ph[1] / 1e6, (double)g_maps_lines / g_ph_n, g_ph[2] / 1e6, g_ph_skip / 1048576.0, g_ph[3] / 1e6, g_ph[4] / 1e6, g_ph[5] / 1e6, atomic_load(&g_maps_n), atomic_load(&g_maps_max));
     if (vkplace_note(&g_pfail, ok, ok ? 0 : r))
         VRED("placed maps do not work on this driver: %u placements failed in a row (the last: %d%s), none has worked, so the GPU sees none of the game's memory and nothing is drawn; the extension is advertised, a map is refused. Another GPU driver (Settings > GPU driver) may map it (docs/reference/memory.md \"A driver that advertises placed maps and refuses them\")",
              g_pfail.row, g_pfail.result, g_pfail.result == VK_ERROR_MEMORY_MAP_FAILED ? ", VK_ERROR_MEMORY_MAP_FAILED" : "");

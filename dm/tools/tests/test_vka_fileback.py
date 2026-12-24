@@ -75,6 +75,61 @@ int main(void) {
                             "-I", str(VKA), "-x", "c", "-", "-o", exe], input=code, text=True, check=True)
             subprocess.run([exe], check=True, timeout=10)
 
+    def test_copy_skips_untouched_pages(self):
+        hdr = (VKA / "vka_fileback.h").read_text()
+        code = r"""
+#include <assert.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#define VKFB_PG 4096
+static int64_t shift;   // the fake page map starts at the source's first page
+#define pread(fd, b, n, o) pread(fd, b, n, (o) - shift)
+"""
+        a = hdr.index("static inline void vkfb_touched(")
+        code += hdr[a:hdr.index("// The raw system calls", a)]
+        code += r"""
+int main(int argc, char **argv) {
+    enum { CP = 1030, TAIL = 100 };   // over two blocks of 512, and a length that ends inside a page
+    const size_t PG = VKFB_PG, n = (CP - 1) * PG + TAIL;
+    uint8_t *src = mmap(NULL, CP * PG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0), *to = malloc(n);
+    int fake = open(argv[1], O_RDWR | O_CREAT | O_TRUNC, 0600);
+    assert(src != MAP_FAILED && to && fake >= 0);
+    shift = (int64_t)((uintptr_t)src / PG * 8);
+    uint64_t want = 0;
+    for (int p = 0; p < CP; p++) {
+        int kind = p % 7 < 3 ? 0 : p % 2 ? 1 : 2;   // untouched, present, swapped
+        memset(src + p * PG, 0x5A, PG);   // data under "untouched" pages shows that they are not read
+        uint64_t e = kind ? 1ull << (kind == 1 ? 63 : 62) : 0;
+        if (!kind) want += p == CP - 1 ? TAIL : PG;
+        assert(write(fake, &e, 8) == 8);
+    }
+    memset(to, 0xEE, n);
+    assert(vkfb_copy_touched(fake, to, (uintptr_t)src, n) == want);
+    for (size_t i = 0; i < n; i++) assert(to[i] == ((i / PG) % 7 < 3 ? 0 : 0x5A));
+    memset(to, 0xEE, n);   // a page map that ends early: those pages are copied
+    assert(!ftruncate(fake, 512 * 8));
+    vkfb_copy_touched(fake, to, (uintptr_t)src, n);
+    assert(!to[0] && !memcmp(to + 512 * PG, src + 512 * PG, n - 512 * PG));
+    assert(!vkfb_copy_touched(-1, to, (uintptr_t)src, n) && !memcmp(to, src, n));   // no page map: all copied
+    assert(vkfb_line_anon("7a00000000-7a10000000 rw-p 00000000 00:00 0 \n"));
+    assert(vkfb_line_anon("7a00000000-7a10000000 r--p 00000000 00:00 0    [anon:guest]\n"));
+    assert(!vkfb_line_anon("7a00000000-7a10000000 rw-s 00000000 00:01 77 /memfd:x (deleted)\n"));
+    assert(!vkfb_line_anon("7a00000000-7a10000000 rw-p 00000000 fe:01 77 /data/x\n"));
+    assert(!vkfb_line_anon("7a00000000-7a10000000 rw-s 00000000 00:00 0 \n"));
+    assert(!vkfb_line_anon("7a00000000-7a10000000"));
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "touched"
+            subprocess.run(["cc", "-std=gnu11", "-fsanitize=address,undefined", "-Werror",
+                            "-x", "c", "-", "-o", exe], input=code, text=True, check=True)
+            subprocess.run([exe, Path(tmp) / "pagemap"], check=True, timeout=10)
+
     def test_new_alias_mapping(self):
         src = (VKA / "vka_mem.c").read_text()
         host = (VKA.parents[1] / "host/hle_svc.c").read_text()

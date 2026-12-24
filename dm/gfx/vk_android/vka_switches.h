@@ -379,6 +379,7 @@
     X(DM_VK_PLACE_JOIN_MB,       256, restart, mem, "", 0, "=<MB>: the largest run of parts of a memory pool placed by parts that a range given to the GPU lies across,...") \
     X(DM_VK_PLACE_LAZY,          1, restart, mem, "", 0, "0: every memory pool is placed when it is made, instead of when the GPU is first given an address in it...") \
     X(DM_VK_PLACE_PART_MB,       VKS_AT_USE, restart, mem, "", 0, "=<MB>: memory pools of at least this size are placed by parts of DM_VK_PLACE_GRANULE_MB instead of whole...") \
+    X(DM_VK_PLACE_TOUCHED,       1, live, mem, "", 0, "0: placing a pool of 8 MiB or more reads all its pages, also those the game never touched (default 1: those are zeroed instead)") \
     X(DM_VK_PLACE_SHADER_POOLS,  VKS_AT_USE, restart, host, "", 0, "(read outside vk_android) 1: NVN SHADER_CODE memory pools are placed for their address and buffer objects over them again, as before;...") \
     X(DM_VK_POOL_EAGER,          0, live, pool, "", 0, "1: before taking the texture pool readbacks that are done, the recording thread waits (at most the hang time)...") \
     X(DM_VK_POOL_FB,             1, restart, pool, "", 0, "0: the GPU no longer reports the texture IDs shaders read through the texture pool: every module made gets...") \

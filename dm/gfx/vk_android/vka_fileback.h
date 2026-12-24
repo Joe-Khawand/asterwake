@@ -76,6 +76,24 @@ static inline void vkfb_touched(int pm, uintptr_t a, size_t k, uint8_t *t) {
         i += m;
     }
 }
+// Copy n bytes at src to to, zeroing the pages never touched instead of reading them (each read would fault in a page of zeros). src: page aligned, private anonymous memory
+// (an evicted file page looks untouched). Returns the bytes not read
+static inline uint64_t vkfb_copy_touched(int pm, uint8_t *to, uintptr_t src, size_t n) {
+    uint8_t t[512]; uint64_t skipped = 0;
+    for (size_t o = 0; o < n;) {
+        size_t left = (n - o + VKFB_PG - 1) / VKFB_PG, k = left < 512 ? left : 512;
+        vkfb_touched(pm, src + o, k, t);
+        for (size_t i = 0, j; i < k; i = j) {   // runs of pages of one kind
+            for (j = i + 1; j < k && t[j] == t[i];) j++;
+            size_t at = o + i * VKFB_PG, end = o + j * VKFB_PG; if (end > n) end = n;
+            if (t[i]) memcpy(to + at, (const void *)(src + at), end - at); else { memset(to + at, 0, end - at); skipped += end - at; }
+        }
+        o += k * VKFB_PG;
+    }
+    return skipped;
+}
+// One line of /proc/self/maps: private memory with no file behind it ("lo-hi rwxp offset dev inode ...")
+static inline int vkfb_line_anon(const char *ln) { char share = 0; unsigned long inode = 1; return sscanf(ln, "%*x-%*x %*3c%c %*x %*s %lu", &share, &inode) == 2 && share == 'p' && !inode; }
 // The raw system calls (vka_mem.c defines mmap / mremap over them for its protection snapshot: the swap's own calls are not marked)
 static inline void *vkfb_mremap_to(void *from, size_t n, uintptr_t to) { long r = syscall(__NR_mremap, from, n, n, MREMAP_MAYMOVE | MREMAP_FIXED, to); return r == -1 ? MAP_FAILED : (void *)r; }
 static inline void *vkfb_mmap(void *a, size_t n, int flags, int fd, uint64_t off) {
