@@ -448,20 +448,26 @@ static VkResult VKAPI_CALL csm_pfb_(VkDevice d, const VkShaderModuleCreateInfo *
 // helper's own lookup only when the address leaves it: docs/reference/shaders.md, Raw global memory loads one block each on Turnip); 9 is a diagnostic with a wrong
 // picture (every raw load reads the table's sink, no lookup: the bound of what a cheaper lookup can give). Restart only: modules are made once. It sits in front of the
 // pool reads' rewrite, which then takes the patched module. A patched module is a new pipeline to the driver, so every pipeline of those shaders compiles again
-static _Atomic uint64_t g_rl_mods, g_rl_calls, g_rl_refused;
+// DM_VK_RAWGROUP (vka_spv_rawgroup, on with Turnip) then checks and reads the loads of a block in groups, those of one word too: 1; 2 also tries a pool's hints before a search
+static _Atomic uint64_t g_rl_mods, g_rl_calls, g_rl_refused, g_rg_mods, g_rg_groups, g_rg_calls;
 static VkResult VKAPI_CALL csm_rl(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
-    int mode = VKA_ENV("DM_VK_RAWLOAD", V.driver_id == VK_DRIVER_ID_MESA_TURNIP);
-    if (!mode || !ci || !ci->pCode || ci->codeSize < 20) return csm_pfb_(d, ci, a, m);
+    int mode = VKA_ENV("DM_VK_RAWLOAD", V.driver_id == VK_DRIVER_ID_MESA_TURNIP), group = mode == 9 ? 0 : VKA_ENV("DM_VK_RAWGROUP", V.driver_id == VK_DRIVER_ID_MESA_TURNIP);
+    if ((!mode && !group) || !ci || !ci->pCode || ci->codeSize < 20) return csm_pfb_(d, ci, a, m);
     size_t on = 0; int calls = 0; char err[200] = "";
     uint32_t *o = vka_spv_rawload(ci->pCode, ci->codeSize / 4, mode, &on, &calls, err, sizeof err);
-    if (!o) {
-        if (err[0] && atomic_fetch_add(&g_rl_refused, 1) < 8) VRED("raw loads: a module's wide raw load helper not rewritten (%s): used as it is (DM_VK_RAWLOAD=%d)", err, mode);
-        return csm_pfb_(d, ci, a, m);
-    }
-    VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
+    if (!o && err[0] && atomic_fetch_add(&g_rl_refused, 1) < 8) VRED("raw loads: a module's wide raw load helper not rewritten (%s): used as it is (DM_VK_RAWLOAD=%d)", err, mode);
+    size_t gn = 0; int ng = 0, gc = 0;
+    uint32_t *g = vka_spv_rawgroup(o ? o : ci->pCode, o ? on : ci->codeSize / 4, group, &gn, &ng, &gc);
+    if (!o && !g) return csm_pfb_(d, ci, a, m);
+    VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = (g ? gn : on) * 4; c2.pCode = g ? g : o;
     VkResult r = csm_pfb_(d, &c2, a, m);
-    free(o);
+    free(g); free(o);
     if (r) return r;
+    if (g) {
+        uint64_t n = atomic_fetch_add(&g_rg_mods, 1) + 1, gs = atomic_fetch_add(&g_rg_groups, (uint64_t)ng) + (uint64_t)ng, cs = atomic_fetch_add(&g_rg_calls, (uint64_t)gc) + (uint64_t)gc;
+        if (!(n & (n - 1))) VLOGQ(shader, "raw loads: %llu modules check and read %llu loads in %llu groups (DM_VK_RAWGROUP=%d; 0 off)", (unsigned long long)n, (unsigned long long)cs, (unsigned long long)gs, group);
+    }
+    if (!o) return r;
     uint64_t nm = atomic_fetch_add(&g_rl_mods, 1) + 1, nc = atomic_fetch_add(&g_rl_calls, (uint64_t)calls) + (uint64_t)calls;
     if (nm == 1 || !(nm & (nm - 1)))
         VLOG("raw loads: %llu modules' wide helper calls (%llu calls) %s (DM_VK_RAWLOAD=%d)", (unsigned long long)nm, (unsigned long long)nc,

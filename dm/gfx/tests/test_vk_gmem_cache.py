@@ -162,7 +162,10 @@ def run(m, table, io, mem=None, reads=None):
             elif op == 154: val[r] = any(val[x[3]])   # OpAny
             elif op == 155: val[r] = all(val[x[3]])   # OpAll
             elif op == 168: val[r] = not val[x[3]]   # OpLogicalNot
-            elif op == spv.OP_SELECT: val[r] = val[x[4]] if val[x[3]] else val[x[5]]
+            elif op == 200: val[r] = ~val[x[3]] & M   # OpNot
+            elif op == spv.OP_SELECT:
+                c, a1, a0 = (val[i] for i in x[3:6])
+                val[r] = tuple(p if q else z for q, p, z in zip(c, a1, a0)) if isinstance(c, tuple) else a1 if c else a0
             elif op in (227, 241):   # the log's atomic load / or (no effect on what is read)
                 val[r] = 0
             elif op == 151: val[r] = (val[x[3]] * val[x[4]] & M, val[x[3]] * val[x[4]] >> 32)   # OpUMulExtended
