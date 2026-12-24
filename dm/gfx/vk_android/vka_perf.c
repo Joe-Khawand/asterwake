@@ -286,6 +286,12 @@ static void pace_cost(uint64_t f, double nf, uint64_t draws, double rec_ms) {
 static _Atomic int g_plain;   // a window of a 3D scene went by without an upscaler that shows its size (agl's)
 int vka_scene_plain(void) { return atomic_load_explicit(&g_plain, memory_order_relaxed) && !nxhost_ndsr_status(); }
 __attribute__((weak)) int dm_auto_hold_judge(int clear, int scene_low) { (void)clear; (void)scene_low; return 0; }   // hle_oe.c; the weak default is for the replay tools, which have no console mode
+// The switches in force that make frames slower than a player sees, at the end of every pace line: PRAGMATA was measured for days with GPU diagnostics on (2026-12-24)
+static void pace_diag(char *b, size_t n) {
+    static const char *const k[] = {"DM_VK_CRUMBS", "DM_VK_GRID_TRACE", "DM_VK_GPUPROF", "DM_VK_GPUPROF_SPLIT", "DM_VK_NANSCAN", "DM_VK_RANGE_WATCH", "DM_VK_IND_PEEK"};
+    size_t o = 0; b[0] = 0;
+    for (size_t i = 0; i < sizeof k / sizeof *k && o < n; i++) { const char *v = getenv(k[i]); if (v && atoi(v) > 0) o += (size_t)snprintf(b + o, n - o, "%s%s=%d", o ? " " : "; NOT A FAIR SPEED, diagnostics on: ", k[i], atoi(v)); }
+}
 static void pace_tick(double period_s) {
     static vkpace P; static uint64_t sampled;
     int ms = VKA_ENV("DM_VK_PACE_LOG", 5000); if (ms <= 0) return;
@@ -304,10 +310,11 @@ static void pace_tick(double period_s) {
     pthread_mutex_lock(&g_mu); int have = g_state > 0 && g_s; int64_t tg = g_target; pthread_mutex_unlock(&g_mu);   // (other threads join the session under g_mu)
     char adpf[64]; if (!have) snprintf(adpf, sizeof adpf, "no session"); else if (pct) snprintf(adpf, sizeof adpf, "span against %.1f ms", tg / 1e6); else snprintf(adpf, sizeof adpf, "present period against %.1f ms", tg / 1e6);
     char flb[48]; if (fl < 0) snprintf(flb, sizeof flb, "%s", fk); else snprintf(flb, sizeof flb, "%s %d %% (%d)", fk, fl, flr);
+    char dg[160]; pace_diag(dg, sizeof dg);
     VLOGQ(perf, "pace up to frame %llu (%.1f s): interval %s; %.1f fps; GPU busy p50/p90 %.1f/%.1f ms, recording start to GPU end p50/p90 %.1f/%.1f ms; replay recording %.1f ms a frame (its CPU %.1f), %.0f draws; "
-         "GPU clock floor %s; ADPF %s; window %d fps, panel %.2f Hz; thermal %d, headroom %.2f; CPU MHz %s; GPU MHz %s",
+         "GPU clock floor %s; ADPF %s; window %d fps, panel %.2f Hz; thermal %d, headroom %.2f; CPU MHz %s; GPU MHz %s%s",
          (unsigned long long)f, s, itv, nf / s, vkpace_pct(P.gpu_us, P.ng, 50), vkpace_pct(P.gpu_us, P.ng, 90), vkpace_pct(P.span_us, P.ns, 50), vkpace_pct(P.span_us, P.ns, 90),
-         nf ? (rec - P.rec0) / 1e6 / nf : 0.0, nf ? (cpu - P.cpu0) / 1e6 / nf : 0.0, nf ? (draws - P.draws0) / nf : 0.0, flb, adpf, wfps, hz, th, (double)head, cpus, gpus);
+         nf ? (rec - P.rec0) / 1e6 / nf : 0.0, nf ? (cpu - P.cpu0) / 1e6 / nf : 0.0, nf ? (draws - P.draws0) / nf : 0.0, flb, adpf, wfps, hz, th, (double)head, cpus, gpus, dg);
     pace_cost(f, nf, draws - P.draws0, nf ? (rec - P.rec0) / 1e6 / nf : 0.0);
     double per = nf ? (draws - P.draws0) / nf : 0; if (per >= VKP_SCENE_DRAWS && !nxhost_ndsr_status()) atomic_store_explicit(&g_plain, 1, memory_order_relaxed);
     static int heavy; int hv = th >= 2 ? 0 : vkpace_heavy(&heavy, &P, vkpace_pct(P.gpu_us, P.ng, 50), per); if (hv) dm_auto_hold_judge(hv == 2, vka_scene_plain() ? -1 : vka_scene_low());   // (a phone that throttles from heat says nothing about the game)
