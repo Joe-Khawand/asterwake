@@ -32,7 +32,7 @@ static const size_t dm_vk_prewarm_seed_len;
 static const unsigned char dm_vk_prewarm_seed[1];
 static const char *dm_module_dir(void) { return "."; }
 // pw_cost_load also feeds the pipeline libraries made ahead (tested in dm/host/tests/t_android_libsahead.c): off here
-static struct { int qcom_old, vin_dyn, provoking_last, discard_rect, sample_mask_dyn; } V;
+static struct { int qcom_old, vin_dyn, provoking_last, discard_rect, sample_pos, sample_mask_dyn; } V;
 static int la_on(void) { return 0; }
 static void la_learn(const uint64_t key[5], const void *kb, uint32_t klen, int known) { (void)key; (void)kb; (void)klen; (void)known; }
 // the prewarm pick and whether the pipeline cache was read back (vka_pso.c's pw_pick_on and g_pc_persisted): the pick changes only the cost file, not the lists checked here
