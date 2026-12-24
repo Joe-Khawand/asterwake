@@ -11,6 +11,7 @@ uint64_t now_ns(void) { return 0; }
 void dm_guest_write_prepare(void *a, size_t n) { (void)a; (void)n; }
 uint64_t dm_entropy64(void) { return 0x1234; }
 module_t *g_mod; int g_nmod;
+module_t *module_of(const void *p) { (void)p; return 0; }   // call chains in DM_FS lines: no guest modules in the unit test
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }
 void *guest_sym(const char *name) { (void)name; return NULL; }
 int dm_game_imports(const char *prefix) { (void)prefix; return 0; }
