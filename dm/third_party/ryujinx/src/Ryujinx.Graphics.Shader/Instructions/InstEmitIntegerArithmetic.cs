@@ -1,6 +1,7 @@
 using Ryujinx.Graphics.Shader.Decoders;
 using Ryujinx.Graphics.Shader.IntermediateRepresentation;
 using Ryujinx.Graphics.Shader.Translation;
+using System.Linq;
 
 using static Ryujinx.Graphics.Shader.Instructions.InstEmitAluHelper;
 using static Ryujinx.Graphics.Shader.Instructions.InstEmitHelper;
@@ -58,7 +59,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcReg(context, op.SrcB);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitIadd3(context, op.Lrs, srcA, srcB, srcC, op.Apart, op.Bpart, op.Cpart, op.Dest, op.NegA, op.NegB, op.NegC);
+            EmitIadd3(context, op.Lrs, srcA, srcB, srcC, op.Apart, op.Bpart, op.Cpart, op.Dest, op.NegA, op.NegB, op.NegC, op.X, op.WriteCC);
         }
 
         public static void Iadd3I(EmitterContext context)
@@ -69,7 +70,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitIadd3(context, Lrs.None, srcA, srcB, srcC, HalfSelect.B32, HalfSelect.B32, HalfSelect.B32, op.Dest, op.NegA, op.NegB, op.NegC);
+            EmitIadd3(context, Lrs.None, srcA, srcB, srcC, HalfSelect.B32, HalfSelect.B32, HalfSelect.B32, op.Dest, op.NegA, op.NegB, op.NegC, op.X, op.WriteCC);
         }
 
         public static void Iadd3C(EmitterContext context)
@@ -80,7 +81,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitIadd3(context, Lrs.None, srcA, srcB, srcC, HalfSelect.B32, HalfSelect.B32, HalfSelect.B32, op.Dest, op.NegA, op.NegB, op.NegC);
+            EmitIadd3(context, Lrs.None, srcA, srcB, srcC, HalfSelect.B32, HalfSelect.B32, HalfSelect.B32, op.Dest, op.NegA, op.NegB, op.NegC, op.X, op.WriteCC);
         }
 
         public static void ImadR(EmitterContext context)
@@ -91,7 +92,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcReg(context, op.SrcB);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.Sat && !op.X && !op.WriteCC);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.X, op.WriteCC, op.Sat);
         }
 
         public static void ImadI(EmitterContext context)
@@ -102,7 +103,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.Sat && !op.X && !op.WriteCC);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.X, op.WriteCC, op.Sat);
         }
 
         public static void ImadC(EmitterContext context)
@@ -113,7 +114,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.Sat && !op.X && !op.WriteCC);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.X, op.WriteCC, op.Sat);
         }
 
         public static void ImadRc(EmitterContext context)
@@ -124,7 +125,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcReg(context, op.SrcC);
             Operand srcC = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.Sat && !op.X && !op.WriteCC);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, op.X, op.WriteCC, op.Sat);
         }
 
         public static void Imad32i(EmitterContext context)
@@ -135,7 +136,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcImm(context, op.Imm32);
             Operand srcC = GetSrcReg(context, op.Dest);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
         }
 
         public static void ImadspR(EmitterContext context)
@@ -189,7 +190,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcReg(context, op.SrcB);
 
-            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo);
+            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
         }
 
         public static void ImulI(EmitterContext context)
@@ -199,7 +200,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
 
-            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo);
+            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
         }
 
         public static void ImulC(EmitterContext context)
@@ -209,7 +210,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
 
-            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo);
+            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
         }
 
         public static void Imul32i(EmitterContext context)
@@ -219,7 +220,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcImm(context, op.Imm32);
 
-            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo);
+            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
         }
 
         public static void IscaddR(EmitterContext context)
@@ -269,7 +270,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcReg(context, op.SrcB);
 
-            EmitLea(context, srcA, srcB, op.Dest, op.NegA, op.ImmU5);
+            EmitLea(context, srcA, srcB, op.Dest, op.NegA, op.ImmU5, op.X, op.WriteCC, op.DestPred);
         }
 
         public static void LeaI(EmitterContext context)
@@ -279,7 +280,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
 
-            EmitLea(context, srcA, srcB, op.Dest, op.NegA, op.ImmU5);
+            EmitLea(context, srcA, srcB, op.Dest, op.NegA, op.ImmU5, op.X, op.WriteCC, op.DestPred);
         }
 
         public static void LeaC(EmitterContext context)
@@ -289,7 +290,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
 
-            EmitLea(context, srcA, srcB, op.Dest, op.NegA, op.ImmU5);
+            EmitLea(context, srcA, srcB, op.Dest, op.NegA, op.ImmU5, op.X, op.WriteCC, op.DestPred);
         }
 
         public static void LeaHiR(EmitterContext context)
@@ -300,7 +301,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcReg(context, op.SrcB);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitLeaHi(context, srcA, srcB, srcC, op.Dest, op.NegA, op.ImmU5);
+            EmitLeaHi(context, srcA, srcB, srcC, op.Dest, op.NegA, op.ImmU5, op.X, op.WriteCC, op.DestPred);
         }
 
         public static void LeaHiC(EmitterContext context)
@@ -311,7 +312,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitLeaHi(context, srcA, srcB, srcC, op.Dest, op.NegA, op.ImmU5);
+            EmitLeaHi(context, srcA, srcB, srcC, op.Dest, op.NegA, op.ImmU5, op.X, op.WriteCC, op.DestPred);
         }
 
         public static void XmadR(EmitterContext context)
@@ -371,6 +372,17 @@ namespace Ryujinx.Graphics.Shader.Instructions
             bool subtract = !extended && (avgMode == AvgMode.NegA || avgMode == AvgMode.NegB);
             Operand res;
 
+            LogOption(context, extended && avgMode == AvgMode.PlusOne, "extended addition plus one");
+            LogOption(context, saturate && (extended || writeCC || avgMode == AvgMode.PlusOne), "saturation together with carry, condition codes or plus one");
+
+            if (!extended && avgMode == AvgMode.PlusOne)
+            {
+                res = context.IAdd(context.IAdd(srcA, srcB), Const(1));
+                SetIaddFlags(context, res, srcA, srcB, writeCC, extended: false, plusOne: true);
+                context.Copy(GetDest(rd), res);
+                return;
+            }
+
             if (extended)
             {
                 // High words subtract with A + ~B + C, where C means no borrow.
@@ -385,8 +397,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     (srcA, srcB) = (srcB, srcA);
                 }
 
-                // Leave SAT combined with CC, X or PO on the original path.
-                if (saturate && !writeCC && avgMode != AvgMode.PlusOne)
+                // Leave SAT combined with CC or X on the original path.
+                if (saturate && !writeCC)
                 {
                     res = SaturatingIadd(context, srcA, srcB, subtract);
                 }
@@ -460,8 +472,27 @@ namespace Ryujinx.Graphics.Shader.Instructions
             int rd,
             bool negateA,
             bool negateB,
-            bool negateC)
+            bool negateC,
+            bool extended,
+            bool writeCC)
         {
+            if (extended || writeCC)
+            {
+                // With at most two inputs the sum is IADD's, whose carry is known. How the chip carries the sum of three words is not.
+                (Operand Src, bool Negate)[] sources = [(srcA, negateA), (srcB, negateB), (srcC, negateC)];
+                (Operand Src, bool Negate)[] used = [.. sources.Where(x => x.Src.Type != OperandType.Constant || x.Src.Value != 0)];
+                bool whole = mode == Lrs.None && partA == HalfSelect.B32 && partB == HalfSelect.B32 && partC == HalfSelect.B32;
+
+                if (whole && used.Length <= 2 && !used.All(x => x.Negate) && !sources.Except(used).Any(x => x.Negate))
+                {
+                    AvgMode avgMode = used[0].Negate ? AvgMode.NegA : used[^1].Negate ? AvgMode.NegB : AvgMode.NoNeg;
+                    EmitIadd(context, used[0].Src, used.Length == 2 ? used[1].Src : Const(0), rd, avgMode, extended, writeCC);
+                    return;
+                }
+
+                LogOption(context, true, "carry of three words");
+            }
+
             Operand Extend(Operand src, HalfSelect part)
             {
                 if (part == HalfSelect.B32)
@@ -516,8 +547,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             res = context.IAdd(res, srcC);
 
             context.Copy(GetDest(rd), res);
-
-            // TODO: CC, X, corner cases.
+            SetZnFlags(context, res, writeCC);
         }
 
         private static void EmitImad(
@@ -530,10 +560,20 @@ namespace Ryujinx.Graphics.Shader.Instructions
             bool signedA,
             bool signedB,
             bool high,
+            bool extended,
+            bool writeCC,
             bool saturate = false)
         {
-            srcB = context.INegate(srcB, avgMode == AvgMode.NegA);
-            srcC = context.INegate(srcC, avgMode == AvgMode.NegB);
+            // The sum with carry in, carry out or plus one is IADD's (PTX mad.cc and madc). A pair IMAD.LO.CC, IMAD.HI.X negates in that sum:
+            // the low word by a borrow, the high word by its complement and the carry.
+            bool flags = extended || writeCC || avgMode == AvgMode.PlusOne;
+            AvgMode sumMode = extended || !high || avgMode == AvgMode.PlusOne ? avgMode : AvgMode.NoNeg;
+            bool negateSources = !flags || sumMode != avgMode;
+
+            LogOption(context, saturate && (flags || !high || !signedA || !signedB || avgMode != AvgMode.NoNeg), "saturation of this form");
+
+            srcB = context.INegate(srcB, negateSources && avgMode == AvgMode.NegA);
+            srcC = context.INegate(srcC, negateSources && avgMode == AvgMode.NegB);
 
             Operand res;
 
@@ -562,6 +602,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 res = context.IMultiply(srcA, srcB);
             }
 
+            if (flags)
+            {
+                EmitIadd(context, res, srcC, rd, sumMode, extended, writeCC);
+                return;
+            }
+
             if (srcC.Type != OperandType.Constant || srcC.Value != 0)
             {
                 Operand product = res;
@@ -577,8 +623,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     res = context.ConditionalSelect(context.ICompareLess(changed, Const(0)), limit, res);
                 }
             }
-
-            // TODO: CC, X and other SAT combinations.
 
             context.Copy(GetDest(rd), res);
         }
@@ -642,16 +686,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
             EmitIadd(context, scaled, srcB, rd, avgMode, extended: false, writeCC);
         }
 
-        public static void EmitLea(EmitterContext context, Operand srcA, Operand srcB, int rd, bool negateA, int shift)
+        public static void EmitLea(EmitterContext context, Operand srcA, Operand srcB, int rd, bool negateA, int shift, bool extended, bool writeCC, int destPred)
         {
             srcA = context.ShiftLeft(srcA, Const(shift));
-            srcA = context.INegate(srcA, negateA);
 
-            Operand res = context.IAdd(srcA, srcB);
-
-            context.Copy(GetDest(rd), res);
-
-            // TODO: CC, X.
+            LogOption(context, destPred != RegisterConsts.PredicateTrueIndex, "predicate result");
+            EmitIadd(context, srcA, srcB, rd, negateA ? AvgMode.NegA : AvgMode.NoNeg, extended, writeCC);
         }
 
         private static void EmitLeaHi(
@@ -661,13 +701,17 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcC,
             int rd,
             bool negateA,
-            int shift)
+            int shift,
+            bool extended,
+            bool writeCC,
+            int destPred)
         {
             Operand aLow = context.ShiftLeft(srcA, Const(shift));
             Operand aHigh = shift == 0 ? Const(0) : context.ShiftRightU32(srcA, Const(32 - shift));
             aHigh = context.BitwiseOr(aHigh, context.ShiftLeft(srcC, Const(shift)));
 
-            if (negateA)
+            // LEA.HI.X takes the carry of the low word's negation and sum from LEA.CC
+            if (negateA && !extended)
             {
                 // Perform 64-bit negation by doing bitwise not of the value,
                 // then adding 1 and carrying over from low to high.
@@ -680,11 +724,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 aHigh = context.IAdd(aHigh, aLowCOut);
             }
 
-            Operand res = context.IAdd(aHigh, srcB);
-
-            context.Copy(GetDest(rd), res);
-
-            // TODO: CC, X.
+            LogOption(context, destPred != RegisterConsts.PredicateTrueIndex, "predicate result");
+            EmitIadd(context, aHigh, srcB, rd, negateA && extended ? AvgMode.NegA : AvgMode.NoNeg, extended, writeCC);
         }
 
         public static void EmitXmad(
@@ -832,7 +873,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.Copy(GetDest(rd), res);
         }
 
-        private static void SetIaddFlags(EmitterContext context, Operand res, Operand srcA, Operand srcB, bool setCC, bool extended, bool subtract = false)
+        private static void SetIaddFlags(EmitterContext context, Operand res, Operand srcA, Operand srcB, bool setCC, bool extended, bool subtract = false, bool plusOne = false)
         {
             if (!setCC)
             {
@@ -848,6 +889,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 tempC0 = context.BitwiseAnd(tempC0, GetCF());
 
                 context.Copy(GetCF(), context.BitwiseOr(tempC0, tempC1));
+            }
+            else if (plusOne)
+            {
+                context.Copy(GetCF(), context.BitwiseNot(context.ICompareGreaterUnsigned(res, srcA)));
             }
             else if (subtract)
             {

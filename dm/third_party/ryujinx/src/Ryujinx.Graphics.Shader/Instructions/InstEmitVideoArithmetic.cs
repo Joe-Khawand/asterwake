@@ -445,7 +445,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             context.Copy(GetDest(op.Dest), res);
 
-            // TODO: CC.
+            LogOption(context, op.WriteCC, "condition code result");
         }
     }
 }
