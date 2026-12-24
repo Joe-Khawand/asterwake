@@ -582,6 +582,10 @@ int main(void) {
         CHECK(x && early == 0 && count_op(x, on, 16) == count_op(SPV_PFB_FRAG, pn, 16), "pool reads: without VKA_PFB_EARLY no mode added");
         if (x && val) CHECK(validate(x, on, "pool reads, late"), "pool reads (late) valid");
         free(x);
+        x = vka_spv_pool_fb(SPV_PFB_FRAG, pn, 1, 0, 2, 0, VKA_PFB_EARLY | VKA_PFB_AHEAD, 1, &on, &sites, &early, err, sizeof err);
+        CHECK(x && sites == 3 && count_op(x, on, 241) == 3, "pool reads: asked ahead, every site still reports (%d)", sites);
+        if (x && val) CHECK(validate(x, on, "pool reads, ahead"), "pool reads (ahead) valid");
+        free(x);
         size_t dn = sizeof SPV_PFB_DISCARD / 4;
         x = vka_spv_pool_fb(SPV_PFB_DISCARD, dn, 1, 0, 2, 0, VKA_PFB_EARLY, 1, &on, &sites, &early, err, sizeof err);
         CHECK(x && sites == 1 && early == 0, "pool reads: a discard of its own keeps late tests (sites %d, early %d)", sites, early);
@@ -643,7 +647,7 @@ int main(void) {
             uint32_t *w = malloc((size_t)sz); size_t nw = w ? fread(w, 1, (size_t)sz, f) / 4 : 0; fclose(f);
             if (!w) continue;
             int sites = 0, early = 0; nmod++;
-            uint32_t *x = vka_spv_pool_fb(w, nw, 1, 0, 2, 0, VKA_PFB_VTX_STORES | VKA_PFB_EARLY, 1, &on, &sites, &early, err, sizeof err);
+            uint32_t *x = vka_spv_pool_fb(w, nw, 1, 0, 2, 0, VKA_PFB_VTX_STORES | VKA_PFB_EARLY | VKA_PFB_AHEAD, 1, &on, &sites, &early, err, sizeof err);
             CHECK(x || !err[0], "%s: pool reads refused: %s", path, err);
             if (x) { nrw++; if (val) CHECK(validate(x, on, path), "%s pool reads valid", path); free(x); }
             free(w);

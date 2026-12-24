@@ -1393,6 +1393,40 @@ static int pf_lit(uint32_t op, uint32_t k) {
     }
 }
 static int pf_mem_write(uint32_t op) { return op == OpStore || op == OpCopyMemory || op == OpCopyMemorySized || (op >= 228 && op <= 242) || op == 5614 || op == 5615 || op == 6035; }
+// Reads whose ID is known in an earlier block than theirs: the bitmap is asked right behind the ID, so the answer is there when the read's block ends. root: the value the ID
+// comes from by single steps (a cast, a mask, a clamp with constants); step: those, done again there. Only the answer, one bool, lives on to the read. The load stays an
+// ordinary one: through a read-only view the texture cache would answer "clear" for the rest of the pass and every pixel would write
+enum { PH_MAX = 32, PH_STEPS = 6 };
+typedef struct { size_t site, step[PH_STEPS]; uint32_t root, clr; int n, same; } pf_early;   // same: the entry whose answer it shares, else its own
+static uint32_t pf_step(const uint32_t *x, const uint8_t *cst, uint32_t bound) {   // the one value x makes its result from, 0: not a single step
+    uint32_t op = x[0] & 0xffff, len = x[0] >> 16, a = 0, b = 0;
+    if ((op == OpBitcast || op == OpCopyObject) && len == 4) return x[3];
+    if ((op == PF_BitwiseAnd || op == PF_ShiftRightLogical) && len == 5) a = x[3], b = x[4];
+    else if (op == 12 && len == 7 && x[4] == 38) a = x[5], b = x[6];   // (GLSL.std.450 UMin)
+    return b < bound && cst[b] ? a : 0;
+}
+static int pf_ahead(const uint32_t *w, size_t nw, size_t first_fn, const uint8_t *pool, pf_early *h) {
+    uint32_t bound = w[3], blk = 0; int n = 0; size_t *at = calloc(bound, sizeof *at); uint32_t *in = calloc(bound, 4); uint8_t *cst = calloc(bound, 1);
+    if (at && in && cst) for (size_t i = 5; i < nw; i += w[i] >> 16) {
+        const uint32_t *x = w + i; uint32_t op = x[0] & 0xffff, len = x[0] >> 16;
+        if (i < first_fn) { if (op == OpConstant && len == 4 && x[2] < bound) cst[x[2]] = 1; continue; }
+        if (op == OpLabel) { blk = x[1]; continue; }
+        if (op == OpFunction || op == 55 || no_result(op) || len < 3 || x[2] >= bound) continue;   // (55: a parameter)
+        at[x[2]] = i; in[x[2]] = blk;
+        if ((op != OpAccessChain && op != OpInBoundsAccessChain) || len != 5 || x[3] >= bound || !pool[x[3]] || n == PH_MAX) continue;
+        pf_early *e = h + n; *e = (pf_early){.site = i, .same = n}; uint32_t v = x[4];
+        for (uint32_t p; v < bound && at[v] && in[v] == blk && e->n < PH_STEPS && (p = pf_step(w + at[v], cst, bound)); v = p) e->step[e->n++] = at[v];
+        if (v >= bound || !at[v] || in[v] == blk || (w[at[v]] & 0xffff) == OpPhi) continue;
+        e->root = v;
+        for (int k = 0; k < n && e->same == n; k++) {
+            int eq = h[k].root == v && h[k].n == e->n;
+            for (int j = 0; eq && j < e->n; j++) { const uint32_t *a = w + h[k].step[j], *b = w + e->step[j]; uint32_t l = a[0] >> 16; eq = a[0] == b[0] && a[1] == b[1] && (l == 4 || (l == 7 ? a[3] == b[3] && a[4] == b[4] && a[6] == b[6] : a[4] == b[4])); }
+            if (eq) e->same = h[k].same;
+        }
+        n++;
+    }
+    free(at); free(in); free(cst); return n;
+}
 static int pf_pass(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_binding, uint32_t fb_set, uint32_t fb_binding, unsigned flags, uint32_t alpha_spec, const uint32_t *last, uint32_t *rec, vec_t *o,
                    int *sites, int *early, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
@@ -1460,7 +1494,15 @@ static int pf_pass(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_bind
     uint32_t rta = nb++, st = nb++, pst = nb++, fbv = nb++, c0 = nb++, c1 = nb++, c5 = nb++, c31 = nb++, cmask = nb++;
     if (!put_n(o, w, 5)) FAIL("out of memory");
     uint32_t cur_orig = 0, done[16]; int ndone = 0, in_fn = 0;
-    enum { PF_LogicalOr = 166, PF_PEND = 32 }; struct { uint32_t p, bit, clr; } pend[PF_PEND]; int npend = 0;   // the block's reads whose bit is still to be set
+    pf_early ah[PH_MAX]; int nah = flags & VKA_PFB_AHEAD ? pf_ahead(w, nw, first_fn, pool, ah) : 0;
+    // The bitmap's word (a pointer) and bit for the ID v of type ty
+#define PF_WORD(v, ty, p_, bit_) do { uint32_t iu = (v); \
+        if ((ty) != t_u32) { iu = nb++; uint32_t c_[] = {4u << 16 | OpBitcast, t_u32, iu, (v)}; if (!put_n(o, c_, 4)) FAIL("out of memory"); } \
+        uint32_t m = nb++, wi = nb++, bt = nb++; bit_ = nb++; p_ = nb++; \
+        uint32_t y_[] = {5u << 16 | PF_BitwiseAnd, t_u32, m, iu, cmask, 5u << 16 | PF_ShiftRightLogical, t_u32, wi, m, c5, 5u << 16 | PF_BitwiseAnd, t_u32, bt, m, c31, \
+                         5u << 16 | PF_ShiftLeftLogical, t_u32, bit_, c1, bt, 6u << 16 | OpAccessChain, p_uni_u32, p_, fbv, c0, wi}; \
+        if (!put_n(o, y_, sizeof y_ / 4)) FAIL("out of memory"); } while (0)
+    enum { PF_LogicalOr = 166, PF_PEND = 32 }; struct { uint32_t p, bit, clr, x; } pend[PF_PEND]; int npend = 0;   // the block's reads whose bit is still to be set
     for (size_t i = 5; i < nw;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *in = w + i;
         if (op == OpEntryPoint && w[1] >= 0x10400) {   // SPIR-V 1.4 on: every global variable the entry point uses is in its interface
@@ -1496,6 +1538,7 @@ static int pf_pass(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_bind
             for (int k = 1; k < npend; k++) { uint32_t y[] = {5u << 16 | PF_LogicalOr, t_bool, nb, any, pend[k].clr}; any = nb++; if (!put_n(o, y, 5)) FAIL("out of memory"); }
             uint32_t z[] = {3u << 16 | OpSelectionMerge, l, 0, 4u << 16 | OpBranchConditional, any, a, l, 2u << 16 | OpLabel, a}; if (!put_n(o, z, sizeof z / 4)) FAIL("out of memory");
             for (int k = 0; k < npend; k++) {
+                if (pend[k].x) PF_WORD(pend[k].x, rt[pend[k].x], pend[k].p, pend[k].bit);
                 uint32_t bit = pend[k].bit;
                 if (npend > 1) { uint32_t y[] = {6u << 16 | OpSelect, t_u32, nb, pend[k].clr, bit, c0}; bit = nb++; if (!put_n(o, y, 6)) FAIL("out of memory"); }
                 uint32_t y[] = {7u << 16 | PF_AtomicOr, t_u32, nb++, pend[k].p, c1, c0, bit}; if (!put_n(o, y, 7)) FAIL("out of memory");   // (scope Device, semantics None)
@@ -1517,23 +1560,32 @@ static int pf_pass(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_bind
                 (*sites)++;
                 int header = 0;
                 for (size_t j = i; j < nw;) { uint32_t oj = w[j] & 0xffff; if (oj == OpLoopMerge) header = 1; if (is_term(oj)) break; j += w[j] >> 16; }
-                uint32_t iu = x;
-                if (rt[x] != t_u32) { iu = nb++; uint32_t y[] = {4u << 16 | OpBitcast, t_u32, iu, x}; if (!put_n(o, y, 4)) FAIL("out of memory"); }
-                uint32_t m = nb++, wi = nb++, bt = nb++, bit = nb++, p = nb++;
-                uint32_t y[] = {5u << 16 | PF_BitwiseAnd, t_u32, m, iu, cmask, 5u << 16 | PF_ShiftRightLogical, t_u32, wi, m, c5, 5u << 16 | PF_BitwiseAnd, t_u32, bt, m, c31,
-                                5u << 16 | PF_ShiftLeftLogical, t_u32, bit, c1, bt, 6u << 16 | OpAccessChain, p_uni_u32, p, fbv, c0, wi};
-                if (!put_n(o, y, sizeof y / 4)) FAIL("out of memory");
-                if (header) { uint32_t r = nb++, z[] = {7u << 16 | PF_AtomicOr, t_u32, r, p, c1, c0, bit}; if (!put_n(o, z, 7)) FAIL("out of memory"); }   // (scope Device, semantics None)
+                const pf_early *q = NULL; for (int k = 0; k < nah && !header; k++) if (ah[k].site == i) q = ah + ah[k].same;
+                uint32_t p = 0, bit = 0; if (!q) PF_WORD(x, rt[x], p, bit);
+                if (q) { pend[npend].x = x; pend[npend++].clr = q->clr; }
+                else if (header) { uint32_t r = nb++, z[] = {7u << 16 | PF_AtomicOr, t_u32, r, p, c1, c0, bit}; if (!put_n(o, z, 7)) FAIL("out of memory"); }   // (scope Device, semantics None)
                 else {
                     uint32_t old = nb++, has = nb++, clr = nb++;
                     uint32_t z[] = {4u << 16 | OpLoad, t_u32, old, p, 5u << 16 | PF_BitwiseAnd, t_u32, has, old, bit, 5u << 16 | OpIEqual, t_bool, clr, has, c0};
                     if (!put_n(o, z, sizeof z / 4)) FAIL("out of memory");
-                    pend[npend].p = p; pend[npend].bit = bit; pend[npend++].clr = clr;
+                    pend[npend].x = 0; pend[npend].p = p; pend[npend].bit = bit; pend[npend++].clr = clr;
                 }
             }
         }
         if (!put_n(o, in, len)) FAIL("out of memory");
         i += len;
+        if (nah && in_fn && !no_result(op) && len >= 3 && op != OpFunction) for (int k = 0; k < nah; k++) {
+            pf_early *q = ah + k; if (q->same != k || q->root != in[2]) continue;
+            uint32_t v = q->root, t = in[1], p, bit, old, has;
+            for (int j = q->n; j-- > 0;) {
+                const uint32_t *y = w + q->step[j]; uint32_t l = y[0] >> 16, id = nb++, a = l == 7 ? 5 : 3;
+                for (uint32_t c = 0; c < l; c++) if (!put(o, c == 2 ? id : c == a ? v : y[c])) FAIL("out of memory");
+                t = y[1]; v = id;
+            }
+            PF_WORD(v, t, p, bit); old = nb++; has = nb++; q->clr = nb++;
+            uint32_t z[] = {4u << 16 | OpLoad, t_u32, old, p, 5u << 16 | PF_BitwiseAnd, t_u32, has, old, bit, 5u << 16 | OpIEqual, t_bool, q->clr, has, c0};
+            if (!put_n(o, z, sizeof z / 4)) FAIL("out of memory");
+        }
     }
     o->w[3] = nb;
     if (early) *early = add_early ? kind : 0;
@@ -1542,6 +1594,7 @@ static int pf_pass(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_bind
 fail:
     free(psc); free(rt); free(dset); free(dbind); free(ity); free(bi); free(vsc); free(pool);
     return -1;
+#undef PF_WORD
 #undef FAIL
 }
 uint32_t *vka_spv_pool_fb(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_binding, uint32_t fb_set, uint32_t fb_binding, unsigned flags, uint32_t alpha_spec, size_t *out_nw, int *sites, int *early, char *err, size_t errn) {
