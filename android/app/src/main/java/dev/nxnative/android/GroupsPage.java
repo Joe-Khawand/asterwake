@@ -274,6 +274,7 @@ class GroupsPage extends FrameLayout {
         lp.setMarginStart(s.px(14 + left));
         lp.bottomMargin = s.px(16) + edge.bottom;
         addView(info, lp);
+        art.above(info);
         tabs(left + 244, top + 2, across - left - end - 250);
         float w = across - left - end - ROWS_AT - SIDE_PANEL - 12;
         rows(left + ROWS_AT, top + ROWS_TOP, w);
@@ -281,7 +282,7 @@ class GroupsPage extends FrameLayout {
     }
 
     private void phoneBody() {
-        float top = edge.top / s.unit, tall = Math.min(PHONE_ART, high * .37f) + top;
+        float top = edge.top / s.unit, tall = Math.min(PHONE_ART, high * .42f) + top;
         art = new Slant(s, -20, -40, -20, 34, 26, 0, 5.5f).edges(0, 5, 0, 11).fade(Slant.FOOT).head(edge.top / s.unit);
         art.show(cover, false);
         s.put(this, art, 0, 0, across, tall);
@@ -297,6 +298,7 @@ class GroupsPage extends FrameLayout {
         lp.setMargins(s.px(16) + edge.left, 0, s.px(16) + edge.right, 0);
         info.setGravity(Gravity.BOTTOM);
         addView(info, lp);
+        art.above(info);
         tabs(8, tall + 8, across - 16);
         rows(10, tall + 60, across - 20);
     }

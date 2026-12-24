@@ -30,6 +30,7 @@ final class Slant extends View {
     private float edgeX, edgeY, edge2X, edge2Y;
     private int fade;
     private float head;
+    private int foot;   // pixels at the bottom that words cover
     private final Whole whole = new Whole();
     private Drawable now, before;
     private float shown = 1, done = -1;
@@ -66,6 +67,16 @@ final class Slant extends View {
 
     /** What the picture keeps free at the top, in design units: buttons lie there */
     Slant head(float room) { head = room; return this; }
+
+    /** The picture ends where these words begin (a column in the same parent), so none of it lies under them */
+    void above(android.view.ViewGroup words) {
+        words.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int room = getBottom() - t - words.getChildAt(0).getTop();
+            if (room == foot) return;
+            foot = room;
+            invalidate();
+        });
+    }
 
     /** Coloured as far as the work has come, grey behind it. Below 0: all in colour */
     void done(float part) { if (part != done) { done = part; invalidate(); } }
@@ -166,7 +177,7 @@ final class Slant extends View {
             paint.setShader(null);
         }
         if (fade == CLEAR) return;
-        paint.setShader(fade == FOOT ? new LinearGradient(0, h * .42f, 0, h * .76f, none, deep, Shader.TileMode.CLAMP)
+        paint.setShader(fade == FOOT ? new LinearGradient(0, foot == 0 ? h * .42f : h - foot - s.px(8), 0, foot == 0 ? h * .76f : h - foot * .45f, none, deep, Shader.TileMode.CLAMP)
                 : new LinearGradient(s.rtl ? w * .62f : w * .38f, 0, s.rtl ? w * .08f : w * .92f, h * .3f, deep, none, Shader.TileMode.CLAMP));
         k.drawRect(box, paint);
         paint.setShader(null);
@@ -183,7 +194,7 @@ final class Slant extends View {
         private float side(float x, float y, float h) { return x - skewX * (y - (s.px(top) + h - s.px(bottom)) / 2); }
 
         void place(Drawable d, float w, float h) {
-            float slope = Math.abs(skewY) * w / 2, y = Math.max(0, s.px(top) + (top > 0 ? slope : 0)) + s.px(head), low = Math.min(h, h - s.px(bottom) - (bottom > 0 ? slope : 0));
+            float slope = Math.abs(skewY) * w / 2, y = Math.max(0, s.px(top) + (top > 0 ? slope : 0)) + s.px(head), low = Math.min(h - (foot == 0 ? 0 : foot + s.px(4)), h - s.px(bottom) - (bottom > 0 ? slope : 0));
             float ratio = Math.max(1, d.getIntrinsicWidth()) / (float) Math.max(1, d.getIntrinsicHeight()), high = low - y, from = 0, wide = 0;
             for (int i = 0; i < 4; i++) {   // the lean takes from the width what the height gives
                 float start = fade == FOOT ? y : (y + low - high) / 2;
@@ -200,8 +211,14 @@ final class Slant extends View {
             soft.setColorFilter(filter);
             Bitmap copy = SoftCopy.of(d);
             BitmapShader on = new BitmapShader(copy, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR);   // goes on where the picture ends, in the same colours
-            m.setScale(at.width() / copy.getWidth(), at.height() / copy.getHeight());
-            m.postTranslate(at.left, at.top);
+            if (all.width() > 1.6f * at.width()) {   // much wider than the picture: one large copy, or the picture would stand there again and again
+                float size = Math.max(all.width() / copy.getWidth(), all.height() / copy.getHeight());
+                m.setScale(size, size);
+                m.postTranslate(all.centerX() - copy.getWidth() * size / 2, all.centerY() - copy.getHeight() * size / 2);
+            } else {
+                m.setScale(at.width() / copy.getWidth(), at.height() / copy.getHeight());
+                m.postTranslate(at.left, at.top);
+            }
             on.setLocalMatrix(m);
             soft.setShader(on);
             k.drawRect(all, soft);
