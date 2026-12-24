@@ -16,6 +16,25 @@ static double paced(double says, double hz, int hold, int *known) {
     }
     *known = vka_tick_known(&t); return (double)frames / 60;
 }
+// Frame generation, one generated image a game frame: a 30 fps game on the host's clock, two images a frame for a 59.75 Hz panel whose swapchain takes four; a game
+// frame starts when the present thread has taken the one before. The wait of the game's own
+// images past the time they are meant for, on average over the last of three minutes; *left: the generated images left out in all
+static double generated(int drop, int *left) {
+    vka_line l = {0}; double hz = 1000 / 59.752, shown[4] = {0}, late = 0, clock = 8, taken = 0; int n = 0, frames = 0, skip = 0; *left = 0;
+    for (int f = 0; f < 5400; f++) {
+        double game = fmax(clock, taken), now = game, due = 0; clock = game + 2 * VKT_MS;
+        for (int i = skip; i < 2; i++, n++) {
+            now = fmax(now, shown[n % 4]);   // the image four back has left the screen's line
+            due = i == skip ? now + VKT_MS : due + VKT_MS;
+            shown[n % 4] = fmax(ceil((due - VKT_MS / 2) / hz) * hz, shown[(n + 3) % 4] + hz);
+        }
+        taken = now;
+        double over = shown[(n - 1) % 4] - due;
+        skip = drop && vka_gen_line_add(&l, over); *left += skip;
+        if (f >= 3600) { late += shown[(n - 1) % 4] - game; frames++; }
+    }
+    return late / frames;
+}
 int main(void) {
     int on; double f;
     f = paced(60, 59.752, 1, &on); CHECK(on && fabs(f - 59.752) < 0.05, "a panel that says 60 and runs at 59.75 Hz (AYN Thor): %.2f fps", f);
@@ -41,5 +60,9 @@ int main(void) {
     CHECK(most > 2 * VKT_MS && end < VKT_MS + 3 && skips >= 1 && skips <= 4, "one slow frame left %.0f ms of waiting, %d vsyncs sat out, %.0f ms at the end", most, skips, end);
     l = (vka_line){0}; skips = 0; for (int f = 0; f < 3000; f++) skips += vka_line_add(&l, f % 200 ? 45 : 2);
     CHECK(!skips, "a stutter every 200 frames uses the line: it stays");
+    int none, some; double with0 = generated(0, &none), with1 = generated(1, &some);
+    CHECK(with0 - with1 > VKT_MS && some > 0 && some < 90, "frame generation: a game image is on screen %.0f ms after the game's frame, %.0f without the rule; %d of 5400 generated images left out", with1, with0, some);
+    l = (vka_line){0}; skips = 0; for (int f = 0; f < 3000; f++) skips += vka_gen_line_add(&l, f % 40 ? 45 : 2);
+    CHECK(!skips, "frame generation: images that wait only between stutters all stay");
     printf("== %d failed ==\n", g_bad); return g_bad != 0;
 }

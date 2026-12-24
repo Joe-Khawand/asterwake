@@ -33,9 +33,14 @@ static inline int64_t vka_tick_next(const vka_tick *t, uint64_t *last, int steps
 // one frame can go without the screen ever running dry: 1 = the game may sit out one vsync. A stutter that used the line up within those frames keeps it
 #define VKT_LINE 300
 typedef struct { double low; int n; } vka_line;
-static inline int vka_line_add(vka_line *l, double ms) {
+static inline int vka_line_over(vka_line *l, double ms, int frames) {
     if (!l->n || !(ms >= l->low)) l->low = ms;
-    if (++l->n < VKT_LINE) return 0;
+    if (++l->n < frames) return 0;
     l->n = 0; return l->low > VKT_MS + 3;
 }
+static inline int vka_line_add(vka_line *l, double ms) { return vka_line_over(l, ms, VKT_LINE); }
+// The same with frame generation on, where the game keeps the host's clock: at 60 images a second a 59.75 Hz panel gets one too many every four seconds, so the line is judged
+// over 60 game frames (two seconds at 30 fps) and a generated image goes, never one of the game's. ms: how long the image waited beyond the time it was meant for
+#define VKT_GEN_LINE 60
+static inline int vka_gen_line_add(vka_line *l, double ms) { return vka_line_over(l, ms, VKT_GEN_LINE); }
 #endif

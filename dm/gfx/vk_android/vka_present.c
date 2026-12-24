@@ -72,6 +72,9 @@ static uint64_t g_refresh_ns, g_last_desired, g_drawable_ns;
 static int g_recreate;
 static struct { uint64_t n; double t; } g_pres[PRING];
 static struct { uint64_t n, ns; } g_filled[PRING];   // when each ticket's frame had every submission handed to the queue (vka_present_fill), for the latency line (timing_poll)
+static _Atomic int g_fg_on;   // frame generation on (set by the present thread): its generated frames follow the panel's refresh (vka_framegen.c), so the refresh is read on while it runs
+static uint64_t g_due[PRING];   // with frame generation: when each ticket's image was meant to be on screen (present_one), 0 = not generating. Present thread
+static int g_gen_drop;   // the line for the screen is too long: the next generated image is left out (timing_poll, present_main). Present thread
 static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // the swapchain's preTransform
 static VkImageView g_sview[MAXIMG];   // the swapchain images as colour attachments (pre-rotation, FSR, the overlay)
 // Device scaling (DM_VK_PRESENT_SCALE=device): a picture scaled up gets a swapchain whose extent is the window's size divided by the picture's scale, so the picture fills
@@ -779,9 +782,17 @@ static void timing_poll(void) {
     for (uint32_t i = 0; i < n; i++) {
         // From the frame's work done to the compositor taking it: the loader gives that time as whole refreshes (actual - earliest) and the rest (the margin)
         double waited = pt[i].actualPresentTime < pt[i].earliestPresentTime ? 0 : (pt[i].actualPresentTime - pt[i].earliestPresentTime + pt[i].presentMargin) / 1e6;
-        if (vka_line_add(&line, waited)) vka_tick_skip();
+        uint64_t id = pt[i].presentID, due = id ? g_due[id % PRING] : 0;
+        if (due) {   // frame generation (DM_LSFG_LINE): the part of the wait past the image's own time; an image the GPU finished late did not wait
+            static vka_line gen_line; static uint64_t dropped;
+            double over = ((double)pt[i].actualPresentTime - (double)due) / 1e6;
+            if (vka_gen_line_add(&gen_line, over < waited ? over : waited) && VKA_ENV("DM_LSFG_LINE", 1)) {
+                g_gen_drop = 1;
+                if (++dropped == 1 || dropped % 100 == 0) VLOGQ(present, "frame generation: images wait in line for the screen: %llu generated left out so far", (unsigned long long)dropped);
+            }
+        } else if (id && !g_fg_on && vka_line_add(&line, waited)) vka_tick_skip();
         if (waited < low) low = waited;
-        uint64_t id = pt[i].presentID; if (!id || g_filled[id % PRING].n != id || pt[i].actualPresentTime <= g_filled[id % PRING].ns) continue;
+        if (!id || g_filled[id % PRING].n != id || pt[i].actualPresentTime <= g_filled[id % PRING].ns) continue;
         lat[nl++] = (pt[i].actualPresentTime - g_filled[id % PRING].ns) / 1e6;
         if (nl == 300) {
             for (int a = 1; a < nl; a++) for (int b = a; b > 0 && lat[b - 1] > lat[b]; b--) { double x = lat[b]; lat[b] = lat[b - 1]; lat[b - 1] = x; }
@@ -829,7 +840,6 @@ static void frame_rate(double period) {
     g_fps_set = fps; g_refresh_n = 1;   // the panel may switch within a few frames
 }
 void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)
-static _Atomic int g_fg_on;   // frame generation on (set by the present thread): its generated frames follow the panel's refresh (vka_framegen.c), so the refresh is read on while it runs
 int vka_present_generates(void) { return atomic_load_explicit(&g_fg_on, memory_order_relaxed); }   // vka_tick.c
 static void refresh_poll(void) {
     if (!V.display_timing || !vk.vkGetRefreshCycleDurationGOOGLE) return;
@@ -1060,6 +1070,8 @@ static int present_one(const pq_item *it, int generated) {
         if (g_fg_on && g_refresh_ns && period < g_refresh_ns) period = g_refresh_ns;
         if (g_refresh_ns && (period > g_refresh_ns * 3 / 2 || g_fg_on)) {   // hold each image for its present period: the panel refreshes faster than the game presents
             uint64_t now = now_ns(); want = g_last_desired ? g_last_desired + period : now;
+            static uint64_t due; due = it->first ? now + period : due + period;
+            if (it->ticket) g_due[it->ticket % PRING] = g_fg_on ? due : 0;
             if (want < now) want = now;
             // A game frame's first image at most one hold from now (DM_LSFG_PACE_GAME, live, on), still a refresh after the image before: each time chained on the one before,
             // a chain running ahead of the clock was never pulled back, and every image of every later frame waited that much longer. (Timing it from when the GPU will have
@@ -1067,7 +1079,7 @@ static int present_one(const pq_item *it, int generated) {
             if (g_fg_on && it->first && g_last_desired && want > now + period && VKA_ENV("DM_LSFG_PACE_GAME", 1))
                 want = now + period > g_last_desired + g_refresh_ns ? now + period : g_last_desired + g_refresh_ns;
             g_last_desired = want; want -= g_refresh_ns / 2;
-        } else g_last_desired = 0;
+        } else { g_last_desired = 0; if (it->ticket) g_due[it->ticket % PRING] = 0; }
         VkPresentTimeGOOGLE pt = {(uint32_t)it->ticket, want};
         VkPresentTimesInfoGOOGLE ptv = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, .swapchainCount = 1, .pTimes = &pt};
         VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .pNext = V.display_timing ? &ptv : NULL, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_sdone[idx], .swapchainCount = 1, .pSwapchains = &g_swap, .pImageIndices = &idx};
@@ -1153,13 +1165,14 @@ static void *present_main(void *arg) {
         if (out_period > 0) it.period = out_period;
         // The generated image is presented only after its source frame reaches the timeline.
         uint64_t gen_fence = ng && VKA_ENV("DM_LSFG_GEN_PREWAIT", 1) ? it.fence : 0;
-        for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width; gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height; gi.has_crop = 0; gi.ticket = 0; gi.fence = gen_fence; gi.hold = hold; gi.first = !g; present_one(&gi, 1); }
+        int skip = ng > 0 && g_gen_drop; if (skip) g_gen_drop = 0;   // (its place in the line goes to the game's own frame)
+        for (int g = skip; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width; gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height; gi.has_crop = 0; gi.ticket = 0; gi.fence = gen_fence; gi.hold = hold; gi.first = g == skip; present_one(&gi, 1); }
         if (snapshot) {
             vka_tex_drop(it.window);
             it.window = snapshot;
             it.has_crop = 0;  // the input copy already applied the crop
         }
-        it.first = !ng;
+        it.first = ng == skip;
         it.hold = ng ? hold : game_period;
         int shown = present_one(&it, 0);
         vka_tex_drop(it.window);   // each submitted reader now holds its own reference through its fence
