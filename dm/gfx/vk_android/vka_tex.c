@@ -995,7 +995,16 @@ static VkResult image_create_(const vka_img *im, const void *next, VkImageCreate
         .mipLevels = im->levels, .arrayLayers = im->layers, .samples = (VkSampleCountFlagBits)im->samples, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = im->usage};
     return vk.vkCreateImage(V.dev, &ci, NULL, out);
 }
-static VkResult image_create_handle(const vka_img *im, VkImage *out) { return image_create_(im, NULL, im->cflags, out); }
+// DM_VK_D16_ARRAY_UBWC=1 (read once, so an image moved in memory is made as before): D16 arrays keep their compression on the Adreno 740 too (vka_fmtlist.h)
+static VkResult image_create_handle(const vka_img *im, VkImage *out) {
+    _Static_assert(VKFL_D16 == VK_FORMAT_D16_UNORM && VKFL_USAGE_SAMPLED == VK_IMAGE_USAGE_SAMPLED_BIT && VKFL_USAGE_DEPTH == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, "vka_fmtlist.h depth arrays");
+    static int keep = -1; if (keep < 0) keep = VKA_ENV("DM_VK_D16_ARRAY_UBWC", 0);
+    if (keep || !V.comp_ctl || V.driver_id != VK_DRIVER_ID_MESA_TURNIP || !vkfl_turnip_depth_array(V.props.deviceID, (uint32_t)im->f.vk, im->layers, (uint32_t)im->usage))
+        return image_create_(im, NULL, im->cflags, out);
+    static _Atomic int once; if (!atomic_exchange(&once, 1)) VLOG("a %ux%u D16 depth array of %u layers made without compression (Turnip, Adreno 740: sampled after depth writes; DM_VK_D16_ARRAY_UBWC=1 keeps it)", im->w, im->h, im->layers);
+    VkImageCompressionControlEXT cc = {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT, .flags = VK_IMAGE_COMPRESSION_DISABLED_EXT};
+    return image_create_(im, &cc, im->cflags, out);
+}
 // Zeros without memory (DM_VK_ZSHARE_BIND_MB, live: images made from then on): a zero-shared image of at least that many MiB of storage takes no zeroed allocation of its create
 // info's size either. It is a sparse-binding image whose every piece is bound to one 4 MiB block of zeros (vka_sparse.c vks_zero). Mario Kart World's three such allocations
 // (342, 341 and 172 MiB, zeroed by the kernel on the replay thread: 31 to 110 ms of a frame each) go: 1 GiB more

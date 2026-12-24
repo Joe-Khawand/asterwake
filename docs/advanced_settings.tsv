@@ -582,6 +582,7 @@ DM_VK_CS_SHARED_OVER	developer	Diagnostics			text			both
 DM_VK_CS_STORAGE_ROBUST	developer	Diagnostics			text			both							
 DM_VK_CS_WAIT_MS	developer	Graphics			text			both							
 DM_VK_CUBE_VIEWS	developer	Graphics			text			both							
+DM_VK_D16_ARRAY_UBWC	developer	Graphics			text			both							
 DM_VK_DEAD_DRAWS	developer	Graphics			text			both							
 DM_VK_DEPTH_BOUNDS	developer	Graphics			text			both							
 DM_VK_DEVICE_FAULT	developer	Graphics			text			both							

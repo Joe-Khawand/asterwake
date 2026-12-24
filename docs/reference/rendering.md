@@ -1917,6 +1917,13 @@ Asterwake reports background preparation beside the FPS and GPU readings. The pe
 - **Open:** no device run yet: what compression gains there against what the copies cost. A shader that reads such a texture through the pool, unseen by the host, gets what that image held at its last use.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md), [Kirby Air Riders](../../dm/games/040077201BE50000/README.md) and Mario Kart World.
 
+### White grid when sampling layered D16 depth on Turnip
+
+- **Symptom:** A repeating grid of white blocks flashes over the 3D scene while the UI remains legible. The grid can disappear for seconds at a time.
+- **Cause:** On Adreno 740 with Turnip, the corruption tracks UBWC on sampled D16 depth arrays. Disabling compression on single-layer D16, D32 or storage images alone still reproduces it. The exact driver fault is open.
+- **Fix:** Driver workaround in `vka_tex.c`. On Turnip with device ID `0x43050a01` and image compression control, request uncompressed D16 arrays used for both depth attachment and sampling. Single-layer depth maps keep their normal layout. `DM_VK_D16_ARRAY_UBWC=1` keeps the compression, to compare. From BananaNative b7edbda55, through 3decker-NX 3f1562d91.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game).
+
 ### CPU per render pass and per small draw on Qualcomm's driver on the Vulkan replay
 
 - **Symptom:** (Android, Vulkan) the encoder thread is the frame's critical path in scenes of many passes and many small draws: Qualcomm's driver (Adreno 740) spends at least 13 µs of CPU in a `vkCmdBeginRendering` + `vkCmdEndRendering` pair and about 40 µs in Donkey Kong Bananza's level (~110 passes a frame), and the GPU about 1-1.5 µs per draw however small; a third of that level's draws come in runs of the same mesh that differ only in where one 256-byte uniform block sits.

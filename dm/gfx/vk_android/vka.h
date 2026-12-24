@@ -166,6 +166,7 @@ typedef struct {
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
     int sparse_geom;
 #endif
+    int comp_ctl;                                   // compression can be turned off per image (VK_EXT_image_compression_control)
     int zero_bind;                                  // an image can be bound to one block of zeros over and over (vka_sparse.c vks_zero): sparse binding on the queue, aliased, compression off per image
     int sparse_res;                                 // sparse residency images can be made (vka_sparse.c): binding on the queue, 2D residency, standard block shape, strict non-resident reads
     uint64_t tl_queued;                             // the highest timeline value (tick) a vkQueueSubmit so far signals (under qmu): what a later submission on the queue may wait for

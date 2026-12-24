@@ -472,7 +472,8 @@ static int init_once(void) {
         vk.vkGetPhysicalDeviceProperties2(V.pd, &p2); V.border_max = pb.maxCustomBorderColorSamplers < INT32_MAX ? (int)pb.maxCustomBorderColorSamplers : INT32_MAX;
     }
     V.slice_views = x_slice && fslice.image2DViewOf3D && fslice.sampler2DViewOf3D;
-    V.zero_bind = V.zero_bind && x_compr && fcompr.imageCompressionControl;
+    V.comp_ctl = x_compr && fcompr.imageCompressionControl;
+    V.zero_bind = V.zero_bind && V.comp_ctl;
     V.list_restart = x_list_restart && flist.primitiveTopologyListRestart;
     V.patch_restart = x_list_restart && flist.primitiveTopologyPatchListRestart;
     V.set_restart_index = x_restart_index && fcut.primitiveRestartIndex ?
