@@ -128,6 +128,17 @@ final class ShaderLibs {
         catch (IOException e) { return 0; }
     }
 
+    /**
+     * Whether the pack holds this version's library with every one of total shaders, made from these shader tables: translating them again gives the same. Told by the library's
+     * own header, so also for a pack whose pack.tsv a sudden restart took
+     */
+    static boolean current(File packDir, String titleId, String chain, String abi, String inputs, int total) {
+        File lib = new File(packDir, "shaders/v-" + chain + "/dmsh_vk.lib");
+        if (inputs == null || !inputs.matches("[0-9a-f]{12}") || total <= 0 || !lib.isFile()) return false;
+        Header h = header(lib);
+        return importProblem(h, lib.length(), titleId, chain, abi, "", inputs) == null && chain.equals(h.vkChain) && h.entryCount >= total && failed(lib) == 0;
+    }
+
     /** whole: only libraries the host takes as whole ({@link #structureProblem}), as lib_load goes past a damaged one */
     static File playable(File packDir, String titleId, String current, String abi, String compat, boolean whole) {
         if (abi == null || !abi.matches("[0-9a-f]{12}")) return null;

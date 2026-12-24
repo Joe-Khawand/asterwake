@@ -1108,6 +1108,13 @@ public final class PackService extends Service {
                     j.stepState("split", "pending");
                     return "interrupted";
                 }
+                // Single results are taken over only with the proof of the very tools that made them (prepare_shaders.py). This version's own library needs none: the same shaders come out
+                if (pair == null && !engine.simulated() && ShaderLibs.current(pack, j.titleId(), BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, profile.shaderInputs, profile.shaderTotal)
+                        && j.takeLibrary()) {
+                    stepLog(j, "the pack's library is this version's, made from the same shader tables: kept");
+                    j.stepProgress(s, 1, 1, "");
+                    return null;
+                }
                 // Try anyway: the split need not be the profile's list byte for byte; vk_android_build.py still finds each shader by its key, and with DMSH_VK_REQUIRE_ALL=0 (below)
                 // writes the library without the shaders this build of the game lacks, counted in one [RED] line of shaders.log
                 String bad = j.tryAnyway() ? null : splitMatchesProfile(j, split);

@@ -733,6 +733,13 @@ final class Job {
         }
         return true;
     }
+    /** The shaders step has nothing to make: the pack's library is this version's own (ShaderLibs.current), and the pack step takes it from there. Once a job: one refused there is made again */
+    synchronized boolean takeLibrary() {
+        if (o.optBoolean("took_library")) return false;
+        try { o.put("took_library", true).put("shader_cache", new File(pack(), "shaders").getPath()); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+        return true;
+    }
     synchronized String oldBuilt() { return o.has("old_built") ? o.optString("old_built") : null; }
     synchronized void oldBuilt(String library) {
         try { o.put("old_built", library); }
