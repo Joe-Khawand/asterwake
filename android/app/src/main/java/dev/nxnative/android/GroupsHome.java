@@ -42,7 +42,7 @@ final class GroupsHome extends FrameLayout {
     /** Up to this many games there is nothing to sort: one group */
     private static final int FEW_GAMES = 6, RECENT_MAX = 8;
     private static final long HOLD_MS = 500, REGROUP_MS = 120;
-    private static final float HERO = 340, SHELF_TOP = 52, SHELF_SIDE = 16, GAP = 12, TILE = 112, PHONE_TILE = 180, PHONE_TABS = 60, PHONE_SHELF = 110, DOCK = 184, CARD = 124, ROW_STEP = 80;
+    private static final float HERO = 340, SHELF_TOP = 52, SHELF_SIDE = 16, GAP = 12, TILE = 112, PHONE_TILE = 180, PHONE_TABS = 60, PHONE_SHELF = 110, DOCK = 184, CARD = 124, ROW_STEP = 80, CHARGING = 44;
     private static final int NAME = 0, MOST_PLAYED = 1, LAST_PLAYED = 2, NEWEST = 3;
 
     /** What the player looked at last; Home is built anew after every change */
@@ -118,6 +118,7 @@ final class GroupsHome extends FrameLayout {
     private int open;
     private Tabs tabs;
     private Shelf shelf;
+    private View charging;   // over the games that get ready, which scroll under it; null in every other group
     Slant hero;   // the chosen game's large picture
     private Shelf.Card card;
     private final Map<String, Slab.Btn> touch = new HashMap<>();   // the button on each row of those that wait
@@ -309,6 +310,7 @@ final class GroupsHome extends FrameLayout {
         String back = spot;
         while (getChildCount() > 2) removeViewAt(getChildCount() - 1);
         shelf = null;
+        charging = null;
         card = null;
         now = null;
         tabs = null;
@@ -377,9 +379,18 @@ final class GroupsHome extends FrameLayout {
         Group g = groups.get(which);
         openKey = g.key;
         if (shelf != null) removeView(shelf);
+        if (charging != null) removeView(charging);
+        charging = null;
         touch.clear();
         card = null;
         float side = SHELF_SIDE, top = (s.wide ? SHELF_TOP : PHONE_SHELF) + edge.top / s.unit, room = shelfWidth() - 2 * side + (s.wide ? 4 : 0);
+        if (g.key.equals("ready")) {
+            float tall = CHARGING * s.text;
+            charging = Slab.charging(s);
+            track(charging, "charging");
+            s.put(this, charging, side + edge.left / s.unit, top + Shelf.TOP, room - (s.wide ? 18 : 0), tall);
+            top += Shelf.TOP + tall + 2;
+        }
         shelf = new Shelf(s, side, 0, 12 + (s.wide ? edge.bottom / s.unit : 0));
         s.put(this, shelf, edge.left / s.unit, top, shelfWidth(), s.wide ? high - top : high - top - dock() - edge.bottom / s.unit + 10);
         if (g.key.equals("ready")) rows(g, room - (s.wide ? 18 : 0)); else covers(g, room);
@@ -433,9 +444,6 @@ final class GroupsHome extends FrameLayout {
             shelf.over(b, lp);
             touch.put(item.id, b);
         }
-        View charging = Slab.charging(s);
-        track(charging, "cover");
-        shelf.add(charging, 0, g.items.size() * step, room, 44 * s.text);
     }
 
     private static final int ROOM = 134;   // what a row keeps free for its button or tag
@@ -788,6 +796,7 @@ final class GroupsHome extends FrameLayout {
                 if (next != null) next.requestFocus();
                 else if (by > 0 && s.wide) main.requestFocus();
             }
+            case "charging" -> { if (by > 0 && s.wide) main.requestFocus(); }
             case "main", "more" -> {
                 if (by > 0) { if (more.getVisibility() == VISIBLE) more.requestFocus(); }
                 else if (at == more) main.requestFocus();
@@ -818,11 +827,12 @@ final class GroupsHome extends FrameLayout {
             case "cover" -> {
                 View next = shelf.next(findFocus(), 0, by);
                 if (next != null) next.requestFocus();
-                else if (by < 0) tabs.at(open).requestFocus();
+                else if (by < 0) (charging != null ? charging : tabs.at(open)).requestFocus();
                 else if (!s.wide) main.requestFocus();   // beside the games it is reached sideways: down ends on the last row
             }
             case "main", "more" -> { if (by < 0) (s.wide || now == null ? settings : now.cover).requestFocus(); }
-            case "tab" -> { if (by > 0) focus("cover"); else if (!s.wide) settings.requestFocus(); }
+            case "charging" -> { if (by > 0) focus("cover"); else tabs.at(open).requestFocus(); }
+            case "tab" -> { if (by > 0) focus(charging != null ? "charging" : "cover"); else if (!s.wide) settings.requestFocus(); }
             default -> {
                 if (!top || by < 0) return;
                 if (now == null || s.wide) main.requestFocus(); else tabs.at(open).requestFocus();
@@ -838,6 +848,7 @@ final class GroupsHome extends FrameLayout {
             case "settings" -> settings;
             case "users" -> users;
             case "sort" -> sort;
+            case "charging" -> charging;
             case "tab" -> tabs == null ? null : tabs.at(open);
             default -> null;
         };
