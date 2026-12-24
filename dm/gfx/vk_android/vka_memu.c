@@ -52,7 +52,7 @@ static void memu_describe(vka_shader *s, vka_memu_sh *d, char *err, size_t errle
                 d->state = -1;
             }
         }
-        for (int o = 0; o < 2; o++) { memset(&d->ve[o], 0, sizeof d->ve[o]); d->ve[o].key = s->key ^ VKA_MEMU_KEY_VS ^ (o ? VKA_MEMU_KEY_SOA : 0); d->ve[o].stage = DMSH_VK_STAGE_VS;
+        for (int o = 0; o < 4; o++) { memset(&d->ve[o], 0, sizeof d->ve[o]); d->ve[o].key = s->key ^ VKA_MEMU_KEY_VS ^ (o & 1 ? VKA_MEMU_KEY_SOA : 0) ^ (o & VKA_MEMU_VS_IDS ? VKA_MEMU_KEY_IDS : 0); d->ve[o].stage = DMSH_VK_STAGE_VS;
             if (V.clip_ctl) d->ve[o].flags = s->e->flags & DMSH_VK_F_GL_DEPTH; }   // (GL's depth range by the viewport, vka_pso.c pstate_fill: one compute form serves both conventions)
     } else d->state = -1;
     free(w);
@@ -68,7 +68,11 @@ vka_memu_sh *vka_memu_of(vka_shader *s) {
     memu_describe(s, d, err, sizeof err);
     if (d->state < 0) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VRED("%s shader %016llx is not drawn through compute: %s; its draws are skipped", stage_name(s->e->stage), (unsigned long long)s->key, err); }
     else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOGQ(draw, "%s shader %016llx through compute: %u x %u x %u invocations%s", stage_name(s->e->stage), (unsigned long long)s->key, d->L.local[0], d->L.local[1], d->L.local[2],
-                                                                     d->L.task ? "" : d->L.indexed ? ", indexed triangles" : d->L.points ? ", points" : ", triangles with per-primitive values"); }
+                                                                     d->L.task ? "" : d->L.idv ? ", indexed triangles with a primitive number each" : d->L.indexed ? ", indexed triangles" : d->L.points ? ", points" : ", triangles with per-primitive values"); }
+    if (d->state > 0 && !d->L.task) {   // how many a game has that DM_VK_MEMU_SHARE is for (under g_mu)
+        static int all, ids; all++; ids += d->L.id_slot != 0;
+        if (d->L.id_slot && !(ids & (ids - 1))) VLOGQ(draw, "mesh shader %016llx writes a primitive number, %d of %d mesh shaders so far; its vertices are %s", (unsigned long long)s->key, ids, all, d->L.idv ? "shared (DM_VK_MEMU_SHARE)" : "drawn once for each corner");
+    }
     s->memu_d = d;
     pthread_mutex_unlock(&g_mu);
     return d->state > 0 ? d : NULL;
@@ -136,32 +140,35 @@ vka_shader *vka_memu_cs_of(vka_shader *s, int gl, int soa) {
     d->cs[gl][soa] = v; pthread_mutex_unlock(&g_mu);
     return v;
 }
-vka_shader *vka_memu_vs_of(vka_shader *s, int soa) {
-    vka_memu_sh *d = vka_memu_of(s); if (!d || d->L.task) return NULL;
-    soa = soa ? 1 : 0;
-    pthread_mutex_lock(&g_mu); vka_shader *have = d->vs[soa]; pthread_mutex_unlock(&g_mu);
+vka_shader *vka_memu_vs_of(vka_shader *s, int form) {
+    vka_memu_sh *d = vka_memu_of(s); if (!d || d->L.task || ((form & VKA_MEMU_VS_IDS) && !d->L.idv)) return NULL;
+    pthread_mutex_lock(&g_mu); vka_shader *have = d->vs[form]; pthread_mutex_unlock(&g_mu);
     if (have) return have;
     char err[256] = ""; size_t on = 0;
-    uint32_t *o = vka_memu_vs(&d->L, soa, &on, err, sizeof err);
+    uint32_t *o = vka_memu_vs(&d->L, form, &on, err, sizeof err);
     VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE; uint64_t content = o ? vka_pw_fnv(o, on * 4, VKA_PW_FNV0) : 0; free(o);
     if (!mod) { VRED_ONCE("mesh shader %016llx: the vertex shader of its output not made (%s); its draws are skipped", (unsigned long long)s->key, err[0] ? err : "vkCreateShaderModule failed"); return NULL; }
     vka_shader *v = malloc(sizeof *v);
     if (!v) { vk.vkDestroyShaderModule(V.dev, mod, NULL); return NULL; }
-    derive_init(v, s, &d->ve[soa], mod, 2); v->chash = content;
+    derive_init(v, s, &d->ve[form], mod, 2); v->chash = content;
     v->memu_locs = (uint32_t)vka_memu_vs_locs(&d->L);
-    v->memu_id = (uint8_t)d->L.id_slot;
+    v->memu_id = (uint8_t)d->L.id_slot; v->memu_ids = d->L.idv ? (form & VKA_MEMU_VS_IDS ? 2 : 1) : 0; v->memu_ms = s;
     memset(v->fcomp, 0xf, sizeof v->fcomp);
     pthread_mutex_lock(&g_mu);
-    if (d->vs[soa]) { vka_shader *h = d->vs[soa]; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); free(v); return h; }
-    d->vs[soa] = v; pthread_mutex_unlock(&g_mu);
+    if (d->vs[form]) { vka_shader *h = d->vs[form]; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); free(v); return h; }
+    d->vs[form] = v; pthread_mutex_unlock(&g_mu);
     return v;
+}
+vka_shader *vka_memu_vs_for(vka_shader *vs, vka_shader *fs) {
+    if (!vs || vs->memu != 2 || vs->memu_ids != 1 || vka_memu_fragment_slot(vs, fs) <= 0) return vs;
+    return vka_memu_vs_of(vs->memu_ms, (vs == vs->memu_ms->memu_d->vs[1]) | VKA_MEMU_VS_IDS);
 }
 vka_shader *vka_memu_by_key(uint64_t key) {
     for (int i = 0; i < VKA_MEMU_NTAG; i++) {
         uint64_t k = key ^ vka_memu_tag(i);
         if (!vka_shader_lib_has(k)) continue;
         vka_shader *s = vka_shader_by_key(k); if (!s || !s->e || s->e->stage < DMSH_VK_STAGE_TS) continue;
-        return vka_memu_tag_vs(i) ? vka_memu_vs_of(s, vka_memu_tag_soa(i)) : vka_memu_cs_of(s, vka_memu_tag_gl(i), vka_memu_tag_soa(i));
+        return vka_memu_tag_vs(i) ? vka_memu_vs_of(s, vka_memu_tag_form(i)) : vka_memu_cs_of(s, vka_memu_tag_gl(i), vka_memu_tag_soa(i));
     }
     return NULL;
 }

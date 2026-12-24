@@ -48,6 +48,7 @@
 #define VKA_MEMU_F_SEARCH_FULL 8  // a mesh workgroup finds its task in all 17 steps of the search (DM_VK_MESH_EMU_SEARCH=0), not only the log2(tasks) + 1 it needs
 #define VKA_MEMU_F_PAIR_MESH 16   // the mesh program's compute form runs two of the draw's workgroups in one (DM_VK_MEMU_PAIR): half as many are dispatched, rounded up
 #define VKA_MEMU_F_PAIR_TASK 32   // the task program's does
+#define VKA_MEMU_F_IDS 64         // indexed, with the primitives' numbers behind each workgroup's vertices (DM_VK_MEMU_SHARE): VBASE a multiple of VSTRIDE and PBASE of DRAWV, by which a draw that reads the numbers finds them
 // The vertex region's order is the module's, not a record word: a compute form and vertex shader made component-major (DM_VK_MESH_EMU_SOA; vka_memu_spv.h
 // vka_memu_vword) store word w of a workgroup's vertex v at slot + w x MAXV + v, and an indexed draw's indices are (VBASE / VW << VKA_MEMU_VBITS) + v
 

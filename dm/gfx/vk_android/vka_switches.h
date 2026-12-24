@@ -309,6 +309,7 @@
     X(DM_VK_MEMU_OUT,            VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dir>: with DM_VK_MEMU_LIB, t_android_memu writes each module (folded) and its converted forms there (keep...") \
     X(DM_VK_MEMU_PAIR,           1, restart, shader, "", 0, "0: a mesh or task shader run through compute has one of its 32-lane workgroups in a 64-lane one, half of it empty") \
     X(DM_VK_MEMU_PRODUCERS,     1, live, shader, "", 0, "Skip distribution, mesh work and draws missing a required dispatch. 0 restores the previous recording path.") \
+    X(DM_VK_MEMU_SHARE,          0, restart, shader, "", 0, "1: a mesh shader that writes the primitive's number is drawn with shared vertices where the pixel shader does not read it") \
     X(DM_VK_MEMU_SINK,           VKS_AT_USE, env, shader, "", 0, "0 disables moving guest memory loads closer to their uses during task and mesh conversion.") \
     X(DM_VK_MEMU_TASK_GUARD,     1, restart, shader, "", 0, "0: restore speculative arena reads for comparison. 1: read only allocated task offsets and payload words.") \
     X(DM_VK_MEMU_VSTORE,         1, restart, shader, "", 0, "0: a mesh shader run through compute keeps a copy of its vertices in workgroup memory until its end") \

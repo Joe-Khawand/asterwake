@@ -213,7 +213,7 @@ static int pt_states(uint64_t vs, uint64_t fs, vka_gkey k[2]) {
 }
 static int pt_pair(const ptpair *p, vka_shader *sh[VKA_NSTAGE], vka_layout *lay) {   // 1 = a vertex and a fragment shader of the library, with a layout; a mesh shader drawn through compute gives the vertex shader of its output
     sh[0] = vka_shader_by_key(p->vs); sh[1] = vka_shader_by_key(p->fs);
-    if (sh[0] && V.memu && sh[0]->e->stage == DMSH_VK_STAGE_MS) sh[0] = vka_memu_vs_of(sh[0], 0);
+    if (sh[0] && V.memu && sh[0]->e->stage == DMSH_VK_STAGE_MS) sh[0] = vka_memu_vs_for(vka_memu_vs_of(sh[0], 0), sh[1]);
     return sh[0] && sh[1] && sh[0]->chash && sh[1]->chash && vka_nvn_stage(sh[0]->e->stage) == 0 && vka_nvn_stage(sh[1]->e->stage) == 1 && vka_layout_of(sh, 0, lay);
 }
 // The driver's cache of a part just made into its record: 1 stored, -1 not written

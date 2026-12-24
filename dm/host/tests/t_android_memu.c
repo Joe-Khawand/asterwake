@@ -392,6 +392,25 @@ static size_t with_primitive_id(uint32_t *w, const uint32_t *src, size_t n, int 
     return j;
 }
 
+// DM_VK_MEMU_SHARE: the same mesh indexed, its numbers behind the vertices. The plain vertex shader writes no number, the other form does; both orders are valid SPIR-V
+static void t_shared_id(const uint32_t *mesh, size_t m) {
+    vka_memu_layout L; char err[256]; uint32_t rec[32] = {0};
+    vka_memu_share = 1;
+    int ok = convert(mesh, m, 0, "tri_id_shared", &L);
+    vka_memu_share = 0;
+    CHECK(ok && L.indexed && L.idv == 11 && L.id_slot == 2, "indexed, 126 numbers in the room of 11 vertices of 12 words (%u)", L.idv);
+    if (!ok) return;
+    vka_memu_rec_mesh(&L, rec);
+    CHECK(rec[VKA_MEMU_R_VSTRIDE] == 75 * 12 && rec[VKA_MEMU_R_PSTRIDE] == 378 && rec[VKA_MEMU_R_DRAWV] == 378 && rec[VKA_MEMU_R_FLAGS] == (VKA_MEMU_F_INDEXED | VKA_MEMU_F_IDS), "its record");
+    CHECK(vka_memu_size_direct(&L, 1000) == 1000 * (900 + 378) + 899 + 377, "its room, both regions aligned to their own stride");
+    for (int form = 0; form < 4; form++) {
+        size_t n = 0; uint32_t *vs = vka_memu_vs(&L, form, &n, err, sizeof err);
+        int number = 0; for (size_t i = 5; vs && i < n; i += vs[i] >> 16) number += (vs[i] & 0xffff) == 71 && vs[i + 2] == 30 && vs[i + 3] == 1;
+        CHECK(vs && validate(vs, n, "vs_shared") && number == !!(form & VKA_MEMU_VS_IDS), "vertex shader form %d (%s)", form, err);
+        free(vs);
+    }
+}
+
 static void t_primitive_id(void) {
     uint32_t mesh[sizeof MEMU_MESH_TRI / 4 + 40], fs[sizeof MEMU_FS_PRIM / 4 + 40], saved[sizeof fs / 4];
     size_t m = with_primitive_id(mesh, MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, 1);
@@ -413,6 +432,7 @@ static void t_primitive_id(void) {
     }
     CHECK(stored && stored == flat_id, "vertex shader stores flat PrimitiveId at location 1");
     free(vs);
+    t_shared_id(mesh, m);
 
     // Drop the final OpStore but keep the array and its access chain.
     memmove(mesh + m - 5, mesh + m - 2, 2 * sizeof *mesh);

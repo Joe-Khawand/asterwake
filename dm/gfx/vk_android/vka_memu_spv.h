@@ -24,7 +24,10 @@ typedef struct {
     uint32_t vw, pw;                // mesh: words per vertex, words per primitive (the expanded form's)
     uint32_t id_slot;              // flat PrimitiveId location + 1 (0 when absent), after the generic values in each primitive's record
     int indexed;                    // mesh: drawn as indexed triangles (triangles without per-primitive values); else expanded (each corner a vertex of its own)
+    uint32_t idv;                   // DM_VK_MEMU_SHARE: triangles whose only per-primitive value is PrimitiveId are indexed too, their numbers behind the workgroup's vertices, in the room of idv of them (0: not so)
 } vka_memu_layout;
+extern int vka_memu_share;          // DM_VK_MEMU_SHARE as the first layout read found it, for the whole process; a test sets it (0, 1) before
+#define VKA_MEMU_VS_IDS 2           // vka_memu_vs form: of a layout with idv, the expanded draw that hands the pixel shader the number. Without it: the indexed draw, no number
 
 // The layout of a task or mesh module. 1 = known; 0 with the reason in err (a form the emulation does not take: lines, other built-in outputs, 16-bit outputs)
 int vka_memu_layout_of(const uint32_t *w, size_t nw, vka_memu_layout *L, char *err, size_t errn);
@@ -48,7 +51,7 @@ int vka_memu_pair_ok(const uint32_t *w, size_t nw, uint32_t shared_max, int vote
 // The vertex shader that draws a mesh layout's arena words: indexed (VertexIndex = the arena vertex) or expanded (VertexIndex = slot x DRAWV + primitive x corners +
 // corner), with Position (Invariant), PointSize for points, every per-vertex location, and every per-primitive location as an output of each of its corners. Set 0
 // binding VKA_MEMU_ARENA_BINDING. soa: it reads the vertex region component-major, as vka_memu_cs(soa) wrote it. malloc'd (*out_nw words), NULL with the reason in err
-uint32_t *vka_memu_vs(const vka_memu_layout *L, int soa, size_t *out_nw, char *err, size_t errn);
+uint32_t *vka_memu_vs(const vka_memu_layout *L, int form, size_t *out_nw, char *err, size_t errn);   // form: soa, | VKA_MEMU_VS_IDS
 
 // Where a vertex's words are, shared by the compute form (which stores them), the vertex shader (which reads them) and the tests (t_android_memu checks that the two
 // agree for every vertex and word). A workgroup's vertex region starts at word slot (a multiple of vw: of the slot for an expanded draw). Vertex-major (soa 0, the

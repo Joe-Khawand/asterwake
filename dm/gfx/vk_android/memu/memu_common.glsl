@@ -26,7 +26,8 @@ void place(uint R, uint want) {
     umulExtended(want, max(per, 1u), hi, lo);
     if (hi != 0u || lo > pc.cap) {
         total = pc.cap / max(per, 1u);
-        uint extra = ((flags & VKA_MEMU_F_INTERLEAVED) != 0u ? vs : vw) - 1u;
+        bool ids = (flags & VKA_MEMU_F_IDS) != 0u;
+        uint extra = ids ? vs + dv - 2u : ((flags & VKA_MEMU_F_INTERLEAVED) != 0u ? vs : vw) - 1u;
         uint words = hi != 0u || lo > 0xffffffffu - extra ? 0xffffffffu : lo + extra;
         atomicMax(ctl[VKA_MEMU_CTL_SINGLE], words);
     }
@@ -35,8 +36,9 @@ void place(uint R, uint want) {
         pb = vb + r[R + VKA_MEMU_R_MAXV] * vw;
         if (vb == 0xffffffffu) { total = 0u; vb = pb = 0u; }
     } else {
-        vb = total != 0u ? alloc(total * vs, vw) : 0u;
-        pb = total != 0u ? alloc(total * ps, 1u) : 0u;
+        bool ids = (flags & VKA_MEMU_F_IDS) != 0u;
+        vb = total != 0u ? alloc(total * vs, ids ? vs : vw) : 0u;
+        pb = total != 0u ? alloc(total * ps, ids ? dv : 1u) : 0u;
         if (vb == 0xffffffffu || pb == 0xffffffffu) { total = 0u; vb = pb = 0u; }
     }
     uint mx = max(min(r[R + VKA_MEMU_R_MAXG], 65535u), 1u);

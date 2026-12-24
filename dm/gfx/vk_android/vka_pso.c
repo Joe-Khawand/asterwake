@@ -3021,6 +3021,7 @@ static void *pw_main(void *a) {
             // A mesh shader's generated vertex shader with a pixel shader whose inputs it does not write: no draw pairs them, so a record of an older host (before
             // 73ed0b5c a draw met twice in a look-ahead took its first meeting's vertex shader: docs/reference/rendering.md "Mesh draws through compute matched to the
             // wrong meeting of a record"), which Qualcomm's driver refuses with -13 at every start. Dropped
+            if (!bad && sh[0] && !(sh[0] = vka_memu_vs_for(sh[0], sh[1]))) bad = 1;   // (a record made with DM_VK_MEMU_SHARE the other way)
             if (!bad && sh[0] && sh[0]->memu == 2 && !vka_memu_vs_feeds(sh[0], sh[1])) {
                 bad = 3; static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOGQ(pso, "prewarm: record of vertex %016llx and pixel %016llx dropped: the mesh shader's vertex shader does not write the pixel shader's inputs (a record of an older host)",
                                                                                 (unsigned long long)sh[0]->key, (unsigned long long)sh[1]->key);

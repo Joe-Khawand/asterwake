@@ -154,6 +154,9 @@ static void member_builtins(const mod_t *m, uint32_t st, int32_t out[8]) {
 enum { K_POS = 1, K_VLOC, K_PLOC, K_IDX, K_CULL, K_PID };
 typedef struct { uint32_t id; int kind, k; uint32_t elem; int32_t mb[8]; } outvar;   // k: the location's arena order; mb: the block's member BuiltIns (K_POS)
 static int cmp_u8(const void *a, const void *b) { return (int)*(const uint8_t *)a - (int)*(const uint8_t *)b; }
+int vka_memu_share = -1;
+static pthread_once_t share_once = PTHREAD_ONCE_INIT;
+static void init_share(void) { const char *s = getenv("DM_VK_MEMU_SHARE"); if (vka_memu_share < 0) vka_memu_share = s && strtod(s, NULL) != 0; }
 static int layout_read(const mod_t *m, vka_memu_layout *L, outvar *ov, int *nov, uint32_t *payload, uint32_t *lidvar, uint32_t *wgvar, char *err, size_t errn) {
     memset(L, 0, sizeof *L); *nov = 0; if (payload) *payload = 0; if (lidvar) *lidvar = 0; if (wgvar) *wgvar = 0;
     if (m->model != EMTask && m->model != EMMesh) FAIL("not a task or mesh module (execution model %u)", m->model);
@@ -250,7 +253,9 @@ static int layout_read(const mod_t *m, vka_memu_layout *L, outvar *ov, int *nov,
         L->pw += pid;  // after every generic, preserving its existing offset
         if (has_id && ((uint64_t)L->max_v * L->vw + (uint64_t)L->max_p * L->pw > UINT32_MAX))
             FAIL("mesh slot too large");
-        L->indexed = !L->points && !L->nploc && !L->cull && !pid;
+        pthread_once(&share_once, init_share);
+        if (pid && vka_memu_share > 0 && !L->nploc && !L->cull) L->idv = (L->max_p + L->vw - 1) / L->vw;   // the numbers after the vertices, in whole vertices
+        L->indexed = !L->points && !L->nploc && !L->cull && (!pid || L->idv);
     }
     return 1;
 fail:
@@ -264,8 +269,8 @@ int vka_memu_layout_of(const uint32_t *w, size_t nw, vka_memu_layout *L, char *e
 }
 void vka_memu_rec_mesh(const vka_memu_layout *L, uint32_t rec[32]) {
     if (L->indexed) {
-        rec[VKA_MEMU_R_VSTRIDE] = L->max_v * L->vw; rec[VKA_MEMU_R_PSTRIDE] = L->max_p * 3; rec[VKA_MEMU_R_DRAWV] = L->max_p * 3;
-        rec[VKA_MEMU_R_FLAGS] |= VKA_MEMU_F_INDEXED;
+        rec[VKA_MEMU_R_VSTRIDE] = (L->max_v + L->idv) * L->vw; rec[VKA_MEMU_R_PSTRIDE] = L->max_p * 3; rec[VKA_MEMU_R_DRAWV] = L->max_p * 3;
+        rec[VKA_MEMU_R_FLAGS] |= VKA_MEMU_F_INDEXED | (L->idv ? VKA_MEMU_F_IDS : 0);
     } else {
         rec[VKA_MEMU_R_VSTRIDE] = rec[VKA_MEMU_R_PSTRIDE] = L->max_v * L->vw + L->max_p * L->pw; rec[VKA_MEMU_R_DRAWV] = L->max_p * (L->points ? 1u : 3u);
         rec[VKA_MEMU_R_FLAGS] |= VKA_MEMU_F_INTERLEAVED;
@@ -603,7 +608,8 @@ uint32_t *vka_memu_cs2(const uint32_t *win, size_t nw, int soa, int pair, size_t
             case K_PLOC: off = (L.points ? 1u : 3u) + (uint32_t)L.cull + 4 * (uint32_t)o->k; break;
             case K_PID:
                 if (c.n != 1 || t != o->elem) FAIL("invalid PrimitiveId store");
-                off = L.pw - 1; stored_id = 1; break;
+                if (L.idv) { stride = 1; off = L.max_v * L.vw; } else off = L.pw - 1;
+                stored_id = 1; break;
             case K_IDX: off = 0; break;
             case K_CULL: off = L.points ? 1 : 3; break;
             }
@@ -615,7 +621,7 @@ uint32_t *vka_memu_cs2(const uint32_t *win, size_t nw, int soa, int pair, size_t
             }
             // (vka_memu_vword: component-major, a vertex's word w is w x max_v past its own; else the element's words are in a row)
             uint32_t cstride = soa && !prim ? L.max_v : 1, estride = soa && !prim ? 1 : stride;
-            uint32_t basev = ld(&f, B.t_u32, prim ? pv_b : pv_a);
+            uint32_t basev = ld(&f, B.t_u32, prim && !(o->kind == K_PID && L.idv) ? pv_b : pv_a);
             uint32_t a = op2(&f, OpIAdd, B.t_u32, basev, estride == 1 ? pidx : op2(&f, OpIMul, B.t_u32, pidx, cu(&B, estride)));
             if (off) a = op2(&f, OpIAdd, B.t_u32, a, cu(&B, off * cstride));
             if (dyn) a = op2(&f, OpIAdd, B.t_u32, a, cstride == 1 ? dyn : op2(&f, OpIMul, B.t_u32, dyn, cu(&B, cstride)));
@@ -794,7 +800,8 @@ fail:
 }
 
 // ---------- The vertex shader ----------
-uint32_t *vka_memu_vs(const vka_memu_layout *L, int soa, size_t *out_nw, char *err, size_t errn) {
+uint32_t *vka_memu_vs(const vka_memu_layout *L, int form, size_t *out_nw, char *err, size_t errn) {
+    int soa = form & 1, ids = L->idv && (form & VKA_MEMU_VS_IDS);
     bld_t B; memset(&B, 0, sizeof B); sb_t A = {0}, O = {0}, F = {0};
     err[0] = 0;
     if (L->task || !L->max_v || !L->max_p || L->vw < 4) { snprintf(err, errn, "not a mesh layout"); return NULL; }
@@ -807,8 +814,8 @@ uint32_t *vka_memu_vs(const vka_memu_layout *L, int soa, size_t *out_nw, char *e
     uint32_t p_out_v4 = ptr(&B, SCOutput, B.t_v4f), p_out_f = ptr(&B, SCOutput, B.t_f32);
     uint32_t pos = gvar(&B, p_out_v4, SCOutput); INS(&A, OpDecorate, pos, DecBuiltIn, BIPosition); INS(&A, OpDecorate, pos, DecInvariant);
     uint32_t psz = 0; if (L->points) { psz = gvar(&B, p_out_f, SCOutput); INS(&A, OpDecorate, psz, DecBuiltIn, BIPointSize); }
-    uint32_t pid = 0;
-    if (L->id_slot) {
+    uint32_t pid = 0, idw = 0;   // idw: the arena word of the primitive's number
+    if (L->id_slot && (!L->idv || ids)) {
         pid = gvar(&B, ptr(&B, SCOutput, t_i32), SCOutput);
         INS(&A, OpDecorate, pid, DecLocation, L->id_slot - 1); INS(&A, OpDecorate, pid, DecFlat);
     }
@@ -824,6 +831,13 @@ uint32_t *vka_memu_vs(const vka_memu_layout *L, int soa, size_t *out_nw, char *e
     uint32_t n = op1(&f, OpBitcast, B.t_u32, ld(&f, t_i32, vid));
     // vb: the vertex's word 0; vs: the step from one of its words to the next (vka_memu_vread / vka_memu_vword)
     uint32_t vb, pb = 0, culled = 0, vs = soa ? L->max_v : 1;
+    if (ids) {   // drawn without an index buffer from the indices' own place (firstVertex): n is the arena word of the corner's index. Both regions start at a multiple of theirs (VKA_MEMU_F_IDS)
+        uint32_t p = op2(&f, OpUDiv, B.t_u32, op2(&f, OpUMod, B.t_u32, n, cu(&B, L->max_p * 3)), cu(&B, 3));
+        n = WORD(n);
+        uint32_t at = soa ? op2(&f, OpShiftRightLogical, B.t_u32, n, cu(&B, vka_memu_vbits(L))) : n, sv = cu(&B, L->max_v + L->idv);
+        uint32_t slot = op2(&f, OpIMul, B.t_u32, soa ? at : op2(&f, OpIMul, B.t_u32, op2(&f, OpUDiv, B.t_u32, at, sv), sv), cu(&B, L->vw));
+        idw = op2(&f, OpIAdd, B.t_u32, op2(&f, OpIAdd, B.t_u32, slot, cu(&B, L->max_v * L->vw)), p);
+    }
     if (L->indexed && !soa) vb = op2(&f, OpIMul, B.t_u32, n, cu(&B, L->vw));
     else if (L->indexed) {   // component-major: the slot and the vertex from the index
         uint32_t k = vka_memu_vbits(L);
@@ -855,7 +869,7 @@ uint32_t *vka_memu_vs(const vka_memu_layout *L, int soa, size_t *out_nw, char *e
         uint32_t v = B.next++; INS(&F, OpCompositeConstruct, B.t_v4f, v, c4[0], c4[1], c4[2], c4[3]); INS(&F, OpStore, prim ? po[k - L->nvloc] : vo[k], v);
     }
     if (pid) {
-        uint32_t bits = WORD(op2(&f, OpIAdd, B.t_u32, pb, cu(&B, L->pw - 1)));
+        uint32_t bits = WORD(ids ? idw : op2(&f, OpIAdd, B.t_u32, pb, cu(&B, L->pw - 1)));
         INS(&F, OpStore, pid, op1(&f, OpBitcast, t_i32, bits));
     }
     #undef WORD

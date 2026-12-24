@@ -13,21 +13,23 @@ typedef struct vka_memu_sh {
     int state;                       // 1 usable, -1 refused (logged once)
     vka_memu_layout L;
     uint32_t nsb;                    // its storage buffer descriptors (with the emulation's two: within maxPerStageDescriptorStorageBuffers)
-    dmsh_vk_entry ve[2];             // vertex shader entries by vertex order
-    struct vka_shader *cs[2][2], *vs[2];   // by GL depth, then vertex order (DM_VK_MESH_EMU_SOA: 1 component-major); the vertex shaders by vertex order
+    dmsh_vk_entry ve[4];             // vertex shader entries by vertex order, | VKA_MEMU_VS_IDS
+    struct vka_shader *cs[2][2], *vs[4];   // by GL depth, then vertex order (DM_VK_MESH_EMU_SOA: 1 component-major); the vertex shaders by vertex order, | VKA_MEMU_VS_IDS
 } vka_memu_sh;
 #define VKA_MEMU_KEY_CS 0x4d454d555f43535full   // a compute form's key: the shader's key XOR this (XOR VKA_MEMU_KEY_GL for GL depth): no library key
 #define VKA_MEMU_KEY_GL 0x00000000474c3130ull
 #define VKA_MEMU_KEY_VS 0x4d454d555f56535full
 #define VKA_MEMU_KEY_SOA 0x0000000000534f41ull   // XORed into a mesh shader's compute form and vertex shader made component-major (vka_memu_spv.h vka_memu_vword)
 // The derived forms by key tag: the compute form (GL depth 0, 1) and the vertex shader, each vertex-major, then component-major (prewarm: vka_memu_by_key, vka_pwshader.inc)
-#define VKA_MEMU_NTAG 6
-// (form i: i % 3 is 0 compute, 1 compute with GL depth, 2 vertex shader; i / 3 the vertex order)
-static inline int vka_memu_tag_vs(int i) { return i % 3 == 2; }
-static inline int vka_memu_tag_gl(int i) { return i % 3 == 1; }
-static inline int vka_memu_tag_soa(int i) { return i >= 3; }
+#define VKA_MEMU_KEY_IDS 0x0000000000494453ull   // XORed into the vertex shader that hands over the primitive's number, of a layout with idv (DM_VK_MEMU_SHARE)
+#define VKA_MEMU_NTAG 8
+// (form i: i % 3 is 0 compute, 1 compute with GL depth, 2 vertex shader; i / 3 the vertex order; 6, 7 the vertex shader with VKA_MEMU_KEY_IDS in each order)
+static inline int vka_memu_tag_vs(int i) { return i % 3 == 2 || i >= 6; }
+static inline int vka_memu_tag_gl(int i) { return i % 3 == 1 && i < 6; }
+static inline int vka_memu_tag_soa(int i) { return i >= 6 ? i - 6 : i >= 3; }
+static inline int vka_memu_tag_form(int i) { return vka_memu_tag_soa(i) | (i >= 6 ? VKA_MEMU_VS_IDS : 0); }   // a vertex shader's form (vka_memu_vs)
 static inline uint64_t vka_memu_tag(int i) {
-    return (vka_memu_tag_vs(i) ? VKA_MEMU_KEY_VS : VKA_MEMU_KEY_CS ^ (vka_memu_tag_gl(i) ? VKA_MEMU_KEY_GL : 0)) ^ (vka_memu_tag_soa(i) ? VKA_MEMU_KEY_SOA : 0);
+    return (vka_memu_tag_vs(i) ? VKA_MEMU_KEY_VS : VKA_MEMU_KEY_CS ^ (vka_memu_tag_gl(i) ? VKA_MEMU_KEY_GL : 0)) ^ (vka_memu_tag_soa(i) ? VKA_MEMU_KEY_SOA : 0) ^ (i >= 6 ? VKA_MEMU_KEY_IDS : 0);
 }
 vka_memu_sh *vka_memu_of(struct vka_shader *s);                 // NULL: s cannot be drawn through compute (logged)
 struct vka_shader *vka_memu_cs_of(struct vka_shader *s, int gl, int soa);   // its compute form (soa: component-major, a mesh shader's only), NULL = not made (logged)
@@ -37,7 +39,9 @@ void vka_memu_parent_close(struct vka_shader *s, struct vka_lyh *held);
 unsigned vka_memu_orders(struct vka_shader *s);   // the arena orders that can come up (bit 0 vertex-major, bit 1 component-major)
 struct vka_shader *vka_memu_private_cs(struct vka_shader *s, int form);   // private to its caller (the preparation)
 void vka_memu_free_cs(struct vka_shader *s);
-struct vka_shader *vka_memu_vs_of(struct vka_shader *s, int soa);         // its vertex shader (a mesh shader's), NULL = not made
+struct vka_shader *vka_memu_vs_of(struct vka_shader *s, int form);        // its vertex shader (a mesh shader's; form: vka_memu_vs), NULL = not made
+// The vertex shader a draw with pixel shader fs takes: vs, or, where vs shares its vertices (DM_VK_MEMU_SHARE) and fs reads the primitive's number, the form that hands it over. Any other vs as it is
+struct vka_shader *vka_memu_vs_for(struct vka_shader *vs, struct vka_shader *fs);
 struct vka_shader *vka_memu_by_key(uint64_t key);                // a compute form or vertex shader by its key (the prewarm list), NULL = none
 // 0 when the generated vertex shader vs (vka_memu_vs_of) leaves an input of pixel shader fs unwritten, a pipeline Vulkan does not allow (VUID-RuntimeSpirv-OpEntryPoint-08743;
 // Qualcomm's driver answers VK_ERROR_UNKNOWN): no mesh draw pairs them, so a prewarm record of the pair is stale (vka_pso.c). 1 otherwise, or when it cannot tell

@@ -701,6 +701,8 @@ typedef struct vka_shader {
                                         // and the occlusion test's buffer, VKA_MEMU_OCC_BINDING), 2 a generated vertex shader (the arena)
     uint8_t memu_pair;                  // a compute form that runs two of the draw's workgroups in one (vka_memu_pair.inc): VKA_MEMU_F_PAIR_MESH / _TASK in the draw's record
     uint8_t memu_id;                    // generated vertex shader: flat PrimitiveId location + 1. Pixel shader: reads PrimitiveId
+    uint8_t memu_ids;                   // generated vertex shader of a layout with idv: 1 shares its vertices and has no PrimitiveId output, 2 the expanded form that has it (vka_memu_vs_for)
+    struct vka_shader *memu_ms;         // ... its mesh shader
     uint8_t memu_known;                 // pixel input information, under vka_memu.c's lock: 0 unread, 1 known, 2 unsupported
     uint32_t memu_locs;                 // generic output (generated vertex) or input (pixel) locations
     uint64_t chash;                     // its library entry's hash (vka_shlib_entry_hash), for the pipeline cache's stamp (vka_pso.c); of a mesh draw's generated vertex shader its words'; 0 = not in the library

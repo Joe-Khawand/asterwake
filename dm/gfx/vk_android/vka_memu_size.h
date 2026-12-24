@@ -29,9 +29,9 @@ static inline uint32_t vka_memu_size_want(uint64_t demand, uint64_t hint, uint32
 // place and alloc, including each alignment allowance. Saturate each term so the batch sum fits in 64 bits.
 static inline uint32_t vka_memu_size_direct(const vka_memu_layout *L, uint32_t groups) {
     if (!L || !groups || !L->vw || !L->max_v || L->task) return 0;
-    uint64_t v = (uint64_t)L->max_v * L->vw, p = (uint64_t)L->max_p * (L->indexed ? 3u : L->pw);
+    uint64_t v = ((uint64_t)L->max_v + L->idv) * L->vw, p = (uint64_t)L->max_p * (L->indexed ? 3u : L->pw);
     if (v > UINT32_MAX || p > UINT32_MAX - v) return UINT32_MAX;
-    uint64_t need = (v + p) * groups + (L->indexed ? L->vw : v + p) - 1;
+    uint64_t need = (v + p) * groups + (L->idv ? v + p - 1 : L->indexed ? L->vw : v + p) - 1;
     return need > UINT32_MAX ? UINT32_MAX : (uint32_t)need;
 }
 static inline uint32_t vka_memu_size_first(uint64_t need, uint32_t have, uint32_t want, uint32_t maxw, int predict) {

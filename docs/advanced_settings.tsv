@@ -795,6 +795,7 @@ DM_VK_MEMU_MODS	internal	Diagnostics			text			both						test harness
 DM_VK_MEMU_OUT	internal	Diagnostics			text			both						test harness	
 DM_VK_MEMU_PAIR	developer	Performance			text			both							
 DM_VK_MEMU_PRODUCERS	developer	Performance			text			both							
+DM_VK_MEMU_SHARE	developer	Performance			text			both							
 DM_VK_MEMU_SINK	developer	Performance			text			both							
 DM_VK_MEMU_TASK_GUARD	developer	Performance			text			both							
 DM_VK_MEMU_VSTORE	developer	Performance			text			both							

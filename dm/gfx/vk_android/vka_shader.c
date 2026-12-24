@@ -1352,6 +1352,7 @@ int vka_prepare_source_pair(uint64_t vertex, uint64_t fragment) {
     if (s && mesh && V.memu) { s = vka_memu_vs_of(s, 0); mesh = 0; }
     sh[mesh ? 7 : 0] = s;
     sh[1] = vka_shader_make(&g_lib, fragment);
+    if (V.memu) s = sh[0] = vka_memu_vs_for(sh[0], sh[1]);
     vka_layout layout;
     return s && sh[1] && vka_layout_of(sh, 0, &layout);
 }

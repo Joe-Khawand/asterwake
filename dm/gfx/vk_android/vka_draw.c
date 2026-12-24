@@ -4609,7 +4609,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
                 vka_memu_n_skip++;
                 SKIP("mesh draw through compute prepared for mesh %016llx, drawn with mesh %016llx (the look-ahead's state differed): skipped", memu_e->ms ? (unsigned long long)memu_e->ms->key : 0ull, (unsigned long long)sh[7]->key);
             }
-            sh[0] = memu_e->vs; sh[6] = sh[7] = NULL; mesh = 0;
+            sh[0] = vka_memu_vs_for(memu_e->vs, sh[1]); if (!sh[0]) { COUNT_SKIP(VKS_OTHER); return; }   // (logged where it was made)
+            sh[6] = sh[7] = NULL; mesh = 0;
         }
     } else {
         int want_tf = d->tf_on && d->rast_discard && vka_tf_enabled();
@@ -5200,7 +5201,7 @@ draw_part:
         vk.vkCmdDrawIndexed(g_cb, tf_indices.count, inst, 0, di->base_vertex, binst);
     } else if (memu_e) {   // through compute: the record's arguments, which the batch's passes wrote (vka_memu_draw.inc)
         VkDeviceSize ro = MB.rec.off + ((VkDeviceSize)memu_e->rec * VKA_MEMU_REC_WORDS + VKA_MEMU_R_DRAW) * 4;
-        if (memu_e->indexed) {
+        if (memu_e->indexed && sh[0]->memu_ids != 2) {
             ib_bind(MB.arena, 0, VK_INDEX_TYPE_UINT32);
             if (rc.buf) vk.vkCmdDrawIndexedIndirectCount(g_cb, MB.rec.buf, ro, rc.buf, rc.off, 1, 20);
             else vk.vkCmdDrawIndexedIndirect(g_cb, MB.rec.buf, ro, 1, 20);
