@@ -86,6 +86,13 @@ Every game has a **Cheats** switch (Experimental, off by default) and a **Cheat 
 - **What it does:** every game. Imports a mod as a .zip: replacement data files (text, textures, a translation) apply at the next start; code mods (`exefs/`, `exefs_patches/` .ips) apply after **Build with mods**. See [Mods](Mods).
 - **Default:** none installed.
 
+### Fast or Sharp
+- **What it does:** picks how large a picture the game draws. **Fast** draws a smaller picture and scales it up, so the game runs faster. **Sharp** draws the full picture, which looks clearer and is more work for the graphics chip. The in-game panel has the same choice.
+- **Where:** games the app set up by itself. The others have **TV or handheld** (below) instead.
+- **When to change it:** Sharp when the game runs well and you want a clearer picture; Fast when it runs too slowly. When a game had speed to spare on Fast, the row suggests Sharp.
+- **Who changes it:** your choice for a game always wins. How fast the game runs never changes the picture by itself.
+- **Default:** Switch 2 games start on Fast, Switch 1 games on Sharp. If the app sees in play that a game's sizes do not fit this (its Fast picture is very small, or no lighter than Sharp), the game starts with the other one from the next start on, unless you have chosen.
+
 ### TV or handheld
 - **What it does:** starts the game as on a docked console (**Docked**) or in the hand (**Handheld**), Switch 1 and Switch 2 games alike; a Switch 2 game's graphics scale follows the mode. In games whose **Resolution** sizes are the console's own docked and handheld outputs (Mario Kart World, Mario Tennis Fever, Splatoon Raiders, Ocarina of Time), Docked starts the game at its smallest docked size (2560x1440) and Handheld at its largest handheld size (1920x1080), whatever Resolution says; Resolution's quality presets keep their 3D scene. Fast Fusion has no TV or handheld row: its Resolution is already **Docked** or **Handheld**. Applies at the next start.
 - **When to toggle:** Handheld for a lighter picture and a higher frame rate; Docked for the sharper picture (more GPU work), or for features a game offers only docked.
