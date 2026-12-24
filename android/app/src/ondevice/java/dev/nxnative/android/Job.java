@@ -108,7 +108,8 @@ final class Job {
     static Job adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, boolean pairs) throws JSONException {
         Job j = create(r, packDir);
         boolean fake = "fake".equals(BuildConfig.NX_PACK_ENGINE);
-        if ((code || shaders) && DumpLayout.Split.from(r.dump) != null) code = shaders = true;
+        // split volumes: a code update keeps the pack's current library, as for any game (pack_android.py checks that it was made from these volumes); a pack without one needs both
+        if ((shaders || code && Pack.libraryProblem(packDir, r.titleId) != null) && DumpLayout.Split.from(r.dump) != null) code = shaders = true;
         pairs &= !shaders;
         boolean ready = !code && !shaders && !pairs;
         if (ready || !fake) j.o.put("pack", packDir.getPath());
@@ -231,6 +232,7 @@ final class Job {
         int from = buildKey() == null && Outputs.complete(new File(dir(), "split")) ? FIRST_CHAIN_STEP : FIRST_CHAIN_STEP - 1;
         for (int i = from; i < STEPS.length; i++) o.getJSONObject("steps").put(STEPS[i], new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.remove("shader_cache");
+        o.put("translate", true);
         o.put("apk", apk());
         if ("done".equals(state())) o.put("state", "paused").put("reason", "apk");
     }
@@ -323,6 +325,8 @@ final class Job {
             stepState("split", "pending");
             stepState("shaders", "pending");
             o.remove("shader_cache");   // pack the library built from the new survey
+            try { o.put("translate", true); }   // (keepLibrary: the pack step has refused the pack's own)
+            catch (JSONException e) { throw new IllegalStateException(e); }
         }
         stepState("pack", "pending");
     }
@@ -708,6 +712,27 @@ final class Job {
     }
     /** Whether it leaves the pack's shaders as they are (adopt): what the driver built is of that library, never of an older one */
     synchronized boolean keepsShaders() { return !o.optString("shader_cache").isEmpty(); }
+    /** Whether the pack already had this version's library when the job was made: the job makes no newer one, and what the driver built is of that library */
+    boolean hadLibrary() {
+        File lib = Pack.libraryOf(pack());
+        return lib != null && lib.lastModified() <= created();
+    }
+    /**
+     * A code update of a game in split volumes that an app before Dev 790 made translate every shader again, although the pack's library is this version's: it goes on with the
+     * code alone. False when there is nothing to change, or the pack step has refused that library (translate)
+     */
+    boolean keepLibrary() {
+        int n = next();
+        if (n < 0 || n > SHADERS || keepsShaders() || codeOnly() || apkChanged() || !redoesCode() || !o.has("adopted") || o.optBoolean("translate") || !hadLibrary()
+                || DumpLayout.Split.from(dump()) == null || Pack.libraryProblem(pack(), titleId()) != null) return false;
+        synchronized (this) {
+            try { o.put("shader_cache", new File(pack(), "shaders").getPath()); }
+            catch (JSONException e) { throw new IllegalStateException(e); }
+            stepState("split", "done");
+            stepState("shaders", "done");
+        }
+        return true;
+    }
     synchronized String oldBuilt() { return o.has("old_built") ? o.optString("old_built") : null; }
     synchronized void oldBuilt(String library) {
         try { o.put("old_built", library); }

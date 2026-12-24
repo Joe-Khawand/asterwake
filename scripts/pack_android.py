@@ -56,6 +56,10 @@ class StaleCode(Error):
     exit_code = 3   # --keep-code found a mismatched rewrite key
 
 
+class StaleSplit(StaleCode):
+    exit_code = 4   # split volumes: the library is not known to be theirs; the app runs the split and the translation again (PackPolicy.STALE_SURVEY)
+
+
 WINDOWS = os.name == 'nt'
 
 
@@ -884,15 +888,17 @@ def pack_shaders(a, g, work, out, vdir, parts=None, aoc=(), generated=False):
     stage('checking the shader library')
     pkg = (a.shader_pkg or work / 'android-shaders' / 'pkg').resolve()
     if getattr(a, 'split_zip', None):
-        import split_romfs
+        import split_romfs, split_source
         try:
             source = split_romfs.shader_source(split_romfs.load(a.split_zip), parts[1])
             with (lib / VK_LIB).open('rb') as stream:
                 digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-            if (lib / '.split-source').read_text() != source + ' ' + digest or not library_current(lib, g):
+            # The pack's own library has no marker. The mount index beside it is written last, by the pack step that took the library: it names the volumes the library is of
+            own = lib == dst.resolve() and not (lib / '.split-source').is_file() and split_source.mounted(split_romfs.load(a.split_zip), out)
+            if not own and (lib / '.split-source').read_text() != source + ' ' + digest or not library_current(lib, g):
                 raise ValueError('stale library')
         except (OSError, ValueError) as e:
-            raise Error(f'split source needs a fresh shader split and translation: {e}') from None
+            raise StaleSplit(f'split source needs a fresh shader split and translation: {e}') from None
     if not library_current(lib, g):
         if a.optional_shaders:   # a code-only pack (the phone's Prepare for a game the shader layer covers): the game builds its shaders while it runs (android/SHADERS.md "Prepare without shaders")
             print(f'shaders: no current library in {cache} (--optional-shaders): the pack is made without one; the game builds its shaders at run time, or the shaders step makes the whole set')

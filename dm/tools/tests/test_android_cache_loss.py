@@ -250,6 +250,17 @@ int main(int argc, char **argv) {
         assert(!strcmp(g_pw_path, "./vk_pipelines-test.keys"));
         return 0;
     }
+    if (mode == 11 || mode == 12) {   // while an update is made: a start on another library than the cache's, then one on its own again
+        unsigned char b[33] = {32, 0, 0, 0, VK_PIPELINE_CACHE_HEADER_VERSION_ONE, [32] = 0x42};
+        const char *theirs = "0000000000000002\nkeep 1 dead 0 shaders 1\n000000000000000a 000000000000000b\n", *ours = "0000000000000001\n";
+        assert(vka_cache_replace("cache", b, sizeof b) == 1 && vka_cache_replace("cache.lib", theirs, strlen(theirs)) == 1);
+        if (mode == 12) assert(vka_cache_replace("cache.other", b, sizeof b) == 1 && vka_cache_replace("cache.other.lib", ours, strlen(ours)) == 1);
+        expect_size = mode == 12 ? sizeof b : 0;
+        pc_open_once();
+        assert(creates == 1 && !access("cache.other", F_OK) && vka_cache_equal("cache.other.lib", theirs, strlen(theirs)));   // the other library's is kept, whole
+        assert(mode == 12 ? g_pc_persisted && vka_cache_equal("cache.lib", ours, strlen(ours)) : access("cache", F_OK) != 0);
+        return 0;
+    }
     unsigned char b[33] = {0};
     uint32_t words[4] = {32, VK_PIPELINE_CACHE_HEADER_VERSION_ONE, 0, 0};
     memcpy(b, words, sizeof words); b[32] = 0x42;
@@ -299,7 +310,8 @@ int main(int argc, char **argv) {
             for index, case in enumerate(('warm', 'new cache', 'driver rejects cached data',
                                           'bad header', 'missing library stamp', 'Turnip keeps the file by reference',
                                           'Turnip ignores the request', 'verified library update', 'unstamped shader list',
-                                          'default cache path', 'forced sysmem cache path')):
+                                          'default cache path', 'forced sysmem cache path', "another library's cache is set aside",
+                                          "this library's cache is taken back")):
                 with self.subTest(case=case):
                     folder = root / str(index)
                     folder.mkdir()

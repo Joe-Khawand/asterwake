@@ -37,7 +37,7 @@ def java_keys(t, tree, mod, pack_game=None, profile=None):   # RewriteKey.keys o
     classes = t / 'classes'
     if not classes.is_dir(): subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(classes), str(SRC), str(TEST)], check=True, capture_output=True, text=True)
     r = subprocess.run(['java', *([f'-Dpack.game={pack_game}'] if pack_game else []), *([f'-Dprofile.dir={profile}'] if profile else []), '-cp', str(classes), 'dev.nxnative.android.RewriteKeyJvmTest', str(tree), str(mod),
-                        f'dm/games/{GAME}/', 'main', *pack_android.REWRITER], capture_output=True, text=True)
+                        f'dm/games/{GAME}/', 'main'], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return r.stdout.split('\n')[:-1]
 
@@ -53,6 +53,7 @@ class Tree(unittest.TestCase):   # a tree of rewriter files (two with earlier eq
             (tools / 'rewriter_equiv' / f'{name}.{digest}.{commit}').write_bytes(old)
         (tools / 'rewriter_equiv/patch_nso.py.aaaaaaaaaaaa').write_bytes(b'unpinned alias')
         (tools / 'rewriter_equiv/README').write_bytes(b'not a rewriter file')   # unrelated file: ignored
+        (self.tree / 'scripts').mkdir(); shutil.copyfile(REPO / 'scripts/pack_android.py', self.tree / 'scripts/pack_android.py')   # the launcher takes the list of files from it
         self.gdir = self.tree / 'dm/games' / GAME; self.gdir.mkdir(parents=True)
         (self.gdir / 'game.tsv').write_text('name\tTest\n'); (self.gdir / 'patches.py').write_text('# patches\n')
         self.mod = self.t / 'main'; self.mod.write_bytes(bytes(range(256)) * 300)

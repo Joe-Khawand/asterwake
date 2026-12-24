@@ -754,6 +754,7 @@ public final class PackService extends Service {
                         + Job.STEPS[j.next()] + " on) are recorded done from the pack, nothing is translated");
                 j.endWithKeptLibrary();
             }
+            if (j.keepLibrary()) stepLog(j, "only the code is updated: the pack's shaders are this version's and stay, nothing is translated");
             ranNow.clear();
             retriedRewrite = false;
             leavesOut.clear();
@@ -899,7 +900,7 @@ public final class PackService extends Service {
     /** Before the driver builds the new library's shaders: an older library it has built completely plays until they are done (PackCheck.olderWhileBuilding) */
     private void keepOlder(Job j) {
         ComputeProgress.builtOnce(this, j.pack(), j.titleId());   // notes a complete record before the pass opens it: Play then goes on without a question
-        if (j.gpuComplete() || j.gpuRecheck() || j.keepsShaders() || !ComputeProgress.allBuilt(this, j.pack(), j.titleId())) return;   // the record is still the older library's
+        if (j.gpuComplete() || j.gpuRecheck() || j.keepsShaders() || j.hadLibrary() || !ComputeProgress.allBuilt(this, j.pack(), j.titleId())) return;   // the record is still the older library's
         File older = Pack.olderLibrary(j.pack(), j.titleId());
         if (older == null) return;
         j.oldBuilt(older.getParentFile().getName());

@@ -32,6 +32,60 @@ GAME = '040074A01BF12000'
 def read(p): return p.read_text(encoding='utf-8')
 
 
+@unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+class PlayDuringAnUpdate(unittest.TestCase):
+    """Which library a start takes while an update is unfinished (PackCheck.olderWhileBuilding): the one its pipelines are built for. PRAGMATA, 2026-12-24: a code update that
+    translated the shaders again made a start take a library two versions old, build its pipelines in play and replace the finished ones"""
+    STUBS = '''
+import java.io.File;
+class Context {}
+class Job {
+    boolean gpu, recheck, keeps, had; String state = "paused", built; int next;
+    boolean preparesGpu() { return true; } boolean gpuComplete() { return gpu; } boolean gpuRecheck() { return recheck; } String state() { return state; }
+    boolean keepsShaders() { return keeps; } boolean hadLibrary() { return had; } String oldBuilt() { return built; } int next() { return next; }
+}
+class Pack {
+    static String problem; static String libraryProblem(File d, String t) { return problem; }
+    static File olderLibrary(File d, String t) { return new File("shaders/v-old/dmsh_vk.lib"); }
+}
+class ComputeProgress { static boolean all; static boolean allBuilt(Context c, File d, String t) { return all; } }
+class Check {
+    static Job job; static Job jobOf(Context c, File d, File g, String t) { return job; }
+    METHOD
+    static boolean older() { return olderWhileBuilding(null, null, null, "") != null; }
+    static void is(boolean want, String what) { if (older() != want) throw new AssertionError(what); }
+    public static void main(String[] a) {
+        ComputeProgress.all = true;
+        job = null; is(false, "no update");
+        job = new Job(); job.next = 3; job.had = true; is(false, "all shaders again, the pack's library is of this version and built: PRAGMATA");
+        job.next = -1; is(false, "the same, put into the pack");
+        job.had = false; job.next = 4; is(false, "the pack step has not said that the new one is in");
+        job.next = -1; is(true, "a new library in the pack, the driver's record still the older one's");
+        ComputeProgress.all = false; is(false, "the older one was never built");
+        job.built = "v-old"; is(true, "the new one's pass runs"); job.had = true; job.keeps = true; is(true, "and a code update came in between");
+        job.built = "v-other"; is(false, "another one was the built one");
+        job.built = "v-old"; job.gpu = true; is(false, "complete"); job.gpu = false; job.state = "failed"; is(false, "failed");
+        job.state = "paused"; Pack.problem = "missing"; is(false, "the new one is not there: the host takes the older by itself");
+    }
+}
+'''
+
+    def test_choice(self):
+        s = read(MAIN / 'PackCheck.java')
+        at = s.index('static File olderWhileBuilding(')
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'Check.java').write_text(self.STUBS.replace('METHOD', s[at:s.index('\n    }', at) + 6]), encoding='utf-8')
+            subprocess.run(['javac', '-d', d, str(Path(d) / 'Check.java')], check=True)
+            subprocess.run(['java', '-cp', d, 'Check'], check=True)
+
+    def test_a_code_update_translates_nothing(self):
+        """A game in split volumes keeps its current library too, a job from before that goes on with the code alone, and what the driver built is never taken for an older one's"""
+        job, service = read(J / 'ondevice/java/dev/nxnative/android/Job.java'), read(J / 'ondevice/java/dev/nxnative/android/PackService.java')
+        self.assertIn('if ((shaders || code && Pack.libraryProblem(packDir, r.titleId) != null) && DumpLayout.Split.from(r.dump) != null) code = shaders = true;', job)
+        self.assertLess(service.index('if (j.apkChanged()) {'), service.index('if (j.keepLibrary())'))
+        self.assertIn('j.keepsShaders() || j.hadLibrary() || !ComputeProgress.allBuilt(', service)
+
+
 class Wiring(unittest.TestCase):
     def test_launcher_uses_the_states(self):
         ma, gs, pack, pu = read(MAIN / 'MainActivity.java'), read(MAIN / 'GameSettings.java'), read(MAIN / 'Pack.java'), read(MAIN / 'PackUi.java')

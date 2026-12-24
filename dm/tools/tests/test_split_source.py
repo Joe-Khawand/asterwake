@@ -357,6 +357,35 @@ class Source(unittest.TestCase):
             self.assertTrue((self.root / 'pkg/.split-source').is_file())
             self.pack('--keep-code')
 
+    def test_code_update_keeps_the_pack_library(self):
+        """A code update takes the library in the pack, which has no marker: the mount index beside it says it is of these volumes. Else the app translates again (exit 4)"""
+        import argparse
+        import pack_android
+        image = self.validate()
+        name = pack_android.VK_PREFIX + pack_android.vk_chain()
+        lib = self.out / 'shaders' / name
+        lib.mkdir(parents=True)
+        (lib / pack_android.VK_LIB).write_bytes(b'library')
+        (lib / pack_android.dmsh_chain.STAMP).write_text('stamp')
+        a = argparse.Namespace(shader_cache=self.out / 'shaders', shader_pkg=self.root / 'pkg', split_zip=self.first, optional_shaders=False, no_shaders=False, in_process=True)
+        def pack():
+            with mock.patch.object(pack_android, 'library_current', return_value=True), mock.patch.object(pack_android, 'require_shaders'), \
+                 mock.patch.object(pack_android.dmsh_chain, 'inputs', return_value='x'):
+                return pack_android.pack_shaders(a, mock.Mock(get=lambda *_: ''), self.root, self.out, self.root, (None, self.exe))
+        with self.assertRaises(pack_android.StaleSplit) as stale: pack()   # no index: not known whose it is
+        self.assertEqual(stale.exception.exit_code, 4)
+        split_source.write_mount(image, self.out)
+        self.assertEqual(pack(), lib / pack_android.VK_LIB)
+        index = self.out / 'split.romfs'
+        raw = bytearray(index.read_bytes())
+        for i in (32, 72): struct.pack_into('<Q', raw, i, 2**40)   # Android numbers its storage anew at a restart
+        index.write_bytes(raw)
+        self.assertEqual(pack(), lib / pack_android.VK_LIB)
+        self.last.write_bytes(self.last.read_bytes() + b'x')   # another volume
+        split_romfs.mount.cache_clear()
+        with self.assertRaises((pack_android.StaleSplit, ValueError)): pack()
+        self.assertEqual((lib / pack_android.VK_LIB).read_bytes(), b'library')
+
     def test_ordinary_dump_still_requires_npdm(self):
         self.assertIn('without program', self.pack('--code-only', '--program', '1', ok=False))
         (self.exe / 'main.npdm').write_bytes(b'invalid')
