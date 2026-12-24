@@ -10,6 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "vka_gsr2_spv.h"
+#ifndef RANGE
+#define RANGE 0.02f   // vka_dlss.c: the scale for a colour the game does not call HDR; 1 for HDR
+#endif
 enum { IW = 192, IH = 108, OW = 384, OH = 216, FRAMES = 96 };
 #define FN(n) static PFN_##n n;
 #define FNS(X) X(vkCreateInstance) X(vkEnumeratePhysicalDevices) X(vkCreateDevice) X(vkGetDeviceQueue) X(vkCreateImage) X(vkGetImageMemoryRequirements) X(vkAllocateMemory) X(vkBindImageMemory) X(vkMapMemory) X(vkGetImageSubresourceLayout) X(vkCreateImageView) X(vkCreateSampler) X(vkCreateDescriptorSetLayout) X(vkCreatePipelineLayout) X(vkCreateShaderModule) X(vkCreateComputePipelines) X(vkCreateDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) X(vkCreateCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdDispatch) X(vkCmdPipelineBarrier) X(vkQueueSubmit) X(vkQueueWaitIdle) X(vkResetCommandPool) X(vkResetDescriptorPool)
@@ -44,6 +47,7 @@ static float ss(float a, float b, float x) { x = (x - a) / (b - a); x = x < 0 ? 
 // The scene in output pixels: blue cloud below a wavy edge, orange rim, near-white sky, and fine dark lines at the top left for sharpness
 static int lines;   // scene 3: a ship's rails, slanted bands and lines about a pixel wide
 static void scene(float x, float y, float *c) {
+    if (lines == 2) { float v = fmodf(x, 5) < 2 && fmodf(y, 5) < 2 ? 10 : 0.02f; c[0] = c[1] = c[2] = v; return; }   // small lights far above 1
     if (lines) {
         float d = y - 0.55f * x - 20, v = d > 0 && d < 40 ? 0.45f : d > 90 ? 0.15f : 0.75f;
         if (fabsf(d - 60) < 0.7f || fabsf(y + 1.7f * x - 300) < 0.7f) v = 0.1f;
@@ -60,7 +64,7 @@ static void scene(float x, float y, float *c) {
 static float halton(int i, int b) { float f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i /= b; } return r; }
 int main(int argc, char **argv) {
     if (argc != 4) return 2;
-    float lag = atof(argv[1]), speed = atof(argv[3]); int mode = atoi(argv[2]); if (mode == 3) { lines = 1; mode = 0; }
+    float lag = atof(argv[1]), speed = atof(argv[3]); int mode = atoi(argv[2]); if (mode >= 3) { lines = mode - 2; mode = 0; }
     void *lib = dlopen(getenv("SWIFTSHADER"), RTLD_NOW); if (!lib) { fprintf(stderr, "%s\n", dlerror()); return 1; }
     PFN_vkGetInstanceProcAddr gp = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vk_icdGetInstanceProcAddr"); vkCreateInstance = (PFN_vkCreateInstance)gp(0, "vkCreateInstance");
     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1}; VkInstanceCreateInfo ic = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app}; VkInstance in; OK(vkCreateInstance(&ic, 0, &in));
@@ -76,15 +80,15 @@ int main(int argc, char **argv) {
     VkCommandPoolCreateInfo cpi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; OK(vkCreateCommandPool(dev, &cpi, 0, &cpool)); VkCommandBufferAllocateInfo ca = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, 0, cpool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1}; OK(vkAllocateCommandBuffers(dev, &ca, &cb));
     VkPipeline pc_ = pipe_(vka_gsr2_convert, sizeof vka_gsr2_convert), pa = pipe_(vka_gsr2_activate, sizeof vka_gsr2_activate), pu = pipe_(vka_gsr2_upscale, sizeof vka_gsr2_upscale);
     img col = mk(IW, IH), dep = mk(IW, IH), mot = mk(IW, IH), ycc = mk(IW, IH), mda[2] = {mk(IW, IH), mk(IW, IH)}, mdc = mk(IW, IH), luma[2] = {mk(IW, IH), mk(IW, IH)}, h[2] = {mk(OW, OH), mk(OW, OH)}, e = mk(OW, OH), all[] = {col, dep, mot, ycc, mda[0], mda[1], mdc, luma[0], luma[1], h[0], h[1], e};
-    double se = 0; int cnt = 0;
+    double se = 0, got = 0, want = 0; int cnt = 0;
     for (int t = 0; t < FRAMES; t++) {
         float jx = halton(t % 32 + 1, 2) - 0.5f, jy = halton(t % 32 + 1, 3) - 0.5f, off = mode ? speed * t : 0, mv = mode == 1 ? -speed / OW : 0;   // motion: current to previous place, in units of the picture
         for (int y = 0; y < IH; y++) for (int x = 0; x < IW; x++) { float c[3]; scene((x + 0.5f - jx) * OW / IW + off, (y + 0.5f - jy) * OH / IH, c); put(&col, x, y, c[0], c[1], c[2], 1); put(&dep, x, y, 0.0f, 0, 0, 0); put(&mot, x, y, -mv, 0, 0, 0); }
         vkResetCommandPool(dev, cpool, 0); vkResetDescriptorPool(dev, dpool, 0); VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; vkBeginCommandBuffer(cb, &bi);
         if (!t) for (unsigned i = 0; i < sizeof all / sizeof *all; i++) { VkImageMemoryBarrier ib = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, 0, 0, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_PREINITIALIZED, VK_IMAGE_LAYOUT_GENERAL, 0, 0, all[i].im, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}}; vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, 0, 0, 0, 1, &ib); }
         float rst = t == 0; int m = t & 1, cur = t & 1;
-        struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk, al; int32_t dbase[2], mbase[2], pad[14]; } p3 = {{IW, IH}, {1.0f / IW, 1.0f / IH}, {1, 1}, 1, rst, {0, 0}, 0.5f, 0.5f, 1.0f, 0};
-        struct { float rs[2], os[2], rr[2], orr[2], jit[2], scale[2], minlerp, reset; int32_t tm, tap9; float hmin, motw, lag, boxmotw, hscale, mlo, mrcp, hsmov, afmot, bsmov, hcr, mvnear, pad[4]; } p1 = {{IW, IH}, {OW, OH}, {1.0f / IW, 1.0f / IH}, {1.0f / OW, 1.0f / OH}, {jx, jy}, {(float)OW / IW, 4}, 0.3f, rst, 1, 1, 0.1f, 0.05f, lag, 0.30f, 1.25f, 2, 1.0f / 6, 1.25f, 0, 1, 2, 1};
+        struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk, al; int32_t dbase[2], mbase[2], pad[14]; } p3 = {{IW, IH}, {1.0f / IW, 1.0f / IH}, {1, 1}, 1, rst, {0, 0}, 0.5f, 0.5f, 1.0f, RANGE};
+        struct { float rs[2], os[2], rr[2], orr[2], jit[2], scale[2], minlerp, reset; int32_t tm, tap9; float hmin, motw, lag, boxmotw, hscale, mlo, mrcp, hsmov, afmot, bsmov, hcr, mvnear, range, pad[3]; } p1 = {{IW, IH}, {OW, OH}, {1.0f / IW, 1.0f / IH}, {1.0f / OW, 1.0f / OH}, {jx, jy}, {(float)OW / IW, 4}, 0.3f, rst, 1, 1, 0.1f, 0.05f, lag, 0.30f, 1.25f, 2, 1.0f / 6, 1.25f, 0, 1, 2, 1, RANGE};
         _Static_assert(sizeof p1 == 128 && sizeof p3 == 128, "push constants");
         VkSampler n4[4] = {ns, ns, ns, ns}, l2[4] = {ls, ls, ns, ns};
         pass(pc_, (VkImageView[]){dep.v, col.v, mot.v, dep.v}, n4, ycc.v, mda[m].v, &p3, IW, IH);
@@ -95,9 +99,9 @@ int main(int argc, char **argv) {
         for (int y = 0; y < OH; y++) for (int x = 0; x < OW; x++) {
             float c[4], tr[3] = {0}; get(&e, x, y, c); float mx = fmaxf(c[0], fmaxf(c[1], c[2]));
             for (int k = 0; k < 9; k++) { float p[3]; scene(x + 0.5f + (k % 3 - 1) * 0.333f + off, y + 0.5f + (k / 3 - 1) * 0.333f, p); for (int i = 0; i < 3; i++) tr[i] += p[i] / 9; }
-            for (int i = 0; i < 3; i++) { float d = c[i] / fmaxf(1 - mx, 1.0f / 1024) - tr[i]; se += d * d; }
+            for (int i = 0; i < 3; i++) { float d = c[i] / (fmaxf(1 - mx, 1.0f / 1024) * RANGE) - tr[i]; se += d * d; got += d + tr[i]; want += tr[i]; }
             cnt++;
         }
     }
-    printf("%.4f\n", sqrt(se / cnt / 3)); return 0;
+    printf("%.4f\n", lines == 2 ? got / want : sqrt(se / cnt / 3));   // small lights: the share of their light that is left return 0;
 }

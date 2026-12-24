@@ -2233,6 +2233,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** general: where a pixel has no motion, the history is averaged at the nine samples' own places with their weights, and only a difference above half the local spread counts, twice as strongly. A pixel with motion data is handled as before. `test_gsr2_lag.py`, software driver: still thin lines 0.016 (0.023 before, 0.015 without the check); the trail tests stay within their limits. Not yet run on a phone. In motion edges still step at the render size with these tunes.
 - **Found on:** [PRAGMATA](../../dm/games/0400C76024710000/README.md)'s screenshots (inferred from the software test, not confirmed in the game).
 
+### The DLSS stand-ins darkened small bright lights (Android)
+
+- **Symptom:** (Android, NVN2's DLSS on GSR 2 or FSR 3.1) small signs and lamps come out dark; with the Bilinear upscaler they are bright. No `[RED]` line.
+- **Cause:** both average the colour squeezed by c / (1 + max(c)), which only suits a game that sets NGX's IsHDR flag. PRAGMATA leaves the flag unset (flags `0xa`). From how much each upscaler kept (13 % and 57 % of the bilinear picture's light), its lights are near 10 and cover about a quarter of a pixel (worked out, not read from the texture).
+- **Fix:** general, for a colour without the flag: it is scaled down (GSR 2 by 0.02, FSR 3.1 through an exposure of 0.01) to where the squeeze is almost straight, and back afterwards; GSR 2's fixed colour differences scale with it. With the flag nothing changes. `DM_VK_DLSS_LDR=0` (live) is the old way. Software driver, light left: GSR 2 0.16 to 0.81, FSR 3.1 0.63 to 0.83, the error and flicker of a room scene about as before; `test_gsr2_lag.py` checks GSR 2. Not yet run on a phone. A game's exposure texture and bias mask are still not used; the `DLSS stand-in: colour` log line says whether it gives them.
+- **Found on:** [PRAGMATA](../../dm/games/0400C76024710000/README.md).
+
 ### DLSS debug overlay setters
 
 - **Symptom:** `[RED] NVN unimplemented function called: nvnDlssParametersSetOverlayDebugLayer`, `nvnDlssParametersSetOverlayFullScreen`, `nvnDlssParametersSetOverlayJitterDebug`, or `nvnDlssParametersSetOverlayShowNans` at startup or when configuring DLSS.

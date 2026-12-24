@@ -257,6 +257,11 @@ static int dlss_rect_fits(const vka_img *im, uint32_t lv, const int32_t base[2],
            (uint32_t)iw <= w - (uint32_t)base[0] && (uint32_t)ih <= h - (uint32_t)base[1];
 }
 
+// Both temporal upscalers average colours squeezed by c / (1 + max(c)), so one frame's bright sample cannot rule a pixel. DLSS does that only for a game that sets NGX's
+// IsHDR flag; without it the colour is averaged as it is. PRAGMATA sets no flag and hands over lamps and signs near 10: squeezed, a lamp that covers a quarter of a pixel
+// kept 13 % of its light in GSR2 and 57 % in FSR 3.1. So without the flag the colour is first scaled down to where the squeeze is almost straight. 0: with the flag, or
+// DM_VK_DLSS_LDR=0
+float vka_dlss_range(uint32_t flags, float ldr) { return flags & 1 || !VKA_ENV("DM_VK_DLSS_LDR", 1) ? 0 : ldr; }
 int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint32_t sl, VkFormat sfmt, int sx, int sy, int iw, int ih, vka_img *d, uint32_t dl, int enc, int dx, int dy, int ow, int oh) {
     if (mode < 2 || mode > 3 || !dl_ready()) return 0;
     if (d->f.kind) { VRED_ONCE("DLSS stand-in: an integer or depth output (VkFormat %d): the bilinear path instead", d->f.vk); return 0; }
@@ -266,6 +271,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
     float sharp = VKA_ENVF("DM_VK_DLSS_SHARP", 15); sharp = sharp < 0 ? 0 : sharp > 100 ? 100 : sharp; sharp /= 100;
     float jsx = VKA_ENVF("DM_VK_DLSS_JX", 1), jsy = VKA_ENVF("DM_VK_DLSS_JY", 1);
     float jx = o->jitter[0] * jsx, jy = o->jitter[1] * jsy;
+    const float ldr = vka_dlss_range(o->flags, 0.02f), range = ldr > 0 ? ldr : 1;
     const char *how = "";
     if (mode == 3) {
         const tex_t *dt = o->tex[DLSS_DEPTH], *mt = o->tex[DLSS_MOTION];
@@ -301,17 +307,17 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
                      T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.lag, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, sg, jsx, jsy, kfov, minlerp, hmin); }
             float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / (float)iw * sg, (o->mv[1] ? o->mv[1] : 1.0f) / (float)ih * sg};
             float rst = (o->reset || f) ? 1.0f : 0.0f;
-            struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk, align; int32_t dbase[2], mbase[2], pad[14]; } pc3 = {{(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
-                T.vrej, T.vlo, T.vk, 0, {o->base[DLSS_DEPTH][0], o->base[DLSS_DEPTH][1]}, {o->base[DLSS_MOTION][0], o->base[DLSS_MOTION][1]}, {0}};
+            struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk, range; int32_t dbase[2], mbase[2], pad[14]; } pc3 = {{(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
+                T.vrej, T.vlo, T.vk, range, {o->base[DLSS_DEPTH][0], o->base[DLSS_DEPTH][1]}, {o->base[DLSS_MOTION][0], o->base[DLSS_MOTION][1]}, {0}};
             _Static_assert(offsetof(__typeof__(pc3), dbase) == 56 && offsetof(__typeof__(pc3), mbase) == 64, "gsr2_convert.comp rectangle bases");
             int m = D.m ^ 1;
             { VkImageView in[4] = {dv, cv, mv, dv}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GCONV, in, sm, D.ycc.view, D.mda[m].view, &pc3, iw, ih); }
             { VkImageView in[4] = {D.luma[m ^ 1].view, D.mda[m].view, D.ycc.view, D.mda[m ^ 1].view}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GACT, in, sm, D.mdc.view, D.luma[m].view, &pc3, iw, ih); }
             D.m = m;
             int cur = D.hc ^ 1; float area = (float)ow * oh / ((float)iw * ih), sr = area * area * area;
-            struct { float rs[2], os[2], rr[2], orr[2], jit[2], scale[2], minlerp, reset; int32_t tm, tap9; float hmin, motw, lag, boxmotw, hscale, mlo, mrcp, hsmov, afmot, bsmov, hcr, mvnear, pad[4]; } pc1 = {
+            struct { float rs[2], os[2], rr[2], orr[2], jit[2], scale[2], minlerp, reset; int32_t tm, tap9; float hmin, motw, lag, boxmotw, hscale, mlo, mrcp, hsmov, afmot, bsmov, hcr, mvnear, range, pad[3]; } pc1 = {
                 {(float)iw, (float)ih}, {(float)ow, (float)oh}, {1.0f / iw, 1.0f / ih}, {1.0f / ow, 1.0f / oh}, {jx, jy}, {(float)ow / iw, sr < T.sfcap ? sr : T.sfcap}, minlerp, rst, 1, 1,
-                hmin, T.motw, T.lag, T.boxmotw, T.hscale, T.mlo, T.mhi > T.mlo ? 1.0f / (T.mhi - T.mlo) : 0.0f, hsmov, T.afmot, T.bsmov, T.hcr, T.mvnear, {0}};
+                hmin, T.motw, T.lag, T.boxmotw, T.hscale, T.mlo, T.mhi > T.mlo ? 1.0f / (T.mhi - T.mlo) : 0.0f, hsmov, T.afmot, T.bsmov, T.hcr, T.mvnear, range, {0}};
             _Static_assert(sizeof pc1 == 128 && sizeof pc3 == 128, "push constants");
             { VkImageView in[4] = {D.h[D.hc].view, D.mdc.view, D.ycc.view, D.ycc.view}; VkSampler sm[4] = {D.ls, D.ls, D.ns, D.ns}; dpass(cb, P_GUP, in, sm, D.h[cur].view, D.e.view, &pc1, ow, oh); }
             D.hc = cur;
@@ -338,10 +344,10 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
         // lies in the input rectangle (plus the jitter, as EASU and GSR2 read the colour): NVN2's DLSS keeps the colour's alpha, and a game may composite its output by it
         // (Fast Fusion's main menu: the 3D layer drawn over the menu with SRC_ALPHA blending); the upscalers above keep colour only
         uint32_t tw = s->w >> sl ? s->w >> sl : 1, th = s->h >> sl ? s->h >> sl : 1;
-        struct { uint32_t con0[4]; int32_t size[2], itm, enc; float abase[2], ascale[2], arcp[2], lo[2], hi[2]; int32_t pad[14]; } pr = {{fbits(sharp), 0, 0, 0}, {ow, oh}, 1, enc,
+        struct { uint32_t con0[4]; int32_t size[2], itm, enc; float abase[2], ascale[2], arcp[2], lo[2], hi[2], range; int32_t pad[13]; } pr = {{fbits(sharp), 0, 0, 0}, {ow, oh}, 1, enc,
             {sx + jx, sy + jy}, {(float)iw / ow, (float)ih / oh}, {1.0f / tw, 1.0f / th},
-            {sx + 0.5f, sy + 0.5f}, {sx + iw - 0.5f, sy + ih - 0.5f}, {0}};
-        _Static_assert(sizeof pr == 128 && offsetof(__typeof__(pr), lo) == 56, "dlss_rcas.comp push constants");
+            {sx + 0.5f, sy + 0.5f}, {sx + iw - 0.5f, sy + ih - 0.5f}, mode == 3 ? range : 1, {0}};
+        _Static_assert(sizeof pr == 128 && offsetof(__typeof__(pr), lo) == 56 && offsetof(__typeof__(pr), range) == 72, "dlss_rcas.comp push constants");
         VkImageView in[4] = {D.e.view, cv}; VkSampler sm[4] = {D.ns, D.ls}; dpass(cb, P_RCAS, in, sm, D.r.view, VK_NULL_HANDLE, &pr, ow, oh);
     }
     VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {ow, oh, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, dl, 0, 1}, {{dx, dy, 0}, {dx + ow, dy + oh, 1}}};

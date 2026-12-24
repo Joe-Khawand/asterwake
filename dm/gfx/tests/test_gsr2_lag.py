@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 DRIVER = Path(os.environ.get("SWIFTSHADER", Path.home() / "Library/Android/sdk/emulator/lib64/vulkan/libvk_swiftshader.dylib"))
 NDK = Path(os.environ.get("ANDROID_NDK_HOME", "/nonexistent"))
 HEADERS = [Path(os.environ["VULKAN_INCLUDE"])] if "VULKAN_INCLUDE" in os.environ else list(NDK.glob("toolchains/llvm/prebuilt/*/sysroot/usr/include"))
-STILL, WITH_MOTION_DATA, WITHOUT_MOTION_DATA, STILL_LINES = 0, 1, 2, 3
+STILL, WITH_MOTION_DATA, WITHOUT_MOTION_DATA, STILL_LINES, SMALL_LIGHTS = 0, 1, 2, 3, 4
 LAG = 0.7  # vka_dlss.c's clarity steps
 
 
@@ -40,6 +40,9 @@ class Gsr2Lag(unittest.TestCase):
 
     def test_lag_check_leaves_still_thin_lines_whole(self):
         self.assertLess(self.error(STILL_LINES, 0), 0.018)  # 0.015 without the check, 0.023 when it took the jitter for lag
+
+    def test_small_bright_lights_keep_their_light(self):
+        self.assertGreater(self.error(SMALL_LIGHTS, 0), 0.7)  # the share left; 0.2 while bright colours were squeezed at full scale
 
     def test_motion_data_is_followed(self):
         self.assertLess(self.error(WITH_MOTION_DATA, 0.7), 0.036)
