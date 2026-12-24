@@ -59,7 +59,7 @@ typedef struct {
     uint32_t magic, id; pthread_mutex_t mu; vpx_codec_ctx_t vpx; int vpx_ok; void *event; uint64_t submits, pictures;
     int codec; uint16_t w, h; mavc *avc; uint8_t *csd; size_t csd_n;   // H.264: VideoToolbox and the parameter sets Initialize gave
     mav1 *av1;   // AV1: VideoToolbox, or dav1d where the chip has no AV1 decoder (hle_movie_av1.c)
-    struct { cv_pool *pool; uint32_t pidx; int reg, filled; uint32_t gen, filled_gen; uint16_t w, h; int64_t ts; uint8_t eos, passed; } buf[CV_BUFS];   // passed: cv_pass
+    struct { cv_pool *pool; uint32_t pidx; int reg, filled; uint32_t gen, filled_gen; uint16_t w, h; int64_t ts; uint8_t eos, passed, first; } buf[CV_BUFS];   // passed: cv_pass; first: spt_first
     uint32_t fifo[8], fhead, fcount;          // acquirable indices
     uint32_t pend[CV_BUFS], phead, pcount;    // released, waiting for a picture
     vpx_image_t *held[CV_HOLDMAX]; int64_t held_ts[CV_HOLDMAX]; uint8_t held_eos[CV_HOLDMAX]; int nheld;
@@ -319,7 +319,7 @@ static void drain_from(cv_dec *d, int took, int before) {
             if (!d->pictures++) LOGQ(codec, "[codec] %s decoder %u: first picture %ux%u into buffer %u", k_cv_name[d->codec], d->id, b->w, b->h, i);
         } else { b->w = b->h = 0; b->ts = 0; b->eos = 1; d->eos_pending = 0; }
         if (b->eos) LOGQ(codec, "[codec] %s decoder %u: end of stream after %llu pictures", k_cv_name[d->codec], d->id, (unsigned long long)d->pictures);
-        b->filled = 1; b->passed = 0; b->filled_gen = b->gen; d->seen[i] = 0; d->st.nfill++;
+        b->filled = 1; b->passed = b->first = 0; b->filled_gen = b->gen; d->seen[i] = 0; d->st.nfill++;
         spt_fire(d, i);
     }
     if (d->nheld < held0 && d->th_ok) pthread_cond_signal(&d->qcv);   // pictures went to buffers: the decode thread may have room again (cv_worker)
@@ -587,7 +587,7 @@ static Result cv_dec_fin(void *t) {
 static Result cv_dec_reg(void *t, uint32_t i, void *pool, uint32_t pidx) {
     cv_dec *d = cv_of(t); if (!d || i >= CV_BUFS) { LOG("[RED] nn::codec::Register…DecoderBuffer index %u", i); return CV_R(2004); }
     pthread_mutex_lock(&d->mu);
-    d->buf[i].pool = pool_of(pool); d->buf[i].pidx = pidx; d->buf[i].reg = 1; d->buf[i].filled = 0; d->buf[i].gen = 0; d->buf[i].filled_gen = 0; d->buf[i].passed = 0;
+    d->buf[i].pool = pool_of(pool); d->buf[i].pidx = pidx; d->buf[i].reg = 1; d->buf[i].filled = 0; d->buf[i].gen = 0; d->buf[i].filled_gen = 0; d->buf[i].passed = d->buf[i].first = 0;
     if (d->fcount < 8) { d->fifo[(d->fhead + d->fcount) % 8] = i; d->fcount++; } else LOG("[RED] nn::codec: acquirable queue full at register %u", i);
     cv_startup_call(d, "register", (int)i, 0);
     pthread_mutex_unlock(&d->mu);
@@ -627,7 +627,8 @@ static Result cv_dec_reset(void *t, const char *call) {   // Stop / Flush: pictu
 // DM_CODEC_STOP_FENCES=0: they wait for a picture, as before
 static void cv_pass(cv_dec *d, uint32_t i) {   // decoder lock held
     static int on = -1; if (on < 0) { const char *e = getenv("DM_CODEC_STOP_FENCES"); on = !(e && *e == '0'); }
-    if (!on || !d->buf[i].reg || d->buf[i].filled_gen >= d->buf[i].gen) return;
+    if (!d->buf[i].first && (!on || !d->buf[i].reg || d->buf[i].filled_gen >= d->buf[i].gen)) return;
+    d->buf[i].first = 0;
     d->buf[i].filled_gen = d->buf[i].gen; d->buf[i].passed = 1; spt_fire(d, i);
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) LOGQ(codec, "[codec] %s decoder %u is stopped: the sync handle of unfilled buffer %u counts as reached", k_cv_name[d->codec], d->id, i);
 }
@@ -646,7 +647,7 @@ static Result cv_dec_start(void *t) {
     { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) LOGQ(codec, "[codec] %s decoder %u started at %.1f s", k_cv_name[d->codec], d->id, dm_rel_s()); }
     pthread_mutex_lock(&d->mu);
     d->stopped = 0;
-    for (int i = 0; i < CV_BUFS; i++) if (d->buf[i].passed) { d->buf[i].passed = 0; d->buf[i].filled_gen = d->buf[i].gen - 1; }   // (cv_pass)
+    for (int i = 0; i < CV_BUFS; i++) if (d->buf[i].passed && d->buf[i].gen) { d->buf[i].passed = 0; d->buf[i].filled_gen = d->buf[i].gen - 1; }   // (cv_pass)
     if (d->event && !d->input_ended && cv_load(d) < cv_ready_at(d)) hle_signal_system_event(d->event);
     cv_startup_call(d, "start", -1, 0);
     pthread_mutex_unlock(&d->mu);
@@ -866,7 +867,8 @@ static void cv_dec_rel(void *t, uint32_t i, cv_sync sync) {
     pthread_mutex_lock(&d->mu);
     if (d->picture_trace) LOG("[codec-trace] release session=%d buf=%u gen=%u fence=%08x/%u/%u/%u ns=%llu",
         d->seq, i, d->buf[i].gen, sync.magic, sync.dec, sync.idx, sync.gen, (unsigned long long)now_ns());
-    d->buf[i].gen++; d->buf[i].filled = 0; d->buf[i].passed = 0;
+    d->buf[i].gen++; d->buf[i].filled = 0; d->buf[i].passed = d->buf[i].first = 0;
+    cv_drop_index(d->pend, &d->phead, &d->pcount, CV_BUFS, i);   // once in the queue: a stopped decoder's buffers are released again and again, unfilled
     if (d->pcount < CV_BUFS) { d->pend[(d->phead + d->pcount) % CV_BUFS] = i; d->pcount++; }
     if (d->fcount < 8) { d->fifo[(d->fhead + d->fcount) % 8] = i; d->fcount++; } else LOG("[RED] nn::codec: acquirable queue full at release %u", i);
     drain(d, 0);
@@ -879,10 +881,10 @@ static void cv_dec_rel(void *t, uint32_t i, cv_sync sync) {
 // DM_CODEC_FIRST_FILL=0: 3604 as before. Decoder lock held
 static void cv_first_fill(cv_dec *d, uint32_t i) {
     static int on = -1; if (on < 0) { const char *e = getenv("DM_CODEC_FIRST_FILL"); on = !(e && *e == '0'); }
-    if (!on || !d->buf[i].reg || d->buf[i].gen || d->buf[i].filled || d->pcount) return;
+    if (!on || !d->buf[i].reg || d->buf[i].gen || d->buf[i].filled || (d->pcount && !d->buf[i].first)) return;
     struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl); dl.tv_nsec += 200000000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
     uint32_t gen = d->qgen;
-    while (!d->nheld && d->nq && gen == d->qgen && !d->quit && !pthread_cond_timedwait(&d->idle, &d->mu, &dl)) {}
+    while (!d->nheld && !d->buf[i].filled && d->nq && gen == d->qgen && !d->quit && !pthread_cond_timedwait(&d->idle, &d->mu, &dl)) {}
     if (!d->nheld || d->pcount || d->buf[i].gen || d->buf[i].filled) return;
     d->pend[d->phead] = i; d->pcount = 1; drain(d, 0);
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) LOGQ(codec, "[codec] %s decoder %u: initial buffer %u read before its first release: it takes the first picture", k_cv_name[d->codec], d->id, i);
@@ -1042,14 +1044,13 @@ HLE_FORCE("_ZN2nn5codec3sdk34MakeDecodeImagePreferenceForCompatEttNS0_24VideoDec
 static bool sync_reached(const cv_sync *s) {
     if (s->magic == DM_SYNC_NEVER) return false;   // GameChat's camera pictures: no camera (hle_misc.c)
     if (s->magic != CV_SYNC) { static int once; if (!once++ && (s->magic || s->dec)) LOG("[RED] nn::codec: a sync handle the host did not make (%#x): signalled", s->magic); return true; }
-    if (!s->gen) return true;
     pthread_mutex_lock(&g_cv_mu);   // held until the decoder's lock is: FinalizeVp9Decoder cannot free it in between
     cv_dec *d = s->dec && s->dec <= 16 ? g_cv[s->dec - 1] : NULL;
     bool r = true;
     if (d && s->idx < CV_BUFS) {
         pthread_mutex_lock(&d->mu);
         // Release clears the current picture's properties; earlier completed fences stay signalled.
-        r = d->buf[s->idx].filled_gen >= s->gen;
+        r = d->buf[s->idx].filled_gen >= s->gen && !(d->buf[s->idx].first && !s->gen);   // first: spt_first
         if (!r && cv_stat_on()) d->st.none++;
         pthread_mutex_unlock(&d->mu);
     }
@@ -1067,12 +1068,34 @@ HLE_FORCE("_ZN2nn6syncpt3sdk25InitializeMultiWaitHolderEPNS_2os19MultiWaitHolder
     static void (*init)(void *, void *); if (!init && !(init = guest_sym("_ZN2nn2os25InitializeMultiWaitHolderEPNS0_19MultiWaitHolderTypeEPNS0_15SystemEventTypeE"))) die("nn::os::InitializeMultiWaitHolder(SystemEventType) missing");
     init(holder, e);
 }
+// A client that asks for an event on a buffer it registered and never released is told when the first picture is in it, as if it had released the buffer. Signalled at once, the
+// event woke the worker of nn::movie's player (built into the game) for an empty buffer. It gives that back only while the player is not started; if Start came first it read the
+// picture's properties instead, kept 3604 as the player's error and the game went on with a null picture (Kirby Air Riders 1.3.3 main+0xc5f09c, main+0xc624d8: once in three
+// starts on the Thor). The worker holds the lock Submit needs, so cv_first_fill cannot wait for a picture there. A client that polls the handle and asks for no event sees it
+// reached, as before. DM_CODEC_FIRST_EVENT=0: signalled at once, as before
+static void spt_first(const cv_sync *s) {
+    static int on = -1; if (on < 0) { const char *e = getenv("DM_CODEC_FIRST_EVENT"); on = !(e && *e == '0'); }
+    if (!on || s->magic != CV_SYNC || s->gen || !s->dec || s->dec > 16 || s->idx >= CV_BUFS) return;
+    pthread_mutex_lock(&g_cv_mu);
+    cv_dec *d = g_cv[s->dec - 1];
+    if (d) {
+        pthread_mutex_lock(&d->mu);
+        typeof(d->buf[0]) *b = &d->buf[s->idx];
+        if (b->reg && !b->gen && !b->filled && !b->first && !d->stopped && d->pcount < CV_BUFS) {
+            b->first = 1; d->pend[(d->phead + d->pcount) % CV_BUFS] = s->idx; d->pcount++;
+            drain(d, 0);
+        }
+        pthread_mutex_unlock(&d->mu);
+    }
+    pthread_mutex_unlock(&g_cv_mu);
+}
 HLE_FORCE("_ZN2nn6syncpt3sdk21RequestSyncPointEventEPNS1_18SyncPointEventTypeERKNS1_15SyncPointHandleE", "signalled when the decoder fills the awaited buffer",
           Result, h_spt_request, void *e, const cv_sync *s) {
     spt_unarm(e); hle_clear_system_event(e);
     SPT(e)->want = *s; SPT(e)->armed = 1;
     pthread_mutex_lock(&g_spt_mu); int k = 0; while (k < 64 && g_spt[k]) k++; if (k < 64) g_spt[k] = e; pthread_mutex_unlock(&g_spt_mu);
     if (k == 64) { LOG("[RED] nn::syncpt: more than 64 armed events: signalled at once"); hle_signal_system_event(e); return 0; }
+    spt_first(s);
     if (sync_reached(s)) { spt_unarm(e); hle_signal_system_event(e); }
     return 0;
 }

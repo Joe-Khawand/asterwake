@@ -117,6 +117,14 @@ The SDK's movie library (`movie::Decoder`, `movie::Extractor`), which the host t
 - **Found on:** Mario Strikers: Battle League.
 - **Open:** 2 runs in 12 still crashed on one Mac (none in 30 on another), both after `GetOutputBuffer`, which in texture mode still writes the whole frame on the caller (`md_out_tex`) where the SDK starts a GPU copy and returns.
 
+### A worker woken for a decoder buffer that has no picture yet
+
+- **Symptom:** Android: the game crashes within milliseconds of `VP9 decoder N started`, before that decoder's `first picture` line, reading address `0x88` (Kirby Air Riders 1.3.3, `pc=main+0xc624d8 lr=main+0x2ed4af4`). Rare: once in three starts on the Thor, 2026-12-24, and once in Preview 6.
+- **Cause:** a race in `nn::movie`'s player, which is built into the game. It asks for a sync point event on each buffer it registers. The host signalled the event at once for the empty buffer, which wakes a worker that gives the buffer back, but only while the player is not started. When Start came first, the worker (`main+0xc5f09c`) read the picture's properties, stored the 3604 it got as the player's error (`+0xf80`), and the next request for a picture returned `0x7b` with none (`main+0xc5ec40`). The film thread only expects `0x7a` and used the null picture. The worker holds the lock that Submit needs, so waiting for a picture inside the read (`cv_first_fill`) cannot help there.
+- **Fix:** the event of a buffer never released comes with its first picture (`spt_first` in `hle_codec_video.c`; `DM_CODEC_FIRST_EVENT=0`: at once, as before). Stop still signals it. A client that polls the handle without an event sees it reached, as before.
+- **Checked:** `t_codec_video.c` `test_initial_buffer_event`, which fails without the fix. No device run yet.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md), prepared without its profile. The profile's patch at `main+0xc5f0e8` covers the same race, for build 1.3.3 only.
+
 ### End-of-stream packets with no data, and deleted decoders
 
 - **Symptom:** decoding the end-of-stream packet gave VideoToolbox −12909 and AudioToolbox −50.
