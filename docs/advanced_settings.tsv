@@ -51,6 +51,7 @@ DM_CHEATS_ANY_BUILD	developer	Packing			text			both
 DM_CHEATS_DEBUG	developer	Diagnostics			text			both							
 DM_CHEATS_ON	developer	Packing			text			both							
 DM_CHEATS_WINDOW	internal	Packing			text			both						Mac or iOS only	
+DM_CODEC_FIRST_EVENT	developer	Game			text			both							
 DM_CODEC_FIRST_FILL	developer	Game			text			both							
 DM_CODEC_PICTURE_TRACE	developer	Diagnostics			text			both							
 DM_CODEC_PREVIEW_GATE	developer	Diagnostics			text			both							
@@ -578,6 +579,7 @@ DM_VK_CHUNK_PASS	developer	Graphics			text			both
 DM_VK_CLASSIC_RP	advanced	Performance	Classic render passes		toggle			game		Game settings > Older drawing method					
 DM_VK_CLIP_CONTROL	developer	Graphics			text			both							
 DM_VK_COALESCE_PCT	developer	Graphics			text			both							
+DM_VK_COARSE_SURFACES	developer	Graphics			text		Off	both							
 DM_VK_COPY_FMT	developer	Graphics			text		1	both							
 DM_VK_COPY_SLICES	developer	Graphics			text			both							
 DM_VK_COUNT_STATS	developer	Graphics			text			both							
@@ -1005,7 +1007,6 @@ DM_VK_SCRATCH_READY	developer	Graphics			text			both
 DM_VK_SCRATCH_SMALL	developer	Graphics			text			both							
 DM_VK_SET_NULLS	developer	Diagnostics			text			both							
 DM_VK_SHADER_STATS	developer	Diagnostics			text			both							
-DM_VK_COARSE_SURFACES	developer	Graphics			text		Off	both							
 DM_VK_SHADING_RATE	developer	Graphics			text		On with Turnip; off elsewhere	both							
 DM_VK_SHARED_SPILL_MB	developer	Graphics			text			both							
 DM_VK_SHLIB	developer	Diagnostics			text			both							
@@ -1085,6 +1086,7 @@ DM_VK_UB_SHADOWS	developer	Graphics			text			both
 DM_VK_UNPLACE_ASYNC	developer	Graphics			text		1 with Turnip, 0 (off) with other drivers	both							
 DM_VK_UNPLACE_REMAP	developer	Diagnostics			text			both							
 DM_VK_UNPLACE_SPARSE	developer	Memory			text			both							
+DM_VK_UPLOAD_ASYNC	developer	Graphics			text			both							
 DM_VK_UPLOAD_BATCH	developer	Graphics			text			both							
 DM_VK_UPLOAD_BATCH_MB	developer	Graphics			text			both							
 DM_VK_UPLOAD_INFLIGHT_MB	developer	Graphics			text			both							

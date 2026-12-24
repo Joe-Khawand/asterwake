@@ -1,4 +1,5 @@
-// Large texture uploads deswizzled on several threads: vka_tex.c's parts and helper threads (included there once, and by dm/gfx/tests/t_upmt.c)
+// Large texture uploads deswizzled on several threads, and whole first uploads beside the recording: vka_tex.c's parts, jobs and helper threads (included there once, and by
+// dm/gfx/tests/t_upmt.c and t_upjob.c)
 typedef struct { const nvn_texdesc *d; const uint8_t *src; uint8_t *dst; size_t pitch; uint32_t lv, ly, y0, y1; _Atomic int *bad; } up_part;   // bad: its piece's flag
 // Publish, claim and retire under mu so a late helper always takes its part and completion count from the same batch.
 static struct { pthread_mutex_t mu; pthread_cond_t cv, done_cv; up_part *p; uint32_t n, next; _Atomic uint32_t done; _Atomic int fail; uint64_t gen; int nth; } UP = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER};
@@ -40,24 +41,101 @@ static void up_run(int helper) {   // take parts until none is left
         atomic_fetch_add_explicit(&g_ra_helper_min, b.ru_minflt - a.ru_minflt, memory_order_relaxed);
     }
 }
+// ---- Whole uploads beside the calling thread (DM_VK_UPLOAD_ASYNC) ----
+// A new texture's upload is: write-protect its storage, read it, deswizzle it into staging. The replay thread did all of it before it went on recording. Each protection takes
+// the process's memory map lock for writing, and while a game streams, other threads hold that lock for their page faults: 0.2 to 0.7 ms a texture (Ocarina of Time on an
+// Adreno 740: 6 to 21 ms of protection and 8 to 20 ms of copying in single frames of 51 to 75 ms). The copy commands only need the staging filled when the upload batch goes to
+// the queue, so a helper does the whole job, in the same order (protect, then read: a write after the protection is seen, one before it is in what is read), and vka_up_flush
+// waits for the jobs of its batch (up_batch_wait). A pool's Finalize waits for them too (vka_tex_uploads_done): its memory may be unmapped afterwards. The image keeps a
+// reference for the edge hashes, which are taken in the job too (up_settle)
+typedef struct up_job {
+    struct up_job *next; nvn_texdesc d; const uint8_t *mem; size_t len; const void *span; uint64_t stamp;   // d: a copy, the texture object may go before the job runs
+    up_part *p; uint32_t n;
+    int edges, chain, edged, bad, refs, done; uint64_t edge_h[2];   // edges: hash them (edge_take); refs and done under UP.mu
+} up_job;
+static struct { up_job *head, *tail; uint32_t open; uint64_t work; } UJ;   // under UP.mu: jobs not taken yet; those not done; the time the helpers spent on this batch's
+static struct { uint32_t n; uint64_t work, wait; } g_uj_frame;             // the long-frame line's (under UP.mu)
+static void up_job_drop_locked(up_job *j) { if (!--j->refs) { free(j->p); free(j); } }
+static void up_job_drop(up_job *j) { pthread_mutex_lock(&UP.mu); up_job_drop_locked(j); pthread_mutex_unlock(&UP.mu); }
+static void up_job_run(up_job *j) {
+    nvn_dirty_protect(j->mem, j->len);
+    // As the replay thread's own uploads (unmapped_content): storage the guest unmapped meanwhile reads as zeros
+    uint8_t *c = NULL;
+    if (dm_guest_unmapped((uintptr_t)j->mem, j->len)) { if ((c = malloc(j->len))) dm_guest_read_mapped(c, (uintptr_t)j->mem, j->len); else j->bad = 1; }
+    if (!j->bad) for (uint32_t i = 0; i < j->n; i++) { up_part *q = &j->p[i]; if (nvn_deswizzle_rows(q->d, q->lv, q->ly, c ? c : q->src, q->dst, q->pitch, q->y0, q->y1)) j->bad = 1; }
+    free(c);
+    if (j->bad) VRED_ONCE("a texture's upload beside the recording failed (%zu bytes at %p)", j->len, (const void *)j->mem);
+    if (j->edges && !j->bad) j->edged = edge_take(j->mem, j->len, j->span, j->stamp, j->chain, j->edge_h);
+}
+static int up_job_next_locked(int helper) {   // runs the oldest job not taken yet; 0 = none. Called and returns with UP.mu held
+    up_job *j = UJ.head; if (!j) return 0;
+    if (!(UJ.head = j->next)) UJ.tail = NULL;
+    pthread_mutex_unlock(&UP.mu);
+    uint64_t t0 = now_ns(); up_job_run(j); t0 = now_ns() - t0;
+    pthread_mutex_lock(&UP.mu);
+    if (helper) UJ.work += t0;
+    g_uj_frame.work += t0; j->done = 1; UJ.open--;
+    free(j->p); j->p = NULL;   // (the image may keep the job for its hashes)
+    up_job_drop_locked(j);
+    pthread_cond_broadcast(&UP.done_cv);
+    return 1;
+}
 static void *up_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-upload"); vka_fp_host("vk-upload");
     uint64_t seen = 0;
     for (;;) {
-        pthread_mutex_lock(&UP.mu); while (UP.gen == seen) pthread_cond_wait(&UP.cv, &UP.mu); seen = UP.gen; pthread_mutex_unlock(&UP.mu);
+        pthread_mutex_lock(&UP.mu);
+        while (UP.gen == seen) if (!up_job_next_locked(1)) pthread_cond_wait(&UP.cv, &UP.mu);   // (a parallel upload goes first: its caller stands still)
+        seen = UP.gen; pthread_mutex_unlock(&UP.mu);
         up_run(1);
     }
     return NULL;
 }
+static int up_helpers(int want) {   // g_up_one held: starts what is missing; how many run
+    if (want > 6) want = 6;
+    while (UP.nth < want) { pthread_t th; if (pthread_create(&th, NULL, up_main, NULL)) break; pthread_detach(th); UP.nth++; }
+    return UP.nth;
+}
+// The job to the helpers, with the caller's reference and the queue's. 0 = no helper, or they were late a moment ago (the caller uploads as before)
+static int up_job_ready(void) {
+    int want = VKA_ENV("DM_VK_UPLOAD_MT", 3); if (want <= 0 || now_ns() < atomic_load_explicit(&g_upmt_off_until, memory_order_relaxed)) return 0;
+    if (pthread_mutex_trylock(&g_up_one)) return 0;
+    int n = up_helpers(want); pthread_mutex_unlock(&g_up_one);
+    return n > 0;
+}
+static void up_job_queue(up_job *j) {
+    pthread_mutex_lock(&UP.mu);
+    j->refs = 2; j->next = NULL;
+    if (UJ.tail) UJ.tail->next = j; else UJ.head = j;
+    UJ.tail = j; UJ.open++; g_uj_frame.n++;
+    pthread_cond_signal(&UP.cv);
+    pthread_mutex_unlock(&UP.mu);
+}
+// Until job j is done, or with NULL every job queued so far; help: the caller runs those no helper has begun. The time it stood still
+static uint64_t up_jobs_wait(const up_job *j, int help) {
+    uint64_t w = 0;
+    pthread_mutex_lock(&UP.mu);
+    while (j ? !j->done : UJ.open != 0) {
+        if (help && up_job_next_locked(0)) continue;
+        uint64_t t0 = now_ns(); pthread_cond_wait(&UP.done_cv, &UP.mu); w += now_ns() - t0;
+    }
+    pthread_mutex_unlock(&UP.mu);
+    return w;
+}
+// Before the upload batch goes to the queue. Waiting for a helper that lost its core is worth it only while the helpers took more off the caller than it now waits: else
+// uploads stay on the calling thread for UPMT_BACKOFF_NS, as after a late part
+static void up_batch_wait(void) {
+    uint64_t w = up_jobs_wait(NULL, 1); int late_us = VKA_ENV("DM_VK_UPLOAD_MT_LATE_US", 2000);
+    pthread_mutex_lock(&UP.mu); uint64_t work = UJ.work; UJ.work = 0; g_uj_frame.wait += w; pthread_mutex_unlock(&UP.mu);
+    if (late_us > 0 && w > (uint64_t)late_us * 1000 && w > work) atomic_store_explicit(&g_upmt_off_until, now_ns() + UPMT_BACKOFF_NS, memory_order_relaxed);
+}
 // 1 = done in parallel (fail: a piece could not be deswizzled); 0 = not here (the caller does it piece by piece)
 static int up_parallel(up_part *p, uint32_t n, uint64_t bytes, int *fail) {
     int want = VKA_ENV("DM_VK_UPLOAD_MT", 3); if (want <= 0 || n < 2) return 0;
-    if (want > 6) want = 6;
     int late_us = VKA_ENV("DM_VK_UPLOAD_MT_LATE_US", 2000);
     if (late_us > 0 && bytes < UPMT_SMALL && now_ns() < atomic_load_explicit(&g_upmt_off_until, memory_order_relaxed)) { atomic_fetch_add_explicit(&g_upmt_backed, 1, memory_order_relaxed); return 0; }
     if (pthread_mutex_trylock(&g_up_one)) return 0;
-    while (UP.nth < want) { pthread_t th; if (pthread_create(&th, NULL, up_main, NULL)) break; pthread_detach(th); UP.nth++; }
-    if (!UP.nth) { pthread_mutex_unlock(&g_up_one); return 0; }
+    if (!up_helpers(want)) { pthread_mutex_unlock(&g_up_one); return 0; }
     pthread_mutex_lock(&UP.mu);
     atomic_store(&UP.fail, 0); atomic_store(&UP.done, 0); UP.p = p; UP.next = 0; UP.n = n; UP.gen++;
     pthread_cond_broadcast(&UP.cv);
@@ -76,7 +154,8 @@ static int up_parallel(up_part *p, uint32_t n, uint64_t bytes, int *fail) {
 // The long-frame line's detail, read (and cleared) every frame: a longest part with little CPU time is a thread that had no core, not a slow copy
 void vka_tex_mt_frame(char *out, size_t n) {
     static uint64_t backed0;
-    pthread_mutex_lock(&UP.mu); uint64_t w = g_upmt_worst.wait, p = g_upmt_worst.part, c = g_upmt_worst.cpu; int h = g_upmt_worst.helper; g_upmt_worst.wait = g_upmt_worst.part = 0; pthread_mutex_unlock(&UP.mu);
+    pthread_mutex_lock(&UP.mu); uint64_t w = g_upmt_worst.wait, p = g_upmt_worst.part, c = g_upmt_worst.cpu; int h = g_upmt_worst.helper; g_upmt_worst.wait = g_upmt_worst.part = 0;
+    uint32_t jn = g_uj_frame.n; uint64_t jw = g_uj_frame.work, jt = g_uj_frame.wait; g_uj_frame.n = 0; g_uj_frame.work = g_uj_frame.wait = 0; pthread_mutex_unlock(&UP.mu);
     uint64_t b = atomic_load_explicit(&g_upmt_backed, memory_order_relaxed), k = b - backed0; backed0 = b;
-    if (n) snprintf(out, n, "; parallel deswizzle: longest wait %.1f, longest part over 1 ms %.1f (%s, %.1f on a core), kept on one thread %llu", w / 1e6, p / 1e6, p ? h ? "helper" : "caller" : "none", p ? c / 1e6 : 0.0, (unsigned long long)k);
+    if (n) snprintf(out, n, "; parallel deswizzle: longest wait %.1f, longest part over 1 ms %.1f (%s, %.1f on a core), kept on one thread %llu; whole uploads beside the recording %u (%.1f ms of work, waited for %.1f)", w / 1e6, p / 1e6, p ? h ? "helper" : "caller" : "none", p ? c / 1e6 : 0.0, (unsigned long long)k, jn, jw / 1e6, jt / 1e6);
 }

@@ -598,6 +598,7 @@
     X(DM_VK_UNPLACE_ASYNC,        V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, mem, "", 0, "1: the give-back worker waits for the GPU fence, then returns detached heap/alias pool pages to anonymous memory; also puts the exported alias ahead of a driver's placed maps when it works (vka_dev.c)") \
     X(DM_VK_UNPLACE_REMAP,       0, live, mem, "", 0, "1: giving back a memory pool maps its Vulkan memory again where the driver likes before moving the anonymous...") \
     X(DM_VK_UNPLACE_SPARSE,      0, live, mem, "", 0, "Copy back only populated pages when returning pool memory.") \
+    X(DM_VK_UPLOAD_ASYNC,        1, live, tex, "", 0, "=0: write-protects and deswizzles a new texture on the replay thread, not on the vk-upload helpers beside it") \
     X(DM_VK_UPLOAD_BATCH,        1, live, tex, "", 0, "=0: records a new image's first content into the submission being recorded instead of an upload batch whose...") \
     X(DM_VK_UPLOAD_BATCH_MB,     VKS_AT_USE, live, tex, "", 0, "=<MiB>: the staging an upload batch takes before it goes to the queue (64 MiB, 16 during Strong load staging)") \
     X(DM_VK_UPLOAD_INFLIGHT_MB,  VKS_AT_USE, live, tex, "", 0, "=<MiB>: the batch staging in flight above which the replay thread waits for the oldest upload batch (256 MiB, 32 during Strong load staging)") \

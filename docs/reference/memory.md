@@ -540,6 +540,15 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Check:** `make -C dm/gfx/tests GAME=<id> t_dirty_hold`, then `./t_dirty_hold`: unrelated ranges go on during a hold, touching ones wait and land after it, and the unrelated one waits with the switch at 0. In a `[longframe]` line, `all write protection waited` gives the time still spent waiting.
 - **Open:** how much of the time this removes on a phone is not measured.
 
+### New textures hold up the thread that records the draws (Android)
+
+- **Symptom:** groups of long frames in the first seconds after an area loads or while the game streams. Their `[longframe]` lines show tens of new images, 17 to 41 ms of `first content`, a third to a half of it `write protection`, and hundreds of major page faults in the process.
+- **Cause:** each new texture is stamped, write-protected (`mprotect`) and deswizzled on the replay thread. `mprotect` needs the process's memory map lock for writing. While the game streams, its other threads hold that lock for page faults that wait for storage or swap, so one protection takes 0.2 to 0.9 ms instead of about 0.015 ms, one texture after the other.
+- **Fix:** `DM_VK_UPLOAD_ASYNC` (live, on; `vka_upmt.h` "Whole uploads beside the calling thread"). The replay thread takes the staging, records the copy commands and goes on; a `vk-upload` helper protects the pages, reads them and fills the staging. The upload batch goes to the queue only once its jobs are done (`vka_up_flush`), and the replay thread runs those no helper has begun. The order stays stamp, protect, read, so a write during the read makes the texture upload again. `nvnMemoryPoolFinalize` waits for the jobs, because the game may unmap the pool's memory afterwards. Textures of 4 MiB or more (already split among the helpers), sparse ones, video, and changed textures that upload again stay as they were. If the wait for a helper is longer than the work it took over, uploads stay on the replay thread for 250 ms.
+- **Check:** `make -C dm/gfx/tests GAME=<id> t_upmt t_upjob`, then `./t_upmt` and `./t_upjob`: uploads race with writes, writes after the read are seen, and a pool's end waits for the helpers. Over a captured Mario Kart World frame on the Mac, all 39,124 pieces copied into staging were the same with the switch on and off, 34,021 of them made by helpers. In a `[longframe]` line, `whole uploads beside the recording N (X ms of work, waited for Y)` says what the helpers took over and what the replay thread still waited.
+- **Open:** the gain on a phone is not measured. From older logs: 38 frames of 50 ms or more would be 25 in Hyrule Field, 72 would be 47 in Castle Town.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game), Hyrule Field right after it loads.
+
 ### Upload staging grows within one Vulkan submission (Android)
 
 - **Symptom:** on the phone, a game is stopped by the low-memory killer before its first frame, or `MemAvailable` falls under a few hundred MB, while textures are first uploaded. `memory:` lines (`DM_VK_MEMLOG`, every 512 MiB of growth) show scratch rising by hundreds of MiB per line.
@@ -761,7 +770,7 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Fix:** `HomeKeeper.java`, every game: the game process holds a provider of the keyboard in use and of Play services, as it already did for the Recents app, which ranks them with the game. Only a provider that any app may use, in the app's main process, is taken. The log says `kept beside the game: <app> held by <provider>`, or that it has none.
 - **Check:** in the phone's event log (`logcat -b events`), the `am_proc_died` lines of these two apps during a run.
 - **Open:** not run on a phone. Which of the two offer such a provider is not known, and it depends on the keyboard. What takes the memory itself is a separate matter.
-- **Found on:** [Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) on a 16 GB AYN Thor, 2026-12-24: 13 closings of each in 17 minutes. 38 of 78 frames of 50 ms or more came within 3 s after a closing, which is 18 % of the time.
+- **Found on:** [Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) on a 16 GB AYN Thor, 2026-12-24: 13 closings of each in 17 minutes. 38 of 78 frames of 50 ms or more came within 3 s after a closing, which is 18 % of the time. In the scheduler recordings of four Castle Town walks, other processes held 2 or more of the 8 cores in 25 of 42 such frames, 4 or more in 18, and the game was down to about 2.
 
 ### A 12 GB Snapdragon 8 Gen 2 runs out with gigabytes free (Android)
 
