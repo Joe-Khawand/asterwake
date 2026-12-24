@@ -4,7 +4,7 @@
 // The passes, internal images and constants follow AMD's ffx_fsr3upscaler.cpp (FidelityFX SDK 1.1.4, FSR 3.1.4); the shaders (fsr3/*.h, dm/third_party/fidelityfx-fsr3, MIT) are
 // the SDK's GLSL passes compiled for reversed depth, HDR colour, render-size motion vectors, no half precision, the SPD passes with and without wave operations. Rebuilt and checked by dm/tools/fsr3_shaders.py.
 // Here each pass is a compute pipeline with push descriptors (set 0: its bindings in the SDK's order, then the point and linear samplers at 1000 and 1001), recorded into the
-// replay's command buffer where the game's DLSS evaluation is. Every image stays in GENERAL. DM_VK_DLSS=4 picks it (the Upscaler row's FSR 3.1) (the caller then uses FSR 1 or the linear copy)
+// replay's command buffer where the game's DLSS evaluation is. Every image stays in GENERAL. DM_VK_DLSS=4 picks it (the default, the Upscaler row's FSR 3.1); when it cannot run the caller uses GSR 2
 #if defined(__ANDROID__)
 #include "vka.h"
 #include <float.h>
@@ -108,7 +108,7 @@ static int tex_make(f3_tex *t, VkFormat fmt, uint32_t w, uint32_t h, uint32_t le
     return 1;
 }
 
-// What the passes need from the device, checked before anything is made (the caller then uses FSR 1): push descriptors (every pass binds that way), the storage image features
+// What the passes need from the device, checked before anything is made (the caller then uses GSR 2): push descriptors (every pass binds that way), the storage image features
 // the SPIR-V declares (StorageImageExtendedFormats, StorageImageWriteWithoutFormat; vka_dev.c enables every feature the device has, so supported means enabled), and each
 // internal format as a sampled + storage image (R32_UINT also with atomics: the pyramids' counter and the previous depth)
 static const VkFormat g_storage_fmts[] = {VK_FORMAT_R8_UNORM, VK_FORMAT_R16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16_SFLOAT,
@@ -147,7 +147,7 @@ static int f3_ready(void) {
     if (F.state) return F.state > 0;
     F.state = -1;
     const char *miss = f3_missing();
-    if (miss) { VRED("FSR 3.1: the device lacks %s; the scene is scaled with FSR 1", miss); return 0; }
+    if (miss) { VRED("FSR 3.1: the device lacks %s; the scene is scaled with GSR 2", miss); return 0; }
     VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST, .minFilter = VK_FILTER_NEAREST, .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
         .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
         .maxAnisotropy = 1, .maxLod = VK_LOD_CLAMP_NONE};
@@ -194,7 +194,7 @@ static int f3_ready(void) {
     if (!r) r = vk.vkAllocateMemory(V.dev, &ai, NULL, &F.ubo_mem);
     if (!r) r = vk.vkBindBufferMemory(V.dev, F.ubo, F.ubo_mem, 0);
     if (!r) r = vk.vkMapMemory(V.dev, F.ubo_mem, 0, VK_WHOLE_SIZE, 0, (void **)&F.ubo_map);
-    if (r) { VRED("FSR 3.1: setup %d; the scene is scaled with FSR 1", r); f3_teardown(); return 0; }
+    if (r) { VRED("FSR 3.1: setup %d; the scene is scaled with GSR 2", r); f3_teardown(); return 0; }
     F.state = 1;
     VLOGQ(present, "FSR 3.1 upscaler ready (DLSS replacement; pyramids %s; DM_VK_DLSS=4, DM_VK_FSR3_SHARP sharpness 0-1)", quads ? "with quad shuffles" : "wave-free");
     return 1;

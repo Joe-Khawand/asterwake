@@ -110,7 +110,7 @@
     X(DM_VK_DISPATCH_SKIP_KEY,   VKS_AT_USE, live, draw, "", 0, "=<hex key>[,…]: the dispatches of those compute shaders are recorded without their vkCmdDispatch, as...") \
     X(DM_VK_DISP_OBJ,            VKS_AT_USE, env, draw, "", 0, "=<hex key>[,…] or 1: (Android, restart) takes each dispatch of those shaders as one object's, known by the...") \
     X(DM_VK_DISP_OBJ_EVERY,      600, live, draw, "", 0, "=<frames>: with DM_VK_DISP_OBJ, the frames between its lines (default 600)") \
-    X(DM_VK_DLSS,                3, live, present, "", 0, "DLSS replacement, including experimental FSR 4.1 Lite (5)") \
+    X(DM_VK_DLSS,                4, live, present, "", 0, "DLSS replacement, including experimental FSR 4.1 Lite (5)") \
     X(DM_VK_DLSS_JX,             1, live, present, "", 0, "the sign of the DLSS jitter's x for the stand-in upscalers (default 1; -1 for A/B)") \
     X(DM_VK_DLSS_JY,             1, live, present, "", 0, "the sign of the DLSS jitter's y for the stand-in upscalers (default 1; -1 for A/B)") \
     X(DM_VK_DLSS_SHARP,          15, live, present, "", 0, "=<0..100>: the DLSS stand-in's RCAS sharpening; the launcher's Temporal sharpness (0..30) for dlss_standin...") \

@@ -27,14 +27,15 @@ public final class PanelJvmTest {
         check(DlssTune.SHARPS.length == 7 && DlssTune.SHARPS[DlssTune.SHARP_DEFAULT] == 15 && DlssTune.SHARPS[6] == 30 && DlssTune.sharpName(0).equals("Off"), "sharpness steps");
         check(DlssTune.lines(2, DlssTune.SHARP_DEFAULT).equals(java.util.List.of("DM_VK_GSR2_CLARITY=2", "DM_VK_DLSS_SHARP=15", "DM_VK_FSR3_SHARP=0.50")), "default lines");
         check(DlssTune.lines(4, 0).equals(java.util.List.of("DM_VK_GSR2_CLARITY=4", "DM_VK_DLSS_SHARP=0", "DM_VK_FSR3_SHARP=0.00")) && DlssTune.lines(9, -1).equals(DlssTune.lines(2, 3)), "lines, out of range");
-        // Its Upscaler row (dlss_mode): GSR 2 the default, then FSR 1, bilinear -> DM_VK_DLSS 3 / 2 / 1; unset or unknown -> 3; the sliders shown by mode
-        check(DlssTune.MODE_NAMES.length == 4 && DlssTune.MODE_DEFAULT == 0 && DlssTune.MODE_DLSS[0] == 3 && DlssTune.MODE_DLSS[1] == 2 && DlssTune.MODE_DLSS[2] == 1 && DlssTune.MODE_DLSS[3] == 4, "upscaler modes");
+        // Its Upscaler row (dlss_mode): GSR 2, FSR 1, bilinear, FSR 3.1 -> DM_VK_DLSS 3 / 2 / 1 / 4; unset or unknown -> 4, a stored GSR 2 stays; the sliders shown by mode
+        check(DlssTune.MODE_NAMES.length == 4 && DlssTune.MODE_DEFAULT == 3 && DlssTune.MODE_DLSS[0] == 3 && DlssTune.MODE_DLSS[1] == 2 && DlssTune.MODE_DLSS[2] == 1 && DlssTune.MODE_DLSS[3] == 4, "upscaler modes");
         check(DlssTune.lines(3, 2, 3, 4, 0.25f).get(0).equals("DM_VK_DLSS=4") && !DlssTune.showsClarity(3) && DlssTune.showsSharp(3), "dlss_mode FSR 3.1: the sharpness slider alone");
         check(DlssTune.lines(DlssTune.MODE_FSR4, 2, 3, 4, 0.25f).get(0).equals("DM_VK_DLSS=5")
                 && !DlssTune.showsClarity(4) && !DlssTune.showsSharp(4), "experimental FSR 4.1 Lite");
-        for (int m : new int[] {-1, 5, 7}) check(DlssTune.lines(m, 2, 3, 4, 0.25f).get(0).equals("DM_VK_DLSS=3"), "dlss_mode unknown " + m + ": GSR 2");
+        for (int m : new int[] {-1, 5, 7}) check(DlssTune.lines(m, 2, 3, 4, 0.25f).get(0).equals("DM_VK_DLSS=4"), "dlss_mode unknown " + m + ": FSR 3.1");
+        check(DlssTune.lines(0, 2, 3, 4, 0.25f).get(0).equals("DM_VK_DLSS=3"), "a stored GSR 2 stays GSR 2");
         check(DlssTune.lines(1, 2, 3, 4, 0.25f).get(0).equals("DM_VK_DLSS=2") && DlssTune.lines(2, 2, 3, 4, 0.25f).get(0).equals("DM_VK_DLSS=1"), "dlss_mode FSR 1, bilinear");
-        check(DlssTune.showsClarity(0) && !DlssTune.showsClarity(1) && !DlssTune.showsClarity(2) && DlssTune.showsClarity(7), "clarity only with GSR 2 (out of range reads as GSR 2)");
+        check(DlssTune.showsClarity(0) && !DlssTune.showsClarity(1) && !DlssTune.showsClarity(2) && !DlssTune.showsClarity(7), "clarity only with GSR 2 (out of range reads as FSR 3.1)");
         check(DlssTune.showsSharp(0) && DlssTune.showsSharp(1) && !DlssTune.showsSharp(2), "sharpness with GSR 2 and FSR 1");
         check(DlssTune.sharpTitle(0).equals("Temporal sharpness") && DlssTune.sharpTitle(1).equals("FSR sharpness") && DlssTune.sharpTitle(3).equals("Sharpness"), "the sharpness row's name by mode");
         // The stored Upscaler choice (ndsr_choice2: 0 Nearest, 1 Bilinear, 2 FSR 1, 3 Native, 4 SGSR 1 the default) drives the present alone: SGSR 1, FSR 1 and unknown -> FSR 1,
@@ -52,7 +53,7 @@ public final class PanelJvmTest {
               "unset (the default SGSR 1): GSR 2 c2 / 15, present FSR 1: " + DlssTune.lines(0, 2, 3, 4, 0.25f));
         check(DlssTune.lines(1, 2, 3, 1, 0.25f).equals(java.util.List.of("DM_VK_DLSS=2", "DM_VK_GSR2_CLARITY=2", "DM_VK_DLSS_SHARP=15", "DM_VK_FSR3_SHARP=0.50", "DM_VK_FSR=0", "DM_VK_FSR_SHARP=0.25", "DM_VK_PRESENT_NEAREST=0")), "FSR 1, present bilinear");
         check(DlssTune.lines(2, 0, 0, 0, -1f).equals(java.util.List.of("DM_VK_DLSS=1", "DM_VK_GSR2_CLARITY=0", "DM_VK_DLSS_SHARP=0", "DM_VK_FSR3_SHARP=0.00", "DM_VK_FSR=0", "DM_VK_FSR_SHARP=-1.0", "DM_VK_PRESENT_NEAREST=1")), "bilinear, present nearest");
-        check(DlssTune.lines(9, 9, 9, 9, 0.25f).equals(DlssTune.lines(0, 2, 3, 4, 0.25f)), "out of range: the defaults");
+        check(DlssTune.lines(9, 9, 9, 9, 0.25f).equals(DlssTune.lines(3, 2, 3, 4, 0.25f)), "out of range: the defaults");
         for (int c = -1; c < 7; c++) for (String l : DlssTune.lines(0, 2, 3, c, 0.25f)) check(!l.startsWith("DM_VK_NDSR"), "no NDSR line");
         // Screen scaling (screen_scale) unset (null) or out of range: SGSR 1 at the present for a stored or default SGSR 1 (4, and unknown choices), as if picked; the other
         // stored choices keep exactly their old lines (no DM_VK_PRESENT_SCALE), and the live control then clears the key
