@@ -455,6 +455,8 @@ typedef struct vka_img {
     int wbf_waiting;         // the prepare's last scan found it waiting for that copy-back; a scan that only runs for waiting images visits just these (wbf_visit)
     int wt;                  // the game writes it through WriteTexels (vka_tex.c mtl_tex_write_region): never tracked again
     uint64_t edge_h[2]; int edged;
+    uint64_t drawn_seq;      // the buffer writes recorded before its last draw (gw_t.seq)
+    uint32_t *draw_h; int watch;   // the storage of a GPU-drawn image, sampled at its last draw; watch: 1 = the CPU's writes to it are followed, 2 = part of it was written, -1 = never (vka_tex.c drawn_watch)
     uint8_t edge_skipped, rc_reason, rc_repeat, rc_named;   // texture experiments only (vka_tex.c)
     uint16_t rc_pair;
     uint64_t rc_ns;
@@ -941,6 +943,7 @@ uint64_t vka_tex_counter_mark(void);
 // A null count checks for any overlapping pending write without reading a value.
 int vka_tex_counter_read(uint64_t addr, uint64_t since, uint64_t done, uint64_t *count);
 void vka_tex_gw_update(uint64_t dst, uint64_t n, const void *data);
+void vka_tex_gw_apply(VkCommandBuffer cb);   // before a draw, dispatch or texture copy: images over buffer copies and fills recorded since get their content
 void vka_tex_gw_opaque(uint64_t dst, uint64_t n);   // bytes the host does not know at recording (shader stores, texture → buffer copies)
 int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out);   // [addr, addr + n) as the GPU sees it now (guest RAM + pending gw_t writes); out NULL = only whether known (no opaque write)
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL

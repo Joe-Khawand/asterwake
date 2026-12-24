@@ -35,7 +35,7 @@ static int g_limits;
 static void fail(const char *f, ...) {
     char m[600]; va_list a; va_start(a, f); vsnprintf(m, sizeof m, f, a); va_end(a);
     int apple = V.props.vendorID == 0x106b, soft = V.driver_id == VK_DRIVER_ID_GOOGLE_SWIFTSHADER;
-    const struct { int on; const char *has[2]; } L[] = {{1, {"advanced blend mode"}}, {1, {"viewport swizzle"}}, {1, {"MIRROR_CLAMP_TO_BORDER"}}, {!V.slice_views, {"2D view of slice 2"}}, {1, {"counter type", ": 0, expected"}}, {1, {"buffer texture RGBX", "channel 3"}}, {1, {"buffer texture BGRX", "channel 3"}},
+    const struct { int on; const char *has[2]; } L[] = {{1, {"advanced blend mode"}}, {1, {"viewport swizzle"}}, {1, {"MIRROR_CLAMP_TO_BORDER"}}, {1, {"a copy from a texture to the buffer onto"}}, {1, {"a buffer copy from the storage of a target"}}, {1, {"where another virtual address was drawn"}}, {!V.slice_views, {"2D view of slice 2"}}, {1, {"counter type", ": 0, expected"}}, {1, {"buffer texture RGBX", "channel 3"}}, {1, {"buffer texture BGRX", "channel 3"}},
         {!V.logic_op || apple, {"logic operation"}}, {!V.dual_src, {"blend source"}}, {soft, {"target ", "SN: a draw"}}, {soft, {"target RGB5"}}, {soft, {"buffer texture", "16: "}}, {soft, {"buffer texture", "16SN: "}}, {soft, {"vertex format R11G11B10F"}}, {soft || apple, {"vertex format RGB10A2_"}},
         {apple, {"triangle fan"}}, {apple, {"polygon"}}, {apple, {"BORDER at"}}, {apple, {"border colour"}}, {apple, {"DEPTH16", "0.5 over 0.5"}}, {apple, {"target RGB5", "a draw"}}, {apple, {"target RGBA4: a draw"}},
         {apple, {"format R11G11B10F: a copy"}}, {apple, {"format RGB9E5F: a copy"}}};

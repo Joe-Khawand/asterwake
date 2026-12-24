@@ -183,6 +183,27 @@ A game may tell NVN objects apart by their bytes, without an NVN call. A host re
 - **Fix:** every game (`vka_tex.c` `vka_tex_get`). An image of a finalized pool is taken over only when the GPU drew it (`gpu_owned`: the GPU draws it again, and a large depth buffer is still not made twice); a texture over storage the CPU fills gets an image of its own, whose first use reads the new storage (`first_mode`) and protects its pages. A taken-over image also takes the new pool's generation when the pool object is the same, so it is not judged dead again at the next check.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game): found by reading the code while porting upstream's terrain fixes (the symptom class of upstream's [storage beside storage the GPU writes](https://github.com/seedds/nxnative/blob/main/docs/reference/nvn-objects.md#uncompressed-storage-beside-storage-the-gpu-writes), nxnative e2b76d4e); pending a phone check.
 
+### Textures that share storage, and storage written after a draw (Vulkan replay)
+
+- **Symptom:** Android: an old picture where the game has put another one. All shown by `dm/gfx/tests/t_vk_nvn_sync.h` (groups `rewrite` and `alias`), none tied to a game yet.
+- **Cause:** on NVN a texture is a view of its storage. Here it is an image of its own, and four ways into the storage did not reach the image:
+  1. The CPU writes the storage of a texture the GPU drew. A new texture object of the same shape there took over the old picture for 30 frames after the first one was finalized, and the drawn texture itself never followed.
+  2. Two live texture objects of one storage in different formats of one texel size. The pair was learned for the next run (`vk_view_formats.txt`), but in this run each had its own image and neither saw what was drawn through the other.
+  3. `CopyBufferToBuffer` or `ClearBuffer` onto the storage of a texture already used, then the texture in the same submission: it showed the bytes one submission late.
+  4. The same onto a texture the GPU drew before: never.
+- **Fix:** every game (`vka_tex.c`).
+  1. `drawn_watch`: a drawn texture's storage is write-protected at the draw and 32 bytes of every 4 KB are hashed. A written page alone proves nothing, as one fault releases up to 1 MiB around it; only a changed sample counts. A new texture object then gets an image from the storage; the drawn texture is uploaded again once half of its samples changed (`drawn_follow`), but not a target the game draws every frame. Pools the CPU cannot access are left out, so most render targets cost nothing.
+  2. `share_formats`: the first image is remade with both formats (`img_remake`, its content copied) and shared.
+  3. and 4. `vka_tex_gw_apply`: before the next draw, dispatch or texture copy the textures over the written ranges are uploaded in place, once for all copies in a row. The upload after the fence is then left out, so it is the same work done earlier. A drawn texture takes only a write over all of it, not from the storage of another drawn texture, and not while it is drawn every frame.
+- **Open:** a CPU write of less than half of a drawn tiled texture is not shown (the storage around it holds none of the picture); three rarer cases are in rendering.md, "What the NVN layer leaves out". No device run yet: the cost of the hashes on the Thor is not measured.
+
+### Unmapped pages of a virtual pool in buffer copies and fills (Vulkan replay)
+
+- **Symptom:** Android: a buffer copy that starts in or runs over an unmapped page of a virtual pool leaves its destination as it was from there on, with one red line (`is not in placed guest RAM`); a fill stops there too.
+- **Cause:** `buf_copy` and `buf_fill` gave up at the first page without memory. On NVN such a page reads as zeros, writes to it are dropped, and the rest of the command goes on.
+- **Fix:** `vka_exec.c` `hole_run`: zeros are written for an unmapped source page, an unmapped destination page is skipped. A page that is mapped but has no Vulkan memory is still reported in red.
+- **Check:** `t_vk_nvn` group `virtual`.
+
 ### GPU-written sparse textures as sparse residency images on the Vulkan replay
 
 - **Symptom:** Android: right after the first frames, `[vk] memory:` lines climb by 171-342 MiB at a time (`large image: texture serial … 16384x16384 … flags 0x28 … pool flags 0x2a1`, `DM_VK_BIGIMG_MB`) and the run stops for low memory, or the low-memory killer ends it.

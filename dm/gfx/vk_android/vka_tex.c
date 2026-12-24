@@ -300,14 +300,14 @@ static void img_destroy(void *arg) {
     free(im->vmins);
     if (im->par) {   // a level child: its views only (the image and its memory are its parent's)
         for (view_ent *v = im->views, *n; v; v = n) { n = v->next; vk.vkDestroyImageView(V.dev, v->v, NULL); free(v); }
-        free(im->snap); free(im); return; }
+        free(im->snap); free(im->draw_h); free(im); return; }
     if (im->zold) { img_destroy(im->zold); im->zold = NULL; }   // (the zero-shared image it left: no holder is left either)
     for (view_ent *v = im->views, *n; v; v = n) { n = v->next; vk.vkDestroyImageView(V.dev, v->v, NULL); free(v); }
     if (im->rs) { vks_free(im->rs); vks_va_give(im->va); }   // (its binds dropped or run first)
     if (im->m.zb) { vks_free(im->m.zb); vks_va_give(im->m.size); im->m.zb = NULL; }
     if (im->img) vk.vkDestroyImage(V.dev, im->img, NULL);
     vka_imem_free(&im->m);   // after the image: its run or allocation (vka_after: the GPU is done with it)
-    free(im->snap); free(im);
+    free(im->snap); free(im->draw_h); free(im);
 }
 // Only fence retirements can wake a waiting image. A failed attempt can itself
 // make and immediately destroy a temporary image and must not schedule another.
@@ -584,12 +584,14 @@ static int mip_candidate(const vka_img *im);
 // had before; its storage is protected then, park_expire, so a target parked again every frame costs no protection), the CPU wrote its storage since, and the storage holds data. GPU draws never reach the storage, so data there that the CPU wrote since is the new texture's
 // content (Mario Kart World stores its tiles into reused slots before nvnTextureInitialize). A write over a storage still all zero (a neighbour's in the same page) is not
 // content, nor are bytes left from before with no write since: the image is taken again. Refused, a new image is made from the storage and this one goes (park_reused_locked)
+static int drawn_changed(const vka_img *im, const tex_t *t);
 static int park_cpu_wrote(const vka_img *im, const tex_t *t) {
     // Published maps were protected at upload. Even a write before the
     // delayed park protection (including a clear back to zero) counts.
     if (im->wb_fence && im->mip_pgen)
         return im->pool != t->pool || im->pgen != im->mip_pgen || nvn_pool_live(t->pool, NULL, NULL) != im->pgen ||
             nvn_dirty_since_span(im->span, im->mem, im->L.size, im->stamp);
+    if (im->watch > 0) return drawn_changed(im, t);
     for (int i = 0; i < g_npark; i++) if (g_park[i].im == im) {
         const struct park_ent *e = &g_park[i];
         if (!e->keep || !e->prot || !nvn_dirty_since(im->mem, im->L.size, e->stamp)) return 0;
@@ -1241,6 +1243,7 @@ static int mem_any_mapped(const uint8_t *c, const tex_t *t) {
 // the CPU wrote before a texture's first sample", nvn_mtl.m tex_cpu_content). DM_VK_STORAGE_FIRST_USE=0 turns it off (to measure it)
 static _Thread_local int g_first_sampled;
 static int img_pool_dead(vka_img *im);
+static int img_wb_kind(const vka_img *im);
 static int gpu_image_over(const uint8_t *mem) {   // caller holds g_tmu; images of finalized pools do not count (a new pool may lie at the same address)
     int k; for (vka_img *im = mem ? live_first(mem, &k) : NULL; im; im = live_next(im, mem, &k)) if (im->mem == mem && im->gpu_owned && !img_pool_dead(im)) return 1;
     return 0;
@@ -1345,8 +1348,10 @@ typedef struct { uint64_t lo, hi, src, seq, fence; uint32_t kind, value; uint8_t
 static gw_t *g_gw; static int g_ngw, g_gwcap; static uint64_t g_gwseq = 1, g_gw_over, g_gw_late;
 static _Atomic uint64_t g_ub_write_epoch;
 uint64_t vka_ub_write_epoch(void) { return atomic_load_explicit(&g_ub_write_epoch, memory_order_acquire); }
+static int g_gw_due;   // a buffer copy or fill was recorded that no image over it has yet (vka_tex_gw_apply): replay thread
 static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t value, const void *data) {
     if (!n) return;
+    g_gw_due |= kind == GW_COPY || kind == GW_FILL;
     vka_staging_gpu(dst, n);
     vka_late_gpu(dst, n);
 #ifdef DM_GENERIC_HOST
@@ -4292,6 +4297,39 @@ static void vka_tex_prune_locked(void) {
     }
 }
 
+// Buffer copies and fills over the storage of images that exist already. On NVN what comes after them in the same submission reads them; the prepare's re-upload once the fence
+// is done showed them a submission late, and never in an image the GPU had drawn. The bytes are known at recording when nothing pending wrote the source (gw_content), and are
+// uploaded in place then, once for all the copies in a row. An image the GPU drew takes only writes over all of it: around a smaller one the storage holds none of the
+// picture; nor from a source that is a drawn image's storage, which does not hold that picture either, nor while the game draws it every frame (drawn_follow)
+void vka_tex_gw_apply(VkCommandBuffer cb) {
+    if (!g_gw_due) return;
+    g_gw_due = 0;
+    nvn_pool_use(1); pthread_mutex_lock(&g_tmu);
+    by_sorted();
+    static uint64_t applied;   // (the writes up to it had their turn)
+    int up = 0; uint64_t fr = vka_frame();
+    for (int i = g_ngw - 1; i >= 0 && !g_gw[i].fence && g_gw[i].seq > applied; i--) {
+        const gw_t w = g_gw[i];
+        if (w.kind != GW_COPY && w.kind != GW_FILL) continue;
+        for (int j = by_before(w.hi) - 1; j >= 0 && g_by_end[j] > w.lo; j--) {
+            vka_img *im = g_by[j]; uint64_t a = (uint64_t)(uintptr_t)im->mem, b = a + im->L.size, seen;
+            if (b <= w.lo || im->gw_seen >= w.seq || !im->inited || im->par || im->vpool || im->is_video || im->samples > 1 || im->f.kind >= 3 || img_pool_dead(im) || (!im->from_mem && !im->gpu_owned)) continue;
+            if (im->gpu_owned && (im->mip_pgen || img_wb_kind(im) || im->drawn_seq > w.seq || w.lo > a || w.hi < b || (im->wr_run >= 2 && im->wr_frame + 2 >= fr) ||
+                                  (w.kind == GW_COPY && gpu_drawn_over((const uint8_t *)(uintptr_t)w.src, w.hi - w.lo, im)))) continue;
+            uint8_t *c = gw_content(im->mem, im->L.size, &seen);
+            if (c && seen >= w.seq) {
+                if (!up++) vka_barrier(cb);
+                tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = c;
+                im->gw_seen = seen; upload(im, &t, cb);
+            }
+            free(c);
+        }
+    }
+    applied = g_gwseq - 1;
+    if (up) vka_barrier(cb);
+    pthread_mutex_unlock(&g_tmu); nvn_pool_use(0);
+}
+
 // ---------- Level children ----------
 // On the Switch textures over the same pool memory are one storage. A texture whose storage is levels k.. of a live image's (nvn_tex_level_of: the same format and the same
 // layout level by level) is a child of that image: par's VkImage seen from level k, not an image of its own. Mario Tennis Fever draws its far shadows through a 3584x3584 depth
@@ -4324,6 +4362,15 @@ static vka_img *level_child(const tex_t *t, const vka_fmt *f) {
     return NULL;
 }
 
+// Two live textures of one storage and shape whose formats the first one's image does not list yet: the pair was just learned (same_shape), so the image is remade with it, its
+// content copied, and both use it. Until the next run each had an image of its own, and neither saw what the GPU drew through the other
+static VkFormat sampled_need(VkFormat need, vka_img *im);
+static int img_remake(vka_img *im, VkCommandBuffer cb, VkFormat need, int storage);
+static int share_formats(vka_img *o, const tex_t *t, const vka_fmt *f, VkCommandBuffer cb) {
+    if (!cb || !o->refs || !o->inited || img_pool_dead(o) || vka_rp_is_open() || !same_shape(o, t, &o->f, 0)) return 0;
+    for (int k = 0; k < 2; k++) { VkFormat need = sampled_need(k ? f->view : f->vk, o); if (need && !img_remake(o, cb, need, 0)) return 0; }
+    return same_shape(o, t, f, 0);
+}
 vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
     if (!t || !t->serial || !vka_ok()) return NULL;
     pthread_mutex_lock(&g_tmu);
@@ -4364,11 +4411,14 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
     find_live:
         for (vka_img *o = t->mem ? live_first(t->mem, &lk) : NULL; o && !im; o = live_next(o, t->mem, &lk)) {
             if (o->mem == t->mem && o->f.bpb == f.bpb && compressed(&o->f) != compressed(&f)) { block_candidate = 1; continue; }
-            if (!same_shape(o, t, &f, 1) || (o->base && sparse_gpu(t, &f)) || (img_pool_dead(o) && !o->gpu_owned)) continue;
-            if (!o->refs && (t->has_layout || vksm_get(&g_cpuw, t->serial) || park_cpu_wrote(o, t))) {
+            if ((!same_shape(o, t, &f, 1) && !share_formats(o, t, &f, cb)) || (o->base && sparse_gpu(t, &f)) || (img_pool_dead(o) && !o->gpu_owned)) continue;
+            int drawn = o->watch > 0 && o->serial != t->serial && drawn_changed(o, t);   // (the CPU wrote the storage after the last draw: that is what the new texture holds)
+            if (drawn && o->refs && !img_pool_dead(o)) drawn = 0;   // (still another texture's: the prepare uploads it for both)
+            if (drawn || (!o->refs && (t->has_layout || vksm_get(&g_cpuw, t->serial) || park_cpu_wrote(o, t)))) {
+                if (drawn) cpuw_take(t->serial, 1);
                 // A rejected published map can still be in the short parking window. Left live, it
                 // suppresses the replacement's upload in gpu_image_over and prevents its writeback.
-                if (o->wb_fence && o->mip_pgen) {
+                if (drawn || (o->wb_fence && o->mip_pgen)) {
                     reup_dropped(o);
                     if (!park_drop_locked(o)) continue;
                     g_park_reused++;
@@ -4717,6 +4767,62 @@ static int imgwatch(uint64_t serial) {
     for (int i = 0; i < n; i++) if (ser[i] == serial) return 1;
     return 0;
 }
+// The CPU's writes to the storage of an image the GPU drew. On NVN they land in the texture itself: a new texture object over the storage of a finalized one shows what the game
+// put there since, not the old picture, and so does the drawn texture itself. The storage is write-protected at the draw, but a written page alone proves nothing: a fault
+// releases up to 1 MiB around it (nvn_dirty.c fault_run), and an upload over a drawn picture cannot be undone. So 32 bytes of every 4 KB are hashed at the draw as well, and
+// only a changed sample counts. A write that misses every sample leaves the image as it was. Not in pools the CPU cannot access, where games keep most render targets, nor where
+// the GPU may write the storage as a buffer, nor for images whose content is copied back into the storage (linear ones, small mip chains: they follow by themselves)
+enum { REUP_UNUSED_FRAMES = 120 };   // (reup_unused)
+static uint32_t drawn_samples(const vka_img *im) { return (uint32_t)((im->L.size + 4095) / 4096); }
+static uint32_t drawn_sample(const vka_img *im, uint32_t k) {
+    uint64_t at = (uint64_t)k * 4096, left = im->L.size - at, w[4] = {0}, h = 0; size_t n = left < sizeof w ? (size_t)left : sizeof w;
+    memcpy(w, im->mem + at + (k * 416 & 4064) % (left - n + 1), n);
+    for (int i = 0; i < 4; i++) h = (h ^ w[i]) * 0x9e3779b97f4a7c15ull, h ^= h >> 29;
+    return (uint32_t)(h >> 16);
+}
+static void drawn_take(vka_img *im) { im->watch = 1; im->stamp = nvn_dirty_now(); nvn_dirty_protect(im->mem, im->L.size); for (uint32_t k = 0; k < drawn_samples(im); k++) im->draw_h[k] = drawn_sample(im, k); }
+static int gw_over(uint64_t a, uint64_t n) {   // a buffer write recorded or on the GPU may still change the range
+    uint64_t done = vka_done();
+    for (int i = 0; i < g_ngw; i++) if ((!g_gw[i].fence || g_gw[i].fence > done) && g_gw[i].lo < a + n && g_gw[i].hi > a) return 1;
+    return gml_may_write(a, n, done);
+}
+static void drawn_watch(vka_img *im) {   // at a GPU write, g_tmu held
+    if (im->watch < 0 || !im->mem || im->par || im->mip_pgen) return;
+    if (im->watch == 1 && !nvn_dirty_since_span(im->span, im->mem, im->L.size, im->stamp)) return;
+    unsigned pf = 0; int sparse = 0;
+    int on = im->pool && !img_wb_kind(im) && !im->vpool && im->f.kind < 3 && im->samples == 1 && im->L.size && nvn_pool_try_use();
+    if (on) {
+        on = nvn_pool_live(im->pool, &pf, &sparse) == im->pgen && !sparse && !(pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL)) &&
+             (im->span = nvn_dirty_span(im->mem, im->L.size)) && !dm_guest_unmapped((uintptr_t)im->mem, im->L.size) && !gw_over((uintptr_t)im->mem, im->L.size) &&
+             (im->draw_h || (im->draw_h = malloc(drawn_samples(im) * sizeof *im->draw_h)));
+        if (on) drawn_take(im);
+        nvn_pool_use(0);
+    }
+    if (!on) im->watch = -1;
+}
+static int drawn_changed(const vka_img *im, const tex_t *t) {   // how many samples differ; g_tmu held
+    if ((im->watch < 2 && !nvn_dirty_since(im->mem, im->L.size, im->stamp)) || !nvn_pool_try_use()) return 0;
+    int r = 0;
+    if (nvn_pool_live(t->pool, NULL, NULL) && !gw_over((uintptr_t)im->mem, im->L.size) && !dm_guest_unmapped((uintptr_t)im->mem, im->L.size))
+        for (uint32_t k = 0; k < drawn_samples(im); k++) r += drawn_sample(im, k) != im->draw_h[k];
+    nvn_pool_use(0);
+    return r;
+}
+static uint64_t g_drawn_up;
+// The prepare's half: the drawn texture itself, written since. Not a target the game draws every frame, whose memory it may use for other data in between: the next draw covers it.
+// And only once half of it was written: the storage around a smaller write holds none of the picture, so the upload would lose more than the write brings
+static void drawn_follow(vka_img *im, VkCommandBuffer cb) {
+    uint64_t fr = vka_frame();
+    if (!nvn_dirty_since_span(im->span, im->mem, im->L.size, im->stamp) || fr > im->last_frame + REUP_UNUSED_FRAMES || (im->wr_run >= 2 && im->wr_frame + 2 >= fr)) return;
+    tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem; t.pool = im->pool;
+    int changed = drawn_changed(im, &t);
+    if (gw_over((uintptr_t)im->mem, im->L.size)) return;   // (asked again once those are done)
+    if (changed && (uint32_t)changed * 2 < drawn_samples(im)) { im->watch = 2; im->stamp = nvn_dirty_now(); nvn_dirty_protect(im->mem, im->L.size); return; }   // (the samples stay the draw's)
+    drawn_take(im);
+    if (!changed) return;
+    upload_fill(im, &t, cb);
+    if (g_drawn_up++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x: the CPU wrote its storage after the GPU drew it, uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format);
+}
 static void img_written_locked(vka_img *im, const char *file, int line, int kind) {
     // A zero-shared image must have memory of its own before any write (vka_tex_own at the write's site): this one did not, so every image sharing its memory sees the write
     if (im->m.z) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("zero-shared image serial %llu %ux%u format %#x written at %s:%d without memory of its own (a write path without vka_tex_own): the images that share its memory see the write",
@@ -4733,6 +4839,8 @@ static void img_written_locked(vka_img *im, const char *file, int line, int kind
     { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_run = f - im->wr_frame <= VKTL_KEEP_FRAMES ? im->wr_run + 1 : 1; im->wr_prev = im->wr_frame; im->wr_frame = f; im->gpu_first = 0; }   // (vka_draw.c pass_redrawn)
       if (im->kept_ns && im->wr_run >= 8) { vka_pso_kept_every(im->kept_ns); im->kept_ns = 0; } }
     if (kind != VKA_SUP_BIND) gpu_written(im);
+    im->drawn_seq = g_gwseq;
+    drawn_watch(im);
     if (kind && vka_sup_diag()) sup_mark(im, kind);
     img_used(im);
     if (img_wb_kind(im)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32)   // which GPU writes a copied-back linear texture takes (the copy-back covers the whole image)
@@ -6964,7 +7072,7 @@ static void reup_img(vka_img *im, VkCommandBuffer cb) {
 // hundreds, and each write into that memory uploaded them again whole: in Ocarina of Time 8 GB of uploads in 12 minutes, up to 550 MB and 9,000 write faults in one frame, of
 // which four fifths were such images and parked ones (no texture object at all). One not used for REUP_UNUSED_FRAMES, that only the cache holds and no texture ID names, is
 // let go instead; used again, its texture makes a new one from the storage, as after any eviction. A parked one goes at once: its storage is another texture's
-enum { REUP_UNUSED_FRAMES = 120, REUP_UNUSED_MAX = 256 };   // (more than REUP_UNUSED_MAX in one scan: the rest upload as before; one an ID names is asked about again as many frames later)
+enum { REUP_UNUSED_MAX = 256 };   // (more than REUP_UNUSED_MAX in one scan: the rest upload as before; one an ID names is asked about again as many frames later)
 static int reup_unused(const vka_img *im, uint64_t done) {
     return im->smap_n && im->refs == (int)im->smap_n && !im->nkids && !im->par && vka_frame() > im->last_frame + REUP_UNUSED_FRAMES && vka_frame() > im->named_frame + REUP_UNUSED_FRAMES
            && vktl_evictable(vka_frame(), im->last_frame, im->holds, 0, im->is_video, im->last_fence && done < im->last_fence, 0);
@@ -7102,7 +7210,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         // does not promise either way
         vka_img **by = g_by; int nby = 0; uint64_t maxsz = 0, done = vka_done(); int k = 0, any = 0;
         int keep = VKA_ENV("DM_VK_GW_SORT_KEEP", 1) != 0, diag = rc_on();
-        #define GW_TAKES(im) ((im)->from_mem && (!(im)->gpu_owned || (im)->mip_pgen) && (im)->mem && !(im)->vpool && !img_pool_dead(im))
+        #define GW_TAKES(im) (((im)->from_mem || (im)->watch > 0) && (!(im)->gpu_owned || (im)->mip_pgen || (im)->watch > 0) && (im)->mem && !(im)->vpool && !img_pool_dead(im))
         for (int i = 0; i < g_ngw && !any; i++) any = g_gw[i].fence && g_gw[i].fence <= done;
         if (any) {
             by_room(); by = g_by;
@@ -7125,7 +7233,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
                 vka_img *im = by[j]; uint64_t a = (uint64_t)(uintptr_t)im->mem;
                 if (w->lo >= a + im->L.size || im->gw_seen >= w->seq) continue;
                 // Keep GPU ownership, but a newer buffer write now supplies any future byte copy.
-                if (im->gpu_owned) { im->mip_pgen = 0; continue; }
+                if (im->gpu_owned) { im->mip_pgen = 0; if (im->watch > 0) im->watch = -1; continue; }   // (nor can the CPU's writes be told from the GPU's any more: drawn_watch)
                 if (keep && !GW_TAKES(im)) continue;
                 tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
                 if (im->track) upload_tracked(im, &t, cb, 0); else upload_fill(im, &t, cb);
@@ -7192,6 +7300,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
                 if (g_reup++ < 8) VLOGQ(tex, "sparse texture serial %llu %ux%u format %#x: re-uploaded after a change to its pages, mappings or available sparse address space", (unsigned long long)im->serial, im->w, im->h, im->d.format);
                 continue;
             }
+            if (im->watch > 0 && im->gpu_owned && im->mem) { if (im->refs) drawn_follow(im, cb); continue; }
             if (!im->track || !im->mem) continue;
             // A GPU-written image's content is the GPU's, except a linear one's once its copy-back has run: then the CPU's later writes to the storage are uploaded (vka_wbfollow.h:
             // Mario Tennis Fever clears its 8192x2048 R8 glyph cache on the GPU and rasterizes glyphs into it on the CPU; skipped, every text box was blank). While the copy-back

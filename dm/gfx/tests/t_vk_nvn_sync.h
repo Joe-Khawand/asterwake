@@ -94,6 +94,13 @@ static void g_rewrite(void) {
     uint64_t h = handle(t, NULL, nearest()); memset(base + off, 0x77, 64 * K); uint32_t g = sy_look(h); T(g == sy_word(0x77), "a linear target the CPU wrote after a draw: sampled %#x, expected %#x", g, sy_word(0x77)); P(nvnTextureFinalize)(t); free(t);
     off = sy_room(); t = sy_tex(&pool, off, NVN_FORMAT_RGBA8, 0); h = handle(t, NULL, nearest()); begin(); sy_draw(t, 0x22 / 255.f); submit(); g = sy_look(h); T(g == sy_word(0x22), "a tiled target drawn %#x: sampled %#x", sy_word(0x22), g);
     memset(base + off, 0x55, 64 * K); g = sy_look(h); T(g == sy_word(0x55), "a tiled target the CPU wrote after a draw: sampled %#x, expected %#x", g, sy_word(0x55)); P(nvnTextureFinalize)(t); free(t);
+    // A CPU write beside the drawn target, or into a small part of it, leaves the picture; also for a new object on the storage after a write beside it
+    off = sy_room(); NVNtexture *by = sy_tex(&pool, sy_room(), NVN_FORMAT_RGBA8, 0); sy_look(handle(by, NULL, nearest()));   // (sampled: its pages are protected as the target's are, and a write releases both)
+    t = sy_tex(&pool, off, NVN_FORMAT_RGBA8, 0); h = handle(t, NULL, nearest()); begin(); sy_draw(t, 0x22 / 255.f); submit();
+    memset(base + off + 64 * K, 0x55, 64 * K); g = sy_look(h); T(g == sy_word(0x22), "a drawn target after a CPU write beside it: sampled %#x, expected %#x", g, sy_word(0x22));
+    memset(base + off + 48 * K, 0x55, 8 * K); g = sy_look(h); T(g == sy_word(0x22), "a drawn target after a CPU write into an eighth of it: sampled %#x, expected %#x", g, sy_word(0x22)); P(nvnTextureFinalize)(t); free(t);
+    P(nvnTextureFinalize)(by); off = sy_room(); by = sy_tex(&pool, sy_room(), NVN_FORMAT_RGBA8, 0); sy_look(handle(by, NULL, nearest())); t = sy_tex(&pool, off, NVN_FORMAT_RGBA8, 0); h = handle(t, NULL, nearest()); begin(); sy_draw(t, 0x44 / 255.f); submit(); sy_look(h); P(nvnTextureFinalize)(t); free(t); memset(base + off + 64 * K, 0x56, 64 * K);
+    t = sy_tex(&pool, off, NVN_FORMAT_RGBA8, 0); g = sy_look(handle(t, NULL, nearest())); T(g == sy_word(0x44), "a texture made again on a drawn target's storage after a CPU write beside it: sampled %#x, expected %#x", g, sy_word(0x44)); P(nvnTextureFinalize)(t); free(t); P(nvnTextureFinalize)(by);
 }
 
 static void g_alias(void) {

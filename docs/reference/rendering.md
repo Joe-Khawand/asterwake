@@ -1478,6 +1478,10 @@ Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it
 - Alpha of buffer textures of formats without alpha (`RGBX8` and the like): the stored fourth value is read.
 - Counters other than samples passed and timestamps: their reports read 0.
 - `ClearTexture` of a depth texture.
+- The storage of a tiled texture the GPU drew never holds the picture: a buffer copy, a storage buffer or the CPU reading it there gets what was in it before (small mip chains with `MINIMAL_LAYOUT` are copied back,
+  `vka_mip_back.inc`; `ReadTexels` and `CopyTextureToBuffer` read the image). Not logged.
+- `CopyTextureToBuffer` onto the storage of another texture: that texture shows it one submission later, and not at all if the GPU drew it before. Not logged.
+- What the GPU draws into a texture of a virtual pool is not seen through a second virtual address of the same physical page. Not logged.
 - A Switch 2 game's coarse shading by an image or by the shader's palette number: every pixel is shaded, so the picture is right and the GPU does more work. A palette with no image bound is drawn at entry 0's rate
   on Turnip (`DM_VK_SHADING_RATE`, `vka_draw.c` `set_coarse`; Mario Kart World on the Thor). What an image would save there is small: in a captured title scene 437 of its main picture's 882 draws have one bound (83x47, one value per
   16x16 pixels), and 3.9 % of it asks for 4x4 pixels a run, the rest for every pixel. Ocarina of Time binds one too; its contents were not looked at. Turnip on Adreno 740 takes rate images of one value per 8x8 pixels.

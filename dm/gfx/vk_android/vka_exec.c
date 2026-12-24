@@ -4599,6 +4599,10 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_COPY_T2B: case OP_COPY_T2T: case OP_MESSAGE_RESET: case OP_UPDATE_UB: case OP_RESOLVE_DEPTH: case OP_REPORT_COUNTER: vka_disp_settle(g_cb); break;
         default: break;
         }
+        switch (h.op) {   // (the copies ended any pass)
+        case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: case OP_DISPATCH: case OP_COPY_T2T: case OP_COPY_T2B: if (g_cb && !S.copy_skip) vka_tex_gw_apply(g_cb); break;
+        default: break;
+        }
         if (h.op == OP_DRAW || h.op == OP_DRAW_IDX) {
             chunk_check();
             if (g_cb && vka_hung()) abandon_recording();

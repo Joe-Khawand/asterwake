@@ -439,6 +439,7 @@ int main(void){
 #include <string.h>
 #include <vulkan/vulkan_core.h>
 #define VRED(...) ((void)0)
+#define drawn_follow(...) ((void)0)
 #define VRED_ONCE(...) ((void)0)
 #define VLOGQ(...) ((void)0)
 #define VLOG(...) ((void)0)
@@ -450,7 +451,7 @@ typedef struct { unsigned bw,bh,bpb; } vka_fmt;
 typedef struct {
     uint64_t vgen,stamp,vfail_gen,vfail_stamp;
     unsigned w,h,depth,base,levels,layers,aspect;
-    int vbind,vtrack,vretry,gpu_owned,wbf_waiting,dcap;
+    int vbind,vtrack,vretry,gpu_owned,wbf_waiting,dcap,watch,refs;
     uint32_t vmin, bfloor, usage;
     struct { uint64_t layer_size; } L;
     uint64_t va, bneed; void *rs; uint8_t *vmins;
@@ -2509,8 +2510,9 @@ typedef struct {
     vka_fmt f;
     int gpu_owned, refs, base;
     uint64_t wb_fence, mip_pgen, last_fence;
+    int watch, serial;
 } vka_img;
-typedef struct { const uint8_t *mem; int has_layout; } tex_t;
+typedef struct { const uint8_t *mem; int has_layout, serial; } tex_t;
 static int dirty, g_park_reused;
 static vka_img *live, *second;
 #define live_first(mem,k) live
@@ -2520,6 +2522,9 @@ static vka_img *live, *second;
 #define same_shape(o,t,f,learn) ((o)->mem == (t)->mem)
 #define sparse_gpu(t,f) 0
 #define vksm_get(...) 0
+#define share_formats(...) 0
+#define drawn_changed(...) 0
+#define cpuw_take(...) ((void)0)
 #define park_cpu_wrote(o,t) dirty
 #define vka_fence_last() 20
 """
@@ -2579,7 +2584,7 @@ typedef struct {
     const void *pool, *mem;
     struct { size_t size; } L;
     uint64_t pgen, mip_pgen, wb_fence;
-    int edged;
+    int edged, watch;
 } vka_img;
 typedef struct { const void *pool, *mem; } tex_t;
 static struct park_ent { vka_img *im; int keep, prot; uint64_t stamp; } g_park[1];
@@ -2588,6 +2593,7 @@ static uint64_t live=7;
 #define nvn_dirty_since(...) dirty
 #define nvn_dirty_since_span(...) dirty
 #define mip_candidate(im) 1
+#define drawn_changed(im,t) 0
 #define mem_any_mapped(...) 1
 #define nvn_pool_try_use() (!busy && (++pinned))
 #define nvn_pool_live(...) live
@@ -2819,6 +2825,7 @@ typedef struct {
     layout L;
     int from_mem, gpu_owned, vpool, track, serial, d, loads;
     uint64_t mip_pgen, gw_seen;
+    int watch;
 } vka_img;
 static vka_img *g_live[4];
 static int g_nlive=4, g_live_gen=1, keep_sorted, mip_moves;
@@ -2890,7 +2897,7 @@ typedef struct {
     const uint8_t *mem;
     struct { uint64_t size; } L;
     uint64_t mip_pgen, gw_seen;
-    int from_mem, gpu_owned, vpool;
+    int from_mem, gpu_owned, vpool, watch;
 } vka_img;
 typedef struct { uint64_t lo, hi, seq; } gw_t;
 typedef struct { int unused; } mip_snapshot;
@@ -3425,10 +3432,13 @@ typedef struct {
     unsigned levels, layers, depth;
     char *mem;
     uint64_t gpu_first, gpu_last, gpu_until, last_frame, wr_frame, wr_prev, wr_run, kept_ns;
+    uint64_t drawn_seq;
     int gpu_again, gpu_pfb, sup_again, gpu_owned;
 } vka_img;
 enum { VKA_SUP_BIND = 1, VKA_SUP_CLEAR, VK_FORMAT_R32_SFLOAT };
 static int frame = 50;
+static uint64_t g_gwseq = 1;
+#define drawn_watch(im) ((void)0)
 #define vka_rp_fence() (100 + frame)
 #define vka_frame() frame
 #define block_changed(im) ((void)0)
