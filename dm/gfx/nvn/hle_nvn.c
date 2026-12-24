@@ -6135,7 +6135,13 @@ NVN(nvnCommandBufferSetLineWidth, void, NVNcommandBuffer *c, float w) {
     (void)c; if (w != 1.0f) ONCE_LOGQ(nvn, "SetLineWidth %.2f: Metal has only 1-pixel lines", w);
 #endif
 }
-NVN(nvnCommandBufferSetPointSize, void, NVNcommandBuffer *c, float s) { (void)c; if (s != 1.f) ONCE_LOG("[RED] SetPointSize %g: not applied, a shader that writes no point size draws 1-pixel points", s); }
+NVN(nvnCommandBufferSetPointSize, void, NVNcommandBuffer *c, float s) {   // the size of points whose vertex shader writes none
+#ifdef __ANDROID__
+    if (s > 0 && __builtin_isfinite(s)) memcpy(new_bind_state(c, BIND_POINT_SIZE, sizeof s), &s, sizeof s);
+#else
+    (void)c; if (s != 1.f) ONCE_LOG("[RED] SetPointSize %g: not applied, a shader that writes no point size draws 1-pixel points", s);
+#endif
+}
 NVN(nvnCommandBufferSetPrimitiveRestart, void, NVNcommandBuffer *c, uint32_t en, int idx) { *REC(c, OP_PRIM_RESTART, p_prim_restart) = (p_prim_restart){(en & 0xff) != 0, (uint32_t)idx}; }
 #ifdef __ANDROID__
 static uint32_t exclusive_axis(int start, int extent) {

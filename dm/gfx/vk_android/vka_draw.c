@@ -92,7 +92,7 @@ static int draws_on(void) {
 
 // ---------- State ----------
 void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults (nvn_mtl.m state_reset)
-    memset(d, 0, sizeof *d); d->inited = 1; d->line_width = 1.0f;
+    memset(d, 0, sizeof *d); d->inited = 1; d->line_width = d->point_size = 1.0f;
     d->ms.enable = 1; d->sample_mask = 0xffff; d->shading.mode = 1;
     for (int i = 0; i < 8; i++) d->blend[i] = (blend_st){i, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_EQUATION_ADD, NVN_BLEND_EQUATION_ADD};
     d->color = (color_st){0, NVN_LOGIC_OP_COPY, NVN_ALPHA_FUNC_ALWAYS}; d->chmask.mask = 0xffffffffu;
@@ -251,6 +251,7 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
             d->line_width = w;
             break;
         }
+        case BIND_POINT_SIZE: memcpy(&d->point_size, b->bytes, sizeof d->point_size); break;
         case 7: {
             uint32_t last; memcpy(&last, b->bytes, sizeof last);
             if (last && !V.provoking_last) VRED_ONCE("last provoking vertex requires per-pipeline VK_EXT_provoking_vertex");
@@ -4667,6 +4668,9 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     p_draw even_dw; p_draw_idx even_di;
 #endif
     int prim = dw ? dw->prim : di->prim, expand = 0;
+    // SetPointSize. The drivers take a missing size as 1, but some keep the size drawn before: 1 is written too once another was asked for
+    static int sized; sized |= d->point_size != 1.0f;
+    if (sized && prim == NVN_DRAW_PRIMITIVE_POINTS && sh[0] && !sh[2] && !sh[4] && !capture) sh[0] = vka_shader_point_size(sh[0], d->point_size);
     VkPrimitiveTopology topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;   // (a mesh pipeline's: every translated mesh shader outputs triangles)
     if (memu_e) topo = memu_e->points ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     else if (!mesh) {

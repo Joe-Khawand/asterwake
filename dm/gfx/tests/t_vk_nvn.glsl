@@ -79,6 +79,9 @@ void main() {
 }
 #endif
 #ifdef VS       // a rectangle (or any primitive) from the uniform rectangle; vertex i is corner (i & 1, i >> 1), or a vertex buffer position with ATTR
+#ifdef BARE    // no point size, as a translated shader that writes none
+out gl_PerVertex { vec4 gl_Position; };
+#endif
 layout(set = 0, binding = 0, std140) uniform U { vec4 rect, z; } u;
 layout(constant_id = 0) const bool GL_DEPTH = false;
 #ifdef ATTR
@@ -93,7 +96,10 @@ void main() {
 #else
     vec2 k = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1 & 1);
 #endif
-    gl_Position = vec4(u.rect.xy + u.rect.zw * k, u.z.x, 1); gl_PointSize = u.z.y > 0 ? u.z.y : 1; uv = vec4(k, 0, 1);
+    gl_Position = vec4(u.rect.xy + u.rect.zw * k, u.z.x, 1); uv = vec4(k, 0, 1);
+#ifndef BARE
+    gl_PointSize = u.z.y > 0 ? u.z.y : 1;
+#endif
     if (GL_DEPTH) gl_Position.z = gl_Position.z * 0.5 + gl_Position.w * 0.5;
 #ifdef VPORT
     gl_ViewportIndex = gl_InstanceIndex;

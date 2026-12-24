@@ -941,6 +941,42 @@ fail:
 #undef FAIL
 }
 
+uint32_t *vka_spv_point_size(const uint32_t *w, size_t nw, float size, size_t *out_nw, char *err, size_t errn) {
+    enum { BIPointSize = 1 };
+    vec_t o = {0}; const char *why = "out of memory"; err[0] = 0;
+    if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
+    if (vka_spv_builtin(w, nw, BIPointSize)) return NULL;
+    uint32_t t_f = 0, entry = 0, ptr = w[3], val = ptr + 1, var = ptr + 2, bits; memcpy(&bits, &size, 4);
+    int state = 0, decorated = 0, declared = 0;   // state: 1 in the entry function, 2 past its first label, 3 stored
+    if (!put_n(&o, w, 5)) goto fail;
+    o.w[3] += 3;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw) { why = "bad instruction"; goto fail; }
+        if (op == OpTypeFloat && len >= 3 && w[i + 2] == 32) t_f = w[i + 1];
+        if (op == OpDecorate && !decorated) { decorated = 1; if (!put_n(&o, (uint32_t[]){4u << 16 | OpDecorate, var, DecBuiltIn, BIPointSize}, 4)) goto fail; }
+        if (op == OpFunction) {
+            if (!declared) {
+                declared = 1; if (!t_f || !entry || !decorated) { why = "no float type, entry point or decorations"; goto fail; }
+                if (!put_n(&o, (uint32_t[]){4u << 16 | OpTypePointer, ptr, SCOutput, t_f, 4u << 16 | OpConstant, t_f, val, bits, 4u << 16 | OpVariable, ptr, var, SCOutput}, 12)) goto fail;
+            }
+            if (len >= 3 && w[i + 2] == entry) state = 1;
+        } else if (state == 1 && op == OpLabel) state = 2;
+        else if (state == 2 && op != OpVariable) { state = 3; if (!put_n(&o, (uint32_t[]){3u << 16 | OpStore, var, val}, 3)) goto fail; }
+        size_t at = o.n; if (!put_n(&o, w + i, len)) goto fail;
+        if (op == OpEntryPoint && !entry) {
+            if (w[i + 1] != 0) { why = "not a vertex shader"; goto fail; }
+            entry = w[i + 2]; if (!put(&o, var)) goto fail;
+            o.w[at] = (len + 1) << 16 | OpEntryPoint;
+        }
+        i += len;
+    }
+    if (state != 3) { why = "no entry function"; goto fail; }
+    *out_nw = o.n; return o.w;
+fail:
+    snprintf(err, errn, "%s", why); free(o.w); return NULL;
+}
+
 // vka_spv_gs_link: the pixel shader's inputs a geometry shader does not write. A passthrough geometry shader (SPH word 0 bit 24) hands the rasterizer its input primitive
 // with every vertex attribute as the vertex shader wrote it; the device has no SPV_NV_geometry_shader_passthrough, so the translator emits the vertices itself
 // (EmitterContext gs_passthrough false) and copies the attributes the next stage reads, which it learns only from a linked pixel shader (AttributeUsage.PassthroughAttributes,

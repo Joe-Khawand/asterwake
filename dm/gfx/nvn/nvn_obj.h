@@ -280,7 +280,7 @@ typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside 
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
 typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;   // prog: the host's copy (hle_nvn.c prog_copy), never the game's object
 // Independent raster setters, each with one 32-bit word.
-enum { BIND_CONS_ENABLE = 10, BIND_CONS_DILATE = 11, BIND_CONS_MODE = 12, BIND_REPRESENTATIVE = 13 };
+enum { BIND_CONS_ENABLE = 10, BIND_CONS_DILATE = 11, BIND_CONS_MODE = 12, BIND_REPRESENTATIVE = 13, BIND_POINT_SIZE = 17 };   // (14 to 16: BIND_RATE_*, below)
 static inline int nvn_cons_word_ok(int kind, uint32_t word) {
     if (kind == BIND_CONS_ENABLE) return word <= 1;
     if (kind == BIND_CONS_DILATE) return word <= 3;

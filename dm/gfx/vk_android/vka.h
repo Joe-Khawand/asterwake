@@ -769,6 +769,7 @@ int vka_shader_multi_vp(vka_shader *s);   // whether its library module picks a 
 int vka_shader_srgb_opaque(vka_shader *s);   // whether its library module decodes sRGB into opaque texels (vka_spv_srgb_opaque), read once; the replay thread only
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask);   // 1 = vka_shader_img_module has a module for these masks (asked without holding one)
 VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t smask);   // a compute module with the float storage images at bindings umask / smask as uint / int (vka_spv_img_retype); VK_NULL_HANDLE = cannot
+vka_shader *vka_shader_point_size(vka_shader *s, float size);   // a vertex shader that writes no point size, writing this one
 VkShaderModule vka_shader_inst_module(vka_shader *s, uint32_t binding, uint32_t loc);   // an instanced variant of the base module (vka_spv_instance), made each call
 VkShaderModule vka_shader_gs_module(vka_shader *s);   // a geometry shader's module with its memory writes made once per primitive (vka_spv_gs_claim)
 void vka_shader_gs_fill(uint64_t key, int stage, uint32_t **words, size_t *bytes);
@@ -837,7 +838,7 @@ typedef struct {
     p_poly_offset po; float vp[16][4]; float dr[2]; float drx[16][2]; p_scissor scx[16]; unsigned vp_mask, scx_mask; int vp_many; int depth_clamp; vka_raster_state raster; uint8_t vp_sw[16][4];
     p_depth_bounds dbnd;               // SetDepthBounds as the game passed it (resolved at the draw: nvn_dbnd.h)
     uint8_t vp_origin[16];             // per viewport: the recording device's window origin, 1 + NVNwindowOriginMode (p_viewports.origin), 0 = the device origin now
-    float blend_color[4], alpha_ref, line_width;
+    float blend_color[4], alpha_ref, line_width, point_size;
     uint32_t sample_mask;   // Independent of BindMultisampleState
     shading_st shading;     // NVN2's coarse shading
     p_prim_restart restart; int rast_discard, tf_on;
