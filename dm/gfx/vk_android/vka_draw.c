@@ -3602,14 +3602,31 @@ static void coarse_told(const shading_st *s, unsigned c) {
               s->pal.rate[0], s->pal.rate[1], R.full_w, R.full_h);
 }
 // DM_VK_COARSE_SURFACES=1: one pixel shader run for two pixels side by side, 2: for 2x2, in depth tested draws to a colour target. Edges and depth keep every pixel, so thin geometry stays as
-// fine as the target; a shader that discards (cut-out leaves, hair cards), writes memory, depth or the sample mask runs for every pixel. 0 (default): only what the game asks for
-static int memu_stores(vka_shader *s);
+// fine as the target; a shader that discards (cut-out leaves, hair cards), writes depth, the sample mask or memory in a way a repeat would change (vka_spv_pixel_cuts) runs for every pixel.
+// 0 (default): only what the game asks for. While on, a line every 120 frames says how many draws took it and what kept the others out
 static int coarse_full(const shading_st *s) { return s->pal.rate[0] == 0x55555555u && s->pal.rate[1] == 0x55555555u; }   // every entry is one run a pixel, whoever chooses
-static unsigned coarse_surface(vka_shader *fs, int alpha_func) {
+enum { CS_TAKEN, CS_GAME, CS_TARGET, CS_DEPTH, CS_WRITES, CS_CUTS, CS_OTHER, CS_N };
+static int coarse_why(vka_shader *fs, const vka_dstate *d) {
+    if (d->shading.pal.on && !coarse_full(&d->shading)) return CS_GAME;
+    if (!fs || !fs->e || !R.ncolor || !R.cf[0] || R.samples > 1 || d->vp_many) return CS_TARGET;
+    if (!DY.dt) return CS_DEPTH;
+    for (unsigned i = 0; i < fs->e->bind_count; i++) if (fs->b[i].kind == DMSH_VK_KIND_IMG || fs->b[i].kind == DMSH_VK_KIND_IMG_UBO || fs->b[i].kind == DMSH_VK_KIND_GMEM_LOG) return CS_WRITES;
+    int tests = (fs->e->flags & DMSH_VK_F_ALPHA_TEST) && (!d->color.alpha_func || d->color.alpha_func == NVN_ALPHA_FUNC_ALWAYS);   // the translator's own discard, which such a draw never takes
+    int cuts = vka_shader_pixel_cuts(fs);
+    return cuts <= tests ? CS_TAKEN : cuts == VKA_CUTS_WRITE ? CS_WRITES : cuts == VKA_CUTS_ALL ? CS_OTHER : CS_CUTS;
+}
+static unsigned coarse_surface(vka_shader *fs, const vka_dstate *d) {   // the replay thread's
     int want = VKA_ENV("DM_VK_COARSE_SURFACES", 0);
-    if (want <= 0 || !fs || !fs->e || !DY.dt || !R.ncolor || !R.cf[0] || R.samples > 1 || memu_stores(fs)) return 0;
-    int tests = (fs->e->flags & DMSH_VK_F_ALPHA_TEST) && (!alpha_func || alpha_func == NVN_ALPHA_FUNC_ALWAYS);   // the translator's own discard, which such a draw never takes
-    return vka_shader_pixel_cuts(fs) > tests ? 0 : want == 1 ? 0x01 : 0x11;
+    if (want <= 0) return 0;
+    uint64_t vka_frame(void); static uint64_t n[CS_N], from; uint64_t f = vka_frame();
+    if (f >= from + 120) {
+        if (from) VLOG("coarse surfaces %d, the last %llu frames: %llu draws took it; left alone: %llu with the game's own rates, %llu without one plain colour target, %llu without a depth test, %llu whose shader writes memory, "
+                       "%llu that discards, %llu that needs every sample", want, (unsigned long long)(f - from), (unsigned long long)n[CS_TAKEN], (unsigned long long)n[CS_GAME], (unsigned long long)n[CS_TARGET],
+                       (unsigned long long)n[CS_DEPTH], (unsigned long long)n[CS_WRITES], (unsigned long long)n[CS_CUTS], (unsigned long long)n[CS_OTHER]);
+        memset(n, 0, sizeof n); from = f;
+    }
+    int why = coarse_why(fs, d); n[why]++;
+    return why != CS_TAKEN ? 0 : want == 1 ? 0x01 : 0x11;
 }
 static void set_coarse(unsigned c) {
     VkExtent2D e = {1u << (c & 15), 1u << (c >> 4)};
@@ -5225,7 +5242,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     DY_SET(line_width, d->line_width, vk.vkCmdSetLineWidth(g_cb, d->line_width));
     if (V.shading_rate || d->shading.pal.on) {
         unsigned c = d->vp_many || !V.shading_rate ? 0 : nvn_coarse_rate(&d->shading);   // (one rate for the whole draw, and each viewport has its own palette)
-        if (!c && V.shading_rate && (!d->shading.pal.on || coarse_full(&d->shading))) c = coarse_surface((vka_shader *)sh[1], d->color.alpha_func);
+        if (!c && V.shading_rate) c = coarse_surface((vka_shader *)sh[1], d);
         if (d->shading.pal.on) coarse_told(&d->shading, c);
         if (V.shading_rate) DY_SET1(coarse, c, set_coarse(c));
     }

@@ -236,16 +236,23 @@ int vka_spv_subgroup_rows(const uint32_t *w, size_t nw) {
     return 0;
 }
 int vka_spv_pixel_cuts(const uint32_t *w, size_t nw) {
-    enum { DepthReplacing = 12 }; int cuts = 0;
-    if (nw < 5 || w[0] != 0x07230203) return 255;
-    for (size_t i = 5; i < nw;) {
+    enum { DepthReplacing = 12, ScInput = 1, ScOutput = 3, ScPrivate = 6, ScFunction = 7 }; int cuts = 0;
+    if (nw < 5 || w[0] != 0x07230203 || !w[3] || w[3] > nw) return VKA_CUTS_ALL;
+    uint8_t *own = calloc(w[3], 1);   // pointers to the invocation's own variables: a store through any other reaches memory
+    if (!own) return VKA_CUTS_ALL;
+    for (size_t i = 5; i < nw && cuts < VKA_CUTS_ALL;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (!len || i + len > nw) return 255;
-        if (op == 252 || op == 4416 || op == 5380) cuts += cuts < 254;   // OpKill, OpTerminateInvocation, OpDemoteToHelperInvocation
-        if (op == 16 && len >= 3 && w[i + 2] == DepthReplacing) return 255;   // OpExecutionMode
-        if (op == OpDecorate && len >= 4 && w[i + 2] == DecBuiltIn && w[i + 3] >= 18 && w[i + 3] <= 20) return 255;   // SampleId, SamplePosition, SampleMask
+        if (!len || i + len > nw) { cuts = VKA_CUTS_ALL; break; }
+        if (op == 252 || op == 4416 || op == 5380) cuts += cuts < VKA_CUTS_WRITE - 1;   // OpKill, OpTerminateInvocation, OpDemoteToHelperInvocation
+        else if (op == 16 && len >= 3 && w[i + 2] == DepthReplacing) cuts = VKA_CUTS_ALL;   // OpExecutionMode
+        else if (op == OpDecorate && len >= 4 && w[i + 2] == DecBuiltIn && w[i + 3] >= 18 && w[i + 3] <= 20) cuts = VKA_CUTS_ALL;   // SampleId, SamplePosition, SampleMask
+        else if (op == 59 && len >= 4 && w[i + 2] < w[3]) own[w[i + 2]] = w[i + 3] == ScOutput || w[i + 3] == ScPrivate || w[i + 3] == ScFunction;   // OpVariable
+        else if ((op == 65 || op == 66) && len >= 4 && w[i + 2] < w[3] && w[i + 3] < w[3]) own[w[i + 2]] = own[w[i + 3]];   // OpAccessChain, OpInBoundsAccessChain
+        else if ((op == 62 && (len < 3 || w[i + 1] >= w[3] || !own[w[i + 1]])) || op == 99 || op == 63 || op == 64   // OpStore, OpImageWrite, OpCopyMemory(Sized)
+                 || (op >= 228 && op <= 235) || op == 242 || op == 6035) cuts = VKA_CUTS_WRITE;   // atomics but the load and those a repeat changes nothing in: minimum, maximum, and, or (236 to 241)
         i += len;
     }
+    free(own);
     return cuts;
 }
 int vka_spv_srgb_opaque(const uint32_t *w, size_t nw) {
