@@ -325,6 +325,7 @@ void vka_up_flush(void);
 void vka_up_throttle(void);                         // waits while more than DM_VK_UPLOAD_INFLIGHT_MB of batch staging is in flight (no lock held)
 void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms);
 VkCommandBuffer vka_rp_cb(void);                    // the replay's command buffer being recorded (vka_exec.c; NULL: none)
+uint64_t vka_rp_gate_last(void);                   // the last gate the replay passed, while it is closed (0: none is)
 int vka_rp_gate_pending(void);                     // the command buffer being recorded waits for an unsignalled gate
 // One "memory" line each time the replay's own memory (placed pools, images, scratch) has taken DM_VK_MEMLOG MiB more (allocations counted, frees not) (default 512, 0: none) since the last one: where the memory
 // went in a game that the system stops before its first frame (Mario Kart World 1.8.0 on a 16 GB phone). Values read without the owners' locks (a log line, called under them)
@@ -968,6 +969,8 @@ void vka_nan_draw(uint64_t vs, uint64_t fs);
 void vka_nan_pass(VkCommandBuffer cb, vka_img *const *ims, const uint32_t *lvs, const uint32_t *l0s, int n);
 void vka_late_gpu(uint64_t addr, uint64_t n);   // vka_draw.c, DM_VK_LATE_WRITE: the GPU writes these bytes
 void vka_late_commit(uint64_t fence);
+void vka_late_gate(uint64_t gate);   // the thread that opens it, before the GPU goes on
+void vka_late_host_tex(uint64_t serial, const void *mem, uint64_t size);   // the host read a texture's storage for an upload
 void vka_late_check(uint64_t done);   // the completion thread, before it publishes done
 void vka_draw_peek_commit(uint64_t fence);   // vka_draw.c, DM_VK_SB_PEEK: the storage buffers this submission's draws and dispatches named, logged again at that fence
 void vka_rw_pre(VkCommandBuffer cb);         // vka_draw.c, DM_VK_RANGE_WATCH: before a dispatch or transfer (the submission's first takes the bytes before it)

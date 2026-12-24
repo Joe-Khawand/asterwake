@@ -4583,12 +4583,17 @@ static void vpt_set(struct vpool *v, uint64_t voff, uint64_t size, const uint8_t
     }
 }
 static int vpool_map(struct vpool *v, const map_req *r) {   // caller holds g_vp_mu; → 0 on failure
-    uint64_t pg = (uint64_t)getpagesize();
     if (r->voff < 0 || r->size > v->size || (uint64_t)r->voff > v->size - r->size) { LOG("[RED] virtual pool %p: request at %#llx+%#llx is beyond the pool's %#llx", (const void *)v->pool, (unsigned long long)r->voff, (unsigned long long)r->size, (unsigned long long)v->size); return 0; }
     if (((uint64_t)r->voff | r->size | (uint64_t)r->poff) & 0xFFF) { LOG("[RED] virtual pool %p: request %#llx+%#llx (physical offset %#llx) is not 4 KB aligned", (const void *)v->pool, (unsigned long long)r->voff, (unsigned long long)r->size, (unsigned long long)r->poff); return 0; }
     const pool_t *ph = (const pool_t *)r->phys;
     if (ph && (!ph->mem || r->poff < 0 || r->size > ph->size || (uint64_t)r->poff > ph->size - r->size)) { LOG("[RED] virtual pool %p: physical pool %p (%#llx bytes, storage %p) cannot supply %#llx+%#llx", (const void *)v->pool, (const void *)ph, (unsigned long long)ph->size, (void *)ph->mem, (unsigned long long)r->poff, (unsigned long long)r->size); return 0; }
     vpt_set(v, (uint64_t)r->voff, r->size, ph ? ph->mem + r->poff : NULL);
+#if !PLAT_APPLE
+    // Nothing is aliased: textures, buffers and draws find a request's physical pages through the page table at 4 KB, whatever the host's page size, and the reserved range stays inaccessible
+    static _Atomic int once; if (!atomic_exchange(&once, 1)) LOGQ(nvn, "[nvn] virtual pool %p: its pages are found through the page table, no address range is mapped", (const void *)v->pool);
+    return 1;
+#else
+    uint64_t pg = (uint64_t)getpagesize();
     uintptr_t to = (uintptr_t)(v->base + r->voff);
     // Not aliased (see above): page table users must resolve the physical addresses themselves
     if ((uint64_t)r->voff + r->size > v->len || ((uintptr_t)to | r->size | (uint64_t)r->voff) & (pg - 1) || (ph && (((uintptr_t)ph->mem + (uintptr_t)r->poff) & (pg - 1)))) {
@@ -4601,10 +4606,6 @@ static int vpool_map(struct vpool *v, const map_req *r) {   // caller holds g_vp
         vrun_set(v, (uint64_t)r->voff, (uint64_t)r->voff + r->size, 0); return 1;
     }
     uintptr_t from = (uintptr_t)ph->mem + (uintptr_t)r->poff;
-#if !PLAT_APPLE
-    (void)from; { static _Atomic int once; if (!atomic_exchange(&once, 1)) LOG("[RED] virtual pool %p: aliasing physical pool pages is not yet on Android (memfd / placed Vulkan memory, android/PORTING.md), mapping %llu", (const void *)v->pool, (unsigned long long)atomic_load(&g_vp_gen)); }
-    return 1;
-#else
     vm_prot_t cur, max;
     kern_return_t kr = vm_remap(mach_task_self(), &to, r->size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(), (vm_address_t)from, FALSE, &cur, &max, VM_INHERIT_NONE);
     if (kr != KERN_SUCCESS || to != (vm_address_t)(v->base + r->voff)) { LOG("[RED] virtual pool remap %#lx → %p (%#llx bytes) failed: %d", (unsigned long)from, (void *)(v->base + r->voff), (unsigned long long)r->size, kr); return 0; }

@@ -1061,6 +1061,7 @@ int vka_gate_banned(const volatile uint32_t *w) {
 }
 static void gate_open_locked(int why) {   // the oldest gate opens (why: 0 its word, 1 a CPU wait, 2 its time)
     gate_t *x = &g_gate[g_gate_out % NGATE];
+    vka_late_gate(x->g);   // DM_VK_LATE_WRITE
     uint64_t tc = now_ns(); atomic_store(&g_gate_call_t, tc);
     if (x->ev && !vka_hung()) { VkResult re = vk.vkSetEvent(V.dev, x->ev); if (re) VRED_ONCE("gate event set %llu: %d", (unsigned long long)x->g, re); }   // (before the semaphore: the GPU reaches the event's wait only after it)
     VkSemaphoreSignalInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = g_gate_sem, .value = x->g};

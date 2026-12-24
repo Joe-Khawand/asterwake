@@ -4702,6 +4702,7 @@ static int upload(vka_img *im, const tex_t *t, VkCommandBuffer cb) {   // (calle
     block_changed(im);
     if (im->m.z) img_own(im, cb);   // a CPU write into a zero-shared image's storage (vka_tex_prepare): memory of its own before the upload
     uint64_t t0 = now_ns(), nb = 0; int ok = upload_(im, t, cb, &nb);
+    if (!im->vpool && nb) vka_late_host_tex(t->serial, t->mem, t->L.size);
     if (vka_atlas_on() && nb) atlas_event(im->serial, AO_UPLOAD);
     if (touch_active()) g_touch.ns += now_ns() - t0;
     if (vka_picture_trace(im->w)) VLOG("[codec-trace] upload frame=%llu tex=%llu mem=%p src=%p %ux%u fmt=%#x pitch=%u video=%d gen=%llu bytes=%llu ns=%llu..%llu",

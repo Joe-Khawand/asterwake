@@ -1194,6 +1194,7 @@ typedef struct { VkCommandBuffer cb; uint32_t q; uint64_t gate; } part_arg;   //
 static uint64_t g_gate_next, g_gate_rec;   // g_gate_rec: the last gate recorded, also after its submission
 static uint64_t gate_take(void) { uint64_t g = g_gate_next; g_gate_next = 0; return g; }
 int vka_rp_gate_pending(void) { return vka_gate_unsignalled(g_gate_rec); }
+uint64_t vka_rp_gate_last(void) { return vka_rp_gate_pending() ? g_gate_rec : 0; }
 static void part_submit(const void *a) {   // the part ends and goes to the queue (on the encoder thread when it is on)
     part_arg pa; memcpy(&pa, a, sizeof pa); VkCommandBuffer cb = pa.cb;
     if (vka_hung()) return;

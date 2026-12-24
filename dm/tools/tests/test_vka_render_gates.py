@@ -637,6 +637,7 @@ int main(void) {
 #define VRED_ONCE(...) (errors++)
 static int errors, failed, reads;
 static void load_hook(void) {}
+#define late_host(...) ((void)0)   // DM_VK_LATE_WRITE
 static int plat_load64(uint64_t *dst, const uint64_t *src, uint64_t n) {
     reads++;
     memcpy(dst, src, failed ? 8 : 8 * n);
@@ -701,6 +702,7 @@ int main(void) {
 #include "vka_bind.h"
 static int fds[2], reads;
 #include <pthread.h>
+#define late_host(...) ((void)0)   // DM_VK_LATE_WRITE
 static int plat_load64(uint64_t *out, const uint64_t *src, uint64_t n) { (void)out, (void)src, (void)n; return -1; }   // (t_memload.c tests it)
 static void load_hook(void) {}
 static pthread_once_t load_once = PTHREAD_ONCE_INIT;
