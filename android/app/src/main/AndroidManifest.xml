@@ -23,6 +23,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
+        <package android:name="com.google.android.gms" />
     </queries>
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x402000" android:required="false" />
     <queries>
