@@ -1,5 +1,6 @@
 """Exercise the Android NX input and pack identity checks with a file-picker stand-in."""
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import tempfile
@@ -7,6 +8,26 @@ import unittest
 
 
 JAVA = Path(__file__).resolve().parents[3] / 'android/app/src/main/java/dev/nxnative/android'
+
+
+def nxformat_source():
+    """The pinned NXFormat source CMake builds from: NXFORMAT_SOURCE_DIR, for a machine that has it unpacked."""
+    source = os.environ.get('NXFORMAT_SOURCE_DIR')
+    return Path(source) if source and shutil.which('cargo') else None
+
+
+class Converter(unittest.TestCase):
+    @unittest.skipUnless(nxformat_source(), 'no cargo, or NXFORMAT_SOURCE_DIR not set')
+    def test_patched_converter_under_android_storage(self):
+        """Staged as android/host/CMakeLists.txt does it. nx_restore.rs hides an ancestor folder as Android hides /storage/emulated."""
+        host = JAVA.parents[6] / 'host'
+        with tempfile.TemporaryDirectory() as tmp:
+            packer = Path(tmp) / 'packer'
+            shutil.copytree(nxformat_source() / 'packer', packer)
+            shutil.copytree(nxformat_source() / 'ffi', Path(tmp) / 'ffi')
+            shutil.copy(host / 'nx_restore.rs', packer / 'src/import/restore.rs')
+            subprocess.run(['git', 'apply', '--no-index', str(host / 'nxformat-android.patch')], cwd=tmp, check=True)
+            subprocess.run(['cargo', 'test', '--locked', '--lib', 'restore::tests'], cwd=packer, check=True)
 
 
 class ConversionProgress(unittest.TestCase):
@@ -197,6 +218,42 @@ class Test {
 
 
 class Replacement(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JVM')
+    def test_original_with_add_ons_is_kept(self):
+        """A game whose add-ons only the original holds converts beside it: replacing would fail after the whole conversion."""
+        source = (JAVA / 'NxPlayback.java').read_text()
+        method = source[source.index('    static boolean standsAlone('):]
+        method = method[:method.index('\n    }') + 6]
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'Test.java').write_text(r'''
+import java.io.*;
+import java.util.*;
+class Test {
+    static class Nup {
+        static final int ADDON = 2, PROGRAM = 3;
+        static String holds;
+        static Nup open(File f) throws IOException { if (holds.equals("unreadable")) throw new IOException(); return new Nup(); }
+        Object base() { return holds.equals("update") ? null : this; }
+        List<String> of(int kind) { return holds.equals(kind == ADDON ? "addon" : "program") ? List.of(holds) : List.of(); }
+        static List<String> companions(File f) { return holds.equals("beside") ? List.of(holds) : List.of(); }
+    }
+''' + method + r'''
+    public static void main(String[] args) {
+        for (String holds : List.of("addon", "program", "beside", "update", "unreadable")) {
+            Nup.holds = holds;
+            assert !standsAlone(new File("game.nup")) : holds;
+        }
+        Nup.holds = "game";
+        assert standsAlone(new File("game.nup"));
+    }
+}
+''')
+            subprocess.run(['javac', 'Test.java'], cwd=tmp, check=True)
+            subprocess.run(['java', '-ea', 'Test'], cwd=tmp, check=True)
+        confirm = (JAVA / 'MainActivity.java').read_text()
+        confirm = confirm[confirm.index('void confirmNxConversion(Game g) {'):]
+        self.assertIn('NxPlayback.standsAlone(', confirm[:confirm.index('}')])
+
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JVM')
     def test_only_delete_after_publication(self):
         """Exercise the actual two-way file handoff with a stand-in for Android settings."""

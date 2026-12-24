@@ -119,6 +119,7 @@ public final class NxConvertService extends Service {
                 NxPlayback.buildRows(Pack.read(new File(game.packDir)));
                 if (replace && !NxPlayback.ownCopy(AppStorage.root(this), input))
                     throw NxPlayback.unavailable();
+                if (replace) NxPlayback.standaloneChecks(this, game);
             }
             System.loadLibrary("nxconvert_jni");
             synchronized (this) {

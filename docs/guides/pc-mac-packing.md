@@ -79,6 +79,7 @@ may need more. NX playback may stutter.
 - **For a NUP in app storage, conversion replaces the NUP.** After verification, Asterwake deletes its NUP and
   keeps the NX archive, a recovery index, the prepared pack and saves. **Convert back to NUP** checks the rebuilt
   game files by hash before removing NX and the index. Compression and layout may change. Keep a backup of the original.
+  A game with add-ons, a companion archive or an active second-screen companion keeps its NUP beside the NX copy.
 - **For an external NUP**, conversion creates an NX copy and switches to it. Keep the original available until
   **Keep only NX** finishes verification. You can then move the NUP yourself. To return to it, put it back in
   place and select **Remove NX selection**. The app checks the NUP before deleting its NX copy.

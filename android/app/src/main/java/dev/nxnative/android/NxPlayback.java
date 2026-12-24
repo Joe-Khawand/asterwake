@@ -507,16 +507,31 @@ final class NxPlayback {
         return profile.romfsChecks;
     }
 
-    static String standaloneRules(Context c, Game g, JSONObject verified) throws IOException {
+    /** Whether NX can take the original's place: it holds one program, so add-ons and packages in files beside it still need the original */
+    static boolean standsAlone(File game) {
+        try {
+            Nup nup = Nup.open(game);
+            return nup.base() != null && nup.of(Nup.ADDON).isEmpty() && nup.of(Nup.PROGRAM).isEmpty() && Nup.companions(game).isEmpty();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** What NX must meet to replace the original, all but the archive itself: asked before a conversion too, which can take many minutes */
+    static String standaloneChecks(Context c, Game g) throws IOException {
         File game = new File(g.gameDir);
         Pack pack = Pack.read(new File(g.packDir));
         String rules = checks(pack);
         String why = PackCheck.blocking(c, pack, game);
         if (why == null) why = Pack.libraryBlock(pack.dir, g.titleId, Prefs.layerEnv(c, g.titleId));
         if (why != null) throw new IOException(why);
-        Nup nup = Nup.open(game);
-        if (CompanionFile.active(c, g.titleId) != null || nup.base() == null || !nup.of(Nup.ADDON).isEmpty()
-                || !nup.of(Nup.PROGRAM).isEmpty() || !Nup.companions(game).isEmpty()) throw unavailable();
+        if (CompanionFile.active(c, g.titleId) != null || !standsAlone(game)) throw unavailable();
+        return rules;
+    }
+
+    static String standaloneRules(Context c, Game g, JSONObject verified) throws IOException {
+        String rules = standaloneChecks(c, g);
+        Pack pack = Pack.read(new File(g.packDir));
         if (!matches(pack, g.titleId, pack.version, verified)) throw new IOException(Tx.s(R.string.nx_build_ids));
         return rules;
     }

@@ -2596,7 +2596,8 @@ public final class MainActivity extends Activity {
     }
 
     void confirmNxConversion(Game g) {
-        confirmNxConversion(g, CopyPlan.isCopy(AppStorage.root(this), g.gameDir)
+        confirmNxConversion(g, CopyPlan.isCopy(AppStorage.root(this), g.gameDir) && NxPlayback.standsAlone(new File(g.gameDir))
+                && CompanionFile.active(this, g.titleId) == null
                 ? NxPlayback.Conversion.REPLACE : NxPlayback.Conversion.EXTERNAL);
     }
 
