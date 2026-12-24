@@ -455,7 +455,7 @@ typedef struct {
     uint32_t vmin, bfloor, usage;
     struct { uint64_t layer_size; } L;
     uint64_t va, bneed; void *rs; uint8_t *vmins;
-    void *mem;
+    void *mem, *vpool;
     nvn_texdesc d;
     vka_fmt f;
     VkImage img;
@@ -3898,7 +3898,7 @@ uint32_t *vka_shlib_spirv(const vka_shlib *l, const dmsh_vk_module *m, size_t *b
 #define VLOGQ(...) ((void)0)
 #define VKS_FEATURE 0
 #define cntvct() 0
-#define vka_img_samp_rec(...) 0
+#define vka_slot_img_samp(...) 0
 #define vka_tex_id_is_buffer(t) 0
 #define vka_tbuf_image_view_format(...) VK_NULL_HANDLE
 #define vka_tbuf_image_view(...) VK_NULL_HANDLE
@@ -3908,6 +3908,7 @@ uint32_t *vka_shlib_spirv(const vka_shlib *l, const dmsh_vk_module *m, size_t *b
 #define vka_tex_id_can_cube(t) 0
 #define vka_tex_id_desc(...) ((void)0)
 #define class_note(...) ((void)0)
+#define vka_atlas_on() 0
 #define tex_peek(...) ((void)0)
 #define placeholder(...) VK_NULL_HANDLE
 #define placeholder_format(...) VK_FORMAT_UNDEFINED

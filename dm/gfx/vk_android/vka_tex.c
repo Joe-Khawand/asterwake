@@ -6612,45 +6612,71 @@ static VkFormat class_twin(VkFormat v, int cls) {
     return VK_FORMAT_UNDEFINED;
 }
 // Only registered low IDs have versions. A pass attachment always resolves its view again.
-int vka_img_samp_rec(int tid, int sid, uint8_t dim, int filter, uint64_t *frame, uint64_t *fence, VkImageView *view, VkSampler *sampler) {
-    static struct {
-        vmemo image;
-        int sid, filter;
-        uint32_t sver;
-        VkSampler sampler;
-        VkImage handle;
-        uint64_t frame, fence;
-    } memo[4096];
-    if (tid <= 0 || tid >= TEX_IDS || sid < 0 || sid >= SAMP_IDS || (sid && !g_sver) || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return 0;
-    typeof(memo[0]) *m = &memo[((unsigned)tid * 131u ^ (unsigned)sid * 17u ^ dim) & 4095];
+typedef struct { vmemo image; int sid, filter; uint32_t sver; int cls; VkSampler sampler; VkImage handle; uint64_t frame, fence; } isamp;   // cls: vka_tex_id_class, in a slot only
+static const isamp *img_samp(int tid, int sid, uint8_t dim, int filter, uint64_t *frame, uint64_t *fence) {
+    static isamp memo[4096];
+    if (tid <= 0 || tid >= TEX_IDS || sid < 0 || sid >= SAMP_IDS || (sid && !g_sver) || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return NULL;
+    isamp *m = &memo[((unsigned)tid * 131u ^ (unsigned)sid * 17u ^ dim) & 4095];
     uint32_t ver = sid ? atomic_load_explicit(&g_sver[sid], memory_order_acquire) : 0;
     int fill = m->sid != sid || m->filter != filter || m->sver != ver || !vm_current(&m->image, tid, dim);
     const vmemo *vm = &m->image;
     VkSampler s = VK_NULL_HANDLE;
     if (fill) {
         vm = vm_slot(tid, dim);
-        if (!vm_current(vm, tid, dim) || (filter && !vm->fmt) || vka_tex_id_is_buffer(tid)) return 0;
+        if (!vm_current(vm, tid, dim) || (filter && !vm->fmt) || vka_tex_id_is_buffer(tid)) return NULL;
         if (sid) s = filter ? vka_samp_view_rec(sid, &vm->fmt, 1) : vka_samp_id_rec(sid);
         else s = vka_samp_default();
-        if (!s) return 0;
-    } else if (in_fb_image(m->handle)) return 0;
+        if (!s) return NULL;
+    } else if (in_fb_image(m->handle)) return NULL;
     if (*fence == UINT64_MAX) { *frame = vka_frame(); *fence = vka_rp_fence(); }
     if (fill || m->frame != *frame || m->fence != *fence) {
         // Retirement and presentation update the same image under g_tmu. Touch it once per recorded frame and fence.
         pthread_mutex_lock(&g_tmu);
-        if (!vm_hit(vm, tid, dim)) { pthread_mutex_unlock(&g_tmu); return 0; }
+        if (!vm_hit(vm, tid, dim)) { pthread_mutex_unlock(&g_tmu); return NULL; }
         vka_img *im = vm->im;
         gpu_read(im, *frame, 0); if (vka_grid_enabled) grid_bound(im);
         if (im->last_frame < *frame) im->last_frame = *frame;
         if (im->last_fence < *fence) im->last_fence = *fence;
-        if (fill) *m = (typeof(*m)){*vm, sid, filter, ver, s, im->img};
+        if (fill) *m = (isamp){.image = *vm, .sid = sid, .filter = filter, .sver = ver, .sampler = s, .handle = im->img};
         m->frame = *frame; m->fence = *fence;
         pthread_mutex_unlock(&g_tmu);
     }
-    *view = m->image.v;
-    *sampler = m->sampler;
-    return 1;
+    return m;
 }
+// What each binding of a stage held at the last draw, by its place in the walk (VKA_SLOT). Most bindings of a draw are the ones of the draw before, and each was looked up
+// again in four tables too large for the cache: pending, in the pass, its format's class, view and sampler. A slot answers them all, and only while everything the tables
+// check still stands: the ID's and the sampler's version, the registry's generation, the mapping's epoch, the pass's attachments. Its image was touched in this frame and
+// fence or the full path does it. Filled only from a combined image and sampler, so its ID is no buffer texture. Recording thread only. DM_VK_BIND_SLOTS=0 (live): the tables, as before
+static isamp g_slots[VKA_SLOTS];
+static uint64_t g_slot_hit, g_slot_miss;
+static inline const isamp *slot_of(int at, int tid, uint8_t dim) {
+    const isamp *s = &g_slots[at];
+    return vm_current(&s->image, tid, dim) && VKA_ENV("DM_VK_BIND_SLOTS", 1) && VKA_ENV("DM_VK_TEX_MEMO", 1) ? s : NULL;
+}
+int vka_slot_ready(int at, int tid, uint8_t dim) {   // the image is made and no attachment of the open pass: nothing to prepare. 0: ask the tables
+    const isamp *s = slot_of(at, tid, dim);
+    return s && !in_fb_image(s->handle);
+}
+int vka_slot_class(int at, int tid, uint8_t dim) {   // vka_tex_id_class_rec
+    const isamp *s = slot_of(at, tid, dim);
+    return s ? s->cls : vka_tex_id_class_rec(tid);
+}
+int vka_slot_img_samp(int at, int tid, int sid, uint8_t dim, int filter, uint64_t *frame, uint64_t *fence, VkImageView *view, VkSampler *sampler) {
+    int got = 1;
+    const isamp *s = slot_of(at, tid, dim);
+    if (s && *fence == UINT64_MAX) { *frame = vka_frame(); *fence = vka_rp_fence(); }
+    if (s && s->sid == sid && s->filter == filter && s->frame == *frame && s->fence == *fence
+        && (!sid || s->sver == atomic_load_explicit(&g_sver[sid], memory_order_acquire)) && !in_fb_image(s->handle)) { g_slot_hit++; got = 2; }
+    else {
+        g_slot_miss++;
+        if (!(s = img_samp(tid, sid, dim, filter, frame, fence))) return 0;
+        g_slots[at] = *s; g_slots[at].cls = vka_tex_id_class_rec(tid);
+    }
+    *view = s->image.v;
+    *sampler = s->sampler;
+    return got;
+}
+void vka_slot_stats(uint64_t *hit, uint64_t *miss) { *hit = g_slot_hit; *miss = g_slot_miss; g_slot_hit = g_slot_miss = 0; }
 // The Vulkan format texture ID id is viewed in (its texture view's, else its own), UNDEFINED for none. Not its image's: textures of one memory and shape share an image made in
 // the first one's format, so an image's own format can be another texture's (Ocarina of Time's RGB9E5 upscaler input lives in a B10G11R11 image; vka_draw.c NDSR)
 VkFormat vka_tex_id_vkfmt(int id) {
@@ -7108,8 +7134,8 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         last = rw;
     }
     {   // DM_VK_TEX_RELOAD=<id>[,<id>…] (diagnostic, live): each new value uploads those texture IDs' images again from their guest storage and gives their content back to the storage
-        static char last[256]; char v[256];
-        if (vka_env_str("DM_VK_TEX_RELOAD", v, sizeof v) && strcmp(v, last)) {
+        static char last[256]; static uint32_t seen; char v[256]; uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_relaxed);
+        if (seen != g && (seen = g, vka_env_str("DM_VK_TEX_RELOAD", v, sizeof v)) && strcmp(v, last)) {
             snprintf(last, sizeof last, "%s", v);
             for (char *q = v; *q;) {
                 char *e; long id = strtol(q, &e, 10); if (e == q) break; q = *e == ',' ? e + 1 : e;
@@ -7127,7 +7153,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     }
     hostwrite_match_locked(cb);
     vka_tex_prune_locked();   // (the limit measured again every 60 frames; nothing to do under it)
-    null_pend_prune();
+    { static uint64_t pruned = ~0ull; if (pruned != vka_frame()) { pruned = vka_frame(); null_pend_prune(); } }   // (housekeeping: null_pend_note and null_pend_add check what they use)
     flush_drain_locked();
     int n_up = 0;
     for (int i = 0; i < g_nredo; i++) {   // CPU writes to textures that already have an image (WriteTexels): from now on they follow their storage
@@ -7273,8 +7299,10 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         int retry = g_sparse_wait; g_sparse_wait = 0;
         seen = now; vseen = vnow; vw_seen = vw; ve_seen = ve; g_wbf_wait = 0;
         static prune_ent unused[REUP_UNUSED_MAX]; int nunused = 0;
+        enum { SCAN_AHEAD = 8, SCAN_BYTES = offsetof(vka_img, vpool) + sizeof(void *) };   // (each image is an allocation of its own: read ahead, or every one waits for memory)
         for (int i = 0; i < g_nlive; i++) {
             vka_img *im = g_live[i];
+            if (i + SCAN_AHEAD < g_nlive) for (size_t o = 0; o < SCAN_BYTES; o += 64) __builtin_prefetch((const char *)g_live[i + SCAN_AHEAD] + o);
             uint64_t need = va_scan && im->vtrack && !im->gpu_owned && !im->vretry ? sparse_need(im) : 0;
             int finer = need && need <= space;   // sparse_refresh checks again after earlier images took their share
             if (need && !finer && !img_pool_dead(im)) sparse_wait_va(need);

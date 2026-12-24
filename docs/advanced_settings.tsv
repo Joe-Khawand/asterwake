@@ -565,6 +565,7 @@ DM_VK_BC_RT	developer	Graphics			text			both
 DM_VK_BIGIMG_MB	developer	Diagnostics			text			both							
 DM_VK_BIND_LOG	developer	Diagnostics			text			both							
 DM_VK_BIND_LOG_ALL	developer	Diagnostics			text			both							
+DM_VK_BIND_SLOTS	developer	Graphics			text			both							
 DM_VK_BISECT	developer	Diagnostics			text			both							
 DM_VK_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only	
 DM_VK_CB_RELEASE	developer	Diagnostics			text			both							
@@ -592,6 +593,7 @@ DM_VK_DEAD_DRAWS	developer	Graphics			text			both
 DM_VK_DEPTH_BOUNDS	developer	Graphics			text			both							
 DM_VK_DEVICE_FAULT	developer	Graphics			text			both							
 DM_VK_DIRECT_POOLS	advanced	Graphics	Direct descriptor pools	Text flashes between glyphs and rectangles when the game switches descriptor pools.	choice	Off=0;On=1	On	both							live
+DM_VK_DIRTY_GROUPS	developer	Graphics			text			both							
 DM_VK_DISPATCH_LOG	developer	Diagnostics			text			both							
 DM_VK_DISPATCH_ORDER	developer	Graphics			text			both							
 DM_VK_DISPATCH_SKIP	developer	Diagnostics			text			both							
@@ -611,6 +613,7 @@ DM_VK_DRAW_SKIP_KEY	developer	Diagnostics			text			both
 DM_VK_DRAW_TEXTURE	developer	Graphics			text			both							
 DM_VK_DRIVER	advanced	Graphics	GPU driver		toggle			game		Settings > GPU driver					
 DM_VK_DRV_MEMO	developer	Memory			text			both							
+DM_VK_DRV_ROWS	developer	Graphics			text			both							
 DM_VK_DRV_STAMP	developer	Graphics			text			both							
 DM_VK_DS_FIRST_HERE	developer	Graphics			text			both							
 DM_VK_DYN_FILTER	developer	Diagnostics			text			both							
