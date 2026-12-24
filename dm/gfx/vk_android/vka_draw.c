@@ -5390,7 +5390,7 @@ static int g_nvn2 = -1;
 void vka_set_nvn2(int on) { g_nvn2 = on != 0; }
 int vka_nvn2(void) { if (g_nvn2 < 0) g_nvn2 = dm_sdk_ounce(); return g_nvn2; }   // first called at a dispatch or a capture, after the modules are loaded
 // The movie library's enhancement network (NDVE) refines a film's decoded picture with tensor arithmetic an Adreno has no units for: 318 ms of the GPU a frame on the AYN Thor
-// (Ocarina of Time's menus at 3 fps; 60 without it), and the film shows without it. Its shaders are the ones the split found in such a pack: film-networks.tsv beside the
+// (Ocarina of Time's menus at 3 fps; 60 without it). A game that still waits for its output shows a black film, so the rewriter makes it play the decoded picture (movie_network.py). Its shaders are the ones the split found in such a pack: film-networks.tsv beside the
 // library (shader_split.py write_outputs), a key a line
 static uint64_t g_ndve[256]; static int g_ndve_n;
 // The shaders of the pack Ndve-Nvn2-vid_seq5, for a library without the list: the keys are hashes of the movie library's own code, so they hold in every game that carries this pack.
