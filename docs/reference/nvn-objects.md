@@ -17,6 +17,14 @@ The game allocates NVN objects with the sizes of *its* SDK's headers, which shra
 - **Found on:** SDK 16 games (`NVNtexture`, `NVNtextureView`); [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md) (`NVNprogram`).
 - **Check:** check every host object against the new SDK: `_Static_assert(sizeof(host) <= N)` next to the struct, and when a crash returns to a nonsense address, look at the 0x100 bytes below `sp` in the crash report for a zeroed frame.
 
+### A command list keeps the program it bound
+
+- **Symptom:** (Android) SIGSEGV on the replay thread in `keys_hash`, from `prog_key` and `vka_prog_shaders`, minutes into play, right after `[RED] shader 0000000000000000 (program stage N) is not in the shader library`.
+- **Cause:** the `BindProgram` record held the address of the game's program object. NVN reads that object only at the bind, so a game may finalize it and reuse its memory, or give it other shaders, right after. The replay runs up to a frame behind, and a list can be submitted again much later: it read the stages from the reused memory.
+- **Fix:** every game. The record names a copy the host keeps (`hle_nvn.c` `prog_copy`), one for each `SetShaders` of a program that is bound; the record keeps its 16 bytes. The copy is never freed (168 bytes, and about 90 for its keys once the program is finalized). A bind of an object without shaders is recorded as no program, with a `[RED]` line. A finalize still takes the program out of the queues' bindings, so the title screen of Fire Emblem Fortune's Weave stays as it was.
+- **Found on:** Assassin's Creed Brotherhood, by 3decker-NX (8909cf097, aab69715c). No game here has crashed so.
+- **Check:** `t_nvn` `program_copies`. Not run on a device.
+
 ### Deferred buffer arrays change between submits
 
 - **Symptom:** draws keep stale uniforms or write to a previous storage buffer after a command list is submitted again.

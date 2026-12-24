@@ -1792,20 +1792,63 @@ static void pk_publish(const void *p, prog_keys_t *next);
 __attribute__((weak)) void mtl_prog_forget(const prog_t *p) { (void)p; }
 // A program's key table replaced by SetShaders or dropped at its finalize: a backend that replays on another thread frees it once the work queued before has run (vka_worker.c)
 __attribute__((weak)) void mtl_prog_retire(void *keys) { free(keys); }
+static const prog_t *prog_copy_have(const void *p);
 NVN(nvnProgramFinalize, void, NVNprogram *p) {
-    pthread_mutex_lock(&g_sub_mu); mtl_prog_forget((const prog_t *)p); pthread_mutex_unlock(&g_sub_mu);
+    const prog_t *bound = prog_copy_have(p);   // what the queues have bound; none: no command buffer ever bound this program
+    if (bound) { pthread_mutex_lock(&g_sub_mu); mtl_prog_forget(bound); pthread_mutex_unlock(&g_sub_mu); }
     mtl_prog_release((prog_t *)p); ((prog_t *)p)->magic = 0; pk_publish(p, NULL);
 }
 // a program's per-stage keys (side table: guest NVNprogram address → host object; bit i of ok = stage i computed)
 // off[i]..off[i+1] is stage i's snapshot in ctl. The guest may release every control as soon as SetShaders returns.
 // A published table is not rewritten (only a key computed late, prog_key): the replay worker reads it without the game's locks, so SetShaders publishes a new one and
 // hands the old one to mtl_prog_retire, as Finalize does
+// copy: the program as BindProgram records name it (prog_copy), made at its first bind
+typedef struct prog_copy prog_copy;
 struct prog_keys { uint8_t key[6][8], ok; uint16_t off[7]; nvn_compute_tail tail; uint8_t reserved;
+    prog_copy *copy;
     uint8_t ctl[];
 };
 _Static_assert(offsetof(struct prog_keys, ctl) % 8 == 0, "control alignment");
 static pthread_mutex_t g_pk_mu = PTHREAD_MUTEX_INITIALIZER; static plat_ptrmap_t *g_pk;   // a dedicated table (keys not shared with other side tables)
+// NVN reads a program object only when it is bound, so a game may finalize it and reuse its memory as soon as the bind is recorded, or give it other shaders. The replay
+// runs up to a frame behind and a command list can be submitted again much later: it read the stages from the reused memory (Assassin's Creed Brotherhood crashed so,
+// found and fixed this way by 3decker-NX, 8909cf097 and aab69715c, GPL-3.0-or-later). So a record names a copy the host keeps, one for each SetShaders of a program that
+// is bound, never freed (168 bytes): nothing says when the last list that names it is gone. Its key table is the program's own until SetShaders or Finalize replaces that,
+// then a small one with the keys alone (pk_publish)
+#define PROG_MAGIC MAGIC('P', 'R', 'O', 'G')
+#define PROG_COPY_MAGIC MAGIC('P', 'R', 'G', 'C')
+struct prog_copy { prog_t p; _Atomic(prog_keys_t *) keys; _Atomic int live; };   // live: the program still has these shaders, so a key not computed yet can be
+static prog_copy *copy_of(const void *p) { return p && ((const prog_t *)p)->magic == PROG_COPY_MAGIC ? (prog_copy *)(uintptr_t)p : NULL; }
+static const prog_t *prog_copy_have(const void *p) {
+    pthread_mutex_lock(&g_pk_mu);
+    const prog_keys_t *k = g_pk ? plat_ptrmap_get(g_pk, p) : NULL; const prog_copy *c = k ? k->copy : NULL;
+    pthread_mutex_unlock(&g_pk_mu);
+    return c ? &c->p : NULL;
+}
+static const prog_t *prog_copy_get(const prog_t *p) {   // for a record. NULL: no program (never given shaders, or finalized): its draws are skipped
+    static _Atomic(prog_copy *) recent[1024];   // by serial, which no two SetShaders share: a bind of a program bound before takes no lock
+    if (!p) return NULL;
+    _Atomic(prog_copy *) *slot = &recent[p->serial % 1024];
+    prog_copy *c = atomic_load_explicit(slot, memory_order_acquire);
+    if (c && p->magic == PROG_MAGIC && c->p.serial == p->serial) return &c->p;
+    pthread_mutex_lock(&g_pk_mu);
+    prog_keys_t *k = g_pk ? plat_ptrmap_get(g_pk, p) : NULL;
+    if (!k && p->magic == PROG_MAGIC && p->serial && (k = calloc(1, sizeof *k))) {   // the game moved the object to another address: its keys come at the first draw (prog_key)
+        if (!g_pk) g_pk = plat_ptrmap_create();
+        plat_ptrmap_set(g_pk, p, k);
+    }
+    c = k ? k->copy : NULL;
+    if (k && !c && (c = calloc(1, sizeof *c))) {
+        c->p = *p; c->p.magic = PROG_COPY_MAGIC; atomic_store(&c->keys, k); atomic_store(&c->live, 1); k->copy = c;
+    }
+    pthread_mutex_unlock(&g_pk_mu);
+    if (!k) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) LOG("[RED] BindProgram of %p, which has no shaders (finalized, or none set): its draws are skipped", (const void *)p); return NULL; }
+    if (!c) die("no memory for a bound program's copy");
+    atomic_store_explicit(slot, c, memory_order_release);
+    return &c->p;
+}
 static prog_keys_t *pk_get(const void *p, int make) {
+    prog_copy *c = copy_of(p); if (c) return atomic_load(&c->keys);
     pthread_mutex_lock(&g_pk_mu);
     if (!g_pk) g_pk = plat_ptrmap_create();
     prog_keys_t *k = (prog_keys_t *)plat_ptrmap_get(g_pk, p);
@@ -1820,6 +1863,12 @@ static void pk_publish(const void *p, prog_keys_t *next) {
     if (next) plat_ptrmap_set(g_pk, p, next);
     else if (old) plat_ptrmap_remove(g_pk, p);
     pthread_mutex_unlock(&g_pk_mu);
+    if (old && old->copy) {   // command lists may still name the copy: it keeps the keys, without the controls (up to 13 KB)
+        prog_keys_t *k = calloc(1, sizeof *k);
+        if (!k) return;       // (the old table stays, then)
+        memcpy(k->key, old->key, sizeof k->key); k->ok = old->ok; k->tail = old->tail;
+        atomic_store(&old->copy->live, 0); atomic_store(&old->copy->keys, k);
+    }
     if (old) mtl_prog_retire(old);
 }
 // mapped = 1: computed only when the code area is in a registered memory pool (at SetShaders: Mario sets some programs with an unmapped address first and fills it in before the first draw)
@@ -1911,6 +1960,8 @@ int prog_key(const prog_t *p, unsigned st, uint8_t key[8]) {
     prog_keys_t *k = pk_get(p, 1);
     if (!k) { memset(key, 0, 8); return 0; }
     if (!(k->ok >> st & 1)) {
+        const prog_copy *c = copy_of(p);
+        if (c && !atomic_load(&c->live)) { memset(key, 0, 8); return 0; }   // the program is gone, and with it perhaps its code
         NVNshaderData sd = p->sd[st];
         if (k->off[st + 1] > k->off[st]) sd.control = k->ctl + k->off[st];
         keys_hash(&sd, 0, k->key[st]);
@@ -1955,11 +2006,8 @@ NVN_NOPROTO(nvnProgramGetSubtileSize, int, const NVNprogram *p) { return (int)pr
 int nvn_prog_key_ready(const prog_t *p, unsigned st, uint8_t key[8]) { prog_keys_t *k = st < 6 && st < p->nstage ? pk_get(p, 0) : NULL; if (!k || !(k->ok >> st & 1)) return 0; memcpy(key, k->key[st], 8); return 1; }
 // The Android frame replayer (vka_replay.c): a captured program's stage keys (its shader data is not in the capture)
 nvn_compute_tail nvn_prog_compute_tail(const prog_t *p) {
-    pthread_mutex_lock(&g_pk_mu);
-    const prog_keys_t *k = g_pk ? plat_ptrmap_get(g_pk, p) : NULL;
-    nvn_compute_tail tail = k ? k->tail : (nvn_compute_tail){0};
-    pthread_mutex_unlock(&g_pk_mu);
-    return tail;
+    const prog_keys_t *k = pk_get(p, 0);
+    return k ? k->tail : (nvn_compute_tail){0};
 }
 int nvn_prog_restore_keys(const prog_t *p, const uint8_t key[6][8], uint8_t ok, const uint8_t layout[7]) {
     nvn_compute_tail tail = {0};
@@ -2649,7 +2697,7 @@ __attribute__((weak)) void mtl_prog_bound(const prog_t *p) { (void)p; }
 NVN(nvnCommandBufferBindProgram, void, NVNcommandBuffer *c, const NVNprogram *p, int stages) {
     enum { COMPUTE_TASK_MESH = 0xe0 };   // (the stage bits, as vka_draw.c reads them)
     if (p && stages & COMPUTE_TASK_MESH) mtl_prog_bound((const prog_t *)p);
-    *REC(c, OP_BIND_PROGRAM, p_bind_program) = (p_bind_program){(const prog_t *)p, stages};
+    *REC(c, OP_BIND_PROGRAM, p_bind_program) = (p_bind_program){prog_copy_get((const prog_t *)p), stages};   // a copy: the game may finalize p before the replay reads the record
 }
 // Only reserve the state's own bytes (nvn_obj.h p_bind_state).
 static uint8_t *new_bind_state(NVNcommandBuffer *c, int kind, size_t n) {

@@ -207,6 +207,42 @@ static void program_controls(void) {
     P(nvnProgramFinalize)(&program);
 }
 
+// A BindProgram record names the host's copy, so what the game does to the program afterwards does not reach a record made before
+static const prog_t *bound_by(NVNcommandBuffer *cb, NVNprogram *p) {
+    P(nvnCommandBufferBeginRecording)(cb);
+    P(nvnCommandBufferBindProgram)(cb, p, 3);
+    const prog_t *r = ((const p_bind_program *)(CB(cb)->begin + sizeof(op_hdr)))->prog;
+    P(nvnCommandBufferEndRecording)(cb);
+    return r;
+}
+static void program_copies(void) {
+    static NVNprogram a, moved; NVNcommandBuffer cb;
+    P(nvnCommandBufferInitialize)(&cb, &dev);
+    static uint8_t cmd[8192] __attribute__((aligned(4096))); static NVNmemoryPool mp; ((pool_t *)&mp)->mem = cmd; ((pool_t *)&mp)->size = sizeof cmd;
+    P(nvnCommandBufferAddCommandMemory)(&cb, &mp, 0, sizeof cmd);
+    const uint8_t code1[] = {1, 2, 3, 4}, code2[] = {5, 6, 7, 8};
+    uint32_t ampere[0xd8 / 4] = {0x98761234, 0xc9}; ampere[0x30 / 4] = sizeof ampere; ampere[0x44 / 4] = 4; ((uint8_t *)ampere)[0x56] = 5;
+    NVNshaderData one = {(uintptr_t)code1, ampere}, two = {(uintptr_t)code2, ampere}; uint8_t k1[8], k2[8], got[8]; uint32_t size;
+    P(nvnProgramInitialize)(&a, &dev);
+    EXPECT("a program without shaders binds as none", 1, !bound_by(&cb, &a));
+    P(nvnProgramSetShaders)(&a, 1, &one); prog_key((prog_t *)&a, 0, k1);
+    const prog_t *r1 = bound_by(&cb, &a); uint64_t s1 = ((prog_t *)&a)->serial;
+    EXPECT("the record names a copy, not the game's object", 1, r1 && (const void *)r1 != &a && r1->serial == s1 && r1->nstage == 1);
+    EXPECT("another bind names the same copy", 1, bound_by(&cb, &a) == r1);
+    EXPECT("the copy has the key and the control", 1, prog_key(r1, 0, got) && !memcmp(got, k1, 8) && nvn_prog_ctl(r1, 0, &size) && size == sizeof ampere);
+    nvn_compute_tail tail = nvn_prog_compute_tail((prog_t *)&a), ctail = nvn_prog_compute_tail(r1);
+    EXPECT("and the compute layout", 1, !memcmp(&tail, &ctail, sizeof tail));
+    P(nvnProgramSetShaders)(&a, 1, &two); prog_key((prog_t *)&a, 0, k2);
+    const prog_t *r2 = bound_by(&cb, &a);
+    EXPECT("other shaders: another copy, the first record keeps its key", 1, r2 != r1 && memcmp(k1, k2, 8) && prog_key(r1, 0, got) && !memcmp(got, k1, 8) && r1->serial == s1);
+    memcpy(&moved, &a, sizeof(prog_t));
+    EXPECT("a program moved in memory binds as itself", 1, bound_by(&cb, &moved) == r2);
+    P(nvnProgramFinalize)(&a); memset(&a, 0xa5, sizeof(prog_t)); memset(ampere, 0xa5, sizeof ampere);
+    EXPECT("finalized and its memory reused: the record's program still resolves", 1, prog_key(r2, 0, got) && !memcmp(got, k2, 8) && r2->nstage == 1 && !nvn_prog_ctl(r2, 0, &size));
+    ctail = nvn_prog_compute_tail(r2); EXPECT("with its compute layout", 1, !memcmp(&tail, &ctail, sizeof tail));
+    memset(&a, 0, sizeof(prog_t)); EXPECT("a bind of the finalized object binds none", 1, !bound_by(&cb, &a));
+}
+
 // Read values back through the application's proc lookup. Recording only
 // needs a small local command segment. Nothing is submitted to the GPU.
 static void stored_queries(void) {
@@ -1231,7 +1267,7 @@ int main(void) {
     message_buffer();
 #endif
     dirty_tile_queries();
-    native_defaults(); builder_queries(); pool_access(); program_controls();
+    native_defaults(); builder_queries(); pool_access(); program_controls(); program_copies();
     int v; P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_UNIFORM_BUFFER_ALIGNMENT, &v);
     EXPECT("uniform buffer alignment (256 measured on X1)", 256, v);
     P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_TEXTURE_DESCRIPTOR_SIZE, &v); EXPECT("texture descriptor size (32)", 32, v);

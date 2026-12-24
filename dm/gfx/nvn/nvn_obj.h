@@ -274,7 +274,7 @@ typedef struct { uint32_t value[4]; } p_tess_outer;
 typedef struct { int32_t on; float lo, hi; } p_depth_bounds;   // SetDepthBounds: the enable and the bounds as the game passed them (clamped and checked at replay, nvn_dbnd.h)
 typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
-typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;
+typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;   // prog: the host's copy (hle_nvn.c prog_copy), never the game's object
 // Independent raster setters, each with one 32-bit word.
 enum { BIND_CONS_ENABLE = 10, BIND_CONS_DILATE = 11, BIND_CONS_MODE = 12, BIND_REPRESENTATIVE = 13 };
 static inline int nvn_cons_word_ok(int kind, uint32_t word) {

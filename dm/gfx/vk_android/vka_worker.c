@@ -508,7 +508,7 @@ static void *worker_main(void *arg) {
         } else if (j.kind == J_FORGET) {
             if (qon) qs_force_all(&g_qs, QS_WHY_FORGET);
             vka_rp_queue_forget(j.serial);
-        } else if (j.kind == J_PROG_FORGET) {   // the program's address (job_t.serial); a park still open is released first, as for a queue finalized
+        } else if (j.kind == J_PROG_FORGET) {   // the address of the program's copy (job_t.serial); a park still open is released first, as for a queue finalized
             if (qon) qs_force_all(&g_qs, QS_WHY_PROG);
             vka_rp_prog_forget((const prog_t *)(uintptr_t)j.serial);
         }
