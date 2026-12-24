@@ -157,7 +157,11 @@ class Source(unittest.TestCase):
             expected=b''.join(k.split('/')[-1].encode()+b'\n'+self.tree[k] for k in sorted(self.tree,key=lambda k:(k.count('/'),k)))
             self.assertEqual(mount(True), expected)
             raw=index.read_bytes()
-            for i,v in [(8,102),(112,2),(120,2**64-1),(128,0),(32,0),(72,0)]:
+            restarted=bytearray(raw)
+            for i in (32,72): struct.pack_into('<Q',restarted,i,2**40)   # Android numbers its storage anew at a restart
+            index.write_bytes(restarted)
+            self.assertEqual(mount(True), expected)
+            for i,v in [(8,102),(112,2),(120,2**64-1),(128,0),(40,0),(80,0)]:
                 bad=bytearray(raw)
                 struct.pack_into('<Q',bad,i,v)
                 index.write_bytes(bad)

@@ -23,7 +23,8 @@ static int split_matches(int fd, const uint64_t *id) {
 #else
     struct timespec mt = st.st_mtim, ct = st.st_ctim;
 #endif
-    return id[0] == (uint64_t)st.st_dev && id[1] == st.st_ino && id[2] == (uint64_t)st.st_size &&
+    // id[0], the storage's device number, is not compared: Android gives another one after a restart, and the game would no longer start
+    return id[1] == st.st_ino && id[2] == (uint64_t)st.st_size &&
            id[3] == mt.tv_sec * 1000000000ULL + mt.tv_nsec && id[4] == ct.tv_sec * 1000000000ULL + ct.tv_nsec;
 }
 
