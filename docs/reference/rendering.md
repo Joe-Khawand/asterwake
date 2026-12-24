@@ -1499,7 +1499,7 @@ Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it
 - What the GPU draws into a texture of a virtual pool is not seen through a second virtual address of the same physical page. Not logged.
 - A Switch 2 game's coarse shading by an image or by the shader's palette number: every pixel is shaded, so the picture is right and the GPU does more work. A palette with no image bound is drawn at entry 0's rate
   on Turnip (`DM_VK_SHADING_RATE`, `vka_draw.c` `set_coarse`; Mario Kart World on the Thor). What an image would save there is small: in a captured title scene 437 of its main picture's 882 draws have one bound (83x47, one value per
-  16x16 pixels), and 3.9 % of it asks for 4x4 pixels a run, the rest for every pixel. Ocarina of Time binds one too; its contents were not looked at. Turnip on Adreno 740 takes rate images of one value per 8x8 pixels.
+  16x16 pixels), and 3.9 % of it asks for 4x4 pixels a run, the rest for every pixel. Ocarina of Time binds one too; `DM_VK_RATE_LOG=20` logs what it holds (not run yet). Turnip on Adreno 740 takes rate images of one value per 8x8 pixels.
   The log names the first eight states a game draws with (`coarse shading: …` for a rate that is kept, `[RED] … coarse shading by …: every pixel is shaded` for one that is not) with the palette's
   16 entries, the lowest first in each word. 4,771 of Kirby Air Riders' vertex shaders pick the entry themselves (attribute 0x5C, dropped); a palette of only 5s there means nothing is lost.
 

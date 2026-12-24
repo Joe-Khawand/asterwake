@@ -6219,7 +6219,9 @@ NVN_NOPROTO(nvnCommandBufferShadingRateImagePalette, void, NVNcommandBuffer *c, 
 }
 NVN_NOPROTO(nvnCommandBufferSetShadingRatePaletteMode, void, NVNcommandBuffer *c, uint32_t mode) { bind_state(c, BIND_RATE_MODE, &mode, sizeof mode); }
 NVN_NOPROTO(nvnCommandBufferBindShadingRateImage, void, NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v) {
-    (void)v; uint32_t on = t != NULL; bind_state(c, BIND_RATE_IMAGE, &on, sizeof on);
+    (void)v; p_rate_image p = {t != NULL, 0, t};
+    static int log = -1; if (log < 0) { const char *e = getenv("DM_VK_RATE_LOG"); log = e && atoi(e) > 0; }
+    bind_state(c, BIND_RATE_IMAGE, &p, log ? sizeof p : sizeof p.on);
 }
 NVN_NOPROTO(nvnCommandBufferSetRepresentativeFragmentTest, void, NVNcommandBuffer *c, uint32_t enable) {
     uint32_t on = (enable & 255) != 0;

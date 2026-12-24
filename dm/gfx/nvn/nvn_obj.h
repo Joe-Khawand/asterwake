@@ -295,7 +295,8 @@ typedef struct { int32_t kind; uint8_t bytes[0x18]; } p_bind_state;
 // Palette mode 1 takes the viewport's palette; any other takes the one the shader names.
 enum { BIND_RATE_PALETTE = 14, BIND_RATE_MODE = 15, BIND_RATE_IMAGE = 16 };
 typedef struct { uint32_t view, on, rate[2]; } p_rate_palette;
-typedef struct { p_rate_palette pal; uint32_t mode, image; } shading_st;   // viewport 0's palette
+typedef struct { p_rate_palette pal; uint32_t mode, image; const tex_t *tex; } shading_st;   // viewport 0's palette; the image itself only with DM_VK_RATE_LOG
+typedef struct { uint32_t on, pad; const void *tex; } p_rate_image;   // recorded with DM_VK_RATE_LOG; else just the first word
 // log2 of the rate's width | height << 4; 0 = every pixel, also where the rate is not known here (an image, a palette named by the shader)
 static inline unsigned nvn_coarse_rate(const shading_st *s) {
     static const uint8_t log2wh[16] = {[6] = 0x01, [7] = 0x10, [8] = 0x11, [9] = 0x12, [10] = 0x21, [11] = 0x22};
