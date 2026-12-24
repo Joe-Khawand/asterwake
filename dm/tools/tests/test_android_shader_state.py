@@ -78,11 +78,16 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (card && need == ShaderState.Need.CODE_AND_SHADERS) return;', checked)
         self.assertIn('if (card && s.equals("paused") && "user".equals(j.reason())) return;', checked)
         self.assertIn('if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;', od)
-        lost = od[od.index('if (card && occupied()) {'):]   # two games' updates after an app update: the second one waits, it is not "stopped"
-        self.assertIn('autoTried.remove("code:" + dump.getPath());', lost[:lost.index('return;')])
+        # two games' updates after an app update: the second one joins the service's line, also behind a Prepare that was cut off, and is not "stopped"
+        self.assertNotIn('if (card && occupied())', od)
+        start = od[od.index('static boolean autoCodeUpdate('):][:700]
+        self.assertIn('if (liningUp(a, dump) || dump.getPath().equals(active(a))) return true;', start); self.assertNotIn('occupied()', start)
+        service = read(J / 'ondevice/java/dev/nxnative/android/PackService.java')
+        self.assertIn('PackPolicy.queueAutomatic(worker != null, !waiting.isEmpty(), remembered, path)', service)
+        select = od[od.index('void select(Job next) {'):]
+        self.assertIn('if (occupied()) return;', select[:120])   # an update that joins the line never takes the place of the job Home shows
         # a Prepare cut off by an app update keeps its place in the line: no other game's check starts (Home checked every game again every 2 s), and it goes on by itself
-        for start in ('static void autoUpdate(', 'static boolean autoCodeUpdate('):
-            self.assertIn('panel.occupied()', od[od.index(start):][:400])
+        self.assertIn('panel.occupied()', od[od.index('static void autoUpdate('):][:400])   # no shader check beside it
         self.assertIn('h.postDelayed(this::resumeCutOff, 2600);', od)
         self.assertIn('if (ran && !jobAlive && silentGpu == null) h.postDelayed(a::refresh, 1500);', od)   # one paused by the player: the others' updates start
         cut = od[od.index('private void resumeCutOff() {'):]

@@ -37,12 +37,12 @@ Going back to an older version is not offered in the app: Android installs an ol
 A new version may come with new shaders. What you see depends on what changed:
 
 - **No shader changes:** the pack's shaders are taken over at once.
-- **Some shaders changed:** the card says **Ready · updating shaders ...** with the count and time left. Only the changed shaders are translated, in the background, from your dump on the phone, and you can keep playing with the old shaders meanwhile. Pause stops it. When more than a quarter of a game's shaders changed and the game plays on its older shaders, nothing starts by itself: the card says **Ready · update** and the game's page offers the update (below).
+- **Some shaders changed:** the card says **You can play now · updating shaders ...** with the count and time left. Only the changed shaders are translated, in the background, from your dump on the phone, and you can keep playing with the old shaders meanwhile. Pause stops it. When more than a quarter of a game's shaders changed and the game plays on its older shaders, nothing starts by itself: the card says **You can play now · Update available** and the game's page offers the update (below).
 - **A quick check first:** when an update changes how shaders are made, the app first checks a sample of a game's existing shaders in the background. If they come out the same, nothing is rebuilt and a short **Shaders up to date** note appears. While it runs, the game's tile shows a small ring and its page has a **Checking shaders** card with a bar and **Skip**. A skipped check is not asked again for 7 days (or until the app updates); the page then shows **Shader check skipped**, and tapping it checks again. The game plays throughout.
-- **The app cannot update them itself:** the card says **Ready · update** and the game plays as before. Open the game's page: a small **Shaders can be updated** row has an **Update shaders** button (or its button reads **Prepare shaders**, or **Files and mods > Prepare again**). The update is optional. A pack made on a computer can be made again there and imported instead ([First start and Prepare](First-Start-and-Prepare)).
+- **The app cannot update them itself:** the card says **You can play now · Update available** and the game plays as before. Open the game's page: a small **Shaders can be updated** row has an **Update shaders** button (or its button reads **Prepare shaders**, or **Files and mods > Prepare again**). The update is optional. A pack made on a computer can be made again there and imported instead ([First start and Prepare](First-Start-and-Prepare)).
 - **A small optional row (0.3.40):** when your pack's shaders come from an older version of the app that this version still plays, and the shader layer supports the game, the game's page shows a small row, **Shaders: older, built while playing**, with **Update shaders** and **Not now**, instead of the big card (also when the older shaders come from other shader tables). **Not now** hides it for that game until the shaders change again. The game plays either way.
 
-- **Game code updates keep your shaders:** when only the game's code needs rewriting (**Ready · game code update ...**, or **Prepare again**), the app rewrites the code and keeps the pack's shaders. If those shaders are from an older version, Prepare asks first: **Prepare again** rewrites the code only, and **Also build all shaders now** is there, recommended for smoother play. You can play right after the code is done.
+- **Game code updates keep your shaders:** when only the game's code needs rewriting (**You can play now · Updating ...** or **Updates after ...**, or **Prepare again**), the app rewrites the code and keeps the pack's shaders. If those shaders are from an older version, Prepare asks first: **Prepare again** rewrites the code only, and **Also build all shaders now** is there, recommended for smoother play. You can play right after the code is done.
 
 Building shaders is always your choice while the game can play without them (on its older shaders, or building them as you play). Only a game with no shaders it can play, and no live shader building for it, needs them first (**Shaders needed**).
 
@@ -58,7 +58,7 @@ Settings > Appearance > Language adds Brazilian Portuguese, Japanese, Russian, I
 
 ## What is new in 0.3.50
 
-[Release notes](https://git.eden-emu.dev/moceure/BananaNative/releases/tag/v0.3.50). The first weekly release, a major update: install it over any earlier version or update in the app. Games, packs, saves and settings are kept. Shaders do not change; the app rewrites each game's code once in the background (**Ready · game code update ...** on the card; the game plays meanwhile).
+[Release notes](https://git.eden-emu.dev/moceure/BananaNative/releases/tag/v0.3.50). The first weekly release, a major update: install it over any earlier version or update in the app. Games, packs, saves and settings are kept. Shaders do not change; the app rewrites each game's code once in the background (**You can play now · Updating ...** or **Updates after ...** on the card; the game plays meanwhile).
 
 - **Update channels:** Stable (the default), Hotfix and Preview ([above](#update-channels)). The channel list shows what each would bring you now; a dot on Home's Settings button tells you an update waits.
 - **Saves backed up before every in-app update** ([Back up before updates](#back-up-before-updates)); new page [Going back to an older version](Going-Back-to-an-Older-Version).
@@ -69,7 +69,7 @@ Settings > Appearance > Language adds Brazilian Portuguese, Japanese, Russian, I
 
 ## What is new in 0.3.44
 
-[Release notes](https://git.eden-emu.dev/moceure/BananaNative/releases/tag/v0.3.44). A major update: install it over v0.3.43 or update in the app. Games, packs, saves and settings are kept. Your shaders are taken over as they are (the shader update is optional); the app rewrites each game's code once in the background (**Ready · game code update ...** on the card; the game plays meanwhile).
+[Release notes](https://git.eden-emu.dev/moceure/BananaNative/releases/tag/v0.3.44). A major update: install it over v0.3.43 or update in the app. Games, packs, saves and settings are kept. Your shaders are taken over as they are (the shader update is optional); the app rewrites each game's code once in the background (**You can play now · Updating ...** or **Updates after ...** on the card; the game plays meanwhile).
 
 - **Pokopia native 4:3** (v2.0.1): Game settings > Aspect ratio > **4:3 (native)** ([Pokopia](Game-Pokemon-Pokopia)). Tested by its author only.
 - **Donkey Kong Bananza:** the gameplay camera fills screens wider than 16:9 ([Donkey Kong Bananza](Game-Donkey-Kong-Bananza)).

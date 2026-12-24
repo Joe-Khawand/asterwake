@@ -29,10 +29,10 @@ first. Backing up and importing saves does not ([Saves](saves.md)).
 A new version of the app may come with new shaders. What happens depends on what changed:
 
 - **No shader changes:** the pack's shaders are taken over at once. Nothing to do.
-- **Some shaders changed:** the game's card says **Ready · updating shaders …** with the count and the time left. Only
+- **Some shaders changed:** the game's card says **You can play now · updating shaders …** with the count and the time left. Only
   the changed shaders are translated, in the background, from your dump on the phone, and you can keep playing with the
   old shaders meanwhile. When the update is done, the game uses the new ones.
-- **The app cannot update them by itself:** the card says **Ready · update** and the game plays as before. Open the game's page: a small **Shaders: older, built while playing** (or **Shaders can be updated** for a game without the live layer)
+- **The app cannot update them by itself:** the card says **You can play now · Update available** and the game plays as before. Open the game's page: a small **Shaders: older, built while playing** (or **Shaders can be updated** for a game without the live layer)
   row at the top has an **Update shaders** button and **Not now** (or its button reads **Prepare shaders**, or **Storage › Prepare again**). The update is optional. A pack made on a
   computer can be made again there and imported instead.
 

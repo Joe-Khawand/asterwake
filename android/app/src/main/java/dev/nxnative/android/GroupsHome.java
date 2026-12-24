@@ -64,7 +64,8 @@ final class GroupsHome extends FrameLayout {
         final Game g;
         final String name, id;
         boolean ready = true;
-        int turn = -1;   // its place in the queue
+        int turn = -1;   // its place among those that wait
+        boolean first;   // it can be done first
         Cover cover;
 
         Item(TextView tile, MainActivity.TileInfo ti, String name, String id) {
@@ -87,6 +88,7 @@ final class GroupsHome extends FrameLayout {
             Item i = new Item(tile, ti, name, id);
             i.ready = ready;
             i.turn = turn;
+            i.first = first;
             return i;
         }
     }
@@ -151,6 +153,13 @@ final class GroupsHome extends FrameLayout {
             @Override public void onTextChanged(CharSequence t, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable t) { changed(ti); }
         });
+    }
+
+    /** The line of games changed: their order, and what each says */
+    void lineChanged() {
+        if (!ready) return;
+        made = "";
+        post(regroup);
     }
 
     /** All tiles are in */
@@ -220,13 +229,14 @@ final class GroupsHome extends FrameLayout {
     }
 
     private List<Group> sorted() {
-        List<Job> queue = queue();
+        List<Job> queue = Ondevice.line(a);
+        int asked = PackService.queued(a).size();   // those after them only go over their shader parts: they have no place to change
         List<Item> all = new ArrayList<>(), recent = new ArrayList<>(), fresh = new ArrayList<>(), waiting = new ArrayList<>();
         Set<String> updated = new HashSet<>();
         for (View tile : tiles) {
             MainActivity.TileInfo ti = (MainActivity.TileInfo) tile.getTag();
             Item i = new Item((TextView) ((ViewGroup) tile).getChildAt(0), ti, ti.name, ti.id == null ? "adding" : ti.id);
-            if (ti.g != null) for (int n = 0; n < queue.size(); n++) if (ti.g.titleId.equals(queue.get(n).titleId())) i.turn = n;
+            if (ti.g != null) for (int n = 0; n < queue.size(); n++) if (ti.g.titleId.equals(queue.get(n).titleId())) { i.turn = n; i.first = n > 0 && n < asked; }
             i.ready = !waiting(i);
             if (ti.g != null) all.add(i);
             if (!i.ready) waiting.add(i);
@@ -242,6 +252,7 @@ final class GroupsHome extends FrameLayout {
             Item i = new Item(null, null, job.name(), "queue" + job.titleId());
             i.ready = false;
             i.turn = n;
+            i.first = n > 0 && n < asked;
             waiting.add(i);
         }
         waiting.sort(Comparator.comparingInt((Item i) -> i.ti != null && i.ti.work ? -1 : i.turn < 0 ? Integer.MAX_VALUE : i.turn));
@@ -276,15 +287,6 @@ final class GroupsHome extends FrameLayout {
             }
             default -> name;
         };
-    }
-
-    private List<Job> queue() {
-        List<Job> out = new ArrayList<>();
-        for (String path : PackService.queued(a)) {
-            try { out.add(Job.read(new File(path))); }
-            catch (IOException e) { android.util.Log.w("nx", "Home: a queued job cannot be read: " + path, e); }
-        }
-        return out;
     }
 
     /** Whether a game that can be played gets an update: it runs, is paused, failed, or waits */
@@ -416,7 +418,7 @@ final class GroupsHome extends FrameLayout {
         float tall = Cover.LINE * Math.max(1, s.text * .9f), step = tall + ROW_STEP - Cover.LINE;
         for (int i = 0; i < g.items.size(); i++) {
             Item item = g.items.get(i);
-            Cover c = cover(item, 134);
+            Cover c = cover(item, ROOM);
             shelf.add(c, 0, i * step, room, tall);
             Slab.Btn b = new Slab.Btn(s, "", Skin.Kind.MAIN, 15, 12, v -> { choose(item, true); if (item.ready) work(item); else main.performClick(); });
             b.setTypeface(Slab.face(a, Slab.BOLD));
@@ -435,6 +437,8 @@ final class GroupsHome extends FrameLayout {
         track(charging, "cover");
         shelf.add(charging, 0, g.items.size() * step, room, 44 * s.text);
     }
+
+    private static final int ROOM = 134;   // what a row keeps free for its button or tag
 
     private Cover cover(Item i, float room) {
         Cover c = new Cover(s, i, room);
@@ -629,7 +633,7 @@ final class GroupsHome extends FrameLayout {
             set(main, go.getText());
             main.setOnClickListener(v -> go.performClick());
         }
-        else if (!i.ready && i.turn > 0) act(R.string.groups_first, v -> doFirst(i));
+        else if (!i.ready && i.first) act(R.string.groups_first, v -> doFirst(i));
         else if (i.ti == null || !i.ready && (work || i.turn >= 0)) act(R.string.common_details, v -> details(i));
         else if (i.ti.act == null) act(R.string.common_details, v -> a.manage(i.g));
         else {
@@ -680,23 +684,24 @@ final class GroupsHome extends FrameLayout {
         String state = line(i), tag = i.ready ? "" : work && done >= 0 ? percent(done) : i.turn == 0 ? Tx.s(R.string.groups_next) : i.turn > 0 ? Tx.s(R.string.groups_waiting) : "";
         SpannableStringBuilder words = new SpannableStringBuilder(i.name).append('\n');
         int from = words.length();
-        words.append(i.ready && work && Ondevice.tileState() == Ondevice.TILE_RUNNING ? Tx.s(R.string.groups_updating, percent(Math.max(0, done))) : state);   // a row has no room for the whole line; the large picture has it
+        words.append(state);
         words.setSpan(new RelativeSizeSpan(.8f), from, words.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         i.cover.say(words, tag, i.ready ? -1 : done, i.name + ", " + state);
         Slab.Btn b = touch.get(i.id);
         if (b == null) return;
         TextView go = work ? Ondevice.goButton() : null;
-        set(b, go != null ? go.getText() : i.turn > 0 ? Tx.s(R.string.groups_first) : "");
+        set(b, go != null ? go.getText() : i.first ? Tx.s(R.string.groups_first) : "");
         b.setVisibility(b.length() == 0 ? GONE : VISIBLE);
+        i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }
 
     static String percent(float part) { return NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
 
     private String line(Item i) {
-        if (i.ti == null) return Tx.s(R.string.groups_turn);
+        if (i.ti == null) return after(a, i.id.substring("queue".length()), false, false);
         if (i.ti.work) return working(i.ready, asks(i.g));
         if (i.g != null && a.lacksAccess(i.g)) return Tx.s(R.string.groups_needs_access);
-        if (i.turn >= 0) return Tx.s(!i.ready || asks(i.g) ? R.string.groups_turn : R.string.groups_update_waiting);
+        if (i.turn >= 0) return after(a, i.g.titleId, i.ready, asks(i.g));
         boolean hidden = i.ti.st.getTag() instanceof Integer kind && (kind & MainActivity.ST_HIDDEN) != 0;
         String said = i.ti.st.getText().toString().replaceFirst("^[\\u25CF\\u2022\\s]+", "");
         if (i.ti.prep == null && SAID.containsKey(i.id)) return SAID.get(i.id);   // until this check is done
@@ -712,6 +717,17 @@ final class GroupsHome extends FrameLayout {
 
     static void asks(Game g, boolean asks) { ASKS.put(g.titleId, asks); }
 
+    /** "You can play now", and what is done meanwhile: every state of a game that can be played reads so */
+    static String playNow(String meanwhile) { return join(Tx.s(R.string.state_play), meanwhile); }
+
+    /** The line of a game that waits: which game it comes after */
+    static String after(MainActivity a, String titleId, boolean ready, boolean asks) {
+        String before = Ondevice.after(a, titleId);
+        if (!ready) return before == null ? Tx.s(R.string.groups_turn) : Tx.s(R.string.state_gets_ready_after, before);
+        String update = before == null ? Tx.s(R.string.state_soon) : Tx.s(R.string.state_after, before);
+        return asks ? update : playNow(update);
+    }
+
     /** How the running job stands; `ready` when its game can be started meanwhile, `asks` when Play then asks first */
     static String working(boolean ready, boolean asks) {
         float part = Ondevice.progress();
@@ -719,11 +735,11 @@ final class GroupsHome extends FrameLayout {
         return switch (HomeWork.says(Ondevice.tileState(), ready, asks)) {
             case GETTING_READY -> join(Tx.s(R.string.groups_getting_ready, done), more);
             case UPDATING -> Tx.s(R.string.groups_updating, done);
-            case UPDATING_PLAY -> Tx.s(R.string.groups_update_running, done);
+            case UPDATING_PLAY -> playNow(Tx.s(R.string.groups_updating, done));
             case PAUSED -> join(Tx.s(R.string.groups_paused, done), why(more));
-            case UPDATE_PAUSED_PLAY -> join(Tx.s(R.string.groups_update_paused, done), why(more));
+            case UPDATE_PAUSED_PLAY -> join(playNow(Tx.s(R.string.state_update_paused, done)), why(more));
             case TURN -> Tx.s(R.string.groups_turn);
-            case UPDATE_TURN_PLAY -> Tx.s(R.string.groups_update_waiting);
+            case UPDATE_TURN_PLAY -> playNow(Tx.s(R.string.state_soon));
             case OTHER -> more.isEmpty() ? Tx.s(R.string.groups_ready_to_play) : more;
         };
     }

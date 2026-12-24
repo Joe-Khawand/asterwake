@@ -285,9 +285,9 @@ final class PrepareText {
             + Words.s("prepare_build_them_there_scripts_pack", "build them there (scripts/pack_android.py) and add the library with Import a library."); }
 
     /** The game card's state for that game (MainActivity.check): it plays; nothing is updated on the phone */
-    static String READY_OLDER() { return Words.s("prepare_ready_u00b7_older_shaders", "Ready \u00b7 older shaders"); }
+    static String READY_OLDER() { return Words.s("prepare_ready_u00b7_older_shaders", "You can play now \u00b7 older shaders"); }
     /** The card's state while a pack's shaders are checked in the background (Ondevice.sampledKeep), and what the page says once they are found current */
-    static String CHECKING_SHADERS() { return Words.s("prepare_ready_u00b7_checking_shaders_u2026", "Ready \u00b7 checking shaders\u2026"); }
+    static String CHECKING_SHADERS() { return Words.s("prepare_ready_u00b7_checking_shaders_u2026", "You can play now \u00b7 checking shaders\u2026"); }
     static String SHADERS_UP_TO_DATE() { return Words.s("prepare_shaders_up_to_date", "Shaders up to date"); }
 
     /**

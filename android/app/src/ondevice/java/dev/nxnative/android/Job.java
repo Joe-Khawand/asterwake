@@ -701,6 +701,13 @@ final class Job {
     }
     synchronized void resumeGpuByUser() { o.remove("gpu_user_pause"); }
     /** The older shader library (its folder's name) whose driver shaders were all built when the pass for the new one began, else null: it plays until that pass is done */
+    /** An update Home started by itself: games the player asks for go before it in the line */
+    synchronized boolean automatic() { return o.optBoolean("automatic"); }
+    synchronized void automatic(boolean automatic) {
+        try { o.put("automatic", automatic); } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+    /** Whether it leaves the pack's shaders as they are (adopt): what the driver built is of that library, never of an older one */
+    synchronized boolean keepsShaders() { return !o.optString("shader_cache").isEmpty(); }
     synchronized String oldBuilt() { return o.has("old_built") ? o.optString("old_built") : null; }
     synchronized void oldBuilt(String library) {
         try { o.put("old_built", library); }

@@ -265,8 +265,9 @@ main/java/dev/nxnative/android/MainActivity.java	Mario Kart World
 main/java/dev/nxnative/android/MainActivity.java	Zelda: Ocarina of Time
 main/java/dev/nxnative/android/MainActivity.java	Mario Tennis Fever
 main/java/dev/nxnative/android/MainActivity.java	Not in this app version
-main/java/dev/nxnative/android/MainActivity.java	Ready \u00b7 updating shaders
-main/java/dev/nxnative/android/MainActivity.java	Ready \u00b7 checking shaders
+main/java/dev/nxnative/android/MainActivity.java	You can play now \u00b7 Update available
+main/java/dev/nxnative/android/MainActivity.java	You can play now \u00b7 updating shaders
+main/java/dev/nxnative/android/MainActivity.java	You can play now \u00b7 checking shaders
 main/java/dev/nxnative/android/MainActivity.java	 is not whole: replacing it did not finish.
 main/java/dev/nxnative/android/MainActivity.java	The code of 
 main/java/dev/nxnative/android/MainActivity.java	 taken over as v-

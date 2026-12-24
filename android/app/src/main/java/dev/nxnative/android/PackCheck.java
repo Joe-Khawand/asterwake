@@ -67,6 +67,7 @@ final class PackCheck {
         if (Pack.libraryProblem(packDir, titleId) != null) return null;   // the new one is not in the pack yet: the host plays the older one by itself
         Job j = jobOf(c, packDir, game, titleId);
         if (j == null || !j.preparesGpu() || j.gpuComplete() || j.gpuRecheck() || "failed".equals(j.state())) return null;
+        if (j.keepsShaders() && j.oldBuilt() == null) return null;   // only the code is updated: the pack's own library is the one that is built
         File older = Pack.olderLibrary(packDir, titleId);
         if (older == null) return null;
         String built = j.oldBuilt();   // before that pass begins the driver's record is still the older library's

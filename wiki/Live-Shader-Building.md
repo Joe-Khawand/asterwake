@@ -29,7 +29,7 @@ Also on the game's page: **Build all** (build the whole set now), **Import a lib
 
 If your pack's shaders are from an older app version that this version still plays, the game page shows a small row **Shaders: older, built while playing** with **Update shaders** and **Not now** (never a big card). The game plays either way and the layer fills in what is missing; shaders the older library already has stay as they were made until you update ([Updates](Updates)). **Update shaders** asks you to confirm first, because it builds the whole set again.
 
-When the app has no ready list of what changed, it also tries a quick check at idle time (card: "Ready · checking shaders…", one to three minutes): it translates a random sample of 300 shaders from your older library again with this version and compares them. If all are the same, the older library is kept as this version's and the row never appears. If any differ, nothing is taken over and the row stays. The check never runs during a game; the in-game build later re-verifies a few kept shaders in the background and uses the new one where it differs.
+When the app has no ready list of what changed, it also tries a quick check at idle time (card: "You can play now · checking shaders…", one to three minutes): it translates a random sample of 300 shaders from your older library again with this version and compares them. If all are the same, the older library is kept as this version's and the row never appears. If any differ, nothing is taken over and the row stays. The check never runs during a game; the in-game build later re-verifies a few kept shaders in the background and uses the new one where it differs.
 
 ## Turning it off
 

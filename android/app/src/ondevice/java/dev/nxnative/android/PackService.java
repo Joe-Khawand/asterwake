@@ -196,7 +196,13 @@ public final class PackService extends Service {
         }
         if (ACTION_QUEUE_FIRST.equals(action)) {   // Do this first: only the order of the waiting games changes, the running job goes on
             List<String> waiting = queued(this);
-            if (PrepareQueue.first(waiting, path)) storeQueue(waiting, active(this));
+            if (PrepareQueue.first(waiting, path) && storeQueue(waiting, active(this))) {
+                Job first = readJob(path);
+                if (first != null && first.automatic()) {   // the player's choice from here on: nothing asked for later goes before it
+                    first.automatic(false);
+                    try { first.save(); } catch (IOException e) { Log.w(TAG, "the game to do first: " + e.getMessage()); }
+                }
+            }
             if (worker == null) stopSelf(startId);
             return worker == null ? START_NOT_STICKY : restartWithQueue();
         }
@@ -244,11 +250,15 @@ public final class PackService extends Service {
             if ((worker == null || !job.file.getPath().equals(path)) && !waiting.contains(path)) {
                 Job queued = readJob(path);
                 if (queued != null) {
-                    waiting.add(path);
+                    PrepareQueue.add(waiting, path, p -> { Job w = readJob(p); return w != null && w.automatic(); });
                     if (storeQueue(waiting, active(this)) && worker != null)
                         android.widget.Toast.makeText(this, Tx.s(R.string.prepare_name_queued, queued.name()), android.widget.Toast.LENGTH_SHORT).show();
                 }
             }
+            path = null;
+        }
+        else if (ACTION_START.equals(action) && !manual && path != null && PackPolicy.queueAutomatic(worker != null, !waiting.isEmpty(), remembered, path)) {
+            if (!waiting.contains(path) && readJob(path) != null) { waiting.add(path); storeQueue(waiting, remembered); }   // an update waits its turn here, so that it also comes with the app closed
             path = null;
         }
         if (worker != null) {
@@ -889,7 +899,7 @@ public final class PackService extends Service {
     /** Before the driver builds the new library's shaders: an older library it has built completely plays until they are done (PackCheck.olderWhileBuilding) */
     private void keepOlder(Job j) {
         ComputeProgress.builtOnce(this, j.pack(), j.titleId());   // notes a complete record before the pass opens it: Play then goes on without a question
-        if (j.gpuComplete() || j.gpuRecheck() || !ComputeProgress.allBuilt(this, j.pack(), j.titleId())) return;   // the record is still the older library's
+        if (j.gpuComplete() || j.gpuRecheck() || j.keepsShaders() || !ComputeProgress.allBuilt(this, j.pack(), j.titleId())) return;   // the record is still the older library's
         File older = Pack.olderLibrary(j.pack(), j.titleId());
         if (older == null) return;
         j.oldBuilt(older.getParentFile().getName());

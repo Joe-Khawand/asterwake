@@ -37,10 +37,13 @@ final class Cover extends TextView implements PadFocus.OwnRing {
         setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (!line) setLineHeight(Math.round(NAME_LINE * s.unit * s.text));
         setText(item.name);
-        if (line) setPaddingRelative(s.px(LINE + 12), 0, s.px(room), 0);
+        if (line) room(room);
         setDefaultFocusHighlightEnabled(false);
         Slab.press(this, .96f);
     }
+
+    /** What a row keeps free at its end, in design units */
+    void room(float room) { setPaddingRelative(s.px(LINE + 12), 0, s.px(room), 0); }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
