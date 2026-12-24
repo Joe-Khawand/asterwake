@@ -39,6 +39,7 @@ final class Sky extends FrameLayout {
     private static float time;   // the next page's sky goes on where this one was
     private float looked;
     private boolean moving;
+    private int filledW, filledH;
     private final Runnable tick = this::tick;
 
     /** @param quiet behind lists: fainter, and nothing twinkles */
@@ -51,17 +52,22 @@ final class Sky extends FrameLayout {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
 
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-        super.onSizeChanged(w, h, ow, oh);
-        post(this::fill);
+    /** Filled before its first frame: filled after it, the bare window showed for a moment each time Home was built anew (a game's preparation ended) */
+    @Override protected void onMeasure(int across, int down) {
+        int w = MeasureSpec.getSize(across), h = MeasureSpec.getSize(down);
+        if (w != filledW || h != filledH) {
+            filledW = w;
+            filledH = h;
+            fill(w / dp, h / dp);
+        }
+        super.onMeasure(across, down);
     }
 
-    private void fill() {
+    private void fill(float w, float h) {
         removeAllViews();
         stars.clear();
         twinkles.clear();
         shot = null;
-        float w = getWidth() / dp, h = getHeight() / dp;
         if (w <= 0 || h <= 0) return;
         setLayoutDirection(LAYOUT_DIRECTION_LTR);   // its places are counted from the left
         addView(ground, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
