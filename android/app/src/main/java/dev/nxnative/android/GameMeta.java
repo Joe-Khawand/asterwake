@@ -19,7 +19,7 @@ final class GameMeta {
     final Bitmap icon;
     final String title, version, publisher;
 
-    private GameMeta(Bitmap icon, String title, String version, String publisher) { this.icon = icon; this.title = title; this.version = version; this.publisher = publisher; }
+    private GameMeta(Bitmap icon, String title, String version, String publisher) { this.icon = Ui.whole(icon); this.title = title; this.version = version; this.publisher = publisher; }
 
     private static GameMeta of(Nacp.Control c) {
         if (c == null) return null;

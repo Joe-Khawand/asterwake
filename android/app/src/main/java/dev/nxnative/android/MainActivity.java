@@ -1315,6 +1315,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        Ui.hideNavigation(getWindow());
         resumed = true;
         GameReturn.homeInRecents(this, true);   // Home's card in Recents again (a game's screen leaves it out while it shows: one card, the game's)
         if (accessFor != null) {   // back from the access settings for a picked file of a dump folder: its folder is added if the access is now on

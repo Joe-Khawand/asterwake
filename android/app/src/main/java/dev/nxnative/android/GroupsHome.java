@@ -497,7 +497,7 @@ final class GroupsHome extends FrameLayout {
 
     private void buildInfo(boolean none) {
         float over = edge.bottom / s.unit, end = edge.right / s.unit;
-        hero = s.wide ? new Slant(s, 40, 8, -70, 8, 24, 11, 0).edges(-6, 0, -12, 0).fade(Slant.FOOT).head(54 + edge.top / s.unit)
+        hero = s.wide ? new Slant(s, 40, -8, -70, -8, 24, 11, 0).edges(-6, 0, -12, 0).fade(Slant.FOOT).head(54 + edge.top / s.unit)
                 : new Slant(s, -16, 16, -16, -40, 26, 0, 3.3f).edges(0, -6, 0, 0).fade(Slant.START);
         LayoutParams hl = s.wide ? new LayoutParams(s.px(HERO + end), LayoutParams.MATCH_PARENT, Gravity.END) : new LayoutParams(LayoutParams.MATCH_PARENT, s.px(dock() + over), Gravity.BOTTOM);
         if (!none) addView(hero, hl);

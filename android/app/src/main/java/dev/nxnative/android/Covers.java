@@ -91,7 +91,7 @@ final class Covers {
         while (Math.max(o.outWidth, o.outHeight) / (n * 2) >= TILE_PX) n *= 2;
         o = new BitmapFactory.Options();
         o.inSampleSize = n;
-        Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
+        Bitmap b = Ui.whole(BitmapFactory.decodeFile(f.getPath(), o));
         if (b != null) synchronized (cache) { cache.put(k, b); }
         return b;
     }

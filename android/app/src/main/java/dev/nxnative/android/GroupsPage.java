@@ -346,7 +346,7 @@ class GroupsPage extends FrameLayout {
 
     private void panel(float x, float w) {
         Slant glass = new Slant(s, 14, 0, -40, 0, 22, 5.5f, 0).edges(-5, 0, 0, 0);
-        float y = ROWS_TOP + 2 + edge.top / s.unit, h = high - y - 8 - edge.bottom / s.unit;
+        float y = ROWS_TOP + 2 + edge.top / s.unit, h = high - y + 8;   // to the screen's edge, as the picture at the other side
         s.put(this, glass, x, y, w + 14 + edge.right / s.unit, h);
         LinearLayout in = new LinearLayout(a);
         in.setOrientation(LinearLayout.VERTICAL);
@@ -354,7 +354,7 @@ class GroupsPage extends FrameLayout {
         in.addView(helpValue = s.words("", 16, Slab.BOLD, 4), under(6));
         in.addView(helpText = s.words("", 14, Slab.SEMI, 14), under(8));
         in.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);   // a screen reader hears it at the row
-        s.put(this, in, x + 46, y + 16, w - 56, h - 24);
+        s.put(this, in, x + 46, y + 16, w - 56, h - 32 - edge.bottom / s.unit);
         helpText.setTextColor(0xffe6e0ee);
     }
 

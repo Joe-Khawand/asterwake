@@ -282,6 +282,26 @@ final class Ui {
         return n == 0 ? 0xFF2A2A2E : android.graphics.Color.rgb((int) (r / n), (int) (g / n), (int) (bl / n));
     }
 
+    /** The picture without round corners drawn into it (IconCorners); itself when it has none */
+    static android.graphics.Bitmap whole(android.graphics.Bitmap b) {
+        if (b == null || b.getWidth() != b.getHeight() || b.hasAlpha()) return b;
+        int side = b.getWidth();
+        int[] p = new int[side * side];
+        b.getPixels(p, 0, side, 0, 0, side, side);
+        int[] full = IconCorners.fill(p, side);
+        return full == p ? b : android.graphics.Bitmap.createBitmap(full, side, side, android.graphics.Bitmap.Config.ARGB_8888);
+    }
+
+    /** On a device with a controller Android's navigation line (or its buttons) would lie over the page: it stays away until a swipe from the edge brings it back.
+     *  Each window decides this while it has the focus, so a pop-up asks for it too */
+    static void hideNavigation(android.view.Window w) {
+        if (w == null || !HintBar.hasPad(w.getContext())) return;
+        android.view.WindowInsetsController in = w.getDecorView().getWindowInsetsController();
+        if (in == null) return;
+        in.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        in.hide(WindowInsets.Type.navigationBars());
+    }
+
     /** Shows a picture (the game's icon) in a tile made by tile(), in place of its letter and with the same rounded corners. Pass null to get the letter back */
     static void tileIcon(TextView t, android.graphics.Bitmap b) {
         Context c = t.getContext();
@@ -432,6 +452,7 @@ final class Ui {
         // Edge to edge on every Android: from Android 15 targetSdk 35 makes it so, but before it the window keeps its content clear of the bars itself and
         // consumes the insets, so the listener below never ran and the column had no gutter and no width limit (cards from edge to edge on Android 13)
         a.getWindow().setDecorFitsSystemWindows(false);
+        hideNavigation(a.getWindow());
         View scrim = new View(a);
         scrim.setBackgroundColor((col(a, R.color.bn_bg) & 0x00FFFFFF) | 0xEE000000);
         ScrollView scroll = fixed ? new FixedScroll(a) : new PadScroll(a);

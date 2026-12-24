@@ -146,6 +146,7 @@ final class PadFocus {
             AlertDialog d = super.show();
             Window w = d.getWindow();
             if (w != null) watch(w);
+            Ui.hideNavigation(w);
             ListView l = d.getListView();
             if (l != null) {
                 if (!groups) l.setSelector(frame(d.getContext()));
