@@ -2478,7 +2478,7 @@ void vka_part_split(void) { if (g_cb) chunk(); }   // the work recorded so far g
 // same targets (loadOp LOAD, after the pass end's barrier), so its contents and the draws' order are kept. A pass of 1,700 draws whose GPU work (14-18 ms) only began after
 // all of it was recorded then starts on the GPU while the rest is recorded. Donkey Kong Bananza's level (Adreno 840, DM_VK_GPUPROF): the extra splits cost no measurable GPU
 // time (20.2-20.5 ms a frame with them, 20.8-21.0 without); with the GPU clock floor the GPU finished 6-10 ms after recording instead of 10-33
-// DM_VK_CHUNK_IDLE=n (live; default 0 = off): the GPU has finished everything handed to it while this submission is still being recorded, so the part in progress goes to it at
+// DM_VK_CHUNK_IDLE=n (live; default 96, 0 = off): the GPU has finished everything handed to it while this submission is still being recorded, so the part in progress goes to it at
 // the next pass boundary once it holds n draws, instead of at DM_VK_CHUNK's 600. While the GPU is busy nothing is cut: a smaller part would only wait behind the others
 static int chunk_gpu_idle(void) {
     unsigned k = (g_slot_i - 1) % NSLOT; uint32_t np = g_slot_parts[k];
@@ -2500,7 +2500,7 @@ static inline void chunk_check(void) {
     if (!g_cb || g_nx >= NCHUNK) return;   // no part left: chunk() would do nothing and leave the draw count, so every later draw would end its pass
     uint64_t in = g_stat_draws - g_chunk_d0;
     if (g_chunk_draws > 0 && in >= (uint64_t)g_chunk_draws && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end(); chunk(); return; }
-    if (vkchunk_ask(VKA_ENV("DM_VK_CHUNK_IDLE", 0), in, g_nx, NCHUNK) && vka_rp_split_ok(&S.rt, S.has_rt) && chunk_gpu_idle()) { vka_rp_end(); chunk(); return; }
+    if (vkchunk_ask(VKA_ENV("DM_VK_CHUNK_IDLE", 96), in, g_nx, NCHUNK) && vka_rp_split_ok(&S.rt, S.has_rt) && chunk_gpu_idle()) { vka_rp_end(); chunk(); return; }
     int cp = VKA_ENV("DM_VK_CHUNK_PASS", 600);
     if (cp > 0 && in >= (uint64_t)cp && vka_rp_open_for(&S.rt, S.has_rt)) {
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);
