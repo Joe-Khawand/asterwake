@@ -79,7 +79,7 @@
     X(DM_VK_BIGIMG_MB,           64.0, live, tex, "", 0, "=<MiB>: logs a large image: line (texture serial, size, format, flags, pool) for each image whose memory is...") \
     X(DM_VK_BIND_LOG,            VKS_AT_USE, live, draw, "", 0, "=<hex key>[,…]: logs the binding records of those compute shaders' dispatches (the first 12 in all): each...") \
     X(DM_VK_BIND_LOG_ALL,        0, live, draw, "", 1, "1/2: with DM_VK_BIND_LOG, every binding of the logged dispatches (2 also dumps their bytes)") \
-    X(DM_VK_BIND_SLOTS,            1, live, tex, "", 0, "0: a draw's textures are looked up again for every binding instead of being kept from the draw before") \
+    X(DM_VK_BIND_SLOTS,            0, live, tex, "", 0, "1: a draw's textures are kept from the draw before where nothing changed, instead of being looked up again for every binding") \
     X(DM_VK_BISECT,              VKS_AT_USE, live, draw, "", 0, "=<stage>:<mask hex>:<value hex>: drops the draws (NVN stage 0 vertex, 1 pixel, 2 geometry, 3 and 4...") \
     X(DM_VK_CAPTURE,             VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dir>: writes every SPIR-V module the game creates to <dir>/<key>.spv; the NSP script's Vulkan shader...") \
     X(DM_VK_CB_RELEASE,          0, live, mem, "", 0, "=1: an experiment for the memory maps that grow at each area change: the replay's command buffers (submission...") \
@@ -105,8 +105,8 @@
     X(DM_VK_D16_ARRAY_UBWC,      0, restart, tex, "", 0, "1: D16 depth arrays that are drawn into and sampled keep their compression on the Adreno 740 with Turnip too") \
     X(DM_VK_DEAD_DRAWS,          1, live, draw, "", 0, "0: draws that change nothing (no colour, depth, stencil or memory write, no query counting) are drawn all the same...") \
     X(DM_VK_DEPTH_BOUNDS,        1, restart, dev, "", 0, "0: ignores NVN's depth bounds (nvnCommandBufferSetDepthBounds), as before they were applied; by default a...") \
-    X(DM_VK_DIRTY_GROUPS,          1, live, mem, "", 0, "0: a check whether the game wrote a texture reads every page's word, not first one for each 64 pages") \
-    X(DM_VK_DRV_ROWS,              1, live, draw, "", 0, "0: a stage's c2 driver segment is filled whole and compared, instead of only the rows of changed handles") \
+    X(DM_VK_DIRTY_GROUPS,          0, live, mem, "", 0, "1: a check whether the game wrote a texture reads one word for each 64 pages first, not every page's word") \
+    X(DM_VK_DRV_ROWS,              0, live, draw, "", 0, "1: only the rows of changed handles of a stage's c2 driver segment are written, instead of the whole filled and compared") \
     X(DM_VK_SAMPLE_POS,          1, restart, dev, "", 0, "0: ignores a game's own sample positions and draws with the standard ones; by default used where the device has VK_EXT_sample_locations") \
     X(DM_VK_DEVICE_FAULT,        VKS_AT_USE, restart, sync, "", 0, "0: leaves VK_EXT_device_fault off; by default, on a device that has it, a lost device's fault report (the...") \
     X(DM_VK_DIRECT_POOLS,        1, live, tex, "", 0, "Resolve direct descriptors against the pools selected by the executing queue") \

@@ -161,7 +161,7 @@ static void set_gen(range_t *r, uintptr_t p, uint64_t gen) {
     atomic_store(&r->gen[p], gen);
 }
 // The first page of p..q written after stamp, or q + 1
-int nvn_dirty_groups = 1;   // DM_VK_DIRTY_GROUPS (live, set at each submission: vka_draw.c drv_memo_reset); 0: every page's own word is read
+int nvn_dirty_groups = 1;   // DM_VK_DIRTY_GROUPS (live, set at each submission: vka_draw.c drv_memo_reset, which defaults to 0); 0: every page's own word is read
 static inline uintptr_t first_written(range_t *r, uintptr_t p, uintptr_t q, uint64_t stamp) {
     for (uintptr_t i = p; i <= q;) {
         uintptr_t e = i | (GROUP - 1); if (e > q) e = q;

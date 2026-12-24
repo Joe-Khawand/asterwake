@@ -6654,12 +6654,12 @@ static const isamp *img_samp(int tid, int sid, uint8_t dim, int filter, uint64_t
 // What each binding of a stage held at the last draw, by its place in the walk (VKA_SLOT). Most bindings of a draw are the ones of the draw before, and each was looked up
 // again in four tables too large for the cache: pending, in the pass, its format's class, view and sampler. A slot answers them all, and only while everything the tables
 // check still stands: the ID's and the sampler's version, the registry's generation, the mapping's epoch, the pass's attachments. Its image was touched in this frame and
-// fence or the full path does it. Filled only from a combined image and sampler, so its ID is no buffer texture. Recording thread only. DM_VK_BIND_SLOTS=0 (live): the tables, as before
+// fence or the full path does it. Filled only from a combined image and sampler, so its ID is no buffer texture. Recording thread only. DM_VK_BIND_SLOTS=1 (live): on; by default the tables, as before
 static isamp g_slots[VKA_SLOTS];
 static uint64_t g_slot_hit, g_slot_miss;
 static inline const isamp *slot_of(int at, int tid, uint8_t dim) {
     const isamp *s = &g_slots[at];
-    return vm_current(&s->image, tid, dim) && VKA_ENV("DM_VK_BIND_SLOTS", 1) && VKA_ENV("DM_VK_TEX_MEMO", 1) ? s : NULL;
+    return vm_current(&s->image, tid, dim) && VKA_ENV("DM_VK_BIND_SLOTS", 0) && VKA_ENV("DM_VK_TEX_MEMO", 1) ? s : NULL;
 }
 int vka_slot_ready(int at, int tid, uint8_t dim) {   // the image is made and no attachment of the open pass: nothing to prepare. 0: ask the tables
     const isamp *s = slot_of(at, tid, dim);
