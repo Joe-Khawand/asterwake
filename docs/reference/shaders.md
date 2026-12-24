@@ -1306,6 +1306,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** `c0 + 0x610` holds the largest point size, and the host writes 2047 there for the graphics stages. Writing the `SetPointSize` value instead (always 1 in Odyssey) left one-pixel splats whose disc weight came out 0 (the fields held `-0.0`).
 - **Found on:** [Super Mario Odyssey](../../dm/games/0100000000010000/README.md) (reported on an iPhone; fix checked on the Mac): on the Switch the ground fog opens around Mario as he walks through it. The fog's shading reads velocity fields that a small fluid simulation updates every frame: two 256×256 and two 128×128 RG16F targets, with a two-pass blur and a blended composite. Its only input is a point-sprite splat per mover, drawn with `alPointSpriteShader`: one vertex per mover, its size in the vertex data (Mario's main splat asks for about 18 px, others 3–5 px) and a soft disc in the fragment shader (`clamp(1 - 4r², 0, 1)` × velocity). The simulation fields stayed exactly zero (raw dumps with `DM_NVN_TEXDUMP` + `DM_NVN_SNAPRAW`; the 8-bit dump shows velocities as black either way). After the fix the fields hold velocities up to ±44, and the fog clears around Mario.
 
+### Graphics `c0 + 0x648` and `c0 + 0x8e0`: the draw's number and a mesh draw's three counts
+
+- **Symptom:** none seen in a game. A shader that reads `gl_DrawID` got 0 for every draw of a multi-draw; NVN2's mesh draws in three dimensions drew only `x` workgroups.
+- **Cause:** the console's driver writes the draw's number to `c0 + 0x648` and `x, y, z` of `nvnCommandBufferDrawMeshTasks3D` to `c0 + 0x8e0`. It runs `x * y * z` workgroups in one row and the shader splits its flat number with those counts. The host wrote neither.
+- **Fix:** both are written per draw (`vka_bind.c`; the offsets are in `vka_bind.h`, because `dmsh_abi.h` is part of the translator's version). The indirect forms copy the counts on the GPU in the mesh emulation.
+- **Limits:** with a device's own mesh shaders the indirect three-dimensional forms are skipped (logged). Draws merged into one `vkCmdDraw*IndirectCount` all read the number of the first.
+- **Check:** test group `mesh3d` of `t_vk_nvn.c`. None of 7,301 collected Switch 2 shaders reads either offset.
+
 ### Graphics `c0 + 0x644`: the draw's base instance
 
 - **Symptom:** occlusion queries that always return 0 samples (Z-A: characters' legs folded back from the hips once they walked); every instanced draw's transform taken for instance 0.

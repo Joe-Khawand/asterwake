@@ -60,7 +60,7 @@ static uint32_t rnd(uint32_t x) { x *= 0x9E3779B1u; x ^= x >> 15; x *= 0x85EBCA7
 
 // ---------- The shader library, made in memory ----------
 #define ST DMSH_VK_STAGE_BINDINGS
-enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CIMG, S_CSEP, S_MS, S_MSU, S_MST, S_TSU, S_FSALPHA, S_TE, S_FSPUSH, S_CSPUSH, S_N };
+enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CIMG, S_CSEP, S_MS, S_MSU, S_MST, S_TSU, S_FSALPHA, S_TE, S_FSPUSH, S_CSPUSH, S_MS3, S_MST3, S_TS3, S_VSP, S_N };
 static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftypes; const uint32_t *dual; size_t dn; } SH[S_N] = {
 #define V_(x) x, sizeof x
     [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSI] = {V_(spv_vsi), 0}, [S_VSV] = {V_(spv_vsv), 0},
@@ -68,7 +68,8 @@ static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftyp
     [S_FSD] = {V_(spv_fs2), 4, -1, 3}, [S_FS1] = {V_(spv_fs1), 4, -1, 1}, [S_FST] = {V_(spv_fst), 4, 1, 1},
     [S_CSF] = {V_(spv_csf), 5, 1}, [S_CSU] = {V_(spv_csu), 5, 1 | DMSH_VK_DIM_UINT}, [S_CSI] = {V_(spv_csi), 5, 1 | DMSH_VK_DIM_SINT}, [S_CSA] = {V_(spv_csa), 5, 1 | DMSH_VK_DIM_ARRAY},
     [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1}, [S_CIMG] = {V_(spv_cimg), 5, 1}, [S_CSEP] = {V_(spv_css), 5, 1},
-    [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_MSU] = {V_(spv_msu), DMSH_VK_STAGE_MS}, [S_MST] = {V_(spv_mst), DMSH_VK_STAGE_MS}, [S_TSU] = {V_(spv_tsu), DMSH_VK_STAGE_TS}, [S_FSALPHA] = {V_(spv_fsalpha), 4, -1, 1}, [S_TE] = {V_(spv_te), DMSH_VK_STAGE_TES},
+    [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_MSU] = {V_(spv_msu), DMSH_VK_STAGE_MS}, [S_MST] = {V_(spv_mst), DMSH_VK_STAGE_MS}, [S_TSU] = {V_(spv_tsu), DMSH_VK_STAGE_TS},
+    [S_FSALPHA] = {V_(spv_fsalpha), 4, -1, 1}, [S_TE] = {V_(spv_te), DMSH_VK_STAGE_TES}, [S_MS3] = {V_(spv_ms3), DMSH_VK_STAGE_MS}, [S_MST3] = {V_(spv_mst3), DMSH_VK_STAGE_MS}, [S_TS3] = {V_(spv_ts3), DMSH_VK_STAGE_TS}, [S_VSP] = {V_(spv_vsp), 0},
     [S_FSPUSH] = {V_(spv_fsf), 4, -1, 1}, [S_CSPUSH] = {V_(spv_csf), 5, 1},   // their constants in the push block
 };
 #define KEY(i) (0x7e57000000000001ull + (uint64_t)(i))
@@ -80,7 +81,7 @@ static void library(void) {
         int st = SH[i].stage, ms = st == DMSH_VK_STAGE_MS, s0 = st == 5 || ms ? 0 : st == DMSH_VK_STAGE_TS ? ST : st * ST;
         e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 || ms ? DMSH_VK_F_GL_DEPTH : i == S_FSALPHA ? DMSH_VK_F_ALPHA_TEST : 0, .vin_mask = i == S_VSA || i == S_VSI, .local = {i == S_MS ? 4 : st > 5 ? 32 : st == 5, st >= 5, st >= 5}};
         if (st == 5) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 0, .count = 1, .reg = 0, .flags = DMSH_VK_BF_RW, .soff = 0xFFFF};
-        if (i != S_FST && i != S_MS) { int push = i == S_FSPUSH || i == S_CSPUSH; b[nb++] = (dmsh_vk_bind){.kind = push ? DMSH_VK_KIND_DRVCB : DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = push ? DMSH_PUSH_BANK : 0, .soff = 0xFFFF}; }
+        if (i != S_FST && i != S_MS && i != S_MST3) { int push = i == S_FSPUSH || i == S_CSPUSH; b[nb++] = (dmsh_vk_bind){.kind = push || i == S_MS3 || i == S_TS3 ? DMSH_VK_KIND_DRVCB : DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = push ? DMSH_PUSH_BANK : 0, .soff = 0xFFFF}; }
         if (i == S_MSU || i == S_MST) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 1, .count = 1, .reg = 0, .soff = 0xFFFF};
         if (i == S_FSALPHA) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SUPPORT, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = s0 + 1, .count = 1, .soff = 0xFFFF};
         if (i == S_FST || st == 5) { int buf = (SH[i].dim & DMSH_VK_DIM_MASK) == 5;
@@ -103,7 +104,7 @@ static NVNprogram *program(int vs, int fs, int cs) {   // made once per combinat
     static struct { int k; prog_t p; } c[64]; static int n; int k = (vs + 1) | (fs + 1) << 8 | (cs + 1) << 16 | g_te << 24;
     for (int i = 0; i < n; i++) if (c[i].k == k) return (NVNprogram *)&c[i].p;
     CHECK(n < 64); prog_t *p = &c[n].p; c[n++].k = k; p->magic = MAGIC('P', 'R', 'O', 'G'); p->nstage = cs >= 0 ? 1 : 2; p->serial = nvn_new_serial();
-    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[SH[vs].stage] = g_sh[vs]; if (vs == S_MST) s.sh[6] = g_sh[S_TSU]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (g_te) s.sh[4] = g_sh[S_TE]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
+    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[SH[vs].stage] = g_sh[vs]; if (vs == S_MST) s.sh[6] = g_sh[S_TSU]; if (vs == S_MST3) s.sh[6] = g_sh[S_TS3]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (g_te) s.sh[4] = g_sh[S_TE]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
 }
 
 // ---------- NVN objects and recording ----------
@@ -412,6 +413,38 @@ static void g_copies(void) {
     for (int k = 0; k < 3; k++) { static const NVNformat f[] = {NVN_FORMAT_RGBA32F, NVN_FORMAT_DEPTH32F, NVN_FORMAT_DEPTH24_STENCIL8}; NVNtexture *m = TEX(f[k], NVN_TEXTURE_TARGET_2D_MULTISAMPLE, .samples = 4, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE), *r = TEX(f[k], .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE); begin(); states(); target(k ? NULL : m, k ? m : NULL); if (k) P(nvnCommandBufferClearDepthStencil)(&cmd, 0.375f, 1, 0x5A, 255); else clearf(0.375f, 1, 1, 1);
         P(nvnCommandBufferDownsample)(&cmd, m, r); barrier(); fetch(S_CSF, handle(r, NULL, nearest()), 0, 0, W, 0); submit(); T(near(px(0, 5, 5)[0], 0.375f, 1e-5f), "Downsample of format %#x: %g, expected 0.375", f[k], px(0, 5, 5)[0]); free(m); free(r); }
 }
+// SetPointSize: how many pixels one point covers whose vertex shader writes no size. A second command buffer starts with the size the first one left
+static void g_points(void) {
+    static const float S[] = {1, 4, 8, 1}; NVNtexture *t = rt32(); float w1[4] = {1, 1, 1, 1};
+    for (int two = 0; two < 2; two++) { begin();
+        for (int k = 0; k < 4; k++) { states(); target(t, NULL); clearf(0, 0, 0, 0); if (!two || k == 3) P(nvnCommandBufferSetPointSize)(&cmd, S[k]); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSP, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(0, 0, 0, 0, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, w1, 16);
+            P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_POINTS, 0, 1); read_rt(t, (size_t)k * 4 * K); if (two && k == 2) P(nvnCommandBufferSetPointSize)(&cmd, 1); if (!two && k == 3) P(nvnCommandBufferSetPointSize)(&cmd, 4); }
+        submit(); for (int k = 0; k < 4; k++) { int n = covered((size_t)k * 4 * K), want = (int)(two ? k < 3 ? 16 : 1 : S[k] * S[k]); T(n == want, "point size %g%s: %d pixels, expected %d", two ? k < 3 ? 4.0 : 1.0 : S[k], two ? ", set before this command buffer" : "", n, want); } }
+    free(t);
+}
+// A game's own sample positions: a rectangle that ends in the middle of a pixel covers all of it or nothing, by the side its samples lie on; y counts from the target's first row
+static void g_samplepos(void) {
+    static const int N[] = {4, 2, 1}; void (*set)(NVNmultisampleState *, int, int, const float *) = proc("nvnMultisampleStateSetSampleLocations"); float w1[4] = {1, 1, 1, 1};
+    for (int n = 0; n < 3; n++) for (int depth = 0; depth < 2; depth++) {
+        if (!((depth ? V.sample_pos_depth : V.sample_pos) & N[n])) { g_limits++; printf("LIMIT sample positions: not with %d samples%s on this driver\n", N[n], depth ? " and a depth buffer" : ""); continue; }
+        NVNtexture *m = TEX(NVN_FORMAT_RGBA32F, N[n] > 1 ? NVN_TEXTURE_TARGET_2D_MULTISAMPLE : NVN_TEXTURE_TARGET_2D, .samples = N[n] > 1 ? N[n] : 0, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE), *r = rt32();
+        NVNtexture *z = depth ? TEX(NVN_FORMAT_DEPTH32F, N[n] > 1 ? NVN_TEXTURE_TARGET_2D_MULTISAMPLE : NVN_TEXTURE_TARGET_2D, .samples = N[n] > 1 ? N[n] : 0, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE) : NULL;
+        begin(); for (int k = 0; k < 5; k++) {   // 0 to 3: x low, x high, y low, y high; 4: the standard positions again
+            float at[32]; for (int i = 0; i < 32; i++) at[i] = (i & 1) == (k >> 1) ? k & 1 ? 0.875f : 0.125f : 0.5f;
+            NVNmultisampleState ms; P(nvnMultisampleStateSetDefaults)(&ms); P(nvnMultisampleStateSetSamples)(&ms, N[n]); P(nvnMultisampleStateSetSampleLocationsEnable)(&ms, k < 4); set(&ms, 0, 16, at);
+            states(); P(nvnCommandBufferBindMultisampleState)(&cmd, &ms); target(m, z); clearf(0, 0, 0, 0); if (z) P(nvnCommandBufferClearDepthStencil)(&cmd, 1, 1, 0, 0);
+            P(nvnCommandBufferBindProgram)(&cmd, program(S_VS, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); if (k < 2 || k == 4) vs_const(-1, -1, 1.0625f, 2, 0.5f); else vs_const(-1, -0.0625f, 2, 1.0625f, 0.5f);
+            ubo(NVN_SHADER_STAGE_FRAGMENT, w1, 16); P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); barrier();
+            if (N[n] > 1) { P(nvnCommandBufferDownsample)(&cmd, m, r); barrier(); } fetch(S_CSF, handle(N[n] > 1 ? r : m, NULL, nearest()), 0, 0, W, (size_t)k * 4 * K);
+        }
+        NVNmultisampleState ms; P(nvnMultisampleStateSetDefaults)(&ms); P(nvnCommandBufferBindMultisampleState)(&cmd, &ms); submit();
+        for (int k = 0; k < 5; k++) { int y = k == 2 || k == 3; float in = px((size_t)k * 4 * K, 7, 7)[0], edge = px((size_t)k * 4 * K, y ? 5 : 8, y ? 8 : 5)[0], outside = px((size_t)k * 4 * K, y ? 5 : 9, y ? 9 : 5)[0], want = k == 4 ? N[n] > 1 ? 0.5f : edge : !(k & 1);
+            T(in == 1 && outside == 0 && edge == want, "sample positions, %d samples%s, %s: inside %g, edge %g, outside %g, expected 1 %g 0", N[n], depth ? " and depth" : "", (const char *[]){"x 2/16", "x 14/16", "y 2/16", "y 14/16", "standard"}[k], in, edge, outside, want); }
+        free(m); free(r); free(z);
+    }
+    vka_bstate b = {.samples = 4, .own_pos = 1, .sample_pos = {0x12, 0x34, 0x56, 0x78}}; static uint8_t c0[DMSH_DRV_SIZE]; vka_drv_fill(&b, 1, 0, 0, c0);
+    T(!memcmp(c0 + DMSH_C0_SAMPLE_TABLE, b.sample_pos, 4), "the pixel shader's sample table holds the positions");
+}
 static void g_clears(void) {
     begin(); NVNtexture *s = TEX(NVN_FORMAT_RGBA8_SRGB, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE); NVNcopyRegion all = {0, 0, 0, W, H, 1}, part = {2, 2, 0, 8, 8, 1}; P(nvnCommandBufferClearTexture)(&cmd, s, NULL, &all, (float[4]){0, 0, 0, 0}, 15); P(nvnCommandBufferClearTexture)(&cmd, s, NULL, &all, (float[4]){0.5f, 0.5f, 0.5f, 0.5f}, 7); barrier(); to_buf(s, NULL, 0, 0, 0, W, H, 1, 0);
     NVNtexture *e = TEX(NVN_FORMAT_RGB9E5F); P(nvnCommandBufferClearTexture)(&cmd, e, NULL, &all, (float[4]){0, 0, 0, 0}, 15); P(nvnCommandBufferClearTexture)(&cmd, e, NULL, &part, (float[4]){0.5f, 0.5f, 0.5f, 1}, 15); barrier(); to_buf(e, NULL, 0, 0, 0, W, H, 1, 4 * K);
@@ -632,6 +665,31 @@ static void g_meshmulti(void) {
     for (int k = 0; k < 2; k++) { int n = covered((size_t)(N + k) * 4 * K); T(n == !k * W * H, "DrawMeshTasks3D of %d x 1 x 1: %d pixels", !k, n); }
     free(t);
 }
+// Mesh draws in three dimensions: which workgroups ran and what their shaders are told, x, y, z of the draw and its number among the draws of one call. All forms, with and without a task shader
+static void g_mesh3d(void) {
+    typedef void (*one)(NVNcommandBuffer *, uint64_t); typedef void (*multi)(NVNcommandBuffer *, uint64_t, int, ptrdiff_t); typedef void (*counted)(NVNcommandBuffer *, uint64_t, uint64_t, int, ptrdiff_t);
+    static const char *const N[] = {"direct", "indirect", "indirect, written by the GPU", "3 records", "3 records, stride 16", "count 2 of 3"}; static const uint32_t G[3][3] = {{3, 2, 2}, {4, 3, 1}, {1, 4, 3}};
+    enum { KINDS = 6 }; float w1[4] = {1, 1, 1, 1}; NVNtexture *t = rt32();
+    if (!V.memu) { printf("LIMIT mesh draws in three dimensions, indirect: not drawn with the device's own mesh shaders\n"); g_limits++; }
+    for (int task = 0; task < 2; task++) { begin();
+        for (int k = 0; k < KINDS; k++) {
+            uint32_t *r = (uint32_t *)(base + O_VTX + 256 * (KINDS * task + k)), *cnt = r + 32; int st = k == 4 ? 4 : 3; memset(r, 0, 256); for (int i = 0; i < 3; i++) memcpy(r + st * i, G[i], 12); *cnt = 2;
+            if (k == 2) { memset(r, 0, 12); for (int i = 0; i < 3; i++) P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)(r + i), 4, G[0][i]); barrier(); }
+            states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(task ? S_MST3 : S_MS3, S_FSF, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, w1, 16);
+            if (!k) ((void (*)(NVNcommandBuffer *, int, int, int))proc("nvnCommandBufferDrawMeshTasks3D"))(&cmd, 3, 2, 2);
+            else if (k < 3) ((one)proc("nvnCommandBufferDrawMeshTasks3DIndirect"))(&cmd, (uintptr_t)r);
+            else if (k < 5) ((multi)proc("nvnCommandBufferMultiDrawMeshTasks3DIndirect"))(&cmd, (uintptr_t)r, 3, k == 4 ? 16 : 0);
+            else ((counted)proc("nvnCommandBufferMultiDrawMeshTasks3DIndirectCount"))(&cmd, (uintptr_t)r, (uintptr_t)cnt, 3, 12);
+            read_rt(t, (size_t)k * 4 * K);
+        }
+        submit();
+        for (int k = 0; k < (V.memu ? KINDS : 1); k++) { float want[W * H] = {0}; int bad = 0, drawn = 0;
+            for (int d = 0; d < (k < 3 ? 1 : k < 5 ? 3 : 2); d++) for (uint32_t x = 0; x < G[d][0]; x++) for (uint32_t y = 0; y < G[d][1]; y++) for (uint32_t z = 0; z < G[d][2]; z++) want[(H - 1 - (int)y - 4 * d) * W + (int)(x + 4 * z)] = 1;
+            for (int i = 0; i < W * H; i++) { bad += ((float *)out((size_t)k * 4 * K))[4 * i] != want[i]; drawn += want[i] != 0; }
+            T(!bad, "mesh draw in three dimensions, %s%s: %d pixels wrong of %d drawn", N[k], task ? ", behind a task shader" : "", bad, drawn); }
+    }
+    free(t);
+}
 // Draws of one shader in a row, each with its own buffers and workgroup count, some of them none (DM_VK_MEMU_MANY puts them in one dispatch): every pixel by the draw that owns it. More than one dispatch takes
 static void g_meshmany(void) {
     enum { N = 40 }; extern uint64_t vka_memu_n_many, vka_memu_n_many_in; NVNtexture *t = rt32();
@@ -693,8 +751,14 @@ static void g_answers(void) {   // calls that only answer
         {"nvnDeviceSetAutomaticCheckpointsByDebugGroup", 1}, {"nvnDeviceSetAutomaticCheckpointsMask", 1}, {"nvnDeviceSetCheckpointCallStacksEnable", 1}, {"nvnDeviceSetCheckpointMaxCallStacksDepth", 1}, {"nvnCommandBufferSetSubpixelPrecisionBias", 0},
         {"nvnCommandBufferOverrideSubtileSize", 0}, {"nvnDeviceApplyDeferredFinalizes", 0}, {"nvnQueueGetTotalCommandMemoryUsed", 0}, {"nvnQueueGetTotalControlMemoryUsed", 0}, {"nvnQueueGetTotalComputeMemoryUsed", 0}, {"nvnQueueResetMemoryUsageCounts", 0}, {"nvnProgramSetSubroutineLinkage", 0}};
     begin(); for (unsigned i = 0; i < sizeof A / sizeof *A; i++) { uint64_t v = ((uint64_t (*)(void *, uint64_t, uint64_t))proc(A[i].n))(strstr(A[i].n, "CommandBuffer") ? (void *)&cmd : strstr(A[i].n, "Queue") ? (void *)&queue : (void *)&dev, 0, 0); T(v == A[i].v, "%s answers %llu", A[i].n, (unsigned long long)v); }
-    uint64_t wb[32]; memset(wb, 0x5A, sizeof wb); ((void (*)(void *, float, float, float, float, float, float, float, float, float, float))proc("nvnWindowBuilderSetHdrDisplayMetadata"))(wb, .64f, .33f, .3f, .6f, .15f, .06f, .3127f, .329f, 1000, 0.01f);
-    int kept = 1; for (int i = 0; i < 32; i++) kept &= wb[i] == 0x5A5A5A5A5A5A5A5A; T(kept, "HDR display metadata leaves the builder alone");
+    // The display's values: the console's defaults, then the game's, in the builder and in a window made from it
+    typedef void (*put)(void *, float, float, float, float, float, float, float, float, float, float); typedef void (*get)(const void *, float *, float *, float *, float *, float *, float *, float *, float *, float *, float *);
+    static const float D[10] = {.64f, .33f, .30f, .60f, .15f, .06f, .3127f, .329f, .03f, 1000}, G[10] = {.7f, .3f, .2f, .75f, .1f, .05f, .31f, .32f, .5f, 4000}; uint64_t wb[32] = {0}, win[64] = {0}; float v[10]; NVNtexture *wt[2] = {TEX(NVN_FORMAT_RGBA8), TEX(NVN_FORMAT_RGBA8)};
+    P(nvnWindowBuilderSetDevice)((NVNwindowBuilder *)wb, &dev); P(nvnWindowBuilderSetDefaults)((NVNwindowBuilder *)wb); wb[16] = 0x5A5A5A5A5A5A5A5A;
+#define HDR(name, o) ((get)proc(name))(o, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9)
+    HDR("nvnWindowBuilderGetHdrDisplayMetadata", wb); T(!memcmp(v, D, sizeof v), "HDR display metadata by default: brightness %g to %g", v[8], v[9]);
+    ((put)proc("nvnWindowBuilderSetHdrDisplayMetadata"))(wb, G[0], G[1], G[2], G[3], G[4], G[5], G[6], G[7], G[8], G[9]); memset(v, 0, sizeof v); HDR("nvnWindowBuilderGetHdrDisplayMetadata", wb); T(!memcmp(v, G, sizeof v) && !memcmp((uint8_t *)wb + 0x40, G, sizeof v) && wb[16] == 0x5A5A5A5A5A5A5A5A, "HDR display metadata set: red %g %g, brightness %g to %g", v[0], v[1], v[8], v[9]);
+    P(nvnWindowBuilderSetTextures)((NVNwindowBuilder *)wb, 2, wt); int made = P(nvnWindowInitialize)((NVNwindow *)win, (NVNwindowBuilder *)wb); memset(v, 0, sizeof v); HDR("nvnWindowGetHdrDisplayMetadata", win); T(made && !memcmp(v, G, sizeof v), "HDR display metadata of the window made from it: brightness %g to %g", v[8], v[9]);
     ((void (*)(void *, const float *))proc("nvnCommandBufferBindCoverageModulationTable"))(&cmd, (float[16]){0, .25f, .5f, 1}); ((void (*)(void *, void *, int, int, int, const int *))proc("nvnCommandBufferSetProgramSubroutines"))(&cmd, NULL, 0, 0, 1, (int[1]){0});
     submit();
 }
@@ -1036,7 +1100,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"underestimate", g_underestimate}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
+        {"copies", g_copies}, {"clears", g_clears}, {"samplepos", g_samplepos}, {"points", g_points}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"underestimate", g_underestimate}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);

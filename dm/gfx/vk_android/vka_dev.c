@@ -245,6 +245,9 @@ static int init_once(void) {
     if (x_clip) dext[ndext++] = VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME;
     VkPhysicalDeviceDiscardRectanglePropertiesEXT pdiscard = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DISCARD_RECTANGLE_PROPERTIES_EXT, .pNext = pp0.pNext};
     if (x_discard) pp0.pNext = &pdiscard;
+    int x_pos = VKA_ENV("DM_VK_SAMPLE_POS", 1) && has_ext(de, nde, VK_EXT_SAMPLE_LOCATIONS_EXTENSION_NAME);
+    VkPhysicalDeviceSampleLocationsPropertiesEXT ppos = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLE_LOCATIONS_PROPERTIES_EXT, .pNext = pp0.pNext};
+    if (x_pos) { pp0.pNext = &ppos; dext[ndext++] = VK_EXT_SAMPLE_LOCATIONS_EXTENSION_NAME; }
     VkPhysicalDeviceConservativeRasterizationPropertiesEXT pc = {
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CONSERVATIVE_RASTERIZATION_PROPERTIES_EXT, .pNext = pp0.pNext};
     if (x_cons) pp0.pNext = &pc;
@@ -480,6 +483,9 @@ static int init_once(void) {
         (PFN_vkCmdSetPrimitiveRestartIndexEXT)vk.vkGetDeviceProcAddr(V.dev, "vkCmdSetPrimitiveRestartIndexEXT") : NULL;
     V.sample_mask_dyn = x_mask && fmask.extendedDynamicState3SampleMask && vk.vkCmdSetSampleMaskEXT;
     V.shading_rate = V.shading_rate && vk.vkCmdSetFragmentShadingRateKHR;
+    // A depth buffer drawn with positions of the game's own must be made for it (vka_tex.c, several samples only); Turnip's images need nothing
+    V.sample_pos = x_pos && vk.vkCmdSetSampleLocationsEXT ? (int)ppos.sampleLocationSampleCounts : 0;
+    V.sample_pos_depth = pdr0.driverID == VK_DRIVER_ID_MESA_TURNIP ? V.sample_pos : V.sample_pos & ~1;
     V.discard_rect = x_discard && pdiscard.maxDiscardRectangles && vk.vkCmdSetDiscardRectangleEXT;
 #undef D
     void vka_hostmem_install(void); vka_hostmem_install();   // the live objects counted (vka_hostmem.c): first, so the wrappers below call through it

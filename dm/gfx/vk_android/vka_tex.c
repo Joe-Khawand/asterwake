@@ -993,6 +993,7 @@ static VkResult image_create_(const vka_img *im, const void *next, VkImageCreate
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = im->nvf ? &fli : next, .flags = fl,
         .imageType = im->d.target == NVN_TEXTURE_TARGET_3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D, .format = im->f.vk, .extent = {im->w, im->h, im->depth},
         .mipLevels = im->levels, .arrayLayers = im->layers, .samples = (VkSampleCountFlagBits)im->samples, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = im->usage};
+    if (im->samples > 1 && (V.sample_pos_depth & im->samples) && (im->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) && V.driver_id != VK_DRIVER_ID_MESA_TURNIP) ci.flags |= VK_IMAGE_CREATE_SAMPLE_LOCATIONS_COMPATIBLE_DEPTH_BIT_EXT;   // (vka_dev.c sample_pos_depth)
     return vk.vkCreateImage(V.dev, &ci, NULL, out);
 }
 // DM_VK_D16_ARRAY_UBWC=1 (read once, so an image moved in memory is made as before): D16 arrays keep their compression on the Adreno 740 too (vka_fmtlist.h)

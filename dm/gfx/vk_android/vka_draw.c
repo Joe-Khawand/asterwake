@@ -92,7 +92,7 @@ static int draws_on(void) {
 
 // ---------- State ----------
 void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults (nvn_mtl.m state_reset)
-    memset(d, 0, sizeof *d); d->inited = 1; d->line_width = 1.0f;
+    memset(d, 0, sizeof *d); d->inited = 1; d->line_width = d->point_size = 1.0f;
     d->ms.enable = 1; d->sample_mask = 0xffff; d->shading.mode = 1;
     for (int i = 0; i < 8; i++) d->blend[i] = (blend_st){i, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_EQUATION_ADD, NVN_BLEND_EQUATION_ADD};
     d->color = (color_st){0, NVN_LOGIC_OP_COPY, NVN_ALPHA_FUNC_ALWAYS}; d->chmask.mask = 0xffffffffu;
@@ -239,7 +239,7 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
         case 0: memcpy(&bs, b->bytes, sizeof bs); if ((unsigned)bs.target < sizeof d->blend / sizeof d->blend[0]) d->blend[bs.target] = bs; break;
         case 1: memcpy(&d->color, b->bytes, sizeof d->color); break;
         case 2: memcpy(&d->chmask, b->bytes, sizeof d->chmask); break;
-        case 3: memcpy(&d->ms, b->bytes, sizeof d->ms); break;
+        case 3: memcpy(&d->ms, b->bytes, sizeof d->ms); if (d->ms.sl_en) memcpy(d->ms_pos, b->bytes + sizeof d->ms, sizeof d->ms_pos); break;
         case 4: memcpy(&d->poly, b->bytes, sizeof d->poly); break;
         case 5: memcpy(&d->ds, b->bytes, sizeof d->ds); break;
         case 6: {
@@ -251,6 +251,7 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
             d->line_width = w;
             break;
         }
+        case BIND_POINT_SIZE: memcpy(&d->point_size, b->bytes, sizeof d->point_size); break;
         case 7: {
             uint32_t last; memcpy(&last, b->bytes, sizeof last);
             if (last && !V.provoking_last) VRED_ONCE("last provoking vertex requires per-pipeline VK_EXT_provoking_vertex");
@@ -1870,7 +1871,7 @@ static int ssbo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi, u
 // Graphics stages only: an indirect dispatch's counts are copied into its c0 by the GPU (vka_dispatch). A span lives until the submission's fence (vka_scratch_retire at
 // its commit), so the memo is forgotten at each submission's start (vka_draw_sub_begin)
 typedef struct { VkBuffer buf; VkDeviceSize off; } c0_at;
-static struct { int valid; vka_span s; uint64_t k[3]; uint8_t b[DMSH_DRV_SIZE]; } g_dm[VKA_NSTAGE][3];   // k: what the bytes were filled from (drv_key)
+static struct { int valid; vka_span s; uint64_t k[4]; uint8_t b[DMSH_DRV_SIZE]; } g_dm[VKA_NSTAGE][3];   // k: what the bytes were filled from (drv_key)
 static struct { int valid, count; uint64_t gen; vka_span s; } g_gm;
 static struct { int valid; uint32_t ref; vka_span s; } g_sm_ref;   // the support buffer with the alpha test's reference (stage_writes)
 static int g_drv_memo = 1, g_drv_stamp = 1; static uint64_t g_dm_hit, g_dm_miss, g_dm_stamp;
@@ -1884,8 +1885,10 @@ static const vka_dstate *prepass_colour;
 static const vka_dstate *stage_bindings(const vka_dstate *d, int st) {
     return prepass_colour && st != 1 ? prepass_colour : d;
 }
-static void drv_key(const vka_dstate *d, int st, int bi_, int pool, uint64_t k[3]) {
-    if (bi_ == 0) { k[0] = d->s_ssbo[st]; k[1] = d->b.base_instance; k[2] = d->b.samples; }
+static void drv_key(const vka_dstate *d, int st, int bi_, int pool, uint64_t k[4]) {
+    k[3] = 0;
+    if (bi_ == 0) { k[0] = d->s_ssbo[st]; k[1] = d->b.base_instance | (uint64_t)d->b.draw_number << 32; k[2] = d->b.samples | (uint64_t)d->b.mesh_groups[0] << 32; k[3] = d->b.mesh_groups[1] | (uint64_t)d->b.mesh_groups[2] << 32;
+                   if (st == 1 && d->b.own_pos) { k[2] |= 1ull << 63; memcpy(&k[3], d->b.sample_pos, 8); } }
     else if (bi_ == 1) { k[0] = d->s_tex[st]; k[1] = pool ? (uint64_t)(uint32_t)d->b.tex_base | (uint64_t)(uint32_t)d->b.samp_base << 32 : 0; k[2] = (uint64_t)(pool != 0); }
     else { k[0] = d->s_push; k[1] = k[2] = 0; }
 }
@@ -1913,16 +1916,25 @@ static void compute_driver_tail(const vka_dstate *d, uint8_t *dst) {
     }
     memcpy(dst + off, &d->b.message[5], 16);
 }
+// What c0 says about the draw itself, kept in the binding state for vka_drv_fill_stage
+void vka_draw_words(vka_bstate *b, const p_draw *dw, const p_draw_idx *di) {
+    b->base_instance = (uint32_t)(dw ? dw->base_instance : di->base_instance);
+    b->draw_number = (uint32_t)(dw ? dw->mdi_i : di->mdi_i);
+    uint32_t yz = dw && dw->prim == NVN_PRIM_MESH && dw->instances > 0 ? (uint32_t)dw->instances : 0, y = yz & 0xffff, z = yz >> 16;
+    b->mesh_groups[0] = y && z ? (uint32_t)dw->count / (y * z) : 0; b->mesh_groups[1] = z ? y : 0; b->mesh_groups[2] = z;
+}
+static const c0_at *g_mesh_c0;   // by stage - 6: the c0 of an indirect mesh draw in three dimensions, its counts copied in by the GPU (vka_memu_draw.inc); buf 0: none
 static int drv_seg(const vka_dstate *d, int st, int bank, int pool, VkDescriptorBufferInfo *bi, c0_at *c0) {
     if (bank == 2) d = stage_bindings(d, st);
     size_t sz = vka_drv_size(st, bank); vka_span s;
+    if (g_mesh_c0 && bank == 0 && (st == 6 || st == 7) && g_mesh_c0[st - 6].buf) { *bi = (VkDescriptorBufferInfo){g_mesh_c0[st - 6].buf, g_mesh_c0[st - 6].off, sz}; return 1; }
     // One memo slot per segment kind: c0, c2 and the push bank. Any other driver bank (an all-zero c17-style read of DMSH_DRV_SIZE bytes) takes the fill below: sharing
     // the push bank's slot, an all-zero push block matched it and the 0x100-byte span was bound with a 0xA00-byte range (other draws' scratch, or past the buffer)
     int bi_ = bank == 0 ? 0 : bank == 2 ? 1 : bank == DMSH_PUSH_BANK ? 2 : -1;
     if (g_drv_memo && bi_ >= 0 && st != 5 && sz <= DMSH_DRV_SIZE) {
         static uint8_t tmp[DMSH_DRV_SIZE];
         typeof(g_dm[0][0]) *m = &g_dm[st][bi_];
-        uint64_t key[3]; drv_key(d, st, bi_, pool, key);
+        uint64_t key[4]; drv_key(d, st, bi_, pool, key);
         if (g_drv_stamp && m->valid && !memcmp(m->k, key, sizeof key)) { g_dm_hit++; g_dm_stamp++; *bi = (VkDescriptorBufferInfo){m->s.buf, m->s.off, sz}; return 1; }
         vka_drv_fill_stage(&d->b, st, bank, pool, tmp, !(d->s_tex[st] & RECORDED_HANDLES));
         if (m->valid && !memcmp(m->b, tmp, sz)) { memcpy(m->k, key, sizeof key); g_dm_hit++; *bi = (VkDescriptorBufferInfo){m->s.buf, m->s.off, sz}; return 1; }
@@ -4553,7 +4565,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         static _Atomic int logged; if (!atomic_exchange(&logged, 1)) VLOGQ(draw, "indirect-count multi-draws: each made whole at its first record, its count read by the GPU (vkCmdDraw*IndirectCount; DM_VK_MDI_GPU=0: read on the CPU at replay)");
     } else if (mdi) { uint32_t cnt = 0; if (!indirect_count(mdi, &cnt) || (uint32_t)mdi_i >= cnt) { vka_rtlog_skip(rt, has_rt, d, "not drawn: past its multi-draw's count as the CPU reads it"); return; }   // past the multi-draw's count (read now: a count the GPU writes in this submission is not seen)
                VRED_ONCE("indirect-count multi-draws read their count on the CPU at replay (no drawIndirectCount, a stride it does not take, or DM_VK_MDI_GPU=0)"); }
-    d->b.base_instance = (uint32_t)(dw ? dw->base_instance : di->base_instance);
+    vka_draw_words(&d->b, dw, di);
     vka_shader *sh[VKA_NSTAGE] = {0}; unsigned bad = 0;
     PT(0);
     // An NVN2 mesh draw (nvnCommandBufferDrawMeshTasks, hle_nvn.c): the task (optional) and mesh shaders of one program, the fragment stage's shader, in a mesh pipeline
@@ -4595,6 +4607,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             VRED_ONCE("mesh draw: mesh shader %016llx writes per-primitive outputs and pixel shader %016llx has no per-primitive inputs: any it reads there are undefined", (unsigned long long)sh[7]->key, (unsigned long long)sh[1]->key);
         if (dw->first && !V.memu) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("mesh draw with first workgroup %d (count %d): drawn from 0 (the translated task / mesh shaders read their workgroup index with no base; open)", dw->first, dw->count); }
         if (!dw->ind && dw->count <= 0) return;
+        if (dw->instances == NVN_MESH_3D_IND && !V.memu) SKIPD(VKS_MESH, "indirect mesh draw in three dimensions on a device with VK_EXT_mesh_shader: skipped (its flat count is only made by the emulation's setup pass)");
         if (d->tf_on) VRED_ONCE("transform feedback with a mesh draw: drawn without capture");
         if (V.memu) {   // through compute: its mesh work was done before the pass opened; it draws the arena with the mesh shader's vertex shader
             memu_e = memu_find();
@@ -4655,6 +4668,9 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     p_draw even_dw; p_draw_idx even_di;
 #endif
     int prim = dw ? dw->prim : di->prim, expand = 0;
+    // SetPointSize. The drivers take a missing size as 1, but some keep the size drawn before: 1 is written too once another was asked for
+    static int sized; sized |= d->point_size != 1.0f;
+    if (sized && prim == NVN_DRAW_PRIMITIVE_POINTS && sh[0] && !sh[2] && !sh[4] && !capture) sh[0] = vka_shader_point_size(sh[0], d->point_size);
     VkPrimitiveTopology topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;   // (a mesh pipeline's: every translated mesh shader outputs triangles)
     if (memu_e) topo = memu_e->points ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     else if (!mesh) {
@@ -4834,7 +4850,11 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         // A texture upload can reopen the pass without this writer before the next game barrier.
         if (V.memu) memu_drop_after_barrier();
     }
-    d->b.samples = R.samples;
+    d->b.samples = R.samples; d->b.own_pos = 0;
+    if (d->ms.sl_en && d->ms.enable && !d->ms.sl_grid) {
+        if (!((R.df || R.sf ? V.sample_pos_depth : V.sample_pos) & R.samples)) VRED_ONCE("a draw's own positions of %u samples%s: not applied, the driver's standard positions are used", (unsigned)R.samples, R.df || R.sf ? " with a depth buffer" : "");
+        else { d->b.own_pos = 1; memcpy(d->b.sample_pos, d->ms_pos, sizeof d->ms_pos); }
+    }
     k.ncolor = (uint8_t)R.ncolor; k.samples = (uint8_t)R.samples; k.dfmt = R.df; k.sfmt = R.sf;
     tex_masks(sh, k.tex_u, k.tex_s);
     if (g_fs_sub) { int rg = vka_shader_tex_range(g_fs_sub);   // a texture retype starts from the library's module, not the moved inputs: not drawn (the colour draw then tests LEQUAL)
@@ -4845,7 +4865,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     k.poly_mode = (uint8_t)(d->poly.mode == NVN_POLYGON_MODE_LINE && V.fill_lines ? VK_POLYGON_MODE_LINE : d->poly.mode == NVN_POLYGON_MODE_POINT && V.fill_lines ? VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL);
     k.raster_flags = d->raster.flags |
         (d->exclusive_on && V.discard_rect && d->exclusive[0].x && d->exclusive[0].y ? 4 : 0) |
-        (d->depth_clamp && V.depth_clamp ? 1 : 0);
+        (d->depth_clamp && V.depth_clamp ? 1 : 0) | (d->b.own_pos ? 8 : 0);
     k.a2c = d->ms.a2c != 0;
     // Only ordinary MSAA. A later target may use more bits of the same queue mask.
     if (k.samples > 1 && k.samples <= 16 && d->ms.enable &&
@@ -4945,6 +4965,10 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (!ijoin) {
         if (RUN.open) inst_close();
         if (!DY.valid || !g_dyn_filter || DY.pipe != p) { draw_bind_pipeline(p, d); VB.vin_stale = 1; }
+        if (k.own_pos) {
+            VkSampleLocationEXT at[NVN_SAMPLE_POS]; for (int i = 0; i < NVN_SAMPLE_POS; i++) at[i] = (VkSampleLocationEXT){(d->b.sample_pos[i] & 15) / 16.0f, (d->b.sample_pos[i] >> 4) / 16.0f};
+            vk.vkCmdSetSampleLocationsEXT(g_cb, &(VkSampleLocationsInfoEXT){VK_STRUCTURE_TYPE_SAMPLE_LOCATIONS_INFO_EXT, .sampleLocationsPerPixel = (VkSampleCountFlagBits)k.samples, .sampleLocationGridSize = {1, 1}, .sampleLocationsCount = k.samples, .pSampleLocations = at});
+        }
         if (mask_state && (!DY.valid || !g_dyn_filter || !same_mask)) {
             VkSampleMask mask = ~(VkSampleMask)(uint16_t)mask_state;
             vk.vkCmdSetSampleMaskEXT(g_cb, (VkSampleCountFlagBits)k.samples, &mask);
