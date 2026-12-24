@@ -871,6 +871,9 @@ static void t_six_passthrough(void) {
 int main(void) {
     t_six_passthrough();
     CHECK(setenv("DM_RUMBLE_LOG", "1", 1) == 0, "enable rumble diagnostics");
+    { uint32_t mouse = h_hid_MouseHandle(); uint8_t state[0x28]; memset(state, 0xa5, sizeof state);   // The Witcher 3's calls, in its order: no mouse, and no service opened
+      h_hid_InitMouseBy(&mouse); h_hid_MouseStateOf(state, &mouse); h_hid_FiniMouseBy(&mouse);
+      CHECK(mouse == 0 && !state[8] && !state[0x27] && h_hid_MouseStatesBy(state, 1, &mouse) == 0, "a mouse by handle reads as not connected"); }
     t_slots();
     t_npads();
     t_script();

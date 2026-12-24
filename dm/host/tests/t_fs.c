@@ -432,6 +432,24 @@ int main(void) {
         f = fopen(ip, "wb"); fwrite(img, 1, 39 + 50, f); fclose(f);   // cut off inside the index, as a copy stopped partway
         CHECK(!img_open(ip), "a cut-off image is refused");
     }
+    // The Witcher 3 (REDengine) asks for bin/commandline.txt, which its Switch 2 package has at the RomFS root
+    for (int mode = 0; mode < 3; mode++) {   // 0: as in the package, 1: another image (no Switch 2 shader cache of that engine), 2: a file of its own at the path
+        const char *pool = mode == 1 ? "bincommandline.txtcontentcontent0shaderswitch1.cache" : "bincommandline.txtcontentcontent0shaderswitch2.cache"; uint64_t own = mode == 2;
+        img_ent e[7] = {{1, 3, 0, 0, 0, 0}, {4, own, 0, 3, 0, 0}, {32, 4, 3, 15, 1, 0}, {4 + own, 1, 18, 7, 0, 0}}; int n = 4;
+        if (own) e[n++] = (img_ent){36, 3, 3, 15, 1, 0};
+        e[n] = (img_ent){(uint64_t)n + 1, 1, 25, 8, 0, 0}; n++;
+        e[n++] = (img_ent){39, 1, 33, 19, 1, 0};
+        uint64_t hd[3] = {40, (uint64_t)n * sizeof *e + 52, (uint64_t)n};
+        char ip[1100]; snprintf(ip, sizeof ip, "%s/red%d.img", root, mode); FILE *f = fopen(ip, "wb");
+        fwrite("DMROMFS1", 1, 8, f); fwrite(hd, 1, sizeof hd, f); fwrite("rootownc", 1, 8, f); fwrite(e, sizeof *e, (size_t)n, f); fwrite(pool, 1, 52, f); fclose(f);
+        setenv("DM_ROMFS", ip, 1); g_nmnt = 0; CHECK(h_fs_MountRom("rom", NULL, 0) == RES_OK, "mount image %d", mode);
+        uint64_t h; int32_t t = -1;
+        if (mode == 1) CHECK(h_fs_OpenFile(&h, "rom:/bin/commandline.txt", MODE_READ) == RES_PATH_NOT_FOUND, "another engine's missing bin/commandline.txt stays missing");
+        else CHECK(read_fs("rom:/bin/commandline.txt", got, sizeof got) && !strcmp(got, mode ? "own" : "root") && h_fs_GetEntryType(&t, "rom:/bin/commandline.txt") == RES_OK && t == ENT_FILE,
+                   mode ? "a file at the asked path wins" : "a missing bin/commandline.txt is the one at the root");
+        CHECK(h_fs_OpenFile(&h, "rom:/bin/other.txt", MODE_READ) == RES_PATH_NOT_FOUND, "another missing file stays missing");
+        g_nmnt = 0;
+    }
     nup_tests(root);
     snprintf(save, sizeof save, "%s/save", root); snprintf(work, sizeof work, "%s.work", save);
     mkdir(save, 0755); snprintf(p, sizeof p, "%s/a", save); put(p, "old");

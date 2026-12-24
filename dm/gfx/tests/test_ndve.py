@@ -51,6 +51,24 @@ class NdveTests(unittest.TestCase):
             self.assertIsNone(split.check('x', st, c, code))
         self.assertEqual(len({split.skey(c, code) for _, _, c, code in found}), 3)
 
+    def test_two_packs_and_networks(self):
+        """Mario Kart 8 Deluxe's Switch 2 Edition: the Switch's pack, the Switch 2's, then the networks, whose sections have other versions"""
+        def ndsr(tag):
+            d = bytearray(0x600); d[:4] = b'NDSR'
+            for i, (a, b) in enumerate(((0x600, 0xcb), (0x200, 0xe06), (0x300, 0x1007), (0x60c, 0x49), (0x400, 0xe06), (0x500, 0x1007))): struct.pack_into('<II', d, 0x14 + 8 * i, a, b)
+            for i, c in enumerate((0x200, 0x400)): d[c:c + 0xe0] = ctl(0, 0xe0, 0x100); d[c + 0x100:c + 0x103] = bytes([0x19, tag, i])
+            return bytes(d)
+        nets = b''.join(bytes(ctl(0, n, 0x100, length=n)) + bytes([0x19, 0x79, n & 0xff]).ljust(0x100, b'\0') for n in (0x770, 0xf18))
+        def movie(nx, sw2, version=0x0ff00005):
+            return b'NDVE' + struct.pack('<5I', version, len(nx), len(sw2), len(nets), 2) + bytes(16) + nx + sw2 + nets
+        d = movie(ndsr(1), ndsr(2)); found = []
+        self.assertTrue(split.may_hold_shaders(d)); split.scan_blob(d, 'x', found)
+        self.assertEqual(len({split.skey(c, code) for _, _, c, code in found}), 6)
+        self.assertTrue(all(st == 'cs' and not split.check('x', st, c, code) for _, st, c, code in found))
+        self.assertEqual({'#NDVE' in where for where, _, c, _ in found if len(c) == 0xe0}, {False})   # not left out on Android (film-networks.tsv)
+        self.assertEqual(sum('#NDVE' in where for where, _, _, _ in found), 2)
+        self.assertEqual([len(split.ndve_shaders(movie(ndsr(1), ndsr(2))[:-1], 'x')) < 6, len(split.ndve_shaders(movie(ndsr(1), b''), 'x')) < 4], [True, True])
+
     def test_rouleau_table_and_raw_programs(self):
         table = bytearray(0x40)
         table[:4] = b'NDSR'

@@ -1946,6 +1946,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Left out on the Vulkan replay (`DM_VK_SKIP_NDVE`, default 1):** the pack's network refines a film that shows without it, and its tensor arithmetic runs emulated: 318 ms of the GPU a frame on an AYN Thor (Ocarina of Time's save list at 3 fps, 60 without it). Its shaders are known by the pack they came from, in every game: the split writes their keys to `film-networks.tsv` beside the library and `vka_is_ndve_key` reads it. A list of the 22 keys in the code did this before, for games with a profile only, so the same game prepared without one ran the network. A library made before the split wrote the list (1.3.4 and older) has no such file and stays playable until its update is done: only then the 22 keys of the pack `Ndve-Nvn2-vid_seq5` in `vka_draw.c` stand in for it, in any game that carries that pack. An empty list means no such pack. Check: `dm/gfx/tests/test_ndve.py` (the list holds such a pack's shaders and no others; a missing, a filled and an empty list in the renderer). Open: a ROUL pack's programs (Metroid Prime 4: Beyond) are not on the list, their cost is not measured.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
 
+### An NDVE file with two shader packs
+
+- **Symptom:** the menu's movie previews stay black: their compute shader is not in the library.
+- **Cause:** a file of version 0x0ff00005 (`UI/cmn/rouleau/Ndve-Nvn2-Legacy-vid_seq4.dat`) can hold the Switch's NDSR pack, the Switch 2's and the networks, each with its own base. Read as one pack, most of its programs were not found.
+- **Fix:** every game. The header gives the three lengths, and each part is read at its own base (`shader_split.py` `ndve_shaders`). A file with one pack reads as before. Only the networks are listed in `film-networks.tsv`, so the packs' own shaders run on Android; what they cost is not measured.
+- **Found on:** Mario Kart 8 Deluxe's Switch 2 Edition, by BananaNative (dff7c0c5af22), through 3decker-NX (d3e1f6348).
+- **Check:** `dm/gfx/tests/test_ndve.py` (a made-up file). The game is not here: not tried with it.
+
 ### Task and mesh shaders in NVN2 BNSH program slots 7 and 8
 
 - **Symptom:** mesh-shaded 3D geometry missing entirely (e.g. the door of Link's house in Kokiri Forest), with missing shader keys logged during draw calls.

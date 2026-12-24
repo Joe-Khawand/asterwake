@@ -493,6 +493,14 @@ def ndve_shaders(d, label):
     table in the header (at +0x28): records as in agl's pack (ndsr_shaders: control offset, control length << 4 | type, code offset, code length / 16 << 8 | type; offsets from the 'NDSR'),
     but among other records of other sizes, so the table is read word by word for records that point at an NVN2 control section and whose code length matches the section's +0x44"""
     if d[:4] != b'NDVE': return []
+    if len(d) >= 0x18:
+        # Two packs (Mario Kart 8 Deluxe's Switch 2 Edition, UI/cmn/rouleau/Ndve-Nvn2-Legacy-vid_seq4.dat, version 0x0ff00005): the lengths of the Switch's NDSR pack, the Switch 2's
+        # and the networks, then the count of the 8-byte entries before the first pack. Read as one, only the first pack's shaders were found and the menu's movie previews stayed
+        # black. Only the networks get the NDVE label, which leaves a shader out on Android (film-networks.tsv): the previews need one of the packs' shaders. After BananaNative dff7c0c5af22 (MIT) through 3decker-NX d3e1f6348 (GPL-3.0-or-later)
+        version, nx_size, sw2_size, net_size, count = struct.unpack_from('<5I', d, 4)
+        nx = 0x18 + 8 * count; sw2 = nx + nx_size; nets = sw2 + sw2_size; end = nets + net_size
+        if version == 0x0ff00005 and min(nx_size, sw2_size) >= 0x20 and end <= len(d) and d[nx:nx + 4] == d[sw2:sw2 + 4] == b'NDSR':
+            return ndsr_shaders(d[nx:sw2], label + '#NX') + ndsr_shaders(d[sw2:nets], label + '#SW2') + movie_networks(d[nets:end], 0, label, 'NDVE', None)
     out = []
     t = d.find(b'NDSR', 0, 0x100)
     for o in range(t + 4 if t >= 0 else len(d), min(len(d) - 16, t + 0x1000) if t >= 0 else 0, 4):
@@ -513,11 +521,11 @@ def rouleau_shaders(d, label):
     if not 12 + 0x20 <= end <= len(d): return []
     return ndsr_shaders(d[12:end], label + '#ROUL') + movie_networks(d, end, label, 'ROUL')
 
-def movie_networks(d, start, label, tag):
+def movie_networks(d, start, label, tag, version=0x14):   # version None: any (the networks after two packs)
     out = []
     for m in re.compile(re.escape(CTL_MAGIC)).finditer(d, start):
         c = m.start()
-        if c + NVN2_KEY_CTL > len(d) or not nvn2_ctl(d[c:c + NVN2_KEY_CTL]) or struct.unpack_from('<I', d, c + 8)[0] != 0x14: continue
+        if c + NVN2_KEY_CTL > len(d) or not nvn2_ctl(d[c:c + NVN2_KEY_CTL]) or version is not None and struct.unpack_from('<I', d, c + 8)[0] != version: continue
         rel, n = struct.unpack_from('<Q', d, c + 0x30)[0], struct.unpack_from('<I', d, c + 0x44)[0]
         if not rel or c + rel + n > len(d) or not n: continue
         if rel < 0x68: continue   # the section must reach its thread group and shared memory

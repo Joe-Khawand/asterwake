@@ -292,6 +292,16 @@ static const char *fwd_slashes(const char *p, char *buf, size_t n) {
 }
 static int norm_rest(const char *rest, char *out, size_t n);
 static int rom_overlay_path(const mount_t *m, const char *rest, char *out, size_t n);
+// REDengine reads its startup options from bin/commandline.txt; a Switch 2 package has the file at the RomFS root (The Witcher 3: without its options the game stops before the first
+// picture). Only for a file that is missing where it was asked for, in an image with that engine's Switch 2 shader cache. After nxnative, through 3decker-NX 7311f1f9
+static int64_t img_red_options(const romfs_img *m, const char *rest) {   // -1 with errno set: none
+    while (*rest == '/') rest++;
+    int64_t k = -1;
+    if (!strcmp(rest, "bin/commandline.txt") && img_find(m, "content/content0/shaderswitch2.cache") >= 0) k = img_find(m, "commandline.txt");
+    if (k < 0) { errno = ENOENT; return -1; }
+    static _Atomic int said; if (!atomic_exchange(&said, 1)) LOGQ(fs, "fs bin/commandline.txt is the commandline.txt at the RomFS root");
+    errno = 0; return k;
+}
 // A path on an image mount: returns 1 with the mount in *mi and the entry in *k (-1 with errno set when there is none); 0 for a path on any other mount, or one an overlay folder (DM_ROMFS_OVERLAY) has, which then opens as a host file
 static int img_path(const char *p, int *mi, int64_t *k) {
     PATH_LOCK(); char fwd[1024]; p = fwd_slashes(p, fwd, sizeof fwd); const char *c = p ? strchr(p, ':') : NULL; if (!c) return 0;
@@ -302,7 +312,9 @@ static int img_path(const char *p, int *mi, int64_t *k) {
         char normed[1024]; const char *rest = c + 1; *mi = i;
         if (strstr(rest, "/.")) { if (!norm_rest(rest, normed, sizeof normed)) { *k = -1; return 1; } rest = normed; }
         char ov[1024]; if (g_mnt[i].overlay[0] && rom_overlay_path(&g_mnt[i], rest, ov, sizeof ov)) return 0;
-        *k = img_find(g_mnt[i].img, rest); return 1;
+        *k = img_find(g_mnt[i].img, rest);
+        if (*k < 0) *k = img_red_options(g_mnt[i].img, rest);
+        return 1;
     }
     return 0;
 }
@@ -797,10 +809,13 @@ HLE_FORCE("_ZN2nn2fs17MountAddOnContentEPKciPvm", "fsp-srv; add-on content → D
 // main+0x1cd2e30). Any other archive answers "target not found", as for a title that is not installed
 #define SYSDATA_MIIMODEL 0x0100000000000802ull
 #define SYSDATA_MIIMODEL_SW2 0x0400000000000849ull
+// The Switch's archive under its Switch 2 ID: Mario Kart 8 Deluxe's Switch 2 Edition mounts this one (refused, its CharModel::Initialize faulted). After BananaNative dff7c0c5af22
+// (MIT) through 3decker-NX d3e1f6348
+#define SYSDATA_MIIMODEL_SW2_NX 0x0400000000000802ull
 int dm_mii_standin(const char *dir);
 static int sysdata_dir(char *dir, size_t n, uint64_t id) {
     char t[1024];
-    if ((id != SYSDATA_MIIMODEL && id != SYSDATA_MIIMODEL_SW2) || snprintf(dir, n, "%s_sysdata/mii", envdir("DM_TEMP", "run/platform/temp", t, sizeof t)) >= (int)n) return 0;
+    if ((id != SYSDATA_MIIMODEL && id != SYSDATA_MIIMODEL_SW2 && id != SYSDATA_MIIMODEL_SW2_NX) || snprintf(dir, n, "%s_sysdata/mii", envdir("DM_TEMP", "run/platform/temp", t, sizeof t)) >= (int)n) return 0;
     return dm_mii_standin(dir);
 }
 HLE_FORCE("_ZN2nn2fs29QueryMountSystemDataCacheSizeEPmNS_3ncm12SystemDataIdE", "fsp-srv; system data reads the host directory directly, the cache is the size of its RomFS file table", Result, h_fs_QuerySysDataCache, size_t *out, uint64_t id) {

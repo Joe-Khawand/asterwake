@@ -122,6 +122,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** answer from the host's mount table (`hle_fs.c`).
 - **Note:** the C library's path checks read the same empty table through `IsPathMounted` ([C library path checks ask the file system's limits](#c-library-path-checks-ask-the-file-systems-limits)).
 
+### REDengine's startup options at the RomFS root
+
+- **Symptom:** The Witcher 3's Switch 2 Edition stops before its first picture.
+- **Cause:** the engine asks for `bin/commandline.txt`. The package has the file at the RomFS root.
+- **Fix:** in an image with that engine's Switch 2 shader cache (`content/content0/shaderswitch2.cache`), a missing `bin/commandline.txt` is the one at the root (`hle_fs.c` `img_red_options`). A file at the asked path wins. Images only, which is what Android reads.
+- **Found on:** The Witcher 3, by nxnative, through 3decker-NX (7311f1f9).
+- **Check:** `t_fs` (a made-up image). The game is not here: not tried with it.
+
 ### A save name stays taken until its `Unmount`
 
 - **Symptom:** a game's save files come out corrupt: one file holds another's bytes, and the game reports corrupt save data at its next load.
@@ -359,6 +367,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** the same stand-in serves both archives from one directory ([System data stand-in for the MiiModel archive](#system-data-stand-in-for-the-miimodel-archive)) and holds the Switch 2's texture sets too (`OunceTexture{Low,Mid,High}{Linear,SRGB}.dat`). The files have the Switch's layout: the game's accessors (`main+0x1cdcd80`–`+0x1cdd0c4`) read 11 texture part kinds from +0x64 in 0x1c-byte entries with the same section offsets, 12 shape kinds from +0x6c in 0x58-byte entries, the hair transforms at +0x12704 and the facelines at +0x14c24, and skip a texture entry of size 0 (`main+0x1cdead0`), which the stand-in no longer has ([A Mii part the stand-in leaves out](#a-mii-part-the-stand-in-leaves-out)). Mii heads build and draw nothing, as with the Switch's stand-in.
 - **Check:** `t_mii_sysdata` (host tests): both archives mount from the one stand-in directory, every file the game names reads in that layout, another archive is still "target not found". Switch Sports Resort on the Mac: the mount succeeds at boot, and the menus, table tennis and one-player Avioneta play as before. The crash itself needs two players, which a scripted run cannot be: a player's 11-minute session with the stand-in (2026-11-12), two-player Avioneta among it, did not crash.
 - **Found on:** [Nintendo Switch Sports Resort](../../dm/games/04008E001F098000/README.md).
+
+### The Switch's Mii model archive under a Switch 2 ID
+
+- **Symptom:** a guest crash in `CharModel::Initialize` where Mario Kart 8 Deluxe's Switch 2 Edition builds a Mii.
+- **Cause:** it mounts the Switch's archive as system data 0400000000000802, which the host refused.
+- **Fix:** the same stand-in serves that ID (`hle_fs.c` `sysdata_dir`). The Mii heads draw nothing, as with the other two.
+- **Found on:** Mario Kart 8 Deluxe's Switch 2 Edition, by BananaNative (dff7c0c5af22), through 3decker-NX (d3e1f6348).
+- **Check:** `t_mii_sysdata`. The game is not here: not tried with it.
 
 ### A Mii part the stand-in leaves out
 
@@ -732,6 +748,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Symptom:** the first boot aborted in `hid::GetMouseState` (the SDK's mouse resource was never initialized).
 - **Fix:** hooked: `hid::GetMouseState`, `hid::GetKeyboardStates`, and `kpr::GetKeyCodeMap`, which asks the settings service (`settings::detail::GetKeyCodeMap`) for the keyboard layout's map; the host leaves the map zero.
 - **Found on:** [13 Sentinels: Aegis Rim](../../dm/games/01003FC01670C000/README.md) (SDK 11, `GetMouseState`); [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md) (SDK 11, `GetKeyboardStates`); [DRAGON QUEST VII Reimagined](../../dm/games/0100A9D01C446000/README.md) (`kpr::GetKeyCodeMap`: the game zeroes a 0x1000-byte map and fetches it only once a keyboard reports keys, `main+0x1f0eb4`).
+
+### A mouse by handle (Switch 2 SDKs)
+
+- **Symptom:** the game stops with result 0xe15 before its first load.
+- **Cause:** `hid::GetMouseHandle` and `hid::FinalizeMouse(handle)` ran the SDK's own code, which opens the hid service the host does not serve.
+- **Fix:** every game. The handle is 0, the standard mouse, and there is nothing to release; the states by handle already answered "not connected".
+- **Found on:** The Witcher 3's Switch 2 Edition, by Cherry Native 1.2.0, through 3decker-NX (390e7cea0).
+- **Check:** `t_hid`. The game is not here: not tried with it.
 
 ### Poké Ball Plus (Palma)
 

@@ -1253,6 +1253,10 @@ HLE_FORCE("_ZN2nn3hid6detail19SendVibrationValuesEPKNS0_21VibrationDeviceHandleE
 // Mouse / keyboard: not connected
 HLE_FORCE("_ZN2nn3hid15InitializeMouseEv", "mouse; not provided by the host", void, h_hid_InitMouse, void) {}
 HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", "mouse states: 0 entries", int, h_hid_MouseStates, void *out, int n) { (void)out; (void)n; return 0; }
+// The Witcher 3's Switch 2 Edition takes the handle right before its first load, and the SDK's own calls open the hid service, which the host does not serve (abort 0xe15).
+// 0 is the standard mouse, as the SDK makes it. After Cherry Native 1.2.0 through 3decker-NX 390e7cea0 (GPL-3.0-or-later)
+HLE_FORCE("_ZN2nn3hid14GetMouseHandleEv", "mouse handle: 0, the standard mouse", uint32_t, h_hid_MouseHandle, void) { return 0; }
+HLE_FORCE("_ZN2nn3hid13FinalizeMouseERKNS0_11MouseHandleE", "mouse by handle: nothing to release", void, h_hid_FiniMouseBy, const void *handle) { (void)handle; }
 HLE_FORCE("_ZN2nn3hid15InitializeMouseERKNS0_11MouseHandleE", "mouse by handle (SDK 20); not provided by the host", void, h_hid_InitMouseBy, const void *handle) { (void)handle; }
 HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEiRKNS0_11MouseHandleE", "mouse states by handle (SDK 20): 0 entries", int, h_hid_MouseStatesBy, void *out, int n, const void *handle) { (void)out; (void)n; (void)handle; return 0; }
 // The console's own motion sensor (SDK 4), apart from the controllers': a handle to start and stop, no samples
