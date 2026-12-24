@@ -454,6 +454,8 @@ static VkResult VKAPI_CALL csm_pfb_(VkDevice d, const VkShaderModuleCreateInfo *
 // pool reads' rewrite, which then takes the patched module. A patched module is a new pipeline to the driver, so every pipeline of those shaders compiles again
 // DM_VK_RAWGROUP (vka_spv_rawgroup, on with Turnip) then checks and reads the loads of a block in groups, those of one word too: 1; 2 also tries a pool's hints before a search
 // DM_VK_RAWFLAT (vka_spv_rawflat, off): loads that each stand behind an if of their own ("long enough? load, else 0") are made one block first, so that they can be grouped
+// DM_VK_RAWPAGE (vka_spv_rawpage): then the one-word loads no group took read through a page table instead of a search. It needs the page of zeros: without it, off
+int vka_rawpage(void) { static _Atomic int on = -1; int v = on; if (v < 0) on = v = VKA_ENV("DM_VK_RAWPAGE", 0) && vka_mem_zero(); return v; }
 static _Atomic uint64_t g_rl_mods, g_rl_calls, g_rl_refused, g_rg_mods, g_rg_groups, g_rg_calls;
 static VkResult VKAPI_CALL csm_rl(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     int mode = VKA_ENV("DM_VK_RAWLOAD", V.driver_id == VK_DRIVER_ID_MESA_TURNIP), group = mode == 9 ? 0 : VKA_ENV("DM_VK_RAWGROUP", V.driver_id == VK_DRIVER_ID_MESA_TURNIP);
@@ -469,11 +471,17 @@ static VkResult VKAPI_CALL csm_rl(VkDevice d, const VkShaderModuleCreateInfo *ci
     }
     size_t gn = 0; int ng = 0, gc = 0;
     uint32_t *g = vka_spv_rawgroup(o ? o : ci->pCode, o ? on : ci->codeSize / 4, group, &gn, &ng, &gc);
-    if (!o && !g) return csm_pfb_(d, ci, a, m);
-    VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = (g ? gn : on) * 4; c2.pCode = g ? g : o;
+    size_t pn = 0; int pc = 0;
+    uint32_t *p = group && vka_rawpage() ? vka_spv_rawpage(g ? g : o ? o : ci->pCode, g ? gn : o ? on : ci->codeSize / 4, &pn, &pc) : NULL;
+    if (!o && !g && !p) return csm_pfb_(d, ci, a, m);
+    VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = (p ? pn : g ? gn : on) * 4; c2.pCode = p ? p : g ? g : o;
     VkResult r = csm_pfb_(d, &c2, a, m);
-    free(g); free(o);
+    free(p); free(g); free(o);
     if (r) return r;
+    if (p) {
+        static _Atomic uint64_t made, words; uint64_t n = atomic_fetch_add(&made, 1) + 1, t = atomic_fetch_add(&words, (uint64_t)pc) + (uint64_t)pc;
+        if (!(n & (n - 1))) VLOGQ(shader, "raw loads: %llu modules read %llu words through the page table (DM_VK_RAWPAGE=0 searches)", (unsigned long long)n, (unsigned long long)t);
+    }
     if (g) {
         uint64_t n = atomic_fetch_add(&g_rg_mods, 1) + 1, gs = atomic_fetch_add(&g_rg_groups, (uint64_t)ng) + (uint64_t)ng, cs = atomic_fetch_add(&g_rg_calls, (uint64_t)gc) + (uint64_t)gc;
         if (!(n & (n - 1))) VLOGQ(shader, "raw loads: %llu modules check and read %llu loads in %llu groups (DM_VK_RAWGROUP=%d; 0 off)", (unsigned long long)n, (unsigned long long)cs, (unsigned long long)gs, group);
