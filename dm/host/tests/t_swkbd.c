@@ -5,6 +5,8 @@
 
 Result swkbd_show(void *out, const void *arg, int (*input)(const char *, const char *, const char *, const char *, int, char *, int));
 int front_text_input(const char *t, const char *s, const char *g, const char *i, int m, char *o, int c) { (void)t; (void)s; (void)g; (void)i; (void)m; (void)o; (void)c; return -1; }
+static char g_keys[64]; static int g_nkeys;   // the key presses the modeless keyboard makes: a character, '_' for none, '!' for the keyboard taken away
+int dm_kbd_press(int ch) { if (ch > 0x7e) return 0; if (g_nkeys < 63) g_keys[g_nkeys++] = ch < 0 ? '!' : ch ? (char)ch : '_'; g_keys[g_nkeys] = 0; return 1; }
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  ✗ "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -55,6 +57,7 @@ void *guest_sym(const char *name) { (void)name; return NULL; }
 static int g_minit, g_mcancel;
 static void on_minit(void *const *user) { g_minit += *user == work; }
 static void on_mcancel(void *const *user) { g_mcancel += *user == work; }
+static int g_mconfirm; static void on_mconfirm(void *const *user) { g_mconfirm += *user == work && !strcmp(g_keys + g_nkeys - 1, "!"); }
 void dm_applet_enter(const char *name) { (void)name; }   // hle_oe.c: ShowKeyboard holds the game out of focus; swkbd_show, tested here, does not
 void dm_applet_leave(void) {}
 void guest_clock_freeze_for(int reason, int on) { (void)reason; (void)on; }   // the real implementation is in hle_os.c; the unit test does not care about the clock
@@ -170,13 +173,22 @@ int main(void) {
     }
     g_sdk = 15; mkarg(1, 16, hero, 4); arg[0x3d0] = 1; REQ(0x3d8, (void *)check); REQ(0x4e0, (void *)8); g_reply = "bad"; g_second = "good"; g_checked = 0;   // a wild pointer where the message's buffer would be
     r = swkbd_show(&str, arg, stub); CHECK(!r && g_checked == 2 && !strcmp(g_sub, "taken") && !strcmp((char *)sbuf, "good"), "SDK 15: the message goes to the host's own buffer: %#x, '%s'", r, g_sub);
-    printf("12 modeless keyboard: ready on the first Calc, and an Appear is cancelled\n");
+    printf("12 modeless keyboard: ready on the first Calc, and an Appear without a window is cancelled\n");
     unsigned (*minit)(void **, void *, size_t) = hook("_ZN2nn5swkbd16ModelessKeyboard10InitializeEPvm"), (*mappear)(void **, void *) = hook("_ZN2nn5swkbd16ModelessKeyboard6AppearERKNS0_19ModelessKeyboardArgE"); int (*mcalc)(void **) = hook("_ZN2nn5swkbd16ModelessKeyboard4CalcEv");
     static uint64_t mwork[0x280 / 8]; void *mk = NULL; CHECK(!mcalc(&mk) && !mappear(&mk, arg), "used before Initialize");
     CHECK(minit(&mk, mwork, sizeof mwork) == 1 && mk == mwork, "Initialize");
     mwork[0x20 / 8] = (uint64_t)on_minit; mwork[0x48 / 8] = (uint64_t)work; mwork[0x38 / 8] = (uint64_t)on_mcancel; mwork[0x60 / 8] = (uint64_t)work;   // as the SDK's setters store them
     CHECK(!mappear(&mk, arg) && mcalc(&mk) == 4 && g_minit == 1 && !g_mcancel, "the first Calc");
     CHECK(mappear(&mk, arg) == 1 && mcalc(&mk) == 4 && g_mcancel == 1 && mcalc(&mk) == 4 && g_mcancel == 1 && g_minit == 1, "Appear, then a cancel once");
+    printf("13 modeless keyboard: the text arrives as key presses, one per Calc with a release between, then the confirm\n");
+    unsigned (*mdis)(void **) = hook("_ZN2nn5swkbd16ModelessKeyboard9DisappearEv");
+    mwork[0x30 / 8] = (uint64_t)on_mconfirm; mwork[0x58 / 8] = (uint64_t)work; setenv("DM_KBD", "aA\xc3\xa9" "a", 1); g_nkeys = 0;   // the accented letter has no key
+    CHECK(mappear(&mk, arg) == 1 && mcalc(&mk) == 2 && !g_mconfirm, "shown, nothing confirmed yet");
+    int calcs = 0; while (calcs < 50 && mcalc(&mk) == 2) calcs++;
+    CHECK(!strcmp(g_keys, "_a_A_a_!") && g_mconfirm == 1 && g_mcancel == 1 && mcalc(&mk) == 4 && g_mconfirm == 1, "keys '%s', %d confirms, %d cancels", g_keys, g_mconfirm, g_mcancel);
+    g_nkeys = 0; CHECK(mappear(&mk, arg) == 1 && mcalc(&mk) == 2 && mcalc(&mk) == 2 && mdis(&mk) == 1 && !mdis(&mk) && mcalc(&mk) == 4, "hidden by the game while typing");
+    CHECK(!strcmp(g_keys, "_a!") && g_mconfirm == 1 && g_mcancel == 1, "hidden: keys '%s', no callback", g_keys);
+    unsetenv("DM_KBD");
     printf("%s: %d/%d\n", fails ? "FAILED" : "all passed", checks - fails, checks);
     return fails != 0;
 }

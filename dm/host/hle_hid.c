@@ -3,7 +3,7 @@
 // players 2..8 are full-key controllers on No2..No8 (ids 1..7) while the front end reports a controller for them (dm_pad_players; the Mac gives each physical controller a player
 // of its own, front_mac.m). A player whose npad the game does not support (SetSupportedNpadIdType) is not reported: in a one-player game it feeds player 1, otherwise it is not used.
 // Six-axis sensor: one per connected controller (two for handheld), at rest lying flat, player 1's shaken side to side while the front end holds DM_BTN_SHAKE (see the six-axis section below).
-// Vibration follows the player assignments through hle_haptics.c. Mouse and keyboard: not connected; the controller applet reports the connected players with player 1 selected.
+// Vibration follows the player assignments through hle_haptics.c. Mouse: not connected; keyboard: only while the modeless software keyboard types; the controller applet reports the connected players with player 1 selected.
 #include "hle.h"
 #include "hle_haptics.h"
 #include "dm_input.h"
@@ -1258,7 +1258,7 @@ HLE_FORCE("_ZN2nn3hid18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14
 // Values queued by the vibration graph (VibrationNode::Update) reach it from the sdk's internal FlushEnqueuedVibrationValues through the PLT, into the hid service proxy (sm abort). Metroid Dread
 // sets handles on its VibrationTargets even when the host reports 0 devices, so values get queued; return success and the flush clears its count as usual
 HLE_FORCE("_ZN2nn3hid6detail19SendVibrationValuesEPKNS0_21VibrationDeviceHandleEPKNS0_14VibrationValueEi", "vibration batch: update all channels atomically", Result, h_hid_SendVibs, const uint32_t *h, const dm_vibration *v, int n) { vib_send(h, v, n); return RES_OK; }
-// Mouse / keyboard: not connected
+// Mouse: not connected
 HLE_FORCE("_ZN2nn3hid15InitializeMouseEv", "mouse; not provided by the host", void, h_hid_InitMouse, void) {}
 HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", "mouse states: 0 entries", int, h_hid_MouseStates, void *out, int n) { (void)out; (void)n; return 0; }
 // The Witcher 3's Switch 2 Edition takes the handle right before its first load, and the SDK's own calls open the hid service, which the host does not serve (abort 0xe15).
@@ -1279,19 +1279,45 @@ HLE_FORCE("_ZN2nn6hidbus12GetBusHandleEPNS0_9BusHandleERKjNS0_7BusTypeE", "a con
 HLE_FORCE("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", "mouse state: not connected (MouseState 0x28 bytes zeroed)", void, h_hid_MouseState, void *s) {
     memset(s, 0, 0x28); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;
 }
-HLE_FORCE("_ZN2nn3hid18InitializeKeyboardEv", "keyboard; not provided by the host", void, h_hid_InitKbd, void) {}
-HLE_FORCE("_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE", "keyboard state: not connected (KeyboardState 0x30 bytes zeroed)", void, h_hid_KbdState, void *s) {
-    memset(s, 0, 0x30); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;
+// Keyboard: connected only while the modeless software keyboard types (dm_kbd_press). KeyboardState is 0x30 bytes {sampling number i64, modifiers u32 (bit 1 shift), attributes u32 (bit 0 connected),
+// 256 key bits by USB usage}. The characters of a US keyboard by usage, from KBD_FIRST on, alone and with shift
+enum { KBD_FIRST = 4, KBD_SHIFT = 1 << 8, KBD_ON = 1 << 9 };
+static const char KBD_US[2][54] = {"abcdefghijklmnopqrstuvwxyz1234567890\n\x1b\b\t -=[]\\\\;'`,./", "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\n\x1b\b\t _+{}||:\"~<>?"};
+_Static_assert(sizeof KBD_US[0] - 1 == 0x38 - KBD_FIRST + 1, "usages 4 to 0x38");
+static _Atomic uint32_t g_kbd;   // the held key's usage (0: none) | KBD_SHIFT | KBD_ON
+int dm_kbd_press(int ch) {
+    uint32_t v = ch < 0 ? 0 : KBD_ON;
+    if (ch > 0) {
+        const char *at; int shift = 0;
+        if (ch > 0x7e || !((at = strchr(KBD_US[0], ch)) || (shift = 1, at = strchr(KBD_US[1], ch)))) return 0;
+        v |= (uint32_t)(at - KBD_US[shift] + KBD_FIRST) | (shift ? KBD_SHIFT : 0);
+    }
+    atomic_store(&g_kbd, v); return 1;
+}
+static void kbd_fill(uint8_t *s, int64_t sampling) {
+    uint32_t v = atomic_load(&g_kbd), key = v & 0xff, mod = v & KBD_SHIFT ? 2 : 0, attr = v & KBD_ON ? 1 : 0;
+    memset(s, 0, 0x30); memcpy(s, &sampling, 8); memcpy(s + 8, &mod, 4); memcpy(s + 0xc, &attr, 4);
+    if (key) s[0x10 + key / 8] = (uint8_t)(1u << key % 8);
+}
+HLE_FORCE("_ZN2nn3hid18InitializeKeyboardEv", "keyboard; nothing to prepare", void, h_hid_InitKbd, void) {}
+HLE_FORCE("_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE", "keyboard state: not connected unless the modeless software keyboard types", void, h_hid_KbdState, void *s) {
+    kbd_fill(s, atomic_fetch_add(&g_sampling, 1) + 1);
 }
 // The history form (Monster Hunter Rise): every requested entry, newest first, with consecutive sampling numbers, as GetNpadStates fills them
-HLE_FORCE("_ZN2nn3hid17GetKeyboardStatesEPNS0_13KeyboardStateEi", "keyboard state history: not connected (each 0x30-byte entry zeroed)", int, h_hid_KbdStates, uint8_t *s, int n) {
+HLE_FORCE("_ZN2nn3hid17GetKeyboardStatesEPNS0_13KeyboardStateEi", "keyboard state history: the current state in every 0x30-byte entry", int, h_hid_KbdStates, uint8_t *s, int n) {
     int64_t top = atomic_fetch_add(&g_sampling, 1) + 1;
-    for (int i = 0; i < n; i++) { memset(s + 0x30 * i, 0, 0x30); *(int64_t *)(s + 0x30 * i) = top - i; }
+    for (int i = 0; i < n; i++) kbd_fill(s + 0x30 * i, top - i);
     return n > 0 ? n : 0;
 }
 // The key code map of the system keyboard layout, which the SDK asks the settings service for (settings::detail::GetKeyCodeMap, an abort without it). DRAGON QUEST VII Reimagined (Unreal Engine
-// 4.27, main+0x1f0eb4) reads the keyboard state, then zeroes a 0x1000-byte map and fetches it before translating keys with kpr::GetKeyCode. With no keyboard the map stays as the game made it
-HLE_FORCE("_ZN2nn3kpr13GetKeyCodeMapEPNS0_10KeyCodeMapE", "keyboard layout key code map: none (no keyboard; the caller's map is left as it is)", void, h_kpr_Map, void *map) { (void)map; }
+// 4.27, main+0x1f0eb4) reads the keyboard state, then zeroes a 0x1000-byte map and fetches it before translating keys with kpr::GetKeyCode. That (SDK 22) reads a flag word (bit 0: the default mode is
+// there), the columns per key, the number of keys from usage 4 on, and from +0x40 each key's columns as UTF-16: flags (0: shift picks the column), alone, with shift
+HLE_FORCE("_ZN2nn3kpr13GetKeyCodeMapEPNS0_10KeyCodeMapE", "keyboard layout key code map: US", void, h_kpr_Map, void *map) {
+    enum { COLUMNS = 3, KEYS = sizeof KBD_US[0] - 1 };
+    memcpy(map, (const uint32_t[]){1, COLUMNS, KEYS, 0}, 16);
+    uint16_t *key = (uint16_t *)((uint8_t *)map + 0x40);
+    for (int k = 0; k < KEYS; k++, key += COLUMNS) { key[0] = 0; key[1] = (uint8_t)KBD_US[0][k]; key[2] = (uint8_t)KBD_US[1][k]; }
+}
 
 // ---------- SDK 12 interfaces (Engage): single GetNpadState, mode queries / setters, touch screen, gestures, six-axis details, controller colors, etc. ----------
 // In the original all of these read hid shared memory or go through the hid service; the host has no shared memory and answers from the same front-end state as above. Library functions that only modify the game's own buffers (vibration file parse / generate, ControllerSupportArg SetDefault / SetExplainText) keep running in the SDK

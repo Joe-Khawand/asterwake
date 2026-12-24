@@ -798,6 +798,20 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** hook each `Show…` overload the game imports: list `main`'s undefined symbols containing `Show` / `Applet` and grep the host sources for each mangled name; one overload missing is enough to crash. The shop calls return `void` and act as if the player closed the shop (`hle_misc.c`); the friends and web ones return failure (`hle_friends.c`, `hle_offline.c`). `web::ShowOfflineHtmlPage` is cut, as `ShowWebPage`. `err::ShowNetworkServiceError` is logged; the other `err` calls are shown ([below](#error-messages-and-failed-saves-were-only-in-the-log)). Also hooked, found in the imports before they were met: the `ShowShopAddOnContentList(UserHandle)` overload, and the `ec::ShowShop…` overloads without an `ApplicationId` (they show the calling application's own pages). `ec::ShowShopSubscriptionDetails` is under [Shop service accessors](#shop-service-accessors).
 - **Found on:** [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md) (the shop calls); [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md) (`web::ShowOfflineHtmlPage`); [Pokémon Sword](../../dm/games/0100ABF008968000/README.md) (SDK 7, `err::ShowNetworkServiceError`); [Pokémon Legends: Z-A](../../dm/games/0100F43008C44000/README.md) (19.3.11: `ShowShopAddOnContentList(UserHandle)`, `err::ShowApplicationError`); [The Great Ace Attorney Chronicles](../../dm/games/010036E00FB20000/README.md) (SDK 10.4.1: the overloads without an `ApplicationId`).
 
+### Calls through a session nobody opened
+
+- **Symptom:** the game ends in `nn::diag::detail::AbortImpl`, or jumps to address 0 from inside `sdk`, on the first call of a service whose `Initialize` succeeded.
+- **Cause:** the host takes over a service's `Initialize`, so the SDK holds no session for it. A call without a take-over then aborts (`nn::nifm::NetworkConnection`'s constructor: 0xca6e, SDK 22 `sdk+0x589030`) or calls through the null session pointer (`nn::ldn::SetProtocol`, `sdk+0x75f9c0`).
+- **Fix:** `hle_unopened.c` answers the ones a game may call as a console with no network, infrared camera or album would: settings are taken, lists are empty, frames and applets fail, a web page session closes at once with its exit event signalled. `hle_nifm.c` keeps `NetworkConnection` and `Request` objects, which behave like the request functions (on hold for one query, then settled, with their event). `hle_offline.c` has the sockets and resolver calls, `hle_net.c` the certificate imports, which succeed offline because they stay in the console.
+- **Check:** `t_unopened`, `t_nifm`, `t_net_eventfd`. No game run yet.
+- **Found on:** no single game. Every public function of SDK 22 without a take-over was called in an emulator on the Mac; two upstream reports name `SetWirelessControllerRestriction` and `SetProtocol`, and import lists name the socket and infrared calls.
+
+### System calls the host does not have
+
+- **Symptom:** `[RED] svc: game … uses system call 0x… (name), which the host does not have`.
+- **Cause:** `svc_dispatch` answers it with success and does nothing. A console has no error for this: its kernel ends the program (Atmosphere's `kern_svc_handlers_asm.s`, `kern_exception_handlers.cpp`).
+- **Check:** `t_svc_memory`. No logged start has shown one.
+
 ### Library applets take the application's focus
 
 - **Symptom:** entering 2P stops the game on its 2P screen: the same frame repeats, the music plays, no controller does anything, until the window loses and regains focus (Mario Kart 8 Deluxe, every launch). With one controller, once that was fixed: the 2P character select ignores input while the log shows the controller applet opened again every few frames.
@@ -818,9 +832,9 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** a game's name or password box takes text the game cannot use: letters where it wants a number, a password shown in the clear, no line breaks; or a game goes on with a text it would have refused.
 - **Cause:** the front end's box ignored `KeyboardConfig`'s mode, password and line settings, and `ShowKeyboard` never called the game's text check callback.
-- **Fix:** `g_swkbd_kind` (`front.h`: digits and their extra keys, password, several lines) goes with each request to the Mac's and Android's boxes. `swkbd_check` in `hle_swkbd.c` calls the game's check in both callback forms and opens the box again, with the game's message, when the text is refused. SDK 20's `ModelessKeyboard` answers `Appear` with a cancel.
-- **Open:** the iOS box does not use the kind; the modeless keyboard takes no text; the OK button keeps the front end's own label.
-- **Check:** `t_swkbd`.
+- **Fix:** `g_swkbd_kind` (`front.h`: digits and their extra keys, password, several lines) goes with each request to the Mac's and Android's boxes. `swkbd_check` in `hle_swkbd.c` calls the game's check in both callback forms and opens the box again, with the game's message, when the text is refused. SDK 20's `ModelessKeyboard` asks for the text the same way and then types it: `Calc` presses one key per call on the `nn::hid` keyboard (`dm_kbd_press`), then comes the confirmed callback. `kpr::GetKeyCodeMap` gives a US layout.
+- **Open:** the iOS box does not use the kind; the modeless keyboard types only US characters and can't delete text the game already holds; no game known to use it has run; the OK button keeps the front end's own label.
+- **Check:** `t_swkbd`, `t_hid`.
 - **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
 
 ### The inline keyboard as a resident library applet

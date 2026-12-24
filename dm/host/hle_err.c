@@ -62,6 +62,8 @@ HLE_FORCE("_ZN2nn3err20ShowApplicationErrorERKNS0_19ApplicationErrorArgE", "appl
 
 // The same with what the console adds to its error report: a context, the caller, a backtrace. The host shows the code alone
 #define ERR_MORE(mangled, cname, type, call) HLE_FORCE(mangled, "error applet, with details for the console's error report: shown as without them", void, cname, type v, const void *a, const void *b) { (void)a; (void)b; call(v); }
+ERR_MORE("_ZN2nn3err15ShowErrorViewerENS_6ResultE", h_err_Viewer, Result, h_err_ShowError)
+ERR_MORE("_ZN2nn3err15ShowErrorViewerENS0_9ErrorCodeE", h_err_ViewerCode, uint64_t, h_err_ShowCode)
 ERR_MORE("_ZN2nn3err9ShowErrorENS_6ResultERKNS0_12ErrorContextE", h_err_ResCtx, Result, h_err_ShowError)
 ERR_MORE("_ZN2nn3err9ShowErrorENS_6ResultERKNS0_12ErrorContextERKNS0_16CallerIdentifierE", h_err_ResCtxCaller, Result, h_err_ShowError)
 ERR_MORE("_ZN2nn3err9ShowErrorENS_6ResultERKNS0_16CallerIdentifierE", h_err_ResCaller, Result, h_err_ShowError)

@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include <unistd.h>
 #include "front.h"
+#include "dm_input.h"
 
 enum { ARG_TYPE = 0, ARG_LEFT_KEY = 0x16, ARG_RIGHT_KEY = 0x18, ARG_PASSWORD = 0x3b4, ARG_FORM = 0x3b8, ARG_RETURN = 0x3bc, ARG_CHECK = 0x3d0, ARG_CHECK_FN = 0x3d8, ARG_CHECK_FN2 = 0x4c8, ARG_CHECK_USER = 0x4d0,
        ARG_HEADER = 0x24, ARG_SUB = 0xa6, ARG_GUIDE = 0x1a8, ARG_MAXLEN = 0x3ac, ARG_MINLEN = 0x3b0, ARG_UTF8 = 0x3bd,
@@ -283,28 +284,50 @@ HLE_FORCE("_ZNK2nn5swkbd14InlineKeyboard13GetWindowSizeEPiS2_", "inline keyboard
 // A keyboard over the running game that hands over no text: what is typed reaches the game as nn::hid keyboard input, and the callbacks only say that it was confirmed or cancelled. The object
 // is a pointer to the game's work buffer, where the SDK keeps the state (+0x10: 0 not started, 1 appearing, 2 shown, 3 going, 4 hidden) and the callbacks with their user pointers; its own setters
 // write them there and keep running. Initialize, Appear, Disappear and Calc talk to the applet, which the host does not have
-// ponytail: Appear is answered with a cancel; to take text, show front_text_input and feed it to hle_hid's keyboard state as key presses
-enum { MKB_STATE = 0x10, MKB_ON_INIT = 0x20, MKB_ON_CANCEL = 0x38, MKB_USERS = 0x28, MKB_MUTEX = 0x1f0, MKB_SIZE = 0x280 };   // MKB_USERS: from a callback to its user pointer
+// Appear asks for the text with the host's input box, as the inline keyboard does, and Calc then types it: one key press per call, with a release between, and the confirm after the last.
+// ponytail: only characters on a US keyboard arrive (others are left out), and the box can't delete what the game already holds
+enum { MKB_STATE = 0x10, MKB_ON_INIT = 0x20, MKB_ON_CONFIRM = 0x30, MKB_ON_CANCEL = 0x38, MKB_USERS = 0x28, MKB_MUTEX = 0x1f0, MKB_SIZE = 0x280 };   // MKB_USERS: from a callback to its user pointer
+static char g_mkb_text[1024]; static size_t g_mkb_at; static bool g_mkb_down;   // what is being typed, the next character, and whether a key is held
 static int32_t *mkb_state(void **kb) { return kb && *kb ? (int32_t *)((uint8_t *)*kb + MKB_STATE) : NULL; }
 HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard10InitializeEPvm", "modeless keyboard: no applet started; ready on the next Calc", unsigned, h_mkb_Init, void **kb, void *work, size_t n) {
     if (!work || n < MKB_SIZE || *kb == work) return 0;
     memset(work, 0, MKB_SIZE);
     void (*mutex)(void *, int, int) = guest_sym("_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi"); if (mutex) mutex((uint8_t *)work + MKB_MUTEX, 1, 0);   // the setters lock it
-    *kb = work; LOGQ(hle, "swkbd: modeless keyboard Initialize (the host starts no applet; Appear is answered with a cancel)");
+    *kb = work; LOGQ(hle, "swkbd: modeless keyboard Initialize (the host starts no applet; Appear asks for the text the way ShowKeyboard does)");
     return 1;
 }
-HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard6AppearERKNS0_19ModelessKeyboardArgE", "modeless keyboard appears: cancelled on the next Calc", unsigned, h_mkb_Appear, void **kb, const void *arg) {
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard6AppearERKNS0_19ModelessKeyboardArgE", "modeless keyboard appears: the text is asked for on the next Calc", unsigned, h_mkb_Appear, void **kb, const void *arg) {
     (void)arg; int32_t *st = mkb_state(kb); if (!st || *st != 4) return 0;
     *st = 1; return 1;
 }
-HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard9DisappearEv", "modeless keyboard hidden: never shown", unsigned, h_mkb_Disappear, void **kb) { (void)kb; return 0; }
-HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard4CalcEv", "modeless keyboard per-frame update: the initialized callback, or the cancel of an Appear; returns the state", int, h_mkb_Calc, void **kb) {
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard9DisappearEv", "modeless keyboard hidden: the rest of the text is dropped", unsigned, h_mkb_Disappear, void **kb) {
+    int32_t *st = mkb_state(kb); if (!st || *st != 2) return 0;
+    dm_kbd_press(-1); *st = 4; return 1;
+}
+static bool mkb_ask(void) {
+    const char *script = getenv("DM_KBD"); int r = 1; g_mkb_text[0] = 0; g_mkb_at = 0; g_mkb_down = false;
+    if (script) snprintf(g_mkb_text, sizeof g_mkb_text, "%s", script);
+    else { guest_clock_freeze_for(2, 1); r = front_text_input("", "", "", "", 0, g_mkb_text, sizeof g_mkb_text); guest_clock_freeze_for(2, 0); }
+    LOGQ(hle, "swkbd: modeless keyboard → %s, %zu bytes", r > 0 ? "OK" : r == 0 ? "cancel" : "no window, treated as cancel", r > 0 ? strlen(g_mkb_text) : 0);
+    return r > 0;
+}
+// The next key event of the text; false when all of it is typed
+static bool mkb_type(void) {
+    if (g_mkb_down) { g_mkb_down = false; dm_kbd_press(0); return true; }
+    while (g_mkb_text[g_mkb_at]) if (dm_kbd_press((uint8_t)g_mkb_text[g_mkb_at++])) { g_mkb_down = true; return true; }
+    return false;
+}
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard4CalcEv", "modeless keyboard per-frame update: the initialized callback; the text asked for, typed and confirmed, or a cancel; returns the state", int, h_mkb_Calc, void **kb) {
     int32_t *st = mkb_state(kb); if (!st) return 0;
-    int at = *st == 0 ? MKB_ON_INIT : *st == 1 ? MKB_ON_CANCEL : 0; if (!at) return *st;
+    int at;
+    if (*st == 0) at = MKB_ON_INIT;
+    else if (*st == 1) { if (mkb_ask()) { dm_kbd_press(0); return *st = 2; } at = MKB_ON_CANCEL; }
+    else if (*st == 2) { if (mkb_type()) return 2; dm_kbd_press(-1); at = MKB_ON_CONFIRM; }
+    else return *st;
     *st = 4;
     void (*fn)(void *const *), *user; memcpy(&fn, (uint8_t *)*kb + at, 8); memcpy(&user, (uint8_t *)*kb + at + MKB_USERS, 8);
     if (fn) fn(&user);   // guest code on the guest thread that called Calc; the argument holds only the user pointer
     return kb && *kb ? *st : 0;
 }
-HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard8FinalizeEv", "modeless keyboard: no applet to close", void, h_mkb_Fin, void **kb) { *kb = NULL; }
-HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboardD1Ev", "modeless keyboard: no applet to close", void, h_mkb_D1, void **kb) { *kb = NULL; }
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard8FinalizeEv", "modeless keyboard: no applet to close", void, h_mkb_Fin, void **kb) { dm_kbd_press(-1); *kb = NULL; }
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboardD1Ev", "modeless keyboard: no applet to close", void, h_mkb_D1, void **kb) { dm_kbd_press(-1); *kb = NULL; }

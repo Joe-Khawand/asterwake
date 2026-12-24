@@ -260,6 +260,7 @@ HLE_FORCE_BIG("_ZN2nn7account16LoadProfileImageEPmPvmRKNS0_3UidE", "user profile
     if (buf) memcpy(buf, k_profile_jpeg, sz < len ? sz : len);
     if (n) *n = len; return RES_OK;
 }
+HLE_FORCE_BIG("_ZN2nn7account21LoadProfileLargeImageEPmPvmRKNS0_3UidE", "user profile image, large: the same picture", Result, h_acc_LoadLarge, uint64_t *n, void *buf, uint64_t sz, const Uid *uid) { return h_acc_LoadImage(n, buf, sz, uid); }
 // The save-data thumbnail is what the system's data management screen shows next to a save (The Great Ace Attorney Chronicles, SDK 10); the host has no such screen and keeps none
 HLE_FORCE("_ZN2nn7account27StoreSaveDataThumbnailImageERKNS0_3UidEPKvm", "save-data thumbnail for the system's data management screen; the host keeps none", Result, h_acc_StoreThumb, const Uid *uid, const void *img, uint64_t n) {
     (void)uid; (void)img; (void)n; return RES_OK;
