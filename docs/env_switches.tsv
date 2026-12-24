@@ -49,6 +49,7 @@ DM_CHEATS_ANY_BUILD	switch	`1` loads a cheat file written for another build of t
 DM_CHEATS_DEBUG	diagnostic	Logs every memory write a cheat makes and the cheat file context the menu's "another version" rows come from
 DM_CHEATS_ON	switch	Comma-separated cheat names turned on at launch, besides the saved per-build enabled states
 DM_CHEATS_WINDOW	switch	`1` opens the Mac Cheats panel beside the game from the start
+DM_CODEC_FIRST_EVENT	switch	`0` (restart; on by default) the sync point event a game requests on a video decoder's initial, empty buffer is signalled at once, as before, instead of with its first picture (`hle_codec_video.c` `spt_first`)
 DM_CODEC_FIRST_FILL	switch	`0` (restart; on by default) an nn::codec decoder's initial buffer, read by the game before its first release, stays empty (3604) instead of taking the first picture (`hle_codec_video.c` `cv_first_fill`)
 DM_CODEC_PICTURE_TRACE	diagnostic	`=<width>` logs the video decoder pictures of that width (and their half-width chroma planes) through the GPU path and keeps the packets libvpx sees in a streaming IVF file
 DM_CODEC_PREVIEW_GATE	diagnostic	`0` (restart; on by default) leaves out the wait at Kirby Air Riders' video preview start (`obs_kirby_preview_buffer`), to try `DM_CODEC_FIRST_FILL` without it

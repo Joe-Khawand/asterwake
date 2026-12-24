@@ -98,6 +98,37 @@ static void test_initial_buffer_read(void *pool, const char *thread) {
     assert(!h_cv_vp9fin(dec));
     setenv("DM_CODEC_THREAD", "0", 1);
 }
+// nn::movie's player (built into Kirby Air Riders, 1.3.3 main+0xc5f09c): its worker sleeps on a sync point event for each buffer, starting with the empty ones it just registered. Woken for an
+// empty one it recycles it, but only while the player is not started: Start winning that race made it read a picture that was not there, a stored error and a null picture (main+0xc624d8).
+// So the event of a buffer never released comes with a picture, and Stop still lets go of it
+static void test_initial_buffer_event(void *pool, const char *thread) {
+    static _Alignas(16) uint8_t dec[0x400], ev[2][0x80]; uint32_t idx[2]; cv_sync sync[2]; uint16_t w, h, cw, ch; int64_t ts; bool eos; uint64_t id;
+    setenv("DM_CODEC_THREAD", thread, 1); memset(dec, 0, sizeof dec);
+    assert(!h_cv_vp9init2(dec, 0x10000, 16, 16, 1, 1, 3));
+    for (int i = 0; i < 2; i++) {
+        assert(!h_cv_vp9reg(dec, (uint32_t)i, (uint8_t *)pool + i * 0x40, 0) && !h_cv_vp9acq(&idx[i], &sync[i], dec) && idx[i] == (uint32_t)i && !sync[i].gen);
+        assert(!h_spt_create(ev[i])); }
+    assert(!h_spt_request(ev[0], &sync[0]) && !ev_set(ev[0]));   // nothing to wake for: no picture yet
+    assert(!h_cv_vp9start(dec) && !ev_set(ev[0]) && !h_gs_trywait(&sync[0]));
+    for (int i = 0; i < 2; i++) assert(!h_cv_vp9submit(&id, dec, vp9, sizeof vp9, 100 + i, false));
+    for (int k = 0; k < 5000 && !ev_set(ev[0]); k++) usleep(1000);
+    assert(ev_set(ev[0]) && h_gs_trywait(&sync[0]) && !h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 0) && w == 16 && ts == 100);
+    assert(!h_spt_request(ev[1], &sync[1]));   // the next one, asked for after Start, takes the second picture
+    for (int k = 0; k < 5000 && !ev_set(ev[1]); k++) usleep(1000);
+    assert(ev_set(ev[1]) && !h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 1) && ts == 101);
+    assert(!h_cv_vp9fin(dec));
+    // Read without waiting for the event, right after the packet: the read waits for the picture, as without an event
+    memset(dec, 0, sizeof dec); assert(!h_cv_vp9init2(dec, 0x10000, 16, 16, 1, 1, 3) && !h_cv_vp9reg(dec, 0, pool, 0) && !h_cv_vp9acq(&idx[0], &sync[0], dec) && !h_spt_request(ev[0], &sync[0]));
+    assert(!h_cv_vp9start(dec) && !h_cv_vp9submit(&id, dec, vp9, sizeof vp9, 7, false) && !h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 0) && ts == 7 && !h_cv_vp9fin(dec));
+    // Stop before any picture: the event fires, the buffer is recycled over and over, and after Start each buffer waits once
+    memset(dec, 0, sizeof dec); assert(!h_cv_vp9init2(dec, 0x10000, 16, 16, 1, 1, 3) && !h_cv_vp9reg(dec, 0, pool, 0) && !h_cv_vp9acq(&idx[0], &sync[0], dec));
+    assert(!h_spt_request(ev[0], &sync[0]) && !ev_set(ev[0]) && !h_cv_vp9start(dec) && !h_cv_vp9stop(dec) && ev_set(ev[0]) && h_gs_trywait(&sync[0]));
+    for (int i = 0; i < 3; i++) { h_cv_vp9rel(dec, 0, sync[0]); assert(!h_cv_vp9acq(&idx[0], &sync[0], dec) && h_gs_trywait(&sync[0])); }
+    assert(cv_of(dec)->pcount == 1 && !h_cv_vp9start(dec) && !h_gs_trywait(&sync[0]));
+    assert(!h_cv_vp9fin(dec));
+    for (int i = 0; i < 2; i++) memset(&g_ev[ev_slot(ev[i])], 0, sizeof g_ev[0]);
+    setenv("DM_CODEC_THREAD", "0", 1);
+}
 static void test_slow_hardware(void) {   // 30 fps stream: 45 ms a packet is too slow, 20 ms is not, and one long packet is no verdict
     cv_dec d = {0}; int hit = 0;
     for (int i = 0; i < 200; i++) hit += cv_too_slow(&d, 45000000, i * 33333333ll);
@@ -185,6 +216,7 @@ int main(void) {
     assert(!h_cv_vp9flush(dec) && d->nheld == 0 && d->vpx_ok && ev_set(ev));
     assert(!h_cv_vp9fin(dec) && !cv_of(dec) && !g_ev[ev_slot(ev)].bound);
     test_preview_first_picture(pool[0]);
+    test_initial_buffer_event(pool, "0"); test_initial_buffer_event(pool, "1");
     test_initial_buffer_read(pool[0], "0"); test_initial_buffer_read(pool[0], "1"); test_slow_hardware();
     // A decoder initialised again in the same memory, cleared in between (Donkey Kong Bananza's second movie): its event is bound anew
     memset(dec, 0, sizeof dec);
