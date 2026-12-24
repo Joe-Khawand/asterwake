@@ -64,9 +64,21 @@ void *nvn_real[NVN_NFUNC];               // DM_NVN_PROF: the real implementation
 _Atomic uint64_t nvn_prof_ticks[NVN_NFUNC]; // DM_NVN_PROF: cumulative time of each function (cntvct counts)
 static uint8_t g_unimpl_seen[NVN_NFUNC];
 
+// What a game misses by a call without an implementation, by a part of its name. 0 is the refusal of every one that answers
+const char *nvn_unimpl_lack(const char *name) {
+    static const struct { const char *part, *lack; } L[] = {
+        {"AccelerationStructure", "ray tracing: the structure is not built or moved, its memory keeps what it held"}, {"DispatchRays", "ray tracing: no ray is traced, the output keeps what it held"},
+        {"ShaderGroupHandle", "ray tracing: no handle is written"}, {"DirtyTileMap", "the map of changed tiles is not written: what a game skips or redraws by it can be wrong"},
+        {"DeviceCommands", "commands that shaders write for the GPU: they are not run, what they draw is missing"}, {"GLSync", "a sync shared with OpenGL: refused, the game gets none"},
+        {"TexturePoolWriteDescriptorTableData", "textures registered as raw descriptors: their slots keep the textures they had"},
+        {"ConvertCooperativeVectorMatrix", "a neural network's weights: the converted matrix is not written"}};
+    for (unsigned i = 0; i < sizeof L / sizeof *L; i++) if (strstr(name, L[i].part)) return L[i].lack;
+    return NULL;
+}
+
 uint64_t nvn_unimpl_c(nvn_slot_t *slot, const uint64_t x[8]) {
     unsigned i = (unsigned)(slot - nvn_slot);
-    if (!g_unimpl_seen[i]++) LOG("[RED] NVN function not implemented: %s (x0-x7 %llx %llx %llx %llx %llx %llx %llx %llx): it does nothing and returns 0", nvn_names[i], x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]);
+    if (!g_unimpl_seen[i]++) { const char *l = nvn_unimpl_lack(nvn_names[i]); LOG("[RED] NVN function not implemented: %s (x0-x7 %llx %llx %llx %llx %llx %llx %llx %llx): it does nothing and returns 0%s%s%s", nvn_names[i], x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], l ? " (" : "", l ? l : "", l ? ")" : ""); }
     return 0;
 }
 
@@ -5196,6 +5208,8 @@ NVN_NOPROTO(nvnProgramBuilderSetMaxCallableRecursionDepth, void, void *b, int de
 NVN_NOPROTO(nvnProgramBuilderGetMaxCallableRecursionDepth, int, const void *b) { return ((const prog_builder_t *)b)->callable_depth; }
 NVN_NOPROTO(nvnProgramBuilderSetProgramRayTracingFlags, void, void *b, uint32_t flags) { ((prog_builder_t *)b)->flags = flags; }
 NVN_NOPROTO(nvnProgramBuilderGetProgramRayTracingFlags, uint32_t, const void *b) { return ((const prog_builder_t *)b)->flags; }
+// The stack rays need, for programs of ray tracing modules alone: the driver answers 0 for any other (Ocarina of Time's sdk+0x672740), and such programs are refused below
+NVN_NOPROTO(nvnProgramGetScratchBytesPerWarp, uint32_t, const NVNprogram *p) { return 0; }
 NVN_NOPROTO(nvnProgramInitializeFromBuilder, NVNboolean, NVNprogram *p, const void *b) {
     const prog_builder_t *o = b;
     // Neither backend currently links these modules or maps. Never turn an
