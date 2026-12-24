@@ -6,6 +6,9 @@
 #include <stdint.h>
 #include "../nvn/nvn_push.h"
 #include "../nvn/dmsh_abi_vk.h"
+// Driver constant words (bank 0) next to dmsh_abi.h's. They are here because that file is part of the translator's version: a change there makes every game prepare again
+#define DMSH_C0_DRAW_NUMBER 0x648        // graphics stages: the draw's number in its multi-draw (gl_DrawID), 0 for other draws
+#define DMSH_C0_MESH_GROUPS 0x8e0        // graphics stages: x, y, z of a mesh draw in three dimensions (nvnCommandBufferDrawMeshTasks3D); its shaders split their flat workgroup number with them
 
 // The two otherwise mutually exclusive class bits identify an R64ui storage image.
 static inline int vka_r64_image(uint8_t dim) {
@@ -33,9 +36,11 @@ typedef struct {
     nvn_push push;   // NVN2 pushed constants: graphics, compute
     int tex_base, samp_base;           // the bound pools' bases, for handles read from memory at replay (nvn_mtl.m ubo_tex_id)
     uint32_t base_instance;            // the draw's base instance (c0 + DMSH_C0_BASE_INSTANCE)
+    uint32_t draw_number, mesh_groups[3];   // the draw's number in its multi-draw (c0 + DMSH_C0_DRAW_NUMBER); x, y, z of a three-dimensional mesh draw (c0 + DMSH_C0_MESH_GROUPS), else 0
     uint32_t dispatch[3];              // the dispatch's group counts (c0 + DMSH_C0_DISPATCH, and with nvn2 also c0 + DMSH_C0_DISPATCH_NVN2)
     uint32_t nvn2;                     // a Switch 2 game (NVN2): its compute reads the group counts at c0 + DMSH_C0_DISPATCH_NVN2. Set by the replay (vka_nvn2), not here: this file stays host-free
     uint32_t samples;                  // the pass's sample count (the pixel stage's sample table)
+    uint32_t own_pos; uint8_t sample_pos[8];   // own_pos: the draw's samples lie at sample_pos (nvn_obj.h ms_pos_st), not at Vulkan's standard positions
     uint32_t message_bound, accel_bound[9];
     struct { uint64_t address; uint32_t value, pad; } message[9];
     uint64_t accel[9][32];             // graphics, compute, retained ray state

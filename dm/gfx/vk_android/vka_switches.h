@@ -79,6 +79,7 @@
     X(DM_VK_BIGIMG_MB,           64.0, live, tex, "", 0, "=<MiB>: logs a large image: line (texture serial, size, format, flags, pool) for each image whose memory is...") \
     X(DM_VK_BIND_LOG,            VKS_AT_USE, live, draw, "", 0, "=<hex key>[,…]: logs the binding records of those compute shaders' dispatches (the first 12 in all): each...") \
     X(DM_VK_BIND_LOG_ALL,        0, live, draw, "", 1, "1/2: with DM_VK_BIND_LOG, every binding of the logged dispatches (2 also dumps their bytes)") \
+    X(DM_VK_BIND_SLOTS,            1, live, tex, "", 0, "0: a draw's textures are looked up again for every binding instead of being kept from the draw before") \
     X(DM_VK_BISECT,              VKS_AT_USE, live, draw, "", 0, "=<stage>:<mask hex>:<value hex>: drops the draws (NVN stage 0 vertex, 1 pixel, 2 geometry, 3 and 4...") \
     X(DM_VK_CAPTURE,             VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dir>: writes every SPIR-V module the game creates to <dir>/<key>.spv; the NSP script's Vulkan shader...") \
     X(DM_VK_CB_RELEASE,          0, live, mem, "", 0, "=1: an experiment for the memory maps that grow at each area change: the replay's command buffers (submission...") \
@@ -95,6 +96,7 @@
     X(DM_VK_CRUMBS,              VKS_AT_USE, restart, sync, "", 0, "=<level>: GPU breadcrumbs: the GPU writes a number into host memory at each part's start and end of a...") \
     X(DM_VK_CS_AHEAD,            3, restart, pso, "", 0, "=<n>: threads that fetch a compute program's prepared pipeline when the game binds it, ahead of its dispatch; 0...") \
     X(DM_VK_CS_ASYNC,            1, live, pso, "", 0, "0: the frame waits for a compute pipeline a dispatch needs; 1 a compute pipeline the map lacks is made on the...") \
+    X(DM_VK_CS_JOIN,             0, live, draw, "", 0, "1: up to 32 compute jobs of one shader between two barriers share one dispatch, once its pipeline is made. Tests: 2: every such job through its shared form, made at once; 3: 1 without the look at the driver's buffer limits") \
     X(DM_VK_CS_PARALLEL,         V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, pso, "", 0, "0 / 1: the preparation before play makes several compute pipelines at once on Adreno (1, Turnip) or one at a time (0)") \
     X(DM_VK_CS_SHARED_OVER,      0, live, shader, "", 0, "1: makes compute programs whose shared memory exceeds the device's maxComputeSharedMemorySize anyway (by...") \
     X(DM_VK_CS_STORAGE_ROBUST,   0, restart, dev, "", 0, "1: checks the bounds of storage buffer accesses in compute shaders too") \
@@ -103,6 +105,9 @@
     X(DM_VK_D16_ARRAY_UBWC,      0, restart, tex, "", 0, "1: D16 depth arrays that are drawn into and sampled keep their compression on the Adreno 740 with Turnip too") \
     X(DM_VK_DEAD_DRAWS,          1, live, draw, "", 0, "0: draws that change nothing (no colour, depth, stencil or memory write, no query counting) are drawn all the same...") \
     X(DM_VK_DEPTH_BOUNDS,        1, restart, dev, "", 0, "0: ignores NVN's depth bounds (nvnCommandBufferSetDepthBounds), as before they were applied; by default a...") \
+    X(DM_VK_DIRTY_GROUPS,          1, live, mem, "", 0, "0: a check whether the game wrote a texture reads every page's word, not first one for each 64 pages") \
+    X(DM_VK_DRV_ROWS,              1, live, draw, "", 0, "0: a stage's c2 driver segment is filled whole and compared, instead of only the rows of changed handles") \
+    X(DM_VK_SAMPLE_POS,          1, restart, dev, "", 0, "0: ignores a game's own sample positions and draws with the standard ones; by default used where the device has VK_EXT_sample_locations") \
     X(DM_VK_DEVICE_FAULT,        VKS_AT_USE, restart, sync, "", 0, "0: leaves VK_EXT_device_fault off; by default, on a device that has it, a lost device's fault report (the...") \
     X(DM_VK_DIRECT_POOLS,        1, live, tex, "", 0, "Resolve direct descriptors against the pools selected by the executing queue") \
     X(DM_VK_DISPATCH_LOG,        0, live, draw, "", 0, "1: logs one line per dispatch (its index in the frame, shader key, groups, workgroup size, shared memory,...") \
@@ -314,7 +319,7 @@
     X(DM_VK_MEMU_BENCH,          VKS_AT_USE, restart, shader, "", 0, "1: runs a compute benchmark once the Vulkan device is made and logs mesh bench: lines: first the invocations...") \
     X(DM_VK_MEMU_LIB,            VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dmsh_vk.lib> t_android_memu: converts every task and mesh module of that library to compute (both GL depth...") \
     X(DM_VK_MEMU_OUT,            VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dir>: with DM_VK_MEMU_LIB, t_android_memu writes each module (folded) and its converted forms there (keep...") \
-    X(DM_VK_MEMU_MANY,           0, live, shader, "", 0, "1: up to 32 draws of one mesh or task shader share one compute dispatch, each workgroup picking its draw's buffers, once its pipeline is made. 2: makes the pipeline at once (tests)") \
+    X(DM_VK_MEMU_MANY,           1, live, shader, "", 0, "1: up to 32 draws of one mesh or task shader share one compute dispatch, each workgroup picking its draw's buffers, once its pipeline is made. 2: makes the pipeline at once (tests)") \
     X(DM_VK_MEMU_PAIR,           1, restart, shader, "", 0, "0: a mesh or task shader run through compute has one of its 32-lane workgroups in a 64-lane one, half of it empty") \
     X(DM_VK_MEMU_PRODUCERS,     1, live, shader, "", 0, "Skip distribution, mesh work and draws missing a required dispatch. 0 restores the previous recording path.") \
     X(DM_VK_MEMU_SHARE,          0, restart, shader, "", 0, "1: a mesh shader that writes the primitive's number is drawn with shared vertices where the pixel shader does not read it") \
@@ -471,6 +476,7 @@
     X(DM_VK_RANGE_WATCH_FRAMES,  3, live, draw, "", 0, "=<n>: with DM_VK_RANGE_WATCH, how many frames are followed (default 3); each step costs a copy and a barrier") \
     X(DM_VK_RANGE_WATCH_FROM,    0, live, draw, "", 0, "=<frame>: with DM_VK_RANGE_WATCH, the first frame followed (default 0)") \
     X(DM_VK_RANGE_WATCH_LINES,   400, live, draw, "", 0, "=<n>: with DM_VK_RANGE_WATCH, the most lines logged in a run (default 400)") \
+    X(DM_VK_RATE_LOG,            0, restart, draw, "", 0, "=<n>: logs what the game's shading rate images hold, n lines at most, one every 30 frames: the share of the picture each...") \
     X(DM_VK_RAWGROUP,            0, restart, shader, "", 0, "1 or 2: a shader's raw global memory loads are checked and read in groups (docs/reference/shaders.md, Raw global memory loads one...") \
     X(DM_VK_RAWLOAD,             0, restart, shader, "", 0, "1 or 9: the 16-byte raw global memory loads of a shader (docs/reference/shaders.md, Raw global memory loads...") \
     X(DM_VK_RAWLOAD_SPV,         VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<file>: a SPIR-V module with a 16-byte raw global memory load helper that t_android_spvpatch rewrites with...") \

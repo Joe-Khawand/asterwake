@@ -100,10 +100,12 @@ int main(void) {
 #include <assert.h>
 #include <stdio.h>
 #include <math.h>
+#include <stdlib.h>
 #include <stdatomic.h>
 #include "nvn_obj.h"
 #include "vka_bind.h"
 #define VRED_ONCE(...) assert(0)
+#define VKA_ENV(key, def) (def)
 typedef struct { float x, y, width, height, minDepth, maxDepth; } VkViewport;
 static int lower;
 static int vka_origin_ll(void) { return lower; }
@@ -295,6 +297,7 @@ int main(void) {
 // The attachmentless branch in rp_begin still needs an area for shader side effects.
 #define VLOG(...) (void)0
 #define VKA_NSTAGE 8
+#undef VKA_ENV
 #define VKA_ENV(name, value) idle_skip
 typedef struct { int gs_fx; } vka_shader;
 static int idle_skip, counting;
@@ -579,7 +582,8 @@ typedef struct { int kind, flags; } bind;
 typedef struct { unsigned bind_count; } ent;
 typedef struct { const ent *e; const bind *b; int8_t stores; int gs_fx; } vka_shader;
 typedef struct { vka_shader *sh[VKA_NSTAGE]; } prog_t;
-typedef struct { const prog_t *bst[VKA_NSTAGE]; int rast_discard; } vka_dstate;
+typedef struct { const prog_t *bst[VKA_NSTAGE]; int rast_discard, b; } vka_dstate;
+#define vka_draw_words(b, dw, di) ((void)(b))
 static struct { vka_dstate d; } S;
 static vka_dstate g_memu_st;
 static int g_nxret, g_memu_take, g_memu_short, added;

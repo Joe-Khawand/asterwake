@@ -3771,6 +3771,7 @@ int vka_qdx_args(uint64_t ind, VkBuffer *b, VkDeviceSize *o) {
 // outgrew the arena's limit: vka_memu.c vka_memu_batch_cap), _HOIST a draw past a barrier,
 // _CWRITE a draw that writes memory past a render condition not known ahead
 enum { MEMU_BEGIN, MEMU_ADD, MEMU_SETUP, MEMU_TASK, MEMU_DIST, MEMU_MESH, MEMU_END };
+void vka_draw_words(vka_bstate *b, const p_draw *dw, const p_draw_idx *di);
 int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8_t *p, int idx, int bars, int cond);
 int vka_memu_on(void); int vka_memu_has(const uint8_t *p); void vka_memu_cur(const uint8_t *p); int vka_memu_bar_met(int kept, int open, int cut_short); int vka_memu_writer(const vka_dstate *d, int mesh); void vka_memu_cskip(const uint8_t *p); int vka_memu_batch_cap(void);
 void vka_memu_occ_rt(const p_set_rt *rt); void vka_memu_occ_clear(const void *a, uint32_t size);   // the occlusion test's (DM_VK_MESH_OCCLUSION): the pass's targets, a depth clear in the look-ahead
@@ -3841,6 +3842,7 @@ static int memu_walk(const uint8_t *p, int phase) {
                 if (cond == VKA_MEMU_COND_SKIP) { p += h.size; continue; }   // (the replay skips it: no entry, in every walk alike)
                 if (n >= (phase == MEMU_TASK || phase == MEMU_MESH ? g_memu_take : vka_memu_batch_cap())) { stop = MEMU_STOP_LIMIT; break; }
                 if (phase < 0) return 1;
+                vka_draw_words(&g_memu_st.b, d, NULL);
                 int r = vka_memu_batch(phase, &g_memu_st, d, p, n, bars, cond == VKA_MEMU_COND_MAYBE);
                 if (r <= 0) { stop = r < 0 ? MEMU_STOP_CWRITE : MEMU_STOP_HOIST; break; }
                 n++; } }
@@ -4015,6 +4017,11 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             if (!n) { p += h.size; continue; }
         }
         if (g_memu_cover && !memu_allowed(h.op) && !(h.op == OP_BARRIER && memu_cross()) && !(h.op == OP_RENDER_COND && memu_ccross()) && !(h.op == OP_SET_RT && h.size >= 8 + sizeof(p_set_rt) && memu_same_rt(a))) g_memu_cover = 0;   // (mesh draws through compute: the look-ahead stopped here)
+        if (vka_join_n) switch (h.op) {   // dispatches held to run in one (vka_join.inc): only another dispatch and plain state may pass
+        case OP_DISPATCH: case OP_BEGIN: case OP_JUMP: case OP_CALL: case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_UBO: case OP_BIND_UBO_SMALL: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_TEX1:
+        case OP_BIND_SAMP: case OP_BIND_IMG: case OP_PUSH_CONST: case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: case OP_ENGINE_MARKER: case OP_GRAPHICS_PRIORITY: break;
+        default: vka_join_flush();
+        }
         int bar_kept = 0, bar_open = 0;   // a game barrier taken inside the open pass (vka_rp_game_barrier): no pass end, no full barrier
         switch (h.op) {   // GPU work other than a dispatch: after the barrier the dispatches before it left pending (vka_draw.c "Dispatch order"), and before a part ends at a draw
         case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_COPY_B2T:

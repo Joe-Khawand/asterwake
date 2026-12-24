@@ -45,7 +45,43 @@ layout(set = 0, binding = 64, std140) uniform U { uvec4 n; } u;
 taskPayloadSharedEXT uint pl[1];
 void main() { pl[0] = gl_WorkGroupID.x * 2; EmitMeshTasksEXT(u.n.x, 1, 1); }
 #endif
+#ifdef MS3      // a pixel a workgroup of a mesh draw in three dimensions: x and z across, y and the draw's number down, split from the flat number with the driver's c0; TASK: split by a task
+#extension GL_EXT_mesh_shader : require
+layout(local_size_x = 32) in;
+struct P3 { uvec3 g; uint draw; };
+#ifdef MESH3
+layout(constant_id = 0) const bool GL_DEPTH = false;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(set = 0, binding = 0, std140) uniform U { vec4 w[160]; } c0;
+out gl_MeshPerVertexEXT { vec4 gl_Position; } gl_MeshVerticesEXT[];
+#else
+layout(set = 0, binding = 64, std140) uniform U { vec4 w[160]; } c0;
+#endif
+#ifdef TASK
+taskPayloadSharedEXT uint pl[4];
+#endif
+P3 split() { uvec4 n = floatBitsToUint(c0.w[142]); uint i = gl_WorkGroupID.x; return P3(uvec3(i % n.x, i / n.x % n.y, i / n.x / n.y), floatBitsToUint(c0.w[100].z)); }
+void main() {
+#ifdef MESH3
+    uint i = gl_LocalInvocationIndex; SetMeshOutputsEXT(4, 2);
+#ifdef TASK
+    P3 q = P3(uvec3(pl[0], pl[1], pl[2]), pl[3]);
+#else
+    P3 q = split();
+#endif
+    vec4 p = vec4((vec2(q.g.x + 4 * q.g.z, q.g.y + 4 * q.draw) + vec2(i & 1, i >> 1)) / 8 - 1, 0.5, 1);
+    if (GL_DEPTH) p.z = p.z * 0.5 + p.w * 0.5;
+    if (i < 4) gl_MeshVerticesEXT[i].gl_Position = p;
+    if (i < 2) gl_PrimitiveTriangleIndicesEXT[i] = uvec3(i, 1 + 2 * i, 2);
+#else
+    P3 q = split(); pl[0] = q.g.x; pl[1] = q.g.y; pl[2] = q.g.z; pl[3] = q.draw; EmitMeshTasksEXT(1, 1, 1);
+#endif
+}
+#endif
 #ifdef VS       // a rectangle (or any primitive) from the uniform rectangle; vertex i is corner (i & 1, i >> 1), or a vertex buffer position with ATTR
+#ifdef BARE    // no point size, as a translated shader that writes none
+out gl_PerVertex { vec4 gl_Position; };
+#endif
 layout(set = 0, binding = 0, std140) uniform U { vec4 rect, z; } u;
 layout(constant_id = 0) const bool GL_DEPTH = false;
 #ifdef ATTR
@@ -65,7 +101,10 @@ void main() {
 #else
     vec2 k = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1 & 1);
 #endif
-    gl_Position = vec4(u.rect.xy + u.rect.zw * k, u.z.x, 1); gl_PointSize = u.z.y > 0 ? u.z.y : 1; uv = vec4(k, 0, 1);
+    gl_Position = vec4(u.rect.xy + u.rect.zw * k, u.z.x, 1); uv = vec4(k, 0, 1);
+#ifndef BARE
+    gl_PointSize = u.z.y > 0 ? u.z.y : 1;
+#endif
     if (GL_DEPTH) gl_Position.z = gl_Position.z * 0.5 + gl_Position.w * 0.5;
 #ifdef VPORT
     gl_ViewportIndex = gl_InstanceIndex;
@@ -88,6 +127,24 @@ void main() {
 #if defined DUAL || defined TWO
     o1 = u.c[1];
 #endif
+}
+#endif
+#ifdef FSALPHA  // c[0], with the alpha test as the translator writes it: the function a constant, the reference the support buffer's first word
+layout(constant_id = 1) const uint F = 0;
+layout(set = 0, binding = 256, std140) uniform C { vec4 c[8]; } u;
+layout(set = 0, binding = 257, std140) uniform S { uvec4 w[8]; } s;
+layout(location = 0) out vec4 o0;
+void main() {
+    float a = u.c[0].a, r = uintBitsToFloat(s.w[0].x); bool ok = F == 0 || F == 8 || F == 2 && a < r || F == 3 && a == r || F == 4 && a <= r || F == 5 && a > r || F == 6 && a != r || F == 7 && a >= r;
+    if (!ok) discard; o0 = u.c[0];
+}
+#endif
+#ifdef TE       // no control shader: patch p of four columns. Every vertex lies on the bottom line but those inside the patch (z.x = 0) or on the edge v = 1 without its ends (z.x = 1), which lie on the top
+layout(quads, equal_spacing, cw) in;
+layout(set = 0, binding = 128, std140) uniform U { vec4 rect, z; } u;
+void main() {
+    vec2 c = gl_TessCoord.xy; bool x = c.x > 0 && c.x < 1, up = u.z.x > 0 ? x && c.y == 1 : x && c.y > 0 && c.y < 1;
+    gl_Position = vec4(u.rect.xy + u.rect.zw * vec2(float(gl_PrimitiveID) + c.x, up ? 1 : 0), 0.5, 1);
 }
 #endif
 #ifdef FSTEX    // the texture of slot 0 at uv
@@ -126,10 +183,24 @@ layout(set = 0, binding = 1, std140) uniform C { ivec4 c; } u;
 layout(set = 0, binding = 2) uniform sampler2D t0;
 void main() { for (int i = 0; i < 64; i++) { int x = u.c.y + i * u.c.x; b.v[i] = floatBitsToUint(texelFetch(t0, ivec2(x & 0x3FFF, int(uint(x) >> 14)), 0)); } }
 #endif
+#ifdef CSIMAGE  // every texel of image slot 1 becomes twice itself plus its column
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { uvec4 v[]; } b;
+layout(set = 0, binding = 1, std140) uniform C { ivec4 c; } u;
+layout(set = 0, binding = 2, rgba32f) uniform image2D i0;
+void main() { ivec2 n = imageSize(i0); for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) imageStore(i0, ivec2(x, y), imageLoad(i0, ivec2(x, y)) * 2 + float(x)); b.v[0] = uvec4(n, u.c.x, 1); }
+#endif
 #ifdef CSSAMP   // the texture of slot 0 sampled at 16 coordinates c[i].xyz with compare / level c[i].w
 layout(local_size_x = 1) in;
 layout(set = 0, binding = 0, std430) buffer B { vec4 v[]; } b;
 layout(set = 0, binding = 1, std140) uniform C { vec4 c[16]; } u;
 layout(set = 0, binding = 2) uniform sampler2D t0;
 void main() { for (int i = 0; i < 16; i++) b.v[i] = textureLod(t0, u.c[i].xy, u.c[i].w); }
+#endif
+#ifdef CSROW    // a word a workgroup: MUL times the read buffer's, plus c.x, plus what the shader may see of z (0 and 1); for jobs of several shaders between two barriers
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { uint v[]; } b;
+layout(set = 0, binding = 1, std140) uniform C { ivec4 c; } u;
+layout(set = 0, binding = 2, std430) readonly buffer A { uint v[]; } a;
+void main() { uint i = gl_WorkGroupID.x + gl_WorkGroupID.y * gl_NumWorkGroups.x; b.v[i] = a.v[i] * MUL + uint(u.c.x) + gl_WorkGroupID.z * 1000u + gl_NumWorkGroups.z * 100000u; }
 #endif

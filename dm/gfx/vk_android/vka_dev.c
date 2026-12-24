@@ -245,6 +245,9 @@ static int init_once(void) {
     if (x_clip) dext[ndext++] = VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME;
     VkPhysicalDeviceDiscardRectanglePropertiesEXT pdiscard = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DISCARD_RECTANGLE_PROPERTIES_EXT, .pNext = pp0.pNext};
     if (x_discard) pp0.pNext = &pdiscard;
+    int x_pos = VKA_ENV("DM_VK_SAMPLE_POS", 1) && has_ext(de, nde, VK_EXT_SAMPLE_LOCATIONS_EXTENSION_NAME);
+    VkPhysicalDeviceSampleLocationsPropertiesEXT ppos = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLE_LOCATIONS_PROPERTIES_EXT, .pNext = pp0.pNext};
+    if (x_pos) { pp0.pNext = &ppos; dext[ndext++] = VK_EXT_SAMPLE_LOCATIONS_EXTENSION_NAME; }
     VkPhysicalDeviceConservativeRasterizationPropertiesEXT pc = {
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CONSERVATIVE_RASTERIZATION_PROPERTIES_EXT, .pNext = pp0.pNext};
     if (x_cons) pp0.pNext = &pc;
@@ -480,6 +483,9 @@ static int init_once(void) {
         (PFN_vkCmdSetPrimitiveRestartIndexEXT)vk.vkGetDeviceProcAddr(V.dev, "vkCmdSetPrimitiveRestartIndexEXT") : NULL;
     V.sample_mask_dyn = x_mask && fmask.extendedDynamicState3SampleMask && vk.vkCmdSetSampleMaskEXT;
     V.shading_rate = V.shading_rate && vk.vkCmdSetFragmentShadingRateKHR;
+    // A depth buffer drawn with positions of the game's own must be made for it (vka_tex.c, several samples only); Turnip's images need nothing
+    V.sample_pos = x_pos && vk.vkCmdSetSampleLocationsEXT ? (int)ppos.sampleLocationSampleCounts : 0;
+    V.sample_pos_depth = pdr0.driverID == VK_DRIVER_ID_MESA_TURNIP ? V.sample_pos : V.sample_pos & ~1;
     V.discard_rect = x_discard && pdiscard.maxDiscardRectangles && vk.vkCmdSetDiscardRectangleEXT;
 #undef D
     void vka_hostmem_install(void); vka_hostmem_install();   // the live objects counted (vka_hostmem.c): first, so the wrappers below call through it
@@ -565,6 +571,7 @@ static int init_once(void) {
       V.memu = e && *e ? strcmp(e, "0") != 0 : !V.task;
     V.memu_many_can = V.memu && f2.features.shaderUniformBufferArrayDynamicIndexing && f2.features.shaderStorageBufferArrayDynamicIndexing;   // (enabled with the rest of f2)
     V.memu_many = vka_memu_many_now();
+    V.cs_join_can = f2.features.shaderUniformBufferArrayDynamicIndexing && f2.features.shaderStorageBufferArrayDynamicIndexing;
       if (V.memu) VLOGQ(dev, "mesh draws through compute (vka_memu.c): %s", e && *e ? "DM_VK_MESH_EMU=1" : V.mesh ? "the device has mesh shaders but no task shaders" : "the device has no mesh shaders (DM_VK_MESH_EMU=0: skipped instead)"); }
     VLOGQ(dev, "mesh shading (NVN2 task and mesh programs): %s", V.task ? "on" : V.mesh ? "mesh shaders only (no taskShader)" : !mesh_ext ? "not on this device" : !x_mesh ? (mesh_qcom ? "off on Qualcomm's driver: mesh draws through compute (its mesh pipelines draw foliage wrong; DM_VK_MESH=1 takes them)" : "off (DM_VK_MESH=0)") : "extension without the mesh stage");
     if (V.mesh) VLOGQ(dev, "mesh shading limits: workgroups mesh %u / task %u invocations, mesh output %u vertices / %u primitives / %u components / %u bytes, task payload %u bytes, mesh shared %u bytes",

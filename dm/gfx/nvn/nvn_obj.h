@@ -115,7 +115,7 @@ typedef struct {
     int32_t active;
     uint32_t has_metadata;
     win_metadata_t metadata;
-    uint8_t reserved[4];
+    uint8_t has_display, reserved[3];   // the display's values lie behind this object (hle_nvn.c WB_DISPLAY)
 } win_builder_t;
 _Static_assert(sizeof(win_builder_t) == 56, "legacy window builder footprint");
 #else
@@ -177,6 +177,10 @@ typedef struct { uint64_t target : 3, src_rgb : 7, dst_rgb : 7, src_a : 7, dst_a
 FITS(blend_st, NVNblendState);
 typedef struct { uint8_t enable, samples, a2c, a2c_dither, raster_samples, cov_mod, cov2color_en, cov2color_out, sl_en, sl_grid; } ms_st;
 _Static_assert(sizeof(ms_st) == 10, "multisample replay bytes");
+// A multisample state with sample positions of its own is recorded with the first 8 behind it: x | y << 4 in 1/16 pixel from the corner of the target's first row, as the hardware
+// takes them (the driver neither turns them for a lower-left origin nor leaves a sample out: sdk+0x69a0f0). Without the grid the state's first ones stand for every pixel
+enum { NVN_SAMPLE_POS = 8 };
+typedef struct { ms_st st; uint8_t pos[NVN_SAMPLE_POS]; } ms_pos_st;
 typedef struct { uint32_t cull : 2, front : 1, mode : 2, offset_en : 3; } poly_st;           FITS(poly_st, NVNpolygonState);
 typedef struct {
     uint64_t dt : 1, dw : 1, df : 4, st : 1, sf_f : 4, sf_b : 4,
@@ -276,7 +280,7 @@ typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside 
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
 typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;   // prog: the host's copy (hle_nvn.c prog_copy), never the game's object
 // Independent raster setters, each with one 32-bit word.
-enum { BIND_CONS_ENABLE = 10, BIND_CONS_DILATE = 11, BIND_CONS_MODE = 12, BIND_REPRESENTATIVE = 13 };
+enum { BIND_CONS_ENABLE = 10, BIND_CONS_DILATE = 11, BIND_CONS_MODE = 12, BIND_REPRESENTATIVE = 13, BIND_POINT_SIZE = 17 };   // (14 to 16: BIND_RATE_*, below)
 static inline int nvn_cons_word_ok(int kind, uint32_t word) {
     if (kind == BIND_CONS_ENABLE) return word <= 1;
     if (kind == BIND_CONS_DILATE) return word <= 3;
@@ -291,7 +295,8 @@ typedef struct { int32_t kind; uint8_t bytes[0x18]; } p_bind_state;
 // Palette mode 1 takes the viewport's palette; any other takes the one the shader names.
 enum { BIND_RATE_PALETTE = 14, BIND_RATE_MODE = 15, BIND_RATE_IMAGE = 16 };
 typedef struct { uint32_t view, on, rate[2]; } p_rate_palette;
-typedef struct { p_rate_palette pal; uint32_t mode, image; } shading_st;   // viewport 0's palette
+typedef struct { p_rate_palette pal; uint32_t mode, image; const tex_t *tex; } shading_st;   // viewport 0's palette; the image itself only with DM_VK_RATE_LOG
+typedef struct { uint32_t on, pad; const void *tex; } p_rate_image;   // recorded with DM_VK_RATE_LOG; else just the first word
 // log2 of the rate's width | height << 4; 0 = every pixel, also where the rate is not known here (an image, a palette named by the shader)
 static inline unsigned nvn_coarse_rate(const shading_st *s) {
     static const uint8_t log2wh[16] = {[6] = 0x01, [7] = 0x10, [8] = 0x11, [9] = 0x12, [10] = 0x21, [11] = 0x22};
@@ -357,7 +362,10 @@ typedef struct { int32_t face, value_mask, mask, ref, which; } p_stencil;  // wh
 typedef struct { float factor, units, clamp; } p_poly_offset;
 // p_draw.prim of an NVN2 nvnCommandBufferDrawMeshTasks (first, count: task workgroups, or mesh workgroups for a program without a task shader): outside NVN's primitives.
 // Recorded on Android only, where the Vulkan replay draws it through a mesh pipeline (vka_draw.c); the Mac host keeps the unimplemented stub (after switch2mac, MIT)
+// A draw in three dimensions (nvnCommandBufferDrawMeshTasks3D, *3DIndirect) keeps y | z << 16 in instances and x * y * z in count: its shaders see one flat workgroup number.
+// An indirect one has NVN_MESH_3D_IND there and {x, y, z} at ind. mdi_i is the draw's number in its multi-draw, also without a count (c0 + DMSH_C0_DRAW_NUMBER)
 #define NVN_PRIM_MESH 0x100
+#define NVN_MESH_3D_IND (-1)
 typedef struct { int32_t prim, first, count, instances, base_instance; uint64_t ind; uint64_t mdi_cnt; int32_t mdi_i; uint16_t mdi_n, mdi_stride; } p_draw;   // instances 0 counts as 1; ind != 0: DrawArraysIndirect, the arguments are read by the GPU from that address; mdi_cnt != 0: draw mdi_i of an indirect-count multi-draw of mdi_n draws mdi_stride bytes apart (drawn only while mdi_i < the u32 at mdi_cnt; mdi_stride 0: not representable)
 #if defined(__ANDROID__) && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
 // Cold-path limits for one complete split index binding. Never trim a draw.

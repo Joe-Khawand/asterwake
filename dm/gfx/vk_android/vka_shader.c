@@ -877,6 +877,27 @@ VkShaderModule vka_shader_inst_module(vka_shader *s, uint32_t binding, uint32_t 
     if (r) { VRED("instanced runs: variant of %016llx (binding %u): vkCreateShaderModule %d", (unsigned long long)s->key, binding, r); return VK_NULL_HANDLE; }
     return mod;
 }
+// The vertex shader s drawing points of `size` pixels (NVN's SetPointSize), as a shader of its own; s itself when it writes a point size or cannot take one. Made once per
+// (shader, size). Submit thread
+vka_shader *vka_shader_point_size(vka_shader *s, float size) {
+    enum { MAX = 64 }; static struct { vka_shader *s, *v; float size; } c[MAX]; static int n;
+    const float *range = V.props.limits.pointSizeRange;
+    size = size < range[0] ? range[0] : size > range[1] ? range[1] : size;
+    for (int i = 0; i < n; i++) if (c[i].s == s && c[i].size == size) return c[i].v;
+    if (n == MAX) { VRED_ONCE("point sizes: more than %d shaders and sizes, the rest drawn at 1 pixel", (int)MAX); return s; }
+    char err[256] = ""; const dmsh_vk_module *m = s->own_mod ? NULL : vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
+    size_t nb = 0, on = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL, *o = NULL; vka_shader *v = NULL; VkShaderModule mod = VK_NULL_HANDLE;
+    if (w) { prep_words(s->e, s->key, &w, &nb); o = vka_spv_point_size(w, nb / 4, size, &on, err, sizeof err); free(w); }
+    if (o) {
+        VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
+        if (!vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod) && (v = calloc(1, sizeof *v))) {
+            uint32_t bits; memcpy(&bits, &size, 4);
+            vka_shader_own_init(v, s, mod); v->varyings = s->varyings; v->key = s->key ^ (0x9e3779b97f4a7c15ull * (bits | 1ull << 32));
+        } else if (mod) vk.vkDestroyShaderModule(V.dev, mod, NULL);
+        free(o);
+    } else if (err[0]) VRED("point size %g: vertex shader %016llx keeps 1 pixel: %s", size, (unsigned long long)s->key, err);
+    c[n].s = s; c[n].size = size; c[n].v = v ? v : s; return c[n++].v;
+}
 // A variant owns its module and its rewrite slots. Copy the source's immutable data, leaving its live modules and pins with the source.
 void vka_shader_own_init(vka_shader *v, const vka_shader *s, VkShaderModule mod) {
     *v = (vka_shader){.key = s->key, .e = s->e, .b = s->b, .lib = s->lib, .mods = {[DMSH_VK_MOD_BASE] = mod}, .own_mod = 1,
