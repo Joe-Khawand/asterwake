@@ -578,6 +578,7 @@ public final class GameListJvmTest {
         Process fresh = new ProcessBuilder(new File(System.getProperty("java.home"), "bin/java").getPath(), "-cp", System.getProperty("java.class.path"),
                 GameListJvmTest.class.getName(), "registered", Profile.registry.getPath(), nup.getPath(), tid).inheritIO().start();
         check(fresh.waitFor() == 0, "fresh process lookup");
+        damaged(pack.dir, nup, tid, initial.profile.buildKey, stamp);
         if (!Profile.switch2(tid)) {
             File dual = new File(run, "edition");
             String edition = "0400000000CA0001";
@@ -606,6 +607,35 @@ public final class GameListJvmTest {
         Files.createDirectories(without.getParentFile().toPath()); Files.createFile(without.toPath());
         check(Profile.curated("040074A01BF12000") == null, "a game marked no-profile is prepared as a new one"); Files.delete(without.toPath());
         Profile.registry = null;
+    }
+
+    /** What a sudden restart can leave of a small file (nothing, zeros at its length, a part of it): no reader throws what its callers do not take, and the next look at the dump puts the registration right */
+    private static void damaged(File pack, File dump, String tid, String key, File stamp) throws Exception {
+        write(new File(pack, "shaders/v-c0ffee000001/dmsh_vk.lib"), library(tid, 3));
+        File title = new File(Profile.registry, tid);
+        List<File> files = new ArrayList<>(List.of(new File(pack, "pack.tsv"), stamp, new File(title, "title"), new File(title, key + "/import.tsv")));
+        for (File f : title.listFiles()) if (f.getName().startsWith("dump-")) files.add(f);
+        check(files.size() > 4, "the dump is registered");
+        for (File f : files) {
+            byte[] good = Files.readAllBytes(f.toPath());
+            for (int n = -1; n < good.length; n++) {   // -1: zeros at full length, else the first n bytes
+                Files.write(f.toPath(), n < 0 ? new byte[good.length] : java.util.Arrays.copyOf(good, n));
+                String what = f.getName() + (n < 0 ? " of zeros" : " cut to " + n + " bytes");
+                try {
+                    try { Pack.read(pack).unfinishedModule(); } catch (IOException e) { /* the card says it needs preparing */ }
+                    Pack.libraryProblem(pack, tid); Pack.playableLibrary(pack, tid); Pack.olderLibrary(pack, tid);
+                    Profile.of(tid); Profile.forBuild(tid, key); Profile.dumpKey(dump, tid);
+                    check(Profile.shownName(tid, "x").indexOf('\0') < 0, what + ": the card's name");
+                    check(!f.getName().equals("pack.tsv") || n > 0 || Pack.libraryProblem(pack, tid) != null, what + ": not ready");
+                    if (f.getPath().startsWith(title.getPath()) && !f.equals(stamp)) {
+                        check(DumpLayout.find(dump).error == null && key.equals(Profile.dumpKey(dump, tid)) && (f.getName().startsWith("dump-") || java.util.Arrays.equals(Files.readAllBytes(f.toPath()), good)), what + ": registered again");
+                    }
+                } catch (RuntimeException e) { throw new AssertionError(what, e); }
+            }
+            Files.write(f.toPath(), good);
+        }
+        check(Pack.libraryProblem(pack, tid) == null, "whole again: " + Pack.libraryProblem(pack, tid));
+        Files.delete(new File(pack, "shaders/v-c0ffee000001/dmsh_vk.lib").toPath());
     }
 
     /** A shader library of this version, scan 123456abcdef, with n empty entries (dmsh_vk_header) */

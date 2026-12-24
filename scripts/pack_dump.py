@@ -25,6 +25,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dm/tools'))
 import cnmt, nup, romfs, romfs_image
 
+
+def settle():
+    """Everything written so far on storage. Before a rename puts a finished file in place of an older one: after a sudden restart of the phone the new name otherwise can hold
+    only zero bytes, and the older file is gone (a Pixel's pack.tsv, game.tsv and module keys). Not on Windows, which has no such call"""
+    if hasattr(os, 'sync'): os.sync()
+
 TITLE_NUMBER = 0x00FF_FFFF_FFFF_FFFF   # a title ID without its platform byte (01 Switch, 04 Switch 2)
 
 def dlc_index(tid, app):

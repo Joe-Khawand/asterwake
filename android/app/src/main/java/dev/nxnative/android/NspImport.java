@@ -42,7 +42,7 @@ final class NspImport {
             Path target = title ? new File(context.getNoBackupFilesDir(), "title.keys").toPath() : keyFile(context).toPath();
             Path staged = target.resolveSibling(target.getFileName() + ".part");
             try {
-                Files.write(staged, keys);
+                Streams.writeSynced(staged.toFile(), keys);
                 Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } finally {
                 Files.deleteIfExists(staged);

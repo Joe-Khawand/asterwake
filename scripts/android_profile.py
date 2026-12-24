@@ -3,11 +3,15 @@ import functools
 import hashlib
 import os
 import re
+import shutil
 import struct
+import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'dm/gfx/tools'))
 import android_survey_revision
+import dmsh_chain
 import game
 import nacp
 import pack_dump
@@ -15,7 +19,13 @@ import profile_guess as pg
 
 
 class StaleSurvey(ValueError):
-    """The dump matches this profile, but the installed survey tools must regenerate it."""
+    """The dump matches this profile, but the installed survey tools must regenerate it, or there is none (any more)."""
+
+
+def damaged(directory):
+    """Whether a table of a surveyed profile is not text: after a sudden restart of the phone a file can have its length and hold only zero bytes, or be empty (game.tsv never is)"""
+    p = directory / 'game.tsv'
+    return p.is_file() and (p.stat().st_size == 0 or any(b'\0' in f.read_bytes() for f in directory.glob('*.tsv')))
 
 
 def module_headers(exe):
@@ -77,6 +87,26 @@ def keeps_split(old, new):
     return old.table('split.tsv').is_file() and rows(old) == rows(new) and (was == now or (was, now) == ('nvn', 'unknown'))   # (split_android.py publish: NVN shaders found)
 
 
+def kept_split(path, staged, kept):
+    """staged, the new survey of a build whose old one in path is damaged, with the shader split published there when that is whole: its marker holds the digest of its tables and of
+    the survey rows its library was made from, so a match is proof. Else staged as it is, and the game is split again"""
+    try: stamp = dict(line.split('\t', 1) for line in (path / 'split.tsv').read_text(encoding='utf-8').splitlines())
+    except (OSError, ValueError): return staged
+    shutil.copytree(path, kept, ignore=shutil.ignore_patterns('game.tsv'))
+    shutil.copyfile(staged / 'game.tsv', kept / 'game.tsv')
+    g = game.Game(kept)
+    for old_keys in (False, True):   # a pack from before shader_key_skip has no such row
+        if old_keys:
+            text = (kept / 'game.tsv').read_text(encoding='utf-8')
+            (kept / 'game.tsv').write_text(''.join(line for line in text.splitlines(True) if not line.startswith('shader_key_skip\t')), encoding='utf-8')
+            g = game.Game(kept)
+        if not damaged(kept) and stamp.get('game') == g.id and stamp.get('inputs') == dmsh_chain.inputs(g):
+            if g.get('graphics') == 'unknown' and stamp.get('count', '0') != '0': replace_value(g, 'graphics', 'nvn')   # (as split_android.py publish)
+            print(f'{path.name}: the shader split of the damaged survey is whole and stays', flush=True)
+            return kept
+    return staged
+
+
 def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create, split_index=None):
     if app >> 48 not in (0x0100, 0x0400): raise ValueError(f'{app:016X}: automatic preparation requires a Switch or Switch 2 program ID')
     npdm = exe / 'main.npdm'
@@ -120,11 +150,13 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create,
         return g
 
     version_key = generator_revision()
-    if path.exists():
+    lost = path.exists() and damaged(path)
+    if lost: print(f'[RED] {path.name}: the survey kept for this build is damaged (a sudden restart of the device?): surveyed again', flush=True)
+    if path.exists() and not lost:
         existing = verified(path)
         if existing.get('survey_revision', '') == version_key: return existing
         if not can_create: raise StaleSurvey(f'{path}: survey tools changed; run the rewrite step again')
-    elif not can_create: raise ValueError(f'{path}: missing provisional profile; run the rewrite step again')
+    elif not can_create: raise StaleSurvey(f'{path}: missing provisional profile; run the rewrite step again')
     facts = pg.facts_of(exe, romfs, (sysres, app))
     nro_imports = set()
     for p in nros.values():
@@ -145,7 +177,7 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create,
     api = renderer(facts, nro_imports)
     # GLSLC's compile information does not change what the GPU runs, but engines share one control section among shaders that differ only there
     # (docs/reference/shaders.md). A pack surveyed before this keeps its keys, so its prepared shaders stay valid.
-    key_skip = [f'shader_key_skip\t{SHADER_KEY_SKIP}'] if not path.exists() or game.Game(path).get('shader_key_skip', '') else []
+    key_skip = [f'shader_key_skip\t{SHADER_KEY_SKIP}'] if lost or not path.exists() or game.Game(path).get('shader_key_skip', '') else []
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root, prefix='.survey-') as temp:
         staged = Path(temp) / path.name
@@ -153,6 +185,9 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create,
         pg.write_provisional(staged, app, dict(F=facts, survey='Android', name=name, version=f'v{version}', display=display), keys,
                              ['provisional\t1', *key_skip, *(['split_index\t' + header.hex()] if split_index is not None else []), f'survey_key\t{key}', f'survey_revision\t{version_key}', f'graphics\t{api}', f'graphics_imports\t{api}', *[f'source_build\t{m}={i}' for m, i in ids.items()]])
         verified(staged)
+        if lost: staged = kept_split(path, staged, Path(temp) / 'kept' / path.name)
+        pack_dump.settle()
+        if lost: shutil.rmtree(path)
         # A concurrent prepare of this build can win the rename. Only a complete directory is ever visible.
         try: staged.rename(path)
         except OSError:
@@ -185,5 +220,5 @@ def replace_value(g, key, value):
     p = g.table('game.tsv')
     lines = [line for line in p.read_text(encoding='utf-8').splitlines() if not line.startswith(key + '\t')]
     with tempfile.NamedTemporaryFile(mode='w', dir=g.dir, encoding='utf-8', delete=False) as f:
-        f.write('\n'.join(lines + [f'{key}\t{value}']) + '\n')
+        f.write('\n'.join(lines + [f'{key}\t{value}']) + '\n'); f.flush(); os.fsync(f.fileno())
     os.replace(f.name, p)
