@@ -30,6 +30,8 @@ class HomeWork(unittest.TestCase):
         home = (SRC / 'GroupsHome.java').read_text()
         self.assertRegex(home, r'if \(i\.ready && updating\(ti, i\.turn\)\) \{ waiting\.add\(i\.copy\(\)\)')
         self.assertIn('return HomeWork.lists(', home)
+        self.assertIn('HomeWork.pages(all.size()', home)
+        self.assertIn('return HomeWork.opens(pages, openKey,', home)
         self.assertIn('HomeWork.says(Ondevice.tileState(), ready, asks)', home)
         self.assertIn('boolean asks = buildsFirst(this, g);', (SRC / 'MainActivity.java').read_text())
 

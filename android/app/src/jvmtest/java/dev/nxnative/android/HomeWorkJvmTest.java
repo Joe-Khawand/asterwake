@@ -1,5 +1,7 @@
 package dev.nxnative.android;
 
+import java.util.List;
+
 /** HomeWork on the JVM (dm/tools/tests/test_android_homework.py) */
 public final class HomeWorkJvmTest {
     private static int checks;
@@ -24,6 +26,16 @@ public final class HomeWorkJvmTest {
         check(HomeWork.lists(true, false, -1, true), "an update that waits for another game's job");
         check(HomeWork.lists(false, false, -1, false), "a game that needs preparing");
         check(!HomeWork.lists(true, false, -1, false), "a finished game");
+        List<String> yours = List.of("yours"), work = List.of("yours", "ready");
+        check(HomeWork.pages(6, 6, 2, 4, 0).equals(yours), "few games and nothing to do: no \"Getting ready\"");
+        check(HomeWork.pages(6, 6, 2, 3, 1).equals(work), "few games, one waits");
+        check(HomeWork.pages(0, 1, 0, 0, 1).equals(work), "the first game is being added");
+        check(HomeWork.pages(0, 0, 0, 0, 0).isEmpty(), "no games");
+        check(HomeWork.pages(7, 7, 2, 4, 1).equals(List.of("recent", "new", "ready", "all")), "many games");
+        check(HomeWork.opens(work, "ready", i -> true) == 1, "stays on \"Getting ready\"");
+        check(HomeWork.opens(yours, "ready", i -> true) == 0, "the last one finished: back to \"Your games\"");
+        check(HomeWork.opens(yours, "ready", i -> false) == 0, "the same, its entry has another name now");
+        check(HomeWork.opens(work, "yours", i -> true) == 0, "a preparation that starts does not change the page");
         System.out.println("ok " + checks);
     }
 }
