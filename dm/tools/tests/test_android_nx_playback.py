@@ -270,7 +270,11 @@ class NxPlayback {
     record Context(File root) {}
     static class AppStorage { static File root(Context c) { return c.root(); } }
     static class CopyPlan { static File games(File root) { return new File(root, "games"); } }
-    static class Game { String titleId = "id", gameDir; }
+    static class Game {
+        String titleId = "id", gameDir;
+        static Game listed;
+        static List<Game> load(Context c) { return List.of(listed); }
+    }
     static class R { static class string { static int nx_only_unavailable; } }
     static class Tx { static String s(int id) { return "unavailable"; } }
     static class JSONException extends RuntimeException {}
@@ -329,7 +333,7 @@ class NxPlayback {
     public static void main(String[] args) throws IOException {
         File root = new File(args[0]);
         Context c = new Context(root);
-        Game g = new Game();
+        Game g = Game.listed = new Game();
         CopyPlan.games(root).mkdir();
         File nup = new File(CopyPlan.games(root), "title.nup");
         g.gameDir = nup.getPath();
@@ -361,6 +365,7 @@ class NxPlayback {
         replace.run();
         File kept = currentArchive(c,g,Conversion.RESTORE);
         assert !nup.exists() && kept.isFile() && index(kept).isFile();
+        assert index(kept).equals(records(c, nup)) && records(c, outside) == null; // the card's name, version and icon
         Action restore = () -> publish(c,g,Conversion.RESTORE,scratch,null,kept.getName());
         refuse(restore); // cancelled or incomplete output
         Files.writeString(rebuilt.toPath(),"restored");
@@ -381,6 +386,7 @@ class NxPlayback {
         restore.run();
         assert Files.readString(nup.toPath()).equals("restored");
         assert !kept.exists() && !index(kept).exists() && data == null;
+        assert records(c, nup) == null;
         assert Files.readString(outside.toPath()).equals("original");
 
         // An older installation with both formats must reuse the archive.
@@ -404,10 +410,13 @@ class NxPlayback {
         g.gameDir = outside.getPath();
         Files.writeString(kept.toPath(),"archive");
         data = new JSONObject().put("local", kept.getName()).put("enabled",true);
+        Files.writeString(index(nx).toPath(),"manifest");
         publish(c,g,Conversion.VERIFY_EXTERNAL,scratch,null,kept.getName());
         assert only(data) && kept.exists() && outside.isFile();
+        assert index(kept).isFile(); // the name and icon once the user moves the original away
         refuse(() -> publish(c,g,Conversion.RESTORE,scratch,null,kept.getName()));
         assert publish(c,g,Conversion.USE_ORIGINAL,scratch,null,kept.getName()) == "archive".length();
+        assert !index(kept).exists();
         assert !kept.exists() && data == null && Files.readString(outside.toPath()).equals("original");
     }
 }

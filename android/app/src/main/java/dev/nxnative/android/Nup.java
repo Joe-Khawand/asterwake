@@ -146,6 +146,28 @@ final class Nup {
     /** Set once per process by the app (NxApp); null on the JVM unless a test sets one */
     static volatile Opener opener;
 
+    /**
+     * The recovery index kept for a game whose .nup was converted to NX and is gone (NxPlayback.records), null when it has none. It is the .nup's header and
+     * table of contents, then each package's meta block in the table's order (nx_restore.rs): the name, version and icon without the game's files
+     */
+    static volatile java.util.function.Function<File, File> records;
+
+    static File records(File game) {
+        java.util.function.Function<File, File> r = records;
+        return r == null || extOf(game.getName()) == null ? null : r.apply(game);
+    }
+
+    /** The game's package records for its details: the .nup's, else its recovery index's. Never for what is read from the game's files */
+    private static Nup described(File game, boolean verify) throws IOException {
+        try {
+            return verify ? open(game) : peek(game);
+        } catch (IOException e) {
+            File index = records(game);
+            if (index == null) throw e;
+            try (Source src = source(index)) { return read(index, src, false, true); }
+        }
+    }
+
     /** Whether f is a picked .nup (read through the opener, not by its path) */
     static boolean picked(File f) {
         Opener o = opener;
@@ -271,7 +293,9 @@ final class Nup {
         }
     }
 
-    private static Nup read(File f, Source r, boolean verify) throws IOException {
+    private static Nup read(File f, Source r, boolean verify) throws IOException { return read(f, r, verify, false); }
+
+    private static Nup read(File f, Source r, boolean verify, boolean index) throws IOException {
         {
             long len = r.size;
             boolean nsp = f.getName().endsWith(EXT_NSP);
@@ -295,6 +319,8 @@ final class Nup {
             if (headerSize < 0x80) throw new IOException(f.getName() + ": header size " + headerSize);
             if (tocOff != headerSize) throw new IOException(f.getName() + ": the TOC is not right after the header");
             if ((blob & 15) != 0 || tocSize < 0x30 || blob < tocOff + tocSize) throw new IOException(f.getName() + ": the TOC and blob offsets do not fit");
+            long stored = len, metaAt = tocOff + tocSize;   // an index holds the meta blocks right after its table, not where the .nup had them
+            if (index) len = size;
             if (size != len) throw new IOException(f.getName() + " is " + len + " bytes, its header says " + size + ": it is incomplete (still being copied?) or damaged");
             if (flags != 0) throw new IOException(f.getName() + " has flags " + flags + " this app does not know");
             if (pkgCount < 1 || pkgCount > 65536) throw new IOException(f.getName() + " has " + pkgCount + " packages");
@@ -332,7 +358,9 @@ final class Nup {
                     if (d != NONE && d >= dirs) throw new IOException(f.getName() + ": package " + i + " names a directory past the table");
                 if (p.rootDir == NONE) throw new IOException(f.getName() + ": package " + i + " has no root");
                 long mo = u64(head, o + 0x20), ms = u32(head, o + 0x28);
-                if (mo != 0 && ms != 0 && ms <= META_MAX && mo + ms <= len) { p.metaOffset = mo; p.metaSize = ms; }   // a block that doesn't fit is just ignored, it's only used for display
+                boolean fits = mo != 0 && ms != 0 && ms <= META_MAX && mo + ms <= len;
+                if (index) { mo = metaAt; metaAt += ms; fits &= metaAt <= stored; }
+                if (fits) { p.metaOffset = mo; p.metaSize = ms; }   // a block that doesn't fit is just ignored, it's only used for display
                 pk.add(p);
             }
             Nup n = new Nup(f, r.key, len, tocOff, tocSize, blob, dirs, files, poolOff, poolSize, pk);
@@ -814,7 +842,7 @@ final class Nup {
     /** gameMeta of a game with the updates beside it ({@link #companions}), the newest first */
     static Nacp.Control details(File game) throws IOException {
         List<Nup> all = new ArrayList<>();
-        all.add(peek(game));
+        all.add(described(game, false));
         for (Nup n : companions(game)) if (n.newest() != null) all.add(n);   // not a DLC, whose name is its own
         all.sort((x, y) -> Long.compare(version(y), version(x)));
         Nacp.Control out = null;
@@ -830,7 +858,7 @@ final class Nup {
 
     /** The version a package calls itself (1.2.1), null when it does not say: never another package's, whose version is not this one's */
     static String displayVersion(File game, String selector) throws IOException {
-        Nup n = open(holder(game, selector));
+        Nup n = described(holder(game, selector), true);
         Pkg p = n.find(selector);
         byte[] b = p == null ? null : n.metaBlock(p);
         if (b == null) return null;
@@ -839,12 +867,26 @@ final class Nup {
         return Meta.parse(b, shifted).version;
     }
 
+    /** The newest version a converted game's recovery index names (0 the base), -1 when it has none */
+    static long recordedVersion(File game) {
+        File index = records(game);
+        if (index == null) return -1;
+        try (Source s = source(index)) { return version(read(index, s, false, true)); }
+        catch (IOException e) { return -1; }
+    }
+
     private static long version(Nup n) { Pkg p = n.newest(); return p == null || p.kind == BASE ? 0 : p.version; }
 
     /** What changes when details may: the game's file, or a package file added, replaced or removed beside it */
     static String detailsKey(File game) throws IOException {
         StringBuilder key = new StringBuilder();
-        try (Source s = source(game)) { key.append(s.key); }
+        try (Source s = source(game)) {
+            key.append(s.key);
+        } catch (IOException e) {
+            File index = records(game);
+            if (index == null) throw e;
+            try (Source s = source(index)) { key.append(s.key); }
+        }
         File parent = game.getAbsoluteFile().getParentFile();
         File[] l = parent == null ? null : parent.listFiles(f -> extOf(f.getName()) != null);
         if (l == null) return key.toString();

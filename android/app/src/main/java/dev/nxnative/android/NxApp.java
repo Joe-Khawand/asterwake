@@ -29,6 +29,7 @@ public final class NxApp extends Application {
         };
         Profile.registry = new java.io.File(getNoBackupFilesDir(), "generated-profiles");
         PickedNup.install(this);
+        Nup.records = game -> NxPlayback.records(this, game);
         ShaderLibs.appFiles = getExternalFilesDir(null);   // where the games' temporary folders are: the shader layer's fallback (ShaderLibs.layerWritable)
         Readiness.minSdk = BuildConfig.NX_MIN_SDK;
         UpdateCheck.android12 = BuildConfig.NX_MIN_SDK < 33;

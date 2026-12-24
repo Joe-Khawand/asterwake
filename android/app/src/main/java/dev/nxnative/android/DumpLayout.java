@@ -422,7 +422,8 @@ final class DumpLayout {
             }
         } catch (IOException | RuntimeException e) { /* the name may still say it; a game is never refused for its version */ }
         if (own != null && !own.isEmpty() && Character.isDigit(own.charAt(0))) return own;   // a port's "update 3" is no version
-        if (program > 0 || v != newest(dump)) return null;
+        long last = newest(dump);
+        if (program > 0 || v != (last < 0 ? Nup.recordedVersion(dump) : last)) return null;
         java.util.regex.Matcher m = NAMED_VERSION.matcher(dump.getName());
         if (!m.find()) return null;
         String named = m.group(1);

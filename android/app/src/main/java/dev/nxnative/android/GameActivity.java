@@ -1232,7 +1232,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String gpuNote = settingsEnv(id, env);
             String languages = DumpLayout.languages(game);   // the host gives the game only a language it has, as a console does (hle_oe.c dm_lang_limit)
             if (languages != null) env.add("DM_LANGS=" + languages);
-            String shown = nxOnly ? null : DumpLayout.displayVersion(game, pack.program, BuildCheck.parse(pack.version));   // what GetDisplayVersion answers when the pack does not know it (hle_sdk16.c)
+            String shown = DumpLayout.displayVersion(game, pack.program, BuildCheck.parse(pack.version));   // what GetDisplayVersion answers when the pack does not know it (hle_sdk16.c)
             if (shown != null) env.add("DM_DISPLAY_VERSION=" + shown);
             cheatsEnv(id, pack, packDir, env);
             // The 3D scene (Game settings › Resolution, ResPresets; Advanced › 3D scene, SceneRes): the chosen RomFS overlay in the pack, made by the pack step from the player's files,

@@ -150,6 +150,24 @@ class DumpMetaJvm(unittest.TestCase):
         self.assertEqual(self.java('details', d / 'game.nup', 'en-US'), 'Game: Complete|null|1.1|100')   # the update's name, the base's icon
         self.assertEqual(self.updates(d / 'game.nup'), ['update: Update 1.1'])
 
+    def test_converted_game_keeps_its_details(self):
+        """A .nup converted to NX is gone: its recovery index (header, table, meta blocks: nx_restore.rs) still gives the card its icon, name and version"""
+        d = self.tmp / 'converted'; d.mkdir(); f = d / 'game [v1.2.1].nup'; tid = 0x0100000000AA0000; src = d / 'src'
+        for v in ('base', 'updates/65536'): program(src / v, tid); (src / v / 'romfs/a').write_bytes(b'a' * 5000)
+        subprocess.run([sys.executable, str(REPO / 'dm/tools/nup_pack.py'), '--raw', str(src), str(f)], check=True, capture_output=True)
+        nup_meta.set_meta(str(f), None, b'\xff\xd8' + b'\0' * 98, 'Game', None, 'Studio')
+        asks = [('details', f, 'en-US'), ('version', f, 65536), ('version', f, 0)]
+        before, key = [self.java(*a) for a in asks], self.java('key', f)
+        self.assertEqual(before, ['Game|Studio|null|100', '1.2.1', 'null'])
+        b = f.read_bytes(); toc, size = struct.unpack_from('<QQ', b, 8); index = b[:toc + size]
+        for i in range(struct.unpack_from('<I', b, 0x48)[0]):
+            at, n = struct.unpack_from('<QI', b, toc + 0x30 + 0x40 * i + 0x20); index += b[at:at + n]
+        f.unlink()
+        with self.assertRaisesRegex(AssertionError, 'is not a file'): self.java(*asks[0])   # nothing without the index
+        f.with_name(f.name + '.index').write_bytes(index)
+        self.assertEqual([self.java(*a) for a in asks], before)
+        self.assertNotEqual(self.java('key', f), key)
+
     def updates(self, dump):
         """The updates' names on the game's files page, without their details"""
         return [l.split(' — ')[0] for l in self.java('contents', dump).splitlines() if l.startswith('update')]

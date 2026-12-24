@@ -21,6 +21,7 @@ public final class DumpMetaJvmTest {
     }
 
     public static void main(String[] a) throws java.io.IOException {
+        Nup.records = game -> { File index = new File(game.getPath() + ".index"); return index.isFile() ? index : null; };   // a converted game's (NxPlayback.records)
         switch (a[0]) {
             case "nacp": {
                 System.out.println(line(Nacp.read(new File(a[1]), a[2])));
@@ -28,6 +29,7 @@ public final class DumpMetaJvmTest {
             }
             case "contents": for (DumpLayout.Item i : DumpLayout.contents(new File(a[1]), null)) System.out.println(i); break;
             case "details": System.out.println(line(DumpLayout.details(new File(a[1]), a[2]))); break;
+            case "version": System.out.println(DumpLayout.displayVersion(new File(a[1]), 0, Long.parseLong(a[2]))); break;
             case "languages": System.out.println(DumpLayout.languages(new File(a[1]))); break;
             case "key": System.out.println(DumpLayout.detailsKey(new File(a[1]), "en-US")); break;
             case "label": {

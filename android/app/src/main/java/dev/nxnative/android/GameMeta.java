@@ -68,7 +68,7 @@ final class GameMeta {
         new Thread(() -> {
             GameMeta m = !local ? null : control == null ? read(dump) : readFolder(control);
             if (m != null && !again) main.post(() -> done.accept(m));
-            boolean online = Prefs.onlineDetails(NxApp.app) && (dump.exists() || Nup.picked(dump));   // a game on a card that is out may well have its own
+            boolean online = Prefs.onlineDetails(NxApp.app) && (dump.exists() || Nup.picked(dump) || Nup.records(dump) != null);   // a game on a card that is out may well have its own
             String name = nameId == null || m != null && m.title != null ? null : NetIcons.name(NxApp.app, nameId, online);
             Bitmap icon = iconId == null || m != null && m.icon != null ? null : NetIcons.get(NxApp.app, iconId, online);
             GameMeta all = name == null && icon == null ? m : new GameMeta(icon != null || m == null ? icon : m.icon, name != null || m == null ? name : m.title,

@@ -249,6 +249,19 @@ final class NxPlayback {
 
     static File index(File nx) { return new File(nx.getPath() + ".index"); }
 
+    /** The recovery index of a game only its NX archive is left of (Nup.records), null for any other */
+    static File records(Context c, File game) {
+        for (Game g : Game.load(c)) {
+            if (!g.gameDir.equals(game.getPath())) continue;
+            try {
+                JSONObject data = read(c, g.titleId, game);
+                File index = only(data) ? index(local(c, data.optString("local"))) : null;
+                if (index != null && index.isFile()) return index;
+            } catch (IOException e) { /* its details are only shown */ }
+        }
+        return null;
+    }
+
     enum Conversion {
         EXTERNAL, VERIFY_EXTERNAL, USE_ORIGINAL, REPLACE, KEEP, RESTORE;
 
@@ -345,6 +358,7 @@ final class NxPlayback {
                 long freed = archive.length();
                 Files.delete(archive.toPath());
                 settings(c, g.titleId, game).delete();
+                Files.deleteIfExists(index(archive).toPath());
                 return freed;
             }
             long freed = replace ? game.length() - stagedIndex.length() - (reuse ? 0 : archive.length()) : 0;
@@ -361,6 +375,8 @@ final class NxPlayback {
                             || !next.optString("indexSha256").equals(saved.optString("indexSha256"))) throw unavailable();
                     Files.move(stagedIndex.toPath(), index(published).toPath(), StandardCopyOption.ATOMIC_MOVE);
                 }
+                // The player may now move the original away: its name, version and icon stay here (records).
+                if (mode == Conversion.VERIFY_EXTERNAL) Files.move(stagedIndex.toPath(), index(published).toPath(), StandardCopyOption.ATOMIC_MOVE);
                 if (!reuse) Files.move(archive.toPath(), published.toPath(), StandardCopyOption.ATOMIC_MOVE);
                 if (replace) {
                     if (!published.isFile() || !index(published).isFile()) throw unavailable();
