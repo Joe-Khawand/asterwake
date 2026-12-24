@@ -3991,6 +3991,7 @@ int main(void) {
 #define NIMG 2
 #define NBUCKET 4096
 #define vka_frame() 9u
+#define vka_rp_sub() 9u
 #define tbuf_mode() 1
 #define vka_tex_id_is_buffer(id) ((id) == 7)
 #define vka_ub_overlaps(a,n) 0
@@ -4001,7 +4002,7 @@ static int tb_of(int id, tb_t *t) { *t = tex; return id == 7; }
 """
         vka_h = (DM / "gfx/vk_android/vka.h").read_text()
         code += vka_h[vka_h.index("typedef struct { VkDeviceMemory dm;"):].split("\n", 1)[0] + "\n"   # vka_imem: an image's memory
-        code += part("typedef struct { uint64_t addr, bytes, last, copied_frame;", "static void img_free")
+        code += part("typedef struct { uint64_t addr, bytes, last, copied_sub;", "static void img_free")
         code += part("static int shape(", "static timg *img_make")
         code += part("int vka_tbuf_pending(", "void vka_tbuf_refresh(")
         code += part("VkImageView vka_tbuf_image_view_format(", "VkImageView vka_tbuf_image_view(")
@@ -4010,7 +4011,7 @@ int main(void) {
     int dims[] = {1, 1 | DMSH_VK_DIM_UINT, 1 | DMSH_VK_DIM_SINT};
     assert(vka_tbuf_pending(7, 1));
     g_i[0] = (timg){.addr=tex.addr, .bytes=tex.bytes, .elems=tex.elems, .format=tex.format,
-                    .is2d=1, .copied_frame=vka_frame(), .v=(VkImageView)(uintptr_t)3};
+                    .is2d=1, .copied_sub=vka_rp_sub(), .v=(VkImageView)(uintptr_t)3};
     img_link(0);
     g_ni = 1;
     for (unsigned i = 0; i < sizeof dims / sizeof *dims; i++) {
@@ -4053,6 +4054,7 @@ static int env(const char *k, int d) { return !strcmp(k, "DM_VK_TBUF_IMAGES") ? 
 #define VRED_ONCE(...) (reds++)
 #define VLOGQ(...) ((void)0)
 #define vka_frame() frame
+#define vka_rp_sub() frame
 #define tbuf_mode() 1
 #define vka_tex_id_is_buffer(id) 1
 #define vka_ub_overlaps(a,n) 0
@@ -4101,7 +4103,7 @@ static void gpu_done(void) { for (int i = 0; i < nafter; i++) after[i].fn(after[
 static void *no_malloc(size_t n) { return no_mem ? NULL : malloc(n); }
 #define malloc(n) no_malloc(n)
 """
-        code += part("typedef struct { uint64_t addr, bytes, last, copied_frame;", "// DM_VK_TBUF_RECOPY=1")
+        code += part("typedef struct { uint64_t addr, bytes, last, copied_sub;", "// DM_VK_TBUF_RECOPY=1")
         code += "static int g_force;\n"
         code += part("int vka_tbuf_pending(", "VkImageView vka_tbuf_image_view(")
         code += r"""

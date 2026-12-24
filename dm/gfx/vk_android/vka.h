@@ -232,6 +232,7 @@ uint64_t vka_fence_last(void);                      // the last fence reserved (
 void vka_fence_inline(int recording);              // inline replay thread only, until the commit reserves its fence
 uint64_t vka_fence_use(void);                       // last reserved fence, including the current inline recording for resource lifetime
 uint64_t vka_rp_fence(void);                        // vka_exec.c: the fence of the submission being recorded (the recording thread)
+uint64_t vka_rp_sub(void);                          // vka_exec.c: its number, from 1; a submission resumed after a wait has a new one (the recording thread)
 uint64_t vka_fence_queued(void);                    // every fence up to it has been handed to the queue
 uint64_t vka_tick_queued(void);                     // the last tick handed to the queue: the most a submission (the present's) may wait for without a wait-before-signal on its own queue
 uint64_t vka_tick_done(void);                       // the last tick completed, its effects run

@@ -149,6 +149,16 @@ static void g_reuse(void) {
     read_rt(t, 0); submit(); int bad = -1; for (int i = 0; i < N && bad < 0; i++) if (px(0, i, 5)[0] != (float)(i % 2)) bad = i; T(bad < 0, "vertices and indirect counts copied in place between draws: column %d is %g, expected %d", bad, bad < 0 ? 0 : px(0, bad, 5)[0], bad % 2); free(t);
 }
 
+// A buffer texture a shader reads as a 2D image (rows of 16384 texels), rewritten by the CPU between submissions of one frame
+static void g_buftex(void) {
+    mtl_set_frame(50); NVNtexture *b = TEX(NVN_FORMAT_RGBA8, NVN_TEXTURE_TARGET_BUFFER, .w = W); uint32_t *m = (uint32_t *)(uintptr_t)P(nvnTextureGetTextureAddress)(b); uint64_t h = handle(b, NULL, nearest());
+    for (int i = 0; i < 4; i++) {
+        for (int x = 0; x < W; x++) m[x] = sy_word(0x20 + 16 * i + x);
+        memset(out(0), 0xEE, K); begin(); sy_fresh(); fetch(S_CSD, h, 0, 0, W, 0); submit();
+        float g = ((float *)out(0))[4 * 5]; T(near(g, (0x25 + 16 * i) / 255.f, 1e-3f), "a buffer texture read as an image after CPU write %d of the frame: %g, expected %g", i, g, (0x25 + 16 * i) / 255.f); }
+    free(b);
+}
+
 // ---------- Virtual pools ----------
 typedef struct { NVNmemoryPool *phys; int64_t poff, voff; uint64_t size; int32_t storage_class, pad; } sy_map;   // (nvn.h leaves the request opaque; hle_nvn.c map_req)
 static void g_virtual(void) {
