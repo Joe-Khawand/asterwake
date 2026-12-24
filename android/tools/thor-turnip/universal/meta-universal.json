@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Turnip_c5ef4bd_universal_oq",
-  "description": "Mesa c5ef4bd for Adreno 6xx, 7xx and 8xx: device support from StevenMXZ's Turnip v27.0.0-R3 (without its two Adreno 740 UBWC patches), plus Asterwake's pipeline-library and by-reference pipeline cache patches and a fixed cache ID. Less memory: one copy of each shader's code, smaller compiler tables and, where the app asks, image memory of its own pages. Reclaims oversized command buffers. Optional query wait skipping on supported Adreno 7xx and 8xx GPUs. Large shaders compile up to 3.5 times faster (ir3_merge_regs looks each last use up once).",
+  "description": "Mesa c5ef4bd for Adreno 6xx, 7xx and 8xx: device support from StevenMXZ's Turnip v27.0.0-R3 (without its two Adreno 740 UBWC patches), plus Asterwake's pipeline-library and by-reference pipeline cache patches and a fixed cache ID. Less memory: one copy of each shader's code, smaller compiler tables and, where the app asks, image memory of its own pages. Reclaims oversized command buffers. Optional query wait skipping on supported Adreno 7xx and 8xx GPUs. Large shaders compile up to 3.5 times faster (ir3_merge_regs looks each last use up once). On the Adreno 740: no refused register writes, and a workaround for a GPU hang (both after steinpdh's ocarina-native). Large partly filled textures get all their levels there, with memory only behind the parts in use.",
   "author": "Mesa contributors; StevenMXZ and contributors (device patches); Asterwake build",
   "packageVersion": "3",
   "vendor": "Mesa",
