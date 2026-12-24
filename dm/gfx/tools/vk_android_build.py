@@ -130,6 +130,7 @@ class SpirvValLib:
         L.spvValidateWithOptions.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(self.Binary), ctypes.POINTER(ctypes.POINTER(self.Diagnostic))]
         L.spvValidateWithOptions.restype = ctypes.c_int
         L.spvDiagnosticDestroy.argtypes, L.spvDiagnosticDestroy.restype = [ctypes.POINTER(self.Diagnostic)], None
+        L.spvValidatorOptionsSetFriendlyNames.argtypes, L.spvValidatorOptionsSetFriendlyNames.restype = [ctypes.c_void_p, ctypes.c_bool], None
         env = ctypes.c_int()
         if not L.spvParseTargetEnv(b'vulkan1.3', ctypes.byref(env)): raise OSError(f'{path}: no vulkan1.3 target environment')
         self.env, self.tls = env.value, threading.local()
@@ -139,10 +140,16 @@ class SpirvValLib:
     def __call__(self, data):
         """SPIR-V bytes → None when valid, else the first line of the error"""
         t = self.tls
-        if not hasattr(t, 'ctx'): t.ctx, t.opt = self.lib.spvContextCreate(self.env), self.lib.spvValidatorOptionsCreate()
+        if not hasattr(t, 'ctx'):
+            t.ctx, t.opt, t.named = self.lib.spvContextCreate(self.env), self.lib.spvValidatorOptionsCreate(), self.lib.spvValidatorOptionsCreate()
+            self.lib.spvValidatorOptionsSetFriendlyNames(t.opt, False)
+        # The ids' names, which only an error's text uses, take a whole reading of the module (a fifth of the check): made for a module that fails, checked once more
+        return self.check(t.ctx, t.opt, data) and self.check(t.ctx, t.named, data)
+
+    def check(self, ctx, opt, data):
         words = (ctypes.c_uint32 * (len(data) // 4)).from_buffer_copy(data)
         diag = ctypes.POINTER(self.Diagnostic)()
-        r = self.lib.spvValidateWithOptions(t.ctx, t.opt, ctypes.byref(self.Binary(words, len(data) // 4)), ctypes.byref(diag))
+        r = self.lib.spvValidateWithOptions(ctx, opt, ctypes.byref(self.Binary(words, len(data) // 4)), ctypes.byref(diag))
         msg = None
         if r != 0: msg = (f'error: line {diag.contents.index}: ' + (diag.contents.error or b'').decode('utf-8', 'replace')) if diag else f'spvValidateWithOptions returned {r}'
         if diag: self.lib.spvDiagnosticDestroy(diag)

@@ -1,7 +1,7 @@
 """SPIR-V reading and the few rewrites the Android Vulkan library needs (vk_android_build.py): the descriptor set / binding renumbering into the Vulkan ABI
 (dm/gfx/nvn/dmsh_abi_vk.h), vertex outputs that start as (0, 0, 0, 1), the GL depth and alpha test constants, the integer-output and dual-source variants, the
 viewport mask of an emulated passthrough geometry shader, and the facts the reflection reads (resources, vertex inputs, colour outputs, capabilities). The translator's modules are taken as they come; every rewrite keeps the module valid for spirv-val --target-env vulkan1.3."""
-import collections, re, struct
+import collections, itertools, re, struct
 
 MAGIC = 0x07230203
 # opcodes
@@ -52,21 +52,29 @@ def lit_string(text):
 INDEXED = frozenset((OP_NAME, OP_DECORATE, OP_CAPABILITY, OP_EXTENSION, OP_ENTRY_POINT, OP_EXECUTION_MODE, OP_CONSTANT, OP_VARIABLE, *range(19, 40)))   # what Module.index reads
 
 
+FUNCTION_END = [1 << 16 | OP_FUNCTION_END]   # the whole instruction: list.index finds it without a step of Python for each instruction before it
+
+
 class Module:
     def __init__(self, data):
         if len(data) % 4 or len(data) < 20: raise ValueError('not a SPIR-V module (length)')
         w = list(struct.unpack('<%dI' % (len(data) // 4), data))
         if w[0] != MAGIC: raise ValueError('not a SPIR-V module (magic)')
         self.header, i, end, ins = w[:5], 5, len(w), []
+        add = ins.append
         while i < end:
-            n = w[i] >> 16
-            if not n or i + n > end: raise ValueError('malformed SPIR-V instruction at word %d' % i)
-            ins.append(w[i:i + n]); i += n
+            k = i + (w[i] >> 16)
+            if k == i or k > end: raise ValueError('malformed SPIR-V instruction at word %d' % i)
+            add(w[i:k]); i = k
         self.ins = ins
+        self.read_ops = frozenset(w & 0xffff for w in {x[0] for x in ins})
         self.index()
 
+    def had(self, *ops):   # whether the module held one of these when it was read: a pass whose instructions no earlier pass adds need not look for them in every shader
+        return not self.read_ops.isdisjoint(ops)
+
     def copy(self):   # Module(self.data()) without packing and reading the words again
-        c = object.__new__(Module); c.header, c.ins = list(self.header), [list(x) for x in self.ins]; c.index()
+        c = object.__new__(Module); c.header, c.ins, c.read_ops = list(self.header), [list(x) for x in self.ins], self.read_ops; c.index()
         return c
 
     def index(self):
@@ -85,7 +93,14 @@ class Module:
             elif 19 <= op <= 39: self.types[x[1]] = x
             elif op == OP_CONSTANT: self.consts[x[2]] = (x[1], x[3:])
             elif op == OP_VARIABLE and len(x) >= 4: self.vars[x[2]] = (x[1], x[3])
-        self.vars.update([(x[2], (x[1], x[3])) for x in self.ins[self.first_function():] if x[0] & 0xffff == OP_VARIABLE and len(x) >= 4])   # all a function body adds
+        ins, variables = self.ins, self.vars
+        for a, e in self.functions():   # all a function body adds: its variables, which stand first in its first block
+            k = a + 1
+            while ins[k][0] & 0xffff != OP_LABEL and k < e: k += 1   # (its parameters)
+            for k in range(k + 1, e):
+                x = ins[k]; op = x[0] & 0xffff
+                if op == OP_VARIABLE: variables[x[2]] = (x[1], x[3])
+                elif op not in (8, 317): break   # OpLine, OpNoLine
 
     def data(self):
         w = list(self.header)
@@ -205,7 +220,9 @@ class Module:
             if self.decos.get(vid, {}).get(DEC_BUILTIN) == [builtin]: return vid, None
             t = self.pointee(ptr)[1]
             for x in self.ins:
-                if x[0] & 0xffff == OP_MEMBER_DECORATE and x[1] == t and x[3] == DEC_BUILTIN and x[4] == builtin: return vid, x[2]
+                op = x[0] & 0xffff
+                if op == OP_MEMBER_DECORATE and x[1] == t and x[3] == DEC_BUILTIN and x[4] == builtin: return vid, x[2]
+                if op == OP_FUNCTION: break   # (the decorations are all before it)
         return None, None
 
     def entry_function(self): return self.entry[2]
@@ -216,8 +233,14 @@ class Module:
         return len(self.ins)
 
     def function_range(self, fid):   # (index of OpFunction, index of OpFunctionEnd)
-        a = next(k for k, x in enumerate(self.ins) if x[0] & 0xffff == OP_FUNCTION and x[2] == fid)
-        return a, next(k for k in range(a, len(self.ins)) if self.ins[k][0] & 0xffff == OP_FUNCTION_END)
+        return next((a, e) for a, e in self.functions() if self.ins[a][2] == fid)
+
+    def functions(self):   # function_range of every function, in order, stepping from one's end to the next one's start
+        ins, a = self.ins, self.first_function()
+        while a < len(ins):
+            if ins[a][0] & 0xffff != OP_FUNCTION: a += 1; continue   # (a line's end between two)
+            e = ins.index(FUNCTION_END, a); yield a, e
+            a = e + 1
 
     def uses(self):
         """id → [instruction indices that take it as an operand] (operand positions are not decoded: a literal equal to an id counts too, which only widens the search)"""
@@ -412,7 +435,7 @@ def nonuniform_arrays(m, readonly_buffers=()):
 
     # A stable pointer includes its address: a varying subscript into a read-only buffer still varies.
     stable.update(v for v, (_, sc) in m.vars.items() if sc == SC_PUSH_CONSTANT)
-    glsl = {x[1] for x in m.ins if x[0] & 0xffff == OP_EXT_INST_IMPORT and string_at(x, 2)[0] == 'GLSL.std.450'}
+    glsl = glsl_imports(m)
     uniform = set()
     chain_ops = (OP_ACCESS_CHAIN, OP_IN_BOUNDS_ACCESS_CHAIN, OP_PTR_ACCESS_CHAIN, 70)  # OpInBoundsPtrAccessChain
     resources = (OP_TYPE_SAMPLER, OP_TYPE_IMAGE, OP_TYPE_SAMPLED_IMAGE)
@@ -666,7 +689,11 @@ def int_outputs(m):
 
 
 def functions_named(m):
-    return {m.names.get(x[2], ''): x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION}
+    return {m.names.get(m.ins[a][2], ''): m.ins[a][2] for a, _ in m.functions()}
+
+
+def glsl_imports(m):
+    return {x[1] for x in m.ins[:m.first_function()] if x[0] & 0xffff == OP_EXT_INST_IMPORT and string_at(x, 2)[0] == 'GLSL.std.450'}
 
 
 def ensure_glsl(m):
@@ -770,8 +797,8 @@ def strip_unused_caps(m):
     interlock without an interlock instruction (with its extension and modes), the subgroup capabilities without a subgroup instruction or builtin. → names of those dropped"""
     drop = set()
     if not any(x[0] & 0xffff == OP_TYPE_FLOAT and x[2] == 64 for x in m.types.values()): drop.add(CAP_FLOAT64)
-    if INTERLOCK_OPS.isdisjoint({x[0] & 0xffff for x in m.ins}): drop |= CAP_INTERLOCK
-    if not subgroup_used(m): drop |= CAP_SUBGROUP
+    if not m.had(*INTERLOCK_OPS): drop |= CAP_INTERLOCK
+    if not (m.had(*SUBGROUP_OPS) or subgroup_used(m)): drop |= CAP_SUBGROUP
     drop &= set(m.caps)
     keep, f = [], m.first_function()
     for x in m.ins[:f]:
@@ -790,10 +817,11 @@ GLSL_PRECISE = {37: 79, 40: 80, 43: 81}   # GLSL.std.450 FMin / FMax / FClamp �
 def precise_minmax(m):
     """min, max and clamp with Maxwell's NaN results: FMNMX returns the other operand of a NaN and saturation gives 0, which GLSL.std.450's NMin / NMax / NClamp
     define and FMin / FMax / FClamp leave to the device (dmsh_build.py precise, the same rule for Metal's fast:: functions). → instructions rewritten"""
-    glsl = {x[1] for x in m.ins if x[0] & 0xffff == OP_EXT_INST_IMPORT and string_at(x, 2)[0] == 'GLSL.std.450'}
+    if not m.had(OP_EXT_INST): return 0
+    glsl = glsl_imports(m)
     n = 0
     for x in m.ins:
-        if x[0] & 0xffff == OP_EXT_INST and x[3] in glsl and x[4] in GLSL_PRECISE and m.op(x[1]) != OP_TYPE_INT and m.op(m.scalar_of(x[1])) == OP_TYPE_FLOAT:
+        if x[0] & 0xffff == OP_EXT_INST and x[4] in GLSL_PRECISE and x[3] in glsl and m.op(x[1]) != OP_TYPE_INT and m.op(m.scalar_of(x[1])) == OP_TYPE_FLOAT:
             x[4] = GLSL_PRECISE[x[4]]; n += 1
     return n
 
@@ -1403,7 +1431,7 @@ def simplify_helpers(m):
     every branch. → whether anything changed"""
     ent = m.entry_function()
     ro_fns, changed = {}, False
-    for f in [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION and x[2] != ent]:
+    for f in [m.ins[a][2] for a, _ in m.functions() if m.ins[a][2] != ent]:
         a, e = m.function_range(f)
         body = m.ins[a:e + 1]
         raw = any(x[0] & 0xffff == OP_CONVERT_U_TO_PTR for x in body)
@@ -1517,7 +1545,7 @@ def loop_pool_search(m):
     ent = m.entry_function()
     i32b = m.find_type(OP_TYPE_BOOL)
     done = 0
-    for f in [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION and x[2] != ent]:
+    for f in [m.ins[a][2] for a, _ in m.functions() if m.ins[a][2] != ent]:
         a, e = m.function_range(f)
         body = m.ins[a:e + 1]
         if not any(x[0] & 0xffff == OP_CONVERT_U_TO_PTR for x in body): continue
@@ -1698,8 +1726,9 @@ def buffer_loads(m, tables):
     table again, each inlined with its search loops: up to 70,000 instructions and 600 loops in one of PRAGMATA's shaders on Turnip. → the number of loads replaced"""
     if not tables: return 0
     ent = m.entry_function()
-    fns = [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION]
+    fns = [m.ins[a][2] for a, _ in m.functions()]
     helpers = {f: h for f in fns if f != ent for h in [_raw_load_helper(m, f, tables)] if h}
+    if not helpers: return 0
     made, done = {}, 0
     for f in fns:
         if f in helpers: continue
@@ -1923,7 +1952,7 @@ def cache_raw_loads(m, tables, made=None):
     {generated function: (its words, the helper's facts)} for direct_raw_loads. → the number of calls replaced"""
     if not tables: return 0
     ent = m.entry_function()
-    fns = [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION]
+    fns = [m.ins[a][2] for a, _ in m.functions()]
     helpers = {f: h for f in fns if f != ent for h in [_raw_load_helper(m, f, tables)] if h}
     if not helpers: return 0
     # runs of calls: one block, consecutive calls of one helper, nothing between them that writes or orders memory, addresses (H:B) + c, c + 4, ... (no carry out of c)
@@ -2391,7 +2420,7 @@ def direct_raw_loads(m, tables, runs):
 def lower_image_offsets(m):
     """Lower dynamic Offset operands on OpImageFetch instructions to explicit coordinate addition (OpIAdd),
     satisfying Vulkan 1.3 SPIR-V VUID-RuntimeSpirv-Offset-10213."""
-    if not any(x[0] & 0xffff == 95 and len(x) >= 6 and x[5] & 0x10 for x in m.ins): return lower_sample_offsets(m)
+    if not m.had(95) or not any(x[0] & 0xffff == 95 and len(x) >= 6 and x[5] & 0x10 for x in m.ins): return lower_sample_offsets(m)
     type_of = {}
     for x in m.ins:
         if len(x) >= 3 and x[1] in m.types:
@@ -2442,6 +2471,7 @@ def txq_extra_components(m):
     `dimensions` components, which spirv-val refuses: "Vector access is out of bounds") taken as 1, the depth the hardware reports for an image without one (NVN's texture
     header holds depth - 1 = 0 for 2D). Splatoon Raiders: 175 effect vertex shaders (TXQ of their 2D textures with mask 0x7). The translator is where this belongs (open: a
     DMSH_CHAIN change); here so the Vulkan library has these shaders now. → the number of components replaced"""
+    if not m.had(103, 104): return 0
     sizes = {x[2]: x[1] for x in m.ins if x[0] & 0xffff in (103, 104) and len(x) >= 4}   # OpImageQuerySizeLod, OpImageQuerySize: result → its type
     if not sizes: return 0
     i32 = m.find_type(OP_TYPE_INT, 32, 1)
@@ -2469,7 +2499,7 @@ def lower_sample_offsets(m):
     a constant on the only path that samples. → whether a sample was changed"""
     OPS = {87: 5, 88: 5, 89: 6, 90: 6}   # opcode → the index of its image operands mask
     def todo_list(): return [k for k, x in enumerate(m.ins) if (x[0] & 0xffff) in OPS and len(x) > OPS[x[0] & 0xffff] and x[OPS[x[0] & 0xffff]] & 0x10]
-    if not todo_list(): return False
+    if not m.had(*OPS) or not todo_list(): return False
     glsl = ensure_glsl(m)   # every declaration first: they move the instructions below them
     if 50 not in m.caps:   # ImageQuery
         at = max(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_CAPABILITY)
@@ -2586,6 +2616,7 @@ def _dominance(blks, preds):
 
 
 CAP_GROUP_NON_UNIFORM_ARITHMETIC, OP_GROUP_NON_UNIFORM_BALLOT = 63, 339
+BALLOT = 5 << 16 | OP_GROUP_NON_UNIFORM_BALLOT
 # a reduction step's (opcode, GLSL.std.450 instruction or None) → (the group operation, the value that changes nothing)
 _REDUCE_OPS = {(OP_IADD, None): (349, 0), (OP_BITWISE_AND, None): (359, 0xffffffff), (OP_BITWISE_OR, None): (360, 0), (OP_BITWISE_XOR, None): (361, 0),
                (OP_EXT_INST, 39): (353, 0x7fffffff), (OP_EXT_INST, 38): (354, 0xffffffff), (OP_EXT_INST, 42): (356, 0x80000000), (OP_EXT_INST, 41): (357, 0)}   # SMin, UMin, SMax, UMax
@@ -2597,9 +2628,9 @@ def warp_reduces(m):
     loops (the plant and prepass task and mesh shaders of Ocarina of Time). A 64-lane subgroup holds two warps, so the value goes through two whole-subgroup reductions, one
     for each half with the operation's neutral value from the other half's lanes, and a lane takes its half's. (One clustered reduction would do, but Qualcomm's driver has
     none.) The whole chain has to match, in one block, the ballot with it: the active lanes are then the same for all of it. → the reductions replaced"""
-    glsl = {x[1] for x in m.ins if x[0] & 0xffff == OP_EXT_INST_IMPORT and string_at(x, 2)[0] == 'GLSL.std.450'}
+    glsl = glsl_imports(m)
     lane_var = m.builtin_var(SC_INPUT, BUILTIN_SUBGROUP_LOCAL_INVOCATION_ID)[0]
-    if lane_var is None: return 0
+    if lane_var is None or not any(x[0] == BALLOT for x in m.ins): return 0
     defs, block, blk = {}, {}, None
     for x in m.ins:
         op = x[0] & 0xffff
@@ -2679,17 +2710,19 @@ def warp_reduces(m):
 
 def _drop_unread(m, ops):
     """The instructions of these (without side effects) nothing reads, from a chain's end back to its start"""
-    first = next(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_FUNCTION)
+    first = m.first_function()
     def ids(x):   # (what may be an id: a literal counted as one keeps an instruction at worst)
         op = x[0] & 0xffff
         return x[1:4] if op == OP_COMPOSITE_EXTRACT else x[1:4] + x[5:] if op == OP_EXT_INST else x[1:]
-    uses = collections.Counter(v for x in m.ins[first:] for v in ids(x))
-    keep = []
-    for x in reversed(m.ins):
-        if x[0] & 0xffff in ops and uses[x[2]] == 1: uses.subtract(ids(x)); continue
-        keep.append(x)
-    gone = {x[2] for x in m.ins if x[0] & 0xffff in ops} - {x[2] for x in keep if x[0] & 0xffff in ops}
-    m.ins = [x for x in reversed(keep) if x[0] & 0xffff not in (OP_NAME, OP_DECORATE) or x[1] not in gone]
+    uses = collections.Counter(itertools.chain.from_iterable(map(ids, m.ins[first:])))
+    keep, gone = [], set()
+    for x in reversed(m.ins[first:]):
+        if x[0] & 0xffff in ops and uses[x[2]] == 1:
+            gone.add(x[2])
+            for v in ids(x): uses[v] -= 1
+        else: keep.append(x)
+    keep.reverse()
+    m.ins = [x for x in m.ins[:first] if x[0] & 0xffff not in (OP_NAME, OP_DECORATE) or x[1] not in gone] + keep
 
 
 GLSL_FABS = 4
@@ -2707,12 +2740,12 @@ def scale_identity(m):
     type is the function's result type. The helpers left without callers are removed. → calls replaced"""
     sup = {v for v, (ptr, sc) in m.vars.items() if m.names.get(v) == 'support_buffer' and sc == SC_UNIFORM}
     if not sup: return 0
-    glsl = {x[1] for x in m.ins if x[0] & 0xffff == OP_EXT_INST_IMPORT and string_at(x, 2)[0] == 'GLSL.std.450'}
+    glsl = glsl_imports(m)
     ones = {c for c, (t, v) in m.consts.items() if m.op(t) == OP_TYPE_FLOAT and v == [0x3f800000]}
     helpers = set()
-    for k, x in enumerate(m.ins):
-        if x[0] & 0xffff != OP_FUNCTION or x[2] == m.entry_function(): continue
-        a, e = m.function_range(x[2])
+    for a, e in m.functions():
+        x = m.ins[a]
+        if x[2] == m.entry_function(): continue
         body = m.ins[a:e + 1]
         params = [y[2] for y in body if y[0] & 0xffff == OP_FUNCTION_PARAMETER]
         ptype = [y[1] for y in body if y[0] & 0xffff == OP_FUNCTION_PARAMETER]
@@ -2756,9 +2789,16 @@ PROMOTE_OPS = frozenset((OP_LABEL, OP_BRANCH, OP_BRANCH_CONDITIONAL, OP_SWITCH, 
 
 def _promote_function(m, body, gone):
     """promote_locals for one function's instructions → what is left of them; the variables taken away are added to gone"""
-    blks = [x[1] for x in body if x[0] & 0xffff == OP_LABEL]
-    fvars = {x[2] for x in body if x[0] & 0xffff == OP_VARIABLE and len(x) == 4 and x[3] == SC_FUNCTION and x[2] not in m.decos}
-    if not fvars or not blks: return body
+    fvars, inside = set(), False
+    for x in body:   # the variables stand first in the first block
+        op = x[0] & 0xffff
+        if op == OP_VARIABLE:
+            if len(x) == 4 and x[3] == SC_FUNCTION and x[2] not in m.decos: fvars.add(x[2])
+        elif op == OP_LABEL: inside = True
+        elif inside and op not in OP_LINES: break
+    if not fvars: return body
+    blks = [x[1] for x in body if x[0] == 2 << 16 | OP_LABEL]
+    if not blks: return body
     preds = {b: set() for b in blks}
     bad, stores, loads = set(), {}, {}
     blk = None
@@ -2824,7 +2864,7 @@ def promote_locals(m):
     def _promote():
         head, out, gone = m.first_function(), [], set()
         at = head
-        for end in [k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_FUNCTION_END]:
+        for _, end in list(m.functions()):
             out += _promote_function(m, m.ins[at:end + 1], gone); at = end + 1
         if gone: m.ins = [y for y in m.ins[:head] if not (y[0] & 0xffff in (OP_NAME, OP_DECORATE) and y[1] in gone)] + out + m.ins[at:]
         m.index()
