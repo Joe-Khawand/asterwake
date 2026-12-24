@@ -32,6 +32,12 @@ static void *proc(const char *n) { static const char *drop, *names; static int o
     void *f = (void *)gpa(&dev, n); if (!f) printf("missing %s\n", n); CHECK(f); return f; }
 #define P(name) ((NVNT_##name)proc(#name))
 
+#ifdef __APPLE__
+int _NSGetExecutablePath(char *, uint32_t *);
+static int own_path(char *p, uint32_t n) { return !_NSGetExecutablePath(p, &n); }
+#else
+static int own_path(char *p, uint32_t n) { ssize_t k = readlink("/proc/self/exe", p, n - 1); if (k > 0) p[k] = 0; return k > 0; }
+#endif
 static int g_checks, g_fails, g_group_fails;
 #define T(ok, ...) do { g_checks++; if (!(ok)) fail(__VA_ARGS__); } while (0)
 // A failure the table names is counted apart (LIMIT): a gap written up in docs/reference/rendering.md "What the NVN layer leaves out", or a format or feature the driver lacks
@@ -810,7 +816,7 @@ static void g_crash(void) {
     if (!mode) {
         static const struct { const char *mode, *what; int dies, lines; } R[] = {{"play", "a crash in play", 1, 1}, {"import", "a crash of the import", 1, 2}, {"left", "a start after two", 0, 2}, {"driver", "another driver", 1, 3},
                                                                               {"cs", "a compute shader's crash", 1, 4}, {"cs", "its second", 1, 5}, {"csleft", "a start after those", 0, 5}};
-        char me[1000], cmd[1200], p[1100]; uint32_t z = sizeof me; int _NSGetExecutablePath(char *, uint32_t *); CHECK(!_NSGetExecutablePath(me, &z)); snprintf(p, sizeof p, "%s.crashed", getenv("DM_VK_PCACHE")); unlink(p);
+        char me[1000], cmd[1200], p[1100]; CHECK(own_path(me, sizeof me)); snprintf(p, sizeof p, "%s.crashed", getenv("DM_VK_PCACHE")); unlink(p);
         for (unsigned i = 0; i < sizeof R / sizeof *R; i++) {
             snprintf(cmd, sizeof cmd, "T_CRASH=%s '%s' crash > crash-%u.log 2>&1", R[i].mode, me, i); int r = system(cmd);
             T(!!r == R[i].dies && crash_lines() == R[i].lines, "crash: %s: exit %#x with %d lines, expected %s and %d", R[i].what, r, crash_lines(), R[i].dies ? "a crash" : "0", R[i].lines);
@@ -840,12 +846,6 @@ static void g_crash(void) {
 
 // The pipelines an earlier run recorded, made by the import process: a first process draws and saves its list, a second one (this test again) has the list and no driver cache
 int nxhost_vk_prepare_logged(int (*limit)(void *), void *arg);
-#ifdef __APPLE__
-int _NSGetExecutablePath(char *, uint32_t *);
-static int own_path(char *p, uint32_t n) { return !_NSGetExecutablePath(p, &n); }
-#else
-static int own_path(char *p, uint32_t n) { ssize_t k = readlink("/proc/self/exe", p, n - 1); if (k > 0) p[k] = 0; return k > 0; }
-#endif
 static _Atomic int g_whole;
 static VKAPI_ATTR VkResult VKAPI_CALL m_whole(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
     VkResult r = g_create(d, pc, n, ci, a, p); if (r == VK_SUCCESS) g_whole++; return r;
