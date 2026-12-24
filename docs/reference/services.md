@@ -270,9 +270,17 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** the game says the save data is full, or will not save, on a new save; or it asks to extend the save data again and again.
 - **Cause:** `GetSaveDataSize` answered 256 MB for the data and for the journal. A game that takes data less journal as its room found 0. An extension was accepted, but the sizes read back stayed the same.
-- **Fix:** the journal is 16 MB, and what `ExtendSaveData` or `ExtendDeviceSaveData` set reads back for the rest of the run (`hle_fs.c`).
+- **Fix:** the journal is 128 MB, and what `ExtendSaveData` or `ExtendDeviceSaveData` set reads back for the rest of the run (`hle_fs.c`).
 - **Check:** `t_fs`.
 - **Found on:** players' reports; not run here.
+
+### A save file left empty because the journal looked too small
+
+- **Symptom:** a game plays, and its next start says the save data cannot be read (Kirby Air Riders: "Save data couldn't be read."), then waits with a turning spinner. One file of the save has 0 bytes (`Delivery/data.bin`), with no error in the log.
+- **Cause:** `GetSaveDataSize` answered 16 MB for the journal (Dev builds from 4517ab65, 2026-12-22, to Dev 774; 256 MB in v1.3.4). The game takes the journal less 32 KB as the most it may write before a Commit; its file needs 0x1e00040 bytes, so it created the file, wrote nothing and committed.
+- **Fix:** 128 MB (`hle_fs.c` `SAVE_JOURNAL_SIZE`). The save directory has no such limit.
+- **Check:** `t_fs`. With `DM_FS=1` the log has a line for every create, delete, resize and write of a file with the game's call chain: a file that is created and never written shows there.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md) on the AYN Thor.
 
 ### This game's own save data asked for by application ID
 

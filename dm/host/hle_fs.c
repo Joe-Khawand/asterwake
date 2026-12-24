@@ -866,11 +866,12 @@ static Result delete_save_by_id(uint64_t id) { LOG("[YELLOW] fs DeleteSaveData %
 HLE_FORCE("_ZN2nn2fs14DeleteSaveDataEm", "fsp-srv; no save has an ID on the host: target not found", Result, h_fs_DeleteSaveId, uint64_t id) { return delete_save_by_id(id); }
 HLE_FORCE("_ZN2nn2fs14DeleteSaveDataENS0_15SaveDataSpaceIdEm", "fsp-srv; no save has an ID on the host: target not found", Result, h_fs_DeleteSaveIdIn, int space, uint64_t id) { (void)space; return delete_save_by_id(id); }
 HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKc", "fsp-srv; cache storage 0 → host directory (SDK 11 one-argument form, Monster Hunter Rise)", Result, h_fs_MountCache0, const char *name) { return h_fs_MountCache(name, 0); }
-// Save data size (Monster Hunter Rise, SDK 11): the save directory has no size of its own, so it reports 256 MB of data, more than a game asks for, and a 16 MB journal: a
-// journal is the smaller of the two on a console, and with both equal a game that takes data - journal as its free room found none. An extension is remembered for the run, as a game may
+// Save data size (Monster Hunter Rise, SDK 11): the save directory has no size of its own, so it reports 256 MB of data, more than a game asks for, and a 128 MB journal: a
+// journal is the smaller of the two on a console, and with both equal a game that takes data - journal as its free room found none. A game may also take the journal as the most it can write
+// before a Commit (Kirby Air Riders, a 30 MB file: with 16 MB here it left the file empty and could not read its save at the next start). An extension is remembered for the run, as a game may
 // read the sizes back to see that it worked. ponytail: not kept across runs, where the game finds the defaults and extends again
 #define SAVE_DATA_SIZE ((int64_t)256 << 20)
-#define SAVE_JOURNAL_SIZE ((int64_t)16 << 20)
+#define SAVE_JOURNAL_SIZE ((int64_t)128 << 20)
 typedef struct { _Atomic int64_t size, journal; } save_sizes;
 static save_sizes g_user_save = {SAVE_DATA_SIZE, SAVE_JOURNAL_SIZE}, g_device_save = {SAVE_DATA_SIZE, SAVE_JOURNAL_SIZE};
 static Result save_sizes_get(save_sizes *s, int64_t *size, int64_t *journal) {
@@ -882,7 +883,7 @@ static Result save_sizes_set(save_sizes *s, int64_t size, int64_t journal) {
     LOGQ(save, "fs extend save data to %lld bytes (journal %lld)", (long long)size, (long long)journal);
     atomic_store(&s->size, size); atomic_store(&s->journal, journal); return RES_OK;
 }
-HLE_FORCE("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", "fsp-srv; save data size: 256 MB data + 16 MB journal, or what the game extended it to", Result, h_fs_SaveSize, int64_t *size, int64_t *journal, const void *uid) {
+HLE_FORCE("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", "fsp-srv; save data size: 256 MB data + 128 MB journal, or what the game extended it to", Result, h_fs_SaveSize, int64_t *size, int64_t *journal, const void *uid) {
     (void)uid; return save_sizes_get(&g_user_save, size, journal);
 }
 // The largest save data the game may extend to (Octopath Traveler 0, SDK 19: Unreal's save system asks before its first save, about 13 minutes in; the SDK's version read the fsp-srv
