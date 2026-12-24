@@ -56,7 +56,9 @@ static int64_t rk_avail_mb(void);
 typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; VkDeviceAddress bda; int refs, fd_alias;
     // A tail placed straight in the pending join's buffer. Only [lo, hi) is visible, at byte offset head.
     uint32_t head; int join_fd; void *join_map;
-    VkDeviceSize allocation;   // bytes of mem a sparse buffer may bind (geo_translate); 0: none
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    VkDeviceSize allocation;
+#endif
 } seg_t;
 static seg_t *g_sg; static int g_nsg, g_sgcap;   // sorted by lo, disjoint
 // Bumped (under g_rw for writing) whenever a segment comes or goes: the replay's per-thread lookup cache (vka_addr, vka_addr_run) holds while it stands
@@ -591,7 +593,7 @@ static void prefault(uintptr_t lo, uintptr_t hi) {
 // there), as if a value the GPU writes and the game polls for never arrives (2026-11-13; open)
 static void fd_alias_gpu_probe(void) {
     static int done; if (done) return; done = 1;
-    const size_t n = 65536, nw = n / 4; vka_fd_memory ex; VkResult r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, V.sparse_geom, &ex);
+    const size_t n = 65536, nw = n / 4; vka_fd_memory ex; VkResult r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, &ex);
     if (r) { VLOG("exported alias GPU probe: no allocation (%d)", r); return; }
     volatile uint32_t *al = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED, ex.fd, 0);
     VkBuffer sb = VK_NULL_HANDLE; VkDeviceMemory sm = VK_NULL_HANDLE; volatile uint32_t *sp = NULL; VkCommandPool cp = VK_NULL_HANDLE; VkCommandBuffer cb = VK_NULL_HANDLE; VkFence fe = VK_NULL_HANDLE;
@@ -663,22 +665,20 @@ static int alias_tail_ok(const vka_fd_memory *ex, uint32_t head, size_t n) {
     munmap((void *)tail, n);
     return ok;
 }
-// What a sparse buffer may bind of an exported allocation: all of it when it is an ordinary one of the guest memory type those buffers are checked against, else nothing
-static VkDeviceSize alias_bindable(const vka_fd_memory *m) { return m->type == V.guest_type ? m->bindable : 0; }
 static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, uint32_t head) {
     VkDeviceSize n = hi - lo; seg_t s = {lo, hi, .refs = 1}; VkResult r; uint64_t p0 = mono_ns(), p1, p2, p3, p4, p5;
     vka_fd_memory exported = {.fd = -1};
     if (V.fd_alias) {
         fd_alias_gpu_probe();
-        r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n + head, V.bda, V.sparse_geom, &exported);
+        r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n + head, V.bda, &exported);
         if (head && (r || !alias_tail_ok(&exported, head, n))) {
             if (!r) vka_fd_destroy(&vk, V.dev, &exported);
             VLOGQ(mem, "pool join: ordinary placement (combined allocation %d or offset alias unavailable)", r);
             head = 0;
-            r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, V.sparse_geom, &exported);
+            r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, &exported);
         }
         if (r) { VRED("pool memory %#lx+%#llx: exported allocation %d", (unsigned long)lo, (unsigned long long)n, r); return 0; }
-        s.buf = exported.buf; s.mem = exported.mem; s.fd_alias = 1; s.allocation = alias_bindable(&exported);
+        s.buf = exported.buf; s.mem = exported.mem; s.fd_alias = 1;
     } else {
         if (!(s.buf = seg_buffer(n))) { VRED("pool memory %#lx+%#llx: vkCreateBuffer failed", (unsigned long)lo, (unsigned long long)n); return 0; }
         VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, s.buf, &mr);
@@ -1400,7 +1400,7 @@ static geo_link geo_links[64];
 static pthread_mutex_t geo_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t geo_active, geo_peak, geo_shared, geo_untracked, geo_fresh, geo_active_bytes;
 static const char *const geo_reasons[] = {"bound", "page-change", "placement-change", "pool-change",
-        "reservation", "retirement", "segment-gap", "missing-storage", "placement-range", "bind-limit", "run-budget",
+        "reservation", "retirement", "segment-gap", "missing-storage", "unsupported-storage", "placement-range", "bind-limit", "run-budget",
         "budget", "allocation", "empty", "extent", "physical-page", "address-space", "buffer",
         "requirements", "queue", "feature", "cached-miss", "retry-bound", "retry-changing", "retry-rejected", "placement-refresh"};
 enum { GEO_N = sizeof geo_reasons / sizeof geo_reasons[0] };
@@ -1559,7 +1559,8 @@ static int geo_translate(uint64_t (*rows)[3], int nr, VkSparseMemoryBind *binds,
             }
             if (!s || p >= s->hi) { *reason = "segment-gap"; ok = 0; break; }
             if (!s->buf || !s->mem || !s->allocation) { *reason = "missing-storage"; ok = 0; break; }
-            uint64_t off = p - s->lo + s->head, n = s->hi - p;
+            if (s->fd_alias || s->head) { *reason = "unsupported-storage"; ok = 0; break; }
+            uint64_t off = p - s->lo, n = s->hi - p;
             if (n > left) n = left;
             if (((off | n) & 4095) || off > s->allocation || n > s->allocation - off) { *reason = "placement-range"; ok = 0; break; }
             if (*count >= GEO_BIND_MAX) { *reason = "bind-limit"; ok = 0; break; }
@@ -2294,9 +2295,9 @@ static int join_alias(int k0, int k1) {
     size_t copy = reuse ? tail->head : n;
     vka_fd_memory ex; VkResult r = VK_SUCCESS;
     if (reuse) ex = (vka_fd_memory){.mem = tail->mem, .buf = tail->buf, .mapped = tail->join_map, .fd = tail->join_fd};
-    else r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, V.sparse_geom, &ex);
+    else r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, &ex);
     if (r) { VRED("joining pool memory %#lx+%#zx (exported alias): no allocation for it (%d; %.2f GiB placed): its %d parts stay apart", (unsigned long)lo, n, r, g_placed_bytes / 1073741824.0, cnt); return 0; }
-    seg_t s = {lo, hi, .mem = ex.mem, .buf = ex.buf, .refs = 1, .fd_alias = 1, .allocation = reuse ? tail->allocation : alias_bindable(&ex)};
+    seg_t s = {lo, hi, .mem = ex.mem, .buf = ex.buf, .refs = 1, .fd_alias = 1};
     seg_t *old = malloc((size_t)cnt * sizeof *old); if (!old) { if (!reuse) vka_fd_destroy(&vk, V.dev, &ex); return 0; }
     memcpy(old, &g_sg[k0], (size_t)cnt * sizeof *old);
     prot_warm(lo, hi);

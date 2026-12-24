@@ -505,13 +505,6 @@ int main(void) {
     assert(geo_translate(rows, 1, b, &n, &why, &gen, &gaps) && gaps && n == 2 && gen == 3);
     assert(b[0].resourceOffset == 0x4000 && b[0].size == 0x2000 && b[0].memory == 5);
     assert(b[1].resourceOffset == 0x14000 && b[1].size == 0x1000 && b[1].memory == 6);
-    // An exported alias is bound like any memory, a joined tail at its place in the shared allocation; dedicated memory (no size to bind) refuses the view.
-    g_sg[1] = (seg_t){0x12000, 0x13000, 2, 0x2000, 7, 1, 0x3000};
-    rows[0][2] = 0x3000; n = 0;
-    assert(geo_translate(rows, 1, b, &n, &why, &gen, NULL) && n == 2);
-    assert(b[1].resourceOffset == 0x6000 && b[1].memory == 7 && b[1].memoryOffset == 0x2000 && b[1].size == 0x1000);
-    g_sg[1].allocation = 0; n = 0;
-    assert(!geo_translate(rows, 1, b, &n, &why, &gen, NULL) && !strcmp(why, "missing-storage"));
     // Neighbours share a window, each with a whole range behind it, up to the reservation's end.
     VkBuffer buf; VkDeviceSize off; uint64_t r = V.sb_range, first;
     size = 5 * r;

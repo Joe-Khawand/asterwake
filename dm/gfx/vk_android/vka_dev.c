@@ -493,7 +493,7 @@ static int init_once(void) {
         if (!e || strcmp(e, "0")) V.placed = vka_placed_probe();
     }
     if (!V.placed && x_fd && vka_fd_enabled()) {
-        char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, V.sparse_geom, why, sizeof why);
+        char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why);
         VLOGQ(dev, "exported guest memory alias: %s (%s; DM_VK_FD_ALIAS=0: off)", V.fd_alias ? "on" : "unavailable", why);
     }
     vk.vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
@@ -604,7 +604,7 @@ static int init_once(void) {
     // Background give-backs (DM_VK_UNPLACE_ASYNC, vka_mem.c) run only on the exported alias: with them asked for, the alias goes ahead of a driver's placed maps when it
     // works. On placed maps every give-back ran on the frame (Turnip c5ef4bd: 19 s of long frames in a 12-minute Ocarina route, against 0.4 s on the alias)
     if (placed && V.placed && VKA_ENV("DM_VK_UNPLACE_ASYNC", V.driver_id == VK_DRIVER_ID_MESA_TURNIP) && x_fd && vka_fd_enabled()) {
-        char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, V.sparse_geom, why, sizeof why);
+        char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why);
         VLOGQ(dev, "exported guest memory alias: %s (%s), ahead of placed maps for background give-backs", V.fd_alias ? "on" : "unavailable", why);
         if (V.fd_alias) V.placed = V.placed_range = V.unmap_reserve = 0;
     }
@@ -614,7 +614,7 @@ static int init_once(void) {
         VLOGQ(dev, "guest placed memory: %s", why);
         if (!V.placed) {
             V.placed_range = V.unmap_reserve = 0;
-            if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, V.sparse_geom, why, sizeof why); VLOGQ(dev, "exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
+            if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why); VLOGQ(dev, "exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
         }
     }
     V.upload_type = V.guest_type;
@@ -796,7 +796,7 @@ VkResult vka_submit_fence(VkCommandBuffer cb, uint64_t signal, VkFence fence, ui
 static VkSemaphore geo_order;
 static uint64_t geo_value;
 int vka_geometry_capable(void) {
-    return V.sparse_geom && (V.placed || V.fd_alias) && V.guest_type < 32 && vk.vkQueueBindSparse;
+    return V.sparse_geom && V.placed && !V.fd_alias && V.guest_type < 32 && vk.vkQueueBindSparse;
 }
 int vka_geometry_queue(VkBuffer buf, const VkSparseMemoryBind *binds, unsigned count) {
     pthread_mutex_lock(&V.qmu);
