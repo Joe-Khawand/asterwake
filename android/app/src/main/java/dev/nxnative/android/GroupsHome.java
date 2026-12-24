@@ -769,7 +769,8 @@ final class GroupsHome extends FrameLayout {
             case "cover" -> {
                 View next = shelf.next(findFocus(), 0, by);
                 if (next != null) next.requestFocus();
-                else (by > 0 ? main : tabs.at(open)).requestFocus();
+                else if (by < 0) tabs.at(open).requestFocus();
+                else if (!s.wide) main.requestFocus();   // beside the games it is reached sideways: down ends on the last row
             }
             case "main", "more" -> { if (by < 0) (s.wide || now == null ? settings : now.cover).requestFocus(); }
             case "tab" -> { if (by > 0) focus("cover"); else if (!s.wide) settings.requestFocus(); }

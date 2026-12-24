@@ -99,8 +99,16 @@ class GroupsPage extends FrameLayout {
         this.back = back;
         setClipChildren(false);
         scroll = new Ui.PadScroll(a) {
-            @Override public View focusSearch(View focused, int dir) {   // down stays in the section while there is more of it to read
-                return dir == View.FOCUS_DOWN && canScrollVertically(1) && !holds(super.focusSearch(focused, dir)) ? focused : super.focusSearch(focused, dir);
+            @Override public View focusSearch(View focused, int dir) {   // down stays in the section, unless a button stands under all of it (GroupsWork)
+                View to = super.focusSearch(focused, dir);
+                return dir != View.FOCUS_DOWN || to == null || holds(to) || !canScrollVertically(1) && below(to) ? to : focused;
+            }
+
+            private boolean below(View v) {
+                int[] own = new int[2], other = new int[2];
+                getLocationInWindow(own);
+                v.getLocationInWindow(other);
+                return other[1] >= own[1] + getHeight();
             }
         };
         scroll.setClipToPadding(false);
