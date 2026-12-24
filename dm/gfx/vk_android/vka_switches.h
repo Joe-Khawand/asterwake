@@ -93,6 +93,7 @@
     X(DM_VK_COPY_SLICES,         1, live, tex, "", 0, "Honor Z mirrors and copy all slices of layered textures") \
     X(DM_VK_CRASH_TRACE,         0, restart, sync, "", 0, "1: tracks GPU completion of guest render passes and compute dispatches. On a hang, reports the last observed...") \
     X(DM_VK_CRUMBS,              VKS_AT_USE, restart, sync, "", 0, "=<level>: GPU breadcrumbs: the GPU writes a number into host memory at each part's start and end of a...") \
+    X(DM_VK_CS_AHEAD,            3, restart, pso, "", 0, "=<n>: threads that fetch a compute program's prepared pipeline when the game binds it, ahead of its dispatch; 0...") \
     X(DM_VK_CS_ASYNC,            1, live, pso, "", 0, "0: the frame waits for a compute pipeline a dispatch needs; 1 a compute pipeline the map lacks is made on the...") \
     X(DM_VK_CS_PARALLEL,         V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, pso, "", 0, "0 / 1: the preparation before play makes several compute pipelines at once on Adreno (1, Turnip) or one at a time (0)") \
     X(DM_VK_CS_SHARED_OVER,      0, live, shader, "", 0, "1: makes compute programs whose shared memory exceeds the device's maxComputeSharedMemorySize anyway (by...") \

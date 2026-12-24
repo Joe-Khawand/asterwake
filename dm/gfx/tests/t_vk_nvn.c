@@ -725,6 +725,53 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_cs(VkDevice d, VkPipelineCache pc, uint3
     int k = 0; while (k < nhad && had[k] != h) k++; if (k == nhad && k < 64) { had[nhad++] = h; g_newcs++; }
     pthread_mutex_unlock(&g_mmu); return g_cscreate(d, pc, n, ci, a, p);
 }
+// Compute programs fetched when they are bound (vka_csahead.inc): S_CSF is in the driver's cache and bound early, S_CSU too but still being fetched at its dispatch, S_CSI is not there
+void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok);
+static _Atomic int g_ahead_cs, g_draw_cs, g_ahead_ms;
+static VKAPI_ATTR VkResult VKAPI_CALL w_cs(VkDevice d, VkPipelineCache pc, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
+    char t[32] = ""; pthread_getname_np(pthread_self(), t, sizeof t); int ahead = !strcmp(t, "vk-csahead");
+    if (ahead) usleep((useconds_t)g_ahead_ms * 1000);
+    VkResult r = g_cscreate(d, pc, n, ci, a, p);
+    if (r == VK_SUCCESS) (*(ahead ? &g_ahead_cs : &g_draw_cs))++;
+    return r;
+}
+static void ahead_key(NVNprogram *p, uint64_t key) {   // the first stage's key, as nvnProgramSetShaders computes it
+    uint8_t k[6][8] = {{0}}; for (int b = 0; b < 8; b++) k[0][b] = (uint8_t)(key >> 8 * b);
+    if (vka_shlib_key(k[0]) != key) for (int b = 0; b < 8; b++) k[0][b] = (uint8_t)(key >> 8 * (7 - b));
+    CHECK(vka_shlib_key(k[0]) == key); nvn_prog_keys_set((const prog_t *)p, k, 1);
+}
+int vka_memu_helpers(VkPipeline *, VkPipeline *, VkPipelineLayout *);
+static void g_ahead(void) {
+    enum { N = W * H * 16 }; char line[8192]; void mtl_pso_line(char *, size_t);
+    static const int cs[3] = {S_CSF, S_CSU, S_CSI}; static const NVNformat f[3] = {NVN_FORMAT_RGBA32F, NVN_FORMAT_RGBA32UI, NVN_FORMAT_RGBA32I}; NVNtexture *t[3];
+    for (int i = 0; i < 3; i++) {
+        vka_shader *s = vka_shader_by_key(KEY(cs[i])), *sh[VKA_NSTAGE] = {[5] = s}; vka_layout l; CHECK(s); g_sh[cs[i]] = s;
+        if (i < 2) { CHECK(vka_layout_of(sh, 1, &l)); CHECK(vka_prepare_compute_pipeline(s, &l) == 1); }
+        ahead_key(program(-1, -1, cs[i]), KEY(cs[i]));
+        t[i] = TEX(f[i]); fill(N); for (size_t k = 3; k < N; k += 4) base[O_BUF + k] &= 0xBF; begin();   // (no NaN)
+        from_buf(t[i], NULL, 0, 0, 0, W, H, 1, 0); submit();
+    }
+    g_cscreate = vk.vkCreateComputePipelines; vk.vkCreateComputePipelines = w_cs;
+    for (int i = 0; i < 3; i++) {
+        g_ahead_cs = g_draw_cs = 0; g_ahead_ms = i == 1 ? 200 : 0; memset(out(0), 0xEE, N);
+        begin(); fetch(cs[i], handle(t[i], NULL, nearest()), 0, 0, W, 0);
+        for (int w = 0; !i && w < 500 && !g_ahead_cs; w++) usleep(10000);   // (recorded, not submitted: it is fetched all the same)
+        if (i) usleep(20000);
+        submit();
+        T(!memcmp(out(0), base + O_BUF, N), "ahead: the dispatch of program %d reads other texels", i);
+        T(g_ahead_cs == (i < 2) && g_draw_cs == (i == 2), "ahead: program %d made %d times by the background threads and %d by the drawing thread, expected %d and %d", i, g_ahead_cs, g_draw_cs, i < 2, i == 2);
+    }
+    vk.vkCreateComputePipelines = g_cscreate; mtl_pso_line(line, sizeof line);
+    T(strstr(line, "(DM_VK_CS_AHEAD): 2 fetched") && strstr(line, " 1 waited for"), "ahead: the counts are %s", strstr(line, "DM_VK_CS_AHEAD") ? strstr(line, "DM_VK_CS_AHEAD") : line);
+    if (!V.memu) { printf("LIMIT ahead: this driver draws mesh shaders itself\n"); g_limits++; return; }
+    for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
+    VkPipeline h[2]; VkPipelineLayout hl; CHECK(vka_memu_helpers(&h[0], &h[1], &hl)); CHECK(vka_prepare_mesh_pipeline(KEY(S_MS), vka_depth_zero() || V.clip_ctl ? 0 : 1) == 1);
+    vk.vkCreateComputePipelines = w_cs; g_ahead_cs = g_draw_cs = g_ahead_ms = 0; ahead_key(program(S_MS, S_FSF, -1), KEY(S_MS));
+    begin(); P(nvnCommandBufferBindProgram)(&cmd, program(S_MS, S_FSF, -1), 0xff); submit(); for (int w = 0; w < 500 && !g_ahead_cs; w++) usleep(10000);
+    int n = join_first(rt32(), S_MS, S_FSF, NVN_POLYGON_MODE_FILL, 64 * K); T(n == W * H, "ahead: the mesh draw covers %d pixels, expected %d", n, W * H);
+    T(g_ahead_cs == 1 && !g_draw_cs, "ahead: the mesh shader's compute form made %d times by the background threads and %d by the drawing thread, expected 1 and 0", g_ahead_cs, g_draw_cs);
+    vk.vkCreateComputePipelines = g_cscreate;
+}
 int nxhost_vk_prepare_parts(int (*limit)(void *), void *arg); int vka_memu_helpers(VkPipeline *, VkPipeline *, VkPipelineLayout *);
 static void g_parts(void) {
     if (!V.gpl) { printf("LIMIT parts: no pipeline libraries on this driver\n"); g_limits++; return; }
@@ -937,6 +984,7 @@ int main(int argc, char **argv) {
     setenv("DM_SCENE_HOLD", "1", 0);   // (read once: the group gputime)
     setenv("DM_VK_CLIP_CONTROL", "1", 0);   // (every other group uses the depth range 0 to 1, where it changes nothing)
     if (argc == 2 && (!strcmp(argv[1], "joins") || !strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) setenv("DM_VK_PSO_ASYNC", "2", 1);   // (read once: the group runs alone)
+    if (argc == 2 && !strcmp(argv[1], "ahead")) setenv("DM_VK_SHLIB", "./parts.dmsh", 1);
     if (argc == 2 && !strcmp(argv[1], "held")) { setenv("DM_VK_PREWARM", "2", 1); setenv("DM_VK_PREPARE_CACHED", "1", 0); }
     if (argc == 2 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3 && strcmp(argv[1], "held"); i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
@@ -948,8 +996,8 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}};
-    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
+        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
+    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
 }

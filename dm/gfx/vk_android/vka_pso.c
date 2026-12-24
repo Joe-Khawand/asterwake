@@ -522,11 +522,13 @@ int vka_pso_checkpoint(void) {
 void vka_gpl_line(char *out, size_t n);
 void vka_pso_async_line(char *out, size_t n);
 static int parts_line(char *out, size_t n);   // vka_parts.inc
+static void ca_wait(uint64_t key); static int ca_line(char *out, size_t n);   // vka_csahead.inc
 void mtl_pso_line(char *out, size_t n) {
     if (!n) return;
     int k = snprintf(out, n, "%llu graphics + %llu compute pipelines (%llu failed, %llu compute (program, layout) pairs not made for shared memory, %llu on the frame path), %llu set layouts, %.0f ms creating", (unsigned long long)g_ngfx, (unsigned long long)g_ncs,
                      (unsigned long long)g_nfail, (unsigned long long)g_ncs_over, (unsigned long long)g_frame_made, (unsigned long long)g_nlayouts, g_create_ms);
     if (k > 0 && (size_t)k < n) k += parts_line(out + k, n - (size_t)k);
+    if (k > 0 && (size_t)k < n) k += ca_line(out + k, n - (size_t)k);
     if (V.gpl && k > 0 && (size_t)k + 3 < n) { memcpy(out + k, "; ", 3); vka_gpl_line(out + k + 2, n - (size_t)k - 2); }
     size_t o = strlen(out); char a[1200]; vka_pso_async_line(a, sizeof a);
     if (a[0] && o + 2 < n) snprintf(out + o, n - o, "; %s", a);
@@ -3893,6 +3895,7 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
     ckey k; memset(&k, 0, sizeof k); k.cs = cs; k.layout = lay->layout; k.umask = umask; k.smask = smask;
     uint64_t h = fnv(&k, sizeof k, 1469598103934665603ull);
     int async = frame && !prewarm && cs_async_on();
+    if (!prewarm) ca_wait(cs->key);
     pthread_mutex_lock(&g_mu);
     gval *g = km_get(&g_cs, &k, h);
     if (g) {
@@ -4193,6 +4196,7 @@ void vka_pso_clean_exit(void) {
     pthread_mutex_unlock(&g_unf_mu);
 }
 #include "vka_parts.inc"
+#include "vka_csahead.inc"
 // The order of the bindings, before any shader is made (vka_vs_base; part_layout_of)
 int vka_importing;
 void vka_order_init(void) {

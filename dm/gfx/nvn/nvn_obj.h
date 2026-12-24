@@ -496,6 +496,7 @@ int mtl_registered_samp(int id, samp_par *out);
 void mtl_prog_release(prog_t *p);
 void mtl_prog_forget(const prog_t *p);   // program finalize, submit lock held: drop it from every queue's bindings
 void mtl_prog_retire(void *keys);   // a program's replaced or finalized key table (hle_nvn.c pk_publish): freed once no replay work queued before can read it
+void mtl_prog_bound(const prog_t *p);   // a program bound with a compute, task or mesh stage: its prepared pipeline is fetched now (Android)
 void mtl_prog_prefetch(const prog_t *p);   // loads a new program's shader libraries in the background (nvn_mtl.m)
 // New serial (> 0, globally increasing)
 uint64_t nvn_new_serial(void);

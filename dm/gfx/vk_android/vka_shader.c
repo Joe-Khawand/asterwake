@@ -1766,6 +1766,20 @@ void mtl_prog_prefetch(const prog_t *p) {
     if (n) vka_pso_libs_ahead(p->serial, key, n);
 }
 
+// nvnCommandBufferBindProgram with a compute, task or mesh stage, on the game's thread: the program's first bind queues its shaders (vka_csahead.inc). By its serial, in a
+// table that may forget (two serials of one slot): asked again, a shader whose pipeline is there costs its thread a lookup
+void mtl_prog_bound(const prog_t *p) {
+    enum { SEEN = 1 << 14 }; static _Atomic uint64_t seen[SEEN];
+    uint64_t s = p->serial; _Atomic uint64_t *e = &seen[s % SEEN]; uint8_t md[8];
+    if (!s || atomic_load_explicit(e, memory_order_relaxed) == s) return;
+    atomic_store_explicit(e, s, memory_order_relaxed);
+    for (unsigned i = 0; i < p->nstage && i < 6; i++) {
+        uint32_t size; const uint8_t *c = nvn_prog_ctl(p, i, &size);
+        if (c && size == NVN2_CAPTURE_SIZE && c[0x56] < 5) continue;   // (a vertex or pixel shader, as mtl_prog_prefetch reads it)
+        if (nvn_prog_key_ready(p, i, md)) vka_pso_cs_ahead(vka_shlib_key(md));
+    }
+}
+
 static int mem_read(uint64_t addr, void *out, size_t n) {
     if (vka_addr(addr, n, NULL, NULL, NULL)) { memcpy(out, (const void *)(uintptr_t)addr, n); return 1; }
     return !plat_mem_read(addr, out, n);

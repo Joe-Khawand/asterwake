@@ -2648,7 +2648,10 @@ NVN(nvnCommandBufferSetViewports, void, NVNcommandBuffer *c, int first, int n, c
 }
 NVN(nvnCommandBufferSetScissor, void, NVNcommandBuffer *c, int x, int y, int w, int h) { *REC(c, OP_SCISSOR, p_scissor) = (p_scissor){x, y, w, h}; }
 NVN(nvnCommandBufferSetDepthRange, void, NVNcommandBuffer *c, float n, float f) { *REC(c, OP_DEPTH_RANGE, p_depth_range) = (p_depth_range){n, f}; }
+__attribute__((weak)) void mtl_prog_bound(const prog_t *p) { (void)p; }
 NVN(nvnCommandBufferBindProgram, void, NVNcommandBuffer *c, const NVNprogram *p, int stages) {
+    enum { COMPUTE_TASK_MESH = 0xe0 };   // (the stage bits, as vka_draw.c reads them)
+    if (p && stages & COMPUTE_TASK_MESH) mtl_prog_bound((const prog_t *)p);
     *REC(c, OP_BIND_PROGRAM, p_bind_program) = (p_bind_program){(const prog_t *)p, stages};
 }
 // Only reserve the state's own bytes (nvn_obj.h p_bind_state).
