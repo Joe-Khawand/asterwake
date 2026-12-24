@@ -2548,6 +2548,28 @@ static int pw_saver_heavy(const pwrec *r) {
 static int pw_pick_on(void) { return VKA_ENV("DM_VK_PREWARM_PICK", 1) != 0; }
 static size_t *g_pw_order;
 static uint32_t g_pw_mesh;
+static pthread_mutex_t g_eta_mu; static vkpg_work g_prep_work;   // (with the hold's status, below)
+static vkpg_rec *g_pw_recs;   // by g_pw_order's place: what each build is expected to cost (NULL: no time left shown)
+// Which kind of work each picked record is, for the hold's time left (vkpg_work)
+static void pw_work(void) {
+    vkpg_rec *recs = malloc((size_t)g_pw_target * sizeof *recs);
+    if (!recs) return;
+    pthread_mutex_lock(&g_eta_mu);
+    for (uint32_t i = 0; i < g_pw_target; i++) {
+        pwrec r; memcpy(&r, g_pw_load + g_pw_order[i], sizeof r);
+        uint64_t h = vka_pw_hash(&r, g_pw_load + g_pw_order[i] + sizeof r);
+        pw_entry *entry = pw_slot(h ? h : 1);
+        uint32_t ms = entry ? entry->cost.peak_ms : 0;
+        recs[i] = (vkpg_rec){ms ? VKPG_TIMED : vka_pw_is_compute(r.kind) ? VKPG_COMPUTE : VKPG_GRAPHICS, ms};
+        vkpg_work_add(&g_prep_work, recs[i]);
+    }
+    pthread_mutex_unlock(&g_eta_mu);
+    g_pw_recs = recs;
+}
+static void pw_work_done(uint32_t i, uint64_t t0) {
+    if (!g_pw_recs || !t0) return;
+    pthread_mutex_lock(&g_eta_mu); vkpg_work_done(&g_prep_work, g_pw_recs[i], (now_ns() - t0) / 1e9); pthread_mutex_unlock(&g_eta_mu);
+}
 static int pw_order(int saver) {
     uint32_t n = g_pw_load_n, measured = 0, eligible = 0, max_sessions = 0, min_ms = 0;
     uint64_t min_sessions = 0;
@@ -2588,6 +2610,7 @@ static int pw_order(int saver) {
     free(items);
     if (ok) VLOGQ(pso, "prewarm order: %u/%u recipes with measured gameplay demand, %u selected (%u native mesh)", measured, n, g_pw_target, g_pw_mesh);
     else free(g_pw_order);
+    if (ok && g_pw_target) pw_work();
     if (ok && saver)
         VLOG("prewarm pick (DM_VK_PREWARM_PICK): %u of %u keys made ahead (sessions >= %llu of max %u, or >= %u ms, or heavy); %u left to first use",
              g_pw_target, n, (unsigned long long)min_sessions, max_sessions, min_ms, n - g_pw_target);
@@ -2733,8 +2756,9 @@ static int hc_seconds_left(void) {   // -1 no limit
 }
 // For the launcher (Native.prepareStatus, PrepareScreen): "<checked> <total> <seconds left or -1> <step> <builds being finished after a Skip, 0 none>" while the hold runs,
 // its whole count is known and it has run DM_VK_PREPARE_SHOW_MS, else "". One count over the hold's steps, the total fixed from its start: the recorded keys, the library's
-// compute entries still to make. Step: the first not yet taken in that order (0 recorded, 1 compute). The time left is the current step's pace (vkpg_eta_left)
-static pthread_mutex_t g_eta_mu = PTHREAD_MUTEX_INITIALIZER; static vkpg_eta g_prep_eta = {.step = -1};
+// compute entries still to make. Step: the first not yet taken in that order (0 recorded, 1 compute). The recorded keys' time left goes by kind
+// (vkpg_work_left; -1 until it can be told), the compute step's by its pace (vkpg_eta_left)
+static pthread_mutex_t g_eta_mu = PTHREAD_MUTEX_INITIALIZER; static vkpg_eta g_prep_eta = {.step = -1}; static vkpg_work g_prep_work;
 __attribute__((visibility("default"))) void nxhost_pso_prepare_status(char *buf, size_t n) {
     if (!n) return;
     buf[0] = 0;
@@ -2745,7 +2769,10 @@ __attribute__((visibility("default"))) void nxhost_pso_prepare_status(char *buf,
     uint32_t tot = g_pw_target + hc, done = atomic_load(&g_pw_checked) + hd;
     if (done > tot) done = tot;
     int step = atomic_load(&g_pw_checked) >= g_pw_target && hc;
-    pthread_mutex_lock(&g_eta_mu); int eta = vkpg_eta_left(&g_prep_eta, step, s, done, tot); pthread_mutex_unlock(&g_eta_mu);
+    pthread_mutex_lock(&g_eta_mu);
+    int eta = step ? vkpg_eta_left(&g_prep_eta, step, s, done, tot) : vkpg_work_left(&g_prep_work, g_pw_threads, hl > 0 ? 0 : hn);
+    pthread_mutex_unlock(&g_eta_mu);
+    if (!step && eta >= 0 && hl > 0) eta += (int)hc;   // (the library's compute step after it: its seconds)
     if (step) { int left = hc_seconds_left(); if (left >= 0 && eta > left) eta = left; }
     int lim = VKA_ENV("DM_VK_PREPARE_MAX_S", 0);
     if (lim > 0 && (eta < 0 || s + eta > lim)) eta = lim - s > 0 ? (int)(lim - s + 0.5) : 0;   // (a limit set ends the hold whatever is left: never promise more than that)
@@ -2995,8 +3022,10 @@ static void *pw_main(void *a) {
     uint32_t mem_mb = (uint32_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048);
     // Each build goes through the gate (gate_enter: the frame's compiles first, as many at once as memory allows, a known long one alone) and holds while another build
     // of the same shader runs (gate_hold); with DM_VK_PREWARM_OVERLAP=1 each thread builds on its own and holds while any long compile runs (DM_VK_PREWARM_HEAVY_MS)
-    for (;; atomic_fetch_add(&g_pw_checked, 1)) {
+    uint32_t rec = 0; uint64_t t_rec = 0;   // the record in work and since when
+    for (;; pw_work_done(rec, t_rec), atomic_fetch_add(&g_pw_checked, 1)) {
         pause_point();
+        t_rec = now_ns();
         uint64_t wait_start = 0;
         while (me > 0 && mem_mb && atomic_load(&g_pw_next) < n && atomic_load(&g_pw_checked) < n) {
             uint64_t available = mem_avail_mb();
@@ -3010,6 +3039,7 @@ static void *pw_main(void *a) {
         uint32_t i = me == 0 ? atomic_fetch_add(&g_pw_next_mesh, 1) : nm;   // the mesh thread: the next mesh record while there is one
         if (i >= nm) { uint32_t q = atomic_fetch_add(&g_pw_next, 1); i = nm + q; }
         if (i >= n) break;
+        rec = i;
         pwrec r; memcpy(&r, g_pw_load + offs[i], sizeof r);
         const uint8_t *kb = g_pw_load + offs[i] + sizeof r;
         vka_shader *sh[VKA_NSTAGE]; memset(sh, 0, sizeof sh); int bad = !vka_pw_rec_ok(&r, kb);

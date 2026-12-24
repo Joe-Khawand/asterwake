@@ -552,6 +552,34 @@ final class Ondevice {
         return true;
     }
 
+    private static final java.util.Set<String> repairs = java.util.concurrent.ConcurrentHashMap.newKeySet();   // files whose lost pack is made again: the next automatic look may start a whole Prepare
+
+    /**
+     * A prepared game whose pack no longer reads (a sudden restart, a damaged card) is prepared again by itself, into the same folder; what still fits is kept (PackService: the
+     * translated shaders). Only a pack the app made (appMade), once per process, and not beside a running game. → true when it runs, waits or is about to
+     */
+    static boolean autoRepair(MainActivity a, File dump, File packDir) {
+        if (panel == null || panel.a != a) return false;
+        if (liningUp(a, dump) || dump.getPath().equals(active(a))) return true;
+        if (gameRunning(a) || !autoTried.add("repair:" + dump.getPath())) return false;
+        android.util.Log.w("nxnative", "the pack " + packDir + " no longer reads: prepared again");
+        repairs.add(dump.getPath());
+        panel.picked(dump, true, packDir, false, true);
+        return true;
+    }
+
+    /** Whether the app made this pack, told without the pack's own lists (ownPack reads them): it lies where the app puts this file's, or its finished job says so. Off the main thread */
+    static boolean appMade(Context c, File dump, File packDir, String titleId) {
+        if (!packDir.isDirectory()) return false;   // gone, not damaged: may be the player's own doing
+        if (new File(packDir, "pack.tsv").isFile() && GameList.samePath(AppStorage.pack(c, dump, titleId).getPath(), packDir.getPath())) return true;
+        try {
+            Job j = Job.read(Job.fileOf(DumpCheck.workOf(dump, titleId)));
+            return j.ownsPack() && "done".equals(j.state()) && GameList.samePath(j.pack().getPath(), packDir.getPath());
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     /**
      * Whether the pack lists its shader pairs by an older rule than this app's search, or not at all: its files are searched again (split, pack), its code and shaders
      * stay. Only where the list is used: parts made before play. (A dump in two archives redoes everything for it: left out.) Reads files: off the main thread
@@ -1137,7 +1165,7 @@ final class Ondevice {
             // A finished job: its game goes into the list with its pack (once), and the card goes: Play is on the game's card
             if (ready && (job.gpuPhase() || !alive) && !addedKey(job).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(job);
             boolean was = view.getVisibility() == View.VISIBLE;
-            if (job == null || ready && !job.gpuPhase() && listed(job)) { keepScreen(false); view.setVisibility(View.GONE); placedFor = null; needSeen = null; needBase = false; closeSheet(); if (was) a.refresh(); return; }
+            if (job == null || (ready && !job.gpuPhase() || !alive && job.lostPack()) && listed(job)) { keepScreen(false); view.setVisibility(View.GONE); placedFor = null; needSeen = null; needBase = false; closeSheet(); if (was) a.refresh(); return; }
             view.setVisibility(View.VISIBLE);
             // The list puts this card where its game's card would be. When the card switches to another game's job, the list has to be rebuilt too.
             // That happens after an APK update: the card first shows another game's finished job, then a background shader update takes it over,
@@ -1376,6 +1404,7 @@ final class Ondevice {
 
         void checked(Found f, boolean start, File packOverride, boolean again, boolean card) {
             DumpCheck.Result r = f.r;
+            boolean repair = card && r.dump != null && repairs.remove(r.dump.getPath());   // autoRepair
             if (!r.ok()) {
                 if (card) return;
                 if (r.otherBuild) untested(r, start, packOverride, again);   // a build this app does not list: say so, and offer Try anyway
@@ -1425,7 +1454,7 @@ final class Ondevice {
                     // a damaged job.json or one of another format: a new job replaces it
                 }
             }
-            if (card && (f.pack == null || f.build != null)) return;   // an automatic update only updates the shaders of the card's own pack, when its code fits
+            if (card && !repair && (f.pack == null || f.build != null)) return;   // an automatic update only updates the shaders of the card's own pack, when its code fits
             // A pack already there (the picked pack folder, else beside the dump): what fits is kept
             if (f.pack != null) {
                 File pd = f.packDir;
@@ -1442,7 +1471,7 @@ final class Ondevice {
                 boolean builds = onLayer || r.buildKey == null && Pack.shaderLayerFills(pd, r.titleId, env);   // what is missing is built while the game runs (else it plays on the older shaders as they are)
                 ShaderState.Need need = ShaderState.need(onLayer, older, code, shaders);
                 if (need == ShaderState.Need.NOTHING) { adopt(r, pd, false, false, card, start && f.wantShaders); return; }
-                if (card && need == ShaderState.Need.CODE_AND_SHADERS) return;   // an automatic update never starts a whole Prepare: the card says what is needed
+                if (card && !repair && need == ShaderState.Need.CODE_AND_SHADERS) return;   // an automatic update never starts a whole Prepare: the card says what is needed
                 String why = (f.build != null ? f.build + "\n\n" : code ? Tx.s(R.string.prepare_the_pack_s_game_code_2) : "") + (lp != null ? lp + "\n\n" : "");
                 int delta = shaders ? deltaShaders(pd, r.titleId) : -1;
                 Profile scanned = Pack.profileFor(pd, r.titleId);
@@ -1487,6 +1516,7 @@ final class Ondevice {
                     Job j = Job.create(r, AppStorage.pack(a, r.dump, r.titleId), covered && !all);
                     if (packOverride != null) j.pack(packOverride);
                     if (!writable(j)) return;
+                    j.automatic(card);
                     j.save();
                     select(j);
                     show();

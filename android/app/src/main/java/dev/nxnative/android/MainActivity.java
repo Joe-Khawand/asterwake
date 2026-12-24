@@ -1967,6 +1967,7 @@ public final class MainActivity extends Activity {
         boolean legacy;        // ... or only one made before versioned updates, played with a warning (Pack.legacyLibrary)
         boolean onDemand;      // no library to play on at all, but the shader layer covers the game: Play starts it and the shaders are built as it runs (Pack.shadersOnDemand); Prepare shaders is optional
         boolean anyway;        // Play still starts it after a warning (an untested game version, another version's RomFS: MainActivity.launch)
+        boolean lost;          // the app's own pack no longer reads: prepared again by itself (Ondevice.autoRepair)
         boolean resume;        // a Prepare beside the dump stopped part way: the button continues it
         boolean repick;        // the game's file is gone (GameFile): the button picks it again
         File saveGone;         // the picked save folder is gone: the button asks (the app's save, or pick the folder again)
@@ -2007,6 +2008,7 @@ public final class MainActivity extends Activity {
             Job j = stoppedJob(gd, g.titleId);
             Problem s = new Problem(j != null ? Tx.s(R.string.home_preparing_not_finished) : dump ? Tx.s(R.string.home_needs_preparing) : p == null ? Tx.s(R.string.home_no_pack) : Tx.s(R.string.home_pack_unfinished), dump || j != null);
             s.resume = j != null;
+            s.lost = dump && j == null && Ondevice.appMade(this, gd, pd, g.titleId);
             s.reason = dump || j != null ? PrepareText.needsPreparing(pd.isDirectory() && readError != null && new File(pd, "pack.tsv").isFile(), unfinished != null, j != null)
                     : Tx.s(R.string.home_this_game_has_no_pack_3);
             s.detail = (j != null ? j.statusText(false) + "\n\n" : "") + (readError != null ? readError : "The code of " + unfinished + " is not whole: replacing it did not finish.")
@@ -2149,6 +2151,8 @@ public final class MainActivity extends Activity {
                     st.setOnClickListener(v -> play.performClick());   // the state chip does what the state needs
                     st.setContentDescription(play.label.getText() + ": " + st.getText());
                 }
+                if (problem != null && problem.lost && !lacksAccess(g) && Ondevice.autoRepair(this, new File(g.gameDir), new File(g.packDir)))
+                    state(st, GroupsHome.after(this, g.titleId, false, false), R.color.bn_accent, ST_WORKING);
                 if (!Boolean.FALSE.equals(code)) return;
                 // The app's own pack whose code older tools made (an APK update changed the rewriter or the profile's patches): updated in the background, no question;
                 // the card says so like a shader update. Play stays on: the new code is swapped in only when the rewrite is complete

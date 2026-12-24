@@ -651,6 +651,13 @@ final class Job {
         } catch (IOException e) { return false; }
     }
 
+    /** A finished job whose pack no longer reads (a sudden restart can leave its lists as zeros): not ready, whatever the job says */
+    boolean lostPack() {
+        if (!"done".equals(state())) return false;
+        try { return Pack.read(pack()).unfinishedModule() != null; }
+        catch (IOException e) { return true; }
+    }
+
     synchronized String gpuStepText() {
         String message = note(PACK);
         return message.isEmpty() ? Tx.s(R.string.prepare_gpu) : message;
@@ -900,6 +907,7 @@ final class Job {
         switch (s) {
             case "done":
                 if (outdated()) return Tx.s(R.string.home_shaders_need_one_update);
+                if (lostPack()) return Tx.s(R.string.home_needs_preparing);
                 String lacks = Pack.incomplete(pack(), titleId());
                 return (codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
             case "failed": return PrepareText.failedText(stepText(current()), error(), o.has("fix"));

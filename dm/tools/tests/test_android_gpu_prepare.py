@@ -747,6 +747,7 @@ class ProgressTest {
         job = (android / 'ondevice/java/dev/nxnative/android/Job.java').read_text()
         done = job[job.index('case "done":', job.index('String statusText(')):]
         self.assertLess(done.index('if (outdated()) return'), done.index('prepare_ready_to_play_2'))
+        self.assertLess(done.index('if (lostPack()) return'), done.index('prepare_ready_to_play_2'))
         screen = (android / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
         self.assertIn('measuring = optionalGpu && (compute == null || !compute.measures())', screen)
         self.assertIn('outdated ? Tx.s(R.string.game_update_shaders) : "done".equals(st) ? Tx.s(R.string.prepare_prepared)', screen)
@@ -755,6 +756,34 @@ class ProgressTest {
         main = (android / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
         launch = main[main.index('home_turn_on_and_play'):main.index('home_start_anyway')]
         self.assertEqual(launch.count('Ondevice.prepareNow(this, gd, false)'), 2)
+
+    def test_a_lost_pack_is_not_ready(self):
+        """A finished job whose pack.tsv a sudden restart left as zeros, cut short or took away said "Ready to play." with no Play, and nothing repaired it (Burnout, Dev 795)"""
+        android = REPO / 'android/app/src'
+        job = (android / 'ondevice/java/dev/nxnative/android/Job.java').read_text()
+        lost = job[job.index('    boolean lostPack() {'):job.index('    synchronized String gpuStepText() {')]
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'Lost.java'
+            src.write_text("""import java.io.*;
+class Pack { String half; String unfinishedModule() { return half; }
+    static Pack read(File f) throws IOException { if (f.getName().equals("bad")) throw new IOException("zeros"); Pack p = new Pack(); p.half = f.getName().equals("half") ? "main" : null; return p; } }
+public class Lost { String state, name; String state() { return state; } File pack() { return new File(name); }
+""" + lost + """    static boolean of(String s, String n) { Lost l = new Lost(); l.state = s; l.name = n; return l.lostPack(); }
+    public static void main(String[] a) { System.out.print(of("done", "bad") + " " + of("done", "half") + " " + of("done", "good") + " " + of("running", "bad")); } }
+""")
+            subprocess.run(['javac', '-d', d, str(src)], check=True)
+            out = subprocess.run(['java', '-cp', d, 'Lost'], check=True, capture_output=True, text=True).stdout
+        self.assertEqual(out, 'true true false false')
+        screen = (android / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
+        self.assertIn('(ready && !job.gpuPhase() || !alive && job.lostPack()) && listed(job)', screen, "the game's own card shows, which says what it needs")
+        checked = screen[screen.index('        void checked('):screen.index('        void askPrepare(')]
+        for line in checked.splitlines():   # an automatic look still never starts a whole Prepare, but for a pack that is lost
+            if 'if (card &&' in line and ('f.pack == null' in line or 'CODE_AND_SHADERS' in line):
+                self.assertIn('!repair', line)
+        repair = screen[screen.index('static boolean autoRepair('):]
+        repair = repair[:repair.index('\n    }')]
+        self.assertIn('gameRunning(a) || !autoTried.add("repair:"', repair, 'not beside a game, and once')
+        self.assertIn('Ondevice.autoRepair(', (android / 'main/java/dev/nxnative/android/MainActivity.java').read_text())
 
     def test_play_starts_during_a_renewal(self):
         """Play asks by what was built once, and the note is taken before the pass opens the record (Mario Kart World on Dev 758 asked for the 57 s of a renewal)"""
