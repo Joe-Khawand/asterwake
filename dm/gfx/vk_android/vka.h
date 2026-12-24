@@ -410,18 +410,21 @@ void vka_imem_avoid(const void *const *blks, int n);   // blocks no image is pla
 uint64_t vka_imem_allocations(void);   // VkDeviceMemory objects the images hold (blocks + dedicated)
 typedef struct vka_img {
     uint64_t serial; const uint8_t *mem; nvn_texdesc d; nvn_texlayout L;
+    // What every prepare after a CPU write reads of every live image, thousands of them (vka_tex_prepare): side by side, with mem and L before them, in 3 cache lines
+    // instead of the 7 they were spread over. Explained where the rest of their subjects are, below
+    int track, gpu_owned, is_video, wbf_waiting, wb_pending, vtrack, vretry, vbind, pdead;
+    uint64_t stamp, wb_fence, pgen, pfin, vep; const void *span, *pool, *vpool;
     VkImage img; vka_imem m; vka_fmt f; VkImageUsageFlags usage; VkImageAspectFlags aspect;
     uint32_t w, h, depth, layers, levels, samples; uint64_t bytes;
     uint8_t half;            // w and h are half the texture's (vklr_half_map): a pass over it halves its viewports and scissors, copies leave it out
     VkImageCreateFlags cflags; uint32_t nvf; VkFormat vf[6];   // as created: flags and the view format list (none: nvf 0), for imageless framebuffers (DM_VK_CLASSIC_RP)
-    int refs, inited, gpu_owned, cpu_dirty;
+    int refs, inited, cpu_dirty;
     uint64_t wseq; uint8_t twin;   // the order of its last GPU write among all images; another image holds the same storage in another format (vka_tex.c "Twin images")
     uint64_t block_source;    // RT serial with the same blocks; UINT64_MAX = ambiguous prior writers
     uint8_t block_writer;     // a compressed texture over the same storage reads this attachment's texels as blocks
     uint8_t block_wrote;      // a draw with colour writes, a clear or a copy wrote it (pass setup alone does not): a later compressed texture over it catches up from it
     uint8_t block_stale;      // a compressed texture that missed its render target's earlier blocks: never loaded back into the target
     uint8_t sup_kind;        // DM_VK_SUP_DIAG: the last write seen in sup_frame, or just a binding
-    int is_video;
     uint32_t zfew;           // depth layers (bit = layer % 32) whose last pass alone had only a few draws (vka_draw.c DM_VK_ZCLEAR_DRAW)
     uint64_t last_frame;
     uint64_t wr_frame, wr_prev;   // last two frames with a GPU write or target bind (vka_img_written): vka_draw.c pass_redrawn
@@ -444,12 +447,12 @@ typedef struct vka_img {
     int holds;               // references taken from outside the recording thread (vka_tex_acquire / vka_tex_ref: the present, frame generation, capture), which read img unlocked: the image is not remade while held (img_storage_upgrade)
     // Content from guest storage (vka_tex.c storage_mode): track = re-uploaded when the CPU writes its pages (write-protected after each upload, nvn_dirty.c),
     // stamp = the dirty-page generation taken before the last upload, span = the tracked pool range that holds the storage
-    int track, wb_pending; uint64_t stamp; const void *span;
+    // (with the other fields of the prepare's scan, above)
     int follow, gpr_in; uint64_t up_rp;   // tracked by cpu_storage alone; in the set of GPU-drawn ranges (vka_gpuranges.h); the submission (vka_rp_fence) of its last upload
     uint64_t mip_serial;     // newest texture bound over the chain as a color target
     uint64_t mip_pgen;       // generation at the first upload of a minimally tiled mip chain
-    uint64_t wb_fence;       // the fence of the submission that holds the last copy of its GPU content back into its storage (vka_tex_writeback; 0: none): vka_wbfollow.h
-    int wbf_waiting;         // the prepare's last scan found it waiting for that copy-back; a scan that only runs for waiting images visits just these (wbf_visit)
+    // wb_fence: the fence of the submission that holds the last copy of its GPU content back into its storage (vka_tex_writeback; 0: none): vka_wbfollow.h
+    // wbf_waiting: the prepare's last scan found it waiting for that copy-back; a scan that only runs for waiting images visits just these (wbf_visit)
     int wt;                  // the game writes it through WriteTexels (vka_tex.c mtl_tex_write_region): never tracked again
     uint64_t edge_h[2]; int edged;
     uint64_t drawn_seq;      // the buffer writes recorded before its last draw (gw_t.seq)
@@ -462,9 +465,9 @@ typedef struct vka_img {
     uint64_t gw_seen; int from_mem; uint64_t head, up_fence; uint8_t *snap;   // head, up_fence: DM_VK_NANSCAN's storage watch   // the newest GPU write into guest memory its last upload included (vka_tex.c gw_t); content from guest storage (ST_TRACK / ST_FILL)
     // In a sparse virtual pool (hle_nvn.c nvn_sparse_*): the storage is read through the pool's 4 KB page table, never at mem (unmapped pages there are inaccessible);
     // vtrack = re-uploaded when a mapping in its range or a physical page behind it changes, vgen = the page table's generation at the last upload
-    const void *vpool; int vtrack, vretry; uint64_t vgen;
+    uint64_t vgen;
     uint64_t vfail_gen, vfail_stamp;   // only during an incomplete sparse update, to ignore unrelated writes after a retry
-    int vbind;               // a GPU-written sparse texture's residency image (vka_tex.c sparse_gpu): its tiles follow the mappings (sparse_bind), nothing uploaded
+    // vbind: a GPU-written sparse texture's residency image (vka_tex.c sparse_gpu): its tiles follow the mappings (sparse_bind), nothing uploaded
     // base: the texture's finer levels left out of the image (vka_tex.c sparse_base): image level 0 is the texture's level base, made only of the levels where pages are mapped.
     // Texture levels in views, render targets and copies go through vka_img_lv
     // vmin: the texture level its sampled views start at (vka_tex.c sparse_base: the finest level from which every level is wholly mapped)
@@ -481,7 +484,6 @@ typedef struct vka_img {
     uint8_t pool_fit;        // its memory requirements fit its storage in the pool (vka_tex_alias_stats): type, size and alignment
     // pool: the texture's pool at the image's creation, pgen its Initialize serial then (hle_nvn.c nvn_pool_live; 0: none or not live); pfin: nvn_pool_fin at the last check;
     // pdead: that pool was finalized since (vka_tex.c img_pool_dead): its storage is not read again
-    const void *pool; uint64_t pgen, pfin; int pdead;
     uint8_t dcap;            // a sparse texture's dense image whose finer levels DM_VK_SPARSE_DENSE_MB left out (vka_tex.c dense_floor)
     struct vka_img *zold;    // the zero-shared image it left while a holder had it (vka_tex.c img_own): destroyed once holds drop to 0
     // Large images (DM_VK_BIGIMG_MB, vka_tex.c "Large images"): draws that bound it for sampling, other textures found over its storage (the first serials)
@@ -494,7 +496,7 @@ typedef struct vka_img {
     uint8_t saver_recurs;   // made again soon after the RAM saver evicted its texture: the saver takes it only after VKTL_SHIELD_WINDOW frames unused (vka_texlimit.h vktl_gone_*)
     // The texture cache's own bookkeeping (vka_tex.c "Live images"): its place in the live list + 1 (0: not in it), the next live image in its storage address's chain,
     // and the video pool registrations count (dm_codec_video_epoch) at which it was last checked for lying in a video pool
-    int live_ix; struct vka_img *mnext; uint64_t vep;
+    int live_ix; struct vka_img *mnext;
     uint32_t smap_n;   // its entries in the serial map (vka_smap.h: vksm_del_im stops after them), under g_tmu
     uint32_t pk;       // a prune candidate's index + 1 while prune_ids_gather gathers its texture IDs
     uint8_t *vmins;   // sampled sparse 2D array: first wholly mapped level in each layer, when finer than vmin is possible

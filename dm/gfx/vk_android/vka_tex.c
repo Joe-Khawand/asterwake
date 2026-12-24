@@ -7370,8 +7370,10 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         int retry = g_sparse_wait; g_sparse_wait = 0;
         seen = now; vseen = vnow; vw_seen = vw; ve_seen = ve; g_wbf_wait = 0;
         static prune_ent unused[REUP_UNUSED_MAX]; int nunused = 0;
+        enum { SCAN_AHEAD = 8, SCAN_BYTES = offsetof(vka_img, vpool) + sizeof(void *) };   // (each image is an allocation of its own: read ahead, or every one waits for memory)
         for (int i = 0; i < g_nlive; i++) {
             vka_img *im = g_live[i];
+            if (i + SCAN_AHEAD < g_nlive) for (size_t o = 0; o < SCAN_BYTES; o += 64) __builtin_prefetch((const char *)g_live[i + SCAN_AHEAD] + o);
             uint64_t need = va_scan && im->vtrack && !im->gpu_owned && !im->vretry ? sparse_need(im) : 0;
             int finer = need && need <= space;   // sparse_refresh checks again after earlier images took their share
             if (need && !finer && !img_pool_dead(im)) sparse_wait_va(need);
