@@ -1660,7 +1660,8 @@ NVN(nvnTextureGetTextureAddress, NVNtextureAddress, const NVNtexture *t) { const
 // range onto the free list (main+0x1945b10). Buffers allocated after that overlap live ones: copies read staging bytes other copies had overwritten, and sprites broke into slivers,
 // went missing, or flickered every fourth frame (the upload ring's period). The hardware's formula is not known; this one grows with the texture: 8 bytes per 32x32 tile and layer,
 // at least 256
-static size_t zcull_size(const nvn_texdesc *d) {
+static size_t zcull_size(const nvn_texdesc *d) {   // none for a format without depth, as on the console
+    if (d->format < NVN_FORMAT_DEPTH16 || d->format > NVN_FORMAT_DEPTH32F_STENCIL8) return 0;
     uint64_t tiles = (uint64_t)((d->width + 31) / 32) * ((d->height + 31) / 32) * (d->depth ? d->depth : 1);
     return tiles ? (size_t)((tiles * 8 + 0xff) & ~0xffull) : 0x100;
 }
