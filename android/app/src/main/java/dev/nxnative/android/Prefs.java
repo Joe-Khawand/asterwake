@@ -320,7 +320,7 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"npu_enabled", "npu_flow", "npu_fsr", "npu_mlfg", "window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "driver_features", "skip_query_waits", "gpu_ts", "gpu_diagnostics", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "ram_saver2", "ram_saver_level", "ram_saver_killed", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "quiet_lower_screen", "custom_card"};
+    static final String[] GAME_SETTINGS = {"pad_deadzone", "stick_sens", "memory_notice", "npu_enabled", "npu_flow", "npu_fsr", "npu_mlfg", "window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "driver_features", "skip_query_waits", "gpu_ts", "gpu_diagnostics", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "ram_saver2", "ram_saver_level", "ram_saver_killed", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "quiet_lower_screen", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -631,6 +631,36 @@ final class Prefs {
     static void motionSens(Context c, String titleId, Integer v) {
         if (v == null) of(c).edit().remove(gameKey("motion_pct", titleId)).commit(); else of(c).edit().putInt(gameKey("motion_pct", titleId), MOTION_PCT[v]).commit();
     }
+    /** A gamepad's sticks: the dead zone in percent of full tilt (DM_PAD_DEADZONE) and the sensitivity in percent (DM_PAD_STICK_SENS). Settings' default, then each
+     *  game's own; read when the game starts, and passed only where it is not the host's own value */
+    static final int DEADZONE_DEFAULT = 10, DEADZONE_MAX = 50, STICK_DEFAULT = 100, STICK_MIN = 50, STICK_MAX = 200;
+    static int deadzone(Context c) { return clampPct(of(c).getInt("pad_deadzone", DEADZONE_DEFAULT), 0, DEADZONE_MAX); }
+    static void deadzoneDefault(Context c, int pct) { of(c).edit().putInt("pad_deadzone", clampPct(pct, 0, DEADZONE_MAX)).commit(); }
+    static int deadzone(Context c, String titleId) { return clampPct(of(c).getInt(gameKey("pad_deadzone", titleId), deadzone(c)), 0, DEADZONE_MAX); }
+    static boolean ownDeadzone(Context c, String titleId) { return of(c).contains(gameKey("pad_deadzone", titleId)); }
+    /** null: back to Default (follows Settings) */
+    static void deadzone(Context c, String titleId, Integer pct) {
+        if (pct == null) of(c).edit().remove(gameKey("pad_deadzone", titleId)).commit(); else of(c).edit().putInt(gameKey("pad_deadzone", titleId), clampPct(pct, 0, DEADZONE_MAX)).commit();
+    }
+    static int stickSens(Context c) { return clampPct(of(c).getInt("stick_sens", STICK_DEFAULT), STICK_MIN, STICK_MAX); }
+    static void stickSensDefault(Context c, int pct) { of(c).edit().putInt("stick_sens", clampPct(pct, STICK_MIN, STICK_MAX)).commit(); }
+    static int stickSens(Context c, String titleId) { return clampPct(of(c).getInt(gameKey("stick_sens", titleId), stickSens(c)), STICK_MIN, STICK_MAX); }
+    static boolean ownStickSens(Context c, String titleId) { return of(c).contains(gameKey("stick_sens", titleId)); }
+    /** null: back to Default (follows Settings) */
+    static void stickSens(Context c, String titleId, Integer pct) {
+        if (pct == null) of(c).edit().remove(gameKey("stick_sens", titleId)).commit(); else of(c).edit().putInt(gameKey("stick_sens", titleId), clampPct(pct, STICK_MIN, STICK_MAX)).commit();
+    }
+    private static int clampPct(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+    static void stickEnv(Context c, String titleId, java.util.List<String> env) {
+        int dz = deadzone(c, titleId), sens = stickSens(c, titleId);
+        if (dz != DEADZONE_DEFAULT) env.add("DM_PAD_DEADZONE=" + dz / 100f);
+        if (sens != STICK_DEFAULT) env.add("DM_PAD_STICK_SENS=" + sens / 100f);
+    }
+
+    /** The notice that a game wants more memory, hidden by the player for this game: what it was about (GameActivity.warnKey), "" = shown. A driver change shows it again */
+    static String memoryNotice(Context c, String titleId) { return of(c).getString(gameKey("memory_notice", titleId), ""); }
+    /** null: shown again */
+    static void memoryNotice(Context c, String titleId, String key) { put(c, gameKey("memory_notice", titleId), key); }
     static boolean gpuDiagnostics(Context c, String titleId) { return of(c).getBoolean(gameKey("gpu_diagnostics", titleId), false); }
     static void gpuDiagnostics(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("gpu_diagnostics", titleId), on).commit(); }
     static boolean pauseOnReturn(Context c, String titleId) { return of(c).getBoolean(gameKey("pause_return", titleId), true); }

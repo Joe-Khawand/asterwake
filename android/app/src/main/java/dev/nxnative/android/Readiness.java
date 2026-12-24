@@ -174,6 +174,12 @@ final class Readiness {
         return out;
     }
 
+    /** Whether memory is all that is missing: the one notice a player may hide, since many games run with less than they ask for (asterwake#62) */
+    static boolean memoryOnly(List<Check> fails) {
+        for (Check c : fails) if (!"ram_gib".equals(c.fact)) return false;
+        return !fails.isEmpty();
+    }
+
     /** The game's status on Android (its readiness.tsv status row): a game in bring-up gets a warning of its own, whatever the phone has */
     static Check status(String status) {
         if (status == null || status.isEmpty() || status.equals("playable")) return null;

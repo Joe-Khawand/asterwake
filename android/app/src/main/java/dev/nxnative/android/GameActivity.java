@@ -746,6 +746,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // (Game settings › Texture detail is the Advanced rows DM_VK_TEX_SOFT and DM_VK_TEX_SOFT_LEVELS: they come with the Advanced lines; unset, Automatic: full detail until memory runs short)
         String padMap = Prefs.padMap(this, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names
         if (!padMap.isEmpty()) env.add("DM_PAD_MAP=" + padMap);
+        Prefs.stickEnv(this, id, env);   // the sticks' dead zone and sensitivity (env.txt lines come later and win)
         env.add("DM_MOTION_SENS=" + Prefs.motionFactor(this, id));   // Game settings › Controls › Motion sensitivity (the phone's gyro, 50 % unless the player chose; env.txt lines come later and win)
         if (Prefs.stretch(this, id)) env.add("DM_VK_STRETCH=1");   // Game settings › Display › Stretch to screen (or the in-game panel's Picture rows)
         String aspect = Prefs.aspect(this, id), variant = aspect == null || Profile.of(id) == null ? null : Profile.of(id).aspectVariant(aspect);
@@ -866,7 +867,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         List<Readiness.Check> fails = Readiness.of(l, Readiness.Status.FAIL), warns = Readiness.of(l, Readiness.Status.WARNING);
         String gpu = "GPU: " + Readiness.gpu(f) + "\nMemory: " + f.get("ram_gib") + " GiB as Android reports it.";
         // The notice is short (what is missing, by name); Details has each item's sentence, the GPU and Copy report
-        if (!fails.isEmpty()) {
+        boolean memoryOnly = Readiness.memoryOnly(fails);
+        if (memoryOnly && warnKey(f, fails).equals(Prefs.memoryNotice(this, id))) {   // the player hid it for this game; the log and Settings › Readiness check still say it
+            triedAnyway = true;
+            start();
+        } else if (!fails.isEmpty()) {
             StringBuilder m = new StringBuilder(Tx.s(R.string.game_missing));
             for (Readiness.Check c : fails) m.append(c.title).append(", ");
             m.setLength(m.length() - 2);
@@ -878,7 +883,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (placed && drv == null && !custom) m.append(".\n\n").append(Tx.s(R.string.err_gpu_no_placed_maps));
             else if (placed) m.append(".\n\n").append(Tx.s(drv == null ? R.string.err_gpu_driver_black_pick_custom : R.string.err_gpu_driver_black_pick_system, drv == null ? Tx.s(R.string.common_system) : drv.label()));
             else m.append(".\n\n").append(Tx.s(custom ? R.string.err_may_stop_custom_driver : R.string.err_may_stop));
-            readinessDialog(Tx.s(R.string.game_not_ready_for_this_game), m.toString(), details(fails, warns, gpu), report, placed ? Tx.s(R.string.game_start_anyway_black_screen) : Tx.s(R.string.prepare_try_anyway_3), true);
+            readinessDialog(Tx.s(R.string.game_not_ready_for_this_game), m.toString(), details(fails, warns, gpu), report, placed ? Tx.s(R.string.game_start_anyway_black_screen) : Tx.s(R.string.prepare_try_anyway_3), memoryOnly ? warnKey(f, fails) : null);
         } else {   // warnings only ("Ready, with limits"): no notice at the start, it stopped every start; the log has the line (readinessLine) and Settings › Readiness check the details
             start();
         }
@@ -892,20 +897,20 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return m.append(gpu).toString();
     }
 
-    /** What the notice was about (the warnings, the GPU and driver): "Don't show again" holds until one of them changes */
-    private static String warnKey(Map<String, String> f, List<Readiness.Check> warns) {
+    /** What the notice was about (the missing items, the GPU and driver): "Don't show again" holds until one of them changes */
+    private static String warnKey(Map<String, String> f, List<Readiness.Check> items) {
         StringBuilder s = new StringBuilder(Readiness.gpu(f));
-        for (Readiness.Check c : warns) s.append('|').append(c.title);
+        for (Readiness.Check c : items) s.append('|').append(c.title);
         return Integer.toHexString(s.toString().hashCode());
     }
 
     /**
-     * The start-up notice. Required items missing: Try anyway, Back, Details. Only degraded items: Continue (one tap), with "Don't show this again" (until the GPU,
-     * the driver or the warnings change), Back and Details; Settings › Readiness check shows the details again at any time.
+     * The start-up notice, for required items that are missing: Try anyway, Back, Details. hideKey: "Don't show this again" is offered and keeps this key (warnKey);
+     * null when something other than memory is missing too, which no player should start past unseen
      */
-    private void readinessDialog(String title, String msg, String details, String report, String go, boolean required) {
+    private void readinessDialog(String title, String msg, String details, String report, String go, String hideKey) {
         String id = titleId();
-        android.widget.CheckBox again = required ? null : new android.widget.CheckBox(this);
+        android.widget.CheckBox again = hideKey == null ? null : new android.widget.CheckBox(this);
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(title).setCancelable(false).setNeutralButton(Tx.s(R.string.game_details), null);
         if (again == null) b.setMessage(msg);
         else {
@@ -924,9 +929,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             b.setView(sv);
         }
         b.setPositiveButton(go, (d, w) -> {
-            if (again != null && again.isChecked())
-                Prefs.of(this).edit().putString(Prefs.gameKey("readiness_seen", id), warnKey(rFacts, Readiness.of(rChecks, Readiness.Status.WARNING))).apply();
-            triedAnyway = required;
+            if (again != null && again.isChecked()) Prefs.memoryNotice(this, id, hideKey);
+            triedAnyway = true;
             start();
         });
         b.setNegativeButton(Tx.s(R.string.common_back), (d, w) -> end());
