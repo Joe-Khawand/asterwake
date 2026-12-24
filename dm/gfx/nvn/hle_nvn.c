@@ -650,7 +650,7 @@ static inline void shp_bind(int k, uint64_t a, uint64_t n) {
     if (!a) return;
     if (__builtin_expect(atomic_load_explicit(&g_shp_n, memory_order_relaxed) != 0, 0)) shp_bind_slow(k, a, n);
 #ifdef __ANDROID__
-    if ((k == SHK_SSBO || k == SHK_IND || ((k == SHK_COPY || k == SHK_CLEAR || k == SHK_UPDATE || k == SHK_IBUF) && n)) &&
+    if ((k == SHK_SSBO || k == SHK_IND || ((k == SHK_COPY || k == SHK_CLEAR || k == SHK_UPDATE || k == SHK_IBUF || k == SHK_UBO) && n)) &&
         a >= atomic_load_explicit(&g_vp_lo, memory_order_relaxed) && a < atomic_load_explicit(&g_vp_hi, memory_order_relaxed))
         sparse_buffer_need(a, n);
 #endif
@@ -1605,6 +1605,9 @@ NVN(nvnTextureInitialize, NVNboolean, NVNtexture *t, const NVNtextureBuilder *b)
     if (o->mem && o->d.target == NVN_TEXTURE_TARGET_BUFFER && tbuf_place) {   // the GPU reads and writes a buffer texture's storage itself (vka_tbuf.c: a texel buffer view over it, or rows copied from it)
         int bw, bh, bpb = nvn_fmt_bpb(o->d.format, &bw, &bh); uint64_t n = bpb > 0 ? (uint64_t)o->d.width * (uint64_t)bpb : 0;
         mtl_pool_need(o->mem, n > o->L.size ? n : o->L.size, "a buffer texture");
+#ifdef __ANDROID__
+        if (s->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) sparse_buffer_address((uintptr_t)o->mem, n > o->L.size ? n : o->L.size);
+#endif
     }
     {   // DM_NVN_TEXINFO=WxH also logs every texture of that size as it is initialized (render targets included): which ones share storage, and how their descriptions differ
         static int ti = -1; static uint32_t tw, th;

@@ -1496,11 +1496,28 @@ static int texstats_handles(uint64_t fs, const vka_res *r, int n, vka_img **ims,
     return m;
 }
 int vka_mesh_on(void) { return V.mesh && !V.memu; }
+// A uniform buffer over virtual pages that lie apart, or that reaches a hole (it reads zeros there)
+// ponytail: the CPU's bytes, so what the GPU wrote and has not finished is missing; copy the pieces on the GPU if a game fills such constants with it
+static int ubo_gather(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
+    vka_span s; if (!vka_scratch(size, V.ub_align, &s)) return 0;
+    for (uint64_t at = 0, k; at < size; at += k) {
+        VkBuffer b; VkDeviceSize o; uint64_t p; uint8_t *to = (uint8_t *)s.ptr + at;
+        k = vka_buffer_run(addr + at, size - at, &b, &o, &p);
+        if (k && cpu_read(p, to, (size_t)k)) continue;
+        if (!k) { k = 4096 - (addr + at) % 4096; if (k > size - at) k = size - at; }
+        memset(to, 0, (size_t)k);
+    }
+    *bi = (VkDescriptorBufferInfo){s.buf, s.off, size}; return 1;
+}
 // A uniform buffer: bound in place when Vulkan's offset alignment allows (and no inline update is deferred over it in the open pass), else a scratch copy
 static int ubo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
     if (!size || size > V.ub_range) size = size ? V.ub_range : 65536 < V.ub_range ? 65536 : V.ub_range;
-    VkBuffer b; VkDeviceSize o;
-    uint64_t run = vka_addr_run(addr, size, &b, &o);
+    VkBuffer b; VkDeviceSize o; uint64_t physical;
+    uint64_t run = vka_buffer_run(addr, size, &b, &o, &physical);
+    if (run && physical != addr) {   // in a virtual pool: at its pages' own address, or a copy when they lie apart
+        if (run < size) return ubo_gather(addr, size, bi);
+        addr = physical;
+    }
     if (UB.n && vka_ub_overlaps(addr, run ? run : size)) {
         uint64_t sz = run && run < size ? run : size;
         if (V.ub_shadows) {

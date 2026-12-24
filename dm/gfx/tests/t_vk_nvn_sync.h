@@ -222,6 +222,20 @@ static void g_virtual(void) {
     MAP(4 * PG, &ph, 7 * PG, PG); MAP(6 * PG, &ph, 7 * PG, PG); begin(); P(nvnCommandBufferClearBuffer)(&cmd, va + 4 * PG, PG, 0x5A5A5A5A); submit(); VREAD(6 * PG, 0x5A5A5A5A, "through a page's second address"); T(((uint32_t *)(pm + 7 * PG))[9] == 0x5A5A5A5A, "virtual pool: the CPU reads %#x where the GPU wrote 0x5a5a5a5a", ((uint32_t *)(pm + 7 * PG))[9]);
     // A range over two pages that are apart in the physical pool, written across the seam
     MAP(8 * PG, &ph, 12 * PG, PG); MAP(9 * PG, &ph, 9 * PG, PG); begin(); P(nvnCommandBufferClearBuffer)(&cmd, va + 9 * PG - 256, 512, 0x3C3C3C3C); submit(); T(*(uint32_t *)(pm + 13 * PG - 4) == 0x3C3C3C3C && *(uint32_t *)(pm + 9 * PG) == 0x3C3C3C3C && *(uint32_t *)(pm + 13 * PG) == 0x1D1D1D1D, "virtual pool: a write over two pages reached %#x, %#x and what lies behind the first %#x", *(uint32_t *)(pm + 13 * PG - 4), *(uint32_t *)(pm + 9 * PG), *(uint32_t *)(pm + 13 * PG));
+    // A buffer texture and a shader's constants in virtual pages: alone on a page, after the page moved, and over two pages that are apart in the physical pool
+    {   NVNtexture *bt = calloc(1, sizeof *bt), *rt = rt32(); NVNtextureBuilder tb = {0}; P(nvnTextureBuilderSetDevice)(&tb, &dev); P(nvnTextureBuilderSetDefaults)(&tb); P(nvnTextureBuilderSetTarget)(&tb, NVN_TEXTURE_TARGET_BUFFER);
+        P(nvnTextureBuilderSetSize1D)(&tb, W); P(nvnTextureBuilderSetFormat)(&tb, NVN_FORMAT_RGBA8); P(nvnTextureBuilderSetStorage)(&tb, &vp, 20 * PG); CHECK(P(nvnTextureInitialize)(bt, &tb)); uint64_t bh = handle(bt, NULL, nearest());
+        for (int i = 0; i < 2; i++) {
+            const int pg = i ? 1 : 14; MAP(20 * PG, &ph, pg * PG, PG); for (int k = 0; k < 64; k++) ((float *)(pm + pg * PG + 4 * K))[k] = 7.f + i; memset(pm + pg * PG, 0x31 + i, K);
+            memset(out(0), 0xEE, K); begin(); sy_fresh(); fetch(S_CSB, bh, 0, 0, W, 0); submit(); float g = ((float *)out(0))[4 * 5]; T(near(g, (0x31 + i) / 255.f, 1e-3f), "virtual pool, buffer texture on page %d: %g, expected %g", pg, g, (0x31 + i) / 255.f);
+            memset(out(0), 0xEE, K); begin(); sy_fresh(); fetch(S_CSD, bh, 0, 0, W, 0); submit(); g = ((float *)out(0))[4 * 5]; T(near(g, (0x31 + i) / 255.f, 1e-3f), "virtual pool, buffer texture read as an image on page %d: %g, expected %g", pg, g, (0x31 + i) / 255.f);
+#define VCONST(at, size, want, ...) do { begin(); sy_fresh(); states(); target(rt, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VS, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f); P(nvnCommandBufferBindUniformBuffer)(&cmd, NVN_SHADER_STAGE_FRAGMENT, 0, va + (at), size); \
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); read_rt(rt, 0); submit(); T(px(0, 5, 5)[0] == (want), "virtual pool, constants %s: %g, expected %g", __VA_ARGS__, px(0, 5, 5)[0], (double)(want)); } while (0)
+            VCONST(20 * PG + 4 * K, 256, 7.f + i, i ? "after their page moved" : "on one page"); }
+        MAP(21 * PG, &ph, 4 * PG, PG); for (int k = 0; k < 64; k++) ((float *)(pm + 2 * PG - 256))[k] = 11; VCONST(21 * PG - 256, 512, 11.f, "over two pages");
+        begin(); P(nvnCommandBufferUpdateUniformBuffer)(&cmd, va + 20 * PG + 4 * K, 256, 0, 16, (float[4]){13, 13, 13, 13}); submit(); VCONST(20 * PG + 4 * K, 256, 13.f, "updated by a command");
+#undef VCONST
+        P(nvnTextureFinalize)(bt); free(bt); free(rt); }
     // A target drawn, its pages kept, seen by another texture on the same pages
     MAP(0, &ph, 10 * PG, PG); MAP(16 * PG, &ph, 10 * PG, PG); NVNtexture *o = sy_tex(&vp, 16 * PG, NVN_FORMAT_RGBA8, 0); begin(); sy_draw(o, 0x44 / 255.f); submit(); VSAMP(0x44444444, "sampled where another virtual address was drawn");
     P(nvnTextureFinalize)(o); P(nvnTextureFinalize)(t); free(o); free(t); P(nvnMemoryPoolFinalize)(&vp); P(nvnMemoryPoolFinalize)(&ph);

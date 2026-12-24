@@ -59,7 +59,7 @@ VkBufferView vka_tbuf_view(int id, int writes) {
     uint64_t max = V.props.limits.maxTexelBufferElements, n = t.elems < max ? t.elems : max;
     if (n < t.elems) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("buffer texture ID %d: %u elements, the device's texel buffers hold %llu: the rest reads as zero", id, t.elems, (unsigned long long)max); }
     VkDeviceSize range = (VkDeviceSize)n * t.f.bpb, off = 0; VkBuffer buf = VK_NULL_HANDLE;
-    if (vka_addr_run(t.addr, range, &buf, &off) < range) { not_placed(&t, "texel buffer"); return VK_NULL_HANDLE; }
+    if (vka_buffer_run(t.addr, range, &buf, &off, &t.addr) < range) { not_placed(&t, "texel buffer"); return VK_NULL_HANDLE; }
     VkDeviceSize al = view_align(t.f.bpb);
     if (al > 1 && off % al) {
         static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8)
@@ -213,7 +213,8 @@ void vka_tbuf_refresh_force(int id, uint8_t dim, VkCommandBuffer cb) { g_force =
 int vka_tbuf_pending(int id, uint8_t dim) {
     tb_t t; int is2d;
     if (!vka_tex_id_is_buffer(id) || !tbuf_mode() || !tb_of(id, &t)) return 0;
-    if (vka_ub_overlaps(t.addr, t.bytes)) return 1;  // make_images checks again after the deferred copies reach the command buffer
+    VkBuffer b; VkDeviceSize o; uint64_t at; vka_buffer_run(t.addr, t.bytes, &b, &o, &at);   // (deferred updates hold the pages' own addresses)
+    if (vka_ub_overlaps(at, t.bytes)) return 1;  // make_images checks again after the deferred copies reach the command buffer
     if (!shape(dim, &is2d)) return 0;
     pthread_mutex_lock(&g_mu);
     const timg *x = img_find(&t, is2d);
@@ -232,7 +233,7 @@ void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
     if (!x || (x->copied_sub == vka_rp_sub() && !x->dirty && !g_force)) { pthread_mutex_unlock(&g_mu); return; }
     uint64_t n = is2d ? t.elems : x->w, bytes = n * t.f.bpb;
     VkBuffer buf = VK_NULL_HANDLE; VkDeviceSize off = 0;
-    if (vka_addr_run(t.addr, bytes, &buf, &off) < bytes) { pthread_mutex_unlock(&g_mu); not_placed(&t, "sampled image"); return; }
+    if (vka_buffer_run(t.addr, bytes, &buf, &off, NULL) < bytes) { pthread_mutex_unlock(&g_mu); not_placed(&t, "sampled image"); return; }
     if (off % t.f.bpb) {
         pthread_mutex_unlock(&g_mu); static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8)
             VRED("buffer texture ID %d at %#llx: offset %#llx in its segment is not a multiple of its texel size (%u): not copied into its image", id, (unsigned long long)t.addr, (unsigned long long)off, t.f.bpb);
