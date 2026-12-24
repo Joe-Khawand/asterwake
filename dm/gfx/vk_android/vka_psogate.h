@@ -96,6 +96,27 @@ static inline int vkpg_eta_left(vkpg_eta *e, int step, double s, uint32_t done, 
     }
     return e->rate > 0 && s - e->t0 >= VKPG_ETA_MIN_S && done < total ? (int)((total - done) / e->rate + 0.5) : -1;
 }
+// The time the recorded pipelines still take. The list is not even: the slow builds come first, and most compute programs come before the graphics ones, so the pace so far said
+// 205 and then 242 minutes for what took a fraction of it (Ocarina of Time on a Mali phone, 2026-12-24). So each kind counts by its own builds: those timed in an earlier run by
+// that time (this run's builds say how much faster or slower the driver is now), the others by the mean of their kind. No time while more than a tenth of what is left is of a
+// kind of which fewer than VKPG_WORK_MIN were built. spent: seconds of one thread, its waits for the gate included
+enum { VKPG_TIMED = 0, VKPG_COMPUTE, VKPG_GRAPHICS, VKPG_KINDS, VKPG_WORK_MIN = 8 };
+typedef struct { uint32_t kind, ms; } vkpg_rec;   // ms: an earlier run's build time (VKPG_TIMED)
+typedef struct { uint32_t total[VKPG_KINDS], done[VKPG_KINDS]; uint64_t ms_total, ms_done; double spent[VKPG_KINDS]; } vkpg_work;
+static inline void vkpg_work_add(vkpg_work *w, vkpg_rec r) { w->total[r.kind]++; w->ms_total += r.ms; }
+static inline void vkpg_work_done(vkpg_work *w, vkpg_rec r, double spent) { w->done[r.kind]++; w->ms_done += r.ms; w->spent[r.kind] += spent; }
+// compute_more: compute builds that come after the list; → seconds, -1 while not known
+static inline int vkpg_work_left(const vkpg_work *w, int threads, uint32_t compute_more) {
+    double left = 0, spent = 0; uint32_t n = 0, unknown = 0, done = 0;
+    for (int k = 0; k < VKPG_KINDS; k++) {
+        uint32_t more = w->total[k] - w->done[k] + (k == VKPG_COMPUTE ? compute_more : 0);
+        n += more; done += w->done[k]; spent += w->spent[k];
+        if (w->done[k] < VKPG_WORK_MIN || (k == VKPG_TIMED && !w->ms_done)) unknown += more;
+        else left += k == VKPG_TIMED ? w->spent[k] / (double)w->ms_done * (double)(w->ms_total - w->ms_done) : w->spent[k] / w->done[k] * more;
+    }
+    if (threads <= 0 || !done || !n || unknown > n / 10) return -1;
+    return (int)((left + spent / done * unknown) / threads + 0.5);
+}
 // A step of n builds that may take limit seconds at most (0: no limit) counts as those seconds when it has more builds than that: the screen's total stays as it was and the
 // share ends at 100 %, not at 11 % beside "Almost done". left: the seconds of the limit still to go
 static inline uint32_t vkpg_timed_total(uint32_t n, int limit) { return limit > 0 && n > (uint32_t)limit ? (uint32_t)limit : n; }

@@ -129,7 +129,7 @@ class Wiring(unittest.TestCase):
         self.assertNotIn('Pack.libraryOf(pd) == null) {', checked, 'the old rule: code only only for a covered pack with no library')
         self.assertIn('if (start) { adopt(r, pd, true, f.wantShaders); return; }', checked)
         self.assertIn('PrepareText.recommendText(minutes, builds)', checked)
-        self.assertIn('if (card && need == ShaderState.Need.CODE_AND_SHADERS) return;', checked)
+        self.assertIn('if (card && !repair && need == ShaderState.Need.CODE_AND_SHADERS) return;', checked)
         self.assertIn('if (card && s.equals("paused") && "user".equals(j.reason())) return;', checked)
         self.assertIn('if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;', od)
         # two games' updates after an app update: the second one joins the service's line, also behind a Prepare that was cut off, and is not "stopped"
