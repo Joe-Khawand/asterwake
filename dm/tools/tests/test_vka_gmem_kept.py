@@ -11,18 +11,22 @@ HEAD = r"""
 #include <stdlib.h>
 #include <string.h>
 #include "dmsh_abi.h"
+#include "vka_gmem.h"
 typedef struct { int buf; size_t off; uint8_t *ptr; } vka_span;
 typedef struct { int buf; size_t off, range; } VkDescriptorBufferInfo;
 static struct { size_t sb_align; } V;
-static struct { int valid, count; uint64_t gen; vka_span s; } g_gm;
+static struct { int valid, count; uint64_t gen; size_t size; vka_span s; } g_gm;
 static int g_drv_memo = 1, buffers, scratches, builds; static uint64_t mem_gen, fence = 1, done;
 static uint64_t vka_rp_fence(void) { return fence; }
 static uint64_t vka_done(void) { return done; }
 static uint64_t vka_mem_sink(void) { return 0; }
+static uint64_t vka_mem_zero(void) { return 0x5000; }
+static int pages; static int vka_rawpage(void) { return pages; }
+#define VRED_ONCE(...) abort()
+#define VLOGQ(...) (void)0
 static int vka_static(size_t n, size_t a, vka_span *s) { *s = (vka_span){++buffers, 0, malloc(n)}; return 1; }
-static int vka_scratch(size_t n, size_t a, vka_span *s) { static uint8_t *b; if (!b) b = malloc(n); *s = (vka_span){1000 + ++scratches, 0, b}; return 1; }
+static int vka_scratch(size_t n, size_t a, vka_span *s) { static uint8_t *b; b = realloc(b, n); *s = (vka_span){1000 + ++scratches, 0, b}; return 1; }
 static int vka_mem_chunks(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max) { builds++; lo[0] = 4096 * (mem_gen + 1); hi[0] = lo[0] + 4096; bda[0] = lo[0]; return 1; }
-static void vka_gmem_hints(uint8_t *p, const uint64_t *lo, const uint64_t *hi, int k) {}
 """
 MAIN = r"""
 uint64_t vka_mem_gen(void) { return mem_gen; }
@@ -42,6 +46,13 @@ int main(void) {
         if (fence > done + 12) done = fence - 6;
     }
     assert(buffers == 4 && scratches);
+    // With the page table (DM_VK_RAWPAGE): the guest page's number leads to the device's, an address in no pool to the zeros
+    pages = 1; for (int i = 0; i < 40; i++) {
+        mem_gen++; g_gm.valid = 0; done = fence++; assert(gmem_map(&b) && b.range == g_gm.size && b.range == (VKA_GMEM_PAGES_AT + 2 * VKA_GMEM_NODE) * 4);
+        const uint32_t *t = (uint32_t *)g_gm.s.ptr; uint64_t a = 4096 * (mem_gen + 1);
+        assert(t[VKA_GMEM_PAGES_AT + t[VKA_GMEM_DIR_AT + (a >> 21)] + (a >> 12 & 511)] == a >> 12 && t[VKA_GMEM_PAGES_AT + t[VKA_GMEM_DIR_AT + (a >> 21)] + (a - 4096 >> 12 & 511)] == 5 && !t[VKA_GMEM_DIR_AT + (a >> 21) + 1] && t[VKA_GMEM_PAGES_AT + 7] == 5);
+    }
+    assert(buffers <= 8);   // each kept one grew once
 }
 """
 
@@ -54,7 +65,7 @@ class GmemKept(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             c, exe = Path(tmp) / "t.c", Path(tmp) / "t"
             c.write_text(HEAD + "uint64_t vka_mem_gen(void); uint64_t nvn_sparse_gen(void);\n" + body + MAIN)
-            subprocess.run(["cc", "-O1", "-w", "-std=gnu11", "-I", str(VK.parent / "nvn"), str(c), "-o", str(exe)], check=True)
+            subprocess.run(["cc", "-O1", "-w", "-std=gnu11", "-I", str(VK.parent / "nvn"), "-I", str(VK), str(c), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 
 
