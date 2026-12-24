@@ -130,7 +130,10 @@ static int one_lane_forced(uint64_t key);
 static int runs_one_lane(uint64_t key, int stage) { return stage >= 0 && stage < 8 && (g_sg_one[stage] || one_lane_forced(key)); }   // single_lane rewrites its modules
 static int one_lane_pick_base(const vka_shader *s) { return (s->e->flags & DMSH_VK_F_SUBGROUP) && one_lane_base() && runs_one_lane(s->key, s->e->stage); }
 // The compute module variant a pipeline of s uses: DMSH_VK_MOD_SHUFFLE_LDS (DM_VK_SHUFFLE_LDS=2: _ROWS) where the device takes it and the shader does not run as one lane, else the base
+// A derived shader (own_mod: several jobs in one dispatch, a mesh shader's compute form) has only its maker's module: a variant would be the library's, the shader it was made from, which
+// reads every job's buffers from the first (seen in the GPU's hang record of Kirby Air Riders on Dev 800, 2026-12-24)
 static int cs_variant(const vka_shader *s) {
+    if (s->own_mod) return DMSH_VK_MOD_BASE;
     if (g_shuffle_lds < 0) shuffle_plan();
     if (s->e->stage != DMSH_VK_STAGE_CS || !g_shuffle_lds || !vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_SHUFFLE_LDS)) return DMSH_VK_MOD_BASE;
     if (!one_lane_pick_base(s)) return g_shuffle_lds == 2 && vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_SHUFFLE_ROWS) ? DMSH_VK_MOD_SHUFFLE_ROWS : DMSH_VK_MOD_SHUFFLE_LDS;
@@ -2309,12 +2312,12 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out) {
     program_cache(p->serial, out);
     return 1;
 }
-// A task / mesh shader's base words for its compute form (vka_memu.c): the library's module, with the one-invocation subgroup rewrite where the device's compute stage
+// A compute shader's words as its own pipeline takes them (cs_variant), for vka_join.inc, or a task / mesh shader's base words for its compute form (vka_memu.c): the library's module, with the one-invocation subgroup rewrite where the device's compute stage
 // needs it, else the half-subgroup broadcasts where it runs at 64 lanes (sg_plan's compute row, not the mesh stage's; sub_words). malloc'd
 uint32_t *vka_shader_memu_words(vka_shader *s, size_t *nb, char *err, size_t errn) {
-    const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
+    const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, cs_variant(s));
     uint32_t *w = m ? lib_words(s->lib, s->e, m, nb, err, errn) : NULL;
-    if (!m) snprintf(err, errn, "no base module");
+    if (!m) snprintf(err, errn, "no module");
     if (w && s->e->stage != DMSH_VK_STAGE_FS && (s->e->flags & DMSH_VK_F_SUBGROUP)) sub_words(s->key, DMSH_VK_STAGE_CS, s->e->stage, &w, nb);
     return w;
 }
