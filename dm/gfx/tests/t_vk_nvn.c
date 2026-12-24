@@ -62,7 +62,7 @@ static uint32_t rnd(uint32_t x) { x *= 0x9E3779B1u; x ^= x >> 15; x *= 0x85EBCA7
 
 // ---------- The shader library, made in memory ----------
 #define ST DMSH_VK_STAGE_BINDINGS
-enum { S_VS, S_VSA, S_VSI, S_VSV, S_VSR, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CSG, S_CSR, S_CSR2, S_CSR3, S_CIMG, S_CSEP, S_MS, S_MSU, S_MST, S_TSU, S_FSALPHA, S_TE, S_FSPUSH, S_CSPUSH, S_MS3, S_MST3, S_TS3, S_VSP, S_VSC, S_MSX, S_MSTX, S_TSX, S_GSM1, S_GSM2, S_GSM3, S_GSA, S_FSC, S_N };
+enum { S_VS, S_VSA, S_VSI, S_VSV, S_VSR, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CSG, S_CSR, S_CSR2, S_CSR3, S_CIMG, S_CSEP, S_MS, S_MSU, S_MST, S_TSU, S_FSALPHA, S_TE, S_FSPUSH, S_CSPUSH, S_MS3, S_MST3, S_TS3, S_VSP, S_VSC, S_MSX, S_MSTX, S_TSX, S_GSM1, S_GSM2, S_GSM3, S_GSA, S_MSC, S_FSC, S_N };
 static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftypes; const uint32_t *dual; size_t dn; } SH[S_N] = {
 #define V_(x) x, sizeof x
     [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSI] = {V_(spv_vsi), 0}, [S_VSV] = {V_(spv_vsv), 0}, [S_VSR] = {V_(spv_vsr), 0, 1},
@@ -72,7 +72,7 @@ static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftyp
     [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1}, [S_CSG] = {V_(spv_csg), 5, 1}, [S_CSR] = {V_(spv_csr), 5, 1}, [S_CSR2] = {V_(spv_csr2), 5}, [S_CSR3] = {V_(spv_csr3), 5}, [S_CIMG] = {V_(spv_cimg), 5, 1}, [S_CSEP] = {V_(spv_css), 5, 1},
     [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_MSU] = {V_(spv_msu), DMSH_VK_STAGE_MS}, [S_MST] = {V_(spv_mst), DMSH_VK_STAGE_MS}, [S_TSU] = {V_(spv_tsu), DMSH_VK_STAGE_TS},
     [S_FSALPHA] = {V_(spv_fsalpha), 4, -1, 1}, [S_TE] = {V_(spv_te), DMSH_VK_STAGE_TES}, [S_MS3] = {V_(spv_ms3), DMSH_VK_STAGE_MS}, [S_MST3] = {V_(spv_mst3), DMSH_VK_STAGE_MS}, [S_TS3] = {V_(spv_ts3), DMSH_VK_STAGE_TS}, [S_VSP] = {V_(spv_vsp), 0},
-    [S_VSC] = {V_(spv_vsc), 0}, [S_FSC] = {V_(spv_fsc), 4, -1, 1}, [S_MSX] = {V_(spv_msx), DMSH_VK_STAGE_MS}, [S_MSTX] = {V_(spv_mstx), DMSH_VK_STAGE_MS}, [S_TSX] = {V_(spv_tsx), DMSH_VK_STAGE_TS}, [S_GSM1] = {V_(spv_gsm1), 3}, [S_GSM2] = {V_(spv_gsm2), 3}, [S_GSM3] = {V_(spv_gsm3), 3}, [S_GSA] = {V_(spv_gsa), 3},   // console programs, translated
+    [S_VSC] = {V_(spv_vsc), 0}, [S_MSC] = {V_(spv_msc), DMSH_VK_STAGE_MS}, [S_FSC] = {V_(spv_fsc), 4, -1, 1}, [S_MSX] = {V_(spv_msx), DMSH_VK_STAGE_MS}, [S_MSTX] = {V_(spv_mstx), DMSH_VK_STAGE_MS}, [S_TSX] = {V_(spv_tsx), DMSH_VK_STAGE_TS}, [S_GSM1] = {V_(spv_gsm1), 3}, [S_GSM2] = {V_(spv_gsm2), 3}, [S_GSM3] = {V_(spv_gsm3), 3}, [S_GSA] = {V_(spv_gsa), 3},   // console programs, translated
     [S_FSPUSH] = {V_(spv_fsf), 4, -1, 1}, [S_CSPUSH] = {V_(spv_csf), 5, 1},   // their constants in the push block
 };
 #define KEY(i) (0x7e57000000000001ull + (uint64_t)(i))
@@ -96,7 +96,7 @@ static void library(void) {
             if (i == S_CSEP) { b[nb - 1].reg = DMSH_SEPTEX_SLOT0 + 1; b[nb - 1].skind = DMSH_VK_KIND_SAMP; b[nb - 1].sreg = 2; } }
         e[i].bind_count = nb - e[i].bind;
         for (int d = 0; d < (SH[i].dual ? 2 : 1); d++) { size_t n = d ? SH[i].dn : SH[i].n; memcpy(L + blo + at, d ? SH[i].dual : SH[i].spv, n);
-            if (i >= S_MSX && getenv("T_SPV")) { static const char *const N[] = {"msx", "mstx", "tsx", "gsm1", "gsm2", "gsm3", "gsa", "fsc"}; char p[600]; snprintf(p, sizeof p, "%s/%s.spv", getenv("T_SPV"), N[i - S_MSX]); FILE *f = fopen(p, "rb"); CHECK(f); n = fread(L + blo + at, 1, 1 << 16, f); fclose(f); }   // (programs with an instruction left out)
+            if (i >= S_MSX && getenv("T_SPV")) { static const char *const N[] = {"msx", "mstx", "tsx", "gsm1", "gsm2", "gsm3", "gsa", "msc", "fsc"}; char p[600]; snprintf(p, sizeof p, "%s/%s.spv", getenv("T_SPV"), N[i - S_MSX]); FILE *f = fopen(p, "rb"); CHECK(f); n = fread(L + blo + at, 1, 1 << 16, f); fclose(f); }   // (programs with an instruction left out)
             m[nm++] = (dmsh_vk_module){(uint32_t)at, n, n, d ? DMSH_VK_MOD_DUAL : DMSH_VK_MOD_BASE, DMSH_VK_CODEC_RAW, 0}; at = (at + n + 15) & ~(size_t)15; }
         if (i == S_CSR2) { m[nm] = m[nm - 1]; m[nm++].variant = DMSH_VK_MOD_SHUFFLE_LDS; }   // (its joined form may not be this library module: csrow)
         e[i].mod_count = nm - e[i].mod; }

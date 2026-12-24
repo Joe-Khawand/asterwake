@@ -1054,6 +1054,7 @@ struct vka_gslink { struct vka_gslink *next; uint64_t vs, fs; int claim; vka_mh 
 static struct vka_gslink *gl_find(struct vka_gslink *l, uint64_t vs, uint64_t fs, int claim) { for (; l; l = l->next) if (l->vs == vs && l->fs == fs && l->claim == claim) break; return l; }
 static uint32_t *base_words(vka_shader *s, size_t *nb, char *err, size_t errn) {
     if (s->gen) { uint32_t *g = malloc(s->gen_n * 4); if (g) memcpy(g, s->gen, *nb = s->gen_n * 4); return g; }
+    if (s->memu == 2) return vka_memu_vs_words(s, nb, err, errn);
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
     uint32_t *w = m ? lib_words(s->lib, s->e, m, nb, err, errn) : NULL;
     return gs_in_words(s, &w, nb, err, errn) ? w : NULL;
@@ -1096,7 +1097,7 @@ vka_shader *vka_shader_corner_gs(vka_shader *fs) {
             VkResult r = v ? vk.vkCreateShaderModule(V.dev, &(VkShaderModuleCreateInfo){VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o}, NULL, &mod) : VK_ERROR_UNKNOWN;
             if (!r) {
                 v->e = (dmsh_vk_entry){.key = fs->e->key ^ VKA_CORNER_KEY_XOR, .stage = DMSH_VK_STAGE_GS}; vka_shader_own_init(&v->s, fs, mod);
-                v->s.e = &v->e; v->s.key = v->e.key; v->s.b = NULL; v->s.c1_len = 0; v->s.gs_fx = 0; v->s.chash = 0; v->s.gs_decl = 3; v->s.multi_vp = 2; v->s.gen = o; v->s.gen_n = on; o = NULL; fs->corner_gs = &v->s;
+                v->s.e = &v->e; v->s.key = v->e.key; v->s.b = NULL; v->s.c1_len = 0; v->s.gs_fx = 0; v->s.chash = 0; v->s.gs_decl = 3; v->s.multi_vp = 2; v->s.gen = o; v->s.gen_n = on; o = NULL; fs->corner_gs = &v->s; for (int i = 0; i < n; i++) fs->corner_locs |= 1u << c[i].loc;
             } else free(v);
             static _Atomic int said; if (r) VRED("pixel shader %016llx reads its triangle's corners and gets no geometry shader (%s): it reads undefined values", (unsigned long long)fs->key, V.geom ? "not made" : "the device has none");
             else if (atomic_fetch_add(&said, 1) < 8) VLOGQ(shader, "pixel shader %016llx reads %d values of its triangle's corners: a geometry shader gives them", (unsigned long long)fs->key, n);
@@ -1105,6 +1106,7 @@ vka_shader *vka_shader_corner_gs(vka_shader *fs) {
     }
     pthread_mutex_unlock(&mu); return fs->corner_gs;
 }
+uint32_t vka_shader_corner_locs(vka_shader *fs) { return fs->e && fs->e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_CORNERS", 1) && vka_shader_corner_gs(fs) ? fs->corner_locs : 0; }
 VkShaderModule vka_shader_gs_link_module(vka_shader *gs, vka_shader *vs, vka_shader *fs, int claim) {
     if (!gs || !vs || !fs || !VKA_ENV("DM_VK_GS_LINK", 1)) return VK_NULL_HANDLE;
     VkShaderModule mod = VK_NULL_HANDLE, drop = VK_NULL_HANDLE;

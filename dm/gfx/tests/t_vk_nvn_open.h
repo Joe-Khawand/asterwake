@@ -90,11 +90,15 @@ static void g_consoleprogs(void) {
 // A pixel shader that reads its triangle's corners (vka_spv_corners.inc): each pixel has the three values of the triangle over it, and what it puts together from them is what the rasterizer interpolates
 static void g_corners(void) {
     if (!V.geom) { printf("LIMIT corners: the driver has no geometry shaders\n"); g_limits++; return; }
-    NVNtexture *t = rt32(); begin(); states(); target(t, NULL); clearf(0, 0, 0, 0); quad(S_VSC, S_FSC, NULL, 0, 0.5f); read_rt(t, 0); submit(); int own = 0, persp = 0, flat = 0, two[2] = {0};
+    NVNtexture *t = rt32();
+  for (int mesh = 0; mesh < 2; mesh++) { const char *by = mesh ? "mesh" : "vertex"; if (mesh && !V.memu) { printf("LIMIT corners behind the device's own mesh shaders\n"); g_limits++; break; }
+    begin(); states(); target(t, NULL); clearf(0, 0, 0, 0);
+    if (mesh) { P(nvnCommandBufferBindProgram)(&cmd, program(S_MSC, S_FSC, -1), 0xff); ((void (*)(NVNcommandBuffer *, int, int))proc("nvnCommandBufferDrawMeshTasks"))(&cmd, 0, 1); } else quad(S_VSC, S_FSC, NULL, 0, 0.5f);
+    read_rt(t, 0); submit(); int own = 0, persp = 0, flat = 0, two[2] = {0};
     for (int i = 0; i < W * H; i++) {
         const float *p = (float *)out(0) + 4 * i; int v = (int)p[0], a = v / 10000 - 10, b = v / 100 % 100 - 10, c = v % 100 - 10, set = a >= 0 && b >= 0 && c >= 0 && a < 4 && b < 4 && c < 4 ? 1 << a | 1 << b | 1 << c : 0;
         own += set != 7 && set != 14; two[set == 14]++; persp += !near(p[1], p[2], 1e-3f) || p[1] < 0.2f; flat += !near(p[3], 10 + (i % W + 0.5f) / W + 2 * (i / W + 0.5f) / H, 1e-3f) && !near(p[3], 10 + (i % W + 0.5f) / W + 2 * (H - i / W - 0.5f) / H, 1e-3f);
     }
-    T(!own && two[0] && two[1], "corners: %d pixels without their triangle's three values (%d and %d of the two triangles)", own, two[0], two[1]); T(!persp, "corners: %d pixels where the corners do not give the interpolated value", persp); T(!flat, "corners: %d pixels wrong without perspective", flat);
+    T(!own && two[0] && two[1], "corners, %s shader: %d pixels without their triangle's three values (%d and %d of the two triangles)", by, own, two[0], two[1]); T(!persp, "corners, %s shader: %d pixels where the corners do not give the interpolated value", by, persp); T(!flat, "corners, %s shader: %d pixels wrong without perspective", by, flat); }
     free(t);
 }
