@@ -66,7 +66,7 @@ void nxhost_set_window(ANativeWindow *w) {
 enum { NFRAME = 3, MAXIMG = 8, PQ = 8, PRING = 512 };
 static ANativeWindow *g_win; static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkFormat g_swap_fmt; static VkExtent2D g_ext;
 static VkImage g_simg[MAXIMG]; static VkSemaphore g_sdone[MAXIMG]; static uint32_t g_nimg;
-static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore acq; vka_img *held; int used; } g_fr[NFRAME];
+static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore acq; vka_img *held; int submitted, stale_acq; } g_fr[NFRAME];   // submitted: its fence is on the queue; stale_acq: acq was signalled for an image whose submission was rejected
 static VkCommandPool g_ppool; static unsigned g_fi;
 static uint64_t g_refresh_ns, g_last_desired, g_drawable_ns;
 static int g_recreate;
@@ -664,7 +664,7 @@ static void ovl_draw(VkCommandBuffer cb, unsigned k, uint32_t idx) {
 
 static void swap_destroy(int surface_too) {
     if (!V.dev) return;
-    vka_queue_idle();
+    int idle = vka_queue_idle();
     if (surface_too) for (unsigned k = 0; k < NFRAME; k++) fsr_free(k);   // the window is gone (the queue is idle); a new one makes them at its own size
     for (int i = 0; i < NFRAME; i++) if (g_fr[i].held) { vka_tex_drop(g_fr[i].held); g_fr[i].held = NULL; }
     for (uint32_t i = 0; i < g_nimg; i++) {
@@ -674,6 +674,10 @@ static void swap_destroy(int surface_too) {
     g_nimg = 0;
     if (g_swap) vk.vkDestroySwapchainKHR(V.dev, g_swap, NULL);
     g_swap = VK_NULL_HANDLE;
+    for (unsigned k = 0; k < NFRAME; k++) if (g_fr[k].stale_acq) {   // a rejected present's acquire semaphore, still signalled: present_one makes a new one (this one is kept when the queue may still use it)
+        if (idle) vk.vkDestroySemaphore(V.dev, g_fr[k].acq, NULL);
+        g_fr[k].acq = VK_NULL_HANDLE; g_fr[k].stale_acq = 0;
+    }
     if (surface_too && g_surf) { vk.vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; }
 }
 static int swap_create(void) {
@@ -911,11 +915,22 @@ static int present_one(const pq_item *it, int generated) {
     if (!g_fr[k].cb) {
         if (!g_ppool) { VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf}; vk.vkCreateCommandPool(V.dev, &pi, NULL, &g_ppool); }
         VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g_ppool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
-        VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT}; VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        vk.vkAllocateCommandBuffers(V.dev, &ai, &g_fr[k].cb); vk.vkCreateFence(V.dev, &fi, NULL, &g_fr[k].fence); vk.vkCreateSemaphore(V.dev, &sci, NULL, &g_fr[k].acq);
+        VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
+        vk.vkAllocateCommandBuffers(V.dev, &ai, &g_fr[k].cb); vk.vkCreateFence(V.dev, &fi, NULL, &g_fr[k].fence);
+    }
+    if (!g_fr[k].acq) {   // the slot's first use, or after a rejected present (swap_destroy)
+        VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}; VkResult cr = vk.vkCreateSemaphore(V.dev, &sci, NULL, &g_fr[k].acq);
+        if (cr) { VRED_ONCE("present: vkCreateSemaphore %d", cr); g_fr[k].acq = VK_NULL_HANDLE; vka_tex_drop(im); return 0; }
     }
     // The frame's last copy done, bounded: after a GPU hang (vka_dev.c) nothing more is presented
-    for (VkResult w; !vka_hung() && (w = vk.vkWaitForFences(V.dev, 1, &g_fr[k].fence, VK_TRUE, 100000000ull)) == VK_TIMEOUT;) {}
+    // Only a fence that is on the queue is waited for. A rejected submission leaves its fence reset, nothing ever signals it, and this loop then waited for good: the picture
+    // stood still while the game ran on. An error is no completion: the slot and the image it holds stay (after 3decker-NX 0b922c286, GPL-3.0-or-later)
+    VkResult fw = VK_SUCCESS;
+    while (g_fr[k].submitted && !vka_hung() && (fw = vk.vkWaitForFences(V.dev, 1, &g_fr[k].fence, VK_TRUE, 100000000ull)) == VK_TIMEOUT) {}
+    if (g_fr[k].submitted && !vka_hung() && fw) {
+        if (fw == VK_ERROR_DEVICE_LOST) vka_device_lost("the present's fence wait"); else VRED_ONCE("present: vkWaitForFences %d", fw);
+        vka_tex_drop(im); return 0;
+    }
     if (vka_hung()) { VRED_ONCE("GPU hang: nothing more is presented"); vka_tex_drop(im); return 0; }
     if (g_fr[k].held) { vka_tex_drop(g_fr[k].held); g_fr[k].held = NULL; }
     if (g_fsr.mid[k] && !fsr_wanted()) fsr_free(k);   // FSR switched off live: frame k's fence is signalled, so its intermediate image is no longer read
@@ -925,7 +940,7 @@ static int present_one(const pq_item *it, int generated) {
     if (r == VK_ERROR_OUT_OF_DATE_KHR) { g_recreate = 1; vka_tex_drop(im); return 0; }
     if (r == VK_SUBOPTIMAL_KHR) suboptimal();   // presented this once; the next present recreates when the size or the rotation changed
     if (r && r != VK_SUBOPTIMAL_KHR) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkAcquireNextImageKHR %d", r); vka_tex_drop(im); return 0; }
-    vk.vkResetFences(V.dev, 1, &g_fr[k].fence);
+    vk.vkResetFences(V.dev, 1, &g_fr[k].fence); g_fr[k].submitted = 0;
     VkCommandBuffer cb = g_fr[k].cb; vk.vkResetCommandBuffer(cb, 0);
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vk.vkBeginCommandBuffer(cb, &bi);
@@ -1099,10 +1114,12 @@ static int present_one(const pq_item *it, int generated) {
                  (unsigned long long)it->ticket, gw_left, (unsigned long long)(gw_wait / 1000),
                  (unsigned long long)it->fence, (unsigned long long)wv[1], gw_restore);
     }
-    g_fr[k].held = im;
+    g_fr[k].held = im; g_fr[k].submitted = !r;
     if (!r) vka_ctl_shot_done(g_fr[k].fence);
     if (r == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");
-    if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("present submission %d", r); return 0; }
+    if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("present submission %d: a new swapchain for the next present", r);
+        g_fr[k].stale_acq = 1; g_recreate = 1;   // the acquired image goes back with its swapchain
+        return 0; }
     if (pr == VK_ERROR_OUT_OF_DATE_KHR) g_recreate = 1;
     else if (pr == VK_SUBOPTIMAL_KHR) suboptimal();
     else if (pr) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkQueuePresentKHR %d", pr); }
