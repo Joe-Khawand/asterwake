@@ -536,14 +536,14 @@ int main(void) {
         int count = 0, early = count;
         R = (typeof(R)){.on = 1};
         assert(vka_memu_order_take(&MB.o, records) == 0);
-        vka_memu_bar_met(vka_rp_game_barrier(0));
+        vka_memu_bar_met(vka_rp_game_barrier(0), R.on, 0);
         R = (typeof(R)){.on = 1};
         draw(writes);
         if (writes) count = 3;
         if (split) R = (typeof(R)){.on = 1};  // a first texture upload ends the pass
         draw(0);
         assert(vka_memu_order_take(&MB.o, records + 1) == 1);
-        vka_memu_bar_met(vka_rp_game_barrier(0));
+        vka_memu_bar_met(vka_rp_game_barrier(0), R.on, 0);
         int hit = vka_memu_order_take(&MB.o, records + 1) >= 0;
         int seen = hit ? early : count;
         fprintf(stderr, "split=%d writes=%d prepared=%d read=%d expected=%d\n", split, writes, hit, seen, count);
@@ -555,6 +555,75 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([compile_fixture(tmp, code)], check=True)
 
+
+    def test_mesh_look_ahead_stops_at_a_barrier_after_a_writer(self):
+        exe = (VK / 'vka_exec.c').read_text()
+        inc = (VK / 'vka_memu_draw.inc').read_text()
+        stops = exe[exe.index('enum { MEMU_STOP_BARRIER'):exe.index('static uint64_t g_memu_stop[')]
+        walk = exe[exe.index('static int memu_walk('):exe.index('static void memu_scan(')]
+        writer = inc[inc.index('static int memu_stores('):inc.index('static memu_ent *memu_find(')]
+        code = r"""
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#include "vka_memu_order.h"
+enum { VKA_NSTAGE = 8, NVN_PRIM_MESH = 99, DMSH_VK_BF_RW = 1 };
+enum { DMSH_VK_KIND_SBUF, DMSH_VK_KIND_SBUF_UBO, DMSH_VK_KIND_IMG, DMSH_VK_KIND_IMG_UBO, DMSH_VK_KIND_GMEM_LOG, DMSH_VK_KIND_TEX };
+enum { OP_END, OP_JUMP, OP_CALL, OP_BARRIER, OP_RENDER_COND, OP_SET_RT, OP_CLEAR_DS, OP_DRAW, OP_DRAW_IDX, OP_TESS_INNER, OP_TESS_OUTER, OP_BIND_PROGRAM };
+enum { MEMU_BEGIN, MEMU_ADD, MEMU_SETUP, MEMU_TASK, MEMU_DIST, MEMU_MESH, MEMU_END };
+typedef struct { uint32_t op, size; } op_hdr;
+typedef struct { int prim, pad; } p_draw;
+typedef struct { int mode, pad; } p_render_cond;
+typedef struct { int n, pad; } p_set_rt;
+typedef struct { int kind, flags; } bind;
+typedef struct { unsigned bind_count; } ent;
+typedef struct { const ent *e; const bind *b; int8_t stores; int gs_fx; } vka_shader;
+typedef struct { vka_shader *sh[VKA_NSTAGE]; } prog_t;
+typedef struct { const prog_t *bst[VKA_NSTAGE]; int rast_discard; } vka_dstate;
+static struct { vka_dstate d; } S;
+static vka_dstate g_memu_st;
+static int g_nxret, g_memu_take, g_memu_short, added;
+static const uint8_t *g_xret[17];
+static uint64_t g_memu_stop[32];
+static int memu_cross(void) { return 1; }
+static int memu_ccross(void) { return 1; }
+static int memu_same_rt(const void *a) { (void)a; return 0; }
+static int memu_allowed(uint32_t op) { return op != OP_SET_RT; }
+static int memu_stop_kind(uint32_t op) { (void)op; return 0; }
+static void vka_memu_occ_clear(const void *a, uint32_t n) { (void)a; (void)n; }
+static int vka_memu_batch_cap(void) { return 128; }
+static int vka_memu_batch(int ph, const vka_dstate *d, const p_draw *w, const uint8_t *p, int i, int bars, int cond) { (void)d; (void)w; (void)p; (void)i; (void)bars; (void)cond; if (ph == MEMU_ADD) added++; return 1; }
+static const p_draw *draw_rec(const void *a, uint32_t n, p_draw *t) { (void)n; memcpy(t, a, sizeof *t); return t; }
+static void vka_state_op(vka_dstate *d, uint32_t op, const void *a) { if (op == OP_BIND_PROGRAM) memcpy(&d->bst[1], a, 8); }
+static int resolve(const prog_t *p, int st, vka_shader **out, unsigned *bad) { (void)bad; *out = p ? p->sh[st] : 0; return 1; }
+""" + writer + stops + walk + r"""
+typedef struct { op_hdr h; uint64_t a; } rec;
+#define PROG(p) {{OP_BIND_PROGRAM, 16}, (uint64_t)(uintptr_t)(p)}
+#define DRAW(prim) {{OP_DRAW, 16}, (prim)}
+#define BAR {{OP_BARRIER, 16}, 0}
+#define COND(m) {{OP_RENDER_COND, 16}, (m)}
+#define STOP {{OP_SET_RT, 16}, 0}
+static int scan(const rec *r) { added = 0; return g_memu_take = memu_walk((const uint8_t *)r, MEMU_ADD); }
+int main(void) {
+    static const ent one = {1};
+    static const bind rw = {DMSH_VK_KIND_SBUF, DMSH_VK_BF_RW}, ro = {DMSH_VK_KIND_SBUF, 0};
+    static vka_shader ws = {&one, &rw}, rs = {&one, &ro}, ms = {&one, &ro};
+    static prog_t w = {{[1] = &ws, [7] = &ms}}, r = {{[1] = &rs, [7] = &ms}};
+    rec mesh_writes[] = {PROG(&w), DRAW(99), DRAW(99), BAR, PROG(&r), DRAW(99), STOP};
+    assert(scan(mesh_writes) == 2 && g_memu_stop[MEMU_STOP_WBAR] == 1 && !g_memu_short);   // the third would be dropped
+    assert(memu_walk((const uint8_t *)mesh_writes, MEMU_MESH) == 2);                       // the later walks take the same draws
+    rec plain_writes[] = {PROG(&r), DRAW(99), PROG(&w), DRAW(0), BAR, PROG(&r), DRAW(99), STOP};
+    assert(scan(plain_writes) == 1);
+    rec reads[] = {PROG(&r), DRAW(99), DRAW(0), BAR, DRAW(99), BAR, PROG(&w), DRAW(99), STOP};
+    assert(scan(reads) == 3);                                                              // a writer behind the barriers stops nothing
+    rec skipped[] = {PROG(&w), COND(3), DRAW(0), COND(2), PROG(&r), DRAW(99), BAR, DRAW(99), STOP};
+    assert(scan(skipped) == 2);                                                            // a draw known to be skipped writes nothing
+    S.d.rast_discard = 1;
+    assert(scan(mesh_writes) == 3);                                                        // no pixel shader runs
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([compile_fixture(tmp, code)], check=True)
 
     def test_empty_commits_preserve_completion_slots(self):
         src = (VK / 'vka_exec.c').read_text()

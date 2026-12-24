@@ -4375,11 +4375,12 @@ int vka_qdx_args(uint64_t ind, VkBuffer *b, VkDeviceSize *o) {
 // _CWRITE a draw that writes memory past a render condition not known ahead
 enum { MEMU_BEGIN, MEMU_ADD, MEMU_SETUP, MEMU_TASK, MEMU_DIST, MEMU_MESH, MEMU_END };
 int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8_t *p, int idx, int bars, int cond);
-int vka_memu_on(void); int vka_memu_has(const uint8_t *p); void vka_memu_cur(const uint8_t *p); void vka_memu_bar_met(int kept); void vka_memu_cskip(const uint8_t *p); int vka_memu_batch_cap(void);
+int vka_memu_on(void); int vka_memu_has(const uint8_t *p); void vka_memu_cur(const uint8_t *p); int vka_memu_bar_met(int kept, int open, int cut_short); int vka_memu_writer(const vka_dstate *d, int mesh); void vka_memu_cskip(const uint8_t *p); int vka_memu_batch_cap(void);
 void vka_memu_occ_rt(const p_set_rt *rt); void vka_memu_occ_clear(const void *a, uint32_t size);   // the occlusion test's (DM_VK_MESH_OCCLUSION): the pass's targets, a depth clear in the look-ahead
 static int g_memu_cover; static uint64_t g_memu_sub = ~0ull; static vka_dstate g_memu_st;
+static int g_memu_short;   // the look-ahead stopped at a mesh draw it could not take (MEMU_ADD): one from a later record may reach it
 static int g_memu_take;   // the mesh draws MEMU_ADD handed over in the look-ahead being made: the later walks take as many (the batch cap may move between them)
-enum { MEMU_STOP_BARRIER, MEMU_STOP_UB, MEMU_STOP_RT, MEMU_STOP_DISPATCH, MEMU_STOP_COPY, MEMU_STOP_WAIT, MEMU_STOP_COND, MEMU_STOP_OTHER, MEMU_STOP_LIMIT, MEMU_STOP_HOIST, MEMU_STOP_CWRITE, MEMU_STOP_N };
+enum { MEMU_STOP_BARRIER, MEMU_STOP_UB, MEMU_STOP_RT, MEMU_STOP_DISPATCH, MEMU_STOP_COPY, MEMU_STOP_WAIT, MEMU_STOP_COND, MEMU_STOP_OTHER, MEMU_STOP_LIMIT, MEMU_STOP_HOIST, MEMU_STOP_CWRITE, MEMU_STOP_WBAR, MEMU_STOP_N };
 static uint64_t g_memu_stop[MEMU_STOP_N];
 static int memu_cross(void) { return VKA_ENV("DM_VK_MESH_EMU_BAR", 1) && VKA_ENV("DM_VK_BAR_KEEP", 1); }
 static int memu_ccross(void) { return VKA_ENV("DM_VK_MESH_EMU_COND", 1) != 0; }
@@ -4400,7 +4401,7 @@ static int memu_stop_kind(uint32_t op) {
 void vka_memu_stop_stats(char *b, size_t n, double frames) {
     static uint64_t s0[MEMU_STOP_N]; uint64_t t = 0; for (int i = 0; i < MEMU_STOP_N; i++) t += g_memu_stop[i] - s0[i];
     if (frames <= 0 || !t) { if (n) b[0] = 0; memcpy(s0, g_memu_stop, sizeof s0); return; }
-    static const char *const nm[MEMU_STOP_N] = {"barrier", "inline update", "render targets", "dispatch", "copy / clear", "wait / event", "render condition", "other", "the batch's most draws", "a draw past a barrier", "a writing draw past a render condition"};
+    static const char *const nm[MEMU_STOP_N] = {"barrier", "inline update", "render targets", "dispatch", "copy / clear", "wait / event", "render condition", "other", "the batch's most draws", "a draw past a barrier", "a writing draw past a render condition", "a barrier after a draw that writes memory"};
     size_t o = (size_t)snprintf(b, n, "mesh look-ahead stops per frame:");
     for (int i = 0; i < MEMU_STOP_N && o < n; i++) if (g_memu_stop[i] != s0[i]) o += (size_t)snprintf(b + o, n - o, " %s %.1f,", nm[i], (g_memu_stop[i] - s0[i]) / frames);
     if (o < n && o && b[o - 1] == ',') b[o - 1] = 0;
@@ -4424,7 +4425,7 @@ static int memu_allowed(uint32_t op) {
 // take); phase -1 only says whether there is one, without the state. Game barriers are crossed when memu_cross (counted: each draw's entry keeps how many it crossed)
 // Render conditions are crossed when memu_ccross (cond: what the condition in force is known to do, vka_memu_cond_of; the walk starts at a draw being drawn)
 static int memu_walk(const uint8_t *p, int phase) {
-    const uint8_t *ret[17]; int nret = g_nxret, n = 0, bars = 0, cross = memu_cross(), ccross = memu_ccross(), cond = VKA_MEMU_COND_DRAW, stop = -1;
+    const uint8_t *ret[17]; int nret = g_nxret, n = 0, bars = 0, cross = memu_cross(), ccross = memu_ccross(), cond = VKA_MEMU_COND_DRAW, stop = -1, wr = 0;
     memcpy(ret, g_xret, sizeof(ret[0]) * (size_t)nret);
     if (phase >= 0) memcpy(&g_memu_st, &S.d, sizeof g_memu_st);
     for (int guard = 0; guard < 200000; guard++) {
@@ -4432,6 +4433,7 @@ static int memu_walk(const uint8_t *p, int phase) {
         if (h.op == OP_END) { if (!nret) break; p = ret[--nret]; continue; }
         if (h.op == OP_JUMP) { memcpy(&p, a, 8); continue; }
         if (h.op == OP_CALL) { if (nret == 17) break; ret[nret++] = p + h.size; memcpy(&p, a, 8); continue; }
+        if (h.op == OP_BARRIER && cross && wr) { stop = MEMU_STOP_WBAR; break; }   // (the replay ends the pass here: what was prepared past it would be dropped)
         if (h.op == OP_BARRIER && cross && h.size >= 8) { bars++; p += h.size; continue; }
         if (h.op == OP_RENDER_COND && ccross && h.size >= 8 + sizeof(p_render_cond)) { p_render_cond rc; memcpy(&rc, a, sizeof rc); cond = vka_memu_cond_of(rc.mode); p += h.size; continue; }
         if (h.op == OP_SET_RT && h.size >= 8 + sizeof(p_set_rt) && memu_same_rt(a)) { p += h.size; continue; }   // (the targets it has: the pass stays open)
@@ -4445,10 +4447,14 @@ static int memu_walk(const uint8_t *p, int phase) {
                 int r = vka_memu_batch(phase, &g_memu_st, d, p, n, bars, cond == VKA_MEMU_COND_MAYBE);
                 if (r <= 0) { stop = r < 0 ? MEMU_STOP_CWRITE : MEMU_STOP_HOIST; break; }
                 n++; } }
-        else if (h.op != OP_DRAW_IDX && phase >= 0 && h.op != OP_TESS_INNER && h.op != OP_TESS_OUTER)
+        if (phase == MEMU_ADD && cross && !wr && cond == VKA_MEMU_COND_DRAW && (h.op == OP_DRAW || h.op == OP_DRAW_IDX)) {
+            p_draw t; wr = vka_memu_writer(&g_memu_st, h.op == OP_DRAW && draw_rec(a, h.size, &t)->prim == NVN_PRIM_MESH);
+        }
+        if (h.op != OP_DRAW && h.op != OP_DRAW_IDX && phase >= 0 && h.op != OP_TESS_INNER && h.op != OP_TESS_OUTER)
             vka_state_op(&g_memu_st, h.op, a);   // patch levels are only consumed by the graphics replay
         p += h.size;
     }
+    if (phase == MEMU_ADD) g_memu_short = stop == MEMU_STOP_LIMIT || stop == MEMU_STOP_HOIST || stop == MEMU_STOP_CWRITE;
     if (phase == MEMU_ADD && n && stop >= 0) g_memu_stop[stop]++;
     return n;
 }
@@ -4612,7 +4618,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             if (!n) { p += h.size; continue; }
         }
         if (g_memu_cover && !memu_allowed(h.op) && !(h.op == OP_BARRIER && memu_cross()) && !(h.op == OP_RENDER_COND && memu_ccross()) && !(h.op == OP_SET_RT && h.size >= 8 + sizeof(p_set_rt) && memu_same_rt(a))) g_memu_cover = 0;   // (mesh draws through compute: the look-ahead stopped here)
-        int bar_kept = 0;   // a game barrier taken inside the open pass (vka_rp_game_barrier): no pass end, no full barrier
+        int bar_kept = 0, bar_open = 0;   // a game barrier taken inside the open pass (vka_rp_game_barrier): no pass end, no full barrier
         switch (h.op) {   // GPU work other than a dispatch: after the barrier the dispatches before it left pending (vka_draw.c "Dispatch order"), and before a part ends at a draw
         case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_COPY_B2T:
         case OP_COPY_T2B: case OP_COPY_T2T: case OP_MESSAGE_RESET: case OP_UPDATE_UB: case OP_RESOLVE_DEPTH: case OP_REPORT_COUNTER: vka_disp_settle(g_cb); break;
@@ -4629,8 +4635,8 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         // stores depth and publishes the writes. Compression stays driver-owned.
         case OP_RESOLVE_DEPTH: if (g_cb && S.has_rt && S.rt.depth) vka_rp_end(); break;
         case OP_SET_RT: if (g_cb && !vka_pass_keep()) vka_rp_end(); else if (g_cb) vka_rp_set_rt((const p_set_rt *)a); break;
-        case OP_BARRIER: if (g_cb) { int32_t bits; memcpy(&bits, a, 4); bar_kept = vka_rp_game_barrier((uint32_t)bits); if (!bar_kept) vka_rp_end(); }
-                         if (vka_memu_on()) { vka_memu_bar_met(bar_kept); if (!bar_kept) g_memu_cover = 0; }   // (the batch's entries past a barrier not taken in the pass go: vka_memu_draw.inc)
+        case OP_BARRIER: if (g_cb) { int32_t bits; memcpy(&bits, a, 4); bar_open = vka_rp_on(); bar_kept = vka_rp_game_barrier((uint32_t)bits); if (!bar_kept) vka_rp_end(); }
+                         if (vka_memu_on() && !vka_memu_bar_met(bar_kept, bar_open, g_memu_short || g_memu_sub != g_n_sub)) g_memu_cover = 0;   // (the batch's entries past a barrier not taken in the pass go: vka_memu_draw.inc)
                          break;
         case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: break;   // the pass is ended by the next draw over other targets, or the clear (vka_rp_clear)
         case OP_TESS_INNER: case OP_TESS_OUTER:

@@ -130,6 +130,12 @@ static void t_order(void) {
         CHECK(vka_memu_order_cut(&o, bar, 1) == 0 && o.n == 3, "nothing past it: no entry dropped");
         vka_memu_order_reset(&o); for (int i = 0; i < 5; i++) vka_memu_order_add(&o, a);
         CHECK(vka_memu_order_take(&o, a) == 0 && vka_memu_order_take(&o, a) == 1 && vka_memu_order_cut(&o, bar, 0) == 3 && o.n == 2 && o.next == 2, "the first barrier not taken: the entries before it stay");
+        // with no pass open the entries stay (a draw that wrote memory dropped them itself), but not when a new look-ahead would reach further or nothing is left past it
+        vka_memu_order_reset(&o); for (int i = 0; i < 5; i++) vka_memu_order_add(&o, a);
+        CHECK(vka_memu_order_keeps(&o, bar, 0, 0, 0, 0) && vka_memu_order_keeps(&o, bar, 1, 0, 0, 0), "no pass open: they stay");
+        CHECK(!vka_memu_order_keeps(&o, bar, 0, 0, 1, 0) && vka_memu_order_keeps(&o, bar, 0, 1, 1, 1), "a pass open: only a barrier taken inside it");
+        CHECK(!vka_memu_order_keeps(&o, bar, 0, 0, 0, 1) && !vka_memu_order_keeps(&o, bar, 2, 0, 0, 0), "stopped short, or none past it: look ahead again");
+        o.next = o.n; CHECK(!vka_memu_order_keeps(&o, bar, 0, 0, 0, 0), "all taken: look ahead again");
     }
     // full
     vka_memu_order_reset(&o); for (int i = 0; i < VKA_MEMU_ORDER_MAX; i++) vka_memu_order_add(&o, a);

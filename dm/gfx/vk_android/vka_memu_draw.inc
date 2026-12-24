@@ -15,7 +15,8 @@
 // A mesh draw met inside an open pass that the look-ahead did not reach ends the pass and has the look-ahead run from it (counted: "render passes split"). GPL-3.0-or-later.
 // A draw's entry is the next one of its record in walk order, not the first one of its record (vka_memu_order.h: one look-ahead can meet a record more than once)
 // The look-ahead also crosses game barriers (DM_VK_MESH_EMU_BAR, vka_exec.c memu_walk): each entry keeps how many it crossed before its draw (bar); the replay counts
-// the barriers it meets (vka_memu_bar_met) and drops the entries past one it did not take inside the pass, which a new look-ahead from there then makes again
+// the barriers it meets (vka_memu_bar_met) and drops the entries past one that ends the pass, which a new look-ahead from there then makes again; the look-ahead does not
+// cross a barrier known to do so (vka_memu_writer)
 // And render conditions (DM_VK_MESH_EMU_COND, vka_memu_order.h vka_memu_cond_of): a draw under a condition not known ahead is prepared as if drawn when its task and
 // mesh shaders write no memory (memu_writeless), as running its compute then changes nothing but the arena; a draw the condition skips takes its entry (vka_memu_cskip)
 // A batch's vertex order (DM_VK_MESH_EMU_SOA: component-major, vka_memu_spv.h vka_memu_vword) and search (DM_VK_MESH_EMU_SEARCH) are read once at its start, so its
@@ -92,9 +93,9 @@ static int memu_writeless(const vka_shader *s) {
 static void memu_drop_after_barrier(void) {
     vka_memu_n_dropped += (uint64_t)vka_memu_order_cut(&MB.o, MB.bar, MB.bars);
 }
-void vka_memu_bar_met(int kept) {
-    if (kept) { if (MB.bars < 65535) MB.bars++; return; }
-    memu_drop_after_barrier();
+int vka_memu_bar_met(int kept, int open, int cut_short) {   // 1: the batch's entries past it stay
+    if (vka_memu_order_keeps(&MB.o, MB.bar, MB.bars, kept, open, cut_short)) { if (MB.bars < 65535) MB.bars++; return 1; }
+    memu_drop_after_barrier(); return 0;
 }
 // The record being replayed: its entry (the next of its record from the batch's cursor, taken), NULL when the batch has none left for it
 void vka_memu_cur(const uint8_t *p) { int i = vka_memu_order_take(&MB.o, p); g_memu_cur = i < 0 ? NULL : &MB.e[i]; }
@@ -103,6 +104,29 @@ void vka_memu_cur(const uint8_t *p) { int i = vka_memu_order_take(&MB.o, p); g_m
 void vka_memu_cskip(const uint8_t *p) { if (vka_memu_order_take(&MB.o, p) >= 0) vka_memu_n_cskip++; g_memu_cur = NULL; }
 int vka_memu_on(void) { return V.memu; }
 int vka_memu_has(const uint8_t *p) { return vka_memu_order_find(&MB.o, p) >= 0; }   // the batch still has an entry for a meeting of record p
+// A shader that can write memory, as draw_writes sees its draws (from the bindings alone, kept on the shader)
+static int memu_stores(vka_shader *s) {
+    if (!s || !s->e || !s->b) return 0;
+    if (s->stores) return s->stores > 0;
+    s->stores = -1;
+    for (unsigned i = 0; i < s->e->bind_count; i++) switch (s->b[i].kind) {
+        case DMSH_VK_KIND_SBUF: case DMSH_VK_KIND_SBUF_UBO: if (!(s->b[i].flags & DMSH_VK_BF_RW)) break;   // fall through
+        case DMSH_VK_KIND_IMG: case DMSH_VK_KIND_IMG_UBO: case DMSH_VK_KIND_GMEM_LOG: s->stores = 1; break;
+        default: break;
+    }
+    return s->stores > 0;
+}
+// Asked by the look-ahead for each draw it passes (vka_exec.c memu_walk): will the draw write memory? The next barrier then ends the pass, and nothing prepared past it can be
+// used (draw_body drops it), so the look-ahead stops there
+int vka_memu_writer(const vka_dstate *d, int mesh) {
+    for (int st = 0; st < VKA_NSTAGE; st++) {
+        if (st == 5 || (mesh ? st != 1 && st < 6 : st > 4) || (st == 1 && d->rast_discard)) continue;
+        vka_shader *s = NULL; unsigned bad = 0;
+        const prog_t *p = st < 6 ? d->bst[st] : d->bst[7] ? d->bst[7] : d->bst[1];
+        if (resolve(p, st, &s, &bad) && !bad && (memu_stores(s) || (st == 2 && s && s->gs_fx > 0))) return 1;
+    }
+    return 0;
+}
 static memu_ent *memu_find(void) { return g_memu_cur; }   // the entry of the draw being replayed (vka_memu_cur), NULL none
 static void memu_write(uint32_t binding, VkBuffer b, VkDeviceSize off, VkDeviceSize range) {
     if (g_w.n == 512) return;
