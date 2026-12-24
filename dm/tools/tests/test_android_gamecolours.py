@@ -1,4 +1,4 @@
-"""The colours a game's cover gives the screens (GameColours.java with android/app/src/jvmtest's GameColoursJvmTest): the design's own answers, and readable for any
+"""The colours a game's cover gives the screens (GameColours.java with android/app/src/jvmtest's GameColoursJvmTest): the mood of the whole cover, and readable for any
 cover. Skipped without a JDK."""
 import shutil
 import subprocess
