@@ -1,0 +1,797 @@
+package dev.nxnative.android;
+
+import android.annotation.SuppressLint;
+import android.graphics.Insets;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
+import android.text.Editable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.text.style.RelativeSizeSpan;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.io.File;
+import java.io.IOException;
+import java.text.Collator;
+import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Home sorted into groups by itself: what was played last, what is new, what is getting ready, and everything. The groups' names are across the top, the covers of the open
+ * one below them, and the chosen game has the large picture with its state and buttons; the whole screen takes its colours. The games' own tiles ({@link MainActivity#gameCard}) stay in the page, out of sight: they do the checks and hold the state.
+ */
+@SuppressLint("ViewConstructor")
+final class GroupsHome extends FrameLayout {
+    /** Up to this many games there is nothing to sort: one group */
+    private static final int FEW_GAMES = 6, RECENT_MAX = 8;
+    private static final long HOLD_MS = 500, REGROUP_MS = 120;
+    private static final float HERO = 340, SHELF_TOP = 52, SHELF_SIDE = 16, GAP = 12, TILE = 112, PHONE_TILE = 180, PHONE_TABS = 60, PHONE_SHELF = 110, DOCK = 184, CARD = 124, ROW_STEP = 80;
+    private static final int NAME = 0, MOST_PLAYED = 1, LAST_PLAYED = 2, NEWEST = 3;
+
+    /** What the player looked at last; Home is built anew after every change */
+    private static String openKey, chosen, spot = "cover";
+    private static int order = LAST_PLAYED;
+    /** Whether a game still has to be prepared, as last found: a new Home knows it before its checks are done */
+    private static final Map<String, Boolean> PREP = new HashMap<>();
+    private static final Map<String, String> LAST = new HashMap<>();
+    /** What each game's check said last: a new Home looks as the one before it */
+    private static final Map<String, String> SAID = new HashMap<>();
+
+    /** One game in one group */
+    static final class Item {
+        final TextView tile;   // null for a queued game that is not in the list yet
+        final MainActivity.TileInfo ti;
+        final Game g;
+        final String name, id;
+        boolean ready = true;
+        int turn = -1;   // its place in the queue
+        Cover cover;
+
+        Item(TextView tile, MainActivity.TileInfo ti, String name, String id) {
+            this.tile = tile;
+            this.ti = ti;
+            this.g = ti == null ? null : ti.g;
+            this.name = name;
+            this.id = id;
+        }
+
+        boolean ready() { return ready; }
+
+        /** The game's picture once it is read, or null */
+        Drawable picture() {
+            Drawable d = tile == null ? null : tile.getBackground();
+            return d instanceof Ui.CoverDrawable || d instanceof LayerDrawable ? d : null;
+        }
+
+        Item copy() {
+            Item i = new Item(tile, ti, name, id);
+            i.ready = ready;
+            i.turn = turn;
+            return i;
+        }
+    }
+
+    private static final class Group {
+        final String key, name;
+        final List<Item> items;
+
+        Group(String key, int name, List<Item> items) {
+            this.key = key;
+            this.name = Tx.s(name);
+            this.items = items;
+        }
+    }
+
+    private final MainActivity a;
+    private final FrameLayout holder;
+    private final List<View> tiles = new ArrayList<>();
+    private final Sky sky;
+    private final Runnable regroup = () -> arrange();
+    private List<Group> groups = new ArrayList<>();
+    private Slab s;
+    private Insets edge = Insets.NONE;
+    private float wide, high;   // this view in design units
+    private String made = "";
+    private boolean ready, pad;
+    private int open;
+    private Tabs tabs;
+    private Shelf shelf;
+    Slant hero;   // the chosen game's large picture
+    private Shelf.Card card;
+    private final Map<String, Slab.Btn> touch = new HashMap<>();   // the button on each row of those that wait
+    private Item now;
+    private TextView title, line;
+    private Slab.Btn main, more, sort, add, settings, users;
+
+    GroupsHome(MainActivity a) {
+        super(a);
+        this.a = a;
+        setClipChildren(false);
+        holder = new FrameLayout(a);
+        holder.setVisibility(GONE);
+        addView(holder);
+        sky = new Sky(a, false);
+        addView(sky, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        Look.on(this);
+    }
+
+    /** Keeps a view of Home that is not shown here attached, so that its owner can go on using it */
+    void keep(View v) {
+        if (v.getParent() instanceof ViewGroup p) p.removeView(v);
+        holder.addView(v);
+    }
+
+    void add(View tile) {
+        MainActivity.TileInfo ti = (MainActivity.TileInfo) tile.getTag();
+        tiles.add(tile);
+        keep(tile);
+        ti.changed = () -> changed(ti);
+        ti.st.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence t, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence t, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable t) { changed(ti); }
+        });
+    }
+
+    /** All tiles are in */
+    void done(String keepSelected) {
+        ready = true;
+        if (keepSelected != null) chosen = keepSelected;
+        arrange();
+    }
+
+    private void changed(MainActivity.TileInfo ti) {
+        if (!ready || now == null) return;
+        if (ti.g != null && ti.prep != null && !ti.prep.equals(PREP.put(ti.g.titleId, ti.prep))) { removeCallbacks(regroup); postDelayed(regroup, REGROUP_MS); }
+        if (shelf != null) for (View v : shelf.cells) if (v instanceof Cover c && c.item.ti == ti) { say(c.item); c.invalidate(); }
+        card();
+        if (now.ti != ti) return;
+        foot();
+        picture(true);
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        post(regroup);
+    }
+
+    @Override public WindowInsets onApplyWindowInsets(WindowInsets in) {
+        post(regroup);
+        return super.onApplyWindowInsets(in);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        removeCallbacks(regroup);
+        removeCallbacks(hold);
+        super.onDetachedFromWindow();
+    }
+
+    // ---- What is in which group ----
+
+    /** Sorts the games anew, and builds the screen only when something moved */
+    private void arrange() {
+        View from = getWidth() > 0 || !(getParent() instanceof View) ? this : (View) getParent();
+        int w = from.getWidth(), h = from.getHeight();
+        if (!ready || w == 0 || h == 0) return;
+        measure(from, w, h);
+        List<Group> next = sorted();
+        StringBuilder sig = new StringBuilder().append(w).append('x').append(h).append(edge).append(pad);
+        for (Group g : next) {
+            sig.append('|').append(g.key);
+            for (Item i : g.items) sig.append(',').append(i.id).append(i.ready);
+        }
+        if (sig.toString().equals(made)) return;
+        made = sig.toString();
+        groups = next;
+        build();
+    }
+
+    private void measure(View from, int w, int h) {
+        s = new Slab(a, w, h);
+        wide = w / s.unit;
+        high = h / s.unit;
+        pad = HintBar.hasPad(a);
+        WindowInsets in = a.getWindow().getDecorView().getRootWindowInsets();
+        Insets all = in == null ? Insets.NONE : in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int[] at = new int[2];
+        from.getLocationInWindow(at);
+        edge = Insets.of(all.left, Math.max(0, all.top - at[1]), all.right, all.bottom);   // the file access card above already stands clear of the top
+    }
+
+    private List<Group> sorted() {
+        List<Job> queue = queue();
+        List<Item> all = new ArrayList<>(), recent = new ArrayList<>(), fresh = new ArrayList<>(), waiting = new ArrayList<>();
+        for (View tile : tiles) {
+            MainActivity.TileInfo ti = (MainActivity.TileInfo) tile.getTag();
+            Item i = new Item((TextView) ((ViewGroup) tile).getChildAt(0), ti, ti.name, ti.id == null ? "adding" : ti.id);
+            if (ti.g != null) for (int n = 0; n < queue.size(); n++) if (ti.g.titleId.equals(queue.get(n).titleId())) i.turn = n;
+            i.ready = !waiting(i);
+            if (ti.g != null) all.add(i);
+            if (!i.ready) waiting.add(i);
+            else (Prefs.playedMs(a, ti.g.titleId) > 0 ? recent : fresh).add(i);
+        }
+        for (int n = 0; n < queue.size(); n++) {   // queued, and not in the list yet
+            Job job = queue.get(n);
+            boolean listed = false;
+            for (Item i : all) listed |= i.turn == n;
+            if (listed) continue;
+            Item i = new Item(null, null, job.name(), "queue" + job.titleId());
+            i.ready = false;
+            i.turn = n;
+            waiting.add(i);
+        }
+        waiting.sort(Comparator.comparingInt((Item i) -> i.ti != null && i.ti.work ? -1 : i.turn < 0 ? Integer.MAX_VALUE : i.turn));
+        List<Group> out = new ArrayList<>();
+        if (all.size() <= FEW_GAMES) {
+            List<Item> few = new ArrayList<>(all);
+            for (Item i : waiting) if (i.g == null) few.add(i);
+            if (!few.isEmpty()) out.add(new Group("yours", R.string.groups_yours, few));
+            return out;
+        }
+        recent.sort(Comparator.comparingLong((Item i) -> i.g.used).reversed());
+        if (recent.size() > RECENT_MAX) recent = recent.subList(0, RECENT_MAX);
+        Collator words = Collator.getInstance(getResources().getConfiguration().getLocales().get(0));
+        Comparator<Item> name = (x, y) -> words.compare(x.name, y.name);
+        List<Item> every = new ArrayList<>();
+        for (Item i : all) every.add(i.copy());
+        every.sort(by(name));
+        if (!recent.isEmpty()) out.add(new Group("recent", R.string.groups_recent, recent));
+        if (!fresh.isEmpty()) out.add(new Group("new", R.string.groups_new, fresh));
+        if (!waiting.isEmpty()) out.add(new Group("ready", R.string.groups_ready, waiting));
+        out.add(new Group("all", R.string.groups_all, every));
+        return out;
+    }
+
+    private Comparator<Item> by(Comparator<Item> name) {
+        return switch (order) {
+            case MOST_PLAYED -> Comparator.comparingLong((Item i) -> Prefs.playedMs(a, i.g.titleId)).reversed().thenComparing(name);
+            case LAST_PLAYED -> Comparator.comparingLong((Item i) -> i.g.used).reversed().thenComparing(name);
+            case NEWEST -> {
+                Map<String, Long> since = new HashMap<>();   // read once: a file's date must not change while they are being sorted
+                yield Comparator.comparingLong((Item i) -> since.computeIfAbsent(i.id, x -> new File(i.g.gameDir).lastModified())).reversed().thenComparing(name);
+            }
+            default -> name;
+        };
+    }
+
+    private List<Job> queue() {
+        List<Job> out = new ArrayList<>();
+        for (String path : PackService.queued(a)) {
+            try { out.add(Job.read(new File(path))); }
+            catch (IOException e) { android.util.Log.w("nx", "Home: a queued job cannot be read: " + path, e); }
+        }
+        return out;
+    }
+
+    /** A game that has to be prepared before it can be played. One that only gets an update stays where it is. */
+    private static boolean waiting(Item i) {
+        if (i.g == null) return true;
+        if (i.ti.prep != null) PREP.put(i.g.titleId, i.ti.prep);
+        Boolean known = PREP.get(i.g.titleId);
+        return known != null ? known : i.ti.work || i.turn >= 0;
+    }
+
+    // ---- The screen ----
+
+    private void build() {
+        boolean focused = hasFocus();
+        String back = spot;
+        while (getChildCount() > 2) removeViewAt(getChildCount() - 1);
+        shelf = null;
+        card = null;
+        now = null;
+        tabs = null;
+        hero = null;
+        boolean none = groups.isEmpty();
+        buildInfo(none);
+        if (!none) buildTabs();
+        buildTop(none);
+        if (none) { main.setFocusedByDefault(true); foot(); Look.set(Look.OWN, false); }
+        else fill(open = home(), item(groups.get(open), chosen), 0);
+        View chip = a.buildKindChip();
+        if (chip != null) {
+            LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, (s.wide ? Gravity.BOTTOM : Gravity.TOP) | Gravity.START);
+            lp.setMargins(s.px(s.wide ? 16 : 150) + edge.left, s.px(20) + edge.top, s.px(16) + edge.right, s.px(12) + edge.bottom);
+            addView(chip, lp);
+        }
+        if (focused || !isInTouchMode() && a.getCurrentFocus() == null) focus(back);
+    }
+
+    /** The group to open: the one the player was in, if it still has the chosen game */
+    private int home() {
+        int same = -1, with = -1;
+        for (int i = 0; i < groups.size(); i++) {
+            if (groups.get(i).key.equals(openKey)) same = i;
+            if (with < 0 && item(groups.get(i), chosen) != null) with = i;
+        }
+        if (same >= 0 && (with < 0 || item(groups.get(same), chosen) != null)) return same;
+        return with >= 0 ? with : 0;
+    }
+
+    private static Item item(Group g, String id) {
+        for (Item i : g.items) if (i.id.equals(id)) return i;
+        return null;
+    }
+
+    private Item last(int group) {
+        Item i = item(groups.get(group), LAST.get(groups.get(group).key));
+        return i != null ? i : groups.get(group).items.get(0);
+    }
+
+    private void buildTabs() {
+        List<String> names = new ArrayList<>(), counts = new ArrayList<>();
+        for (Group g : groups) { names.add(g.name); counts.add(NumberFormat.getInstance().format(g.items.size())); }
+        open = home();
+        tabs = new Tabs(s, names, counts, 12, open, which -> { if (which != open) go(which, last(which), false); });
+        for (int i = 0; i < groups.size(); i++) track(tabs.at(i), "tab");
+        float x = s.wide ? 48 + edge.left / s.unit : 8, y = (s.wide ? 2 : PHONE_TABS) + edge.top / s.unit;
+        s.put(this, tabs, x, y, s.wide ? shelfWidth() - 8 : wide - 16, Tabs.HIGH);
+    }
+
+    /** A phone's lower part, taller for large letters */
+    private float dock() { return DOCK * (1 + .6f * Math.max(0, s.text - 1)); }
+
+    private float shelfWidth() { return s.wide ? wide - HERO - 7 - (edge.left + edge.right) / s.unit : wide; }
+
+    /** Opens a group with one of its games chosen */
+    private void go(int which, Item item, boolean focus) {
+        int from = Integer.signum(which - open);
+        open = which;
+        tabs.open(which, true);
+        fill(which, item, from);
+        if (focus) shelf.post(() -> focus("cover"));
+    }
+
+    private void fill(int which, Item first, int from) {
+        Group g = groups.get(which);
+        openKey = g.key;
+        if (shelf != null) removeView(shelf);
+        touch.clear();
+        card = null;
+        float side = SHELF_SIDE, top = (s.wide ? SHELF_TOP : PHONE_SHELF) + edge.top / s.unit, room = shelfWidth() - 2 * side + (s.wide ? 4 : 0);
+        shelf = new Shelf(s, side, 0, 12 + (s.wide ? edge.bottom / s.unit : 0));
+        s.put(this, shelf, edge.left / s.unit, top, shelfWidth(), s.wide ? high - top : high - top - dock() - edge.bottom / s.unit + 10);
+        if (g.key.equals("ready")) rows(g, room - (s.wide ? 18 : 0)); else covers(g, room);
+        for (View v : new View[] {hero, shelf}) { removeView(v); addView(v, 2); }   // the shelf, the picture over it, everything else over both
+        for (Item i : g.items) say(i);
+        choose(first != null ? first : g.items.get(0), from != 0);
+        if (from != 0) shelf.enter(from);
+    }
+
+    private void covers(Group g, float room) {
+        float gap = s.wide ? GAP : GAP + 2;
+        int per = Math.max(s.wide ? 3 : 2, (int) ((room + gap) / ((s.wide ? TILE : PHONE_TILE) + gap))), n = g.items.size(), at = n;
+        float tile = (room - gap * (per - 1)) / per, step = tile + Cover.UNDER + 2 * Cover.NAME_LINE * s.text + gap;
+        for (int i = 0; i < n; i++) shelf.add(cover(g.items.get(i), -1), i % per * (tile + gap), i / per * step, tile, step - gap);
+        Item job = g.key.equals("recent") || g.key.equals("new") ? working() : null;
+        if (job != null) {
+            if (!s.wide) at = (n + per - 1) / per * per;
+            else if (at % per + 2 > per) at += per - at % per;
+            card = new Shelf.Card(s);
+            card.setOnClickListener(v -> ready());
+            track(card, "cover");
+            shelf.add(card, at % per * (tile + gap), at / per * step, s.wide ? 2 * tile + gap : room, s.wide ? tile : CARD * s.text);
+            at += s.wide ? 2 : per;
+            card();
+        }
+        if (!g.key.equals("new") && n > 3) return;
+        Slab.Btn tileBtn = new Slab.Btn(s, Tx.s(R.string.home_add_game), Skin.Kind.DASHED, 15, 6, v -> a.addGame());
+        tileBtn.setBackground(new Skin(s, Skin.Kind.DASHED, Cover.RADIUS).lean(0));
+        tileBtn.setMaxLines(3);
+        track(tileBtn, "cover");
+        boolean under = !s.wide && job != null;
+        shelf.add(tileBtn, at % per * (tile + gap), under ? (n + per - 1) / per * step + CARD * s.text + gap : at / per * step, tile, tile);
+    }
+
+    private void rows(Group g, float room) {
+        float tall = Cover.LINE * Math.max(1, s.text * .9f), step = tall + ROW_STEP - Cover.LINE;
+        for (int i = 0; i < g.items.size(); i++) {
+            Item item = g.items.get(i);
+            Cover c = cover(item, 134);
+            shelf.add(c, 0, i * step, room, tall);
+            Slab.Btn b = new Slab.Btn(s, "", Skin.Kind.MAIN, 15, 12, v -> { choose(item, true); main.performClick(); });
+            b.setTypeface(Slab.face(a, Slab.BOLD));
+            b.setFocusable(false);   // a controller has the same button at the large picture
+            b.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            b.setMaxWidth(s.px(112));
+            LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, s.px(48), Gravity.TOP | Gravity.START);
+            lp.topMargin = s.px(i * step + (tall - 48) / 2);
+            lp.setMarginStart(s.px(room - 122));
+            lp.width = s.px(112);
+            s.shrink(b);
+            shelf.over(b, lp);
+            touch.put(item.id, b);
+        }
+        View charging = Slab.charging(s);
+        track(charging, "cover");
+        shelf.add(charging, 0, g.items.size() * step, room, 44 * s.text);
+    }
+
+    private Cover cover(Item i, float room) {
+        Cover c = new Cover(s, i, room);
+        i.cover = c;
+        c.setFocusable(true);
+        c.setOnClickListener(v -> { if (now == i) main.performClick(); else choose(i, true); });
+        c.setOnLongClickListener(v -> { choose(i, true); return menu(); });
+        track(c, "cover");
+        return c;
+    }
+
+    /** The first of those that are getting ready */
+    private Item working() {
+        for (Group g : groups) if (g.key.equals("ready")) for (Item i : g.items) if (i.ti != null && i.ti.work || i.turn >= 0) return i;
+        return null;
+    }
+
+    private void card() {
+        Item i = card == null ? null : working();
+        if (i != null) card.tell(i, line(i), i.ti != null && i.ti.work ? Ondevice.progress() : 0);
+    }
+
+    private void ready() { for (int i = 0; i < groups.size(); i++) if (groups.get(i).key.equals("ready")) go(i, groups.get(i).items.get(0), !isInTouchMode()); }
+
+    /** The covers' order, asked for in a pop-up. It counts for the group with every game. */
+    private void askOrder() {
+        String[] names = {Tx.s(R.string.game_name_row), Tx.s(R.string.groups_most_played), Tx.s(R.string.groups_last_played), Tx.s(R.string.groups_newest)};
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.groups_sort_by)).setSingleChoiceItems(names, order, (d, w) -> {
+            d.dismiss();
+            order = w;
+            openKey = "all";
+            for (Group g : groups) if (g.key.equals("all")) LAST.remove("all");
+            chosen = null;
+            made = "";
+            arrange();
+        }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
+    }
+
+    private boolean menu() {
+        if (now == null || now.g == null || now.ti.work) return false;
+        a.optionsMenu(now.g);
+        return true;
+    }
+
+    /** Remembers where a controller is, for a Home that is built anew under it */
+    private void track(View v, String where) {
+        v.setOnFocusChangeListener((x, on) -> {
+            if (on) {
+                spot = where;
+                if (x instanceof Cover c && c.item != now) choose(c.item, true);
+            }
+            if (now != null && shelf != null) shelf.away(!now.cover.isFocused() && !isInTouchMode());
+        });
+    }
+
+    private void choose(Item i, boolean animate) {
+        now = i;
+        chosen = i.id;
+        LAST.put(openKey, i.id);
+        i.cover.setFocusedByDefault(true);
+        shelf.ring(i.cover, animate);
+        foot();
+        picture(animate);
+    }
+
+    /** The large picture, and the screen's colours from it */
+    private void picture(boolean animate) {
+        Drawable d = now.picture();
+        hero.show(d, animate);
+        Look.set(Look.of(now.id, d), animate);
+    }
+
+    // ---- The chosen game and what can be done with it ----
+
+    private void buildInfo(boolean none) {
+        float over = edge.bottom / s.unit, end = edge.right / s.unit;
+        hero = s.wide ? new Slant(s, 40, 8, -70, 8, 24, 11, 0).edges(-6, 0, -12, 0).fade(Slant.FOOT).head(54 + edge.top / s.unit)
+                : new Slant(s, -16, 16, -16, -40, 26, 0, 3.3f).edges(0, -6, 0, 0).fade(Slant.START);
+        LayoutParams hl = s.wide ? new LayoutParams(s.px(HERO + end), LayoutParams.MATCH_PARENT, Gravity.END) : new LayoutParams(LayoutParams.MATCH_PARENT, s.px(dock() + over), Gravity.BOTTOM);
+        if (!none) addView(hero, hl);
+        LinearLayout info = new LinearLayout(a);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setGravity(none ? Gravity.CENTER : Gravity.BOTTOM);
+        info.setClipChildren(false);
+        info.setClipToPadding(false);
+        if (none) {
+            ImageView drone = new ImageView(a);
+            drone.setImageResource(R.drawable.aster_drone_open);
+            info.addView(drone, new LinearLayout.LayoutParams(s.px(112), s.px(112)));
+        }
+        title = s.words("", s.wide || none ? 28 : 20, Slab.HEAVY, 2);
+        line = s.words("", s.wide ? 15 : 14, Slab.BOLD, 2);
+        if (none) { title.setTextAlignment(TEXT_ALIGNMENT_CENTER); line.setTextAlignment(TEXT_ALIGNMENT_CENTER); }
+        LinearLayout.LayoutParams ll = Ui.fill(), tl = Ui.fill();
+        if (!none && !s.wide) { tl.setMarginEnd(s.px(dock() + over - 56)); ll.setMarginEnd(tl.getMarginEnd()); }   // beside the picture, not over it
+        info.addView(title, tl);
+        ll.topMargin = s.px(s.wide ? 6 : 3);
+        info.addView(line, ll);
+        main = new Slab.Btn(s, "", Skin.Kind.MAIN, 20, 16, null);
+        more = new Slab.Btn(s, "", Skin.Kind.PLAIN, 15, 15, null);
+        LinearLayout row = new LinearLayout(a);
+        row.setClipChildren(false);
+        float tall = 48 * Math.max(1, s.text * .9f);
+        boolean fills = s.wide && !none;
+        row.addView(main, new LinearLayout.LayoutParams(fills ? 0 : LayoutParams.WRAP_CONTENT, s.px(tall), fills ? 1 : 0));
+        if (!fills) main.setMinWidth(s.px(160));
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, s.px(tall));
+        ml.setMarginStart(s.px(8));
+        row.addView(more, ml);
+        if (fills) { more.setMaxWidth(s.px(120)); s.shrink(main); }
+        LinearLayout.LayoutParams rl = none ? Ui.wrap() : Ui.fill();
+        rl.topMargin = s.px(none ? 16 : s.wide ? 10 : 8);
+        info.addView(row, rl);
+        LayoutParams il;
+        if (none) il = new LayoutParams(s.px(Math.min(wide - 32, 460)), LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        else if (s.wide) {
+            il = new LayoutParams(s.px(HERO - 38 - 14), LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+            il.setMarginEnd(s.px(14 + end));
+            il.bottomMargin = s.px(22 + over);
+        } else {
+            il = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+            il.setMargins(s.px(16) + edge.left, 0, s.px(16) + edge.right, s.px(20 + over));
+        }
+        addView(info, il);
+        track(main, "main");
+        track(more, "more");
+        if (pad) { main.letter("A"); more.letter("X"); }
+    }
+
+    /** Asterwake's mark at the start, the round of icons at the end */
+    private void buildTop(boolean none) {
+        ImageView mark = new ImageView(a);
+        mark.setImageResource(R.drawable.aster_drone_open);
+        mark.setContentDescription(Tx.s(R.string.app_name));
+        s.put(this, mark, 12 + edge.left / s.unit, (s.wide ? 10 : 18) + edge.top / s.unit, 32, 32);
+        if (!s.wide) s.put(this, s.words(Tx.s(R.string.app_name), 20, Slab.HEAVY, 1), 52, 22 + edge.top / s.unit, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        LinearLayout icons = new LinearLayout(a);
+        icons.setClipChildren(false);
+        if (s.wide && !none) icons.setBackground(new Skin(s, Skin.Kind.PANEL, 11));
+        users = Users.list(a).size() < 2 ? null : icon(icons, R.drawable.line_person, Users.current(a).name, "users", v -> a.openUsers());
+        sort = none ? null : icon(icons, R.drawable.line_sort, Tx.s(R.string.groups_sort_by), "sort", v -> askOrder());
+        add = none ? null : icon(icons, R.drawable.line_plus, Tx.s(R.string.home_add_game), "add", v -> a.addGame());
+        settings = icon(icons, R.drawable.line_sliders, Tx.s(R.string.home_settings), "settings", v -> a.page(true));
+        settings.dot(Updater.dot(a));
+        LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        lp.topMargin = s.px(s.wide ? 6 : 12) + edge.top;
+        lp.setMarginEnd(s.px(12) + edge.right);
+        addView(icons, lp);
+    }
+
+    private Slab.Btn icon(LinearLayout into, int drawable, String says, String where, OnClickListener act) {
+        Slab.Btn b = Slab.Btn.icon(s, drawable, says, act);
+        into.addView(b, new LinearLayout.LayoutParams(s.px(48), s.px(s.wide ? 40 : 44)));
+        track(b, where);
+        return b;
+    }
+
+    void updateDot(boolean on) { if (settings != null) settings.dot(on); }
+
+    /** Home shows again: file access may have been allowed meanwhile */
+    void look() {
+        if (shelf != null) for (View v : shelf.cells) if (v instanceof Cover c) say(c.item);
+        card();
+        foot();
+    }
+
+    /** Says the chosen game's name and state and sets what the two buttons do */
+    private void foot() {
+        if (main == null) return;
+        String name = now == null ? Tx.s(R.string.groups_empty) : now.name;
+        set(title, name);
+        set(line, now == null ? Tx.s(R.string.home_add_a_game_to_start) : line(now));
+        boolean blocked = now == null ? a.lacksAccess(null) : now.g != null && a.lacksAccess(now.g);
+        more.setVisibility(now == null && !blocked ? GONE : VISIBLE);
+        line.setOnClickListener(null);
+        line.setClickable(false);
+        if (now == null) {
+            act(R.string.home_add_game, v -> a.addGame());
+            set(more, Tx.s(R.string.home_allow_file_access));
+            more.setOnClickListener(v -> a.openAccessSettings());
+            return;
+        }
+        Item i = now;
+        if (i.ti != null && !i.ti.work && i.ti.st.hasOnClickListeners()) line.setOnClickListener(v -> i.ti.st.performClick());
+        set(more, Tx.s(i.ready ? R.string.groups_options : R.string.home_more));
+        more.setOnClickListener(v -> { if (i.ti != null && !i.ti.work) a.manage(i.g); else if (i.ti != null && i.ready) a.manage(i.g); else details(i); });
+        boolean work = i.ti != null && i.ti.work;
+        TextView go = work && !i.ready ? Ondevice.goButton() : null;
+        if (work && !i.ready && Ondevice.tileState() == Ondevice.TILE_FAILED) set(more, Tx.s(R.string.common_details));
+        if (blocked) act(R.string.home_allow_file_access, v -> a.openAccessSettings());
+        else if (go != null) {
+            set(main, go.getText());
+            main.setOnClickListener(v -> go.performClick());
+        }
+        else if (!i.ready && i.turn > 0) act(R.string.groups_first, v -> doFirst(i));
+        else if (i.ti == null || !i.ready && (work || i.turn >= 0)) act(R.string.common_details, v -> details(i));
+        else if (i.ti.act == null) act(R.string.common_details, v -> a.manage(i.g));
+        else {
+            String label = i.ti.act.label.getText().toString(), button = "button " + i.id;
+            if (label.isEmpty() && i.ti.prep == null) label = SAID.getOrDefault(button, ""); else SAID.put(button, label);
+            set(main, label.isEmpty() ? Tx.s(R.string.common_play) : label);
+            main.setOnClickListener(v -> i.ti.act.performClick());
+        }
+    }
+
+    /** Do this first: the game goes to the front of those that wait */
+    private void doFirst(Item i) {
+        for (String path : PackService.queued(a)) {
+            try {
+                String id = Job.read(new File(path)).titleId();
+                if (i.id.equals("queue" + id) || i.g != null && i.g.titleId.equals(id)) Ondevice.first(a, path);
+            } catch (IOException e) { android.util.Log.w("nx", "Home: a queued job cannot be read: " + path, e); }
+        }
+    }
+
+    private void act(int words, OnClickListener does) {
+        set(main, Tx.s(words));
+        main.setOnClickListener(does);
+    }
+
+    private static void set(TextView t, CharSequence words) { if (!TextUtils.equals(t.getText(), words)) t.setText(words); }
+
+    /** Whether the game cannot be played before it is prepared, as its last check said */
+    static boolean needsPreparing(Game g) { return PREP.getOrDefault(g.titleId, true); }
+
+    /** The sheet of the running work, or the queue for a game that waits in it */
+    private void details(Item i) {
+        Game job = i.ti != null && i.ti.work ? i.g != null ? i.g : Ondevice.jobGame() : null;
+        if (job != null) GameSettings.openWork(a, job); else Ondevice.queueButton().performClick();
+    }
+
+    private void say(Item i) {
+        if (i.cover == null) return;
+        boolean work = i.ti != null && i.ti.work;
+        float done = work ? Ondevice.progress() : -1;
+        String state = line(i), tag = i.ready ? "" : work && done >= 0 ? percent(done) : i.turn == 0 ? Tx.s(R.string.groups_next) : i.turn > 0 ? Tx.s(R.string.groups_waiting) : "";
+        SpannableStringBuilder words = new SpannableStringBuilder(i.name).append('\n');
+        int from = words.length();
+        words.append(state);
+        words.setSpan(new RelativeSizeSpan(.8f), from, words.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        i.cover.say(words, tag, i.ready ? -1 : done, i.name + ", " + state);
+        Slab.Btn b = touch.get(i.id);
+        if (b == null) return;
+        TextView go = work ? Ondevice.goButton() : null;
+        set(b, go != null ? go.getText() : i.turn > 0 ? Tx.s(R.string.groups_first) : "");
+        b.setVisibility(b.length() == 0 ? GONE : VISIBLE);
+    }
+
+    static String percent(float part) { return NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
+
+    private String line(Item i) {
+        if (i.ti == null) return Tx.s(R.string.groups_turn);
+        if (i.ti.work) return working(i.ready);
+        if (i.g != null && a.lacksAccess(i.g)) return Tx.s(R.string.groups_needs_access);
+        if (!i.ready && i.turn >= 0) return Tx.s(R.string.groups_turn);
+        boolean hidden = i.ti.st.getTag() instanceof Integer kind && (kind & MainActivity.ST_HIDDEN) != 0;
+        String said = i.ti.st.getText().toString().replaceFirst("^[\\u25CF\\u2022\\s]+", "");
+        if (i.ti.prep == null && SAID.containsKey(i.id)) return SAID.get(i.id);   // until this check is done
+        SAID.remove(i.id);
+        if (!hidden && !said.isEmpty()) { SAID.put(i.id, said); return said; }
+        if (i.ti.prep == null && !i.ready) return Tx.s(R.string.home_needs_preparing);   // as its last check said, until this one is done
+        long played = i.g == null ? 0 : Prefs.playedMs(a, i.g.titleId);
+        return played > 0 ? Tx.s(R.string.groups_played, GameSettings.playedTime(a, played)) : Tx.s(R.string.groups_ready_to_play);
+    }
+
+    /** How the running job stands; `ready` when its game can be played meanwhile */
+    static String working(boolean ready) {
+        float part = Ondevice.progress();
+        String done = percent(Math.max(0, part)), more = said();
+        return switch (Ondevice.tileState()) {
+            case Ondevice.TILE_RUNNING -> ready ? Tx.s(R.string.groups_update_running, done) : join(Tx.s(R.string.groups_getting_ready, done), more);
+            case Ondevice.TILE_PAUSED -> join(Tx.s(ready ? R.string.groups_update_paused : R.string.groups_paused, done), more.equals(Tx.s(R.string.prepare_paused)) ? "" : more.replace(Tx.s(R.string.prepare_paused_name, ""), ""));
+            case Ondevice.TILE_QUEUED -> Tx.s(ready ? R.string.groups_update_waiting : R.string.groups_turn);
+            default -> more.isEmpty() ? Tx.s(R.string.groups_ready_to_play) : more;
+        };
+    }
+
+    /** The job's own line; a reason that is a sentence already ends in a full stop of its own */
+    static String said() { return Ondevice.progressLine().replaceFirst("\\.\\.$", "."); }
+
+    private static String join(String x, String y) { return y.isEmpty() ? x : x + " · " + y; }
+
+    // ---- A controller or keyboard ----
+
+    private final Runnable hold = () -> { held = true; menu(); };
+    private boolean held;
+
+    /** What the buttons of a controller do, and its way from part to part of the screen */
+    boolean key(KeyEvent e) {
+        int code = e.getKeyCode(), tab = PadFocus.tabStep(code);
+        boolean move = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
+        boolean x = code == KeyEvent.KEYCODE_BUTTON_X, y = code == KeyEvent.KEYCODE_BUTTON_Y && now != null && !now.ready && now.turn > 0;
+        boolean start = code == KeyEvent.KEYCODE_BUTTON_START, select = code == KeyEvent.KEYCODE_BUTTON_SELECT;
+        if (main == null || !move && tab == 0 && !x && !y && !start && !select) return false;
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN, once = down && e.getRepeatCount() == 0;
+        if (x) {
+            if (once) { held = false; postDelayed(hold, HOLD_MS); }
+            if (!down) { removeCallbacks(hold); if (!held && now != null) more.performClick(); }
+        } else if (y) { if (once) doFirst(now); }
+        else if (start) { if (once) settings.performClick(); }
+        else if (select) { if (once) a.addGame(); }
+        else if (down && tab != 0) { if (now != null && open + tab >= 0 && open + tab < groups.size()) go(open + tab, last(open + tab), true); }
+        else if (down) {
+            if (!hasFocus()) focus(now == null ? "main" : "cover");
+            else if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) vertical(code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
+            else sideways((code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1) * (s.rtl ? -1 : 1));
+        }
+        return true;
+    }
+
+    private void sideways(int by) {
+        View at = findFocus();
+        switch (spot) {
+            case "cover" -> {
+                View next = shelf.next(at, s.rtl ? -by : by, 0);
+                if (next != null) next.requestFocus();
+                else if (by > 0 && s.wide) main.requestFocus();
+            }
+            case "main", "more" -> {
+                if (by > 0) { if (more.getVisibility() == VISIBLE) more.requestFocus(); }
+                else if (at == more) main.requestFocus();
+                else if (s.wide && now != null) focus("cover");
+            }
+            case "tab" -> {
+                if (open + by >= 0 && open + by < groups.size()) { go(open + by, last(open + by), false); tabs.at(open).requestFocus(); }
+                else if (by > 0) top().get(0).requestFocus();
+            }
+            default -> {
+                List<View> row = top();
+                int to = row.indexOf(at) + by;
+                if (to >= 0 && to < row.size()) row.get(to).requestFocus();
+                else if (to < 0 && tabs != null) tabs.at(open).requestFocus();
+            }
+        }
+    }
+
+    private List<View> top() {
+        List<View> row = new ArrayList<>();
+        for (View v : new View[] {users, sort, add, settings}) if (v != null) row.add(v);
+        return row;
+    }
+
+    private void vertical(int by) {
+        boolean top = spot.equals("tab") || top().contains(findFocus());
+        switch (spot) {
+            case "cover" -> {
+                View next = shelf.next(findFocus(), 0, by);
+                if (next != null) next.requestFocus();
+                else (by > 0 ? main : tabs.at(open)).requestFocus();
+            }
+            case "main", "more" -> { if (by < 0) (s.wide || now == null ? settings : now.cover).requestFocus(); }
+            case "tab" -> { if (by > 0) focus("cover"); else if (!s.wide) settings.requestFocus(); }
+            default -> {
+                if (!top || by < 0) return;
+                if (now == null || s.wide) main.requestFocus(); else tabs.at(open).requestFocus();
+            }
+        }
+    }
+
+    private void focus(String where) {
+        View v = switch (where) {
+            case "main" -> main;
+            case "more" -> more;
+            case "add" -> add;
+            case "settings" -> settings;
+            case "users" -> users;
+            case "sort" -> sort;
+            case "tab" -> tabs == null ? null : tabs.at(open);
+            default -> null;
+        };
+        if (v == null || v.getVisibility() != VISIBLE) v = now != null ? now.cover : main;
+        v.requestFocus();
+    }
+}

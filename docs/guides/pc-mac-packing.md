@@ -63,6 +63,10 @@ the default NUP reader can write it to a temporary file. NX may help with small 
 Original uncompressed data is already directly readable. The suggestion never converts a game or changes its source.
 It does not measure load times, frame rate or RAM.
 
+In the Overhaul look, such a game offers **Convert to NX on this device** on the first page of its options and on
+the screen that says it is ready to play. The app asks before it converts. Other games show the assessment only under
+**Files and mods**.
+
 Switching tabs on the same game reuses the result. Asterwake remembers the assessment across restarts.
 Reopening the game page checks the original archive header, pack version and build details. For on-disk
 games it also checks neighboring archive names, sizes and modification times in case an update changed.

@@ -26,7 +26,9 @@ class PrepareSheet(unittest.TestCase):
         for kind in ('"failed"', '"goon"'):
             self.assertIn('return ' + kind, ONDEVICE)
         self.assertIn('autoSheet(needsTap(job, alive));', ONDEVICE)
-        self.assertRegex(ONDEVICE, r'if \(news && resumed && !sheetShowing\(\)\) sheet\(a\);')
+        self.assertRegex(ONDEVICE, r'if \(news && resumed && !sheetShowing\(\)\) reveal\(a\);')
+        # the Groups look opens the game's own page, every other look the sheet
+        self.assertRegex(ONDEVICE, r'GroupsWork\.on\(g\)\) GameSettings\.openWork\(a, g\); else sheet\(a\);')
         # a job that only runs asks for nothing
         self.assertNotRegex(ONDEVICE, r'return "running"')
 

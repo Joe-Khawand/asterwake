@@ -690,10 +690,19 @@ final class Ondevice {
         return panel.status.getText().toString();
     }
 
+    /** The card's button that pauses, resumes, starts or retries the job, or null while the card offers none */
+    static TextView goButton() { return panel != null && panel.job != null && panel.go.getVisibility() == View.VISIBLE && panel.go.isEnabled() ? panel.go : null; }
+
     /** The job's game name */
     static String jobName() { return panel != null && panel.job != null ? panel.job.name() : ""; }
 
     /** The job's game as its card lists it (a tile of a game not listed yet loads its picture through it), or null */
+    /** Shows the job: as a sheet, or in the Groups look as the game's own page */
+    static void reveal(MainActivity a) {
+        Game g = Ui.groups() ? jobGame() : null;
+        if (g != null && GroupsWork.on(g)) GameSettings.openWork(a, g); else sheet(a);
+    }
+
     static Game jobGame() { return panel != null && panel.job != null ? game(panel.job) : null; }
 
     private static Game game(Job job) { return new Game(job.titleId(), job.name(), job.dump().getPath(), job.pack().getPath()); }
@@ -759,6 +768,11 @@ final class Ondevice {
         if (dump != null && panel != null) panel.picked(new File(dump), i.getBooleanExtra("ondevice_start", false), pack == null ? null : new File(pack));
         if (i.getBooleanExtra("ondevice_pause", false) && panel != null) panel.pauseJob("adb");
         if (i.getBooleanExtra("ondevice_go_on", false) && panel != null) panel.goOnAnyway("adb");
+    }
+
+    /** Do this first: the waiting game comes before the others in the queue */
+    static void first(android.app.Activity a, String path) {
+        a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_QUEUE_FIRST).putExtra(PackService.EXTRA_JOB, path));
     }
 
     private static final class Panel implements ServiceConnection {
@@ -940,9 +954,15 @@ final class Ondevice {
             }
             PadFocus.Builder dialog = new PadFocus.Builder(a);
             dialog.setTitle(Tx.s(R.string.prepare_queue))
-                    .setItems(labels, (d, i) -> confirm(Tx.s(R.string.prepare_queue), Tx.s(R.string.prepare_cancel_queued_name, labels[i]),
-                            Tx.s(R.string.common_remove), () -> a.startService(new Intent(a, PackService.class)
-                                    .setAction(PackService.ACTION_CANCEL_QUEUED).putExtra(PackService.EXTRA_JOB, paths.get(i)))))
+                    .setItems(labels, (d, i) -> {
+                        PadFocus.Builder one = new PadFocus.Builder(a);
+                        one.setTitle(labels[i]).setMessage(Tx.s(R.string.prepare_cancel_queued_name, labels[i]))
+                                .setPositiveButton(Tx.s(R.string.common_remove), (q, w) -> a.startService(new Intent(a, PackService.class)
+                                        .setAction(PackService.ACTION_CANCEL_QUEUED).putExtra(PackService.EXTRA_JOB, paths.get(i))))
+                                .setNegativeButton(Tx.s(R.string.common_cancel), null);
+                        if (i > 0) one.setNeutralButton(Tx.s(R.string.groups_first), (q, w) -> first(a, paths.get(i)));
+                        one.show();
+                    })
                     .setNegativeButton(Tx.s(R.string.common_close), null);
             if (!alive()) dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> {
                 // A timed-out service can leave only the queue, with no active job to tell us why it stopped.
@@ -1059,7 +1079,7 @@ final class Ondevice {
             boolean news = needBase && need != null && !need.equals(needSeen);
             needSeen = need;
             needBase = true;
-            if (news && resumed && !sheetShowing()) sheet(a);
+            if (news && resumed && !sheetShowing()) reveal(a);
         }
 
         void show() {
@@ -1335,7 +1355,7 @@ final class Ondevice {
                     }
                     if (same && (s.equals("running") || s.equals("paused") || s.equals("failed") || s.equals("pending"))) {
                         if (card && s.equals("paused") && "user".equals(j.reason())) return;   // the player paused it: an automatic update never starts it again (the sheet's Resume does)
-                        if (j.file.getPath().equals(PackService.active(a)) && alive()) { sheet(a); return; }
+                        if (j.file.getPath().equals(PackService.active(a)) && alive()) { reveal(a); return; }
                         select(j);
                         show();
                         if (start) startService(j, card);
@@ -1530,7 +1550,7 @@ final class Ondevice {
             String path = j.file.getPath();
             if (PackService.queued(a).contains(path)) { showQueue(); return false; }
             if (path.equals(PackService.active(a)) || alive() && job != null && job.file.equals(j.file)) {
-                sheet(a);
+                reveal(a);
                 return false;
             }
             return true;
@@ -1547,7 +1567,7 @@ final class Ondevice {
         void startService(Job j, boolean automatic) {
             silentGpu = null;
             if (userAsked) { userAsked = false;
-                if (!sheetShowing() && job != null && job.file.equals(j.file)) h.post(() -> sheet(a));
+                if (!sheetShowing() && job != null && job.file.equals(j.file)) h.post(() -> reveal(a));
             }
             if (PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, automatic, j.state(), j.reason())) {
                 a.startActivity(new Intent(a, PrepareResumeActivity.class).putExtra(PackService.EXTRA_JOB, j.file.getPath()));

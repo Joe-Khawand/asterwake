@@ -89,7 +89,7 @@ class ExitNotice(unittest.TestCase):
         self.assertEqual(self.cause(RUN + 'state=host_exit\nrc=3\n', EXIT_SELF, 3), 'The game ended with an error.')
 
     def test_gpu(self):
-        gpu = 'The GPU driver stopped responding, so the game had to close.'
+        gpu = 'The graphics driver stopped responding, so the game had to close.'
         self.assertEqual(self.cause(RUN, EXIT_SELF, 0, log='[RED] GPU hang: fence 12 not reached in 6.0 s\n[RED] GPU hang: the host exits\nreceived GPU hang: graceful exit\n'), gpu)
         self.assertEqual(self.cause(RUN + 'state=native\nsig=11\n', CRASH_NATIVE, 11, log='vkQueueSubmit: VK_ERROR_DEVICE_LOST\n[dm] CRASH sig=11\n'), gpu)
 
@@ -109,11 +109,11 @@ class ExitNotice(unittest.TestCase):
 
     def test_texts(self):
         self.assertEqual(self.java('message', 'Test Game', 'It closed without saying why.'),
-                         'Test Game: It closed without saying why.\\n\\nShare log sends the log of that run, which says more.')
+                         'Test Game: It closed without saying why.\\n\\nShare a log sends the log of that run, which says more.')
         self.assertTrue(self.java('message', 'null', 'x').startswith('The game: x'))
         self.assertEqual(self.java('message', 'Test Game', 'The game ran into an error and crashed.', 'The game crashed on a bad memory access (SIGBUS).'),
                          'Test Game: The game ran into an error and crashed.\\n\\nLikely cause: The game crashed on a bad memory access (SIGBUS).'
-                         '\\n\\nShare log sends the log of that run, which says more.')
+                         '\\n\\nShare a log sends the log of that run, which says more.')
         trace = 'java.lang.NullPointerException: boom\n\tat a.B.c(B.java:1)\n\tat a.B.d(B.java:2)\n\tat a.B.e(B.java:3)\n'
         self.assertEqual(self.java('block', 'main', self.file(trace), 2),
                          '[RED] crash: uncaught exception on thread main, the game process ends\\n[RED] crash: java.lang.NullPointerException: boom\\n'

@@ -8,6 +8,7 @@ import android.os.Looper;
 import java.io.File;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -35,6 +36,10 @@ final class GameMeta {
     private static final Map<String, GameMeta> cache = new LinkedHashMap<String, GameMeta>(16, 0.75f, true) {   // an icon is 256 KiB; a game past the limit is read again at each refresh of Home
         @Override protected boolean removeEldestEntry(Map.Entry<String, GameMeta> e) { return size() > 64; }
     };
+    /** What each game's card got last, so that a card built anew shows it at once and does not flash */
+    private static final Map<String, GameMeta> shown = new LinkedHashMap<String, GameMeta>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, GameMeta> e) { return size() > 64; }
+    };
     private static final Handler main = new Handler(Looper.getMainLooper());
 
     /** Reads the game's details and passes them to done on the main thread. Does nothing for a dump without them, or one that can't be read */
@@ -48,22 +53,35 @@ final class GameMeta {
 
     /**
      * As loadControl; with a title ID in iconId or nameId, a game whose own data has no icon or no name gets that from the internet (NetIcons, fetched once and
-     * kept): done then runs a second time, with it and the rest unchanged (or once, for a game without its own details)
+     * kept): done then runs a second time, with it and the rest unchanged (or once, for a game without its own details).
+     * Called on the main thread for a game asked for before, done runs at once with what it got then, and again only if that has changed since
      */
     static void loadControl(File dump, File control, String iconId, String nameId, Consumer<GameMeta> done) {
         boolean nup = Nup.isNup(dump) || Nup.picked(dump);
         boolean local = nup || control != null || dump.isDirectory();
         if (!local && iconId == null && nameId == null) return;
+        String key = dump + "|" + control + "|" + iconId + "|" + nameId + "|" + Nacp.phoneLanguage() + "|" + Prefs.onlineDetails(NxApp.app);
+        GameMeta known;
+        synchronized (shown) { known = shown.get(key); }
+        boolean again = known != null && Looper.myLooper() == Looper.getMainLooper();
+        if (again) done.accept(known);
         new Thread(() -> {
             GameMeta m = !local ? null : control == null ? read(dump) : readFolder(control);
-            if (m != null) main.post(() -> done.accept(m));
+            if (m != null && !again) main.post(() -> done.accept(m));
             boolean online = Prefs.onlineDetails(NxApp.app) && (dump.exists() || Nup.picked(dump));   // a game on a card that is out may well have its own
             String name = nameId == null || m != null && m.title != null ? null : NetIcons.name(NxApp.app, nameId, online);
             Bitmap icon = iconId == null || m != null && m.icon != null ? null : NetIcons.get(NxApp.app, iconId, online);
-            if (name == null && icon == null) return;
-            main.post(() -> done.accept(new GameMeta(icon != null || m == null ? icon : m.icon, name != null || m == null ? name : m.title,
-                    m != null ? m.version : null, m != null ? m.publisher : null)));
+            GameMeta all = name == null && icon == null ? m : new GameMeta(icon != null || m == null ? icon : m.icon, name != null || m == null ? name : m.title,
+                    m != null ? m.version : null, m != null ? m.publisher : null);
+            if (all == null) return;
+            synchronized (shown) { shown.put(key, all); }
+            if (!all.same(again ? known : m)) main.post(() -> done.accept(all));
         }, "nx-game-meta").start();
+    }
+
+    private boolean same(GameMeta o) {
+        return o != null && Objects.equals(title, o.title) && Objects.equals(version, o.version) && Objects.equals(publisher, o.publisher)
+                && (icon == o.icon || icon != null && o.icon != null && icon.sameAs(o.icon));
     }
 
     private static GameMeta readFolder(File control) {

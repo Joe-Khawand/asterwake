@@ -671,7 +671,7 @@ final class Job {
     synchronized boolean gpuRecheck() { return o.optBoolean("gpu_recheck"); }
     synchronized boolean interruptedGpuPass() {
         return gpuPhase() && !gpuUserPaused() && ("running".equals(state()) || "paused".equals(state())
-                && ("game".equals(reason()) || "battery".equals(reason()) || "thermal".equals(reason())));
+                && ("game".equals(reason()) || "battery".equals(reason()) || "thermal".equals(reason()) || "charger".equals(reason())));
     }
     /** Stopped until the player acts on it (Resume, Retry) or, after the time limit, the phone charges: other games' updates do not wait for it */
     synchronized boolean stopped() {
@@ -864,12 +864,13 @@ final class Job {
                 String lacks = Pack.incomplete(pack(), titleId());
                 return (codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
             case "failed": return PrepareText.failedText(stepText(current()), error(), o.has("fix"));
-            case "pending": return "Not started yet.";
-            case "paused": return "Paused: " + reasonText(reason()) + ". " + stepText() + "." + (reasonDetail().isEmpty() ? "" : "\n" + capital(reasonDetail()) + ".")
+            case "pending": return Tx.s(R.string.job_not_started);
+            case "paused": return Tx.s(R.string.job_paused, reasonText(reason())) + " " + stepText() + "." + (reasonDetail().isEmpty() ? "" : "\n" + capital(reasonDetail()) + ".")
                     + (canGoOn() && serviceAlive ? Tx.s(R.string.prepare_nif_the_phone_is_not) : "");
             case "running": if (gpuPhase()) return gpuStepText() + ".";   // Home runs this pass and goes on with it by itself: never "Interrupted"
                 return serviceAlive ? stepText() + " (" + step + ")" + quietText() + "."
-                    : "Interrupted at " + stepText() + Tx.s(R.string.prepare_tap_resume_to_go_on);
+                    : Tx.s(R.string.job_interrupted, stepText()) + Tx.s(R.string.prepare_tap_resume_to_go_on);
+            case "queued": return Tx.s(R.string.groups_turn) + ".";
             default: return s;
         }
     }
@@ -878,15 +879,16 @@ final class Job {
 
     static String reasonText(String r) {
         switch (r) {
-            case "user": return "by you";
+            case "user": return Tx.s(R.string.job_by_you);
             case "game": return Tx.s(R.string.prepare_gpu_wait_game);
             case "play": return Tx.s(R.string.prepare_wait_play);
-            case "battery": return "battery below 20 %: plug in the charger to go on";
-            case "thermal": return "the phone reports it is too hot: it goes on when it has cooled";
-            case "timeout": return "Android's daily limit for background work. It goes on while the phone charges, or open the app and tap Resume";
-            case "refused": return "Android did not let it start in the background: open the app and tap Resume";
-            case "apk": return "the app was updated with other shader tools: the shaders are translated again";
-            default: return r.isEmpty() ? "stopped" : r;
+            case "battery": return Tx.s(R.string.job_battery);
+            case "charger": return Tx.s(R.string.job_charger);
+            case "thermal": return Tx.s(R.string.job_hot);
+            case "timeout": return Tx.s(R.string.job_limit);
+            case "refused": return Tx.s(R.string.job_refused);
+            case "apk": return Tx.s(R.string.job_tools);
+            default: return r.isEmpty() ? Tx.s(R.string.job_stopped) : r;
         }
     }
 

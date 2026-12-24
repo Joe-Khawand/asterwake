@@ -56,6 +56,7 @@ public final class MainActivity extends Activity {
     /** The update dot on the dock's Settings button (Updater.dot) */
     private View updateDot; private View settingsButton;
     private boolean resumed, settingsPage;
+    private boolean usersFromSettings;
     private boolean usersPage;   // the Users page (UsersUi) in place of Home
     private String usersEdit;   // the player whose own page it shows, else the page of all players
     private boolean advancedOpen;   // the Advanced page (AdvancedPage) is open over Settings or a game's page
@@ -104,6 +105,7 @@ public final class MainActivity extends Activity {
             for (Game g : Game.load(this)) if (g.gameDir.equals(saved.getString("game_settings"))) { settingsGame = g; break; }
         FrameLayout frame = new FrameLayout(this);
         bananas = new BananaBackgroundView(this);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Ui.col(this, R.color.bn_bg)));
         frame.addView(bananas, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         bananas.setOnPop(() -> {   // a burst star: counted, a light tick, and Settings' counter if it shows
             long n = Prefs.addBananaPopped(this);
@@ -170,8 +172,9 @@ public final class MainActivity extends Activity {
         if (resumed) onResumeViews();
     }
 
-    /** The Users page: the players as round pictures (UsersUi); Back returns to Home */
-    private void openUsers() {
+    /** The Users page: the players as round pictures (UsersUi); Back returns to where it was opened */
+    void openUsers() {
+        usersFromSettings = settingsPage;
         advancedOpen = false;
         settingsPage = false;
         settingsGame = null;
@@ -181,6 +184,8 @@ public final class MainActivity extends Activity {
         build();
         if (resumed) onResumeViews();
     }
+
+    void leaveUsers() { page(usersFromSettings); }
 
     /** UsersUi: a player's own page, back to all players, a changed player (the dock's picture), the page built again */
     void usersEdit(String uid) { usersEdit = uid; build(); }
@@ -208,13 +213,13 @@ public final class MainActivity extends Activity {
         nxCheck = null;
         settingsGame = g;
         settingsPage = false;
-        Ondevice.pause(this);
+        if (!Ui.groups() || !Ondevice.shows(g)) Ondevice.pause(this);   // the Groups page of a game that is getting ready follows its job
         build();
         if (resumed) onResumeViews();
     }
 
     /** The game's settings page again after a choice changed its rows, scrolled where it was */
-    private void gameSettingsAgain() {
+    void gameSettingsAgain() {
         if (settingsGame == null) return;
         int y = scrollY();
         View f = getCurrentFocus();
@@ -235,6 +240,7 @@ public final class MainActivity extends Activity {
         }
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && (k == KeyEvent.KEYCODE_BUTTON_A || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) UiSound.select(this);
         if (moveId != null && onHome() && moveKey(e)) return true;
+        if (groups != null && onHome() && !advancedOpen && groups.key(e)) return true;
         if (k == KeyEvent.KEYCODE_BUTTON_X && onHome() && !advancedOpen) {   // Hold X: the focused game's options, as a long press
             View f = getCurrentFocus();
             if (f != null && f.getTag() instanceof TileInfo && !((TileInfo) f.getTag()).work) {
@@ -249,7 +255,13 @@ public final class MainActivity extends Activity {
             }
             return true;   // elsewhere Y does nothing: Android's fallback made it Back, which closed the app from the top bar or Add game
         }
+        if (groupsPage != null && groupsPage.key(e)) return true;
         int step = PadFocus.tabStep(k);
+        if (step != 0 && settingsPage && groupsPage != null) {
+            int to = settingsGroup + step;
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && to >= 0 && to < GroupsSettings.SECTIONS) { settingsGroup = to; build(); }
+            return true;
+        }
         if (step != 0 && settingsGame != null) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && GameSettings.stepTab(settingsGame, step)) gameSettingsTop();
             return true;
@@ -289,8 +301,10 @@ public final class MainActivity extends Activity {
     /** The page's ScrollView (Ui.page: the first view above the bananas) */
     private android.widget.ScrollView pageScroll() {
         FrameLayout frame = (FrameLayout) bananas.getParent();
-        return frame.getChildCount() > 1 && frame.getChildAt(1) instanceof android.widget.ScrollView ? (android.widget.ScrollView) frame.getChildAt(1) : null;
+        for (int i = 1; i < Math.min(3, frame.getChildCount()); i++) if (frame.getChildAt(i) instanceof android.widget.ScrollView s) return s;   // the Groups look has its sky in between
+        return null;
     }
+    GroupsPage groupsPage;   // a page in the Groups look, else null
     private android.widget.ScrollView splitScroll;   // the right pane of a split page (newPane), else null
     private int scrollY() { android.widget.ScrollView s = splitScroll != null ? splitScroll : pageScroll(); return s == null ? 0 : s.getScrollY(); }
     private void scrollTo(int y) { android.widget.ScrollView s = splitScroll != null ? splitScroll : pageScroll(); if (s != null && y > 0) s.post(() -> s.scrollTo(0, y)); }
@@ -329,8 +343,9 @@ public final class MainActivity extends Activity {
         if (ReleasePage.back(this)) return;   // the release page over Home
         if (moveId != null) { endMove(false); return; }   // a lifted game goes back to its place
         if (advancedOpen) closeAdvanced();
-        else if (usersPage) { if (usersEdit != null) usersBack(); else page(false); }
-        else if (settingsPage && settingsGame == null && settingsOpen >= 0 && getResources().getConfiguration().screenWidthDp < 600) { settingsOpen = -1; build(); }   // a section back to the list
+        else if (usersPage) { if (usersEdit != null) usersBack(); else leaveUsers(); }
+        else if (settingsPage && settingsGame == null && settingsOpen >= 0 && groupsPage == null && getResources().getConfiguration().screenWidthDp < 600) { settingsOpen = -1; build(); }   // a section back to the list
+        else if (groupsPage != null) groupsPage.back.run();
         else if (settingsPage || settingsGame != null) page(false);
         else super.onBackPressed();
     }
@@ -338,16 +353,28 @@ public final class MainActivity extends Activity {
     /** (Re)builds the current page above the bananas (Ui.page: the same gutter, width and header spacing as every screen; a game's settings page wider on a wide window, for its rail) */
     private void build() {
         FrameLayout frame = (FrameLayout) bananas.getParent();
-        while (frame.getChildCount() > 1) frame.removeViewAt(1);
+        PageTurn turn = PageTurn.leave(frame, pageArt());
         if (!onHome()) { moveId = null; moveOrig = null; }   // a lifted game is put back when Home is left
         boolean wide = getResources().getConfiguration().screenWidthDp >= 600;
         boolean home = settingsGame == null && !settingsPage && !usersPage;   // Home never scrolls up or down: its games are one row that scrolls sideways
         if (!home && gameBox != null && selectedTile != null && selectedTile.getTag() instanceof TileInfo && keepSelected == null)
             keepSelected = ((TileInfo) selectedTile.getTag()).id;   // Home left: Back comes back to this game (refresh), not to the first one
         splitScroll = null;
+        groupsPage = null;
+        Ui.Setting.hush = false;
         // A wide window (a phone sideways, a tablet): Home, a game's page and Settings are full width and the page itself does not scroll; the two pages are a left column
         // (back, the game or "Settings", the list of sections) and a right pane that scrolls on its own (newPane). The Advanced switches page keeps the scrolling page
-        LinearLayout content = home || wide && !advancedOpen && !usersPage ? Ui.page(this, frame, 4000, false, true) : Ui.page(this, frame, 640);
+        groups = null;
+        LinearLayout content;
+        if (!advancedOpen && (home || settingsGame != null || settingsPage && !usersPage) && Ui.groups()) {   // Groups draws to the screen's edges
+            content = new LinearLayout(this);
+            content.setOrientation(LinearLayout.VERTICAL);
+            frame.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        else {
+            if (Ui.groups()) frame.addView(new Sky(this, true), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            content = home || wide && !advancedOpen && !usersPage ? Ui.page(this, frame, 4000, false, true) : Ui.page(this, frame, 640);
+        }
         poppedText = null;
         if (settingsGame != null) for (Game x : Game.load(this)) if (x.gameDir.equals(settingsGame.gameDir)) { settingsGame = x; break; }   // its folders as they are now (Folders, Import pack)
         if (advancedOpen) { accessCard = null; gameBox = null; overlayRow = null; AdvancedPage.build(this, content, advancedTitleId, advancedName, this::closeAdvanced); }
@@ -361,20 +388,23 @@ public final class MainActivity extends Activity {
         else if (usersPage) { accessCard = null; gameBox = null; overlayRow = null; UsersUi.build(this, content, usersEdit); }
         else if (settingsPage) buildSettings(content);
         else buildHome(content);
-        hint = new HintBar(this);
+        if (groupsPage != null) splitScroll = groupsPage.scroll;
+        hint = groupsPage != null ? null : new HintBar(this);   // its buttons carry their letters themselves
         FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         hl.bottomMargin = dp(12);
-        hint.setOnApplyWindowInsetsListener((v, in) -> {   // above the navigation bar: over it the gesture handle ran through the hints
+        if (hint != null) hint.setOnApplyWindowInsetsListener((v, in) -> {   // above the navigation bar: over it the gesture handle ran through the hints
             hl.bottomMargin = in.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom + dp(6);
             v.setLayoutParams(hl);
             return in;
         });
-        frame.addView(hint, hl);
+        if (hint != null) frame.addView(hint, hl);
+        turn.enter(this::pageArt);
         hintUpdate();
         bananaTaps(frame);
         noFocusTint(frame);
         if (settingsGame != null || settingsPage || usersPage || advancedOpen) frame.post(() -> {   // a controller: the focus starts on the page's selected tab, else its first row (Home: selectTile)
-            View v = PadFocus.first(PadFocus.focusables(frame));
+            View v = groupsPage == null ? null : PadFocus.first(PadFocus.focusables(groupsPage.scroll));
+            if (v == null) v = PadFocus.first(PadFocus.focusables(frame));
             if (v == null) return;
             v.setFocusedByDefault(true);   // in touch mode the first D-pad press lands here too (ViewRootImpl.leaveTouchMode), not on whatever is first on the screen
             if (frame.isInTouchMode() || getCurrentFocus() != null && frame.hasFocus()) return;
@@ -467,10 +497,17 @@ public final class MainActivity extends Activity {
         TextView sub;   // the grid's and the list's second line (HomeLayout.caption)
         String version, workLine;   // the game's version once read; the step of the job being prepared
         String id;   // the game's Game.orderId (gameCard; null on the tile of a game being added)
+        Game g;   // for GroupsHome: the game, the action its state needs (check), whether it has to be prepared before it can start (null: not known yet), and what redraws its cover
+        Ui.Action act;
+        Boolean prep;
+        Runnable changed;
         TileInfo(String name, TextView st, View.OnClickListener open) { this.name = name; this.st = st; this.open = open; }
     }
 
     private View selectedTile;
+    private Slant pageArt() { return groupsPage != null ? groupsPage.art : groups != null ? groups.hero : null; }
+
+    private GroupsHome groups;   // Home sorted into groups (HomeLayout.GROUPS); null in the other layouts and on every other page
     private View addFab;   // Add game, a round banana button at the bottom right of Home
     private LinearLayout dockRow;
     private TextView userButton;
@@ -479,6 +516,7 @@ public final class MainActivity extends Activity {
         Ondevice.closeSheet();   // its card goes back to the page being built
         overlayRow = null;
         selectedTile = null;
+        if (HomeLayout.mode(this) == HomeLayout.GROUPS) { buildGroups(content); return; }
         LinearLayout top = Ui.row(this);   // the logo at the left and the dock in the top right corner
         ImageView logo = Ui.drone(this, 36);   // about as tall as the dock's buttons
         logo.setContentDescription(getString(R.string.app_name));
@@ -514,8 +552,23 @@ public final class MainActivity extends Activity {
         refresh();
     }
 
+    /** Home sorted into groups: GroupsHome has its own buttons for adding a game and Settings, so there is no top row and no dock */
+    private void buildGroups(LinearLayout content) {
+        userButton = null;
+        updateDot = null;
+        settingsButton = null;
+        dockRow = null;
+        addFab = null;
+        accessCard = null;   // a game that cannot be read says so itself, and its button asks for the access
+        Ondevice.attach(this);
+        gameBox = new LinearLayout(this);
+        gameBox.setOrientation(LinearLayout.VERTICAL);
+        content.addView(gameBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        refresh();
+    }
+
     /** A small chip beside the logo for a preview ("Preview", the warning tint) or a hotfix or critical build ("Hotfix"); null for a weekly release and a test build (BuildKind) */
-    private TextView buildKindChip() {
+    TextView buildKindChip() {
         String kind = Prefs.buildKind();
         boolean preview = "preview".equals(kind);
         if (!preview && !BuildKind.isHotfix(kind)) return null;
@@ -601,6 +654,7 @@ public final class MainActivity extends Activity {
 
     /** The dock's update dot: shown while Updater.dot says so; the button then also says it to TalkBack */
     private void refreshUpdateDot() {
+        if (groups != null) groups.updateDot(Updater.dot(this));
         if (updateDot == null) return;
         boolean on = Updater.dot(this);
         updateDot.setVisibility(on ? View.VISIBLE : View.GONE);
@@ -683,8 +737,8 @@ public final class MainActivity extends Activity {
 
     /** Sets a tile's state words and colour and remembers the kind of state it is (ST_*) */
     private static void state(TextView t, CharSequence words, int colorRes, int kind) {
+        t.setTag(kind);   // before the words: Groups writes its line again as soon as they change (TileInfo.changed)
         Ui.status(t, words, colorRes);
-        t.setTag(kind);
     }
 
     static int kindOf(TextView t) { return t.getTag() instanceof Integer ? (Integer) t.getTag() : 0; }
@@ -734,6 +788,14 @@ public final class MainActivity extends Activity {
     private boolean defaultsOpen;   // "Defaults for all games" open (closed at first; kept while the page is rebuilt)
 
     private void buildSettings(LinearLayout target) {
+        if (Ui.groups()) {
+            LinearLayout built = new LinearLayout(this);
+            Ui.Setting.hush = getResources().getConfiguration().screenWidthDp >= 600;   // the rows are made before their page
+            buildSettingsInto(built);
+            settingsGroup = Math.max(0, Math.min(settingsGroup, GroupsSettings.SECTIONS - 1));
+            GroupsSettings.show(this, target, built, settingsGroup, i -> { settingsGroup = i; build(); }, () -> page(false));
+            return;
+        }
         boolean narrow = getResources().getConfiguration().screenWidthDp < 600;
         // Wide: the page is built as one column as always, then cut at its section labels: the labels become the left list, one section's rows show at the right
         LinearLayout col = new LinearLayout(this);
@@ -814,7 +876,7 @@ public final class MainActivity extends Activity {
     }
 
     /** The section label a view is or starts with (Ui.section's tag; "Defaults for all games" has it inside its head row), else null */
-    private static TextView sectionLabel(View v) {
+    static TextView sectionLabel(View v) {
         if ("section".equals(v.getTag()) && v instanceof TextView) return (TextView) v;
         if (v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0) return sectionLabel(((ViewGroup) v).getChildAt(0));
         return null;
@@ -885,13 +947,18 @@ public final class MainActivity extends Activity {
         look.addView(bg.view);
         Ui.Setting lay = new Ui.Setting(this, "\uD83D\uDDC2\uFE0F", Tx.s(R.string.settings_home_layout), null).chevron(this);
         lay.view.setOnClickListener(v -> new PadFocus.Builder(this).setTitle(Tx.s(R.string.settings_home_layout))
-                .setSingleChoiceItems(Tx.arr(R.array.arr_home_layout), HomeLayout.mode(this), (d, w) -> {
+                .setSingleChoiceItems(HomeLayout.names(), HomeLayout.place(HomeLayout.mode(this)), (d, w) -> {
                     d.dismiss();
-                    Prefs.homeLayout(this, w);
-                    lay.value(Tx.arr(R.array.arr_home_layout)[w]);   // Home is built again when Settings closes
+                    boolean groups = Ui.groups();
+                    Prefs.homeLayout(this, HomeLayout.at(w));
+                    NxApp.applyTheme(this);
+                    if (groups != Ui.groups()) { recreate(); return; }   // Groups dresses every page, not only Home
+                    lay.value(HomeLayout.names()[w]);   // Home is built again when Settings closes
                 }).setNegativeButton(Tx.s(R.string.common_cancel), null).show());
-        lay.value(Tx.arr(R.array.arr_home_layout)[HomeLayout.mode(this)]);
+        lay.value(HomeLayout.names()[HomeLayout.place(HomeLayout.mode(this))]);
         look.addView(lay.view);
+        if (Ui.groups()) look.addView(new Ui.Setting(this, "🎨", Tx.s(R.string.settings_game_colours), null)
+                .toggle(this, Prefs.gameColours(this), (b, on) -> { Prefs.gameColours(this, on); Look.follow(on, true); }).view);
         Ui.Setting shape = new Ui.Setting(this, "\uD83C\uDCCF", Tx.s(R.string.settings_card_style), null).chevron(this);
         shape.view.setOnClickListener(v -> new PadFocus.Builder(this).setTitle(Tx.s(R.string.settings_card_style))
                 .setSingleChoiceItems(Tx.arr(R.array.arr_card_style), HomeLayout.style(this), (d, w) -> {
@@ -922,11 +989,11 @@ public final class MainActivity extends Activity {
         Ui.Setting snd = new Ui.Setting(this, "🎵", Tx.s(R.string.settings_my_sound), null).chevron(this);
         snd.view.setOnClickListener(v -> {
             if (UiSound.custom(this).isFile()) new PadFocus.Builder(this).setTitle(Tx.s(R.string.settings_my_sound)).setItems(new String[]{Tx.s(R.string.settings_pick_another_sound), Tx.s(R.string.settings_use_the_built_in_sounds)}, (d, w) -> {
-                if (w == 0) pickSound(); else { UiSound.clearCustom(this); snd.value("Built-in"); }
+                if (w == 0) pickSound(); else { UiSound.clearCustom(this); snd.value(Tx.s(R.string.settings_built_in)); }
             }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             else pickSound();
         });
-        snd.value(UiSound.custom(this).isFile() ? Tx.s(R.string.settings_your_sound) : "Built-in");
+        snd.value(UiSound.custom(this).isFile() ? Tx.s(R.string.settings_your_sound) : Tx.s(R.string.settings_built_in));
         look.addView(snd.view);
         look.addView(new Ui.Setting(this, "📳", Tx.s(R.string.settings_ui_haptics), null)
                 .toggle(this, Prefs.uiHaptics(this), (b, on) -> Prefs.uiHaptics(this, on)).view);
@@ -939,6 +1006,11 @@ public final class MainActivity extends Activity {
         LinearLayout ctl = settingsCard(content);
         Ui.add(content, Ui.section(this, Tx.s(R.string.common_system)), Ui.SECTION_GAP);
         LinearLayout sys = settingsCard(content);
+        // what the old Home had in its top bar: the players, the console's keys and the NPU's setup
+        sys.addView(new Ui.Setting(this, "\uD83D\uDC64", Tx.s(R.string.common_users), v -> openUsers()).chevron(this).value(UsersUi.summary(this)).view);
+        sys.addView(new Ui.Setting(this, "\uD83D\uDD11", Tx.s(R.string.home_import_keys_file), v -> pickNspKeys(null)).chevron(this).view);
+        if (NpuSettings.AVAILABLE)
+            sys.addView(new Ui.Setting(this, "\uD83E\uDDE0", Tx.s(R.string.settings_npu), v -> NpuDevice.home(this)).chevron(this).value(NpuDevice.soc()).view);
         // Every default a game inherits and its own page can override: one collapsed group, after the settings that only exist here
         LinearLayout perf = defaultsGroup(content);
         overlayRow = new Ui.Setting(this, "👀", Tx.s(R.string.settings_overlay), v -> overlayItems(false))
@@ -992,7 +1064,7 @@ public final class MainActivity extends Activity {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show());
         padPanel.value(padPanelLabel(Prefs.panelPad(this)));
         ctl.addView(padPanel.view);
-        resRow = new Ui.Setting(this, "🖼️", Tx.s(R.string.common_resolution), v -> gameRes()).chevron(this);
+        resRow = new Ui.Setting(this, "🖼️", Tx.s(R.string.common_resolution), v -> gameRes()).note(Ui.groups() ? Tx.s(R.string.help_resolution) : null).chevron(this);
         perf.addView(resRow.view);
         if (!Profile.anyResolution()) resRow.view.setVisibility(View.GONE);   // no game of this APK has a window_fn or graphics_scale lever: the default would do nothing
         capRow = new Ui.Setting(this, "⏱️", Tx.s(R.string.common_frame_rate_cap), v -> fpsCap()).chevron(this);
@@ -1025,7 +1097,7 @@ public final class MainActivity extends Activity {
         sys.addView(gpuRow.view);
         timeRow = new Ui.Setting(this, "🕒", Tx.s(R.string.common_time_of_day), v -> TimeOfDay.dialog(this, this::refreshSettings)).chevron(this);   // the clock the next start gives the game (Prefs.timeOverride → DM_TIME)
         sys.addView(timeRow.view);
-        Ui.Setting advRow = new Ui.Setting(this, "🛠️", Tx.s(R.string.settings_advanced), null).chevron(this);   // every switch the host offers, by area, with search (AdvancedPage.java)
+        Ui.Setting advRow = new Ui.Setting(this, "🛠️", Tx.s(R.string.game_advanced_switches), null).chevron(this);   // every switch the host offers, by area, with search (AdvancedPage.java)
         advRow.view.setOnClickListener(v -> AdvancedPage.show(this, null, null, () -> advRow.value(AdvancedSettings.count(this, null) == 0 ? Tx.s(R.string.common_search_every_switch_each_starts) : Tx.n(R.plurals.common_n_set, AdvancedSettings.count(this, null), AdvancedSettings.count(this, null)))));
         advRow.value(AdvancedSettings.count(this, null) == 0 ? Tx.s(R.string.common_search_every_switch_each_starts) : Tx.n(R.plurals.common_n_set, AdvancedSettings.count(this, null), AdvancedSettings.count(this, null)));
         sys.addView(advRow.view);
@@ -1049,6 +1121,7 @@ public final class MainActivity extends Activity {
         // some phones stop or slow a background job once the screen is off (GitHub discussion 58): Home keeps the screen on while preparing (Ondevice), the service its wake lock
         sys.addView(new Ui.Setting(this, "🔆", Tx.s(R.string.settings_keep_the_screen_on_while), null).toggle(this, Prefs.keepScreenPreparing(this), (b, on) -> Prefs.keepScreenPreparing(this, on))
                 .value(Tx.s(R.string.settings_while_home_shows_a_game)).view);
+        sys.addView(new Ui.Setting(this, "🔌", Tx.s(R.string.prepare_only_charging), null).toggle(this, Prefs.onlyCharging(this), (b, on) -> Prefs.onlyCharging(this, on)).view);
         sys.addView(new Ui.Setting(this, "🌐", Tx.s(R.string.settings_online_details), null).toggle(this, Prefs.onlineDetails(this), (b, on) -> Prefs.onlineDetails(this, on))
                 .value(Tx.s(R.string.settings_online_details_note)).view);   // NetIcons
         // the game, pack and save folders, kept across updates (Folders.java)
@@ -1250,6 +1323,7 @@ public final class MainActivity extends Activity {
 
     private void onResumeViews() {
         if (accessCard != null) accessCard.setVisibility(Environment.isExternalStorageManager() || !listNeedsAccess() ? View.GONE : View.VISIBLE);
+        if (groups != null) groups.look();
         bananas.setRunning(true);
         refreshSettings();
         workTick();
@@ -1382,7 +1456,7 @@ public final class MainActivity extends Activity {
         gameBox.removeAllViews();
         selectedTile = null;
         if (addFab != null) addFab.setVisibility(View.VISIBLE);   // Add game is always there: with no game it is the only way in (#381: it was hidden and the welcome card had no button)
-        if (games.isEmpty() && !Ondevice.showing()) {   // no game: one line, the button has the focus
+        if (games.isEmpty() && !Ondevice.showing() && HomeLayout.mode(this) != HomeLayout.GROUPS) {   // no game: one line, the button has the focus
             gameBox.addView(emptyHint(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             noFocusTint(gameBox);
             if (addFab != null) addFab.post(() -> { if (addFab.isAttachedToWindow() && !addFab.isInTouchMode() && getCurrentFocus() == null) addFab.requestFocus(); });
@@ -1401,6 +1475,13 @@ public final class MainActivity extends Activity {
             addTile(row, t);
             if (prep && Ondevice.shows(g)) workTile(t);
             if (g.orderId().equals(keepSelected)) keep = layoutNow == HomeLayout.ROW ? t : (View) t.getParent();   // the grid's and the list's item holds the tile
+        }
+        if (groups != null) {
+            groups.done(keepSelected);
+            keepSelected = null;
+            noFocusTint(gameBox);
+            hintUpdate();
+            return;
         }
         startSelection(row);
         if (keep != null) {   // after a move the selection stays on the moved game and the row scrolls to it (once the tiles are laid out)
@@ -1424,28 +1505,28 @@ public final class MainActivity extends Activity {
      * A game's options, from a long press on its tile (Hold X or Y on a controller): Move (a reorder mode, below), Set cover image (and Reset cover when it has one: CoverUi)
      * and Remove game (GameDelete). A tile being prepared keeps its job sheet on a long press (workTile)
      */
-    private void optionsMenu(Game g) {
+    void optionsMenu(Game g) {
         if (moveId != null) return;
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
-        if (shownGames().size() > 1) { labels.add(Tx.s(R.string.home_move_game)); acts.add(() -> startMove(g)); }
+        if (groups == null && shownGames().size() > 1) { labels.add(Tx.s(R.string.home_move_game)); acts.add(() -> startMove(g)); }
         labels.add(Tx.s(R.string.game_cover_set)); acts.add(() -> CoverUi.start(this, g));
         if (CoverUi.has(this, g)) { labels.add(Tx.s(R.string.game_cover_reset)); acts.add(() -> CoverUi.reset(this, g)); }
-        labels.add(Tx.s(R.string.home_rename_game)); acts.add(() -> renameGame(g));
+        labels.add(Tx.s(R.string.home_rename_game)); acts.add(() -> renameGame(g, () -> {}));
         if (Game.renamed(this, g)) { labels.add(Tx.s(R.string.home_reset_name)); acts.add(() -> { Game.rename(this, g, ""); refresh(); }); }
         labels.add(Tx.s(R.string.home_delete_game_menu)); acts.add(() -> GameDelete.ask(this, g));
         new PadFocus.Builder(this).setTitle(g.name).setItems(labels.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 
     /** Rename game: a text box with the game's name; Save keeps what was typed (Game.rename), an empty box gives the game's own name back */
-    private void renameGame(Game g) {
+    void renameGame(Game g, Runnable then) {
         android.widget.EditText t = new android.widget.EditText(this);
         t.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         t.setSingleLine(true);
         t.setText(g.name);
         t.setSelection(t.getText().length());
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_rename_game)).setView(t)
-                .setPositiveButton(Tx.s(R.string.game_save), (x, w) -> { Game.rename(this, g, t.getText().toString()); refresh(); })
+                .setPositiveButton(Tx.s(R.string.game_save), (x, w) -> { Game.rename(this, g, t.getText().toString()); refresh(); then.run(); })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
@@ -1516,7 +1597,8 @@ public final class MainActivity extends Activity {
     void hintUpdate() {
         if (hint == null) return;
         boolean pad = HintBar.hasPad(this);
-        if (moveId != null) {
+        if (groups != null) hint.set();   // its buttons say what they do
+        else if (moveId != null) {
             if (pad) hint.set(new String[] {"\u2194", Tx.s(R.string.hint_move)}, new String[] {"A", Tx.s(R.string.hint_place)}, new String[] {"B", Tx.s(R.string.hint_cancel)});
             else hint.set(new String[] {null, Tx.s(R.string.hint_tap_move)});
         } else if (onHome()) {
@@ -1547,7 +1629,7 @@ public final class MainActivity extends Activity {
         TextView tile = (TextView) c.getChildAt(0);
         Game g = Ondevice.jobGame();
         if (g != null && !Covers.show(tile, g))
-            GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), g.titleId, null, m -> { if (m.icon != null) Ui.tileIcon(tile, m.icon); });
+            GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), g.titleId, null, m -> { if (m.icon != null) Ui.tileIcon(tile, m.icon); HomeLayout.caption((TileInfo) c.getTag()); });
         return c;
     }
 
@@ -1681,10 +1763,18 @@ public final class MainActivity extends Activity {
     /** The box Home's tiles go into, for the chosen layout: the sideways row, or the grid or the list (HomeLayout) */
     private ViewGroup homeBox() {
         layoutNow = HomeLayout.mode(this);
+        groups = null;
+        if (layoutNow == HomeLayout.GROUPS) {
+            groups = new GroupsHome(this);
+            groups.keep(Ondevice.queueButton());
+            gameBox.addView(groups, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            return groups;
+        }
         return layoutNow == HomeLayout.ROW ? tileRow() : HomeLayout.container(this, gameBox, layoutNow);
     }
 
     private void addTile(ViewGroup row, View v) {
+        if (groups != null) { groups.add(v); return; }
         if (layoutNow != HomeLayout.ROW) { HomeLayout.add(this, row, layoutNow, (FrameLayout) v); return; }
         int[] wh = HomeLayout.size(HomeLayout.style(this), dp(150));   // until the row's first layout sizes it
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(wh[0], wh[1]);
@@ -1764,7 +1854,9 @@ public final class MainActivity extends Activity {
         meta.setOrientation(LinearLayout.VERTICAL);
         FrameLayout c = artTile(g.name, st, meta, v -> { if (moveId != null) tapMove(g); else manage(g); });   // in move mode a tap places the lifted game
         c.setOnLongClickListener(v -> { optionsMenu(g); return true; });   // the game's options (workTile puts the job's sheet back on the tile being prepared)
-        ((TileInfo) c.getTag()).id = g.orderId();
+        TileInfo info = (TileInfo) c.getTag();
+        info.id = g.orderId();
+        info.g = g;
         TextView tile = (TextView) c.getChildAt(0);
         boolean ownCover = Covers.show(tile, g);   // the player's own cover wins over the game's icon
         File edition = Edition.control(this, g);
@@ -1779,12 +1871,14 @@ public final class MainActivity extends Activity {
             HomeLayout.caption(ti);   // the grid's and the list's second line
         });   // with the edition switch on, program 1's icon
         if (Profile.of(g.titleId) == null) {   // no profile in this APK: it cannot run here (Profile.missing says why); the page still has its folders, saves and Remove
+            info.prep = false;
             state(st, Tx.s(R.string.common_not_in_this_app_version), R.color.bn_danger, 0);
             return c;
         }
         // The action a state needs (check sets its label and click); it is never shown as a button: the state chip, in the dock's label, runs it
         Ui.Action act = Ui.action(this, 0, "", Ui.Kind.PRIMARY, v -> launch(g));
-        check(g, st, act, meta);
+        info.act = act;
+        check(g, st, act, meta, info);
         return c;
     }
 
@@ -1814,12 +1908,17 @@ public final class MainActivity extends Activity {
             st.setTag(d[1].contains("ing shaders") ? ST_SOFT | ST_WORKING : ready && !d[1].contains("update") ? ST_HIDDEN : ready ? ST_SOFT : 0);   // sample tiles: the kind of state, as the real ones
             if (d[1].contains("updating shaders")) shaderProgress.put(st, 0.4f);
             FrameLayout c = artTile(d[0], st, new LinearLayout(this), v -> gameSettings(new Game(d[0].startsWith("Donkey") ? "040074A01BF12000" : "0000000000000000", d[0], "/sdcard/Download/demo/" + d[0], "/sdcard/Download/demo/pack")));   // the sample opens a real game page (the first sample has the APK's profile, so every tab shows)
+            TileInfo info = (TileInfo) c.getTag();
+            info.id = d[0];
+            info.g = new Game("0000000000000000", d[0], "", "");
+            info.prep = d[1].startsWith("Prepar") || d[1].startsWith("Needs");
             TextView tile = (TextView) c.getChildAt(0);
             tile.setBackground(Ui.round(android.graphics.Color.parseColor(d[2]), dp(22), 0, 0));
             tile.setTextColor(android.graphics.Color.WHITE);
             addTile(row, c);
             if (d[1].startsWith("Prepar")) workTile(c);   // the sample of a game being prepared: a ring that goes round
         }
+        if (groups != null) { groups.done(null); return; }
         startSelection(row);
     }
 
@@ -1935,7 +2034,7 @@ public final class MainActivity extends Activity {
     }
 
     /** The card's state, checked off the main thread (NSO headers, the stamp, and for a ready pack the rewriter's key, which hashes the modules) */
-    private void check(Game card, TextView st, Ui.Action play, LinearLayout info) {
+    private void check(Game card, TextView st, Ui.Action play, LinearLayout info, TileInfo tile) {
         new Thread(() -> {
             Game g = Folders.repack(this, card);   // a remembered pack folder that is gone: the usual search instead (app storage first)
             // An APK update whose shaders did not change: the pack's older library becomes this version's by its header (Pack.restamp), before anything else is decided
@@ -1954,6 +2053,7 @@ public final class MainActivity extends Activity {
             boolean own = Boolean.FALSE.equals(ok) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
             runOnUiThread(() -> {
                 if (info.getParent() == null) return;
+                tile.prep = problem != null && problem.prepare && !problem.playable && !problem.legacy;
                 if (gpu != null) Ondevice.queueGpuRecheck(this, gpu);
                 // An APK update's new shaders: made in the background with no question when the pack's older library is one the delta manifest knows (Ondevice.autoUpdate)
                 if (!own && problem != null && problem.shadersOnly && problem.prepare) Ondevice.autoUpdate(this, new File(g.gameDir), new File(g.packDir), g.titleId);
@@ -2043,7 +2143,7 @@ public final class MainActivity extends Activity {
     void prepareShaders(Game g) { page(false); Ondevice.prepareShaders(this, new File(g.gameDir), false); }
 
     /** A game's page (a tap or long press on its tile; GameSettings): its settings, saves and storage under tabs, Play in its header */
-    private void manage(Game g) { GameSettings.open(this, g); }
+    void manage(Game g) { GameSettings.open(this, g); }
 
     /**
      * A game's page, its Saves tab (save backups in &lt;Switch2&gt;/save-backups/&lt;id&gt;/, verified; a restore backs up the current save first: SaveUi, SaveStore) or its
@@ -2058,6 +2158,7 @@ public final class MainActivity extends Activity {
             saves.addView(new Ui.Setting(this, "💾", Tx.s(R.string.home_back_up_saves), v -> SaveUi.backup(this, g)).value(SaveUi.backupLine(this, g)).chevron(this).view);
             saves.addView(new Ui.Setting(this, "♻️", Tx.s(R.string.home_restore_saves), v -> SaveUi.restoreList(this, g)).value(Tx.s(R.string.home_from_a_backup_the_current)).chevron(this).view);
             saves.addView(new Ui.Setting(this, "📥", Tx.s(R.string.home_import_save), v -> SaveUi.importPick(this, g)).value(Tx.s(R.string.home_a_zip_or_a_save)).chevron(this).view);
+            if (Ui.groups()) return;   // the path stays out of the new look: Back up and Restore need none
             File save = Folders.userSave(this, g);   // the save of the user games start with (Back up / Restore / Import act on it)
             TextView where = Ui.add(content, Ui.small(this, Tx.s(R.string.home_the_save_at, save != null ? save.getPath() : Tx.s(R.string.home_not_set))), 6);
             where.setTextSize(12);
@@ -2121,7 +2222,7 @@ public final class MainActivity extends Activity {
         Ui.add(content, Ui.small(this, Tx.s(R.string.home_delete_game_hint)), 6);   // under the button it explains: between the two it read as Remove from list's words
     }
 
-    private void openAccessSettings() {
+    void openAccessSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
         } catch (Exception e) {
@@ -2131,6 +2232,9 @@ public final class MainActivity extends Activity {
 
     /** A game in app storage (Copy into the app, GameCopy) or a .nup picked in place (PickedNup: its stand-in path is in app storage) is read without All files access */
     boolean needAccess(File game) { return (game == null || !CopyPlan.inApp(AppStorage.root(this), game.getPath())) && needAccess(); }
+
+    /** Whether file access is still off and this game cannot be read without it; null: whether it is off at all */
+    boolean lacksAccess(Game g) { return !Environment.isExternalStorageManager() && (g == null || !NxPlayback.appLocal(this, g)); }
 
     /** Whether Home's access card is worth showing: no game yet, or one that is read where it is by its path */
     private boolean listNeedsAccess() {
@@ -2349,19 +2453,15 @@ public final class MainActivity extends Activity {
     private NxCheck nxCheck;
 
     void nxAdvice(LinearLayout parent, Game g, Runnable storage) {
-        long started = System.nanoTime();
         boolean shortcut = storage != null;
         LinearLayout panel = Ui.add(parent, shortcut ? Ui.listCard(this) : Ui.inner(this, R.color.bn_tint), shortcut ? 10 : 0);
         TextView title = Ui.text(this, Tx.s(R.string.ready_checking), 16, R.color.bn_accent, 800);
         if (shortcut) panel.setVisibility(View.GONE);
         else panel.addView(title);
         java.util.function.LongConsumer display = largest -> {
-            // The native NUP reader defaults to a temporary file at 64 MiB. This is a
-            // reason to test NX for scattered reads, never a prediction of frame rate.
-            boolean large = largest >= (64L << 20);
-            int heading = large ? R.string.nx_try : largest == 0 ? R.string.nx_stay : R.string.nx_uncertain;
-            String reason = large ? Tx.s(R.string.nx_big_file, largest >> 20)
-                    : Tx.s(largest < 0 ? R.string.nx_unavailable : largest == 0 ? R.string.nx_raw : R.string.nx_small);
+            boolean large = nxLarge(largest);
+            int heading = nxHeading(largest);
+            String reason = nxReason(largest);
             if (shortcut) {
                 if (largest < 0) return;
                 Ui.Setting row = new Ui.Setting(this, "📦", Tx.s(heading), v -> storage.run());
@@ -2374,6 +2474,20 @@ public final class MainActivity extends Activity {
                 Ui.add(panel, Ui.small(this, reason), 4);
             }
         };
+        nxLargest(g, display);
+    }
+
+    /** The native NUP reader defaults to a temporary file at 64 MiB. This is a reason to test NX for scattered reads, never a prediction of frame rate. */
+    static boolean nxLarge(long largest) { return largest >= (64L << 20); }
+    static int nxHeading(long largest) { return nxLarge(largest) ? R.string.nx_try : largest == 0 ? R.string.nx_stay : R.string.nx_uncertain; }
+    static String nxReason(long largest) {
+        return nxLarge(largest) ? Tx.s(R.string.nx_big_file, largest >> 20)
+                : Tx.s(largest < 0 ? R.string.nx_unavailable : largest == 0 ? R.string.nx_raw : R.string.nx_small);
+    }
+
+    /** Tells display the largest compressed file of the game, at once when it was read before */
+    void nxLargest(Game g, java.util.function.LongConsumer display) {
+        long started = System.nanoTime();
         if (nxCheck != null && g.gameDir.equals(nxCheck.game) && g.packDir.equals(nxCheck.pack)) {
             if (nxCheck.result == null) nxCheck.display = display;
             else {
@@ -2403,6 +2517,7 @@ public final class MainActivity extends Activity {
         boolean saved = source != NxPlayback.Source.ORIGINAL;
         if (!saved && !convertible && !new File(g.packDir, "pack.tsv").isFile()) return;
         boolean nx = source == NxPlayback.Source.NX;
+        if (Ui.groups()) { GroupsNx.show(this, content, g, source, convertible); return; }
         String original = Tx.s(R.string.nx_original);
         Ui.add(content, Ui.section(this, Tx.s(R.string.nx_playback)), 10);
         LinearLayout card = Ui.add(content, Ui.card(this), 6);
@@ -2442,7 +2557,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void pickNx(Game g) {
+    void pickNx(Game g) {
         if (NxPlayback.checking()) {
             Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show();
             return;
@@ -2451,7 +2566,7 @@ public final class MainActivity extends Activity {
         startActivityForResult(PickedNup.pickIntent(), PICK_NX);
     }
 
-    private void manageNx(Game g) {
+    void manageNx(Game g) {
         if (NxPlayback.checking()) {
             Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show();
             return;
@@ -2464,12 +2579,12 @@ public final class MainActivity extends Activity {
         }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    private void confirmNxConversion(Game g) {
+    void confirmNxConversion(Game g) {
         confirmNxConversion(g, CopyPlan.isCopy(AppStorage.root(this), g.gameDir)
                 ? NxPlayback.Conversion.REPLACE : NxPlayback.Conversion.EXTERNAL);
     }
 
-    private void confirmNxConversion(Game g, NxPlayback.Conversion mode) {
+    void confirmNxConversion(Game g, NxPlayback.Conversion mode) {
         if (NxPlayback.checking()) {
             Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show();
             return;
@@ -2530,6 +2645,12 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (request == NpuSetup.FEATURE) {
             if (settingsGame != null) gameSettingsAgain();
+            return;
+        }
+        if (request == NpuSetup.ENABLE) {
+            if (settingsGame == null) return;
+            if (result == RESULT_OK) NpuSettings.turnOn(this, settingsGame.titleId, this::gameSettingsAgain);
+            else gameSettingsAgain();   // cancelled: the switch goes back to off
             return;
         }
         if (request == NpuSetup.REQUEST) {

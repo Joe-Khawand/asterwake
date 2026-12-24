@@ -55,7 +55,7 @@ class GameSettingsPage(unittest.TestCase):
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         self.assertIn('if (Prefs.keepGpuUp(this, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");', act, 'only the switch on passes the env line')
         self.assertNotIn('DM_VK_ADPF_SPAN=', act, 'the launcher never sets the share itself')
-        self.assertRegex(self.gs, r'speed\.add\(track\(recRows, Recommend\.KEEP_GPU_UP, new Ui\.Setting\(a, "[^"]+", "Keep GPU clock up", null\)\s*\.toggle\(a, Prefs\.keepGpuUp\(a, id\)', 'a Speed row with a recommendation on the Performance tab')
+        self.assertRegex(self.gs, r'speed\.add\(track\(recRows, Recommend\.KEEP_GPU_UP, new Ui\.Setting\(a, "[^"]+", "Keep the chip awake", null\)\s*\.toggle\(a, Prefs\.keepGpuUp\(a, id\)', 'a Speed row with a recommendation on the Performance tab')
         self.assertIn('the phone runs warmer', self.gs, 'the row says the cost')
 
     def test_ram_saver_and_texture_detail(self):   # RAM saver is one switch; Texture detail (soft textures) is its own Picture row; old Strong moves to both, once
@@ -105,9 +105,9 @@ class GameSettingsPage(unittest.TestCase):
 
     def test_one_page(self):   # ⋯ opens the game's page: Performance (the settings), Saves, Storage under tabs, Play in its header
         ma = (SRC / 'MainActivity.java').read_text(encoding='utf-8')
-        self.assertIn('private void manage(Game g) { GameSettings.open(this, g); }', ma, 'no floating menu')
+        self.assertIn('void manage(Game g) { GameSettings.open(this, g); }', ma, 'no floating menu')
         self.assertNotIn('Ui.sheet(this, null, box)', ma)
-        self.assertIn('{"Performance", "Game", "Saves", "Storage"}', self.gs)
+        self.assertIn('{"Performance", "Game", "Saves", "Files and mods"}', self.gs)
         self.assertIn('Ui.tabs(a, labels, t, ', self.gs)
         bar = self.gs.split('private static void topBar(')[1].split('\n    }\n')[0]
         self.assertIn('v -> a.launch(g)', bar, 'Play in the top bar (a round button on a narrow window, the left column has it on a wide one)')

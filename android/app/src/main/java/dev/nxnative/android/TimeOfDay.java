@@ -22,7 +22,7 @@ final class TimeOfDay {
     /** The choice dialog (a date and time, or the phone's clock); done runs after a change so the caller redraws its row */
     static void dialog(Activity a, Runnable done) {
         String[] items = {Tx.s(R.string.game_pick_a_date_and_time), Tx.s(R.string.game_the_phone_s_clock)};
-        new AlertDialog.Builder(a).setTitle(Tx.s(R.string.common_time_of_day))
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.common_time_of_day))
                 .setItems(items, (d, w) -> { if (w == 0) pickDate(a, done); else { Prefs.timeOverride(a, null); done.run(); } })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }

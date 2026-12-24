@@ -21,4 +21,23 @@
     <color name="bn_danger_tint">#FFF9DCE2</color>
     <color name="bn_warn_tint">#FFFBE3B4</color>
     <color name="panel_accent">#FFEE97FF</color>
+
+    <!-- The Groups screens: the same by day and by night -->
+    <color name="groups_night">#15121d</color>
+    <color name="groups_lilac">#e77cff</color>
+    <color name="groups_white">#ffffff</color>
+    <color name="groups_panel">#241d35</color>
+    <color name="groups_second">#3a2f55</color>
+    <color name="groups_row">#2f2646</color>
+    <color name="groups_row_on">#4a3a6e</color>
+    <color name="groups_switch_off">#5a4f74</color>
+    <color name="groups_quiet">#2b2440</color>
+    <color name="groups_danger">#ff7a7a</color>
+    <color name="groups_line">#cfc6e0</color>
+    <color name="groups_line_phone">#b5abc6</color>
+    <color name="groups_title">#a99cf0</color>
+    <color name="groups_1">#41355b</color>
+    <color name="groups_2">#5b4fa3</color>
+    <color name="groups_3">#b25ee1</color>
+    <color name="groups_4">#e77cff</color>
 </resources>

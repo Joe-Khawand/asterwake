@@ -15,7 +15,7 @@ class Mods(unittest.TestCase):
     def test_wiring(self):
         self.assertNotIn('modsOf', GRADLE.read_text(encoding='utf-8'))   # no per-game key: the row is open to every game
         self.assertNotIn('p.mods', (SRC / 'Profile.java').read_text(encoding='utf-8'))
-        self.assertIn('ModsUi.row(a, g, options::add, again)', (SRC / 'GameSettings.java').read_text(encoding='utf-8'))
+        self.assertIn('ModsUi.row(a, g, s -> card.addView(s.view), again)', (SRC / 'GroupsGame.java').read_text(encoding='utf-8'))
         self.assertIn('ModsUi.documentResult(this, request, data.getData())', (SRC / 'MainActivity.java').read_text(encoding='utf-8'))
         self.assertIn('Mods.addTo(env, ModsUi.overlay(this, id));', (SRC / 'GameActivity.java').read_text(encoding='utf-8'))
 

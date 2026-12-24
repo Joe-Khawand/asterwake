@@ -273,7 +273,7 @@ final class PrepareText {
     static String olderLayerText(boolean same, boolean dump) {
         return Words.s("prepare_the_game_plays_now_on", "The game plays now on its older shaders; those it needs and the library lacks are built while you play. ")
                 + (same ? "" : Words.s("prepare_the_ones_it_has_stay", "The ones it has stay as they were made; Update shaders makes them all again with this version. "))
-                + (dump ? Words.s("prepare_update_shaders_builds_the_whole", "Update shaders builds the whole set now, which takes a while: keep the phone charging. Later: the game page \u203a Storage \u203a Prepare again.")
+                + (dump ? Words.s("prepare_update_shaders_builds_the_whole", "Update shaders builds the whole set now, which takes a while: keep the phone charging. Later: the game page \u203a Files and mods \u203a Prepare again.")
                         : Words.s("prepare_the_whole_set_can_come", "The whole set can come from a computer with Import a library."));
     }
 

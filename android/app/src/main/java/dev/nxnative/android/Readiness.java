@@ -61,7 +61,7 @@ final class Readiness {
     static final List<Req> HOST = Collections.unmodifiableList(List.of(
             new Req(true, "android.sdk", "33", Words.s("ready_android_13_or_newer_the", "Android 13 or newer: the app is built for it")),
             new Req(true, "vk.instance", "1.3", Words.s("ready_vulkan_1_3_loader_the", "Vulkan 1.3 loader: the graphics replay is written for Vulkan 1.3")),
-            new Req(true, "vk.api", "1.3", Words.s("ready_vulkan_1_3_gpu_driver", "Vulkan 1.3 GPU driver: the graphics replay is written for Vulkan 1.3")),
+            new Req(true, "vk.api", "1.3", Words.s("ready_vulkan_1_3_gpu_driver", "Vulkan 1.3 graphics driver: the graphics replay is written for Vulkan 1.3")),
             new Req(true, "queue.graphicsCompute", "1", Words.s("ready_a_graphics_and_compute_queue", "A graphics and compute queue: everything is submitted to one such queue")),
             new Req(true, "feature.timelineSemaphore", "1", Words.s("ready_timeline_semaphores_the_game_s", "Timeline semaphores: the game's fences are built on them")),
             new Req(true, "feature.dynamicRendering", "1", Words.s("ready_dynamic_rendering_every_render_pas", "Dynamic rendering: every render pass is recorded with it")),
@@ -140,7 +140,7 @@ final class Readiness {
             if (have == null && vulkan && (err != null || unchecked != null)) {   // nothing to compare with: said once
                 if (!seen.contains("error")) {
                     seen.add("error");
-                    out.add(err != null ? new Check(Words.s("ready_gpu_features", "GPU features"), Status.FAIL, Words.s("ready_the_gpu_driver_could_not", "The GPU driver could not be used (") + err + Words.s("ready_the_game_needs_vulkan_1", "): the game needs Vulkan 1.3."), "driver")
+                    out.add(err != null ? new Check(Words.s("ready_gpu_features", "GPU features"), Status.FAIL, Words.s("ready_the_gpu_driver_could_not", "The graphics driver could not be used (") + err + Words.s("ready_the_game_needs_vulkan_1", "): the game needs Vulkan 1.3."), "driver")
                             : new Check(Words.s("ready_gpu_features", "GPU features"), Status.WARNING, "Not checked (" + unchecked + Words.s("ready_whether_this_gpu_has_what", "): whether this GPU has what the game needs is not known."), null));
                 }
                 continue;

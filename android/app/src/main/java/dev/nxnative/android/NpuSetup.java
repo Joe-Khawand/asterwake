@@ -12,7 +12,7 @@ import android.widget.LinearLayout;
 
 /** One foreground guide shared by Home and game launch. Only the caller may start a hardware test. */
 public final class NpuSetup extends Activity {
-    static final int REQUEST = 7844, FEATURE = 7845;
+    static final int REQUEST = 7844, FEATURE = 7845, ENABLE = 7846;
     private boolean support, installingSupport;
     private static final String DEFERRED = "npu_support_deferred";
     private static final int SOURCES = 1, EXTERNAL = 2;
@@ -27,8 +27,21 @@ public final class NpuSetup extends Activity {
     }
 
     static boolean missing(Activity a, NpuPolicy.Workloads work) {
-        return work.needsSupport() && !BuildConfig.NX_SUPPORT_SHA256.isEmpty()
-                && NpuLink.state(a) != NpuLink.State.READY;
+        return work.needsSupport() && supportMissing(a);
+    }
+
+    private static boolean supportMissing(Activity a) {
+        return !BuildConfig.NX_SUPPORT_SHA256.isEmpty() && NpuLink.state(a) != NpuLink.State.READY;
+    }
+
+    static boolean needed(Activity a, boolean support) {
+        return support && supportMissing(a) || NpuHelper.access(a, NpuHelper.boot(a)) != NpuPolicy.Access.READY;
+    }
+
+    /** From a game's switch: every missing step in turn. RESULT_OK only once the NPU can be used. */
+    static void enable(Activity a, boolean support) {
+        a.startActivityForResult(new Intent(a, NpuSetup.class)
+                .putExtra("support", support && supportMissing(a)), ENABLE);
     }
 
     static boolean deferred(Activity a) {

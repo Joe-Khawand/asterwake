@@ -115,7 +115,7 @@ final class StorageUi {
         }
         AlertDialog[] d = {null};
         for (Game g : games) Ui.add(box, Ui.button(a, Tx.s(R.string.game_remove_name_data, g.name), Ui.Kind.TONAL, v -> { d[0].dismiss(); gameData(a, r, games, g); }), 6);
-        AlertDialog.Builder b = Ui.sheet(a, Tx.s(R.string.game_storage), box).setNegativeButton(Tx.s(R.string.common_close), null);
+        AlertDialog.Builder b = Ui.sheet(a, Tx.s(R.string.settings_storage), box).setNegativeButton(Tx.s(R.string.common_close), null);
         if (!items.isEmpty()) b.setPositiveButton(Tx.s(R.string.game_remove_ticked), (x, w) -> {
             List<StorageScan.Item> pick = new ArrayList<>();
             for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) pick.add(order.get(i));

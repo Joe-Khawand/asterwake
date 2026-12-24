@@ -107,7 +107,11 @@ class Policy(unittest.TestCase):
         self.assertEqual([(r[0], r[3]) for r in out], [('play', 'false'), ('-', 'true'), ('battery', 'false')])
         src = SERVICE.read_text(encoding='utf-8')
         self.assertRegex(src, r'if \(!PackPolicy\.killCounts\(playing\)\) \{[^}]*j\.endedAll\(\);')   # the sticky restart forgets the start a game's kill ended
-        self.assertIn('"paused".equals(j.state()) && "play".equals(j.reason())', src)   # a job waiting for a game comes back after a kill too
+        self.assertIn('"paused".equals(j.state()) && PackPolicy.waits(j.reason())', src)   # a job waiting for a game comes back after a kill too
+
+    def test_only_while_charging(self):   # the player's choice: off the charger the job waits; a game or an empty battery is named first
+        self.assertEqual([r[0] for r in self.reasons('80 0 0 - 0 0 1', '80 1 0 - 0 0 1', '80 0 0 - 0 1 1', '10 0 0 - 0 0 1', '80 0 0 - 0 0 0')],
+                         ['charger', '-', 'play', 'battery', '-'])
 
     def test_readings(self):
         out = self.run_on('80 1 3 - 0')
@@ -116,7 +120,7 @@ class Policy(unittest.TestCase):
 
     def test_service_uses_policy(self):   # PackService decides with PackPolicy, and logs each pause and each going on to the step's log
         src = SERVICE.read_text(encoding='utf-8')
-        self.assertIn('PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, playing)', src)
+        self.assertIn('PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, playing, !gpuRecheckOnly && Prefs.onlyCharging(this))', src)
         self.assertIn('stepLog(j, "pausing: "', src)
         self.assertIn('stepLog(j, "going on after the "', src)
         self.assertNotIn('THERMAL_STATUS_SEVERE', src)

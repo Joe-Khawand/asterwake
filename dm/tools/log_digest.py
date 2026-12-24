@@ -43,7 +43,7 @@ NOTICE = {
     'JAVA': 'The app ran into an error and had to close the game.',
     'NATIVE': 'The game ran into an error and crashed.',
     'FATAL': 'The game reached something the app cannot handle yet, so it was stopped.',
-    'GPU': 'The GPU driver stopped responding, so the game had to close.',
+    'GPU': 'The graphics driver stopped responding, so the game had to close.',
     'MEMORY': 'Android closed it: the phone ran out of memory. Closing other apps before playing can help.',
     'MEMORY_BG': 'Android closed it while it was in the background: the phone ran out of memory. Unsaved progress is lost.',
     'KILLED': 'Android closed it without saying why. This is often for memory: closing other apps before playing can help.',

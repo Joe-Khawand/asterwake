@@ -233,8 +233,9 @@ class GpuPrepareClient(unittest.TestCase):
     static class Engine { void interrupt() {} }
     static class Ondevice { static boolean gameRunning(Object o) { return false; } }
     static class PackPolicy { static final int BATTERY_MIN = 20;
-        static String reason(int pct, boolean c, int t, String was, boolean h, boolean play) { return pct < BATTERY_MIN && !c ? "battery" : null; }
+        static String reason(int pct, boolean c, int t, String was, boolean h, boolean play, boolean only) { return pct < BATTERY_MIN && !c ? "battery" : null; }
         static String thermalName(int t) { return ""; } }
+    static class Prefs { static boolean onlyCharging(Object c) { return false; } }
     static class Wake { boolean held = true; int renewed; boolean isHeld() { return held; } void acquire(long ms) { held = true; renewed++; } }
     static final String TAG = ""; final Object lock = new Object(); final Engine engine = new Engine(); final Wake wake = new Wake();
     Job job = new Job(); Thread worker; boolean gpuRecheckOnly, heatOverride, inTool, charging; int batteryPct = 50, thermal; String autoReason;
@@ -390,7 +391,7 @@ public class Handoff {
         }
         // a job that waits for the player holds no other game's pass up; one that goes on by itself does
         Job.other.stage="paused";
-        for (String why : new String[]{"user","timeout","refused","play","game","battery","thermal"}) {
+        for (String why : new String[]{"user","timeout","refused","play","game","battery","thermal","charger"}) {
             Job.other.why=why;
             check(service.acceptGpuRecheck(j) == (why.equals("user") || why.equals("timeout") || why.equals("refused")));
         }

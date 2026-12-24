@@ -1,0 +1,174 @@
+package dev.nxnative.android;
+
+import android.annotation.SuppressLint;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.List;
+
+/** A game that is getting ready, in the Groups look: its picture fills with colour as far as the work is, with what that means for the player beside it.
+ *  Once the work is done it says so and offers Play. The numbers, the words and Pause / Resume / Retry are the job's own (Ondevice). */
+@SuppressLint("ViewConstructor")
+final class GroupsWork extends GroupsPage {
+    private static final float ART = 420, INFO = 432, PHONE_ART = 420;   // in design units
+
+    private final Game g;
+    private final boolean ready;   // it can be played meanwhile: the work is an update
+    private final Runnable options;
+    private Steps steps;
+    private TextView percent, state, once, leave;
+    private View charging;
+    private boolean done, left, focused, offered;
+
+    /** @param options shows the game's page instead; also once the job is gone (forgotten, or its files were deleted) */
+    GroupsWork(MainActivity a, Game g, boolean ready, Runnable options, Runnable back) {
+        super(a, List.of(), 0, null, g.name, () -> line(ready), back);
+        this.g = g;
+        this.ready = ready;
+        this.options = options;
+        act(this::mainWords, "X", KeyEvent.KEYCODE_BUTTON_X, v -> { if (done || ready) a.launch(g); else press(); });
+        act(() -> ready && !done ? jobWords() : null, "Y", KeyEvent.KEYCODE_BUTTON_Y, v -> press());
+        act(() -> done ? null : Tx.s(Ondevice.tileState() == Ondevice.TILE_FAILED ? R.string.common_details : R.string.home_more), "", KeyEvent.KEYCODE_UNKNOWN, v -> Ondevice.sheet(a));
+        if (!ready) act(() -> Tx.s(R.string.groups_options), "", KeyEvent.KEYCODE_UNKNOWN, v -> options.run());
+    }
+
+    /** Whether the game's job is under way: running, waiting, paused or failed */
+    static boolean on(Game g) { return Ondevice.shows(g) && Ondevice.tileState() != Ondevice.TILE_DONE; }
+
+    /** How far the job is, for a button that leads here */
+    static String brief(boolean ready) {
+        String part = GroupsHome.percent(Math.max(0, Ondevice.progress()));
+        if (Ondevice.tileState() == Ondevice.TILE_FAILED) return Tx.s(R.string.prepare_could_not_prepare);
+        return Tx.s(Ondevice.tileState() == Ondevice.TILE_PAUSED ? R.string.groups_paused : ready ? R.string.groups_updating : R.string.groups_getting_ready, part);
+    }
+
+    private static String line(boolean ready) {
+        if (ready) return GroupsHome.working(true);
+        int now = Ondevice.tileState();
+        if (now == Ondevice.TILE_DONE) return Tx.s(R.string.groups_ready_to_play);
+        return now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED ? brief(false) : Tx.s(R.string.groups_preparing);
+    }
+
+    private String mainWords() { return done || ready ? Tx.s(R.string.common_play) : jobWords(); }
+
+    private static String jobWords() {
+        TextView go = Ondevice.goButton();
+        return go == null ? null : go.getText().toString();
+    }
+
+    private static void press() {
+        TextView go = Ondevice.goButton();
+        if (go != null) go.performClick();
+    }
+
+    @Override void body() {
+        float left = edge.left / s.unit, end = edge.right / s.unit, top = edge.top / s.unit, low = edge.bottom / s.unit;
+        art = s.wide ? new Slant(s, -70, -8, 40, -8, 24, 11, 0) : new Slant(s, -20, -40, -20, 30, 26, 0, 3.3f);
+        art.head(s.wide ? 0 : top);
+        art.show(cover, false);
+        float artHigh = Math.min(PHONE_ART, high * .46f);
+        if (s.wide) s.put(this, art, 0, 0, ART + left, high); else s.put(this, art, 0, 0, across, artHigh + top);
+        TextView title = s.words(name(), s.wide ? 20 : 22, Slab.HEAVY, 1);
+        title.setAccessibilityHeading(true);
+        percent = s.words("", s.wide ? 72 : 76, Slab.HEAVY, 1);
+        state = lines(s.words("", s.wide ? 18 : 20, Slab.BOLD, 3));
+        pane.removeAllViews();
+        pane.setPadding(0, 0, 0, 0);
+        pane.addView(title);
+        pane.addView(percent, under(0));
+        steps = new Steps();
+        LinearLayout.LayoutParams sl = under(4);
+        sl.height = s.px(9);
+        pane.addView(steps, sl);
+        pane.addView(state, under(10));
+        pane.addView(once = lines(s.words(Tx.s(ready ? R.string.groups_work_play : R.string.groups_work_once), 15, Slab.SEMI, 9)), under(6));
+        pane.addView(leave = lines(s.words(Tx.s(R.string.groups_work_leave), 15, Slab.SEMI, 9)), under(4));
+        charging = Slab.charging(s);
+        LinearLayout.LayoutParams cl = under(8);
+        cl.height = s.px(46 * s.text);
+        cl.setMarginStart(-s.px(5));
+        pane.addView(charging, cl);
+        offered = false;
+        float x = s.wide ? left + INFO : 16, wide = across - x - 16 - (s.wide ? end : 0), rowHigh = 48 * Math.max(1, s.text * .9f), foot = low + 14 + rowHigh;
+        float from = s.wide ? top + 10 : artHigh + top + 4;
+        s.put(this, scroll, x, from, wide, high - foot - 8 - from);
+        LinearLayout row = new LinearLayout(a);
+        row.setClipChildren(false);
+        for (int i = 0; i < actCount(); i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, s.px(rowHigh), i == 0 ? 1.4f : 1);
+            if (i > 0) lp.setMarginStart(s.px(8));
+            row.addView(button(i), lp);
+        }
+        s.put(this, row, x, high - foot, wide, rowHigh);
+    }
+
+    private static TextView lines(TextView t) {
+        t.setEllipsize(null);
+        t.setMaxLines(Integer.MAX_VALUE);
+        return t;
+    }
+
+    @Override void tick() {
+        if (!done && Ondevice.shows(g)) done = Ondevice.tileState() == Ondevice.TILE_DONE;
+        else if (!done && !left) {
+            left = true;
+            post(options);
+            return;
+        }
+        super.tick();
+        float part = Math.max(0, done ? 1 : Ondevice.progress());
+        percent.setVisibility(done || Ondevice.progress() >= 0 ? VISIBLE : GONE);
+        say(percent, GroupsHome.percent(part));
+        percent.setTextColor(Look.hi());
+        say(state, words());
+        int now = Ondevice.tileState();
+        once.setVisibility(done ? GONE : VISIBLE);
+        charging.setVisibility(done ? GONE : VISIBLE);
+        leave.setVisibility(done || now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED ? GONE : VISIBLE);
+        if (done && !offered) {
+            offered = true;
+            for (Game made : Game.load(a)) if (made.titleId.equals(g.titleId)) GroupsNx.offer(a, pane, made);   // read again: its pack is new
+        }
+        steps.set(part);
+        art.done(done ? -1 : part);
+        if (!focused && !isInTouchMode()) post(() -> focused = focused || focusMain());
+    }
+
+    /** What the job is doing, without the part that stands above in large */
+    private String words() {
+        if (done) return Tx.s(R.string.groups_ready_to_play);
+        if (Ondevice.tileState() == Ondevice.TILE_QUEUED) return Tx.s(R.string.groups_turn);
+        String said = GroupsHome.said();
+        for (String cut : Tx.s(R.string.compute_tile, "\n").split("\n")) if (!cut.isBlank() && said.startsWith(cut)) said = cut.replaceFirst("[\\s·:,]+$", "");
+        return said.isEmpty() ? Tx.s(R.string.groups_ready) : said;
+    }
+
+    /** The way to 100 %, in the four parts the work has */
+    private final class Steps extends View {
+        private static final float[] ENDS = {0, .1f, .3f, .92f, 1}, WIDE = {.8f, 1.4f, 3, 1};
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float part = -1;
+
+        Steps() { super(a); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
+
+        void set(float to) { if (to != part) { part = to; invalidate(); } }
+
+        @Override protected void onDraw(Canvas k) {
+            float gap = s.px(5), h = getHeight(), r = s.px(4), x = s.px(1), one = (getWidth() - 3 * gap - 2 * x) / 6.2f;
+            if (s.rtl) k.scale(-1, 1, getWidth() / 2f, 0);
+            k.translate(0, h / 2);
+            k.skew(-Skin.LEAN, 0);
+            for (int i = 0; i < WIDE.length; i++) {
+                float w = WIDE[i] * one, full = Math.max(0, Math.min(1, (part - ENDS[i]) / (ENDS[i + 1] - ENDS[i])));
+                paint.setColor(Look.chip());
+                k.drawRoundRect(x, -h / 2, x + w, h / 2, r, r, paint);
+                paint.setColor(Look.hi());
+                if (full > 0) k.drawRoundRect(x, -h / 2, x + Math.max(2 * r, w * full), h / 2, r, r, paint);
+                x += w + gap;
+            }
+        }
+    }
+}
