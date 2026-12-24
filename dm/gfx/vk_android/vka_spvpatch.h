@@ -71,13 +71,12 @@ uint32_t *vka_spv_fout_finite(const uint32_t *w, size_t nw, int clear_only, size
 int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8], uint32_t *inputs);
 // Texture-use feedback for the texture pool (vka_spvpatch.c vka_spv_pool_fb): before each read of the pool (a one-index access chain into the sampled-image array at set
 // `set` binding `tex_binding`) the module sets bit (id & 31) of word id >> 5 of a storage buffer at set `fb_set` binding `fb_binding`, id the index's low 20 bits: an atomic
-// OR when a load finds the bit clear, one test at the block's end for all its reads (a loop's header block: the OR alone, at the read). flags: VKA_PFB_VTX_STORES (the device has vertexPipelineStoresAndAtomics: vertex, tessellation and geometry modules may take it),
+// OR when a load finds the bit clear. flags: VKA_PFB_VTX_STORES (the device has vertexPipelineStoresAndAtomics: vertex, tessellation and geometry modules may take it),
 // VKA_PFB_EARLY (a pixel shader whose tests can give the same result early gets EarlyFragmentTests: its stores would otherwise move its depth test after shading).
 // alpha_spec: the SpecId of the alpha test's function (DMSH_VK_SPEC_ALPHA_FUNC). A malloc'd copy (*out_nw words; *sites the reads given code; *early 0 no mode added,
 // 1 added and right for every pipeline without alpha to coverage, 2 added and right only with the alpha test off too); NULL with err empty when the module reads no pool,
 // NULL with the reason in err when it cannot take the code (the module is then used as it is: its pool reads report nothing)
-// VKA_PFB_KILL (a measurement, wrong at cut-outs that write depth): a pixel shader with a discard of its own gets the mode too
-enum { VKA_PFB_VTX_STORES = 1, VKA_PFB_EARLY = 2, VKA_PFB_KILL = 4 };
+enum { VKA_PFB_VTX_STORES = 1, VKA_PFB_EARLY = 2 };
 uint32_t *vka_spv_pool_fb(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_binding, uint32_t fb_set, uint32_t fb_binding, unsigned flags, uint32_t alpha_spec, size_t *out_nw, int *sites, int *early, char *err, size_t errn);
 // A pixel shader's user inputs moved to other locations, or made constant, for another earlier stage than its own (vka_spvpatch.c vka_spv_input_remap): the input at location
 // L < 16 moves to nibble L of map, or with nibble 0xf becomes a Private (0, 0, 0, 1). A malloc'd copy (*out_nw words; *moved / *consts the original locations of each kind);
@@ -93,9 +92,6 @@ uint32_t *vka_spv_rawload(const uint32_t *w, size_t nw, int mode, size_t *out_nw
 // call that checks all their addresses and then loads (vka_spv_rawgroup.inc, DM_VK_RAWGROUP): the same words. Not a vertex module. A malloc'd copy (*groups, *calls of
 // them); NULL: nothing to group
 uint32_t *vka_spv_rawgroup(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *groups, int *calls);
-// Raw loads that each stand behind an if of their own ("long enough? load, else 0"), two or more in a row, made one straight block so that vka_spv_rawgroup can group
-// them (vka_spv_rawflat.inc, DM_VK_RAWFLAT). Before vka_spv_rawgroup. A malloc'd copy (*ifs gone); NULL: nothing to do
-uint32_t *vka_spv_rawflat(const uint32_t *w, size_t nw, size_t *out_nw, int *ifs);
 // A module that declares Int64 only to make physical storage buffer pointers from two 32-bit words (OpCompositeConstruct uvec2, OpBitcast to a 64-bit integer,
 // OpConvertUToPtr) made without 64-bit integers: each pointer an OpBitcast of its uvec2, Int64 and the 64-bit types gone (vka_spvpatch.c vka_spv_i64_ptr), for a device
 // without shaderInt64. A malloc'd copy (*out_nw words, *sites the pointers made); NULL with err empty when the module declares no Int64, NULL with the reason in err

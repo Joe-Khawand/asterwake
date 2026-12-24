@@ -165,7 +165,6 @@ def run(m, table, io, mem=None, reads=None):
             elif op == 200: val[r] = ~val[x[3]] & M   # OpNot
             elif op == spv.OP_SELECT:
                 c, a1, a0 = (val[i] for i in x[3:6])
-                if isinstance(c, tuple): a1, a0 = (v if isinstance(v, tuple) else (v,) * len(c) for v in (a1, a0))   # (a vector variable not written yet reads as a plain 0)
                 val[r] = tuple(p if q else z for q, p, z in zip(c, a1, a0)) if isinstance(c, tuple) else a1 if c else a0
             elif op in (227, 241):   # the log's atomic load / or (no effect on what is read)
                 val[r] = 0
