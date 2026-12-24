@@ -80,13 +80,20 @@ def lz4_section(payload, bad=False):
     return bytes(head), bytes(512) + layer + bytes(-len(layer) % 512)
 
 
-def archive(program, patch=False, version=0, others=None):   # others: the application's other programs, {index: its NCA}
+def control(version):   # a Control NCA
+    nacp = bytearray(0x4000)
+    for offset, value in [(0, b'Example Game'), (0x3060, version.encode())]: nacp[offset:offset + len(value)] = value
+    return fx.nca([fx.section(0, fx.romfs({'control.nacp': bytes(nacp)}))], fx.TID, 2)
+
+
+def archive(program, patch=False, version=0, others=None, shown=None):   # others: the application's other programs, {index: its NCA}; shown: the display version in its control data
     digest = hashlib.sha256(program).digest()
+    controls = [control(shown)] if shown else []
     tid = fx.TID + (0x800 if patch else 0)
     ext = struct.pack('<QII', fx.TID if patch else fx.TID + 0x800, 0, 0)
-    meta = fx.cnmt(tid, version, 0x81 if patch else 0x80, [(digest, program, 1)] + [(hashlib.sha256(p).digest(), p, 1, i) for i, p in (others or {}).items()], ext)
+    meta = fx.cnmt(tid, version, 0x81 if patch else 0x80, [(digest, program, 1)] + [(hashlib.sha256(p).digest(), p, 1, i) for i, p in (others or {}).items()] + [(hashlib.sha256(p).digest(), p, 3) for p in controls], ext)
     meta = fx.nca([fx.section(1, fx.pfs0([('program.cnmt', meta)]))], tid, 1)
-    return [(hashlib.sha256(p).hexdigest()[:32] + '.nca', p) for p in [program, *(others or {}).values()]] + [(hashlib.sha256(meta).hexdigest()[:32] + '.cnmt.nca', meta)]
+    return [(hashlib.sha256(p).hexdigest()[:32] + '.nca', p) for p in [program, *(others or {}).values(), *controls]] + [(hashlib.sha256(meta).hexdigest()[:32] + '.cnmt.nca', meta)]
 
 
 def exefs(main, tid=fx.TID):
@@ -334,6 +341,20 @@ class Formats(fx.Base):
                 for selector, code in want.items():
                     self.assertEqual(package.read(package.node(selector + '/exefs/main')), code)
                     self.assertEqual(package.read(package.node(selector + '/romfs/which')), b'old' if code in (b'game v0', b'one v0') else code)
+
+    def test_update_keeps_its_own_version(self):
+        """The version an import stores is the update's; one without control data has the base's name but not its version"""
+        before = fx.section(0, fx.romfs({'kept': b'unchanged from base'.ljust(8192, b'!')}))
+        after = fx.romfs({'kept': b'unchanged from base'.ljust(8192, b'!'), 'last': b'v1'})
+        base = archive(fx.nca([exefs(b'v0'), before], fx.TID, 0), shown='1.0.0')
+        basefile = self.write('base.nsp', fx.pfs0(base))
+        self.assertEqual(fx.nup.open_nup(self.convert(basefile)).display_version('base'), '1.0.0')
+        for shown in ('1.3.3', None):
+            with self.subTest(shown=shown):
+                patch = self.write('update.nsp', fx.pfs0(archive(patch_program(exefs(b'v1'), before[1], after), True, 65536, shown=shown)))
+                output = self.convert(patch, base=basefile)
+                self.assertEqual(fx.nup.open_nup(output).display_version('update/65536'), shown)
+                self.assertIn(b'Example Game', output.read_bytes())
 
     def test_update_inherits_exefs(self):
         common = b'unchanged from base'.ljust(8192, b'!')

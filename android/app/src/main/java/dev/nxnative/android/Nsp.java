@@ -570,7 +570,7 @@ final class Nsp {
         if (patch) {
             List<Sec> base = in.bases.get(key);
             need(ver > 0 && (program != 0 || hasProgram && base != null), "Update has no matching base Program");
-            if (metadata == null) metadata = in.baseMetadata.get(key);
+            if (metadata == null) metadata = withoutVersion(in.baseMetadata.get(key));
             if (exefs < 0) {
                 Sec original = findSection(base, false);
                 if (original != null && !original.absent) {
@@ -656,6 +656,18 @@ final class Nsp {
         }
         if (details.languages != null) metaRecord(meta, Nup.Meta.LANGUAGES, details.languages.getBytes(StandardCharsets.UTF_8));
         return meta.toByteArray();
+    }
+
+    /** A base's records for an update without control data of its own: the same game's name and icon, but the base's version is not the update's */
+    private static byte[] withoutVersion(byte[] meta) {
+        if (meta == null) return null;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (int o = 0; o + 8 <= meta.length; ) {
+            int size = 8 + (int) Nup.u32(meta, o + 4);
+            if (Nup.u16(meta, o) != 4) out.write(meta, o, size);
+            o += size;
+        }
+        return out.toByteArray();
     }
 
     private static void metaRecord(ByteArrayOutputStream meta, int type, byte[] data) {
