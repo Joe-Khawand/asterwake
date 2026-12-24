@@ -34,7 +34,7 @@ uint32_t vka_vs_base;
 #define crash_ids(sh, id) ((void)(sh), (void)(id))
 typedef struct { uint64_t key; dmsh_vk_entry *e; vka_shlib *lib; int own_mod, memu, memu_id; } vka_shader;
 typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; uint64_t id; } vka_layout;
-static struct { int shading_rate, wide_lines, tess, depth_bounds, depth_clamp, provoking_last, clip_ctl, discard_rect, sample_mask_dyn, conservative, cons_under, cons_lines, representative, patch_restart, driver_id; VkPhysicalDeviceProperties props; } V;
+static struct { int shading_rate, wide_lines, tess, depth_bounds, depth_clamp, provoking_last, clip_ctl, discard_rect, sample_pos, sample_mask_dyn, conservative, cons_under, cons_lines, representative, patch_restart, driver_id; VkPhysicalDeviceProperties props; } V;
 static int enabled = 1, nvn2, warnings;
 #define VKA_ENV(name, def) (!strcmp(name, "DM_VK_PRE_LAYOUT") ? (def) : (assert(!strcmp(name, "DM_VK_TESS") && (def) == 1), enabled))
 enum { A_COMBINED = 8 };

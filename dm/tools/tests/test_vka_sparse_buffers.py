@@ -155,6 +155,9 @@ static uint64_t write_dst;
         mesh = (GFX / "vk_android/vka_memu_draw.inc").read_text()
         code += function(mesh, "static inline int memu_copy_args(")
         start = mesh.index("if (dw->ind) {")
+        args = mesh[start:mesh.index("} else {", start)]
+        one, flat = args.index("int d3 ="), "} else copied = "   # a draw in three dimensions is t_vk_nvn's to test (group mesh3d); here the flat one's copies
+        args = args[:one] + "int copied = " + args[args.index(flat) + len(flat):]
         code = (GFX / "vk_android/vka_memu_abi.h").read_text() + "\n" + code
         code += r"""
 static int mesh_args(uint64_t address) {
@@ -162,7 +165,7 @@ static int mesh_args(uint64_t address) {
     uint32_t r[VKA_MEMU_REC_WORDS];
     struct { vka_span rec; } MB = {{.buf=3, .off=64}};
     struct { int rec; } entry = {2}, *E = &entry;
-""" + mesh[start:mesh.index("} else", start)] + """
+""" + args + """
     }
     return 0;
 }
