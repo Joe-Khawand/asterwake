@@ -1044,7 +1044,7 @@ static int present_one(const pq_item *it, int generated) {
     // vka_fence_queued. Mode 1: the next fence (a later submission signals it: the wait-before-signal on one queue); mode 2: a value nothing ever signals (a sure stall, for
     // the hang handling). Not set in the product
     { static int mode = -1, at; if (mode < 0) { const char *e = getenv("DM_VK_TEST_HANG"); mode = 0; if (e && sscanf(e, "%d,%d", &mode, &at) < 1) mode = 0; if (at <= 0) at = 600; }
-      if (mode && it->ticket == (uint64_t)at && fence) { wv[1] = mode == 1 ? vka_fence_last() + 1 : V.tl_queued + 1000000000ull;
+      if (mode && it->ticket == (uint64_t)at && fence) { wv[1] = mode == 1 ? V.tl_queued + 1 : V.tl_queued + 1000000000ull;
           VRED("DM_VK_TEST_HANG=%d: present ticket %llu waits for fence %llu (%llu handed to the queue)", mode, (unsigned long long)it->ticket, (unsigned long long)wv[1], (unsigned long long)V.tl_queued); } }
     void vka_qhold_add(int k, uint64_t ns); uint64_t th0 = now_ns();
     r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, g_fr[k].fence);
@@ -1210,15 +1210,15 @@ static void present_fill(uint64_t tk, vka_img *window, const tex_t *t, double pe
     // The last submission handed to the queue, not the last fence reserved: a submission another thread is still recording (its fence taken at the top of mtl_sub_commit) would
     // be queued after this copy, which then waits for it forever (a wait-before-signal on one queue). On the Adreno 840 phone that froze the queue while the first level loaded
     // (fence N+2 never reached at N, android-perf c1ff15fa, three runs), and the compositor waiting on the frame restarted the system server
-    it->ticket = tk; it->fence = vka_fence_queued(); it->src = NULL; it->hold = 0; it->fit_w = it->fit_h = 0;
+    it->ticket = tk; it->fence = vka_tick_queued(); it->src = NULL; it->hold = 0; it->fit_w = it->fit_h = 0;
     g_filled[tk % PRING].n = tk; g_filled[tk % PRING].ns = now_ns();
 #if VKA_MLFG
     vka_mlfg_present(window, t->serial, it->fence, g_filled[tk % PRING].ns);
 #endif
-    uint64_t res = vka_fence_last();
-    if (res > it->fence && !vka_worker_on()) { static _Atomic uint64_t n; uint64_t k = atomic_fetch_add(&n, 1) + 1;
+    uint64_t res = vka_fence_last(), sent = vka_fence_queued();
+    if (res > sent && !vka_worker_on()) { static _Atomic uint64_t n; uint64_t k = atomic_fetch_add(&n, 1) + 1;
         if (k <= 3 || !(k & (k - 1))) VLOG("present ticket %llu came while fence %llu was still being recorded (%llu queued): the present waits for %llu (%llu such presents)",
-                                           (unsigned long long)tk, (unsigned long long)res, (unsigned long long)it->fence, (unsigned long long)it->fence, (unsigned long long)k); }
+                                           (unsigned long long)tk, (unsigned long long)res, (unsigned long long)sent, (unsigned long long)sent, (unsigned long long)k); }
     g_pq_fill = tk;
     pthread_cond_broadcast(&g_pcv);
     pthread_mutex_unlock(&g_pmu);

@@ -167,7 +167,7 @@ typedef struct {
 #endif
     int zero_bind;                                  // an image can be bound to one block of zeros over and over (vka_sparse.c vks_zero): sparse binding on the queue, aliased, compression off per image
     int sparse_res;                                 // sparse residency images can be made (vka_sparse.c): binding on the queue, 2D residency, standard block shape, strict non-resident reads
-    uint64_t tl_queued;                             // the highest timeline value a vkQueueSubmit so far signals (under qmu): what a later submission on the queue may wait for
+    uint64_t tl_queued;                             // the highest timeline value (tick) a vkQueueSubmit so far signals (under qmu): what a later submission on the queue may wait for
     int tl_host;                                    // the GPU signals no timeline: submissions get fences and the host signals their values (vka_dev.c "Host-signalled timelines")
     int cube_views, image_cube_array;   // sampled single-cube views experiment and the enabled Vulkan feature
 } vka_dev;
@@ -203,8 +203,9 @@ enum { VKA_MAX_DEXT = 96 };   // device extensions
 extern int vka_guest_gl;   // the game draws with OpenGL (vka_guestgl.c); set before vka_init
 extern int vka_guest_vulkan;   // the game draws with Vulkan itself (vka_guestvk.c); set before vka_init
 uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoid);
-VkResult vka_submit(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore bin_signal);
-VkResult vka_submit_fence(VkCommandBuffer cb, uint64_t signal, VkFence fence, uint64_t gate);   // (vka_exec.c: an unsignalled commit's own fence; gate: the gate value it waits for, 0 = none)
+// tick (NULL: none wanted): the submission signals the replay timeline's next value, written there (0: it failed). Each needs its vka_tick_post
+VkResult vka_submit(VkCommandBuffer cb, uint64_t *tick, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore bin_signal);
+VkResult vka_submit_gate(VkCommandBuffer cb, uint64_t *tick, uint64_t gate);   // gate: the gate value it waits for, 0 = none
 // Gates (vka_dev.c): the GPU waits for an event word the CPU sets (vka_qsched.h "Waits for the CPU"). vka_gate_add: a gate on word w (the NVN predicate mode / value) for the
 // submission of fence, returns the gate semaphore value the replay's next submission waits for (0: none made, park instead); park_ns: its time (0: none).
 // vka_gate_poll: open the gates that hold now (in order; any thread: nvnEventSignal calls it). vka_gate_cpu_wait: a CPU thread is about to wait for fence: the gates
@@ -223,20 +224,26 @@ int vka_gate_unsignalled(uint64_t g);
 void vka_device_lost(const char *what);   // a call returned VK_ERROR_DEVICE_LOST: the GPU hang is declared now (vka_dev.c)
 VkResult vka_host_signal(VkSemaphore s, uint64_t v);   // the host's own signal of a timeline value (a failed submission's), in step with host-signalled timelines (vka_dev.c)
 
-// The fence ledger: fence n is "done" once the GPU passed it and its CPU-side effects (events, counters) have run
+// The fence ledger (vka_dev.c "Fences"): fence n is done once the GPU passed its submission and its CPU-side effects (events, counters) have run. Submissions of queues that wait for
+// nothing pass others that are parked, so fences do not end in order: vka_done() is the last one with every fence before it done too (what resource lifetimes need), and
+// vka_fence_ended asks about one (what the game's syncs need). Ticks are the values of the replay's timeline, one per commit in queue order
 uint64_t vka_fence_next(void);                      // reserve the next fence value (submit thread)
 uint64_t vka_fence_last(void);                      // the last fence reserved (its submission may still be recording on another thread)
 void vka_fence_inline(int recording);              // inline replay thread only, until the commit reserves its fence
 uint64_t vka_fence_use(void);                       // last reserved fence, including the current inline recording for resource lifetime
 uint64_t vka_rp_fence(void);                        // vka_exec.c: the fence of the submission being recorded (the recording thread)
-uint64_t vka_fence_queued(void);                    // the last fence handed to the queue: the most a submission (the present's) may wait for without a wait-before-signal on its own queue
+uint64_t vka_fence_queued(void);                    // every fence up to it has been handed to the queue
+uint64_t vka_tick_queued(void);                     // the last tick handed to the queue: the most a submission (the present's) may wait for without a wait-before-signal on its own queue
+uint64_t vka_tick_done(void);                       // the last tick completed, its effects run
+void vka_tick_wait(uint64_t tick);                  // (or a GPU hang)
+int vka_fence_ended(uint64_t fence);
 // The replay (vka_exec.c), entered by the replay worker (vka_worker.c) or inline by the mtl_* calls of the submitting thread
 void vka_rp_sub_begin(void);
 void vka_rp_next_fence(uint64_t f);   // vka_exec.c: the fence of the submission the next vka_rp_sub_begin starts (the replay worker)
 uint64_t vka_rp_prep_fence(void);     // vka_exec.c: the fence of the submission the latest vka_rp_sub_begin started; 0 = not known
 void vka_rp_sub_cont(int on);   // the next vka_rp_sub_begin goes on with a submission cut at a GPU wait (vka_worker.c): its texture work was done at its first part
 void vka_rp_exec(const uint8_t *handle, uint64_t fence);   // fence: the submission's, reserved before it (0 = taken at its commit)
-uint64_t vka_rp_sub_commit(uint64_t reserved);
+uint64_t vka_rp_sub_commit(uint64_t reserved); uint64_t vka_rp_tick(void);   // the tick of the latest commit (0: it ran without the GPU)
 void vka_rp_queue_activate(uint64_t serial);
 void vka_rp_queue_forget(uint64_t serial);
 void vka_rp_prog_forget(const prog_t *p);   // a finalized program leaves every queue's bindings (replay thread)
@@ -257,14 +264,16 @@ int vka_is_lost(void);   // device loss specifically, including after an earlier
 void vka_ind_check(void); int vka_ind_split(void);   // DM_VK_IND_PEEK=4 (vka_draw.c): a part's indirect arguments checked as the GPU will read them; passes in parts of their own
 int vka_cap_dry(void);   // a dry capture is under way (vka_capture.c DM_NVN_CAPTURE_DRY): nothing more of the game's goes to the GPU
 int vka_queue_idle(void);                           // vkQueueWaitIdle bounded by the hang time (0 = not idle: hung or timed out)                                 // 1 = a GPU hang was declared (vka_dev.c): nothing more is submitted, waits return at once
-void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *ops, int n));   // effects run by the completion thread when fence completes
+void vka_tick_post(uint64_t tick, uint64_t fence, void *ops, int n, void (*run)(void *ops, int n));   // effects run by the completion thread when tick completes, then fence is done (0: the submission goes on)
 uint64_t vka_done(void);
 void vka_fence_cpu(uint64_t fence, void *ops, int n, void (*run)(void *ops, int n));   // no device or dry capture, or ordered drain after loss
-void vka_fence_recover(uint64_t signal, uint64_t gate, void *ops, int n, void (*run)(void *ops, int));
+uint64_t vka_fence_recover(uint64_t fence, uint64_t gate, void *ops, int n, void (*run)(void *ops, int));
 int vka_wait_done_passive(uint64_t fence, uint64_t timeout_ns);   // background retirement; does not release parked GPU waits
 int vka_wait_done(uint64_t fence, uint64_t timeout_ns);
-int vka_wait_sync(uint64_t fence, uint64_t timeout_ns);   // vka_dev.c: the game's nvnSyncWait (mtl_wait): a gate or park at its fence is not opened for it
-int vka_worker_cpu_wait(uint64_t fence, int own);    // vka_worker.c: a CPU thread is about to block on fence (parked queues and gates that hold it back go on once the worker is stuck)
+int vka_wait_sync(uint64_t fence, uint64_t timeout_ns);   // vka_dev.c: the game's nvnSyncWait and QueueFinish: that submission alone, and a gate or park at it is not opened for it
+int vka_wait_acquire(uint64_t fence, uint64_t timeout_ns);   // the same for a window's acquire sync, which opens a gate
+enum { VKA_WAIT_ALL = 1, VKA_WAIT_SYNC, VKA_WAIT_ACQ };   // every fence up to it (opens gates and parks); a game's sync (neither, but gates before it); an acquire (gates)
+int vka_worker_cpu_wait(uint64_t fence, int how);    // vka_worker.c: a CPU thread is about to block on fence
 uint64_t vka_worker_cpu_blocked_gate(void);   // vka_worker.c: the fence CPU threads block on, for the gates (the game's own sync waits count one fence back; 0: none)
 void vka_worker_cpu_wait_end(int was);      // ... and is no longer blocked (was: what vka_worker_cpu_wait returned)
 uint64_t vka_worker_cpu_blocked(void);       // the highest fence CPU threads block on now (0: none)

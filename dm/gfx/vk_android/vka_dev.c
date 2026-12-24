@@ -773,7 +773,6 @@ VkResult vka_host_signal(VkSemaphore s, uint64_t v) {
     return vk.vkSignalSemaphore(V.dev, &si);
 }
 
-static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore bin_signal, VkFence fence);
 // Every vka_submit's time waiting for the queue's lock and in the driver's vkQueueSubmit, and the calls (cumulative; the pace cost line, vka_perf.c)
 static _Atomic uint64_t g_qs_lock_ns, g_qs_call_ns, g_qs_n;
 void vka_submit_stats(uint64_t *lock_ns, uint64_t *call_ns, uint64_t *n) { *lock_ns = g_qs_lock_ns; *call_ns = g_qs_call_ns; *n = g_qs_n; }
@@ -781,13 +780,9 @@ void vka_submit_stats(uint64_t *lock_ns, uint64_t *call_ns, uint64_t *n) { *lock
 static _Atomic uint64_t g_qh_ns[4];
 void vka_qhold_add(int k, uint64_t ns) { g_qh_ns[k & 3] += ns; }
 void vka_qhold_stats(uint64_t *v) { for (int i = 0; i < 4; i++) v[i] = g_qh_ns[i]; }
-VkResult vka_submit(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore bin_signal) {
-    return submit_x(cb, signal, nwait, wait, wait_vals, stages, bin_signal, VK_NULL_HANDLE);
-}
-// A submission with a fence of its own (vka_exec.c: a commit no timeline value signals yet, whose command buffer slot is reused once that fence is reached)
-VkResult vka_submit_fence(VkCommandBuffer cb, uint64_t signal, VkFence fence, uint64_t gate) {
+VkResult vka_submit_gate(VkCommandBuffer cb, uint64_t *tick, uint64_t gate) {
     VkSemaphore gs = gate ? vka_gate_sem() : VK_NULL_HANDLE; VkPipelineStageFlags st = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    return submit_x(cb, signal, gs ? 1 : 0, &gs, &gate, &st, VK_NULL_HANDLE, fence);
+    return vka_submit(cb, tick, gs ? 1 : 0, &gs, &gate, &st, VK_NULL_HANDLE);
 }
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
 // Only fresh buffers are bound. Chain their timeline values so waiting for
@@ -823,11 +818,11 @@ int vka_geometry_queue(VkBuffer buf, const VkSparseMemoryBind *binds, unsigned c
     return ok;
 }
 #endif
-static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore bin_signal, VkFence fence) {
+VkResult vka_submit(VkCommandBuffer cb, uint64_t *tick, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore bin_signal) {
+    if (tick) *tick = 0;
     if (vka_hung()) return VK_ERROR_DEVICE_LOST;
     VkSemaphore sig[2]; uint64_t sv[2]; uint32_t ns = 0;
-    VkFence hf = signal && V.tl_host ? tls_fence() : VK_NULL_HANDLE;   // host-signalled timelines: the fence after which the host signals `signal`
-    if (signal && !hf) { sig[ns] = V.tl; sv[ns++] = signal; }
+    VkFence hf = tick && V.tl_host ? tls_fence() : VK_NULL_HANDLE;   // host-signalled timelines: the fence after which the host signals the tick
     if (bin_signal) { sig[ns] = bin_signal; sv[ns++] = 0; }
     // The waits, and one more for the sparse binds queued before it (vks_queue_locked)
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
@@ -839,7 +834,8 @@ static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, co
     for (uint32_t i = 0; i < nwait; i++) { ws[i] = wait[i]; wv[i] = wait_vals[i]; wst[i] = stages[i]; }
     uint64_t t0 = now_ns();
     pthread_mutex_lock(&V.qmu);
-    uint64_t t1 = now_ns();
+    uint64_t t1 = now_ns(), signal = tick ? V.tl_queued + 1 : 0;   // (under the lock: ticks go up in queue order)
+    if (signal && !hf) { sig[ns] = V.tl; sv[ns++] = signal; }
     if (!vka_hung()) vks_queue_locked(&nwait, ws, wv, wst);
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
     if (geo_value) {
@@ -853,13 +849,12 @@ static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, co
     if (!vka_hung()) {
         int trace = cb && atomic_load_explicit(&vka_crash_active, memory_order_relaxed);
         if (trace) vka_crash_submit(cb, VK_SUCCESS, 1);
-        r = vk.vkQueueSubmit(V.q, 1, &si, hf && !fence ? hf : fence);
+        r = vk.vkQueueSubmit(V.q, 1, &si, hf);
         if (trace) vka_crash_submit(cb, r, 0);
     }
-    if (!r && hf && fence) { VkSubmitInfo e = {VK_STRUCTURE_TYPE_SUBMIT_INFO}; r = vk.vkQueueSubmit(V.q, 1, &e, hf); }   // the caller's fence and then the host signal's (an empty submission after it)
     if (hf) tls_queued(V.tl, signal, hf, r);
     g_qs_lock_ns += t1 - t0; g_qs_call_ns += now_ns() - t1; g_qs_n++;
-    if (!r && signal > V.tl_queued) __atomic_store_n(&V.tl_queued, signal, __ATOMIC_RELEASE);
+    if (!r && tick) { *tick = signal; __atomic_store_n(&V.tl_queued, signal, __ATOMIC_RELEASE); }
     pthread_mutex_unlock(&V.qmu);
     if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("a submission");
     return r;
@@ -870,32 +865,43 @@ static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, co
 // Super Mario Bros. Wonder's program 1 hung when frame generation was switched on and off (the submission behind the gate never ran, the present never came back)
 int vka_queue_idle(void) {
     if (vka_hung()) return 0;
-    uint64_t q = vka_fence_queued();
+    uint64_t q = vka_tick_queued();
     VkSemaphoreWaitInfo wi = {VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &V.tl, .pValues = &q};
-    int cw = q ? vka_worker_cpu_wait(q, 0) : 0;
+    int cw = q ? vka_worker_cpu_wait(vka_fence_last(), VKA_WAIT_ACQ) : 0;
     VkResult r = q ? vk.vkWaitSemaphores(V.dev, &wi, vka_hang_ns()) : VK_SUCCESS;
     vka_worker_cpu_wait_end(cw);
-    if (r) { VRED("queue idle: fence %llu not reached in %.1f s (%d): not waited for", (unsigned long long)q, vka_hang_ns() / 1e9, r); return 0; }
+    if (r) { VRED("queue idle: tick %llu not reached in %.1f s (%d): not waited for", (unsigned long long)q, vka_hang_ns() / 1e9, r); return 0; }
     pthread_mutex_lock(&V.qmu);
     r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueWaitIdle(V.q);
     pthread_mutex_unlock(&V.qmu);
     if (r == VK_ERROR_DEVICE_LOST && !vka_hung()) vka_device_lost("the queue idle wait");
     return r == VK_SUCCESS;
 }
-uint64_t vka_fence_queued(void) { return __atomic_load_n(&V.tl_queued, __ATOMIC_ACQUIRE); }
+uint64_t vka_tick_queued(void) { return __atomic_load_n(&V.tl_queued, __ATOMIC_ACQUIRE); }
 
 // ---------- Fences ----------
-// Fence n is reserved by the submission that signals timeline value n. The completion thread waits for the timeline, then runs that submission's CPU-side effects in order
-// and only then publishes n as done: a SyncWait that returns has seen the events and counters of everything before it, as nvn_mtl.m's post_complete does
+// A submission's fence is reserved when the game submits. Each commit the replay hands to the queue signals the next value of one timeline, its tick (vka_submit); a submission cut at a
+// GPU wait is several commits, and one of a queue that waits for nothing passes a parked one, so ticks and fences are different orders. The completion thread takes the ticks
+// one by one: it waits for the value, runs that commit's CPU-side effects, and then ends the fence whose last commit it was. A SyncWait that returns has seen the events and
+// counters of its submission and of everything the GPU ran before it. Until 2026-12-24 a value covered every fence below it, so with one queue waiting for the CPU nothing of
+// the others completed: their events and syncs came only once that queue was let go, before its event
 enum { POST_RING = 4096 };
-typedef struct { uint64_t fence; void *ops; int n; void (*run)(void *, int); } post_rec;
+typedef struct { uint64_t tick, fence; void *ops; int n; void (*run)(void *, int); } post_rec;
 static post_rec g_post[POST_RING];
 typedef struct after_rec { struct after_rec *next; uint64_t fence; void (*fn)(void *); void *arg; } after_rec;
 static after_rec *g_after;
-static uint64_t g_fence, g_submitted, g_done;
+static uint64_t g_fence, g_submitted, g_tick, g_done, g_sent;   // the last fence reserved; the last tick posted, the last done; every fence up to g_done has ended, up to g_sent has been handed over
+static uint64_t g_ended[POST_RING], g_handed[POST_RING];        // the fences past them that have, by number
 static pthread_mutex_t g_fmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_fcv = PTHREAD_COND_INITIALIZER, g_scv = PTHREAD_COND_INITIALIZER;
 
+static void fence_mark(uint64_t *ring, uint64_t *upto, uint64_t f) {   // (g_fmu)
+    if (!f) return;
+    __atomic_store_n(&ring[f % POST_RING], f, __ATOMIC_RELEASE);
+    uint64_t u = *upto; while (ring[(u + 1) % POST_RING] == u + 1) u++;
+    if (u != *upto) __atomic_store_n(upto, u, __ATOMIC_RELEASE);
+}
+uint64_t vka_fence_queued(void) { return __atomic_load_n(&g_sent, __ATOMIC_ACQUIRE); }
 uint64_t vka_fence_last(void) {
     if (V.replay_hot) return __atomic_load_n(&g_fence, __ATOMIC_ACQUIRE);
     pthread_mutex_lock(&g_fmu); uint64_t f = g_fence; pthread_mutex_unlock(&g_fmu); return f;
@@ -919,57 +925,56 @@ uint64_t vka_fence_use(void) {
     pthread_t owner = atomic_load_explicit(&g_inline_owner, memory_order_relaxed);
     return vka_fence_last() + (owner && pthread_equal(owner, pthread_self()));
 }
-void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
+void vka_tick_post(uint64_t tick, uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
     pthread_mutex_lock(&g_fmu);
-    while (g_post[fence % POST_RING].fence && g_post[fence % POST_RING].fence != fence) pthread_cond_wait(&g_fcv, &g_fmu);   // that slot's earlier fence has not completed yet
-    {   // (diagnostic) a second record for one fence replaces the first; a record for a fence already done never runs
-        static _Atomic int k; post_rec *o = &g_post[fence % POST_RING];
-        if (o->fence == fence && atomic_fetch_add(&k, 1) < 8) VRED("fence %llu: a second set of completion effects (%d ops) replaces the first (%d ops, %p)", (unsigned long long)fence, n, o->n, o->ops);
-        else if (fence <= g_done && atomic_fetch_add(&k, 1) < 8) VRED("fence %llu: completion effects (%d ops) posted after the fence was done (done %llu): they never run", (unsigned long long)fence, n, (unsigned long long)g_done);
-    }
-    g_post[fence % POST_RING] = (post_rec){fence, ops, n, run};
-    if (fence > g_submitted) g_submitted = fence;
+    while (g_post[tick % POST_RING].tick) pthread_cond_wait(&g_fcv, &g_fmu);   // that slot's earlier tick has not completed yet
+    g_post[tick % POST_RING] = (post_rec){tick, fence, ops, n, run};
+    if (tick > g_submitted) g_submitted = tick;
+    fence_mark(g_handed, &g_sent, fence);
     pthread_cond_broadcast(&g_scv); pthread_mutex_unlock(&g_fmu);
 }
+// A tick no submission signals, after a GPU hang: the completion thread runs the posts in order without the GPU
+static uint64_t tick_lost(void) { pthread_mutex_lock(&V.qmu); uint64_t t = V.tl_queued + 1; __atomic_store_n(&V.tl_queued, t, __ATOMIC_RELEASE); pthread_mutex_unlock(&V.qmu); return t; }
 void vka_fence_cpu(uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
-    // The completion thread drains pending posts in fence order after loss. A newer
-    // CPU-only commit must join that queue or it can publish done past older events.
-    if (vka_hung()) { vka_fence_post(fence, ops, n, run); return; }
+    // The completion thread drains pending posts in order after loss. A newer
+    // CPU-only commit must join that queue or its effects pass older events.
+    if (vka_hung()) { vka_tick_post(tick_lost(), fence, ops, n, run); return; }
     if (run) run(ops, n); else free(ops);
     pthread_mutex_lock(&g_fmu);
-    {   // (diagnostic) done jumps past fences whose GPU work and effects may still be pending: their effects then never run, or run beside these
-        static _Atomic int k; uint64_t pend = 0;
-        for (uint64_t f = g_done + 1; f < fence && f <= g_submitted; f++) if (g_post[f % POST_RING].fence == f) pend++;
-        if (pend && atomic_fetch_add(&k, 1) < 8) VRED("fence %llu done on the CPU while %llu earlier fences' effects are pending (done %llu, submitted %llu)", (unsigned long long)fence, (unsigned long long)pend, (unsigned long long)g_done, (unsigned long long)g_submitted);
-    }
-    if (fence > g_submitted) g_submitted = fence;
-    if (fence > g_done) __atomic_store_n(&g_done, fence, __ATOMIC_RELEASE);
+    fence_mark(g_handed, &g_sent, fence); fence_mark(g_ended, &g_done, fence);
     pthread_cond_broadcast(&g_fcv); pthread_mutex_unlock(&g_fmu);
 }
 uint64_t vka_done(void) { return __atomic_load_n(&g_done, __ATOMIC_ACQUIRE); }
-static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int cpu_wait) {
-    if (vka_done() >= fence) return 1;
+int vka_fence_ended(uint64_t f) { return vka_done() >= f || __atomic_load_n(&g_ended[f % POST_RING], __ATOMIC_ACQUIRE) == f; }
+uint64_t vka_tick_done(void) { return __atomic_load_n(&g_tick, __ATOMIC_ACQUIRE); }
+void vka_tick_wait(uint64_t tick) {
+    if (vka_tick_done() >= tick) return;
+    pthread_mutex_lock(&g_fmu); while (g_tick < tick) pthread_cond_wait(&g_fcv, &g_fmu); pthread_mutex_unlock(&g_fmu);
+}
+static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   // how: VKA_WAIT_*, 0 = every fence up to it, opening nothing
+    int one = how >= VKA_WAIT_SYNC;
+    if (one ? vka_fence_ended(fence) : vka_done() >= fence) return 1;
     if (!timeout_ns) return 0;
-    // A queue parked at a GPU wait (vka_qsched.h), or a gate, holding this fence back
-    // goes on once the worker is stuck and a CPU thread needs the fence to proceed.
-    int cw = cpu_wait ? vka_worker_cpu_wait(fence, cpu_wait == 2 && !VKA_ENV("DM_VK_GATE_SYNC_OPENS", 0)) : 0;   // (2: the game's own sync wait, vka_wait_sync)
+    if (how == VKA_WAIT_SYNC && VKA_ENV("DM_VK_GATE_SYNC_OPENS", 0)) how = VKA_WAIT_ACQ;
+    int cw = how ? vka_worker_cpu_wait(fence, how) : 0;
     struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
     uint64_t ns = (uint64_t)dl.tv_nsec + (timeout_ns > 3600000000000ull ? 3600000000000ull : timeout_ns);
     dl.tv_sec += (time_t)(ns / 1000000000ull); dl.tv_nsec = (long)(ns % 1000000000ull);
-    pthread_mutex_lock(&g_fmu);
-    while (g_done < fence) if (pthread_cond_timedwait(&g_fcv, &g_fmu, &dl)) break;
-    int ok = g_done >= fence; pthread_mutex_unlock(&g_fmu);
+    pthread_mutex_lock(&g_fmu); int ok;
+    while (!(ok = one ? vka_fence_ended(fence) : g_done >= fence)) if (pthread_cond_timedwait(&g_fcv, &g_fmu, &dl)) { ok = one ? vka_fence_ended(fence) : g_done >= fence; break; }
+    pthread_mutex_unlock(&g_fmu);
     vka_worker_cpu_wait_end(cw);
     return ok;
 }
 extern _Thread_local void *vka_cw_site;
-int vka_wait_done(uint64_t fence, uint64_t timeout_ns) { void *was = vka_cw_site; vka_cw_site = __builtin_return_address(0); int r = wait_done(fence, timeout_ns, 1); vka_cw_site = was; return r; }
+int vka_wait_done(uint64_t fence, uint64_t timeout_ns) { void *was = vka_cw_site; vka_cw_site = __builtin_return_address(0); int r = wait_done(fence, timeout_ns, VKA_WAIT_ALL); vka_cw_site = was; return r; }
 // The game's nvnSyncWait (mtl_wait): for the gates it counts as a CPU wait for the work before its fence only. The submission at its fence is the one the game waits
 // for; when that submission is gated, the console's thread waits for the event too, so that gate is not opened for it. A gate before it (another NVN queue's work, which
-// our one in-order queue puts in front) still is, and parked queues are released for it as before (vka_worker.c qs_step). Ocarina of Time's main thread, whose SyncWait each frame is on a submission gated on an event another thread sets later,
+// our one in-order queue puts in front) still is. A park is never released for it: the console's thread waits for that queue's event too, and its time (DM_VK_EVENT_PARK_MS) ends a wait whose event does not come. Ocarina of Time's main thread, whose SyncWait each frame is on a submission gated on an event another thread sets later,
 // opened that gate before the data was written (2 ms rule, and at 20 ms after the pause menu): the replay then ran ahead of the event's counter, every frame had
 // more gates only this rule opened, and the vegetation blinked with white flashes in Zora's Domain (2026-12-06)
-int vka_wait_sync(uint64_t fence, uint64_t timeout_ns) { void *was = vka_cw_site; vka_cw_site = __builtin_return_address(0); int r = wait_done(fence, timeout_ns, 2); vka_cw_site = was; return r; }
+int vka_wait_sync(uint64_t fence, uint64_t timeout_ns) { void *was = vka_cw_site; vka_cw_site = __builtin_return_address(0); int r = wait_done(fence, timeout_ns, VKA_WAIT_SYNC); vka_cw_site = was; return r; }
+int vka_wait_acquire(uint64_t fence, uint64_t timeout_ns) { return wait_done(fence, timeout_ns, VKA_WAIT_ACQ); }
 int vka_wait_done_passive(uint64_t fence, uint64_t timeout_ns) { return wait_done(fence, timeout_ns, 0); }
 void vka_after(uint64_t fence, void (*fn)(void *), void *arg) {
     pthread_mutex_lock(&g_fmu);
@@ -1005,7 +1010,7 @@ int vka_after_copy(uint64_t fence, void (*fn)(void *), const void *data, size_t 
 // writes in its first access scope (vkCmdWaitEvents, HOST stage, HOST_WRITE), which makes them visible to what the GPU runs after the gate. By then the event is set:
 // the GPU passed the semaphore. The event is destroyed once the gated submission is done. DM_VK_GATE_EVENT=0 (restart): no event, as before
 enum { NGATE = 64, NGBAN = 32 };
-typedef struct { volatile uint32_t *w; uint32_t mode, value; uint64_t g, fence, t0, park, pre, t_idle, t_cpu; VkEvent ev; } gate_t;   // pre: the last value handed to the queue before it; t_idle: when the GPU had done it
+typedef struct { volatile uint32_t *w; uint32_t mode, value; uint64_t g, fence, t0, park, pre, t_idle, t_cpu; VkEvent ev; } gate_t;   // pre: the last tick handed to the queue before it; t_idle: when the GPU had done it
 static gate_t g_gate[NGATE]; static uint64_t g_gate_in, g_gate_out, g_gate_val;
 static VkSemaphore g_gate_sem; static int g_gate_up;   // (g_gate_up: -1 no semaphore)
 static const volatile uint32_t *g_gban[NGBAN]; static int g_ngban;
@@ -1057,7 +1062,7 @@ static void gate_poll_locked(void) {
         if (gate_pred(*x->w, x->mode, x->value)) { gate_open_locked(0); continue; }
         // Its time runs only once the GPU has done the work before it: the CPU's signal may itself wait for that work (Ocarina of Time signals after its SyncWait
         // on the previous frame, which took 260-290 ms in heavy frames on Turnip v32: a clock from the gate's start banned its word there)
-        if (!x->t_idle && vka_done() >= x->pre) x->t_idle = now_ns();
+        if (!x->t_idle && vka_tick_done() >= x->pre) x->t_idle = now_ns();
         // A CPU thread blocks on a fence at or after the gated submission while the GPU has nothing before the gate: the GPU would wait for that thread (counted from
         // when both hold, so a signal from another thread that is on its way still opens it first; DM_VK_GATE_CPU_MS, live, 2). The game's own SyncWait on the gated
         // submission does not count (vka_wait_sync): the console waits for the event there too
@@ -1098,10 +1103,10 @@ void vka_gate_hang_report(void) {
     if (call && now > call) VRED("GPU hang: that opening has been in the driver for %.1f ms", (now - call) / 1e6);
     for (uint64_t i = g_gate_out, n = 0; i < g_gate_in && n < 4; i++, n++) {
         const gate_t *x = &g_gate[i % NGATE]; int ban = 0; for (int b = 0; b < g_ngban; b++) ban |= g_gban[b] == x->w;   // (vka_gate_banned takes the lock)
-        VRED("GPU hang: gate %llu (submission %llu) pending: its event %p wants %s %u and holds %u; made %.1f ms before; the GPU had done the work before it (fence %llu, done %llu) %s%.1f ms; "
+        VRED("GPU hang: gate %llu (submission %llu) pending: its event %p wants %s %u and holds %u; made %.1f ms before; the GPU had done the work before it (tick %llu, done %llu) %s%.1f ms; "
              "CPU threads block on fence %llu%s; host stall %d; its time %.0f ms%s",
              (unsigned long long)x->g, (unsigned long long)x->fence, (const void *)x->w, x->mode ? ">=" : "==", x->value, *x->w, (now - x->t0) / 1e6,
-             (unsigned long long)x->pre, (unsigned long long)vka_done(), x->t_idle ? "for " : "not yet: ", x->t_idle ? (now - x->t_idle) / 1e6 : 0.0,
+             (unsigned long long)x->pre, (unsigned long long)vka_tick_done(), x->t_idle ? "for " : "not yet: ", x->t_idle ? (now - x->t_idle) / 1e6 : 0.0,
              (unsigned long long)vka_worker_cpu_blocked(), x->t_cpu ? " (the CPU-wait rule's 2 ms running)" : "", atomic_load(&g_gate_hold), x->park / 1e6,
              ban ? "; its word is banned" : "");
     }
@@ -1148,7 +1153,7 @@ uint64_t vka_gate_add(volatile uint32_t *w, uint32_t mode, uint32_t value, uint6
             if (vk.vkCreateEvent(V.dev, &ei, NULL, &e)) { e = VK_NULL_HANDLE; VRED_ONCE("gate event not made: the host's writes before a gate opens are not ordered for the GPU"); }
             else { *ev = e; vka_after(fence, gate_ev_free, (void *)(uintptr_t)e); }   // (the gated submission's fence: past its wait)
         }
-        g_gate[g_gate_in++ % NGATE] = (gate_t){w, mode, value, g, fence, now_ns(), park_ns, vka_fence_queued(), 0, 0, e};
+        g_gate[g_gate_in++ % NGATE] = (gate_t){w, mode, value, g, fence, now_ns(), park_ns, vka_tick_queued(), 0, 0, e};
         atomic_fetch_add(&g_gate_pend, 1);
         pthread_cond_broadcast(&g_gcv);
     }
@@ -1259,7 +1264,7 @@ void vka_exec_hang_parts(void);   // vka_exec.c: which part of each submission i
 static void hang_declare(uint64_t want, uint64_t at, double s, const char *what) {
     if (atomic_exchange(&vka_hang_declared, 1)) return;
     pthread_mutex_lock(&g_tlsmu); pthread_cond_broadcast(&g_tlsfcv); pthread_cond_broadcast(&g_tlscv); pthread_mutex_unlock(&g_tlsmu);
-    VRED("GPU hang: %s; fence %llu not reached in %.1f s (the timeline at %llu, %llu handed to the queue, %llu reserved): nothing more is submitted, every fence reads as done",
+    VRED("GPU hang: %s; fence %llu not reached in %.1f s (done up to %llu, %llu handed to the queue, %llu reserved): nothing more is submitted, every fence reads as done",
          what, (unsigned long long)want, s, (unsigned long long)at, (unsigned long long)vka_fence_queued(), (unsigned long long)vka_fence_last());
     vka_exec_hang_report(at + 1);
     vka_gate_hang_report();   // (the gates' state: whether one held the GPU)
@@ -1270,21 +1275,22 @@ static void hang_declare(uint64_t want, uint64_t at, double s, const char *what)
     pthread_t th; if (!pthread_create(&th, NULL, hang_exit_main, NULL)) pthread_detach(th);
 }
 
-// A failed recording or submit can follow work with no timeline signal of its
-// own, including an earlier part of this submission. Keep the original gate
-// and put the signal behind that work on the queue. A host signal could pass it.
-void vka_fence_recover(uint64_t signal, uint64_t gate, void *ops, int n, void (*run)(void *, int)) {
-    if ((signal || gate) && !vka_hung()) {
-        VkResult r = vka_submit_fence(VK_NULL_HANDLE, signal, VK_NULL_HANDLE, gate);
+// A failed recording or submit can follow parts of this submission that are on the queue already.
+// Keep the original gate and put the tick behind that work on the queue. A host signal could pass it.
+uint64_t vka_fence_recover(uint64_t fence, uint64_t gate, void *ops, int n, void (*run)(void *, int)) {
+    uint64_t tick = 0;
+    if (!vka_hung()) {
+        VkResult r = vka_submit_gate(VK_NULL_HANDLE, &tick, gate);
         if (r && !vka_hung()) {
             // No safe completion point remains. Use the existing hang path to
             // retain in-flight storage and drain the CPU effects in order.
             char why[96]; snprintf(why, sizeof why, "empty submission after a replay failure returned %d", r);
-            hang_declare(signal, vka_done(), 0, why);
+            hang_declare(fence, vka_done(), 0, why);
         }
     }
-    if (signal) vka_fence_post(signal, ops, n, run);
-    else free(ops);   // carry_take kept any effects for a later signal
+    if (!tick) tick = tick_lost();
+    vka_tick_post(tick, fence, ops, n, run);
+    return tick;
 }
 
 // A host wait for the timeline. Test switch DM_VK_TL_POLL=1 (live): it reads the counter every 0.25 ms instead of blocking in vkWaitSemaphores (does a driver's
@@ -1307,26 +1313,19 @@ static void *completion_main(void *arg) {
     uint64_t stall_t0 = 0, stall_at = 0; int stall_logged = 0;
     for (;;) {
         pthread_mutex_lock(&g_fmu);
-        while (g_done >= g_submitted) pthread_cond_wait(&g_scv, &g_fmu);
-        // Wait for the next fence, not the last one handed to the queue: each fence is published (and its waiters woken) when the GPU reaches it. Waiting for the last one
+        while (g_post[(g_tick + 1) % POST_RING].tick != g_tick + 1) pthread_cond_wait(&g_scv, &g_fmu);
+        // Wait for the next tick, not the last one handed to the queue: each fence is published (and its waiters woken) when the GPU reaches it. Waiting for the last one
         // held every earlier fence back until all work queued at that moment had run: Donkey Kong Bananza waits for its previous frame's last fence after queueing two
         // submissions of the next frame, so its wait ended only when those were done too. DM_VK_DONE_LAST=1 (live) waits for the last one, as before, for A/B runs
-        uint64_t sub = g_submitted, done = g_done, want = VKA_ENV("DM_VK_DONE_LAST", 0) ? sub : done + 1;
-        // A parked queue can leave gaps. The next posted signal carries their
-        // event and counter writes, which must run before any waiter sees done.
-        while (want < sub && g_post[want % POST_RING].fence != want) want++;
+        uint64_t done = g_tick, sub = done + 1; while (g_post[(sub + 1) % POST_RING].tick == sub + 1) sub++;
+        uint64_t want = VKA_ENV("DM_VK_DONE_LAST", 0) ? sub : done + 1, wf = g_done + 1, at = g_done;
+        if (g_post[want % POST_RING].fence) wf = g_post[want % POST_RING].fence;
         pthread_mutex_unlock(&g_fmu);
         uint64_t v = 0;
         if (!vka_hung()) {
-            // The counter is read only for DM_VK_DONE_LAST: a wait that returned has reached want, and on a driver whose zero-timeout queries wait for the GPU ("Host-signalled
-            // timelines") the read waited for every submission handed to the queue, holding the timeline's lock, so the replay's next submission waited for them too
             VkResult r = vka_tl_wait(V.tl, want, 500000000ull);
             if (r == VK_ERROR_DEVICE_LOST && !vka_hung()) vka_device_lost("the completion timeline wait");
-            if ((r == VK_SUCCESS || r == VK_TIMEOUT) && !vka_hung() && want == sub && VKA_ENV("DM_VK_DONE_LAST", 0)) {
-                VkResult queried = vk.vkGetSemaphoreCounterValue(V.dev, V.tl, &v);
-                if (queried == VK_ERROR_DEVICE_LOST) vka_device_lost("the completion timeline read");
-            }
-            else v = r ? done : want;
+            v = r ? done : want;   // (the counter is never read: on a driver whose zero-timeout queries wait for the GPU, "Host-signalled timelines", that waited for everything queued)
             uint64_t t = now_ns();
             if (r == VK_TIMEOUT && v <= done) {   // no progress in this wait
 #if defined(DM_VK_PREHANG) && DM_VK_PREHANG
@@ -1334,28 +1333,24 @@ static void *completion_main(void *arg) {
 #endif
                 if (!stall_t0 || stall_at != done) { stall_t0 = t - 500000000ull; stall_at = done; stall_logged = 0; }
                 double st = (t - stall_t0) / 1e9;
-                if (st >= 2 && !stall_logged) { stall_logged = 1; VRED("GPU: fence %llu not reached after %.1f s (at %llu, %llu handed to the queue)", (unsigned long long)want, st, (unsigned long long)v, (unsigned long long)vka_fence_queued()); }
+                if (st >= 2 && !stall_logged) { stall_logged = 1; VRED("GPU: fence %llu not reached after %.1f s (done up to %llu, %llu handed to the queue)", (unsigned long long)wf, st, (unsigned long long)at, (unsigned long long)vka_fence_queued()); }
                 if (t - stall_t0 < vka_hang_ns()) continue;
-                hang_declare(want, v, st, "no progress");
+                hang_declare(wf, at, st, "no progress");
             } else if (r && r != VK_TIMEOUT) {
                 char w[64]; snprintf(w, sizeof w, "vkWaitSemaphores %d (the device is lost)", r);
-                hang_declare(want, v > done ? v : done, 0, w);   // (a lost device reads its timeline as 0: the last value published done instead)
+                hang_declare(wf, at, 0, w);
             } else stall_t0 = 0;
         }
-        if (vka_hung()) v = sub;   // every fence submitted so far is taken as done: its CPU-side effects run, the guest's waits return
-        if (v > sub) v = sub;
-        vka_late_check(v);   // before the effects and g_done: the game does not know yet
+        if (vka_hung()) v = sub;   // everything submitted so far is taken as done: its CPU-side effects run, the guest's waits return
+        if (v > done) vka_late_check(wf == at + 1 ? wf : at);   // before the effects and the fence's end: the game does not know yet
         for (uint64_t f = done + 1; f <= v; f++) {
-            post_rec *p = &g_post[f % POST_RING];
-            if (p->fence == f) {
-                // (post_run frees ops: the next submission may allocate the same address, so comparing it with the previous, freed one cannot
-                // diagnose a repeated completion; rendering.md, Reused completion-array addresses reported as duplicate effects)
-                if (p->run) p->run(p->ops, p->n); else free(p->ops);
-            }
+            // (post_run frees ops: the next submission may allocate the same address, so comparing it with the previous, freed one cannot
+            // diagnose a repeated completion; rendering.md, Reused completion-array addresses reported as duplicate effects)
+            post_rec *p = &g_post[f % POST_RING]; if (p->run) p->run(p->ops, p->n); else free(p->ops);
         }
         pthread_mutex_lock(&g_fmu);
-        for (uint64_t f = done + 1; f <= v; f++) if (g_post[f % POST_RING].fence == f) g_post[f % POST_RING].fence = 0;
-        if (v > g_done) __atomic_store_n(&g_done, v, __ATOMIC_RELEASE);
+        for (uint64_t f = done + 1; f <= v; f++) { post_rec *p = &g_post[f % POST_RING]; fence_mark(g_ended, &g_done, p->fence); p->tick = 0; }
+        if (v > g_tick) __atomic_store_n(&g_tick, v, __ATOMIC_RELEASE);
         after_rec *run = NULL, **pp = &g_after;
         while (*pp) { after_rec *a = *pp; if (a->fence <= g_done) { *pp = a->next; a->next = run; run = a; } else pp = &a->next; }
         pthread_cond_broadcast(&g_fcv); pthread_mutex_unlock(&g_fmu);

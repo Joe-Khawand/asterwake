@@ -1007,7 +1007,7 @@ static void give_pend_wait(uintptr_t lo, uintptr_t hi) {
         if (fence > want && fence > vka_done()) {
             pthread_mutex_unlock(&g_pendmu);
             vka_worker_cpu_wait_end(cw);
-            cw = vka_worker_cpu_wait(fence, 0);
+            cw = vka_worker_cpu_wait(fence, VKA_WAIT_ALL);
             want = fence;
             pthread_mutex_lock(&g_pendmu);
         } else pthread_cond_wait(&g_pendcv, &g_pendmu);

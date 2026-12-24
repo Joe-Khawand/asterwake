@@ -55,10 +55,11 @@ static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
 static smap_ent *map_get(uint64_t serial) { return serial == 1 ? &entry : NULL; }
 static uint64_t vka_frame(void) { return 4; }
 """
-        code += dev[dev.index("enum { POST_RING ="):dev.index("void vka_fence_post(")]
+        code += dev[dev.index("enum { POST_RING ="):dev.index("void vka_tick_post(")]
         code += dev[dev.index("void vka_after("):dev.index("// ---------- Gates")]
-        code += "static void complete(uint64_t v) { pthread_mutex_lock(&g_fmu);\n"
-        a = dev.index("if (v > g_done) __atomic_store_n(")
+        code += "static uint64_t vka_done(void) { return g_done; }\n"
+        code += "static void complete(uint64_t v) { pthread_mutex_lock(&g_fmu); fence_mark(g_ended, &g_done, v);\n"
+        a = dev.index("after_rec *run = NULL, **pp = &g_after;", dev.index("fence_mark(g_ended, &g_done, p->fence)"))
         code += dev[a:dev.index("\n    }", a)] + "\n}\n"
         code += section("static inline void img_used(", "// An upload recorded into")
         code += section("vka_img *vka_tex_acquire(", "// References to the live")

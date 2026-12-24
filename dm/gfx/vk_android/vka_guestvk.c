@@ -302,8 +302,8 @@ GVKB(vkQueuePresentKHR, VkResult, VkQueue q, const VkPresentInfoKHR *pi) {
     dm_gfx_enter(); pthread_mutex_lock(&mu);   // (the timeline's values are queued in order)
     // The game's semaphores waited for and the host's timeline signalled: the present then follows it as it follows an NVN submission
     VkResult r = VK_SUCCESS; uint32_t left = pi->waitSemaphoreCount; const VkSemaphore *w = pi->pWaitSemaphores;
-    for (; left > 8 && !r; left -= 8, w += 8) r = vka_submit(VK_NULL_HANDLE, 0, 8, w, zero, all, VK_NULL_HANDLE);
-    if (!r) { uint64_t fence = vka_fence_next(); r = vka_submit(VK_NULL_HANDLE, fence, left, w, zero, all, VK_NULL_HANDLE); vka_fence_post(fence, NULL, 0, NULL); }
+    for (; left > 8 && !r; left -= 8, w += 8) r = vka_submit(VK_NULL_HANDLE, NULL, 8, w, zero, all, VK_NULL_HANDLE);
+    if (!r) { uint64_t tick; r = vka_submit(VK_NULL_HANDLE, &tick, left, w, zero, all, VK_NULL_HANDLE); if (!r) vka_tick_post(tick, vka_fence_next(), NULL, 0, NULL); }
     dm_host_helper_qos(PLAT_QOS_USER_INITIATED);   // the thread that presents
     for (uint32_t i = 0; i < pi->swapchainCount; i++) {
         chain_t *c = (chain_t *)pi->pSwapchains[i]; uint32_t k = pi->pImageIndices[i];

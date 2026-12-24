@@ -28,6 +28,7 @@
 uint64_t vka_frame(void);
 void vka_exec_sub_frame(uint64_t f);
 void vka_rp_gate(uint64_t g, VkEvent ev);   // vka_exec.c
+int vka_rp_signals(void);
 static uint64_t wns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 // Where the time goes (logged every 300 presents): the worker busy replaying, idle waiting for a job; the game waiting for room in the queue
 static uint64_t g_busy_ns, g_idle_ns, g_room_ns, g_sub_ns;
@@ -44,7 +45,7 @@ typedef struct {
     qs_wsnap *ws; int nws;                       // J_SUB: what the syncs of its WAIT_SYNC records held when it was submitted
     struct stgs *stg; int waited;                // J_SUB: its uploads' sources at the submit; an event wait was met on the way
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
-    uint64_t ticket; tex_t t; double period; int has_crop, crop[4];   // J_PRESENT
+    uint64_t ticket; tex_t t; double period; int has_crop, crop[4];   // J_PRESENT (serial: its queue)
 } job_t;
 enum { NJOB = 256 };
 static job_t g_q[NJOB]; static uint64_t g_qin, g_qout, g_pres_in, g_pres_out;   // jobs queued / done; presents queued / done
@@ -213,15 +214,19 @@ static void aff_check(void) {
     if (p != p_was || (p && wns() - p_t > 1000000000ull)) { lead_nice(p, p != p_was); p_was = p; p_t = wns(); }   // again each second: threads the game starts later, and what else sets a priority
 }
 // ---------- Queue dependencies (vka_qsched.h), on the worker thread ----------
-uint64_t vka_rp_sub_commit_sig(uint64_t reserved, uint64_t signal);   // vka_exec.c
+uint64_t vka_rp_sub_commit_part(uint64_t reserved, int final);   // vka_exec.c
 int vka_rp_exec_pk(const uint8_t *handle, uint64_t fence, qs_cont *out);
 int vka_rp_resume(const qs_cont *c, uint64_t fence, qs_cont *out);
 static qs g_qs;
 static int g_qs_on = -1;   // DM_VK_EVENT_WAIT (default: the profile's event_wait, on unless it says off; read when the worker starts)
 static _Thread_local int t_worker;
-static _Atomic uint64_t g_park_min = UINT64_MAX, g_cpu_want; static _Atomic int g_cpu_nwait; static uint64_t g_stuck_t;   // what a park holds back; the highest fence CPU threads block on, how many; since when the worker is stuck
+static _Atomic uint64_t g_cpu_want; static _Atomic int g_cpu_nwait; static uint64_t g_stuck_t;   // the highest fence the host's own waits for everything before it block on; CPU threads that block; since when the worker is stuck
 static int g_kick;   // (under g_mu) an event word written on the CPU
-static uint64_t qs_done_cb(void *c) { (void)c; return vka_done(); }
+static uint64_t g_ctick[VKA_NSLOT * 2], g_landed;   // the scheduler's last commits' ticks (at most one a command buffer slot is on its way); how many have landed
+static uint64_t qs_done_cb(void *c) {
+    (void)c; uint64_t d = vka_tick_done(); while (g_landed < g_qs.commits && g_ctick[(g_landed + 1) % (VKA_NSLOT * 2)] <= d) g_landed++;
+    return g_landed;
+}
 static uint64_t qs_now_cb(void *c) { (void)c; return wns(); }
 static void qs_timeout_cb(void *c, const qs_sub *s) {
     (void)c; static _Atomic uint64_t n; uint64_t k = atomic_fetch_add(&n, 1) + 1;
@@ -231,7 +236,6 @@ static void qs_timeout_cb(void *c, const qs_sub *s) {
     else VRED("a GPU wait parked queue %llu for %.0f ms: fence %llu was not handed to the queue (submission fence %llu): released (%llu so far)", (unsigned long long)s->serial,
               (wns() - s->t_park) / 1e6, (unsigned long long)s->wfence, (unsigned long long)s->fence, (unsigned long long)k);
 }
-static void qs_publish(void) { atomic_store(&g_park_min, qs_park_min(&g_qs)); }
 // ---------- The GPU-wait trace ----------
 // Mario Kart World 1.8.0 on Turnip V39 lost the device at random, 7 to 70 s into play, with GPU waits on (2026-11-10): each time a queue-6 compute submission cut at a
 // wait and its queue-1 producer were the work in flight, and the logs held no more than that. DM_VK_QS_TRACE=n (restart; default 512, 0 = off) keeps the last n events of
@@ -281,8 +285,7 @@ void vka_qtrace_dump(void) {
         case QT_GATE: VLOG("qtrace -%.2f ms: queue %llu submission %llu gated at event %p %s %u (memory %u)", ms, q, f, (const void *)e->w, qt_op(e->a), e->b, e->d); break;
         case QT_FORCE: VLOG("qtrace -%.2f ms: every park released with its waits passed (%s)", ms, e->a < QS_NWHY ? qs_why_name[e->a] : "?"); break;
         case QT_SIGNAL: VLOG("qtrace -%.2f ms: queue %llu submission %llu replays a signal of event %p (%s %u): the replay sees %u", ms, q, f, (const void *)e->w, e->a ? "ADD" : "WRITE", e->b, e->c); break;
-        case QT_COMMIT: VLOG("qtrace -%.2f ms: queue %llu submission %llu %s: %s%llu; GPU done to %u, %u handed to the queue", ms, q, f, e->a ? "committed whole" : "cut: its part so far committed",
-                             x ? "timeline signal " : "no timeline signal (its own fence) ", x, e->b, e->c); break;
+        case QT_COMMIT: VLOG("qtrace -%.2f ms: queue %llu submission %llu %s: tick %llu; GPU done to tick %u, %u handed to the queue", ms, q, f, e->a ? "committed whole" : "cut: its part so far committed", x, e->b, e->c); break;
         case QT_PART: VLOG("qtrace -%.2f ms: submission %llu: part %u handed to the queue (a part split)", ms, f, e->a); break;
         case QT_LAND: VLOG("qtrace -%.2f ms: completion: event %p %s %u written, now %u (GPU done past %llu)", ms, (const void *)e->w, e->a ? "ADD" : "WRITE", e->b, e->c, f); break;
         case QT_PRESENT: VLOG("qtrace -%.2f ms: present %llu", ms, x); break;
@@ -301,7 +304,7 @@ void vka_qtrace_dump(void) {
 }
 // A park, a release, a wait that held at once: what the replay sees and from where (a queued signal: by which submission; 0 = the word in memory)
 static void qt_wait(int kind, const qs_sub *s, const volatile uint32_t *w, uint32_t mode, uint32_t value, uint32_t a) {
-    qs_ev *e = qs_ev_find(&g_qs, w); uint64_t by = e && e->fence > vka_done() ? e->fence : 0;
+    qs_ev *e = qs_ev_find(&g_qs, w); uint64_t by = e && e->at > qs_done_cb(NULL) ? e->fence : 0;
     vka_qtrace(kind, s->serial, s->fence, kind == QT_RELEASE ? (wns() - s->t_park) / 1000 : by, kind == QT_RELEASE ? mode : a, value, qs_ev_value(&g_qs, w), *w, w);
 }
 // DM_VK_EVENT_LOG=n (restart): the first n parks and releases, with the wait, the value it saw and the submission replayed last (the producer, for a release)
@@ -327,29 +330,45 @@ static void qs_note_cb(void *c, int what, const qs_sub *s) {
     else VLOG("GPU wait: queue %llu submission %llu goes on after %.2f ms (%s) after queue %llu submission %llu", (unsigned long long)s->serial, (unsigned long long)s->fence,
               (wns() - s->t_park) / 1e6, w, (unsigned long long)g_last_serial, (unsigned long long)g_last_fence);
 }
+static int g_npres; static uint64_t g_pres_serial;   // presents waiting behind their queue's park, and that queue
+static void present_job(job_t *j) { vka_qtrace(QT_PRESENT, j->serial, 0, j->ticket, 0, 0, 0, 0, NULL); vka_present_fill(j->ticket, &j->t, j->period, j->has_crop ? j->crop : NULL); }
+static void qs_job_cb(void *c, void *job) { (void)c; g_npres--; present_job(job); free(job); }
+// A present belongs to its queue: it waits behind that queue's park, as the frame's work before it does, and passes the parks of queues it does not depend on. Until 2026-12-24 it
+// released every park with its waits passed, so a queue waiting for work submitted after the present, or for the CPU, ran on data not written yet
+static void qs_present(const job_t *j) {
+    if (g_npres && g_pres_serial != j->serial) qs_force_all(&g_qs, QS_WHY_PRESENT);   // (tickets are filled in order: another queue's earlier present goes first)
+    job_t *p = malloc(sizeof *p); qs_sub *s = calloc(1, sizeof *s);
+    if (!p || !s) { free(p); free(s); qs_force_all(&g_qs, QS_WHY_PRESENT); job_t t = *j; present_job(&t); return; }
+    *p = *j; s->serial = j->serial; s->frame = j->frame; s->job = p; g_npres++; g_pres_serial = j->serial;
+    qs_submit(&g_qs, s);
+}
+static int g_cut;   // qs_gate_cb: the gate has to wait until the part before it is committed
 static int qs_run_cb(void *c, qs_sub *s) {
-    (void)c;
-    vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
-    vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont(s->resumed || s->hi > 0); vka_rp_next_fence(s->fence); vka_rp_sub_begin();
-    int parked = 0; g_stg_cur = s->stg; g_stg_at = 0;
-    while (s->hi < s->nh) {
-        int r = s->resumed ? vka_rp_resume(&s->cont, s->fence, &s->cont) : vka_rp_exec_pk(s->h[s->hi], s->fence, &s->cont);
-        if (r) { s->resumed = 1; parked = 1; break; }
-        s->resumed = 0; s->hi++;
-    }
-    g_stg_cur = NULL; if (!parked) { stg_free(s->stg); s->stg = NULL; }
-    uint64_t sig = qs_commit(&g_qs, s->fence, !parked);
-    vka_rp_sub_commit_sig(s->fence, sig);
-    vka_qtrace(QT_COMMIT, s->serial, s->fence, sig, !parked, (uint32_t)vka_done(), (uint32_t)vka_fence_queued(), 0, NULL);
-    qs_publish();
+    (void)c; int parked;
+    do {
+        vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
+        vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont(s->resumed || s->hi > 0); vka_rp_next_fence(s->fence); vka_rp_sub_begin();
+        parked = g_cut; g_cut = 0; g_stg_cur = s->stg; g_stg_at = 0;
+        if (parked && qs_wait_event(&g_qs, (volatile uint32_t *)s->word, s->mode, s->value)) parked = s->wkind = 0;   // asked again, with nothing recorded before it: gated now
+        while (!parked && s->hi < s->nh) {
+            parked = s->resumed ? vka_rp_resume(&s->cont, s->fence, &s->cont) : vka_rp_exec_pk(s->h[s->hi], s->fence, &s->cont);
+            s->resumed = parked; s->hi += !parked;
+        }
+        g_stg_cur = NULL; if (!parked) { stg_free(s->stg); s->stg = NULL; }
+        vka_rp_sub_commit_part(s->fence, !parked);
+        qs_commit(&g_qs, s->fence, !parked); g_ctick[g_qs.commits % (VKA_NSLOT * 2)] = vka_rp_tick(); qs_done_cb(NULL);
+        vka_qtrace(QT_COMMIT, s->serial, s->fence, vka_rp_tick(), !parked, (uint32_t)vka_tick_done(), (uint32_t)vka_tick_queued(), 0, NULL);
+    } while (parked && g_cut);
     g_last_serial = s->serial; g_last_fence = s->fence;
     return parked;
 }
-// A wait for an event the CPU sets: the gate is made (vka_dev.c) and the replay's next submission waits for it
+// A wait for an event the CPU sets: the gate is made (vka_dev.c) and the replay's next submission waits for it. With a signal recorded in the same part, the CPU could wait
+// for that signal first, and it would land only behind the gate (200 ms, the gate's time): the part is cut there and committed, and the gate made in front of the next one
 static int g_gate_on;
 static int qs_gate_cb(void *c, qs_sub *s, volatile uint32_t *w, uint32_t mode, uint32_t value) {
     (void)c; if (!g_gate_on) return 0;
     if (vka_gate_banned(w)) { qs_gate_ban(&g_qs, w); return 0; }
+    if (vka_rp_signals()) { g_cut = 1; return 0; }
     if (t_worker) vka_present_settle();   // the presents filled so far on the queue before this gate (vka_present.c; not on a game thread: it may be the one to set the event)
     VkEvent ev = VK_NULL_HANDLE;
     uint64_t g = vka_gate_add(w, mode, value, s->fence, g_qs.park_ns, &ev);
@@ -361,7 +380,7 @@ static int qs_on(void) {
     if (g_qs_on < 0) {
         const char *e = getenv("DM_VK_EVENT_WAIT"); g_qs_on = e ? atoi(e) != 0 : DM_GAME_EVENT_WAIT; int by_prof = !e;
         e = getenv("DM_VK_EVENT_PARK_MS"); double ms = e ? atof(e) : 200; if (!(ms >= 0)) ms = 200;
-        g_qs.run = qs_run_cb; g_qs.done = qs_done_cb; g_qs.now = qs_now_cb; g_qs.timeout = qs_timeout_cb; g_qs.park_ns = (uint64_t)(ms * 1e6);
+        g_qs.run = qs_run_cb; g_qs.job = qs_job_cb; g_qs.done = qs_done_cb; g_qs.now = qs_now_cb; g_qs.timeout = qs_timeout_cb; g_qs.park_ns = (uint64_t)(ms * 1e6);
         e = getenv("DM_VK_EVENT_LOG"); g_evlog = e ? atoi(e) : 0; if (g_evlog > 0 || vka_qtrace_on()) g_qs.note = qs_note_cb;
         e = getenv("DM_VK_EVENT_GATE"); g_gate_on = !e || atoi(e); if (g_gate_on) g_qs.gate = qs_gate_cb;
         VLOGQ(sync, "GPU waits across NVN queues: %s%s", g_qs_on ? "a wait parks its queue until its producer is replayed (DM_VK_EVENT_WAIT=0: every wait passes)" : by_prof ? "every wait passes (profile event_wait off; DM_VK_EVENT_WAIT=1 honours them)" : "every wait passes (DM_VK_EVENT_WAIT=0)",
@@ -380,26 +399,28 @@ void vka_event_replayed(volatile uint32_t *w, uint32_t mode, uint32_t v) {
     qs_event_replayed(&g_qs, w, mode, v);
     vka_qtrace(QT_SIGNAL, g_qs.cur->serial, g_qs.cur->fence, 0, mode, v, qs_ev_value(&g_qs, w), 0, w);
 }
-// A CPU thread blocks on fence (vka_wait_done) until vka_worker_cpu_wait_end. A park that holds that fence back is released only once the worker is stuck: nothing left
-// to replay, no parked wait that holds, for QS_STUCK_NS; then the producer is not coming while that thread waits (the GPU would not leave it waiting for work the game has
-// not submitted yet). Released at once, as before 2026-11-10, it ran consumers before producers the worker was about to replay: Ocarina of Time's queues 1 and 5 hand
-// each other events within a frame while its game thread already waits for queue 1's fence, and those frames lost their lighting (issue #98)
+// A CPU thread blocks on fence until vka_worker_cpu_wait_end. The host's own waits for everything submitted (vka_wait_done: a pool's release) release the parks that hold
+// that fence back, only once the worker is stuck: nothing left to replay, no parked wait that holds, for QS_STUCK_NS; then the producer is not coming while that thread waits
+// (the GPU would not leave it waiting for work the game has not submitted yet). Released at once, as before 2026-11-10, it ran consumers before producers the worker was about to
+// replay: Ocarina of Time's queues 1 and 5 hand each other events within a frame while its game thread already waits for queue 1's fence, and those frames lost their lighting
+// (issue #98). The game's own waits (SyncWait, QueueFinish, an acquire's sync) release no park: they need their own submission only, and when that one is parked the
+// console's thread waits for the event too (its park time still ends it)
 enum { QS_STUCK_NS = 2000000 };
 uint64_t vka_worker_cpu_blocked(void) { return atomic_load(&g_cpu_nwait) > 0 ? atomic_load(&g_cpu_want) : 0; }   // the fence CPU threads block on (0: none)
-// The same for the gates (vka_dev.c gate_poll_locked): a game's own sync wait (vka_wait_sync, own) counts one fence back, so the gate on the submission it waits for stays shut
+// The same for the gates (vka_dev.c gate_poll_locked): a game's own sync wait (VKA_WAIT_SYNC) counts one fence back, so the gate on the submission it waits for stays shut
 static _Atomic uint64_t g_cpu_want_gate;
 uint64_t vka_worker_cpu_blocked_gate(void) { return atomic_load(&g_cpu_nwait) > 0 ? atomic_load(&g_cpu_want_gate) : 0; }
 // Who raised the CPU wait a gate opened on (vka_dev.c gate_poll_locked, sync log): the thread and the code that waited (vka_wait_done's caller, else this one's)
 _Thread_local void *vka_cw_site; static _Atomic(void *) g_cw_ra; static _Atomic uint64_t g_cw_fence; static char g_cw_name[16];
 void vka_worker_cpu_who(void **ra, uint64_t *fence, char name[16]) { *ra = atomic_load(&g_cw_ra); *fence = atomic_load(&g_cw_fence); memcpy(name, g_cw_name, 16); name[15] = 0; }
-int vka_worker_cpu_wait(uint64_t fence, int own) {
+int vka_worker_cpu_wait(uint64_t fence, int how) {
     if (t_worker || g_qs_on <= 0) return 0;
     atomic_fetch_add(&g_cpu_nwait, 1);
     if (fence >= atomic_load(&g_cw_fence) || !atomic_load(&g_cpu_want)) {
         atomic_store(&g_cw_ra, vka_cw_site ? vka_cw_site : __builtin_return_address(0)); atomic_store(&g_cw_fence, fence); pthread_getname_np(pthread_self(), g_cw_name, sizeof g_cw_name); }
     vka_qtrace(QT_CPU_WAIT, 0, fence, 0, 1, 0, 0, 0, NULL);
-    uint64_t w = atomic_load(&g_cpu_want); while (w < fence && !atomic_compare_exchange_weak(&g_cpu_want, &w, fence)) {}
-    uint64_t gf = fence - (own != 0); w = atomic_load(&g_cpu_want_gate); while (w < gf && !atomic_compare_exchange_weak(&g_cpu_want_gate, &w, gf)) {}
+    uint64_t w = atomic_load(&g_cpu_want); while (how == VKA_WAIT_ALL && w < fence && !atomic_compare_exchange_weak(&g_cpu_want, &w, fence)) {}
+    uint64_t gf = fence - (how == VKA_WAIT_SYNC); w = atomic_load(&g_cpu_want_gate); while (w < gf && !atomic_compare_exchange_weak(&g_cpu_want_gate, &w, gf)) {}
     vka_gate_cpu_wait(fence);   // a gate before that fence opens if the GPU waits at it with nothing before it (vka_dev.c)
     pthread_mutex_lock(&g_mu); g_kick = 1; pthread_cond_broadcast(&g_cv); pthread_mutex_unlock(&g_mu);
     return 1;
@@ -416,7 +437,6 @@ static void qs_step(int have) {   // the parked queues whose waits hold now; wit
     if (moved || have || !qs_parked(&g_qs) || !want || want < qs_park_min(&g_qs)) g_stuck_t = 0;
     else if (!g_stuck_t) g_stuck_t = wns();
     else if (wns() - g_stuck_t >= QS_STUCK_NS) { qs_force_all(&g_qs, QS_WHY_CPU_WAIT); g_stuck_t = 0; }
-    qs_publish();
 }
 static void qs_stats(uint64_t ticket) {
     static uint64_t p0, w0, r0, f0[QS_NWHY], g0, gw0, gc0, gt0, gn0, gi0, pq0, po0, pm0;
@@ -471,7 +491,7 @@ static void *worker_main(void *arg) {
             q->serial = j.serial; q->fence = j.fence; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws; q->stg = j.stg;
             q->w0kind = j.w0kind; q->w0word = j.w0word; q->w0mode = j.w0mode; q->w0value = j.w0value; q->w0fence = j.w0fence;
             vka_qtrace(QT_SUB, j.serial, j.fence, j.frame, (uint32_t)j.w0kind, j.w0mode, j.w0value, 0, j.w0word);
-            qs_submit(&g_qs, q); qs_poll(&g_qs); qs_publish();
+            qs_submit(&g_qs, q); qs_poll(&g_qs);
         } else if (j.kind == J_SUB) {
             vka_rp_queue_activate(j.serial); vka_rp_set_queue_origin(j.origin_ll);
             vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_next_fence(j.fence); vka_rp_sub_begin();
@@ -481,18 +501,15 @@ static void *worker_main(void *arg) {
             vka_rp_sub_commit(j.fence);
             free(j.h); free(j.ws);
         } else if (j.kind == J_WAIT) {
-            if (qon) { qs_sub *q = calloc(1, sizeof *q); q->serial = j.serial; q->wait_fence = j.fence; q->frame = j.frame; vka_qtrace(QT_SUB, j.serial, 0, j.frame, 3, 0, 0, 0, NULL); qs_submit(&g_qs, q); qs_publish(); }
+            if (qon) { qs_sub *q = calloc(1, sizeof *q); q->serial = j.serial; q->wait_fence = j.fence; q->frame = j.frame; vka_qtrace(QT_SUB, j.serial, 0, j.frame, 3, 0, 0, 0, NULL); qs_submit(&g_qs, q); }
         } else if (j.kind == J_PRESENT) {
-            // Presented after every submission before it was handed to the queue and signalled (vka_present_fill waits for the last value signalled): a park still open here
-            // is released first, so the frame holds the work the game submitted before the present
-            if (qon) { qs_force_all(&g_qs, QS_WHY_PRESENT); qs_publish(); }
-            vka_qtrace(QT_PRESENT, 0, 0, j.ticket, 0, 0, 0, 0, NULL);
-            vka_present_fill(j.ticket, &j.t, j.period, j.has_crop ? j.crop : NULL);
+            // Presented after every submission of its queue before it was handed to the queue (vka_present_fill waits for the last tick)
+            if (qon) { j.frame = vka_frame(); qs_present(&j); } else present_job(&j);
         } else if (j.kind == J_FORGET) {
-            if (qon) { qs_force_all(&g_qs, QS_WHY_FORGET); qs_publish(); }
+            if (qon) qs_force_all(&g_qs, QS_WHY_FORGET);
             vka_rp_queue_forget(j.serial);
         } else if (j.kind == J_PROG_FORGET) {   // the program's address (job_t.serial); a park still open is released first, as for a queue finalized
-            if (qon) { qs_force_all(&g_qs, QS_WHY_PROG); qs_publish(); }
+            if (qon) qs_force_all(&g_qs, QS_WHY_PROG);
             vka_rp_prog_forget((const prog_t *)(uintptr_t)j.serial);
         }
         uint64_t t2 = wns(); g_busy_ns += t2 - t1; if (j.kind == J_SUB) { g_sub_ns += t2 - t1; atomic_fetch_add_explicit(&g_sub_all, t2 - t1, memory_order_relaxed); atomic_fetch_add_explicit(&g_sub_cpu_all, thread_cpu_ns() - c1, memory_order_relaxed); }
@@ -601,9 +618,11 @@ void mtl_queue_wait_fence(uint64_t serial, uint64_t fence) {
 // nvnEventSignal wrote an event word on the CPU: a queue parked on it looks again
 // (a gate on the word opens now, from this thread)
 void mtl_event_cpu_signal(void) { if (g_up <= 0) return; vka_gate_poll(); pthread_mutex_lock(&g_mu); g_kick = 1; pthread_cond_broadcast(&g_cv); pthread_mutex_unlock(&g_mu); }
+static uint64_t g_present_serial;   // (the presenting thread)
+void mtl_present_queue(uint64_t serial) { g_present_serial = serial; }
 uint64_t mtl_present(const tex_t *t, double period_s, const int crop[4]) {
     if (!up()) { uint64_t f = vka_fp_host(NULL), r = vka_present_inline(t, period_s, crop); vka_fp_back(f); return r; }
-    job_t j = {J_PRESENT}; j.ticket = vka_present_reserve(); j.t = *t; j.period = period_s; j.has_crop = crop != NULL; if (crop) memcpy(j.crop, crop, sizeof j.crop);
+    job_t j = {J_PRESENT}; j.serial = g_present_serial; j.ticket = vka_present_reserve(); j.t = *t; j.period = period_s; j.has_crop = crop != NULL; if (crop) memcpy(j.crop, crop, sizeof j.crop);
     push(&j);
     return j.ticket;
 }

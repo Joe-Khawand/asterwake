@@ -1286,15 +1286,15 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 
 - **Symptom:** a fence callback can run before an event or counter write belonging to the work it waited for.
 - **Cause:** when a queue resumes after another queue has finished recording, one timeline signal can cover several reserved fences. The completion thread advanced through the missing signal values individually. Their writes were all attached to the covering signal.
-- **Fix:** choose the first posted signal after the completed value under the fence lock. Release the lock before waiting. Run the effects before publishing completion. Consecutive signals still wake their waiters individually.
-- **Check:** `test_vka_completion.py` checks the callback's observed writes, separate and combined signals, ring wrap and the diagnostic wait for the last signal.
+- **Fix:** each commit signals its own value (its tick) and carries its own effects; the completion thread takes the values one by one, runs the effects, then ends the fence whose last commit it was ([the waits' entry](nvn-objects.md) says why this replaced the covering signals on 2026-12-24).
+- **Check:** `test_vka_completion.py` checks which fences have ended while another queue's is open, the callbacks' order, ring wrap, work without the GPU, and the diagnostic wait for the last signal.
 
 ### Replay submission failure with earlier work in flight
 
 - **Symptom:** after a recording or queue error, the CPU can report a later fence complete while an earlier submission still owns resources.
 - **Cause:** the failed commit advanced completion on the CPU or signalled the timeline from the host. Earlier parts can be on the GPU without a timeline signal of their own.
 - **Fix:** submit the original wait and signal on the same queue without a command buffer. Keep the effects on the completion thread. If even the empty submission fails, the hang path retains resources and drains the effects. A dry capture and a missing device keep their CPU path. The failed drawing commands are lost.
-- **Check:** `test_vka_completion.py` covers the signal, wait, unsignalled work and repeated failure. `test_vk_loss_retirement.py` checks ordered retirement after device loss.
+- **Check:** `test_vka_completion.py` covers the signal, the wait, a part without a fence and repeated failure. `test_vk_loss_retirement.py` checks ordered retirement after device loss.
 
 ### Sparse buffer and texture copies
 
@@ -1386,7 +1386,7 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 
 - **Symptom:** none seen on the Vulkan replay. Upstream, on the Mac: a draw disabled by `SetRenderEnable(false)` ran after an event or fence wait, or a conditional clear erased a target whose timestamp report should have made it skip.
 - **Cause:** a queue parked at a [GPU wait](nvn-objects.md#gpu-event-and-sync-waits-order-work-across-queues-on-the-vulkan-replay) goes on in a later Vulkan submission, after other queues' work. Upstream's physical submission start reset the render-enable state and forgot pending report values, which a wait boundary must not do (seedds/nxnative `ea0c98df`).
-- **Fix:** nothing to change on the Vulkan replay, checked while porting the waits: the render-enable state (`rc_skip`) is part of each queue's saved state (`qstate` in `vka_exec.c`), restored when the queue goes on. A report made before the cut is the latest at its address until it lands; its submission's fence is signalled only with the commit that covers it, so until then a condition on it is unknown and draws, as for any report still on the GPU. Its completion effect is carried to that commit (`carry_take`), so it never lands before its GPU work.
+- **Fix:** nothing to change on the Vulkan replay, checked while porting the waits: the render-enable state (`rc_skip`) is part of each queue's saved state (`qstate` in `vka_exec.c`), restored when the queue goes on. A report made before the cut is the latest at its address until it lands; its commit has not completed until then, so a condition on it is unknown and draws, as for any report still on the GPU. Its completion effect lands with that commit, never before its GPU work.
 - **Found on:** the port of upstream's queue fix for [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) (`render_cond on`); the phone check is pending.
 
 ## Vulkan layer

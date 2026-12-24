@@ -38,7 +38,7 @@ static qstate g_qs[NQS]; static int g_nqs;
 enum { NSLOT = VKA_NSLOT };
 _Static_assert(NSLOT < 64, "rc_sub_done takes a submission 64 back as done");
 enum { NCHUNK = 32 };
-static struct { VkCommandBuffer cb; uint64_t fence; VkCommandBuffer x[NCHUNK]; VkFence vf; int vf_on; } g_slot[NSLOT];   // vf: set when its commit had no timeline signal (vf_on)   // x: the command buffers a submission goes on in once it hands its first part to the queue (chunk)
+static struct { VkCommandBuffer cb; uint64_t fence, tick; VkCommandBuffer x[NCHUNK]; } g_slot[NSLOT];   // tick: its latest commit's (free again once it is done)   // x: the command buffers a submission goes on in once it hands its first part to the queue (chunk)
 static unsigned g_slot_i;
 static int g_chunk_draws = -1, g_nx; static uint64_t g_chunk_d0;   // chunk(): draws a part, parts this submission, draws at its part's start
 static int g_copy_fmt, g_copy_slices;
@@ -695,7 +695,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
             uint64_t rec[2] = {DM_GAME_RENDER_COND ? 0 : tk, tk}; (void)tt;
             rc_store(&ops[i], rec); continue;
         }
-        if (ops[i].kind == 1) { volatile uint32_t *v = (volatile uint32_t *)(uintptr_t)ops[i].addr; if (ops[i].mode == NVN_EVENT_SIGNAL_MODE_ADD) *v += ops[i].v; else *v = ops[i].v;
+        if (ops[i].kind == 1) { volatile uint32_t *v = (volatile uint32_t *)(uintptr_t)ops[i].addr; if (ops[i].mode == NVN_EVENT_SIGNAL_MODE_ADD) __atomic_fetch_add(v, ops[i].v, __ATOMIC_RELEASE); else __atomic_store_n(v, ops[i].v, __ATOMIC_RELEASE);
                                 vka_qtrace(QT_LAND, 0, vka_done(), 0, ops[i].mode, ops[i].v, *v, 0, v); }
         else {
             // A timestamp report's counter: the time, or 0 under render_cond (as on the GPU, nvn_mtl.m rc_value). Samples passed not counted (oq_report: DM_VK_OCCLUSION=0, no query
@@ -1073,26 +1073,16 @@ void vka_rp_sub_begin(void) {
         for (int i = 0; i < NSLOT; i++) g_slot[i].cb = cbs[i];
     }
     unsigned k = g_slot_i++ % NSLOT;
-    // A slot whose last commit went without a timeline signal (handed over while a lower fence was parked at a GPU wait, vka_qsched.h) waits for its own fence: its
-    // timeline value comes only with a later commit, which this thread makes (waiting for it would wait forever), and is reached only once all work up to that later
-    // commit is done (waiting for that tied the recording to the GPU: on the Honor Ocarina of Time's submission start took 20 ms a frame instead of 1.5, 2026-11-09)
     uint64_t ts0 = now_ns();
-    if (g_slot[k].vf_on) {
-        VkResult wait = vk.vkWaitForFences(V.dev, 1, &g_slot[k].vf, VK_TRUE, vka_hang_ns());
-        if (wait == VK_ERROR_DEVICE_LOST) vka_device_lost("a command buffer slot wait");
-        if (vka_hung()) return;
-        if (wait) VRED_ONCE("a command buffer slot's fence was not reached in the hang time: reused anyway");
-        vk.vkResetFences(V.dev, 1, &g_slot[k].vf); g_slot[k].vf_on = 0;
-        if (g_slot_ts[k]) gpu_slot_done(k);   // its GPU times are there (its timeline fence may come later)
-    } else if (g_slot[k].fence) vka_wait_done(g_slot[k].fence, UINT64_MAX);
+    vka_tick_wait(g_slot[k].tick);
     if (vka_hung()) return;
     g_t_slot += now_ns() - ts0;
     sh_save(k);   // the slot's segment timestamps, kept for reports whose effects run later (carried to a signal), before this use resets them
-    uint64_t done = vka_done();
 #if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
-    miss_complete(done);
+    miss_complete(vka_done());
 #endif
-    for (unsigned i = 0; i < NSLOT; i++) if (g_slot_ts[i] && g_slot[i].fence <= done) gpu_slot_done(i);
+    uint64_t done = vka_tick_done();
+    for (unsigned i = 0; i < NSLOT; i++) if (g_slot_ts[i] && g_slot[i].tick <= done) gpu_slot_done(i);
     if (vka_hung()) return;
     g_cb = g_slot[k].cb;
     if (!replay_begin_buffer(g_cb)) { g_cb = VK_NULL_HANDLE; return; }
@@ -1145,7 +1135,7 @@ static void part_submit(const void *a) {   // the part ends and goes to the queu
     if (r == VK_ERROR_DEVICE_LOST) { vka_device_lost("ending a replay part"); return; }
     cal_submit(pa.q);
     VkSemaphore gs = vka_gate_sem(); VkPipelineStageFlags gst = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    if (!r) r = vka_submit(cb, 0, pa.gate && gs ? 1 : 0, &gs, &pa.gate, &gst, VK_NULL_HANDLE);
+    if (!r) r = vka_submit(cb, NULL, pa.gate && gs ? 1 : 0, &gs, &pa.gate, &gst, VK_NULL_HANDLE);
     if (pa.gate) vka_qtrace(QT_GATE_SUB, 0, 0, pa.gate, (uint32_t)r, 0, 0, 0, NULL);   // (the part that waits for the gate: its hand-over, against the gate's opening)
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("part of a submission: %d", r); vka_qtrace(QT_SUBMIT_ERR, 0, 0, 0, (uint32_t)r, 0, 0, 0, NULL); }
 }
@@ -2483,7 +2473,7 @@ void vka_part_split(void) { if (g_cb) chunk(); }   // the work recorded so far g
 static int chunk_gpu_idle(void) {
     unsigned k = (g_slot_i - 1) % NSLOT; uint32_t np = g_slot_parts[k];
     if (vka_hung() || !g_slot_ts[k] || np > NCHUNK + 1) return 0;   // no timestamps: not known
-    if (np < 2) return vka_done() + 1 >= vka_rp_fence();            // nothing of this submission is handed over yet: the ones before it are done
+    if (np < 2) return vka_tick_done() >= vka_tick_queued();            // nothing of this submission is handed over yet: the ones before it are done
     uint32_t q = 2 * (np - 2) + 1; uint64_t t = 0;
     int ready = !replay_query(qf.get, g_qp, k * QPS + q, 1, sizeof t, &t, 8, VK_QUERY_RESULT_64_BIT);
     return vkchunk_past(ready, t, g_cal_prev[k][q]);
@@ -2511,48 +2501,19 @@ static inline void chunk_check(void) {
 }
 static uint64_t g_cur_fence;   // the fence of the submission being replayed, reserved before it (vka_worker.c); 0 = reserved at its commit
 uint64_t vka_rp_fence(void) { return g_cur_fence ? g_cur_fence : vka_fence_last() + 1; }
-// Commits without a signal (vka_qsched.h qs_commit: a part cut at a wait, or a submission replayed while a lower fence is parked): their completion effects wait here, in
-// the order they were recorded, and go with the first signal that covers their fence, so they land only after their GPU work
-typedef struct { uint64_t fence; pop *ops; int n; } carry_t;
-enum { NCARRY = 64 };
-static carry_t g_carry[NCARRY]; static int g_ncarry;
-static pop *carry_take(uint64_t fence, uint64_t signal, pop *ops, int *n) {
-    if (!signal) {
-        // No completion effects to carry. Empty entries would accumulate when the covering signal has nothing to collect.
-        if (!*n) return ops;
-        // A counter report's segment timestamp (kind 2, v: its query in the slot's range, q0: the slot's use) is read when the effects run, which can be after the slot is
-        // reused (it waits for its own fence, not the timeline): sh_save keeps the slot's results at its reuse. (Before 2026-11-12 such a report took the completion time, the
-        // same for every report carried to one signal: a game reading the GPU time between two of them read 0 ms, Ocarina of Time's dynamic resolution with the GPU waits on)
-        if (g_ncarry < NCARRY) { g_carry[g_ncarry++] = (carry_t){fence, ops, *n}; *n = 0; return NULL; }
-        VRED_ONCE("completion effects of more than %d unsignalled commits: dropped (events and counter reports not written)", NCARRY);   // (vka_qsched.h keeps it to QS_DEFER_MAX)
-        if (DM_GAME_RENDER_COND == 2)
-            for (int i = 0; i < *n; i++) if (ops[i].kind == 2 && ops[i].q1) rc_store(&ops[i], NULL);
-        free(ops); *n = 0; return NULL;
-    }
-    int tot = *n, k = 0;
-    for (int i = 0; i < g_ncarry; i++) if (g_carry[i].fence <= signal) tot += g_carry[i].n;
-    if (tot == *n) return ops;
-    pop *all = malloc((size_t)tot * sizeof *all); int m = 0;
-    for (int i = 0; i < g_ncarry; i++) {
-        if (g_carry[i].fence <= signal) { if (g_carry[i].n) memcpy(all + m, g_carry[i].ops, (size_t)g_carry[i].n * sizeof *all); m += g_carry[i].n; free(g_carry[i].ops); }
-        else g_carry[k++] = g_carry[i];
-    }
-    g_ncarry = k;
-    if (*n) memcpy(all + m, ops, (size_t)*n * sizeof *all);
-    free(ops); *n = tot; return all;
-}
-static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal);
-uint64_t vka_rp_sub_commit(uint64_t reserved) { uint64_t t0 = now_ns(), f = sub_commit(reserved, 0, 0); g_t_commit += now_ns() - t0; return f; }
-// The worker's commit with qs_commit's timeline value (0: no signal: its effects wait for the commit that signals past its fence)
-uint64_t vka_rp_sub_commit_sig(uint64_t reserved, uint64_t signal) { uint64_t t0 = now_ns(), f = sub_commit(reserved, 1, signal); g_t_commit += now_ns() - t0; return f; }
-static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal) {
-    uint64_t fence = reserved ? reserved : vka_fence_next(); g_cur_fence = 0; g_crumb_fence = fence;
-    {   // (diagnostic) g_post and g_carry have no lock: one thread commits
+static uint64_t g_last_tick;
+uint64_t vka_rp_tick(void) { return g_last_tick; }
+static uint64_t sub_commit(uint64_t reserved, int final);
+uint64_t vka_rp_sub_commit(uint64_t reserved) { uint64_t t0 = now_ns(), f = sub_commit(reserved, 1); g_t_commit += now_ns() - t0; return f; }
+// The worker's commit (final 0: the part of a submission before a GPU wait: its effects land once the GPU has run it, its fence ends with the last part)
+uint64_t vka_rp_sub_commit_part(uint64_t reserved, int final) { uint64_t t0 = now_ns(), f = sub_commit(reserved, final); g_t_commit += now_ns() - t0; return f; }
+static uint64_t sub_commit(uint64_t reserved, int final) {
+    uint64_t fence = reserved ? reserved : vka_fence_next(), ends = final ? fence : 0; g_cur_fence = 0; g_last_tick = 0; g_crumb_fence = fence;
+    {   // (diagnostic) g_post has no lock: one thread commits
         static _Atomic(void *) tp; void *me = __builtin_thread_pointer(), *was = NULL;
-        if (!atomic_compare_exchange_strong(&tp, &was, me) && was != me) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("submission commit on another thread than the first (fence %llu, signal %llu)", (unsigned long long)fence, (unsigned long long)signal); atomic_store(&tp, me); }
+        if (!atomic_compare_exchange_strong(&tp, &was, me) && was != me) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("submission commit on another thread than the first (fence %llu)", (unsigned long long)fence); atomic_store(&tp, me); }
     }
     if (g_cb && vka_hung()) abandon_recording();
-    if (!has_sig) signal = fence;
 #if defined(DM_VK_QUEUE_DIAG) && DM_VK_QUEUE_DIAG
     for (unsigned i = 0; i < miss_n; ++i)
         if (!misses[i].fence) misses[i].fence = fence;
@@ -2564,16 +2525,14 @@ static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal) {
     if (g_cb && g_stat_draws > g_sub_draws0) { int vka_floor_tail_add(void); tail = vka_floor_tail_add(); post((pop){3, 0, (uint32_t)tail, 0, g_job_frame_set ? g_job_frame : g_frame}); }   // the frame's span at the end of this submission with draws (post_run)
     if (g_cb) {   // when its completion is processed: for the tick's measure (tick_sample) and DM_VK_TSCAL
         unsigned kc = (g_slot_i - 1) % NSLOT;
-        // Other commits carry their effects to a later signal and may reuse this slot before those effects run.
-        if (g_slot_ts[kc] && signal == fence) post((pop){7, 0, 0, 0, 0, kc + 1});
-        if (tscal()) { g_cal_on[kc] = 1; g_cal_draws[kc] = (uint32_t)(g_stat_draws - g_sub_draws0); g_cal_sig[kc] = signal; }
+        if (g_slot_ts[kc]) post((pop){7, 0, 0, 0, 0, kc + 1});
+        if (tscal()) { g_cal_on[kc] = 1; g_cal_draws[kc] = (uint32_t)(g_stat_draws - g_sub_draws0); g_cal_sig[kc] = 0; }
     }
     pop *ops = g_npost ? malloc((size_t)g_npost * sizeof *ops) : NULL; if (ops) memcpy(ops, g_post, (size_t)g_npost * sizeof *ops);
     int n = g_npost; g_npost = 0;
-    ops = carry_take(fence, signal, ops, &n);
     if (!g_cb) {
         if (!vka_ok() || vka_hung() || vka_cap_dry()) goto cpu_effects;
-        vka_fence_recover(signal, gate_take(), ops, n, post_run);
+        g_last_tick = vka_fence_recover(ends, gate_take(), ops, n, post_run);
         return fence;
     }
     vka_rp_end();
@@ -2607,21 +2566,20 @@ static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal) {
     uint64_t tc1 = now_ns(); g_t_cm_up += tc1 - tc0;
     if (vka_hung()) goto cpu_effects;
     unsigned ks = (g_slot_i - 1) % NSLOT;
-    if (!signal && !g_slot[ks].vf) { VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; if (vk.vkCreateFence(V.dev, &fi, NULL, &g_slot[ks].vf)) g_slot[ks].vf = VK_NULL_HANDLE; }
     if (g_slot_ts[ks]) cal_submit(ks * QPS + 2 * (g_slot_parts[ks] - 1) + 1);
     vka_ind_check();   // DM_VK_IND_PEEK=4 (vka_draw.c): the last part's indirect arguments, as the GPU will read them
     uint64_t gt = gate_take();
 #if defined(DM_VK_PREHANG) && DM_VK_PREHANG
-    if (!r) stall_publish(signal);
+    if (!r) stall_publish(fence);
 #endif
-    if (!r) r = vka_submit_fence(g_cb, signal, !signal ? g_slot[ks].vf : VK_NULL_HANDLE, gt);
+    if (!r) r = vka_submit_gate(g_cb, &g_last_tick, gt);
 #if VKA_MLFG
-    if (g_mlfg_recorded) { vka_mlfg_commit(r || vka_hung() ? 0 : fence); g_mlfg_recorded = 0; }
+    if (g_mlfg_recorded) { vka_mlfg_commit(r || vka_hung() ? 0 : g_last_tick); g_mlfg_recorded = 0; }
 #endif
     if (gt) vka_qtrace(QT_GATE_SUB, S.serial, fence, gt, (uint32_t)r, 1, 0, 0, NULL);
     if (vka_hung()) goto cpu_effects;
     if (!r && g_slot_ts[ks]) g_slot_started[ks] = g_sub_t0;
-    if (!r && !signal && g_slot[ks].vf) g_slot[ks].vf_on = 1;   // (no fence made: the slot waits for the timeline, as a signalled one)
+    if (g_cal_on[ks]) g_cal_sig[ks] = g_last_tick;
     g_t_cm_sub += now_ns() - tc1;
     if (!r) g_hrec[fence % NHREC].sub_ns = now_ns();
     g_slot[(g_slot_i - 1) % NSLOT].fence = fence;
@@ -2632,8 +2590,9 @@ static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal) {
     if (r) {
         static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) VRED("submission %llu: %d (its effects run without the GPU)", (unsigned long long)fence, r);
         vka_qtrace(QT_SUBMIT_ERR, S.serial, fence, 0, (uint32_t)r, 0, 0, 0, NULL);
-        vka_fence_recover(signal, gt, ops, n, post_run);
-    } else if (signal) vka_fence_post(signal, ops, n, post_run);
+        g_last_tick = vka_fence_recover(ends, gt, ops, n, post_run);
+    } else vka_tick_post(g_last_tick, ends, ops, n, post_run);
+    g_slot[ks].tick = g_last_tick;
     if (atomic_load_explicit(&g_synclog, memory_order_relaxed) > 0)
         VLOG("sync sub: frame %llu fence %llu: %llu draws, %d parts, recorded %.2f-%.2f ms, queued", (unsigned long long)g_frame, (unsigned long long)fence,
              (unsigned long long)(g_stat_draws - g_sub_draws0), g_nx + 1, (g_sub_t0 % 1000000000000ull) / 1e6, ms_now());
@@ -2644,7 +2603,7 @@ cpu_effects:
     if (g_mlfg_recorded) { vka_mlfg_commit(0); g_mlfg_recorded = 0; }
 #endif
     if (g_cb) abandon_recording();
-    if (signal) vka_fence_cpu(signal, ops, n, post_run); else free(ops);
+    vka_fence_cpu(ends, ops, n, post_run);
     return fence;
 }
 uint64_t mtl_last_fence(void) { return vka_fence_last(); }
@@ -2652,7 +2611,7 @@ uint64_t mtl_last_fence(void) { return vka_fence_last(); }
 // submission's recording and queueing times (vka_rp_sub_commit), on one clock (ms): where a frame's wait goes. The count starts again when the value changes
 static int synclog(void) { static int last; int v = VKA_ENV("DM_VK_SYNCLOG", 0); if (v != last) { last = v; atomic_store(&g_synclog, v); } return atomic_load(&g_synclog) > 0; }
 int mtl_wait(uint64_t fence, uint64_t timeout_ns) {
-    if (timeout_ns && vka_done() < fence && synclog()) {
+    if (timeout_ns && !vka_fence_ended(fence) && synclog()) {
         double t0 = ms_now(); int r = vka_wait_sync(fence, timeout_ns);
         if (atomic_fetch_sub(&g_synclog, 1) > 0) VLOG("sync wait: frame %llu fence %llu (last reserved %llu, queued %llu, done %s): %.2f-%.2f ms, %.2f ms", (unsigned long long)g_frame, (unsigned long long)fence,
                                                 (unsigned long long)vka_fence_last(), (unsigned long long)vka_fence_queued(), r ? "yes" : "timeout", t0, ms_now(), ms_now() - t0);
@@ -2660,7 +2619,7 @@ int mtl_wait(uint64_t fence, uint64_t timeout_ns) {
     }
     return vka_wait_sync(fence, timeout_ns);
 }
-int mtl_wait_acq(uint64_t fence, uint64_t timeout_ns) { return vka_wait_done(fence, timeout_ns); }
+int mtl_wait_acq(uint64_t fence, uint64_t timeout_ns) { return vka_wait_acquire(fence, timeout_ns); }
 void mtl_finish(void) { vka_wait_done(vka_fence_last(), UINT64_MAX); }
 void mtl_present_flush(void);
 void vka_pso_pause(int on);
@@ -4811,6 +4770,8 @@ static void gate_ev_wait(const void *a) {   // (on the encoder thread when it is
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_HOST_WRITE_BIT, .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
     vk.vkCmdWaitEvents(ga.cb, 1, &ga.ev, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 1, &mb, 0, NULL, 0, NULL);
 }
+// Event signals recorded since the last commit: the CPU sees them only once that commit has run, and may wait for one before it sets the event a gate would wait for
+int vka_rp_signals(void) { for (int i = 0; i < g_npost; i++) if (g_post[i].kind == 1) return 1; return 0; }
 void vka_rp_gate(uint64_t g, VkEvent ev) {
     if (g_cb && vka_hung()) abandon_recording();
     if (g_cb && g_nx < NCHUNK && g_stat_ops > g_sub_ops0) { vka_disp_settle(g_cb); vka_rp_end(); chunk(); }

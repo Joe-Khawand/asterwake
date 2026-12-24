@@ -1,4 +1,4 @@
-"""Android replay must publish a fence only after its covering signal's effects."""
+"""Android replay: a fence ends with its own commit, after that commit's effects, whatever other queues wait for."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,7 +9,7 @@ VK = Path(__file__).resolve().parents[2] / "gfx/vk_android"
 
 
 class CompletionOrder(unittest.TestCase):
-    def test_covering_signal(self):
+    def test_each_commit(self):
         dev = (VK / "vka_dev.c").read_text()
 
         def part(first, end):
@@ -20,85 +20,62 @@ class CompletionOrder(unittest.TestCase):
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
-#include "vka_qsched.h"
-static int last;
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+enum { VKA_WAIT_ALL = 1, VKA_WAIT_SYNC, VKA_WAIT_ACQ };
+static int last, hung;
+static struct { uint64_t tl_queued; pthread_mutex_t qmu; } V = {.qmu = PTHREAD_MUTEX_INITIALIZER};
 #define VKA_ENV(key, def) last
 #define vka_late_check(v) ((void)0)
-#define VRED(...) abort()
+#define vka_hung() hung
+static int vka_worker_cpu_wait(uint64_t f, int how) { return 0; }
+static void vka_worker_cpu_wait_end(int was) {}
 """
         code += part("enum { POST_RING =", "uint64_t vka_fence_last(")
-        code += part("void vka_fence_post(", "void vka_fence_cpu(")
+        code += part("void vka_tick_post(", "extern _Thread_local void *vka_cw_site;")
         code += part("void vka_after(", "// ---------- Gates")
         # Complete exactly the requested value, as on a successful timeline wait.
-        code += "static void step(void) { pthread_mutex_lock(&g_fmu);\n"
-        code += part("uint64_t sub = g_submitted,", "uint64_t v = 0;")
+        code += "static void step(void) { pthread_mutex_lock(&g_fmu);\n    assert(g_post[(g_tick + 1) % POST_RING].tick == g_tick + 1);\n"
+        code += part("uint64_t done = g_tick, sub = done + 1;", "uint64_t v = 0;")
         code += "uint64_t v = want;\n"
-        code += part("if (v > sub) v = sub;", "\n    }\n    return NULL;")
+        code += part("if (vka_hung()) v = sub;", "\n    }\n    return NULL;")
         code += r"""
 }
-static int writes, seen, copied;
-static void check_copy(void *data) {
-    assert(*(uint64_t *)data == g_done);
-    copied++;
-}
-static void effect(void *data, int n) {
-    assert(!data);
-    writes += n;
-}
-static void observe(void *data) {
-    assert(g_done == *(uint64_t *)data);
-    seen = writes;
-}
-static void check(uint64_t base, int gap, int done_last) {
-    qs sc = {.lo=base, .sig=base};
-    uint64_t a=base+1, b=base+2, c=base+3, expected=done_last ? c : (gap ? b : a);
-    last=done_last;
-    g_done=g_submitted=base;
-    writes=seen=0;
-    vka_after(a, observe, &expected);
-    copied=0;
-    uint64_t value=base;
-    assert(!vka_after_copy(a, check_copy, &value, SIZE_MAX));
-    assert(vka_after_copy(base, check_copy, &value, sizeof value));
-    assert(copied == 1);
-    value=expected;
-    assert(vka_after_copy(a, check_copy, &value, sizeof value));
-    value=0;
-    assert(copied == 1);
-    if (gap) {
-        // Queue A parked. B finishes first. The signal after A resumes carries both writes.
-        assert(qs_commit(&sc,b,1)==0);
-        assert(qs_commit(&sc,a,1)==b);
-        vka_fence_post(b,NULL,2,effect);
-    } else {
-        assert(qs_commit(&sc,a,1)==a);
-        assert(qs_commit(&sc,b,1)==b);
-        vka_fence_post(a,NULL,1,effect);
-        vka_fence_post(b,NULL,1,effect);
-    }
-    assert(qs_commit(&sc,c,1)==c);
-    vka_fence_post(c,NULL,1,effect);
-    step();
-    assert(seen == expected-base && copied == 2);
-    if (g_done == a) step();
-    if (g_done == b) step();
-    assert(g_done == c && writes == 3 && !g_after);
-    assert(!g_post[c % POST_RING].fence);
-    assert(!g_post[a % POST_RING].fence && !g_post[b % POST_RING].fence);
-}
+static int writes, seen;
+static void effect(void *data, int n) { assert(!data); writes += n; }
+static void observe(void *data) { seen = writes; }
 int main(void) {
-    for (int mode=0;mode<=1;mode++) for (int gap=0;gap<=1;gap++) {
-        check(0,gap,mode);
-        check(POST_RING-2,gap,mode);
+    for (int mode = 0; mode <= 1; mode++) for (int at = 0; at <= 1; at++) {
+        uint64_t t = V.tl_queued = g_submitted = g_tick = at ? POST_RING - 2 : 0, f = g_done = g_sent = at ? POST_RING - 3 : 0;
+        memset(g_ended, 0, sizeof g_ended); memset(g_handed, 0, sizeof g_handed); writes = seen = 0; last = mode;
+        // Queue A's submission (fence 1) is cut at a wait; B's (fence 2) runs meanwhile; then A's rest, and fence 3
+        vka_tick_post(t + 1, 0, NULL, 1, effect); vka_tick_post(t + 2, f + 2, NULL, 10, effect);
+        vka_after(f + 1, observe, NULL);
+        assert(vka_fence_queued() == f);
+        if (!mode) { step(); assert(writes == 1 && vka_tick_done() == t + 1 && !vka_fence_ended(f + 1)); }   // the part's effects land before its fence ends
+        step(); assert(writes == 11 && vka_tick_done() == t + 2);
+        assert(vka_fence_ended(f + 2) && !vka_fence_ended(f + 1) && vka_done() == f && !seen);           // B is done, A is not, nothing A holds is let go
+        assert(wait_done(f + 2, 1000, VKA_WAIT_SYNC) && !wait_done(f + 2, 1000, VKA_WAIT_ALL) && !wait_done(f + 1, 1000, VKA_WAIT_ACQ));
+        vka_tick_post(t + 3, f + 1, NULL, 100, effect); assert(vka_fence_queued() == f + 2);
+        step(); assert(vka_done() == f + 2 && seen == 111 && wait_done(f + 2, 0, VKA_WAIT_ALL));
+        vka_fence_cpu(f + 3, NULL, 1000, effect); assert(vka_done() == f + 3 && writes == 1111);              // without the GPU
+        // After a hang every post is drained in order
+        V.tl_queued = t + 3; vka_tick_post(++V.tl_queued, f + 5, NULL, 1, effect); hung = 1;
+        vka_fence_cpu(f + 4, NULL, 1, effect); assert(V.tl_queued == t + 5 && writes == 1111);
+        step(); assert(vka_done() == f + 5 && writes == 1113 && vka_tick_done() == t + 5); hung = 0;
+        for (int i = 0; i < POST_RING; i++) assert(!g_post[i].tick);
     }
 }
 """
         self.run_fixture(code)
 
-    def test_recover_signal(self):
+    def test_recover(self):
         dev = (VK / "vka_dev.c").read_text()
-        start = dev.index("void vka_fence_recover(")
+        start = dev.index("uint64_t vka_fence_recover(")
         code = r"""
 #include <assert.h>
 #include <stdint.h>
@@ -107,46 +84,39 @@ int main(void) {
 #define VK_NULL_HANDLE 0
 typedef int VkResult;
 static int lost, error, submits, posts, stops, effects;
-static uint64_t value, dependency;
+static uint64_t next = 6, dependency;
 static int vka_hung(void) { return lost; }
 static uint64_t vka_done(void) { return 1; }
-static VkResult vka_submit_fence(int cb, uint64_t signal, int fence, uint64_t gate) {
-    assert(!cb && !fence && !lost);
+static uint64_t tick_lost(void) { assert(lost); return ++next; }
+static VkResult vka_submit_gate(int cb, uint64_t *tick, uint64_t gate) {
+    assert(!cb && !lost);
     submits++;
-    value=signal;
     dependency=gate;
     if (error == -4) lost=1;
+    *tick = error ? 0 : ++next;
     return error;
 }
 static void hang_declare(uint64_t want, uint64_t at, double s, const char *why) {
-    assert(want==value && at==1 && error && !lost);
+    assert(want==3 && at==1 && error && !lost);
     stops++;
     lost=1;
 }
 static void effect(void *p, int n) { effects++; }
-static void vka_fence_post(uint64_t signal, void *ops, int n, void (*run)(void *, int)) {
-    assert(signal && ops==&effects && n==2 && run==effect);
-    assert(lost || signal==value);
+static void vka_tick_post(uint64_t tick, uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
+    assert(tick==next && ops==&effects && n==2 && run==effect);
     posts++;
 }
 """
         code += dev[start:dev.index("\n}", start)+2]
         code += r"""
 int main(void) {
-    vka_fence_recover(2,9,&effects,2,effect);
-    assert(submits==1 && posts==1 && value==2 && dependency==9);
-    vka_fence_recover(0,0,NULL,0,effect);
-    assert(submits==1 && posts==1);
-    vka_fence_recover(0,11,NULL,0,effect);
-    assert(submits==2 && posts==1 && value==0 && dependency==11);
+    assert(vka_fence_recover(2,9,&effects,2,effect)==7 && submits==1 && posts==1 && dependency==9);
+    assert(vka_fence_recover(0,0,&effects,2,effect)==8 && submits==2 && posts==2);   // the part before a wait: a tick, no fence
     error=-1;
-    vka_fence_recover(3,0,&effects,2,effect);
-    assert(submits==3 && posts==2 && lost && stops==1);
-    vka_fence_recover(4,0,&effects,2,effect);
-    assert(submits==3 && posts==3 && stops==1);
+    assert(vka_fence_recover(3,0,&effects,2,effect)==9 && submits==3 && posts==3 && lost && stops==1);
+    assert(vka_fence_recover(4,0,&effects,2,effect)==10 && submits==3 && posts==4 && stops==1);
     lost=0; error=-4;
-    vka_fence_recover(5,0,&effects,2,effect);
-    assert(submits==4 && posts==4 && lost && stops==1 && !effects);
+    assert(vka_fence_recover(5,0,&effects,2,effect)==11 && submits==4 && posts==5 && lost && stops==1 && !effects);
 }
 """
         self.run_fixture(code)

@@ -45,7 +45,7 @@ int vka_scene_plain(void) { return 0; }
 enum { SEGQ = 128, SHN = 4, OQ_N = 16, OQ_RB = 4, NVN_COUNTER_TYPE_TIMESTAMP = 1,
        NVN_COUNTER_TYPE_TIMESTAMP_TOP, NVN_COUNTER_TYPE_SAMPLES_PASSED, NVN_EVENT_SIGNAL_MODE_ADD };
 typedef struct { int kind; uint32_t mode, v, type; uint64_t addr, q0, q1; } pop;
-static struct { VkDevice dev; int replay_hot; } V;
+static struct { VkDevice dev; int replay_hot; uint64_t tl_queued; pthread_mutex_t qmu; } V = {.qmu = PTHREAD_MUTEX_INITIALIZER};
 static struct { PFN_vkResetCommandBuffer vkResetCommandBuffer; PFN_vkBeginCommandBuffer vkBeginCommandBuffer; } vk;
 static struct { PFN_vkGetQueryPoolResults get; PFN_vkResetQueryPool hreset; VkQueryPool pool; } OQ;
 static int lost, reset_calls, begin_calls;
@@ -83,7 +83,7 @@ static double g_sq_ns = 1;
                      'static uint64_t sh_get(', 'static uint64_t seg_time(', 'static void oq_done(', 'static void post_run(']
         for signature in functions:
             source += function(replay, signature) + '\n'
-        source += device[device.index('enum { POST_RING ='):device.index('uint64_t vka_done(void) {')]
+        source += device[device.index('enum { POST_RING ='):device.index('int vka_fence_ended(')]
         source += r'''
 int main(int argc, char **argv) {
     V.replay_hot = argc > 1;
@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
     uint32_t event = 0; uint64_t timestamp[2] = {0}, samples[2] = {0};
     pop *old = calloc(1, sizeof *old);
     old[0] = (pop){.kind = 1, .addr = (uintptr_t)&event, .v = 3};
-    vka_fence_post(1, old, 1, post_run);
+    V.tl_queued = 1; vka_tick_post(1, 1, old, 1, post_run);
     reset_result = VK_ERROR_DEVICE_LOST;
     assert(!replay_begin_buffer((VkCommandBuffer)1) && lost);
     assert(!replay_begin_buffer((VkCommandBuffer)1) && reset_calls == 2 && begin_calls == 1);
@@ -113,7 +113,7 @@ int main(int argc, char **argv) {
     vka_fence_cpu(2, ops, 4, post_run);
     assert(g_done == 0 && !event && g_submitted == 2);
     for (unsigned i = 1; i <= 2; i++) {
-        post_rec *p = &g_post[i]; assert(p->fence == i); p->run(p->ops, p->n);
+        post_rec *p = &g_post[i]; assert(p->tick == i && p->fence == i); p->run(p->ops, p->n);
     }
     assert(event == 5 && samples[0] == 3 && samples[1] == 600);
     if (DM_GAME_RENDER_COND == 2) {

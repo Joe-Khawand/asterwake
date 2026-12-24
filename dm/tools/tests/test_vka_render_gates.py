@@ -625,61 +625,6 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([compile_fixture(tmp, code)], check=True)
 
-    def test_empty_commits_preserve_completion_slots(self):
-        src = (VK / 'vka_exec.c').read_text()
-        start = src.index('typedef struct { uint64_t fence; pop *ops;')
-        fn = src[start:src.index('static uint64_t sub_commit(', start)]
-        code = r"""
-#include <assert.h>
-#include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
-typedef struct { int kind; unsigned q1; } pop;
-#define DM_GAME_RENDER_COND 2
-static unsigned released;
-static void rc_store(const pop *op, const uint64_t *rec) {
-    assert(!rec && !released);
-    released = op->q1;
-}
-#define VRED_ONCE(...) ((void)0)
-""" + fn + r"""
-static pop *effect(unsigned v) { pop *p = malloc(sizeof *p); *p = (pop){.kind = v}; return p; }
-int main(void) {
-    int n = 0;
-    for (int i = 1; i <= NCARRY; i++) {
-        assert(!carry_take(i, 0, NULL, &n));
-        assert(!carry_take(i, i, NULL, &n));
-    }
-    assert(!g_ncarry);
-    n = 1;
-    assert(!carry_take(100, 0, effect(1), &n) && !n);
-    n = 1;
-    assert(!carry_take(102, 0, effect(3), &n) && !n);
-    n = 1;
-    pop *p = carry_take(101, 101, effect(2), &n);
-    assert(n == 2 && p[0].kind == 1 && p[1].kind == 2 && g_ncarry == 1);
-    free(p);
-    n = 0;
-    p = carry_take(102, 102, NULL, &n);
-    assert(n == 1 && p->kind == 3 && !g_ncarry);
-    free(p);
-    // A dropped timestamp must give back its slot. An empty commit never occupies one.
-    for (int i = 0; i < NCARRY; i++) {
-        n = 1;
-        assert(!carry_take(200 + i, 0, effect(1), &n) && !n);
-    }
-    n = 1;
-    p = effect(2);
-    p->q1 = 7;
-    assert(!carry_take(200 + NCARRY, 0, p, &n) && !n && released == 7);
-    p = carry_take(200 + NCARRY, 200 + NCARRY, NULL, &n);
-    assert(n == NCARRY && !g_ncarry);
-    free(p);
-}
-"""
-        with tempfile.TemporaryDirectory() as tmp:
-            subprocess.run([compile_fixture(tmp, code)], check=True)
-
     def test_deferred_ranges(self):
         code, draw = self.state_fixture()
         code += r"""
