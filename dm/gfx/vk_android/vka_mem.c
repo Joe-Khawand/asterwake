@@ -1853,6 +1853,14 @@ static uint64_t part_min(void) {
     }
     return (uint64_t)v;
 }
+// For a pool of this size now: part_min, or less while the device is short of memory (vklr_pool_part_mb), unless the player set DM_VK_PLACE_PART_MB
+static uint64_t part_min_now(uint64_t size) {
+    uint64_t def = part_min(); if (def != 1024ull << 20 || size >= def || size < VKLR_TIGHT_PLACE_PART_MB * VKTL_MIB || !isnan(VKA_ENVF("DM_VK_PLACE_PART_MB", NAN))) return def;
+    uint64_t total, avail; vka_ram_now(&total, &avail);
+    uint64_t v = (uint64_t)vklr_pool_part_mb(1024, size, total, avail) << 20;
+    if (v != def) VLOGQ(mem, "memory pool of %.0f MiB placed by parts: %.0f of %.0f MiB free", size / 1048576.0, avail / 1048576.0, total / 1048576.0);
+    return v;
+}
 static uint64_t part_gran(void) {
     static int64_t v = -1;
     if (v < 0) { int64_t m = VKA_ENV("DM_VK_PLACE_GRANULE_MB", 16); if (m < 1) m = 1; v = m << 20; uintptr_t al = pg_align(); v = (v + (int64_t)al - 1) & ~(int64_t)(al - 1); }
@@ -1891,7 +1899,7 @@ void mtl_pool_add(const void *mem, uint64_t size) {
     vka_init(); swap_hooks(); maps_start(); rss_start();
     int placed = 0, lg = 0, lazy = 0, part = 0; uint64_t t0 = mono_ns(), tot = 0; seglist l = {0};
     sl_work work = {0};
-    if (can_place(size) && lazy_on()) { lazy = 1; part = vkp_by_parts(size, part_min(), part_gran()); }
+    if (can_place(size) && lazy_on()) { lazy = 1; part = vkp_by_parts(size, part_min_now(size), part_gran()); }
     else if (can_place(size)) {
         pthread_mutex_lock(&g_pmu); sl_begin(&work, &l); pthread_mutex_unlock(&g_pmu);
         pthread_mutex_lock(&g_pl); placed = place_pool((uintptr_t)mem, size, &l, &lg, &tot, NULL, 0, 0); pthread_mutex_unlock(&g_pl);

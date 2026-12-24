@@ -3355,6 +3355,12 @@ void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's textur
              (unsigned long long)g_gpu_evicted[GPU_LOAD], (unsigned long long)g_gpu_evicted[GPU_GATE], (unsigned long long)atomic_load(&g_gpu_regret));
     pthread_mutex_unlock(&g_tmu);
 }
+void vka_ram_now(uint64_t *total, uint64_t *avail) {
+    *total = *avail = 0;
+    int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC); if (fd < 0) return;
+    char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
+    if (n > 0) { buf[n] = 0; *total = meminfo_kb(buf, "MemTotal:") << 10; *avail = meminfo_kb(buf, "MemAvailable:") << 10; }
+}
 // MemTotal in bytes, read once (it does not change): the RAM saver's budget needs it on every path, also with DM_VK_IMG_LIMIT_MB, which skips the meminfo read below; 0 = not known
 uint64_t vka_mem_total(void) {
     static _Atomic uint64_t total;

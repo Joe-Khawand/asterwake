@@ -65,9 +65,17 @@ static inline int vklr_place_part_mb(int profile_mb, int saver) {
     int s = vklr_strong(saver) ? VKLR_STRONG_PLACE_PART_MB : 0;
     return profile_mb > 0 && (!s || profile_mb < s) ? profile_mb : s;
 }
+// The same for one pool with neither: on the 12 GB class, a pool of VKLR_TIGHT_PLACE_PART_MB or more that would leave less than a quarter of RAM if it were placed whole is placed by
+// parts, so only what the GPU is given is taken. With more room nothing changes. def_mb: what applies otherwise
+#define VKLR_TIGHT_PLACE_PART_MB 256
+static inline int vklr_pool_part_mb(int def_mb, uint64_t size, uint64_t mem_total, uint64_t mem_avail) {
+    if (def_mb <= VKLR_TIGHT_PLACE_PART_MB || size < VKLR_TIGHT_PLACE_PART_MB * VKTL_MIB || !mem_total || mem_total > VKLR_MEM_TOTAL_MAX) return def_mb;
+    return mem_avail < size + mem_total / 4 ? VKLR_TIGHT_PLACE_PART_MB : def_mb;
+}
 // The image cache's limit under a ceiling (0 = none): the smaller of the two
 static inline uint64_t vklr_ceiling(uint64_t limit, uint64_t ceiling) { return ceiling && limit > ceiling ? ceiling : limit; }
 
+void vka_ram_now(uint64_t *total, uint64_t *avail);   // /proc/meminfo MemTotal and MemAvailable in bytes, 0 when not known (vka_tex.c)
 int vka_low_ram(void);                 // the predicate, decided once (vka_tex.c)
 int vka_low_ram_place_part_mb(void);   // the profile's low_ram_place_part_mb where the keys apply, else 0
 int vka_low_ram_app_pool_mb(void);     // the profile's low_ram_app_pool_mb where the keys apply, else 0 (hle_svc.c app_pool: read at the SDK's start, before Vulkan)

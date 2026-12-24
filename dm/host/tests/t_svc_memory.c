@@ -25,6 +25,8 @@ static int memory_getpagesize(void) {
 #define mmap memory_mmap
 #define abort memory_abort
 #define DM_TEST_ALIAS_HISTORY
+static uint64_t test_total, test_avail;
+#define RAM_READ(t, a) (*(t) = test_total, *(a) = test_avail)
 #include "../hle_svc.c"
 #undef abort
 #undef mprotect
@@ -40,6 +42,7 @@ int svc_thread(int num, uint64_t *regs) { (void)num; (void)regs; return 0; }
 void dm_backtrace(uint64_t fp) { (void)fp; }
 void guest_clock_read_wait(void) {}
 uint64_t guest_ns(void) { return 0; }
+uint64_t now_ns(void) { return 0; }
 uint64_t guest_ticks(void) { return 0; }
 uint64_t dm_entropy64(void) { return 0; }
 int thr_limit_used(void) { return 0; }
@@ -563,6 +566,29 @@ static void reported_lower(void) {
     assert(info(I_TotalMem) == DM_GAME_APP_POOL && info(I_TotalNonSys) == DM_GAME_APP_POOL && info(I_UsedMem) == used);
     assert(!pages(0, alias, g_alias_cap) && !g_alias_mapped);
 }
+// The SDK allocator's AllocPhy_ in small: maps; when that is refused, unmaps what was freed and still mapped, if anything, and maps once more
+static uint64_t sdk_cached; static int sdk_calls;
+static int sdk_alloc(void *heap, void *p, size_t n) {
+    (void)heap; sdk_calls++;
+    if (!pages(1, (uint64_t)p, n)) return 0;
+    if (!sdk_cached) return 12;
+    assert(!pages(0, alias + 0x1000000, sdk_cached)); sdk_cached = 0;
+    return pages(1, (uint64_t)p, n) ? 12 : 0;
+}
+static void ask_back(void) {
+    const uint64_t G = UINT64_C(1) << 30, S = 1000000000; const size_t n = 4 * P, c = 64 * P; uint64_t now = 100 * S; void *a = (void *)alias;
+    assert(!ram_short(0, 0) && ram_short(11 * G, G) && !ram_short(11 * G, 2 * G) && !ram_short(15 * G, G) && ram_short(15 * G, G / 4));
+#define ALLOC() (sdk_calls = 0, alloc_phy(sdk_alloc, NULL, a, n, now))
+    test_total = 11 * G; test_avail = 4 * G; assert(!pages(1, alias + 0x1000000, c)); sdk_cached = c;
+    assert(!ALLOC() && sdk_cached == c && g_alias_mapped == n + c);          // room: the freed pages stay mapped
+    assert(!pages(0, alias, n)); test_avail = G; assert(!ALLOC() && sdk_cached == c);   // looked a moment ago
+    assert(!pages(0, alias, n)); now += S; assert(!ALLOC() && !sdk_cached && sdk_calls == 1 && g_alias_mapped == n);   // short: given back, and the map went in
+    assert(!pages(0, alias, n)); now += 10 * S; assert(!ALLOC() && sdk_calls == 1);      // it brought little: left alone for a minute
+    assert(!pages(0, alias, n)); now += 60 * S; assert(!ALLOC() && sdk_calls == 2 && g_alias_mapped == n && !t_ask);   // nothing to give back: the game does not see a failure
+    now += 100 * S; assert(!ALLOC() && sdk_calls == 1 && !t_ask);            // pages mapped already need no memory: no refusal
+    assert(!pages(0, alias, n) && !g_alias_mapped); test_total = test_avail = 0;
+#undef ALLOC
+}
 static void alias_mapping_history(void) {
     size_t pg = (size_t)memory_getpagesize();
     uint64_t before = atomic_load(&g_alias_history_seq);
@@ -617,6 +643,7 @@ int main(int argc, char **argv) {
     guest_helper(); read_mapped_race();
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
     else reported_lower();
+    ask_back();
 #ifdef TEST_REAL_DIRTY
     dirty_integration();
 #endif
