@@ -79,6 +79,8 @@ int vka_gbar_game(VkCommandBuffer cb, uint32_t bits) {
     { extern uint64_t vka_disp_cleared; VkCommandBuffer p = cb; if (atomic_compare_exchange_strong(&vka_disp_pend, &p, VK_NULL_HANDLE)) vka_disp_cleared++; }
     return 1;
 }
+// Whether a barrier stands between the last dispatch and the one about to be recorded (DM_VK_DISPATCH_LOG=2), its own not yet recorded one included
+int vka_gbar_before(void) { return G.pend || G.since != VKGB_COMPUTE; }
 // The replay statistics line (vka_exec.c, every 300 frames)
 void vka_gbar_stats(char *b, size_t n, double frames) {
     vkgb_stats d = {GS.full - GS0.full, GS.narrow - GS0.narrow, GS.merged - GS0.merged, GS.settled - GS0.settled, GS.owed - GS0.owed, GS.indirect - GS0.indirect};

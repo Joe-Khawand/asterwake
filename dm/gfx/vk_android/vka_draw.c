@@ -6042,6 +6042,18 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     for (const char *p = sks; !skip && p && *p;) { char *e; unsigned long long k = strtoull(p, &e, 16); if (e == p) break; skip = k == sh[5]->key; p = *e == ',' ? e + 1 : e; }
     if (lg) VLOG("dispatch %llu: %016llx groups %d,%d,%d%s local %u,%u,%u shared %u flags %#x%s", di, (unsigned long long)sh[5]->key, dp->x, dp->y, dp->z, dp->ind ? " (indirect)" : "",
                  sh[5]->e->local[0], sh[5]->e->local[1], sh[5]->e->local[2], sh[5]->e->shared, sh[5]->e->flags, skip ? " SKIPPED" : "");
+    if (lg > 1) {   // =2: the barrier before it and all it binds: u uniform, r / w storage read / written, t / i / s texture, image, other (its ID; a buffer texture's memory), * raw memory or a pool
+        char o[3000]; size_t u = 0; const vka_res *r = g_wk.r[5]; o[0] = 0;
+        for (int i = 0; i < g_wk.n[5] && u < sizeof o - 80; i++) {
+            uint64_t a = r[i].addr; uint32_t el; int fm, rw = (r[i].flags & DMSH_VK_BF_RW) != 0;
+            if (r[i].what == VKA_R_BUF) u += (size_t)snprintf(o + u, sizeof o - u, " %c%d:%llx+%llx", rw ? 'w' : r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ? 'u' : 'r', r[i].binding, (unsigned long long)a, (unsigned long long)r[i].size);
+            else if ((r[i].what == VKA_R_TEX || r[i].what == VKA_R_IMG) && r[i].tid) {
+                if (!vka_tex_id_is_buffer(r[i].tid) || !vka_tex_id_buffer(r[i].tid, &a, &el, &fm)) { a = 0; el = 0; }
+                u += (size_t)snprintf(o + u, sizeof o - u, " %c%s%d:%d@%llx+%x", r[i].what == VKA_R_IMG ? 'i' : 't', rw ? "w" : "", r[i].binding, r[i].tid, (unsigned long long)a, el);
+            } else u += (size_t)snprintf(o + u, sizeof o - u, " s%d:%d", r[i].binding, (int)r[i].what);
+        }
+        VLOG("dispatch %llu binds: %s%s args %llx%s%s", di, vka_gbar_before() ? "barrier" : "no barrier", g_wk.pool[5] ? " *" : "", (unsigned long long)dp->ind, o, u >= sizeof o - 80 ? " +more" : "");
+    }
     if (skip) { vka_barrier(g_cb); g_dispatches++; return; }
     if (vka_gp_active) vka_gp_note('c', sh[5]->key, 0, dp->ind ? 0 : (uint64_t)(dp->x > 0 ? dp->x : 0) * (uint64_t)(dp->y > 0 ? dp->y : 0) * (uint64_t)(dp->z > 0 ? dp->z : 0));
     vka_rw_pre(g_cb);   // DM_VK_RANGE_WATCH
