@@ -33,6 +33,7 @@
 #define RES_NEEDS_APPEND  RES_FS(6201)
 #define RES_NO_READ       RES_FS(6202)
 #define RES_NO_WRITE      RES_FS(6203)
+#define RES_MOUNT_NAME_EXISTS 0x7802u   // fs module 2, description 60
 #define RES_TARGET_NOT_FOUND 0x7D402u   // fs module 2, description 1002
 enum { MODE_READ = 1, MODE_WRITE = 2, MODE_APPEND = 4 };
 enum { ENT_DIR = 0, ENT_FILE = 1 };
@@ -68,6 +69,7 @@ typedef struct {
     int released;                    // an add-on content entry after its Unmount: kept for open handles and a later mount of its image, matched by no name (mnt_is)
     int txn_root;                    // canonical mount entry for this backing transaction, or -1
     int save;                        // mounted as save data (a transaction, or its read-only fallback): Unmount frees its name (h_fs_Unmount)
+    int held;                        // a save the game mounted and has not unmounted since: another save mount of its name fails (mount_ex)
     _Atomic int poison;              // failure state belongs to this backing, not to the process
     _Atomic uint64_t first_write_ns;
 } mount_t;
@@ -327,8 +329,17 @@ static Result mount_ex(const char *name, const char *dir, int ro, int txn, int s
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     for (int i = 0; i < g_nmnt; i++)
         if (mnt_named(&g_mnt[i], name)) {
-            // A save mounted under a name that already holds another user's save, with no Unmount between: on Horizon the mount fails (the name exists); here the name keeps
-            // the save it has, which the game then reads as the other user's
+            // A save name stays taken until its Unmount, as on Horizon. Games run their save jobs one at a time by it: DOOM Eternal's each mount "savedir", try again every
+            // 100 ms while that fails, and fill one buffer they share. Answered with success, two ran at once and one file was written with the other's bytes. After
+            // 3decker-NX ec43119cc (GPL-3.0-or-later). DM_SAVE_NAME_HELD=0: a repeated mount succeeds, as before
+            const char *held = getenv("DM_SAVE_NAME_HELD");
+            if (txn && g_mnt[i].held && !(held && !strcmp(held, "0"))) {
+                pthread_mutex_unlock(&g_lock);
+                LOGQ(fs, "fs mount %s: the game holds this save name already: answered \"mount name already exists\"", name);
+                return RES_MOUNT_NAME_EXISTS;
+            }
+            if (txn && g_mnt[i].save) g_mnt[i].held = 1;
+            // With one user an Unmount keeps the entry (h_fs_Unmount): the name keeps the save it has, whichever is asked for
             if (txn && g_mnt[i].save && g_mnt[i].commit[0] && strcmp(g_mnt[i].commit, dir)) LOG("[RED] fs mount %s: the name still holds the save %s, not %s (no Unmount before it)", name, g_mnt[i].commit, dir);
             pthread_mutex_unlock(&g_lock); return RES_OK;
         }
@@ -344,7 +355,7 @@ static Result mount_ex(const char *name, const char *dir, int ro, int txn, int s
     if (s < g_nmnt) { pthread_rwlock_wrlock(&g_txn_lock[s]); txn_handles_stale(s); pthread_rwlock_unlock(&g_txn_lock[s]); }   // files left open over the Unmount
     strlcpy(g_mnt[s].name, name, sizeof g_mnt[0].name);
     g_mnt[s].ro = ro; g_mnt[s].overlay[0] = 0; g_mnt[s].commit[0] = 0;
-    g_mnt[s].txn_root = -1; g_mnt[s].save = txn; g_mnt[s].aoc = 0; g_mnt[s].released = 0;
+    g_mnt[s].txn_root = -1; g_mnt[s].save = g_mnt[s].held = txn; g_mnt[s].aoc = 0; g_mnt[s].released = 0;
     atomic_store(&g_mnt[s].poison, 0);
     atomic_store(&g_mnt[s].first_write_ns, 0);
     if (!strcmp(name, "rom") && getenv("DM_ROMFS_OVERLAY"))
@@ -1142,6 +1153,9 @@ HLE_FORCE("_ZN2nn2fs14CommitSaveDataEPKc", "fsp-srv; same as Commit (SDK 11's ol
 HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv; host mounts: an add-on content or cache storage mount releases its name, with more than one user a save's name is freed (its uncommitted writes dropped), others stay; a mount in the SDK's own table (RAM disk) is released there", void, h_fs_Unmount, const char *name) {
     if (!name) return;
     if (host_mounted(name)) {
+        pthread_mutex_lock(&g_lock);
+        for (int i = 0; i < g_nmnt; i++) if (mnt_named(&g_mnt[i], name)) g_mnt[i].held = 0;   // a save's name can be mounted again, its entry kept or not
+        pthread_mutex_unlock(&g_lock);
         if (aoc_release(name) || (dm_account_users() < 2 && !getenv("DM_UNMOUNT_DROP"))) return;
         PATH_LOCK(); pthread_mutex_lock(&g_lock);
         for (int i = 0; i < g_nmnt; i++)

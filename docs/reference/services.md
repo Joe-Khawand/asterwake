@@ -122,6 +122,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** answer from the host's mount table (`hle_fs.c`).
 - **Note:** the C library's path checks read the same empty table through `IsPathMounted` ([C library path checks ask the file system's limits](#c-library-path-checks-ask-the-file-systems-limits)).
 
+### A save name stays taken until its `Unmount`
+
+- **Symptom:** a game's save files come out corrupt: one file holds another's bytes, and the game reports corrupt save data at its next load.
+- **Cause:** on the console a second `MountSaveData` of a mounted name fails with `0x7802` (mount name already exists) until `Unmount`. Games run their save jobs one at a time by it: DOOM Eternal's each mount `savedir`, try again every 100 ms while that fails, and fill one buffer they share. The host answered the repeated mount with success, so two jobs ran at once.
+- **Fix:** every game (`mount_t.held`, `hle_fs.c`); `DM_SAVE_NAME_HELD=0` answers as before. Nothing in a save's folder changes: with one user `Unmount` still keeps the entry and its uncommitted writes. The hold lives in the process, so it does not outlast a crash; the writes of a job cut off part way are in `<save>.work`, which the next start throws away, and the save is the last commit.
+- **Found on:** DOOM Eternal, by 3decker-NX (ec43119cc). No game here has shown it.
+- **Check:** `t_fs` ⑨ and ⑭ (two jobs with one buffer; the process killed part way through a write). Not run on a device.
+
 ### A save that was not written is never reported as saved
 
 - **Symptom:** the game says it saved and the progress is gone at the next start.

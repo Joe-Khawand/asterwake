@@ -42,7 +42,7 @@ static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  ✗ "); } else printf("  ✓ "); printf(__VA_ARGS__); printf("\n"); } while (0)
 static void put(const char *p, const char *s) { FILE *f = fopen(p, "w"); fputs(s, f); fclose(f); }
 static int same(const char *p, const char *s) {
-    char b[64] = {0}; FILE *f = fopen(p, "r"); if (!f) return 0; size_t k = fread(b, 1, sizeof b - 1, f); fclose(f);
+    char b[8192] = {0}; FILE *f = fopen(p, "r"); if (!f) return 0; size_t k = fread(b, 1, sizeof b - 1, f); fclose(f);
     return k == strlen(s) && !memcmp(b, s, k);
 }
 static Result write_save(const char *path, const char *s) {           // open -> set size -> write -> close
@@ -294,6 +294,18 @@ static void *sdk_sym(const char *name) {
     return NULL;
 }
 
+// Two save jobs of one game (DOOM Eternal's shape): each mounts the one save name, tries again while that fails, fills the buffer they share, writes its file, commits, unmounts
+static char g_jobbuf[4096]; static _Atomic int g_jobs_in, g_jobs_met;
+static void *save_job(void *x) {
+    int id = (int)(intptr_t)x; char path[32]; snprintf(path, sizeof path, "savedir:/job%d", id);
+    for (int k = 0; k < 40; k++) {
+        while (h_fs_MountSave("savedir", NULL) != RES_OK) usleep(200);
+        if (atomic_fetch_add(&g_jobs_in, 1)) atomic_store(&g_jobs_met, 1);
+        for (int i = 0; i < 4095; i++) { g_jobbuf[i] = (char)('A' + id); if (!(i & 511)) usleep(20); }
+        h_fs_CreateFile(path, 0); write_save(path, g_jobbuf); h_fs_Commit("savedir"); atomic_fetch_sub(&g_jobs_in, 1); h_fs_Unmount("savedir");
+    }
+    return NULL;
+}
 int main(void) {
     char root[1024], save[1100], work[1200], p[1200];
     const char *sp = getenv("TMPDIR"); snprintf(root, sizeof root, "%s/t_fs.XXXXXX", sp ? sp : "/private/tmp");
@@ -550,6 +562,10 @@ int main(void) {
     printf("⑨ Unmount: a no-op with one user; with more, a save's entry is freed and the next save mount takes it\n");
     {   extern int g_test_users; g_nmnt = 0;
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && write_save("save:/a", "keep") == RES_OK, "one user: mount, write a=keep without committing");
+        CHECK(h_fs_MountSave("save", NULL) == 0x7802 && h_fs_MountSaveRO("save", 0, NULL) == 0x7802 && g_nmnt == 1, "a second mount of the held name fails with 0x7802 (mount name already exists)");
+        h_fs_Unmount("save");
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && h_fs_MountSave("save", NULL) == 0x7802 && g_nmnt == 1 && read_fs("save:/a", got, sizeof got) && !strcmp(got, "keep"), "after Unmount it mounts again, the same entry with its write, and is held again");
+        setenv("DM_SAVE_NAME_HELD", "0", 1); CHECK(h_fs_MountSave("save", NULL) == RES_OK, "DM_SAVE_NAME_HELD=0: a repeated mount succeeds"); unsetenv("DM_SAVE_NAME_HELD");
         h_fs_Unmount("save");
         CHECK(g_nmnt == 1 && !strcmp(g_mnt[0].name, "save") && read_fs("save:/a", got, sizeof got) && !strcmp(got, "keep"), "one user: Unmount leaves the mount and its uncommitted write (a = %s)", got);
         CHECK(h_fs_Commit("save") == RES_OK, "commit a=keep");
@@ -685,6 +701,26 @@ int main(void) {
         CHECK(read_fs("save:/a", got, sizeof got) && !strcmp(got, "synced"), "the save still reads (a = %s)", got);
         unlink(m1); snprintf(cmd2, sizeof cmd2, "rm -rf '%s'", neu); system(cmd2); g_nmnt = 0;
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && !g_mnt[0].ro && write_save("save:/a", "after") == RES_OK && h_fs_Commit("save") == RES_OK && same(p, "after"), "with the journal gone the save is writable and commits again");
+    }
+
+    printf("⑭ two save jobs with one buffer, and the app killed part way through a write\n");
+    {   char f0[1200], f1[1200]; g_nmnt = 0; snprintf(f0, sizeof f0, "%s/job0", save); snprintf(f1, sizeof f1, "%s/job1", save);
+        pthread_t t[2]; for (int i = 0; i < 2; i++) pthread_create(&t[i], NULL, save_job, (void *)(intptr_t)i);
+        for (int i = 0; i < 2; i++) pthread_join(t[i], NULL);
+        char want[4096]; int whole = 1; memset(want, 0, sizeof want);
+        memset(want, 'A', 4095); whole &= same(f0, want); memset(want, 'B', 4095); whole &= same(f1, want);
+        CHECK(whole && !g_jobs_met, "the jobs never ran at once, and each job's file holds its own bytes");
+        snprintf(p, sizeof p, "%s/a", save); struct stat s0, s1; stat(p, &s0);
+        fflush(NULL); pid_t pid = fork();
+        if (!pid) {   // a new process: mounts the save, overwrites a and leaves half of another file, never commits
+            g_nmnt = 0; uint64_t h;
+            if (h_fs_MountSave("save", NULL) != RES_OK || write_save("save:/a", "torn") != RES_OK || h_fs_OpenFile(&h, "save:/job0", MODE_WRITE) != RES_OK || h_fs_WriteFile(h, 0, "zzzz", 4, NULL) != RES_OK) _exit(2);
+            kill(getpid(), SIGKILL);
+        }
+        int st = 0; waitpid(pid, &st, 0); memset(want, 'A', 4095); stat(p, &s1);
+        CHECK(WIFSIGNALED(st) && same(p, "after") && same(f0, want) && s0.st_ino == s1.st_ino && s0.st_mtime == s1.st_mtime, "killed before its Commit: the save on disk is untouched, not moved, not written");
+        g_nmnt = 0;
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && read_fs("save:/a", got, sizeof got) && !strcmp(got, "after"), "the next start mounts it at once (a hold does not outlive the process) and reads the last commit (a = %s)", got);
     }
 
     { int index = 0; int64_t most = 0, size = 0, journal = 0;
