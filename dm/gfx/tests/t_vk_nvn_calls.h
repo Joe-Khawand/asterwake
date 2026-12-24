@@ -113,7 +113,8 @@ static void g_state(void) {
         P(nvnCommandBufferSetStencilRef)(&cmd, NVN_FACE_FRONT_AND_BACK, 0xF5); P(nvnCommandBufferSetStencilValueMask)(&cmd, NVN_FACE_FRONT_AND_BACK, i ? 0xFF : 0x0F); quad(S_VS, S_FSF, one, 16, 0.5f); P(nvnCommandBufferSetStencilValueMask)(&cmd, NVN_FACE_FRONT_AND_BACK, 0xFF); read_rt(t, (size_t)(i + 5) * 4 * K); }
     { states(); target(t, NULL); clearf(0, 0, 0, 0); NVNcolorState cs; P(nvnColorStateSetDefaults)(&cs); P(nvnColorStateSetBlendEnable)(&cs, 0, 1); P(nvnCommandBufferBindColorState)(&cmd, &cs); NVNblendState b; P(nvnBlendStateSetDefaults)(&b); P(nvnBlendStateSetBlendFunc)(&b, NVN_BLEND_FUNC_CONSTANT_COLOR, NVN_BLEND_FUNC_ZERO, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO); P(nvnCommandBufferBindBlendState)(&cmd, &b);
         P(nvnCommandBufferSetBlendColor)(&cmd, (float[4]){0.5f, 0.75f, 0.25f, 1}); quad(S_VS, S_FSF, one, 16, 0.5f); read_rt(t, 28 * K); }
-    submit(); T(covered(0) == 20 && px(0, 2, 3)[0] == 1 && px(0, 6, 6)[0] == 1, "viewport 2,3 5x4: %d pixels", covered(0));
+    states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferSetViewports)(&cmd, 0, 1, (float[4]){3, 1, 4, 6}); quad(S_VS, S_FSF, one, 16, 0.5f); read_rt(t, 32 * K);
+    submit(); T(covered(32 * K) == 24 && px(32 * K, 3, 1)[0] == 1 && px(32 * K, 6, 6)[0] == 1, "SetViewports of one, 3,1 4x6: %d pixels", covered(32 * K)); T(covered(0) == 20 && px(0, 2, 3)[0] == 1 && px(0, 6, 6)[0] == 1, "viewport 2,3 5x4: %d pixels", covered(0));
     int n[4]; for (int i = 0; i < 4; i++) n[i] = covered((size_t)(i + 1) * 4 * K); T(n[0] == n[3] && n[1] == n[2] && n[0] + n[1] == W * H && !(n[0] && n[1]) && n[0] == W * H, "culling back / front of counterclockwise, then of clockwise fronts: %d %d %d %d pixels, expected 256 0 0 256", n[0], n[1], n[2], n[3]);
     T(covered(20 * K) == W * H && !covered(24 * K), "stencil 0x35 equal to 0xf5 under the value mask 0x0f: %d pixels, under 0xff: %d", covered(20 * K), covered(24 * K)); const float *g = px(28 * K, 5, 5); T(g[0] == 0.5f && g[1] == 0.75f && g[2] == 0.25f, "blend colour 0.5 0.75 0.25 over white: %g %g %g", g[0], g[1], g[2]); free(t); free(z);
 }
@@ -123,4 +124,41 @@ static void g_feedbackdraw(void) {   // DrawTransformFeedback draws as many vert
     P(nvnCommandBufferBindProgram)(&cmd, program(-1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); P(nvnCommandBufferBindProgram)(&cmd, capture_program(), NVN_SHADER_STAGE_VERTEX_BIT); vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16);
     P(nvnCommandBufferBindTransformFeedbackBuffer)(&cmd, 0, a, 256); P(nvnCommandBufferBeginTransformFeedback)(&cmd, 0); P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3); P(nvnCommandBufferEndTransformFeedback)(&cmd, a + 1024); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 0); barrier();
     P(nvnCommandBufferBindProgram)(&cmd, program(S_VS, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f); P(nvnCommandBufferDrawTransformFeedback)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, a + 1024); read_rt(t, 0); submit(); int n = covered(0); T(n >= 120 && n <= 136, "DrawTransformFeedback of a captured triangle: %d pixels, expected about 128", n); free(t);
+}
+
+static void g_tess(void) {   // patches without a control shader: SetPatchSize says how many there are, the levels say how each is cut (shader TE: a level of 1 leaves nothing, 2 a triangle, 3 a trapezium)
+    if (!V.tess) { g_limits++; printf("LIMIT tessellation: not on this driver\n"); return; }
+    static const struct { const char *n; int size, edge; float in, out; int want; } C[] = {{"8 vertices in patches of 2, inner levels 2", 2, 0, 2, 1, 128}, {"in patches of 4, inner levels 2", 4, 0, 2, 1, 64}, {"in patches of 8, inner levels 3", 8, 0, 3, 1, 43}, {"in patches of 4, inner levels 1", 4, 0, 1, 1, 0},
+        {"in patches of 4, outer level 3", 4, 1, 1, 3, 85}, {"in patches of 4, outer level 2", 4, 1, 1, 2, 64}, {"in patches of 4, outer level 1", 4, 1, 1, 1, 0}};
+    enum { N = sizeof C / sizeof *C }; NVNtexture *t = rt32(); begin(); for (int i = 0; i < N; i++) { states(); target(t, NULL); clearf(0, 0, 0, 0); g_te = 1; P(nvnCommandBufferBindProgram)(&cmd, program(S_VS, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); g_te = 0;
+        vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_TESS_EVALUATION, (float[8]){-1, -1, 0.5f, 2, (float)C[i].edge}, 32); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16);
+        P(nvnCommandBufferSetPatchSize)(&cmd, C[i].size); P(nvnCommandBufferSetInnerTessellationLevels)(&cmd, (float[2]){C[i].in, C[i].in}); P(nvnCommandBufferSetOuterTessellationLevels)(&cmd, (float[4]){1, 1, 1, C[i].out});
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_PATCHES, 0, 8); read_rt(t, (size_t)i * 4 * K); }
+    P(nvnCommandBufferBindProgram)(&cmd, NULL, NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); submit(); for (int i = 0; i < N; i++) { int n = covered((size_t)i * 4 * K); T(abs(n - C[i].want) <= C[i].want / 8, "%s: %d pixels, expected about %d", C[i].n, n, C[i].want); } free(t);
+}
+static void g_alpha(void) {   // the alpha test: function, SetAlphaRef, the pixel's alpha
+    NVNtexture *t = rt32(); int n = 0; begin();
+#define ALPHA_CASES for (int f = NVN_ALPHA_FUNC_NEVER; f <= NVN_ALPHA_FUNC_ALWAYS; f++) for (int k = 0; k < 4; k++, n++)
+    static const float ref[4] = {0.5f, 0.5f, 0.25f, 0.75f}, a[4] = {0.25f, 0.5f, 0.5f, 0.5f};
+    ALPHA_CASES { states(); target(t, NULL); clearf(0, 0, 0, 0); NVNcolorState c; P(nvnColorStateSetDefaults)(&c); P(nvnColorStateSetAlphaTest)(&c, f); P(nvnCommandBufferBindColorState)(&cmd, &c); P(nvnCommandBufferSetAlphaRef)(&cmd, ref[k]); quad(S_VS, S_FSALPHA, (float[4]){1, 1, 1, a[k]}, 16, 0.5f); read_rt(t, (size_t)n * 4 * K); }
+    { NVNcolorState c; P(nvnColorStateSetDefaults)(&c); P(nvnCommandBufferBindColorState)(&cmd, &c); } submit(); n = 0;
+    ALPHA_CASES { int less = a[k] < ref[k], same = a[k] == ref[k], w = (f - 1) >> (less ? 0 : same ? 1 : 2) & 1, got = covered((size_t)n * 4 * K); T(got == (w ? W * H : 0), "alpha function %d, alpha %g, reference %g: %d pixels, expected %d", f, a[k], ref[k], got, w ? W * H : 0); } free(t);
+}
+static void g_conservative(void) {   // a square of a fifth of a pixel that holds no pixel's middle: nothing without conservative rasterization, its pixel with it, and a ring around that when it is widened by 0.75
+    if (!V.conservative) { g_limits++; printf("LIMIT conservative rasterization: not on this driver\n"); return; }
+    NVNtexture *t = rt32(); begin(); for (int i = 0; i < 4; i++) { states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferSetConservativeRasterEnable)(&cmd, i > 0 && i < 3); P(nvnCommandBufferSetConservativeRasterDilate)(&cmd, i == 2 ? 0.75f : 0);
+        P(nvnCommandBufferBindProgram)(&cmd, program(S_VS, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1 + 5.1f / 8, -1 + 5.1f / 8, 0.2f / 8, 0.2f / 8, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); read_rt(t, (size_t)i * 4 * K); }
+    submit(); int n[4]; for (int i = 0; i < 4; i++) n[i] = covered((size_t)i * 4 * K); T(n[0] == 0 && n[1] == 1 && n[3] == 0, "a square between pixel middles: %d pixels, %d with conservative rasterization, %d with it off again, expected 0 1 0", n[0], n[1], n[3]);
+    if (vka_cons_quarters(3)) T(n[2] == 9, "the same widened by 0.75 pixels: %d pixels, expected 9", n[2]); else { g_limits++; printf("LIMIT widening by 0.75 pixels: not on this driver\n"); } free(t);
+}
+static void g_layout(void) {   // where levels and layers lie, worked out by hand from the hardware's layout: RGBA8 256 x 256 is 2 x 16 blocks of 16 GOBs, 0x40000 bytes; the next levels 0x10000, 0x4000
+    NVNtextureBuilder b; P(nvnTextureBuilderSetDevice)(&b, &dev); P(nvnTextureBuilderSetDefaults)(&b); P(nvnTextureBuilderSetTarget)(&b, NVN_TEXTURE_TARGET_2D_ARRAY); P(nvnTextureBuilderSetFormat)(&b, NVN_FORMAT_RGBA8); P(nvnTextureBuilderSetSize3D)(&b, 256, 256, 3); P(nvnTextureBuilderSetStorage)(&b, &pool, O_TEX);
+    NVNtexture t[2]; static const struct { int tex, level, layer; ptrdiff_t want; } C[] = {{0, 0, 0, 0}, {0, 0, 1, 0x40000}, {0, 0, 2, 0x80000}, {1, 1, 0, 0x40000}, {1, 2, 0, 0x50000}};
+    for (int i = 0; i < 2; i++) { P(nvnTextureBuilderSetLevels)(&b, i ? 4 : 1); CHECK(P(nvnTextureInitialize)(&t[i], &b)); }
+    for (size_t i = 0; i < sizeof C / sizeof *C; i++) { NVNtextureView v; P(nvnTextureViewSetDefaults)(&v); P(nvnTextureViewSetLevels)(&v, C[i].level, 1); P(nvnTextureViewSetLayers)(&v, C[i].layer, 1); ptrdiff_t got = P(nvnTextureGetViewOffset)(&t[C[i].tex], &v); T(got == C[i].want, "TextureGetViewOffset of level %d, layer %d: %#tx, expected %#tx", C[i].level, C[i].layer, got, C[i].want); }
+    static const struct { NVNformat f; int w, h; } F[] = {{NVN_FORMAT_R8, 256, 256}, {NVN_FORMAT_RG8, 256, 128}, {NVN_FORMAT_RGBA8, 128, 128}, {NVN_FORMAT_RGBA16F, 128, 64}, {NVN_FORMAT_RGBA32F, 64, 64}, {NVN_FORMAT_RGBA_DXT1, 512, 256}, {NVN_FORMAT_BPTC_UNORM, 256, 256}};   // one 64 KiB page
+    P(nvnTextureBuilderSetTarget)(&b, NVN_TEXTURE_TARGET_2D); P(nvnTextureBuilderSetLevels)(&b, 1); P(nvnTextureBuilderSetSize2D)(&b, 1024, 1024); P(nvnTextureBuilderSetFlags)(&b, NVN_TEXTURE_FLAGS_SPARSE); for (size_t i = 0; i < sizeof F / sizeof *F; i++) { P(nvnTextureBuilderSetFormat)(&b, F[i].f); NVNtextureSparseTileLayout o; memset(&o, 0xEE, sizeof o); P(nvnTextureBuilderGetSparseTileLayout)(&b, &o); T(o.tileWidth == F[i].w && o.tileHeight == F[i].h, "a sparse page of format %d: %d x %d, expected %d x %d", F[i].f, o.tileWidth, o.tileHeight, F[i].w, F[i].h); }
+    for (int i = 0; i < 2; i++) P(nvnTextureFinalize)(&t[i]);
+    static const struct { NVNdeviceInfo w; int want; } D[] = {{NVN_DEVICE_INFO_UNIFORM_BUFFER_ALIGNMENT, 256}, {NVN_DEVICE_INFO_TEXTURE_DESCRIPTOR_SIZE, 32}, {NVN_DEVICE_INFO_SAMPLER_DESCRIPTOR_SIZE, 32}, {NVN_DEVICE_INFO_RESERVED_TEXTURE_DESCRIPTORS, 256}, {NVN_DEVICE_INFO_RESERVED_SAMPLER_DESCRIPTORS, 256}, {NVN_DEVICE_INFO_MAX_VIEWPORTS, 16}, {NVN_DEVICE_INFO_MAX_PATCH_SIZE, 32}};
+    for (size_t i = 0; i < sizeof D / sizeof *D; i++) { int g = -1; P(nvnDeviceGetInteger)(&dev, D[i].w, &g); T(g == D[i].want, "DeviceGetInteger %d: %d, expected %d", D[i].w, g, D[i].want); }
 }

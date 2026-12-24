@@ -60,7 +60,7 @@ static uint32_t rnd(uint32_t x) { x *= 0x9E3779B1u; x ^= x >> 15; x *= 0x85EBCA7
 
 // ---------- The shader library, made in memory ----------
 #define ST DMSH_VK_STAGE_BINDINGS
-enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CIMG, S_CSEP, S_MS, S_N };
+enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CIMG, S_CSEP, S_MS, S_FSALPHA, S_TE, S_N };
 static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftypes; const uint32_t *dual; size_t dn; } SH[S_N] = {
 #define V_(x) x, sizeof x
     [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSI] = {V_(spv_vsi), 0}, [S_VSV] = {V_(spv_vsv), 0},
@@ -68,18 +68,19 @@ static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftyp
     [S_FSD] = {V_(spv_fs2), 4, -1, 3}, [S_FS1] = {V_(spv_fs1), 4, -1, 1}, [S_FST] = {V_(spv_fst), 4, 1, 1},
     [S_CSF] = {V_(spv_csf), 5, 1}, [S_CSU] = {V_(spv_csu), 5, 1 | DMSH_VK_DIM_UINT}, [S_CSI] = {V_(spv_csi), 5, 1 | DMSH_VK_DIM_SINT}, [S_CSA] = {V_(spv_csa), 5, 1 | DMSH_VK_DIM_ARRAY},
     [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1}, [S_CIMG] = {V_(spv_cimg), 5, 1}, [S_CSEP] = {V_(spv_css), 5, 1},
-    [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS},
+    [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_FSALPHA] = {V_(spv_fsalpha), 4, -1, 1}, [S_TE] = {V_(spv_te), DMSH_VK_STAGE_TES},
 };
 #define KEY(i) (0x7e57000000000001ull + (uint64_t)(i))
-static vka_shader *g_sh[S_N];
+static vka_shader *g_sh[S_N]; static int g_te;   // g_te: vertex programs made now have the evaluation shader too
 static void library(void) {
     static uint8_t L[1 << 20]; dmsh_vk_header *h = (void *)L; size_t eo = sizeof *h, bo = eo + S_N * sizeof(dmsh_vk_entry), mo = bo + 3 * S_N * sizeof(dmsh_vk_bind), blo = (mo + 2 * S_N * sizeof(dmsh_vk_module) + 15) & ~(size_t)15, at = 0;
     dmsh_vk_entry *e = (void *)(L + eo); dmsh_vk_bind *b = (void *)(L + bo); dmsh_vk_module *m = (void *)(L + mo); int nb = 0, nm = 0;
     for (int i = 0; i < S_N; i++) {
         int st = SH[i].stage, s0 = st == 5 ? 0 : st * ST;
-        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 || i == S_MS ? DMSH_VK_F_GL_DEPTH : 0, .vin_mask = i == S_VSA || i == S_VSI, .local = {i == S_MS ? 4 : st == 5, st == 5 || i == S_MS, st == 5 || i == S_MS}};
+        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 || i == S_MS ? DMSH_VK_F_GL_DEPTH : i == S_FSALPHA ? DMSH_VK_F_ALPHA_TEST : 0, .vin_mask = i == S_VSA || i == S_VSI, .local = {i == S_MS ? 4 : st == 5, st == 5 || i == S_MS, st == 5 || i == S_MS}};
         if (st == 5) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 0, .count = 1, .reg = 0, .flags = DMSH_VK_BF_RW, .soff = 0xFFFF};
         if (i != S_FST && i != S_MS) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = 0, .soff = 0xFFFF};
+        if (i == S_FSALPHA) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SUPPORT, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = s0 + 1, .count = 1, .soff = 0xFFFF};
         if (i == S_FST || st == 5) { int buf = (SH[i].dim & DMSH_VK_DIM_MASK) == 5;
             b[nb++] = (dmsh_vk_bind){.kind = buf ? DMSH_VK_KIND_TBUF : DMSH_VK_KIND_TEX, .desc = buf ? VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .binding = st == 5 ? 2 : s0, .count = 1, .reg = 0,
                                     .skind = buf ? 0 : DMSH_VK_KIND_SAMP_TEX, .sreg = 0, .dim = SH[i].dim, .soff = buf ? 0xFFFF : 0};
@@ -90,17 +91,17 @@ static void library(void) {
             m[nm++] = (dmsh_vk_module){(uint32_t)at, n, n, d ? DMSH_VK_MOD_DUAL : DMSH_VK_MOD_BASE, DMSH_VK_CODEC_RAW, 0}; at = (at + n + 15) & ~(size_t)15; }
         e[i].mod_count = nm - e[i].mod; }
     CHECK(blo + at <= sizeof L);
-    h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; memcpy(h->chain, DMSH_CHAIN, strlen(DMSH_CHAIN)); memcpy(h->vk_chain, DMSH_VK_CHAIN, strlen(DMSH_VK_CHAIN)); memcpy(h->game, "test", getenv("DM_VK_SHLIB") ? 0 : 4); memcpy(h->inputs, "test", 4);
+    h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; memcpy(h->chain, DMSH_CHAIN, strlen(DMSH_CHAIN)); memcpy(h->vk_chain, DMSH_VK_CHAIN, strlen(DMSH_VK_CHAIN)); memcpy(h->game, "test", getenv("DM_VK_SHLIB") ? 0 : 4); memcpy(h->inputs, "test", 4); memcpy(h->abi, "test", 4);
     h->entry_count = S_N; h->entry_off = eo; h->bind_count = nb; h->bind_off = bo; h->mod_count = nm; h->mod_off = mo; h->blob_off = blo; h->blob_size = at;
     if (getenv("DM_VK_SHLIB")) { FILE *f = fopen(getenv("DM_VK_SHLIB"), "wb"); CHECK(f && fwrite(L, blo + at, 1, f) == 1 && !fclose(f)); }   // (the parts group: also the game's library)
     static vka_shlib lib; char err[200]; if (!vka_shlib_check(&lib, L, blo + at, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, NULL, err, sizeof err)) { printf("library: %s\n", err); CHECK(0); }
-    for (int i = 0; i < S_N; i++) CHECK(g_sh[i] = vka_shader_make(&lib, KEY(i)));
+    for (int i = 0; i < S_N; i++) if (i != S_TE || V.tess) CHECK(g_sh[i] = vka_shader_make(&lib, KEY(i)));
 }
 static NVNprogram *program(int vs, int fs, int cs) {   // made once per combination
-    static struct { int k; prog_t p; } c[64]; static int n; int k = (vs + 1) | (fs + 1) << 8 | (cs + 1) << 16;
+    static struct { int k; prog_t p; } c[64]; static int n; int k = (vs + 1) | (fs + 1) << 8 | (cs + 1) << 16 | g_te << 24;
     for (int i = 0; i < n; i++) if (c[i].k == k) return (NVNprogram *)&c[i].p;
     CHECK(n < 64); prog_t *p = &c[n].p; c[n++].k = k; p->magic = MAGIC('P', 'R', 'O', 'G'); p->nstage = cs >= 0 ? 1 : 2; p->serial = nvn_new_serial();
-    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[vs == S_MS ? 7 : 0] = g_sh[vs]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
+    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[vs == S_MS ? 7 : 0] = g_sh[vs]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (g_te) s.sh[4] = g_sh[S_TE]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
 }
 
 // ---------- NVN objects and recording ----------
@@ -962,7 +963,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}};
+        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);

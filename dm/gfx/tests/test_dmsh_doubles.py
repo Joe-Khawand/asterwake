@@ -76,6 +76,11 @@ def vectors(count):
         a, b = near(exponent, 3), near(1023, 3)
         out.append((a, b, near((a >> 52 & 0x7ff) + (b >> 52 & 0x7ff) - 1023, random.choice((1, 60, 120)))))
         out.append((a, near(a >> 52 & 0x7ff, 2) if random.getrandbits(1) else near(exponent, 60), near(exponent, 3)))
+    # every fraction bit random, c near the product: the low halves' products and their carries reach the result (the vectors above mostly have empty low words)
+    for _ in range(2 * count):
+        a, b = (random.getrandbits(1) << 63 | random.randint(900, 1150) << 52 | random.getrandbits(52) for _ in range(2))
+        spread = random.choice((0, 1, 3, 40))
+        out.append((a, b, random.getrandbits(1) << 63 | (a >> 52 & 0x7ff) + (b >> 52 & 0x7ff) - 1023 + random.randint(-spread, spread) << 52 | random.getrandbits(52)))
     # a product less nearly itself
     out += [(a, b, multiply_add(a, b, 0, ZERO) ^ SIGN) for a, b, _ in out[count:]]
     return [tuple(NAN if is_nan(v) else v for v in vector) for vector in out]

@@ -56,6 +56,24 @@ void main() {
 #endif
 }
 #endif
+#ifdef FSALPHA  // c[0], with the alpha test as the translator writes it: the function a constant, the reference the support buffer's first word
+layout(constant_id = 1) const uint F = 0;
+layout(set = 0, binding = 256, std140) uniform C { vec4 c[8]; } u;
+layout(set = 0, binding = 257, std140) uniform S { uvec4 w[8]; } s;
+layout(location = 0) out vec4 o0;
+void main() {
+    float a = u.c[0].a, r = uintBitsToFloat(s.w[0].x); bool ok = F == 0 || F == 8 || F == 2 && a < r || F == 3 && a == r || F == 4 && a <= r || F == 5 && a > r || F == 6 && a != r || F == 7 && a >= r;
+    if (!ok) discard; o0 = u.c[0];
+}
+#endif
+#ifdef TE       // no control shader: patch p of four columns. Every vertex lies on the bottom line but those inside the patch (z.x = 0) or on the edge v = 1 without its ends (z.x = 1), which lie on the top
+layout(quads, equal_spacing, cw) in;
+layout(set = 0, binding = 128, std140) uniform U { vec4 rect, z; } u;
+void main() {
+    vec2 c = gl_TessCoord.xy; bool x = c.x > 0 && c.x < 1, up = u.z.x > 0 ? x && c.y == 1 : x && c.y > 0 && c.y < 1;
+    gl_Position = vec4(u.rect.xy + u.rect.zw * vec2(float(gl_PrimitiveID) + c.x, up ? 1 : 0), 0.5, 1);
+}
+#endif
 #ifdef FSTEX    // the texture of slot 0 at uv
 layout(set = 0, binding = 256) uniform sampler2D t0;
 layout(location = 0) in vec4 uv;
