@@ -421,6 +421,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** (2026-11-10, not yet phone-checked) `GameActivity.onWindowFocusChanged` asks the window's root for unbuffered dispatch of the joystick source class (`View.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK)`, API 30), so each axis event reaches the host as it arrives.
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md#found-on-this-game) with a Bluetooth Sony controller ("Wireless Controller") on the Honor PNM-N49: the log shows the input path working; the lag the player felt follows the long frames and the interval-2 frames.
 
+### Full stick tilt only at the very end of the axis on Android
+
+- **Symptom:** (Android) a stick must be pushed right to its edge for a game's full tilt, or never reaches it.
+- **Cause:** `nxin_stick` gave full tilt only at 1.00 of the axis, and few sticks report all of it in every direction. The dead zone was not the cause: 10 % of the axis, applied once, the same share as a Pro Controller's own (a Joy-Con's is about 15 %).
+- **Fix:** full tilt from 0.95 of the axis (`input_map.c` `STICK_REACH`). For a stick that stops earlier: Settings › Controls › Stick sensitivity. After 5,000 stick events the log says how far the sticks came (`input: device <n>: the sticks reached …`).
+- **Check:** `t_android_input`. **Not checked:** on a device; the reporting player's controller is not known.
+- **Found on:** a player's report without a game or device named.
+
 ### History reads fill every requested entry
 
 - **Symptom:** buttons and menus work, the sticks do nothing in play (Super Mario Odyssey: its first hint, "Look Around", waited forever); an `nn::diag` abort with Result 0x2aca in the first frames of `nnMain` (Hollow Knight: Silksong, Unity 6000.0.50f1: `bt: sdk+0x514580 main+0x1296c64 …`).

@@ -30,6 +30,11 @@ Each connected gamepad is a player of its own; a left and a right Joy-Con can sh
 - **What to expect:** read when a game starts. If one Joy-Con disconnects, the other keeps the player; the game pauses when it is player 1's. Not tried with real Joy-Con yet.
 - **Default:** on.
 
+## Stick dead zone and Stick sensitivity
+- **What they do:** the dead zone is how far a controller's stick moves before the game notices (0 to 50 %, default 10 %). The sensitivity makes the rest of the way count for more or less (50 to 200 %, default 100 %). Settings > Controls, and per game.
+- **When to change them:** a higher dead zone for a stick that drifts, a lower one if small movements do nothing. A higher sensitivity if the character runs only with the stick right at its edge.
+- **What to expect:** read when a game starts.
+
 ## Rumble
 - **What it does:** the game's vibration, on the controller or on the phone when there is no controller. Per game; Settings has the default.
 - **When to toggle:** off if it is too much or drains the battery faster for you (battery effect not measured yet).

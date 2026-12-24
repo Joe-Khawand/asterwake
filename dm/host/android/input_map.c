@@ -88,12 +88,15 @@ int nxin_pad_axes(nxin_pad *p, const int *axes, const float *v, int n) {
     for (int i = 0; i < n; i++) if (!(z && (axes[i] == AA_RX || axes[i] == AA_RY))) used |= nxin_pad_axis(p, axes[i], v[i]);
     return used;
 }
+// Full tilt a little before the end of the axis: few sticks report all of it in every direction, and one that stops at 0.96 never gave a game its full tilt (a run that needs it
+// started only at the very edge, or never). A console does the same: its controllers carry a range ratio below 1 beside their dead zone (10 % on a Pro Controller, 15 % on a Joy-Con)
+#define STICK_REACH 0.95f
 void nxin_stick(float x, float y, float dz, int32_t *ox, int32_t *oy) {
     if (!(dz >= 0)) dz = 0; if (dz > 0.9f) dz = 0.9f;
     x = clamp1(x); y = clamp1(y);
     float m = sqrtf(x * x + y * y);
     if (m <= dz || m == 0) { *ox = *oy = 0; return; }
-    float s = (m - dz) / (1 - dz) / m; if (m * s > 1) s = 1 / m;   // rescaled radius, at most full tilt
+    float s = (m - dz) / (STICK_REACH - dz) / m; if (m * s > 1) s = 1 / m;   // rescaled radius, at most full tilt
     *ox = (int32_t)lrintf(x * s * DM_STICK_MAX); *oy = (int32_t)lrintf(-y * s * DM_STICK_MAX);
 }
 static void stick_gain(float g, int32_t *x, int32_t *y) {

@@ -37,11 +37,16 @@ static void t_pad(void) {
     CHECK(rx == 0 && ry == 0, "inside the dead zone: %d %d", rx, ry);
     nxin_pad_axis(&p, AA_X, 1); nxin_pad_axis(&p, AA_Y, 0); nxin_pad_out(&p, 0.1f, &b, &lx, &ly, &rx, &ry);
     CHECK(lx == DM_STICK_MAX && ly == 0, "full right: %d %d", lx, ly);
+    // a stick that stops a little short of its axis' end still reaches full tilt, and a small tilt past the dead zone a small one
+    nxin_stick(0, -0.96f, 0.1f, &lx, &ly); CHECK(lx == 0 && ly == DM_STICK_MAX, "0.96 of the axis is full tilt: %d %d", lx, ly);
+    nxin_stick(0.68f, 0.68f, 0.1f, &lx, &ly); CHECK(lx == 23170 && ly == -23170, "a diagonal of 0.96 too: %d %d", lx, ly);
+    nxin_stick(0.2f, 0, 0.1f, &lx, &ly); CHECK(lx > DM_STICK_MAX * 0.11 && lx < DM_STICK_MAX * 0.13, "a fifth of the way: %d", lx);
+    nxin_stick(0.92f, 0, 0.9f, &lx, &ly); CHECK(lx > 0 && lx < DM_STICK_MAX, "the largest dead zone leaves a range: %d", lx);
     nxin_pad_key(&p, AK_BUTTON_B, 0, 0);
     // triggers: on above 0.5, off below 0.4; the gas / brake axes count too
     {   // sensitivity: a half tilt past the dead zone doubles, a full one stays full, the direction and the dead zone stay
         nxin_pad s = {.sens = 2}; int32_t x, y, u, v;
-        nxin_pad_axis(&s, AA_X, 0.325f); nxin_pad_axis(&s, AA_RZ, -1); nxin_pad_axis(&s, AA_Z, 1);
+        nxin_pad_axis(&s, AA_X, 0.3125f); nxin_pad_axis(&s, AA_RZ, -1); nxin_pad_axis(&s, AA_Z, 1);
         nxin_pad_out(&s, 0.1f, &b, &x, &y, &u, &v);
         CHECK(abs(x - DM_STICK_MAX / 2) < 3 && !y, "sensitivity 2 doubles a quarter tilt");
         CHECK(abs(u - v) < 2 && fabs(sqrt((double)u * u + (double)v * v) - DM_STICK_MAX) < 3, "a full diagonal stays full and diagonal");

@@ -236,7 +236,15 @@ bool nxhost_input_axes(int device, const int *axes, const float *values, int n) 
     if (g_held) { pthread_mutex_unlock(&g_mu); return true; }
     // A known controller without a player (the game or the join screen let it go) connects again on a button press, as on a console, not on a stick
     int p = pad_slot_of(&g_slots, owner(device)) < 0 && known_of(device) >= 0 ? -1 : take(device, NULL, 0);
-    if (p >= 0) { nxin_pad_axes(&g_pad[p], axes, values, n); publish_pad(p); }
+    if (p >= 0) {
+        nxin_pad_axes(&g_pad[p], axes, values, n); publish_pad(p);
+        // How far the sticks come on their axes, once a controller has been played for a while: a report of "full tilt only at the edge" is answered by this line
+        static struct { int device; unsigned n; float l, r; } reach[DM_PLAYERS];
+        const nxin_pad *g = &g_pad[p]; float l = fmaxf(fabsf(g->lx), fabsf(g->ly)), r = fmaxf(fabsf(g->rx), fabsf(g->ry));
+        if (!reach[p].n || reach[p].device != device) { memset(&reach[p], 0, sizeof reach[p]); reach[p].device = device; }
+        reach[p].l = fmaxf(reach[p].l, l); reach[p].r = fmaxf(reach[p].r, r);
+        if (++reach[p].n == 5000) LOGQ(input, "input: device %d: the sticks reached %.2f (left) and %.2f (right) of their axes so far; dead zone %.2f, sensitivity %.2f", device, reach[p].l, reach[p].r, deadzone(), stick_sens());
+    }
     pthread_mutex_unlock(&g_mu);
     return true;
 }
