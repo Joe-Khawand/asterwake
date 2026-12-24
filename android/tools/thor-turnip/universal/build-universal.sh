@@ -41,6 +41,7 @@ for p in pcache-used-only cs-trim sysmem-binning query-waits a8xx/indexed-draw; 
   echo "patch $p"; git -C "$src" apply "$base/$p.patch"
 done
 echo "patch merge-speed"; git -C "$src" apply "$base/merge-speed.patch"   # large shaders compile faster, same code out: not in the build id
+echo "patch a740-fixes"; git -C "$src" apply "$base/a740-fixes.patch"   # commands only, no shader code: not in the build id, so games keep their pipelines (TU_BR_REGS=0, TU_SPILL_WFI=0 turn them off)
 sysmem_key=$(shasum -a 256 "$base/sysmem-binning.patch" | cut -c1-16)
 name=turnip-c5ef-universal meta=meta-universal.json   # (the driver's own name keeps the test builds' _oq: players' picks and pipeline caches are stored under it)
 build_id=$( { echo "$MESA_COMMIT"; cat "${ids[@]}"; } | shasum -a 1 | cut -d' ' -f1)

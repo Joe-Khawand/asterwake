@@ -1,0 +1,228 @@
+diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
+index f6fd065..01e64a1 100644
+--- a/src/freedreno/vulkan/tu_clear_blit.cc
++++ b/src/freedreno/vulkan/tu_clear_blit.cc
+@@ -5307,6 +5307,8 @@ tu_CmdClearAttachments(VkCommandBuffer commandBuffer,
+ {
+    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
+ 
++   tu_spill_wfi(cmd, &cmd->draw_cs, 0);
++
+    for (uint32_t j = 0; j < attachmentCount; j++) {
+       if ((pAttachments[j].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) == 0)
+          continue;
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index bac7983..10b170d 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -503,6 +503,32 @@ tu_add_cb_barrier_info(struct tu_cmd_buffer *cmd_buffer)
+    util_dynarray_append(&cmd_buffer->cb_control_points, barrier_info);
+ }
+ 
++/* On the Adreno 740 the vertex pipeline now and then stops for good when a
++ * draw whose VS spills to private memory and one whose VS does not are in the
++ * SPs together, so keep them apart. The cause is unknown and Qualcomm's driver
++ * is reported to hang too: a workaround, not a fix. Passes, secondaries and
++ * clears begin and end as "does not spill", because the draws around them are
++ * not known here (a pass is replayed for each tile).
++ * From ocarina-native (steinpdh, MIT), 0003-turnip-a740-wait-between-spilling-and-other-draws;
++ * the boundaries and the binning variant are ours.
++ */
++void
++tu_spill_wfi(struct tu_cmd_buffer *cmd, struct tu_cs *cs, uint8_t spill)
++{
++   if (cmd->state.last_draw_spill == spill)
++      return;
++
++   /* Only ever set by draws with the switch on. */
++   tu_cs_emit_wfi(cs);
++   cmd->state.last_draw_spill = spill;
++
++   /* Shows in a log that the workaround is at work: recorded waits. */
++   static uint32_t count;
++   uint32_t n = p_atomic_inc_return(&count);
++   if (util_is_power_of_two_nonzero(n))
++      mesa_logi("spill-wfi: %u waits recorded", n);
++}
++
+ void
+ tu7_set_thread_br_patchpoint(struct tu_cmd_buffer *cmd,
+                              struct tu_cs *cs,
+@@ -2187,6 +2213,12 @@ tu_disable_draw_states(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+    cmd->state.dirty |= TU_CMD_DIRTY_DRAW_STATE;
+ }
+ 
++static bool
++tu7_br_only_reg(uint32_t reg)
++{
++   return reg >= 0x8e00 && reg <= 0x8eff;
++}
++
+ template <chip CHIP>
+ static void
+ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
+@@ -2209,18 +2241,39 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
+       if (TU_DEBUG(NO_CONCURRENT_UNRESOLVES))
+          unresolve_mode = CONCURRENT_UNRESOLVE_MODE_DISABLED;
+ 
++      /* The RB's registers at 0x8e00-0x8eff are not in the draw context and BV
++       * may not write them: the write is refused with an AHB bus error, which
++       * the kernel logs and takes an interrupt for. RB_UNKNOWN_8E09 below is
++       * guarded already; do the same for RB_CCU_CNTL and magic_raw's.
++       * From ocarina-native (steinpdh, MIT), 0004-turnip-a7xx-rb-registers-from-br-alone.
++       */
++      if (phys_dev->br_regs)
++         tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
++                                CP_COND_REG_EXEC_0_BR);
+       tu_cs_emit_regs(cs, RB_CCU_CNTL(A7XX,
+          .gmem_fast_clear_disable =
+            !dev->physical_device->info->props.has_gmem_fast_clear,
+          .concurrent_resolve_mode = resolve_mode,
+          .concurrent_unresolve_mode = unresolve_mode,
+       ));
++      if (phys_dev->br_regs) {
++         for (size_t i = 0; i < ARRAY_SIZE(phys_dev->info->magic_raw); i++) {
++            auto magic_reg = phys_dev->info->magic_raw[i];
++            if (!magic_reg.reg)
++               break;
++            if (tu7_br_only_reg(magic_reg.reg))
++               tu_cs_emit_write_reg(cs, magic_reg.reg, magic_reg.value);
++         }
++         tu_cond_exec_end(cs);
++      }
+    }
+ 
+    for (size_t i = 0; i < ARRAY_SIZE(phys_dev->info->magic_raw); i++) {
+       auto magic_reg = phys_dev->info->magic_raw[i];
+       if (!magic_reg.reg)
+          break;
++      if (phys_dev->br_regs && tu7_br_only_reg(magic_reg.reg))
++         continue; /* above */
+ 
+       uint32_t value = magic_reg.value;
+       switch(magic_reg.reg) {
+@@ -5503,6 +5556,7 @@ tu_EndCommandBuffer(VkCommandBuffer commandBuffer)
+     * command buffers there wouldn't be any unnecessary flushes in between.
+     */
+    if (cmd_buffer->state.pass) {
++      tu_spill_wfi(cmd_buffer, &cmd_buffer->draw_cs, 0);
+       tu_clean_all_pending(&cmd_buffer->state.renderpass_cache);
+       tu_emit_cache_flush_renderpass<CHIP>(cmd_buffer);
+    }
+@@ -6536,6 +6590,7 @@ tu_CmdExecuteCommands(VkCommandBuffer commandBuffer,
+ 
+    /* Emit any pending flushes. */
+    if (cmd->state.pass) {
++      tu_spill_wfi(cmd, &cmd->draw_cs, 0);
+       tu_clean_all_pending(&cmd->state.renderpass_cache);
+       TU_CALLX(cmd->device, tu_emit_cache_flush_renderpass)(cmd);
+    } else {
+@@ -7759,6 +7814,8 @@ tu_CmdNextSubpass2(VkCommandBuffer commandBuffer,
+       return;
+    }
+ 
++   tu_spill_wfi(cmd, &cmd->draw_cs, 0);
++
+    const struct tu_subpass *subpass = cmd->state.subpass++;
+    const struct tu_subpass *new_subpass = cmd->state.subpass;
+ 
+@@ -8717,6 +8774,13 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
+    const struct tu_program_state *program = &cmd->state.program;
+    struct tu_render_pass_state *rp = &cmd->state.rp;
+ 
++   if (cmd->device->physical_device->spill_wfi) {
++      const struct tu_shader *vs = cmd->state.shaders[MESA_SHADER_VERTEX];
++      const struct ir3_shader_variant *v = vs ? vs->variant : NULL;
++      tu_spill_wfi(cmd, cs, (v && v->pvtmem_size) |
++                            (v && v->binning && v->binning->pvtmem_size) << 1);
++   }
++
+    trace_start_draw(
+       &cmd->rp_trace, &cmd->draw_cs, cmd, draw_count,
+       cmd->state.program.stage_blake3[MESA_SHADER_VERTEX],
+@@ -10998,6 +11062,7 @@ tu_CmdEndRenderPass2(VkCommandBuffer commandBuffer,
+       fdm_offsets = test_offsets;
+    }
+ 
++   tu_spill_wfi(cmd_buffer, &cmd_buffer->draw_cs, 0);
+    TU_CALLX(cmd_buffer->device, tu_emit_custom_resolve_end)(cmd_buffer);
+ 
+    tu_cs_end(&cmd_buffer->draw_cs);
+@@ -11021,6 +11086,8 @@ tu_CmdEndRendering2EXT(VkCommandBuffer commandBuffer,
+ {
+    VK_FROM_HANDLE(tu_cmd_buffer, cmd_buffer, commandBuffer);
+ 
++   tu_spill_wfi(cmd_buffer, &cmd_buffer->draw_cs, 0);
++
+    if (cmd_buffer->state.suspending) {
+       cmd_buffer->state.suspended_pass.lrz = cmd_buffer->state.lrz;
+       cmd_buffer->state.suspended_pass.lrz_write_disabled = cmd_buffer->state.rp.lrz_write_disabled;
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.h b/src/freedreno/vulkan/tu_cmd_buffer.h
+index b8ccf70..819a294 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.h
++++ b/src/freedreno/vulkan/tu_cmd_buffer.h
+@@ -676,6 +676,11 @@ struct tu_cmd_state
+    struct tu_vs_params last_vs_params;
+    bool last_draw_indexed;
+ 
++   /* Whether the VS (bit 0) and its binning variant (bit 1) of the last draw
++    * use private memory, see tu_spill_wfi().
++    */
++   uint8_t last_draw_spill;
++
+    /* Set by tu_sw_multiview_draw() while it replays a draw for a single view
+     * on devices without HW multiview. Outside of it SW multiview is never
+     * active, so ordinary draws are unaffected.
+@@ -1060,6 +1065,8 @@ VkResult tu_init_bin_preamble(struct tu_device *device);
+ template <chip CHIP>
+ void tu_init_hw_rp(struct tu_cs *cs);
+ 
++void tu_spill_wfi(struct tu_cmd_buffer *cmd, struct tu_cs *cs, uint8_t spill);
++
+ void
+ tu7_set_thread_br_patchpoint(struct tu_cmd_buffer *cmd,
+                              struct tu_cs *cs,
+diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
+index 8fbb0ad..adf3f21 100644
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -1081,9 +1081,11 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
+             "turnip Mesa driver");
+    memset(p->driverInfo, 0, sizeof(p->driverInfo));
+    snprintf(p->driverInfo, VK_MAX_DRIVER_INFO_SIZE,
+-            "Mesa " PACKAGE_VERSION MESA_GIT_SHA1 "%s%s",
++            "Mesa " PACKAGE_VERSION MESA_GIT_SHA1 "%s%s%s%s",
+             TU_DEBUG_START(SYSMEM) ? " [tu-sysmem-v1]" : "",
+-            tu_supports_oq_wfi(pdevice->info) ? " [tu-oq-wfi]" : "");
++            tu_supports_oq_wfi(pdevice->info) ? " [tu-oq-wfi]" : "",
++            pdevice->br_regs ? " [br-regs]" : "",
++            pdevice->spill_wfi ? " [spill-wfi]" : "");
+    p->conformanceVersion = (VkConformanceVersion) {
+       .major = 1,
+       .minor = 4,
+@@ -1854,6 +1856,12 @@ tu_physical_device_init(struct tu_physical_device *device,
+       device->dev_info = info;
+       device->info = &device->dev_info;
+       device->oq_wfi = tu_oq_wfi_mode(&info);
++      /* Tested on the Adreno 740 alone, so on by default only there.
++       * TU_BR_REGS=0 and TU_SPILL_WFI=0 give the old commands back.
++       */
++      const bool a740 = (uint32_t) device->dev_id.chip_id == 0x43050a01;
++      device->br_regs = info.chip == 7 && debug_get_bool_option("TU_BR_REGS", a740);
++      device->spill_wfi = a740 && debug_get_bool_option("TU_SPILL_WFI", true);
+ 
+       /* MSM has PC_CHICKEN_BITS_3 b20 set and firmware with the fix. */
+       if (!is_kgsl(instance))
+diff --git a/src/freedreno/vulkan/tu_device.h b/src/freedreno/vulkan/tu_device.h
+index 0de7576..f3e9293 100644
+--- a/src/freedreno/vulkan/tu_device.h
++++ b/src/freedreno/vulkan/tu_device.h
+@@ -186,6 +186,8 @@ struct tu_physical_device
+    struct fd_dev_info dev_info;
+    const struct fd_dev_info *info;
+    uint8_t oq_wfi; /* 0 per query, 1 per primary sysmem pass, 2 per primary pass with predicate ordering */
++   bool br_regs; /* TU_BR_REGS: RB registers at 0x8e00-0x8eff are written by BR alone (A7XX) */
++   bool spill_wfi; /* TU_SPILL_WFI: wait for idle between draws whose VS spills and draws whose VS does not (Adreno 740) */
+ 
+    int msm_major_version;
+    int msm_minor_version;
