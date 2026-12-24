@@ -3550,6 +3550,7 @@ typedef struct { uint64_t f, end_ns; double fr, nv, make_ms, up_mb, up_ms; unsig
 // the GPU's at print time
 __attribute__((weak)) void mtl_frame_extra(uint64_t f, char *out, size_t n) { (void)f; if (n) out[0] = 0; }
 __attribute__((weak)) void mtl_gpu_extra(uint64_t f, char *out, size_t n) { (void)f; if (n) out[0] = 0; }
+__attribute__((weak)) void dm_host_helper_qos(plat_qos_t q) { (void)q; }   // (the host's hle_thread.c)
 __attribute__((weak)) int dm_guest_wait_take(uint64_t *total_ns, uint64_t *max_ns, uint64_t *sleep_ns, uint64_t *native_ns, char *what, size_t n) { (void)total_ns; (void)max_ns; (void)sleep_ns; (void)native_ns; if (n) what[0] = 0; return 0; }   // (the host's hle_thread.c: this thread's guest waits)
 __attribute__((weak)) void dm_fs_time(uint64_t *open_ns, uint64_t *read_ns, uint64_t *read_bytes) { if (open_ns) *open_ns = 0; if (read_ns) *read_ns = 0; if (read_bytes) *read_bytes = 0; }   // (the host's hle_fs.c; graphics unit tests link without it)
 static lf_rec g_lf[LFN];
@@ -4042,6 +4043,7 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
         int lag = 0; for (int i = 0; i < lag_k; i++) if (o->presents % (uint64_t)lag_n[i] < (uint64_t)lag_run[i]) lag += lag_ms[i];
         if (lag) usleep((useconds_t)lag * 1000);
     }
+    dm_host_helper_qos(PLAT_QOS_USER_INITIATED);   // the thread that presents
     gfx_enter();
     uint64_t t0 = now_ns();
 #ifdef __ANDROID__

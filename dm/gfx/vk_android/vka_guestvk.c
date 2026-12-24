@@ -294,6 +294,7 @@ GVKB(vkAcquireNextImageKHR, VkResult, VkDevice d, VkSwapchainKHR s, uint64_t tim
 }
 GVKB(vkAcquireNextImage2KHR, VkResult, VkDevice d, const VkAcquireNextImageInfoKHR *i, uint32_t *idx) { return h_vkAcquireNextImageKHR(d, i->swapchain, i->timeout, i->semaphore, i->fence, idx); }
 void vka_present_image(uint64_t tk, vka_img *im, double period_s, const int crop[4]);   // vka_present.c
+void dm_host_helper_qos(plat_qos_t q);   // hle_thread.c
 GVKB(vkQueuePresentKHR, VkResult, VkQueue q, const VkPresentInfoKHR *pi) {
     atomic_store(&g_shown_ns, now()); atomic_fetch_add(&g_shown, 1);
     (void)q; static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static const uint64_t zero[8]; int crop[4]; dm_vi_layer_crop(crop);
@@ -303,6 +304,7 @@ GVKB(vkQueuePresentKHR, VkResult, VkQueue q, const VkPresentInfoKHR *pi) {
     VkResult r = VK_SUCCESS; uint32_t left = pi->waitSemaphoreCount; const VkSemaphore *w = pi->pWaitSemaphores;
     for (; left > 8 && !r; left -= 8, w += 8) r = vka_submit(VK_NULL_HANDLE, 0, 8, w, zero, all, VK_NULL_HANDLE);
     if (!r) { uint64_t fence = vka_fence_next(); r = vka_submit(VK_NULL_HANDLE, fence, left, w, zero, all, VK_NULL_HANDLE); vka_fence_post(fence, NULL, 0, NULL); }
+    dm_host_helper_qos(PLAT_QOS_USER_INITIATED);   // the thread that presents
     for (uint32_t i = 0; i < pi->swapchainCount; i++) {
         chain_t *c = (chain_t *)pi->pSwapchains[i]; uint32_t k = pi->pImageIndices[i];
         if (!r && k < c->n) {

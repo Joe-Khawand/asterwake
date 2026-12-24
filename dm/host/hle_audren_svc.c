@@ -126,6 +126,7 @@ void *dm_pcmout_open(int channels);
 void dm_pcmout_close(void *out);
 void dm_pcmout_start(void *out);
 int dm_pcmout_append(void *out, void *block);
+void dm_host_helper_qos(plat_qos_t q);   // hle_thread.c
 void *dm_pcmout_released(void *out);
 void dm_pcmout_wait(void *out, int ms);
 int svc_thread(int num, uint64_t *regs);
@@ -396,6 +397,7 @@ static void commit_voice(aud_renderer *r, unsigned i) {
     }
 }
 static Result request_update(aud_renderer *r, const aud_request *req) {
+    dm_host_helper_qos(PLAT_QOS_USER_INITIATED);   // the game's thread that feeds the sound
     if (!buffer_fits(req->input, r->input.total) || !buffer_fits(req->output, r->output.total)) return AUD_BAD_UPDATE;
     if (dm_guest_read_checked(req->input.addr, r->next->header, r->input.total)) return AUD_BAD_ADDRESS;
     pthread_mutex_lock(&r->lock);

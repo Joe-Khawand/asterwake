@@ -207,6 +207,8 @@ static void aff_check(void) {
     if (l != l_was || (l && wns() - l_t > 1000000000ull)) { aff_lanes(l, l != l_was); l_was = l; l_t = wns(); }   // again each second: threads the game starts later, and after Android's or DM_VK_AFF_ALL's reset
     if (r != r_was) { r_was = r; r_t = 0; if (r >= 0) { aff_set(0, r ? (unsigned)r : ~0u); VLOG("DM_VK_AFF_REPLAY=%#x", (unsigned)r); } }
     if (r < 0 && wns() - r_t > 100000000ull) { aff_top_keep(); r_t = wns(); }
+    static uint32_t e_gen; uint32_t g = atomic_load(&vka_env_gen);   // DM_QOS_EDGES may be set while the game runs
+    if (e_gen != g) { char e[32]; e_gen = g; dm_qos_edges(vka_env_str("DM_QOS_EDGES", e, sizeof e) ? e : NULL); }
     if (p < -20 || p > 0) p = 0;
     if (p != p_was || (p && wns() - p_t > 1000000000ull)) { lead_nice(p, p != p_was); p_was = p; p_t = wns(); }   // again each second: threads the game starts later, and what else sets a priority
 }

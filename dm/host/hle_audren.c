@@ -638,12 +638,14 @@ HLE_FORCE("_ZN2nn5audio6server17AudioRenderSystem29ExecuteAudioRendererRendering
 // Batman: Arkham Asylum's opening movie at 16 fps), and the voices ran ahead of the clock (Fire Emblem: Three Houses). The update now runs the SDK's Update and clears a->ev
 // holding the renderer's lock, which the render thread holds over its render and the SDK's signal (render_main): the console's ordering, with no render and no wait in RequestUpdate.
 // A driver that waits on the event only when no wave buffer came back (DRAGON QUEST XI S's CoreAudioOut, main+0x442c5c0) is paced by the 5 ms renders again
+void dm_host_helper_qos(plat_qos_t q);   // hle_thread.c
 HLE_FORCE("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm", "renderer update: run the SDK's update and clear the renderer event, atomically against rendering, as Horizon's service does",
           Result, h_ars_Update, uint8_t *sys, void *o, size_t on, void *p, size_t pn, const void *in, size_t inn) {
     static Result (*orig)(void *, void *, size_t, void *, size_t, const void *, size_t); if (!orig) orig = gsym("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm");
     // The update's own renderer: its counts, lock and event, in every a-> below
     ar_t *a = ar_of_sys(sys);
     if (!a) return orig(sys, o, on, p, pn, in, inn);   // two renderers just opened, neither has rendered nor been updated yet: not known which one this is
+    dm_host_helper_qos(PLAT_QOS_USER_INITIATED);   // the game's thread that feeds the sound
     uint64_t u = atomic_fetch_add(&a->updates, 1) + 1;
     dm_host_mutex_lock(&a->mu);
     uint64_t r = atomic_load(&a->renders);

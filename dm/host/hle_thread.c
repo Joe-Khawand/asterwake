@@ -77,7 +77,7 @@ typedef struct thr {
     uint64_t yrun_svc, yrun_t0, yrun_sig, yrun_sig2, poll_ret;   // Current run of yields: nsvc of the last yield, when the run began, and the caller's x19–x28 at the last two yields (a run lasts while no other SVC comes between two yields and those registers match one of the last two, thr_yield); when the last yield or short timed-out wait returned (poll_wait_begin)
     plat_thread_t mport;       // Host thread (to get CPU time, to stop it for a dump)
     _Atomic int qos_pending;   // SetThreadPriority from another thread changed prio: the thread applies the new class at its next SVC (only a thread can set its own QoS)
-    uint32_t qos;
+    uint32_t qos, qos_min;     // its class, and the least it may have whatever its priority: what the thread does for the frame or the sound asks for it (dm_host_helper_qos)
     // Pausing (SetThreadActivity, used by IL2CPP's garbage collector to stop the world): pause_req = requested, paused = stopped; when stopped inside an SVC the context comes from the gate frame svc_regs (registered on SVC entry),
     // when stopped in guest code the signal handler saves it into ctx_*; pcv lets the requester wait for "stopped" and the paused thread wait for "resume"
     _Atomic int pause_req; int paused;
@@ -519,14 +519,26 @@ void guest_thread_set_id(uint64_t id);   // thread.c: the thread's ID in its TLR
 void guest_gate_stack(int own_stack);   // thread.c: the thread's gate slot and the stack its SVCs run on
 // Switch priority → QoS class (DM_QOS_MAP=1; on by default on Android, where Ocarina of Time ran with it since 1.3.4; off elsewhere). Otherwise every guest thread runs at user-interactive
 // whatever its priority, and the performance controller keeps all of them on fast cores at high clocks. Bands: priority <= e1 (the main thread is 44) user-interactive, <= e2 user-initiated,
-// above that utility; DM_QOS_EDGES=e1,e2 moves them (default 44,59). Read once in svc_thread_main_init, before any other guest thread exists
-static int g_qos_map, g_qos_e1 = 44, g_qos_e2 = 59;
+// above that utility; DM_QOS_EDGES=e1,e2 moves them (default 44,59; on Android also while the game runs, vka_worker.c). 44,44 puts every thread the game itself ranks behind its main thread
+// (loading, decompression) behind the threads that make the frame, as a console does; the ones that present or feed the sound keep user-initiated (dm_host_helper_qos)
+enum { QOS_E1 = 44, QOS_E2 = 59 };
+static int g_qos_map, g_qos_e1 = QOS_E1, g_qos_e2 = QOS_E2;   // the edges: under G once a second guest thread exists
+void dm_qos_edges(const char *e) {   // "e1,e2"; NULL, empty or malformed: the default. Each thread takes its new class at its next SVC
+    int e1 = QOS_E1, e2 = QOS_E2, n = 0, behind = 0;
+    if (e && *e && (sscanf(e, "%d,%d", &e1, &e2) != 2 || e1 > e2)) { LOG("[RED] DM_QOS_EDGES=%s: not two rising priorities, %d,%d instead", e, QOS_E1, QOS_E2); e1 = QOS_E1; e2 = QOS_E2; }
+    pthread_mutex_lock(&G);
+    int changed = e1 != g_qos_e1 || e2 != g_qos_e2;
+    g_qos_e1 = e1; g_qos_e2 = e2;
+    if (changed) for (thr_t *t = g_all; t; t = t->all) if (!t->exited) { n++; behind += t->prio > e2 && !t->qos_min; atomic_store(&t->qos_pending, 1); }
+    pthread_mutex_unlock(&G);
+    if (changed && g_qos_map) LOG("DM_QOS_EDGES=%d,%d: %d of %d game threads now behind the others", e1, e2, behind, n);
+}
 static void qos_map_init(void) {
-    const char *e = getenv("DM_QOS_MAP"), *d = getenv("DM_QOS_EDGES"); g_qos_map = e && atoi(e);
+    const char *e = getenv("DM_QOS_MAP"); g_qos_map = e && atoi(e);
 #ifdef __ANDROID__
     if (!e || !*e) g_qos_map = 1;
 #endif
-    if (d) sscanf(d, "%d,%d", &g_qos_e1, &g_qos_e2);
+    dm_qos_edges(getenv("DM_QOS_EDGES"));
     if (g_qos_map) LOG("DM_QOS_MAP=1: guest threads get QoS by priority (≤%d interactive, ≤%d user-initiated, the rest utility)", g_qos_e1, g_qos_e2);
 }
 int dm_qos_map_on(void) { return g_qos_map; }
@@ -535,11 +547,18 @@ static plat_qos_t prio_qos(int prio) {
     return prio <= g_qos_e1 ? PLAT_QOS_USER_INTERACTIVE : prio <= g_qos_e2 ? PLAT_QOS_USER_INITIATED : PLAT_QOS_UTILITY;
 }
 static void qos_apply(thr_t *t) {   // on the thread itself, holding G (prio and qos are shared with scheduler readers)
-    plat_qos_t q = prio_qos(t->prio);
+    plat_qos_t q = prio_qos(t->prio); if ((uint32_t)q < t->qos_min) q = (plat_qos_t)t->qos_min;
     if ((uint32_t)q != t->qos && !plat_qos_set_self(q)) t->qos = (uint32_t)q;
 }
-// A host helper thread (audio notify / silent sink, vsync, movie decode) created from a guest thread inherits that thread's class; under DM_QOS_MAP it sets its own instead
-void dm_host_helper_qos(plat_qos_t q) { if (g_qos_map) plat_qos_set_self(q); }
+// A host helper thread (audio notify / silent sink, vsync, movie decode) created from a guest thread inherits that thread's class; under DM_QOS_MAP it sets its own instead.
+// On one of the game's own threads: from now on at least this class, whatever the priority the game gave it (the thread that presents is Ocarina of Time's priority 45, a sound thread often 59)
+void dm_host_helper_qos(plat_qos_t q) {
+    if (!g_qos_map) return;
+    thr_t *t = pthread_getspecific(g_keythr);
+    if (!t) { plat_qos_set_self(q); return; }
+    if (t->qos_min >= (uint32_t)q) return;   // written by the thread itself only
+    pthread_mutex_lock(&G); t->qos_min = (uint32_t)q; qos_apply(t); pthread_mutex_unlock(&G);
+}
 int dm_guest_pinned(int *tid, int *core, int *prio, int cap) {
     int n = 0;
     pthread_mutex_lock(&G);

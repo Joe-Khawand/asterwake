@@ -5,6 +5,7 @@
 #define HLE_FORCE(mangled, why, ret, name, ...) static ret name(__VA_ARGS__)
 #undef HLE_FORCE_BIG
 #define HLE_FORCE_BIG HLE_FORCE
+void dm_host_helper_qos(plat_qos_t q) { (void)q; }
 #include "../hle_sf.c"
 #include "../hle_audren.c"
 #include "../hle_audren_svc.c"

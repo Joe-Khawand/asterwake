@@ -104,6 +104,7 @@ void dm_guest_thread_join(void *tt) {
 }
 uint64_t g_t0_ns; uint64_t now_ns(void) { return 0; }
 module_t *module_of(const void *p) { (void)p; return NULL; }
+void dm_host_helper_qos(plat_qos_t q) { (void)q; }
 __thread _Atomic int dm_host_work;   // dm.h's host-work count (hle_thread.c), which the render lock's waiters raise
 void *dm_pcmout_open(int ch) { (void)ch; return NULL; }
 void dm_pcmout_close(void *k) { (void)k; }
