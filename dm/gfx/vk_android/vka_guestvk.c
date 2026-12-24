@@ -221,7 +221,7 @@ GVK(vkCreateViSurfaceNN, VkResult, VkInstance i, const vi_surface_info *ci, cons
 GVK(vkDestroySurfaceKHR, void, VkInstance i, VkSurfaceKHR s, const VkAllocationCallbacks *a) { (void)i; (void)a; free((void *)s); }
 GVK(vkGetPhysicalDeviceSurfaceSupportKHR, VkResult, VkPhysicalDevice pd, uint32_t fam, VkSurfaceKHR s, VkBool32 *ok) { (void)pd; (void)s; *ok = fam == 0; return VK_SUCCESS; }
 GVK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR, VkResult, VkPhysicalDevice pd, VkSurfaceKHR s, VkSurfaceCapabilitiesKHR *c) {
-    (void)pd; (void)s; int dock = dm_opmode();
+    (void)pd; (void)s; int dock = dm_sizemode();
     *c = (VkSurfaceCapabilitiesKHR){.minImageCount = 2, .maxImageCount = NIMG, .currentExtent = {dock ? 1920 : 1280, dock ? 1080 : 720}, .minImageExtent = {1, 1}, .maxImageExtent = {3840, 2160}, .maxImageArrayLayers = 1,
         .supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR | VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR, .currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,   // (Super Mario Galaxy asserts without INHERIT)
         .supportedCompositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,

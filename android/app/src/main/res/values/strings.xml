@@ -321,6 +321,8 @@
     <string name="game_error_reported">The game reported an error.</string>
     <string name="game_save_storage_full">Storage is full. Your progress was not saved.</string>
     <string name="game_save_not_written">Your progress could not be saved.</string>
+    <string name="game_touch_on">Touch now works: the game runs in handheld mode. To go back, choose “%2$s” under “%1$s” in the game’s settings.</string>
+    <string name="game_touch_smaller">This game takes touch only in handheld mode, with a smaller picture. To use it, choose “%2$s” under “%1$s” in the game’s settings.</string>
     <string name="game_extra_environment">Extra environment</string>
     <string name="game_for_this_game_only_default">For this game only. Default follows Settings.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Frame generation (Lossless Scaling, your own Lossless.dll)</string>

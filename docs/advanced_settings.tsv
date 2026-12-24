@@ -191,6 +191,7 @@ DM_MEASURE_LOCK	developer	Diagnostics			text			both
 DM_MEMSTAT	internal	Diagnostics			text			both						Mac or iOS only	
 DM_MEMSTAT_DUMP	developer	Diagnostics			text			both							
 DM_MEM_ALIAS_TRIAL	developer	Memory			text			both							
+DM_MEM_ASK_BACK	developer	Memory			text			both							
 DM_MEM_CAP_GB	internal	Memory			text			both						Mac or iOS only	
 DM_MEM_COOL_BELOW_MB	developer	Memory			text			both							
 DM_MEM_COOL_MB	developer	Memory			text			both							
@@ -535,6 +536,7 @@ DM_THR	developer	Diagnostics			text			both
 DM_THRCPU	internal	Diagnostics			text			both						Mac or iOS only	
 DM_TIME	developer	Game			text			both							
 DM_TIME_OFFSET	developer	Game			text			both							
+DM_TOUCH_DOCKED	developer	Input			text			both							
 DM_TOUCH_HAPTICS	developer	Input			text			both							
 DM_TOUCH_LOG	developer	Diagnostics			text			both							
 DM_TZ	developer	Game			text			both							

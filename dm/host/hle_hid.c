@@ -116,6 +116,7 @@ static void *keys_main(void *arg) {
 static _Atomic int g_sync_on; static pthread_mutex_t g_sync_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_sync_next, g_sync_held;   // the next step to press; whether g_steps[g_sync_next - 1] is held
 static int keys_framed(void) { for (int i = 0; i < g_nsteps; i++) if (!g_steps[i].frame || !g_steps[i].fhold) return 0; return g_nsteps > 0; }
+static _Atomic uint64_t g_pads_first, g_pads_last;   // the game's first and latest read of player 1's controller (touch_tapped_at)
 static void keys_sync(void) {
     if (!atomic_load_explicit(&g_sync_on, memory_order_acquire)) return;
     if (atomic_load(&g_keys_stop)) { atomic_store(&g_sync_on, 0); script_set(0, 0, 0, 0, 0); dm_touch_script(NULL, 0); return; }
@@ -562,6 +563,8 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
     uint64_t b = 0; int32_t a[4] = {0};
     if (!pl) {
         keys_sync();   // DM_KEYS frame steps due in this frame, before the read
+        uint64_t t = now_ns(); atomic_store_explicit(&g_pads_last, t, memory_order_relaxed);
+        if (!atomic_load_explicit(&g_pads_first, memory_order_relaxed)) atomic_store_explicit(&g_pads_first, t, memory_order_relaxed);
         b = atomic_load(&g_btn) | atomic_exchange(&g_latch, 0);
         uint64_t k = atomic_load(&g_axes); for (int i = 0; i < 4; i++) a[i] = ax(k, i);
     }
@@ -1332,28 +1335,56 @@ HLE_FORCE("_ZN2nn3hid24ShowControllerStrapGuideERKNS0_13StrapGuideArgE", "strap 
 HLE_FORCE("_ZN2nn3hid28ShowControllerFirmwareUpdateERKNS0_27ControllerFirmwareUpdateArgE", "controller firmware update applet; not shown by the host", Result, h_hid_FwUpd, const void *arg) { DM_APPLET("controller firmware update"); (void)arg; return RES_OK; }
 
 // Touch screen: TouchScreenState<N> = { int64 sampling number; int32 count; int32 reserved; TouchState[N] }, filled from the front end's touch points (hle_touch.c touch_states:
-// the Mac's mouse, the iPhone touches no gamepad control takes, DM_KEYS taps) in handheld mode, as on the Switch, whose screen is out of reach when docked: a game may read touches
-// without checking the mode, so in console mode the state stays empty (only the header is written). Super Mario Galaxy's pointer is the touch screen in handheld mode
+// the Mac's mouse, the phone touches no gamepad control takes, DM_KEYS taps). A docked Switch's screen is out of reach, a phone's never is, so a finger on the picture has to mean
+// something in console mode too (docs/reference/services.md, "Touch does nothing in console mode"; DM_TOUCH_DOCKED=0: nothing, as on a docked Switch):
+//   - a game that reads touches in console mode as well gets them;
+//   - a game that takes touch and has not read it once in console mode (its pointer is a Joy-Con's gyro there, or it takes buttons only) is taken to handheld mode by two taps in a row on
+//     the picture, away from the on-screen buttons (input_map.h nxin_taps), and back if that turns out wrong (oe_touch.h).
+// ponytail: a game that reads touches in console mode only to ignore them stays docked; the player's Console mode setting covers it
 int touch_states(void *out, int max, int n, uint64_t now_ns, int on);
+int dm_touch_undock(void);   // hle_oe.c
+#define PADS_FIRST_NS 10000000000ull   // the game has read its controllers this long without a look at the touch screen: it does not read touches in console mode
+#define PADS_READ_NS 1000000000ull     // and still reads them (a loading game reads neither)
+static _Atomic int g_touch_used;                                 // the game connected the touch screen or the gesture recognizer
+static _Atomic int g_touch_docked_read; static _Atomic unsigned g_touch_hand_reads;   // it read touches in console mode; reads in handheld mode
+static int touch_docked(void) { static _Atomic int on = -1; if (on < 0) { const char *e = getenv("DM_TOUCH_DOCKED"); on = !(e && *e && !atoi(e)); } return on; }
+static int touch_reach(void) {   // for a read: whether the game gets the touch points
+    if (dm_opmode() == 0) { atomic_fetch_add_explicit(&g_touch_hand_reads, 1, memory_order_relaxed); return 1; }
+    atomic_store_explicit(&g_touch_docked_read, 1, memory_order_relaxed);
+    return touch_docked();
+}
+unsigned dm_touch_hand_reads(void) { return atomic_load_explicit(&g_touch_hand_reads, memory_order_relaxed); }
+static _Atomic int g_takes_touch = -1;
+static int takes_touch(void) {   // its code calls a read of the touch screen or of the gestures, and it connected one of them
+    int in = g_takes_touch;
+    if (in < 0) g_takes_touch = in = dm_game_imports("_ZN2nn3hid19GetTouchScreenState") || dm_game_imports("_ZN2nn3hid20GetTouchScreenStates") || dm_game_imports("_ZN2nn3hid16GetGestureStates");
+    return in && atomic_load(&g_touch_used);
+}
+static void touch_tapped_at(uint64_t now) {
+    uint64_t first = atomic_load_explicit(&g_pads_first, memory_order_relaxed), last = atomic_load_explicit(&g_pads_last, memory_order_relaxed);
+    if (!touch_docked() || dm_opmode() == 0 || atomic_load(&g_touch_docked_read) || !first || now - first < PADS_FIRST_NS || (last < now && now - last > PADS_READ_NS) || !takes_touch()) return;
+    if (dm_touch_undock()) LOG("hid: taps on the picture, and the game has not read its touch screen in console mode: handheld mode on trial (DM_TOUCH_DOCKED)");
+}
+void dm_touch_tapped(void) { touch_tapped_at(now_ns()); }   // the front end: two taps in a row on the picture
 static int touch_read(void *s, int max, int n) {
     keys_sync();   // DM_KEYS frame steps due in this frame (their touches), before the read
-    return touch_states(s, max, n, now_ns(), dm_opmode() == 0);
+    return touch_states(s, max, n, now_ns(), touch_reach());
 }
-HLE_FORCE("_ZN2nn3hid21InitializeTouchScreenEv", "connect to the hid touch screen; the host takes touch points from the front end", void, h_hid_InitTouch, void) {}
+HLE_FORCE("_ZN2nn3hid21InitializeTouchScreenEv", "connect to the hid touch screen; the host takes touch points from the front end", void, h_hid_InitTouch, void) { atomic_store(&g_touch_used, 1); }
 // SDK 18 overload with two ints (Super Mario Galaxy); the SDK's own one opens the hid service and aborts in sm::Initialize
-HLE_FORCE("_ZN2nn3hid21InitializeTouchScreenEii", "connect to the hid touch screen (SDK 18 two-argument version); the host takes touch points from the front end", void, h_hid_InitTouch2, int a, int b) { (void)a; (void)b; }
+HLE_FORCE("_ZN2nn3hid21InitializeTouchScreenEii", "connect to the hid touch screen (SDK 18 two-argument version); the host takes touch points from the front end", void, h_hid_InitTouch2, int a, int b) { (void)a; (void)b; atomic_store(&g_touch_used, 1); }
 #define TOUCH(N) \
-    HLE_FORCE("_ZN2nn3hid19GetTouchScreenStateILm" #N "EEEvPNS0_16TouchScreenStateIXT_EEE", "touch screen current state (touch points only in handheld mode)", void, h_hid_Touch1_##N, void *s) { touch_read(s, N, 1); } \
-    HLE_FORCE("_ZN2nn3hid20GetTouchScreenStatesILm" #N "EEEiPNS0_16TouchScreenStateIXT_EEEi", "touch screen states, newest first (touch points only in handheld mode)", int, h_hid_TouchN_##N, void *s, int n) { return touch_read(s, N, n); }
+    HLE_FORCE("_ZN2nn3hid19GetTouchScreenStateILm" #N "EEEvPNS0_16TouchScreenStateIXT_EEE", "touch screen current state", void, h_hid_Touch1_##N, void *s) { touch_read(s, N, 1); } \
+    HLE_FORCE("_ZN2nn3hid20GetTouchScreenStatesILm" #N "EEEiPNS0_16TouchScreenStateIXT_EEEi", "touch screen states, newest first", int, h_hid_TouchN_##N, void *s, int n) { return touch_read(s, N, n); }
 TOUCH(1) TOUCH(2) TOUCH(3) TOUCH(4) TOUCH(5) TOUCH(6) TOUCH(7) TOUCH(8) TOUCH(9) TOUCH(10) TOUCH(11) TOUCH(12) TOUCH(13) TOUCH(14) TOUCH(15) TOUCH(16)
-// Gestures: recognized from the same touch points (hle_touch.c gesture_fill), so only in handheld mode too
+// Gestures: recognized from the same touch points (hle_touch.c gesture_fill), in console mode as the touches
 int gesture_fill(void *out, int n, uint64_t now_ns);
-HLE_FORCE("_ZN2nn3hid17InitializeGestureEv", "connect to the hid gesture recognizer; the host recognizes gestures from the touch points", void, h_hid_InitGesture, void) {}
+HLE_FORCE("_ZN2nn3hid17InitializeGestureEv", "connect to the hid gesture recognizer; the host recognizes gestures from the touch points", void, h_hid_InitGesture, void) { atomic_store(&g_touch_used, 1); }
 // Two-argument overload (PRAGMATA, SDK 20.5.15): the SDK's own one opens the hid service and aborts in sm::Initialize (Result 0xe15), as the touch screen's did
-HLE_FORCE("_ZN2nn3hid17InitializeGestureEii", "connect to the hid gesture recognizer (two-argument version); the host recognizes gestures from the touch points", void, h_hid_InitGesture2, int a, int b) { (void)a; (void)b; }
-HLE_FORCE("_ZN2nn3hid16GetGestureStatesEPNS0_12GestureStateEi", "gesture states, newest first (handheld mode: recognized from the touch points; console mode: none)", int, h_hid_Gestures, void *out, int n) {
+HLE_FORCE("_ZN2nn3hid17InitializeGestureEii", "connect to the hid gesture recognizer (two-argument version); the host recognizes gestures from the touch points", void, h_hid_InitGesture2, int a, int b) { (void)a; (void)b; atomic_store(&g_touch_used, 1); }
+HLE_FORCE("_ZN2nn3hid16GetGestureStatesEPNS0_12GestureStateEi", "gesture states, newest first, recognized from the touch points", int, h_hid_Gestures, void *out, int n) {
     keys_sync();
-    return dm_opmode() == 0 ? gesture_fill(out, n, now_ns()) : 0;
+    return touch_reach() ? gesture_fill(out, n, now_ns()) : 0;
 }
 
 // Six-axis details: the current state, at rest unless shaking, fusion off

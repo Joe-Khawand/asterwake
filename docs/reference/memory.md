@@ -376,6 +376,15 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Fix:** on for every game (`hle_svc.c`; profile key `mem_map_limit off` turns it off): a map past the pool fails with ResultLimitReached, and the used memory `GetInfo` reports counts the mapped pages, as on Horizon (without that, the startup probe itself, sized as total − used, was refused).
 - **Found on:** [Pokémon Legends: Z-A](../../dm/games/0100F43008C44000/README.md) (2.0.2, SDK 19.3.11; one boot). Measured: one refused 4 MB map, the 3.15 GB unmap, the same map again. [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) (1.8.0): its virtual address heap sizes its free space by `QueryMemoryInfo` total − used, so it lets its blocks go only when the used memory counts the mapped pages (kartnative and plumber-racer-2 set the key on 1.0.0).
 
+### Freed pages the SDK keeps mapped while the device runs out of memory
+
+- **Symptom:** Android closes a game that has freed much of what it holds: the alias region's mapped total never falls.
+- **Cause:** `nn::mem`'s heap marks freed pages "free, still mapped" and gives them back only when a map fails (`TlsHeapCentral::AllocPhy_`: unmap every such page, map again). A console fills its pool and gets there; a phone runs out before it.
+- **Fix:** for every game (`hle_svc.c` `alloc_phy`): while MemAvailable is under an eighth of RAM (a device of 12 GB or less; 512 MiB on a larger one), one map inside `AllocPhy_` is refused as if the pool were full. If the SDK had nothing to give back, the function is called again without a refusal, so the game never sees a failure. At most every 5 s, every 60 s after one that brought back under 64 MiB. An SDK that does not export the function is left alone. `DM_MEM_ASK_BACK=0` turns it off.
+- **Also by free memory:** on the 12 GB class a memory pool of 256 MiB or more that would leave less than a quarter of RAM if placed whole is placed by parts (`vka_lowram.h` `vklr_pool_part_mb`).
+- **Not general:** telling the game a smaller pool (`low_ram_app_pool_mb`). It works for Fire Emblem Fortune's Weave, but Mario Kart World mapped more with it and was still closed. The texture cache's limit already follows the free memory (`vka_texlimit.h`), so its fixed ceiling needs no rule.
+- **Check:** `t_svc_memory` (`ask_back`), `t_android_lowram` (`pool_checks`). Read from Ocarina of Time's SDK only; no device run, so neither the memory saved nor a hitch from it is measured. The profile's three keys stay until then.
+
 ### Unmapped guest memory stays resident
 
 - **Symptom:** after a large `UnmapPhysicalMemory` or heap shrink, RAM does not come back. `phys_footprint` may still fall, so it hides this: the `guest` class in `DM_MEMSTAT` shows the real figure.

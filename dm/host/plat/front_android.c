@@ -29,6 +29,7 @@ void front_save_failed(int err) {
     LOG("[RED] front end: a save was not written (errno=%d)", err);
     android_message(err == ENOSPC || err == EDQUOT ? NXHOST_MESSAGE_SAVE_FULL : NXHOST_MESSAGE_SAVE_FAILED, "", "");
 }
+void front_touch_mode(int in_hand) { android_message(in_hand ? NXHOST_MESSAGE_TOUCH_ON : NXHOST_MESSAGE_TOUCH_SMALLER, "", ""); }
 int main(int argc, char **argv);
 // The launcher (android/app) calls this on a thread of its own with an 8 MB stack, which is not attached to ART. Heap pointer tagging goes off first: Bionic's malloc hands
 // out pointers with a tag in the top byte (0xb4) since Android 11, and the host gives malloc'd blocks to the guest (its TLS and thread-local region, the libc passthrough),

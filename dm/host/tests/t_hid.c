@@ -32,7 +32,10 @@ static void touch_to(const dm_touch *t, int n) { if (n > 0) { touch_new |= !touc
 void (*_Atomic dm_touch_observer)(const dm_touch *t, int n);
 void dm_touch_set(const dm_touch *t, int n) { touch_to(t, n); void (*o)(const dm_touch *, int) = atomic_load(&dm_touch_observer); if (o) o(t, n); }
 void dm_touch_script(const dm_touch *t, int n) { touch_to(t, n); }
-int touch_states(void *out, int max, int n, uint64_t now, int on) { (void)out; (void)max; (void)n; (void)now; (void)on; return 0; }
+static int touch_on = -1, may_undock = 1;
+int touch_states(void *out, int max, int n, uint64_t now, int on) { (void)out; (void)max; (void)n; (void)now; touch_on = on; return 0; }
+static int imports_touch; int dm_game_imports(const char *prefix) { return imports_touch && strstr(prefix, "GetTouchScreenState"); }
+int dm_touch_undock(void) { if (may_undock) dm_set_opmode(0); return may_undock; }
 int gesture_fill(void *out, int n, uint64_t now) { (void)out; (void)n; (void)now; return 0; }
 void dm_gfx_shot_at(long frame, const char *path) { (void)frame; (void)path; }
 void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }
@@ -868,7 +871,27 @@ static void t_six_passthrough(void) {
     CHECK(h_hid_SixPassOn(&dev0, 0x100) == RES_OK && !h_hid_SixPassQ(&dev2), "passthrough: off again (a bool is its low 8 bits)");
     CHECK(h_hid_SixPassOn(&noPad, 1) == RES_INVALID_NPAD_ID && !h_hid_SixPassQ(&noPad), "passthrough: an id that is no npad is refused");
 }
+// A finger on the picture in console mode: read there, the game gets it; left alone there, two taps take the console out of its dock (hle_hid.c touch_fingers_at)
+static void t_touch_dock(void) {
+    uint8_t s[0x40]; const uint64_t SEC = 1000000000ull; uint64_t t = now_ns() + 100 * SEC;
+#define TAPPED() (g_mode = 1, touch_tapped_at(t), g_mode)
+    atomic_store(&g_touch_docked_read, 0); atomic_store(&g_pads_first, t - 20 * SEC); atomic_store(&g_pads_last, t);
+    h_hid_InitTouch(); CHECK(TAPPED() == 1, "taps in a game whose code reads no touch screen change nothing");
+    imports_touch = 1; CHECK(TAPPED() == 1, "(its imports are looked up once)");
+    g_takes_touch = -1;
+    atomic_store(&g_touch_used, 0); CHECK(TAPPED() == 1, "nor in one that never connected it"); h_hid_InitTouch();
+    atomic_store(&g_pads_first, t - 5 * SEC); CHECK(TAPPED() == 1, "nor in the first seconds of play"); atomic_store(&g_pads_first, 0); CHECK(TAPPED() == 1, "or before it"); atomic_store(&g_pads_first, t - 20 * SEC);
+    atomic_store(&g_pads_last, t - 3 * SEC); CHECK(TAPPED() == 1, "nor while it loads"); atomic_store(&g_pads_last, t);
+    may_undock = 0; CHECK(TAPPED() == 1, "the player's own mode stays"); may_undock = 1;
+    CHECK(TAPPED() == 0, "a game that takes touch and has not read it docked: handheld mode");
+    unsigned n = dm_touch_hand_reads(); h_hid_Touch1_1(s); CHECK(touch_on == 1 && dm_touch_hand_reads() == n + 1, "and the touches reach the game");
+    g_mode = 1; dm_hid_opmode_changed(); touch_on = -1; h_hid_Touch1_1(s);
+    CHECK(touch_on == 1, "a game that reads touches in console mode gets them there");
+    CHECK(TAPPED() == 1, "and taps never undock it");
+#undef TAPPED
+}
 int main(void) {
+    t_touch_dock();
     t_six_passthrough();
     CHECK(setenv("DM_RUMBLE_LOG", "1", 1) == 0, "enable rumble diagnostics");
     { uint32_t mouse = h_hid_MouseHandle(); uint8_t state[0x28]; memset(state, 0xa5, sizeof state);   // The Witcher 3's calls, in its order: no mouse, and no service opened

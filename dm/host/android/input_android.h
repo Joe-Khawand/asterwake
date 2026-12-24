@@ -80,7 +80,7 @@ int android_user_select(const char *const *names, const int *offered, int n, int
 // Messages over the game, called from a guest thread. NXHOST_MESSAGE_ERROR: the game's error applet, title its code and text its own message (UTF-8, either may be empty); fn returns
 // once the player has closed it, and the input is held as for text. The two save kinds: a save was not written, the storage full or another reason; title and text are empty, and fn
 // returns at once. Without a callback nothing is shown
-enum { NXHOST_MESSAGE_ERROR = 0, NXHOST_MESSAGE_SAVE_FULL = 1, NXHOST_MESSAGE_SAVE_FAILED = 2 };
+enum { NXHOST_MESSAGE_ERROR = 0, NXHOST_MESSAGE_SAVE_FULL = 1, NXHOST_MESSAGE_SAVE_FAILED = 2, NXHOST_MESSAGE_TOUCH_ON = 3, NXHOST_MESSAGE_TOUCH_SMALLER = 4 };   // TOUCH_*: front_touch_mode (front.h)
 typedef void (*nxhost_message_fn)(void *ctx, int kind, const char *title, const char *text);
 NXHOST_API void nxhost_message_callback(nxhost_message_fn fn, void *ctx);
 int android_message(int kind, const char *title, const char *text);   // host-internal (front_android.c): 1, or -1 without a callback

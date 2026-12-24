@@ -50,6 +50,9 @@ void dm_host_preload_start(int argc, char **argv);
 // The host converts to the panel coordinates the game reads, 1280x720 (x·1280, y·720), and latches short taps (a down and up between two reads is reported at least once). May be called from any thread.
 typedef struct { uint32_t id; float x, y; } dm_touch;
 void dm_touch_set(const dm_touch *t, int n);
+void dm_touch_tapped(void);   // two taps in a row on the picture, away from every control: can take a docked game to handheld mode (hle_hid.c)
+void dm_touch_frame(double now_ms, long picture, long scene);   // each frame the game hands over: whether that was right (hle_oe.c)
+void front_touch_mode(int in_hand);   // tell the player, once a game: 1 the game is in handheld mode now for its touch controls, 0 it takes touch there only and draws smaller, so it stays docked
 void dm_touch_script(const dm_touch *t, int n);   // scripted touches (DM_KEYS, DM_CTL; hle_hid.c): as dm_touch_set, but never recorded by DM_REC
 
 // Save not written (called by the host's hle_fs.c; the iOS front end provides a strong implementation of the same name that shows the native prompt "Not enough storage. Progress was not saved"; the default weak implementation only logs).

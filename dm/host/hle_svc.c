@@ -1,9 +1,10 @@
 // Horizon kernel system calls (triggered by the SDK runtime once the SDK is loaded). Only what the P1 boot chain needs is implemented: memory layout + heap + query + debug output + timing.
 // Register convention: inputs w1.. / outputs w0=Result, x1=value (GetInfo / SetHeapSize), consistent with the public Horizon ABI.
-#include "dm.h"
+#include "hle.h"
 #include <sys/mman.h>
 #include "plat/plat_guestmap.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <unistd.h>
 #include <sched.h>
@@ -727,6 +728,54 @@ static void *regions_thread(void *arg) {
 int svc_thread(int num, uint64_t *regs);   // hle_thread.c: thread and synchronization kind
 
 __attribute__((weak)) void dm_program_ended(void) {}   // hle_oe.c; the weak default is for builds without it (the unit tests that include this file)
+// Freed memory the SDK's allocator keeps mapped, asked back while the device is short of memory. nn::mem's heap marks pages the game freed as "free, still mapped" and gives them back only
+// when a map fails: TlsHeapCentral::AllocPhy_ then unmaps every such page and maps again (Ocarina of Time's SDK, sdk+0x155f40; seen in Legends Z-A). A console fills its pool and gets there;
+// a phone runs out before it: Fire Emblem Fortune's Weave kept up to 1.6 GB so, and Android closed it on 12 GB (its profile tells it a smaller pool, which Mario Kart World answers by
+// mapping more, so that is no rule). Here one map inside AllocPhy_ is refused as if the pool were full. With nothing to give back the SDK makes no second try and AllocPhy_ fails: it is then
+// called again without a refusal, so the game never sees one. Its state does not change on a failure. An SDK without this function is left alone. DM_MEM_ASK_BACK=0: off
+#ifndef RAM_READ   // (t_svc_memory has its own)
+static void ram_read(uint64_t *total, uint64_t *avail) {   // bytes; 0: not known (the Mac, iOS)
+    *total = *avail = 0;
+#if PLAT_ANDROID
+    int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC); if (fd < 0) return;
+    char b[1024]; ssize_t n = read(fd, b, sizeof b - 1); close(fd); if (n <= 0) return;
+    b[n] = 0; const char *t = strstr(b, "MemTotal:"), *a = strstr(b, "MemAvailable:");
+    if (t && a) { *total = strtoull(t + 9, NULL, 10) << 10; *avail = strtoull(a + 13, NULL, 10) << 10; }
+#endif
+}
+#define RAM_READ ram_read
+#endif
+#define ASK_LOOK_NS 250000000ull      // from one look at the free memory to the next
+#define ASK_AGAIN_NS 5000000000ull    // from one refusal to the next
+#define ASK_USELESS_NS 60000000000ull // after one that brought back less than ASK_USEFUL
+#define ASK_USEFUL (UINT64_C(64) << 20)
+static int ram_short(uint64_t total, uint64_t avail) {   // an eighth on a device of 12 GB or less (the texture cache's reserve under pressure, vka_texlimit.h), 512 MiB on a larger one, which runs well at 0.7 to 1 GB
+    return total && avail < (total <= UINT64_C(12) << 30 ? total / 8 : UINT64_C(512) << 20);
+}
+static _Atomic uint64_t g_ask_next;
+static _Thread_local int t_ask;   // 1: refuse this thread's next map that needs memory; 2: refused
+static int ask_back_due(uint64_t now) {
+    static _Atomic int on = -1; if (on < 0) { const char *e = getenv("DM_MEM_ASK_BACK"); on = !(e && *e == '0'); }
+    uint64_t next = atomic_load_explicit(&g_ask_next, memory_order_relaxed);
+    if (!on || now < next || !atomic_compare_exchange_strong(&g_ask_next, &next, now + ASK_LOOK_NS)) return 0;
+    uint64_t total, avail; RAM_READ(&total, &avail); return ram_short(total, avail);
+}
+static int alloc_phy(int (*sdk)(void *, void *, size_t), void *heap, void *p, size_t n, uint64_t now) {
+    if (!ask_back_due(now)) return sdk(heap, p, n);
+    uint64_t before = atomic_load(&g_alias_mapped);
+    t_ask = 1; int r = sdk(heap, p, n), refused = t_ask == 2; t_ask = 0;
+    if (!refused) return r;
+    if (r) r = sdk(heap, p, n);   // nothing to give back
+    uint64_t want = before + n, after = atomic_load(&g_alias_mapped), back = want > after ? want - after : 0;
+    atomic_store(&g_ask_next, now + (back >= ASK_USEFUL ? ASK_AGAIN_NS : ASK_USELESS_NS));
+    static _Atomic int said; if (atomic_fetch_add(&said, 1) < 16) LOGQ(mem, "[mem] the device is short of memory: the SDK's allocator gave back %.0f MiB the game had freed (DM_MEM_ASK_BACK)", back / 1048576.0);
+    return r;
+}
+HLE_FORCE("_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_EPvm", "the SDK allocator's map of its pages: its own, asked to give freed pages back first while the device is short of memory", int, h_sdk_AllocPhy, void *heap, void *p, size_t n) {
+    static _Atomic(void *) sdk; void *f = atomic_load(&sdk);
+    if (!f) atomic_store(&sdk, f = guest_sym("_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_EPvm"));
+    return alloc_phy((int (*)(void *, void *, size_t))f, heap, p, n, now_ns());
+}
 uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
     { void hlecount_svc(int); hlecount_svc(num); }   // DM_HLECOUNT: svc counts by number
     mem_init();
@@ -893,6 +942,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (num == 0x2D && map_source_busy(a, size)) { pthread_mutex_unlock(&g_map_lock); regs[0] = 0xD401; return 0; }
         uint64_t off = a - (uintptr_t)g_alias;
         int64_t need = alias_unmapped(off, size) * 4096;
+        if (num == 0x2C && need && t_ask == 1) { t_ask = 2; pthread_mutex_unlock(&g_map_lock); regs[0] = 0x10801; return 0; }   // alloc_phy
         // Profile mem_map_limit: a map that would take the process past the application pool fails with ResultLimitReached, as on Horizon (the pool less the used memory GetInfo reports).
         // Pokémon Legends: Z-A's nninitStartup allocates and frees everything allocatable (pool − 64 MB, mapped at the top of its StandardAllocator region: 12 GB, 4 GB after the cut in its patches.py); the SDK keeps the freed pages mapped
         // and maps new ones for later allocations, until a map fails: then it unmaps the cached block and retries (measured on the Mac: the refused 4 MB map at +0x43e2c000 was followed by

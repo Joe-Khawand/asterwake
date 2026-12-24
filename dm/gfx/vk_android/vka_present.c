@@ -1224,6 +1224,7 @@ uint64_t vka_present_reserve(void) {
 }
 extern _Atomic long vka_scene_px;   // vka_draw.c
 __attribute__((weak)) void dm_auto_frame(double now_ms, long scene) { (void)now_ms; (void)scene; }   // hle_oe.c, the automatic picture size; the weak default is for the replay tools
+__attribute__((weak)) void dm_touch_frame(double now_ms, long picture, long scene) { (void)now_ms; (void)picture; (void)scene; }   // hle_oe.c too: handheld mode on trial
 static void present_fill(uint64_t tk, vka_img *window, const tex_t *t, double period_s, const int crop[4]);
 void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int crop[4]) {
     vka_layer_poll();   // (a layer the packer made while the game runs: vka_shader.c)
@@ -1235,7 +1236,9 @@ void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int cr
 // An image of the host's own that no NVN texture names (vka_guestvk.c's swapchain)
 void vka_present_image(uint64_t tk, vka_img *im, double period_s, const int crop[4]) { tex_t t = {.d = im->d, .serial = im->serial}; vka_perf_frame(period_s); present_fill(tk, vka_tex_ref(im), &t, period_s, crop); }
 static void present_fill(uint64_t tk, vka_img *window, const tex_t *t, double period_s, const int crop[4]) {
-    dm_auto_frame(now_ns() / 1e6, atomic_exchange_explicit(&vka_scene_px, 0, memory_order_relaxed));
+    long scene = atomic_exchange_explicit(&vka_scene_px, 0, memory_order_relaxed);
+    dm_auto_frame(now_ns() / 1e6, scene);
+    dm_touch_frame(now_ns() / 1e6, crop && crop[2] > 0 && crop[3] > 0 ? (long)crop[2] * crop[3] : (long)t->d.width * t->d.height, scene);
     pthread_mutex_lock(&g_pmu);
     if (!g_thread_up || tk <= g_pq_fill) { pthread_mutex_unlock(&g_pmu); vka_tex_drop(window); return; }
     pq_item *it = &g_pq[(tk - 1) % PQ];

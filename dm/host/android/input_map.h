@@ -78,6 +78,16 @@ void nxin_touch_pad(const nxin_touch *t, uint64_t *buttons, int32_t *lx, int32_t
 typedef struct { uint32_t id; float x, y; } nxin_finger;   // the same layout as front.h's dm_touch
 int nxin_touch_fingers(const nxin_touch *t, nxin_finger *out, int max);   // touchscreen fingers in the picture's normalized coordinates
 
+// Two taps in a row on the picture that cannot be meant for a control: one finger, short and still, NXTAP_NEAR away from every control (none of them shown: anywhere), and no control or
+// controller in use now or within NXTAP_QUIET_NS. Call after nxin_touch_event with the same event; held: a control or a controller is in use. Returns 1 at the second tap
+#define NXTAP_NEAR 0.12f                // of the screen's height, about 8 mm on a phone
+#define NXTAP_STILL 0.03f
+#define NXTAP_NS 500000000ull           // a longer touch is no tap
+#define NXTAP_GAP_NS 2000000000ull      // from one tap to the next
+#define NXTAP_QUIET_NS 1500000000ull
+typedef struct { int on, id, n; float x, y; uint64_t down, last, busy; } nxin_taps;
+int nxin_taps_event(nxin_taps *s, const nxin_touch *t, int action, int id, float x, float y, int held, uint64_t now);
+
 // ---------- Motion ----------
 // Android sensors: x to the right of the natural (portrait) screen, y to its top, z out of it, as CoreMotion; acceleration in m/s² as the specific force (+9.81 on z lying face up),
 // rotation rate in rad/s. Out: the Switch frame for the display rotation (Surface.ROTATION_0..3), acceleration in G as gravity's direction, as dm_motion_set_switch takes them

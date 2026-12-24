@@ -24,7 +24,7 @@ static pad_slots g_slots;
 static int g_labelled[DM_PLAYERS];
 static nxin_pad g_pad[DM_PLAYERS];
 static float g_dz = -1;
-static nxin_touch g_touch; static int g_touch_init;
+static nxin_touch g_touch; static int g_touch_init; static nxin_taps g_taps; static uint32_t g_pads_held;   // g_pads_held: a bit a player whose controller holds a button or a stick
 static uint64_t g_shake_btn;
 typedef struct { pad_motion_cal side[2]; } pad_cal;   // a controller's gyro, or a Joy-Con pair's left and right one
 static pad_cal g_pm_cal[DM_PLAYERS];   // each controller's rest offset of the gyro (pad_motion.h), under g_mu
@@ -70,6 +70,8 @@ static void publish_pad(int p) {   // under g_mu
     g_pad[p].sens = stick_sens();
     nxin_pad_out(&g_pad[p], deadzone(), &b, &lx, &ly, &rx, &ry);
     dm_pad_set_player(p, b, lx, ly, rx, ry);
+    int held = b || lx || ly || rx || ry; if (held || g_pads_held >> p & 1) g_taps.busy = now_ns();
+    g_pads_held = (g_pads_held & ~(1u << p)) | (uint32_t)held << p;
 }
 static void publish_touch_pad(void) {   // under g_mu
     uint64_t b; int32_t lx, ly, rx, ry;
@@ -254,7 +256,10 @@ void nxhost_input_deadzone(float dz) { pthread_mutex_lock(&g_mu); g_dz = dz < 0 
 void nxhost_input_touch(int action, int id, float x, float y) {
     pthread_mutex_lock(&g_mu); touch_once();
     if (g_held) { pthread_mutex_unlock(&g_mu); return; }
+    int held = g_pads_held != 0; for (int i = 0; i < g_touch.np; i++) held |= g_touch.p[i].ctl >= 0;   // (before the event too: a control being let go)
     int r = nxin_touch_event(&g_touch, action, id, x, y);
+    for (int i = 0; i < g_touch.np; i++) held |= g_touch.p[i].ctl >= 0;
+    if (nxin_taps_event(&g_taps, &g_touch, action, id, x, y, held, now_ns())) dm_touch_tapped();
     if (r & 1) publish_touch_pad();
     if (r & 2) publish_fingers();
     pthread_mutex_unlock(&g_mu);

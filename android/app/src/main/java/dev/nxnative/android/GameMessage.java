@@ -16,7 +16,7 @@ final class GameMessage {
     private GameMessage() {}
 
     // input_android.h, NXHOST_MESSAGE_*
-    private static final int ERROR = 0, SAVE_FULL = 1;
+    private static final int ERROR = 0, SAVE_FULL = 1, TOUCH_ON = 3, TOUCH_SMALLER = 4;
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
     private static final class Request {
@@ -32,7 +32,7 @@ final class GameMessage {
         if (kind != ERROR) {
             UI.post(() -> {
                 if (notice != null) notice.cancel();   // a game that saves often does not queue them up
-                notice = Toast.makeText(NxApp.app, Tx.s(kind == SAVE_FULL ? R.string.game_save_storage_full : R.string.game_save_not_written), Toast.LENGTH_LONG);
+                notice = Toast.makeText(NxApp.app, notice(kind), Toast.LENGTH_LONG);
                 notice.show();
             });
             return;
@@ -45,6 +45,12 @@ final class GameMessage {
                 try { r.wait(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
             }
         }
+    }
+
+    private static String notice(int kind) {
+        if (kind == TOUCH_ON) return Tx.s(R.string.game_touch_on, Tx.s(R.string.game_console_mode), Profile.modeName(0));
+        if (kind == TOUCH_SMALLER) return Tx.s(R.string.game_touch_smaller, Tx.s(R.string.game_console_mode), Profile.modeName(1));
+        return Tx.s(kind == SAVE_FULL ? R.string.game_save_storage_full : R.string.game_save_not_written);
     }
 
     private static void finish(Request r) {   // UI thread

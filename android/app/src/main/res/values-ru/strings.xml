@@ -306,6 +306,8 @@
     <string name="game_error_reported">Игра сообщила об ошибке.</string>
     <string name="game_save_storage_full">Память заполнена. Прогресс не сохранён.</string>
     <string name="game_save_not_written">Не удалось сохранить прогресс.</string>
+    <string name="game_touch_on">Касания работают: игра в портативном режиме. Чтобы вернуться, выберите «%2$s» в пункте «%1$s» в настройках игры.</string>
+    <string name="game_touch_smaller">Эта игра принимает касания только в портативном режиме, с уменьшенной картинкой. Чтобы включить его, выберите «%2$s» в пункте «%1$s» в настройках игры.</string>
     <string name="game_extra_environment">Дополнительные переменные окружения</string>
     <string name="game_for_this_game_only_default">Только для этой игры. По умолчанию используются общие настройки.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Генерация кадров (Lossless Scaling, ваша Lossless.dll)</string>
