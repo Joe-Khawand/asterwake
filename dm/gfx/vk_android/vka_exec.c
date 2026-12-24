@@ -45,7 +45,7 @@ static int g_copy_fmt, g_copy_slices;
 static VkCommandPool g_pool;
 static VkCommandBuffer g_cb;   // the submission being recorded (NULL without a device)
 VkCommandBuffer vka_rp_cb(void) { return g_cb; }
-typedef struct { int kind; uint32_t mode, v, type; uint64_t addr, q0, q1; } pop;   // kind 1 event, 2 counter report, 3 frame span, 4 report marker (DM_VK_RC_LOG), 5 counted samples-passed report, 8 a feedback counter's reset or a captured draw's counts, 6 occlusion queries given back unread (q0..q1: their sequence numbers), 7 completion time (the tick's measure, DM_VK_TSCAL; q0: the slot + 1)
+typedef struct { int kind; uint32_t mode, v, type; uint64_t addr, q0, q1; } pop;   // kind 1 event, 2 counter report, 3 frame span, 4 report marker (DM_VK_RC_LOG), 5 counted samples-passed report, 8 a feedback counter's reset or a captured draw's counts, 9 a pipeline statistics report or reset, 6 occlusion queries given back unread (q0..q1: their sequence numbers), 7 completion time (the tick's measure, DM_VK_TSCAL; q0: the slot + 1)
 static pop *g_post; static int g_npost, g_postcap;
 static uint64_t g_frame, g_stat_ops, g_stat_draws, g_stat_skipped;
 #if VKA_MLFG
@@ -323,8 +323,11 @@ static void oq_rec(uint32_t q, uint32_t end) {
 }
 static void oq_close(void) { if (g_oq_open) { g_oq_open = 0; oq_rec((uint32_t)((g_oq_head - 1) % OQ_N), 1); vka_draw_run_break(); } }   // (an instanced run is not extended past the query)
 int vka_oq_counting(void) { return g_oq_count; }
-void vka_oq_pass_end(void) { oq_close(); }   // vka_draw.c: the pass ends, or a clear is recorded inside it
+static void ps_close(void);   // (Pipeline statistics)
+static void ps_draw(void);
+void vka_oq_pass_end(void) { oq_close(); ps_close(); }   // vka_draw.c: the pass ends, or a clear is recorded inside it
 void vka_oq_draw(void) {   // vka_draw.c: a draw about to be recorded in the open pass; while counting, the pass's first draw (or the first after a report or a clear) begins a query
+    ps_draw();
     if (!g_oq_count || g_oq_open || !g_cb) return;
     uint64_t ready = atomic_load_explicit(&g_oq_ready, memory_order_acquire);
     if (g_oq_head >= ready) { g_oq_lost++; g_oqs_full++; return; }   // the ring is full: this draw counts 1
@@ -405,6 +408,58 @@ static void oq_stats(char *b, size_t n, double frames) {   // every 300 frames w
     if (frames > 0 && dd != dd0 && at < n) snprintf(b + at, n - at, "%s%.1f draws a frame that change nothing not drawn", at ? "; " : "", (dd - dd0) / frames);
     dd0 = dd;
     r0 = g_oqs_reset; p0 = g_oqs_rep; c0 = g_oqs_const; q0 = g_oqs_q; f0 = g_oqs_full; s0 = g_oqs_skip; u0 = un; z0 = ze; g_oqs_fly = 0;
+}
+// ---------- Pipeline statistics (NVN counter types 2 to 8 and 10 to 12), DM_VK_COUNT_STATS=1 ----------
+// Off: Turnip waits for the GPU and copies the counters at each query's start and end, in every tile, and PRAGMATA reports these once a frame over all its passes.
+// A query covers one pass's draws, as the occlusion queries do; a report or a reset ends it. The completion thread adds the results up in order: a counter is the sum less the sum
+// at its reset. Counted is what the host draws: a mesh draw's or an expanded draw's numbers are its replacement's. Type 9 (primitives a tessellation evaluation shader makes) has
+// no Vulkan counterpart and reads 0
+enum { PS_N = 4096, PS_VALUES = 10 };
+static struct { VkQueryPool pool; PFN_vkResetQueryPool hreset; PFN_vkGetQueryPoolResults get; VkQueryPipelineStatisticFlags have; } PS;
+static int g_ps = -1, g_ps_count, g_ps_open;   // -1: not decided yet; a report or reset came; a query is active in the open pass
+static uint64_t g_ps_head, g_ps_seg0; static _Atomic uint64_t g_ps_ready;   // as the occlusion queries' ring
+static uint64_t g_ps_sum[PS_VALUES], g_ps_base[PS_VALUES]; static pthread_mutex_t g_ps_mu = PTHREAD_MUTEX_INITIALIZER;
+static int ps_value(uint64_t t) {   // the bit of VkQueryPipelineStatisticFlagBits that counts an NVN type, -1: none
+    static const int8_t bit[13] = {-1, -1, 0, 1, 2, 8, 9, 3, 7, -1, 4, 5, 6};
+    return t < 13 ? bit[t] : -1;
+}
+static int ps_on(void) {
+    if (g_ps >= 0) return g_ps && !vka_hung();
+    g_ps = 0; if (!VKA_ENV("DM_VK_COUNT_STATS", 0) || !vka_ok()) return 0;
+    VkPhysicalDeviceVulkan12Features f12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES}; VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f12};
+    vk.vkGetPhysicalDeviceFeatures2(V.pd, &f2);
+    PS.hreset = (PFN_vkResetQueryPool)vk.vkGetDeviceProcAddr(V.dev, "vkResetQueryPool"); PS.get = (PFN_vkGetQueryPoolResults)vk.vkGetDeviceProcAddr(V.dev, "vkGetQueryPoolResults");
+    PFN_vkCreateQueryPool create = (PFN_vkCreateQueryPool)vk.vkGetDeviceProcAddr(V.dev, "vkCreateQueryPool");
+    PS.have = 0xe7 | (f2.features.geometryShader ? 0x18 : 0) | (f2.features.tessellationShader ? 0x300 : 0);
+    VkQueryPoolCreateInfo ci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS, .queryCount = PS_N, .pipelineStatistics = PS.have};
+    if (!f2.features.pipelineStatisticsQuery || !f12.hostQueryReset || !PS.hreset || !PS.get || !create || create(V.dev, &ci, NULL, &PS.pool)) { VRED("pipeline statistics: not on this driver: their counters read 0"); return 0; }
+    PS.hreset(V.dev, PS.pool, 0, PS_N); atomic_store(&g_ps_ready, PS_N); VLOG("pipeline statistics: counted on the GPU (DM_VK_COUNT_STATS=0: not)");
+    return g_ps = 1;
+}
+static void ps_close(void) { if (g_ps_open) { g_ps_open = 0; vk.vkCmdEndQuery(g_cb, PS.pool, (uint32_t)((g_ps_head - 1) % PS_N)); vka_draw_run_break(); } }
+static void ps_draw(void) {
+    if (!g_ps_count || g_ps_open || !g_cb) return;
+    if (g_ps_head >= atomic_load_explicit(&g_ps_ready, memory_order_acquire)) { VRED_ONCE("pipeline statistics: %d queries in flight, some draws are not counted", PS_N); return; }
+    vk.vkCmdBeginQuery(g_cb, PS.pool, (uint32_t)(g_ps_head++ % PS_N), 0); g_ps_open = 1;
+}
+static int ps_mark(uint64_t t, uint64_t ad) {   // a report (ad: where to) or a reset (0) of a counter: 1 when it is counted
+    if (ps_value(t) < 0 || !ps_on() || !(PS.have >> ps_value(t) & 1) || !g_cb) return 0;
+    ps_close(); vka_draw_run_break(); g_ps_count = 1;
+    post((pop){9, 0, 0, (uint32_t)t, ad, g_ps_seg0, g_ps_head}); g_ps_seg0 = g_ps_head;
+    return 1;
+}
+static void ps_done(const pop *o, uint64_t ticks) {   // post_run, after the fence of the submission that recorded o
+    pthread_mutex_lock(&g_ps_mu);
+    for (uint64_t q = o->q0; q < o->q1 && !vka_hung(); q++) {
+        uint32_t s = (uint32_t)(q % PS_N); uint64_t r[PS_VALUES + 1] = {0};
+        if (replay_query(PS.get, PS.pool, s, 1, sizeof r, r, sizeof r, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) >= 0) for (int b = 0, k = 0; b < PS_VALUES; b++) if (PS.have >> b & 1) g_ps_sum[b] += r[k++];
+        if (!vka_hung()) PS.hreset(V.dev, PS.pool, s, 1);
+    }
+    if (o->q1 > o->q0) atomic_store_explicit(&g_ps_ready, o->q1 + PS_N, memory_order_release);
+    int v = ps_value(o->type);
+    if (!o->addr) g_ps_base[v] = g_ps_sum[v];
+    else { uint64_t rec[2] = {g_ps_sum[v] - g_ps_base[v], ticks}; memcpy((void *)(uintptr_t)o->addr, rec, sizeof rec); }
+    pthread_mutex_unlock(&g_ps_mu);
 }
 // ---------- Render conditions on the GPU (DM_VK_RC_GPU, live; on with Turnip, off with other drivers) ----------
 // Games cull with NVN render conditions on their own occlusion reports: Ocarina of Time draws each object under a condition on the count its draw reported a frame
@@ -667,7 +722,7 @@ static inline void rc_store(const pop *op, const uint64_t rec[2]) {
 }
 static void post_run(void *ops_, int n) {   // the completion thread, in submission order, before the fence reads as done
     pop *ops = ops_;
-    for (int i = 0; i < n; i++) if (ops[i].kind < 1 || ops[i].kind > 8) {   // (diagnostic: an op array that is not one, see vka_dev.c's checks of the post records)
+    for (int i = 0; i < n; i++) if (ops[i].kind < 1 || ops[i].kind > 9) {   // (diagnostic: an op array that is not one, see vka_dev.c's checks of the post records)
         static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8) VRED("completion effects: op %d of %d has kind %d (address %#llx): not an op array (freed or overwritten); its effects are dropped (not freed)",
                                                                    i, n, ops[i].kind, (unsigned long long)ops[i].addr);
         return;
@@ -698,6 +753,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
         if (ops[i].kind == 4) { atomic_store(&g_rc_done, ops[i].addr); continue; }   // DM_VK_RC_LOG: this submission's reports up to here are written
         if (ops[i].kind == 5 || ops[i].kind == 6) { oq_done(&ops[i], ticks); continue; }   // a counted samples-passed report, queries given back (Occlusion queries)
         if (ops[i].kind == 8) { tfc_done(&ops[i]); continue; }
+        if (ops[i].kind == 9) { ps_done(&ops[i], ticks); continue; }
         if (ops[i].kind == 7) { atomic_store(&g_cal_post[(ops[i].q0 - 1) % NSLOT], now_ns()); continue; }   // this slot's submission had its completion processed now
         if (ops[i].kind == 3) {   // the frame's span to here (the adaptive GPU clock floor)
             uint64_t f = ops[i].addr; unsigned k = f % 64;
@@ -716,7 +772,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
             // A timestamp report's counter: the time, or 0 under render_cond (as on the GPU, nvn_mtl.m rc_value). Samples passed not counted (oq_report: DM_VK_OCCLUSION=0, no query
             // pool, no GPU): 1, so occlusion culling keeps everything visible
             uint64_t t = ops[i].type; int ts = t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP; uint64_t tk = ts ? nvn_timestamp_from_ns(report_ns(ops[i].mode, g)) : ticks;
-            uint64_t rec[2] = {ts ? (DM_GAME_RENDER_COND ? 0 : tk) : t == NVN_COUNTER_TYPE_SAMPLES_PASSED ? 1 : tfc_read(t), tk};
+            uint64_t rec[2] = {ts ? (DM_GAME_RENDER_COND ? 0 : tk) : t == NVN_COUNTER_TYPE_SAMPLES_PASSED ? 1 : tfc_read(t), t == NVN_COUNTER_TYPE_ZCULL_STATS ? 0 : tk};   // (depth culling statistics are four words and no time)
             rc_store(&ops[i], rec);
         }
     }
@@ -4119,8 +4175,9 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             int counted = t == NVN_COUNTER_TYPE_SAMPLES_PASSED && oq_report(ad, (uint32_t)t, &sg);   // (Occlusion queries: its record is written by oq_done)
             if (q) g_slot_nq[g_sq_base / SEGQ] = g_sq_n;
             if (tfc_type(t) && vka_tf_enabled()) g_tfc_on = 1;
-            if (!counted) {
-                static uint64_t told; if (t < 64 && t != NVN_COUNTER_TYPE_TIMESTAMP && t != NVN_COUNTER_TYPE_TIMESTAMP_TOP && t != NVN_COUNTER_TYPE_SAMPLES_PASSED && !(tfc_type(t) && vka_tf_enabled()) && !(told >> t & 1)) { told |= 1ull << t; VRED("counter type %llu is not counted: its reports read 0", (unsigned long long)t); }
+            int stats = ps_mark(t, ad);
+            if (!counted && !stats) {
+                static uint64_t told; if (t < 64 && t != NVN_COUNTER_TYPE_TIMESTAMP && t != NVN_COUNTER_TYPE_TIMESTAMP_TOP && t != NVN_COUNTER_TYPE_SAMPLES_PASSED && !(tfc_type(t) && vka_tf_enabled()) && !(told >> t & 1)) { told |= 1ull << t; VRED("counter type %llu is not counted%s: its reports read 0", (unsigned long long)t, ps_value(t) < 0 ? "" : " without DM_VK_COUNT_STATS=1"); }
                 unsigned id = DM_GAME_RENDER_COND == 2 && (t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP) ? rc_reserve(ad) : 0;
                 post((pop){2, (uint32_t)vka_rp_frame(), q, (uint32_t)t, ad, q ? atomic_load(&g_slot_use[g_sq_base / SEGQ]) : 0, id});
             }
@@ -4143,7 +4200,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             else S.rc_skip = rc_cond(rc, p + h.size);
             break; }
         case OP_ENGINE_COND: engine_cond(a); break;
-        case OP_RESET_COUNTER: { uint64_t t; memcpy(&t, a, 8); if (t == NVN_COUNTER_TYPE_SAMPLES_PASSED) oq_reset(); else if (tfc_type(t) && vka_tf_enabled()) { g_tfc_on = 1; post((pop){8, 0, 0, (uint32_t)t}); } break; }
+        case OP_RESET_COUNTER: { uint64_t t; memcpy(&t, a, 8); if (t == NVN_COUNTER_TYPE_SAMPLES_PASSED) oq_reset(); else if (tfc_type(t) && vka_tf_enabled()) { g_tfc_on = 1; post((pop){8, 0, 0, (uint32_t)t}); } else ps_mark(t, 0); break; }
         case OP_CLEAR_BUF: mdx_write(); qdx_write(); if (g_cb && !S.copy_skip) { const p_clear_buf *cb = a; vka_rw_pre(g_cb); buf_fill(cb->addr, cb->size, cb->value); vka_barrier(g_cb); vka_rw_point(g_cb, 'f', 0, cb->value, cb->addr); } break;
         case OP_COPY_B2B: mdx_write(); qdx_write(); if (g_cb && !S.copy_skip) { uint64_t s_, d, n; memcpy(&s_, a, 8); memcpy(&d, (const uint8_t *)a + 8, 8); memcpy(&n, (const uint8_t *)a + 16, 8); vka_rw_pre(g_cb); buf_copy(s_, d, n); vka_barrier(g_cb); vka_rw_point(g_cb, 'c', 0, s_, d); } break;
         case OP_MESSAGE_RESET: {

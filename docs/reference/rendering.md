@@ -1492,7 +1492,8 @@ Each is logged once when a game uses it, and `dm/gfx/tests/t_vk_nvn.c` counts it
 - `MIRROR_CLAMP_TO_BORDER` sampling: no Vulkan equivalent.
 - A 2D view of one slice of a volume on a device without `VK_EXT_image_2d_view_of_3d` (Turnip has it; `vka_tex.c` `view_of`, no phone run yet).
 - Alpha of buffer textures of formats without alpha (`RGBX8` and the like): the stored fourth value is read.
-- Counters other than samples passed and timestamps: their reports read 0.
+- Pipeline statistics counters (types 2 to 8 and 10 to 12) read 0 unless `DM_VK_COUNT_STATS=1` (`vka_exec.c`, Pipeline statistics): Turnip waits for the GPU at each query's start and end, in every tile, and PRAGMATA
+  reports them once a frame over all its passes. The cost on a phone is not measured. Types 9 (tessellation primitives) and 15 (depth culling) have no Vulkan counterpart and read 0. Type 17 (samples passed counted by tiles) is samples passed.
 - `ClearTexture` of a depth texture.
 - The storage of a tiled texture the GPU drew never holds the picture: a buffer copy, a storage buffer or the CPU reading it there gets what was in it before (small mip chains with `MINIMAL_LAYOUT` are copied back,
   `vka_mip_back.inc`; `ReadTexels` and `CopyTextureToBuffer` read the image). Not logged.
