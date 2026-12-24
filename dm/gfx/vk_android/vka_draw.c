@@ -4805,6 +4805,10 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             SKIPD(VKS_FEATURE, "indexed draw needs unavailable restart support (topology %d, type %d, index %#x)", topo, di->itype, d->restart.index);
 #endif
         if (topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST && !patch_draw_ok(d, sh, di != NULL)) { COUNT_SKIP(VKS_OTHER); return; }
+        if (sh[1] && sh[1]->e->stage == DMSH_VK_STAGE_FS && topo >= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && topo <= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN) {   // a pixel shader that reads its triangle's corners
+            vka_shader *g = VKA_ENV("DM_VK_CORNERS", 1) ? vka_shader_corner_gs(sh[1]) : NULL;
+            if (g && !sh[2] && !sh[4] && !capture) sh[2] = g; else if (g) VRED_ONCE("pixel shader %016llx reads its triangle's corners behind a geometry or tessellation shader: it reads undefined values", (unsigned long long)sh[1]->key);
+        }
         if (sh[2] && !sh[4] && !capture) {   // the library's geometry modules take triangles: the draw's primitive decides
             static const uint8_t nv[] = {1, 2, 2, 3, 3, 3, 4, 4, 6, 6};   // (by VkPrimitiveTopology)
             vka_shader *g = topo < sizeof nv ? vka_shader_gs_input(sh[2], nv[topo]) : sh[2];

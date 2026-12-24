@@ -721,10 +721,15 @@ typedef struct vka_shader {
     struct vka_shader *memu_ms;         // ... its mesh shader
     uint8_t memu_known;                 // pixel input information, under vka_memu.c's lock: 0 unread, 1 known, 2 unsupported
     uint32_t memu_locs;                 // generic output (generated vertex) or input (pixel) locations
+    _Atomic int8_t corners;             // a pixel shader: 1 it needs corner_gs, -1 not, 0 not looked at yet (vka_shader_corner_gs)
+    struct vka_shader *corner_gs;       // the geometry shader that gives it the values of its triangle's corners
+    uint32_t *gen; size_t gen_n;        // a generated shader's words, where the library has none (corner_gs)
     uint64_t chash;                     // its library entry's hash (vka_shlib_entry_hash), for the pipeline cache's stamp (vka_pso.c); of a mesh draw's generated vertex shader its words'; 0 = not in the library
 } vka_shader;
 // An instanced variant's key (vka_draw.c's instanced runs): its base shader's key XOR this. It is no key of the shader library, and the variant depends on the uniform
 // binding it was made for, which a pipeline key does not record: the prewarm list records the base key and the binding instead (pwrec.inst)
+#define VKA_CORNER_KEY_XOR 0x434f524e45525347ull   // the key of vka_shader_corner_gs: its pixel shader's XOR this
+vka_shader *vka_shader_corner_gs(vka_shader *fs);
 #define VKA_INST_KEY_XOR 0x494e5354494e5354ull
 static inline int vka_shader_is_variant(const vka_shader *s) { return s && s->e && s->key != s->e->key; }
 vka_shader *vka_inst_variant(vka_shader *s, uint32_t binding);   // the instanced variant of s for that binding (vka_draw.c), for the prewarm threads; NULL with DM_VK_INSTANCE off

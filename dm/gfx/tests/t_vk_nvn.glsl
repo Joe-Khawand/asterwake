@@ -91,6 +91,9 @@ layout(location = 0) in vec4 a;
 layout(set = 0, binding = 1) uniform sampler2D t0;
 #endif
 layout(location = 0) out vec4 uv;
+#ifdef CORNER   // values of each vertex's own, and depths that make the perspective count
+layout(location = 1) out vec4 own;
+#endif
 void main() {
 #ifdef WORDS
     vec2 k = vec2(floatBitsToInt(a.xy));   // integers in an input declared float, as every translated shader reads them
@@ -104,6 +107,9 @@ void main() {
     gl_Position = vec4(u.rect.xy + u.rect.zw * k, u.z.x, 1); uv = vec4(k, 0, 1);
 #ifndef BARE
     gl_PointSize = u.z.y > 0 ? u.z.y : 1;
+#endif
+#ifdef CORNER
+    own = vec4(10 + gl_VertexIndex, (gl_VertexIndex * 7 + 3) % 5 + 0.25, 0, 1); gl_Position *= 1 + 0.5 * gl_VertexIndex;
 #endif
     if (GL_DEPTH) gl_Position.z = gl_Position.z * 0.5 + gl_Position.w * 0.5;
 #ifdef VPORT
