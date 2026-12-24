@@ -135,6 +135,16 @@ static void test_entry_hash(void) {
     free(I.p); free(R.p); free(M.p);
 }
 
+// The vertex shaders' set-0 bindings behind the other stages' (vka_vs_base): only a vertex module's, only of set 0, whichever decoration comes first
+static void test_move_vertex(void) {
+    enum { DECOR = 4u << 16 | 71, ENTRY = 4u << 16 | 15 };
+    uint32_t w[] = {0x07230203u, 0x10600, 0, 9, 0, ENTRY, 0, 1, 0, DECOR, 2, 34, 0, DECOR, 2, 33, 5, DECOR, 3, 33, 6, DECOR, 3, 34, 0, DECOR, 4, 34, 1, DECOR, 4, 33, 7, DECOR, 5, 30, 8, 1u << 16 | 54, DECOR, 2, 33, 9};
+    const size_t n = sizeof w / sizeof *w; uint32_t was[sizeof w / sizeof *w]; memcpy(was, w, sizeof w);
+    CHECK(vka_shlib_move_vertex(w, n, VKA_VS_LAST) == 2 && w[16] == 5 + VKA_VS_LAST && w[20] == 6 + VKA_VS_LAST, "set-0 bindings of a vertex module: %u %u", w[16], w[20]);
+    w[16] = 5; w[20] = 6; CHECK(!memcmp(w, was, sizeof w), "another word of the module changed");
+    w[6] = 4; CHECK(!vka_shlib_move_vertex(w, n, VKA_VS_LAST) && w[16] == 5, "a pixel module's bindings moved");
+}
+
 // One entry as a library of its own (vka_shlib_extract: what a shader of the run-time layer keeps, so no shader points into a layer file a newer one replaces): the same entry
 // hash, bindings, c1 bytes and modules, the header's translator answers, and a copy that outlives the library it came from
 static void test_extract(void) {
@@ -586,7 +596,7 @@ int main(void) {
     test_mixed_bindings();
     test_sampled_buffers();
     test_made();
-    test_entry_hash(); test_extract();
+    test_entry_hash(); test_move_vertex(); test_extract();
     test_compat();
     test_older_layer();
     test_gml();

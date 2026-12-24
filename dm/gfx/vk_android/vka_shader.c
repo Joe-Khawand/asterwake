@@ -1166,6 +1166,7 @@ int vka_shader_tex_range(const vka_shader *s) {
     int st = s->e->stage;
     return st == DMSH_VK_STAGE_TS ? DMSH_VK_STAGE_TCS : st == DMSH_VK_STAGE_MS || st == DMSH_VK_STAGE_CS ? DMSH_VK_STAGE_VS : st;
 }
+uint32_t vka_shader_bind_base(const vka_shader *s) { return s->e->stage == DMSH_VK_STAGE_VS ? vka_vs_base : (uint32_t)vka_shader_tex_range(s) * DMSH_VK_STAGE_BINDINGS; }
 VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
     vka_texmod_key k = tex_key(key);
     VkShaderModule mod = VK_NULL_HANDLE, drop = VK_NULL_HANDLE; char err[256] = "";
@@ -1187,7 +1188,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
         free(w); w = NULL;
     }
     if (w && (k.id_slot || (k.variant & DMSH_VK_MOD_MESH)) && !(k.tex_u | k.tex_s)) { o = w; on = nb / 4; w = NULL; }
-    else o = w ? vka_spv_img_retype(w, nb / 4, (uint32_t)vka_shader_tex_range(s) * DMSH_VK_STAGE_BINDINGS, k.tex_u, k.tex_s, &on, err, sizeof err) : NULL;
+    else o = w ? vka_spv_img_retype(w, nb / 4, vka_shader_bind_base(s), k.tex_u, k.tex_s, &on, err, sizeof err) : NULL;
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
     free(w); free(o);
@@ -1240,11 +1241,13 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key, int private_parent
     int mixed = 0;
     for (unsigned i = 0; e && i < e->bind_count; i++)
         if (vka_mixed_candidate(&binds[i])) { mixed = 1; break; }
-    size_t copy_bytes = e && (mixed || vka_texel_bindings(binds, e->bind_count, NULL)) ? e->bind_count * sizeof *binds : 0;
+    const int moved = vka_vs_base && e && e->stage == DMSH_VK_STAGE_VS;
+    size_t copy_bytes = e && (moved || mixed || vka_texel_bindings(binds, e->bind_count, NULL)) ? e->bind_count * sizeof *binds : 0;
     size_t vin_bytes = e && e->stage == DMSH_VK_STAGE_VS ? sizeof *e : 0;
     vka_shader *s = calloc(1, sizeof *s + vin_bytes + copy_bytes); if (!s) return NULL;
     dmsh_vk_entry *vin = vin_bytes ? memcpy(s + 1, e, vin_bytes) : NULL;
     dmsh_vk_bind *legacy = copy_bytes ? memcpy((uint8_t *)(s + 1) + vin_bytes, binds, copy_bytes) : NULL;
+    for (unsigned i = 0; moved && i < e->bind_count; i++) if (legacy[i].set == DMSH_VK_SET_DRAW) legacy[i].binding = (uint16_t)(legacy[i].binding + vka_vs_base);   // as its modules (vka_shlib_spirv)
     s->key = key; s->lib = L;
     const char *why = NULL; char err[256] = "";
     if (!e) why = "not in the shader library";
@@ -1507,7 +1510,7 @@ static unsigned compute_cursor_read(const char *path, uint64_t identity, unsigne
 }
 
 __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit)(void *), void *arg) {
-    vka_fp_host("vk-import");
+    vka_fp_host("vk-import"); vka_importing = 1;
     if (!vka_init() || !lib_ready() || g_lib_empty) return -1;
     unsigned made = 0, failed = 0, skipped = 0, compute, total = pass_items(NULL, &compute); int partial = 0;
     pass_item *items = malloc((total + 1) * sizeof *items);
@@ -1547,7 +1550,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
                 sh[5] = vka_shader_make(&g_lib, e->key);
                 job->cs = sh[5] && vka_layout_of(sh, 1, &job->layout) ? sh[5] : NULL;
                 job->result = job->cs ? 0 : -1;
-                if (job->cs && vka_pso_prep_skip(key)) job->cs = NULL;
+                if (job->cs && (vka_pso_prep_skip(key) || vka_pso_crash_skip(job->cs))) job->cs = NULL;
             } else if (!vka_pso_prep_skip(key)) { job->mesh = e->key; job->form = it->form; }
             if (alone || ordinal % 100 == 0) break;
         }

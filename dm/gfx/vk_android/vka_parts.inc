@@ -7,13 +7,13 @@
 //   State: what a part does depend on (vkla_pre, vkla_fs: vka_libsahead.h) is taken from earlier runs' recipes, else the plain one, for both depth conventions, since the
 //   game chooses that only when it runs. In 4,806 recorded pipelines of Ocarina of Time and 4,266 of Kirby Air Riders the plain state is right for 99.9 % and 100 % of the
 //   fragment shaders and 80 % and 100 % of the vertex shaders; the others compile as before (integer vertex formats without DM_VK_VIN_RAW).
-//   Parts, not pairs, are stored: a pixel shader's part also depends on the pair's binding layout, and most pairs of one shader have the same; a vertex shader's only on its own bindings
-//   (pre_layout_of; on the pair's too with another driver than Turnip). A pair whose parts other pairs have
+//   Parts, not pairs, are stored: the part of the stage whose bindings come first depends on its own bindings alone, the other's on the pair's binding layout, and most pairs of one shader have the
+//   same (part_layout_of; both on the pair's with another driver than Turnip). A pair whose parts other pairs have
 //   costs nothing, listed or not (Monster Hunter Rise: 102,345 pairs of 20,617 vertex and 21,475 fragment shaders).
 //   Files: <cache>.parts holds the blobs (vkGetPipelineCacheData of a cache with that part alone, deflated), <cache>.parts.idx one ptrec a part, written after its
 //   blob: a stop at any moment loses only the parts in work, and the next pass goes on after them. The id is only where to look: the driver takes a blob by its own key, so a
 //   wrong one is a miss, never a wrong shader. A start reads the index only (40 bytes a part).
-//   <cache>.parts.set: the switches they were made with that change what the driver compiles (vka_buildset.h), and whether vertex parts have their own layout. A start with others says so and marks the parts' record open, so the
+//   <cache>.parts.set: the switches they were made with that change what the driver compiles (vka_buildset.h), and which parts have their own layout. A start with others says so and marks the parts' record open, so the
 //   pass runs again; it then tries each stored part in the driver, compiling nothing, and makes only those that no longer fit.
 //   The pass (nxhost_vk_prepare_parts) runs in the import process after the compute pass, with the same crash record and result codes.
 #include <sys/statvfs.h>
@@ -27,7 +27,7 @@ static int g_pt_fd = -1, g_pt_ix = -1; static uint64_t g_pt_end; static pthread_
 static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns, g_pt_max, g_pt_raw;   // loads that gave both parts, that did not (another state), damaged blobs, their time (read: without the driver's)
 
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
-// A part's id: its shader's bytes, the layout it is made with (the pair's, or pre_layout_of's), and the state that changes the module (the rest of vkla_pre and vkla_fs is left to the driver's key)
+// A part's id: its shader's bytes, the layout it is made with (part_layout_of), and the state that changes the module (the rest of vkla_pre and vkla_fs is left to the driver's key)
 static uint64_t pt_id(vka_shader *const pair[2], uint64_t layout, const vka_gkey *k, int fs) {
     const vka_shader *sh = pair[fs];
     struct { uint64_t key, content, layout, tex_u, tex_s, out; uint32_t vin_u, vin_s; uint8_t fs, gl_depth, variant, alpha, id_slot, pad[3]; } u = {sh->key, sh->chash, layout, .fs = (uint8_t)fs};
@@ -88,11 +88,29 @@ static int pt_put(ptrec *r, const uint8_t *blob, uint32_t len, uint32_t raw) {  
     pthread_mutex_unlock(&g_pt_mu);
     return ok;
 }
+// The order of the bindings for this run (vka_order_init, before the cache's files are open): 1 = the pixel shader's first. A store that holds parts of this driver keeps its own;
+// a new one, or one that starts again, gets them first. So only the import process (vka_importing) starts with them first: a game played without a store keeps the order its
+// driver cache was made in
+static const char pt_pixel_first[] = "pixel bindings first\n";
+int vka_parts_order(void) {
+    const int fresh = vka_importing;
+    char base[1024], path[1120], made[2048]; vkps_hdr want, h; struct stat st; FILE *f;
+    if (!parts_on()) return 0;
+    pc_name(base, sizeof base); if (!base[0]) return 0;
+    snprintf(path, sizeof path, "%s.parts.idx", base); if (!(f = fopen(path, "rb"))) return fresh;
+    pt_header(&want);
+    int holds = fread(&h, sizeof h, 1, f) == 1 && !memcmp(&h, &want, sizeof h) && !fstat(fileno(f), &st) && st.st_size >= (off_t)(sizeof h + sizeof(ptrec)); fclose(f);
+    if (!holds) return fresh;
+    snprintf(path, sizeof path, "%s.parts.set", base); if (!(f = fopen(path, "r"))) return 0;
+    made[fread(made, 1, sizeof made - 1, f)] = 0; fclose(f);
+    return strstr(made, pt_pixel_first) != NULL;
+}
 // The switches the store was made with against those in force: 1 = the same; both texts for the log
 static size_t pt_set_now(char *b, size_t n) {
     static const char own[] = "vertex parts by their own bindings\n";   // (not a switch line: it is on without one, and a store from before it must be told apart)
     size_t m = vka_build_switches(b, n);
     if (pre_layout_on() && m + sizeof own <= n) { memcpy(b + m, own, sizeof own); m += sizeof own - 1; }
+    if (vka_vs_base && m + sizeof pt_pixel_first <= n) { memcpy(b + m, pt_pixel_first, sizeof pt_pixel_first); m += sizeof pt_pixel_first - 1; }
     // The same: rules of the build that are on without their switch (set, a switch is a line above)
     static const struct { const char *key, *line; } rule[] = {{"DM_VK_FS_NAN_ZERO", "colours under alpha 0 finite\n"},
         {"DM_VK_LOW_BITS", "integer results from constants\n"}, {"DM_VK_LOAD_SINK", "memory reads next to their uses\n"}};
@@ -147,7 +165,7 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     if (!g_pt_n) return 0;
     const ptrec *r[2] = {0}; int have = gpl_made(G), n = 0;
     for (int i = 0; i < 2; i++) if (!(have >> i & 1)) {
-        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->lay_id : P->pre_lay.id, k, i)) : 0;
+        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i)) : 0;
         if (slot && g_pt[slot - 1].len) { r[i] = &g_pt[slot - 1]; n++; }
         else if (frame) return 0;   // (one part must be compiled: the background thread takes the other from here)
     }
@@ -174,7 +192,8 @@ static int parts_line(char *out, size_t n) {
 }
 
 // ---- The pass ----
-typedef struct { ptpair p; ptrec *need[PT_NEED]; } ptjob;   // a pair and the parts this pass makes with it: vertex in state 0, in state 1, fragment
+typedef struct { ptpair p; ptrec *need[PT_NEED]; uint32_t bytes; } ptjob;   // a pair and the parts this pass makes with it: vertex in state 0, in state 1, fragment; the size of their shaders
+static int pt_larger(const void *a, const void *b) { uint32_t x = ((const ptjob *)a)->bytes, y = ((const ptjob *)b)->bytes; return (x < y) - (x > y); }
 typedef struct { const ptjob *p; int n, alone; _Atomic int next, made, none, failed, kept; } pt_group;   // kept: stored parts tried that still fit
 static vkla_state g_pt_learned;   // the state of earlier runs' recipes, by shader (read only while the workers run)
 static void pt_learn(void) {
@@ -295,10 +314,10 @@ static uint32_t pt_jobs(const ptpair *all, uint32_t n, int retry, ptjob *job, ui
     for (uint32_t i = 0; i < n; i++) {   // in the list's order (the most used first)
         vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; ptjob j = {all[i]}; int any = 0;
         if (vka_pso_prep_skip(all[i].vs) || vka_pso_prep_skip(all[i].fs) || !pt_pair(&all[i], sh, &lay)) continue;
-        const uint64_t pre_id = pre_layout_of(sh, &lay).id;
+        const uint64_t part_id[2] = {part_layout_of(sh, &lay, 0).id, part_layout_of(sh, &lay, 1).id};
         int nk = pt_states(sh[0]->key, all[i].fs, k);   // (recipes name the shader drawn)
         for (int q = 0; q < PT_NEED; q++) if (q == 2 || q < nk) {
-            uint64_t id = pt_id(sh, q == 2 ? lay.id : pre_id, &k[q == 2 ? 0 : q], q == 2); uint32_t *s = pt_find(id);
+            uint64_t id = pt_id(sh, part_id[q == 2], &k[q == 2 ? 0 : q], q == 2); uint32_t *s = pt_find(id);
             if (*s) {
                 if (*s > had || seen[*s - 1]) continue;
                 seen[*s - 1] = 1; ++*parts; *used += g_pt[*s - 1].len;
@@ -307,14 +326,16 @@ static uint32_t pt_jobs(const ptpair *all, uint32_t n, int retry, ptjob *job, ui
             }
             g_pt[g_pt_n].id = id; j.need[q] = &g_pt[g_pt_n]; *s = ++g_pt_n; ++*parts; ++*left; any = 1;
         }
-        if (any) job[todo++] = j;
+        if (any) { for (int q = 0; q < PT_NEED; q++) if (j.need[q]) { const dmsh_vk_module *m = vka_shlib_module(sh[q == 2]->lib, sh[q == 2]->e, DMSH_VK_MOD_BASE); if (m) j.bytes += m->size; }
+            job[todo++] = j;
+        }
     }
     return todo;
 }
 // 0 = all there is to make is made (or the store is full), 1 = the memory or map limit: go on in a new process, -3 = not saved
 __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(void *), void *arg) {
     if (!parts_on()) return 0;
-    vka_fp_host("vk-import");
+    vka_fp_host("vk-import"); vka_importing = 1;
     if (!vka_init()) return -1;
     pc_open();
     ptpair *all = NULL; uint32_t n = pt_pairs(&all), todo = 0, at = 0, total = 0, left = 0, made = 0, none = 0, full = 0; int rc = 0, last = 0;
@@ -344,6 +365,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         #define PT_ALONE(i) (vka_pso_prep_heavy(p[i].p.vs) || vka_pso_prep_heavy(p[i].p.fs))   /* a shader known to take long, or one of a group that ended the process */
         alone = PT_ALONE(at);
         while (at + ng < todo && ng < (alone ? 1 : slots * PT_GROUP < PT_GROUP_MAX ? slots * PT_GROUP : PT_GROUP_MAX) && (alone || !PT_ALONE(at + ng))) { keys[nkey++] = p[at + ng].p.vs; keys[nkey++] = p[at + ng].p.fs; ng++; }
+        qsort(p + at, (size_t)ng, sizeof *p, pt_larger);   // the longest first: one begun last kept every other worker waiting for it at the group's end (PRAGMATA: 20 s)
         pt_group g = {.p = p + at, .n = ng, .alone = alone};
         if (!alone) vka_pso_prep_begin(keys, nkey);
         while (nt + 1 < slots && nt + 1 < ng && !vka_compiler_thread(&th[nt], pt_main, &g)) nt++;

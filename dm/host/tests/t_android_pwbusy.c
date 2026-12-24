@@ -51,6 +51,19 @@ int main(void) {
     // a later build of it finishes (a draw needed it): off the list
     CHECK(vkpb_del(&unf, 0xaf8f64d9f5542ef2ull) == 1 && unf.n == 1, "finished: off the list");
 
+    // crashes inside the driver (vkpc_*): two of the same shader, a memory kill leaves no line
+    vkpc_log l = {.n = 0}; char ln[4 * VKPC_LINE + 8]; const uint64_t v1 = 0x10, v2 = 0x20, f1 = 0x4a9d4507eea6c837ull, f2 = 0x30;
+    vkpc_line(ln, 0, f1); vkpc_parse(&l, ln, VKPC_LINE);
+    CHECK(l.n == 1 && l.id[0][0] == 0 && l.id[0][1] == f1 && !vkpc_unsafe(&l, v1, f1), "one crash: tried again");
+    vkpc_parse(&l, ln, VKPC_LINE);
+    CHECK(vkpc_unsafe(&l, 0, f1) && vkpc_unsafe(&l, v1, f1) && vkpc_unsafe(&l, v2, f1) && !vkpc_unsafe(&l, v1, f2) && !vkpc_unsafe(&l, v1, 0), "two crashes: this pixel shader with any partner, no other");
+    l.n = 0; vkpc_line(ln, v1, f2); vkpc_line(ln + VKPC_LINE, v1, f2); vkpc_line(ln + 2 * VKPC_LINE, v2, f2); vkpc_parse(&l, ln, 2 * VKPC_LINE);
+    CHECK(l.n == 2 && vkpc_unsafe(&l, v1, f2) && !vkpc_unsafe(&l, v1, 0) && !vkpc_unsafe(&l, 0, f2) && !vkpc_unsafe(&l, v2, f2) && !vkpc_unsafe(&l, v1, f1), "a pair compiled together: only the pair");
+    vkpc_parse(&l, ln + 2 * VKPC_LINE, VKPC_LINE); CHECK(vkpc_unsafe(&l, 0, f2) && vkpc_unsafe(&l, 0x40, f2) && !vkpc_unsafe(&l, v1, f1) && !vkpc_unsafe(&l, v2, f1), "with a second partner: the shader they share");
+    l.n = 0; vkpc_line(ln + VKPC_LINE, 0, f2); vkpc_parse(&l, ln, 2 * VKPC_LINE); CHECK(vkpc_unsafe(&l, v2, f2) && !vkpc_unsafe(&l, v1, f1), "in a pair and alone");
+    l.n = 0; vkpc_parse(&l, ln, 2 * VKPC_LINE - 3); CHECK(l.n == 1, "a write cut short is skipped");
+    l.n = 0; vkpc_line(ln, v1, 0); vkpc_line(ln + VKPC_LINE, v1, 0); vkpc_parse(&l, ln, 2 * VKPC_LINE); CHECK(vkpc_unsafe(&l, v1, 0) && !vkpc_unsafe(&l, 0, f1) && !vkpc_unsafe(&l, 0, 0), "a compute shader; none is never unsafe");
+
     if (fails) { printf("t_android_pwbusy: %d failed\n", fails); return 1; }
     printf("t_android_pwbusy: ok\n");
     return 0;

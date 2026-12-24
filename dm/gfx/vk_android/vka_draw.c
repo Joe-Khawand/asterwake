@@ -2923,7 +2923,7 @@ static void tex_masks(vka_shader *const sh[VKA_NSTAGE], uint64_t tu[5], uint64_t
     for (size_t j = 0; j < sizeof st_of / sizeof *st_of; j++) {
         int st = st_of[j]; vka_shader *s = sh[st]; if (!s) continue;
         int rg = vka_shader_tex_range(s); if (rg < 0 || rg >= 5) continue;
-        vka_res *r = g_wk.r[st]; uint64_t um = 0, sm = 0, fm = 0, lo = (uint64_t)rg * DMSH_VK_STAGE_BINDINGS;
+        vka_res *r = g_wk.r[st]; uint64_t um = 0, sm = 0, fm = 0, lo = vka_shader_bind_base(s);
         for (int i = 0; i < g_wk.n[st]; i++) {
             if (!r[i].tid || (r[i].dim & (DMSH_VK_DIM_SINT | DMSH_VK_DIM_UINT))) continue;
             if (r[i].binding < lo || r[i].binding >= lo + 64) continue;
@@ -4071,7 +4071,7 @@ static int inst_cmp(const isnap *s, uint32_t *wv, uint32_t *wp, int64_t *delta, 
     if (nd == 0 && fixed) { *delta = 0; return 2; }   // the run's base again
     if (nd != 2) return 0;
     uint32_t v = m[0], f = m[1];
-    if (g_w.w[v].dstBinding >= DMSH_VK_STAGE_BINDINGS || g_w.w[f].dstBinding < DMSH_VK_STAGE_FS * DMSH_VK_STAGE_BINDINGS || g_w.w[f].dstBinding >= (DMSH_VK_STAGE_FS + 1) * DMSH_VK_STAGE_BINDINGS) return 0;
+    if (g_w.w[v].dstBinding < vka_vs_base || g_w.w[v].dstBinding >= vka_vs_base + DMSH_VK_STAGE_BINDINGS || g_w.w[f].dstBinding < DMSH_VK_STAGE_FS * DMSH_VK_STAGE_BINDINGS || g_w.w[f].dstBinding >= (DMSH_VK_STAGE_FS + 1) * DMSH_VK_STAGE_BINDINGS) return 0;
     int64_t dv = (int64_t)g_w.bi[v].offset - (int64_t)s->w[v].b, dp = (int64_t)g_w.bi[f].offset - (int64_t)s->w[f].b;
     if (dv != dp) return 0;
     if (fixed && (v != *wv || f != *wp)) return 0;

@@ -30,6 +30,8 @@ class PatchPipelines(unittest.TestCase):
 #include "vka_libsahead.h"
 #include <stdatomic.h>
 #define ONCE_LOGQ(...) ((void)0)
+uint32_t vka_vs_base;
+#define crash_ids(sh, id) ((void)(sh), (void)(id))
 typedef struct { uint64_t key; dmsh_vk_entry *e; vka_shlib *lib; int own_mod, memu, memu_id; } vka_shader;
 typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; uint64_t id; } vka_layout;
 static struct { int shading_rate, wide_lines, tess, depth_bounds, depth_clamp, provoking_last, clip_ctl, discard_rect, sample_mask_dyn, conservative, cons_under, cons_lines, representative, patch_restart, driver_id; VkPhysicalDeviceProperties props; } V;

@@ -74,7 +74,7 @@ static pthread_mutex_t g_gate_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_con
 static vkpg_state g_gate; static _Atomic int g_gate_maps = -1, g_gate_mx; static _Atomic uint64_t g_gate_spec_held, g_gate_spec_since, g_gate_spec_cached, g_gate_frame_wait_ns, g_gate_spec_wait_ns;
 '''
     fixture += section(pso, 'enum { NBUILD = 16 };', '\n') + '\n'
-    fixture += section(pso, 'static struct { _Atomic pid_t tid; _Atomic uint64_t t0, vs, fs; const char *_Atomic what; } g_build[NBUILD];', '\n') + '\n'
+    fixture += section(pso, 'static struct { _Atomic pid_t tid; _Atomic uint64_t t0, vs, fs, id[2]; const char *_Atomic what; } g_build[NBUILD];', '\n') + '\n'
     fixture += section(pso, 'enum { HW_MAX = 16 };', "// The background compiles' gate")
     fixture += section(pso, 'static void spec_since(int over)', "// A job's shaders against the .heavy list")
     fixture += section(pso, 'static _Atomic int g_pred_busy, g_pred_stop', '// Why vkpg_hold let the game go')
@@ -499,6 +499,9 @@ typedef struct { unsigned flags; } info, VkGraphicsPipelineCreateInfo;
 typedef struct { info ci; } pstate;
 static int bad, calls;
 static int vka_shader_trial_bad(void) { return bad; }
+#define crash_skip_sh(sh, id) ((id)[0] = 0)
+#define build_begin(...) 0
+#define build_end(i) ((void)(i))
 static int pstate_fill(pstate *p, vka_shader *const *s, const vka_layout *l, const vka_gkey *k) {
     (void)p; (void)s; (void)l; bad = *k; return 1;
 }

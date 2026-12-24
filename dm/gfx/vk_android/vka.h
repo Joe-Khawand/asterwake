@@ -771,7 +771,11 @@ VkShaderModule vka_shader_fout_module(vka_shader *s, uint32_t umask, uint32_t sm
 typedef struct { uint16_t variant, id_slot; uint32_t vin_u, vin_s, fout_u, fout_s; int frz; uint64_t tex_u, tex_s; } vka_texmod_key;   // variant: DMSH_VK_MOD_*; id_slot: flat mesh PrimitiveId location + 1 or 0; frz: -1 or the folded GL depth
 int vka_shader_tex_ok(vka_shader *s, const vka_texmod_key *k);   // 1 = vka_shader_tex_module has a module for the key (asked without holding one)
 VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *k);   // that stage module (vin / fout retypes, the fold) with its textures at tex_u / tex_s retyped; VK_NULL_HANDLE = refused (logged)
-int vka_shader_tex_range(const vka_shader *s);   // the stage's binding range (set 0 bindings range * DMSH_VK_STAGE_BINDINGS + n)
+int vka_shader_tex_range(const vka_shader *s);   // the stage's binding range, as the library numbers them (range * DMSH_VK_STAGE_BINDINGS + n)
+uint32_t vka_shader_bind_base(const vka_shader *s);   // the first set-0 binding of that range as this run numbers them (vka_vs_base: a vertex shader's may lie behind the others)
+extern int vka_importing;   // set by the import's passes (nxhost_vk_prepare_*) before vka_init: this process prepares a game and never plays one
+int vka_parts_order(void);   // vka_parts.inc: 1 = the pixel shader's bindings come first in this driver's store of parts, or will in the one this import starts
+void vka_order_init(void);   // vka_pso.c: decides vka_vs_base; once, before any shader is made
 int vka_shader_fout_retyped(vka_shader *s, uint32_t umask, uint32_t smask);   // 1 when that module is a rewritten one (not the base module it falls back to)   // the base pixel module with those float outputs as uint / int vectors of their bits (vka_spv_fout_retype), made once per masks
 #define VKA_FS_RETYPE 4                  // vka_gkey.fs_variant beyond the library's pixel DMSH_VK_MOD_* (4 is DMSH_VK_MOD_SHUFFLE_LDS of compute modules, never a pixel variant): the base pixel module with its float outputs at integer attachments retyped (vka_pso.c fout_masks)
 int vka_shader_dual(const vka_shader *s);   // 1: it has, or can be given, a module whose colour output 1 is target 0's second blend source (DMSH_VK_MOD_DUAL)
@@ -803,6 +807,7 @@ void vka_compute_report_log(void);
 int vka_pso_prep_slots(int limit);
 int vka_pso_prep_heavy(uint64_t k);
 int vka_pso_prep_skip(uint64_t k);
+int vka_pso_crash_skip(const vka_shader *cs);   // 1: the driver crashed on this compute shader before and is not given it again (vka_pwbusy.h vkpc_*)
 void vka_pso_prep_begin(const uint64_t *keys, int n);
 void vka_pso_prep_end(const uint64_t *keys, int n);
 void vka_pso_logged_open(void);      // the import pass begins: its count includes the pipelines earlier runs recorded

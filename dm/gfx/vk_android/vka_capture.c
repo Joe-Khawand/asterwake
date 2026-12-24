@@ -198,7 +198,10 @@ void vcap_iface(const prog_t *p, uint64_t out[6]) {
         plat_sha256_t c; uint8_t md[32]; plat_sha256_init(&c);
         uint64_t hd[3] = {sh->key, sh->e->bind_count, sh->e->vin_types}; plat_sha256_update(&c, hd, sizeof hd);
         plat_sha256_update(&c, &sh->e->vin_mask, sizeof sh->e->vin_mask);
-        if (sh->b && sh->e->bind_count) plat_sha256_update(&c, sh->b, (size_t)sh->e->bind_count * sizeof *sh->b);
+        for (unsigned i = 0; sh->b && i < sh->e->bind_count; i++) {   // as the library numbers them: this run's order of the bindings is its own (vka_vs_base)
+            dmsh_vk_bind b = sh->b[i]; if (sh->e->stage == DMSH_VK_STAGE_VS && b.set == DMSH_VK_SET_DRAW) b.binding = (uint16_t)(b.binding - vka_vs_base);
+            plat_sha256_update(&c, &b, sizeof b);
+        }
         plat_sha256_final(md, &c); memcpy(&out[st], md, 8); out[st] |= 1;
     }
 }

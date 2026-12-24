@@ -252,6 +252,25 @@ static uint32_t edit_needs_missing(const uint32_t *w, size_t nb) {
 }
 #endif
 
+uint32_t vka_vs_base;
+int vka_shlib_move_vertex(uint32_t *w, size_t nw, uint32_t add) {
+    enum { OpEntryPoint = 15, OpFunction = 54, OpDecorate = 71, Vertex = 0, Binding = 33, DescriptorSet = 34 };
+    int vertex = 0, moved = 0;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw || op == OpFunction) break;
+        if (op == OpEntryPoint && len > 1 && w[i + 1] == Vertex) vertex = 1;
+        if (vertex && op == OpDecorate && len == 4 && w[i + 2] == DescriptorSet && w[i + 3] == DMSH_VK_SET_DRAW)
+            for (size_t j = 5; j < nw;) {   // the same variable's binding, before or after it (a module has a few dozen decorations)
+                uint32_t o = w[j] & 0xffff, l = w[j] >> 16;
+                if (!l || j + l > nw || o == OpFunction) break;
+                if (o == OpDecorate && l == 4 && w[j + 1] == w[i + 1] && w[j + 2] == Binding) { w[j + 3] += add; moved++; }
+                j += l;
+            }
+        i += len;
+    }
+    return moved;
+}
 uint32_t *vka_shlib_spirv(const vka_shlib *L, const dmsh_vk_module *m, size_t *nbytes, char *err, size_t errn) {
     uint32_t *w = malloc(m->size);
     if (!w) { fail(err, errn, "%u bytes for a module", m->size); return NULL; }
@@ -287,6 +306,7 @@ uint32_t *vka_shlib_spirv(const vka_shlib *L, const dmsh_vk_module *m, size_t *n
     }
 #endif
     w = spv_override(w, &nb);
+    if (vka_vs_base) vka_shlib_move_vertex(w, nb / 4, vka_vs_base);
     if (nbytes) *nbytes = nb;
     return w;
 }
