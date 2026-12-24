@@ -44,12 +44,24 @@ final class Ui {
     static final int GAP = 12, SECTION_GAP = 24;
 
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
-    static int col(Context c, int res) { return c.getColor(night == null ? res : night.get(res, res)); }
+    static int col(Context c, int res) { return night == null ? c.getColor(res) : inLook(c, res); }
+
+    static boolean rtl(Context c) { return c.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL; }
+
+    /** The Groups look: a palette colour's place is taken by one of the colours on the screen now (Look) */
+    private static int inLook(Context c, int res) {
+        int to = night.get(res, res);
+        if (to == R.color.groups_night) return Look.night();
+        if (to == R.color.groups_lilac) return Look.hi();
+        if (to == R.color.groups_row) return Look.panel();
+        if (to == R.color.groups_second) return Look.button();
+        return c.getColor(to);
+    }
 
     /** Its size in sp: Barlow is narrow, so it is drawn a little larger where the words are written in its letters */
     private static float sp(float size) { return size * letters; }
 
-    // ---- The Groups look: the same building blocks in night and lilac, square, in Barlow Condensed ----
+    // ---- The Groups look: the same building blocks in the colours of the game in front, in Barlow Condensed ----
 
     private static final float BARLOW = 1.17f;
     private static final java.util.Set<String> OTHER_LETTERS = java.util.Set.of("ru", "uk", "ja", "ko", "zh", "ar");
@@ -74,15 +86,10 @@ final class Ui {
         night = colors;
     }
 
-    /** A colour that turns to night while its row has the focus (the row is lilac then) */
-    private static ColorStateList onRow(Context c, int res) {
-        return new ColorStateList(new int[][] {{android.R.attr.state_focused}, {}}, new int[] {col(c, R.color.groups_night), col(c, res)});
-    }
-
     static GradientDrawable round(int fill, float radiusPx, int stroke, int strokePx) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
-        g.setCornerRadius(groups() ? 0 : radiusPx);
+        g.setCornerRadius(radiusPx);
         if (strokePx > 0) g.setStroke(strokePx, stroke);
         return g;
     }
@@ -311,7 +318,7 @@ final class Ui {
     static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(col(c, R.color.bn_card), dp(c, 24), col(c, R.color.bn_card_stroke), dp(c, 1)));
+        l.setBackground(groups() ? new Skin(dp(c, 1), rtl(c), Skin.Kind.PANEL, 14).lean(0) : round(col(c, R.color.bn_card), dp(c, 24), col(c, R.color.bn_card_stroke), dp(c, 1)));
         int p = dp(c, 14);
         l.setPadding(p, p, p, p);
         return l;
@@ -321,13 +328,9 @@ final class Ui {
     static LinearLayout listCard(Context c) {
         LinearLayout l = card(c);
         l.setPadding(dp(c, 4), dp(c, 3), dp(c, 4), dp(c, 3));
-        if (groups()) {   // every row has its own ground, with a gap between them
+        if (groups()) {   // every row has its own ground
             l.setBackground(null);
             l.setPadding(0, 0, 0, 0);
-            GradientDrawable gap = new GradientDrawable();
-            gap.setSize(0, dp(c, 4));
-            l.setDividerDrawable(gap);
-            l.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
         }
         return l;
     }
@@ -522,6 +525,10 @@ final class Ui {
     // ---- Buttons ----
 
     private static void style(Context c, View b, Kind k, float radiusDp) {
+        if (groups() && k != Kind.QUIET) {
+            b.setBackground(new Skin(dp(c, 1), rtl(c), k == Kind.PRIMARY ? Skin.Kind.MAIN : Skin.Kind.PLAIN, radiusDp * .8f).inside());
+            return;
+        }
         int fill, stroke = 0;
         switch (k) {
             case PRIMARY: fill = col(c, R.color.bn_banana); break;
@@ -531,6 +538,13 @@ final class Ui {
             default: fill = Color.TRANSPARENT; break;
         }
         b.setBackground(ripple(c, round(fill, dp(c, radiusDp), stroke, stroke != 0 ? dp(c, 1.5f) : 0)));
+    }
+
+    /** A button's words: dark on the white one that has the focus in the Groups look */
+    private static ColorStateList words(Context c, Kind k) {
+        int rest = col(c, textColor(k));
+        if (!groups() || k == Kind.QUIET) return ColorStateList.valueOf(rest);
+        return new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}}, new int[]{0xff160a20, rest});
     }
 
     private static int textColor(Kind k) {
@@ -575,7 +589,7 @@ final class Ui {
         centredLine(b);
         b.setGravity(Gravity.CENTER);
         b.setIncludeFontPadding(false);
-        b.setTextColor(col(c, textColor(k)));
+        b.setTextColor(words(c, k));
         style(c, b, k, 14);
         b.setOnClickListener(clickFeedback(l));
         return b;
@@ -601,6 +615,9 @@ final class Ui {
             icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(icon, new LinearLayout.LayoutParams(dp(c, 22), dp(c, 22)));
             label = text(c, s, 17, textColor(k), 700);
+            label.setTextColor(words(c, k));
+            label.setDuplicateParentStateEnabled(true);
+            icon.setDuplicateParentStateEnabled(true);
             label.setSingleLine(true);
             label.setIncludeFontPadding(false);
             LinearLayout.LayoutParams lp = wrap();
@@ -615,6 +632,7 @@ final class Ui {
 
         void setIcon(int drawable) {
             icon.setImageDrawable(drawable == 0 ? null : Ui.icon(getContext(), drawable, textColor(kind)));
+            if (groups()) icon.setImageTintList(words(getContext(), kind));
             icon.setVisibility(drawable == 0 ? GONE : VISIBLE);
         }
 
@@ -634,6 +652,7 @@ final class Ui {
         v.setImageDrawable(icon(c, drawable, R.color.bn_text));
         v.setScaleType(ImageView.ScaleType.CENTER);
         style(c, v, k, 14);
+        if (groups()) v.setImageTintList(words(c, k));
         v.setContentDescription(description);
         v.setClickable(true);
         v.setFocusable(true);
@@ -724,9 +743,11 @@ final class Ui {
         static boolean hush;
 
         /** A row's view: it knows its setting */
-        static final class Row extends LinearLayout {
+        static final class Row extends LinearLayout implements Look.Inked {
             final Setting of;
             Row(Context c, Setting of) { super(c); this.of = of; }
+            @Override public void ink() { of.ink(); }
+            @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); ink(); }   // the colours may have changed since it was made
             @Override public boolean performClick() {
                 if (hasOnClickListeners() && (!of.togglesOnTap || of.toggle.isEnabled()))
                     feedback(this, android.view.HapticFeedbackConstants.CLOCK_TICK);
@@ -793,18 +814,23 @@ final class Ui {
             if (groups()) slab(c);
         }
 
-        /** The row in the Groups look: square on its own ground, lilac while it has the focus, no picture before the title */
+        /** The row in the Groups look: a leaning box of its own, brighter while it has the focus, with a line drawing before the title */
         private void slab(Context c) {
-            tile.setVisibility(View.GONE);
-            view.setBackground(new Slab.Ground(c));
-            view.setPadding(dp(c, 6), dp(c, 4), dp(c, 12), dp(c, 4));
-            view.setMinimumHeight(dp(c, hush ? 36 : 46));
+            tile.setBackground(new RowIcon(c, tile.getText()));
+            tile.setText("");
+            LinearLayout.LayoutParams tl = (LinearLayout.LayoutParams) tile.getLayoutParams();
+            tl.width = tl.height = dp(c, 30);
+            view.setBackground(new Skin(c.getResources().getDisplayMetrics().density, rtl(c), Skin.Kind.ROW, 11));
+            view.setPadding(dp(c, 16), dp(c, 5), dp(c, 18), dp(c, 5));
+            view.setMinimumHeight(dp(c, hush ? 48 : 62));
+            Slab.press(view, .98f);
             title.setTextSize(sp(hush ? 15.5f : 16));
             title.setTypeface(face(700));
-            title.setTextColor(onRow(c, R.color.bn_text));
-            value.setTextColor(onRow(c, R.color.bn_text_2));
-            note.setTextColor(onRow(c, R.color.bn_text_2));
-            status.setTextColor(onRow(c, R.color.groups_danger));
+            title.setTextColor(col(c, R.color.bn_text));
+            value.setTextColor(col(c, R.color.bn_text_2));
+            note.setTextColor(col(c, R.color.bn_text_2));
+            status.setTextColor(col(c, R.color.groups_danger));
+            ink();
             for (View v : new View[] {col, title, value, note, status, tags, badge, tag}) {   // added again: a parent passes its state on only to a child that asked for it before it was added
                 ViewGroup in = (ViewGroup) v.getParent();
                 int at = in.indexOfChild(v);
@@ -814,6 +840,9 @@ final class Ui {
             }
             if (help != null) note(help);
         }
+
+        /** The value has the bright colour of the screen */
+        private void ink() { value.setTextColor(value.getParent() == view ? Look.hi() : col(view.getContext(), R.color.bn_text_2)); }
 
         private static final int SHORT = 22;   // letters of a value that still fits beside its title
 
@@ -827,9 +856,11 @@ final class Ui {
                     ((ViewGroup) value.getParent()).removeView(value);
                     if (end) view.addView(value, view.indexOfChild(col) + 1, wrap());
                     else col.addView(value, 1, fill());
+                    ink();
+                    value.setTypeface(face(end ? 700 : 400));
                     value.setTextSize(sp(end ? 15 : 12));
                     value.setMaxLines(end ? 1 : 8);
-                    value.setMaxWidth(end ? dp(view.getContext(), 170) : Integer.MAX_VALUE);   // a long one is cut; what the row opens has it whole
+                    value.setMaxWidth(end ? dp(view.getContext(), hush && !Look.wideRows ? 92 : 170) : Integer.MAX_VALUE);   // a long one is cut; what the row opens has it whole
                     value.setPaddingRelative(0, 0, end ? dp(view.getContext(), 4) : 0, 0);
                 }
             }
@@ -843,6 +874,9 @@ final class Ui {
             return value.getParent() == col ? value.getText() : "";
         }
 
+        /** What it is set to, for the panel beside the rows */
+        String now() { return toggle != null ? Tx.s(toggle.isChecked() ? R.string.game_on : R.string.game_off) : value.getParent() == view ? value.getText().toString() : ""; }
+
         private void line() {
             tags.setVisibility(tag.getVisibility() == View.VISIBLE || badge.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);
         }
@@ -851,7 +885,7 @@ final class Ui {
             ImageView ch = new ImageView(c);
             ch.setImageDrawable(icon(c, R.drawable.ic_chevron, R.color.bn_text_2));
             if (groups()) {
-                ch.setImageTintList(onRow(c, R.color.bn_text_2));
+                ch.setImageTintList(ColorStateList.valueOf(col(c, R.color.bn_text_2)));
                 ch.setDuplicateParentStateEnabled(true);
             }
             ch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -872,9 +906,9 @@ final class Ui {
                 }
             };
             if (groups()) {
-                toggle.setTrackDrawable(new Slab.Track(c));
+                toggle.setTrackDrawable(new Slab.Track(c.getResources().getDisplayMetrics().density));
                 toggle.setThumbDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));   // the track draws the knob
-                toggle.setSwitchMinWidth(dp(c, 42));
+                toggle.setSwitchMinWidth(dp(c, 44));
                 toggle.setBackground(null);
                 toggle.setDuplicateParentStateEnabled(true);
             }
@@ -920,7 +954,7 @@ final class Ui {
         /** A row that belongs to the row above it (Resolution's Window, the Upscaler's sharpness): set in, with a smaller tile */
         Setting sub() {
             Context c = view.getContext();
-            view.setPaddingRelative(dp(c, 30), dp(c, 4), dp(c, 10), dp(c, 4));
+            view.setPaddingRelative(dp(c, groups() ? 34 : 30), dp(c, 4), dp(c, groups() ? 18 : 10), dp(c, 4));
             view.setMinimumHeight(dp(c, 46));
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) tile.getLayoutParams();
             lp.width = lp.height = dp(c, 28);
@@ -1068,8 +1102,8 @@ final class Ui {
         return t;
     }
     private static void styleTag(Context c, TextView t, boolean warn) {
-        if (groups()) {   // an outline, dark on a lilac row
-            ColorStateList ink = onRow(c, warn ? R.color.groups_danger : R.color.bn_accent);
+        if (groups()) {   // an outline
+            ColorStateList ink = ColorStateList.valueOf(col(c, warn ? R.color.groups_danger : R.color.bn_accent));
             GradientDrawable line = new GradientDrawable();
             line.setStroke(dp(c, 1.5f), ink);
             t.setTextColor(ink);

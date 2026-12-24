@@ -2,50 +2,52 @@ package dev.nxnative.android;
 
 import android.annotation.SuppressLint;
 import android.graphics.Canvas;
-import android.graphics.ColorFilter;
-import android.graphics.LinearGradient;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
-import android.graphics.Shader;
+import android.graphics.Path;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.LayerDrawable;
 import android.view.Gravity;
 import android.widget.TextView;
 
-/** One game in an open group of {@link GroupsHome}: a leaning slab whose picture and name stand upright. As a line ("Getting ready") it has the picture on one
- *  side, coloured as far as the work has come, and the words beside it. */
+/** One game on Home: its picture with the name below it, or (line) a row with the picture at the reading side, filled as far as the work has come, in the game's own colours. */
 @SuppressLint({"ViewConstructor", "AppCompatCustomView"})
 final class Cover extends TextView implements PadFocus.OwnRing {
-    private static final ColorFilter OTHERS = Slab.tint(.3f, .9f), WAITING = Slab.tint(1, .6f), JOB = Slab.tint(1, .45f);
-    private static final float RING = 6, THIN_RING = 3;
+    static final float UNDER = 6, RADIUS = 12, NAME = 13, NAME_LINE = 16, LINE = 72, LINE_RADIUS = 14;
+    private static final ColorMatrixColorFilter WAITING = new ColorMatrixColorFilter(new float[] {.6f, 0, 0, 0, 0, 0, .6f, 0, 0, 0, 0, 0, .6f, 0, 0, 0, 0, 0, 1, 0});
 
     final GroupsHome.Item item;
+    final boolean line;
     private final Slab s;
-    private final boolean line;
-    private final int pictureWidth;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    /** Its share of the row, moving to the chosen game */
-    float weight = 1;
-    boolean chosen, thin;
+    private final Path clip = new Path();
     /** What the corner tag says, and how much of the work is done (0 to 1; below 0 when nothing runs) */
     private String tag = "";
     private float done = -1;
 
-    Cover(Slab s, GroupsHome.Item item, float textSize, float pictureWidth) {
+    /** @param room what a row keeps free at its end, in design units; below 0: a picture with its name */
+    Cover(Slab s, GroupsHome.Item item, float room) {
         super(s.c);
         this.s = s;
         this.item = item;
-        this.line = pictureWidth > 0;
-        this.pictureWidth = s.px(pictureWidth);
-        s.style(this, textSize, s.col(R.color.groups_white), Slab.BOLD);
-        setGravity((line ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM) | Gravity.START);
+        line = room >= 0;
+        s.style(this, line ? 16 : NAME, 0xffffffff, Slab.BOLD);
+        setGravity((line ? Gravity.CENTER_VERTICAL : Gravity.TOP) | Gravity.START);
         setTextAlignment(TEXT_ALIGNMENT_VIEW_START);   // a Latin name in an Arabic list too
         setMaxLines(line ? 3 : 2);
         setEllipsize(android.text.TextUtils.TruncateAt.END);
-        setLineSpacing(0, .95f);
+        if (!line) setLineHeight(Math.round(NAME_LINE * s.unit * s.text));
         setText(item.name);
-        if (line) setPaddingRelative(this.pictureWidth + s.px(s.wide ? 26 : 14), 0, s.px(s.wide ? 12 : 26), 0);
-        else setPaddingRelative(s.px(14), 0, s.px(12), s.px(9));
+        if (line) setPaddingRelative(s.px(LINE + 12), 0, s.px(room), 0);
         setDefaultFocusHighlightEnabled(false);
+        Slab.press(this, .96f);
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        if (!line) setPadding(0, w + s.px(UNDER), 0, 0);
+        clip.reset();
+        float r = s.px(line ? LINE_RADIUS : RADIUS);
+        clip.addRoundRect(0, 0, w, line ? h : w, r, r, Path.Direction.CW);
     }
 
     void say(CharSequence words, String tag, float done, String spoken) {
@@ -57,89 +59,74 @@ final class Cover extends TextView implements PadFocus.OwnRing {
         invalidate();
     }
 
-    private Drawable picture() {
-        Drawable d = item.tile == null ? null : item.tile.getBackground();
-        return d instanceof Ui.CoverDrawable || d instanceof LayerDrawable ? d : null;
-    }
-
     @Override protected void onDraw(Canvas k) {
-        int w = getWidth(), h = getHeight(), left = line && s.rtl ? w - pictureWidth : 0, right = line && !s.rtl ? pictureWidth : w;
-        k.drawColor(s.col(chosen && line ? R.color.groups_row_on : R.color.groups_row));
-        if (line) {
-            draw(k, left, right, h, left, right, JOB);
-            if (done > 0) {
-                float edge = s.rtl ? right - (right - left) * done : left + (right - left) * done;
-                draw(k, left, right, h, s.rtl ? edge : left, s.rtl ? right : edge, null);
-                paint.setColor(s.col(R.color.groups_white));
-                k.drawRect(edge - s.px(5), 0, edge, h, paint);
-            }
-        } else {
-            draw(k, 0, w, h, 0, w, item.ready() ? chosen ? null : OTHERS : WAITING);
-            shade(k, w, h);
+        int w = getWidth(), h = getHeight(), n = k.save();
+        k.clipPath(clip);
+        if (line) row(k, w, h);
+        else {
+            picture(k, 0, w, w, item.ready() ? null : WAITING);
+            if (!tag.isEmpty()) tag(k, w);
         }
-        int n = k.save();
-        float text = getLayout() == null ? 0 : getLayout().getHeight();
-        s.upright(k, w / 2f, line ? h / 2f : h - getPaddingBottom() - text / 2);
-        super.onDraw(k);
         k.restoreToCount(n);
-        if (!line && !tag.isEmpty()) tag(k, w);
-        if (chosen) {
-            float ring = s.px(thin ? THIN_RING : RING);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(ring);
-            paint.setColor(s.col(R.color.groups_white));
-            k.drawRect(ring / 2, ring / 2, w - ring / 2, h - ring / 2, paint);
-            paint.setStyle(Paint.Style.FILL);
-        }
+        super.onDraw(k);
     }
 
-    /** The game's picture over left to right, shown between from and to */
-    private void draw(Canvas k, int left, int right, int h, float from, float to, ColorFilter filter) {
-        int n = k.save();
-        k.clipRect(from, 0, to, h);
-        s.upright(k, (left + right) / 2f, h / 2f);
-        int more = (int) Math.ceil(Math.abs(s.lean) * (s.wide ? h : right - left) / 2);
-        Drawable d = picture();
+    private void row(Canvas k, int w, int h) {
+        int[] own = Look.of(item.id, item.picture());
+        k.drawColor(Look.mix(own[1], own[0], .82f));
+        if (done > 0) {
+            float x = w * done, lean = Skin.LEAN * h / 2;
+            Path part = new Path();
+            part.moveTo(0, 0);
+            part.lineTo(x + lean, 0);
+            part.lineTo(x - lean, h);
+            part.lineTo(0, h);
+            part.close();
+            int n = k.save();
+            if (s.rtl) k.scale(-1, 1, w / 2f, 0);
+            paint.setColor(own[1]);
+            k.drawPath(part, paint);
+            paint.setColor(own[2]);
+            paint.setStrokeWidth(s.px(3));
+            k.drawLine(x + lean, 0, x - lean, h, paint);
+            k.restoreToCount(n);
+        }
+        picture(k, s.rtl ? w - s.px(LINE) : 0, s.rtl ? w : s.px(LINE), h, null);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(s.px(3));   // the outer half is cut away
+        paint.setColor(Look.part(own[2], .42f));
+        k.drawPath(clip, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    private void picture(Canvas k, int left, int right, int h, ColorMatrixColorFilter filter) {
+        Drawable d = item.picture();
         if (d != null) {
-            d.setBounds(left - (s.wide ? more : 0), s.wide ? 0 : -more, right + (s.wide ? more : 0), h + (s.wide ? 0 : more));
+            int side = Math.min(right - left, h), x = (left + right - side) / 2, y = (h - side) / 2;   // whole and never stretched: a row may be higher than its picture is wide
+            d.setBounds(x, y, x + side, y + side);
             d.setColorFilter(filter);
             d.draw(k);
             d.setColorFilter(null);
-        } else {
-            paint.setColorFilter(filter);
-            paint.setColor(s.col(GroupsHome.COLOURS[Math.floorMod(item.name.hashCode(), GroupsHome.COLOURS.length)]));
-            k.drawRect(left - more, -more, right + more, h + more, paint);
-            paint.setColor(s.col(R.color.groups_white));
-            paint.setTypeface(Slab.face(s.c, Slab.HEAVY));
-            paint.setTextSize(Math.min(h * .6f, (right - left) * .7f));
-            paint.setTextAlign(Paint.Align.CENTER);
-            String first = item.name.isEmpty() ? "?" : item.name.substring(0, item.name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
-            k.drawText(first, (left + right) / 2f, h / 2f - (paint.ascent() + paint.descent()) / 2 - (line ? 0 : h * .08f), paint);
-            paint.setTextAlign(Paint.Align.LEFT);
-            paint.setColorFilter(null);
+            return;
         }
-        k.restoreToCount(n);
-    }
-
-    /** Dark behind the name, so it reads on every picture */
-    private void shade(Canvas k, int w, int h) {
-        float top = h - (getLayout() == null ? 0 : getLayout().getHeight()) - s.px(43);
-        int night = s.col(R.color.groups_night);
-        paint.setShader(new LinearGradient(0, top, 0, h, night & 0xFFFFFF, night, Shader.TileMode.CLAMP));
-        k.drawRect(0, top, w, h, paint);
-        paint.setShader(null);
+        paint.setColor(Look.button());
+        k.drawRect(left, 0, right, h, paint);
+        paint.setColor(Look.hi());
+        paint.setTypeface(Slab.face(s.c, Slab.HEAVY));
+        paint.setTextSize((right - left) * .5f);
+        paint.setTextAlign(Paint.Align.CENTER);
+        String first = item.name.isEmpty() ? "?" : item.name.substring(0, item.name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
+        k.drawText(first, (left + right) / 2f, h / 2f - (paint.ascent() + paint.descent()) / 2, paint);
+        paint.setTextAlign(Paint.Align.LEFT);
     }
 
     private void tag(Canvas k, int w) {
         paint.setTypeface(Slab.face(s.c, Slab.BOLD));
-        paint.setTextSize(Math.min(s.px(28), getTextSize()));
-        float words = paint.measureText(tag), wide = words + s.px(32), high = paint.descent() - paint.ascent() + s.px(8), x = s.rtl ? w - wide : 0;
-        paint.setColor(s.col(R.color.groups_night));
-        k.drawRect(x, 0, x + wide, high, paint);
-        int n = k.save();
-        s.upright(k, x + wide / 2, high / 2);
-        paint.setColor(s.col(R.color.groups_lilac));
-        k.drawText(tag, x + s.px(s.rtl ? 14 : 18), high / 2 - (paint.ascent() + paint.descent()) / 2, paint);
-        k.restoreToCount(n);
+        paint.setTextSize(s.px(13) * s.text);
+        float wide = paint.measureText(tag) + s.px(16), high = s.px(22) * s.text, x = s.rtl ? w - wide - s.px(6) : s.px(6), y = s.px(6);
+        paint.setColor(Look.hi());
+        k.drawRoundRect(x, y, x + wide, y + high, s.px(7), s.px(7), paint);
+        paint.setColor(Look.deep());
+        k.drawText(tag, x + s.px(8), y + high / 2 - (paint.ascent() + paint.descent()) / 2, paint);
     }
 }

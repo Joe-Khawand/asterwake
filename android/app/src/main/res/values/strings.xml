@@ -1834,17 +1834,14 @@
 
     <!-- Home, sorted into groups -->
     <string name="groups_yours">Your games</string>
-    <string name="groups_yours_note">Pick a game, then press Play</string>
     <string name="groups_recent">Recent</string>
-    <string name="groups_recent_note">Carry on where you left off</string>
     <string name="groups_new">New</string>
-    <string name="groups_new_note">Ready to play, not started yet</string>
     <string name="groups_ready">Getting ready</string>
-    <string name="groups_ready_note">Each game does this once, before its first start</string>
     <string name="groups_all">All games</string>
-    <string name="groups_all_note">Everything you have added</string>
-    <string name="groups_sort_name">Sorted A to Z</string>
-    <string name="groups_sort_played">Sorted by most played</string>
+    <string name="groups_sort_by">Sort by</string>
+    <string name="groups_most_played">Most played</string>
+    <string name="groups_last_played">Last played</string>
+    <string name="groups_newest">Newest</string>
     <string name="groups_empty">Add your first game</string>
     <string name="groups_options">Options</string>
     <string name="groups_next">Next</string>

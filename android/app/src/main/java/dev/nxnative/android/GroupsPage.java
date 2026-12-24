@@ -1,16 +1,8 @@
 package dev.nxnative.android;
 
 import android.annotation.SuppressLint;
-import android.graphics.Canvas;
-import android.graphics.ColorMatrix;
-import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Insets;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
-import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -20,30 +12,31 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowMetrics;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
-/** A game's page and Asterwake's settings in the Groups design: every section is a leaning slice, one of them is open and holds the rows.
- *  The rows themselves are the app's own ({@link Ui.Setting}); whoever makes the page puts them into {@link #pane}. */
+/**
+ * A page of the Groups look: its sections' names across the top, the open one's rows below them. A game's page has the game's picture with its name and buttons
+ * and takes its colours; Asterwake's settings have a colour for each section. Wide, a panel at the end says what the chosen row is for.
+ */
 @SuppressLint("ViewConstructor")
 class GroupsPage extends FrameLayout {
-    private static final float GAP = 7, FIRST = -40, LAST = 330, ROWS_TOP = 138,  PHONE_TOP = 96, PHONE_FOOT = 86, SIDE = 26;
-    /** The bar along the bottom edge of the wide layout, above the system's own bar */
-    static final float BAR = 80;
-    private static final int LIVE_MS = 700;
+    private static final int LIVE_MS = 700, SLIDE_MS = 200;
+    private static final float WHO = 236, ROWS_AT = 232, ROWS_TOP = 54, SIDE_PANEL = 214, SETTINGS_PANEL = 262, PHONE_ART = 330, PHONE_TABS = 60, BACK = 48;
+    /** The page and section shown last: the next one's marker glides from there */
+    private static String shown = "";
+    private static int shownPart;
 
-    /** One section: its name, a line on what is in it, and its colour */
+    /** One section: its name, a line on what is in it, and its colours (null: the game's) */
     static final class Part {
         final String name, about;
-        final int colour;
-        Part(String name, String about, int colour) { this.name = name; this.about = about; this.colour = colour; }
-        boolean dark() { return colour == R.color.groups_1 || colour == R.color.groups_2 || colour == R.color.groups_quiet; }
-        int title() { return colour == R.color.groups_quiet ? R.color.groups_line : dark() ? R.color.groups_title : colour; }
+        final int[] look;
+        Part(String name, String about, int[] look) { this.name = name; this.about = about; this.look = look; }
     }
 
     private static final class Act {
@@ -65,16 +58,14 @@ class GroupsPage extends FrameLayout {
     private final String name;
     private final Supplier<String> line;
     final Runnable back;
-    final List<Act> acts = new ArrayList<>();
+    private final List<Act> acts = new ArrayList<>();
     private final Rect placed = new Rect();
     Insets edge = Insets.NONE;
     Slab s;
     float across, high;
-    Slab.Board board;
+    Slant art;
     Drawable cover;
-    private ImageView badge;
-    private Drawable own;
-    private TextView footLine;
+    private TextView lineText, helpTitle, helpText, helpValue;
     private Ui.Setting touched;
 
     private final Runnable live = new Runnable() {
@@ -91,10 +82,12 @@ class GroupsPage extends FrameLayout {
             if (words != null && !TextUtils.equals(x.btn.getText(), words)) x.btn.setText(words);
             if (x.btn.getVisibility() != (words == null ? GONE : VISIBLE)) x.btn.setVisibility(words == null ? GONE : VISIBLE);
         }
-        foot();
+        String says = line.get();
+        if (lineText != null) { say(lineText, says == null ? "" : says); lineText.setVisibility(lineText.length() == 0 ? GONE : VISIBLE); }
+        help();
     }
 
-    /** @param line what the foot says while no row is selected */
+    /** @param line what stands under the page's name */
     GroupsPage(MainActivity a, List<Part> parts, int open, IntConsumer pick, String name, Supplier<String> line, Runnable back) {
         super(a);
         this.a = a;
@@ -104,7 +97,6 @@ class GroupsPage extends FrameLayout {
         this.name = name;
         this.line = line;
         this.back = back;
-        setWillNotDraw(false);
         setClipChildren(false);
         scroll = new Ui.PadScroll(a) {
             @Override public View focusSearch(View focused, int dir) {   // down stays in the section while there is more of it to read
@@ -112,40 +104,39 @@ class GroupsPage extends FrameLayout {
             }
         };
         scroll.setClipToPadding(false);
-        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setClipBounds(new Rect(0, 0, r - l, b - t)));
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setClipBounds(new Rect(-s.px(16), 0, r - l + s.px(16), b - t)));   // rows lean over the sides, but end above and below
         pane = new LinearLayout(a);
         pane.setClipToPadding(false);
-        pane.setClipChildren(false);   // the rows lean out of their column
+        pane.setClipChildren(false);
         pane.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(pane, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         measureWindow();
-        Ui.Setting.hush = s.wide;   // the foot says what the selected row does
+        scroll.setFadingEdgeLength(s.px(16));
+        Ui.Setting.hush = s.wide;   // the panel says what the selected row does
+        Look.wideRows = parts.isEmpty() || settings();
+        if (settings()) Look.set(parts.get(open).look, true);
     }
+
+    /** Asterwake's own pages have colours of their own, a game's page has the game's */
+    private boolean settings() { return !parts.isEmpty() && parts.get(open).look != null; }
 
     private boolean holds(View v) {
         for (android.view.ViewParent p = v == null ? null : v.getParent(); p != null; p = p.getParent()) if (p == scroll) return true;
         return false;
     }
 
-    /** A button at the foot, the first one being the main one. A letter is shown and its key works only where there is a controller. */
+    /** A button of the page, the first one being the main one. A letter is shown and its key works only where there is a controller. */
     void act(Supplier<String> label, String letter, int key, OnClickListener act) { acts.add(new Act(label, letter, key, act)); }
 
-    void cover(Drawable d) {
+    /** The game's picture, and the page's colours from it */
+    void cover(String id, Drawable d) {
         cover = d;
-        if (badge != null) badge.setImageDrawable(picture());
-        if (board != null) for (int i = 0; i < board.getChildCount(); i++) board.getChildAt(i).invalidate();
+        Look.set(Look.of(id, d), true);
+        if (art != null) art.show(d, true);
     }
-
-    /** A picture for the badge alone: the slices stay plain */
-    void badge(Drawable d) {
-        own = d;
-        if (badge != null) { badge.setImageDrawable(d); badge.setVisibility(VISIBLE); }
-    }
-
-    /** The badge needs bounds of its own, the slices draw the same picture much larger */
-    private Drawable picture() { return own != null ? own : cover == null || cover.getConstantState() == null ? null : cover.getConstantState().newDrawable(getResources()); }
 
     boolean key(KeyEvent e) {
         for (Act x : acts) if (x.key == e.getKeyCode() && x.btn != null && x.btn.getVisibility() == VISIBLE) {
@@ -167,9 +158,7 @@ class GroupsPage extends FrameLayout {
         if (s != null && r.equals(placed) && e.equals(edge)) return false;
         placed.set(r);
         edge = e;
-        boolean wide = getResources().getConfiguration().screenWidthDp >= 600 && r.width() > r.height();
-        float density = getResources().getDisplayMetrics().density;
-        s = new Slab(a, wide, wide ? Math.min(r.width() / 1280f, r.height() / 720f) : Math.min(r.width() / 412f, 1.6f * density));
+        s = new Slab(a, r.width(), r.height());
         across = r.width() / s.unit;
         high = r.height() / s.unit;
         return true;
@@ -177,15 +166,19 @@ class GroupsPage extends FrameLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        measureWindow();
-        arrange();
+        Look.on(this);
+        if (getChildCount() == 0) {   // attached again while it fades out (PageTurn): it stays as it is
+            measureWindow();
+            arrange();
+            enter();
+        }
         post(live);
-        getViewTreeObserver().addOnPreDrawListener(lean);
+        getViewTreeObserver().addOnPreDrawListener(follow);
     }
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(live);
-        getViewTreeObserver().removeOnPreDrawListener(lean);
+        getViewTreeObserver().removeOnPreDrawListener(follow);
         super.onDetachedFromWindow();
     }
 
@@ -210,295 +203,177 @@ class GroupsPage extends FrameLayout {
     private void arrange() {
         removeAllViews();
         for (Act x : acts) x.btn = null;
-        board = new Slab.Board(s);
-        addView(board, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        art = null;
+        lineText = helpTitle = helpText = helpValue = null;
+        addView(new Sky(a, true), new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         body();
-        buildFoot();
-        if (!s.wide) buildHead();
+        Slab.Btn leave = Slab.Btn.icon(s, R.drawable.line_back, Tx.s(R.string.common_back), v -> back.run());
+        if (art != null) leave.setBackground(new Skin(s, Skin.Kind.PANEL, 11));   // over a picture of any brightness
+        s.put(this, leave, (art == null ? 4 : 10) + edge.left / s.unit, (art == null ? 4 : 8) + edge.top / s.unit, BACK, BACK - 4);
         tick();
     }
 
-    void body() { if (s.wide) slices(); else bands(); }
-
-    private void slices() {
-        int n = parts.size();
-        float shut = n > 6 ? 84 : 104, wide = open == n - 1 ? across + 185 - (n - 1) * (shut + GAP) : across + 141 - LAST - GAP - (n - 2) * (shut + GAP);
-        float x = FIRST, lean = Math.abs(s.lean), end = high - BAR - edge.bottom / s.unit;
-        for (int i = 0; i < n; i++) {
-            Part p = parts.get(i);
-            float w = i == open ? wide : i == n - 1 ? LAST : shut;
-            s.put(board, new Slice(i, x, w), x, 0, w, high);
-            if (i == open) {
-                float left = lean * (end - high / 2), right = lean * (high / 2 - ROWS_TOP);
-                float in = SIDE + Math.max(0, 16 + edge.left / s.unit - (x + SIDE - left));   // the lowest row stays on the screen
-                float out = SIDE + (i == n - 1 ? 145 + right + edge.right / s.unit : 0);   // the last slice runs off the screen, its rows do not
-                float room = wide - in - out;
-                title(p, x + lean * (high / 2 - 55) + in, 22, room, 64);
-                TextView about = text(p.about, 28, R.color.groups_line, Slab.SEMI);
-                s.put(this, about, x + lean * (high / 2 - 108) + in, 92, room, LayoutParams.WRAP_CONTENT);
-                s.put(this, scroll, x - left, ROWS_TOP, wide + left + right, end - ROWS_TOP);
-                pane.setPaddingRelative(s.px(left + in), 0, s.px(right + out), s.px(16));
-            } else {
-                String chip = !HintBar.hasPad(a) ? null : i == open - 1 ? "L" : i == open + 1 ? "R" : null;
-                float room = i == n - 1 ? 190 : shut - 12;
-                TextView t = name(p, 27, room);
-                t.setMaxLines(4);
-                s.put(board, t, x + 9, 58, room, LayoutParams.WRAP_CONTENT);
-                if (chip != null) chip(p, chip, x + 9, 20);
-            }
-            x += w + GAP;
-        }
+    void body() {
+        if (settings()) settingsBody();
+        else if (s.wide) wideBody();
+        else phoneBody();
     }
 
-    private void bands() {
-        int n = parts.size();
-        float shut = high < 800 ? 42 : 48, gap = 6, top = PHONE_TOP + edge.top / s.unit, slant = Math.abs(s.lean) * across / 2;
-        float bottom = high - (acts.isEmpty() ? 0 : PHONE_FOOT) - edge.bottom / s.unit, tall = bottom - slant - top - (n - 1) * (shut + gap), y = top;
-        for (int i = 0; i < n; i++) {
-            Part p = parts.get(i);
-            float h = i == open ? tall : shut;
-            s.put(board, new Slice(i, 0, 0), 0, y, across, i == n - 1 ? h + 2 * slant + high - bottom : h);
-            if (i == open) {
-                title(p, 22, y + slant + 6, across - 44, 38);
-                TextView about = text(p.about, 18, R.color.groups_line_phone, Slab.SEMI);
-                s.put(this, about, 22, y + slant + 46, across - 44, LayoutParams.WRAP_CONTENT);
-                float from = y + slant + 74, to = i == n - 1 ? bottom : y + h - slant - 2;
-                s.put(this, scroll, 0, from, across, to - from);
-                pane.setPaddingRelative(s.px(16), 0, s.px(16), s.px(14));
-            } else {
-                TextView t = name(p, p.name.length() > 20 ? 21 : 24, across - 60);   // a long name would run out of the leaning band
-                t.setMaxLines(1);
-                t.setGravity(Gravity.CENTER_VERTICAL);
-                float half = Math.min(across - 60, t.getPaint().measureText(t.getText().toString()) / s.unit) / 2;
-                s.put(board, t, 22, y + slant * (1 - 2 * (22 + half) / across), across - 60, shut);   // the band is lower at its start
-            }
-            y += h + gap;
-        }
+    /** The marker under the names, on its way from the section before this one */
+    private void tabs(float x, float y, float w) {
+        List<String> names = new ArrayList<>();
+        for (Part p : parts) names.add(p.name);
+        int from = shown.equals(name) && shownPart < parts.size() ? shownPart : open;
+        Tabs t = new Tabs(s, names, null, s.wide ? 9 : 12, from, pick);
+        s.put(this, t, x, y, w, Tabs.HIGH);
+        t.post(() -> t.open(open, true));
     }
 
-    private void title(Part p, float x, float y, float w, float size) {
-        boolean tall = p.name.codePoints().anyMatch(c -> c >= 0x370 && (c < 0x1E00 || c > 0x1EFF));   // letters the title's font has not: the phone's own stand taller
-        float k = p.name.length() > 16 || tall ? .8f : 1;
-        TextView t = text(p.name, size * k, p.title(), Slab.HEAVY);
-        t.setAllCaps(true);
-        t.setAccessibilityHeading(true);
-        t.setPadding(0, 0, s.px(10), 0);
-        s.put(this, t, x, y + (tall ? 0 : size * (1 - k) * .8f), w, LayoutParams.WRAP_CONTENT);
+    /** A new section's rows slide in from its side */
+    private void enter() {
+        int from = shown.equals(name) ? Integer.signum(open - shownPart) : 0;
+        shown = name;
+        shownPart = open;
+        if (from == 0 || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        pane.setTranslationX(from * (s.rtl ? -1 : 1) * s.px(24));
+        pane.setAlpha(.3f);
+        pane.animate().translationX(0).alpha(1).setDuration(SLIDE_MS).setInterpolator(Look.EASE).start();
     }
 
-    TextView text(CharSequence words, float size, int colour, int weight) {
-        TextView t = new TextView(a);
-        s.style(t, size, s.col(colour), weight);
-        t.setText(words);
-        t.setMaxLines(1);
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        return t;
+    private void rows(float x, float y, float w) {
+        float under = 14 + edge.bottom / s.unit;
+        pane.setPadding(0, 0, 0, s.px(under));
+        s.put(this, scroll, x, y, w, high - y);
     }
 
-    /** A shut section's name, small enough for its longest word */
-    private TextView name(Part p, float size, float room) {
-        TextView t = new Slab.Label(s, p.name, size, s.col(p.dark() ? R.color.groups_white : R.color.groups_night), Slab.BOLD);
-        float most = 0;
-        for (String word : p.name.split("\\s+")) most = Math.max(most, t.getPaint().measureText(word));
-        if (most > s.px(room)) s.style(t, Math.max(16, size * s.px(room) / most), t.getCurrentTextColor(), Slab.BOLD);
-        t.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);   // the slice says it
-        return t;
-    }
-
-    private void chip(Part p, String letter, float x, float y) {
-        TextView t = new Slab.Label(s, letter, 20, s.col(p.dark() ? R.color.groups_night : p.colour), Slab.BOLD);
-        t.setGravity(Gravity.CENTER);
-        t.setBackgroundColor(s.col(p.dark() ? R.color.groups_line : R.color.groups_night));
-        t.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        s.put(board, t, x, y, 32, 28);
-    }
-
-    private void buildFoot() {
-        footLine = null;
-        if (!s.wide) {
-            if (acts.isEmpty()) return;
-            LinearLayout row = new LinearLayout(a);
-            row.setBackgroundColor(s.col(R.color.groups_night));
-            row.setPaddingRelative(s.px(18) + edge.left, s.px(14), s.px(18) + edge.right, edge.bottom);
-            for (int i = 0; i < acts.size(); i++) {
-                Slab.Btn b = button(i, 26, 14);
-                s.shrink(b);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, s.px(58), i == 0 ? 1.6f : 1);
-                if (i > 0) lp.setMarginStart(s.px(8));
-                row.addView(b, lp);
-            }
-            addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, s.px(PHONE_FOOT) + edge.bottom, Gravity.BOTTOM));
+    private void settingsBody() {
+        float left = edge.left / s.unit, top = edge.top / s.unit, end = edge.right / s.unit;
+        if (s.wide) {
+            tabs(left + 52, top + 2, across - left - end - 60);
+            float w = across - left - end - SETTINGS_PANEL - 24;
+            rows(left + 10, top + ROWS_TOP, w);
+            panel(left + 10 + w + 6, SETTINGS_PANEL);
             return;
         }
-        LinearLayout bar = new LinearLayout(a);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(s.col(R.color.groups_night));
-        bar.setPaddingRelative(s.px(28) + edge.left, 0, s.px(22) + edge.right, edge.bottom);
-        List<Slab.Btn> all = new ArrayList<>();
-        for (int i = 0; i < acts.size(); i++) all.add(button(i, i == 0 ? 34 : 27, i == 0 ? 40 : 28));
-        Slab.Btn leave = new Slab.Btn(s, Tx.s(R.string.common_back), s.col(R.color.groups_second), s.col(R.color.groups_white), 27, 28, Slab.BOLD, false, v -> back.run());
-        if (HintBar.hasPad(a)) leave.letter("B");
-        all.add(acts.isEmpty() ? 0 : 1, leave);
-        for (Slab.Btn b : all) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, s.px(60));
-            if (b != all.get(0)) lp.setMarginStart(-s.px(Slab.Btn.slant(s, 60) - GAP));
-            bar.addView(b, lp);
-        }
-        footLine = text("", 24, R.color.groups_line, Slab.SEMI);
-        footLine.setMaxLines(2);
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
-        ll.setMarginStart(s.px(20));
-        ll.setMarginEnd(s.px(20));
-        bar.addView(footLine, ll);
-        badge(bar, 48, 25);
-        bar.setOnTouchListener((v, e) -> true);   // the slices behind it are not under the finger
-        addView(bar, new LayoutParams(LayoutParams.MATCH_PARENT, s.px(BAR) + edge.bottom, Gravity.BOTTOM));
+        TextView title = s.words(name, 20, Slab.HEAVY, 1);
+        title.setAccessibilityHeading(true);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        s.put(this, title, 56, top + 4, across - 72, 44);
+        tabs(8, top + PHONE_TABS - 4, across - 16);
+        rows(10, top + 112, across - 20);
     }
 
-    private Slab.Btn button(int i, float size, float pad) {
+    private void wideBody() {
+        float left = edge.left / s.unit, top = edge.top / s.unit, end = edge.right / s.unit;
+        art = new Slant(s, -60, -8, 24, -8, 22, 6.1f, 0).edges(5, 0, 11, 0).fade(Slant.FOOT).head(60 + edge.top / s.unit);
+        art.show(cover, false);
+        s.put(this, art, 0, 0, WHO + left, high);
+        LinearLayout info = info(20, 2);
+        for (int i = 0; i < acts.size(); i++) info.addView(button(i), under(i == 0 ? 10 : 6));
+        LayoutParams lp = new LayoutParams(s.px(168), LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+        lp.setMarginStart(s.px(14 + left));
+        lp.bottomMargin = s.px(16) + edge.bottom;
+        addView(info, lp);
+        tabs(left + 244, top + 2, across - left - end - 250);
+        float w = across - left - end - ROWS_AT - SIDE_PANEL - 12;
+        rows(left + ROWS_AT, top + ROWS_TOP, w);
+        panel(left + ROWS_AT + w + 4, SIDE_PANEL);
+    }
+
+    private void phoneBody() {
+        float top = edge.top / s.unit, tall = Math.min(PHONE_ART, high * .37f) + top;
+        art = new Slant(s, -20, -40, -20, 34, 26, 0, 5.5f).edges(0, 5, 0, 11).fade(Slant.FOOT).head(edge.top / s.unit);
+        art.show(cover, false);
+        s.put(this, art, 0, 0, across, tall);
+        LinearLayout info = info(28, 2), row = new LinearLayout(a);
+        row.setClipChildren(false);
+        for (int i = 0; i < acts.size(); i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, s.px(48 * Math.max(1, s.text * .9f)), i == 0 ? 1.5f : 1);
+            if (i > 0) lp.setMarginStart(s.px(8));
+            row.addView(button(i), lp);
+        }
+        info.addView(row, under(10));
+        LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, s.px(tall - 50), Gravity.TOP);
+        lp.setMargins(s.px(16) + edge.left, 0, s.px(16) + edge.right, 0);
+        info.setGravity(Gravity.BOTTOM);
+        addView(info, lp);
+        tabs(8, tall + 8, across - 16);
+        rows(10, tall + 60, across - 20);
+    }
+
+    /** The page's name and the line under it */
+    private LinearLayout info(float size, int lines) {
+        LinearLayout info = new LinearLayout(a);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setClipChildren(false);
+        TextView title = s.words(name, size, Slab.HEAVY, lines + 1);
+        title.setAccessibilityHeading(true);
+        info.addView(title);
+        lineText = s.words("", 14, Slab.BOLD, 2);
+        info.addView(lineText, under(3));
+        return info;
+    }
+
+    LinearLayout.LayoutParams under(float gap) {
+        LinearLayout.LayoutParams lp = Ui.fill();
+        lp.topMargin = s.px(gap);
+        return lp;
+    }
+
+    Slab.Btn button(int i) {
         Act x = acts.get(i);
-        x.btn = new Slab.Btn(s, "", s.col(i == 0 ? R.color.groups_lilac : R.color.groups_second), s.col(i == 0 ? R.color.groups_night : R.color.groups_white),
-            size, pad, i == 0 ? Slab.HEAVY : Slab.BOLD, false, x.act);
-        if (i == 0) x.btn.setAllCaps(true);
+        x.btn = new Slab.Btn(s, "", i == 0 ? Skin.Kind.MAIN : Skin.Kind.PLAIN, i == 0 ? 20 : 15, 12, x.act);
+        x.btn.setMinHeight(s.px(i == 0 || !s.wide ? 48 : 44));
+        s.shrink(x.btn);
         if (HintBar.hasPad(a) && x.letter != null) x.btn.letter(x.letter);
         return x.btn;
     }
 
-    private void buildHead() {
-        Slab.Btn leave = new Slab.Btn(s, Tx.s(R.string.common_back), s.col(R.color.groups_second), s.col(R.color.groups_white), 23, 14, Slab.BOLD, false, v -> back.run());
-        LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, s.px(48), Gravity.TOP | Gravity.START);
-        lp.topMargin = s.px(12) + edge.top;
-        lp.setMarginStart(s.px(16) + edge.left);
-        addView(leave, lp);
-        LinearLayout head = new LinearLayout(a);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        badge(head, 46, 21);
-        LayoutParams hl = new LayoutParams(LayoutParams.WRAP_CONTENT, s.px(48), Gravity.TOP | Gravity.END);
-        hl.topMargin = lp.topMargin;
-        hl.setMarginEnd(s.px(16) + edge.right);
-        addView(head, hl);
+    final String name() { return name; }
+    final int actCount() { return acts.size(); }
+
+    // ---- The panel that explains the chosen row ----
+
+    private void panel(float x, float w) {
+        Slant glass = new Slant(s, 14, 0, -40, 0, 22, 5.5f, 0).edges(-5, 0, 0, 0);
+        float y = ROWS_TOP + 2 + edge.top / s.unit, h = high - y - 8 - edge.bottom / s.unit;
+        s.put(this, glass, x, y, w + 14 + edge.right / s.unit, h);
+        LinearLayout in = new LinearLayout(a);
+        in.setOrientation(LinearLayout.VERTICAL);
+        in.addView(helpTitle = s.words("", 18, Slab.BOLD, 3));
+        in.addView(helpValue = s.words("", 16, Slab.BOLD, 4), under(6));
+        in.addView(helpText = s.words("", 14, Slab.SEMI, 14), under(8));
+        in.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);   // a screen reader hears it at the row
+        s.put(this, in, x + 46, y + 16, w - 56, h - 24);
+        helpText.setTextColor(0xffe6e0ee);
     }
 
-    private void badge(LinearLayout into, float size, float words) {
-        TextView t = text(name, words, R.color.groups_white, Slab.BOLD);
-        t.setMaxWidth(s.px(s.wide ? 260 : 200));
-        t.setImportantForAccessibility(s.wide ? IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-        badge = new ImageView(a);
-        badge.setImageDrawable(picture());
-        badge.setVisibility(picture() == null ? GONE : VISIBLE);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s.px(size), s.px(size));
-        lp.setMarginEnd(s.px(12));
-        into.addView(badge, lp);
-        into.addView(t);
-    }
+    /** The panel follows the selected row */
+    private final android.view.ViewTreeObserver.OnPreDrawListener follow = () -> { help(); return true; };
 
-    // ---- Kept right while it is shown ----
-
-    /** Rows follow the slice's leaning edge, and the foot follows the selected row */
-    private final android.view.ViewTreeObserver.OnPreDrawListener lean = this::follow;
-
-    private boolean follow() {
-        if (s.wide && !parts.isEmpty()) {
-            stagger(pane, scroll.getTop() - scroll.getScrollY());
-            foot();
-        }
-        return true;
-    }
-
-    private void stagger(ViewGroup in, float top) {
-        for (int i = 0; i < in.getChildCount(); i++) {
-            View v = in.getChildAt(i);
-            float y = top + v.getTop();
-            boolean list = v instanceof LinearLayout && ((LinearLayout) v).getOrientation() == LinearLayout.VERTICAL && v.getBackground() == null && !v.isClickable();
-            if (list) stagger((ViewGroup) v, y);
-            else {
-                float x = s.lean * (y + v.getHeight() / 2f - getHeight() / 2f);
-                if (v.getTranslationX() != x) v.setTranslationX(x);
-            }
-        }
-    }
-
-    private void foot() {
-        if (footLine == null) return;
+    private void help() {
+        if (helpTitle == null) return;
         View f = scroll.findFocus();
         if (f instanceof Ui.Setting.Row) touched = null;
         else if (isInTouchMode()) pressed(pane);
-        Ui.Setting on = f instanceof Ui.Setting.Row ? ((Ui.Setting.Row) f).of : touched;
-        String help = on == null ? line.get() : on.helper().toString();
-        say(footLine, help == null || help.isEmpty() ? " " : help);
+        Ui.Setting on = f instanceof Ui.Setting.Row r ? r.of : touched;
+        Part p = parts.get(open);
+        say(helpTitle, on == null ? p.name : on.title.getText().toString());
+        String now = on != null ? on.now() : settings() && line.get() != null ? line.get() : "";
+        say(helpValue, now);
+        helpValue.setVisibility(now.isEmpty() ? GONE : VISIBLE);
+        if (helpValue.getCurrentTextColor() != Look.hi()) helpValue.setTextColor(Look.hi());
+        say(helpText, on == null ? p.about : on.helper().toString());
     }
 
-    /** Under a finger no row keeps the focus: the last one touched is the one the foot explains */
+    /** Under a finger no row keeps the focus: the last one touched is the one the panel explains */
     private void pressed(ViewGroup in) {
         for (int i = 0; i < in.getChildCount(); i++) {
             View v = in.getChildAt(i);
-            if (v instanceof Ui.Setting.Row) { if (v.isPressed()) touched = ((Ui.Setting.Row) v).of; }
-            else if (v instanceof ViewGroup) pressed((ViewGroup) v);
+            if (v instanceof Ui.Setting.Row r) { if (r.isPressed()) touched = r.of; }
+            else if (v instanceof ViewGroup g) pressed(g);
         }
     }
 
     static void say(TextView t, String words) { if (!TextUtils.equals(t.getText(), words)) t.setText(words); }
-
-    @Override protected void onDraw(Canvas k) { k.drawColor(s.col(R.color.groups_night)); }
-
-    /** One section's slab: shut it can be picked, open it is the ground its rows lie on */
-    private final class Slice extends View implements PadFocus.OwnRing {
-        private final Part part;
-        private final boolean isOpen;
-        private final float x, w;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        Slice(int i, float x, float w) {
-            super(a);
-            part = parts.get(i);
-            isOpen = i == open;
-            this.x = x;
-            this.w = w;
-            if (isOpen) { setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); return; }
-            setContentDescription(part.name);
-            setFocusable(true);
-            setOnClickListener(Ui.clickFeedback(v -> pick.accept(i)));
-        }
-
-        @Override protected void drawableStateChanged() { super.drawableStateChanged(); invalidate(); }
-
-        @Override protected void onDraw(Canvas k) {
-            int fill = s.col(isOpen ? R.color.groups_panel : part.colour);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(isPressed() ? Slab.mix(fill, s.col(R.color.groups_white), .18f) : fill);
-            k.drawRect(0, 0, getWidth(), getHeight(), paint);
-            if (!isOpen && s.wide && cover != null) picture(k);
-            if (!isFocused()) return;
-            float line = s.px(6);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(line);
-            paint.setColor(s.col(part.colour == R.color.groups_4 ? R.color.groups_night : R.color.groups_white));
-            k.drawRect(line / 2, line / 2, getWidth() - line / 2, getHeight() - line / 2, paint);
-        }
-
-        /** One grey cover lies behind all slices; each shows the part it is over */
-        private void picture(Canvas k) {
-            int h = getHeight(), side = GroupsPage.this.getWidth(), from = Math.round(s.rtl ? -(side - s.px(x) - s.px(w)) : -s.px(x));
-            Paint layer = new Paint();
-            layer.setAlpha(140);
-            layer.setBlendMode(android.graphics.BlendMode.MULTIPLY);   // the old mode of that name also clears what the layer leaves empty
-            int n = k.save();
-            k.clipRect(0, 0, getWidth(), h);
-            k.saveLayer(0, 0, getWidth(), h, layer);
-            int in = k.save();
-            s.upright(k, getWidth() / 2f, h / 2f);
-            ColorMatrix grey = new ColorMatrix();
-            grey.setSaturation(0);
-            cover.setBounds(from, (h - side) / 2, from + side, (h + side) / 2);
-            cover.setColorFilter(new ColorMatrixColorFilter(grey));
-            cover.draw(k);
-            cover.setColorFilter(null);
-            k.restoreToCount(in);
-            Paint fade = new Paint();   // the names at the top stay readable
-            fade.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-            fade.setShader(new LinearGradient(0, s.px(150), 0, s.px(380), 0, 0xFF000000, Shader.TileMode.CLAMP));
-            k.drawRect(0, 0, getWidth(), h, fade);
-            k.restoreToCount(n);
-        }
-    }
 }

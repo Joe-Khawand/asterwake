@@ -56,6 +56,7 @@ public final class MainActivity extends Activity {
     /** The update dot on the dock's Settings button (Updater.dot) */
     private View updateDot; private View settingsButton;
     private boolean resumed, settingsPage;
+    private boolean usersFromSettings;
     private boolean usersPage;   // the Users page (UsersUi) in place of Home
     private String usersEdit;   // the player whose own page it shows, else the page of all players
     private boolean advancedOpen;   // the Advanced page (AdvancedPage) is open over Settings or a game's page
@@ -171,8 +172,9 @@ public final class MainActivity extends Activity {
         if (resumed) onResumeViews();
     }
 
-    /** The Users page: the players as round pictures (UsersUi); Back returns to Home */
+    /** The Users page: the players as round pictures (UsersUi); Back returns to where it was opened */
     void openUsers() {
+        usersFromSettings = settingsPage;
         advancedOpen = false;
         settingsPage = false;
         settingsGame = null;
@@ -182,6 +184,8 @@ public final class MainActivity extends Activity {
         build();
         if (resumed) onResumeViews();
     }
+
+    void leaveUsers() { page(usersFromSettings); }
 
     /** UsersUi: a player's own page, back to all players, a changed player (the dock's picture), the page built again */
     void usersEdit(String uid) { usersEdit = uid; build(); }
@@ -297,7 +301,8 @@ public final class MainActivity extends Activity {
     /** The page's ScrollView (Ui.page: the first view above the bananas) */
     private android.widget.ScrollView pageScroll() {
         FrameLayout frame = (FrameLayout) bananas.getParent();
-        return frame.getChildCount() > 1 && frame.getChildAt(1) instanceof android.widget.ScrollView ? (android.widget.ScrollView) frame.getChildAt(1) : null;
+        for (int i = 1; i < Math.min(3, frame.getChildCount()); i++) if (frame.getChildAt(i) instanceof android.widget.ScrollView s) return s;   // the Groups look has its sky in between
+        return null;
     }
     GroupsPage groupsPage;   // a page in the Groups look, else null
     private android.widget.ScrollView splitScroll;   // the right pane of a split page (newPane), else null
@@ -338,7 +343,7 @@ public final class MainActivity extends Activity {
         if (ReleasePage.back(this)) return;   // the release page over Home
         if (moveId != null) { endMove(false); return; }   // a lifted game goes back to its place
         if (advancedOpen) closeAdvanced();
-        else if (usersPage) { if (usersEdit != null) usersBack(); else page(false); }
+        else if (usersPage) { if (usersEdit != null) usersBack(); else leaveUsers(); }
         else if (settingsPage && settingsGame == null && settingsOpen >= 0 && groupsPage == null && getResources().getConfiguration().screenWidthDp < 600) { settingsOpen = -1; build(); }   // a section back to the list
         else if (groupsPage != null) groupsPage.back.run();
         else if (settingsPage || settingsGame != null) page(false);
@@ -348,7 +353,7 @@ public final class MainActivity extends Activity {
     /** (Re)builds the current page above the bananas (Ui.page: the same gutter, width and header spacing as every screen; a game's settings page wider on a wide window, for its rail) */
     private void build() {
         FrameLayout frame = (FrameLayout) bananas.getParent();
-        while (frame.getChildCount() > 1) frame.removeViewAt(1);
+        PageTurn turn = PageTurn.leave(frame, pageArt());
         if (!onHome()) { moveId = null; moveOrig = null; }   // a lifted game is put back when Home is left
         boolean wide = getResources().getConfiguration().screenWidthDp >= 600;
         boolean home = settingsGame == null && !settingsPage && !usersPage;   // Home never scrolls up or down: its games are one row that scrolls sideways
@@ -366,7 +371,10 @@ public final class MainActivity extends Activity {
             content.setOrientation(LinearLayout.VERTICAL);
             frame.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
-        else content = home || wide && !advancedOpen && !usersPage ? Ui.page(this, frame, 4000, false, true) : Ui.page(this, frame, 640);
+        else {
+            if (Ui.groups()) frame.addView(new Sky(this, true), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            content = home || wide && !advancedOpen && !usersPage ? Ui.page(this, frame, 4000, false, true) : Ui.page(this, frame, 640);
+        }
         poppedText = null;
         if (settingsGame != null) for (Game x : Game.load(this)) if (x.gameDir.equals(settingsGame.gameDir)) { settingsGame = x; break; }   // its folders as they are now (Folders, Import pack)
         if (advancedOpen) { accessCard = null; gameBox = null; overlayRow = null; AdvancedPage.build(this, content, advancedTitleId, advancedName, this::closeAdvanced); }
@@ -390,6 +398,7 @@ public final class MainActivity extends Activity {
             return in;
         });
         if (hint != null) frame.addView(hint, hl);
+        turn.enter(this::pageArt);
         hintUpdate();
         bananaTaps(frame);
         noFocusTint(frame);
@@ -496,6 +505,8 @@ public final class MainActivity extends Activity {
     }
 
     private View selectedTile;
+    private Slant pageArt() { return groupsPage != null ? groupsPage.art : groups != null ? groups.hero : null; }
+
     private GroupsHome groups;   // Home sorted into groups (HomeLayout.GROUPS); null in the other layouts and on every other page
     private View addFab;   // Add game, a round banana button at the bottom right of Home
     private LinearLayout dockRow;

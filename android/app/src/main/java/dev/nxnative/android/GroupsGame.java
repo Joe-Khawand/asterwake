@@ -23,16 +23,16 @@ final class GroupsGame {
 
     private static GroupsPage.Part part(String key) {
         return switch (key) {
-            case GameSettings.PERFORMANCE -> part(R.string.game_picture, R.string.groups_about_picture, R.color.groups_1);
-            case SPEED -> part(R.string.game_speed, R.string.groups_about_speed, R.color.groups_2);
-            case GameSettings.GAME -> part(R.string.groups_controls_sound, R.string.groups_about_controls_sound, R.color.groups_3);
-            case GameSettings.SAVES -> part(R.string.game_saves, R.string.groups_about_saves, R.color.groups_4);
-            case GameSettings.STORAGE -> part(R.string.groups_files_mods, R.string.groups_about_files, R.color.groups_danger);
-            default -> part(R.string.settings_advanced, R.string.groups_about_advanced, R.color.groups_quiet);
+            case GameSettings.PERFORMANCE -> part(R.string.game_picture, R.string.groups_about_picture);
+            case SPEED -> part(R.string.game_speed, R.string.groups_about_speed);
+            case GameSettings.GAME -> part(R.string.groups_controls_sound, R.string.groups_about_controls_sound);
+            case GameSettings.SAVES -> part(R.string.game_saves, R.string.groups_about_saves);
+            case GameSettings.STORAGE -> part(R.string.groups_files_mods, R.string.groups_about_files);
+            default -> part(R.string.settings_advanced, R.string.groups_about_advanced);
         };
     }
 
-    private static GroupsPage.Part part(int name, int about, int colour) { return new GroupsPage.Part(Tx.s(name), Tx.s(about), colour); }
+    private static GroupsPage.Part part(int name, int about) { return new GroupsPage.Part(Tx.s(name), Tx.s(about), null); }
 
     /** The page, on the screen and with an empty pane for the open section's rows. `reset` puts the game's settings back, null while there is nothing to put back. */
     static GroupsPage page(MainActivity a, LinearLayout outer, Game g, String[] keys, int open, IntConsumer pick, String play, int resetText, Runnable reset, Runnable close) {
@@ -54,8 +54,9 @@ final class GroupsGame {
     /** Puts a page of the game on the screen, with the game's picture */
     static void show(MainActivity a, LinearLayout outer, Game g, GroupsPage page) {
         Bitmap own = Covers.bitmap(a, g);
-        if (own != null) page.cover(new BitmapDrawable(a.getResources(), own));
-        else GameMeta.loadControl(new File(g.gameDir), Edition.control(a, g), g.titleId, null, m -> { if (m.icon != null) page.cover(new BitmapDrawable(a.getResources(), m.icon)); });
+        Look.set(Look.of(g.orderId(), null), true);
+        if (own != null) page.cover(g.orderId(), new BitmapDrawable(a.getResources(), own));
+        else GameMeta.loadControl(new File(g.gameDir), Edition.control(a, g), g.titleId, null, m -> { if (m.icon != null) page.cover(g.orderId(), new BitmapDrawable(a.getResources(), m.icon)); });
         outer.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         a.groupsPage = page;
     }
@@ -65,7 +66,7 @@ final class GroupsGame {
      * with its files; a profile's own file (game.tsv cheats) is listed with them. Then the game's picture and, in Groups, its name: the other looks have that in Home's menu.
      */
     static void looks(MainActivity a, LinearLayout pane, Game g, Runnable again) {
-        LinearLayout card = Ui.add(pane, Ui.listCard(a), Ui.groups() && pane.getChildCount() > 0 ? 6 : 0);
+        LinearLayout card = Ui.add(pane, Ui.listCard(a), Ui.groups() && pane.getChildCount() > 0 ? 2 : 0);
         ModsUi.row(a, g, s -> card.addView(s.view), again);
         CheatsUi.rows(a, g, s -> card.addView(s.view), again);
         card.addView(Covers.row(a, g, again).view);

@@ -41,7 +41,7 @@ final class GroupsSteps {
         box.setOrientation(LinearLayout.VERTICAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView value = new TextView(c);
-        s.style(value, s.wide ? 64 : 52, s.col(R.color.groups_lilac), Slab.HEAVY);
+        s.style(value, s.wide ? 40 : 48, Look.hi(), Slab.HEAVY);
         value.setGravity(Gravity.CENTER);
         SeekBar bar = new SeekBar(c);
         CheckBox std = first == null ? null : new CheckBox(c);
@@ -81,14 +81,8 @@ final class GroupsSteps {
     }
 
     private static View step(Slab s, String sign, View.OnClickListener act) {
-        TextView t = new TextView(s.c);
-        s.style(t, 44, s.col(R.color.groups_white), Slab.HEAVY);
-        t.setText(sign);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(new GroupsDialog.Plate(s, s.col(R.color.groups_second), false));
-        t.setFocusable(true);
-        t.setOnClickListener(act);
-        t.setLayoutParams(new LinearLayout.LayoutParams(s.px(96), Math.max(s.px(66), Ui.dp(s.c, 48))));
-        return t;
+        Slab.Btn b = new Slab.Btn(s, sign, Skin.Kind.PLAIN, 28, 0, act);
+        b.setLayoutParams(new LinearLayout.LayoutParams(s.px(64), s.px(48)));
+        return b;
     }
 }

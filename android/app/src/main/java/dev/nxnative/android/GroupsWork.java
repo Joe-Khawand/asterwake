@@ -5,26 +5,22 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.List;
-import java.util.Locale;
 
 /** A game that is getting ready, in the Groups look: its picture fills with colour as far as the work is, with what that means for the player beside it.
  *  Once the work is done it says so and offers Play. The numbers, the words and Pause / Resume / Retry are the job's own (Ondevice). */
 @SuppressLint("ViewConstructor")
 final class GroupsWork extends GroupsPage {
-    private static final float ART_LEFT = -100, ART_WIDE = 760, TEXT_LEFT = 760, TEXT_WIDE = 470, TEXT_TOP = 56;   // wide, in the design's units
-    private static final float BAND_TOP = 108, BAND_PART = .3f, HEAD_FOOT = 86;   // phone
-    private static final float EDGE = 6;
+    private static final float ART = 420, INFO = 432, PHONE_ART = 420;   // in design units
 
     private final Game g;
     private final boolean ready;   // it can be played meanwhile: the work is an update
     private final Runnable options;
-    private Art art;
+    private Steps steps;
     private TextView percent, state, once, leave;
-    private Slab.Btn charging;
+    private View charging;
     private boolean done, left, focused;
 
     /** @param options shows the game's page instead; also once the job is gone (forgotten, or its files were deleted) */
@@ -69,38 +65,46 @@ final class GroupsWork extends GroupsPage {
     }
 
     @Override void body() {
-        art = new Art();
-        float slant = Math.abs(s.lean) * across / 2, band = high * BAND_PART, top = BAND_TOP + edge.top / s.unit;
-        if (s.wide) s.put(board, art, ART_LEFT, 0, ART_WIDE, high);
-        else s.put(board, art, 0, top, across, band);
-        percent = text("", s.wide ? 140 : 104, R.color.groups_lilac, Slab.HEAVY);
-        state = text("", s.wide ? 40 : 28, R.color.groups_white, Slab.BOLD);
-        percent.setIncludeFontPadding(false);
+        float left = edge.left / s.unit, end = edge.right / s.unit, top = edge.top / s.unit, low = edge.bottom / s.unit;
+        art = s.wide ? new Slant(s, -70, -8, 40, -8, 24, 11, 0) : new Slant(s, -20, -40, -20, 30, 26, 0, 3.3f);
+        art.head(s.wide ? 0 : top);
+        art.show(cover, false);
+        float artHigh = Math.min(PHONE_ART, high * .46f);
+        if (s.wide) s.put(this, art, 0, 0, ART + left, high); else s.put(this, art, 0, 0, across, artHigh + top);
+        TextView title = s.words(name(), s.wide ? 20 : 22, Slab.HEAVY, 1);
+        title.setAccessibilityHeading(true);
+        percent = s.words("", s.wide ? 72 : 76, Slab.HEAVY, 1);
+        state = lines(s.words("", s.wide ? 18 : 20, Slab.BOLD, 3));
         pane.removeAllViews();
         pane.setPadding(0, 0, 0, 0);
-        put(percent, 0);
-        put(lines(state), s.wide ? 4 : 0);
-        put(once = lines(text(Tx.s(ready ? R.string.groups_work_play : R.string.groups_work_once), s.wide ? 31 : 20, R.color.groups_white, Slab.SEMI)), s.wide ? 24 : 12);
-        charging = Slab.charging(s, s.wide ? 27 : 20, s.wide ? 20 : 14, false);
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.px(s.wide ? 52 : 48));
-        cl.topMargin = s.px(s.wide ? 20 : 14);
+        pane.addView(title);
+        pane.addView(percent, under(0));
+        steps = new Steps();
+        LinearLayout.LayoutParams sl = under(4);
+        sl.height = s.px(9);
+        pane.addView(steps, sl);
+        pane.addView(state, under(10));
+        pane.addView(once = lines(s.words(Tx.s(ready ? R.string.groups_work_play : R.string.groups_work_once), 15, Slab.SEMI, 9)), under(6));
+        pane.addView(leave = lines(s.words(Tx.s(R.string.groups_work_leave), 15, Slab.SEMI, 9)), under(4));
+        charging = Slab.charging(s);
+        LinearLayout.LayoutParams cl = under(8);
+        cl.height = s.px(46 * s.text);
+        cl.setMarginStart(-s.px(5));
         pane.addView(charging, cl);
-        put(leave = lines(text(Tx.s(R.string.groups_work_leave), s.wide ? 29 : 19, R.color.groups_line, Slab.SEMI)), 14);   // last: the only part that may be left out
-        if (s.wide) s.put(this, scroll, TEXT_LEFT, TEXT_TOP, Math.min(TEXT_WIDE, across - TEXT_LEFT - 24 - edge.right / s.unit), high - TEXT_TOP - BAR - 12 - edge.bottom / s.unit);
-        else {
-            float from = top + band + slant + 14;
-            s.put(this, scroll, 22, from, across - 44, high - HEAD_FOOT - edge.bottom / s.unit - from);
+        float x = s.wide ? left + INFO : 16, wide = across - x - 16 - (s.wide ? end : 0), rowHigh = 48 * Math.max(1, s.text * .9f), foot = low + 14 + rowHigh;
+        float from = s.wide ? top + 10 : artHigh + top + 4;
+        s.put(this, scroll, x, from, wide, high - foot - 8 - from);
+        LinearLayout row = new LinearLayout(a);
+        row.setClipChildren(false);
+        for (int i = 0; i < actCount(); i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, s.px(rowHigh), i == 0 ? 1.4f : 1);
+            if (i > 0) lp.setMarginStart(s.px(8));
+            row.addView(button(i), lp);
         }
-    }
-
-    private void put(View v, float gap) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        p.topMargin = s.px(gap);
-        pane.addView(v, p);
+        s.put(this, row, x, high - foot, wide, rowHigh);
     }
 
     private static TextView lines(TextView t) {
-        t.setSingleLine(false);
         t.setEllipsize(null);
         t.setMaxLines(Integer.MAX_VALUE);
         return t;
@@ -114,16 +118,17 @@ final class GroupsWork extends GroupsPage {
             return;
         }
         super.tick();
-        float part = done ? 1 : Ondevice.progress();
-        percent.setVisibility(part < 0 ? GONE : VISIBLE);
-        say(percent, GroupsHome.percent(Math.max(0, part)));
+        float part = Math.max(0, done ? 1 : Ondevice.progress());
+        percent.setVisibility(done || Ondevice.progress() >= 0 ? VISIBLE : GONE);
+        say(percent, GroupsHome.percent(part));
+        percent.setTextColor(Look.hi());
         say(state, words());
         int now = Ondevice.tileState();
         once.setVisibility(done ? GONE : VISIBLE);
         charging.setVisibility(done ? GONE : VISIBLE);
-        if (done || now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED) leave.setVisibility(GONE);
-        else leave.setVisibility(leave.getBottom() <= scroll.getHeight() ? VISIBLE : INVISIBLE);   // whole or not at all
-        art.set(Math.max(0, part), !done && Ondevice.tileState() != Ondevice.TILE_RUNNING);
+        leave.setVisibility(done || now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED ? GONE : VISIBLE);
+        steps.set(part);
+        art.done(done ? -1 : part);
         if (!focused && !isInTouchMode()) post(() -> focused = focused || focusMain());
     }
 
@@ -131,65 +136,34 @@ final class GroupsWork extends GroupsPage {
     private String words() {
         if (done) return Tx.s(R.string.groups_ready_to_play);
         if (Ondevice.tileState() == Ondevice.TILE_QUEUED) return Tx.s(R.string.groups_turn);
-        String said = Ondevice.progressLine();
+        String said = GroupsHome.said();
         for (String cut : Tx.s(R.string.compute_tile, "\n").split("\n")) if (!cut.isBlank() && said.startsWith(cut)) said = cut.replaceFirst("[\\s·:,]+$", "");
         return said.isEmpty() ? Tx.s(R.string.groups_ready) : said;
     }
 
-    /** The game's picture: dark where work is left, in full colour as far as it is done */
-    private final class Art extends View {
-        private final Paint paint = new Paint(), letter = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final String first = g.name.isBlank() ? "?" : g.name.strip().substring(0, g.name.strip().offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
-        private float part;
-        private boolean still;
+    /** The way to 100 %, in the four parts the work has */
+    private final class Steps extends View {
+        private static final float[] ENDS = {0, .1f, .3f, .92f, 1}, WIDE = {.8f, 1.4f, 3, 1};
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float part = -1;
 
-        Art() {
-            super(a);
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            letter.setTypeface(Slab.face(a, Slab.HEAVY));
-            letter.setTextAlign(Paint.Align.CENTER);
-            letter.setColor(s.col(R.color.groups_white));
-            letter.setTextSize(s.px(s.wide ? 300 : 170));
-        }
+        Steps() { super(a); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
 
-        /** Where the picture starts to be seen: on wide screens its left end is off the screen */
-        private float from() { return s.wide ? -ART_LEFT * s.unit : 0; }
-
-        void set(float part, boolean still) {
-            if (this.part == part && this.still == still) return;
-            this.part = part;
-            this.still = still;
-            invalidate();
-        }
+        void set(float to) { if (to != part) { part = to; invalidate(); } }
 
         @Override protected void onDraw(Canvas k) {
-            int w = getWidth(), h = getHeight();
-            float from = from(), at = from + part * (w - from), x = s.rtl ? w - at : at;
-            draw(k, 0, w, true);
-            if (part <= 0) return;
-            draw(k, s.rtl ? x : 0, s.rtl ? w : x, false);
-            if (part >= 1) return;
-            paint.setColor(s.col(R.color.groups_white));
-            k.drawRect(x - s.px(EDGE) / 2f, 0, x + s.px(EDGE) / 2f, h, paint);
-        }
-
-        private void draw(Canvas k, float from, float to, boolean dim) {
-            int w = getWidth(), h = getHeight(), side = Math.round(s.wide ? Math.max(h, w + Math.abs(s.lean) * h) : Math.max(w, h + Math.abs(s.lean) * w));
-            k.save();
-            k.clipRect(from, 0, to, h);
-            k.drawColor(s.col(dim ? R.color.groups_1 : still ? R.color.groups_2 : R.color.groups_3));
-            if (cover != null) {
-                s.upright(k, w / 2f, h / 2f);
-                cover.setBounds((w - side) / 2, (h - side) / 2, (w + side) / 2, (h + side) / 2);
-                cover.setColorFilter(dim ? Slab.tint(1, .45f) : still ? Slab.tint(.7f, .7f) : null);
-                cover.draw(k);
-                cover.setColorFilter(null);
-            } else {   // no picture: the game's first letter, as on its tile on Home
-                s.upright(k, (from() + w) / 2f, h / 2f);
-                letter.setAlpha(dim ? 60 : 110);
-                k.drawText(first, (from() + w) / 2f, h * (s.wide ? .55f : .66f), letter);
+            float gap = s.px(5), h = getHeight(), r = s.px(4), x = s.px(1), one = (getWidth() - 3 * gap - 2 * x) / 6.2f;
+            if (s.rtl) k.scale(-1, 1, getWidth() / 2f, 0);
+            k.translate(0, h / 2);
+            k.skew(-Skin.LEAN, 0);
+            for (int i = 0; i < WIDE.length; i++) {
+                float w = WIDE[i] * one, full = Math.max(0, Math.min(1, (part - ENDS[i]) / (ENDS[i + 1] - ENDS[i])));
+                paint.setColor(Look.chip());
+                k.drawRoundRect(x, -h / 2, x + w, h / 2, r, r, paint);
+                paint.setColor(Look.hi());
+                if (full > 0) k.drawRoundRect(x, -h / 2, x + Math.max(2 * r, w * full), h / 2, r, r, paint);
+                x += w + gap;
             }
-            k.restore();
         }
     }
 }

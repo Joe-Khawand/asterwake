@@ -45,18 +45,17 @@ final class GroupsSettings {
         Item(View view, int section, int place) { this.view = view; this.section = section; this.place = place; }
     }
 
-    private static GroupsPage.Part part(int name, int about, int colour) { return new GroupsPage.Part(Tx.s(name), Tx.s(about), colour); }
+    private static GroupsPage.Part part(int name, int about, int[] look) { return new GroupsPage.Part(Tx.s(name), Tx.s(about), look); }
 
     static void show(MainActivity a, LinearLayout outer, LinearLayout built, int open, IntConsumer pick, Runnable back) {
         List<GroupsPage.Part> parts = List.of(
-                part(R.string.groups_look, R.string.groups_about_look, R.color.groups_1),
-                part(R.string.groups_all, R.string.groups_about_all_games, R.color.groups_2),
-                part(R.string.common_controls, R.string.groups_about_controls, R.color.groups_3),
-                part(R.string.groups_saves_files, R.string.groups_about_saves_files, R.color.groups_4),
-                part(R.string.common_help, R.string.groups_about_help, R.color.groups_danger),
-                part(R.string.settings_advanced, R.string.groups_about_advanced, R.color.groups_quiet));
+                part(R.string.groups_look, R.string.groups_about_look, Look.LOOK),
+                part(R.string.groups_all, R.string.groups_about_all_games, Look.GAMES),
+                part(R.string.common_controls, R.string.groups_about_controls, Look.CONTROLS),
+                part(R.string.groups_saves_files, R.string.groups_about_saves_files, Look.FILES),
+                part(R.string.common_help, R.string.groups_about_help, Look.HELP),
+                part(R.string.settings_advanced, R.string.groups_about_advanced, Look.ADVANCED));
         GroupsPage page = new GroupsPage(a, parts, open, pick, Tx.s(R.string.groups_app_settings), () -> Updater.versionText(a), back);
-        page.badge(a.getDrawable(R.drawable.aster_drone_open));
         outer.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         a.groupsPage = page;
         LinearLayout card = null;
