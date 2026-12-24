@@ -868,7 +868,20 @@ static void t_six_passthrough(void) {
     CHECK(h_hid_SixPassOn(&dev0, 0x100) == RES_OK && !h_hid_SixPassQ(&dev2), "passthrough: off again (a bool is its low 8 bits)");
     CHECK(h_hid_SixPassOn(&noPad, 1) == RES_INVALID_NPAD_ID && !h_hid_SixPassQ(&noPad), "passthrough: an id that is no npad is refused");
 }
+// The modeless keyboard's key presses (hle_swkbd.c) as nn::hid reports them, and the layout that turns them back into characters
+static void t_keyboard(void) {
+    uint8_t s[0x60]; uint32_t mod, attr; static uint32_t map[0x400]; const uint16_t *key = (const uint16_t *)(map + 0x10);
+    h_hid_KbdState(s); CHECK(!s[8] && !s[0xc] && !s[0x10], "no keyboard at first");
+    CHECK(dm_kbd_press('A') == 1 && h_hid_KbdStates(s, 2) == 2, "a capital letter is pressed");
+    memcpy(&mod, s + 8, 4); memcpy(&attr, s + 0xc, 4); CHECK(mod == 2 && attr == 1 && s[0x10] == 0x10 && s[0x30 + 0x10] == 0x10, "shift, connected, key 4 in every entry");
+    CHECK(dm_kbd_press('?') == 1, "a symbol"); h_hid_KbdState(s); CHECK(s[8] == 2 && !s[0x10] && s[0x10 + 7] == 1, "key 0x38 with shift");
+    CHECK(!dm_kbd_press(0xe9) && !dm_kbd_press(0x01), "characters without a key");
+    CHECK(dm_kbd_press(0) == 1, "released"); h_hid_KbdState(s); CHECK(!s[8] && s[0xc] == 1 && !s[0x10 + 7], "connected, no key");
+    dm_kbd_press(-1); h_hid_KbdState(s); CHECK(!s[0xc], "taken away");
+    h_kpr_Map(map); CHECK(map[0] == 1 && map[1] == 3 && key[1] == 'a' && key[2] == 'A' && key[3 * (0x38 - 4) + 2] == '?' && map[2] == 0x39 - 4, "US layout");
+}
 int main(void) {
+    t_keyboard();
     t_six_passthrough();
     CHECK(setenv("DM_RUMBLE_LOG", "1", 1) == 0, "enable rumble diagnostics");
     { uint32_t mouse = h_hid_MouseHandle(); uint8_t state[0x28]; memset(state, 0xa5, sizeof state);   // The Witcher 3's calls, in its order: no mouse, and no service opened

@@ -807,9 +807,9 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** a game's name or password box takes text the game cannot use: letters where it wants a number, a password shown in the clear, no line breaks; or a game goes on with a text it would have refused.
 - **Cause:** the front end's box ignored `KeyboardConfig`'s mode, password and line settings, and `ShowKeyboard` never called the game's text check callback.
-- **Fix:** `g_swkbd_kind` (`front.h`: digits and their extra keys, password, several lines) goes with each request to the Mac's and Android's boxes. `swkbd_check` in `hle_swkbd.c` calls the game's check in both callback forms and opens the box again, with the game's message, when the text is refused. SDK 20's `ModelessKeyboard` answers `Appear` with a cancel.
-- **Open:** the iOS box does not use the kind; the modeless keyboard takes no text; the OK button keeps the front end's own label.
-- **Check:** `t_swkbd`.
+- **Fix:** `g_swkbd_kind` (`front.h`: digits and their extra keys, password, several lines) goes with each request to the Mac's and Android's boxes. `swkbd_check` in `hle_swkbd.c` calls the game's check in both callback forms and opens the box again, with the game's message, when the text is refused. SDK 20's `ModelessKeyboard` asks for the text the same way and then types it: `Calc` presses one key per call on the `nn::hid` keyboard (`dm_kbd_press`), then comes the confirmed callback. `kpr::GetKeyCodeMap` gives a US layout.
+- **Open:** the iOS box does not use the kind; the modeless keyboard types only US characters and can't delete text the game already holds; no game known to use it has run; the OK button keeps the front end's own label.
+- **Check:** `t_swkbd`, `t_hid`.
 - **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
 
 ### The inline keyboard as a resident library applet
