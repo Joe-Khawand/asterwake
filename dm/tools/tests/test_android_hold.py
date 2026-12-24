@@ -355,5 +355,85 @@ static char g_pc_path[1024], g_pw_shared[8] = "x";
             self.assertEqual(out.count('8 files'), 1)   # (said once: the second look finds none)
 
 
+    def test_hold_compute_asks_the_saved_cache(self):
+        # a program the game's saved cache file holds is not compiled again when the import's record began at 0 (vka_pso.c hc_saved, hc_build); a driver that would copy the
+        # file's entries gets no second cache
+        pso = (VK / 'vka_pso.c').read_text()
+        fixture = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <vulkan/vulkan_core.h>
+#define VLOGQ(...) ((void)0)
+#define VRED_ONCE(...) ((void)0)
+#undef MADV_PAGEOUT
+#define MADV_PAGEOUT 0
+#define madvise(p, n, how) ((void)0)
+#define H(type, n) ((type)(uintptr_t)(n))
+enum { VKA_NSTAGE = 8, CS_PREP };
+typedef struct { uint64_t key; } vka_shader;
+typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; } vka_layout;
+typedef struct { uint64_t key, hash; } vka_pck_ent;
+typedef struct { PFN_vkCreatePipelineCache vkCreatePipelineCache; PFN_vkDestroyPipelineCache vkDestroyPipelineCache; PFN_vkCreateComputePipelines vkCreateComputePipelines;
+                 PFN_vkDestroyPipeline vkDestroyPipeline; PFN_vkDestroyShaderModule vkDestroyShaderModule; PFN_vkDestroyPipelineLayout vkDestroyPipelineLayout;
+                 PFN_vkDestroyDescriptorSetLayout vkDestroyDescriptorSetLayout; } vka_fns;
+static struct { int cache_ctl; } V = {1};
+static char file[4096]; static const void *g_pc_map = file; static size_t g_pc_map_len = sizeof file;
+static uint64_t g_hc_keys[2] = {7, 8};   // 7 is in the file, 8 is not
+static uint64_t now_ns(void) { return 0; }
+static int cs_shared_over(const vka_shader *cs) { (void)cs; return 0; }
+static vka_shader *vka_hold_shader(uint64_t key) { vka_shader *s = malloc(sizeof *s); s->key = key; return s; }
+static uint64_t vka_shader_content(uint64_t key) { return key * 2; }
+static VkShaderModule vka_hold_module(VkDevice dev, vka_shader *cs) { (void)dev; (void)cs; return H(VkShaderModule, 1); }
+'''
+        fixture += section(pso, 'typedef struct {\n    VkPipeline p;', 'static cs_result cs_compile(')
+        fixture += section(pso, '#define VKA_PC_REF_STYPE', 'static const void *g_pc_map;')
+        fixture += section(pso, 'typedef struct {\n    VkDevice dev;\n    vka_fns fn;', 'static int layout_make(')
+        fixture += section(pso, 'enum { HC_SKIPPED', '\n')
+        fixture += r'''
+static int honours, compiled, dropped;
+static VkResult VKAPI_CALL new_cache(VkDevice d, const VkPipelineCacheCreateInfo *ci, const VkAllocationCallbacks *a, VkPipelineCache *c) {
+    (void)d; (void)a; assert(ci->pInitialData == file && ci->initialDataSize == sizeof file);
+    ((vka_pc_ref *)ci->pNext)->honoured = honours; *c = H(VkPipelineCache, 2); return VK_SUCCESS;
+}
+static void VKAPI_CALL end_cache(VkDevice d, VkPipelineCache c, const VkAllocationCallbacks *a) { (void)d; (void)a; assert(c == H(VkPipelineCache, 2)); dropped++; }
+static void VKAPI_CALL end_pipe(VkDevice d, VkPipeline p, const VkAllocationCallbacks *a) { (void)d; (void)p; (void)a; }
+static void VKAPI_CALL end_mod(VkDevice d, VkShaderModule p, const VkAllocationCallbacks *a) { (void)d; (void)p; (void)a; }
+static void VKAPI_CALL end_layout(VkDevice d, VkPipelineLayout p, const VkAllocationCallbacks *a) { (void)d; (void)p; (void)a; }
+static int layout_make(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out, int keep, const hc_device *h) { (void)sh; (void)compute; (void)out; (void)keep; (void)h; return 1; }
+static void cs_measure(int kind, VkPipelineCreationFeedback fb, VkResult r, uint64_t ns, int typed) { (void)kind; (void)fb; (void)r; (void)ns; (void)typed; }
+static cs_result cs_compile(VkDevice dev, PFN_vkCreateComputePipelines create, VkPipelineCache cache, VkPipelineCreateFlags flags, vka_shader *cs, const vka_layout *lay, VkShaderModule mod, int track) {
+    (void)dev; (void)create; (void)lay; (void)mod; (void)track;
+    cs_result r = {.p = H(VkPipeline, 3)};
+    if (cache == H(VkPipelineCache, 2)) {   // the saved file: asked only, never compiled into
+        assert(flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT);
+        if (cs->key != 7) r = (cs_result){.result = VK_PIPELINE_COMPILE_REQUIRED};
+    } else { assert(cache == H(VkPipelineCache, 1) && !flags); compiled++; }
+    return r;
+}
+'''
+        fixture += section(pso, 'static void hc_saved(hc_device *h) {', 'static void hc_start(void) {')
+        fixture += section(pso, 'static int hc_build(unsigned i) {', '// No writers left')
+        fixture += r'''
+int main(void) {
+    vka_pck_ent st[2] = {{0}};
+    g_hc = (hc_device){.cache = H(VkPipelineCache, 1), .stamp = st, .fn = {new_cache, end_cache, NULL, end_pipe, end_mod, end_layout, NULL}};
+    honours = 0; hc_saved(&g_hc); assert(!g_hc.saved && dropped == 1);
+    assert(hc_build(0) == HC_MADE && compiled == 1 && st[0].key == 7);   // nothing to ask: compiled, as before
+    st[0] = (vka_pck_ent){0}; compiled = 0;
+    honours = 1; hc_saved(&g_hc); assert(g_hc.saved && dropped == 1);
+    assert(hc_build(0) == HC_PRESENT && !compiled && !st[0].hash);
+    assert(hc_build(1) == HC_MADE && compiled == 1 && st[1].key == 8);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'saved'
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', REPO / 'dm/third_party/vulkan-headers/include', '-x', 'c', '-', '-o', exe],
+                           input=fixture, text=True, check=True)
+            subprocess.run([exe], check=True)
+
+
 if __name__ == '__main__':
     unittest.main()

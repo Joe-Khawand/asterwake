@@ -104,7 +104,7 @@ typedef struct {
     VkDevice dev;
     vka_fns fn;
     VkDescriptorSetLayout pool, bitmap;
-    VkPipelineCache cache;
+    VkPipelineCache cache, saved;   // what this device builds; the game's saved file, only read (hc_saved)
     PFN_vkDestroyDevice destroy;
     vka_pck_ent *stamp;
 } hc_device;
@@ -2933,8 +2933,8 @@ static void hc_publish(int final) {
     g_hc_base = g_hc_next;
     g_hc_parts++;
     if (final) {
-        VLOGQ(pso, "library compute pipelines in the boot hold: %u of %u made or already in the cache, %u this renderer skips; the import's record %s (%u/%u)",
-              made + present, g_hc_n, skip, !g_hc_saved ? "left as it was" : g_hc_saved == g_hc_n ? "written complete" : "written partial",
+        VLOGQ(pso, "library compute pipelines in the boot hold: %u of %u made or already in the cache (%u already there), %u this renderer skips; the import's record %s (%u/%u)",
+              made + present, g_hc_n, present, skip, !g_hc_saved ? "left as it was" : g_hc_saved == g_hc_n ? "written complete" : "written partial",
               g_hc_resume + g_hc_saved, total);
         return;
     }
@@ -4079,11 +4079,26 @@ static const char *hc_game_reason(void) {
 static void hc_destroy(hc_device *h) {
     if (h->dev) {
         if (h->cache) h->fn.vkDestroyPipelineCache(h->dev, h->cache, NULL);
+        if (h->saved) h->fn.vkDestroyPipelineCache(h->dev, h->saved, NULL);
         if (h->bitmap) h->fn.vkDestroyDescriptorSetLayout(h->dev, h->bitmap, NULL);
         if (h->pool) h->fn.vkDestroyDescriptorSetLayout(h->dev, h->pool, NULL);
         h->destroy(h->dev, NULL);   // no work was submitted
     }
     h->dev = VK_NULL_HANDLE;
+}
+// The game's saved cache file as a second cache of the temporary device, by reference into the mapping the game's own cache already uses: hc_build asks it before it compiles.
+// Without it a record that began again (a changed switch, another library) spent every start's 20 s compiling what the file held: Ocarina of Time 412 of 4128 a start, the
+// file not a byte larger (2026-12-24). A driver that would copy the entries gets none
+static void hc_saved(hc_device *h) {
+    if (!g_pc_map || !V.cache_ctl) return;
+    vka_pc_ref ref = {VKA_PC_REF_STYPE, NULL, 1, 0};
+    VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .pNext = &ref, .initialDataSize = g_pc_map_len, .pInitialData = g_pc_map};
+    uint64_t t0 = now_ns();
+    VkPipelineCache c = VK_NULL_HANDLE;
+    if (h->fn.vkCreatePipelineCache(h->dev, &ci, NULL, &c)) return;   // (every program is compiled, as without it)
+    if (ref.honoured) h->saved = c; else h->fn.vkDestroyPipelineCache(h->dev, c, NULL);
+    madvise((void *)g_pc_map, g_pc_map_len, MADV_PAGEOUT);
+    VLOGQ(pso, "hold compute: the saved cache %s (%.0f ms)", h->saved ? "is asked before a compile" : "cannot be read in place", (now_ns() - t0) / 1e6);
 }
 static void hc_start(void) {
     g_hc_before = hc_unmapped();
@@ -4113,6 +4128,7 @@ static void hc_start(void) {
     r = h->fn.vkCreatePipelineCache(dev, &ci, NULL, &cache);
     if (r) goto failed;
     h->cache = cache;
+    hc_saved(h);
     // Each worker fills its own slot. Include the accepted file's hashes in the
     // replacement stamp only when the merge succeeds (g_pck is immutable until then).
     h->stamp = calloc((size_t)g_hc_n + g_pck.n, sizeof *h->stamp);
@@ -4133,16 +4149,19 @@ static int hc_build(unsigned i) {
     if (layout_make(sh, 1, &lay, 0, h)) {
         VkShaderModule mod = vka_hold_module(h->dev, cs);
         if (mod) {
-            cs_result b = cs_compile(h->dev, h->fn.vkCreateComputePipelines, h->cache, 0, cs, &lay, mod, 1);
+            cs_result b = {0};
+            if (h->saved) b = cs_compile(h->dev, h->fn.vkCreateComputePipelines, h->saved, VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT, cs, &lay, mod, 0);
+            int have = b.p != VK_NULL_HANDLE;
+            if (!have) b = cs_compile(h->dev, h->fn.vkCreateComputePipelines, h->cache, 0, cs, &lay, mod, 1);
             cs_measure(CS_PREP, b.fb, b.result, b.driver_ns, 0);
-            if (b.p) { h->fn.vkDestroyPipeline(h->dev, b.p, NULL); made = 1; }
+            if (b.p) { h->fn.vkDestroyPipeline(h->dev, b.p, NULL); made = have ? HC_PRESENT : HC_MADE; }
             else VRED_ONCE("hold compute: pipeline %016llx: %d", (unsigned long long)cs->key, b.result);
             h->fn.vkDestroyShaderModule(h->dev, mod, NULL);
         }
         h->fn.vkDestroyPipelineLayout(h->dev, lay.layout, NULL);
     }
     if (lay.set0) h->fn.vkDestroyDescriptorSetLayout(h->dev, lay.set0, NULL);
-    if (made > 0) h->stamp[i] = (vka_pck_ent){cs->key, vka_shader_content(cs->key)};
+    if (made == HC_MADE) h->stamp[i] = (vka_pck_ent){cs->key, vka_shader_content(cs->key)};
     free(cs);
     return made;
 }
