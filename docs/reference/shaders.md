@@ -1254,6 +1254,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Also:** the DLSS stand-in's RCAS (`fsr/dlss_rcas.comp`, FSR 1 and GSR 2, `vka_dlss.c`) ran AMD's `FsrRcasF` with the same reciprocals; it takes the same finite limiters since [The DLSS stand-in ignored sRGB textures](rendering.md#the-dlss-stand-in-ignored-srgb-textures-android) (2026-11-12).
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game).
 
+### Masks of equal lanes by a loop over the values
+
+- **Symptom:** (Android, Turnip) in PRAGMATA's four largest pixel shaders, once their memory lookups are short, 32 of 52 loops belong to one mask.
+- **Cause:** Ampere's MATCH asks which lanes of the warp hold one's own value. The translator makes the mask from 32 shuffles, one for each lane. The Adreno 740 has no shuffle, so the driver loops for each.
+- **Fix:** `vka_spv_match` (`dm/gfx/vk_android/vka_spv_match.inc`, `DM_VK_MATCH`, restart, off) replaces the chain with one loop: take the first lane's value, ballot the lanes that hold it, let them leave, go on with the rest. One round while all lanes agree, at most one for each value. It takes one value or two together (64 bits). Only the whole chain in its exact shape is replaced; every module of every game is looked at when it is made, no game prepares again.
+- **Compiler counts** (Turnip, after the page table above): the large pixel shaders 8 to 10 % fewer instructions and 31 fewer loops; a compute shader with two values 5,652 to 3,578; one with three masks 8,749 to 5,626.
+- **Check:** `dm/gfx/tests/test_vk_match.py`: both forms in an interpreter of whole subgroups of 32, 64 and 128 lanes, with lanes that take no part. **Not yet run on a device.**
+
 ### The shuffle module of a network with few shuffles spills on Turnip
 
 - **Symptom:** (Android, Turnip v32) agl's light upscaler network `fa3033d05c0a41d6` takes 29-36 ms a frame, against 5 ms on Qualcomm's driver; `hmmabench` on its two modules (Ocarina of Time's library, 43×24 groups): the base module 8.6-9.8 ms, the `DMSH_VK_MOD_SHUFFLE_LDS` module that Turnip takes 27-29.5 ms.
