@@ -830,6 +830,10 @@ void vka_rp_zstats(char *b, size_t n) {
 void vka_rp_note_ts(void) { if (R.on && R.df) g_zs.nts++; if (g_zlog_pass && zlog_room()) VLOG("zlog timestamp inside pass %llu", (unsigned long long)vka_n_rp); }
 // Game barriers (OP_BARRIER) that came with a pass open: taken inside it (DM_VK_BAR_KEEP), ended it at once, ended it later at a draw that needed it (bar_hazard)
 static uint64_t g_bar_in, g_bar_kept, g_bar_late;
+// Why a draw ended the pass it could have gone on in: after a game barrier it writes memory / reads the texture pool / samples a target; it samples depth after another
+// SetRenderTargets of the same targets / writes depth a draw of the pass sampled; and depth writes kept inside the pass (DM_VK_DREAD_KEEP)
+enum { PW_WRITES, PW_POOL, PW_TARGET, PW_DSAMPLE, PW_DWRITE, PW_DKEPT, PW_N };
+static uint64_t g_pw[PW_N];
 int vka_rp_on(void) { return R.on; }
 // For a tile renderer the stored attachments are complete at pass end. Keep the last
 // draw's shader pair alongside the number of draw commands in this pass.
@@ -1211,9 +1215,12 @@ int vka_rp_game_barrier(uint32_t bits) {
 }
 void vka_rp_bar_stats(char *b, size_t n, double frames) {
     static uint64_t i0, k0, l0;
-    if (frames <= 0 || g_bar_in == i0) { if (n) b[0] = 0; i0 = g_bar_in; k0 = g_bar_kept; l0 = g_bar_late; return; }
-    snprintf(b, n, "game barriers inside a draw pass per frame: %.1f, %.1f taken inside it (DM_VK_BAR_KEEP), %.1f of those ended it later at a draw sampling its targets or writing memory",
-             (g_bar_in - i0) / frames, (g_bar_kept - k0) / frames, (g_bar_late - l0) / frames);
+    static uint64_t w0[PW_N]; uint64_t w[PW_N], any = 0; for (int i = 0; i < PW_N; i++) { w[i] = g_pw[i] - w0[i]; w0[i] = g_pw[i]; any |= w[i]; }
+    if (frames <= 0 || (g_bar_in == i0 && !any)) { if (n) b[0] = 0; i0 = g_bar_in; k0 = g_bar_kept; l0 = g_bar_late; return; }
+    snprintf(b, n, "game barriers inside a draw pass per frame: %.1f, %.1f taken inside it (DM_VK_BAR_KEEP), %.1f of those ended it later at a draw sampling its targets or writing memory"
+             " (%.1f write, %.1f read the texture pool, %.1f sample a target); depth: %.1f passes ended to sample it, %.1f to write it after sampling, %.1f such writes kept inside (DM_VK_DREAD_KEEP)",
+             (g_bar_in - i0) / frames, (g_bar_kept - k0) / frames, (g_bar_late - l0) / frames,
+             w[PW_WRITES] / frames, w[PW_POOL] / frames, w[PW_TARGET] / frames, w[PW_DSAMPLE] / frames, w[PW_DWRITE] / frames, w[PW_DKEPT] / frames);
     i0 = g_bar_in; k0 = g_bar_kept; l0 = g_bar_late;
 }
 int vka_rp_is_open(void) { return R.on; }
@@ -2862,12 +2869,12 @@ static int draw_idle(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) {
 // After a game barrier taken inside the pass (vka_rp_game_barrier): this draw needs the pass ended first when it writes memory (earlier draws of the pass may read what it
 // overwrites), reads the texture pool directly (any texture, the pass's targets among them), or samples a texture whose image the pass draws into
 static int bar_hazard(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) {
-    if (draw_writes(sh, d)) return 1;
+    if (draw_writes(sh, d)) { g_pw[PW_WRITES]++; return 1; }
     for (int st = 0; st < VKA_NSTAGE; st++) {
         if (!sh[st] || (st == 1 && d->rast_discard)) continue;
-        if (g_wk.pool[st] || g_wk.n[st] < 0) return 1;
+        if (g_wk.pool[st] || g_wk.n[st] < 0) { g_pw[PW_POOL]++; return 1; }
         const vka_res *r = g_wk.r[st];
-        for (int i = 0; i < g_wk.n[st]; i++) if (r[i].what == VKA_R_TEX && r[i].tid && !vka_slot_ready(VKA_SLOT(st, i), r[i].tid, r[i].dim) && vka_tex_id_in_pass_rec(r[i].tid, r[i].dim)) return 1;
+        for (int i = 0; i < g_wk.n[st]; i++) if (r[i].what == VKA_R_TEX && r[i].tid && !vka_slot_ready(VKA_SLOT(st, i), r[i].tid, r[i].dim) && vka_tex_id_in_pass_rec(r[i].tid, r[i].dim)) { g_pw[PW_TARGET]++; return 1; }
     }
     return 0;
 }
@@ -4837,8 +4844,12 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         int ds = (R.rt_cont || !R.dread) ? depth_sampled(sh, d) : 0;
         int hd_ = R.df != VK_FORMAT_UNDEFINED, hs_ = R.sf != VK_FORMAT_UNDEFINED;
         int dw_ = !d->rast_discard && ((hd_ && d->ds.dt && d->ds.dw) || (hs_ && d->ds.st && (d->st_wmask[0] || d->st_wmask[1])));
-        if ((ds && R.rt_cont) || (dw_ && R.dread)) vka_rp_end();
-        else if (ds) R.dread = 1;
+        // A depth write after a draw that sampled the depth: the game orders the two with a barrier or not at all, so without one the pass can go on. DM_VK_DREAD_KEEP=1: unless
+        // the same targets were set again, 2: then too. A pass a draw saves a store, a load and a wait for idle each; the later draws sample the depth of the pass's begin
+        int dk_ = VKA_ENV("DM_VK_DREAD_KEEP", 0), keep_ = dk_ && !R.bar_pending && (!R.rt_cont || dk_ > 1);
+        if (ds && R.rt_cont && !(keep_ && R.dread)) { g_pw[PW_DSAMPLE]++; vka_rp_end(); }
+        else if (dw_ && R.dread && !keep_) { g_pw[PW_DWRITE]++; vka_rp_end(); }
+        else { if (dw_ && R.dread) g_pw[PW_DKEPT]++; if (ds) R.dread = 1; }
     }
     uint64_t tstats = 0;   // DM_VK_TEX_STATS: this draw's fragment shader, its inputs' level 0 scanned and logged
     if (sh[1] && !d->rast_discard && ((vka_nan_on() >= 2 && vka_nan_probe(sh[1]->key)) || (vka_texstats_probe(sh[1]->key) && (tstats = sh[1]->key)))) {   // DM_VK_NANSCAN_FS: this draw's sampled textures, scanned before it
