@@ -11,6 +11,9 @@ NDK=${ANDROID_NDK_HOME:-$(ls -d ~/Library/Android/sdk/ndk/* 2>/dev/null | sort -
 mkdir -p $W; W=${W:A}
 [ -d $W/src ] || git clone -q --depth 1 -b $TAG https://github.com/KhronosGroup/SPIRV-Tools.git $W/src
 [ -d $W/src/external/spirv-headers ] || git clone -q --depth 1 -b $TAG https://github.com/KhronosGroup/SPIRV-Headers.git $W/src/external/spirv-headers
+# Dominance queries by numbers instead of a walk up the dominator tree: the same verdicts, 40 times faster on deeply nested shaders (docs/reference/shaders.md)
+P=${0:A:h}/spirv-tools-dominance.patch
+git -C $W/src apply --reverse --check $P 2>/dev/null || git -C $W/src apply $P
 cmake -S $W/src -B $W/build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 \
   -DCMAKE_BUILD_TYPE=Release -DSPIRV_SKIP_TESTS=ON -DSPIRV_WERROR=OFF -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384 > $W/cmake.log
 ninja -C $W/build-android SPIRV-Tools-shared > $W/ninja.log

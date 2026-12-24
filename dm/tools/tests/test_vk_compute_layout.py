@@ -23,12 +23,14 @@ class ComputeLayout(unittest.TestCase):
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdatomic.h>
+#include <unistd.h>
 #include "vka_psogate.h"
 #include "../nvn/dmsh_abi_vk.h"
 #define VLOGQ(...)
 #define VLOG(...)
 #define VKA_NSTAGE 6
 typedef struct { uint64_t key; } vka_shader;
+static uint32_t cs_bytes(const vka_shader *s) { return s->key % 9 == 3 ? 2 << 20 : 4096; }   // some big ones in every group
 typedef int vka_layout;
 static dmsh_vk_header header = {.entry_count = 108};
 static dmsh_vk_entry entries[108];
@@ -41,7 +43,7 @@ static int vka_importing, g_lib_empty;
 static vka_shader shaders[107];
 static pthread_t caller;
 static int samples, stop, fail, saved, write_error;
-static _Atomic int active, seen[110], started;
+static _Atomic int active, seen[110], started, big, beside;
 static void vka_fp_host(const char *who) {}
 static int vka_init(void) { return 1; }
 static int lib_ready(void) { return 1; }
@@ -52,7 +54,7 @@ static int limit(void *unused) {
     assert(pthread_equal(caller, pthread_self()) && active == 0);
     samples++;
     if (stop && samples == 2) return 0;
-    return samples == 3 ? 1 : 7;
+    return samples == 4 ? 1 : 7;
 }
 static int vka_pso_prep_heavy(uint64_t k) { return k == 20; }
 static int vka_pso_prep_skip(uint64_t k) { return k == 22; }
@@ -77,11 +79,17 @@ static int vka_prepare_compute_pipeline(vka_shader *s, int *layout) {
     if (k == 106) while (!seen[107]) {}   // the last group holds both kinds, in no order: here the mesh form always starts first
     assert(k == *layout && k != 22 && !atomic_exchange(&seen[k], 1));
     atomic_fetch_add(&active, 1);
+    int large = cs_bytes(s) > 4096;
+    if (large) {
+        assert(atomic_fetch_add(&big, 1) == 0);   // one at a time ...
+        for (int i = 0; i < 100 && group > 8; i++) { if (active > 1) beside = 1; usleep(100); }   // ... and small ones beside it
+    }
     if (k <= 7) {
         atomic_fetch_add(&started, 1);
         while (started < 7) {}
     }
-    if (k == 8 || k == 12 || k == 20) assert(active == 1 && group == 1);
+    if (k == 12 || k == 13 || k == 20) assert(active == 1 && group == 1);
+    if (large) atomic_fetch_sub(&big, 1);
     atomic_fetch_sub(&active, 1);
     return fail == k ? -1 : 1;
 }
@@ -125,16 +133,16 @@ int main(int argc, char **argv) {
     V.clip_ctl = 0; assert(pass_items(NULL, &compute) == 109 && compute == 106);
     unsigned skipped = 0;
     stop = 1;
-    assert(nxhost_vk_prepare_compute(limit, NULL) == 1 && saved == 7);
+    assert(nxhost_vk_prepare_compute(limit, NULL) == 1 && saved == 11);   // up to the matrix kernel, 12
     stop = 0;
     fail = atoi(argv[2]);
     write_error = atoi(argv[3]);
     int rc = nxhost_vk_prepare_compute(limit, NULL);
     unsigned cursor = compute_cursor_read(argv[1], 42, 109, 106, &skipped);
-    if (write_error) assert(rc == -3 && cursor == 7 && saved == 100);
+    if (write_error) assert(rc == -3 && cursor == 11 && saved == 100);
     else if (fail) assert(rc == -2 && cursor == 100);
     else {
-        assert(rc == 0 && cursor == 109 && skipped == 2);
+        assert(rc == 0 && cursor == 109 && skipped == 2 && beside);
         compute_cursor_save(argv[1], 42, 106, 106, 1);   // a record of before the mesh shaders' forms counted: only they are left
         assert(compute_cursor_read(argv[1], 42, 109, 106, &skipped) == 106 && skipped == 1);
         for (int k = 107; k <= 109; k++) seen[k] = 0;

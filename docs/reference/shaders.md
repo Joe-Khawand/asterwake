@@ -2141,3 +2141,11 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Cause:** seeking behind a buffered read or visiting payloads out of byte order can restart the compressed stream from its beginning.
 - **Fix:** retain buffered data across nearby reads in `uepak.py`. When a backwards seek requires it and space permits, the serial scanner can use one temporary random-access copy for that archive. Keep the name order that selects between duplicate shaders.
 - **Found on:** [EVERSPACE report](https://github.com/Link-248/asterwake/issues/59). Reproduced with synthetic archives. The log for the reported run is still needed.
+
+### The validator took seconds on deeply nested compute shaders
+
+- **Symptom:** (Android, Prepare) translating Kirby Air Riders' 27,568 shaders took 77 minutes on the Thor, about 360 a minute; Mario Kart World's 11,609 took under 3.
+- **Cause:** two things beyond the shaders' size (compute modules of 0.4 to 1.1 MB of SPIR-V). SPIRV-Tools' structured control flow check asks for dominance by a walk up the dominator tree, for every block of every construct: quadratic, 7.4 to 8.6 s a module on the Mac for the game's 1.1 MB compute shaders, about 80 of them with two modules each. And each compute shader with exchanged values had a third module (`DMSH_VK_MOD_SHUFFLE_ROWS`), translated, checked and stored though only `DM_VK_SHUFFLE_LDS=2` takes it.
+- **Fix:** general. `spirv-tools-dominance.patch` (applied by `build_spirv_tools.sh`) numbers each dominator tree once and compares intervals: 0.2 s for the same modules. The app sets `DMSH_VK_ROWS=0`, which leaves the third module out, except where a profile's manifest of this version lists it. The library version stays: no prepared game is prepared again.
+- **Check:** old and patched validator give the same verdict and message on 692 modules of two games and 4,160 copies with branch targets changed at random (Mac). Without the third module a Kirby sample's library is 22 % smaller, its other modules the same.
+- **Open:** the time on a phone. The patched library is part of the pack stage: a stage built before this change keeps the old one.

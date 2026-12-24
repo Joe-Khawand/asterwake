@@ -1241,6 +1241,7 @@ public final class PackService extends Service {
             PackEngine.setenv("J", String.valueOf(shaderWorkers));
             PackEngine.setenv("DMSH_VK_PROCS", String.valueOf(shaderWorkers));
             PackEngine.setenv("DMSH_VK_XLATE_J", String.valueOf((shaderWorkers + 1) / 2));
+            PackEngine.setenv("DMSH_VK_ROWS", "0");   // compute modules only DM_VK_SHUFFLE_LDS=2 would take (without them it takes the usual ones): up to a quarter of a library
             PackEngine.setenv("DMSH_VK_ZSTD", "9");   // the builder's own 19 makes the step a third longer for a library a sixth smaller
         }
         // Tests: ondevice/env.txt, KEY=VALUE lines, overrides any of the above for the tools (e.g. DMSH_VK_XLATE_J=6 to compare the translator's threads)

@@ -142,6 +142,10 @@ static int cs_variant(const vka_shader *s) {
     if (fresh) VLOGQ(shader, "shader %016llx: the base module (one-invocation subgroups; DM_VK_ONE_LANE_BASE)", (unsigned long long)s->key);
     return DMSH_VK_MOD_BASE;
 }
+static uint32_t cs_bytes(const vka_shader *s) {   // the SPIR-V its pipeline compiles
+    const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, cs_variant(s));
+    return m ? m->size : 0;
+}
 VkShaderModule vka_shader_cs_module(vka_shader *s) {
     int v = cs_variant(s); VkShaderModule m = v != DMSH_VK_MOD_BASE ? vka_shader_module(s, v) : VK_NULL_HANDLE;
     return m ? m : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (that module not made: logged by vka_shader_module; the base one)
@@ -1445,8 +1449,12 @@ typedef struct {
     vka_shader *cs;
     vka_layout layout;
     uint64_t mesh;   // instead of cs: a task or mesh shader, its compute form `form`
-    int form, result;
+    int form, result, big, started;
 } import_job;
+// A long Turnip compile holds up to 28,000 memory maps, so one of these runs at a time, beside the small ones. By the SPIR-V it compiles: Kirby Air Riders' 85 shaders of
+// 1.1 MB take 5.8 s each on the Adreno 740, those of 0.4 to 0.6 MB 0.3 s, a few up to 3.2 s
+enum { IMPORT_BIG_BYTES = 768 << 10, IMPORT_PER_WORKER = 8, IMPORT_JOBS = VKPG_CAP_MAX * IMPORT_PER_WORKER };
+typedef struct { pthread_mutex_t mu; import_job *jobs; int count, big; } import_group;
 
 // The pass's work in order: every compute shader (*compute of them), then with mesh draws through compute (V.memu) the forms a draw can ask of each task and mesh shader, which
 // are compute pipelines too: as it is, and with GL's depth range where the viewport does not give it. out NULL: only counted
@@ -1465,24 +1473,48 @@ static unsigned pass_items(pass_item *out, unsigned *compute) {
     return n;
 }
 
-static void *import_compile(void *arg) {
-    import_job *job = arg;
-    vka_fp_host("vk-import");
+static void import_compile(import_job *job) {
     if (job->cs) job->result = vka_prepare_compute_pipeline(job->cs, &job->layout);
     else if (job->mesh) job->result = vka_prepare_mesh_pipeline(job->mesh, job->form);
+}
+// The next job for a worker: a big one first when none runs, since it takes longest; NULL: nothing left that may start
+static import_job *import_next(import_group *g) {
+    import_job *small = NULL;
+    for (int i = 0; i < g->count; i++) {
+        import_job *job = &g->jobs[i];
+        if (job->started) continue;
+        if (job->big && !g->big) { g->big = job->started = 1; return job; }
+        if (!job->big && !small) small = job;
+    }
+    if (small) small->started = 1;
+    return small;
+}
+static void *import_worker(void *arg) {
+    import_group *g = arg;
+    vka_fp_host("vk-import");
+    pthread_mutex_lock(&g->mu);
+    for (import_job *job; (job = import_next(g)); ) {
+        pthread_mutex_unlock(&g->mu);
+        import_compile(job);
+        pthread_mutex_lock(&g->mu);
+        if (job->big) g->big = 0;   // (this worker looks again, so a big one left always has a taker)
+    }
+    pthread_mutex_unlock(&g->mu);
     return NULL;
 }
 
-static void import_run(import_job *jobs, int count) {
+static void import_run(import_job *jobs, int count, int workers) {
     pthread_t threads[VKPG_CAP_MAX];
-    uint64_t keys[VKPG_CAP_MAX];
+    uint64_t keys[IMPORT_JOBS];
     int n = 0, started = 0;
     for (int i = 0; i < count; i++)
         if (jobs[i].cs || jobs[i].mesh) keys[n++] = jobs[i].cs ? jobs[i].cs->key : jobs[i].mesh ^ vka_memu_tag(jobs[i].form);
     vka_pso_prep_begin(keys, n);
-    while (started < count && !vka_compiler_thread(&threads[started], import_compile, &jobs[started]))
+    import_group g = {PTHREAD_MUTEX_INITIALIZER, jobs, count, 0};
+    if (workers > count) workers = count;
+    while (started < workers && !vka_compiler_thread(&threads[started], import_worker, &g))
         started++;
-    for (int i = started; i < count; i++) import_compile(&jobs[i]);
+    if (!started) import_worker(&g);
     for (int i = 0; i < started; i++) pthread_join(threads[i], NULL);
     vka_pso_prep_end(keys, n);
 }
@@ -1532,9 +1564,9 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
             VLOGQ(pso, "import GPU preparation: up to %d workers at %u/%u", slots, ordinal, total);
             last = slots;
         }
-        import_job jobs[VKPG_CAP_MAX];
-        int count = 0;
-        while (count < slots && ordinal < total) {
+        import_job jobs[IMPORT_JOBS];
+        int count = 0, most = slots > 1 ? slots * IMPORT_PER_WORKER : 1;   // several a worker: one long compile no longer keeps the others waiting
+        while (count < most && ordinal < total) {
             const pass_item *it = &items[ordinal];
             const dmsh_vk_entry *e = &g_lib.ent[it->entry];
             uint64_t key = it->form < 0 ? e->key : e->key ^ vka_memu_tag(it->form);
@@ -1551,10 +1583,11 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
                 job->cs = sh[5] && vka_layout_of(sh, 1, &job->layout) ? sh[5] : NULL;
                 job->result = job->cs ? 0 : -1;
                 if (job->cs && (vka_pso_prep_skip(key) || vka_pso_crash_skip(job->cs))) job->cs = NULL;
+                job->big = job->cs && cs_bytes(job->cs) >= IMPORT_BIG_BYTES;
             } else if (!vka_pso_prep_skip(key)) { job->mesh = e->key; job->form = it->form; }
             if (alone || ordinal % 100 == 0) break;
         }
-        import_run(jobs, count);
+        import_run(jobs, count, slots);
         for (int j = 0; j < count; j++) {
             if (jobs[j].result > 0) made++;
             else if (jobs[j].result < 0) failed++;

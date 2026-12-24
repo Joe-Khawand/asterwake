@@ -739,7 +739,7 @@ def finish(key, w, job, c1):
                         return 'reflection failed', f'mesh inputs differ in variant {variant}', None
                     mods.append((variant | VK['MOD_MESH'], copy.data()))
     if stage == 'cs':   # its subgroup shuffles through workgroup memory, for drivers without an arbitrary-index shuffle instruction (vk_android_spv.py shuffle_lds)
-        for variant, keep in (VK['MOD_SHUFFLE_LDS'], False), (VK['MOD_SHUFFLE_ROWS'], True):
+        for variant, keep in ((VK['MOD_SHUFFLE_LDS'], False), (VK['MOD_SHUFFLE_ROWS'], True))[:1 + (os.environ.get('DMSH_VK_ROWS') != '0')]:   # (0, the phone: not the modules only DM_VK_SHUFFLE_LDS=2 takes)
             x = m.copy()
             if spv.shuffle_lds(x, VK['SHARED_MAX'], keep): mods.append((variant, x.data()))
     for variant, data in mods:
@@ -1382,6 +1382,7 @@ for _n in os.listdir(RES):   # what a killed or stopped build left: unfinished r
 heads, _cut = {}, []
 _scope = globals().get('_split_scope')
 MANIFEST, _why = (None, 'DMSH_VK_RAW') if RAW else load_manifest()
+if MANIFEST: os.environ['DMSH_VK_ROWS'] = '1'   # its hashes are of entries with those modules (the workers start later and see this)
 _local = globals().get('PREPARE_HASHES') if not RAW else None
 checkpoint = globals().get('_split_library') if not (MANIFEST or RAW or want) else None
 if checkpoint: checkpoint.start((VKV, INPUTS, VAL_ID))
