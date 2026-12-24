@@ -173,6 +173,9 @@ NVN(nvnBufferGetDebugID, uint64_t, const NVNbuffer *b) { (void)b; return 0; }
 NVN(nvnTextureGetDebugID, uint64_t, const NVNtexture *t) { (void)t; return 0; }
 NVN(nvnSamplerGetDebugID, uint64_t, const NVNsampler *s) { (void)s; return 0; }
 #endif
+// NVN2 sets up ray tracing only for a device made with this flag (Ocarina of Time's sdk, SDK 21: tbz w8, #9 at sdk+0x6560a4 before it loads the "raytracing" library), so the flag tells which games use it
+enum { NVN2_DEVICE_RAY_TRACING = 0x200 };
+static int device_wants_ray_tracing(int flags, int switch2) { return switch2 && (flags & NVN2_DEVICE_RAY_TRACING); }
 NVN(nvnDeviceInitialize, NVNboolean, NVNdevice *d, const NVNdeviceBuilder *b) {
     dev_t_ *o = (dev_t_ *)d; memset(o, 0, sizeof *o);
     o->magic = MAGIC('D', 'E', 'V', 0); o->flags = ((const dev_builder_t *)b)->flags;
@@ -189,6 +192,8 @@ NVN(nvnDeviceInitialize, NVNboolean, NVNdevice *d, const NVNdeviceBuilder *b) {
     o->origin = NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT; mtl_set_origin_lower_left(1);   // NVN's default; every game so far switched to upper-left right away, Link's Awakening keeps it
     mtl_set_depth_zero(0);   // NVN's default depth mode: near = -w (GL)
     OLOG("DeviceInitialize %p flags=%#x", (void *)d, o->flags);
+    if (device_wants_ray_tracing(o->flags, dm_sdk_ounce()))
+        ONCE_LOG("[RED] the game asks for ray tracing (device flags %#x): not available, its structures are not built and its rays are not traced", o->flags);
     return 1;
 }
 NVN_NOPROTO(nvnDeviceGetFlags, int, const NVNdevice *d) { return (int)((const dev_t_ *)d)->flags; }

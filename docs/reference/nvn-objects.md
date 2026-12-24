@@ -83,6 +83,13 @@ A game may tell NVN objects apart by their bytes, without an NVN call. A host re
 - **Fix:** the call is implemented (`hle_nvn.c`, `NVN_NOPROTO`: `nvn.h` has no prototype for it) and writes 256 bytes for each size: small, aligned, and not 0 ([above](#sizes-the-hardware-never-reports-as-0-zcull-save-area)). The replay has no ray tracing (the programs are not translated, nothing builds or traces a structure), so nothing uses that memory. Welcome Tour's placed pools at its first frames went from 4,382 to 700 MiB, and its mapped memory from past 9 GB to 6 GB.
 - **Found on:** [Nintendo Switch 2 Welcome Tour](../../dm/games/040057C02159A000/README.md) v262144 on the AYN Thor: two whole-phone freezes, then the abort once the pool was no longer placed whole.
 
+### Which games use ray tracing (NVN2)
+
+- **Sign:** `[RED] [nvn] the game asks for ray tracing (device flags …)`, once at startup. NVN2 (SDK 21, read in Ocarina of Time's sdk) sets ray tracing up only for a device whose builder has flag `0x200`: it loads a library named `raytracing`, takes its table with `rtcGetExportTable`, and refuses the device if that fails. There is no answer a game could read as "this console has none".
+- **State (current):** not available. Structure builds and `DispatchRays` do nothing, a program made of ray tracing modules is refused, and a shader with the ray tracing unit's instructions (`0x3d0` to `0x3d3`, `0x9d4`) is not translated, so its draws or dispatches are left out.
+- **Build call, read from the driver:** `nvnCommandBufferBuildAccelerationStructures(cmd, count, infos, properties, property array)`. An info is 64 bytes: flags, operation, pointer to the inputs (64 bytes each) at 8, their count at 0x10, five 64-bit values from 0x18. A property is a 64-bit address and a 32-bit type, and structure i's result lies i elements further on.
+- **Found on:** read statically; Ocarina of Time passes `0x20`, so it uses none. No game has printed the line yet.
+
 ## Memory pools
 
 ### Heaps cut from a pool at alignment relative to its GPU address

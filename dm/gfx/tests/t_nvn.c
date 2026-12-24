@@ -485,6 +485,9 @@ static void device_handle_queries(void) {
     EXPECT("flags belong to initialized device", 0x20010, flags(&second));
     EXPECT("independent device flags", 0, flags(&dev));
     P(nvnDeviceFinalize)(&second);
+    EXPECT("Switch 2 device with ray tracing", 1, !!device_wants_ray_tracing(0x220, 1));
+    EXPECT("Ocarina of Time's flags: none", 0, !!device_wants_ray_tracing(0x20, 1));
+    EXPECT("the bit on a Switch 1 device: none", 0, !!device_wants_ray_tracing(0x220, 0));
 
     const NVNbufferAddress address = 0x123456789ab00ULL;
     EXPECT("empty range preserves address", 0x123456789ab0ULL, handle(&dev, address, 0));
