@@ -1750,7 +1750,7 @@
     <string name="groups_update_running">Đang cập nhật trong nền, %1$s. Bạn có thể chơi ngay</string>
     <string name="groups_update_paused">Cập nhật tạm dừng ở %1$s. Bạn có thể chơi ngay</string>
     <string name="groups_update_waiting">Cập nhật đang chờ đến lượt. Bạn có thể chơi ngay</string>
-    <string name="home_layout_groups">Nhóm</string>
+    <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">Điều khiển và âm thanh</string>
     <string name="groups_files_mods">Tệp và mod</string>
     <string name="groups_about_picture">Hình ảnh của trò chơi</string>
@@ -1803,6 +1803,8 @@
     <string name="help_back_up_saves">Giữ một bản sao để bạn quay lại</string>
     <string name="help_language">Ngôn ngữ menu của Asterwake</string>
     <string name="help_home_layout">Cách sắp xếp trò chơi của bạn</string>
+    <string name="settings_game_colours">Màu theo trò chơi</string>
+    <string name="help_game_colours">Tắt: màu tím Asterwake trên mọi màn hình</string>
     <string name="help_menu_sounds">Âm thanh nhỏ khi di chuyển và chọn</string>
     <string name="help_lower_screen">Màn hình thứ hai hiển thị gì khi bạn chơi</string>
     <string name="help_frame_generation">Thêm hình ở giữa để chuyển động mượt hơn</string>

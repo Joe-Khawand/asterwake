@@ -16,7 +16,7 @@ final class GroupsHelp {
             {R.string.common_gpu_driver, R.string.help_graphics_driver}, {R.string.game_motion_sensitivity, R.string.help_motion_aiming},
             {R.string.game_cover_image, R.string.help_cover}, {R.string.game_name_row, R.string.help_name},
             {R.string.home_back_up_saves, R.string.help_back_up_saves}, {R.string.settings_language_title, R.string.help_language},
-            {R.string.settings_home_layout, R.string.help_home_layout}, {R.string.settings_ui_sounds, R.string.help_menu_sounds},
+            {R.string.settings_home_layout, R.string.help_home_layout}, {R.string.settings_game_colours, R.string.help_game_colours}, {R.string.settings_ui_sounds, R.string.help_menu_sounds},
             {R.string.settings_lower_screen, R.string.help_lower_screen}, {R.string.settings_frame_generation, R.string.help_frame_generation},
             {R.string.settings_npu, R.string.help_npu}, {R.string.common_use_fast_cores, R.string.help_fast_cores},
             {R.string.settings_overlay, R.string.help_stats}, {R.string.game_mods, R.string.help_mods},

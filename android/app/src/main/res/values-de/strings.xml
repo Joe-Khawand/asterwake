@@ -1759,7 +1759,7 @@
     <string name="groups_update_running">Wird im Hintergrund aktualisiert, %1$s. Du kannst schon spielen</string>
     <string name="groups_update_paused">Update bei %1$s pausiert. Du kannst schon spielen</string>
     <string name="groups_update_waiting">Update wartet, bis es an der Reihe ist. Du kannst schon spielen</string>
-    <string name="home_layout_groups">Gruppen</string>
+    <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">Steuerung und Ton</string>
     <string name="groups_files_mods">Dateien und Mods</string>
     <string name="groups_about_picture">Wie das Spiel aussieht</string>
@@ -1812,6 +1812,8 @@
     <string name="help_back_up_saves">Behält eine Kopie, zu der du zurückkannst</string>
     <string name="help_language">Die Sprache der Menüs von Asterwake</string>
     <string name="help_home_layout">Wie deine Spiele angeordnet sind</string>
+    <string name="settings_game_colours">Farben folgen dem Spiel</string>
+    <string name="help_game_colours">Aus: überall das Lila von Asterwake</string>
     <string name="help_menu_sounds">Ein leiser Ton beim Bewegen und Wählen</string>
     <string name="help_lower_screen">Was der zweite Bildschirm beim Spielen zeigt</string>
     <string name="help_frame_generation">Fügt Zwischenbilder für flüssigere Bewegung ein</string>

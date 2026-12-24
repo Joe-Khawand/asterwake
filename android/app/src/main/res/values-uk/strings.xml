@@ -1775,7 +1775,7 @@
     <string name="groups_update_running">Оновлюється у фоні, %1$s. Уже можна грати</string>
     <string name="groups_update_paused">Оновлення призупинено на %1$s. Уже можна грати</string>
     <string name="groups_update_waiting">Оновлення чекає своєї черги. Уже можна грати</string>
-    <string name="home_layout_groups">Групи</string>
+    <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">Керування і звук</string>
     <string name="groups_files_mods">Файли та моди</string>
     <string name="groups_about_picture">Який вигляд має гра</string>
@@ -1828,6 +1828,8 @@
     <string name="help_back_up_saves">Зберігає копію, до якої можна повернутися</string>
     <string name="help_language">Мова меню Asterwake</string>
     <string name="help_home_layout">Як розташовані ваші ігри</string>
+    <string name="settings_game_colours">Кольори під гру</string>
+    <string name="help_game_colours">Вимк.: фіолетовий колір Asterwake на всіх екранах</string>
     <string name="help_menu_sounds">Тихий звук під час руху та вибору</string>
     <string name="help_lower_screen">Що показує другий екран під час гри</string>
     <string name="help_frame_generation">Додає проміжні кадри для плавнішого руху</string>

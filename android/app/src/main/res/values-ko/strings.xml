@@ -1751,7 +1751,7 @@
     <string name="groups_update_running">백그라운드에서 업데이트 중, %1$s. 지금 플레이할 수 있습니다</string>
     <string name="groups_update_paused">업데이트가 %1$s에서 일시 중지됨. 지금 플레이할 수 있습니다</string>
     <string name="groups_update_waiting">업데이트가 차례를 기다리는 중. 지금 플레이할 수 있습니다</string>
-    <string name="home_layout_groups">그룹</string>
+    <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">조작 및 소리</string>
     <string name="groups_files_mods">파일 및 모드</string>
     <string name="groups_about_picture">게임이 보이는 방식</string>
@@ -1804,6 +1804,8 @@
     <string name="help_back_up_saves">되돌릴 수 있는 복사본을 보관합니다</string>
     <string name="help_language">Asterwake 메뉴의 언어</string>
     <string name="help_home_layout">게임이 배치되는 방식</string>
+    <string name="settings_game_colours">게임에 맞춘 색상</string>
+    <string name="help_game_colours">끄면 모든 화면이 Asterwake 보라색입니다</string>
     <string name="help_menu_sounds">이동하고 고를 때 나는 작은 소리</string>
     <string name="help_lower_screen">플레이 중 두 번째 화면에 표시할 내용</string>
     <string name="help_frame_generation">중간 그림을 더해 움직임을 부드럽게 합니다</string>

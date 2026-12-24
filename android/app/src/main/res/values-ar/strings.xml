@@ -1791,7 +1791,7 @@
     <string name="groups_update_running">يجري التحديث في الخلفية، %1$s. يمكنك اللعب الآن</string>
     <string name="groups_update_paused">التحديث متوقف مؤقتًا عند %1$s. يمكنك اللعب الآن</string>
     <string name="groups_update_waiting">التحديث ينتظر دوره. يمكنك اللعب الآن</string>
-    <string name="home_layout_groups">مجموعات</string>
+    <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">التحكم والصوت</string>
     <string name="groups_files_mods">الملفات والتعديلات</string>
     <string name="groups_about_picture">كيف تبدو اللعبة</string>
@@ -1844,6 +1844,8 @@
     <string name="help_back_up_saves">يحتفظ بنسخة يمكنك الرجوع إليها</string>
     <string name="help_language">لغة قوائم Asterwake</string>
     <string name="help_home_layout">طريقة ترتيب ألعابك</string>
+    <string name="settings_game_colours">الألوان تتبع اللعبة</string>
+    <string name="help_game_colours">عند الإيقاف: بنفسجي Asterwake في كل الشاشات</string>
     <string name="help_menu_sounds">صوت خفيف عند التنقل والاختيار</string>
     <string name="help_lower_screen">ما تعرضه الشاشة الثانية أثناء اللعب</string>
     <string name="help_frame_generation">يضيف صورًا بينية لحركة أكثر سلاسة</string>

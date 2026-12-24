@@ -1752,7 +1752,7 @@
     <string name="groups_update_running">正在背景更新，%1$s。現在就可以玩</string>
     <string name="groups_update_paused">更新已暫停，進度 %1$s。現在就可以玩</string>
     <string name="groups_update_waiting">更新正在排隊。現在就可以玩</string>
-    <string name="home_layout_groups">群組</string>
+    <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">操控與聲音</string>
     <string name="groups_files_mods">檔案與模組</string>
     <string name="groups_about_picture">遊戲的畫面</string>
@@ -1805,6 +1805,8 @@
     <string name="help_back_up_saves">保留一份可以還原的副本</string>
     <string name="help_language">Asterwake 選單的語言</string>
     <string name="help_home_layout">遊戲的排列方式</string>
+    <string name="settings_game_colours">顏色隨遊戲變化</string>
+    <string name="help_game_colours">關閉：所有畫面使用 Asterwake 紫色</string>
     <string name="help_menu_sounds">移動和選擇時的輕微聲音</string>
     <string name="help_lower_screen">遊玩時第二個螢幕顯示的內容</string>
     <string name="help_frame_generation">在中間加入畫面，讓動作更流暢</string>

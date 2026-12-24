@@ -26,7 +26,7 @@ final class RowIcon extends Drawable {
         put(R.drawable.line_screen, "🖥️", "📺", "🪟", "🔒", "🔆", "▣");
         put(R.drawable.line_resize, "📐", "📏", "🔳");
         put(R.drawable.line_rate, "⏱️", "🎯", "🏃", "🌡️");
-        put(R.drawable.line_spark, "✨", "🔍", "🌿", "🌀", "🔮", "🌗");
+        put(R.drawable.line_spark, "✨", "🔍", "🌿", "🌀", "🔮", "🌗", "🎨");
         put(R.drawable.line_layers, "🎬", "🧵");
         put(R.drawable.line_chip, "⚡", "🚀", "⚙️", "\uD83E\uDDE0", "🔨");
         put(R.drawable.line_charging, "🔌");

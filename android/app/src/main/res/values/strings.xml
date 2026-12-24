@@ -1857,7 +1857,7 @@
     <string name="groups_update_running">Updating in the background, %1$s. You can play now</string>
     <string name="groups_update_paused">Update paused at %1$s. You can play now</string>
     <string name="groups_update_waiting">Update waits for its turn. You can play now</string>
-    <string name="home_layout_groups">Groups</string>
+    <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">Controls and sound</string>
     <string name="groups_files_mods">Files and mods</string>
     <string name="groups_about_picture">How the game looks</string>
@@ -1910,6 +1910,8 @@
     <string name="help_back_up_saves">Keeps a copy you can go back to</string>
     <string name="help_language">The language of Asterwake\'s menus</string>
     <string name="help_home_layout">How your games are laid out</string>
+    <string name="settings_game_colours">Colours follow the game</string>
+    <string name="help_game_colours">Off: Asterwake purple on every screen</string>
     <string name="help_menu_sounds">A small sound when you move and pick</string>
     <string name="help_lower_screen">What the second screen shows while you play</string>
     <string name="help_frame_generation">Adds pictures in between for smoother motion</string>

@@ -1767,7 +1767,7 @@
     <string name="groups_update_running">Actualizándose en segundo plano, %1$s. Ya puedes jugar</string>
     <string name="groups_update_paused">Actualización en pausa al %1$s. Ya puedes jugar</string>
     <string name="groups_update_waiting">La actualización espera su turno. Ya puedes jugar</string>
-    <string name="home_layout_groups">Grupos</string>
+    <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">Controles y sonido</string>
     <string name="groups_files_mods">Archivos y mods</string>
     <string name="groups_about_picture">Cómo se ve el juego</string>
@@ -1820,6 +1820,8 @@
     <string name="help_back_up_saves">Guarda una copia a la que puedes volver</string>
     <string name="help_language">El idioma de los menús de Asterwake</string>
     <string name="help_home_layout">Cómo se colocan tus juegos</string>
+    <string name="settings_game_colours">Los colores siguen al juego</string>
+    <string name="help_game_colours">Desactivado: el morado de Asterwake en todas las pantallas</string>
     <string name="help_menu_sounds">Un sonido breve al moverte y elegir</string>
     <string name="help_lower_screen">Qué muestra la segunda pantalla mientras juegas</string>
     <string name="help_frame_generation">Añade imágenes intermedias para un movimiento más fluido</string>

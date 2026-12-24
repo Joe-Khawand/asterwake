@@ -366,7 +366,7 @@ final class GameSettings {
         boolean hasRecommendations = Recommend.hasRecommendations(Prefs.recStates(a, id));
         if (grouped) {
             boolean back = missing == null && hasRecommendations && Recommend.changedCount(Prefs.recStates(a, id)) > 0;
-            content = GroupsGame.page(a, outer, g, keys, t, k -> { tab = keys[k]; a.gameSettingsTop(); }, missing == null ? playLabel(playNx) : null,
+            content = GroupsGame.page(a, outer, g, keys, t, k -> { tab = keys[k]; a.gameSettingsTop(); }, missing != null ? null : nxSource == NxPlayback.Source.ORIGINAL ? Tx.s(R.string.common_play) : playLabel(playNx),
                     R.string.game_use_recommended, back ? () -> recommended(a, g, again) : null, () -> { if (fromWork && GroupsWork.on(g)) work(a); else close.run(); }).pane;
         }
         else if (wide) content = split(a, outer, g, missing == null, keys, labels, t, close, playNx);

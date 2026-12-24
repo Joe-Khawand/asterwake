@@ -25,7 +25,7 @@ final class HomeLayout {
 
     static int mode(Context c) { return Math.max(ROW, Math.min(GROUPS, Prefs.homeLayout(c))); }
 
-    /** The layouts as Settings lists them: Groups first, then the three older ones in the order of their numbers */
+    /** The layouts as Settings lists them: Overhaul (GROUPS) first, then the three older ones in the order of their numbers */
     static String[] names() {
         String[] older = Tx.arr(R.array.arr_home_layout), all = new String[older.length + 1];
         all[0] = Tx.s(R.string.home_layout_groups);

@@ -219,7 +219,7 @@ public final class MainActivity extends Activity {
     }
 
     /** The game's settings page again after a choice changed its rows, scrolled where it was */
-    private void gameSettingsAgain() {
+    void gameSettingsAgain() {
         if (settingsGame == null) return;
         int y = scrollY();
         View f = getCurrentFocus();
@@ -957,6 +957,8 @@ public final class MainActivity extends Activity {
                 }).setNegativeButton(Tx.s(R.string.common_cancel), null).show());
         lay.value(HomeLayout.names()[HomeLayout.place(HomeLayout.mode(this))]);
         look.addView(lay.view);
+        if (Ui.groups()) look.addView(new Ui.Setting(this, "🎨", Tx.s(R.string.settings_game_colours), null)
+                .toggle(this, Prefs.gameColours(this), (b, on) -> { Prefs.gameColours(this, on); Look.follow(on, true); }).view);
         Ui.Setting shape = new Ui.Setting(this, "\uD83C\uDCCF", Tx.s(R.string.settings_card_style), null).chevron(this);
         shape.view.setOnClickListener(v -> new PadFocus.Builder(this).setTitle(Tx.s(R.string.settings_card_style))
                 .setSingleChoiceItems(Tx.arr(R.array.arr_card_style), HomeLayout.style(this), (d, w) -> {
@@ -2451,19 +2453,15 @@ public final class MainActivity extends Activity {
     private NxCheck nxCheck;
 
     void nxAdvice(LinearLayout parent, Game g, Runnable storage) {
-        long started = System.nanoTime();
         boolean shortcut = storage != null;
         LinearLayout panel = Ui.add(parent, shortcut ? Ui.listCard(this) : Ui.inner(this, R.color.bn_tint), shortcut ? 10 : 0);
         TextView title = Ui.text(this, Tx.s(R.string.ready_checking), 16, R.color.bn_accent, 800);
         if (shortcut) panel.setVisibility(View.GONE);
         else panel.addView(title);
         java.util.function.LongConsumer display = largest -> {
-            // The native NUP reader defaults to a temporary file at 64 MiB. This is a
-            // reason to test NX for scattered reads, never a prediction of frame rate.
-            boolean large = largest >= (64L << 20);
-            int heading = large ? R.string.nx_try : largest == 0 ? R.string.nx_stay : R.string.nx_uncertain;
-            String reason = large ? Tx.s(R.string.nx_big_file, largest >> 20)
-                    : Tx.s(largest < 0 ? R.string.nx_unavailable : largest == 0 ? R.string.nx_raw : R.string.nx_small);
+            boolean large = nxLarge(largest);
+            int heading = nxHeading(largest);
+            String reason = nxReason(largest);
             if (shortcut) {
                 if (largest < 0) return;
                 Ui.Setting row = new Ui.Setting(this, "📦", Tx.s(heading), v -> storage.run());
@@ -2476,6 +2474,20 @@ public final class MainActivity extends Activity {
                 Ui.add(panel, Ui.small(this, reason), 4);
             }
         };
+        nxLargest(g, display);
+    }
+
+    /** The native NUP reader defaults to a temporary file at 64 MiB. This is a reason to test NX for scattered reads, never a prediction of frame rate. */
+    private static boolean nxLarge(long largest) { return largest >= (64L << 20); }
+    static int nxHeading(long largest) { return nxLarge(largest) ? R.string.nx_try : largest == 0 ? R.string.nx_stay : R.string.nx_uncertain; }
+    static String nxReason(long largest) {
+        return nxLarge(largest) ? Tx.s(R.string.nx_big_file, largest >> 20)
+                : Tx.s(largest < 0 ? R.string.nx_unavailable : largest == 0 ? R.string.nx_raw : R.string.nx_small);
+    }
+
+    /** Tells display the largest compressed file of the game, at once when it was read before */
+    void nxLargest(Game g, java.util.function.LongConsumer display) {
+        long started = System.nanoTime();
         if (nxCheck != null && g.gameDir.equals(nxCheck.game) && g.packDir.equals(nxCheck.pack)) {
             if (nxCheck.result == null) nxCheck.display = display;
             else {
@@ -2505,11 +2517,7 @@ public final class MainActivity extends Activity {
         boolean saved = source != NxPlayback.Source.ORIGINAL;
         if (!saved && !convertible && !new File(g.packDir, "pack.tsv").isFile()) return;
         boolean nx = source == NxPlayback.Source.NX;
-        if (Ui.groups() && !saved && !convertible) {   // nothing to switch or convert yet: a row like the others
-            Ui.add(content, Ui.listCard(this), 6).addView(new Ui.Setting(this, "💿", Tx.s(R.string.nx_playback), v -> pickNx(g))
-                    .value(Tx.s(R.string.nx_using_original)).chevron(this).view);
-            return;
-        }
+        if (Ui.groups()) { GroupsNx.show(this, content, g, source, convertible); return; }
         String original = Tx.s(R.string.nx_original);
         Ui.add(content, Ui.section(this, Tx.s(R.string.nx_playback)), 10);
         LinearLayout card = Ui.add(content, Ui.card(this), 6);
@@ -2549,7 +2557,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void pickNx(Game g) {
+    void pickNx(Game g) {
         if (NxPlayback.checking()) {
             Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show();
             return;
@@ -2558,7 +2566,7 @@ public final class MainActivity extends Activity {
         startActivityForResult(PickedNup.pickIntent(), PICK_NX);
     }
 
-    private void manageNx(Game g) {
+    void manageNx(Game g) {
         if (NxPlayback.checking()) {
             Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show();
             return;
@@ -2571,12 +2579,12 @@ public final class MainActivity extends Activity {
         }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    private void confirmNxConversion(Game g) {
+    void confirmNxConversion(Game g) {
         confirmNxConversion(g, CopyPlan.isCopy(AppStorage.root(this), g.gameDir)
                 ? NxPlayback.Conversion.REPLACE : NxPlayback.Conversion.EXTERNAL);
     }
 
-    private void confirmNxConversion(Game g, NxPlayback.Conversion mode) {
+    void confirmNxConversion(Game g, NxPlayback.Conversion mode) {
         if (NxPlayback.checking()) {
             Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show();
             return;

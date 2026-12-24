@@ -1759,7 +1759,7 @@
     <string name="groups_update_running">Arka planda güncelleniyor, %1$s. Şimdi oynayabilirsin</string>
     <string name="groups_update_paused">Güncelleme %1$s ilerlemede duraklatıldı. Şimdi oynayabilirsin</string>
     <string name="groups_update_waiting">Güncelleme sırasını bekliyor. Şimdi oynayabilirsin</string>
-    <string name="home_layout_groups">Gruplar</string>
+    <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">Kontroller ve ses</string>
     <string name="groups_files_mods">Dosyalar ve modlar</string>
     <string name="groups_about_picture">Oyunun görünümü</string>
@@ -1812,6 +1812,8 @@
     <string name="help_back_up_saves">Geri dönebileceğin bir kopya saklar</string>
     <string name="help_language">Asterwake menülerinin dili</string>
     <string name="help_home_layout">Oyunlarının nasıl dizildiği</string>
+    <string name="settings_game_colours">Renkler oyuna uysun</string>
+    <string name="help_game_colours">Kapalı: her ekranda Asterwake moru</string>
     <string name="help_menu_sounds">Gezinirken ve seçerken kısık bir ses</string>
     <string name="help_lower_screen">Oynarken ikinci ekranda ne görüneceği</string>
     <string name="help_frame_generation">Daha akıcı hareket için ara görüntüler ekler</string>

@@ -28,7 +28,8 @@ final class Look {
     static final int[] LOOK = {0xff4f0d47, 0xffa3258f, 0xffffb0f2, 0xffffd34d}, GAMES = {0xff2a1466, 0xff6636d0, 0xffcdb8ff, 0xff6ff0e0}, CONTROLS = {0xff0a2d66, 0xff1a62c2, 0xffa5d8ff, 0xffffd34d},
             FILES = {0xff083a26, 0xff12784d, 0xff8ff5bd, 0xffffd34d}, HELP = {0xff4c1f05, 0xffa84a08, 0xffffc681, 0xff8fe3ff}, ADVANCED = {0xff4c0a1c, 0xffb51f45, 0xffffb3c2, 0xffffe07a};
 
-    private static int[] now = OWN, goal = OWN;
+    private static int[] now = OWN, goal = OWN, wanted = OWN;
+    private static boolean follows = true;
     private static ValueAnimator turn;
     private static final Map<String, int[]> KNOWN = new HashMap<>();
     private static final Map<String, Integer> FROM = new HashMap<>();   // the picture they are from
@@ -59,7 +60,15 @@ final class Look {
 
     static int[] goal() { return goal; }
 
-    static void set(int[] to, boolean animate) {
+    /** Settings › Look › Colours follow the game: off, every screen has Asterwake's own purple */
+    static void follow(boolean on, boolean animate) {
+        follows = on;
+        set(wanted, animate);
+    }
+
+    static void set(int[] look, boolean animate) {
+        wanted = look;
+        int[] to = follows ? look : OWN;
         if (java.util.Arrays.equals(to, goal)) return;
         goal = to;
         if (turn != null) turn.cancel();
@@ -92,6 +101,7 @@ final class Look {
 
     /** The colours of a game's picture, worked out once for each picture it had. Without one: what it had last. */
     static int[] of(String key, Drawable picture) {
+        if (!follows) return OWN;
         if (picture == null) return KNOWN.getOrDefault(key, OWN);
         int id = picture instanceof BitmapDrawable d && d.getBitmap() != null ? d.getBitmap().getGenerationId() : picture.hashCode();
         if (Integer.valueOf(id).equals(FROM.put(key, id))) return KNOWN.get(key);
