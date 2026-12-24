@@ -127,6 +127,7 @@
     X(DM_VK_DRAW,                -1, live, draw, "", 0, "0 / 1: turns draws and dispatches off or on (their records are skipped; events, counters and fences still...") \
     X(DM_VK_DRAW_SKIP_KEY,       VKS_AT_USE, restart, draw, "", 0, "=<hex pixel shader key>[,…]: the draws of those pixel shaders are not drawn (their render pass still opens...") \
     X(DM_VK_DRAW_TEXTURE,        1, live, draw, "", 0, "0: leave out DrawTexture (sampled 2D rectangles into colour targets)") \
+    X(DM_VK_DREAD_KEEP,          0, live, draw, "", 0, "1: a draw that writes depth goes on in a pass that sampled the depth, when the game set no barrier or targets between; 2: also after the same targets were set again") \
     X(DM_VK_DRIVER,              VKS_AT_USE, restart, dev, "", 0, "=<folder> or =<file>.so: a custom Vulkan driver (a folder with a meta.json naming its library, loaded through...") \
     X(DM_VK_DRV_MEMO,            1, live, draw, "", 0, "a driver segment (c0, c2, the push bank) or the gmem table whose bytes equal the last draw's binds the same...") \
     X(DM_VK_DRV_STAMP,           1, live, draw, "", 0, "0: a graphics stage's driver segment (c0, c2, the push bank) is filled and compared with the last draw's at...") \
@@ -400,6 +401,7 @@
     X(DM_VK_PLACE_SHADER_POOLS,  VKS_AT_USE, restart, host, "", 0, "(read outside vk_android) 1: NVN SHADER_CODE memory pools are placed for their address and buffer objects over them again, as before;...") \
     X(DM_VK_POOL_EAGER,          0, live, pool, "", 0, "1: before taking the texture pool readbacks that are done, the recording thread waits (at most the hang time)...") \
     X(DM_VK_POOL_FB,             1, restart, pool, "", 0, "0: the GPU no longer reports the texture IDs shaders read through the texture pool: every module made gets...") \
+    X(DM_VK_POOL_FB_AHEAD,       0, restart, shader, "", 0, "1: a shader asks whether a texture ID is reported as soon as it knows the ID, not when it reads the texture, and a block's reads are reported behind one branch") \
     X(DM_VK_POOL_FB_EARLY,       1, live, pool, "", 0, "0: no pixel module that reports its pool reads gets EarlyFragmentTests; its depth and stencil tests then run...") \
     X(DM_VK_POOL_HANDLES,        1, live, pool, "", 0, "0: compute dispatches with a pool no longer make the images named by the handles in their uniform buffers before they run (default 1)") \
     X(DM_VK_POOL_HANDLES_LOG,    0, live, pool, "", 1, "=<lines>: with DM_VK_BIND_LOG, every handle of the logged dispatches: its texture and the slot image") \

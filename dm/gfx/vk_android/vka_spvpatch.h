@@ -76,8 +76,9 @@ int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8], uint32_t *
 // alpha_spec: the SpecId of the alpha test's function (DMSH_VK_SPEC_ALPHA_FUNC). A malloc'd copy (*out_nw words; *sites the reads given code; *early 0 no mode added,
 // 1 added and right for every pipeline without alpha to coverage, 2 added and right only with the alpha test off too); NULL with err empty when the module reads no pool,
 // NULL with the reason in err when it cannot take the code (the module is then used as it is: its pool reads report nothing)
-// VKA_PFB_KILL (a measurement, wrong at cut-outs that write depth): a pixel shader with a discard of its own gets the mode too
-enum { VKA_PFB_VTX_STORES = 1, VKA_PFB_EARLY = 2, VKA_PFB_KILL = 4 };
+// VKA_PFB_KILL (a measurement, wrong at cut-outs that write depth): a pixel shader with a discard of its own gets the mode too. VKA_PFB_AHEAD:
+// the bitmap asked as soon as the ID is known, when that is in an earlier block than the read, and one branch for all reads of a block. Without it the code is the one of Dev 793
+enum { VKA_PFB_VTX_STORES = 1, VKA_PFB_EARLY = 2, VKA_PFB_KILL = 4, VKA_PFB_AHEAD = 8 };
 uint32_t *vka_spv_pool_fb(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_binding, uint32_t fb_set, uint32_t fb_binding, unsigned flags, uint32_t alpha_spec, size_t *out_nw, int *sites, int *early, char *err, size_t errn);
 // A pixel shader's user inputs moved to other locations, or made constant, for another earlier stage than its own (vka_spvpatch.c vka_spv_input_remap): the input at location
 // L < 16 moves to nibble L of map, or with nibble 0xf becomes a Private (0, 0, 0, 1). A malloc'd copy (*out_nw words; *moved / *consts the original locations of each kind);
