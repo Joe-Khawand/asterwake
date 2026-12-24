@@ -62,7 +62,7 @@ static void g_order(void) {
     begin(); P(nvnCommandBufferSignalEvent)(&cmd, &e, NVN_EVENT_SIGNAL_MODE_WRITE, NVN_EVENT_SIGNAL_LOCATION_BOTTOM, 0, 40); P(nvnCommandBufferSignalEvent)(&cmd, &e, NVN_EVENT_SIGNAL_MODE_ADD, NVN_EVENT_SIGNAL_LOCATION_BOTTOM, 0, 2); w[0] = w[1] = 0; P(nvnCommandBufferReportValue)(&cmd, 0x12345678, a); submit();
     T(P(nvnEventGetValue)(&e) == 42, "SignalEvent, write 40 and add 2: %u", P(nvnEventGetValue)(&e)); T(w[0] == 0x12345678 && !w[1], "ReportValue: %#x %#x", w[0], w[1]);
     // A sync: not reached before it is fenced; reached once the queue's work is done, which has then arrived in memory
-    CHECK(P(nvnSyncInitialize)(&s, &dev)); T(P(nvnSyncWait)(&s, 0) == NVN_SYNC_WAIT_RESULT_FAILED, "a wait on a sync never fenced does not fail");
+    CHECK(P(nvnSyncInitialize)(&s, &dev)); T(P(nvnSyncWait)(&s, 0) == NVN_SYNC_WAIT_RESULT_FAILED, "a sync never fenced: a wait does not fail at once, as it does on the console");
     begin(); P(nvnCommandBufferClearBuffer)(&cmd, a, 256, 77); send(&queue, &cmd); P(nvnQueueFenceSync)(&queue, &s, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0); P(nvnQueueFlush)(&queue); T(done(P(nvnSyncWait)(&s, 5 * SEC)) && w[63] == 77, "QueueFenceSync, then SyncWait: the work before it wrote %u, expected 77", w[63]);
     T(P(nvnSyncWait)(&s, 0) == NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED, "a reached sync asked again is not reached"); P(nvnSyncFinalize)(&s); P(nvnQueueFinish)(&queue);
     // The first queue waits for the event; the second one, for the first one's sync. How: the wait and the fence as queue calls or as commands
@@ -81,6 +81,7 @@ static void g_time(void) {   // a timestamp the queue reports lies between two t
     for (int i = 0; i < 2; i++) { begin(); P(nvnCommandBufferReportCounter)(&cmd, NVN_COUNTER_TYPE_TIMESTAMP, (uintptr_t)(c + i)); submit(); usleep(30000); } uint64_t t1 = P(nvnDeviceGetCurrentTimestampInNanoseconds)(&dev), h1 = (uint64_t)(ms_now() * 1e6), a = P(nvnDeviceGetTimestampInNanoseconds)(&dev, c), b = P(nvnDeviceGetTimestampInNanoseconds)(&dev, c + 1);
     double cpu = (double)(int64_t)(t1 - t0) / 1e6, host = (double)(h1 - h0) / 1e6; T(fabs(cpu - host) < 5, "GetCurrentTimestampInNanoseconds: %.1f ms went by, %.1f by the host's clock", cpu, host);
     double ab = (double)(int64_t)(b - a) / 1e6; T(ab >= 25 && ab <= cpu - 50, "two reported timestamps are %.2f ms apart, of %.2f ms in all with 30 ms asleep between them", ab, cpu); T(a > t0 && b < t1, "reported timestamps outside the processor's: %.2f ms after the first, %.2f ms before the last", (double)(int64_t)(a - t0) / 1e6, (double)(int64_t)(t1 - b) / 1e6);
+    setenv("DM_VK_TS_PCT", "100", 1); nxhost_env_changed();
 }
 static void g_getters(void) {   // what was set is what is answered, for two values each
 #define PAIR(Obj, var, Set, Get, v1, v2) do { NVN##Obj var; P(nvn##Obj##SetDefaults)(&var); P(nvn##Obj##Set)(&var, v1); long long a_ = (long long)P(nvn##Obj##Get)(&var); P(nvn##Obj##Set)(&var, v2); long long b_ = (long long)P(nvn##Obj##Get)(&var); T(a_ == (v1) && b_ == (v2), #Obj #Get ": %lld and %lld, expected %d and %d", a_, b_, (int)(v1), (int)(v2)); } while (0)
