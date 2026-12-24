@@ -377,7 +377,8 @@ final class GameSettings {
         }
         if (missing != null) Ui.add(content, Ui.small(a, missing), 12);
         if (tab.equals(STORAGE)) a.nxPlaybackCard(content, g, nxSource, convertible);
-        if (tab.equals(PERFORMANCE) && convertible)
+        if (tab.equals(PERFORMANCE) && grouped) GroupsNx.offer(a, content, g);
+        else if (tab.equals(PERFORMANCE) && convertible)
             a.nxAdvice(content, g, () -> { tab = STORAGE; a.gameSettingsTop(); });
         long played = grouped ? 0 : Prefs.playedMs(a, id);   // Groups says it at the foot
         if (played > 0) {

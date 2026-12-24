@@ -2478,7 +2478,7 @@ public final class MainActivity extends Activity {
     }
 
     /** The native NUP reader defaults to a temporary file at 64 MiB. This is a reason to test NX for scattered reads, never a prediction of frame rate. */
-    private static boolean nxLarge(long largest) { return largest >= (64L << 20); }
+    static boolean nxLarge(long largest) { return largest >= (64L << 20); }
     static int nxHeading(long largest) { return nxLarge(largest) ? R.string.nx_try : largest == 0 ? R.string.nx_stay : R.string.nx_uncertain; }
     static String nxReason(long largest) {
         return nxLarge(largest) ? Tx.s(R.string.nx_big_file, largest >> 20)

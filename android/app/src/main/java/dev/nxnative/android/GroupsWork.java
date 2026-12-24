@@ -21,7 +21,7 @@ final class GroupsWork extends GroupsPage {
     private Steps steps;
     private TextView percent, state, once, leave;
     private View charging;
-    private boolean done, left, focused;
+    private boolean done, left, focused, offered;
 
     /** @param options shows the game's page instead; also once the job is gone (forgotten, or its files were deleted) */
     GroupsWork(MainActivity a, Game g, boolean ready, Runnable options, Runnable back) {
@@ -91,6 +91,7 @@ final class GroupsWork extends GroupsPage {
         cl.height = s.px(46 * s.text);
         cl.setMarginStart(-s.px(5));
         pane.addView(charging, cl);
+        offered = false;
         float x = s.wide ? left + INFO : 16, wide = across - x - 16 - (s.wide ? end : 0), rowHigh = 48 * Math.max(1, s.text * .9f), foot = low + 14 + rowHigh;
         float from = s.wide ? top + 10 : artHigh + top + 4;
         s.put(this, scroll, x, from, wide, high - foot - 8 - from);
@@ -127,6 +128,10 @@ final class GroupsWork extends GroupsPage {
         once.setVisibility(done ? GONE : VISIBLE);
         charging.setVisibility(done ? GONE : VISIBLE);
         leave.setVisibility(done || now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED ? GONE : VISIBLE);
+        if (done && !offered) {
+            offered = true;
+            for (Game made : Game.load(a)) if (made.titleId.equals(g.titleId)) GroupsNx.offer(a, pane, made);   // read again: its pack is new
+        }
         steps.set(part);
         art.done(done ? -1 : part);
         if (!focused && !isInTouchMode()) post(() -> focused = focused || focusMain());

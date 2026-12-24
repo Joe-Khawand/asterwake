@@ -1,5 +1,6 @@
 package dev.nxnative.android;
 
+import android.view.View;
 import android.widget.LinearLayout;
 import java.io.File;
 import java.io.IOException;
@@ -25,6 +26,19 @@ final class GroupsNx {
         Ui.Setting convert = row(a, card, R.string.nx_convert_action, Tx.s(R.string.ready_checking), () -> a.confirmNxConversion(g));
         a.nxLargest(g, largest -> convert.note(Tx.s(MainActivity.nxHeading(largest)) + "\n" + MainActivity.nxReason(largest)));
         row(a, card, R.string.nx_pick, null, () -> a.pickNx(g));
+    }
+
+    /** NX where a game is looked at or has just been made ready, only while the check of its files speaks for it: one tap leads to the confirmation */
+    static void offer(MainActivity a, LinearLayout content, Game g) {
+        if (NxPlayback.source(a, g) != NxPlayback.Source.ORIGINAL || !NxPlayback.canConvert(a, g)) return;
+        LinearLayout card = Ui.add(content, Ui.listCard(a), 6);
+        card.setVisibility(View.GONE);
+        a.nxLargest(g, largest -> {
+            if (!MainActivity.nxLarge(largest)) return;
+            row(a, card, R.string.nx_convert_action, MainActivity.nxReason(largest), () -> a.confirmNxConversion(g))
+                    .note.setVisibility(View.VISIBLE);   // the reason stands in the row even where the side panel explains
+            card.setVisibility(View.VISIBLE);
+        });
     }
 
     /** The original is gone: only NX is left to play from */
