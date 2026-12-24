@@ -144,6 +144,8 @@ final class GroupsDialog {
     }
 
     private void list(ListView l) {
+        l.setVerticalFadingEdgeEnabled(true);
+        l.setFadingEdgeLength(s.px(18));
         l.setSelector(new ColorDrawable(0));   // the row itself lights up
         l.setDivider(null);
         l.setDividerHeight(0);
@@ -206,6 +208,7 @@ final class GroupsDialog {
         } else if (v instanceof ViewGroup g && !(v instanceof android.widget.AdapterView)) {
             if (outer) g.setPadding(0, g.getPaddingTop(), 0, g.getPaddingBottom());
             boolean frame = outer && (g instanceof ScrollView || g.getId() != View.NO_ID);   // Android's two frames and the sheet's scroller
+            if (g instanceof ScrollView) { g.setVerticalFadingEdgeEnabled(true); g.setFadingEdgeLength(s.px(18)); }
             for (int i = 0; i < g.getChildCount(); i++) custom(g.getChildAt(i), frame);
         }
     }

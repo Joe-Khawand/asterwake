@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
@@ -21,6 +22,7 @@ import java.util.List;
 @SuppressLint("ViewConstructor")
 final class Shelf extends ScrollView {
     static final float TOP = 6;
+    private static final int FADE = 26;
     private static final int SLIDE_MS = 200, POP_MS = 240, POP_STEP_MS = 18, POPS = 12;
     private final Slab s;
     private final Inside inside;
@@ -33,13 +35,14 @@ final class Shelf extends ScrollView {
         setVerticalScrollBarEnabled(false);
         setOverScrollMode(OVER_SCROLL_NEVER);
         setVerticalFadingEdgeEnabled(true);
-        setFadingEdgeLength(s.px(18));
+        setFadingEdgeLength(s.px(FADE));
+        addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setClipBounds(new Rect(-s.px(16), 0, r - l + s.px(16), b - t)));   // the ring leans over the sides, but games end under the tabs
         inside = new Inside();
         inside.setPaddingRelative(s.px(start), s.px(TOP), s.px(end), s.px(under));
         addView(inside, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
     }
 
-    @Override protected float getTopFadingEdgeStrength() { return getScrollY() > 0 ? 1 : 0; }
+    @Override protected float getTopFadingEdgeStrength() { return Math.min(1, getScrollY() / (float) s.px(FADE)); }
 
     void add(View v, float x, float y, float w, float h) {
         s.put(inside, v, x, y, w, h);

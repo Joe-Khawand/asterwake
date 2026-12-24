@@ -36,6 +36,7 @@ final class Tabs extends HorizontalScrollView {
         setOverScrollMode(OVER_SCROLL_NEVER);
         setFocusable(false);
         setClipToPadding(false);
+        setClipChildren(false);   // the chosen name's shape leans over the row's ends
         setHorizontalFadingEdgeEnabled(true);
         setFadingEdgeLength(s.px(20));
         row = new Row();
@@ -70,8 +71,16 @@ final class Tabs extends HorizontalScrollView {
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
-        setClipBounds(row.getWidth() > r - l ? new android.graphics.Rect(0, 0, r - l, b - t) : null);   // names that go on past the end stay off what is beside them
+        edges();
         if (changed) { row.glide(false); show(false); }
+    }
+
+    @Override protected void onScrollChanged(int x, int y, int ox, int oy) { super.onScrollChanged(x, y, ox, oy); edges(); }
+
+    /** Names that go on past an end stop there; the chosen one's shape may lean over the first and last */
+    private void edges() {
+        int over = s.px(6), left = canScrollHorizontally(-1) ? 0 : over, right = canScrollHorizontally(1) ? 0 : over;
+        setClipBounds(new android.graphics.Rect(-left, 0, getWidth() + right, getHeight()));
     }
 
     private final class Tab extends TextView implements PadFocus.OwnRing, Look.Inked {
