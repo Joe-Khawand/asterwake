@@ -239,7 +239,9 @@ def add_partners(new, row):
     if 'mesh' not in new or 'mesh' not in row or set(new['pair']) <= set(row.get('pair', ())): return {}
     split = lambda l: (l[:l.index(-2)], l[l.index(-2) + 1:]) if -2 in l else (l, [])
     (layout, a), (_, b) = split(row['mesh']), split(new['mesh'])
-    return {'mesh': layout + ([-2, *sorted({*a, *b})] if a or b else []), 'pair': sorted({*new['pair'], *row.get('pair', ())})}
+    # (a new partner may read the location the split took for a clip distance, mesh_facts: written already, so not padded a second time)
+    pad = sorted({*a, *b} - {(c - 4) // 4 for c in layout[3:] if 4 <= c < 132})
+    return {'mesh': layout + ([-2, *pad] if pad else []), 'pair': sorted({*new['pair'], *row.get('pair', ())})}
 
 
 def compute_defaults(game, reqs, pairs=()):

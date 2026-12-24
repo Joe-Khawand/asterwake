@@ -70,6 +70,26 @@ class TaskMesh(unittest.TestCase):
                 code[0x80 + 0x35] = 1 | bit
                 self.assertIsNone(layout())
 
+    def test_clip_distance_plane(self):   # clip distance 0 (byte 0x48 bit 0) after the generics, at a location nobody uses, as in Yoshi and the Mysterious Book
+        ctl, code = self.mesh(); code = bytearray(code); code[0x48] = 0x01
+        ps = bytearray(0x100); ps[0x19] = 0x01; ps[0x1a] = 0x02   # reads generic 1 x flat, generic 2 x (written by neither: padded)
+        keys = {'p': ('/a', 'ps', b'', bytes(ps))}
+        def layout(keys=keys):
+            with contextlib.redirect_stdout(io.StringIO()) as log:
+                return ss.mesh_facts('m', 'ms', ctl, bytes(code), keys, {('m', k, 'mesh') for k in keys}).get('mesh'), log.getvalue()
+        mesh, log = layout()
+        self.assertEqual(mesh, [128, 64, 256, 0, 1, 2, 3, 4, 5, 4 + 4 * 3, -1, 8, -2, 2]); self.assertIn('clip distance 0 not applied', log)
+        code[0x48] = 0x03; code[0x80 + 0x35] = 1   # two of them share the location; PrimitiveId keeps its plane
+        self.assertEqual(layout()[0], [128, 64, 256, 0, 1, 2, 3, 4, 5, 16, 17, -1, -4, 8, -2, 2])
+        code[0x36 + 15] = 0x01; mesh, log = layout()   # generic 30: 31 is free, and lower ones for PrimitiveId
+        self.assertIn(4 + 4 * 31, mesh)
+        code[0x36:0x46] = b'\x11' * 15 + b'\x01'; mesh, log = layout({})   # generics 0 to 30 used: 31 for the clip leaves none for PrimitiveId
+        self.assertIsNone(mesh); self.assertIn('find no free generic location', log)
+        code[0x80 + 0x35] = 0; self.assertIsNotNone(layout({})[0])
+        code[0x36 + 15] = 0x11; self.assertIsNone(layout({})[0])   # generic 31 used too
+        code[0x36:0x46] = b'\x03' + bytes(15); code[0x46] = 0x01; mesh, log = layout()   # colours stay refused, and the bytes are named
+        self.assertIsNone(mesh); self.assertIn('0x46..0x4f 01000300000000000000', log)
+
     def test_points(self):   # a points program (control +0x5f = 1) with the point size (byte 0x35 bit 3) before position, as Ocarina of Time's 28f82c129deea140
         ctl, code = self.mesh(); ctl, code = bytearray(ctl), bytearray(code)
         ctl[0x5f] = 1; code[0x35] = 0xf8; code[0x36] = 0; struct.pack_into('<I', ctl, 0x64, 0)

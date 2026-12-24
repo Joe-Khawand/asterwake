@@ -603,6 +603,15 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
     - Open: `first` != 0 is drawn from 0 with a red line (the translated shaders read the workgroup index with no base; switch2mac does the same). The indirect, 3D and multi-draw variants keep the unimplemented stub. Mesh pipelines are made whole on the frame path: no graphics pipeline libraries, not in the prewarm list (its records name five stages). One took 1,990 ms on the phone (task `6098504f5d12ea03`, mesh `1de24686294997d8`), a hitch at the title. The frame capture's interface hash (`vcap_iface`) covers six stages, not task and mesh.
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) 1.8.0: 7 task programs (as vertex) and 19 mesh programs (13 as domain, 6 as vertex), all in `Shader/Drive.Nin_Ounce_NVN2.release.sarc.zs/DrivePassShaderDefault.sharcb`. All 26 now translate and pass `spirv-val --target-env vulkan1.3`, and so do their 16 pixel shaders, 7 of them with per-primitive inputs. Their interfaces match: 38 pixel inputs checked against the mesh outputs, with locations, `PerPrimitiveEXT` and types.
 
+### Mesh programs with a clip distance had no mesh layout
+
+- **Symptom:** `[RED] ms program <key>: its SPH output map has outputs besides the point size, position and the generic vectors, whose planes are not known` for every mesh program of a game; its meshes are missing.
+- **Cause:** the output map has clip distances (byte 0x48). The program stores each to one more plane after its generic vectors.
+- **Fix:** general: `shader_split.py` `mesh_facts` gives those planes a generic location that neither the mesh nor its pixel shaders use, so the program is translated and drawn. After 3decker-NX 2dd9b4b15. The line `mesh program <key>: clip distance 0 not applied` names each such program.
+- **Open:** nothing is clipped: what the game cuts off (below a water surface, behind a plane) stays visible. The emulated mesh path would have to write `gl_ClipDistance` on its vertex side (`vka_memu_spv.c`). No device run yet.
+- **Found on:** Yoshi and the Mysterious Book, all 5,041 mesh programs (3decker-NX).
+- **Check:** `test_split_nvn_dumps.py` `test_clip_distance_plane`, `test_shader_layer.py` `test_late_partner_reads_the_clip_location`.
+
 ### Point mesh programs had no mesh layout
 
 - **Symptom:** `mesh program without a mesh layout` in the shader build, and in the split `[RED] ms program <key>: its SPH output map has outputs besides position and the generic vectors, whose planes are not known`; the meshes are left out and their draws skipped.

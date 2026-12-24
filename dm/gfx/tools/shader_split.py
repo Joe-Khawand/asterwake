@@ -4718,13 +4718,14 @@ def mesh_facts(key, st, ctl, code, keys, mesh_pairs, rejected=None):
     if st == 'ts': return {'local': [threads, 1, 1], 'shared': 0, 'mesh': [0, 0, payload], 'pair': pairs}
     # the planes follow the output map in attribute order, one plane per output component: the point size (byte 0x35 bit 3, attribute 0x6c: Ocarina of Time's
     # point meshes store it in plane 0, before position), position and the generic vectors. Any other output-map bit (the other system values before position at
-    # 0x30..0x35 bits 0..2, colours / clip distances after the generics) would be a plane whose meaning is not known and shift every one after it: none in Mario
-    # Kart World 1.8.0's 19 mesh programs or Ocarina of Time's 500
-    if any(code[0x30:0x35]) or code[0x35] & 0x7 or any(code[0x46:0x50]): return warn('vertex outputs', 'its SPH output map has outputs besides the point size, position and the generic vectors, whose planes are not known')
+    # 0x30..0x35 bits 0..2, colours after the generics) would be a plane whose meaning is not known and shift every one after it: none in Mario
+    # Kart World 1.8.0's 19 mesh programs or Ocarina of Time's 500. Clip distances (byte 0x48, attributes 0x2c0 on) are planes after the generics, below
+    if any(code[0x30:0x35]) or code[0x35] & 0x7 or any(code[0x46:0x48]) or any(code[0x49:0x50]):
+        return warn('vertex outputs', 'its SPH output map has outputs besides the point size, position, the generic vectors and clip distances, whose planes are not known: '
+                    f'bytes 0x30..0x35 {code[0x30:0x36].hex()}, 0x46..0x4f {code[0x46:0x50].hex()}')
     topology = ctl[0x5f]
     if topology not in (1, 3): return warn('topology', f'control +0x5f output topology {topology} (vertices per primitive) is neither points (1) nor triangles (3)')
     planes = [132] * (code[0x35] >> 3 & 1) + [c for c in range(4) if code[0x35] >> (4 + c) & 1] + [4 + i for i in range(128) if code[0x36 + i // 8] >> (i % 8) & 1]
-    layout = [maxv, maxp, payload, *planes]
     second = struct.unpack_from('<I', ctl, 0x64)[0]
     if second and len(code) < second + 0x50: return warn('header offset', f'control +0x64 {second:#x} is past its code area ({len(code):#x} bytes)')
     h = code[second:second + 0x50] if second else bytes(0x50)
@@ -4743,6 +4744,17 @@ def mesh_facts(key, st, ctl, code, keys, mesh_pairs, rejected=None):
             if mode != 1 and 4 + i in prim: interpolated.append(4 + i)
         if missing: print(f'[RED] mesh program {key}: pixel shader {ps} reads unwritten flat components {missing}', flush=True)
         if interpolated: print(f'[RED] mesh program {key}: pixel shader {ps} interpolates per-primitive components {interpolated}', flush=True)
+    # Clip distances: the program stores each to a plane of its own after the generics, so a layout without those planes is wrong and the program was refused (every
+    # one of Yoshi and the Mysterious Book's 5,041). The translator has no such output, so they take a generic location that neither the mesh nor its pixel shaders use:
+    # the program draws, and nothing is clipped. After 3decker-NX 2dd9b4b15 (GPL-3.0-or-later). PrimitiveId takes a free location at run time (vka_memu_spv.c), left for it
+    clip = [i for i in range(8) if code[0x48] >> i & 1]
+    if clip:
+        used = {(c - 4) // 4 for c in planes + list(prim) if 4 <= c < 132} | reads
+        spare, slots = max(used, default=-1) + 1, (len(clip) + 3) // 4
+        if spare + slots > 32 or len(used) + slots + (h[0x35] & 1) > 32: return warn('clip distance location', f'its {len(clip)} clip distances find no free generic location')
+        planes += [4 + 4 * spare + i for i in range(len(clip))]
+        print(f'mesh program {key}: clip distance {", ".join(map(str, clip))} not applied (what it cuts off stays visible)', flush=True)
+    layout = [maxv, maxp, payload, *planes]
     # Attribute 0x60 is PrimitiveId. It occupies a plane before the generic values and has no generic location.
     if h[0x35] & 1: prim = (-4, *prim)
     if prim: layout += [-1, *prim]

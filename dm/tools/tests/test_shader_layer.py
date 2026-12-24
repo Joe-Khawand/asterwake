@@ -126,6 +126,11 @@ class Layer(unittest.TestCase):
         self.assertEqual(L.compute_defaults(game, reqs, found)[m], {'mesh': [64, 126, 16, 0, 1, 2, 3, 4, 5, 6, 7, *prim, -2, 3, 5], 'pair': sorted([p, q, 'f' * 16])})   # a scanned mesh keeps its own partners
         self.assertEqual(L.compute_defaults(game, reqs, []), {})
 
+    def test_late_partner_reads_the_clip_location(self):   # the split put a clip distance at generic 2 (code 12); a late pixel shader reads generics 2 and 5
+        row = {'mesh': [64, 126, 16, 0, 1, 2, 3, 4, 12, -1, 8], 'pair': ['p']}
+        new = {'mesh': [64, 126, 16, 0, 1, 2, 3, 4, 28, -1, 8, -2, 2, 5], 'pair': ['q']}
+        self.assertEqual(L.add_partners(new, row), {'mesh': [*row['mesh'], -2, 5], 'pair': ['p', 'q']})
+
     def test_requests_package_profile(self):
         a = self.put(5, 1); self.put(5, 2, name='0123456789abcdef')   # the second is not its bytes' hash
         reqs, bad, pairs = L.read_requests(self.req, self.game)
