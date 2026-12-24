@@ -3903,7 +3903,7 @@ uint32_t *vka_shlib_spirv(const vka_shlib *l, const dmsh_vk_module *m, size_t *b
 #define VLOGQ(...) ((void)0)
 #define VKS_FEATURE 0
 #define cntvct() 0
-#define vka_img_samp_rec(...) 0
+#define vka_slot_img_samp(...) 0
 #define vka_tex_id_is_buffer(t) 0
 #define vka_tbuf_image_view_format(...) VK_NULL_HANDLE
 #define vka_tbuf_image_view(...) VK_NULL_HANDLE
