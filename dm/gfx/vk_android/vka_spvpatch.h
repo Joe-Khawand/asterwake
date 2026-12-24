@@ -89,9 +89,9 @@ uint32_t *vka_spv_centroid(const uint32_t *w, size_t nw, size_t *out_nw);
 // Integer results that follow from constants alone (the component of a constant buffer word in an array of records), written as those constants (vka_spvpatch.c):
 // malloc'd (*out_nw words, *folds the results that need more than constant folding), NULL when there is none
 uint32_t *vka_spv_lowbits(const uint32_t *w, size_t nw, size_t *out_nw, int *folds);
-// The storage buffer word indices (T + 4k) >> 2 of a module as (T >> 2) + k, so that Turnip reads neighbouring words together (vka_spv_wordidx.inc, DM_VK_WORDIDX): the same
-// words on a driver that takes index * 4 in 32 bits. A malloc'd copy (*sites indices); NULL: nothing to change
-uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, size_t *out_nw, int *sites);
+// The storage buffer word indices (T + 4k) >> 2 of a module as (T >> 2) + k, so that Turnip reads neighbouring words together (vka_spv_wordidx.inc, DM_VK_WORDIDX = mode):
+// the same words. A malloc'd copy (*sites indices); NULL: nothing to change
+uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *sites);
 // A vertex module that reads through physical storage pointers, with every load and calculation of a block placed right before its first user (vka_spvpatch.c):
 // malloc'd (*out_nw == nw words, the same instructions), NULL when it is another kind of module, writes anything but its own variables or is in that order already
 uint32_t *vka_spv_sink(const uint32_t *w, size_t nw, size_t *out_nw);

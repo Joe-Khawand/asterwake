@@ -1,5 +1,5 @@
 """The Android renderer's vka_spv_wordidx (dm/gfx/vk_android/vka_spv_wordidx.inc, DM_VK_WORDIDX): (T + 4k) >> 2 as (T >> 2) + k. Every index is worked out before and after for
-random and wrapping inputs and agrees in its low 30 bits (the byte, index * 4 in 32 bits, is the same); shared, function and uniform arrays keep theirs."""
+random and wrapping inputs: the same index wherever the old one is inside a buffer, and outside one where the old one was; shared, function and uniform arrays keep theirs."""
 from pathlib import Path
 import random
 import shutil
@@ -20,7 +20,7 @@ void main() { uint t = i.a * 112u + i.c - (i.c & 0xffffffc0u); int n = i.f;
 TOOL = '''#include <stdio.h>
 #include <stdlib.h>
 #include "vka_spvpatch.h"
-int main(int c, char **v) { static uint32_t w[1 << 16]; FILE *f = fopen(v[1], "rb"); size_t n = fread(w, 4, 1 << 16, f), on; fclose(f); int k; uint32_t *o = vka_spv_wordidx(w, n, &on, &k);
+int main(int c, char **v) { static uint32_t w[1 << 16]; FILE *f = fopen(v[1], "rb"); size_t n = fread(w, 4, 1 << 16, f), on; fclose(f); int k; uint32_t *o = vka_spv_wordidx(w, n, atoi(v[3]), &on, &k);
     if (!o) return puts("0"), 0; f = fopen(v[2], "wb"); fwrite(o, 4, on, f); fclose(f); free(o); printf("%d", k); return 0; }
 '''
 
@@ -34,7 +34,7 @@ def ins(path):
 def indices(m, seed):
     """each buffer, shared and uniform access's last index, loads by the word they read (so both modules see the same values)"""
     r = random.Random(seed); val = {}; ptr = {}; mem = {}; got = []
-    pick = lambda: r.choice([r.getrandbits(32), r.getrandbits(6), M - r.getrandbits(4)])
+    pick = lambda: r.choice([r.getrandbits(32), r.getrandbits(6), M - r.getrandbits(5)])   # with small negative ones: a constant brings those sums back into the buffer
     f = {128: lambda a, b: a + b, 130: lambda a, b: a - b, 132: lambda a, b: a * b, 194: lambda a, b: a >> b, 199: lambda a, b: a & b, 195: lambda a, b: (a - ((a >> 31) << 32)) >> b}
     for l in m:
         op = l[0] & 0xffff
@@ -57,13 +57,14 @@ class WordIdx(unittest.TestCase):
             (d / 's.comp').write_text(SHADER); (d / 't.c').write_text(TOOL)
             do('glslangValidator', '-V', '--target-env', 'vulkan1.2', d / 's.comp', '-o', d / 'a.spv')
             do('cc', '-g', '-fsanitize=address,undefined', f'-I{VKA}', f'-I{VKA.parent}', '-o', d / 't', d / 't.c', *(VKA / f for f in ('vka_spvpatch.c', 'vka_spv_bcast.c')))
-            self.assertEqual(do(d / 't', d / 'a.spv', d / 'b.spv'), '4')   # not: >> 3, no constant word (+ 3), shared, uniform
+            self.assertEqual(do(d / 't', d / 'a.spv', d / 'c.spv', 2), '0\n')   # pixel shaders only
+            self.assertEqual(do(d / 't', d / 'a.spv', d / 'b.spv', 3), '4')   # not: >> 3, no constant word (+ 3), shared, uniform
             do('spirv-val', '--target-env', 'vulkan1.2', d / 'b.spv')
             a, b = ins(d / 'a.spv'), ins(d / 'b.spv'); changed = 0
-            for seed in range(3000):
-                x, y = indices(a, seed), indices(b, seed)
-                self.assertEqual([(k, v & 0x3fffffff) for k, v in x], [(k, v & 0x3fffffff) for k, v in y]); changed += x != y
-            self.assertTrue(changed)   # wrapped sums came up: the indices differ above bit 29 there
+            seen = lambda m, s: [(k, v if v < 1 << 29 else 'outside') for k, v in indices(m, s)]
+            for seed in range(20000):
+                self.assertEqual(seen(a, seed), seen(b, seed)); changed += indices(a, seed) != indices(b, seed)
+            self.assertTrue(changed)   # sums from 2^31 on came up: outside in both, another index
 
 
 if __name__ == '__main__': unittest.main()

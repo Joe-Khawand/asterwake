@@ -582,11 +582,11 @@ static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci
         static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
         if (!(n & (n - 1))) VLOGQ(shader, "load sink: %llu vertex modules with their memory reads next to their uses (DM_VK_LOAD_SINK=0 leaves them)", (unsigned long long)n);
     }
-    uint32_t *wi = V.driver_id == VK_DRIVER_ID_MESA_TURNIP && VKA_ENV("DM_VK_WORDIDX", 0) ? vka_spv_wordidx(c2.pCode, c2.codeSize / 4, &on, &folds) : NULL;   // (Turnip alone: vka_spv_wordidx.inc)
+    uint32_t *wi = V.driver_id == VK_DRIVER_ID_MESA_TURNIP && VKA_ENV("DM_VK_WORDIDX", 0) ? vka_spv_wordidx(c2.pCode, c2.codeSize / 4, VKA_ENV("DM_VK_WORDIDX", 0), &on, &folds) : NULL;   // (Turnip alone: vka_spv_wordidx.inc)
     if (wi) {
         c2.codeSize = on * 4; c2.pCode = wi;
         static _Atomic uint64_t made, words; uint64_t n = atomic_fetch_add(&made, 1) + 1, t = atomic_fetch_add(&words, (uint64_t)folds) + (uint64_t)folds;
-        if (!(n & (n - 1))) VLOGQ(shader, "word indices: %llu modules, %llu storage buffer words with their neighbours in sight (DM_VK_WORDIDX=1; 0 off)", (unsigned long long)n, (unsigned long long)t);
+        if (!(n & (n - 1))) VLOGQ(shader, "word indices: %llu modules, %llu storage buffer words with their neighbours in sight (DM_VK_WORDIDX=%d, signed; 0 off)", (unsigned long long)n, (unsigned long long)t, (int)VKA_ENV("DM_VK_WORDIDX", 0));
     }
     VkResult r = g_lb_next(d, &c2, a, m); free(lb); free(sk); free(wi); return r;
 }

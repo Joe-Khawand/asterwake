@@ -2,11 +2,12 @@
 //
 // The translator reads a storage buffer as an array of 32-bit words, and the word of byte T + 4k as index (T + 4k) >> 2, T being the game's offset and the buffer's own.
 // Turnip puts reads of up to four words next to each other into one fetch, but only when their indices are one value plus constants, and it does not take a constant out of
-// a shift. So each word of a structure was a fetch of its own. Here the index becomes (T >> 2) + k, T the sum's other terms in one order.
+// a shift. So each word of a structure was a fetch of its own. Here the index becomes (T >> 2) + k, T >> 2 keeping the sign, T the sum's other terms in one order.
 //
-// Why it is the same word: (T + 4k) >> 2 and (T >> 2) + k agree in their low 30 bits for every T, wrapped or not, and a driver that works out the byte as index * 4 in
-// 32 bits (Turnip: nir_address_format_vec2_index_32bit_offset) reads the same one. Only then: DM_VK_WORDIDX stays off with other drivers, where a sum that wrapped would
-// be an index past the end. Only arrays of 4-byte words in a storage buffer; function, workgroup and uniform arrays are left alone.
+// Why it is the same word: with T and 4k as signed numbers, (T >> 2) + k (an arithmetic shift) is (T + 4k) >> 2 exactly, and when the 32-bit sum lies inside a buffer (below
+// 2^31) the signed sum is that number too, as |4k| < 2^29. A sum outside a buffer stays outside (an index of 2^29 or more). The logical shift is wrong: a T below zero
+// that 4k brings back (x - 16 + 32) gives an index 2^30 too high, and Turnip does not drop those bits (ir3_nir_try_propagate_bit_shift): the read gave 0 (Dev 787).
+// Turnip alone, as others gain nothing from it. Only arrays of 4-byte words in a storage buffer; function, workgroup and uniform arrays are left alone.
 enum { WI_TERMS = 24, WI_NC = 4096 };
 typedef struct { const uint32_t *w; uint32_t bound, *at, t[WI_TERMS]; int8_t neg[WI_TERMS]; int n; uint32_t c; } wi_t;
 static uint32_t wi_op(const wi_t *s, uint32_t id) { return id < s->bound && s->at[id] ? s->w[s->at[id]] & 0xffff : 0; }
@@ -22,7 +23,7 @@ static int wi_sum(wi_t *s, uint32_t id, int neg, int depth) {   // the terms of 
     int i = s->n++; for (; i && (s->neg[i - 1] > neg || (s->neg[i - 1] == neg && s->t[i - 1] > r)); i--) s->t[i] = s->t[i - 1], s->neg[i] = s->neg[i - 1];   // added ones first, each by id
     s->t[i] = r; s->neg[i] = (int8_t)neg; return 1;
 }
-uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, size_t *out_nw, int *sites) {
+uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *sites) {   // mode 2: pixel shaders only, 3: the others only
     *out_nw = 0; *sites = 0; if (nw < 5 || w[0] != 0x07230203 || w[3] > (1u << 22)) return NULL;
     wi_t S = {.w = w, .bound = w[3]}, *s = &S; vec_t b = {0}, o = {0}; uint32_t u32 = 0, nb = w[3], cv[WI_NC], cid[WI_NC]; int nc = 0, bad = 0; size_t first = nw; uint8_t *f = NULL;
     for (size_t i = 5; i < nw; i += w[i] >> 16) if (!(w[i] >> 16) || i + (w[i] >> 16) > nw) return NULL;
@@ -30,6 +31,7 @@ uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, size_t *out_nw, int *sit
     for (size_t i = 5; i < nw; i += w[i] >> 16) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16, r = 0;
         if (op == OpFunction && first == nw) first = i;
+        if (op == OpEntryPoint && mode > 1 && (w[i + 1] == 4) != (mode == 2)) goto out;
         if (op == OpDecorate && len == 4 && w[i + 2] == 6 && w[i + 3] == 4 && w[i + 1] < s->bound) f[w[i + 1]] |= 1;   // ArrayStride 4
         if (op == OpDecorate && len == 3 && w[i + 2] == 3 && w[i + 1] < s->bound) f[w[i + 1]] |= 2;   // BufferBlock
         if (i < first) { if (op >= OpTypeVoid && op <= OpTypeForwardPointer && len >= 2) r = w[i + 1]; else if (((op >= OpConstantTrue && op <= OpSpecConstantOp) || op == OpVariable) && len >= 3) r = w[i + 2]; }
@@ -46,7 +48,7 @@ uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, size_t *out_nw, int *sit
         if (wi_op(s, ar) != OpTypeRuntimeArray || !(f[ar] & 1) || !(wi_w(s, pt, 2) == 12 || (wi_w(s, pt, 2) == 2 && (f[st] & 2)))) goto copy;
         q = wi_bits(s, x[5]);
         if (wi_op(s, q) != 194 || !wi_word(s, wi_w(s, q, 1)) || !wi_const(s, wi_w(s, q, 4), &two) || two != 2) goto copy;
-        s->n = 0; s->c = 0; if (!wi_sum(s, wi_w(s, q, 3), 0, 0) || !s->n || !(s->c >> 2)) goto copy;
+        s->n = 0; s->c = 0; if (!wi_sum(s, wi_w(s, q, 3), 0, 0) || !s->n || s->c < 4 || s->c + (1u << 29) >= 1u << 30) goto copy;   // (no whole word, or a constant too far)
         uint32_t acc = 0, c = 0, r;
         for (int k = 0; k < s->n; k++) {
             uint32_t t = s->t[k]; if (wi_w(s, t, 1) != u32) { r = nb++; WE(4u << 16 | OpBitcast, u32, r, t); t = r; }
@@ -55,8 +57,8 @@ uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, size_t *out_nw, int *sit
             r = nb++; WE(5u << 16 | (s->neg[k] ? 130u : OpIAdd), u32, r, acc, t); acc = r;
         }
         if (s->c & 3) { WC(s->c & 3, c); r = nb++; WE(5u << 16 | OpIAdd, u32, r, acc, c); acc = r; }
-        WC(2, c); r = nb++; WE(5u << 16 | 194u, u32, r, acc, c); acc = r;
-        WC(s->c >> 2, c); r = nb++; WE(5u << 16 | OpIAdd, u32, r, acc, c);
+        WC(2, c); r = nb++; WE(5u << 16 | 195u, u32, r, acc, c); acc = r;   // OpShiftRightArithmetic
+        WC((uint32_t)((int32_t)s->c >> 2), c); r = nb++; WE(5u << 16 | OpIAdd, u32, r, acc, c);
         WE(x[0], x[1], x[2], x[3], x[4], r); ++*sites; continue;
 copy:   bad |= !put_n(&b, x, len);
     }

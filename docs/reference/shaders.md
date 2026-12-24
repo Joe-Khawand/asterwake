@@ -1473,8 +1473,9 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 
 - **Symptom:** (Android, Turnip) a shader that reads structures from storage buffers, such as a full-screen lighting shader over a list of lights, makes one fetch for each word.
 - **Cause:** the word of byte T + 4k is read as index `(T + 4k) >> 2`. Turnip reads up to four neighbouring words in one fetch when their indices are one value plus constants, and it does not take a constant out of a shift.
-- **Fix:** general, at run time (`vka_spv_wordidx`, `dm/gfx/vk_android/vka_spv_wordidx.inc`, `DM_VK_WORDIDX`, restart, Turnip only, default 0 until measured on a device): the index becomes `(T >> 2) + k`. The two agree in their low 30 bits for every T, and Turnip works out the byte in 32 bits, so the word is the same.
-- **Measured** (Mac, ir3 itself, 2026-12-24; no device time yet): a lighting shader from 363 to 164 texture unit instructions and 10 % shorter. Over the shaders that have such reads: 284 of Kirby's 25 % fewer fetches and 9 % fewer instructions, 131 of Ocarina's 11 and 3 %, 83 of a third game's 9 and 3 %. 4 shaders lose waves, 24 gain.
+- **Fix:** general, at run time (`vka_spv_wordidx`, `dm/gfx/vk_android/vka_spv_wordidx.inc`, `DM_VK_WORDIDX`, restart, Turnip only, default 0 until measured on a device): the index becomes `(T >> 2) + k` with an arithmetic shift: the same index for every word inside a buffer, also when T is below zero and 4k brings it back.
+- **First version, in Dev 787 only:** a logical shift, on the belief that Turnip drops an index's two top bits. It does not (`ir3_nir_try_propagate_bit_shift`), so such a word was read as 0. PRAGMATA lost the GPU on its first start with the switch on and ran with it off; that this was the cause is likely, not proven.
+- **Measured** (Mac, ir3 itself, 2026-12-24; no device time yet): a lighting shader from 363 to 173 texture unit instructions and 10 % shorter. Over the changed shaders that could be compiled there: 164 of Kirby's 18 % fewer fetches and 7 % fewer instructions, 124 of Ocarina's 11 and 2 %, 55 of a third game's 7 and 2 %.
 - **Cost:** a changed module is a new one to the driver, so those pipelines compile once more after the switch changes.
 - **Check:** `dm/gfx/tests/test_vk_wordidx.py`.
 
