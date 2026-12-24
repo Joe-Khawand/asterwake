@@ -88,6 +88,7 @@ static void cache_slot_reuse(void) {
 }
 
 // A check that skips groups of pages with nothing newer than its stamp answers as a look at every page does
+extern int nvn_dirty_groups;
 static void groups(void) {
     enum { PAGES = 700, TEXTURES = 40 };
     size_t pg = (size_t)getpagesize(); static uint64_t wrote[PAGES]; int bad = 0, dirty = 0;
@@ -103,11 +104,13 @@ static void groups(void) {
         if (round < TEXTURES) continue;
         for (int w = rand() % 3; w > 0; w--) { int p = rand() % PAGES; uint64_t before = nvn_dirty_now(); m[p * pg]++; if (nvn_dirty_now() != before) wrote[p] = nvn_dirty_now(); }
         for (int i = 0; i < TEXTURES; i++) {
+            nvn_dirty_groups = 0;   // DM_VK_DIRTY_GROUPS=0: the pages themselves
             int f = -1, l = -1; for (int p = t[i].at; p < t[i].at + t[i].n; p++) {
                 int one = nvn_dirty_since(m + p * pg, pg, t[i].stamp);   // (a fault releases a run of pages, so more than the written one may count)
                 bad += wrote[p] > t[i].stamp && !one;
                 if (one) { if (f < 0) f = p; l = p; }
             }
+            nvn_dirty_groups = 1;
             size_t lo, hi; int d = nvn_dirty_bounds_since(NULL, m + t[i].at * pg, t[i].n * pg, t[i].stamp, &lo, &hi);
             bad += d != (f >= 0) || nvn_dirty_since(m + t[i].at * pg, t[i].n * pg, t[i].stamp) != d || (d && (lo != (f - t[i].at) * pg || hi != (l + 1 - t[i].at) * pg));
             dirty += d;
