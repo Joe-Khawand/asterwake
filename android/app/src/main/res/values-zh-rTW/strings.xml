@@ -111,7 +111,7 @@
     <string name="home_games_added">已新增的遊戲</string>
     <string name="home_hide_defaults_for_all_games">隱藏所有遊戲的預設設定</string>
     <string name="home_import_save">匯入存檔</string>
-    <string name="home_keep_both">全部保留</string>
+    <string name="home_prepare_newer">準備較新版本</string>
     <string name="home_added_to_name">已加入 %1$s</string>
     <string name="home_companion_added">%1$s 作為遊戲的更新與 DLC，以獨立檔案保留在遊戲旁。重新準備之前，遊戲執行已準備好的版本；重新準備會建置最新版本的程式碼，並重用已轉換的著色器。存檔會保留。</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake，不等待查詢</string>
@@ -1163,7 +1163,7 @@
     <string name="home_not_in_version_list">此應用程式版本中沒有：%1$s。請安裝檔含它們的版本（設定 › 關於列出了此版本包含的遊戲）。</string>
     <string name="home_no_pack_found_list">未找到遊戲包：%1$s。請單獨新增它，以選擇其遊戲包資料夾。</string>
     <string name="home_not_added_list">未新增：%1$s</string>
-    <string name="home_both_cards_kept">列表中已有同一遊戲的另一個傾印，因此兩張卡片都保留：%1$s。遊戲頁面 › 檔案與模組 › 從列表中移除可移除其中一個（不會刪除任何檔案）。</string>
+    <string name="home_older_not_added">遊戲已有較新版本，因此未加入這些舊副本：%1$s。沒有刪除任何內容。</string>
     <string name="game_backup_or_export_running">%1$s 的存檔備份或遊戲包匯出正在進行：請等待完成。</string>
     <plurals name="game_remove_n_items">
         <item quantity="other">移除 %1$d 項？</item>

@@ -9,9 +9,9 @@ import java.util.function.Predicate;
 
 /**
  * One card per game on Home. Two list entries are the same game when their dump paths name the same file (canon: the shared storage's aliases, "//", a trailing
- * '/', symbolic links), or when they are of the same title and the same game build (BuildCheck.gameKey: a folder and the .nup made from it). Entries are added
- * through {@link #matches} (an add replaces the entries it matches) and a list that already has duplicates is collapsed by {@link #collapse}, which keeps the
- * entry that is ready to play, else the one played last, else the one added last; no file is touched. No Android classes: the JVM test (GameListJvmTest) runs it.
+ * '/', symbolic links), or when they are of the same title and both their builds can be told (BuildCheck.gameKey): an updated copy of a game is that game, not another
+ * one. An add goes through {@link #winner} and an older list is collapsed by {@link #collapse}; both keep the entry that is ready to play, else the newest version,
+ * else the one played last, else the one added last; no file is touched. No Android classes: the JVM test (GameListJvmTest) runs it.
  */
 final class GameList {
     private GameList() {}
@@ -38,10 +38,35 @@ final class GameList {
 
     static boolean samePath(String a, String b) { return a != null && b != null && canon(a).equals(canon(b)); }
 
-    /** Whether two entries are the same game: the same file, or the same title with the same known build key */
+    /** Whether two entries are the same game: the same file, or the same title with known builds (a file that cannot be read now, as on a card taken out, stays) */
     static boolean same(View a, String keyA, View b, String keyB) {
         if (samePath(a.gameDir(), b.gameDir())) return true;
-        return a.titleId().equalsIgnoreCase(b.titleId()) && keyA != null && keyA.equals(keyB);
+        return a.titleId().equalsIgnoreCase(b.titleId()) && keyA != null && keyB != null;
+    }
+
+    /** The game version in a build key ("title:version:build", or "title:version-build" of a game without a profile), -1 when the key does not tell */
+    static long version(String key) {
+        if (key == null) return -1;
+        java.util.regex.Matcher m = VERSION.matcher(key);
+        try { return m.find() ? Long.parseLong(m.group(1)) : -1; } catch (NumberFormatException e) { return -1; }
+    }
+
+    private static final java.util.regex.Pattern VERSION = java.util.regex.Pattern.compile("^[^:]*:([0-9]+)[:-]");
+
+    /** The entry a game's one card shows, of entries that are all that game: ready, else the newest version, else played last, else the last of the list */
+    static <T extends View> T winner(List<T> same, Function<T, String> keyOf, Predicate<T> ready) {
+        Boolean[] isReady = new Boolean[same.size()];
+        int best = 0;
+        for (int i = 1; i < same.size(); i++) if (better(same, keyOf, ready, isReady, i, best)) best = i;
+        return same.get(best);
+    }
+
+    /** The newest of these entries when it is a newer version than the card's (kept): the update that waits to be prepared, else null */
+    static <T extends View> T newer(List<T> same, T kept, Function<T, String> keyOf) {
+        T out = null;
+        long v = version(keyOf.apply(kept));
+        for (T x : same) if (x != kept && version(keyOf.apply(x)) > v) { out = x; v = version(keyOf.apply(x)); }
+        return out;
     }
 
     /** The indexes of the list's entries that an entry for (titleId, gameDir, key) replaces: the same file, or the same title and build */
@@ -64,8 +89,7 @@ final class GameList {
     }
 
     /**
-     * The list with one entry per game, in the order of the entries kept. Of the entries that are one game (same, transitively), the one kept is: ready (ready),
-     * else the one with the latest used, else the latest in the list. The list itself is not changed.
+     * The list with one entry per game, in the order of the entries kept. Of the entries that are one game (same, transitively), the one kept is {@link #winner}'s. The list itself is not changed.
      */
     static <T extends View> List<T> collapse(List<T> list, Function<T, String> keyOf, Predicate<T> ready) {
         int n = list.size();
@@ -82,16 +106,18 @@ final class GameList {
         for (int i = 0; i < n; i++) {
             int r = find(group, i);
             if (best[r] < 0) { best[r] = i; continue; }
-            if (better(list, ready, isReady, i, best[r])) best[r] = i;
+            if (better(list, keyOf, ready, isReady, i, best[r])) best[r] = i;
         }
         List<T> out = new ArrayList<>();
         for (int i = 0; i < n; i++) if (best[find(group, i)] == i) out.add(list.get(i));
         return out;
     }
 
-    private static <T extends View> boolean better(List<T> list, Predicate<T> ready, Boolean[] isReady, int a, int b) {
+    private static <T extends View> boolean better(List<T> list, Function<T, String> keyOf, Predicate<T> ready, Boolean[] isReady, int a, int b) {
         boolean ra = readyAt(list, ready, isReady, a), rb = readyAt(list, ready, isReady, b);
         if (ra != rb) return ra;
+        long va = version(keyOf.apply(list.get(a))), vb = version(keyOf.apply(list.get(b)));
+        if (va != vb) return va > vb;
         long ua = list.get(a).used(), ub = list.get(b).used();
         if (ua != ub) return ua > ub;
         return a > b;

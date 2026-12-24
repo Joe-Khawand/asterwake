@@ -111,7 +111,7 @@
     <string name="home_games_added">Добавленные игры</string>
     <string name="home_hide_defaults_for_all_games">Скрыть общие настройки игр</string>
     <string name="home_import_save">Импортировать сохранение</string>
-    <string name="home_keep_both">Оставить оба</string>
+    <string name="home_prepare_newer">Подготовить новую версию</string>
     <string name="home_added_to_name">Добавлено в %1$s</string>
     <string name="home_companion_added">%1$s останется отдельным файлом обновления и DLC рядом с игрой. До повторной подготовки игра будет запускаться в уже подготовленной версии. При повторной подготовке создаётся код последней версии и используются уже переведённые шейдеры. Сохранения остаются на месте.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, без ожидания запросов</string>
@@ -1220,7 +1220,7 @@
     <string name="home_not_in_version_list">В этой версии приложения нет следующих игр: %1$s. Установите сборку с ними. Список игр текущей сборки доступен в разделе «Настройки › О приложении».</string>
     <string name="home_no_pack_found_list">Пакет не найден: %1$s. Добавьте игру отдельно, чтобы выбрать папку пакета.</string>
     <string name="home_not_added_list">Не добавлено: %1$s</string>
-    <string name="home_both_cards_kept">Другой дамп той же игры уже был в списке, поэтому обе карточки оставлены: %1$s. Убрать одну без удаления файлов можно на странице игры через «Файлы и моды › Убрать из списка».</string>
+    <string name="home_older_not_added">У игры уже есть более новая версия, поэтому эти старые копии не добавлены: %1$s. Ничего не удалено.</string>
     <string name="game_backup_or_export_running">Идёт копирование сохранения или экспорт пакета %1$s. Дождитесь завершения.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">Удалить %1$d элемент?</item>

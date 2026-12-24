@@ -111,7 +111,7 @@
     <string name="home_games_added">Game yang ditambahkan</string>
     <string name="home_hide_defaults_for_all_games">Sembunyikan setelan default semua game</string>
     <string name="home_import_save">Impor data simpanan</string>
-    <string name="home_keep_both">Simpan keduanya</string>
+    <string name="home_prepare_newer">Siapkan versi yang lebih baru</string>
     <string name="home_added_to_name">Ditambahkan ke %1$s</string>
     <string name="home_companion_added">%1$s tetap berupa file terpisah di samping game sebagai pembaruan dan DLC. Game berjalan dengan versi yang sudah disiapkan hingga Anda menyiapkannya ulang. Proses ini membuat kode versi terbaru dan menggunakan kembali shader yang sudah diterjemahkan. Data simpanan tetap ada.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, tanpa menunggu kueri</string>
@@ -1199,7 +1199,7 @@
     <string name="home_not_in_version_list">Tidak tersedia di versi aplikasi ini: %1$s. Instal build yang menyertakannya (lihat daftar game versi ini di Setelan › Tentang).</string>
     <string name="home_no_pack_found_list">Paket tidak ditemukan: %1$s. Tambahkan secara terpisah untuk memilih folder paketnya.</string>
     <string name="home_not_added_list">Tidak ditambahkan: %1$s</string>
-    <string name="home_both_cards_kept">Dump lain untuk game yang sama sudah ada di daftar. Kedua kartu dipertahankan: %1$s. Untuk menghapus satu kartu tanpa menghapus file, buka halaman game › File dan mod › Hapus dari daftar.</string>
+    <string name="home_older_not_added">Game ini sudah punya versi yang lebih baru, jadi salinan lama ini tidak ditambahkan: %1$s. Tidak ada yang dihapus.</string>
     <string name="game_backup_or_export_running">Pencadangan data simpanan atau ekspor paket %1$s sedang berlangsung. Tunggu hingga selesai.</string>
     <plurals name="game_remove_n_items">
         <item quantity="other">Hapus %1$d item?</item>

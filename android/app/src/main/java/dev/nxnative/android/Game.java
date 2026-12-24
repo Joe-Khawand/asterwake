@@ -16,8 +16,7 @@ import java.util.Map;
 
 /**
  * A game the user added: its folder and its pack folder, as /storage paths, and when it was last started. Remembered in the app's preferences, one entry per
- * game (GameList: an add through {@link #put} replaces the entries of the same file or the same title and build; {@link #collapse} merges duplicates an older
- * version left).
+ * game (GameList: an add through {@link #put} replaces the game's entry, also when it is another version; {@link #collapse} merges those an older app version left).
  */
 final class Game implements GameList.View {
     final String titleId, name, gameDir, packDir;
@@ -148,34 +147,67 @@ final class Game implements GameList.View {
     static String key(Game g) { return key(g.gameDir, g.titleId); }
 
     /**
-     * The game into the list: it replaces the entries of the same file or of the same title and build (GameList.matches; the latest used time is kept), and the
-     * entries in replace (the user chose to replace another dump of the title). Reads the dumps' build keys: call it off the main thread when it can be.
+     * The game into the list, one card per title (GameList): it replaces the entries of the same file and of the same title (the latest used time is kept), whatever
+     * version they are, and those in replace, which the user chose to replace. Only an entry that would be the better card stays (GameList.winner: one that is ready
+     * to play while g is not, or a newer version that is ready): then g gets no card, and a newer g is remembered as the update that waits ({@link #newer}).
+     * Returns g as it would be listed, so it can still be started. Reads the dumps' build keys: call it off the main thread when it can be.
      */
     static Game put(Context c, Game g, List<String> replace) {
         String k = key(g);
         for (Game x : load(c)) if (x.titleId.equalsIgnoreCase(g.titleId)) key(x);   // read outside the lock: inside it the keys come from the cache
         synchronized (Game.class) {
-            List<Game> list = load(c);
-            List<Integer> same = GameList.matches(list, g.titleId, g.gameDir, k, Game::key);
+            List<Game> list = load(c), mine = new ArrayList<>(), out = new ArrayList<>();
             long used = g.used;
-            for (int i : same) used = Math.max(used, list.get(i).used);
-            List<Game> out = new ArrayList<>();
             int at = -1;
-            for (int i = 0; i < list.size(); i++) {
-                Game x = list.get(i);
-                boolean drop = same.contains(i) || replace != null && replace.contains(x.gameDir);
+            for (Game x : list) {
+                boolean chosen = replace != null && replace.contains(x.gameDir);
+                boolean drop = chosen || GameList.same(x, key(x), g, k);
                 // Replacing another dump must not orphan an app-owned archive.
                 if (drop && !x.gameDir.equals(g.gameDir) && x.nxOnly(c)) drop = false;
-                if (drop && at < 0) at = out.size();   // the card keeps its place
-                if (!drop) out.add(x);
+                if (!drop) { out.add(x); continue; }
+                if (at < 0) at = out.size();   // the card keeps its place
+                used = Math.max(used, x.used);
+                if (!chosen && !GameList.samePath(x.gameDir, g.gameDir) && !java.util.Objects.equals(key(x), k)) mine.add(x);   // another version of it
             }
             Game n = new Game(g.titleId, Profile.shownName(g.titleId, g.name), g.gameDir, g.packDir, used);
+            mine.add(n);
+            Game best = mine.size() == 1 ? n : GameList.winner(mine, Game::key, Game::ready);
+            newer(c, g.titleId, GameList.newer(mine, best, Game::key), best);
+            if (best != n) {
+                Logs.i("nxnative", "Home: " + g.gameDir + " gets no card of its own: " + best.gameDir + " is the game's card");
+                return n;
+            }
             if (Profile.curated(g.titleId) == null) Prefs.gameNames(c, GameNames.own(Prefs.gameNames(c), n.orderId(), n.name));
+            for (Game x : list) if (!out.contains(x)) carry(c, x, n);
             if (at < 0) out.add(n);
             else out.add(at, n);
             save(c, out);
             return n;
         }
+    }
+
+    /** What the player gave the card (its name, its picture: both kept by title and pack) goes with the game to the version that takes the card */
+    private static void carry(Context c, Game from, Game to) {
+        if (from.orderId().equals(to.orderId())) return;
+        String data = Prefs.gameNames(c);
+        String[] own = GameNames.parse(data).get(from.orderId());
+        if (own != null && !GameNames.parse(data).containsKey(to.orderId())) Prefs.gameNames(c, GameNames.put(data, to.orderId(), to.name, own[1]));
+        Covers.carry(c, from, to);
+    }
+
+    /** A newer copy of a listed game that is not prepared yet: the card keeps playing its version, and the game's page offers to prepare this one. null: none, or gone */
+    static File newer(Context c, String titleId) {
+        String p = prefs(c).getString("newer_" + titleId, null);
+        return p != null && new File(p).exists() ? new File(p) : null;
+    }
+
+    /** Remembers the waiting update found (GameList.newer); with none, forgets a remembered one that the card now is, or is as new as */
+    private static void newer(Context c, String titleId, Game found, Game card) {
+        File old = newer(c, titleId);
+        if (found == null && old != null && GameList.version(key(old.getPath(), titleId)) > GameList.version(key(card))) return;   // still newer than the card
+        SharedPreferences.Editor e = prefs(c).edit();
+        if (found == null) e.remove("newer_" + titleId); else e.putString("newer_" + titleId, found.gameDir);
+        e.commit();
     }
 
     boolean nxOnly(Context c) {
@@ -209,15 +241,22 @@ final class Game implements GameList.View {
             android.util.Log.w("nxnative", "Home: duplicate merge skipped, out of memory: " + e.getMessage());
             return false;
         }
-        if (after.size() == before.size()) return false;
+        List<Game> kept = new ArrayList<>();
+        for (Game x : before) if (after.contains(x) || x.nxOnly(c)) kept.add(x);   // an app-owned archive is never orphaned
+        if (kept.size() == before.size()) return false;
         synchronized (Game.class) {
             List<Game> now = load(c);
             if (!sameList(now, before)) return false;
-            for (Game g : before) if (!after.contains(g) && g.nxOnly(c)) return false;
-            save(c, after);
+            for (Game x : after) for (Game y : before) if (!kept.contains(y) && y.titleId.equalsIgnoreCase(x.titleId)) carry(c, y, x);
+            save(c, kept);
+            for (Game x : after) {
+                List<Game> same = new ArrayList<>();
+                for (Game y : before) if (y == x || !kept.contains(y) && y.titleId.equalsIgnoreCase(x.titleId)) same.add(y);
+                if (same.size() > 1) newer(c, x.titleId, GameList.newer(same, x, Game::key), x);
+            }
         }
         for (Game g : before)
-            if (!after.contains(g)) Logs.i("nxnative", "Home: duplicate entry merged: " + g.titleId + " " + g.gameDir + " (pack " + g.packDir + "); nothing deleted");
+            if (!kept.contains(g)) Logs.i("nxnative", "Home: duplicate entry merged: " + g.titleId + " " + g.gameDir + " (pack " + g.packDir + "); nothing deleted");
         return true;
     }
 

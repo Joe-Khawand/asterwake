@@ -111,7 +111,7 @@
     <string name="home_games_added">Spiele hinzugefügt</string>
     <string name="home_hide_defaults_for_all_games">Standards für alle Spiele ausblenden</string>
     <string name="home_import_save">Spielstand importieren</string>
-    <string name="home_keep_both">Beide behalten</string>
+    <string name="home_prepare_newer">Neuere Version vorbereiten</string>
     <string name="home_added_to_name">Zu %1$s hinzugefügt</string>
     <string name="home_companion_added">%1$s bleibt als eigene Datei neben dem Spiel, als dessen Update und DLC. Das Spiel läuft in der vorbereiteten Version, bis du es erneut vorbereitest: Das erstellt den Code der neuesten Version und verwendet die bereits übersetzten Shader weiter. Spielstände bleiben.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, ohne Abfrage-Wartezeiten</string>
@@ -1172,7 +1172,7 @@
     <string name="home_not_in_version_list">Nicht in dieser App-Version: %1$s. Installiere einen Build, der sie enthält (Einstellungen › Info listet die Spiele dieses Builds).</string>
     <string name="home_no_pack_found_list">Kein Paket gefunden: %1$s. Füge es einzeln hinzu, um seinen Paketordner auszuwählen.</string>
     <string name="home_not_added_list">Nicht hinzugefügt: %1$s</string>
-    <string name="home_both_cards_kept">Ein anderer Dump desselben Spiels war schon in der Liste, daher bleiben beide Karten erhalten: %1$s. Die Spielseite › Dateien und Mods › Aus der Liste entfernen nimmt eine weg (es wird nichts gelöscht).</string>
+    <string name="home_older_not_added">Vom Spiel ist schon eine neuere Version da, daher wurden diese älteren Kopien nicht hinzugefügt: %1$s. Es wurde nichts gelöscht.</string>
     <string name="game_backup_or_export_running">Eine Spielstand-Sicherung oder ein Paketexport von %1$s läuft: Warte darauf.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">%1$d Element entfernen?</item>

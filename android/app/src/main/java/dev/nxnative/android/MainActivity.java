@@ -1269,7 +1269,9 @@ public final class MainActivity extends Activity {
         String p = i.getStringExtra("pack");
         File pack = p != null ? new File(p) : Folders.packFor(this, dir, id);
         if (pack == null) { error(Tx.s(R.string.err_no_pack_found_next_to, id, game)); return; }
-        if (!addWithPack(dir, id, pack)) return;
+        List<String> others = new ArrayList<>();
+        for (Game g : Game.load(this)) if (g.titleId.equalsIgnoreCase(id)) others.add(g.gameDir);
+        if (!addWithPack(dir, id, pack, others)) return;   // a command names its file: that one takes the card, whatever version the card has
         String save = i.getStringExtra("save");
         if (save != null) Prefs.folder(this, "save_" + id, new File(save).getPath());
         if (i.getBooleanExtra("run", false)) for (Game g : games) if (GameList.samePath(g.gameDir, dir.getPath())) { startEarly.add(g.gameDir); launch(g); break; }   // (a test's start, never a question)
@@ -2193,6 +2195,8 @@ public final class MainActivity extends Activity {
         }, "nx-game-files").start();
         Ui.add(content, Ui.section(this, Tx.s(R.string.home_pack)), 16);
         LinearLayout pack = Ui.add(content, Ui.listCard(this), 6);
+        File newer = Game.newer(this, g.titleId);
+        if (newer != null) pack.addView(new Ui.Setting(this, "⬆️", Tx.s(R.string.home_prepare_newer), v -> prepareNewer(g)).value(newer.getName()).chevron(this).view);
         if (Ondevice.isDump(new File(g.gameDir)) && noProfile == null)
             pack.addView(new Ui.Setting(this, "🔁", Tx.s(R.string.common_prepare_again), v -> { page(false); Ondevice.prepare(this, new File(g.gameDir), true); }).value(Tx.s(R.string.home_remakes_what_does_not_fit)).chevron(this).view);
         if (Ondevice.shows(g))   // its card is the progress card: the job's own Manage (Forget, the deletes)
@@ -2755,7 +2759,8 @@ public final class MainActivity extends Activity {
         PackFind.Found pack;      // a pack that plays now or after the automatic shader update (Folders.find), null: none
         DumpLayout.Found found;   // without a pack: the version Prepare would start from, or why it cannot (DumpLayout.find)
         String key;               // its game build (Game.key: title, version, main's build ID), null when it cannot be told
-        final List<Game> others = new ArrayList<>();   // Home's entries of the same title that are another dump (GameList.others): the user decides
+        final List<Game> others = new ArrayList<>();   // Home's entries of the same title that are a newer version, or one that cannot be told: the user decides
+        boolean listed;           // the title has a card already, of another version: this file is its update, or an older copy
         Game owner;               // the listed game this update or DLC file is beside (ownerOf): it is that game's, not a game of its own
 
         Pick(File game) { this.game = game; name = game.getName(); }
@@ -2768,8 +2773,8 @@ public final class MainActivity extends Activity {
      * (Ondevice asks first; it offers an existing pack folder or Import pack… too), a one-version folder to the pack folder picker, and a problem is one message.
      * Several (a picked folder's games): a dump without a usable pack gets a card with its Prepare button (one job at a time is the user's to start), and one
      * message sums up what was added, what this app cannot run and what needs Prepare.
-     * One card per game (GameList): the same file or the same title and build replaces its entry; another dump of a title on the list is asked about (single:
-     * replace it or keep both) or kept beside it (several, said in the summary)
+     * One card per game (Game.put): a newer version takes the game's card, at once when it is prepared, else when Prepare is done with it, so the older one stays
+     * playable until then. An older version than the card's is asked about (single) or left out (several, said in the summary)
      */
     private void addAll(List<File> picked, boolean single) {
         Toast.makeText(this, single ? Tx.s(R.string.home_checking_name, picked.get(0).getName()) : Tx.n(R.plurals.home_checking_games, picked.size(), picked.size()), Toast.LENGTH_SHORT).show();
@@ -2806,9 +2811,13 @@ public final class MainActivity extends Activity {
                 k.key = Game.key(g.getPath(), k.id);   // read here, off the main thread: the add takes the keys from the cache
                 List<Game> list = Game.load(this);
                 for (int i : GameList.others(list, k.id, g.getPath(), k.key, Game::key))
-                    if (!list.get(i).nxOnly(this)) k.others.add(list.get(i));
+                    if (!list.get(i).nxOnly(this)) {
+                        k.listed = true;
+                        long theirs = GameList.version(Game.key(list.get(i))), mine = GameList.version(k.key);
+                        if (theirs < 0 || mine < 0 || theirs > mine) k.others.add(list.get(i));
+                    }
                 Logs.i("nxnative", "Add game: " + g + " (" + k.id + ", " + k.key + "): " + (k.pack == null ? "no usable pack" : "pack " + k.pack.dir + (k.pack.tier == PackFind.READY ? " (ready)" : k.pack.tier == PackFind.ON_DEMAND ? " (shaders on demand)" : " (shader update)"))
-                        + (k.others.isEmpty() ? "" : "; " + k.others.size() + " other dump(s) of it on the list"));
+                        + (k.others.isEmpty() ? "" : "; " + k.others.size() + " newer or unknown version(s) of it on the list"));
             }
             runOnUiThread(() -> { if (!isFinishing()) added(out, single); });
         }, "nx-add-game").start();
@@ -2836,6 +2845,7 @@ public final class MainActivity extends Activity {
             askReplace(k.name, k.game, k.others, replace -> {
                 if (k.pack != null) { addWithPack(k.game, k.id, k.pack.dir, replace); return; }
                 if (replace != null) removeEntries(replace);   // the user chose this dump: the other's card goes now (nothing is deleted), this one's comes with its pack
+                else if (k.listed) cardFor(k.game, k.id);   // an update: the card stays playable and its page offers this file until it is prepared (Game.newer)
                 if (k.found != null && k.found.error == null) {
                     if (k.found.build >= 0 && k.found.build != k.found.version)
                         Logs.i("nxnative", "Add game: " + k.game.getName() + " " + DumpLayout.name(k.found.version) + " is " + Profile.of(k.id).buildName(k.found.build) + " by its build IDs");
@@ -2856,20 +2866,21 @@ public final class MainActivity extends Activity {
             });
             return;
         }
-        List<String> ok = new ArrayList<>(), unsupported = new ArrayList<>(), prepare = new ArrayList<>(), noPack = new ArrayList<>(), failed = new ArrayList<>(), twice = new ArrayList<>();
+        List<String> ok = new ArrayList<>(), unsupported = new ArrayList<>(), prepare = new ArrayList<>(), noPack = new ArrayList<>(), failed = new ArrayList<>(), older = new ArrayList<>();
         for (Pick k : picks) {
             if (k.owner != null) continue;   // an update or DLC beside its game: the game finds it there (Nup.companions)
             if (k.unsupported) { unsupported.add(k.game.getName() + " (" + k.id + ")"); continue; }
             if (k.error != null) { failed.add(k.plain != null ? k.game.getName() + ": " + k.plain : k.error); continue; }
             if (k.pack != null) {
                 String err = add(k.game, k.id, k.pack.dir, null);
-                if (err == null) ok.add(Profile.shownName(k.id, k.pack.pack.name.isEmpty() ? k.name : k.pack.pack.name));
+                if (err == null && !hasCard(k.game)) older.add(k.game.getName());
+                else if (err == null) ok.add(Profile.shownName(k.id, k.pack.pack.name.isEmpty() ? k.name : k.pack.pack.name));
                 else failed.add(k.game.getName() + ": " + err);
             } else if (k.dump) {
                 cardFor(k.game, k.id);
-                prepare.add(k.name);
+                if (hasCard(k.game) || k.game.equals(Game.newer(this, k.id))) prepare.add(k.name);
+                else older.add(k.game.getName());
             } else noPack.add(k.game.getName());
-            if (!k.others.isEmpty() && (k.pack != null || k.dump)) twice.add(k.game.getName());
         }
         refresh();
         StringBuilder m = new StringBuilder();
@@ -2878,7 +2889,7 @@ public final class MainActivity extends Activity {
         if (!unsupported.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append(Tx.s(R.string.home_not_in_version_list, TextUtils.join(", ", unsupported)));
         if (!noPack.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append(Tx.s(R.string.home_no_pack_found_list, TextUtils.join(", ", noPack)));
         if (!failed.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append(Tx.s(R.string.home_not_added_list, TextUtils.join(" ", failed)));
-        if (!twice.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append(Tx.s(R.string.home_both_cards_kept, TextUtils.join(", ", twice)));
+        if (!older.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append(Tx.s(R.string.home_older_not_added, TextUtils.join(", ", older)));
         Logs.i("nxnative", "Add game: " + m.toString().replace("\n\n", " | "));
         new PadFocus.Builder(this).setTitle(ok.isEmpty() && prepare.isEmpty() ? Tx.s(R.string.home_no_game_added) : Tx.s(R.string.home_games_added)).setMessage(m).setPositiveButton(android.R.string.ok, null).show();
     }
@@ -2908,8 +2919,8 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Another dump of a game that is on the list (another file, another build or one that cannot be told): asks whether this one replaces it (its list entry
-     * only; nothing is deleted) or both are kept. then gets the entries' game paths to replace, or null to keep them; nothing to ask: null at once
+     * An older version of a game than its card's, or one that cannot be told: asks whether this one takes the card (the list entry only; nothing is deleted).
+     * then gets the entries' game paths to replace; nothing to ask: null at once
      */
     private void askReplace(String name, File game, List<Game> others, java.util.function.Consumer<List<String>> then) {
         if (others.isEmpty()) { then.accept(null); return; }
@@ -2919,7 +2930,6 @@ public final class MainActivity extends Activity {
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_replace_name, name))
                 .setMessage(Tx.s(R.string.home_another_dump_message, name, s, game.getName()))
                 .setPositiveButton(Tx.s(R.string.home_replace), (d, w) -> then.accept(dirs))
-                .setNeutralButton(Tx.s(R.string.home_keep_both), (d, w) -> then.accept(null))
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
@@ -2933,10 +2943,20 @@ public final class MainActivity extends Activity {
         refresh();
     }
 
+    private boolean hasCard(File game) { return Game.load(this).stream().anyMatch(x -> GameList.samePath(x.gameDir, game.getPath())); }
+
+    /** The newer version of the game that waits (Game.newer): Prepare asks first; its pack then takes the card */
+    void prepareNewer(Game g) {
+        File f = Game.newer(this, g.titleId);
+        if (f == null || needAccess(f)) return;
+        page(false);
+        Ondevice.prepare(this, f, false);
+    }
+
     /**
      * The list entry of a game, made when it has none: a game that still needs its pack gets a card whose pack folder is the app's packs/&lt;id&gt;, where Prepare
-     * and Import pack… put it (the card says "Needs preparing" and its button prepares). An existing entry of the same game (the same file, or the same title and
-     * build: GameList.matches) is kept as it is
+     * and Import pack… put it (the card says "Needs preparing" and its button prepares). An existing entry of the same file, or the same title and build
+     * (GameList.matches), is kept as it is; one of another version that can be played keeps the card too (Game.put)
      */
     Game cardFor(File game, String id) {
         List<Game> list = Game.load(this);

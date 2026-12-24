@@ -111,7 +111,7 @@
     <string name="home_games_added">Dodane gry</string>
     <string name="home_hide_defaults_for_all_games">Ukryj domyślne dla wszystkich gier</string>
     <string name="home_import_save">Importuj zapis</string>
-    <string name="home_keep_both">Zachowaj oba</string>
+    <string name="home_prepare_newer">Przygotuj nowszą wersję</string>
     <string name="home_added_to_name">Dodano do %1$s</string>
     <string name="home_companion_added">%1$s pozostaje osobnym plikiem obok gry, jako jej aktualizacja i DLC. Gra działa w przygotowanej wersji, dopóki nie przygotujesz jej ponownie: to zbuduje kod najnowszej wersji i ponownie użyje już przetłumaczonych shaderów. Zapisy zostają.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, bez oczekiwania na zapytania</string>
@@ -1186,7 +1186,7 @@
     <string name="home_not_in_version_list">Nie ma w tej wersji aplikacji: %1$s. Zainstaluj wersję, która je zawiera (Ustawienia › Informacje wymienia gry tej wersji).</string>
     <string name="home_no_pack_found_list">Nie znaleziono pakietu: %1$s. Dodaj ją osobno, aby wybrać folder jej pakietu.</string>
     <string name="home_not_added_list">Nie dodano: %1$s</string>
-    <string name="home_both_cards_kept">Inny zrzut tej samej gry był już na liście, więc obie karty zostają: %1$s. Strona gry › Pliki i mody › Usuń z listy usuwa jedną (nic nie jest kasowane).</string>
+    <string name="home_older_not_added">Gra ma już nowszą wersję, więc nie dodano tych starszych kopii: %1$s. Niczego nie usunięto.</string>
     <string name="game_backup_or_export_running">Trwa kopia zapisu lub eksport pakietu %1$s: poczekaj na koniec.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">Usunąć %1$d element?</item>

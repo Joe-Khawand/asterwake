@@ -111,7 +111,7 @@
     <string name="home_games_added">Giochi aggiunti</string>
     <string name="home_hide_defaults_for_all_games">Nascondi i predefiniti per tutti i giochi</string>
     <string name="home_import_save">Importa salvataggio</string>
-    <string name="home_keep_both">Tieni entrambi</string>
+    <string name="home_prepare_newer">Prepara la versione più recente</string>
     <string name="home_added_to_name">Aggiunto a %1$s</string>
     <string name="home_companion_added">%1$s resta un file a sé accanto al gioco, come suo aggiornamento e DLC. Il gioco usa la versione per cui è preparato finché non lo prepari di nuovo: così si crea il codice della versione più recente e si riutilizzano gli shader già tradotti. I salvataggi restano.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, senza attese delle query</string>
@@ -1179,7 +1179,7 @@
     <string name="home_not_in_version_list">Non in questa versione dell\'app: %1$s. Installa una build che li includa (Impostazioni › Informazioni elenca i giochi di questa).</string>
     <string name="home_no_pack_found_list">Nessun pacchetto trovato: %1$s. Aggiungilo da solo per scegliere la sua cartella di pacchetto.</string>
     <string name="home_not_added_list">Non aggiunti: %1$s</string>
-    <string name="home_both_cards_kept">Un altro dump dello stesso gioco era già nell\'elenco, quindi entrambe le schede restano: %1$s. La pagina del gioco › File e mod › Rimuovi dall\'elenco ne toglie una (non viene eliminato nulla).</string>
+    <string name="home_older_not_added">Il gioco ha già una versione più recente, quindi queste copie precedenti non sono state aggiunte: %1$s. Non è stato eliminato nulla.</string>
     <string name="game_backup_or_export_running">Un backup del salvataggio o un\'esportazione del pacchetto di %1$s è in corso: aspetta che finisca.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">Rimuovere %1$d elemento?</item>

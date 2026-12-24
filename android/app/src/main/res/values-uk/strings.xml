@@ -111,7 +111,7 @@
     <string name="home_games_added">Додані ігри</string>
     <string name="home_hide_defaults_for_all_games">Сховати стандартні для всіх ігор</string>
     <string name="home_import_save">Імпортувати збереження</string>
-    <string name="home_keep_both">Залишити обидва</string>
+    <string name="home_prepare_newer">Підготувати новішу версію</string>
     <string name="home_added_to_name">Додано до %1$s</string>
     <string name="home_companion_added">%1$s лишається окремим файлом поруч із грою, як її оновлення та DLC. Гра працює у підготовленій версії, доки ви не підготуєте її знову: це збере код найновішої версії та повторно використає вже перекладені шейдери. Збереження лишаються.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, без очікування запитів</string>
@@ -1186,7 +1186,7 @@
     <string name="home_not_in_version_list">Немає в цій версії додатка: %1$s. Встановіть збірку, яка підтримує їх (їхній перелік є в Налаштування › Про додаток).</string>
     <string name="home_no_pack_found_list">Не знайдено паку: %1$s. Додайте гру окремо, щоб обрати папку її паку.</string>
     <string name="home_not_added_list">Не додано: %1$s</string>
-    <string name="home_both_cards_kept">Інший дамп цієї ж гри вже був у списку, тому збережено обидві картки: %1$s. На сторінці гри › Файли та моди › Вилучити зі списку можна прибрати одну (нічого не видаляється).</string>
+    <string name="home_older_not_added">Гра вже має новішу версію, тому ці старі копії не додано: %1$s. Нічого не видалено.</string>
     <string name="game_backup_or_export_running">Триває резервне копіювання збережень або експорт паку %1$s: дочекайтеся завершення.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">Видалити %1$d елемент?</item>

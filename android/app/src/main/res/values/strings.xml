@@ -124,7 +124,7 @@
     <string name="home_games_added">Games added</string>
     <string name="home_hide_defaults_for_all_games">Hide defaults for all games</string>
     <string name="home_import_save">Import save</string>
-    <string name="home_keep_both">Keep both</string>
+    <string name="home_prepare_newer">Prepare the newer version</string>
     <string name="home_added_to_name">Added to %1$s</string>
     <string name="home_companion_added">%1$s stays a file of its own beside the game, as its update and DLC. The game plays the version it is prepared for until you prepare it again: that builds the newest version’s code and reuses the shaders already translated. Saves stay.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, no query waits</string>
@@ -1273,7 +1273,7 @@
     <string name="home_not_in_version_list">Not in this app version: %1$s. Install a build that includes them (Settings › About lists the games this one has).</string>
     <string name="home_no_pack_found_list">No pack found: %1$s. Add it on its own to pick its pack folder.</string>
     <string name="home_not_added_list">Not added: %1$s</string>
-    <string name="home_both_cards_kept">Another dump of the same game was on the list already, so both cards are kept: %1$s. The game page › Files and mods › Remove from list takes one away (nothing is deleted).</string>
+    <string name="home_older_not_added">Your game already has a newer version, so these older copies were not added: %1$s. Nothing was deleted.</string>
     <string name="game_backup_or_export_running">A save backup or a pack export of %1$s is running: wait for it.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">Remove %1$d item?</item>

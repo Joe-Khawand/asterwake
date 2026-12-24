@@ -718,10 +718,19 @@ public final class GameListJvmTest {
         check(GameList.collapse(none, keyOf, e -> e.ready).equals(List.of(none.get(0))), "used kept");
         List<E> tie = List.of(new E("0400C3F00006E000", "/storage/emulated/0/Switch2/MKW.nup", 0, false), new E("0400C3F00006E000", "/sdcard/Switch2/MKW.nup", 0, false));
         check(GameList.collapse(tie, keyOf, e -> e.ready).equals(List.of(tie.get(1))), "latest kept");
-        // another build of one title, and entries whose build cannot be told, stay
-        List<E> keep = List.of(four.get(0), new E("040074A01BF12000", "/storage/emulated/0/Switch2/old/DKB", 0, false), new E("040074A01BF12000", "/gone/a", 0, false),
-                new E("040074A01BF12000", "/gone/b", 0, false));
-        check(GameList.collapse(keep, keyOf, e -> e.ready).size() == 4, "nothing merged");
+        // an update is the same game: one card, the newest version; entries whose build cannot be told stay
+        E base = new E("0100F43008C44000", "/g/base.nup", 9, false), update = new E("0100F43008C44000", "/g/update.nup", 0, false), other = new E("0100F43008C44000", "/g/other.nup", 1, false);
+        keys.put("/g/base.nup", "0100F43008C44000:0-9410"); keys.put("/g/update.nup", "0100F43008C44000:393216-65bd"); keys.put("/g/other.nup", "0100F43008C44000:393216-77aa");
+        check(GameList.version(keys.get("/g/update.nup")) == 393216 && GameList.version("DKB:458752:e25c") == 458752 && GameList.version("DKB:0:a1dd") == 0 && GameList.version(null) == -1, "version of a key");
+        check(GameList.collapse(List.of(base, update), keyOf, e -> e.ready).equals(List.of(update)) && GameList.collapse(List.of(update, base), keyOf, e -> e.ready).equals(List.of(update)), "newest version kept");
+        check(GameList.collapse(List.of(base, update, other), keyOf, e -> e.ready).equals(List.of(other)), "same version: the one played last");
+        // the older one is prepared, the update is not: the card stays playable, and the update is the one that waits
+        check(GameList.collapse(List.of(base, update), keyOf, e -> e == base).equals(List.of(base)), "playable kept until the update is prepared");
+        check(GameList.newer(List.of(base, update), base, keyOf) == update && GameList.newer(List.of(base, update), update, keyOf) == null, "the waiting update");
+        check(GameList.collapse(List.of(base, update), keyOf, e -> true).equals(List.of(update)), "both prepared: the newest");
+        check(GameList.collapse(List.of(base, update, four.get(0)), keyOf, e -> e.ready).equals(List.of(update, four.get(0))), "another title stays");
+        List<E> keep = List.of(four.get(0), new E("040074A01BF12000", "/gone/a", 0, false), new E("040074A01BF12000", "/gone/b", 0, false));
+        check(GameList.collapse(keep, keyOf, e -> e.ready).size() == 3, "unknown builds are not merged");
         // transitive: a folder, its .nup by one spelling and by another
         List<E> chain = List.of(four.get(0), four.get(2), new E("040074A01BF12000", "/sdcard/Switch2/nup-test//DKB.nup", 9, false));
         check(GameList.collapse(chain, keyOf, e -> e.ready).equals(List.of(chain.get(1))), "transitive");

@@ -111,7 +111,7 @@
     <string name="home_games_added">Eklenen oyunlar</string>
     <string name="home_hide_defaults_for_all_games">Tüm oyunların varsayılanlarını gizle</string>
     <string name="home_import_save">Kaydı içe aktar</string>
-    <string name="home_keep_both">İkisini de tut</string>
+    <string name="home_prepare_newer">Yeni sürümü hazırla</string>
     <string name="home_added_to_name">%1$s oyununa eklendi</string>
     <string name="home_companion_added">%1$s, oyunun güncellemesi ve DLC’si olarak oyunun yanında ayrı bir dosya olarak kalır. Oyun, yeniden hazırlayana kadar hazırlandığı sürümle çalışır: yeniden hazırlama en yeni sürümün kodunu oluşturur ve zaten çevrilmiş gölgelendiricileri yeniden kullanır. Kayıtlar korunur.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, sorgu beklemesi yok</string>
@@ -1172,7 +1172,7 @@
     <string name="home_not_in_version_list">Bu uygulama sürümünde yok: %1$s. Bunları içeren bir sürüm kurun (Ayarlar › Hakkında bu sürümdeki oyunları listeler).</string>
     <string name="home_no_pack_found_list">Paket bulunamadı: %1$s. Paket klasörünü seçmek için onu tek başına ekleyin.</string>
     <string name="home_not_added_list">Eklenmedi: %1$s</string>
-    <string name="home_both_cards_kept">Aynı oyunun başka bir dökümü listede zaten vardı, bu yüzden iki kart da korundu: %1$s. Oyun sayfası › Dosyalar ve modlar › Listeden kaldır birini kaldırır (hiçbir şey silinmez).</string>
+    <string name="home_older_not_added">Oyunun zaten daha yeni bir sürümü var, bu yüzden bu eski kopyalar eklenmedi: %1$s. Hiçbir şey silinmedi.</string>
     <string name="game_backup_or_export_running">%1$s için bir kayıt yedeği veya paket dışa aktarımı sürüyor: bitmesini bekleyin.</string>
     <plurals name="game_remove_n_items">
         <item quantity="one">%1$d öğe kaldırılsın mı?</item>

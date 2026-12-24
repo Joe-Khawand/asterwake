@@ -111,7 +111,7 @@
     <string name="home_games_added">追加済みのゲーム</string>
     <string name="home_hide_defaults_for_all_games">全ゲームのデフォルト設定を隠す</string>
     <string name="home_import_save">セーブをインポート</string>
-    <string name="home_keep_both">両方残す</string>
+    <string name="home_prepare_newer">新しいバージョンを準備</string>
     <string name="home_added_to_name">%1$sに追加しました</string>
     <string name="home_companion_added">%1$sはゲームと同じ場所に更新データやDLCとして別ファイルのまま残ります。再準備するまでは準備済みのバージョンでプレイします。再準備すると最新バージョンのコードをビルドし、変換済みのシェーダーを再利用します。セーブは残ります。</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake、クエリ待ちなし</string>
@@ -1199,7 +1199,7 @@
     <string name="home_not_in_version_list">このアプリのバージョンに含まれていません：%1$s。対象のゲームを含むビルドをインストールしてください（現在含まれるゲームは「設定 › このアプリについて」に表示）。</string>
     <string name="home_no_pack_found_list">パックが見つかりません：%1$s。単独で追加してパックフォルダを選択してください。</string>
     <string name="home_not_added_list">追加できませんでした：%1$s</string>
-    <string name="home_both_cards_kept">同じゲームの別のダンプがすでに一覧にあるため、両方のカードを残しました：%1$s。ゲームのページの「ファイルとMOD › 一覧から削除」で片方を外せます（ファイルは削除されません）。</string>
+    <string name="home_older_not_added">ゲームにはすでに新しいバージョンがあるため、これらの古いコピーは追加しませんでした：%1$s。何も削除していません。</string>
     <string name="game_backup_or_export_running">%1$sのセーブのバックアップまたはパックのエクスポート中です。お待ちください。</string>
     <plurals name="game_remove_n_items">
         <item quantity="other">%1$d項目を削除しますか？</item>
