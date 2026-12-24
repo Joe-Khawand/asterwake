@@ -314,7 +314,6 @@
     X(DM_VK_MAPS_KNOWN,          1, restart, mem, "", 0, "0: a memory pool placed or given back after its protections changed reads /proc/self/maps again") \
     X(DM_VK_MAPS_PERIOD_S,       5, live, mem, "", 0, "=<s>: seconds between two counts of the process's memory maps") \
     X(DM_VK_MAPS_SUBBLOCK,       VKS_AT_USE, restart, mem, "", 0, "Track 4 KiB protection changes within 64 KiB map snapshot blocks") \
-    X(DM_VK_MATCH,               0, restart, shader, "", 0, "1: masks of the lanes that hold one's own value (Ampere's MATCH, 32 shuffles) are made by a loop over the values (docs/reference/shaders.md...") \
     X(DM_VK_MDI_GPU,             1, live, draw, "", 0, "0: reads an indirect-count multi-draw's count on the CPU while recording and makes each record a draw of its...") \
     X(DM_VK_MEMLOG,              VKS_AT_USE, env, mem, "", 0, "=<MiB>: a memory: log line each time the replay's placed pools, images and scratch memory have taken that...") \
     X(DM_VK_MEMU_ARG_ALIGN,      1, live, shader, "", 0, "0: a mesh dispatch through compute reads its indirect arguments from the record's words 3-5, as before: not at a 16-byte boundary...") \
