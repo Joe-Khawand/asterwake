@@ -1786,29 +1786,6 @@ uint64_t vka_mem_sink(void) {
     return bda;   // (kept for the process's life)
 }
 
-// A page of zeros nothing writes: what the page table (vka_gmem_pages) names for an address in no pool. 0 when it could not be made
-uint64_t vka_mem_zero(void) {
-    static uint64_t bda; static int tried; static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-    pthread_mutex_lock(&mu);
-    if (!tried && V.bda) {
-        tried = 1; VkBuffer b = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkMemoryRequirements mr; void *p = NULL;
-        VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 8192, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT};
-        VkMemoryAllocateFlagsInfo af = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT};
-        if (!vk.vkCreateBuffer(V.dev, &bi, NULL, &b)) {
-            vk.vkGetBufferMemoryRequirements(V.dev, b, &mr);
-            VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &af, .allocationSize = mr.size, .memoryTypeIndex = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0)};
-            if (ai.memoryTypeIndex != UINT32_MAX && !vk.vkAllocateMemory(V.dev, &ai, NULL, &mem) && !vk.vkBindBufferMemory(V.dev, b, mem, 0) && !vk.vkMapMemory(V.dev, mem, 0, VK_WHOLE_SIZE, 0, &p)) {
-                memset(p, 0, 8192);
-                VkBufferDeviceAddressInfo bdi = {VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = b};
-                bda = (vk.vkGetBufferDeviceAddress(V.dev, &bdi) + 4095) & ~4095ull;
-                if (bda >> 44) bda = 0;   // (a page number of the table is 32 bits)
-            }
-        }
-        if (!bda) { VRED("raw global memory's page of zeros could not be made: no page table"); if (b) vk.vkDestroyBuffer(V.dev, b, NULL); if (mem) vk.vkFreeMemory(V.dev, mem, NULL); }
-    }
-    uint64_t r = bda; pthread_mutex_unlock(&mu); return r;   // (kept for the process's life)
-}
-
 // What a raw guest pointer can reach, in address order (raw global memory's table, vka_draw.c gmem_map): the placed segments, and the mapped pages of the sparse virtual
 // pools through the segments that hold their physical memory. At most max, the count returned; the placed segments come first when there is no room for all
 int nvn_sparse_runs(uint64_t (*rows)[3], int cap);
