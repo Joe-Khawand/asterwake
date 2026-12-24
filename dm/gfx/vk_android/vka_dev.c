@@ -565,6 +565,7 @@ static int init_once(void) {
       V.memu = e && *e ? strcmp(e, "0") != 0 : !V.task;
     V.memu_many_can = V.memu && f2.features.shaderUniformBufferArrayDynamicIndexing && f2.features.shaderStorageBufferArrayDynamicIndexing;   // (enabled with the rest of f2)
     V.memu_many = vka_memu_many_now();
+    V.cs_join_can = f2.features.shaderUniformBufferArrayDynamicIndexing && f2.features.shaderStorageBufferArrayDynamicIndexing;
       if (V.memu) VLOGQ(dev, "mesh draws through compute (vka_memu.c): %s", e && *e ? "DM_VK_MESH_EMU=1" : V.mesh ? "the device has mesh shaders but no task shaders" : "the device has no mesh shaders (DM_VK_MESH_EMU=0: skipped instead)"); }
     VLOGQ(dev, "mesh shading (NVN2 task and mesh programs): %s", V.task ? "on" : V.mesh ? "mesh shaders only (no taskShader)" : !mesh_ext ? "not on this device" : !x_mesh ? (mesh_qcom ? "off on Qualcomm's driver: mesh draws through compute (its mesh pipelines draw foliage wrong; DM_VK_MESH=1 takes them)" : "off (DM_VK_MESH=0)") : "extension without the mesh stage");
     if (V.mesh) VLOGQ(dev, "mesh shading limits: workgroups mesh %u / task %u invocations, mesh output %u vertices / %u primitives / %u components / %u bytes, task payload %u bytes, mesh shared %u bytes",

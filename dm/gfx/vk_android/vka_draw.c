@@ -5442,8 +5442,9 @@ int vka_is_ndve_key(uint64_t k) {   // first called at a dispatch or for a pipel
 // Buffer textures bound as texel buffers (vka_tbuf.c) too: their views are of the texture's own format, so a float image over an R32_UINT one read the counts it holds converted
 // (Orbitals: Unreal's Niagara draw-argument compute 742f0130cd7af9e4 read a particle count of 75 from its RWBuffer<uint> as 0x37160000, 75 x 2^-23, and wrote that as the
 // instance count of an indexed indirect draw: 924 million quads, a GPU timeout seconds into the first area)
+static int g_cs_typed;   // cs_pipe's last pipeline has retyped images
 static VkPipeline cs_pipe(vka_shader *cs, const vka_layout *lay) {
-    uint64_t um = 0, sm = 0, fm = 0; vka_res *r = g_wk.r[5];
+    uint64_t um = 0, sm = 0, fm = 0; vka_res *r = g_wk.r[5]; g_cs_typed = 0;
     if (VKA_ENV("DM_VK_IMG_RETYPE", 1)) {
         for (int i = 0; i < g_wk.n[5]; i++) {
             if (!r[i].tid || r[i].binding >= 64 || (r[i].dim & (DMSH_VK_DIM_SINT | DMSH_VK_DIM_UINT))) continue;
@@ -5468,7 +5469,7 @@ static VkPipeline cs_pipe(vka_shader *cs, const vka_layout *lay) {
         VkPipeline q = vka_cs_pipeline_img(cs, lay, um, sm);
         if (q) {
             for (int i = 0; i < g_wk.n[5]; i++) if ((r[i].what == VKA_R_IMG || r[i].what == VKA_R_TEX) && r[i].binding < 64 && ((um | sm) >> r[i].binding & 1)) r[i].dim |= um >> r[i].binding & 1 ? DMSH_VK_DIM_UINT : DMSH_VK_DIM_SINT;
-            return q;
+            g_cs_typed = 1; return q;
         }
         if (vka_pso_wait) return VK_NULL_HANDLE;   // being made in the background: the dispatch skipped, not run with the base pipeline
     }
@@ -5702,6 +5703,7 @@ static void disp_count(uint64_t key, uint64_t caller, uint64_t groups) {
     }
     g_dc_drop++;
 }
+static uint64_t g_join_jobs, g_join_disp;   // vka_join.inc
 void vka_disp_census(uint64_t frame) {
     uint64_t nf = frame > g_dc_frame ? frame - g_dc_frame : 0, all = g_dc_drop; int idx[6], n = 0;
     for (int i = 0; i < DC_N; i++) {
@@ -5720,9 +5722,10 @@ void vka_disp_census(uint64_t frame) {
             o += (size_t)snprintf(b + o, sizeof b - o, "%s %016llx from %s+%#llx %.1f a frame (%.0f groups each)", k ? "," : "", (unsigned long long)g_dc[idx[k]].key,
                                   mn, (unsigned long long)off, g_dc[idx[k]].n / (double)nf, g_dc[idx[k]].groups / (double)g_dc[idx[k]].n);
         }
+        if (g_join_disp && o < sizeof b) snprintf(b + o, sizeof b - o, "; %.1f of them ran in %.1f joined ones (DM_VK_CS_JOIN)", g_join_jobs / (double)nf, g_join_disp / (double)nf);
         VLOGQ(perf, "%s", b);
     }
-    memset(g_dc, 0, sizeof g_dc); g_dc_drop = 0; g_dc_frame = frame; g_disp_settled = g_disp_saved = vka_disp_cleared = 0;
+    g_join_jobs = g_join_disp = 0; memset(g_dc, 0, sizeof g_dc); g_dc_drop = 0; g_dc_frame = frame; g_disp_settled = g_disp_saved = vka_disp_cleared = 0;
 }
 // ---------- Dispatch objects (DM_VK_DISP_OBJ, diagnostic) ----------
 // Pokémon Pokopia's compute dispatches grow over a session (dm/games/0400A3A01EE4C000/README.md "Android"): one small chain a frame for every object of its effect system,
@@ -5844,6 +5847,7 @@ static void infl_dump(uint64_t addr, uint64_t n, int binding, uint64_t key) {
     for (uint64_t i = 0; i < (n + 3) / 4; i++) o += snprintf(line + o, sizeof line - o, " %08x", w[i]);
     VLOG("%s", line);
 }
+#include "vka_join.inc"
 void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     enum { skip_dispatch = 1 };
     if (!g_cb || vka_hung() || !draws_on() || !statics()) { COUNT_SKIP(VKS_STATE); return; }
@@ -5878,6 +5882,14 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     VkPipeline p = cs_pipe(sh[5], &lay);   // (from the walk: the retyped pipeline or the base one, only the one dispatched)
     if (vka_hung()) return;   // a hang declared while the pipeline was made (this fork)
     if (!p) { COUNT_SKIP(vka_pso_wait ? VKS_COMPILING : VKS_NO_PIPELINE); if (vks_pipeline_counts(vka_pso_wait)) g_skip_dev[VKS_PIPELINE]++; return; }
+    join_prog *jp = NULL;   // "Jobs of one shader in one dispatch"
+    if (V.cs_join) {
+        static const vka_shader *last; int row = last == sh[5] && !vka_gbar_before(); last = sh[5];
+        if (!dp->ind && dp->x > 0 && dp->y > 0 && dp->z == 1 && !sb && !g_wk.pool[5] && g_wk.n[5] > 0 && !g_cs_typed && vka_crumbs_level() < 3 && !vka_nan_on() && !VKA_ENV("DM_VK_DISPATCH_ORDER", 0) &&
+            !VKA_ENV("DM_VK_DISPATCH_LOG", 0) && !getenv("DM_VK_DISPATCH_SKIP") && !getenv("DM_VK_DISPATCH_SKIP_KEY")) jp = join_find(sh[5], row || V.cs_join > 1);
+        for (int i = 0; jp && i < g_wk.n[5]; i++) if (g_wk.r[5][i].what == VKA_R_GMEM_LOG) jp = NULL;
+        if (vka_join_n && (!jp || J.sh != sh[5] || make_images(d, sh, 1))) vka_join_flush();   // (before anything this one records)
+    }
     if (g_do_nk || g_do_all) dobj_note(sh[5]->key, g_wk.r[5], g_wk.n[5]);   // DM_VK_DISP_OBJ (g_do_nk -1: not read yet)
     ind_note_dispatch(sh[5]->key, g_wk.r[5], g_wk.n[5]);   // DM_VK_IND_PEEK=4: who may write indirect arguments
     {   // DM_VK_BIND_LOG=<hex key>[,…]: the binding records of those compute shaders' dispatches (the first 12 in all) (what each binding is bound to), to follow a pass's inputs and outputs
@@ -6012,6 +6024,15 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
           if (rc) vka_tbuf_refresh_force(g_wk.r[5][i].tid, g_wk.r[5][i].dim, g_cb);
           else vka_tbuf_refresh(g_wk.r[5][i].tid, g_wk.r[5][i].dim, g_cb);   // buffer textures read as images: their copies (vka_tbuf.c; no pass is open)
       } }
+    if (jp && !bisect_drop(sh) && !vka_cap_dry()) {
+        g_sets_dry = 1; int ok = bind_sets(d, sh, &lay, VK_PIPELINE_BIND_POINT_COMPUTE, &c0, 0, NULL); g_sets_dry = 0;
+        if (!ok) { COUNT_SKIP(VKS_BIND); return; }
+        if (join_add(jp, sh[5], &lay, p, (uint32_t)dp->x, (uint32_t)dp->y)) {
+            outputs_written(); crash_dispatch("compute", sh[5]->key); disp_count(sh[5]->key, dp->caller, (uint64_t)dp->x * (uint64_t)dp->y);
+            if (atomic_exchange(&vka_disp_pend, g_cb) == g_cb) g_disp_saved++;
+            g_dispatches++; return;
+        }
+    }
 #if DM_SSBO_DISPATCH_DIAG
     if (g_cs_miss.first > 0) g_cs_miss.first = 0;   // a previous bind failed before its writes completed
 #endif

@@ -142,7 +142,7 @@ typedef struct {
     int mesh, task; uint32_t mesh_inv, task_inv, mesh_out_v, mesh_out_p, task_payload, task_groups, mesh_groups;
     // memu: NVN2 task and mesh draws drawn through compute (vka_memu.c): by default where the device lacks meshShader or taskShader, DM_VK_MESH_EMU=1 on any device, =0
     // never (restart). cs_groups: maxComputeWorkGroupCount[0]
-    int memu, memu_many, memu_many_can; uint32_t cs_groups;   // memu_many: what the run started with (the prepared forms); vka_memu_many_now: the live value
+    int memu, memu_many, memu_many_can, cs_join, cs_join_can; uint32_t cs_groups;   // memu_many: what the run started with (the prepared forms); vka_memu_many_now: the live value. cs_join: DM_VK_CS_JOIN (live, vka_dispatch), cs_join_can: the device can
     int cache_ctl;                                  // pipelineCreationCacheControl (core 1.3): a pipeline may be asked for with FAIL_ON_PIPELINE_COMPILE_REQUIRED (vka_pso.c cs_obtain's cache-only try)
     int gpl;                                        // graphics pipeline libraries with fast linking (VK_EXT_graphics_pipeline_library): a pipeline the cache lacks is linked from stage libraries at once, the optimized one made in the background (vka_pso.c)
     uint32_t max_push, max_vin_bindings, subgroup_size, subgroup_min, subgroup_max, subgroup_stages;   // subgroup_stages: VkShaderStageFlags with subgroup operations
@@ -584,6 +584,7 @@ void vka_xp_ts(VkCommandBuffer cb, int site);   // DM_VK_XP_TS experiment (vka_t
 // replay records the barrier after a dispatch only before other GPU work in the same command buffer (vka_disp_settle). Any full barrier recorded into it meanwhile settles it
 extern _Atomic(VkCommandBuffer) vka_disp_pend;
 void vka_disp_settle(VkCommandBuffer cb);
+extern int vka_join_n; void vka_join_flush(void);   // dispatches held to run in one (vka_join.inc): how many, and record them now (the replay thread)
 void vka_disp_census(uint64_t frame);   // the dispatches since the last call by shader and call site, one log line (vka_exec.c's statistics, every 1,800 frames)
 void vka_dobj_census(uint64_t frame);   // DM_VK_DISP_OBJ: the dispatch objects line(s), every DM_VK_DISP_OBJ_EVERY frames (vka_draw.c)
 // DM_VK_GPUPROF (vka_gprof.c): GPU timestamps between the steps of a profiled frame
@@ -700,6 +701,7 @@ typedef struct vka_shader {
     _Atomic uint8_t first_group;        // a compute shader: 1 its first workgroup sets up memory for the others, 2 it does not, 0 not read yet (vka_shader_first_group)
     uint8_t fcomp[8];                   // a pixel shader: the components of each colour output its module can write (vka_spv_fout_comps), for the write mask; all 0xf when not read
     struct vka_memu_sh *memu_d;         // a task / mesh shader drawn through compute: its layout and compute / vertex forms (vka_memu.c), made at its first draw
+    uint8_t joined;                     // a compute shader's form for several jobs in one dispatch (vka_join.inc)
     uint8_t memu;                       // such a form itself: 1 a mesh shader as compute (the arena, records and push constant in its layout), 3 a task shader as compute (those
                                         // and the occlusion test's buffer, VKA_MEMU_OCC_BINDING), 2 a generated vertex shader (the arena)
     uint8_t memu_pair;                  // a compute form that runs two of the draw's workgroups in one (vka_memu_pair.inc): VKA_MEMU_F_PAIR_MESH / _TASK in the draw's record
