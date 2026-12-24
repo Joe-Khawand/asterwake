@@ -37,6 +37,7 @@ static inline uint64_t vka_memu_tag(int i) {
 }
 vka_memu_sh *vka_memu_of(struct vka_shader *s);                 // NULL: s cannot be drawn through compute (logged)
 struct vka_shader *vka_memu_cs_of(struct vka_shader *s, int gl, int soa);   // its compute form (soa: component-major, a mesh shader's only), NULL = not made (logged)
+int vka_memu_many_now(void);   // DM_VK_MEMU_MANY as it is set now (live)
 struct vka_shader *vka_memu_many_of(struct vka_shader *s, int gl);   // its compute form for several draws in one dispatch (V.memu_many), NULL = none (quiet: its draws keep dispatches of their own)
 struct vka_shader *vka_memu_form_of(struct vka_shader *s, int i);     // the form of key tag i
 struct vka_lyh;

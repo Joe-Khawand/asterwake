@@ -94,10 +94,11 @@ static int many_fits(const vka_shader *s) {
     }
     const VkPhysicalDeviceLimits *l = &V.props.limits; const unsigned most = VKA_MEMU_MANY_MAX;
     if (ub + sb > VKA_MEMU_MANY_BINDS) return 0;
-    if (V.memu_many > 1) return 1;   // (a test: the Mac's drivers take more buffers than the limits they give)
+    if (vka_memu_many_now() > 1) return 1;   // (a test: the Mac's drivers take more buffers than the limits they give)
     return ub * most <= l->maxPerStageDescriptorUniformBuffers && ub * most <= l->maxDescriptorSetUniformBuffers &&
            sb * most + 4 <= l->maxPerStageDescriptorStorageBuffers && sb * most + 4 <= l->maxDescriptorSetStorageBuffers && (ub + sb) * most + 4 <= l->maxPerStageResources;
 }
+int vka_memu_many_now(void) { return V.memu_many_can ? VKA_ENV("DM_VK_MEMU_MANY", 0) : 0; }
 static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int many, int trial) {
     if (many && !many_fits(s)) return NULL;
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
@@ -163,7 +164,7 @@ vka_shader *vka_memu_cs_of(vka_shader *s, int gl, int soa) {
     return v;
 }
 vka_shader *vka_memu_many_of(vka_shader *s, int gl) {
-    vka_memu_sh *d = V.memu_many ? vka_memu_of(s) : NULL; if (!d) return NULL;
+    vka_memu_sh *d = V.memu_many || vka_memu_many_now() ? vka_memu_of(s) : NULL; if (!d) return NULL;
     gl = gl && (s->e->flags & DMSH_VK_F_GL_DEPTH);
     pthread_mutex_lock(&g_mu); vka_shader *have = d->many[gl]; int no = d->many_no; pthread_mutex_unlock(&g_mu);
     if (have || no) return have;

@@ -316,7 +316,7 @@ static void memu_group(int st) {
         if (most < 2 || MG.n == VKA_MEMU_GROUPS_MAX) continue;
         vka_shader *sh[VKA_NSTAGE] = {[5] = vka_memu_many_of(st == 6 ? a->ts : a->ms, st == 7 && !vka_depth_zero() && !V.clip_ctl)};
         memu_grp *g = &MG.g[MG.n]; *g = (memu_grp){.cs = sh[5], .st = st, .at = MG.members};
-        if (!g->cs || g->cs->memu_pair != own->memu_pair || !vka_layout_of(sh, 1, &g->lay) || !(g->p = V.memu_many > 1 ? vka_cs_pipeline(g->cs, &g->lay) : vka_cs_pipeline_spare(g->cs, &g->lay))) continue;
+        if (!g->cs || g->cs->memu_pair != own->memu_pair || !vka_layout_of(sh, 1, &g->lay) || !(g->p = vka_memu_many_now() > 1 ? vka_cs_pipeline(g->cs, &g->lay) : vka_cs_pipeline_spare(g->cs, &g->lay))) continue;
         MG.n++; MG.members += most;
         uint32_t *args = (uint32_t *)MB.rec.ptr + VKA_MEMU_GROUPS + 4 * (MG.n - 1); args[0] = 0; args[1] = 1; args[2] = 0; args[3] = 0;
         for (int j = i; j < MB.o.n && g->room < most; j++) {
@@ -518,7 +518,7 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
         }
         memu_restart(); occ_prepare();
         MG.n = MG.members = 0;
-        if (V.memu_many) { memu_group(6); memu_group(7); }
+        if (vka_memu_many_now()) { memu_group(6); memu_group(7); }   // (a batch is grouped here once: a live change counts from the next one)
         vka_barrier(g_cb);
         occ_build();
         MB.setup = memu_helper(0); memu_bar(0);

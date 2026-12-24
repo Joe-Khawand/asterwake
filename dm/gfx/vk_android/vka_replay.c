@@ -2,7 +2,7 @@
 // presented frame with the live one. It is dm/gfx/tests/nvn_replay.m (the Mac's) on the Vulkan replay: the same chunk walk and record relocation (nvn_capture.c), the replay's own
 // mtl_* entry points (vka_*.c) and hle_nvn.c's side tables through two setters. It lives in libnxhost.so (nxhost_replay); android/host/nxreplay.c is the executable that runs it
 // from adb shell (android/TESTING.md "Frame capture and replay"):
-//   nxreplay <capture> [--warm n] [--repeat n] [--max-pixels n] [--check-pools] [--png path | --no-png] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]
+//   nxreplay <capture> [--warm n | --sets file] [--repeat n] [--max-pixels n] [--check-pools] [--png path | --no-png] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]
 // --warm n: n replays in one process, each after the one before (pipelines and images made by the first are kept: the steady-state time); --repeat n: n fresh processes.
 // Each replay prints the submissions' CPU time (recording: mtl_sub_begin to vkQueueSubmit), the frame's GPU time (timestamps), the wall time to the last fence and the draws.
 // --list: the textures the frame's records name, with their images; --dump: PNGs of those serials' level 0; --dump-rt: of every colour image the GPU wrote among them;
@@ -245,14 +245,44 @@ static int copy_file(const char *from, const char *to) {
 }
 static uint64_t mono(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 extern uint64_t vka_n_rp;
+// --sets <file>: one line a replay, "<name> [KEY=VALUE ...]" or "<name> -": switches compared on one frame in one process (live switches alone: a restart switch keeps what the process
+// started with). A key another line names has its value from the start of the process. The name is printed before the switches change, so a hang or crash has its cause as the last line
+enum { SETS_MAX = 512, SET_KEYS = 32 };
+static char *g_set[SETS_MAX]; static int g_nset, g_nskey; static struct { char k[64]; char *was; } g_skey[SET_KEYS];
+void nxhost_env_changed(void);
+static int set_key(const char *w) {   // KEY of "KEY=VALUE" is known from now on; 0: not that form, or too many
+    const char *e = strchr(w, '='); size_t n = e ? (size_t)(e - w) : 0; if (!n || n >= sizeof g_skey[0].k) return 0;
+    for (int i = 0; i < g_nskey; i++) if (!strncmp(g_skey[i].k, w, n) && !g_skey[i].k[n]) return 1;
+    if (g_nskey == SET_KEYS) return 0;
+    snprintf(g_skey[g_nskey].k, sizeof g_skey[0].k, "%.*s", (int)n, w); const char *v = getenv(g_skey[g_nskey].k); g_skey[g_nskey++].was = v ? strdup(v) : NULL;
+    return 1;
+}
+static int sets_read(const char *path) {   // the replays it asks for, 0: not usable
+    FILE *f = fopen(path, "r"); if (!f) return 0;
+    char l[1024], w[1024], *sv; int ok = 1;
+    while (ok && fgets(l, sizeof l, f)) {
+        l[strcspn(l, "\r\n")] = 0; if (!*l || *l == '#') continue;
+        snprintf(w, sizeof w, "%s", l); ok = g_nset < SETS_MAX && strtok_r(w, " ", &sv);
+        for (char *t; ok && (t = strtok_r(NULL, " ", &sv));) ok = !strcmp(t, "-") || set_key(t);
+        if (ok) g_set[g_nset++] = strdup(l);
+    }
+    fclose(f); return ok ? g_nset : 0;
+}
+static void sets_use(int n, int replay) {
+    char w[1024], *sv; snprintf(w, sizeof w, "%s", g_set[n]); printf("replay %d: set %s\n", replay, strtok_r(w, " ", &sv)); fflush(stdout);
+    for (int i = 0; i < g_nskey; i++) { if (g_skey[i].was) setenv(g_skey[i].k, g_skey[i].was, 1); else unsetenv(g_skey[i].k); }
+    for (char *t; (t = strtok_r(NULL, " ", &sv));) { char *e = strchr(t, '='); if (e) { *e = 0; setenv(t, e + 1, 1); } }
+    nxhost_env_changed();
+}
 
 __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) {
-    const char *path = NULL, *png = NULL, *maxpx_arg = "0", *dump = NULL, *outdir = NULL; int repeat = 1, warm = 1, index = 1, nopng = 0, list = 0, dump_rt = 0, dump_gpu = 0, flip = -1, sync = 0, check_pools = 0;
+    const char *path = NULL, *png = NULL, *maxpx_arg = "0", *dump = NULL, *outdir = NULL, *sets = NULL; int repeat = 1, warm = 1, index = 1, nopng = 0, list = 0, dump_rt = 0, dump_gpu = 0, flip = -1, sync = 0, check_pools = 0;
     setvbuf(stdout, NULL, _IOLBF, 0); crash_install();
-#define USAGE "usage: %s <capture> [--warm n] [--repeat n] [--max-pixels n] [--check-pools] [--png path | --no-png] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]\n"
+#define USAGE "usage: %s <capture> [--warm n | --sets file] [--repeat n] [--max-pixels n] [--check-pools] [--png path | --no-png] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]\n"
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--repeat") && i + 1 < argc) { repeat = atoi(argv[++i]); if (repeat < 1) repeat = 1; }
         else if (!strcmp(argv[i], "--warm") && i + 1 < argc) { warm = atoi(argv[++i]); if (warm < 1) warm = 1; }
+        else if (!strcmp(argv[i], "--sets") && i + 1 < argc) sets = argv[++i];
         else if (!strcmp(argv[i], "--png") && i + 1 < argc) png = argv[++i];
         else if (!strcmp(argv[i], "--no-png")) nopng = 1;
         else if (!strcmp(argv[i], "--max-pixels") && i + 1 < argc) maxpx_arg = argv[++i];
@@ -317,6 +347,9 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     head_get(head, hn, "title", title, sizeof title); head_get(head, hn, "chain", chain, sizeof chain); head_get(head, hn, "commit", commit, sizeof commit);
     head_get(head, hn, "frame", frame, sizeof frame); head_get(head, hn, "build", build, sizeof build); head_get(head, hn, "backend", backend, sizeof backend);
     if (strcmp(backend, "vulkan")) RFAIL("the capture is of the %s replay: this replayer replays Android captures (DM_NVN_CAPTURE on the phone)", backend);
+#ifdef DM_GENERIC_HOST
+    if (!*dm_generic.title_id) snprintf(dm_generic.title_id, sizeof dm_generic.title_id, "%s", title);   // the app's host for every game (libnxhost_generic.so) takes any game's capture
+#endif
     if (strcmp(title, DM_GAME_ID)) RFAIL("the capture is of %s, this replayer is built for %s", title, DM_GAME_ID);
     if (!cap_layout_matches(lay, ln)) RFAIL("the capture's record layout differs from this build's (nvn_obj.h changed since the capture): capture again");
     if (!head_get(head, hn, "iface", v, sizeof v) || atoi(v) != VCAP_IFACE) RFAIL("the capture's shader interface hashes are of another kind: capture again");
@@ -338,6 +371,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
                 char sv[1100], sp[1100]; snprintf(sv, sizeof sv, "%s.lib", v); snprintf(sp, sizeof sp, "%s.lib", pc); copy_file(sv, sp);   // its library stamp (vka_pso.c)
             } }
     }
+    if (sets && (repeat > 1 || !(warm = sets_read(sets)))) RFAIL("%s: not a list of switch sets (at most %d lines and %d keys, without --repeat)", sets, SETS_MAX, SET_KEYS);   // after apply_env: the live run's values are the start values
     if (!vka_init()) RFAIL("no Vulkan device");
     int origin_ll = head_get(stat, sn, "origin_ll", v, sizeof v) ? atoi(v) : 1;
     mtl_set_origin_lower_left(origin_ll);
@@ -423,6 +457,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
                 if (e > o) { dm_guest_write_prepare(rp_rg[r].mem + o, (size_t)(e - o)); memcpy(rp_rg[r].mem + o, rp_rg[r].orig + o, (size_t)(e - o)); restored += e - o; o = e; }
                 else o += 4096;
             }
+        if (sets) sets_use(rep, index + rep);
         if (rep) printf("replay %d: %.1f MB of pool memory restored to the capture's in %.0f ms\n", index + rep, restored / 1048576.0, (mono() - tr0) / 1e6);
         uint64_t fill0 = g_fill_n, prep_ns = 0, tw0 = 0;
         for (uint32_t s = 1; s <= nsub; s++) {
