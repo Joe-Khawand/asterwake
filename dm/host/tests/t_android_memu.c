@@ -13,6 +13,7 @@
 #include "../../gfx/vk_android/vka_memu_sink.h"
 #include "../../gfx/vk_android/vka_spvpatch.h"
 #include "../../gfx/vk_android/vka_shlib.h"
+#include "../../gfx/vk_android/vka_selftest_spv.h"
 #include "memu/memu_fixtures.h"
 #include <dirent.h>
 #include <stdio.h>
@@ -502,6 +503,15 @@ static void t_many(const uint32_t *w, size_t n, const char *tag) {   // draws th
     CHECK(!vka_memu_many(w, n, &mn, err, sizeof err) && err[0], "%s: a module that was not converted is refused", tag);
     free(m); free(o);
 }
+static void t_join(void) {   // ordinary jobs in one dispatch: a shader that never read its workgroup gets it; a binding that is the same for all stays; a push constant is refused
+    char err[256] = ""; const size_t n = sizeof SPV_FILL_COMP / 4; size_t on = 0;
+    for (int same = 0; same < 4; same++) {
+        uint32_t *o = vka_spv_many(SPV_FILL_COMP, n, (uint64_t)same, &on, err, sizeof err);
+        CHECK(o && validate(o, on, "join") && count_op(o, on, 28) - count_op(SPV_FILL_COMP, n, 28) == 2 - (same & 1) - (same >> 1), "join, bindings kept %d: valid, an array for each other buffer (%s)", same, err); free(o);
+    }
+    uint32_t *c = vka_memu_cs(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, 0, &on, err, sizeof err);
+    CHECK(c && !vka_spv_many(c, on, 0, &on, err, sizeof err) && err[0], "join: a shader with a push constant is refused"); free(c);
+}
 static uint32_t shared_words(const uint32_t *w, size_t n) {   // the length of the workgroup array
     uint32_t p = 0, a = 0, c = 0;
     for (size_t i = 5; i < n; i += w[i] >> 16) if ((w[i] & 0xffff) == 59 && w[i + 3] == 4) p = w[i + 1];
@@ -538,6 +548,7 @@ int main(void) {
     t_sink();
     t_pair(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, "pair_mesh"); t_pair(MEMU_TASK, sizeof MEMU_TASK / 4, "pair_task");
     t_many(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, "many_mesh"); t_many(MEMU_TASK, sizeof MEMU_TASK / 4, "many_task");
+    t_join();
     t_vstore();
     char err[256]; vka_memu_layout L; size_t on;
     if (vka_memu_layout_of(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_tri");
