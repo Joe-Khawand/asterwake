@@ -1290,6 +1290,12 @@ static int64_t img_serve(mount_t *m, int64_t k, const char *path) {
 }
 // Xbox button labels (DM_XBOX_LABELS=1, below h_fs_GetFileOpenMode): a font archive the game opens is served patched from memory; -1 when it is not one or the patch did not apply
 static int labels_open(const char *path, int mode);
+// With DM_FS: every change of a file, in order, with the game's call site (a file that ends up empty or short is found by what the game asked for)
+static void fs_change(const char *op, const char *path, int fd, int64_t n, void *lr) {
+    module_t *m = lr ? module_of(lr) : NULL;
+    LOG("fs %s [%.2fs] %s %d: %lld bytes, called from %s+%#llx", op, (now_ns() - g_t0_ns) / 1e9, path, fd, (long long)n, m ? m->name : "host", m ? (unsigned long long)((uint8_t *)lr - m->base) : 0ull);
+}
+#define FS_CHANGE(op, path, fd, n) do { if (g_flag.fs) fs_change(op, path, fd, n, dm_bigstack_caller(__builtin_return_address(0))); } while (0)
 HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Result, h_fs_OpenFile, uint64_t *out, const char *path, int mode) { dm_thread_service_request(); SDK_PATH(path, h_fs_OpenFile, "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", out, path, mode);
     if (!(mode & (MODE_READ | MODE_WRITE))) return RES_BAD_OPEN_MODE;
     pthread_once(&g_fslog_once, fslog_init);
@@ -1314,6 +1320,7 @@ HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Re
         if (g_flag.fs) LOG("fs open [%.2fs] %s mode=%d → image entry %lld", (now_ns() - g_t0_ns) / 1e9, path, mode, (long long)k);
         return RES_OK;
     }
+    FS_CHANGE("asks to open", path, -1, mode);
     int writes = mode & (MODE_WRITE | MODE_APPEND);
     HP_EX(path, 0, writes);
     if (writes) RW();
@@ -1408,8 +1415,6 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
     }
     return RES_OK;
 }
-// With DM_FS: every change of a file, in order, with the game's call site (a file that ends up empty or short is found by what the game asked for)
-#define FS_CHANGE(op, path, fd, n) do { if (g_flag.fs) LOG("fs %s [%.2fs] %s %d: %lld bytes, called from %p", op, (now_ns() - g_t0_ns) / 1e9, path, fd, (long long)(n), __builtin_return_address(0)); } while (0)
 HLE_FORCE("_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", "fsp-srv → pwrite(2)", Result, h_fs_WriteFile, uint64_t h, int64_t off, const void *buf, size_t sz, const void *opt) { dm_thread_service_request(); SDK_FILE(h, h_fs_WriteFile, "_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", h, off, buf, sz, opt); h = FH_IN(h);
     if (!h) return RES_FAIL;
     if (!sz) return RES_OK;
@@ -1459,7 +1464,7 @@ HLE_FORCE("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", "fsp-srv → ftruncate(2)
     if (!ftruncate((int)h, sz)) { FS_CHANGE("set size", "fd", (int)h, sz); return RES_OK; }
     return change_err("ftruncate", "fd", txn);
 }
-HLE_FORCE("_ZN2nn2fs9FlushFileENS0_10FileHandleE", "fsp-srv; host writes are already in the page cache, flushing is a no-op", Result, h_fs_FlushFile, uint64_t h) { dm_thread_service_request(); SDK_FILE(h, h_fs_FlushFile, "_ZN2nn2fs9FlushFileENS0_10FileHandleE", h); (void)h; return RES_OK; }
+HLE_FORCE("_ZN2nn2fs9FlushFileENS0_10FileHandleE", "fsp-srv; host writes are already in the page cache, flushing is a no-op", Result, h_fs_FlushFile, uint64_t h) { dm_thread_service_request(); SDK_FILE(h, h_fs_FlushFile, "_ZN2nn2fs9FlushFileENS0_10FileHandleE", h); FS_CHANGE("flush", "fd", (int)FH_IN(h), 0); return RES_OK; }
 HLE_FORCE("_ZN2nn2fs9CloseFileENS0_10FileHandleE", "fsp-srv → close(2)", void, h_fs_CloseFile, uint64_t h) { dm_thread_service_request();
     if (SDK_FH(h)) { __typeof__(&h_fs_CloseFile) f = SDK_FN(h_fs_CloseFile, "_ZN2nn2fs9CloseFileENS0_10FileHandleE"); if (f) f(h); return; }
     h = FH_IN(h);
