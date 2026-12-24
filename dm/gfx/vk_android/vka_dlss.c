@@ -271,7 +271,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
     float sharp = VKA_ENVF("DM_VK_DLSS_SHARP", 15); sharp = sharp < 0 ? 0 : sharp > 100 ? 100 : sharp; sharp /= 100;
     float jsx = VKA_ENVF("DM_VK_DLSS_JX", 1), jsy = VKA_ENVF("DM_VK_DLSS_JY", 1);
     float jx = o->jitter[0] * jsx, jy = o->jitter[1] * jsy;
-    const float ldr = vka_dlss_range(o->flags, 0.02f), range = ldr > 0 ? ldr : 1;
+    const float ldr = vka_dlss_range(o->flags, 0.02f), pre = ldr > 0 ? vka_dlss_pre(o) : 1, range = ldr > 0 ? ldr : 1;   // the history without the game's pre-exposure, which can change every frame
     const char *how = "";
     if (mode == 3) {
         const tex_t *dt = o->tex[DLSS_DEPTH], *mt = o->tex[DLSS_MOTION];
@@ -308,7 +308,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / (float)iw * sg, (o->mv[1] ? o->mv[1] : 1.0f) / (float)ih * sg};
             float rst = (o->reset || f) ? 1.0f : 0.0f;
             struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk, range; int32_t dbase[2], mbase[2], pad[14]; } pc3 = {{(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
-                T.vrej, T.vlo, T.vk, range, {o->base[DLSS_DEPTH][0], o->base[DLSS_DEPTH][1]}, {o->base[DLSS_MOTION][0], o->base[DLSS_MOTION][1]}, {0}};
+                T.vrej, T.vlo, T.vk, range / pre, {o->base[DLSS_DEPTH][0], o->base[DLSS_DEPTH][1]}, {o->base[DLSS_MOTION][0], o->base[DLSS_MOTION][1]}, {0}};
             _Static_assert(offsetof(__typeof__(pc3), dbase) == 56 && offsetof(__typeof__(pc3), mbase) == 64, "gsr2_convert.comp rectangle bases");
             int m = D.m ^ 1;
             { VkImageView in[4] = {dv, cv, mv, dv}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GCONV, in, sm, D.ycc.view, D.mda[m].view, &pc3, iw, ih); }
@@ -346,7 +346,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
         uint32_t tw = s->w >> sl ? s->w >> sl : 1, th = s->h >> sl ? s->h >> sl : 1;
         struct { uint32_t con0[4]; int32_t size[2], itm, enc; float abase[2], ascale[2], arcp[2], lo[2], hi[2], range; int32_t pad[13]; } pr = {{fbits(sharp), 0, 0, 0}, {ow, oh}, 1, enc,
             {sx + jx, sy + jy}, {(float)iw / ow, (float)ih / oh}, {1.0f / tw, 1.0f / th},
-            {sx + 0.5f, sy + 0.5f}, {sx + iw - 0.5f, sy + ih - 0.5f}, mode == 3 ? range : 1, {0}};
+            {sx + 0.5f, sy + 0.5f}, {sx + iw - 0.5f, sy + ih - 0.5f}, mode == 3 ? range / pre : 1, {0}};
         _Static_assert(sizeof pr == 128 && offsetof(__typeof__(pr), lo) == 56 && offsetof(__typeof__(pr), range) == 72, "dlss_rcas.comp push constants");
         VkImageView in[4] = {D.e.view, cv}; VkSampler sm[4] = {D.ns, D.ls}; dpass(cb, P_RCAS, in, sm, D.r.view, VK_NULL_HANDLE, &pr, ow, oh);
     }

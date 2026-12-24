@@ -71,7 +71,7 @@ static struct {
     VkBuffer ubo; VkDeviceMemory ubo_mem; uint8_t *ubo_map; uint32_t ring;
     f3_res *res;
     int first, parity;
-    int32_t prev_rs[2], prev_us[2]; float prev_jitter[2], phase_count, frame_index;
+    int32_t prev_rs[2], prev_us[2]; float prev_jitter[2], phase_count, frame_index, prev_pre;
     struct timespec last;
 } F;
 
@@ -264,7 +264,7 @@ static void clear(VkCommandBuffer cb, VkImage img, float v0, float v1) {
 
 // FSR multiplies the colour by its exposure before the squeeze and divides after it; its own exposure (about 0.1 for a dark scene) is for HDR input. See vka_dlss_range
 #define FSR3_LDR_RANGE 0.01f
-int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst, int enc, vka_img *depth, vka_img *motion, const p_dlss_t2t *o, uint32_t flags) {
+int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst, int enc, vka_img *depth, vka_img *motion, const p_dlss_t2t *o, const p_dlss *g) {
     const p_copy_t2t *c = &o->c;
     const NVNcopyRegion *s = &c->sr, *d = &c->dr;
     if (!src || !dst || !depth || !motion || src == dst) { VRED_ONCE("FSR 3.1: the evaluation lacks %s", !depth ? "depth" : !motion ? "motion vectors" : "colour"); return 0; }
@@ -349,7 +349,8 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     else if (phases < F.phase_count) F.phase_count -= 1;
     k.jitter_phase_count = F.phase_count;
     k.delta_time = dt_ms / 1000.f > 1 ? 1 : dt_ms < 0 ? 0 : dt_ms / 1000.f;
-    k.delta_pre_exposure = 1; k.view_space_to_meters = 1;
+    const float pre = vka_dlss_pre(g);
+    k.delta_pre_exposure = reset ? 1 : pre / F.prev_pre; F.prev_pre = pre; k.view_space_to_meters = 1;
     F.frame_index = reset ? 0 : F.frame_index + 1; k.frame_index = F.frame_index;
     k.velocity_factor = 1; k.reactiveness_scale = 1; k.shading_change_scale = 1; k.accumulation_added_per_frame = 1.f / 3; k.min_disocclusion_accumulation = -1.f / 3;
     memcpy(F.prev_rs, k.render_size, 8); memcpy(F.prev_us, k.upscale_size, 8); memcpy(F.prev_jitter, k.jitter, 8);
@@ -387,7 +388,7 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     if (reset) { clear(cb, R->acc[p].img, 0, 0); clear(cb, R->info.img, -1, 1); }
     vka_barrier(cb);
 
-    VkImageView exposure = vka_dlss_range(flags, FSR3_LDR_RANGE) > 0 ? R->ldr.view : R->info.view, cur_luma = R->luma[p].view;
+    VkImageView exposure = vka_dlss_range(g->flags, FSR3_LDR_RANGE) > 0 ? R->ldr.view : R->info.view, cur_luma = R->luma[p].view;
 #define MIP(l) R->spd.lv[(l) < R->spd.levels ? (l) : R->spd.levels - 1]
     { VkImageView v[] = {vmv, vdep, vcol, R->dmv.view, R->ddepth.view, R->prev_depth.view, R->farthest.view, cur_luma};
       pass(cb, P_PREP, v, dc(rw, 8), dc(rh, 8), off); }
