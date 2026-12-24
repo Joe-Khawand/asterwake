@@ -148,6 +148,31 @@ static void g_answer(void) {
     free(t); free(x);
 }
 
+// The GPU time a game reads from two timestamp reports of a frame, with a wait for the other queue between them. With "Hold full resolution" on (hle_oe.c dm_auto_hold) it has to look
+// short however the frame was cut, or the game's own dynamic resolution shrinks the scene; without it, it is the real time
+void nxhost_env_changed(void);
+static void gt_hold(int on) { setenv("DM_VK_TS_PCT", on ? "100" : "99", 1); nxhost_env_changed(); }   // (main sets DM_SCENE_HOLD=1; any share but 100 turns the hold off)
+static double gt_first, gt_last;   // (ms)
+static double gt_frame(int cut) {   // -> ms between the frame's first and last report
+    static uint64_t frame = 1000; uint64_t *r = (uint64_t *)(base + O_SY + 256); memset(r, 0, 32); NVNevent e, f; sy_event(&e, sy_ev(), 0); sy_event(&f, sy_ev(), 0); const uintptr_t a = O_SY + 512 + (uintptr_t)base; mtl_set_frame(++frame);
+    begin(); P(nvnCommandBufferClearBuffer)(&cmd, a, 4, 1); P(nvnCommandBufferReportCounter)(&cmd, NVN_COUNTER_TYPE_TIMESTAMP_TOP, (uintptr_t)r);
+    if (cut == 1) {   // (a signal before the wait: without one the submission waits whole, before its first report)
+        P(nvnCommandBufferSignalEvent)(&cmd, &f, NVN_EVENT_SIGNAL_MODE_WRITE, NVN_EVENT_SIGNAL_LOCATION_BOTTOM, 0, 1); P(nvnCommandBufferWaitEvent)(&cmd, &e, NVN_EVENT_WAIT_MODE_EQUAL, 1);
+    } else if (cut == 2) { sy_send(&queue, &cmd); usleep(60000); begin(); }
+    P(nvnCommandBufferClearBuffer)(&cmd, a + 4, 4, 2); P(nvnCommandBufferReportCounter)(&cmd, NVN_COUNTER_TYPE_TIMESTAMP, (uintptr_t)(r + 2)); sy_send(&queue, &cmd);
+    if (cut == 1) { usleep(60000); sy_begin2(); P(nvnCommandBufferSignalEvent)(&cmd2, &e, NVN_EVENT_SIGNAL_MODE_WRITE, NVN_EVENT_SIGNAL_LOCATION_BOTTOM, 0, 1); sy_send(&queue2, &cmd2); }
+    P(nvnQueueFinish)(&queue); gt_first = (double)P(nvnDeviceGetTimestampInNanoseconds)(&dev, (NVNcounterData *)r) / 1e6; gt_last = (double)P(nvnDeviceGetTimestampInNanoseconds)(&dev, (NVNcounterData *)(r + 2)) / 1e6; return gt_last - gt_first;
+}
+static void g_gputime(void) {
+    static const char *const how[] = {"in one piece", "cut at a wait for the other queue", "in two submissions"}; sy_two(); gt_frame(0);
+    for (int c = 0; c < 3; c++) {
+        gt_hold(0); double real = gt_frame(c); gt_hold(1); double held = gt_frame(c), f1 = gt_first, l1 = gt_last, again = gt_frame(c);
+        T(real >= (c ? 50 : 0) && real < 500, "a frame %s: the game reads %.1f ms of GPU time, expected %s", how[c], real, c ? "at least the 60 ms pause" : "a time");
+        T(held >= 0 && held <= 4.01 && again >= 0 && again <= 4.01, "a frame %s with the resolution held: the game reads %.1f and %.1f ms of GPU time, expected at most 4", how[c], held, again);
+        T(gt_first >= l1 && gt_first - f1 >= (c ? 50 : 0), "a frame %s with the resolution held: the next one starts %.1f ms after its start and %.1f ms after its end, expected the real time", how[c], gt_first - f1, gt_first - l1);
+    }
+}
+
 // ---------- Buffers rewritten between uses ----------
 static void g_reuse(void) {
     const uintptr_t u = (uintptr_t)(base + O_SY), src = (uintptr_t)(base + O_BUF); NVNtexture *t = rt32(); const int N = 16;

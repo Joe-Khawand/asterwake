@@ -550,6 +550,21 @@ static uint64_t seg_time(uint64_t done, uint64_t back, uint64_t floor) {
     uint64_t t = done > back ? done - back : 0;
     return t > floor ? t : floor;
 }
+// What a report shows of its real time t: all of it, or, while the game's dynamic resolution is held (or with DM_VK_TS_PCT), only a share of what passed since the first report of its
+// game frame, however many submissions and commits the frame has: one cut at a GPU wait lands its first and last report with different commits, each with a real completion time, and
+// inside a commit alone nothing is left to shorten. Times never run backwards: a later frame starts later, and the share grows with t.
+// ponytail: a game that presents between its first and its last report would show the real time; none is known. A frame over a second starts again, so the clock goes on in a load
+static uint64_t report_ns(uint32_t frame, uint64_t t) {
+    static struct { uint64_t t; uint32_t frame; } first[8]; static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    int pct = VKA_ENV("DM_VK_TS_PCT", 100), held = pct == 100 ? dm_auto_hold() : 0; uint64_t most = UINT64_MAX;
+    if (held == 3 || (held && !vka_scene_plain())) { pct = HOLD_PCT; most = HOLD_MS * 1000000ull; }
+    if (pct < 0 || pct >= 100) return t;
+    pthread_mutex_lock(&mu);
+    unsigned k = frame % 8; if (first[k].frame != frame || !first[k].t || t > first[k].t + 1000000000ull) { first[k].frame = frame; first[k].t = t; }
+    uint64_t t0 = first[k].t; pthread_mutex_unlock(&mu);
+    uint64_t d = t > t0 ? (t - t0) * (uint64_t)pct / 100 : 0;
+    return t0 + (d < most ? d : most);
+}
 static int seg_ts(void) {
     if (g_seg < 0) { g_seg = seg_mode(getenv("DM_NVN_GPU_TS"), DM_GAME_GPU_TS_SUBMISSION);
                      VLOGQ(perf, "counter timestamps: %s (profile key gpu_timestamps; DM_NVN_GPU_TS=segment / submission)", g_seg ? "GPU time of their place in the submission" : "one time for the whole submission"); }
@@ -674,10 +689,10 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
     // report's type, address and time relative to the completion (negative: earlier), as written into memory below
     static _Atomic int tslog = -1; int tsl = atomic_load(&tslog); if (tsl < 0) { tsl = VKA_ENV("DM_VK_TS_LOG", 0); atomic_store(&tslog, tsl); }
     if (tsl > 0) { char b[700], lb[160]; int k = 0, nt = 0, shown = 0; uint64_t first = 0, last = 0; lb[0] = 0;
-        for (int i = 0, q = 0; i < n; i++) if (ops[i].kind == 2) { uint64_t tk = ticks; double gms = -1; if (ops[i].v && g_sqp && q < nq) { gms = (double)(tmax - gq[q]) * g_sq_ns / 1e6; tk = nvn_timestamp_from_ns(seg_time(g, (uint64_t)((double)(tmax - gq[q]) * g_sq_ns), ts_floor)); } q += ops[i].v ? 1 : 0;
+        for (int i = 0, q = 0; i < n; i++) if (ops[i].kind == 2) { uint64_t tk = nvn_timestamp_from_ns(report_ns(ops[i].mode, g)); double gms = -1; if (ops[i].v && g_sqp && q < nq) { gms = (double)(tmax - gq[q]) * g_sq_ns / 1e6; tk = nvn_timestamp_from_ns(report_ns(ops[i].mode, seg_time(g, (uint64_t)((double)(tmax - gq[q]) * g_sq_ns), ts_floor))); } q += ops[i].v ? 1 : 0;
             if (ops[i].type != NVN_COUNTER_TYPE_TIMESTAMP && ops[i].type != NVN_COUNTER_TYPE_TIMESTAMP_TOP) continue;
             uint64_t ns = nvn_timestamp_to_ns(tk); if (!nt) first = ns; last = ns; nt++;
-            char one[160]; snprintf(one, sizeof one, " [%s %#llx %+.2f%s%s slot %d gpu-%.2f]", ops[i].type == NVN_COUNTER_TYPE_TIMESTAMP_TOP ? "top" : "bot", (unsigned long long)ops[i].addr, ((double)ns - (double)nvn_timestamp_to_ns(ticks)) / 1e6, ops[i].v ? "" : " completion", "", ops[i].v ? (int)((ops[i].v - 1) / SEGQ) : -1, gms);
+            char one[160]; snprintf(one, sizeof one, " [%s %#llx %+.2f%s frame %u slot %d gpu-%.2f]", ops[i].type == NVN_COUNTER_TYPE_TIMESTAMP_TOP ? "top" : "bot", (unsigned long long)ops[i].addr, ((double)ns - (double)nvn_timestamp_to_ns(ticks)) / 1e6, ops[i].v ? "" : " completion", ops[i].mode, ops[i].v ? (int)((ops[i].v - 1) / SEGQ) : -1, gms);
             if (shown < 4) { shown++; k += snprintf(b + k, sizeof b - (size_t)k, "%s", one); } snprintf(lb, sizeof lb, "%s", one); }
         if (nt && atomic_fetch_sub(&tslog, 1) > 0) VLOG("ts log: submission completes at %.2f ms, %d timestamp reports spanning %.2f ms (%s):%s ... last%s", fmod((double)g / 1e6, 100000.0), nt, (double)(last - first) / 1e6, g_sqp ? "segment" : "submission", b, lb); }
     for (int i = 0, q = 0; i < n; i++) {
@@ -692,8 +707,8 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
             continue;
         }
         if (ops[i].kind == 2 && ops[i].v) {   // a segment timestamp: the completion time less the GPU time from this report to the last
-            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); int pct = VKA_ENV("DM_VK_TS_PCT", 100); int held = pct == 100 ? dm_auto_hold() : 0; if (held == 3 || (held && !vka_scene_plain())) { back /= 100 / HOLD_PCT; if (back > HOLD_MS * 1000000ull) back = HOLD_MS * 1000000ull; } else if (pct >= 0 && pct < 100) back = back * (uint64_t)pct / 100; uint64_t tk = nvn_timestamp_from_ns(seg_time(g, back, ts_floor)), tt = ops[i].type;
-            uint64_t rec[2] = {DM_GAME_RENDER_COND ? 0 : tk, tk}; (void)tt;
+            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns), tk = nvn_timestamp_from_ns(report_ns(ops[i].mode, seg_time(g, back, ts_floor)));
+            uint64_t rec[2] = {DM_GAME_RENDER_COND ? 0 : tk, tk};
             rc_store(&ops[i], rec); continue;
         }
         if (ops[i].kind == 1) { volatile uint32_t *v = (volatile uint32_t *)(uintptr_t)ops[i].addr; if (ops[i].mode == NVN_EVENT_SIGNAL_MODE_ADD) __atomic_fetch_add(v, ops[i].v, __ATOMIC_RELEASE); else __atomic_store_n(v, ops[i].v, __ATOMIC_RELEASE);
@@ -701,7 +716,8 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
         else {
             // A timestamp report's counter: the time, or 0 under render_cond (as on the GPU, nvn_mtl.m rc_value). Samples passed not counted (oq_report: DM_VK_OCCLUSION=0, no query
             // pool, no reset before it, no GPU): 1, so occlusion culling keeps everything visible
-            uint64_t t = ops[i].type, rec[2] = {t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP ? (DM_GAME_RENDER_COND ? 0 : ticks) : t == NVN_COUNTER_TYPE_SAMPLES_PASSED ? 1 : tfc_read(t), ticks};
+            uint64_t t = ops[i].type; int ts = t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP; uint64_t tk = ts ? nvn_timestamp_from_ns(report_ns(ops[i].mode, g)) : ticks;
+            uint64_t rec[2] = {ts ? (DM_GAME_RENDER_COND ? 0 : tk) : t == NVN_COUNTER_TYPE_SAMPLES_PASSED ? 1 : tfc_read(t), tk};
             rc_store(&ops[i], rec);
         }
     }
@@ -4695,7 +4711,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             if (!counted) {
                 static uint64_t told; if (t < 64 && t != NVN_COUNTER_TYPE_TIMESTAMP && t != NVN_COUNTER_TYPE_TIMESTAMP_TOP && t != NVN_COUNTER_TYPE_SAMPLES_PASSED && !(tfc_type(t) && vka_tf_enabled()) && !(told >> t & 1)) { told |= 1ull << t; VRED("counter type %llu is not counted: its reports read 0", (unsigned long long)t); }
                 unsigned id = DM_GAME_RENDER_COND == 2 && (t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP) ? rc_reserve(ad) : 0;
-                post((pop){2, 0, q, (uint32_t)t, ad, q ? atomic_load(&g_slot_use[g_sq_base / SEGQ]) : 0, id});
+                post((pop){2, (uint32_t)vka_rp_frame(), q, (uint32_t)t, ad, q ? atomic_load(&g_slot_use[g_sq_base / SEGQ]) : 0, id});
             }
             if (DM_GAME_RENDER_COND) rc_note(ad, t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP ? RCK_TS : !counted ? RCK_CONST : sg.fresh ? RCK_OQ : RCK_OQC, sg.q0, sg.q1 - sg.q0, sg.lost);
             if (atomic_load_explicit(&g_synclog, memory_order_relaxed) > 0) VLOG("sync report: frame %llu type %llu at draw %llu of the submission, part %d, recording at %.2f ms", (unsigned long long)g_frame,

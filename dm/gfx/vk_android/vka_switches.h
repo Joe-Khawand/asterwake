@@ -565,7 +565,7 @@
     X(DM_VK_TL_POLL,             0, live, sync, "", 0, "1: the host's waits for the replay timeline (completion thread, present) read the counter every 0.25 ms...") \
     X(DM_VK_TSCAL,               0, live, sync, "16", 0, "=<n>: for the next n submissions, one gpu clock: line with the host's times beside the GPU's own (vka_exec.c...") \
     X(DM_VK_TS_LOG,              0, restart, sync, "", 0, "=<n>: logs the first n submissions that carry timestamp reports (ts log lines): the completion time, how many...") \
-    X(DM_VK_TS_PCT,              100, live, sync, "", 1, "=<pct>: the share of the measured GPU time a game's timestamp reports show (0: none), to switch a dynamic resolution between its sizes in one run") \
+    X(DM_VK_TS_PCT,              100, live, sync, "", 1, "=<pct>: the share of a frame's measured GPU time a game's timestamp reports show (0: none), to switch a dynamic resolution between its sizes in one run") \
     X(DM_VK_TS_TICK,             1, live, sync, "", 0, "0: keeps the driver's timestampPeriod. By default the five-window estimate in vka_tstick.h replaces the...") \
     X(DM_VK_TU_UBWC_HINT,        1, restart, dev, "", 0, "0: Turnip on an Adreno 740 does not get FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=<1|0> from the system...") \
     X(DM_VK_UBWC,                1, live, tex, "", 0, "0: every colour image is MUTABLE_FORMAT without a format list, as before (any view format; no UBWC...") \
