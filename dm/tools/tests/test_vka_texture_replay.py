@@ -3425,6 +3425,7 @@ int main(void) {
         code = r"""
 #include <assert.h>
 #include "vka_texlimit.h"
+#include <stdatomic.h>
 typedef struct {
     struct { uint64_t size; } L;
     struct { int width, height; } d;
@@ -3432,12 +3433,17 @@ typedef struct {
     unsigned levels, layers, depth;
     char *mem;
     uint64_t gpu_first, gpu_last, gpu_until, last_frame, wr_frame, wr_prev, wr_run, kept_ns;
-    uint64_t drawn_seq;
-    int gpu_again, gpu_pfb, sup_again, gpu_owned;
+    uint64_t drawn_seq, wseq;
+    int twin, gpu_again, gpu_pfb, sup_again, gpu_owned;
 } vka_img;
 enum { VKA_SUP_BIND = 1, VKA_SUP_CLEAR, VK_FORMAT_R32_SFLOAT };
 static int frame = 50;
-static uint64_t g_gwseq = 1;
+static uint64_t g_gwseq = 1, g_wseq;
+// Twin images off, as by default: no image is one, so nothing walks the live images
+#define live_first(mem, k) ((void)(k), (vka_img *)NULL)
+#define live_next(im, mem, k) ((vka_img *)NULL)
+#define twin_pair(a, b) 0
+static _Atomic uint32_t g_tgen;
 #define drawn_watch(im) ((void)0)
 #define vka_rp_fence() (100 + frame)
 #define vka_frame() frame
@@ -3464,7 +3470,7 @@ int main(void) {
     vka_img next = {.mem=data, .L={512}, .sup_again=1, .wr_frame=35, .gpu_first=135};
     mark(&next, VKA_SUP_BIND);
     assert(!overwritten(&old, &next));
-    assert(next.gpu_owned && next.sup_again);
+    assert(next.gpu_owned && next.sup_again && next.wseq == 1 && !old.wseq);   // each write is numbered
     gpu_written(&next);
     mark(&next, VKA_SUP_BIND);
     assert(!next.sup_again && overwritten(&old, &next));

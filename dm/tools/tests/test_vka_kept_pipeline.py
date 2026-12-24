@@ -149,7 +149,7 @@ int main(int argc, char **argv) {
 def queue_worker(pso):
     start = pso.index('static void *as_main(')
     job = pso[pso.index('typedef struct as_job {'):pso.index('static _Atomic uint64_t g_as_queued')]
-    take = pso[pso.index('        pthread_mutex_lock(&g_as_mu);', start):pso.index('        if (j->load', start)]
+    take = pso[pso.index('        pthread_mutex_lock(&g_as_mu);', start):pso.index('        const vka_shader *pre = j->cs', start)]
     account = pso[pso.index('        if (!needed) {', pso.index('        gate_leave(tok);', start)):]
     return MOCK.split('static void busy_wait(')[0].replace('lookups, publish,', 'lookups,') + job + r"""
 #include "vka_psogate.h"
