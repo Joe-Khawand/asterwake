@@ -61,7 +61,7 @@ extern void plat_sha256(const void *, size_t, uint8_t[32]);
 enum { NVN2_CAPTURE_SIZE = 0xd8 };
 typedef struct { uint8_t key[8], variant[8], ctl[NVN2_CAPTURE_SIZE]; uint32_t size; } prog_t;
 typedef struct { const vka_shlib *obj; } vka_lyh;
-static int g_lib_empty, reads;
+static int vka_importing, g_lib_empty, reads;
 static vka_shlib g_lib;
 static vka_lyh g_ly;
 static vka_lyh *vka_ly_get(vka_lyh *h) { return h->obj ? h : NULL; }

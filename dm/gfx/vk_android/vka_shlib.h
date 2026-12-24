@@ -51,6 +51,12 @@ static inline uint64_t vka_shlib_mod_off(const dmsh_vk_module *m) { return (uint
 static inline const uint8_t *vka_shlib_c1(const vka_shlib *L, const dmsh_vk_entry *e) { return e->c1_len ? L->blob + vka_shlib_c1_off(e) : NULL; }
 // The module's SPIR-V words, decompressed when stored with zstd: malloc'd (the caller frees), *nbytes its size. NULL with err on a bad module
 uint32_t *vka_shlib_spirv(const vka_shlib *L, const dmsh_vk_module *m, size_t *nbytes, char *err, size_t errn);
+// Where the vertex shaders' set-0 bindings start: 0 as the library has them, or VKA_VS_LAST, behind every other stage's range (vka_pso.c vka_order_init, before the first
+// shader). vka_shlib_spirv then gives a vertex module with its set-0 bindings moved there; whoever takes a vertex entry's binding records moves them too (vka_shader.c make_new)
+enum { VKA_VS_LAST = 5 * DMSH_VK_STAGE_BINDINGS };   // (compute has the vertex range, so this one is free; the hosts' own bindings of vertex stages start at 381)
+extern uint32_t vka_vs_base;
+// Adds `add` to the binding of every variable of a vertex module's descriptor set 0, in place; the number moved, 0 for a module of another stage
+int vka_shlib_move_vertex(uint32_t *w, size_t nw, uint32_t add);
 // The device's VkSubgroupFeatureFlags (vka_dev.c, once known): a profile edit whose module declares a subgroup capability outside them is not applied (vka_shlib_spirv).
 // Until it is called every edit applies, as before
 void vka_shlib_device_subgroup_ops(uint32_t ops);

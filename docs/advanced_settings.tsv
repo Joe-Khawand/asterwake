@@ -855,6 +855,7 @@ DM_VK_PFB_SPV_DIR	internal	Diagnostics			text			both						test harness
 DM_VK_PICTURE_ASPECT	developer	Graphics			text			both							
 DM_VK_PICTURE_SIZE	developer	Graphics			text			both							
 DM_VK_PIPE_CODE	developer	Diagnostics			text			both							
+DM_VK_PIXEL_FIRST	developer	Performance			text		as the stored shader parts were made; 1 for a new store	both							
 DM_VK_PLACED	developer	Diagnostics			text			both							
 DM_VK_PLACED_PROBE	developer	Graphics			text			both							
 DM_VK_PLACE_GRANULE_MB	developer	Diagnostics			text			both							

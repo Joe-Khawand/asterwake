@@ -403,6 +403,7 @@
     X(DM_VK_PREDICT_MB,          1024, restart, pso, "", 0, "=<MiB> (default 1024): the most the boot predictions' store (DM_VK_PREDICT, <cache>.pstore) keeps on disk; nothing of it stays in memory") \
     X(DM_VK_PREDICT_STOP_MS,     120000, live, pso, "", 0, "=<ms> (default 120000): the longest the boot hold waits after Skip or its end for the builds of the hold still compiling...") \
     X(DM_VK_PREFAULT,            VKS_AT_USE, restart, mem, "", 0, "0: placed maps are not faulted in after placing; a diagnostic to measure whether the driver needs it") \
+    X(DM_VK_PIXEL_FIRST,         VKS_AT_USE, restart, pso, "", 0, "0 / 1: the pixel shader's descriptors come before the vertex shader's, so a pixel shader's library is made once for all vertex shaders it is drawn with; default 1 in a new store of shader parts, else as the store was made") \
     X(DM_VK_PRE_LAYOUT,          V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, pso, "", 0, "0 / 1: a vertex shader's library is made with its own bindings alone, once for all pixel shaders it is drawn with; default 1 on Turnip, 0 elsewhere (outside the Vulkan rules)") \
     X(DM_VK_PREPARE,             1, restart, pso, "", 0, "0: no boot hold: the prewarm list (vk_pipelines-<driver>.keys and the profile's seed,...") \
     X(DM_VK_PREPARE_CACHED,      0, restart, pso, "", 0, "1: the boot hold (DM_VK_PREPARE) only loads the pipelines the driver's cache holds; one whose shader parts are...") \

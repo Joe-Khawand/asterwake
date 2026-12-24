@@ -746,6 +746,12 @@ static void g_parts(void) {
     CHECK((q = fopen(set, "w"))); fputs("DM_VK_OTHER=1\n", q); fclose(q); CHECK((q = fopen("cursor.parts", "w"))); fputs("1 0000000000000000 3 9 0\n", q); fclose(q);
     int n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "parts: the first draw of a pair made before play covers %d pixels, expected %d", n, W * H);
     { unsigned d = 0, all = 0; CHECK((q = fopen("cursor.parts", "r"))); T(fscanf(q, "1 %*x %u %u", &d, &all) == 2 && d == 3 && all == 9, "parts: play leaves the record of an open pass at %u of %u, expected 3 of 9", d, all); fclose(q); }
+    {   // the order of the bindings: a store with parts keeps its own, only an import's new one gets the pixel shader's first
+        static const char *const made[] = {"DM_VK_OTHER=1\n", "DM_VK_OTHER=1\npixel bindings first\n"}; char moved[1120]; int got[4], ip = vka_importing;
+        vka_importing = 1; for (int i = 0; i < 2; i++) { CHECK((q = fopen(set, "w"))); fputs(made[i], q); fclose(q); got[i] = vka_parts_order(); }
+        snprintf(moved, sizeof moved, "%s.away", ix); CHECK(!rename(ix, moved)); got[2] = vka_parts_order(); vka_importing = 0; got[3] = vka_parts_order(); vka_importing = ip; CHECK(!rename(moved, ix));
+        T(got[0] == 0 && got[1] == 1 && got[2] == 1 && got[3] == 0, "parts: pixel bindings first %d in an older store, %d in a store made so, %d in an import's new one, %d without one in play; expected 0 1 1 0", got[0], got[1], got[2], got[3]);
+    }
     CHECK((q = fopen(set, "w"))); fwrite(was, 1, z0, q); fclose(q);
     { uint64_t k[2] = {KEY(S_VS), KEY(S_FS2)}; vka_pso_libs_ahead(1, k, 2); char l[4096]; for (int i = 0; i < 500; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "1 loaded from the store")) break; } }   // (the game sets the program while it loads)
     int mods = g_drawmods; n = join_first(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "parts: the second pair's covers %d pixels, expected %d", n, W * H);
