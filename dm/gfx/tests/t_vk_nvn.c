@@ -1081,6 +1081,7 @@ static int prepare(const char *path, int pairs, int workers, const char *list) {
 #include "t_vk_nvn_calls.h"
 
 int main(int argc, char **argv) {
+    setenv("DM_SCENE_HOLD", "0", 0);   // held (automatic by default), a game reads a tenth of the time between its reports: group time wants the real one
     if ((argc == 5 || argc == 6) && !strcmp(argv[1], "prepare")) { setenv("DM_VK_PSO_ASYNC", "2", 1); return prepare(argv[2], atoi(argv[3]), atoi(argv[4]), argv[5]); }
     setenv("DM_VK_ZSHARE_BIND_MB", "4", 0);
     setenv("DM_SCENE_HOLD", "1", 0);   // (read once: the group gputime)

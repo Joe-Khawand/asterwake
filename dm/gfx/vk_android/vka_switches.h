@@ -103,6 +103,7 @@
     X(DM_VK_D16_ARRAY_UBWC,      0, restart, tex, "", 0, "1: D16 depth arrays that are drawn into and sampled keep their compression on the Adreno 740 with Turnip too") \
     X(DM_VK_DEAD_DRAWS,          1, live, draw, "", 0, "0: draws that change nothing (no colour, depth, stencil or memory write, no query counting) are drawn all the same...") \
     X(DM_VK_DEPTH_BOUNDS,        1, restart, dev, "", 0, "0: ignores NVN's depth bounds (nvnCommandBufferSetDepthBounds), as before they were applied; by default a...") \
+    X(DM_VK_SAMPLE_POS,          1, restart, dev, "", 0, "0: ignores a game's own sample positions and draws with the standard ones; by default used where the device has VK_EXT_sample_locations") \
     X(DM_VK_DEVICE_FAULT,        VKS_AT_USE, restart, sync, "", 0, "0: leaves VK_EXT_device_fault off; by default, on a device that has it, a lost device's fault report (the...") \
     X(DM_VK_DIRECT_POOLS,        1, live, tex, "", 0, "Resolve direct descriptors against the pools selected by the executing queue") \
     X(DM_VK_DISPATCH_LOG,        0, live, draw, "", 0, "1: logs one line per dispatch (its index in the frame, shader key, groups, workgroup size, shared memory,...") \

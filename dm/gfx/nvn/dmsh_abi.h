@@ -42,8 +42,6 @@
 #define DMSH_C0_SAMPLE_TABLE 0x620       // pixel stage: GLSLC's sample position table, one byte per (pixel of the location grid, sample): x and y in 1/16 pixel, low and high nibble
 #define DMSH_C0_SAMPLE_BYTES 16          // bytes of that table
 #define DMSH_C0_SAMPLE_INFO 0x630        // pixel stage: the table's index words: sample index mask, log2 of the sample count, grid x mask (also the shift of y), grid y mask (Metroid Prime Remastered)
-#define DMSH_C0_DRAW_NUMBER 0x648        // graphics stages: the draw's number in its multi-draw (gl_DrawID), 0 for other draws
-#define DMSH_C0_MESH_GROUPS 0x8e0        // graphics stages: x, y, z of a mesh draw in three dimensions (nvnCommandBufferDrawMeshTasks3D); its shaders split their flat workgroup number with them
 #define DMSH_C0_BASE_INSTANCE 0x644      // graphics stages: the draw's base instance, which GLSLC adds to Maxwell's instance ID (Pokémon Legends: Z-A's occlusion boxes)
 
 // Binding kinds: the "kind" of each binding in a shader's <key>_b.json, as the build writes it and the host reads it (nvn_refl.m turns each into an NVN_RB_* code, nvn_refl.h)

@@ -62,7 +62,7 @@ static void g_order(void) {
     begin(); P(nvnCommandBufferSignalEvent)(&cmd, &e, NVN_EVENT_SIGNAL_MODE_WRITE, NVN_EVENT_SIGNAL_LOCATION_BOTTOM, 0, 40); P(nvnCommandBufferSignalEvent)(&cmd, &e, NVN_EVENT_SIGNAL_MODE_ADD, NVN_EVENT_SIGNAL_LOCATION_BOTTOM, 0, 2); w[0] = w[1] = 0; P(nvnCommandBufferReportValue)(&cmd, 0x12345678, a); submit();
     T(P(nvnEventGetValue)(&e) == 42, "SignalEvent, write 40 and add 2: %u", P(nvnEventGetValue)(&e)); T(w[0] == 0x12345678 && !w[1], "ReportValue: %#x %#x", w[0], w[1]);
     // A sync: not reached before it is fenced; reached once the queue's work is done, which has then arrived in memory
-    CHECK(P(nvnSyncInitialize)(&s, &dev)); T(P(nvnSyncWait)(&s, 0) == NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED, "a sync never fenced is reached");
+    CHECK(P(nvnSyncInitialize)(&s, &dev)); T(P(nvnSyncWait)(&s, 0) == NVN_SYNC_WAIT_RESULT_FAILED, "a wait on a sync never fenced does not fail");
     begin(); P(nvnCommandBufferClearBuffer)(&cmd, a, 256, 77); send(&queue, &cmd); P(nvnQueueFenceSync)(&queue, &s, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0); P(nvnQueueFlush)(&queue); T(done(P(nvnSyncWait)(&s, 5 * SEC)) && w[63] == 77, "QueueFenceSync, then SyncWait: the work before it wrote %u, expected 77", w[63]);
     T(P(nvnSyncWait)(&s, 0) == NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED, "a reached sync asked again is not reached"); P(nvnSyncFinalize)(&s); P(nvnQueueFinish)(&queue);
     // The first queue waits for the event; the second one, for the first one's sync. How: the wait and the fence as queue calls or as commands

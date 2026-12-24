@@ -6,6 +6,9 @@
 #include <stdint.h>
 #include "../nvn/nvn_push.h"
 #include "../nvn/dmsh_abi_vk.h"
+// Driver constant words (bank 0) next to dmsh_abi.h's. They are here because that file is part of the translator's version: a change there makes every game prepare again
+#define DMSH_C0_DRAW_NUMBER 0x648        // graphics stages: the draw's number in its multi-draw (gl_DrawID), 0 for other draws
+#define DMSH_C0_MESH_GROUPS 0x8e0        // graphics stages: x, y, z of a mesh draw in three dimensions (nvnCommandBufferDrawMeshTasks3D); its shaders split their flat workgroup number with them
 
 // The two otherwise mutually exclusive class bits identify an R64ui storage image.
 static inline int vka_r64_image(uint8_t dim) {
