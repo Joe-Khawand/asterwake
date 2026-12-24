@@ -129,6 +129,25 @@ static void g_alias(void) {
     uint64_t h = handle(t, NULL, nearest()); sy_look(h); P(nvnTextureFinalize)(t); memset(base + off, 0x33, 64 * K); free(t); t = sy_tex(&pool, off, NVN_FORMAT_RGBA8, 0); uint32_t g = sy_look(handle(t, NULL, nearest())); T(g == sy_word(0x33), "a texture made again on its storage with other texels: sampled %#x, expected 0x33333333", g); P(nvnTextureFinalize)(t); free(t);
 }
 
+// What the CPU writes before it answers, read by work after the wait: indirect arguments (quads: converted ahead of the pass), constants and texels. The same event each time, so that
+// from the second time on the replay records past the wait while the CPU has not answered yet
+static void g_answer(void) {
+    NVNevent e, f; NVNtexture *t = rt32(), *x = TEX(NVN_FORMAT_RGBA8); uint8_t *tm = (uint8_t *)(uintptr_t)P(nvnTextureGetTextureAddress)(x); uint64_t xh = handle(x, NULL, nearest());
+    float *v = (float *)(base + O_BUF); static const float q[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}; for (int i = 0; i < 4; i++) { v[4 * i] = q[i][0]; v[4 * i + 1] = q[i][1]; v[4 * i + 2] = 0; v[4 * i + 3] = 1; }
+    uint32_t *arg = (uint32_t *)(base + O_SY + 256); const uintptr_t ind = (uintptr_t)arg, u = ind + 256; sy_event(&e, sy_ev(), 0); sy_event(&f, sy_ev(), 1);
+    for (uint32_t k = 1; k <= 4; k++) {
+      for (int i = 0; i < 2; i++) { arg[4 * i] = i ? 0 : 4; arg[4 * i + 1] = 1; arg[4 * i + 2] = arg[4 * i + 3] = 0; } for (int c = 0; c < 4; c++) ((float *)u)[c] = 0.5f; memset(out(16 * K), 0xEE, K);
+      begin(); P(nvnCommandBufferWaitEvent)(&cmd, &f, NVN_EVENT_WAIT_MODE_EQUAL, 1); states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSA, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f);
+      P(nvnCommandBufferBindUniformBuffer)(&cmd, NVN_SHADER_STAGE_FRAGMENT, 0, u, 256); attr_state(NVN_FORMAT_RGBA32F, 16, (uintptr_t)v, 64);
+      P(nvnCommandBufferSetScissor)(&cmd, 0, 0, 1, H); P(nvnCommandBufferDrawArraysIndirect)(&cmd, NVN_DRAW_PRIMITIVE_QUADS, ind); P(nvnCommandBufferWaitEvent)(&cmd, &e, NVN_EVENT_WAIT_MODE_EQUAL, k);
+      P(nvnCommandBufferSetScissor)(&cmd, 1, 0, 1, H); P(nvnCommandBufferDrawArraysIndirect)(&cmd, NVN_DRAW_PRIMITIVE_QUADS, ind + 16); P(nvnCommandBufferSetScissor)(&cmd, 0, 0, W, H); read_rt(t, 0);
+      sy_fresh(); fetch(S_CSF, xh, 0, 0, W, 16 * K); sy_send(&queue, &cmd);
+      usleep(20000); arg[4] = 4; for (int c = 0; c < 4; c++) ((float *)u)[c] = (float)k; memset(tm, (int)(0x20 * k), W * H * 4); P(nvnEventSignal)(&e, NVN_EVENT_SIGNAL_MODE_WRITE, k); P(nvnQueueFinish)(&queue);
+      float g = px(0, 1, 5)[0]; T(g == (float)k, "answer %u: the indirect quads after the wait drew %g, expected %u (arguments and constants the CPU wrote before it)", k, g, k);
+      T(sy_rgba8(16 * K) == sy_word(0x20 * (int)k), "answer %u%s holds %#x, expected %#x", k, k < 3 ? ": the texture read after the wait" : ", recorded ahead of it: the texture read after the wait", sy_rgba8(16 * K), sy_word(0x20 * (int)k)); }
+    free(t); free(x);
+}
+
 // ---------- Buffers rewritten between uses ----------
 static void g_reuse(void) {
     const uintptr_t u = (uintptr_t)(base + O_SY), src = (uintptr_t)(base + O_BUF); NVNtexture *t = rt32(); const int N = 16;

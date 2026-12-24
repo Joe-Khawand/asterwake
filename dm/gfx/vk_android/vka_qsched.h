@@ -49,6 +49,7 @@ typedef struct qs_sub {
     uint64_t wait_fence;                                  // nvnQueueWaitSync: the fence its queue's later work waits for
     void *job;                                            // a present, handed to qs.job in its queue's order
     int hi, resumed; qs_cont cont;                        // replay goes on at handle hi (at cont when resumed)
+    int cpu;                                              // the CPU ended its last park: what it wrote before that belongs to the rest of this submission
     int wkind; volatile uint32_t *word; uint32_t mode, value; uint64_t wfence, t_park;   // the wait it is parked at: 1 event, 2 fence
     int w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // its first wait when no event signal comes before it (1 event, 2 sync; 0 none): asked before replay
     volatile uint32_t *gword; uint32_t gmode, gvalue;                                    // the wait it was gated at last (asked again when the replay reaches it: passes)
@@ -289,7 +290,8 @@ static inline int qs_poll(qs *sc) {
                 n++; moved = 1; continue;
             }
             if (!ok) continue;
-            if (s->wkind == 1) qs_gw_note(sc, s->word, qs_by_memory(sc, s->word));
+            s->cpu = s->wkind == 1 && qs_by_memory(sc, s->word);
+            if (s->wkind == 1) qs_gw_note(sc, s->word, s->cpu);
             sc->n_release++; n++; moved = 1;
             if (sc->note) sc->note(sc->ctx, 1, s);
             qs_drain_queue(sc, q);

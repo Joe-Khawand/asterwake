@@ -347,7 +347,7 @@ static int qs_run_cb(void *c, qs_sub *s) {
     (void)c; int parked;
     do {
         vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
-        vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont(s->resumed || s->hi > 0); vka_rp_next_fence(s->fence); vka_rp_sub_begin();
+        vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont((s->resumed || s->hi > 0) && !s->cpu); s->cpu = 0; vka_rp_next_fence(s->fence); vka_rp_sub_begin();
         parked = g_cut; g_cut = 0; g_stg_cur = s->stg; g_stg_at = 0;
         if (parked && qs_wait_event(&g_qs, (volatile uint32_t *)s->word, s->mode, s->value)) parked = s->wkind = 0;   // asked again, with nothing recorded before it: gated now
         while (!parked && s->hi < s->nh) {

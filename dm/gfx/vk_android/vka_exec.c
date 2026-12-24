@@ -1009,7 +1009,8 @@ static void replay_nice(void) {
 // the texture work of a submission's start (vka_tex_prepare: re-uploads of textures the CPU wrote, the texture pool's table, the scans over every live image) was done at
 // its first part, at or after the game submitted it, and the CPU's writes since belong to the game's later submissions, whose own start takes them. Done again at each
 // continuation it cost Mario Kart World 1.8.0, which parks 6 times a frame (5 of them after a cut), ~0.7 ms each on the Adreno 840 phone: 9 submissions a frame
-// instead of 4, texture prepare 6.8 ms a frame instead of 3.9
+// instead of 4, texture prepare 6.8 ms a frame instead of 3.9. Only a wait the CPU ended is different: what it wrote before its signal is for the commands after the
+// wait, so that part's start does the texture work again (vka_worker.c, qs_sub.cpu)
 static void sh_save(unsigned slot) {   // the slot's last use is done: its segment timestamps are read before its queries are reset
     uint32_t use = atomic_load(&g_slot_use[slot]); int nq = g_slot_nq[slot];
     if (!g_sqp || !use || nq <= 0) return;
@@ -4796,6 +4797,7 @@ int vka_rp_signals(void) { for (int i = 0; i < g_npost; i++) if (g_post[i].kind 
 void vka_rp_gate(uint64_t g, VkEvent ev) {
     if (g_cb && vka_hung()) abandon_recording();
     if (g_cb && g_nx < NCHUNK && g_stat_ops > g_sub_ops0) { vka_disp_settle(g_cb); vka_rp_end(); chunk(); }
+    mdx_write(); qdx_write();   // (indirect arguments copied ahead across the wait: the CPU may write them before it ends it)
     if (g > g_gate_next) g_gate_next = g;   // (two gates before a submission: the later one, as gates open in order)
     if (g_cb && ev) {   // (outside a pass: a wait with the host stage may not be in one)
         vka_rp_end();
