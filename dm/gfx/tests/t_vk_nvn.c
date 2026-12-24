@@ -25,9 +25,19 @@ extern const char *nvn_names[NVN_NFUNC];
 static PFNNVNDEVICEGETPROCADDRESSPROC gpa;
 static NVNdevice dev;
 #define CHECK(x) do { if (!(x)) { printf("ERROR line %d: %s\n", __LINE__, #x); fflush(stdout); _exit(120); } } while (0)
-static void *proc(const char *n) { void *f = (void *)gpa(&dev, n); if (!f) printf("missing %s\n", n); CHECK(f); return f; }
+static uint64_t nothing(void) { return 0; }
+// T_DROP=<name>: that call does nothing and answers 0, which some check must notice (a call no check misses is not proven by this test). T_NAMES=1: every call the test makes, by name
+static void *proc(const char *n) { static const char *drop, *names; static int once; if (!once++) { drop = getenv("T_DROP"); names = getenv("T_NAMES"); }
+    if (names) printf("CALL %s\n", n); if (drop && !strcmp(drop, n)) return (void *)nothing;
+    void *f = (void *)gpa(&dev, n); if (!f) printf("missing %s\n", n); CHECK(f); return f; }
 #define P(name) ((NVNT_##name)proc(#name))
 
+#ifdef __APPLE__
+int _NSGetExecutablePath(char *, uint32_t *);
+static int own_path(char *p, uint32_t n) { return !_NSGetExecutablePath(p, &n); }
+#else
+static int own_path(char *p, uint32_t n) { ssize_t k = readlink("/proc/self/exe", p, n - 1); if (k > 0) p[k] = 0; return k > 0; }
+#endif
 static int g_checks, g_fails, g_group_fails;
 #define T(ok, ...) do { g_checks++; if (!(ok)) fail(__VA_ARGS__); } while (0)
 // A failure the table names is counted apart (LIMIT): a gap written up in docs/reference/rendering.md "What the NVN layer leaves out", or a format or feature the driver lacks
@@ -50,46 +60,50 @@ static uint32_t rnd(uint32_t x) { x *= 0x9E3779B1u; x ^= x >> 15; x *= 0x85EBCA7
 
 // ---------- The shader library, made in memory ----------
 #define ST DMSH_VK_STAGE_BINDINGS
-enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_MS, S_MSU, S_MST, S_TSU, S_N };
+enum { S_VS, S_VSA, S_VSI, S_VSV, S_FSF, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CIMG, S_CSEP, S_MS, S_MSU, S_MST, S_TSU, S_FSALPHA, S_TE, S_FSPUSH, S_CSPUSH, S_N };
 static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftypes; const uint32_t *dual; size_t dn; } SH[S_N] = {
 #define V_(x) x, sizeof x
     [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSI] = {V_(spv_vsi), 0}, [S_VSV] = {V_(spv_vsv), 0},
     [S_FSF] = {V_(spv_fsf), 4, -1, 1}, [S_FSU] = {V_(spv_fsu), 4, -1, 1, DMSH_VK_TYPE_UINT}, [S_FSI] = {V_(spv_fsi), 4, -1, 1, DMSH_VK_TYPE_SINT}, [S_FS2] = {V_(spv_fs2), 4, -1, 3},
     [S_FSD] = {V_(spv_fs2), 4, -1, 3}, [S_FS1] = {V_(spv_fs1), 4, -1, 1}, [S_FST] = {V_(spv_fst), 4, 1, 1},
     [S_CSF] = {V_(spv_csf), 5, 1}, [S_CSU] = {V_(spv_csu), 5, 1 | DMSH_VK_DIM_UINT}, [S_CSI] = {V_(spv_csi), 5, 1 | DMSH_VK_DIM_SINT}, [S_CSA] = {V_(spv_csa), 5, 1 | DMSH_VK_DIM_ARRAY},
-    [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1},
-    [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_MSU] = {V_(spv_msu), DMSH_VK_STAGE_MS}, [S_MST] = {V_(spv_mst), DMSH_VK_STAGE_MS}, [S_TSU] = {V_(spv_tsu), DMSH_VK_STAGE_TS},
+    [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1}, [S_CIMG] = {V_(spv_cimg), 5, 1}, [S_CSEP] = {V_(spv_css), 5, 1},
+    [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_MSU] = {V_(spv_msu), DMSH_VK_STAGE_MS}, [S_MST] = {V_(spv_mst), DMSH_VK_STAGE_MS}, [S_TSU] = {V_(spv_tsu), DMSH_VK_STAGE_TS}, [S_FSALPHA] = {V_(spv_fsalpha), 4, -1, 1}, [S_TE] = {V_(spv_te), DMSH_VK_STAGE_TES},
+    [S_FSPUSH] = {V_(spv_fsf), 4, -1, 1}, [S_CSPUSH] = {V_(spv_csf), 5, 1},   // their constants in the push block
 };
 #define KEY(i) (0x7e57000000000001ull + (uint64_t)(i))
-static vka_shader *g_sh[S_N];
+static vka_shader *g_sh[S_N]; static int g_te;   // g_te: vertex programs made now have the evaluation shader too
 static void library(void) {
     static uint8_t L[1 << 20]; dmsh_vk_header *h = (void *)L; size_t eo = sizeof *h, bo = eo + S_N * sizeof(dmsh_vk_entry), mo = bo + 3 * S_N * sizeof(dmsh_vk_bind), blo = (mo + 2 * S_N * sizeof(dmsh_vk_module) + 15) & ~(size_t)15, at = 0;
     dmsh_vk_entry *e = (void *)(L + eo); dmsh_vk_bind *b = (void *)(L + bo); dmsh_vk_module *m = (void *)(L + mo); int nb = 0, nm = 0;
     for (int i = 0; i < S_N; i++) {
         int st = SH[i].stage, ms = st == DMSH_VK_STAGE_MS, s0 = st == 5 || ms ? 0 : st == DMSH_VK_STAGE_TS ? ST : st * ST;
-        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 || ms ? DMSH_VK_F_GL_DEPTH : 0, .vin_mask = i == S_VSA || i == S_VSI, .local = {i == S_MS ? 4 : st > 5 ? 32 : st == 5, st >= 5, st >= 5}};
+        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 || ms ? DMSH_VK_F_GL_DEPTH : i == S_FSALPHA ? DMSH_VK_F_ALPHA_TEST : 0, .vin_mask = i == S_VSA || i == S_VSI, .local = {i == S_MS ? 4 : st > 5 ? 32 : st == 5, st >= 5, st >= 5}};
         if (st == 5) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 0, .count = 1, .reg = 0, .flags = DMSH_VK_BF_RW, .soff = 0xFFFF};
-        if (i != S_FST && i != S_MS) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = 0, .soff = 0xFFFF};
+        if (i != S_FST && i != S_MS) { int push = i == S_FSPUSH || i == S_CSPUSH; b[nb++] = (dmsh_vk_bind){.kind = push ? DMSH_VK_KIND_DRVCB : DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = push ? DMSH_PUSH_BANK : 0, .soff = 0xFFFF}; }
         if (i == S_MSU || i == S_MST) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 1, .count = 1, .reg = 0, .soff = 0xFFFF};
+        if (i == S_FSALPHA) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SUPPORT, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = s0 + 1, .count = 1, .soff = 0xFFFF};
         if (i == S_FST || st == 5) { int buf = (SH[i].dim & DMSH_VK_DIM_MASK) == 5;
             b[nb++] = (dmsh_vk_bind){.kind = buf ? DMSH_VK_KIND_TBUF : DMSH_VK_KIND_TEX, .desc = buf ? VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .binding = st == 5 ? 2 : s0, .count = 1, .reg = 0,
-                                    .skind = buf ? 0 : DMSH_VK_KIND_SAMP_TEX, .sreg = 0, .dim = SH[i].dim, .soff = buf ? 0xFFFF : 0}; }
+                                    .skind = buf ? 0 : DMSH_VK_KIND_SAMP_TEX, .sreg = 0, .dim = SH[i].dim, .soff = buf ? 0xFFFF : 0};
+            if (i == S_CIMG) b[nb - 1] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_IMG, .desc = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .binding = 2, .count = 1, .reg = 1, .flags = DMSH_VK_BF_RW, .dim = 1, .soff = 0xFFFF};
+            if (i == S_CSEP) { b[nb - 1].reg = DMSH_SEPTEX_SLOT0 + 1; b[nb - 1].skind = DMSH_VK_KIND_SAMP; b[nb - 1].sreg = 2; } }
         e[i].bind_count = nb - e[i].bind;
         for (int d = 0; d < (SH[i].dual ? 2 : 1); d++) { size_t n = d ? SH[i].dn : SH[i].n; memcpy(L + blo + at, d ? SH[i].dual : SH[i].spv, n);
             m[nm++] = (dmsh_vk_module){(uint32_t)at, n, n, d ? DMSH_VK_MOD_DUAL : DMSH_VK_MOD_BASE, DMSH_VK_CODEC_RAW, 0}; at = (at + n + 15) & ~(size_t)15; }
         e[i].mod_count = nm - e[i].mod; }
     CHECK(blo + at <= sizeof L);
-    h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; memcpy(h->chain, DMSH_CHAIN, strlen(DMSH_CHAIN)); memcpy(h->vk_chain, DMSH_VK_CHAIN, strlen(DMSH_VK_CHAIN)); memcpy(h->game, "test", getenv("DM_VK_SHLIB") ? 0 : 4); memcpy(h->inputs, "test", 4);
+    h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; memcpy(h->chain, DMSH_CHAIN, strlen(DMSH_CHAIN)); memcpy(h->vk_chain, DMSH_VK_CHAIN, strlen(DMSH_VK_CHAIN)); memcpy(h->game, "test", getenv("DM_VK_SHLIB") ? 0 : 4); memcpy(h->inputs, "test", 4); memcpy(h->abi, "test", 4);
     h->entry_count = S_N; h->entry_off = eo; h->bind_count = nb; h->bind_off = bo; h->mod_count = nm; h->mod_off = mo; h->blob_off = blo; h->blob_size = at;
     if (getenv("DM_VK_SHLIB")) { FILE *f = fopen(getenv("DM_VK_SHLIB"), "wb"); CHECK(f && fwrite(L, blo + at, 1, f) == 1 && !fclose(f)); }   // (the parts group: also the game's library)
     static vka_shlib lib; char err[200]; if (!vka_shlib_check(&lib, L, blo + at, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, NULL, err, sizeof err)) { printf("library: %s\n", err); CHECK(0); }
-    for (int i = 0; i < S_N; i++) CHECK(g_sh[i] = vka_shader_make(&lib, KEY(i)));
+    for (int i = 0; i < S_N; i++) if (i != S_TE || V.tess) CHECK(g_sh[i] = vka_shader_make(&lib, KEY(i)));
 }
 static NVNprogram *program(int vs, int fs, int cs) {   // made once per combination
-    static struct { int k; prog_t p; } c[64]; static int n; int k = (vs + 1) | (fs + 1) << 8 | (cs + 1) << 16;
+    static struct { int k; prog_t p; } c[64]; static int n; int k = (vs + 1) | (fs + 1) << 8 | (cs + 1) << 16 | g_te << 24;
     for (int i = 0; i < n; i++) if (c[i].k == k) return (NVNprogram *)&c[i].p;
     CHECK(n < 64); prog_t *p = &c[n].p; c[n++].k = k; p->magic = MAGIC('P', 'R', 'O', 'G'); p->nstage = cs >= 0 ? 1 : 2; p->serial = nvn_new_serial();
-    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[SH[vs].stage] = g_sh[vs]; if (vs == S_MST) s.sh[6] = g_sh[S_TSU]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
+    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[SH[vs].stage] = g_sh[vs]; if (vs == S_MST) s.sh[6] = g_sh[S_TSU]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (g_te) s.sh[4] = g_sh[S_TE]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
 }
 
 // ---------- NVN objects and recording ----------
@@ -496,22 +510,25 @@ static void g_counters(void) {
     NVNtexture *t = rt32(); uint64_t *r = (uint64_t *)out(512 * K); memset(r, 0xEE, 256); begin(); states(); target(t, NULL); P(nvnCommandBufferResetCounter)(&cmd, NVN_COUNTER_TYPE_SAMPLES_PASSED); for (int i = 2; i <= 13; i++) P(nvnCommandBufferResetCounter)(&cmd, i); quad(S_VS, S_FSF, (float[4]){1, 1, 1, 1}, 16, 0.5f); for (int i = 0; i <= 13; i++) P(nvnCommandBufferReportCounter)(&cmd, i, (uintptr_t)(r + 2 * i)); submit();
     static const int want[14] = {-1, W * H, 4, 2, -2, 0, 0, 0, W * H, 0, 0, 2, 2, 2}; for (int i = 1; i <= 13; i++) T(want[i] == -2 ? r[2 * i] >= 4 && r[2 * i] <= 6 : r[2 * i] == (uint64_t)want[i], "%s %d after a full-target strip: %llu, expected %d", i == 1 ? "samples passed, counter" : "counter type", i, (unsigned long long)r[2 * i], want[i]); T(r[0] && r[0] != 0xEEEEEEEEEEEEEEEE, "timestamp counter: %llx", (unsigned long long)r[0]); free(t);
 }
+static NVNprogram *capture_program(void) {   // S_VS with its first output's x and y captured
+    static int made; static uint8_t ctl[0x880]; memcpy(ctl, (uint32_t[2]){0x98761234, 1}, 8); memcpy(ctl + 0x6dc, &(uint16_t){8}, 2); ctl[0x6e8] = 1; ctl[0xdc] = 0x20; ctl[0x4dc] = 2;   // stream 0: x and y of location 0
+    NVNshaderData sd = {0}; sd.control = ctl; static NVNprogram p; if (made++) return &p; CHECK(P(nvnProgramInitialize)(&p, &dev)); CHECK(P(nvnProgramSetShaders)(&p, 1, &sd));
+    uint8_t k[8]; CHECK(prog_key((prog_t *)&p, 0, k)); static dmsh_vk_entry e; static vka_shader vs; e = *g_sh[S_VS]->e; vs = *g_sh[S_VS]; vs.key = e.key = vka_shlib_key(k); vs.e = &e;
+    vka_progsh s = {.sh = {&vs}}; vka_prog_put(((prog_t *)&p)->serial, &s); return &p;
+}
 static void g_capture(void) {   // transform feedback of a triangle's two output words a vertex, with the rasterizer off and on
     if (!vka_tf_enabled()) { g_limits++; printf("LIMIT transform feedback: not on this driver\n"); return; }
-    static uint8_t ctl[0x880]; memcpy(ctl, (uint32_t[2]){0x98761234, 1}, 8); memcpy(ctl + 0x6dc, &(uint16_t){8}, 2); ctl[0x6e8] = 1; ctl[0xdc] = 0x20; ctl[0x4dc] = 2;   // stream 0: x and y of location 0
-    NVNshaderData sd = {0}; sd.control = ctl; static NVNprogram p; CHECK(P(nvnProgramInitialize)(&p, &dev)); CHECK(P(nvnProgramSetShaders)(&p, 1, &sd));
-    uint8_t k[8]; CHECK(prog_key((prog_t *)&p, 0, k)); static dmsh_vk_entry e; static vka_shader vs; e = *g_sh[S_VS]->e; vs = *g_sh[S_VS]; vs.key = e.key = vka_shlib_key(k); vs.e = &e;
-    vka_progsh s = {.sh = {&vs}}; vka_prog_put(((prog_t *)&p)->serial, &s);
+    NVNprogram *cp = capture_program();
     NVNtexture *t = rt32(); float *v = (float *)(base + O_VTX); uintptr_t a = (uintptr_t)v; memset(v, 0x7f, 4 * K); begin();
     enum { GEN = NVN_COUNTER_TYPE_PRIMITIVES_GENERATED, WR = NVN_COUNTER_TYPE_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN }; uint64_t *c = (uint64_t *)(v + 512);
     P(nvnCommandBufferResetCounter)(&cmd, GEN); P(nvnCommandBufferResetCounter)(&cmd, WR);
-    for (int on = 0; on < 2; on++) { states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, !on); P(nvnCommandBufferBindProgram)(&cmd, program(-1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); P(nvnCommandBufferBindProgram)(&cmd, &p, NVN_SHADER_STAGE_VERTEX_BIT);
+    for (int on = 0; on < 2; on++) { states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, !on); P(nvnCommandBufferBindProgram)(&cmd, program(-1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); P(nvnCommandBufferBindProgram)(&cmd, cp, NVN_SHADER_STAGE_VERTEX_BIT);
         vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); P(nvnCommandBufferBindTransformFeedbackBuffer)(&cmd, 0, a + 256 * on, 256); P(nvnCommandBufferBeginTransformFeedback)(&cmd, 0);
         P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3); P(nvnCommandBufferEndTransformFeedback)(&cmd, a + 1024 + 32 * on); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 0);
         P(nvnCommandBufferReportCounter)(&cmd, GEN, (uintptr_t)(c + 4 * on)); P(nvnCommandBufferReportCounter)(&cmd, WR, (uintptr_t)(c + 4 * on + 2));
         P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 0); barrier(); to_buf(t, NULL, 0, 0, 0, W, H, 1, (size_t)on * 4 * K); }
     // counters: two triangles of which one fits, a reset before it, then one more of two instances with room for both; one command buffer later the count goes on
-    for (int k = 0; k < 2; k++) { if (!k) { P(nvnCommandBufferResetCounter)(&cmd, GEN); P(nvnCommandBufferResetCounter)(&cmd, WR); } P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 1); P(nvnCommandBufferBindProgram)(&cmd, program(-1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); P(nvnCommandBufferBindProgram)(&cmd, &p, NVN_SHADER_STAGE_VERTEX_BIT); vs_const(-1, -1, 2, 2, 0.5f);
+    for (int k = 0; k < 2; k++) { if (!k) { P(nvnCommandBufferResetCounter)(&cmd, GEN); P(nvnCommandBufferResetCounter)(&cmd, WR); } P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 1); P(nvnCommandBufferBindProgram)(&cmd, program(-1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); P(nvnCommandBufferBindProgram)(&cmd, cp, NVN_SHADER_STAGE_VERTEX_BIT); vs_const(-1, -1, 2, 2, 0.5f);
         P(nvnCommandBufferBindTransformFeedbackBuffer)(&cmd, 0, a + 512, k ? 256 : 40); P(nvnCommandBufferBeginTransformFeedback)(&cmd, 0); if (k) P(nvnCommandBufferDrawArraysInstanced)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3, 0, 2); else P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 6); P(nvnCommandBufferEndTransformFeedback)(&cmd, a + 1088); P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 0);
         P(nvnCommandBufferReportCounter)(&cmd, GEN, (uintptr_t)(c + 8 + 4 * k)); P(nvnCommandBufferReportCounter)(&cmd, WR, (uintptr_t)(c + 10 + 4 * k)); submit(); if (!k) begin(); }
     { static const int want[4][2] = {{1, 1}, {2, 2}, {2, 1}, {4, 3}}; for (int k = 0; k < 4; k++) T(c[4 * k] == (uint64_t)want[k][0] && c[4 * k + 2] == (uint64_t)want[k][1], "feedback counters, report %d: %llu generated, %llu written, expected %d and %d", k, (unsigned long long)c[4 * k], (unsigned long long)c[4 * k + 2], want[k][0], want[k][1]); }
@@ -869,7 +886,7 @@ static void g_crash(void) {
     if (!mode) {
         static const struct { const char *mode, *what; int dies, lines; } R[] = {{"play", "a crash in play", 1, 1}, {"import", "a crash of the import", 1, 2}, {"left", "a start after two", 0, 2}, {"driver", "another driver", 1, 3},
                                                                               {"cs", "a compute shader's crash", 1, 4}, {"cs", "its second", 1, 5}, {"csleft", "a start after those", 0, 5}};
-        char me[1000], cmd[1200], p[1100]; uint32_t z = sizeof me; int _NSGetExecutablePath(char *, uint32_t *); CHECK(!_NSGetExecutablePath(me, &z)); snprintf(p, sizeof p, "%s.crashed", getenv("DM_VK_PCACHE")); unlink(p);
+        char me[1000], cmd[1200], p[1100]; CHECK(own_path(me, sizeof me)); snprintf(p, sizeof p, "%s.crashed", getenv("DM_VK_PCACHE")); unlink(p);
         for (unsigned i = 0; i < sizeof R / sizeof *R; i++) {
             snprintf(cmd, sizeof cmd, "T_CRASH=%s '%s' crash > crash-%u.log 2>&1", R[i].mode, me, i); int r = system(cmd);
             T(!!r == R[i].dies && crash_lines() == R[i].lines, "crash: %s: exit %#x with %d lines, expected %s and %d", R[i].what, r, crash_lines(), R[i].dies ? "a crash" : "0", R[i].lines);
@@ -898,7 +915,7 @@ static void g_crash(void) {
 }
 
 // The pipelines an earlier run recorded, made by the import process: a first process draws and saves its list, a second one (this test again) has the list and no driver cache
-int nxhost_vk_prepare_logged(int (*limit)(void *), void *arg); int _NSGetExecutablePath(char *, uint32_t *);
+int nxhost_vk_prepare_logged(int (*limit)(void *), void *arg);
 static _Atomic int g_whole;
 static VKAPI_ATTR VkResult VKAPI_CALL m_whole(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
     VkResult r = g_create(d, pc, n, ci, a, p); if (r == VK_SUCCESS) g_whole++; return r;
@@ -916,7 +933,7 @@ static void g_logged(void) {
         for (int i = 0; i < 100 && h[3] < 2; i++) { usleep(50000); vka_pso_checkpoint(); FILE *f = fopen(keys, "rb"); if (f) { if (fread(h, sizeof h, 1, f) != 1) h[3] = 0; fclose(f); } }
         T(h[3] == 2, "logged: %u pipelines recorded, expected the 2 drawn", h[3]); unlink(getenv("DM_VK_PCACHE"));
         if (g_group_fails) return;
-        char me[1100]; uint32_t z = sizeof me; CHECK(!_NSGetExecutablePath(me, &z)); setenv("T_LOGGED", "1", 1); execl(me, me, "logged", NULL); CHECK(0);
+        char me[1100]; CHECK(own_path(me, sizeof me)); setenv("T_LOGGED", "1", 1); execl(me, me, "logged", NULL); CHECK(0);
     }
     for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
     g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = m_whole;
@@ -998,6 +1015,8 @@ static int prepare(const char *path, int pairs, int workers, const char *list) {
 }
 
 #include "t_vk_nvn_sync.h"
+#include "t_vk_nvn_calls.h"
+#include "t_vk_nvn2_calls.h"
 
 int main(int argc, char **argv) {
     if ((argc == 5 || argc == 6) && !strcmp(argv[1], "prepare")) { setenv("DM_VK_PSO_ASYNC", "2", 1); return prepare(argv[2], atoi(argv[3]), atoi(argv[4]), argv[5]); }
@@ -1017,7 +1036,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
+        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"underestimate", g_underestimate}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
