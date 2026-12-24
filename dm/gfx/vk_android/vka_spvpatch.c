@@ -1451,7 +1451,7 @@ static int pf_pass(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_bind
     int exports = depth_mode;
     for (uint32_t id = 1; id < bound; id++) if (bi[id] && vsc[id] == SCOutput + 1 && (bi[id] - 1 == PF_BIFragDepth || bi[id] - 1 == PF_BISampleMask || bi[id] - 1 == PF_BIStencilRef)) exports = 1;
     // Early tests give the result late ones do: kind 1 always, kind 2 when the alpha test is off (its one discard, under the alpha_spec constant, the only one), 0 never
-    int kind = model != PF_Fragment || has_early || exports || mem_writes ? 0 : !kill ? 1 : kill == 1 && aspec ? 2 : 0;
+    int kind = model != PF_Fragment || has_early || exports || mem_writes ? 0 : !kill || (flags & VKA_PFB_KILL) ? 1 : kill == 1 && aspec ? 2 : 0;
     int add_early = (flags & VKA_PFB_EARLY) && kind;
     if (first_annot > first_fn) first_annot = first_fn;
     // New ids, in the same order in both passes: missing types, the buffer's types and variable, the constants; then each site's
