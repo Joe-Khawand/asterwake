@@ -51,6 +51,9 @@ static struct dirent *readdir(DIR *d) { static struct dirent e; (void)d; if (at 
 static int closedir(DIR *d) { (void)d; return 0; }
 static FILE *clk(const char *p) { int c = 0; sscanf(p, "/sys/devices/system/cpu/cpu%d/", &c); static char b[8][16]; int n = snprintf(b[c], 16, "%ld", clocks[c]); return fmemopen(b[c], (size_t)n, "r"); }
 #define fopen(p, m) clk(p)
+static _Atomic uint32_t vka_env_gen; static const char *e_edges; static int edges_set; static char edges[32];   /* DM_QOS_EDGES as live control sees it; how often it was passed on, and what */
+static int vka_env_str(const char *key, char *out, size_t n) { assert(!strcmp(key, "DM_QOS_EDGES")); if (!e_edges) return 0; snprintf(out, n, "%s", e_edges); return 1; }
+static void dm_qos_edges(const char *e) { edges_set++; snprintf(edges, sizeof edges, "%s", e ? e : "default"); }
 /* main thread, first worker, second worker, a background thread of core 0, a worker of core 1 with a better priority */
 static int dm_guest_pinned(int *tid, int *core, int *prio, int cap) {
     static const int c[5] = {0, 0, 1, 0, 1}, p[5] = {44, 44, 44, 48, 30}; assert(cap >= 128);
@@ -77,6 +80,10 @@ int main(void) {
     e_lead = 0; aff_check(); assert(nn[0] == -8 && nn[1] == -4);
     /* with nothing set only the priority is on */
     moved = 0; e_replay = e_lead = UNSET; aff_check(); second(12, 19); assert(self == ~0u && nn[0] == -14 && nn[1] == -14 && nn[2] == -4);
+    /* DM_QOS_EDGES is passed on once for each live change, and its default when it is taken away */
+    assert(!edges_set); e_edges = "28,44"; aff_check(); assert(!edges_set);
+    vka_env_gen++; aff_check(); aff_check(); assert(edges_set == 1 && !strcmp(edges, "28,44"));
+    e_edges = NULL; vka_env_gen++; aff_check(); assert(edges_set == 2 && !strcmp(edges, "default"));
     return 0;
 }
 '''
