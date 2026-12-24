@@ -912,7 +912,7 @@
     <string name="game_console_mode">TV veya taşınabilir</string>
     <string name="game_auto_size_small">Tam görüntü bu cihazda çok yavaş olduğu için oyun daha küçük görüntüyle başlar. Tam görüntü için “Yuvada” seçeneğini seç.</string>
     <string name="game_auto_size_full">Oyun tam görüntüyle başlar.</string>
-    <string name="game_auto_size_open">Tam görüntü bu cihazda çok yavaşsa oyun kendiliğinden daha küçük bir görüntüye geçer, asla sen oynarken değil.</string>
+    <string name="game_auto_size_open">Oyun akıcı çalışsın diye daha küçük bir görüntüyle başlayabilir. Birkaç dakika oynadıktan sonra, bu cihaz yeterince hızlıysa bir sonraki açılışta tam görüntüyü alır.</string>
     <string name="game_hold_resolution">Tam çözünürlüğü koru</string>
     <string name="game_hold_resolution_note">Oyunun küçülteceği yerde 3B sahneyi tam boyutta tutar. Otomatik, bunu çalıştığı oyunlarda yapar. Bir sonraki başlatmada geçerli olur.</string>
     <string name="game_changed">Değişti</string>

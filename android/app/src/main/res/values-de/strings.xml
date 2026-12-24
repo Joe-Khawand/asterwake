@@ -912,7 +912,7 @@
     <string name="game_console_mode">TV oder Handheld</string>
     <string name="game_auto_size_small">Das Spiel startet mit dem kleineren Bild, weil das volle auf diesem Gerät zu langsam war. Wähle „TV-Modus“ für das volle Bild.</string>
     <string name="game_auto_size_full">Das Spiel startet mit dem vollen Bild.</string>
-    <string name="game_auto_size_open">Ist das volle Bild auf diesem Gerät zu langsam, bekommt das Spiel von selbst ein kleineres, aber nie während du spielst.</string>
+    <string name="game_auto_size_open">Das Spiel startet eventuell mit einem kleineren Bild, damit es flüssig läuft. Nach ein paar Minuten Spielzeit bekommt es beim nächsten Start das volle, wenn dieses Gerät schnell genug ist.</string>
     <string name="game_hold_resolution">Volle Auflösung halten</string>
     <string name="game_hold_resolution_note">Hält die 3D-Szene in voller Größe, wo das Spiel sie verkleinern würde. „Automatisch“ macht das in Spielen, in denen es funktioniert. Gilt ab dem nächsten Start.</string>
     <string name="game_changed">Geändert</string>

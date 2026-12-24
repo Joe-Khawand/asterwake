@@ -917,7 +917,7 @@
     <string name="game_console_mode">TV o portátil</string>
     <string name="game_auto_size_small">El juego empieza con la imagen más pequeña porque la completa era demasiado lenta en este dispositivo. Elige «Sobremesa» para ver la imagen completa.</string>
     <string name="game_auto_size_full">El juego empieza con la imagen completa.</string>
-    <string name="game_auto_size_open">Si la imagen completa es demasiado lenta en este dispositivo, el juego pasa por sí solo a una más pequeña, nunca mientras juegas.</string>
+    <string name="game_auto_size_open">El juego puede empezar con una imagen más pequeña para ir fluido. Tras unos minutos de juego, recibe la completa en el siguiente inicio si este dispositivo es lo bastante rápido.</string>
     <string name="game_hold_resolution">Mantener la resolución completa</string>
     <string name="game_hold_resolution_note">Mantiene la escena 3D a tamaño completo cuando el juego la reduciría. Automático lo hace en los juegos donde funciona. Se aplica en el próximo inicio.</string>
     <string name="game_changed">Cambiado</string>

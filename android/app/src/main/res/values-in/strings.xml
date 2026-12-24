@@ -941,7 +941,7 @@
     <string name="game_console_mode">TV atau genggam</string>
     <string name="game_auto_size_small">Game dimulai dengan gambar yang lebih kecil karena gambar penuh terlalu lambat di perangkat ini. Pilih Dok untuk gambar penuh.</string>
     <string name="game_auto_size_full">Game dimulai dengan gambar penuh.</string>
-    <string name="game_auto_size_open">Jika gambar penuh terlalu lambat di perangkat ini, game otomatis memakai gambar yang lebih kecil, tidak pernah saat kamu bermain.</string>
+    <string name="game_auto_size_open">Game mungkin dimulai dengan gambar yang lebih kecil agar berjalan lancar. Setelah beberapa menit bermain, game memakai gambar penuh saat dimulai lagi jika perangkat ini cukup cepat.</string>
     <string name="game_hold_resolution">Pertahankan resolusi penuh</string>
     <string name="game_hold_resolution_note">Menjaga adegan 3D tetap berukuran penuh saat gim akan mengecilkannya. Otomatis melakukannya di gim yang mendukungnya. Berlaku pada mulai berikutnya.</string>
     <string name="game_changed">Diubah</string>

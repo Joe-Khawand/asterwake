@@ -922,7 +922,7 @@
     <string name="game_console_mode">TV lub tryb przenośny</string>
     <string name="game_auto_size_small">Gra uruchamia się z mniejszym obrazem, bo pełny był na tym urządzeniu zbyt wolny. Wybierz „Zadokowany”, aby mieć pełny obraz.</string>
     <string name="game_auto_size_full">Gra uruchamia się z pełnym obrazem.</string>
-    <string name="game_auto_size_open">Jeśli pełny obraz jest na tym urządzeniu zbyt wolny, gra sama przejdzie na mniejszy, nigdy w trakcie grania.</string>
+    <string name="game_auto_size_open">Gra może zacząć z mniejszym obrazem, aby działała płynnie. Po kilku minutach grania przy następnym uruchomieniu dostanie pełny, jeśli to urządzenie jest dość szybkie.</string>
     <string name="game_hold_resolution">Utrzymuj pełną rozdzielczość</string>
     <string name="game_hold_resolution_note">Utrzymuje scenę 3D w pełnym rozmiarze, gdy gra by ją zmniejszyła. Tryb automatyczny robi to w grach, w których działa. Od następnego uruchomienia.</string>
     <string name="game_changed">Zmieniono</string>

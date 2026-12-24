@@ -917,7 +917,7 @@
     <string name="game_console_mode">TV o portatile</string>
     <string name="game_auto_size_small">Il gioco parte con l’immagine più piccola perché quella completa era troppo lenta su questo dispositivo. Scegli «Modalità TV» per l’immagine completa.</string>
     <string name="game_auto_size_full">Il gioco parte con l’immagine completa.</string>
-    <string name="game_auto_size_open">Se l’immagine completa è troppo lenta su questo dispositivo, il gioco passa da solo a una più piccola, mai mentre giochi.</string>
+    <string name="game_auto_size_open">Il gioco può iniziare con un’immagine più piccola per restare fluido. Dopo qualche minuto di gioco, al prossimo avvio riceve quella completa se questo dispositivo è abbastanza veloce.</string>
     <string name="game_hold_resolution">Mantieni la risoluzione piena</string>
     <string name="game_hold_resolution_note">Mantiene la scena 3D a dimensione piena dove il gioco la ridurrebbe. Automatico lo fa nei giochi in cui funziona. Si applica dal prossimo avvio.</string>
     <string name="game_changed">Modificato</string>

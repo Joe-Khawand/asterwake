@@ -262,38 +262,30 @@ int main(void) {
       full = 1536 * 864; small = 960 * 540;
       unsetenv("DM_AUTO_MODE"); START(); SHOW(60); COST(1, 50, 33.3); BLACK(9); CHECK(IS_FULL() && !dm_auto_hold() && !dm_auto_hold_judge(1, 1) && empty() && access(f, F_OK), "off: nothing changes, nothing kept");
       setenv("DM_AUTO_MODE", "1", 1);
-      // A first start: full, measured in the title, smaller at the first moment without a scene, and from the start next time
-      START(); SHOW(60); CHECK(IS_FULL() && dm_auto_hold() == 1, "a first start begins full"); COST(1, 47, 33.3); SHOW(60); CHECK(IS_FULL() && empty(), "never in a scene"); BLACK(2); SHOW(1); CHECK(IS_FULL(), "two frames are no moment");
-      BLACK(3); CHECK(IS_SMALL() && pop_is(30), "too slow in the title: smaller in the black before play"); DRAIN(); SHOW(300); BLACK(9); CHECK(IS_SMALL() && empty(), "once"); START(); CHECK(IS_SMALL(), "the next start begins smaller");
-      PLAY(); COST(40, 38, 33.3); BLACK(9); CHECK(IS_SMALL(), "still too slow there: stays"); START(); CHECK(IS_SMALL(), "and the next time");
-      CHECK(!dm_auto_hold_judge(0, 0) && dm_auto_hold() == 1, "a little too slow at the smaller picture does not give the scene back (Dev 783: 569x320)");
-      // Room in play at the smaller picture: full once at the next start; too slow there: smaller for good
-      START(); PLAY(); COST(12, 15, 33.3); BLACK(9); CHECK(IS_SMALL(), "nothing changes in play"); START(); CHECK(IS_FULL(), "room for the full picture: the next start tries it");
-      PLAY(); COST(12, 40, 33.3); BLACK(9); CHECK(IS_FULL(), "nothing changes in play"); START(); CHECK(IS_SMALL(), "too slow in play"); PLAY(); COST(60, 10, 33.3); START(); CHECK(IS_SMALL(), "not tried again: no back and forth");
-      setenv("DM_BUILD_COMMIT", "b", 1); START(); PLAY(); COST(12, 30, 33.3); START(); CHECK(IS_SMALL(), "a new build with little room: stays"); PLAY(); COST(12, 15, 33.3); START(); CHECK(IS_FULL(), "a new build with much room: full is tried once more");
-      PLAY(); COST(12, 40, 33.3); START(); PLAY(); COST(12, 15, 33.3); START(); CHECK(IS_SMALL(), "too slow again: not tried again by this build"); setenv("DM_VK_DRIVER", "/d", 1); START(); PLAY(); COST(12, 15, 33.3); START(); CHECK(IS_FULL(), "another driver counts too");
-      unsetenv("DM_BUILD_COMMIT"); unsetenv("DM_VK_DRIVER");
-      // What the device's other Switch 2 games needed: a light title does not keep the full picture then
-      { char o[3][64]; unlink(f); setenv("DM_AUTO_FILE", g, 1); for (int i = 0; i < 3; i++) snprintf(o[i], sizeof o[i], "%s/0400000%d", d, i);
-        #define NOTE(i, small) do { FILE *b = fopen(o[i], "w"); fprintf(b, "5 1 %d 1 %d 1327104 518400 a\n", small, OA_RULE); fclose(b); } while (0)
-        #define LIGHT_IS(want, why) do { unlink(g); START(); SHOW(60); COST(1, 5, 33.3); BLACK(3); CHECK(IS_SMALL() == (want), why); } while (0)
-        NOTE(0, 1); LIGHT_IS(0, "one other game says nothing"); NOTE(1, 1); LIGHT_IS(1, "two that needed the smaller picture do"); NOTE(2, 0); LIGHT_IS(1, "most of them"); NOTE(1, 0); LIGHT_IS(0, "not when most run in full");
-        NOTE(1, 1); full = 768 * 432; LIGHT_IS(0, "a small full scene stays even then"); full = 1536 * 864; unlink(g); for (int i = 0; i < 3; i++) unlink(o[i]); unsetenv("DM_AUTO_FILE"); }
-      unlink(f); START(); SHOW(60); COST(3, 9, 33.3); BLACK(9); CHECK(IS_FULL(), "a title with much room stays full"); PLAY(); COST(11, 40, 33.3); START(); CHECK(IS_FULL(), "under a minute of play says nothing");
-      PLAY(); COST(9, 20, 33.3); COST(3, 60, 33.3); START(); CHECK(IS_FULL(), "a quarter of slow windows does not do"); PLAY(); COST(8, 20, 33.3); COST(4, 60, 33.3); START(); CHECK(IS_SMALL(), "a third does");
-      unlink(f); START(); SHOW(60); PLAY(); COST(1, 47, 33.3); BLACK(9); CHECK(IS_FULL(), "somebody plays already: not in this start");
-      // Scenes that are small already, or not smaller in the smaller picture
-      unlink(f); full = 768 * 432; START(); SHOW(60); COST(3, 55, 33.3); BLACK(9); PLAY(); COST(40, 55, 33.3); CHECK(IS_FULL() && START() == 1, "a small full scene is not made smaller (PRAGMATA)");
-      unlink(f); full = 1536 * 864; small = 1920 * 1080; START(); SHOW(60); COST(1, 40, 16.7); BLACK(3); CHECK(IS_SMALL(), "smaller tried"); SHOW(60); CHECK(IS_SMALL(), "a larger scene there"); BLACK(3); CHECK(IS_FULL() && START() == 1, "back to full, and kept");
-      PLAY(); COST(40, 40, 16.7); CHECK(START() == 1, "and not tried again"); small = 960 * 540;
+      #define SESSION(n, ms) do { START(); SHOW(60); PLAY(); COST(n, ms, 33.3); START(); } while (0)   // one start's play, then the next start
+      // Dan, 2026-12-24: a title is never slow, so it proves nothing. Smaller from the first frame, full only after five minutes of play with room
+      START(); CHECK(IS_SMALL() && dm_auto_hold() == 1, "a first start begins smaller"); SHOW(60); COST(200, 3, 33.3); BLACK(9); CHECK(IS_SMALL() && empty() && access(f, F_OK), "a light title changes nothing and is not kept"); START(); CHECK(IS_SMALL(), "nor for the next start");
+      SESSION(59, 8); CHECK(IS_SMALL(), "under five minutes of play"); SESSION(1, 8); CHECK(IS_SMALL(), "(kept every half minute)"); SESSION(6, 8); CHECK(IS_FULL(), "five minutes with room: full"); COST(9, 90, 33.3); BLACK(9); CHECK(IS_FULL() && empty(), "nothing before play counts");
+      SESSION(3, 40); CHECK(IS_SMALL(), "three slow stretches at full: smaller"); SESSION(200, 5); CHECK(IS_SMALL(), "and not tried again: no back and forth");
+      setenv("DM_BUILD_COMMIT", "b", 1); START(); CHECK(IS_SMALL(), "a new build: still smaller"); SESSION(60, 8); CHECK(IS_FULL(), "with room it tries full again"); SESSION(3, 40); CHECK(IS_SMALL(), "once"); setenv("DM_VK_DRIVER", "/d", 1); SESSION(60, 8); CHECK(IS_FULL(), "another driver counts too");
+      SESSION(60, 30); setenv("DM_BUILD_COMMIT", "c", 1); START(); CHECK(IS_FULL(), "a full picture that fits stays over a new build"); unsetenv("DM_BUILD_COMMIT"); unsetenv("DM_VK_DRIVER");
+      unlink(f); SESSION(60, 38); CHECK(IS_SMALL(), "too slow at the smaller picture as well: stays"); CHECK(!dm_auto_hold_judge(0, 0) && dm_auto_hold() == 1, "and the scene is not given back (Dev 783: 569x320)");
+      unlink(f); SESSION(56, 8); SESSION(4, 25); SESSION(60, 8); CHECK(IS_SMALL(), "an easy hour does not outweigh the slow stretches"); SESSION(180, 8); CHECK(IS_FULL(), "unless they were one in sixty");
+      unlink(f); SESSION(60, 19); CHECK(IS_SMALL(), "fits the period, but full would not");
+      // Handheld is not the smaller picture in every game: the full size is looked at before play, in black, and left at once if it is the larger one
+      unlink(f); full = 768 * 432; small = 640 * 360; START(); SHOW(60); CHECK(IS_SMALL(), "a tiny scene"); COST(1, 5, 33.3); SHOW(9); CHECK(IS_SMALL() && empty(), "never in a scene"); BLACK(2); SHOW(1); CHECK(IS_SMALL(), "two frames are no moment"); BLACK(3);
+      CHECK(IS_FULL() && pop_is(30), "full looked at"); DRAIN(); SHOW(300); BLACK(9); CHECK(IS_FULL() && empty(), "and kept: it is small already (PRAGMATA)"); PLAY(); COST(60, 55, 33.3); START(); CHECK(IS_FULL(), "however slow");
+      unlink(f); full = 1536 * 864; small = 1920 * 1080; START(); SHOW(60); COST(1, 5, 16.7); BLACK(3); SHOW(60); CHECK(IS_FULL(), "handheld is the larger one (Kirby Air Riders): full"); PLAY(); COST(60, 30, 16.7); START(); CHECK(IS_FULL(), "and kept");
+      unlink(f); full = 2560 * 1440; START(); SHOW(60); COST(1, 5, 16.7); BLACK(3); CHECK(IS_FULL(), "full looked at"); DRAIN(); SHOW(40); CHECK(IS_SMALL() && pop_is(30), "larger still: back at once, without a black frame"); DRAIN(); BLACK(9); SHOW(60); COST(1, 5, 16.7); BLACK(9); CHECK(IS_SMALL() && empty(), "once");
+      unlink(f); full = 768 * 432; small = 640 * 360; START(); SHOW(60); PLAY(); COST(9, 5, 33.3); BLACK(9); CHECK(IS_SMALL() && empty(), "somebody plays: no look"); full = 1536 * 864; small = 960 * 540;
       // The player's own choice, the launcher's file, notes of other builds
-      unlink(f); setenv("DM_OPMODE", "1", 1); START(); SHOW(60); COST(1, 47, 33.3); BLACK(9); CHECK(IS_FULL() && access(f, F_OK), "the player's docked wins"); setenv("DM_OPMODE", "0", 1); CHECK(START() == 0 && h_oe_GfxScale() == 0, "the player's handheld too");
+      unlink(f); setenv("DM_OPMODE", "1", 1); START(); SHOW(60); PLAY(); COST(60, 47, 33.3); BLACK(9); CHECK(IS_FULL() && access(f, F_OK), "the player's docked wins"); setenv("DM_OPMODE", "0", 1); CHECK(START() == 0 && h_oe_GfxScale() == 0, "the player's handheld too");
       setenv("DM_SCENE_HOLD", "auto", 1); CHECK(dm_auto_hold_judge(0, 0) && !dm_auto_hold() && START() == 0 && !dm_auto_hold(), "his mode a little too slow: the game's own resolution first, kept"); CHECK(dm_auto_hold_judge(0, 1) && dm_auto_hold() == 2, "still too slow with a small scene: held for good");
       unlink(f); START(); CHECK(dm_auto_hold_judge(1, 0) && dm_auto_hold() == 2 && START() == 0 && dm_auto_hold() == 2, "a clear gap: held for good, and kept"); unlink(f); START(); CHECK(!dm_auto_hold_judge(0, -1) && dm_auto_hold() == 1, "no upscaler that shows the size: left as it is");
-      unsetenv("DM_SCENE_HOLD"); unsetenv("DM_OPMODE"); unlink(f); START(); SHOW(60); COST(1, 47, 33.3); nxhost_graphics_mode_set(-1, 1); BLACK(9); CHECK(IS_FULL(), "the panel's choice while the game runs wins");
-      unlink(f); setenv("DM_AUTO_FILE", g, 1); START(); SHOW(60); COST(1, 47, 33.3); CHECK(!access(g, F_OK) && access(f, F_OK) && START() == 0, "the launcher's file takes the note"); unlink(g); unsetenv("DM_AUTO_FILE");
+      unsetenv("DM_SCENE_HOLD"); unsetenv("DM_OPMODE"); unlink(f); START(); SHOW(60); nxhost_graphics_mode_set(-1, 1); PLAY(); COST(60, 47, 33.3); BLACK(9); CHECK(IS_FULL() && access(f, F_OK), "the panel's choice while the game runs wins");
+      unlink(f); setenv("DM_AUTO_FILE", g, 1); SESSION(6, 47); CHECK(!access(g, F_OK) && access(f, F_OK), "the launcher's file takes the note"); unlink(g); unsetenv("DM_AUTO_FILE");
       setenv("DM_SCENE_HOLD", "0", 1); START(); CHECK(!dm_auto_hold(), "the player's Off: never held"); setenv("DM_SCENE_HOLD", "1", 1); START(); CHECK(dm_auto_hold() == 3, "the player's On: always"); unsetenv("DM_SCENE_HOLD");
-      const struct { const char *t; int m, h; } old[] = {{"3\n", 1, 1}, {"7", 1, 1}, {"2 2\n", 1, 2}, {"0 0\n", 1, 1}, {"4 1 0 1\n", 1, 1}, {"5 1 1 1 2 1327104 518400 a\n", 0, 1}, {"5 1 1 1 1 1327104 518400 a\n", 1, 1}, {"5 1 1 9 2 1 1 a\n", 1, 1}, {"5 2 1 1 2\n", 1, 2}};
+      const struct { const char *t; int m, h; } old[] = {{"3\n", 0, 1}, {"7", 0, 1}, {"2 2\n", 0, 2}, {"0 0\n", 0, 1}, {"4 1 1 1\n", 0, 1}, {"5 1 0 1 2 1327104 518400 a\n", 0, 1}, {"6 1 0 1 3 1327104 518400 60 0 0 0 0 a\n", 1, 1}, {"6 1 0 1 2 1327104 518400 60 0 0 0 0 a\n", 0, 1}, {"6 2 0 1 3 9\n", 0, 2}};
       for (int i = 0; i < 9; i++) { FILE *b = fopen(f, "w"); fputs(old[i].t, b); fclose(b); CHECK(START() == old[i].m && dm_auto_hold() == old[i].h, "another build's size does not count, its hold does; a broken note counts as none"); }
       unlink(f); rmdir(d); unsetenv("DM_AUTO_MODE"); unsetenv("DM_TEMP"); }
     // DM_LANG: the console's codes as they are, BCP-47 style tags mapped to them (fr-FR fell back to Japanese when it went to the game as typed), others en-US

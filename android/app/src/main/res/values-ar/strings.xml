@@ -932,7 +932,7 @@
     <string name="game_console_mode">تلفاز أو محمول</string>
     <string name="game_auto_size_small">تبدأ اللعبة بالصورة الأصغر، لأن الصورة الكاملة كانت بطيئة جدًا على هذا الجهاز. اختر «مُرسى» للحصول على الصورة الكاملة.</string>
     <string name="game_auto_size_full">تبدأ اللعبة بالصورة الكاملة.</string>
-    <string name="game_auto_size_open">إذا كانت الصورة الكاملة بطيئة جدًا على هذا الجهاز، تحصل اللعبة تلقائيًا على صورة أصغر، وليس أثناء اللعب أبدًا.</string>
+    <string name="game_auto_size_open">قد تبدأ اللعبة بصورة أصغر لتعمل بسلاسة. بعد بضع دقائق من اللعب تحصل على الصورة الكاملة عند التشغيل التالي إذا كان هذا الجهاز سريعًا بما يكفي.</string>
     <string name="game_hold_resolution">الحفاظ على الدقة الكاملة</string>
     <string name="game_hold_resolution_note">يُبقي المشهد ثلاثي الأبعاد بحجمه الكامل حين تصغّره اللعبة. يفعل الوضع التلقائي ذلك في الألعاب التي ينجح فيها. يسري عند التشغيل التالي.</string>
     <string name="game_changed">تم التغيير</string>

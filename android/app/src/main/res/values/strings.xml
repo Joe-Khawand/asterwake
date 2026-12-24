@@ -999,7 +999,7 @@
     <string name="game_console_mode">TV or handheld</string>
     <string name="game_auto_size_small">The game starts with the smaller picture, because the full one was too slow on this device. Choose Docked for the full picture.</string>
     <string name="game_auto_size_full">The game starts with the full picture.</string>
-    <string name="game_auto_size_open">If the full picture is too slow on this device, the game gets a smaller one by itself, never while you play.</string>
+    <string name="game_auto_size_open">The game may start with a smaller picture so that it runs smoothly. After a few minutes of play it gets the full one at the next start, if this device is fast enough.</string>
     <string name="game_hold_resolution">Hold full resolution</string>
     <string name="game_hold_resolution_note">Keeps the 3D scene at its full size where the game would shrink it. Automatic does so in games where it works. Applies at the next start.</string>
     <string name="game_changed">Changed</string>

@@ -917,7 +917,7 @@
     <string name="game_console_mode">Télé ou portable</string>
     <string name="game_auto_size_small">Le jeu démarre avec l’image réduite, car l’image complète était trop lente sur cet appareil. Choisissez « TV » pour l’image complète.</string>
     <string name="game_auto_size_full">Le jeu démarre avec l’image complète.</string>
-    <string name="game_auto_size_open">Si l’image complète est trop lente sur cet appareil, le jeu passe de lui-même à une image réduite, jamais pendant que vous jouez.</string>
+    <string name="game_auto_size_open">Le jeu peut démarrer avec une image réduite pour rester fluide. Après quelques minutes de jeu, il reçoit l’image complète au prochain démarrage si cet appareil est assez rapide.</string>
     <string name="game_hold_resolution">Garder la pleine résolution</string>
     <string name="game_hold_resolution_note">Garde la scène 3D en taille réelle quand le jeu la réduirait. Automatique le fait dans les jeux où cela fonctionne. S’applique au prochain démarrage.</string>
     <string name="game_changed">Modifié</string>

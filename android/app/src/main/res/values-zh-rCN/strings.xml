@@ -907,7 +907,7 @@
     <string name="game_console_mode">电视或掌机</string>
     <string name="game_auto_size_small">完整画面在此设备上太慢，因此游戏以较小的画面启动。选择“底座模式”可使用完整画面。</string>
     <string name="game_auto_size_full">游戏以完整画面启动。</string>
-    <string name="game_auto_size_open">如果完整画面在此设备上太慢，游戏会自动改用较小的画面，但绝不会在你游玩时更改。</string>
+    <string name="game_auto_size_open">为了流畅运行，游戏可能会以较小的画面启动。游玩几分钟后，如果此设备足够快，下次启动时会使用完整画面。</string>
     <string name="game_hold_resolution">保持全分辨率</string>
     <string name="game_hold_resolution_note">在游戏会缩小 3D 场景时保持其完整尺寸。“自动”会在有效的游戏中这样做。下次启动时生效。</string>
     <string name="game_changed">已更改</string>
