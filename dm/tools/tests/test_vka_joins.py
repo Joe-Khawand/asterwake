@@ -201,12 +201,12 @@ static int saver;
 #define VK_SUCCESS 0
 typedef int VkResult;
 typedef uint64_t VkDeviceMemory, VkBuffer, VkDeviceAddress, VkDeviceSize;
-typedef struct { VkBuffer buf; VkDeviceMemory mem; void *mapped; int fd; } vka_fd_memory;
+typedef struct { VkBuffer buf; VkDeviceMemory mem; void *mapped; int fd; VkDeviceSize bindable; uint32_t type; } vka_fd_memory;
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER, g_pendmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
 static uint64_t g_placed_bytes, cap = 256*M;
 static _Atomic uint64_t g_sg_gen = 1;
-static struct { uint64_t max_alloc; int fd_alias; } V = {0,1};
+static struct { uint64_t max_alloc; int fd_alias, sparse_geom; uint32_t guest_type; } V = {0,1};
 static size_t pg_align(void) { return getpagesize(); }
 static int busy, reject_prot, retired, allocs;
 static int pend_overlaps(uintptr_t a, uintptr_t b) { return busy; }
@@ -307,7 +307,7 @@ static void run(size_t mid, size_t n, size_t first, size_t split, size_t end) {
     assert(mmap(guest+mid,n-mid,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_FIXED,fd,mid)==guest+mid);
     for (size_t k=0;k<n;k+=page) guest[k]=(uint8_t)(k/page*17+9);
     seg_t tail = {.lo=base+mid,.hi=base+n,.refs=1,.fd_alias=1,.buf=3,.mem=4,
-                  .head=mid,.join_fd=fd,.join_map=map,.bda=0x100000000ULL+mid};
+                  .head=mid,.join_fd=fd,.join_map=map,.bda=0x100000000ULL+mid,.allocation=n};
     sg_insert(&tail); assert(!PLAN()); sl_add(&p->segs,tail.lo);
     g_placed_bytes=n+mid;
     VkBuffer b; VkDeviceSize o; VkDeviceAddress d;
@@ -319,7 +319,7 @@ static void run(size_t mid, size_t n, size_t first, size_t split, size_t end) {
     reject_prot=0;
     guest[mid-1]=33; map[mid+1]=99; guest[n-1]=73;
     copied=0; assert(join_alias(0,2)); assert(copied==mid);
-    assert(!allocs && retired==2 && g_nsg==1 && g_placed_bytes==n && p->segs.n==1);
+    assert(g_sg[0].allocation==n && !g_sg[0].head); assert(!allocs && retired==2 && g_nsg==1 && g_placed_bytes==n && p->segs.n==1);
     assert(fcntl(fd,F_GETFD)==-1 && errno==EBADF);
     assert(vka_addr(base+split,end-split,&b,&o,NULL) && b==3 && o==split);
     assert(guest[mid-1]==33 && guest[mid+1]==99 && guest[n-1]==73);

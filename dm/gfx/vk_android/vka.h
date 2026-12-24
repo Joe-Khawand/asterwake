@@ -162,9 +162,7 @@ typedef struct {
     uint32_t guest_type, local_type, upload_type;   // guest RAM (DEVICE_LOCAL|HOST_VISIBLE|HOST_COHERENT|HOST_CACHED, or the nearest), images, upload arenas
     VkSemaphore tl;                                 // the timeline: value n = submission n has completed
     pthread_mutex_t qmu;                            // the queue is shared by the submit and present threads
-#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
-    int sparse_geom;
-#endif
+    int sparse_geom;      // ranges of virtual pools can be bound to sparse buffers (vka_geometry_view): only ever set in a build with DM_VK_SPARSE_GEOMETRY
     int zero_bind;                                  // an image can be bound to one block of zeros over and over (vka_sparse.c vks_zero): sparse binding on the queue, aliased, compression off per image
     int sparse_res;                                 // sparse residency images can be made (vka_sparse.c): binding on the queue, 2D residency, standard block shape, strict non-resident reads
     uint64_t tl_queued;                             // the highest timeline value a vkQueueSubmit so far signals (under qmu): what a later submission on the queue may wait for
