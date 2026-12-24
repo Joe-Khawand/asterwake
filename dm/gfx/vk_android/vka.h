@@ -720,7 +720,6 @@ int vka_predict_stage(uint64_t key);   // a literal library or layer key's stage
 void vka_shader_trial(int on);   // this thread's shader lookups for a prediction (vka_shader.c): a refused shader or module is not kept, a new shader is marked as the prediction's
 int vka_shader_trial_bad(void);   // since vka_shader_trial(1): a shader or module was refused or not made
 int vka_pso_libs_ahead_on(void);   // DM_VK_PSO_LIBS_AHEAD (vka_pso.c "A program's shader libraries made ahead")
-void vka_pso_libs_gone(uint64_t serial);   // that program deleted or given other shaders: its parts may go (DM_VK_PARTS_KEEP_S)
 void vka_pso_libs_ahead(uint64_t serial, const uint64_t *key, int n);   // a program set (the game's thread, queued only): n stage keys; 0 a compute / task / mesh program, < 0 a key not known yet
 vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key);
 int vka_prepare_source_pair(uint64_t vertex, uint64_t fragment);

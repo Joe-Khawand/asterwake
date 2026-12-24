@@ -754,18 +754,18 @@ static void g_parts(void) {
     }
     CHECK((q = fopen(set, "w"))); fwrite(was, 1, z0, q); fclose(q);
     { uint64_t k[2] = {KEY(S_VS), KEY(S_FS2)}; vka_pso_libs_ahead(1, k, 2); char l[4096]; for (int i = 0; i < 500; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "1 loaded from the store")) break; } }   // (the game sets the program while it loads)
-    {   // the game deletes that program: its parts go once their time is over, and the program made again loads them again (DM_VK_PARTS_KEEP_S)
-        char l[8192]; uint64_t k[2] = {KEY(S_VS), KEY(S_FS2)}; int c0 = g_compiled; setenv("DM_VK_PARTS_KEEP_S", "0", 1); nxhost_env_changed(); vka_pso_libs_gone(1);
-        for (int i = 0; i < 800; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "parts held for 0 programs: 0; ")) break; }
-        T(strstr(l, "parts held for 0 programs: 0; ") && !strstr(l, " 0 given back"), "parts: a deleted program's parts are not given back: %s", strstr(l, "parts held") ? strstr(l, "parts held") : l);
-        setenv("DM_VK_PARTS_KEEP_S", "30", 1); nxhost_env_changed(); vka_pso_libs_ahead(2, k, 2);
-        for (int i = 0; i < 500; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "parts held for 1 programs")) break; }
-        T(strstr(l, "parts held for 1 programs") && g_compiled == c0, "parts: the program made again holds parts: %s, with %d compiles, expected none", strstr(l, "parts held") ? strstr(l, "parts held") : l, g_compiled - c0);
+    {   // the part loaded ahead is given back (DM_VK_PARTS_KEEP): the first draw takes it from the store again
+        char l[8192]; int c0 = g_compiled; setenv("DM_VK_PARTS_KEEP", "0", 1); nxhost_env_changed();
+        for (int i = 0; i < 800; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "ahead: 0 held, 1 given back")) break; }
+        T(strstr(l, "ahead: 0 held, 1 given back"), "parts: the part loaded ahead is not given back: %s", strstr(l, "parts loaded ahead") ? strstr(l, "parts loaded ahead") : l);
+        setenv("DM_VK_PARTS_KEEP", "2048", 1); nxhost_env_changed();
+        n = join_first(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "parts: the second pair's covers %d pixels, expected %d", n, W * H);
+        T(g_compiled == c0, "parts: %d compiles for the first draw after its part was given back, expected none", g_compiled - c0);
+        uint64_t k[2] = {KEY(S_VSV), KEY(S_FS2)}; vka_pso_libs_ahead(2, k, 2); for (int i = 0; i < 500; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "2 loaded from the store")) break; }
     }
-    int mods = g_drawmods; n = join_first(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "parts: the second pair's covers %d pixels, expected %d", n, W * H);
-    T(g_drawmods == mods, "parts: %d shader modules made for the draw of a program set before, expected none", g_drawmods - mods);
     usleep(20000);
-    n = join_first(a, S_VSV, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n > 0, "parts: a pair the list lacks, its parts made for others, covers %d pixels, expected some", n);
+    int mods = g_drawmods; n = join_first(a, S_VSV, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n > 0, "parts: a pair the list lacks, its parts made for others, covers %d pixels, expected some", n);
+    T(g_drawmods == mods, "parts: %d shader modules made for the draw of a program set before, expected none", g_drawmods - mods);
     g_slow = 1; n = join_first(a, S_VS, S_FSI, NVN_POLYGON_MODE_FILL, at); T(n == 0, "parts: a pixel shader the list lacks covers %d pixels, expected 0 (left out)", n);
     for (int i = 0; i < 100 && !g_compiling; i++) usleep(1000);
     n = join_first(a, S_VS, S_FS1, NVN_POLYGON_MODE_FILL, at); for (int i = 0; i < 100 && !n && g_compiling; i++) n = join_frame(a, S_VS, S_FS1, NVN_POLYGON_MODE_FILL, at);

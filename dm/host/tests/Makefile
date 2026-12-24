@@ -723,7 +723,7 @@ $(B)/t_android_buildset: t_android_buildset.c $(VKA)/vka_buildset.h $(VKA)/vka_s
 run: $(B)/t_android_libsahead
 $(B)/t_android_libsahead: t_android_libsahead.c $(VKA)/vka_predict.h $(VKA)/vka_pwlist.h $(VKA)/vka_libsahead.h $(VKA)/vka_gkey.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_libsahead.c
-# Parts loaded ahead that no live program names any more are given back (vka_partslive.h; vka_pso.c la_sweep, DM_VK_PARTS_KEEP_S)
+# Of the parts loaded ahead the newest stay (vka_partslive.h; vka_pso.c la_sweep, DM_VK_PARTS_KEEP)
 run: $(B)/t_android_partslive
 $(B)/t_android_partslive: t_android_partslive.c $(VKA)/vka_partslive.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -I.. -o $@ t_android_partslive.c
