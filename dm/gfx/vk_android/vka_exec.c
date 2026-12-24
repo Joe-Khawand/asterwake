@@ -2626,12 +2626,26 @@ void vka_pso_pause(int on);
 void mtl_drain(void) { vka_sup_report(); vka_pso_pause(1); vka_pso_save(1); mtl_present_flush(); mtl_finish(); if (vka_ok()) vka_queue_idle(); }
 
 // ---------- Buffers ----------
+// A page of a virtual pool with nothing mapped behind it reads as zeros, and what is written there goes nowhere; the rest of the command is not affected. → the bytes at a up
+// to the end of such a page (at most n), 0 where the address is no hole
+static uint64_t hole_run(uint64_t a, uint64_t n) {
+    extern int nvn_sparse_alias(uint64_t lo, uint64_t hi);
+    extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical);
+    uint64_t k = 4096 - (a & 4095), p; if (k > n) k = n;
+    return nvn_sparse_alias(a, a + k) && !nvn_sparse_buffer_run(a, k, &p) ? k : 0;
+}
+static void buf_fill(uint64_t dst, uint64_t n, uint32_t value);
 static void buf_copy(uint64_t src, uint64_t dst, uint64_t n) {
     uint64_t total = n;
     while (n) {
         VkBuffer sb, db; VkDeviceSize so, dof;
         uint64_t ps, pd;
         uint64_t a = vka_buffer_run(src, n, &sb, &so, &ps), b = vka_buffer_run(dst, n, &db, &dof, &pd), k = a < b ? a : b;
+        uint64_t hole = k ? 0 : !b ? hole_run(dst, n) : hole_run(src, n < b ? n : b);
+        if (hole) {
+            if (b) { if ((dst | hole) & 3) VRED_ONCE("a buffer copy from an unmapped page of a virtual pool ends between words: its zeros are left out"); else buf_fill(dst, hole, 0); }
+            src += hole; dst += hole; n -= hole; continue;
+        }
         if (!k) {
             if (g_crumb_lv >= 5 && src >= total - n && dst >= total - n && src <= UINT64_MAX - n)
                 prefix_dropped(dst, n, "copy", (!a ? 1u : 0) | (!b ? 2u : 0));
@@ -2651,6 +2665,8 @@ static void buf_fill(uint64_t dst, uint64_t n, uint32_t value) {
     if ((dst | n) & 3) { VRED_ONCE("buffer fill at %#llx of %llu bytes is not 4-byte aligned", (unsigned long long)dst, (unsigned long long)n); return; }
     while (n) {
         VkBuffer b; VkDeviceSize o; uint64_t p, k = vka_buffer_run(dst, n, &b, &o, &p);
+        uint64_t hole = k ? 0 : hole_run(dst, n);
+        if (hole) { dst += hole; n -= hole; continue; }
         if (!k) {
             if (g_crumb_lv >= 5 && dst >= start) prefix_dropped(dst, n, value ? "fill" : "zero", 2);
             VRED_ONCE("buffer fill at %#llx is not in placed guest RAM", (unsigned long long)dst); return; }
