@@ -1494,9 +1494,9 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Cause:** the game builds a 384x216 water map in several passes of one size. The last one reads the earlier ones at the screen position its vertices carry (a screen-linear input), one of them with a linear filter. On the Adreno 740 that position is up to 0.05 of a texel off on thin triangles, so the filter mixes a trace of the empty texel beside the water into the nearest distance. A wall just before the water then counts as under it, with a negative depth, and its darkening, `exp2(-depth * k)`, grows without limit, most for red.
 - **Fix:** general, at run time (`vka_spv_samesize`, `dm/gfx/vk_android/vka_spv_samesize.inc`, `DM_VK_SAME_SIZE`, restart, default 1): where the position comes straight from a screen-linear input and lies within 1/16 of a texel of `gl_FragCoord`, x and y each on their own, a plain 2D read takes `gl_FragCoord`. Reads at another scale or with an offset keep their position.
 - **Shown** (2026-12-24): on the Mac, the captured castle frame with the position moved by 0.01 of a texel has the flash, and none with the same move and the fix; on the Thor, without the game, 12,347 of 29.5 million points of the map had such a trace, at the cameras and mostly at the points marked in a castle run.
-- **Open:** a pass whose viewport does not start at the target's corner keeps its positions. The cost on a device is not measured.
+- **Open:** a pass whose viewport does not start at the target's corner keeps its positions. So does, up and down, one that reads the picture upside down. The cost on a device is not measured.
 - **Cost:** a changed module is a new one to the driver, so those pipelines compile once more.
-- **Check:** `dm/gfx/tests/test_vk_samesize.py`.
+- **Check:** `dm/gfx/tests/test_vk_samesize.py`; group `samesize` of `dm/gfx/tests/t_vk_nvn.c` draws it.
 
 ### Array-of-record components the driver does not know
 

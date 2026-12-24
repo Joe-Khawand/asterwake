@@ -149,7 +149,7 @@ void main() {
 #endif
 #ifdef FSTEX    // the texture of slot 0 at uv
 layout(set = 0, binding = 256) uniform sampler2D t0;
-layout(location = 0) in vec4 uv;
+layout(location = 0) noperspective in vec4 uv;   // screen-linear, for the group samesize; no other group's vertices have a w but 1
 layout(location = 0) out vec4 o0;
 void main() { o0 = texture(t0, uv.xy); }
 #endif
