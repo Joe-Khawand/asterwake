@@ -1408,6 +1408,8 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
     }
     return RES_OK;
 }
+// With DM_FS: every change of a file, in order, with the game's call site (a file that ends up empty or short is found by what the game asked for)
+#define FS_CHANGE(op, path, fd, n) do { if (g_flag.fs) LOG("fs %s [%.2fs] %s %d: %lld bytes, called from %p", op, (now_ns() - g_t0_ns) / 1e9, path, fd, (long long)(n), __builtin_return_address(0)); } while (0)
 HLE_FORCE("_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", "fsp-srv → pwrite(2)", Result, h_fs_WriteFile, uint64_t h, int64_t off, const void *buf, size_t sz, const void *opt) { dm_thread_service_request(); SDK_FILE(h, h_fs_WriteFile, "_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", h, off, buf, sz, opt); h = FH_IN(h);
     if (!h) return RES_FAIL;
     if (!sz) return RES_OK;
@@ -1434,6 +1436,7 @@ HLE_FORCE("_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", "fsp
         if (r == 0) { errno = ENOSPC; if (txn >= 0) save_poison_txn(txn, ENOSPC); return err_res("pwrite (wrote 0 bytes)", "fd"); }   // This used to loop forever here
         put += r;
     }
+    FS_CHANGE("write", "fd", (int)h, (int64_t)sz);
     return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE", "fsp-srv → fstat(2)", Result, h_fs_GetFileSize, int64_t *out, uint64_t h) { dm_thread_service_request(); SDK_FILE(h, h_fs_GetFileSize, "_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE", out, h); uint64_t guest_h = h; h = FH_IN(h);
@@ -1453,7 +1456,7 @@ HLE_FORCE("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", "fsp-srv → ftruncate(2)
     pthread_rwlock_t *txn_guard __attribute__((cleanup(txn_unlock))) = NULL;
     if (txn >= 0) { txn_guard = &g_txn_lock[txn]; pthread_rwlock_rdlock(txn_guard); }
     if (txn >= 0 && stale_write(fd, txn)) return err_res("ftruncate", "fd");
-    if (!ftruncate((int)h, sz)) return RES_OK;
+    if (!ftruncate((int)h, sz)) { FS_CHANGE("set size", "fd", (int)h, sz); return RES_OK; }
     return change_err("ftruncate", "fd", txn);
 }
 HLE_FORCE("_ZN2nn2fs9FlushFileENS0_10FileHandleE", "fsp-srv; host writes are already in the page cache, flushing is a no-op", Result, h_fs_FlushFile, uint64_t h) { dm_thread_service_request(); SDK_FILE(h, h_fs_FlushFile, "_ZN2nn2fs9FlushFileENS0_10FileHandleE", h); (void)h; return RES_OK; }
@@ -1661,11 +1664,13 @@ HLE_FORCE("_ZN2nn2fs10CreateFileEPKcl", "fsp-srv → open(O_CREAT|O_EXCL)+ftrunc
     int rc = ftruncate(fd, sz); int e = errno; close(fd);
     if (!rc && set_guest_name(hp, path)) { rc = -1; e = errno; }
     if (rc) unlink(hp);
+    if (!rc) FS_CHANGE("create", path, -1, sz);
     errno = e; return rc ? change_err("create", hp, in_txn_dir(hp)) : RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs10DeleteFileEPKc", "fsp-srv → unlink(2)", Result, h_fs_DeleteFile, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_DeleteFile, "_ZN2nn2fs10DeleteFileEPKc", path); HP_CHANGE(path, 0); RW();
     struct stat st; if (!lstat(hp, &st) && S_ISDIR(st.st_mode)) return RES_PATH_NOT_FOUND;   // no file of that name; unlink's own error for a folder is EISDIR or EPERM, by system
-    return unlink(hp) ? change_err("unlink", hp, in_txn_dir(hp)) : RES_OK; }
+    if (unlink(hp)) return change_err("unlink", hp, in_txn_dir(hp));
+    FS_CHANGE("delete", path, -1, 0); return RES_OK; }
 HLE_FORCE("_ZN2nn2fs15CreateDirectoryEPKc", "fsp-srv → mkdir(2)", Result, h_fs_CreateDirectory, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_CreateDirectory, "_ZN2nn2fs15CreateDirectoryEPKc", path);
     int mi; int64_t k; if (img_path(path, &mi, &k)) return k >= 0 ? RES_PATH_EXISTS : RES_FAIL;
     HP_CHANGE(path, 1); RW_CREATE();
