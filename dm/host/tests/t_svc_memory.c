@@ -596,6 +596,16 @@ static void core_answers(void) {
         assert(c > 0 && waitpid(c, &st, 0) == c && WIFEXITED(st) && !WEXITSTATUS(st));
     }
 }
+// A call the host does not have: one [RED] line that names the call and the game, and the answer stays success
+static void absent_call(void) {
+    int err = dup(2), p[2]; assert(!pipe(p)); fflush(stderr); dup2(p[1], 2);
+    uint64_t r[31] = {5, 6, 7};
+    assert(!svc_dispatch(0x4B, r, 0) && !r[0]); r[0] = 9; assert(!svc_dispatch(0x4B, r, 0) && !r[0]);
+    fflush(stderr); dup2(err, 2); close(err); close(p[1]);
+    char s[1024]; ssize_t n = read(p[0], s, sizeof s - 1); close(p[0]); assert(n > 0); s[n] = 0;
+    char *line = strstr(s, "[RED] svc"); char game[17]; snprintf(game, sizeof game, "%016llx", (unsigned long long)info(I_ProgramId));
+    assert(line && strstr(line, "0x4b (CreateCodeMemory)") && strstr(line, game) && !strstr(line + 1, "[RED] svc"));
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--heap-probe")) {
         mem_init();
@@ -605,7 +615,7 @@ int main(int argc, char **argv) {
         assert(resize(DM_GAME_APP_POOL - DM_GAME_MEM_USED + 0x200000) == LIMIT);
         return 0;
     }
-    core_answers();
+    core_answers(); absent_call();
     pthread_t threads[8]; uint64_t addresses[8];
     for (unsigned i = 0; i < 8; ++i) assert(!pthread_create(&threads[i], NULL, init_worker, &addresses[i]));
     for (unsigned i = 0; i < 8; ++i) { assert(!pthread_join(threads[i], NULL)); assert(addresses[i] == addresses[0]); }

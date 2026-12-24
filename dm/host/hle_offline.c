@@ -51,6 +51,11 @@ HLE_FORCE("_ZN2nn3ldn7ConnectERKNS0_11NetworkInfoERKNS0_14SecurityConfigERKNS0_1
 HLE_FORCE("_ZN2nn3ldn14ConnectPrivateERKNS0_13NetworkConfigERKNS0_14SecurityConfigERKNS0_17SecurityParameterERKNS0_10UserConfigEiNS0_13ConnectOptionE", "local wireless (cut)",
           Result, h_ldn_ConnectP, const void *a, const void *b, const void *c, const void *d, int v, int o) { (void)a; (void)b; (void)c; (void)d; (void)v; (void)o; return RES_FAIL; }
 HLE_FORCE("_ZN2nn3ldn14GetNetworkInfoEPNS0_11NetworkInfoE", "local wireless: the co-op module's, else cut", Result, h_ldn_NetInfo, void *o) { LDN_N; int64_t r_ = cn ? (int64_t)coop_ldn_network_info(cn, o) : (int64_t)(RES_FAIL); dm_coop_trace(__func__, r_); return r_; }
+// The older Connect without the option, and the newer GetNetworkInfo with what changed at each node since the last call (nothing is kept: 0)
+HLE_FORCE("_ZN2nn3ldn7ConnectERKNS0_11NetworkInfoERKNS0_14SecurityConfigERKNS0_10UserConfigEi", "local wireless: the co-op module's, else cut", Result, h_ldn_Connect4, const void *a, const void *b, const void *c, int v) { return h_ldn_Connect(a, b, c, v, 0); }
+HLE_FORCE("_ZN2nn3ldn14GetNetworkInfoEPNS0_11NetworkInfoEPNS0_16NodeLatestUpdateEi", "local wireless: the co-op module's, else cut", Result, h_ldn_NetInfoUpdates, void *o, uint8_t *updates, int n) {
+    enum { UPDATE_SIZE = 8 }; if (updates && n > 0) memset(updates, 0, (size_t)n * UPDATE_SIZE); return h_ldn_NetInfo(o);
+}
 HLE_FORCE("_ZN2nn3ldn14GetIpv4AddressEPNS0_11Ipv4AddressEPNS0_10SubnetMaskE", "local wireless: the co-op module's, else cut", Result, h_ldn_Ip, uint32_t *a, uint32_t *m) {
     LDN_N; if (cn) return coop_ldn_ipv4(cn, a, m); if (a) *a = 0; if (m) *m = 0; return RES_FAIL; }
 HLE_FORCE("_ZN2nn3ldn20GetSecurityParameterEPNS0_17SecurityParameterE", "local wireless: the co-op module's, else cut", Result, h_ldn_SecPrm, void *o) { LDN_N; int64_t r_ = cn ? (int64_t)coop_ldn_security_parameter(cn, o) : (int64_t)(RES_FAIL); dm_coop_trace(__func__, r_); return r_; }
@@ -114,6 +119,34 @@ HLE_FORCE("_ZN2nn6socket11GetSockNameEiP8sockaddrPj", "offline (cut)", int, h_sk
 HLE_FORCE("_ZN2nn6socket10GetSockOptEiiiPvPj", "offline (cut)", int, h_sk_GetSockOpt2, int s, int l, int o, void *v, unsigned *n) { if (dm_coop_vfd(s)) return dm_coop_ret(coop_vnet_getsockopt(dm_coop_node(), s, l, o, v, n)); return sk_plain_fail(); }
 HLE_FORCE("_ZN2nn6socket10SetSockOptEiiiPKvj", "offline (cut)", int, h_sk_SetSockOpt2, int s, int l, int o, const void *v, unsigned n) { if (dm_coop_vfd(s)) return dm_coop_ret(coop_vnet_setsockopt(dm_coop_node(), s, l, o, v, n)); return sk_plain_fail(); }
 HLE_FORCE("_ZN2nn6socket5FcntlEiiz", "offline (cut)", int, h_sk_Fcntl2, int s, int c, long a) { if (dm_coop_vfd(s)) return dm_coop_ret(coop_vnet_fcntl(dm_coop_node(), s, c, (int)a)); return sk_plain_fail(); }
+// Without a session these abort in the SDK (sdk+0x181e50: the socket library is not initialized). None is served over the co-op node
+#define SK_ABSENT(m, cname) HLE_FORCE(m, "offline (cut): -1", long, cname, void) { return sk_plain_fail(); }
+SK_ABSENT("_ZN2nn6socket5IoctlEijPvm", h_sk_Ioctl)
+SK_ABSENT("_ZN2nn6socket5IoctlEiNS0_12IoctlCommandEPvm", h_sk_IoctlCmd)
+SK_ABSENT("_ZN2nn6socket5IoctlEiNS_4util7BitPackIjNS_4anif17IoctlRequestFieldEEEPvm", h_sk_IoctlAnif)
+SK_ABSENT("_ZN2nn6socket7SendMsgEiPK6msghdri", h_sk_SendMsg)
+SK_ABSENT("_ZN2nn6socket7SendMsgEiPKNS0_6MsgHdrENS0_7MsgFlagE", h_sk_SendMsg2)
+SK_ABSENT("_ZN2nn6socket7RecvMsgEiP6msghdri", h_sk_RecvMsg)
+SK_ABSENT("_ZN2nn6socket7RecvMsgEiPNS0_6MsgHdrENS0_7MsgFlagE", h_sk_RecvMsg2)
+SK_ABSENT("_ZN2nn6socket12SendMsgNoMemEiPKNS0_6MsgHdrENS0_7MsgFlagE", h_sk_SendMsgNoMem)
+SK_ABSENT("_ZN2nn6socket12RecvMsgNoMemEiPNS0_6MsgHdrENS0_7MsgFlagE", h_sk_RecvMsgNoMem)
+SK_ABSENT("_ZN2nn6socket13SendMMsgNoMemEiPNS0_7MMsgHdrEmNS0_7MsgFlagE", h_sk_SendMMsg)
+SK_ABSENT("_ZN2nn6socket13RecvMMsgNoMemEiPNS0_7MMsgHdrEmNS0_7MsgFlagEPNS_8TimeSpanE", h_sk_RecvMMsg)
+SK_ABSENT("_ZN2nn6socket10SockAtMarkEi", h_sk_AtMark)
+HLE_FORCE("_ZN2nn6socket10GetIfAddrsEPPNS0_7IfAddrsE", "network interfaces (cut): -1", int, h_sk_IfAddrs, void **out) { if (out) *out = NULL; return sk_plain_fail(); }
+enum { SK_NO_RECOVERY = 3 };   // HErrno
+#define SK_NO_HOST(m, cname) HLE_FORCE(m, "name resolution (cut): NULL", void *, cname, void) { (void)sk_plain_fail(); return NULL; }
+SK_NO_HOST("_ZN2nn6socket13GetHostByNameEPKc", h_sk_HostByName)
+SK_NO_HOST("_ZN2nn6socket13GetHostByNameEPKcPKNS0_14ResolverOptionEm", h_sk_HostByNameOpt)
+SK_NO_HOST("_ZN2nn6socket13GetHostByAddrEPKvji", h_sk_HostByAddr)
+SK_NO_HOST("_ZN2nn6socket13GetHostByAddrEPKvjiPKNS0_14ResolverOptionEm", h_sk_HostByAddrOpt)
+SK_NO_HOST("_ZN2nn6socket16GetHostEntByAddrEPKvjNS0_6FamilyE", h_sk_HostEntByAddr)
+SK_NO_HOST("_ZN2nn6socket16GetHostEntByAddrEPKvjNS0_6FamilyEPKNS0_14ResolverOptionEm", h_sk_HostEntByAddrOpt)
+HLE_FORCE("_ZN2nn6socket9GetHErrnoEv", "resolver error: cannot recover", int, h_sk_HErrno, void) { return SK_NO_RECOVERY; }
+HLE_FORCE("_ZN2nn6socket9GetHErrorEv", "resolver error: cannot recover", int, h_sk_HError, void) { return SK_NO_RECOVERY; }
+#define SK_NO_ADDR(m, cname) HLE_FORCE(m, "name resolution (cut): EAI_FAIL", int, cname, const char *h, const char *s, const void *hint, void **res) { return h_sk_Gai2(h, s, hint, res); }
+SK_NO_ADDR("_ZN2nn6socket11GetAddrInfoEPKcS2_PK8addrinfoPPS3_PKNS0_14ResolverOptionEm", h_sk_GaiOpt)
+SK_NO_ADDR("_ZN2nn6socket11GetAddrInfoEPKcS2_PKNS0_8AddrInfoEPPS3_PKNS0_14ResolverOptionEm", h_sk_GaiOpt2)
 HLE_FORCE("_ZN2nn6socket4RecvEiPvmi", "offline (cut)", long, h_sk_Recv2, int s, void *b, unsigned long n, int f) { if (dm_coop_vfd(s)) return dm_coop_ret(coop_vnet_recvfrom(dm_coop_node(), s, b, n, f, NULL, NULL)); return sk_plain_fail(); }
 HLE_FORCE("_ZN2nn6socket4SendEiPKvmi", "offline (cut)", long, h_sk_Send2, int s, const void *b, unsigned long n, int f) { if (dm_coop_vfd(s)) return dm_coop_ret(coop_vnet_sendto(dm_coop_node(), s, b, n, f, NULL, 0)); return sk_plain_fail(); }
 
@@ -144,15 +177,11 @@ HLE_FORCE("_ZN2nn8irsensor30GetImageTransferProcessorStateEPNS0_27ImageTransferP
           void *s, void *b, size_t n, const void *h) { (void)s; (void)b; (void)n; (void)h; return RES_FAIL; }
 
 // ---------- ssl: offline, creating a context fails ----------
-HLE_FORCE("_ZN2nn3ssl7Context15ImportClientPkiEPmPKcS4_jj", "SSL (cut)", Result, h_ssl_ImpCli, void *self, uint64_t *id, const char *a, const char *b, unsigned x, unsigned y) { (void)self; (void)a; (void)b; (void)x; (void)y; if (id) *id = 0; return RES_FAIL; }
-HLE_FORCE("_ZN2nn3ssl7Context15ImportServerPkiEPmPKcjNS0_17CertificateFormatE", "SSL (cut)", Result, h_ssl_ImpSrv, void *self, uint64_t *id, const char *a, unsigned n, int f) { (void)self; (void)a; (void)n; (void)f; if (id) *id = 0; return RES_FAIL; }
-HLE_FORCE("_ZN2nn3ssl7Context9ImportCrlEPmPKcj", "SSL (cut)", Result, h_ssl_ImpCrl, void *self, uint64_t *id, const char *a, unsigned n) { (void)self; (void)a; (void)n; if (id) *id = 0; return RES_FAIL; }
 HLE_FORCE("_ZN2nn3ssl14BuiltInManager22GetBuiltInCertificatesEPPNS0_26BuiltInCertificateInfoBaseEPhjPNS0_15CaCertificateIdEj", "SSL (cut)", Result, h_ssl_Certs,
           void **out, uint8_t *buf, unsigned bn, void *ids, unsigned n) { (void)buf; (void)bn; (void)ids; (void)n; if (out) *out = NULL; return RES_FAIL; }
 
 // ---------- nifm / nsd: offline ----------
 HLE_FORCE("_ZN2nn4nifm19SetLocalNetworkModeEb", "offline: the local network mode switch is ignored", void, h_nifm_LocalMode, unsigned on) { (void)on; }
-HLE_FORCE("_ZN2nn4nifm27SubmitNetworkRequestAndWaitEv", "offline: the network request is not submitted (returns at once, IsNetworkAvailable is always false)", void, h_nifm_SubmitWait, void) {}
 HLE_FORCE("_ZN2nn4nifm22GetCurrentIpConfigInfoEP7in_addrS2_S2_S2_S2_", "offline: no IP configuration", Result, h_nifm_IpCfg, uint32_t *a, uint32_t *b, uint32_t *c, uint32_t *d, uint32_t *e) {
     uint32_t *p[5] = {a, b, c, d, e}; for (int i = 0; i < 5; i++) if (p[i]) *p[i] = 0; return RES_FAIL;
 }

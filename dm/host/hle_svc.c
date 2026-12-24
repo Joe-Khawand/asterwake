@@ -724,6 +724,19 @@ static void *regions_thread(void *arg) {
     return NULL;
 }
 
+static uint64_t program_id(void) { static uint64_t pid; if (!pid) { const char *e = getenv("DM_PROGRAM_ID"); pid = e ? strtoull(e, NULL, 16) : DM_GAME_PROGRAM_ID; } return pid; }
+// The calls a program may make and the host does not answer, by name for the log (switchbrew.org/wiki/SVC)
+static const char *svc_name(int num) {
+    static const struct { uint8_t num; const char *name; } k[] = {
+        {0x13, "MapSharedMemory"}, {0x14, "UnmapSharedMemory"}, {0x15, "CreateTransferMemory"}, {0x1F, "ConnectToNamedPort"}, {0x20, "SendSyncRequestLight"}, {0x21, "SendSyncRequest"},
+        {0x22, "SendSyncRequestWithUserBuffer"}, {0x23, "SendAsyncRequestWithUserBuffer"}, {0x24, "GetProcessId"}, {0x28, "ReturnFromException"}, {0x2A, "FlushEntireDataCache"}, {0x2B, "FlushDataCache"},
+        {0x2E, "GetDebugFutureThreadInfo"}, {0x2F, "GetLastThreadInfo"}, {0x30, "GetResourceLimitLimitValue"}, {0x31, "GetResourceLimitCurrentValue"}, {0x36, "SynchronizePreemptionState"},
+        {0x37, "GetResourceLimitPeakValue"}, {0x40, "CreateSession"}, {0x41, "AcceptSession"}, {0x43, "ReplyAndReceive"}, {0x44, "ReplyAndReceiveWithUserBuffer"},
+        {0x4B, "CreateCodeMemory"}, {0x4C, "ControlCodeMemory"}, {0x50, "CreateSharedMemory"}, {0x51, "MapTransferMemory"}, {0x52, "UnmapTransferMemory"},
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) if (k[i].num == num) return k[i].name;
+    return "unnamed";
+}
 int svc_thread(int num, uint64_t *regs);   // hle_thread.c: thread and synchronization kind
 
 __attribute__((weak)) void dm_program_ended(void) {}   // hle_oe.c; the weak default is for builds without it (the unit tests that include this file)
@@ -1018,7 +1031,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         case I_ProgramId: v = DM_GAME_PROGRAM_ID; break;
 #else
         case I_SysResUsed: v = DM_GAME_SYS_RESOURCE ? 0x400000 : 0; break;
-        case I_ProgramId: { static uint64_t pid; if (!pid) { const char *e = getenv("DM_PROGRAM_ID"); pid = e ? strtoull(e, NULL, 16) : DM_GAME_PROGRAM_ID; } v = pid; break; }   // default from the game profile's program_id; DM_PROGRAM_ID=hex overrides
+        case I_ProgramId: v = program_id(); break;   // default from the game profile's program_id; DM_PROGRAM_ID=hex overrides
 #endif
         case I_IsApplication: v = 1; break;
         // nn::os::GetFreeThreadCount (SDK 11+): the thread resource limit less the threads alive, as the kernel answers it (Atmosphère kern_svc_info.cpp). pm gives an application a limit of
@@ -1041,7 +1054,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         regs[0] = 0; regs[1] = v; return 0;
     }
     default:
-        if (!g_seen[num & 0xff]) { g_seen[num & 0xff] = 1; LOG("SVC %#x x0=%#llx x1=%#llx x2=%#llx (placeholder returns success)", num, regs[0], regs[1], regs[2]); }
+        // A console has no error for a call its kernel lacks: it ends the program (Atmosphere's kern_svc_handlers_asm.s and kern_exception_handlers.cpp). The host answers success and says so
+        if (!g_seen[num & 0xff]) { g_seen[num & 0xff] = 1; LOG("[RED] svc: game %016llx uses system call %#x (%s), which the host does not have: answered with success, nothing done (x0=%#llx x1=%#llx x2=%#llx)",
+                                                               (unsigned long long)program_id(), num, svc_name(num), regs[0], regs[1], regs[2]); }
         regs[0] = 0; return 0;
     }
 }
