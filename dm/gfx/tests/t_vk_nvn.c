@@ -663,6 +663,12 @@ static VkExtent2D g_rate_set; static PFN_vkCmdSetFragmentShadingRateKHR g_rate_n
 static VKAPI_ATTR void VKAPI_CALL rate_seen(VkCommandBuffer cb, const VkExtent2D *e, const VkFragmentShadingRateCombinerOpKHR op[2]) { g_rate_set = *e; if (g_rate_next) g_rate_next(cb, e, op); }
 static void g_coarsesurf(void) {
     T(vka_spv_pixel_cuts(spv_fst, sizeof spv_fst / 4) == 0 && vka_spv_pixel_cuts(spv_fsalpha, sizeof spv_fsalpha / 4) == 1 && vka_spv_pixel_cuts(spv_fst, 6) == 255, "a pixel shader's discards are not counted");
+    for (int k = 0; k < 5; k++) {   // variable 2 (output, or memory), an element of it (3), then what reaches it: a store, a minimum, a sum
+        static const struct { uint32_t cls, op; int cuts; } M[] = {{3, 62, 0}, {12, 62, VKA_CUTS_WRITE}, {12, 237, 0}, {12, 234, VKA_CUTS_WRITE}, {12, 227, 0}};
+        uint32_t w[32] = {0x07230203, 0x10300, 0, 16, 0, 4 << 16 | 59, 1, 2, M[k].cls, 4 << 16 | 65, 1, 3, 2}, n = 13;
+        if (M[k].op == 62) { w[n++] = 3 << 16 | 62; w[n++] = 3; w[n++] = 5; } else { int len = M[k].op == 227 ? 6 : 7; w[n] = len << 16 | M[k].op; w[n + 3] = 3; n += len; }
+        while (n < 17) w[n++] = 1 << 16;
+        T(vka_spv_pixel_cuts(w, n) == M[k].cuts, "pixel shader memory, storage class %u, instruction %u: %d, expected %d", M[k].cls, M[k].op, vka_spv_pixel_cuts(w, n), M[k].cuts); }
     const int had = V.shading_rate; if (!had) { g_limits++; printf("LIMIT coarse surfaces: not on this driver, only the rates asked for are checked\n"); }
     V.shading_rate = 1; g_rate_next = had ? vk.vkCmdSetFragmentShadingRateKHR : NULL; PFN_vkCmdSetFragmentShadingRateKHR was = vk.vkCmdSetFragmentShadingRateKHR; vk.vkCmdSetFragmentShadingRateKHR = rate_seen;
     uint32_t full[16]; for (int i = 0; i < 16; i++) full[i] = 5;   // a game that asks for every pixel, in every second row
