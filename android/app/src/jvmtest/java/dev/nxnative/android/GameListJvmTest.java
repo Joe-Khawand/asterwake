@@ -550,6 +550,24 @@ public final class GameListJvmTest {
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
         write(lib, library(tid, 3));
         check(Pack.libraryProblem(pack.dir, tid) == null && Pack.olderLibrary(pack.dir, tid) == null, "an older library of an ABI the host does not play is not offered: " + Pack.olderLibrary(pack.dir, tid));
+        // The library a new Prepare of this pack keeps: by its own header, whether or not the pack's lists can be read
+        String inputs = "123456abcdef", chain = "c0ffee000001", abi = "abc123abc123";
+        File untranslated = new File(lib.getParentFile(), "failed.tsv");
+        byte[] listed = untranslated.isFile() ? Files.readAllBytes(untranslated.toPath()) : null;
+        Files.deleteIfExists(untranslated.toPath());
+        check(ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 3), "this version's whole library of the same tables is kept");
+        check(!ShaderLibs.current(pack.dir, tid, chain, abi, "fedcba654321", 3) && !ShaderLibs.current(pack.dir, tid, chain, abi, "", 3), "not one of other shader tables, or of unknown ones");
+        check(!ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 4), "nor one that lacks shaders");
+        check(!ShaderLibs.current(pack.dir, tid, "c0ffee000002", abi, inputs, 3) && !ShaderLibs.current(pack.dir, tid, chain, "0dd1230dd123", inputs, 3), "nor one of another version");
+        write(untranslated, "k\twhy\n");
+        check(!ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 3), "nor one with shaders that failed: Retry translates them");
+        Files.delete(untranslated.toPath());
+        byte[] whole = Files.readAllBytes(lib.toPath());
+        for (int n : new int[] {0, 64, whole.length - 1}) { write(lib, java.util.Arrays.copyOf(whole, n)); check(!ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 3), "nor one cut to " + n); }
+        write(lib, new byte[whole.length]);
+        check(!ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 3), "nor one of zeros");
+        write(lib, whole);
+        if (listed != null) Files.write(untranslated.toPath(), listed);
         write(before, library(tid, 3, "c0ffee000002", "abc123abc123"));
         check(Pack.libraryProblem(pack.dir, tid) == null && before.equals(Pack.olderLibrary(pack.dir, tid)), "the new library is this version's own, the older one is still there to play");
         Files.delete(before.toPath());
