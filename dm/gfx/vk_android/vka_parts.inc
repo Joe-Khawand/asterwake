@@ -338,6 +338,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     vka_fp_host("vk-import"); vka_importing = 1;
     if (!vka_init()) return -1;
     pc_open();
+    if (g_unf_blocked) return -3;   // (every shader counts as held back then, so no stored part would seem used)
     ptpair *all = NULL; uint32_t n = pt_pairs(&all), todo = 0, at = 0, total = 0, left = 0, made = 0, none = 0, full = 0; int rc = 0, last = 0;
     if (!n || !gpl_on() || g_pre_adapt || !pt_open(PT_NEED * n)) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
     uint64_t t0 = now_ns(), noted = t0, used = 0; uint32_t kept = 0;
@@ -347,7 +348,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     pt_learn();
     ptjob *p = calloc(n, sizeof *p); uint8_t *seen = calloc(g_pt_n + 1, 1);
     if (p && seen) todo = pt_jobs(all, n, retry, p, &total, &left, seen, &used);
-    if (p && seen && g_pt_end > 2 * used) {
+    if (p && seen && total && g_pt_end > 2 * used) {   // (no part of any pair known: the list or the library is wrong, not the store)
         g_pt_n = atomic_load(&g_pt_disk); memset(p, 0, n * sizeof *p);
         if (!pt_compact(seen, PT_NEED * n)) { free(all); free(p); free(seen); return -3; }
         free(seen); seen = calloc(g_pt_n + 1, 1); todo = seen ? pt_jobs(all, n, retry, p, &total, &left, seen, &used) : 0;

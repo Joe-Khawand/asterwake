@@ -1002,6 +1002,7 @@ static void unf_write(const char *path, const vkpb_set *s) {   // caller holds g
 static int unf_read(const char *path, vkpb_set *s) {
     FILE *f = fopen(path, "r"); if (!f) return 0;
     char b[VKPB_MAX * 17 + 64]; size_t n = fread(b, 1, sizeof b, f); fclose(f);
+    if (vkpb_zeroed(b, n)) { VRED("%s holds only zeros (the device lost power while it was written): dropped", path); unlink(path); return 0; }
     return vkpb_parse(s, b, n);
 }
 // Set once before the workers start. Leave both markers untouched if the

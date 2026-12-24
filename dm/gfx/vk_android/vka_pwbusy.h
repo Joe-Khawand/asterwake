@@ -44,6 +44,9 @@ static inline int vkpb_parse(vkpb_set *s, const char *t, size_t len) {
     }
     return added;
 }
+// A file that holds only zero bytes: the device lost power before the text reached the storage (the size is saved first). It names no key and never will, so it is dropped;
+// kept, it held back every build at each start and Ocarina's 51,509 shader parts were let go as unused (the Thor, 2026-12-24)
+static inline int vkpb_zeroed(const char *t, size_t len) { for (size_t i = 0; i < len; i++) if (t[i]) return 0; return len > 0; }
 // The set as a file's text into b (cap bytes, NUL-terminated): its length, or 0 when it does not fit (cap of 17 bytes a key and 1 suffices)
 static inline size_t vkpb_format(const vkpb_set *s, char *b, size_t cap) {
     size_t o = 0;

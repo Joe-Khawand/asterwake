@@ -42,6 +42,8 @@ int main(void) {
     const char *t2 = "5a542c6c2f5ad3ea";
     vkpb_set d2 = S();
     CHECK(vkpb_parse(&d2, t2, strlen(t2)) == 1 && d2.k[0] == 0x5a542c6c2f5ad3eaull, "a last key without its newline");
+    const char lost[17] = {0};   // a key's line whose bytes never reached the storage (power lost)
+    CHECK(vkpb_zeroed(lost, 17) && !vkpb_zeroed(lost, 0) && !vkpb_zeroed(b, n) && !vkpb_zeroed("\0\0a", 3), "only zeros: dropped, anything else kept");
 
     // a start after a run that ended during af8f64d9's compile, with 6bef3d23 already unfinished from a run before
     vkpb_set busy = S(), unf = S();
