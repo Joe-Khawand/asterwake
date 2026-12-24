@@ -448,7 +448,7 @@ final class GameSettings {
 
         // ---- Picture ----
         if (prof == null || prof.modes() == null)   // Console mode; a game whose Resolution is the two choices Docked and Handheld (Profile.modes) has them there
-            picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(Profile.autoMode(prof) && Prefs.opMode(a, id) < 0 ? Tx.s(R.string.game_automatic) : Profile.modeName(modeIndex(a, prof, id))).chevron(a));
+            picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(Profile.autoMode(prof) && Prefs.opMode(a, id) < 0 ? Tx.s(R.string.game_automatic) : Profile.modeName(modeIndex(a, prof, id))).note(autoSizeNote(a, prof, id)).chevron(a));
         int sceneHold = Prefs.sceneHold(a, id);
         picture.add(new Ui.Setting(a, "🔒", Tx.s(R.string.game_hold_resolution), v -> holdResolution(a, g, again)).value(Tx.s(sceneHold < 0 ? R.string.game_automatic : sceneHold == 1 ? R.string.game_on : R.string.game_off)).note(Tx.s(R.string.game_hold_resolution_note)).chevron(a));
         List<ResPresets.Preset> rps = ResPresets.presets(prof);
@@ -1304,6 +1304,13 @@ final class GameSettings {
     /** Console mode as a choice: 0 docked, 1 handheld (Profile.modeName); the game's own value, else the mode its Resolution starts it in (Profile.startMode) */
     private static int modeIndex(MainActivity a, Profile p, String id) { int m = Prefs.opMode(a, id); return m >= 0 ? 1 - m : defaultModeIndex(a, p, id); }
     private static int defaultModeIndex(MainActivity a, Profile p, String id) { return p == null ? 0 : 1 - p.startMode(Prefs.startWindow(a, id)); }
+
+    /** Under TV or handheld while it is automatic: the picture the game starts with, and how to get the full one; null when the player or a profile chose */
+    static String autoSizeNote(android.content.Context c, Profile p, String id) {
+        if (!Profile.autoMode(p) || Prefs.opMode(c, id) >= 0) return null;
+        int small = Prefs.autoSmall(c, id);
+        return Tx.s(small == 1 ? R.string.game_auto_size_small : small == 0 ? R.string.game_auto_size_full : R.string.game_auto_size_open);
+    }
 
     private static void consoleMode(MainActivity a, Game g, Runnable done) {   // DM_OPMODE at the next start (Prefs.opMode); the first choice goes back to the profile's mode
         Profile p = Profile.of(g.titleId);

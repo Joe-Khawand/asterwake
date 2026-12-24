@@ -908,6 +908,9 @@
     <string name="game_handheld">掌機模式</string>
     <string name="game_docked">底座模式</string>
     <string name="game_console_mode">電視或掌機</string>
+    <string name="game_auto_size_small">完整畫面在此裝置上太慢，因此遊戲以較小的畫面啟動。選擇「底座模式」可使用完整畫面。</string>
+    <string name="game_auto_size_full">遊戲以完整畫面啟動。</string>
+    <string name="game_auto_size_open">如果完整畫面在此裝置上太慢，遊戲會自動改用較小的畫面，但絕不會在你遊玩時變更。</string>
     <string name="game_hold_resolution">維持完整解析度</string>
     <string name="game_hold_resolution_note">在遊戲會縮小 3D 場景時維持其完整尺寸。「自動」會在有效的遊戲中這樣做。下次啟動時生效。</string>
     <string name="game_changed">已更改</string>

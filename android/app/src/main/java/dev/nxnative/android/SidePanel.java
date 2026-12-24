@@ -954,6 +954,7 @@ final class SidePanel extends FrameLayout {
             });
             box.addView(g);
             note(Tx.s(now ? R.string.game_applies_now_resizes_picture : R.string.game_applies_at_the_next_start_3));
+            String size = GameSettings.autoSizeNote(act, p, game()); if (size != null) note(size);
         }
         if (p != null && p.renderCfg()) { renderResolution(p); return; }
         if (p == null || !p.hasResolution()) return;

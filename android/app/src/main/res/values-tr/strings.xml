@@ -913,6 +913,9 @@
     <string name="game_handheld">El modu</string>
     <string name="game_docked">Yuvada</string>
     <string name="game_console_mode">TV veya taşınabilir</string>
+    <string name="game_auto_size_small">Tam görüntü bu cihazda çok yavaş olduğu için oyun daha küçük görüntüyle başlar. Tam görüntü için “Yuvada” seçeneğini seç.</string>
+    <string name="game_auto_size_full">Oyun tam görüntüyle başlar.</string>
+    <string name="game_auto_size_open">Tam görüntü bu cihazda çok yavaşsa oyun kendiliğinden daha küçük bir görüntüye geçer, asla sen oynarken değil.</string>
     <string name="game_hold_resolution">Tam çözünürlüğü koru</string>
     <string name="game_hold_resolution_note">Oyunun küçülteceği yerde 3B sahneyi tam boyutta tutar. Otomatik, bunu çalıştığı oyunlarda yapar. Bir sonraki başlatmada geçerli olur.</string>
     <string name="game_changed">Değişti</string>

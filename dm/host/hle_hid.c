@@ -59,6 +59,11 @@ void dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t 
     if (!p) shake_note();
 }
 void dm_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { dm_pad_set_player(0, buttons, lx, ly, rx, ry); }
+int dm_pad_stick_held(void) {   // player 1's left stick more than halfway over, on any path (hle_oe.c dm_auto_frame: somebody plays)
+    uint64_t a[3] = {atomic_load(&g_axes), atomic_load(&g_sc_axes), atomic_load(&g_pad_axes[0])};
+    for (int i = 0; i < 3; i++) if (abs((int16_t)a[i]) > 16384 || abs((int16_t)(a[i] >> 16)) > 16384) return 1;
+    return 0;
+}
 static void script_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     uint64_t old = atomic_exchange(&g_sc_btn, buttons); atomic_fetch_or(&g_sc_latch, buttons & ~old); atomic_store(&g_sc_axes, pack(lx, ly, rx, ry));
     shake_note();

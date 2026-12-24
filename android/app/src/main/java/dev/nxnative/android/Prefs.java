@@ -151,6 +151,13 @@ final class Prefs {
      *  game without a profile written by hand whose upscaler shows the scene's size (hle_oe.c dm_auto_hold) */
     static int sceneHold(Context c, String id) { return of(c).getInt(gameKey("scene_hold", id), -1); }
     static void sceneHold(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("scene_hold", id)) : e.putInt(gameKey("scene_hold", id), v)).commit(); autoNote(c, id).delete(); }
+    /** The picture the automatic size starts this game with (oe_auto.h, the note "5 <hold> <small> <flags> ..."): 1 the smaller one, 0 full, -1 not decided yet */
+    static int autoSmall(Context c, String id) {
+        try (java.util.Scanner s = new java.util.Scanner(autoNote(c, id), "UTF-8")) {
+            if (s.nextInt() != 5) return -1;
+            s.nextInt(); int small = s.nextInt(); return (s.nextInt() & 1) == 0 ? -1 : small;
+        } catch (java.io.IOException | java.util.NoSuchElementException e) { return -1; }   // (no start yet, or an earlier build's note)
+    }
     /** What the automatic console mode and the automatic hold learned about a game (DM_AUTO_FILE, written by the host): kept over game updates, begun anew when the player picks one of the two */
     static java.io.File autoNote(Context c, String id) { java.io.File d = new java.io.File(c.getFilesDir(), "auto-mode"); d.mkdirs(); return new java.io.File(d, settingsId(id)); }
     /** Rumble (Rumble.java): the main screen's default (on), then each game's own */

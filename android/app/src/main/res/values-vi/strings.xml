@@ -942,6 +942,9 @@
     <string name="game_handheld">Cầm tay</string>
     <string name="game_docked">Gắn đế</string>
     <string name="game_console_mode">TV hoặc cầm tay</string>
+    <string name="game_auto_size_small">Trò chơi bắt đầu với hình ảnh nhỏ hơn vì hình ảnh đầy đủ quá chậm trên thiết bị này. Chọn “Gắn đế” để có hình ảnh đầy đủ.</string>
+    <string name="game_auto_size_full">Trò chơi bắt đầu với hình ảnh đầy đủ.</string>
+    <string name="game_auto_size_open">Nếu hình ảnh đầy đủ quá chậm trên thiết bị này, trò chơi tự chuyển sang hình ảnh nhỏ hơn, không bao giờ trong lúc bạn chơi.</string>
     <string name="game_hold_resolution">Giữ độ phân giải đầy đủ</string>
     <string name="game_hold_resolution_note">Giữ cảnh 3D ở kích thước đầy đủ khi trò chơi định thu nhỏ. Tự động làm việc này trong những trò chơi có hỗ trợ. Áp dụng từ lần khởi động sau.</string>
     <string name="game_changed">Đã thay đổi</string>

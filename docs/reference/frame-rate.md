@@ -120,9 +120,12 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 
 - **Symptom:** a game without a profile got slower after the app had put it in handheld mode by itself. Kirby Air Riders: about 28 fps with its old profile, 23 without, at 500 to 600 draws a frame.
 - **Cause:** the automatic console mode took handheld mode (and graphics scale 2) as the smaller picture and never compared. Kirby draws its scene at 1920x1080 there and at 1536x864 docked.
-- **Fix:** `DM_AUTO_MODE` compares the sizes (`dm/host/oe_auto.h`) in the first seconds of a Switch 2 game's first start, before it is played: docked for 3 to 8 s, then handheld. Handheld stays only if its 3D scene has at least 30 % fewer pixels, while neither mode has shown a scene the window; Ocarina of Time (1440x810 against 1536x864, 12 %) stays docked. The margin comes from one game's cost of a scene pixel. A build that raises `OA_RULE` looks at every game again. The answer is kept, and the graphics scale is left alone. A step an earlier build took does not count. A Switch 1 game stays docked.
-- **Check:** `t_oe`. In the log once a game: `oe: automatic console mode: docked for this game` or `handheld, the smaller picture, for this game`, with the pixels of both.
-- **Open:** no device run yet. Pixels stand in for speed: a game whose modes differ in something else is judged by them all the same.
+- **Fix:** `DM_AUTO_MODE` picks the picture by speed (`dm/host/oe_auto.h`): full (docked) or smaller (handheld at graphics scale 2, its scene held at full size). The target is the period the game itself asks for: 33.3 ms for 30 fps, 16.7 ms for 60.
+  - First start: full. If a Switch 2 game's title needs more than 35 % of the period on the GPU, the game goes to the smaller picture at the next three frames without a 3D scene. Only down, once, and only until the stick was held over for 5 s in a 3D scene.
+  - Next starts: twelve 5 s windows of play decide. Full becomes smaller when 30 % of them are over 105 % of the period, and is then not tried again. Smaller becomes full when 90 % of them need half the period or less.
+  - Full stays when its scene is about 960x540 or less, or when the smaller picture's scene has not at least 30 % fewer pixels. A build that raises `OA_RULE` looks at every game again. A mode the player picks wins.
+- **Check:** `t_oe`. In the log: `oe: automatic picture size: the smaller picture from the next start on` with the GPU time and the pixels of both, and `the smaller picture now` when it changes before play.
+- **Open:** no device run yet. The 35 % and 50 % are estimates. A game played by touch or buttons alone never counts as played: it can still change in a loading screen of its first start, and learns nothing for the next one.
 - **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md).
 
 ### A game's own dynamic resolution on top of the automatic console mode (Android)
