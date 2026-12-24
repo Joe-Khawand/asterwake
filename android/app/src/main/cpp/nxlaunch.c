@@ -38,6 +38,8 @@ void nxhost_env_changed(void);
 #pragma weak nxhost_input_key
 #pragma weak nxhost_input_axes
 #pragma weak nxhost_input_motion
+#pragma weak nxhost_input_motion_side
+#pragma weak nxhost_input_device_pair
 #pragma weak nxhost_input_touch
 #pragma weak nxhost_touch_layout
 #pragma weak nxhost_touch_controls_enable
@@ -501,10 +503,10 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_touchControlsState(JNIEn
     if (stick && (*env)->GetArrayLength(env, stick) >= 4) (*env)->SetFloatArrayRegion(env, stick, 0, 4, s);
 }
 // A gamepad's own accelerometer (m/s²) and gyroscope (rad/s), PadMotion.java. False: the host takes no controller motion (switched off, or an older host): the launcher stops reading
-JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_padMotion(JNIEnv *env, jclass cls, jint device, jfloat ax, jfloat ay, jfloat az, jfloat gx, jfloat gy, jfloat gz) {
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_padMotion(JNIEnv *env, jclass cls, jint device, jint side, jfloat ax, jfloat ay, jfloat az, jfloat gx, jfloat gy, jfloat gz) {
     (void)env; (void)cls; if (!nxhost_input_motion) return JNI_FALSE;
     const float a[3] = {ax, ay, az}, g[3] = {gx, gy, gz};
-    return nxhost_input_motion(device, a, g);
+    return nxhost_input_motion_side ? nxhost_input_motion_side(device, side, a, g) : nxhost_input_motion(device, a, g);
 }
 JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_motionStart(JNIEnv *env, jclass cls) { (void)env; (void)cls; return nxhost_motion_start ? nxhost_motion_start() : JNI_FALSE; }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_motionStop(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (nxhost_motion_stop) nxhost_motion_stop(); }
@@ -609,6 +611,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_selftest(JNIEnv *env, jc
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_devicePlayer(JNIEnv *env, jclass cls, jint device) {
     (void)env; (void)cls; return nxhost_input_device_player ? nxhost_input_device_player(device) : -1;
 }
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_devicePair(JNIEnv *env, jclass cls, jint device, jboolean on) { (void)env; (void)cls; if (nxhost_input_device_pair) nxhost_input_device_pair(device, on); }   // JoyCons
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_deviceFirst(JNIEnv *env, jclass cls, jint device, jstring name) {   // PadOrder: this device is player 1
     (void)cls; if (!nxhost_input_device_first) return -1;
     char *n = name ? jstr(env, name) : NULL; int p = nxhost_input_device_first(device, n); free(n); return p;

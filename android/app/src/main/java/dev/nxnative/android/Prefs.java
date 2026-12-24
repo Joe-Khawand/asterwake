@@ -194,6 +194,10 @@ final class Prefs {
     static String padFirst(Context c) { return of(c).getString("pad_first", ""); }
     static void padFirst(Context c, String key) { of(c).edit().putString("pad_first", key == null ? "" : key).commit(); }
 
+    /** Settings › Two Joy-Con as one player (JoyCons), for every game; read at the game's start */
+    static boolean joyPair(Context c) { return of(c).getBoolean("joy_pair", true); }
+    static void joyPair(Context c, boolean on) { of(c).edit().putBoolean("joy_pair", on).commit(); }
+
     /** Button mapping (PadMap, DM_PAD_MAP): Settings' default ("" = none: the host's default), then each game's own (unset = Settings'; "" = none for this game) */
     static String padMap(Context c) { return of(c).getString("pad_map", ""); }
     static void padMapDefault(Context c, String spec) { of(c).edit().putString("pad_map", spec == null ? "" : spec).commit(); }

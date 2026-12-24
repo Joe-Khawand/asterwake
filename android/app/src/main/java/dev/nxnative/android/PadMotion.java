@@ -25,6 +25,9 @@ final class PadMotion {
     private volatile HandlerThread thread;
     private volatile Handler handler;   // read by the sensor thread too
     private boolean on;
+    private final JoyCons joys;
+
+    PadMotion(JoyCons joys) { this.joys = joys; }
 
     /** One pad: its sensors, and the last accelerometer sample (the gyroscope sample is sent with it) */
     private final class Pad implements SensorEventListener {
@@ -34,10 +37,10 @@ final class PadMotion {
         Pad(InputDevice d, SensorManager sm, Sensor acc, Sensor gyro) { id = d.getId(); vendor = d.getVendorId(); product = d.getProductId(); name = d.getName(); this.sm = sm; this.acc = acc; this.gyro = gyro; }
         @Override public void onSensorChanged(SensorEvent e) {
             if (dead) return;
-            if (e.sensor.getType() == Sensor.TYPE_ACCELEROMETER) { a = PadAxes.toHost(vendor, product, e.values); return; }
+            if (e.sensor.getType() == Sensor.TYPE_ACCELEROMETER) { a = PadAxes.toHost(vendor, product, joys.paired(id), e.values); return; }
             if (e.sensor.getType() != Sensor.TYPE_GYROSCOPE || a == null) return;
-            float[] w = PadAxes.toHost(vendor, product, e.values);
-            if (Native.padMotion(id, a[0], a[1], a[2], w[0], w[1], w[2])) return;
+            float[] w = PadAxes.toHost(vendor, product, joys.paired(id), e.values);
+            if (Native.padMotion(joys.host(id), joys.paired(id) && joys.side(id) == JoyCons.RIGHT ? 1 : 0, a[0], a[1], a[2], w[0], w[1], w[2])) return;
             dead = true;   // the host takes no controller motion: stop asking
             if (handler != null) handler.post(() -> unregister(this));
         }
@@ -61,6 +64,11 @@ final class PadMotion {
         pads.put(deviceId, p);
         Native.note("padmotion: " + p.name + ": gyroscope " + gyro.getName() + ", accelerometer " + acc.getName());
         if (on) register(p);
+    }
+
+    /** A gamepad changed (GameActivity.onInputDeviceChanged): one that had no sensors is asked again, as Android can list a Nintendo pad's motion sensors after its buttons */
+    void changed(int deviceId) {
+        if (pads.containsKey(deviceId) && pads.get(deviceId) == null) { pads.remove(deviceId); attach(deviceId); }
     }
 
     /** A gamepad is gone (GameActivity.onInputDeviceRemoved) */

@@ -488,6 +488,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Splatoon Raiders](../../dm/games/0400380020056000/README.md) on Android, with the phone's own gyroscope. Check with `DM_MOTION_LOG=1` (the log shows the sample once a second).
 - **Open:** a controller's own gyro (a DualSense or Switch Pro on the phone) still has no source on Android; only the phone's sensors reach the game.
 
+### Two separate Joy-Con are two players on Android
+
+- **Symptom:** (Android) a left and a right Joy-Con connected over Bluetooth are two players instead of one; the left one's D-pad does nothing and the right one's X and Y are exchanged.
+- **Cause:** the Linux driver (`hid-nintendo`) lists each Joy-Con as a gamepad of its own, and the host gave each gamepad a player. Android has no key layout for a single Joy-Con, so its general one names the buttons.
+- **Fix:** the launcher (`JoyCons.java`) sends two Joy-Con to the host under one device and reads their buttons by the driver's numbers. `dm_pad_pairs` tells `hle_hid.c` which players are pairs: such a player is shown as a JoyDual pair whenever the game takes that style, also in handheld mode, and each of its two six-axis handles reads its own Joy-Con (`dm_motion_set`, `dm_motion_set_right`). A style with one sensor reads the right one, or the left one when only that sends. Each Joy-Con with a vibrator plays its own motor.
+- **Check:** `t_hid` (`t_joy_pair`), `t_android_joypair`, `test_android_joycons.py`.
+- **Open:** not tested with real Joy-Con: the button numbers, the direction of the motion and the rumble come from the driver's source.
+
 ### The phone's gyro aims badly: big movements, no steady hold
 
 - **Symptom:** gyro aiming (Splatoon Raiders, issue 174) needs a large turn of the phone for a small move of the aim, and a held phone cannot keep the aim on a point: the cursor creeps up and down.

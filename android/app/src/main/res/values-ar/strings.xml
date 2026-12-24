@@ -1672,6 +1672,9 @@
     </string-array>
     <string name="game_played">وقت اللعب</string>
     <string name="settings_ui_haptics">اهتزاز القوائم</string>
+    <string name="settings_joy_pair">وحدتا Joy-Con للاعب واحد</string>
+    <string name="settings_joy_pair_on">تعمل وحدة Joy-Con اليسرى واليمنى معًا</string>
+    <string name="settings_joy_pair_off">كل وحدة Joy-Con لاعب مستقل</string>
     <string name="prepare_queue">قائمة انتظار التحضير</string>
     <string name="prepare_name_queued">تمت إضافة %1$s إلى قائمة انتظار التحضير</string>
     <string name="prepare_cancel_queued_name">هل تريد إزالة %1$s من قائمة انتظار التحضير؟</string>

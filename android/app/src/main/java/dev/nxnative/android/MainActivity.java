@@ -232,7 +232,8 @@ public final class MainActivity extends Activity {
     private View pageRoot() { return bananas.getParent() instanceof View ? (View) bananas.getParent() : bananas; }
 
     /** A controller: B goes back one level (a game's page or Settings to Home), L1 / R1 switch a game page's tabs; the rest is Android's focus (D-pad, A) */
-    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+    @Override public boolean dispatchKeyEvent(KeyEvent raw) {
+        KeyEvent e = GameActivity.joyKey(raw, false);
         int k = e.getKeyCode();
         if (PadFocus.isBack(k) && (settingsPage || usersPage || settingsGame != null || advancedOpen)) {
             if (e.getAction() == KeyEvent.ACTION_UP) onBackPressed();
@@ -1069,6 +1070,8 @@ public final class MainActivity extends Activity {
         if (!Profile.anyResolution()) resRow.view.setVisibility(View.GONE);   // no game of this APK has a window_fn or graphics_scale lever: the default would do nothing
         capRow = new Ui.Setting(this, "⏱️", Tx.s(R.string.common_frame_rate_cap), v -> fpsCap()).chevron(this);
         perf.addView(capRow.view);
+        ctl.addView(new Ui.Setting(this, "🎮", Tx.s(R.string.settings_joy_pair), null).toggle(this, Prefs.joyPair(this), (b, on) -> Prefs.joyPair(this, on))
+                .says(Tx.s(R.string.settings_joy_pair_on), Tx.s(R.string.settings_joy_pair_off)).view);
         ctl.addView(new Ui.Setting(this, "📳", Tx.s(R.string.common_rumble), null).toggle(this, Prefs.rumble(this), (b, on) -> Prefs.rumbleDefault(this, on))
                 .value(Tx.s(R.string.settings_on_the_controller_or_the)).view);
         perf.addView(new Ui.Setting(this, "🚀", Tx.s(R.string.common_use_fast_cores), null).toggle(this, Prefs.pinThreads(this), (b, on) -> Prefs.pinThreadsDefault(this, on))

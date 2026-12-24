@@ -51,23 +51,31 @@ final class Rumble {
         return true;
     }
 
-    /** A controller has a player (after its first key, or when connected): its own vibrator, else the phone's */
-    void route(int device) {
+    private static final int RIGHT_HALF = 8;   // the host's number for the right Joy-Con of player p + 1's pair: p + 8 (nxhost_rumble_route)
+    private static Vibrator own(InputDevice d) { return d != null && d.getVibratorManager().getVibratorIds().length > 0 ? d.getVibratorManager().getDefaultVibrator() : null; }
+
+    /** A controller has a player (after its first key, or when connected): its own vibrator, else the phone's. Two Joy-Con together (JoyCons): each its side of the game's rumble */
+    void route(int device, JoyCons joys) {
         int p = Native.devicePlayer(device);
         InputDevice d = InputDevice.getDevice(device);
         if (p < 0 || d == null) return;
-        VibratorManager vm = d.getVibratorManager();
-        int[] ids = vm.getVibratorIds();
-        Vibrator v = ids.length > 0 ? vm.getDefaultVibrator() : phone;
-        if (set(p, v)) Native.note("rumble: player " + (p + 1) + " (" + d.getName() + ") on " + (v == null ? "no vibrator" : ids.length > 0 ? "the controller's vibrator" : "the phone's vibrator"));
+        Vibrator left = own(d), right = null;
+        if (joys.paired(device)) {
+            left = own(InputDevice.getDevice(joys.half(device, JoyCons.LEFT)));
+            right = own(InputDevice.getDevice(joys.half(device, JoyCons.RIGHT)));
+            if (left == null) { left = right; right = null; }   // one vibrator only: it gets both sides
+        }
+        Vibrator v = left != null ? left : phone;
+        boolean halves = set(p + RIGHT_HALF, right);
+        if (set(p, v) || halves) Native.note("rumble: player " + (p + 1) + " (" + d.getName() + ") on " + (v == null ? "no vibrator" : right != null ? "both Joy-Con's vibrators" : left != null ? "the controller's vibrator" : "the phone's vibrator"));
     }
 
     /** The host moved controllers to other players (GameActivity.padPlayers, Native.deviceFirst): every route is made again from the devices' players now */
-    void reroute(Iterable<Integer> devices) {
+    void reroute(Iterable<Integer> devices, JoyCons joys) {
         Integer[] players;
         synchronized (this) { players = byPlayer.keySet().toArray(new Integer[0]); }
         for (int p : players) set(p, p == 0 ? phone : null);
-        for (int id : devices) route(id);
+        for (int id : devices) route(id, joys);
     }
 
     /** A player's vibrator; true when it changed */

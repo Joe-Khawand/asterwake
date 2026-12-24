@@ -15,9 +15,10 @@ final class PadAxes {
 
     private PadAxes() {}
 
-    static float[] toHost(int vendor, int product, float[] v) {
+    /** upright: one of two Joy-Con played together (JoyCons), held with its triggers away from the player as a Pro Controller */
+    static float[] toHost(int vendor, int product, boolean upright, float[] v) {
         if (vendor != NINTENDO) return new float[] {v[0], -v[2], v[1]};
-        switch (product) {
+        switch (upright ? 0 : product) {
             case JOYCON_LEFT: return new float[] {-v[0], -v[1], v[2]};
             case JOYCON_RIGHT: return new float[] {v[0], v[1], v[2]};
             default: return new float[] {-v[1], v[0], v[2]};

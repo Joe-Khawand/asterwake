@@ -776,6 +776,39 @@ static void t_joy_styles(void) {
     dm_input_set(0, 0, 0, 0, 0); dm_pad_set(0, 0, 0, 0, 0); dm_pad_set_player(1, 0, 0, 0, 0, 0); dm_pad_players(1);
 }
 
+// Two separate Joy-Con as one controller (dm_pad_pairs): a pair whenever the game takes one, on No1 in handheld mode too, each hand's sensor its own; any other controller stays as it was
+static float six_x(uint32_t h) { SixAxisState s; h_hid_SixStates(&s, 1, &h); return s.acc[0]; }
+static void t_joy_pair(void) {
+    static uint8_t ev0[0x40], ev1[0x40], evh[0x40]; float z[3] = {0, 0, 0}, l[3] = {-.5f, 0, -.8660254f}, r[3] = {.5f, 0, -.8660254f};
+    uint32_t h[2] = {0}, one = 0, two = 1, hand = NPAD_HANDHELD, all = STYLE_FULLKEY | STYLE_HANDHELD | STYLE_JOYDUAL | STYLE_JOYLEFT | STYLE_JOYRIGHT;
+    g_mode = 1; g_phone_mode = 0; ids((uint32_t[]){0, 1, NPAD_HANDHELD}, 3); dm_pad_players(3); h_hid_SetStyles(all);
+    dm_haptics_init(vibration_sink, 1); dm_haptics_route(0, 1);
+    h_hid_BindStyleEv(&one, ev0, 0); h_hid_BindStyleEv(&two, ev1, 0); h_hid_BindStyleEv(&hand, evh, 0);
+    g_signals = 0; dm_pad_pairs(1);
+    CHECK(h_hid_GetStyle(&one) == STYLE_JOYDUAL && h_hid_GetStyle(&two) == STYLE_FULLKEY && g_signals == 1, "docked: the pair is a pair, the other controller stays full-key, one event");
+    dm_pad_pairs(1); CHECK(g_signals == 1, "the same pairs again: no event");
+    dm_pad_set_player(0, DM_BTN_LEFT | DM_BTN_X, -9000, 0, 9000, 0);
+    CHECK(buttons_of(0, STYLE_JOYDUAL) == (DM_BTN_LEFT | DM_BTN_X), "both halves' buttons in one state");
+    CHECK(h_hid_SixHandles(h, 2, &one, STYLE_JOYDUAL) == 2, "two sensors");
+    dm_motion_set(0, l, z); dm_motion_set_right(0, r, z);
+    CHECK(six_x(h[0]) == -.5f && six_x(h[1]) == .5f, "each hand's sensor reads its own Joy-Con");
+    motion_now += MOTION_STALE_NS + 1; dm_motion_set(0, l, z);
+    CHECK(six_x(h[0]) == -.5f && six_x(h[1]) == 0, "a silent right Joy-Con lies flat; it does not copy the left hand");
+    dm_vibration v[2] = {{.25f, 160, 0, 320}, {.75f, 160, 0, 320}}; CHECK(h_hid_VibHandles(h, 2, &one, STYLE_JOYDUAL) == 2, "two motors");
+    h_hid_SendVibs(h, v, 2); CHECK(vibration[0].motor[0].amplitude_low == .25f && vibration[0].motor[1].amplitude_low == .75f, "each side its motor");
+    g_mode = 0; dm_hid_opmode_changed();
+    CHECK(h_hid_GetStyle(&one) == STYLE_JOYDUAL && !h_hid_GetStyle(&hand), "handheld mode: the pair is off the console, on No1");
+    h_hid_SetStyles(STYLE_FULLKEY | STYLE_HANDHELD);
+    CHECK(!h_hid_GetStyle(&one) && h_hid_GetStyle(&hand) == STYLE_HANDHELD, "a game that takes no pair: Handheld as any controller");
+    dm_motion_set(0, l, z); dm_motion_set_right(0, r, z);
+    CHECK(h_hid_SixHandles(h, 2, &hand, STYLE_HANDHELD) == 2 && six_x(h[0]) == .5f && six_x(h[1]) == .5f, "one body: the right hand aims");
+    h_hid_SetStyles(all); g_signals = 0; dm_pad_pairs(0);
+    CHECK(!h_hid_GetStyle(&one) && h_hid_GetStyle(&hand) == STYLE_HANDHELD && g_signals == 2 && vibration[0].motor[1].amplitude_low == 0, "the pair is gone: Handheld again, both npads told, rumble quiet");
+    g_mode = 1; dm_motion_clear(0); CHECK(six_x(0) == 0, "both hands' motion cleared");
+    dm_motion_set_right(0, r, z); CHECK(six_x(0) == 0, "no pair: a right-hand sample is not read");
+    dm_motion_clear(0); h_hid_SetStyles(0xffffffffu); dm_pad_set_player(0, 0, 0, 0, 0, 0); dm_pad_players(1); g_phone_mode = -1;
+}
+
 // A game can cache paired vibration handles for every player before any styles or outputs are connected.
 static void t_cached_pair(void) {
     uint32_t dock[2] = {0}, hand[2] = {0}, spare[2] = {0}, active[2] = {0}, info[2], id = 0;
@@ -851,6 +884,7 @@ int main(void) {
     t_join();
     t_assign();
     t_joy_styles();
+    t_joy_pair();
     t_cached_pair();
     printf("hid players: %d checks, %d failed\n", checks, fails);
     return fails != 0;

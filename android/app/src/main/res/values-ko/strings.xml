@@ -1632,6 +1632,9 @@
     </string-array>
     <string name="game_played">플레이 시간</string>
     <string name="settings_ui_haptics">메뉴 진동</string>
+    <string name="settings_joy_pair">Joy-Con 두 개를 한 명이 사용</string>
+    <string name="settings_joy_pair_on">왼쪽과 오른쪽 Joy-Con을 한 플레이어가 함께 사용합니다</string>
+    <string name="settings_joy_pair_off">Joy-Con마다 각각 다른 플레이어가 됩니다</string>
     <string name="prepare_queue">준비 대기열</string>
     <string name="prepare_name_queued">%1$s 게임이 준비 대기열에 추가되었습니다</string>
     <string name="prepare_cancel_queued_name">준비 대기열에서 %1$s 게임을 제거할까요?</string>

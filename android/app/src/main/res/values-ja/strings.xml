@@ -1665,6 +1665,9 @@
     </string-array>
     <string name="game_played">プレイ時間</string>
     <string name="settings_ui_haptics">メニューの振動</string>
+    <string name="settings_joy_pair">2本のJoy-Conを1人で使う</string>
+    <string name="settings_joy_pair_on">左右のJoy-Conを1人のプレイヤーとして使います</string>
+    <string name="settings_joy_pair_off">Joy-Con 1本ごとに別のプレイヤーになります</string>
     <string name="prepare_queue">準備キュー</string>
     <string name="prepare_name_queued">%1$sを準備キューに追加しました</string>
     <string name="prepare_cancel_queued_name">%1$sを準備キューから外しますか？</string>

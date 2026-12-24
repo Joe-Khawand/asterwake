@@ -78,6 +78,13 @@ final class PadOrder {
         return atConnect(p, chosen) && join(p, false);
     }
 
+    /** What a connected device is changed (JoyCons: a second Joy-Con joined it, or left): its rank is looked at again, its player stays */
+    void replace(Pad p) {
+        if (!playing.contains(p.id)) { connected(p); return; }
+        pads.put(p.id, p);
+        takeFirst(p, false);
+    }
+
     /** A device went (the host has freed its player) */
     void removed(int id) {
         pads.remove(id); playing.remove(id);

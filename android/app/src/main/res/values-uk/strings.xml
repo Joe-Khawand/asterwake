@@ -1656,6 +1656,9 @@
     </string-array>
     <string name="game_played">Час гри</string>
     <string name="settings_ui_haptics">Вібрація меню</string>
+    <string name="settings_joy_pair">Два Joy-Con як один гравець</string>
+    <string name="settings_joy_pair_on">Лівий і правий Joy-Con працюють разом</string>
+    <string name="settings_joy_pair_off">Кожен Joy-Con — окремий гравець</string>
     <string name="prepare_queue">Черга підготовки</string>
     <string name="prepare_name_queued">%1$s додано до черги підготовки</string>
     <string name="prepare_cancel_queued_name">Вилучити %1$s із черги підготовки?</string>

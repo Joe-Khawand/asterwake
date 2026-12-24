@@ -15,6 +15,9 @@ NXHOST_API int nxhost_input_device_player(int device);   // -1 when the device h
 // The device becomes player 1 (connected first if it was not; name as for added): player 1's holder moves to the device's old player (pad_slot_first). Both players' buttons
 // and sticks are let go. 0, or -1 with every player taken
 NXHOST_API int nxhost_input_device_first(int device, const char *name);
+// The device is two separate Joy-Con, a left and a right one whose events the launcher sends under one device id (JoyCons.java): the game sees a Joy-Con pair when it takes one
+// (dm_pad_pairs). Called after added, and with false when one of them goes. Buttons and sticks are let go
+NXHOST_API void nxhost_input_device_pair(int device, bool on);
 // KeyEvent from dispatchKeyEvent: keycode and down (ACTION_DOWN; repeats may be passed). True when it is a pad button: the launcher returns true and does not pass it on
 NXHOST_API bool nxhost_input_key(int device, int keycode, bool down);
 // MotionEvent from dispatchGenericMotionEvent (SOURCE_JOYSTICK / SOURCE_GAMEPAD): one axis (MotionEvent.AXIS_*), or every axis of one event at once (published once)
@@ -26,6 +29,7 @@ NXHOST_API void nxhost_input_deadzone(float dz);   // radial stick dead zone, 0.
 // them further, DM_MOTION_LOG=1 logs the result. False when controller motion is off (DM_MOTION=0 or DM_PAD_MOTION=0): the launcher then stops reading the sensors.
 // A device without a player yet is dropped (true); the phone's own sensors (nxhost_motion_start) stay the fallback for player 1 while no controller motion arrives
 NXHOST_API bool nxhost_input_motion(int device, const float acc_ms2[3], const float gyro_rads[3]);
+NXHOST_API bool nxhost_input_motion_side(int device, int side, const float acc_ms2[3], const float gyro_rads[3]);   // side 1: the right Joy-Con of a pair; 0: its left one, or any other controller
 
 // ---- Touch ----
 // One pointer of a MotionEvent from the SurfaceView's onTouchEvent: action = getActionMasked(), id = getPointerId(i), x / y = the pointer's position divided by the view's width
@@ -55,6 +59,7 @@ NXHOST_API void nxhost_motion_rotation(int rotation);   // Display.getRotation()
 typedef void (*nxhost_rumble_fn)(void *ctx, int player, float intensity, float sharpness);
 NXHOST_API void nxhost_rumble_callback(nxhost_rumble_fn fn, void *ctx);
 NXHOST_API void nxhost_rumble_route(int player, bool available);
+// A Joy-Con pair: route(player + 8, 1) says its right Joy-Con has a vibrator of its own. fn then gets the left motor as player and the right one as player + 8
 
 // ---- Text input (the keyboard applet) ----
 // Optional. The host calls fn from the guest thread that opened the keyboard (not attached to the VM) and that thread waits until fn returns: the launcher shows its input box

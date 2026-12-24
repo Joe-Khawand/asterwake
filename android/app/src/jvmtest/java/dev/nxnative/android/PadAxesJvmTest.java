@@ -8,7 +8,7 @@ public final class PadAxesJvmTest {
     private static int checks;
 
     private static void same(int vendor, int product, float x, float y, float z, float right, float forward, float up, String what) {
-        float[] out = PadAxes.toHost(vendor, product, new float[] {x, y, z}), want = {right, forward, up};
+        float[] out = PadAxes.toHost(vendor, product, false, new float[] {x, y, z}), want = {right, forward, up};
         for (int i = 0; i < 3; i++) if (Math.abs(out[i] - want[i]) > 1e-6f) throw new AssertionError(what + ": " + Arrays.toString(out) + ", not " + Arrays.toString(want));
         checks++;
     }
@@ -29,9 +29,13 @@ public final class PadAxesJvmTest {
         same(NINTENDO, LEFT, 0, 0, g, 0, 0, g, "left Joy-Con flat");
         same(NINTENDO, LEFT, g, 0, 0, -g, 0, 0, "left Joy-Con with its triggers up");
         same(NINTENDO, RIGHT, g, 0, 0, g, 0, 0, "right Joy-Con with its triggers up");
+        // Two together are held upright: both as a Pro Controller, triggers away from the player
+        for (int joy : new int[] {LEFT, RIGHT}) {
+            if (!Arrays.equals(PadAxes.toHost(NINTENDO, joy, true, new float[] {1, 2, 3}), PadAxes.toHost(NINTENDO, PRO, false, new float[] {1, 2, 3}))) throw new AssertionError("upright " + joy);
+        }
         // every map is a turn, not a mirror: x cross y stays z
         for (int[] d : new int[][] {{SONY, 0x0ce6}, {NINTENDO, PRO}, {NINTENDO, LEFT}, {NINTENDO, RIGHT}}) {
-            float[] a = PadAxes.toHost(d[0], d[1], new float[] {1, 0, 0}), b = PadAxes.toHost(d[0], d[1], new float[] {0, 1, 0}), c = PadAxes.toHost(d[0], d[1], new float[] {0, 0, 1});
+            float[] a = PadAxes.toHost(d[0], d[1], false, new float[] {1, 0, 0}), b = PadAxes.toHost(d[0], d[1], false, new float[] {0, 1, 0}), c = PadAxes.toHost(d[0], d[1], false, new float[] {0, 0, 1});
             float det = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
             if (det != 1) throw new AssertionError("a mirror: " + Integer.toHexString(d[1]));
         }

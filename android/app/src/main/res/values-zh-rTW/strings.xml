@@ -1633,6 +1633,9 @@
     </string-array>
     <string name="game_played">遊玩時長</string>
     <string name="settings_ui_haptics">選單震動</string>
+    <string name="settings_joy_pair">兩支 Joy-Con 作為一名玩家</string>
+    <string name="settings_joy_pair_on">左右 Joy-Con 一起使用</string>
+    <string name="settings_joy_pair_off">每支 Joy-Con 各為一名玩家</string>
     <string name="prepare_queue">準備佇列</string>
     <string name="prepare_name_queued">已將 %1$s 加入準備佇列</string>
     <string name="prepare_cancel_queued_name">要將 %1$s 從準備佇列中移除嗎？</string>

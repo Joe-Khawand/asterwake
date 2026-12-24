@@ -1640,6 +1640,9 @@
     </string-array>
     <string name="game_played">Spielzeit</string>
     <string name="settings_ui_haptics">Menüvibration</string>
+    <string name="settings_joy_pair">Zwei Joy-Con als ein Spieler</string>
+    <string name="settings_joy_pair_on">Ein linker und ein rechter Joy-Con spielen zusammen</string>
+    <string name="settings_joy_pair_off">Jeder Joy-Con ist ein eigener Spieler</string>
     <string name="prepare_queue">Warteschlange für Vorbereitung</string>
     <string name="prepare_name_queued">%1$s wurde zur Warteschlange hinzugefügt</string>
     <string name="prepare_cancel_queued_name">%1$s aus der Warteschlange entfernen?</string>

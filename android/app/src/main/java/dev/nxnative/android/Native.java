@@ -96,8 +96,8 @@ final class Native {
     /** What each control holds now (DM_BTN_* bits) and the sticks (lx, ly, rx, ry; -1..1, y up). */
     static native void touchControlsState(long[] pressed, float[] stick);
 
-    /** One sample of a gamepad's own accelerometer (m/s², Android's specific force) and gyroscope (rad/s), PadMotion: the player's six-axis sensor. False: the host takes none (DM_MOTION=0 / DM_PAD_MOTION=0, or no such entry point). */
-    static native boolean padMotion(int device, float ax, float ay, float az, float gx, float gy, float gz);
+    /** One sample of a gamepad's own accelerometer (m/s², Android's specific force) and gyroscope (rad/s), PadMotion: the player's six-axis sensor. False: the host takes none (DM_MOTION=0 / DM_PAD_MOTION=0, or no such entry point). side 1: the right Joy-Con of a pair (JoyCons), else 0. */
+    static native boolean padMotion(int device, int side, float ax, float ay, float az, float gx, float gy, float gz);
 
     static native boolean motionStart();
 
@@ -179,6 +179,9 @@ final class Native {
 
     /** The join screen's own buttons: 0 cancel (Back), 1 OK, 2 the on-screen controls join as player 1 (nxhost_ctrl_button). */
     static native void ctrlButton(int what);
+
+    /** The device is a left and a right Joy-Con together (JoyCons), or one of them again. After deviceAdded. */
+    static native void devicePair(int device, boolean on);
 
     /** Rumble (Rumble.java): the listener's onRumble(player, intensity, sharpness) gets every change of a player's vibration; set once, before start. False without rumble in this host. */
     static native boolean setRumbleListener(Object listener);

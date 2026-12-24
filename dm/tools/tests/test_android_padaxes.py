@@ -13,7 +13,7 @@ TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PadAxesJvmTest.
 class Wiring(unittest.TestCase):
     def test_both_sensors_are_turned(self):
         t = (MAIN / 'PadMotion.java').read_text()
-        self.assertEqual(t.count('PadAxes.toHost(vendor, product, e.values)'), 2)   # acceleration and rotation alike
+        self.assertEqual(t.count('PadAxes.toHost(vendor, product, joys.paired(id), e.values)'), 2)   # acceleration and rotation alike
         self.assertNotIn('e.values[', t)   # no raw axis reaches the host
 
 

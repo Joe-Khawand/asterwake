@@ -1640,6 +1640,9 @@
     </string-array>
     <string name="game_played">Oynama süresi</string>
     <string name="settings_ui_haptics">Menü titreşimi</string>
+    <string name="settings_joy_pair">İki Joy-Con tek oyuncu</string>
+    <string name="settings_joy_pair_on">Sol ve sağ Joy-Con birlikte kullanılır</string>
+    <string name="settings_joy_pair_off">Her Joy-Con ayrı bir oyuncudur</string>
     <string name="prepare_queue">Hazırlama sırası</string>
     <string name="prepare_name_queued">%1$s hazırlama sırasına eklendi</string>
     <string name="prepare_cancel_queued_name">%1$s hazırlama sırasından çıkarılsın mı?</string>

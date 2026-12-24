@@ -1665,6 +1665,9 @@
     </string-array>
     <string name="game_played">Đã chơi</string>
     <string name="settings_ui_haptics">Rung menu</string>
+    <string name="settings_joy_pair">Hai Joy-Con cho một người chơi</string>
+    <string name="settings_joy_pair_on">Joy-Con trái và phải dùng chung cho một người</string>
+    <string name="settings_joy_pair_off">Mỗi Joy-Con là một người chơi riêng</string>
     <string name="prepare_queue">Hàng đợi chuẩn bị</string>
     <string name="prepare_name_queued">Đã thêm %1$s vào hàng đợi chuẩn bị</string>
     <string name="prepare_cancel_queued_name">Gỡ %1$s khỏi hàng đợi chuẩn bị?</string>

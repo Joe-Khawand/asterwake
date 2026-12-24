@@ -1758,6 +1758,9 @@
     </string-array>
     <string name="game_played">Played</string>
     <string name="settings_ui_haptics">Menu vibration</string>
+    <string name="settings_joy_pair">Two Joy-Con as one player</string>
+    <string name="settings_joy_pair_on">A left and a right Joy-Con play together</string>
+    <string name="settings_joy_pair_off">Each Joy-Con is a player of its own</string>
     <string name="prepare_queue">Prepare queue</string>
     <string name="prepare_name_queued">%1$s added to the Prepare queue</string>
     <string name="prepare_cancel_queued_name">Remove %1$s from the Prepare queue?</string>

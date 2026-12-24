@@ -1681,6 +1681,9 @@
     </string-array>
     <string name="game_played">Tempo de jogo</string>
     <string name="settings_ui_haptics">Vibração do menu</string>
+    <string name="settings_joy_pair">Dois Joy-Con como um jogador</string>
+    <string name="settings_joy_pair_on">Um Joy-Con esquerdo e um direito jogam juntos</string>
+    <string name="settings_joy_pair_off">Cada Joy-Con é um jogador separado</string>
     <string name="prepare_queue">Fila de preparação</string>
     <string name="prepare_name_queued">%1$s adicionado à fila de preparação</string>
     <string name="prepare_cancel_queued_name">Remover %1$s da fila de preparação?</string>

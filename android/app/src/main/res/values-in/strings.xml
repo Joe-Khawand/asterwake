@@ -1665,6 +1665,9 @@
     </string-array>
     <string name="game_played">Waktu bermain</string>
     <string name="settings_ui_haptics">Getaran menu</string>
+    <string name="settings_joy_pair">Dua Joy-Con sebagai satu pemain</string>
+    <string name="settings_joy_pair_on">Joy-Con kiri dan kanan dimainkan bersama</string>
+    <string name="settings_joy_pair_off">Setiap Joy-Con menjadi pemain sendiri</string>
     <string name="prepare_queue">Antrean persiapan</string>
     <string name="prepare_name_queued">%1$s ditambahkan ke antrean persiapan</string>
     <string name="prepare_cancel_queued_name">Hapus %1$s dari antrean persiapan?</string>
