@@ -681,6 +681,24 @@ int main(void) {
             printf("t_android_spvpatch: %s: raw loads %d calls (mode 1), %d (mode 9)\n", rl, got[0], got[1]);
             free(w); }
     }
+    {   // vka_spv_half_even: a pixel shader of o = packHalf2x16(a.xy) asks for the rounding once: a capability, an extension, a mode of its one entry point; asked again, or without a half, nothing
+        static const uint32_t PACK[] = {
+            0x07230203, 0x00010000, 0x0008000b, 0x00000011, 0x00000000, 0x00020011, 0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+            0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000004, 0x00000004, 0x6e69616d, 0x00000000, 0x00000008, 0x0000000c, 0x00030010,
+            0x00000004, 0x00000007, 0x00040047, 0x00000008, 0x0000001e, 0x00000000, 0x00040047, 0x0000000c, 0x0000001e, 0x00000000, 0x00020013, 0x00000002,
+            0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006, 0x00000020, 0x00000000, 0x00040020, 0x00000007, 0x00000003, 0x00000006, 0x0004003b,
+            0x00000007, 0x00000008, 0x00000003, 0x00030016, 0x00000009, 0x00000020, 0x00040017, 0x0000000a, 0x00000009, 0x00000004, 0x00040020, 0x0000000b,
+            0x00000001, 0x0000000a, 0x0004003b, 0x0000000b, 0x0000000c, 0x00000001, 0x00040017, 0x0000000d, 0x00000009, 0x00000002, 0x00050036, 0x00000002,
+            0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x0004003d, 0x0000000a, 0x0000000e, 0x0000000c, 0x0007004f, 0x0000000d, 0x0000000f,
+            0x0000000e, 0x0000000e, 0x00000000, 0x00000001, 0x0006000c, 0x00000006, 0x00000010, 0x00000001, 0x0000003a, 0x0000000f, 0x0003003e, 0x00000008,
+            0x00000010, 0x000100fd, 0x00010038};
+        const size_t pn = sizeof PACK / 4; size_t xn = 0, yn = 0; uint32_t *x = vka_spv_half_even(PACK, pn, &xn); int modes = 0;
+        for (size_t i = 5; x && i < xn; i += x[i] >> 16) modes += (x[i] & 0xffff) == 16 && x[i + 2] == 4462 && x[i + 3] == 16;
+        CHECK(x && xn == pn + 13 && modes == 1, "half floats ask for rounding to the nearest (%zu of %zu words, %d modes)", xn, pn, modes);
+        if (val) CHECK(x && validate(x, xn, "half_even"), "the module that asks for the rounding is valid");
+        uint32_t *y = x ? vka_spv_half_even(x, xn, &yn) : NULL; CHECK(!y && !yn, "a module that asks already is left alone"); free(y); free(x);
+        x = vka_spv_half_even(SPV_TRI_VERT, sizeof SPV_TRI_VERT / 4, &xn); CHECK(!x && !xn, "a module without half floats is left alone"); free(x);
+    }
     {   // vka_spv_centroid: two marks put before the first decoration are taken out again, word for word; a module without one is left alone
         size_t pn = sizeof SPV_TRI_VERT / 4, at = 5, xn = 0; while (at < pn && (SPV_TRI_VERT[at] & 0xffff) != 71) at += SPV_TRI_VERT[at] >> 16;
         CHECK(at < pn, "the selftest vertex shader has a decoration");

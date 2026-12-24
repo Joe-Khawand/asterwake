@@ -126,6 +126,7 @@
     X(DM_VK_EAGER_TEX,           0, live, tex, "", 0, "1: a texture pool slot makes and uploads its texture when the slot is written, and the image cache keeps...") \
     X(DM_VK_EARLY_OUT,           1, restart, shader, "", 0, "0: a mesh or task shader run through compute finishes a workgroup that draws nothing as the game wrote it") \
     X(DM_VK_EDGE_LATE_SKIP,      1, live, tex, "", 0, "1: under pressure or on Strong with block tracking, skip the first late edge hashes of tracked compressed CPU textures and count subsequent dirty uploads") \
+    X(DM_VK_HALF_EVEN,           0, restart, shader, "", 0, "1: half floats are rounded to the nearest as on the consoles, where the driver would cut them off") \
     X(DM_VK_FAIR,                1, restart, shader, "", 0, "0: compute shaders that wait on other workgroups do not ask Turnip for fair scheduling") \
     X(DM_VK_FSR4_720,             1, restart, present, "", 0, "Android FSR 4.1 Lite NPU uses the matching 1280x720 tier when available, 0 disables") \
     X(DM_VK_FSR4_AHB,             1, restart, present, "", 0, "Android FSR 4.1 Lite NPU shares Vulkan and HTP buffers when supported, 0 disables") \

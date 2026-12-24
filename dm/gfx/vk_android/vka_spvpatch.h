@@ -79,6 +79,9 @@ uint32_t *vka_spv_rawgroup(const uint32_t *w, size_t nw, int mode, size_t *out_n
 // without shaderInt64. A malloc'd copy (*out_nw words, *sites the pointers made); NULL with err empty when the module declares no Int64, NULL with the reason in err
 // when it uses a 64-bit integer for anything else
 uint32_t *vka_spv_i64_ptr(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn);
+// A module that makes half floats (PackHalf2x16, OpFConvert to 16 bits), with a request to round them to the nearest, even on a tie, as the consoles do; where nothing is asked a driver may cut
+// them off (Turnip does). For a device with shaderRoundingModeRTEFloat16. malloc'd (*out_nw words), NULL when there is nothing to do
+uint32_t *vka_spv_half_even(const uint32_t *w, size_t nw, size_t *out_nw);
 // A compute module whose workgroups wait for one another in a loop, with a request for fair scheduling added (vka_spvpatch.c): malloc'd (*out_nw words), NULL when there is nothing to do
 uint32_t *vka_spv_fair(const uint32_t *w, size_t nw, size_t *out_nw);
 // A module without the Centroid marks of its inputs: malloc'd (*out_nw words), NULL when it has none
