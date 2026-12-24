@@ -675,6 +675,7 @@ static int pre_layout_on(void) {
 static vka_layout part_layout_of(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, int fs) {
     for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i]) return *lay;
     if (!sh[0] || !sh[1] || !pre_layout_on() || fs != (vka_vs_base != 0) || vka_tf_shader(sh[0])) return *lay;
+    if (!fs && sh[0]->memu) return *lay;   // a mesh draw's generated vertex shader reads the arena at VKA_MEMU_ARENA_BINDING, behind the pixel shader's bindings in every order
     vka_shader *own[VKA_NSTAGE] = {0}; vka_layout o; own[fs] = sh[fs];
     return vka_layout_of(own, 0, &o) ? o : *lay;
 }
