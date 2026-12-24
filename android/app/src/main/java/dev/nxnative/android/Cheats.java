@@ -324,7 +324,7 @@ final class Cheats {
 
     private static void write(File f, String text) throws IOException {
         File tmp = new File(f.getPath() + ".tmp");
-        Files.write(tmp.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        Streams.writeSynced(tmp, text.getBytes(StandardCharsets.UTF_8));
         if (!tmp.renameTo(f)) { tmp.delete(); throw new IOException("cannot write " + f); }
     }
 

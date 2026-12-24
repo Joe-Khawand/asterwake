@@ -4,6 +4,7 @@ from importlib.util import find_spec
 import os
 import signal
 from pathlib import Path
+import shutil
 import struct
 import sys
 import tempfile
@@ -139,6 +140,29 @@ class Discovery(unittest.TestCase):
         self.assertFalse(g.table('split.tsv').exists() or g.table('pso_pairs.tsv').exists())
         self.assertNotEqual(g.table('shader_map.tsv').read_text(), tables['shader_map.tsv'])
 
+    def test_a_damaged_survey_is_made_again_and_a_whole_split_stays(self):
+        # a sudden restart of the phone: a file has its length and holds only zeros, or nothing
+        for old_keys, lose, stays in (False, 'game.tsv', True), (True, 'game.tsv', True), (False, 'shader_map.tsv', False), (False, 'split.tsv', False):
+            for content in (lambda n: bytes(n)), (lambda n: b''):
+                with self.subTest(lose=lose, old_keys=old_keys, content=content(2)):
+                    g = self.discover()
+                    if old_keys: g.table('game.tsv').write_text(''.join(r for r in g.table('game.tsv').read_text().splitlines(True) if not r.startswith('shader_key_skip\t')))
+                    for n in split_android.TABLES: g.table(n).write_text(f'published {n}')
+                    g = game.Game(g.dir)
+                    g.table('split.tsv').write_text(f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t3\n')
+                    split = {p.name: p.read_bytes() for p in g.dir.iterdir() if p.name != 'game.tsv'}
+                    tsv = g.table('game.tsv'); tsv.write_bytes(content(tsv.stat().st_size))
+                    if lose != 'game.tsv': p = g.table(lose); p.write_bytes(content(p.stat().st_size))
+                    self.assertTrue(android_profile.damaged(g.dir))
+                    with self.assertRaises(android_profile.StaleSurvey): android_profile.discover(self.profiles, TITLE, 0, self.exe, self.rom, [self.base], {}, can_create=False)
+                    new = self.discover()
+                    self.assertFalse(android_profile.damaged(new.dir))
+                    self.assertEqual(new.table('split.tsv').exists(), stays)
+                    if stays:
+                        self.assertEqual({p.name: p.read_bytes() for p in new.dir.iterdir() if p.name != 'game.tsv'}, split)
+                        self.assertEqual(new.get('shader_key_skip', ''), '' if old_keys else '0x770+0x78')
+                    shutil.rmtree(new.dir)
+
     def test_shader_key_range_only_for_new_packs(self):
         g = self.discover()
         self.assertEqual(g.get('shader_key_skip'), '0x770+0x78')
@@ -251,6 +275,11 @@ class Discovery(unittest.TestCase):
                     args = [dump, '--out', out, '--keep-code', '--in-process', '--shader-cache', cache]
                     self.assertEqual(pack_android.run_in_process(REPO / 'scripts/pack_android.py', args, {'DM_GAMES_DIR': str(profiles)}, log), 4, log.read_text())
                     self.assertIn('surveyed again since its shader split', log.read_text())
+                    # a sudden restart of the phone left the survey at its length with only zero bytes: the pack step asks for a new one, and the rewrite step makes it
+                    tsv = g.table('game.tsv'); tsv.write_bytes(bytes(tsv.stat().st_size))
+                    self.assertEqual(run('--keep-code'), 4, log.read_text())
+                    self.assertEqual(run('--code-only'), 0, log.read_text())
+                    self.assertFalse(android_profile.damaged(g.dir))
                 self.assertEqual(run('--keep-code'), 0, log.read_text())
                 profile = (out / 'game.tsv').read_bytes()
                 self.assertIn(b'mem_used\t0x4000000', profile)

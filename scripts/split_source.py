@@ -212,5 +212,5 @@ def write_mount(image, out):
     header.extend(mount_header(image))
     image.check()
     tmp = out / 'split.romfs.partial'
-    tmp.write_bytes(header + entries + names)
+    with tmp.open('wb') as f: f.write(header + entries + names); f.flush(); os.fsync(f.fileno())
     os.replace(tmp, out / 'split.romfs')

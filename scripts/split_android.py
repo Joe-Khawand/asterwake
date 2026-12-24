@@ -67,11 +67,13 @@ def publish(g, pkg, sources, unreadable=0):
         for name in TABLES[2:]:
             if any(len(row) != 2 or not keys.issuperset(row) for row in records(tmp / name)):
                 raise ValueError(f'invalid pair of shader keys in {name}')
+        android_profile.pack_dump.settle()
         for name in TABLES: os.replace(tmp / name, g.table(name))
         if g.get('graphics') == 'unknown': android_profile.replace_value(g, 'graphics', 'nvn')
         stamp = f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t{len(keys)}\n'
         if unreadable: stamp += f'unreadable\t{unreadable}\n'
         (tmp / marker.name).write_text(stamp, encoding='utf-8')
+        android_profile.pack_dump.settle()   # the tables are in place on storage before the marker says so
         os.replace(tmp / marker.name, marker)
     print(f'shaders: published {len(keys):,} shader keys for {g.id}', flush=True)
 
@@ -94,6 +96,9 @@ def main():
     global reading
     reading = False
     g = game.load()
+    if android_profile.damaged(g.dir):   # a sudden restart since the survey: the rewrite step makes it again
+        print(f'[RED] {g.id}: the survey is damaged; run the rewrite step again', file=sys.stderr, flush=True)
+        raise SystemExit(4)
     if g.get('provisional', '') != '1' or g.dir.parent not in [p.resolve() for p in game.extra_dirs()]:
         raise ValueError('shader discovery requires a private provisional game profile')
     g.table('split.tsv').unlink(missing_ok=True)

@@ -989,7 +989,7 @@ static void unf_write(const char *path, const vkpb_set *s) {   // caller holds g
     char b[VKPB_MAX * 17 + 1], tmp[1200]; size_t n = vkpb_format(s, b, sizeof b);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w"); if (!f) return;
-    if (fwrite(b, 1, n, f) != n) { fclose(f); unlink(tmp); return; }
+    if (fwrite(b, 1, n, f) != n || fflush(f) || fsync(fileno(f))) { fclose(f); unlink(tmp); return; }
     if (fclose(f) || rename(tmp, path)) unlink(tmp);
 }
 static int unf_read(const char *path, vkpb_set *s) {

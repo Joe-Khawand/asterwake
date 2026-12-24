@@ -59,6 +59,14 @@ class Swap(unittest.TestCase):
         pack_android.swap_in(self.out, parts)
         self.assert_new()
 
+    def test_the_new_code_is_on_storage_before_the_old_goes(self):
+        # a sudden restart of the phone can lose what was written and not synced, and keep the renames
+        parts, seen = self.rewrite(), []
+        with mock.patch.object(pack_android.os, 'sync', lambda: seen.append(self.pack()), create=True): pack_android.swap_in(self.out, parts)
+        self.assertEqual(seen[0], self.old | {pack_android.SWAPPING: ''})
+        self.assertEqual({k: v for k, v in seen[-1].items() if k != pack_android.SWAPPING}, self.pack())
+        self.assertIn(pack_android.SWAPPING, seen[-1])
+
     def test_a_stopped_or_full_rewrite_leaves_the_old_code_and_keeps_complete_modules(self):
         for stop in KeyboardInterrupt(), OSError(errno.ENOSPC, 'No space left on device'), Stop():
             with self.subTest(stop=stop):

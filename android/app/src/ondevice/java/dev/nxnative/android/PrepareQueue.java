@@ -2,6 +2,7 @@ package dev.nxnative.android;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -13,18 +14,22 @@ import java.util.List;
  * place with every other game waiting for it (Metroid Dread on the Thor, 2026-12-22)
  */
 final class PrepareQueue {
-    /** Never empty: the first line is the running job's */
+    /** Never empty: the first line is the running job's. What is no path counts as not there: after a sudden restart the file can hold only zero bytes, and the app closed at every start */
     static List<String> read(File f) throws IOException {
-        List<String> lines = new ArrayList<>(Files.readAllLines(f.toPath()));
-        if (lines.isEmpty()) lines.add("");
+        String[] rows = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\\R", -1);
+        List<String> lines = new ArrayList<>();
+        lines.add(path(rows[0]) ? rows[0] : "");
+        for (int i = 1; i < rows.length; i++) if (path(rows[i])) lines.add(rows[i]);
         return lines;
     }
+
+    private static boolean path(String row) { return row.startsWith("/") && row.indexOf('\0') < 0; }
 
     static void write(File f, List<String> waiting, String active) throws IOException {
         List<String> lines = new ArrayList<>(waiting);
         lines.add(0, active == null ? "" : active);
         File tmp = new File(f.getPath() + ".tmp");
-        Files.write(tmp.toPath(), lines);
+        Streams.writeSynced(tmp, (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
         Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 

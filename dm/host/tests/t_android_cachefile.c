@@ -8,9 +8,14 @@ static int discard_chunk(void *p, size_t n, int advice) {
     discarded += n;
     return madvise(p, n, advice);
 }
+#include <unistd.h>
+static int synced;   // files put on storage before their rename
+static int count_sync(int fd) { synced++; return fsync(fd); }
 #define madvise discard_chunk
+#define fsync count_sync
 #include "../../gfx/vk_android/vka_cachefile.h"
 #undef madvise
+#undef fsync
 #include "../../gfx/vk_android/vka_pso_saver.h"
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -75,7 +80,8 @@ static void test_snapshot_pages(const char *path) {
     assert(discarded == (4u << 20) && vka_cache_equal(path, prior, sizeof prior));
     memset(snapshot, 0x65, cap);
     discarded = 0;
-    assert(vka_cache_publish(path, snapshot, cap, 1, NULL) == 1 && discarded == cap);
+    synced = 0;
+    assert(vka_cache_publish(path, snapshot, cap, 1, NULL) == 1 && discarded == cap && synced == 1);
     assert(!munmap(snapshot, cap));
     size_t len;
     const unsigned char *new_data = vka_cache_map(path, &len);

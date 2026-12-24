@@ -599,7 +599,7 @@ final class Profile {
         File title = new File(registry, id);
         try {
             String name = new String(Files.readAllBytes(new File(title, "title").toPath()), StandardCharsets.UTF_8);
-            return provisional(id, name, "", null);
+            return provisional(id, named(name) ? name : id, "", null);
         } catch (IOException e) {
             return null;
         }
@@ -620,6 +620,8 @@ final class Profile {
         File title = new File(new File(registry, id), "title");
         try { if (title.isFile()) writeRegistry(title, name); } catch (IOException e) { /* the card has the name; the next look writes it */ }
     }
+
+    private static boolean named(String name) { return !name.isEmpty() && name.indexOf('\0') < 0; }   // not what a sudden restart left of the file
 
     static boolean canGenerate(String id) {
         return registry != null && id != null && id.matches("0[14]00[0-9A-F]{12}");
@@ -715,7 +717,7 @@ final class Profile {
         if (games == null) return null;
         try {
             List<String> data = Files.readAllLines(new File(games.getParentFile(), "import.tsv").toPath(), StandardCharsets.UTF_8);
-            if (data.size() != 2) return null;
+            if (data.size() != 2 || !named(data.get(0))) return null;
             return provisional(id, data.get(0), data.get(1), games);
         } catch (IOException e) {
             return null;
@@ -744,7 +746,7 @@ final class Profile {
         if (file.isFile() && java.util.Arrays.equals(Files.readAllBytes(file.toPath()), bytes)) return;
         java.nio.file.Path tmp = Files.createTempFile(file.getParentFile().toPath(), ".import-", ".tmp");
         try {
-            Files.write(tmp, bytes);
+            Streams.writeSynced(tmp.toFile(), bytes);
             Files.move(tmp, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(tmp);

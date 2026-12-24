@@ -13,6 +13,14 @@ public final class PrepareQueueJvmTest {
         check(PrepareQueue.read(f).equals(List.of("", "/b/job.json")));
         PrepareQueue.write(f, List.of(), null);
         check(PrepareQueue.read(f).equals(List.of("")));
+        // a sudden restart left the file at its length with other content: no game waits, and the next write puts it right
+        java.nio.file.Files.write(f.toPath(), new byte[398]);
+        check(PrepareQueue.read(f).equals(List.of("")));
+        java.nio.file.Files.write(f.toPath(), new byte[0]);
+        check(PrepareQueue.read(f).equals(List.of("")));
+        java.nio.file.Files.write(f.toPath(), new byte[] {(byte) 0xff, (byte) 0xfe, 7, '\n', '/', 'b', '\n', 0, '/', '\n'});
+        check(PrepareQueue.read(f).equals(List.of("", "/b")));
+        PrepareQueue.write(f, List.of(), null);
         // a reader at any moment sees a whole line of games, and never changes it
         Thread reader = new Thread(() -> {
             try { while (!Thread.interrupted()) { List<String> l = PrepareQueue.read(f); check(l.size() == 1 || l.size() == 3 && l.get(0).equals("/a")); } }

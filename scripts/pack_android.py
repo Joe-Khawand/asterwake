@@ -64,7 +64,8 @@ WINDOWS = os.name == 'nt'
 
 
 def write_lf(path, text):   # a text file with '\n' line ends in UTF-8 on every system (Windows' text mode writes CR LF in its ANSI code page): the launcher reads these bytes
-    with open(path, 'w', encoding='utf-8', newline='\n') as f: f.write(text)
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text); f.flush(); os.fsync(f.fileno())   # on storage before a rename makes it the current one (pack_dump.settle)
 
 
 _stage_at = [0.0]
@@ -324,7 +325,7 @@ def collect_nros(exe, romfs, work, in_process=False):
 def place_nros(coll, out):   # the collection's nro.tsv into the pack (after the NROs' rewrite), or none for a game without NROs
     t = Path(out) / 'nro.tsv'
     if coll is None or not (Path(coll) / 'nro.tsv').is_file(): t.unlink(missing_ok=True); return
-    tmp = Path(out) / 'nro.tsv.partial'; shutil.copyfile(Path(coll) / 'nro.tsv', tmp); os.replace(tmp, t)
+    tmp = Path(out) / 'nro.tsv.partial'; shutil.copyfile(Path(coll) / 'nro.tsv', tmp); pack_dump.settle(); os.replace(tmp, t)
 
 
 def unfinished_nros(out):   # the pack's NROs whose rewrite did not finish: '<name> (<files> missing)'
@@ -538,6 +539,7 @@ def swap_in(out, parts, coll=None):
             marker.unlink(missing_ok=True)   # one started in between
         try: place_nros(coll, out)   # the one file written here: on a full storage it fails while the old code is still whole
         except BaseException: marker.unlink(missing_ok=True); raise
+        pack_dump.settle()   # the new code is whole on storage before the old one goes
         for d, m, key in parts: (d / f'{m}.android.key').unlink(missing_ok=True)
         for d, m, key in parts:
             for f in sorted(staging(d, m).iterdir()):
@@ -546,6 +548,7 @@ def swap_in(out, parts, coll=None):
     for d, m, key in parts:
         os.replace(staging(d, m) / f'{m}.android.key', d / f'{m}.android.key')
         shutil.rmtree(staging(d, m), ignore_errors=True)
+    if parts: pack_dump.settle()   # and in its place before the marker goes and the job goes on
     marker.unlink(missing_ok=True)
 
 
@@ -943,13 +946,14 @@ def pack_shaders(a, g, work, out, vdir, parts=None, aoc=(), generated=False):
         tmp = d_.with_name(f + '.partial')
         if f == VK_LIB: copy_counted(s_, tmp, 'copying the shader library into the pack')
         else: copy_file(s_, tmp)
+        pack_dump.settle()
         os.replace(tmp, d_)   # replace: Windows' rename does not take an existing name
         if f == VK_LIB: library_replaced = True
     for name_ in PAIR_LISTS:
         programs, dest = pkg / name_, dst / name_
         if programs.is_file():
             tmp = dest.with_name(name_ + '.partial')
-            shutil.copyfile(programs, tmp)
+            shutil.copyfile(programs, tmp); pack_dump.settle()
             os.replace(tmp, dest)
         elif library_replaced:
             dest.unlink(missing_ok=True)
@@ -1236,7 +1240,11 @@ def main():
         work = Path(mod_work.name) if modded else work_dir(out, app)
         title = f'{app:016X}'
         profile = game.find_dir(title)
-        g = game.Game(profile) if (profile / 'game.tsv').is_file() else None
+        if profile.parent in game.extra_dirs():
+            import android_profile
+            lost = android_profile.damaged(profile)   # (discover surveys it again)
+        else: lost = False
+        g = game.Game(profile) if (profile / 'game.tsv').is_file() and not lost else None
         generated = g is None or g.get('provisional', '') == '1'
         if split:
             try: split_source.verify_romfs(split, work, stage)
@@ -1328,7 +1336,7 @@ def main():
         else:
             shaders = None if a.no_shaders else pack_shaders(a, g, work, out, vdir, (conorig, exe) if a.program else (romfs, exe), pack_dump.split_addons(app, dlc), generated=generated)
         profile_tmp = out / 'game.tsv.partial'
-        pack_profile(g, profile_tmp, generated, vdir, ver); os.replace(profile_tmp, out / 'game.tsv')
+        pack_profile(g, profile_tmp, generated, vdir, ver); pack_dump.settle(); os.replace(profile_tmp, out / 'game.tsv')
         scenes = scene_overlays(g, romfs, out)
         top = split.path.parent if split else folder.parent if pack_dump.nup.is_nup(folder) else folder
         rel = lambda p: p.relative_to(top).as_posix()
@@ -1346,6 +1354,7 @@ def main():
         place_prewarm(g, out, ver, ids)
         tmp = out / 'pack.tsv.partial'
         write_lf(tmp, ''.join(f'{k}\t{v}\n' for k, v in rows)); os.replace(tmp, out / 'pack.tsv')
+        pack_dump.settle()   # the pack is whole on storage before the job says so
         if mod_work is not None:
             mod_work.cleanup()
             mod_work = None

@@ -32,7 +32,7 @@ class Policy(unittest.TestCase):
 
     def test_the_line_of_games_is_whole_for_a_reader_in_another_process(self):
         with tempfile.TemporaryDirectory() as d:
-            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC.with_name('PrepareQueue.java')), str(TEST.with_name('PrepareQueueJvmTest.java'))], check=True)
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC.with_name('PrepareQueue.java')), str(REPO / 'android/app/src/main/java/dev/nxnative/android/Streams.java'), str(TEST.with_name('PrepareQueueJvmTest.java'))], check=True)
             r = subprocess.run(['java', '-Dfile.encoding=UTF-8', '-cp', d, 'dev.nxnative.android.PrepareQueueJvmTest', d], capture_output=True, text=True)
             self.assertEqual((r.returncode, r.stdout), (0, 'ok\n'), r.stderr)
 
