@@ -4555,6 +4555,14 @@ static void patch_push(const vka_dstate *d, vka_shader *const sh[], VkPrimitiveT
     if (topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST && !sh[3] && sh[4])
         vk.vkCmdPushConstants(g_cb, layout, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, 0, sizeof d->patch_levels, d->patch_levels);
 }
+// The first draw of each sample count and outcome that has sample positions of its own: which pass it is and whether the driver takes them
+static void own_pos_note(const uint8_t *pos, const char *what, int outcome) {
+    static _Atomic uint32_t seen; uint32_t bit = (R.samples & 15) << (8 * outcome);   // (1, 2, 4 or 8 samples: four bits an outcome)
+    if ((atomic_load_explicit(&seen, memory_order_relaxed) & bit) || (atomic_fetch_or(&seen, bit) & bit)) return;
+    char t[NVN_SAMPLE_POS * 8 + 1] = ""; size_t n = 0;
+    for (uint32_t i = 0; i < R.samples && i < NVN_SAMPLE_POS; i++) n += snprintf(t + n, sizeof t - n, " %d,%d", pos[i] & 15, pos[i] >> 4);
+    VLOG("a draw's own sample positions, %u samples, target %ux%u%s, positions in 16ths of a pixel%s: %s", (unsigned)R.samples, R.full_w, R.full_h, R.df || R.sf ? " with a depth buffer" : "", t, what);
+}
 // Hook only counted returns from draw_body. Dispatches retain their counters alone.
 #define COUNT_SKIP_DRAW(why, c, stages) do { unsigned why_ = (why); COUNT_SKIP_BASE(why_); \
     rtl_update(); if (g_rtl_skips) rtl_counted_skip(why_, c, __LINE__, stages, rt, has_rt, sc, has_sc, dw, di); } while (0)
@@ -4862,9 +4870,10 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         if (V.memu) memu_drop_after_barrier();
     }
     d->b.samples = R.samples; d->b.own_pos = 0;
-    if (d->ms.sl_en && d->ms.enable && !d->ms.sl_grid) {
-        if (!((R.df || R.sf ? V.sample_pos_depth : V.sample_pos) & R.samples)) VRED_ONCE("a draw's own positions of %u samples%s: not applied, the driver's standard positions are used", (unsigned)R.samples, R.df || R.sf ? " with a depth buffer" : "");
-        else { d->b.own_pos = 1; memcpy(d->b.sample_pos, d->ms_pos, sizeof d->ms_pos); }
+    if (d->ms.sl_en && !d->ms.sl_grid) {
+        int off = !d->ms.enable, ok = !off && (R.df || R.sf ? V.sample_pos_depth : V.sample_pos) & R.samples;
+        if (ok) { d->b.own_pos = 1; memcpy(d->b.sample_pos, d->ms_pos, sizeof d->ms_pos); }
+        own_pos_note(d->ms_pos, ok ? "applied" : off ? "not applied, multisampling is off" : "not applied, the driver's standard positions are used", ok ? 0 : off ? 1 : 2);
     }
     k.ncolor = (uint8_t)R.ncolor; k.samples = (uint8_t)R.samples; k.dfmt = R.df; k.sfmt = R.sf;
     tex_masks(sh, k.tex_u, k.tex_s);
