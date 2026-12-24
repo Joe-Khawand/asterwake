@@ -51,22 +51,27 @@ static void *busy(void *arg) { place(0, (unsigned)(uintptr_t)arg); while (!atomi
 static int by_value(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
 static void line(const char *what, double *v, int n) { qsort(v, (size_t)n, sizeof *v, by_value); printf("  %-44s median %7.1f  p90 %7.1f  p99 %7.1f  max %8.1f us\n", what, v[n / 2], v[n * 9 / 10], v[n * 99 / 100], v[n - 1]); }
 
-// The [longframe] line's "ended by" text (gw_watch_begin): the thread that ends the presenting thread's waits first computes for 40 ms, then sleeps for 40 ms
-static _Atomic uint32_t told, asked, never;
+// The [longframe] line's "ended by" text (gw_watch_begin): the thread that ends the presenting thread's waits first computes for 40 ms, then sleeps for 40 ms.
+// Independent of how busy the machine is: the waker starts once the other thread is in its wait, computes for 40 ms of its own processor time, and lives until the last text is read (of an ended thread nothing is said)
+static _Atomic uint32_t told, asked, never; static _Atomic int read_all;
+static uint64_t own_cpu_ns(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }
+static int in_wait(const thr_t *t) { pthread_mutex_lock(&G); int k = t->wkind == 3; pthread_mutex_unlock(&G); return k; }
 static void *waker(void *arg) {
-    static thr_t me; (void)arg; enter(&me, 1);
+    static thr_t me; enter(&me, 1);
     for (int i = 0; i < 3; i++) {
         while (!atomic_load(&asked)) usleep(100);
         atomic_store(&asked, 0);
-        if (i < 2) spin(40000000); else call(0x34, (uint64_t)&never, 2, 0, 40000000);
+        while (!in_wait(arg)) usleep(100);
+        if (i < 2) { uint64_t end = own_cpu_ns() + 40000000; while (own_cpu_ns() < end) { } } else call(0x34, (uint64_t)&never, 2, 0, 40000000);
         assert(!call(0x35, (uint64_t)&told, 1, 0, 1));   // 0 -> 1 and wake
     }
+    while (!atomic_load(&read_all)) usleep(100);
     return NULL;
 }
 static void check_waker_text(void) {
     pthread_t th; uint64_t a, b, c, d; char what[340]; double cpu = 0, blk = 0, lng = 0, rest = 0;
     assert(dm_guest_wait_take(&a, &b, &c, &d, what, sizeof what));   // from here on this thread's waits are watched
-    assert(!pthread_create(&th, NULL, waker, NULL));
+    assert(!pthread_create(&th, NULL, waker, pthread_getspecific(g_keythr)));
     for (int i = 0; i < 3; i++) {
         atomic_store(&asked, 1);
         while (!atomic_load(&told)) call(0x34, (uint64_t)&told, 2, 0, (uint64_t)-1);
@@ -76,8 +81,9 @@ static void check_waker_text(void) {
         if (!i) { assert(!m); continue; }   // its waker was not known yet
         printf("  %s\n", what);
         assert(m && sscanf(m, "meanwhile on a core %lf, blocked %lf (longest %lf, ended by %x), neither %lf", &cpu, &blk, &lng, &by, &rest) == 5);
-        assert(i == 1 ? cpu > 15 && blk < 5 : cpu < 10 && blk > 30 && lng > 30);
+        assert(i == 1 ? cpu >= 39 && blk < 0.1 : cpu < 10 && blk >= 39 && lng >= 39);
     }
+    atomic_store(&read_all, 1);
     pthread_join(th, NULL);
 }
 

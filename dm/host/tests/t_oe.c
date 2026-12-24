@@ -5,6 +5,12 @@
 #endif
 static int g_test_stick;
 #define OE_STICK g_test_stick
+// The Fast and Sharp checks bring their own game: a profile that starts docked, and a Switch 2 game unless a check says otherwise
+#include "../dm.h"
+#undef DM_GAME_OPMODE
+#define DM_GAME_OPMODE 1
+static int g_test_switch2 = 1;
+#define OE_SWITCH2 g_test_switch2
 #include HLE_OE_SOURCE
 #include <signal.h>
 #include <sys/wait.h>
@@ -303,6 +309,7 @@ int main(void) {
       #define SESSION(n, ms) do { START(); PLAY(); COST(n, ms); CHECK(empty(), "never changed while the game runs"); START(); } while (0)   // one start's play, then the next start
       #define ROOM() ({ oa_size k_; auto_note(&k_); oa_room(&k_); })
       START(); CHECK(IS_SMALL() && dm_auto_hold() == 1, "a Switch 2 game starts Fast"); SHOW(400); COST(60, 3); CHECK(empty() && access(f, F_OK), "a title says nothing");
+      g_test_switch2 = 0; START(); CHECK(IS_FULL() && dm_auto_hold() == 1, "a Switch 1 game starts Sharp"); g_test_switch2 = 1; START();
       SESSION(60, 90); CHECK(IS_SMALL() && !ROOM(), "slow: still Fast"); CHECK(!dm_auto_hold_judge(0, 0) && dm_auto_hold() == 1, "and the scene is not given back (Dev 783: 569x320)");
       unlink(f); SESSION(59, 8); CHECK(IS_SMALL() && !ROOM(), "under five minutes: no suggestion"); SESSION(6, 8); CHECK(IS_SMALL() && ROOM(), "room for Sharp: suggested, still Fast"); SESSION(6, 30); CHECK(IS_SMALL() && !ROOM(), "slow stretches take it back");
       unlink(f); full = 1536 * 864; small = 1920 * 1080; SESSION(1, 5); CHECK(IS_FULL(), "Fast draws a large scene (Kirby Air Riders): Sharp next"); SESSION(1, 90); CHECK(IS_FULL(), "Sharp draws less: kept");
