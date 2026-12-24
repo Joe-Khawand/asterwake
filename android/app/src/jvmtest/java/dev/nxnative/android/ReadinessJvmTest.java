@@ -35,6 +35,10 @@ public final class ReadinessJvmTest {
     }
 
     static void run(String[] a) throws Exception {
+        // Only a notice about memory alone may be hidden
+        Readiness.Check noRam = new Readiness.Check("Memory", Readiness.Status.FAIL, "", "memory", "ram_gib"), noMaps = new Readiness.Check("Placed maps", Readiness.Status.FAIL, "", "driver", "feature.memoryMapPlaced");
+        check(Readiness.memoryOnly(List.of(noRam)) && !Readiness.memoryOnly(List.of(noRam, noMaps)) && !Readiness.memoryOnly(List.of(noMaps)) && !Readiness.memoryOnly(List.of()), "memory alone");
+        check(!Readiness.memoryOnly(List.of(new Readiness.Check("GPU features", Readiness.Status.FAIL, "", null))), "a check without a fact is not memory");
         // Per-game query waits require support from the selected driver and the GPU.
         String query = "driver.id=18\ngpu.device=0x43050a01\nfeature.tu_query_wait_skip=1";
         check(Readiness.queryWaitSupported(true, Readiness.facts(query), false, 0), "supported Turnip and device");

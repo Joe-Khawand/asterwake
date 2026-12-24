@@ -51,8 +51,14 @@ static float deadzone(void) {
     if (g_dz < 0) { const char *e = getenv("DM_PAD_DEADZONE"); g_dz = e ? (float)atof(e) : 0.1f; }
     return g_dz;
 }
+static float stick_sens(void) {   // DM_PAD_STICK_SENS, 0.25..4, read once
+    static float s; if (s) return s;
+    const char *e = getenv("DM_PAD_STICK_SENS"); float v = e ? (float)atof(e) : 1;
+    return s = !(v > 0) ? 1 : v < 0.25f ? 0.25f : v > 4 ? 4 : v;
+}
 static void publish_pad(int p) {   // under g_mu
     uint64_t b; int32_t lx, ly, rx, ry;
+    g_pad[p].sens = stick_sens();
     nxin_pad_out(&g_pad[p], deadzone(), &b, &lx, &ly, &rx, &ry);
     dm_pad_set_player(p, b, lx, ly, rx, ry);
 }

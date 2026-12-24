@@ -96,6 +96,11 @@ void nxin_stick(float x, float y, float dz, int32_t *ox, int32_t *oy) {
     float s = (m - dz) / (1 - dz) / m; if (m * s > 1) s = 1 / m;   // rescaled radius, at most full tilt
     *ox = (int32_t)lrintf(x * s * DM_STICK_MAX); *oy = (int32_t)lrintf(-y * s * DM_STICK_MAX);
 }
+static void stick_gain(float g, int32_t *x, int32_t *y) {
+    if (!(g > 0) || g == 1) return;
+    float m = sqrtf((float)*x * (float)*x + (float)*y * (float)*y); if (m * g > DM_STICK_MAX) g = DM_STICK_MAX / m;   // the direction stays
+    *x = (int32_t)lrintf((float)*x * g); *y = (int32_t)lrintf((float)*y * g);
+}
 void nxin_pad_out(nxin_pad *p, float dz, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {
     p->lt_on = p->lt_on ? p->lt > 0.4f : p->lt > 0.5f;   // the trigger hysteresis is state
     p->rt_on = p->rt_on ? p->rt > 0.4f : p->rt > 0.5f;
@@ -105,6 +110,7 @@ void nxin_pad_out(nxin_pad *p, float dz, uint64_t *buttons, int32_t *lx, int32_t
     if (p->hat_y < -0.5f) b |= mapped(m, SRC_UP, DM_BTN_UP); if (p->hat_y > 0.5f) b |= mapped(m, SRC_DOWN, DM_BTN_DOWN);
     *buttons = b;
     nxin_stick(p->lx, p->ly, dz, lx, ly); nxin_stick(p->rx, p->ry, dz, rx, ry);
+    stick_gain(p->sens, lx, ly); stick_gain(p->sens, rx, ry);
 }
 
 // ---------- On-screen controls ----------

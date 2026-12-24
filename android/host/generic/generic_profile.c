@@ -53,7 +53,7 @@ static int read_build(struct generic_profile *p, char *value, const char *expect
     *modules++ = 0;
     size_t len = strlen(value);
     if (strncmp(expected, value, len) || expected[len] != '\t' || strcmp(expected + len + 1, modules)) return 0;
-    snprintf(p->display, sizeof p->display, "%s", display);
+    snprintf(p->display, sizeof p->display, "%s", strcmp(display, "?") ? display : "");   // "?": the survey found no control data
     int n = 0;
     char *save = NULL;
     for (char *field = strtok_r(modules, "\t", &save); field; field = strtok_r(NULL, "\t", &save)) {

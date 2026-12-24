@@ -1249,7 +1249,7 @@ def main():
                 stage('surveying the game modules and RomFS')
                 nros = collect_nros(exe, romfs, nro_work, a.in_process)
             try:
-                g = android_profile.discover(roots[0], app, ver, exe, romfs, (vdir, pack_dump.version_dir(folder, vers, 0)), nros, can_create=not a.keep_code, split_index=folder if split else None)
+                g = android_profile.discover(roots[0], app, ver, exe, romfs, [r for v in (vdir, pack_dump.version_dir(folder, vers, 0)) for r in pack_dump.control_roots(v)], nros, can_create=not a.keep_code, split_index=folder if split else None)
             except android_profile.StaleSurvey as e:
                 print(f'[RED] {e}', file=sys.stderr, flush=True)
                 sys.exit(4)

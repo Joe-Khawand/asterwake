@@ -164,6 +164,14 @@ def version_dir(dump, vers, ver):   # the folder of a version scan() found: upda
     return vers[ver] if ver else romfs.Path(f'{nup.open_nup(dump).path}:base') if nup.is_nup(dump) else base_dir(dump)
 
 
+def control_roots(package):
+    """The folders whose control/ can be a version's, as the launcher's DumpLayout.controlDirs: its package, then those above it in the console's layout
+    (program/0/control beside program/0/program, <version>/control beside <version>/program)"""
+    roots = [package]
+    while roots[-1].name in ('program', '0'): roots.append(roots[-1].parent)
+    return roots
+
+
 def version_part(dump, vers, ver, part):   # a version's exefs or romfs: its own when it has one (exefs with main, romfs with files), else the base's (an update overrides
     # the base part by part: the Android launcher's DumpLayout reads dumps the same way)
     own = version_dir(dump, vers, ver) / part
