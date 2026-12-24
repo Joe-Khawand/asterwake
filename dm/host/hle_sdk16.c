@@ -33,8 +33,10 @@ HLE_FORCE("_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE", "display versio
 }
 HLE_FORCE("_ZN2nn2oe24GetExpectedVolumeBalanceEPfS1_", "system / application volume balance; the host always reports 1:1", void, h_oe_GetVolBal, float *sys, float *app) { *sys = 1.0f; *app = 1.0f; }
 HLE_FORCE("_ZN2nn2oe24SetExpectedVolumeBalanceEff", "volume balance; the host ignores it", void, h_oe_SetVolBal, float sys, float app) { (void)sys; (void)app; }
-// Program total active time (nn::TimeSpan, nanoseconds): the host's monotonic time since startup
-HLE_FORCE("_ZN2nn2oe25GetProgramTotalActiveTimeEv", "total active time → time since the host started", int64_t, h_oe_ActiveTime, void) { return (int64_t)(now_ns() - g_t0_ns); }
+// Program total active time (nn::TimeSpan, nanoseconds): the guest clock since startup. The time the app is held in the background does not count, and a read meanwhile waits, as a
+// system tick read does. With the host's own time, Echoes of Wisdom's movie player took every later frame for late after some seconds away and stalled for good (nxnative
+// 650b599f3, MIT, through 3decker-NX 12535ece6)
+HLE_FORCE("_ZN2nn2oe25GetProgramTotalActiveTimeEv", "total active time → the guest clock since the host started", int64_t, h_oe_ActiveTime, void) { guest_clock_read_wait(); return (int64_t)(guest_ns() - g_t0_ns); }
 
 // ---------- time ----------
 // CalendarTime = { int16 year; int8 month, day, hour, minute, second }, returned by value (within 8 bytes, in x0)

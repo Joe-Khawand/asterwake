@@ -7,6 +7,8 @@ module_t *g_mod;
 int g_nmod;
 uint64_t g_t0_ns;
 uint64_t now_ns(void) { return 0; }
+uint64_t guest_ns(void) { return 0; }
+void guest_clock_read_wait(void) {}
 static int sdk = 20;
 int dm_sdk_major(void) { return sdk; }
 int dm_sdk_ounce(void) { return 0; }

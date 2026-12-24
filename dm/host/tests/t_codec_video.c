@@ -257,6 +257,18 @@ int main(void) {
         assert(!h_cv_vp9submit(&id, d9, vp9, sizeof vp9, 9000, false));
         assert(h_gs_trywait(&sync) && ev_set(spt) && !SPT(spt)->armed);
         assert(!h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, d9, idx) && ts == 9000);
+        // Released buffers wait for a picture; Flush leaves them waiting, Stop passes their handles (Kirby Air Riders' menu waits for them before Finalize), and so does a release
+        // until Start. The buffer still has no picture. From Start on the same handle waits for one again
+        cv_sync filled = sync;
+        h_cv_vp9rel(d9, 0, sync); assert(!h_cv_vp9acq(&idx, &sync, d9) && !h_gs_trywait(&sync) && !h_spt_request(spt, &sync) && SPT(spt)->armed);
+        assert(!h_cv_vp9flush(d9) && !h_gs_trywait(&sync) && !ev_set(spt));
+        assert(!h_cv_vp9stop(d9) && h_gs_trywait(&sync) && ev_set(spt) && !SPT(spt)->armed);
+        assert(h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, d9, 0) == CV_NONE);
+        h_cv_vp9rel(d9, 0, sync); assert(!h_cv_vp9acq(&idx, &sync, d9) && h_gs_trywait(&sync) && !h_spt_request(spt, &sync) && ev_set(spt));
+        assert(!h_cv_vp9start(d9) && !h_gs_trywait(&sync) && h_gs_trywait(&filled));
+        assert(!h_cv_vp9submit(&id, d9, vp9, sizeof vp9, 9500, false) && h_gs_trywait(&sync));
+        assert(!h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, d9, idx) && ts == 9500);
+        assert(!h_cv_vp9stop(d9) && !h_cv_vp9start(d9) && h_gs_trywait(&sync));   // a filled buffer is not touched
         assert(!h_cv_vp9fin(d9) && !cv_of(d9));
         memset(d9, 0, sizeof d9); assert(!h_cv_vp9rm(d9, 0x10000, 16, 16, 1, 1, 3, 0) && cv_of(d9) && h_cv_vp9ev22(d9) == d9 + CV_EVENT_OFF);
         assert(!h_cv_vp9fin(d9) && !cv_of(d9) && h_cv_vp9ev22(d9) == NULL);
@@ -299,7 +311,7 @@ int main(void) {
         for (int k = 0; k < 5000 && !h_gs_trywait(&sync); k++) usleep(1000);
         assert(h_gs_trywait(&sync) && !h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dt, 0) && ts == 55000 && eos);
         assert(cv_of(dt)->stream_pkts == 5 && !ev_set(cv_of(dt)->event));
-        assert(!h_cv_vp9stop(dt) && ev_set(cv_of(dt)->event));
+        assert(!h_cv_vp9stop(dt) && ev_set(cv_of(dt)->event) && !h_cv_vp9start(dt));
         int n = 0;   // buffer 0 holds a picture the game has not released: CV_HOLD pictures wait, then CV_QMAX packets queue
         for (; n < CV_HOLD; n++) assert(!h_cv_vp9submit(&id, dt, vp9, sizeof vp9, 60000 + n, false));
         for (int k = 0; k < 5000 && cv_of(dt)->nheld < CV_HOLD; k++) usleep(1000);

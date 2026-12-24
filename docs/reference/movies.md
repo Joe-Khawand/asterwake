@@ -377,6 +377,14 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md): its 1920x1080 AV1 opening movie, which a new game plays right after the main menu.
 - **Open:** which phones' decoders fail, and how (no player log yet); a failure after more than 4,096 packets since a key frame resumes the pictures only at the next key frame. Seen beside it, with and without this change: the opening's end of stream came after 9,251, 9,252 or 9,253 of its 9,254 pictures in three of ten runs (11 pictures waiting for a buffer at most: the end-of-stream drain in `cv_decode` takes only up to `CV_HOLD` less those waiting, the rest stay in the decoder); the game went on.
 
+### Sync handles of a stopped `nn::codec` decoder
+
+- **Symptom:** the menu freezes when its preview movies change: the game waits for good on the sync handle of a buffer it released after `Stop`.
+- **Cause:** the host's handle is reached when a picture fills the buffer, and a stopped decoder fills none. A player that waits for its handles before `Finalize` never goes on.
+- **Fix:** every game. From `Stop` to `Start` the handles of unfilled buffers count as reached, those out already and those of each later release (`hle_codec_video.c` `cv_pass`). The buffer still has no picture (3604), `Flush` passes none, and from `Start` on the handles wait for a picture again. `DM_CODEC_STOP_FENCES=0` turns it off.
+- **Found on:** Kirby Air Riders, by Lichii (84a8aea2b2), through 3decker-NX (623f0e2b8, a key of that game's profile there).
+- **Check:** `t_codec_video`. Not run on a device.
+
 ### Android takes the decoder away in the background (H.264 and AAC)
 
 - **Symptom:** after a trip to another app during a movie, the picture stands still or the sound is gone for the rest of the movie.
@@ -386,6 +394,14 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 - **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
 
 ## Movie players
+
+### A movie stalls after some seconds in the background
+
+- **Symptom:** back from the background during a movie, its picture stays and the game waits for good, or loading a save ends in a black screen with sound.
+- **Cause:** `nn::oe::GetProgramTotalActiveTime` answered with the host's own time, which goes on in the background. A player that times its frames with it takes every later frame for late.
+- **Fix:** every game. It follows the guest clock, which stands still in the background, and a read meanwhile waits, as a system tick read does (`hle_sdk16.c` `h_oe_ActiveTime`).
+- **Found on:** Echoes of Wisdom, by nxnative (650b599f3), through 3decker-NX (12535ece6).
+- **Check:** `t_nfc` (its first checks). Not run on a device.
 
 ### Unity's video planes and checking the movie path
 

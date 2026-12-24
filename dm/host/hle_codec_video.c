@@ -59,11 +59,12 @@ typedef struct {
     uint32_t magic, id; pthread_mutex_t mu; vpx_codec_ctx_t vpx; int vpx_ok; void *event; uint64_t submits, pictures;
     int codec; uint16_t w, h; mavc *avc; uint8_t *csd; size_t csd_n;   // H.264: VideoToolbox and the parameter sets Initialize gave
     mav1 *av1;   // AV1: VideoToolbox, or dav1d where the chip has no AV1 decoder (hle_movie_av1.c)
-    struct { cv_pool *pool; uint32_t pidx; int reg, filled; uint32_t gen, filled_gen; uint16_t w, h; int64_t ts; uint8_t eos; } buf[CV_BUFS];
+    struct { cv_pool *pool; uint32_t pidx; int reg, filled; uint32_t gen, filled_gen; uint16_t w, h; int64_t ts; uint8_t eos, passed; } buf[CV_BUFS];   // passed: cv_pass
     uint32_t fifo[8], fhead, fcount;          // acquirable indices
     uint32_t pend[CV_BUFS], phead, pcount;    // released, waiting for a picture
     vpx_image_t *held[CV_HOLDMAX]; int64_t held_ts[CV_HOLDMAX]; uint8_t held_eos[CV_HOLDMAX]; int nheld;
     int slow_n, slow_done; uint64_t slow_ns; int64_t slow_ts0;   // cv_too_slow
+    int stopped;   // Stop came and Start has not (cv_pass)
     int eos_pending, input_ended;   // EOS waiting for an output slot; separately, the last input was accepted
     int avc_trace;
     unsigned startup_trace_left;   // DM_CODEC_STATS=2, under mu after Initialize
@@ -318,7 +319,7 @@ static void drain_from(cv_dec *d, int took, int before) {
             if (!d->pictures++) LOGQ(codec, "[codec] %s decoder %u: first picture %ux%u into buffer %u", k_cv_name[d->codec], d->id, b->w, b->h, i);
         } else { b->w = b->h = 0; b->ts = 0; b->eos = 1; d->eos_pending = 0; }
         if (b->eos) LOGQ(codec, "[codec] %s decoder %u: end of stream after %llu pictures", k_cv_name[d->codec], d->id, (unsigned long long)d->pictures);
-        b->filled = 1; b->filled_gen = b->gen; d->seen[i] = 0; d->st.nfill++;
+        b->filled = 1; b->passed = 0; b->filled_gen = b->gen; d->seen[i] = 0; d->st.nfill++;
         spt_fire(d, i);
     }
     if (d->nheld < held0 && d->th_ok) pthread_cond_signal(&d->qcv);   // pictures went to buffers: the decode thread may have room again (cv_worker)
@@ -586,7 +587,7 @@ static Result cv_dec_fin(void *t) {
 static Result cv_dec_reg(void *t, uint32_t i, void *pool, uint32_t pidx) {
     cv_dec *d = cv_of(t); if (!d || i >= CV_BUFS) { LOG("[RED] nn::codec::Register…DecoderBuffer index %u", i); return CV_R(2004); }
     pthread_mutex_lock(&d->mu);
-    d->buf[i].pool = pool_of(pool); d->buf[i].pidx = pidx; d->buf[i].reg = 1; d->buf[i].filled = 0; d->buf[i].gen = 0; d->buf[i].filled_gen = 0;
+    d->buf[i].pool = pool_of(pool); d->buf[i].pidx = pidx; d->buf[i].reg = 1; d->buf[i].filled = 0; d->buf[i].gen = 0; d->buf[i].filled_gen = 0; d->buf[i].passed = 0;
     if (d->fcount < 8) { d->fifo[(d->fhead + d->fcount) % 8] = i; d->fcount++; } else LOG("[RED] nn::codec: acquirable queue full at register %u", i);
     cv_startup_call(d, "register", (int)i, 0);
     pthread_mutex_unlock(&d->mu);
@@ -620,12 +621,32 @@ static Result cv_dec_reset(void *t, const char *call) {   // Stop / Flush: pictu
     pthread_mutex_unlock(&d->mu);
     return 0;
 }
+// A stopped decoder fills no buffer, so the sync handles of unfilled ones count as reached until Start: those out at Stop and those of each later Release. Kirby Air Riders'
+// menu keeps releasing buffers after Stop and waits for their handles before Finalize: it froze when the preview movies changed (Lichii 84a8aea2b2, through 3decker-NX
+// 623f0e2b8, GPL-3.0-or-later). The buffer stays unfilled (3604), and Start makes the handles wait for a picture again. Flush passes none: the decoder goes on.
+// DM_CODEC_STOP_FENCES=0: they wait for a picture, as before
+static void cv_pass(cv_dec *d, uint32_t i) {   // decoder lock held
+    static int on = -1; if (on < 0) { const char *e = getenv("DM_CODEC_STOP_FENCES"); on = !(e && *e == '0'); }
+    if (!on || !d->buf[i].reg || d->buf[i].filled_gen >= d->buf[i].gen) return;
+    d->buf[i].filled_gen = d->buf[i].gen; d->buf[i].passed = 1; spt_fire(d, i);
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) LOGQ(codec, "[codec] %s decoder %u is stopped: the sync handle of unfilled buffer %u counts as reached", k_cv_name[d->codec], d->id, i);
+}
+static Result cv_dec_stop(void *t) {
+    Result r = cv_dec_reset(t, "stop"); cv_dec *d = cv_of(t); if (!d) return r;
+    pthread_mutex_lock(&d->mu);
+    d->stopped = 1;
+    for (uint32_t i = 0; i < CV_BUFS; i++) cv_pass(d, i);
+    pthread_mutex_unlock(&d->mu);
+    return r;
+}
 // A started decoder that has room takes packets, whatever became of the signal Initialize gave. Mario Tennis Fever's player (nro0+0xd19d18) clears that one and drops it while it is not yet started,
 // then counts only later signals: with none at Start it never sent a packet, and every movie stayed black, with the game waiting behind it
 static Result cv_dec_start(void *t) {
     cv_dec *d = cv_of(t); if (!d) return CV_R(2004);
     { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) LOGQ(codec, "[codec] %s decoder %u started at %.1f s", k_cv_name[d->codec], d->id, dm_rel_s()); }
     pthread_mutex_lock(&d->mu);
+    d->stopped = 0;
+    for (int i = 0; i < CV_BUFS; i++) if (d->buf[i].passed) { d->buf[i].passed = 0; d->buf[i].filled_gen = d->buf[i].gen - 1; }   // (cv_pass)
     if (d->event && !d->input_ended && cv_load(d) < cv_ready_at(d)) hle_signal_system_event(d->event);
     cv_startup_call(d, "start", -1, 0);
     pthread_mutex_unlock(&d->mu);
@@ -845,10 +866,11 @@ static void cv_dec_rel(void *t, uint32_t i, cv_sync sync) {
     pthread_mutex_lock(&d->mu);
     if (d->picture_trace) LOG("[codec-trace] release session=%d buf=%u gen=%u fence=%08x/%u/%u/%u ns=%llu",
         d->seq, i, d->buf[i].gen, sync.magic, sync.dec, sync.idx, sync.gen, (unsigned long long)now_ns());
-    d->buf[i].gen++; d->buf[i].filled = 0;
+    d->buf[i].gen++; d->buf[i].filled = 0; d->buf[i].passed = 0;
     if (d->pcount < CV_BUFS) { d->pend[(d->phead + d->pcount) % CV_BUFS] = i; d->pcount++; }
     if (d->fcount < 8) { d->fifo[(d->fhead + d->fcount) % 8] = i; d->fcount++; } else LOG("[RED] nn::codec: acquirable queue full at release %u", i);
     drain(d, 0);
+    if (d->stopped) cv_pass(d, i);
     cv_startup_call(d, "release", (int)i, 0);
     pthread_mutex_unlock(&d->mu);
 }
@@ -894,7 +916,7 @@ static Result cv_dec_encrypted(void) { static int once; if (!once++) LOG("[RED] 
     HLE_FORCE(s_reg, "a buffer of the host decoder, acquirable at once", Result, h_cv_##tag##reg, void *t, uint32_t i, void *pool, uint32_t pidx) { return cv_dec_reg(t, i, pool, pidx); } \
     HLE_FORCE(s_unreg, "the buffer leaves the host decoder", Result, h_cv_##tag##unreg, void *t, uint32_t i) { return cv_dec_unreg(t, i); } \
     HLE_FORCE(s_start, "the host decoder decodes on submission; ready for packets from here on", Result, h_cv_##tag##start, void *t) { return cv_dec_start(t); } \
-    HLE_FORCE(s_stop, "drops undelivered pictures", Result, h_cv_##tag##stop, void *t) { return cv_dec_reset(t, "stop"); } \
+    HLE_FORCE(s_stop, "drops undelivered pictures", Result, h_cv_##tag##stop, void *t) { return cv_dec_stop(t); } \
     HLE_FORCE(s_flush, "drops undelivered pictures", Result, h_cv_##tag##flush, void *t) { return cv_dec_reset(t, "flush"); } \
     HLE_FORCE(s_ev, "signalled while the host decoder takes packets", Result, h_cv_##tag##event, void **out, void *t) { return cv_dec_event(out, t); } \
     HLE_FORCE(s_sub, "decodes the packet on the submitting thread", Result, h_cv_##tag##submit, uint64_t *out, void *t, const void *data, uint64_t size, int64_t ts, bool eos) { return cv_dec_submit(out, t, data, size, ts, eos); } \

@@ -9,6 +9,9 @@ module_t *g_mod;
 int g_nmod;
 uint64_t g_t0_ns;
 uint64_t now_ns(void) { return 0; }
+static uint64_t g_guest; static int g_waited;
+uint64_t guest_ns(void) { return g_guest; }
+void guest_clock_read_wait(void) { g_waited++; }
 int dm_sdk_major(void) { return 3; }
 int dm_sdk_ounce(void) { return 0; }
 static int nfp_init_imported = 1;   // the game imports nn::nfp::Initialize (h_nfp_LibState asks)
@@ -51,6 +54,8 @@ static void test_modules(void) {
 
 int main(void) {
     test_modules();
+    // GetProgramTotalActiveTime (movie players time their frames with it): the guest clock, which stands still in the background, where a read waits
+    g_t0_ns = 1000; g_guest = 6000; CHECK(h_oe_ActiveTime() == 5000 && g_waited == 1, "active time follows the guest clock"); g_t0_ns = 0;
     void (*init)(void) = forced(&hle_force_h_nfc_Init, "_ZN2nn3nfc10InitializeEv");
     void (*fini)(void) = forced(&hle_force_h_nfc_Fini, "_ZN2nn3nfc8FinalizeEv");
     int (*state)(void) = forced(&hle_force_h_nfc_State, "_ZN2nn3nfc8GetStateEv");

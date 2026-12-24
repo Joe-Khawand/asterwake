@@ -55,6 +55,7 @@ DM_CODEC_FIRST_FILL	developer	Game			text			both
 DM_CODEC_PICTURE_TRACE	developer	Diagnostics			text			both							
 DM_CODEC_PREVIEW_GATE	developer	Diagnostics			text			both							
 DM_CODEC_STATS	developer	Diagnostics			text			both							
+DM_CODEC_STOP_FENCES	developer	Game			text			both							
 DM_CODEC_THREAD	developer	Performance			text			both							
 DM_COOP	developer	Game			text			both							
 DM_COOP_INTERNET	developer	Game			text			both							
