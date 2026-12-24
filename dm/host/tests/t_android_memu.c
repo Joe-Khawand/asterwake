@@ -496,6 +496,12 @@ static void t_pair(const uint32_t *w, size_t n, const char *tag) {   // two work
     free(m);
 }
 
+static void t_many(const uint32_t *w, size_t n, const char *tag) {   // draws that share a dispatch: the form valid, a module that was not converted refused
+    char err[256] = ""; size_t on = 0, mn = 0; uint32_t *o = vka_memu_cs(w, n, 0, &on, err, sizeof err), *m = o ? vka_memu_many(o, on, &mn, err, sizeof err) : NULL;
+    CHECK(m && validate(m, mn, tag) && count_op(m, mn, 17) == count_op(o, on, 17) + 2, "%s: the shared form valid, with two capabilities more (%s)", tag, err);
+    CHECK(!vka_memu_many(w, n, &mn, err, sizeof err) && err[0], "%s: a module that was not converted is refused", tag);
+    free(m); free(o);
+}
 static uint32_t shared_words(const uint32_t *w, size_t n) {   // the length of the workgroup array
     uint32_t p = 0, a = 0, c = 0;
     for (size_t i = 5; i < n; i += w[i] >> 16) if ((w[i] & 0xffff) == 59 && w[i + 3] == 4) p = w[i + 1];
@@ -531,6 +537,7 @@ int main(void) {
     t_feeds();
     t_sink();
     t_pair(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, "pair_mesh"); t_pair(MEMU_TASK, sizeof MEMU_TASK / 4, "pair_task");
+    t_many(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, "many_mesh"); t_many(MEMU_TASK, sizeof MEMU_TASK / 4, "many_task");
     t_vstore();
     char err[256]; vka_memu_layout L; size_t on;
     if (vka_memu_layout_of(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_tri");

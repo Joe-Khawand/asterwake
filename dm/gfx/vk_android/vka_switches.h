@@ -309,6 +309,7 @@
     X(DM_VK_MEMU_BENCH,          VKS_AT_USE, restart, shader, "", 0, "1: runs a compute benchmark once the Vulkan device is made and logs mesh bench: lines: first the invocations...") \
     X(DM_VK_MEMU_LIB,            VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dmsh_vk.lib> t_android_memu: converts every task and mesh module of that library to compute (both GL depth...") \
     X(DM_VK_MEMU_OUT,            VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dir>: with DM_VK_MEMU_LIB, t_android_memu writes each module (folded) and its converted forms there (keep...") \
+    X(DM_VK_MEMU_MANY,           0, restart, shader, "", 0, "1: up to 32 draws of one mesh or task shader share one compute dispatch, each workgroup picking its draw's buffers, once its pipeline is made. 2: makes the pipeline at once (tests)") \
     X(DM_VK_MEMU_PAIR,           1, restart, shader, "", 0, "0: a mesh or task shader run through compute has one of its 32-lane workgroups in a 64-lane one, half of it empty") \
     X(DM_VK_MEMU_PRODUCERS,     1, live, shader, "", 0, "Skip distribution, mesh work and draws missing a required dispatch. 0 restores the previous recording path.") \
     X(DM_VK_MEMU_SHARE,          0, restart, shader, "", 0, "1: a mesh shader that writes the primitive's number is drawn with shared vertices where the pixel shader does not read it") \

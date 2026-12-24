@@ -16,6 +16,35 @@ void main() {
     if (i < 2) gl_PrimitiveTriangleIndicesEXT[i] = uvec3(i, 1 + 2 * i, 2);
 }
 #endif
+#ifdef MSU      // a pixel a workgroup, for draws that share their shader: the draw's place in its uniform buffer, the workgroup's in its storage buffer; TASK: its number from a task
+#extension GL_EXT_mesh_shader : require
+layout(constant_id = 0) const bool GL_DEPTH = false;
+layout(local_size_x = 32) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(set = 0, binding = 0, std140) uniform U { vec4 at; } u;
+layout(set = 0, binding = 1, std430) readonly buffer B { vec4 right[]; } b;
+#ifdef TASK
+taskPayloadSharedEXT uint pl[1];
+#define FIRST pl[0]
+#else
+#define FIRST 0u
+#endif
+out gl_MeshPerVertexEXT { vec4 gl_Position; } gl_MeshVerticesEXT[];
+void main() {
+    uint i = gl_LocalInvocationIndex; SetMeshOutputsEXT(4, 2);
+    vec4 p = vec4((u.at.xy + vec2(b.right[FIRST + gl_WorkGroupID.x].x, 0) + vec2(i & 1, i >> 1)) / 8 - 1, 0.5, 1);
+    if (GL_DEPTH) p.z = p.z * 0.5 + p.w * 0.5;
+    if (i < 4) gl_MeshVerticesEXT[i].gl_Position = p;
+    if (i < 2) gl_PrimitiveTriangleIndicesEXT[i] = uvec3(i, 1 + 2 * i, 2);
+}
+#endif
+#ifdef TSU      // a task workgroup asks for as many mesh workgroups as its uniform buffer says
+#extension GL_EXT_mesh_shader : require
+layout(local_size_x = 32) in;
+layout(set = 0, binding = 64, std140) uniform U { uvec4 n; } u;
+taskPayloadSharedEXT uint pl[1];
+void main() { pl[0] = gl_WorkGroupID.x * 2; EmitMeshTasksEXT(u.n.x, 1, 1); }
+#endif
 #ifdef VS       // a rectangle (or any primitive) from the uniform rectangle; vertex i is corner (i & 1, i >> 1), or a vertex buffer position with ATTR
 layout(set = 0, binding = 0, std140) uniform U { vec4 rect, z; } u;
 layout(constant_id = 0) const bool GL_DEPTH = false;

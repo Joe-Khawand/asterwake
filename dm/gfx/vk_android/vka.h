@@ -141,7 +141,7 @@ typedef struct {
     int mesh, task; uint32_t mesh_inv, task_inv, mesh_out_v, mesh_out_p, task_payload, task_groups, mesh_groups;
     // memu: NVN2 task and mesh draws drawn through compute (vka_memu.c): by default where the device lacks meshShader or taskShader, DM_VK_MESH_EMU=1 on any device, =0
     // never (restart). cs_groups: maxComputeWorkGroupCount[0]
-    int memu; uint32_t cs_groups;
+    int memu, memu_many; uint32_t cs_groups;
     int cache_ctl;                                  // pipelineCreationCacheControl (core 1.3): a pipeline may be asked for with FAIL_ON_PIPELINE_COMPILE_REQUIRED (vka_pso.c cs_obtain's cache-only try)
     int gpl;                                        // graphics pipeline libraries with fast linking (VK_EXT_graphics_pipeline_library): a pipeline the cache lacks is linked from stage libraries at once, the optimized one made in the background (vka_pso.c)
     uint32_t max_push, max_vin_bindings, subgroup_size, subgroup_min, subgroup_max, subgroup_stages;   // subgroup_stages: VkShaderStageFlags with subgroup operations
@@ -803,6 +803,7 @@ extern _Thread_local int vka_pso_wait;   // after vka_gfx_pipeline / vka_cs_pipe
 int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay);
 int vka_prepare_mesh_pipeline(uint64_t key, int form);   // a task or mesh shader's compute form (vka_memu_tag) into the driver's cache: 1 made, 0 not. Any thread
 VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay);
+VkPipeline vka_cs_pipeline_spare(vka_shader *cs, const vka_layout *lay);   // one a dispatch can do without: from the driver's cache, else VK_NULL_HANDLE and made in the background (DM_VK_CS_ASYNC). Never compiled or waited for here
 VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay);   // a dispatch's: VK_NULL_HANDLE while the asynchronous threads make it (DM_VK_CS_ASYNC), the dispatch then skipped
 VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask);   // with vka_shader_img_module's module; VK_NULL_HANDLE = none (then the base one)
 uint64_t vka_compute_cache_id(int *accepted);

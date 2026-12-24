@@ -793,6 +793,7 @@ DM_VK_MEMLOG	developer	Diagnostics			text			both
 DM_VK_MEMU_ARG_ALIGN	developer	Performance			text			both							
 DM_VK_MEMU_BENCH	developer	Diagnostics			text			both							
 DM_VK_MEMU_LIB	internal	Diagnostics			text			both						test harness	
+DM_VK_MEMU_MANY	developer	Performance			text			both							
 DM_VK_MEMU_MODS	internal	Diagnostics			text			both						test harness	
 DM_VK_MEMU_OUT	internal	Diagnostics			text			both						test harness	
 DM_VK_MEMU_PAIR	developer	Performance			text			both							

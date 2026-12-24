@@ -34,7 +34,7 @@ static uint32_t cs_bytes(const vka_shader *s) { return s->key % 9 == 3 ? 2 << 20
 typedef int vka_layout;
 static dmsh_vk_header header = {.entry_count = 108};
 static dmsh_vk_entry entries[108];
-static struct { int memu, clip_ctl; } V;
+static struct { int memu, clip_ctl, memu_many; } V;
 // The mesh shader's two forms are 107 and 108, the task shader's one 109
 static const uint64_t MESH = 0x1000;
 static uint64_t vka_memu_tag(int form) { return MESH ^ (107 + form); }

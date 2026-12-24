@@ -394,6 +394,7 @@ static int explicit_shader_cap(const uint32_t *w, size_t nw) {
 }
 
 #include "vka_memu_pair.inc"
+#include "vka_memu_many.inc"
 
 uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, int soa, size_t *out_nw, char *err, size_t errn) { return vka_memu_cs2(w, nw, soa, 0, out_nw, err, errn); }
 uint32_t *vka_memu_cs2(const uint32_t *win, size_t nw, int soa, int pair, size_t *out_nw, char *err, size_t errn) {

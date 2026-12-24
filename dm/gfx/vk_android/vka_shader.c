@@ -1452,7 +1452,7 @@ static unsigned pass_items(pass_item *out, unsigned *compute) {
         const dmsh_vk_entry *e = &g_lib.ent[i];
         if (e->stage != DMSH_VK_STAGE_TS && e->stage != DMSH_VK_STAGE_MS) continue;
         int forms = e->stage == DMSH_VK_STAGE_MS && (e->flags & DMSH_VK_F_GL_DEPTH) && !V.clip_ctl ? 2 : 1;
-        for (int f = 0; f < forms; f++) { if (out) out[n] = (pass_item){i, f}; n++; }
+        for (int f = 0; f < forms * (V.memu_many ? 2 : 1); f++) { if (out) out[n] = (pass_item){i, f < forms ? f : 8 + f - forms}; n++; }   // (8, 9: several draws in one dispatch)
     }
     return n;
 }

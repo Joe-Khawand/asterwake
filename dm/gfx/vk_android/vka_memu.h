@@ -14,7 +14,8 @@ typedef struct vka_memu_sh {
     vka_memu_layout L;
     uint32_t nsb;                    // its storage buffer descriptors (with the emulation's two: within maxPerStageDescriptorStorageBuffers)
     dmsh_vk_entry ve[4];             // vertex shader entries by vertex order, | VKA_MEMU_VS_IDS
-    struct vka_shader *cs[2][2], *vs[4];   // by GL depth, then vertex order (DM_VK_MESH_EMU_SOA: 1 component-major); the vertex shaders by vertex order, | VKA_MEMU_VS_IDS
+    struct vka_shader *cs[2][2], *many[2], *vs[4];   // by GL depth, then vertex order (DM_VK_MESH_EMU_SOA: 1 component-major); the vertex shaders by vertex order, | VKA_MEMU_VS_IDS; many: the compute form for several draws in one dispatch, by GL depth
+    uint8_t many_no;                 // it has none (under vka_memu.c's lock)
 } vka_memu_sh;
 #define VKA_MEMU_KEY_CS 0x4d454d555f43535full   // a compute form's key: the shader's key XOR this (XOR VKA_MEMU_KEY_GL for GL depth): no library key
 #define VKA_MEMU_KEY_GL 0x00000000474c3130ull
@@ -22,17 +23,22 @@ typedef struct vka_memu_sh {
 #define VKA_MEMU_KEY_SOA 0x0000000000534f41ull   // XORed into a mesh shader's compute form and vertex shader made component-major (vka_memu_spv.h vka_memu_vword)
 // The derived forms by key tag: the compute form (GL depth 0, 1) and the vertex shader, each vertex-major, then component-major (prewarm: vka_memu_by_key, vka_pwshader.inc)
 #define VKA_MEMU_KEY_IDS 0x0000000000494453ull   // XORed into the vertex shader that hands over the primitive's number, of a layout with idv (DM_VK_MEMU_SHARE)
-#define VKA_MEMU_NTAG 8
-// (form i: i % 3 is 0 compute, 1 compute with GL depth, 2 vertex shader; i / 3 the vertex order; 6, 7 the vertex shader with VKA_MEMU_KEY_IDS in each order)
-static inline int vka_memu_tag_vs(int i) { return i % 3 == 2 || i >= 6; }
-static inline int vka_memu_tag_gl(int i) { return i % 3 == 1 && i < 6; }
-static inline int vka_memu_tag_soa(int i) { return i >= 6 ? i - 6 : i >= 3; }
-static inline int vka_memu_tag_form(int i) { return vka_memu_tag_soa(i) | (i >= 6 ? VKA_MEMU_VS_IDS : 0); }   // a vertex shader's form (vka_memu_vs)
+#define VKA_MEMU_KEY_MANY 0x000000004d414e59ull   // XORed into the compute form that runs several draws in one dispatch (DM_VK_MEMU_MANY)
+#define VKA_MEMU_NTAG 10
+// (form i: i % 3 is 0 compute, 1 compute with GL depth, 2 vertex shader; i / 3 the vertex order; 6, 7 the vertex shader with VKA_MEMU_KEY_IDS in each order; 8, 9 the compute form, without and with GL depth, with VKA_MEMU_KEY_MANY)
+static inline int vka_memu_tag_many(int i) { return i >= 8; }
+static inline int vka_memu_tag_ids(int i) { return i == 6 || i == 7; }
+static inline int vka_memu_tag_vs(int i) { return i < 6 ? i % 3 == 2 : i < 8; }
+static inline int vka_memu_tag_gl(int i) { return i < 6 ? i % 3 == 1 : i == 9; }
+static inline int vka_memu_tag_soa(int i) { return i < 6 ? i >= 3 : i == 7; }
+static inline int vka_memu_tag_form(int i) { return vka_memu_tag_soa(i) | (vka_memu_tag_ids(i) ? VKA_MEMU_VS_IDS : 0); }   // a vertex shader's form (vka_memu_vs)
 static inline uint64_t vka_memu_tag(int i) {
-    return (vka_memu_tag_vs(i) ? VKA_MEMU_KEY_VS : VKA_MEMU_KEY_CS ^ (vka_memu_tag_gl(i) ? VKA_MEMU_KEY_GL : 0)) ^ (vka_memu_tag_soa(i) ? VKA_MEMU_KEY_SOA : 0) ^ (i >= 6 ? VKA_MEMU_KEY_IDS : 0);
+    return (vka_memu_tag_vs(i) ? VKA_MEMU_KEY_VS : VKA_MEMU_KEY_CS ^ (vka_memu_tag_gl(i) ? VKA_MEMU_KEY_GL : 0)) ^ (vka_memu_tag_soa(i) ? VKA_MEMU_KEY_SOA : 0) ^ (vka_memu_tag_ids(i) ? VKA_MEMU_KEY_IDS : 0) ^ (vka_memu_tag_many(i) ? VKA_MEMU_KEY_MANY : 0);
 }
 vka_memu_sh *vka_memu_of(struct vka_shader *s);                 // NULL: s cannot be drawn through compute (logged)
 struct vka_shader *vka_memu_cs_of(struct vka_shader *s, int gl, int soa);   // its compute form (soa: component-major, a mesh shader's only), NULL = not made (logged)
+struct vka_shader *vka_memu_many_of(struct vka_shader *s, int gl);   // its compute form for several draws in one dispatch (V.memu_many), NULL = none (quiet: its draws keep dispatches of their own)
+struct vka_shader *vka_memu_form_of(struct vka_shader *s, int i);     // the form of key tag i
 struct vka_lyh;
 struct vka_shader *vka_memu_parent_open(uint64_t key, struct vka_lyh **held);
 void vka_memu_parent_close(struct vka_shader *s, struct vka_lyh *held);

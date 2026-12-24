@@ -48,7 +48,7 @@ static vka_shader *pw_resolve_shader(const vka_shlib *L, uint64_t key) {
             if (!e) continue;
             vka_shader *s = pw_make_shader(L, e->key);
             if (!s) continue;
-            vka_shader *derived = vka_memu_tag_vs(i) ? vka_memu_vs_of(s, vka_memu_tag_form(i)) : vka_memu_cs_of(s, vka_memu_tag_gl(i), vka_memu_tag_soa(i));
+            vka_shader *derived = vka_memu_form_of(s, i);
             if (derived) return derived;
             break;
         }

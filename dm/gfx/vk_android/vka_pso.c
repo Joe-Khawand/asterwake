@@ -3968,6 +3968,25 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t um
       if (!prewarm && !r && ms_ > 1000) vka_pso_save(2); }
 }
 VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay) { int made; return cs_obtain(cs, lay, 0, &made, 0, 0, 0); }
+VkPipeline vka_cs_pipeline_spare(vka_shader *cs, const vka_layout *lay) {
+    ckey k; memset(&k, 0, sizeof k); k.cs = cs; k.layout = lay->layout;
+    uint64_t h = fnv(&k, sizeof k, 1469598103934665603ull);
+    for (int again = 0;; again = 1) {
+        pthread_mutex_lock(&g_mu);
+        gval *g = km_get(&g_cs, &k, h);
+        VkPipeline p = g && !g->busy ? g->p : VK_NULL_HANDLE; if (p) pw_used(g);
+        if (!g && again && (g = calloc(1, sizeof *g))) {   // not in the driver's cache: asked for once
+            g->busy = cs_async_on() && !cs_shared_over(cs); km_put(&g_cs, &k, h, g);
+            int queue = g->busy; pthread_mutex_unlock(&g_mu);
+            if (queue) cs_queue(g, cs, lay, 0, 0);
+            return VK_NULL_HANDLE;
+        }
+        pthread_mutex_unlock(&g_mu);
+        if (g || again) return p;
+        int made; uint64_t t0 = now_ns();
+        if (V.cache_ctl && cs_cached(cs, lay, 0, 0, &made) && made) pw_note_cs(cs, 0, 0, now_ns() - t0);   // (recorded as a dispatch's, so the next start makes it in its hold)
+    }
+}
 // Import is a headless process. Only the driver's compiled cache survives it.
 int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay) {
     if (VKA_ENV("DM_VK_SKIP_NDVE", 1) && vka_is_ndve_key(cs->key)) return 0;

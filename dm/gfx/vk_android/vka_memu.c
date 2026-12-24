@@ -84,7 +84,22 @@ static void derive_init(vka_shader *v, vka_shader *s, const dmsh_vk_entry *e, Vk
     if (kind == 2) { v->b = NULL; v->c1_len = 0; }
 }
 // Both the draw and the preparation build this module. Its entry is allocated with the shader.
-static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int trial) {
+// many: the form for several draws in one dispatch, with arrays of its buffers in its binding records
+static int many_fits(const vka_shader *s) {
+    unsigned ub = 0, sb = 0;
+    for (unsigned i = 0; i < s->e->bind_count; i++) {
+        if (s->b[i].set != DMSH_VK_SET_DRAW) continue;
+        if (s->b[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) ub++; else if (s->b[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) sb++; else return 0;
+        if (s->b[i].count > 1) return 0;
+    }
+    const VkPhysicalDeviceLimits *l = &V.props.limits; const unsigned most = VKA_MEMU_MANY_MAX;
+    if (ub + sb > VKA_MEMU_MANY_BINDS) return 0;
+    if (V.memu_many > 1) return 1;   // (a test: the Mac's drivers take more buffers than the limits they give)
+    return ub * most <= l->maxPerStageDescriptorUniformBuffers && ub * most <= l->maxDescriptorSetUniformBuffers &&
+           sb * most + 4 <= l->maxPerStageDescriptorStorageBuffers && sb * most + 4 <= l->maxDescriptorSetStorageBuffers && (ub + sb) * most + 4 <= l->maxPerStageResources;
+}
+static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int many, int trial) {
+    if (many && !many_fits(s)) return NULL;
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
     uint32_t *w = vka_shader_memu_words(s, &nb, err, sizeof err);
     size_t en = 0; uint32_t *ew = w && VKA_ENV("DM_VK_EARLY_OUT", 1) && (V.subgroup_ops & VK_SUBGROUP_FEATURE_VOTE_BIT) ? vka_spv_early(w, nb / 4, &en) : NULL;   // before the conversion: after it nothing says where the shader gives up
@@ -107,16 +122,23 @@ static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int trial) {
         static _Atomic int n; int c = early && o ? atomic_fetch_add(&n, 1) + 1 : 0;
         if (c && !(c & (c - 1))) VLOGQ(shader, "%s shader %016llx: a workgroup that draws nothing stops early (DM_VK_EARLY_OUT; %d so far)", stage_name(s->e->stage), (unsigned long long)s->key, c);
     }
+    if (many && o) { uint32_t *x = vka_memu_many(o, on, &on, err, sizeof err); free(o); o = x; }
     VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE;
     free(w); free(ew); free(vw); free(fz); free(o);
     if (!mod) { static _Atomic int n; if (!trial && atomic_fetch_add(&n, 1) < 16) VRED("%s shader %016llx: its compute form not made (%s); its draws are skipped", stage_name(s->e->stage), (unsigned long long)s->key, err[0] ? err : "vkCreateShaderModule failed"); return NULL; }
-    vka_shader *v = malloc(sizeof *v + sizeof(dmsh_vk_entry));
+    size_t binds = many ? s->e->bind_count * sizeof *s->b : 0;
+    vka_shader *v = malloc(sizeof *v + sizeof(dmsh_vk_entry) + binds);
     if (!v) { vk.vkDestroyShaderModule(V.dev, mod, NULL); return NULL; }
     dmsh_vk_entry *e = (dmsh_vk_entry *)(v + 1);
-    *e = *s->e; e->stage = DMSH_VK_STAGE_CS; e->key = s->key ^ vka_memu_tag(gl + 3 * soa);
+    *e = *s->e; e->stage = DMSH_VK_STAGE_CS; e->key = s->key ^ vka_memu_tag(many ? 8 + gl : gl + 3 * soa);
     e->flags &= (uint16_t)~DMSH_VK_F_GL_DEPTH;
     if (paired) e->flags |= DMSH_VK_F_SUBGROUP;   // (pinned to 64 lanes)
     derive_init(v, s, e, mod, s->e->stage == DMSH_VK_STAGE_TS ? 3 : 1); v->memu_pair = (uint8_t)paired;
+    if (many) {
+        dmsh_vk_bind *b = (dmsh_vk_bind *)(e + 1); memcpy(b, s->b, binds);
+        for (unsigned i = 0; i < e->bind_count; i++) if (b[i].set == DMSH_VK_SET_DRAW) b[i].count = VKA_MEMU_MANY_MAX;
+        v->b = b;
+    }
     return v;
 }
 void vka_memu_free_cs(vka_shader *s) {
@@ -127,18 +149,34 @@ void vka_memu_free_cs(vka_shader *s) {
 vka_shader *vka_memu_private_cs(vka_shader *s, int form) {
     int gl = vka_memu_tag_gl(form), soa = vka_memu_tag_soa(form);
     if ((gl && !(s->e->flags & DMSH_VK_F_GL_DEPTH)) || !(vka_memu_orders(s) & (1u << soa))) return NULL;
-    return memu_make_cs(s, gl, soa, 1);
+    return memu_make_cs(s, gl, soa, vka_memu_tag_many(form), 1);
 }
 vka_shader *vka_memu_cs_of(vka_shader *s, int gl, int soa) {
     vka_memu_sh *d = vka_memu_of(s); if (!d) return NULL;
     gl = gl && (s->e->flags & DMSH_VK_F_GL_DEPTH); soa = soa && !d->L.task;
     pthread_mutex_lock(&g_mu); vka_shader *have = d->cs[gl][soa]; pthread_mutex_unlock(&g_mu);
     if (have) return have;
-    vka_shader *v = memu_make_cs(s, gl, soa, 0); if (!v) return NULL;
+    vka_shader *v = memu_make_cs(s, gl, soa, 0, 0); if (!v) return NULL;
     pthread_mutex_lock(&g_mu);
     if (d->cs[gl][soa]) { vka_shader *h = d->cs[gl][soa]; pthread_mutex_unlock(&g_mu); vka_memu_free_cs(v); return h; }
     d->cs[gl][soa] = v; pthread_mutex_unlock(&g_mu);
     return v;
+}
+vka_shader *vka_memu_many_of(vka_shader *s, int gl) {
+    vka_memu_sh *d = V.memu_many ? vka_memu_of(s) : NULL; if (!d) return NULL;
+    gl = gl && (s->e->flags & DMSH_VK_F_GL_DEPTH);
+    pthread_mutex_lock(&g_mu); vka_shader *have = d->many[gl]; int no = d->many_no; pthread_mutex_unlock(&g_mu);
+    if (have || no) return have;
+    vka_shader *v = memu_make_cs(s, gl, 0, 1, 1);
+    pthread_mutex_lock(&g_mu);
+    if (!v) d->many_no = 1;
+    else if (d->many[gl]) { vka_shader *h = d->many[gl]; pthread_mutex_unlock(&g_mu); vka_memu_free_cs(v); return h; }
+    else d->many[gl] = v;
+    pthread_mutex_unlock(&g_mu);
+    return v;
+}
+vka_shader *vka_memu_form_of(vka_shader *s, int i) {
+    return vka_memu_tag_vs(i) ? vka_memu_vs_of(s, vka_memu_tag_form(i)) : vka_memu_tag_many(i) ? vka_memu_many_of(s, vka_memu_tag_gl(i)) : vka_memu_cs_of(s, vka_memu_tag_gl(i), vka_memu_tag_soa(i));
 }
 vka_shader *vka_memu_vs_of(vka_shader *s, int form) {
     vka_memu_sh *d = vka_memu_of(s); if (!d || d->L.task || ((form & VKA_MEMU_VS_IDS) && !d->L.idv)) return NULL;
@@ -168,7 +206,7 @@ vka_shader *vka_memu_by_key(uint64_t key) {
         uint64_t k = key ^ vka_memu_tag(i);
         if (!vka_shader_lib_has(k)) continue;
         vka_shader *s = vka_shader_by_key(k); if (!s || !s->e || s->e->stage < DMSH_VK_STAGE_TS) continue;
-        return vka_memu_tag_vs(i) ? vka_memu_vs_of(s, vka_memu_tag_form(i)) : vka_memu_cs_of(s, vka_memu_tag_gl(i), vka_memu_tag_soa(i));
+        return vka_memu_form_of(s, i);
     }
     return NULL;
 }
