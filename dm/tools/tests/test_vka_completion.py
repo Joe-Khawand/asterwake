@@ -121,6 +121,68 @@ int main(void) {
 """
         self.run_fixture(code)
 
+    def test_objects_freed_after_their_fence(self):
+        """vka_retire, with the frees on the completion thread and on their own: never before the object's fence, in the order let go, and none lost when the
+        switch changes; on their own thread a slow free holds neither the next fence nor the caller."""
+        dev = (VK / "vka_dev.c").read_text()
+
+        def part(first, end):
+            a = dev.index(first)
+            return dev[a:dev.index(end, a)]
+
+        code = r"""
+#include <assert.h>
+#include <stddef.h>
+#include <string.h>
+#include <unistd.h>
+#include <stdio.h>
+static _Atomic int on, slow_us, logs;
+#define VKRP_ON() on
+#define VKRP_LOG(own, n, ms, big, slow, most) (assert((n) && (most) <= (n) && (big) <= (ms) + 0.001), logs++)
+#include "vka_reap.h"
+static uint64_t g_done; static pthread_mutex_t g_fmu = PTHREAD_MUTEX_INITIALIZER; static after_rec *g_after;
+"""
+        code += part("void vka_after(", "// ---------- Gates")
+        code += "static void complete(uint64_t f) { pthread_mutex_lock(&g_fmu); __atomic_store_n(&g_done, f, __ATOMIC_RELEASE);\n"
+        code += part("after_rec *run = NULL, **pp = &g_after;", "pthread_cond_broadcast(&g_fcv);") + "pthread_mutex_unlock(&g_fmu);\n    vkrp_run(run); }\n"
+        code += r"""
+enum { N = 4000 };
+static struct obj { uint64_t fence; int at, freed; pthread_t by; } o[N];
+static _Atomic int nfreed; static int works;
+static void drop(void *p) {
+    struct obj *b = p; assert(__atomic_load_n(&g_done, __ATOMIC_ACQUIRE) >= b->fence);   // the GPU is through with it
+    if (slow_us) usleep((useconds_t)slow_us);
+    static _Atomic int order; assert(!b->freed); b->freed = 1; b->by = pthread_self(); b->at = atomic_fetch_add(&order, 1) % N; nfreed++;
+}
+static void work(void *p) { assert(pthread_equal(pthread_self(), *(pthread_t *)p)); works++; }
+static void settle(int n) { for (int i = 0; nfreed < n; i++) { assert(i < 5000); usleep(1000); } }
+int main(void) {
+    pthread_t me = pthread_self();
+    for (int mode = 0; mode <= 2; mode++) {   // 2: the switch flips while objects are queued
+        memset(o, 0, sizeof o); nfreed = works = 0; g_done = 0; on = mode > 0; uint64_t f = 0;
+        for (int i = 0; i < N; i++) {
+            if (i % 10 == 0) f++;
+            if (mode == 2 && i % 97 == 0) on = !on;
+            o[i].fence = f + (i % 10 == 9); vka_retire(o[i].fence, drop, &o[i]);   // the last of ten: still used by the next submission
+            if (i % 10 == 9) { vka_after(f, work, &me); assert(!o[i].freed && !o[i - 1].freed); complete(f); assert(works == i / 10 + 1 && !o[i].freed); }
+        }
+        assert(!o[N - 1].freed); complete(f + 1); settle(N);
+        for (int i = 0; i < N; i++) { assert(o[i].freed); if (mode < 2) assert(!!pthread_equal(o[i].by, me) == !mode); }
+        // one submission's objects go in the order they were let go
+        for (int i = 1; i < N; i++) if (o[i].fence == o[i - 1].fence) assert(o[i].at > o[i - 1].at);
+    }
+    // a slow free on its own thread: the next fence and an object already done do not wait for it, and keep their order
+    memset(o, 0, sizeof o); nfreed = 0; g_done = 0; on = 1; slow_us = 100000;
+    o[0].fence = 1; o[1].fence = 1; vka_retire(1, drop, &o[0]);
+    uint64_t t0 = vkrp_ns(); complete(1); vka_retire(1, drop, &o[1]); on = 0; o[2].fence = 1; vka_retire(1, drop, &o[2]); complete(2);
+    assert(vkrp_ns() - t0 < 80000000ull && g_done == 2);
+    settle(3); assert(o[0].at == 0 && o[1].at == 1 && o[2].at == 2);
+    // the line comes once a minute has passed
+    vkrp_stat s = {0}; vkrp_note(&s, 0, 3, 1, 5000001); assert(!logs && s.slow == 1); vkrp_note(&s, 0, 1, 60000000001ull, 60000000002ull); assert(logs == 1 && !s.n);
+}
+"""
+        self.run_fixture(code)
+
     def run_fixture(self, code):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "completion"

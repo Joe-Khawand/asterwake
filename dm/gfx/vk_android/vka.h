@@ -297,7 +297,8 @@ void vka_crumb(VkCommandBuffer cb, int kind, uint64_t key);
 int vka_crumbs_level(void);
 typedef struct { uint32_t groups[3], indirect, spill, storage, fallback, first, smallest; } vka_dispatch_note;
 void vka_dispatch_crumb(VkCommandBuffer cb, uint64_t key, VkBuffer ib, VkDeviceSize io, vka_dispatch_note note, const VkWriteDescriptorSet *writes, uint32_t count, VkBuffer sink, VkDeviceSize sink_off);
-void vka_after(uint64_t fence, void (*fn)(void *), void *arg);   // deferred destruction: fn(arg) once fence is done
+void vka_after(uint64_t fence, void (*fn)(void *), void *arg);   // work for later: fn(arg) once fence is done
+void vka_retire(uint64_t fence, void (*fn)(void *), void *arg);  // the same for a dead graphics object, whose free may run on a thread of its own (vka_reap.h)
 // Copy a small retirement record. The callback borrows the copy. Returns 0 without scheduling on allocation failure.
 int vka_after_copy(uint64_t fence, void (*fn)(void *), const void *data, size_t size);
 

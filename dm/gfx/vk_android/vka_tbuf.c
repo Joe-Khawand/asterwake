@@ -42,7 +42,7 @@ static int not_placed(const tb_t *t, const char *as) {
 typedef struct { VkBuffer buf; VkDeviceSize off, range; VkFormat fmt; VkBufferView v; uint64_t last; } tview;
 static tview g_v[NVIEW]; static int g_nv; static uint32_t g_vgen;
 static void destroy_view(void *a) { vk.vkDestroyBufferView(V.dev, (VkBufferView)a, NULL); }
-static void retire_view(VkBufferView v) { if (v) vka_after(vka_fence_use(), destroy_view, (void *)v); }
+static void retire_view(VkBufferView v) { if (v) vka_retire(vka_fence_use(), destroy_view, (void *)v); }
 // DM_VK_TBUF (live; A/B): 1 (default) binds buffer textures as above, 2 leaves the storage texel buffers unbound (shaders read buffer textures but write none), 0 binds none (as before)
 static int tbuf_mode(void) { return VKA_ENV("DM_VK_TBUF", 1); }
 // The offset a view of texels of bpb bytes may start at. The segment buffers have both texel buffer usages (vka_mem.c), so both rules apply: minTexelBufferOffsetAlignment, or
@@ -127,7 +127,7 @@ static int img_drop(int i) {   // (g_mu held; the last image takes its place) 0 
     timg *c = malloc(sizeof *c); if (!c) return 0;
     int e = g_ni - 1;
     *c = g_i[i]; img_unlink(i); g_ibytes -= img_mem(&c->m);
-    vka_after(vka_fence_last() + 1, destroy_img, c);   // (after the submission being recorded, which may hold commands that read it: as vka_tex.c; not vka_fence_use, the sweep can run on another thread than an inline recording)
+    vka_retire(vka_fence_last() + 1, destroy_img, c);   // (after the submission being recorded, which may hold commands that read it: as vka_tex.c; not vka_fence_use, the sweep can run on another thread than an inline recording)
     if (i != e) { img_unlink(e); g_i[i] = g_i[e]; img_link(i); }
     g_ni = e; return 1;
 }

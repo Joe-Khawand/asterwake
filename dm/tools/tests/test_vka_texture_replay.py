@@ -4109,6 +4109,7 @@ static void vka_imem_free(vka_imem *m) { if (!m->dm) return; assert(gone[(uintpt
 // vka_after: the work waits until the GPU is done (gpu_done)
 static struct { void (*fn)(void *); void *arg; } after[MAXH]; static int nafter;
 static void vka_after(uint64_t fence, void (*fn)(void *), void *arg) { assert(nafter < MAXH); after_fence = fence; after[nafter].fn = fn; after[nafter++].arg = arg; }
+#define vka_retire vka_after
 static void gpu_done(void) { for (int i = 0; i < nafter; i++) after[i].fn(after[i].arg); nafter = 0; }
 static void *no_malloc(size_t n) { return no_mem ? NULL : malloc(n); }
 #define malloc(n) no_malloc(n)

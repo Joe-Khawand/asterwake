@@ -260,6 +260,7 @@ third-party code keeps its own. Each release's source is tagged with its version
 **Code from:** [Peanuts Native](https://github.com/igawa6/peanuts-native) and [Eden Duo](https://github.com/igawa6/eden-duo)
 by igawa6 (with the [companion packages](https://github.com/igawa6/eden-duo-companions)),
 [3decker-NX](https://github.com/3decker/3decker-NX) by 3decker,
+[ocarina-native](https://github.com/steinpdh/ocarina-native) by steinpdh (the thread that frees graphics objects, written anew),
 [Ryujinx](https://github.com/Ryujinx/Ryujinx), [d2r-mobile](https://github.com/jhaizhou-ops/d2r-mobile),
 [lsfg-vk](https://lsfg-vk.dev), [Eglantine](https://github.com/djihads80/eglantine),
 [switch2mac](https://github.com/azmasm/switch2mac), [Hokkaido](https://github.com/pavelgajdo/Hokkaido),
