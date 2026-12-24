@@ -892,6 +892,9 @@ static uint32_t sparse_base(const void *pool, const uint8_t *mem, const nvn_texd
 static int res_candidate(const tex_t *t, const vka_fmt *f, uint32_t base) {
     const nvn_texdesc *d = &t->d; uint32_t tw, th, td;
     if (!vks_on() || !(sparse_sampled(t, f) || (base == 0 && sparse_gpu(t, f))) || (d->target != NVN_TEXTURE_TARGET_2D && d->target != NVN_TEXTURE_TARGET_2D_ARRAY) || d->samples > 1) return 0;
+    // RAM saver Strong: a sampled one stays dense under DM_VK_SPARSE_DENSE_MB, without its finest levels. Mario Kart World maps about 660 MiB of tiles where the capped images take 376 (Thor, Dev 795).
+    // A GPU-written one is smaller as tiles
+    if (vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) && !(base == 0 && sparse_gpu(t, f)) && VKA_ENVF("DM_VK_SPARSE_DENSE_MB", 128.0) > 0) return 0;
     if (nvn_tex_sparse_tiles(d, &tw, &th, &td) <= (int)base || td != 1) return 0;
     uint64_t lo = nvn_tex_level_offset(d, base), ly = t->L.layer_size > lo ? t->L.layer_size - lo : 0;
     return (double)ly * (t->L.layers ? t->L.layers : 1) >= VKA_ENVF("DM_VK_SPARSE_RES_MB", 32.0) * 1048576.0;
