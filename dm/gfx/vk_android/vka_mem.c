@@ -1787,7 +1787,9 @@ uint64_t vka_mem_sink(void) {
 int nvn_sparse_runs(uint64_t (*rows)[3], int cap);
 int vka_mem_chunks(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max) {
     static uint64_t rows[DMSH_GMEM_MAP_ENTRIES][3];   // (the replay thread's)
-    int nr = nvn_sparse_runs(rows, DMSH_GMEM_MAP_ENTRIES), over = nr > DMSH_GMEM_MAP_ENTRIES;   // before g_rw: the page table's lock never nests in it
+    static uint64_t walked; static int runs; uint64_t gen = nvn_sparse_gen();   // (read before the walk: a mapping that comes meanwhile moves it, and the next table walks again)
+    if (walked != gen + 1) { runs = nvn_sparse_runs(rows, DMSH_GMEM_MAP_ENTRIES); walked = gen + 1; }   // before g_rw: the page table's lock never nests in it
+    int nr = runs, over = nr > DMSH_GMEM_MAP_ENTRIES;
     if (over) nr = DMSH_GMEM_MAP_ENTRIES;
     pthread_rwlock_rdlock(&g_rw);
     int placed = 0, n = 0, i = 0; for (int k = 0; k < g_nsg; k++) placed += g_sg[k].bda != 0;

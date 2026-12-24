@@ -1958,7 +1958,22 @@ static int gmem_map(VkDescriptorBufferInfo *bi) {
     size_t n = (size_t)DMSH_GMEM_MAP_ENTRIES * DMSH_GMEM_MAP_ENTRY;
     uint64_t gen = vka_mem_gen() + nvn_sparse_gen();   // both only grow, so the sum stands only while both do
     if (g_drv_memo && g_gm.valid && g_gm.gen == gen) { *bi = (VkDescriptorBufferInfo){g_gm.s.buf, g_gm.s.off, n}; return 1; }
-    vka_span s; if (!vka_scratch(n, V.sb_align, &s)) return 0;
+    // Across submissions too: the table is 256 KB and its rows a walk of every sparse pool's pages, and PRAGMATA has 26 submissions a frame. A table is written again only
+    // once the last submission that read it is done; with none free, this submission gets a scratch one
+    static struct { vka_span s; uint64_t gen, fence; int count, made; } kept[4]; static int failed;
+    uint64_t fence = vka_rp_fence(), done = vka_done(); int at = -1;
+    if (g_drv_memo && !failed) for (int i = 0; i < 4; i++) {
+        if (kept[i].made && kept[i].gen == gen) {
+            if (fence > kept[i].fence) kept[i].fence = fence;   // (a parked submission goes on with a lower one)
+            g_gm.valid = 1; g_gm.count = kept[i].count; g_gm.gen = gen; g_gm.s = kept[i].s;
+            *bi = (VkDescriptorBufferInfo){g_gm.s.buf, g_gm.s.off, n}; return 1;
+        }
+        if (kept[i].fence <= done && (at < 0 || kept[i].fence < kept[at].fence)) at = i;   // (never used: fence 0)
+    }
+    vka_span s;
+    if (at >= 0 && !kept[at].s.ptr && !vka_static(n, V.sb_align, &kept[at].s)) { failed = 1; at = -1; }
+    if (at >= 0) { s = kept[at].s; kept[at].made = 0; }
+    else if (!vka_scratch(n, V.sb_align, &s)) return 0;
     memset(s.ptr, 0xff, n); memset(s.ptr, 0, DMSH_GMEM_MAP_ENTRY);
     { uint64_t sink = vka_mem_sink(); memcpy(s.ptr + 24, &sink, 8); }   // entry 0's last words: where an access in no pool goes (vk_android_spv.py gmem_sink)
     static uint64_t lo[DMSH_GMEM_MAP_ENTRIES], hi[DMSH_GMEM_MAP_ENTRIES], bda[DMSH_GMEM_MAP_ENTRIES];
@@ -1966,6 +1981,7 @@ static int gmem_map(VkDescriptorBufferInfo *bi) {
     for (int i = 0; i < k && i + 1 < DMSH_GMEM_MAP_ENTRIES; i++) { uint64_t e[4] = {lo[i], hi[i], bda[i] - lo[i], 0}; memcpy(s.ptr + (size_t)(i + 1) * DMSH_GMEM_MAP_ENTRY, e, sizeof e); }
     vka_gmem_hints(s.ptr, lo, hi, k);   // the 2 MiB chunks' lookup hints, none at entry 0 (the sink's words: vka_gmem.h)
     g_gm.valid = 1; g_gm.count = k; g_gm.gen = gen; g_gm.s = s;   // (a segment that came between the read of gen and the table: the next draw sees a new gen and builds it again)
+    if (at >= 0) { kept[at].gen = gen; kept[at].fence = fence; kept[at].count = k; kept[at].made = 1; }
     *bi = (VkDescriptorBufferInfo){s.buf, s.off, n}; return 1;
 }
 // A compute program's shared memory past the device's limit (DMSH_VK_KIND_SHARED_SPILL; Ryujinx StructuredIr/SharedSpillInfo.cs): one buffer for the process
@@ -3867,8 +3883,14 @@ static int draw_scissor(const p_scissor *sc, VkRect2D area, int half, VkRect2D *
 }
 // DM_VK_MESH_SKIP=<mesh key>,...: the draws of those mesh shaders are skipped. The draw site and the look-ahead of vka_memu_draw.inc both ask, so through compute a
 // skipped draw's task and mesh work is left out too (its writes as well: list a prepass that writes guest memory only together with the passes that read it)
+typedef struct { uint32_t gen; const char *v; } live_str;   // a string switch, looked for again only when one changed (vka_env_gen): getenv walks some 200 variables, at every draw or dispatch
+static inline const char *live_get(live_str *l, const char *name) {
+    uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_relaxed);
+    if (l->gen != g) { l->gen = g; l->v = getenv(name); }
+    return l->v;
+}
 static int mesh_skip(uint64_t key) {
-    const char *sk = getenv("DM_VK_MESH_SKIP");
+    static live_str l; const char *sk = live_get(&l, "DM_VK_MESH_SKIP");
     if (!sk || !*sk) return 0;
     char hex[17]; snprintf(hex, sizeof hex, "%016llx", (unsigned long long)key);
     return strstr(sk, hex) != NULL;
@@ -6048,12 +6070,12 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     // DM_VK_DISPATCH_LOG=1: one line per dispatch (its index in the submission's run of dispatches since the last log reset, key, groups, workgroup, shared memory, flags);
     // DM_VK_DISPATCH_SKIP=<from>[,<to>]: dispatches from..to (default: to the end) are recorded without their vkCmdDispatch, to find the one that writes a wrong picture
     uint64_t vka_frame(void); static unsigned long long nd; static uint64_t fr = ~0ull; static int lg; if (vka_frame() != fr) { fr = vka_frame(); lg = (int)VKA_ENV("DM_VK_DISPATCH_LOG", 0); nd = 0; }
-    unsigned long long di = nd++; const char *sk = getenv("DM_VK_DISPATCH_SKIP"); int skip = 0;
+    unsigned long long di = nd++; static live_str lsk; const char *sk = live_get(&lsk, "DM_VK_DISPATCH_SKIP"); int skip = 0;
     if (sk && *sk) { char *e; unsigned long long a = strtoull(sk, &e, 10), b = *e == ',' ? strtoull(e + 1, NULL, 10) : ~0ull; skip = di >= a && di <= b; }
     if (!skip && VKA_ENV("DM_VK_SKIP_NDVE", 1) && vka_is_ndve_key(sh[5]->key)) skip = 1;
     if (!skip && (bisect_drop(sh) || vka_cap_dry())) skip = 1;
     // DM_VK_DISPATCH_SKIP_KEY=<hex key>[,…]: the dispatches of those compute shaders are recorded without their vkCmdDispatch (by shader instead of by index)
-    const char *sks = getenv("DM_VK_DISPATCH_SKIP_KEY");
+    static live_str lsks; const char *sks = live_get(&lsks, "DM_VK_DISPATCH_SKIP_KEY");
     for (const char *p = sks; !skip && p && *p;) { char *e; unsigned long long k = strtoull(p, &e, 16); if (e == p) break; skip = k == sh[5]->key; p = *e == ',' ? e + 1 : e; }
     if (lg) VLOG("dispatch %llu: %016llx groups %d,%d,%d%s local %u,%u,%u shared %u flags %#x%s", di, (unsigned long long)sh[5]->key, dp->x, dp->y, dp->z, dp->ind ? " (indirect)" : "",
                  sh[5]->e->local[0], sh[5]->e->local[1], sh[5]->e->local[2], sh[5]->e->shared, sh[5]->e->flags, skip ? " SKIPPED" : "");

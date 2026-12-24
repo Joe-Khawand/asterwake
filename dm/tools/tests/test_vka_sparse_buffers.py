@@ -728,6 +728,7 @@ static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
         code = code.replace("typedef void pool_t;", "typedef void pool_t;\n" + nvn[nvn.index("enum { NVRUN ="):nvn.index("static struct vpool *vpool_of(")])
         code += nvn[nvn.index("static const vpte *vpt_get("):nvn.index("static int vpool_map(")]
         code += function(nvn, "int nvn_sparse_runs(")
+        code += "\nuint64_t nvn_sparse_gen(void) { return atomic_load(&g_vp_gen); }\n"
         code += function(mem, "static int sg_find(") + function(mem, "int vka_mem_chunks(")
         code += r"""
 static uint64_t lo[16], hi[16], bda[16];

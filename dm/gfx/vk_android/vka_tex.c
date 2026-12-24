@@ -7224,7 +7224,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     }
     hostwrite_match_locked(cb);
     vka_tex_prune_locked();   // (the limit measured again every 60 frames; nothing to do under it)
-    null_pend_prune();
+    { static uint64_t pruned = ~0ull; if (pruned != vka_frame()) { pruned = vka_frame(); null_pend_prune(); } }   // (housekeeping: null_pend_note and null_pend_add check what they use)
     flush_drain_locked();
     int n_up = 0;
     for (int i = 0; i < g_nredo; i++) {   // CPU writes to textures that already have an image (WriteTexels): from now on they follow their storage
