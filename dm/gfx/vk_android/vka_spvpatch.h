@@ -93,6 +93,9 @@ uint32_t *vka_spv_rawload(const uint32_t *w, size_t nw, int mode, size_t *out_nw
 // call that checks all their addresses and then loads (vka_spv_rawgroup.inc, DM_VK_RAWGROUP): the same words. Not a vertex module. A malloc'd copy (*groups, *calls of
 // them); NULL: nothing to group
 uint32_t *vka_spv_rawgroup(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *groups, int *calls);
+// Raw loads that each stand behind an if of their own ("long enough? load, else 0"), two or more in a row, made one straight block so that vka_spv_rawgroup can group
+// them (vka_spv_rawflat.inc, DM_VK_RAWFLAT). Before vka_spv_rawgroup. A malloc'd copy (*ifs gone); NULL: nothing to do
+uint32_t *vka_spv_rawflat(const uint32_t *w, size_t nw, size_t *out_nw, int *ifs);
 // A module that declares Int64 only to make physical storage buffer pointers from two 32-bit words (OpCompositeConstruct uvec2, OpBitcast to a 64-bit integer,
 // OpConvertUToPtr) made without 64-bit integers: each pointer an OpBitcast of its uvec2, Int64 and the 64-bit types gone (vka_spvpatch.c vka_spv_i64_ptr), for a device
 // without shaderInt64. A malloc'd copy (*out_nw words, *sites the pointers made); NULL with err empty when the module declares no Int64, NULL with the reason in err
