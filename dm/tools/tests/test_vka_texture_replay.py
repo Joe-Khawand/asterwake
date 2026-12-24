@@ -455,7 +455,7 @@ typedef struct {
     uint32_t vmin, bfloor, usage;
     struct { uint64_t layer_size; } L;
     uint64_t va, bneed; void *rs; uint8_t *vmins;
-    void *mem;
+    void *mem, *vpool;
     nvn_texdesc d;
     vka_fmt f;
     VkImage img;
