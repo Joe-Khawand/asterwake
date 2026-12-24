@@ -6231,6 +6231,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         else vk.vkCmdDispatch(g_cb, (uint32_t)dp->x, (uint32_t)dp->y, (uint32_t)dp->z);
     }
     if (detailed_crumb) vka_crumb(g_cb, CR_DISPATCH_END, sh[5]->key);
+    if (vka_gp_split()) vka_gp_mark(g_cb, "dispatch", 0);   // DM_VK_GPUPROF_SPLIT: a step of its own, so "by compute shader" has each program's time
     if (dp->ind || (dp->x > 0 && dp->y > 0 && dp->z > 0)) outputs_written();
     if (dp->ind || (dp->x > 0 && dp->y > 0 && dp->z > 0)) crash_dispatch("compute", sh[5]->key);
     disp_count(sh[5]->key, dp->caller, dp->ind ? 0 : (uint64_t)(dp->x > 0 ? dp->x : 0) * (uint64_t)(dp->y > 0 ? dp->y : 0) * (uint64_t)(dp->z > 0 ? dp->z : 0));
