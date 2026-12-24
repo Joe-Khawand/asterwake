@@ -230,7 +230,7 @@ static uint32_t driver_handle(const vka_bstate *s, uint64_t h, int pool, enum di
 static int c0_ssbo_base(int st) { return st == 0 ? DMSH_C0_SSBO_VS : st == 1 ? DMSH_C0_SSBO_PS : st == 2 ? DMSH_C0_SSBO_GS : st == 5 ? DMSH_C0_SSBO_CS : st == 6 ? DMSH_C0_SSBO_TS : st == 7 ? DMSH_C0_SSBO_MS : -1; }
 
 // The pixel stage's sample table (nvn_mtl.m c0_sample_rows): one byte per sample, x in the low nibble and y in the high one in 1/16 pixel, at Vulkan's standard sample locations
-static void c0_sample_rows(uint8_t *d, uint32_t samples) {
+static void c0_sample_rows(uint8_t *d, uint32_t samples, const uint8_t *own) {
     static const uint8_t pos[5][16] = {
         {0x88},
         {0xCC, 0x44},
@@ -241,7 +241,7 @@ static void c0_sample_rows(uint8_t *d, uint32_t samples) {
     if (samples < 1 || samples > 16 || (samples & (samples - 1))) samples = 1;
     int l = __builtin_ctz(samples);
     uint32_t info[4] = {samples - 1, (uint32_t)l, 0, 0};
-    memcpy(d + DMSH_C0_SAMPLE_TABLE, pos[l], DMSH_C0_SAMPLE_BYTES); memcpy(d + DMSH_C0_SAMPLE_INFO, info, sizeof info);
+    memcpy(d + DMSH_C0_SAMPLE_TABLE, pos[l], DMSH_C0_SAMPLE_BYTES); if (own && samples <= 8) memcpy(d + DMSH_C0_SAMPLE_TABLE, own, samples); memcpy(d + DMSH_C0_SAMPLE_INFO, info, sizeof info);
 }
 
 size_t vka_drv_size(int st, int bank) { return bank == DMSH_PUSH_BANK ? nvn_push_size(st == 5) : DMSH_DRV_SIZE; }
@@ -273,7 +273,7 @@ void vka_drv_fill_stage(const vka_bstate *s, int st, int bank, int pool, uint8_t
         }
         if (st != 5) { const float max_point = 2047.0f; memcpy(d + DMSH_C0_POINT_SIZE, &max_point, 4); memcpy(d + DMSH_C0_BASE_INSTANCE, &s->base_instance, 4);
                        memcpy(d + DMSH_C0_DRAW_NUMBER, &s->draw_number, 4); memcpy(d + DMSH_C0_MESH_GROUPS, s->mesh_groups, sizeof s->mesh_groups); }
-        if (st == 1) c0_sample_rows(d, s->samples);
+        if (st == 1) c0_sample_rows(d, s->samples, s->own_pos ? s->sample_pos : NULL);
         if (st == 5) {
             memcpy(d + DMSH_C0_DISPATCH, s->dispatch, 12);
             // NVN2's compute driver segment keeps the counts at c0 + 4 too (x, y, z), below the per-shader layout the translator remaps from 0x10 (InstEmitAmpere.AMapC0):

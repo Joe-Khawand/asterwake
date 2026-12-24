@@ -9,8 +9,8 @@ typedef struct {   // what a graphics pipeline is made from beyond its shaders a
     uint32_t cfmt[8], dfmt, sfmt;     // attachment formats (VK_FORMAT_UNDEFINED = none)
     uint8_t ncolor, samples, topo, poly_mode;
     // Keep depth clamp in bit 0 of the original byte, so shipped prewarm lists still mean first vertex.
-    // Bit 3 stays invalid. Bits 4..6 encode outer coverage (1..4) or inner (5). Bit 7 selects the representative fragment test.
-    union { uint8_t raster_flags; struct { uint8_t depth_clamp : 1, provoking_last : 1, exclusive : 1, reserved : 1, conservative : 3, representative : 1; }; };
+    // Bit 3 selects sample positions of the draw's own (never set in shipped lists). Bits 4..6 encode outer coverage (1..4) or inner (5). Bit 7 selects the representative fragment test.
+    union { uint8_t raster_flags; struct { uint8_t depth_clamp : 1, provoking_last : 1, exclusive : 1, own_pos : 1, conservative : 3, representative : 1; }; };
     uint8_t a2c, logic_en, logic_op, gl_depth, fs_variant, alpha_func, gs_fx;   // fs_variant: DMSH_VK_MOD_*; alpha_func: NVN_ALPHA_FUNC_* or 0; gs_fx: 1 = the geometry module with the claim (vka_shader_gs_module)
     uint32_t vin_u, vin_s;            // float vertex inputs fed UINT / SINT formats: retyped in the vertex module (vka_spvpatch.c), by location; in both: SINT formats converted to floats there
     uint16_t patch_cp;                // input control points (at most 32), zero for other topologies

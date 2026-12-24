@@ -177,6 +177,10 @@ typedef struct { uint64_t target : 3, src_rgb : 7, dst_rgb : 7, src_a : 7, dst_a
 FITS(blend_st, NVNblendState);
 typedef struct { uint8_t enable, samples, a2c, a2c_dither, raster_samples, cov_mod, cov2color_en, cov2color_out, sl_en, sl_grid; } ms_st;
 _Static_assert(sizeof(ms_st) == 10, "multisample replay bytes");
+// A multisample state with sample positions of its own is recorded with the first 8 behind it: x | y << 4 in 1/16 pixel from the corner of the target's first row, as the hardware
+// takes them (the driver neither turns them for a lower-left origin nor leaves a sample out: sdk+0x69a0f0). Without the grid the state's first ones stand for every pixel
+enum { NVN_SAMPLE_POS = 8 };
+typedef struct { ms_st st; uint8_t pos[NVN_SAMPLE_POS]; } ms_pos_st;
 typedef struct { uint32_t cull : 2, front : 1, mode : 2, offset_en : 3; } poly_st;           FITS(poly_st, NVNpolygonState);
 typedef struct {
     uint64_t dt : 1, dw : 1, df : 4, st : 1, sf_f : 4, sf_b : 4,

@@ -47,8 +47,8 @@ static inline uint64_t vka_pw_hash(const pwrec *r, const void *kb) { pwrec c = *
 enum { VKA_PW_TOPO_MAX = 10 /* PATCH_LIST */, VKA_PW_POLY_MAX = 2 /* POINT */, VKA_PW_LOGIC_MAX = 15 /* SET */, VKA_PW_BLENDF_MAX = 18 /* ONE_MINUS_SRC1_ALPHA */, VKA_PW_BLENDOP_MAX = 4 /* MAX */,
        VKA_PW_FS_VARIANT_MAX = 4 /* VKA_FS_RETYPE */ };
 // Apply the live device mode once, before deduplication and prewarm. Input is a validated record.
-static inline const uint8_t *vka_pw_local_key(const pwrec *r, const uint8_t *kb, int provoking_last, int discard_rect, int dynamic_mask, vka_gkey *copy) {
-    unsigned unsupported = (provoking_last ? 0 : 2) | (discard_rect ? 0 : 4);
+static inline const uint8_t *vka_pw_local_key(const pwrec *r, const uint8_t *kb, int provoking_last, int discard_rect, int own_pos, int dynamic_mask, vka_gkey *copy) {
+    unsigned unsupported = (provoking_last ? 0 : 2) | (discard_rect ? 0 : 4) | (own_pos ? 0 : 8);
     if (vka_pw_is_compute(r->kind)) return kb;
     // A static driver can save many coverage variants of the same pipeline.
     uint16_t disabled = 0;
@@ -85,7 +85,7 @@ static inline int vka_pw_rec_ok(const pwrec *r, const uint8_t *kb) {
     if (k.topo == VKA_PW_TOPO_MAX) {
         if (r->kind != VKA_PW_GFX || !r->key[4] || !k.patch_cp || k.patch_cp > VKA_MAX_PATCH_SIZE) return 0;
     } else if (k.patch_cp) return 0;
-    if (k.reserved || k.conservative > 5 || k.a2c > 1 || k.logic_en > 1 || k.gl_depth > 1 || k.gs_fx > 1 || k.vin_static > 1) return 0;
+    if (k.conservative > 5 || k.a2c > 1 || k.logic_en > 1 || k.gl_depth > 1 || k.gs_fx > 1 || k.vin_static > 1) return 0;
     for (int i = 0; i < 8; i++) if (k.att[i].en > 1 || k.att[i].src > VKA_PW_BLENDF_MAX || k.att[i].dst > VKA_PW_BLENDF_MAX || k.att[i].srca > VKA_PW_BLENDF_MAX
                                     || k.att[i].dsta > VKA_PW_BLENDF_MAX || k.att[i].op > VKA_PW_BLENDOP_MAX || k.att[i].opa > VKA_PW_BLENDOP_MAX) return 0;
     if (k.vin_static) { for (int i = 0; i < 32; i++) if (k.va[i].used > 1 || (k.va[i].used && k.va[i].binding > 32)) return 0;

@@ -37,6 +37,7 @@ typedef struct {
     uint32_t dispatch[3];              // the dispatch's group counts (c0 + DMSH_C0_DISPATCH, and with nvn2 also c0 + DMSH_C0_DISPATCH_NVN2)
     uint32_t nvn2;                     // a Switch 2 game (NVN2): its compute reads the group counts at c0 + DMSH_C0_DISPATCH_NVN2. Set by the replay (vka_nvn2), not here: this file stays host-free
     uint32_t samples;                  // the pass's sample count (the pixel stage's sample table)
+    uint32_t own_pos; uint8_t sample_pos[8];   // own_pos: the draw's samples lie at sample_pos (nvn_obj.h ms_pos_st), not at Vulkan's standard positions
     uint32_t message_bound, accel_bound[9];
     struct { uint64_t address; uint32_t value, pad; } message[9];
     uint64_t accel[9][32];             // graphics, compute, retained ray state

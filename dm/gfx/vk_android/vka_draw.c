@@ -239,7 +239,7 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
         case 0: memcpy(&bs, b->bytes, sizeof bs); if ((unsigned)bs.target < sizeof d->blend / sizeof d->blend[0]) d->blend[bs.target] = bs; break;
         case 1: memcpy(&d->color, b->bytes, sizeof d->color); break;
         case 2: memcpy(&d->chmask, b->bytes, sizeof d->chmask); break;
-        case 3: memcpy(&d->ms, b->bytes, sizeof d->ms); break;
+        case 3: memcpy(&d->ms, b->bytes, sizeof d->ms); if (d->ms.sl_en) memcpy(d->ms_pos, b->bytes + sizeof d->ms, sizeof d->ms_pos); break;
         case 4: memcpy(&d->poly, b->bytes, sizeof d->poly); break;
         case 5: memcpy(&d->ds, b->bytes, sizeof d->ds); break;
         case 6: {
@@ -1886,7 +1886,8 @@ static const vka_dstate *stage_bindings(const vka_dstate *d, int st) {
 }
 static void drv_key(const vka_dstate *d, int st, int bi_, int pool, uint64_t k[4]) {
     k[3] = 0;
-    if (bi_ == 0) { k[0] = d->s_ssbo[st]; k[1] = d->b.base_instance | (uint64_t)d->b.draw_number << 32; k[2] = d->b.samples | (uint64_t)d->b.mesh_groups[0] << 32; k[3] = d->b.mesh_groups[1] | (uint64_t)d->b.mesh_groups[2] << 32; }
+    if (bi_ == 0) { k[0] = d->s_ssbo[st]; k[1] = d->b.base_instance | (uint64_t)d->b.draw_number << 32; k[2] = d->b.samples | (uint64_t)d->b.mesh_groups[0] << 32; k[3] = d->b.mesh_groups[1] | (uint64_t)d->b.mesh_groups[2] << 32;
+                   if (st == 1 && d->b.own_pos) { k[2] |= 1ull << 63; memcpy(&k[3], d->b.sample_pos, 8); } }
     else if (bi_ == 1) { k[0] = d->s_tex[st]; k[1] = pool ? (uint64_t)(uint32_t)d->b.tex_base | (uint64_t)(uint32_t)d->b.samp_base << 32 : 0; k[2] = (uint64_t)(pool != 0); }
     else { k[0] = d->s_push; k[1] = k[2] = 0; }
 }
@@ -4845,7 +4846,11 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         // A texture upload can reopen the pass without this writer before the next game barrier.
         if (V.memu) memu_drop_after_barrier();
     }
-    d->b.samples = R.samples;
+    d->b.samples = R.samples; d->b.own_pos = 0;
+    if (d->ms.sl_en && d->ms.enable && !d->ms.sl_grid) {
+        if (!((R.df || R.sf ? V.sample_pos_depth : V.sample_pos) & R.samples)) VRED_ONCE("a draw's own positions of %u samples%s: not applied, the driver's standard positions are used", (unsigned)R.samples, R.df || R.sf ? " with a depth buffer" : "");
+        else { d->b.own_pos = 1; memcpy(d->b.sample_pos, d->ms_pos, sizeof d->ms_pos); }
+    }
     k.ncolor = (uint8_t)R.ncolor; k.samples = (uint8_t)R.samples; k.dfmt = R.df; k.sfmt = R.sf;
     tex_masks(sh, k.tex_u, k.tex_s);
     if (g_fs_sub) { int rg = vka_shader_tex_range(g_fs_sub);   // a texture retype starts from the library's module, not the moved inputs: not drawn (the colour draw then tests LEQUAL)
@@ -4856,7 +4861,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     k.poly_mode = (uint8_t)(d->poly.mode == NVN_POLYGON_MODE_LINE && V.fill_lines ? VK_POLYGON_MODE_LINE : d->poly.mode == NVN_POLYGON_MODE_POINT && V.fill_lines ? VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL);
     k.raster_flags = d->raster.flags |
         (d->exclusive_on && V.discard_rect && d->exclusive[0].x && d->exclusive[0].y ? 4 : 0) |
-        (d->depth_clamp && V.depth_clamp ? 1 : 0);
+        (d->depth_clamp && V.depth_clamp ? 1 : 0) | (d->b.own_pos ? 8 : 0);
     k.a2c = d->ms.a2c != 0;
     // Only ordinary MSAA. A later target may use more bits of the same queue mask.
     if (k.samples > 1 && k.samples <= 16 && d->ms.enable &&
@@ -4956,6 +4961,10 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (!ijoin) {
         if (RUN.open) inst_close();
         if (!DY.valid || !g_dyn_filter || DY.pipe != p) { draw_bind_pipeline(p, d); VB.vin_stale = 1; }
+        if (k.own_pos) {
+            VkSampleLocationEXT at[NVN_SAMPLE_POS]; for (int i = 0; i < NVN_SAMPLE_POS; i++) at[i] = (VkSampleLocationEXT){(d->b.sample_pos[i] & 15) / 16.0f, (d->b.sample_pos[i] >> 4) / 16.0f};
+            vk.vkCmdSetSampleLocationsEXT(g_cb, &(VkSampleLocationsInfoEXT){VK_STRUCTURE_TYPE_SAMPLE_LOCATIONS_INFO_EXT, .sampleLocationsPerPixel = (VkSampleCountFlagBits)k.samples, .sampleLocationGridSize = {1, 1}, .sampleLocationsCount = k.samples, .pSampleLocations = at});
+        }
         if (mask_state && (!DY.valid || !g_dyn_filter || !same_mask)) {
             VkSampleMask mask = ~(VkSampleMask)(uint16_t)mask_state;
             vk.vkCmdSetSampleMaskEXT(g_cb, (VkSampleCountFlagBits)k.samples, &mask);

@@ -2728,11 +2728,18 @@ FITS(ms_obj, NVNmultisampleState);
 _Static_assert(offsetof(ms_obj, locations) == 4, "sample location offset");
 NVN(nvnCommandBufferBindMultisampleState, void, NVNcommandBuffer *c, const NVNmultisampleState *st) {
     const ms_obj *m = (const ms_obj *)st;
+#ifdef __ANDROID__
+    if (m->sl_en && m->sl_grid) ONCE_LOG("[RED] multisample state with sample positions that differ from pixel to pixel: not applied, the driver's standard positions are used");
+    size_t size = m->sl_en ? sizeof(ms_pos_st) : sizeof(ms_st);
+#else
     if (m->sl_en) ONCE_LOG("[RED] multisample state with sample positions of its own: not applied, the driver's standard positions are used");
+    size_t size = sizeof(ms_st);
+#endif
     if (m->raster_samples > (m->samples ? m->samples : 1)) ONCE_LOG("[RED] multisample state with %d raster samples for %d colour samples: drawn with the colour samples alone", m->raster_samples, m->samples);
-    ms_st *r = (ms_st *)new_bind_state(c, 3, sizeof(ms_st));
+    ms_st *r = (ms_st *)new_bind_state(c, 3, size);
     *r = (ms_st){m->enable, m->samples, m->a2c, m->a2c_dither, m->raster_samples,
                  m->cov_mod, m->cov2color_en, m->cov2color_out, m->sl_en, m->sl_grid};
+    if (size > sizeof(ms_st)) memcpy(((ms_pos_st *)r)->pos, m->locations, NVN_SAMPLE_POS);
 }
 NVN(nvnCommandBufferBindPolygonState, void, NVNcommandBuffer *c, const NVNpolygonState *st) { bind_state(c, 4, st, sizeof(poly_st)); }
 NVN(nvnCommandBufferBindDepthStencilState, void, NVNcommandBuffer *c, const NVNdepthStencilState *st) { bind_state(c, 5, st, sizeof(ds_st)); }
