@@ -115,7 +115,7 @@ typedef struct {
     int32_t active;
     uint32_t has_metadata;
     win_metadata_t metadata;
-    uint8_t reserved[4];
+    uint8_t has_display, reserved[3];   // the display's values lie behind this object (hle_nvn.c WB_DISPLAY)
 } win_builder_t;
 _Static_assert(sizeof(win_builder_t) == 56, "legacy window builder footprint");
 #else

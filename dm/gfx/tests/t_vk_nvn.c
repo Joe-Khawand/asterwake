@@ -741,8 +741,14 @@ static void g_answers(void) {   // calls that only answer
         {"nvnDeviceSetAutomaticCheckpointsByDebugGroup", 1}, {"nvnDeviceSetAutomaticCheckpointsMask", 1}, {"nvnDeviceSetCheckpointCallStacksEnable", 1}, {"nvnDeviceSetCheckpointMaxCallStacksDepth", 1}, {"nvnCommandBufferSetSubpixelPrecisionBias", 0},
         {"nvnCommandBufferOverrideSubtileSize", 0}, {"nvnDeviceApplyDeferredFinalizes", 0}, {"nvnQueueGetTotalCommandMemoryUsed", 0}, {"nvnQueueGetTotalControlMemoryUsed", 0}, {"nvnQueueGetTotalComputeMemoryUsed", 0}, {"nvnQueueResetMemoryUsageCounts", 0}, {"nvnProgramSetSubroutineLinkage", 0}};
     begin(); for (unsigned i = 0; i < sizeof A / sizeof *A; i++) { uint64_t v = ((uint64_t (*)(void *, uint64_t, uint64_t))proc(A[i].n))(strstr(A[i].n, "CommandBuffer") ? (void *)&cmd : strstr(A[i].n, "Queue") ? (void *)&queue : (void *)&dev, 0, 0); T(v == A[i].v, "%s answers %llu", A[i].n, (unsigned long long)v); }
-    uint64_t wb[32]; memset(wb, 0x5A, sizeof wb); ((void (*)(void *, float, float, float, float, float, float, float, float, float, float))proc("nvnWindowBuilderSetHdrDisplayMetadata"))(wb, .64f, .33f, .3f, .6f, .15f, .06f, .3127f, .329f, 1000, 0.01f);
-    int kept = 1; for (int i = 0; i < 32; i++) kept &= wb[i] == 0x5A5A5A5A5A5A5A5A; T(kept, "HDR display metadata leaves the builder alone");
+    // The display's values: the console's defaults, then the game's, in the builder and in a window made from it
+    typedef void (*put)(void *, float, float, float, float, float, float, float, float, float, float); typedef void (*get)(const void *, float *, float *, float *, float *, float *, float *, float *, float *, float *, float *);
+    static const float D[10] = {.64f, .33f, .30f, .60f, .15f, .06f, .3127f, .329f, .03f, 1000}, G[10] = {.7f, .3f, .2f, .75f, .1f, .05f, .31f, .32f, .5f, 4000}; uint64_t wb[32] = {0}, win[64] = {0}; float v[10]; NVNtexture *wt[2] = {TEX(NVN_FORMAT_RGBA8), TEX(NVN_FORMAT_RGBA8)};
+    P(nvnWindowBuilderSetDevice)((NVNwindowBuilder *)wb, &dev); P(nvnWindowBuilderSetDefaults)((NVNwindowBuilder *)wb); wb[16] = 0x5A5A5A5A5A5A5A5A;
+#define HDR(name, o) ((get)proc(name))(o, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9)
+    HDR("nvnWindowBuilderGetHdrDisplayMetadata", wb); T(!memcmp(v, D, sizeof v), "HDR display metadata by default: brightness %g to %g", v[8], v[9]);
+    ((put)proc("nvnWindowBuilderSetHdrDisplayMetadata"))(wb, G[0], G[1], G[2], G[3], G[4], G[5], G[6], G[7], G[8], G[9]); memset(v, 0, sizeof v); HDR("nvnWindowBuilderGetHdrDisplayMetadata", wb); T(!memcmp(v, G, sizeof v) && !memcmp((uint8_t *)wb + 0x40, G, sizeof v) && wb[16] == 0x5A5A5A5A5A5A5A5A, "HDR display metadata set: red %g %g, brightness %g to %g", v[0], v[1], v[8], v[9]);
+    P(nvnWindowBuilderSetTextures)((NVNwindowBuilder *)wb, 2, wt); int made = P(nvnWindowInitialize)((NVNwindow *)win, (NVNwindowBuilder *)wb); memset(v, 0, sizeof v); HDR("nvnWindowGetHdrDisplayMetadata", win); T(made && !memcmp(v, G, sizeof v), "HDR display metadata of the window made from it: brightness %g to %g", v[8], v[9]);
     ((void (*)(void *, const float *))proc("nvnCommandBufferBindCoverageModulationTable"))(&cmd, (float[16]){0, .25f, .5f, 1}); ((void (*)(void *, void *, int, int, int, const int *))proc("nvnCommandBufferSetProgramSubroutines"))(&cmd, NULL, 0, 0, 1, (int[1]){0});
     submit();
 }
