@@ -76,6 +76,13 @@ void main() {
     for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) b.v[y * u.c.z + x] = BITS(FETCH);
 }
 #endif
+#ifdef CSIMAGE  // every texel of image slot 1 becomes twice itself plus its column
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { uvec4 v[]; } b;
+layout(set = 0, binding = 1, std140) uniform C { ivec4 c; } u;
+layout(set = 0, binding = 2, rgba32f) uniform image2D i0;
+void main() { ivec2 n = imageSize(i0); for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) imageStore(i0, ivec2(x, y), imageLoad(i0, ivec2(x, y)) * 2 + float(x)); b.v[0] = uvec4(n, u.c.x, 1); }
+#endif
 #ifdef CSSAMP   // the texture of slot 0 sampled at 16 coordinates c[i].xyz with compare / level c[i].w
 layout(local_size_x = 1) in;
 layout(set = 0, binding = 0, std430) buffer B { vec4 v[]; } b;
