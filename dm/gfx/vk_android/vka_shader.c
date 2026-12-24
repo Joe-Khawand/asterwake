@@ -1550,7 +1550,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
                 sh[5] = vka_shader_make(&g_lib, e->key);
                 job->cs = sh[5] && vka_layout_of(sh, 1, &job->layout) ? sh[5] : NULL;
                 job->result = job->cs ? 0 : -1;
-                if (job->cs && vka_pso_prep_skip(key)) job->cs = NULL;
+                if (job->cs && (vka_pso_prep_skip(key) || vka_pso_crash_skip(job->cs))) job->cs = NULL;
             } else if (!vka_pso_prep_skip(key)) { job->mesh = e->key; job->form = it->form; }
             if (alone || ordinal % 100 == 0) break;
         }

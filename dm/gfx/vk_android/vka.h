@@ -806,6 +806,7 @@ void vka_compute_report_log(void);
 int vka_pso_prep_slots(int limit);
 int vka_pso_prep_heavy(uint64_t k);
 int vka_pso_prep_skip(uint64_t k);
+int vka_pso_crash_skip(const vka_shader *cs);   // 1: the driver crashed on this compute shader before and is not given it again (vka_pwbusy.h vkpc_*)
 void vka_pso_prep_begin(const uint64_t *keys, int n);
 void vka_pso_prep_end(const uint64_t *keys, int n);
 void vka_pso_logged_open(void);      // the import pass begins: its count includes the pipelines earlier runs recorded

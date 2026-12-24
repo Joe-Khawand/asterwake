@@ -474,7 +474,7 @@ static int pred_one(uint32_t i) {
     VkPipelineCacheCreateInfo cci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
     VkPipelineCache c = VK_NULL_HANDLE; VkPipeline p = VK_NULL_HANDLE; uint8_t *blob = NULL; size_t blen = 0;
     vka_shader_trial(1);
-    int bs = build_begin("predicted pipeline", key, sh[1] ? sh[1]->key : 0);   // (a long one joins .heavy; the watchdog names it)
+    int bs = build_begin("predicted pipeline", key, sh[1] ? sh[1]->key : 0, NULL);   // (a long one joins .heavy; the watchdog names it)
     if (vk.vkCreatePipelineCache(V.dev, &cci, NULL, &c) == VK_SUCCESS)
         p = compute ? pred_mesh_build(key, g_mesh_form[i], c) : graphics_from_cache(c, 0, sh, &lay, &k);
     build_end(bs);

@@ -776,6 +776,51 @@ static void g_parts(void) {
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
 }
 
+// A driver that crashes on one pixel shader and one compute shader (vka_pwbusy.h vkpc_*): each start is this test again. The first crash is one in play, the second the import's;
+// then the shader is not given to the driver, its draws are left out and the rest is drawn; another driver gets it again
+static _Atomic int g_boom;
+static VKAPI_ATTR VkResult VKAPI_CALL x_make(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
+    for (uint32_t i = 0; g_boom && i < ci->stageCount; i++) if (ci->pStages[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT) *(volatile int *)(uintptr_t)0x121 = 1;
+    return g_create(d, pc, n, ci, a, p);
+}
+static VKAPI_ATTR VkResult VKAPI_CALL x_cs(VkDevice d, VkPipelineCache pc, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
+    if (g_boom) *(volatile int *)(uintptr_t)0x121 = 1;
+    return g_cscreate(d, pc, n, ci, a, p);
+}
+static int crash_lines(void) { char p[1100]; snprintf(p, sizeof p, "%s.crashed", getenv("DM_VK_PCACHE")); struct stat st; return stat(p, &st) ? 0 : (int)(st.st_size / 34); }
+static void g_crash(void) {
+    const char *mode = getenv("T_CRASH");
+    if (!mode) {
+        static const struct { const char *mode, *what; int dies, lines; } R[] = {{"play", "a crash in play", 1, 1}, {"import", "a crash of the import", 1, 2}, {"left", "a start after two", 0, 2}, {"driver", "another driver", 1, 3},
+                                                                              {"cs", "a compute shader's crash", 1, 4}, {"cs", "its second", 1, 5}, {"csleft", "a start after those", 0, 5}};
+        char me[1000], cmd[1200], p[1100]; uint32_t z = sizeof me; int _NSGetExecutablePath(char *, uint32_t *); CHECK(!_NSGetExecutablePath(me, &z)); snprintf(p, sizeof p, "%s.crashed", getenv("DM_VK_PCACHE")); unlink(p);
+        for (unsigned i = 0; i < sizeof R / sizeof *R; i++) {
+            snprintf(cmd, sizeof cmd, "T_CRASH=%s '%s' crash > crash-%u.log 2>&1", R[i].mode, me, i); int r = system(cmd);
+            T(!!r == R[i].dies && crash_lines() == R[i].lines, "crash: %s: exit %#x with %d lines, expected %s and %d", R[i].what, r, crash_lines(), R[i].dies ? "a crash" : "0", R[i].lines);
+        }
+        unlink(p); return;
+    }
+    g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = x_make; g_cscreate = vk.vkCreateComputePipelines; vk.vkCreateComputePipelines = x_cs;
+    for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
+    if (!strcmp(mode, "driver")) V.props.driverVersion++;
+    NVNtexture *a = rt32(); size_t at = 64 * K; int two = 2, n;
+    if (!strcmp(mode, "import")) {
+        signal(SIGSEGV, SIG_DFL); signal(SIGBUS, SIG_DFL);   // (as the import's process: no crash.c)
+        char ix[1100]; snprintf(ix, sizeof ix, "%s.parts.idx", getenv("DM_VK_PCACHE")); unlink(ix);   // (nothing stored: the shader is compiled)
+        FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_VS), (unsigned long long)KEY(S_FS2)); fclose(f);
+        g_boom = 1; nxhost_vk_prepare_parts(some, &two); return;
+    }
+    if (!strncmp(mode, "cs", 2)) {
+        n = join_until(a, S_VS, S_FSF, at); usleep(300000); g_boom = 1;
+        begin(); fetch(S_CSF, handle(a, NULL, nearest()), 0, 0, W, 0); submit(); usleep(300000); g_boom = 0;
+        n = join_until(a, S_VS, S_FSF, at); T(n == W * H, "crash: the draws beside a left out dispatch cover %d pixels, expected %d", n, W * H); return;
+    }
+    n = join_until(a, S_VS, S_FSF, at); T(n == W * H, "crash: a shader that compiles covers %d pixels, expected %d", n, W * H); usleep(300000);
+    g_boom = 1; for (int i = 0; i < 20; i++) { n = join_frame(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at); usleep(20000); } g_boom = 0;
+    T(n == 0, "crash: the shader left out covers %d pixels, expected 0", n);
+    n = join_frame(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "crash: the other shader covers %d pixels after it, expected %d", n, W * H);
+}
+
 // The pipelines an earlier run recorded, made by the import process: a first process draws and saves its list, a second one (this test again) has the list and no driver cache
 int nxhost_vk_prepare_logged(int (*limit)(void *), void *arg); int _NSGetExecutablePath(char *, uint32_t *);
 static _Atomic int g_whole;
@@ -884,13 +929,16 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "held")) { setenv("DM_VK_PREWARM", "2", 1); setenv("DM_VK_PREPARE_CACHED", "1", 0); }
     if (argc == 2 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3 && strcmp(argv[1], "held"); i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
+    if (argc == 2 && !strcmp(argv[1], "crash") && getenv("T_CRASH")) {   // (whole pipelines in the first crash, parts in the others)
+        setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_GPL", strcmp(getenv("T_CRASH"), "play") ? "1" : "0", 1); setenv("DM_VK_PSO_ASYNC", "0", 1);
+        if (!strcmp(getenv("T_CRASH"), "import")) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1); } }
     if (argc == 2 && !strcmp(argv[1], "logged")) { setenv("DM_VK_PREWARM", "0", 1); setenv("DM_VK_PSO_ASYNC", "0", 1); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);   // (as the import process: alone, with no prewarm of its own)
         if (!getenv("T_LOGGED")) for (int i = 0; i < 4; i++) { char k[1100]; snprintf(k, sizeof k, "%s%s", getenv("DM_VK_PCACHE"), ((const char *[]){"", ".keys", ".unfinished", ".busy"})[i]); unlink(k); } }
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}};
-    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
+        {"copies", g_copies}, {"clears", g_clears}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"enables", g_enables}, {"answers", g_answers}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}};
+    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
 }

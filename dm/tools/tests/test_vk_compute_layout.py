@@ -56,6 +56,7 @@ static int limit(void *unused) {
 }
 static int vka_pso_prep_heavy(uint64_t k) { return k == 20; }
 static int vka_pso_prep_skip(uint64_t k) { return k == 22; }
+#define vka_pso_crash_skip(cs) 0
 static int group;
 static void vka_pso_prep_begin(const uint64_t *keys, int n) { group = n; }
 static void vka_pso_prep_end(const uint64_t *keys, int n) {
