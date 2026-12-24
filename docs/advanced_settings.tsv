@@ -841,6 +841,7 @@ DM_VK_PACE_LOG	developer	Diagnostics			text			both
 DM_VK_PACE_PROF	developer	Diagnostics			text			both							
 DM_VK_PARTLOG	developer	Diagnostics			text			both							
 DM_VK_PARTS	developer	Performance			text			both							
+DM_VK_PARTS_KEEP_S	developer	Performance			text			both							
 DM_VK_PARTS_MB	developer	Performance			text			both							
 DM_VK_PART_SERIAL	developer	Diagnostics			text			both							
 DM_VK_PASS_CLEARS	developer	Graphics			text			both							

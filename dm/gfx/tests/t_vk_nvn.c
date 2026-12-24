@@ -748,6 +748,14 @@ static void g_parts(void) {
     { unsigned d = 0, all = 0; CHECK((q = fopen("cursor.parts", "r"))); T(fscanf(q, "1 %*x %u %u", &d, &all) == 2 && d == 3 && all == 9, "parts: play leaves the record of an open pass at %u of %u, expected 3 of 9", d, all); fclose(q); }
     CHECK((q = fopen(set, "w"))); fwrite(was, 1, z0, q); fclose(q);
     { uint64_t k[2] = {KEY(S_VS), KEY(S_FS2)}; vka_pso_libs_ahead(1, k, 2); char l[4096]; for (int i = 0; i < 500; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "1 loaded from the store")) break; } }   // (the game sets the program while it loads)
+    {   // the game deletes that program: its parts go once their time is over, and the program made again loads them again (DM_VK_PARTS_KEEP_S)
+        char l[8192]; uint64_t k[2] = {KEY(S_VS), KEY(S_FS2)}; int c0 = g_compiled; setenv("DM_VK_PARTS_KEEP_S", "0", 1); nxhost_env_changed(); vka_pso_libs_gone(1);
+        for (int i = 0; i < 800; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "parts held for 0 programs: 0; ")) break; }
+        T(strstr(l, "parts held for 0 programs: 0; ") && !strstr(l, " 0 given back"), "parts: a deleted program's parts are not given back: %s", strstr(l, "parts held") ? strstr(l, "parts held") : l);
+        setenv("DM_VK_PARTS_KEEP_S", "30", 1); nxhost_env_changed(); vka_pso_libs_ahead(2, k, 2);
+        for (int i = 0; i < 500; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "parts held for 1 programs")) break; }
+        T(strstr(l, "parts held for 1 programs") && g_compiled == c0, "parts: the program made again holds parts: %s, with %d compiles, expected none", strstr(l, "parts held") ? strstr(l, "parts held") : l, g_compiled - c0);
+    }
     int mods = g_drawmods; n = join_first(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "parts: the second pair's covers %d pixels, expected %d", n, W * H);
     T(g_drawmods == mods, "parts: %d shader modules made for the draw of a program set before, expected none", g_drawmods - mods);
     usleep(20000);
@@ -763,7 +771,7 @@ static void g_parts(void) {
     { int d = open(bl, O_RDWR); uint8_t b[8192]; ssize_t z = pread(d, b, sizeof b, 0); CHECK(d >= 0 && z > 0 && z < (ssize_t)sizeof b); for (ssize_t i = 0; i < z; i++) b[i] ^= 1; CHECK(pwrite(d, b, (size_t)z, 0) == z); close(d); }   // every blob damaged
     n = join_first(u, S_VS, S_FSU, NVN_POLYGON_MODE_FILL, at); T(n == 0, "parts: a damaged entry covers %d pixels, expected 0 (left out)", n);
     n = join_until(u, S_VS, S_FSU, at); T(n == W * H, "parts: the damaged pair covers %d pixels once play made its parts, expected %d", n, W * H);
-    char line[4096]; void mtl_pso_line(char *, size_t); mtl_pso_line(line, sizeof line); { char *q = strstr(line, "shader parts store"); printf("TIME %.200s\n", q ? q : line); } T(strstr(line, "5 loaded, 0 of another state, ") && !strstr(line, "state, 0 damaged"), "parts: the counts are %s", line);
+    char line[4096]; void mtl_pso_line(char *, size_t); mtl_pso_line(line, sizeof line); { char *q = strstr(line, "shader parts store"); printf("TIME %.200s\n", q ? q : line); } T(strstr(line, "6 loaded, 0 of another state, ") && !strstr(line, "state, 0 damaged"), "parts: the counts are %s", line);
     vka_pso_save(1);   // (the keys drawn: the list of the group "held", run next in the same folder)
     LIST(1); r = nxhost_vk_prepare_parts(some, &two); T(r == 0 && STORED() == nv + 1, "parts: a list without most of the pairs keeps %d parts (result %d), expected %d", STORED(), r, nv + 1);
     unlink(bl); unlink(ix); g_anylay = 1; r = nxhost_vk_prepare_parts(some, &two); T(r == 0 && STORED() == nv + 1, "parts: the first pair made for the next start gives %d parts (result %d), expected %d", STORED(), r, nv + 1);

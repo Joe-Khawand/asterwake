@@ -134,6 +134,7 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_android_lateblend
 	$(B)/t_android_buildset
 	$(B)/t_android_libsahead
+	$(B)/t_android_partslive
 	$(B)/t_android_cachefile
 	$(B)/t_android_fiber_entry
 	$(B)/t_android_pwlist
@@ -722,6 +723,10 @@ $(B)/t_android_buildset: t_android_buildset.c $(VKA)/vka_buildset.h $(VKA)/vka_s
 run: $(B)/t_android_libsahead
 $(B)/t_android_libsahead: t_android_libsahead.c $(VKA)/vka_predict.h $(VKA)/vka_pwlist.h $(VKA)/vka_libsahead.h $(VKA)/vka_gkey.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_libsahead.c
+# Parts loaded ahead that no live program names any more are given back (vka_partslive.h; vka_pso.c la_sweep, DM_VK_PARTS_KEEP_S)
+run: $(B)/t_android_partslive
+$(B)/t_android_partslive: t_android_partslive.c $(VKA)/vka_partslive.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -I.. -o $@ t_android_partslive.c
 # The prewarm list's records and the profiles' seed lists (vka_pwlist.h; vka_pso.c pw_*): a seed of another key layout fails here, not silently on the phone
 $(B)/t_android_pwlist: t_android_pwlist.c $(VKA)/vka_pwlist.h $(VKA)/vka_pwpriority.h $(VKA)/vka_gkey.h $(wildcard ../../games/*/vk_prewarm.bin) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -DGAMES_DIR='"$(abspath ../../games)"' -o $@ t_android_pwlist.c

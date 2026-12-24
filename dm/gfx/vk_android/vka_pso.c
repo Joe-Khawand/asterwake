@@ -15,6 +15,7 @@
 #include "vka_pwpriority.h"
 #include "vka_psoguard.h"
 #include "vka_libsahead.h"
+#include "vka_partslive.h"
 #include "vka_predict.h"
 #include "vka_lowram.h"
 #include "vk_prewarm_seed.h"   // the profile's seed list (dm/games/<id>/vk_prewarm.bin; dm/games/game.py seed): dm_vk_prewarm_seed, dm_vk_prewarm_seed_len (0: none)
@@ -1237,6 +1238,8 @@ static int gpl_on(void) { return V.gpl && !atomic_load(&g_gpl_off); }
 #define LIB_REFUSED ((void *)(uintptr_t)1)
 #define LIB_BUSY ((void *)(uintptr_t)2)
 static pthread_cond_t g_lib_cv = PTHREAD_COND_INITIALIZER;
+// Held for reading from a link's look-up of its libraries until the driver has joined them (gpl_link); la_sweep takes a library out of its map only with it held for writing
+static pthread_rwlock_t g_lib_use = PTHREAD_RWLOCK_INITIALIZER;
 // The shader libraries made ahead (DM_VK_PSO_LIBS_AHEAD, la_main below): g_la_self marks its thread. A frame path that waits for the part that thread is making waits for a
 // nice-10 build: the thread is raised to the waiter's priority for the rest of it (la_main puts itself back at nice 10 before its next job), as busy_wait does for prewarm.
 // g_la_claim[i]: the part thread i is making now (kind under g_mu; -1 none); g_la_self is 1 + its slot (DM_VK_PSO_LIBS_AHEAD=<n> threads, at most LA_MAX)
@@ -1455,7 +1458,8 @@ static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
     fk->layout = P->ci.layout; fk->rp = rp; fk->samples = (uint8_t)P->ms.rasterizationSamples; fk->a2c = (uint8_t)P->ms.alphaToCoverageEnable; fk->vin_static = (uint8_t)k->vin_static;
     fk->disabled_samples = k->disabled_samples;
 }
-static int parts_on(void); static uint64_t parts_bytes(void); static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame);   // the shader parts made before play (vka_parts.inc)
+static _Thread_local uint32_t t_part_raw[2];   // the unpacked bytes of the parts this thread's last parts_load took from the store
+static int parts_on(void); static uint64_t parts_bytes(void); static void parts_freed(uint64_t raw); static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame);   // the shader parts made before play (vka_parts.inc)
 // The shader parts of G made already (in the map, neither refused nor being made): 1 pre-rasterization, 2 fragment
 static int gpl_made(const gpl_parts *G) {
     int r;
@@ -1560,7 +1564,7 @@ static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t 
 }
 // The parts of P, each made once; then the link. VK_NULL_HANDLE = a part failed (the caller makes the whole pipeline). *ready (NULL: not asked): both shader parts were
 // made already when the link started (gpl_ready)
-static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int *ready) {
+static VkPipeline gpl_link_held(pstate *P, const vka_gkey *k, int *ready) {
     gpl_parts G; gpl_keys(P, k, &G);
     if (ready) *ready = gpl_ready(&G);
     VkRenderPass rp = G.rp; uint64_t vs_key = G.vs_key, fs_key = G.fs_key;
@@ -1588,6 +1592,12 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int *ready) {
     build_end(bs);
     pthread_mutex_lock(&g_mu); g_link_ms += (now_ns() - t0) / 1e6; if (!r) { g_nlinked++; __atomic_store_n(&g_nlinked_pub, g_nlinked, __ATOMIC_RELAXED); } pthread_mutex_unlock(&g_mu);
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("graphics pipeline link: %d; the whole pipeline is made instead", r); return VK_NULL_HANDLE; }
+    return p;
+}
+static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int *ready) {
+    pthread_rwlock_rdlock(&g_lib_use);
+    VkPipeline p = gpl_link_held(P, k, ready);
+    pthread_rwlock_unlock(&g_lib_use);
     return p;
 }
 
@@ -1830,7 +1840,7 @@ static void opt_queue(gval *g, vka_shader *const sh[VKA_NSTAGE], const vka_layou
 // guess missed. DM_VK_PSO_LIBS_AHEAD (restart, 0 since 0.3.51-aw51: on Ocarina of Time it built for the whole session and removed none of the frame path's compiles,
 // docs/reference/rendering.md); 0: no thread and no learning. DM_VK_PSO_LIBS_AHEAD_MB (restart, 512): nothing more is made ahead while the
 // driver's pipeline cache is larger than that (its size asked at most every 32 libraries made or 10 s)
-typedef struct la_job { struct la_job *next; uint64_t serial, key[6]; unsigned n; } la_job;
+typedef struct la_job { struct la_job *next; uint64_t serial, key[6]; unsigned n; } la_job;   // n 0: the program is gone (vka_pso_libs_gone)
 static la_job *g_la_head, **g_la_tail = &g_la_head; static pthread_mutex_t g_la_qmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_la_cv = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t g_la_mu = PTHREAD_MUTEX_INITIALIZER; static vkla_state g_la; static int g_la_init;   // the donors and the known programs (vka_libsahead.h), under g_la_mu
 static _Atomic int g_la_up;   // the thread: 0 not started, 1 running, -1 not started (failed)
@@ -1876,6 +1886,34 @@ static int la_over_budget(void) {   // (the la threads share it: under its own l
     pthread_mutex_unlock(&mu);
     return over;
 }
+// Parts loaded ahead go back once no live program names them (vka_partslive.h; vk-pslib alone uses g_pl). DM_VK_PARTS_KEEP_S (live, 30): seconds after the game deleted the
+// last one, so an area entered again at once finds them; -1: never, as through Dev 767. A part needed later is loaded from the store as any other
+static vkpl_state g_pl; static _Atomic uint64_t g_pl_freed, g_pl_raw; static _Atomic uint32_t g_pl_parts, g_pl_progs;
+static int la_keep_s(void) { return VKA_ENV("DM_VK_PARTS_KEEP_S", 30); }
+static void la_hold(const la_job *j, const uint64_t k5[5], const gpl_parts *G, int had) {   // G's parts are made; had: those that were before this program's load (gpl_made)
+    if (g_pre_adapt & A_COMBINED) return;
+    uint64_t h[2] = {fnv(&G->key.pre, sizeof G->key.pre, 1469598103934665603ull), fnv(&G->key.fs, sizeof G->key.fs, 1469598103934665603ull)};
+    pthread_mutex_lock(&g_mu); void *lib[2] = {km_get(&g_lib[L_PRE], &G->key.pre, h[0]), km_get(&g_lib[L_FS], &G->key.fs, h[1])}; pthread_mutex_unlock(&g_mu);
+    vkpl_prog *p = vkpl_add(&g_pl, j->serial, k5);
+    for (int i = 0; p && i < 2; i++) if (lib[i] && lib[i] != LIB_BUSY && lib[i] != LIB_REFUSED)
+        vkpl_hold(&g_pl, p, i, lib[i], !(had >> i & 1), i ? L_FS : L_PRE, i ? (const void *)&G->key.fs : &G->key.pre, i ? sizeof G->key.fs : sizeof G->key.pre, h[i], t_part_raw[i]);
+}
+static void la_sweep(void) {
+    int s = la_keep_s(); static uint64_t last; uint64_t t = now_ns();
+    if (s < 0 || t - last < 1000000000ull || !g_pl.ndead) return;
+    last = t;
+    if (pthread_rwlock_trywrlock(&g_lib_use)) return;   // (a link is under way: the next time; a draw never waits for more than the maps' update here)
+    vkpl_part *l = vkpl_sweep(&g_pl, t, (uint64_t)s * 1000000000ull);
+    pthread_mutex_lock(&g_mu);
+    for (vkpl_part *q = l; q; q = q->next) { void **v = km_slot(&g_lib[q->kind], q->key, q->h); if (v && *v == q->lib) *v = NULL; }   // (a key without a part, as after a try without a compile)
+    pthread_mutex_unlock(&g_mu);
+    pthread_rwlock_unlock(&g_lib_use);
+    for (vkpl_part *q = l, *n; q; q = n) {
+        n = q->next; vk.vkDestroyPipeline(V.dev, (VkPipeline)q->lib, NULL);
+        atomic_fetch_add(&g_pl_freed, 1); atomic_fetch_add(&g_pl_raw, q->raw); parts_freed(q->raw); vkpl_free(q);
+    }
+    atomic_store(&g_pl_parts, g_pl.npart); atomic_store(&g_pl_progs, g_pl.nprog);
+}
 static void la_one(const la_job *j) {
     if (!gpl_on()) { atomic_fetch_add(&g_la_gpl, 1); return; }
     vka_shader *sh[VKA_NSTAGE]; memset(sh, 0, sizeof sh);
@@ -1900,7 +1938,7 @@ static void la_one(const la_job *j) {
     pthread_mutex_unlock(&g_la_mu);
     const int store = !la_compile();
     if (store && !donor) { memset(&k, 0, sizeof k); k.samples = 1; k.poly_mode = VK_POLYGON_MODE_FILL; k.vin_static = (uint32_t)!V.vin_dyn; k.gl_depth = !vka_depth_zero(); donor = 1; }   // (as vka_parts.inc pt_states)
-    if (known) { atomic_fetch_add(&g_la_known, 1); return; }
+    if (known || (store && vkpl_again(&g_pl, j->serial, k5))) { atomic_fetch_add(&g_la_known, 1); return; }
     if (!donor) { atomic_fetch_add(&g_la_nodonor, 1); return; }
     if (la_over_budget()) { atomic_fetch_add(&g_la_budget, 1); return; }
     vka_layout lay;
@@ -1909,9 +1947,9 @@ static void la_one(const la_job *j) {
     if (unf_has(key)) { atomic_fetch_add(&g_la_left, 1); return; }   // its compile did not finish in an earlier run (unf_load): the frame path's
     if (store) {
         pstate *S = calloc(1, sizeof *S); k.exclusive = 0; k.conservative = 0; k.representative = 0;
-        if (S && pstate_fill(S, sh, &lay, &k)) { gpl_parts G; gpl_keys(S, &k, &G); if (parts_load(S, &k, &G, 0) || gpl_ready(&G)) atomic_fetch_add(&g_la_stored, 1); parts_note(S, &k, &G); }
+        if (S && pstate_fill(S, sh, &lay, &k)) { gpl_parts G; gpl_keys(S, &k, &G); int had = gpl_made(&G); t_part_raw[0] = t_part_raw[1] = 0; if (parts_load(S, &k, &G, 0) || gpl_ready(&G)) atomic_fetch_add(&g_la_stored, 1); parts_note(S, &k, &G); la_hold(j, k5, &G, had); }
         pstate_free(S);
-        pthread_mutex_lock(&g_la_mu); vkla_prog_add(&la_state()->known, k5); pthread_mutex_unlock(&g_la_mu);
+        atomic_store(&g_pl_parts, g_pl.npart); atomic_store(&g_pl_progs, g_pl.nprog);
         return;
     }
     int tok = gate_enter(0, gate_heavy(sh[0], sh[1]), NULL);   // speculative, as the optimizer's: after the asynchronous threads' compiles, within memory and the maps
@@ -1953,10 +1991,14 @@ static void *la_main(void *a) {
         setpriority(PRIO_PROCESS, 0, 10);   // under the game's threads; back there if a waiting frame path raised it (la_raise)
         pause_point();
         pthread_mutex_lock(&g_la_qmu);
-        while (!g_la_head) pthread_cond_wait(&g_la_cv, &g_la_qmu);
+        if (!g_la_head && !la_compile() && g_pl.ndead && la_keep_s() >= 0) {   // (nothing to load: programs are gone, so their parts' time is looked at every two seconds)
+            struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_sec += 2; pthread_cond_timedwait(&g_la_cv, &g_la_qmu, &ts);
+        } else while (!g_la_head) pthread_cond_wait(&g_la_cv, &g_la_qmu);
+        if (!g_la_head) { pthread_mutex_unlock(&g_la_qmu); la_sweep(); continue; }
         la_job *j = g_la_head; g_la_head = j->next; if (!g_la_head) g_la_tail = &g_la_head;
         pthread_mutex_unlock(&g_la_qmu);
         pc_open();
+        if (!j->n) { vkpl_gone(&g_pl, j->serial, now_ns()); free(j); la_sweep(); continue; }
         while (la_compile() && la_behind()) usleep(50000);
         la_one(j);
         atomic_fetch_add(&g_la_done, 1);
@@ -1987,6 +2029,12 @@ void vka_pso_libs_ahead(uint64_t serial, const uint64_t *key, int n) {
     atomic_fetch_add(&g_la_queued, 1);
     pthread_mutex_lock(&g_la_qmu); *g_la_tail = j; g_la_tail = &j->next; pthread_cond_signal(&g_la_cv); pthread_mutex_unlock(&g_la_qmu);
 }
+void vka_pso_libs_gone(uint64_t serial) {   // queued behind the program's own load, so the two stay in order
+    if (atomic_load(&g_la_up) <= 0 || la_compile()) return;
+    la_job *j = calloc(1, sizeof *j); if (!j) return;
+    j->serial = serial;
+    pthread_mutex_lock(&g_la_qmu); *g_la_tail = j; g_la_tail = &j->next; pthread_cond_signal(&g_la_cv); pthread_mutex_unlock(&g_la_qmu);
+}
 void vka_gpl_line(char *out, size_t n) {
     pthread_mutex_lock(&g_mu);
     if (n) snprintf(out, n, "libraries %llu vertex input / %llu pre-rasterization / %llu fragment shader / %llu fragment output / %llu combined, %.0f ms; %llu linked (%.1f ms), %llu optimized in the background, %llu waiting; "
@@ -2006,6 +2054,9 @@ void vka_gpl_line(char *out, size_t n) {
                  (unsigned long long)(atomic_load(&g_la_queued) - atomic_load(&g_la_done)), (unsigned long long)atomic_load(&g_la_unres), (unsigned long long)atomic_load(&g_la_budget),
                  (unsigned long long)atomic_load(&g_la_gpl), (unsigned long long)atomic_load(&g_la_nodonor), (unsigned long long)atomic_load(&g_la_other), (unsigned long long)atomic_load(&g_la_left),
                  (unsigned long long)atomic_load(&g_la_fready), (unsigned long long)atomic_load(&g_la_flinks));
+    if (la_on() && !la_compile() && (o = n ? strlen(out) : 0) + 2 < n)
+        snprintf(out + o, n - o, "; parts held for %u programs: %u; %llu given back after their programs were gone (%.1f MiB of the store, DM_VK_PARTS_KEEP_S)",
+                 atomic_load(&g_pl_progs), atomic_load(&g_pl_parts), (unsigned long long)atomic_load(&g_pl_freed), atomic_load(&g_pl_raw) / 1048576.0);
 }
 // The overlay's "Building shader libraries" line (Overlay.tick, beside the pipelines line): the percent of the programs queued so far that the thread has taken (0-99);
 // -1 when the switch is off or nothing is waiting or in work (g_la_done counts a job once la_one returned)
