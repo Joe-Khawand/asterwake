@@ -665,10 +665,13 @@ static int alias_tail_ok(const vka_fd_memory *ex, uint32_t head, size_t n) {
     munmap((void *)tail, n);
     return ok;
 }
-static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, uint32_t head) {
+// Which memory a placement gets where the device has both kinds (vka_dev.c). Exported: its give-back runs in the background. Ordinary: a sparse buffer can bind it, so the
+// pages behind a virtual pool's buffers (stitched) take it, or no view of a range over several pieces could be made (vka_geometry_view)
+static int place_exported(int stitched) { return V.fd_alias && !(stitched && V.placed); }
+static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, uint32_t head, int stitched) {
     VkDeviceSize n = hi - lo; seg_t s = {lo, hi, .refs = 1}; VkResult r; uint64_t p0 = mono_ns(), p1, p2, p3, p4, p5;
     vka_fd_memory exported = {.fd = -1};
-    if (V.fd_alias) {
+    if (place_exported(stitched)) {
         fd_alias_gpu_probe();
         r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n + head, V.bda, &exported);
         if (head && (r || !alias_tail_ok(&exported, head, n))) {
@@ -1156,6 +1159,7 @@ static const char *give_enqueue(segvec *v, uint64_t fence) {
     size_t bytes = 0;
     for (int i = 0; i < v->n; i++) {
         const seg_t *s = &v->s[i];
+        if (!s->fd_alias) return "ordinary memory";   // (its free takes the guest's mapping down for a moment, so the thread that lets the pool go does it, as with the switch off)
         // The heap and alias SVCs wait for pend. Other storage can be unmapped
         // directly after mtl_pool_del, as the Vulkan selftest does.
         if (!((s->lo >= g_give_region[0].lo && s->hi <= g_give_region[0].hi) ||
@@ -1220,11 +1224,11 @@ static void sl_end(sl_work *w) {
     while (*p != w) p = &(*p)->next;
     *p = w->next;
 }
-static int place_ref(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, seglist *l) { if (!place(lo, hi, grow, 0)) return 0; sl_add(l, lo); return 1; }
+static int place_ref(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, seglist *l, int stitched) { if (!place(lo, hi, grow, 0, stitched)) return 0; sl_add(l, lo); return 1; }
 // Make [lo, hi) GPU-visible: segments over what no segment covers yet, references on the ones that do, all listed in l. 0 = some part is not placed. Caller holds g_pl
 // (so the table changes under no one else here: it is read without g_rw, and written under it), except while pend_wait waits: then the step starts again at a.
 // A segment l lists already (a pool placed by parts holds its earlier parts there) takes no second reference
-static int cover(uintptr_t lo, uintptr_t hi, seglist *l) {
+static int cover(uintptr_t lo, uintptr_t hi, seglist *l, int stitched) {
     int ok = 1;
     for (uintptr_t a = lo; a < hi;) {
         int k = sg_find(a);
@@ -1235,17 +1239,17 @@ static int cover(uintptr_t lo, uintptr_t hi, seglist *l) {
         uintptr_t e = k + 1 < g_nsg && g_sg[k + 1].lo < hi ? g_sg[k + 1].lo : hi;   // the gap up to the next segment
         VkDeviceSize grow = 0;
         if (pend_wait(a, e)) continue;
-        if (place_ref(a, e, &grow, l)) { a = e; continue; }
+        if (place_ref(a, e, &grow, l, stitched)) { a = e; continue; }
         if (grow) {   // the driver wants more than the gap: take the bytes after it too, when nothing placed is there
             uintptr_t g = a + ((grow + pg_align() - 1) & ~(VkDeviceSize)(pg_align() - 1));
-            if (k + 1 >= g_nsg || g_sg[k + 1].lo >= g) { if (pend_wait(a, g)) continue; if (place_ref(a, g, NULL, l)) { a = g; continue; } }
+            if (k + 1 >= g_nsg || g_sg[k + 1].lo >= g) { if (pend_wait(a, g)) continue; if (place_ref(a, g, NULL, l, stitched)) { a = g; continue; } }
             VRED("pool memory %#lx+%#lx: the driver wants %llu bytes, which would overlap placed memory: not placed", (unsigned long)a, (unsigned long)(e - a), (unsigned long long)grow);
             ok = 0; a = e; continue;
         }
         uintptr_t piece = V.max_alloc ? (uintptr_t)V.max_alloc & ~(pg_align() - 1) : 0;
         if (piece && e - a > piece) {   // larger than one allocation can be: pieces of maxMemoryAllocationSize (a lookup answers within one piece)
             VLOGQ(mem, "pool memory %#lx+%#lx is larger than one allocation: placed in pieces of %lu MiB", (unsigned long)a, (unsigned long)(e - a), (unsigned long)(piece >> 20));
-            for (uintptr_t b = a; b < e; b += piece) ok &= place_ref(b, b + piece < e ? b + piece : e, NULL, l);
+            for (uintptr_t b = a; b < e; b += piece) ok &= place_ref(b, b + piece < e ? b + piece : e, NULL, l, stitched);
             a = e; continue;
         }
         ok = 0; a = e;
@@ -1859,15 +1863,15 @@ static uint64_t part_gran(void) {
 static int can_place(uint64_t size) { return size && vka_ok() && placed_on() && (V.placed || V.fd_alias); }
 // Place [mem, mem+size) (page aligned out): its segments into *l (which may list some already: they take no second reference). Caller holds g_pl. *lg: the placed total
 // crossed a 256 MiB step since the last line (*tot). *mine: the bytes this call placed
-static int place_pool(uintptr_t mem, uint64_t size, seglist *l, int *lg, uint64_t *tot, uint64_t *mine_out, uint32_t head) {
+static int place_pool(uintptr_t mem, uint64_t size, seglist *l, int *lg, uint64_t *tot, uint64_t *mine_out, uint32_t head, int stitched) {
     uintptr_t al = pg_align(), lo = mem & ~(al - 1), hi = (mem + size + al - 1) & ~(al - 1);
     if (lock_whole()) pthread_rwlock_wrlock(&g_rw);
     // The placement's own time and bytes: from here (not the wait for another placement), less the time cover waited for give-backs (pend_wait, which lets other
     // placements run: their bytes are theirs)
     uint64_t b0 = t_place_bytes, tw = mono_ns(); t_pend_ns = 0;
     int placed;
-    if (head) { placed = place(lo, hi, NULL, head); if (placed) sl_add(l, lo); }
-    else placed = cover(lo, hi, l);
+    if (head) { placed = place(lo, hi, NULL, head, stitched); if (placed) sl_add(l, lo); }
+    else placed = cover(lo, hi, l, stitched);
     *tot = g_placed_bytes;
     uint64_t mine = t_place_bytes - b0, waitns = t_pend_ns;
     if (*tot >= g_placed_logged + (256ull << 20) || *tot + (256ull << 20) <= g_placed_logged) { g_placed_logged = *tot; *lg = 1; }
@@ -1892,7 +1896,7 @@ void mtl_pool_add(const void *mem, uint64_t size) {
     if (can_place(size) && lazy_on()) { lazy = 1; part = vkp_by_parts(size, part_min(), part_gran()); }
     else if (can_place(size)) {
         pthread_mutex_lock(&g_pmu); sl_begin(&work, &l); pthread_mutex_unlock(&g_pmu);
-        pthread_mutex_lock(&g_pl); placed = place_pool((uintptr_t)mem, size, &l, &lg, &tot, NULL, 0); pthread_mutex_unlock(&g_pl);
+        pthread_mutex_lock(&g_pl); placed = place_pool((uintptr_t)mem, size, &l, &lg, &tot, NULL, 0, 0); pthread_mutex_unlock(&g_pl);
     }
     else placed = vka_addr((uintptr_t)mem, size, NULL, NULL, NULL);   // the selftest's mapped allocation
     pthread_mutex_lock(&g_pmu);
@@ -2003,7 +2007,7 @@ static uint32_t join_head(const pool_ent *p, const seglist *l, uintptr_t a, uint
     pthread_mutex_unlock(&g_pmu);
     return queued ? (uint32_t)p->pbytes : 0;
 }
-void mtl_pool_need(const void *addr, uint64_t len, const char *why) {
+static void pool_need(const void *addr, uint64_t len, const char *why, int stitched) {
     if (!atomic_load_explicit(&g_nlazy, memory_order_relaxed)) return;
     uintptr_t a = (uintptr_t)addr, e = a + (len ? len : 1);
     if (e < a) e = UINTPTR_MAX;
@@ -2052,7 +2056,7 @@ void mtl_pool_need(const void *addr, uint64_t len, const char *why) {
         pthread_mutex_lock(&g_pl);
         uint32_t head = !whole && atomic_load(&g_join_n) ? join_head(&pe, &l, sa, se, phi) : 0;
         uintptr_t start = head ? pe.mem + head : plo;
-        int placed = place_pool(start, phi - start, &l, &lg, &tot, &mine, head);
+        int placed = place_pool(start, phi - start, &l, &lg, &tot, &mine, head, stitched);
         if (placed && !whole) span = !vka_addr(sa, se - sa, NULL, NULL, NULL);
         pthread_mutex_unlock(&g_pl);
         pthread_mutex_lock(&g_pmu);   // (mtl_pool_del waits while the pool is being placed: it is still in the table)
@@ -2089,6 +2093,8 @@ void mtl_pool_need(const void *addr, uint64_t len, const char *why) {
         if (lg) placed_line(tot);
     }
 }
+void mtl_pool_need(const void *addr, uint64_t len, const char *why) { pool_need(addr, len, why, 0); }
+void vka_pool_need_virtual(const void *addr, uint64_t len, const char *why) { pool_need(addr, len, why, 1); }   // pages mapped into a virtual pool (hle_nvn.c)
 // Already sampled mode 4 indirect misses with level 5 breadcrumbs only.
 // A physical run can cross several owners. Treat those as ambiguous.
 // This measures shape alone, never authorizes placement or a draw.

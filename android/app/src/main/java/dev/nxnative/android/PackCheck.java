@@ -67,6 +67,8 @@ final class PackCheck {
         if (Pack.libraryProblem(packDir, titleId) != null) return null;   // the new one is not in the pack yet: the host plays the older one by itself
         Job j = jobOf(c, packDir, game, titleId);
         if (j == null || !j.preparesGpu() || j.gpuComplete() || j.gpuRecheck() || "failed".equals(j.state())) return null;
+        // no older one is the built one: the pack's own library was there before the update, or the update has not put its new one in yet (before the pack step it still is the old)
+        if (j.oldBuilt() == null && (j.keepsShaders() || j.hadLibrary() || j.next() >= 0)) return null;
         File older = Pack.olderLibrary(packDir, titleId);
         if (older == null) return null;
         String built = j.oldBuilt();   // before that pass begins the driver's record is still the older library's
@@ -177,7 +179,7 @@ final class PackCheck {
             if (!nso.exists()) return null;
             try {
                 String have = new String(Files.readAllBytes(kf.toPath()), StandardCharsets.UTF_8).trim();
-                List<String> ok = RewriteKey.keys(t, BuildConfig.NX_REWRITER.split(" "), gd, m, nso::hash, packGt);
+                List<String> ok = RewriteKey.keys(t, RewriteKey.rewriter(t), gd, m, nso::hash, packGt);
                 if (!ok.contains(have)) return false;   // this rewriter's key, an equivalent one's, an earlier formula's (RewriteKey)
                 // The profile's variants of this module (game.tsv variant rows: a native 4:3 mod), rewritten into <pack>/<variant>/ and keyed "<module key> variant=<name>"
                 // (pack_android.py rewrite_variants): a pack from before the variant, or with a stale one, is out of date too (Prepare again adds it)
@@ -219,7 +221,7 @@ final class PackCheck {
             ZipEntry e;
             while ((e = z.getNextEntry()) != null) {
                 String n = e.getName();
-                boolean want = n.startsWith("dm/tools/") && n.indexOf('/', 9) < 0 || n.startsWith(RewriteKey.EQUIV) && n.indexOf('/', RewriteKey.EQUIV.length()) < 0
+                boolean want = n.equals(RewriteKey.PACKER) || n.startsWith("dm/tools/") && n.indexOf('/', 9) < 0 || n.startsWith(RewriteKey.EQUIV) && n.indexOf('/', RewriteKey.EQUIV.length()) < 0
                         || n.startsWith("dm/games/") && (n.endsWith("/patches.py") || n.endsWith("/game.tsv"));
                 if (want && !e.isDirectory()) out.put(n, Streams.readAll(z));
             }

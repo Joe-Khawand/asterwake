@@ -17,6 +17,10 @@ public final class PackPolicyJvmTest {
                 System.out.println(PackPolicy.queueManual(f[1].equals("1"), f[2].equals("1"), f[3].equals("-") ? null : f[3], f[4], f[5].equals("-") ? null : f[5]));
                 continue;
             }
+            if (f[0].equals("automatic")) {
+                System.out.println(PackPolicy.queueAutomatic(f[1].equals("1"), f[2].equals("1"), f[3].equals("-") ? null : f[3], f[4]));
+                continue;
+            }
             if (f[0].equals("resume")) {
                 System.out.println(PackPolicy.resumeInPack(Integer.parseInt(f[1]), f[2].equals("1"), f[3], f[4]));
                 continue;

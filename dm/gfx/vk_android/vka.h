@@ -122,6 +122,7 @@ typedef struct {
     int imageless;   // imagelessFramebuffer (Vulkan 1.2): classic render passes need it (DM_VK_CLASSIC_RP)
     int minmax;      // samplerFilterMinmax (Vulkan 1.2): NVN's min / max sampler reduction (vka_tex.c sampler_of)
     int draw_count;                                 // drawIndirectCount (Vulkan 1.2): an indirect-count multi-draw's count read by the GPU (vka_draw.c vka_mdi_gpu)
+    int demote;                                     // shaderDemoteToHelperInvocation (Vulkan 1.3): DM_VK_KILL_DEMOTE
     int discard_rect;
     int conservative, cons_under, cons_lines, representative, shading_rate;
     float cons_extra, cons_step, cons_size;
@@ -141,7 +142,7 @@ typedef struct {
     int mesh, task; uint32_t mesh_inv, task_inv, mesh_out_v, mesh_out_p, task_payload, task_groups, mesh_groups;
     // memu: NVN2 task and mesh draws drawn through compute (vka_memu.c): by default where the device lacks meshShader or taskShader, DM_VK_MESH_EMU=1 on any device, =0
     // never (restart). cs_groups: maxComputeWorkGroupCount[0]
-    int memu, memu_many; uint32_t cs_groups;
+    int memu, memu_many, memu_many_can; uint32_t cs_groups;   // memu_many: what the run started with (the prepared forms); vka_memu_many_now: the live value
     int cache_ctl;                                  // pipelineCreationCacheControl (core 1.3): a pipeline may be asked for with FAIL_ON_PIPELINE_COMPILE_REQUIRED (vka_pso.c cs_obtain's cache-only try)
     int gpl;                                        // graphics pipeline libraries with fast linking (VK_EXT_graphics_pipeline_library): a pipeline the cache lacks is linked from stage libraries at once, the optimized one made in the background (vka_pso.c)
     uint32_t max_push, max_vin_bindings, subgroup_size, subgroup_min, subgroup_max, subgroup_stages;   // subgroup_stages: VkShaderStageFlags with subgroup operations
@@ -163,9 +164,7 @@ typedef struct {
     uint32_t guest_type, local_type, upload_type;   // guest RAM (DEVICE_LOCAL|HOST_VISIBLE|HOST_COHERENT|HOST_CACHED, or the nearest), images, upload arenas
     VkSemaphore tl;                                 // the timeline: value n = submission n has completed
     pthread_mutex_t qmu;                            // the queue is shared by the submit and present threads
-#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
-    int sparse_geom;
-#endif
+    int sparse_geom;                                // sparse buffers can bind the memory behind virtual pools (only set in a build with DM_VK_SPARSE_GEOMETRY)
     int comp_ctl;                                   // compression can be turned off per image (VK_EXT_image_compression_control)
     int zero_bind;                                  // an image can be bound to one block of zeros over and over (vka_sparse.c vks_zero): sparse binding on the queue, aliased, compression off per image
     int sparse_res;                                 // sparse residency images can be made (vka_sparse.c): binding on the queue, 2D residency, standard block shape, strict non-resident reads
@@ -419,7 +418,6 @@ typedef struct vka_img {
     uint8_t half;            // w and h are half the texture's (vklr_half_map): a pass over it halves its viewports and scissors, copies leave it out
     VkImageCreateFlags cflags; uint32_t nvf; VkFormat vf[6];   // as created: flags and the view format list (none: nvf 0), for imageless framebuffers (DM_VK_CLASSIC_RP)
     int refs, inited, cpu_dirty;
-    uint64_t wseq; uint8_t twin;   // the order of its last GPU write among all images; another image holds the same storage in another format (vka_tex.c "Twin images")
     uint64_t block_source;    // RT serial with the same blocks; UINT64_MAX = ambiguous prior writers
     uint8_t block_writer;     // a compressed texture over the same storage reads this attachment's texels as blocks
     uint8_t block_wrote;      // a draw with colour writes, a clear or a copy wrote it (pass setup alone does not): a later compressed texture over it catches up from it
@@ -706,6 +704,7 @@ typedef struct vka_shader {
     uint8_t gs_in, gs_decl;            // a geometry shader: the vertices of the primitive its modules are rewritten for (vka_shader_gs_input), 0 as in the library; those the library module declares, 0 not read yet
     uint8_t multi_vp;                  // a stage before the rasterizer: 1 its module picks a viewport, 2 it does not, 0 not read yet (vka_shader_multi_vp)
     uint8_t srgb_opaque;                // a compute shader: 1 its module decodes sRGB into opaque texels, 2 it does not, 0 not read yet (vka_shader_srgb_opaque)
+    _Atomic uint8_t first_group;        // a compute shader: 1 its first workgroup sets up memory for the others, 2 it does not, 0 not read yet (vka_shader_first_group)
     uint8_t fcomp[8];                   // a pixel shader: the components of each colour output its module can write (vka_spv_fout_comps), for the write mask; all 0xf when not read
     struct vka_memu_sh *memu_d;         // a task / mesh shader drawn through compute: its layout and compute / vertex forms (vka_memu.c), made at its first draw
     uint8_t memu;                       // such a form itself: 1 a mesh shader as compute (the arena, records and push constant in its layout), 3 a task shader as compute (those
@@ -773,6 +772,8 @@ VkShaderModule vka_shader_spec_module(vka_shader *s, int gl);   // a task / mesh
 vka_shader *vka_shader_gs_input(vka_shader *s, int vertices);   // a geometry shader for a draw whose primitives have that many vertices; NULL: refused (logged)
 int vka_shader_multi_vp(vka_shader *s);   // whether its library module picks a viewport (BuiltIn ViewportIndex), read once at its first pipeline
 int vka_shader_srgb_opaque(vka_shader *s);   // whether its library module decodes sRGB into opaque texels (vka_spv_srgb_opaque), read once; the replay thread only
+void vka_shader_rows(const vka_shlib *L, const dmsh_vk_entry *e, uint32_t **w, size_t *nb);   // a module of e just read from L: its buffer textures read directly (DM_VK_TBUF_DIRECT), as the shader's binding records say
+int vka_shader_first_group(vka_shader *s);    // whether its first workgroup sets up memory for the others (vka_spv_first_group), read once; any thread
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask);   // 1 = vka_shader_img_module has a module for these masks (asked without holding one)
 VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t smask);   // a compute module with the float storage images at bindings umask / smask as uint / int (vka_spv_img_retype); VK_NULL_HANDLE = cannot
 VkShaderModule vka_shader_inst_module(vka_shader *s, uint32_t binding, uint32_t loc);   // an instanced variant of the base module (vka_spv_instance), made each call

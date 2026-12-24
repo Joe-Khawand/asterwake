@@ -3,7 +3,6 @@
 // Environment switches: DM_OPMODE=0 handheld / 1 console (default: the profile's op_mode, console unless set; console corresponds to the console-mode render profile); DM_LANG=language code (default en-US; a BCP-47 style tag such as fr-FR is mapped to the console's code, dm_lang_code; the iOS app sets it from the IPA's DMLanguage, main.m).
 #include "hle.h"
 #include <ctype.h>
-#include <dirent.h>
 
 // The operation mode is runtime state (the front end can change it: iOS overheat downgrade switches to handheld): the single source is here, taken once from DM_OPMODE at startup, the environment variable is not read again afterwards
 #include <signal.h>
@@ -11,38 +10,44 @@
 #include <unistd.h>
 static _Atomic int g_opmode = -1;
 #include "oe_auto.h"
-// Automatic picture size (DM_AUTO_MODE=1: the launcher sets it for a game without a profile whose player picked no mode): docked, or handheld at graphics scale 2, by what the game's
-// scenes cost on this device (oe_auto.h), kept for the game. A mode or scale from the environment is the player's and wins
+// The picture's size (DM_AUTO_MODE, from the launcher for a game without a profile written by hand): fast is handheld at graphics scale 2, sharp is docked, the player's picks; 1 is the
+// game's own of the two (oe_auto.h). A mode or scale from the environment wins
 // Hold full resolution (DM_SCENE_HOLD, the game's own setting): a game with a dynamic resolution reads the GPU time, and on a phone its scene sinks to the smallest level and stays
 // there, though its pixels are not what costs the time (Ocarina of Time: 683x384 instead of 1536x864 docked, 569x320 instead of 960x540 handheld, for about 10 % of the GPU time).
 // Held, the game is told a small GPU time (vka_exec.c), so the scene keeps its largest level. 1 always, 0 never, auto (also the default of the automatic console mode) from the first
 // frame on, in games whose upscaler shows the scene's size (vka_scene_plain), and given back to the game once if it is only a little too slow, which a smaller scene can make up for.
-// What was learned is kept in DM_AUTO_FILE as "5 <hold> <small> <flags> <rule> <scene pixels full> <small> <build and driver>" (another OA_RULE than this build's: only the hold counts, as of the notes
-// with a first number under 5, an earlier build's; Prefs.autoNote's reader shows the size in the game's settings)
-// (the launcher's, one a game, over game updates), else $DM_TEMP/auto-mode
-static int auto_on(void) { const char *e = getenv("DM_AUTO_MODE"); return e && !strcmp(e, "1") && !getenv("DM_OPMODE") && !getenv("DM_GRAPHICS_SCALE"); }
+// What was learned is kept in DM_AUTO_FILE as "7 <hold> <next start Fast> <had room for Sharp> <scene pixels Sharp> <Fast> <windows of play at Fast> <without room>" (the launcher's, one a
+// game, over game updates; Prefs.pictureNote reads the first four), else $DM_TEMP/auto-mode. Of a note with another first number, an earlier build's, only the hold counts
+static int auto_on(void) {   // 0 off, 1 the game's own, 2 Fast, 3 Sharp
+    const char *e = getenv("DM_AUTO_MODE"); if (!e || getenv("DM_OPMODE") || getenv("DM_GRAPHICS_SCALE")) return 0;
+    return !strcmp(e, "1") ? 1 : !strcmp(e, "fast") ? 2 : !strcmp(e, "sharp") ? 3 : 0;
+}
 static int hold_auto(void) { const char *e = getenv("DM_SCENE_HOLD"); return e && *e ? !strcmp(e, "auto") : auto_on(); }
 static FILE *auto_open(const char *mode) {
     const char *f = getenv("DM_AUTO_FILE"), *t = getenv("DM_TEMP"); FILE *o = f && *f ? fopen(f, mode) : NULL; char p[1100];
     return o ? o : t && *t && snprintf(p, sizeof p, "%s/auto-mode", t) < (int)sizeof p ? fopen(p, mode) : NULL;   // (read there too: the note of a build before DM_AUTO_FILE)
 }
-static int auto_note(oa_size *k) {   // what earlier starts learned: the size; the hold (held without a note)
+static int auto_note(oa_size *k) {   // what earlier starts learned: the sizes; the hold (held without a note)
     *k = (oa_size){0}; FILE *f = auto_open("re"); if (!f) return 1;
-    int s = 0, h = 1, m = 0, fl = 0, r = 0; long a = 0, b = 0; unsigned by = 0; int n = fscanf(f, "%d %d %d %d %d %ld %ld %x", &s, &h, &m, &fl, &r, &a, &b, &by); fclose(f);
-    if (n < 1 || s < 0 || s > 5 || h < 0 || h > 2) return 1;
-    if (s == 5 && n == 8 && r == OA_RULE && (m == 0 || m == 1) && fl >= 0 && fl < 8 && a >= 0 && b >= 0) *k = (oa_size){m, fl, {a, b}, by};
+    int s = 0, h = 1; oa_size v = {0};
+    int n = fscanf(f, "%d %d %*d %*d %ld %ld %d %d", &s, &h, &v.px[0], &v.px[1], &v.n, &v.tight); fclose(f);
+    if (n < 1 || s < 0 || s > 7 || h < 0 || h > 2) return 1;
+    if (s == 7 && n == 6 && v.px[0] >= 0 && v.px[1] >= 0 && v.n >= 0 && v.tight >= 0) *k = v;
     return h;
-}
-static int auto_keep(int hold, const oa_size *k) {
-    FILE *f = auto_open("we"); if (!f) return 0;
-    fprintf(f, "5 %d %d %d %d %ld %ld %x\n", hold, k->small, k->flags, OA_RULE, k->px[0], k->px[1], k->by); return !fclose(f);
 }
 #ifndef OE_SWITCH2
 #define OE_SWITCH2 (!strncmp(DM_GAME_ID, "04", 2))   // a Switch 2 title ID
 #endif
-static int auto_judges(void) { return auto_on() && DM_GAME_OPMODE == 1; }
+static int auto_keep(int hold, const oa_size *k) {
+    FILE *f = auto_open("we"); if (!f) return 0;
+    fprintf(f, "7 %d %d %d %ld %ld %d %d\n", hold, oa_next(k, OE_SWITCH2), oa_room(k), k->px[0], k->px[1], k->n, k->tight); return !fclose(f);
+}
+static int auto_judges(void) { return DM_GAME_OPMODE == 1 ? auto_on() : 0; }
 static _Atomic int g_auto_small = -1;
-static int auto_small(void) { if (g_auto_small < 0) { oa_size k = {0}; if (auto_judges()) auto_note(&k); g_auto_small = k.small; } return g_auto_small; }   // this start's first size
+static int auto_small(void) {   // this start's picture, 1 Fast
+    if (g_auto_small < 0) { oa_size k; int m = auto_judges(); g_auto_small = m == 2 || (m == 1 && (auto_note(&k), oa_next(&k, OE_SWITCH2))); }
+    return g_auto_small;
+}
 int dm_opmode(void) {
     int m = g_opmode;
     if (m < 0) { const char *e = getenv("DM_OPMODE"); int v = e ? atoi(e) : auto_small() ? 0 : DM_GAME_OPMODE; int exp = -1; atomic_compare_exchange_strong(&g_opmode, &exp, v); m = g_opmode; }
@@ -343,54 +348,30 @@ int dm_auto_hold(void) {   // the game's own dynamic resolution: 0 left alone, 1
 // A little too slow gives the scene back to the game's dynamic resolution once; if that does not do, or the gap is clear, the scene is held for good. 1 = changed
 int dm_auto_hold_judge(int clear, int scene_low) {
     int hold = dm_auto_hold(); if (!hold_auto()) return 0;
-    if (auto_judges()) return 0;   // (the picture's size is the automatic one's to choose: given back, Ocarina of Time sank to 569x320 at the smaller picture too)
+    if (auto_judges()) return 0;   // (Fast and Sharp look the same at any speed: given back, Ocarina of Time sank to 569x320 at Fast too)
     int nh = hold == 1 && !clear && scene_low >= 0 ? 0 : clear || scene_low > 0 ? 2 : hold;
     if (nh == hold) return 0;
     oa_size k; auto_note(&k); int ok = auto_keep(nh, &k); g_auto_hold = nh;
     LOG("oe: the graphics chip does not keep up: %s; kept for the next starts (DM_SCENE_HOLD)%s", nh ? "the 3D scene held at its full size" : "the 3D scene's size left to the game", ok ? "" : ", could not be kept");
     return 1;
 }
-// Each shown frame and each window of scenes (vka_present.c, vka_perf.c: one thread)
-static oe_auto g_auto; static _Atomic int g_auto_open = -1;   // 1 while the size is this rule's; 0 once the player sets one in the panel
+// Each shown frame and each window of scenes (vka_present.c, vka_perf.c: one thread): the sizes the game draws in play, for the next start
+static oe_auto g_auto; static oa_size g_auto_kept; static _Atomic int g_auto_open = -1;   // 1 while the picture is the game's own (DM_AUTO_MODE=1); 0 once the player sets one in the panel
 #ifndef OE_STICK   // (t_oe has its own)
 __attribute__((weak)) int dm_pad_stick_held(void) { return 0; }   // hle_hid.c
 #define OE_STICK dm_pad_stick_held()
 #endif
-static unsigned auto_by(void) {   // the app's build and the graphics driver the launcher set (FNV-1a)
-    unsigned h = 2166136261u; const char *e[2] = {getenv("DM_BUILD_COMMIT"), getenv("DM_VK_DRIVER")};
-    for (int i = 0; i < 2; i++, h = (h ^ 1) * 16777619u) for (const char *c = e[i]; c && *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
-    return h;
-}
-static int auto_others(void) {   // do most of the device's other Switch 2 games need the smaller picture? By the launcher's notes, one file a game; at least two games
-    const char *f = getenv("DM_AUTO_FILE"), *s = f ? strrchr(f, '/') : NULL; char d[1100]; if (!s || s == f || s - f >= 1000) return 0;
-    snprintf(d, sizeof d, "%.*s", (int)(s - f), f); DIR *o = opendir(d); if (!o) return 0;
-    int small = 0, full = 0; for (struct dirent *e; (e = readdir(o));) {
-        char p[1400]; int v, h, m, fl, r; if (strncmp(e->d_name, "04", 2) || !strcmp(e->d_name, s + 1)) continue;
-        snprintf(p, sizeof p, "%s/%s", d, e->d_name); FILE *n = fopen(p, "re"); if (!n) continue;
-        if (fscanf(n, "%d %d %d %d %d", &v, &h, &m, &fl, &r) == 5 && v == 5 && r == OA_RULE && fl & OA_KNOWN && !(fl & OA_NO_SMALLER)) { if (m) small++; else full++; }
-        fclose(n);
-    }
-    closedir(o); return small >= 2 && small > full;
-}
-static int g_auto_first;   // oa_window's first
 static int auto_open_now(void) {
-    if (g_auto_open < 0) { oa_size k; int on = auto_judges(), exp = -1; if (on) { auto_note(&k); oa_start(&g_auto, k, auto_by()); g_auto_first = !OE_SWITCH2 ? -1 : auto_others() ? 0 : OA_FIRST_PCT; } atomic_compare_exchange_strong(&g_auto_open, &exp, on); }
+    if (g_auto_open < 0) { int on = auto_judges() == 1, exp = -1; if (on) { g_auto = (oe_auto){.fast = auto_small()}; auto_note(&g_auto.k); g_auto_kept = g_auto.k; } atomic_compare_exchange_strong(&g_auto_open, &exp, on); }
     return g_auto_open;
 }
-static void auto_kept(const char *why) {
-    int ok = auto_keep(dm_auto_hold(), &g_auto.k);
-    LOG("oe: automatic picture size: the %s picture from the next start on, or sooner while nobody plays yet (%s; 3D scene %ld pixels full, %ld smaller; DM_AUTO_MODE)%s",
-        g_auto.k.small ? "smaller" : "full", why, g_auto.k.px[0], g_auto.k.px[1], ok ? "" : ", could not be kept");
-}
-void dm_auto_frame(double now_ms, long scene) {
+void dm_auto_frame(double now_ms, long scene) { if (auto_open_now()) oa_frame(&g_auto, now_ms, scene, OE_STICK); }
+void dm_auto_window(double gpu_ms, double asked_ms) {
     if (!auto_open_now()) return;
-    int todo = oa_frame(&g_auto, now_ms, scene, OE_STICK);
-    if (todo == OA_KEEP) auto_kept("the scene is hardly smaller there");
-    if (todo == OA_CHANGE) { LOG("oe: automatic picture size: the %s picture now (DM_AUTO_MODE)", g_auto.now ? "smaller" : "full"); oe_state_set(!g_auto.now, g_auto.now ? 2 : 3, -1); }
-}
-void dm_auto_window(double gpu_ms, double asked_ms) {   // a Switch 1 game's first title says nothing: most fit docked
-    if (!auto_open_now() || oa_window(&g_auto, gpu_ms, asked_ms, g_auto_first) != OA_KEEP) return;
-    char b[80]; snprintf(b, sizeof b, "GPU %.1f ms of %.1f, %s", gpu_ms, asked_ms, g_auto.n ? "in play" : "before play"); auto_kept(b);
+    const oa_size *k = &g_auto.k; oa_window(&g_auto, gpu_ms, asked_ms);
+    int seen = k->px[0] != g_auto_kept.px[0] || k->px[1] != g_auto_kept.px[1]; if (!k->px[g_auto.fast] || (!seen && k->n < g_auto_kept.n + 6)) return;   // (a new size at once, the windows every half minute)
+    int ok = auto_keep(dm_auto_hold(), k); g_auto_kept = *k;
+    if (seen || !ok) LOG("oe: picture %s, the next start %s (3D scene pixels: Sharp %ld, Fast %ld, 0 not seen; DM_AUTO_MODE)%s", g_auto.fast ? "Fast" : "Sharp", oa_next(k, OE_SWITCH2) ? "Fast" : "Sharp", k->px[0], k->px[1], ok ? "" : ", could not be kept");
 }
 // The launcher's in-game panel (Game resolution while the game runs, Native.graphicsSet): the graphics scale, operation mode and graphics size of the choice's graphics_scale row
 // (Profile.resolutionLive), set together with one round of notifications. scale -1 follows the mode and m -1 is the profile's op_mode: both -1 is what a start without the lines

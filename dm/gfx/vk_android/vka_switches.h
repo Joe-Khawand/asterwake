@@ -130,6 +130,7 @@
     X(DM_VK_EAGER_TEX,           0, live, tex, "", 0, "1: a texture pool slot makes and uploads its texture when the slot is written, and the image cache keeps...") \
     X(DM_VK_EARLY_OUT,           1, restart, shader, "", 0, "0: a mesh or task shader run through compute finishes a workgroup that draws nothing as the game wrote it") \
     X(DM_VK_EDGE_LATE_SKIP,      1, live, tex, "", 0, "1: under pressure or on Strong with block tracking, skip the first late edge hashes of tracked compressed CPU textures and count subsequent dirty uploads") \
+    X(DM_VK_FIRST_GROUP,         0, live, draw, "", 0, "1: a compute dispatch whose first workgroup resets what the others add to runs that workgroup before them (docs/reference/shaders.md, A counter that the first workgroup resets...)") \
     X(DM_VK_HALF_EVEN,           0, restart, shader, "", 0, "1: half floats are rounded to the nearest as on the consoles, where the driver would cut them off") \
     X(DM_VK_FAIR,                1, restart, shader, "", 0, "0: compute shaders that wait on other workgroups do not ask Turnip for fair scheduling") \
     X(DM_VK_FSR4_720,             1, restart, present, "", 0, "Android FSR 4.1 Lite NPU uses the matching 1280x720 tier when available, 0 disables") \
@@ -285,6 +286,7 @@
     X(DM_VK_INSTANCE_FAST,       1, live, draw, "", 0, "0: a draw joins an instanced run only through the full path (the descriptor walk), never by the fast...") \
     X(DM_VK_INTEGER_CLEARS,      1, restart, draw, "", 0, "0 restores float recording of integer colors and skips signed texture clears") \
     X(DM_VK_KGSL_FILTER,         1, restart, dev, "", 0, "0: leaves the Vulkan driver's own kernel calls as they are; with 1 the libraries the driver brings call ioctl...") \
+    X(DM_VK_KILL_DEMOTE,         0, restart, shader, "", 0, "1: a pixel discarded before a texture read goes on as a helper, so that its neighbours read the right texture level (docs/reference/shaders.md, An early discard...)") \
     X(DM_VK_LAYER,               1, restart, shader, "", 0, "0: no run-time shader layer: a shader the prepared library lacks is only noted ([shaders-missing],...") \
     X(DM_VK_LAYER_DIR,           VKS_AT_USE, restart, shader, "", 0, "=<folder>: the run-time shader layer's folder (requests in req/, the layer in...") \
     X(DM_VK_LAYER_DROP,          VKS_AT_USE, restart, shader, "", 0, "=<n>: a test of the shader layer: the prepared library is taken to lack the shaders whose key mod 1000 is...") \
@@ -312,7 +314,7 @@
     X(DM_VK_MEMU_BENCH,          VKS_AT_USE, restart, shader, "", 0, "1: runs a compute benchmark once the Vulkan device is made and logs mesh bench: lines: first the invocations...") \
     X(DM_VK_MEMU_LIB,            VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dmsh_vk.lib> t_android_memu: converts every task and mesh module of that library to compute (both GL depth...") \
     X(DM_VK_MEMU_OUT,            VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<dir>: with DM_VK_MEMU_LIB, t_android_memu writes each module (folded) and its converted forms there (keep...") \
-    X(DM_VK_MEMU_MANY,           0, restart, shader, "", 0, "1: up to 32 draws of one mesh or task shader share one compute dispatch, each workgroup picking its draw's buffers, once its pipeline is made. 2: makes the pipeline at once (tests)") \
+    X(DM_VK_MEMU_MANY,           0, live, shader, "", 0, "1: up to 32 draws of one mesh or task shader share one compute dispatch, each workgroup picking its draw's buffers, once its pipeline is made. 2: makes the pipeline at once (tests)") \
     X(DM_VK_MEMU_PAIR,           1, restart, shader, "", 0, "0: a mesh or task shader run through compute has one of its 32-lane workgroups in a 64-lane one, half of it empty") \
     X(DM_VK_MEMU_PRODUCERS,     1, live, shader, "", 0, "Skip distribution, mesh work and draws missing a required dispatch. 0 restores the previous recording path.") \
     X(DM_VK_MEMU_SHARE,          0, restart, shader, "", 0, "1: a mesh shader that writes the primitive's number is drawn with shared vertices where the pixel shader does not read it") \
@@ -511,6 +513,7 @@
     X(DM_VK_SHLIB_CHECK,         VKS_AT_USE, restart, shader, "", 0, "1: when the shader library loads, builds every shader module and compute pipeline of it and logs a shader...") \
     X(DM_VK_SHPOOL_LOG,          VKS_AT_USE, restart, host, "", 0, "(read outside vk_android) 1: logs each NVN SHADER_CODE pool's uses once per pool and kind (its address, buffer objects, textures, each...") \
     X(DM_VK_SHUFFLE_LDS,         VKS_AT_USE, restart, shader, "", 0, "0 / 1 / 2: compute shaders take their DMSH_VK_MOD_SHUFFLE_LDS module (32-bit subgroup shuffles through workgroup...") \
+    X(DM_VK_TBUF_DIRECT,         0, restart, shader, "", 0, "1: a shader that reads a buffer texture through a 2D slot reads the game's memory itself, not a copy made for every submission (docs/reference/shaders.md, A buffer texture read through a 2D slot...)") \
     X(DM_VK_TINT_FS,             VKS_AT_USE, live, draw, "", 0, "=<pixel shader key>[,…]: draws of those pixel shaders blend every float colour target they write to magenta (diagnostic: finds a draw that paints black)") \
     X(DM_VK_SKIP_FS,             VKS_AT_USE, live, draw, "", 0, "=<pixel shader key>[,…]: drops every draw of those pixel shaders; the launcher's Game settings › Game options...") \
     X(DM_VK_SKIP_NDVE,           1, live, shader, "", 0, "0: runs the NDVE compute shaders the Vulkan replay skips by default (vka_is_ndve_key, vka_draw.c, vka_pso.c)") \
@@ -573,7 +576,6 @@
     X(DM_VK_TS_PCT,              100, live, sync, "", 1, "=<pct>: the share of a frame's measured GPU time a game's timestamp reports show (0: none), to switch a dynamic resolution between its sizes in one run") \
     X(DM_VK_TS_TICK,             1, live, sync, "", 0, "0: keeps the driver's timestampPeriod. By default the five-window estimate in vka_tstick.h replaces the...") \
     X(DM_VK_TU_UBWC_HINT,        1, restart, dev, "", 0, "0: Turnip on an Adreno 740 does not get FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=<1|0> from the system...") \
-    X(DM_VK_TWIN,                0, restart, tex, "", 0, "1: a large target used in two formats keeps its compression: an image for each format, copied when the other...") \
     X(DM_VK_UBWC,                1, live, tex, "", 0, "0: every colour image is MUTABLE_FORMAT without a format list, as before (any view format; no UBWC...") \
     X(DM_VK_UB_DEFER,            1, live, draw, "", 0, "0: an inline uniform update (OP_UPDATE_UB) ends an open render pass at once, as before; by default it is...") \
     X(DM_VK_UB_JOIN,             0, restart, draw, "", 0, "Join touching inline uniform writes and stage them together at pass end.") \

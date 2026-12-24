@@ -144,21 +144,26 @@ final class Prefs {
     static String gameKey(String key, String titleId) { return key + "@" + settingsId(titleId); }
     /** A collection's games (programs 1 and up of a Switch application) use the settings of its card, program 0; a Switch 2 Edition's program 1 has its own */
     static String settingsId(String titleId) { return titleId != null && titleId.length() == 16 && titleId.startsWith("01") ? titleId.substring(0, 14) + "00" : titleId; }
-    /** Game settings › Console mode: DM_OPMODE at the next start, 1 docked or 0 handheld; -1 the mode Resolution gives. A game with graphics_scale rows starts on a row of the mode (Profile.inMode) */
-    static int opMode(Context c, String id) { return of(c).getInt(gameKey("op_mode", id), -1); }
-    static void opMode(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("op_mode", id)) : e.putInt(gameKey("op_mode", id), v)).commit(); autoNote(c, id).delete(); }
+    /** Game settings › Console mode: DM_OPMODE at the next start, 1 docked or 0 handheld; -1 the mode Resolution gives. A game with graphics_scale rows starts on a row of the mode
+     *  (Profile.inMode). A game without a profile written by hand has Fast or Sharp there instead (sizeChoice), kept in the same value: 1 Sharp, 2 Fast (handheld to such a row) */
+    static int opMode(Context c, String id) { int v = of(c).getInt(gameKey("op_mode", id), -1); return v == 2 ? 0 : v; }
+    static void opMode(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("op_mode", id)) : e.putInt(gameKey("op_mode", id), v)).commit(); }
+    /** Game settings › Fast or Sharp (DM_AUTO_MODE at the next start): 0 Sharp, 1 Fast, 2 Handheld as an earlier version set it, -1 the game's own */
+    static int sizeChoice(Context c, String id) { int v = of(c).getInt(gameKey("op_mode", id), -1); return v == 1 ? 0 : v == 2 ? 1 : v == 0 ? 2 : -1; }
+    static void sizeChoice(Context c, String id, int k) { opMode(c, id, k < 0 ? -1 : (k + 1) % 3); }
     /** Game settings › Hold full resolution (DM_SCENE_HOLD at the next start): the game's own dynamic resolution does not shrink its 3D scene. 1 on, 0 off, -1 automatic: in a
      *  game without a profile written by hand whose upscaler shows the scene's size (hle_oe.c dm_auto_hold) */
     static int sceneHold(Context c, String id) { return of(c).getInt(gameKey("scene_hold", id), -1); }
     static void sceneHold(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("scene_hold", id)) : e.putInt(gameKey("scene_hold", id), v)).commit(); autoNote(c, id).delete(); }
-    /** The picture the automatic size starts this game with (oe_auto.h, the note "5 <hold> <small> <flags> ..."): 1 the smaller one, 0 full, -1 not decided yet */
-    static int autoSmall(Context c, String id) {
+    /** The picture a game without a choice starts with (hle_oe.c, the note "7 <hold> <Fast> <had room for Sharp> ..."): bit 0 Fast, bit 1 it had room for Sharp. Without a note, or with
+     *  an earlier build's: Fast for a Switch 2 game */
+    static int pictureNote(Context c, String id) {
         try (java.util.Scanner s = new java.util.Scanner(autoNote(c, id), "UTF-8")) {
-            if (s.nextInt() != 5) return -1;
-            s.nextInt(); int small = s.nextInt(); return (s.nextInt() & 1) == 0 ? -1 : small;
-        } catch (java.io.IOException | java.util.NoSuchElementException e) { return -1; }   // (no start yet, or an earlier build's note)
+            if (s.nextInt() == 7) { s.nextInt(); int fast = s.nextInt(); return (fast & 1) | (s.nextInt() & 1) << 1; }
+        } catch (java.io.IOException | java.util.NoSuchElementException e) { /* no start yet */ }
+        return id != null && id.startsWith("04") ? 1 : 0;
     }
-    /** What the automatic console mode and the automatic hold learned about a game (DM_AUTO_FILE, written by the host): kept over game updates, begun anew when the player picks one of the two */
+    /** What the host learned about a game (DM_AUTO_FILE): the sizes it draws and the automatic hold. Kept over game updates, begun anew when the player sets the hold */
     static java.io.File autoNote(Context c, String id) { java.io.File d = new java.io.File(c.getFilesDir(), "auto-mode"); d.mkdirs(); return new java.io.File(d, settingsId(id)); }
     /** Rumble (Rumble.java): the main screen's default (on), then each game's own */
     static boolean rumble(Context c) { return of(c).getBoolean("rumble", true); }

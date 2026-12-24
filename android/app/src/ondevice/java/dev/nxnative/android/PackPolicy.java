@@ -42,6 +42,11 @@ final class PackPolicy {
         return waiting && !requested.equals(active != null ? active : resuming);
     }
 
+    /** Whether an update that starts by itself waits in the line: something runs, waits, or was cut off and goes on first */
+    static boolean queueAutomatic(boolean busy, boolean waiting, String active, String requested) {
+        return !requested.equals(active) && (busy || waiting || active != null);
+    }
+
     /** PowerManager.THERMAL_STATUS_* (API 29) */
     static final int NONE = 0, LIGHT = 1, MODERATE = 2, SEVERE = 3, CRITICAL = 4, EMERGENCY = 5, SHUTDOWN = 6;
     static final int BATTERY_MIN = 20;

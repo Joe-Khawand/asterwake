@@ -937,24 +937,27 @@ final class SidePanel extends FrameLayout {
         boolean now = p != null && p.resolutionLive() && act instanceof GameActivity;
         if (p == null || p.modes() == null) {
             // When Resolution already offers Docked and Handheld the separate choice would conflict.
-            head(Tx.s(R.string.game_console_mode));
+            boolean auto = Profile.autoMode(p);   // Fast or Sharp instead, as in Game settings
+            head(Tx.s(auto ? R.string.game_fast_or_sharp : R.string.game_console_mode));
             RadioGroup g = new RadioGroup(act);
-            int mode = Prefs.opMode(act, game());
+            int mode = Prefs.opMode(act, game()), own = auto ? Prefs.sizeChoice(act, game()) : mode < 0 ? -1 : 1 - mode;
             int def = p == null ? 1 : p.startMode(Prefs.startWindow(act, game()));
-            for (int i = -1; i < 2; i++) {
+            String[] names = auto ? GameSettings.pictureSizes(act, game()) : new String[] {Profile.modeName(0), Profile.modeName(1)};
+            for (int i = -1; i < names.length; i++) {
                 RadioButton b = new RadioButton(act);
                 b.setId(ID_MODE + 1 + i);
-                b.setText(i < 0 ? Tx.s(R.string.game_default_value, Profile.autoMode(p) ? Tx.s(R.string.game_automatic) : Profile.modeName(1 - def)) : Profile.modeName(i));
+                b.setText(i >= 0 ? names[i] : auto ? GameSettings.pictureSizeDefault(act, game()) : Tx.s(R.string.game_default_value, Profile.modeName(1 - def)));
                 g.addView(b);
             }
-            g.check(mode < 0 ? ID_MODE : ID_MODE + 2 - mode);
+            g.check(ID_MODE + 1 + own);
             g.setOnCheckedChangeListener((gr, id) -> {
-                Prefs.opMode(act, game(), id == ID_MODE ? -1 : ID_MODE + 2 - id);
+                int k = id - ID_MODE - 1;
+                if (auto) Prefs.sizeChoice(act, game(), k); else Prefs.opMode(act, game(), k < 0 ? -1 : 1 - k);
                 if (now) applyResolution(p);
             });
             box.addView(g);
             note(Tx.s(now ? R.string.game_applies_now_resizes_picture : R.string.game_applies_at_the_next_start_3));
-            String size = GameSettings.autoSizeNote(act, p, game()); if (size != null) note(size);
+            if (auto) note(GameSettings.pictureSizeNote(act, game()));
         }
         if (p != null && p.renderCfg()) { renderResolution(p); return; }
         if (p == null || !p.hasResolution()) return;

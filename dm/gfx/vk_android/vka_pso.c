@@ -309,6 +309,8 @@ static void pc_open_once(void) {
         vka_pwlist_name(g_pw_path, sizeof g_pw_path, dir, vka_driver_tag());
         snprintf(g_pw_shared, sizeof g_pw_shared, "%s/" VKA_PWLIST_SHARED, dir);   // (every driver's list before 2026-11-18: pw_load takes it once)
     }
+    g_pc_lib = g_pc_path[0] ? vka_shader_lib_id() : 0;
+    if (g_pc_path[0] && vka_pck_take_back(g_pc_path, g_pc_lib)) VLOG("pipeline cache %s: the one of this shader library was set aside by a start on another, and is taken back", g_pc_path);
     size_t mapped = 0;
     const void *data = g_pc_path[0] ? vka_cache_map(g_pc_path, &mapped) : NULL;
     size_t n = mapped;
@@ -316,7 +318,6 @@ static void pc_open_once(void) {
         // The header names the device: a cache of another driver is dropped here (the driver would ignore it too)
         if (!vka_cache_header_matches(data, n, VK_PIPELINE_CACHE_HEADER_VERSION_ONE, V.props.vendorID, V.props.deviceID, V.props.pipelineCacheUUID)) { VLOGQ(pso, "pipeline cache %s has an incompatible header: started empty", g_pc_path); n = 0; }
     }
-    g_pc_lib = g_pc_path[0] ? vka_shader_lib_id() : 0;
     memset(&g_pck, 0, sizeof g_pck);
     if (n && g_pc_lib) {   // the stamp: the library the file was saved with and the shaders it holds
         char sp[1100]; snprintf(sp, sizeof sp, "%s.lib", g_pc_path);
@@ -336,7 +337,7 @@ static void pc_open_once(void) {
                  "run on", g_pc_path, n); break;
         case VKA_PCK_STALE:
             VLOGQ(pso, "pipeline cache %s (%zu bytes) is of another shader library: started empty, %zu of the %zu shaders it lists are the same in this one, %llu stale (changed or "
-                 "dropped by this and earlier updates), over DM_VK_PCACHE_KEEP=%d%% of them; the next save replaces it (%.0f ms)", g_pc_path, n, live, old.n,
+                 "dropped by this and earlier updates), over DM_VK_PCACHE_KEEP=%d%% of them (%.0f ms)", g_pc_path, n, live, old.n,
                  (unsigned long long)(old.dead + changed), keep, ms); n = 0; break;
         case VKA_PCK_OFF:
             VLOG("pipeline cache %s (%zu bytes) is of another shader library: started empty (DM_VK_PCACHE_KEEP=0; the next save replaces it)", g_pc_path, n); n = 0; break;
@@ -346,6 +347,7 @@ static void pc_open_once(void) {
         default: break;
         }
         if (!vka_pck_reads(d)) vka_pck_free(&g_pck);
+        if (d == VKA_PCK_STALE && vka_pck_aside(g_pc_path)) VLOG("pipeline cache %s: the other library's is set aside for a start on it, until this one's preparation is complete", g_pc_path);
         vka_pck_free(&old);
     }
     vka_pc_ref ref = {VKA_PC_REF_STYPE, NULL, 1, 0};
@@ -3232,7 +3234,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
     vka_importing = 1;
     if (!vka_init()) return -1;
     pc_open();
-    if (!g_pw_load_n || V.qcom_old || g_pw_threads || limit(arg) <= 0) { pass_progress("logged", 0, 0, 0); return 0; }   // (closed: left open, the pass would run again at every look)
+    if (!g_pw_load_n || V.qcom_old || g_pw_threads || limit(arg) <= 0) { pass_progress("logged", 0, 0, 0); vka_pck_drop_other(g_pc_path); return 0; }   // (closed: left open, the pass would run again at every look)
     pthread_mutex_lock(&g_prep_mu); g_prep_decided = 1; pthread_mutex_unlock(&g_prep_mu);   // (no submission decides here: there is no hold, and no work of one)
     pw_start(4, 0);   // (the gate sets how many compile at once)
     int stopped = 0; uint64_t noted = 0;
@@ -3243,7 +3245,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
     }
     vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
     int again = atomic_load(&g_prep_low) && atomic_load(&g_pw_made);
-    if (!again) pass_progress("logged", g_pw_target, g_pw_target, 0);   // (what failed is made at the start, as before)
+    if (!again) { pass_progress("logged", g_pw_target, g_pw_target, 0); vka_pck_drop_other(g_pc_path); }   // (what failed is made at the start, as before)
     return again;
 }
 
@@ -3823,6 +3825,7 @@ static cs_result cs_compile(VkDevice dev, PFN_vkCreateComputePipelines create, V
             if (cs->b[i].kind == DMSH_VK_KIND_SHARED_SPILL) flags |= VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;
             if (cs->b[i].kind == DMSH_VK_KIND_SBUF_UBO) address_storage = 1;
         }
+        if (cs->e->stage == DMSH_VK_STAGE_CS && vka_shader_first_group(cs)) flags |= VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;   // (whatever DM_VK_FIRST_GROUP says: it is live)
         VkPipelineRobustnessCreateInfoEXT guard = {VK_STRUCTURE_TYPE_PIPELINE_ROBUSTNESS_CREATE_INFO_EXT,
             .storageBuffers = VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2_EXT};
         VkPipelineCreationFeedbackCreateInfo feedback = {VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO, .pPipelineCreationFeedback = &out.fb};

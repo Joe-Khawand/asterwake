@@ -740,7 +740,7 @@ public final class MainActivity extends Activity {
      */
     // What a tile's state is, as a value the launcher compares (the words are in the app's language and never matched): ST_SOFT "Ready · note" (a light veil),
     // ST_WORKING something is being made (the moving bar), ST_HIDDEN nothing to say (Ready, Checking…). No flag: the veil with its words (needs preparing, a problem)
-    static final int ST_SOFT = 1, ST_WORKING = 2, ST_HIDDEN = 4;
+    static final int ST_SOFT = 1, ST_WORKING = 2, ST_HIDDEN = 4, ST_UPDATE = 8;   // ST_UPDATE: the game still needs an update
 
     /** Sets a tile's state words and colour and remembers the kind of state it is (ST_*) */
     private static void state(TextView t, CharSequence words, int colorRes, int kind) {
@@ -1364,8 +1364,11 @@ public final class MainActivity extends Activity {
     private final Runnable updateRun = this::updateTick;
     private String updateDone;
 
-    /** Whether this tile's game waits for its update, or has its shaders checked for one */
-    boolean updating(TextView st) { return updating.containsKey(st); }
+    /** Whether this tile's game still needs an update, or has its shaders checked for one */
+    boolean updating(TextView st) { return updating.containsKey(st) || (kindOf(st) & ST_UPDATE) != 0; }
+
+    /** The line of games that wait changed (Ondevice) */
+    void lineChanged() { if (groups != null) groups.lineChanged(); }
     // ---- The quick shader check (Ondevice.sampledKeep, SampleQueue): on Home its pack's tile shows the corner ring with the check's progress (updateTick; its words are the ring's
     // description), on the game's page a card with the bar and Skip (GameSettings.shaderCheckCard). Home is rebuilt when the line changes, a check starts, ends or is skipped ----
     private final java.util.Set<TextView> sampleSeen = new java.util.HashSet<>();   // tiles that showed the quick check of the shaders
@@ -1424,13 +1427,12 @@ public final class MainActivity extends Activity {
                 if (own != null && own.stopped()) j = own;
             }
             if (j == null) {   // no update runs for this card: say why instead of "updating" with no count
-                boolean busy = Ondevice.busy(this);
+                boolean busy = Ondevice.busy(this) || Ondevice.liningUp(this, new File(g.gameDir));
                 if (!busy && !Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))) {
                     done = true;   // recheck the idle tile, including whether its manual offer was dismissed
                     continue;
                 }
-                String why = Tx.s(busy ? R.string.home_ready_shader_update_waits : R.string.home_ready_shader_update_starting);
-                state(e.getKey(), why, R.color.bn_leaf, ST_SOFT);
+                state(e.getKey(), GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                 continue;
             }
             String s = j.state();
@@ -1927,8 +1929,8 @@ public final class MainActivity extends Activity {
 
     private static final String[][] DEMO = {
             {"Mario Kart World", "Ready", "#2B6FD1"}, {"Donkey Kong Bananza", "Ready", "#E8A317"}, {"Zelda: Ocarina of Time", "Needs preparing", "#2E9D5B"},
-            {"Pok\u00e9mon Pokopia", "Ready \u00b7 update", "#C0392B"}, {"Star Fox", "Preparing\u2026", "#6C5CE7"}, {"Mario Tennis Fever", "Not in this app version", "#8A5A2B"},
-            {"Splatoon Raiders", "Ready \u00b7 updating shaders", "#D35400"}, {"Metroid Prime 4", "Ready \u00b7 checking shaders", "#16A085"}};
+            {"Pok\u00e9mon Pokopia", "You can play now \u00b7 Update available", "#C0392B"}, {"Star Fox", "Preparing\u2026", "#6C5CE7"}, {"Mario Tennis Fever", "Not in this app version", "#8A5A2B"},
+            {"Splatoon Raiders", "You can play now \u00b7 updating shaders", "#D35400"}, {"Metroid Prime 4", "You can play now \u00b7 checking shaders", "#16A085"}};
 
     private void refreshDemo() {
         gameBox.removeAllViews();
@@ -2093,7 +2095,8 @@ public final class MainActivity extends Activity {
                 if (problem == null) {   // ready; while the launcher verifies a kept library's played shaders, the tile's ring says so (verifyTick)
                     File pack = new File(g.packDir);
                     boolean verifying = Ondevice.verifying(pack);
-                    state(st, verifying ? Ondevice.verifyText(pack) : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
+                    if (gpu != null && !verifying) state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
+                    else state(st, verifying ? Ondevice.verifyText(pack) : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
                     if (Ondevice.verifyWanted(pack)) { verifyTiles.put(st, g); verifyTick(); }
                 }
                 else if (problem.onDemand) state(st, problem.label, R.color.bn_leaf, ST_HIDDEN);   // Play starts it; the layer builds the shaders as it runs
@@ -2107,10 +2110,10 @@ public final class MainActivity extends Activity {
                     File pack = new File(g.packDir);
                     boolean offer = !Prefs.shaderUpdateDismissed(this, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN) && Ondevice.verifyText(pack) == null
                             && (Pack.shadersKnownStale(pack, g.titleId) || !Pack.shaderLayerFills(pack, g.titleId, Prefs.layerEnv(this, g.titleId)));
-                    if (offer) state(st, Tx.s(R.string.home_ready_update), R.color.bn_accent, ST_SOFT);
+                    if (offer) state(st, GroupsHome.playNow(Tx.s(R.string.state_offer)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                     else state(st, Tx.s(R.string.home_ready), R.color.bn_leaf, ST_HIDDEN);
                 }
-                else if (problem.legacy) state(st, Tx.s(R.string.home_ready_shaders_need_one_update), R.color.bn_accent, ST_SOFT);
+                else if (problem.legacy) state(st, Tx.s(R.string.home_ready_shaders_need_one_update), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                 else state(st, problem.label, problem.prepare || problem.anyway ? R.color.bn_accent : R.color.bn_danger, problem.working ? ST_WORKING : 0);
                 if (problem != null && !problem.playable && !problem.legacy && !problem.onDemand && (!problem.reason.isEmpty() || !problem.detail.isEmpty())) {   // why, and what the chip does, behind a badge
                     TextView why = Ui.warnChip(this, Tx.s(R.string.home_why), problem.label, problem.reason);
@@ -2151,11 +2154,11 @@ public final class MainActivity extends Activity {
                 // the card says so like a shader update. Play stays on: the new code is swapped in only when the rewrite is complete
                 if (own) {
                     if (Ondevice.autoCodeUpdate(this, new File(g.gameDir), new File(g.packDir))) {
-                        state(st, Tx.s(R.string.home_ready_updating_game_code), R.color.bn_leaf, ST_SOFT | ST_WORKING);
+                        state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                         updating.put(st, g); updateTick();
                     } else {
-                        boolean stopped = Ondevice.codeUpdateTried(new File(g.gameDir)) && !Ondevice.busy(this);   // started this run and the code is still not new (stopped, failed): nothing starts it again by itself
-                        state(st, Tx.s(stopped ? R.string.home_ready_game_code_update_stopped : R.string.home_ready_game_code_update_waits), stopped ? R.color.bn_accent : R.color.bn_leaf, ST_SOFT);
+                        boolean stopped = Ondevice.codeUpdateTried(new File(g.gameDir));   // started this run and the code is still not new (stopped, failed): nothing starts it again by itself
+                        state(st, GroupsHome.playNow(Tx.s(stopped ? R.string.state_tap : R.string.state_after_game)), stopped ? R.color.bn_accent : R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                         // a tap runs Prepare again either way (it asks first): the chip may wait for a game or a job that is stuck, and a chip that does nothing when tapped is the report this answers
                         st.setOnClickListener(v -> { if (!needAccess(new File(g.gameDir))) Ondevice.prepare(this, new File(g.gameDir), true); });
                     }

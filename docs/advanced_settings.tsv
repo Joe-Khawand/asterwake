@@ -630,6 +630,7 @@ DM_VK_FG	developer	Graphics			text			both
 DM_VK_FG_OWNFMT	developer	Diagnostics			text			both							
 DM_VK_FG_REFRESH_CAP	developer	Graphics			text			both							
 DM_VK_FIRST_EDGES_AFTER_UPLOAD	developer	Graphics			text		1 (on)	both							
+DM_VK_FIRST_GROUP	developer	Graphics			text			both							
 DM_VK_FLUSH_FOLLOW	developer	Graphics			text			both							
 DM_VK_FOUT_COMPS	developer	Graphics			text			both							
 DM_VK_FOUT_RETYPE	developer	Graphics			text			both							
@@ -773,6 +774,7 @@ DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game setting
 DM_VK_INSTANCE_FAST	developer	Diagnostics			text			both							
 DM_VK_INTEGER_CLEARS	developer	Graphics			text			both							
 DM_VK_KGSL_FILTER	developer	Graphics			text			both							
+DM_VK_KILL_DEMOTE	developer	Graphics			text			both							
 DM_VK_LATE_WRITE	developer	Diagnostics			text			both							
 DM_VK_LAYER	advanced	Graphics	Shaders while playing		toggle			game		Game settings > Shaders while playing					
 DM_VK_LAYER_DIR	internal	Graphics			text			both						set by the launcher	
@@ -1022,6 +1024,7 @@ DM_VK_SWAP_RB	developer	Diagnostics			text			both
 DM_VK_SYNCLOG	developer	Diagnostics			text			both							
 DM_VK_TAKEOVER_LOG	developer	Diagnostics			text			both							
 DM_VK_TBUF	developer	Graphics			text			both							
+DM_VK_TBUF_DIRECT	developer	Graphics			text			both							
 DM_VK_TBUF_IMAGES	developer	Diagnostics			text			both							
 DM_VK_TBUF_IMAGES_MB	developer	Memory			text			both							
 DM_VK_TBUF_RECOPY	developer	Diagnostics			text			both							
@@ -1059,7 +1062,6 @@ DM_VK_TS_LOG	developer	Diagnostics			text			both
 DM_VK_TS_PCT	developer	Diagnostics			text			both							
 DM_VK_TS_TICK	developer	Graphics			text			both							
 DM_VK_TU_UBWC_HINT	developer	Graphics			text			both							
-DM_VK_TWIN	developer	Graphics			text			both							
 DM_VK_UBWC	developer	Graphics			text			both							
 DM_VK_UB_DEFER	developer	Graphics			text			both							
 DM_VK_UB_JOIN	developer	Graphics			text			both							

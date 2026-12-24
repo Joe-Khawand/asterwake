@@ -644,6 +644,7 @@ static void shp_bind_slow(int k, uint64_t a, uint64_t n) {
 static _Atomic uintptr_t g_vp_lo = UINTPTR_MAX, g_vp_hi;
 // Keep the page walk and its stack frame off the ordinary indexed draw path.
 static __attribute__((noinline)) void sparse_buffer_need(uint64_t, uint64_t);
+extern void vka_pool_need_virtual(const void *addr, uint64_t len, const char *why);   // vka_mem.c
 static void sparse_buffer_address(uint64_t, uint64_t);
 #endif
 static inline void shp_bind(int k, uint64_t a, uint64_t n) {
@@ -4622,7 +4623,7 @@ static int sparse_prepare_map(pool_t *o, const map_req *r, int n) {
     pthread_mutex_unlock(&g_vp_mu);
     for (int i = 0; i < n; ++i) {
         const pool_t *ph = (const pool_t *)r[i].phys;
-        if (ph) mtl_pool_need(ph->mem + r[i].poff, r[i].size, "a buffer in a virtual pool");
+        if (ph) vka_pool_need_virtual(ph->mem + r[i].poff, r[i].size, "a buffer in a virtual pool");
     }
     static _Atomic uint64_t events;
     uint64_t k = atomic_fetch_add_explicit(&events, 1, memory_order_relaxed) + 1;
@@ -5954,7 +5955,7 @@ static void sparse_buffer_place(uint64_t a, uint64_t n, int record) {
     while (n) {
         uint64_t p, k = sparse_run(a, n, &p, record ? BUF_RECORD : BUF_REMAP);
         if (!k) break;
-        if (p) mtl_pool_need((const void *)(uintptr_t)p, k, "a buffer in a virtual pool");
+        if (p) vka_pool_need_virtual((const void *)(uintptr_t)p, k, "a buffer in a virtual pool");
         a += k; n -= k;
     }
 }

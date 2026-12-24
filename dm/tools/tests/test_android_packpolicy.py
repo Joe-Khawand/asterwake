@@ -72,6 +72,11 @@ class Policy(unittest.TestCase):
         out = self.run_on(*(f'queue {args}' for args, _ in cases))
         self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
 
+    def test_an_update_by_itself_waits_behind_what_runs_waits_or_was_cut_off(self):   # busy, waiting, active, requested
+        cases = [('0 0 - A', False), ('1 0 B A', True), ('0 1 - A', True), ('0 0 B A', True), ('0 0 A A', False), ('1 1 A A', False)]
+        out = self.run_on(*(f'automatic {args}' for args, _ in cases))
+        self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
+
     def test_resume_screen_is_private_and_runs_in_the_service_process(self):
         app = ET.parse(REPO / 'android/app/src/ondevice/AndroidManifest.xml').find('application')
         android = '{http://schemas.android.com/apk/res/android}'

@@ -50,6 +50,7 @@ static uint64_t vka_storage_view(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSi
     return n < view_hi - a ? n : view_hi - a;
 }
 static uint64_t need, recorded, copied;
+#define vka_pool_need_virtual mtl_pool_need
 static void mtl_pool_need(const void *p, uint64_t n, const char *why) {
     assert(!pthread_mutex_trylock(&g_vp_mu));
     pthread_mutex_unlock(&g_vp_mu);
@@ -818,6 +819,7 @@ static uint64_t nvn_pool_fin(void) { return fin; }
 static uint8_t mem[65536] __attribute__((aligned(16384)));
 static uint8_t placed[16];   // one per physical page
 static int asks;
+#define vka_pool_need_virtual mtl_pool_need
 static void mtl_pool_need(const void *p, uint64_t n, const char *why) {
     if ((const uint8_t *)p < mem || (const uint8_t *)p >= mem + sizeof mem) return;   // a virtual address: no pool there
     asks++;
@@ -914,6 +916,7 @@ int main(void) {
 #define mtl_pool_del(...)
 #define mtl_pool_add(...)
 #define mtl_pool_need(...)
+#define vka_pool_need_virtual(...)
 #define shp_bind(...)
 #define pc_use(...) check_published()
 typedef int NVNboolean;

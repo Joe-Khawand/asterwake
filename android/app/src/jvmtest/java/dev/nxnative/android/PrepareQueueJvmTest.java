@@ -31,6 +31,12 @@ public final class PrepareQueueJvmTest {
         List<String> line = new java.util.ArrayList<>(List.of("/a", "/b", "/c"));
         check(PrepareQueue.first(line, "/c") && line.equals(List.of("/c", "/a", "/b"))); // do this first
         check(!PrepareQueue.first(line, "/c") && !PrepareQueue.first(line, "/x") && line.equals(List.of("/c", "/a", "/b"))); // next already, or not waiting
+        line = new java.util.ArrayList<>(List.of("/a", "/auto1", "/auto2"));
+        PrepareQueue.add(line, "/b", p -> p.startsWith("/auto")); // what the player asks for goes before the updates
+        check(line.equals(List.of("/a", "/b", "/auto1", "/auto2")));
+        check(PrepareQueue.first(line, "/auto2"));
+        PrepareQueue.add(line, "/c", p -> p.equals("/auto1")); // (Do this first made auto2 the player's own)
+        check(line.equals(List.of("/auto2", "/a", "/b", "/c", "/auto1")));
         System.out.println("ok");
     }
 

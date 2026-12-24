@@ -51,12 +51,17 @@ layout(constant_id = 0) const bool GL_DEPTH = false;
 #ifdef ATTR
 layout(location = 0) in vec4 a;
 #endif
+#ifdef VSROWS    // the corners come from elements 20000 to 20003 of a buffer texture, read as rows
+layout(set = 0, binding = 1) uniform sampler2D t0;
+#endif
 layout(location = 0) out vec4 uv;
 void main() {
 #ifdef WORDS
     vec2 k = vec2(floatBitsToInt(a.xy));   // integers in an input declared float, as every translated shader reads them
 #elif defined ATTR
     vec2 k = a.xy;
+#elif defined VSROWS
+    int x = 20000 + gl_VertexIndex; vec2 k = texelFetch(t0, ivec2(x & 0x3FFF, int(uint(x) >> 14)), 0).xy;
 #else
     vec2 k = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1 & 1);
 #endif
@@ -104,6 +109,22 @@ void main() {
     ivec2 n = min(SIZE, ivec2(u.c.z));
     for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) b.v[y * u.c.z + x] = BITS(FETCH);
 }
+#endif
+#ifdef CSFIRST  // workgroup 0 resets the counter to 100, every workgroup adds one and marks its own word (c.xyz: the workgroups)
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { uint count, v[]; } b;
+layout(set = 0, binding = 1, std140) uniform C { uvec4 c; } u;
+void main() {
+    if (gl_WorkGroupID.x + 64u * gl_WorkGroupID.y + 4096u * gl_WorkGroupID.z == 0u) b.count = 100u;
+    atomicAdd(b.count, 1u); atomicAdd(b.v[gl_WorkGroupID.x + u.c.x * (gl_WorkGroupID.y + u.c.y * gl_WorkGroupID.z)], 1u);
+}
+#endif
+#ifdef CSROWS   // 64 elements of a buffer texture, c.y + i * c.x each, as the translator reads one it cannot tell from a 1D texture
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { uvec4 v[]; } b;
+layout(set = 0, binding = 1, std140) uniform C { ivec4 c; } u;
+layout(set = 0, binding = 2) uniform sampler2D t0;
+void main() { for (int i = 0; i < 64; i++) { int x = u.c.y + i * u.c.x; b.v[i] = floatBitsToUint(texelFetch(t0, ivec2(x & 0x3FFF, int(uint(x) >> 14)), 0)); } }
 #endif
 #ifdef CSSAMP   // the texture of slot 0 sampled at 16 coordinates c[i].xyz with compare / level c[i].w
 layout(local_size_x = 1) in;

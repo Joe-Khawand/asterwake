@@ -176,6 +176,23 @@ def verify_romfs(image, work, stage):
     os.replace(tmp, stamp)
 
 
+def mount_header(image):
+    """What write_mount's index says of the volumes, after its magic and the sizes of its tables: their stat identity and the RomFS spans"""
+    header = bytearray(struct.pack('<10Q', *image.stamp))
+    for path, start, length in image.layout:
+        header.extend(struct.pack('<QQQ', int(path != image.path), start, length))
+    return bytes(header)
+
+
+def mounted(image, out):
+    """Whether the pack folder's mount index (write_mount) was written for exactly these volumes (but for the storage's number, which Android gives anew at a restart)"""
+    want = mount_header(image)
+    try: have = (out / 'split.romfs').read_bytes()[:32 + len(want)]
+    except FileNotFoundError: return False
+    same = lambda h: (h[8:40], h[48:])   # the header less each volume's st_dev
+    return have[:16] == struct.pack('<8sQ', b'DMSPLIT1', len(image.layout)) and same(have[32:]) == same(want)
+
+
 def write_mount(image, out):
     """Publish a path-free, read-only RomFS index. The launcher supplies the selected volume."""
     entries, names = bytearray(), bytearray()
@@ -192,9 +209,7 @@ def write_mount(image, out):
         entries.extend(struct.pack('<QQIHBB', offset, size, len(names), len(name), is_file, 0))
         names.extend(name)
     header = bytearray(struct.pack('<8sQQQ', b'DMSPLIT1', len(image.layout), len(entries)+len(names), len(queue)))
-    header.extend(struct.pack('<10Q', *image.stamp))
-    for path, start, length in image.layout:
-        header.extend(struct.pack('<QQQ', int(path != image.path), start, length))
+    header.extend(mount_header(image))
     image.check()
     tmp = out / 'split.romfs.partial'
     tmp.write_bytes(header + entries + names)

@@ -36,5 +36,12 @@ final class PrepareQueue {
         return true;
     }
 
+    /** Puts a game the player asked for behind the others but before the updates that joined by themselves at the end of the line */
+    static void add(List<String> waiting, String path, java.util.function.Predicate<String> automatic) {
+        int at = waiting.size();
+        while (at > 0 && automatic.test(waiting.get(at - 1))) at--;
+        waiting.add(at, path);
+    }
+
     private PrepareQueue() {}
 }

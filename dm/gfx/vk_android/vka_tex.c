@@ -703,25 +703,6 @@ static int img_lists(const vka_img *a, VkFormat v) {   // the image's format lis
 }
 static int vl_learn(VkFormat a, VkFormat b, uint32_t w, uint32_t h);
 static pthread_mutex_t g_vlmu;
-// ---------- Twin images (DM_VK_TWIN) ----------
-// Adreno 740 gives an image up its compression (UBWC) for a format list with a format of another compression class: Ocarina of Time's R11G11B10 and RGBA8 scene targets, which
-// compute passes write as R32_UINT, Mario Kart World's and Kirby Air Riders' R11G11B10 ones, whose memory an RGBA8 texture shares. DM_VK_TWIN=1 (read once, default 0: no device
-// run yet) keeps such a large target's list as it is: each format gets an image of its own over the same storage, and the one written last is copied into another only when that
-// one is used next (twin_sync: vka_tex_get, outside a pass). wseq orders the writes. An r32ui storage view's image is a texture of its own too, of serial | TWIN_BIT, which
-// goes with the texture. The pairs that still need one image (a sampled or target view in another format) are learned in a file of their own, vk_view_formats_twin.txt.
-// ponytail: a shader that reads the texture through the pool's slot, unseen by the host, gets what that image held at its last use
-static int twin_on(void) { static int on = -1; if (on < 0) on = VKA_ENV("DM_VK_TWIN", 0); return on; }
-#define TWIN_BIT (1ull << 62)
-enum { TWIN_MIN_PX = 640 * 360 };   // smaller ones have little to gain (DM_VK_TWIN=<n> above 1: from n pixels on, for the checks on the Mac)
-static int twin_desc(const nvn_texdesc *d) {
-    return d->target == NVN_TEXTURE_TARGET_2D && d->samples <= 1 && d->depth <= 1 && (int64_t)d->width * d->height >= (twin_on() > 1 ? twin_on() : TWIN_MIN_PX) &&
-           !(d->flags & (NVN_TEXTURE_FLAGS_DISPLAY | NVN_TEXTURE_FLAGS_VIDEO_DECODE | NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET | NVN_TEXTURE_FLAGS_SPARSE | NVN_TEXTURE_FLAGS_MINIMAL_LAYOUT));
-}
-static int twin_img(const vka_img *a) { return twin_on() && a->mem && twin_desc(&a->d) && !a->par && !a->nkids && !a->rs && !a->base && !a->half && !a->is_video && !a->vpool; }
-static int twin_pair(const vka_img *a, const vka_img *b) {
-    return a != b && a->mem == b->mem && a->f.vk != b->f.vk && a->f.bpb == b->f.bpb && a->f.kind <= 2 && b->f.kind <= 2 && !compressed(&a->f) && !compressed(&b->f) &&
-           a->w == b->w && a->h == b->h && a->levels == b->levels && a->layers == b->layers && twin_img(a) && twin_img(b);
-}
 static int same_shape(const vka_img *a, const tex_t *t, const vka_fmt *f, int learn) {   // learn = 0: a diagnostic's question (vka_cap_shared), nothing learned or logged
     if (a->mem != t->mem || a->d.target != t->d.target || a->d.width != t->d.width || a->d.height != t->d.height || a->d.depth != t->d.depth || a->d.levels != t->d.levels || a->d.samples != t->d.samples) return 0;
     if ((a->d.flags | t->d.flags) & NVN_TEXTURE_FLAGS_MINIMAL_LAYOUT) {
@@ -732,7 +713,7 @@ static int same_shape(const vka_img *a, const tex_t *t, const vka_fmt *f, int le
     if (!(a->f.kind <= 2 && f->kind <= 2 && a->f.bpb == f->bpb && !compressed(&a->f) && !compressed(f))) return 0;
     int lv = img_lists(a, f->vk), lw = img_lists(a, f->view);
     if (lv && lw) return 1;
-    if (!learn || (twin_img(a) && twin_desc(&t->d))) return 0;
+    if (!learn) return 0;
     pthread_mutex_lock(&g_vlmu);   // (under g_tmu: the order vka_view takes them in)
     int learned = (!lv && vl_learn(a->f.vk, f->vk, a->w, a->h)) | (!lw && f->view != f->vk && vl_learn(a->f.vk, f->view, a->w, a->h));
     pthread_mutex_unlock(&g_vlmu);
@@ -787,7 +768,7 @@ static void vl_save(void) {   // caller holds g_vlmu
 static void vl_load(void) {   // caller holds g_vlmu
     if (g_vl_loaded) return; g_vl_loaded = 1;
     const char *t = getenv("DM_TEMP"); if (!t || !*t) return;
-    snprintf(g_vl_path, sizeof g_vl_path, "%s/vk_view_formats%s.txt", t, twin_on() ? "_twin" : "");
+    snprintf(g_vl_path, sizeof g_vl_path, "%s/vk_view_formats.txt", t);
     FILE *f = fopen(g_vl_path, "re"); if (!f) return;
     char ln[128]; int dropped = 0;
     while (g_nvl < NVL && fgets(ln, sizeof ln, f)) {
@@ -2716,36 +2697,6 @@ static void block_copy_all(VkCommandBuffer cb, vka_img *rt, vka_img *bc, int sto
         block_copy(cb, rt, bc, lv, 0, rt->layers, (VkRect2D){{0, 0}, {w ? w : 1, h ? h : 1}}, store);
     }
 }
-// Twin images (above): the twin written after im, NULL = im is up to date. Under g_tmu
-static uint64_t g_wseq;
-static vka_img *twin_newer(const vka_img *im) {
-    int lk; vka_img *best = NULL; uint64_t at = im->wseq;
-    for (vka_img *o = live_first(im->mem, &lk); o; o = live_next(o, im->mem, &lk)) if (o->wseq > at && twin_pair(im, o)) { best = o; at = o->wseq; }
-    return best;
-}
-static void twin_meet(vka_img *im) {   // a new live image
-    int lk;
-    if (twin_img(im)) for (vka_img *o = live_first(im->mem, &lk); o; o = live_next(o, im->mem, &lk)) if (twin_pair(im, o)) im->twin = o->twin = 1;
-}
-static void twin_sync(vka_img *im, VkCommandBuffer cb) {
-    vka_img *o = twin_newer(im); if (!o) return;
-    if (!cb || cb != vka_rp_cb()) return;   // (not the recording: its next use there copies)
-    if (vka_rp_is_open()) { VRED_ONCE("twin images: a texture was bound inside a pass with its newest content in another format's image: not copied (DM_VK_TWIN)"); return; }
-    if (im->m.z) img_own(im, cb);
-    VkImageCopy c[16]; uint32_t nc = 0;
-    for (uint32_t lv = 0; lv < im->levels && nc < 16; lv++) {
-        VkImageSubresourceLayers sr = {VK_IMAGE_ASPECT_COLOR_BIT, lv, 0, im->layers};
-        c[nc++] = (VkImageCopy){sr, {0, 0, 0}, sr, {0, 0, 0}, {im->w >> lv ? im->w >> lv : 1, im->h >> lv ? im->h >> lv : 1, 1}};
-    }
-    vka_barrier(cb);
-    vk.vkCmdCopyImage(cb, o->img, VK_IMAGE_LAYOUT_GENERAL, im->img, VK_IMAGE_LAYOUT_GENERAL, nc, c);   // (bit for bit: formats of one texel size)
-    vka_barrier(cb);
-    vka_img_read(o); img_written_locked(im, __FILE_NAME__, __LINE__, VKA_SUP_COPY); im->wseq = o->wseq;
-    uint64_t fence = vka_rp_fence(); if (o->last_fence < fence) o->last_fence = fence; if (im->last_fence < fence) im->last_fence = fence;
-    static uint64_t n, px, f0; uint64_t f = vka_frame(); n++; px += (uint64_t)im->w * im->h;
-    if (f >= f0 + 600) { if (f0) VLOGQ(perf, "twin images up to frame %llu: %.1f copies a frame, %.2f million pixels (DM_VK_TWIN)", (unsigned long long)f, n / (double)(f - f0), px / 1e6 / (double)(f - f0)); f0 = f; n = px = 0; }
-    static int nl; if (nl < 24) { nl++; VLOGQ(tex, "twin images: frame %llu %ux%u VkFormat %d -> %d (serial %llu -> %llu)", (unsigned long long)vka_frame(), im->w, im->h, o->f.vk, im->f.vk, (unsigned long long)(o->serial & ~TWIN_BIT), (unsigned long long)(im->serial & ~TWIN_BIT)); }
-}
 static void block_discover(vka_img *im, VkCommandBuffer cb) {   // a new live image, after its normal initial content, under g_tmu
     int is_bc = compressed(&im->f), lk;
     if (vka_nvn2() || !im->mem || !im->pool) return;
@@ -4438,7 +4389,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
     smap_ent *e = map_get(t->serial);
     if (e) {
         vka_img *im = e->im;
-        if (im) { im->last_frame = vka_frame(); img_used(im); if (im->twin) twin_sync(im, cb); }
+        if (im) { im->last_frame = vka_frame(); img_used(im); }
         uint64_t vep = im && !im->is_video && im->mem ? dm_codec_video_epoch() : 0;
         if (vep && im->vep != vep) {   // (checked again only after a video pool came or went: "Live images" above)
             uint32_t vs = 0; im->vep = vep;
@@ -4565,7 +4516,6 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             if (ucb) { tb0 = now_ns(); vka_up_point(vka_up_cur(ucb)); vka_up_end(); tb += now_ns() - tb0; }   // (an upload of many pieces, upload_mt or the helpers', checks the batch budget only here)
             atomic_fetch_add_explicit(&g_first_batch_ns, tb, memory_order_relaxed);
             if (block_candidate) block_discover(im, cb);
-            if (twin_on()) twin_meet(im);
             throttle = ucb != VK_NULL_HANDLE;
             if (t_new && rc_on()) rc_made(im, now_ns() - t_made);
         }
@@ -4575,7 +4525,6 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
                      atomic_fetch_add_explicit(&g_new_img_ns, t_made - t_scanned, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_maj, thr_majflt() - maj0, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_min, thr_minflt() - min0, memory_order_relaxed); }
     }
     if (im) { im->last_frame = vka_frame(); img_used(im); }
-    if (im && im->twin) twin_sync(im, cb);
     if (!vksm_put(&g_smap, t->serial, im) && im) { unref_locked(im); im = NULL; }
     pthread_mutex_unlock(&g_tmu);
     if (throttle) vka_up_throttle();
@@ -4812,7 +4761,6 @@ void mtl_tex_release(tex_t *t) {
     }
     smap_ent *e = map_get(t->serial); vka_img *im = e ? e->im : NULL;
     if (e) map_del(t->serial);
-    if (twin_on()) { smap_ent *te = map_get(t->serial | TWIN_BIT); vka_img *ti = te ? te->im : NULL; if (te) map_del(t->serial | TWIN_BIT); if (ti) { g_park_ok = 1; unref_locked(ti); g_park_ok = 0; } }
     cpuw_take(t->serial, 0);
     if (im) { g_park_ok = 1; unref_locked(im); g_park_ok = 0; }   // (DM_VK_IMG_PARK: the image may wait for a texture object of the same storage and shape)
     pthread_mutex_unlock(&g_tmu);
@@ -4898,8 +4846,6 @@ static void img_written_locked(vka_img *im, const char *file, int line, int kind
     if (!im->gpu_owned && idlog_serial(im->serial)) VLOG("id log: frame %llu serial %llu first GPU write (%s:%d)", (unsigned long long)vka_frame(), (unsigned long long)im->serial, file, line);
     if (imgwatch(im->serial)) { static int nl; uint64_t f0 = vka_frame(); if (im->wr_frame != f0 && nl < VKA_ENV("DM_VK_IMG_WATCH_LINES", 400)) { nl++; VLOG("img watch: frame %llu serial %llu %ux%u format %#x written at %s:%d (GPU-drawn before %d)", (unsigned long long)f0, (unsigned long long)im->serial, im->w, im->h, im->d.format, file, line, im->gpu_owned); } }
     block_changed(im);   // a direct GPU write supersedes the cached RT contents
-    { uint64_t was = im->wseq; im->wseq = ++g_wseq;
-      if (im->twin) { int lk; for (vka_img *o = live_first(im->mem, &lk); o; o = live_next(o, im->mem, &lk)) if (o->wseq >= was && twin_pair(im, o)) { atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release); break; } } }   // (the recording memo would bind a twin that is now behind)
     im->gpu_owned = 1;   // A bind reserves the image. Only gpu_written confirms a new write.
     gpr_note(im);
     { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_run = f - im->wr_frame <= VKTL_KEEP_FRAMES ? im->wr_run + 1 : 1; im->wr_prev = im->wr_frame; im->wr_frame = f; im->gpu_first = 0; }   // (vka_draw.c pass_redrawn)
@@ -5821,16 +5767,6 @@ void vka_img_view_format(vka_img *im, VkFormat f, VkCommandBuffer cb) {   // bef
 
 // A shader-image binding's view format need, when it is another uncompressed format of im's texel size that im's format list lacks: the pair is learned for every size of
 // image-intent textures (vl_formats), and need is returned for the caller to remake im with it (img_storage_upgrade). UNDEFINED: none needed, or the pair cannot be listed
-static int twin_store(const vka_img *im, VkFormat need) { return need == VK_FORMAT_R32_UINT && need != im->f.vk && im->f.kind <= 2 && !compressed(&im->f) && im->f.bpb == 4 && twin_img(im) && !img_lists(im, need); }
-// The r32ui twin of texture e's image im, up to date, or im itself. Not made inside a pass
-static vka_img *twin_r32(const treg_ent *e, vka_img *im, VkFormat need, VkCommandBuffer cb) {
-    if (!twin_store(im, need)) return im;
-    tex_t t = e->t; t.serial |= TWIN_BIT; t.d.format = NVN_FORMAT_R32UI; t.d.flags |= NVN_TEXTURE_FLAGS_IMAGE;
-    pthread_mutex_lock(&g_tmu); int have = map_get(t.serial) != NULL; pthread_mutex_unlock(&g_tmu);
-    if (!have && (!cb || vka_rp_is_open())) return im;
-    vka_img *r = vka_tex_get(&t, cb);
-    return r ? r : im;
-}
 static VkFormat img_view_learn_fmt(VkFormat need, vka_img *im) {
     if (!need || need == im->f.vk || im->f.kind > 2 || compressed(&im->f)) return VK_FORMAT_UNDEFINED;
     pthread_mutex_lock(&g_tmu); int listed = img_lists(im, need); pthread_mutex_unlock(&g_tmu);
@@ -6056,7 +5992,6 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
     if (im && e->img && im->m.z) { pthread_mutex_lock(&g_tmu); img_own(im, cb); pthread_mutex_unlock(&g_tmu); }   // (shaders write it: memory of its own first)
     if (im && e->img && !(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) { pthread_mutex_lock(&g_tmu); img_storage_upgrade(im, cb, VK_FORMAT_UNDEFINED); pthread_mutex_unlock(&g_tmu); }
     if (im && !e->img) { pthread_mutex_lock(&g_tmu); VkFormat need = sampled_need(view_fmt(e, im).view, im); if (need) img_remake(im, cb, need, 0); pthread_mutex_unlock(&g_tmu); }
-    if (im && e->img && twin_on()) { vka_img *r = twin_r32(e, im, view_fmt(e, im).vk, cb); if (r != im) { pthread_mutex_lock(&g_tmu); r->holds++; im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); im = r; } }
     if (im && e->img) { VkFormat need = img_view_learn(e, im); if (need) { pthread_mutex_lock(&g_tmu); img_storage_upgrade(im, cb, need); pthread_mutex_unlock(&g_tmu); } }
     VkImageView view = (im && !treg_dead(id, e)) ? view_of(e, im, -1, 0, VK_FORMAT_UNDEFINED, NULL) : VK_NULL_HANDLE;
     if (!view) view = g_null_view;
@@ -6083,7 +6018,7 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
                   (unsigned long long)e->t.serial, why, (unsigned long long)im->serial, im->mode, im->gpu_owned);
     }
     im_unhold_locked(im);
-    if (im && e->img) { uint64_t ws = im->wseq; pthread_mutex_unlock(&g_tmu); vka_img_written(im, VKA_SUP_BIND); pthread_mutex_lock(&g_tmu); im->wseq = ws; }   // an image registration: shaders write it (vka_tex_id_view)
+    if (im && e->img) { pthread_mutex_unlock(&g_tmu); vka_img_written(im, VKA_SUP_BIND); pthread_mutex_lock(&g_tmu); }   // an image registration: shaders write it (vka_tex_id_view)
     *ii = (VkDescriptorImageInfo){VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_GENERAL};
     *w = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = e->img ? 2 : 0, .dstArrayElement = (uint32_t)id, .descriptorCount = 1,
                                 .descriptorType = e->img ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = ii};
@@ -6851,7 +6786,6 @@ static VkImageView id_view_ex(int id, VkCommandBuffer cb, uint8_t dim, int stora
         ovr = class_twin(vf.vk, want);
         if (!ovr || vf.kind > 2) { pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); return VK_NULL_HANDLE; }
     }
-    if (storage && twin_on()) { vka_img *r = twin_r32(&e, im, ovr ? ovr : vf.vk, cb); if (r != im) { pthread_mutex_lock(&g_tmu); r->holds++; im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); im = r; } }   // (DM_VK_TWIN)
     if (!storage && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT) { pthread_mutex_lock(&g_tmu); VkFormat x = sampled_need(ovr ? ovr : vf.view, im); if (x) img_remake(im, cb, x, 0); pthread_mutex_unlock(&g_tmu); }   // (tex_id_pending ended the pass)
     VkFormat need = storage ? img_view_learn_fmt(ovr ? ovr : vf.vk, im) : VK_FORMAT_UNDEFINED;   // (a storage view in a format the image's list lacks: learned, the image remade below)
     if (storage && im->m.z) { pthread_mutex_lock(&g_tmu); img_own(im, cb); pthread_mutex_unlock(&g_tmu); }   // (a shader image: memory of its own before the draw writes it; vka_tex_id_storage_pending ended the pass)
@@ -7027,16 +6961,11 @@ static VkFormat sampled_format(const treg_ent *e, const vka_img *im, uint8_t dim
     vka_fmt f = view_fmt(e, im); int want = dim & DMSH_VK_DIM_SINT ? 2 : dim & DMSH_VK_DIM_UINT ? 1 : 0, have = f.kind == 1 ? 1 : f.kind == 2 ? 2 : 0;
     return f.kind > 2 ? VK_FORMAT_UNDEFINED : want == have ? f.view : class_twin(f.vk, want);
 }
-static int twin_behind(uint64_t serial) {   // the texture's image, or its r32ui twin, waits for a copy (outside the pass). Under g_tmu
-    if (!twin_on()) return 0;
-    smap_ent *a = map_get(serial), *b = map_get(serial | TWIN_BIT);
-    return (a && a->im && a->im->twin && twin_newer(a->im)) || (b && b->im && twin_newer(b->im));
-}
 int vka_tex_id_storage_pending(int id) {
     pthread_mutex_lock(&g_tmu);
     const treg_ent *te = direct_texture(id);
     smap_ent *e = id > 0 && te && te->t.serial ? map_get(te->t.serial) : NULL;
-    int r = e && e->im && ((!(e->im->usage & VK_IMAGE_USAGE_STORAGE_BIT) && storage_able(e->im, VK_FORMAT_UNDEFINED) && !e->im->holds) || e->im->m.z || twin_behind(te->t.serial));   // (a zero-shared image gets memory of its own: outside the pass too)
+    int r = e && e->im && ((!(e->im->usage & VK_IMAGE_USAGE_STORAGE_BIT) && storage_able(e->im, VK_FORMAT_UNDEFINED) && !e->im->holds) || e->im->m.z);   // (a zero-shared image gets memory of its own: outside the pass too)
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
@@ -7056,7 +6985,6 @@ static int tex_id_pending(int id, uint8_t dim, int sampled) {
             r = sampled_need(sampled_format(te, e->im, dim), e->im) != VK_FORMAT_UNDEFINED;   // (remade with that view format)
             if (r) e->im->no_view++;   // (counted: a binding that never gets that far must not end a pass at every draw)
         }
-        if (!r && e && e->im && e->im->twin && twin_newer(e->im)) r = 1;   // (DM_VK_TWIN)
     }
     pthread_mutex_unlock(&g_tmu);
     return r;

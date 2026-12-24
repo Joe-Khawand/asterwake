@@ -235,6 +235,7 @@ A capture name without a `/` is looked up in the captures folder. By hand: `adb 
 |---|---|
 | `--warm n` | n replays in one process, each after the one before: the first builds images and pipelines, the later ones show the steady state (use these for timing) |
 | `--repeat n` | n replays, each in a fresh process |
+| `--sets <file>` | one line a replay, `<name> KEY=VALUE ...` or `<name> -`: live switches compared on the same frame in one process, in the order of the lines. The first line only warms up. A set is named in the output before it is used |
 | `--png <path>`, `--no-png` | where the presented image goes (default `<capture>.replay<n>.png` beside the capture), or none |
 | `--list` | the textures the frame's records name, with their images (serial, size, VkFormat, GPU-written) |
 | `--dump <serial>,…` | PNGs of those textures' level 0 after the last replay (`<capture>.r<n>_<serial>.png`) |

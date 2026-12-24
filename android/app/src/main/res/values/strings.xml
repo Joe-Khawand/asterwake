@@ -147,13 +147,10 @@
     <string name="home_ported_from_eden_gpl_3">Ported from Eden (GPL-3.0-or-later). Lossless.dll is yours; it is never part of the app.</string>
     <string name="home_reading_the_game_files">Reading the game files…</string>
     <string name="home_ready">Ready</string>
-    <string name="home_ready_game_code_update_paused">Ready · game code update paused</string>
-    <string name="home_ready_game_code_update_waits">Ready · game code update waits</string>
-    <string name="home_ready_game_code_update_stopped">Ready · game code update stopped, tap to retry</string>
-    <string name="home_ready_shaders_need_one_update">Ready · shaders need one update</string>
-    <string name="home_ready_update">Ready · update</string>
-    <string name="home_ready_updating_game_code">Ready · updating game code</string>
-    <string name="home_ready_updating_shaders">Ready · updating shaders</string>
+    <string name="home_ready_game_code_update_paused">You can play now · game code update paused</string>
+    <string name="home_ready_shaders_need_one_update">You can play now · shaders need one update</string>
+    <string name="home_ready_updating_game_code">You can play now · updating game code</string>
+    <string name="home_ready_updating_shaders">You can play now · updating shaders</string>
     <string name="home_remakes_what_does_not_fit">Remakes what does not fit</string>
     <string name="home_remove">Remove</string>
     <string name="home_remove_from_list">Remove from list</string>
@@ -976,8 +973,8 @@
 
     <!-- text of the classes without Android (Words.s): Prepare progress, Readiness report, Recommend, Storage, notices -->
     <string name="prepare_shaders_up_to_date">Shaders up to date</string>
-    <string name="prepare_ready_u00b7_checking_shaders_u2026">Ready \u00b7 checking shaders\u2026</string>
-    <string name="prepare_ready_u00b7_older_shaders">Ready \u00b7 older shaders</string>
+    <string name="prepare_ready_u00b7_checking_shaders_u2026">You can play now · checking shaders\u2026</string>
+    <string name="prepare_ready_u00b7_older_shaders">You can play now · older shaders</string>
     <string name="prepare_the_whole_set_can_come">The whole set can come from a computer with Import a library.</string>
     <string name="prepare_update_shaders_builds_the_whole">Update shaders builds the whole set now, which takes a while: keep the phone charging. Later: the game page \u203a Files and mods \u203a Prepare again.</string>
     <string name="prepare_the_ones_it_has_stay">"The ones it has stay as they were made; Update shaders makes them all again with this version. "</string>
@@ -1000,9 +997,11 @@
     <string name="game_handheld">Handheld</string>
     <string name="game_docked">Docked</string>
     <string name="game_console_mode">TV or handheld</string>
-    <string name="game_auto_size_small">The game starts with the smaller picture, because the full one was too slow on this device. Choose Docked for the full picture.</string>
-    <string name="game_auto_size_full">The game starts with the full picture.</string>
-    <string name="game_auto_size_open">If the full picture is too slow on this device, the game gets a smaller one by itself, never while you play.</string>
+    <string name="game_fast_or_sharp">Fast or Sharp</string>
+    <string name="game_size_sharp">Sharp</string>
+    <string name="game_size_fast">Fast</string>
+    <string name="game_size_note">Fast draws a smaller picture and scales it up, so the game runs faster. Sharp draws the full picture.</string>
+    <string name="game_size_room">This game had room to spare on Fast. Try Sharp for the full picture.</string>
     <string name="game_hold_resolution">Hold full resolution</string>
     <string name="game_hold_resolution_note">Keeps the 3D scene at its full size where the game would shrink it. Automatic does so in games where it works. Applies at the next start.</string>
     <string name="game_changed">Changed</string>
@@ -1120,13 +1119,11 @@
     <!-- tile states -->
     <string name="home_checking">Checking…</string>
     <string name="home_preparing">Preparing…</string>
-    <string name="home_ready_shader_update_waits">Ready · shader update waits for the other game\'s preparing</string>
-    <string name="home_ready_shader_update_starting">Ready · shader update starting</string>
-    <string name="home_ready_shader_update_paused">Ready · shader update paused</string>
+    <string name="home_ready_shader_update_paused">You can play now · shader update paused</string>
 
     <!-- more labels and states -->
-    <string name="home_preparing_not_finished">Preparing not finished</string>
-    <string name="home_needs_preparing">Needs preparing</string>
+    <string name="home_preparing_not_finished">Preparing isn\'t finished: continue it to play</string>
+    <string name="home_needs_preparing">Needs preparing before you can play</string>
     <string name="home_no_pack">No pack</string>
     <string name="home_pack_unfinished">Pack unfinished</string>
 
@@ -1855,9 +1852,14 @@
     <string name="groups_getting_ready">Getting ready, %1$s</string>
     <string name="groups_needs_access">Needs file access to be read</string>
     <string name="groups_paused">Paused at %1$s</string>
-    <string name="groups_update_running">Updating in the background, %1$s. You can play now</string>
-    <string name="groups_update_paused">Update paused at %1$s. You can play now</string>
-    <string name="groups_update_waiting">Update waits for its turn. You can play now</string>
+    <string name="state_play">You can play now</string>
+    <string name="state_update_paused">Update paused at %1$s</string>
+    <string name="state_after">Updates after %1$s</string>
+    <string name="state_gets_ready_after">Gets ready after %1$s</string>
+    <string name="state_soon">Update starts in a moment</string>
+    <string name="state_after_game">Updates when you stop playing</string>
+    <string name="state_tap">Tap to update</string>
+    <string name="state_offer">Update available</string>
     <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">Controls and sound</string>
     <string name="groups_files_mods">Files and mods</string>

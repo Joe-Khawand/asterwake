@@ -448,7 +448,8 @@ final class GameSettings {
 
         // ---- Picture ----
         if (prof == null || prof.modes() == null)   // Console mode; a game whose Resolution is the two choices Docked and Handheld (Profile.modes) has them there
-            picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(Profile.autoMode(prof) && Prefs.opMode(a, id) < 0 ? Tx.s(R.string.game_automatic) : Profile.modeName(modeIndex(a, prof, id))).note(autoSizeNote(a, prof, id)).chevron(a));
+            picture.add(Profile.autoMode(prof) ? new Ui.Setting(a, "📺", Tx.s(R.string.game_fast_or_sharp), v -> pictureSize(a, g, again)).value(pictureSizeName(a, id)).note(pictureSizeNote(a, id)).chevron(a)
+                                               : new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(Profile.modeName(modeIndex(a, prof, id))).chevron(a));
         int sceneHold = Prefs.sceneHold(a, id);
         picture.add(new Ui.Setting(a, "🔒", Tx.s(R.string.game_hold_resolution), v -> holdResolution(a, g, again)).value(Tx.s(sceneHold < 0 ? R.string.game_automatic : sceneHold == 1 ? R.string.game_on : R.string.game_off)).note(Tx.s(R.string.game_hold_resolution_note)).chevron(a));
         List<ResPresets.Preset> rps = ResPresets.presets(prof);
@@ -1305,18 +1306,27 @@ final class GameSettings {
     private static int modeIndex(MainActivity a, Profile p, String id) { int m = Prefs.opMode(a, id); return m >= 0 ? 1 - m : defaultModeIndex(a, p, id); }
     private static int defaultModeIndex(MainActivity a, Profile p, String id) { return p == null ? 0 : 1 - p.startMode(Prefs.startWindow(a, id)); }
 
-    /** Under TV or handheld while it is automatic: the picture the game starts with, and how to get the full one; null when the player or a profile chose */
-    static String autoSizeNote(android.content.Context c, Profile p, String id) {
-        if (!Profile.autoMode(p) || Prefs.opMode(c, id) >= 0) return null;
-        int small = Prefs.autoSmall(c, id);
-        return Tx.s(small == 1 ? R.string.game_auto_size_small : small == 0 ? R.string.game_auto_size_full : R.string.game_auto_size_open);
+    /** Fast or Sharp, for a game without a profile written by hand: Sharp, Fast, and Handheld where an earlier version set it */
+    static String[] pictureSizes(android.content.Context c, String id) {
+        String sharp = Tx.s(R.string.game_size_sharp), fast = Tx.s(R.string.game_size_fast);
+        return Prefs.sizeChoice(c, id) == 2 ? new String[] {sharp, fast, Profile.modeName(1)} : new String[] {sharp, fast};
+    }
+    static String pictureSizeDefault(android.content.Context c, String id) { return Tx.s(R.string.game_default_value, pictureSizes(c, id)[Prefs.pictureNote(c, id) & 1]); }
+    private static String pictureSizeName(android.content.Context c, String id) { int k = Prefs.sizeChoice(c, id); return pictureSizes(c, id)[k < 0 ? Prefs.pictureNote(c, id) & 1 : k]; }
+    /** What the two are; for a game that starts Fast by itself and had room to spare, the hint to try Sharp */
+    static String pictureSizeNote(android.content.Context c, String id) { return Tx.s(Prefs.sizeChoice(c, id) < 0 && Prefs.pictureNote(c, id) == 3 ? R.string.game_size_room : R.string.game_size_note); }
+
+    private static void pictureSize(MainActivity a, Game g, Runnable done) {   // DM_AUTO_MODE at the next start (Prefs.sizeChoice)
+        int own = Prefs.sizeChoice(a, g.titleId);
+        choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_fast_or_sharp), g.name), pictureSizes(a, g.titleId), pictureSizeDefault(a, g.titleId), own >= 0, Math.max(own, 0),
+               v -> Prefs.sizeChoice(a, g.titleId, v == null ? -1 : v), done);
     }
 
     private static void consoleMode(MainActivity a, Game g, Runnable done) {   // DM_OPMODE at the next start (Prefs.opMode); the first choice goes back to the profile's mode
         Profile p = Profile.of(g.titleId);
         int own = Prefs.opMode(a, g.titleId);
         choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_console_mode), g.name), new String[] {Profile.modeName(0), Profile.modeName(1)},
-               Tx.s(R.string.game_default_value, Profile.autoMode(p) ? Tx.s(R.string.game_automatic) : Profile.modeName(defaultModeIndex(a, p, g.titleId))), own >= 0, own >= 0 ? 1 - own : 0,
+               Tx.s(R.string.game_default_value, Profile.modeName(defaultModeIndex(a, p, g.titleId))), own >= 0, own >= 0 ? 1 - own : 0,
                v -> Prefs.opMode(a, g.titleId, v == null ? -1 : 1 - v), done);
     }
 

@@ -2369,3 +2369,6 @@ out:
 #include "vka_spv_vstore.inc"
 #include "vka_spv_rawgroup.inc"
 #include "vka_spv_wordidx.inc"
+#include "vka_spv_demote.inc"
+#include "vka_spv_first.inc"
+#include "vka_spv_rows.inc"

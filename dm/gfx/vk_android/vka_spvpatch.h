@@ -20,6 +20,21 @@ int vka_spv_subgroup_rows(const uint32_t *w, size_t nw);
 // 1 when a compute module decodes sRGB and stores the result opaque: it holds the decode's constants (0.04045, 1 / 12.92, 1 / 1.055, 2.4) and not the encode's (0.0031308),
 // and the last component of every texel it writes is the constant 1. For a network known by its interface to scale one image into another (vka_draw.c ndsr_iface)
 int vka_spv_srgb_opaque(const uint32_t *w, size_t nw);
+// Whether the first invocation of the first workgroup of a compute module sets up memory for the other workgroups (vka_spv_first.inc, DM_VK_FIRST_GROUP)
+int vka_spv_first_group(const uint32_t *w, size_t nw);
+// A module whose 2D texture slots read only as rows of 16384 texels are uniform texel buffers instead (vka_spv_rows.inc, DM_VK_TBUF_DIRECT): malloc'd (*out_nw words), their bindings in
+// slots (*nslots, at most max). only: take no other binding than those nonly (NULL: any). NULL: no such slot, or the module was not understood
+uint32_t *vka_spv_rows(const uint32_t *w, size_t nw, const uint16_t *only, int nonly, uint16_t *slots, int max, int *nslots, size_t *out_nw);
+// The other workgroups of a dispatch of x, y, z: up to three boxes {base x, y, z, count x, y, z} that with workgroup 0 cover it once. Returns how many
+static inline int vka_after_first_group(uint32_t x, uint32_t y, uint32_t z, uint32_t box[3][6]) {
+    int n = 0;
+    #define BOX(...) do { const uint32_t b_[6] = {__VA_ARGS__}; for (int k_ = 0; k_ < 6; k_++) box[n][k_] = b_[k_]; n++; } while (0)
+    if (x > 1) BOX(1, 0, 0, x - 1, 1, 1);
+    if (y > 1) BOX(0, 1, 0, x, y - 1, 1);
+    if (z > 1) BOX(0, 0, 1, x, y, z - 1);
+    #undef BOX
+    return n;
+}
 // Each scalar shuffle of lane (SubgroupLocalInvocationId & ~31) | k, k a constant under 32, as broadcasts of lanes k and 32 + k and a select on the half: right only where
 // the subgroup has exactly 64 lanes (vka_spv_bcast.c). A malloc'd copy (*out_nw words, *sites the shuffles rewritten); NULL with err empty when the module has none, NULL
 // with the reason in err when it cannot be read
@@ -92,6 +107,9 @@ uint32_t *vka_spv_lowbits(const uint32_t *w, size_t nw, size_t *out_nw, int *fol
 // The storage buffer word indices (T + 4k) >> 2 of a module as (T >> 2) + k, so that Turnip reads neighbouring words together (vka_spv_wordidx.inc, DM_VK_WORDIDX = mode):
 // the same words. A malloc'd copy (*sites indices); NULL: nothing to change
 uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *sites);
+// A pixel shader's early discards ahead of implicit derivatives (texture levels) made demotions to a helper invocation, which stays in its quad for its neighbours
+// (vka_spv_demote.inc, DM_VK_KILL_DEMOTE): a malloc'd copy (*out_nw words, *changed discards); NULL with err empty: nothing to do, else why the module was not read
+uint32_t *vka_spv_kill_demote(const uint32_t *w, size_t nw, size_t *out_nw, int *changed, char *err, size_t errn);
 // A vertex module that reads through physical storage pointers, with every load and calculation of a block placed right before its first user (vka_spvpatch.c):
 // malloc'd (*out_nw == nw words, the same instructions), NULL when it is another kind of module, writes anything but its own variables or is in that order already
 uint32_t *vka_spv_sink(const uint32_t *w, size_t nw, size_t *out_nw);

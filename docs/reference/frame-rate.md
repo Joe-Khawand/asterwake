@@ -120,12 +120,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 
 - **Symptom:** a game without a profile got slower after the app had put it in handheld mode by itself. Kirby Air Riders: about 28 fps with its old profile, 23 without, at 500 to 600 draws a frame.
 - **Cause:** the automatic console mode took handheld mode (and graphics scale 2) as the smaller picture and never compared. Kirby draws its scene at 1920x1080 there and at 1536x864 docked.
-- **Fix:** `DM_AUTO_MODE` picks the picture by speed (`dm/host/oe_auto.h`): full (docked) or smaller (handheld at graphics scale 2, its scene held at full size). The target is the period the game itself asks for: 33.3 ms for 30 fps, 16.7 ms for 60.
-  - First start: full. If a Switch 2 game's title needs more than 35 % of the period on the GPU, the game goes to the smaller picture at the next three frames without a 3D scene. Only down, once, and only until the stick was held over for 5 s in a 3D scene. Where most of the device's other Switch 2 games (at least two) needed the smaller picture, the title's cost is not waited for. The start itself stays full: before a game draws, nothing says how large its scenes are, and the smaller picture is the larger scene in Kirby Air Riders.
-  - Next starts: twelve 5 s windows of play decide. Full becomes smaller when 30 % of them are over 105 % of the period, and is then not tried again by the same app build and driver. Smaller becomes full when 90 % of them need half the period or less.
-  - Full stays when its scene is about 960x540 or less, or when the smaller picture's scene has not at least 30 % fewer pixels. A build that raises `OA_RULE` looks at every game again. A mode the player picks wins.
-- **Check:** `t_oe`. In the log: `oe: automatic picture size: the smaller picture from the next start on` with the GPU time and the pixels of both, and `the smaller picture now` when it changes before play.
-- **Open:** no device run yet. The 35 % and 50 % are estimates. A game played by touch or buttons alone never counts as played: it can still change in a loading screen of its first start, and learns nothing for the next one.
+- **Fix:** two pictures (`DM_AUTO_MODE`, `dm/host/oe_auto.h`): Fast is handheld at graphics scale 2 and Sharp is docked, both with the scene held at full size. Switch 2 games start Fast, Switch 1 games Sharp. Game settings > Fast or Sharp changes it per game, and that choice always wins. Speed never changes the picture.
+  - One thing is learned about a game: which of the two draws less, by the largest 3D scene in play (the stick held over for 5 s in a 3D scene), used from the next start on. A Fast scene over 1280x720 (Kirby Air Riders) or well under 960x540 (PRAGMATA, 640x360) makes the next start Sharp. Sharp then stays when its scene is about 960x540 or less, or when Fast has not at least 30 % fewer pixels; else the game goes back to Fast for good.
+  - When at least 60 windows of 5 s of play at Fast had room for Sharp, all but one in 60, the settings suggest Sharp. Nothing changes by itself.
+  - Notes of the rules before (Dev 789, by speed) do not count, only their hold does.
+  - A Docked choice made before is Sharp now. A Handheld choice made before keeps its size (graphics scale 0) and is listed until the player picks another.
+- **Check:** `t_oe`. In the log: `oe: picture Fast, the next start Sharp`, with the pixels of both.
+- **Open:** no device run yet. That 60 % of the GPU time grows with the pixels (for the suggestion) is an estimate. A game played by touch or buttons alone learns nothing and keeps its first picture. Kirby Air Riders and PRAGMATA run Fast once, at the first start.
 - **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md).
 
 ### A game's own dynamic resolution on top of the automatic console mode (Android)

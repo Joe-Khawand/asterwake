@@ -713,12 +713,12 @@ final class ShaderLibs {
     }
 
     /**
-     * A game card's state while a background shader update runs (MainActivity's card, from the update's job): "Ready · updating shaders 1,234 / 22,852 · about 12 min
-     * left", "Ready · shader update paused 1,234 / 22,852", or without the count while the job has none yet. eta: Job.etaText ("" while unknown)
+     * A game card's state while a background shader update runs (MainActivity's card, from the update's job): "You can play now · updating shaders 1,234 / 22,852 · about 12 min
+     * left", "You can play now · shader update paused 1,234 / 22,852", or without the count while the job has none yet. eta: Job.etaText ("" while unknown)
      */
     static String updatingText(Locale l, long done, long total, String eta, boolean paused) {
         String count = total > 0 ? String.format(l, " %,d / %,d", Math.min(done, total), total) : "";
-        return (paused ? Words.s("home_ready_shader_update_paused", "Ready · shader update paused") : Words.s("home_ready_updating_shaders", "Ready · updating shaders")) + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
+        return (paused ? Words.s("home_ready_shader_update_paused", "You can play now · shader update paused") : Words.s("home_ready_updating_shaders", "You can play now · updating shaders")) + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
     }
 
     /** {@link #minutes} in words; n 0: the game's shader count is not known yet, so no number is promised */

@@ -33,6 +33,19 @@ class HomeWork(unittest.TestCase):
         self.assertIn('HomeWork.says(Ondevice.tileState(), ready, asks)', home)
         self.assertIn('boolean asks = buildsFirst(this, g);', (SRC / 'MainActivity.java').read_text())
 
+    def test_every_language_says_the_same_things(self):
+        keys = ['state_play', 'state_update_paused', 'state_after', 'state_gets_ready_after', 'state_soon', 'state_after_game', 'state_tap', 'state_offer']
+        files = [f for f in (APP / 'main/res').glob('values*/strings.xml')]
+        self.assertGreater(len(files), 16)
+        for f in files:
+            text = f.read_text(encoding='utf-8')
+            have = {k: re.search(r'<string name="%s">(.+?)</string>' % k, text) for k in keys}
+            self.assertEqual([k for k in keys if not have[k]], [], f)
+            for k in ('state_update_paused', 'state_after', 'state_gets_ready_after'):
+                self.assertIn('%1$s', have[k].group(1), f)
+            older = re.search(r'<string name="prepare_ready_u00b7_older_shaders">(.+?)</string>', text).group(1)
+            self.assertTrue(older.startswith(have['state_play'].group(1) + ' '), f)   # a state that is one whole text begins with the same words
+
 
 if __name__ == '__main__':
     unittest.main()
