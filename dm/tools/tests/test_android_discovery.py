@@ -116,7 +116,28 @@ class Discovery(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'survey tools changed'):
                 android_profile.discover(self.profiles, TITLE, 0, self.exe, self.rom, [self.base], {}, can_create=False)
             self.assertEqual(self.discover().get('survey_revision'), 'updated')
-        self.assertFalse(g.table('split.tsv').exists())
+
+    def test_newer_tools_with_the_same_survey_keep_the_split(self):
+        g = self.discover()
+        tables = {n: f'published {n}' for n in ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv', 'split.tsv')}
+        def publish():
+            for n, text in tables.items(): g.table(n).write_text(text)
+        publish()
+        android_profile.replace_value(g, 'mem_used', '0x5000000')   # written after the survey (refine_memory)
+        inputs = android_profile.game.Game(g.dir)
+        with mock.patch.object(android_profile, 'generator_revision', return_value='updated'): new = self.discover()
+        self.assertEqual({n: g.table(n).read_text() for n in tables}, tables)
+        shader = lambda x: [r for r in x.rows if r[0].startswith(('nvn_', 'shader_'))]
+        self.assertEqual((new.get('survey_revision'), shader(new)), ('updated', shader(inputs)))
+        # the split found NVN shaders where the survey could not tell: that stays known
+        with mock.patch.object(android_profile, 'renderer', return_value='unknown'), mock.patch.object(android_profile, 'generator_revision', return_value='unsure'):
+            self.assertEqual(self.discover().get('graphics'), 'nvn')
+        self.assertTrue(g.table('split.tsv').exists())
+        # another answer for the shaders: they are split again
+        android_profile.replace_value(g, 'shader_groups', '/=elsewhere')
+        with mock.patch.object(android_profile, 'generator_revision', return_value='later'): self.discover()
+        self.assertFalse(g.table('split.tsv').exists() or g.table('pso_pairs.tsv').exists())
+        self.assertNotEqual(g.table('shader_map.tsv').read_text(), tables['shader_map.tsv'])
 
     def test_shader_key_range_only_for_new_packs(self):
         g = self.discover()
@@ -223,8 +244,9 @@ class Discovery(unittest.TestCase):
                     self.assertEqual(run('--keep-code'), 4, log.read_text())
                     self.assertIn('survey tools changed', log.read_text())
                     self.assertEqual(run('--code-only'), 0, log.read_text())
-                    self.assertFalse(g.table('split.tsv').exists())
-                    # the launcher's code update after a survey-tools change: its pack step (with shaders) must ask for the split again (exit 4), not stop on the emptied map
+                    self.assertEqual(g.table('split.tsv').read_text(), 'completed split')   # the same survey: its split stays
+                    g.table('split.tsv').unlink()
+                    # the launcher's code update after a survey that differs for the shaders: its pack step (with shaders) must ask for the split again (exit 4), not stop on the emptied map
                     cache = self.root / 'empty-cache'; cache.mkdir(exist_ok=True)
                     args = [dump, '--out', out, '--keep-code', '--in-process', '--shader-cache', cache]
                     self.assertEqual(pack_android.run_in_process(REPO / 'scripts/pack_android.py', args, {'DM_GAMES_DIR': str(profiles)}, log), 4, log.read_text())

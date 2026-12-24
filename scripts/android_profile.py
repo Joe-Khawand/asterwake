@@ -67,6 +67,16 @@ def generator_revision():
     return android_survey_revision.equivalent(h.hexdigest())
 
 
+SPLIT_ROWS = ('survey_key', 'split_index', 'source_build', 'build', 'modules')   # what the shader split reads of the survey, besides the nvn_* and shader_* rows and the graphics
+
+
+def keeps_split(old, new):
+    """Whether the shader split published for the survey old is also the one of new, a survey of the same dump by other survey tools: the rows the split and its library are made from are the same"""
+    def rows(g): return [(k, v) for k, v in g.rows if k in SPLIT_ROWS or k.startswith(('nvn_', 'shader_'))]
+    was, now = old.get('graphics'), new.get('graphics')
+    return old.table('split.tsv').is_file() and rows(old) == rows(new) and (was == now or (was, now) == ('nvn', 'unknown'))   # (split_android.py publish: NVN shaders found)
+
+
 def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create, split_index=None):
     if app >> 48 not in (0x0100, 0x0400): raise ValueError(f'{app:016X}: automatic preparation requires a Switch or Switch 2 program ID')
     npdm = exe / 'main.npdm'
@@ -151,9 +161,15 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create,
             if existing.get('survey_revision', '') != version_key:
                 # An APK update re-surveys this build. Invalidate the split first. If interrupted,
                 # the previous revision in game.tsv will cause another survey on the next rewrite.
-                existing.table('split.tsv').unlink(missing_ok=True)
-                existing.table('pso_pairs.tsv').unlink(missing_ok=True)
-                for n in pg.EMPTY_TABLES: os.replace(staged / n, existing.table(n))
+                # A split of the same rows stays: the tools' own source is in the revision, and a changed comment there made every game split and translate again (Dev 790).
+                new = game.Game(staged)
+                if keeps_split(existing, new):
+                    if new.get('graphics') != existing.get('graphics'): replace_value(new, 'graphics', existing.get('graphics'))
+                    print(f'{path.name}: surveyed again by newer tools with the same result for its shaders: the shader split stays', flush=True)
+                else:
+                    existing.table('split.tsv').unlink(missing_ok=True)
+                    existing.table('pso_pairs.tsv').unlink(missing_ok=True)
+                    for n in pg.EMPTY_TABLES: os.replace(staged / n, existing.table(n))
                 os.replace(staged / 'game.tsv', existing.table('game.tsv'))
     return verified(path)
 
