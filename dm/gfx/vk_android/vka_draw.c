@@ -1536,7 +1536,7 @@ static int ubo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
         vka_span s; if (!vka_scratch(sz, V.ub_align, &s)) return 0;
         int known = vka_tex_gw_read(addr, sz, s.ptr);
         if (!known && !cpu_read(addr, s.ptr, (size_t)sz)) memset(s.ptr, 0, (size_t)sz);
-        if (!known) late_host(LH_INLINE, addr, addr, sz);
+        if (!ub_shadow_owned(&UB, addr, sz)) late_host(LH_INLINE, addr, addr, sz);   // (vka_tex_gw_read takes the CPU's bytes too)
         if (V.ub_shadows) {
             if (known && ub_shadow_owned(&UB, addr, sz)) ub_spans[ub_memo_put(&ub_shadows, addr, sz)] = s;
         } else { ub_shadow.valid = 1; ub_shadow.m_seq = ub_shadow.seq; ub_shadow.addr = addr; ub_shadow.size = sz; ub_shadow.span = s; }
@@ -1613,8 +1613,8 @@ static void late_hit(const lw_rec *r, uint32_t off, uint32_t was, uint32_t now, 
     float f[2]; memcpy(&f[0], &was, 4); memcpy(&f[1], &now, 4);
     if (r->host) {
         static const char *const what[] = {"constants gathered from pages apart", "constants under inline updates", "constants copied for their alignment", "indices", "a draw count", "bindings read from memory", "a texture"};
-        VRED("host copy too early: frame %llu fence %llu %s (%#llx) addr %#llx+%#x of %#x: %08x -> %08x (%g -> %g), %u words written by the game before its gate opened, %.2f ms after the copy; time %u for this one", (unsigned long long)r->frame,
-             (unsigned long long)r->fence, what[r->binding], (unsigned long long)r->key, (unsigned long long)r->addr, off, r->n, was, now, f[0], f[1], words, (double)(now_ns() - r->ns) / 1e6, n);
+        VRED("host copy too early: frame %llu fence %llu %s (%#llx) addr %#llx+%#x of %#x: %08x -> %08x (%g -> %g), %u words written before its gate opened%s, %.2f ms after the copy; time %u for this one", (unsigned long long)r->frame,
+             (unsigned long long)r->fence, what[r->binding], (unsigned long long)r->key, (unsigned long long)r->addr, off, r->n, was, now, f[0], f[1], words, lw_is_gpu(r->addr + off) ? " (the GPU writes in this block too)" : "", (double)(now_ns() - r->ns) / 1e6, n);
         return;
     }
     VLOG("late write: frame %llu fence %llu shader %016llx stage %d binding %d addr %#llx+%#x of %#x: %08x -> %08x (%g -> %g), %u words changed within %.2f ms of recording; change %u of this binding", (unsigned long long)r->frame,

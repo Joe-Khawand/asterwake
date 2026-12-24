@@ -25,5 +25,6 @@ int main(void) {
     // What the host copied behind it is too old if the game wrote it before the opening, and fine after; without a closed gate nothing is kept
     BEHIND(384, 64, 15, 5, 1); BEHIND(448, 64, 16, 5, 1); m[384] = 3; lw_gate(5, rd, hit); m[448] = 4; assert(hits == 6 && g_host && g_key == 15 && LW.early == 1);
     BEHIND(384, 64, 17, 0, 1); BEHIND(384, 64, 18, 5, 0); m[384] = 4; lw_commit(12); lw_check(12, rd, hit); assert(hits == 7 && g_key == 18 && LW.hosts == 2 && !LW.held);   // gate 5 is open: its own copy counts
+    lw_gpu((uint64_t)(uintptr_t)&m[512], 4); BEHIND(512, 256, 19, 6, 1); m[520] = 1; lw_gate(6, rd, hit); assert(hits == 8 && g_host && g_key == 19);   // beside an inline update of the same block
     puts("late write: ok");
 }

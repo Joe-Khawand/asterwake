@@ -51,9 +51,9 @@ static inline void lw_commit(uint64_t fence) {
     if (r) { *LW.tail = r; LW.tail = &last->next; }
     pthread_mutex_unlock(&LW.mu);
 }
-static inline uint32_t lw_diff(const lw_rec *r, const uint8_t *now, uint32_t *at, uint32_t *was, uint32_t *is) {   // the words that changed, not by the GPU
+static inline uint32_t lw_diff(const lw_rec *r, const uint8_t *now, uint32_t *at, uint32_t *was, uint32_t *is) {   // the words that changed, not by the GPU (a host copy: any, as the inline update that made it marks its block)
     uint32_t words = 0; if (!memcmp(now, r->data, r->n)) return 0;
-    for (uint32_t o = 0; o < r->n; o += 4) if (memcmp(now + o, r->data + o, 4) && !lw_is_gpu(r->addr + o) && !words++) *at = o;
+    for (uint32_t o = 0; o < r->n; o += 4) if (memcmp(now + o, r->data + o, 4) && (r->host || !lw_is_gpu(r->addr + o)) && !words++) *at = o;
     if (words) { memcpy(was, r->data + *at, 4); memcpy(is, now + *at, 4); }
     return words;
 }
