@@ -49,6 +49,7 @@ static void se_unbind(uint32_t wh) {   // caller holds G
 typedef struct event { int signaled; int refs; } event_t;
 typedef struct thr {
     uint32_t handle; uint64_t id;
+    uint32_t init_fpcr, init_fpsr;   // the creator's floating-point state at CreateThread, which Horizon gives the new thread
     uint64_t entry, arg, stack_top; int prio, core; uint64_t mask;
     uint64_t born_ns, exit_ns; uint32_t born_tick, exit_tick;   // Time of creation / exit and the game tick at that time (for the state dump: did the job worker exit before the stall)
     int started, entered, exited, cancel;   // entered: its pthread has been dispatched and goes on to guest code
@@ -420,18 +421,10 @@ static inline uint64_t ld64(uint64_t a) { return __atomic_load_n((uint64_t *)a, 
 static inline void st32(uint64_t a, uint32_t v) { __atomic_store_n((uint32_t *)a, v, __ATOMIC_SEQ_CST); }
 static inline int cas32(uint64_t a, uint32_t *exp, uint32_t v) { return __atomic_compare_exchange_n((uint32_t *)a, exp, v, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); }
 
-// Holding G. Earlier SDKs tag a mutex with a handle, newer ones with a thread ID.
-// Resolve both before using the tag. An owner executing a host call can still unlock.
+// Holding G. A mutex is tagged with its owner's handle. An owner executing a host call can still unlock.
 static uint64_t running_lock_owner(uint32_t tag, thr_t *self) {
     thr_t *owner = h_peek(tag, O_THREAD);
-    if (owner && owner->exited) owner = NULL;
-    for (thr_t *t = g_all; t; t = t->all) {
-        if (t->exited || (uint32_t)t->id != tag) continue;
-        if (owner && owner != t) return 0;
-        owner = t;
-        break;
-    }
-    if (!owner || owner == self || !owner->entered || owner->wkind || owner->sleeping || owner->native_wait || (owner->pause_req && !owner->world)) return 0;
+    if (!owner || owner->exited || owner == self || !owner->entered || owner->wkind || owner->sleeping || owner->native_wait || (owner->pause_req && !owner->world)) return 0;
     return owner->id;
 }
 
@@ -498,16 +491,27 @@ static void lock_handoff(uint64_t addr) {
     st32(addr, w->wtag | (more ? WAITERS_BIT : 0));
     wake(w, 0);
 }
-// Make t take the lock at addr: if free, it gets it directly and is woken, otherwise set the waiters bit and turn into a lock wait (holding G)
-static void lock_acquire_for(thr_t *t, uint64_t addr, uint32_t tag) {
+// Make t take the lock at addr: if free, it gets it directly and is woken, otherwise set the waiters bit and turn into a lock wait (holding G).
+// A word whose owner handle names no thread: Horizon sets the bit and ends the wait with InvalidState, as nobody would ever hand the lock over. Returns that word, else 0
+static uint32_t lock_acquire_for(thr_t *t, uint64_t addr, uint32_t tag) {
     uint32_t v = ld32(addr);
     for (;;) {
-        if (v == 0) { if (cas32(addr, &v, tag)) { wake(t, 0); return; } continue; }
+        if (v == 0) { if (cas32(addr, &v, tag)) { wake(t, 0); return 0; } continue; }
         if (cas32(addr, &v, v | WAITERS_BIT)) break;
     }
+    if (!h_peek(v & ~WAITERS_BIT, O_THREAD)) { wake(t, R_BAD_STATE); return v; }   // (without that bit it is never the current thread's pseudo handle)
     t->wkind = 1; t->waddr = addr; t->wtag = tag;      // Still in g_wait, changed to a lock wait
     t->wseq = ++g_wseq;                                  // The kernel inserts it anew into the lock owner's wait queue: at equal priority it goes after the existing lock waiters
     { thr_t *self = pthread_getspecific(g_keythr); if (self) self->nmade++; }   // a waiter moved to the mutex's queue counts in the signaller's SVC history too
+    return 0;
+}
+// A lock word that names no thread, met by an SVC (called without G): the first eight are logged with who met it
+static void lock_owner_red(const char *svc, uint64_t addr, uint32_t word, uint32_t waiter, uint64_t lr, const char *answer) {
+    static _Atomic int n;
+    if (atomic_load_explicit(&n, memory_order_relaxed) >= 8 || atomic_fetch_add_explicit(&n, 1, memory_order_relaxed) >= 8) return;
+    module_t *m = module_of((void *)lr);
+    LOG("[RED] %s: the lock word %#x at %#llx names no thread: thread %#x gets %s, as on Horizon (called from %s+%#llx)", svc, word, (unsigned long long)addr, waiter, answer,
+        m ? m->name : "?", (unsigned long long)(m ? lr - (uint64_t)m->base : lr));
 }
 
 // ---------- Threads ----------
@@ -515,7 +519,7 @@ extern void dm_thread_enter(uint64_t entry, uint64_t arg, uint64_t sp);   // ent
 uint32_t (*dm_thread_tick_fn)(void);   // Gets the current game tick; registered when diag.c initializes (unit tests do not register it, the tick number is recorded as 0)
 void crash_thread_init(void);
 void guest_thread_init(void);   // thread.c: the single place that sets the per-thread TSD slots (x18, TLS, TLR)
-void guest_thread_set_id(uint64_t id);   // thread.c: the thread's ID in its TLR
+void guest_thread_set_handle(uint32_t handle);   // thread.c: the thread's handle in its TLR (SDK 22)
 void guest_gate_stack(int own_stack);   // thread.c: the thread's gate slot and the stack its SVCs run on
 // Switch priority → QoS class (DM_QOS_MAP=1; on by default on Android, where Ocarina of Time ran with it since 1.3.4; off elsewhere). Otherwise every guest thread runs at user-interactive
 // whatever its priority, and the performance controller keeps all of them on fast cores at high clocks. Bands: priority <= e1 (the main thread is 44) user-interactive, <= e2 user-initiated,
@@ -578,7 +582,7 @@ static void *thread_main(void *p) {
     t->mport = plat_thread_of(pthread_self()); t->host_work = &dm_host_work;
     pthread_mutex_unlock(&G);
     crash_thread_init();
-    guest_thread_init(); guest_thread_set_id(t->id);
+    guest_thread_init(); guest_thread_set_handle(t->handle);
     guest_gate_stack(1);   // the guest runs on its own stack from dm_thread_enter on: this pthread's stack below this frame is where its SVCs run
     pthread_mutex_lock(&G); while (!t->started) pthread_cond_wait(&t->cv, &G); t->entered = 1; pthread_mutex_unlock(&G);
     // The guest has named the thread before StartThread. Use the full name before the platform truncates it.
@@ -588,6 +592,9 @@ static void *thread_main(void *p) {
                                          !strncmp(name, "ModuleSystemWorker", sizeof "ModuleSystemWorker" - 1));
     snprintf(hn, sizeof hn, "%#x %s", t->handle, name);
     plat_thread_set_name(hn);
+#ifdef __aarch64__
+    __asm__ volatile("msr fpcr, %0\n\tmsr fpsr, %1" :: "r"((uint64_t)t->init_fpcr), "r"((uint64_t)t->init_fpsr));
+#endif
     dm_thread_enter(t->entry, t->arg, t->stack_top);   // Does not return: the guest must exit through ExitThread
     die("guest thread entry returned");
 }
@@ -871,7 +878,7 @@ uint32_t svc_thread_main_init(void) {
     t->qos = (uint32_t)plat_qos_of(pthread_self());
     pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; t->all = g_all; g_all = t; pthread_mutex_unlock(&G);
     pthread_setspecific(g_keythr, t);
-    guest_thread_set_id(t->id);   // main.c ran guest_thread_init before this, and no guest code has run yet
+    guest_thread_set_handle(t->handle);   // main.c ran guest_thread_init before this, and no guest code has run yet
     plat_thread_set_name("0x1001 main thread");
     LOGQ(boot, "main guest thread QoS %#x (priority %d)", t->qos, t->prio);
     return t->handle;
@@ -1411,6 +1418,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         //   SMBW's font engine picks its per-core engine slot by the current core number and crashed indexing with -2 (main +0x107dbc0, SequenceBackgroundWorker thread)
         t->prio = (int)regs[4]; t->core = (int)regs[5] >= 0 ? (int)regs[5] : 0; t->mask = 1ull << t->core;
         t->born_ns = now_ns(); t->born_tick = dm_thread_tick_fn ? dm_thread_tick_fn() : 0;
+        { thr_t *c = pthread_getspecific(g_keythr); if (c && atomic_load(&c->svc_regs) == regs) { t->init_fpsr = (uint32_t)regs[97]; t->init_fpcr = (uint32_t)regs[98]; } }   // the gate frame (entry.S)
         pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; pthread_mutex_unlock(&G);
         pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 1 << 20);
         pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);   // Host resources are reclaimed on exit (the guest waits through the handle, no join)
@@ -1511,14 +1519,18 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         pthread_mutex_lock(&G);
         int64_t r = 0;
         int wait = g_lock_spin_stats ? lock_spin_should_wait(t, owner, addr) : ld32(addr) == (owner | WAITERS_BIT);
-        if (wait) { t->waddr = addr; t->wtag = (uint32_t)regs[2];
+        // Horizon waits only behind the thread the owner handle names; one that names none is InvalidHandle at once. Matching the tag alone held the caller for good
+        thr_t *o = wait && owner != H_CUR_THREAD ? h_peek(owner, O_THREAD) : NULL;
+        int no_owner = wait && !o;
+        if (no_owner) r = R_BAD_HANDLE;
+        else if (wait) { t->waddr = addr; t->wtag = (uint32_t)regs[2];
             // Under DM_QOS_MAP the owner runs at least at this thread's class until the lock is handed over (the Horizon kernel lends the waiter's priority the same way): a user-interactive
             // waiter is never held up by a utility-class owner on a slow core
-            thr_t *o = g_qos_map ? h_peek((uint32_t)regs[0], O_THREAD) : NULL;
-            void *ov = o && o->pt && !o->exited && t->qos > o->qos ? plat_qos_override_start(o->pt, (plat_qos_t)t->qos) : NULL;
+            void *ov = g_qos_map && o->pt && !o->exited && t->qos > o->qos ? plat_qos_override_start(o->pt, (plat_qos_t)t->qos) : NULL;
             r = block(t, 1, -1);
             if (ov) plat_qos_override_end(ov); }
         pthread_mutex_unlock(&G);
+        if (no_owner) lock_owner_red("ArbitrateLock", addr, owner | WAITERS_BIT, t->handle, regs[30], "InvalidHandle");
         regs[0] = (uint64_t)r; return 1;
     }
     case 0x1B: pthread_mutex_lock(&G); lock_handoff(regs[0]); pthread_mutex_unlock(&G); regs[0] = 0; return 1;
@@ -1549,12 +1561,16 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         regs[0] = (uint64_t)r; return 1;
     }
     case 0x1D: {  // SignalProcessWideKey(x0 condition key, w1 count, <=0 all)
-        uint64_t key = regs[0]; int cnt = (int)regs[1], n = 0;
+        uint64_t key = regs[0], bad_addr = 0; int cnt = (int)regs[1], n = 0; uint32_t bad = 0, bad_thr = 0;
         pthread_mutex_lock(&G);
-        for (thr_t *w; (cnt <= 0 || n < cnt) && (w = pick(2, key)); n++) lock_acquire_for(w, w->waddr, w->wtag);   // In kernel order; once turned into a lock wait or woken it is no longer kind 2
+        for (thr_t *w; (cnt <= 0 || n < cnt) && (w = pick(2, key)); n++) {
+            uint64_t a = w->waddr; uint32_t h = w->handle, v = lock_acquire_for(w, a, w->wtag);
+            if (v && !bad) { bad = v; bad_addr = a; bad_thr = h; }
+        }   // In kernel order; once turned into a lock wait or woken it is no longer kind 2
         int left = 0; for (thr_t *w = g_wait; w; w = w->next) if (w->wkind == 2 && w->wkey == key) { left = 1; break; }
         if (!left) st32(key, 0);
         pthread_mutex_unlock(&G);
+        if (bad) lock_owner_red("SignalProcessWideKey", bad_addr, bad, bad_thr, regs[30], "InvalidState");
         regs[0] = 0; return 1;
     }
 

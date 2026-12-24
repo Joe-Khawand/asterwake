@@ -58,6 +58,7 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_altstack
 	$(B)/t_bigstack
 	$(B)/t_condvar
+	$(B)/t_arbitrate_lock
 	$(B)/t_condvar_old
 	$(B)/t_pollwait
 	$(B)/t_preempt
@@ -416,6 +417,9 @@ $(B)/t_err: t_err.c t_err_stub.c ../hle_err.c ../hle.h ../dm.h ../front.h $(GAME
 run: $(B)/t_friends
 $(B)/t_friends: t_friends.c ../hle_friends.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_friends.c
+run: $(B)/t_arbitrate_lock
+$(B)/t_arbitrate_lock: t_arbitrate_lock.c t_condvar_stub.c ../hle_thread.c ../thread.c ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -DDM_TEST_THREAD_ENTER -DDM_TEST_REAL_THREAD -I.. $(GINC) -o $@ t_arbitrate_lock.c t_condvar_stub.c ../thread.c
 $(B)/t_condvar: t_condvar.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -DDM_TEST_HOOKS -I.. $(GINC) -o $@ t_condvar.c t_condvar_stub.c ../hle_thread.c
 $(B)/t_condvar_old: t_condvar.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
@@ -551,7 +555,7 @@ include ../../sanitizers/sanitizers.mk
 asan:
 	@$(call san_fresh,$(B)/asan,$(ASAN_FLAGS))
 	$(ASAN_ENV) $(MAKE) B=$(B)/asan SAN="$(ASAN_FLAGS)" run
-TSAN_T = t_audio t_audio_stats t_audio_device t_thread_leak t_oe t_fs_commit_list t_fs_case t_save_sync t_condvar t_condvar_old t_preempt t_system_event t_notify_sched t_altstack
+TSAN_T = t_audio t_audio_stats t_audio_device t_thread_leak t_oe t_fs_commit_list t_fs_case t_save_sync t_condvar t_condvar_old t_preempt t_system_event t_notify_sched t_altstack t_arbitrate_lock
 tsan-threads:
 	@$(call san_fresh,$(B)/tsan,$(TSAN_FLAGS))
 	$(TSAN_ENV) $(MAKE) B=$(B)/tsan SAN="$(TSAN_FLAGS)" tsan-threads-run
@@ -565,6 +569,7 @@ tsan-threads-run: $(addprefix $(B)/,$(TSAN_T))
 	TMPDIR="$(abspath $(B))" $(B)/t_fs_case
 	TMPDIR="$(abspath $(B))" $(B)/t_save_sync
 	$(B)/t_condvar
+	$(B)/t_arbitrate_lock
 	$(B)/t_condvar_old
 	$(B)/t_preempt
 	$(B)/t_preempt --all-peers
