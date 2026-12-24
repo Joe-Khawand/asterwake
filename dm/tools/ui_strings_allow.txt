@@ -273,7 +273,7 @@ main/java/dev/nxnative/android/MainActivity.java	 taken over as v-
 main/java/dev/nxnative/android/MainActivity.java	: same build IDs, same code
 main/java/dev/nxnative/android/MainActivity.java	 (shaders on demand)
 main/java/dev/nxnative/android/MainActivity.java	no usable pack
-main/java/dev/nxnative/android/MainActivity.java	 other dump(s) of it on the list
+main/java/dev/nxnative/android/MainActivity.java	 newer or unknown version(s) of it on the list
 main/java/dev/nxnative/android/MainActivity.java	 by its build IDs
 main/java/dev/nxnative/android/MainActivity.java	Game: 
 main/java/dev/nxnative/android/MainActivity.java	\nPack: 
