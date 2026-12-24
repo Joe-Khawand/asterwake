@@ -322,6 +322,7 @@ void vka_up_end(void);
 VkCommandBuffer vka_up_point(VkCommandBuffer cb);
 VkCommandBuffer vka_up_cur(VkCommandBuffer cb);
 void vka_up_flush(void);
+void vka_tex_uploads_wait(void);                     // vka_tex.c: the uploads helpers still fill the open batch's staging for (DM_VK_UPLOAD_ASYNC)
 void vka_up_throttle(void);                         // waits while more than DM_VK_UPLOAD_INFLIGHT_MB of batch staging is in flight (no lock held)
 void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms);
 VkCommandBuffer vka_rp_cb(void);                    // the replay's command buffer being recorded (vka_exec.c; NULL: none)
@@ -455,6 +456,7 @@ typedef struct vka_img {
     // wbf_waiting: the prepare's last scan found it waiting for that copy-back; a scan that only runs for waiting images visits just these (wbf_visit)
     int wt;                  // the game writes it through WriteTexels (vka_tex.c mtl_tex_write_region): never tracked again
     uint64_t edge_h[2]; int edged;
+    struct up_job *up_job;   // its first upload, handed to a helper (vka_tex.c upload_beside), until its edge hashes are asked for
     uint64_t drawn_seq;      // the buffer writes recorded before its last draw (gw_t.seq)
     uint32_t *draw_h; int watch;   // the storage of a GPU-drawn image, sampled at its last draw; watch: 1 = the CPU's writes to it are followed, 2 = part of it was written, -1 = never (vka_tex.c drawn_watch)
     uint8_t edge_skipped, rc_reason, rc_repeat, rc_named;   // texture experiments only (vka_tex.c)

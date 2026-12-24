@@ -31,6 +31,13 @@ static int nvn_deswizzle_rows(const nvn_texdesc *d, uint32_t lv, uint32_t ly, co
     else for (int i = 0; i < 1000 && !atomic_load(&g_helped); i++) usleep(1000);   // (the caller leaves a helper the time to take a part)
     return 0;
 }
+// (whole uploads beside the caller: t_upjob.c)
+#include <stdlib.h>
+#define VRED_ONCE(...) (void)0
+static void nvn_dirty_protect(const void *a, size_t n) { (void)a; (void)n; }
+static uint64_t dm_guest_unmapped(uintptr_t a, size_t n) { (void)a; (void)n; return 0; }
+static size_t dm_guest_read_mapped(void *d, uintptr_t a, size_t n) { (void)d; (void)a; return n; }
+static int edge_take(const uint8_t *m, size_t n, const void *sp, uint64_t st, int ch, uint64_t h[2]) { (void)m; (void)n; (void)sp; (void)st; (void)ch; (void)h; return 0; }
 #include "../vk_android/vka_upmt.h"
 static int run(uint64_t bytes, int stall) {
     up_part p[8] = {0}; _Atomic int bad = 0; int fail = 0;
@@ -41,6 +48,7 @@ static int run(uint64_t bytes, int stall) {
     return r;
 }
 int main(void) {
+    (void)up_job_ready; (void)up_job_queue; (void)up_batch_wait; (void)up_job_drop;
     char b[300]; g_caller = pthread_self();
     g_late_us = 0;
     assert(run(1 << 20, 1) && run(1 << 20, 0));   // off: a late helper changes nothing

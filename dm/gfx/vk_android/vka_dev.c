@@ -1612,6 +1612,7 @@ VkCommandBuffer vka_up_point(VkCommandBuffer cb) {
 }
 void vka_up_flush(void) {
     if (g_ui < 0) return;
+    vka_tex_uploads_wait();   // its staging is filled beside the recording
     unsigned k = (unsigned)g_ui; g_ui = -1;
     if (vka_hung()) return;   // abandon the open buffer and its staging for the lifetime of the failed device
     VkCommandBuffer cb = g_ub[k].cb;
