@@ -103,6 +103,8 @@ void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults (nvn_mtl.m state_rese
     d->s_vfmt = vka_stamp(); d->s_vbuf = vka_stamp(); d->s_push = vka_stamp();
     for (int st = 0; st < VKA_NSTAGE; st++) { d->s_ssbo[st] = vka_stamp(); d->s_tex[st] = vka_stamp(); }
 }
+enum { LH_GATHER, LH_INLINE, LH_ALIGN, LH_INDEX, LH_COUNT, LH_BIND, LH_TEX };
+static void late_host(int what, uint64_t id, uint64_t addr, uint64_t size);   // DM_VK_LATE_WRITE
 static _Atomic uint64_t g_stamp;
 uint64_t vka_stamp(void) { return atomic_fetch_add_explicit(&g_stamp, 1, memory_order_relaxed) + 1; }
 int nvn_dpool_base(const void *pool, int tex);   // hle_nvn.c: where a descriptor pool's IDs start in the host table
@@ -129,6 +131,7 @@ int vka_read_accel(const p_accel_bind *r, size_t bytes, uint64_t *out) {
         pthread_once(&load_once, load_hook);
         if (plat_load64(out, (const uint64_t *)(uintptr_t)r->src, r->n) &&
             plat_mem_read(r->src, out, len)) return 0;
+        late_host(LH_BIND, r->src, r->src, len);
     } else if (out != r->addr) memcpy(out, r->addr, len);
     return 1;
 }
@@ -142,6 +145,7 @@ int vka_read_ranges(const p_deferred_ranges *r, size_t bytes, NVNbufferRange *ou
         pthread_once(&load_once, load_hook);
         if (plat_load64((uint64_t *)out, (const uint64_t *)(uintptr_t)r->src, 2u * r->n) &&
             plat_mem_read(r->src, out, len)) return 0;
+        late_host(LH_BIND, r->src, r->src, len);
     } else if (out != r->range) memcpy(out, r->range, len);
     for (int i = 0; i < r->n; i++) out[i].size = (uint32_t)out[i].size;
     return 1;
@@ -181,6 +185,7 @@ static void deferred_handles(const p_bind_handles *b, uint64_t *h, int n, const 
     uint32_t tb = s->tex_base, sb = s->samp_base;
     uint64_t w[32];
     pthread_once(&load_once, load_hook);
+    late_host(LH_BIND, b->src, b->src, sizeof *w * (uint64_t)n);
     if (plat_load64(w, (const uint64_t *)(uintptr_t)b->src, (uint64_t)n) && plat_mem_read(b->src, w, sizeof *w * (size_t)n)) {
         // A partially readable array still updates each accessible low word.
         for (int k = 0; k < n; k++) {
@@ -1507,7 +1512,7 @@ static int ubo_gather(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) 
     for (uint64_t at = 0, k; at < size; at += k) {
         VkBuffer b; VkDeviceSize o; uint64_t p; uint8_t *to = (uint8_t *)s.ptr + at;
         k = vka_buffer_run(addr + at, size - at, &b, &o, &p);
-        if (k && cpu_read(p, to, (size_t)k)) continue;
+        if (k && cpu_read(p, to, (size_t)k)) { late_host(LH_GATHER, addr, p, k); continue; }
         if (!k) { k = 4096 - (addr + at) % 4096; if (k > size - at) k = size - at; }
         memset(to, 0, (size_t)k);
     }
@@ -1531,6 +1536,7 @@ static int ubo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
         vka_span s; if (!vka_scratch(sz, V.ub_align, &s)) return 0;
         int known = vka_tex_gw_read(addr, sz, s.ptr);
         if (!known && !cpu_read(addr, s.ptr, (size_t)sz)) memset(s.ptr, 0, (size_t)sz);
+        if (!known) late_host(LH_INLINE, addr, addr, sz);
         if (V.ub_shadows) {
             if (known && ub_shadow_owned(&UB, addr, sz)) ub_spans[ub_memo_put(&ub_shadows, addr, sz)] = s;
         } else { ub_shadow.valid = 1; ub_shadow.m_seq = ub_shadow.seq; ub_shadow.addr = addr; ub_shadow.size = sz; ub_shadow.span = s; }
@@ -1538,6 +1544,7 @@ static int ubo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
     }
     if (run && !(o % V.ub_align) && !(addr % V.ub_align)) { *bi = (VkDescriptorBufferInfo){b, o, run}; return 1; }
     vka_span s; if (!vka_scratch(size, V.ub_align, &s)) return 0;
+    late_host(LH_ALIGN, addr, addr, size);
     if (!cpu_read(addr, s.ptr, size)) { memset(s.ptr, 0, size); VRED_ONCE("uniform buffer at %#llx is not readable: it reads zeros", (unsigned long long)addr); }
     else if (run) VRED_ONCE("uniform buffer at %#llx is not %llu-byte aligned: bound as a copy of the CPU's bytes", (unsigned long long)addr, (unsigned long long)V.ub_align);
     else VRED_ONCE("uniform buffer at %#llx is not in placed guest RAM: bound as a copy of the CPU's bytes", (unsigned long long)addr);
@@ -1589,26 +1596,42 @@ static void late_note(uint64_t key, int st, int binding, uint64_t addr, uint64_t
     int kib = VKA_ENV("DM_VK_LATE_WRITE", 0); if (kib <= 0) return;
     uint64_t vka_frame(void); uint32_t max = (uint32_t)(kib > 1024 ? 1024 : kib) << 10; VkBuffer b; VkDeviceSize o;
     uint64_t run = vka_addr_run(addr, size && size < max ? size : max, &b, &o);
-    lw_note(addr, run ? run : size, max, key, st, binding, vka_frame(), now_ns(), cpu_read);
+    lw_note(addr, run ? run : size, max, key, st, binding, vka_frame(), now_ns(), vka_rp_gate_last(), 0, cpu_read);
 }
-static void late_hit(const lw_rec *r, uint32_t off, uint32_t was, uint32_t now, uint32_t words) {   // (the completion thread only)
+// Guest bytes the host copies while it records (LH_, below): behind a closed gate the game may still write them, and the copy keeps the old ones
+static void late_host(int what, uint64_t id, uint64_t addr, uint64_t size) {
+    int kib = VKA_ENV("DM_VK_LATE_WRITE", 0); if (kib <= 0) return;
+    uint64_t vka_frame(void), g = vka_rp_gate_last();
+    if (g) lw_note(addr, size, (uint32_t)(kib > 1024 ? 1024 : kib) << 10, id, 200, what, vka_frame(), now_ns(), g, 1, late_read);
+}
+void vka_late_host_tex(uint64_t serial, const void *mem, uint64_t size) { late_host(LH_TEX, serial, (uint64_t)(uintptr_t)mem, size); }
+static void late_hit(const lw_rec *r, uint32_t off, uint32_t was, uint32_t now, uint32_t words) {   // (under late_mu: the completion thread, or the one that opens a gate)
     static struct { uint64_t h; uint32_t n; } seen[4096]; uint64_t h = ((r->key * 0x9E3779B97F4A7C15ull) ^ ((uint64_t)r->st << 40) ^ (uint64_t)(uint32_t)r->binding) | 1; uint32_t i = (uint32_t)(h ^ h >> 29) & 4095, k = 0;
     while (seen[i].h && seen[i].h != h && k++ < 4096) i = (i + 1) & 4095;
     if (k > 4096) return;
     seen[i].h = h; uint32_t n = ++seen[i].n; if (n > 8 && (n & (n - 1))) return;
     float f[2]; memcpy(&f[0], &was, 4); memcpy(&f[1], &now, 4);
+    if (r->host) {
+        static const char *const what[] = {"constants gathered from pages apart", "constants under inline updates", "constants copied for their alignment", "indices", "a draw count", "bindings read from memory", "a texture"};
+        VRED("host copy too early: frame %llu fence %llu %s (%#llx) addr %#llx+%#x of %#x: %08x -> %08x (%g -> %g), %u words written by the game before its gate opened, %.2f ms after the copy; time %u for this one", (unsigned long long)r->frame,
+             (unsigned long long)r->fence, what[r->binding], (unsigned long long)r->key, (unsigned long long)r->addr, off, r->n, was, now, f[0], f[1], words, (double)(now_ns() - r->ns) / 1e6, n);
+        return;
+    }
     VLOG("late write: frame %llu fence %llu shader %016llx stage %d binding %d addr %#llx+%#x of %#x: %08x -> %08x (%g -> %g), %u words changed within %.2f ms of recording; change %u of this binding", (unsigned long long)r->frame,
          (unsigned long long)r->fence, (unsigned long long)r->key, r->st, r->binding, (unsigned long long)r->addr, off, r->n, was, now, f[0], f[1], words, (double)(now_ns() - r->ns) / 1e6, n);
 }
 void vka_late_gpu(uint64_t addr, uint64_t n) { if (VKA_ENV("DM_VK_LATE_WRITE", 0) > 0) lw_gpu(addr, n); }
 void vka_late_commit(uint64_t fence) { if (VKA_ENV("DM_VK_LATE_WRITE", 0) > 0) lw_commit(fence); }
+static pthread_mutex_t late_mu = PTHREAD_MUTEX_INITIALIZER;
+static void late_hit_locked(const lw_rec *r, uint32_t off, uint32_t was, uint32_t now, uint32_t words) { pthread_mutex_lock(&late_mu); late_hit(r, off, was, now, words); pthread_mutex_unlock(&late_mu); }
+void vka_late_gate(uint64_t gate) { if (VKA_ENV("DM_VK_LATE_WRITE", 0) > 0) lw_gate(gate, late_read, late_hit_locked); }
 void vka_late_check(uint64_t done) {
     if (VKA_ENV("DM_VK_LATE_WRITE", 0) <= 0) return;
-    lw_check(done, late_read, late_hit);
+    lw_check(done, late_read, late_hit_locked);
     static uint64_t next; if (!LW.ranges || done < next) return;   // the first line says the check runs
     next = done + 512;
-    VLOG("late write: total at fence %llu: %llu ranges, %llu MiB compared, %llu changed by the CPU, %llu left out (memory limit), %llu not readable", (unsigned long long)done, (unsigned long long)LW.ranges,
-         (unsigned long long)(LW.bytes >> 20), (unsigned long long)LW.changed, (unsigned long long)LW.dropped, (unsigned long long)LW.unread);
+    VLOG("late write: total at fence %llu: %llu ranges, %llu MiB compared, %llu changed by the CPU, %llu left out (memory limit), %llu not readable; %llu written by the game before their gate opened (allowed); host copies behind a closed gate %llu, too early %llu", (unsigned long long)done, (unsigned long long)LW.ranges,
+         (unsigned long long)(LW.bytes >> 20), (unsigned long long)LW.changed, (unsigned long long)LW.dropped, (unsigned long long)LW.unread, (unsigned long long)LW.filled, (unsigned long long)LW.hosts, (unsigned long long)LW.early);
 }
 // DM_VK_RANGE_WATCH=<hex addr>[+<hex bytes>] (diagnostic, default 16 bytes, at most 64): who writes those guest bytes, whatever the path (a storage binding, a store through a
 // loaded address, a copy, a fill, inline data). In DM_VK_RANGE_WATCH_FRAMES (default 3) frames from DM_VK_RANGE_WATCH_FROM, the GPU copies the range into a slot of its own
@@ -3523,6 +3546,7 @@ static int index_cpu_read(uint64_t addr, uint8_t *out, size_t n) {
 static uint32_t *read_indices(uint64_t addr, int itype, uint32_t count) {
     size_t isz = itype == 0 ? 1 : itype == 1 ? 2 : 4; uint8_t *raw = malloc(isz * count + 4); uint32_t *o = malloc(4 * (size_t)count + 4);
     if (!raw || !o || !index_cpu_read(addr, raw, isz * count)) { free(raw); free(o); return NULL; }
+    late_host(LH_INDEX, addr, addr, isz * count);
     for (uint32_t i = 0; i < count; i++) o[i] = isz == 1 ? raw[i] : isz == 2 ? ((uint16_t *)raw)[i] : ((uint32_t *)raw)[i];
     free(raw); return o;
 }
@@ -4349,6 +4373,7 @@ int vka_mdi_gpu(int indexed, uint32_t n, uint32_t stride) {
 static int indirect_count(uint64_t addr, uint32_t *count) {
     VkBuffer b; VkDeviceSize o; uint64_t p;
     if (vka_buffer_run(addr, 4, &b, &o, &p) == 4) addr = p;
+    late_host(LH_COUNT, addr, addr, 4);
     return cpu_read(addr, count, 4);
 }
 // A single draw or dispatch can straddle two sparse pages. Resolve both before
