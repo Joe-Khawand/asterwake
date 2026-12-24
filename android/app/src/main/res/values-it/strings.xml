@@ -1845,4 +1845,11 @@
     <string name="help_startup_log">Mostra del testo all’avvio di un gioco, per trovare problemi</string>
     <string name="help_detailed_logs">Scrive di più nel log, per trovare problemi</string>
     <string name="help_cores">Quanti core può usare la preparazione di un gioco</string>
+    <string name="common_stick_dead_zone">Zona morta della levetta</string>
+    <string name="common_stick_sensitivity">Sensibilità della levetta</string>
+    <string name="help_stick_dead_zone">Quanto si muove una levetta prima che il gioco se ne accorga. Un valore più alto aiuta se la levetta va alla deriva; dal prossimo avvio</string>
+    <string name="help_stick_sensitivity">Un valore più alto raggiunge prima l\'inclinazione massima; dal prossimo avvio</string>
+    <string name="game_memory_notice">Avviso memoria</string>
+    <string name="game_memory_notice_hidden">Nascosto</string>
+    <string name="game_memory_notice_show">Tocca per mostrarlo di nuovo prima dell\'avvio di questo gioco</string>
 </resources>

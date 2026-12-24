@@ -609,6 +609,9 @@ final class GameSettings {
         options.add(new Ui.Setting(a, "🌐", Tx.s(R.string.game_game_language), v -> language(a, g, again)).value(GameLanguage.label(Prefs.gameLang(a, id), phoneTag())).chevron(a));   // not a tester's knob: with the game's options, never folded
         options.add(new Ui.Setting(a, "🔊", Tx.s(R.string.common_volume), v -> volume(a, g, again))
                 .value(ownLabel(Prefs.ownVolume(a, id), AppVolume.label(Prefs.volume(a, id)))).note(Ui.groups() ? Tx.s(R.string.help_volume_game) : null).chevron(a));
+        if (!Prefs.memoryNotice(a, id).isEmpty())   // the player hid the start's memory notice (GameActivity): the way back
+            options.add(new Ui.Setting(a, "🧠", Tx.s(R.string.game_memory_notice), v -> { Prefs.memoryNotice(a, id, null); again.run(); })
+                    .value(Tx.s(R.string.game_memory_notice_hidden)).note(Tx.s(R.string.game_memory_notice_show)).chevron(a));
         if (prof != null && prof.timeOfDay)   // the one global setting (Prefs.timeOverride → DM_TIME), here for a game whose day/night cycle follows the user clock
             options.add(new Ui.Setting(a, "🕒", Tx.s(R.string.common_time_of_day), v -> TimeOfDay.dialog(a, again)).value(TimeOfDay.label(a)).chevron(a));
 
@@ -620,6 +623,8 @@ final class GameSettings {
         controls.add(new Ui.Setting(a, "📳", Tx.s(R.string.common_rumble), v -> ownChoice(a, g, Tx.s(R.string.common_rumble), new String[] {Tx.s(R.string.game_on), Tx.s(R.string.game_off)}, Prefs.ownRumble(a, id) ? (Prefs.rumble(a, id) ? 0 : 1) : -1,
                 Prefs.rumble(a) ? Tx.s(R.string.game_on) : Tx.s(R.string.game_off), w -> Prefs.rumbleOwn(a, id, w < 0 ? null : w == 0), again))
                 .value(ownLabel(Prefs.ownRumble(a, id), Prefs.rumble(a, id) ? Tx.s(R.string.game_on) : Tx.s(R.string.game_off))).chevron(a));
+        controls.add(StickUi.deadzone(a, g, again));
+        controls.add(StickUi.sensitivity(a, g, again));
         controls.add(new Ui.Setting(a, "🎯", Tx.s(R.string.game_motion_sensitivity), v -> motionSens(a, g, again)).value(Prefs.MOTION_NAMES[Prefs.motionSens(a, id)]).note(Tx.s(R.string.game_how_far_the_phone_s)).chevron(a));
         controls.add(new Ui.Setting(a, "🅰️", Tx.s(R.string.game_xbox_button_labels), v -> xbox(a, g, again)).value(Prefs.xboxLabel(Prefs.xboxButtons(a, id))).chevron(a));
         controls.add(new Ui.Setting(a, "🎛️", Tx.s(R.string.settings_controller_in_game_panel), v -> ownChoice(a, g, Tx.s(R.string.common_open_the_in_game_panel), Tx.arr(R.array.arr_pad_open), Prefs.ownPanelPad(a, id) ? Prefs.panelPad(a, id) : -1,

@@ -1853,4 +1853,11 @@
     <string name="help_startup_log">Показує текст під час запуску гри, щоб знайти проблеми</string>
     <string name="help_detailed_logs">Пише більше в журнал, щоб знайти проблеми</string>
     <string name="help_cores">Скільки ядер може займати підготовка гри</string>
+    <string name="common_stick_dead_zone">Мертва зона стика</string>
+    <string name="common_stick_sensitivity">Чутливість стика</string>
+    <string name="help_stick_dead_zone">Наскільки треба зсунути стик, щоб гра це помітила. Більше допомагає, якщо стик дрейфує; з наступного запуску</string>
+    <string name="help_stick_sensitivity">Що більше, то раніше повний нахил; з наступного запуску</string>
+    <string name="game_memory_notice">Сповіщення про пам\'ять</string>
+    <string name="game_memory_notice_hidden">Приховано</string>
+    <string name="game_memory_notice_show">Натисніть, щоб знову показувати його перед запуском цієї гри</string>
 </resources>

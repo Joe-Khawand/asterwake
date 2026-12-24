@@ -1936,4 +1936,11 @@
     <string name="help_detailed_logs">Writes more to the log, to find problems</string>
     <string name="help_cores">How many cores getting a game ready may use</string>
     <string name="settings_npu" translatable="false">NPU</string>
+    <string name="common_stick_dead_zone">Stick dead zone</string>
+    <string name="common_stick_sensitivity">Stick sensitivity</string>
+    <string name="help_stick_dead_zone">How far a stick moves before the game notices. Higher helps when a stick drifts; from the next start</string>
+    <string name="help_stick_sensitivity">Higher reaches full tilt sooner; from the next start</string>
+    <string name="game_memory_notice">Memory notice</string>
+    <string name="game_memory_notice_hidden">Hidden</string>
+    <string name="game_memory_notice_show">Tap to show it again before this game starts</string>
 </resources>

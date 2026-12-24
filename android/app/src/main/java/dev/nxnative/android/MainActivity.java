@@ -1083,6 +1083,8 @@ public final class MainActivity extends Activity {
         padMap.view.setOnClickListener(v -> PadMapUi.forDefault(this, () -> padMap.value(PadMapUi.label(this, null))));
         padMap.value(PadMapUi.label(this, null));
         ctl.addView(padMap.view);
+        ctl.addView(StickUi.deadzone(this, null, () -> {}).view);
+        ctl.addView(StickUi.sensitivity(this, null, () -> {}).view);
         upsRow = new Ui.Setting(this, "🔍", Tx.s(R.string.common_upscaler), v -> pick(Tx.s(R.string.common_upscaler), Tx.arr(R.array.arr_upscaler_modes), GameUpscaler.mode(this), w -> GameUpscaler.modeDefault(this, w))).chevron(this);
         perf.addView(upsRow.view);
         sharpRow = new Ui.Setting(this, "✨", Tx.s(R.string.common_fsr_sharpness), v -> pick(Tx.s(R.string.common_fsr_sharpness), Tx.arr(R.array.arr_fsr_sharp), GameUpscaler.sharpIndex(GameUpscaler.sharp(this)),

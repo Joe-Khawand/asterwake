@@ -1869,4 +1869,11 @@
     <string name="help_startup_log">يعرض نصًا أثناء بدء اللعبة للعثور على المشاكل</string>
     <string name="help_detailed_logs">يكتب تفاصيل أكثر في السجل للعثور على المشاكل</string>
     <string name="help_cores">عدد الأنوية المستخدمة عند تجهيز اللعبة</string>
+    <string name="common_stick_dead_zone">المنطقة الميتة للعصا</string>
+    <string name="common_stick_sensitivity">حساسية العصا</string>
+    <string name="help_stick_dead_zone">المسافة التي تتحركها العصا قبل أن تلاحظها اللعبة. القيمة الأعلى تفيد عند انحراف العصا؛ من التشغيل التالي</string>
+    <string name="help_stick_sensitivity">القيمة الأعلى تصل إلى أقصى إمالة أسرع؛ من التشغيل التالي</string>
+    <string name="game_memory_notice">تنبيه الذاكرة</string>
+    <string name="game_memory_notice_hidden">مخفي</string>
+    <string name="game_memory_notice_show">اضغط لإظهاره مجددًا قبل بدء هذه اللعبة</string>
 </resources>

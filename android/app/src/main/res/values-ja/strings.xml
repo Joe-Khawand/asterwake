@@ -1828,4 +1828,11 @@
     <string name="help_startup_log">問題を調べるため、ゲーム起動中に文字を表示します</string>
     <string name="help_detailed_logs">問題を調べるため、ログに詳しく記録します</string>
     <string name="help_cores">ゲームの準備に使えるコアの数</string>
+    <string name="common_stick_dead_zone">スティックのデッドゾーン</string>
+    <string name="common_stick_sensitivity">スティックの感度</string>
+    <string name="help_stick_dead_zone">スティックをどれだけ倒すとゲームが反応するか。勝手に動くときは大きくします。次回起動時から反映されます</string>
+    <string name="help_stick_sensitivity">大きいほど早く最大の傾きになります。次回起動時から反映されます</string>
+    <string name="game_memory_notice">メモリのお知らせ</string>
+    <string name="game_memory_notice_hidden">非表示</string>
+    <string name="game_memory_notice_show">タップすると、このゲームの起動前にまた表示します</string>
 </resources>

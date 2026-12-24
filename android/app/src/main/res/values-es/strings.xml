@@ -1845,4 +1845,11 @@
     <string name="help_startup_log">Muestra texto al iniciar un juego, para buscar problemas</string>
     <string name="help_detailed_logs">Escribe más en el registro, para buscar problemas</string>
     <string name="help_cores">Cuántos núcleos puede usar la preparación de un juego</string>
+    <string name="common_stick_dead_zone">Zona muerta del stick</string>
+    <string name="common_stick_sensitivity">Sensibilidad del stick</string>
+    <string name="help_stick_dead_zone">Cuánto se mueve un stick antes de que el juego lo note. Más ayuda si el stick se desvía solo; desde el próximo inicio</string>
+    <string name="help_stick_sensitivity">Más alto llega antes a la inclinación máxima; desde el próximo inicio</string>
+    <string name="game_memory_notice">Aviso de memoria</string>
+    <string name="game_memory_notice_hidden">Oculto</string>
+    <string name="game_memory_notice_show">Toca para volver a mostrarlo antes de iniciar este juego</string>
 </resources>

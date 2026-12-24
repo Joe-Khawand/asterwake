@@ -1837,4 +1837,11 @@
     <string name="help_startup_log">Zeigt beim Spielstart Text, um Probleme zu finden</string>
     <string name="help_detailed_logs">Schreibt mehr ins Protokoll, um Probleme zu finden</string>
     <string name="help_cores">Wie viele Kerne das Vorbereiten nutzen darf</string>
+    <string name="common_stick_dead_zone">Stick-Totzone</string>
+    <string name="common_stick_sensitivity">Stick-Empfindlichkeit</string>
+    <string name="help_stick_dead_zone">Wie weit sich ein Stick bewegt, bis das Spiel es merkt. Mehr hilft bei driftenden Sticks; ab dem nächsten Start</string>
+    <string name="help_stick_sensitivity">Mehr erreicht den vollen Ausschlag früher; ab dem nächsten Start</string>
+    <string name="game_memory_notice">Speicherhinweis</string>
+    <string name="game_memory_notice_hidden">Ausgeblendet</string>
+    <string name="game_memory_notice_show">Tippen, um ihn vor dem Start dieses Spiels wieder zu zeigen</string>
 </resources>

@@ -1844,4 +1844,11 @@
     <string name="help_startup_log">Mostra texto enquanto o jogo inicia, para achar problemas</string>
     <string name="help_detailed_logs">Grava mais detalhes no log, para achar problemas</string>
     <string name="help_cores">Quantos núcleos a preparação de um jogo pode usar</string>
+    <string name="common_stick_dead_zone">Zona morta do analógico</string>
+    <string name="common_stick_sensitivity">Sensibilidade do analógico</string>
+    <string name="help_stick_dead_zone">Quanto o analógico se move antes de o jogo perceber. Um valor maior ajuda se ele se move sozinho. Vale a partir da próxima inicialização</string>
+    <string name="help_stick_sensitivity">Um valor maior chega antes à inclinação máxima. Vale a partir da próxima inicialização</string>
+    <string name="game_memory_notice">Aviso de memória</string>
+    <string name="game_memory_notice_hidden">Oculto</string>
+    <string name="game_memory_notice_show">Toque para mostrá-lo de novo antes de este jogo iniciar</string>
 </resources>

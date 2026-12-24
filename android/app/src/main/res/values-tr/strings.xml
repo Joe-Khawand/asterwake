@@ -1837,4 +1837,11 @@
     <string name="help_startup_log">Sorunları bulmak için oyun başlarken metin gösterir</string>
     <string name="help_detailed_logs">Sorunları bulmak için günlüğe daha çok yazar</string>
     <string name="help_cores">Oyun hazırlanırken kaç çekirdek kullanılabileceği</string>
+    <string name="common_stick_dead_zone">Çubuk ölü bölgesi</string>
+    <string name="common_stick_sensitivity">Çubuk hassasiyeti</string>
+    <string name="help_stick_dead_zone">Oyun fark etmeden önce çubuğun ne kadar oynadığı. Çubuk kayıyorsa artırın; bir sonraki başlangıçtan itibaren</string>
+    <string name="help_stick_sensitivity">Yüksek değer tam eğime daha erken ulaşır; bir sonraki başlangıçtan itibaren</string>
+    <string name="game_memory_notice">Bellek bildirimi</string>
+    <string name="game_memory_notice_hidden">Gizli</string>
+    <string name="game_memory_notice_show">Bu oyun başlamadan önce yeniden göstermek için dokunun</string>
 </resources>

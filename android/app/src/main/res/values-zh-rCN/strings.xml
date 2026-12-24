@@ -1829,4 +1829,11 @@
     <string name="help_startup_log">游戏启动时显示文字，便于查找问题</string>
     <string name="help_detailed_logs">在日志中记录更多内容，便于查找问题</string>
     <string name="help_cores">准备游戏时可以使用多少个核心</string>
+    <string name="common_stick_dead_zone">摇杆死区</string>
+    <string name="common_stick_sensitivity">摇杆灵敏度</string>
+    <string name="help_stick_dead_zone">摇杆移动多远游戏才会响应。摇杆漂移时可调高；下次启动生效</string>
+    <string name="help_stick_sensitivity">越高越早达到最大倾斜；下次启动生效</string>
+    <string name="game_memory_notice">内存提示</string>
+    <string name="game_memory_notice_hidden">已隐藏</string>
+    <string name="game_memory_notice_show">点按即可在此游戏启动前再次显示</string>
 </resources>

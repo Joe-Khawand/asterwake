@@ -1828,4 +1828,11 @@
     <string name="help_startup_log">Menampilkan teks saat game dimulai, untuk mencari masalah</string>
     <string name="help_detailed_logs">Menulis lebih banyak di log, untuk mencari masalah</string>
     <string name="help_cores">Jumlah inti yang boleh dipakai saat menyiapkan game</string>
+    <string name="common_stick_dead_zone">Zona mati stik</string>
+    <string name="common_stick_sensitivity">Sensitivitas stik</string>
+    <string name="help_stick_dead_zone">Seberapa jauh stik bergerak sebelum game merespons. Nilai lebih tinggi membantu jika stik bergeser sendiri. Berlaku saat game dimulai lagi</string>
+    <string name="help_stick_sensitivity">Nilai lebih tinggi mencapai kemiringan penuh lebih cepat. Berlaku saat game dimulai lagi</string>
+    <string name="game_memory_notice">Pemberitahuan memori</string>
+    <string name="game_memory_notice_hidden">Disembunyikan</string>
+    <string name="game_memory_notice_show">Ketuk untuk menampilkannya lagi sebelum game ini dimulai</string>
 </resources>
