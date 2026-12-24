@@ -612,7 +612,8 @@ static int init_once(void) {
     if (placed && V.placed && VKA_ENV("DM_VK_UNPLACE_ASYNC", V.driver_id == VK_DRIVER_ID_MESA_TURNIP) && x_fd && vka_fd_enabled()) {
         char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why);
         VLOGQ(dev, "exported guest memory alias: %s (%s), ahead of placed maps for background give-backs", V.fd_alias ? "on" : "unavailable", why);
-        if (V.fd_alias) V.placed = V.placed_range = V.unmap_reserve = 0;
+        // Placed maps stay on beside it for the memory behind virtual pools, which sparse buffers bind (vka_mem.c place_exported): exported memory is not bound to them
+        if (V.fd_alias && !V.sparse_geom) V.placed = V.placed_range = V.unmap_reserve = 0;
     }
     // An advertised placed-map feature can still refuse the guest pools' remaps (vka_remap_probe.h): then the tested exported-memory alias, if it works
     if (placed && V.placed) {
@@ -620,7 +621,7 @@ static int init_once(void) {
         VLOGQ(dev, "guest placed memory: %s", why);
         if (!V.placed) {
             V.placed_range = V.unmap_reserve = 0;
-            if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why); VLOGQ(dev, "exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
+            if (!V.fd_alias && x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why); VLOGQ(dev, "exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
         }
     }
     V.upload_type = V.guest_type;
@@ -797,7 +798,7 @@ VkResult vka_submit_gate(VkCommandBuffer cb, uint64_t *tick, uint64_t gate) {
 static VkSemaphore geo_order;
 static uint64_t geo_value;
 int vka_geometry_capable(void) {
-    return V.sparse_geom && V.placed && !V.fd_alias && V.guest_type < 32 && vk.vkQueueBindSparse;
+    return V.sparse_geom && V.placed && V.guest_type < 32 && vk.vkQueueBindSparse;
 }
 int vka_geometry_queue(VkBuffer buf, const VkSparseMemoryBind *binds, unsigned count) {
     pthread_mutex_lock(&V.qmu);

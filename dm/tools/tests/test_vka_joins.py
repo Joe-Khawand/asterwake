@@ -215,7 +215,7 @@ static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER, g_pendmu = PTHREAD_MUT
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
 static uint64_t g_placed_bytes, cap = 256*M;
 static _Atomic uint64_t g_sg_gen = 1;
-static struct { uint64_t max_alloc; int fd_alias; } V = {0,1};
+static struct { uint64_t max_alloc; int fd_alias, placed; } V = {0,1};
 static size_t pg_align(void) { return getpagesize(); }
 static int busy, reject_prot, retired, allocs;
 static int pend_overlaps(uintptr_t a, uintptr_t b) { return busy; }
@@ -230,7 +230,7 @@ static uint64_t join_cap(void) { return cap; }
         code += "static pool_ent g_pool[1]; static int g_npool=1;\n"
         code += section("enum { NJOIN", "static uint64_t join_cap(")
         code += section("static int join_queue(", "typedef struct { uint64_t gen; uintptr_t a, e;")
-        code += section("static uint32_t join_head(", "void mtl_pool_need(")
+        code += section("static uint32_t join_head(", "static void pool_need(")
         code += section("static int alias_tail_ok(", "static int place(")
         code += section("typedef struct { uintptr_t lo, hi; VkBuffer buf;", "typedef struct { uint64_t gen; seg_view")
         code += r"""
