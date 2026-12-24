@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
             c.write_text(source)
             for mode in (0, 2):
                 subprocess.run(['cc', f'-DDM_GAME_RENDER_COND={mode}', '-std=gnu11', '-fsanitize=address,undefined', '-pthread',
-                                '-I', str(ROOT / 'dm/third_party/vulkan-headers/include'), str(c),
+                                '-I', str(ROOT / 'dm/third_party/vulkan-headers/include'), '-I', str(ROOT / 'dm/gfx/vk_android'), str(c),
                                 '-o', str(binary), '-lm'], check=True)
                 subprocess.run([str(binary)], check=True)
                 subprocess.run([str(binary), "hot"], check=True)
