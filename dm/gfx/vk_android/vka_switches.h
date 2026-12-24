@@ -503,6 +503,7 @@
     X(DM_VK_RP_SHARED,           0, restart, draw, "", 0, "1: with classic render passes (DM_VK_CLASSIC_RP), graphics pipelines are made against the same VkRenderPass...") \
     X(DM_VK_RT_LOG,              VKS_AT_USE, live, draw, "", 0, "=<w>x<h> logs matching passes or =skips[@frame] samples up to four counted draw shader pairs per reason") \
     X(DM_VK_RT_LOG_LINES,        400, live, draw, "", 0, "=<n>: with DM_VK_RT_LOG, the most lines in a run (default 400; only logged lines count, so raising it later...") \
+    X(DM_VK_SAME_SIZE,           1, restart, shader, "", 0, "0: a pixel shader reads a picture as large as its target where the interpolated position says, with the...") \
     X(DM_VK_SAMP_FILTER,         1, restart, tex, "", 0, "1: select direct samplers by the bound view format and size the sampler cache to the device limit") \
     X(DM_VK_SAMP_RAW,            1, live, tex, "", 0, "Read a type-2 sampler ID from its uniform word") \
     X(DM_VK_SB_PEEK,             VKS_AT_USE, restart, draw, "", 0, "=<hex key>[,…]: logs the storage buffers those shaders bind (draws and dispatches): their address and first...") \

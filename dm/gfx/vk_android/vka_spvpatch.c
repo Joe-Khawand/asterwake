@@ -2479,3 +2479,4 @@ out:
 #include "vka_spv_demote.inc"
 #include "vka_spv_first.inc"
 #include "vka_spv_rows.inc"
+#include "vka_spv_samesize.inc"
