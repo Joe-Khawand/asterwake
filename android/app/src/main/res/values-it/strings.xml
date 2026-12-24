@@ -305,6 +305,8 @@
     <string name="game_error_reported">Il gioco ha segnalato un errore.</string>
     <string name="game_save_storage_full">Spazio di archiviazione pieno. I progressi non sono stati salvati.</string>
     <string name="game_save_not_written">Impossibile salvare i progressi.</string>
+    <string name="game_touch_on">Ora il tocco funziona: il gioco è in modalità portatile. Per tornare indietro, scegli “%2$s” in “%1$s” nelle impostazioni del gioco.</string>
+    <string name="game_touch_smaller">Questo gioco accetta il tocco solo in modalità portatile, con un’immagine più piccola. Per usarlo, scegli “%2$s” in “%1$s” nelle impostazioni del gioco.</string>
     <string name="game_extra_environment">Ambiente aggiuntivo</string>
     <string name="game_for_this_game_only_default">Solo per questo gioco. Il predefinito segue le Impostazioni.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Frame generation (Lossless Scaling, la tua Lossless.dll)</string>

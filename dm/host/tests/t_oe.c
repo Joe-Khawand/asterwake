@@ -71,8 +71,46 @@ static int child_burst(int kind) {
     int st; if (waitpid(p, &st, 0) != p) return 0;
     return WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
+// A docked game taken to handheld mode by taps (oe_touch.h), and one that asks for the TV's panel
+static int t_panel; int dm_game_imports(const char *prefix) { return t_panel && strstr(prefix, "PanelIdentifier"); }
+static unsigned t_reads; unsigned dm_touch_hand_reads(void) { return t_reads; }
+static int t_told = -1; void front_touch_mode(int in_hand) { t_told = in_hand; }
+static double t_ms = 1e6;
+static int t_trial(const char *file, long docked, long hand, long scene, int reads) {   // the mode after ten seconds
+    char p[1100]; snprintf(p, sizeof p, "%s.touch", file); unlink(p); setenv("DM_AUTO_FILE", file, 1);
+    reset(); g_touch_known = -1; g_in_hand = 0; t_told = -1;
+    for (int i = 0; i < 120; i++) dm_touch_frame(t_ms += 17, docked, docked);
+    if (!dm_touch_undock()) return -1;
+    for (int i = 0; i < 600; i++) { t_reads += reads; dm_touch_frame(t_ms += 17, g_opmode ? docked : hand, g_opmode ? docked : i % 7 ? scene : 0); }
+    return g_opmode;
+}
+static void t_touch(void) {
+    const char *d = getenv("TMPDIR"); char f[1000]; snprintf(f, sizeof f, "%s/t_oe_touch", d && *d ? d : "/tmp"); const long FHD = 1920 * 1080, HD = 1280 * 720;
+    CHECK(t_trial(f, FHD, FHD, FHD, 1) == 0 && t_told == 1, "taps: handheld mode stays when the game reads touch and draws as large");
+    CHECK(h_oe_GetPerfMode() == 1 && dm_sizemode() == 1 && gfx_scale() == 1, "with the docked performance mode and graphics scale");
+    { int w, h; h_oe_DefRes(&w, &h); CHECK(w == 1920 && h == 1080, "and display resolution"); }
+    reset(); g_in_hand = 0; g_touch_known = -1; t_told = -1; g_ntf_opmode = g_ntf_perfmode = g_ntf_gfxscale = 1;
+    oe_state_set(0, -2, -1, 1); CHECK(pop_is(30) && empty(), "the game hears of the mode only: no size changes"); oe_state_set(1, -2, -1, 0); CHECK(pop_is(30) && empty(), "and back");
+    dm_set_opmode(0); CHECK(pop_is(30) && pop_is(31) && pop_is(300) && empty() && h_oe_GetPerfMode() == 0, "a real change to handheld says all three");
+    oe_state_set(0, -2, -1, 0);
+    oe_touch t = {0}; double now = 1000;
+#define RUN(n, pic, sc, ask, rd) ({ int r_ = 0; for (int i_ = 0; i_ < (n) && !r_; i_++) r_ = ot_frame(&t, now += 17, pic, sc, ask, rd); r_; })
+    RUN(200, FHD, FHD, 0, 0); CHECK(RUN(1, FHD, FHD, 1, 0) == OT_GO && RUN(400, HD, HD, 0, 1) == OT_SMALLER && now < 1000 + 17 * 235, "a smaller picture: docked again within half a second");
+    CHECK(RUN(400, FHD, FHD, 1, 1) == OT_NOTHING && t.st == OT_NEVER, "and taps do nothing more");
+    t = (oe_touch){0}; RUN(200, FHD, FHD, 0, 0); RUN(1, FHD, FHD, 1, 0); CHECK(RUN(400, FHD, HD, 0, 1) == OT_SMALLER, "a smaller 3D scene in the same window too");
+    t = (oe_touch){0}; RUN(200, FHD, FHD, 0, 0); RUN(1, FHD, FHD, 1, 0); CHECK(RUN(400, FHD, 0, 0, 0) == OT_UNUSED, "touch not read: docked again");
+    t = (oe_touch){0}; RUN(200, FHD, FHD, 0, 0); RUN(1, FHD, FHD, 1, 0); RUN(10, HD, HD, 0, 0); CHECK(RUN(400, FHD, FHD, 0, 1) == OT_KEEP, "a few small frames while the game changes over");
+#undef RUN
+    char p[1100]; snprintf(p, sizeof p, "%s.touch", f); setenv("DM_AUTO_FILE", f, 1);
+    FILE *o = fopen(p, "w"); fputs("2\n", o); fclose(o); reset(); g_touch_known = -1; CHECK(!dm_touch_undock(), "a game it was wrong in: not tried at the next start");
+    o = fopen(p, "w"); fputs("1\n", o); fclose(o); g_touch_known = -1; CHECK(dm_touch_undock() && touch_known() == 1, "one it was right in: tried, without the message"); g_touch_asked = 0; unlink(p); unsetenv("DM_AUTO_FILE");
+    reset(); g_in_hand = 0; dm_oe_linked(); CHECK(g_opmode == 1, "a game that does not ask for the panel starts docked");
+    t_panel = 1; dm_oe_linked(); CHECK(g_opmode == 0 && dm_sizemode() == 1 && h_oe_GetPerfMode() == 1, "one that does: in hand, at the docked size");
+    reset(); g_in_hand = 0; setenv("DM_OPMODE", "1", 1); dm_oe_linked(); CHECK(g_opmode == 1, "the player's Docked stays"); unsetenv("DM_OPMODE");
+    setenv("DM_AUTO_MODE", "sharp", 1); dm_oe_linked(); CHECK(g_opmode == 1, "and Sharp"); unsetenv("DM_AUTO_MODE"); t_panel = 0; g_touch_known = -1; reset();
+}
 int main(void) {
-    unsetenv("DM_OE_SCRIPT"); reset();
+    unsetenv("DM_OE_SCRIPT"); reset(); t_touch(); reset();
     CHECK(h_oe_InactivityMode() == 0 && !h_oe_InactivityExtQ(), "inactivity extension starts disabled");
     h_oe_InactivityExtSafe(1);
     CHECK(h_oe_InactivityMode() == 1 && h_oe_InactivityExtQ(), "normal inactivity extension is mode 1");
@@ -281,8 +319,6 @@ int main(void) {
       setenv("DM_SCENE_HOLD", "0", 1); START(); CHECK(!dm_auto_hold(), "the player's Off: never held"); setenv("DM_SCENE_HOLD", "1", 1); START(); CHECK(dm_auto_hold() == 3, "the player's On: always"); unsetenv("DM_SCENE_HOLD");
       const struct { const char *t; int m, h; } old[] = {{"3\n", 0, 1}, {"9", 0, 1}, {"2 2\n", 0, 2}, {"4 1 1 1\n", 0, 1}, {"5 1 0 1 2 1327104 2073600 a\n", 0, 1}, {"6 1 0 1 3 1327104 2073600 60 0 0 0 0 a\n", 0, 1}, {"7 1 1 0 1327104 2073600 1 0\n", 1, 1}, {"7 2 1 0 9\n", 0, 2}};
       for (int i = 0; i < 8; i++) { FILE *b = fopen(f, "w"); fputs(old[i].t, b); fclose(b); CHECK(START() == old[i].m && dm_auto_hold() == old[i].h, "an earlier build's size (Dev 789) does not count, its hold does; a broken note counts as none"); }
-      // Taps on the picture take the console out of its dock (dm_touch_undock), and what is drawn then is not noted as Sharp's; the player's own mode stays
-      unlink(f); full = 768 * 432; small = 640 * 360; SESSION(1, 5); CHECK(IS_FULL(), "docked by its own choice"); unlink(f); CHECK(dm_touch_undock() && !dm_opmode(), "taps: handheld"); PLAY(); COST(60, 5); CHECK(access(f, F_OK), "nothing noted for the next start"); DRAIN();
       setenv("DM_AUTO_MODE", "sharp", 1); START(); CHECK(!dm_touch_undock() && dm_opmode() == 1, "the player's Sharp stays"); setenv("DM_OPMODE", "1", 1); START(); CHECK(!dm_touch_undock() && dm_opmode() == 1, "and Docked"); unsetenv("DM_OPMODE");
       unlink(f); rmdir(d); unsetenv("DM_AUTO_MODE"); unsetenv("DM_TEMP"); }
     // DM_LANG: the console's codes as they are, BCP-47 style tags mapped to them (fr-FR fell back to Japanese when it went to the game as typed), others en-US

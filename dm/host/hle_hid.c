@@ -116,6 +116,7 @@ static void *keys_main(void *arg) {
 static _Atomic int g_sync_on; static pthread_mutex_t g_sync_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_sync_next, g_sync_held;   // the next step to press; whether g_steps[g_sync_next - 1] is held
 static int keys_framed(void) { for (int i = 0; i < g_nsteps; i++) if (!g_steps[i].frame || !g_steps[i].fhold) return 0; return g_nsteps > 0; }
+static _Atomic uint64_t g_pads_first, g_pads_last;   // the game's first and latest read of player 1's controller (touch_tapped_at)
 static void keys_sync(void) {
     if (!atomic_load_explicit(&g_sync_on, memory_order_acquire)) return;
     if (atomic_load(&g_keys_stop)) { atomic_store(&g_sync_on, 0); script_set(0, 0, 0, 0, 0); dm_touch_script(NULL, 0); return; }
@@ -562,6 +563,8 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
     uint64_t b = 0; int32_t a[4] = {0};
     if (!pl) {
         keys_sync();   // DM_KEYS frame steps due in this frame, before the read
+        uint64_t t = now_ns(); atomic_store_explicit(&g_pads_last, t, memory_order_relaxed);
+        if (!atomic_load_explicit(&g_pads_first, memory_order_relaxed)) atomic_store_explicit(&g_pads_first, t, memory_order_relaxed);
         b = atomic_load(&g_btn) | atomic_exchange(&g_latch, 0);
         uint64_t k = atomic_load(&g_axes); for (int i = 0; i < 4; i++) a[i] = ax(k, i);
     }
@@ -1335,36 +1338,34 @@ HLE_FORCE("_ZN2nn3hid28ShowControllerFirmwareUpdateERKNS0_27ControllerFirmwareUp
 // the Mac's mouse, the phone touches no gamepad control takes, DM_KEYS taps). A docked Switch's screen is out of reach, a phone's never is, so a finger on the picture has to mean
 // something in console mode too (docs/reference/services.md, "Touch does nothing in console mode"; DM_TOUCH_DOCKED=0: nothing, as on a docked Switch):
 //   - a game that reads touches in console mode as well gets them;
-//   - a game that connected the touch screen and leaves it alone in console mode (its pointer is a Joy-Con's gyro there, or it takes buttons only) sees the console taken out of its dock
-//     at the second tap in a row, unless the player picked the mode (hle_oe.c dm_touch_undock). Two taps, because one can be a finger that missed an on-screen button, and handheld mode
-//     may draw a smaller picture.
+//   - a game that takes touch and has not read it once in console mode (its pointer is a Joy-Con's gyro there, or it takes buttons only) is taken to handheld mode by two taps in a row on
+//     the picture, away from the on-screen buttons (input_map.h nxin_taps), and back if that turns out wrong (oe_touch.h).
 // ponytail: a game that reads touches in console mode only to ignore them stays docked; the player's Console mode setting covers it
 int touch_states(void *out, int max, int n, uint64_t now_ns, int on);
 int dm_touch_undock(void);   // hle_oe.c
-#define TOUCH_READS_NS 1000000000ull   // a read this recent: the game reads touches in the mode it is in
-#define TAP_NS 500000000ull            // a longer touch is no tap
-#define TAP_GAP_NS 2000000000ull       // from one tap's end to the next one's
-static _Atomic int g_touch_used;              // the game connected the touch screen or the gesture recognizer
-static _Atomic uint64_t g_touch_docked_read;  // its last read in console mode
+#define PADS_FIRST_NS 10000000000ull   // the game has read its controllers this long without a look at the touch screen: it does not read touches in console mode
+#define PADS_READ_NS 1000000000ull     // and still reads them (a loading game reads neither)
+static _Atomic int g_touch_used;                                 // the game connected the touch screen or the gesture recognizer
+static _Atomic int g_touch_docked_read; static _Atomic unsigned g_touch_hand_reads;   // it read touches in console mode; reads in handheld mode
 static int touch_docked(void) { static _Atomic int on = -1; if (on < 0) { const char *e = getenv("DM_TOUCH_DOCKED"); on = !(e && *e && !atoi(e)); } return on; }
 static int touch_reach(void) {   // for a read: whether the game gets the touch points
-    if (dm_opmode() == 0) return 1;
-    atomic_store_explicit(&g_touch_docked_read, now_ns(), memory_order_relaxed);
+    if (dm_opmode() == 0) { atomic_fetch_add_explicit(&g_touch_hand_reads, 1, memory_order_relaxed); return 1; }
+    atomic_store_explicit(&g_touch_docked_read, 1, memory_order_relaxed);
     return touch_docked();
 }
-static void touch_fingers_at(int n, uint64_t now) {
-    static int down; static uint64_t at, tap;   // (one caller, under its lock)
-    int was = down; down = n > 0;
-    if (down && !was) at = now;
-    if (down || !was) return;
-    if (now - at > TAP_NS) { tap = 0; return; }
-    if (!tap || now - tap > TAP_GAP_NS) { tap = now; return; }
-    tap = 0;
-    uint64_t read = atomic_load_explicit(&g_touch_docked_read, memory_order_relaxed);
-    if (!touch_docked() || !atomic_load(&g_touch_used) || dm_opmode() == 0 || (read && now - read < TOUCH_READS_NS)) return;
-    if (dm_touch_undock()) LOG("hid: taps on the picture, and the game reads the touch screen in handheld mode only: the operation mode is handheld from now on (DM_TOUCH_DOCKED)");
+unsigned dm_touch_hand_reads(void) { return atomic_load_explicit(&g_touch_hand_reads, memory_order_relaxed); }
+static _Atomic int g_takes_touch = -1;
+static int takes_touch(void) {   // its code calls a read of the touch screen or of the gestures, and it connected one of them
+    int in = g_takes_touch;
+    if (in < 0) g_takes_touch = in = dm_game_imports("_ZN2nn3hid19GetTouchScreenState") || dm_game_imports("_ZN2nn3hid20GetTouchScreenStates") || dm_game_imports("_ZN2nn3hid16GetGestureStates");
+    return in && atomic_load(&g_touch_used);
 }
-void dm_touch_fingers(int n) { touch_fingers_at(n, now_ns()); }   // the front end, after dm_touch_set: how many fingers are on the picture
+static void touch_tapped_at(uint64_t now) {
+    uint64_t first = atomic_load_explicit(&g_pads_first, memory_order_relaxed), last = atomic_load_explicit(&g_pads_last, memory_order_relaxed);
+    if (!touch_docked() || dm_opmode() == 0 || atomic_load(&g_touch_docked_read) || !first || now - first < PADS_FIRST_NS || (last < now && now - last > PADS_READ_NS) || !takes_touch()) return;
+    if (dm_touch_undock()) LOG("hid: taps on the picture, and the game has not read its touch screen in console mode: handheld mode on trial (DM_TOUCH_DOCKED)");
+}
+void dm_touch_tapped(void) { touch_tapped_at(now_ns()); }   // the front end: two taps in a row on the picture
 static int touch_read(void *s, int max, int n) {
     keys_sync();   // DM_KEYS frame steps due in this frame (their touches), before the read
     return touch_states(s, max, n, now_ns(), touch_reach());

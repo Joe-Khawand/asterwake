@@ -168,12 +168,12 @@ static float dist(const nxin_touch *t, const nxhost_touch_control *c, float x, f
     *dx = (x - c->x) * a; *dy = y - c->y;
     return sqrtf(*dx * *dx + *dy * *dy);
 }
+static float grab_of(const nxhost_touch_control *c) { return c->kind == NXT_STICK ? STICK_GRAB : c->kind == NXT_DPAD ? DPAD_GRAB : 1; }
 static int hit(const nxin_touch *t, float x, float y) {
     int best = -1; float bd = 0;
     for (int i = 0; i < t->n; i++) {
         const nxhost_touch_control *c = &t->c[i]; float dx, dy, d = dist(t, c, x, y, &dx, &dy);
-        float grab = c->kind == NXT_STICK ? STICK_GRAB : c->kind == NXT_DPAD ? DPAD_GRAB : 1;
-        if (d <= c->r * grab && (best < 0 || d / c->r < bd)) { best = i; bd = d / c->r; }
+        if (d <= c->r * grab_of(c) && (best < 0 || d / c->r < bd)) { best = i; bd = d / c->r; }
     }
     return best;
 }
@@ -239,6 +239,25 @@ int nxin_touch_fingers(const nxin_touch *t, nxin_finger *out, int max) {
         out[n++] = (nxin_finger){(uint32_t)p->slot, fx, fy};
     }
     return n;
+}
+
+static int near_control(const nxin_touch *t, float x, float y) {
+    for (int i = 0; t->enabled && i < t->n; i++) { const nxhost_touch_control *c = &t->c[i]; float dx, dy; if (dist(t, c, x, y, &dx, &dy) < c->r * grab_of(c) + NXTAP_NEAR) return 1; }
+    return 0;
+}
+int nxin_taps_event(nxin_taps *s, const nxin_touch *t, int action, int id, float x, float y, int held, uint64_t now) {
+    if (held) { s->busy = now; s->on = s->n = 0; return 0; }
+    if (action == AM_DOWN) {
+        s->on = t->np == 1 && t->p[0].ctl == -1 && !near_control(t, x, y) && !(s->busy && now - s->busy < NXTAP_QUIET_NS);
+        s->id = id; s->x = x; s->y = y; s->down = now;
+    } else if (action != AM_MOVE && action != AM_UP) s->on = 0;   // a second finger, or the gesture was taken away
+    float a = t->sh > 0 ? t->sw / t->sh : 1, dx = (x - s->x) * a, dy = y - s->y;
+    if (s->on && (id != s->id || sqrtf(dx * dx + dy * dy) > NXTAP_STILL || now - s->down > NXTAP_NS)) s->on = 0;
+    if (!s->on) { s->n = 0; return 0; }
+    if (action != AM_UP) return 0;
+    s->on = 0; s->n = s->n && s->down - s->last <= NXTAP_GAP_NS ? 2 : 1; s->last = now;
+    if (s->n < 2) return 0;
+    s->n = 0; return 1;
 }
 
 // ---------- Motion ----------

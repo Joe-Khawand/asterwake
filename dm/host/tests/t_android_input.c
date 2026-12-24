@@ -191,6 +191,29 @@ static void t_map(void) {
     for (int i = 0; i < NXIN_SRC_N; i++) CHECK(nxin_src_of_key(src_keys[i]) == i, "source %s", nxin_src_names[i]);
     for (int i = 0; i < 16; i++) { char spec[32]; snprintf(spec, sizeof spec, "BUTTON_A=%s", nxin_switch_names[i]); nxin_map_parse(&m, spec, bad, sizeof bad); CHECK(m.to[0] == 1ull << i, "%s", spec); }
 }
+static void t_taps(void) {
+    nxin_touch t; nxin_touch_init(&t); nxin_taps s = {0}; uint64_t now = 100000000000ull; const uint64_t MS = 1000000;
+    const nxhost_touch_control *c = &t.c[0]; float cx = 0.5f, cy = 0.3f;   // clear of the default layout's controls
+#define EV(a, id, x, y, held) (nxin_touch_event(&t, a, id, x, y), nxin_taps_event(&s, &t, a, id, x, y, held, now))
+#define TAP(x, y, ms) ({ EV(AM_DOWN, 0, x, y, 0); now += (ms) * MS; int r_ = EV(AM_UP, 0, x, y, 0); now += 200 * MS; r_; })
+    CHECK(!TAP(cx, cy, 80), "one tap"); CHECK(TAP(cx, cy, 80), "two in a row");
+    CHECK(!TAP(cx, cy, 80), "a third starts again"); now += 3000 * MS; CHECK(!TAP(cx, cy, 80), "too late for the first"); CHECK(TAP(cx, cy, 80), "and its own second");
+    TAP(cx, cy, 80); CHECK(!TAP(cx, cy, 900) && !TAP(cx, cy, 80), "a long touch ends the row"); CHECK(TAP(cx, cy, 80), "(clean again)");
+    // every control, missed by a little on every side: never a tap, however often
+    int bad = 0; for (int i = 0; i < t.n; i++) for (int k = 0; k < 16; k++) {
+        float r = t.c[i].r * (t.c[i].kind == NXT_STICK ? 1.4f : t.c[i].kind == NXT_DPAD ? 1.3f : 1) + 0.05f, x = t.c[i].x + r * cosf(k * 0.3927f) * 9 / 16, y = t.c[i].y + r * sinf(k * 0.3927f);
+        if (x < 0 || y < 0 || x > 1 || y > 1) continue;
+        for (int q = 0; q < 4; q++) bad += TAP(x, y, 80);
+        now += 5000 * MS;
+    }
+    CHECK(!bad, "missed presses: %d counted", bad);
+    TAP(cx, cy, 80); EV(AM_DOWN, 0, cx, cy, 0); EV(AM_POINTER_DOWN, 1, cx + 0.1f, cy, 0); EV(AM_POINTER_UP, 1, cx + 0.1f, cy, 0); CHECK(!EV(AM_UP, 0, cx, cy, 0), "two fingers");
+    now += 5000 * MS; TAP(cx, cy, 80); EV(AM_DOWN, 0, cx, cy, 0); EV(AM_MOVE, 0, cx + 0.1f, cy, 0); CHECK(!EV(AM_UP, 0, cx, cy, 0), "a swipe");
+    now += 5000 * MS; EV(AM_DOWN, 0, cx, cy, 1); EV(AM_UP, 0, cx, cy, 1); now += 1000 * MS; CHECK(!TAP(cx, cy, 80) && !TAP(cx, cy, 80), "a button held or let go a moment ago");
+    now += 5000 * MS; t.enabled = 0; TAP(c->x, c->y, 80); CHECK(TAP(c->x, c->y, 80), "no controls shown: anywhere");
+#undef TAP
+#undef EV
+}
 static void t_fit(void) {
     int r[4];
     vka_fit_rect(2400, 1080, 1920, 1080, 0, 100, 5000, 5000, r); CHECK(r[0] == 240 && r[1] == 0 && r[2] == 1920 && r[3] == 1080, "fit, centred: %d %d %d %d", r[0], r[1], r[2], r[3]);
@@ -206,7 +229,7 @@ static void t_fit(void) {
     vka_fit_rect(2400, 1080, 1920, 1080, 0, 0, 5000, 5000, r); CHECK(r[2] == 1920 && r[3] == 1080, "0 (unset) reads as 100");
 }
 int main(void) {
-    t_map(); t_fit();
+    t_map(); t_fit(); t_taps();
     t_keys(); t_pad(); t_touch(); t_layout(); t_motion(); t_shake();
     if (fails) { printf("t_android_input: %d failures\n", fails); return 1; }
     printf("t_android_input: ok\n");

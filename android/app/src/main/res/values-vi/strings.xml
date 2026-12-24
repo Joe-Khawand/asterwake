@@ -303,6 +303,8 @@
     <string name="game_error_reported">Trò chơi đã báo lỗi.</string>
     <string name="game_save_storage_full">Bộ nhớ đã đầy. Tiến trình của bạn chưa được lưu.</string>
     <string name="game_save_not_written">Không thể lưu tiến trình của bạn.</string>
+    <string name="game_touch_on">Cảm ứng đã hoạt động: trò chơi đang ở chế độ cầm tay. Để quay lại, chọn “%2$s” trong mục “%1$s” ở cài đặt trò chơi.</string>
+    <string name="game_touch_smaller">Trò chơi này chỉ nhận cảm ứng ở chế độ cầm tay, với hình ảnh nhỏ hơn. Để dùng, chọn “%2$s” trong mục “%1$s” ở cài đặt trò chơi.</string>
     <string name="game_extra_environment">Biến môi trường bổ sung</string>
     <string name="game_for_this_game_only_default">Chỉ cho trò chơi này. Mặc định theo Cài đặt.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Tạo khung hình (Lossless Scaling, dùng Lossless.dll của bạn)</string>

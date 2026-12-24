@@ -305,6 +305,8 @@
     <string name="game_error_reported">O jogo informou um erro.</string>
     <string name="game_save_storage_full">O armazenamento está cheio. Seu progresso não foi salvo.</string>
     <string name="game_save_not_written">Não foi possível salvar seu progresso.</string>
+    <string name="game_touch_on">O toque já funciona: o jogo está no modo portátil. Para voltar, escolha “%2$s” em “%1$s” nas configurações do jogo.</string>
+    <string name="game_touch_smaller">Este jogo só aceita toque no modo portátil, com uma imagem menor. Para usar, escolha “%2$s” em “%1$s” nas configurações do jogo.</string>
     <string name="game_extra_environment">Variáveis de ambiente extras</string>
     <string name="game_for_this_game_only_default">Apenas para este jogo. Padrão segue as Configurações.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Geração de quadros (Lossless Scaling, sua própria Lossless.dll)</string>

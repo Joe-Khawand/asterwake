@@ -303,6 +303,8 @@
     <string name="game_error_reported">遊戲回報了一個錯誤。</string>
     <string name="game_save_storage_full">儲存空間已滿。進度未儲存。</string>
     <string name="game_save_not_written">無法儲存進度。</string>
+    <string name="game_touch_on">觸控現已可用：遊戲正以掌機模式執行。若要恢復，請在遊戲設定的「%1$s」中選擇「%2$s」。</string>
+    <string name="game_touch_smaller">此遊戲僅在掌機模式下支援觸控，畫面會變小。若要使用，請在遊戲設定的「%1$s」中選擇「%2$s」。</string>
     <string name="game_extra_environment">額外環境變量</string>
     <string name="game_for_this_game_only_default">僅針對此遊戲。預設跟隨設定。</string>
     <string name="game_frame_generation_lossless_scaling_yo">插影格（Lossless Scaling，使用你自己的 Lossless.dll）</string>

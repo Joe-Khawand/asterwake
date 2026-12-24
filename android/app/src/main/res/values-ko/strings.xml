@@ -303,6 +303,8 @@
     <string name="game_error_reported">게임에서 오류를 보고했습니다.</string>
     <string name="game_save_storage_full">저장 공간이 가득 찼습니다. 진행 상황이 저장되지 않았습니다.</string>
     <string name="game_save_not_written">진행 상황을 저장할 수 없습니다.</string>
+    <string name="game_touch_on">이제 터치를 사용할 수 있습니다. 게임이 휴대 모드로 실행 중입니다. 되돌리려면 게임 설정의 ‘%1$s’에서 ‘%2$s’을(를) 선택하세요.</string>
+    <string name="game_touch_smaller">이 게임은 휴대 모드에서만 터치를 지원하며 화면이 더 작아집니다. 사용하려면 게임 설정의 ‘%1$s’에서 ‘%2$s’을(를) 선택하세요.</string>
     <string name="game_extra_environment">추가 환경 변수</string>
     <string name="game_for_this_game_only_default">이 게임에만 적용돼요. 기본값은 설정을 따라요.</string>
     <string name="game_frame_generation_lossless_scaling_yo">프레임 생성(Lossless Scaling, 직접 준비한 Lossless.dll)</string>

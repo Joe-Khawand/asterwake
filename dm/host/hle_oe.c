@@ -10,6 +10,8 @@
 #include <unistd.h>
 static _Atomic int g_opmode = -1;
 #include "oe_auto.h"
+#include "oe_touch.h"
+#include "front.h"
 // The picture's size (DM_AUTO_MODE, from the launcher for a game without a profile written by hand): fast is handheld at graphics scale 2, sharp is docked, the player's picks; 1 is the
 // game's own of the two (oe_auto.h). A mode or scale from the environment wins
 // Hold full resolution (DM_SCENE_HOLD, the game's own setting): a game with a dynamic resolution reads the GPU time, and on a phone its scene sinks to the smallest level and stays
@@ -53,6 +55,22 @@ int dm_opmode(void) {
     if (m < 0) { const char *e = getenv("DM_OPMODE"); int v = e ? atoi(e) : auto_small() ? 0 : DM_GAME_OPMODE; int exp = -1; atomic_compare_exchange_strong(&g_opmode, &exp, v); m = g_opmode; }
     return m;
 }
+// Handheld mode with the docked sizes: a game that needs the console in hand (it takes touch, or it would calibrate a TV that a phone does not have) keeps the performance mode, display
+// resolution and graphics scale it had docked, so the change by itself does not make its picture smaller
+static _Atomic int g_in_hand;
+static int size_mode_of(int mode, int in_hand) { return in_hand ? 1 : mode; }
+int dm_sizemode(void) { int m = dm_opmode(); return size_mode_of(m, g_in_hand); }   // the mode the answers about sizes follow
+static int undock_ok(void) { return !getenv("DM_OPMODE") && auto_on() != 3; }   // the player's own Docked or Sharp stays
+// The modules are linked, no game code has run (loader.c). A game that asks which panel the TV has does so to keep a sound delay for each TV, and docked it stops at a calibration by ear
+// until one is saved for that panel (Rhythm Heaven Groove). No call hands a game a finished delay, and the phone is its own screen: such a game starts in hand, as on a console without a TV
+#ifndef OE_STICK   // (t_oe has its own)
+__attribute__((weak)) int dm_game_imports(const char *prefix) { (void)prefix; return 0; }   // loader.c
+#endif
+void dm_oe_linked(void) {
+    if (!undock_ok() || dm_opmode() != 1 || !dm_game_imports("_ZN2nn2vi32GetDefaultDisplayPanelIdentifier")) return;
+    g_in_hand = 1; g_opmode = 0;
+    LOG("oe: the game keeps settings for each TV (GetDefaultDisplayPanelIdentifier): it starts in handheld mode at the docked picture size, without a TV calibration");
+}
 // ---------- System notification queue (AppletMessage): front end state changes → fetched by the game every frame with TryPopNotificationMessage ----------
 // Message numbers the host sends: 4 exit request (dm_exit_request), 15 focus change, 16 execution resumed after a suspension (dm_focus_set), 30 operation mode change, 31 performance mode change, 95 startup logo disappeared, 300 graphics scale change (Switch 2
 // SDKs: the games' notification handlers take 300 to oe::GetCurrentGraphicsScale, as 30 to GetOperationMode and 31 to GetPerformanceMode: Mario Kart World 1.8.0 main+0x29957b8,
@@ -93,9 +111,9 @@ static void mq_push_(uint32_t m) {
     pthread_cond_broadcast(&g_mq_cond);
     pthread_mutex_unlock(&g_mq_lock);
 }
-static void oe_state_set(int m, int scale, int64_t size);   // with the graphics scale and size, below
+static void oe_state_set(int m, int scale, int64_t size, int in_hand);   // with the graphics scale and size, below
 // Called by the front end (overheat downgrade etc.): change the state and push 30 / 31 (and 300 when the scale follows the mode) according to the switches the game has turned on
-void dm_set_opmode(int m) { oe_state_set(m, -2, -1); }
+void dm_set_opmode(int m) { oe_state_set(m, -2, -1, 0); }
 // FocusState: 1 InFocus, 2 OutOfFocus, 3 Background. The front end calls dm_focus_set (iOS lifecycle / Mac window losing focus)
 static _Atomic int g_focus = 1; static _Atomic uint64_t g_focus_in_ns;   // the front end's state; time of its most recent entry into InFocus
 // Focus handling mode the game set (-1: none). The SDK's oe::SetFocusHandlingMode (SDK 18 sdk+0x3c5770) turns it into am's SetFocusHandlingMode(notify, ?, suspend) and
@@ -273,7 +291,7 @@ __attribute__((weak)) int dm_render_perf_mode(void) { return -1; }
 __attribute__((weak)) int dm_render_active(void) { return 0; }
 __attribute__((weak)) int dm_render_script(const char *key, int v) { (void)key; (void)v; return 0; }
 HLE_FORCE("_ZN2nn2oe18GetPerformanceModeEv", "performance mode query; same as the operation mode (profile perf_mode boost: Boost; render_cfg: the graphics quality's)", int, h_oe_GetPerfMode, void) {
-    int r = dm_render_perf_mode(); return r >= 0 ? r : DM_GAME_PERF_BOOST ? 1 : opmode();
+    int r = dm_render_perf_mode(); return r >= 0 ? r : DM_GAME_PERF_BOOST ? 1 : dm_sizemode();
 }
 // SDK 11 calls of Monster Hunter Rise: the CPU overclock query reads an apm session the host never opened (null read in sdk+0x35258 at the start of nnMain, main+0x6bc8650);
 // the default display resolution is the TV's (1080p docked) or the panel's (720p handheld) and only changes with the operation mode
@@ -302,7 +320,7 @@ static int gfx_setting(void) {
     return v;
 }
 static int gfx_scale_of(int setting, int mode) { return setting < 3 ? setting : mode == 1; }
-static int gfx_scale(void) { return dm_render_active() ? 0 : gfx_scale_of(gfx_setting(), opmode()); }   // render_cfg: 0, the configurations carry the sizes
+static int gfx_scale(void) { return dm_render_active() ? 0 : gfx_scale_of(gfx_setting(), dm_sizemode()); }   // render_cfg: 0, the configurations carry the sizes
 HLE_FORCE("_ZN2nn2oe23GetCurrentGraphicsScaleEv", "graphics scale (Switch 2, through am): 0 handheld, 1 console (DM_GRAPHICS_SCALE or the in-game panel: 0-2 in every mode)", int, h_oe_GfxScale, void) { return gfx_scale(); }
 HLE_FORCE("_ZN2nn2oe28GetGraphicsScalingParametersEv", "graphics scaling parameters (Switch 2, through am): 10 / 20 / 30 for graphics scale 0 / 1 / 2", unsigned, h_oe_GfxScaleParams, void) { return 10u * (gfx_scale() + 1); }
 HLE_FORCE("_ZN2nn2oe42SetGraphicsScaleChangedNotificationEnabledEb", "graphics scale change notification switch (Switch 2, through am): message 300",
@@ -317,19 +335,21 @@ static void *g_defres_ev[DEFRES_EV]; static _Atomic int g_defres_n;
 static int gfx_size_store(int64_t v);   // below: 1 when the size changed
 __attribute__((weak)) void dm_hid_opmode_changed(void) {}   // hle_hid.c; the weak default is for builds without it (the unit tests that include this file)
 static pthread_mutex_t g_state_lock = PTHREAD_MUTEX_INITIALIZER;   // two producers (the panel, an overheat downgrade) do not interleave their read and store
-static void oe_state_set(int m, int scale, int64_t size) {
+static void oe_state_set(int m, int scale, int64_t size, int in_hand) {   // in_hand: g_in_hand from now on
     pthread_mutex_lock(&g_state_lock);
     int om = opmode(), os = gfx_setting(), nm = m < 0 ? om : m, ns = scale == -2 ? os : scale < 0 || scale > 2 ? 3 : scale;
-    int scale_changed = gfx_scale_of(ns, nm) != gfx_scale_of(os, om);
+    int osz = size_mode_of(om, g_in_hand), nsz = size_mode_of(nm, in_hand), scale_changed = gfx_scale_of(ns, nsz) != gfx_scale_of(os, osz);
     int size_changed = size >= 0 && gfx_size_store(size);
-    g_opmode = nm; g_gfx_scale = ns;
+    g_opmode = nm; g_gfx_scale = ns; g_in_hand = in_hand;
     pthread_mutex_unlock(&g_state_lock);
     if (nm != om) LOGQ(hle, "oe operation mode %d → %d", om, nm);
-    if (ns != os) LOGQ(hle, "oe: graphics scale setting %d → %d (3: following the operation mode), the game's scale %d", os, ns, gfx_scale_of(ns, nm));
-    if (nm != om) {
-        if (g_ntf_opmode) mq_push(MSG_OPMODE);
+    if (ns != os) LOGQ(hle, "oe: graphics scale setting %d → %d (3: following the operation mode), the game's scale %d", os, ns, gfx_scale_of(ns, nsz));
+    if (nm != om && g_ntf_opmode) mq_push(MSG_OPMODE);
+    if (nsz != osz) {
         if (g_ntf_perfmode && !DM_GAME_PERF_BOOST) mq_push(MSG_PERFMODE);   // the performance mode follows the operation mode (profile perf_mode boost: always Boost, it does not change)
         int n = atomic_load(&g_defres_n); for (int i = 0; i < n; i++) hle_signal_system_event(g_defres_ev[i]);
+    }
+    if (nm != om) {
         dm_hid_opmode_changed();   // player 1's controller moves between No1 and Handheld with the mode: the style events fire, as on the console
     }
     if ((scale_changed || size_changed) && g_ntf_gfxscale) mq_push(MSG_GFXSCALE);
@@ -365,10 +385,43 @@ static int auto_open_now(void) {
     if (g_auto_open < 0) { int on = auto_judges() == 1, exp = -1; if (on) { g_auto = (oe_auto){.fast = auto_small()}; auto_note(&g_auto.k); g_auto_kept = g_auto.k; } atomic_compare_exchange_strong(&g_auto_open, &exp, on); }
     return g_auto_open;
 }
-// Taps on the picture take the console out of its dock (hle_hid.c touch_fingers_at): not where the player picked docked or Sharp. The picture is no longer the game's own of the two
-int dm_touch_undock(void) {
-    if (getenv("DM_OPMODE") || auto_on() == 3) return 0;
-    g_auto_open = 0; dm_set_opmode(0); return 1;
+// Taps on the picture take the console out of its dock (hle_hid.c dm_touch_tapped), for as long as oe_touch.h finds that right. What was found is kept beside DM_AUTO_FILE as
+// <file>.touch: 1 the player has seen the message, 2 taps do nothing in this game
+unsigned dm_touch_hand_reads(void);   // hle_hid.c: reads of the touch screen in handheld mode
+#ifndef OE_STICK
+__attribute__((weak)) void front_touch_mode(int in_hand) { (void)in_hand; }   // front.h
+__attribute__((weak)) unsigned dm_touch_hand_reads(void) { return 0; }
+#endif
+static _Atomic int g_touch_asked, g_touch_known = -1;
+static int touch_note(int put) {   // put 0: read
+    const char *f = getenv("DM_AUTO_FILE"); char p[1100]; int v = 0;
+    if (!f || !*f || snprintf(p, sizeof p, "%s.touch", f) >= (int)sizeof p) return 0;
+    FILE *o = fopen(p, put ? "we" : "re"); if (!o) return 0;
+    if (put) fprintf(o, "%d\n", v = put); else if (fscanf(o, "%d", &v) != 1) v = 0;
+    fclose(o); return v;
+}
+static int touch_known(void) { if (g_touch_known < 0) g_touch_known = touch_note(0); return g_touch_known; }
+int dm_touch_undock(void) {   // 1: asked for, with the next frame
+    if (!undock_ok() || dm_opmode() != 1 || touch_known() == 2) return 0;
+    g_touch_asked = 1; return 1;
+}
+void dm_touch_frame(double now_ms, long picture, long scene) {   // each frame the game hands over (vka_present.c), one at a time
+    static oe_touch t; static unsigned reads;
+    int asked = atomic_exchange(&g_touch_asked, 0) && dm_opmode() == 1;
+    if (t.st == OT_TRIAL && dm_opmode()) t.st = OT_DOCKED;   // the player chose a mode in the panel meanwhile
+    switch (ot_frame(&t, now_ms, picture, scene, asked, dm_touch_hand_reads() != reads)) {
+    case OT_GO: reads = dm_touch_hand_reads(); g_auto_open = 0; oe_state_set(0, -2, -1, 1); break;
+    case OT_KEEP:
+        LOG("oe: taps on the picture: the game takes touch in handheld mode and draws as large as before: it stays there (DM_TOUCH_DOCKED)");
+        if (!touch_known()) { g_touch_known = 1; touch_note(1); front_touch_mode(1); }
+        break;
+    case OT_SMALLER:
+        oe_state_set(1, -2, -1, 0); g_touch_known = 2; touch_note(2); front_touch_mode(0);
+        LOG("oe: taps on the picture: the game draws smaller in handheld mode: docked again, and taps change nothing from now on"); break;
+    case OT_UNUSED:
+        oe_state_set(1, -2, -1, 0); g_touch_known = 2; touch_note(2);
+        LOG("oe: taps on the picture: the game does not read the touch screen in handheld mode either: docked again, and taps change nothing from now on"); break;
+    }
 }
 void dm_auto_frame(double now_ms, long scene) { if (auto_open_now()) oa_frame(&g_auto, now_ms, scene, OE_STICK); }
 void dm_auto_window(double gpu_ms, double asked_ms) {
@@ -385,11 +438,11 @@ void dm_auto_window(double gpu_ms, double asked_ms) {
 void dm_oe_perfmode_notify(void) { if (g_ntf_perfmode) mq_push(MSG_PERFMODE); }
 __attribute__((visibility("default"))) void nxhost_graphics_mode_set(int scale, int m) {
     LOGQ(hle, "main: Game resolution from the launcher's in-game panel: graphics scale %d, operation mode %d (-1: the game's own)", scale, m);
-    g_auto_open = 0; oe_state_set(m < 0 ? DM_GAME_OPMODE : m, scale < 0 ? 3 : scale, -1);
+    g_auto_open = 0; oe_state_set(m < 0 ? DM_GAME_OPMODE : m, scale < 0 ? 3 : scale, -1, 0);
 }
 __attribute__((visibility("default"))) void nxhost_graphics_set(int scale, int m, int w, int h) {
     LOGQ(hle, "main: Game resolution from the launcher's in-game panel: graphics scale %d, operation mode %d (-1: the game's own), graphics size %dx%d", scale, m, w, h);
-    g_auto_open = 0; oe_state_set(m < 0 ? DM_GAME_OPMODE : m, scale < 0 ? 3 : scale, w > 0 && h > 0 ? (int64_t)w << 16 | h : 0);
+    g_auto_open = 0; oe_state_set(m < 0 ? DM_GAME_OPMODE : m, scale < 0 ? 3 : scale, w > 0 && h > 0 ? (int64_t)w << 16 | h : 0, 0);
 }
 // The size the player chose for a game that draws below what its graphics scales give (DM_GRAPHICS_SIZE=<w>x<h>: the launcher passes its graphics_scale row's size; the in-game
 // panel sets it live with the scale, nxhost_graphics_set). No Horizon query answers it: only a game's own size gate reads it (android/mtf_size.c), and the gate never goes above the size the
@@ -425,7 +478,7 @@ HLE_FORCE("_ZN2nn2gs3sdk26SetGraphicsFrameLengthModeENS1_23GraphicsFrameLengthMo
     static int last = -1; if (mode != last) { LOGQ(hle, "gs: graphics frame length mode %d (0 auto, 1 30 fps, 2 60 fps, 3 120 fps)", mode); last = mode; }
 }
 HLE_FORCE("_ZN2nn2oe27GetDefaultDisplayResolutionEPiS1_", "default display resolution: 1920x1080 docked, 1280x720 handheld", void, h_oe_DefRes, int *w, int *h) {
-    int con = opmode() == 1; if (w) *w = con ? 1920 : 1280; if (h) *h = con ? 1080 : 720;
+    int con = dm_sizemode() == 1; if (w) *w = con ? 1920 : 1280; if (h) *h = con ? 1080 : 720;
 }
 HLE_FORCE("_ZN2nn2oe38GetDefaultDisplayResolutionChangeEventEPNS_2os11SystemEventE", "default display resolution change event: signalled when the operation mode changes",
           void, h_oe_DefResEv, void *ev) {
@@ -473,8 +526,8 @@ static void *oe_script(void *arg) {
         if (due > now) usleep((useconds_t)((due - now) / 1000));
         if (!strcmp(key, "focus")) dm_focus_set(v);
         else if (!strcmp(key, "opmode")) dm_set_opmode(v);
-        else if (!strcmp(key, "gscale")) oe_state_set(-1, v < 0 ? 3 : v, -1);   // 0-2, or -1: follow the operation mode again
-        else if (!strcmp(key, "gsize")) oe_state_set(-1, -2, v > 0 ? (int64_t)(v * 16 / 9) << 16 | v : 0);   // a 16:9 graphics size by its height, 0: the game's own
+        else if (!strcmp(key, "gscale")) oe_state_set(-1, v < 0 ? 3 : v, -1, g_in_hand);   // 0-2, or -1: follow the operation mode again
+        else if (!strcmp(key, "gsize")) oe_state_set(-1, -2, v > 0 ? (int64_t)(v * 16 / 9) << 16 | v : 0, g_in_hand);   // a 16:9 graphics size by its height, 0: the game's own
         else if (!strcmp(key, "bg")) script_bg(v);
         else if (dm_render_script(key, v)) {}   // outh / rscale / quality: a render_cfg game's output height, render scale and graphics quality (hle_render.c)
         else die("DM_OE_SCRIPT unknown key '%s' (focus / opmode / gscale / gsize / bg / outh / rscale / quality)", key);

@@ -303,6 +303,8 @@
     <string name="game_error_reported">Game melaporkan kesalahan.</string>
     <string name="game_save_storage_full">Penyimpanan penuh. Progres Anda tidak disimpan.</string>
     <string name="game_save_not_written">Progres Anda tidak dapat disimpan.</string>
+    <string name="game_touch_on">Sentuhan kini berfungsi: game berjalan dalam mode genggam. Untuk kembali, pilih “%2$s” di “%1$s” pada setelan game.</string>
+    <string name="game_touch_smaller">Game ini hanya menerima sentuhan dalam mode genggam, dengan gambar yang lebih kecil. Untuk memakainya, pilih “%2$s” di “%1$s” pada setelan game.</string>
     <string name="game_extra_environment">Variabel lingkungan tambahan</string>
     <string name="game_for_this_game_only_default">Khusus game ini. Default mengikuti Setelan.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Pembuatan frame (Lossless Scaling, Lossless.dll milik Anda)</string>

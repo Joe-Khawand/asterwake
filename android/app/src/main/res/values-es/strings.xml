@@ -305,6 +305,8 @@
     <string name="game_error_reported">El juego ha informado de un error.</string>
     <string name="game_save_storage_full">El almacenamiento está lleno. No se ha guardado tu progreso.</string>
     <string name="game_save_not_written">No se ha podido guardar tu progreso.</string>
+    <string name="game_touch_on">Ya funciona el control táctil: el juego está en modo portátil. Para volver, elige «%2$s» en «%1$s», en los ajustes del juego.</string>
+    <string name="game_touch_smaller">Este juego solo admite el control táctil en modo portátil, con una imagen más pequeña. Para usarlo, elige «%2$s» en «%1$s», en los ajustes del juego.</string>
     <string name="game_extra_environment">Entorno adicional</string>
     <string name="game_for_this_game_only_default">Solo para este juego. Por defecto sigue los Ajustes.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Generación de fotogramas (Lossless Scaling, con tu propio Lossless.dll)</string>

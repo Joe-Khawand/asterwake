@@ -304,6 +304,8 @@
     <string name="game_error_reported">Oyun bir hata bildirdi.</string>
     <string name="game_save_storage_full">Depolama alanı dolu. İlerlemeniz kaydedilmedi.</string>
     <string name="game_save_not_written">İlerlemeniz kaydedilemedi.</string>
+    <string name="game_touch_on">Dokunma artık çalışıyor: oyun el modunda. Geri dönmek için oyunun ayarlarında “%1$s” altında “%2$s” seçin.</string>
+    <string name="game_touch_smaller">Bu oyun dokunmayı yalnızca el modunda, daha küçük bir görüntüyle kabul eder. Kullanmak için oyunun ayarlarında “%1$s” altında “%2$s” seçin.</string>
     <string name="game_extra_environment">Ek ortam</string>
     <string name="game_for_this_game_only_default">Yalnızca bu oyun için. Varsayılan Ayarlar\'ı izler.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Kare üretimi (Lossless Scaling, kendi Lossless.dll dosyanız)</string>
