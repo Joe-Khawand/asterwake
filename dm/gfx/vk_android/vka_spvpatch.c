@@ -235,6 +235,19 @@ int vka_spv_subgroup_rows(const uint32_t *w, size_t nw) {
     }
     return 0;
 }
+int vka_spv_pixel_cuts(const uint32_t *w, size_t nw) {
+    enum { DepthReplacing = 12 }; int cuts = 0;
+    if (nw < 5 || w[0] != 0x07230203) return 255;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw) return 255;
+        if (op == 252 || op == 4416 || op == 5380) cuts += cuts < 254;   // OpKill, OpTerminateInvocation, OpDemoteToHelperInvocation
+        if (op == 16 && len >= 3 && w[i + 2] == DepthReplacing) return 255;   // OpExecutionMode
+        if (op == OpDecorate && len >= 4 && w[i + 2] == DecBuiltIn && w[i + 3] >= 18 && w[i + 3] <= 20) return 255;   // SampleId, SamplePosition, SampleMask
+        i += len;
+    }
+    return cuts;
+}
 int vka_spv_srgb_opaque(const uint32_t *w, size_t nw) {
     enum { OpImageWrite = 99 };
     static const float want[] = {0.04045f, 1 / 12.92f, 1 / 1.055f, 2.4f}, encode = 0.0031308f, one = 1;

@@ -1,6 +1,7 @@
 // What NVN calls produce through the Vulkan replay, checked against what NVN documents or the format's own bit layout: every colour format uploaded, read back and sampled, blending, logic
 // operations, depth and stencil, primitives, viewports, copies, DrawTexture, clears and counters. Runs the real entry points with the small shaders of t_vk_nvn.glsl (no game code), on any
 // Vulkan 1.3 driver.   t_vk_nvn [group ...]   prints one FAIL line per wrong result; the exit status is the number of them (capped)
+#include "vka_spvpatch.h"
 #include "vka.h"
 extern int nvn_gob_switch2;   // tex/nvn_deswizzle.h
 #include "nvn_protos.h"
@@ -657,6 +658,31 @@ static void g_samesize(void) {   // a checkerboard as large as the target, read 
         T(fix && !k ? !n : n > W * H / 2, "same-size read %g texels off%s: %d of %d pixels are not their own texel", off[k], fix ? "" : ", DM_VK_SAME_SIZE=0", n, W * H); }
     free(s); free(t);
 }
+// DM_VK_COARSE_SURFACES: fewer colours in a depth tested draw, every pixel of its edge kept (a 3x3 rectangle at pixel 1,1), nothing changed without a depth test or in a shader that discards
+static VkExtent2D g_rate_set; static PFN_vkCmdSetFragmentShadingRateKHR g_rate_next;
+static VKAPI_ATTR void VKAPI_CALL rate_seen(VkCommandBuffer cb, const VkExtent2D *e, const VkFragmentShadingRateCombinerOpKHR op[2]) { g_rate_set = *e; if (g_rate_next) g_rate_next(cb, e, op); }
+static void g_coarsesurf(void) {
+    T(vka_spv_pixel_cuts(spv_fst, sizeof spv_fst / 4) == 0 && vka_spv_pixel_cuts(spv_fsalpha, sizeof spv_fsalpha / 4) == 1 && vka_spv_pixel_cuts(spv_fst, 6) == 255, "a pixel shader's discards are not counted");
+    const int had = V.shading_rate; if (!had) { g_limits++; printf("LIMIT coarse surfaces: not on this driver, only the rates asked for are checked\n"); }
+    V.shading_rate = 1; g_rate_next = had ? vk.vkCmdSetFragmentShadingRateKHR : NULL; PFN_vkCmdSetFragmentShadingRateKHR was = vk.vkCmdSetFragmentShadingRateKHR; vk.vkCmdSetFragmentShadingRateKHR = rate_seen;
+    uint32_t full[16]; for (int i = 0; i < 16; i++) full[i] = 5;   // a game that asks for every pixel, in every second row
+    static const struct { const char *on; int depth, small, colours, pixels, w, h, fs; } R[] = {{"0", 1, 0, 256, 256, 1, 1, S_FST}, {"1", 1, 0, 128, 256, 2, 1, S_FST}, {"2", 1, 0, 64, 256, 2, 2, S_FST}, {"2", 0, 0, 256, 256, 1, 1, S_FST},
+        {"2", 1, 1, 4, 9, 2, 2, S_FST}, {"0", 1, 1, 9, 9, 1, 1, S_FST}, {"2", 1, 0, 1, 256, 2, 2, S_FSALPHA}, {"2", 1, 0, 1, 256, 1, 1, S_FSALPHA}};   // (the alpha test's own discard: off, then on)
+    NVNtexture *s = TEX(NVN_FORMAT_RGBA8), *t = TEX(NVN_FORMAT_RGBA8, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE), *z = TEX(NVN_FORMAT_DEPTH32F, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE);
+    for (uint32_t i = 0; i < W * H; i++) ((uint32_t *)(base + O_BUF))[i] = 0xFF000000 | i;
+    for (int k = 0; k < (int)(sizeof R / sizeof *R); k++) { setenv("DM_VK_COARSE_SURFACES", R[k].on, 1); nxhost_env_changed();
+        begin(); ((void (*)(NVNcommandBuffer *, int, int, const uint32_t *))proc("nvnCommandBufferShadingRateImagePalette"))(&cmd, 0, 16, k & 1 ? NULL : full); from_buf(s, NULL, 0, 0, 0, W, H, 1, 0); barrier(); states(); target(t, z); clearf(0, 0, 0, 0); P(nvnCommandBufferClearDepthStencil)(&cmd, 1, 1, 0, 0);
+        NVNdepthStencilState d; P(nvnDepthStencilStateSetDefaults)(&d); P(nvnDepthStencilStateSetDepthTestEnable)(&d, R[k].depth); P(nvnDepthStencilStateSetDepthWriteEnable)(&d, R[k].depth); P(nvnCommandBufferBindDepthStencilState)(&cmd, &d);
+        P(nvnCommandBufferBindTexture)(&cmd, NVN_SHADER_STAGE_FRAGMENT, 0, handle(s, NULL, nearest()));
+        P(nvnCommandBufferBindProgram)(&cmd, program(S_VS, R[k].fs, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); g_rate_set = (VkExtent2D){0, 0};
+        if (R[k].fs == S_FSALPHA) { ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); NVNcolorState cs; P(nvnColorStateSetDefaults)(&cs); if (R[k].w == 1) P(nvnColorStateSetAlphaTest)(&cs, NVN_ALPHA_FUNC_GREATER); P(nvnCommandBufferBindColorState)(&cmd, &cs); P(nvnCommandBufferSetAlphaRef)(&cmd, 0.5f); }
+        if (R[k].small) vs_const(-1 + 2.f / W, -1 + 2.f / H, 6.f / W, 6.f / H, 0.5f); else vs_const(-1, -1, 2, 2, 0.5f);
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); barrier(); to_buf(t, NULL, 0, 0, 0, W, H, 1, 0); submit();
+        int n = 0, px = 0; const uint32_t *g = out(0); for (int i = 0; i < W * H; i++) { if (!g[i]) continue; px++; int j = 0; while (j < i && g[j] != g[i]) j++; n += j == i; }
+        T(g_rate_set.width == (uint32_t)R[k].w && g_rate_set.height == (uint32_t)R[k].h, "coarse surfaces %s, depth test %d, shader %d: a run for %ux%u pixels, expected %dx%d", R[k].on, R[k].depth, R[k].fs, g_rate_set.width, g_rate_set.height, R[k].w, R[k].h);
+        if (had) T(n == R[k].colours && px == R[k].pixels, "coarse surfaces %s, depth test %d%s: %d colours on %d pixels, expected %d on %d", R[k].on, R[k].depth, R[k].small ? ", 3x3 pixels" : "", n, px, R[k].colours, R[k].pixels); }
+    unsetenv("DM_VK_COARSE_SURFACES"); nxhost_env_changed(); vk.vkCmdSetFragmentShadingRateKHR = was; V.shading_rate = had; free(s); free(t); free(z);
+}
 static void g_unknown(void) {   // an unknown name and an unwritten function are each reported once, the latter with its arguments
     extern void nvn_unimpl_entry(void); unsigned ui = 0; while (ui < NVN_NFUNC && nvn_slot[ui].fn != (void *)nvn_unimpl_entry) ui++;
     char b[8192] = {0}; FILE *f = fopen("unknown.txt", "w+"); CHECK(f); int keep = dup(2); fflush(stderr); dup2(fileno(f), 2);
@@ -1197,7 +1223,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"firstreport", g_firstreport}, {"firstgroup", g_firstgroup}, {"rows", g_rows}, {"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"samplepos", g_samplepos}, {"points", g_points}, {"rateimage", g_rateimage}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
+        {"copies", g_copies}, {"clears", g_clears}, {"samplepos", g_samplepos}, {"points", g_points}, {"rateimage", g_rateimage}, {"coarsesurf", g_coarsesurf}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);

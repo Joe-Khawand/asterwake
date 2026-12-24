@@ -20,6 +20,8 @@ int vka_spv_subgroup_rows(const uint32_t *w, size_t nw);
 // 1 when a compute module decodes sRGB and stores the result opaque: it holds the decode's constants (0.04045, 1 / 12.92, 1 / 1.055, 2.4) and not the encode's (0.0031308),
 // and the last component of every texel it writes is the constant 1. For a network known by its interface to scale one image into another (vka_draw.c ndsr_iface)
 int vka_spv_srgb_opaque(const uint32_t *w, size_t nw);
+// What must run once a pixel in a pixel module: its discards (a cut-out's edge), or 255 when it writes depth or the sample mask, reads its sample or cannot be read
+int vka_spv_pixel_cuts(const uint32_t *w, size_t nw);
 // Whether the first invocation of the first workgroup of a compute module sets up memory for the other workgroups (vka_spv_first.inc, DM_VK_FIRST_GROUP)
 int vka_spv_first_group(const uint32_t *w, size_t nw);
 // A module whose 2D texture slots read only as rows of 16384 texels are uniform texel buffers instead (vka_spv_rows.inc, DM_VK_TBUF_DIRECT): malloc'd (*out_nw words), their bindings in

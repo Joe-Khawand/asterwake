@@ -3601,6 +3601,16 @@ static void coarse_told(const shading_st *s, unsigned c) {
     else VRED("coarse shading by %s: every pixel is shaded (rates %08x %08x, %ux%u target)", s->image && s->mode != 1 ? "an image and the shader's palette" : s->image ? "an image" : s->mode != 1 ? "the shader's palette" : "viewport",
               s->pal.rate[0], s->pal.rate[1], R.full_w, R.full_h);
 }
+// DM_VK_COARSE_SURFACES=1: one pixel shader run for two pixels side by side, 2: for 2x2, in depth tested draws to a colour target. Edges and depth keep every pixel, so thin geometry stays as
+// fine as the target; a shader that discards (cut-out leaves, hair cards), writes memory, depth or the sample mask runs for every pixel. 0 (default): only what the game asks for
+static int memu_stores(vka_shader *s);
+static int coarse_full(const shading_st *s) { return s->pal.rate[0] == 0x55555555u && s->pal.rate[1] == 0x55555555u; }   // every entry is one run a pixel, whoever chooses
+static unsigned coarse_surface(vka_shader *fs, int alpha_func) {
+    int want = VKA_ENV("DM_VK_COARSE_SURFACES", 0);
+    if (want <= 0 || !fs || !fs->e || !DY.dt || !R.ncolor || !R.cf[0] || R.samples > 1 || memu_stores(fs)) return 0;
+    int tests = (fs->e->flags & DMSH_VK_F_ALPHA_TEST) && (!alpha_func || alpha_func == NVN_ALPHA_FUNC_ALWAYS);   // the translator's own discard, which such a draw never takes
+    return vka_shader_pixel_cuts(fs) > tests ? 0 : want == 1 ? 0x01 : 0x11;
+}
 static void set_coarse(unsigned c) {
     VkExtent2D e = {1u << (c & 15), 1u << (c >> 4)};
     const VkFragmentShadingRateCombinerOpKHR keep[2] = {VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR, VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR};
@@ -5215,6 +5225,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     DY_SET(line_width, d->line_width, vk.vkCmdSetLineWidth(g_cb, d->line_width));
     if (V.shading_rate || d->shading.pal.on) {
         unsigned c = d->vp_many || !V.shading_rate ? 0 : nvn_coarse_rate(&d->shading);   // (one rate for the whole draw, and each viewport has its own palette)
+        if (!c && V.shading_rate && (!d->shading.pal.on || coarse_full(&d->shading))) c = coarse_surface((vka_shader *)sh[1], d->color.alpha_func);
         if (d->shading.pal.on) coarse_told(&d->shading, c);
         if (V.shading_rate) DY_SET1(coarse, c, set_coarse(c));
     }
