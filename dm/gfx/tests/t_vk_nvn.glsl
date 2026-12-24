@@ -133,3 +133,10 @@ layout(set = 0, binding = 1, std140) uniform C { vec4 c[16]; } u;
 layout(set = 0, binding = 2) uniform sampler2D t0;
 void main() { for (int i = 0; i < 16; i++) b.v[i] = textureLod(t0, u.c[i].xy, u.c[i].w); }
 #endif
+#ifdef CSROW    // a word a workgroup: MUL times the read buffer's, plus c.x, plus what the shader may see of z (0 and 1); for jobs of several shaders between two barriers
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer B { uint v[]; } b;
+layout(set = 0, binding = 1, std140) uniform C { ivec4 c; } u;
+layout(set = 0, binding = 2, std430) readonly buffer A { uint v[]; } a;
+void main() { uint i = gl_WorkGroupID.x + gl_WorkGroupID.y * gl_NumWorkGroups.x; b.v[i] = a.v[i] * MUL + uint(u.c.x) + gl_WorkGroupID.z * 1000u + gl_NumWorkGroups.z * 100000u; }
+#endif

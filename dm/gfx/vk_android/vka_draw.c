@@ -5703,7 +5703,7 @@ static void disp_count(uint64_t key, uint64_t caller, uint64_t groups) {
     }
     g_dc_drop++;
 }
-static uint64_t g_join_jobs, g_join_disp;   // vka_join.inc
+uint64_t vka_join_jobs, vka_join_disp;   // vka_join.inc
 void vka_disp_census(uint64_t frame) {
     uint64_t nf = frame > g_dc_frame ? frame - g_dc_frame : 0, all = g_dc_drop; int idx[6], n = 0;
     for (int i = 0; i < DC_N; i++) {
@@ -5722,10 +5722,10 @@ void vka_disp_census(uint64_t frame) {
             o += (size_t)snprintf(b + o, sizeof b - o, "%s %016llx from %s+%#llx %.1f a frame (%.0f groups each)", k ? "," : "", (unsigned long long)g_dc[idx[k]].key,
                                   mn, (unsigned long long)off, g_dc[idx[k]].n / (double)nf, g_dc[idx[k]].groups / (double)g_dc[idx[k]].n);
         }
-        if (g_join_disp && o < sizeof b) snprintf(b + o, sizeof b - o, "; %.1f of them ran in %.1f joined ones (DM_VK_CS_JOIN)", g_join_jobs / (double)nf, g_join_disp / (double)nf);
+        if (vka_join_disp && o < sizeof b) snprintf(b + o, sizeof b - o, "; %.1f of them ran in %.1f joined ones (DM_VK_CS_JOIN)", vka_join_jobs / (double)nf, vka_join_disp / (double)nf);
         VLOGQ(perf, "%s", b);
     }
-    g_join_jobs = g_join_disp = 0; memset(g_dc, 0, sizeof g_dc); g_dc_drop = 0; g_dc_frame = frame; g_disp_settled = g_disp_saved = vka_disp_cleared = 0;
+    vka_join_jobs = vka_join_disp = 0; memset(g_dc, 0, sizeof g_dc); g_dc_drop = 0; g_dc_frame = frame; g_disp_settled = g_disp_saved = vka_disp_cleared = 0;
 }
 // ---------- Dispatch objects (DM_VK_DISP_OBJ, diagnostic) ----------
 // Pokémon Pokopia's compute dispatches grow over a session (dm/games/0400A3A01EE4C000/README.md "Android"): one small chain a frame for every object of its effect system,
@@ -5884,11 +5884,12 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (!p) { COUNT_SKIP(vka_pso_wait ? VKS_COMPILING : VKS_NO_PIPELINE); if (vks_pipeline_counts(vka_pso_wait)) g_skip_dev[VKS_PIPELINE]++; return; }
     join_prog *jp = NULL;   // "Jobs of one shader in one dispatch"
     if (V.cs_join) {
-        static const vka_shader *last; int row = last == sh[5] && !vka_gbar_before(); last = sh[5];
+        static VkCommandBuffer cb; if (!vka_join_n && (vka_gbar_before() || cb != g_cb)) g_join_seg++; cb = g_cb;
         if (!dp->ind && dp->x > 0 && dp->y > 0 && dp->z == 1 && !sb && !g_wk.pool[5] && g_wk.n[5] > 0 && !g_cs_typed && vka_crumbs_level() < 3 && !vka_nan_on() && !VKA_ENV("DM_VK_DISPATCH_ORDER", 0) &&
-            !VKA_ENV("DM_VK_DISPATCH_LOG", 0) && !getenv("DM_VK_DISPATCH_SKIP") && !getenv("DM_VK_DISPATCH_SKIP_KEY")) jp = join_find(sh[5], row || V.cs_join > 1);
+            !VKA_ENV("DM_VK_DISPATCH_LOG", 0) && !getenv("DM_VK_DISPATCH_SKIP") && !getenv("DM_VK_DISPATCH_SKIP_KEY")) jp = join_find(sh[5]);
+        if (jp && !vka_join_n && V.cs_join != 2 && (jp->no || jp->seen != g_join_seg)) { jp->seen = g_join_seg; jp = NULL; } else if (jp) jp->seen = g_join_seg;   // (its first job since a barrier: nothing to wait for yet)
         for (int i = 0; jp && i < g_wk.n[5]; i++) if (g_wk.r[5][i].what == VKA_R_GMEM_LOG) jp = NULL;
-        if (vka_join_n && (!jp || J.sh != sh[5] || make_images(d, sh, 1))) vka_join_flush();   // (before anything this one records)
+        if (vka_join_n && (!jp || make_images(d, sh, 1))) vka_join_flush();   // (before anything this one records)
     }
     if (g_do_nk || g_do_all) dobj_note(sh[5]->key, g_wk.r[5], g_wk.n[5]);   // DM_VK_DISP_OBJ (g_do_nk -1: not read yet)
     ind_note_dispatch(sh[5]->key, g_wk.r[5], g_wk.n[5]);   // DM_VK_IND_PEEK=4: who may write indirect arguments
