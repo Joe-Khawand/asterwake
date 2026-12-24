@@ -25,7 +25,7 @@ final class GroupsWork extends GroupsPage {
 
     /** @param options shows the game's page instead; also once the job is gone (forgotten, or its files were deleted) */
     GroupsWork(MainActivity a, Game g, boolean ready, Runnable options, Runnable back) {
-        super(a, List.of(), 0, null, g.name, () -> line(ready), back);
+        super(a, List.of(), 0, null, g.name, () -> line(g, ready), back);
         this.g = g;
         this.ready = ready;
         this.options = options;
@@ -45,14 +45,16 @@ final class GroupsWork extends GroupsPage {
         return Tx.s(Ondevice.tileState() == Ondevice.TILE_PAUSED ? R.string.groups_paused : ready ? R.string.groups_updating : R.string.groups_getting_ready, part);
     }
 
-    private static String line(boolean ready) {
-        if (ready) return GroupsHome.working(true);
+    private static String line(Game g, boolean ready) {
+        if (ready) return GroupsHome.working(true, GroupsHome.asks(g));
         int now = Ondevice.tileState();
         if (now == Ondevice.TILE_DONE) return Tx.s(R.string.groups_ready_to_play);
         return now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED ? brief(false) : Tx.s(R.string.groups_preparing);
     }
 
     private String mainWords() { return done || ready ? Tx.s(R.string.common_play) : jobWords(); }
+
+    private String onceWords() { return Tx.s(ready && !GroupsHome.asks(g) ? R.string.groups_work_play : R.string.groups_work_once); }
 
     private static String jobWords() {
         TextView go = Ondevice.goButton();
@@ -84,7 +86,7 @@ final class GroupsWork extends GroupsPage {
         sl.height = s.px(9);
         pane.addView(steps, sl);
         pane.addView(state, under(10));
-        pane.addView(once = lines(s.words(Tx.s(ready ? R.string.groups_work_play : R.string.groups_work_once), 15, Slab.SEMI, 9)), under(6));
+        pane.addView(once = lines(s.words(onceWords(), 15, Slab.SEMI, 9)), under(6));
         pane.addView(leave = lines(s.words(Tx.s(R.string.groups_work_leave), 15, Slab.SEMI, 9)), under(4));
         charging = Slab.charging(s);
         LinearLayout.LayoutParams cl = under(8);
@@ -125,6 +127,7 @@ final class GroupsWork extends GroupsPage {
         percent.setTextColor(Look.hi());
         say(state, words());
         int now = Ondevice.tileState();
+        say(once, onceWords());
         once.setVisibility(done ? GONE : VISIBLE);
         charging.setVisibility(done ? GONE : VISIBLE);
         leave.setVisibility(done || now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED ? GONE : VISIBLE);

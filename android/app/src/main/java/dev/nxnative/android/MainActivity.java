@@ -1363,6 +1363,9 @@ public final class MainActivity extends Activity {
     private final android.os.Handler updateUi = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable updateRun = this::updateTick;
     private String updateDone;
+
+    /** Whether this tile's game waits for its update, or has its shaders checked for one */
+    boolean updating(TextView st) { return updating.containsKey(st); }
     // ---- The quick shader check (Ondevice.sampledKeep, SampleQueue): on Home its pack's tile shows the corner ring with the check's progress (updateTick; its words are the ring's
     // description), on the game's page a card with the bar and Skip (GameSettings.shaderCheckCard). Home is rebuilt when the line changes, a check starts, ends or is skipped ----
     private final java.util.Set<TextView> sampleSeen = new java.util.HashSet<>();   // tiles that showed the quick check of the shaders
@@ -1629,6 +1632,7 @@ public final class MainActivity extends Activity {
     private final java.util.List<TileInfo> workTiles = new java.util.ArrayList<>();
     private final android.os.Handler workUi = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable workRun = this::workTick;
+    private static final long ASK_MS = 3000;
     private final Runnable namesRun = () -> {   // a game's files gave its card another name (Game.ownName)
         if (isFinishing() || isDestroyed() || moveId != null) return;   // while a game is being moved: the next refresh shows it
         if (selectedTile != null && selectedTile.getTag() instanceof TileInfo && keepSelected == null) keepSelected = ((TileInfo) selectedTile.getTag()).id;
@@ -1684,7 +1688,22 @@ public final class MainActivity extends Activity {
             ti.ot.setText(line + "\n" + Tx.s(R.string.home_tile_details));   // a hint that the tile opens the job's sheet
             ti.ring.setContentDescription(null);
         }
+        if (groups != null && !demo) askTick();
         workUi.postDelayed(workRun, 700);
+    }
+
+    private boolean asking;
+    private long askedAt;
+
+    /** Keeps what Home says of the job's game ("You can play now") in step with what Play does (buildsFirst), every few seconds and off the main thread, as it reads files */
+    private void askTick() {
+        Game g = Ondevice.jobGame();
+        if (g == null || asking || android.os.SystemClock.elapsedRealtime() - askedAt < ASK_MS) return;
+        asking = true;
+        new Thread(() -> {
+            boolean asks = buildsFirst(this, g);
+            runOnUiThread(() -> { asking = false; askedAt = android.os.SystemClock.elapsedRealtime(); GroupsHome.asks(g, asks); });
+        }, "nx-play-asks").start();
     }
 
     /** A controller or keyboard starts on the first game's tile (nothing happens in touch mode, where tiles take no focus); the first game is the selected one either way */
