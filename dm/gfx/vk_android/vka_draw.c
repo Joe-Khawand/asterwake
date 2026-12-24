@@ -5883,10 +5883,11 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (vka_hung()) return;   // a hang declared while the pipeline was made (this fork)
     if (!p) { COUNT_SKIP(vka_pso_wait ? VKS_COMPILING : VKS_NO_PIPELINE); if (vks_pipeline_counts(vka_pso_wait)) g_skip_dev[VKS_PIPELINE]++; return; }
     join_prog *jp = NULL;   // "Jobs of one shader in one dispatch"
+    if (!vka_join_n) V.cs_join = V.cs_join_can ? VKA_ENV("DM_VK_CS_JOIN", 0) : 0;   // (live)
     if (V.cs_join) {
         static VkCommandBuffer cb; if (!vka_join_n && (vka_gbar_before() || cb != g_cb)) g_join_seg++; cb = g_cb;
         if (!dp->ind && dp->x > 0 && dp->y > 0 && dp->z == 1 && !sb && !g_wk.pool[5] && g_wk.n[5] > 0 && !g_cs_typed && vka_crumbs_level() < 3 && !vka_nan_on() && !VKA_ENV("DM_VK_DISPATCH_ORDER", 0) &&
-            !VKA_ENV("DM_VK_DISPATCH_LOG", 0) && !getenv("DM_VK_DISPATCH_SKIP") && !getenv("DM_VK_DISPATCH_SKIP_KEY")) jp = join_find(sh[5]);
+            !VKA_ENV("DM_VK_DISPATCH_LOG", 0) && !getenv("DM_VK_DISPATCH_SKIP") && !getenv("DM_VK_DISPATCH_SKIP_KEY") && !vka_shader_first_group(sh[5])) jp = join_find(sh[5]);
         if (jp && !vka_join_n && V.cs_join != 2 && (jp->no || (jp->seen != g_join_seg && !jp->cs))) { jp->seen = g_join_seg; jp = NULL; } else if (jp) jp->seen = g_join_seg;   // (its first job since a barrier, and none of its jobs were joined before)
         for (int i = 0; jp && i < g_wk.n[5]; i++) if (g_wk.r[5][i].what == VKA_R_GMEM_LOG) jp = NULL;
         if (vka_join_n && (!jp || make_images(d, sh, 1))) vka_join_flush();   // (before anything this one records)
