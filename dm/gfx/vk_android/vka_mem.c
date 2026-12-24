@@ -1302,9 +1302,12 @@ int vka_mem_release(uintptr_t lo, uintptr_t hi) {
 enum { NLC = 1024 };   // direct-mapped by 64 KiB block of the address: the level's ~8,000 draws read buffers in ~1,000 segments
 // Keep ownership and mapping state out of the hot lookup cache. bda already points at the first visible byte.
 typedef struct { uintptr_t lo, hi; VkBuffer buf; VkDeviceAddress bda; uint32_t head; } seg_view;
-typedef struct { uint64_t gen; seg_view s[NLC]; } lcache;
+// A slot also keeps the gap around the last address it missed: no segment lies in [lo, hi) of it. An address in no segment (a virtual pool's, most of all) took g_rw and the
+// search at every lookup. After 3decker-NX a66cece1b (GPL-3.0-or-later)
+typedef struct { uint64_t gen; seg_view s[NLC]; uintptr_t gap[NLC][2]; } lcache;
+_Static_assert(NLC == 1 << (64 - 54), "the slot is the top 10 bits of a hash");
 static __thread lcache *t_lc;
-static pthread_key_t g_lc_key;   // frees a thread's cache (40 KB) at its exit: a game that starts loader threads for every level left one behind for each
+static pthread_key_t g_lc_key;   // frees a thread's cache (56 KB) at its exit: a game that starts loader threads for every level left one behind for each
 static void lc_free(void *c) { t_lc = NULL; free(c); }
 static void lc_key_init(void) { if (pthread_key_create(&g_lc_key, lc_free)) die("cannot create the key for a thread's segment cache"); }
 static lcache *lc_new(void) {
@@ -1316,7 +1319,13 @@ static lcache *lc_new(void) {
 // lookups run ~10 times a draw (profile p2: the lookup 8 % of the replay thread, the resolver in it). The first thread that records a submission (vka_mem_rec_thread) owns it
 // for the life of the process; any other thread keeps its own TLS cache, so the global one is only ever touched by its owner (DM_VK_LC_GLOBAL=0: TLS for every thread)
 static lcache g_rlc; static _Atomic(void *) g_rlc_tp;
+// DM_VK_LOOKUP_KEEP (live, default 1, read at each submission): what a lookup found is kept for more cases, the gaps below and the virtual pools' runs in vka_buffer_run.
+// Counted by the recording thread for the "address searches" line (vka_perf.c): lookups that took g_rw, and walks of a virtual pool's page table
+static _Atomic int g_lk_keep = 1; static _Atomic uint64_t g_lk_search, g_lk_walk;
+void vka_mem_lookup_counts(uint64_t *search, uint64_t *walk) { *search = atomic_load(&g_lk_search); *walk = atomic_load(&g_lk_walk); }
+static int lookup_keep(void) { return atomic_load_explicit(&g_lk_keep, memory_order_relaxed); }
 void vka_mem_rec_thread(void) {
+    atomic_store_explicit(&g_lk_keep, VKA_ENV("DM_VK_LOOKUP_KEEP", 1) != 0, memory_order_relaxed);
     void *tp = __builtin_thread_pointer(), *none = NULL;
     if (!atomic_load_explicit(&g_rlc_tp, memory_order_relaxed) && VKA_ENV("DM_VK_LC_GLOBAL", 1)) atomic_compare_exchange_strong(&g_rlc_tp, &none, tp);
 }
@@ -1325,18 +1334,27 @@ static const seg_view *lookup(uintptr_t a, seg_view *tmp) {   // the segment hol
     if (__builtin_thread_pointer() == atomic_load_explicit(&g_rlc_tp, memory_order_relaxed)) c = &g_rlc;
     else { c = t_lc; if (!c) c = t_lc = lc_new(); }
     uint64_t gen = atomic_load_explicit(&g_sg_gen, memory_order_acquire);
-    seg_view *e = c ? &c->s[(a >> 16) & (NLC - 1)] : NULL;
-    if (e && c->gen == gen && a >= e->lo && a < e->hi) return e;
+    int keep = lookup_keep();   // hashed: the plain mask puts ranges 64 MiB apart in one slot
+    unsigned li = keep ? (unsigned)((uint64_t)(a >> 16) * 0x9E3779B97F4A7C15ull >> 54) : (unsigned)(a >> 16) & (NLC - 1);
+    seg_view *e = c ? &c->s[li] : NULL;
+    if (e && c->gen == gen) {
+        if (a >= e->lo && a < e->hi) return e;
+        if (keep && a >= c->gap[li][0] && a < c->gap[li][1]) return NULL;
+    }
+    if (c == &g_rlc) atomic_fetch_add_explicit(&g_lk_search, 1, memory_order_relaxed);
     if (pthread_rwlock_tryrdlock(&g_rw)) {   // contended: a table edit (or, under DM_VK_MEM_LOCK_WHOLE, a placement) holds it
         uint64_t t0 = mono_ns(); pthread_rwlock_rdlock(&g_rw);
         atomic_fetch_add_explicit(c == &g_rlc ? &g_lkw_rec_ns : &g_lkw_oth_ns, mono_ns() - t0, memory_order_relaxed);
     }
-    gen = atomic_load_explicit(&g_sg_gen, memory_order_relaxed);
+    gen = atomic_load_explicit(&g_sg_gen, memory_order_relaxed);   // (it moves only under the write lock: it names the table searched here)
+    if (c && c->gen != gen) { memset(c->s, 0, sizeof c->s); memset(c->gap, 0, sizeof c->gap); c->gen = gen; }
     int i = sg_find(a); const seg_view *r = NULL;
     if (i >= 0 && a < g_sg[i].hi) {
         const seg_t *s = &g_sg[i];
         *tmp = (seg_view){s->lo, s->hi, s->buf, s->bda, s->head}; r = tmp;
-        if (c) { if (c->gen != gen) { memset(c->s, 0, sizeof c->s); c->gen = gen; } *e = *tmp; }
+        if (c) *e = *tmp;
+    } else if (c) {   // from the segment before it to the one after it
+        c->gap[li][0] = i >= 0 ? g_sg[i].hi : 0; c->gap[li][1] = i + 1 < g_nsg ? g_sg[i + 1].lo : UINTPTR_MAX;
     }
     pthread_rwlock_unlock(&g_rw);
     return r;
@@ -1365,12 +1383,26 @@ uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *
 
 // GPU-only operands may name a sparse reservation. Keep CPU-visible lookups strict: success there
 // also authorizes a direct load from the original address. Both the mapping and VkBuffer must cover the run.
-extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical);
+extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical), nvn_sparse_gen(void);
 uint64_t vka_buffer_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, uint64_t *physical) {
+    // A run in a virtual pool, kept on the recording thread while the segments and every virtual pool's pages stand: the same few ranges are bound draw after draw, and each
+    // took the pools' lock and a walk of the page table. The generations are read first, so a change during the walk leaves a key that never matches. After 3decker-NX
+    // 3f2142f2d (GPL-3.0-or-later)
+    typedef struct { uint64_t addr, len, segments, pages, p, n; VkBuffer buf; VkDeviceSize off; } kept_run;
+    static kept_run kept[1024];
     uint64_t p = addr, n = vka_addr_run(addr, len, buf, off);
-    if (!n) {
-        n = nvn_sparse_buffer_run(addr, len, &p);
-        if (n) n = vka_addr_run(p, n, buf, off);
+    if (!n && len) {
+        int rec = __builtin_thread_pointer() == atomic_load_explicit(&g_rlc_tp, memory_order_relaxed);
+        kept_run *k = rec && lookup_keep() ? &kept[(addr ^ (len << 32 | len >> 32)) * 0x9E3779B97F4A7C15ull >> 54] : NULL;
+        uint64_t segments = vka_mem_gen(), pages = nvn_sparse_gen();
+        if (k && k->n && k->addr == addr && k->len == len && k->segments == segments && k->pages == pages) {
+            *buf = k->buf; *off = k->off; p = k->p; n = k->n;
+        } else {
+            if (rec) atomic_fetch_add_explicit(&g_lk_walk, 1, memory_order_relaxed);
+            n = nvn_sparse_buffer_run(addr, len, &p);
+            if (n) n = vka_addr_run(p, n, buf, off);
+            if (n && k) *k = (kept_run){addr, len, segments, pages, p, n, *buf, *off};
+        }
     }
     if (physical) *physical = p;
     return n;

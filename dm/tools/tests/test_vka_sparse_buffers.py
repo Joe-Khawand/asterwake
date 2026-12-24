@@ -144,6 +144,8 @@ static uint64_t write_dst;
         code += function(nvn, "static void sparse_buffer_need(uint64_t a,")
         code += function(mem, "int vka_addr(")
         code += function(mem, "uint64_t vka_addr_run(")
+        code += "#define __builtin_thread_pointer() ((void *)pthread_self())\nstatic _Atomic(void *) g_rlc_tp; static _Atomic uint64_t g_lk_walk; static int lookup_keep(void) { return 1; }\n"   # the main thread records and keeps what it found
+        code += "uint64_t nvn_sparse_gen(void) { return atomic_load(&g_vp_gen); }\n"
         code += function(mem, "uint64_t vka_buffer_run(")
         code += function((GFX / "vk_android/vka.h").read_text(), "static inline int vka_indirect_range(")
         code += "typedef struct { uint64_t ibuf; int count, itype; } p_draw_idx;\n"
@@ -169,7 +171,6 @@ static int mesh_args(uint64_t address) {
         end = draw.index("} mdi_source;") + len("} mdi_source;")
         decl = draw[draw.rindex("typedef struct {", 0, end):end]
         code = code.replace("static int passes,", decl + "\nstatic int passes,")
-        code += "uint64_t nvn_sparse_gen(void) { return atomic_load(&g_vp_gen); }\n"
         code += function(draw, "static uint32_t mdi_stride(")
         code += function(draw, "static uint32_t mdi_gather(")
         code += function(draw, "static int mdi_pending(")
@@ -185,6 +186,7 @@ static int mesh_args(uint64_t address) {
         code += function(replay, "static void buf_update(")
         code += r"""
 int main(void) {
+    g_rlc_tp = __builtin_thread_pointer();
     uint8_t phys[0x5000], reservation[0x4000];
     const uint64_t va = (uintptr_t)reservation, pa = (uintptr_t)phys, src = 0x4000000000ull;
     vpte *pt[] = {NULL};
@@ -329,7 +331,7 @@ int main(void) {
     buf_fill(va + 0x1ff0, 48, 42);
     assert(filled == 48 && write_dst == pa);
     // The physical Vulkan offset decides each run, including the second run of a virtual fill.
-    sg[1].head = 65536;
+    sg[1].head = 65536; seg_gen++;
     buf_fill(va + 0x2000, 4, 42);
     assert(filled == 52 && fill_offset == 65536 && !updated && write_dst == pa);
     V.driver_id = VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
@@ -343,7 +345,7 @@ int main(void) {
     fill_range(g_cb, 2, 65540, 4, 42);
     fill_range(g_cb, 2, 0, 4, 42);
     assert(updated == 12 && filled == 68 + 65528 + 65536 + 8 && !fill_offset);
-    sg[1].head = 0;
+    sg[1].head = 0; seg_gen++;
     copied = copies = 0;
     buf_update(phys, va + 0x1ff0, 48);
     assert(copied == 48 && copies == 2 && write_dst == pa);
@@ -367,9 +369,9 @@ int main(void) {
     assert(!index_pending(va, 6, 0));
     pending = pa + 0x4004;
     assert(index_pending(va, 6, 0));
-    sg[1].head = 0x100;
+    sg[1].head = 0x100; seg_gen++;
     assert(ssbo_desc(va, 64, &bi, &p) && bi.offset == 0x4100 && p == pa + 0x4000);
-    sg[1].head = 0;
+    sg[1].head = 0; seg_gen++;
     vpt_set(&v, 0, 0x1000, NULL);
     assert(!index_range(&remapped, 0, 2, &b, &o));
     assert(!index_pending(va, 6, 0));
@@ -386,7 +388,7 @@ int main(void) {
     sparse_buffer_place(va, 0x1000, 0);
     assert(need == pa + 0x4000 && recorded == 96 + 0x2000);
     vk.vkCmdCopyBuffer = mesh_copy;
-    sg[1].head = 0x100;
+    sg[1].head = 0x100; seg_gen++;
     assert(!mesh_args(pa + 0x4004) && !mesh_args(va + 4) && mesh_copies == 2);
     check_mesh_copy(0, 2, 0x4104, 0, 8);
     check_mesh_copy(1, 2, 0x4104, 0, 8);
@@ -398,9 +400,9 @@ int main(void) {
     assert(!mesh_args(va + 0xffc) && mesh_copies == 6);
     check_mesh_copy(4, 2, 0x50fc, 0, 4);
     check_mesh_copy(5, 1, 0, 1, 4);
-    sg[0].head = 2;
+    sg[0].head = 2; seg_gen++;
     assert(mesh_args(va + 0xffc) && mesh_copies == 6);
-    sg[0].head = 0;
+    sg[0].head = 0; seg_gen++;
     vpt_set(&v, 0x1000, 0x1000, NULL);
     assert(mesh_args(va + 0xffc) && mesh_copies == 6);
     assert(mesh_args(va + 2) && mesh_args(UINT64_MAX - 3) && mesh_copies == 6);
@@ -424,13 +426,13 @@ int main(void) {
     // Deny staging. A hole or bad second offset must leave both runs untouched.
     fail_staging = 1;
     vk.vkCmdUpdateBuffer = inline_update;
-    sg[1].head = 0;
+    sg[1].head = 0; seg_gen++;
     vpt_set(&v, 0x1000, 0x1000, NULL);
     uint32_t words[] = {7, 11, 13};
     write_dst = 0;
     buf_update(words, va + 0xffc, sizeof words);
     vpt_set(&v, 0x1000, 0x1000, (uint8_t *)(uintptr_t)src);
-    sg[0].head = 2;
+    sg[0].head = 2; seg_gen++;
     buf_update(words, va + 0xffc, sizeof words);
     assert(!inline_count && !write_dst && errors == 9);
     vpt_set(&v, 0x1000, 0x1000, phys + 0x3000);
@@ -440,7 +442,7 @@ int main(void) {
     // A joined write can exceed the maximum size of one inline command.
     static uint8_t payload[65540];
     for (int i = 0; i < sizeof payload; i++) payload[i] = (i * 13 + i / 65536) & 255;
-    sg[1].hi = pa + sizeof payload;
+    sg[1].hi = pa + sizeof payload; seg_gen++;
     V.ub_join = 1;
     int changed;
     assert(ub_enqueue(&UB, pa, 65536, payload, 1, 1, &changed));

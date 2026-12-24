@@ -261,6 +261,7 @@ static void frame_rec_split(char *out, size_t n) {
 #undef MS
     memcpy(p, v, sizeof p);
 }
+void vka_mem_lookup_counts(uint64_t *search, uint64_t *walk); void vka_tex_overlay_counts(uint64_t *calls, uint64_t *scan);
 static void pace_cost(uint64_t f, double nf, uint64_t draws, double rec_ms) {
     static int rtid, etid; static vkpace_thr r0, e0; static uint64_t b0, p0, c0, ce0, cu0, cs0, ql0, qc0, qn0, qh0[4], sl0, jn0, ji0;
     uint64_t bg, pr, cm, ce, cu, cs, ql, qc, qn, qh[4], sl, jn, ji; vka_qhold_stats(qh); vka_exec_phases(&bg, &pr, &cm); vka_exec_commit_parts(&ce, &cu, &cs); vka_submit_stats(&ql, &qc, &qn);
@@ -281,6 +282,10 @@ static void pace_cost(uint64_t f, double nf, uint64_t draws, double rec_ms) {
                  "encoder calls ms (count): %s; %s", (unsigned long long)f, rec_ms, dms, pms, bms, sms, jms, ims, bms - sms - jms, cms, (ce - ce0) / 1e6 / nf, (cu - cu0) / 1e6 / nf, (cs - cs0) / 1e6 / nf,
                  rec_ms - dms - pms - bms - cms, (qn - qn0) / nf, (ql - ql0) / 1e6 / nf, (qc - qc0) / 1e6 / nf,
                  (qh[0] - qh0[0] + qh[1] - qh0[1]) / 1e6 / nf, (qh[0] - qh0[0]) / 1e6 / nf, (qh[1] - qh0[1]) / 1e6 / nf, (qh[2] - qh0[2]) / 1e6 / nf, rs, es, ep[0] ? ep : "none", dp[0] ? dp : "no draws timed");
+    static uint64_t k0[4]; uint64_t k[4]; vka_mem_lookup_counts(&k[0], &k[1]); vka_tex_overlay_counts(&k[2], &k[3]);
+    if (nf) VLOGQ(perf, "address searches up to frame %llu, a frame: %.0f in the segment table, %.0f walks of a virtual pool's pages, %.0f reads through pending GPU writes that looked at %.0f writes", (unsigned long long)f,
+                 (double)(k[0] - k0[0]) / nf, (double)(k[1] - k0[1]) / nf, (double)(k[2] - k0[2]) / nf, (double)(k[3] - k0[3]) / nf);
+    memcpy(k0, k, sizeof k0);
     rtid = rt; etid = et; if (rok) r0 = r1; if (eok) e0 = e1; b0 = bg; p0 = pr; c0 = cm; sl0 = sl; jn0 = jn; ji0 = ji; ce0 = ce; cu0 = cu; cs0 = cs; ql0 = ql; qc0 = qc; qn0 = qn; for (int i = 0; i < 4; i++) qh0[i] = qh[i];
 }
 static _Atomic int g_plain;   // a window of a 3D scene went by without an upscaler that shows its size (agl's)

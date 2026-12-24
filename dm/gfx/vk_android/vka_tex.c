@@ -1773,9 +1773,12 @@ static const gw_t *gw_source(int before, uint64_t *src, uint64_t *len, uint64_t 
 }
 // Overlay pending writes in GPU order (g_tmu held). Only handle prefetch
 // accepts a partial result, revisiting unknown words when their fence lands.
+static _Atomic uint64_t g_gwo_calls, g_gwo_scan;   // walks over the pending writes and the writes they looked at (the "address searches" line, vka_perf.c)
+void vka_tex_overlay_counts(uint64_t *calls, uint64_t *scan) { *calls = atomic_load(&g_gwo_calls); *scan = atomic_load(&g_gwo_scan); }
 static int gw_overlay(uint64_t a, uint64_t n, uint8_t *c, uint64_t done, uint64_t *retry,
                       int (*pending_store)(uint64_t, uint64_t, uint64_t)) {
     uint64_t b = a + n;
+    atomic_fetch_add_explicit(&g_gwo_calls, 1, memory_order_relaxed); atomic_fetch_add_explicit(&g_gwo_scan, (uint64_t)g_ngw, memory_order_relaxed);
     static uint8_t unknown[65536];   // one byte per UBO byte, used only for partial handle tables
     int partial = 0;
     for (int i = 0; i < g_ngw; i++) {

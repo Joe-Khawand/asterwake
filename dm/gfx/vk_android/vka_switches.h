@@ -293,6 +293,7 @@
     X(DM_VK_LEVEL_SHARE,         1, live, tex, "", 0, "0: gives a texture over mip levels of another texture's storage an image of its own instead of those levels...") \
     X(DM_VK_LOAD_SINK,           1, restart, shader, "", 0, "0: a vertex shader that reads game memory through pointers keeps its reads where the game's compiler put them") \
     X(DM_VK_LOG,                 VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =1: logs Vulkan object creation in the Vulkan-on-Metal layer") \
+    X(DM_VK_LOOKUP_KEEP,         1, live, mem, "", 0, "0: address lookups keep only the segments they found, not the gaps between them nor the runs of virtual pools") \
     X(DM_VK_LOW_BITS,            1, restart, shader, "", 0, "0: integer results of a shader that follow from constants alone stay arithmetic") \
     X(DM_VK_LOW_RAM,             -1, restart, mem, "", 0, "0 / 1: the profile's low-RAM keys (low_ram_place_part_mb, low_ram_img_cache_max_mb, low_ram_app_pool_mb,...") \
     X(DM_VK_LRZ_TOUCH,           0, live, draw, "", 0, "1: before a render pass with a depth image, the depth image the pass before used is read and written back one...") \
