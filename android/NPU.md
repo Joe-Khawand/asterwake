@@ -20,7 +20,7 @@ Android [deprecated NNAPI in Android 15](https://developer.android.com/ndk/guide
 
 ## Per-game control
 
-In builds with NPU graphics support, open a game's **Performance** tab and switch on **Use NPU for this game**. Builds without NPU graphics omit the Home shortcut and this switch. The three Lite overlay controls require the Lite files. New games start with the switch off. A previous choice of NPU upscaling or Hexagon motion keeps the game opted in. Turning the switch off skips activation and leaves GPU upscaling available. Turn it back on to restore your choices. **Reset to defaults** clears the switch and the game’s workload choices.
+In builds with NPU graphics support, open a game's **Performance** tab and switch on **Use NPU for this game**. Builds without NPU graphics omit the Home shortcut and this switch. The three Lite overlay controls require the Lite files. If anything is missing, the switch opens the setup first: Asterwake NPU, then the helper on devices that need one. It stays off if you cancel. Once ready, a game with nothing for the NPU to do is offered FSR 4.1 Lite. New games start with the switch off. A previous choice of NPU upscaling or Hexagon motion keeps the game opted in. Turning the switch off skips activation and leaves GPU upscaling available. Turn it back on to restore your choices. **Reset to defaults** clears the switch and the game’s workload choices.
 
 ## Optional inference app
 

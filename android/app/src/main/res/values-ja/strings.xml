@@ -1711,6 +1711,7 @@
     <string name="npu_graphics">Qualcomm の DSP ライブラリを読み込みました。ゲーム内でアクセスの確認が必要です。</string>
     <string name="npu_picture_check">%1$sで機能を選択してください。フレーム生成時はゲーム内パネルで動きの処理を確認できます。</string>
     <string name="npu_enable">このゲームで NPU を使用</string>
+    <string name="npu_choose">このゲームではまだ NPU を使う機能がありません。アップスケーラーに FSR 4.1 Lite を使いますか？</string>
     <string name="npu_enable_note">起動時に対応する処理で NPU の使用をリクエストします。オフにしても設定は保持されます。</string>
     <string name="npu_test">NPU の設定とテスト</string>
     <string name="npu_builtin">Asterwake は利用可能なアクセラレータを直接使用します。対応状況を確認するか、全ゲーム共通の補助アプリを選択してください。</string>

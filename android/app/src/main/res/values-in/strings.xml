@@ -1711,6 +1711,7 @@
     <string name="npu_graphics">Pustaka DSP Qualcomm dimuat. Game masih perlu memverifikasi akses.</string>
     <string name="npu_picture_check">Pilih fitur di %1$s. Untuk pembuatan frame, periksa pemrosesan gerakan di panel dalam game.</string>
     <string name="npu_enable">Gunakan NPU untuk game ini</string>
+    <string name="npu_choose">Belum ada yang memakai NPU di game ini. Gunakan FSR 4.1 Lite sebagai peningkat resolusi?</string>
     <string name="npu_enable_note">Saat game dimulai, Asterwake meminta akses NPU untuk tugas yang didukung. Setelan tetap tersimpan saat dinonaktifkan.</string>
     <string name="npu_test">Penyiapan dan pengujian NPU</string>
     <string name="npu_builtin">Asterwake langsung menggunakan akselerator yang tersedia. Periksa dukungan atau pilih aplikasi pendamping untuk semua game.</string>

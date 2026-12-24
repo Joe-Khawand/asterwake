@@ -2647,6 +2647,12 @@ public final class MainActivity extends Activity {
             if (settingsGame != null) gameSettingsAgain();
             return;
         }
+        if (request == NpuSetup.ENABLE) {
+            if (settingsGame == null) return;
+            if (result == RESULT_OK) NpuSettings.turnOn(this, settingsGame.titleId, this::gameSettingsAgain);
+            else gameSettingsAgain();   // cancelled: the switch goes back to off
+            return;
+        }
         if (request == NpuSetup.REQUEST) {
             if (result == RESULT_OK) NpuDevice.home(this);
             return;

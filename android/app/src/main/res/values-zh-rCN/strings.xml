@@ -1712,6 +1712,7 @@
     <string name="npu_graphics">已加载高通 DSP 库。仍需在游戏中验证能否访问。</string>
     <string name="npu_picture_check">在“%1$s”中选择功能。使用帧生成时，请在游戏内面板中查看运动处理状态。</string>
     <string name="npu_enable">为此游戏使用 NPU</string>
+    <string name="npu_choose">此游戏中尚无功能使用 NPU。要将 FSR 4.1 Lite 用作放大器吗？</string>
     <string name="npu_enable_note">启动时，Asterwake 会为支持的任务请求使用 NPU。关闭后保留设置。</string>
     <string name="npu_test">NPU 设置与测试</string>
     <string name="npu_builtin">Asterwake 直接使用可用的加速器。检查支持情况或为所有游戏选择辅助应用。</string>

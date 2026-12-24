@@ -1711,6 +1711,7 @@
     <string name="npu_graphics">Đã tải thư viện DSP của Qualcomm. Trò chơi vẫn cần xác minh quyền truy cập.</string>
     <string name="npu_picture_check">Chọn một tính năng trong %1$s. Khi tạo khung hình, hãy kiểm tra cách xử lý chuyển động trong bảng điều khiển trong trò chơi.</string>
     <string name="npu_enable">Dùng NPU cho trò chơi này</string>
+    <string name="npu_choose">Trò chơi này chưa có gì dùng NPU. Dùng FSR 4.1 Lite làm bộ nâng độ phân giải?</string>
     <string name="npu_enable_note">Khi khởi chạy, Asterwake yêu cầu quyền truy cập NPU cho các tác vụ được hỗ trợ. Khi tắt, các cài đặt vẫn được giữ lại.</string>
     <string name="npu_test">Thiết lập và kiểm tra NPU</string>
     <string name="npu_builtin">Asterwake trực tiếp sử dụng các bộ tăng tốc hiện có. Kiểm tra khả năng hỗ trợ hoặc chọn ứng dụng hỗ trợ cho mọi trò chơi.</string>

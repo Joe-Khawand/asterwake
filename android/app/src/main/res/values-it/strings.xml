@@ -1728,6 +1728,7 @@
     <string name="npu_graphics">Libreria DSP Qualcomm caricata. Il gioco deve ancora verificare l’accesso.</string>
     <string name="npu_picture_check">Scegli una funzione in %1$s. Per la generazione dei fotogrammi, verifica come viene elaborato il movimento nel pannello di gioco.</string>
     <string name="npu_enable">Usa la NPU per questo gioco</string>
+    <string name="npu_choose">In questo gioco nulla usa ancora la NPU. Usare FSR 4.1 Lite come upscaler?</string>
     <string name="npu_enable_note">All’avvio Asterwake richiede l’accesso alla NPU per le attività supportate. Disattivando questa opzione le impostazioni restano salvate.</string>
     <string name="npu_test">Configura e prova la NPU</string>
     <string name="npu_builtin">Asterwake usa direttamente gli acceleratori disponibili. Verifica il supporto o scegli un’app per tutti i giochi.</string>

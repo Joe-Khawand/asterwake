@@ -1720,6 +1720,7 @@
     <string name="npu_graphics">Qualcomm DSP kitaplığı yüklendi. Oyunun erişimi doğrulaması gerekiyor.</string>
     <string name="npu_picture_check">%1$s bölümünden bir özellik seçin. Kare üretimi için oyun içi panelden hareket işlemeyi kontrol edin.</string>
     <string name="npu_enable">Bu oyunda NPU kullan</string>
+    <string name="npu_choose">Bu oyunda henüz NPU kullanan bir özellik yok. Yükseltici olarak FSR 4.1 Lite kullanılsın mı?</string>
     <string name="npu_enable_note">Asterwake başlatıldığında desteklenen görevler için NPU erişimi ister. Kapatıldığında ayarlar korunur.</string>
     <string name="npu_test">NPU kurulumu ve testi</string>
     <string name="npu_builtin">Asterwake kullanılabilir hızlandırıcıları doğrudan kullanır. Desteği kontrol edin veya tüm oyunlar için bir yardımcı seçin.</string>

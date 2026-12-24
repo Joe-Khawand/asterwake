@@ -47,7 +47,32 @@ final class NpuSettings {
             }
         }
         return new Ui.Setting(a, "⚡", Tx.s(R.string.npu_enable), null)
-                .toggle(a, checked, (button, on) -> { enable(a, id, on); again.run(); if (on) offer(a, id); }).note(note);
+                .toggle(a, checked, (button, on) -> {
+                    if (on && NpuSetup.needed(a, wantsSupport(a, id))) NpuSetup.enable(a, wantsSupport(a, id));
+                    else if (on) turnOn(a, id, again);
+                    else { enable(a, id, false); again.run(); }
+                }).note(note);
+    }
+
+    // Motion estimation alone runs without the companion. Every other feature needs it.
+    private static boolean wantsSupport(Context c, String id) {
+        NpuPolicy.Workloads tasks = workloads(c, id, true);
+        return BuildConfig.NX_HTP && (tasks.needsSupport() || !tasks.motion);
+    }
+
+    /** After any setup: the switch goes on, and a game with nothing for the NPU to do is offered FSR 4.1 Lite. */
+    static void turnOn(MainActivity a, String id, Runnable again) {
+        enable(a, id, true);
+        again.run();
+        if (!BuildConfig.NX_FSR4 || !BuildConfig.NX_HTP || workloads(a, id).graphics(true, true)) return;
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.npu_fsr)).setMessage(Tx.s(R.string.npu_choose))
+                .setNegativeButton(Tx.s(R.string.game_not_now), null)
+                .setPositiveButton(Tx.s(R.string.settings_turn_on), (d, w) -> {
+                    if (power(a, id) == 0) Prefs.of(a).edit().putInt(Prefs.gameKey("npu_fsr", id), 1).commit();
+                    if (Prefs.dlssGame(id)) GameUpscaler.dlssMode(a, id, DlssTune.MODE_FSR4);
+                    else GameUpscaler.mode(a, id, GameUpscaler.MODE_FSR4);
+                    again.run();
+                }).show();
     }
 
     static void offer(MainActivity a, String id) {
@@ -71,9 +96,10 @@ final class NpuSettings {
         return Prefs.dlssGame(id) && Lsfg.on(c) && NpuDevice.mlfgArch() != 0;
     }
 
-    static NpuPolicy.Workloads workloads(Context c, String id) {
+    static NpuPolicy.Workloads workloads(Context c, String id) { return workloads(c, id, enabled(c, id)); }
+
+    private static NpuPolicy.Workloads workloads(Context c, String id, boolean on) {
         android.content.SharedPreferences p = Prefs.of(c);
-        boolean on = enabled(c, id);
         boolean motion = on && canUseMotion(c) && p.getInt(Prefs.gameKey("npu_flow", id), 0) == 1;
         boolean mlfg = on && canUseMlfg(c, id) && p.getBoolean(Prefs.gameKey("npu_mlfg", id), false);
         return new NpuPolicy.Workloads(on, upscale(c, id), power(c, id), motion, mlfg);

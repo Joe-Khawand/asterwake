@@ -1736,6 +1736,7 @@
     <string name="npu_graphics">Бібліотеку DSP Qualcomm завантажено. Гра ще має перевірити доступ.</string>
     <string name="npu_picture_check">Виберіть функцію в розділі «%1$s». Під час генерації кадрів перевірте обробку руху на ігровій панелі.</string>
     <string name="npu_enable">Використовувати NPU для цієї гри</string>
+    <string name="npu_choose">У цій грі ще ніщо не використовує NPU. Використати FSR 4.1 Lite як апскейлер?</string>
     <string name="npu_enable_note">Під час запуску Asterwake запитує доступ до NPU для підтримуваних завдань. Після вимкнення налаштування зберігаються.</string>
     <string name="npu_test">Налаштування й тест NPU</string>
     <string name="npu_builtin">Asterwake безпосередньо використовує доступні прискорювачі. Перевірте підтримку або виберіть програму для всіх ігор.</string>

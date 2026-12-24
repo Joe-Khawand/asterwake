@@ -1806,6 +1806,7 @@
     <string name="npu_graphics">Qualcomm’s DSP library loaded. The game still needs to verify access.</string>
     <string name="npu_picture_check">Choose a feature in %1$s. For frame generation, open the in-game panel to check motion processing.</string>
     <string name="npu_enable">Use NPU for this game</string>
+    <string name="npu_choose">Nothing in this game uses the NPU yet. Use FSR 4.1 Lite as its upscaler?</string>
     <string name="npu_enable_note">Requests NPU processing for the features you choose. Turning this off keeps your choices.</string>
     <string name="npu_test">NPU setup and test</string>
     <string name="npu_builtin">Check accelerator support on this device. Choose a helper only if access requires one.</string>
