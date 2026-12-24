@@ -4,7 +4,7 @@
 // mixed with those of other shaders. NVN gives them no order, so up to VKA_MEMU_MANY_MAX jobs of one shader become one dispatch of x by y by jobs (vka_spv_many): the shader takes each
 // buffer that differs between jobs from an array, by WorkgroupId.z. Jobs are held here with their descriptor writes, a row for each shader and size; what ends the rows records them all:
 // a barrier, a replay command that is not plain state (vka_exec.c), or, as the net under both, any command of the replay's (vka_gbar.c). Holding begins with a shader's second job since a
-// barrier, or its first once its jobs were joined before. A job that touches what a held one of another row writes, or writes what it reads, ends the rows too: joined, it could run before it (join_clash). The textures and
+// barrier, or its first once its jobs were joined before. A job that touches what a held one writes, or writes what it reads, ends the rows too: joined, it could run before it or beside it (join_clash). The textures and
 // images must be the same in all jobs of a dispatch.
 // Not joined: indirect dispatches, z above 1, spilled shared memory, texture pools, retyped images, and shaders vka_spv_many refuses
 enum { JOIN_BINDS = 24, JOIN_PROGS = 512, JOIN_FORMS = 3, JOIN_ROWS = 64, JOIN_RANGES = 1024 };   // JOIN_FORMS: modules made for one program while its set of differing buffers grows; the last has every buffer in an array
@@ -16,7 +16,7 @@ typedef struct {
 } join_row;
 static join_row g_jr[JOIN_ROWS]; static int g_jr_n; static VkCommandBuffer g_join_cb;
 int vka_join_n;   // the jobs held (the replay thread's)
-typedef struct { uint64_t lo[JOIN_RANGES], hi[JOIN_RANGES]; int16_t row[JOIN_RANGES]; int n; } join_mem;
+typedef struct { uint64_t lo[JOIN_RANGES], hi[JOIN_RANGES]; int n; } join_mem;
 static join_mem g_jrd, g_jwr;   // guest memory the held jobs read, and may write
 static uint64_t g_join_seg;   // counts the barriers between jobs
 static join_prog *join_find(const vka_shader *sh) {
@@ -97,9 +97,8 @@ void vka_join_flush(void) {
     if (g_join_cb != g_cb) return;   // (a recording given up after a hang)
     for (int i = 0; i < n; i++) join_record(&g_jr[i]);
 }
-// shared: a range that is the same in both does not count
-static int join_hit(const join_mem *t, uint64_t lo, uint64_t hi, int row, int shared) {
-    int hit = 0; for (int i = 0; i < t->n; i++) hit |= (lo < t->hi[i]) & (t->lo[i] < hi) & (t->row[i] != row) & !(shared & (lo == t->lo[i]) & (hi == t->hi[i]));
+static int join_hit(const join_mem *t, uint64_t lo, uint64_t hi) {
+    int hit = 0; for (int i = 0; i < t->n; i++) hit |= (lo < t->hi[i]) & (t->lo[i] < hi);
     return hit;
 }
 // What binding r touches: 0 nothing to compare, 1 read, 2 perhaps written. An image: all memory. A texture: the last byte, which only an image's range reaches (a job's buffer writes do not show in
@@ -111,23 +110,23 @@ static int join_range(const vka_res *r, uint64_t *lo, uint64_t *hi) {
     if (r->what != VKA_R_BUF || !r->addr) return 0;
     *lo = r->addr; *hi = r->size ? r->addr + r->size : ~0ull; return r->flags & DMSH_VK_BF_RW ? 2 : 1;
 }
-// Whether the job of g_wk may not change places with the held ones of the other rows (row: its own, -1 none yet). Two jobs that both write one and the same buffer share it: a list each adds to
-// by an atomic counter (Kirby Air Riders' 100 culling jobs of 60 shaders), which has no order between them on the console either
-static int join_clash(int row) {
+// Whether the job of g_wk may not change places with the held ones or run beside them. Two that both write one whole buffer count too, though the game set no barrier: Kirby Air Riders' particle jobs
+// (191 shaders) load and store records of one 1.25 MB buffer without atomics, at an index only the shader knows, and a job that follows the records' links never ends if one leads back
+static int join_clash(void) {
     const vka_res *r = g_wk.r[5]; uint64_t lo, hi;
     for (int i = 0; i < g_wk.n[5]; i++) {
         int k = join_range(&r[i], &lo, &hi);
-        if (k && (join_hit(&g_jwr, lo, hi, row, k == 2 && lo) || (k == 2 && join_hit(&g_jrd, lo, hi, row, 0)))) return 1;
+        if (k && (join_hit(&g_jwr, lo, hi) || (k == 2 && join_hit(&g_jrd, lo, hi)))) return 1;
     }
     return 0;
 }
-static void join_touch(int row) {
+static void join_touch(void) {
     const vka_res *r = g_wk.r[5]; uint64_t lo, hi;
     for (int i = 0; i < g_wk.n[5]; i++) {
         int k = join_range(&r[i], &lo, &hi); if (!k) continue;
         join_mem *t = k == 2 ? &g_jwr : &g_jrd; int n = 0; while (n < t->n && (t->lo[n] != lo || t->hi[n] != hi)) n++;
-        if (n < t->n) { if (t->row[n] != row) t->row[n] = -2; continue; }   // (of several rows)
-        t->n++; t->lo[n] = lo; t->hi[n] = hi; t->row[n] = (int16_t)row;
+        if (n < t->n) continue;
+        t->n++; t->lo[n] = lo; t->hi[n] = hi;
     }
 }
 static int join_fits(const join_row *J, const vka_shader *sh, const vka_layout *lay, VkPipeline p, uint32_t x, uint32_t y) {
@@ -149,7 +148,7 @@ static int join_add(join_prog *g, vka_shader *sh, const vka_layout *lay, VkPipel
     }
     if (!ok) return 0;
     int row = g_jr_n - 1; while (row >= 0 && !join_fits(&g_jr[row], sh, lay, p, x, y)) row--;
-    if (vka_join_n && (join_clash(row) || (row < 0 && g_jr_n == JOIN_ROWS) || g_jrd.n + g_wk.n[5] > JOIN_RANGES || g_jwr.n + g_wk.n[5] > JOIN_RANGES)) { vka_join_flush(); row = -1; }
+    if (vka_join_n && (join_clash() || (row < 0 && g_jr_n == JOIN_ROWS) || g_jrd.n + g_wk.n[5] > JOIN_RANGES || g_jwr.n + g_wk.n[5] > JOIN_RANGES)) { vka_join_flush(); row = -1; }
     if (g_wk.n[5] > JOIN_RANGES) return 0;
     if (row < 0) { row = g_jr_n++; join_row *J = &g_jr[row]; g_join_cb = g_cb; J->sh = sh; J->g = g; J->lay = *lay; J->p = p; J->x = x; J->y = y; J->nw = g_w.n; J->n = 0; }
     join_row *J = &g_jr[row];
@@ -160,6 +159,6 @@ static int join_add(join_prog *g, vka_shader *sh, const vka_layout *lay, VkPipel
         J->w[k] = *w;
         if (w->pBufferInfo) J->w[k].pBufferInfo = J->bi[k]; else if (w->pImageInfo) { J->ii[k] = *w->pImageInfo; J->w[k].pImageInfo = &J->ii[k]; } else { J->bv[k] = *w->pTexelBufferView; J->w[k].pTexelBufferView = &J->bv[k]; }
     }
-    join_touch(row); J->n++; vka_join_n++;
+    join_touch(); J->n++; vka_join_n++;
     return 1;
 }

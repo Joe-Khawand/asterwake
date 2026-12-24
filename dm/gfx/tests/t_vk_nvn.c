@@ -793,7 +793,19 @@ static int csrow_round(int more) {
     int all = jobs >= 2 * N - 4 && disp <= 16; if (!more) T(V.cs_join < 2 || all, "%llu of %d jobs in %llu joined dispatches", (unsigned long long)jobs, 2 * N + 1, (unsigned long long)disp);
     return all;
 }
-static void g_csrow(void) { for (int i = 20; i-- && !csrow_round(i) && V.cs_join > 2;) usleep(100000); }   // (3: the joined programs are made in the background: until then the jobs run one by one)
+// Five jobs of the two shaders that write one whole buffer, no barrier between them: they keep their order, so the last one's words stay
+static void csrow_same(void) {
+    enum { WORDS = 64 }; uint32_t *in = (uint32_t *)(base + O_BUF); int bad = 0; for (int i = 0; i < WORDS; i++) in[i] = (uint32_t)i * 7 + 1;
+    memset(out(0), 0, WORDS * 4); begin();
+    for (int k = 0; k < 5; k++) {
+        P(nvnCommandBufferBindProgram)(&cmd, program(-1, -1, k % 2 ? S_CSR3 : S_CSR2), NVN_SHADER_STAGE_COMPUTE_BIT); ubo(NVN_SHADER_STAGE_COMPUTE, (int[4]){k}, 16);
+        P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, (uintptr_t)(base + O_OUT), WORDS * 4);
+        P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 1, (uintptr_t)in, WORDS * 4); P(nvnCommandBufferDispatchCompute)(&cmd, 4, 2, 1);
+    }
+    submit(); for (int i = 0; i < 8; i++) bad += ((uint32_t *)out(0))[i] != csrow(4, in[i], 4);
+    T(!bad, "%d of 8 words of a buffer five jobs write are not the last job's", bad);
+}
+static void g_csrow(void) { for (int i = 20; i-- && !csrow_round(i) && V.cs_join > 2;) usleep(100000); csrow_same(); }   // (3: the joined programs are made in the background: until then the jobs run one by one)
 // The enables of drawing, compute and copies: each holds back its own engine's work alone. A Switch game's SetRenderEnable holds back its dispatches too, as before
 static void g_enables(void) {
     typedef void (*plain)(NVNcommandBuffer *, int); typedef void (*cond)(NVNcommandBuffer *, int, uint64_t); int was = nvn_gob_switch2;
