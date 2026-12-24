@@ -285,7 +285,7 @@ static void pace_cost(uint64_t f, double nf, uint64_t draws, double rec_ms) {
 }
 static _Atomic int g_plain;   // a window of a 3D scene went by without an upscaler that shows its size (agl's)
 int vka_scene_plain(void) { return atomic_load_explicit(&g_plain, memory_order_relaxed) && !nxhost_ndsr_status(); }
-__attribute__((weak)) int dm_auto_mode_down(int clear, int scene_low) { (void)clear; (void)scene_low; return 0; }   // hle_oe.c; the weak default is for the replay tools, which have no console mode
+__attribute__((weak)) int dm_auto_hold_judge(int clear, int scene_low) { (void)clear; (void)scene_low; return 0; }   // hle_oe.c; the weak default is for the replay tools, which have no console mode
 static void pace_tick(double period_s) {
     static vkpace P; static uint64_t sampled;
     int ms = VKA_ENV("DM_VK_PACE_LOG", 5000); if (ms <= 0) return;
@@ -310,7 +310,7 @@ static void pace_tick(double period_s) {
          nf ? (rec - P.rec0) / 1e6 / nf : 0.0, nf ? (cpu - P.cpu0) / 1e6 / nf : 0.0, nf ? (draws - P.draws0) / nf : 0.0, flb, adpf, wfps, hz, th, (double)head, cpus, gpus);
     pace_cost(f, nf, draws - P.draws0, nf ? (rec - P.rec0) / 1e6 / nf : 0.0);
     double per = nf ? (draws - P.draws0) / nf : 0; if (per >= VKP_SCENE_DRAWS && !nxhost_ndsr_status()) atomic_store_explicit(&g_plain, 1, memory_order_relaxed);
-    static int heavy; int hv = th >= 2 ? 0 : vkpace_heavy(&heavy, &P, vkpace_pct(P.gpu_us, P.ng, 50), per); if (hv) dm_auto_mode_down(hv == 2, vka_scene_plain() ? -1 : vka_scene_low());   // (a phone that throttles from heat says nothing about the game)
+    static int heavy; int hv = th >= 2 ? 0 : vkpace_heavy(&heavy, &P, vkpace_pct(P.gpu_us, P.ng, 50), per); if (hv) dm_auto_hold_judge(hv == 2, vka_scene_plain() ? -1 : vka_scene_low());   // (a phone that throttles from heat says nothing about the game)
     vkpace_reset(&P, now, f, draws, rec, cpu);
 }
 // hle_nvn.c's time-constraint request for its acquire / present thread (Apple's THREAD_TIME_CONSTRAINT_POLICY): that thread joins the session, at display priority

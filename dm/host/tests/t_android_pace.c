@@ -57,7 +57,7 @@ int main(void) {
     CHECK(vkpace_span_pct(-1, 1, 0, 0) == 0 && vkpace_span_pct(-1, 0, 0, 0) == 0, "no floor (DM_VK_GPU_FLOOR=0): the old reports either way");
     CHECK(vkpace_span_pct(0, 1, 1, 1) == 0 && vkpace_span_pct(60, 0, 0, 0) == 60 && vkpace_span_pct(250, 0, 1, 0) == 100, "DM_VK_ADPF_SPAN wins, clamped");
 
-    // the automatic console mode's rule: four windows in a row over the period the game asks for most, in a scene
+    // Hold full resolution's rule: four windows in a row over the period the game asks for most, in a scene
     vkpace h = {0}; int run = 0; for (int i = 0; i < 90; i++) vkpace_frame(&h, 1 / 60.0);
     for (int i = 0; i < VKP_HEAVY - 1; i++) CHECK(!vkpace_heavy(&run, &h, 20, 2200), "not before %d windows", VKP_HEAVY);
     CHECK(vkpace_heavy(&run, &h, 20, 2200) == 1 && !run && !vkpace_heavy(&run, &h, 20, 2200), "then once, counting anew");

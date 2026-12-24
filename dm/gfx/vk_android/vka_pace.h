@@ -48,7 +48,7 @@ static inline void vkpace_intervals(const vkpace *p, char *b, size_t n) {
         if (w < 0) break; o += (size_t)w;
     }
 }
-// Automatic console mode: 1 once in VKP_HEAVY windows in a row a 3D scene's median GPU time did not fit the period the game asked for most (10 % of slack), then it counts anew.
+// Hold full resolution's rule (hle_oe.c dm_auto_hold_judge): 1 once in VKP_HEAVY windows in a row a 3D scene's median GPU time did not fit the period the game asked for most (10 % of slack), then it counts anew.
 // Against the period asked for, not the shortest: a 30 fps game whose menu runs at 60 is not too heavy at 20 ms.
 // 2 when it is clear: 30 % over after half the windows, twice the period after one (a first start at the docked size)
 enum { VKP_HEAVY = 4, VKP_SCENE_DRAWS = 200 };

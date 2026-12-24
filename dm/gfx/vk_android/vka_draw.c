@@ -51,6 +51,7 @@ static int g_vattr_clear = 1;   // DM_VK_VATTR_CLEAR: a BindVertexAttribState re
                                 // 0 = the old merge, where the attributes past its count keep the earlier binds' formats and offsets
 uint64_t vka_n_rp;   // render passes the draws opened (vka_exec.c replay statistics)
 static uint64_t g_draws, g_skipped, g_dispatches;
+_Atomic long vka_scene_px;   // pixels of the largest pass with colour and depth since the last shown frame (vka_present.c, hle_oe.c dm_auto_frame)
 // Only skipped work updates these counters. A capture samples them at frame boundaries
 // while the submission thread may still be recording, so derive its total from the same reads.
 static _Atomic uint64_t g_skip_kind[2][VKS_REASONS];
@@ -1472,6 +1473,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     }
     if (!R.classic) vk.vkCmdBeginRendering(g_cb, &ri);
     R.on = 1; vka_n_rp++; if (g_dyn_filter == 2) vka_dyn_invalidate();   // DM_VK_DYN_FILTER=2: the dynamic state set again at each pass (bisect)
+    if (dp && n && w > h && layers == 1) { long px = (long)w * h; if (px > atomic_load_explicit(&vka_scene_px, memory_order_relaxed)) atomic_store_explicit(&vka_scene_px, px, memory_order_relaxed); }   // (wider than high: no shadow map)
     g_zdir = 0;
     if (dp) { g_zs.npb++; if (dp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) g_zs.nlc++; for (int k = 0; k < nlate; k++) if (late[k]->asp & VK_IMAGE_ASPECT_DEPTH_BIT) g_zs.ncl++; }
     if (vka_grid_enabled && has_rt) for (int i = 0; i < n; i++) {
@@ -6069,7 +6071,7 @@ static int ndsr_fsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int 
 // Whether a network that DM_VK_NDSR can replace has been dispatched in this run (its input and output fit, whatever the mode): the launcher's in-game panel shows its
 // Upscaler rows only then (Native.ndsrStatus, nxlaunch.c). 0 = not yet
 static _Atomic int g_ndsr_fits, g_scene_low;
-// The game's dynamic resolution made its scene small: under 0.7 of the upscaler's output (agl's largest level is 0.75), for the automatic console mode's last step (hle_oe.c)
+// The game's dynamic resolution made its scene small: under 0.7 of the upscaler's output (agl's largest level is 0.75), for Hold full resolution (hle_oe.c dm_auto_hold_judge)
 int vka_scene_low(void) { return atomic_load_explicit(&g_scene_low, memory_order_relaxed); }
 __attribute__((visibility("default"))) int nxhost_ndsr_status(void) { return atomic_load_explicit(&g_ndsr_fits, memory_order_relaxed); }
 static int ndsr_iface(const vka_shader *s) {
