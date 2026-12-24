@@ -2149,6 +2149,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Cause:** Leviathan keeps backward match distances in `size_t` and adds them to a pointer; clang's optimizer assumes that addition does not wrap.
 - **Fix:** general (`dm/third_party/ooz/CMakeLists.txt`). The decoder is compiled with `-fwrapv -fno-strict-overflow`.
 
+### An early discard ahead of texture reads (Android)
+
+- **Symptom:** cut-out foliage is drawn from a far too coarse texture level, so leaves lose their shape; on Turnip the picture can change from run to run.
+- **Cause:** a discard before a texture read is translated as a branch that ends in `OpKill`. The discarded pixel leaves its group of four, and the level its neighbours work out from the differences within the group is undefined in SPIR-V. The console's discarded pixels stay as helpers.
+- **Fix:** `DM_VK_KILL_DEMOTE=1` (restart, off until compared on a device): `vka_spv_kill_demote` turns such an `OpKill` into `OpDemoteToHelperInvocation` and lets the pixel run on without effect. Only a discard with an implicit level or derivative after it, in a pixel shader's own function, and with no subgroup operation, atomic, interlock or call on the way. It is the last rewrite of a module, so every variant has it.
+- **Check:** `t_android_spv_kill_demote`.
+
 ### NVN2 stage constants and wide image reductions
 
 - **Symptom:** an NVN2 pixel shader fails to translate a load from `c[29]`, or Vulkan validation rejects an `OpImageTexelPointer` on an `Rg32ui` image.

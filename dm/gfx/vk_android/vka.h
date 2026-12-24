@@ -122,6 +122,7 @@ typedef struct {
     int imageless;   // imagelessFramebuffer (Vulkan 1.2): classic render passes need it (DM_VK_CLASSIC_RP)
     int minmax;      // samplerFilterMinmax (Vulkan 1.2): NVN's min / max sampler reduction (vka_tex.c sampler_of)
     int draw_count;                                 // drawIndirectCount (Vulkan 1.2): an indirect-count multi-draw's count read by the GPU (vka_draw.c vka_mdi_gpu)
+    int demote;                                     // shaderDemoteToHelperInvocation (Vulkan 1.3): DM_VK_KILL_DEMOTE
     int discard_rect;
     int conservative, cons_under, cons_lines, representative, shading_rate;
     float cons_extra, cons_step, cons_size;

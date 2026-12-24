@@ -576,6 +576,7 @@ static int init_once(void) {
     V.subgroup_ops = p11.subgroupSupportedOperations;
     vka_shlib_device_subgroup_ops(V.subgroup_ops);   // a profile edit that declares a subgroup capability outside them is not applied (vka_shlib.c)
     V.cache_ctl = f13.pipelineCreationCacheControl;
+    V.demote = f13.shaderDemoteToHelperInvocation;   // (enabled with the rest of f13)
     V.subgroup_req_stages = f13.subgroupSizeControl ? p13.requiredSubgroupSizeStages : 0;
     V.subgroup_size = p11.subgroupSize; V.subgroup_min = p13.minSubgroupSize ? p13.minSubgroupSize : p11.subgroupSize; V.subgroup_max = p13.maxSubgroupSize ? p13.maxSubgroupSize : p11.subgroupSize;
     if (!vk.vkCmdPushDescriptorSetKHR) vk.vkCmdPushDescriptorSetKHR = (PFN_vkCmdPushDescriptorSetKHR)vk.vkGetDeviceProcAddr(V.dev, "vkCmdPushDescriptorSet");   // core in 1.4

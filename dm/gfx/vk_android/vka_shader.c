@@ -565,7 +565,7 @@ static void VKAPI_CALL dsm_pfb(VkDevice d, VkShaderModule m, const VkAllocationC
     if (t.full) dsm_twins(d, t.full, a);
     dsm_twins(d, m, a);
 }
-// The last rewrites of a module's words, after every one that looks for the translator's own forms (and so on each twin those make): DM_VK_LOW_BITS, then DM_VK_LOAD_SINK, then DM_VK_WORDIDX
+// The last rewrites of a module's words, after every one that looks for the translator's own forms (and so on each twin those make): DM_VK_LOW_BITS, then DM_VK_LOAD_SINK, then DM_VK_WORDIDX, then DM_VK_KILL_DEMOTE
 static PFN_vkCreateShaderModule g_lb_next;
 static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     if (!ci || !ci->pCode) return g_lb_next(d, ci, a, m);
@@ -588,7 +588,14 @@ static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci
         static _Atomic uint64_t made, words; uint64_t n = atomic_fetch_add(&made, 1) + 1, t = atomic_fetch_add(&words, (uint64_t)folds) + (uint64_t)folds;
         if (!(n & (n - 1))) VLOGQ(shader, "word indices: %llu modules, %llu storage buffer words with their neighbours in sight (DM_VK_WORDIDX=%d, signed; 0 off)", (unsigned long long)n, (unsigned long long)t, (int)VKA_ENV("DM_VK_WORDIDX", 0));
     }
-    VkResult r = g_lb_next(d, &c2, a, m); free(lb); free(sk); free(wi); return r;
+    char why[160] = "";
+    uint32_t *kd = V.demote && VKA_ENV("DM_VK_KILL_DEMOTE", 0) ? vka_spv_kill_demote(c2.pCode, c2.codeSize / 4, &on, &folds, why, sizeof why) : NULL;
+    if (kd) {
+        c2.codeSize = on * 4; c2.pCode = kd;
+        static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
+        if (!(n & (n - 1))) VLOGQ(shader, "discards: %llu pixel modules whose discarded pixels go on as helpers (%d in this one; DM_VK_KILL_DEMOTE=0 leaves them)", (unsigned long long)n, folds);
+    } else if (why[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("a module's discards could not be read: %s", why); }
+    VkResult r = g_lb_next(d, &c2, a, m); free(lb); free(sk); free(wi); free(kd); return r;
 }
 void vka_shader_pfb_hook(void) {
     if (!vk.vkCreateShaderModule || vk.vkCreateShaderModule == csm_pfb || !vk.vkDestroyShaderModule) return;
