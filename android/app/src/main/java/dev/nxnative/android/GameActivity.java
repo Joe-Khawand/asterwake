@@ -700,7 +700,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         int opMode = Prefs.opMode(this, id);
         if (prof != null) env.addAll(prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
         if ((prof == null || !prof.resolutionLive()) && opMode >= 0) env.add("DM_OPMODE=" + opMode);
-        else if (opMode < 0 && Profile.autoMode(prof)) env.add("DM_AUTO_MODE=1");   // docked until the graphics chip does not keep up, then handheld (hle_oe.c)
+        // (no DM_AUTO_MODE: the picture changes only when the player picks a mode, and handheld is not the smaller scene in every game)
         int hold = Prefs.sceneHold(this, id);   // Hold full resolution: the player's On or Off, else automatic where no profile written by hand sets the scene's size
         if (hold >= 0 || Profile.autoMode(prof)) env.add("DM_SCENE_HOLD=" + (hold < 0 ? "auto" : hold));
         env.add("DM_AUTO_FILE=" + Prefs.autoNote(this, id));
