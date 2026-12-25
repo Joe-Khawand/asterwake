@@ -3367,6 +3367,20 @@ static void dlss_eval(const p_dlss *o) {
     const int dw = (int)vka_img_mip_dim(d->w, dl), dh = (int)vka_img_mip_dim(d->h, dl);
     int iw = o->iw > 0 ? o->iw : sw, ih = o->ih > 0 ? o->ih : sh, ow = o->ow > 0 ? o->ow : dw, oh = o->oh > 0 ? o->oh : dh;
     int sx = o->base[DLSS_COLOR][0], sy = o->base[DLSS_COLOR][1], dx = o->base[DLSS_OUTPUT][0], dy = o->base[DLSS_OUTPUT][1];
+    {   // each combination of sizes (at most 16) at its first and its 256th evaluation: the network's (ow, oh), the game's textures, the images that stand for them, and how often the game dropped the history
+        static struct { uint64_t h; uint32_t n, resets; } seen[16]; static int ns;
+        const int k[] = {o->iw, o->ih, o->ow, o->oh, ct->d.width, ct->d.height, ot->d.width, ot->d.height, sw, sh, dw, dh, (int)sl, (int)dl, s == d}; uint64_t h = 1469598103934665603ull;
+        for (unsigned i = 0; i < sizeof k / sizeof *k; i++) h = (h ^ (uint32_t)k[i]) * 1099511628211ull;
+        int i = 0; while (i < ns && seen[i].h != h) i++;
+        if (i < 16) {
+            if (i == ns) { ns++; seen[i].h = h; }
+            seen[i].n++; seen[i].resets += o->reset != 0;
+            if (seen[i].n == 1 || seen[i].n == 256)
+                VLOG("DLSS stand-in: frame %llu sizes #%d: input %dx%d of texture %dx%d (image %dx%d level %u), output %dx%d of texture %dx%d (image %dx%d level %u)%s, %u evaluations, history dropped in %u, jitter %.3f %.3f",
+                     (unsigned long long)vka_frame(), i + 1, o->iw, o->ih, ct->d.width, ct->d.height, sw, sh, sl, o->ow, o->oh, ot->d.width, ot->d.height, dw, dh, dl, s == d ? ", one image for both" : "",
+                     seen[i].n, seen[i].resets, o->jitter[0], o->jitter[1]);
+        }
+    }
     // Only form signed endpoints once the lengths fit the remaining mip extent.
     if (sx < 0 || sy < 0 || dx < 0 || dy < 0 || iw > sw - sx || ih > sh - sy || ow > dw - dx || oh > dh - dy) {
         VRED_ONCE("DLSS stand-in: rectangles past the textures (input %d,%d %dx%d of %dx%d, output %d,%d %dx%d of %dx%d): clamped", sx, sy, iw, ih, sw, sh, dx, dy, ow, oh, dw, dh);
