@@ -10,7 +10,8 @@ static void err_show(const char *title, const char *text) {
     static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;   // one dialog at a time
     const char *keys = getenv("DM_KEYS"), *ctl = getenv("DM_CTL");
     LOG("game shows an error: %s%s%s", title, *text ? ": " : "", text);
-    if ((keys && *keys) || (ctl && *ctl)) return;
+    const char *test = getenv("DM_TEST_WINDOW");   // (window_test.c comes through the live control, with somebody there to look)
+    if (!(test && *test) && ((keys && *keys) || (ctl && *ctl))) return;
     dm_thread_native_wait(1);
     pthread_mutex_lock(&one);
     front_message(title, text);
