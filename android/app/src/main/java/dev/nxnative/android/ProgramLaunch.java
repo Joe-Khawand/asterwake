@@ -25,6 +25,9 @@ import java.io.File;
 public class ProgramLaunch extends Activity {
     private static final long POLL_MS = 50, KILL_AFTER_MS = 8000, GIVE_UP_MS = 12000;   // GameActivity.endProcess takes up to about 5.3 s (the lower screen's cover, the pipeline cache)
     private static final long MEMORY_POLL_MS = 200, MEMORY_MS = 2000;
+    /** The game may still finish a save, up to 15 s (GameActivity.finishThenEnd), before its process goes */
+    static final String FINISHING = "game_finishing";
+    private static final long FINISH_MS = 15000;
     /** The game ended: Home comes next, not another program */
     static final String END = "game_end";
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -45,7 +48,7 @@ public class ProgramLaunch extends Activity {
 
     private void waitForEnd() {
         int pid = getIntent().getIntExtra(Programs.OLD_PID, 0);
-        long waited = SystemClock.uptimeMillis() - since;
+        long waited = SystemClock.uptimeMillis() - since - (getIntent().getBooleanExtra(FINISHING, false) ? FINISH_MS : 0);
         if (pid <= 0 || !ExitWatch.alive(this, pid)) {
             if (pid > 0 && !memoryBack()) { ui.postDelayed(this::waitForEnd, MEMORY_POLL_MS); return; }
             ended();
@@ -99,6 +102,7 @@ public class ProgramLaunch extends Activity {
         Intent to = new Intent(this, GameActivity.class).putExtras(getIntent()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("title_id", id).putExtra("name", name).putExtra("pack", pack.getPath());
         to.removeExtra(Programs.OLD_PID);
+        to.removeExtra(FINISHING);
         LowerEnd.close();
         startActivity(to);
         GameReturn.remember(this, id, name, game.getPath(), pack.getPath());   // the app's icon goes back to this program while it runs

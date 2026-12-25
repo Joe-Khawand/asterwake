@@ -26,6 +26,20 @@ static void motors(int p, float left, float right) {
     dm_haptic_state s = {.player = p, .motor = {{left, 160, left, 320}, {right, 160, right, 320}}}; rumble_sink(s);
 }
 
+// The host's side of nxhost_lifecycle: what is suspended, and a game that answers the exit request
+static int guest_susp, audio_susp, exit_section, exit_asked, ran_in_exit, silent_in_exit;
+void dm_guest_suspend(int on) { guest_susp = on; }
+void dm_audio_suspend(int on) { audio_susp = on; }
+void dm_gfx_suspend(int on) { (void)on; }
+void crash_watch_hold(int on) { (void)on; }
+void dm_focus_set(int f) { (void)f; }
+void guest_clock_freeze_for(int why, int on) { (void)why; (void)on; }
+void vka_pso_clean_exit(void) {} void vka_sup_report(void) {} void vka_atlas_report(void) {}
+void dm_input_set(uint64_t b, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { (void)b; (void)lx; (void)ly; (void)rx; (void)ry; }
+void dm_touch_set(const dm_touch *t, int n) { (void)t; (void)n; }
+int dm_exit_section(void) { return exit_section; }
+int dm_exit_request(int ms) { (void)ms; exit_asked++; ran_in_exit = !guest_susp; silent_in_exit = audio_susp; exit_section = 0; return 1; }
+
 int main(void) {
     enum { LEAD = 7, OTHER = 9 };
     // The first Joy-Con is player 1, another controller player 2; the second Joy-Con joins the first
@@ -56,6 +70,12 @@ int main(void) {
     int before = cleared[0];
     nxhost_input_device_pair(LEAD, false); CHECK(players == 3 && pairs == 0 && pad_b[0] == 0 && cleared[0] > before, "one half left: still player 1, nothing held, motion starts again");
     nxhost_input_device_removed(LEAD); CHECK(players == 2 && pairs == 0, "the last half left");
+    // Swiped out of Recents: a game in an exit request section runs until it has finished, without sound, and is then suspended again; any other stays suspended
+    nxhost_lifecycle(1); CHECK(guest_susp && audio_susp, "in the background");
+    exit_asked = 0; exit_section = 0; nxhost_lifecycle(7); CHECK(!exit_asked && guest_susp, "outside a section: not run again");
+    exit_section = 1; nxhost_lifecycle(7); CHECK(exit_asked == 1 && ran_in_exit && silent_in_exit, "inside: the game runs, silent, while it is asked");
+    CHECK(guest_susp && audio_susp, "and is suspended afterwards");
+    nxhost_lifecycle(2); exit_section = 1; nxhost_lifecycle(7); CHECK(exit_asked == 2 && ran_in_exit && !silent_in_exit && !guest_susp, "Stop with the screen there: with sound, as before");
     printf("t_android_joypair: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
