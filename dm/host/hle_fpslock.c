@@ -475,7 +475,7 @@ static void lock_find(void) {
             *L = (lock_t){ S->build, "framework step count", S->ptr_off, S->count, STEPS_I32, 1, S->mode, S->nderef, {S->deref[0], S->deref[1], S->deref[2]} };
             rows[nrow++] = L; base = g_mod[i].base; named = 1;
         }
-        if (!named && gate_obs_present(OBS_STEPS)) { rows[nrow++] = &steps_gate; base = g_mod[i].base; }
+        if (!named && !nrow && gate_obs_present(OBS_STEPS)) { rows[nrow++] = &steps_gate; base = g_mod[i].base; }
     }
     fb_find();
     sk_find();

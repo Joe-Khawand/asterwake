@@ -32,39 +32,40 @@
 enum { P_NEAR = 0x98, P_FAR = 0x9c, P_FOVY = 0xa0, P_SIN = 0xa4, P_COS = 0xa8, P_TAN = 0xac, P_ASPECT = 0xb0 };
 
 static ws_cfg_t g_cfg = WS_CFG_INIT;
-static ws_seen_t g_ours;                                 // converted lenses: where, and the aspect written
-static _Atomic uint32_t g_tans[32]; static _Atomic unsigned g_ntan;   // the tangents written last, as bits
+static ws_seen_t g_ours, g_tan_at;                       // converted lenses: where, and the aspect and the tangent written
+static float g_tans[32]; static unsigned g_ntan;         // the tangents written last, for a lens copied or read back elsewhere (under g_lens)
 static _Atomic unsigned g_nview;
 static _Atomic int g_ui_logged[4];
 static _Thread_local _Alignas(16) unsigned char t_di[0x60];   // a DrawInfo stand-in: the getter reads +0x10..+0x4f only
 
-static double aspect(void) { return ws_aspect_read(&g_cfg, "sead"); }
+static pthread_mutex_t g_lens = PTHREAD_MUTEX_INITIALIZER;   // two threads at one lens: converted once
 
-static int tan_ours(float t) {   // one written here, or the same after the game took the angle from it and the tangent again
-    for (int k = 0; k < 32; k++) {
-        uint32_t u = atomic_load_explicit(&g_tans[k], memory_order_relaxed); float o; memcpy(&o, &u, 4);
-        if (o > 0 && fabsf(t - o) <= 1e-6f * o) return 1;
-    }
+// 0 = nothing to do: no shape chosen, or a pack's own modules for the shape (DM_PATCH_VARIANT) do it
+static double aspect(void) { return getenv("DM_PATCH_VARIANT") ? 0 : ws_aspect_read(&g_cfg, "sead"); }
+
+static int tan_ours(uint64_t p, float t) {   // the one written there, or one of the last anywhere, also after the game took the angle from it and the tangent again
+    if (ws_seen_has(g_tan_at, p, t)) return 1;
+    for (int k = 0; k < 32; k++) if (g_tans[k] > 0 && fabsf(t - g_tans[k]) <= 3e-7f * g_tans[k]) return 1;
     return 0;
 }
 
-static void lens(uint64_t *r, int reg, int st, int sa) {
-    double A = aspect();
+static void lens(uint64_t *r, int reg, int st, int sa, double A) {
     uint64_t p = reg <= 28 ? r[reg] : 0;
-    if (!A || !p || (p & 3)) return;
+    if (!p || (p & 3)) return;
     float nr = ws_rdf(p + P_NEAR), fr = ws_rdf(p + P_FAR), sn = ws_rdf(p + P_SIN), cs = ws_rdf(p + P_COS), tn = ws_rdf(p + P_TAN), in = ws_rdf(p + P_ASPECT);
     float *rt = (float *)(void *)&r[32 + 2 * st], *ra = (float *)(void *)&r[32 + 2 * sa];
     if (*rt != tn || *ra != in || !(nr > 0 && fr > nr && tn > 0.01f && tn < 20 && sn > 0 && cs > 0 && fabsf(sn - tn * cs) < 1e-3f)) return;   // not a lens
-    int wide = ws_close_to(in < 1.2f ? 2 * in : in, K169, 0.01);
-    if (!wide && !ws_seen_has(g_ours, p, in)) return;
+    int mine = ws_seen_has(g_ours, p, in), wide = !mine && ws_close_to(in < 1.2f ? 2 * in : in, K169, 0.01);   // (a picture near 8:9: a converted lens looks like half a split)
+    if (!wide && !mine) return;
     float out = wide ? (float)(in * (A / K169)) : in, nt = tn;
-    if (A < K169 && !tan_ours(tn)) {
+    int deflt = nr == 1 && fr == 10000 && ws_close_to(tn, M_SQRT2 - 1, 1e-4);   // sead's defaults: a layouts' lens
+    if (A < K169 && ((deflt && wide) || !tan_ours(p, tn))) {
         double half0 = atan(tn), half = ws_vertplus_half(tn, A);
         nt = (float)tan(half);
-        if (nr == 1 && fr == 10000 && ws_close_to(tn, M_SQRT2 - 1, 1e-4)) { *rt = nt; *ra = out; return; }   // sead's defaults: a layouts' lens
+        if (deflt && wide) { *rt = nt; *ra = out; return; }
         ws_wrf(p + P_FOVY, (float)(ws_rdf(p + P_FOVY) * (half / half0)));
         ws_wrf(p + P_SIN, (float)sin(half)); ws_wrf(p + P_COS, (float)cos(half)); ws_wrf(p + P_TAN, nt);
-        atomic_store_explicit(&g_tans[atomic_fetch_add_explicit(&g_ntan, 1, memory_order_relaxed) % 32], ws_bits(nt), memory_order_relaxed);
+        g_tans[g_ntan++ % 32] = nt; ws_seen_set(g_tan_at, p, nt);
     }
     if (wide) {
         ws_wrf(p + P_ASPECT, out); ws_seen_set(g_ours, p, out);
@@ -87,7 +88,7 @@ static void ui_log(int kind, const char *what) {
 
 // A pane over the whole 1920x1080 canvas: mtx = its global matrix, size = its size, mtx - 0x20 when they belong together
 static int full_screen_pane(uint64_t mtx, uint64_t size) {
-    if (size != mtx - 0x20 || (mtx & 3) || mtx < 0x70) return 0;
+    if (size != mtx - 0x20 || (mtx & 3) || mtx < 0x1000) return 0;
     const float *g = (const float *)(uintptr_t)mtx, *sz = (const float *)(uintptr_t)size;
     return fabsf(g[0] * sz[0]) > 1920 * 0.98f && fabsf(g[5] * sz[1]) > 1080 * 0.98f;
 }
@@ -144,7 +145,10 @@ static void sead_wide_gate(uint64_t *r, int param) {
     case 1: ui_getter(r, 0); break;
     case 2: ui_getter(r, 1); break;
     case 3: ui_rows(r); break;
-    case 4: lens(r, param & 31, param >> 8 & 31, param >> 13 & 31); break;
+    case 4: {
+        double A = aspect(); if (!A) break;
+        pthread_mutex_lock(&g_lens); lens(r, param & 31, param >> 8 & 31, param >> 13 & 31, A); pthread_mutex_unlock(&g_lens); break;
+    }
     }
 }
 

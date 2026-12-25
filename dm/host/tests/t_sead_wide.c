@@ -12,14 +12,14 @@ int g_nmod;
 static void (*callbacks[OBS_MAX])(uint64_t *, int);
 void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { assert(id > 0 && id < OBS_MAX); callbacks[id] = fn; }
 
-static void setup(int which, double *A, int *on) {   // which: 0 unset, 1 16:9, 2 not a shape, 3 21:9, 4 1:1, 5 4:3
+static void setup(int which, double *A, int *on) {   // which: 0 unset, 1 16:9, 2 not a shape, 3 21:9, 4 1:1, 5 4:3, 6 8:9, 7 4:3 by a pack's own modules
     g_nmod = 1;
     strcpy(g_mod[0].name, "main");
-    strcpy(g_mod[0].build_id, "00");
+    strcpy(g_mod[0].build_id, "00"); if (which == 7) setenv("DM_PATCH_VARIANT", "v", 1);
     if (which == 0) unsetenv("DM_VK_PICTURE_ASPECT");
-    else setenv("DM_VK_PICTURE_ASPECT", which == 1 ? "16:9" : which == 2 ? "wide" : which == 3 ? "21:9" : which == 4 ? "1:1" : "4:3", 1);
-    *A = which == 4 ? 1.0 : which == 5 ? 4.0 / 3 : 21.0 / 9;
-    *on = which >= 3;
+    else setenv("DM_VK_PICTURE_ASPECT", which == 1 ? "16:9" : which == 2 ? "wide" : which == 3 ? "21:9" : which == 4 ? "1:1" : which == 6 ? "8:9" : "4:3", 1);
+    *A = which == 4 ? 1.0 : which == 5 || which == 7 ? 4.0 / 3 : which == 6 ? 8.0 / 9 : 21.0 / 9;
+    *on = which >= 3 && which < 7;
 }
 
 static void put_lens(uint64_t p, float nr, float fr, double half, float a) {
@@ -37,7 +37,9 @@ static void cam_case(int which) {
     _Alignas(16) unsigned char buf[0x100] = {0}; uint64_t p = (uintptr_t)buf; float t, a;
     float views[] = {1280.0f / 720, 640.0f / 720, 1.0f, 2.4f};   // full, half of a split, a shadow's or a menu's own, another
     double half = 25 * M_PI / 180, want = A < K169 ? tan(half) * K169 / A : tan(half);
+    _Alignas(16) static unsigned char four[4][0x100];
     for (int v = 0; v < 4; v++) {
+        p = (uintptr_t)four[v];
         put_lens(p, 0.1f, 5000, half, views[v]);
         for (int again = 0; again < 3; again++) {   // the same lens three times: converted once
             load_lens(p, &t, &a);
@@ -46,12 +48,18 @@ static void cam_case(int which) {
             assert(t == ws_rdf(p + P_TAN) && a == ws_rdf(p + P_ASPECT) && fabs(ws_rdf(p + P_SIN) - sin(atan(t))) < 1e-5 && fabs(ws_rdf(p + P_FOVY) - 2 * atan(t)) < 1e-5);
         }
     }
+    p = (uintptr_t)buf;
     // the game writes only one of the two again: the aspect (a layer's update each frame), then the angle
     put_lens(p, 0.1f, 5000, half, (float)K169); load_lens(p, &t, &a);
     ws_wrf(p + P_ASPECT, (float)K169); load_lens(p, &t, &a);
     assert(fabs(a - (on ? A : K169)) < 1e-4 && fabs(t - (on ? want : tan(half))) < 1e-4);
     put_lens(p, 0.1f, 5000, 30 * M_PI / 180, ws_rdf(p + P_ASPECT)); load_lens(p, &t, &a);
     assert(fabs(a - (on ? A : K169)) < 1e-4 && fabs(t - tan(30 * M_PI / 180) * (on && A < K169 ? K169 / A : 1)) < 1e-4);
+    // a zoom of another camera through many angles does not make a resting one convert again
+    _Alignas(16) unsigned char rest[0x100] = {0}; uint64_t q = (uintptr_t)rest; float rt, ra;
+    put_lens(q, 0.1f, 5000, half, (float)K169); load_lens(q, &rt, &ra);
+    for (int k = 0; k < 100; k++) { put_lens(p, 0.1f, 5000, half + k * 0.003, (float)K169); load_lens(p, &t, &a); }
+    load_lens(q, &t, &a); assert(t == rt && a == ra);
     // sead's defaults, a layouts' lens: a narrower picture leaves the object alone
     put_lens(p, 1, 10000, 22.5 * M_PI / 180, (float)K169);
     for (int again = 0; again < 2; again++) {
@@ -127,12 +135,12 @@ static void ui_case(int which) {
 }
 
 int main(void) {
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 8; i++) {
         pid_t c = fork(); assert(c >= 0);
         if (!c) { cam_case(i); ui_case(i); _exit(0); }
         int st; assert(waitpid(c, &st, 0) == c);
         if (!WIFEXITED(st) || WEXITSTATUS(st)) { fprintf(stderr, "sead wide case %d failed\n", i); return 1; }
     }
-    puts("sead wide: 6 shape cases (opt-in, not a shape, 21:9, 1:1, 4:3) of camera, 2D layer and rows passed");
+    puts("sead wide: 8 shape cases (opt-in, not a shape, 21:9, 1:1, 4:3, 8:9, a pack's own modules) of camera, 2D layer and rows passed");
     return 0;
 }
