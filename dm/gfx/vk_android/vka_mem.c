@@ -2952,6 +2952,7 @@ static void fb_copy_init(void) {
     else VRED("file-backed pools: no memory for the source and small copy counters");
 }
 static vkfb_tab g_fbk;   // with DM_MEM_KEEP: each moved pool's file range [lo, hi) and its kind in off (1 shader, 2 texture); file offsets are never reused (under g_fbmu)
+static vkfb_notes g_fb_notes;   // under g_fbmu
 static int g_fb_fd = -2, g_fb_pm = -2, g_fb_err; static uint64_t g_fb_next;
 static struct { uint64_t pools, moved, kept, back, cut, fails, back_fails, gone; int64_t wb0; } g_fbs;   // kept: of moved, bytes left in memory at the move (fb_keep)
 static int fb_kinds(void) {   // bit 1 shader, bit 2 texture; 0 off
@@ -3025,6 +3026,11 @@ void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) {   // hle_n
     if (give_async()) give_map_wait(lo, hi, 0);
     int si = sg_find(hi - 1), placed = si >= 0 && g_sg[si].hi > lo;   // (the last segment starting below hi: segments are disjoint and sorted)
     pthread_mutex_lock(&g_fbmu);
+    if (vkfb_noted(&g_fb_notes, lo, hi)) {   // (a pool here was moved and then placed: vkfb_notes)
+        static uint64_t n; uint64_t c = ++n; pthread_mutex_unlock(&g_fbmu); pthread_mutex_unlock(&g_pl);
+        if (c <= 4 || !(c & (c - 1))) VLOGQ(mem, "file-backed pools: pool %#lx+%#llx (%s) stays anonymous, one here was placed after its move (%llu so far)", (unsigned long)lo, (unsigned long long)size, what, (unsigned long long)c);
+        return;
+    }
     int over = vkfb_overlaps(&g_fb, lo, hi);
     if (g_fb_fd == -2) {
         fb_copy_init();
@@ -3091,6 +3097,31 @@ void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) {   // hle_n
 }
 // Remove one piece at a time under g_fbmu. A release cannot depend on
 // allocating a list of old mappings: the guest can reuse these addresses.
+// Pieces cut out of the file on a thread of their own (vk-cut). The kernel waits there until the pages still going to flash are written: 8 to 20 ms a pool on the game's
+// thread, with every other placement waiting for g_pl (EVERSPACE 2, Sparking! Zero; 2026-12-25). A range of the file is never given out again (g_fb_next), so late is as good.
+// The wait comes first and by itself: the cut holds the file's lock, which a fault in another piece needs. Full, or no thread: cut here
+static struct { uint64_t off, n; } g_cut[256]; static int g_ncut, g_cut_on;   // under g_cutmu; g_cut_on: 1 running, -1 the thread did not start
+static pthread_mutex_t g_cutmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_cutcv = PTHREAD_COND_INITIALIZER;
+static void *cut_main(void *a) {
+    (void)a; pthread_setname_np(pthread_self(), "vk-cut");
+    for (;;) {
+        pthread_mutex_lock(&g_cutmu);
+        while (!g_ncut) pthread_cond_wait(&g_cutcv, &g_cutmu);
+        uint64_t off = g_cut[g_ncut - 1].off, n = g_cut[g_ncut - 1].n; g_ncut--;
+        pthread_mutex_unlock(&g_cutmu);
+        sync_file_range(g_fb_fd, (off64_t)off, (off64_t)n, SYNC_FILE_RANGE_WAIT_BEFORE);
+        vkfb_punch(g_fb_fd, off, n);
+    }
+    return NULL;
+}
+static void fb_cut(uint64_t off, uint64_t n) {   // caller holds g_fbmu
+    pthread_mutex_lock(&g_cutmu);
+    if (!g_cut_on) { pthread_t th; g_cut_on = pthread_create(&th, NULL, cut_main, NULL) ? -1 : 1; if (g_cut_on > 0) pthread_detach(th); }
+    int queued = g_cut_on > 0 && g_ncut < (int)(sizeof g_cut / sizeof *g_cut);
+    if (queued) { g_cut[g_ncut].off = off; g_cut[g_ncut++].n = n; pthread_cond_signal(&g_cutcv); }
+    pthread_mutex_unlock(&g_cutmu);
+    if (!queued) vkfb_punch(g_fb_fd, off, n);
+}
 static int fb_take(uintptr_t lo, uintptr_t hi, int back, vkfb_piece *piece) {
     uintptr_t end;
     int r = vkfb_take(&g_fb, lo, hi, back, piece, &end);
@@ -3099,7 +3130,7 @@ static int fb_take(uintptr_t lo, uintptr_t hi, int back, vkfb_piece *piece) {
     if (end > piece->hi) VRED("file-backed pools: split allocation failed, tail %#lx-%#lx remains mapped but untracked",
                               (unsigned long)piece->hi, (unsigned long)end);
     if (!back) {
-        vkfb_punch(g_fb_fd, piece->off, piece->hi - piece->lo);
+        fb_cut(piece->off, piece->hi - piece->lo);
         g_fbs.cut += piece->hi - piece->lo;
     }
     return 1;
@@ -3109,7 +3140,7 @@ static void fb_placed(uintptr_t lo, uintptr_t hi) {
     if (!atomic_load_explicit(&g_fb_n, memory_order_relaxed)) return;
     pthread_mutex_lock(&g_fbmu);
     vkfb_piece piece; int k = 0;
-    while (fb_take(lo, hi, 0, &piece) > 0) k++;
+    while (fb_take(lo, hi, 0, &piece) > 0) { k++; vkfb_note(&g_fb_notes, piece.lo, piece.hi); }
     atomic_store(&g_fb_n, g_fb.n);
     pthread_mutex_unlock(&g_fbmu);
     if (k) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOGQ(mem, "file-backed pools: placement %#lx-%#lx took %d file-backed piece%s (punched out of the file)", (unsigned long)lo, (unsigned long)hi, k, k == 1 ? "" : "s"); }
@@ -3149,7 +3180,7 @@ static void fb_gone(uintptr_t lo, uintptr_t hi, int back) {
         g_fb.reserved--;
         if (l < 0) { unmapped++; VRED("file-backed pools: guest range %#lx-%#lx unmapped after failed recovery (%s), file extent retained at %#llx",
                         (unsigned long)a, (unsigned long)e, strerror(-r), (unsigned long long)piece.off); }
-        else if (!r || l > 0) { vkfb_punch(g_fb_fd, piece.off, e - a); rb += c; lostn += l; }
+        else if (!r || l > 0) { fb_cut(piece.off, e - a); rb += c; lostn += l; }
         else { failed++; vkfb_tab_insert(&g_fb, a, e, piece.off); vkfb_mark(&g_fb_pages, a, e, 1); }
     }
     atomic_store(&g_fb_n, g_fb.n);
