@@ -52,13 +52,14 @@ typedef struct up_job {
     struct up_job *next; nvn_texdesc d; const uint8_t *mem; size_t len; const void *span; uint64_t stamp;   // d: a copy, the texture object may go before the job runs
     up_part *p; uint32_t n;
     int edges, chain, edged, bad, refs, done; uint64_t edge_h[2];   // edges: hash them (edge_take); refs and done under UP.mu
+    int guarded; size_t bytes;                                      // guarded: the caller protected the storage (up_rows_add); bytes: its parts' texels
 } up_job;
 static struct { up_job *head, *tail; uint32_t open; uint64_t work; } UJ;   // under UP.mu: jobs not taken yet; those not done; the time the helpers spent on this batch's
 static struct { uint32_t n; uint64_t work, wait; } g_uj_frame;             // the long-frame line's (under UP.mu)
 static void up_job_drop_locked(up_job *j) { if (!--j->refs) { free(j->p); free(j); } }
 static void up_job_drop(up_job *j) { pthread_mutex_lock(&UP.mu); up_job_drop_locked(j); pthread_mutex_unlock(&UP.mu); }
 static void up_job_run(up_job *j) {
-    nvn_dirty_protect(j->mem, j->len);
+    if (!j->guarded) nvn_dirty_protect(j->mem, j->len);
     // As the replay thread's own uploads (unmapped_content): storage the guest unmapped meanwhile reads as zeros
     uint8_t *c = NULL;
     if (dm_guest_unmapped((uintptr_t)j->mem, j->len)) { if ((c = malloc(j->len))) dm_guest_read_mapped(c, (uintptr_t)j->mem, j->len); else j->bad = 1; }
@@ -110,6 +111,29 @@ static void up_job_queue(up_job *j) {
     UJ.tail = j; UJ.open++; g_uj_frame.n++;
     pthread_cond_signal(&UP.cv);
     pthread_mutex_unlock(&UP.mu);
+}
+// Rows of a texture whose storage the caller has protected (a re-upload of what the CPU wrote, DM_VK_REUP_ASYNC): gathered into jobs of UPRUN_JOB bytes that the helpers take
+// one each. up_rows_end sends the last one, or copies here what is less than `least` in all: not worth a helper. One thread at a time (g_tmu)
+#define UPRUN_JOB (1u << 20)
+static struct { up_job *j; int sent; } g_uprun;
+static void up_rows_send(void) { up_job *j = g_uprun.j; g_uprun.j = NULL; g_uprun.sent = 1; up_job_queue(j); up_job_drop(j); }
+static int up_rows_add(const nvn_texdesc *d, const uint8_t *mem, size_t len, uint32_t lv, uint32_t ly, uint8_t *dst, size_t pitch, uint32_t y0, uint32_t y1) {   // 0 = no memory: the caller copies them all itself
+    uint32_t per = pitch < UPRUN_JOB ? (uint32_t)(UPRUN_JOB / pitch) : 1;
+    for (uint32_t y = y0, e; y < y1; y = e) {
+        e = y1 - y > per ? y + per : y1;
+        up_job *j = g_uprun.j;
+        if (!j) { if (!(j = calloc(1, sizeof *j))) return 0; j->d = *d; j->mem = mem; j->len = len; j->guarded = 1; g_uprun.j = j; }
+        if (!(j->n & (j->n - 1))) { up_part *p = realloc(j->p, (j->n ? 2 * j->n : 1) * sizeof *p); if (!p) return 0; j->p = p; }   // (room for the next power of two)
+        j->p[j->n++] = (up_part){&j->d, mem, dst, pitch, lv, ly, y, e, NULL};
+        if ((j->bytes += (size_t)(e - y) * pitch) >= UPRUN_JOB) up_rows_send();
+    }
+    return 1;
+}
+static void up_rows_end(size_t least) {
+    up_job *j = g_uprun.j;
+    if (j && (g_uprun.sent || j->bytes >= least)) up_rows_send();
+    else if (j) { g_uprun.j = NULL; up_job_run(j); free(j->p); free(j); }
+    g_uprun.sent = 0;
 }
 // Until job j is done, or with NULL every job queued so far; help: the caller runs those no helper has begun. The time it stood still
 static uint64_t up_jobs_wait(const up_job *j, int help) {

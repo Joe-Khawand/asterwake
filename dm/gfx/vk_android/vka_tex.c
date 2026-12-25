@@ -2016,9 +2016,13 @@ static void late_hash(vka_img *im, int direct) {
     atomic_fetch_add_explicit(&g_first_edge_ns, dt, memory_order_relaxed);
 }
 static int upload_beside(vka_img *im, const tex_t *t, VkCommandBuffer cb);
+// DM_VK_REUP_ASYNC (live, default 1): vka_tex_prepare's re-uploads of textures the CPU wrote only record their copies; the vk-upload helpers read the storage and fill the
+// staging, and the part they are recorded in waits for them before it goes to the queue (vka_up_flush). Set while the prepare does them (g_tmu, the replay thread)
+static int g_reup_beside;
+static int reup_rows(const tex_t *t, uint32_t lv, uint32_t ly, uint8_t *dst, size_t pitch, uint32_t y0, uint32_t y1, uint32_t rows);
 static void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, int first) {   // stamp, protect, then read (nvn_mtl.m pkg_upload): a write during the copy is seen at the next check
     im->up_rp = vka_rp_fence();
-    if (first && upload_beside(im, t, cb)) return;
+    if ((first || g_reup_beside) && upload_beside(im, t, cb)) return;
     uint64_t t0 = first ? now_ns() : 0;
     im->stamp = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size);
     uint64_t t1 = first ? now_ns() : 0;
@@ -2124,7 +2128,7 @@ static int upload_bands_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb,
                 uint32_t y0 = k * band_rows, y1 = k1 * band_rows < by ? k1 * band_rows : by;
                 size_t sz = (size_t)(y1 - y0) * pitch;
                 vka_span s; if (!vka_scratch(sz, 16, &s)) { free(bst); return 0; }
-                if (nvn_deswizzle_rows(d, tl, ly, t->mem, s.ptr - (size_t)y0 * pitch, pitch, y0, y1)) {
+                if (!(g_reup_beside && reup_rows(t, tl, ly, s.ptr - (size_t)y0 * pitch, pitch, y0, y1, by)) && nvn_deswizzle_rows(d, tl, ly, t->mem, s.ptr - (size_t)y0 * pitch, pitch, y0, y1)) {
                     VRED_ONCE("texture serial %llu format %#x target %d: no CPU deswizzle", (unsigned long long)t->serial, d->format, d->target); free(bst); return 0; }
                 uint32_t py0 = y0 * f->bh, py1 = y1 * f->bh > h ? h : y1 * f->bh;
                 VkBufferImageCopy cp = {s.off, bx * f->bw, (y1 - y0) * f->bh, {im->aspect, lv, ly, 1}, {0, (int32_t)py0, 0}, {w, py1 - py0, 1}};
@@ -4746,14 +4750,15 @@ static int img_own(vka_img *im, VkCommandBuffer cb);
 // A new tracked texture's whole upload handed to a helper: its staging and its copies are recorded into the upload batch here, its storage is protected and read there, before the
 // batch goes to the queue (vka_tex_uploads_wait). Only the plain case; 1 = queued, 0 = the caller uploads it here and now. Callers hold g_tmu
 static int upload_beside(vka_img *im, const tex_t *t, VkCommandBuffer cb) {
-    if (!vka_scr_up || !VKA_ENV("DM_VK_UPLOAD_ASYNC", 1) || im->vpool || im->half || im->m.z || im->is_video || !im->span || mip_moves || vka_nan_on() || vka_grid_enabled || vka_atlas_on() ||
+    if ((!vka_scr_up && !g_reup_beside) || !VKA_ENV("DM_VK_UPLOAD_ASYNC", 1) || im->vpool || im->half || im->m.z || im->is_video || !im->span || mip_moves || vka_nan_on() || vka_grid_enabled || vka_atlas_on() ||
         t->L.size >= 2 * UPMT_SMALL || !up_job_ready()) return 0;
     uint8_t *c = gw_content(t->mem, t->L.size, &im->gw_seen);
     if (c || dm_guest_unmapped((uintptr_t)t->mem, t->L.size)) { free(c); return 0; }   // (its content is not simply its storage)
     up_job *j = calloc(1, sizeof *j); if (!j) return 0;
     j->d = t->d; j->mem = t->mem; j->len = t->L.size; j->span = im->span; j->chain = im->mip_pgen && mip_candidate(im);
+    up_settle(im, 0);
     im->edged = 0; im->edge_skipped = 0;
-    if (compressed(&im->f) && late_skip(im)) { im->edge_skipped = 1; g_edge.skip++; } else j->edges = 1;
+    if (!g_reup_beside && compressed(&im->f) && late_skip(im)) { im->edge_skipped = 1; g_edge.skip++; } else j->edges = 1;
     j->stamp = im->stamp = nvn_dirty_now();   // before the protection, as upload_tracked
     g_up_job = j; upload(im, t, cb);
     if (g_up_job) { g_up_job = NULL; free(j); return 0; }
@@ -4770,6 +4775,9 @@ static void up_settle(vka_img *im, int keep) {
         im->edged = j->edged; im->edge_h[0] = j->edge_h[0]; im->edge_h[1] = j->edge_h[1];
     }
     up_job_drop(j);
+}
+static int reup_rows(const tex_t *t, uint32_t lv, uint32_t ly, uint8_t *dst, size_t pitch, uint32_t y0, uint32_t y1, uint32_t rows) {   // 1 = the helpers' (up_rows_end after the last)
+    return nvn_deswizzle_block_rows(&t->d, lv) == (int)rows && up_rows_add(&t->d, t->mem, t->L.size, lv, ly, dst, pitch, y0, y1);
 }
 void vka_tex_uploads_wait(void) { up_batch_wait(); }   // vka_dev.c vka_up_flush, before the batch goes to the queue
 void vka_tex_uploads_done(void) { up_jobs_wait(NULL, 0); }   // hle_nvn.c nvnMemoryPoolFinalize, on the game's thread: helpers read pool storage without nvn_pool_use, which the replay thread held when it queued them
@@ -7201,7 +7209,10 @@ static void reup_img_(vka_img *im, VkCommandBuffer cb, size_t lo, size_t hi, uin
     im->up_rp = vka_rp_fence();
     int rows = VKA_ENV("DM_VK_ROWS", 1);
     if (rows && upload_rows_tracked(im, &t, cb, lo, hi, stamp)) return;
-    if (upload_bands_tracked(im, &t, cb, lo, hi, stamp)) { if (g_reup++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x: the bands of its storage that changed re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format); return; }
+    uint64_t t0 = now_ns(); int bands = upload_bands_tracked(im, &t, cb, lo, hi, stamp);
+    up_rows_end((size_t)VKA_ENV("DM_VK_UPLOAD_MT_MIN", 256 << 10));
+    if (bands) atomic_fetch_add_explicit(&g_up_ns, now_ns() - t0, memory_order_relaxed);   // (the whole upload below adds its own)
+    if (bands) { if (g_reup++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x: the bands of its storage that changed re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format); return; }
     upload_tracked(im, &t, cb, 0);
     if (g_reup++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x flags %#x target %d: its storage changed, re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format, im->d.flags, im->d.target);
 }
@@ -7232,10 +7243,18 @@ static int reup_unused(const vka_img *im, uint64_t done) {
     return im->smap_n && im->refs == (int)im->smap_n && !im->nkids && !im->par && vka_frame() > im->last_frame + REUP_UNUSED_FRAMES && vka_frame() > im->named_frame + REUP_UNUSED_FRAMES
            && vktl_evictable(vka_frame(), im->last_frame, im->holds, 0, im->is_video, im->last_fence && done < im->last_fence, 0);
 }
+// The prepare's parts for the [longframe] line, cumulative ns (replay thread only): waiting for the pools' and the image table's locks; what comes before the scan of the live
+// images (evictions, WriteTexels, done GPU writes); the scan with its re-uploads; the pool's slots (with the images made for them), and how many slots
+static uint64_t g_prep_part[5];
+void vka_tex_prepare_parts(uint64_t out[5]) { memcpy(out, g_prep_part, sizeof g_prep_part); }
+static uint64_t prep_lap(int part, uint64_t t0) { uint64_t t = now_ns(); g_prep_part[part] += t - t0; return t; }
 void vka_tex_prepare(VkCommandBuffer cb) {
     probe_frame();   // on replay: a memo hit can advance last_frame outside g_tmu
+    uint64_t lap = now_ns();
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
     pthread_mutex_lock(&g_tmu);
+    lap = prep_lap(0, lap);
+    g_reup_beside = VKA_ENV("DM_VK_REUP_ASYNC", 1) && up_job_ready();
     {   // the view memo's mode and what it waits for. A video pool that came or went: vka_tex_get checks every image against it again
         static uint64_t vep, af; int sc = VKA_ENV("DM_VK_TEX_SCOPED", 1) != 0; uint64_t ve = dm_codec_video_epoch();
         int again = af != vka_frame() && atomic_exchange_explicit(&g_memo_again, 0, memory_order_relaxed);
@@ -7412,6 +7431,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     // Video pictures: the scan below runs when a picture was written into a video pool or a pool came or went since the last one (before 2026-11-10 every live image
     // was asked dm_codec_is_video_mem, a lock and 64 slots, at every submission to find that out, and again in the scan: "Live images" above); an image is asked again
     // only after a pool came or went (vka_img.vep). The counts are read before the scan, so a picture written during it moves them for the next submission
+    lap = prep_lap(1, lap);
     static uint64_t seen, vseen, vw_seen, ve_seen; uint64_t now = nvn_dirty_now(), vnow = nvn_sparse_gen(), vw = dm_codec_video_writes(), ve = dm_codec_video_epoch();
     int vid_new = vw != vw_seen || ve != ve_seen;
     static int g_wbf_wait; int g_wbf_on = VKA_ENV("DM_VK_WB_FOLLOW", 1) != 0; uint64_t done = vka_done();   // g_wbf_wait: a GPU-written linear texture waited for its copy-back in the last scan
@@ -7492,7 +7512,9 @@ void vka_tex_prepare(VkCommandBuffer cb) {
             }
         }
     }
+    g_reup_beside = 0;
     nvn_pool_use(0);   // (write_tex takes it again for each ID, after letting g_tmu go: never twice on one thread)
+    lap = prep_lap(2, lap); g_prep_part[4] += (uint64_t)g_ntd;
     if (!g_set) { g_ntd = g_nsd = 0; if (g_tdflag) memset(g_tdflag, 0, 1 << 20); if (g_sdflag) memset(g_sdflag, 0, 4096 * 4); pthread_mutex_unlock(&g_tmu); return; }
     if (g_nrel || g_rel_over) rel_rewrite_locked();
     enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
@@ -7526,6 +7548,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     g_nsd = 0;
     if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
     pthread_mutex_unlock(&g_tmu);
+    prep_lap(3, lap);
 }
 
 // ---------- The frame capture (vka_capture.c, DM_NVN_CAPTURE) and its replayer (vka_replay.c) ----------
