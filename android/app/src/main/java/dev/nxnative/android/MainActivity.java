@@ -2106,6 +2106,7 @@ public final class MainActivity extends Activity {
             if (waits >= 0) updates.add(g.gameDir); else updates.remove(g.gameDir);
             boolean update = plays && updateOf(g) != null;
             Job paused = plays ? pausedUpdate(g) : null;
+            float part = paused == null ? 0 : Ondevice.part(this, paused);
             boolean inside = waits >= 0;   // the app's own updates of the pack read the newest version of this file: they would make that one, not this pack's
             Boolean ok = null;
             if (!inside && (problem == null || problem.onDemand || problem.playable || problem.legacy))
@@ -2200,7 +2201,7 @@ public final class MainActivity extends Activity {
                 if (problem != null && problem.lost && !lacksAccess(g) && Ondevice.autoRepair(this, new File(g.gameDir), new File(g.packDir)))
                     state(st, GroupsHome.after(this, g.titleId, false, false), R.color.bn_accent, ST_WORKING);
                 if (paused != null && !Ondevice.shows(g) && !Ondevice.liningUp(this, paused.dump())) {   // it goes on from there: a tap asks to resume it
-                    state(st, GroupsHome.playNow(Tx.s(R.string.state_update_paused, GroupsHome.percent((float) paused.overall()))), R.color.bn_accent, ST_SOFT | ST_UPDATE | ST_PAUSED);
+                    state(st, GroupsHome.playNow(Tx.s(R.string.state_update_paused, GroupsHome.percent(part))), R.color.bn_accent, ST_SOFT | ST_UPDATE | ST_PAUSED);
                     st.setOnClickListener(v -> { if (!needAccess(paused.dump())) Ondevice.prepare(this, paused.dump(), false); });
                     return;
                 }
@@ -2711,7 +2712,7 @@ public final class MainActivity extends Activity {
     }
 
     private void convertNx(Game g, NxPlayback.Conversion mode, Runnable after) {
-        String why = StorageUi.busy(this, Game.load(this));
+        String why = StorageUi.busy(this, Game.load(this), mode == NxPlayback.Conversion.RESTORE ? g : null);
         if (why != null) { error(why); return; }
         nxConversion = NxConvertService.start(this, g, mode, () -> {
             nxConversion = null;

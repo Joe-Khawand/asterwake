@@ -327,7 +327,7 @@ class NxPlayback {
     static Source source(Context c, Game g) { return data == null ? Source.ORIGINAL :
         data.optBoolean("enabled") ? Source.NX : Source.SAVED_NX; }
     static String standaloneRules(Context c, Game g, JSONObject j) { return "verified"; }
-    static void idle(Context c, Game g) throws IOException { if (busy) throw unavailable(); }
+    static void idle(Context c, Game g, Game back) throws IOException { if (busy) throw unavailable(); }
     static File local(Context c, String name) { return new File(c.root(),name); }
     static void discardLocal(Context c, JSONObject j) throws IOException {
         File nx = local(c, j.optString("local"));

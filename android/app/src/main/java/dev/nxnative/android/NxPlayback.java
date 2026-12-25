@@ -311,7 +311,7 @@ final class NxPlayback {
         if (Nup.open(target).base() == null) throw unavailable();
         String digest = SaveStore.sha256(target);
         synchronized (Game.class) {
-            idle(c, g);
+            idle(c, g, g);
             if (!archive.equals(currentArchive(c, g, Conversion.RESTORE))) throw unavailable();
             if (resume) {
                 if (!digest.equals(data.optString("nupSha256"))) throw unavailable();
@@ -357,7 +357,7 @@ final class NxPlayback {
             }
         } catch (JSONException e) { throw unavailable(); }
         synchronized (Game.class) {
-            idle(c, g);
+            idle(c, g, null);
             JSONObject previous = read(c, g.titleId, game);
             if (reuse ? !archive.equals(currentArchive(c, g, mode)) : previous != null) throw unavailable();
             if (replace && !ownCopy(AppStorage.root(c), game)) throw unavailable();
@@ -402,9 +402,9 @@ final class NxPlayback {
         }
     }
 
-    private static void idle(Context c, Game g) throws IOException {
+    private static void idle(Context c, Game g, Game back) throws IOException {
         java.util.List<Game> games = Game.load(c);
-        String why = StorageUi.busy(c, games);
+        String why = StorageUi.busy(c, games, back);
         if (why != null) throw new IOException(why);
         if (Ondevice.shows(g) || games.stream().noneMatch(x -> x.titleId.equals(g.titleId)
                 && x.gameDir.equals(g.gameDir) && x.packDir.equals(g.packDir))

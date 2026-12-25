@@ -762,6 +762,12 @@ final class Ondevice {
         return (float)j.overall();
     }
 
+    /** How far a job is that no card shows: in its last step by the pipelines' count, as every step before it is done. Reads files */
+    static float part(Context c, Job j) {
+        ComputeProgress made = j.gpuPhase() ? ComputeProgress.forBuild(c, j.titleId(), j.buildKey()) : null;
+        return made != null && made.total > 0 ? (float) made.done / made.total : (float) j.overall();
+    }
+
     /** Whether the pipelines' count says how far the job is: not once it is full while the job still runs, nor for an update that has not begun */
     private static boolean counted(Job j) { return panel.compute != null && !j.outdated() && (panel.compute.measures() || !"running".equals(j.state())); }
 

@@ -24,14 +24,19 @@ final class StorageUi {
     private StorageUi() {}
 
     /** Why nothing may be scanned now, or null */
-    static String busy(Context c, List<Game> games) {
+    static String busy(Context c, List<Game> games) { return busy(c, games, null); }
+
+    /** back: the game whose NX copy is turned back into its file, null for anything else. Another game's preparation reads none of its files, so that one does not refuse it */
+    static String busy(Context c, List<Game> games, Game back) {
+        String preparing = back == null ? null : PackService.active(c);
+        boolean others = preparing != null && !GameList.samePath(preparing, back.gameDir);
         ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
         List<ActivityManager.RunningAppProcessInfo> l = am == null ? null : am.getRunningAppProcesses();
         if (l != null) for (ActivityManager.RunningAppProcessInfo p : l) {
             if (p.processName == null) continue;
             if (p.processName.endsWith(":game")) return "A game is running: stop it first (its in-game panel › Stop the game).";
             // :pack also hosts the shader build of the games played (LayerService), and Android keeps it cached after: only a process that runs something refuses
-            if (p.processName.endsWith(":pack") && p.importance < ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED)
+            if (!others && p.processName.endsWith(":pack") && p.importance < ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED)
                 return Tx.s(R.string.game_prepare_or_a_shader_build);
         }
         if (GameCopy.running()) return Tx.s(R.string.game_a_copy_into_the_app);

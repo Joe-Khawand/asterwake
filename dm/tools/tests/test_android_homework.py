@@ -41,6 +41,7 @@ class HomeWork(unittest.TestCase):
         for words in ('state_offer', 'home_ready_shaders_need_one_update', 'state_update_paused', 'state_tap'):
             for m in re.finditer(r'state\(st, [^\n]*R\.string\.%s\b[^\n]*\n((?:[^\n]*\n){2})' % words, check):
                 self.assertIn('st.setOnClickListener(', m.group(1), words)
+        self.assertIn('state_update_paused, GroupsHome.percent(part)', check)   # its last step has its own count: every step before it is done, so overall() said 100 %
         self.assertLess(check.index('state_update_paused'), check.index('autoCodeUpdate'))   # the automatic update leaves a paused job alone: it must not say that it goes on soon
 
         home = (SRC / 'GroupsHome.java').read_text()
