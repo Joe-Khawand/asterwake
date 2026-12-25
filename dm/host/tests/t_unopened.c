@@ -44,5 +44,7 @@ int main(void) {
     n = 77; CHECK(h_un_bcatEnum(&n) != RES_OK && !n, "no news data is listed");
     CHECK(!h_un_albumMakerRun() && !h_un_albumWriterInit() && h_un_albumWriterStart() != RES_OK, "no film is being made, and none starts");
     needed = 1; CHECK(h_un_accountThumb(&needed) == RES_OK && !needed && !h_un_nifmInternet() && !h_un_hidPenStates() && h_un_viCopyright() == RES_OK, "no save picture, no network, no pen, the copyright line is taken");
+    void *hw = h_un_oeHealth(); CHECK(hw && hw == g_bound && hw == g_signalled, "the health warning is gone"); g_signalled = NULL;
+    CHECK(h_un_oeHealth() == hw && !g_signalled, "the same event again, signalled only once");
     printf("unopened: %d checks, %d failed\n", checks, fails); return fails != 0;
 }

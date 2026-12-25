@@ -1,6 +1,7 @@
 // SDK functions which the SDK would answer through a service session. The host takes over each service's Initialize, so no session exists, and the function jumps through a null pointer
 // or aborts. Found by calling every function without a handler in an emulator (unopened.py): these are the ones a game may call. The answers are those of a console with no network, camera or pictures.
 #include "hle.h"
+#include <pthread.h>
 void dm_sk_seterr(int e);   // hle_net.c: the calling thread's BSD error code
 enum { UN_ENETDOWN = 50 };   // FreeBSD's "network is down"
 #define TAKEN(m, note, id) HLE_FORCE(m, note, Result, id, void) { return RES_OK; }
@@ -340,3 +341,9 @@ EVENT("_ZN2nn2oe37GetHdcpAuthenticationStateChangeEventEPNS_2os11SystemEventE", 
 NOTHING("_ZN2nn2pl10IsVrMode3dEv", "VR picture in 3D: off", h_un_plVr3d) NOTHING("_ZN2nn2pl11EndVrMode3dEv", "VR picture in 3D: off", h_un_plVr3dEnd)
 NOTHING("_ZN2nn3hid35EnableNpadGcAnalogStick8bitRawValueEv", "GameCube controller setting: none connected", h_un_hidGcRaw)
 NOTHING("_ZN2nn3hid36DisableNpadGcAnalogStick8bitRawValueEv", "GameCube controller setting: none connected", h_un_hidGcRawOff)
+// Pokemon Brilliant Diamond names it (2026-12-25). The host shows no health warning, so it is already gone: one event for the whole run, signalled once. NintendoSDK 20 returns the same event at each call
+static _Alignas(16) uint8_t health_gone[0x100];
+static void health_gone_init(void) { hle_bind_system_event(health_gone, 0); hle_signal_system_event(health_gone); }
+HLE_FORCE("_ZN2nn2oe38GetHealthWarningDisappearedSystemEventEv", "health warning gone: signalled, none is shown", void *, h_un_oeHealth, void) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, health_gone_init); return health_gone; }
+NOTHING("_ZN2nn7account37AsyncNetworkServiceLicenseInfoContext28GetNetworkServiceLicenseKindEv", "network service licence (cut): none", h_un_accountLicenseKind)
