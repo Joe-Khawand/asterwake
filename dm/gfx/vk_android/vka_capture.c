@@ -698,6 +698,7 @@ void vka_capture_trigger(void) {
 
 // Hook: nvnQueuePresentTexture, before the present is queued
 void nvn_cap_present(const tex_t *t, const int crop[4]) {
+    if (!g_cap_frame && !(g_cap_at_s > 0) && !g_cap_done && getenv("DM_NVN_CAPTURE")) g_cap_frame = -1;   // asked for while the game runs (ctl.txt "env"): once a run, @0.001 for the next frame
     if (!nvn_cap_enabled()) return;
     g_cap_presents++;
     if (!g_cap_frame) {   // @seconds: the next frame is the one
