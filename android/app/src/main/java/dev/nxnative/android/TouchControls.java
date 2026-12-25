@@ -655,15 +655,19 @@ final class TouchControls extends View {
     private void drawEditor(Canvas c, float dp) {
         int w = getWidth(), h = getHeight();
         float u = unit();
-        line.setColor(Color.argb(200, 255, 210, 60));
+        boolean look = Ui.groups();
+        int bright = look ? Look.hi() : 0xFFFFD23C;
+        android.graphics.Typeface letters = text.getTypeface();
+        if (look) text.setTypeface(Slab.face(getContext(), Slab.BOLD));
+        line.setColor(Look.part(bright, 0.78f));
         rect.set(picX * w, picY * h, (picX + picW) * w, (picY + picH) * h);
-        if (dragG == GROUPS) { fill.setColor(Color.argb(50, 255, 210, 60)); c.drawRect(rect, fill); }
+        if (dragG == GROUPS) { fill.setColor(Look.part(bright, 0.2f)); c.drawRect(rect, fill); }
         c.drawRect(rect, line);
         for (int g = 0; g < GROUPS; g++) {
             if (gbox[g] == null) continue;
-            line.setColor(g == dragG ? Color.argb(255, 255, 210, 60) : Color.argb(160, 255, 255, 255));
+            line.setColor(g == dragG ? Look.part(bright, 1.0f) : Color.argb(160, 255, 255, 255));
             rect.set(gbox[g]); rect.inset(-4 * u, -4 * u);
-            if (g == dragG) { fill.setColor(Color.argb(60, 255, 210, 60)); c.drawRoundRect(rect, 8 * u, 8 * u, fill); }
+            if (g == dragG) { fill.setColor(Look.part(bright, 0.24f)); c.drawRoundRect(rect, 8 * u, 8 * u, fill); }
             c.drawRoundRect(rect, 8 * u, 8 * u, line);
         }
         float bw = 74 * u, bh = 34 * u, gap = 8 * u, x = (w - (TOOL.length * bw + (TOOL.length - 1) * gap)) / 2, y = 14 * u;
@@ -672,7 +676,7 @@ final class TouchControls extends View {
             if (tool[k] == null) tool[k] = new RectF();
             tool[k].set(x, y, x + bw, y + bh);
             boolean cur = k <= 2 && Math.abs(placeY - k * 0.5f) < 0.01f;
-            fill.setColor(k == 4 ? Color.argb(230, 255, 210, 60) : cur ? Color.argb(230, 255, 255, 255) : Color.argb(200, 40, 40, 40));
+            fill.setColor(k == 4 ? Look.part(bright, 0.9f) : cur ? Color.argb(230, 255, 255, 255) : look ? Look.part(Look.panel(), .93f) : Color.argb(200, 40, 40, 40));
             c.drawRoundRect(tool[k], 8 * u, 8 * u, fill);
             line.setColor(Color.argb(220, 255, 255, 255));
             c.drawRoundRect(tool[k], 8 * u, 8 * u, line);
@@ -685,6 +689,7 @@ final class TouchControls extends View {
                 : dragG == GROUPS ? Tx.s(dev.nxnative.android.R.string.game_picture_drag_into_the_black) : Tx.s(dev.nxnative.android.R.string.game_drag_a_control_or_the);
         c.drawText(hint, w / 2f, y + bh + 22 * u, text);
         c.drawText(Tx.s(dev.nxnative.android.R.string.game_tap_a_control_to_hide_or_show), w / 2f, y + bh + 42 * u, text);
+        text.setTypeface(letters);
     }
 
     private void drawStick(Canvas c, int i) {

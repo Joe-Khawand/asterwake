@@ -77,7 +77,7 @@ final class LowerStats extends LinearLayout {
         LinearLayout caption = Ui.row(c);
         history.addView(caption, Ui.fill());
         TextView time = label(caption, R.string.lower_screen_frame);
-        time.setTextColor(c.getColor(R.color.bn_text));
+        time.setTextColor(Ui.col(c, R.color.bn_text));
         label(caption, R.string.lower_screen_history).setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         graph = new FrameGraph(c, px(12));
         graph.setVisibility(GONE);
@@ -166,7 +166,7 @@ final class LowerStats extends LinearLayout {
 
     private View divider() {
         View rule = new View(getContext());
-        rule.setBackgroundColor(getContext().getColor(R.color.bn_card_stroke));
+        rule.setBackgroundColor(Ui.col(getContext(), R.color.bn_card_stroke));
         return rule;
     }
 
@@ -235,7 +235,7 @@ final class LowerStats extends LinearLayout {
         message.setVisibility(VISIBLE);
         graph.setVisibility(GONE);
         for (TextView v : new TextView[] {fps, presented, frame, gpu, cpu, cap, soc, battery, generation}) set(v, unknown);
-        soc.setTextColor(getContext().getColor(R.color.bn_text));
+        soc.setTextColor(Ui.col(getContext(), R.color.bn_text));
     }
 
     void frames(long now, float[] rate, String driverName) {
@@ -261,7 +261,7 @@ final class LowerStats extends LinearLayout {
         reading(cpu, load == null ? unknown : load);
         reading(cap, limit == null ? unknown : limit);
         reading(soc, temp == Integer.MIN_VALUE ? unknown : getContext().getString(R.string.lower_screen_celsius, temp));
-        soc.setTextColor(getContext().getColor(warning ? R.color.bn_danger : R.color.bn_text));
+        soc.setTextColor(Ui.col(getContext(), warning ? R.color.bn_danger : R.color.bn_text));
         chargeText = charge;
         tempText = temperature;
         updateBattery();
@@ -288,9 +288,9 @@ final class LowerStats extends LinearLayout {
         FrameGraph(Context c, int size) {
             super(c);
             setContentDescription(c.getText(R.string.lower_screen_graph));
-            accent = c.getColor(R.color.bn_accent);
-            muted = c.getColor(R.color.bn_text_2);
-            stroke = c.getColor(R.color.bn_card_stroke);
+            accent = Ui.col(c, R.color.bn_accent);
+            muted = Ui.col(c, R.color.bn_text_2);
+            stroke = Ui.col(c, R.color.bn_card_stroke);
             guide = c.getString(R.string.lower_screen_ms, GUIDE_MS);
             paint.setTextSize(size);
             paint.setTypeface(Ui.face(500));

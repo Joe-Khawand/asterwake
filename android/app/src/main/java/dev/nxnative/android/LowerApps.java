@@ -55,7 +55,7 @@ final class LowerApps extends LinearLayout {
         this.close = close;
         display = page.getDisplay().getDisplayId();
         setOrientation(VERTICAL);
-        setBackgroundColor(Color.BLACK);
+        setBackgroundColor(Ui.groups() ? Look.night() : Color.BLACK);
         setClickable(true);   // not the page under it
         GridView grid = new GridView(page);
         grid.setNumColumns(COLUMNS);
@@ -64,8 +64,9 @@ final class LowerApps extends LinearLayout {
         done.setText(R.string.common_close);
         done.setTextColor(Color.WHITE);
         done.setTextSize(16);
+        if (Ui.groups()) done.setTypeface(Slab.face(page, Slab.BOLD));
         done.setGravity(Gravity.CENTER);
-        done.setBackgroundColor(0xFF202020);
+        done.setBackgroundColor(Ui.groups() ? Look.button() : 0xFF202020);
         int gap = Ui.dp(page, 16);
         done.setPadding(gap, gap, gap, gap);
         done.setOnClickListener(v -> close.run());
@@ -122,6 +123,7 @@ final class LowerApps extends LinearLayout {
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
         cell.setTextColor(Color.WHITE);
         cell.setTextSize(13);
+        if (Ui.groups()) cell.setTypeface(Slab.face(page, Slab.SEMI));
         cell.setLines(2);
         cell.setEllipsize(TextUtils.TruncateAt.END);
         return cell;

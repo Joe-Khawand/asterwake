@@ -5,12 +5,14 @@ import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.util.TypedValue;
@@ -204,8 +206,39 @@ final class PanelSkin {
     void hint(TextView t) {
         s.style(t, 15, 0xffffffff, Slab.SEMI);
         t.setLineSpacing(0, 1.12f);
-        t.setBackground(new Skin(s, Skin.Kind.PANEL, 14).lean(.06f));
+        t.setBackground(new Skin(s, Skin.Kind.PANEL, 14).lean(.06f).inside());
         t.setPadding(s.px(18), s.px(12), s.px(18), s.px(12));
+    }
+
+    /** A screen the game waits behind (its controllers, the shaders before the first picture): its ground, letters and buttons */
+    void waiting(View ground, ViewGroup column, TextView title, TextView... buttons) {
+        ground.setBackground(new ColorDrawable(Look.part(Look.night(), .95f)));
+        for (TextView b : buttons) {
+            s.style(b, 17, 0xffffffff, Slab.BOLD);
+            b.setBackground(new Skin(s, Skin.Kind.PLAIN, CORNER).inside());
+            b.setStateListAnimator(null);
+            b.setPadding(s.px(26), s.px(11), s.px(26), s.px(11));
+            Slab.press(b, .97f);
+        }
+        letters(column, title);
+    }
+
+    /** The letters of this look at the size and colour the texts have; the title in the heavy ones */
+    void letters(ViewGroup in, TextView title) {
+        for (int i = 0; i < in.getChildCount(); i++) {
+            if (in.getChildAt(i) instanceof ViewGroup g) letters(g, title);
+            else if (in.getChildAt(i) instanceof TextView t && !(t.getBackground() instanceof Skin)) t.setTypeface(Slab.face(a, t == title ? Slab.HEAVY : Slab.BOLD));
+        }
+    }
+
+    /** One player's card: filled with the controller's own colour once it has joined (0: it has none) */
+    void player(ViewGroup card, boolean joined, int colour) {
+        int to = !joined ? 0 : colour != 0 ? colour : Look.flood();
+        if (Integer.valueOf(to).equals(card.getTag())) return;   // asked ten times a second
+        card.setTag(to);
+        card.setBackground(joined ? new Skin(s, Skin.Kind.PICK, 14).lean(.06f).inside().own(to) : new Skin(s, Skin.Kind.PANEL, 14).lean(.06f).inside());
+        int ink = joined && Color.luminance(to) > .4f ? 0xff101014 : 0xffffffff;
+        for (int i = 0; i < card.getChildCount(); i++) ((TextView) card.getChildAt(i)).setTextColor(ink);
     }
 
     /** What the menu stands on: from the reading side to a leaning end with the two coloured edges */
