@@ -150,7 +150,16 @@ public final class FrontendLaunch extends Activity {
             byGame(g, false);
             return;
         }
-        fail(Tx.s(R.string.err_no_game_with_title_id) + tid + Tx.s(R.string.err_is_on_home_add_it) + getString(R.string.app_name) + " first, or send the game's file instead.");
+        new Thread(() -> {   // a Switch 2 Edition's own ID: its game's card, whose Play starts the version chosen there (program1 reads the files: off the main thread)
+            Game card = null;
+            for (Game g : Game.load(this)) if (Edition.offered(g) && tid.equalsIgnoreCase(Edition.program1(new File(g.gameDir)))) { card = g; break; }
+            Game found = card;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (found != null) byGame(found, false);
+                else fail(Tx.s(R.string.err_no_game_with_title_id) + tid + Tx.s(R.string.err_is_on_home_add_it) + getString(R.string.app_name) + " first, or send the game's file instead.");
+            });
+        }, "nx-frontend").start();
     }
 
     /** A card on the list: played when it can start now, else Home shows it (its Play says what is missing: a lost .nup offers to pick it again) */
