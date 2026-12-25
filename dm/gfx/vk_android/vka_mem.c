@@ -3304,7 +3304,7 @@ static int rk_on(void) {
                  if (f && *f && atoi(f) >= 0) g_rk_floor = atoi(f); }
     return v;
 }
-static int64_t rk_avail_mb(void) { char b[4096]; rss_slurp("/proc/meminfo", b, sizeof b); const char *p = strstr(b, "MemAvailable:"); return p ? atoll(p + 13) / 1024 : -1; }
+static int64_t rk_avail_mb(void) { uint64_t total, avail; vka_ram_now(&total, &avail); return avail ? (int64_t)(avail >> 20) : -1; }
 static int fbk_kind(uint64_t off) {   // (caller holds g_fbmu) the kind of the pool whose file range holds off; 0 when not known
     int a = 0, b = g_fbk.n - 1;
     while (a <= b) { int m = (a + b) / 2; if (g_fbk.p[m].hi <= off) a = m + 1; else if (g_fbk.p[m].lo > off) b = m - 1; else return (int)g_fbk.p[m].off; }

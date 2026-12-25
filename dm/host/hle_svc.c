@@ -3,6 +3,7 @@
 #include "hle.h"
 #include <sys/mman.h>
 #include "plat/plat_guestmap.h"
+#include "mem_pretend.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -760,6 +761,7 @@ static void ram_read(uint64_t *total, uint64_t *avail) {   // bytes; 0: not know
     char b[1024]; ssize_t n = read(fd, b, sizeof b - 1); close(fd); if (n <= 0) return;
     b[n] = 0; const char *t = strstr(b, "MemTotal:"), *a = strstr(b, "MemAvailable:");
     if (t && a) { *total = strtoull(t + 9, NULL, 10) << 10; *avail = strtoull(a + 13, NULL, 10) << 10; }
+    mem_pretend(total, avail);
 #endif
 }
 #define RAM_READ ram_read
