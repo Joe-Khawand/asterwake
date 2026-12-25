@@ -147,13 +147,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps a suspended game in memory while the player uses another app, so that it goes on where it was. The game does not run meanwhile." />
         </service>
+        <!-- No stateNotNeeded: with it Android kept this screen when the game crashed and started :game again for it alone -->
         <activity
             android:name=".ThorLowerScreen"
             android:exported="false"
             android:process=":game"
             android:taskAffinity="${applicationId}.lower"
             android:excludeFromRecents="true"
-            android:stateNotNeeded="true"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density" />
         <!-- The graphics selftest (nxhost_vk_selftest), in a process of its own so it never meets a running game's Vulkan device -->
