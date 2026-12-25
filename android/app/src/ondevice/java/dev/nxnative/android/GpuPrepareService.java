@@ -138,12 +138,13 @@ public final class GpuPrepareService extends Service {
         long lastOutput;
         final Set<String> seen = new java.util.HashSet<>();
 
+        /** expected null: whatever comes until none has for IDLE_MS, or the time limit */
         CaptureWatch(File directory, Set<String> expected, long now) {
             this.directory = directory;
             this.expected = expected;
             start = lastOutput = now;
             String[] existing = outputs();
-            if (existing != null) for (String name : existing) if (!expected.contains(name)) seen.add(name);
+            if (existing != null) for (String name : existing) if (expected == null || !expected.contains(name)) seen.add(name);
         }
 
         private String[] outputs() {
@@ -159,11 +160,12 @@ public final class GpuPrepareService extends Service {
                     lastOutput = now;
                 }
             }
-            if (seen.containsAll(expected)) return new Result("Captured all " + expected.size() + " compiler outputs", "complete");
+            if (expected != null && seen.containsAll(expected)) return new Result("Captured all " + expected.size() + " compiler outputs", "complete");
             String why;
             if (now - start >= MAX_MS) why = "time limit";
             else if (now - lastOutput >= IDLE_MS) why = "no new compiler output";
             else return null;
+            if (expected == null) return new Result("Captured " + seen.size() + " run-time compiler outputs (" + why + ")", "complete");
             long found = expected.stream().filter(seen::contains).count();
             return new Result("Shader capture stopped (" + why + "), found " + found + " of " + expected.size() + " required outputs", "failed");
         }

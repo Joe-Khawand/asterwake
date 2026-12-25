@@ -1478,7 +1478,8 @@ public final class PackService extends Service {
 
     /** Capture during split, after rewrite but before this build necessarily has a published pack or library. */
     private List<String> prepareGlslc(Job j, String romfs) throws IOException, InterruptedException {
-        File games = j.buildKey() == null ? new File(PackNative.repo(), "dm/games") : j.profile().gamesDir;
+        if (j.buildKey() != null) return discoverGlslc(j, romfs);
+        File games = new File(PackNative.repo(), "dm/games");
         File profile = new File(games, j.titleId()), map = new File(profile, "shader_map.tsv");
         if (!map.isFile()) return null;
         // Most maps only name files shipped with the game. Avoid reopening the dump in that case.
@@ -1488,7 +1489,7 @@ public final class PackService extends Service {
         DumpLayout.Found found = DumpLayout.find(j.dump());
         if (found.error != null || !j.titleId().equals(found.titleId) || j.version() != found.version) return null;
         String build = Profile.buildKey(found.version, found.buildIds);
-        if (build == null || j.buildKey() != null && !build.equals(j.buildKey())) return null;
+        if (build == null) return null;
         Set<String> expected = glslcFiles(map, found.build);
         if (expected.isEmpty()) return null;
         File title = new File(getNoBackupFilesDir(), "glslc/" + j.titleId());
@@ -1516,8 +1517,50 @@ public final class PackService extends Service {
             } finally { Files.deleteIfExists(staging.toPath()); }
             if (missing.isEmpty()) return capturePaths(captured, expected);
         }
-        if (!importsGlslc(j.pack())) return null;
+        if (!usesCompiler(j.pack(), false)) return null;
+        GpuPrepareService.Result result = bootGlslc(j, found, profile, romfs, captured, missing);
+        if (result.complete) return capturePaths(captured, expected);
+        if (j.tryAnyway()) return null;
+        throw new IOException(result.message + " (capture log: " + new File(new File(j.dir(), "logs"), "glslc.log") + ")");
+    }
 
+    /**
+     * A game without a bundled profile has no list of the shaders it compiles itself, so whatever its start compiles is taken. Azure Striker Gunvolt's stages stayed black on the
+     * first visit without them. It never stops a preparation: what is not found here, the shader layer builds during play.
+     */
+    private List<String> discoverGlslc(Job j, String romfs) throws InterruptedException {
+        try {
+            if (!usesCompiler(j.pack(), false) || !usesCompiler(j.pack(), true)) return null;   // (an import no module defines is never bound)
+            DumpLayout.Found found = DumpLayout.find(j.dump(), false, j.program());
+            if (found.error != null) throw new IOException(found.error);
+            String build = Profile.buildKey(found.version, found.buildIds);
+            if (build == null || !build.equals(j.buildKey()) || !j.titleId().equals(found.titleId)) throw new IOException("the dump is not the build being prepared");
+            File captured = new File(new File(getNoBackupFilesDir(), "glslc/" + j.titleId()), build + "/glslc_capture"), done = new File(captured, ".done");
+            boolean complete = true;
+            if (!done.isFile()) {
+                String own = j.program() > 0 ? DumpLayout.programRomfs(j.dump(), j.program()) : null;   // a program starts with its own files, not those it is searched with
+                GpuPrepareService.Result result = bootGlslc(j, found, new File(j.profile().gamesDir, j.titleId()), own != null ? own : romfs, captured, null);
+                complete = result.complete;   // (its message is in the step's log)
+            }
+            Set<String> outputs = validOutputs(captured);
+            if (complete && !outputs.isEmpty() && !done.isFile()) Files.createFile(done.toPath());   // (nothing found: looked for again at the next preparation)
+            return outputs.isEmpty() ? null : capturePaths(captured, outputs);
+        } catch (IOException e) {
+            stepLog(j, "Run-time shaders not captured: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static Set<String> validOutputs(File dir) {
+        Set<String> names = new java.util.HashSet<>();
+        String[] all = dir.list();
+        if (all != null) for (String name : all) if (name.endsWith(".glslc") && GpuPrepareService.validOutput(new File(dir, name), name)) names.add(name);
+        return names;
+    }
+
+    /** Start the game unseen until it has compiled the expected shaders, or (null) until it compiles no more. */
+    private GpuPrepareService.Result bootGlslc(Job j, DumpLayout.Found found, File profile, String romfs, File captured, Set<String> expected)
+            throws IOException, InterruptedException {
         // The profile gives load order. A previous pack.tsv may still name another version's modules.
         List<String> modules = new ArrayList<>(), builds = new ArrayList<>();
         File game = new File(profile, "game.tsv");
@@ -1552,13 +1595,11 @@ public final class PackService extends Service {
         if (cancelled.getAsBoolean()) { main.post(this::policy); throw new InterruptedException(); }
         Files.createDirectories(captured.toPath());
         stepLog(j, "Booting to capture run-time shaders; log: " + log);
-        GpuPrepareService.CaptureWatch watch = new GpuPrepareService.CaptureWatch(captured, missing, SystemClock.elapsedRealtime());
+        GpuPrepareService.CaptureWatch watch = new GpuPrepareService.CaptureWatch(captured, expected, SystemClock.elapsedRealtime());
         GpuPrepareService.Result result = GpuPrepareService.run(this, request, cancelled, () -> watch.poll(SystemClock.elapsedRealtime()));
         stepLog(j, result.message);
         if (result.cancelled) { main.post(this::policy); throw new InterruptedException(); }
-        if (result.complete) return capturePaths(captured, expected);
-        if (j.tryAnyway()) return null;
-        throw new IOException(result.message + " (capture log: " + log + ")");
+        return result;
     }
 
     private static List<String> capturePaths(File dir, Set<String> names) {
@@ -1567,18 +1608,21 @@ public final class PackService extends Service {
         return paths;
     }
 
-    private static boolean importsGlslc(File pack) throws IOException {
-        if (importsCompiler(new File(pack, "main.patched.bin"))) return true;
+    /** Whether main or an NRO of the pack imports glslcCompile, or (defines) whether a module of it holds the compiler. */
+    private static boolean usesCompiler(File pack, boolean defines) throws IOException {
+        String[] images = pack.list((d, n) -> n.matches(defines ? "(subsdk[0-9]+|sdk|nro[0-9]+)\\.patched\\.bin" : "main\\.patched\\.bin"));
+        List<String> all = new ArrayList<>(images == null ? List.of() : List.of(images));
         File nros = new File(pack, "nro.tsv");
-        if (nros.isFile()) for (String row : Files.readAllLines(nros.toPath(), StandardCharsets.UTF_8)) {
+        if (!defines && nros.isFile()) for (String row : Files.readAllLines(nros.toPath(), StandardCharsets.UTF_8)) {
             String module = row.split("\t", 2)[0];
-            if (module.matches("nro[0-9]+") && importsCompiler(new File(pack, module + ".patched.bin"))) return true;
+            if (module.matches("nro[0-9]+")) all.add(module + ".patched.bin");
         }
+        for (String image : all) if (hasCompiler(new File(pack, image), defines)) return true;
         return false;
     }
 
-    /** Patched images retain MOD0 and the ELF64 dynamic symbol table. Only an undefined symbol is an import. */
-    private static boolean importsCompiler(File image) throws IOException {
+    /** Patched images retain MOD0 and the ELF64 dynamic symbol table. An undefined symbol is an import. */
+    private static boolean hasCompiler(File image, boolean defined) throws IOException {
         byte[] name = "glslcCompile\0".getBytes(StandardCharsets.US_ASCII);
         try (FileChannel f = FileChannel.open(image.toPath())) {
             ByteBuffer b = f.map(FileChannel.MapMode.READ_ONLY, 0, f.size()).order(ByteOrder.LITTLE_ENDIAN);
@@ -1597,7 +1641,7 @@ public final class PackService extends Service {
             if (n < 0 || n > (b.limit() - symbols) / 24) throw new IOException("Invalid symbol count in " + image);
             for (int i = 1; i < n; i++) {
                 int sym = symbols + i * 24;
-                if (b.getShort(sym + 6) != 0) continue;
+                if (b.getShort(sym + 6) != 0 != defined) continue;
                 int offset = b.getInt(sym);
                 if (offset < 0 || offset > b.limit() - strings - name.length) continue;
                 int pos = strings + offset, k = 0;
