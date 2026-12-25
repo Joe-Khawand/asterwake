@@ -13,6 +13,8 @@ int main(void) {
     n = 77; CHECK(h_un_irsensorGetPointingProcessorStates(NULL, &n) != RES_OK && n == 0, "the infrared camera has no states");
     uint64_t span[2] = {1, 7}; CHECK(h_un_albumGetAlbumScreenshotFileList3(span) == RES_OK && !span[1], "the album is empty, as a span");
     uint8_t needed = 1; CHECK(h_un_irsFirmware(&needed, NULL) != RES_OK && !needed, "no camera firmware update");
+    CHECK(h_un_accountNaGetResult() != RES_OK && h_un_accountLoadLicense() != RES_OK && h_un_sslInitializeN() == RES_OK, "an online request fails, the library itself starts");
+    CHECK(h_un_stplOpen() != RES_OK && h_un_stplStart() != RES_OK && !h_un_stplAudioFree(), "game sharing: no session, no room for a guest's sound");
     CHECK(h_un_settingsGetTextToSpeechVoiceSpeed() == 1.0f && !h_un_settingsGetTextToSpeechFlag(), "text to speech: off, normal speed");
     void *session = NULL, *ev = NULL; uint64_t size = 9;
     CHECK(h_ws_Start(&session, &ev) == RES_OK && ev && ev == g_signalled, "a web page session: its exit event is signalled, so waiting for it ends");
