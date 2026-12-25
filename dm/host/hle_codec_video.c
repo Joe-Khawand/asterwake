@@ -82,7 +82,8 @@ typedef struct {
 typedef struct cv_pkt { struct cv_pkt *next; uint64_t size; int64_t ts; bool eos; uint8_t data[]; } cv_pkt;
 static int cv_thread_on(void); static void *cv_worker(void *a); static void cv_qwait(cv_dec *d);   // the decode thread (below cv_dec_submit)
 
-static cv_dec *g_cv[16];
+enum { CV_DECS = 64 };   // decoders open at once: a game past it ends
+static cv_dec *g_cv[CV_DECS];
 static int g_cv_dec_seq;
 static pthread_mutex_t g_cv_mu = PTHREAD_MUTEX_INITIALIZER;   // lock order: g_cv_mu, then a decoder's mu, then g_spt_mu
 static cv_pool *g_active_pools[64];
@@ -112,7 +113,7 @@ static void kirby_preview_buffer(uint64_t *r, int param) {
     const uint8_t *node = *(const uint8_t **)(uintptr_t)(r[29] + 0x18);
     cv_sync ready;
     memcpy(&ready, node + 0x98, sizeof ready);
-    if (ready.magic != CV_SYNC || ready.gen || !ready.dec || ready.dec > 16 ||
+    if (ready.magic != CV_SYNC || ready.gen || !ready.dec || ready.dec > CV_DECS ||
         ready.idx >= CV_BUFS || ready.idx != *(const uint32_t *)(node + 0xc0)) return;
     pthread_mutex_lock(&g_cv_mu);
     cv_dec *d = g_cv[ready.dec - 1];
@@ -370,7 +371,7 @@ HLE_FORCE("_ZN2nn5codec24FinalizeDecoderImagePoolEPNS0_25VideoDecoderImagePoolTy
     atomic_fetch_add_explicit(&g_vpool_epoch, 1, memory_order_release);
     pthread_mutex_unlock(&g_active_pools_mu);
     pthread_mutex_lock(&g_cv_mu);   // a decoder still holding a buffer of this pool keeps it, with no pool to write its picture into
-    for (int k = 0; k < 16; k++) if (g_cv[k]) { pthread_mutex_lock(&g_cv[k]->mu); for (int i = 0; i < CV_BUFS; i++) if (g_cv[k]->buf[i].pool == p) g_cv[k]->buf[i].pool = NULL; pthread_mutex_unlock(&g_cv[k]->mu); }
+    for (int k = 0; k < CV_DECS; k++) if (g_cv[k]) { pthread_mutex_lock(&g_cv[k]->mu); for (int i = 0; i < CV_BUFS; i++) if (g_cv[k]->buf[i].pool == p) g_cv[k]->buf[i].pool = NULL; pthread_mutex_unlock(&g_cv[k]->mu); }
     if (p->slot) g_cv_pools[p->slot - 1] = NULL;
     pthread_mutex_unlock(&g_cv_mu);
     for (uint32_t i = 0; i < p->count; i++) if (p->img[i]) cv_img_free(p->img[i]);
@@ -544,9 +545,9 @@ static Result cv_dec_init(const char *route, void *t, int codec, uint16_t w, uin
     cv_open(d);
     pthread_cond_init(&d->qcv, NULL); pthread_cond_init(&d->idle, NULL); d->qtail = &d->q;
     pthread_mutex_lock(&g_cv_mu);
-    for (int i = 0; i < 16; i++) if (!g_cv[i]) { g_cv[i] = d; d->id = (uint32_t)i + 1; break; }
+    for (int i = 0; i < CV_DECS; i++) if (!g_cv[i]) { g_cv[i] = d; d->id = (uint32_t)i + 1; break; }
     pthread_mutex_unlock(&g_cv_mu);
-    if (!d->id) die("nn::codec: more than 16 video decoders");
+    if (!d->id) die("nn::codec: more than %d video decoders", CV_DECS);
     d->avc_trace = codec == CV_H264 && d->startup_trace_left;
     if (d->avc_trace)
         LOG("[codec] AVC session %d decoder %u route %s, supplied %d, bytes %llu, accepted %zu, size %ux%u, input %u, output %u",
@@ -1045,7 +1046,7 @@ static bool sync_reached(const cv_sync *s) {
     if (s->magic == DM_SYNC_NEVER) return false;   // GameChat's camera pictures: no camera (hle_misc.c)
     if (s->magic != CV_SYNC) { static int once; if (!once++ && (s->magic || s->dec)) LOG("[RED] nn::codec: a sync handle the host did not make (%#x): signalled", s->magic); return true; }
     pthread_mutex_lock(&g_cv_mu);   // held until the decoder's lock is: FinalizeVp9Decoder cannot free it in between
-    cv_dec *d = s->dec && s->dec <= 16 ? g_cv[s->dec - 1] : NULL;
+    cv_dec *d = s->dec && s->dec <= CV_DECS ? g_cv[s->dec - 1] : NULL;
     bool r = true;
     if (d && s->idx < CV_BUFS) {
         pthread_mutex_lock(&d->mu);
@@ -1075,7 +1076,7 @@ HLE_FORCE("_ZN2nn6syncpt3sdk25InitializeMultiWaitHolderEPNS_2os19MultiWaitHolder
 // reached, as before. DM_CODEC_FIRST_EVENT=0: signalled at once, as before
 static void spt_first(const cv_sync *s) {
     static int on = -1; if (on < 0) { const char *e = getenv("DM_CODEC_FIRST_EVENT"); on = !(e && *e == '0'); }
-    if (!on || s->magic != CV_SYNC || s->gen || !s->dec || s->dec > 16 || s->idx >= CV_BUFS) return;
+    if (!on || s->magic != CV_SYNC || s->gen || !s->dec || s->dec > CV_DECS || s->idx >= CV_BUFS) return;
     pthread_mutex_lock(&g_cv_mu);
     cv_dec *d = g_cv[s->dec - 1];
     if (d) {
