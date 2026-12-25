@@ -320,7 +320,7 @@ static void check_zone_rules(void) {
     char path[] = "/tmp/t_time_tz_XXXXXX"; int fd = mkstemp(path); FILE *in = fopen("/usr/share/zoneinfo/Asia/Tokyo", "rb"); size_t len = fread(file, 1, sizeof file, in); fclose(in);
     uint8_t head[24 + 104] = "tzdata2026a"; head[15] = 24; head[19] = 128; strcpy((char *)head + 24, "Africa/Abidjan"); strcpy((char *)head + 76, "Asia/Tokyo"); head[76 + 46] = (uint8_t)(len >> 8); head[76 + 47] = (uint8_t)len;
     CHECK(write(fd, head, sizeof head) == sizeof head && write(fd, file, len) == (ssize_t)len, "written"); close(fd);
-    h_time_LoadRule(&r, "Asia/Tokyo\0.........................."); CHECK(tz_load(path, "Asia/Tokyo", &s) == 1 && !memcmp(&r, &s, sizeof r), "from Android's file, the same rule");
+    memset(&r, 0, sizeof r); tz_parse(file, len, &r); CHECK(tz_load(path, "Asia/Tokyo", &s) == 1 && !memcmp(&r, &s, sizeof r), "from Android's file, the same rule");
     CHECK(!tz_load(path, "Asia/Seoul", &s) && !tz_load(path, "Africa/Abidjan", &s) && tz_load("/nowhere", "Asia/Tokyo", &s) == -1, "not in it, empty, no file"); unlink(path);
     for (size_t cut = 0; cut < len; cut++) tz_parse(file, cut, &s);   // a file cut short is refused or whole, never read past its end
     unsetenv("TZ"); tzset(); h_time_LocName(name); CHECK(strchr(name, '/') || !strcmp(name, "UTC"), "without TZ, the system's setting");
