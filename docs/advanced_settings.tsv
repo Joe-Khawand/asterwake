@@ -227,10 +227,10 @@ DM_MTF_SKIP_EARLY	developer	Performance			text			both				0400D4201C6EA000
 DM_MTF_SKIP_LOG	developer	Performance			text			both				0400D4201C6EA000			
 DM_MTF_SKIP_MAX	developer	Performance			text			both				0400D4201C6EA000			
 DM_MTF_SKIP_TEST	developer	Performance			text			both				0400D4201C6EA000			
+DM_NACP_SIZES	internal	Game			text			both						set by the launcher	
 DM_NET_NATIVE_WAIT	developer	Game			text			both							
 DM_NET_TRACE	developer	Diagnostics			text			both							
 DM_NICK	developer	Game			text			both							
-DM_NACP_SIZES	internal	Game			text			both						set by the launcher	
 DM_NPDM_CORES	internal	Game			text			both						set by the launcher	
 DM_NPDM_MAIN	internal	Game			text			both						set by the launcher	
 DM_NPDM_PRIO	internal	Game			text			both						set by the launcher	
