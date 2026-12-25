@@ -762,6 +762,12 @@ final class Ondevice {
         return (float)j.overall();
     }
 
+    /** How far a job is that no card shows: in its last step by the pipelines' count, as every step before it is done. Reads files */
+    static float part(Context c, Job j) {
+        ComputeProgress made = j.gpuPhase() ? ComputeProgress.forBuild(c, j.titleId(), j.buildKey()) : null;
+        return made != null && made.total > 0 ? (float) made.done / made.total : (float) j.overall();
+    }
+
     /** Whether the pipelines' count says how far the job is: not once it is full while the job still runs, nor for an update that has not begun */
     private static boolean counted(Job j) { return panel.compute != null && !j.outdated() && (panel.compute.measures() || !"running".equals(j.state())); }
 
@@ -929,6 +935,7 @@ final class Ondevice {
         long resumedAt;
         Job job;
         final java.util.Map<File, Job> gpuQueue = new java.util.LinkedHashMap<>();
+        private String activeSeen;   // the job the service worked on at the last look
         File gpuSent, silentGpu;
         private String placedFor;   // which job (dump and pack) the list was last built for
         private String metaLine;   // the game's version and publisher from its .nup, shown before the state
@@ -1079,9 +1086,19 @@ final class Ondevice {
 
         void refreshQueue() {
             List<String> waiting = PackService.queued(a);
+            String active = PackService.active(a);
+            if (activeSeen != null && !activeSeen.equals(active)) worked(new File(activeSeen));
+            activeSeen = active;
             queueButton.setVisibility(waiting.isEmpty() ? View.GONE : View.VISIBLE);
             String now = waiting + " " + gpuQueue.keySet();
             if (!now.equals(lineSeen)) { lineSeen = now; a.lineChanged(); }
+        }
+
+        /** A preparation that ended made the shader parts too: its game does not wait to have them gone over any more */
+        private void worked(File f) {
+            if (!gpuQueue.containsKey(f)) return;
+            try { if (!Job.read(f).homeGpuPass(a)) gpuQueue.remove(f); }
+            catch (IOException e) { gpuQueue.remove(f); }   // its job is gone
         }
 
         void showQueue() {
