@@ -450,6 +450,8 @@ final class Pack {
         if (cores == 0 || prios == 0) return env;
         int prio = npdm[0xe] & 0xff, core = npdm[0xf] & 0xff;
         if (prio < 64 && core < 8 && (prios >>> prio & 1) != 0 && (cores >> core & 1) != 0) env.add("DM_NPDM_MAIN=" + prio + "," + core);
+        long stack = le32(npdm, 0x1c) & 0xffffffffL;   // MainThreadStackSize: only one larger than the host thread already has (nxlaunch.c HOST_STACK)
+        if (stack > 8 << 20 && stack <= 256 << 20) env.add("DM_NPDM_STACK=" + stack);
         return env;
     }
 

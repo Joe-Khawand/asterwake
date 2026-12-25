@@ -390,7 +390,8 @@ static void host_args(JNIEnv *env, jobjectArray args) {
 }
 
 static int start_host_thread(void) {
-    pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, HOST_STACK);
+    const char *e = getenv("DM_NPDM_STACK"); size_t stack = e ? strtoull(e, NULL, 0) : 0;   // what main.npdm gives the first thread, when it is more
+    pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, stack > HOST_STACK && stack <= 256u << 20 ? stack : HOST_STACK);
     pthread_t t; int r = pthread_create(&t, &a, host_thread, NULL); pthread_attr_destroy(&a);
     if (r) { fprintf(stderr, "[nxlaunch] cannot start the host thread: %s\n", strerror(r)); return -3; }
     pthread_detach(t);

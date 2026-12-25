@@ -233,6 +233,7 @@ DM_NICK	developer	Game			text			both
 DM_NPDM_CORES	internal	Game			text			both						set by the launcher	
 DM_NPDM_MAIN	internal	Game			text			both						set by the launcher	
 DM_NPDM_PRIO	internal	Game			text			both						set by the launcher	
+DM_NPDM_STACK	internal	Game			text			both						set by the launcher	
 DM_NRO	developer	Game			text			both							
 DM_NRO_COLLECT_J	developer	Game			text			both							
 DM_NRO_DIR	developer	Diagnostics			text			both							

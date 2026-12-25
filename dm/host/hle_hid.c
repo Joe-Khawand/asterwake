@@ -823,11 +823,26 @@ static uint64_t motion_copy(live_motion *m, motion_state *out) {   // copies a s
     pthread_mutex_unlock(&m->mu);
     return t;
 }
+// The npad ids the SDK's own checks accept (No1..No8, Other, Handheld), as an index 0..9; -1 otherwise
+static int npad_id_slot(uint32_t id) { return id < 8 ? (int)id : id == 0x10 ? 8 : id == 0x20 ? 9 : -1; }
+// The one style a motion or rumble handle is made for. The SDK takes the first of the set in the order below. Of several, the one the npad's controller is shown in goes first here:
+// a console's player holds the controller the game expects, a phone's is shown as one style
+#define STYLE_GC (1u << 5)
+#define STYLE_PALMA (1u << 6)
+#define STYLE_LAGON (1u << 10)
+static uint32_t handle_style(uint32_t id, uint32_t set) {
+    set |= (set & 0x7000) >> 10 | (set & 1u << 8) >> 7;   // the Switch 2's pair, left and right Joy-Con (bits 12 to 14) and the handheld NES controller are numbered as their Switch 1 forms
+    uint32_t shown = set & style_of(id); if (shown) return shown & -shown;
+    static const uint32_t order[] = {STYLE_FULLKEY, STYLE_HANDHELD, STYLE_JOYDUAL, STYLE_JOYLEFT, STYLE_JOYRIGHT, STYLE_GC, STYLE_LAGON, STYLE_PALMA};
+    for (unsigned i = 0; i < sizeof order / sizeof *order; i++) if (set & order[i]) return order[i];
+    return 0;
+}
+static uint32_t six_style(uint32_t h) { uint32_t t = h & 0xff; return t >= 3 && t <= 7 ? 1u << (t - 3) : 0; }   // of a six-axis handle
 // Which of a pair's two sensors a six-axis handle reads (its layout: below): a pair's own handles each their Joy-Con; a style with one body (full-key, handheld, a right Joy-Con)
 // the right one, the hand that aims, or the left while only that one sends
 enum { HAND_LEFT, HAND_RIGHT, HAND_ANY };
 static int hand_of(uint32_t h) {
-    uint32_t style = (h & 0xff) < 32 ? 1u << (h & 0xff) : 0;
+    uint32_t style = six_style(h);
     return style == STYLE_JOYDUAL ? (h >> 16 & 0xff) == 1 ? HAND_RIGHT : HAND_LEFT : style == STYLE_JOYLEFT ? HAND_LEFT : HAND_ANY;
 }
 static live_motion *motion_pad(int i, int hand, motion_state *st, uint64_t *t) {   // player i + 1's freshest controller source for that hand, *t 0 with none
@@ -902,10 +917,10 @@ static void six_sample(SixAxisState *s, int64_t samp, int shakes) {
     float c = (float)cos(2 * M_PI * yaw), sn = (float)sin(2 * M_PI * yaw);
     s->dir[0] = c; s->dir[1] = sn; s->dir[3] = -sn; s->dir[4] = c; s->dir[8] = 1;
 }
-// SixAxisSensorHandle: byte 0 the style's bit number, byte 1 the npad id, byte 2 the device (left / right Joy-Con of a pair). The styles made of two Joy-Cons (handheld, dual) have
-// two sensors, the others one. A handle reads as connected while its controller is connected in that style; otherwise its entries are zero (not connected) and the count 0.
+// SixAxisSensorHandle: byte 0 the style's bit number + 3, byte 1 the npad id, byte 2 the device: 0 and 1 the left and right Joy-Con, 2 a full-key controller or the handheld console.
+// Only a pair has two sensors (SDK 22, hid::utility::GetSixAxisSensorHandle; libnx). A handle reads as connected while its controller is connected in that style; otherwise its entries are zero (not connected) and the count 0.
 // Only player 1's controller shakes (DM_BTN_SHAKE comes from the keyboard, the iPhone and DM_KEYS, all player 1)
-static int six_connected(uint32_t h) { return (h & 0xff) < 32 && (style_of(h >> 8 & 0xff) >> (h & 0xff) & 1); }
+static int six_connected(uint32_t h) { return (style_of(h >> 8 & 0xff) & six_style(h)) != 0; }
 static int six_states(SixAxisState *out, int n, uint32_t h) {
     if (n <= 0) return 0;
     if (!six_connected(h)) { memset(out, 0, sizeof *out * (size_t)n); return 0; }
@@ -920,22 +935,20 @@ static int six_states(SixAxisState *out, int n, uint32_t h) {
     for (int i = 0; i < n; i++) six_sample(&out[i], samp - i, shakes);
     return n;
 }
-HLE_FORCE("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", "six-axis sensor handles: two for handheld / dual Joy-Cons, one otherwise",
+HLE_FORCE("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", "six-axis sensor handles: two for dual Joy-Cons, one otherwise",
           int, h_hid_SixHandles, uint32_t *h, int n, const uint32_t *id, uint32_t style) {
-    // A set of several styles (FullKey | JoyRight, as a game that takes either passes) gets the style the npad's controller is shown in when it is one of them, else the first.
-    // A single Joy-Con has one sensor; a right one's is device 1, as the SDK numbers it (0x10007 on No1)
-    uint32_t shown = style & style_of(*id & 0xff), pick_ = shown ? shown : style;
-    int bit = pick_ ? __builtin_ctz(pick_) : 0, single = single_joy(1u << bit), dev0 = (1u << bit) == STYLE_JOYRIGHT;
-    int k = !single && style & (STYLE_HANDHELD | STYLE_JOYDUAL) ? 2 : 1; if (k > n) k = n;
-    for (int i = 0; i < k; i++) h[i] = (uint32_t)bit | (*id & 0xff) << 8 | (uint32_t)(i + dev0) << 16;
-    return k > 0 ? k : 0;
+    if (!h || n <= 0 || !id || npad_id_slot(*id) < 0) return 0;
+    uint32_t st = handle_style(*id, style);
+    if (st == STYLE_GC || st == STYLE_PALMA) st = STYLE_FULLKEY;   // one body with one sensor, numbered as a full-key controller's
+    if (!(st & 0x1f)) return 0;
+    int k = st == STYLE_JOYDUAL && n > 1 ? 2 : 1, dev = st & (STYLE_FULLKEY | STYLE_HANDHELD) ? 2 : st == STYLE_JOYRIGHT;
+    for (int i = 0; i < k; i++) h[i] = 3u + (uint32_t)__builtin_ctz(st) | *id << 8 | (uint32_t)(i + dev) << 16;
+    return k;
 }
 HLE_FORCE("_ZN2nn3hid18StartSixAxisSensorERKNS0_19SixAxisSensorHandleE", "six-axis sensor; always sampling on the host", void, h_hid_SixStart, const uint32_t *h) { (void)h; }
 
 // ---- Switch 2 SDK hid calls whose SDK code opens the hid service itself (ported from upstream nxnative; the host serves no hid service, so each aborted with Result 0xe15 or read
 // a null session). Upstream feeds some of them from a live Joy-Con 2 transport the Android host does not have; here they answer from the host's own six-axis state (above)
-// The npad ids the SDK's own checks accept (No1..No8, Other, Handheld), as an index 0..9; -1 otherwise
-static int npad_id_slot(uint32_t id) { return id < 8 ? (int)id : id == 0x10 ? 8 : id == 0x20 ? 9 : -1; }
 // Joy-Con icon decoration colour (a 12-byte NpadJoyIconDecorationColor). Unhooked, the SDK read the npad's internal state from hid shared memory the host does not fill, found none
 // and answered 0x58cca, which its wrapper aborts on (Nintendo Switch Sports Resort, sdk+0x6cab6c, once it draws). For an npad whose controller is no decorated Joy-Con the SDK answers
 // 0x4b6ca without writing the colour (sdk+0x6be204), and its wrapper hands that to the game; no controller of the host is one. An id that is no npad aborts in the SDK (0x58aca)
@@ -1238,17 +1251,15 @@ HLE_FORCE("_ZN2nn3hid20IsVibrationPermittedEv", "vibration permission: the user'
 // On Horizon handles are computed from npad id and style (libnx _hidGetVibrationDeviceHandles); vib_send checks for an output at each send.
 HLE_FORCE("_ZN2nn3hid25GetVibrationDeviceHandlesEPNS0_21VibrationDeviceHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", "vibration devices for a controller slot and style",
           int, h_hid_VibHandles, uint32_t *h, int n, const uint32_t *id, uint32_t style) {
-    // Only an explicit pair can be cached independently. A style mask still selects the current controller.
-    uint32_t st = 0;
-    if (id && id_bit(*id)) st = style == STYLE_JOYDUAL && vib_pair_compat() ? STYLE_JOYDUAL : style & style_of(*id);
-    if (!h || !st || n <= 0 || !dm_haptics_enabled()) {
-        if (getenv("DM_RUMBLE_LOG") && id) LOG("rumble: game asked for vibration handles of npad %u style %#x: none (connected style %#x, rumble %s)", *id, style, style_of(*id), dm_haptics_enabled() ? "on" : "off");
-        return 0;
-    }
-    uint32_t base = (*id << 8) | (3u + (uint32_t)__builtin_ctz(st));
-    int single = single_joy(st), count = single ? 1 : n < 2 ? n : 2;
-    for (int i = 0; i < count; i++) h[i] = base | (uint32_t)(single ? st == STYLE_JOYRIGHT : i) << 16;
-    if (getenv("DM_RUMBLE_LOG")) LOG("rumble: game asked for vibration handles of npad %u style %#x: %d, first %#x", *id, style, count, h[0]);
+    // As the SDK makes them (22, hid::utility::GetVibrationDeviceHandles; libnx): from the id and the style alone, with no controller there and with rumble switched off too, so handles
+    // kept from boot work once the controller comes. Whether a value reaches a motor is asked at each send (vib_targets)
+    if (!h || n <= 0 || !id || npad_id_slot(*id) < 0) return 0;
+    uint32_t st = handle_style(*id, style), base = *id << 8;
+    int count = 0;
+    if (st & (STYLE_FULLKEY | STYLE_HANDHELD | STYLE_JOYDUAL)) count = n < 2 ? n : 2;
+    else if (st & (STYLE_JOYLEFT | STYLE_JOYRIGHT | STYLE_GC | STYLE_LAGON)) count = 1;
+    for (int i = 0; i < count; i++) h[i] = base | (st == STYLE_LAGON ? 13u : 3u + (uint32_t)__builtin_ctz(st)) | (uint32_t)(i + (st == STYLE_JOYRIGHT)) << 16;
+    if (getenv("DM_RUMBLE_LOG")) LOG("rumble: game asked for vibration handles of npad %u style %#x: %d, first %#x (connected style %#x, rumble %s)", *id, style, count, count ? h[0] : 0, style_of(*id), dm_haptics_enabled() ? "on" : "off");
     return count;
 }
 HLE_FORCE("_ZN2nn3hid25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE", "vibration: initialize one channel", void, h_hid_InitVib, const uint32_t *h) {
@@ -1476,8 +1487,8 @@ HLE_FORCE("_ZN2nn3hid41IsFirmwareUpdateAvailableForSixAxisSensorERKNS0_19SixAxis
 // GetActual returns the sanitized guest value accepted by the host, before output-device adaptation.
 HLE_FORCE("_ZN2nn3hid22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_21VibrationDeviceHandleE", "vibration: linear resonant actuator, left or right", void, h_hid_VibInfo, uint32_t *info, const uint32_t *h) {
     int m = -1;
-    if (h && (*h & 0xff) == 5 && vib_pair_compat()) m = vib_channel(*h);
-    else if (h) vib_valid(*h, &m);
+    if (h && (*h & 0xff) == 8 && npad_id_slot(*h >> 8 & 0xff) >= 0) { info[0] = 2; info[1] = 0; return; }   // a GameCube controller's motor
+    if (h) m = vib_channel(*h);   // by the handle alone, as the handles are made
     info[0] = m >= 0; info[1] = (uint32_t)(m + 1);
 }
 // The SDK's own call reaches the hid service (a null read in hid::detail::IsVibrationDeviceMounted; Super Mario Odyssey asks for each handle of a controller).
