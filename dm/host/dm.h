@@ -196,6 +196,7 @@ void guest_clock_freeze(int on);
 void guest_clock_freeze_for(int reason, int on);   // Freeze by reason (1 background, 2 system keyboard, 3 the boot hold); see hle_os.c
 void guest_clock_read_wait(void);     // A guest read of the system counter: waits while the app is in the background (hle_os.c)
 void dm_guest_suspend(int on);         // The application suspended as Horizon suspends it (hle_os.c): guest threads stop at their next SVC, spin gate or sleep (dm_guest_suspend_wait)
+void dm_guest_suspend_threads(int on); // those that come to none of these: held by a signal half a second later (hle_thread.c)
 void dm_guest_suspend_wait(void);      // where a guest thread stops while suspended (not inside host work)
 int dm_guest_suspended(void);
 int dm_guest_stop_all(uint64_t timeout_ns);   // every game thread stopped for a companion's code writes (hle_thread.c): 0 = stopped, G held until dm_guest_resume_all; -1 timeout, -2 another stop
