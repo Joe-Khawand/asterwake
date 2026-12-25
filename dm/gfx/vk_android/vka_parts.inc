@@ -194,10 +194,11 @@ static int parts_line(char *out, size_t n) {
 }
 
 // ---- The pass ----
-typedef struct { ptpair p; ptrec *need[PT_NEED]; } ptjob;   // a pair and the parts this pass makes with it: vertex in state 0, in state 1, fragment
+typedef struct { ptpair p; ptrec *need[PT_NEED]; uint32_t bytes; } ptjob;   // a pair and the parts this pass makes with it: vertex in state 0, in state 1, fragment; the size of their shaders
+static int pt_larger(const void *a, const void *b) { uint32_t x = ((const ptjob *)a)->bytes, y = ((const ptjob *)b)->bytes; return (x < y) - (x > y); }
 // Workers take the pairs one after the other. The crash record on disk names all that are being made and the next ones, and is written again before they run out, so no worker waits
 // for the slowest of a group or for the storage. mu holds next, open (the first pair the record does not name), noting (a worker writes the record) and at (the pair of each worker, -1 none)
-typedef struct { const ptjob *p; int n, alone, next, open, noting, stop, at[VKPG_CAP_MAX]; pthread_mutex_t mu; pthread_cond_t cv; _Atomic int id, made, none, failed, kept; _Atomic uint64_t busy, drv; } pt_group;   // kept: stored parts tried that still fit; busy, drv: ns in pt_one, and of those in the driver
+typedef struct { ptjob *p; int n, alone, next, open, noting, stop, at[VKPG_CAP_MAX]; pthread_mutex_t mu; pthread_cond_t cv; _Atomic int id, made, none, failed, kept; _Atomic uint64_t busy, drv; } pt_group;   // kept: stored parts tried that still fit; busy, drv: ns in pt_one, and of those in the driver
 static vkla_state g_pt_learned;   // the state of earlier runs' recipes, by shader (read only while the workers run)
 static void pt_learn(void) {
     vkla_init(&g_pt_learned);
@@ -270,6 +271,7 @@ static int pt_take(pt_group *g, int w) {   // worker w's next pair, -1 = no more
         if (!g->noting && g->open < g->n && g->open - g->next < PT_AHEAD) {
             uint64_t keys[VKPB_MAX]; int nkey = 0, end = g->n - g->next < PT_OPEN ? g->n : g->next + PT_OPEN;
             for (int k = 0; k < VKPG_CAP_MAX; k++) if (g->at[k] >= 0) { keys[nkey++] = g->p[g->at[k]].p.vs; keys[nkey++] = g->p[g->at[k]].p.fs; }
+            qsort(g->p + g->open, (size_t)(end - g->open), sizeof *g->p, pt_larger);   // (only those no record names yet: the others are being taken) the longest first: one begun last keeps the others waiting at the end (96 pairs of Ocarina of Time: a fifth of the time)
             for (int k = g->next; k < end; k++) { keys[nkey++] = g->p[k].p.vs; keys[nkey++] = g->p[k].p.fs; }
             g->noting = 1; pthread_mutex_unlock(&g->mu);
             if (!g->alone) vka_pso_prep_begin(keys, nkey);   // (the others go on with the pairs of the last record, which this one names too)
@@ -287,7 +289,7 @@ static void *pt_main(void *a) {
 }
 static uint64_t pt_cpu_ns(void) { struct timespec t; return clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 static int pt_cores(void) {   // the cores Android lets this process use
-#ifdef __ANDROID__
+#ifdef __BIONIC__   // (the Mac's drawing test defines __ANDROID__)
     cpu_set_t c; if (!sched_getaffinity(0, sizeof c, &c)) return CPU_COUNT(&c);
 #endif
     return 0;
@@ -360,7 +362,9 @@ static uint32_t pt_jobs(const ptpair *all, uint32_t n, int retry, ptjob *job, ui
             }
             g_pt[g_pt_n].id = id; j.need[q] = &g_pt[g_pt_n]; *s = ++g_pt_n; ++*parts; ++*left; any = 1;
         }
-        if (any) job[todo++] = j;
+        if (any) { for (int q = 0; q < PT_NEED; q++) if (j.need[q]) { const dmsh_vk_module *m = vka_shlib_module(sh[q == 2]->lib, sh[q == 2]->e, DMSH_VK_MOD_BASE); if (m) j.bytes += m->size; }
+            job[todo++] = j;
+        }
     }
     return todo;
 }
