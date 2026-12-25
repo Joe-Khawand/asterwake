@@ -4962,7 +4962,7 @@ def scan_open(args, ext, stream):
                 if len(found) == n and b'\x91\x68\x86\x19' in m: found += glslc_shaders(m, f'/{rel}#{nm}', need=False)   # a .nushdb holds GLSLC outputs, as Smash's data.arc's do
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == BND2:   # a Criterion Bundle 2 (Need for Speed: Hot Pursuit Remastered's SHADERS.BNDL): GLSLC outputs in its zlib resources (bnd2_shaders)
-        found += bnd2_shaders(open(path, 'rb').read(), '/' + rel)
+        found += bnd2_shaders(whole(path), '/' + rel)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == IGA:   # an Alchemy igArchive (Crash Team Racing Nitro-Fueled's .pak files): GLSLC outputs in its LZMA files (iga_shaders)
         iga_shaders(path, rel, found)
@@ -4976,10 +4976,10 @@ def scan_open(args, ext, stream):
                         f.seek(off); found += heaps_shaders(f.read(n), f'/{rel}{nm}')
                 return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == SPKG or head[:4] == b'\0\0\1\0' and path.endswith('.gz'):   # Three Houses' loose shader packages and chunked zlib files (kt_shaders)
-        kt_shaders(open(path, 'rb').read(), '/' + rel, found)
+        kt_shaders(whole(path), '/' + rel, found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == b'BMSG' or ue3_package(head):   # an Unreal Engine 3 global shader cache or package (ue3_body, ue3_shaders)
-        with open(path, 'rb') as f: d = f.read()
+        d = whole(path)
         found += ue3_shaders(ue3_body(d, '/' + rel) if d[:4] == UE3_TAG else d, '/' + rel)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == RFRM:   # a Retro Studios form or pack (rfrm_shaders)
@@ -4988,17 +4988,17 @@ def scan_open(args, ext, stream):
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == b'BERG':   # Snowdrop's SDF data slices: shader objects in individual compressed records
         state = GenState(0, False)
-        with open(path, 'rb') as f: found += snowdrop_shaders(f.read(), '/' + rel, state)
+        found += snowdrop_shaders(whole(path), '/' + rel, state)
         if why := state.finish('/' + rel): print(f'[RED] {why} (left out)', flush=True); trees = ('unreadable', why, state.lost)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == MTARC:   # an MT Framework archive (mtarc_members): its shader package
-        mtarc_shaders(open(path, 'rb').read(), '/' + rel, found)
+        mtarc_shaders(whole(path), '/' + rel, found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == SCNE:   # a Bezel Engine archive (bea_members): each entry scanned as a file of its own (the shaders are BNSH in its .bfsha entries)
-        for nm, m in bea_members(open(path, 'rb').read(), '/' + rel): scan_blob(m, f'/{rel}/{nm}', found)
+        for nm, m in bea_members(whole(path), '/' + rel): scan_blob(m, f'/{rel}/{nm}', found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:8] == GFPAK:   # a Game Freak archive (gfpak_members): each entry scanned as a file of its own (the shaders are BNSH entries)
-        for nm, m in gfpak_members(open(path, 'rb').read(), '/' + rel): scan_blob(m, f'/{rel}{nm}', found)
+        for nm, m in gfpak_members(whole(path), '/' + rel): scan_blob(m, f'/{rel}{nm}', found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == b'SRYK':
         import vbf
@@ -5023,6 +5023,13 @@ def map_file(path):
     It goes with its last user"""
     from romfs import mapped_bytes
     with open(path, 'rb') as f: return mapped_bytes(f)
+
+def whole(path):
+    """A file's bytes for a reader that takes only its parts: mapped from LARGE_FILE bytes on (map_file), else read"""
+    if os.path.getsize(path) >= LARGE_FILE:
+        try: return map_file(path)
+        except OSError: pass   # a split file has no single fd to map
+    with open(path, 'rb') as f: return f.read()
 
 def scan_whole(path, rel, head, found, trees, stream):   # scan_file_in for a file no archive reader took: mapped when large, else read whole, decoded by its first bytes, then scanned
     if head and head[:4] != ZSTD_MAGIC and (path.lower().endswith('.pak') or os.path.getsize(path) >= min(LARGE_FILE, WORKER_FILE)):

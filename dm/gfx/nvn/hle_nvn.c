@@ -5438,9 +5438,16 @@ NVN_NOPROTO(nvnDlssNetworkBuilderGetOptimalSettings, NVNboolean, const dlss_buil
     if (sharp) *sharp = 0;
     return 1;
 }
+// NGX's feature flags the stand-ins do not follow, as text for the log; NULL when the game's are met. They read colour as HDR or not (1) and depth either way round (8), and always
+// take motion vectors at the input's size (2) without the jitter in them (4). Sharpening (0x20) and automatic exposure (0x40) are theirs to choose
+static const char *dlss_unmet(uint32_t flags) {
+    if (!(flags & 2)) return flags & 4 ? "motion vectors at the output's size, with the jitter in them" : "motion vectors at the output's size";
+    return flags & 4 ? "motion vectors with the jitter in them" : flags & ~0x6fu ? "a flag not known here" : NULL;
+}
 NVN_NOPROTO(nvnDlssNetworkInitialize, NVNboolean, dlss_net_t *n, const dlss_builder_t *b) {
     *n = (dlss_net_t){ b->w, b->h, b->method, b->preset, b->flags };
     LOGQ(nvn, "[nvn] DLSS network %dx%d, method %d (input 1/%d), preset %d, flags %#x: the Vulkan stand-in draws it (vka_exec.c dlss_eval)", b->w, b->h, b->method, dlss_factor(b->method), b->preset, b->flags);
+    const char *unmet = dlss_unmet(b->flags); if (unmet) ONCE_LOG("[RED] DLSS flags %#x: %s, which the stand-in does not follow; edges may smear when things move", b->flags, unmet);
     return 1;
 }
 NVN_NOPROTO(nvnDlssNetworkFinalize, void, dlss_net_t *n) { (void)n; }

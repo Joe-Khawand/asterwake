@@ -2,6 +2,7 @@
 // kern_svc_synchronization.cpp, kern_k_synchronization_object.cpp, kern_k_thread.cpp). The process: priorities 28 to 59, cores 0 to 2 of eight, main thread priority 45 on core 1.
 #include "../hle_thread.c"
 #include <assert.h>
+#include <sys/wait.h>
 pthread_key_t g_key18, g_keytls, g_keytlr, g_keygate;
 _Alignas(4096) uint64_t dm_gate_top[1024];
 const uint8_t dm_gate_stubs[16 * 1024];
@@ -24,8 +25,17 @@ static uint32_t make(int prio, int core) { static uint8_t st[8][4096] __attribut
 #define FOREVER UINT64_MAX
 
 static void masks(uint32_t h, int ideal, uint64_t mask) { want("GetThreadCoreMask", svc(0x0E, 0, 0, h, 0, 0, 0), 0); want("ideal core", (uint32_t)R[1], (uint32_t)ideal); want("core mask", R[2], mask); }
+// A Switch 2 game's file names cores 0 to 5: every one of them takes a thread and is told back, and the next one is refused (Red Dead Redemption turned forever on its search for one)
+static int six_cores(void) {
+    setenv("DM_NPDM_CORES", "0x3f", 1); setenv("DM_NPDM_PRIO", "0xffffffff0000000", 1); setenv("DM_NPDM_MAIN", "44,3", 1);
+    plat_slots_init(); guest_thread_init(); svc_thread_main_init(); masks(SELF, 3, 8); want("the main thread's core", svc(0x10, 0, 0, 0, 0, 0, 0), 3);
+    for (int c = 0; c < 6; c++) { want("a thread on each core of six", make(44, c), 0); uint32_t h = (uint32_t)R[1]; masks(h, c, 1u << c); want("a mask of all six", svc(0x0F, h, (uint32_t)c, 0x3F, 0, 0, 0), 0); masks(h, c, 0x3F); }
+    want("the seventh core", make(44, 6), 0xE201); return g_fails != 0;
+}
 int main(void) {
     alarm(30);
+    pid_t six = fork(); int st = -1; if (!six) { int f = six_cores(); fflush(stdout); _exit(f); }
+    want("a process with six cores", waitpid(six, &st, 0) == six && WIFEXITED(st) && !WEXITSTATUS(st), 1);
     setenv("DM_NPDM_CORES", "0x7", 1); setenv("DM_NPDM_PRIO", "0xffffffff0000000", 1); setenv("DM_NPDM_MAIN", "45,1", 1);
     plat_slots_init(); guest_thread_init(); svc_thread_main_init();
 

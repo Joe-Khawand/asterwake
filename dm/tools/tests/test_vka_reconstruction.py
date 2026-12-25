@@ -34,6 +34,19 @@ int main(void) {
 }
 """)
 
+    def test_unmet_dlss_flags_are_told(self):
+        source = (DM / "gfx/nvn/hle_nvn.c").read_text()
+        start = source.index("static const char *dlss_unmet(")
+        code = "#include <assert.h>\n#include <stdint.h>\n#include <stddef.h>\n" + source[start:source.index("\n}", start) + 2]
+        self.run_fixture(code + r"""
+int main(void) {
+    const uint32_t met[] = {0x42, 0xa, 0x4a, 2, 3, 0x6b};   // Red Dead Redemption's, PRAGMATA's, Fire Emblem Fortune's Weave's
+    for (size_t i = 0; i < sizeof met / sizeof *met; ++i) assert(!dlss_unmet(met[i]));
+    const uint32_t unmet[] = {0, 8, 4, 6, 0x46, 0x12, 0x82};
+    for (size_t i = 0; i < sizeof unmet / sizeof *unmet; ++i) assert(dlss_unmet(unmet[i]));
+}
+""")
+
     def test_resize_transaction(self):
         source = (DM / "gfx/vk_android/vka_dlss.c").read_text()
         start = source.index("typedef struct { wimg *image;")
