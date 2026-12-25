@@ -55,8 +55,8 @@ final class GroupsDialog {
         this.danger = danger;
     }
 
-    /** The dialog theme for a screen, or 0 for the screen's own. The pop-ups over a running game keep theirs. */
-    static int theme(Context c) { return Ui.groups() && !(c instanceof GameActivity) ? R.style.Theme_Asterwake_GroupsDialog : 0; }
+    /** The dialog theme for a screen, or 0 for the screen's own. */
+    static int theme(Context c) { return Ui.groups() ? R.style.Theme_Asterwake_GroupsDialog : 0; }
 
     /** Marks a dialog that deletes something: its edge and its yes button take the danger colour. Before show(). */
     static void danger(AlertDialog d) { d.getWindow().getDecorView().setTag("danger"); }

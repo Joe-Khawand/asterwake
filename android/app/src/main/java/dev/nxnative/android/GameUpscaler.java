@@ -158,6 +158,7 @@ final class GameUpscaler {
         TextView head = new TextView(c);
         head.setText(Tx.s(R.string.common_upscaler));
         head.setPadding(0, 24, 0, 0);
+        head.setAccessibilityHeading(true);
         box.addView(head);
         RadioGroup g = new RadioGroup(c);
         for (int i = 0; i < (BuildConfig.NX_FSR4 ? NDSR.length : MODES.length); i++) { RadioButton b = new RadioButton(c); b.setText(modeLabel(c, Tx.arr(R.array.arr_upscaler_modes)[i], i == MODE_FSR4)); b.setId(3100 + i); g.addView(b); if (i == mode(c, titleId)) b.setChecked(true); }
@@ -170,6 +171,7 @@ final class GameUpscaler {
         TextView head = new TextView(c);
         head.setText(Tx.s(R.string.common_screen_scaling));
         head.setPadding(0, 24, 0, 0);
+        head.setAccessibilityHeading(true);
         box.addView(head);
         RadioGroup g = new RadioGroup(c);
         String[] names = Tx.arr(R.array.arr_screen_scale);
@@ -201,6 +203,7 @@ final class GameUpscaler {
         TextView head = new TextView(c);
         head.setText(Tx.s(R.string.common_game_upscaler));   // the game's own upscaler (its DLSS, the stand-in); Screen scaling follows right under it
         head.setPadding(0, 24, 0, 0);
+        head.setAccessibilityHeading(true);
         box.addView(head);
         RadioGroup g = new RadioGroup(c);
         for (int i = 0; i < Tx.arr(R.array.arr_dlss_modes).length; i++) { RadioButton b = new RadioButton(c); b.setText(modeLabel(c, Tx.arr(R.array.arr_dlss_modes)[i], i == DlssTune.MODE_FSR4)); b.setId(3300 + i); g.addView(b); if (i == dlssMode(c, titleId)) b.setChecked(true); }

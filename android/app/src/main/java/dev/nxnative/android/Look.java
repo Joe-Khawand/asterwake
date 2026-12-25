@@ -2,6 +2,8 @@ package dev.nxnative.android;
 
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
@@ -11,8 +13,10 @@ import android.view.View;
 import android.view.animation.PathInterpolator;
 
 import java.lang.ref.WeakReference;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /** The colours on the screen now: those of the game in front ({@link GameColours}), or of a section of the settings. One screen shows at a time, so there is one set of them. */
 final class Look {
@@ -69,7 +73,7 @@ final class Look {
     static void set(int[] look, boolean animate) {
         wanted = look;
         int[] to = follows ? look : OWN;
-        if (java.util.Arrays.equals(to, goal)) return;
+        if (Arrays.equals(to, goal)) return;
         goal = to;
         if (turn != null) turn.cancel();
         if (!animate || !ValueAnimator.areAnimatorsEnabled()) { now = to; redraw(); return; }
@@ -115,6 +119,23 @@ final class Look {
         b.recycle();
         int[] c = GameColours.of(px, SIDE);
         KNOWN.put(key, c);
+        keep(key, c);
         return c;
+    }
+
+    private static final String KEPT = "game_looks";
+
+    /** For the in-game menu, whose process has no pictures */
+    private static void keep(String key, int[] c) {
+        if (NxApp.app == null) return;
+        String says = Arrays.stream(c).mapToObj(Integer::toString).collect(Collectors.joining(" "));
+        SharedPreferences p = NxApp.app.getSharedPreferences(KEPT, Context.MODE_PRIVATE);
+        if (!says.equals(p.getString(key, null))) p.edit().putString(key, says).apply();
+    }
+
+    /** The colours a game had in the launcher last; null: it was never shown there */
+    static int[] kept(Context c, String key) {
+        String says = c.getSharedPreferences(KEPT, Context.MODE_PRIVATE).getString(key, "");
+        return says.isEmpty() ? null : Arrays.stream(says.split(" ")).mapToInt(Integer::parseInt).toArray();
     }
 }

@@ -201,6 +201,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         pausedView.setTextSize(22);
         pausedView.setGravity(Gravity.CENTER);
         pausedView.setBackgroundColor(0x99000000);
+        if (Ui.groups()) GroupsDialog.slab(this).style(pausedView, 26, Color.WHITE, Slab.HEAVY);
         pausedView.setVisibility(View.GONE);
         pausedView.setOnClickListener(v -> unpause());
         root.addView(pausedView, root.indexOfChild(handle), new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -1905,6 +1906,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         bg.setColor(0xCC000000);
         bg.setCornerRadius(10 * dp);
         h.setBackground(bg);
+        PanelSkin skin = PanelSkin.of(this);
+        if (skin != null) skin.hint(h);
         h.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
         lp.rightMargin = Math.round(28 * dp);
