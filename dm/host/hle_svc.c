@@ -772,6 +772,10 @@ static int ram_short(uint64_t total, uint64_t avail) {   // an eighth on a devic
     return total && avail < (total <= UINT64_C(12) << 30 ? total / 8 : UINT64_C(512) << 20);
 }
 static _Atomic uint64_t g_ask_next;
+#ifndef POOL_RESERVE   // (t_svc_memory's pool is small)
+#define POOL_RESERVE ((int64_t)256 << 20)
+#endif
+static _Thread_local int t_full, t_reserve;   // a map of this thread was refused by the pool; its maps may take the reserve (alloc_phy_full)
 static _Thread_local int t_ask;   // 1: refuse this thread's next map that needs memory; 2: refused
 static int ask_back_due(uint64_t now) {
     static _Atomic int on = -1; if (on < 0) { const char *e = getenv("DM_MEM_ASK_BACK"); on = !(e && *e == '0'); }
@@ -779,12 +783,36 @@ static int ask_back_due(uint64_t now) {
     if (!on || now < next || !atomic_compare_exchange_strong(&g_ask_next, &next, now + ASK_LOOK_NS)) return 0;
     uint64_t total, avail; RAM_READ(&total, &avail); return ram_short(total, avail);
 }
+// The pool really is full: the map was refused, the SDK gave back what it could, and AllocPhy_ still fails. Horizon ends there, and Unreal then stops the game ("Ran out of memory").
+// EVERSPACE's level load reaches the 3155 MiB its pool leaves in some starts (peaks of 2.97 to 3.08 GB in four that ran) and was refused in one, which closed. How much more such a start
+// wants is not measured: POOL_RESERVE is a guess. The map may go past the pool by that much,
+// unless the device itself is short of memory. The totals the game reads stay the console's, so no game sizes its heap by it
+// An older SDK (EVERSPACE, SDK 5: AllocPhy, called without a relocation) keeps no freed page mapped, so a refusal brings nothing back: its maps get the reserve at once
+static _Atomic int g_sdk_older = -1;
+static int sdk_older(void) {   // (looks symbols up under the module lock: not to be called for the first time with g_map_lock held)
+    int o = atomic_load(&g_sdk_older);
+    if (o < 0) atomic_store(&g_sdk_older, o = guest_sym("_ZN2nn7nlibsdk4heap14TlsHeapCentral8AllocPhyEPvm") && !guest_sym("_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_EPvm"));
+    return o;
+}
+static int pool_reserve_open(void) {
+    if (!t_reserve && !sdk_older()) return 0;
+    uint64_t total, avail; RAM_READ(&total, &avail); if (ram_short(total, avail)) return 0;
+    static _Atomic int said; int n = atomic_fetch_add(&said, 1);   // in every log: which games live on it
+    if (n < 16) LOG("[mem] the application pool is full and the SDK has nothing to give back: use %d of the reserve of %lld MiB, %.2f GB mapped before it", n + 1, (long long)(POOL_RESERVE >> 20), atomic_load(&g_alias_mapped) / 1073741824.0);
+    return 1;
+}
+static int alloc_phy_full(int (*sdk)(void *, void *, size_t), void *heap, void *p, size_t n) {
+    t_full = 0; int r = sdk(heap, p, n);
+    if (!r || !t_full) return r;
+    t_reserve = 1; r = sdk(heap, p, n); t_reserve = 0;
+    return r;
+}
 static int alloc_phy(int (*sdk)(void *, void *, size_t), void *heap, void *p, size_t n, uint64_t now) {
-    if (!ask_back_due(now)) return sdk(heap, p, n);
+    if (!ask_back_due(now)) return alloc_phy_full(sdk, heap, p, n);
     uint64_t before = atomic_load(&g_alias_mapped);
     t_ask = 1; int r = sdk(heap, p, n), refused = t_ask == 2; t_ask = 0;
     if (!refused) return r;
-    if (r) r = sdk(heap, p, n);   // nothing to give back
+    if (r) r = alloc_phy_full(sdk, heap, p, n);   // nothing to give back
     uint64_t want = before + n, after = atomic_load(&g_alias_mapped), back = want > after ? want - after : 0;
     atomic_store(&g_ask_next, now + (back >= ASK_USEFUL ? ASK_AGAIN_NS : ASK_USELESS_NS));
     static _Atomic int said; if (atomic_fetch_add(&said, 1) < 16) LOGQ(mem, "[mem] the device is short of memory: the SDK's allocator gave back %.0f MiB the game had freed (DM_MEM_ASK_BACK)", back / 1048576.0);
@@ -983,6 +1011,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (bad || !memory_contains((uintptr_t)g_alias, g_alias_cap, a, size)) {
             LOG("SVC %#x outside the alias region %p+%#zx", num, (void *)a, size); regs[0] = bad ? bad : 0xDC01 /*InvalidMemoryRegion*/; return 0;
         }
+        if (DM_GAME_MEM_MAP_LIMIT) sdk_older();
         pthread_mutex_lock(&g_map_lock);
         // The SDK extends committed windows across borrowed stack sources
         // (Raging Loop, StandardAllocator). Recommit preserves every live byte;
@@ -999,7 +1028,8 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // Ace Attorney Investigations Collection (Switch 1, not supported) maps a little more than the 1 GB pool its profile reports
         if (DM_GAME_MEM_MAP_LIMIT && num == 0x2C) {
             int64_t room = (int64_t)APP_POOL - (int64_t)(g_heap_cur + used_beside_heap());   // used_beside_heap holds the mapped pages with mem_map_limit
-            if (need && need > room) {
+            if (need && need > room && !(need <= room + POOL_RESERVE && pool_reserve_open())) {
+                t_full = 1;
                 pthread_mutex_unlock(&g_map_lock);
                 static _Atomic int nref; if (atomic_fetch_add(&nref, 1) < 8) LOGQ(mem, "[mem] MapPhysicalMemory +%#zx refused: %.2f GB mapped, the application pool is full (ResultLimitReached, the SDK frees cached pages and retries)",
                                                                        size, atomic_load(&g_alias_mapped) / 1073741824.0);
@@ -1104,6 +1134,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
                 LOGQ(mem, "[mem] reported total lifted %.2f -> %.2f GB: Used %.2f GB; trigger GetInfo id %llu", rt / 1073741824.0, APP_POOL / 1073741824.0,
                     used / 1073741824.0, (unsigned long long)id);
             }
+            if (used > APP_POOL && used - APP_POOL <= (uint64_t)POOL_RESERVE) used = APP_POOL;   // in the reserve (alloc_phy_full): games subtract it from the total
             v = id == I_TotalMem || id == I_TotalNonSys ? reported_total() : used;
             pthread_mutex_unlock(&g_map_lock); break;
         }

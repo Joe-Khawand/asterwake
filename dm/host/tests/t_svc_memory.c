@@ -27,6 +27,7 @@ static int memory_getpagesize(void) {
 #define DM_TEST_ALIAS_HISTORY
 static uint64_t test_total, test_avail;
 #define RAM_READ(t, a) (*(t) = test_total, *(a) = test_avail)
+#define POOL_RESERVE ((int64_t)1 << 20)
 #include "../hle_svc.c"
 #undef abort
 #undef mprotect
@@ -520,7 +521,10 @@ static void helper_wait(void *tt) { (void)tt; assert(helper_started); }
 static void helper_destroy(void *tt) {
     (void)tt; assert(!unmap(stack, (uintptr_t)helper_stack, helper_size)); helper_destroyed = 1;
 }
+static int older_sdk;
 void *guest_sym(const char *name) {
+    if (!strcmp(name, "_ZN2nn7nlibsdk4heap14TlsHeapCentral8AllocPhyEPvm")) return older_sdk ? helper_malloc : NULL;
+    if (!strcmp(name, "_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_EPvm")) return NULL;
     if (!strcmp(name, "malloc")) return helper_malloc;
     if (!strcmp(name, "free")) return helper_free;
     if (!strcmp(name, "_ZN2nn2os12CreateThreadEPNS0_10ThreadTypeEPFvPvES3_S3_mi")) return helper_create;
@@ -590,6 +594,27 @@ static void ask_back(void) {
     now += 100 * S; assert(!ALLOC() && sdk_calls == 1 && !t_ask);            // pages mapped already need no memory: no refusal
     assert(!pages(0, alias, n) && !g_alias_mapped); test_total = test_avail = 0;
 #undef ALLOC
+}
+// A full pool: past it only through the SDK allocator, only after the SDK gave back what it had, by POOL_RESERVE at most, and not on a device short of memory
+static void pool_reserve(void) {
+    const uint64_t G = UINT64_C(1) << 30, now = 1, a = alias + 0x1800000, cache = alias + 0x1000000;
+    const size_t n = 4 * P, c = 64 * P, all = DM_GAME_APP_POOL - DM_GAME_MEM_USED;
+    test_total = 12 * G; test_avail = 6 * G; g_ask_next = UINT64_MAX;   // (no ask-back in between)
+#define ALLOC(at, size) (sdk_calls = 0, alloc_phy(sdk_alloc, NULL, (void *)(at), size, now))
+    assert(!pages(1, alias, all - c) && !pages(1, cache, c) && pages(1, a, n) == LIMIT);   // full: a plain map is refused
+    sdk_cached = c; assert(!ALLOC(a, n) && sdk_calls == 1 && !sdk_cached && g_alias_mapped == all - c + n);   // given back: no reserve
+    assert(!pages(0, a, n) && !pages(1, cache, c));
+    test_avail = G; assert(ALLOC(a, n) && g_alias_mapped == all);        // a device short of memory
+    test_avail = 6 * G; assert(!ALLOC(a, n) && sdk_calls == 2 && g_alias_mapped == all + n && !t_reserve);
+    assert(info(I_UsedMem) == info(I_TotalMem));                                           // never more used than there is
+    assert(pages(1, a + n, P) == LIMIT && ALLOC(a + n, POOL_RESERVE) && g_alias_mapped == all + n);   // other maps stay refused, and the reserve ends
+#undef ALLOC
+    // an older SDK, which keeps nothing back: its plain maps get the reserve, under the same conditions
+    assert(!pages(0, a, n) && g_alias_mapped == all); older_sdk = 1; atomic_store(&g_sdk_older, -1);
+    test_avail = G; assert(pages(1, a, n) == LIMIT); test_avail = 6 * G;
+    assert(!pages(1, a, n) && !pages(1, a + n, POOL_RESERVE - n) && pages(1, a + POOL_RESERVE, P) == LIMIT && info(I_UsedMem) == info(I_TotalMem));
+    older_sdk = 0; atomic_store(&g_sdk_older, -1);
+    assert(!pages(0, alias, g_alias_cap) && !g_alias_mapped); atomic_store(&g_ask_next, 0); test_total = test_avail = 0;
 }
 static void alias_mapping_history(void) {
     size_t pg = (size_t)memory_getpagesize();
@@ -699,6 +724,7 @@ int main(int argc, char **argv) {
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
     else reported_lower();
     ask_back();
+    if (DM_GAME_MEM_MAP_LIMIT) pool_reserve();
 #ifdef TEST_REAL_DIRTY
     dirty_integration();
 #endif
