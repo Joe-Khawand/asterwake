@@ -3,7 +3,7 @@
 // Vulkan cannot set dynamically here (vka_pso.c), writes set 0 from the binding records (vka_bind.c's walker: push descriptors when they fit, else a set from the submission
 // slot's pool), sets the dynamic state and draws. The pass stays open across draws and closes at anything else (vka_rp_end), followed by a full barrier.
 // What is not here yet, each logged once: SINT attachments and integer vertex formats (no variants), indexed and indirect transform feedback, line loops and quads through indirect draws,
-// texel buffers, viewport swizzles other than a y flip, indexed patch restart without device support
+// texel buffers, viewport swizzles that differ between viewports, indexed patch restart without device support
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_spvpatch.h"
@@ -1360,10 +1360,15 @@ static void dual_want_note(uint64_t key) {
     pthread_mutex_unlock(&mu);
 }
 static int zero_src1(int f) { return f == NVN_BLEND_FUNC_SRC1_COLOR || f == NVN_BLEND_FUNC_SRC1_ALPHA ? NVN_BLEND_FUNC_ZERO : f == NVN_BLEND_FUNC_ONE_MINUS_SRC1_COLOR || f == NVN_BLEND_FUNC_ONE_MINUS_SRC1_ALPHA ? NVN_BLEND_FUNC_ONE : f; }
-// An advanced blend mode as fixed-function factors where one exists (nvn_mtl.m adv_blend: the Porter-Duff modes with uncorrelated overlap)
+// An advanced blend mode as fixed-function factors where one exists: the Porter-Duff modes with uncorrelated overlap (nvn_mtl.m adv_blend), and those of NV_blend_equation_advanced whose formula
+// comes down to factors for a premultiplied source: screen S + D - SD, exclusion S + D - 2SD, minus D - S, red / green / blue (one channel of the source, adv_mask). Exact over an opaque target:
+// multiply SD + D(1 - As), invert RGB S(1 - D) + D(1 - As), linear dodge S + D (its clamp is the format's). ponytail: overlay, darken, dodge, burn, the lights, difference and the HSL modes need
+// the target's colour in the shader (VK_KHR_dynamic_rendering_local_read, which Turnip has); logged
+static unsigned adv_mask(const blend_st *b) { return b->adv >= NVN_BLEND_ADVANCED_MODE_RED && b->adv <= NVN_BLEND_ADVANCED_MODE_BLUE ? 1u << (b->adv - NVN_BLEND_ADVANCED_MODE_RED) : 0xf; }
 static blend_st adv_blend(blend_st b) {
     if (!b.adv) return b;
-    enum { Z = NVN_BLEND_FUNC_ZERO, O = NVN_BLEND_FUNC_ONE, SA = NVN_BLEND_FUNC_SRC_ALPHA, ISA = NVN_BLEND_FUNC_ONE_MINUS_SRC_ALPHA, DA = NVN_BLEND_FUNC_DST_ALPHA, IDA = NVN_BLEND_FUNC_ONE_MINUS_DST_ALPHA };
+    enum { Z = NVN_BLEND_FUNC_ZERO, O = NVN_BLEND_FUNC_ONE, SA = NVN_BLEND_FUNC_SRC_ALPHA, ISA = NVN_BLEND_FUNC_ONE_MINUS_SRC_ALPHA, DA = NVN_BLEND_FUNC_DST_ALPHA, IDA = NVN_BLEND_FUNC_ONE_MINUS_DST_ALPHA,
+           ISC = NVN_BLEND_FUNC_ONE_MINUS_SRC_COLOR, DC = NVN_BLEND_FUNC_DST_COLOR, IDC = NVN_BLEND_FUNC_ONE_MINUS_DST_COLOR };
     static const uint8_t pd[][4] = {
         [NVN_BLEND_ADVANCED_MODE_ZERO] = {Z, Z, Z, Z},        [NVN_BLEND_ADVANCED_MODE_SRC] = {O, Z, O, Z},           [NVN_BLEND_ADVANCED_MODE_DST] = {Z, O, Z, O},
         [NVN_BLEND_ADVANCED_MODE_SRC_OVER] = {O, ISA, O, ISA}, [NVN_BLEND_ADVANCED_MODE_DST_OVER] = {IDA, O, IDA, O},
@@ -1372,11 +1377,15 @@ static blend_st adv_blend(blend_st b) {
         [NVN_BLEND_ADVANCED_MODE_SRC_ATOP] = {DA, ISA, Z, O},  [NVN_BLEND_ADVANCED_MODE_DST_ATOP] = {IDA, SA, O, Z},
         [NVN_BLEND_ADVANCED_MODE_XOR] = {IDA, ISA, IDA, ISA},  [NVN_BLEND_ADVANCED_MODE_PLUS] = {O, O, O, O},
         [NVN_BLEND_ADVANCED_MODE_PLUS_CLAMPED] = {O, O, O, O}, [NVN_BLEND_ADVANCED_MODE_PLUS_CLAMPED_ALPHA] = {O, O, O, O},
+        [NVN_BLEND_ADVANCED_MODE_MULTIPLY] = {DC, ISA, O, ISA}, [NVN_BLEND_ADVANCED_MODE_SCREEN] = {O, ISC, O, ISA},   [NVN_BLEND_ADVANCED_MODE_EXCLUSION] = {IDC, ISC, O, ISA},
+        [NVN_BLEND_ADVANCED_MODE_MINUS] = {O, O, O, O},        [NVN_BLEND_ADVANCED_MODE_MINUS_CLAMPED] = {O, O, O, O}, [NVN_BLEND_ADVANCED_MODE_INVERT_RGB] = {IDC, ISA, Z, O},
+        [NVN_BLEND_ADVANCED_MODE_LINEARDODGE] = {O, O, O, ISA}, [NVN_BLEND_ADVANCED_MODE_RED] = {O, Z, O, Z},
+        [NVN_BLEND_ADVANCED_MODE_GREEN] = {O, Z, O, Z},        [NVN_BLEND_ADVANCED_MODE_BLUE] = {O, Z, O, Z},
     };
     const uint8_t *f = b.adv < sizeof pd / sizeof *pd && pd[b.adv][0] ? pd[b.adv] : NULL;
-    if (!f || b.adv_ovl || (b.adv_npm && f[0] != O && f[0] != Z)) { VRED_ONCE("advanced blend mode %#x has no fixed-function equivalent: the state's blend functions are used", (unsigned)b.adv); return b; }
+    if (!f || b.adv_ovl || (b.adv_npm && ((f[0] != O && f[0] != Z) || f[1] == ISC))) { VRED_ONCE("advanced blend mode %#x has no fixed-function equivalent: the state's blend functions are used", (unsigned)b.adv); return b; }
     b.src_rgb = b.adv_npm && f[0] == O ? SA : f[0]; b.dst_rgb = f[1]; b.src_a = f[2]; b.dst_a = f[3];
-    b.eq_rgb = b.eq_a = NVN_BLEND_EQUATION_ADD;
+    b.eq_rgb = b.eq_a = b.adv == NVN_BLEND_ADVANCED_MODE_MINUS || b.adv == NVN_BLEND_ADVANCED_MODE_MINUS_CLAMPED ? NVN_BLEND_EQUATION_REVERSE_SUB : NVN_BLEND_EQUATION_ADD;
     return b;
 }
 // A target's blending as fixed-function Vulkan state, for the replay's own draws of one colour (DrawTexture): SRC1 factors read a zero second source
@@ -3944,6 +3953,12 @@ static int exclusive_read_only(const vka_shader *sh) {
     return 1;
 }
 
+// The viewport swizzle the shader has to do (vka_gkey vp_swz, vka_spv_vp_swizzle): viewport 0's, 3 bits each for x, y and z, 0 where nothing or a flip of y alone is asked, which the viewport does.
+// ponytail: one swizzle a draw, w as it is. A game that gives each viewport its own (a cube map drawn in one pass) needs it by gl_ViewportIndex in its geometry shader; logged below
+static uint32_t vp_swizzle(const vka_dstate *d) {
+    const uint8_t *s = d->vp_sw[0]; uint32_t all; memcpy(&all, s, 4);
+    return !all || all == 0x100 || s[3] ? 0 : s[0] | (uint32_t)s[1] << 3 | (uint32_t)s[2] << 6;
+}
 // A draw's Vulkan viewport (the draw site's, and the occlusion test's header in vka_memu_draw.inc); fw x fh: the implicit full-target viewport's size. The translator writes
 // clip space for Metal (y up, origin upper left): Metal's viewport, flipped for a lower-left window origin as on Metal, then given a negative height, maps it as Metal does
 // (android/SHADERS.md "Depth and Y")
@@ -3956,7 +3971,7 @@ static VkViewport draw_viewport_i(const vka_dstate *d, uint32_t fw, uint32_t fh,
     if (has && d->vp_origin[i] ? d->vp_origin[i] == NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT + 1 : vka_origin_ll()) { vy += vh; vh = -vh; }
     { uint32_t sw; memcpy(&sw, d->vp_sw[i], 4);
       if (sw == 0x100) { vy += vh; vh = -vh; }
-      else if (sw) VRED_ONCE("viewport swizzle %d,%d,%d,%d not implemented (drawn unswizzled)", d->vp_sw[i][0], d->vp_sw[i][1] ^ 2, d->vp_sw[i][2] ^ 4, d->vp_sw[i][3] ^ 6); }
+      else if (sw && (!vp_swizzle(d) || memcmp(d->vp_sw[i], d->vp_sw[0], 4))) VRED_ONCE("viewport swizzle %d,%d,%d,%d not implemented (drawn unswizzled)", d->vp_sw[i][0], d->vp_sw[i][1] ^ 2, d->vp_sw[i][2] ^ 4, d->vp_sw[i][3] ^ 6); }
     float n0 = dr[0] < 0 ? 0 : dr[0] > 1 ? 1 : dr[0], n1 = dr[1] < 0 ? 0 : dr[1] > 1 ? 1 : dr[1];
     if (!vw) vw = 1; if (!vh) vh = 1;
     return (VkViewport){vx, vy + vh, vw, -vh, n0, n1};
@@ -5074,7 +5089,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         k.disabled_samples = 0;
     }
     if (d->color.logic_op != NVN_LOGIC_OP_COPY && V.logic_op) { k.logic_en = 1; k.logic_op = (uint8_t)d->color.logic_op; }
-    k.gl_depth = !vka_depth_zero();
+    k.gl_depth = !vka_depth_zero(); k.vp_swz = vp_swizzle(d);
     const vka_shader *fs = d->rast_discard ? NULL : sh[1];
     // The pixel shader's module (android/SHADERS.md "Variants"): MOD_UINT when every target it writes is a UINT attachment, MOD_UINT_MIXED when the UINT ones are exactly its
     // uint_mask, MOD_DUAL when target 0 blends with a SRC1 factor; else the base. The alpha test is the base's specialization constant in every variant
@@ -5120,7 +5135,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             blend_st b = adv_blend(d->blend[i]);
             if (variant != DMSH_VK_MOD_DUAL && (is_src1(b.src_rgb) || is_src1(b.dst_rgb) || is_src1(b.src_a) || is_src1(b.dst_a))) {   // no second source: it reads as zero
                 src1_used = 1; b.src_rgb = zero_src1(b.src_rgb); b.dst_rgb = zero_src1(b.dst_rgb); b.src_a = zero_src1(b.src_a); b.dst_a = zero_src1(b.dst_a); }
-            k.att[i] = (typeof(k.att[i])){1, (uint8_t)bfac(b.src_rgb), (uint8_t)bfac(b.dst_rgb), (uint8_t)bop(b.eq_rgb), (uint8_t)bfac(b.src_a), (uint8_t)bfac(b.dst_a), (uint8_t)bop(b.eq_a), k.att[i].mask};
+            k.att[i] = (typeof(k.att[i])){1, (uint8_t)bfac(b.src_rgb), (uint8_t)bfac(b.dst_rgb), (uint8_t)bop(b.eq_rgb), (uint8_t)bfac(b.src_a), (uint8_t)bfac(b.dst_a), (uint8_t)bop(b.eq_a), (uint8_t)(k.att[i].mask & adv_mask(&b))};
         }
     }
     if (src1_used) {

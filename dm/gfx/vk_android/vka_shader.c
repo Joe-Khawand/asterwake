@@ -1134,36 +1134,38 @@ VkShaderModule vka_shader_gs_link_module(vka_shader *gs, vka_shader *vs, vka_sha
     return mod;
 }
 // The base vertex module with the inputs of umask / smask retyped (vka_spvpatch.c), slotted by pair of masks
-struct vka_vinmod { struct vka_vinmod *next; uint32_t u, s; vka_mh h; };
-static struct vka_vinmod *vin_find(struct vka_vinmod *l, uint32_t u, uint32_t s) { for (; l; l = l->next) if (l->u == u && l->s == s) break; return l; }
+struct vka_vinmod { struct vka_vinmod *next; uint32_t u, s, swz; vka_mh h; };
+static struct vka_vinmod *vin_find_swz(struct vka_vinmod *l, uint32_t u, uint32_t s, uint32_t swz) { for (; l; l = l->next) if (l->u == u && l->s == s && l->swz == swz) break; return l; }
+static struct vka_vinmod *vin_find(struct vka_vinmod *l, uint32_t u, uint32_t s) { return vin_find_swz(l, u, s, 0); }
 // A rewritten module (none: the rewrite refused) into its node of *list. Two threads (the frame path and a prewarm or optimizer thread) may have made it at once: the
 // first one in the list wins, the other's module is destroyed (no pipeline was made from it: it never left its maker)
-static VkShaderModule vin_put(struct vka_vinmod **list, uint32_t u, uint32_t s, VkShaderModule mod) {
+static VkShaderModule vin_put(struct vka_vinmod **list, uint32_t u, uint32_t s, uint32_t swz, VkShaderModule mod) {
     VkShaderModule drop = VK_NULL_HANDLE;
     pthread_mutex_lock(&g_mu);
-    struct vka_vinmod *v = vin_find(*list, u, s);
-    if (!v && (v = calloc(1, sizeof *v))) { v->next = *list; v->u = u; v->s = s; *list = v; }
+    struct vka_vinmod *v = vin_find_swz(*list, u, s, swz);
+    if (!v && (v = calloc(1, sizeof *v))) { v->next = *list; v->u = u; v->s = s; v->swz = swz; *list = v; }
     if (v) mod = vka_mh_put(&v->h, mod, &drop);
     pthread_mutex_unlock(&g_mu);
     if (drop) vk.vkDestroyShaderModule(V.dev, drop, NULL);
     return mod;
 }
-VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t smask) {
+VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t smask, uint32_t swz) {
     VkShaderModule mod = VK_NULL_HANDLE; char err[256] = "";
     pthread_mutex_lock(&g_mu);
     held(s, "retyped vertex");
-    struct vka_vinmod *v = vin_find(s->vin, umask, smask); int have = v && vka_mh_get(&v->h, &mod);
+    struct vka_vinmod *v = vin_find_swz(s->vin, umask, smask, swz); int have = v && vka_mh_get(&v->h, &mod);
     pthread_mutex_unlock(&g_mu);
     if (!have) {
         const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
         size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
         if (w) prep_words(s->e, s->key, &w, &nb);
-        size_t on = 0; uint32_t *o = w ? vka_spv_vin_retype(w, nb / 4, umask, smask, &on, err, sizeof err) : NULL;
+        size_t on = 0; uint32_t *o = w && (umask | smask) ? vka_spv_vin_retype(w, nb / 4, umask, smask, &on, err, sizeof err) : NULL;
+        if (w && swz) { uint32_t *t = o ? o : w; size_t n = o ? on : nb / 4, tn = 0; if (o || !(umask | smask)) { uint32_t *z = vka_spv_vp_swizzle(t, n, swz, &tn, err, sizeof err); free(o); o = z; on = tn; } }
         if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
                  VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
         free(w); free(o);
-        if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vertex shader %016llx: inputs %#x (uint) / %#x (int) not retyped: %s; the base module reads them as floats", (unsigned long long)s->key, umask, smask, err); }
-        mod = vin_put(&s->vin, umask, smask, mod);
+        if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vertex shader %016llx: inputs %#x (uint) / %#x (int) not retyped%s: %s; the base module reads them as floats", (unsigned long long)s->key, umask, smask, swz ? ", viewport swizzle not applied" : "", err); }
+        mod = vin_put(&s->vin, umask, smask, swz, mod);
     }
     return mod ? mod : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (the rewrite refused: the base module)
 }
@@ -1184,7 +1186,7 @@ VkShaderModule vka_shader_fout_module(vka_shader *s, uint32_t umask, uint32_t sm
         free(w); free(o);
         if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: outputs %#x (uint) / %#x (int) not retyped for their integer targets: %s; the base module, whose float outputs those targets do not take", (unsigned long long)s->key, umask, smask, err); }
         else if (!again) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOGQ(shader, "pixel shader %016llx: float outputs %#x (uint) / %#x (int) retyped for their integer targets (their bits written as they are)", (unsigned long long)s->key, umask, smask); }
-        mod = vin_put(&s->fout, umask, smask, mod);
+        mod = vin_put(&s->fout, umask, smask, 0, mod);
     }
     return mod ? mod : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (the rewrite refused: the base module)
 }

@@ -705,7 +705,8 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         int slot = fs && sh[0] && sh[0]->memu == 2 && sh[0]->memu_id ? vka_memu_fragment_slot(sh[0], s) : 0;
         if (slot < 0) return 0;
         int rg = vka_shader_tex_range(s);
-        VkShaderModule mod;
+        // The viewport swizzle goes into the last stage before the pixels, where that is a library module this file does not rewrite otherwise
+        uint32_t swz = order[i] == last_pre && !capture && !mesh && !s->own_mod && !(order[i] == 2 && k->gs_fx) ? k->vp_swz : 0; VkShaderModule mod, swzmod = VK_NULL_HANDLE;
         // The compute path has replaced the mesh stage with a vertex shader. Only native mesh draws use PerPrimitiveEXT copies.
         int shared = fs && mesh && !s->own_mod && (s->e->flags & DMSH_VK_F_MESH_SHARED) && (sh[7]->e->flags & DMSH_VK_F_MESH_PRIM);
         if (slot || shared) {
@@ -715,7 +716,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
             vka_texmod_key tk = {.variant = variant, .id_slot = (uint16_t)slot,
                                  .fout_u = fu, .fout_s = fsm, .frz = -1, .tex_u = k->tex_u[rg], .tex_s = k->tex_s[rg]};
             mod = vka_shader_tex_module(s, &tk);
-        } else mod = capture ? vka_tf_module(s, k) : order[i] == 0 && (k->vin_u | k->vin_s) ? vka_shader_vin_module(s, k->vin_u, k->vin_s) : order[i] == 2 && k->gs_fx ? vka_shader_gs_module(s)
+        } else mod = capture ? vka_tf_module(s, k) : (order[i] == 0 && (k->vin_u | k->vin_s)) || swz ? (swzmod = vka_shader_vin_module(s, order[i] == 0 ? k->vin_u : 0, order[i] == 0 ? k->vin_s : 0, swz)) : order[i] == 2 && k->gs_fx ? vka_shader_gs_module(s)
                            : fs && k->fs_variant == VKA_FS_RETYPE ? (fu | fsm ? vka_shader_fout_module(s, fu, fsm) : vka_shader_module(s, DMSH_VK_MOD_BASE))
                            : vka_shader_module(s, fs ? k->fs_variant : DMSH_VK_MOD_BASE);
         if (!mod && order[i] == 2 && k->gs_fx) mod = vka_shader_module(s, DMSH_VK_MOD_BASE);   // no module with the claim (logged): the shader as it is
@@ -738,6 +739,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         }
         // A pixel module that reports its pool reads was given early depth tests where they give the late ones' result; alpha to coverage, or its alpha test on, takes the
         // twin without them (vka_shader.c "Texture pool reads")
+        if (order[i] == last_pre && k->vp_swz && (!swzmod || mod != swzmod)) VRED_ONCE("viewport swizzle %#x not applied: stage %d of %016llx is made another way", (unsigned)k->vp_swz, order[i], (unsigned long long)s->key);
         if (fs) mod = vka_shader_pfb_pick(mod, k->a2c & 1, k->alpha_func, k->samples);
         uint32_t n = P->ns++;
         P->ss[n] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = (VkShaderStageFlagBits)stage_bit(s->e->stage), .module = mod, .pName = "main",

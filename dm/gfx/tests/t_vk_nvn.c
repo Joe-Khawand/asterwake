@@ -47,7 +47,7 @@ static int g_limits;
 static void fail(const char *f, ...) {
     char m[600]; va_list a; va_start(a, f); vsnprintf(m, sizeof m, f, a); va_end(a);
     int apple = V.props.vendorID == 0x106b, soft = V.driver_id == VK_DRIVER_ID_GOOGLE_SWIFTSHADER;
-    const struct { int on; const char *has[2]; } L[] = {{1, {"advanced blend mode"}}, {1, {"viewport swizzle"}}, {1, {"MIRROR_CLAMP_TO_BORDER"}}, {1, {"a copy from a texture to the buffer onto"}}, {1, {"a buffer copy from the storage of a target"}}, {1, {"where another virtual address was drawn"}}, {1, {"recorded ahead of it: the texture"}}, {!V.slice_views, {"2D view of slice 2"}}, {1, {"counter type", ": 0, expected"}}, {1, {"buffer texture RGBX", "channel 3"}}, {1, {"buffer texture BGRX", "channel 3"}},
+    const struct { int on; const char *has[2]; } L[] = {{1, {"advanced blend mode"}}, {1, {"MIRROR_CLAMP_TO_BORDER"}}, {1, {"a copy from a texture to the buffer onto"}}, {1, {"a buffer copy from the storage of a target"}}, {1, {"where another virtual address was drawn"}}, {1, {"recorded ahead of it: the texture"}}, {!V.slice_views, {"2D view of slice 2"}}, {1, {"counter type", ": 0, expected"}}, {1, {"buffer texture RGBX", "channel 3"}}, {1, {"buffer texture BGRX", "channel 3"}},
         {!V.logic_op || apple, {"logic operation"}}, {!V.dual_src, {"blend source"}}, {soft, {"target ", "SN: a draw"}}, {soft, {"target RGB5"}}, {soft, {"buffer texture", "16: "}}, {soft, {"buffer texture", "16SN: "}}, {soft, {"vertex format R11G11B10F"}}, {soft || apple, {"vertex format RGB10A2_"}},
         {apple, {"triangle fan"}}, {apple, {"polygon"}}, {apple, {"BORDER at"}}, {apple, {"border colour"}}, {apple, {"DEPTH16", "0.5 over 0.5"}}, {apple, {"target RGB5", "a draw"}}, {apple, {"target RGBA4: a draw"}},
         {apple, {"format R11G11B10F: a copy"}}, {apple, {"format RGB9E5F: a copy"}}, {apple, {"shared dispatches"}}};
@@ -278,20 +278,25 @@ static void g_blend(void) {
 // The advanced modes with separable or simple formulas (KHR_blend_equation_advanced, uncorrelated overlap, premultiplied source and normalized destination: NVN's defaults)
 static float adv(int m, float s, float d) {
     switch (m) { case 0x15: return s * d; case 0x16: return s + d - s * d; case 0x17: return d <= 0.5f ? 2 * s * d : 1 - 2 * (1 - s) * (1 - d); case 0x18: return fminf(s, d); case 0x19: return fmaxf(s, d); case 0x1A: return d <= 0 ? 0 : s < 1 ? fminf(1, d / (1 - s)) : 1;
-    case 0x1B: return d >= 1 ? 1 : s > 0 ? 1 - fminf(1, (1 - d) / s) : 0; case 0x1C: return s <= 0.5f ? 2 * s * d : 1 - 2 * (1 - s) * (1 - d); case 0x1E: return fabsf(d - s); case 0x21: return s + d - 2 * s * d;
+    case 0x1B: return d >= 1 ? 1 : s > 0 ? 1 - fminf(1, (1 - d) / s) : 0; case 0x1C: return s <= 0.5f ? 2 * s * d : 1 - 2 * (1 - s) * (1 - d); case 0x1E: return fabsf(d - s); case 0x21: return s + d - 2 * s * d; case 0x26: return fminf(1, s + d);
     case 0x1D: return s <= 0.5f ? d - (1 - 2 * s) * d * (1 - d) : d <= 0.25f ? d + (2 * s - 1) * d * ((16 * d - 12) * d + 3) : d + (2 * s - 1) * (sqrtf(d) - d); default: return NAN; }
 }
 static void g_advanced(void) {
-    static const float c[4] = {0.5f, 0.25f, 0.125f, 0.625f}, d[4] = {0.25f, 0.5f, 0.125f, 0.75f}; NVNtexture *t = rt32(); begin();
+    static const float c[4] = {0.5f, 0.25f, 0.125f, 0.625f}; float d[4] = {0.25f, 0.5f, 0.125f, 0.75f}; NVNtexture *t = rt32();
+    for (int opaque = 0; opaque < 2; opaque++) { if (opaque) d[3] = 1; begin();   // over an opaque target more modes come down to factors
     for (int m = 5; m <= 0x32; m++) { states(); target(t, NULL); clearf(d[0], d[1], d[2], d[3]); NVNcolorState cs; P(nvnColorStateSetDefaults)(&cs); P(nvnColorStateSetBlendEnable)(&cs, 0, 1); P(nvnCommandBufferBindColorState)(&cmd, &cs);
         NVNblendState b; P(nvnBlendStateSetDefaults)(&b); P(nvnBlendStateSetAdvancedMode)(&b, m); P(nvnCommandBufferBindBlendState)(&cmd, &b); quad(S_VS, S_FSF, c, 16, 0.5f); read_rt(t, (size_t)(m - 5) * 4 * K); }
     submit();
     for (int m = 5; m <= 0x32; m++) { const float *g = px((size_t)(m - 5) * 4 * K, 5, 5); float w[4], as = c[3], ad = d[3]; static const float XYZ[][5] = {{0, 0}, {1, 0}, {0, 1}, {1, 9}, {9, 1}, {8, 0}, {0, 7}, {6, 0}, {0, 5}, {8, 9}, {6, 7}, {6, 9}};
         if (m <= 0x10) { float X[10] = {[5] = 1 - as, [6] = 1 - ad, [7] = as, [8] = ad, [9] = 1 - as}; X[0] = 0; X[1] = 1; float fs = XYZ[m - 5][0] == 9 ? 1 - ad : X[(int)XYZ[m - 5][0]], fd = X[(int)XYZ[m - 5][1]]; for (int i = 0; i < 4; i++) w[i] = c[i] * fs + d[i] * fd; }
         else if (m == 0x11) for (int i = 0; i < 4; i++) w[i] = c[i] + d[i];
+        else if (m == 0x1F || m == 0x20) for (int i = 0; i < 4; i++) { w[i] = d[i] - c[i]; }
+        else if (m >= 0x2C && m <= 0x2E) for (int i = 0; i < 4; i++) w[i] = i == m - 0x2C ? c[i] : d[i];
+        else if (m == 0x24) { for (int i = 0; i < 3; i++) w[i] = c[i] * (ad - d[i]) + d[i] * (1 - as); w[3] = ad; }
         else if (isnan(adv(m, 0.5f, 0.5f))) continue;   // (the other modes have no published formula here: reported by the renderer, not checked)
         else { for (int i = 0; i < 3; i++) w[i] = as * ad * adv(m, c[i] / as, d[i] / ad) + c[i] * (1 - ad) + d[i] * (1 - as); w[3] = as + ad - as * ad; }
-        for (int i = 0; i < 4; i++) if (!near(g[i], w[i], 2e-3f)) { T(0, "advanced blend mode %#x: channel %d is %g, expected %g", m, i, g[i], w[i]); break; } else g_checks++; }
+        int exact = m <= 0x11 || m == 0x16 || m == 0x1F || m == 0x20 || m == 0x21 || (m >= 0x2C && m <= 0x2E) || (opaque && (m == 0x15 || m == 0x24 || m == 0x26));   // the rest: a limit (main)
+        for (int i = 0; i < 4; i++) if (!(m == 0x20 && w[i] < 0) && !near(g[i], w[i], 2e-3f)) { T(0, "%s blend mode %#x%s: channel %d is %g, expected %g", exact ? "exact" : "advanced", m, opaque ? ", opaque target" : "", i, g[i], w[i]); break; } else g_checks++; } }
     free(t);
 }
 static void g_logic(void) {
