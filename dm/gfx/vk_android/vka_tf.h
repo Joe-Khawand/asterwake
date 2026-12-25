@@ -3,9 +3,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define VKA_TF_GAP 0xff
 typedef struct {
     uint16_t stride[4];
-    uint8_t count[4], location[4][128], components[4][128];
+    uint8_t count[4], location[4][128], components[4][128];   // location VKA_TF_GAP: words left as they are; components: how many, with the first one in bits 4-5
 } vka_tf_layout;
 
 // Optional Android capture chunk, one per keyed stage with a feedback layout.
@@ -14,7 +15,7 @@ typedef struct { uint8_t key[8]; vka_tf_layout layout; } vka_tf_record;
 _Static_assert(sizeof(vka_tf_record) == 1044, "TFL1 capture format");
 // nxreplay keeps the aligned chunk alive through all warm replays.
 int vka_tf_restore_layout(void *data, size_t size);
-int vka_tf_stage_layout(const uint8_t key[8], const uint8_t *ctl, size_t size, vka_tf_layout *layout);
+int vka_tf_stage_layout(const uint8_t key[8], const uint8_t *ctl, size_t size, const uint8_t *table, size_t table_size, vka_tf_layout *layout);
 
 // Set 0, beyond the translated stages. The job contains the snapshot and live NVN
 // control blocks (8 words each), then the draw parameters below.
@@ -24,6 +25,7 @@ enum {
     TF_CAPACITY, TF_PREFIX = TF_CAPACITY + 4, TF_JOB_WORDS = TF_PREFIX + 4
 };
 int vka_tf_layout_read(const uint8_t *ctl, size_t size, vka_tf_layout *layout);
+int vka_tf_layout_read2(const uint8_t *ctl, size_t size, const uint8_t *table, size_t table_size, vka_tf_layout *layout);   // NVN2 (nvn_prog_tf)
 uint32_t *vka_tf_spv(const uint32_t *w, size_t words, const vka_tf_layout *layout,
                      size_t *out_words, char *err, size_t err_size);
 

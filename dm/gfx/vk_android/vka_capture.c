@@ -387,7 +387,9 @@ static int cap_enc_obj(void *ctx, int kind, uint64_t *field, uint8_t *payload, u
                 uint32_t size;
                 const uint8_t *ctl = nvn_prog_ctl(p, s, &size);
                 vka_tf_record tf;
-                if (vka_tf_layout_read(ctl, size, &tf.layout)) {
+                uint32_t table_size;
+                const uint8_t *table = nvn_prog_tf(p, s, &table_size);
+                if (table ? vka_tf_layout_read2(ctl, size, table, table_size, &tf.layout) : vka_tf_layout_read(ctl, size, &tf.layout)) {
                     memcpy(tf.key, o.key[s], sizeof tf.key);
                     cap_put(&g_cap_w, CAP_TFL1, g_cap_cur_submit, &tf, sizeof tf, 0);
                 }
