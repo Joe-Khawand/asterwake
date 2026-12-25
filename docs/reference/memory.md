@@ -385,6 +385,13 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Not general:** telling the game a smaller pool (`low_ram_app_pool_mb`). It works for Fire Emblem Fortune's Weave, but Mario Kart World mapped more with it and was still closed. The texture cache's limit already follows the free memory (`vka_texlimit.h`), so its fixed ceiling needs no rule.
 - **Check:** `t_svc_memory` (`ask_back`), `t_android_lowram` (`pool_checks`). Read from Ocarina of Time's SDK only; no device run, so neither the memory saved nor a hitch from it is measured. The profile's three keys stay until then.
 
+### The application pool really is full
+
+- **Symptom:** a game ends itself in some starts, during a load ("Ran out of memory allocating" in an Unreal game, `Break` with main+0x62072c in EVERSPACE's log). `DM_LOG=mem` shows `MapPhysicalMemory … refused` just before.
+- **Cause:** the load reaches the 3,155 MiB the pool leaves. EVERSPACE on the Pixel 9 Pro: peaks of 2.97, 2.99, 3.07 and 3.08 GB in four starts that ran; the one that closed was refused two maps of 8 MiB at 3.08 GB. Its shadow depth target (8192x6144, 192 MiB, the exact size without padding) is held twice for a moment when it is made anew. Looked at and not the cause: the 64 KB alignment of large blocks (same peaks with `DM_ALLOC_BIG_ALIGN=0`), `mem_used` (130 MiB against about 123 of modules). Why a console stays under the limit is not known.
+- **Fix:** for every game (`hle_svc.c` `pool_reserve_open`): once the SDK has given back what it can, a map may go past the pool by 256 MiB (`POOL_RESERVE`, a guess: what a refused start still wants is not measured), unless the device is short of memory. An SDK that keeps no freed page mapped (`TlsHeapCentral::AllocPhy`, without the underscore: EVERSPACE's SDK 5) gets it at the first refusal. The totals the game reads stay the console's. Each use is logged (`use N of the reserve`).
+- **Check:** `t_svc_memory` (`pool_reserve`). No device run yet.
+
 ### Unmapped guest memory stays resident
 
 - **Symptom:** after a large `UnmapPhysicalMemory` or heap shrink, RAM does not come back. `phys_footprint` may still fall, so it hides this: the `guest` class in `DM_MEMSTAT` shows the real figure.
