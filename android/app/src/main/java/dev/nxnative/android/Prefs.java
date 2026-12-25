@@ -646,6 +646,16 @@ final class Prefs {
         if (v == null) of(c).edit().remove(gameKey("fps_cap", titleId)).commit();
         else of(c).edit().putInt(gameKey("fps_cap", titleId), v).commit();
     }
+    /** A version whose 60 fps is made by the preparation (VersionExtras.fps60), off until the player picks 60 for this game */
+    static boolean has60(String titleId) { Profile p = Profile.of(titleId); return p != null && p.extras != null && !p.extras.fps60.isEmpty(); }
+    /** The player's pick for this game is 60 fps. Before that version had its 60, a game that picks its own rate stored it as 0 (paceCaps), which stays a pick of 60 */
+    static boolean picked60(Context c, String titleId) {
+        if (!has60(titleId) || !ownFpsCap(c, titleId)) return false;
+        int v = of(c).getInt(gameKey("fps_cap", titleId), -1);
+        return v == 60 || v == 0 && ownRateCaps(c, titleId);
+    }
+    /** A choice of the frame limits (paceCaps, where 0 is 60 fps) as it is stored: 60 itself for such a version */
+    static int stored60(String titleId, int v) { return v == 0 && has60(titleId) ? 60 : v; }
     static boolean ownFpsCap(Context c, String titleId) { return of(c).contains(gameKey("fps_cap", titleId)); }
 
     /** Pause on return (per game, on by default): the game's screen coming back from the background shows it paused, suspended until a tap (GameActivity.onStart) */

@@ -53,6 +53,45 @@ class VersionExtras(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             return r.stdout, (Path(tmp) / 'main.fixups.tsv').read_text(), (Path(tmp) / 'main.gates.tsv').read_text()
 
+    def test_fps60_builds_are_the_profiles(self):   # each named build is its game's own, and its patches are there
+        sys.path.insert(0, str(REPO / 'dm/games'))
+        import game
+        import version_extras as V
+        games = {g.id: g for g in game.all_games()}
+        for build, title in V.FPS60.items():
+            self.assertIn(build, [b.get('main') for b in games[title].builds().values()], title)
+            p = V.patches(games[title])
+            self.assertTrue(any(build in p.get(k, {}) for k in ('CUTS', 'FRAME_STEP')) or p.get('MATCH_FRAME_STEP'), title)
+            self.assertIn('DM_FPS_TARGET=60', V.fps60(games[title], build))
+
+    def test_fps60_main(self):   # made beside the game's own main, kept, dropped with another version, and never a reason for a preparation to fail
+        from test_nso_match import image as module
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import pack_android as P
+        title, build = '010055D009F78000', '89048449ba238c8cf565518b83bf02d3'
+        raw = module({0x100: [NOP, NOP, ADRP, NOP, RET]})
+        raw[0x1100:0x111c] = raw[0x20:0x3c]
+        struct.pack_into('<I', raw, 4, 0x1100); struct.pack_into('<ii', raw, 0x1110, 0x3000 - 0x1100, 0x300c + 8 - 0x1100)
+        raw[0x10:0x14] = b'NRO0'
+        struct.pack_into('<I', raw, 0x18, len(raw)); struct.pack_into('<6I', raw, 0x20, 0, 0x1000, 0x1000, 0x2000, 0x3000, 0x1000); struct.pack_into('<I', raw, 0x38, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out, gd = Path(tmp) / 'main', Path(tmp) / 'pack', Path(tmp) / title
+            src.write_bytes(raw); out.mkdir(); gd.mkdir(); (gd / 'game.tsv').write_text(f'title_id\t{title}\nprovisional\t1\n')
+
+            class G:
+                id, dir = title, gd
+                def get(self, k, d=None): return '1' if k == 'provisional' else d
+            make = lambda b=build, s=src: P.rewrite_fps60(sys.executable, s, b, out, G())
+            parts = make()
+            log = (out / 'fps60/rewrite_main.log')
+            self.assertEqual([(d.name, m) for d, m, _ in parts], [('fps60', 'main')], log.read_text() if log.is_file() else '')
+            self.assertTrue(parts[0][2].startswith(P.rewrite_key(src, G()) + ' variant=fps60 '))
+            P.swap_in(out, parts)
+            self.assertTrue((out / 'fps60/main.patched.bin').is_file()); self.assertEqual(make(), [])
+            bad = Path(tmp) / 'bad' / 'main'; bad.parent.mkdir(); bad.write_bytes(b'no module')
+            self.assertEqual(make(s=bad), []); self.assertTrue((out / 'fps60/main.patched.bin').is_file())
+            self.assertEqual(make('00' * 16), []); self.assertFalse((out / 'fps60').exists())
+
     def test_rewriter(self):
         code = [NOP, 0x1e2c1001, NOP, ADRP, NOP, RET]
         good = [(0x104, 38 | (1 << 5) << 8, '1e2c1001', 'a place')]

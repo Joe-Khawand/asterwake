@@ -501,6 +501,7 @@ final class GameSettings {
         // ---- Speed ----
         {   // a game the host found no limiter for (Prefs.ownRateCaps) gets the host's own frame limit, experimental, as a present-only limit
             Ui.Setting cap = speed.add(track(recRows, Recommend.FPS_CAP, new Ui.Setting(a, "⏱️", Tx.s(R.string.common_frame_rate_cap), v -> cap(a, g, again)).value(capLabel(a, id)).chevron(a)));
+            if (Prefs.picked60(a, id) && !Profile.of(id).fps60Ready()) cap.status(Tx.s(R.string.game_needs_prepare_again_patches_the));   // prepared before this version had its 60 fps
             if (Prefs.limited(id) && Prefs.presentOnly(id) || Prefs.ownRateCaps(a, id)) {
                 if (Prefs.rec(a, id, Recommend.FPS_CAP) == null) cap.badge(Tx.s(R.string.game_experimental));
                 speed.info += " " + Prefs.PRESENT_ONLY_NOTE();
@@ -1246,7 +1247,7 @@ final class GameSettings {
             if (timing) labels[labels.length - 1] = Tx.s(R.string.game_the_game_s_own);
             for (int k = 0; k < list.length; k++) { labels[k + 1] = Prefs.paceLabel(g.titleId, list[k]); if (Prefs.ownFpsCap(a, g.titleId) && list[k] == cur) checked = k + 1; }
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_frame_rate_cap), g.name)).setSingleChoiceItems(labels, checked, (x, w) -> {
-                Prefs.fpsCap(a, g.titleId, w == 0 ? null : timing && w == labels.length - 1 ? -1 : list[w - 1]);
+                Prefs.fpsCap(a, g.titleId, w == 0 ? null : timing && w == labels.length - 1 ? -1 : Prefs.stored60(g.titleId, list[w - 1]));
                 x.dismiss(); done.run();
             }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             return;

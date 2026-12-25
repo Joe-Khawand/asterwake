@@ -45,6 +45,7 @@ sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 import dmsh_chain
 sys.path.insert(0, str(REPO / 'dm/tools'))
 from dlss_use import uses_dlss
+import version_extras
 
 REWRITER = ('patch_nso.py', 'nso.py', 'nso_code.py', 'nso_asm.py', 'nso_match.py', 'sdk_patches.py', 'engine_patches.py', 'jump_solver.py', 'ue_cvar.py', 'ue_malloc.py', 'fps_target.py',
             'ue_region.py', 'loader_census.py', 'monolith_fps.py', 'ue_fixed_rate.py', 'unity_fps.py', 'unity_bucket.py', 'movie_network.py', 'ue_ring.py', 'snowdrop_pools.py',
@@ -697,6 +698,39 @@ def rewrite_variants(py, srcs, out, g, in_process=False, reuse=None):
     return parts
 
 
+def rewrite_fps60(py, src, build, out, g, in_process=False, reuse=None):
+    """The main of a version in version_extras.py FPS60 once more, with its game's own patches, into <pack>/fps60/: for a game prepared without its profile, whose player picks
+    60 fps (VersionExtras.java fps60, DM_PATCH_VARIANT=fps60). Its key names the pack's main and the patches it was made from. An extra: a rewrite of it that fails leaves
+    the game as it is. Returns the parts for swap_in, as rewrite"""
+    title, vout = version_extras.FPS60.get(build), out / 'fps60'
+    own = REPO / 'dm/games' / (title or '') / 'patches.py'
+    if shared_patches_only(g) != '1' or not title or title != g.id or not own.is_file():
+        shutil.rmtree(vout, ignore_errors=True)   # another version's, from before this one
+        return []
+    tag = f' variant=fps60 {hashlib.sha256(own.read_bytes()).hexdigest()[:16]}'
+    vout.mkdir(exist_ok=True)
+    key, kf = rewrite_key(src, g) + tag, vout / 'main.android.key'
+    if reuse != '0' and (vout / 'main.patched.bin').is_file() and kf.is_file() and (have := kf.read_text().strip()) in [k + tag for k in rewrite_keys(src, g, out)]:
+        if have != key: write_key(vout, 'main', key)
+        shutil.rmtree(staging(vout, 'main'), ignore_errors=True)
+        print('  main (60 fps): unchanged, kept'); return []
+    if reuse != '0' and staged(vout, 'main', key): print('  main (60 fps): complete from an earlier run, kept'); return [(vout, 'main', key)]
+    shutil.rmtree(staging(vout, 'main'), ignore_errors=True)
+    stage('rewriting main for the choice of 60 fps')
+    t0, plain = time.monotonic(), rewriter_src(src, out, 'main')
+    if in_process: rc = rewrite_module_in_process(plain, vout, 'main', title, '0', None)
+    else:
+        with open(vout / 'rewrite_main.log', 'w') as f:
+            rc = subprocess.call([py, str(REPO / 'dm/tools/patch_nso.py'), str(plain), str(staging(vout, 'main')), 'main', '--target', 'android'],
+                                 env=child_env(DM_GAME=title, DM_SHARED_PATCHES_ONLY='0'), stdout=f, stderr=subprocess.STDOUT)
+    if rc:
+        shutil.rmtree(staging(vout, 'main'), ignore_errors=True)
+        print(f'[RED] main (60 fps): patch_nso.py exit code {rc} (fps60/rewrite_main.log): the game is prepared without that choice', flush=True); return []
+    finish_staging(vout, 'main', key)
+    print(f'  main (60 fps): done ({time.monotonic() - t0:.1f} s)', flush=True)
+    return [(vout, 'main', key)]
+
+
 VK_BUILD = REPO / 'dm/gfx/tools/vk_android_build.py'
 VK_BUILD_WIN = REPO / 'dm/gfx/tools/vk_android_win.py'   # vk_android_build.py with what Windows needs put around it (that file's header)
 SPLIT = REPO / 'dm/gfx/tools/shader_split.py'
@@ -1310,6 +1344,7 @@ def main():
             try:
                 parts = rewrite(sys.executable, srcs | nros, out, max(1, a.j), g, a.in_process, a.prepare_reuse)
                 parts += rewrite_variants(sys.executable, srcs, out, g, a.in_process, a.prepare_reuse)   # game.tsv variant rows (a native 4:3 mod) into <pack>/<variant>/
+                if 'main' in srcs: parts += rewrite_fps60(sys.executable, srcs['main'], ids['main'], out, g, a.in_process, a.prepare_reuse)
             finally: shutil.rmtree(out / '.nup-src', ignore_errors=True)   # the module copies a NUP game's rewrite read (rewriter_src)
             swap_in(out, parts, work / 'android-nro' if nros else None)
         if generated and not a.keep_code: android_profile.refine_memory(g, out)

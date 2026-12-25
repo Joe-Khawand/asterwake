@@ -219,6 +219,9 @@ final class Profile {
     static void pack(String id, String dir) { if (id == null) return; if (dir == null || dir.isEmpty()) chosen.remove(id); else chosen.put(id, new File(dir)); }
     private static File[] packDirs(String id) { File one = chosen.get(id); return one != null ? new File[] {one} : packs == null ? null : packs.listFiles((d, n) -> n.equals(id) || n.startsWith(id + "-")); }
 
+    /** The game's pack holds its 60 fps main (VersionExtras.fps60) */
+    boolean fps60Ready() { return extras != null && extras.fps60Ready(packDirs(titleId)); }
+
     VersionExtras extras;   // a game without a profile written by hand: the choices only its exact version has, null when it has none
 
     /** The picture shapes the host's 3D cameras follow: the profile's aspect rows, or every shape where the rewriter found the engine's camera lenses (sead_wide.c) */

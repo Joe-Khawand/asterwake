@@ -28,6 +28,19 @@ SIZES = {'9ede03836568bcd34434dfc29bc61e04': '1327104/2073600',   # Kirby Air Ri
 # (Three Houses is in hand in its profile to hold the 60 fps its patches make of the game's 30: without them its 1920x1080, about 17.4 ms of GPU time on an Adreno 740, has 33 ms)
 SPEED = {'89048449ba238c8cf565518b83bf02d3'}
 HAND = {'db93b0125f4850601d61c3edde012f8e'}   # Fortune's Weave: 960x540 to 1920x1080 and the light graphics (its README, Android)
+# Versions whose profile makes 60 fps of the game's 30 by patches of its main (patches.py): a preparation without the profile makes that main a second time, into <pack>/fps60/
+# (pack_android.py rewrite_fps60), and the game starts from it when the player picks 60 fps. With the title ID, whose patches.py they are in
+FPS60 = {'c3cf52bf2b05d7310884971b50bcccb8': '01002B00111A2000',   # Hyrule Warriors: Age of Calamity 1.3.0
+         '89048449ba238c8cf565518b83bf02d3': '010055D009F78000',   # Fire Emblem: Three Houses 1.2.0
+         'cd57b23fa4bbad65803d9788c01821ee': '01007EF00011E000',   # Breath of the Wild 1.9.0
+         '277178b7dba1b6d4949a84778d4abc58': '0100F2C0115B6000',   # Tears of the Kingdom 1.4.3
+         '0effe4af1dec3a7966b934d4a7c3d2bf': '0100ECD018EBE000',   # Paper Mario: The Thousand-Year Door 1.0.1
+         '3c10ec35c5ef4c3686b4053afb0e58e7': '010056B015FE8000',   # NieR:Automata 1.0.3, two releases
+         '98397a10419894652f372d4dc1b6fc2c': '0100B8E016F76000',
+         'df3766a2bb651a3e822828abf10b6f7b': '01004AB00A260000',   # Dark Souls: Remastered 1.0.3
+         '799d1061182c1302e08e706b84ce76e5': '010029B0118E8000',   # Need for Speed Hot Pursuit Remastered 1.0.3
+         '646761f643afebb379edd5e6a5151af2': '010093801237C000',   # Metroid Dread 2.1.0: its cutscenes
+         '4b159f0f7a360669738390ee8657b4f0': '01007300020FA000'}   # ASTRAL CHAIN 1.0.1
 BEGIN, END = '    // <table: dm/games/version_extras.py>\n', '    // </table>\n'
 
 
@@ -67,6 +80,12 @@ def start(g, main):
     return 'touch' if g.get('op_mode', '') == 'handheld' and not g.values('perf_mode') and not g.values('graphics_scale') else ''
 
 
+def fps60(g, main):   # what a start at 60 fps passes the host, as the profile compiles it in; "hand": in handheld mode, where the profile needs its smaller picture to hold 60
+    if FPS60.get(main) != g.id: return ''
+    return ' '.join((['hand'] if main in SPEED else []) + ['DM_FPS_TARGET=60'] + (['DM_PRESENT_INTERVAL=display'] if g.get('present_interval', '') == 'display' else [])
+                    + (['DM_FPS_HOLD=off'] if g.get('fps_hold', '') == 'off' else []))
+
+
 def make():
     gates, rows = {}, []
     for g in game.all_games():
@@ -82,7 +101,7 @@ def make():
             variants = ','.join(f'{r[0]}={label.strip()}' for r in g.values('variant') if main in patches(g).get('VARIANT_CUTS', {}).get(r[0], {}) for label in (r[2] if len(r) > 2 else r[0]).split('|'))
             cheat = next((p.read_text(encoding='utf-8') for p in g.cheats() if p.stem == main[:16].upper()), '')
             row = [main, res, '1' if named('drs_ctl') else '', scenes(g), variants, module + '|' + ','.join(r[0] for r in g.values('aspect')) if module and g.values('aspect') else '',
-                   '1' if ['sead'] in g.values('fps_decouple') else '', start(g, main), 'DM_AV1_DAV1D_FP=1' if ['dav1d'] in g.values('av1_decoder') else '']   # (films the phone's decoder drops pictures of)
+                   '1' if ['sead'] in g.values('fps_decouple') else '', start(g, main), 'DM_AV1_DAV1D_FP=1' if ['dav1d'] in g.values('av1_decoder') else '', fps60(g, main)]   # (films the phone's decoder drops pictures of)
             if any(row[1:]) or cheat: rows.append((g.get('name', g.id), row, cheat))
     py = ['# Made by dm/games/version_extras.py from the games\' patches.py: do not edit. The observation gates of choices only one build has, by the module\'s NSO build ID:',
           '# (offset, gate number and parameter, the instruction there, what it is). patch_nso.py places them for a game that is prepared without its profile', 'GATES = {']
@@ -90,7 +109,7 @@ def make():
         py += [f'    {b!r}: ['] + [f'        ({o:#x}, {i:#x}, {w!r}, {why!r}),' for o, i, w, why in rs] + ['    ],']
     j = lambda s: '"' + s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n') + '"'
     java = ['    private static final String[][] TABLE = {']
-    for name, row, cheat in rows: java.append(f'        {{{", ".join(j(c) for c in [*row, cheat])}}},   // {clean(name)}')
+    for name, row, cheat in rows: java.append(f'        {{{", ".join(j(c) for c in [*row[:9], cheat, *row[9:]])}}},   // {clean(name)}')
     return '\n'.join(py + ['}', '']), '\n'.join(java + ['    };', ''])
 
 

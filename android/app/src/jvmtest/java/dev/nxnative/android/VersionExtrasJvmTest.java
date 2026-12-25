@@ -51,7 +51,17 @@ public final class VersionExtrasJvmTest {
         p = game(reg, star);
         check(p.extras.sizes.equals("518400/1440000") && p.scenes.split(";").length == 4 && !p.hasResolution() && p.shapes().isEmpty(), "Star Fox's scene sizes");
         VersionExtras smg = VersionExtras.of("9d08cadcbcc1cea428381745291f8bc2"), th = VersionExtras.of("89048449ba238c8cf565518b83bf02d3");
-        check(smg.touch && !smg.inHand && th == null, "in hand for touch keeps the docked size; Three Houses at its own 30 fps needs no smaller one");
+        check(smg.touch && !smg.inHand && smg.fps60.isEmpty(), "in hand for touch keeps the docked size");
+        check(!th.inHand && !th.touch && th.sizes.isEmpty() && th.hand60 && th.fps60.equals("DM_FPS_TARGET=60"), "Three Houses at its own 30 fps needs no smaller size; at 60 it starts in hand");
+        check(VersionExtras.of("3c10ec35c5ef4c3686b4053afb0e58e7").fps60.equals("DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"), "NieR's 60 fps");
+        String three = "010055D009F78000", key = "ab12 target=android";
+        File td = pack(packs, three, "89048449ba238c8cf565518b83bf02d3", "", "main"), s60 = new File(td, "fps60");
+        check(!game(reg, three).fps60Ready(), "prepared before there was a choice of 60");
+        s60.mkdirs(); Files.writeString(new File(td, "main.android.key").toPath(), key + "\n"); Files.writeString(new File(s60, "main.patched.bin").toPath(), "x");
+        Files.writeString(new File(s60, "main.android.key").toPath(), key + " variant=fps60 0123456789abcdef\n");
+        check(Profile.of(three).fps60Ready(), "its 60 fps main is there");
+        Files.writeString(new File(td, "main.android.key").toPath(), "cd34 target=android\n");
+        check(!Profile.of(three).fps60Ready(), "one left from another rewriter or file is not used");
         check(!p.dlss, "no DLSS seen yet"); Profile.dlssSeen(star); check(Profile.of(star).dlss && !Profile.of(few).dlss, "seen: its upscaler's modes from now on");
         File other = pack(new File(t, "elsewhere"), star, "00112233445566778899aabbccddeeff", "", "main");
         Profile.pack(star, other.getPath()); check(Profile.of(star).extras == null, "another version is started: the prepared known one has no say");
