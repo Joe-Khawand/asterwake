@@ -537,7 +537,7 @@
     X(DM_VK_SPARSE_COPIES,       0, restart, tex, "", 0, "1 resolves virtual buffer pages for texture uploads and readbacks") \
     X(DM_VK_SPARSE_DENSE_MB,     128.0, live, tex, "", 0, "=<MiB>: a sampled sparse-pool texture with no sparse residency image (its format has none, as no...") \
     X(DM_VK_SPARSE_LEVELS,       VKS_AT_USE, env, tex, "", 0, "=0: makes every sampled texture of a sparse pool an image at its full size, as before, instead of an image of...") \
-    X(DM_VK_SPARSE_RES,          VKS_AT_USE, env, tex, "", 0, "=0: makes large sampled textures of sparse pools dense images again instead of sparse residency images bound...") \
+    X(DM_VK_SPARSE_RES,          VKS_AT_USE, env, tex, "", 0, "0: large sampled textures of sparse pools are dense images instead of sparse residency images bound tile by tile; default 1, on an Adreno 740 with Turnip 0") \
     X(DM_VK_SPARSE_RES_MB,       32.0, live, tex, "", 0, "=<MiB>: the size from which a sampled sparse-pool texture's image (from its base level) is a sparse residency...") \
     X(DM_VK_SPARSE_ROOM_MB,      80, live, tex, "", 0, "=<MiB>: the free memory a sparse bind batch waits for, a short while at most; 0 never waits") \
     X(DM_VK_SPARSE_ROOM_MS,      400.0, live, tex, "", 0, "=<ms>: the longest one sparse bind batch waits for DM_VK_SPARSE_ROOM_MB") \
