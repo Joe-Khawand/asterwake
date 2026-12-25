@@ -665,7 +665,8 @@ final class GroupsHome extends FrameLayout {
             return;
         }
         Item i = now;
-        if (i.ti != null && !i.ti.work && i.ti.st.hasOnClickListeners()) line.setOnClickListener(v -> i.ti.st.performClick());
+        // (an update: its words come before what a tap on them does, and this runs in between)
+        if (i.ti != null && !i.ti.work && (i.ti.st.hasOnClickListeners() || a.updating(i.ti.st))) line.setOnClickListener(v -> i.ti.st.performClick());
         set(more, Tx.s(i.ready ? R.string.groups_options : R.string.home_more));
         more.setOnClickListener(v -> { if (i.ti != null && !i.ti.work) a.manage(i.g); else if (i.ti != null && i.ready) a.manage(i.g); else details(i); });
         boolean work = i.ti != null && i.ti.work;
@@ -689,10 +690,14 @@ final class GroupsHome extends FrameLayout {
 
     /** The button on the row of a game that can be played: its update's, as the large button is Play */
     private void work(Item i) {
+        if (paused(i)) { i.ti.st.performClick(); return; }   // asks to resume it
         if (!i.ti.work) { doFirst(i); return; }
         TextView go = Ondevice.goButton();
         if (go != null) go.performClick();
     }
+
+    /** An update the player paused, of a game whose job the launcher does not show (it remembers another's) */
+    private static boolean paused(Item i) { return i.ti != null && !i.ti.work && (MainActivity.kindOf(i.ti.st) & MainActivity.ST_PAUSED) != 0; }
 
     /** Do this first: the game goes to the front of those that wait */
     private void doFirst(Item i) {
@@ -733,7 +738,7 @@ final class GroupsHome extends FrameLayout {
         Slab.Btn b = touch.get(i.id);
         if (b == null) return;
         TextView go = work ? Ondevice.goButton() : null;
-        set(b, go != null ? go.getText() : i.first ? Tx.s(R.string.groups_first) : "");
+        set(b, go != null ? go.getText() : i.first ? Tx.s(R.string.groups_first) : paused(i) ? Tx.s(R.string.prepare_resume) : "");
         b.setVisibility(b.length() == 0 ? GONE : VISIBLE);
         i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }

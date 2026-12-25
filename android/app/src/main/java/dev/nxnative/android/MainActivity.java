@@ -742,7 +742,7 @@ public final class MainActivity extends Activity {
      */
     // What a tile's state is, as a value the launcher compares (the words are in the app's language and never matched): ST_SOFT "Ready · note" (a light veil),
     // ST_WORKING something is being made (the moving bar), ST_HIDDEN nothing to say (Ready, Checking…). No flag: the veil with its words (needs preparing, a problem)
-    static final int ST_SOFT = 1, ST_WORKING = 2, ST_HIDDEN = 4, ST_UPDATE = 8;   // ST_UPDATE: the game still needs an update
+    static final int ST_SOFT = 1, ST_WORKING = 2, ST_HIDDEN = 4, ST_UPDATE = 8, ST_PAUSED = 16;   // ST_UPDATE: the game still needs an update; ST_PAUSED: the player paused it
 
     /** Sets a tile's state words and colour and remembers the kind of state it is (ST_*) */
     private static void state(TextView t, CharSequence words, int colorRes, int kind) {
@@ -2080,6 +2080,15 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** The update the player paused of a game that can be played, also while the launcher remembers another game's job; null: none. One that stopped for another reason may start again by itself */
+    private Job pausedUpdate(Game g) {
+        File f = updateOf(g) == null ? new File(g.gameDir) : updateOf(g);
+        try {
+            Job j = stoppedJob(f, Edition.preparesFirst(this, f) ? DumpLayout.programId(f, 1) : g.titleId);   // the job is named after the version that is prepared (Ondevice.picked)
+            return j != null && (j.gpuUserPaused() || "paused".equals(j.state()) && "user".equals(j.reason())) ? j : null;
+        } catch (IOException e) { return null; }   // (the card's check says what is wrong with the file)
+    }
+
     /** The card's state, checked off the main thread (NSO headers, the stamp, and for a ready pack the rewriter's key, which hashes the modules) */
     private void check(Game card, TextView st, Ui.Action play, LinearLayout info, TileInfo tile) {
         new Thread(() -> {
@@ -2096,6 +2105,7 @@ public final class MainActivity extends Activity {
             if (plays) try { waits = BuildCheck.update(Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { /* problem says it */ }
             if (waits >= 0) updates.add(g.gameDir); else updates.remove(g.gameDir);
             boolean update = plays && updateOf(g) != null;
+            Job paused = plays ? pausedUpdate(g) : null;
             boolean inside = waits >= 0;   // the app's own updates of the pack read the newest version of this file: they would make that one, not this pack's
             Boolean ok = null;
             if (!inside && (problem == null || problem.onDemand || problem.playable || problem.legacy))
@@ -2135,10 +2145,16 @@ public final class MainActivity extends Activity {
                     File pack = new File(g.packDir);
                     boolean offer = !Prefs.shaderUpdateDismissed(this, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN) && Ondevice.verifyText(pack) == null
                             && (Pack.shadersKnownStale(pack, g.titleId) || !Pack.shaderLayerFills(pack, g.titleId, Prefs.layerEnv(this, g.titleId)));
-                    if (offer) state(st, GroupsHome.playNow(Tx.s(R.string.state_offer)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                    if (offer) {
+                        state(st, GroupsHome.playNow(Tx.s(R.string.state_offer)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                        st.setOnClickListener(v -> updateShaders(g));
+                    }
                     else state(st, Tx.s(R.string.home_ready), R.color.bn_leaf, ST_HIDDEN);
                 }
-                else if (problem.legacy) state(st, Tx.s(R.string.home_ready_shaders_need_one_update), R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                else if (problem.legacy) {
+                    state(st, Tx.s(R.string.home_ready_shaders_need_one_update), R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                    st.setOnClickListener(v -> updateShaders(g));
+                }
                 else state(st, problem.label, problem.prepare || problem.anyway ? R.color.bn_accent : R.color.bn_danger, problem.working ? ST_WORKING : 0);
                 if (problem != null && !problem.playable && !problem.legacy && !problem.onDemand && (!problem.reason.isEmpty() || !problem.detail.isEmpty())) {   // why, and what the chip does, behind a badge
                     TextView why = Ui.warnChip(this, Tx.s(R.string.home_why), problem.label, problem.reason);
@@ -2182,6 +2198,11 @@ public final class MainActivity extends Activity {
                 }
                 if (problem != null && problem.lost && !lacksAccess(g) && Ondevice.autoRepair(this, new File(g.gameDir), new File(g.packDir)))
                     state(st, GroupsHome.after(this, g.titleId, false, false), R.color.bn_accent, ST_WORKING);
+                if (paused != null && !Ondevice.shows(g) && !Ondevice.liningUp(this, paused.dump())) {   // it goes on from there: a tap asks to resume it
+                    state(st, GroupsHome.playNow(Tx.s(R.string.state_update_paused, GroupsHome.percent((float) paused.overall()))), R.color.bn_accent, ST_SOFT | ST_UPDATE | ST_PAUSED);
+                    st.setOnClickListener(v -> { if (!needAccess(paused.dump())) Ondevice.prepare(this, paused.dump(), false); });
+                    return;
+                }
                 if (!Boolean.FALSE.equals(code)) return;
                 // The app's own pack whose code older tools made (an APK update changed the rewriter or the profile's patches): updated in the background, no question;
                 // the card says so like a shader update. Play stays on: the new code is swapped in only when the rewrite is complete
