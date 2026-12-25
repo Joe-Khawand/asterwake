@@ -64,7 +64,12 @@ final class GameCopy {
     /** Goes on with a copy that the end of the app cut off, and lists one that was finished while no Home was there */
     static void resume(MainActivity a) {
         SharedPreferences s = state(a);
-        String uri = s.getString("uri", null);
+        String uri = s.getString("uri", null), failed = s.getString("failed", null);
+        if (failed != null && !running) {   // while no Home was there to say it
+            s.edit().clear().commit();
+            a.error(Tx.s(R.string.err_not_copied, failed));
+            return;
+        }
         if (uri == null) return;
         if (running) {
             a.getWindow().getDecorView().postDelayed(() -> { if (!a.isDestroyed()) resume(a); }, 1000);
@@ -99,7 +104,7 @@ final class GameCopy {
         return true;
     }
 
-    private static final class Item { final Uri uri; final String rel; final long size; Item(Uri u, String r, long s) { uri = u; rel = r; size = s; } }
+    private static final class Item { final Uri uri; final String rel; final long size, changed; Item(Uri u, String r, long s, long c) { uri = u; rel = r; size = s; changed = c; } }
 
     private static void start(MainActivity a, Uri u, boolean tree) {
         if (running) { a.error(Tx.s(R.string.prepare_a_copy_is_already_running)); return; }
@@ -112,7 +117,7 @@ final class GameCopy {
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         running = here = true;
         SharedPreferences state = state(a);
-        boolean goOn = u.toString().equals(state.getString("uri", null)), sure = goOn && state.getInt("boots", -2) == boots(a);
+        boolean goOn = u.toString().equals(state.getString("uri", null)), sure = goOn && boots(a) >= 0 && state.getInt("boots", -2) == boots(a);
         if (!goOn) state.edit().clear().putString("uri", u.toString()).putBoolean("tree", tree).commit();
         state.edit().putInt("boots", sure ? boots(a) : -2).commit();   // not sure stays so until all that was there has been compared
         new Thread(() -> {
@@ -130,8 +135,16 @@ final class GameCopy {
                     if (name == null) throw new IOException("the file has no name the app can use");
                     if (Nup.extOf(name) == null && !PickedPath.importArchive(name))
                         throw new IOException(Tx.s(R.string.home_pick_dump_archive));
-                    items.add(new Item(u, "", size(cr, u)));
+                    items.add(new Item(u, "", size(cr, u), changed(cr, u)));
                 }
+                StringBuilder all0 = new StringBuilder();
+                java.util.Set<String> names = new java.util.HashSet<>();
+                for (Item i : items) {
+                    if (!names.add(i.rel)) throw new IOException("two files are named " + i.rel);
+                    all0.append(i.rel).append('/').append(i.size).append('/').append(i.changed).append('\n');
+                }
+                String what = Nsp.hex(Nup.sha256().digest(all0.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)), 0);
+                boolean same = goOn && what.equals(state.getString("what", null));   // the original changed since: the copy starts again
                 File dest = new File(games, name), part = CopyPlan.partOf(dest);
                 partF = part;
                 if (dest.exists() || Game.load(a).stream().anyMatch(g -> GameList.canon(g.gameDir).equals(GameList.canon(dest.getPath()))
@@ -139,7 +152,7 @@ final class GameCopy {
                     throw new IOException("a copy named " + name + " is already in the app (" + dest + Tx.s(R.string.prepare_remove_that_game_with_its));
                 long total = 0; for (Item i : items) total += Math.max(0, i.size);
                 if (!games.isDirectory() && !games.mkdirs()) throw new IOException("cannot make " + games);
-                if (!goOn) { deleteTree(part); state.edit().putInt("boots", boots(a)).commit(); }   // a copy of this name cut before
+                if (!same) { deleteTree(part); state.edit().putInt("boots", boots(a)).putString("what", what).remove("best").commit(); }   // a copy of this name cut before
                 state.edit().putString("part", part.getPath()).commit();
                 long there = 0; for (Item i : items) there += (tree ? new File(part, i.rel) : part).length();
                 String fit = CopyPlan.fits(Math.max(0, total - there), games.getUsableSpace());
@@ -149,7 +162,7 @@ final class GameCopy {
                     File out = tree ? new File(part, i.rel) : part;
                     File parent = out.getParentFile();
                     if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("cannot make " + parent);
-                    long wrote = CopyPlan.copy(() -> cr.openInputStream(i.uri), out, i.size, !goOn || sure, () -> cancel[0], n -> {
+                    long wrote = CopyPlan.copy(() -> cr.openInputStream(i.uri), out, i.size, !same || sure, () -> cancel[0], n -> {
                         copied[0] += n;
                         if (copied[0] >= state.getLong("best", 0) + FURTHER) state.edit().putLong("best", copied[0]).remove("tries").apply();
                         if (copied[0] - shown[0] <= (64L << 20)) return;
@@ -166,14 +179,13 @@ final class GameCopy {
                 Prefs.of(a).edit().putString("copied_from_" + dest.getName(), u.toString()).commit();   // where the copy came from (a later copy can read it again)
             } catch (IOException | RuntimeException e) {
                 err = e.getMessage();
-                state.edit().clear().commit();
+                state.edit().clear().putString("failed", String.valueOf(err)).commit();
                 if (partF != null) deleteTree(partF);
-            } finally {
-                running = false;
             }
             File game = done; String why = err;
             a.runOnUiThread(() -> {
                 a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                running = false;   // here, so that no other Home takes the same copy meanwhile
                 if (a.isDestroyed()) return;   // the next Home lists it (resume)
                 state.edit().clear().commit();
                 d.dismiss();
@@ -192,7 +204,7 @@ final class GameCopy {
     private static void list(ContentResolver cr, Uri tree, String doc, String rel, List<Item> out, boolean[] cancel) throws IOException {
         Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc);
         String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE,
-                DocumentsContract.Document.COLUMN_SIZE};
+                DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED};
         try (Cursor c = cr.query(kids, cols, null, null, null)) {
             if (c == null) throw new IOException("cannot list " + (rel.isEmpty() ? "the folder" : rel));
             while (c.moveToNext()) {
@@ -201,7 +213,7 @@ final class GameCopy {
                 if (n == null) throw new IOException("a file in " + (rel.isEmpty() ? "the folder" : rel) + Tx.s(R.string.prepare_has_a_name_the_app) + c.getString(1));
                 String r = rel.isEmpty() ? n : rel + "/" + n;
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) list(cr, tree, id, r, out, cancel);
-                else out.add(new Item(DocumentsContract.buildDocumentUriUsingTree(tree, id), r, c.isNull(3) ? 0 : c.getLong(3)));
+                else out.add(new Item(DocumentsContract.buildDocumentUriUsingTree(tree, id), r, c.isNull(3) ? 0 : c.getLong(3), c.isNull(4) ? 0 : c.getLong(4)));
             }
         }
     }
@@ -215,6 +227,14 @@ final class GameCopy {
     private static long size(ContentResolver cr, Uri u) {
         try (Cursor c = cr.query(u, new String[] {OpenableColumns.SIZE}, null, null, null)) {
             return c != null && c.moveToFirst() && !c.isNull(0) ? c.getLong(0) : 0;
+        }
+    }
+
+    /** When a picked file was last changed, 0 when its provider does not say */
+    private static long changed(ContentResolver cr, Uri u) {
+        try (Cursor c = cr.query(u, null, null, null, null)) {
+            int i = c != null && c.moveToFirst() ? c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED) : -1;
+            return i < 0 || c.isNull(i) ? 0 : c.getLong(i);
         }
     }
 

@@ -614,6 +614,21 @@ class Formats(fx.Base):
         ended, said = self.line(games)
         self.assertEqual((ended, said, list(games.iterdir())), (False, ['given up'], []))
 
+    def test_giving_up_one_file_keeps_the_others(self):
+        parts = self.parts_of_a_game()
+        first, second = self.write('first.xci', parts['game.xci']), self.write('second.xci', bytes(xci(entries(fx.build('game', fx.TID + 0x10000, 0, fx.GAME0)))))
+        games = self.folder('stuck-two', {})
+        self.assertTrue(self.line(games, first, second, end=0)[0])
+        for start in range(3): self.assertTrue(self.line(games, end=0)[0])
+        said = self.line(games)[1]
+        self.assertEqual(said[:2], ['given up', 'makes second.xci'])
+        self.assertEqual(len(self.made(games, said)), 1)
+
+    def test_a_game_is_kept_when_the_line_cannot_be_written(self):
+        source = self.write('game.xci', self.parts_of_a_game()['game.xci'])
+        games = self.folder('full', {})
+        self.assertEqual(len(self.made(games, self.line(games, 'full', source)[1])), 1)
+
     def test_a_whole_folder_at_once(self):
         """Add game on a folder of games: each once, with its update and DLC, the ones that are read in place left as they are, a damaged one named; also when the app ends"""
         parts = self.parts_of_a_game()

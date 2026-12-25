@@ -136,13 +136,18 @@ public final class NspJvmTest {
             int[] left = {Integer.parseInt(a[4])};
             Runnable step = () -> { if (left[0]-- == 0) Runtime.getRuntime().halt(9); };
             Nsp.markEvery = 20000;
+            boolean full = a.length > 5 && a[5].equals("full");   // the storage is full once a game is made
             ImportLine line = new ImportLine(new File(a[1])) {
-                @Override void save() throws IOException { super.save(); step.run(); }
+                @Override void save() throws IOException {
+                    if (full && !made.isEmpty()) throw new IOException("No space left on device");
+                    super.save();
+                    step.run();
+                }
             };
             line.further = 1;
             java.util.List<File> inputs = new java.util.ArrayList<>();
             if (line.load(File::exists)) { if (!line.again()) System.out.println("given up"); }
-            else for (int i = 5; i < a.length; i++) {
+            else for (int i = full ? 6 : 5; i < a.length; i++) {
                 if (!new File(a[i]).isDirectory()) { inputs.add(new File(a[i])); continue; }
                 for (File f : PackFind.gamesIn(new File(a[i]))) {
                     boolean imports = GameInput.imports(f);
@@ -150,12 +155,12 @@ public final class NspJvmTest {
                     if (imports) inputs.add(f); else System.out.println("as it is " + f.getName());
                 }
             }
-            if (!inputs.isEmpty() || !line.waiting.isEmpty()) line.run(inputs, () -> false, (input, output, written) -> {
+            if (!inputs.isEmpty() || !line.waiting.isEmpty()) try { line.run(inputs, () -> false, (input, output, written) -> {
                 System.out.println("makes " + input.getName());
                 try (java.io.InputStream keys = Files.newInputStream(new File(a[2]).toPath())) {
                     return NspDump.convert(input, keys, null, app -> a[3].equals("-") ? null : new File(a[3]), app -> false, output, () -> false, n -> { written.accept(n); step.run(); }, -1, true);
                 }
-            }, (e, f) -> e.getMessage());
+            }, (e, f) -> e.getMessage()); } catch (IOException e) { if (!full) throw e; }
             for (File f : line.made) System.out.println("made " + f.getName());
             for (String s : line.problems) System.out.println("problem " + s);
             if (line.asks != null) System.out.println("asks for " + line.asks.getName());
