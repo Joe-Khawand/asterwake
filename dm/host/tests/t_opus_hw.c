@@ -171,6 +171,18 @@ int main(void) {
     munmap(pages, 2 * ps);
     CHECK(!opus_class_member(NULL, OPUS_VTBL) && !opus_class_member((const void *)0x100, OPUS_VTBL), "null and low addresses are not decoders");
 
+    // Calls out of order: each ended the game before. Unknown objects answer as ones that hold nothing; a second Initialize without a Finalize replaces the first
+    static uint8_t um[0x18], ud[0x30], u2[0x30]; samples = 5; c = 5;
+    CHECK(h_codec_HwOpusMgrFreeIo(um) == 0 && h_codec_HwOpusMgrTotalDec(um) == 0 && h_codec_HwOpusExecute(um) == 0, "a manager never made: no buffers, nothing to decode");
+    CHECK(h_codec_HwOpusMgrDecInit(ud, 48000, 2, 20000000, um) != 0, "a manager never made: a decoder on it fails");
+    CHECK(h_codec_HwOpusEnqueue(ud, &c, mp, sizeof mp) != 0 && !c && h_codec_HwOpusDequeue(ud, &samples, pcm, sizeof pcm) != 0 && !samples && !h_codec_HwOpusWaiting(ud) && !h_codec_HwOpusFrame(ud),
+          "a decoder never made: enqueue and dequeue fail, nothing waits");
+    r0 = resets; h_codec_HwOpusReset(u2); h_codec_HwOpusFini(u2); h_codec_HwOpusMsReset(u2);
+    CHECK(resets == r0 && !h_codec_HwOpusRate(u2) && !h_codec_HwOpusMsCh(u2) && h_codec_HwOpusMsDecode(u2, &c, &samples, pcm, sizeof pcm, pkt, sizeof pkt) != 0, "the older interface: the same");
+    CHECK(!h_codec_HwOpusMgrInit(um, ev, 48000, 2, 20000000, 2, 4, mbuf, sizeof mbuf) && !h_codec_HwOpusMgrDecInit(ud, 48000, 2, 20000000, um) && !h_codec_HwOpusEnqueue(ud, &c, mp, sizeof mp), "a decoder with a packet waiting");
+    CHECK(!h_codec_HwOpusMgrDecInit(ud, 48000, 1, 20000000, um) && h_codec_HwOpusMgrUsingDec(um) == 1 && h_codec_HwOpusMgrFreeIo(um) == 4 && h_codec_HwOpusCh(ud) == 1, "initialized again: one decoder, the new one, and its buffer back");
+    h_codec_HwOpusFini(ud); h_codec_HwOpusMgrFini(um);
+
     CHECK(atomic_load(&g_op_live) == 0, "the live decoder count of the log lines returns to 0 after both interfaces finalized");
     CHECK(atomic_load(&g_op_peak) <= 32767 && atomic_load(&g_op_fail) == 0, "the window figures hold no failure and no peak past 16 bits");
     printf("opus_hw: %d checks, %d failed\n", checks, fails);
