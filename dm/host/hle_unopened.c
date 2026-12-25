@@ -84,6 +84,32 @@ HLE_FORCE("_ZN2nn3web13ShowSharePageEPNS0_20SharePageReturnValueERKNS0_16ShowSha
 NOTHING("_ZN2nn3err21ReportMultimediaErrorENS_6ResultERKN5movie25MultimediaTelemetryReportE", "error report: not sent", h_un_errReportMultimediaError)
 NOTHING("_ZN2nn3err15ReportNplnErrorENS_6ResultE", "error report: not sent", h_un_errReportNplnError)
 
+FAILS("_ZN2nn7account34LoadNetworkServiceLicenseInfoAsyncEPNS0_37AsyncNetworkServiceLicenseInfoContextERKNS0_10UserHandleE", "network service licence (cut): the request fails at once", h_un_accountLoadLicense)
+FAILS("_ZN2nn7account42NintendoAccountAuthorizationRequestContext9GetResultEv", "authorization result; always fails (hle_account.c)", h_un_accountNaGetResult)
+FAILS("_ZNK2nn7account42NintendoAccountAuthorizationRequestContext9GetResultEv", "authorization result; always fails (hle_account.c)", h_un_accountNaGetResultC)
+FAILS("_ZN2nn7account42NintendoAccountAuthorizationRequestContext12GetRawResultEv", "authorization result; always fails (hle_account.c)", h_un_accountNaGetRaw)
+FAILS("_ZNK2nn7account42NintendoAccountAuthorizationRequestContext12GetRawResultEv", "authorization result; always fails (hle_account.c)", h_un_accountNaGetRawC)
+TAKEN("_ZN2nn3ssl10InitializeEj", "as Initialize(): succeeds, creates no session (cut)", h_un_sslInitializeN)
+NOTHING("_ZN2nn2ec40ShowShopApplicationInformationForUpgradeENS_13ApplicationIdENS0_14UpgradeEditionE", "shop upgrade page, out of scope; no-op", h_un_ecUpgradeApp)
+NOTHING("_ZN2nn2ec40ShowShopApplicationInformationForUpgradeENS_13ApplicationIdENS0_14UpgradeEditionERKNS_7account10UserHandleE", "shop upgrade page, out of scope; no-op", h_un_ecUpgradeAppUser)
+
+// ---------- streamplay (GameShare): the host opens no session (hle_misc.c), so a session cannot be opened and there is no guest ----------
+FAILS("_ZN2nn10streamplay31OpenSessionWithMatchmakeSupportEPNS0_11SessionInfoERKNS0_15MatchmakeConfigE", "game sharing (cut): no session", h_un_stplOpen)
+FAILS("_ZN2nn10streamplay31OpenSessionWithMatchmakeSupportEPNS0_11SessionInfoERKNS0_15MatchmakeConfigENS0_18StreamingFrameRateE", "game sharing (cut): no session", h_un_stplOpenRate)
+FAILS("_ZN2nn10streamplay14StartStreamingEv", "game sharing (cut): no session", h_un_stplStart)
+FAILS("_ZN2nn10streamplay13GetGuestNsaIdEPNS_7account23NetworkServiceAccountIdENS0_7GuestIdE", "game sharing (cut): no guest", h_un_stplNsaId)
+FAILS("_ZN2nn10streamplay16GetGuestNicknameEPNS_7account8NicknameENS0_7GuestIdE", "game sharing (cut): no guest", h_un_stplNickname)
+FAILS("_ZN2nn10streamplay20GetGuestProfileImageEPmPvmNS0_7GuestIdE", "game sharing (cut): no guest", h_un_stplImage)
+NOTHING("_ZN2nn10streamplay12CloseSessionEv", "game sharing (cut): no session to close", h_un_stplClose)
+NOTHING("_ZN2nn10streamplay16SetLayerUserDataENS0_7GuestIdEm", "game sharing (cut): no guest", h_un_stplUserData)
+NOTHING("_ZN2nn10streamplay52SetLayerNextHdrExtendedContentLuminanceRangeMetadataENS0_7GuestIdEtt", "game sharing (cut): no guest", h_un_stplHdrExt)
+NOTHING("_ZN2nn10streamplay52SetLayerNextHdrStandardContentLuminanceRangeMetadataENS0_7GuestIdEtt", "game sharing (cut): no guest", h_un_stplHdrStd)
+NOTHING("_ZN2nn10streamplay30SetGuestTouchScreenOutputRangeEii", "game sharing (cut): no guest", h_un_stplTouchRange)
+NOTHING("_ZN2nn10streamplay33GetGuestAudioStreamFreeFrameCountENS0_7GuestIdE", "game sharing (cut): no guest's sound", h_un_stplAudioFree)
+NOTHING("_ZN2nn10streamplay35GetGuestAudioStreamFilledFrameCountENS0_7GuestIdE", "game sharing (cut): no guest's sound", h_un_stplAudioFilled)
+NOTHING("_ZN2nn10streamplay37GetGuestAudioStreamCapacityFrameCountEv", "game sharing (cut): no guest's sound", h_un_stplAudioCapacity)
+NOTHING("_ZN2nn10streamplay21WriteGuestAudioStreamENS0_7GuestIdEPKvi", "game sharing (cut): no guest's sound", h_un_stplAudioWrite)
+
 // ---------- settings, time ----------
 NOTHING("_ZN2nn8settings19GetTextToSpeechFlagEv", "text to speech off; keyboard layout: the host has one", h_un_settingsGetTextToSpeechFlag)
 NOTHING("_ZN2nn8settings29GetTextToSpeechVoiceTypeForUiEv", "text to speech off; keyboard layout: the host has one", h_un_settingsGetTextToSpeechVoiceTypeForUi)
