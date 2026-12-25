@@ -592,6 +592,18 @@ static void ask_back(void) {
     assert(!pages(0, alias, n)); now += 10 * S; assert(!ALLOC() && sdk_calls == 1);      // it brought little: left alone for a minute
     assert(!pages(0, alias, n)); now += 60 * S; assert(!ALLOC() && sdk_calls == 2 && g_alias_mapped == n && !t_ask);   // nothing to give back: the game does not see a failure
     now += 100 * S; assert(!ALLOC() && sdk_calls == 1 && !t_ask);            // pages mapped already need no memory: no refusal
+    // a quarter of RAM free, not yet short: only once per ASK_GROWN of growth, and only on a device of 12 GB or less
+    assert(ram_tight(11 * G, 2 * G) && !ram_tight(11 * G, 3 * G) && !ram_tight(15 * G, G) && !ram_tight(0, 0));
+    #define FRESH() (assert(!pages(0, alias, n)), now += 100 * S)
+    uint64_t grown = atomic_load(&g_alias_mapped); test_avail = 2 * G;
+    FRESH(); assert(!pages(1, alias + 0x1000000, c)); sdk_cached = c;
+    atomic_store(&g_ask_base, grown); assert(!ALLOC() && sdk_cached == c);               // no growth: left alone
+    FRESH(); atomic_store(&g_ask_base, g_alias_mapped - ASK_GROWN);                      // (the test's region is small: the mark moves instead of the mapped bytes; it wraps, as the sum does)
+    test_avail = 4 * G; assert(!ALLOC() && sdk_cached == c);                             // room
+    FRESH(); test_avail = 2 * G; assert(!ALLOC() && !sdk_cached && g_alias_mapped == n && atomic_load(&g_ask_base) == n);   // given back, the mark follows
+    FRESH(); assert(!pages(1, alias + 0x1000000, c)); sdk_cached = c; assert(!ALLOC() && sdk_cached == c);   // and it is not asked again until it grew
+    assert(!pages(0, alias + 0x1000000, c)); sdk_cached = 0; atomic_store(&g_ask_base, 0);
+#undef FRESH
     assert(!pages(0, alias, n) && !g_alias_mapped); test_total = test_avail = 0;
 #undef ALLOC
 }

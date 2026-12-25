@@ -771,7 +771,11 @@ static void ram_read(uint64_t *total, uint64_t *avail) {   // bytes; 0: not know
 static int ram_short(uint64_t total, uint64_t avail) {   // an eighth on a device of 12 GB or less (the texture cache's reserve under pressure, vka_texlimit.h), 512 MiB on a larger one, which runs well at 0.7 to 1 GB
     return total && avail < (total <= UINT64_C(12) << 30 ? total / 8 : UINT64_C(512) << 20);
 }
-static _Atomic uint64_t g_ask_next;
+// Between an eighth and a quarter of RAM free, on a device of 12 GB or less: asked once for every ASK_GROWN the game maps past what it had after the last time, so freed pages
+// never pile up beyond that while memory gets tight, and a game that no longer grows is left alone. Waiting for the eighth let Fire Emblem Fortune's Weave hold 5.5 to 6.3 GB where 4.7 were enough
+#define ASK_GROWN (UINT64_C(512) << 20)
+static int ram_tight(uint64_t total, uint64_t avail) { return total && total <= UINT64_C(12) << 30 && avail < total / 4; }
+static _Atomic uint64_t g_ask_next, g_ask_base;   // when to look again; mapped after the last refusal
 #ifndef POOL_RESERVE   // (t_svc_memory's pool is small)
 #define POOL_RESERVE ((int64_t)256 << 20)
 #endif
@@ -781,7 +785,8 @@ static int ask_back_due(uint64_t now) {
     static _Atomic int on = -1; if (on < 0) { const char *e = getenv("DM_MEM_ASK_BACK"); on = !(e && *e == '0'); }
     uint64_t next = atomic_load_explicit(&g_ask_next, memory_order_relaxed);
     if (!on || now < next || !atomic_compare_exchange_strong(&g_ask_next, &next, now + ASK_LOOK_NS)) return 0;
-    uint64_t total, avail; RAM_READ(&total, &avail); return ram_short(total, avail);
+    uint64_t total, avail; RAM_READ(&total, &avail);
+    return ram_short(total, avail) || (ram_tight(total, avail) && atomic_load(&g_alias_mapped) >= atomic_load(&g_ask_base) + ASK_GROWN);
 }
 // The pool really is full: the map was refused, the SDK gave back what it could, and AllocPhy_ still fails. Horizon ends there, and Unreal then stops the game ("Ran out of memory").
 // EVERSPACE's level load reaches the 3155 MiB its pool leaves in some starts (peaks of 2.97 to 3.08 GB in four that ran) and was refused in one, which closed. How much more such a start
@@ -814,7 +819,7 @@ static int alloc_phy(int (*sdk)(void *, void *, size_t), void *heap, void *p, si
     if (!refused) return r;
     if (r) r = alloc_phy_full(sdk, heap, p, n);   // nothing to give back
     uint64_t want = before + n, after = atomic_load(&g_alias_mapped), back = want > after ? want - after : 0;
-    atomic_store(&g_ask_next, now + (back >= ASK_USEFUL ? ASK_AGAIN_NS : ASK_USELESS_NS));
+    atomic_store(&g_ask_base, after); atomic_store(&g_ask_next, now + (back >= ASK_USEFUL ? ASK_AGAIN_NS : ASK_USELESS_NS));
     static _Atomic int said; if (atomic_fetch_add(&said, 1) < 16) LOGQ(mem, "[mem] the device is short of memory: the SDK's allocator gave back %.0f MiB the game had freed (DM_MEM_ASK_BACK)", back / 1048576.0);
     return r;
 }
