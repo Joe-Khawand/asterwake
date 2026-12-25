@@ -18,7 +18,6 @@ final class VersionExtras {
     // <table: dm/games/version_extras.py>
     private static final String[][] TABLE = {
         {"f5ab74b9d45f955de2dc91da8e039c57", "", "", "", "", "", "", "touch", "", ""},   // Taiko Risshiden V DX
-        {"89048449ba238c8cf565518b83bf02d3", "", "", "", "", "", "", "hand", "", ""},   // Fire Emblem: Three Houses
         {"9d08cadcbcc1cea428381745291f8bc2", "", "", "", "", "", "", "touch", "", ""},   // Super Mario Galaxy
         {"41eae379c103e9a512cfa931ba400e93", "", "", "", "", "", "", "touch", "", ""},   // Captain Toad: Treasure Tracker
         {"294d920907e888814f9040550861fdf5", "", "", "", "", "", "", "touch", "", ""},   // Balatro
@@ -55,25 +54,38 @@ final class VersionExtras {
         return null;
     }
 
-    private static final Map<String, String> BUILDS = new ConcurrentHashMap<>();
+    private static final Map<String, String[]> PACKS = new ConcurrentHashMap<>();
 
     /** The extras of the first of a game's packs that has some: pack.tsv names the main build it was made from */
     static VersionExtras ofPacks(File[] packs) {
         if (packs != null) for (File d : packs) {
-            File f = new File(d, "pack.tsv");
-            VersionExtras e = of(BUILDS.computeIfAbsent(f + "\t" + f.lastModified() + '\t' + f.length(), k -> mainBuild(f)));
+            VersionExtras e = of(facts(d)[0]);
             if (e != null) return e;
         }
         return null;
     }
 
-    private static String mainBuild(File pack) {
-        if (!pack.isFile()) return "";
-        try {
-            List<String> rows = Files.readAllLines(pack.toPath(), StandardCharsets.UTF_8);
-            for (String r : rows) { String[] c = r.split("\t"); if (c.length > 1 && c[0].equals("build") && c[1].startsWith("main=")) return c[1].substring(5).trim(); }
-        } catch (IOException | java.io.UncheckedIOException e) { /* not readable now: the game's own choices only */ }
-        return "";
+    /** Whether the preparation found the game's code using DLSS (pack.tsv's dlss row, dm/tools/dlss_use.py) */
+    static boolean dlss(File[] packs) {
+        if (packs != null) for (File d : packs) if (!facts(d)[1].isEmpty()) return true;
+        return false;
+    }
+
+    /** What a pack.tsv says that a game's choices follow: its main build ID, its dlss row; empty: not there */
+    private static String[] facts(File dir) {
+        File f = new File(dir, "pack.tsv");
+        return PACKS.computeIfAbsent(f + "\t" + f.lastModified() + '\t' + f.length(), k -> {
+            String[] v = {"", ""};
+            if (f.isFile()) try {
+                List<String> rows = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
+                for (String r : rows) {
+                    String[] c = r.split("\t");
+                    if (c.length > 1 && c[0].equals("build") && c[1].startsWith("main=")) v[0] = c[1].substring(5).trim();
+                    if (c.length > 1 && c[0].equals("dlss")) v[1] = c[1].trim();
+                }
+            } catch (IOException | java.io.UncheckedIOException e) { /* not readable now: the game's own choices only */ }
+            return v;
+        });
     }
 
     /** The cheat file of a pack (Cheats.packFile), or the one known for this build, put where a pack has it; null when there is none */

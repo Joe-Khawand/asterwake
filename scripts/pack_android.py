@@ -43,6 +43,8 @@ from rewriter_source import canonical
 import game
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 import dmsh_chain
+sys.path.insert(0, str(REPO / 'dm/tools'))
+from dlss_use import uses_dlss
 
 REWRITER = ('patch_nso.py', 'nso.py', 'nso_code.py', 'nso_asm.py', 'nso_match.py', 'sdk_patches.py', 'engine_patches.py', 'jump_solver.py', 'ue_cvar.py', 'ue_malloc.py', 'fps_target.py',
             'ue_region.py', 'loader_census.py', 'monolith_fps.py', 'ue_fixed_rate.py', 'unity_fps.py', 'unity_bucket.py', 'movie_network.py', 'ue_ring.py', 'snowdrop_pools.py',
@@ -1341,13 +1343,15 @@ def main():
         scenes = scene_overlays(g, romfs, out)
         top = split.path.parent if split else folder.parent if pack_dump.nup.is_nup(folder) else folder
         rel = lambda p: p.relative_to(top).as_posix()
+        # the launcher offers the DLSS upscaler's choices from the first start on (VersionExtras.dlss); only a title of the Switch 2 (040...) can have it
+        dlss = f'{app:016X}'.startswith('04') and any(uses_dlss((out / f'{m}.patched.bin').read_bytes()) for m in mods if m not in ('rtld', 'sdk'))
         rows = [('format', str(FORMAT)), ('title_id', f'{app:016X}'), ('name', g.get('name', '')), ('version', str(ver)), ('target', 'android'),
                 ('modules', ' '.join(mods)), *[('build', f'{m}={ids[m]}') for m in mods],
                 *[('source_build', r[0]) for r in g.values('source_build') if generated], ('romfs', rel(romfs)),
                 *[('aoc', f'{pack_dump.dlc_index(tid, app)}\t{rel(p)}') for tid, p in sorted(dlc.items())],
                 # program n > 0: which program it is, the application (its save and add-ons), and each program index's RomFS (DM_ROMFS_PROGRAM_<i>: 0 is the game's, "conorig")
                 *([('program', str(a.program)), ('application', f'{app0:016X}'), ('romfs_program', f'0\t{rel(conorig)}'), ('romfs_program', f'{a.program}\t{rel(romfs)}')] if a.program else []),
-                *([('shaders', shaders.relative_to(out).as_posix())] if shaders else []), *[('scene_res', f'{n}\t{p}') for n, p in scenes], ('packer', commit()), *([('made_by', a.made_by)] if a.made_by else [])]
+                *([('shaders', shaders.relative_to(out).as_posix())] if shaders else []), *[('scene_res', f'{n}\t{p}') for n, p in scenes], *([('dlss', '1')] if dlss else []), ('packer', commit()), *([('made_by', a.made_by)] if a.made_by else [])]
         stage('writing the pack\'s list of files')
         if split:
             try: split_source.write_mount(split, out)

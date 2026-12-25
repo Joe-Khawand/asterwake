@@ -739,7 +739,7 @@ final class Profile {
         java.util.regex.Matcher main = java.util.regex.Pattern.compile("(?:^| )main=([0-9a-f]{32})").matcher(builds);
         VersionExtras e = p.extras = main.find() ? VersionExtras.of(main.group(1)) : VersionExtras.ofPacks(packDirs(id));
         if (e != null) { p.resolution = e.resolution; p.drs = e.drs; p.scenes = e.scenes; p.variants = e.variants; p.cheats = !e.cheats.isEmpty(); }   // offered; the game's own until picked (Prefs.picked)
-        p.dlss = new File(new File(registry, id), "dlss").isFile();   // seen while it ran (dlssSeen)
+        p.dlss = VersionExtras.dlss(packDirs(id)) || new File(new File(registry, id), "dlss").isFile();   // found in its code by the preparation, or seen while it ran (dlssSeen)
         p.gamesDir = games;
         p.buildKey = games == null ? null : games.getParentFile().getName();
         return p;

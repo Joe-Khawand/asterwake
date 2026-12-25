@@ -51,11 +51,15 @@ public final class VersionExtrasJvmTest {
         p = game(reg, star);
         check(p.extras.sizes.equals("518400/1440000") && p.scenes.split(";").length == 4 && !p.hasResolution() && p.shapes().isEmpty(), "Star Fox's scene sizes");
         VersionExtras smg = VersionExtras.of("9d08cadcbcc1cea428381745291f8bc2"), th = VersionExtras.of("89048449ba238c8cf565518b83bf02d3");
-        check(smg.touch && !smg.inHand && th.inHand && !th.touch, "in hand for touch keeps the docked size, Three Houses takes the smaller one");
+        check(smg.touch && !smg.inHand && th == null, "in hand for touch keeps the docked size; Three Houses at its own 30 fps needs no smaller one");
         check(!p.dlss, "no DLSS seen yet"); Profile.dlssSeen(star); check(Profile.of(star).dlss && !Profile.of(few).dlss, "seen: its upscaler's modes from now on");
         File other = pack(new File(t, "elsewhere"), star, "00112233445566778899aabbccddeeff", "", "main");
         Profile.pack(star, other.getPath()); check(Profile.of(star).extras == null, "another version is started: the prepared known one has no say");
         Profile.pack(star, null); check(Profile.of(star).extras != null, "none named: as before");
+        Files.delete(new File(new File(reg, star), "dlss").toPath()); check(!Profile.of(star).dlss, "a pack without a dlss row");
+        Files.writeString(new File(other, "pack.tsv").toPath(), "format\t1\nbuild\tmain=00\ndlss\t1\n");
+        Profile.pack(star, other.getPath()); check(Profile.of(star).dlss, "the preparation found DLSS in the code: its choices are there before the first start");
+        Profile.pack(star, null);
         TreeMap<String, String> mods = new TreeMap<>();
         mods.put("main", "00112233445566778899aabbccddeeff"); mods.put("sdk", "00112233445566778899aabbccddeeff");
         check(Profile.register(new File(t, "dump"), dkb, "A game", 1, mods).extras == null, "the version named by the import decides, not another pack of the game");

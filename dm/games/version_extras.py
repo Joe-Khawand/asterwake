@@ -25,8 +25,9 @@ KINDS = SHAPE | {34, 41}           # and OBS_MTF_SIZE (a scene smaller than the 
 SIZES = {'9ede03836568bcd34434dfc29bc61e04': '1327104/2073600',   # Kirby Air Riders: 1536x864, 1920x1080 (logs of Dev 813)
          'e76e60ef4fe21decb40223b5de5e6396': '518400/230400',     # Fast Fusion: 960x540, 640x360 (its README, The Picture)
          'a7730d0f74d168d90422354c8317f76f': '518400/1440000'}    # Star Fox: 1920x1080 at 0.5 docked and 0.833 in hand (its README, The Picture)
-HAND = {'89048449ba238c8cf565518b83bf02d3',   # Three Houses: 1280x720 for speed (its game.tsv)
-        'db93b0125f4850601d61c3edde012f8e'}   # Fortune's Weave: 960x540 to 1920x1080 and the light graphics (its README, Android)
+# (Three Houses is in hand in its profile to hold the 60 fps its patches make of the game's 30: without them its 1920x1080, about 17.4 ms of GPU time on an Adreno 740, has 33 ms)
+SPEED = {'89048449ba238c8cf565518b83bf02d3'}
+HAND = {'db93b0125f4850601d61c3edde012f8e'}   # Fortune's Weave: 960x540 to 1920x1080 and the light graphics (its README, Android)
 BEGIN, END = '    // <table: dm/games/version_extras.py>\n', '    // </table>\n'
 
 
@@ -61,6 +62,7 @@ def start(g, main):
     if main in SIZES: return SIZES[main]
     if any(r[0] == main for r in g.values('window_fn')): return next((r[0] for r in g.values('android_window')), '1920x1080')   # the launcher's default, Prefs.WINDOW_DEFAULT
     if main in HAND: return 'hand'
+    if main in SPEED: return ''
     # its profile has it in hand for its touch screen: so from the first frame, at the docked picture's size where the game takes that; with Boost the host finds the game out itself (hle_oe.c dm_oe_linked), and graphics_scale rows are Fast, Sharp and Handheld
     return 'touch' if g.get('op_mode', '') == 'handheld' and not g.values('perf_mode') and not g.values('graphics_scale') else ''
 
