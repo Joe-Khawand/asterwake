@@ -310,8 +310,8 @@ int main(void) {
       unsetenv("DM_OPMODE"); unsetenv("DM_GRAPHICS_SCALE"); unsetenv("DM_SCENE_HOLD"); unsetenv("DM_AUTO_FILE");
       #define START() (reset(), g_opmode = -1, g_gfx_scale = -1, g_auto_hold = -1, g_auto_open = -1, g_auto_small = -1, h_oe_SetOpModeNtf(1), h_oe_GfxScaleNotify(1), dm_opmode())
       #define DRAIN() while (h_oe_TryPopMsg(&(uint32_t){0})) {}
-      static double now; static long full, small;   // the game's scene by size; it follows a change at once
-      #define SCENE() (dm_opmode() ? full : small)
+      static double now; static long full, small, hand;   // the game's scene by size; it follows a change at once
+      #define SCENE() (dm_opmode() ? full : hand && !h_oe_GfxScale() ? hand : small)   // hand 0: the game ignores the scale
       #define SHOW(n) for (int i_ = 0; i_ < (n); i_++) dm_auto_frame(now += 1000 / 60.0, SCENE())
       #define BLACK(n) for (int i_ = 0; i_ < (n); i_++) dm_auto_frame(now += 1000 / 60.0, 0)
       #define PLAY() do { g_test_stick = 1; SHOW(400); g_test_stick = 0; } while (0)
@@ -332,8 +332,18 @@ int main(void) {
       unlink(f); full = 1536 * 864; small = 1920 * 1080; START(); SHOW(20); CHECK(IS_SMALL() && empty(), "not sure yet"); SHOW(20); CHECK(IS_FULL() && !empty(), "Fast draws a large title (Kirby Air Riders): Sharp within a second");
       SHOW(60); PLAY(); CHECK(IS_FULL() && ROOM() == 0, "Sharp draws less: it stays"); SAME(1, "Kirby");
       unlink(f); full = 2560 * 1440; START(); SHOW(80); CHECK(IS_SMALL(), "Sharp draws more (Red Dead Redemption): back within a second"); PLAY(); CHECK(IS_SMALL(), "and it stays"); SAME(0, "Red Dead");
-      unlink(f); full = 768 * 432; small = 640 * 360; START(); SHOW(80); PLAY(); CHECK(IS_FULL(), "small already: Sharp"); SAME(1, "a small scene");
-      unlink(f); full = 1920 * 1080; START(); SHOW(80); PLAY(); CHECK(IS_FULL(), "a tiny Fast scene does not win against 1920x1080 (Fast Fusion)"); SAME(1, "tiny");
+      unlink(f); full = 768 * 432; small = 640 * 360; START(); SHOW(260); PLAY(); CHECK(IS_FULL(), "small already: Sharp"); SAME(1, "a small scene");
+      unlink(f); full = 1920 * 1080; START(); SHOW(260); PLAY(); CHECK(IS_FULL(), "a tiny Fast scene does not win against 1920x1080 (Fast Fusion)"); SAME(1, "tiny");
+      // A scene too small at Fast: the handheld scale first
+      #define IS_HAND() (!dm_opmode() && h_oe_GfxScale() == 0)
+      unlink(f); full = 2048 * 1152; hand = 960 * 540; small = 640 * 360; START(); SHOW(40); CHECK(IS_HAND() && pop_is(300) && empty(), "Fast draws a tiny title (Fortune's Weave): the handheld scale within a second, one message"); SHOW(300); PLAY(); BLACK(5); CHECK(IS_HAND() && empty(), "large enough there: it stays, Sharp is not tried");
+      for (int m = 0; m < 2; m++) { START(); CHECK(IS_HAND(), "the next start has it from the first frame"); SHOW(80); for (int i = 0; i < 10; i++) { PLAY(); BLACK(5); } CHECK(IS_HAND() && empty(), "and keeps it, settled or not"); }
+      setenv("DM_AUTO_MODE", "fast", 1); START(); CHECK(IS_SMALL(), "the player's own Fast stays Fast"); setenv("DM_AUTO_MODE", "1", 1);
+      unlink(f); hand = 700 * 394; full = 1920 * 1080; START(); SHOW(200); CHECK(IS_FULL(), "still tiny there: Sharp"); DRAIN(); SHOW(80); PLAY(); SAME(1, "tiny at both scales");
+      unlink(f); hand = 1920 * 1080; full = 1536 * 864; START(); SHOW(200); CHECK(IS_FULL(), "large there: compared with Sharp, which draws less"); DRAIN(); PLAY(); SAME(1, "large at the handheld scale");
+      unlink(f); full = 3840 * 2160; START(); SHOW(200); CHECK(IS_HAND(), "Sharp draws more: back to the handheld scale, not to the tiny one"); DRAIN(); PLAY(); START(); CHECK(IS_HAND(), "and at the next start");
+      unlink(f); hand = 960 * 540; full = 1920 * 1080; START(); g_ntf_gfxscale = 0; SHOW(80); CHECK(IS_FULL(), "a game that does not listen for the scale: Sharp at once"); DRAIN();
+      unlink(f); START(); g_test_stick = 1; SHOW(100); g_test_stick = 0; CHECK(IS_SMALL() && empty(), "a tiny scene first in play: nothing jumps"); BLACK(5); CHECK(IS_HAND(), "changed behind the loading screen"); DRAIN(); hand = 0;
       unlink(f); full = small = 1920 * 1080; START(); SHOW(60); CHECK(IS_FULL(), "compared"); SHOW(300); CHECK(IS_SMALL(), "the same in both: Fast again"); SAME(0, "one size");
       unlink(f); full = 1536 * 864; small = 1280 * 720; START(); SHOW(60); PLAY(); small = 1920 * 1080; PLAY(); CHECK(IS_SMALL() && empty(), "a large scene first in play: nothing jumps"); BLACK(5); CHECK(IS_FULL(), "changed behind the loading screen"); SHOW(60); PLAY(); SAME(1, "found in play");
       unlink(f); small = 1280 * 720; START(); for (int m = 0; m < 10; m++) PLAY(); small = 1920 * 1080; PLAY(); BLACK(5); PLAY(); CHECK(IS_SMALL() && empty(), "settled after a minute of play: a large scene hours later changes nothing"); SAME(0, "settled");

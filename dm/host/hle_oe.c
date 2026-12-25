@@ -18,7 +18,7 @@ static _Atomic int g_opmode = -1;
 // there, though its pixels are not what costs the time (Ocarina of Time: 683x384 instead of 1536x864 docked, 569x320 instead of 960x540 handheld, for about 10 % of the GPU time).
 // Held, the game is told a small GPU time (vka_exec.c), so the scene keeps its largest level. 1 always, 0 never, auto (also the default of the automatic console mode) from the first
 // frame on, in games whose upscaler shows the scene's size (vka_scene_plain), and given back to the game once if it is only a little too slow, which a smaller scene can make up for.
-// What was learned is kept in DM_AUTO_FILE as "7 <hold> <next start Fast> <had room for Sharp> <scene pixels Sharp> <Fast> <windows of play at Fast> <without room> <settled: 1 Sharp, 2 Fast>" (the launcher's, one a
+// What was learned is kept in DM_AUTO_FILE as "7 <hold> <next start Fast> <had room for Sharp> <scene pixels Sharp> <Fast> <windows of play at Fast> <without room> <settled: 1 Sharp, 2 Fast> <Fast at the handheld scale: 1, 2 no larger there>" (the launcher's, one a
 // game, over game updates; Prefs.pictureNote reads the first four), else $DM_TEMP/auto-mode. Of a note with another first number, an earlier build's, only the hold counts
 static int auto_on(void) {   // 0 off, 1 the game's own, 2 Fast, 3 Sharp
     const char *e = getenv("DM_AUTO_MODE"); if (!e || getenv("DM_OPMODE") || getenv("DM_GRAPHICS_SCALE")) return 0;
@@ -37,9 +37,9 @@ static void auto_sizes(oa_size *k) {   // a version whose sizes are known (DM_AU
 static int auto_read(oa_size *k) {   // what earlier starts learned: the sizes; the hold (held without a note)
     *k = (oa_size){0}; FILE *f = auto_open("re"); if (!f) return 1;
     int s = 0, h = 1; oa_size v = {0};
-    int n = fscanf(f, "%d %d %*d %*d %ld %ld %d %d %d", &s, &h, &v.px[0], &v.px[1], &v.n, &v.tight, &v.set); fclose(f);
+    int n = fscanf(f, "%d %d %*d %*d %ld %ld %d %d %d %d", &s, &h, &v.px[0], &v.px[1], &v.n, &v.tight, &v.set, &v.hand); fclose(f);
     if (n < 1 || s < 0 || s > 7 || h < 0 || h > 2) return 1;
-    if (s == 7 && n >= 6 && v.px[0] >= 0 && v.px[1] >= 0 && v.n >= 0 && v.tight >= 0 && v.set >= 0 && v.set <= 2) *k = v;   // (six: a build before the seventh)
+    if (s == 7 && n >= 6 && v.px[0] >= 0 && v.px[1] >= 0 && v.n >= 0 && v.tight >= 0 && v.set >= 0 && v.set <= 2 && v.hand >= 0 && v.hand <= 2) *k = v;   // (six: a build before the seventh)
     return h;
 }
 #ifndef OE_SWITCH2
@@ -48,10 +48,11 @@ static int auto_read(oa_size *k) {   // what earlier starts learned: the sizes; 
 static int auto_note(oa_size *k) { int h = auto_read(k); auto_sizes(k); return h; }
 static int auto_keep(int hold, const oa_size *k) {
     FILE *f = auto_open("we"); if (!f) return 0;
-    fprintf(f, "7 %d %d %d %ld %ld %d %d %d\n", hold, oa_next(k, OE_SWITCH2), oa_room(k), k->px[0], k->px[1], k->n, k->tight, k->set); return !fclose(f);
+    fprintf(f, "7 %d %d %d %ld %ld %d %d %d %d\n", hold, oa_next(k, OE_SWITCH2), oa_room(k), k->px[0], k->px[1], k->n, k->tight, k->set, k->hand); return !fclose(f);
 }
 static int auto_judges(void) { return DM_GAME_OPMODE == 1 ? auto_on() : 0; }
 static _Atomic int g_auto_small = -1;
+static int auto_scale(void) { oa_size k; return auto_judges() == 1 && (auto_note(&k), k.hand == 1) ? 0 : 2; }   // Fast's graphics scale
 static int auto_small(void) {   // this start's picture, 1 Fast
     if (g_auto_small < 0) { oa_size k; int m = auto_judges(); g_auto_small = m == 2 || (m == 1 && (auto_note(&k), oa_next(&k, OE_SWITCH2))); }
     return g_auto_small;
@@ -331,7 +332,7 @@ static int gfx_setting(void) {
     if (v < 0) {
         const char *e = getenv("DM_GRAPHICS_SCALE");
         if (e && *e >= '0' && *e <= '2' && !e[1]) { v = *e - '0'; LOGQ(hle, "oe: graphics scale %d in every operation mode (DM_GRAPHICS_SCALE)", v); }
-        else { if (e && *e) LOG("[RED] DM_GRAPHICS_SCALE=%s: must be 0, 1 or 2; the scale follows the operation mode", e); v = auto_small() ? 2 : 3; }
+        else { if (e && *e) LOG("[RED] DM_GRAPHICS_SCALE=%s: must be 0, 1 or 2; the scale follows the operation mode", e); v = auto_small() ? auto_scale() : 3; }
         int exp = -1; atomic_compare_exchange_strong(&g_gfx_scale, &exp, v); v = g_gfx_scale;
     }
     return v;
@@ -395,6 +396,7 @@ int dm_auto_hold_judge(int clear, int scene_low) {
     return 1;
 }
 // Each shown frame and each window of scenes (vka_present.c, vka_perf.c: one thread): the sizes the game draws, and the change to the better one in the first start itself (oe_auto.h)
+void dm_oe_perfmode_notify(void);
 static oe_auto g_auto; static oa_size g_auto_kept; static _Atomic int g_auto_open = -1;   // 1 while the picture is the game's own (DM_AUTO_MODE=1); 0 once the player sets one in the panel
 #ifndef OE_STICK   // (t_oe has its own)
 __attribute__((weak)) int dm_pad_stick_held(void) { return 0; }   // hle_hid.c
@@ -466,9 +468,12 @@ static void auto_save(void) {
 }
 void dm_auto_frame(double now_ms, long scene) {
     if (!auto_open_now()) return;
-    const oa_size *k = &g_auto.k; int go = oa_frame(&g_auto, now_ms, scene, OE_STICK, OE_SWITCH2 && g_ntf_opmode);
+    const oa_size *k = &g_auto.k; int go = oa_frame(&g_auto, now_ms, scene, OE_STICK, OE_SWITCH2 ? !!g_ntf_opmode | (g_ntf_gfxscale || g_ntf_perfmode) << 1 : 0);
     if (k->px[0] != g_auto_kept.px[0] || k->px[1] != g_auto_kept.px[1] || k->set != g_auto_kept.set) auto_save();
-    if (go >= 0) { LOG("oe: picture %s from here on: its 3D scene is compared with the other size's", go ? "Fast" : "Sharp"); oe_state_set(!go, go ? 2 : 3, -1, 0); }   // (the scales these two start with: gfx_setting)
+    if (go < 0) return;
+    int hand = go && k->hand == 1; LOG("oe: picture %s from here on: its 3D scene is compared with the other size's", hand ? "Fast at the handheld scale" : go ? "Fast" : "Sharp");
+    oe_state_set(!go, hand ? 0 : go ? 2 : 3, -1, 0);   // (the scales these start with: gfx_setting)
+    if (hand) dm_oe_perfmode_notify();   // some games choose their sizes anew only at this one (Fortune's Weave)
 }
 void dm_auto_window(double gpu_ms, double asked_ms) {
     if (!auto_open_now()) return;
