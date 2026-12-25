@@ -126,7 +126,7 @@ static int vka_origin_ll(void) { return lower; }
 typedef struct { struct { int x,y; } offset; struct { unsigned width,height; } extent; } VkRect2D;
 typedef struct { const dmsh_vk_entry *e; const dmsh_vk_bind *b; int own_mod, memu; } vka_shader;
 """
-        code += draw[draw.index('static VkRect2D exclusive_rect('):draw.index("// A draw's Vulkan viewport")]
+        code += draw[draw.index('static VkRect2D exclusive_rect('):draw.index('// The viewport swizzle the shader has to do')]
         code += r"""
 int main(void) {
     p_exclusive box = {0, (9u<<16)|3, (13u<<16)|7};
@@ -291,7 +291,7 @@ int main(void) {
         code += draw[draw.index('int vka_state_op('):draw.index('    case OP_SET_TEX_POOL:')]
         code += draw[draw.index('    case OP_VIEWPORTS:'):draw.index('    case OP_DEPTH_RANGE:')]
         code += '    }\n    return 1;\n}\n'
-        start = draw.index('static VkViewport draw_viewport_i(')
+        start = draw.index('static uint32_t vp_swizzle(')
         code += draw[start:draw.index('\n', draw.index('static VkViewport draw_viewport(', start)) + 1]
         code += r"""
 // The attachmentless branch in rp_begin still needs an area for shader side effects.

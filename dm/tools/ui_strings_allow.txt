@@ -116,8 +116,10 @@ ondevice/java/dev/nxnative/android/PackService.java	 % and not charging
 ondevice/java/dev/nxnative/android/PackService.java	going on after the 
 ondevice/java/dev/nxnative/android/PackService.java	checking the previous version’s shaders for reuse
 ondevice/java/dev/nxnative/android/PackService.java	before it goes on
-ondevice/java/dev/nxnative/android/PackService.java	 times before it finished (most likely for memory); 
-ondevice/java/dev/nxnative/android/PackService.java	stopping: the step was ended by Android 
+ondevice/java/dev/nxnative/android/PackService.java	no finished shader search of this game: the whole preparation runs, not the code alone
+ondevice/java/dev/nxnative/android/PackService.java	 times inside the step, 
+ondevice/java/dev/nxnative/android/PackService.java	ended by Android (most likely for memory)
+ondevice/java/dev/nxnative/android/PackService.java	stopping: the pack process went 
 ondevice/java/dev/nxnative/android/PackService.java	a shader build of a game being played runs in this process: it is asked to stop after the shader in hand, and the job waits for it
 ondevice/java/dev/nxnative/android/PackService.java	the shader build ended: the job goes on
 ondevice/java/dev/nxnative/android/PackService.java	shader_map.tsv without 
