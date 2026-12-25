@@ -56,7 +56,8 @@ static int limit(void *unused) {
     if (stop && samples == 2) return 0;
     return samples == 4 ? 1 : 7;
 }
-static int vka_pso_prep_heavy(uint64_t k) { return k == 20; }
+static int vka_pso_prep_heavy(uint64_t k) { return k == 20 ? 2 : 0; }   // (2: alone)
+static int vka_shader_cs_short(void) { return 0; }   // (t_vk_nvn.c meshagain has the other case)
 static int vka_pso_prep_skip(uint64_t k) { return k == 22; }
 #define vka_pso_crash_skip(cs) 0
 static int group;

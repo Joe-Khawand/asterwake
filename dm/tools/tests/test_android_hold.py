@@ -61,8 +61,10 @@ static _Atomic int g_gate_slots_cs = 1; static _Thread_local int g_gate_cs;   //
 #define M_PURGE 0
 static int mallopt(int what, int v) { (void)what; (void)v; return 1; }   // (bionic's, not on the Mac)
 static int pso_overlap(void) { return 0; }
+static int long_alone(void) { return 1; }   // (Adreno: the hold for a long compile below; t_android_psogate.c has the other rule)
 enum { VK_DRIVER_ID_MESA_TURNIP = 18 };
-static struct { int cache_ctl, driver_id; } V;
+static struct { int cache_ctl, driver_id, memu; } V;
+static int vka_shader_cs_short(void) { return 0; }
 struct vka_shader; static uint32_t vka_hold_module_bytes(uint64_t k, const struct vka_shader *s) { (void)k; (void)s; return 0; }
 static int unf_retry_heavy(uint64_t k) { (void)k; return 0; }
 static int unf_retry_claim(uint64_t k, int tok) { (void)k; (void)tok; return 0; }
