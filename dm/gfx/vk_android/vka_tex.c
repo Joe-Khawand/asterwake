@@ -2248,7 +2248,25 @@ static uint64_t sparse_returned(void) {
     g_va_need = 0;   // rebuild from the live requests during this scan
     return space;
 }
+// DM_VK_IND_PEEK=5 (vka_draw.c ind_watch): what a scattered texture's upload read. A step of a streamed texture that is black for one frame shows here as zeros, and the upload
+// that puts it right as the next line of its serial. pending: bytes a GPU copy, fill or store not done yet will still write there, which this upload does not see. Caller holds g_tmu
+typedef struct { int on; uint64_t bytes, zero, pending; } sparse_seen;
+static void sparse_look(sparse_seen *s, const uint8_t *p, uint64_t mem, uint64_t n) {
+    uint64_t done = vka_done(), v;
+    s->bytes += n;
+    for (uint64_t i = 0; i + 8 <= n; i += 8) { memcpy(&v, p + i, 8); if (!v) s->zero += 8; }
+    for (uint64_t i = 0, k, phys; i < n; i += k) {
+        k = nvn_sparse_buffer_run(mem + i, n - i, &phys);
+        if (!k) { k = 4096 - ((mem + i) & 4095); continue; }
+        for (int j = 0; j < g_ngw; j++) {
+            const gw_t *w = &g_gw[j];
+            if ((w->fence && w->fence <= done) || w->hi <= phys || w->lo >= phys + k) continue;
+            s->pending += (w->hi < phys + k ? w->hi : phys + k) - (w->lo > phys ? w->lo : phys);
+        }
+    }
+}
 static int upload_sparse_parts(vka_img *im, VkCommandBuffer cb, uint64_t gen, uint64_t stamp, int all, int bind_only) {
+    extern int vka_ind_watch(void); sparse_seen seen = {.on = vka_ind_watch()};
     const nvn_texdesc *d = &im->d; const vka_fmt *f = &im->f; uint64_t mem = (uint64_t)(uintptr_t)im->mem;
     uint8_t *part = NULL, *bst = NULL; uint64_t cap = 0, up = 0, mapped = 0, zeroed = 0, staged = 0, lvl_bb = 0; unsigned nsub = 0, nzero = 0; uint32_t bst_cap = 0;
     int complete = 0, tiles_ok = 1;
@@ -2313,6 +2331,7 @@ static int upload_sparse_parts(vka_img *im, VkCommandBuffer cb, uint64_t gen, ui
                     if (so + sl > off + len) sl = off + len - so;
                     if (sl > cap) { free(part); cap = sl; if (!(part = malloc(cap))) { VRED("sparse texture serial %llu: copy of %llu bytes not allocated", (unsigned long long)im->serial, (unsigned long long)sl); goto out; } }
                     mapped += sl - nvn_sparse_copy(im->vpool, part, mem + so, sl);
+                    if (seen.on) sparse_look(&seen, part, mem + so, sl);
                     if (is_astc(f->vk)) astc_zero_blocks(part, sl);
                     // the deswizzler reads level lv of layer ly at its offset in the whole storage, and writes row y at y * pitch: part holds just this run's bytes
                     const uint8_t *src = (const uint8_t *)((uintptr_t)part - (uintptr_t)so);
@@ -2337,6 +2356,10 @@ static int upload_sparse_parts(vka_img *im, VkCommandBuffer cb, uint64_t gen, ui
     complete = cb && tiles_ok;
 out:
     free(part); free(bst);
+    static _Atomic int nseen;
+    if (seen.bytes && atomic_fetch_add(&nseen, 1) < 20000)
+        VLOG("ind watch: frame %llu texture serial %llu %ux%u format %#x levels %u+%u at %#llx: %s, %llu KiB read, %llu KiB zero, %llu KiB still to be written by the GPU", (unsigned long long)vka_frame(), (unsigned long long)im->serial,
+             d->width, d->height, d->format, im->base, im->levels, (unsigned long long)mem, all ? "all of it" : "what changed", (unsigned long long)seen.bytes >> 10, (unsigned long long)seen.zero >> 10, (unsigned long long)seen.pending >> 10);
     // Always logged (16 times): a call that staged more than 32 MiB, the cost of a sparse texture that goes by parts larger than what is mapped
     static _Atomic int nbig; if (staged > (32u << 20) && atomic_fetch_add(&nbig, 1) < 16)
         VLOG("sparse texture serial %llu %ux%ux%u layers %u levels %u+%u of %u format %#x target %d flags %#x: one upload staged %.1f MiB (%.1f deswizzled, %.1f MiB of pages mapped behind them; %.1f MiB of zero texels in all), bands of %llu bytes at its finest level (0: the whole level), %s, frame %llu",
