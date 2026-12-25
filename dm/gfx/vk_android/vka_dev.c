@@ -456,6 +456,8 @@ static int init_once(void) {
     V.multi_vp = f2.features.multiViewport; V.a2c = 1; V.vstores = f2.features.vertexPipelineStoresAndAtomics; V.fstores = f2.features.fragmentStoresAndAtomics; V.mesh = x_mesh && fmesh.meshShader; V.task = V.mesh && fmesh.taskShader;
     if (!f12.timelineSemaphore || !f13.dynamicRendering) { VRED("the device lacks timeline semaphores (%d) or dynamic rendering (%d)", f12.timelineSemaphore, f13.dynamicRendering); return 0; }
     V.cs_deriv = x_cderiv && fcd.computeDerivativeGroupQuads;   // (enabled with the rest of the chain)
+    V.nonuniform = !!f12.shaderUniformBufferArrayNonUniformIndexing | !!f12.shaderSampledImageArrayNonUniformIndexing << 1 | !!f12.shaderStorageBufferArrayNonUniformIndexing << 2 |
+        !!f12.shaderStorageImageArrayNonUniformIndexing << 3;   // (enabled with the rest of f12) vka_guestnu.h
     V.imageless = f12.imagelessFramebuffer;   // (enabled with the rest of f12)
     V.draw_count = f12.drawIndirectCount;
     V.minmax = f12.samplerFilterMinmax;   // (enabled with the rest of f12)

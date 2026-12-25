@@ -461,12 +461,15 @@ uint32_t *vka_gvk_second(const uint32_t *w, size_t n, size_t *out) {
     size_t e = at + LEN(w, at); memcpy(o, w, e * 4); o[at + 3] = 0; o[e] = 4u << 16 | OP_DECORATE; o[e + 1] = id; o[e + 2] = DEC_INDEX; o[e + 3] = 1;
     memcpy(o + e + 4, w + e, (n - e) * 4); *out = n + 4; return o;
 }
+#include "vka_guestnu.h"
 static VkResult module(VkDevice d, const uint32_t *w, size_t n, VkShaderModule *m) {
     VkShaderModuleCreateInfo c = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = n * 4, .pCode = w}; return DRV(vkCreateShaderModule)(d, &c, NULL, m);
 }
 typedef struct { size_t n; uint32_t w[]; } words_t;   // the version of a pixel shader for a two-source blend, kept until the module goes
 GVKB(vkCreateShaderModule, VkResult, VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out) {
-    (void)a; size_t n = ci->codeSize / 4, sn = 0; uint64_t fp = vka_fp_host(NULL); uint32_t *fix = vka_gvk_strides(ci->pCode, n, &n), *two = vka_gvk_second(fix ? fix : ci->pCode, n, &sn);
+    (void)a; size_t n = ci->codeSize / 4, sn = 0; uint64_t fp = vka_fp_host(NULL); uint32_t *fix = vka_gvk_strides(ci->pCode, n, &n), *nu = vka_gvk_nonuniform(fix ? fix : ci->pCode, n, V.nonuniform, &n);
+    if (nu) { free(fix); fix = nu; }
+    uint32_t *two = vka_gvk_second(fix ? fix : ci->pCode, n, &sn);
     VkResult r = module(d, fix ? fix : ci->pCode, n, out); words_t *k = !r && two ? malloc(sizeof *k + sn * 4) : NULL;
     if (k) { k->n = sn; memcpy(k->w, two, sn * 4); pthread_mutex_lock(&g_mu); free(nvn_hm_put(&g_modw, KEY(*out), k)); pthread_mutex_unlock(&g_mu); }
     if (!r) { uint64_t name = nvn_hm_hash(ci->pCode, (uint32_t)ci->codeSize) | 1; pthread_mutex_lock(&g_mu); nvn_hm_put(&g_modh, KEY(*out), (void *)(uintptr_t)name); pthread_mutex_unlock(&g_mu); }
