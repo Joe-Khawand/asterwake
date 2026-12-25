@@ -569,6 +569,7 @@ static void reported_lower(void) {
     assert(g_rep_total == half);
     uint64_t used = info(I_UsedNonSys);                                          // the read past the total: lifted
     assert(used == half + P && g_rep_total == DM_GAME_APP_POOL);
+    assert(info(I_AddressSpaceSize) == 1ull << 39 && !info(I_ShadowStackSize) && !info(I_TransferMemoryHint));
     assert(info(I_TotalMem) == DM_GAME_APP_POOL && info(I_TotalNonSys) == DM_GAME_APP_POOL && info(I_UsedMem) == used);
     assert(!pages(0, alias, g_alias_cap) && !g_alias_mapped);
 }
