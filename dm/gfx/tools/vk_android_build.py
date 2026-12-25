@@ -63,7 +63,8 @@ def tools_digest():
 
 
 def same_rows():
-    """{tools digest: library version} from vk_android_same.tsv: tool changes whose libraries were shown byte-identical to an earlier version's (a full build compared)"""
+    """{tools digest: library version} from vk_android_same.tsv: tool changes whose libraries were shown byte-identical to an earlier version's (a full build compared), or
+    to hold the same entries (every entry's hash equal, delta.entry_hash) where only their places in the file differ"""
     rows = {}
     for line in open(SAME_TSV):
         if line.startswith('#') or not line.strip(): continue
@@ -863,12 +864,18 @@ BLOB_MAX = 1 << 48   # module offsets have 48 bits (off, off_hi), c1 offsets 64 
 def write_library(results, release=None, checkpoint=None):
     """dmsh_vk.lib: header, entries sorted by key, binding records, module records, blob (dmsh_abi_vk.h). The tables are made first, with each blob piece's place; then
     the pieces are written one at a time, so the blob is never in memory as a whole. Offsets past 4 GiB keep their high bits in c1_off_hi / off_hi, which are 0 in a
-    smaller library: that one is written as before"""
+    smaller library: that one is written as before. Equal modules are stored once, their records with the same place: a program under several names (share_twins) would
+    else be there once a name. The host takes those entries for the same shader (vka_shlib_same)"""
     ok = sorted(((k, r) for k, st, _, r in results if st == 'ok'), key=lambda x: key_int(x[0]))
     entries, binds, mods = bytearray(), bytearray(), bytearray(); pieces = []; blen = 0
     nb = nm = 0
-    def put(b, last=False):
+    alike = collections.Counter((size, len(stored)) for _, (_, modules) in ok for _, size, stored, _, _ in modules); at = {}   # only modules of equal sizes are read to compare them
+    def put(b, last=False, size=None):
         nonlocal blen
+        if size is not None and alike[size, len(b)] > 1:
+            d = hashlib.sha256(stored_bytes(b)).digest()
+            if d in at: pieces.append((None, b, last)); return at[d]
+            at[d] = blen + -blen % 16
         blen += -blen % 16; off = blen; pieces.append((off, b, last)); blen += len(b)
         if blen > BLOB_MAX: sys.exit(f'[RED] the library blob passes {BLOB_MAX >> 40} TiB, the most a module record addresses')
         return off
@@ -877,7 +884,7 @@ def write_library(results, release=None, checkpoint=None):
         c1_off = put(c1) if c1 else 0
         b0, m0 = nb, nm
         for i, (variant, size, stored, codec, _) in enumerate(modules):
-            off = put(stored, i + 1 == len(modules))
+            off = put(stored, i + 1 == len(modules), size)
             mods += struct.pack('<IIIBBH', off & 0xFFFFFFFF, size, len(stored), variant, codec, off >> 32); nm += 1
         binds += bb; nb += len(bb) // VK['BIND_SIZE']
         e = bytearray(entry)
@@ -895,6 +902,9 @@ def write_library(results, release=None, checkpoint=None):
         f.write(data); pos = 0
         stage(f'writing the shader library: 0 of {blen >> 20:,} MB')
         for off, piece, last in pieces:
+            if off is None:   # stored already
+                if release and last and isinstance(piece, Stored): release(piece.path)
+                continue
             b = stored_bytes(piece)
             alignment = b'\0' * (off - pos)
             f.write(alignment); f.write(b); pos = off + len(b)
