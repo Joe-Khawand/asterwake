@@ -1838,7 +1838,7 @@
     <string name="update_wrong_game">そのファイルは、このアップデートの対象のゲームではありません。対象は%1$sです。そのゲームのファイルを選んでください。</string>
     <string name="game_with_id">リストにないゲーム(%1$s)</string>
     <string name="dlc_other_folder">これは%1$sのDLCですが、ゲームのファイルが別のフォルダーにあります。両方のファイルを同じフォルダーに入れてから、もう一度追加してください。</string>
-    <string name="update_added">%2$sを%1$sに追加しました。好きなときに準備してください。終わるまでは今のバージョンで遊べます。セーブデータは残ります。</string>
+    <string name="update_added">%2$sを%1$sに追加しました。バックグラウンドで準備します。終わるまでは今のバージョンで遊べます。セーブデータは残ります。</string>
     <string name="update_added_first">%2$sを%1$sに追加しました。一緒に準備されます。</string>
     <string name="update_not_newer">%1$sはすでにこのアップデートか、より新しいものを使っているため、何も変わりません。</string>
     <string name="dlc_added">%1$sにこのDLCが追加されました。次に起動したときから使えます。セーブデータは残ります。</string>

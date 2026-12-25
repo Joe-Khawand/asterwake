@@ -765,6 +765,15 @@ class ProgressTest {
         launch = main[main.index('home_turn_on_and_play'):main.index('home_start_anyway')]
         self.assertEqual(launch.count('Ondevice.prepareNow(this, gd, false)'), 2)
 
+    def test_an_added_update_starts_by_itself(self):
+        """An update added to a prepared game stood under "Getting ready" until Prepare was tapped (Sparking! Zero, Dev 811); a game not prepared yet keeps its button"""
+        main = (REPO / 'android/app/src/main/java/dev/nxnative/android/MainActivity.java').read_text()
+        self.assertIn('k.start = k.offer && update >= 0 && played >= 0;', main)
+        self.assertIn('if (k.start) startUpdate(g);', main)
+        self.assertIn('if (k.owner != null && k.start && started.add(k.owner.gameDir)) startUpdate(k.owner);', main)
+        begin = main[main.index('private void startUpdate(Game g)'):]
+        self.assertIn('Ondevice.prepareNow(this, new File(g.gameDir), true)', begin[:begin.index('\n')])
+
     def test_a_lost_pack_is_not_ready(self):
         """A finished job whose pack.tsv a sudden restart left as zeros, cut short or took away said "Ready to play." with no Play, and nothing repaired it (Burnout, Dev 795)"""
         android = REPO / 'android/app/src'

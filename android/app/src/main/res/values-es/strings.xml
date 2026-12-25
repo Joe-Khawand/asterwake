@@ -1855,7 +1855,7 @@
     <string name="update_wrong_game">Ese archivo no es el juego de esta actualización. La actualización es de %1$s: elige el archivo de ese juego.</string>
     <string name="game_with_id">un juego que no está en tu lista (%1$s)</string>
     <string name="dlc_other_folder">Este DLC es de %1$s, pero el archivo del juego está en otra carpeta. Pon los dos archivos en la misma carpeta y vuelve a añadir este.</string>
-    <string name="update_added">%2$s: se ha añadido a %1$s. Prepárala cuando quieras: hasta que termine puedes jugar a la versión que tienes. Tus partidas se conservan.</string>
+    <string name="update_added">%2$s: se ha añadido a %1$s y se prepara en segundo plano. Hasta que termine puedes jugar a la versión que tienes. Tus partidas se conservan.</string>
     <string name="update_added_first">%2$s: se ha añadido a %1$s. Se preparan juntos.</string>
     <string name="update_not_newer">%1$s ya usa esta actualización o una más reciente, así que no cambia nada.</string>
     <string name="dlc_added">%1$s ya tiene este DLC. Estará en el juego la próxima vez que lo inicies. Tus partidas se conservan.</string>

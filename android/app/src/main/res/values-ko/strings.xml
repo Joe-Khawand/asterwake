@@ -1839,7 +1839,7 @@
     <string name="update_wrong_game">그 파일은 이 업데이트의 게임이 아닙니다. 이 업데이트는 %1$s용입니다. 그 게임의 파일을 선택하세요.</string>
     <string name="game_with_id">목록에 없는 게임(%1$s)</string>
     <string name="dlc_other_folder">%1$s의 DLC이지만 게임 파일이 다른 폴더에 있습니다. 두 파일을 같은 폴더에 넣고 이 파일을 다시 추가하세요.</string>
-    <string name="update_added">%2$s을(를) %1$s에 추가했습니다. 원할 때 준비하세요. 끝날 때까지 지금 버전을 플레이할 수 있습니다. 저장 데이터는 유지됩니다.</string>
+    <string name="update_added">%2$s을(를) %1$s에 추가했으며 백그라운드에서 준비합니다. 끝날 때까지 지금 버전을 플레이할 수 있습니다. 저장 데이터는 유지됩니다.</string>
     <string name="update_added_first">%2$s을(를) %1$s에 추가했습니다. 함께 준비됩니다.</string>
     <string name="update_not_newer">%1$s은(는) 이미 이 업데이트나 더 새로운 업데이트를 사용하므로 바뀌는 것이 없습니다.</string>
     <string name="dlc_added">%1$s에 이 DLC가 추가되었습니다. 다음에 시작하면 게임에 들어 있습니다. 저장 데이터는 유지됩니다.</string>

@@ -2817,6 +2817,7 @@ public final class MainActivity extends Activity {
         boolean listed;           // the title has a card already, of another version: this file is its update, or an older copy
         String said;              // of an update or DLC with an owner: what it means for that game (attach)
         boolean offer;            // and whether its update can be prepared now
+        boolean start;            // an update of a game that is prepared: it starts by itself, the game plays its version until then
         Game owner;               // the listed game this update or DLC file is beside (ownerOf): it is that game's, not a game of its own
 
         Pick(File game) { this.game = game; name = game.getName(); }
@@ -2927,7 +2928,9 @@ public final class MainActivity extends Activity {
             return;
         }
         List<String> ok = new ArrayList<>(), unsupported = new ArrayList<>(), prepare = new ArrayList<>(), noPack = new ArrayList<>(), failed = new ArrayList<>(), older = new ArrayList<>(), parts = new ArrayList<>();
+        java.util.Set<String> started = new java.util.HashSet<>();   // two updates of one game are one preparation
         for (Pick k : picks) {
+            if (k.owner != null && k.start && started.add(k.owner.gameDir)) startUpdate(k.owner);
             if (k.owner != null) { if (!parts.contains(k.said)) parts.add(k.said); continue; }   // an update or DLC beside its game: the game finds it there (Nup.companions)
             if (k.unsupported) { unsupported.add(k.game.getName() + " (" + k.id + ")"); continue; }
             if (k.error != null) { failed.add(k.plain != null ? k.game.getName() + ": " + Nsp.say(k.plain) : k.error); continue; }
@@ -2997,6 +3000,7 @@ public final class MainActivity extends Activity {
         try { played = BuildCheck.played(Pack.read(new File(k.owner.packDir)), game); } catch (IOException e) { /* not prepared yet */ }
         k.said = PartText.added(k.owner.name, update < 0 ? null : DumpLayout.updateName(k.game, prof, update), update, needs, played, DumpLayout.newest(game));
         k.offer = PartText.offers(update, needs, played, DumpLayout.newest(game));
+        k.start = k.offer && update >= 0 && played >= 0;
         Logs.i("nxnative", "Add game: update or DLC kept beside its game " + k.owner.gameDir + ": " + k.game + " (update " + update + ", asks for " + needs + ", played " + played + ")");
     }
 
@@ -3006,11 +3010,14 @@ public final class MainActivity extends Activity {
         refresh();
         PadFocus.Builder b = new PadFocus.Builder(this);
         b.setTitle(Tx.s(R.string.home_added_to_name, g.name)).setMessage(k.said);
-        if (k.offer) b.setPositiveButton(Tx.s(R.string.home_prepare_newer), (d, w) -> { GroupsHome.coming(g.titleId); Ondevice.prepareNow(this, new File(g.gameDir), true); })
+        if (k.start) startUpdate(g);
+        if (k.offer && !k.start) b.setPositiveButton(Tx.s(R.string.home_prepare_newer), (d, w) -> startUpdate(g))
                 .setNegativeButton(Tx.s(R.string.common_cancel), null);
         else b.setPositiveButton(android.R.string.ok, null);
         b.show();
     }
+
+    private void startUpdate(Game g) { GroupsHome.coming(g.titleId); Ondevice.prepareNow(this, new File(g.gameDir), true); }
 
     /**
      * An older version of a game than its card's, or one that cannot be told: asks whether this one takes the card (the list entry only; nothing is deleted).

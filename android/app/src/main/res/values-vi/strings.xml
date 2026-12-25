@@ -1838,7 +1838,7 @@
     <string name="update_wrong_game">Tệp đó không phải trò chơi của bản cập nhật này. Bản cập nhật thuộc về %1$s: hãy chọn tệp của trò chơi đó.</string>
     <string name="game_with_id">một trò chơi không có trong danh sách của bạn (%1$s)</string>
     <string name="dlc_other_folder">Đây là DLC cho %1$s, nhưng tệp trò chơi nằm ở thư mục khác. Hãy đặt cả hai tệp vào cùng một thư mục, rồi thêm lại tệp này.</string>
-    <string name="update_added">%2$s đã được thêm vào %1$s. Hãy chuẩn bị khi bạn muốn: trong lúc chờ bạn vẫn chơi được phiên bản hiện có. Dữ liệu lưu vẫn còn.</string>
+    <string name="update_added">%2$s đã được thêm vào %1$s và đang được chuẩn bị ở chế độ nền. Trong lúc chờ bạn vẫn chơi được phiên bản hiện có. Dữ liệu lưu vẫn còn.</string>
     <string name="update_added_first">%2$s đã được thêm vào %1$s. Cả hai được chuẩn bị cùng nhau.</string>
     <string name="update_not_newer">%1$s đã dùng bản cập nhật này hoặc bản mới hơn, nên không có gì thay đổi.</string>
     <string name="dlc_added">%1$s giờ đã có DLC này. DLC sẽ có trong trò chơi ở lần khởi động tới. Dữ liệu lưu vẫn còn.</string>
