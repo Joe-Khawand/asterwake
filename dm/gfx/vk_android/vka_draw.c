@@ -1891,6 +1891,11 @@ static int ssbo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi, u
         VkBuffer vb; VkDeviceSize vo;
         uint64_t all = vka_storage_view(addr, want, &vb, &vo);
         if (all > run) { *bi = (VkDescriptorBufferInfo){vb, vo, all}; return 1; }
+        if (!size) {   // of unknown size: bound below as its first piece alone, what lies behind it reads 0
+            static _Atomic uint64_t cuts; uint64_t k = atomic_fetch_add_explicit(&cuts, 1, memory_order_relaxed) + 1;
+            if (k <= 16 || !(k & (k - 1)))
+                VLOG("storage buffer cut to its first piece #%llu: frame %llu, %#llx, %llu bytes", (unsigned long long)k, (unsigned long long)vka_frame(), (unsigned long long)addr, (unsigned long long)run);
+        }
     }
 #endif
     if (run && *physical != addr && size && run < want) {
