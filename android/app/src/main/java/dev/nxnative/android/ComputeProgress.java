@@ -53,6 +53,12 @@ final class ComputeProgress {
         return parts == null ? new ComputeProgress(compute.done, compute.total + 1, 0, true) : new ComputeProgress(compute.done + parts.done, compute.total + parts.total);
     }
 
+    /** This record as it is now. The start itself goes on with an incomplete one (the boot hold), so what was read before it is soon old */
+    ComputeProgress now(Context c, String title, String build) {
+        ComputeProgress n = done < total ? forBuild(c, title, build) : null;
+        return n == null ? this : n;
+    }
+
     /**
      * Whether everything the game draws with is built: a library of the whole set (this version's, or an older one it plays on), and every pass of the selected driver
      * (forBuild). A game prepared before a pass existed is not, until that pass ran. Reads files

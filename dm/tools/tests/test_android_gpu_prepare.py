@@ -671,7 +671,12 @@ class ProgressTest {
         Context context = new Context() { public File getExternalFilesDir(String unused) { return cache; } };
         assert ComputeProgress.forBuild(context, "title", null) == null;
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"100 8092 0");
-        assert ComputeProgress.forBuild(context, "title", null).done == 100;
+        ComputeProgress atStart = ComputeProgress.forBuild(context, "title", null);
+        assert atStart.done == 100;
+        // The start's boot hold went on with the pass: the overlay said "Compute paused, 19%" for a whole session with every compute shader made (Ocarina on Dev 801)
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"6000 8092 0");
+        ComputeProgress later = atStart.now(context, "title", null); assert later.done == 6000;
+        Files.delete(ComputeProgress.file(context, cache, "title").toPath()); assert later.now(context, "title", null) == later;
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0");
         for (String off : new String[]{null, "0"}) { AdvancedSettings.parts = off; assert ComputeProgress.forBuild(context, "title", null).total == 8092; }
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // full while a pass runs: the screen may not say 100%

@@ -528,11 +528,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * the host's present, which draws them into the game's images (Overlay.Block, redrawn only when the text changed), so the window over the SurfaceView stays still; the
      * views show them only while the present does not (not yet drawn, DM_VK_OVERLAY=0, a failure), the top-right one set again only when its text changed
      */
+    private static final int OFFLINE_TICKS = 20;   // the preparation's record is read again every 10 s
+    private int offlineTicks;
     private void fpsTick() {
         refreshThorWindow();
         updatePlayTime();
         if (stopped || paused) { ui.postDelayed(this::fpsTick, 2000); return; }   // nothing to show: no readings (thermal, battery, the host's counters) while suspended
         boolean on = overlayOn();
+        if (on && stats.offline != null && ++offlineTicks % OFFLINE_TICKS == 0) stats.offline = stats.offline.now(this, titleId(), runProfileKey);
         CharSequence t = on ? stats.tick(layerMessage) : null, g = on && Prefs.overlayItem(this, "tag") ? tag.getText() : null;
         if (on && BuildConfig.NX_FSR4) {
             android.content.SharedPreferences prefs = Prefs.of(this);
@@ -1169,7 +1172,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (!nxOnly && romfs == null) throw new IOException(Nup.isNup(game) ? game.getName() + " has no " + pack.romfsSelector() + " with a RomFS" : "no RomFS in " + game);
             File temp = mkdirs(GpuCacheLease.cacheDirectory(files, id, runProfileKey));
             if (!takeGpuCache(GpuCacheLease.scope(getNoBackupFilesDir(), id, runProfileKey))) return;
-            stats.offline = ComputeProgress.read(ComputeProgress.file(this, temp, id));
+            stats.offline = ComputeProgress.forBuild(this, id, runProfileKey);
             if (readinessHold(id)) return;   // after the pack's own checks (a missing pack says so first), before the save is locked or anything is written
             if (!layerReady) { prepareLayer(id, packDir, temp); return; }
             // A .nup used where it is (PickedNup): the host gets a descriptor of it, fd:<n>/<name>, wherever it would get the file's path (DM_ROMFS, the add-on links);
@@ -1395,6 +1398,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String warm = stats.pipelineDetails();
         if (warm != null) shaders += "\n" + warm;
         if (stats.offline != null) {
+            stats.offline = stats.offline.now(this, titleId(), runProfileKey);
             shaders += "\n" + stats.offline.detail();
             if (stats.offline.done < stats.offline.total) shaders += "\n" + Tx.s(R.string.prepare_gpu_wait_game);
         }
