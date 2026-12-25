@@ -25,6 +25,7 @@
 #include "vka_texprobe.h"
 #include "vka_rsslog.h"
 #include "vka_lowram.h"
+#include "../../host/mem_pretend.h"
 #include "vka_spvpatch.h"
 #include "game_profile.h"
 #include "vka_texown.h"
@@ -3296,10 +3297,7 @@ int vka_low_ram(void) {
     if (r >= 0) return r;
     int has = DM_GAME_LOW_RAM_PLACE_PART_MB || DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB || DM_GAME_LOW_RAM_APP_POOL_MB, force = VKA_ENV("DM_VK_LOW_RAM", -1);
     uint64_t total = 0;
-    if (has) {
-        int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
-        if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd); if (n > 0) { buf[n] = 0; total = meminfo_kb(buf, "MemTotal:") << 10; } }
-    }
+    if (has) total = vka_mem_total();
     r = vklr_applies(has, total, force);
     int exp = -1;
     if (atomic_compare_exchange_strong(&on, &exp, r) && has)
@@ -3362,9 +3360,7 @@ void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's textur
         else img_limit_update(vka_frame(), c);   // the first limit update logs its sample
     }
     vktl_in in = {.img_bytes = g_img_bytes + vka_imem_zbytes(), .ws_bytes = g_img_ws, .fb_bytes = img_fb_bytes()};
-    int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) { char buf[2048]; ssize_t r = read(fd, buf, sizeof buf - 1); close(fd);
-                   if (r > 0) { buf[r] = 0; in.mem_total = meminfo_kb(buf, "MemTotal:") << 10; in.mem_avail = meminfo_kb(buf, "MemAvailable:") << 10; } }
+    vka_ram_now(&in.mem_total, &in.mem_avail);
     double full = -1; if (c.psi) psi_read(&in.psi_some10, &full);
     int pressed = g_psi.pressed;
     snprintf(b, n, "texture cache: limit %.0f MiB, images %.0f MiB in %d (working set %.0f MiB, kept %.0f MiB), MemAvailable %.0f of %.0f MiB (reserve %.0f, %s; file-backed pools %.0f MiB, %s), PSI some avg10 %.1f %% / full %.1f %% (%s); made %llu images (%.0f MiB), evicted %llu (%.0f MiB); GPU since start load=%llu gate=%llu regret=%llu",
@@ -3381,14 +3377,14 @@ void vka_ram_now(uint64_t *total, uint64_t *avail) {
     int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC); if (fd < 0) return;
     char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
     if (n > 0) { buf[n] = 0; *total = meminfo_kb(buf, "MemTotal:") << 10; *avail = meminfo_kb(buf, "MemAvailable:") << 10; }
+    mem_pretend(total, avail);
 }
 // MemTotal in bytes, read once (it does not change): the RAM saver's budget needs it on every path, also with DM_VK_IMG_LIMIT_MB, which skips the meminfo read below; 0 = not known
 uint64_t vka_mem_total(void) {
     static _Atomic uint64_t total;
     uint64_t t = atomic_load(&total);
     if (t) return t;
-    int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd); if (n > 0) { buf[n] = 0; t = meminfo_kb(buf, "MemTotal:") << 10; } }
+    uint64_t avail; vka_ram_now(&t, &avail);
     atomic_store(&total, t);
     return t;
 }
@@ -3437,9 +3433,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         }
     }
     if (env <= 0) {
-        int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
-        if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
-                       if (n > 0) { buf[n] = 0; in.mem_total = meminfo_kb(buf, "MemTotal:") << 10; in.mem_avail = meminfo_kb(buf, "MemAvailable:") << 10; } }
+        vka_ram_now(&in.mem_total, &in.mem_avail);
         const char *rs = getenv("DM_VK_RAM_SAVER");
         int need = mem_need(in.mem_total);
         if (vklr_auto(VKA_ENV("DM_VK_RAM_SAVER_AUTO", 1), rs && *rs, need ? 1 : in.mem_avail)) {   // (as a live "env" line does: every call site reads it at its next call, this update's cfg at the next one)

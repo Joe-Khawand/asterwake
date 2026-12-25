@@ -2516,10 +2516,8 @@ static int pw_wait_maps(int *tok, int heavy) {
 }
 // MemAvailable in MiB (/proc/meminfo; 0 = not known)
 static uint64_t mem_avail_mb(void) {
-    FILE *f = fopen("/proc/meminfo", "r"); char line[128]; uint64_t kb = 0;
-    while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "MemAvailable:", 13)) { kb = strtoull(line + 13, NULL, 10); break; }
-    if (f) fclose(f);
-    return kb >> 10;
+    uint64_t total, avail; vka_ram_now(&total, &avail);
+    return avail >> 20;
 }
 int vka_pso_prep_slots(int limit) {
     int max = 0, maps = plat_maps_count(&max);

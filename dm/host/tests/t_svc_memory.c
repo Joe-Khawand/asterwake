@@ -592,6 +592,11 @@ static void ask_back(void) {
     assert(!pages(0, alias, n)); now += 10 * S; assert(!ALLOC() && sdk_calls == 1);      // it brought little: left alone for a minute
     assert(!pages(0, alias, n)); now += 60 * S; assert(!ALLOC() && sdk_calls == 2 && g_alias_mapped == n && !t_ask);   // nothing to give back: the game does not see a failure
     now += 100 * S; assert(!ALLOC() && sdk_calls == 1 && !t_ask);            // pages mapped already need no memory: no refusal
+    // DM_MEM_PRETEND_MB: a 15 GB device that decides like one of 12 GB, with as much less free
+    uint64_t mt = 15 * G, ma = 5 * G; mem_pretend_to(12 * G, &mt, &ma); assert(mt == 12 * G && ma == 2 * G && ram_tight(mt, ma));
+    mem_pretend_to(16 * G, &mt, &ma); mem_pretend_to(0, &mt, &ma); assert(mt == 12 * G && ma == 2 * G);   // no larger than the device, and off
+    mem_pretend_to(8 * G, &mt, &ma); assert(mt == 8 * G && ma == MEM_PRETEND_LEAST);                       // nothing left: never 0, which means not known
+    mt = ma = 0; mem_pretend_to(12 * G, &mt, &ma); assert(!mt && !ma);
     // a quarter of RAM free, not yet short: only once per ASK_GROWN of growth, and only on a device of 12 GB or less
     assert(ram_tight(11 * G, 2 * G) && !ram_tight(11 * G, 3 * G) && !ram_tight(15 * G, G) && !ram_tight(0, 0));
     #define FRESH() (assert(!pages(0, alias, n)), now += 100 * S)

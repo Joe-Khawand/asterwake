@@ -204,6 +204,7 @@ DM_MEM_FILEBACK_MB	developer	Memory			text			both
 DM_MEM_KEEP	developer	Memory			text			both							
 DM_MEM_KEEP_FLOOR_MB	developer	Memory			text			both							
 DM_MEM_KEEP_MB	developer	Memory			text		8	both							
+DM_MEM_PRETEND_MB	developer	Memory			text			both							
 DM_MEM_RSSLOG	developer	Memory			text			both							
 DM_METAL_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only	
 DM_METAL_HUD	internal	Game			text			both						Mac or iOS only	
