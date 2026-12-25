@@ -211,16 +211,15 @@ static size_t big_bss_bytes(void) { size_t n = 0; for (int i = 0; i < g_nmod; i+
 // For memory accounting (memstat.m): the range of the whole guest address space block (base = NULL when not initialized)
 void svc_guest_range(uint8_t **base, size_t *size) { *base = g_as; *size = g_reserve; }
 
-// The cores the process may use. A game's main.npdm names them: cores 0 to 2 on the Switch, 0 to 5 in Ocarina of Time on the Switch 2. The host answered 0 to 2 to every game;
-// Red Dead Redemption's Switch 2 program, which goes over the cores its file allows, stayed on a black screen with that (3decker-NX d3e1f6348, a profile key there).
-// DM_NPDM_CORES: the file's mask, from the launcher at each start (DumpLayout.coreMask). Used with DM_GAME_CORES=1 only: a game told of more cores may place its threads
-// otherwise, and what that does to its speed on a phone is not measured
+// The cores the process may use. A game's main.npdm names them: cores 0 to 2 on the Switch, 0 to 5 in Ocarina of Time on the Switch 2. The host answered 0 to 2 to every game, and
+// Red Dead Redemption's Switch 2 program turned forever at its start: it takes the next of six cores until one is in (the cores it wants for a thread & this answer), which was empty.
+// DM_NPDM_CORES: the file's mask, from the launcher at each start (DumpLayout.coreMask). Where threads really run does not follow from it. DM_GAME_CORES=0: cores 0 to 2, as before
 static uint64_t core_mask(void) {
     static _Atomic uint64_t kept; uint64_t m = atomic_load(&kept); if (m) return m;
     const char *said = getenv("DM_NPDM_CORES"), *on = getenv("DM_GAME_CORES");
     uint64_t file = said ? strtoull(said, NULL, 0) : 0;
     if (file > 0xff) file = 0;
-    m = file && on && *on == '1' ? file : 7;
+    m = file && !(on && *on == '0') ? file : 7;
     if (!atomic_exchange(&kept, m)) LOG("the game asked which cores it may use: its file says %#llx%s, answered %#llx", (unsigned long long)file, file ? "" : " (not known)", (unsigned long long)m);
     return m;
 }

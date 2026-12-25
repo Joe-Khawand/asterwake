@@ -607,16 +607,18 @@ static void alias_mapping_history(void) {
     assert(!alias_history_read(before + 2, &c));
     assert(alias_history_read(atomic_load(&g_alias_history_seq), &c) && !c.commit);
 }
-// GetInfo(CoreMask): cores 0 to 2, or the cores the game's file names, with DM_GAME_CORES=1 only. One answer for the whole run, so each case is a process
+// GetInfo(CoreMask): the cores the game's file names; cores 0 to 2 without a usable file or with DM_GAME_CORES=0. One answer for the whole run, so each case is a process
 static void core_answers(void) {
     static const struct { const char *file, *on; uint64_t want; } k[] = {
-        {NULL, NULL, 7}, {"0x3f", NULL, 7}, {"0x3f", "0", 7}, {"0x3f", "1", 0x3f}, {"0x7", "1", 7}, {NULL, "1", 7}, {"", "1", 7}, {"0", "1", 7}, {"junk", "1", 7}, {"0x1ff", "1", 7}};
+        {NULL, NULL, 7}, {"0x3f", NULL, 0x3f}, {"0x7", NULL, 7}, {"0x3f", "0", 7}, {"0x3f", "1", 0x3f}, {"0x7", "1", 7}, {NULL, "1", 7}, {"", "1", 7}, {"0", "1", 7}, {"junk", "1", 7}, {"0x1ff", "1", 7}};
     for (unsigned i = 0; i < sizeof k / sizeof *k; i++) {
         pid_t c = fork(); int st = -1;
         if (!c) {
             if (k[i].file) setenv("DM_NPDM_CORES", k[i].file, 1); else unsetenv("DM_NPDM_CORES");
             if (k[i].on) setenv("DM_GAME_CORES", k[i].on, 1); else unsetenv("DM_GAME_CORES");
             uint64_t v = info(I_CoreMask); setenv("DM_GAME_CORES", "1", 1); setenv("DM_NPDM_CORES", "0x3f", 1);
+            // a game picks a core for a thread so: each of its wanted cores alone must leave one, and one outside the file none
+            for (unsigned c = 0; c < 8; c++) if (!!(v & 1u << c) != !!(k[i].want & 1u << c)) _exit(2);
             _exit(v == k[i].want && info(I_CoreMask) == v ? 0 : 1);
         }
         assert(c > 0 && waitpid(c, &st, 0) == c && WIFEXITED(st) && !WEXITSTATUS(st));

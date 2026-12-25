@@ -15,11 +15,11 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 ### The cores a game may use
 
 - **Symptom:** Red Dead Redemption's Switch 2 program stays on a black screen.
-- **Cause:** `GetInfo(CoreMask)` answered cores 0 to 2 to every game. The game's `main.npdm` names the cores it may use, 0 to 5 there, and its save manager goes over them.
-- **Fix:** off by default, `DM_GAME_CORES=1` turns it on for every game: the answer is the mask in the played version's own `main.npdm` (`hle_svc.c` `core_mask`; the launcher reads it at each start, `DumpLayout.coreMask`). A file that is missing, damaged or does not say keeps cores 0 to 2. One log line gives both: `the game asked which cores it may use: its file says 0x3f, answered 0x7`.
-- **Open:** Ocarina of Time's file says cores 0 to 5 as well. Told so, a game may place its threads otherwise; the speed on a phone is not measured, which is why it is off.
-- **Found on:** Red Dead Redemption, by BananaNative (dff7c0c5af22), through 3decker-NX (d3e1f6348, a profile key there). The game is not here: not tried with it.
-- **Check:** `t_svc_memory` (the answers), `test_nup.py` `test_jvm` (whole, cut and damaged files). Not run on a device.
+- **Cause:** `GetInfo(CoreMask)` answered cores 0 to 2 to every game. The game's `main.npdm` names the cores it may use, 0 to 5 there. Its `SaveDataManager` thread takes the next of six cores until one is in (the cores wanted for a thread & the answer); that was 0, so it turned forever without a system call.
+- **Fix:** for every game (`DM_GAME_CORES=0`: as before): the answer is the mask in the played version's own `main.npdm` (`hle_svc.c` `core_mask`; the launcher reads it at each start, `DumpLayout.coreMask`). A file that is missing, damaged or does not say keeps cores 0 to 2. One log line gives both: `the game asked which cores it may use: its file says 0x3f, answered 0x7`.
+- **Open:** Ocarina of Time's file says cores 0 to 5 as well. Told so, a game may place its threads otherwise; the speed on a phone is not measured.
+- **Found on:** Red Dead Redemption (040000B0196AA000), also by BananaNative (dff7c0c5af22) and 3decker-NX (d3e1f6348, a profile key there).
+- **Check:** `t_svc_memory` (the answers), `test_nup.py` `test_jvm` (whole, cut and damaged files). Thor, Dev 804, 2026-12-24: black screen with the old answer, the language and policy pages at 60 fps with `DM_GAME_CORES=1` (one start each).
 
 ### Starting a higher-priority thread on the caller's core
 

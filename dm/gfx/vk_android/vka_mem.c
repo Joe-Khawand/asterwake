@@ -3186,6 +3186,11 @@ static void fb_fresh(uintptr_t d, uintptr_t s, size_t n) {
     uint64_t k = atomic_fetch_add(&g_fr.n, 1) + 1;
     if (k <= 4 || !(k & 1023)) fr_report();
 }
+// Games move text inside one buffer with memcpy (a character dropped: everything behind it one byte to the left). The console's copies forward and gets that right; a phone's memcpy need
+// not: the Thor's gave wrong bytes from 17 bytes on (2026-12-24: "grup of commpanies" in Red Dead Redemption)
+static void *guest_copy(void *d, const void *s, size_t n) {
+    return (uintptr_t)d - (uintptr_t)s < n || (uintptr_t)s - (uintptr_t)d < n ? memmove(d, s, n) : memcpy(d, s, n);
+}
 static void *fresh_memcpy(void *d, const void *s, size_t n) {
     if (atomic_load_explicit(&g_fb_n, memory_order_acquire)) {
         // No mincore on the source or small writes: that would add a system call to the copies we only count.
@@ -3193,7 +3198,7 @@ static void *fresh_memcpy(void *d, const void *s, size_t n) {
         if (__builtin_expect(n >= FR_MIN, 0)) fb_fresh((uintptr_t)d, (uintptr_t)s, n);
         else fr_add(&g_fr.small, vkfb_covered(&g_fb_pages, (uintptr_t)d, n));
     }
-    return memcpy(d, s, n);
+    return guest_copy(d, s, n);
 }
 // Trace of whole-tile guest memcpy relocations. Size is a candidate filter,
 // not a texture ID. Join on addresses, timestamps and the raw upload source hash.
