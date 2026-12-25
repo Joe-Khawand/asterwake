@@ -33,6 +33,7 @@ const char *mav1_backend(const mav1 *a) { (void)a; return "none (test)"; }
 void mav1_set_time(mav1 *a, int64_t ts) { (void)a; (void)ts; }
 int mav1_async(const mav1 *a) { (void)a; return 0; }
 void mav1_note_slow(mav1 *a) { (void)a; }
+int mav1_key_switch(mav1 *a, const uint8_t *d, size_t n) { (void)a; (void)d; (void)n; return 0; }
 int mav1_send(mav1 *a, const uint8_t *data, size_t n, int64_t ts, mav1_emit emit, void *ctx) { (void)a; (void)data; (void)n; (void)ts; (void)emit; (void)ctx; return 0; }
 int mav1_flush(mav1 *a, mav1_emit emit, void *ctx) { (void)a; (void)emit; (void)ctx; return 0; }
 
