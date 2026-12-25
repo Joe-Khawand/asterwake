@@ -295,7 +295,7 @@ static void g_advanced(void) {
         else if (m == 0x24) { for (int i = 0; i < 3; i++) w[i] = c[i] * (ad - d[i]) + d[i] * (1 - as); w[3] = ad; }
         else if (isnan(adv(m, 0.5f, 0.5f))) continue;   // (the other modes have no published formula here: reported by the renderer, not checked)
         else { for (int i = 0; i < 3; i++) w[i] = as * ad * adv(m, c[i] / as, d[i] / ad) + c[i] * (1 - ad) + d[i] * (1 - as); w[3] = as + ad - as * ad; }
-        int exact = m <= 0x11 || m == 0x16 || m == 0x1F || m == 0x20 || m == 0x21 || (m >= 0x2C && m <= 0x2E) || (opaque && (m == 0x15 || m == 0x24 || m == 0x26));   // the rest: a limit (main)
+        int exact = m <= 0x11 || m == 0x16 || m == 0x1F || m == 0x20 || m == 0x21 || (m >= 0x2C && m <= 0x2E) || (opaque && (m == 0x15 || m == 0x24));   // the rest: a limit (main)
         for (int i = 0; i < 4; i++) if (!(m == 0x20 && w[i] < 0) && !near(g[i], w[i], 2e-3f)) { T(0, "%s blend mode %#x%s: channel %d is %g, expected %g", exact ? "exact" : "advanced", m, opaque ? ", opaque target" : "", i, g[i], w[i]); break; } else g_checks++; } }
     free(t);
 }

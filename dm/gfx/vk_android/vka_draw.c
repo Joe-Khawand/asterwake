@@ -1362,7 +1362,7 @@ static void dual_want_note(uint64_t key) {
 static int zero_src1(int f) { return f == NVN_BLEND_FUNC_SRC1_COLOR || f == NVN_BLEND_FUNC_SRC1_ALPHA ? NVN_BLEND_FUNC_ZERO : f == NVN_BLEND_FUNC_ONE_MINUS_SRC1_COLOR || f == NVN_BLEND_FUNC_ONE_MINUS_SRC1_ALPHA ? NVN_BLEND_FUNC_ONE : f; }
 // An advanced blend mode as fixed-function factors where one exists: the Porter-Duff modes with uncorrelated overlap (nvn_mtl.m adv_blend), and those of NV_blend_equation_advanced whose formula
 // comes down to factors for a premultiplied source: screen S + D - SD, exclusion S + D - 2SD, minus D - S, red / green / blue (one channel of the source, adv_mask). Exact over an opaque target:
-// multiply SD + D(1 - As), invert RGB S(1 - D) + D(1 - As), linear dodge S + D (its clamp is the format's). ponytail: overlay, darken, dodge, burn, the lights, difference and the HSL modes need
+// multiply SD + D(1 - As), invert RGB S(1 - D) + D(1 - As), linear dodge S + D (there only where Cs + Cd <= 1: brighter colours come out too bright). ponytail: overlay, darken, dodge, burn, the lights, difference and the HSL modes need
 // the target's colour in the shader (VK_KHR_dynamic_rendering_local_read, which Turnip has); logged
 static unsigned adv_mask(const blend_st *b) { return b->adv >= NVN_BLEND_ADVANCED_MODE_RED && b->adv <= NVN_BLEND_ADVANCED_MODE_BLUE ? 1u << (b->adv - NVN_BLEND_ADVANCED_MODE_RED) : 0xf; }
 static blend_st adv_blend(blend_st b) {
