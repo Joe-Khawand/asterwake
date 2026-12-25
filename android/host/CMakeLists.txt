@@ -195,10 +195,14 @@ function(nxhost_add tgt game)
   set(sources ${HOST_C})
   if(game STREQUAL "generic")
     # Game-specific Android files register observation gates in their constructors.
-    # Only the common platform interface belongs in the shared host.
+    # The shared host takes the common platform interface and the handlers of the gates that the rewriter places
+    # without a profile: sead_wide.c (sead_view.py) and those of version_gates.py. A gate without its handler does nothing.
     list(REMOVE_ITEM sources ${HOST_ANDROID_C})
     list(APPEND sources ${HOST}/android/aac_android.c ${HOST}/android/input_android.c
-                        ${HOST}/android/input_map.c ${HOST}/android/jni_android.c)
+                        ${HOST}/android/input_map.c ${HOST}/android/jni_android.c
+                        ${HOST}/android/sead_wide.c ${HOST}/android/dkb_wide.c ${HOST}/android/oot_wide.c
+                        ${HOST}/android/mtf_wide.c ${HOST}/android/mtf_size.c ${HOST}/android/mtf_glyph.c
+                        ${HOST}/android/pkp_aspect.c ${HOST}/android/pkp_ui43.c)
   endif()
   add_library(${tgt} SHARED ${sources} ${GFX_C} ${ASM_OUT} ${GAME_H})
   if(game STREQUAL "generic")

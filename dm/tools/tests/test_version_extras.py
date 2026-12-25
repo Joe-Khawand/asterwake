@@ -27,6 +27,16 @@ class VersionExtras(unittest.TestCase):
         listed = re.search(r'(?ms)^REWRITER = \(([^)]*)\)', (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')).group(1)
         self.assertIn("'sead_view.py'", listed); self.assertIn("'version_gates.py'", listed)
 
+    def test_shared_host_has_the_handlers(self):   # a gate without its handler does nothing, and the launcher offered shapes that changed nothing
+        import re
+        import version_gates
+        number = {int(n): name for name, n in re.findall(r'\b(OBS_\w+) = (\d+)', (REPO / 'dm/host/dm.h').read_text(encoding='utf-8'))}
+        cmake = (REPO / 'android/host/CMakeLists.txt').read_text(encoding='utf-8')
+        kept = re.search(r'list\(APPEND sources ([^)]*jni_android\.c[^)]*)\)', cmake).group(1)
+        for gate in sorted({g[1] & 0xff for rows in version_gates.GATES.values() for g in rows} | {n for n, name in number.items() if name == 'OBS_SEAD_WIDE'}):
+            files = [f.name for f in (REPO / 'dm/host/android').glob('*.c') if re.search(rf'gate_obs_set\({number[gate]}\b', f.read_text(encoding='utf-8'))]
+            self.assertEqual(len(files), 1, number[gate]); self.assertIn('/' + files[0], kept)
+
     def rewrite(self, words, gates, shared='1'):
         from test_nso_match import image as module
         raw = module({0x100: words})
