@@ -1450,6 +1450,11 @@ static void g_keptdraw(void) {   // alone (main): a picture drawn once with a sh
     static prog_t q = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}; q.serial = nvn_new_serial(); key[1][0] ^= 0xff; nvn_prog_keys_set(&q, key, 3); setenv("DM_VK_KEPT_WAIT_MS", "1000", 1); nxhost_env_changed();   // a shader that never comes
     at = ms_now(); n = kept_draw(&q, t); end = ms_now() - at; T(!n && end >= 1000 && end < 4000, "a shader that never comes: %d pixels after %.0f ms", n, end);
     at = ms_now(); kept_draw(&q, t); end = ms_now() - at; T(end < 900, "and is not waited for again: %.0f ms", end); free(t);
+    // A game that draws into three images in turn redraws its picture: a missing shader leaves one frame incomplete and never stops it
+    extern void mtl_set_frame(uint64_t); uint64_t vka_frame(void), f0 = vka_frame(); NVNtexture *turn[3]; for (int i = 0; i < 3; i++) turn[i] = rt32();
+    for (int i = 1; i <= 90; i++) { mtl_set_frame(f0 + i); n = kept_draw(&p, turn[i % 3]); } T(n == W * H, "three images in turn: %d pixels", n);
+    static prog_t r = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}; r.serial = nvn_new_serial(); key[1][1] ^= 0xff; nvn_prog_keys_set(&r, key, 3); setenv("DM_VK_KEPT_WAIT_MS", "3000", 1); nxhost_env_changed();
+    mtl_set_frame(f0 + 91); at = ms_now(); n = kept_draw(&r, turn[91 % 3]); end = ms_now() - at; T(end < 900, "three images in turn: no wait for a missing shader: %.0f ms", end); for (int i = 0; i < 3; i++) free(turn[i]);
 }
 int main(int argc, char **argv) {
     setenv("DM_VK_RATE_LOG", "4", 0);
