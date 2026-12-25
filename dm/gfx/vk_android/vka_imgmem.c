@@ -3,7 +3,7 @@
 // image allocations all failed from about 2,300 images on (beside 1,732 segments, "-2; 262 MiB in images", small images too), and Donkey Kong Bananza keeps about 7,200.
 // The count problem is thousands of small images, so only an image smaller than its block and under VKA_IMEM_MAX (4 MiB) whose memory requirements neither require nor prefer a dedicated allocation
 // (VkMemoryDedicatedRequirements) takes space in a block of its memory type: exactly the 256-byte units its size needs, at its alignment, first fit (vka_extents.h). Larger
-// images, the ones the driver wants dedicated, every image with DM_VK_IMGMEM=0, and an image whose block could not be allocated keep a dedicated allocation as before.
+// images (but see "Block space for larger images"), the ones the driver wants dedicated, every image with DM_VK_IMGMEM=0, and an image whose block could not be allocated keep a dedicated allocation as before.
 // Only optimal-tiling images live in the blocks, so bufferImageGranularity (which separates linear from optimal resources) does not apply between them.
 // Memory overhead: block space no image uses is committed memory too (the "free in blocks" of the stats line), which matters to a game near the low-memory killer (Donkey Kong
 // Bananza: 8.07 GB RSS, killed at about 9.2 GB); an earlier version rounded every image up to a power of two (a third more for mipped textures, up to half for 8-16 MiB ones).
@@ -48,7 +48,7 @@ static iblock *g_blocks[VK_MAX_MEMORY_TYPES];
 static uint64_t g_layout[VK_MAX_MEMORY_TYPES];   // changes to committed runs only, under g_imu
 static pthread_mutex_t g_imu = PTHREAD_MUTEX_INITIALIZER;
 // Stats (under g_imu): blocks, images in blocks (count, units' bytes, the images' own sizes), dedicated allocations (count, bytes), blocks freed, block allocations that failed
-static struct { uint64_t blocks, runs, run_bytes, req_bytes, ded, ded_bytes, freed, fail, returned, packed, idle, ahead; } S;
+static struct { uint64_t blocks, runs, run_bytes, req_bytes, ded, ded_bytes, freed, fail, returned, packed, idle, ahead, holes, hole_bytes; } S;
 // Allocations made since start (the long-frame line, vka_imem_made): dedicated ones (count, bytes, vkAllocateMemory time) and shared blocks (count, time)
 static _Atomic uint64_t g_ded_n, g_ded_b, g_ded_ns, g_blk_n, g_blk_ns;
 void vka_imem_made(uint64_t out[5]) {
@@ -131,7 +131,11 @@ void vka_imem_spare_tick(int drop) {
     else pthread_detach(th);
 }
 uint64_t vka_imem_spare_bytes(void) { pthread_mutex_lock(&g_imu); uint64_t b = g_sp.bytes + g_sps.bytes; pthread_mutex_unlock(&g_imu); return b; }
-static VkResult dedicated(VkImage img, uint32_t type, const VkMemoryRequirements *mr, vka_imem *m) {   // one allocation for the image
+// Block space for larger images (2026-12-25): without a spare of its size, an image of 4 MiB up to DM_VK_IMGMEM_HOLE_MB (live, 16; 0 off) takes free space of a block that is there anyway
+// (Ocarina of Time: 280-480 MiB of it all through play), and only then an allocation. With the phone short of memory the kernel took 14-41 ms for one of 4 to 18 MiB on the
+// recording thread, 4 of the 17 frames of 50 ms or more in a run. At most a quarter of a block, so never with RAM saver's small ones. No block is made for such an image
+static int hole(uint32_t type, int kind, const VkMemoryRequirements *mr, vka_imem *m);
+static VkResult dedicated(VkImage img, uint32_t type, int kind, const VkMemoryRequirements *mr, vka_imem *m) {   // one allocation for the image, or space in a block after all (hole)
     VkMemoryDedicatedAllocateInfo dai = {VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, .pNext = anon_hint(), .image = img};
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &dai, .allocationSize = mr->size, .memoryTypeIndex = type};
     VkResult r = VK_SUCCESS; vksp_ent e = {0};
@@ -144,6 +148,10 @@ static VkResult dedicated(VkImage img, uint32_t type, const VkMemoryRequirements
         if (s == &g_sp) { if (e.mem) { g_sp_hit++; g_sp_hit_b += e.size; } } else if (e.mem) { g_sps_hit++; g_sps_hit_b += e.size; } else g_sps_miss++;
         pthread_mutex_unlock(&g_imu);
         m->dm = (VkDeviceMemory)(uintptr_t)e.mem;
+        if (!m->dm && hole(type, kind, mr, m)) {
+            if ((r = vk.vkBindImageMemory(V.dev, img, m->dm, m->off))) vka_imem_free(m);
+            return r;
+        }
     }
     if (!m->dm) {
         uint64_t t0 = now_ns();
@@ -206,7 +214,7 @@ int vka_imem_bind_move(VkImage img, const vka_imem *dst) {
     const iblock *b = dst->blk;
     VkMemoryRequirements mr;
     vk.vkGetImageMemoryRequirements(V.dev, img, &mr);
-    if (mr.size != dst->size || dst->off % mr.alignment || !(mr.memoryTypeBits & (1u << b->type)) || !sharable(img, b->type, &mr)) return 0;
+    if (mr.size != dst->size || dst->off % mr.alignment || !(mr.memoryTypeBits & (1u << b->type)) || wants_dedicated(img)) return 0;   // (whatever its size: it may have come by hole())
     return !vk.vkBindImageMemory(V.dev, img, dst->dm, dst->off);
 }
 
@@ -250,6 +258,15 @@ static void ready_ask(const iblock *used) {   // under g_imu, after an image too
     g_making = used->type + 1;   // (the helper clears it under g_imu, so after this)
     pthread_detach(th);
 }
+static int hole(uint32_t type, int kind, const VkMemoryRequirements *mr, vka_imem *m) {   // 1: space for the image in a block (not bound yet)
+    int mb = VKA_ENV("DM_VK_IMGMEM_HOLE_MB", 16); uint64_t al = mr->alignment > UNIT ? mr->alignment / UNIT : 1;
+    if (mb <= 0 || !VKA_ENV("DM_VK_IMGMEM", 1) || type >= VK_MAX_MEMORY_TYPES || mr->size > (uint64_t)mb << 20 || mr->size > BLOCK / 4 || mr->alignment > BLOCK / 4 || (al & (al - 1))) return 0;
+    pthread_mutex_lock(&g_imu);
+    int got = place(NULL, type, kind, (uint32_t)((mr->size + UNIT - 1) / UNIT), (uint32_t)al, mr, m);
+    if (got) { g_layout[type]++; S.holes++; S.hole_bytes += mr->size; ready_ask(m->blk); }
+    pthread_mutex_unlock(&g_imu);
+    return got;
+}
 static int ready_held(void) {   // under g_imu, memory is short: whether an empty block can go; none is made for a while
     if (!ready_on()) return 0;   // (the one empty block a type keeps stays, as without this)
     g_ready_after = now_ns() + READY_PAUSE_NS;
@@ -262,9 +279,9 @@ static int ready_held(void) {   // under g_imu, memory is short: whether an empt
 VkResult vka_imem_bind(VkImage img, uint32_t type, const VkMemoryRequirements *mr, vka_imem *m) { return vka_imem_bind_kind(img, type, mr, 1, m); }   // (the replay's own targets)
 VkResult vka_imem_bind_kind(VkImage img, uint32_t type, const VkMemoryRequirements *mr, int kind, vka_imem *m) {
     memset(m, 0, sizeof *m); kind = split_kind(kind);
-    if (!sharable(img, type, mr)) return dedicated(img, type, mr, m);
+    if (!sharable(img, type, mr)) return dedicated(img, type, kind, mr, m);
     uint32_t n = (uint32_t)((mr->size + UNIT - 1) / UNIT), al = mr->alignment > UNIT ? (uint32_t)(mr->alignment / UNIT) : 1;
-    if (al & (al - 1)) return dedicated(img, type, mr, m);   // (Vulkan alignments are powers of two)
+    if (al & (al - 1)) return dedicated(img, type, kind, mr, m);   // (Vulkan alignments are powers of two)
     pthread_mutex_lock(&g_imu);
     int got = place(NULL, type, kind, n, al, mr, m);
     if (!got && g_making == type + 1) {   // the helper is at it: no slower than a second allocation from here
@@ -286,7 +303,7 @@ VkResult vka_imem_bind_kind(VkImage img, uint32_t type, const VkMemoryRequiremen
         if (!ok) S.fail++;
         pthread_mutex_unlock(&g_imu);
         if (nb) { vk.vkFreeMemory(V.dev, nb->dm, NULL); vke_fini(&nb->free); free(nb); }   // not needed (another thread's block had room)
-        if (!got) return dedicated(img, type, mr, m);   // the block could not be allocated: this image as before
+        if (!got) return dedicated(img, type, kind, mr, m);   // the block could not be allocated: this image as before
     }
     VkResult r;
     if ((r = vk.vkBindImageMemory(V.dev, img, m->dm, m->off))) { vka_imem_free(m); return r; }
@@ -447,7 +464,7 @@ void vka_imem_stats(char *o, size_t n) {
     if (split_kind(0) >= 0) { uint64_t nb[2] = {0}, ub[2] = {0};
         for (int t = 0; t < VK_MAX_MEMORY_TYPES; t++) for (iblock *b = g_blocks[t]; b; b = b->next) if (!vke_empty(&b->free)) nb[b->kind > 0]++, ub[b->kind > 0] += (uint64_t)b->free.used * UNIT;
         size_t l = strlen(o); snprintf(o + l, n - l, "; apart: %llu texture blocks (%.0f MiB used), %llu target blocks (%.0f)", (unsigned long long)nb[0], ub[0] / 1048576.0, (unsigned long long)nb[1], ub[1] / 1048576.0); }
-    if (g_sps.n || g_sps_hit || g_sps_miss) { size_t l = strlen(o); snprintf(o + l, n - l, "; small spares: %d (%.0f MiB), %llu taken (%.0f MiB), %llu misses", g_sps.n, g_sps.bytes / 1048576.0, (unsigned long long)g_sps_hit, g_sps_hit_b / 1048576.0, (unsigned long long)g_sps_miss); }
+    if (g_sps.n || g_sps_hit || g_sps_miss) { size_t l = strlen(o); snprintf(o + l, n - l, "; small spares: %d (%.0f MiB), %llu taken (%.0f MiB), %llu misses, %llu of them put into blocks (%.0f MiB)", g_sps.n, g_sps.bytes / 1048576.0, (unsigned long long)g_sps_hit, g_sps_hit_b / 1048576.0, (unsigned long long)g_sps_miss, (unsigned long long)S.holes, S.hole_bytes / 1048576.0); }
     if (g_sp.n || g_sp_hit) { size_t l = strlen(o); snprintf(o + l, n - l, "; %d spare (%.0f MiB), spares taken %llu times (%.0f MiB)", g_sp.n, g_sp.bytes / 1048576.0, (unsigned long long)g_sp_hit, g_sp_hit_b / 1048576.0); }
     if (vka_imem_own_pages()) { size_t l = strlen(o); snprintf(o + l, n - l, "; in the app's own pages"); }
     if (S.ahead) { size_t l = strlen(o); snprintf(o + l, n - l, "; %llu blocks made ahead", (unsigned long long)S.ahead); }

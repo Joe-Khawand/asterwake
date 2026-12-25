@@ -750,6 +750,7 @@ DM_VK_ID_LOG_N	developer	Diagnostics			text			both
 DM_VK_IMGMEM	developer	Memory			text			both							
 DM_VK_IMGMEM_BLOCK_MB	developer	Memory			text			both							
 DM_VK_IMGMEM_FIT	developer	Memory			text			both							
+DM_VK_IMGMEM_HOLE_MB	developer	Memory			text			both							
 DM_VK_IMGMEM_READY	developer	Memory			text			both							
 DM_VK_IMGMEM_SPLIT	developer	Memory			text			both							
 DM_VK_IMG_AGE	developer	Memory			text			both							

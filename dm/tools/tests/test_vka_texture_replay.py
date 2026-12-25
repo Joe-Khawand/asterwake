@@ -3283,7 +3283,9 @@ int main(void) {
 """
         run_fixture(code)
 
-    def test_block_made_ahead(self):
+    @staticmethod
+    def image_memory(real=False):
+        """vka_imgmem.c's blocks over a driver that counts allocations; real: with the memory of larger images (dedicated, its spares and the space in blocks) instead of none"""
         vk = DM / "gfx/vk_android"
         mem, hdr = (vk / "vka_imgmem.c").read_text(), (vk / "vka.h").read_text().splitlines()
         def part(first, end):
@@ -3300,18 +3302,16 @@ int main(void) {
 #include "vka_imgspare.h"
 #include "vka_zshare.h"
 static _Atomic int on = 1, fail, made, mine, live; static pthread_t self;
-#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_IMGMEM_READY") ? on : !strcmp(k, "DM_VK_IMGMEM_BLOCK_MB") ? 4 : (d))
+static int hole_mb = 16;
+#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_IMGMEM_READY") ? on : !strcmp(k, "DM_VK_IMGMEM_BLOCK_MB") ? BLOCK_MB : !strcmp(k, "DM_VK_IMGMEM_HOLE_MB") ? hole_mb : (d))
 #define VRED_ONCE(...) abort()
 #define VLOGQ(...) ((void)0)
 #define pthread_setname_np(...) ((void)0)
-#define dedicated_free(m) abort()
-#define dedicated(...) VK_ERROR_OUT_OF_DEVICE_MEMORY
-#define sharable(...) 1
 #define anon_hint() NULL
 static uint64_t skip_ns;
 static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ull + t.tv_nsec + skip_ns; }
 static vkz_tab Z;
-static struct { VkDevice dev; VkPhysicalDeviceProperties props; } V;
+static struct { VkDevice dev; VkPhysicalDeviceProperties props; uint64_t max_alloc; } V;
 static void release(VkDevice dev, VkDeviceMemory dm, void *a) { live--; }
 static VkResult allocate(VkDevice d, const VkMemoryAllocateInfo *ai, const void *a, VkDeviceMemory *m) {
     usleep(20000); if (fail) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
@@ -3323,13 +3323,22 @@ static struct { typeof(&release) vkFreeMemory; typeof(&allocate) vkAllocateMemor
         code += next(line for line in hdr if "} vka_imem;" in line) + "\n"
         code += next(line for line in hdr if "VKA_PACK_IDLE" in line) + "\n"
         code += part("#define UNIT", "void vka_imem_made(")
-        code += part("static int take(", "// Recheck the driver")
         code += "VkResult vka_imem_bind_kind(VkImage, uint32_t, const VkMemoryRequirements *, int, vka_imem *);\nvoid vka_imem_free(vka_imem *);\n"
+        if real:
+            code += "#include <math.h>\n#define VKA_ENVF(k, d) (d)\n#define vka_load_staging() 0\n#define wants_dedicated(img) ((img) != VK_NULL_HANDLE)\n"
+            code += part("static int sharable(", "// With RAM saver on") + part("static vksp_tab g_sp, g_sps;", "static int take(")
+        else:
+            code += "#define dedicated_free(m) abort()\n#define dedicated(...) VK_ERROR_OUT_OF_DEVICE_MEMORY\n#define sharable(...) 1\nstatic int place(const iblock *, uint32_t, int, uint32_t, uint32_t, const VkMemoryRequirements *, vka_imem *);\n"
+        code += part("static int take(", "// Recheck the driver")
         code += part('// "Block made ahead"', "// Zero-shared memory (")
         code += part("static void block_release(", "// For the stats line:")
         code += part("static int ready_drop(void) {", "// The block an image's memory is in")
-        code += r"""
+        return code + r"""
 static void settle(void) { pthread_mutex_lock(&g_imu); while (g_making) pthread_cond_wait(&g_rdcv, &g_imu); pthread_mutex_unlock(&g_imu); }
+"""
+
+    def test_block_made_ahead(self):
+        code = "#define BLOCK_MB 4\n" + self.image_memory() + r"""
 static vka_imem image(void) {   // a quarter of a block
     vka_imem m; VkMemoryRequirements mr = {.size = 1 << 20, .alignment = 4096};
     assert(!vka_imem_bind_kind(VK_NULL_HANDLE, 0, &mr, 0, &m)); return m;
@@ -3357,6 +3366,36 @@ int main(void) {
     pthread_mutex_lock(&g_imu); held = ready_held(); pthread_mutex_unlock(&g_imu); assert(!held);
     for (int i = 0; i < 5; i++) vka_imem_free(&m[i]);
     on = 1; ready_drop(); assert(!live && !S.blocks);
+}
+"""
+        run_fixture(code)
+
+    def test_larger_images_take_space_in_blocks(self):
+        code = "#define BLOCK_MB 64\n" + self.image_memory(True) + r"""
+#define MB (1ull << 20)
+static vka_imem image(uint64_t size, VkImage img) {
+    vka_imem m; VkMemoryRequirements mr = {.size = size, .alignment = 4096};
+    assert(!vka_imem_bind_kind(img, 0, &mr, 0, &m) && m.size >= size && !(m.off % 4096)); return m;
+}
+int main(void) {
+    self = pthread_self(); on = 0; V.max_alloc = 1ull << 32;
+    vka_imem a = image(12 * MB, VK_NULL_HANDLE); assert(!a.blk && made == 1);           // no block there: an allocation of its own, and none is made for it
+    vka_imem s = image(MB, VK_NULL_HANDLE); assert(s.blk && made == 2);
+    vka_imem b = image(12 * MB, VK_NULL_HANDLE), c = image(16 * MB, VK_NULL_HANDLE);
+    assert(b.blk == s.blk && c.blk == s.blk && made == 2 && S.holes == 2);              // free space of the block, no allocation
+    assert(b.off >= MB && (c.off >= b.off + 12 * MB || b.off >= c.off + 16 * MB));      // beside the others
+    vka_imem d = image(17 * MB, VK_NULL_HANDLE), e = image(12 * MB, (VkImage)(uintptr_t)1);
+    assert(!d.blk && !e.blk && made == 4);                                              // over a quarter of a block; one the driver wants alone
+    hole_mb = 0; vka_imem f = image(8 * MB, VK_NULL_HANDLE); assert(!f.blk && made == 5); hole_mb = 16;
+    vka_imem_free(&f); vka_imem g = image(8 * MB, VK_NULL_HANDLE); assert(!g.blk && made == 5);   // a spare of its size goes first
+    vka_imem h = image(16 * MB, VK_NULL_HANDLE); assert(h.blk && made == 5);
+    vka_imem i = image(16 * MB, VK_NULL_HANDLE); assert(i.blk && made == 5);
+    vka_imem j = image(16 * MB, VK_NULL_HANDLE); assert(!j.blk && made == 6 && S.blocks == 1);    // the block is full
+    vka_imem_free(&b); vka_imem k = image(10 * MB, VK_NULL_HANDLE); assert(k.blk && made == 6);   // its space again
+    vka_imem *all[] = {&a, &s, &c, &d, &e, &g, &h, &i, &j, &k};
+    for (unsigned n = 0; n < sizeof all / sizeof *all; n++) vka_imem_free(all[n]);
+    assert(!S.runs && !S.run_bytes && !S.ded && S.blocks == 1);
+    spare_free(1); assert(live == 1);                                                   // the one empty block
 }
 """
         run_fixture(code)
