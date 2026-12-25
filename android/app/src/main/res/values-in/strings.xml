@@ -519,7 +519,7 @@
     <string name="nx_try">NX layak dicoba</string>
     <string name="nx_uncertain">Keunggulan NX belum jelas</string>
     <string name="nx_raw">Data game sudah tidak terkompresi. NX akan menambah beban dekode.</string>
-    <string name="nx_big_file">Ukuran satu file setelah diekstrak mencapai %1$d MiB. NX mungkin lebih cepat memuat bagian kecil.</string>
+    <string name="nx_big_file">Ukuran satu file di dalam game setelah diekstrak mencapai %1$d MiB. NX mungkin lebih cepat memuat bagian kecil.</string>
     <string name="nx_small">Hanya file kecil yang dikompresi. Kecil kemungkinan performa meningkat.</string>
     <string name="nx_unavailable">Tidak dapat memeriksa file game. Sumber tidak berubah.</string>
     <string name="nx_only">Simpan NX saja</string>

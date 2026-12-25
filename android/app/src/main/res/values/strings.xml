@@ -545,7 +545,7 @@
     <string name="nx_try">NX is worth testing</string>
     <string name="nx_uncertain">No clear NX advantage</string>
     <string name="nx_raw">Game data is already uncompressed. NX would add decoding work.</string>
-    <string name="nx_big_file">A compressed file expands to %1$d MiB. NX may load small parts faster.</string>
+    <string name="nx_big_file">One compressed file inside the game expands to %1$d MiB. NX may load small parts faster.</string>
     <string name="nx_small">Only small files are compressed. A speedup is unlikely.</string>
     <string name="nx_unavailable">Couldn’t check the game files. The source is unchanged.</string>
     <string name="nx_only">Keep only NX</string>

@@ -1969,7 +1969,7 @@ public final class MainActivity extends Activity {
         boolean legacy;        // ... or only one made before versioned updates, played with a warning (Pack.legacyLibrary)
         boolean onDemand;      // no library to play on at all, but the shader layer covers the game: Play starts it and the shaders are built as it runs (Pack.shadersOnDemand); Prepare shaders is optional
         boolean anyway;        // Play still starts it after a warning (an untested game version, another version's RomFS: MainActivity.launch)
-        boolean lost;          // the app's own pack no longer reads: prepared again by itself (Ondevice.autoRepair)
+        boolean lost;          // the app's own pack no longer reads, or its shader library is gone: prepared again by itself (Ondevice.autoRepair)
         boolean resume;        // a Prepare beside the dump stopped part way: the button continues it
         boolean repick;        // the game's file is gone (GameFile): the button picks it again
         File saveGone;         // the picked save folder is gone: the button asks (the app's save, or pick the folder again)
@@ -2027,7 +2027,9 @@ public final class MainActivity extends Activity {
             s.detail = b.message + "\n\n" + b.detail + "\nPack: " + pd;
             return s;
         }
-        if (Pack.libraryProblem(pd, g.titleId) != null && Pack.shadersOnDemand(pd, g.titleId, Prefs.layerEnv(this, g.titleId))) {
+        String lost = Pack.libraryProblem(pd, g.titleId);
+        boolean started = dump && lost != null && Ondevice.withoutShaders(this, gd, pd, g.titleId);   // meant to: it plays as it is
+        if (lost != null && (!dump || started) && Pack.shadersOnDemand(pd, g.titleId, Prefs.layerEnv(this, g.titleId))) {
             // Never blocks Play: the layer builds what the game asks for while it runs (LayerWatch), and the game page offers Prepare shaders for the whole set (GameSettings)
             Problem s = new Problem(Tx.s(R.string.home_ready), false);
             s.onDemand = true;
@@ -2041,6 +2043,7 @@ public final class MainActivity extends Activity {
             s.shadersOnly = true;
             s.playable = Pack.playableLibrary(pd, g.titleId) != null;
             s.legacy = !s.playable && Pack.legacyLibrary(pd, g.titleId) != null;
+            s.lost = dump && !s.playable && !s.legacy && !started && stoppedJob(gd, g.titleId) == null && Ondevice.appMade(this, gd, pd, g.titleId);
             if (!s.playable && !s.legacy) {
                 // why the game cannot build them as it plays (the switch, a line of its own, no folder to build in, not a Switch 2 title) and what the player can do: ShaderState
                 s.off = GameSettings.layerOff(this, pd, g.titleId);

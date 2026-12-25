@@ -555,17 +555,32 @@ final class Ondevice {
     private static final java.util.Set<String> repairs = java.util.concurrent.ConcurrentHashMap.newKeySet();   // files whose lost pack is made again: the next automatic look may start a whole Prepare
 
     /**
-     * A prepared game whose pack no longer reads (a sudden restart, a damaged card) is prepared again by itself, into the same folder; what still fits is kept (PackService: the
+     * A prepared game whose pack no longer reads (a sudden restart, a damaged card) or lost its shader library is prepared again by itself, into the same folder; what still fits is kept (PackService: the
      * translated shaders). Only a pack the app made (appMade), once per process, and not beside a running game. → true when it runs, waits or is about to
      */
     static boolean autoRepair(MainActivity a, File dump, File packDir) {
         if (panel == null || panel.a != a) return false;
         if (liningUp(a, dump) || dump.getPath().equals(active(a))) return true;
         if (gameRunning(a) || !autoTried.add("repair:" + dump.getPath())) return false;
-        android.util.Log.w("nxnative", "the pack " + packDir + " no longer reads: prepared again");
+        android.util.Log.w("nxnative", "the pack " + packDir + " no longer reads or has no shader library: prepared again");
         repairs.add(dump.getPath());
         panel.picked(dump, true, packDir, false, true);
         return true;
+    }
+
+    /**
+     * Whether this pack is meant to play without its shader library: the player left the shaders out (skipShaders, Prepare's box), or it is a game with no bundled profile that
+     * Prepare still lets start before a very large set, on a driver without shader parts made ahead (ShaderLibs.startsBeforeWholeSet). A pack an earlier version ended there
+     * is not, once this device makes them: it is prepared to the end. Reads files
+     */
+    static boolean withoutShaders(Context c, File dump, File packDir, String titleId) {
+        Profile p = Pack.profileFor(packDir, titleId);
+        if (p != null && p.generated) return !ComputeProgress.partsWanted(c, titleId)
+                && ShaderLibs.startsBeforeWholeSet(ShaderLibs.layerCovers(titleId, Prefs.layerEnv(c, titleId)), true, p.shaderTotal);
+        try {
+            Job j = Job.read(Job.fileOf(DumpCheck.workOf(dump, titleId)));
+            return j.codeOnly() && "done".equals(j.state()) && GameList.samePath(j.pack().getPath(), packDir.getPath());
+        } catch (IOException | RuntimeException e) { return false; }
     }
 
     /** Whether the app made this pack, told without the pack's own lists (ownPack reads them): it lies where the app puts this file's, or its finished job says so. Off the main thread */
@@ -1502,7 +1517,7 @@ final class Ondevice {
                 // the host plays an older library of the pack meanwhile (the layer filling what it lacks when it covers the game). A code update keeps that library: the
                 // shaders depend on the profile's shader inputs, not on the code. Only a pack nothing can play needs the shaders
                 // an imported build (r.buildKey) is never on the shader layer: its generated profile has no layer coverage (this fork)
-                boolean onLayer = r.buildKey == null && Pack.shadersOnDemand(pd, r.titleId, env);
+                boolean onLayer = !repair && r.buildKey == null && Pack.shadersOnDemand(pd, r.titleId, env);
                 boolean older = Pack.libraryOf(pd) == null && (Pack.playableLibrary(pd, r.titleId) != null || Pack.legacyLibrary(pd, r.titleId) != null);
                 boolean builds = onLayer || r.buildKey == null && Pack.shaderLayerFills(pd, r.titleId, env);   // what is missing is built while the game runs (else it plays on the older shaders as they are)
                 ShaderState.Need need = ShaderState.need(onLayer, older, code, shaders);

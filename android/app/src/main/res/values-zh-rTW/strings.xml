@@ -1663,7 +1663,7 @@
     <string name="nx_try">值得試試 NX</string>
     <string name="nx_uncertain">NX 沒有明顯優勢</string>
     <string name="nx_raw">遊戲資料已是未壓縮狀態。NX 會增加解碼負擔。</string>
-    <string name="nx_big_file">有檔案解壓縮後為 %1$d MiB。使用 NX 載入其中的小片段可能更快。</string>
+    <string name="nx_big_file">遊戲內有檔案解壓縮後為 %1$d MiB。使用 NX 載入其中的小片段可能更快。</string>
     <string name="nx_small">只有小檔案經過壓縮，速度不太可能提升。</string>
     <string name="nx_unavailable">無法檢查遊戲檔案。資料來源未變更。</string>
     <string name="nx_only">只保留 NX</string>

@@ -774,14 +774,18 @@ class ProgressTest {
             src = Path(d) / 'Lost.java'
             src.write_text("""import java.io.*;
 class Pack { String half; String unfinishedModule() { return half; }
-    static Pack read(File f) throws IOException { if (f.getName().equals("bad")) throw new IOException("zeros"); Pack p = new Pack(); p.half = f.getName().equals("half") ? "main" : null; return p; } }
-public class Lost { String state, name; String state() { return state; } File pack() { return new File(name); }
+    static Pack read(File f) throws IOException { if (f.getName().equals("bad")) throw new IOException("zeros"); Pack p = new Pack(); p.half = f.getName().equals("half") ? "main" : null; return p; }
+    static String libraryProblem(File f, String id) { return f.getName().equals("good") ? null : "none"; }
+    static File playableLibrary(File f, String id) { return f.getName().equals("older") ? f : null; }
+    static File legacyLibrary(File f, String id) { return null; } }
+public class Lost { String state, name; boolean code; boolean codeOnly() { return code; } String titleId() { return "x"; } String state() { return state; } File pack() { return new File(name); }
 """ + lost + """    static boolean of(String s, String n) { Lost l = new Lost(); l.state = s; l.name = n; return l.lostPack(); }
-    public static void main(String[] a) { System.out.print(of("done", "bad") + " " + of("done", "half") + " " + of("done", "good") + " " + of("running", "bad")); } }
+    public static void main(String[] a) { System.out.print(of("done", "bad") + " " + of("done", "half") + " " + of("done", "good") + " " + of("running", "bad")
+        + " " + of("done", "nolib") + " " + of("done", "older")); Lost l = new Lost(); l.state = "done"; l.name = "nolib"; l.code = true; System.out.print(" " + l.lostPack()); } }
 """)
             subprocess.run(['javac', '-d', d, str(src)], check=True)
             out = subprocess.run(['java', '-cp', d, 'Lost'], check=True, capture_output=True, text=True).stdout
-        self.assertEqual(out, 'true true false false')
+        self.assertEqual(out, 'true true false false true false false', 'no library: lost, unless an older one plays or the shaders were left out')
         screen = (android / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
         self.assertIn('(ready && !job.gpuPhase() || !alive && job.lostPack()) && listed(job)', screen, "the game's own card shows, which says what it needs")
         checked = screen[screen.index('        void checked('):screen.index('        void askPrepare(')]
@@ -791,7 +795,12 @@ public class Lost { String state, name; String state() { return state; } File pa
         repair = screen[screen.index('static boolean autoRepair('):]
         repair = repair[:repair.index('\n    }')]
         self.assertIn('gameRunning(a) || !autoTried.add("repair:"', repair, 'not beside a game, and once')
-        self.assertIn('Ondevice.autoRepair(', (android / 'main/java/dev/nxnative/android/MainActivity.java').read_text())
+        main = (android / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
+        self.assertIn('Ondevice.autoRepair(', main)
+        problem = main[main.index('String lost = Pack.libraryProblem('):main.index('s.off = GameSettings.layerOff(')]
+        self.assertIn('if (lost != null && (!dump || started) && Pack.shadersOnDemand(', problem, 'a game file without its library is not "Ready" (EVERSPACE, Dev 810)')
+        self.assertRegex(problem, r's\.lost = dump && !s\.playable && !s\.legacy && !started && .*Ondevice\.appMade\(')
+        self.assertIn('boolean onLayer = !repair && ', checked, 'the repair makes the shaders too')
 
     def test_play_starts_during_a_renewal(self):
         """Play asks by what was built once, and the note is taken before the pass opens the record (Mario Kart World on Dev 758 asked for the 57 s of a renewal)"""

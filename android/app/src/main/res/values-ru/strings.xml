@@ -522,7 +522,7 @@
     <string name="nx_try">Стоит попробовать NX</string>
     <string name="nx_uncertain">Явных преимуществ у NX нет</string>
     <string name="nx_raw">Данные игры уже распакованы. NX добавит нагрузку на декодирование.</string>
-    <string name="nx_big_file">После распаковки один из файлов занимает %1$d МиБ. NX может быстрее загружать небольшие фрагменты.</string>
+    <string name="nx_big_file">После распаковки один из файлов игры занимает %1$d МиБ. NX может быстрее загружать небольшие фрагменты.</string>
     <string name="nx_small">Сжаты только небольшие файлы. Ускорение маловероятно.</string>
     <string name="nx_unavailable">Не удалось проверить файлы игры. Источник не изменён.</string>
     <string name="nx_only">Оставить только NX</string>

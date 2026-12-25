@@ -519,7 +519,7 @@
     <string name="nx_try">NXを試す価値があります</string>
     <string name="nx_uncertain">NXの明確な利点はありません</string>
     <string name="nx_raw">ゲームデータはすでに非圧縮です。NXではデコード処理が増えます。</string>
-    <string name="nx_big_file">展開すると%1$d MiBになる圧縮ファイルがあります。NXでは一部だけを高速に読み込める場合があります。</string>
+    <string name="nx_big_file">ゲーム内に、展開すると%1$d MiBになる圧縮ファイルがあります。NXでは一部だけを高速に読み込める場合があります。</string>
     <string name="nx_small">圧縮されているのは小さなファイルだけです。高速化はあまり期待できません。</string>
     <string name="nx_unavailable">ゲームファイルを確認できませんでした。読み込み元は変更していません。</string>
     <string name="nx_only">NX のみ残す</string>

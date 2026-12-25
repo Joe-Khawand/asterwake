@@ -519,7 +519,7 @@
     <string name="nx_try">Nên thử NX</string>
     <string name="nx_uncertain">NX không có lợi thế rõ rệt</string>
     <string name="nx_raw">Dữ liệu trò chơi đã ở dạng không nén. Dùng NX sẽ cần thêm bước giải mã.</string>
-    <string name="nx_big_file">Một tệp nén có kích thước %1$d MiB sau khi giải nén. NX có thể tải từng phần nhỏ nhanh hơn.</string>
+    <string name="nx_big_file">Một tệp nén trong trò chơi có kích thước %1$d MiB sau khi giải nén. NX có thể tải từng phần nhỏ nhanh hơn.</string>
     <string name="nx_small">Chỉ các tệp nhỏ được nén. Khả năng tăng tốc là thấp.</string>
     <string name="nx_unavailable">Không kiểm tra được tệp trò chơi. Nguồn dữ liệu vẫn giữ nguyên.</string>
     <string name="nx_only">Chỉ giữ NX</string>
