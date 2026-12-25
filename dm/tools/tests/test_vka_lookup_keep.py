@@ -93,9 +93,9 @@ static void check(uint64_t a, uint64_t n) {
     assert(got == want && (!got || (b == wb && o == wo && p == wp)));
 }
 // Two states in turn: the page at 0 on slot 1 or slot 2, and slot 1's segment only in the first. A reader that saw no change around its lookup must have the state's answer
-static _Atomic uint64_t seq; static _Atomic int stop;
+static _Atomic uint64_t seq, stable; static _Atomic int stop;
 static void *flip(void *x) {
-    for (int i = 0; i < 20000; i++) {
+    for (int i = 0; i < 20000 || atomic_load(&stable) <= 100; i++) {   // on a busy machine until the reader had its turns too
         atomic_fetch_add(&seq, 1);   // odd: changing
         if (i & 1) { seg_add(1, 4096); map(0, 1, PHYS + MB); } else { map(0, 1, PHYS + 2 * MB); seg_del(1); }
         atomic_fetch_add(&seq, 1);
@@ -133,7 +133,7 @@ int main(void) {
     // Another thread changes the tables meanwhile
     for (int s = 0; s < SLOTS; s++) seg_del(s);
     seg_add(2, 4096); seg_add(1, 4096); map(0, 1, PHYS + MB);
-    pthread_t t; uint64_t stable = 0; assert(!pthread_create(&t, NULL, flip, NULL));
+    pthread_t t; assert(!pthread_create(&t, NULL, flip, NULL));
     while (!atomic_load(&stop)) {
         uint64_t before = atomic_load(&seq), p = 0, n = vka_buffer_run((uintptr_t)place, 256, &b, &o, &p), direct = vka_addr_run(PHYS + MB, 16, &b, &o);
         if (before & 1 || atomic_load(&seq) != before) continue;
