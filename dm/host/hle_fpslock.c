@@ -433,9 +433,20 @@ static void unity_vsync_restore(const char *src) {
     uq.at = 0; uq.nlog = 0;
 }
 // The running main's engine limiters, found once: by the first present (dm_fps_lock_tick) or by the graphics layer's present cap, which may ask first (dm_fps_lock_engine, from the acquire)
-#define NROWS (NLOCKS + 7 + NSTEPS)   // target, Monolith, four Unreal rows, Unity targetFrameRate, the steps rows
+#define NROWS (NLOCKS + 8 + NSTEPS)   // target, Monolith, four Unreal rows, Unity targetFrameRate, the steps found by their code, the steps rows
 static lock_t ue[4], target_lock, monolith_lock, unity_tfr, steps[NSTEPS > 0 ? NSTEPS : 1]; static const lock_t *rows[NROWS]; static int nrow, nier, ue_missing; static uint8_t *base; static uint32_t display;
 static pthread_once_t g_found = PTHREAD_ONCE_INIT;
+// The same framework in a main no row names: the rewriter found its frame function's load of the mode by the code (dm/tools/sead_view.py step_site), and the gate there hands over the
+// object (its register in the parameter's bits 0-4) and the mode's offset / 4 (above); the count follows the mode. Until the first frame ran there is no object, and nothing is written
+static lock_t steps_gate = { "", "framework step count", 0, 0, STEPS_I32, 1, 0, 0, {0}, 0 };
+static _Atomic uint64_t g_steps_obj;
+static void steps_seen(uint64_t *r, int param) {
+    int x = param & 31; uint32_t mode = (uint32_t)(param >> 5) * 4;
+    if (param < 0 || x > 28 || !r[x] || atomic_load_explicit(&g_steps_obj, memory_order_relaxed) == r[x]) return;
+    steps_gate.scale = mode; steps_gate.field = mode + 4;
+    atomic_store_explicit(&g_steps_obj, r[x], memory_order_release);
+}
+__attribute__((constructor)) static void steps_attach(void) { gate_obs_set(OBS_STEPS, steps_seen); }
 static void lock_find(void) {
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
         // the rewriter left a timing correction this main's engine rule needs uninstalled (patch_nso.py NATIVE_FPS_BLOCKED): writing a frame rate would run the game at the wrong speed
@@ -458,11 +469,13 @@ static void lock_find(void) {
             uq.base = g_mod[i].base; uq.ptr = g_mod[i].unity_qs_ptr; uq.idx = g_mod[i].unity_qs_idx; uq.arr = g_mod[i].unity_qs_arr; uq.size = g_mod[i].unity_qs_size; uq.vsync = g_mod[i].unity_qs_vsync;
             LOGQ(perf, "main: Unity QualitySettings at [main+%#llx], vSyncCount at [+%#x] + [+%#x] * %#x + %#x", (unsigned long long)uq.ptr, uq.arr, uq.idx, uq.size, uq.vsync);
         }
+        int named = 0;
         for (int k = 0; k < NSTEPS; k++) if (k_steps[k].build[0] && !strcmp(g_mod[i].build_id, k_steps[k].build)) {   // a step count: field = the count, scale = the mode field
             const steps_row_t *S = &k_steps[k]; lock_t *L = &steps[k];
             *L = (lock_t){ S->build, "framework step count", S->ptr_off, S->count, STEPS_I32, 1, S->mode, S->nderef, {S->deref[0], S->deref[1], S->deref[2]} };
-            rows[nrow++] = L; base = g_mod[i].base;
+            rows[nrow++] = L; base = g_mod[i].base; named = 1;
         }
+        if (!named && gate_obs_present(OBS_STEPS)) { rows[nrow++] = &steps_gate; base = g_mod[i].base; }
     }
     fb_find();
     sk_find();
@@ -505,6 +518,7 @@ void dm_fps_target_set(int t, const char *src) {
 }
 // The object a row's field is in, or 0 while the game has not made it yet
 static uint64_t row_obj(const lock_t *L) {
+    if (L == &steps_gate) return atomic_load_explicit(&g_steps_obj, memory_order_acquire);
     uint64_t obj = (uint64_t)(uintptr_t)base;
     if (!L->ptr_off) return obj;
     if (!rd((uint64_t)(uintptr_t)(base + L->ptr_off), &obj, sizeof obj) || !obj) return 0;

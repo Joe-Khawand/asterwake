@@ -117,6 +117,17 @@ public final class ProfileOptionsJvmTest {
             tmpDir.delete();
         }
 
+        // The picture's shape and the step count of a game without a profile: offered when the rewriter found them in one of its packs
+        java.io.File packs = java.nio.file.Files.createTempDirectory("packs").toFile(), pack = new java.io.File(packs, "0400C3F00006E000-7");
+        Profile found = new Profile("0400C3F00006E000", "x", 0, "", "", "", "");
+        Profile.packs = packs;
+        if (!pack.mkdir() || !found.shapes().isEmpty()) throw new AssertionError("no pack yet");
+        java.nio.file.Files.writeString(new java.io.File(pack, "main.fixups.tsv").toPath(), "# SEAD_LENS\t1\n");
+        if (!found.shapes().isEmpty()) throw new AssertionError("a profile written by hand says it itself");
+        found.generated = true;
+        if (!found.shapes().equals("21:9,4:3,10:9,1:1") || found.found("STEPS_FRAME")) throw new AssertionError("shapes " + found.shapes());
+        java.nio.file.Files.writeString(new java.io.File(pack, "main.fixups.tsv").toPath(), "# BUILD_ID\t0\n");
+        if (!found.shapes().isEmpty()) throw new AssertionError("prepared again without them");
         System.out.println("ok");
     }
 }

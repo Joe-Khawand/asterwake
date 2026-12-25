@@ -1306,10 +1306,10 @@ final class GameSettings {
     private static int modeIndex(MainActivity a, Profile p, String id) { int m = Prefs.opMode(a, id); return m >= 0 ? 1 - m : defaultModeIndex(a, p, id); }
     private static int defaultModeIndex(MainActivity a, Profile p, String id) { return p == null ? 0 : 1 - p.startMode(Prefs.startWindow(a, id)); }
 
-    /** Fast or Sharp, for a game without a profile written by hand: Sharp, Fast, and Handheld where an earlier version set it */
+    /** Fast or Sharp, for a game without a profile written by hand: Sharp, Fast, and Handheld, the size between them, for a Switch 2 game (1920x1080, graphics scale 0) or where an earlier version set it */
     static String[] pictureSizes(android.content.Context c, String id) {
         String sharp = Tx.s(R.string.game_size_sharp), fast = Tx.s(R.string.game_size_fast);
-        return Prefs.sizeChoice(c, id) == 2 ? new String[] {sharp, fast, Profile.modeName(1)} : new String[] {sharp, fast};
+        return id != null && id.startsWith("04") || Prefs.sizeChoice(c, id) == 2 ? new String[] {sharp, fast, Profile.modeName(1)} : new String[] {sharp, fast};
     }
     static String pictureSizeDefault(android.content.Context c, String id) { return Tx.s(R.string.game_default_value, pictureSizes(c, id)[Prefs.pictureNote(c, id) & 1]); }
     private static String pictureSizeName(android.content.Context c, String id) { int k = Prefs.sizeChoice(c, id); return pictureSizes(c, id)[k < 0 ? Prefs.pictureNote(c, id) & 1 : k]; }
@@ -1418,8 +1418,8 @@ final class GameSettings {
         List<String> out = new ArrayList<>();
         if (p == null) return out;
         for (String v : p.variants.split(",")) { int eq = v.indexOf('='); if (eq > 0 && v.substring(eq + 1).matches("[0-9]+:[0-9]+")) out.add(v.substring(eq + 1)); }
-        for (String v : p.cameraAspects.split(",")) if (v.matches("[0-9]+:[0-9]+") && !out.contains(v)) out.add(v);   // the host follows these with the game's 3D cameras (no module variant)
-        if (!p.cameraAspects.isEmpty() || p.aspectVariant(ScreenShape.CHOICE) != null) out.add(ScreenShape.CHOICE);   // last: the window's own shape, for a game that follows any shape (host cameras, or a variant labelled "screen")
+        for (String v : p.shapes().split(",")) if (v.matches("[0-9]+:[0-9]+") && !out.contains(v)) out.add(v);   // the host follows these with the game's 3D cameras (no module variant)
+        if (!p.shapes().isEmpty() || p.aspectVariant(ScreenShape.CHOICE) != null) out.add(ScreenShape.CHOICE);   // last: the window's own shape, for a game that follows any shape (host cameras, or a variant labelled "screen")
         return out;
     }
 

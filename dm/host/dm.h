@@ -167,7 +167,7 @@ enum { OBS_UE_MALLOC = 21,                                       // Unreal's FMa
        OBS_PKP_CAM_SUBMIT = 28, OBS_PKP_PROJ_BUILD = 29, OBS_PKP_PROJ_DONE = 30, // Pokopia exact-build opt-in camera observation gates (android/pkp_aspect.c)
        OBS_OOT_WIDE = 31,                                               // Ocarina of Time (main v131072): 3D camera projections about to be read (register in the parameter bits 0-4) and the 2D layer sites (kind in bits 5 up: HUD, movie, save picture) (android/oot_wide.c)
        OBS_DKB_WIDE = 32,                                               // Donkey Kong Bananza (main v458752): the scene camera's updater about to be read (register in the parameter bits 0-4) and, by the kind in bits 5 up, the UI projection copies, a pane just sized and a layout just built (android/dkb_wide.c)
-       OBS_MKW_WIDE = 33,                                               // Mario Kart World (main 1.8.0): camera aspect stores (register in the parameter bits 0-4) and the 2D layer's projection reads (kind in bits 5 up) (android/mkw_wide.c)
+       OBS_SEAD_WIDE = 33,                                              // sead's camera lenses and nn::ui2d's projections, found by their code in any main (dm/tools/sead_view.py; kind in the parameter bits 5-7, android/sead_wide.c)
        OBS_MTF_SIZE = 34,                                               // Mario Tennis Fever (nro0 1.1.1): its scenes' size just computed from the graphics scale (android/mtf_size.c)
        OBS_OOT_SHADOW = 35,                                             // Ocarina of Time (main v131072): the cascade fit's entry, the depth shadow in the register of the parameter bits 0-4 (android/oot_shadow.c)
        OBS_OOT_FOLIAGE = 36,                                            // Ocarina of Time (main v131072): the foliage update's loads of a LodSetting distance (field offset in the parameter bits; android/oot_foliage.c)
@@ -178,7 +178,8 @@ enum { OBS_UE_MALLOC = 21,                                       // Unreal's FMa
        OBS_MTF_GLYPH = 41,                                              // Mario Tennis Fever (nro0 1.1.1): the glyph upload's store that marks the dirty-rect ring consumed (android/mtf_glyph.c). Upstream's number is 40, which packs of Kirby Air Riders made by this fork already carry
        OBS_SEAD_STEP = 42,                                              // sead's frame-rate controller in a main whose profile says nothing of it: the interval about to divide 60 (hle_fpslock.c sead_step; registers as OBS_SEAD_RATE's, the interval's field / 4 in bits 15-22)
        OBS_SEAD_JOIN = 43,                                              // the same, where the paths of the controller meet before it hands the rate and the interval on (nso_code.py sead_join): the controller's register, the interval's field / 4 in bits 5-12, the rate's in bits 13-20
-       OBS_MAX = 44 };   // 28-30 are Pokopia's camera gates on its own branch (android/pkp_aspect.c)
+       OBS_STEPS = 44,                                                  // a framework of whole 1/60 s steps about to read its mode (sead_view.py step_site, hle_fpslock.c steps_tick): its register in the parameter bits 0-4, the mode's offset / 4 above
+       OBS_MAX = 45 };   // 28-30 are Pokopia's camera gates on its own branch (android/pkp_aspect.c)
 // A gate number's bits from 8 up are a parameter for its callback (OBS_REGION_GOT: the register that holds the address). Callbacks read the registers; a write to x0–x29 takes
 // effect when the gate returns (entry.S restores them from the frame), which OBS_STDALLOC_INIT and OBS_UE_REGION do
 void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param));

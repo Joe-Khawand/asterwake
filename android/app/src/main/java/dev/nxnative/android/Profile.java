@@ -27,7 +27,7 @@ final class Profile {
     String reader = "";   // the app version that could not read them (its commit)
     int unreadable;   // the files and parts a generated profile's scan could not read and left out (split.tsv, scripts/split_android.py)
     boolean generated;
-    static volatile File registry;
+    static volatile File registry, packs;   // packs: where the prepared games are (AppStorage.packs)
     String buildKey;
     File gamesDir;
     String delta = "";   // the shader delta manifest's "from" rows: "version=shaders to translate", ',' between them (ShaderLibs.toTranslate)
@@ -200,6 +200,21 @@ final class Profile {
     List<String> optionsEnv(java.util.function.Predicate<String> isOptionOn) {
         return buildOptionsEnv(options, isOptionOn);
     }
+
+    private static final Map<String, Boolean> FOUND = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** For a game without a profile written by hand: whether the rewriter found the code a choice needs in a prepared version of it (patch_nso.py: SEAD_LENS, STEPS_FRAME) */
+    boolean found(String marker) {
+        File[] dirs = !generated || packs == null ? null : packs.listFiles((d, n) -> n.equals(titleId) || n.startsWith(titleId + "-"));
+        if (dirs != null) for (File d : dirs) {
+            File f = new File(d, "main.fixups.tsv");
+            if (FOUND.computeIfAbsent(marker + '\t' + f + '\t' + f.lastModified() + '\t' + f.length(), k -> hasFixupMarker(d, marker))) return true;
+        }
+        return false;
+    }
+
+    /** The picture shapes the host's 3D cameras follow: the profile's aspect rows, or every shape where the rewriter found the engine's camera lenses (sead_wide.c) */
+    String shapes() { return cameraAspects.isEmpty() && found("SEAD_LENS") ? "21:9,4:3,10:9,1:1" : cameraAspects; }
 
     /** Whether a pack's main.fixups.tsv has "# <marker> 1" */
     static boolean hasFixupMarker(File packDir, String marker) {

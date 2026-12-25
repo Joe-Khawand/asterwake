@@ -28,6 +28,7 @@ public final class NxApp extends Application {
             }
         };
         Profile.registry = new java.io.File(getNoBackupFilesDir(), "generated-profiles");
+        Profile.packs = AppStorage.packs(this);
         PickedNup.install(this);
         Nup.imports = CopyPlan.games(AppStorage.root(this));
         Nup.records = game -> NxPlayback.records(this, game);

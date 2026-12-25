@@ -1621,6 +1621,29 @@ if SEAD_RATE is not None:
     assert SEAD_RATE not in kinds and not any(lo <= SEAD_RATE < hi for wseg in windows for lo, hi in [(wseg[0].address, wseg[-1].address + 4)]), f'frame-rate controller gate conflicts with a rewrite site {SEAD_RATE:#x}'
     region_obs.append((SEAD_RATE, SEAD_STEP[0] | SEAD_STEP[1] << 8 if SEAD_STEP is not None else OBS_SEAD_RATE | sead_param(SEAD_REGS) << 8, f'{struct.unpack_from("<I", IMG, SEAD_RATE)[0]:08x}',
                        f'sead\'s frame-rate controller: 60 / interval (w{SEAD_REGS[0]} / w{SEAD_REGS[1]}, the controller in x{SEAD_REGS[2]}); the host ' + ('may pick the interval (hle_fpslock.c sead_step)' if SEAD_STEP is not None else 'makes it the measured rate (hle_fpslock.c sead_rate)')))
+# The picture's shape and the framework of whole steps, found by their code in any main (sead_view.py; the host's sead_wide.c and hle_fpslock.c). A main whose profile names its own
+# places for the picture's shape keeps those. A place that cannot take a gate is left out
+SEAD_LENS = STEPS_FRAME = 0
+if NAME == 'main' and TARGET == 'android':
+    import sead_view
+    OBS_SEAD_WIDE, OBS_STEPS, OWN_WIDE = 33, 44, {28, 29, 30, 31, 32, 38}   # dm/host/dm.h
+    def view_gate(off, oid, why):
+        if off in kinds or any(o == off for o, *_ in obs + region_obs) or any(lo <= off < hi for wseg in windows for lo, hi in [(wseg[0].address, wseg[-1].address + 4)]): ok = False
+        else:
+            ins = dis(struct.unpack_from('<I', IMG, off)[0], off)
+            ok = not has18(ins) and not any(ins.group(g) for g in (1, 2, 3, 7)) and ins.mnemonic not in ('adr', 'adrp') and not (ins.mnemonic.startswith('ldr') and '[' not in ins.op_str)
+        if not ok: print(f'{NAME}: no gate possible at {off:#x} ({why})'); return 0
+        region_obs.append((off, oid, f'{struct.unpack_from("<I", IMG, off)[0]:08x}', why)); return 1
+    if not any(oid & 0xff in OWN_WIDE for _, oid, _, _ in obs):
+        orig = ORIG_TEXT
+        for off, x, st, sa in sead_view.lens_sites(orig, TEXT_END):
+            SEAD_LENS += view_gate(off, OBS_SEAD_WIDE | (4 << 5 | x | st << 8 | sa << 13) << 8, f'a sead::PerspectiveProjection (x{x}) whose tangent (s{st}) and aspect (s{sa}) its matrix is about to be made of')
+        if SEAD_LENS:
+            for off, kind in sead_view.ui_sites(orig, TEXT_END): view_gate(off, OBS_SEAD_WIDE | (('draw', 'text', 'rows').index(kind) + 1 << 5) << 8, f"nn::ui2d's projection, {kind}")
+            print(f'{NAME}: {SEAD_LENS} matrix computations of sead\'s camera lenses: the cameras can follow the picture\'s shape')
+    if (step := sead_view.step_site(ORIG_TEXT, TEXT_END)) is not None:
+        STEPS_FRAME = view_gate(step[0], OBS_STEPS | (step[1] | step[2] // 4 << 5) << 8, f'a framework of whole steps (x{step[1]}) about to read its mode at +{step[2]:#x}')
+        if STEPS_FRAME: print(f'{NAME}: a framework of whole steps a frame, its mode at +{step[2]:#x}: the frame rate cap can hold 60, 30 and 20 fps at full speed')
 for off, oid, ow, why in region_obs: use_area(off); put_branch(off, site_obs(off, oid, int(ow, 16))); stat('obs')
 obs += region_obs
 
@@ -2076,7 +2099,7 @@ else:
 from rewriter_source import canonical
 equiv_dir = Path(__file__).resolve().with_name('rewriter_equiv')
 with open(os.path.join(outdir, 'build_src.sha256'), 'w', encoding='utf-8', newline='\n') as f:   # canonical source identity, the same for equivalent implementations
-    for src_ in (os.path.abspath(__file__), nso.__file__, nso_code.__file__, nso_asm.__file__, ue_cvar.__file__, ue_malloc.__file__, fps_target.__file__, monolith_fps.__file__, ue_fixed_rate.__file__, unity_fps.__file__, unity_bucket.__file__, movie_network.__file__, ue_region.__file__, ue_ring.__file__, snowdrop_pools.__file__, os.path.join(os.path.dirname(ue_malloc.__file__), 'loader_census.py'), *PATCH_FILES): f.write(hashlib.sha256(canonical(src_, equiv_dir)).hexdigest() + f'  {os.path.relpath(os.path.abspath(src_), os.path.dirname(os.path.abspath(__file__))).replace(os.sep, "/")}\n')
+    for src_ in (os.path.abspath(__file__), nso.__file__, nso_code.__file__, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sead_view.py'), nso_asm.__file__, ue_cvar.__file__, ue_malloc.__file__, fps_target.__file__, monolith_fps.__file__, ue_fixed_rate.__file__, unity_fps.__file__, unity_bucket.__file__, movie_network.__file__, ue_region.__file__, ue_ring.__file__, snowdrop_pools.__file__, os.path.join(os.path.dirname(ue_malloc.__file__), 'loader_census.py'), *PATCH_FILES): f.write(hashlib.sha256(canonical(src_, equiv_dir)).hexdigest() + f'  {os.path.relpath(os.path.abspath(src_), os.path.dirname(os.path.abspath(__file__))).replace(os.sep, "/")}\n')
 with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     f.write(f'# PATCH_OFF\t{PATCH_OFF:#x}\n# KEY_PAGE_OFF\t{KEY_PAGE_OFF:#x}\n# KEY_PAGE_SIZE\t0x4000\n# TEXT_END\t{TEXT_END:#x}\n# RO_OFF\t{RO_OFF:#x}\n# DATA_OFF\t{DATA_OFF:#x}\n')
     if FAR: f.write(f'# IMAGE_SIZE\t{IMAGE_SIZE:#x}\n# FILE_IMAGE_LEN\t{FILE_IMAGE_LEN:#x}\n')   # patch area before the base (negative PATCH_OFF): whole image size, length of the image part of the file
@@ -2096,6 +2119,8 @@ with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     if RENDER_SCALE:   # a render-scale stub reads state +0x10, up to this scale (the loader holds DM_RENDER_SCALE to it; dm/games/settings.py offers the setting up to it)
         assert isinstance(RENDER_SCALE, int) and 1 <= RENDER_SCALE <= 9, f'render scale stub: ctx.render_scale is a whole largest scale, 1 to 9: {RENDER_SCALE!r}'
         f.write(f'# RENDER_SCALE\t{RENDER_SCALE}\n')
+    if SEAD_LENS: f.write('# SEAD_LENS\t1\n')       # the launcher offers the picture's shape (GameSettings.aspects)
+    if STEPS_FRAME: f.write('# STEPS_FRAME\t1\n')   # and Hold 60 fps (Prefs.steps)
     if STEP_MAX:   # the largest step the frame step stubs give the game (the host holds frames and pays back within it)
         assert isinstance(STEP_MAX, int) and 1 <= STEP_MAX <= 3, f'frame step stub: ctx.step_max is a whole step, 1 to 3: {STEP_MAX!r}'
         f.write(f'# STEP_MAX\t{STEP_MAX}\n')

@@ -18,10 +18,10 @@ module_t *g_mod = test_modules;
 int g_nmod;
 static int writes;
 void dm_guest_write_prepare(void *p, size_t n) { (void)p; assert(n == 1 || n == 4 || n == 8); writes++; }
-static void (*g_sead_gate)(uint64_t *, int);
-void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { if (id == OBS_SEAD_RATE) g_sead_gate = fn; }
-static int g_gate_present;
-int gate_obs_present(int id) { (void)id; return g_gate_present; }
+static void (*g_sead_gate)(uint64_t *, int), (*g_steps_gate)(uint64_t *, int);
+void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { if (id == OBS_SEAD_RATE) g_sead_gate = fn; if (id == OBS_STEPS) g_steps_gate = fn; }
+static int g_gate_present, g_steps_present;
+int gate_obs_present(int id) { return id == OBS_STEPS ? g_steps_present : g_gate_present; }
 
 // adrp / add of a module offset into register r, at word i of the text (module offsets: the text at 0)
 static void cvar(const char *name, uint64_t off) { strcpy(g_mod[0].ue_cvar[g_mod[0].n_ue_cvar].name, name); g_mod[0].ue_cvar[g_mod[0].n_ue_cvar++].off = off; }
@@ -393,6 +393,20 @@ static void steps_check(int which) {
     munmap(base, len);
 }
 
+// The same framework in a main no row names: its gate's register and offset (OBS_STEPS); nothing is written before the gate ran, or without a cap
+static void steps_gate_check(void) {
+    static uint8_t image[0x100], fw[0x300]; int32_t *mode = (int32_t *)(fw + 0x210), *count = (int32_t *)(fw + 0x214); uint64_t r[31] = {0};
+    g_nmod = 1; strcpy(g_mod[0].name, "main"); g_mod[0].base = image; strcpy(g_mod[0].build_id, "00000000000000000000000000000002"); g_steps_present = 1;
+    unsetenv("DM_FPS_LIMIT"); setenv("DM_FPS_TARGET", "30", 1); writes = 0;
+    dm_fps_lock_tick(); assert(writes == 0 && dm_fps_lock_rates() == (2 | 4 | 32) && !dm_fps_lock_engine() && dm_fps_lock_floor());
+    r[19] = (uintptr_t)fw; *count = 1; g_steps_gate(r, 19 | 0x210 / 4 << 5);
+    dm_fps_lock_tick(); assert(*mode == 2 && *count == 1);
+    dm_fps_target_set(20, "test"); dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && *count == 3);
+    dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*mode == 0); writes = 0; dm_fps_lock_tick(); assert(!writes);
+    nxhost_fps_hold60_set(1); dm_fps_lock_tick(); assert(*mode == 1);
+    r[19] = 0; g_steps_gate(r, 19 | 0x210 / 4 << 5); dm_fps_lock_tick(); assert(*mode == 1);
+}
+
 // An engine's draw-every-other-step flag (half_tick): in a module that loads after main, set at a cap of 30 only, the host's own bit cleared again, the game's own kept,
 // a cap it cannot hold given back, presentation left to the game
 static void half_check(int which) {
@@ -431,6 +445,7 @@ int main(void) {
     limit_schedule_check();
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { half_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { steps_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
+    { pid_t p = fork(); assert(p >= 0); if (!p) { steps_gate_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     sead_rate_check();
     { pid_t p = fork(); assert(p >= 0); if (!p) { step_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     { pid_t p = fork(); assert(p >= 0); if (!p) { sead_auto_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
