@@ -526,6 +526,9 @@ public final class GameListJvmTest {
                 "one that says which shader did not build plays, and the player is told: " + Pack.libraryProblem(pack.dir, tid));
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
         check(Pack.incomplete(pack.dir, tid).contains("Files not read: 2"), "what the scan could not read is counted: " + Pack.incomplete(pack.dir, tid));
+        check(Pack.filesMissing(pack.dir, tid) && Pack.profileFor(pack.dir, tid).reader.isEmpty(), "such a game is not called ready, also from before the app version was noted");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\nreader\tc0ffee\n");
+        check(Pack.profileFor(pack.dir, tid).reader.equals("c0ffee"), "which app version left them out");
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t4\n");
         check(Pack.playableLibrary(pack.dir, tid) == null, "a library that lacks shaders of its own scan does not play");
         Files.delete(stamp.toPath());

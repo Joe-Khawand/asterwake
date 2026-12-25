@@ -5207,7 +5207,10 @@ class ScanCache:
                            # pickled in memory and read back it was held three times (4.6 GB, ended by Android). A larger flush goes in unchecked; a refused type then
                            # costs only a rescan (_open drops the file with a red line)
 
-    def __init__(self, d, digest='', restore=None):
+    def __init__(self, d, digest='', restore=None, jobs=None):
+        # jobs: job_names of the split's jobs, in their order. DM_SPLIT_MISSING=1: a search that left files out is finished by a newer version of these tools. What the older
+        # one read stays, told by those names, and only the rest is scanned
+        self.jobs = jobs
         # Shared libraries reduce saved groups as each part loads. Keep only their job numbers.
         self.restore = restore
         self.d, self.have, self.new, self.seq, self.last, self.checked = d, {}, {}, 0, time.monotonic(), False
@@ -5223,13 +5226,17 @@ class ScanCache:
         if os.path.isfile(dg):
             with open(dg) as f: old = f.read().strip()
         if old != digest:
-            for f in os.listdir(d): _remove(os.path.join(d, f))
+            moved = self._moved(d) if old and self.jobs and os.environ.get('DM_SPLIT_MISSING') == '1' else None
+            for f in os.listdir(d):
+                if not (moved and f.endswith('.pkl')): _remove(os.path.join(d, f))
+            if moved: self._renumber(d, moved)
+            if self.jobs: self._write('jobs', '\n'.join(self.jobs).encode())
             self._write('digest', digest.encode())
-            return
+            if not moved: return
         for f in os.listdir(d):
             stem, ext = os.path.splitext(f)
             if ext != '.pkl' or not stem.isdigit():
-                if f != 'digest': _remove(os.path.join(d, f))   # a temporary file a stop left
+                if f not in ('digest', 'jobs'): _remove(os.path.join(d, f))   # a temporary file a stop left
                 continue
             try:
                 with open(os.path.join(d, f), 'rb') as fh: part = ResultUnpickler(fh).load()
@@ -5242,8 +5249,24 @@ class ScanCache:
             if self.restore:
                 for k, result in part.items(): self.restore(k, result)
                 self.have.update(dict.fromkeys(part))
-            else: self.have.update(part)
+            else: share_bytes(part.values()); self.have.update(part)   # each program once, or a resume holds what the scan that wrote it did not
             self.seq = max(self.seq, int(stem) + 1)
+
+    def _moved(self, d):
+        """{an earlier search's job number: this one's} for the jobs both have, or None"""
+        try:
+            with open(os.path.join(d, 'jobs')) as f: old = f.read().split('\n')
+        except OSError: return None
+        now = {name: i for i, name in enumerate(self.jobs)}
+        return {i: now[name] for i, name in enumerate(old) if name in now} or None
+
+    def _renumber(self, d, moved):
+        if all(i == j for i, j in moved.items()): return
+        for f in os.listdir(d):
+            try:
+                with open(os.path.join(d, f), 'rb') as h: part = ResultUnpickler(h).load()
+            except Exception: _remove(os.path.join(d, f)); continue   # cut short: its jobs are scanned again
+            self._write(f, {moved[i]: result for i, result in part.items() if i in moved})
 
     def _off(self, e):
         print(f'[RED] the split cannot keep its results in {self.d} ({e}): it goes on, but a stop will start it over', flush=True)
@@ -5310,7 +5333,11 @@ def digest_sources():
     out += [os.path.join(prof, f) for f in sorted(os.listdir(prof)) if f == 'game.tsv' or f.endswith('.py')]
     return out
 
-def scan_digest(argv, jobs, sources=None):
+def job_names(jobs, identities):
+    """One name for each job, from the job and its file's identity (scan_digest's): ScanCache tells by it a job an older version of these tools finished"""
+    return [hashlib.blake2b(repr((j, identities[j[0]])).encode('utf-8', 'surrogatepass'), digest_size=16).hexdigest() for j in jobs]
+
+def scan_digest(argv, jobs, sources=None, identities=None):
     """ScanCache's digest: the split's arguments and environment (with DM_PACKER_COMMIT, the app's commit on the phone), every job with its
     supplier identity and the content of the tools and the profile (digest_sources)"""
     h = hashlib.sha256()
@@ -5319,7 +5346,7 @@ def scan_digest(argv, jobs, sources=None):
     if GENERIC: h.update(f'\0generic\0{os.environ.get("DM_SPLIT_NVN", "")}'.encode())   # the generic program finder's results, and the NVN generation it keeps
     inline_tocs = {j[0] for j in jobs if len(j) > 2 and j[2][0] == UE_IO}
     partitions = [(p,) for toc in sorted(inline_tocs) for p in uepak.Toc(toc).ucas_paths()]
-    identities = {}
+    identities = {} if identities is None else identities   # filled here: {path: file_identity}
     for j in itertools.chain(jobs, partitions):
         path = j[0]
         if path not in identities:
@@ -5677,7 +5704,9 @@ def split(require_complete):
             stage(f'reading the {len(big) + len(todo):,} files that hold shaders')
         else: stage(f'reading every file of the game ({len(files):,})')
         cd = (os.path.join(rd, 'full') if targeted or sys.platform == 'android' else rd) if rd else None
-        out = split_tables(list(results), big, todo, dumps, J, common, zdicts, ScanCache(cd, scan_digest(inputs, big + todo + mains)) if cd else None,
+        ids = {}
+        out = split_tables(list(results), big, todo, dumps, J, common, zdicts,
+                           ScanCache(cd, scan_digest(inputs, big + todo + mains, identities=ids), jobs=job_names(big + todo, ids)) if cd else None,
                            archive_sizes=archive_sizes)
         if _OOZ and _OOZ.used:
             why = profile_differs(out, pairsout, psopairsout)

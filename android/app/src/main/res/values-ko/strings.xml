@@ -133,6 +133,7 @@
     <string name="home_ported_from_eden_gpl_3">Eden(GPL-3.0-or-later)에서 포팅했어요. Lossless.dll은 사용자의 파일이며 앱에 포함되지 않아요.</string>
     <string name="home_reading_the_game_files">게임 파일 읽는 중…</string>
     <string name="home_ready">준비 완료</string>
+    <string name="home_ready_lacks">플레이 가능, 일부 셰이더 누락</string>
     <string name="home_ready_game_code_update_paused">지금 플레이할 수 있습니다 · 게임 코드 업데이트 일시 중지됨</string>
     <string name="home_ready_shaders_need_one_update">지금 플레이할 수 있습니다 · 셰이더 업데이트 1회 필요</string>
     <string name="home_ready_updating_game_code">지금 플레이할 수 있습니다 · 게임 코드 업데이트 중</string>
@@ -1506,6 +1507,7 @@
     <string name="prepare_imported_changed">게임 파일이 바뀌었습니다. 다시 추가하세요.</string>
     <string name="prepare_imported_incomplete_shader_scan">검사한 셰이더 입력 데이터가 모두 출력되지 않았어요.</string>
     <string name="prepare_incomplete">이 게임은 불완전한 상태로 시작됩니다. 읽지 못한 파일: %1$d (해당 셰이더는 플레이하는 동안 만들어질 수 있습니다). 변환하지 못한 셰이더: %2$d (앱이 업데이트될 때까지 빠져 있습니다). 화면의 일부가 보이지 않을 수 있습니다.</string>
+    <string name="prepare_incomplete_later">다음 앱 업데이트에서 누락된 파일을 자동으로 다시 읽고 나머지는 그대로 유지합니다.</string>
     <string name="compute_cache_report">프레임 렌더링 중 생성한 컴퓨트 파이프라인 · 캐시 적중 %1$s개 · 캐시 미적중 %2$s개 · 결과 미확인 %3$s개 · 이미지 변형 %4$s개 · 생성 시간 %5$sms · 생성 실패 %6$s개</string>
     <string name="compute_tile">게임 실행 전 컴퓨트 준비 · %1$s</string>
     <string name="source_ready">셰이더 예열 · 100%</string>

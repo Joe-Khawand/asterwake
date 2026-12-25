@@ -133,6 +133,7 @@
     <string name="home_ported_from_eden_gpl_3">Портировано из Eden (GPL-3.0-or-later). Lossless.dll — ваш файл; он никогда не входит в приложение.</string>
     <string name="home_reading_the_game_files">Чтение файлов игры…</string>
     <string name="home_ready">Готово</string>
+    <string name="home_ready_lacks">Можно играть, части шейдеров нет</string>
     <string name="home_ready_game_code_update_paused">Уже можно играть · обновление кода игры приостановлено</string>
     <string name="home_ready_shaders_need_one_update">Уже можно играть · шейдеры нужно обновить один раз</string>
     <string name="home_ready_updating_game_code">Уже можно играть · обновление кода игры</string>
@@ -1571,6 +1572,7 @@
     <string name="prepare_imported_changed">Файл игры изменился. Добавьте его снова.</string>
     <string name="prepare_imported_incomplete_shader_scan">После сканирования входные данные шейдеров неполны.</string>
     <string name="prepare_incomplete">Эта игра запускается неполной. Непрочитанные файлы: %1$d (их шейдеры ещё могут быть созданы во время игры). Непереведённые шейдеры: %2$d (их не будет до обновления приложения). Части изображения могут отсутствовать.</string>
+    <string name="prepare_incomplete_later">Следующее обновление приложения само прочитает недостающие файлы ещё раз и сохранит остальное.</string>
     <string name="prepare_gpu">Подготовка GPU</string>
     <string name="compute_cache_report">Вычислительные конвейеры, созданные при отрисовке кадров · попаданий в кеш: %1$s · промахов: %2$s · неизвестно: %3$s · вариантов изображения: %4$s · создание: %5$s мс · ошибок: %6$s</string>
     <string name="compute_tile">Автономные вычисления · %1$s</string>

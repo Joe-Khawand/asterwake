@@ -133,6 +133,7 @@
     <string name="home_ported_from_eden_gpl_3">منقول من Eden (GPL-3.0-or-later). ملف Lossless.dll ملكك أنت؛ وهو ليس جزءًا من التطبيق إطلاقًا.</string>
     <string name="home_reading_the_game_files">جارٍ قراءة ملفات اللعبة…</string>
     <string name="home_ready">جاهز</string>
+    <string name="home_ready_lacks">قابلة للعب، بعض الـ shaders مفقودة</string>
     <string name="home_ready_game_code_update_paused">يمكنك اللعب الآن · تحديث رمز اللعبة متوقف مؤقتًا</string>
     <string name="home_ready_shaders_need_one_update">يمكنك اللعب الآن · المُظلِّلات تحتاج إلى تحديث واحد</string>
     <string name="home_ready_updating_game_code">يمكنك اللعب الآن · جارٍ تحديث رمز اللعبة</string>
@@ -1557,6 +1558,7 @@
     <string name="prepare_imported_changed">تغيّر ملف اللعبة. أضفه مرة أخرى.</string>
     <string name="prepare_imported_incomplete_shader_scan">لم ينشر الفحص بيانات المُظلِّلات المطلوبة كاملة.</string>
     <string name="prepare_incomplete">تبدأ هذه اللعبة غير مكتملة. ملفات لم تُقرأ: %1$d (قد تُنشأ مظللاتها أثناء اللعب). مظللات لم تُترجم: %2$d (تبقى ناقصة حتى تحديث التطبيق). قد تنقص أجزاء من الصورة.</string>
+    <string name="prepare_incomplete_later">سيقرأ تحديث التطبيق التالي الملفات الناقصة مرة أخرى تلقائيًا ويحتفظ بالباقي.</string>
     <string name="compute_cache_report">مسارات الحوسبة المنشأة أثناء معالجة الإطارات · %1$s إصابة في ذاكرة التخزين المؤقت · %2$s إخفاق في العثور عليها · %3$s نتيجة غير معروفة · %4$s صيغة بديلة للصور · %5$s مللي ثانية للإنشاء · %6$s فشل إنشاؤها</string>
     <string name="compute_tile">الحوسبة دون اتصال · %1$s</string>
     <string name="source_ready">تهيئة المُظلِّلات · 100%</string>

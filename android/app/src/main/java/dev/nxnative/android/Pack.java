@@ -315,7 +315,13 @@ final class Pack {
         Profile p = profileFor(dir, titleId);
         File lib = libraryOf(dir) != null ? libraryOf(dir) : playableLibrary(dir, titleId);
         int files = p == null ? 0 : p.unreadable, shaders = lib == null ? 0 : ShaderLibs.failed(lib);
-        return files + shaders == 0 ? null : Words.s("prepare_incomplete", "This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.", files, shaders);
+        return files + shaders == 0 ? null : (files == 0 ? "" : Words.s("prepare_incomplete_later", "The next app update reads the missing files again by itself and keeps the rest.") + " ") + Words.s("prepare_incomplete", "This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.", files, shaders);
+    }
+
+    /** Whether the search left files of this game out: it plays, but is not called ready */
+    static boolean filesMissing(File dir, String titleId) {
+        Profile p = profileFor(dir, titleId);
+        return p != null && p.unreadable > 0;
     }
 
     /** The library versions a pack folder holds (shaders/v-<V>/dmsh_vk.lib) */

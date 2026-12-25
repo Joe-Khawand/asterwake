@@ -936,7 +936,7 @@ final class Job {
                 if (outdated()) return Tx.s(R.string.home_shaders_need_one_update);
                 if (lostPack()) return Tx.s(R.string.home_needs_preparing);
                 String lacks = Pack.incomplete(pack(), titleId());
-                return (codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
+                return (Pack.filesMissing(pack(), titleId()) ? Tx.s(R.string.home_ready_lacks) + "." : codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
             case "failed": return PrepareText.failedText(stepText(current()), error(), o.has("fix"));
             case "pending": return Tx.s(R.string.job_not_started);
             case "paused": return Tx.s(R.string.job_paused, reasonText(reason())) + " " + stepText() + "." + (reasonDetail().isEmpty() ? "" : "\n" + capital(reasonDetail()) + ".")

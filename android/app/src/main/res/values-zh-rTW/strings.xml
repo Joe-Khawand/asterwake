@@ -133,6 +133,7 @@
     <string name="home_ported_from_eden_gpl_3">移植自 Eden（GPL-3.0-or-later）。Lossless.dll 由你自己提供，絕不屬於本應用程式。</string>
     <string name="home_reading_the_game_files">正在讀取遊戲檔案…</string>
     <string name="home_ready">就緒</string>
+    <string name="home_ready_lacks">可以遊玩，缺少部分著色器</string>
     <string name="home_ready_game_code_update_paused">現在就可以玩 · 遊戲程式碼更新已暫停</string>
     <string name="home_ready_shaders_need_one_update">現在就可以玩 · 著色器需要更新一次</string>
     <string name="home_ready_updating_game_code">現在就可以玩 · 正在更新遊戲程式碼</string>
@@ -1516,6 +1517,7 @@
     <string name="prepare_imported_changed">遊戲檔案已變更。請重新加入。</string>
     <string name="prepare_imported_incomplete_shader_scan">掃描未發佈完整的著色器輸入資料。</string>
     <string name="prepare_incomplete">此遊戲將以不完整的狀態啟動。未能讀取的檔案：%1$d（其著色器仍可能在遊戲過程中產生）。未能轉換的著色器：%2$d（在應用程式更新之前會一直缺少）。畫面可能會缺少部分內容。</string>
+    <string name="prepare_incomplete_later">下次應用程式更新會自動重新讀取缺少的檔案，並保留其餘內容。</string>
     <string name="prepare_gpu">正在準備 GPU</string>
     <string name="compute_cache_report">繪製影格時建立的計算管線 · 快取命中 %1$s 次 · 未命中 %2$s 次 · 結果未知 %3$s 次 · 影像變體 %4$s 個 · 建立耗時 %5$s 毫秒 · 建立失敗 %6$s 次</string>
     <string name="compute_tile">離線計算準備 · %1$s</string>

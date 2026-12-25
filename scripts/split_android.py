@@ -71,7 +71,7 @@ def publish(g, pkg, sources, unreadable=0):
         for name in TABLES: os.replace(tmp / name, g.table(name))
         if g.get('graphics') == 'unknown': android_profile.replace_value(g, 'graphics', 'nvn')
         stamp = f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t{len(keys)}\n'
-        if unreadable: stamp += f'unreadable\t{unreadable}\n'
+        if unreadable: stamp += f'unreadable\t{unreadable}\nreader\t{os.environ.get("DM_PACKER_COMMIT", "")}\n'   # which app version could not read them: a later one tries again
         (tmp / marker.name).write_text(stamp, encoding='utf-8')
         android_profile.pack_dump.settle()   # the tables are in place on storage before the marker says so
         os.replace(tmp / marker.name, marker)

@@ -503,6 +503,7 @@ DM_SPLIT_FILES	developer	Diagnostics			text			both
 DM_SPLIT_GENERIC	developer	Diagnostics			text			both							
 DM_SPLIT_INCOMPLETE	internal	Packing			text			both						set by the launcher during Prepare	
 DM_SPLIT_LARGE	developer	Diagnostics			text			both							
+DM_SPLIT_MISSING	internal	Packing			text			both						set by the launcher during Prepare	
 DM_SPLIT_NVN	developer	Diagnostics			text			both							
 DM_SPLIT_RESUME	internal	Diagnostics			text			both						Mac or iOS only	
 DM_SPLIT_SELECTED	developer	Packing			text			both							

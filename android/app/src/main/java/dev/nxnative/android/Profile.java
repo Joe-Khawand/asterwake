@@ -24,6 +24,7 @@ final class Profile {
     final int shaderTotal;
     boolean noShaders;   // the scan found that the game draws with Vulkan or OpenGL and brings its own shaders: no library (split.tsv "none")
     boolean openGl;   // it draws with OpenGL (split.tsv "api"): the start unpacks Mesa for it (MesaGl)
+    String reader = "";   // the app version that could not read them (its commit)
     int unreadable;   // the files and parts a generated profile's scan could not read and left out (split.tsv, scripts/split_android.py)
     boolean generated;
     static volatile File registry;
@@ -678,6 +679,7 @@ final class Profile {
     private static Profile provisional(String id, String name, String builds, File games) {
         String inputs = "";
         int total = 0, unreadable = 0;
+        String reader = "";
         boolean none = false, gl = false;
         if (games != null) {
             File stamp = new File(new File(games, id), "split.tsv");
@@ -693,6 +695,7 @@ final class Profile {
                     gl = none && "gl".equals(rows.get("api"));
                     if (total > 0 || none) inputs = rows.get("inputs");
                     unreadable = Integer.parseInt(rows.getOrDefault("unreadable", "0"));
+                    reader = rows.getOrDefault("reader", "");
                 }
             } catch (IOException | NumberFormatException e) {
                 // The split publishes its marker last. It may still be preparing or need a retry.
@@ -701,6 +704,7 @@ final class Profile {
         Profile p = new Profile(id, name, Math.max(total, 0), inputs, builds, "", "bring-up");
         p.generated = true;
         p.unreadable = unreadable;
+        p.reader = reader;
         p.noShaders = none;
         p.openGl = gl;
         String[] fps = fpsPlan(id);   // the generic host takes the repo profile's timing plan from the launcher (GameActivity: DM_FPS_PROFILE_*)

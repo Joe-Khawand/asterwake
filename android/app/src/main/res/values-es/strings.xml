@@ -133,6 +133,7 @@
     <string name="home_ported_from_eden_gpl_3">Portado de Eden (GPL-3.0-or-later). Lossless.dll es tuyo; nunca forma parte de la app.</string>
     <string name="home_reading_the_game_files">Leyendo los archivos del juego…</string>
     <string name="home_ready">Listo</string>
+    <string name="home_ready_lacks">Se puede jugar, faltan algunos shaders</string>
     <string name="home_ready_game_code_update_paused">Ya puedes jugar · actualización del código del juego en pausa</string>
     <string name="home_ready_shaders_need_one_update">Ya puedes jugar · los shaders necesitan una actualización</string>
     <string name="home_ready_updating_game_code">Ya puedes jugar · actualizando el código del juego</string>
@@ -1533,6 +1534,7 @@
     <string name="prepare_imported_changed">El archivo del juego ha cambiado. Añádelo de nuevo.</string>
     <string name="prepare_imported_incomplete_shader_scan">El análisis no publicó todos los datos de entrada de los sombreadores.</string>
     <string name="prepare_incomplete">Este juego empieza incompleto. Archivos no leídos: %1$d (sus shaders aún pueden crearse mientras juegas). Shaders no traducidos: %2$d (faltarán hasta una actualización de la app). Pueden faltar partes de la imagen.</string>
+    <string name="prepare_incomplete_later">La próxima actualización de la app vuelve a leer por sí sola los archivos que faltan y conserva el resto.</string>
     <string name="compute_cache_report">Canalizaciones de cómputo creadas durante el renderizado de fotogramas · %1$s aciertos de caché · %2$s fallos de caché · %3$s resultados desconocidos · %4$s variantes de imagen · %5$s ms de creación · %6$s creaciones fallidas</string>
     <string name="compute_tile">Cómputo fuera del juego · %1$s</string>
     <string name="source_ready">Precalentamiento de sombreadores · 100 %</string>

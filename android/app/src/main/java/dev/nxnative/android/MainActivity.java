@@ -2100,8 +2100,10 @@ public final class MainActivity extends Activity {
             Boolean ok = null;
             if (!inside && (problem == null || problem.onDemand || problem.playable || problem.legacy))
                 try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }
-            if (Boolean.TRUE.equals(ok) && Ondevice.pairsOld(this, new File(g.gameDir), new File(g.packDir), g.titleId)) ok = false;   // brought up to date the same way
+            if (Boolean.TRUE.equals(ok) && (Ondevice.pairsOld(this, new File(g.gameDir), new File(g.packDir), g.titleId)
+                    || Ondevice.unreadOld(new File(g.gameDir), new File(g.packDir), g.titleId))) ok = false;   // brought up to date the same way
             Boolean code = ok;
+            boolean lacks = problem == null && Pack.filesMissing(new File(g.packDir), g.titleId);
             Job gpu = problem == null && !Boolean.FALSE.equals(code) ? Ondevice.gpuRecheck(this, g) : null;
             boolean own = Boolean.FALSE.equals(ok) && !NxPlayback.restorable(this, g.titleId, new File(g.gameDir)) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
             runOnUiThread(() -> {
@@ -2114,6 +2116,7 @@ public final class MainActivity extends Activity {
                     File pack = new File(g.packDir);
                     boolean verifying = Ondevice.verifying(pack);
                     if (gpu != null && !verifying) state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
+                    else if (lacks && !verifying) state(st, Tx.s(R.string.home_ready_lacks), R.color.bn_accent, ST_SOFT);
                     else state(st, verifying ? Ondevice.verifyText(pack) : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
                     if (Ondevice.verifyWanted(pack)) { verifyTiles.put(st, g); verifyTick(); }
                 }

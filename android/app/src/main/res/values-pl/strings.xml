@@ -133,6 +133,7 @@
     <string name="home_ported_from_eden_gpl_3">Przeniesione z Eden (GPL-3.0-or-later). Lossless.dll jest twój; nigdy nie jest częścią aplikacji.</string>
     <string name="home_reading_the_game_files">Odczytywanie plików gry…</string>
     <string name="home_ready">Gotowe</string>
+    <string name="home_ready_lacks">Można grać, brakuje części shaderów</string>
     <string name="home_ready_game_code_update_paused">Możesz już grać · aktualizacja kodu gry wstrzymana</string>
     <string name="home_ready_shaders_need_one_update">Możesz już grać · shadery wymagają aktualizacji</string>
     <string name="home_ready_updating_game_code">Możesz już grać · aktualizacja kodu gry</string>
@@ -1541,6 +1542,7 @@
     <string name="prepare_imported_changed">Plik gry się zmienił. Dodaj go ponownie.</string>
     <string name="prepare_imported_incomplete_shader_scan">Skanowanie nie udostępniło kompletnych danych wejściowych shaderów.</string>
     <string name="prepare_incomplete">Ta gra uruchamia się niekompletna. Nieodczytane pliki: %1$d (ich shadery mogą jeszcze powstać podczas gry). Nieprzetłumaczone shadery: %2$d (będzie ich brakować do aktualizacji aplikacji). Może brakować części obrazu.</string>
+    <string name="prepare_incomplete_later">Następna aktualizacja aplikacji sama ponownie odczyta brakujące pliki i zachowa resztę.</string>
     <string name="compute_cache_report">Potoki obliczeniowe utworzone podczas renderowania klatek · %1$s trafień w pamięci podręcznej · %2$s chybień · %3$s nieznanych wyników · %4$s wariantów obrazu · %5$s ms tworzenia · %6$s nieudanych prób</string>
     <string name="compute_tile">Obliczenia poza grą · %1$s</string>
     <string name="source_ready">Rozgrzewanie shaderów · 100%</string>

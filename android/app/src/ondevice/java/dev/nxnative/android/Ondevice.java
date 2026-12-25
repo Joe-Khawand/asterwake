@@ -604,6 +604,15 @@ final class Ondevice {
         return lib != null && ShaderLibs.pairsOld(lib) && ComputeProgress.partsWanted(c, titleId) && DumpLayout.Split.from(dump) == null && ownPack(dump, packDir, titleId);
     }
 
+    /**
+     * Whether an older app version left files of this game out of its search (Pack.incomplete) and this one has not tried them: the search runs again, over those files alone
+     * where its results were kept (PackService.dropScan), and only shaders the pack lacks are made. Reads files: off the main thread
+     */
+    static boolean unreadOld(File dump, File packDir, String titleId) {
+        Profile p = Pack.profileFor(packDir, titleId);
+        return p != null && p.generated && p.unreadable > 0 && !p.reader.equals(BuildConfig.NX_COMMIT) && DumpLayout.Split.from(dump) == null && ownPack(dump, packDir, titleId);
+    }
+
     private static final java.util.Set<String> lining = java.util.concurrent.ConcurrentHashMap.newKeySet();   // files whose update by itself is looked at, or was just sent to the service
     private static final java.util.concurrent.ExecutorService UPDATE_CHECKS = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "nxpack-update-check"));   // after an app update every game has one
 
@@ -1638,8 +1647,9 @@ final class Ondevice {
         void adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, boolean card) { adopt(r, packDir, code, shaders, card, false); }
 
         /** gpu: also start the GPU's pass of a pack that fits (buildFirst) */
-        void adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, boolean card, boolean gpu) {
+        void adopt(DumpCheck.Result r, File packDir, boolean code, boolean wanted, boolean card, boolean gpu) {
             try {
+                boolean shaders = wanted || unreadOld(r.dump, packDir, r.titleId);
                 boolean pairs = !shaders && pairsOld(a, r.dump, packDir, r.titleId);
                 Job j = Job.adopt(r, packDir, code, shaders, pairs);
                 if (card && (PackService.queued(a).contains(j.file.getPath()) || j.file.getPath().equals(PackService.active(a)))) return;

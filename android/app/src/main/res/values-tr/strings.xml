@@ -133,6 +133,7 @@
     <string name="home_ported_from_eden_gpl_3">Eden\'den aktarıldı (GPL-3.0-or-later). Lossless.dll size aittir; uygulamanın parçası değildir.</string>
     <string name="home_reading_the_game_files">Oyun dosyaları okunuyor…</string>
     <string name="home_ready">Hazır</string>
+    <string name="home_ready_lacks">Oynanabilir, bazı gölgelendiriciler eksik</string>
     <string name="home_ready_game_code_update_paused">Şimdi oynayabilirsin · oyun kodu güncellemesi duraklatıldı</string>
     <string name="home_ready_shaders_need_one_update">Şimdi oynayabilirsin · gölgelendiricilerin bir güncellemeye ihtiyacı var</string>
     <string name="home_ready_updating_game_code">Şimdi oynayabilirsin · oyun kodu güncelleniyor</string>
@@ -1525,6 +1526,7 @@
     <string name="prepare_imported_changed">Oyunun dosyası değişti. Yeniden ekle.</string>
     <string name="prepare_imported_incomplete_shader_scan">Tarama, gölgelendirici girdilerinin tümünü yayımlamadı.</string>
     <string name="prepare_incomplete">Bu oyun eksik başlıyor. Okunamayan dosyalar: %1$d (gölgelendiricileri siz oynarken yine de oluşturulabilir). Çevrilemeyen gölgelendiriciler: %2$d (uygulama güncellenene kadar eksik kalır). Görüntünün bazı bölümleri eksik olabilir.</string>
+    <string name="prepare_incomplete_later">Bir sonraki uygulama güncellemesi eksik dosyaları kendiliğinden yeniden okur ve kalanını korur.</string>
     <string name="compute_cache_report">Kareler işlenirken oluşturulan hesaplama hatları · %1$s önbellek isabeti · %2$s önbellek ıskalaması · %3$s bilinmeyen sonuç · %4$s görüntü çeşidi · %5$s ms oluşturma süresi · %6$s başarısız</string>
     <string name="compute_tile">Oyun dışında hesaplama · %1$s</string>
     <string name="source_ready">Gölgelendirici ön hazırlığı · %100</string>

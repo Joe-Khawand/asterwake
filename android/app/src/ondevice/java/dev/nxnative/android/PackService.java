@@ -651,7 +651,9 @@ public final class PackService extends Service {
 
     // ---- The job ----
 
-    private static final long SPLIT_SCAN_KEEP_MS = 7L * 24 * 3600 * 1000;
+    private static final long SPLIT_SCAN_KEEP_MS = 7L * 24 * 3600 * 1000, SPLIT_UNREAD_KEEP_MS = 60L * 24 * 3600 * 1000;   // the second: of a search that left files out
+    private static final String SPLIT_UNREAD = "unread";   // in a scan kept because files were left out
+    private static final long SPLIT_UNREAD_FREE = 8L << 30;   // bytes: such results reach some GB (Metroid Prime 4), so they stay only beside this much free storage
 
     /**
      * Deletes the split's kept scan results (Job.splitScan, in the app's own storage) of other games that no search added to for a week (a game that was
@@ -662,10 +664,21 @@ public final class PackService extends Service {
         String keep = j.splitScan(this).getName();
         if (keep.isEmpty()) return;
         File[] games = j.splitScan(this).getParentFile().listFiles();
-        if (games != null) for (File g : games) if (!g.getName().equals(keep) && System.currentTimeMillis() - g.lastModified() > SPLIT_SCAN_KEEP_MS) {
+        if (games != null) for (File g : games) if (!g.getName().equals(keep) && System.currentTimeMillis() - g.lastModified() > (new File(g, SPLIT_UNREAD).isFile() ? SPLIT_UNREAD_KEEP_MS : SPLIT_SCAN_KEEP_MS)) {
             Log.i(TAG, "deleting another game's old split results: " + g);
             Job.deleteTree(g);
         }
+    }
+
+    /** Deletes the split's scan results, no longer needed once its tables are published. Not when it left files out: the app version that can read them then scans those alone */
+    private void dropScan(Job j) {
+        File scan = j.splitScan(this);
+        Profile p = j.profile();
+        if (p != null && p.unreadable > 0 && scan.isDirectory() && scan.getUsableSpace() > SPLIT_UNREAD_FREE) try {
+            new File(scan, SPLIT_UNREAD).createNewFile();
+            return;
+        } catch (IOException e) { Log.w(TAG, "split scan not kept: " + e); }
+        Job.deleteTree(scan);
     }
 
     /** Job.settleKeptChain, saved and logged: the job's shader step counts as done by the pack's kept library, so no run of it translates the whole set again */
@@ -812,7 +825,7 @@ public final class PackService extends Service {
                 ranNow.add(s);
                 if (s.equals("rewrite")) j.codeModules(Outputs.codeModules(j.pack()));   // what the pack step and a later check of this step look for
                 save(j, true);
-                if (s.equals("split")) Job.deleteTree(j.splitScan(this));   // recorded done: the scan results are no longer needed
+                if (s.equals("split")) dropScan(j);   // recorded done
             }
             if (j.next() < 0) {
                 if (j.preparesGpu() && !j.gpuCompleteFor(this)) {
@@ -827,7 +840,7 @@ public final class PackService extends Service {
                 } catch (IOException e) {
                     Log.w(TAG, "split: " + e.getMessage());
                 }
-                Job.deleteTree(j.splitScan(this));
+                dropScan(j);
                 j.deleteResults(this);
                 Job.deleteTree(new File(j.dir(), "lib"));
             } else if (stopReason != null) {
@@ -1222,6 +1235,8 @@ public final class PackService extends Service {
         PackEngine.setenv("DM_REWRITE_J", String.valueOf(PackPolicy.workers(Math.min(4, cores), thermal)));   // native scan threads, one on a hot start
         PackEngine.setenv("NX_PACK_JOBS", String.valueOf(workers));
         PackEngine.setenv("J", s.equals("split") ? "1" : String.valueOf(workers));   // the split's J is its process pool: 1 = in this process
+        File lists = Pack.libraryOf(pack);   // (a list of shader pairs by an older rule needs every file read again)
+        PackEngine.setenv("DM_SPLIT_MISSING", new File(splitScan, SPLIT_UNREAD).isFile() && (lists == null || !ShaderLibs.pairsOld(lists)) ? "1" : "0");
         PackEngine.setenv("DM_SPLIT_RESUME", splitScan.getPath());   // the split's kept scan results (only shader_split.py reads it)
         // the dump the split's RomFS is of: a program n > 0 (a Switch 2 Edition's program 1) keeps its shaders in its application's add-ons, which the split then
         // reads too, as pack_android.py does (scripts/pack_dump.py split_addons; BananaNative issue #356: only the base's RomFS was read)

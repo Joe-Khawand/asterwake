@@ -133,6 +133,7 @@
     <string name="home_ported_from_eden_gpl_3">Di-port dari Eden (GPL-3.0-or-later). Lossless.dll milik Anda; tidak pernah menjadi bagian dari aplikasi.</string>
     <string name="home_reading_the_game_files">Membaca file game…</string>
     <string name="home_ready">Siap</string>
+    <string name="home_ready_lacks">Bisa dimainkan, beberapa shader belum ada</string>
     <string name="home_ready_game_code_update_paused">Kamu sudah bisa bermain · pembaruan kode game dijeda</string>
     <string name="home_ready_shaders_need_one_update">Kamu sudah bisa bermain · shader perlu diperbarui sekali</string>
     <string name="home_ready_updating_game_code">Kamu sudah bisa bermain · memperbarui kode game</string>
@@ -1547,6 +1548,7 @@
     <string name="prepare_imported_changed">File game berubah. Tambahkan lagi.</string>
     <string name="prepare_imported_incomplete_shader_scan">Pemindaian tidak menyediakan input shader lengkap.</string>
     <string name="prepare_incomplete">Game ini dimulai dalam keadaan tidak lengkap. File yang tidak terbaca: %1$d (shader-nya masih bisa dibuat saat Anda bermain). Shader yang tidak diterjemahkan: %2$d (tetap hilang sampai aplikasi diperbarui). Sebagian gambar mungkin hilang.</string>
+    <string name="prepare_incomplete_later">Pembaruan aplikasi berikutnya membaca lagi file yang belum terbaca secara otomatis dan mempertahankan sisanya.</string>
     <string name="prepare_gpu">Menyiapkan GPU</string>
     <string name="compute_cache_report">Pipeline komputasi yang dibuat saat merender frame · %1$s ditemukan di cache · %2$s tidak ditemukan · %3$s tidak diketahui · %4$s varian gambar · %5$s ms pembuatan · %6$s gagal</string>
     <string name="compute_tile">Komputasi offline · %1$s</string>

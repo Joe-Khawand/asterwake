@@ -133,6 +133,7 @@
     <string name="home_ported_from_eden_gpl_3">Porté depuis Eden (GPL-3.0-or-later). Lossless.dll est à vous ; il ne fait jamais partie de l\'app.</string>
     <string name="home_reading_the_game_files">Lecture des fichiers du jeu…</string>
     <string name="home_ready">Prêt</string>
+    <string name="home_ready_lacks">Jouable, certains shaders manquent</string>
     <string name="home_ready_game_code_update_paused">Vous pouvez déjà jouer · mise à jour du code du jeu en pause</string>
     <string name="home_ready_shaders_need_one_update">Vous pouvez déjà jouer · les shaders ont besoin d\'une mise à jour</string>
     <string name="home_ready_updating_game_code">Vous pouvez déjà jouer · mise à jour du code du jeu</string>
@@ -1533,6 +1534,7 @@
     <string name="prepare_imported_changed">Le fichier du jeu a changé. Ajoutez-le de nouveau.</string>
     <string name="prepare_imported_incomplete_shader_scan">L’analyse n’a pas publié toutes les données d’entrée des shaders.</string>
     <string name="prepare_incomplete">Ce jeu démarre incomplet. Fichiers non lus : %1$d (leurs shaders peuvent encore être créés pendant que vous jouez). Shaders non traduits : %2$d (ils manqueront jusqu\'à une mise à jour de l\'application). Des parties de l\'image peuvent manquer.</string>
+    <string name="prepare_incomplete_later">La prochaine mise à jour de l’app relit d’elle-même les fichiers manquants et garde le reste.</string>
     <string name="compute_cache_report">Pipelines de calcul créés pendant le rendu des images · %1$s trouvés dans le cache · %2$s absents du cache · %3$s résultats inconnus · %4$s variantes d’image · %5$s ms de création · %6$s échecs</string>
     <string name="compute_tile">Calcul hors jeu · %1$s</string>
     <string name="source_ready">Préchauffage des shaders · 100 %</string>

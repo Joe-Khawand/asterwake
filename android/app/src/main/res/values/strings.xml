@@ -146,6 +146,7 @@
     <string name="home_ported_from_eden_gpl_3">Ported from Eden (GPL-3.0-or-later). Lossless.dll is yours; it is never part of the app.</string>
     <string name="home_reading_the_game_files">Reading the game files…</string>
     <string name="home_ready">Ready</string>
+    <string name="home_ready_lacks">Playable, some shaders missing</string>
     <string name="home_ready_game_code_update_paused">You can play now · game code update paused</string>
     <string name="home_ready_shaders_need_one_update">You can play now · shaders need one update</string>
     <string name="home_ready_updating_game_code">You can play now · updating game code</string>
@@ -1638,6 +1639,7 @@
     <string name="prepare_imported_changed">The game\'s file has changed. Add it again.</string>
     <string name="prepare_imported_incomplete_shader_scan">The scan did not publish complete shader inputs.</string>
     <string name="prepare_incomplete">This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.</string>
+    <string name="prepare_incomplete_later">The next app update reads the missing files again by itself and keeps the rest.</string>
     <string name="prepare_gpu">Preparing GPU</string>
     <string name="compute_cache_report">Compute pipelines created during frames · %1$s cache hits · %2$s misses · %3$s unknown · %4$s image variants · %5$s ms creating · %6$s failed</string>
     <string name="compute_tile">Building graphics for play · %1$s</string>
