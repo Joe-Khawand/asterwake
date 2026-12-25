@@ -45,6 +45,15 @@ static inline int vklr_strong(int saver) { return saver >= 2; }
 // RAM saver by itself, in any game: the player and the profile said nothing (set = DM_VK_RAM_SAVER is in the environment) and RAM is nearly gone, so level 1 comes on for the rest
 // of the run instead of Android closing the game (which turned it on for the next start only: Prefs.ramSaverDefault)
 static inline int vklr_auto(int sw, int set, uint64_t avail) { return sw > 0 && !set && avail && avail < VKLR_STRONG_TIGHT_ON; }
+// What the game needs, measured while it plays (vka_tex.c mem_need), so the next start knows (Prefs.ramSaverDefault reads the note): the process's memory at RAM saver's budget
+// (70 % of RAM) on a device of 12 GB or less is VKLR_NEEDS, and level 1 comes on then too, which has nothing to do below it. Never over half of RAM in VKLR_FITS_SECS of play:
+// VKLR_FITS. A larger device has room and gets no answer
+enum { VKLR_NEEDS = 1, VKLR_FITS = 2, VKLR_FITS_SECS = 600 };
+static inline int vklr_need(uint64_t peak, uint64_t mem_total, double secs) {
+    if (!peak || !mem_total || mem_total > VKLR_MEM_TOTAL_MAX) return 0;
+    if (peak >= mem_total / 100 * VKTL_SAVER_PCT) return VKLR_NEEDS;
+    return peak <= mem_total / 2 && secs >= VKLR_FITS_SECS ? VKLR_FITS : 0;
+}
 static inline int vklr_tight(int saver, int was, uint64_t avail) { return vklr_strong(saver) && avail && avail < (was ? VKLR_STRONG_TIGHT_OFF : VKLR_STRONG_TIGHT_ON); }
 static inline int vklr_keep_frames(int saver, int tight, int frames) { int k = tight ? VKLR_STRONG_TIGHT_FRAMES : VKLR_STRONG_KEEP_FRAMES; return vklr_strong(saver) && frames > k ? k : frames; }
 // A keep-window switch read with VKS_AT_USE (NAN when unset): the window follows the out-of-RAM state as it changes. VKA_ENV keeps a call site's value until the next

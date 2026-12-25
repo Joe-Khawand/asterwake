@@ -417,6 +417,13 @@ static inline int vktl_age_auto(uint64_t total, uint64_t avail) {
     if (!total || !avail || avail >= total / 4) return 0;
     return avail >= total / 6 ? 3600 : 1800;
 }
+// How many frames a GPU-written image the GPU drew over since (vktl_overwritten) may stay unused, 0 = as long as it likes: sw = DM_VK_IMG_SUPERSEDE (-1 unset). 10 with RAM saver or
+// the switch at 1. Unset without RAM saver: a minute at 30 fps while less than a quarter of RAM is available, so an area the player left does not hold its render targets for the
+// rest of the run (Ocarina of Time, 16 GB, 2026-12-24: 620-1,150 MiB kept, some unused for 31,000 frames)
+static inline int vktl_supersede_frames(int sw, int saver, uint64_t total, uint64_t avail) {
+    if (sw >= 0 ? sw > 0 : saver > 0) return 10;
+    return sw < 0 && vktl_age_auto(total, avail) ? 1800 : 0;
+}
 // What the parked images kept for their content (vktl_park_keep) may hold together: a 64th of RAM, 256 MiB while RAM is not read yet
 static inline uint64_t vktl_park_keep_max(uint64_t total) { return total ? total / 64 : 256 * VKTL_MIB; }
 // Baked-lighting and other data atlases (DM_VK_ATLAS_PREFETCH): shaders read them only through the texture pool, so no draw names them before the first read, and that read
