@@ -292,6 +292,22 @@ static inline int vktl_kept(uint64_t frame, uint64_t wr_frame, uint64_t wr_prev,
     uint64_t last = wr_frame < frame ? wr_frame : wr_prev;
     return !last || frame - last > VKTL_KEEP_FRAMES || wr_run < VKTL_KEPT_RUN;
 }
+// Targets of one size and format as one picture: many games draw every frame, but each time into another image (three taken in turn, or one made anew each frame, as in Ocarina of
+// Time's Castle Town), so no image by itself has a run. A kind drawn in each of the last VKTL_KIND_RUN frames (at most VKTL_KEEP_FRAMES apart) is redrawn, not kept.
+// ponytail: 64 kinds, a new one takes the place of one with its slot; a lost run only means a wait that vka_layer_wait bounds
+enum { VKTL_KINDS = 64, VKTL_KIND_RUN = 60 };
+typedef struct { uint64_t kind, frame; uint32_t run; } vktl_kind;
+static inline uint64_t vktl_kind_of(uint32_t w, uint32_t h, uint32_t format) { return (uint64_t)format << 32 | (w & 0xffff) << 16 | (h & 0xffff); }
+static inline vktl_kind *vktl_kind_at(vktl_kind *t, uint64_t kind) { return &t[kind * 0x9e3779b97f4a7c15ull >> 58]; }
+static inline void vktl_kind_drawn(vktl_kind *t, uint64_t kind, uint64_t frame) {
+    vktl_kind *k = vktl_kind_at(t, kind);
+    if (k->kind == kind && k->frame == frame) return;
+    *k = (vktl_kind){kind, frame, k->kind == kind && frame - k->frame <= VKTL_KEEP_FRAMES ? k->run + 1 : 1};
+}
+static inline int vktl_kind_redrawn(vktl_kind *t, uint64_t kind, uint64_t frame) {
+    const vktl_kind *k = vktl_kind_at(t, kind);
+    return k->kind == kind && k->run >= VKTL_KIND_RUN && frame - k->frame <= VKTL_KEEP_FRAMES;
+}
 // Whether image a (storage [a, a + an), last used in frame a_last) was overwritten by the GPU since: image b, written in a later frame, has all of a's storage in its own, or,
 // for an a of one level and one layer (one2d), an eighth of it or more. Nothing of such an a is an image of its own, so b over part of it means the game gave a's memory away: in
 // Ocarina of Time's Castle Town one target's size follows the camera, every target laid out after it moves in memory each frame, and 800 left ones were kept in 2 seconds, 440 MiB

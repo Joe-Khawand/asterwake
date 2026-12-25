@@ -165,6 +165,17 @@ static void kept(void) {
     CHECK(!vktl_kept(100, 99, 98, 60), "drawn every frame");
     CHECK(!vktl_kept(100, 100, 99, 60), "drawn every frame, already in this one");
     CHECK(!vktl_kept(100, 98, 96, 60), "drawn every second frame");
+    // Three images in turn: each looks kept by itself, their kind does not
+    vktl_kind t[VKTL_KINDS] = {{0}}; uint64_t screen = vktl_kind_of(1920, 1080, 0x25), part = vktl_kind_of(1024, 1024, 0x25);
+    CHECK(vktl_kept(100, 97, 94, 1), "an image drawn every third frame looks kept");
+    for (uint64_t f = 1; f <= 59; f++) { vktl_kind_drawn(t, screen, f); vktl_kind_drawn(t, screen, f); }
+    CHECK(!vktl_kind_redrawn(t, screen, 60), "not yet: 59 frames, twice in each");
+    vktl_kind_drawn(t, screen, 60);
+    CHECK(vktl_kind_redrawn(t, screen, 60) && vktl_kind_redrawn(t, screen, 62) && !vktl_kind_redrawn(t, screen, 63), "60 frames in a row: redrawn, until it pauses");
+    vktl_kind_drawn(t, part, 50); vktl_kind_drawn(t, part, 60);
+    CHECK(!vktl_kind_redrawn(t, part, 60) && !vktl_kind_redrawn(t, vktl_kind_of(1080, 1920, 0x25), 60), "a kind drawn now and then, and one never drawn");
+    vktl_kind_drawn(t, screen, 70);
+    CHECK(!vktl_kind_redrawn(t, screen, 70), "after a pause the run starts again");
 }
 
 int main(void) {

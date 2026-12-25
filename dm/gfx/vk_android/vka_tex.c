@@ -4960,6 +4960,19 @@ static void drawn_follow(vka_img *im, VkCommandBuffer cb) {
     upload_fill(im, &t, cb);
     if (g_drawn_up++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x: the CPU wrote its storage after the GPU drew it, uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format);
 }
+static vktl_kind g_kinds[VKTL_KINDS];   // under g_tmu
+static _Atomic uint64_t g_win_tex[16]; static _Atomic unsigned g_win_n;   // the windows' images, by serial
+void mtl_xv_window_tex(uint64_t serial) { atomic_store(&g_win_tex[atomic_fetch_add(&g_win_n, 1) % 16], serial); }
+// Whether a draw left out of this target would be lost for good (vktl_kept): never for a window's image, nor for a kind of target the game draws every frame
+int vka_tex_kept(const tex_t *t) {
+    for (int i = 0; i < 16; i++) if (t->serial && atomic_load(&g_win_tex[i]) == t->serial) return 0;
+    uint64_t f = vka_frame();
+    pthread_mutex_lock(&g_tmu);
+    smap_ent *e = map_get(t->serial); const vka_img *im = e ? e->im : NULL;
+    int kept = (!im || vktl_kept(f, im->wr_frame, im->wr_prev, im->wr_run)) && !vktl_kind_redrawn(g_kinds, vktl_kind_of((uint32_t)t->d.width, (uint32_t)t->d.height, (uint32_t)t->d.format), f);
+    pthread_mutex_unlock(&g_tmu);
+    return kept;
+}
 static void img_written_locked(vka_img *im, const char *file, int line, int kind) {
     // A zero-shared image must have memory of its own before any write (vka_tex_own at the write's site): this one did not, so every image sharing its memory sees the write
     if (im->m.z) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("zero-shared image serial %llu %ux%u format %#x written at %s:%d without memory of its own (a write path without vka_tex_own): the images that share its memory see the write",
@@ -4973,7 +4986,8 @@ static void img_written_locked(vka_img *im, const char *file, int line, int kind
     block_changed(im);   // a direct GPU write supersedes the cached RT contents
     im->gpu_owned = 1;   // A bind reserves the image. Only gpu_written confirms a new write.
     gpr_note(im);
-    { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_run = f - im->wr_frame <= VKTL_KEEP_FRAMES ? im->wr_run + 1 : 1; im->wr_prev = im->wr_frame; im->wr_frame = f; im->gpu_first = 0; }   // (vka_draw.c pass_redrawn)
+    { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_run = f - im->wr_frame <= VKTL_KEEP_FRAMES ? im->wr_run + 1 : 1; im->wr_prev = im->wr_frame; im->wr_frame = f; im->gpu_first = 0;
+                                    vktl_kind_drawn(g_kinds, vktl_kind_of((uint32_t)im->d.width, (uint32_t)im->d.height, (uint32_t)im->d.format), f); }   // (vka_draw.c pass_redrawn)
       if (im->kept_ns && im->wr_run >= 8) { vka_pso_kept_every(im->kept_ns); im->kept_ns = 0; } }
     if (kind != VKA_SUP_BIND) gpu_written(im);
     im->drawn_seq = g_gwseq;

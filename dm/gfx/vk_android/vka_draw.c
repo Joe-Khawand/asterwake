@@ -27,7 +27,6 @@
 #include "vka_rplist.h"
 #include "vka_vdef.h"
 #include "vka_used.h"
-#include "vka_texlimit.h"
 #include <math.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -3325,13 +3324,8 @@ static int resolve(const prog_t *p, int st, vka_shader **out, unsigned *bad) {
 // A draw that lacks a shader (bad) into a picture the game keeps: 1 = it waited and all its programs have their shaders now, so they are resolved again
 static int kept_wait(const vka_dstate *d, const p_set_rt *rt, int has_rt, unsigned bad) {
     if (!(bad & VKA_BAD_MISSING) || !has_rt) return 0;
-    uint64_t vka_frame(void), f = vka_frame(); int kept = 0;
-    for (int i = 0; i < 9 && !kept; i++) {
-        const tex_t *t = i == 8 ? rt->depth : i < rt->n ? rt->color[i] : NULL; if (!t) continue;
-        vka_img *im = vka_tex_acquire(t->serial);
-        kept = !im || vktl_kept(f, im->wr_frame, im->wr_prev, im->wr_run);
-        vka_tex_drop(im);
-    }
+    int kept = 0;
+    for (int i = 0; i < 9 && !kept; i++) { const tex_t *t = i == 8 ? rt->depth : i < rt->n ? rt->color[i] : NULL; kept = t && vka_tex_kept(t); }
     if (!kept) return 0;
     for (int st = 0; st < 5; st++) if (d->bst[st] && !vka_layer_wait(d->bst[st])) return 0;
     return 1;
