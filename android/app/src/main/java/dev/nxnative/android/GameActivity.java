@@ -98,7 +98,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private volatile AudioDeviceCallback route;
     private boolean routeReady;
 
-    static boolean fps60Run;   // this process's game started from its 60 fps main (Prefs.picked60)
+    static boolean fps60Run;   // this process's game started from its 60 fps main (Prefs.wants60)
     static boolean hostPacedRun;   // this process's game started host-paced (Prefs.hostCapped): the in-game panel's 60 fps is then the host's limit of 60, not none. Static: a screen recreated after the start (the Thor's displays) runs no start() of its own
     private boolean movedToTop;   // this instance only handed its start to the top screen (ThorLowerScreen.moveToTop): nothing of its own to release
 
@@ -711,7 +711,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // Switch 2 game's graphics scale follows the mode
         VersionExtras tuned = prof == null ? null : prof.extras;   // how this exact version of a game without a profile starts, until the player picks
         int opMode = Prefs.opMode(this, id);
-        fps60Run = Prefs.picked60(this, id) && prof.fps60Ready();
+        fps60Run = Prefs.wants60(this, id) && prof.fps60Ready();
         boolean inHand = opMode < 0 && tuned != null && (tuned.inHand || fps60Run && tuned.hand60);
         if (inHand) opMode = 0;
         boolean picked = Prefs.picked(this, prof, id), live = picked && prof.resolutionLive();   // a size of the profile's, or of this exact version's that the player picked
@@ -970,7 +970,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         d.show();
     }
     private void noteOwnRate() {
-        if (fps60Run) return;   // what that main can hold says nothing about the game's own
         try {
             String[] f = Native.fpsCapStatus().split(" ");
             if (Integer.parseInt(f[0]) >= 0 && Integer.parseInt(f[2]) > 0) Prefs.ownRate(this, titleId(), Integer.parseInt(f[1]) == 0);   // presenting: main is loaded

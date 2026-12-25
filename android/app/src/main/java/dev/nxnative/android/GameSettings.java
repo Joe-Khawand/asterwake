@@ -501,7 +501,7 @@ final class GameSettings {
         // ---- Speed ----
         {   // a game the host found no limiter for (Prefs.ownRateCaps) gets the host's own frame limit, experimental, as a present-only limit
             Ui.Setting cap = speed.add(track(recRows, Recommend.FPS_CAP, new Ui.Setting(a, "⏱️", Tx.s(R.string.common_frame_rate_cap), v -> cap(a, g, again)).value(capLabel(a, id)).chevron(a)));
-            if (Prefs.picked60(a, id) && !Profile.of(id).fps60Ready()) cap.status(Tx.s(R.string.game_needs_prepare_again_patches_the));   // prepared before this version had its 60 fps
+            if (Prefs.wants60(a, id) && !Profile.of(id).fps60Ready()) cap.status(Tx.s(R.string.game_needs_prepare_again_patches_the));   // prepared before this version had its 60 fps
             if (Prefs.limited(id) && Prefs.presentOnly(id) || Prefs.ownRateCaps(a, id)) {
                 if (Prefs.rec(a, id, Recommend.FPS_CAP) == null) cap.badge(Tx.s(R.string.game_experimental));
                 speed.info += " " + Prefs.PRESENT_ONLY_NOTE();
@@ -939,7 +939,7 @@ final class GameSettings {
     }
 
     static String capLabel(MainActivity a, String id) {
-        String l = Prefs.ownRateCaps(a, id) ? (Prefs.ownFpsCap(a, id) ? Prefs.paceLabel(id, Prefs.paceCap(a, id)) : Tx.s(R.string.game_this_game_picks_its_own))
+        String l = Prefs.wants60(a, id) ? MainActivity.capLabel(60) : Prefs.ownRateCaps(a, id) ? (Prefs.ownFpsCap(a, id) ? Prefs.paceLabel(id, Prefs.paceCap(a, id)) : Tx.s(R.string.game_this_game_picks_its_own))
                 : Prefs.limited(id) ? Prefs.paceLabel(id, Prefs.paceCap(a, id)) : MainActivity.capLabel(Prefs.fpsCap(a, id));
         return l;
     }
@@ -1235,13 +1235,14 @@ final class GameSettings {
     }
 
     private static void cap(MainActivity a, Game g, Runnable done) {
+        boolean own60 = Prefs.has60(g.titleId) && Prefs.fpsCap(a) < 0;   // its default is 60 fps (VersionExtras.fps60)
         if (Prefs.limited(g.titleId) || Prefs.ownRateCaps(a, g.titleId)) {   // a frame limit, no locking (Prefs.PACE_CAPS); default: the game's own rate for a game the host found no limiter for
             int[] list = Prefs.paceCaps(a, g.titleId);
             boolean timing = Prefs.fpsProfile(g.titleId);
             String[] labels = new String[list.length + (timing ? 2 : 1)];
             int pl = Prefs.profileLimit(g.titleId);   // the profile's own default (fps_limit), else the main screen's
             Integer rc = Prefs.recCap(a, g.titleId);
-            labels[0] = Prefs.ownRateCaps(a, g.titleId) ? Tx.s(R.string.game_this_game_picks_its_own) : rc != null ? Tx.s(R.string.game_recommended_value, Prefs.paceLabel(g.titleId, rc)) : pl > 0 ? Tx.s(R.string.game_default_this_games, Prefs.paceLabel(g.titleId, Prefs.paceOf(pl))) : Tx.s(R.string.game_default_settings_value, Prefs.paceLabel(g.titleId, Prefs.paceOf(Prefs.fpsCap(a))));
+            labels[0] = own60 ? Tx.s(R.string.game_default_value, MainActivity.capLabel(60)) : Prefs.ownRateCaps(a, g.titleId) ? Tx.s(R.string.game_this_game_picks_its_own) : rc != null ? Tx.s(R.string.game_recommended_value, Prefs.paceLabel(g.titleId, rc)) : pl > 0 ? Tx.s(R.string.game_default_this_games, Prefs.paceLabel(g.titleId, Prefs.paceOf(pl))) : Tx.s(R.string.game_default_settings_value, Prefs.paceLabel(g.titleId, Prefs.paceOf(Prefs.fpsCap(a))));
             int cur = Prefs.paceCap(a, g.titleId);
             int checked = timing && cur == 0 ? labels.length - 1 : 0;
             if (timing) labels[labels.length - 1] = Tx.s(R.string.game_the_game_s_own);
@@ -1256,7 +1257,7 @@ final class GameSettings {
         int n = caps.length;
         String[] labels = new String[n + 2];
         Integer rc = Prefs.recCap(a, g.titleId);
-        labels[0] = firstLabel(rc != null ? MainActivity.capLabel(rc) : null, MainActivity.capLabel(Prefs.fpsCap(a)));
+        labels[0] = firstLabel(rc != null ? MainActivity.capLabel(rc) : null, MainActivity.capLabel(own60 ? 60 : Prefs.fpsCap(a)));
         labels[1] = MainActivity.capLabel(-1);
         int checked = 0;
         boolean own = Prefs.ownFpsCap(a, g.titleId);

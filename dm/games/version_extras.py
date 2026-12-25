@@ -5,7 +5,7 @@ engine draws, a 4:3 layout made for it). Made from the games' profiles into the 
   dm/tools/version_gates.py                                         the rewriter's gates, by module build ID (patch_nso.py, without the games' own patches)
   android/app/src/main/java/dev/nxnative/android/VersionExtras.java the launcher's choices, by main build ID (its table, between the two marks)
 
-The host's own rows are game.py's generic-header (with_extras). Every one of them does nothing until the player picks it; only how a version starts (start) is there by itself.
+The host's own rows are game.py's generic-header (with_extras). Every one of them does nothing until the player picks it; only how a version starts (start) and its 60 fps (FPS60) are there by themselves.
 
 Usage: version_extras.py [--check]     writes both files; --check: exit 1 when one is not what the profiles give (dm/tools/tests/test_version_extras.py)
 """
@@ -29,7 +29,7 @@ SIZES = {'9ede03836568bcd34434dfc29bc61e04': '1327104/2073600',   # Kirby Air Ri
 SPEED = {'89048449ba238c8cf565518b83bf02d3'}
 HAND = {'db93b0125f4850601d61c3edde012f8e'}   # Fortune's Weave: 960x540 to 1920x1080 and the light graphics (its README, Android)
 # Versions whose profile makes 60 fps of the game's 30 by patches of its main (patches.py): a preparation without the profile makes that main a second time, into <pack>/fps60/
-# (pack_android.py rewrite_fps60), and the game starts from it when the player picks 60 fps. With the title ID, whose patches.py they are in
+# (pack_android.py rewrite_fps60), and the game starts from it unless the player picked another rate. With the title ID, whose patches.py they are in
 FPS60 = {'c3cf52bf2b05d7310884971b50bcccb8': '01002B00111A2000',   # Hyrule Warriors: Age of Calamity 1.3.0
          '89048449ba238c8cf565518b83bf02d3': '010055D009F78000',   # Fire Emblem: Three Houses 1.2.0
          'cd57b23fa4bbad65803d9788c01821ee': '01007EF00011E000',   # Breath of the Wild 1.9.0

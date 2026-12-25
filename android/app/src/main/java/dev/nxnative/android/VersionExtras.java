@@ -78,6 +78,12 @@ final class VersionExtras {
         return null;
     }
 
+    /**
+     * Whether a version with 60 fps of its own starts at 60: unless the player picked another rate, for this game (own) or for all of them. cap: the pick as stored, below 0
+     * without one. limits: the game's choices are frame limits (Prefs.ownRateCaps), where a stored 0 is 60 fps; elsewhere 0 is the game's own rate
+     */
+    static boolean starts60(boolean own, int cap, boolean limits) { return cap < 0 || cap == 60 || cap == 0 && own && limits; }
+
     /** Whether a pack of this version holds the main that runs at 60 fps (pack_android.py rewrite_fps60), made from the same file and by the same rewriter as the main it plays */
     boolean fps60Ready(File[] packs) {
         if (packs != null && !fps60.isEmpty()) for (File d : packs) try {

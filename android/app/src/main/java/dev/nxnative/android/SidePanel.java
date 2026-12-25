@@ -1286,18 +1286,19 @@ final class SidePanel extends FrameLayout {
             fpsNow.setVisibility(other ? VISIBLE : GONE);
             if (other) fpsNow.setText(Tx.s(R.string.game_whole_frames, chosen, held));
         } else {
+            boolean has60 = Prefs.has60(game());   // 60 and the game's own 30 are always there: the change takes the next start (note60)
             for (int i = 0; i < Prefs.FPS_CAPS.length; i++) {
                 int v = Prefs.FPS_CAPS[i], bit = v == 15 ? 0 : v == 20 ? 1 : v == 30 ? 2 : 5;   // the host's bits: 15, 20, 30, (40, 45,) 60
-                caps.getChildAt(i).setEnabled(v == 0 || cap >= 0 && (rates & 1 << bit) != 0);
+                caps.getChildAt(i).setEnabled(v == 0 || has60 && v >= 30 || cap >= 0 && (rates & 1 << bit) != 0);
             }
             // No cap in this build, or a game that picks its own frame rate: no choices (they would do nothing), one line instead
             // (rates is 0 too until the game's main is loaded: only a game that presents, now > 0, is known to pick its own)
-            boolean own = cap >= 0 && rates == 0 && now > 0, none = cap < 0 || own;
+            boolean own = cap >= 0 && rates == 0 && now > 0, none = cap < 0 || own && !has60;
             caps.setVisibility(none ? GONE : VISIBLE);
-            if (cap >= 0 && now > 0) { if (!GameActivity.fps60Run) Prefs.ownRate(act, game(), own); }   // its Game settings hide the cap too
+            if (cap >= 0 && now > 0) Prefs.ownRate(act, game(), own);   // its Game settings hide the cap too
             String s = cap < 0 ? Tx.s(R.string.game_this_build_has_no_frame)
                     : now <= 0 ? Tx.s(R.string.settings_starting)
-                    : own ? Tx.s(R.string.game_this_game_picks_its_own_2)
+                    : none ? Tx.s(R.string.game_this_game_picks_its_own_2)
                     : cap > 0 ? Tx.s(R.string.game_now_fps_capped, now, cap) : Tx.s(R.string.game_now_fps_own, now);
             fpsNow.setText(s);
         }

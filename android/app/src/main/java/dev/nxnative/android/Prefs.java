@@ -640,19 +640,20 @@ final class Prefs {
      * saw it: its Game settings and its in-game panel then show no cap choices, which would do nothing. Written by GameActivity and the panel while the game runs.
      */
     static boolean ownRate(Context c, String titleId) { return of(c).getBoolean(gameKey("own_rate", titleId), false); }
-    static void ownRate(Context c, String titleId, boolean v) { if (ownRate(c, titleId) != v) of(c).edit().putBoolean(gameKey("own_rate", titleId), v).commit(); }
+    static void ownRate(Context c, String titleId, boolean v) { if (ownRate(c, titleId) != v && !has60(titleId) /* its choices stay as they are: a stored 0 means something else among the frame limits */) of(c).edit().putBoolean(gameKey("own_rate", titleId), v).commit(); }
     /** null: back to the default */
     static void fpsCap(Context c, String titleId, Integer v) {
         if (v == null) of(c).edit().remove(gameKey("fps_cap", titleId)).commit();
         else of(c).edit().putInt(gameKey("fps_cap", titleId), v).commit();
     }
-    /** A version whose 60 fps is made by the preparation (VersionExtras.fps60), off until the player picks 60 for this game */
+    /** A version whose 60 fps is made by the preparation (VersionExtras.fps60): its default, as with a profile */
     static boolean has60(String titleId) { Profile p = Profile.of(titleId); return p != null && p.extras != null && !p.extras.fps60.isEmpty(); }
-    /** The player's pick for this game is 60 fps. Before that version had its 60, a game that picks its own rate stored it as 0 (paceCaps), which stays a pick of 60 */
-    static boolean picked60(Context c, String titleId) {
-        if (!has60(titleId) || !ownFpsCap(c, titleId)) return false;
-        int v = of(c).getInt(gameKey("fps_cap", titleId), -1);
-        return v == 60 || v == 0 && ownRateCaps(c, titleId);
+    /** Such a version starts at 60 fps: the player picked no other rate, here or on the main screen (VersionExtras.starts60) */
+    static boolean wants60(Context c, String titleId) {
+        if (!has60(titleId)) return false;
+        boolean own = ownFpsCap(c, titleId);
+        Integer r = own ? null : recCap(c, titleId);
+        return VersionExtras.starts60(own, own ? of(c).getInt(gameKey("fps_cap", titleId), -1) : r != null ? r : fpsCap(c), ownRateCaps(c, titleId));
     }
     /** A choice of the frame limits (paceCaps, where 0 is 60 fps) as it is stored: 60 itself for such a version */
     static int stored60(String titleId, int v) { return v == 0 && has60(titleId) ? 60 : v; }

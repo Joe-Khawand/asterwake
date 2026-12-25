@@ -54,6 +54,10 @@ public final class VersionExtrasJvmTest {
         check(smg.touch && !smg.inHand && smg.fps60.isEmpty(), "in hand for touch keeps the docked size");
         check(!th.inHand && !th.touch && th.sizes.isEmpty() && th.hand60 && th.fps60.equals("DM_FPS_TARGET=60"), "Three Houses at its own 30 fps needs no smaller size; at 60 it starts in hand");
         check(VersionExtras.of("3c10ec35c5ef4c3686b4053afb0e58e7").fps60.equals("DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"), "NieR's 60 fps");
+        check(VersionExtras.starts60(false, -1, false) && VersionExtras.starts60(false, -1, true) && VersionExtras.starts60(true, -1, false) && VersionExtras.starts60(true, 60, true), "60 by itself");
+        for (int v : new int[] {15, 20, 30, 40, 45, 90}) for (boolean own : new boolean[] {true, false}) for (boolean limits : new boolean[] {true, false})
+            check(!VersionExtras.starts60(own, v, limits), "a pick of " + v + " wins");
+        check(!VersionExtras.starts60(true, 0, false) && !VersionExtras.starts60(false, 0, true) && VersionExtras.starts60(true, 0, true), "0: the game's own rate, but 60 fps among a game's frame limits");
         String three = "010055D009F78000", key = "ab12 target=android";
         File td = pack(packs, three, "89048449ba238c8cf565518b83bf02d3", "", "main"), s60 = new File(td, "fps60");
         check(!game(reg, three).fps60Ready(), "prepared before there was a choice of 60");
