@@ -41,7 +41,7 @@ static int vkfb_unwrite(int fd, uint64_t off, uint64_t n) {
         code += hdr[a:hdr.index("\n}", a) + 2]
         a = src.index("enum { FR_MIN =")
         code += src[a:src.index("static void fr_report(", a)]
-        code += src[src.index("static void fb_fresh("):src.index("static void *guest_copy(")]
+        code += src[src.index("static void fb_fresh("):src.index("static _Atomic uint64_t g_overlaps;")]
         code += r"""
 int main(void) {
     const size_t p = VKFB_PG;
@@ -78,10 +78,12 @@ int main(void) {
     def test_overlapping_guest_copy(self):
         """The game's memcpy inside one buffer never reaches the phone's memcpy, which may be wrong there."""
         src = (VKA / "vka_mem.c").read_text()
-        a = src.index("static void *guest_copy(")
+        a = src.index("static _Atomic uint64_t g_overlaps;")
         code = """
 #include <assert.h>
+#include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 static int plain;
 static void *phone_memcpy(void *d, const void *s, size_t n) {
@@ -89,12 +91,13 @@ static void *phone_memcpy(void *d, const void *s, size_t n) {
     plain++; return memmove(d, s, n);
 }
 #define memcpy phone_memcpy
-""" + src[a:src.index("\n}", a) + 2] + """
+#define VLOG(...) printf(__VA_ARGS__)
+""" + src[a:src.index("static void *fresh_memcpy(", a)] + """
 int main(void) {
     char b[80] = "XTake-Two Interactive group of companies";
     guest_copy(b, b + 1, strlen(b));
     assert(!strcmp(b, "Take-Two Interactive group of companies") && !plain);
-    guest_copy(b + 3, b, 20); assert(!memcmp(b, "TakTake-Two Interactive", 23) && !plain);
+    guest_copy(b + 3, b, 20); assert(!memcmp(b, "TakTake-Two Interactive", 23) && !plain && g_overlaps == 2);
     guest_copy(b + 40, b, 40); guest_copy(b, b + 40, 40); guest_copy(b, b, 0); assert(plain == 3);
 }
 """

@@ -3188,8 +3188,14 @@ static void fb_fresh(uintptr_t d, uintptr_t s, size_t n) {
 }
 // Games move text inside one buffer with memcpy (a character dropped: everything behind it one byte to the left). The console's copies forward and gets that right; a phone's memcpy need
 // not: the Thor's gave wrong bytes from 17 bytes on (2026-12-24: "grup of commpanies" in Red Dead Redemption)
+static _Atomic uint64_t g_overlaps;
+static __attribute__((noinline)) void *overlap_copy(void *d, const void *s, size_t n) {
+    uint64_t k = atomic_fetch_add_explicit(&g_overlaps, 1, memory_order_relaxed) + 1;
+    if (k <= 8 || !(k & (k - 1))) VLOG("the game's memcpy inside one buffer #%llu: %zu bytes from %p to %p", (unsigned long long)k, n, s, d);
+    return memmove(d, s, n);
+}
 static void *guest_copy(void *d, const void *s, size_t n) {
-    return (uintptr_t)d - (uintptr_t)s < n || (uintptr_t)s - (uintptr_t)d < n ? memmove(d, s, n) : memcpy(d, s, n);
+    return (uintptr_t)d - (uintptr_t)s < n || (uintptr_t)s - (uintptr_t)d < n ? overlap_copy(d, s, n) : memcpy(d, s, n);
 }
 static void *fresh_memcpy(void *d, const void *s, size_t n) {
     if (atomic_load_explicit(&g_fb_n, memory_order_acquire)) {
