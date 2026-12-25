@@ -68,7 +68,10 @@ static uint64_t mono_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC
 // returns only at the kernel's event stream tick (10 kHz), so a count of wakes is a count of 100 us ticks. A thread on WFE still runs: it counts as CPU time, keeps its core
 // out of idle and looks busy to the frequency governor
 static _Atomic uint64_t g_spin_ns = 200000;
-static inline int spin_over(uint64_t t0) { return mono_ns() - t0 >= atomic_load_explicit(&g_spin_ns, memory_order_relaxed); }   // checked before each wait: 0 goes straight to the futex
+// The encoder's own wait for more calls (DM_VK_ENC_IDLE; default: as DM_VK_ENC_SPIN). A batch comes about every 100 us, so with 200 us it hardly ever slept: 10 to 15 % of all processor
+// samples in four games were this wait (2026-12-24). The replay thread's wait stays apart, it is part of each submission's time
+static _Atomic uint64_t g_idle_ns = 200000;
+static inline int spin_over(uint64_t t0, _Atomic uint64_t *lim) { return mono_ns() - t0 >= atomic_load_explicit(lim, memory_order_relaxed); }   // checked before each wait: 0 goes straight to the futex
 
 // The producer waits until the consumer's tail reaches at least `want` (spinning a little, then on the futex)
 static inline void flush_pub(void);
@@ -76,7 +79,7 @@ static void wait_tail(uint64_t want) {
     flush_pub();   // what it waits for must be handed over
     for (uint64_t t0_ = mono_ns();;) {   // the encoder is usually close behind: wait on its tail for a short while
         uint64_t t = atomic_load_explicit(&g_tail, memory_order_acquire); if (t >= want) return;
-        if (spin_over(t0_)) break;
+        if (spin_over(t0_, &g_spin_ns)) break;
         wait_change(&g_tail, t);
     }
     g_n_waits++; uint64_t t0 = mono_ns();
@@ -498,7 +501,7 @@ static void *enc_main(void *arg) {
             // Empty: spin while the replay thread is recording (its next call comes within microseconds), then sleep until a call comes
             for (uint64_t t0 = mono_ns();;) {
                 h = atomic_load_explicit(&g_head, memory_order_acquire); if (h != t) break;
-                if (spin_over(t0)) break;
+                if (spin_over(t0, &g_idle_ns)) break;
                 wait_change(&g_head, t);
             }
             if (h == t) {
@@ -559,7 +562,8 @@ void vka_enc_start(VkCommandBuffer cb) {
     extern int vka_gp_active;
     if (!VKA_ENV("DM_VK_ENC", 1) || vka_gp_active || vka_nan_on() || vka_texstats_on() || !up()) { atomic_store(&g_ecb, VK_NULL_HANDLE); return; }
     { int bt = VKA_ENV("DM_VK_ENC_BATCH", 4096); g_batch = bt < 0 ? 0 : bt > (1 << 20) ? (1 << 20) : (uint32_t)bt; }   // live: from this submission
-    { int us = VKA_ENV("DM_VK_ENC_SPIN", 200); atomic_store_explicit(&g_spin_ns, (uint64_t)(us < 0 ? 0 : us > 100000 ? 100000 : us) * 1000, memory_order_relaxed); }   // live: from this submission
+    { int us = VKA_ENV("DM_VK_ENC_SPIN", 200), id = VKA_ENV("DM_VK_ENC_IDLE", -1); us = us < 0 ? 0 : us > 100000 ? 100000 : us; if (id < 0) id = us; else if (id > 100000) id = 100000;   // live: from this submission
+      atomic_store_explicit(&g_spin_ns, (uint64_t)us * 1000, memory_order_relaxed); atomic_store_explicit(&g_idle_ns, (uint64_t)id * 1000, memory_order_relaxed); }
     { int tb = VKA_ENV("DM_VK_ENC_TAIL", 16384); atomic_store_explicit(&g_tail_every, tb <= 0 ? 0 : tb > (1 << 20) ? (1u << 20) : (uint32_t)tb, memory_order_relaxed); }   // live: from this submission
     atomic_store(&g_ecb, cb);
 }
