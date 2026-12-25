@@ -7432,7 +7432,8 @@ void vka_tex_prepare(VkCommandBuffer cb) {
             by_room(); by = g_by;
             if (keep) {
                 by_sorted();
-                nby = g_nby; for (int j = 0; j < nby; j++) if (GW_TAKES(by[j]) && by[j]->L.size > maxsz) maxsz = by[j]->L.size;
+                nby = g_nby; for (int j = 0; j < nby; j++) { if (j + 8 < nby) for (size_t o = 0; o < offsetof(vka_img, vpool) + 8; o += 64) __builtin_prefetch((const char *)by[j + 8] + o);   /* as in the scan below */
+                    if (GW_TAKES(by[j]) && by[j]->L.size > maxsz) maxsz = by[j]->L.size; }
             } else {
                 g_by_gen = ~0ull;
                 for (int j = 0; j < g_nlive; j++) { vka_img *im = g_live[j]; if (GW_TAKES(im)) { by[nby++] = im; if (im->L.size > maxsz) maxsz = im->L.size; } }

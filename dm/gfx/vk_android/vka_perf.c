@@ -289,10 +289,11 @@ static void pace_cost(uint64_t f, double nf, uint64_t draws, double rec_ms) {
                  "encoder calls ms (count): %s; %s", (unsigned long long)f, rec_ms, dms, pms, bms, sms, jms, ims, bms - sms - jms, cms, (ce - ce0) / 1e6 / nf, (cu - cu0) / 1e6 / nf, (cs - cs0) / 1e6 / nf,
                  rec_ms - dms - pms - bms - cms, (qn - qn0) / nf, (ql - ql0) / 1e6 / nf, (qc - qc0) / 1e6 / nf,
                  (qh[0] - qh0[0] + qh[1] - qh0[1]) / 1e6 / nf, (qh[0] - qh0[0]) / 1e6 / nf, (qh[1] - qh0[1]) / 1e6 / nf, (qh[2] - qh0[2]) / 1e6 / nf, rs, es, ep[0] ? ep : "none", dp[0] ? dp : "no draws timed");
-    static uint64_t k0[8]; uint64_t k[8]; vka_mem_lookup_counts(&k[0], &k[1]); vka_tex_overlay_counts(&k[2], &k[3]); vka_tex_memo_stats(&k[4], &k[5]); vka_worker_kernel(&k[6], &k[7]);
-    if (nf) VLOGQ(perf, "address searches up to frame %llu, a frame: %.0f in the segment table, %.0f walks of a virtual pool's pages, %.0f reads through pending GPU writes that looked at %.0f writes; %.0f texture views looked up again, all of them expired %.1f times; the recording thread %.1f ms in the kernel, %.0f page faults", (unsigned long long)f,
-                 (double)(k[0] - k0[0]) / nf, (double)(k[1] - k0[1]) / nf, (double)(k[2] - k0[2]) / nf, (double)(k[3] - k0[3]) / nf, (double)(k[5] - k0[5]) / nf, (double)(k[4] - k0[4]) / nf, (double)(k[6] - k0[6]) / 1e6 / nf, (double)(k[7] - k0[7]) / nf);
-    memcpy(k0, k, sizeof k0);
+    static uint64_t k0[8], q0[5]; uint64_t k[8], q[5]; vka_tex_prepare_parts(q); vka_mem_lookup_counts(&k[0], &k[1]); vka_tex_overlay_counts(&k[2], &k[3]); vka_tex_memo_stats(&k[4], &k[5]); vka_worker_kernel(&k[6], &k[7]);
+    if (nf) VLOGQ(perf, "address searches up to frame %llu, a frame: %.0f in the segment table, %.0f walks of a virtual pool's pages, %.0f reads through pending GPU writes that looked at %.0f writes; %.0f texture views looked up again, all of them expired %.1f times; the recording thread %.1f ms in the kernel, %.0f page faults; the texture prepare's locks %.2f ms, evictions and writes %.2f, changed textures %.2f, %.0f pool slots %.2f", (unsigned long long)f,
+                 (double)(k[0] - k0[0]) / nf, (double)(k[1] - k0[1]) / nf, (double)(k[2] - k0[2]) / nf, (double)(k[3] - k0[3]) / nf, (double)(k[5] - k0[5]) / nf, (double)(k[4] - k0[4]) / nf, (double)(k[6] - k0[6]) / 1e6 / nf, (double)(k[7] - k0[7]) / nf,
+                 (q[0] - q0[0]) / 1e6 / nf, (q[1] - q0[1]) / 1e6 / nf, (q[2] - q0[2]) / 1e6 / nf, (double)(q[4] - q0[4]) / nf, (q[3] - q0[3]) / 1e6 / nf);
+    memcpy(k0, k, sizeof k0); memcpy(q0, q, sizeof q0);
     rtid = rt; etid = et; if (rok) r0 = r1; if (eok) e0 = e1; b0 = bg; p0 = pr; c0 = cm; sl0 = sl; jn0 = jn; ji0 = ji; ce0 = ce; cu0 = cu; cs0 = cs; ql0 = ql; qc0 = qc; qn0 = qn; for (int i = 0; i < 4; i++) qh0[i] = qh[i];
 }
 static _Atomic int g_plain;   // a window of a 3D scene went by without an upscaler that shows its size (agl's)

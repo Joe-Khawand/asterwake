@@ -415,8 +415,8 @@ typedef struct vka_img {
     uint64_t serial; const uint8_t *mem; nvn_texdesc d; nvn_texlayout L;
     // What every prepare after a CPU write reads of every live image, thousands of them (vka_tex_prepare): side by side, with mem and L before them, in 3 cache lines
     // instead of the 7 they were spread over. Explained where the rest of their subjects are, below
-    int track, gpu_owned, is_video, wbf_waiting, wb_pending, vtrack, vretry, vbind, pdead, watch;
-    uint64_t stamp, wb_fence, pgen, pfin, vep; const void *span, *pool, *vpool;
+    int track, gpu_owned, is_video, wbf_waiting, wb_pending, vtrack, vretry, vbind, pdead, watch, from_mem;
+    uint64_t mip_pgen, stamp, wb_fence, pgen, pfin, vep; const void *span, *pool, *vpool;
     VkImage img; vka_imem m; vka_fmt f; VkImageUsageFlags usage; VkImageAspectFlags aspect;
     uint32_t w, h, depth, layers, levels, samples; uint64_t bytes;
     uint8_t half;            // w and h are half the texture's (vklr_half_map): a pass over it halves its viewports and scissors, copies leave it out
@@ -454,7 +454,7 @@ typedef struct vka_img {
     // (with the other fields of the prepare's scan, above)
     int follow, gpr_in; uint64_t up_rp;   // tracked by cpu_storage alone; in the set of GPU-drawn ranges (vka_gpuranges.h); the submission (vka_rp_fence) of its last upload
     uint64_t mip_serial;     // newest texture bound over the chain as a color target
-    uint64_t mip_pgen;       // generation at the first upload of a minimally tiled mip chain
+    // mip_pgen (above): generation at the first upload of a minimally tiled mip chain
     // wb_fence: the fence of the submission that holds the last copy of its GPU content back into its storage (vka_tex_writeback; 0: none): vka_wbfollow.h
     // wbf_waiting: the prepare's last scan found it waiting for that copy-back; a scan that only runs for waiting images visits just these (wbf_visit)
     int wt;                  // the game writes it through WriteTexels (vka_tex.c mtl_tex_write_region): never tracked again
@@ -467,7 +467,7 @@ typedef struct vka_img {
     uint64_t rc_ns;
     uint32_t sup_id;         // DM_VK_SUP_DIAG: the eviction behind sup_again (the new texture can have a different serial)
     uint64_t hash;           // DM_VK_NANSCAN: a hash of the storage at the last upload (vka_tex_id_check)
-    uint64_t gw_seen; int from_mem; uint64_t head, up_fence; uint8_t *snap;   // head, up_fence: DM_VK_NANSCAN's storage watch   // the newest GPU write into guest memory its last upload included (vka_tex.c gw_t); content from guest storage (ST_TRACK / ST_FILL)
+    uint64_t gw_seen, head, up_fence; uint8_t *snap;   // head, up_fence: DM_VK_NANSCAN's storage watch   // the newest GPU write into guest memory its last upload included (vka_tex.c gw_t); content from guest storage (ST_TRACK / ST_FILL)
     // In a sparse virtual pool (hle_nvn.c nvn_sparse_*): the storage is read through the pool's 4 KB page table, never at mem (unmapped pages there are inaccessible);
     // vtrack = re-uploaded when a mapping in its range or a physical page behind it changes, vgen = the page table's generation at the last upload
     uint64_t vgen;
