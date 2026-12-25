@@ -46,7 +46,7 @@ class UpscalerStretch(unittest.TestCase):
         panel = (JAVA / 'SidePanel.java').read_text()
         self.assertIn('\n        GameUpscaler.screenRows(', panel)
         resolution = panel.split('private void resolutionRow() {', 1)[1].split('note(now ?', 1)[0]
-        self.assertLess(resolution.index('if (p == null || p.modes() == null)'), resolution.index('p.renderCfg()'))
+        self.assertLess(resolution.index('(p == null || p.modes() == null)'), resolution.index('p.renderCfg()'))
         self.assertEqual(resolution.count('if (now) applyResolution(p);'), 4)
         self.assertNotIn('p.resolutionLive(Prefs.gameWindow', panel)
         self.assertIn('\n        int sc = GameUpscaler.screen(a, id);', (JAVA / 'GameSettings.java').read_text())
