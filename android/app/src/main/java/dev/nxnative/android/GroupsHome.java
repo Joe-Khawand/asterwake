@@ -46,7 +46,7 @@ final class GroupsHome extends FrameLayout {
     private static final int NAME = 0, MOST_PLAYED = 1, LAST_PLAYED = 2, NEWEST = 3;
 
     /** What the player looked at last; Home is built anew after every change */
-    private static String openKey, chosen, spot = "cover";
+    private static String openKey, chosen, coming, spot = "cover";
     private static int order = LAST_PLAYED;
     /** Whether a game still has to be prepared, as last found: a new Home knows it before its checks are done */
     private static final Map<String, Boolean> PREP = new HashMap<>();
@@ -236,7 +236,7 @@ final class GroupsHome extends FrameLayout {
         Set<String> updated = new HashSet<>();
         for (View tile : tiles) {
             MainActivity.TileInfo ti = (MainActivity.TileInfo) tile.getTag();
-            Item i = new Item((TextView) ((ViewGroup) tile).getChildAt(0), ti, ti.name, ti.id == null ? "adding" : ti.id);
+            Item i = new Item((TextView) ((ViewGroup) tile).getChildAt(0), ti, ti.name, ti.id == null ? HomeWork.ADDING : ti.id);
             if (ti.g != null) for (int n = 0; n < queue.size(); n++) if (ti.g.titleId.equals(queue.get(n).titleId())) { i.turn = n; i.first = n > 0 && n < asked; }
             i.ready = !waiting(i);
             if (ti.g != null) all.add(i);
@@ -250,7 +250,7 @@ final class GroupsHome extends FrameLayout {
             boolean listed = false;
             for (Item i : all) listed |= i.turn == n;
             if (listed) continue;
-            Item i = new Item(null, null, job.name(), "queue" + job.titleId());
+            Item i = new Item(null, null, job.name(), HomeWork.QUEUE + job.titleId());
             i.ready = false;
             i.turn = n;
             i.first = n > 0 && n < asked;
@@ -330,10 +330,24 @@ final class GroupsHome extends FrameLayout {
         if (focused || !isInTouchMode() && a.getCurrentFocus() == null) focus(back);
     }
 
+    /** The player added this game: once it is on "Getting ready", Home opens there with it chosen, unless the player goes to a page before that */
+    static void coming(String titleId) { coming = titleId; }
+
     /** The group to open: the one the player was in, if it still has the chosen game */
     private int home() {
-        List<String> pages = new ArrayList<>();
+        List<String> pages = new ArrayList<>(), ids = new ArrayList<>();
         for (Group g : groups) pages.add(g.key);
+        int work = pages.indexOf(HomeWork.READY);
+        if (coming != null && work >= 0) {
+            List<Item> items = groups.get(work).items;
+            for (Item i : items) ids.add(i.g == null ? i.id : i.g.titleId);   // a card's own id also names its pack
+            int at = HomeWork.comes(ids, coming);
+            if (at >= 0) {
+                chosen = items.get(at).id;
+                if (!chosen.equals(HomeWork.ADDING)) coming = null;
+                return work;
+            }
+        }
         return HomeWork.opens(pages, openKey, i -> item(groups.get(i), chosen) != null);
     }
 
@@ -364,6 +378,7 @@ final class GroupsHome extends FrameLayout {
 
     /** Opens a group with one of its games chosen */
     private void go(int which, Item item, boolean focus) {
+        coming = null;
         int from = Integer.signum(which - open);
         open = which;
         tabs.open(which, true);

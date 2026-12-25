@@ -667,7 +667,7 @@ class ScanFile(unittest.TestCase):
             return real(data, label, out, *a)
         with mock.patch.object(ss, 'scan_blob', side_effect=blob):
             (rel, uniq, pairs, extra), out = self.scan(d, 'y.bin', True)
-        self.assertEqual((uniq, extra), ({}, {})); self.assertIn('the generic program finder did not finish: /y.bin@0x64: IndexError: index out of range', out)
+        self.assertEqual((uniq, extra), ({}, {})); self.assertIn('the generic program finder left a part out and went on: /y.bin@0x64: IndexError: index out of range', out)
 
     def test_damaged_stream_keeps_the_fallback_file_unreadable(self):
         g = bytearray(gzip.compress(record(self.prog))); g[-8] ^= 1
