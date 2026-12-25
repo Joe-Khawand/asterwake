@@ -963,7 +963,7 @@ static void cache_size_put(int index, int64_t size, int64_t journal) {
     if (bad || rename(t, p)) { LOG("[RED] fs cache storage %d: cannot record its size in %s (%s)", index, p, strerror(errno)); unlink(t); }
 }
 HLE_FORCE("_ZN2nn2fs18CreateCacheStorageEill", "fsp-srv; cache storage → host directory, its size recorded beside it", Result, h_fs_CreateCache, int index, int64_t size, int64_t journal) {
-    char b[1100]; LOGQ(fs, "fs create cache storage %d (%lld bytes, journal %lld) → %s", index, (long long)size, (long long)journal, cache_dir(index, b, sizeof b));
+    char b[1100]; cache_dir(index, b, sizeof b); LOGQ(fs, "fs create cache storage %d (%lld bytes, journal %lld) → %s", index, (long long)size, (long long)journal, b);   // not in the log line: its arguments run only while that log is on
     if (mkdir(b, 0755) && errno != EEXIST) { LOG("[RED] fs create cache storage %d: %s", index, strerror(errno)); return RES_FAIL; }
     cache_size_put(index, size, journal); return RES_OK;
 }
