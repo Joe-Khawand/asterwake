@@ -2281,6 +2281,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             padConnected(device);
             return true;
         }
+        // A keyboard, in a game that reads one: every key a USB keyboard has goes to the game, as on the console
+        InputDevice d = e.getDevice();
+        if (input && !paused && !panel.isOpen() && !controls.editing() && (down || up) && e.getScanCode() != 0 && d != null && !d.isVirtual()
+                && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC && !gamepadLike(d) && Native.keyboard(e.getScanCode(), down, e.getMetaState())) return true;
         return super.dispatchKeyEvent(e);
     }
 
@@ -2302,8 +2306,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /**
-     * A mouse in a Switch 2 game that reads the Joy-Con mouse: the first movement or click captures it, and from then on it is the right Joy-Con lying on its side (left button R,
-     * right button ZR) until the menu, a pause or another window takes it back. In every other game its clicks stay touches. A touchpad is left alone: captured, Android
+     * A mouse in a game that reads one, a Switch 2 game's Joy-Con mouse for example: the first movement or click captures it, and from then on it is the right Joy-Con lying on its side (left button R,
+     * right button ZR) until the menu, a pause or another window takes it back. A game that reads only a plain mouse gets that. In every other game its clicks stay touches. A touchpad is left alone: captured, Android
      * reports its fingers and no movement
      */
     private boolean takesMouse(MotionEvent e) {
@@ -2323,6 +2327,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void releaseMouse() {
+        Native.keyboard(0, false, 0);
         Native.mouse(0, 0, 0);
         controls.releasePointerCapture();
     }

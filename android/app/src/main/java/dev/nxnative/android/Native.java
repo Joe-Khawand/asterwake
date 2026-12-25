@@ -81,7 +81,10 @@ final class Native {
     /** One joystick MotionEvent: the axes the device has (MotionEvent.AXIS_*) and their values. True when any is used. */
     static native boolean axes(int device, int[] axes, float[] values);
 
-    /** A captured mouse's relative movement and MotionEvent.getButtonState(). False when the game reads no Joy-Con mouse. */
+    /** A keyboard's key: KeyEvent.getScanCode() (0: all are let go) and getMetaState(). False when the game reads no keyboard. */
+    static native boolean keyboard(int scanCode, boolean down, int metaState);
+
+    /** A captured mouse's relative movement and MotionEvent.getButtonState(). False when the game reads no mouse. */
     static native boolean mouse(float dx, float dy, int buttons);
 
     /** One pointer: MotionEvent.getActionMasked(), the pointer ID, the position divided by the view's width and height. */

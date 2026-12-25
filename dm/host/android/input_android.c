@@ -258,6 +258,12 @@ bool nxhost_input_mouse(float dx, float dy, int buttons) {   // Android's BUTTON
     int wanted = dm_mouse_wanted(); if (held || !wanted) dx = dy = 0, buttons = 0;
     dm_mouse(dx, dy, (unsigned)buttons); return wanted;
 }
+bool nxhost_input_keyboard(int scancode, bool down, int meta) {
+    if (!scancode) { dm_key(0, 0, 0); return false; }   // (0 also comes from keys without a code)
+    pthread_mutex_lock(&g_mu); int held = g_held; pthread_mutex_unlock(&g_mu);
+    if (!dm_keyboard_wanted() || (held && down)) return false;
+    return dm_key(scancode, down, (meta & 0x100000 ? 1u << 8 : 0) | (meta & 0x400000 ? 1u << 9 : 0) | (meta & 0x200000 ? 1u << 10 : 0));   // META_CAPS_LOCK_ON, META_SCROLL_LOCK_ON, META_NUM_LOCK_ON
+}
 void nxhost_input_touch(int action, int id, float x, float y) {
     pthread_mutex_lock(&g_mu); touch_once();
     if (g_held) { pthread_mutex_unlock(&g_mu); return; }

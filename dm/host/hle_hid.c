@@ -1137,25 +1137,32 @@ _Static_assert(sizeof(JcmsState) == 32 && sizeof(NmouseState) == 48, "mouse stat
 #define MOUSE_REST_NS 5000000000ull  // ponytail: a mouse untouched for 5 s counts as lifted, so the sticks take over again; the real sensor sees the table
 #define MOUSE_COUNTS 4.f             // sensor counts per pointer pixel (a slow 10 cm slide of a Joy-Con 2: about 6,000 counts, 1,500 pixels)
 #define NMOUSE_HANDLE 0x4e4d0000ull  // | npad id << 8 | 1 (right); the merged handle 0 stays without a device
-static _Atomic uint32_t g_mouse_wanted;   // bit 0: InitializeJcms, bit 1: InitializeNmouse, each until its Finalize
+// A game that reads no Joy-Con mouse but asks for the state of a plain one (GetMouseState) gets it as a USB mouse in the dock, its pointer on 1280x720 (the MouseState from libnx hid.h).
+// The wheel stays 0: no public source for its unit
+typedef struct { int64_t sampling; int32_t x, y, dx, dy, wheel_x, wheel_y; uint32_t buttons, attributes; } MouseState;   // buttons: left, right, middle, forward, back; attributes: 2 connected
+_Static_assert(sizeof(MouseState) == 0x28, "MouseState");
+static MouseState g_mouse[MOUSE_RING]; static float g_mouse_usb[2]; static int32_t g_mouse_at[2] = {640, 360}; static _Atomic uint32_t g_mouse_raw;
+static _Atomic uint32_t g_mouse_wanted;   // bit 0: InitializeJcms, bit 1: InitializeNmouse, each until its Finalize; bit 2: the plain mouse was read
 static pthread_mutex_t g_mouse_mu = PTHREAD_MUTEX_INITIALIZER;
 static JcmsState g_jcms[MOUSE_RING]; static NmouseState g_nmouse[MOUSE_RING];
 static int64_t g_mouse_n; static uint64_t g_mouse_moved, g_mouse_sampled; static float g_mouse_in[2], g_mouse_pos[2];
 static int g_nmouse_range[2];
 int dm_mouse_wanted(void) { return atomic_load(&g_mouse_wanted) != 0; }
 void dm_mouse(float dx, float dy, unsigned buttons) {
-    uint64_t b = (buttons & 1 ? DM_BTN_R : 0) | (buttons & 2 ? DM_BTN_ZR : 0), old = atomic_exchange(&g_mouse_btn, b);
+    int joy = (atomic_load(&g_mouse_wanted) & 3) != 0;   // (else its buttons are no controller's)
+    uint64_t b = joy ? (buttons & 1 ? DM_BTN_R : 0) | (buttons & 2 ? DM_BTN_ZR : 0) : 0, old = atomic_exchange(&g_mouse_btn, b);
     atomic_fetch_or(&g_latch, b & ~old);
-    if (dx == 0 && dy == 0 && b == old) return;
-    pthread_mutex_lock(&g_mouse_mu); g_mouse_in[0] += dx; g_mouse_in[1] += dy; g_mouse_moved = now_ns(); pthread_mutex_unlock(&g_mouse_mu);
+    if (atomic_exchange(&g_mouse_raw, buttons) == buttons && dx == 0 && dy == 0) return;
+    pthread_mutex_lock(&g_mouse_mu); g_mouse_in[0] += dx; g_mouse_in[1] += dy; g_mouse_usb[0] += dx; g_mouse_usb[1] += dy; g_mouse_moved = now_ns(); pthread_mutex_unlock(&g_mouse_mu);
 }
 static int64_t mouse_sample(void) {   // under g_mouse_mu: takes a sample when one is due; the number of samples so far
     uint64_t t = now_ns();
     if (!g_mouse_moved || (g_mouse_n && t - g_mouse_sampled < MOUSE_SAMPLE_NS)) return g_mouse_n;
     int size[2] = {g_nmouse_range[0] > 0 ? g_nmouse_range[0] : 1920, g_nmouse_range[1] > 0 ? g_nmouse_range[1] : 1080}, surface = t - g_mouse_moved < MOUSE_REST_NS;
-    int32_t d[2], move[2];
+    int32_t d[2], move[2], usb[2];
     for (int i = 0; i < 2; i++) {
-        if (!g_mouse_n) g_mouse_pos[i] = size[i] / 2.f; else if (t - g_mouse_sampled > MOUSE_GAP_NS) g_mouse_in[i] = 0;
+        if (!g_mouse_n) g_mouse_pos[i] = size[i] / 2.f; else if (t - g_mouse_sampled > MOUSE_GAP_NS) g_mouse_in[i] = g_mouse_usb[i] = 0;
+        usb[i] = (int32_t)lrintf(g_mouse_usb[i]); g_mouse_usb[i] -= usb[i]; int32_t to = g_mouse_at[i] + usb[i], top = i ? 719 : 1279; g_mouse_at[i] = to < 0 ? 0 : to > top ? top : to;
         d[i] = (int32_t)lrintf(g_mouse_in[i] * MOUSE_COUNTS); g_mouse_in[i] -= d[i] / MOUSE_COUNTS;
         int32_t was = (int32_t)lrintf(g_mouse_pos[i]);
         g_mouse_pos[i] = fminf((float)(size[i] - 1), fmaxf(0, g_mouse_pos[i] + d[i] / MOUSE_COUNTS)); move[i] = (int32_t)lrintf(g_mouse_pos[i]) - was;
@@ -1164,6 +1171,8 @@ static int64_t mouse_sample(void) {   // under g_mouse_mu: takes a sample when o
     g_jcms[k] = (JcmsState){.sampling = g_mouse_n, .dx = d[0], .dy = d[1], .attributes = 1u | (surface ? 2u : 0)};
     g_nmouse[k] = (NmouseState){.sampling = g_mouse_n, .x = (int32_t)lrintf(g_mouse_pos[0]), .y = (int32_t)lrintf(g_mouse_pos[1]), .dx = move[0], .dy = move[1],
                                 .buttons = (b & DM_BTN_R ? 1u : 0) | (b & DM_BTN_ZR ? 2u : 0), .attributes = 2u | (surface ? 1u : 0)};
+    uint32_t raw = atomic_load(&g_mouse_raw);   // MotionEvent's order: left, right, middle, back, forward
+    g_mouse[k] = (MouseState){.sampling = g_mouse_n, .x = g_mouse_at[0], .y = g_mouse_at[1], .dx = usb[0], .dy = usb[1], .buttons = (raw & 7) | (raw & 8 ? 16u : 0) | (raw & 16 ? 8u : 0), .attributes = 2};
     return g_mouse_n;
 }
 static int mouse_states(void *out, int n, const void *ring, size_t size) {   // newest first
@@ -1172,6 +1181,7 @@ static int mouse_states(void *out, int n, const void *ring, size_t size) {   // 
     for (; k < n && k < MOUSE_RING && k < have; k++) memcpy((uint8_t *)out + (size_t)k * size, (const uint8_t *)ring + (size_t)((have - 1 - k) % MOUSE_RING) * size, size);
     pthread_mutex_unlock(&g_mouse_mu); return k;
 }
+static int usb_states(void *out, int n) { if (!(atomic_load(&g_mouse_wanted) & 4)) atomic_fetch_or(&g_mouse_wanted, 4u); return mouse_states(out, n, g_mouse, sizeof *g_mouse); }
 static int jcms_states(void *out, int n, uint32_t h) { return (h >> 8 & 0xff) == 1 && player_of(h & 0xff) == 0 ? mouse_states(out, n, g_jcms, sizeof *g_jcms) : 0; }
 static int nmouse_known(uint64_t h) {
     if ((h & ~0xff00ull) != (NMOUSE_HANDLE | 1) || player_of((uint32_t)(h >> 8 & 0xff))) return 0;
@@ -1325,15 +1335,15 @@ HLE_FORCE("_ZN2nn3hid18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14
 // Values queued by the vibration graph (VibrationNode::Update) reach it from the sdk's internal FlushEnqueuedVibrationValues through the PLT, into the hid service proxy (sm abort). Metroid Dread
 // sets handles on its VibrationTargets even when the host reports 0 devices, so values get queued; return success and the flush clears its count as usual
 HLE_FORCE("_ZN2nn3hid6detail19SendVibrationValuesEPKNS0_21VibrationDeviceHandleEPKNS0_14VibrationValueEi", "vibration batch: update all channels atomically", Result, h_hid_SendVibs, const uint32_t *h, const dm_vibration *v, int n) { vib_send(h, v, n); return RES_OK; }
-// Mouse: not connected
+// The plain mouse: a mouse on the host once it has moved (dm_mouse), not connected before
 HLE_FORCE("_ZN2nn3hid15InitializeMouseEv", "mouse; not provided by the host", void, h_hid_InitMouse, void) {}
-HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", "mouse states: 0 entries", int, h_hid_MouseStates, void *out, int n) { (void)out; (void)n; return 0; }
+HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", "mouse states: a mouse on the host, else 0 entries", int, h_hid_MouseStates, void *out, int n) { return usb_states(out, n); }
 // The Witcher 3's Switch 2 Edition takes the handle right before its first load, and the SDK's own calls open the hid service, which the host does not serve (abort 0xe15).
 // 0 is the standard mouse, as the SDK makes it. After Cherry Native 1.2.0 through 3decker-NX 390e7cea0 (GPL-3.0-or-later)
 HLE_FORCE("_ZN2nn3hid14GetMouseHandleEv", "mouse handle: 0, the standard mouse", uint32_t, h_hid_MouseHandle, void) { return 0; }
 HLE_FORCE("_ZN2nn3hid13FinalizeMouseERKNS0_11MouseHandleE", "mouse by handle: nothing to release", void, h_hid_FiniMouseBy, const void *handle) { (void)handle; }
 HLE_FORCE("_ZN2nn3hid15InitializeMouseERKNS0_11MouseHandleE", "mouse by handle (SDK 20); not provided by the host", void, h_hid_InitMouseBy, const void *handle) { (void)handle; }
-HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEiRKNS0_11MouseHandleE", "mouse states by handle (SDK 20): 0 entries", int, h_hid_MouseStatesBy, void *out, int n, const void *handle) { (void)out; (void)n; (void)handle; return 0; }
+HLE_FORCE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEiRKNS0_11MouseHandleE", "mouse states by handle (SDK 20): a mouse on the host, else 0 entries", int, h_hid_MouseStatesBy, void *out, int n, const void *handle) { (void)handle; return usb_states(out, n); }
 // The console's own motion sensor (SDK 4), apart from the controllers': a handle to start and stop, no samples
 #define CONSOLE_SIX_AXIS_HANDLE 0x13u
 HLE_FORCE("_ZN2nn3hid30InitializeConsoleSixAxisSensorEv", "the console's motion sensor; not provided by the host", void, h_hid_ConsoleSixInit, void) {}
@@ -1343,11 +1353,13 @@ HLE_FORCE("_ZN2nn3hid17StopSixAxisSensorERKNS0_26ConsoleSixAxisSensorHandleE", "
 // Accessories on the Joy-Con rail (Ring-Con): none; the output stays untouched
 HLE_FORCE("_ZN2nn6hidbus12GetBusHandleEPNS0_9BusHandleERKjNS0_7BusTypeE", "a controller's accessory bus: none", bool, h_hidbus_Handle, void *out, const uint32_t *npad, uint32_t type) { (void)out; (void)npad; (void)type; return false; }
 // Single state (13 Sentinels calls it every frame; without the hook the sdk aborts on its uninitialized mouse resource): MouseState is 0x28 bytes {sampling number i64, x, y, dx, dy, wheel dx, dy, buttons, attributes}; attributes 0 = not connected
-HLE_FORCE("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", "mouse state: not connected (MouseState 0x28 bytes zeroed)", void, h_hid_MouseState, void *s) {
+HLE_FORCE("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", "mouse state: a mouse on the host, else not connected (MouseState 0x28 bytes zeroed)", void, h_hid_MouseState, void *s) {
+    if (usb_states(s, 1)) return;
     memset(s, 0, 0x28); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;
 }
 // Keyboard: connected only while the modeless software keyboard types (dm_kbd_press). KeyboardState is 0x30 bytes {sampling number i64, modifiers u32 (bit 1 shift), attributes u32 (bit 0 connected),
 // 256 key bits by USB usage}. The characters of a US keyboard by usage, from KBD_FIRST on, alone and with shift
+enum { KBD_CAPS = 1 << 8, KBD_SCROLL = 1 << 9, KBD_NUM = 1 << 10 };   // the locks among a KeyboardState's modifiers (libnx hid.h)
 enum { KBD_FIRST = 4, KBD_SHIFT = 1 << 8, KBD_ON = 1 << 9 };
 static const char KBD_US[2][54] = {"abcdefghijklmnopqrstuvwxyz1234567890\n\x1b\b\t -=[]\\\\;'`,./", "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\n\x1b\b\t _+{}||:\"~<>?"};
 _Static_assert(sizeof KBD_US[0] - 1 == 0x38 - KBD_FIRST + 1, "usages 4 to 0x38");
@@ -1361,13 +1373,38 @@ int dm_kbd_press(int ch) {
     }
     atomic_store(&g_kbd, v); return 1;
 }
+// A keyboard on the host (dm_key), by evdev key code (Android's KeyEvent.getScanCode): each code's USB usage, as Linux's hid-input maps them. Connected from its first key on
+static const uint8_t KBD_USAGE[128] = {
+    [1] = 0x29, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2d, 0x2e, 0x2a, 0x2b, 0x14, 0x1a, 0x08, 0x15, 0x17, 0x1c, 0x18, 0x0c, 0x12, 0x13, 0x2f, 0x30, 0x28, 0xe0,
+    [30] = 0x04, 0x16, 0x07, 0x09, 0x0a, 0x0b, 0x0d, 0x0e, 0x0f, 0x33, 0x34, 0x35, 0xe1, 0x31, 0x1d, 0x1b, 0x06, 0x19, 0x05, 0x11, 0x10, 0x36, 0x37, 0x38, 0xe5, 0x55, 0xe2, 0x2c, 0x39,
+    [59] = 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x43, 0x53, 0x47, 0x5f, 0x60, 0x61, 0x56, 0x5c, 0x5d, 0x5e, 0x57, 0x59, 0x5a, 0x5b, 0x62, 0x63, [86] = 0x64, 0x44, 0x45, 0x87,
+    [92] = 0x8a, 0x88, 0x8b, [96] = 0x58, 0xe4, 0x54, 0x46, 0xe6, [102] = 0x4a, 0x52, 0x4b, 0x50, 0x4f, 0x4d, 0x51, 0x4e, 0x49, 0x4c, [117] = 0x67, [119] = 0x48, [122] = 0x90, 0x91, 0x89, 0xe3, 0xe7, 0x65};
+static _Atomic uint32_t g_keys[8], g_key_locks; static _Atomic int g_keys_seen, g_keys_wanted;
+int dm_keyboard_wanted(void) { return atomic_load(&g_keys_wanted); }
+int dm_key(int code, int down, unsigned locks) {
+    if (!code) { for (int i = 0; i < 8; i++) atomic_store(&g_keys[i], 0); return 1; }
+    unsigned u = code > 0 && code < 128 ? KBD_USAGE[code] : 0; if (!u) return 0;
+    if (down) atomic_fetch_or(&g_keys[u / 32], 1u << u % 32); else atomic_fetch_and(&g_keys[u / 32], ~(1u << u % 32));
+    atomic_store(&g_key_locks, locks & (KBD_CAPS | KBD_SCROLL | KBD_NUM)); atomic_store(&g_keys_seen, 1); return 1;
+}
+static void keys_add(uint8_t *s) {   // into a KeyboardState
+    if (!atomic_load(&g_keys_wanted)) atomic_store(&g_keys_wanted, 1);
+    if (!atomic_load(&g_keys_seen)) return;
+    uint32_t w[8], mod, attr; for (int i = 0; i < 8; i++) w[i] = atomic_load(&g_keys[i]);
+    for (int i = 0; i < 32; i++) s[0x10 + i] |= (uint8_t)(w[i / 4] >> 8 * (i % 4));
+    unsigned held = w[7] & 0xff;   // usages 0xe0 to 0xe7: left control, shift, alt, GUI, then the right ones
+    memcpy(&mod, s + 8, 4); memcpy(&attr, s + 0xc, 4);
+    mod |= (held & 0x11 ? 1u : 0) | (held & 0x22 ? 2u : 0) | (held & 4 ? 4u : 0) | (held & 0x40 ? 8u : 0) | (held & 0x88 ? 16u : 0) | atomic_load(&g_key_locks); attr |= 1;
+    memcpy(s + 8, &mod, 4); memcpy(s + 0xc, &attr, 4);
+}
 static void kbd_fill(uint8_t *s, int64_t sampling) {
     uint32_t v = atomic_load(&g_kbd), key = v & 0xff, mod = v & KBD_SHIFT ? 2 : 0, attr = v & KBD_ON ? 1 : 0;
     memset(s, 0, 0x30); memcpy(s, &sampling, 8); memcpy(s + 8, &mod, 4); memcpy(s + 0xc, &attr, 4);
     if (key) s[0x10 + key / 8] = (uint8_t)(1u << key % 8);
+    keys_add(s);
 }
 HLE_FORCE("_ZN2nn3hid18InitializeKeyboardEv", "keyboard; nothing to prepare", void, h_hid_InitKbd, void) {}
-HLE_FORCE("_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE", "keyboard state: not connected unless the modeless software keyboard types", void, h_hid_KbdState, void *s) {
+HLE_FORCE("_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE", "keyboard state: a keyboard on the host or the modeless software keyboard, else not connected", void, h_hid_KbdState, void *s) {
     kbd_fill(s, atomic_fetch_add(&g_sampling, 1) + 1);
 }
 // The history form (Monster Hunter Rise): every requested entry, newest first, with consecutive sampling numbers, as GetNpadStates fills them

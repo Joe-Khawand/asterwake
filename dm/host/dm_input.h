@@ -50,9 +50,14 @@ void dm_motion_clear_hid(int player);
 // Returns 0 when a US keyboard has no key for the character (nothing changes)
 int dm_kbd_press(int ch);
 // A mouse on the host as player 1's right Joy-Con 2 lying on its side (hle_hid.c): movement since the last call in screen pixels, buttons 1 left (R) and 2 right (ZR). Any thread.
+// In a game that reads only a plain mouse it is that one, with MotionEvent's five buttons.
 // dm_mouse_wanted: the game has set up the mouse sensor or pointer; until then a front end keeps its mouse for touches
 void dm_mouse(float dx, float dy, unsigned buttons);
 int dm_mouse_wanted(void);
+// A keyboard on the host as the one nn::hid reports: an evdev key code (0: every key is let go) and the locks that are on (KeyboardState's modifier bits 8 caps, 9 scroll, 10 num).
+// 0: not a key of a USB keyboard. dm_keyboard_wanted: the game has read the keyboard
+int dm_key(int code, int down, unsigned locks);
+int dm_keyboard_wanted(void);
 uint32_t dm_player_npad(int player);  // the npad id the game reads player p + 1 on: Handheld (0x20) or No1 (0) for player 1, No n (id n - 1) for player n
 
 // Optional diagnostic DM_HID_RECEIPT_LOG=<writable JSONL path>: received samples of real GetNpadState returns.
