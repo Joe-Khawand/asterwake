@@ -13,6 +13,7 @@ static void *need(const char *n) { void *p = guest_sym(n); if (!p) die("host gue
 typedef struct { void (*fn)(void *); void *arg; } spawn_arg;
 typedef struct { _Alignas(16) uint8_t tt[0x200]; void *stack_alloc; } host_thread;
 void dm_thread_mark_host(void);
+void dm_thread_host_spawn(int on);
 static void spawn_tramp(void *p) { spawn_arg a = *(spawn_arg *)p; free(p); dm_thread_mark_host(); a.fn(a.arg); }
 void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack_size) {
     spawn_arg *sa = malloc(sizeof *sa); if (!sa) die("host guest thread: allocation failed"); sa->fn = fn; sa->arg = arg; fn = spawn_tramp; arg = sa;
@@ -25,7 +26,9 @@ void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stac
     t->stack_alloc = ((void *(*)(size_t))need("malloc"))(stack_size + 0xfff);
     if (!t->stack_alloc) die("host guest thread: stack allocation failed");
     void *stack = (void *)(((uintptr_t)t->stack_alloc + 0xfff) & ~(uintptr_t)0xfff);
+    dm_thread_host_spawn(1);   // the host's own threads need no leave from the game's main.npdm
     int rc = ((create_fn)need("_ZN2nn2os12CreateThreadEPNS0_10ThreadTypeEPFvPvES3_S3_mi"))(t->tt, fn, arg, stack, stack_size, prio);
+    dm_thread_host_spawn(0);
     if (rc) die("host guest thread: CreateThread failed %#x", rc);
     ((tt_fn)need("_ZN2nn2os11StartThreadEPNS0_10ThreadTypeE"))(t->tt);
     return t;

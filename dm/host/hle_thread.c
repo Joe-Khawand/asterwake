@@ -25,6 +25,12 @@
 #define R_BAD_HANDLE  0xE401u   // 114
 #define R_BAD_STATE   0xFA01u   // 125
 #define R_OUT_OF_RES  0xCE01u   // 103
+#define R_OUT_OF_RANGE 0xEE01u  // 119
+#define R_BAD_PRIO    0xE001u   // 112
+#define R_BAD_CORE    0xE201u   // 113
+#define R_BAD_COMBO   0xE801u   // 116
+#define R_BAD_ENUM    0xF001u   // 120
+#define R_BUSY        0xF401u   // 122
 #define WAITERS_BIT   0x40000000u
 #define H_CUR_THREAD  0xFFFF8000u
 
@@ -50,7 +56,8 @@ typedef struct event { int signaled; int refs; } event_t;
 typedef struct thr {
     uint32_t handle; uint64_t id;
     uint32_t init_fpcr, init_fpsr;   // the creator's floating-point state at CreateThread, which Horizon gives the new thread
-    uint64_t entry, arg, stack_top; int prio, core; uint64_t mask;
+    uint64_t entry, arg, stack_top; int prio, core; uint64_t mask;   // core: where it counts as running, never negative
+    int ideal;                 // the ideal core as the game set it, -1 = none (GetThreadCoreMask)
     uint64_t born_ns, exit_ns; uint32_t born_tick, exit_tick;   // Time of creation / exit and the game tick at that time (for the state dump: did the job worker exit before the stall)
     int started, entered, exited, cancel;   // entered: its pthread has been dispatched and goes on to guest code
     pthread_t pt; pthread_cond_t cv;
@@ -854,6 +861,22 @@ static void hitch_init(void) {
     LOG("DM_HITCH_DUMP=%s: the guest threads are logged when no frame is presented for that many ms", e);
 }
 // Register the main thread and return its handle (passed to nnosInitialize as the main thread handle)
+// The main thread's priority and core are the ones main.npdm gives it (DM_NPDM_MAIN=<priority>,<core>, from the launcher); that core is also the process's own, which a thread made with core -2 gets
+static int g_process_core;
+static uint64_t g_cores, g_prios;   // what main.npdm allows; 0: not known, then nothing is refused for it
+static uint64_t env_mask(const char *name) { const char *e = getenv(name); return e ? strtoull(e, NULL, 0) : 0; }
+static _Thread_local int t_host_spawn;   // this thread is making a thread of the host's (hle_guestthread.c)
+void dm_thread_host_spawn(int on) { t_host_spawn = on; }
+static uint32_t prio_check(int prio) { return prio < 0 || prio > 63 || (g_prios && !t_host_spawn && !(g_prios >> prio & 1)) ? R_BAD_PRIO : 0; }
+static uint32_t core_check(int core) { return core < 0 || core > 7 || (g_cores && !(g_cores >> core & 1)) ? R_BAD_CORE : 0; }
+static int main_thread_place(void) {   // returns the priority
+    const char *off = getenv("DM_GAME_CORES");
+    g_cores = off && *off == '0' ? 0 : env_mask("DM_NPDM_CORES"); if (g_cores > 0xff) g_cores = 0;
+    g_prios = env_mask("DM_NPDM_PRIO"); if (g_prios & 0xf) g_prios = 0;
+    const char *e = getenv("DM_NPDM_MAIN"); int prio, core, end = 0;
+    if (!e || sscanf(e, "%d,%d%n", &prio, &core, &end) != 2 || e[end] || prio < 0 || prio > 63 || core < 0 || core > 7) { g_process_core = 0; return 44; }
+    g_process_core = core; return prio;
+}
 uint32_t svc_thread_main_init(void) {
     pthread_key_create(&g_keythr, NULL);
     qos_map_init();
@@ -871,7 +894,7 @@ uint32_t svc_thread_main_init(void) {
     t->short_yield = g_oot_short_yield == 1;
     wait_cv_init(&t->cv); wait_cv_init(&t->pcv);
     // Its affinity is its ideal core alone, as Horizon creates every thread (Mesosphere KThread::Initialize); it was 7, which a same-core handoff now takes for a thread that can run elsewhere (dm_yield_to_core_peers)
-    t->started = t->entered = 1; t->prio = 44; t->core = 0; t->mask = 1; t->pt = pthread_self(); t->mport = plat_thread_of(t->pt); t->host_work = &dm_host_work;
+    t->started = t->entered = 1; t->prio = main_thread_place(); t->core = g_process_core; t->ideal = t->core; t->mask = 1ull << t->core; t->pt = pthread_self(); t->mport = plat_thread_of(t->pt); t->host_work = &dm_host_work;
     // The iOS boot pthread inherits default QoS. Apply the guest policy before
     // publishing the main thread, just as workers do before running guest code.
     qos_apply(t);
@@ -880,7 +903,7 @@ uint32_t svc_thread_main_init(void) {
     pthread_setspecific(g_keythr, t);
     guest_thread_set_handle(t->handle);   // main.c ran guest_thread_init before this, and no guest code has run yet
     plat_thread_set_name("0x1001 main thread");
-    LOGQ(boot, "main guest thread QoS %#x (priority %d)", t->qos, t->prio);
+    LOGQ(boot, "main guest thread QoS %#x (priority %d, core %d)", t->qos, t->prio, t->core);
     return t->handle;
 }
 
@@ -1406,17 +1429,30 @@ int svc_thread(int num, uint64_t *regs) {
     if (me) { me->yield_pending = 0; me->hand_epoch++; }   // the handoff is complete: threads this one made runnable no longer hold it
     return r;
 }
+// GetInfo(ThreadTickCount): the thread's processor time in ticks of the 19.2 MHz counter; core UINT64_MAX: on every core. The host does not count per console core: all of it is on the thread's own
+int64_t dm_thread_ticks(uint32_t h, uint64_t core, uint32_t *res) {
+    if (core != UINT64_MAX && core >= 8) { *res = 0xE801; return 0; }   // InvalidCombination
+    pthread_mutex_lock(&G);
+    thr_t *t = h_get(h, O_THREAD); int64_t us = 0;
+    if (!t) *res = R_BAD_HANDLE;
+    else if ((core == UINT64_MAX || (int)core == t->core) && t->mport && !t->exited) us = plat_thread_cpu_us(t->mport);
+    pthread_mutex_unlock(&G);
+    return us > 0 ? us * 96 / 5 : 0;
+}
 static int svc_thread_impl(int num, uint64_t *regs) {
     { thr_t *me = pthread_getspecific(g_keythr); if (me) { me->last_svc = num; me->last_lr = regs[30]; me->nsvc++; } }
     if (g_flag.thr && num != 0x0B) { thr_t *me = pthread_getspecific(g_keythr); LOG("[%#x] svc %#x x0=%#llx x1=%#llx x2=%#llx x3=%#llx", me ? me->handle : 0, num, regs[0], regs[1], regs[2], regs[3]); }
     switch (num) {
     case 0x08: {  // CreateThread(→w1 handle; x1 entry, x2 argument, x3 stack top, w4 priority, w5 core)
+        int want = (int)regs[5] == -2 ? g_process_core : (int)regs[5];
+        uint32_t refused = core_check(want); if (!refused) refused = prio_check((int)regs[4]);   // in the kernel's order (kern_svc_thread.cpp)
+        if (refused) { LOG("CreateThread refused as Horizon does (%#x): priority %d, core %d", refused, (int)regs[4], want); regs[0] = refused; regs[1] = 0; return 1; }
         thr_t *t = calloc(1, sizeof *t);
         wait_cv_init(&t->cv); wait_cv_init(&t->pcv);
         t->entry = regs[1]; t->arg = regs[2]; t->stack_top = regs[3] & ~0xFull;
-        // Core -2 (IdealCoreUseProcessValue) = the process's default ideal core (0 for this game), with an affinity mask of just that core - as in the Horizon kernel. It used to be recorded as -2 and GetCurrentProcessorNumber answered -2;
+        // Core -2 (IdealCoreUseProcessValue) = the process's default ideal core (g_process_core), with an affinity mask of just that core - as in the Horizon kernel. It used to be recorded as -2 and GetCurrentProcessorNumber answered -2;
         //   SMBW's font engine picks its per-core engine slot by the current core number and crashed indexing with -2 (main +0x107dbc0, SequenceBackgroundWorker thread)
-        t->prio = (int)regs[4]; t->core = (int)regs[5] >= 0 ? (int)regs[5] : 0; t->mask = 1ull << t->core;
+        t->prio = (int)regs[4]; t->core = t->ideal = want; t->mask = 1ull << t->core;
         t->born_ns = now_ns(); t->born_tick = dm_thread_tick_fn ? dm_thread_tick_fn() : 0;
         { thr_t *c = pthread_getspecific(g_keythr); if (c && atomic_load(&c->svc_regs) == regs) { t->init_fpsr = (uint32_t)regs[97]; t->init_fpcr = (uint32_t)regs[98]; } }   // the gate frame (entry.S)
         pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; pthread_mutex_unlock(&G);
@@ -1432,13 +1468,14 @@ static int svc_thread_impl(int num, uint64_t *regs) {
     case 0x09: {  // StartThread(w0)
         pthread_mutex_lock(&G);
         thr_t *t = h_get((uint32_t)regs[0], O_THREAD);
-        if (t) {
+        int again = t && t->started;   // InvalidState: a thread starts once
+        if (t && !again) {
             t->started = 1; pthread_cond_signal(&t->cv); note_runnable(t);
             thr_t *self = pthread_getspecific(g_keythr);
             if (self && self->yield_pending) { t->start_by = self; t->start_epoch = atomic_load(&self->hand_epoch); }   // this start holds its caller: dm_thread_service_request
         }
         pthread_mutex_unlock(&G);
-        regs[0] = t ? 0 : R_BAD_HANDLE; return 1;
+        regs[0] = !t ? R_BAD_HANDLE : again ? R_BAD_STATE : 0; return 1;
     }
     case 0x0A: thread_exit(cur()); return 1;
     case 0x0B: {  // SleepThread(x0 ns); 0/-1/-2 = the various kinds of yield
@@ -1456,23 +1493,34 @@ static int svc_thread_impl(int num, uint64_t *regs) {
     case 0x0C: { pthread_mutex_lock(&G); thr_t *t = h_get((uint32_t)regs[1], O_THREAD);
         regs[0] = t ? 0 : R_BAD_HANDLE; regs[1] = t ? (uint64_t)t->prio : 0; pthread_mutex_unlock(&G); return 1; }
     case 0x0D: { pthread_mutex_lock(&G); thr_t *t = h_get((uint32_t)regs[0], O_THREAD);   // SetThreadPriority; under DM_QOS_MAP the class follows (now on the calling thread, else at the target's next SVC)
-        if (t) { t->prio = (int)regs[1]; if (g_qos_map) { if (t == cur()) qos_apply(t); else atomic_store(&t->qos_pending, 1); } }
-        regs[0] = t ? 0 : R_BAD_HANDLE; pthread_mutex_unlock(&G); return 1; }
+        uint32_t refused = t ? prio_check((int)regs[1]) : R_BAD_HANDLE;
+        if (!refused) { t->prio = (int)regs[1]; if (g_qos_map) { if (t == cur()) qos_apply(t); else atomic_store(&t->qos_pending, 1); } }
+        regs[0] = refused; pthread_mutex_unlock(&G); return 1; }
     // The handle queries below hold G across lookup and read, as every other thread SVC does: CloseHandle frees an exited thread under G, and a lookup without it could read a freed object
     case 0x0E: { pthread_mutex_lock(&G); thr_t *t = h_get((uint32_t)regs[2], O_THREAD);
-                 regs[0] = t ? 0 : R_BAD_HANDLE; regs[1] = t ? (uint64_t)(uint32_t)t->core : 0; regs[2] = t ? t->mask : 0; pthread_mutex_unlock(&G); return 1; }
-    case 0x0F: {  // SetThreadCoreMask(w0, w1 ideal core, x2 mask): -2 = use the process default (ideal core 0, mask of just that core), -1 = don't care, -3 = leave the ideal core unchanged (as in the Horizon kernel); the host only keeps the bookkeeping
+                 regs[0] = t ? 0 : R_BAD_HANDLE; regs[1] = t ? (uint64_t)(uint32_t)t->ideal : 0; regs[2] = t ? t->mask : 0; pthread_mutex_unlock(&G); return 1; }
+    case 0x0F: {  // SetThreadCoreMask(w0, w1 ideal core, x2 mask): -2 = use the process default (g_process_core, mask of just that core), -1 = don't care, -3 = leave the ideal core unchanged (as in the Horizon kernel); the host only keeps the bookkeeping
         pthread_mutex_lock(&G);
         thr_t *t = h_get((uint32_t)regs[0], O_THREAD);
-        if (t) { int c = (int)regs[1], core = t->core; uint64_t mask = t->mask;
-            if (c >= 0) core = c; if (c == -2) { core = 0; mask = 1; } else if (regs[2]) mask = regs[2];
-            // The ideal core is not in the new mask (-2/-3 keep the ideal core but pin the thread to other cores): as in Horizon, move the ideal core to the lowest core in the mask.
+        // Refusals in the kernel's order (kern_svc_thread.cpp SetThreadCoreMask, KThread::SetCoreMask): a core outside the process's, an empty mask, an ideal core outside the mask
+        int c = (int)regs[1]; uint64_t mask = regs[2], all = g_cores ? g_cores : 0xff; uint32_t refused = 0;
+        if (c == -2) { c = g_process_core; mask = 1ull << c; }
+        else if (mask & ~all) refused = R_BAD_CORE;
+        else if (!mask) refused = R_BAD_COMBO;
+        else if (c >= 0 && c < 8) refused = mask >> c & 1 ? 0 : R_BAD_COMBO;
+        else if (c != -1 && c != -3) refused = R_BAD_CORE;
+        if (!t) refused = R_BAD_HANDLE;
+        else if (!refused && c == -3) { c = t->ideal; if (c < 0 || !(mask >> c & 1)) refused = R_BAD_COMBO; }
+        if (refused && t) LOG("SetThreadCoreMask refused as Horizon does (%#x): thread %#x, ideal core %d, mask %#llx", refused, t->handle, (int)regs[1], (unsigned long long)regs[2]);
+        if (!refused) { int core = c >= 0 ? c : t->core;
+            // No ideal core (-1) and the thread's core is not in the new mask: as in Horizon it moves to the highest core in the mask.
             // Otherwise GetCurrentProcessorNumber reports core 0 even for threads pinned to cores 1 / 2, and a job system with per-core queues (SMBW's BaseProcExecutor) takes core 0's work while nobody drains the queues of cores 1 / 2
-            if (mask && (core < 0 || !(mask >> core & 1))) core = __builtin_ctzll(mask);
+            if (!(mask >> core & 1)) core = 63 - __builtin_clzll(mask);
+            t->ideal = c;
             // The final values only, each in one store: GetCurrentProcessorNumber on the target reads them without G
             __atomic_store_n(&t->mask, mask, __ATOMIC_RELAXED); __atomic_store_n(&t->core, core, __ATOMIC_RELAXED); }
         pthread_mutex_unlock(&G);
-        regs[0] = t ? 0 : R_BAD_HANDLE; return 1;
+        regs[0] = refused; return 1;
     }
     case 0x10: { thr_t *t = cur(); int c = __atomic_load_n(&t->core, __ATOMIC_RELAXED); uint64_t m = __atomic_load_n(&t->mask, __ATOMIC_RELAXED);   // The current core number is always 0..2 (never negative); a thread with no ideal core reports the lowest core its mask allows, not core 0 outside it
                  // Without G: games ask often (Pokémon Scarlet ~7,400 times a second), and SetThreadCoreMask from another thread stores each field once (relaxed atomics, no torn or intermediate value)
@@ -1481,8 +1529,10 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         thr_t *me = cur(); int act = (int)regs[1];
         pthread_mutex_lock(&G);
         thr_t *t = h_get((uint32_t)regs[0], O_THREAD); int64_t r = 0;
-        if (!t) r = R_BAD_HANDLE;
-        else if (t == me) r = R_BAD_STATE;
+        if (act != 0 && act != 1) r = R_BAD_ENUM;
+        else if (!t) r = R_BAD_HANDLE;
+        else if (t == me) r = R_BUSY;
+        else if (!t->started || t->exited || (act == 1) == (atomic_load(&t->pause_req) && !t->world)) r = R_BAD_STATE;   // not running yet or any more, paused twice, resumed without a pause (KThread::SetActivity)
         else if (act == 1) {
             atomic_store(&t->pause_req, 1);
             t->world = 0;   // the game's own pause takes the thread over from a stop of every thread under way (dm_guest_stop_all), whose end then leaves it paused
@@ -1507,6 +1557,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         pthread_mutex_lock(&G);
         thr_t *t = h_get((uint32_t)regs[1], O_THREAD); int64_t r = 0;
         if (!t) r = R_BAD_HANDLE;
+        else if (t == pthread_getspecific(g_keythr)) r = R_BUSY;
         else if (!t->paused) r = R_BAD_STATE;
         else ctx_fill(t, (hz_ctx_t *)regs[0]);
         pthread_mutex_unlock(&G);
@@ -1633,18 +1684,24 @@ static int svc_thread_impl(int num, uint64_t *regs) {
     case 0x18: {  // WaitSynchronization(→w1 index; x1 handle array, w2 count, x3 timeout)
         thr_t *t = cur(); const uint32_t *hs = (const uint32_t *)regs[1]; int n = (int)regs[2]; int64_t ns = poll_wait_begin((int64_t)regs[3]);
         int64_t deadline = ns > 0 ? (dm_detclock_enabled() ? (int64_t)guest_ns() : now_mono_ns()) + ns : 0;
+        if (n < 0 || n > 64) { regs[0] = R_OUT_OF_RANGE; regs[1] = 0; return 1; }
         pthread_mutex_lock(&G);
-        int64_t r; int idx = -1;
+        // Horizon's order (kern_svc_synchronization.cpp, KSynchronizationObject::Wait): every handle must be good, then a signalled object wins, then a timeout of 0, and only then a cancel that came
+        // before the wait. The cancel used to win over a signalled object, which the caller then took for not signalled
+        int64_t r; int idx = -1, cancelled = 0;
         for (;;) {
-            if (t->cancel) { t->cancel = 0; r = R_CANCELLED; break; }
+            if (cancelled) { r = R_CANCELLED; break; }
             int bad = 0;
-            for (int i = 0; i < n && idx < 0; i++) if (sig_obj(hs[i], &bad)) idx = i;
-            if (bad) { r = R_BAD_HANDLE; break; }
+            for (int i = 0; i < n; i++) if (sig_obj(hs[i], &bad) && idx < 0) idx = i;
+            if (bad) { idx = -1; r = R_BAD_HANDLE; break; }
             if (idx >= 0) { r = 0; break; }
+            if (ns == 0) { r = R_TIMEOUT; break; }
+            if (t->cancel) { t->cancel = 0; r = R_CANCELLED; break; }
             int64_t left = ns < 0 ? -1 : ns == 0 ? 0 : deadline - (dm_detclock_enabled() ? (int64_t)guest_ns() : now_mono_ns());
             if (ns > 0 && left <= 0) { r = R_TIMEOUT; break; }
             t->whs = hs; t->whn = n; int64_t br = block(t, 4, left); t->whs = NULL; t->whn = 0;
             if (br == R_TIMEOUT) { r = R_TIMEOUT; break; }
+            cancelled = br == R_CANCELLED;
         }
         pthread_mutex_unlock(&G);
         poll_wait_end((int64_t)regs[3], r);
@@ -1654,7 +1711,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
     case 0x19: {  // CancelSynchronization(w0 thread)
         pthread_mutex_lock(&G);
         thr_t *t = h_get((uint32_t)regs[0], O_THREAD);
-        if (t) { t->cancel = 1; if (t->wkind == 4) wake(t, -1); }
+        if (t) { if (t->wkind == 4) wake(t, R_CANCELLED); else t->cancel = 1; }   // a wait under way ends; without one the next wait does (KThread::WaitCancel)
         pthread_mutex_unlock(&G);
         regs[0] = t ? 0 : R_BAD_HANDLE; return 1;
     }

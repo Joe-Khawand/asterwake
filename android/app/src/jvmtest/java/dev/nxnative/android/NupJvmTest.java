@@ -45,6 +45,7 @@ public final class NupJvmTest {
         b[0x70] = (byte) 0x80;
         b[0x80] = 'A'; b[0x81] = 'C'; b[0x82] = 'I'; b[0x83] = '0';
         for (int i = 0; i < 8; i++) b[0x90 + i] = (byte) (id >>> (8 * i));
+        b[0xe] = 44;   // the main thread: priority 44, core 0
         b[0x74] = 0x50; b[0x80 + 0x30] = 0x40; b[0x80 + 0x34] = 8;   // two kernel capabilities: a system call mask, then ThreadInfo, priorities 28 to 59, cores 0 to 2 (0 to 5 with extra)
         b[0xc0] = 0x0f; b[0xc4] = (byte) 0xb7; b[0xc5] = 0x73; b[0xc7] = (byte) (extra > 0 ? 5 : 2);
         return b;
@@ -149,24 +150,35 @@ public final class NupJvmTest {
         if (p.waitFor() != 0) throw new AssertionError("nup_meta.py failed: " + o);
     }
 
-    /** The cores a game may use: the played version's own main.npdm, 0 (the host's own answer) for anything it does not say */
-    static void coreMask(File repo, File d, File t) throws IOException, InterruptedException {
+    /** What a game's main.npdm says of its threads: the played version's own, nothing (the host's own answers) for anything it does not say */
+    static void threadInfo(File repo, File d, File t) throws IOException, InterruptedException {
         File dir = new File(t, "cores"); dir.mkdirs();
         File f = pack(repo, d, new File(dir, "Game [040074A01BF12000][v458752].nup"), "python3", false);
+        String prio = "DM_NPDM_PRIO=0xffffffff0000000";
         for (File game : new File[] {f, d}) {
-            check(DumpLayout.coreMask(game, 0, 0) == 7, "cores: the base's 0 to 2, " + game.getName());
-            check(DumpLayout.coreMask(game, 0, 458752) == 0x3f, "cores: the update's 0 to 5, " + game.getName());
-            check(DumpLayout.coreMask(game, 1, 0) == 0, "cores: a program it has not, " + game.getName());
+            check(DumpLayout.npdmEnv(game, 0, 0).equals(List.of("DM_NPDM_CORES=0x7", prio, "DM_NPDM_MAIN=44,0")), "threads: the base's cores 0 to 2, " + game.getName());
+            check(DumpLayout.npdmEnv(game, 0, 458752).equals(List.of("DM_NPDM_CORES=0x3f", prio, "DM_NPDM_MAIN=44,0")), "threads: the update's cores 0 to 5, " + game.getName());
+            check(DumpLayout.npdmEnv(game, 1, 0).isEmpty(), "threads: a program it has not, " + game.getName());
         }
-        check(DumpLayout.coreMask(new File(dir, "none.nup"), 0, 0) == 0 && DumpLayout.coreMask(new File(dir, "none"), 0, 0) == 0, "cores: no file");
+        check(DumpLayout.npdmEnv(new File(dir, "none.nup"), 0, 0).isEmpty() && DumpLayout.npdmEnv(new File(dir, "none"), 0, 0).isEmpty(), "threads: no file");
         byte[] good = npdm(1, 0);
-        check(Pack.coreMask(good) == 7, "cores: a whole file");
-        for (int n = 0; n < 0xc8; n++) check(Pack.coreMask(Arrays.copyOf(good, n)) == 0, "cores: cut at " + n);
+        check(Pack.coreMask(good) == 7 && Pack.prioMask(good) == 0x0FFFFFFFF0000000L, "threads: a whole file");
+        for (int n = 0; n < 0xc8; n++) check(Pack.npdmEnv(Arrays.copyOf(good, n)).isEmpty(), "threads: cut at " + n);
         int[][] damage = {{0, 'X'}, {0x70, 0x10}, {0x77, 0x7f}, {0xb0, 0x3c}, {0xb7, 0x7f}, {0xc4, 0x3f}, {0xc6, 3}, {0xc7, 8}};   // magic, ACI0 place and size, list place and size, no ThreadInfo, first core after the last, core 8
         for (int[] x : damage) {
             byte[] bad = good.clone(); bad[x[0]] = (byte) x[1];
-            check(Pack.coreMask(bad) == 0, "cores: damaged at " + Integer.toHexString(x[0]));
+            check(Pack.coreMask(bad) == 0, "threads: damaged at " + Integer.toHexString(x[0]));
         }
+        byte[] b = good.clone(); b[0xe] = 30; b[0xf] = 2;
+        check(Pack.npdmEnv(b).contains("DM_NPDM_MAIN=30,2"), "threads: the main thread's place");
+        for (int[] x : new int[][] {{0xe, 27}, {0xe, 60}, {0xe, 200}, {0xf, 3}, {0xf, 255}}) {
+            b = good.clone(); b[x[0]] = (byte) x[1];
+            check(Pack.npdmEnv(b).size() == 2, "threads: a main thread the file does not allow, " + x[1]);
+        }
+        b = good.clone(); b[0xc4] = (byte) 0xf7; b[0xc5] = 3;   // lowest 63, highest 0
+        check(Pack.prioMask(b) == -1L, "threads: every priority");
+        b[0xc4] = 0x07; b[0xc5] = 4;   // lowest 0, highest 1
+        check(Pack.prioMask(b) == 0, "threads: priorities the wrong way round");
     }
 
     /** The version a game is told: the played package's own, else the file's name, never another package's */
@@ -221,7 +233,7 @@ public final class NupJvmTest {
             check(l.isEmpty() && skipped.size() == 1 && skipped.get(0).contains("add-on 1") && skipped.get(0).contains("runs without it"), "no add-on anywhere (" + row + "): no link, one line " + l + " " + skipped);
         }
         displayVersion(repo, d, t);
-        coreMask(repo, d, t);
+        threadInfo(repo, d, t);
         folderRows(t);
         dumps(repo, d, t);
         System.out.println("ok " + n);

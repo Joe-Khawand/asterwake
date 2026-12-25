@@ -21,6 +21,15 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 - **Found on:** Red Dead Redemption (040000B0196AA000), also by BananaNative (dff7c0c5af22) and 3decker-NX (d3e1f6348, a profile key there).
 - **Check:** `t_svc_memory` (the answers), `test_nup.py` `test_jvm` (whole, cut and damaged files). Thor, Dev 804, 2026-12-24: black screen with the old answer, the language and policy pages at 60 fps with `DM_GAME_CORES=1` (one start each).
 
+### What the kernel answers about threads
+
+- **Symptom:** a game that chooses from what it is allowed, or that relies on a refusal, waits forever or takes another path than on a console. No game is known yet: found by comparing the answers.
+- **Cause:** the host said that no thread priority is allowed (`GetInfo` 1), that no thread ever ran (`GetInfo` 25), put every main thread at priority 44 on core 0, and accepted every core, priority and mask. `WaitSynchronization` reported a cancel although an object was signalled.
+- **Fix:** priorities, main thread and process core come from the game's `main.npdm` (`Pack.npdmEnv`: `DM_NPDM_PRIO`, `DM_NPDM_MAIN`), and the calls refuse what Horizon refuses, with its results: `CreateThread`, `StartThread`, `SetThreadPriority`, `SetThreadCoreMask`, `SetThreadActivity`, `GetThreadContext3`, `WaitSynchronization`. Cores and priorities are refused only when the file is known. The host's own threads are exempt. A refusal is logged: `refused as Horizon does`.
+- **Open:** thread, event and handle limits are not enforced (their size on a Switch 2 is not known). `CloseHandle` accepts any handle.
+- **Source:** Atmosphère libmesosphere `svc/kern_svc_thread.cpp`, `kern_svc_info.cpp`, `kern_svc_activity.cpp`, `kern_svc_synchronization.cpp`, `kern_k_capabilities.cpp`; switchbrew.org/wiki/NPDM. Switch 1; a Switch 2 is assumed to answer the same.
+- **Check:** `t_thread_answers` (75 answers), `t_svc_memory`, `test_nup.py` `test_jvm`. Not run on a device.
+
 ### Starting a higher-priority thread on the caller's core
 
 - **Symptom:** a parent returns from `StartThread` before a newly runnable higher-priority child pinned to its core finishes its work (deterministic regression, not attributed to a game failure).
