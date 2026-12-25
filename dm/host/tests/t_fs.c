@@ -741,8 +741,6 @@ int main(void) {
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && read_fs("save:/a", got, sizeof got) && !strcmp(got, "after"), "the next start mounts it at once (a hold does not outlive the process) and reads the last commit (a = %s)", got);
     }
 
-    { int index = 0; int64_t most = 0, size = 0, journal = 0;
-      CHECK(h_fs_CacheMax(&index, &most) == RES_OK && h_fs_CacheSize(&size, &journal, 0) == RES_OK && index > 0 && most >= size + journal, "the cache storage limits hold the size a storage reports"); }
 
     printf("⑬ sizes, this game's save by ID, cache storages, the SD card\n");
     { int64_t size = 0, journal = 0, ds = 0, dj = 0; char tmp[1100], one[1200]; uint8_t uid[16] = {1};
@@ -757,11 +755,44 @@ int main(void) {
       snprintf(tmp, sizeof tmp, "%s/tempst", root); setenv("DM_TEMP", tmp, 1);
       snprintf(one, sizeof one, "%s_cache1", tmp);
       CHECK(h_fs_MountCache("cache", 0) == RES_OK && h_fs_CreateFile("cache:/zero", 0) == RES_OK, "cache storage 0");
+      { int index = 0; int64_t most = 0, s = 0, jo = 0;
+        CHECK(h_fs_CacheMax(&index, &most) == RES_OK && h_fs_CacheSize(&s, &jo, 0) == RES_OK && index > 0 && most >= s + jo, "the cache storage limits hold the size a storage reports"); }
       h_fs_Unmount("cache"); CHECK(!h_fs_IsMounted("cache"), "Unmount releases a cache storage's name");
       CHECK(h_fs_MountCache("cache", 1) == RES_OK && h_fs_CreateFile("cache:/one", 0) == RES_OK, "cache storage 1 under the same name");
       strlcat(one, "/one", sizeof one); CHECK(!access(one, F_OK), "is its own folder");
       int n = g_nmnt; for (int i = 0; i < 8; i++) { h_fs_Unmount("cache"); h_fs_MountCache("cache", i & 1); } CHECK(g_nmnt == n, "mounting them in turn does not grow the table");
-      CHECK(h_fs_MountSd("sd") == RES_OK && h_fs_CreateFile("sd:/f", 0) == RES_OK, "the SD card is a writable folder"); unsetenv("DM_TEMP"); }
+      CHECK(h_fs_MountSd("sd") == RES_OK && h_fs_CreateFile("sd:/f", 0) == RES_OK, "the SD card is a writable folder");
+      printf("⑭ temporary storage and the calls no other test makes\n");
+      char f[1200]; mkdir(tmp, 0755); snprintf(f, sizeof f, "%s/vk_pipelines.bin", tmp); put(f, "ours");
+      snprintf(f, sizeof f, "%s/game_storage", tmp); mkdir(f, 0755); strlcat(f, "/old", sizeof f); put(f, "from an earlier run");
+      CHECK(h_fs_MountTemp("temp") == RES_OK && access(f, F_OK), "temporary storage starts empty");
+      uint64_t d = 0; int64_t c = -1; h_fs_OpenDirectory(&d, "temp:/", DIRMODE_DIR | DIRMODE_FILE);
+      CHECK(h_fs_DirCount(&c, d) == RES_OK && c == 0, "the host's own files are not in it"); h_fs_CloseDirectory(d);
+      CHECK(h_fs_CreateFileOpt("temp:/a", 8, 1) == RES_OK && h_fs_CreateFile("temp:/a", 8) == RES_PATH_EXISTS, "CreateFile with an option; a second time: exists");
+      CHECK(h_fs_MountTemp("temp2") == RES_OK && h_fs_CreateFile("temp2:/a", 8) == RES_PATH_EXISTS, "a second mount in the same run keeps the content");
+      CHECK(h_fs_CleanDirRec("temp:/") == RES_OK && h_fs_CreateFile("temp:/a", 8) == RES_OK, "a game empties it");
+      snprintf(f, sizeof f, "%s/vk_pipelines.bin", tmp); CHECK(same(f, "ours"), "and the host's pipeline cache is still there");
+      uint64_t fh = 0, len = 0; char rb[8] = {1}; size_t rn = 0; int opt = 0; uint8_t lim = 9;
+      CHECK(h_fs_OpenFile(&fh, "temp:/a", MODE_WRITE | 1) == RES_OK && h_fs_WriteFile(fh, 0, "12345678", 8, &opt) == RES_OK && h_fs_FlushFile(fh) == RES_OK && h_fs_ReadFileOpt(&rn, fh, 4, rb, 8, &opt) == RES_OK && rn == 4 && !memcmp(rb, "5678", 4),
+            "write, flush and a read with options, short at the end");
+      h_fs_CloseFile(fh);
+      CHECK(h_fs_GetPathLengthMax(&len, "temp:/") == RES_OK && len == 0x300 && h_fs_GetUtf16PathLengthMax(&lim, &len, "temp:/") == RES_OK && !lim, "path limits");
+      int64_t fr = 0, to = 0; CHECK(h_fs_FreeSpace(&fr, "temp:/") == RES_OK && h_fs_TotalSpace(&to, "temp:/") == RES_OK && fr > 0 && to > fr, "free space below the total");
+      uint8_t two[16] = {2}, flag = 1; CHECK(h_fs_EnsureSave(two) == RES_OK && h_fs_SaveExists(two), "a user's save exists once made");
+      CHECK(h_fs_MountSave("os", uid) == RES_OK && h_fs_CreateFile("os:/x", 0) == RES_OK && write_save("os:/x", "old names") == RES_OK && h_fs_CommitSaveData("os") == RES_OK && h_fs_RestoreFlag(&flag, "os") == RES_OK && !flag && h_fs_CommitOpt("os", &opt) == RES_OK && read_fs("os:/x", got, sizeof got),
+            "a save through Commit's old name and its form with an option");
+      printf("⑮ the order of a folder in a save: the newest first, folders before files\n");
+      const char *made[] = {"m", "z", "a", "k"}; char nm[32], seq[64] = ""; DirectoryEntry de[8]; int64_t dn = 0;
+      h_fs_CreateDirectory("os:/o"); h_fs_CreateDirectory("os:/p"); for (int i = 0; i < 4; i++) { snprintf(nm, sizeof nm, "os:/o/%s", made[i]); h_fs_CreateFile(nm, 0); }
+      h_fs_CreateDirectory("os:/o/d1"); h_fs_CreateDirectory("os:/o/d2"); h_fs_CreateFile("os:/p/in", 0);
+      h_fs_RenameFile("os:/o/z", "os:/o/y"); h_fs_RenameFile("os:/p/in", "os:/o/in"); write_save("os:/o/m", "written again");
+      CHECK(h_fs_Commit("os") == RES_OK, "Commit copies the save");
+      for (int k = 0; k < 2; k++) {
+          seq[0] = 0; CHECK(h_fs_OpenDirectory(&d, "os:/o", DIRMODE_DIR | DIRMODE_FILE) == RES_OK && h_fs_ReadDirectory(&dn, de, d, 8) == RES_OK, "listed"); h_fs_CloseDirectory(d);
+          for (int i = 0; i < dn; i++) { strlcat(seq, de[i].name, sizeof seq); strlcat(seq, " ", sizeof seq); }
+          CHECK(!strcmp(seq, "d2 d1 in k a y m "), "order: %s", seq);
+          h_fs_CreateFile("os:/again", 0); h_fs_Commit("os"); }
+      unsetenv("DM_TEMP"); }
 
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
     printf("== %d checks, %d failed ==\n", checks, fails);

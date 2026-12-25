@@ -224,7 +224,19 @@ static void vorbis_split(void) {
     assert(!md_vorbis_emit(&d, 0, 1024));
     puts("Vorbis movie sound: an output takes the length asked for and leaves the rest");
 }
+// Pure red, green and blue in the colours of an HDR film (BT.2020) come out as such; 18 wide: the vector and the single-pixel loops
+static void wide_colours(void) {
+    static const uint8_t yuv[3][3] = {{74, 97, 240}, {164, 47, 25}, {29, 240, 119}};
+    for (int c = 0; c < 3; c++) {
+        uint8_t y[18 * 2], u[9], v[9], out[18 * 2 * 4];
+        memset(y, yuv[c][0], sizeof y); memset(u, yuv[c][1], sizeof u); memset(v, yuv[c][2], sizeof v);
+        vpx_image_t im = {.fmt = VPX_IMG_FMT_I420, .cs = VPX_CS_BT_2020, .range = VPX_CR_STUDIO_RANGE, .d_w = 18, .d_h = 2, .planes = {y, u, v}, .stride = {18, 9, 9}};
+        md_rgba(&im, out, 18, 2);
+        for (int i = 0; i < 18 * 2; i++) for (int k = 0; k < 3; k++) assert(k == c ? out[4 * i + k] > 250 : out[4 * i + k] < 5);
+    }
+}
 int main(void) {
+    wide_colours();
     playing();
     vorbis_flush();
     aac_flush(2); aac_flush(6); aac_he();

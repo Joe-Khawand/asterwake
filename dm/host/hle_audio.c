@@ -41,6 +41,8 @@ typedef struct {
     _Atomic uint64_t played;           // sample frames taken from the game's buffers (GetAudioOutPlayedSampleCount)
     _Atomic int state;
     _Atomic uint32_t vol;              // SetAudioOutVolume gain as float bits (1.0 at open), applied to the samples as they are pulled
+    _Atomic uint32_t fade;             // frames the next change of vol takes (SetOutputStreamGain), written before it
+    uint32_t vol_to, fade_left; float vol_now;   // the output side's own: the vol it is heading for, the frames left, where it is
     gbuf *q[QMAX]; _Atomic uint32_t q_head, q_tail;       // Pending: written by the game side, read by the output side
     gbuf *rel[RELMAX]; _Atomic uint32_t rel_head, rel_tail; // Released: written by the output side, read by the game side
     uint64_t pos;                      // Bytes already played of the current block
@@ -149,8 +151,15 @@ static uint64_t pull_x(aout *a, uint8_t *dst, uint64_t n, int pad) {   // pad 0 
     }
     atomic_fetch_add_explicit(&a->played, took / (2 * (uint64_t)a->ch), memory_order_relaxed);
     uint64_t ns = (n0 - (pad ? 0 : n)) / 2;   // the samples taken (all n0 when padded)
-    uint32_t vb = atomic_load_explicit(&a->vol, memory_order_relaxed), mb = app_vol_bits();
-    if (vb != 0x3f800000u || mb != 0x3f800000u) {   // the output's volume (SetAudioOutVolume), as the audout session applies it to the PCM16 it plays, times the app's; saturating
+    uint32_t vb = atomic_load_explicit(&a->vol, memory_order_acquire), mb = app_vol_bits();
+    if (vb != a->vol_to) { a->vol_to = vb; a->fade_left = atomic_exchange_explicit(&a->fade, 0, memory_order_relaxed); if (!a->fade_left) memcpy(&a->vol_now, &vb, 4); }
+    if (a->fade_left) {
+        float v, m; memcpy(&v, &vb, 4); memcpy(&m, &mb, 4);
+        for (uint64_t i = 0; i + (uint64_t)a->ch <= ns; i += (uint64_t)a->ch) {
+            if (a->fade_left) a->vol_now += (v - a->vol_now) / (float)a->fade_left--;
+            for (int c = 0; c < a->ch; c++) { float x = s16[i + c] * a->vol_now * m; s16[i + c] = (int16_t)(x > 32767.f ? 32767.f : x < -32768.f ? -32768.f : x); }
+        }
+    } else if (vb != 0x3f800000u || mb != 0x3f800000u) {   // the output's volume (SetAudioOutVolume), as the audout session applies it to the PCM16 it plays, times the app's; saturating
         float v, m; memcpy(&v, &vb, 4); memcpy(&m, &mb, 4); v *= m;
         for (uint64_t i = 0; i < ns; i++) { float x = s16[i] * v; s16[i] = (int16_t)(x > 32767.f ? 32767.f : x < -32768.f ? -32768.f : x); }
     }
@@ -601,7 +610,7 @@ static Result au_open_at(void *g, void *ev, const char *name, const uint8_t *par
     aout *a = calloc(1, sizeof *a); a->rate = rate;
     pthread_mutex_init(&a->m, NULL); a->event = ev; a->ch = ch;
     a->host_out = !lr && name && !strcmp(name, "AudioRenderer");   // aa_open's feeder ring default
-    atomic_init(&a->state, STATE_STOPPED); atomic_init(&a->vol, 0x3f800000u);
+    atomic_init(&a->state, STATE_STOPPED); atomic_init(&a->vol, 0x3f800000u); a->vol_to = 0x3f800000u; a->vol_now = 1;
     atomic_init(&a->q_head, 0); atomic_init(&a->q_tail, 0);
     atomic_init(&a->rel_head, 0); atomic_init(&a->rel_tail, 0);
     atomic_init(&a->null_run, 0); atomic_init(&a->notify_run, 1);
@@ -715,7 +724,7 @@ HLE_FORCE("_ZN2nn5audio15GetAudioOutNameEPKNS0_8AudioOutE", "device name; the ho
 HLE_FORCE("_ZN2nn5audio23GetAudioOutSampleFormatEPKNS0_8AudioOutE", "sample format; PCM16 only", int, h_au_Fmt, const void *g) { return (int)((const uint32_t *)g)[2]; }
 // STEINS;GATE RE:BOOT (SDK 20) sets its movie sound's output volume right after opening it; the SDK's versions call the audout session the host never made (a null read at sdk+0x1f2314)
 HLE_FORCE("_ZN2nn5audio17SetAudioOutVolumeEPNS0_8AudioOutEf", "output volume; a gain on the samples the host plays", void, h_au_SetVol, void *g, float v) {
-    if (!(v >= 0.f)) v = 0.f; uint32_t b; memcpy(&b, &v, 4); atomic_store_explicit(&ao(g)->vol, b, memory_order_relaxed);
+    if (!(v >= 0.f)) v = 0.f; uint32_t b; memcpy(&b, &v, 4); atomic_store_explicit(&ao(g)->vol, b, memory_order_release);
 }
 HLE_FORCE("_ZN2nn5audio17GetAudioOutVolumeEPKNS0_8AudioOutE", "output volume", float, h_au_GetVol, const void *g) {
     uint32_t b = atomic_load_explicit(&ao(g)->vol, memory_order_relaxed); float v; memcpy(&v, &b, 4); return v;
@@ -962,8 +971,10 @@ HLE_FORCE("_ZN2nn5audio17WriteOutputStreamEPNS0_16OutputStreamTypeEPKvi", "frame
     pthread_mutex_unlock(&o->m);
     return frames;
 }
-HLE_FORCE("_ZN2nn5audio19SetOutputStreamGainEPNS0_16OutputStreamTypeEfNS_8TimeSpanE", "stream gain: the AudioOut's volume (no fade)", void, h_os_Gain, void *g, float gain, int64_t fade) {
-    (void)fade; h_au_SetVol(os_of(g)->key, gain);
+HLE_FORCE("_ZN2nn5audio19SetOutputStreamGainEPNS0_16OutputStreamTypeEfNS_8TimeSpanE", "stream gain: the AudioOut's volume, reached over the time asked for", void, h_os_Gain, void *g, float gain, int64_t fade) {
+    ostream *o = os_of(g); int64_t frames = fade > 0 ? (int64_t)((double)fade * (o->format.rate ? o->format.rate : RATE) / 1e9) : 0;
+    atomic_store_explicit(&ao(o->key)->fade, (uint32_t)(frames < 1 << 30 ? frames : 1 << 30), memory_order_relaxed);
+    h_au_SetVol(o->key, gain);
 }
 HLE_FORCE("_ZN2nn5audio31GetOutputStreamFilledFrameCountEPKNS0_16OutputStreamTypeE", "frames written and not yet played", int, h_os_Filled, const void *g) {
     ostream *o = os_of(g);

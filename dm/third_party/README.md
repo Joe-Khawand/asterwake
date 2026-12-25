@@ -25,6 +25,8 @@ This is code written by others, shipped with the repository so there is nothing 
 | `zstd-zbic/` | libzbicdec: Zstandard's decoder sources with an MIT reader of ZBIC's entropy tables and the ZBIC frame magic in `zbic/` (the ZBIC segments of system 22.0.0+ NSO modules) | v1.5.7, `lib/` unmodified, the changes listed in `zstd-zbic/README.md` | Packer: `dm/tools/nso.py` through ctypes; the APK's `libzbicdec.so` (`android/ondevice/build.sh`) | `zstd-zbic/LICENSE` (BSD); `zbic/` MIT |
 | `zstd/` | Zstandard's decompressor as one file, `zstddeclib.c` (zstd's own single-file decoder build) | v1.5.6, unmodified | Android: the Vulkan replay decompresses the shader library's SPIR-V modules (`dm/gfx/vk_android/vka_shlib.c`) | `zstd/LICENSE` (BSD) |
 
+`dm/host/audren_fx.h` and `dm/host/audren_pitch.h` (echo, reverb and pitch filter of the sound renderer) are written after Ryujinx.Audio and hold its number tables, under the same MIT licence (`ryujinx/LICENSE.txt`).
+
 A few more notes:
 
 - `flip/tool/` also carries three single-header libraries used by the FLIP command-line tool: `stb_image.h` (2.23), `stb_image_write.h` (1.13) and `tinyexr.h`. Their license notices are in the files themselves.

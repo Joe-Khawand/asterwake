@@ -357,6 +357,7 @@ static uint32_t pad_style(void) {
     return s & STYLE_FULLKEY ? STYLE_FULLKEY : s & STYLE_JOYDUAL ? STYLE_JOYDUAL : s & STYLE_JOYRIGHT ? STYLE_JOYRIGHT : s & STYLE_JOYLEFT ? STYLE_JOYLEFT : STYLE_FULLKEY;
 }
 static uint32_t player_style(int p) { return pairs_shown(g_styles_supported) >> p & 1 ? STYLE_JOYDUAL : pad_style(); }   // two separate Joy-Con are a pair whenever the game takes one
+static _Atomic uint32_t g_hold_type;   // SetNpadJoyHoldType: 0 upright, 1 sideways (libnx HidNpadJoyHoldType)
 static int single_joy(uint32_t style) { return style == STYLE_JOYLEFT || style == STYLE_JOYRIGHT; }
 static uint32_t style_for_player(uint32_t id, int p) { return p < 0 || !styles_set() ? 0 : id == NPAD_HANDHELD ? STYLE_HANDHELD : player_style(p); }
 static uint32_t style_of(uint32_t id) { return style_for_player(id, player_of(id)); }
@@ -536,6 +537,21 @@ static void rec_start(void) {
 
 // A whole controller shown as one Joy-Con (pad_style): the other half's buttons count as the ones in the same place on the shown side (the D-pad as A / B / X / Y on a right
 // Joy-Con, and the other way round), and the more deflected stick is that side's stick; the other half reads nothing
+// Sideways (the game set the horizontal hold), the player turns the Joy-Con until its rail with SL and SR is on top, and the console still reports it as if upright: what the player
+// sees on the right is X on a right Joy-Con and D-pad down on a left one, and a stick pushed away from the player reads as left on a right one, right on a left one. The game turns that
+// back, so a whole controller, which nobody turned, is turned here first. Source: devkitPro's SDL (src/joystick/switch, zlib licence), which sets this hold on the console and
+// maps the buttons and stick directions back exactly so. L and R are SL and SR, ZL and ZR the two buttons at the Joy-Con's end
+enum { BTN_LEFT_SL = 1u << 24, BTN_LEFT_SR = 1u << 25, BTN_RIGHT_SL = 1u << 26, BTN_RIGHT_SR = 1u << 27 };
+static uint64_t sideways_joy_fold(int side, uint64_t b) {
+    static const uint32_t map[][4] = {   // {whole controller's left half, right half, left Joy-Con, right Joy-Con}
+        {DM_BTN_RIGHT, DM_BTN_A, DM_BTN_DOWN, DM_BTN_X}, {DM_BTN_DOWN, DM_BTN_B, DM_BTN_LEFT, DM_BTN_A}, {DM_BTN_UP, DM_BTN_X, DM_BTN_RIGHT, DM_BTN_Y}, {DM_BTN_LEFT, DM_BTN_Y, DM_BTN_UP, DM_BTN_B},
+        {DM_BTN_LS, DM_BTN_RS, DM_BTN_LS, DM_BTN_RS}, {DM_BTN_MINUS, DM_BTN_PLUS, DM_BTN_MINUS, DM_BTN_PLUS},
+        {DM_BTN_L, 0, BTN_LEFT_SL, BTN_RIGHT_SL}, {0, DM_BTN_R, BTN_LEFT_SR, BTN_RIGHT_SR}, {DM_BTN_ZL, 0, DM_BTN_L, DM_BTN_R}, {0, DM_BTN_ZR, DM_BTN_ZL, DM_BTN_ZR},
+    };
+    uint64_t f = 0;
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++) if (b & (map[i][0] | map[i][1])) f |= map[i][2 + side];
+    return f;
+}
 static uint64_t single_joy_fold(uint32_t style, uint64_t b, int32_t a[4]) {
     static const uint32_t pairs[][2] = {   // {left half, right half}
         {DM_BTN_RIGHT, DM_BTN_A}, {DM_BTN_DOWN, DM_BTN_B}, {DM_BTN_UP, DM_BTN_X}, {DM_BTN_LEFT, DM_BTN_Y},
@@ -547,6 +563,7 @@ static uint64_t single_joy_fold(uint32_t style, uint64_t b, int32_t a[4]) {
     int64_t l = (int64_t)a[0] * a[0] + (int64_t)a[1] * a[1], r = (int64_t)a[2] * a[2] + (int64_t)a[3] * a[3];   // ax() gives 16-bit values: the squares' sum fits
     int from = r > l ? 2 : 0;
     int32_t x = a[from], y = a[from + 1];
+    if (atomic_load(&g_hold_type) == 1) { int32_t px = x; x = side ? -y : y; y = side ? px : -px; f = sideways_joy_fold(side, b); }
     a[0] = a[1] = a[2] = a[3] = 0; a[2 * side] = x; a[2 * side + 1] = y;
     return f;
 }
@@ -596,8 +613,7 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
 // (the keyboard / touch source's bits included) plus the eight stick-direction pseudo buttons of the merged axes —
 // one flat bitset, not exactly any one npad read (fill() publishes per-npad states with attributes, merges and
 // latches), and nothing here consumes a latch or bumps the sampling: the game's own reads keep them both. Mask bits:
-// the buttons 0..15 in NpadButton order and the sticks' directions 16..23; SL / SR (bits 24 / 25) can never fire, no
-// input source of this host reports them
+// the buttons 0..15 in NpadButton order and the sticks' directions 16..23; SL / SR (bits 24 to 27) never fire here
 uint64_t dm_cheats_keys(void) {
     uint64_t b = 0; int32_t a[4] = {0};
     b |= atomic_load(&g_btn);
@@ -673,8 +689,8 @@ HLE_FORCE("_ZN2nn3hid14DisconnectNpadERKj", "disconnect a controller: the front 
     void (*fn)(int, int, int) = atomic_load(&g_assign_fn);
     if (p >= 0 && fn) { fn(DM_PAD_DISCONNECT, p, 0); style_changed(id ? *id : 0); }
 }
-static uint32_t g_hold_type;
-HLE_FORCE("_ZN2nn3hid18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", "Joy-Con hold orientation; the host only records it", void, h_hid_HoldType, int t) { g_hold_type = (uint32_t)t; }
+HLE_FORCE("_ZN2nn3hid18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", "Joy-Con hold orientation: a single Joy-Con held sideways reads turned (sideways_joy_fold)", void, h_hid_HoldType, int t) {
+    if (atomic_exchange(&g_hold_type, (uint32_t)t) != (uint32_t)t) LOGQ(input, "hid: single Joy-Cons are held %s", t == 1 ? "sideways" : "upright"); }
 HLE_FORCE("_ZN2nn3hid20GetNpadJoyAssignmentERKj", "Joy-Con assignment: dual", int, h_hid_GetJoyAssign, const uint32_t *id) { (void)id; return 0; }
 HLE_FORCE("_ZN2nn3hid30SetNpadJoyAssignmentModeSingleERKj", "Joy-Con single assignment; ignored by the host", void, h_hid_JoySingle, const uint32_t *id) { (void)id; }
 HLE_FORCE("_ZN2nn3hid18SwapNpadAssignmentERKjS2_", "swap the controllers of two npads: the front end's players trade controllers", void, h_hid_Swap, const uint32_t *a, const uint32_t *b) {
@@ -920,6 +936,19 @@ static void six_sample(SixAxisState *s, int64_t samp, int shakes) {
 // SixAxisSensorHandle: byte 0 the style's bit number + 3, byte 1 the npad id, byte 2 the device: 0 and 1 the left and right Joy-Con, 2 a full-key controller or the handheld console.
 // Only a pair has two sensors (SDK 22, hid::utility::GetSixAxisSensorHandle; libnx). A handle reads as connected while its controller is connected in that style; otherwise its entries are zero (not connected) and the count 0.
 // Only player 1's controller shakes (DM_BTN_SHAKE comes from the keyboard, the iPhone and DM_KEYS, all player 1)
+// A single Joy-Con held sideways (sideways_joy_fold): the same turn for its sensor, whose axes stay the Joy-Con's own. Flat on the table it still reads the identity direction
+// ponytail: by the same rule as the stick, not checked on a console; a real Joy-Con used alone would already send its own axes
+static void six_sideways(SixAxisState *s, int n, uint32_t h) {
+    uint32_t style = six_style(h);
+    if (!single_joy(style) || atomic_load(&g_hold_type) != 1) return;
+    float k = style == STYLE_JOYRIGHT ? -1 : 1;   // x = k * y, y = -k * x
+    for (int i = 0; i < n; i++) {
+        float *v[3] = {s[i].acc, s[i].gyro, s[i].angle}, d[9], *o = s[i].dir;
+        for (int j = 0; j < 3; j++) { float x = v[j][0]; v[j][0] = k * v[j][1]; v[j][1] = -k * x; }
+        memcpy(d, o, sizeof d);
+        o[0] = d[4]; o[1] = -d[3]; o[2] = k * d[5]; o[3] = -d[1]; o[4] = d[0]; o[5] = -k * d[2]; o[6] = k * d[7]; o[7] = -k * d[6];
+    }
+}
 static int six_connected(uint32_t h) { return (style_of(h >> 8 & 0xff) & six_style(h)) != 0; }
 static int six_states(SixAxisState *out, int n, uint32_t h) {
     if (n <= 0) return 0;
@@ -930,9 +959,11 @@ static int six_states(SixAxisState *out, int n, uint32_t h) {
     if (motion_live(pl, hand_of(h), &ms)) {
         enum { HN = 40 }; motion_state hs[HN]; int hn = n > 1 ? motion_live_hist(pl, hand_of(h), hs, n < HN ? n : HN) : 0;   // each entry the sample of its time (motion_live_hist), not the newest
         for (int i = 0; i < n; i++) six_sample_live(&out[i], samp - i, i < hn ? &hs[i] : hn ? &hs[hn - 1] : &ms, shakes);
+        six_sideways(out, n, h);
         return n;
     }
     for (int i = 0; i < n; i++) six_sample(&out[i], samp - i, shakes);
+    six_sideways(out, n, h);
     return n;
 }
 HLE_FORCE("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", "six-axis sensor handles: two for dual Joy-Cons, one otherwise",
@@ -1062,6 +1093,7 @@ HLE_FORCE("_ZN2nn3hid17GetNpadImuSamplesEPNS0_13NpadImuSampleEiNS0_13NpadImuHand
     for (int64_t i = 0; i < k; i++) {
         int64_t tick = now - k + 1 + i; SixAxisState s;
         if (live) six_sample_live(&s, tick, &ms, shakes); else six_sample(&s, tick, shakes);
+        six_sideways(&s, 1, imu_handle);
         o[i].sampling = tick + 1; o[i].delta_ns = SIX_PERIOD_NS;
         for (int c = 0; c < 3; c++) {
             double na = g_imu_noise_g > 0 ? fg * g_imu_noise_g * imu_gauss(tick, device, c) : 0, ng = g_imu_noise_dps > 0 ? fg * g_imu_noise_dps / 360 * imu_gauss(tick, device, 3 + c) : 0;
@@ -1432,7 +1464,7 @@ HLE_FORCE("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyLeftStateERKj", "left Joy-Con 
 HLE_FORCE("_ZN2nn3hid12GetNpadStateEPNS0_17NpadJoyRightStateERKj", "right Joy-Con current state: a whole controller when the game takes only single Joy-Cons (pad_style)", void, h_hid_StateJoyRight, NpadState *s, const uint32_t *id) { fill(s, *id, STYLE_JOYRIGHT); }
 
 static uint32_t g_hh_mode;
-HLE_FORCE("_ZN2nn3hid18GetNpadJoyHoldTypeEv", "Joy-Con hold orientation: returns the value that was set", int, h_hid_GetHold, void) { return (int)g_hold_type; }
+HLE_FORCE("_ZN2nn3hid18GetNpadJoyHoldTypeEv", "Joy-Con hold orientation: returns the value that was set", int, h_hid_GetHold, void) { return (int)atomic_load(&g_hold_type); }
 HLE_FORCE("_ZN2nn3hid24GetSupportedNpadStyleSetEv", "supported controller styles: all", uint32_t, h_hid_GetStyles, void) { return g_styles_supported; }
 HLE_FORCE("_ZN2nn3hid24GetNpadCommunicationModeEv", "wireless communication mode: default (3); since system 2.0.0 the service answers nothing else and Set does nothing (SwitchBrew, HID services)", int, h_hid_GetComm, void) { return 3; }
 HLE_FORCE("_ZN2nn3hid24SetNpadCommunicationModeENS0_21NpadCommunicationModeE", "wireless communication mode; nothing since system 2.0.0", void, h_hid_SetComm, int m) { (void)m; }

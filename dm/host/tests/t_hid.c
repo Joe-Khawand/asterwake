@@ -771,6 +771,26 @@ static void t_joy_styles(void) {
           "left Joy-Cons only: A is D-pad right, ZR is ZL, the right stick is the left one");
     CHECK(h_hid_SixHandles(h, 1, &id, STYLE_JOYLEFT) == 1 && h[0] == 0x6 && h_hid_VibHandles(h, 2, &id, STYLE_JOYLEFT) == 1 && h[0] == 0x6, "a left Joy-Con: sensor and vibration handle 0x6");
 
+    // Held sideways: expected values from devkitPro's SDL (pad_mapping_left_joy, pad_mapping_right_joy), which reads a real Joy-Con in this hold
+    h_hid_HoldType(1); CHECK(h_hid_GetHold() == 1, "the hold the game set is read back");
+    static const uint64_t face[4] = {DM_BTN_A, DM_BTN_B, DM_BTN_X, DM_BTN_Y}, lj[4] = {DM_BTN_DOWN, DM_BTN_LEFT, DM_BTN_RIGHT, DM_BTN_UP}, rj[4] = {DM_BTN_X, DM_BTN_A, DM_BTN_Y, DM_BTN_B};
+    static const int16_t push[4][2] = {{-20000, 0}, {0, 20000}, {20000, 0}, {0, -20000}};   // left, up, right, down
+    static const uint32_t ls[4] = {1u << 17, 1u << 18, 1u << 19, 1u << 16}, rs[4] = {1u << 23, 1u << 20, 1u << 21, 1u << 22};
+    for (int side = 0; side < 2; side++) {
+        uint32_t st = side ? STYLE_JOYRIGHT : STYLE_JOYLEFT; h_hid_SetStyles(st);
+        for (int i = 0; i < 4; i++) {
+            dm_input_set(face[i], 0, 0, 0, 0); CHECK((fill(&s, 0, st), s.buttons) == (side ? rj : lj)[i], "sideways: a face button is the one in its place");
+            dm_input_set(0, push[i][0], push[i][1], 0, 0); CHECK((fill(&s, 0, st), s.buttons) == (side ? rs : ls)[i], "sideways: the stick's direction as the Joy-Con reports it");
+        }
+        dm_input_set(DM_BTN_L | DM_BTN_R, 0, 0, 0, 0); CHECK((fill(&s, 0, st), s.buttons) == (side ? 3u << 26 : 3u << 24), "sideways: L and R are SL and SR");
+        uint32_t six = side ? 0x10007 : 0x6; SixAxisState m; dm_input_set(0, 0, 0, 0, 0);
+        dm_motion_set(0, (float[]){.5f, 0, -.8660254f}, (float[]){0, 0, 0}); h_hid_SixState(&m, &six);
+        CHECK(fabsf(m.acc[0]) < .01f && fabsf(m.acc[1] - (side ? .5f : -.5f)) < .01f && fabsf(m.acc[2] + .866f) < .01f, "sideways: a tilt to the right is along the Joy-Con's own long side");
+        for (int i = 0; i < 3; i++) { float d = 0; for (int j = 0; j < 3; j++) d += m.dir[3 * i + j] * (float[]){0, 0, -1}[j]; CHECK(fabsf(d - m.acc[i]) < .05f, "sideways: the direction agrees with gravity"); }
+        dm_motion_clear(0);
+    }
+    h_hid_HoldType(0);
+
     h_hid_SetStyles(STYLE_HANDHELD | 1u << 5);
     CHECK(h_hid_GetStyle(&(uint32_t){0}) == STYLE_FULLKEY, "a game with none of these styles keeps full-key");
     g_mode = 0;
