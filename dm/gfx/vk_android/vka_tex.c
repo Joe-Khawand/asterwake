@@ -3817,7 +3817,7 @@ static void img_age_out(uint64_t cur_frame) {
         vka_img *im = g_live[i];
         if (im->nkids || im->gpu_owned || im->atlas_bytes || !im->last_frame || cur_frame - im->last_frame < (uint64_t)age) continue;
         if (im->pfb_frame && cur_frame - im->pfb_frame < (uint64_t)age * 10) continue;
-        if (vktl_evictable(cur_frame, im->last_frame, im->holds, 0, im->is_video && video, im->last_fence && done_fence < im->last_fence, 0) && vksm_cache_only(&g_smap, im, im->refs)) c[nc++] = (prune_ent){.im = im, .last = im->last_frame};
+        if (vktl_evictable(cur_frame, im->last_frame, im->holds, 0, im->is_video && video, im->last_fence && done_fence < im->last_fence, 0) && vksm_cache_only(im, im->refs)) c[nc++] = (prune_ent){.im = im, .last = im->last_frame};
     }
     if (!nc) return;
     uint64_t before = g_img_bytes + vka_imem_zbytes(); int rd = prune_ids_gather(c, nc); uint32_t at = 0;
@@ -3877,7 +3877,7 @@ static void img_overwritten_out(uint64_t cur) {
         int one2d = im->levels == 1 && im->layers == 1 && im->depth <= 1 && !vktl_park_keep(im->last_frame, im->wr_frame, VKTL_KEEP_FRAMES) && pfb_avail();
         from = vktl_sweep(wend, nw, from, (uint64_t)(uintptr_t)im->mem);
         int j = overwrite_writer(im, w, nw, from, one2d);
-        if (j < nw && vksm_cache_only(&g_smap, im, im->refs)) {
+        if (j < nw && vksm_cache_only(im, im->refs)) {
             c[nc++] = (prune_ent){.im = im, .last = im->last_frame, .gpu = 1};
             if (vka_sup_diag()) sup_note(im, w, nw, j, one2d, cur);
         }
@@ -4119,9 +4119,8 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
         int gpu = im->gpu_owned;
         // pfb_frame: a texture the GPU read through the pool gets the null view when evicted and reads 0 for a frame when it is read again ("Texture pool reads"), so one
         // read that way stays until DRAIN_POOL_MULT times the keep went by since (a lightmap of an area left long ago no longer holds its block for good).
-        // refs == smap_n: vksm_cache_only's test from the image's own count (vksm_cache_only walks the whole map, per image: too slow for every cold image each pass)
         int pool_hot = im->pfb_frame && cur_frame - im->pfb_frame <= keep * DRAIN_POOL_MULT;
-        int go = !pack && !gpu && !im->nkids && !pool_hot && im->last_frame && cur_frame - im->last_frame > keep && im->refs == (int)im->smap_n
+        int go = !pack && !gpu && !im->nkids && !pool_hot && im->last_frame && cur_frame - im->last_frame > keep && im->refs == (int)im->smap_n   // (vksm_cache_only)
                  && vktl_evictable(cur_frame, im->last_frame, im->holds, 0, im->is_video && video, im->last_fence && done_fence < im->last_fence, 0);
         e[ne++] = (drain_ent){im->m.blk, im, (uint8_t)(go ? 0 : mmb > 0 && img_movable(im) ? 3 : gpu ? 2 : 1)};
     }
@@ -4343,7 +4342,7 @@ static void vka_tex_prune_locked(void) {
         int base_ok = base && !vktl_guard_ws(&cfg, pinned, total_bytes, bytes, g_img_keep);
         if (!base_ok && !(saver && vktl_sub(total_bytes, bytes) >= saver_keep) &&
                         !(room && vktl_sub(total_bytes, bytes) >= room_floor)) continue;
-        if (!vksm_cache_only(&g_smap, c[k].im, c[k].im->refs)) continue;
+        if (!vksm_cache_only(c[k].im, c[k].im->refs)) continue;
         uint64_t before = g_img_bytes + vka_imem_zbytes();
         if (c[k].gpu == VKTL_ONCE_FIRST) g_park_pressure++;
         else if (c[k].gpu) gpu_gone(c[k].im, cur_frame, g_psi_shrink ? GPU_GATE : GPU_LOAD);

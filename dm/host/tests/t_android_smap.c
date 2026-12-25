@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
-typedef struct img { int id, refs; const void *pool; uint32_t smap_n; } img;   // smap_n: the image's entries (vka_smap.h)
+typedef struct img { int id, refs; const void *pool; uint32_t smap_n; uint64_t serial; } img;   // smap_n: the image's entries, serial: the one tried first (vka_smap.h)
 #define VKA_SMAP_IM img
 #include "../../gfx/vk_android/vka_smap.h"
 
@@ -33,7 +33,7 @@ static void pool_ownership(void) {
     img *other = owned_image(&b, 1);
     vksm_put(&m, 1, shared); vksm_put(&m, 2, shared);
     vksm_put(&m, 3, only_mapped); vksm_put(&m, 4, other);
-    CHECK(!vksm_cache_only(&m, shared, shared->refs), "cache eviction accepted two active consumers");
+    CHECK(!vksm_cache_only(shared, shared->refs), "cache eviction accepted two active consumers");
     vksm_release_pool(&m, &a, drop_image);
     CHECK(!vksm_get(&m, 1) && !vksm_get(&m, 2) && !vksm_get(&m, 3), "finalized pool kept a serial");
     CHECK(m.live == 1 && vksm_get(&m, 4)->im == other, "another pool lost its image");
@@ -42,7 +42,7 @@ static void pool_ownership(void) {
     CHECK(destroyed == 1 && shared->refs == 1, "the queued write must survive the present's release");
     drop_image(shared);
     CHECK(destroyed == 2, "last owner must free the retired image");
-    CHECK(vksm_cache_only(&m, other, other->refs), "cache-only image could not be evicted");
+    CHECK(vksm_cache_only(other, other->refs), "cache-only image could not be evicted");
     vksm_release_image(&m, other, drop_image);
     CHECK(destroyed == 3 && !m.live, "cache eviction must drop its final reference");
     free(m.e);
@@ -87,6 +87,14 @@ int main(void) {
         for (int q = 0; q < 8; q++) {   // each image counts its entries (image 1's are out of has[] already: want)
             uint32_t c = 0; for (int j = 0; j < K; j++) c += has[j] && ref[j] == &ims[q];
             CHECK(ims[q].smap_n == (q == 1 ? (uint32_t)want : c), "image %d counts %u entries, has %u", q, ims[q].smap_n, q == 1 ? (uint32_t)want : c); }
+        for (int q = 1; q < 8; q++) {   // refs that only the map holds, by a walk of it: vksm_cache_only's answer
+            int c = 0; for (size_t i = 0; i < m.cap; i++) c += m.e[i].im == &ims[q];
+            CHECK(vksm_cache_only(&ims[q], c) && !vksm_cache_only(&ims[q], c + 1), "image %d: %d entries in the table", q, c); }
+        // the one under its own serial goes first, once; a serial of its own that is another image's by now is left alone
+        for (int j = 0; j < K; j++) if (vksm_get(&m, (uint64_t)j * 4096 + 7) && vksm_get(&m, (uint64_t)j * 4096 + 7)->im == &ims[1]) ims[1].serial = (uint64_t)j * 4096 + 7;
+        ims[2].serial = ims[1].serial; int two = (int)ims[2].smap_n;
+        CHECK(vksm_del_im(&m, &ims[2]) == two && vksm_get(&m, ims[1].serial) && vksm_get(&m, ims[1].serial)->im == &ims[1], "del_im took another image's entry");
+        for (int j = 0; j < K; j++) if (ref[j] == &ims[2]) has[j] = 0;
         CHECK(vksm_del_im(&m, &ims[1]) == want && want > 0, "del_im %d", want);
         CHECK(ims[1].smap_n == 0 && vksm_del_im(&m, &ims[1]) == 0, "an image without entries: nothing to scan for");
         for (size_t i = 0; i < m.cap; i++) CHECK(!(m.e[i].serial && m.e[i].serial != VKSM_TOMB && m.e[i].im == &ims[1]), "image left an entry");
