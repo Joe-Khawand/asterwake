@@ -814,6 +814,18 @@ int vka_geometry_queue(VkBuffer buf, const VkSparseMemoryBind *binds, unsigned c
         VkSemaphoreCreateInfo info = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type};
         if (vk.vkCreateSemaphore(V.dev, &info, NULL, &geo_order)) geo_order = VK_NULL_HANDLE;
     }
+    // DM_VK_GEO_WAIT=1 (live, default 0, for comparison): the bind also waits for all work queued before it, by an empty submission as in vks_queue_locked. KGSL's public source
+    // already does that for every bind (kgsl_ioctl_gpu_aux_command: a sync object for the context's last queued timestamp), so no difference is expected
+    if (!vka_hung() && geo_order && count && VKA_ENV("DM_VK_GEO_WAIT", 0)) {
+        uint64_t idle = geo_value + 1; VkPipelineStageFlags at = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        VkTimelineSemaphoreSubmitInfo ti = {VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, .waitSemaphoreValueCount = !!geo_value, .pWaitSemaphoreValues = &geo_value,
+            .signalSemaphoreValueCount = 1, .pSignalSemaphoreValues = &idle};
+        VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &ti, .waitSemaphoreCount = !!geo_value, .pWaitSemaphores = &geo_order, .pWaitDstStageMask = &at,
+            .signalSemaphoreCount = 1, .pSignalSemaphores = &geo_order};
+        VkResult r = vk.vkQueueSubmit(V.q, 1, &si, VK_NULL_HANDLE);
+        if (r == VK_SUCCESS) geo_value = idle;
+        else { VRED_ONCE("geometry sparse bind: the submission before it %d", r); count = 0; }   // (no view then: the caller's fallback)
+    }
     if (!vka_hung() && geo_order && count) {
         uint64_t next = geo_value + 1;
         VkSparseBufferMemoryBindInfo bind = {buf, count, binds};

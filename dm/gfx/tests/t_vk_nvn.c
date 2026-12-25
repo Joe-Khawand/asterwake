@@ -492,6 +492,28 @@ static void g_zeros(void) {
     for (int i = 0; i < 4; i++) { begin(); submit(); usleep(20000); } vks_stats(s, sizeof s); T(strstr(s, "sparse images: 1,") != NULL, "the written one left the block: %s", s);
     if (!own) { vk.vkCreateImage = Z0.make; vk.vkQueueBindSparse = qb; V.zero_bind = 0; V.driver_id = id; V.props.limits.sparseAddressSpaceSize = lim; } for (int i = 0; i < 2; i++) free(t[i]);
 }
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+// DM_VK_GEO_WAIT=1: a view of scattered pages is bound only after the work queued before it (vka_dev.c vka_geometry_queue)
+static struct { PFN_vkQueueSubmit submit; VkSemaphore sem; uint64_t val, waits; int after; } GW;   // sem, val: what the last submission signalled; after: its number of command buffers
+static VKAPI_ATTR VkResult VKAPI_CALL gw_submit(VkQueue q, uint32_t n, const VkSubmitInfo *si, VkFence f) {
+    const VkTimelineSemaphoreSubmitInfo *t = si->pNext; GW.after = (int)si->commandBufferCount; GW.sem = si->signalSemaphoreCount ? si->pSignalSemaphores[0] : VK_NULL_HANDLE; GW.val = GW.sem && t ? t->pSignalSemaphoreValues[0] : 0;
+    return GW.submit(q, n, si, f);
+}
+static VKAPI_ATTR VkResult VKAPI_CALL gw_bind(VkQueue q, uint32_t n, const VkBindSparseInfo *bi, VkFence f) {
+    const VkTimelineSemaphoreSubmitInfo *t = bi->pNext; GW.waits = !GW.after && GW.sem && bi->waitSemaphoreCount == 1 && bi->pWaitSemaphores[0] == GW.sem && t->pWaitSemaphoreValues[0] == GW.val;
+    return z_bind(q, n, bi, f);
+}
+static void g_geowait(void) {
+    extern void nxhost_env_changed(void);
+    PFN_vkQueueBindSparse qb = vk.vkQueueBindSparse; GW.submit = vk.vkQueueSubmit; vk.vkQueueSubmit = gw_submit; vk.vkQueueBindSparse = gw_bind; VkSparseMemoryBind b = {0, 4096, VK_NULL_HANDLE, 0, 0};
+    for (int on = 1; on >= 0; on--) {
+        setenv("DM_VK_GEO_WAIT", on ? "1" : "0", 1); nxhost_env_changed();
+        for (int k = 0; k < 2; k++) { begin(); barrier(); submit(); GW.waits = 9; int ok = vka_geometry_queue(VK_NULL_HANDLE, &b, 1); T(ok && GW.waits == (uint64_t)on, "view %d after a submission, switch %d: queued %d, waits for the work before it %d", k, on, ok, (int)GW.waits); }
+    }
+    unsetenv("DM_VK_GEO_WAIT"); nxhost_env_changed(); begin(); barrier(); submit(); T(vka_queue_idle(), "the queue runs dry after the views");
+    vk.vkQueueSubmit = GW.submit; vk.vkQueueBindSparse = qb;
+}
+#endif
 static void g_views(void) {
     // One call that binds 40 textures
     { NVNtexture *t = TEX(NVN_FORMAT_RGBA8); for (int i = 0; i < W * H; i++) ((uint32_t *)(base + O_BUF))[i] = 0x336699CC; begin(); from_buf(t, NULL, 0, 0, 0, W, H, 1, 0); barrier(); uint64_t h = handle(t, NULL, nearest()), hs[40]; for (int i = 0; i < 40; i++) hs[i] = h;
@@ -1269,7 +1291,11 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setenv("DM_NVN_CONTROL_RECORDS", "1", 0); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"firstreport", g_firstreport}, {"texahead", g_texahead}, {"firstgroup", g_firstgroup}, {"rows", g_rows}, {"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"samplepos", g_samplepos}, {"points", g_points}, {"rateimage", g_rateimage}, {"coarsesurf", g_coarsesurf}, {"zeros", g_zeros}, {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
+        {"copies", g_copies}, {"clears", g_clears}, {"samplepos", g_samplepos}, {"points", g_points}, {"rateimage", g_rateimage}, {"coarsesurf", g_coarsesurf}, {"zeros", g_zeros},
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+        {"geowait", g_geowait},
+#endif
+        {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
