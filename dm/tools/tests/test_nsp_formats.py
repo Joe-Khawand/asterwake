@@ -86,14 +86,14 @@ def control(version):   # a Control NCA
     return fx.nca([fx.section(0, fx.romfs({'control.nacp': bytes(nacp)}))], fx.TID, 2)
 
 
-def archive(program, patch=False, version=0, others=None, shown=None):   # others: the application's other programs, {index: its NCA}; shown: the display version in its control data
+def archive(program, patch=False, version=0, others=None, shown=None, pages=()):   # others: the application's other programs, {index: its NCA}; shown: the display version in its control data
     digest = hashlib.sha256(program).digest()
     controls = [control(shown)] if shown else []
     tid = fx.TID + (0x800 if patch else 0)
     ext = struct.pack('<QII', fx.TID if patch else fx.TID + 0x800, 0, 0)
-    meta = fx.cnmt(tid, version, 0x81 if patch else 0x80, [(digest, program, 1)] + [(hashlib.sha256(p).digest(), p, 1, i) for i, p in (others or {}).items()] + [(hashlib.sha256(p).digest(), p, 3) for p in controls], ext)
+    meta = fx.cnmt(tid, version, 0x81 if patch else 0x80, [(digest, program, 1)] + [(hashlib.sha256(p).digest(), p, 1, i) for i, p in (others or {}).items()] + [(hashlib.sha256(p).digest(), p, 3) for p in controls] + [(hashlib.sha256(p).digest(), p, t) for t, p in pages], ext)
     meta = fx.nca([fx.section(1, fx.pfs0([('program.cnmt', meta)]))], tid, 1)
-    return [(hashlib.sha256(p).hexdigest()[:32] + '.nca', p) for p in [program, *(others or {}).values(), *controls]] + [(hashlib.sha256(meta).hexdigest()[:32] + '.cnmt.nca', meta)]
+    return [(hashlib.sha256(p).hexdigest()[:32] + '.nca', p) for p in [program, *(others or {}).values(), *controls, *(p for _, p in pages)]] + [(hashlib.sha256(meta).hexdigest()[:32] + '.cnmt.nca', meta)]
 
 
 def exefs(main, tid=fx.TID):
@@ -324,6 +324,29 @@ class Formats(fx.Base):
                 package = fx.nup.open_nup(self.convert(source, base=original))
                 for path, contents in [('exefs/main', b'updated main'), ('romfs/extra', b'new'), ('romfs/kept', common), ('romfs/last', b'changed')]:
                     self.assertEqual(package.read(package.node('update/65536/' + path)), contents)
+
+    def test_own_pages(self):
+        """The game's web pages and legal texts come along: an update's, else the base's; a damaged one only leaves the pages out"""
+        page = lambda text, tid=fx.TID, kind=3: fx.nca([fx.section(0, fx.romfs({'html-document/main.htdocs/index.html': text}))], tid, kind)
+        common = b'unchanged from base'.ljust(8192, b'!')
+        before = fx.section(0, fx.romfs({'kept': common, 'last': b'v0'}))
+        program = fx.nca([exefs(b'v0'), before], fx.TID, 0)
+        base = archive(program, pages=[(4, page(b'old')), (5, page(b'legal'))])
+        where = '/html-document/main.htdocs/index.html'
+        package, said = self.game(self.write('pages.nsp', fx.pfs0(base)))
+        self.assertEqual([package.read(package.node('base/' + d + where)) for d in ('html', 'legal')], [b'old', b'legal'])
+        self.assertEqual(package.read(package.node('base/romfs/last')), b'v0')
+        self.assertNotIn('left out', said)
+        patch = lambda pages: archive(patch_program(exefs(b'v1'), before[1], fx.romfs({'kept': common, 'last': b'v1'})), True, 65536, pages=pages)
+        for update, original, want in ([(4, page(b'new', fx.TID + 0x800))], base, {'html' + where: b'new', 'legal' + where: b'legal'}), ([], base, {'html' + where: b'old'}):
+            package, said = self.game(self.write('pages.nsp', fx.pfs0(patch(update) + original)))
+            for path, text in want.items():
+                self.assertEqual(package.read(package.node('update/65536/' + path)), text)
+        for wrong in page(b'x', kind=2), b'no content at all':
+            package, said = self.game(self.write('pages.nsp', fx.pfs0(archive(program, pages=[(4, wrong)]))))
+            self.assertEqual(package.read(package.node('base/romfs/last')), b'v0')
+            self.assertEqual([k[0] for k in package.children(package.node('base'))], ['exefs', 'romfs'])
+            self.assertIn('Pages (html)', said)
 
     def test_every_program(self):
         """The programs of an application import with it: one the update patches, one only the update has (a whole NCA), one the update leaves as it was. A program
