@@ -448,6 +448,14 @@ static void limit_schedule_check(void) {
 }
 
 int main(void) {
+    {   // a version without its profile names its own Unreal limit
+        module_t m = {0}; lock_t rows[4]; int missing;
+        strcpy(m.ue_cvar[0].name, "Project.FrameRateLimit"); m.ue_cvar[0].off = 0x100; m.n_ue_cvar = 1;
+        assert(!ue_rows(&m, rows, &missing) && missing);
+        setenv("DM_UE_FPS_CVAR", "Project.FrameRateLimit", 1);
+        assert(ue_rows(&m, rows, &missing) == 1 && !missing && rows[0].kind == FPS_F32);
+        unsetenv("DM_UE_FPS_CVAR");
+    }
     limit_schedule_check();
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { half_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { steps_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }

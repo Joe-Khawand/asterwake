@@ -682,8 +682,12 @@ final class SidePanel extends FrameLayout {
         return n;
     }
 
-    /** A version with a 60 fps main (Prefs.has60) changes to it, and back from it, at its next start */
-    private void note60(boolean wants) { if (Prefs.has60(game()) && wants != GameActivity.fps60Run) note(Tx.s(R.string.game_applies_at_the_next_start_3)); }
+    /** A version that needs a second main or another way to present for its 60 fps (VersionExtras.fps60) changes to it, and back from it, at its next start */
+    private void note60(boolean wants) {
+        if (!Prefs.has60(game()) || wants == GameActivity.fps60Run) return;
+        VersionExtras e = Profile.of(game()).extras;
+        if (e.main60 || e.fps60.contains("DM_PRESENT_INTERVAL")) note(Tx.s(R.string.game_applies_at_the_next_start_3));
+    }
 
     /** The running game's title ID (GameActivity's intent): the panel's settings are that game's own */
     private String game() { return String.valueOf(act.getIntent().getStringExtra("title_id")); }

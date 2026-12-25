@@ -80,10 +80,14 @@ def start(g, main):
     return 'touch' if g.get('op_mode', '') == 'handheld' and not g.values('perf_mode') and not g.values('graphics_scale') else ''
 
 
-def fps60(g, main):   # what a start at 60 fps passes the host, as the profile compiles it in; "hand": in handheld mode, where the profile needs its smaller picture to hold 60
-    if FPS60.get(main) != g.id: return ''
-    return ' '.join((['hand'] if main in SPEED else []) + ['DM_FPS_TARGET=60'] + (['DM_PRESENT_INTERVAL=display'] if g.get('present_interval', '') == 'display' else [])
-                    + (['DM_FPS_HOLD=off'] if g.get('fps_hold', '') == 'off' else []))
+def fps60(g, main):
+    """What a start at 60 fps passes the host, as the profile compiles it in, for a version its profile runs at 60: by patches (FPS60, "main": it needs that second main), by a frame
+    limit the host finds in the engine or knows for the build (hle_fpslock.c), or by presenting on every display tick. "hand": in handheld mode, whose smaller picture holds 60"""
+    patched, target, display = FPS60.get(main) == g.id, g.get('fps_target', '') == '60', g.get('present_interval', '') == 'display'
+    if g.values('fps_decouple') or not (patched or display or target and not g.values('fps_limit')): return ''   # (Nintendo's own frame controller is the host's in every game: sead_step)
+    return ' '.join((['hand'] if main in SPEED else []) + (['main'] if patched else []) + (['DM_FPS_TARGET=60'] if patched or target else []) + (['DM_PRESENT_INTERVAL=display'] if display else [])
+                    + ([f'DM_FPS_LIMIT={g.get("fps_limit", "")}'] if g.values('fps_limit') else []) + (['DM_FPS_HOLD=off'] if g.get('fps_hold', '') == 'off' else [])
+                    + ([f'DM_UE_FPS_CVAR={g.get("ue_fps_cvar", "")}'] if g.values('ue_fps_cvar') else []))
 
 
 def make():

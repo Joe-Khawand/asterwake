@@ -646,7 +646,7 @@ final class Prefs {
         if (v == null) of(c).edit().remove(gameKey("fps_cap", titleId)).commit();
         else of(c).edit().putInt(gameKey("fps_cap", titleId), v).commit();
     }
-    /** A version whose 60 fps is made by the preparation (VersionExtras.fps60): its default, as with a profile */
+    /** A version known to run at 60 fps where the game itself holds 30 (VersionExtras.fps60): its default, as with a profile */
     static boolean has60(String titleId) { Profile p = Profile.of(titleId); return p != null && p.extras != null && !p.extras.fps60.isEmpty(); }
     /** Such a version starts at 60 fps: the player picked no other rate, here or on the main screen (VersionExtras.starts60) */
     static boolean wants60(Context c, String titleId) {

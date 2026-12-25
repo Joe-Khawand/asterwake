@@ -392,12 +392,14 @@ static int target_row(const module_t *m, lock_t *out) {
 
 // The Unreal rows of this main: the profile's frame-limit variable and the present intervals, at the objects the rewriter found, and the engine's fixed frame rate on GEngine (0 rows:
 // not an Unreal main). *missing: an Unreal main (the rewriter found some of its variables) without the profile's frame-limit variable
+// (DM_UE_FPS_CVAR: the launcher names it for a version without its profile, VersionExtras.java fps60)
+static const char *ue_fps_cvar(void) { const char *e = getenv("DM_UE_FPS_CVAR"); return e && *e ? e : DM_GAME_UE_FPS_CVAR; }
 static int ue_rows(const module_t *m, lock_t *out, int *missing) {
     static char what[4][48]; int n = 0, have = 0;
     if (m->ue_fixed_ptr && m->ue_fixed_flag)
         out[n++] = (lock_t){ "", "Unreal fixed frame rate (GEngine->FixedFrameRate)", m->ue_fixed_ptr, m->ue_fixed_field, FPS_F32, 1, 0, 0, {0}, m->ue_fixed_flag };
     for (int k = 0; k < m->n_ue_cvar && n < 4; k++) {
-        const char *name = m->ue_cvar[k].name; int fps = !strcmp(name, DM_GAME_UE_FPS_CVAR);
+        const char *name = m->ue_cvar[k].name; int fps = !strcmp(name, ue_fps_cvar());
         if (!fps && strcmp(name, "rhi.SyncInterval") && strcmp(name, "nvn.SyncInterval")) continue;
         have |= fps; snprintf(what[n], sizeof what[n], "Unreal %s", name);
         out[n] = (lock_t){ "", what[n], m->ue_cvar[k].off + 0x10, 0, fps ? FPS_F32 : VSYNCS_I32, 2, 0 }; n++;
@@ -1114,7 +1116,7 @@ void dm_fps_lock_tick(void) {
         pthread_once(&g_found, lock_find);
         if (!nrow && !nier && !fb.n && !uq.base && !sk.n && !ue_missing) { state = -1; return; }
         int t = dm_fps_target();
-        if (t && ue_missing) LOG("[RED] main: Unreal %s not found by the rewriter (ue_cvar.py NAMES; game profile ue_fps_cvar): the game's own frame limit stays", DM_GAME_UE_FPS_CVAR);
+        if (t && ue_missing) LOG("[RED] main: Unreal %s not found by the rewriter (ue_cvar.py NAMES; game profile ue_fps_cvar): the game's own frame limit stays", ue_fps_cvar());
         if (!nrow && !nier && !fb.n && !uq.base && !sk.n) { state = -1; return; }
         state = 0;
     }

@@ -98,7 +98,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private volatile AudioDeviceCallback route;
     private boolean routeReady;
 
-    static boolean fps60Run;   // this process's game started from its 60 fps main (Prefs.wants60)
+    static boolean fps60Run;   // this process's game started at its version's 60 fps (Prefs.wants60)
     static boolean hostPacedRun;   // this process's game started host-paced (Prefs.hostCapped): the in-game panel's 60 fps is then the host's limit of 60, not none. Static: a screen recreated after the start (the Thor's displays) runs no start() of its own
     private boolean movedToTop;   // this instance only handed its start to the top screen (ThorLowerScreen.moveToTop): nothing of its own to release
 
@@ -739,8 +739,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (Prefs.fpsLocker(this, id)) env.add("DM_FPSLOCKER=1");
         int cap = Prefs.fpsCap(this, id);   // the game's own frame rate cap (its in-game panel, its Game settings), else the main screen's (unset: the profile's fps_target)
         hostPacedRun = !fps60Run && Prefs.hostCapped(this, id);
-        if (fps60Run) {   // the version's own 60 fps: its second main and what that needs of the host
-            env.add("DM_PATCH_VARIANT=fps60"); env.addAll(Arrays.asList(tuned.fps60.split(" ")));
+        if (fps60Run) {   // the version's own 60 fps: its second main, where it needs one, and what that needs of the host
+            if (tuned.main60) env.add("DM_PATCH_VARIANT=fps60");
+            env.addAll(Arrays.asList(tuned.fps60.split(" ")));
         } else if (Prefs.fpsProfile(id)) {
             env.add("DM_FPS_TARGET=0");
             env.add("DM_FPS_LIMIT=" + Prefs.paceCap(this, id));
