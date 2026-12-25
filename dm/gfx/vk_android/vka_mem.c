@@ -58,6 +58,7 @@ typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; VkDeviceAdd
     uint32_t head; int join_fd; void *join_map;
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
     VkDeviceSize allocation;
+    uint64_t serial;   // names this placement for good (sg_insert): handles and addresses are used again
 #endif
 } seg_t;
 static seg_t *g_sg; static int g_nsg, g_sgcap;   // sorted by lo, disjoint
@@ -86,9 +87,12 @@ static int sg_find(uintptr_t a) {   // the last segment with lo <= a, or -1; cal
     return hit;
 }
 static void sg_insert(const seg_t *s) {   // caller holds g_rw for writing
-    atomic_fetch_add(&g_sg_gen, 1);
+    uint64_t serial = atomic_fetch_add(&g_sg_gen, 1) + 1; (void)serial;
     if (g_nsg == g_sgcap) { g_sgcap = g_sgcap ? g_sgcap * 2 : 64; g_sg = realloc(g_sg, (size_t)g_sgcap * sizeof *g_sg); }
     int i = sg_find(s->lo) + 1; memmove(&g_sg[i + 1], &g_sg[i], (size_t)(g_nsg - i) * sizeof *g_sg); g_sg[i] = *s; g_nsg++;
+#if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
+    g_sg[i].serial = serial;
+#endif
 }
 
 // ---------- Swaps and the threads that meet them ----------
@@ -1424,6 +1428,7 @@ typedef struct {
     VkBuffer buf;
     int gaps;   // mapped pages without placed memory were left unbound: storage views only
     uint64_t made;   // the frame it was made in
+    uint64_t key;    // what it was bound to (geo_translate); 0: not known, or no longer so
 } geo_view;
 enum { GEO_STORAGE = 2, GEO_KINDS };   // the `index` argument below: 0 vertex, 1 index, 2 storage
 // Each reference corresponds to one registered retirement or a registration
@@ -1435,7 +1440,7 @@ typedef struct { geo_view v; unsigned refs; } geo_link;
 typedef struct { VkBuffer buf; uint64_t bytes; geo_link *slot; } geo_resource;
 static geo_link geo_links[64];
 static pthread_mutex_t geo_mu = PTHREAD_MUTEX_INITIALIZER;
-static uint64_t geo_active, geo_peak, geo_shared, geo_untracked, geo_fresh, geo_active_bytes;
+static uint64_t geo_active, geo_peak, geo_shared, geo_untracked, geo_fresh, geo_active_bytes, geo_kept, geo_differs;
 static const char *const geo_reasons[] = {"bound", "page-change", "placement-change", "pool-change",
         "reservation", "retirement", "segment-gap", "missing-storage", "unsupported-storage", "placement-range", "bind-limit", "run-budget",
         "budget", "allocation", "empty", "extent", "physical-page", "address-space", "buffer",
@@ -1460,6 +1465,27 @@ static int geo_current(geo_view *c) {
     return c->segments == vka_mem_gen() && c->fin == nvn_pool_fin() &&
            (c->pages == nvn_sparse_gen() || nvn_geometry_disjoint(c->lo, c->hi, &c->pages));
 }
+static int geo_same(geo_view *c, int try);
+// The version counters move with every pool the game maps, places or frees, wherever it lies, and a view made again costs 4 to 8 ms: PRAGMATA lost up to 0.3 s in one frame
+// while it loaded. So the views in [lo, hi) that look out of date are compared with the memory of now, and stay when it is still what they were bound to.
+// try: never waits for the segment table (the completion thread, whose fences a placement may wait for). Called without geo_mu
+static void geo_refresh(uint64_t lo, uint64_t hi, int idle, int try) {
+    if (!VKA_ENV("DM_VK_GEO_SAME", 1)) return;
+    pthread_mutex_lock(&geo_mu);
+    for (unsigned i = 0; i < sizeof geo_links / sizeof *geo_links; ++i) {
+        geo_link *s = &geo_links[i];
+        if (!s->v.buf || !s->v.key || (idle && s->refs) || s->v.lo > lo || s->v.hi < hi || geo_current(&s->v)) continue;
+        geo_view c = s->v;
+        ++s->refs;   // stays while it is looked at
+        pthread_mutex_unlock(&geo_mu);
+        int same = geo_same(&c, try);
+        pthread_mutex_lock(&geo_mu);
+        --s->refs;
+        if (same > 0) { s->v.pages = c.pages; s->v.segments = c.segments; s->v.fin = c.fin; ++geo_kept; }
+        else if (!same) { s->v.key = 0; ++geo_differs; }
+    }
+    pthread_mutex_unlock(&geo_mu);
+}
 // Drops the idle views whose memory changed, which would pin what the game freed, and the ones used longest ago beyond `keep`.
 // Idle views take no more than half of the address space: sparse images need it too. Destroying takes milliseconds: outside the lock
 enum { GEO_IDLE = 32 };
@@ -1467,6 +1493,7 @@ static void geo_sweep(int keep) {
     enum { N = sizeof geo_links / sizeof *geo_links };
     VkBuffer dead[N]; uint64_t bytes = 0; int n = 0;
     if (vks_va_free() < V.props.limits.sparseAddressSpaceSize / 2) keep = 0;
+    if (keep) geo_refresh(UINT64_MAX, 0, 1, 1);
     pthread_mutex_lock(&geo_mu);
     for (;;) {
         geo_link *drop = NULL; int idle = 0, stale = 0;
@@ -1488,11 +1515,11 @@ void vka_geometry_stats(uint64_t frame) {
     geo_sweep(GEO_IDLE);
     pthread_mutex_lock(&geo_mu);
     uint64_t active = geo_active, peak = geo_peak, bytes = geo_active_bytes;
-    uint64_t shared = geo_shared, fresh = geo_fresh, untracked = geo_untracked;
+    uint64_t shared = geo_shared, fresh = geo_fresh, untracked = geo_untracked, kept = geo_kept, differs = geo_differs;
     pthread_mutex_unlock(&geo_mu);
-    VLOG("geometry lifetime frame %llu fresh %llu reused %llu active %llu peak %llu virtual %llu untracked %llu",
+    VLOG("geometry lifetime frame %llu fresh %llu reused %llu active %llu peak %llu virtual %llu untracked %llu; out of date by the counters: kept %llu, really changed %llu (DM_VK_GEO_SAME)",
          (unsigned long long)frame, (unsigned long long)fresh, (unsigned long long)shared,
-         (unsigned long long)active, (unsigned long long)peak, (unsigned long long)bytes, (unsigned long long)untracked);
+         (unsigned long long)active, (unsigned long long)peak, (unsigned long long)bytes, (unsigned long long)untracked, (unsigned long long)kept, (unsigned long long)differs);
     VLOG("geometry changes frame %llu pages %llu placements %llu refreshed %llu retry-bound %llu retry-changing %llu retry-rejected %llu last %llu disjoint %llu",
         (unsigned long long)frame, geo_total("page-change"), geo_total("placement-change"),
         geo_total("placement-refresh"), geo_total("retry-bound"), geo_total("retry-changing"), geo_total("retry-rejected"), geo_total("retry-last"),
@@ -1549,12 +1576,12 @@ static void geo_release(void *copy) {
 static int geo_retain(geo_view *v, int index) {
     uint64_t f = v->fence;
     geo_resource res = {0};
+    geo_refresh(v->lo, v->hi, 0, 0);
     pthread_mutex_lock(&geo_mu);
     for (unsigned i = 0; i < sizeof geo_links / sizeof *geo_links; ++i) {
         geo_link *s = &geo_links[i];
         geo_view *c = &s->v;
-        if (!c->buf || c->fence >= f || !geo_current(c) ||
-            c->pages != v->pages || c->segments != v->segments || c->fin != v->fin ||
+        if (!c->buf || c->fence > f || !geo_current(c) || c->fin != v->fin ||   // (the caller checks the versions it gets again: geo_changed)
             c->lo > v->lo || c->hi < v->hi || (c->gaps && index != GEO_STORAGE)) continue;
         *v = *c;
         v->fence = f;
@@ -1580,10 +1607,12 @@ static int geo_retain(geo_view *v, int index) {
 }
 // Only ordinary non-dedicated allocations whose original bind succeeded.
 // A mapped page without a complete placement must never become a zero hole.
-static int geo_translate(uint64_t (*rows)[3], int nr, VkSparseMemoryBind *binds, unsigned *count, const char **reason, uint64_t *generation, int *gaps) {
+static int geo_translate(uint64_t (*rows)[3], int nr, VkSparseMemoryBind *binds, unsigned *count, const char **reason, uint64_t *generation, int *gaps, uint64_t *key, int try) {
     int ok = 1;
+    uint64_t h = 1;
     *reason = "placement";
-    pthread_rwlock_rdlock(&g_rw);
+    if (!try) pthread_rwlock_rdlock(&g_rw);
+    else if (pthread_rwlock_tryrdlock(&g_rw)) return 0;
     // This is the first read of physical placements for a fresh view. A
     // writer may have finished while the virtual rows were being collected.
     *generation = vka_mem_gen();
@@ -1606,10 +1635,13 @@ static int geo_translate(uint64_t (*rows)[3], int nr, VkSparseMemoryBind *binds,
             if (((off | n) & 4095) || off > s->allocation || n > s->allocation - off) { *reason = "placement-range"; ok = 0; break; }
             if (*count >= GEO_BIND_MAX) { *reason = "bind-limit"; ok = 0; break; }
             binds[(*count)++] = (VkSparseMemoryBind){dest, n, s->mem, off, 0};
+            const uint64_t part[] = {dest, n, off, s->serial};
+            for (int k = 0; k < 4; ++k) { h = (h ^ part[k]) * 0x9e3779b97f4a7c15ull; h ^= h >> 29; }
             dest += n; p += n; left -= n;
         }
     }
     pthread_rwlock_unlock(&g_rw);
+    *key = h ? h : 1;
     return ok;
 }
 static void geo_notice(const char *reason, int index, uint64_t bytes, uint64_t mapped, int runs, unsigned binds) {
@@ -1622,6 +1654,24 @@ static void geo_notice(const char *reason, int index, uint64_t bytes, uint64_t m
         VLOG("geometry view %s #%llu %s bytes %llu mapped %llu runs %d binds %u sparse %d placed %d fd %d",
              ((const char *[]){"vertex", "index", "storage"})[index], (unsigned long long)k, reason, (unsigned long long)bytes,
              (unsigned long long)mapped, runs, binds, V.sparse_geom, V.placed, V.fd_alias);
+}
+// 1: the memory of now is what the view was bound to, and it has the versions of now; 0: it is not; -1: not known, something changed meanwhile
+static int geo_same(geo_view *c, int try) {
+    uint64_t (*rows)[3] = malloc(GEO_BIND_MAX * sizeof *rows), mapped, key;
+    VkSparseMemoryBind *binds = malloc(GEO_BIND_MAX * sizeof *binds);
+    int same = -1;
+    for (int attempt = 0; rows && binds && same < 0 && attempt < 3; ++attempt) {
+        const char *reason; unsigned count = 0; int gaps = 0;
+        uint64_t pages = nvn_sparse_gen(), fin = nvn_pool_fin(), segments = vka_mem_gen();
+        int nr = nvn_geometry_walk(c->lo, c->hi - c->lo, rows, GEO_BIND_MAX, &mapped);
+        int ok = nr > 0 && geo_translate(rows, nr, binds, &count, &reason, &segments, &gaps, &key, try);
+        if (pages != nvn_sparse_gen() || fin != nvn_pool_fin() || segments != vka_mem_gen()) continue;
+        if (nr > 0 && !ok && !strcmp(reason, "placement")) break;   // the table was busy
+        same = ok && key == c->key && gaps == c->gaps;
+        if (same) { c->pages = pages; c->fin = fin; c->segments = segments; }
+    }
+    free(rows); free(binds);
+    return same;
 }
 // last: a view made whole from one snapshot is used though the game changed something since (geo_last); only a lost reservation still counts
 static const char *geo_unfit(geo_view *v, int last) {
@@ -1646,7 +1696,7 @@ static VkBuffer geo_create(geo_view *v, int index, int last) {
     binds = malloc(GEO_BIND_MAX * sizeof *binds);
     if (!binds) goto out;
     uint64_t translated;
-    if (!geo_translate(rows, nr, binds, &count, &reason, &translated, index == GEO_STORAGE ? &v->gaps : NULL)) goto out;
+    if (!geo_translate(rows, nr, binds, &count, &reason, &translated, index == GEO_STORAGE ? &v->gaps : NULL, &v->key, 0)) goto out;
     // Adopt only the version used for every bind under the same read lock.
     // Later changes and the original page, pool and fence checks still apply.
     if (translated != v->segments) {

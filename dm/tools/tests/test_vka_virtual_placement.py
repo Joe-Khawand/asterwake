@@ -48,7 +48,7 @@ static void device(int turnip, int sparse, int remap, int fd) {
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER, g_pl = PTHREAD_MUTEX_INITIALIZER, g_pendmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_lzcv = PTHREAD_COND_INITIALIZER, g_pendcv = PTHREAD_COND_INITIALIZER;
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
-typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; int refs, fd_alias; uint32_t head; VkDeviceSize allocation; } seg_t;
+typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; int refs, fd_alias; uint32_t head; VkDeviceSize allocation; uint64_t serial; } seg_t;
 static seg_t g_sg[8]; static int g_nsg;
 static uint64_t vka_mem_gen(void) { return 1; }
 static int lock_whole(void) { return 0; }
@@ -106,8 +106,8 @@ static void pools(void) {
     for (int i = 0; i < 3; i++) g_pool[i] = (pool_ent){(i + 1) * 64 * M, 4 * M, .lazy = 1, .id = i + 1};
 }
 static int bindable(void) {   // the two physical pools as one view, in the other order
-    uint64_t rows[2][3] = {{0, 128 * M, 4 * M}, {4 * M, 64 * M, 4 * M}}, gen; VkSparseMemoryBind b[GEO_BIND_MAX]; unsigned n = 0; const char *why;
-    return vka_geometry_capable() && geo_translate(rows, 2, b, &n, &why, &gen, NULL) && n == 2 && b[0].memory == g_sg[1].mem && b[1].resourceOffset == 4 * M;
+    uint64_t rows[2][3] = {{0, 128 * M, 4 * M}, {4 * M, 64 * M, 4 * M}}, gen, key; VkSparseMemoryBind b[GEO_BIND_MAX]; unsigned n = 0; const char *why;
+    return vka_geometry_capable() && geo_translate(rows, 2, b, &n, &why, &gen, NULL, &key, 0) && n == 2 && b[0].memory == g_sg[1].mem && b[1].resourceOffset == 4 * M;
 }
 static void demand(void) { pools(); NEED_VIRTUAL(64 * M, 65536); NEED_VIRTUAL(128 * M, 65536); mtl_pool_need((void *)(192 * M), 256, "a buffer"); assert(g_nsg == 3); }
 static int queued(int k) { segvec v = {malloc(sizeof(seg_t)), 1, 1}; v.s[0] = g_sg[k]; const char *no = give_enqueue(&v, 1); if (no) free(v.s); return !no; }
