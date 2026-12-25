@@ -311,8 +311,12 @@ static int reclaimed;
         code += hdr[start:hdr.index("\n}", start) + 2]
         start = hdr.index("typedef struct { uintptr_t lo, hi; uint64_t off; } vkfb_piece;")
         code += hdr[start:hdr.index("\n}", hdr.index("static inline int vkfb_take(", start)) + 2]
+        start = hdr.index("enum { VKFB_NOTES")
+        code += "\n" + hdr[start:hdr.index("\n", hdr.index("static inline int vkfb_noted(", start))]
         code += r"""
 static vkfb_tab g_fb, g_fbk;
+static vkfb_notes g_fb_notes;
+#define fb_cut(...) (punched++)   // (its thread needs the phone's kernel: sync_file_range)
 #define vkfb_alloc(...) (allocations++,0)
 #define pthread_mutex_lock(m) assert(!(*(m))++)
 #define pthread_mutex_unlock(m) assert((*(m))-- == 1)
@@ -458,6 +462,8 @@ int main(void) {
     deny_malloc = table_fail = 1;
     fb_placed(lo, lo + 24 * VKFB_PG);
     assert(!g_fb.n && punched == 24 && !g_fbmu);
+    for (int i = 0; i < 24; i++) assert(vkfb_noted(&g_fb_notes, lo+i*VKFB_PG, lo+(i+1)*VKFB_PG));   // each is left alone from now on
+    assert(!vkfb_noted(&g_fb_notes, lo, lo + 2 * VKFB_PG));
     free(g_fb.p);
 }
 """
