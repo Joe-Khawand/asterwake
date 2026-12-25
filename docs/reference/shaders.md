@@ -1479,6 +1479,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game): 201 of the 227 vertex shaders of its phone library that bind the pool table (13,882 loads; the other 26 have more than one block in `main`).
 - **Open:** not compared bit for bit on the GPU (the picture of the recorded stretch differs from the baseline's as two baseline launches differ). Not measured on Qualcomm's driver, where nothing is known to hoist the entry search out of the vertex path. The search still runs once a draw: a host that handed each draw its pointers' entries would remove it (about 3 ms more at the market, an estimate). The 26 modules with control flow in `main`, and pixel and compute shaders, are not rewritten. 44 other vertex shaders cost more than 20 µs a draw at the market (179 draws, 7.3 ms; not looked at).
 
+### Half words and bytes written to a storage buffer
+
+- **Symptom:** none in the picture; time. The translator only has 32-bit words in storage buffers, so each 16- or 8-bit write is a helper function: an atomic read, a bit field insert and a compare-exchange, again while another lane was faster.
+- **Fix:** general, at run time (`vka_spv_narrow`, `dm/gfx/vk_android/vka_spv_narrow.inc`, `DM_VK_NARROW`, restart, default 0 until measured on a device): the helper's body becomes one store through a second view of the same buffer with 16- or 8-bit elements. Needs `storageBuffer16BitAccess` / `storageBuffer8BitAccess`. Only helpers of exactly that form change; the same loops on workgroup memory stay.
+- **Difference:** an odd address of a half word is rounded down, where the loop wrote across the bytes. The console faults on such a write.
+- **Checked:** Turnip's compiler, a light tile program with 48 such writes: 3,920 to 2,562 instructions, 57 to 9 loops, estimated wait for memory 8,215 to 163 cycles. Same results on lavapipe wherever no two lanes write one place. Not timed on a device yet.
+
 ### Storage buffer words read one at a time on Turnip
 
 - **Symptom:** (Android, Turnip) a shader that reads structures from storage buffers, such as a full-screen lighting shader over a list of lights, makes one fetch for each word.

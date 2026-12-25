@@ -419,6 +419,7 @@ static int init_once(void) {
     V.image_cube_array = f2.features.imageCubeArray;
     V.cube_views = VKA_ENV("DM_VK_CUBE_VIEWS", 0);
     V.pc_merge = merge && f8.maintenance8;
+    V.store_sizes = (f11.storageBuffer16BitAccess ? 16 : 0) | (f12.storageBuffer8BitAccess ? 8 : 0);   // (enabled with the rest of f11 and f12)
     V.int64 = f2.features.shaderInt64;   // (enabled with the rest of f2) 0 on Qualcomm's 512.676 (Adreno 740): vka_shader.c csm_i64
     V.image_atomic64 = 0;
     if (x_image64 && V.int64 && fimage64.shaderImageInt64Atomics) {
