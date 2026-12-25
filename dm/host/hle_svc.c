@@ -223,6 +223,13 @@ static uint64_t core_mask(void) {
     if (!atomic_exchange(&kept, m)) LOG("the game asked which cores it may use: its file says %#llx%s, answered %#llx", (unsigned long long)file, file ? "" : " (not known)", (unsigned long long)m);
     return m;
 }
+// The thread priorities the process may use, one bit each, also from main.npdm (DM_NPDM_PRIO, DumpLayout.npdmEnv). The host answered 0, no priority at all: a program that picks a priority
+// out of this mask, as Red Dead Redemption picks a core, found none. Without the file: 28 to 59, what nn::os gives applications (its priorities 0 to 31)
+static uint64_t priority_mask(void) {
+    const char *said = getenv("DM_NPDM_PRIO");
+    uint64_t file = said ? strtoull(said, NULL, 0) : 0;
+    return file && !(file & 0xF) ? file : UINT64_C(0x0FFFFFFFF0000000);   // the kernel refuses a program with one of its own priorities, 0 to 3
+}
 enum { I_CoreMask=0, I_PriorityMask=1, I_AliasAddr=2, I_AliasSize=3, I_HeapAddr=4, I_HeapSize=5,
        I_TotalMem=6, I_UsedMem=7, I_DebuggerAttached=8, I_ResourceLimit=9, I_IdleTick=10, I_RandomEntropy=11,
        I_AslrAddr=12, I_AslrSize=13, I_StackAddr=14, I_StackSize=15, I_SysResTotal=16, I_SysResUsed=17,
@@ -788,6 +795,18 @@ HLE_FORCE("_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_EPvm", "the SDK allocato
     if (!f) atomic_store(&sdk, f = guest_sym("_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_EPvm"));
     return alloc_phy((int (*)(void *, void *, size_t))f, heap, p, n, now_ns());
 }
+// QueryMemory outside the guest's block. The end of the address space: 39 bits, as an application's on the console; a host that places the block or a module higher (48 bits) ends there
+static void module_range(const module_t *m, uint64_t *b, uint64_t *e) { *b = (uint64_t)m->base + (m->patch_off < 0 ? (uint64_t)m->patch_off : 0); *e = (uint64_t)m->base + m->size; }
+static uint64_t outside_end(void) {
+    uint64_t top = (uint64_t)g_as + g_reserve, ssz, stack;
+    for (int i = 0; i < g_nmod; i++) { uint64_t b, e; module_range(&g_mod[i], &b, &e); if (e > top) top = e; }
+    plat_thread_stack(&stack, &ssz); if (stack > top) top = stack;
+    return top <= UINT64_C(1) << 39 ? UINT64_C(1) << 39 : UINT64_C(1) << 48;
+}
+static void outside_gap(uint64_t addr, uint64_t b, uint64_t e, uint64_t *lo, uint64_t *hi) {   // cut the free run around addr at the range [b, e)
+    if (e <= addr && e > *lo) *lo = e;
+    if (b > addr && b < *hi) *hi = b;
+}
 uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
     { void hlecount_svc(int); hlecount_svc(num); }   // DM_HLECOUNT: svc counts by number
     mem_init();
@@ -821,9 +840,13 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         regs[0] = 0; regs[1] = (uint64_t)g_heap; return 0;
     }
     case 0x02: case 0x03: { // Permission/attribute stubs must not modify a borrowed source.
-        uint64_t addr = regs[0], size = regs[1];
+        uint64_t addr = regs[0], size = regs[1]; uint32_t w2 = (uint32_t)regs[2], w3 = (uint32_t)regs[3];
+        // Arguments in the kernel's order (Atmosphère kern_svc_memory.cpp). Unknown attribute bits pass: a Switch 2 may define more
+        uint32_t bad = addr & 0xfff ? 0xCC01 : !size || size & 0xfff ? 0xCA01 : size > UINT64_MAX - addr ? 0xD401
+                     : num == 0x02 ? (w2 == 0 || w2 == 1 || w2 == 3 ? 0 : 0xD801) : (w2 | w3) != w2 ? 0xE801 : 0;
+        if (bad) { static _Atomic int nl; if (atomic_fetch_add(&nl, 1) < 8) LOG("SetMemory%s refused as Horizon does (%#x): %#llx +%#llx, %#x %#x", num == 2 ? "Permission" : "Attribute", bad, (unsigned long long)addr, (unsigned long long)size, w2, w3); regs[0] = bad; return 0; }
         pthread_mutex_lock(&g_map_lock);
-        int busy = size > UINT64_MAX - addr || (size && map_source_busy(addr, size));
+        int busy = map_source_busy(addr, size);
         pthread_mutex_unlock(&g_map_lock);
         regs[0] = busy ? 0xD401 : 0; return 0;
     }
@@ -931,7 +954,18 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
             uint64_t top, ssz; plat_thread_stack(&top, &ssz);
             if (addr < top && addr >= top - ssz) { base = top - ssz; size = ssz; state = 0xB/*Stack*/; perm = 3; }
             // Other host memory: report "free, no permissions" (the 4 KiB page around it) as Horizon does for unmapped addresses. It used to report Code+RX, and GetExceptionInfo walking back from main merged on through host memory down to 0
-            else { base=addr & ~0xFFFull; size=0x1000; state=0/*Free*/; perm=0; } }
+            // It used to be one free 4 KiB page at a time, so a program that walks its whole address space did not come to an end: a free run now reaches to the known ranges beside it,
+            // and past the address space's end there is one inaccessible range up to 2^64 (KPageTableBase::QueryInfo)
+            else {
+                uint64_t lo = 0, hi = outside_end();
+                if (addr >= hi) { base = hi; size = 0 - hi; state = 0x10/*Inaccessible*/; perm = 0; }
+                else {
+                    outside_gap(addr, (uint64_t)g_as, (uint64_t)g_as + g_reserve, &lo, &hi);
+                    outside_gap(addr, top - ssz, top, &lo, &hi);
+                    for (int i = 0; i < g_nmod; i++) { uint64_t b, e; module_range(&g_mod[i], &b, &e); outside_gap(addr, b, e, &lo, &hi); }
+                    base = lo; size = hi - lo; state = 0/*Free*/; perm = 0;
+                }
+            } }
         map_source_query(addr, &base, &size, &attr, &perm);
         pthread_mutex_unlock(&g_map_lock);
         if (mi) {
@@ -944,8 +978,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
     }
     case 0x2C: case 0x2D: {  // MapPhysicalMemory / UnmapPhysicalMemory(addr, size): only allowed inside the alias region (used by the SDK's VammManager)
         uintptr_t a = regs[0]; size_t size = regs[1];
-        if (!size || ((a | size) & 0xfff) || !memory_contains((uintptr_t)g_alias, g_alias_cap, a, size)) {
-            LOG("SVC %#x outside the alias region %p+%#zx", num, (void *)a, size); regs[0] = 0xD401; return 0;
+        uint32_t bad = a & 0xfff ? 0xCC01 : !size || size & 0xfff ? 0xCA01 : 0;   // InvalidAddress, InvalidSize (kern_svc_physical_memory.cpp)
+        if (bad || !memory_contains((uintptr_t)g_alias, g_alias_cap, a, size)) {
+            LOG("SVC %#x outside the alias region %p+%#zx", num, (void *)a, size); regs[0] = bad ? bad : 0xDC01 /*InvalidMemoryRegion*/; return 0;
         }
         pthread_mutex_lock(&g_map_lock);
         // The SDK extends committed windows across borrowed stack sources
@@ -1042,6 +1077,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         _exit(42);
     }
     case 0x1E: guest_clock_read_wait(); regs[0] = 0; regs[1] = guest_ticks(); return 0;   // GetSystemTick
+    case 0x24: regs[0] = 0; regs[1] = 0x51 /* the first process number the kernel gives to one that is not its own */; return 0;   // GetProcessId; it left the caller's x1
     case 0x27: {  // OutputDebugString(str, len)
         if (g_flag.dbg) fprintf(stderr, "[guest] %.*s\n", (int)regs[1], (char *)regs[0]);
         regs[0] = 0; return 0;
@@ -1050,7 +1086,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         uint64_t id = regs[1], v = 0;
         switch (id) {
         case I_CoreMask: v = core_mask(); break;
-        case I_PriorityMask: v = 0; break;
+        case I_PriorityMask: v = priority_mask(); break;
         case I_AliasAddr: v = (uint64_t)g_alias; break;   case I_AliasSize: v = g_alias_cap; break;
         case I_HeapAddr:  v = (uint64_t)g_heap;  break;   case I_HeapSize:  v = g_heap_cap;  break;
         case I_AslrAddr:  v = (uint64_t)g_as;    break;   case I_AslrSize:  v = g_reserve;   break;
@@ -1091,9 +1127,14 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // The kernel's page size (Switch 2 SDKs): nn::ro::ProtectRelro takes it as the alignment of the RELRO bounds (value − 1 as a mask, 0 aborts), the VammManager maps that much up front.
         // Horizon's pages are 4 KB, the alignment of every module's segments (Donkey Kong Bananza)
         case I_PageSize: v = 0x1000; break;
-        // Horizon's other types (Atmosphère kern_svc_info.cpp), answered 0 as before they were named: no thread tick count, no SVC permission bits, no I/O region, and no extra alias
+        // Horizon's other types (Atmosphère kern_svc_info.cpp), answered 0 as before they were named: no SVC permission bits, no I/O region, and no extra alias
         // region size (SDK 18 and later ask for it; only a process created with the extra-size flag has one)
-        case I_ThreadTickCount: case I_IsSvcPermitted: case I_IoRegionHint: case I_AliasExtraSize: v = 0; break;
+        case I_ThreadTickCount: case 0xF0000002: {   // how long a thread has run (0xF0000002: its number before system 13); subtype -1 on every core, else on that one
+            int64_t dm_thread_ticks(uint32_t h, uint64_t core, uint32_t *res); uint32_t res = 0;
+            v = (uint64_t)dm_thread_ticks((uint32_t)regs[2], regs[3], &res); if (res) { regs[0] = res; return 0; }
+            break;
+        }
+        case I_IsSvcPermitted: case I_IoRegionHint: case I_AliasExtraSize: v = 0; break;
         // The Switch 2's remote region: nnosInitialize builds nn::os::detail::RemoteRegionManager's address space allocator over [type 29, type 29 + type 30), and
         // nn::os::GetRemoteMemoryUsage returns types 31 and 32. The SDK's only user is the GPU driver's boot (nv::InitializeGraphics → nn::gs::sdk::BootGraphicsSystem →
         // BootWithRemoteMemory), which the host's own nv::InitializeGraphics replaces (dm/gfx/hle_nv.c), so the process has no remote region and no remote memory (Donkey Kong Bananza)

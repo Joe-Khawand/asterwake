@@ -25,6 +25,7 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_oe $(QUIET)
 	$(B)/t_friends
 	$(B)/t_err
+	$(B)/t_window_test
 	$(B)/t_fs $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_fs_commit_list
 	$(B)/t_thread_leak
@@ -62,6 +63,7 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_bigstack
 	$(B)/t_condvar
 	$(B)/t_arbitrate_lock
+	$(B)/t_thread_answers
 	$(B)/t_condvar_old
 	$(B)/t_pollwait
 	$(B)/t_preempt
@@ -414,12 +416,17 @@ $(B)/t_time: t_time.c ../hle_time.c ../hle_net.c ../hle_table.c ../hle.h ../dm.h
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_time.c ../hle_table.c
 $(B)/t_oe: t_oe.c ../hle_oe.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_oe.c ../hle_bigstack.c
-run: $(B)/t_err
+run: $(B)/t_err $(B)/t_window_test
+$(B)/t_window_test: t_window_test.c ../window_test.c ../hle_swkbd.c ../hle_err.c ../hle.h ../dm.h ../front.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_window_test.c ../hle_swkbd.c ../hle_err.c
 $(B)/t_err: t_err.c t_err_stub.c ../hle_err.c ../hle.h ../dm.h ../front.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_err.c t_err_stub.c
 run: $(B)/t_friends
 $(B)/t_friends: t_friends.c ../hle_friends.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_friends.c
+run: $(B)/t_thread_answers
+$(B)/t_thread_answers: t_thread_answers.c t_condvar_stub.c ../hle_thread.c ../thread.c ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -DDM_TEST_THREAD_ENTER -DDM_TEST_REAL_THREAD -I.. $(GINC) -o $@ t_thread_answers.c t_condvar_stub.c ../thread.c
 run: $(B)/t_arbitrate_lock
 $(B)/t_arbitrate_lock: t_arbitrate_lock.c t_condvar_stub.c ../hle_thread.c ../thread.c ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -DDM_TEST_THREAD_ENTER -DDM_TEST_REAL_THREAD -I.. $(GINC) -o $@ t_arbitrate_lock.c t_condvar_stub.c ../thread.c

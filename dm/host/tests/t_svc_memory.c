@@ -46,6 +46,8 @@ uint64_t now_ns(void) { return 0; }
 uint64_t guest_ticks(void) { return 0; }
 uint64_t dm_entropy64(void) { return 0; }
 int thr_limit_used(void) { return 0; }
+void dm_thread_host_spawn(int on) { (void)on; }
+int64_t dm_thread_ticks(uint32_t h, uint64_t core, uint32_t *res) { *res = h == 0xFFFF8000u && core == UINT64_MAX ? 0 : 0xE401; return 1920; }   // t_thread_answers has the real one
 int dm_ue_heap_owns(uint64_t a, uint64_t n) { (void)a; (void)n; return 0; } // No Unreal allocator is installed in this fixture.
 void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len) { (void)a; (void)n; snprintf(buf, len, "no Unreal allocator in this fixture"); }
 // This fixture calls the SVC dispatcher directly, without rewritten guest gates.
@@ -184,10 +186,10 @@ static void alias_lifecycle(void) {
         for (size_t i = 0; i < P; ++i) assert(((uint8_t *)alias)[P + i] == 0);
     }
     assert(!pages(0, alias, pg));
-    assert(pages(1, alias, 0) == BAD && pages(1, alias + 1, P) == BAD);
-    assert(pages(1, alias, P + 1) == BAD && pages(1, alias - P, P) == BAD);
-    assert(pages(1, UINTPTR_MAX - P + 1, 2 * P) == BAD);
-    assert(pages(1, alias + g_alias_cap - P, 2 * P) == BAD);
+    assert(pages(1, alias, 0) == 0xca01 && pages(1, alias + 1, P) == 0xcc01);
+    assert(pages(1, alias, P + 1) == 0xca01 && pages(1, alias - P, P) == 0xdc01);
+    assert(pages(1, UINTPTR_MAX - P + 1, 2 * P) == 0xdc01);
+    assert(pages(1, alias + g_alias_cap - P, 2 * P) == 0xdc01);
 }
 
 static void ownership(void) {
@@ -209,7 +211,7 @@ static void ownership(void) {
     assert(!pages(1, alias + 15 * P, 2 * P));
     expect(alias + P, alias + P, 2 * P, 5, 1, 0);
     assert(*(uint8_t *)(alias + P) == 0x34);
-    expect(UINTPTR_MAX, UINTPTR_MAX - P + 1, P, 0, 0, 0);
+    expect(UINTPTR_MAX, 1ull << 39, 0 - (1ull << 39), 0x10, 0, 0);
     assert(call(2, alias + P, P, 3) == BAD && call(3, alias + P, P, 0) == BAD);
     assert(unmap(stack + P, alias + P, P) == BAD);
     assert(unmap(stack + P, alias + 4 * P, 2 * P) == BAD);
@@ -634,6 +636,47 @@ static void absent_call(void) {
     char *line = strstr(s, "[RED] svc"); char game[17]; snprintf(game, sizeof game, "%016llx", (unsigned long long)info(I_ProgramId));
     assert(line && strstr(line, "0x4b (CreateCodeMemory)") && strstr(line, game) && !strstr(line + 1, "[RED] svc"));
 }
+// GetInfo(PriorityMask): what the game's file allows, else nn::os's range; never 0. ThreadTickCount under both its numbers, and a handle that names no thread
+static void priority_answers(void) {
+    static const struct { const char *file; uint64_t want; } k[] = {
+        {NULL, UINT64_C(0x0FFFFFFFF0000000)}, {"0xffffffff0000000", UINT64_C(0x0FFFFFFFF0000000)}, {"0xf00000000000", UINT64_C(0xf00000000000)}, {"0", UINT64_C(0x0FFFFFFFF0000000)}, {"junk", UINT64_C(0x0FFFFFFFF0000000)},
+        {"0xfff", UINT64_C(0x0FFFFFFFF0000000)}};   // the kernel's own priorities: such a program does not start on a console
+    for (unsigned i = 0; i < sizeof k / sizeof *k; i++) {
+        if (k[i].file) setenv("DM_NPDM_PRIO", k[i].file, 1); else unsetenv("DM_NPDM_PRIO");
+        assert(info(I_PriorityMask) == k[i].want);
+    }
+    unsetenv("DM_NPDM_PRIO");
+    for (unsigned i = 0; i < 2; i++) {
+        uint64_t id = i ? 0xF0000002 : I_ThreadTickCount, r[31] = {0, id, 0xFFFF8000u, UINT64_MAX}, bad[31] = {0, id, 0, UINT64_MAX};
+        svc_dispatch(0x29, r, 0); assert(!r[0] && r[1] == 1920);
+        svc_dispatch(0x29, bad, 0); assert(bad[0] == 0xE401);
+    }
+    uint64_t p[31] = {0, 0xFFFF8001u}; svc_dispatch(0x24, p, 0); assert(!p[0] && p[1] > 0x50 && p[1] < 0x1000);   // GetProcessId
+}
+// QueryMemory from address 0 to the end, as a program that lists its memory does: ranges join up, each holds its address, the last is inaccessible and ends at 2^64
+static void address_space_walk(void) {
+    uint64_t a = 0; unsigned n = 0, seen = 0; memory_info m;
+    do {
+        m = query(a);
+        assert(m.base <= a && m.size && (m.base + m.size > a || !(m.base + m.size)) && ++n < 4096);
+        if (a >= (uintptr_t)g_as && a < (uintptr_t)g_as + g_reserve) seen = 1;
+        assert(m.state != 0x10 || m.base + m.size == 0);
+        a = m.base + m.size;
+    } while (a);
+    assert(seen && m.state == 0x10 && !m.perm);
+    m = query(UINT64_MAX); assert(m.state == 0x10 && m.base + m.size == 0);
+    m = query((uintptr_t)g_as - 1); assert(m.state == 0 && m.base + m.size == (uintptr_t)g_as && m.base < (uintptr_t)g_as - 0x1000);
+}
+// Map / UnmapPhysicalMemory name what is wrong with their arguments
+static void physical_arguments(void) {
+    const struct { uint64_t a, n, want; } k[] = {{alias + 1, 0x1000, 0xCC01}, {alias + 1, 0, 0xCC01}, {alias, 0, 0xCA01}, {alias, 0x1001, 0xCA01}, {alias - 0x1000, 0x1000, 0xDC01}, {alias, UINT64_MAX & ~0xfffull, 0xDC01}, {heap, 0x1000, 0xDC01}};
+    for (unsigned i = 0; i < sizeof k / sizeof *k; i++) for (int s = 0x2C; s <= 0x2D; s++) { uint64_t r[31] = {k[i].a, k[i].n}; svc_dispatch(s, r, 0); assert(r[0] == k[i].want); }
+}
+static void permission_arguments(void) {   // SetMemoryPermission(address, size, permission) and SetMemoryAttribute(address, size, mask, value)
+    const struct { int svc; uint64_t a, n, x, y, want; } k[] = {{2, alias, 0x1000, 3, 0, 0}, {2, alias, 0x1000, 0, 0, 0}, {2, alias + 1, 0, 3, 0, 0xCC01}, {2, alias, 0, 3, 0, 0xCA01}, {2, alias, 0x1001, 3, 0, 0xCA01},
+        {2, alias, UINT64_MAX & ~0xfffull, 3, 0, 0xD401}, {2, alias, 0x1000, 2, 0, 0xD801}, {2, alias, 0x1000, 5, 0, 0xD801}, {3, alias, 0x1000, 8, 8, 0}, {3, alias, 0x1000, 8, 0, 0}, {3, alias, 0x1000, 0, 8, 0xE801}, {3, alias + 8, 0x1000, 8, 8, 0xCC01}};
+    for (unsigned i = 0; i < sizeof k / sizeof *k; i++) { uint64_t r[31] = {k[i].a, k[i].n, k[i].x, k[i].y}; svc_dispatch(k[i].svc, r, 0); assert(r[0] == k[i].want); }
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--heap-probe")) {
         mem_init();
@@ -643,7 +686,7 @@ int main(int argc, char **argv) {
         assert(resize(DM_GAME_APP_POOL - DM_GAME_MEM_USED + 0x200000) == LIMIT);
         return 0;
     }
-    core_answers(); absent_call();
+    core_answers(); priority_answers(); absent_call();
     pthread_t threads[8]; uint64_t addresses[8];
     for (unsigned i = 0; i < 8; ++i) assert(!pthread_create(&threads[i], NULL, init_worker, &addresses[i]));
     for (unsigned i = 0; i < 8; ++i) { assert(!pthread_join(threads[i], NULL)); assert(addresses[i] == addresses[0]); }
@@ -652,7 +695,7 @@ int main(int argc, char **argv) {
     assert(STACK_REGION ? stack == heap + info(I_HeapSize) && info(I_StackSize) == STACK_REGION && info(I_AslrSize) == RESERVE + STACK_REGION
                         : stack == alias + DM_GAME_MEM_ALIAS && info(I_StackSize) == DM_GAME_MEM_STACK && info(I_AslrSize) == RESERVE);
     lazy_commit(); alias_lifecycle(); ownership(); unmap_gives_pages_back(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
-    guest_helper(); read_mapped_race();
+    guest_helper(); read_mapped_race(); address_space_walk(); physical_arguments(); permission_arguments();
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
     else reported_lower();
     ask_back();

@@ -83,11 +83,6 @@ __attribute__((weak)) int front_user_select(const char *const *names, const int 
 HLE_FORCE("_ZN2nn7account10InitializeEv", "connects to the acc:u0 account service; the host keeps the front end's users (DM_USERS)", void, h_acc_Init, void) { users(); }
 
 static int list_users(Uid *out, int max) { users(); int k = 0; for (; out && k < max && k < g_nusers; k++) out[k] = g_users[k].uid; return k; }
-HLE_FORCE("_ZN2nn7account13ListOpenUsersEPiPNS0_3UidEi", "list of open users; the preselected user", Result, h_acc_ListOpen, int *n, Uid *out, int max) {
-    users(); *n = 0;
-    if (max > 0 && out) { out[0] = g_users[g_def].uid; *n = 1; }
-    return RES_OK;
-}
 HLE_FORCE("_ZN2nn7account12ListAllUsersEPiPNS0_3UidEi", "list of all users (DM_USERS; Super Mario 3D World + Bowser's Fury)", Result, h_acc_ListAll, int *n, Uid *out, int max) {
     *n = list_users(out, max); return RES_OK;
 }
@@ -115,9 +110,15 @@ HLE_FORCE("_ZN2nn7account16ShowUserSelectorEPNS0_3UidERKNS0_21UserSelectionSetti
     *out = g_users[pick].uid; return RES_OK;
 }
 // The users the game has open, one bit a user: PushOpenUsers hands them to the next program of the application (hle_oe.c ExecuteProgram), which takes them with PopOpenUsers
-static _Atomic unsigned g_open, g_pushed;
+static _Atomic unsigned g_open, g_pushed; static _Atomic int g_open_known;   // g_open_known: the game has opened a user itself
 static void open_mark(const Uid *u, int on) { int k = user_index(u); if (k >= 0) { if (on) g_open |= 1u << k; else g_open &= ~(1u << k); } }
-static void handle_set(UserHandle *h, const Uid *u) { h->v[0] = u->v[0]; h->v[1] = u->v[1]; h->v[2] = HANDLE_MAGIC; open_mark(u, 1); }
+static void handle_set(UserHandle *h, const Uid *u) { h->v[0] = u->v[0]; h->v[1] = u->v[1]; h->v[2] = HANDLE_MAGIC; open_mark(u, 1); g_open_known = 1; }
+// The users open now, as the name says: two players' both, none after CloseUser. Before the game has opened one, the user the system opened for it at launch
+HLE_FORCE("_ZN2nn7account13ListOpenUsersEPiPNS0_3UidEi", "list of open users; before the game opens one, the preselected user", Result, h_acc_ListOpen, int *n, Uid *out, int max) {
+    users(); *n = 0; unsigned open = g_open_known ? g_open : 1u << g_def;
+    for (int k = 0; out && k < g_nusers && *n < max; k++) if (open >> k & 1) out[(*n)++] = g_users[k].uid;
+    return RES_OK;
+}
 const char *dm_account_pushed_users(void) {   // <uid>,<uid>,... for DM_OPEN_USERS; the one caller holds a lock (hle_oe.c program_switch)
     static char s[USERS_MAX * 33 + 1]; char *p = s; *p = 0;
     for (int k = 0; k < g_nusers; k++) if (g_pushed & 1u << k) { if (p != s) *p++ = ','; uid_hex(&g_users[k].uid, p); p += 32; }

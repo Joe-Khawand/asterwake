@@ -37,7 +37,7 @@ static void jit_abort(const char *cond, const char *fn, const char *file, int li
 static void jit_unexpected(const char *fn, const char *file, int line) { die("JIT plugin unexpected default: %s (%s:%d)", fn ? fn : "", file ? file : "", line); }
 static void *jit_resolve(const char *name) {
     static const struct { const char *name; void *fn; } known[] = {
-        {"memcpy", (void *)memcpy}, {"memmove", (void *)memmove}, {"memset", (void *)memset}, {"PanicForPlugin", (void *)jit_panic},
+        {"memcpy", (void *)memmove /* the console's copies overlapping ranges right (vka_mem.c guest_copy) */}, {"memmove", (void *)memmove}, {"memset", (void *)memset}, {"PanicForPlugin", (void *)jit_panic},
         {"_ZN2nn4diag6detail9AbortImplEPKcS3_S3_i", (void *)jit_abort}, {"_ZN2nn6detail21UnexpectedDefaultImplEPKcS2_i", (void *)jit_unexpected},
     };
     for (size_t i = 0; i < sizeof known / sizeof *known; i++) if (name && !strcmp(name, known[i].name)) return known[i].fn;

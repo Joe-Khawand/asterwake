@@ -142,7 +142,7 @@ int main(void) {
     CHECK(h_fs_MountSave("save", NULL) == RES_OK, "remount committed data");
     char got[64]; CHECK(read_save("save:/a", got, sizeof got) && !strcmp(got, "new"), "committed bytes survive remount");
     fail_write = 1; write_calls = 0;
-    CHECK(write_save("save:/a", "bad") == RES_FAIL, "inject a failed write"); fail_write = 0;
+    CHECK(write_save("save:/a", "bad") == RES_NO_SPACE, "inject a failed write"); fail_write = 0;
     n = dm_fs_commit_count(); int nf = g_nfail;
     CHECK(commit(one, 1) != RES_OK && same(path, "new"), "poisoned list commit fails without publishing bad bytes");
     CHECK(dm_fs_commit_count() == n && g_nfail == nf + 1, "refused transaction not counted; front end notified");
@@ -155,7 +155,7 @@ int main(void) {
     CHECK(commit(aliases, 3) == RES_OK && same(path, "alias-new"), "aliases sharing one backing transaction commit together");
     CHECK(dm_fs_commit_count() == n + 1, "duplicates do not commit twice");
     fail_write = 1; write_calls = 0;
-    CHECK(write_save("alias:/a", "alias-bad") == RES_FAIL, "failed write through an alias poisons its backing transaction");
+    CHECK(write_save("alias:/a", "alias-bad") == RES_NO_SPACE, "failed write through an alias poisons its backing transaction");
     fail_write = 0;
     CHECK(h_fs_Commit("save") != RES_OK && same(path, "alias-new"), "committing through the primary name observes the alias failure");
     CHECK(write_save("save:/a", "post-alias") == RES_OK && h_fs_Commit("alias") == RES_OK && same(path, "post-alias"), "the clean transaction after alias recovery commits normally");
@@ -187,7 +187,7 @@ int main(void) {
     // A failed write truncates A's working file first. Committing B must not
     // consume A's failure state, regardless of which independent save commits first.
     fail_write = 1; write_calls = 0;
-    CHECK(write_save("save:/a", "bad") == RES_FAIL, "inject a failed write after truncating save A");
+    CHECK(write_save("save:/a", "bad") == RES_NO_SPACE, "inject a failed write after truncating save A");
     fail_write = 0;
     CHECK(write_save("other:/a", "clean-B") == RES_OK, "write save B cleanly after A fails");
     n = dm_fs_commit_count(); nf = g_nfail;
@@ -197,7 +197,7 @@ int main(void) {
     CHECK(dm_fs_commit_count() == n + 1 && g_nfail == nf + 1, "only A's failed commit is refused and reported");
 
     fail_write = 1; write_calls = 0;
-    CHECK(write_save("other:/a", "bad") == RES_FAIL, "inject a failed write after truncating save B");
+    CHECK(write_save("other:/a", "bad") == RES_NO_SPACE, "inject a failed write after truncating save B");
     fail_write = 0;
     CHECK(write_save("save:/a", "clean-A") == RES_OK, "write save A cleanly after B fails");
     n = dm_fs_commit_count(); nf = g_nfail;
@@ -231,7 +231,7 @@ int main(void) {
     if (pthread_join(writer, NULL)) return 2;
     fail_write = 0;
     h_fs_CloseFile(io.h);
-    CHECK(io.write_result == RES_FAIL && io.size_result == RES_FAIL, "both fd failure paths ran");
+    CHECK(io.write_result == RES_NO_SPACE && io.size_result == RES_FAIL, "both fd failure paths ran");
     CHECK(write_save("save:/a", "after-race") == RES_OK, "stage a clean independent save");
     n = dm_fs_commit_count(); nf = g_nfail;
     CHECK(h_fs_Commit("save") == RES_OK && same(path, "after-race"), "concurrent mount and B failure leave A committable");
@@ -241,7 +241,7 @@ int main(void) {
 
     // A failed recovery clone must keep A tainted without preventing B's save.
     fail_write = 1; write_calls = 0;
-    CHECK(write_save("save:/a", "bad") == RES_FAIL, "damage A before recovery failure");
+    CHECK(write_save("save:/a", "bad") == RES_NO_SPACE, "damage A before recovery failure");
     fail_write = 0;
     setenv("DM_TEST_FS_FAILAT", "reclone:1", 1);
     n = dm_fs_commit_count(); nf = g_nfail;
@@ -282,7 +282,7 @@ int main(void) {
         if (pthread_join(writer, NULL) || pthread_join(committer, NULL)) return 2;
         h_fs_CloseFile(io.h);
         pthread_mutex_lock(&io_lock); block_fd = -1; pthread_mutex_unlock(&io_lock);
-        CHECK(io.result == RES_FAIL && committing.result == RES_FAIL && same(path, "restored-A"), "A refuses the overlapping failed I/O and preserves its committed bytes");
+        CHECK(io.result == RES_NO_SPACE && committing.result == RES_FAIL && same(path, "restored-A"), "A refuses the overlapping failed I/O and preserves its committed bytes");
         CHECK(dm_fs_commit_count() == n + 1 && g_nfail == nf + 1, "only B publishes and only A reports a failure");
     }
     rm_tree(root);
