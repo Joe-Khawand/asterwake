@@ -2265,6 +2265,20 @@ static void req_retry(time_t now) {
     }
     if (want) layer_stale(1);
 }
+static void layer_early(void);
+// Once a second (the present path), and from vka_layer_wait
+void vka_layer_poll(void) {
+    const char *root = layer_root(); if (!root) return;
+    time_t now = time(NULL); if (now == g_layer_polled) return;
+    pthread_mutex_lock(&g_mu);
+    g_layer_polled = now;
+    static time_t want_at; if (now - want_at >= WANT_EVERY_S) { want_at = now; atomic_store(&g_want_due, 1); }
+    layer_map(root);
+    if (g_lib_state > 0) req_retry(now);
+    int ready = g_lib_state > 0;
+    pthread_mutex_unlock(&g_mu);
+    if (ready) layer_early();
+}
 // The game's thread, a new program: noted when the library lacks a shader of it, or is not loaded yet
 static void early_note(const prog_t *p) {
     if (!layer_root()) return;
@@ -2330,19 +2344,6 @@ int vka_layer_wait(const prog_t *p) {
     if (!ok) vka_keyset_add(&given_up, p->serial);
     static unsigned n; if (n++ < 32) VLOG("a draw into a picture the game keeps waited %.0f ms for its shaders: %s (DM_VK_KEPT_WAIT_MS)", d / 1e6, ok ? "drawn" : "not built in time, left out");
     return ok;
-}
-// Once a second (the present path; vka_layer_wait while it waits)
-void vka_layer_poll(void) {
-    const char *root = layer_root(); if (!root) return;
-    time_t now = time(NULL); if (now == g_layer_polled) return;
-    pthread_mutex_lock(&g_mu);
-    g_layer_polled = now;
-    static time_t want_at; if (now - want_at >= WANT_EVERY_S) { want_at = now; atomic_store(&g_want_due, 1); }
-    layer_map(root);
-    if (g_lib_state > 0) req_retry(now);
-    int ready = g_lib_state > 0;
-    pthread_mutex_unlock(&g_mu);
-    if (ready) layer_early();
 }
 
 // A missing compute shader skips its dispatches, whose results later work may read (a wrong picture until the layer has it, never a wait: vka_dispatch returns at once).
