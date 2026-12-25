@@ -53,6 +53,8 @@ static vka_shader *pw_resolve_shader(const vka_shlib *L, uint64_t key) {
             break;
         }
     }
+    const dmsh_vk_entry *fs = vka_shlib_find(L, key) ? NULL : vka_shlib_find(L, key ^ VKA_CORNER_KEY_XOR);
+    if (fs && fs->stage == DMSH_VK_STAGE_FS) { vka_shader *s = pw_make_shader(L, fs->key); return s ? vka_shader_corner_gs(s) : NULL; }
     return pw_make_shader(L, key);
 }
 vka_shader *vka_shader_by_key(uint64_t key) {

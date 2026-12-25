@@ -73,3 +73,32 @@ static void g_shadersext(void) {   // a program from shaders with the extension 
     NVNboolean (*set)(NVNprogram *, int, const void *) = proc("nvnProgramSetShadersExt"); static NVNprogram p, q; CHECK(P(nvnProgramInitialize)(&p, &dev) && P(nvnProgramInitialize)(&q, &dev)); int ok = P(nvnProgramSetShaders)(&q, 1, &s), ex = set(&p, 1, &x); uint8_t a[8] = {0}, b[8] = {1};
     int ka = prog_key((prog_t *)&q, 0, a), kb = ex && prog_key((prog_t *)&p, 0, b); T(ok && ex && ka && kb && !memcmp(a, b, 8), "a program made with ProgramSetShadersExt: answer %d, its shader %s", ex, kb ? "another" : "missing");
 }
+// Console programs that no compute or pixel test can run (calls/console_spv.py): a mesh workgroup reads its number and writes a quad over four of the 16 columns; behind a task, whose payload holds 3 times the
+// task's number modulo 4, the same; a geometry program's two strips, columns 0 to 3 and 8 to 11, which a lost cut would join
+static void g_consoleprogs(void) {
+    static const char *const N[] = {"mesh", "mesh behind a task", "geometry, stream in a register", "geometry, stream in a constant", "geometry, stream as an immediate", "geometry, Switch 2"}; static const int S[] = {S_MSX, S_MSTX, S_GSM1, S_GSM2, S_GSM3, S_GSA};
+    float w1[4] = {1, 1, 1, 1}; NVNtexture *t = rt32();
+    if (!V.geom) { printf("LIMIT console programs: the driver has no geometry shaders\n"); g_limits++; }
+    for (int k = 0; k < (V.geom ? 6 : 2); k++) for (int n = 1; n <= (k < 2 ? 4 : 1); n++) {
+        begin(); states(); target(t, NULL); clearf(0, 0, 0, 0); if (k < 2) { P(nvnCommandBufferBindProgram)(&cmd, program(S[k], S_FSF, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, w1, 16); ((void (*)(NVNcommandBuffer *, int, int))proc("nvnCommandBufferDrawMeshTasks"))(&cmd, 0, n); }
+        else quad(S[k], S_FSF, w1, 16, 0);
+        read_rt(t, 0); submit(); int bad = 0, want = k == 0 ? (1 << n) - 1 : k == 1 ? (n > 0) | (n > 1) << 3 | (n > 2) << 2 | (n > 3) << 1 : 5;
+        for (int i = 0; i < W * H; i++) bad += (((float *)out(0))[4 * i] != 0) != (want >> (i % W / 4) & 1);
+        T(!bad, "console program, %s, %d: %d pixels wrong", N[k], n, bad); }
+    free(t);
+}
+// A pixel shader that reads its triangle's corners (vka_spv_corners.inc): each pixel has the three values of the triangle over it, and what it puts together from them is what the rasterizer interpolates
+static void g_corners(void) {
+    if (!V.geom) { printf("LIMIT corners: the driver has no geometry shaders\n"); g_limits++; return; }
+    NVNtexture *t = rt32();
+  for (int mesh = 0; mesh < 2; mesh++) { const char *by = mesh ? "mesh" : "vertex"; if (mesh && !V.memu) { printf("LIMIT corners behind the device's own mesh shaders\n"); g_limits++; break; }
+    begin(); states(); target(t, NULL); clearf(0, 0, 0, 0);
+    if (mesh) { P(nvnCommandBufferBindProgram)(&cmd, program(S_MSC, S_FSC, -1), 0xff); ((void (*)(NVNcommandBuffer *, int, int))proc("nvnCommandBufferDrawMeshTasks"))(&cmd, 0, 1); } else quad(S_VSC, S_FSC, NULL, 0, 0.5f);
+    read_rt(t, 0); submit(); int own = 0, persp = 0, flat = 0, two[2] = {0};
+    for (int i = 0; i < W * H; i++) {
+        const float *p = (float *)out(0) + 4 * i; int v = (int)p[0], a = v / 10000 - 10, b = v / 100 % 100 - 10, c = v % 100 - 10, set = a >= 0 && b >= 0 && c >= 0 && a < 4 && b < 4 && c < 4 ? 1 << a | 1 << b | 1 << c : 0;
+        own += set != 7 && set != 14; two[set == 14]++; persp += !near(p[1], p[2], 1e-3f) || p[1] < 0.2f; flat += !near(p[3], 10 + (i % W + 0.5f) / W + 2 * (i / W + 0.5f) / H, 1e-3f) && !near(p[3], 10 + (i % W + 0.5f) / W + 2 * (H - i / W - 0.5f) / H, 1e-3f);
+    }
+    T(!own && two[0] && two[1], "corners, %s shader: %d pixels without their triangle's three values (%d and %d of the two triangles)", by, own, two[0], two[1]); T(!persp, "corners, %s shader: %d pixels where the corners do not give the interpolated value", by, persp); T(!flat, "corners, %s shader: %d pixels wrong without perspective", by, flat); }
+    free(t);
+}

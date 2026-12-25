@@ -822,6 +822,9 @@ void vka_shader_rows(const vka_shlib *L, const dmsh_vk_entry *e, uint32_t **w, s
 // profile names in fs_nan_zero has its colour outputs made finite here for the same reason (fs_nan_zero)
 static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, size_t *nb, char *err, size_t errn) {
     uint32_t *w = vka_shlib_spirv(L, m, nb, err, errn);
+    if (w && e && (e->stage == DMSH_VK_STAGE_FS || e->stage == DMSH_VK_STAGE_VS)) {   // a pixel shader's inputs from the triangle's corners, and the vertex modules' padding for them
+        vka_corner c[VKA_CORNERS]; size_t n = *nb / 4; int k = vka_spv_corners(w, &n, c); *nb = n * 4; if (k < 0) VRED_ONCE("pixel shader %016llx reads more of its triangle's corners than there are locations: left as translated", (unsigned long long)e->key);
+    }
     // Refuse only modules declaring Int64ImageEXT. Ordinary modules and buffer
     // address lowering remain available on devices without 64-bit image atomics.
     if (w && !V.image_atomic64) {
@@ -1050,6 +1053,8 @@ VkShaderModule vka_shader_spec_module(vka_shader *s, int gl) {
 struct vka_gslink { struct vka_gslink *next; uint64_t vs, fs; int claim; vka_mh h; };
 static struct vka_gslink *gl_find(struct vka_gslink *l, uint64_t vs, uint64_t fs, int claim) { for (; l; l = l->next) if (l->vs == vs && l->fs == fs && l->claim == claim) break; return l; }
 static uint32_t *base_words(vka_shader *s, size_t *nb, char *err, size_t errn) {
+    if (s->gen) { uint32_t *g = malloc(s->gen_n * 4); if (g) memcpy(g, s->gen, *nb = s->gen_n * 4); return g; }
+    if (s->memu == 2) return vka_memu_vs_words(s, nb, err, errn);
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
     uint32_t *w = m ? lib_words(s->lib, s->e, m, nb, err, errn) : NULL;
     return gs_in_words(s, &w, nb, err, errn) ? w : NULL;
@@ -1076,6 +1081,32 @@ refused:
 out:
     pthread_mutex_unlock(&mu); return v;
 }
+// The geometry shader a pixel shader needs that reads its triangle's corners or the coordinates between them (vka_spv_corners.inc); NULL: it reads none, or it cannot be made (logged). Its key is the pixel
+// shader's with VKA_CORNER_KEY_XOR, so a recorded pipeline names it (vka_shader_by_key). Made once per pixel shader; the draws of every other shader cost a look at one byte
+// ponytail: the vertex shader's clip distances, layer and viewport are not passed on; add them to vka_spv_corner_gs when a game's vertex shader writes one with such a pixel shader
+vka_shader *vka_shader_corner_gs(vka_shader *fs) {
+    int8_t have = atomic_load_explicit(&fs->corners, memory_order_acquire); if (have) return have > 0 ? fs->corner_gs : NULL;
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; pthread_mutex_lock(&mu);
+    if (!atomic_load(&fs->corners)) {
+        vka_corner c[VKA_CORNERS]; int n = 0; size_t nb = 0, on = 0; char err[256] = ""; uint32_t *w = NULL, *o = NULL; VkShaderModule mod = VK_NULL_HANDLE;
+        const dmsh_vk_module *m = vka_shlib_module(fs->lib, fs->e, DMSH_VK_MOD_BASE);
+        if (m && (w = vka_shlib_spirv(fs->lib, m, &nb, err, sizeof err))) { size_t nw = nb / 4; n = vka_spv_corners(w, &nw, c); if (n > 0) o = vka_spv_corner_gs(c, n, vka_spv_builtin(w, nw, 7), &on); }   // 7: PrimitiveId
+        free(w);
+        if (n > 0) {
+            struct { vka_shader s; dmsh_vk_entry e; } *v = V.geom && o ? calloc(1, sizeof *v) : NULL;
+            VkResult r = v ? vk.vkCreateShaderModule(V.dev, &(VkShaderModuleCreateInfo){VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o}, NULL, &mod) : VK_ERROR_UNKNOWN;
+            if (!r) {
+                v->e = (dmsh_vk_entry){.key = fs->e->key ^ VKA_CORNER_KEY_XOR, .stage = DMSH_VK_STAGE_GS}; vka_shader_own_init(&v->s, fs, mod);
+                v->s.e = &v->e; v->s.key = v->e.key; v->s.b = NULL; v->s.c1_len = 0; v->s.gs_fx = 0; v->s.chash = 0; v->s.gs_decl = 3; v->s.multi_vp = 2; v->s.gen = o; v->s.gen_n = on; o = NULL; fs->corner_gs = &v->s; for (int i = 0; i < n; i++) fs->corner_locs |= 1u << c[i].loc;
+            } else free(v);
+            static _Atomic int said; if (r) VRED("pixel shader %016llx reads its triangle's corners and gets no geometry shader (%s): it reads undefined values", (unsigned long long)fs->key, V.geom ? "not made" : "the device has none");
+            else if (atomic_fetch_add(&said, 1) < 8) VLOGQ(shader, "pixel shader %016llx reads %d values of its triangle's corners: a geometry shader gives them", (unsigned long long)fs->key, n);
+        }
+        free(o); atomic_store_explicit(&fs->corners, fs->corner_gs ? 1 : -1, memory_order_release);
+    }
+    pthread_mutex_unlock(&mu); return fs->corner_gs;
+}
+uint32_t vka_shader_corner_locs(vka_shader *fs) { return fs->e && fs->e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_CORNERS", 1) && vka_shader_corner_gs(fs) ? fs->corner_locs : 0; }
 VkShaderModule vka_shader_gs_link_module(vka_shader *gs, vka_shader *vs, vka_shader *fs, int claim) {
     if (!gs || !vs || !fs || !VKA_ENV("DM_VK_GS_LINK", 1)) return VK_NULL_HANDLE;
     VkShaderModule mod = VK_NULL_HANDLE, drop = VK_NULL_HANDLE;

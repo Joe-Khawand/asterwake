@@ -68,6 +68,12 @@ uint32_t *vka_spv_instance(const uint32_t *w, size_t nw, uint32_t binding, uint3
 uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, size_t vn, const uint32_t *fw, size_t fn, uint32_t *copied, uint32_t *nulled, size_t *out_nw, char *err, size_t errn);
 // A geometry shader that may emit nothing for a primitive made to emit one degenerate primitive instead (Adreno's binning pass; vka_spvpatch.c). NULL with err empty: nothing to do
 uint32_t *vka_spv_gs_fill(const uint32_t *w, size_t nw, size_t *out_nw, char *err, size_t errn);
+// A pixel shader that reads its triangle's corners (vka_spv_corners.inc): each such input is a value the geometry shader of vka_spv_corner_gs writes at a location of its own. attr: the attribute whose vec4 at `corner`
+// it is; 32 the coordinates between the corners, 33 the same without perspective. vka_spv_corners changes a pixel or vertex module in place (it never grows) -> how many (a vertex module: 0), -1 too many
+typedef struct { uint8_t loc, attr, corner; } vka_corner;
+enum { VKA_CORNERS = 32 };
+int vka_spv_corners(uint32_t *w, size_t *nw, vka_corner out[VKA_CORNERS]);
+uint32_t *vka_spv_corner_gs(const vka_corner *c, int n, int prim_id, size_t *out_nw);
 // A pixel shader's float colour outputs written as 0 where the value is NaN or infinite (the profile's fs_nan_zero; vka_spvpatch.c). A malloc'd copy (*out_nw words, *sites
 // the stores rewritten); NULL with err empty: no such store; NULL with the reason in err: an output used in a way this does not rewrite
 uint32_t *vka_spv_fout_finite(const uint32_t *w, size_t nw, int clear_only, size_t *out_nw, int *sites, char *err, size_t errn);

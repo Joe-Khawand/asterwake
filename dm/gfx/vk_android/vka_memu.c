@@ -198,6 +198,10 @@ vka_shader *vka_memu_vs_of(vka_shader *s, int form) {
     d->vs[form] = v; pthread_mutex_unlock(&g_mu);
     return v;
 }
+uint32_t *vka_memu_vs_words(const vka_shader *v, size_t *nb, char *err, size_t errn) {   // a generated vertex shader's words, made again
+    vka_memu_sh *d = v->memu == 2 && v->memu_ms ? vka_memu_of(v->memu_ms) : NULL; size_t on = 0; uint32_t *o = d ? vka_memu_vs(&d->L, (int)(v->e - d->ve), &on, err, errn) : NULL;
+    *nb = on * 4; return o;
+}
 vka_shader *vka_memu_vs_for(vka_shader *vs, vka_shader *fs) {
     if (!vs || vs->memu != 2 || vs->memu_ids != 1 || vka_memu_fragment_slot(vs, fs) <= 0) return vs;
     return vka_memu_vs_of(vs->memu_ms, (vs == vs->memu_ms->memu_d->vs[1]) | VKA_MEMU_VS_IDS);
@@ -216,6 +220,7 @@ vka_shader *vka_memu_by_key(uint64_t key) {
 // shaders paired with these meshes. Decode without blocking unrelated draws.
 int vka_memu_fragment_slot(vka_shader *vs, vka_shader *fs) {
     if (!vs || vs->memu != 2 || !vs->memu_id || !fs) return 0;
+    const uint32_t corner = vka_shader_corner_locs(fs);   // what its corner geometry shader writes is not asked of the mesh shader
     pthread_mutex_lock(&g_mu);
     if (!fs->memu_known) {
         pthread_mutex_unlock(&g_mu);
@@ -231,6 +236,7 @@ int vka_memu_fragment_slot(vka_shader *vs, vka_shader *fs) {
         }
     }
     uint32_t inputs = fs->memu_locs;
+    inputs &= ~corner;
     int ok = fs->memu_known == 1 && !(inputs & ~vs->memu_locs);
     int slot = fs->memu_id ? vs->memu_id : 0;
     pthread_mutex_unlock(&g_mu);
@@ -252,7 +258,7 @@ int vka_memu_vs_feeds(vka_shader *vs, vka_shader *fs) {
     uint32_t *w = vka_shader_memu_words(fs, &nb, err, sizeof err);   // (the pixel shader's base words; their inputs are every module's)
     int known = w && vka_memu_fs_input_locs(w, nb / 4, &in);
     free(w);
-    return !known || !(in & ~vka_memu_vs_locs(&d->L));
+    return !known || !(in & ~vka_memu_vs_locs(&d->L) & ~(uint64_t)vka_shader_corner_locs(fs));
 }
 
 // ---------- The arena ----------
