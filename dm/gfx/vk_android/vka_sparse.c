@@ -285,6 +285,9 @@ static void room_wait(void) {
 // (*nw grows by one when there was any batch: ws / wv / wst have room for one more)
 // By image, then tile (subresource and offset), then the order they were made: of several binds of one tile in a batch only the last is kept (an unbind then a bind, or the reverse)
 #define CMPK(x, y) do { if ((x) != (y)) return (x) < (y) ? -1 : 1; } while (0)
+// A line per bind batch, when handed to the queue and when seen done, on the kernel log's clock (CLOCK_MONOTONIC): held against the time of a graphics hang, it tells whether the
+// chip stopped while its page tables changed. Only with sparse images on (off by default on the Adreno 740, where they hang the chip)
+static double mono_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static int cmp_img(const void *a, const void *b) {
     const pimg *p = a, *q = b;
     CMPK((uintptr_t)p->s, (uintptr_t)q->s); CMPK(p->b.subresource.arrayLayer, q->b.subresource.arrayLayer); CMPK(p->b.subresource.mipLevel, q->b.subresource.mipLevel);
@@ -334,6 +337,9 @@ void vks_queue_locked(uint32_t *nw, VkSemaphore *ws, uint64_t *wv, VkPipelineSta
                                                                                   g_npi, g_npo, g_sig == pre ? "vkQueueBindSparse" : "the submission before it", r); }
             else {
                 g_sig = g_sval = n; g_nbatch++; g_nbinds += g_npi + g_npo;
+                uint32_t un = 0; for (uint32_t i = 0; i < g_npi; i++) un += !g_pi[i].b.memory;
+                for (uint32_t i = 0; i < g_npo; i++) un += !g_po[i].b.memory;
+                VLOG("sparse binds %llu queued at %.6f s: %u tiles, %u tails, %u of them unbinds, in %u images", (unsigned long long)n, mono_s(), g_npi, g_npo, un, ni + no);
                 for (uint32_t i = 0; i < g_npi; i++) g_pi[i].s->last = n;
                 for (uint32_t i = 0; i < g_npo; i++) g_po[i].s->last = n;
                 for (uint32_t i = 0; i < g_nrel; i++) slot_give(g_rel[i], n);   // reused only by a later batch, which runs after this one
@@ -344,7 +350,7 @@ void vks_queue_locked(uint32_t *nw, VkSemaphore *ws, uint64_t *wv, VkPipelineSta
         free(ii); free(oi); free(ib); free(ob);
     }
     static uint64_t done;   // (a batch seen done needs no wait any more)
-    if (done < g_sval && stl_now() >= g_sval) done = g_sval;
+    if (done < g_sval && stl_now() >= g_sval) { done = g_sval; VLOG("sparse binds %llu seen done at %.6f s", (unsigned long long)done, mono_s()); }
     if (done < g_sval) { ws[*nw] = g_stl; wv[*nw] = g_sval; wst[*nw] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT; (*nw)++; }
     pthread_mutex_unlock(&g_ks);
 }
