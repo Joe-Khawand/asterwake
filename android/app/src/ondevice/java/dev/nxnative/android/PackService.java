@@ -743,17 +743,17 @@ public final class PackService extends Service {
                 Profile p = j.profile();
                 if (p != null && !new File(new File(p.gamesDir, j.titleId()), "game.tsv").isFile()) j.stepState("rewrite", "pending");
                 if (j.next() < 0 && !j.publishedPack()) j.stepState("pack", "pending");
-                if (p != null && p.generated && p.unreadable > 0 && !p.reader.equals(BuildConfig.NX_COMMIT) && !j.codeOnly() && j.next() >= Job.SHADERS) {
-                    stepLog(j, "an older app version left " + p.unreadable + " file(s) out of the shader search: this one tries them before it goes on");
-                    j.stepState("split", "pending");
-                    j.stepState("shaders", "pending");
-                    j.stepState("pack", "pending");
-                }
                 if (p == null || p.shaderInputs.isEmpty()) {
                     if (j.codeOnly()) {
                         stepLog(j, "no finished shader search of this game: the whole preparation runs, not the code alone");
                         j.needsSearch();
                     }
+                    j.stepState("split", "pending");
+                    j.stepState("shaders", "pending");
+                    j.stepState("pack", "pending");
+                }
+                if (p != null && p.generated && p.unreadable > 0 && !p.reader.equals(BuildConfig.NX_COMMIT) && !j.codeOnly() && j.next() >= Job.SHADERS) {
+                    stepLog(j, "an older app version left " + p.unreadable + " file(s) out of the shader search: this one tries them before it goes on");
                     j.stepState("split", "pending");
                     j.stepState("shaders", "pending");
                     j.stepState("pack", "pending");
