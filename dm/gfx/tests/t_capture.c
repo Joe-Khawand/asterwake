@@ -231,6 +231,15 @@ int main(void) {
     CHECK(prefix && cap_layout_matches(lay, prefix - lay), "range capture predates message and acceleration commands");
     CHECK(cap_layout_matches(lay, strstr(lay, "op 61 p_msg_bind") - lay), "reset-only capture");
     CHECK(cap_layout_matches(lay, strstr(lay, "op 62 p_accel_bind") - lay), "message capture");
+    CHECK(cap_layout_matches(lay, strstr(lay, "short p_draw 8") - lay), "a capture from before the short records");
+    {   // the records at the driver's sizes: their address goes out and comes back, nothing else changes
+        p_draw_idx_small di = {36, 4, 2, 0, (uintptr_t)pool_a + 64}, di0 = di; p_bind_ubo_small sb = {4 | BIND_SSBO_SMALL, 5, 32, (uintptr_t)pool_b + 128}, sb0 = sb; p_draw_small dr = {3, 4, 1, 0}, dr0 = dr;
+        CHECK(cap_rec_fields(OP_DRAW_IDX, (uint8_t *)&di, 8 + sizeof di, &enc, NULL) && di.ibuf != di0.ibuf && di.count == 36, "short indexed draw encode"); uint64_t e = di.ibuf;
+        CHECK(cap_rec_fields(OP_DRAW_IDX, (uint8_t *)&di, 8 + sizeof di, &dec, NULL) && di.ibuf == (uintptr_t)new_base[cap_addr_region(e)] + 64 && di.prim == 4 && di.itype == 2, "short indexed draw decode");
+        CHECK(cap_rec_fields(OP_BIND_SSBO, (uint8_t *)&sb, 8 + sizeof sb, &enc, NULL) && sb.addr != sb0.addr && sb.size == 32, "short storage bind encode"); e = sb.addr;
+        CHECK(cap_rec_fields(OP_BIND_SSBO, (uint8_t *)&sb, 8 + sizeof sb, &dec, NULL) && sb.addr == (uintptr_t)new_base[cap_addr_region(e)] + 128 && sb.stage == sb0.stage, "short storage bind decode");
+        CHECK(cap_rec_fields(OP_DRAW, (uint8_t *)&dr, 16, &enc, NULL) && cap_rec_fields(OP_DRAW, (uint8_t *)&dr, 24, &enc, NULL) && !memcmp(&dr, &dr0, sizeof dr), "short draws hold no address");
+    }
     CHECK(!cap_layout_matches(lay, strlen(lay) - 1), "truncated current layout");
     p_deferred_ranges rr = {.stage=5, .first=14, .n=2, .storage=1, .range={{(uintptr_t)pool_a+64, 32},{(uintptr_t)pool_b+128, 16}}};
     CHECK(cap_rec_fields(OP_BIND_RANGES, (uint8_t *)&rr, 56, &enc, NULL), "deferred ranges walk");

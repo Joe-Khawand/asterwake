@@ -1646,7 +1646,7 @@ int main(void) {
         P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2);
         P(nvnCommandBufferDrawElementsBaseVertex)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 36, 0x10000, 5);
         NVNcommandHandle hd = P(nvnCommandBufferEndRecording)(&c2);
-        EXPECT("plain indexed draw recording: 0x28 + END", 0x30, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
+        EXPECT("indexed draw with a base vertex: 0x28 + END", 0x30, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
         EXPECT("recording uses no control memory", 0, P(nvnCommandBufferGetControlMemoryUsed)(&c2));
         EXPECT("control capacity remains available", sizeof ctl, P(nvnCommandBufferGetControlMemoryFree)(&c2));
         P(nvnCommandBufferAddControlMemory)(&c2, ctl, 128);
@@ -1654,6 +1654,36 @@ int main(void) {
         op_hdr rh; memcpy(&rh, m, sizeof rh); p_draw_idx dt; const p_draw_idx *d = draw_idx_rec(m + 8, rh.size, &dt);
         EXPECT("its handle is the draw record", 1, (const uint8_t *)hd == m && rh.op == OP_DRAW_IDX);
         EXPECT("draw read back: count, base vertex, no indirect address", 1, d->count == 36 && d->base_vertex == 5 && d->ibuf == 0x10000 && !d->ind && !d->mdi_cnt);
+        // No record of a common call may be longer than the driver's own command (its functions of SDK 21 run in an emulator, asterwake-work/nvn-calls/natsize.py): games size heaps by them
+        {   struct { const char *what; size_t max; } own[8] = {{"DrawElements", 24}, {"DrawArrays", 16}, {"DrawArraysInstanced", 24}, {"DrawArraysInstanced with a base instance", 28}, {"DrawElementsInstanced", 44}, {"BindVertexStreamState of 4", 32}, {"BindTexture on a Switch 2", 16}, {"BindStorageBuffer", 24}};
+            NVNvertexStreamState vs4[4]; for (int i = 0; i < 4; i++) { P(nvnVertexStreamStateSetDefaults)(&vs4[i]); P(nvnVertexStreamStateSetStride)(&vs4[i], 12 + 4 * i); P(nvnVertexStreamStateSetDivisor)(&vs4[i], i == 3 ? 2 : 0); }
+            for (int k = 0; k < 8; k++) {
+                P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2);
+                int sw2 = nvn_gob_switch2;
+                switch (k) {
+                case 0: P(nvnCommandBufferDrawElements)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_INT, 36, 0x7f0000010000); break;
+                case 1: P(nvnCommandBufferDrawArrays)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 9, 70000); break;
+                case 2: P(nvnCommandBufferDrawArraysInstanced)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3, 0, 7); break;
+                case 3: P(nvnCommandBufferDrawArraysInstanced)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, 1, 3, 100000, 7); break;
+                case 4: P(nvnCommandBufferDrawElementsInstanced)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 6, 0x10000, 0, 0, 2); break;
+                case 5: P(nvnCommandBufferBindVertexStreamState)(&c2, 4, vs4); break;
+                case 6: nvn_gob_switch2 = 1; P(nvnCommandBufferBindTexture)(&c2, NVN_SHADER_STAGE_FRAGMENT, 3, (NVNtextureHandle)(0x1ff00000u | 1234)); nvn_gob_switch2 = sw2; break;
+                case 7: P(nvnCommandBufferBindStorageBuffer)(&c2, NVN_SHADER_STAGE_FRAGMENT, 5, 0x7f0000020000, 1 << 20); break;
+                }
+                size_t used = P(nvnCommandBufferGetCommandMemoryUsed)(&c2); P(nvnCommandBufferEndRecording)(&c2);
+                printf("  %s: %zu bytes, at most %zu\n", own[k].what, used, own[k].max); EXPECT("record no longer than allowed", 1, used <= own[k].max);
+                op_hdr h; memcpy(&h, m, sizeof h); const void *a = m + 8; int ok = 0; p_draw t1; p_draw_idx t2; p_bind_vstream t3; p_bind_handles t4; p_bind_buf t5;
+                if (k == 0) { const p_draw_idx *r = draw_idx_rec(a, h.size, &t2); ok = r->prim == NVN_DRAW_PRIMITIVE_TRIANGLES && r->itype == NVN_INDEX_TYPE_UNSIGNED_INT && r->count == 36 && r->ibuf == 0x7f0000010000 && r->instances == 1 && !r->base_vertex && !r->base_instance && !r->ind && !r->mdi_cnt; }
+                if (k == 1) { const p_draw *r = draw_rec(a, h.size, &t1); ok = r->prim == NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP && r->first == 9 && r->count == 70000 && r->instances == 1 && !r->base_instance && !r->ind; }
+                if (k == 2 || k == 3) { const p_draw *r = draw_rec(a, h.size, &t1); ok = r->first == k - 2 && r->count == 3 && r->instances == 7 && r->base_instance == (k == 3 ? 100000 : 0) && !r->ind && !r->mdi_cnt; }
+                if (k == 4) { const p_draw_idx *r = draw_idx_rec(a, h.size, &t2); ok = r->count == 6 && r->instances == 2 && r->ibuf == 0x10000; }
+                if (k == 5) { const p_bind_vstream *r = vstream_rec(a, &t3); ok = r->first == 0 && r->n == 4 && !memcmp(r->st, vs4, sizeof vs4); }
+                if (k == 6) { uint32_t w = 0x1ff00000u | 1235; memcpy(m + 12, &w, 4); const p_bind_handles *r = bind_rec(h.op, a, &t4); ok = h.op == OP_BIND_TEX1 && r->first == 3 && r->n == 1 && r->stage == NVN_SHADER_STAGE_FRAGMENT && r->h[0] == w; }   // (patched where the driver keeps it)
+                if (k == 7) { const p_bind_buf *r = bind_buf_rec(h.op, a, &t5); ok = h.op == OP_BIND_SSBO && r->stage == NVN_SHADER_STAGE_FRAGMENT && r->index == 5 && r->addr == 0x7f0000020000 && r->size == 1 << 20; }
+                EXPECT("record read back as it was given", 1, ok);
+            }
+            p_draw far = {.prim = 4, .first = 1 << 20, .count = 3, .instances = 1}; p_draw_small ds; EXPECT("a first vertex past 20 bits takes the long record", 0, draw_small(&far, &ds));
+        }
         P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2); NVNcommandHandle he = P(nvnCommandBufferEndRecording)(&c2);
         memcpy(&rh, m, sizeof rh);
         EXPECT("empty recording: its END only", 8, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
@@ -1910,7 +1940,7 @@ int main(void) {
 
     // 6. Sync / window / present
     NVNsync s1, s2; P(nvnSyncInitialize)(&s1, &dev); P(nvnSyncInitialize)(&s2, &dev);
-    EXPECT("wait on an unfenced sync = timeout (2)", 2, P(nvnSyncWait)(&s1, 0));
+    EXPECT("wait on a sync never fenced = failed (3), as the console's driver", 3, P(nvnSyncWait)(&s1, 0));
     P(nvnQueueFenceSync)(&q, &s1, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
     EXPECT("wait after fence = already signaled (0)", 0, P(nvnSyncWait)(&s1, 0));
     NVNtexture sc[2]; NVNtextureBuilder tb; P(nvnTextureBuilderSetDevice)(&tb, &dev); P(nvnTextureBuilderSetDefaults)(&tb);

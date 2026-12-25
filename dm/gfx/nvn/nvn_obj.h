@@ -305,6 +305,15 @@ static inline unsigned nvn_coarse_rate(const shading_st *s) {
 typedef struct { uint32_t slot, x, y; } p_exclusive;   // slot 0..15 has packed [lo,hi) endpoints, slot 16 sets the enable in x
 typedef struct { int32_t first, n; uint32_t st[32]; } p_bind_vattr;   // NVN2 (Ampere) has 32 vertex attributes, the X1 16; the record holds n of them (RECN)
 typedef struct { int32_t first, n; vs_st st[16]; } p_bind_vstream;
+// Strides and divisors that fit 16 bits (all real ones) take 4 bytes a stream, as in the driver's command: first carries BIND_VSTREAM_SMALL and the entries are {stride, divisor} halves.
+// Read it with vstream_rec
+#define BIND_VSTREAM_SMALL 0x100
+static inline const p_bind_vstream *vstream_rec(const void *a, p_bind_vstream *t) {
+    const p_bind_vstream *b = a; if (b->first != BIND_VSTREAM_SMALL) return b;
+    const uint16_t *e = (const uint16_t *)b->st; t->first = 0; t->n = b->n >= 0 && b->n <= 16 ? b->n : 0;
+    for (int i = 0; i < t->n; i++) t->st[i] = (vs_st){e[2 * i], e[2 * i + 1]};
+    return t;
+}
 typedef struct { int32_t first, n; NVNbufferRange r[16]; } p_bind_vbuf;
 // Games measure scratch recordings to size resource heaps. Keep a single bounded binding at 24 bytes including its header (the native vertex-buffer command is 24 bytes).
 // Larger ranges retain the full record; replay expands compact records to the same state, with the full 64-bit GPU address.
@@ -316,11 +325,13 @@ static inline const p_bind_vbuf *vbuf_rec(uint32_t op, const void *a, p_bind_vbu
 }
 typedef struct { int32_t stage, index; uint64_t addr, size; } p_bind_buf;  // UBO / SSBO
 // Uniform bindings likewise take 24 bytes instead of 32 (the native inline command takes 20). See memory.md, model heaps sized by command records.
+// So do storage bindings (the native command takes 20 too): the same short record under OP_BIND_SSBO, marked in its stage. Read both with bind_buf_rec
 typedef struct { uint16_t stage, index; uint32_t size; uint64_t addr; } p_bind_ubo_small;
+#define BIND_SSBO_SMALL 0x8000
 static inline const p_bind_buf *bind_buf_rec(uint32_t op, const void *a, p_bind_buf *t) {
-    if (op != OP_BIND_UBO_SMALL) return a;
     const p_bind_ubo_small *b = a;
-    *t = (p_bind_buf){b->stage, b->index, b->addr, b->size}; return t;
+    if (op != OP_BIND_UBO_SMALL && !(op == OP_BIND_SSBO && b->stage & BIND_SSBO_SMALL)) return a;
+    *t = (p_bind_buf){b->stage & ~BIND_SSBO_SMALL, b->index, b->addr, b->size}; return t;
 }
 typedef struct {
     uint32_t stage;
@@ -348,11 +359,15 @@ static inline int bind_handles_count(const p_bind_handles *b) {
 // Read it with bind_rec, which gives a p_bind_handles
 typedef struct { int32_t stage, slot; uint64_t h; int32_t tbase, sbase; } p_bind_tex1;
 #define BIND_TEX1_NOBASE 0x100
+// NVN2's command is four words with the handle in the last (nvnCommandBufferBindTexture in the driver of SDK 21), so a Switch 2 game's record without bases is 16 bytes with its header and
+// keeps the handle 12 bytes in: stage carries BIND_TEX1_NVN2 and the slot from bit 16, and the handle stands where slot does
+#define BIND_TEX1_NVN2 0x200
+static inline uint32_t bind_tex1_handle(const void *a) { const p_bind_tex1 *b = a; return b->stage & BIND_TEX1_NVN2 ? (uint32_t)b->slot : (uint32_t)b->h; }
 static inline const p_bind_handles *bind_rec(uint32_t op, const void *a, p_bind_handles *t) {
     if (op != OP_BIND_TEX1) return a;
-    const p_bind_tex1 *b = a; uint64_t tid = b->h & 0xfffff, sid = (uint32_t)b->h >> 20;
+    const p_bind_tex1 *b = a; uint32_t h = bind_tex1_handle(a); uint64_t tid = h & 0xfffff, sid = h >> 20;
     int nobase = b->stage & BIND_TEX1_NOBASE; int32_t tb = nobase ? 0 : b->tbase, sb = nobase ? 0 : b->sbase;
-    t->stage = b->stage & ~BIND_TEX1_NOBASE; t->first = b->slot; t->n = 1; t->defer = 0; t->src = 0;
+    t->stage = b->stage & 0xff; t->first = b->stage & BIND_TEX1_NVN2 ? b->stage >> 16 : b->slot; t->n = 1; t->defer = 0; t->src = 0;
     t->h[0] = (tid ? tid + (uint64_t)tb : 0) | (sid ? sid + (uint64_t)sb : 0) << 20; return t;
 }
 // Texture slots of a stage: 0-127 nvnCommandBufferBindTexture's (combined handles), 128-255 the separate texture binds. The driver keeps the two in tables of their own (c2 DMSH_C2_TEX + 8 r and
@@ -376,8 +391,33 @@ typedef struct { int32_t prim, itype, count, base_vertex, base_instance, instanc
 // Games size command memory by what nvnCommandBufferGetCommandMemoryUsed reports, so a plain draw must not take more of it than the real driver's commands do. Breath of the Wild
 // records each mesh's draw into a scratch command buffer and reserves that many bytes per mesh for the model's prerecorded draws, in the heap its resource size table sizes:
 // at 0x50 bytes per recorded draw (0x30 now, with its END) three models needed one 4 KB page more than their table entry, and loading them crashed (main+0x155a7a4)
-static inline const p_draw *draw_rec(const void *a, uint32_t size, p_draw *t) { if (size - 8 >= sizeof *t) return a; memset(t, 0, sizeof *t); memcpy(t, a, size - 8); return t; }
-static inline const p_draw_idx *draw_idx_rec(const void *a, uint32_t size, p_draw_idx *t) { if (size - 8 >= sizeof *t) return a; memset(t, 0, sizeof *t); memcpy(t, a, size - 8); return t; }
+// The driver's own commands are shorter still (SDK 21, its functions run in an emulator: 24 bytes for DrawElements, 16 for DrawArrays, 24 to 28 for DrawArraysInstanced), and Super Mario Bros. Wonder's
+// Switch 2 program sizes its model heaps by them: with 40 and 32 bytes one model asked for 0x5424 bytes where 0x5000 fit, and New Game crashed. So a draw without instancing or base vertex takes
+// p_draw_idx_small or the first two words of p_draw_small, an instanced one all of p_draw_small; a value that does not fit takes the long record
+typedef struct { int32_t count; uint32_t first_prim; int32_t instances; uint32_t base_instance; } p_draw_small;   // first_prim: first << 12 | prim
+typedef struct { int32_t count; uint8_t prim, itype; uint16_t pad; uint64_t ibuf; } p_draw_idx_small;
+static inline size_t draw_small(const p_draw *d, p_draw_small *s) {   // bytes of s to record, 0: the long record
+    if (d->ind || d->mdi_cnt || (uint32_t)d->prim >> 12 || (uint32_t)d->first >> 20) return 0;
+    *s = (p_draw_small){d->count, (uint32_t)d->first << 12 | (uint32_t)d->prim, d->instances, (uint32_t)d->base_instance};
+    return d->instances == 1 && !d->base_instance ? 8 : 16;
+}
+static inline const p_draw *draw_rec(const void *a, uint32_t size, p_draw *t) {
+    if (size - 8 >= sizeof *t) return a;
+    memset(t, 0, sizeof *t);
+    if (size - 8 > sizeof(p_draw_small)) { memcpy(t, a, size - 8); return t; }
+    p_draw_small s = {.instances = 1}; memcpy(&s, a, size - 8 < sizeof s ? 8 : sizeof s);
+    t->count = s.count; t->first = (int32_t)(s.first_prim >> 12); t->prim = s.first_prim & 0xfff; t->instances = s.instances; t->base_instance = (int32_t)s.base_instance; return t;
+}
+static inline int draw_idx_small(const p_draw_idx *d, p_draw_idx_small *s) {
+    if (d->ind || d->mdi_cnt || d->base_vertex || d->base_instance || d->instances != 1 || (uint32_t)d->prim > 255 || (uint32_t)d->itype > 255) return 0;
+    *s = (p_draw_idx_small){d->count, (uint8_t)d->prim, (uint8_t)d->itype, 0, d->ibuf}; return 1;
+}
+static inline const p_draw_idx *draw_idx_rec(const void *a, uint32_t size, p_draw_idx *t) {
+    if (size - 8 >= sizeof *t) return a;
+    memset(t, 0, sizeof *t);
+    if (size - 8 != sizeof(p_draw_idx_small)) { memcpy(t, a, size - 8); return t; }
+    const p_draw_idx_small *s = a; t->prim = s->prim; t->itype = s->itype; t->count = s->count; t->ibuf = s->ibuf; t->instances = 1; return t;
+}
 typedef struct { int32_t x, y, z; uint64_t caller, ind; } p_dispatch;   // caller: return address of the game call site (to locate the dispatcher); ind != 0: DispatchComputeIndirect, the group counts are read by the GPU from that address
 typedef struct { const dpool_t *pool; } p_set_pool;
 typedef struct { uint64_t src; const tex_t *tex; view_t view; uint8_t has_view; NVNcopyRegion r; int32_t flags; } p_copy_b2t;

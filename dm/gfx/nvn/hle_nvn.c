@@ -2609,7 +2609,11 @@ static inline void bind_indirect(uint64_t ind, uint64_t cnt, int i, int n, int s
     shp_bind(SHK_IND, ind, size);
     if (!i) shp_bind(SHK_IND, cnt, 4);
 }
-static void rec_draw(NVNcommandBuffer *c, p_draw d) { bind_indirect(d.ind, d.mdi_cnt, d.mdi_i, d.mdi_n, d.mdi_stride, 16); size_t n = d.ind || d.mdi_cnt ? sizeof d : offsetof(p_draw, ind); memcpy(rec(c, OP_DRAW, n), &d, n); }
+static void rec_draw(NVNcommandBuffer *c, p_draw d) {
+    bind_indirect(d.ind, d.mdi_cnt, d.mdi_i, d.mdi_n, d.mdi_stride, 16);
+    p_draw_small s; size_t n = draw_small(&d, &s); if (n) { memcpy(rec(c, OP_DRAW, n), &s, n); return; }
+    n = d.ind || d.mdi_cnt ? sizeof d : offsetof(p_draw, ind); memcpy(rec(c, OP_DRAW, n), &d, n);
+}
 #if defined(__ANDROID__) && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
 static void sparse_index_need(uint64_t);
 static int sparse_geometry_backed(uint64_t, uint64_t);
@@ -2622,6 +2626,7 @@ static void rec_draw_idx(NVNcommandBuffer *c, p_draw_idx d) {
     if (d.ind && !d.mdi_i && (unsigned)d.itype <= 2) sparse_index_need(d.ibuf);
 #endif
     shp_bind(SHK_IBUF, d.ibuf, d.ind || d.count <= 0 ? 0 : (uint64_t)d.count << (d.itype == 0 ? 0 : d.itype == 1 ? 1 : 2));
+    p_draw_idx_small s; if (draw_idx_small(&d, &s)) { memcpy(rec(c, OP_DRAW_IDX, sizeof s), &s, sizeof s); return; }
     size_t n = offsetof(p_draw_idx, ind);
     if (d.ind || d.mdi_cnt) {
         bind_indirect(d.ind, d.mdi_cnt, d.mdi_i, d.mdi_n, d.mdi_stride, 20);
@@ -2773,6 +2778,12 @@ NVN(nvnCommandBufferBindVertexAttribState, void, NVNcommandBuffer *c, int n, con
 }
 NVN(nvnCommandBufferBindVertexStreamState, void, NVNcommandBuffer *c, int n, const NVNvertexStreamState *st) {
     if (n < 0 || n > 16) { LOG("[RED] BindVertexStreamState n=%d", n); return; }
+    const vs_st *v = (const vs_st *)st; int small = 1; for (int i = 0; i < n; i++) if (v[i].stride > UINT16_MAX || v[i].divisor > UINT16_MAX) small = 0;
+    if (small) {
+        p_bind_vstream *s = rec(c, OP_BIND_VSTREAM, offsetof(p_bind_vstream, st) + 4 * (size_t)n); s->first = BIND_VSTREAM_SMALL; s->n = n;
+        uint16_t *e = (uint16_t *)s->st; for (int i = 0; i < n; i++) { e[2 * i] = (uint16_t)v[i].stride; e[2 * i + 1] = (uint16_t)v[i].divisor; }
+        return;
+    }
     p_bind_vstream *r = RECN(c, OP_BIND_VSTREAM, p_bind_vstream, st, n); r->first = 0; r->n = n; memcpy(r->st, st, 8 * n);
 }
 NVN(nvnCommandBufferBindVertexBuffers, void, NVNcommandBuffer *c, int first, int n, const NVNbufferRange *rg) {
@@ -2811,15 +2822,20 @@ NVN(nvnCommandBufferBindUniformBuffer, void, NVNcommandBuffer *c, NVNshaderStage
 NVN(nvnCommandBufferBindUniformBuffers, void, NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNbufferRange *rg) {
     for (int i = 0; i < n; i++) h_nvnCommandBufferBindUniformBuffer(c, st, first + i, rg[i].address, rg[i].size);
 }
+static void rec_ssbo(NVNcommandBuffer *c, int st, int i, uint64_t a, uint64_t n) {
+    if ((unsigned)st > 7) return;   // no such stage: the replay binds nothing there, and its bits would read as a short record's mark
+    if ((unsigned)st < 6 && (unsigned)i < 16 && n <= UINT32_MAX) *(p_bind_ubo_small *)rec(c, OP_BIND_SSBO, sizeof(p_bind_ubo_small)) = (p_bind_ubo_small){(uint16_t)(st | BIND_SSBO_SMALL), (uint16_t)i, (uint32_t)n, a};
+    else *REC(c, OP_BIND_SSBO, p_bind_buf) = (p_bind_buf){st, i, a, n};
+}
 static void ssbo_slot_check(int st, int i) {   // the replay keeps 16 storage buffer slots a stage (NVN's limit); a higher one is not bound
     if (i >= 16) { static int n; if (n++ < 8) LOG("[RED] storage buffer bound at slot %d of stage %d: the host keeps 16 a stage, the bind is dropped", i, st); }
 }
 NVN(nvnCommandBufferBindStorageBuffer, void, NVNcommandBuffer *c, NVNshaderStage st, int i, NVNbufferAddress a, size_t n) {
     ssbo_slot_check(st, i); shp_bind(SHK_SSBO, a, n);
-    *REC(c, OP_BIND_SSBO, p_bind_buf) = (p_bind_buf){st, i, a, n};
+    rec_ssbo(c, st, i, a, n);
 }
 NVN(nvnCommandBufferBindStorageBuffers, void, NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNbufferRange *rg) {
-    for (int i = 0; i < n; i++) { ssbo_slot_check(st, first + i); shp_bind(SHK_SSBO, rg[i].address, rg[i].size); *REC(c, OP_BIND_SSBO, p_bind_buf) = (p_bind_buf){st, first + i, rg[i].address, rg[i].size}; }
+    for (int i = 0; i < n; i++) { ssbo_slot_check(st, first + i); shp_bind(SHK_SSBO, rg[i].address, rg[i].size); rec_ssbo(c, st, first + i, rg[i].address, rg[i].size); }
 }
 #ifdef __ANDROID__
 static void record_deferred_ranges(NVNcommandBuffer *c, NVNshaderStage st, int first, int n, const NVNbufferRange *src, int storage) {
@@ -5661,8 +5677,10 @@ NVN(nvnCommandBufferCallCommands, void, NVNcommandBuffer *c, int n, const NVNcom
 // Combined texture handle (texture id | sampler id << 20) is recorded into the texture slot as is: the replay layer takes the texture from the low 20 bits and the sampler from the high bits (nvn_mtl.m NVN_RB_SAMPT)
 // One combined handle: recorded as the hardware lays the command out, the handle 16 bytes in, where Luigi's Mansion 3 patches it after recording (nvn_obj.h p_bind_tex1)
 NVN(nvnCommandBufferBindTexture, void, NVNcommandBuffer *c, NVNshaderStage st, int i, NVNtextureHandle h) {
+    if ((unsigned)st > 7) return;   // no such stage (rec_ssbo)
     int32_t tb = CB(c)->tex_base, sb = CB(c)->samp_base;
     if (tb || sb) { *REC(c, OP_BIND_TEX1, p_bind_tex1) = (p_bind_tex1){st, i, (uint64_t)h, tb, sb}; return; }
+    if (nvn_gob_switch2 && (unsigned)i < 0x8000) { p_bind_tex1 *s = rec(c, OP_BIND_TEX1, offsetof(p_bind_tex1, h)); s->stage = st | BIND_TEX1_NOBASE | BIND_TEX1_NVN2 | i << 16; s->slot = (int32_t)(uint32_t)h; return; }
     p_bind_tex1 *r = rec(c, OP_BIND_TEX1, offsetof(p_bind_tex1, tbase)); r->stage = st | BIND_TEX1_NOBASE; r->slot = i; r->h = (uint64_t)h;   // no bases: the record ends after h
 }
 _Static_assert(offsetof(p_bind_tex1, h) == 8, "a single texture bind keeps its handle 16 bytes into the record (8 of header)");
