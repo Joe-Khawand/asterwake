@@ -81,12 +81,12 @@ final class GameSettings {
         if (shadersNeeded(new File(g.packDir), g.titleId)) { shadersNeededRow(a, content, g, again); return; }
         // an older library the layer fills: nothing is "old" to the player, the game plays and builds what it lacks; the same row as a game with no library (Build all, the switch)
         // (not when this version's sample declined that library and a dump can rebuild it: then the update card below if no automatic delta starts)
-        boolean stale = Pack.isDump(new File(g.gameDir)) && Pack.shadersKnownStale(new File(g.packDir), g.titleId);
+        boolean stale = NxPlayback.canPrepare(a, g.titleId, new File(g.gameDir)) && Pack.shadersKnownStale(new File(g.packDir), g.titleId);
         if (!stale && Pack.shaderLayerFills(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))) { shadersOnDemandRow(a, content, g, again); return; }
         if (Ondevice.verifyText(new File(g.packDir)) != null) { keptVerifyRow(a, content, g, again); return; }   // a kept library whose played shaders the launcher verifies, or verified
-        if (!Pack.isDump(new File(g.gameDir))) { olderShadersRow(a, content, g, again); return; }   // the update is made on the phone from a dump only
+        if (!NxPlayback.canPrepare(a, g.titleId, new File(g.gameDir))) { olderShadersRow(a, content, g, again); return; }   // the update is made on the phone from a dump only
         if (!Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))) return;
-        if (Pack.isDump(new File(g.gameDir)) && Ondevice.sampleSkipHolds(new File(g.packDir)) && Pack.sampledKeepCandidate(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId)) != null) shaderCheckSkippedRow(a, content, g, again);
+        if (NxPlayback.canPrepare(a, g.titleId, new File(g.gameDir)) && Ondevice.sampleSkipHolds(new File(g.packDir)) && Pack.sampledKeepCandidate(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId)) != null) shaderCheckSkippedRow(a, content, g, again);
         boolean optional = Pack.shaderUpdateOptional(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId));
         // one small row for every older library the game plays on (same ABI and inputs, or another ABI or tables the host still plays): never a big card that stays on top.
         // Not now hides the offer on the page and tile for this shader library version. Storage › Prepare again can still build it.
@@ -198,7 +198,7 @@ final class GameSettings {
     private static void shadersOnDemandRow(MainActivity a, LinearLayout content, Game g, Runnable again) {
         File layer = new File(new File(g.packDir, "shaders"), LayerDir.NAME);
         int built = LayerPending.built(layer, BuildConfig.NX_DMSH_VK_CHAIN);
-        boolean dump = Pack.isDump(new File(g.gameDir));
+        boolean dump = NxPlayback.canPrepare(a, g.titleId, new File(g.gameDir));
         // the layer past its quota at the last run (LayerWatch's note, checked against the free space now): no more shaders are built until there is room; never folded away
         long[] full = LayerGuard.full(layer, BuildConfig.NX_DMSH_VK_CHAIN, -1);
         // The layer builds what a game lacks while it plays, so this is one small row (not a card on top of the page): its value says how many are built, a tap opens the
@@ -266,7 +266,7 @@ final class GameSettings {
      */
     private static void shadersNeededRow(MainActivity a, LinearLayout content, Game g, Runnable again) {
         File pd = new File(g.packDir);
-        boolean dump = Pack.isDump(new File(g.gameDir));
+        boolean dump = NxPlayback.canPrepare(a, g.titleId, new File(g.gameDir));
         ShaderState.Off off = layerOff(a, pd, g.titleId);
         LinearLayout card = Ui.add(content, Ui.card(a), 12);
         card.setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12));

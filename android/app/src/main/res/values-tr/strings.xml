@@ -1657,6 +1657,7 @@
     <string name="nx_unavailable">Dosyalar denetlenemedi. Kaynak değişmedi.</string>
     <string name="nx_only">Yalnızca NX’i tut</string>
     <string name="nx_restore">NUP biçimine geri dön</string>
+    <string name="nx_prepare_first">%1$s yalnızca özgün dosyasından hazırlanabilir ve elde yalnızca NX kopyası var. Uygulama önce kopyayı yeniden o dosyaya dönüştürür, kopyayı siler, sonra oyunu hazırlar. Kayıtların kalır.</string>
     <string name="nx_only_delete">Uygulama alanındaki özgün %1$s dosyası %2$s ile değiştirilsin mi? Uygulama yer kazanmak için doğrulamadan sonra %1$s dosyasını siler. Yeniden oluşturulan NUP özgün dosyadan farklı olabilir. Geçici dosyalar için yer bırakın. Paket ve kayıtlar korunur.</string>
     <string name="nx_only_move">Doğrulamadan sonra asıl NUP dosyasını başka bir cihaza taşıyabilirsiniz.</string>
     <string name="nx_only_warning">NX ile oynarken takılmalar olabilir.</string>

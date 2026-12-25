@@ -1649,6 +1649,7 @@
     <string name="nx_unavailable">게임 파일을 확인할 수 없습니다. 소스는 변경되지 않았습니다.</string>
     <string name="nx_only">NX만 유지</string>
     <string name="nx_restore">NUP로 다시 변환</string>
+    <string name="nx_prepare_first">%1$s은(는) 원본 파일로만 준비할 수 있는데 NX 사본만 남아 있습니다. 앱이 먼저 사본을 원본 파일로 되돌리고 사본을 삭제한 다음 게임을 준비합니다. 저장 데이터는 유지됩니다.</string>
     <string name="nx_only_delete">앱 저장소의 원본 %1$s 파일을 %2$s 파일로 바꿀까요? 공간을 절약하기 위해 검증 후 %1$s 파일을 삭제합니다. 다시 만든 NUP는 원본과 다를 수 있습니다. 임시 파일 공간이 필요합니다. 팩과 저장 데이터는 유지됩니다.</string>
     <string name="nx_only_move">검증 후 원본 NUP를 직접 다른 기기로 옮길 수 있습니다.</string>
     <string name="nx_only_warning">NX로 플레이하면 끊김이 발생할 수 있습니다.</string>

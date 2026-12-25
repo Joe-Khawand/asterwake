@@ -1969,6 +1969,7 @@ public final class MainActivity extends Activity {
         boolean legacy;        // ... or only one made before versioned updates, played with a warning (Pack.legacyLibrary)
         boolean onDemand;      // no library to play on at all, but the shader layer covers the game: Play starts it and the shaders are built as it runs (Pack.shadersOnDemand); Prepare shaders is optional
         boolean anyway;        // Play still starts it after a warning (an untested game version, another version's RomFS: MainActivity.launch)
+        boolean converted;     // only an NX archive is left, which Prepare cannot read: a tap turns it back into the game's file first (backToOriginal)
         boolean lost;          // the app's own pack no longer reads, or its shader library is gone: prepared again by itself (Ondevice.autoRepair)
         boolean resume;        // a Prepare beside the dump stopped part way: the button continues it
         boolean repick;        // the game's file is gone (GameFile): the button picks it again
@@ -1999,7 +2000,7 @@ public final class MainActivity extends Activity {
             s.detail = gone;
             return s;
         }
-        boolean dump = Ondevice.isDump(gd);
+        boolean nx = !Ondevice.isDump(gd) && NxPlayback.restorable(this, g.titleId, gd), dump = nx || Ondevice.isDump(gd);
         Pack p;
         String readError = null;
         try { p = Pack.read(pd); } catch (IOException e) { p = null; readError = e.getMessage(); }
@@ -2010,7 +2011,7 @@ public final class MainActivity extends Activity {
             Job j = stoppedJob(gd, g.titleId);
             Problem s = new Problem(j != null ? Tx.s(R.string.home_preparing_not_finished) : Tx.s(R.string.home_needs_preparing), dump || j != null);
             s.resume = j != null;
-            s.lost = dump && j == null && Ondevice.appMade(this, gd, pd, g.titleId);
+            s.lost = dump && !nx && j == null && Ondevice.appMade(this, gd, pd, g.titleId);
             s.reason = dump || j != null ? PrepareText.needsPreparing(pd.isDirectory() && readError != null && new File(pd, "pack.tsv").isFile(), unfinished != null, j != null)
                     : Tx.s(R.string.home_this_game_has_no_pack_3);
             s.detail = (j != null ? j.statusText(false) + "\n\n" : "") + (readError != null ? readError : "The code of " + unfinished + " is not whole: replacing it did not finish.")
@@ -2029,10 +2030,11 @@ public final class MainActivity extends Activity {
         }
         String lost = Pack.libraryProblem(pd, g.titleId);
         boolean started = dump && lost != null && Ondevice.withoutShaders(this, gd, pd, g.titleId);   // meant to: it plays as it is
-        if (lost != null && (!dump || started) && Pack.shadersOnDemand(pd, g.titleId, Prefs.layerEnv(this, g.titleId))) {
+        if (lost != null && (!dump || nx || started) && Pack.shadersOnDemand(pd, g.titleId, Prefs.layerEnv(this, g.titleId))) {
             // Never blocks Play: the layer builds what the game asks for while it runs (LayerWatch), and the game page offers Prepare shaders for the whole set (GameSettings)
             Problem s = new Problem(Tx.s(R.string.home_ready), false);
             s.onDemand = true;
+            s.converted = nx && !started;   // it plays, but its shaders were never made ahead
             s.shadersOnly = true;
             s.reason = Tx.s(R.string.prepare_no_shaders_yet) + " " + Tx.s(dump ? R.string.prepare_build_all_makes_set : R.string.prepare_import_library_makes_set);
             s.detail = Pack.libraryProblem(pd, g.titleId);
@@ -2043,7 +2045,8 @@ public final class MainActivity extends Activity {
             s.shadersOnly = true;
             s.playable = Pack.playableLibrary(pd, g.titleId) != null;
             s.legacy = !s.playable && Pack.legacyLibrary(pd, g.titleId) != null;
-            s.lost = dump && !s.playable && !s.legacy && !started && stoppedJob(gd, g.titleId) == null && Ondevice.appMade(this, gd, pd, g.titleId);
+            s.converted = nx;
+            s.lost = dump && !nx && !s.playable && !s.legacy && !started && stoppedJob(gd, g.titleId) == null && Ondevice.appMade(this, gd, pd, g.titleId);
             if (!s.playable && !s.legacy) {
                 // why the game cannot build them as it plays (the switch, a line of its own, no folder to build in, not a Switch 2 title) and what the player can do: ShaderState
                 s.off = GameSettings.layerOff(this, pd, g.titleId);
@@ -2098,19 +2101,23 @@ public final class MainActivity extends Activity {
             if (Boolean.TRUE.equals(ok) && Ondevice.pairsOld(this, new File(g.gameDir), new File(g.packDir), g.titleId)) ok = false;   // brought up to date the same way
             Boolean code = ok;
             Job gpu = problem == null && !Boolean.FALSE.equals(code) ? Ondevice.gpuRecheck(this, g) : null;
-            boolean own = Boolean.FALSE.equals(ok) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
+            boolean own = Boolean.FALSE.equals(ok) && Ondevice.isDump(new File(g.gameDir)) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
             runOnUiThread(() -> {
                 if (info.getParent() == null) return;
                 tile.prep = problem != null && problem.prepare && !problem.playable && !problem.legacy;
                 if (gpu != null) Ondevice.queueGpuRecheck(this, gpu);
                 // An APK update's new shaders: made in the background with no question when the pack's older library is one the delta manifest knows (Ondevice.autoUpdate)
-                if (!own && !inside && problem != null && problem.shadersOnly && problem.prepare) Ondevice.autoUpdate(this, new File(g.gameDir), new File(g.packDir), g.titleId);
+                if (!own && !inside && problem != null && problem.shadersOnly && problem.prepare && !problem.converted) Ondevice.autoUpdate(this, new File(g.gameDir), new File(g.packDir), g.titleId);
                 if (problem == null) {   // ready; while the launcher verifies a kept library's played shaders, the tile's ring says so (verifyTick)
                     File pack = new File(g.packDir);
                     boolean verifying = Ondevice.verifying(pack);
                     if (gpu != null && !verifying) state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
                     else state(st, verifying ? Ondevice.verifyText(pack) : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
                     if (Ondevice.verifyWanted(pack)) { verifyTiles.put(st, g); verifyTick(); }
+                }
+                else if (problem.converted && (problem.onDemand || problem.playable || problem.legacy)) {
+                    state(st, GroupsHome.playNow(Tx.s(R.string.state_tap)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                    st.setOnClickListener(v -> Ondevice.prepareNow(this, new File(g.gameDir), false));
                 }
                 else if (problem.onDemand) state(st, problem.label, R.color.bn_leaf, ST_HIDDEN);   // Play starts it; the layer builds the shaders as it runs
                 else if (problem.playable && !problem.prepare) state(st, PrepareText.READY_OLDER(), R.color.bn_leaf, ST_SOFT);   // not a dump: nothing is updated on the phone (the page says where new ones come from)
@@ -2250,7 +2257,7 @@ public final class MainActivity extends Activity {
         LinearLayout pack = Ui.add(content, Ui.listCard(this), 6);
         File newer = updateOf(g);
         if (newer != null) pack.addView(new Ui.Setting(this, "⬆️", Tx.s(R.string.home_prepare_newer), v -> prepareNewer(g)).value(newer.getName()).chevron(this).view);
-        if (Ondevice.isDump(new File(g.gameDir)) && noProfile == null)
+        if (NxPlayback.canPrepare(this, g.titleId, new File(g.gameDir)) && noProfile == null)
             pack.addView(new Ui.Setting(this, "🔁", Tx.s(R.string.common_prepare_again), v -> { page(false); Ondevice.prepare(this, new File(g.gameDir), true); }).value(Tx.s(R.string.home_remakes_what_does_not_fit)).chevron(this).view);
         if (Ondevice.shows(g))   // its card is the progress card: the job's own Manage (Forget, the deletes)
             pack.addView(new Ui.Setting(this, "⏳", Tx.s(R.string.common_preparing), v -> { page(false); Ondevice.manageJob(this); }).value(Tx.s(R.string.home_forget_the_job_or_delete)).chevron(this).view);
@@ -2664,15 +2671,36 @@ public final class MainActivity extends Activity {
                     + Tx.s(R.string.nx_only_delete, restore ? "NX" : "NUP", restore ? "NUP" : "NX");
         }
         if (!mode.toOriginal()) message += "\n\n" + Tx.s(R.string.nx_only_warning);
-        Ui.confirmDanger(this, action, message, action, () -> {
-            String why = StorageUi.busy(this, Game.load(this));
-            if (why != null) { error(why); return; }
-            nxConversion = NxConvertService.start(this, g, mode, () -> {
-                nxConversion = null;
-                refresh();
-                if (settingsGame != null) gameSettingsAgain();
-            });
+        Ui.confirmDanger(this, action, message, action, () -> convertNx(g, mode, () -> { }));
+    }
+
+    private void convertNx(Game g, NxPlayback.Conversion mode, Runnable after) {
+        String why = StorageUi.busy(this, Game.load(this));
+        if (why != null) { error(why); return; }
+        nxConversion = NxConvertService.start(this, g, mode, () -> {
+            nxConversion = null;
+            refresh();
+            if (settingsGame != null) gameSettingsAgain();
+            after.run();
         });
+    }
+
+    /**
+     * Prepare of a game only its NX archive is left of: Prepare reads the game's own file, so that is made again first, and Prepare starts when it is there.
+     * ask: false for the app's own updates, which leave such a game to the player. true: this file is such a game's, nothing else is to be done
+     */
+    boolean backToOriginal(File game, boolean ask) {
+        for (Game g : Game.load(this)) {
+            if (!GameList.samePath(g.gameDir, game.getPath()) || !NxPlayback.restorable(this, g.titleId, game)) continue;
+            if (!ask) return true;
+            if (NxPlayback.checking()) { Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show(); return true; }
+            new PadFocus.Builder(this).setTitle(Tx.s(R.string.prepare_prepare_name, g.name)).setMessage(Tx.s(R.string.nx_prepare_first, g.name))
+                    .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> convertNx(g, NxPlayback.Conversion.RESTORE, () -> {
+                        if (Ondevice.isDump(game)) Ondevice.prepareNow(this, game, false);   // else the conversion said why it did not finish
+                    })).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
+            return true;
+        }
+        return false;
     }
 
     private void nxPicked(int result, Intent data) {
@@ -3209,7 +3237,7 @@ public final class MainActivity extends Activity {
         if (SaveUi.busy(g.titleId)) { error(Tx.s(R.string.err_save_busy, g.name)); return; }
         if (PackUi.busy(g.titleId)) { error(Tx.s(R.string.err_pack_busy, g.name)); return; }
         File gd = new File(g.gameDir);
-        boolean dump = Ondevice.isDump(gd);
+        boolean dump = NxPlayback.canPrepare(this, g.titleId, gd);
         Runnable pickPack = () -> { pendingGame = gd; pendingId = g.titleId; pickFolder(PICK_PACK, Tx.s(R.string.common_pick_the_pack_folder_the)); };
         Pack p;
         try {
@@ -3352,7 +3380,7 @@ public final class MainActivity extends Activity {
     /** A pack that cannot run with this game folder: why (its technical part in Details), then Prepare again from the dump (the default), or another pack folder */
     private void packProblem(Game g, String why, String detail, Runnable pickPack) {
         File gd = new File(g.gameDir);
-        boolean dump = Ondevice.isDump(gd);
+        boolean dump = NxPlayback.canPrepare(this, g.titleId, gd);
         AlertDialog.Builder b = Ui.explain(this, g.name, why,
                         (detail.isEmpty() ? "" : detail + "\n") + "Pack: " + g.packDir)
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).setNeutralButton(Tx.s(R.string.home_pick_pack_folder), (d, w) -> pickPack.run());

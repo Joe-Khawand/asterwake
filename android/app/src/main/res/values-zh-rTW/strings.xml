@@ -1650,6 +1650,7 @@
     <string name="nx_unavailable">無法檢查遊戲檔案。資料來源未變更。</string>
     <string name="nx_only">只保留 NX</string>
     <string name="nx_restore">轉回 NUP</string>
+    <string name="nx_prepare_first">%1$s 只能用原始檔案準備，而現在只剩 NX 副本。應用程式會先把副本還原為該檔案並刪除副本，然後準備遊戲。存檔會保留。</string>
     <string name="nx_only_delete">要將應用程式儲存空間中的原始 %1$s 檔案替換為 %2$s 嗎？為節省空間，應用程式會在驗證通過後刪除 %1$s 檔案。重建的 NUP 可能與原始檔案不同。請預留暫存檔所需的空間。資料包和存檔都會保留。</string>
     <string name="nx_only_move">驗證後，你可以自行將原始 NUP 移至其他裝置。</string>
     <string name="nx_only_warning">使用 NX 時遊戲可能卡頓。</string>

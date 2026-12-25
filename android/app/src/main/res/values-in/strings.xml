@@ -523,6 +523,7 @@
     <string name="nx_unavailable">Tidak dapat memeriksa file game. Sumber tidak berubah.</string>
     <string name="nx_only">Simpan NX saja</string>
     <string name="nx_restore">Konversi kembali ke NUP</string>
+    <string name="nx_prepare_first">%1$s hanya dapat disiapkan dari file aslinya, dan yang tersisa hanya salinan NX. Aplikasi mengubah salinan itu kembali menjadi file tersebut, menghapus salinannya, lalu menyiapkan game. Data simpananmu tetap ada.</string>
     <string name="nx_only_delete">Ganti berkas %1$s asli di penyimpanan aplikasi dengan %2$s? Untuk menghemat ruang, aplikasi menghapus berkas %1$s setelah verifikasi. NUP yang dibuat ulang bisa berbeda dari aslinya. Sisakan ruang untuk berkas sementara. Paket dan simpanan tetap ada.</string>
     <string name="nx_only_move">Setelah verifikasi, Anda dapat memindahkan sendiri NUP asli ke perangkat lain.</string>
     <string name="nx_only_warning">Permainan bisa tersendat dengan NX.</string>
