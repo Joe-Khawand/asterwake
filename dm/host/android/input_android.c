@@ -619,7 +619,8 @@ static pthread_mutex_t g_lc_mu = PTHREAD_MUTEX_INITIALIZER;
 // frozen, the graphics drained and gated, the guest threads stopped (dm_guest_suspend), audio suspended, and the game told Background (focus 3, after OutOfFocus 2 as the
 // system does). Coming out of it (neither left) the game is OutOfFocus (2), and InFocus (1) only once the activity is resumed as well
 static int g_bg, g_intr, g_pause, g_susp, g_resumed;
-static void audio_apply(void) { dm_audio_suspend(g_susp || g_intr); }
+static int g_ending;   // an exit request waits for the game (event 7): it runs also with its screen gone (swiped out of Recents), then without sound
+static void audio_apply(void) { dm_audio_suspend(g_susp || g_intr || (g_ending && g_bg)); }
 // CPU time of every thread of the process since the last call, from /proc/self/task/<tid>/stat (utime + stime): the busiest named, for the pause / resume lines
 #define CPU_TIDS 512
 static struct { int tid; uint64_t ticks; } g_cpu[CPU_TIDS]; static int g_ncpu; static uint64_t g_cpu_at;
@@ -652,7 +653,7 @@ static void cpu_line(const char *what) {
     memcpy(g_cpu, cur, (size_t)n * sizeof cur[0]); g_ncpu = n; g_cpu_at = now;
 }
 static void suspend_apply(const char *why) {
-    int want = g_bg || g_pause;
+    int want = !g_ending && (g_bg || g_pause);
     if (want == g_susp) return;
     g_susp = want;
     if (want) {
@@ -685,16 +686,17 @@ void nxhost_lifecycle(int ev) {
         vka_atlas_report();
         return;
     }
-    if (ev == 7) {   // the player's Stop: a game inside an exit request section runs on until it has finished (15 s, as the console waits)
+    if (ev == 7) {   // the player's Stop, or the game swiped out of Recents: a game inside an exit request section runs on until it has finished (15 s, as the console waits)
         if (!dm_exit_section()) return;
-        pthread_mutex_lock(&g_lc_mu); g_pause = 0; suspend_apply("exit request"); int runs = !g_susp; pthread_mutex_unlock(&g_lc_mu);
-        if (runs) dm_exit_request(15000);
+        pthread_mutex_lock(&g_lc_mu); g_pause = 0; g_ending = 1; suspend_apply("exit request"); audio_apply(); pthread_mutex_unlock(&g_lc_mu);
+        dm_exit_request(15000);
+        pthread_mutex_lock(&g_lc_mu); g_ending = 0; suspend_apply("exit request over"); pthread_mutex_unlock(&g_lc_mu);   // in the background it stops again, which saves the pipeline cache
         return;
     }
     pthread_mutex_lock(&g_lc_mu);
     switch (ev) {
     case 0: g_resumed = 0; input_release(); if (!g_susp) dm_focus_set(2); dm_haptics_suspend(DM_HAPTICS_INACTIVE, 1); break;   // onPause
-    case 1: g_bg = 1; suspend_apply(g_pause ? "background (paused)" : "background"); break;                                    // onStop
+    case 1: g_bg = 1; if (g_ending) audio_apply(); suspend_apply(g_pause ? "background (paused)" : "background"); break;                                    // onStop
     case 2: g_bg = 0; suspend_apply("foreground"); if (g_pause) LOGQ(launch, "[lifecycle] foreground, paused: the game waits for a tap"); break;   // onStart
     case 3: g_resumed = 1; dm_haptics_suspend(DM_HAPTICS_INACTIVE, 0); if (!g_susp) dm_focus_set(1); break;                     // onResume
     case 4: if (!g_pause) { g_pause = 1; input_release(); suspend_apply("paused"); } break;                                   // Pause (the in-game panel, or the return)
