@@ -63,7 +63,7 @@ final class CheatsUi {
         File folder = folder(a, g.titleId);
         Set<String> builds = builds(g);
         String build = builds.isEmpty() ? null : builds.iterator().next();
-        File shipped = g.packDir != null ? Cheats.packFile(new File(g.packDir), build) : null;
+        File shipped = g.packDir != null ? VersionExtras.cheatFile(new File(g.packDir), build) : null;
         List<File> imported = Cheats.importedFiles(folder);
         List<String> items = new ArrayList<>();
         int head = Prefs.cheatsGame(g.titleId) ? 1 : 0;   // the game's own file, listed only for a profile that ships one

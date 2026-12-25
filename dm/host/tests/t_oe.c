@@ -124,6 +124,8 @@ static void t_touch(void) {
 #undef SHOWN
     g_touch_size = 0; unlink(p); unsetenv("DM_AUTO_FILE");
     reset(); g_in_hand = 0; dm_oe_linked(); CHECK(g_opmode == 1, "a game that does not ask for the panel starts docked");
+    setenv("DM_START_IN_HAND", "1", 1); dm_oe_linked(); CHECK(g_opmode == 0 && dm_sizemode() == 1, "a version known to need touch: in hand, at the docked size");
+    reset(); g_in_hand = 0; setenv("DM_AUTO_MODE", "sharp", 1); dm_oe_linked(); CHECK(g_opmode == 1, "the player's Sharp wins over it"); unsetenv("DM_AUTO_MODE"); unsetenv("DM_START_IN_HAND"); reset(); g_in_hand = 0;
     t_panel = 1; dm_oe_linked(); CHECK(g_opmode == 0 && dm_sizemode() == 1 && h_oe_GetPerfMode() == 1, "one that does: in hand, at the docked size");
     reset(); g_in_hand = 0; setenv("DM_OPMODE", "1", 1); dm_oe_linked(); CHECK(g_opmode == 1, "the player's Docked stays"); unsetenv("DM_OPMODE");
     setenv("DM_AUTO_MODE", "sharp", 1); dm_oe_linked(); CHECK(g_opmode == 1, "and Sharp"); unsetenv("DM_AUTO_MODE"); t_panel = 0; g_touch_known = -1; reset();
@@ -321,13 +323,27 @@ int main(void) {
       setenv("DM_AUTO_MODE", "1", 1);
       #define SESSION(n, ms) do { START(); PLAY(); COST(n, ms); CHECK(empty(), "never changed while the game runs"); START(); } while (0)   // one start's play, then the next start
       #define ROOM() ({ oa_size k_; auto_note(&k_); oa_room(&k_); })
-      START(); CHECK(IS_SMALL() && dm_auto_hold() == 1, "a Switch 2 game starts Fast"); SHOW(400); COST(60, 3); CHECK(empty() && access(f, F_OK), "a title says nothing");
+      START(); CHECK(IS_SMALL() && dm_auto_hold() == 1, "a Switch 2 game starts Fast"); SHOW(400); COST(60, 3); CHECK(empty() && IS_SMALL() && !ROOM(), "a title of the expected size changes nothing");
       g_test_switch2 = 0; START(); CHECK(IS_FULL() && dm_auto_hold() == 1, "a Switch 1 game starts Sharp"); g_test_switch2 = 1; START();
       SESSION(60, 90); CHECK(IS_SMALL() && !ROOM(), "slow: still Fast"); CHECK(!dm_auto_hold_judge(0, 0) && dm_auto_hold() == 1, "and the scene is not given back (Dev 783: 569x320)");
       unlink(f); SESSION(59, 8); CHECK(IS_SMALL() && !ROOM(), "under five minutes: no suggestion"); SESSION(6, 8); CHECK(IS_SMALL() && ROOM(), "room for Sharp: suggested, still Fast"); SESSION(6, 30); CHECK(IS_SMALL() && !ROOM(), "slow stretches take it back");
-      unlink(f); full = 1536 * 864; small = 1920 * 1080; SESSION(1, 5); CHECK(IS_FULL(), "Fast draws a large scene (Kirby Air Riders): Sharp next"); SESSION(1, 90); CHECK(IS_FULL(), "Sharp draws less: kept");
-      unlink(f); full = 2560 * 1440; SESSION(1, 5); CHECK(IS_FULL(), "Sharp seen once"); SESSION(1, 5); CHECK(IS_SMALL(), "Sharp draws more: Fast"); SESSION(1, 5); CHECK(IS_SMALL(), "for good");
-      unlink(f); full = 768 * 432; small = 640 * 360; SESSION(1, 5); SESSION(1, 90); CHECK(IS_FULL(), "small already (PRAGMATA): Sharp");
+      // The first start finds the better of the two itself, and every later one is the same
+      #define SAME(sharp, why) do { DRAIN(); for (int s_ = 0; s_ < 2; s_++) { START(); CHECK((sharp) ? IS_FULL() : IS_SMALL(), why ": the next start is the same"); SHOW(400); BLACK(5); PLAY(); BLACK(5); PLAY(); CHECK(empty() && ((sharp) ? IS_FULL() : IS_SMALL()), why ": and stays so"); } } while (0)
+      unlink(f); full = 1536 * 864; small = 1920 * 1080; START(); SHOW(20); CHECK(IS_SMALL() && empty(), "not sure yet"); SHOW(20); CHECK(IS_FULL() && !empty(), "Fast draws a large title (Kirby Air Riders): Sharp within a second");
+      SHOW(60); PLAY(); CHECK(IS_FULL() && ROOM() == 0, "Sharp draws less: it stays"); SAME(1, "Kirby");
+      unlink(f); full = 2560 * 1440; START(); SHOW(80); CHECK(IS_SMALL(), "Sharp draws more (Red Dead Redemption): back within a second"); PLAY(); CHECK(IS_SMALL(), "and it stays"); SAME(0, "Red Dead");
+      unlink(f); full = 768 * 432; small = 640 * 360; START(); SHOW(80); PLAY(); CHECK(IS_FULL(), "small already: Sharp"); SAME(1, "a small scene");
+      unlink(f); full = 1920 * 1080; START(); SHOW(80); PLAY(); CHECK(IS_FULL(), "a tiny Fast scene does not win against 1920x1080 (Fast Fusion)"); SAME(1, "tiny");
+      unlink(f); full = small = 1920 * 1080; START(); SHOW(60); CHECK(IS_FULL(), "compared"); SHOW(300); CHECK(IS_SMALL(), "the same in both: Fast again"); SAME(0, "one size");
+      unlink(f); full = 1536 * 864; small = 1280 * 720; START(); SHOW(60); PLAY(); small = 1920 * 1080; PLAY(); CHECK(IS_SMALL() && empty(), "a large scene first in play: nothing jumps"); BLACK(5); CHECK(IS_FULL(), "changed behind the loading screen"); SHOW(60); PLAY(); SAME(1, "found in play");
+      unlink(f); small = 1280 * 720; START(); for (int m = 0; m < 10; m++) PLAY(); small = 1920 * 1080; PLAY(); BLACK(5); PLAY(); CHECK(IS_SMALL() && empty(), "settled after a minute of play: a large scene hours later changes nothing"); SAME(0, "settled");
+      unlink(f); START(); g_ntf_opmode = 0; SHOW(80); PLAY(); BLACK(5); CHECK(IS_SMALL() && empty(), "a game that does not listen for the mode stays Fast"); START(); CHECK(IS_SMALL(), "at the next start too");
+      unlink(f); DRAIN();
+      // Sizes known before the first start (DM_AUTO_SIZES, the launcher's version-specific ones) are settled from the first frame
+      unlink(f); full = 1536 * 864; small = 1920 * 1080; setenv("DM_AUTO_SIZES", "1327104/2073600", 1); START(); CHECK(IS_FULL(), "sizes known before (Kirby Air Riders): Sharp from the first frame"); SHOW(80); PLAY(); BLACK(5); CHECK(IS_FULL() && empty(), "and nothing is compared");
+      unlink(f); setenv("DM_AUTO_SIZES", "518400/1440000", 1); full = 1920 * 1080; small = 1600 * 900; START(); SHOW(80); PLAY(); BLACK(5); CHECK(IS_FULL() && empty(), "a larger scene than the known one (Star Fox) changes nothing"); START(); CHECK(IS_FULL(), "nor at the next start");
+      { FILE *b = fopen(f, "w"); fputs("7 1 0 0 0 1440000 1 0\n", b); fclose(b); START(); CHECK(IS_FULL(), "known sizes win over an unsettled note of an earlier build"); }
+      unlink(f); setenv("DM_AUTO_MODE", "fast", 1); START(); CHECK(IS_SMALL(), "the player's Fast wins over them"); setenv("DM_AUTO_MODE", "1", 1); setenv("DM_AUTO_SIZES", "a/b", 1); START(); CHECK(IS_SMALL(), "a broken line counts as none"); unsetenv("DM_AUTO_SIZES"); unlink(f); DRAIN();
       // The player's own choice, the launcher's file, notes of other builds
       setenv("DM_AUTO_MODE", "fast", 1); SESSION(60, 5); CHECK(IS_SMALL() && dm_auto_hold() == 1, "the player's Fast wins"); full = 1536 * 864; small = 960 * 540; unlink(f); setenv("DM_AUTO_MODE", "sharp", 1); SESSION(60, 90);
       CHECK(IS_FULL() && dm_auto_hold() == 1 && !dm_auto_hold_judge(0, 0) && access(f, F_OK), "the player's Sharp too, at any speed"); setenv("DM_AUTO_MODE", "1", 1);
@@ -337,8 +353,8 @@ int main(void) {
       unsetenv("DM_SCENE_HOLD"); unsetenv("DM_OPMODE"); unlink(f); START(); nxhost_graphics_mode_set(-1, 1); PLAY(); COST(60, 47); CHECK(IS_FULL() && access(f, F_OK), "the panel's choice while the game runs wins"); DRAIN();
       setenv("DM_AUTO_FILE", g, 1); SESSION(6, 47); CHECK(!access(g, F_OK) && access(f, F_OK), "the launcher's file takes the note"); unlink(g); unsetenv("DM_AUTO_FILE");
       setenv("DM_SCENE_HOLD", "0", 1); START(); CHECK(!dm_auto_hold(), "the player's Off: never held"); setenv("DM_SCENE_HOLD", "1", 1); START(); CHECK(dm_auto_hold() == 3, "the player's On: always"); unsetenv("DM_SCENE_HOLD");
-      const struct { const char *t; int m, h; } old[] = {{"3\n", 0, 1}, {"9", 0, 1}, {"2 2\n", 0, 2}, {"4 1 1 1\n", 0, 1}, {"5 1 0 1 2 1327104 2073600 a\n", 0, 1}, {"6 1 0 1 3 1327104 2073600 60 0 0 0 0 a\n", 0, 1}, {"7 1 1 0 1327104 2073600 1 0\n", 1, 1}, {"7 2 1 0 9\n", 0, 2}};
-      for (int i = 0; i < 8; i++) { FILE *b = fopen(f, "w"); fputs(old[i].t, b); fclose(b); CHECK(START() == old[i].m && dm_auto_hold() == old[i].h, "an earlier build's size (Dev 789) does not count, its hold does; a broken note counts as none"); }
+      const struct { const char *t; int m, h; } old[] = {{"3\n", 0, 1}, {"9", 0, 1}, {"2 2\n", 0, 2}, {"4 1 1 1\n", 0, 1}, {"5 1 0 1 2 1327104 2073600 a\n", 0, 1}, {"6 1 0 1 3 1327104 2073600 60 0 0 0 0 a\n", 0, 1}, {"7 1 1 0 1327104 2073600 1 0\n", 1, 1}, {"7 2 1 0 9\n", 0, 2}, {"7 1 0 0 0 2073600 1 0\n", 0, 1}, {"7 1 0 0 1327104 2073600 1 0 1\n", 1, 1}, {"7 1 1 0 3686400 2073600 1 0 2\n", 0, 1}};
+      for (int i = 0; i < 11; i++) { FILE *b = fopen(f, "w"); fputs(old[i].t, b); fclose(b); CHECK(START() == old[i].m && dm_auto_hold() == old[i].h, "an earlier build's size (Dev 789) does not count, its hold does; a broken note counts as none"); }
       setenv("DM_AUTO_MODE", "sharp", 1); START(); CHECK(!dm_touch_undock() && dm_opmode() == 1, "the player's Sharp stays"); setenv("DM_OPMODE", "1", 1); START(); CHECK(!dm_touch_undock() && dm_opmode() == 1, "and Docked"); unsetenv("DM_OPMODE");
       unlink(f); rmdir(d); unsetenv("DM_AUTO_MODE"); unsetenv("DM_TEMP"); }
     // DM_LANG: the console's codes as they are, BCP-47 style tags mapped to them (fr-FR fell back to Japanese when it went to the game as typed), others en-US

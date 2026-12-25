@@ -204,22 +204,31 @@ final class Profile {
     private static final Map<String, Boolean> FOUND = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** For a game without a profile written by hand: whether the rewriter found the code a choice needs in a prepared version of it (patch_nso.py: SEAD_LENS, STEPS_FRAME) */
-    boolean found(String marker) {
-        File[] dirs = !generated || packs == null ? null : packs.listFiles((d, n) -> n.equals(titleId) || n.startsWith(titleId + "-"));
+    boolean found(String marker) { return found(marker, "main"); }
+    private boolean found(String marker, String module) {
+        File[] dirs = generated ? packDirs(titleId) : null;
         if (dirs != null) for (File d : dirs) {
-            File f = new File(d, "main.fixups.tsv");
-            if (FOUND.computeIfAbsent(marker + '\t' + f + '\t' + f.lastModified() + '\t' + f.length(), k -> hasFixupMarker(d, marker))) return true;
+            File f = new File(d, module + ".fixups.tsv");
+            if (FOUND.computeIfAbsent(marker + '\t' + f + '\t' + f.lastModified() + '\t' + f.length(), k -> hasFixupMarker(f, d, marker))) return true;
         }
         return false;
     }
 
+    private static File[] packDirs(String id) { return packs == null ? null : packs.listFiles((d, n) -> n.equals(id) || n.startsWith(id + "-")); }
+
+    VersionExtras extras;   // a game without a profile written by hand: the choices only its exact version has, null when it has none
+
     /** The picture shapes the host's 3D cameras follow: the profile's aspect rows, or every shape where the rewriter found the engine's camera lenses (sead_wide.c) */
-    String shapes() { return cameraAspects.isEmpty() && found("SEAD_LENS") ? "21:9,4:3,10:9,1:1" : cameraAspects; }
+    String shapes() {
+        if (!cameraAspects.isEmpty() || !generated) return cameraAspects;
+        if (extras != null && !extras.gates.isEmpty() && found("VERSION_GATES", extras.gates)) return extras.aspects;
+        return found("SEAD_LENS") ? "21:9,4:3,10:9,1:1" : "";
+    }
 
     /** Whether a pack's main.fixups.tsv has "# <marker> 1" */
-    static boolean hasFixupMarker(File packDir, String marker) {
-        if (packDir == null || !packDir.isDirectory() || marker == null || marker.trim().isEmpty()) return false;
-        File f = new File(packDir, "main.fixups.tsv");
+    static boolean hasFixupMarker(File packDir, String marker) { return packDir != null && hasFixupMarker(new File(packDir, "main.fixups.tsv"), packDir, marker); }
+    private static boolean hasFixupMarker(File f, File packDir, String marker) {
+        if (!packDir.isDirectory() || marker == null || marker.trim().isEmpty()) return false;
         if (!f.isFile()) return false;
         String target = "# " + marker.trim();
         try (BufferedReader r = Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
@@ -724,9 +733,20 @@ final class Profile {
         p.openGl = gl;
         String[] fps = fpsPlan(id);   // the generic host takes the repo profile's timing plan from the launcher (GameActivity: DM_FPS_PROFILE_*)
         if (fps != null) p.fpsProfileCaps = java.util.Arrays.stream(fps[1].trim().split(" +")).mapToInt(Integer::parseInt).toArray();
+        java.util.regex.Matcher main = java.util.regex.Pattern.compile("(?:^| )main=([0-9a-f]{32})").matcher(builds);
+        VersionExtras e = p.extras = main.find() ? VersionExtras.of(main.group(1)) : VersionExtras.ofPacks(packDirs(id));
+        if (e != null) { p.resolution = e.resolution; p.drs = e.drs; p.scenes = e.scenes; p.variants = e.variants; p.cheats = !e.cheats.isEmpty(); }   // offered; the game's own until picked (Prefs.picked)
+        p.dlss = new File(new File(registry, id), "dlss").isFile();   // seen while it ran (dlssSeen)
         p.gamesDir = games;
         p.buildKey = games == null ? null : games.getParentFile().getName();
         return p;
+    }
+
+    /** The running game, one without a profile, upscales by DLSS (Native.ndsrStatus 2), which the host's own upscaler answers: Prefs.dlssGame knows it from now on */
+    static void dlssSeen(String id) {
+        if (!canGenerate(id) || curated(id) != null) return;
+        File f = new File(new File(registry, id), "dlss");
+        try { if (f.getParentFile().isDirectory()) f.createNewFile(); } catch (IOException e) { /* asked again the next time */ }
     }
 
     static Profile forBuild(String id, String key) {

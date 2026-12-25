@@ -1553,7 +1553,16 @@ for n_site, a in enumerate(sorted(kinds)):
         else: struct.pack_into('<I', IMG, a, 0xD2A00080 | arg); stat(k); continue
     put_branch(a, st)
 
-obs = list(PATCHES['OBS'].get(BUILD_ID, []))
+# Without the games' own patches, a build named in version_gates.py still gets its gates for the choices only it has (the picture's shape, a smaller scene, no lost glyphs at half
+# rate). They do nothing until the player picks one, so a gate that has no room leaves all of them out instead of stopping the rewrite
+import version_gates
+def gate_room(off, ow):
+    return (off < TEXT_END and f'{struct.unpack_from("<I", IMG, off)[0]:08x}' == ow and off not in kinds
+            and not any(lo <= off < hi for wseg in windows for lo, hi in [(wseg[0].address, wseg[-1].address + 4)]))
+obs, VERSION_GATES = list(PATCHES['OBS'].get(BUILD_ID, [])), 0
+if SHARED_ONLY and TARGET == 'android' and (own_gates := version_gates.GATES.get(BUILD_ID)):
+    if bad := [hex(g[0]) for g in own_gates if not gate_room(g[0], g[2])]: print(f'{NAME}: no room for the gates of this build\'s own choices at {", ".join(bad)}: left out')
+    else: obs, VERSION_GATES = list(own_gates), 1; print(f'{NAME}: {len(obs)} gates of this build\'s own choices (version_gates.py)')
 for off, oid, ow, why in obs:
     w = struct.unpack_from('<I', IMG, off)[0]
     assert f'{w:08x}' == ow, f'observation gate original instruction mismatch {off:#x}: {w:08x}'
@@ -2099,7 +2108,7 @@ else:
 from rewriter_source import canonical
 equiv_dir = Path(__file__).resolve().with_name('rewriter_equiv')
 with open(os.path.join(outdir, 'build_src.sha256'), 'w', encoding='utf-8', newline='\n') as f:   # canonical source identity, the same for equivalent implementations
-    for src_ in (os.path.abspath(__file__), nso.__file__, nso_code.__file__, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sead_view.py'), nso_asm.__file__, ue_cvar.__file__, ue_malloc.__file__, fps_target.__file__, monolith_fps.__file__, ue_fixed_rate.__file__, unity_fps.__file__, unity_bucket.__file__, movie_network.__file__, ue_region.__file__, ue_ring.__file__, snowdrop_pools.__file__, os.path.join(os.path.dirname(ue_malloc.__file__), 'loader_census.py'), *PATCH_FILES): f.write(hashlib.sha256(canonical(src_, equiv_dir)).hexdigest() + f'  {os.path.relpath(os.path.abspath(src_), os.path.dirname(os.path.abspath(__file__))).replace(os.sep, "/")}\n')
+    for src_ in (os.path.abspath(__file__), nso.__file__, nso_code.__file__, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sead_view.py'), version_gates.__file__, nso_asm.__file__, ue_cvar.__file__, ue_malloc.__file__, fps_target.__file__, monolith_fps.__file__, ue_fixed_rate.__file__, unity_fps.__file__, unity_bucket.__file__, movie_network.__file__, ue_region.__file__, ue_ring.__file__, snowdrop_pools.__file__, os.path.join(os.path.dirname(ue_malloc.__file__), 'loader_census.py'), *PATCH_FILES): f.write(hashlib.sha256(canonical(src_, equiv_dir)).hexdigest() + f'  {os.path.relpath(os.path.abspath(src_), os.path.dirname(os.path.abspath(__file__))).replace(os.sep, "/")}\n')
 with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     f.write(f'# PATCH_OFF\t{PATCH_OFF:#x}\n# KEY_PAGE_OFF\t{KEY_PAGE_OFF:#x}\n# KEY_PAGE_SIZE\t0x4000\n# TEXT_END\t{TEXT_END:#x}\n# RO_OFF\t{RO_OFF:#x}\n# DATA_OFF\t{DATA_OFF:#x}\n')
     if FAR: f.write(f'# IMAGE_SIZE\t{IMAGE_SIZE:#x}\n# FILE_IMAGE_LEN\t{FILE_IMAGE_LEN:#x}\n')   # patch area before the base (negative PATCH_OFF): whole image size, length of the image part of the file
@@ -2120,6 +2129,7 @@ with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
         assert isinstance(RENDER_SCALE, int) and 1 <= RENDER_SCALE <= 9, f'render scale stub: ctx.render_scale is a whole largest scale, 1 to 9: {RENDER_SCALE!r}'
         f.write(f'# RENDER_SCALE\t{RENDER_SCALE}\n')
     if SEAD_LENS: f.write('# SEAD_LENS\t1\n')       # the launcher offers the picture's shape (GameSettings.aspects)
+    if VERSION_GATES: f.write('# VERSION_GATES\t1\n')   # and what only this build has (VersionExtras.java)
     if STEPS_FRAME: f.write('# STEPS_FRAME\t1\n')   # and Hold 60 fps (Prefs.steps)
     if STEP_MAX:   # the largest step the frame step stubs give the game (the host holds frames and pays back within it)
         assert isinstance(STEP_MAX, int) and 1 <= STEP_MAX <= 3, f'frame step stub: ctx.step_max is a whole step, 1 to 3: {STEP_MAX!r}'

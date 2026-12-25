@@ -707,17 +707,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         Profile prof = Profile.of(id);
         // Console mode (Prefs.opMode): docked or handheld. A game with graphics_scale rows starts on a row of that mode (Profile.inMode); any other game gets DM_OPMODE, and a
         // Switch 2 game's graphics scale follows the mode
+        VersionExtras tuned = prof == null ? null : prof.extras;   // how this exact version of a game without a profile starts, until the player picks
         int opMode = Prefs.opMode(this, id);
-        if (prof != null) env.addAll(prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
-        int size = Profile.autoMode(prof) ? Prefs.sizeChoice(this, id) : 2;   // Fast or Sharp: the player's pick, else the game's own (hle_oe.c, oe_auto.h)
-        if (size < 2 && (opMode < 0 || prof == null || !prof.resolutionLive())) env.add("DM_AUTO_MODE=" + (size == 0 ? "sharp" : size == 1 ? "fast" : "1"));
-        else if ((prof == null || !prof.resolutionLive()) && opMode >= 0) env.add("DM_OPMODE=" + opMode);
-        int hold = Prefs.sceneHold(this, id);   // Hold full resolution: the player's On or Off, else automatic where no profile written by hand sets the scene's size
-        if (hold >= 0 || Profile.autoMode(prof)) env.add("DM_SCENE_HOLD=" + (hold < 0 ? "auto" : hold));
+        boolean inHand = opMode < 0 && tuned != null && tuned.inHand;
+        if (inHand) opMode = 0;
+        boolean picked = Prefs.picked(this, prof, id), live = picked && prof.resolutionLive();   // a size of the profile's, or of this exact version's that the player picked
+        if (picked) env.addAll(prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
+        int size = Profile.autoMode(prof) && !picked && !inHand ? Prefs.sizeChoice(this, id) : 2;   // Fast or Sharp: the player's pick, else the game's own (hle_oe.c, oe_auto.h)
+        if (size < 2 && (opMode < 0 || !live)) env.add("DM_AUTO_MODE=" + (size == 0 ? "sharp" : size == 1 ? "fast" : "1"));
+        else if (!live && opMode >= 0) env.add("DM_OPMODE=" + opMode);
+        int hold = Prefs.sceneHold(this, id);   // Hold full resolution: the player's On or Off, else automatic where no profile written by hand sets the scene's size (Dynamic resolution's range does, below)
+        if (tuned != null && !tuned.sizes.isEmpty()) env.add("DM_AUTO_SIZES=" + tuned.sizes);
+        if (tuned != null && tuned.touch) env.add("DM_START_IN_HAND=1");
+        if (hold >= 0 || Profile.autoMode(prof) && !Prefs.drsGame(id)) env.add("DM_SCENE_HOLD=" + (hold < 0 ? "auto" : hold));
         env.add("DM_AUTO_FILE=" + Prefs.autoNote(this, id));
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target
         // pool for it, and the in-game panel compares a pick with it (Profile.renderRestartNote)
-        if (prof != null && prof.renderCfg()) { startRender = Prefs.render(this, prof, id); env.addAll(Profile.renderEnv(startRender)); }
+        if (picked && prof.renderCfg()) { startRender = Prefs.render(this, prof, id); env.addAll(Profile.renderEnv(startRender)); }
         {   // Time of day (the launcher's System › Time of day): the host's DM_TIME, so a game with a day/night cycle can be started at a chosen time
             String tod = Prefs.timeOverride(this);
             if (!tod.isEmpty()) env.add("DM_TIME=" + tod);
@@ -734,6 +740,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             env.add("DM_FPS_LIMIT=" + Prefs.paceCap(this, id));
             String[] plan = prof != null && prof.generated ? Profile.fpsPlan(id) : null;   // the generic host has no plan compiled in: the repo profile's (its rows name the exact build)
             if (plan != null) { env.add("DM_FPS_PROFILE_CAPS=" + plan[1]); env.add("DM_FPS_PROFILE_PLAN=" + plan[2]); env.add("DM_FPS_PROFILE_MEMORY=" + plan[3]); }
+        } else if (Prefs.measuredCap(this, id) > 0) {   // 45 or 40 fps in a version that steps its world by the rate it is told: as a paced game
+            env.add("DM_PRESENT_INTERVAL=display"); env.add("DM_PRESENT_HZ=" + displayHz()); env.add("DM_FPS_TARGET=0"); env.add("DM_FPS_LIMIT=" + cap); env.add("DM_SEAD_STEP=rate");
         } else if (Prefs.paced(id) || hostPacedRun) {   // speed follows the measured rate: presents on the host's own tick at the display's refresh rate, no interval locking, and a frame limit (Prefs.PACE_CAPS)
             int pace = Prefs.paceCap(this, id);
             env.add("DM_PRESENT_INTERVAL=display"); env.add("DM_PRESENT_HZ=" + displayHz()); env.add("DM_FPS_TARGET=0"); env.add("DM_FPS_LIMIT=" + (pace > 0 ? pace : 60));
@@ -974,7 +982,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         java.util.Set<String> builds = Cheats.builds16(String.join(" ", pack.builds));
         String build = builds.isEmpty() ? null : builds.iterator().next();
         if (build == null) { unknownNotes.add("[nxlaunch] Cheats: the pack names no main build; this start runs without cheats"); return; }
-        File folder = CheatsUi.folder(this, id), shipped = Cheats.packFile(packDir, build);
+        File folder = CheatsUi.folder(this, id), shipped = VersionExtras.cheatFile(packDir, build);
         try {
             List<Cheats.Entry> l = Cheats.install(shipped, folder, build, Prefs.cheatsOn(this, id));
             if (l == null) { unknownNotes.add("[nxlaunch] Cheats: no cheat file for build " + build + (shipped == null ? " in the pack (Prepare again brings the game's own) and none imported" : "")); return; }
@@ -2095,6 +2103,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         trackPlayTime(false);
         resumedNow = false;
         lastWindowPresent = -1;
+        if (started) GameUpscaler.shown(this, titleId());   // (keeps which upscaler the game has)
         if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }
         super.onPause();
     }

@@ -96,6 +96,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_haptics_apple
 	TMPDIR="$(abspath $(B))" $(B)/t_cheats $(QUIET)
 	$(B)/t_nro
+	$(B)/t_version_extras $(QUIET)
 	$(B)/t_pack_modules
 	$(B)/t_generic_profile
 	$(B)/t_game_args
@@ -176,7 +177,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_android_tf_index
 	TMPDIR="$(abspath $(B))" $(B)/t_android_layerreq
 	$(B)/t_server_environment
-run: $(B)/t_nro
+run: $(B)/t_nro $(B)/t_version_extras
 run: $(B)/t_pack_modules $(B)/t_generic_profile
 run: $(B)/t_game_args
 run: $(B)/t_symbols
@@ -242,6 +243,11 @@ $(B)/t_nro: t_nro.c ../loader.c ../hle_ro.c ../hle.h ../dm.h $(GAME_H) | $(B)
 .PHONY: nro
 nro: $(B)/t_nro
 	$(B)/t_nro
+# the shared host's header with every game's build-keyed rows (game.py generic-header)
+$(B)/generic/game_profile.h: FORCE | $(B)
+	mkdir -p $(@D) && $(PYTHON) ../../games/game.py generic-header ../../../android/host/generic $@
+$(B)/t_version_extras: t_version_extras.c ../loader.c ../hle.h ../dm.h $(B)/generic/game_profile.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -I.. -I$(B)/generic -I../../../android/host/generic -o $@ t_version_extras.c ../../../android/host/generic/generic_profile.c
 # the cheat engine (hle_cheats.c, compiled into the test with stubs for the loader, the heap and the keys)
 $(B)/t_cheats: t_cheats.c ../hle_cheats.c ../dm.h ../dm_input.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_cheats.c

@@ -149,6 +149,7 @@ final class GameUpscaler {
         int st = Native.ndsrStatus();
         String k = Prefs.gameKey("ndsr_seen", titleId);
         if (st > 0 && !Prefs.of(c).getBoolean(k, false)) Prefs.of(c).edit().putBoolean(k, true).apply();
+        if (st == 2) Profile.dlssSeen(titleId);   // the game's own DLSS ran: its modes and sliders from now on, as with a profile that says so
         return st != 0 || Prefs.of(c).getBoolean(k, false);
     }
 
