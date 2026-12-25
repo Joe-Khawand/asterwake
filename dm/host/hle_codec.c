@@ -101,12 +101,16 @@ static int opus_class_member(const void *hw, const char *vtbl_sym) {
     if (plat_mem_read((uint64_t)(uintptr_t)hw - 8, &got, sizeof got)) return 0;
     return (const void *)(uintptr_t)got == (const char *)vtbl + 0x10;
 }
+static void opus_unknown(const char *what, const void *g) {   // used after its Finalize, copied to another address, or never made: a sound that stays silent, not the end of the game
+    static _Atomic int said; if (atomic_fetch_add(&said, 1) < 8) LOG("[RED] codec: Opus %s %p was not initialized (or is finalized): the call does nothing", what, g);
+}
 static void *opus_soft_for(const void *hw, const char *vtbl_sym) {
     void *s = objmap_get(hw);
     if (!s && opus_class_member(hw, vtbl_sym)) s = (void *)hw;
-    if (!s) die("Opus decoder %p was not initialized by the host", hw);
-    return s;
+    if (!s) opus_unknown("decoder", hw);
+    return s;   // NULL: every caller answers as a decoder that has nothing
 }
+static int opus_get(const char *sym, const void *soft) { int (*f)(const void *) = opus_fn(sym); return soft ? f(soft) : 0; }
 static void *opus_soft(const void *hw) { return opus_soft_for(hw, OPUS_VTBL); }
 // 1: the C interface's own state was finalized and freed; 2: a class-built decoder was finalized in place (the game's object); 0: neither
 static int opus_fini_for(void *hw, const char *fini_sym, const char *vtbl_sym) {
@@ -225,12 +229,12 @@ HLE_FORCE_BIG("_ZN2nn5codec27FinalizeHardwareOpusDecoderEPNS0_23HardwareOpusDeco
 HLE_FORCE_BIG("_ZN2nn5codec32GetHardwareOpusDecoderSampleRateEPKNS0_23HardwareOpusDecoderTypeE", "hwopus service; software OpusDecoder", int, h_codec_HwOpusRate, const void *hw) {
     int n = opus_mgr_dec_format(hw, 0); if (n >= 0) return n;
     if (opus_use_game()) { const opus_game_dec *d = objmap_get(hw); return d ? d->rate : 0; }
-    int (*f)(const void *) = opus_fn("_ZN2nn5codec24GetOpusDecoderSampleRateEPKNS0_15OpusDecoderTypeE"); return f(opus_soft(hw));
+    return opus_get("_ZN2nn5codec24GetOpusDecoderSampleRateEPKNS0_15OpusDecoderTypeE", opus_soft(hw));
 }
 HLE_FORCE_BIG("_ZN2nn5codec34GetHardwareOpusDecoderChannelCountEPKNS0_23HardwareOpusDecoderTypeE", "hwopus service; software OpusDecoder", int, h_codec_HwOpusCh, const void *hw) {
     int n = opus_mgr_dec_format(hw, 1); if (n >= 0) return n;
     if (opus_use_game()) { const opus_game_dec *d = objmap_get(hw); return d ? d->ch : 0; }
-    int (*f)(const void *) = opus_fn("_ZN2nn5codec26GetOpusDecoderChannelCountEPKNS0_15OpusDecoderTypeE"); return f(opus_soft(hw));
+    return opus_get("_ZN2nn5codec26GetOpusDecoderChannelCountEPKNS0_15OpusDecoderTypeE", opus_soft(hw));
 }
 HLE_FORCE_BIG("_ZN2nn5codec24ResetHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeE", "hwopus service; software OpusDecoder", void, h_codec_HwOpusReset, void *hw) {
     if (opus_mgr_dec_reset(hw)) return;
@@ -239,7 +243,7 @@ HLE_FORCE_BIG("_ZN2nn5codec24ResetHardwareOpusDecoderEPNS0_23HardwareOpusDecoder
         if (d) { g_opus_game.ctl(d->state, 4028); opus_event("reset", "older", 0); }   // OPUS_RESET_STATE
         return;
     }
-    void (*f)(void *) = opus_fn("_ZN2nn5codec16ResetOpusDecoderEPNS0_15OpusDecoderTypeE"); f(opus_soft(hw)); opus_event("reset", "older", 0);
+    void (*f)(void *) = opus_fn("_ZN2nn5codec16ResetOpusDecoderEPNS0_15OpusDecoderTypeE"); void *s = opus_soft(hw); if (s) { f(s); opus_event("reset", "older", 0); }
 }
 HLE_FORCE_BIG("_ZN2nn5codec33DecodeOpusInterleavedWithHardwareEPNS0_23HardwareOpusDecoderTypeEPmPiPsmPKvm", "hwopus service; software OpusDecoder", int, h_codec_HwOpusDecode,
           void *hw, size_t *consumed, int *samples, int16_t *out, size_t out_size, const void *in, size_t in_size) {
@@ -251,7 +255,7 @@ HLE_FORCE_BIG("_ZN2nn5codec33DecodeOpusInterleavedWithHardwareEPNS0_23HardwareOp
     } else {
         int (*f)(void *, size_t *, int *, int16_t *, size_t, const void *, size_t) = opus_fn("_ZN2nn5codec21DecodeOpusInterleavedEPNS0_15OpusDecoderTypeEPmPiPsmPKvm");
         void *soft = opus_soft(hw);
-        r = f(soft, consumed, samples, out, out_size, in, in_size);
+        r = soft ? f(soft, consumed, samples, out, out_size, in, in_size) : 4;
         if (!r && samples && *samples > 0) {
             int (*chf)(const void *) = opus_fn("_ZN2nn5codec26GetOpusDecoderChannelCountEPKNS0_15OpusDecoderTypeE");
             ch = chf(soft);
@@ -292,28 +296,28 @@ HLE_FORCE("_ZN2nn5codec38FinalizeHardwareOpusMultiStreamDecoderEPNS0_34HardwareO
 }
 HLE_FORCE("_ZN2nn5codec43GetHardwareOpusMultiStreamDecoderSampleRateEPKNS0_34HardwareOpusMultiStreamDecoderTypeE", "hwopus service; software OpusMultiStreamDecoder", int, h_codec_HwOpusMsRate, const void *hw) {
     int n = opus_mgr_dec_format(hw, 0); if (n >= 0) return n;
-    int (*f)(const void *) = opus_fn("_ZN2nn5codec35GetOpusMultiStreamDecoderSampleRateEPKNS0_26OpusMultiStreamDecoderTypeE"); return f(opus_soft_for(hw, OPUS_MS_VTBL));
+    return opus_get("_ZN2nn5codec35GetOpusMultiStreamDecoderSampleRateEPKNS0_26OpusMultiStreamDecoderTypeE", opus_soft_for(hw, OPUS_MS_VTBL));
 }
 HLE_FORCE("_ZN2nn5codec45GetHardwareOpusMultiStreamDecoderChannelCountEPKNS0_34HardwareOpusMultiStreamDecoderTypeE", "hwopus service; software OpusMultiStreamDecoder", int, h_codec_HwOpusMsCh, const void *hw) {
     int n = opus_mgr_dec_format(hw, 1); if (n >= 0) return n;
-    int (*f)(const void *) = opus_fn("_ZN2nn5codec37GetOpusMultiStreamDecoderChannelCountEPKNS0_26OpusMultiStreamDecoderTypeE"); return f(opus_soft_for(hw, OPUS_MS_VTBL));
+    return opus_get("_ZN2nn5codec37GetOpusMultiStreamDecoderChannelCountEPKNS0_26OpusMultiStreamDecoderTypeE", opus_soft_for(hw, OPUS_MS_VTBL));
 }
 HLE_FORCE("_ZN2nn5codec49GetHardwareOpusMultiStreamDecoderTotalStreamCountEPKNS0_34HardwareOpusMultiStreamDecoderTypeE", "hwopus service; software OpusMultiStreamDecoder", int, h_codec_HwOpusMsTotal, const void *hw) {
     int n = opus_mgr_dec_format(hw, 2); if (n >= 0) return n;
-    int (*f)(const void *) = opus_fn("_ZN2nn5codec41GetOpusMultiStreamDecoderTotalStreamCountEPKNS0_26OpusMultiStreamDecoderTypeE"); return f(opus_soft_for(hw, OPUS_MS_VTBL));
+    return opus_get("_ZN2nn5codec41GetOpusMultiStreamDecoderTotalStreamCountEPKNS0_26OpusMultiStreamDecoderTypeE", opus_soft_for(hw, OPUS_MS_VTBL));
 }
 HLE_FORCE("_ZN2nn5codec50GetHardwareOpusMultiStreamDecoderStereoStreamCountEPKNS0_34HardwareOpusMultiStreamDecoderTypeE", "hwopus service; software OpusMultiStreamDecoder", int, h_codec_HwOpusMsStereo, const void *hw) {
     int n = opus_mgr_dec_format(hw, 3); if (n >= 0) return n;
-    int (*f)(const void *) = opus_fn("_ZN2nn5codec42GetOpusMultiStreamDecoderStereoStreamCountEPKNS0_26OpusMultiStreamDecoderTypeE"); return f(opus_soft_for(hw, OPUS_MS_VTBL));
+    return opus_get("_ZN2nn5codec42GetOpusMultiStreamDecoderStereoStreamCountEPKNS0_26OpusMultiStreamDecoderTypeE", opus_soft_for(hw, OPUS_MS_VTBL));
 }
 HLE_FORCE("_ZN2nn5codec35ResetHardwareOpusMultiStreamDecoderEPNS0_34HardwareOpusMultiStreamDecoderTypeE", "hwopus service; software OpusMultiStreamDecoder", void, h_codec_HwOpusMsReset, void *hw) {
     if (opus_mgr_dec_reset(hw)) return;
-    void (*f)(void *) = opus_fn("_ZN2nn5codec27ResetOpusMultiStreamDecoderEPNS0_26OpusMultiStreamDecoderTypeE"); f(opus_soft_for(hw, OPUS_MS_VTBL));
+    void (*f)(void *) = opus_fn("_ZN2nn5codec27ResetOpusMultiStreamDecoderEPNS0_26OpusMultiStreamDecoderTypeE"); void *s = opus_soft_for(hw, OPUS_MS_VTBL); if (s) f(s);
 }
 HLE_FORCE_BIG("_ZN2nn5codec44DecodeOpusMultiStreamInterleavedWithHardwareEPNS0_34HardwareOpusMultiStreamDecoderTypeEPmPiPsmPKvm", "hwopus service; software OpusMultiStreamDecoder", int, h_codec_HwOpusMsDecode,
           void *hw, size_t *consumed, int *samples, int16_t *out, size_t out_size, const void *in, size_t in_size) {
     int (*f)(void *, size_t *, int *, int16_t *, size_t, const void *, size_t) = opus_fn("_ZN2nn5codec32DecodeOpusMultiStreamInterleavedEPNS0_26OpusMultiStreamDecoderTypeEPmPiPsmPKvm");
-    return f(opus_soft_for(hw, OPUS_MS_VTBL), consumed, samples, out, out_size, in, in_size);
+    void *s = opus_soft_for(hw, OPUS_MS_VTBL); return s ? f(s, consumed, samples, out, out_size, in, in_size) : 4;
 }
 // The hardware's decode time of the last frame (nn::TimeSpan); the software decoder runs inline on the caller's thread, so none is reported
 HLE_FORCE("_ZN2nn5codec47GetHardwareOpusMultiStreamDecoderProcessingTimeEPKNS0_34HardwareOpusMultiStreamDecoderTypeE", "hwopus service; no hardware decode time", int64_t, h_codec_HwOpusMsTime, const void *hw) {
@@ -334,7 +338,8 @@ typedef struct opus_req { struct opus_req *next; size_t n; int samples; uint8_t 
 typedef struct opus_mgr opus_mgr;
 typedef struct opus_dec { const void *gd; struct opus_dec *next_all; opus_mgr *m; const void *gm; void *soft; void *work; int64_t frame; size_t pcm; int rate, ch, streams, stereo; opus_req *wait, *wait_tail, *done, *done_tail; int nwait, ndone; } opus_dec;
 struct opus_mgr { pthread_mutex_t lock; void *event; int io_total, io_used, ndec, cap, dec_total; size_t largest; opus_dec **dec; };   // largest: the software decoder's size for the format the manager was made for
-static opus_mgr *opus_mgr_of(const void *gm) { opus_mgr *m = *(opus_mgr *const *)gm; if (!m) die("Opus decoder manager %p was not initialized by the host", gm); return m; }
+static opus_mgr g_no_mgr = { .lock = PTHREAD_MUTEX_INITIALIZER };   // stands for one that was not initialized: no buffers, no decoders
+static opus_mgr *opus_mgr_of(const void *gm) { opus_mgr *m = *(opus_mgr *const *)gm; if (!m) { opus_unknown("decoder manager", gm); m = &g_no_mgr; } return m; }
 // A manager's decoders are listed here by the game's object, apart from objmap: FinalizeHardwareOpusDecoder and ResetHardwareOpusDecoder serve both interfaces, and objmap's
 // entry of a decoder of the older interface is the software OpusDecoderType itself (work buffer at +0 and +8, its size at +0x10), which read as an opus_dec looked like one with
 // a manager. Its Reset then locked a "mutex" inside the game's libopus state and reset the work buffer as a decoder: Ocarina of Time's sound streams decoded to silence (0.3.12)
@@ -347,7 +352,7 @@ static opus_dec *opus_mdec_find(const void *gd, int take) {
     pthread_mutex_unlock(&g_mdec_lock);
     return d;
 }
-static opus_dec *opus_dec_of(const void *gd) { opus_dec *d = opus_mdec_find(gd, 0); if (!d) die("Opus decoder %p was not initialized by the host", gd); return d; }
+static opus_dec *opus_dec_of(const void *gd) { opus_dec *d = opus_mdec_find(gd, 0); if (!d) { static opus_dec none; opus_unknown("decoder", gd); d = &none; } return d; }   // none: no manager, as after the manager's Finalize
 static int opus_mgr_dec_format(const void *gd, int what) {
     const opus_dec *d = opus_mdec_find(gd, 0); if (!d) return -1;
     return what == 0 ? d->rate : what == 1 ? d->ch : what == 2 ? d->streams : d->stereo;
@@ -399,7 +404,8 @@ HLE_FORCE("_ZN2nn5codec54GetHardwareOpusDecoderManagerTotalDecoderResourceCountE
     opus_mgr *m = opus_mgr_of(gm); pthread_mutex_lock(&m->lock); int n = m->dec_total; pthread_mutex_unlock(&m->lock); return n;
 }
 static int opus_mgr_dec_init(void *gd, int rate, int ch, int streams, int stereo, const uint8_t *mapping, int64_t frame, void *gm) {
-    opus_mgr *m = opus_mgr_of(gm);
+    opus_mgr *m = opus_mgr_of(gm); if (m == &g_no_mgr) return 0x3a6f;
+    opus_mgr_dec_fini(gd);   // initialized again without a Finalize (its memory was reused): the old state goes, where the host ended the game
     opus_dec *d = calloc(1, sizeof *d); if (!d) die("Opus decoder calloc");
     size_t ws = opus_soft_size(rate, ch, streams, stereo);
     if (!(d->soft = calloc(1, SOFT_OPUS_STATE)) || !(d->work = calloc(1, ws))) die("Opus decoder calloc");
@@ -418,7 +424,6 @@ static int opus_mgr_dec_init(void *gd, int rate, int ch, int streams, int stereo
     if (m->ndec == m->cap) { m->cap *= 2; if (!(m->dec = realloc(m->dec, (size_t)m->cap * sizeof *m->dec))) die("Opus manager realloc"); }
     m->dec[m->ndec++] = d;
     pthread_mutex_unlock(&m->lock);
-    if (opus_mdec_find(gd, 0)) die("Opus decoder %p initialized twice without Finalize", gd);
     pthread_mutex_lock(&g_mdec_lock); d->next_all = g_mdecs; g_mdecs = d; pthread_mutex_unlock(&g_mdec_lock);
     opus_event("initialized", "manager", 1);
     return 0;

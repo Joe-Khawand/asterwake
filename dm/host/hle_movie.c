@@ -60,6 +60,7 @@ HLE_FORCE("_ZN5movie9Extractor13SetDataSourceEPKc", "movie demuxer: the host doe
 #define MD_STALE_NS 250000000ull // how long an input the client held across a flush stays withheld (h_movie_AcqIn)
 #define MD_FMT_NV12 4
 #define MD_FMT_ABGR 3            // 4-byte RGBA (memory order R G B A), only with the native texture mode
+#define MD_FMT_ARGB 2             // bytes A R G B, only with CPU buffers (IsOutputFormatSupported: mode 1 takes 2 and 4 for video, mode 2 only 3)
 #define MD_MODE_TEX 2            // native texture mode: the decoder writes frames into the client's NVN texture
 #define MD_TYPE_AVC 1
 #define MD_TYPE_VP8 2
@@ -74,6 +75,7 @@ HLE_FORCE("_ZN5movie9Extractor13SetDataSourceEPKc", "movie demuxer: the host doe
 typedef struct {
     pthread_mutex_t mu;                          // guards the queues and slots below
     int type, fmt, mode, nout;                   // nout: output slots, MD_NOUT_VIDEO for video, MD_NOUT_AAC for AAC, MD_NOUT for Vorbis (see the constructor)
+    int argb;                                    // the game asked for MD_FMT_ARGB: pictures are kept as NV12 and converted as they are handed out
     int out_align;                               // SDK 3's GetOutputBufferSize puts an alignment in its second output where later SDKs put the mode; 0 = the mode (h_movie_Decoder3)
     void **evc;                                  // the client's DecoderEvents: {input, output, format, error} EventType*, read at signal time as the SDK does (md_event)
     void *ev[4];                                 // the entries that were events at registration: used when the client's entry no longer is one (by Metroid Dread's second movie its struct had been overwritten and Start crashed signalling)
@@ -644,10 +646,11 @@ HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11De
     // anything else (audio) keeps a null impl and every method returns the SDK's failure code. VP8 / VP9 use libvpx, AVC uses VideoToolbox (hle_movie_avc.c)
     // Audio: Vorbis to PCM16 (Link's Awakening's movies carry a Vorbis track; without a decoder the SDK's player plays them silent), AAC to PCM16 with AudioToolbox (Monster Hunter Rise)
     int audio = (type == MD_TYPE_VORBIS || type == MD_TYPE_AAC) && fmt == MD_FMT_PCM16;
+    int argb = !audio && fmt == MD_FMT_ARGB && mode != MD_MODE_TEX; if (argb) fmt = MD_FMT_NV12;
     if (!audio && (type < 1 || type > 3 || (fmt != MD_FMT_NV12 && !(fmt == MD_FMT_ABGR && mode == MD_MODE_TEX)))) { LOG("[RED] movie: decoder type %d output %d mode %d not supported by the host, every method returns failure", type, fmt, mode); return; }
     mdec_t *d = calloc(1, sizeof *d);
     pthread_mutex_init(&d->mu, NULL); pthread_mutex_init(&d->dmu, NULL); pthread_mutex_init(&d->wmu, NULL); pthread_cond_init(&d->wcv, NULL);
-    d->type = type; d->fmt = fmt; d->mode = mode;
+    d->type = type; d->fmt = fmt; d->mode = mode; d->argb = argb;
     // A Vorbis decoder keeps 64 outputs, an AAC decoder 32 (about 0.7 s), a video decoder 16. The host decodes far faster than the Switch, and a player that feeds its decoders in file order
     // stops at the first track with no free input. DRAGON QUEST XI S's player fills every track before it plays (IsPreDecodingCompleted: one output queued on each, polled once a frame),
     // while its render thread's first fetch takes every decoded picture and shows the newest. With 8 audio outputs, both audio tracks were full before 240 ms of video was decoded: the
@@ -682,7 +685,7 @@ HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11De
 // (the host's layout, md_nv12), and GetOutputBufferSize gives 3 width × height × 1.5 bytes; 1 is PCM16 as later
 HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatE", "movie decoder (SDK 3, no mode or priority): host implementation", void, h_movie_Decoder3,
           void **self, int type, int fmt) {
-    h_movie_Decoder(self, type, fmt == 3 ? MD_FMT_NV12 : fmt == 2 ? MD_FMT_ABGR : fmt, 1, 0);
+    h_movie_Decoder(self, type, fmt == 3 ? MD_FMT_NV12 : fmt, 1, 0);
     mdec_t *d = md_of(self); if (d) d->out_align = 0x20;
 }
 // The base-object constructors: a game can reach C2 with no C1 (Mario Tennis Aces, NintendoSDK_movie 4.5.0: C1 is a thunk of 8 bytes, mov w4,#0; b C2, GitHub issue #1131). Left to the SDK, the guest's
@@ -943,7 +946,7 @@ HLE_FORCE("_ZN5movie7Decoder19GetOutputBufferSizeEPiS1_", "movie decoder: output
         MD_TRACE(d, 11, "GetOutputBufferSize → %d (PCM)", *size); return 0;
     }
     int w, h, stride, slice; md_dims(d, &w, &h, &stride, &slice);
-    *size = stride * slice * 3 / 2; *mode = d->out_align ? d->out_align : d->mode;   // the SDK fills the second output with the decoder mode (SDK 3: an alignment)
+    *size = d->argb ? w * h * 4 : stride * slice * 3 / 2; *mode = d->out_align ? d->out_align : d->mode;   // the SDK fills the second output with the decoder mode (SDK 3: an alignment)
     MD_TRACE(d, 11, "GetOutputBufferSize → %d (%d×%d)", *size, w, h);
     return 0;
 }
@@ -1040,6 +1043,19 @@ static int md_out_tex(mdec_t *d, int i, void *buf) {
     if (n && (queued || drain)) md_pump_async(d);
     return 0;
 }
+// DecoderImpl::ConvertToArgb (NintendoSDK_movie, Super Mario Galaxy's subsdk0+0x1244f0): BT.709 on the bytes as they are, no range expansion, cut to whole numbers; alpha 255 first.
+// The library's rewritten copy hides one of the four factors (blue's share of green); it is the one that goes with the other three
+// ponytail: one pixel at a time, as the console does it; NEON if a game's film ever shows it in a profile
+static void md_argb(uint8_t *out, const uint8_t *nv12, int w, int h, int stride, int slice) {
+    for (int y = 0; y < h; y++) {
+        const uint8_t *ly = nv12 + (size_t)y * stride, *uv = nv12 + (size_t)stride * slice + (size_t)(y / 2) * stride;
+        for (int x = 0; x < w; x++, out += 4) {
+            float l = ly[x], u = (float)(uv[x & ~1] - 128), v = (float)(uv[x | 1] - 128);
+            int c[3] = { (int)(l + 1.280325174f * v), (int)(l - 0.21482f * u - 0.3805888295f * v), (int)(l + 2.127981663f * u) };
+            out[0] = 255; for (int k = 0; k < 3; k++) out[k + 1] = (uint8_t)(c[k] < 0 ? 0 : c[k] > 255 ? 255 : c[k]);
+        }
+    }
+}
 HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferE", "movie decoder: get a frame", int, h_movie_GetOut, void **self, int i, void *buf) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (!buf || i < 0 || i >= d->nout) return 0x100b;
@@ -1059,6 +1075,15 @@ HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferE", "movie decoder: ge
     int w, h, stride, slice; md_dims(d, &w, &h, &stride, &slice);
     size_t need = (size_t)stride * slice * 3 / 2, cap = G.cap(buf);
     uint8_t *p = G.data(buf);
+    if (d->argb) {
+        need = (size_t)w * h * 4;
+        if (!p || (cap < need && !(d->out_align && cap >= (size_t)w * h))) { LOG("[RED] movie: client output buffer is %zu bytes, an ARGB frame needs %zu", cap, need); return 0x100b; }
+        if (d->out[i].pic && d->out[i].frm) md_argb(p, d->out[i].frm, w, h, stride, slice);
+        else for (size_t k = 0; k < need; k += 4) { p[k] = 255; p[k + 1] = p[k + 2] = p[k + 3] = 0; }
+        G.set_range(buf, 0, (int)need);
+        MD_TRACE(d, 12, "GetOutputBuffer index %d → ARGB %zu bytes", i, need);
+        return 0;
+    }
     // SDK 3's GetOutputBuffer never reads the capacity: it writes the luma rows and the chroma rows after them. GO VACATION's player allocates the whole frame by GetOutputBufferSize and gives
     // the Buffer only width × height, so refusing it left its movies black. A capacity below the luma plane is still refused
     if (!p || (cap < need && !(d->out_align && cap >= (size_t)stride * slice))) { LOG("[RED] movie: client output buffer is %zu bytes, a frame needs %zu", cap, need); G.set_range(buf, 0, 0); return 0x100b; }

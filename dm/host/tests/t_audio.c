@@ -182,9 +182,18 @@ static int open_errors(void) {
     printf("open errors: %s\n", bad ? "FAIL" : "PASS");
     return bad;
 }
+// A game may go on with an output whose open failed, or one it closed: every call answers, none ends the game
+static int test_not_open(void) {
+    static uint32_t g[64]; gbuf b = {0}; char name[64]; int16_t pcm[4] = {0}; void *gs[1] = { g };
+    if (!h_au_Start(g) || h_au_Append(g, &b) || h_au_Released(g) || h_au_BufCount(g) || h_au_Played(g) || h_au_Flush(g) || h_au_GetVol(g) != 1.f) { puts("FAIL a closed AudioOut"); return 1; }
+    h_au_SetVol(g, 0.5f); h_au_Stop(g); h_au_Close(g);
+    if (!h_os_Start(g) || !h_os_StartN(gs, 1) || h_os_Free(g) || h_os_Write(g, pcm, 1) || h_os_Filled(g) || h_os_Cap(g) || h_os_Format(g)->rate || h_os_GetGain(g) != 1.f) { puts("FAIL a closed stream"); return 1; }
+    h_os_Gain(g, 1.f, 0); h_os_Purge(g); h_os_Stop(g); h_os_SetName(g, "x"); h_os_GetName(name, g); h_os_Close(g);
+    return name[0] != 0;
+}
 int main(void) {
     if (open_errors()) return 1;
-    if (test_app_volume() || test_flush() || test_surround_output() || test_output_lifetime() || test_contains() || test_microphone()) return 1;
+    if (test_not_open() || test_app_volume() || test_flush() || test_surround_output() || test_output_lifetime() || test_contains() || test_microphone()) return 1;
     char out[64], ev[64]; uint8_t prm[16]; gbuf b[3]; static int16_t pcm[3][4800 * 2];
     h_au_InitParam(prm);
     if (h_au_Open(out, ev, NULL, prm)) return 1;

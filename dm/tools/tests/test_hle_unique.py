@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """No system function is replaced twice. The loader ends every game at its start over a doubled entry (loader.c, "duplicate entry in the forced takeover list"),
 and two branches that each add the same function merge without a conflict and compile.
-ponytail: a name that a macro puts together from pieces (CV_READ, about 20 of 1,760) is not read here; the list in a linked library has them all."""
-import re, unittest
+Read twice: from the text, which sees every platform's branches, and after the preprocessor, which sees names that a macro puts together from pieces."""
+import re, subprocess, unittest
 from collections import defaultdict
 from pathlib import Path
 
@@ -19,10 +19,16 @@ def replaced(text, shared=()):
     return re.findall(rf'\b(?:{"|".join(sorted(takes))})\(\s*"([^"]+)"', DEFINE.sub('', text))
 
 
-def doubled(files):
+def pasted(f):
+    """names in the tables a file compiles to on this machine; a missing generated header is an error the names do not depend on"""
+    out = subprocess.run(['cc', '-E', '-P', f'-I{HOST}/host', f'-I{HOST}/gfx', str(f)], capture_output=True, text=True).stdout
+    return [''.join(re.findall(r'"([^"]*)"', n)) for n in re.findall(r'hle_force_ent\s+hle_force_\w+\s*=\s*\{\s*((?:"[^"]*"\s*)+),', out)]
+
+
+def doubled(files, names=lambda f: replaced(f.read_text(errors='replace'))):
     where = defaultdict(list)
     for f in files:
-        for n in replaced(f.read_text(errors='replace')): where[n].append(f.name)
+        for n in names(f): where[n].append(f.name)
     return {n: w for n, w in where.items() if len(w) > 1}
 
 
@@ -31,6 +37,11 @@ class Unique(unittest.TestCase):
         files = [f for d in ('host', 'gfx') for f in sorted((HOST / d).rglob('*.[chm]')) if 'tests' not in f.parts and 'gen' not in f.parts]
         self.assertGreater(sum(len(replaced(f.read_text(errors='replace'))) for f in files), 1000, 'the macros have other names now: this test reads nothing')
         self.assertEqual(doubled(files), {})
+
+    def test_names_put_together_by_a_macro(self):
+        files = [f for d in ('host', 'gfx') for f in sorted((HOST / d).rglob('*.c')) if 'tests' not in f.parts and 'HLE_FORCE' in f.read_text(errors='replace')]
+        self.assertGreater(sum(len(pasted(f)) for f in files), 1900, 'the preprocessor gives no names: this test reads nothing')
+        self.assertEqual(doubled(files, pasted), {})
 
     def test_a_macro_of_its_own_counts(self):
         a = '#define SHOP(m, id) SCREEN(m, "x", id)\n#define SCREEN(m, w, id) \\\n  HLE_FORCE(m, w, int, id, void) { return 0; }\nSHOP("_Za", h1) SHOP("_Zb", h2) // SHOP("_Zc", h3)\nHLE_FORCE("_Za", "y", int, h4, void) {}\n'

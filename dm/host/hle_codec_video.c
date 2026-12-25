@@ -82,7 +82,7 @@ typedef struct {
 typedef struct cv_pkt { struct cv_pkt *next; uint64_t size; int64_t ts; bool eos; uint8_t data[]; } cv_pkt;
 static int cv_thread_on(void); static void *cv_worker(void *a); static void cv_qwait(cv_dec *d);   // the decode thread (below cv_dec_submit)
 
-enum { CV_DECS = 64 };   // decoders open at once: a game past it ends
+enum { CV_DECS = 64 };   // decoders open at once: one past it is refused
 static cv_dec *g_cv[CV_DECS];
 static int g_cv_dec_seq;
 static pthread_mutex_t g_cv_mu = PTHREAD_MUTEX_INITIALIZER;   // lock order: g_cv_mu, then a decoder's mu, then g_spt_mu
@@ -552,6 +552,8 @@ static inline void cv_startup_call(cv_dec *d, const char *call, int index, Resul
         k_cv_name[d->codec], d->id, call, (unsigned)result, index, pool_ok, d->fcount, d->pcount, d->nq, d->nheld);
 }
 static Result cv_dec_init(const char *route, void *t, int codec, uint16_t w, uint16_t h, uint32_t in, uint32_t out, const void *csd, uint64_t csd_n) {
+    pthread_mutex_lock(&g_cv_mu); int room = 0; for (int i = 0; i < CV_DECS; i++) room |= !g_cv[i]; pthread_mutex_unlock(&g_cv_mu);
+    if (!room) { LOG("[RED] nn::codec: more than %d video decoders open: this one is refused", CV_DECS); return CV_R(2004); }   // the console's code for it is not known
     cv_dec *d = calloc(1, sizeof *d);
     d->magic = CV_MAGIC; d->codec = codec; d->w = w; d->h = h; pthread_mutex_init(&d->mu, NULL);
     const char *stats = getenv("DM_CODEC_STATS");
