@@ -2563,11 +2563,12 @@ static int sparse_refresh(vka_img *im, VkCommandBuffer cb, int changed) {
     if (b < im->bfloor && (im->bneed == UINT64_MAX || vks_va_free() < im->bneed)) b = im->bfloor;
     if (im->dcap && !im->rs) { uint32_t bd = dense_floor(&im->d, &im->L, b); if (bd > b) b = bd; }   // (a dense image under DM_VK_SPARSE_DENSE_MB: no rebase to a start the cap moves back)
     int moved = vmin != im->vmin; uint64_t part = vka_rp_prep_fence(); if (!part) part = vka_rp_fence();
+    if (im->vretry) im->swap_fence = part;   // (what the last upload could not fill is filled by this part)
     if (moved) {   // the views start elsewhere: the texture IDs that name it are written again
         if (g_rebase < 32) VLOGQ(tex, "sparse texture serial %llu %ux%u format %#x: sampled from level %u (was %u)", (unsigned long long)im->serial, im->d.width, im->d.height, im->d.format, vmin, im->vmin);
-        // Finer levels are filled by this part, but the parts still on the GPU read the slot when they run: it changes once they are done. Coarser ones are filled already
+        // Finer levels are filled by this part, but the parts still on the GPU read the slot when they run: it changes once they are done. Coarser ones are filled already, or wait for an earlier fence
         // ponytail: not for a change of single layers alone (sparse_layers), which is written at once as before
-        im->swap_fence = vmin < im->vmin ? part : 0;
+        if (vmin < im->vmin) im->swap_fence = part;
         im->vmin = vmin;
     }
     // A new image (rebase): its barrier and its whole upload in the upload batch when cb is the replay's (nothing recorded before reads the new image)
@@ -6597,6 +6598,8 @@ static void slots_clear_locked(uint64_t *gone, int n) {
 // The images kept past their release (zomb_keep_locked) whose frames are over and whose slot no put-off write waits on: destroyed once the parts recorded so far are done
 static void zomb_poll_locked(void) {
     uint64_t fr = vka_frame(), gone[REL_MAX]; int ngone = 0;
+    // A put-off ID is asked again at every prepare. One that was not is over (its texture went, or it names a storage image now): kept, it held its old images for good
+    for (int k = 0; k < g_nlate;) if (g_late[k].prep != g_prep_n) g_late[k] = g_late[--g_nlate]; else k++;
     for (int i = 0; i < g_nzomb;) {
         vka_img *im = g_zomb[i].im; int held = !g_zomb[i].swapped && fr < g_zomb[i].frame + ZOMB_FRAMES;
         for (int k = 0; k < g_nlate && !held; k++) held = g_late[k].old == im->serial;
