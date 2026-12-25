@@ -468,7 +468,7 @@ VkDescriptorSet vka_set_alloc(VkDescriptorSetLayout l) {
 static struct { uint32_t w, h, layers, colors, passes, draws; } g_rpd[24]; static int g_rpd_n, g_rpd_cur = -1; static uint64_t g_rpd_d0;
 static void rpd_begin(uint32_t w, uint32_t h, uint32_t layers, uint32_t colors) {   // colors 0: depth only; w 0: none (the frame ends)
     uint64_t d; mtl_stats(NULL, &d);
-    if (g_rpd_cur >= 0) g_rpd[g_rpd_cur].draws += (uint32_t)(d - g_rpd_d0);
+    int c = g_rpd_cur; if (c >= 0) g_rpd[c].draws += (uint32_t)(d - g_rpd_d0);
     g_rpd_d0 = d; g_rpd_cur = -1;
     if (!w) return;
     int i = 0; while (i < g_rpd_n && (g_rpd[i].w != w || g_rpd[i].h != h || g_rpd[i].layers != layers || g_rpd[i].colors != colors)) i++;
