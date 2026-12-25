@@ -781,6 +781,7 @@ class ProgressTest {
         screen = (java / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
         picked = screen[screen.index('void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int asked) {'):]
         self.assertLess(picked.index('if (a.backToOriginal(dump, !card)) return;'), picked.index('DumpCheck.check('))   # every way to Prepare
+        self.assertIn('return plays && (NxPlayback.canPrepare(c, g.titleId, new File(g.gameDir))', main)   # Play asks to build first with only an NX copy left too
         back = main[main.index('boolean backToOriginal('):]
         back = back[:back.index('\n    }\n')]
         self.assertLess(back.index('if (!ask) return true;'), back.index('NxPlayback.Conversion.RESTORE'))   # the app's own updates never convert

@@ -2113,6 +2113,7 @@ public final class MainActivity extends Activity {
             if (Boolean.TRUE.equals(ok) && (Ondevice.pairsOld(this, new File(g.gameDir), new File(g.packDir), g.titleId)
                     || Ondevice.unreadOld(new File(g.gameDir), new File(g.packDir), g.titleId))) ok = false;   // brought up to date the same way
             Boolean code = ok;
+            boolean asks = problem != null && problem.converted && buildsFirst(this, g);
             boolean lacks = problem == null && Pack.filesMissing(new File(g.packDir), g.titleId);
             Job gpu = problem == null && !Boolean.FALSE.equals(code) ? Ondevice.gpuRecheck(this, g) : null;
             boolean own = Boolean.FALSE.equals(ok) && !NxPlayback.restorable(this, g.titleId, new File(g.gameDir)) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
@@ -2131,7 +2132,7 @@ public final class MainActivity extends Activity {
                     if (Ondevice.verifyWanted(pack)) { verifyTiles.put(st, g); verifyTick(); }
                 }
                 else if (problem.converted && (problem.onDemand || problem.playable || problem.legacy)) {
-                    state(st, GroupsHome.playNow(Tx.s(R.string.state_tap)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                    state(st, asks ? Tx.s(R.string.state_tap) : GroupsHome.playNow(Tx.s(R.string.state_tap)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                     st.setOnClickListener(v -> Ondevice.prepareNow(this, new File(g.gameDir), false));
                 }
                 else if (problem.onDemand) state(st, problem.label, R.color.bn_leaf, ST_HIDDEN);   // Play starts it; the layer builds the shaders as it runs
@@ -3407,7 +3408,7 @@ public final class MainActivity extends Activity {
         if ("fake".equals(BuildConfig.NX_PACK_ENGINE) || startEarly.contains(g.gameDir) || ComputeProgress.builtOnce(c, pack, g.titleId)) return false;
         if (PackCheck.olderWhileBuilding(c, pack, new File(g.gameDir), g.titleId) != null) return false;   // an update builds the new shaders: the old ones play
         boolean plays = Pack.libraryBlock(pack, g.titleId, Prefs.layerEnv(c, g.titleId)) == null || Pack.playableLibrary(pack, g.titleId) != null || Pack.legacyLibrary(pack, g.titleId) != null;
-        return plays && (Ondevice.isDump(new File(g.gameDir)) || Ondevice.gpuRecheck(c, g) != null);
+        return plays && (NxPlayback.canPrepare(c, g.titleId, new File(g.gameDir)) || Ondevice.gpuRecheck(c, g) != null);   // (also from an NX copy, turned back first)
     }
 
     /** What is not built yet and what an early start costs: Build shaders (the preparation, or its progress when it runs already), Start anyway, or Cancel */
