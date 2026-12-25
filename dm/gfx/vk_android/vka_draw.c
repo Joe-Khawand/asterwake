@@ -463,6 +463,29 @@ VkDescriptorSet vka_set_alloc(VkDescriptorSetLayout l) {
     }
 }
 
+// The draws of a frame by the size of the pass they are in, for a long frame's line (vka_perf.c): a frame with twice the usual draws says where they went. A draw outside a
+// pass counts to the pass before it
+static struct { uint32_t w, h, layers, colors, passes, draws; } g_rpd[24]; static int g_rpd_n, g_rpd_cur = -1; static uint64_t g_rpd_d0;
+static void rpd_begin(uint32_t w, uint32_t h, uint32_t layers, uint32_t colors) {   // colors 0: depth only; w 0: none (the frame ends)
+    uint64_t d; mtl_stats(NULL, &d);
+    if (g_rpd_cur >= 0) g_rpd[g_rpd_cur].draws += (uint32_t)(d - g_rpd_d0);
+    g_rpd_d0 = d; g_rpd_cur = -1;
+    if (!w) return;
+    int i = 0; while (i < g_rpd_n && (g_rpd[i].w != w || g_rpd[i].h != h || g_rpd[i].layers != layers || g_rpd[i].colors != colors)) i++;
+    if (i == g_rpd_n) { if (i == (int)(sizeof g_rpd / sizeof *g_rpd)) return; g_rpd_n++; g_rpd[i] = (typeof(g_rpd[0])){w, h, layers, colors, 0, 0}; }
+    g_rpd[i].passes++; g_rpd_cur = i;
+}
+void vka_rp_draws(char *out, size_t n) {   // the five sizes with the most draws since the last call; n 0: only starts over
+    rpd_begin(0, 0, 0, 0);
+    for (int k = 0; n && k < 5; k++) {
+        int m = -1; for (int i = 0; i < g_rpd_n; i++) if (g_rpd[i].draws && (m < 0 || g_rpd[i].draws > g_rpd[m].draws)) m = i;
+        if (m < 0) break;
+        int c = snprintf(out, n, "%s%ux%ux%u %s %u in %u", k ? ", " : "; draws by pass size: ", g_rpd[m].w, g_rpd[m].h, g_rpd[m].layers, g_rpd[m].colors ? "colour" : "depth", g_rpd[m].draws, g_rpd[m].passes);
+        g_rpd[m].draws = 0; if (c < 0 || (size_t)c >= n) break;
+        out += c; n -= (size_t)c;
+    }
+    g_rpd_n = 0;
+}
 // ---------- The render pass ----------
 typedef struct {
     VkBuffer args, count;
@@ -1161,7 +1184,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
         last = cur; lastw = w;
     }
     if (!R.classic) vk.vkCmdBeginRendering(g_cb, &ri);
-    R.on = 1; vka_n_rp++; if (g_dyn_filter == 2) vka_dyn_invalidate();   // DM_VK_DYN_FILTER=2: the dynamic state set again at each pass (bisect)
+    R.on = 1; vka_n_rp++; rpd_begin(w, h, layers, (uint32_t)n); if (g_dyn_filter == 2) vka_dyn_invalidate();   // DM_VK_DYN_FILTER=2: the dynamic state set again at each pass (bisect)
     if (dp && n && w > h && layers == 1) { long px = (long)w * h; if (px > atomic_load_explicit(&vka_scene_px, memory_order_relaxed)) atomic_store_explicit(&vka_scene_px, px, memory_order_relaxed); }   // (wider than high: no shadow map)
     g_zdir = 0;
     if (dp) { g_zs.npb++; if (dp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) g_zs.nlc++; for (int k = 0; k < nlate; k++) if (late[k]->asp & VK_IMAGE_ASPECT_DEPTH_BIT) g_zs.ncl++; }
