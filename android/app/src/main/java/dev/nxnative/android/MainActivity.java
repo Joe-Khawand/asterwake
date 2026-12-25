@@ -2886,10 +2886,11 @@ public final class MainActivity extends Activity {
                 if (k.found != null && k.found.error == null) {
                     if (k.found.build >= 0 && k.found.build != k.found.version)
                         Logs.i("nxnative", "Add game: " + k.game.getName() + " " + DumpLayout.name(k.found.version) + " is " + Profile.of(k.id).buildName(k.found.build) + " by its build IDs");
+                    GroupsHome.coming(k.id);
                     Ondevice.prepare(this, k.game, false);
                     return;
                 }   // a dump of a supported build: Prepare makes its pack
-                if (k.found != null && k.found.otherBuild) { Ondevice.prepare(this, k.game, false); return; }   // a build this app does not list: Prepare says so and offers Try anyway
+                if (k.found != null && k.found.otherBuild) { GroupsHome.coming(k.id); Ondevice.prepare(this, k.game, false); return; }   // a build this app does not list: Prepare says so and offers Try anyway
                 pendingGame = k.game;
                 pendingId = k.id;
                 String what = Nup.isNup(k.game) ? ".nup" : "folder";

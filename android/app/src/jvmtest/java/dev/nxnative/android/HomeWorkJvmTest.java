@@ -32,6 +32,10 @@ public final class HomeWorkJvmTest {
         check(HomeWork.pages(0, 1, 0, 0, 1).equals(work), "the first game is being added");
         check(HomeWork.pages(0, 0, 0, 0, 0).isEmpty(), "no games");
         check(HomeWork.pages(7, 7, 2, 4, 1).equals(List.of("recent", "new", "ready", "all")), "many games");
+        check(HomeWork.comes(List.of("a", "b"), "b") == 1, "a game just added, under its own id");
+        check(HomeWork.comes(List.of("adding", "queueb"), "b") == 1, "it waits behind another game that is being added");
+        check(HomeWork.comes(List.of("a", "adding"), "b") == 1, "its entry before it has a card");
+        check(HomeWork.comes(List.of("a"), "b") == -1, "not there yet: the page stays");
         check(HomeWork.opens(work, "ready", i -> true) == 1, "stays on \"Getting ready\"");
         check(HomeWork.opens(yours, "ready", i -> true) == 0, "the last one finished: back to \"Your games\"");
         check(HomeWork.opens(yours, "ready", i -> false) == 0, "the same, its entry has another name now");

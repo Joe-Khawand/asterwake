@@ -17,6 +17,7 @@ final class HomeWork {
     static boolean lists(boolean plays, boolean job, int turn, boolean update) { return !plays || job || turn >= 0 || update; }
 
     static final String YOURS = "yours", RECENT = "recent", NEW = "new", READY = "ready", ALL = "all";
+    static final String ADDING = "adding", QUEUE = "queue";   // ids of entries without a card of their own: the one being added, and one that waits (before its title ID)
     private static final int FEW_GAMES = 6;
 
     /** Home's pages, in order: with few games only all of them, and in both cases those that are getting ready while there are any. listed: what "Your games" holds */
@@ -37,6 +38,13 @@ final class HomeWork {
         for (int i = pages.size() - 1; i >= 0; i--) if (hasChosen.test(i)) with = i;
         if (same >= 0 && (with < 0 || hasChosen.test(same))) return same;
         return Math.max(with, 0);
+    }
+
+    /** The place of a game just added among those on "Getting ready" (title IDs, or the ids of entries without a card): its own or its queue entry's, else the entry of a game not known by its id yet; -1: not there yet */
+    static int comes(List<String> ids, String added) {
+        int i = ids.indexOf(added);
+        if (i < 0) i = ids.indexOf(QUEUE + added);
+        return i >= 0 ? i : ids.indexOf(ADDING);
     }
 
     /** @param asks Play asks first, as not everything is built (MainActivity.buildsFirst): then nothing may say "You can play now" */
