@@ -1586,6 +1586,7 @@
     <string name="settings_build_hotfix">Używasz poprawki (v%1$s): małej poprawki między wydaniami tygodniowymi. Następne wydanie tygodniowe ją zawiera.</string>
     <string name="home_import_nsp_keys">Importuj prod.keys</string>
     <string name="home_nsp_keys_needed">Zaimportuj prod.keys raz, aby odszyfrować ten plik NSP i kolejne.</string>
+    <string name="home_nsp_keys_there">Ten plik NSP jest zaszyfrowany. Zostanie odszyfrowany zaimportowanym plikiem prod.keys.</string>
     <string name="home_nsp_keys_imported">Zaimportowano prod.keys.</string>
     <string name="home_nsp_keys_failed">Nie udało się zaimportować prod.keys.</string>
     <string name="home_decrypt_nsp">Odszyfruj NSP</string>

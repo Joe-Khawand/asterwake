@@ -1596,6 +1596,7 @@
     <string name="settings_build_hotfix">Anda menggunakan hotfix (v%1$s), perbaikan kecil di antara rilis mingguan. Rilis mingguan berikutnya akan menyertakannya.</string>
     <string name="home_import_nsp_keys">Impor prod.keys</string>
     <string name="home_nsp_keys_needed">Impor prod.keys sekali untuk mendekripsi NSP ini dan impor berikutnya.</string>
+    <string name="home_nsp_keys_there">NSP ini terenkripsi. File ini akan didekripsi dengan prod.keys yang sudah Anda impor.</string>
     <string name="home_nsp_keys_imported">prod.keys diimpor.</string>
     <string name="home_nsp_keys_failed">Tidak dapat mengimpor prod.keys.</string>
     <string name="home_decrypt_nsp">Dekripsi NSP</string>

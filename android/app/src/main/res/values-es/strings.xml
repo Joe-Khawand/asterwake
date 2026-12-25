@@ -1578,6 +1578,7 @@
     <string name="settings_build_hotfix">Estás usando una corrección urgente (v%1$s): un arreglo pequeño entre versiones semanales. La próxima versión semanal la incluye.</string>
     <string name="home_import_nsp_keys">Importar prod.keys</string>
     <string name="home_nsp_keys_needed">Importa prod.keys una vez para descifrar este NSP y los que importes en el futuro.</string>
+    <string name="home_nsp_keys_there">Este NSP está cifrado. Se descifrará con el prod.keys que importaste.</string>
     <string name="home_nsp_keys_imported">Se ha importado prod.keys.</string>
     <string name="home_nsp_keys_failed">No se pudo importar prod.keys.</string>
     <string name="home_decrypt_nsp">Descifrar NSP</string>

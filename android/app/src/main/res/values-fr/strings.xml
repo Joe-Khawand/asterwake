@@ -1578,6 +1578,7 @@
     <string name="settings_build_hotfix">Tu utilises un correctif rapide (v%1$s) : un petit correctif entre deux versions hebdomadaires. La prochaine version hebdomadaire l\'inclut.</string>
     <string name="home_import_nsp_keys">Importer prod.keys</string>
     <string name="home_nsp_keys_needed">Importez prod.keys une seule fois pour déchiffrer ce fichier NSP et les suivants.</string>
+    <string name="home_nsp_keys_there">Ce fichier NSP est chiffré. Il sera déchiffré avec le prod.keys que vous avez importé.</string>
     <string name="home_nsp_keys_imported">prod.keys a été importé.</string>
     <string name="home_nsp_keys_failed">Impossible d’importer prod.keys.</string>
     <string name="home_decrypt_nsp">Déchiffrer le NSP</string>

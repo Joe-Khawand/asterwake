@@ -1620,6 +1620,7 @@
     <string name="settings_build_hotfix">У вас небольшое исправление (v%1$s) между еженедельными выпусками. Оно войдёт в следующий еженедельный выпуск.</string>
     <string name="home_import_nsp_keys">Импортировать prod.keys</string>
     <string name="home_nsp_keys_needed">Один раз импортируйте prod.keys для расшифровки этого NSP и последующих импортов.</string>
+    <string name="home_nsp_keys_there">Этот NSP зашифрован. Он будет расшифрован с помощью импортированного prod.keys.</string>
     <string name="home_nsp_keys_imported">Файл prod.keys импортирован.</string>
     <string name="home_nsp_keys_failed">Не удалось импортировать prod.keys.</string>
     <string name="home_decrypt_nsp">Расшифровать NSP</string>

@@ -1596,6 +1596,7 @@
     <string name="settings_build_hotfix">Bạn đang dùng bản sửa lỗi nhanh (v%1$s), một bản sửa lỗi nhỏ giữa các lần phát hành hằng tuần. Bản hằng tuần tiếp theo sẽ bao gồm bản sửa lỗi này.</string>
     <string name="home_import_nsp_keys">Nhập prod.keys</string>
     <string name="home_nsp_keys_needed">Nhập prod.keys một lần để giải mã NSP này và các lần nhập sau.</string>
+    <string name="home_nsp_keys_there">NSP này đã được mã hóa. Nó sẽ được giải mã bằng prod.keys bạn đã nhập.</string>
     <string name="home_nsp_keys_imported">Đã nhập prod.keys.</string>
     <string name="home_nsp_keys_failed">Không nhập được prod.keys.</string>
     <string name="home_decrypt_nsp">Giải mã NSP</string>

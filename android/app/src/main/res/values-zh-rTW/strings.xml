@@ -1563,6 +1563,7 @@
     <string name="boot_hold_skip_note">遊戲將立即開始，其餘部分編譯期間可能會卡頓。</string>
     <string name="home_import_nsp_keys">匯入 prod.keys</string>
     <string name="home_nsp_keys_needed">只需匯入一次 prod.keys，即可解密此 NSP 檔案及日後匯入的 NSP 檔案。</string>
+    <string name="home_nsp_keys_there">此 NSP 檔案已加密，將使用您匯入的 prod.keys 解密。</string>
     <string name="home_nsp_keys_imported">已匯入 prod.keys。</string>
     <string name="home_nsp_keys_failed">無法匯入 prod.keys。</string>
     <string name="home_decrypt_nsp">解密 NSP</string>

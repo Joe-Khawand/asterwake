@@ -1562,6 +1562,7 @@
     <string name="settings_build_hotfix">你正在使用热修复版（v%1$s）：两次每周版本之间的小修复。下一个每周版本已包含它。</string>
     <string name="home_import_nsp_keys">导入 prod.keys</string>
     <string name="home_nsp_keys_needed">只需导入一次 prod.keys，即可解密此 NSP 文件和以后导入的 NSP 文件。</string>
+    <string name="home_nsp_keys_there">此 NSP 文件已加密，将使用您导入的 prod.keys 解密。</string>
     <string name="home_nsp_keys_imported">已导入 prod.keys。</string>
     <string name="home_nsp_keys_failed">无法导入 prod.keys。</string>
     <string name="home_decrypt_nsp">解密 NSP</string>

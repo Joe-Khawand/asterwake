@@ -1688,6 +1688,7 @@
     <string name="settings_build_hotfix">You\'re running a hotfix (v%1$s): a small fix between weekly releases. The next weekly release includes it.</string>
     <string name="home_import_nsp_keys">Import prod.keys</string>
     <string name="home_nsp_keys_needed">Import prod.keys once to decrypt this NSP and future imports.</string>
+    <string name="home_nsp_keys_there">This NSP is encrypted. It will be decrypted with the prod.keys you imported.</string>
     <string name="home_nsp_keys_imported">prod.keys imported.</string>
     <string name="home_nsp_keys_failed">Could not import prod.keys.</string>
     <string name="home_decrypt_nsp">Decrypt NSP</string>

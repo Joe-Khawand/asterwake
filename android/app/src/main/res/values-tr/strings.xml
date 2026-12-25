@@ -1570,6 +1570,7 @@
     <string name="settings_build_hotfix">Bir hızlı düzeltme sürümü (v%1$s) kullanıyorsun: haftalık sürümler arasında küçük bir düzeltme. Sonraki haftalık sürüm onu içerir.</string>
     <string name="home_import_nsp_keys">prod.keys dosyasını içe aktar</string>
     <string name="home_nsp_keys_needed">Bu NSP dosyasının ve daha sonra içe aktaracağınız NSP dosyalarının şifresini çözmek için prod.keys dosyasını bir kez içe aktarın.</string>
+    <string name="home_nsp_keys_there">Bu NSP dosyası şifreli. Şifresi, içe aktardığınız prod.keys ile çözülecek.</string>
     <string name="home_nsp_keys_imported">prod.keys dosyası içe aktarıldı.</string>
     <string name="home_nsp_keys_failed">prod.keys dosyası içe aktarılamadı.</string>
     <string name="home_decrypt_nsp">NSP şifresini çöz</string>

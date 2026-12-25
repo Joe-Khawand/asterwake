@@ -71,7 +71,7 @@ final class ComputeProgress {
     static boolean builtOnce(Context c, File pack, String title) {
         if (!wholeLibrary(pack, title)) return false;
         Profile profile = Pack.profileFor(pack, title);
-        return builtOnce(c, title, profile == null ? null : profile.buildKey);
+        return profile != null && profile.noShaders || builtOnce(c, title, profile == null ? null : profile.buildKey);   // (it brings its own shaders: nothing to build)
     }
 
     private static boolean builtOnce(Context c, String title, String build) {

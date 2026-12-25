@@ -1586,6 +1586,7 @@
     <string name="settings_build_hotfix">Ти користуєшся хотфіксом (v%1$s): невеликим виправленням між щотижневими випусками. Наступний щотижневий випуск його містить.</string>
     <string name="home_import_nsp_keys">Імпортувати prod.keys</string>
     <string name="home_nsp_keys_needed">Імпортуйте prod.keys один раз, щоб розшифрувати цей та наступні файли NSP.</string>
+    <string name="home_nsp_keys_there">Цей NSP зашифровано. Його буде розшифровано за допомогою імпортованого prod.keys.</string>
     <string name="home_nsp_keys_imported">prod.keys імпортовано.</string>
     <string name="home_nsp_keys_failed">Не вдалося імпортувати prod.keys.</string>
     <string name="home_decrypt_nsp">Розшифрувати NSP</string>

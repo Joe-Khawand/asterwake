@@ -228,6 +228,12 @@ final class Game implements GameList.View {
         }
     }
 
+    /** The game as the list has it now (this one when it is not listed): a preparation gives it a new pack while a page or a card still holds the old one */
+    Game listed(Context c) {
+        for (Game x : load(c)) if (x.titleId.equals(titleId) && GameList.samePath(x.gameDir, gameDir)) return x;
+        return this;
+    }
+
     /**
      * Merges the list's duplicates (GameList.collapse with the build keys and {@link #ready}); true when it changed the list. Reads the dumps and packs: off the
      * main thread. Saves only when nothing changed the list while it read (else the next call merges).
