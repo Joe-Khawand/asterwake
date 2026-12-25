@@ -194,12 +194,13 @@ def fp32_add(a, b):
         return 0xff800000 if x + y < 0 else 0x7f800000
 
 
-def program(asm, *, storage_word=None):
-    """Interpret the emitted single-invocation operations, including CAS retries."""
+def program(asm, *, storage_word=None, wide=False):
+    """Interpret the emitted single-invocation operations, including CAS retries. wide: the counter is 64 bits in two words, initial an int of 64 bits, interfere the
+    additions of other invocations, one before each atomic operation; → [low result, high result, the counter]"""
     lines = [s.split() for s in asm.splitlines() if s.strip() and not s.startswith(';')]
     constants = {t[0]: int(t[4]) & MASK for t in lines if 'OpConstant' in t}
     pointers = {t[0]: t[4] for t in lines if 'OpVariable' in t}
-    paired_cas = storage_word is not None or 'OpFAdd' in asm
+    paired_cas = not wide and (storage_word is not None or 'OpFAdd' in asm)
     if storage_word is not None:
         counter = ('StorageBuffer', storage_word)
         target = next(t[1] for t in lines if t[0] == 'OpName' and t[2] == '"cp_s0"')
@@ -214,7 +215,7 @@ def program(asm, *, storage_word=None):
         'OpISub': lambda a, b: a-b, 'OpBitwiseAnd': lambda a, b: a & b,
         'OpIAdd': lambda a, b: a+b, 'OpShiftLeftLogical': lambda a, b: a << b,
         'OpShiftRightLogical': lambda a, b: a >> b, 'OpSelect': lambda c, x, y: x if c else y,
-        'OpUGreaterThan': lambda a, b: a > b, 'OpUGreaterThanEqual': lambda a, b: a >= b,
+        'OpULessThan': lambda a, b: a < b, 'OpUGreaterThan': lambda a, b: a > b, 'OpUGreaterThanEqual': lambda a, b: a >= b,
     }
     update = {'IAdd': lambda a, b: a+b, 'UMin': min, 'UMax': max,
               'And': lambda a, b: a & b, 'Or': lambda a, b: a | b, 'Xor': lambda a, b: a ^ b,
@@ -225,13 +226,16 @@ def program(asm, *, storage_word=None):
         values, mem, events = dict(constants), {}, []
         if storage_word is not None:
             assert initial is not None
-            mem[counter] = initial
+            mem[counter] = initial & MASK if wide else initial
+            if wide: mem[counter[0], storage_word + 1] = initial >> 32
         collisions = iter(interfere if isinstance(interfere, tuple) else (interfere,))
         pc = entry
         for _ in range(500):
             tokens = lines[pc]
             pc += 1
             if tokens[0] == 'OpReturn':
+                if wide:
+                    return [mem['Private', 0], mem['Private', 1], mem[counter] | mem[counter[0], storage_word + 1] << 32], events
                 if storage_word is not None:
                     return [mem['Private', 0], mem[counter]], events
                 dst = 'StorageBuffer' if 'StorageBuffer' in pointers.values() else 'Workgroup'
@@ -260,7 +264,11 @@ def program(asm, *, storage_word=None):
                 elif op.startswith('OpAtomic'):
                     name = op[8:]
                     ptr, scope, order, *data = (values[a] for a in args[1:])
-                    if storage_word is not None:
+                    if wide:
+                        assert ptr in (counter, (counter[0], storage_word + 1)) and scope == 1 and order == 0
+                        whole = (mem[counter] | mem[counter[0], storage_word + 1] << 32) + (next(collisions, None) or 0)
+                        mem[counter], mem[counter[0], storage_word + 1] = whole & MASK, whole >> 32 & MASK
+                    elif storage_word is not None:
                         assert ptr == counter and scope == 1 and order == 0
                     else:
                         assert ptr == ('Workgroup', 32) and scope in (1, 2) and order == 0

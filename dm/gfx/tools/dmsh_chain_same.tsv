@@ -1,0 +1,4 @@
+# dmsh_chain.py: tool changes after which every shader translated before comes out byte for byte the same (one that was refused may now be translated).
+# A row is added only after all captured shaders went through both translators; its digest is then that version's, so no prepared game prepares again.
+# tools digest	version	evidence
+14772d93a92e	1527d3c01f78	25 December 2026: 7,281 captured shaders (Kirby 6,207, Ocarina 1,064 of which both refuse 51, Prime 4 13) the same byte for byte; the changed code is only reached for 64-bit sizes, which were refused before

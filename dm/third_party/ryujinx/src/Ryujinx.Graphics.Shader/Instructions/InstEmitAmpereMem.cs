@@ -575,7 +575,60 @@ namespace Ryujinx.Graphics.Shader.Instructions
             }
         }
 
-        // EmitAtomicOp notes an operation it lacks and gives 0 with no access; refused here instead. 64-bit integers need a feature few of the devices have
+        // ADD, AND, OR and XOR of a 64-bit integer (Metroid Prime 4's compute shader ec22ac67fdded035 adds to a counter), as two 32-bit atomics: few devices have 64-bit ones. The number in memory ends
+        // right in any order: each word of a bitwise operation stands alone, and of an addition the low word's old value says whether that one addition carries into the high word. Only the old high
+        // word can lack the carry of another addition that is between its two steps, which no number under 2^32 has. False: another operation or size, nothing emitted
+        private static bool AAtomicWide(EmitterContext context, AmpereOp x, int raPairBit, AtomOp op, AtomSize type, bool result)
+        {
+            if (type is not (AtomSize.U64 or AtomSize.S64) || op is not (AtomOp.Add or AtomOp.And or AtomOp.Or or AtomOp.Xor))
+            {
+                return false;
+            }
+
+            Operand Word(int index)
+            {
+                return x.Rb + index >= RegisterConsts.RegisterZeroIndex ? Const(0) : Register(x.Rb + index, RegisterType.Gpr);
+            }
+
+            Operand Step(Operand lo, Operand hi, Operand value)
+            {
+                return op switch
+                {
+                    AtomOp.And => context.AtomicAnd(StorageKind.GlobalMemory, lo, hi, value),
+                    AtomOp.Or => context.AtomicOr(StorageKind.GlobalMemory, lo, hi, value),
+                    AtomOp.Xor => context.AtomicXor(StorageKind.GlobalMemory, lo, hi, value),
+                    _ => context.AtomicAdd(StorageKind.GlobalMemory, lo, hi, value),
+                };
+            }
+
+            // Everything is read before the result is written: it may go to the address or the value registers
+            (Operand lowLo, Operand lowHi) = AGlobalAddress(context, x, raPairBit, 64, 0, 71);
+            (Operand highLo, Operand highHi) = AGlobalAddress(context, x, raPairBit, 64, 4, 71);
+            Operand low = Step(lowLo, lowHi, Word(0));
+            Operand add = Word(1);
+
+            if (op == AtomOp.Add)
+            {
+                Operand carry = context.ConditionalSelect(context.ICompareLessUnsigned(context.IAdd(low, Word(0)), low), Const(1), Const(0));
+                add = context.IAdd(add, carry);
+            }
+
+            Operand high = Step(highLo, highHi, add);
+
+            if (result && x.Rd < RegisterConsts.RegisterZeroIndex)
+            {
+                context.Copy(Register(x.Rd, RegisterType.Gpr), low);
+
+                if (x.Rd + 1 < RegisterConsts.RegisterZeroIndex)
+                {
+                    context.Copy(Register(x.Rd + 1, RegisterType.Gpr), high);
+                }
+            }
+
+            return true;
+        }
+
+        // EmitAtomicOp notes an operation it lacks and gives 0 with no access; refused here instead
         private static Operand AAtomicOp(EmitterContext context, StorageKind storageKind, AtomOp op, AtomSize type, Operand e0, Operand e1, Operand value)
         {
             bool integer = type is AtomSize.U32 or AtomSize.S32;
@@ -602,6 +655,11 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 return;
             }
 
+            if (AAtomicWide(context, x, 90, op, (AtomSize)x.Bits(73, 76), false))
+            {
+                return;
+            }
+
             AAtomicOp(context, StorageKind.GlobalMemory, op, (AtomSize)x.Bits(73, 76), lo, hi, Register(x.Rb, RegisterType.Gpr));
         }
 
@@ -612,6 +670,11 @@ namespace Ryujinx.Graphics.Shader.Instructions
             (Operand lo, Operand hi) = AGlobalAddress(context, x, 70, 64, 0, 71);
             AtomOp op = (AtomOp)x.Bits(87, 91);
             Operand value = x.Rb >= RegisterConsts.RegisterZeroIndex ? Const(0) : Register(x.Rb, RegisterType.Gpr);
+
+            if (AAtomicWide(context, x, 70, op, (AtomSize)x.Bits(73, 76), true))
+            {
+                return;
+            }
 
             Operand res = op is AtomOp.Inc or AtomOp.Dec && x.Bits(73, 75) is 0 or 1
                 ? EmitAtomicIncDec(context, StorageKind.GlobalMemory, op, (AtomSize)x.Bits(73, 76), lo, hi, value)
