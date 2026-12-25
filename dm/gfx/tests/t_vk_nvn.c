@@ -1007,7 +1007,7 @@ static int csrow_round(int more) {
 }
 // Five jobs of the two shaders that write one whole buffer, no barrier between them: they keep their order, so the last one's words stay
 static void csrow_same(void) {
-    enum { WORDS = 64 }; uint32_t *in = (uint32_t *)(base + O_BUF); int bad = 0; for (int i = 0; i < WORDS; i++) in[i] = (uint32_t)i * 7 + 1;
+    enum { WORDS = 64 }; extern uint64_t vka_join_jobs; uint64_t joined = vka_join_jobs; uint32_t *in = (uint32_t *)(base + O_BUF); int bad = 0; for (int i = 0; i < WORDS; i++) in[i] = (uint32_t)i * 7 + 1;
     memset(out(0), 0, WORDS * 4); begin();
     for (int k = 0; k < 5; k++) {
         P(nvnCommandBufferBindProgram)(&cmd, program(-1, -1, k % 2 ? S_CSR3 : S_CSR2), NVN_SHADER_STAGE_COMPUTE_BIT); ubo(NVN_SHADER_STAGE_COMPUTE, (int[4]){k}, 16);
@@ -1015,6 +1015,11 @@ static void csrow_same(void) {
         P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 1, (uintptr_t)in, WORDS * 4); P(nvnCommandBufferDispatchCompute)(&cmd, 4, 2, 1);
     }
     submit(); for (int i = 0; i < 8; i++) bad += ((uint32_t *)out(0))[i] != csrow(4, in[i], 4);
+    const char *m = getenv("DM_VK_CS_JOIN");
+    if (m && atoi(m) >= 4) {   // (no barrier, so no order: each word is one of the jobs', and they shared dispatches)
+        for (int i = bad = 0; i < 8; i++) { int one = 0; for (int k = 0; k < 5; k++) one |= ((uint32_t *)out(0))[i] == csrow(k, in[i], (uint32_t)k); bad += !one; }
+        T(!bad && vka_join_jobs - joined == 5, "%d of 8 words of a buffer five jobs write are no job's, %llu of 5 jobs joined", bad, (unsigned long long)(vka_join_jobs - joined)); return;
+    }
     T(!bad, "%d of 8 words of a buffer five jobs write are not the last job's", bad);
 }
 static void g_csrow(void) { for (int i = 20; i-- && !csrow_round(i) && V.cs_join > 2;) usleep(100000); csrow_same(); }   // (3: the joined programs are made in the background: until then the jobs run one by one)

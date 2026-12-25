@@ -53,6 +53,7 @@ static int inst_device_ok(void) {
 static int g_vattr_clear = 1;   // DM_VK_VATTR_CLEAR: a BindVertexAttribState replaces the whole attribute state, as the Metal backend does (S.nattr = b->n);
                                 // 0 = the old merge, where the attributes past its count keep the earlier binds' formats and offsets
 uint64_t vka_n_rp;   // render passes the draws opened (vka_exec.c replay statistics)
+uint64_t vka_n_jobs;   // dispatches recorded, without skipped ones (vka_exec.c chunk_check)
 static uint64_t g_draws, g_skipped, g_dispatches;
 _Atomic long vka_scene_px;   // pixels of the largest pass with colour and depth since the last shown frame (vka_present.c, hle_oe.c dm_auto_frame)
 // Only skipped work updates these counters. A capture samples them at frame boundaries
@@ -6147,7 +6148,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (vka_hung()) return;   // a hang declared while the pipeline was made (this fork)
     if (!p) { COUNT_SKIP(vka_pso_wait ? VKS_COMPILING : VKS_NO_PIPELINE); if (vks_pipeline_counts(vka_pso_wait)) g_skip_dev[VKS_PIPELINE]++; return; }
     join_prog *jp = NULL;   // "Jobs of one shader in one dispatch"
-    if (!vka_join_n) V.cs_join = V.cs_join_can ? VKA_ENV("DM_VK_CS_JOIN", 0) : 0;   // (live)
+    if (!vka_join_n) { int m = V.cs_join_can ? VKA_ENV("DM_VK_CS_JOIN", 0) : 0; g_join_free = m == 4 || m == 5; V.cs_join = m == 4 ? 1 : m == 5 ? 3 : m; }   // (live)
     if (V.cs_join) {
         static VkCommandBuffer cb; if (!vka_join_n && (vka_gbar_before() || cb != g_cb)) g_join_seg++; cb = g_cb;
         if (!dp->ind && dp->x > 0 && dp->y > 0 && dp->z == 1 && !sb && !g_wk.pool[5] && g_wk.n[5] > 0 && !g_cs_typed && vka_crumbs_level() < 3 && !vka_nan_on() && !VKA_ENV("DM_VK_DISPATCH_ORDER", 0) &&
@@ -6375,7 +6376,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     }
     if (detailed_crumb) vka_crumb(g_cb, CR_DISPATCH_END, sh[5]->key);
     if (vka_gp_split()) vka_gp_mark(g_cb, "dispatch", 0);   // DM_VK_GPUPROF_SPLIT: a step of its own, so "by compute shader" has each program's time
-    if (dp->ind || (dp->x > 0 && dp->y > 0 && dp->z > 0)) outputs_written();
+    if (dp->ind || (dp->x > 0 && dp->y > 0 && dp->z > 0)) { vka_n_jobs++; outputs_written(); }
     if (dp->ind || (dp->x > 0 && dp->y > 0 && dp->z > 0)) crash_dispatch("compute", sh[5]->key);
     disp_count(sh[5]->key, dp->caller, dp->ind ? 0 : (uint64_t)(dp->x > 0 ? dp->x : 0) * (uint64_t)(dp->y > 0 ? dp->y : 0) * (uint64_t)(dp->z > 0 ? dp->z : 0));
     if (sb || vka_nan_on() || VKA_ENV("DM_VK_DISPATCH_ORDER", 0)) vka_barrier(g_cb);   // (a spill: frees the shared memory spill buffer for the next dispatch)

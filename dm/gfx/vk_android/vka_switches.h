@@ -85,6 +85,7 @@
     X(DM_VK_CB_RELEASE,          0, live, mem, "", 0, "=1: an experiment for the memory maps that grow at each area change: the replay's command buffers (submission...") \
     X(DM_VK_CENTROID,            0, restart, shader, "", 0, "1: pixel inputs keep their centroid mark with one sample too") \
     X(DM_VK_CHUNK,               600, live, sync, "", 0, "=<n>: a long submission goes to the queue in parts: after n draws of the part in progress it is ended and...") \
+    X(DM_VK_CHUNK_FIRST,         0, live, sync, "", 0, "=<n>: with DM_VK_CHUNK_IDLE, a submission's first part goes to an idle GPU after n draws and dispatches (0 = off: like the others)") \
     X(DM_VK_CHUNK_IDLE,         96, live, sync, "", 0, "=<n>: a part of n draws is submitted at the next pass boundary when the GPU has nothing left to do (0 = off)...") \
     X(DM_VK_CHUNK_PASS,          600, live, sync, "", 0, "=<n>: a part is also ended and submitted inside an open pass after n draws, when the pass can be split there...") \
     X(DM_VK_CLASSIC_RP,          VKS_AT_USE, restart, draw, "", 0, "1: the game's passes as VkRenderPasses begun with imageless framebuffers instead of dynamic rendering,...") \
@@ -97,7 +98,7 @@
     X(DM_VK_CRUMBS,              VKS_AT_USE, restart, sync, "", 0, "=<level>: GPU breadcrumbs: the GPU writes a number into host memory at each part's start and end of a...") \
     X(DM_VK_CS_AHEAD,            3, restart, pso, "", 0, "=<n>: threads that fetch a compute program's prepared pipeline when the game binds it, ahead of its dispatch; 0...") \
     X(DM_VK_CS_ASYNC,            1, live, pso, "", 0, "0: the frame waits for a compute pipeline a dispatch needs; 1 a compute pipeline the map lacks is made on the...") \
-    X(DM_VK_CS_JOIN,             0, live, draw, "", 0, "1: up to 32 compute jobs of one shader between two barriers share one dispatch, once its pipeline is made. Tests: 2: every such job through its shared form, made at once; 3: 1 without the look at the driver's buffer limits") \
+    X(DM_VK_CS_JOIN,             0, live, draw, "", 0, "1: up to 32 compute jobs of one shader between two barriers share one dispatch, once its pipeline is made. Tests: 2: every such job through its shared form, made at once; 3: 1 without the look at the driver's buffer limits; 4: 1, and jobs that write the same whole buffer need no order; 5 (tests): 4 with 3") \
     X(DM_VK_CS_PARALLEL,         V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, pso, "", 0, "0 / 1: the preparation before play makes several compute pipelines at once on Adreno (1, Turnip) or one at a time (0)") \
     X(DM_VK_CS_SHARED_OVER,      0, live, shader, "", 0, "1: makes compute programs whose shared memory exceeds the device's maxComputeSharedMemorySize anyway (by...") \
     X(DM_VK_CS_STORAGE_ROBUST,   0, restart, dev, "", 0, "1: checks the bounds of storage buffer accesses in compute shaders too") \

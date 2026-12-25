@@ -97,8 +97,8 @@ void vka_join_flush(void) {
     if (g_join_cb != g_cb) return;   // (a recording given up after a hang)
     for (int i = 0; i < n; i++) join_record(&g_jr[i]);
 }
-static int join_hit(const join_mem *t, uint64_t lo, uint64_t hi) {
-    int hit = 0; for (int i = 0; i < t->n; i++) hit |= (lo < t->hi[i]) & (t->lo[i] < hi);
+static int join_hit(const join_mem *t, uint64_t lo, uint64_t hi, int but_same) {   // but_same: the very same range does not count
+    int hit = 0; for (int i = 0; i < t->n; i++) hit |= (lo < t->hi[i]) & (t->lo[i] < hi) & !(but_same & (lo == t->lo[i]) & (hi == t->hi[i]));
     return hit;
 }
 // What binding r touches: 0 nothing to compare, 1 read, 2 perhaps written. An image: all memory. A texture: the last byte, which only an image's range reaches (a job's buffer writes do not show in
@@ -112,11 +112,14 @@ static int join_range(const vka_res *r, uint64_t *lo, uint64_t *hi) {
 }
 // Whether the job of g_wk may not change places with the held ones or run beside them. Two that both write one whole buffer count too, though the game set no barrier: Kirby Air Riders' particle jobs
 // (191 shaders) load and store records of one 1.25 MB buffer without atomics, at an index only the shader knows, and a job that follows the records' links never ends if one leads back
+// DM_VK_CS_JOIN=4: two jobs that write the same whole buffer may change places and run side by side, as the game asks by setting no barrier between them; anything else still counts. In 111 logged
+// frames of Kirby Air Riders' races none of 16,039 particle jobs shares its emitter with another one before the next barrier
+static int g_join_free;
 static int join_clash(void) {
     const vka_res *r = g_wk.r[5]; uint64_t lo, hi;
     for (int i = 0; i < g_wk.n[5]; i++) {
         int k = join_range(&r[i], &lo, &hi);
-        if (k && (join_hit(&g_jwr, lo, hi) || (k == 2 && join_hit(&g_jrd, lo, hi)))) return 1;
+        if (k && (join_hit(&g_jwr, lo, hi, k == 2 && g_join_free && r[i].what == VKA_R_BUF && r[i].size) || (k == 2 && join_hit(&g_jrd, lo, hi, 0)))) return 1;
     }
     return 0;
 }
@@ -159,6 +162,6 @@ static int join_add(join_prog *g, vka_shader *sh, const vka_layout *lay, VkPipel
         J->w[k] = *w;
         if (w->pBufferInfo) J->w[k].pBufferInfo = J->bi[k]; else if (w->pImageInfo) { J->ii[k] = *w->pImageInfo; J->w[k].pImageInfo = &J->ii[k]; } else { J->bv[k] = *w->pTexelBufferView; J->w[k].pTexelBufferView = &J->bv[k]; }
     }
-    join_touch(); J->n++; vka_join_n++;
+    join_touch(); J->n++; vka_join_n++; vka_n_jobs++;
     return 1;
 }
