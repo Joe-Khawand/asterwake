@@ -1574,6 +1574,7 @@
     <string name="game_delete_not_touched">Your own dump folder and your saves are not touched. Add game brings the game back.</string>
     <string name="game_delete_title">Remove %1$s?</string>
     <string name="game_delete_done">Removed %1$s.</string>
+    <string name="game_delete_work_kept">%1$s stays: some files in it can\'t be tied to this game for certain.</string>
     <string-array name="arr_home_layout">
         <item>Sideways tiles</item>
         <item>Grid with names</item>

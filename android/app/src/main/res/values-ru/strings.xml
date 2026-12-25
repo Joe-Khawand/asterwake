@@ -1507,6 +1507,7 @@
     <string name="game_delete_not_touched">Ваша папка дампа и сохранения не затрагиваются. Вернуть игру можно через «Добавить игру».</string>
     <string name="game_delete_title">Удалить %1$s?</string>
     <string name="game_delete_done">Удалено: %1$s.</string>
+    <string name="game_delete_work_kept">%1$s остаётся: нельзя точно сказать, что все файлы в ней относятся к этой игре.</string>
     <string-array name="arr_home_layout">
         <item>Плитки в ряд</item>
         <item>Сетка с названиями</item>

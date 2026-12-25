@@ -1465,6 +1465,7 @@
     <string name="game_delete_not_touched">Tu carpeta de volcado y tus partidas guardadas no se tocan. Añadir juego lo trae de vuelta.</string>
     <string name="game_delete_title">¿Quitar %1$s?</string>
     <string name="game_delete_done">%1$s quitado.</string>
+    <string name="game_delete_work_kept">%1$s se conserva: no es seguro que algunos de sus archivos sean de este juego.</string>
     <string-array name="arr_home_layout">
         <item>Fila de mosaicos</item>
         <item>Cuadrícula con nombres</item>

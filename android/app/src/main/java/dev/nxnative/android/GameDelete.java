@@ -9,9 +9,9 @@ import java.util.List;
 /**
  * Remove game (the game's page › Storage, and the long press menu on Home): the game leaves the list and what the app made for it goes, after one question that
  * names every folder first. It takes (1) the list entry, (2) the game's pack and shader libraries when they are in the app's storage, its temporary (Prepare's work)
- * folder, its logs and its DLC links (StorageScan.gameData, the same set as Settings › Storage › Remove game data), (3) the copy of the game in the app's own
+ * folder, its logs and its DLC links (StorageScan.gameData, the same set as Settings › Storage › Remove game data) and what its preparation left (StorageScan.preparation), (3) the copy of the game in the app's own
  * storage when it is one (GameCopy, Copy into the app) unless a save folder lies inside it, and (4) the read permission of a .nup used in place. It never takes
- * the player's own dump folder or a pack folder outside the app, and never a save folder: StorageScan.delete refuses every folder in Roots.saves.
+ * the player's own dump folder (of the job's work folder beside it, only the files the job wrote) or a pack folder outside the app, and never a save folder: StorageScan.delete refuses every folder in Roots.saves.
  */
 final class GameDelete {
     private GameDelete() {}
@@ -19,13 +19,15 @@ final class GameDelete {
     static void ask(MainActivity a, Game g) {
         List<Game> games = Game.load(a);
         String why = StorageUi.busy(a, games);
-        if (why == null && Ondevice.shows(g)) why = Tx.s(R.string.game_delete_prepare_running, g.name);
+        if (why == null && (Ondevice.shows(g) || Ondevice.waits(a, g))) why = Tx.s(R.string.game_delete_prepare_running, g.name);
         if (why != null) { a.error(why); return; }
         AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_looking_at_the_app_s)).setCancelable(false).show();
         android.content.Context app = a.getApplicationContext();
         new Thread(() -> {
             StorageScan.Roots r = StorageUi.roots(app, games);
             List<StorageScan.Item> items = StorageScan.distinct(StorageScan.gameData(r, new StorageScan.Listed(g.titleId, g.gameDir, g.packDir), StorageUi.listed(games)));
+            List<File> jobs = Ondevice.jobsOf(g);
+            items.addAll(StorageScan.preparation(r, new StorageScan.Listed(g.titleId, g.gameDir, g.packDir), StorageUi.listed(games), jobs));
             File copy = new File(g.gameDir);
             boolean nxOnly = NxPlayback.only(app, g.titleId, copy);
             long nxBytes = NxPlayback.localBytes(app, g);
@@ -48,12 +50,12 @@ final class GameDelete {
                 }
                 if (keptCopy) m.append(" ").append(Tx.s(R.string.game_delete_copy_kept));
                 if (!nxOnly) m.append(" ").append(Tx.s(R.string.game_delete_not_touched));
-                Ui.confirmDanger(a, Tx.s(R.string.game_delete_title, g.name), m, Tx.s(R.string.common_remove), () -> run(a, g, items, takeCopy, nxOnly, nxBytes));
+                Ui.confirmDanger(a, Tx.s(R.string.game_delete_title, g.name), m, Tx.s(R.string.common_remove), () -> run(a, g, items, jobs, takeCopy, nxOnly, nxBytes));
             });
         }, "nx-delete-scan").start();
     }
 
-    private static void run(MainActivity a, Game g, List<StorageScan.Item> items, boolean takeCopy, boolean nxOnly, long nxBytes) {
+    private static void run(MainActivity a, Game g, List<StorageScan.Item> items, List<File> jobs, boolean takeCopy, boolean nxOnly, long nxBytes) {
         String why = StorageUi.busy(a, Game.load(a));   // something may have started while the question showed
         if (why != null) { a.error(why); return; }
         List<Game> before = Game.load(a);   // with this game: its save folders stay protected for the deletion
@@ -74,16 +76,20 @@ final class GameDelete {
         android.content.Context app = a.getApplicationContext();
         new Thread(() -> {
             StorageScan.Roots r = StorageUi.roots(app, before);
+            r.jobs.addAll(Ondevice.jobsOf(g));   // looked at again: a folder that is no longer this game's job is refused
             StorageScan.Result res = StorageScan.delete(r, items);
             List<String> problems = new ArrayList<>(res.problems);
             long freed = res.freed + nxBytes;
             if (takeCopy && !GameCopy.deleteCopy(app, new File(g.gameDir))) problems.add(Tx.s(R.string.err_not_all_deleted, g.gameDir));
             final long done = freed;
+            File work = Ondevice.workRoot(g);
+            final String kept = work.exists() ? " " + Tx.s(R.string.game_delete_work_kept, work.getPath()) : "";
             a.runOnUiThread(() -> {
                 wait.dismiss();
                 if (a.isFinishing() || a.isDestroyed()) return;
+                Ondevice.jobsGone(a, jobs);
                 a.refresh();
-                String text = Tx.s(R.string.game_n_freed, StorageScan.bytes(done));
+                String text = Tx.s(R.string.game_n_freed, StorageScan.bytes(done)) + kept;
                 if (problems.isEmpty()) new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_delete_done, g.name) + " " + text).setPositiveButton(android.R.string.ok, null).show();
                 else Ui.explain(a, Tx.s(R.string.game_not_everything_was_removed), text, String.join("\n", problems)).setPositiveButton(android.R.string.ok, null).show();
             });

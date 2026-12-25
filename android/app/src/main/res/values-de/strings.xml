@@ -1457,6 +1457,7 @@
     <string name="game_delete_not_touched">Dein eigener Dump-Ordner und deine Spielstände bleiben unberührt. „Spiel hinzufügen“ holt das Spiel zurück.</string>
     <string name="game_delete_title">%1$s entfernen?</string>
     <string name="game_delete_done">%1$s entfernt.</string>
+    <string name="game_delete_work_kept">%1$s bleibt: Einige Dateien darin lassen sich diesem Spiel nicht sicher zuordnen.</string>
     <string-array name="arr_home_layout">
         <item>Kacheln seitlich</item>
         <item>Raster mit Namen</item>

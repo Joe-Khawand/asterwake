@@ -1483,6 +1483,7 @@
     <string name="game_delete_not_touched">Folder dump dan data simpanan Anda tidak berubah. Gunakan Tambahkan game untuk mengembalikan game.</string>
     <string name="game_delete_title">Hapus %1$s?</string>
     <string name="game_delete_done">%1$s dihapus.</string>
+    <string name="game_delete_work_kept">%1$s dibiarkan: beberapa file di dalamnya tidak dapat dipastikan milik game ini.</string>
     <string-array name="arr_home_layout">
         <item>Ubin horizontal</item>
         <item>Kisi dengan nama</item>

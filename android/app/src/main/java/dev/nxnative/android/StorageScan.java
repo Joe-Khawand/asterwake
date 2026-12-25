@@ -70,6 +70,7 @@ final class StorageScan {
     static final class Roots {
         final File ext, files, cache, noBackup;
         final List<File> saves = new ArrayList<>();
+        final Set<File> jobs = new HashSet<>();   // work folders of a preparation, beside the game's file (preparation): only the job's own files in them go
         /** ext: AppStorage.root; files: getFilesDir; cache: getCacheDir; noBackup: getNoBackupFilesDir (null for none) */
         Roots(File ext, File files, File cache, File noBackup) {
             this.ext = ext; this.files = files; this.cache = cache; this.noBackup = noBackup;
@@ -156,10 +157,11 @@ final class StorageScan {
     static Result delete(Roots r, List<Item> items) {
         Result res = new Result();
         for (Item it : items) {
-            String why = refuse(r, it.file);
+            boolean job = r.jobs.contains(it.file);
+            String why = job ? refuseJob(r, it.file) : refuse(r, it.file);
             if (why != null) { res.problems.add("not removed (" + why + ")"); continue; }
             try {
-                deleteTree(it.file.toPath());
+                if (job) deleteJob(it.file); else deleteTree(it.file.toPath());
                 res.freed += it.bytes;
             } catch (IOException | SecurityException e) {
                 res.problems.add(Words.s("game_not_all_of", "not all of ") + it.label + Words.s("game_could_be_removed", " could be removed: ") + e.getMessage());
@@ -299,6 +301,62 @@ final class StorageScan {
         }
         if (r.files != null) add(r, out, Kind.GAME_DATA, new File(r.files, "aoc/" + g.titleId), r.files);
         return out;
+    }
+
+    // What a preparation writes into its job's folder (Job, PackService, Outputs), job.json last: until it is gone the rest can still be tied to the game
+    private static final String[] JOB_FILES = {"split", "split.tmp", "lib", "xlate", "logs", "pack-process", "pack-process.new", "pack-process.bak", "job.json.tmp", "job.json"};
+
+    /**
+     * What a preparation of g left besides its pack, for "Remove game...": the app's private results under the game's title ID (none when another listed entry has that ID), and the
+     * job's own files in jobs, the job folders whose job.json names this game and this game file (Ondevice.jobsOf). Not for a game that stays listed: it needs its registration.
+     */
+    static List<Item> preparation(Roots r, Listed g, List<Listed> listed, List<File> jobs) {
+        List<Item> out = new ArrayList<>();
+        boolean only = g.titleId != null && g.titleId.matches(TITLE);
+        for (Listed o : listed) if (!g.gameDir.equals(o.gameDir) && g.titleId != null && g.titleId.equalsIgnoreCase(o.titleId)) only = false;
+        if (only) {
+            for (String n : new String[] {"split.scan", "xlate", "shader-index", "gpu-leases", "glslc", "generated-profiles"}) named(r, out, r.noBackup, n, g.titleId);
+            named(r, out, r.cache, "prepare", g.titleId);
+            named(r, out, r.files, "auto-mode", g.titleId);
+        }
+        for (File d : jobs) {
+            r.jobs.add(d);
+            if (refuseJob(r, d) != null) continue;
+            long n = 0;
+            for (String f : JOB_FILES) n += size(new File(d, f));
+            out.add(new Item(Kind.GAME_DATA, d, d.getPath(), n));
+        }
+        return out;
+    }
+
+    /** root/folder/&lt;title ID&gt;, and with a build's key or an ending after it */
+    private static void named(Roots r, List<Item> out, File root, String folder, String id) {
+        for (File f : list(root == null ? null : new File(root, folder))) {
+            String n = f.getName();
+            if (n.equals(id) || n.startsWith(id + "-") || n.equals(id + ".mem")) add(r, out, Kind.GAME_DATA, f, root);
+        }
+    }
+
+    /** null when the job's own files in d may go: d is reached by no link, and none of them is, holds or lies in a save */
+    private static String refuseJob(Roots r, File d) {
+        try {
+            String c = canon(d);
+            for (File f = d; ; f = f.getParentFile()) {
+                if (Files.isSymbolicLink(f.toPath())) return "a link: " + f;
+                if (f.getName().endsWith("-work")) break;
+            }
+            for (File s : r.saves) {
+                String sc = canon(s);
+                if (sc.equals(c) || inside(sc, c) || inside(c, sc)) return "holds a save: " + d;
+            }
+            return null;
+        } catch (IOException e) { return "cannot resolve " + d; }
+    }
+
+    /** The job's own files, then its folder and the work folders above it (&lt;title ID&gt;-work/&lt;build&gt;) as far as nothing else is in them */
+    private static void deleteJob(File d) throws IOException {
+        for (String f : JOB_FILES) deleteTree(new File(d, f).toPath());
+        for (File f = d; f.delete() && !f.getName().endsWith("-work"); ) f = f.getParentFile();
     }
 
     // ---- Words ----

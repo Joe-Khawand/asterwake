@@ -1483,6 +1483,7 @@
     <string name="game_delete_not_touched">Thư mục bản trích xuất gốc và dữ liệu lưu không bị thay đổi. Chọn Thêm trò chơi để đưa trò chơi trở lại.</string>
     <string name="game_delete_title">Gỡ %1$s?</string>
     <string name="game_delete_done">Đã gỡ %1$s.</string>
+    <string name="game_delete_work_kept">%1$s được giữ lại: không chắc một số tệp trong đó thuộc về trò chơi này.</string>
     <string-array name="arr_home_layout">
         <item>Các ô nằm ngang</item>
         <item>Lưới kèm tên</item>

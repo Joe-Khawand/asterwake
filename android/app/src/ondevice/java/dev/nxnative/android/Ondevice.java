@@ -777,6 +777,42 @@ final class Ondevice {
         if (g != null && GroupsWork.on(g)) GameSettings.openWork(a, g); else sheet(a);
     }
 
+    /** The folders of the jobs that prepared this very game file: beside it, in &lt;title ID&gt;-work or a build's folder there, with a job.json that names the game and the file. Reads files */
+    static java.util.List<File> jobsOf(Game g) {
+        java.util.List<File> out = new java.util.ArrayList<>();
+        File root = workRoot(g);
+        java.util.List<File> works = new java.util.ArrayList<>(java.util.List.of(root));
+        File[] builds = root.listFiles(File::isDirectory);
+        if (builds != null) works.addAll(java.util.Arrays.asList(builds));
+        for (File w : works) {
+            File f = Job.fileOf(w);
+            if (!f.isFile()) continue;
+            try {
+                Job j = Job.read(f);
+                if (j.titleId().equals(g.titleId) && GameList.samePath(j.dump().getPath(), g.gameDir)) out.add(f.getParentFile());
+            } catch (IOException | RuntimeException e) { android.util.Log.w("nxpack", "Remove game: " + f + " cannot be read, so its folder stays: " + e); }
+        }
+        return out;
+    }
+
+    /** Where jobs keep their work for a game (DumpCheck.workOf, for every build) */
+    static File workRoot(Game g) { return new File(new File(g.gameDir).getAbsoluteFile().getParentFile(), g.titleId + "-work"); }
+
+    /** Whether a preparation of this game runs or waits in the queue */
+    static boolean waits(Context c, Game g) {
+        String path = PackService.active(c);
+        try { if (path != null && Job.read(new File(path)).titleId().equals(g.titleId)) return true; } catch (IOException e) { /* being replaced: the queue tells */ }
+        for (Job j : line(c)) if (j.titleId().equals(g.titleId)) return true;
+        return false;
+    }
+
+    /** The files of these jobs are gone: the launcher no longer shows or remembers one of them */
+    static void jobsGone(Context c, java.util.List<File> dirs) {
+        File kept = Job.remembered(c);
+        if (kept != null && dirs.contains(kept.getParentFile())) Job.remember(c, null);
+        if (panel != null && panel.job != null && dirs.contains(panel.job.dir())) { panel.job = null; panel.show(); }
+    }
+
     static Game jobGame() { return panel != null && panel.job != null ? game(panel.job) : null; }
 
     private static Game game(Job job) { return new Game(job.titleId(), job.name(), job.dump().getPath(), job.pack().getPath()); }

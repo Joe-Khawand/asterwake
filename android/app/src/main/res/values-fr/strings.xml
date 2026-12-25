@@ -1465,6 +1465,7 @@
     <string name="game_delete_not_touched">Votre dossier de dump et vos sauvegardes ne sont pas touchés. Ajouter un jeu le ramène.</string>
     <string name="game_delete_title">Retirer %1$s ?</string>
     <string name="game_delete_done">%1$s retiré.</string>
+    <string name="game_delete_work_kept">%1$s est conservé : certains de ses fichiers ne peuvent pas être attribués à ce jeu avec certitude.</string>
     <string-array name="arr_home_layout">
         <item>Rangée de tuiles</item>
         <item>Grille avec noms</item>

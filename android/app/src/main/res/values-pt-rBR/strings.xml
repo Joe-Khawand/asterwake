@@ -1499,6 +1499,7 @@
     <string name="game_delete_not_touched">Sua pasta de dump e seus dados salvos permanecem intactos. Use Adicionar jogo para trazer o jogo de volta.</string>
     <string name="game_delete_title">Remover %1$s?</string>
     <string name="game_delete_done">%1$s removido.</string>
+    <string name="game_delete_work_kept">%1$s fica: não há certeza de que alguns arquivos nele sejam deste jogo.</string>
     <string-array name="arr_home_layout">
         <item>Blocos na horizontal</item>
         <item>Grade com nomes</item>

@@ -1473,6 +1473,7 @@
     <string name="game_delete_not_touched">Ваша власна папка з дампом і збереження не зачеплені. Кнопка «Додати гру» поверне гру назад.</string>
     <string name="game_delete_title">Видалити %1$s?</string>
     <string name="game_delete_done">Видалено %1$s.</string>
+    <string name="game_delete_work_kept">%1$s залишається: не можна точно сказати, що всі файли в ній належать цій грі.</string>
     <string-array name="arr_home_layout">
         <item>Плитки в ряд</item>
         <item>Сітка з назвами</item>
