@@ -107,7 +107,7 @@ class Wiring(unittest.TestCase):
 
     def test_a_stopped_search_is_not_lost_to_the_next_game_in_the_line(self):
         s = (OD / 'PackService.java').read_text(encoding='utf-8').split('private void dropOtherSplitScans(Job j) {', 1)[1].split('\n    }', 1)[0]
-        self.assertIn('System.currentTimeMillis() - g.lastModified() > SPLIT_SCAN_KEEP_MS', s)
+        self.assertIn('System.currentTimeMillis() - g.lastModified() > (new File(g, SPLIT_UNREAD).isFile() ? SPLIT_UNREAD_KEEP_MS : SPLIT_SCAN_KEEP_MS)', s)   # (a search that left files out stays longer)
 
     def test_the_apps_own_crash_is_not_called_a_lack_of_memory(self):
         s = (OD / 'PackService.java').read_text(encoding='utf-8')
