@@ -592,19 +592,20 @@ HLE_FORCE("_ZN2nn8settings12LanguageCode4MakeENS0_8LanguageE", "language enum �
 }
 // Every language code the system offers, in nn::settings::Language order, as the settings service lists them; returns how many were written (Paper Mario: The Thousand-Year Door, SDK 15:
 // nnMain asks for 32 and takes the index of GetDesiredLanguage's code in the list as its language, main+0x327888; the SDK's own version aborted in sm::Initialize)
-// SDK 1 to 3 know the first 15 (Simplified and Traditional Chinese came with system 4.0.0), and a game of theirs sizes its table by its own SDK's list
-#define SDK3_LANGUAGES 15
-static int language_count(void) {
-    int sdk = dm_sdk_major();
-    return sdk >= 1 && sdk <= 3 ? SDK3_LANGUAGES : (int)(sizeof k_lang_code / sizeof *k_lang_code);
-}
-HLE_FORCE("_ZN2nn8settings25GetAvailableLanguageCodesEPNS0_12LanguageCodeEi", "available language codes (the fixed system table)", int, h_set_AvailLang, char *out, int count) {
-    int n = 0, have = language_count();
-    for (; n < count && n < have; n++) { memset(out + 8 * n, 0, 8); strncpy(out + 8 * n, k_lang_code[n], 8); }
+// The list follows the game's SDK, since a game may take the position in it as its language. SDK 1 to 3: the first 15; from SDK 4 the settings service's 18, which has no Polish and Thai (SwitchBrew,
+// GetAvailableLanguageCodes2). The libraries of SDK 19.3.15 and 20.5.17 hold their own list, without zh-CN and zh-TW; SDK 21's adds Polish and Thai to it. Where between 15 and 19 that began is not known
+enum { SDK3_LANGUAGES = 15, SERVICE_LANGUAGES = 18, OWN_LANGUAGE_LIST = 19, POLISH_AND_THAI = 21 };
+static int language_list(char *out, int count) {
+    int sdk = dm_sdk_major(), own = !sdk || sdk >= OWN_LANGUAGE_LIST, n = 0;
+    int end = !sdk || sdk >= POLISH_AND_THAI ? (int)(sizeof k_lang_code / sizeof *k_lang_code) : sdk <= 3 ? SDK3_LANGUAGES : SERVICE_LANGUAGES;
+    for (int i = 0; i < end && n < count; i++) {
+        if (own && (i == 6 || i == 11)) continue;
+        if (out) { memset(out + 8 * n, 0, 8); strncpy(out + 8 * n, k_lang_code[i], 8); }
+        n++;
+    }
     return n;
 }
+HLE_FORCE("_ZN2nn8settings25GetAvailableLanguageCodesEPNS0_12LanguageCodeEi", "available language codes (the list of the game's SDK)", int, h_set_AvailLang, char *out, int count) { return language_list(out, count); }
 // How many codes that list holds (Catherine: Full Body, SDK 8.2.1: nnMain compares LanguageCode::Make(0 … count − 1) with GetDesiredLanguage's code and keeps the matching index,
 // main+0x117590; the SDK's own version aborted in sm::Initialize)
-HLE_FORCE("_ZN2nn8settings29GetAvailableLanguageCodeCountEv", "number of available language codes (the fixed system table)", int, h_set_AvailLangN, void) {
-    return language_count();
-}
+HLE_FORCE("_ZN2nn8settings29GetAvailableLanguageCodeCountEv", "number of available language codes (the list of the game's SDK)", int, h_set_AvailLangN, void) { return language_list(NULL, INT32_MAX); }
