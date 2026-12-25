@@ -23,7 +23,9 @@ static int stub(const char *t, const char *s, const char *g, const char *i, int 
 
 static int g_sdk = 12;
 int dm_sdk_major(void) { return g_sdk; }
-static uint8_t arg[0x540], work[0x1000], sbuf[0x7d4];
+static uint8_t arg[0x540], sbuf[0x7d4]; static _Alignas(0x1000) uint8_t work[0x1000];
+__thread dm_guest_local_memory dm_guest_local;
+int dm_guest_copy_checked(uint64_t a, void *l, size_t n, int w, const dm_guest_local_memory *t) { (void)t; if (w || a < (uintptr_t)work || a + n > (uintptr_t)work + sizeof work) return -1; memcpy(l, (void *)(uintptr_t)a, n); return 0; }
 #define REQ(field, v) do { __typeof__(v) x = (v); memcpy(arg + (field), &x, sizeof x); } while (0)
 static struct { uint8_t *p; uint64_t n; } str = {sbuf, sizeof sbuf};
 static void mkarg(int utf8, int maxlen, const uint16_t *init, int ilen) {
@@ -146,6 +148,13 @@ int main(void) {
         g_sdk = sdks[i]; mkarg(1, 16, hero, 4); g_ret = 1; g_reply = "x"; g_init[0] = 0;
         swkbd_show(&str, arg, stub);
         CHECK(!strcmp(g_init, "Hero"), "SDK %d: initial text '%s', expected Hero", g_sdk, g_init);
+    }
+    for (g_sdk = 13; g_sdk < 18; g_sdk++) for (int at = 0; at < 4; at++) {   // SDK 13 to 17: in either place, or in none
+        void *w = work, *wild = (void *)0x7000; mkarg(1, 16, hero, 4); memset(arg + 0x4d0, 0, 8);
+        if (at < 2) memcpy(arg + (at ? 0x518 : 0x4d0), &w, 8);
+        if (at) memcpy(arg + 0x4d0, &wild, 8);   // something else stands in the older place
+        g_ret = 1; g_reply = "x"; g_init[0] = 0; swkbd_show(&str, arg, stub);
+        CHECK(!strcmp(g_init, at < 2 ? "Hero" : ""), "SDK %d, place %d: initial text '%s'", g_sdk, at, g_init);
     }
 
     printf("9 inline keyboard: Appear is answered with the text it starts from, then comes the typed one\n");
