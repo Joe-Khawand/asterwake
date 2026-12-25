@@ -96,10 +96,10 @@ int main(void) {
     CHECK(listed("save:/", ".dm-case-1", ENT_FILE), "a real guest name with the alias prefix is listed under its own name");
     CHECK(h_fs_CreateFile("save:/plain", 0) == RES_PATH_EXISTS, "creating an ordinary name twice is still refused");
     int before = entry_count(); fail_name_write = 1;
-    CHECK(h_fs_CreateFile("save:/PLAIN", 0) == RES_FAIL, "disk full on alias metadata: create file returns failure");
+    CHECK(h_fs_CreateFile("save:/PLAIN", 0) == RES_NO_SPACE, "disk full on alias metadata: create file returns failure");
     CHECK(entry_count() == before && h_fs_GetEntryType(&type, "save:/PLAIN") == RES_PATH_NOT_FOUND, "a failed create leaves no file or guest name behind");
-    CHECK(h_fs_CreateDirectory("save:/trail") == RES_FAIL && entry_count() == before, "alias directory metadata fails: the new directory is removed");
-    CHECK(h_fs_RenameFile("save:/plain", "save:/PLAIN") == RES_FAIL, "rename metadata failure returns failure");
+    CHECK(h_fs_CreateDirectory("save:/trail") == RES_NO_SPACE && entry_count() == before, "alias directory metadata fails: the new directory is removed");
+    CHECK(h_fs_RenameFile("save:/plain", "save:/PLAIN") == RES_NO_SPACE, "rename metadata failure returns failure");
     CHECK(content("save:/plain", "again") && h_fs_GetEntryType(&type, "save:/PLAIN") == RES_PATH_NOT_FOUND && entry_count() == before, "a failed rename fully restores the original name and content");
     fail_name_write = 0;
     CHECK(h_fs_CreateFile("save:/PLAIN", INT64_MAX) == RES_FAIL && entry_count() == before, "a failed size set on an alias file leaves no physical name without metadata");

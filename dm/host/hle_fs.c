@@ -34,6 +34,8 @@
 #define RES_NO_READ       RES_FS(6202)
 #define RES_NO_WRITE      RES_FS(6203)
 #define RES_MOUNT_NAME_EXISTS 0x7802u   // fs module 2, description 60
+#define RES_NO_SPACE      RES_FS(31)    // the console's "not enough free space" is 30 to 45 (Atmosphère fs_results.hpp); 31 for a save is from memory. Games test for the range
+#define RES_ROM_WRITE     RES_FS(6364)  // changing the game's own files (Atmosphère fs_romfs_filesystem.cpp); opening one for writing is RES_BAD_OPEN_MODE
 #define RES_TARGET_NOT_FOUND 0x7D402u   // fs module 2, description 1002
 enum { MODE_READ = 1, MODE_WRITE = 2, MODE_APPEND = 4 };
 enum { ENT_DIR = 0, ENT_FILE = 1 };
@@ -654,13 +656,14 @@ static Result err_res(const char *op, const char *path) {
     if (errno == ENOENT || errno == ENOTDIR || errno == EISDIR) { if (g_flag.fs) LOG("fs %s not found: %s", op, path); return RES_PATH_NOT_FOUND; }   // Logged under DM_FS=1 (the game often probes with "not found", not logged by default)
     if (errno == EEXIST) return RES_PATH_EXISTS;
     if (errno == ENOTEMPTY) return RES_DIR_NOT_EMPTY;
-    LOG("fs %s %s failed errno=%d", op, path, errno); return RES_FAIL;
+    int e = errno; LOG("fs %s %s failed errno=%d", op, path, e); errno = e;
+    return e == ENOSPC || e == EDQUOT ? RES_NO_SPACE : RES_FAIL;
 }
 // A refused change to a save. When the storage refused it (full, unreadable), the save's next commit is refused too, so the old save stays: a game that deletes a file, cannot create
 // the new one and commits all the same would lose both. What a console refuses as well (not found, exists, not empty, a name or size past the limits, a folder into itself) does not count
 static Result change_err(const char *op, const char *path, int txn) {
     int e = errno; Result r = err_res(op, path);
-    if (r == RES_FAIL && e != ENAMETOOLONG && e != EFBIG && e != EINVAL && e != EXDEV) save_poison_txn(txn, e);
+    if ((r == RES_FAIL || r == RES_NO_SPACE) && e != ENAMETOOLONG && e != EFBIG && e != EINVAL && e != EXDEV) save_poison_txn(txn, e);
     return r;
 }
 // Name resolution shares one lock with create/rename/enumerate, aliases and xattr are published to the guest together.
@@ -668,9 +671,9 @@ static Result change_err(const char *op, const char *path, int txn) {
     if (!host_path_ex(path, hp, sizeof hp, &ro, create)) return (change) ? change_err("path", path, in_txn_dir(hp)) : err_res("path", path)   // hp then holds the part that was found
 #define HP(path) HP_EX(path, 0, 0)
 #define HP_CHANGE(path, create) HP_EX(path, create, 1)
-#define RW() if (ro) { LOG("fs write to a read-only mount: %s", hp); return RES_FAIL; }
+#define RW() if (ro) { LOG("fs write to a read-only mount: %s", hp); return RES_ROM_WRITE; }
 // Create directory / create file: if the target exists, answer "already exists" as a writable mount would -- that is the only failure the game understands (the original save storage never fails to write); with a generic failure it carries on with a null handle
-#define RW_CREATE() if (ro) { if (!access(hp, F_OK)) return RES_PATH_EXISTS; LOG("fs write to a read-only mount: %s", hp); return RES_FAIL; }
+#define RW_CREATE() if (ro) { if (!access(hp, F_OK)) return RES_PATH_EXISTS; LOG("fs write to a read-only mount: %s", hp); return RES_ROM_WRITE; }
 
 // ---------- Mounts only the SDK holds ----------
 // A mount call the host does not take over runs in the SDK and registers in the SDK's own table (nn::fs::MountRamDisk, a file system the game implements itself). The file calls below take over every
@@ -1340,7 +1343,7 @@ HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Re
     if (img_path(path, &mi, &k)) {
         if (k < 0) return err_res("open", path);
         if (!g_mnt[mi].img->e[k].type) return RES_PATH_NOT_FOUND;
-        if (mode & (MODE_WRITE | MODE_APPEND)) { LOG("fs write to a read-only mount: %s", path); return RES_FAIL; }
+        if (mode & (MODE_WRITE | MODE_APPEND)) { LOG("fs write to a read-only mount: %s", path); return RES_BAD_OPEN_MODE; }
         img_ent *ent = &g_mnt[mi].img->e[k];   // a damaged file is named once, at its first open
         if ((img_flags(ent) & IMG_ENT_DAMAGED) && !(__atomic_fetch_or(&ent->flags, IMG_ENT_REPORTED, __ATOMIC_RELAXED) & IMG_ENT_REPORTED))
             LOG("[RED] fs %s is marked damaged in its image (it failed a hash check when the image was made); its bytes may be wrong", path);
@@ -1359,7 +1362,7 @@ HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Re
     FS_CHANGE("asks to open", path, -1, mode);
     int writes = mode & (MODE_WRITE | MODE_APPEND);
     HP_EX(path, 0, writes);
-    if (writes) RW();
+    if (writes && ro) { LOG("fs write to a read-only mount: %s", hp); return RES_BAD_OPEN_MODE; }
     int fd = open(hp, writes ? ((mode & MODE_READ) ? O_RDWR : O_WRONLY) : O_RDONLY);
     if (fd < 0) return writes ? change_err("open", hp, in_txn_dir(hp)) : err_res("open", hp);
     struct stat st; fstat(fd, &st);
@@ -1698,7 +1701,7 @@ static int labels_open(const char *path, int mode) { (void)path; (void)mode; ret
 // ---------- Path operations ----------
 HLE_FORCE("_ZN2nn2fs10CreateFileEPKcl", "fsp-srv → open(O_CREAT|O_EXCL)+ftruncate", Result, h_fs_CreateFile, const char *path, int64_t sz) { dm_thread_service_request(); SDK_PATH(path, h_fs_CreateFile, "_ZN2nn2fs10CreateFileEPKcl", path, sz);
     if (sz < 0) return RES_OUT_OF_RANGE;
-    int mi; int64_t k; if (img_path(path, &mi, &k)) return k >= 0 ? RES_PATH_EXISTS : RES_FAIL;   // as RW_CREATE answers on a read-only folder
+    int mi; int64_t k; if (img_path(path, &mi, &k)) return k >= 0 ? RES_PATH_EXISTS : RES_ROM_WRITE;   // as RW_CREATE answers on a read-only folder
     HP_CHANGE(path, 1); RW_CREATE();
     int fd = open(hp, O_WRONLY | O_CREAT | O_EXCL, 0644);
     if (fd < 0) return change_err("create", hp, in_txn_dir(hp));
@@ -1713,7 +1716,7 @@ HLE_FORCE("_ZN2nn2fs10DeleteFileEPKc", "fsp-srv → unlink(2)", Result, h_fs_Del
     if (unlink(hp)) return change_err("unlink", hp, in_txn_dir(hp));
     FS_CHANGE("delete", path, -1, 0); return RES_OK; }
 HLE_FORCE("_ZN2nn2fs15CreateDirectoryEPKc", "fsp-srv → mkdir(2)", Result, h_fs_CreateDirectory, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_CreateDirectory, "_ZN2nn2fs15CreateDirectoryEPKc", path);
-    int mi; int64_t k; if (img_path(path, &mi, &k)) return k >= 0 ? RES_PATH_EXISTS : RES_FAIL;
+    int mi; int64_t k; if (img_path(path, &mi, &k)) return k >= 0 ? RES_PATH_EXISTS : RES_ROM_WRITE;
     HP_CHANGE(path, 1); RW_CREATE();
     if (mkdir(hp, 0755)) return change_err("mkdir", hp, in_txn_dir(hp));
     if (set_guest_name(hp, path)) { int e = errno; rmdir(hp); errno = e; return change_err("mkdir name", hp, in_txn_dir(hp)); }
@@ -1796,7 +1799,7 @@ HLE_FORCE("_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", "fsp-srv → 
 
 // ---------- Directories ----------
 #define DIR_MAGIC 0x72694474736f4861ull   // the first word of a host directory handle; an SDK one starts with a pointer
-typedef struct { uint64_t magic; DIR *d; char path[1024]; DIR *od; char opath[1024]; DirectoryEntry *snap; int64_t nsnap, psnap; int mode; } dirh_t;
+typedef struct { uint64_t magic; DIR *d; char path[1024]; DIR *od; char opath[1024]; DirectoryEntry *snap; int64_t nsnap, psnap; int mode, files, rewound; } dirh_t;   // files: the folders are listed, the files follow
 static void dir_snapshot(dirh_t *h, const mount_t *m, const char *rest) {
     char fwd[1024]; rest = fwd_slashes(rest, fwd, sizeof fwd);
     char *roots = strdup(m->overlay);
@@ -1875,18 +1878,28 @@ HLE_FORCE("_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandl
     if (!hh) { *count = 0; return RES_FAIL; }
     if (*(const uint64_t *)hh != DIR_MAGIC) { __typeof__(&h_fs_ReadDirectory) f = SDK_FN(h_fs_ReadDirectory, "_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandleEl"); if (f) return f(count, ents, hh, max); *count = 0; return RES_FAIL; }
     PATH_LOCK(); dirh_t *h = (dirh_t *)hh; int64_t n = 0; struct dirent *e;
-    if (h->snap) { while (n < max && h->psnap < h->nsnap) { DirectoryEntry *src = &h->snap[h->psnap++]; if (!(h->mode & (src->type == ENT_DIR ? DIRMODE_DIR : DIRMODE_FILE))) continue; ents[n++] = *src; } *count = n; return RES_OK; }
-    int dfd = dirfd(h->d);
-    while (n < max && (e = readdir(h->d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        // a directory's type comes from d_type without stat; files need a size, taken with fstatat relative to the directory fd (following links, like the old stat)
-        struct stat st; int isdir;
-        if (e->d_type == DT_DIR) isdir = 1;
-        else { if (fstatat(dfd, e->d_name, &st, 0)) continue; isdir = S_ISDIR(st.st_mode); }
-        if (!(h->mode & (isdir ? DIRMODE_DIR : DIRMODE_FILE))) continue;
-        DirectoryEntry *o = &ents[n++]; memset(o, 0, sizeof *o);
-        if (!guest_name(h->path, e->d_name, o->name, sizeof o->name)) { char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name); *count = n - 1; return err_res("directory name", c); }
-        o->type = isdir ? ENT_DIR : ENT_FILE; o->size = isdir ? 0 : st.st_size;
+    int dfd = h->d ? dirfd(h->d) : -1;
+    // Folders first, then files, as the console lists them (Atmosphère fs_romfs_filesystem.cpp ReadInternal): one pass over the folder for each
+    for (;; h->files = 1, h->psnap = 0) {
+        int want = h->files ? DIRMODE_FILE : DIRMODE_DIR;
+        if (h->mode & want) {
+            if (h->files && h->d) { if (!h->rewound) rewinddir(h->d); h->rewound = 1; }
+            while (h->snap && n < max && h->psnap < h->nsnap) { DirectoryEntry *src = &h->snap[h->psnap++]; if ((src->type == ENT_DIR) == !h->files) ents[n++] = *src; }
+            while (!h->snap && n < max && (e = readdir(h->d))) {
+                if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+                // a directory's type comes from d_type without stat; files need a size, taken with fstatat relative to the directory fd (following links, like the old stat)
+                struct stat st; int isdir;
+                if (e->d_type == DT_DIR) isdir = 1;
+                else if (e->d_type == DT_REG && !h->files) continue;
+                else { if (fstatat(dfd, e->d_name, &st, 0)) continue; isdir = S_ISDIR(st.st_mode); }
+                if (isdir == h->files) continue;
+                DirectoryEntry *o = &ents[n++]; memset(o, 0, sizeof *o);
+                if (!guest_name(h->path, e->d_name, o->name, sizeof o->name)) { char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name); *count = n - 1; return err_res("directory name", c); }
+                o->type = isdir ? ENT_DIR : ENT_FILE; o->size = isdir ? 0 : st.st_size;
+            }
+            if (n == max) break;
+        }
+        if (h->files) break;
     }
     *count = n; return RES_OK;
 }

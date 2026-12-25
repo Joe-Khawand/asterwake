@@ -89,6 +89,18 @@ int main(void) {
         errno = 0;
         CHECK(fcntl(fd, F_GETFD) == -1 && errno == EBADF, "CloseDirectory releases the successful handle's descriptor");
     }
+    {   // folders first, then files, whatever the phone's order; the same one entry at a time, and with one kind asked for
+        const char *names[] = {"zdir", "adir", "mdir"}; char sub[1200];
+        for (int i = 0; i < 3; i++) { snprintf(sub, sizeof sub, "%s/%s", root, names[i]); mkdir(sub, 0755); snprintf(sub, sizeof sub, "%s/f%d", root, i); fclose(fopen(sub, "w")); }
+        for (int64_t step = 1; step <= 16; step += 5) for (int mode = 1; mode <= 3; mode++) {
+            int dirs = 0, files = 0, order = 1; DirectoryEntry e[16]; int64_t count; uint64_t o;
+            h_fs_OpenDirectory(&o, "test:/", mode);
+            while (h_fs_ReadDirectory(&count, e, o, step) == RES_OK && count) for (int k = 0; k < count; k++) if (e[k].type == ENT_DIR) { dirs++; order &= !files; } else files++;
+            h_fs_CloseDirectory(o);
+            CHECK(order && dirs == (mode & DIRMODE_DIR ? 3 : 0) && files == (mode & DIRMODE_FILE ? 4 : 0), "folders come first, each entry once");
+        }
+        for (int i = 0; i < 3; i++) { snprintf(sub, sizeof sub, "%s/%s", root, names[i]); rmdir(sub); snprintf(sub, sizeof sub, "%s/f%d", root, i); unlink(sub); }
+    }
     CHECK(!unlink(file) && !rmdir(root), "remove the synthetic fixture");
     printf("== fs directory: %d checks, %d failed ==\n", checks, fails);
     return fails != 0;
