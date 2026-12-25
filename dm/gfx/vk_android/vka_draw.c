@@ -4800,7 +4800,6 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
                 VLOG("mesh draw: task %016llx mesh %016llx pixel %016llx, %s %d workgroups%s", sh[6] ? (unsigned long long)sh[6]->key : 0ull, (unsigned long long)a, (unsigned long long)b,
                      dw->ind ? "indirect" : "direct", dw->count, (sh[7]->e->flags & DMSH_VK_F_MESH_PRIM) ? ", per-primitive outputs" : ""); } }
         if (mesh_skip(sh[7]->key)) { COUNT_SKIP(VKS_OTHER); return; }
-        if (VKA_ENV("DM_VK_SHADER_STATS", 0) > 1) shaders_used(sh);
         { int c = mesh_cut(d, rt, has_rt, sh[7]->key, dw->ind, sh[1]);   // profile mesh_prepass_cut (a workaround)
           if (c < 0) { prepass_side(d, rt, has_rt, sc, has_sc, dw, sh); COUNT_SKIP(VKS_OTHER); return; }
           eq_relax = c == 1 || (c >= 2 && !prepass_draw(d, rt, has_rt, sc, has_sc, dw, c - 2)); }
@@ -4938,7 +4937,6 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         if (!ok) src.args = VK_NULL_HANDLE;
     }
     if (!mesh && VKA_ENV("DM_VK_SHADER_STATS", 0)) {
-        if (!memu_e && VKA_ENV("DM_VK_SHADER_STATS", 0) > 1) shaders_used(sh);
         int slot = ss_slot(sh[0]->key, sh[1] ? sh[1]->key : 1, sh[2] ? sh[2]->key : 0); g_ss_last = slot;
         if (slot >= 0) { ss_ent *e = &g_ss[slot]; int32_t c = dw ? dw->count : di->count; int inst = dw ? dw->instances : di->instances; if (inst < 1) inst = 1;
                          e->draws++; e->inst += inst; if (ind) e->ind++; else e->verts += (double)(c > 0 ? c : 0) * inst; }
@@ -5621,6 +5619,9 @@ draw_part:
         crash_shader = memu_e ? memu_e->ms->key : mesh ? sh[7]->key : sh[0] ? sh[0]->key : 0;
         crash_pixel = sh[1] ? sh[1]->key : 0;
     }
+    if (emitted && VKA_ENV("DM_VK_SHADER_STATS", 0) > 1) {   // only draws that were recorded: every skip is above
+        if (memu_e) { vka_shader *ms[8] = {[1] = sh[1], [6] = memu_e->ts, [7] = memu_e->ms}; shaders_used(ms); } else shaders_used(sh);
+    }
     g_draws++;
     if (capture && vka_tf_written()) capture = -capture;
     if (icand && !istart && !RUN.open) { if (inst_snap(&g_ia, p, i_ib, i_io, i_it, di, d)) g_ia.mark = vka_enc_total(); } else g_ia.valid = 0;   // a run may start from this draw
@@ -6094,7 +6095,6 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (!resolve(d->cprog, 5, &sh[5], &bad)) SKIP("dispatch skipped: no shader library");
     if (bad) { COUNT_SKIP((bad & VKA_BAD_MISSING) ? VKS_ABSENT : VKS_REFUSED); SKIP_COUNT(bad); return; }   // (a missing compute shader: logged once per key by vka_shader.c miss_compute; resolved again when the layer grows)
     if (!sh[5]) SKIP_WHY(VKS_UNBOUND, "dispatch with no compute shader bound: skipped");
-    if (VKA_ENV("DM_VK_SHADER_STATS", 0) > 1) shaders_used(sh);
     if (VKA_ENV("DM_VK_SKIP_NDVE", 1) && vka_is_ndve_key(sh[5]->key)) {
         if (vka_nan_on()) vka_tex_watch_dispatch(sh[5]->key);
         vka_barrier(g_cb);
@@ -6270,6 +6270,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         if (join_add(jp, sh[5], &lay, p, (uint32_t)dp->x, (uint32_t)dp->y)) {
             outputs_written(); crash_dispatch("compute", sh[5]->key); disp_count(sh[5]->key, dp->caller, (uint64_t)dp->x * (uint64_t)dp->y);
             if (atomic_exchange(&vka_disp_pend, g_cb) == g_cb) g_disp_saved++;
+            if (VKA_ENV("DM_VK_SHADER_STATS", 0) > 1) shaders_used(sh);
             g_dispatches++; return;
         }
     }
@@ -6362,6 +6363,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         for (int i = 0; i < g_wk.n[5] && m < 32; i++) if (g_wk.r[5][i].what == VKA_R_IMG && g_wk.r[5][i].tid) ims[m++] = vka_tex_id_img(g_wk.r[5][i].tid, g_cb);
         vka_nan_dispatch(g_cb, sh[5]->key, ims, m);
     }
+    if (VKA_ENV("DM_VK_SHADER_STATS", 0) > 1) shaders_used(sh);
     g_dispatches++;
 }
 void vka_draw_stats(uint64_t *draws, uint64_t *skipped, uint64_t *dispatches, uint64_t *pipelines) {
