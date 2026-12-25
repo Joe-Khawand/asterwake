@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -118,7 +119,9 @@ final class VersionExtras {
         if (f.isFile()) return f;
         for (String[] c : TABLE) if (!c[9].isEmpty() && c[0].regionMatches(true, 0, build16, 0, 16)) try {
             Files.createDirectories(f.getParentFile().toPath());
-            Files.write(f.toPath(), c[9].getBytes(StandardCharsets.UTF_8));
+            File part = new File(f.getPath() + ".part");   // killed while writing, a cut file would stay for good
+            Files.write(part.toPath(), c[9].getBytes(StandardCharsets.UTF_8));
+            Files.move(part.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             return f;
         } catch (IOException e) { return null; }
         return null;
