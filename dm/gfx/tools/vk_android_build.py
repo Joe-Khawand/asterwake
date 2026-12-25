@@ -1278,7 +1278,9 @@ def run_batch(batch, count=True):
         else: alone += TWINS.get(key, ())   # a failure names its shader: each has its own
     sync_results(shared)
     shutil.rmtree(bd, ignore_errors=True)
-    if alone: run_batch(alone, False)
+    for i in range(0, len(alone), BATCH):
+        if stopped(): break
+        run_batch(alone[i:i + BATCH], False)
     if count: progress('translate', with_twins(batch))
 
 
@@ -1598,7 +1600,7 @@ class Pool:
         for k in itertools.chain(b, *twins.values()):
             name, i = loc[k]; offs = packs[name][1]
             where[k] = [name, i, offs[i], offs[i + 1] - offs[i]]
-        ps_in = {p: sorted(PS_INPUTS[p]) for k in b for p in PAIRS.get(k, ()) if p in PS_INPUTS} if STAGE_OF[b[0]] == 'vs' else None
+        ps_in = {p: sorted(PS_INPUTS[p]) for k in where for p in PAIRS.get(k, ()) if p in PS_INPUTS} if STAGE_OF[b[0]] == 'vs' else None   # (its twins' too: a failure leaves them on their own)
         n = self.sent; self.sent += 1; self.out[n] = b
         self.jobs.put(json.dumps([n, b, where, ps_in, twins]))
         return n

@@ -1376,6 +1376,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - discovery makes little progress while reading many small pak entries in a compressed NUP. → [Repeated decompression during Unreal shader discovery](../reference/shaders.md#repeated-decompression-during-unreal-shader-discovery)
 - (Android, Prepare) translating Kirby Air Riders' 27,568 shaders took 77 minutes on the Thor, about 360 a minute; Mario Kart World's 11,609 took under 3. → [The validator took seconds on deeply nested compute shaders](../reference/shaders.md#the-validator-took-seconds-on-deeply-nested-compute-shaders)
 - (Android, Prepare) with the quadratic check gone, translating is still the longest step before a first play: 53 of Kirby Air Riders' 100 minutes on the Thor. → [A module read three times to be checked, and walked whole for every small question](../reference/shaders.md#a-module-read-three-times-to-be-checked-and-walked-whole-for-every-small-question)
+- (Android, Prepare) Metroid Prime 4: Beyond has 267,893 shaders to translate, about 1 h 45 min on the Thor by the rate of its first 21,000. → [The same program translated once for each of its names](../reference/shaders.md#the-same-program-translated-once-for-each-of-its-names)
 
 ## Game state
 

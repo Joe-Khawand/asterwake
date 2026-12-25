@@ -2227,3 +2227,12 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Check:** (Mac) the old and the new checker give the same verdict and message on 3,405 modules and broken copies (cut short, words, word counts, opcodes, types, storage classes, built-ins, stages and capabilities changed, bytes swapped). 1,735 shaders of three games give the same library byte for byte. The whole step takes 28 to 34 % fewer processor cycles on Kirby samples and 23 % on Ocarina of Time's; the checker alone 45 %.
 - **Tried without gain:** CPython built with its tail-calling interpreter and ThinLTO in place of the official Android build: the clean-up waits for memory, not for the interpreter.
 - **Open:** the time on a phone. The checker library is part of the pack stage: a stage built before this change keeps the old one, which works with the new tools.
+
+### The same program translated once for each of its names
+
+- **Symptom:** (Android, Prepare) Metroid Prime 4: Beyond has 267,893 shaders to translate, about 1 h 45 min on the Thor by the rate of its first 21,000.
+- **Cause:** its material packs hold 77,226 different programs. Copies differ in the control words `+0x20` and `+0x24`, apparently a number of the program, which are in a shader's key and which no step of the translation reads. Each copy was translated on its own.
+- **Fix:** general, for every game and both consoles. `vk_android_build.py` groups the shaders by what the translator is given and translates one of each group ([SHADERS.md](../../android/SHADERS.md), "The same program under several names"). The keys, the library and its version stay, so no game prepares again and a preparation stopped before the change goes on.
+- **Check:** `dm/tools/tests/test_vk_android_workers.py`. (Mac) 1,100 shaders of Ocarina of Time and 1,244 of Kirby Air Riders, captured ones with three copies each under other numbers: the same library, index, summary and result files byte for byte as without the change, with one and three workers, after a run of the old tools stopped at a third, after a kill, and with 48 broken shaders among 192. Translating took 19 s in place of 34 s, and 28 s in place of 105 s.
+- **Open:** the time on a phone. The library still stores a copy of the program for each name.
+- **Found on:** Metroid Prime 4: Beyond, Switch 2 Edition.
