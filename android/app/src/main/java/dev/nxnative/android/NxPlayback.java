@@ -498,6 +498,14 @@ final class NxPlayback {
         catch (IOException e) { return false; }
     }
 
+    /** Whether the app can bring a converted game's own file back from its NX archive (Conversion.RESTORE): the file was the app's copy */
+    static boolean restorable(Context c, String title, File game) {
+        return CopyPlan.isCopy(AppStorage.root(c), game.getPath()) && only(c, title, game);
+    }
+
+    /** Whether Prepare can work on this game: its file is there, or can be made again from the NX archive first (MainActivity.backToOriginal) */
+    static boolean canPrepare(Context c, String title, File game) { return Pack.isDump(game) || restorable(c, title, game); }
+
     static boolean appLocal(Context c, Game g) {
         File root = AppStorage.root(c);
         if (CopyPlan.inApp(root, g.gameDir)) return true;

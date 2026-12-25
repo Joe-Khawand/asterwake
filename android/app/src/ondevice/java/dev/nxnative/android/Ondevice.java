@@ -1408,6 +1408,7 @@ final class Ondevice {
         void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int program) {
             boolean want = wantShaders && !card;
             wantShaders = false;
+            if (a.backToOriginal(dump, !card)) return;
             if (a.needAccess(dump)) return;
             userAsked = !card;
             if (card) lining.add(dump.getPath());

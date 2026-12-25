@@ -523,6 +523,7 @@
     <string name="nx_unavailable">ゲームファイルを確認できませんでした。読み込み元は変更していません。</string>
     <string name="nx_only">NX のみ残す</string>
     <string name="nx_restore">NUP に戻す</string>
+    <string name="nx_prepare_first">%1$sは元のファイルからしか準備できませんが、残っているのはNXのコピーだけです。アプリはまずコピーを元のファイルに戻してコピーを削除し、その後ゲームを準備します。セーブデータは残ります。</string>
     <string name="nx_only_delete">アプリ内の元の %1$s ファイルを %2$s に置き換えますか？ 容量を節約するため、検証後に %1$s ファイルを削除します。再作成した NUP は元のファイルと異なる場合があります。一時ファイル用の空き容量が必要です。パックとセーブデータは残ります。</string>
     <string name="nx_only_move">検証後、元の NUP はご自身で別の端末に移動できます。</string>
     <string name="nx_only_warning">NX では動作がカクつく場合があります。</string>

@@ -1673,6 +1673,7 @@
     <string name="nx_unavailable">Nie udało się sprawdzić plików. Źródło nie uległo zmianie.</string>
     <string name="nx_only">Zachowaj tylko NX</string>
     <string name="nx_restore">Przywróć format NUP</string>
+    <string name="nx_prepare_first">Grę %1$s można przygotować tylko z oryginalnego pliku, a została tylko kopia NX. Aplikacja najpierw zamieni kopię z powrotem na ten plik, usunie kopię, a potem przygotuje grę. Zapisy zostaną.</string>
     <string name="nx_only_delete">Zastąpić oryginalny plik %1$s w pamięci aplikacji plikiem %2$s? Aby zwolnić miejsce, aplikacja usunie plik %1$s po weryfikacji. Odtworzony NUP może się różnić od oryginału. Zostaw miejsce na pliki tymczasowe. Pakiet i zapisy gry pozostaną.</string>
     <string name="nx_only_move">Po weryfikacji możesz samodzielnie przenieść oryginalny NUP na inne urządzenie.</string>
     <string name="nx_only_warning">Gra w formacie NX może się zacinać.</string>

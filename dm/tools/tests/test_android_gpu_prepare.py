@@ -769,6 +769,21 @@ class ProgressTest {
         begin = main[main.index('private void startUpdate(Game g)'):]
         self.assertIn('Ondevice.prepareNow(this, new File(g.gameDir), true)', begin[:begin.index('\n')])
 
+    def test_a_converted_game_gets_its_file_back_before_prepare(self):
+        """A game converted to NX with no shader library said "Ready", and nothing could prepare it: Prepare reads the .nup, which the conversion had deleted (EVERSPACE, Dev 812)"""
+        java = REPO / 'android/app/src'
+        main = (java / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
+        screen = (java / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
+        picked = screen[screen.index('void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int program) {'):]
+        self.assertLess(picked.index('if (a.backToOriginal(dump, !card)) return;'), picked.index('DumpCheck.check('))   # every way to Prepare
+        back = main[main.index('boolean backToOriginal('):]
+        back = back[:back.index('\n    }\n')]
+        self.assertLess(back.index('if (!ask) return true;'), back.index('NxPlayback.Conversion.RESTORE'))   # the app's own updates never convert
+        self.assertIn('if (Ondevice.isDump(game)) Ondevice.prepareNow(this, game, false);', back)
+        problem = main[main.index('private Problem problem(Game g) {'):main.index('String gone(Game g) {')]
+        self.assertEqual(problem.count('s.converted = nx'), 2)
+        self.assertEqual(problem.count('s.lost = dump && !nx &&'), 2)
+
     def test_a_lost_pack_is_not_ready(self):
         """A finished job whose pack.tsv a sudden restart left as zeros, cut short or took away said "Ready to play." with no Play, and nothing repaired it (Burnout, Dev 795)"""
         android = REPO / 'android/app/src'
@@ -802,8 +817,8 @@ public class Lost { String state, name; boolean code; boolean codeOnly() { retur
         main = (android / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
         self.assertIn('Ondevice.autoRepair(', main)
         problem = main[main.index('String lost = Pack.libraryProblem('):main.index('s.off = GameSettings.layerOff(')]
-        self.assertIn('if (lost != null && (!dump || started) && Pack.shadersOnDemand(', problem, 'a game file without its library is not "Ready" (EVERSPACE, Dev 810)')
-        self.assertRegex(problem, r's\.lost = dump && !s\.playable && !s\.legacy && !started && .*Ondevice\.appMade\(')
+        self.assertIn('if (lost != null && (!dump || nx || started) && Pack.shadersOnDemand(', problem, 'a game file without its library is not "Ready" (EVERSPACE, Dev 810)')
+        self.assertRegex(problem, r's\.lost = dump && !nx && !s\.playable && !s\.legacy && !started && .*Ondevice\.appMade\(')
         self.assertIn('boolean onLayer = !repair && ', checked, 'the repair makes the shaders too')
 
     def test_play_starts_during_a_renewal(self):

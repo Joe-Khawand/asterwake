@@ -1657,6 +1657,7 @@
     <string name="nx_unavailable">Die Dateien konnten nicht geprüft werden. Die Quelle bleibt unverändert.</string>
     <string name="nx_only">Nur NX behalten</string>
     <string name="nx_restore">Zurück in NUP konvertieren</string>
+    <string name="nx_prepare_first">%1$s kann nur aus der Originaldatei vorbereitet werden, und es ist nur noch die NX-Kopie da. Die App wandelt die Kopie zuerst in diese Datei zurück und löscht dann die Kopie, danach bereitet sie das Spiel vor. Deine Spielstände bleiben erhalten.</string>
     <string name="nx_only_delete">Die ursprüngliche %1$s-Datei im App-Speicher durch %2$s ersetzen? Um Platz zu sparen, löscht die App die %1$s-Datei nach der Prüfung. Die neu erstellte NUP-Datei kann vom Original abweichen. Lass Platz für temporäre Dateien. Paket und Spielstände bleiben erhalten.</string>
     <string name="nx_only_move">Nach der Prüfung kannst du die ursprüngliche NUP-Datei selbst vom Gerät verschieben.</string>
     <string name="nx_only_warning">Bei NX kann es zu Rucklern kommen.</string>

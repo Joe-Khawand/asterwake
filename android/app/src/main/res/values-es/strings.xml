@@ -1665,6 +1665,7 @@
     <string name="nx_unavailable">No se pudieron comprobar los archivos. El origen no ha cambiado.</string>
     <string name="nx_only">Conservar solo NX</string>
     <string name="nx_restore">Volver a convertir a NUP</string>
+    <string name="nx_prepare_first">%1$s solo se puede preparar con su archivo original, y solo queda la copia NX. La aplicación primero convierte la copia de nuevo en ese archivo, borra la copia y después prepara el juego. Tus partidas se conservan.</string>
     <string name="nx_only_delete">¿Sustituir el archivo %1$s original de la aplicación por %2$s? Para ahorrar espacio se eliminará el archivo %1$s tras verificar la conversión. El NUP reconstruido puede diferir del original. Deja espacio para archivos temporales. Se conservarán el paquete y las partidas.</string>
     <string name="nx_only_move">Tras la verificación, puedes mover el NUP original a otro dispositivo.</string>
     <string name="nx_only_warning">El juego puede dar tirones con NX.</string>

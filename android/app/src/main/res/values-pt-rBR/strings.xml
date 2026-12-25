@@ -525,6 +525,7 @@
     <string name="nx_unavailable">Não foi possível verificar os arquivos do jogo. A origem foi mantida.</string>
     <string name="nx_only">Manter apenas NX</string>
     <string name="nx_restore">Converter de volta para NUP</string>
+    <string name="nx_prepare_first">%1$s só pode ser preparado a partir do arquivo original, e só resta a cópia NX. O aplicativo primeiro transforma a cópia de volta nesse arquivo, apaga a cópia e depois prepara o jogo. Seus saves permanecem.</string>
     <string name="nx_only_delete">Substituir o arquivo %1$s original no app por %2$s? Para economizar espaço, o app apagará o arquivo %1$s após a verificação. O NUP reconstruído pode ser diferente do original. Deixe espaço para arquivos temporários. O pacote e os dados salvos serão mantidos.</string>
     <string name="nx_only_move">Após a verificação, você pode mover o NUP original para outro dispositivo.</string>
     <string name="nx_only_warning">O jogo pode engasgar com NX.</string>
