@@ -440,6 +440,7 @@ typedef struct vka_img {
     uint64_t pool_frame;     // the last prune that found a live texture pool slot naming it (vka_tex_prune_locked): shaders may read it through the pool, so it is in use
     uint64_t last_fence;
     uint64_t first_fence;    // the fence of the part that holds its first content (vka_tex.c img_first_use; 0: none yet): a pool slot that named another image names it once the parts before that one are done (slot_late_locked)
+    uint64_t swap_fence;     // the fence of the part that fills a streamed texture's new image or finer levels (vka_tex.c sparse_refresh; 0: none): its pool slots change once the parts before it are done
     uint64_t named_frame;    // the frame a texture ID was last found to name it, unused and its storage written (vka_tex.c reup_unused)
     uint64_t ahead_frame;    // the frame it was made in at its texture's registration (DM_VK_TEX_AHEAD; 0: not so)
     uint64_t pfb_frame;      // the frame the GPU last read it through the texture pool (vka_tex.c pfb_hit; 0 = never): evicted, its slot reads 0 for a frame when read again
