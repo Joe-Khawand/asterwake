@@ -631,6 +631,7 @@
     <string name="home_remove_entry_message_save">Зникне лише запис зі списку. Ваш дамп, його пак і ваші збереження (%1$s) залишаться на телефоні; «Додати гру» поверне її назад.</string>
     <string name="home_edition_needs_pack">%1$s потребує власного паку (власного коду та шейдерів). Підготуйте його на комп\'ютері командою scripts/pack_android.py --program 1 і помістіть у папку додатка packs/%2$s або перемкніть видання назад на сторінці гри.</string>
     <string name="home_edition_choose">Ця гра має Nintendo Switch 2 Edition. Яку версію запускати? Обидві використовують те саме збереження. Це можна змінити пізніше на сторінці гри.</string>
+    <string name="prepare_no_edition_inside">У цьому файлі лише версія для Nintendo Switch, а не Switch 2 Edition, як обіцяє його назва.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Ця гра має ще одну частину, яку поки не підготовлено. Запустіть гру знову, коли вона буде готова.</string>

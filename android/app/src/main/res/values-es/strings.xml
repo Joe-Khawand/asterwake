@@ -629,6 +629,7 @@
     <string name="home_remove_entry_message_save">Solo se quita la entrada de la lista. Tu volcado, su paquete y tus partidas (%1$s) siguen en el teléfono; Añadir juego lo recupera.</string>
     <string name="home_edition_needs_pack">%1$s necesita su propio paquete (su propio código y shaders). Prepáralo en un ordenador con scripts/pack_android.py --program 1 y colócalo en packs/%2$s de la app, o vuelve a cambiar la edición en la página del juego.</string>
     <string name="home_edition_choose">Este juego tiene una Nintendo Switch 2 Edition. ¿Qué versión quieres iniciar? Ambas usan la misma partida guardada. Puedes cambiarlo más tarde en la página del juego.</string>
+    <string name="prepare_no_edition_inside">Este archivo solo contiene la versión de Nintendo Switch, no la Switch 2 Edition que promete su nombre.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Este juego tiene otra parte que aún no está preparada. Vuelve a iniciar el juego cuando esté lista.</string>

@@ -292,6 +292,13 @@ public final class NupJvmTest {
             check(Nup.open(collection).find("program/1").titleIdHex().equals("010019A01E2F2001") && Nup.open(collection).edition() == null, "a collection's program is not an edition");
             check(DumpLayout.find(collection, false, 1).error == null && DumpLayout.programId(collection, 1).equals("010019A01E2F2001"), "a collection's program prepares");
             check(DumpLayout.contents(collection, null).stream().anyMatch(i -> i.title.equals("Program 1")), "a collection's program label");
+            check(Nup.plain("Metroid Prime 4: Beyond - Nintendo Switch 2 Edition").equals("Metroid Prime 4: Beyond") && Nup.plain("Game \u2013 Nintendo Switch 2 Edition").equals("Game")
+                    && Nup.plain("Nintendo Switch 2 Edition").equals("Nintendo Switch 2 Edition") && Nup.plain("Definitive Edition").equals("Definitive Edition"), "a name without the edition's words");
+            File promised = new File(t, "Game \u2013 Nintendo Switch 2 Edition [010019A01E2F2000].nup"), both = new File(t, "Both \u2013 Nintendo Switch 2 Edition [v0][DLC].nup");
+            Files.copy(collection.toPath(), promised.toPath());
+            Files.copy(game.toPath(), both.toPath());
+            check(Nup.open(promised).lacksEdition() && !Nup.open(collection).lacksEdition() && !Nup.open(both).lacksEdition(), "a file called a Switch 2 Edition that holds only the Switch version");
+            check(DumpLayout.contents(promised, null).stream().anyMatch(i -> i.kind.equals("base") && i.detail != null && i.detail.contains("not the Switch 2 Edition")), "and its contents say so");
             check(DumpLayout.programs(collection).equals(List.of(1)) && DumpLayout.programs(new File(t, "missing.nup")).isEmpty(), "a collection's programs");
             check(DumpLayout.programRomfs(collection, 1).equals(collection + ":program/1/romfs") && DumpLayout.programRomfs(collection, 2) == null, "a collection program's RomFS");
             check(Nup.open(game).edition() == Nup.open(game).find("program/1"), "a Switch 2 program beside a Switch game is its edition");

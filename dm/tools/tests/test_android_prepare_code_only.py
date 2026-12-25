@@ -86,6 +86,38 @@ class Wiring(unittest.TestCase):
         self.assertIn('File.pathSeparator', line)
         self.assertIn('shaders/layer/lib', line)
 
+    def test_a_code_only_job_without_a_finished_search_makes_the_whole_preparation(self):
+        """Such a job stopped at every start with "prepare the game again": there are no tables to pack. It goes on as a whole preparation, before its steps start"""
+        s = (OD / 'PackService.java').read_text(encoding='utf-8')
+        lost = s[s.index('if (p == null || p.shaderInputs.isEmpty()) {'):s.index('j.stepState("shaders", "pending");')]
+        self.assertIn('if (j.codeOnly()) {', lost)
+        self.assertIn('j.needsSearch();', lost)
+        self.assertLess(s.index('j.needsSearch();'), s.index('while ((i = j.next()) >= 0)'))
+        job = (OD / 'Job.java').read_text(encoding='utf-8').split('synchronized void needsSearch() {', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('o.remove("code_only");', job)
+        self.assertIn('o.remove("shader_cache");', job)   # the pack step takes the library this job builds
+
+    def test_a_file_with_both_versions_prepares_the_switch_2_one_first(self):
+        o = (OD / 'Ondevice.java').read_text(encoding='utf-8')
+        self.assertIn('packOverride == null ? Edition.preparesFirst(a, dump) : card && Edition.isPack(dump, packOverride)', o)
+        self.assertIn('f.r = DumpCheck.check(dump, f.existing == null, any, program);', o)
+        e = (MAIN / 'Edition.java').read_text(encoding='utf-8').split('static boolean preparesFirst(', 1)[1].split('\n    }', 1)[0]
+        self.assertLess(e.index('if (chosen(c, app)) return on(c, app)'), e.index('set(c, app, true)'), "the player's own choice stands")
+        self.assertIn('Folders.repack(this, Edition.shown(this, card))', (MAIN / 'MainActivity.java').read_text(encoding='utf-8'))   # the card's state is of what Play starts
+
+    def test_a_stopped_search_is_not_lost_to_the_next_game_in_the_line(self):
+        s = (OD / 'PackService.java').read_text(encoding='utf-8').split('private void dropOtherSplitScans(Job j) {', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('System.currentTimeMillis() - g.lastModified() > SPLIT_SCAN_KEEP_MS', s)
+
+    def test_the_apps_own_crash_is_not_called_a_lack_of_memory(self):
+        s = (OD / 'PackService.java').read_text(encoding='utf-8')
+        stop = s[s.index('if (starts > MAX_STARTS) {'):s.index('failure = null;', s.index('if (starts > MAX_STARTS) {'))]
+        self.assertIn('crash.isEmpty() ? PrepareText.killed(', stop)
+        self.assertIn(': PrepareText.crashed(Job.stepText(i), crash)', stop)
+        self.assertLess(stop.index('j.crash(s)'), stop.index('j.ended(s)'), 'read before ended forgets it')
+        self.assertIn('j.crash(Job.STEPS[j.next()], own ? ended : "")', s)
+        self.assertIn('if (j.starts(s) > 1) requestedSplitWorkers = 1;', s)
+
     def test_a_code_only_job_has_no_shader_chain_and_needs_no_library(self):
         s = (OD / 'Job.java').read_text(encoding='utf-8')
         self.assertIn('if (codeOnly()) return false;', s)   # apkChanged

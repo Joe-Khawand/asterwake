@@ -839,7 +839,33 @@ final class Nup {
             if (m == u || upd == null || upd == app) out.version = m.version;
             if (out.languages == null) out.languages = m.languages;
         }
+        if (lacksEdition(out.title)) out.title = plain(out.title);
         return out;
+    }
+
+    private static final java.util.regex.Pattern SUFFIX = java.util.regex.Pattern.compile("\\s*[-\u2013\u2014:]?\\s*(Nintendo )?Switch\\s*2 Edition\\s*$", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** A game's name without the edition's words */
+    static String plain(String name) {
+        String s = name == null ? null : SUFFIX.matcher(name).replaceFirst("");
+        return s == null || s.isEmpty() ? name : s;
+    }
+
+    /** Whether a name promises a Switch 2 Edition that the file does not hold: its only program is the Switch game's */
+    private boolean lacksEdition(String title) {
+        return title != null && base() != null && base().titleId >>> 56 == 1 && edition() == null && !plain(title).equals(title);
+    }
+
+    /** Whether the file calls itself a Switch 2 Edition, in its own details or its name, and holds only the Switch version */
+    boolean lacksEdition() {
+        String name = file.getName().replaceAll("(\\s*\\[[^\\]]*\\])*\\.[^.]*$", "");
+        if (lacksEdition(name)) return true;
+        for (Pkg p : packages) {
+            if (p.kind == ADDON) continue;
+            try { byte[] b = metaBlock(p); if (b != null && lacksEdition(Meta.parse(b, Meta.shifted(b)).title)) return true; }
+            catch (IOException e) { /* no name */ }
+        }
+        return false;
     }
 
     /** gameMeta of a game with the updates beside it ({@link #companions}), the newest first */

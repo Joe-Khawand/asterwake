@@ -91,6 +91,31 @@ final class Edition {
         return pack == null ? null : new Game(p1, name(g), g.gameDir, pack.getPath());
     }
 
+    /**
+     * Whether a preparation of the whole file makes its Switch 2 Edition: the version a file with both plays unless the player chose the Switch one. The first one makes that
+     * choice, so Play has nothing to ask; later the Switch version's pack goes on being prepared where the player has one. Reads the file: off the main thread
+     */
+    static boolean preparesFirst(Context c, File game) {
+        String p1 = program1(game);
+        if (p1 == null || Profile.curated(p1) != null || !Profile.canGenerate(p1)) return false;
+        String app;
+        try { app = Pack.titleIdOf(game); } catch (IOException e) { return false; }   // DumpCheck says what is wrong
+        if (!app.equals(playable(game))) return false;
+        if (chosen(c, app)) return on(c, app) && Folders.packFor(c, game, app) == null;
+        set(c, app, true);
+        return true;
+    }
+
+    private static String playable(File game) { try { return Pack.playableIdOf(game); } catch (IOException e) { return null; } }
+
+    /** Whether a pack is of the file's Switch 2 Edition */
+    static boolean isPack(File game, File pack) {
+        try { return pack != null && Pack.read(pack).titleId.equals(program1(game)); } catch (IOException e) { return false; }
+    }
+
+    /** The game whose state the card shows: what Play starts (forPlay), the card's own while the Edition has no pack */
+    static Game shown(Context c, Game g) { Game e = forPlay(c, g); return e == null ? g : e; }
+
     /** Program 1's name on the card: the game's with the edition */
-    static String name(Game g) { return g.name + " - Nintendo Switch 2 Edition"; }
+    static String name(Game g) { return Nup.plain(g.name) + " - Nintendo Switch 2 Edition"; }
 }

@@ -1355,6 +1355,12 @@ final class Ondevice {
             Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
             if (j.program() > 0) {   // program n's pack: no card of its own (it would replace the game's card, the same dump: GameList); the game's card plays it (Edition.forPlay)
                 Game c = listedGame(j);
+                if (c == null && Edition.isPack(j.dump(), j.pack())) try {   // a new file whose Switch 2 Edition was prepared first: the card is the game's, with the Switch version's own pack or the place for it
+                    String app = Pack.titleIdOf(j.dump()), name = DumpLayout.title(j.dump());
+                    File own = Folders.packFor(a, j.dump(), app);
+                    c = Game.put(a, new Game(app, name == null ? j.name() : name, j.dump().getPath(), (own != null ? own : AppStorage.pack(a, j.dump(), app)).getPath()));
+                    a.refresh();
+                } catch (IOException e) { android.util.Log.w("nxpack", "no card for " + j.dump(), e); }
                 if (c != null && Edition.offered(c)) android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, Edition.name(c)), android.widget.Toast.LENGTH_LONG).show();
                 return;
             }
@@ -1404,8 +1410,8 @@ final class Ondevice {
         /** anyBuild: Try anyway for a dump of a build this app does not list (asked first: untested); a job beside the dump that was tried anyway keeps it */
         void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild) { picked(dump, start, packOverride, again, card, anyBuild, 0); }
 
-        /** program: 0 the game, n a Switch 2 Edition's program 1 or a collection's game on the generic host (prepareProgram): its ID names the job, the work and the pack folders */
-        void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int program) {
+        /** asked: 0 the game (of a file with both versions the one Edition.preparesFirst says), n a Switch 2 Edition's program 1 or a collection's game on the generic host (prepareProgram): its ID names the job, the work and the pack folders */
+        void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int asked) {
             boolean want = wantShaders && !card;
             wantShaders = false;
             if (a.backToOriginal(dump, !card)) return;
@@ -1417,6 +1423,8 @@ final class Ondevice {
                 Found f = new Found();
                 f.wantShaders = want;
                 boolean any = anyBuild;
+                // a file with both versions: the Switch 2 Edition, and an update by itself is of the version its pack is
+                int program = asked > 0 ? asked : (packOverride == null ? Edition.preparesFirst(a, dump) : card && Edition.isPack(dump, packOverride)) ? 1 : 0;
                 try {
                     String id = program > 0 ? DumpLayout.programId(dump, program) : Pack.titleIdOf(dump);   // a .nup, a folder's base, or an update-only dump's newest update
                     File jf = id == null ? null : Job.fileOf(DumpCheck.workOf(dump, id));

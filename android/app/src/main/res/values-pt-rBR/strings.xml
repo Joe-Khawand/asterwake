@@ -664,6 +664,7 @@
     <string name="home_remove_entry_message_save">Apenas a entrada da lista será removida. O dump, o pacote e os dados salvos (%1$s) ficarão no celular. Use Adicionar jogo para restaurar a entrada.</string>
     <string name="home_edition_needs_pack">%1$s precisa de um pacote próprio (com código e shaders próprios) que ainda não pode ser criado no celular. Preparar cria apenas o pacote do jogo base. Para jogar a versão de Switch, desative Switch 2 Edition na página do jogo. Para jogar essa edição, crie o pacote em um computador com scripts/pack_android.py --program 1 e coloque-o em packs/%2$s no app.</string>
     <string name="home_edition_choose">Este jogo tem uma Nintendo Switch 2 Edition. Qual versão a opção Jogar deve iniciar? Ambas usam os mesmos dados salvos. Você pode mudar isso depois na página do jogo.</string>
+    <string name="prepare_no_edition_inside">Este arquivo tem só a versão de Nintendo Switch, não a Switch 2 Edition que o nome promete.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Este jogo tem outra parte que ainda não foi preparada. Inicie o jogo novamente quando ela estiver pronta.</string>

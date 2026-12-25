@@ -231,7 +231,9 @@ def entry(where, st, ctl, code, key, sig=None):
     if KEEP is not None and key not in KEEP and st not in ('ts', 'ms') and not (
             GENERIC and st == 'cs' and compute_key(key, ctl) in KEEP):
         return (where, st, ctl[:0x760 if st == 'cs' else 0x80], code[:0x80], meta + (False,))
-    return (where, st, bytes(ctl), bytes(code), meta + (True,))
+    ctl, code = bytes(ctl), bytes(code)
+    if PREPARE_SCAN is not None and not IN_WORKER: ctl, code = _BYTES.setdefault(ctl, ctl), _BYTES.setdefault(code, code)   # as share_bytes, but before the file's end: a pack that repeats others' shaders takes no room
+    return (where, st, ctl, code, meta + (True,))
 
 def compute_layout(ctl):
     """Translation inputs beyond the NVN2 lookup key. Match compute_facts and dmsh_build.job_for's nvn2_cs, ignoring padding."""
@@ -1945,7 +1947,7 @@ def mtrl_form(r):
     body = zstd_mod().decompress(body)
     return body[rfrm_chunk(body, 0)[2]:] if body[:4] == b'EXPT' else body
 
-def rfrm_shaders(d, label):
+def rfrm_shaders(d, label, sink=None):
     """A Retro Studios RFRM file: a 'PACK' archive (the .pak files) or a single form (MaterialArchive.arc, an 'MTRL' form). A pack's 'ADIR' chunk lists its resources: u32 count, then
     the entries, in the chunk's byte order. Tropical Freeze's (big-endian, the chunk right in the pack) are 36 bytes {fourcc type, 16-byte GUID, u64 offset, u64 length}; Metroid Prime
     Remastered's (little-endian, the chunk in a 'TOCC' form, the pack's first) are 52 bytes {fourcc type, 16-byte GUID, u32 version, u32 version, u64 offset, u64 length, u64 stored length},
@@ -1953,9 +1955,11 @@ def rfrm_shaders(d, label):
     then a u64 that is 0 in 4 of 5 entries and a small number (2, 4, 5, 8, 9, 367) in the rest, which this reader does not use; its compressed resources (stored length shorter) start with a type word
     (1 = LZSS8, as retro_lzss8; 12, 13 and 14 are other streams, not decoded). Only 'MTRL' resources hold shaders (795 in Tropical Freeze's packs): an RFRM form whose data
     after its 0x20-byte header is a zlib stream (a zstd frame in Metroid Prime 4: Beyond), holding an RFRM 'MTRL' form with an SNVN chunk (in Metroid Prime Remastered and
-    Metroid Prime 4 after an 'EXPT' chunk): mtrl_form"""
-    if d[0x14:0x18] != b'PACK': return snvn_shaders(d, label)
-    out, a = [], d.find(b'ADIR', 0x20)
+    Metroid Prime 4 after an 'EXPT' chunk): mtrl_form.
+    sink: append to it (a Shaders, which keeps one copy of a shader the pack repeats) instead of a new list, which is returned"""
+    out = [] if sink is None else sink
+    if d[0x14:0x18] != b'PACK': out += snvn_shaders(d, label); return out
+    a = d.find(b'ADIR', 0x20)
     if a < 0: red(f'{label}: RFRM PACK without an ADIR chunk')
     _, _, end, o = rfrm_chunk(d, a)
     n = struct.unpack_from(o + 'I', d, a + 0x18)[0]
@@ -4885,6 +4889,9 @@ def scan_file_in(args):
 
 def scan_open(args, ext, stream):
     path, rel = args[:2]
+    # Before any reader: a pack of materials is mapped and small in memory, but what is found in it is not (Metroid Prime 4's DuplicateData.pak gives 1.3 GB, which a worker
+    # hands over in copies; four such packs at once filled the phone's preparation, 4.7 GB)
+    if IN_WORKER and len(args) == 2 and os.path.getsize(path) >= min(LARGE_FILE, WORKER_FILE): raise ForParent
     head = stream.read(16)
     if len(args) > 2: stream.close()   # archive ranges have their own readers
     found = Shaders(); trees = {}
@@ -4984,7 +4991,7 @@ def scan_open(args, ext, stream):
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == RFRM:   # a Retro Studios form or pack (rfrm_shaders)
         from romfs import mmap   # mapped, not read: Metroid Prime 4's packs reach 3.9 GB and only their MTRL resources are looked at
-        with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d: found += rfrm_shaders(d, '/' + rel)
+        with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d: rfrm_shaders(d, '/' + rel, found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == b'BERG':   # Snowdrop's SDF data slices: shader objects in individual compressed records
         state = GenState(0, False)
@@ -5011,7 +5018,6 @@ def scan_open(args, ext, stream):
     # a file read whole: one of LARGE_FILE bytes or more is read by one worker at a time (LARGE_LOCK). Orbitals Deluxe Edition has a 6.4 GB IoStore container and
     # 0.1 to 0.9 GB videos; with every worker holding one, its full scan ran a 32 GB PC out of memory. Their shader markers occur in them by chance, so they are read
     large = head[:4] != ZSTD_MAGIC and LARGE_LOCK is not None and os.path.getsize(path) >= LARGE_FILE
-    if IN_WORKER and os.path.getsize(path) >= min(LARGE_FILE, WORKER_FILE): raise ForParent
     if large: LARGE_LOCK.acquire()
     try: return scan_whole(path, rel, head, found, trees, stream)
     finally:

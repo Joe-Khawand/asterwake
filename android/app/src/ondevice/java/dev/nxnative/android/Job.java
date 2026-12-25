@@ -340,6 +340,15 @@ final class Job {
         }
     }
 
+    /**
+     * A code update without shaders of a game whose shader search never finished under this build's profile: there are no tables to pack or to build shaders with while it
+     * plays, so the job makes the whole preparation instead of stopping at each start
+     */
+    synchronized void needsSearch() {
+        o.remove("code_only");
+        o.remove("shader_cache");
+    }
+
     /** The folder of shader libraries (v-<V>/) the pack step copies from: the job's own build (ondevice/lib), or the pack's shaders/ when only the code is redone */
     synchronized File shaderCache() { String s = o.optString("shader_cache", ""); return s.isEmpty() ? new File(dir(), "lib") : new File(s); }
 
@@ -504,8 +513,14 @@ final class Job {
         }
     }
 
+    synchronized int starts(String s) { return step(s).optInt("starts", 0); }
+
+    /** How the app itself crashed inside the step the last time the pack process went, "" when Android ended it (reportPackExit) */
+    synchronized String crash(String s) { return step(s).optString("crash", ""); }
+    synchronized void crash(String s, String how) { try { step0(s).put("crash", how); } catch (JSONException e) { throw new IllegalStateException(e); } }
+
     /** The step ended in this process (done, failed, paused): its unfinished starts are forgotten. All steps' when the user starts the job again (Retry, Resume) */
-    synchronized void ended(String s) { try { step0(s).put("starts", 0); } catch (JSONException e) { throw new IllegalStateException(e); } }
+    synchronized void ended(String s) { try { step0(s).put("starts", 0).remove("crash"); } catch (JSONException e) { throw new IllegalStateException(e); } }
 
     synchronized void endedAll() { for (String s : STEPS) ended(s); }
 

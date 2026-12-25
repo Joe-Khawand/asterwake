@@ -63,8 +63,9 @@ public final class PrepareTextJvmTest {
         check(PrepareText.canLeaveOut("[RED] cannot publish a complete shader survey: 1 unreadable file(s), first: a.pak: bad")
                 && PrepareText.canLeaveOut("[RED] archive decoder service exited or sent an incomplete reply on a 256 \u2192 259 byte stream")
                 && PrepareText.canLeaveOut("[RED] 1 of 9769 shaders did not build: no library written (DMSH_VK_REQUIRE_ALL)"), "Prepare goes on by itself without single items");
-        check(!PrepareText.canLeaveOut("[RED] The .nup is damaged: x does not match its SHA-256") && !PrepareText.canLeaveOut("[RED] MemoryError") && !PrepareText.canLeaveOut(null),
-                "a damaged dump, a full memory: the player decides");
+        check(PrepareText.canLeaveOut("[RED] The .nup is damaged: Game.nup:base/romfs/a.pak does not match its SHA-256"), "one damaged file of the game's data does not stop it");
+        check(!PrepareText.canLeaveOut("[RED] The .nup is damaged: Game.nup:base/exefs/main does not match its SHA-256") && !PrepareText.canLeaveOut("[RED] MemoryError") && !PrepareText.canLeaveOut(null),
+                "damaged code, a full memory: it stops");
         f = PrepareText.toolStopped("Finding the shaders", 1, "[RED] MemoryError in 0x38f972af.fdata", log, false);
         plain(f.text, "memory");
         check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.contains("ran out of memory") && f.text.contains("Retry"), "memory: close apps, Retry: " + f.text);
@@ -193,7 +194,7 @@ public final class PrepareTextJvmTest {
 
         // Needs preparing says why
         check(PrepareText.needsPreparing(false, false, true).contains("Continue"), "a stopped Prepare continues");
-        check(PrepareText.needsPreparing(true, true, false).contains("unfinished"), "unfinished code");
+        check(PrepareText.needsPreparing(true, true, false).contains("stopped part way"), "unfinished code");
         check(PrepareText.needsPreparing(true, false, false).contains("cannot be read"), "unreadable pack");
         check(PrepareText.needsPreparing(false, false, false).startsWith("Not prepared yet"), "no pack");
 

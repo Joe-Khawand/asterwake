@@ -337,7 +337,7 @@ public class Handoff {
     static class DumpLayout {
         static class Found { String error, titleId="id"; JobProfile profile=new JobProfile(); }
         static class JobProfile { String buildKey="key"; }
-        static Found now=new Found(); static Found find(File f) { return now; } static Found find(File f, boolean anyBuild, int program) { return now; }
+        static Found now=new Found(); static Found find(File f) { return now; } static Found find(File f, boolean anyBuild, int asked) { return now; }
     }
     static class GpuPrepareService {
         static class Result { boolean complete, cancelled, again; String message="test result"; }
@@ -779,7 +779,7 @@ class ProgressTest {
         java = REPO / 'android/app/src'
         main = (java / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
         screen = (java / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
-        picked = screen[screen.index('void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int program) {'):]
+        picked = screen[screen.index('void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int asked) {'):]
         self.assertLess(picked.index('if (a.backToOriginal(dump, !card)) return;'), picked.index('DumpCheck.check('))   # every way to Prepare
         back = main[main.index('boolean backToOriginal('):]
         back = back[:back.index('\n    }\n')]

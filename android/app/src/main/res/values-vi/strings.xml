@@ -660,6 +660,7 @@
     <string name="home_remove_entry_message_save">Chỉ gỡ khỏi danh sách. Bản trích xuất, gói và dữ liệu lưu (%1$s) vẫn còn trên điện thoại. Chọn Thêm trò chơi để đưa trở lại.</string>
     <string name="home_edition_needs_pack">%1$s cần gói riêng có mã và shader riêng. Điện thoại chưa tạo được gói này vì Chuẩn bị chỉ tạo gói cho trò chơi gốc. Để chơi bản Switch, hãy tắt Switch 2 Edition trên trang trò chơi. Để chơi bản Edition, hãy tạo gói trên máy tính bằng scripts/pack_android.py --program 1 rồi đặt vào packs/%2$s của ứng dụng.</string>
     <string name="home_edition_choose">Trò chơi này có bản Nintendo Switch 2 Edition. Bạn muốn nút Chơi khởi động bản nào? Cả hai dùng chung dữ liệu lưu. Bạn có thể thay đổi sau trên trang trò chơi.</string>
+    <string name="prepare_no_edition_inside">Tệp này chỉ có phiên bản Nintendo Switch, không có Switch 2 Edition như tên của nó.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Trò chơi này có một phần khác chưa được chuẩn bị. Hãy khởi động lại trò chơi khi phần đó sẵn sàng.</string>

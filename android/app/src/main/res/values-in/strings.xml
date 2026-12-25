@@ -660,6 +660,7 @@
     <string name="home_remove_entry_message_save">Hanya entri daftar yang dihapus. Dump, paket, dan data simpanan (%1$s) tetap di ponsel. Gunakan Tambahkan game untuk mengembalikannya.</string>
     <string name="home_edition_needs_pack">%1$s memerlukan paket sendiri (kode dan shader tersendiri) yang belum bisa dibuat di ponsel. Siapkan hanya membuat paket game dasar. Untuk memainkan versi Switch, nonaktifkan Switch 2 Edition di halaman game. Untuk memainkan edisi itu, buat paketnya di komputer dengan scripts/pack_android.py --program 1 lalu letakkan di packs/%2$s dalam aplikasi.</string>
     <string name="home_edition_choose">Game ini memiliki Nintendo Switch 2 Edition. Versi mana yang ingin Anda mulai dengan Mainkan? Keduanya menggunakan data simpanan yang sama. Anda dapat mengubahnya nanti di halaman game.</string>
+    <string name="prepare_no_edition_inside">File ini hanya berisi versi Nintendo Switch, bukan Switch 2 Edition seperti yang tertulis di namanya.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Game ini memiliki bagian lain yang belum disiapkan. Mulai lagi game ini setelah bagian itu siap.</string>
