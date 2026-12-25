@@ -48,6 +48,7 @@ final class Nsp {
         List<Nup.Pkg> packages = new ArrayList<>();
         List<byte[]> metadata = new ArrayList<>();
         long dirs, files, poolOff, poolSize;
+        List<Ent> sources = List.of();   // the archive members it is made from
     }
 
     static final class Ent { String name; long off, size; byte[] restoredHash; Long requestedBase; }
@@ -125,6 +126,8 @@ final class Nsp {
     static final String DLC_ONLY = "This NSP holds only DLC, no game. Add the game's own NSP (or .nup); the DLC is found beside it when they are in the same folder.";
     static final String NOT_PACKAGE = "This archive has no supported game content metadata.";
     static final String CONVERT = "Import this dump to read its game files.";
+    /** Whether a file refused for this reason is one that Import can make a game of */
+    static boolean imported(String plain) { return CONVERT.equals(plain) || ENCRYPTED.equals(plain); }
     static final String PATCH = "This NSP is an update patch, not a complete game. NSP Box's game NSPs are complete (the update is already in them): use one of those.";
 
     static byte[] rd(Nup.Source r, long off, long n, String what) throws IOException {
@@ -494,6 +497,7 @@ final class Nsp {
         t.position((int) oPool);
         t.put(pool);
         out.toc = t.array();
+        out.sources = ents;
         out.dirs = nd; out.files = nf; out.poolOff = oPool; out.poolSize = pool.length;
         return out;
     }
@@ -737,12 +741,12 @@ final class Nsp {
     }
 
     /** room: the bytes that may be written */
-    static void finish(NspCrypto crypto, Built built, File output, long room, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
+    static void finish(NspCrypto crypto, Built built, File output, long room, boolean goOn, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
         checkStopped(cancelled);
-        Files.createFile(output.toPath());
+        if (!goOn) Files.createFile(output.toPath());
         boolean complete = false;
         try {
-            writeNup(crypto, built, output, room, cancelled, bytesWritten);
+            writeNup(crypto, built, output, room, goOn, cancelled, bytesWritten);
             Nup nup = Nup.open(output);
             for (Nup.Pkg pkg : nup.packages) {
                 if (pkg.kind != ADDON) {
@@ -756,7 +760,7 @@ final class Nsp {
             checkStopped(cancelled);
             complete = true;
         } finally {
-            if (!complete) Files.deleteIfExists(output.toPath());
+            if (!complete && !goOn) Files.deleteIfExists(output.toPath());
         }
     }
 
@@ -767,7 +771,39 @@ final class Nsp {
         NoSpace(long needed) { super("Not enough storage: " + needed + " bytes are needed"); this.needed = needed; }
     }
 
-    private static void writeNup(Nup.Source r, Built built, File output, long room, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
+    /** How much is written between two marks up to which an import that was ended goes on: everything before a mark is on the storage, even when the phone goes off */
+    static long markEvery = 256L << 20;
+
+    private static File mark(File output) { return new File(output.getPath() + ".mark"); }
+
+    /** What output is made of: the content of every member and the place of every file. Another one's bytes are never taken for this one's */
+    private static String key(Built built) {
+        MessageDigest sha = Nup.sha256();
+        for (Ent e : built.sources) {
+            sha.update((e.name + " " + e.off + " " + e.size + "\n").getBytes(StandardCharsets.UTF_8));
+            if (e.restoredHash != null) sha.update(e.restoredHash);
+        }
+        return hex(sha.digest(built.toc), 0);
+    }
+
+    private static long marked(File output, String key) {
+        try {
+            String[] s = new String(Files.readAllBytes(mark(output).toPath()), StandardCharsets.UTF_8).split(" ");
+            long at = s.length == 2 && s[0].equals(key) ? Long.parseLong(s[1]) : 0;
+            return at <= output.length() ? Math.max(0, at) : 0;
+        } catch (IOException | NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static void mark(File output, String key, RandomAccessFile out, long at) throws IOException {
+        out.getFD().sync();
+        File next = new File(mark(output).getPath() + ".next");
+        Streams.writeSynced(next, (key + " " + at).getBytes(StandardCharsets.UTF_8));
+        Files.move(next.toPath(), mark(output).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static void writeNup(Nup.Source r, Built built, File output, long room, boolean goOn, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
         ByteBuffer toc = ByteBuffer.wrap(built.toc).order(ByteOrder.LITTLE_ENDIAN);
         int fileTable = 0x30 + 0x40 * built.packages.size() + Math.toIntExact(0x18 * built.dirs);
         long blob = (0x80L + toc.capacity() + 15) & ~15L, pos = blob, copied = 0;
@@ -781,21 +817,33 @@ final class Nsp {
             need(meta.length <= Long.MAX_VALUE - needed - 15, "The decrypted NSP is too large");
             needed += (meta.length + 15) & ~15L;
         }
-        if (needed > room) throw new NoSpace(needed);
+        String key = goOn ? key(built) : null;
+        long have = goOn ? marked(output, key) : 0, marked = have;
+        long more = needed - (goOn ? output.length() : 0);
+        if (more > room) throw new NoSpace(more);
         byte[] buf = new byte[1 << 20];
         MessageDigest sha = Nup.sha256();
         try (RandomAccessFile out = new RandomAccessFile(output, "rw")) {
+            if (out.length() > have) out.setLength(have);
             for (int i = 0; i < built.files; i++) {
                 checkStopped(cancelled);
                 int rec = fileTable + 0x50 * i;
                 long remaining = toc.getLong(rec + 8), offset = toc.getLong(rec + 16);
                 toc.putLong(rec + 16, remaining == 0 ? 0 : pos);
                 if (remaining > 0) out.seek(pos);
+                long at = pos;
                 while (remaining > 0) {
                     checkStopped(cancelled);
                     int count = (int) Math.min(buf.length, remaining);
-                    r.read(offset, buf, 0, count);
-                    out.write(buf, 0, count);
+                    if (at < have) {   // there from an earlier run: only read for its hash
+                        count = (int) Math.min(count, have - at);
+                        out.readFully(buf, 0, count);
+                    } else {
+                        r.read(offset, buf, 0, count);
+                        out.write(buf, 0, count);
+                    }
+                    at += count;
+                    if (goOn && at >= marked + markEvery) mark(output, key, out, marked = at);
                     sha.update(buf, 0, count);
                     offset += count;
                     remaining -= count;

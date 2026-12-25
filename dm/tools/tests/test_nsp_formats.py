@@ -528,6 +528,110 @@ class Formats(fx.Base):
             struct.pack_into('<Q', wrong, 0x4018, 2**64-1)
             self.convert(self.write('bad.nsz', fx.pfs0(wrap(wrong))), 'extent')
 
+    def line(self, games, *inputs, end=-1, base='-'):
+        """Import's line of files in a process of its own, ended without a word at step end → (whether it was ended, what it printed)"""
+        keys = self.write('prod.keys', Fixture().keys().encode())
+        r = subprocess.run(self.java + ['line', str(games), str(keys), str(base), str(end), *map(str, inputs)], capture_output=True, text=True)
+        self.assertIn(r.returncode, (0, 9), r.stderr)
+        return r.returncode == 9, r.stdout.splitlines()
+
+    def made(self, games, said):
+        """The finished games that Home is given; nothing else may be left"""
+        names = sorted(l[5:] for l in said if l.startswith('made '))
+        self.assertEqual(sorted(p.name for p in games.iterdir()), names)
+        return sorted((games / n).read_bytes() for n in names)
+
+    def every_end(self, *inputs, least):
+        """The app ends at every step in turn. The next start makes the same games as a run nobody disturbed"""
+        whole = self.folder('undisturbed', {})
+        ended, said = self.line(whole, *inputs)
+        self.assertFalse(ended)
+        want = self.made(whole, said)
+        self.assertTrue(want)
+        cut = 0
+        while True:
+            games = self.folder(f'ended-{cut}', {})
+            ended, said = self.line(games, *inputs, end=cut)
+            if not ended: break
+            with self.subTest(end=cut):
+                self.assertFalse([p.name for p in games.iterdir() if p.name != '.import.part' and p.suffix != '.nup'])
+                said = self.line(games)[1]
+                self.assertEqual(self.made(games, said), want, said)
+            shutil.rmtree(games)
+            cut += 1
+        self.assertGreater(cut, least)
+        return want
+
+    @unittest.skipUnless(shutil.which('zstd'), 'zstd fixture encoder required')
+    def test_an_import_goes_on_after_the_app_was_ended_at_any_step(self):
+        content = {f'part{i}': bytes([i]) * 9000 + hashlib.sha256(bytes([i])).digest() * 900 for i in range(4)}
+        items = entries(fx.build('game', fx.TID, 0, content, encode=Fixture().encrypt))
+        for blocks in (True, False):
+            files = {'game.nsz': fx.pfs0([(items[0][0][:-1] + 'z', ncz(items[0][1], blocks))] + items[1:]), 'other.xci': xci(entries(fx.build('game', fx.TID + 0x10000, 0, fx.GAME0)))}
+            folder = self.folder(f'sources-{blocks}', files)
+            shutil.rmtree(self.dir / 'undisturbed', ignore_errors=True)
+            self.assertEqual(len(self.every_end(folder / 'game.nsz', folder / 'other.xci', least=8)), 2)
+
+    @unittest.skipUnless(shutil.which('zstd'), 'zstd fixture encoder required')
+    def test_an_import_that_goes_on_uses_what_is_there(self):
+        content = {f'part{i}': bytes([65 + i]) * 60000 for i in range(4)}
+        items = entries(fx.build('game', fx.TID, 0, content, encode=Fixture().encrypt))
+        folder = self.folder('sources', {'game.nsz': fx.pfs0([(items[0][0][:-1] + 'z', ncz(items[0][1], True))] + items[1:]), 'game.xci': xci(items)})
+        want = self.made(whole := self.folder('undisturbed', {}), self.line(whole, folder / 'game.xci')[1])[0]
+        # The written game: its bytes before the mark are not made again, which only a changed one can show
+        for end in range(3, 40):
+            games = self.folder(f'game-{end}', {})
+            self.assertTrue(self.line(games, folder / 'game.xci', end=end)[0])
+            output, mark = games / '.import.part/game', games / '.import.part/game.mark'
+            if mark.is_file(): break
+        reached = int(mark.read_text().split()[1])
+        self.assertGreaterEqual(reached, 20000)
+        data = bytearray(output.read_bytes()); at = data.index(b'A' * 64); self.assertLess(at + 64, reached); data[at] = ord('Z')
+        output.write_bytes(data[:reached] + b'never on the storage')
+        have = self.made(games, self.line(games)[1])[0]
+        self.assertEqual((have[at], len(have)), (ord('Z'), len(want)))
+        self.assertEqual(have[at + 1:reached], want[at + 1:reached]); self.assertEqual(have[reached:], want[reached:])
+        # Another file never takes over what is there for this one
+        games = self.folder('changed', {})
+        source = folder / 'changed.xci'; source.write_bytes((folder / 'game.xci').read_bytes())
+        self.assertTrue(self.line(games, source, end=end)[0])
+        source.write_bytes(xci(entries(fx.build('game', fx.TID, 0, {n: d.lower() for n, d in content.items()}, encode=Fixture().encrypt))))
+        self.assertEqual(fx.nup.open_nup(games / self.line(games)[1][-1][5:]).read(fx.nup.open_nup(next(games.glob('*.nup'))).node('base/romfs/part0')), b'a' * 60000)
+        # The unpacked member: kept by its content's hash, so one the storage lost bytes of is made again
+        for damage in (False, True):
+            games = self.folder(f'packed-{damage}', {})
+            self.assertTrue(self.line(games, folder / 'game.nsz', end=8)[0])
+            kept, = (games / '.import.part').glob('*.ncz')
+            self.assertGreater(kept.stat().st_size, 0x8000)
+            if damage: kept.write_bytes(bytes(kept.stat().st_size))
+            self.assertEqual(self.made(games, self.line(games)[1]), [want])
+
+    def test_an_import_that_never_gets_further_is_given_up(self):
+        source = self.write('game.xci', self.parts_of_a_game()['game.xci'])
+        games = self.folder('stuck', {})
+        self.assertTrue(self.line(games, source, end=0)[0])
+        for start in range(3): self.assertTrue(self.line(games, end=0)[0])
+        ended, said = self.line(games)
+        self.assertEqual((ended, said, list(games.iterdir())), (False, ['given up'], []))
+
+    def test_a_whole_folder_at_once(self):
+        """Add game on a folder of games: each once, with its update and DLC, the ones that are read in place left as they are, a damaged one named; also when the app ends"""
+        parts = self.parts_of_a_game()
+        card = bytes(xci(entries(fx.build('game', fx.TID + 0x10000, 0, fx.GAME0))))
+        nup = self.convert(self.write('source.nsp', fx.build('game', fx.TID + 0x20000, 0, fx.GAME0))).read_bytes()
+        folder = self.folder('all', {'1 update.nsp': parts['update2.nsp'], '2 dlc.nsp': parts['dlc.nsp'], '3.xci': parts['game.xci'], 'cut.xc0': card[:9000], 'cut.xc1': card[9000:],
+                                     'ready.nup': nup, 'broken.xci': card[:-600], 'readme.txt': b'hello'})
+        games = self.folder('made', {})
+        said = self.line(games, folder)[1]
+        self.assertIn('as it is ready.nup', said)
+        self.assertEqual([l.split(':')[0] for l in said if l.startswith('problem ')], ['problem broken.xci'], said)
+        have = [fx.nup.open_nup(games / l[5:]) for l in said if l.startswith('made ')]
+        found = sorted(sorted(p.selector for p in g.packages) for g in have)
+        self.assertEqual(len(have), 2, said)
+        self.assertTrue(any({'update/131072', f'addon/{fx.DLC:016x}'} <= set(f) for f in found), found)
+        (folder / 'broken.xci').unlink()
+        self.assertEqual(len(self.every_end(folder, least=6)), 2)
+
     def test_title_keys(self):
         blob = fx.build('dlc', fx.DLC, 0, fx.DLCT, encode=Fixture().encrypt)
         source = self.write('dlc.nsp', blob)

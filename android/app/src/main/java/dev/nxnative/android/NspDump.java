@@ -31,6 +31,8 @@ final class NspDump implements Closeable {
     private final BooleanSupplier stopped;
     private final LongConsumer progress;
     private long restoredBytes, usable = -1;
+    private File output;        // what is made
+    private boolean goOn;       // what an earlier run left in the directory is taken over, and what this one leaves stays there
 
     private NspDump(File directory, BooleanSupplier stopped, LongConsumer progress) {
         this.directory = directory;
@@ -41,23 +43,38 @@ final class NspDump implements Closeable {
     private View open(File file) throws IOException { return GameInput.open(file, opened); }
 
     private View restore(View compressed, Nsp.Ent entry) throws IOException {
-        Path path = Files.createTempFile(directory.toPath(), ".ncz-", ".part");
+        File kept = kept(entry);
+        Path path = kept != null ? kept.toPath() : Files.createTempFile(directory.toPath(), ".ncz-", ".part");
         RandomAccessFile temp;
         try {
             temp = new RandomAccessFile(path.toFile(), "rw");
             opened.add(temp);
         } finally {
-            Files.deleteIfExists(path); // The open descriptor survives. Process death releases the scratch space.
+            if (kept == null) Files.deleteIfExists(path); // The open descriptor survives. Process death releases the scratch space.
         }
+        boolean old = temp.length() > 0;
+        long before = restoredBytes, size = restore(compressed, temp, entry);
+        if (old && !entry.name.startsWith(Nsp.hex(entry.restoredHash, 0))) {   // the phone went off before all of the earlier run was on the storage
+            temp.setLength(0);
+            restoredBytes = before;
+            size = restore(compressed, temp, entry);
+        }
+        Nup.Source restored = new Nup.Source(temp.getChannel(), size, "", null);
+        return new View(size, restored::read);
+    }
+
+    private long restore(View compressed, RandomAccessFile temp, Nsp.Ent entry) throws IOException {
         MessageDigest hash = Nup.sha256();
         long size = Ncz.restore(compressed, temp, hash, directory.getUsableSpace(), stopped, written -> {
             restoredBytes += written;
             progress.accept(restoredBytes);
         });
         entry.restoredHash = hash.digest();
-        Nup.Source restored = new Nup.Source(temp.getChannel(), size, "", null);
-        return new View(size, restored::read);
+        return size;
     }
+
+    /** Where a compressed member is unpacked to when it is to outlive the process, null when it is not: its name is its content's hash */
+    private File kept(Nsp.Ent e) { return goOn && e.name.matches("[0-9a-f]{32}\\.ncz") ? new File(directory, e.name) : null; }
 
     /** What may be written: the rest stays free for Prepare and the saves */
     private long room() { return (usable < 0 ? directory.getUsableSpace() : usable) - CopyPlan.RESERVE; }
@@ -93,10 +110,12 @@ final class NspDump implements Closeable {
         long unpacked = 0, largest = 0;
         for (Nsp.Ent e : entries) {
             long size = e.name.endsWith(".ncz") ? Ncz.size(source.slice(e.off, e.size)) : 0;
-            unpacked += size;
+            File kept = kept(e);
+            unpacked += Math.max(0, size - (kept == null ? 0 : kept.length()));
             largest = Math.max(largest, size);
         }
-        if (unpacked > 0) if (unpacked + largest > room()) throw new Nsp.NoSpace(unpacked + largest);   // restored beside the game that is made from it
+        long needed = unpacked + Math.max(0, largest - (goOn ? output.length() : 0));
+        if (largest > 0 && needed > room()) throw new Nsp.NoSpace(needed);   // restored beside the game that is made from it
         Set<String> names = new HashSet<>();
         for (Nsp.Ent e : entries) {
             Nsp.checkStopped(stopped);
@@ -238,14 +257,19 @@ final class NspDump implements Closeable {
      */
     static Nsp.Built convert(File input, InputStream prod, InputStream titles, BaseSource bases, Predicate<Long> alone,
                              File output, BooleanSupplier cancelled, LongConsumer progress) throws IOException {
-        return convert(input, prod, titles, bases, alone, output, cancelled, progress, -1);
+        return convert(input, prod, titles, bases, alone, output, cancelled, progress, -1, false);
     }
 
-    /** usable: the free bytes a test pretends there are, -1 for the real ones */
+    /**
+     * usable: the free bytes a test pretends there are, -1 for the real ones. goOn: output's folder is this import's own; what an earlier run that was ended left there
+     * is taken over, and a run that ends early leaves what it has there (the caller empties the folder when the import is given up)
+     */
     static Nsp.Built convert(File input, InputStream prod, InputStream titles, BaseSource bases, Predicate<Long> alone,
-                             File output, BooleanSupplier cancelled, LongConsumer progress, long usable) throws IOException {
+                             File output, BooleanSupplier cancelled, LongConsumer progress, long usable, boolean goOn) throws IOException {
         try (NspDump dump = new NspDump(output.getAbsoluteFile().getParentFile(), cancelled, progress)) {
             dump.usable = usable;
+            dump.output = output;
+            dump.goOn = goOn;
             View source = dump.open(input);
             List<Nsp.Ent> found = raw(source, input.getName());
             try (NspCrypto crypto = new NspCrypto(prod)) {
@@ -285,7 +309,7 @@ final class NspDump implements Closeable {
                 }
                 built.skipped.addAll(left);
                 built.joined.addAll(taken);
-                Nsp.finish(crypto, built, output, dump.room(), cancelled, written -> progress.accept(dump.restoredBytes + written));
+                Nsp.finish(crypto, built, output, dump.room(), goOn, cancelled, written -> progress.accept(dump.restoredBytes + written));
                 return built;
             }
         }

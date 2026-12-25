@@ -120,7 +120,7 @@ public final class NspJvmTest {
         }
         if (a[0].equals("game")) {   // <input> <keys> <output>: an import of a game that is not on the list: what is beside it goes in; prints what was joined and left out
             try (java.io.InputStream keys = Files.newInputStream(new File(a[2]).toPath())) {
-                Nsp.Built b = NspDump.convert(new File(a[1]), keys, null, app -> null, app -> false, new File(a[3]), () -> false, count -> {}, a.length > 4 ? Long.parseLong(a[4]) : -1);
+                Nsp.Built b = NspDump.convert(new File(a[1]), keys, null, app -> null, app -> false, new File(a[3]), () -> false, count -> {}, a.length > 4 ? Long.parseLong(a[4]) : -1, false);
                 for (File f : b.joined) System.out.println("joined " + f.getName());
                 for (String s : b.skipped) System.out.println("left out " + s);
             } catch (Nsp.Refused e) {
@@ -130,6 +130,36 @@ public final class NspJvmTest {
                 System.out.println("needs " + e.needed);
                 throw e;
             }
+            return;
+        }
+        if (a[0].equals("line")) {   // <games folder> <keys> <base or "-"> <end the process at this step, -1: not> <inputs, or a folder as Add game takes it>...: Import, started again when it left something
+            int[] left = {Integer.parseInt(a[4])};
+            Runnable step = () -> { if (left[0]-- == 0) Runtime.getRuntime().halt(9); };
+            Nsp.markEvery = 20000;
+            ImportLine line = new ImportLine(new File(a[1])) {
+                @Override void save() throws IOException { super.save(); step.run(); }
+            };
+            line.further = 1;
+            java.util.List<File> inputs = new java.util.ArrayList<>();
+            if (line.load(File::exists)) { if (!line.again()) System.out.println("given up"); }
+            else for (int i = 5; i < a.length; i++) {
+                if (!new File(a[i]).isDirectory()) { inputs.add(new File(a[i])); continue; }
+                for (File f : PackFind.gamesIn(new File(a[i]))) {
+                    boolean imports = GameInput.imports(f);
+                    if (!imports) try { Pack.playableIdOf(f); } catch (Nsp.Refused e) { imports = Nsp.imported(e.plain); }
+                    if (imports) inputs.add(f); else System.out.println("as it is " + f.getName());
+                }
+            }
+            if (!inputs.isEmpty() || !line.waiting.isEmpty()) line.run(inputs, () -> false, (input, output, written) -> {
+                System.out.println("makes " + input.getName());
+                try (java.io.InputStream keys = Files.newInputStream(new File(a[2]).toPath())) {
+                    return NspDump.convert(input, keys, null, app -> a[3].equals("-") ? null : new File(a[3]), app -> false, output, () -> false, n -> { written.accept(n); step.run(); }, -1, true);
+                }
+            }, (e, f) -> e.getMessage());
+            for (File f : line.made) System.out.println("made " + f.getName());
+            for (String s : line.problems) System.out.println("problem " + s);
+            if (line.asks != null) System.out.println("asks for " + line.asks.getName());
+            line.forget();
             return;
         }
         if (a[0].equals("inputs")) {   // <folder>: what each file is, and what Add game lists of the folder

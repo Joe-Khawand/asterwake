@@ -1,6 +1,11 @@
 package dev.nxnative.android;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
 
 /**
  * The pure part of Copy into the app (GameCopy): where a picked dump or .nup goes in app storage, which names may be written there, and whether it fits.
@@ -54,6 +59,69 @@ final class CopyPlan {
     static String shortBy(long expected, long written, String what) {
         if (expected <= 0 || written == expected) return null;
         return what + " came out " + (written < expected ? (expected - written) + " bytes short" : (written - expected) + " bytes long") + " (" + written + " of " + expected + "): the provider ended the file early or changed it while it was copied";
+    }
+
+    interface Source { InputStream open() throws IOException; }
+
+    private static final long SYNC = 16L << 20;   // a file this large is on the storage before its copy counts as made
+
+    /**
+     * Copies from (size bytes, 0 when its provider does not say) to out, going on after what an earlier copy left in out. sure: the phone has not restarted since, so
+     * what out holds is what was written; else it is compared with the source first, because a file can keep its length and lose its bytes. A source that ends early is
+     * opened again as long as that gets further. written: the bytes that out has more. Returns out's length
+     */
+    static long copy(Source from, File out, long size, boolean sure, BooleanSupplier stop, LongConsumer written) throws IOException {
+        if (size > 0 && out.length() > size && !out.delete()) throw new IOException("cannot write " + out);
+        long[] told = {0};
+        for (long before = out.length();; before = out.length(), sure = true) {
+            try {
+                if (!(sure && size > 0 && out.length() == size)) once(from, out, sure, stop, n -> { if (n > told[0]) { written.accept(n - told[0]); told[0] = n; } });
+                else if (size > told[0]) written.accept(size - told[0]);
+                if (size <= 0 || out.length() >= size || out.length() <= before) return out.length();
+            } catch (IOException e) {
+                if (stop.getAsBoolean() || size <= 0 || out.length() <= before) throw e;
+            }
+        }
+    }
+
+    private static void once(Source from, File out, boolean sure, BooleanSupplier stop, LongConsumer reached) throws IOException {
+        byte[] buf = new byte[1 << 20], kept = new byte[1 << 20];
+        try (InputStream in = from.open(); RandomAccessFile o = new RandomAccessFile(out, "rw")) {
+            if (in == null) throw new IOException("cannot open the original of " + out.getName());
+            long have = o.length(), at = 0;
+            while (at < have) {
+                if (stop.getAsBoolean()) throw new IOException("stopped");
+                long left = have - at, n = sure ? in.skip(left) : 0;
+                if (n <= 0) {
+                    int k = in.read(buf, 0, (int) Math.min(buf.length, left));
+                    if (k <= 0) break;
+                    if (!sure) {
+                        o.seek(at);
+                        o.readFully(kept, 0, k);
+                        if (!same(buf, kept, k)) {
+                            o.seek(at);
+                            o.write(buf, 0, k);
+                            have = at + k;
+                        }
+                    }
+                    n = k;
+                }
+                reached.accept(at += n);
+            }
+            o.setLength(at);
+            o.seek(at);
+            for (int n; (n = in.read(buf)) > 0;) {
+                if (stop.getAsBoolean()) throw new IOException("stopped");
+                o.write(buf, 0, n);
+                reached.accept(at += n);
+            }
+            if (at >= SYNC) o.getFD().sync();
+        }
+    }
+
+    private static boolean same(byte[] a, byte[] b, int n) {
+        for (int i = 0; i < n; i++) if (a[i] != b[i]) return false;
+        return true;
     }
 
     static String gib(long b) { return String.format(java.util.Locale.ROOT, "%.1f", b / (double) (1L << 30)); }

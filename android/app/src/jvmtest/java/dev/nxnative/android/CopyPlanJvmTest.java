@@ -6,7 +6,25 @@ import java.io.File;
 public final class CopyPlanJvmTest {
     private static void check(boolean c, String what) { if (!c) throw new AssertionError(what); }
 
-    public static void main(String[] args) {
+    /** <source> <copy> <known size?> <same start of the phone?> <end the process after so many reports, -1: not> <the source drops after so many bytes, 0: not> */
+    private static void copy(String[] a) throws java.io.IOException {
+        File from = new File(a[1]);
+        int[] left = {Integer.parseInt(a[5])};
+        long drop = Long.parseLong(a[6]);
+        CopyPlan.copy(() -> new java.io.FilterInputStream(new java.io.FileInputStream(from)) {
+            long given;
+            @Override public long skip(long n) throws java.io.IOException { return super.skip(n); }
+            @Override public int read(byte[] b, int off, int n) throws java.io.IOException {
+                if (drop > 0 && given >= drop) return -1;
+                int k = super.read(b, off, Math.min(n, 1000));
+                given += Math.max(k, 0);
+                return k;
+            }
+        }, new File(a[2]), a[3].equals("1") ? from.length() : 0, a[4].equals("1"), () -> false, n -> { if (left[0]-- == 0) Runtime.getRuntime().halt(9); });
+    }
+
+    public static void main(String[] args) throws java.io.IOException {
+        if (args.length > 0) { copy(args); return; }
         File root = new File("/storage/emulated/0/Android/data/dev.nxnative.android/files");
         check(CopyPlan.games(root).getPath().equals(root.getPath() + "/games"), "games folder");
         check(CopyPlan.isCopy(root, root + "/games/DKB"), "a copy");

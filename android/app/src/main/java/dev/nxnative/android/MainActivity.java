@@ -126,6 +126,7 @@ public final class MainActivity extends Activity {
         build();
         if (saved == null) { setIntent(gated(getIntent())); fromIntent(getIntent()); GameReturn.back(this, getIntent()); }   // start() reads no_pause from getIntent() too; GameReturn: Home made anew by the app's icon while a game runs
         resumeImport();
+        GameCopy.resume(this);
         GpuGl.probe(this, () -> { if (!isFinishing() && settingsGame != null) gameSettingsAgain(); });   // the GPU's name and, before any readiness check, the system driver's facts for the recommendations
         Updater.changed = this::updatesChanged;
         Updater.onStart(this);   // the release app: a newer release on GitHub opens the update popup (once per process start: not on a resume or a rotation)
@@ -2311,7 +2312,6 @@ public final class MainActivity extends Activity {
         return false;
     }
 
-    /** A game copied into the app (Add game › Copy into the app): it is added as a picked one */
     /** An import that the end of the app cut off goes on by itself */
     void resumeImport() { if (nspImport == null) nspImport = NspImport.resume(this); }
 
@@ -2321,6 +2321,7 @@ public final class MainActivity extends Activity {
         addAll(made, false);
     }
 
+    /** A game copied into the app (Add game › Copy into the app): it is added as a picked one */
     void copied(File game) {
         Toast.makeText(this, Tx.s(R.string.home_copied_into_the_app, game.getName()), Toast.LENGTH_LONG).show();
         gamePicked(game);
@@ -2890,7 +2891,7 @@ public final class MainActivity extends Activity {
                 try { k.id = Pack.playableIdOf(g); } catch (IOException e) {   // playableIdOf: program 0, else a program n > 0 this APK runs (a Switch 2 Edition)
                     k.error = e.getMessage();
                     if (e instanceof Nsp.Refused) k.plain = ((Nsp.Refused) e).plain;
-                    k.imports = !single && (Nsp.CONVERT.equals(k.plain) || Nsp.ENCRYPTED.equals(k.plain));   // a single one is asked about first (added)
+                    k.imports = !single && Nsp.imported(k.plain);   // a single one is asked about first (added)
                     if (k.imports) continue;
                     Game of = dlcOf(g);
                     if (of != null) k.plain = Tx.s(R.string.dlc_other_folder, of.name);
