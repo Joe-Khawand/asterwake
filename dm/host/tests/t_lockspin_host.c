@@ -57,6 +57,6 @@ int plat_threads(plat_thread_t **list, unsigned *n) { return -1; }
 void plat_threads_release(plat_thread_t *list, unsigned n) {}
 int plat_qos_set_self(plat_qos_t q) { return 0; }
 plat_qos_t plat_qos_of(pthread_t t) { return PLAT_QOS_USER_INITIATED; }
-void *plat_qos_override_start(pthread_t t, plat_qos_t q) { return NULL; }
+void *plat_qos_override_start(pthread_t t, plat_qos_t q, int ahead) { (void)ahead; return NULL; }
 void plat_qos_override_end(void *ov) {}
 size_t plat_page_size(void) { return 4096; }

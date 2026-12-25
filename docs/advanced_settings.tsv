@@ -807,6 +807,7 @@ DM_VK_LAYER	advanced	Graphics	Shaders while playing		toggle			game		Game setting
 DM_VK_LAYER_DIR	internal	Graphics			text			both						set by the launcher	
 DM_VK_LAYER_DROP	developer	Graphics			text			both							
 DM_VK_LC_GLOBAL	developer	Graphics			text			both							
+DM_VK_LEAD_LOCK	developer	Performance			text			both							
 DM_VK_LEAD_NICE	developer	Performance			text			both							
 DM_VK_LEVEL_SHARE	developer	Graphics			text			both							
 DM_VK_LOAD_SINK	developer	Graphics			text			both							

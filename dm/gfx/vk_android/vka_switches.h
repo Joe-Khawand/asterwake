@@ -304,6 +304,7 @@
     X(DM_VK_LAYER_DIR,           VKS_AT_USE, restart, shader, "", 0, "=<folder>: the run-time shader layer's folder (requests in req/, the layer in...") \
     X(DM_VK_LAYER_DROP,          VKS_AT_USE, restart, shader, "", 0, "=<n>: a test of the shader layer: the prepared library is taken to lack the shaders whose key mod 1000 is...") \
     X(DM_VK_LC_GLOBAL,           1, restart, pso, "", 0, "the recording thread's address lookup cache lives in a global the first recording thread owns, not in TLS (a...") \
+    X(DM_VK_LEAD_LOCK,             1, live, perf, "", 0, "=0: a lead thread (DM_VK_LEAD_NICE) that waits for a lock does not lend its place to the lock's owner") \
     X(DM_VK_LEAD_NICE,           -14, live, perf, "", 0, "=<n>: the game's threads pinned to Switch core 0 at the main thread's priority or better get this nice value,...") \
     X(DM_VK_LEVEL_SHARE,         1, live, tex, "", 0, "0: gives a texture over mip levels of another texture's storage an image of its own instead of those levels...") \
     X(DM_VK_LOAD_SINK,           1, restart, shader, "", 0, "0: a vertex shader that reads game memory through pointers keeps its reads where the game's compiler put them") \

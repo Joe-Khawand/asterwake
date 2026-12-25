@@ -472,9 +472,12 @@ wakeorder: $(B)/t_wake_order
 run: wakeorder
 run: qos-edges
 .PHONY: qos-edges
-qos-edges: $(B)/t_qos_edges $(B)/t_qos_loan
+qos-edges: $(B)/t_qos_edges $(B)/t_qos_loan $(B)/t_lead_lock
 	$(B)/t_qos_edges
 	$(B)/t_qos_loan
+	$(B)/t_lead_lock
+$(B)/t_lead_lock: t_lead_lock.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_lead_lock.c t_condvar_stub.c
 $(B)/t_qos_edges: t_qos_edges.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_qos_edges.c t_condvar_stub.c
 $(B)/qos_loan.inc: ../plat/plat_android.c | $(B)
