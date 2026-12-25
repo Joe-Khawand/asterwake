@@ -14,6 +14,7 @@ enum { OA_PLAY_MS = 5000,                        // the stick held over that lon
        OA_DARK_N = 3, OA_MOVES = 3,              // frames without a 3D scene that hide a change; changes in one start, then it stays as it is
        OA_SMALLER_PCT = 30,                      // Fast must draw this much less than Sharp
        OA_FLOOR = 960 * 540 * 12 / 10,           // a Sharp scene of at most about 960x540 is not made smaller
+       OA_FULL = 1920 * 1080,                    // against a tiny Fast scene a Sharp one of at most this stays (Fast Fusion: 640x360 against 960x540 to 1920x1080)
        OA_TINY = 960 * 540 * 8 / 10, OA_BIG = 1280 * 720 * 11 / 10,   // a Fast scene outside these is compared with Sharp
        OA_ENOUGH = 60, OA_ROOM_PART = 60,        // windows of play (5 s) before Sharp is suggested, and at most one in OA_ROOM_PART without room for it
        OA_PX_PCT = 60, OA_RATIO_PCT = 256 };     // a guess: this part of a frame's GPU time grows with the scene's pixels (Ocarina of Time 22, PRAGMATA 44); Sharp's pixels against Fast's while not seen (Ocarina's)
@@ -23,7 +24,7 @@ typedef struct { oa_size k; int fast; double t, played, w0, moved; long lo, was;
 static inline int oa_next(const oa_size *k, int sw2) {
     if (!sw2) return 0;
     if (k->set) return k->set == 2;
-    return !k->px[0] || (k->px[0] > OA_FLOOR && k->px[1] * 100 <= k->px[0] * (100 - OA_SMALLER_PCT));
+    return !k->px[0] || (k->px[0] > (k->px[1] && k->px[1] < OA_TINY ? OA_FULL : OA_FLOOR) && k->px[1] * 100 <= k->px[0] * (100 - OA_SMALLER_PCT));
 }
 static inline int oa_room(const oa_size *k) { return k->n >= OA_ENOUGH && k->tight * OA_ROOM_PART <= k->n; }   // the settings may suggest Sharp
 // A shown frame: the largest 3D pass since the last one in pixels (0: none), whether the stick is held over, and whether the game may be changed now (a Switch 2 game that listens for

@@ -331,6 +331,7 @@ int main(void) {
       SHOW(60); PLAY(); CHECK(IS_FULL() && ROOM() == 0, "Sharp draws less: it stays"); SAME(1, "Kirby");
       unlink(f); full = 2560 * 1440; START(); SHOW(80); CHECK(IS_SMALL(), "Sharp draws more (Red Dead Redemption): back within a second"); PLAY(); CHECK(IS_SMALL(), "and it stays"); SAME(0, "Red Dead");
       unlink(f); full = 768 * 432; small = 640 * 360; START(); SHOW(80); PLAY(); CHECK(IS_FULL(), "small already: Sharp"); SAME(1, "a small scene");
+      unlink(f); full = 1920 * 1080; START(); SHOW(80); PLAY(); CHECK(IS_FULL(), "a tiny Fast scene does not win against 1920x1080 (Fast Fusion)"); SAME(1, "tiny");
       unlink(f); full = small = 1920 * 1080; START(); SHOW(60); CHECK(IS_FULL(), "compared"); SHOW(300); CHECK(IS_SMALL(), "the same in both: Fast again"); SAME(0, "one size");
       unlink(f); full = 1536 * 864; small = 1280 * 720; START(); SHOW(60); PLAY(); small = 1920 * 1080; PLAY(); CHECK(IS_SMALL() && empty(), "a large scene first in play: nothing jumps"); BLACK(5); CHECK(IS_FULL(), "changed behind the loading screen"); SHOW(60); PLAY(); SAME(1, "found in play");
       unlink(f); small = 1280 * 720; START(); for (int m = 0; m < 10; m++) PLAY(); small = 1920 * 1080; PLAY(); BLACK(5); PLAY(); CHECK(IS_SMALL() && empty(), "settled after a minute of play: a large scene hours later changes nothing"); SAME(0, "settled");
