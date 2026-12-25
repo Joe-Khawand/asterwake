@@ -660,6 +660,7 @@
     <string name="home_remove_entry_message_save">一覧から外すだけです。ダンプ、パック、セーブ（%1$s）は端末に残り、「ゲームを追加」で元に戻せます。</string>
     <string name="home_edition_needs_pack">%1$sには専用のパック（独自のコードとシェーダー）が必要です。端末の「準備」で作成できるのはゲーム本体のパックのみです。Switch版をプレイするにはゲームのページでSwitch 2 Editionをオフにしてください。EditionをプレイするにはPCで scripts/pack_android.py --program 1 を使ってパックを作成し、アプリのpacks/%2$sに配置してください。</string>
     <string name="home_edition_choose">このゲームにはNintendo Switch 2 Editionがあります。「プレイ」で起動するバージョンを選択してください。セーブは共通です。後でゲームのページから変更できます。</string>
+    <string name="prepare_no_edition_inside">このファイルにはNintendo Switch版だけが入っています。名前にあるSwitch 2 Editionは入っていません。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">このゲームには、まだ準備されていない別のパートがあります。準備ができたら、ゲームをもう一度起動してください。</string>

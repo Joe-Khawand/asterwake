@@ -2081,7 +2081,7 @@ public final class MainActivity extends Activity {
     /** The card's state, checked off the main thread (NSO headers, the stamp, and for a ready pack the rewriter's key, which hashes the modules) */
     private void check(Game card, TextView st, Ui.Action play, LinearLayout info, TileInfo tile) {
         new Thread(() -> {
-            Game g = Folders.repack(this, card);   // a remembered pack folder that is gone: the usual search instead (app storage first)
+            Game g = Folders.repack(this, Edition.shown(this, card));   // a remembered pack folder that is gone: the usual search instead (app storage first)
             // An APK update whose shaders did not change: the pack's older library becomes this version's by its header (Pack.restamp), before anything else is decided
             String restamped = Pack.restamp(new File(g.packDir), g.titleId);
             if (restamped != null) Logs.i("nxnative", g.titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
@@ -2838,6 +2838,7 @@ public final class MainActivity extends Activity {
         String plain;             // an NSP this app does not read (Nsp.Refused): what to tell the player; error is then the technical detail
         boolean unsupported;      // no profile in this APK
         boolean dump;             // a dump Prepare starts from (Pack.isDump)
+        boolean noEdition;        // called a Switch 2 Edition, with only the Switch version inside (Nup.lacksEdition)
         PackFind.Found pack;      // a pack that plays now or after the automatic shader update (Folders.find), null: none
         DumpLayout.Found found;   // without a pack: the version Prepare would start from, or why it cannot (DumpLayout.find)
         String key;               // its game build (Game.key: title, version, main's build ID), null when it cannot be told
@@ -2887,6 +2888,7 @@ public final class MainActivity extends Activity {
                 if (why != null) { k.unsupported = true; k.error = why; continue; }
                 k.name = Profile.of(k.id).name;
                 k.dump = Pack.isDump(g);
+                try { k.noEdition = Nup.isNup(g) && Nup.open(g).lacksEdition(); } catch (IOException e) { /* nothing to say about its name */ }
                 String pp = Folders.pickedPack(this, k.id);
                 File pd = pp == null ? null : new File(pp);
                 try { if (pd != null && !Pack.read(pd).titleId.equals(k.id)) pd = null; } catch (IOException e) { pd = null; }
@@ -2930,6 +2932,7 @@ public final class MainActivity extends Activity {
                 else error(k.error);
                 return;
             }
+            if (k.noEdition) Toast.makeText(this, Tx.s(R.string.prepare_no_edition_inside), Toast.LENGTH_LONG).show();   // the game's page says it too (DumpLayout.contents)
             askReplace(k.name, k.game, k.others, replace -> {
                 if (k.pack != null) { addWithPack(k.game, k.id, k.pack.dir, replace); return; }
                 if (replace != null) removeEntries(replace);   // the user chose this dump: the other's card goes now (nothing is deleted), this one's comes with its pack

@@ -133,7 +133,7 @@ class Policy(unittest.TestCase):
 
     def test_every_pause_logged(self):   # every way the job pauses or stops by itself writes a [pack] line to the step's log (stepLog), not only logcat
         src = SERVICE.read_text(encoding='utf-8')
-        for what in ('"pausing: timeout:', '"pausing: refused:', '"paused: " + stopReason', '"the tool did not stop within 20 s of the "', '"stopping: the step was ended by Android "',
+        for what in ('"pausing: timeout:', '"pausing: refused:', '"paused: " + stopReason', '"the tool did not stop within 20 s of the "', '"stopping: the pack process went "',
                      '"going on after Android ended the job\'s process', '"pause asked (from "', '"going on anyway: the heat pause is lifted'):
             self.assertIn('stepLog(', src[src.index(what) - 40:src.index(what)], what)
 

@@ -553,8 +553,11 @@ public final class PackService extends Service {
                 default: reason = "reason " + exit.getReason(); break;
             }
             String description = exit.getDescription();
-            stepLog(j, "pack process " + pid + " ended (" + reason + ", status " + exit.getStatus()
-                    + (description == null || description.isEmpty() ? "" : ", " + description) + ")");
+            String ended = "pack process " + pid + " ended (" + reason + ", status " + exit.getStatus()
+                    + (description == null || description.isEmpty() ? "" : ", " + description) + ")";
+            stepLog(j, ended);
+            boolean own = exit.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE || exit.getReason() == ApplicationExitInfo.REASON_CRASH;
+            if (j.next() >= 0) j.crash(Job.STEPS[j.next()], own ? ended : "");
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "read pack process exit", e);
         }
@@ -648,17 +651,19 @@ public final class PackService extends Service {
 
     // ---- The job ----
 
+    private static final long SPLIT_SCAN_KEEP_MS = 7L * 24 * 3600 * 1000;
+
     /**
-     * Deletes the split's kept scan results (Job.splitScan, in the app's own storage) of every game but this job's, as the job starts: one job runs at a time,
-     * so no other game's split can resume from them before a job of that game starts again (after Forget, or a job whose folder went: a few hundred MB).
+     * Deletes the split's kept scan results (Job.splitScan, in the app's own storage) of other games that no search added to for a week (a game that was
+     * removed, a job never resumed). Newer ones stay: a search that stopped goes on from them, also when the next game in the line ran meanwhile.
      * Decided from the job that runs, read from its job.json, never from the remembered path: shared storage that is briefly unreadable deletes nothing.
      */
     private void dropOtherSplitScans(Job j) {
         String keep = j.splitScan(this).getName();
         if (keep.isEmpty()) return;
         File[] games = j.splitScan(this).getParentFile().listFiles();
-        if (games != null) for (File g : games) if (!g.getName().equals(keep)) {
-            Log.i(TAG, "deleting the kept split results of another game: " + g);
+        if (games != null) for (File g : games) if (!g.getName().equals(keep) && System.currentTimeMillis() - g.lastModified() > SPLIT_SCAN_KEEP_MS) {
+            Log.i(TAG, "deleting another game's old split results: " + g);
             Job.deleteTree(g);
         }
     }
@@ -726,6 +731,10 @@ public final class PackService extends Service {
                 if (p != null && !new File(new File(p.gamesDir, j.titleId()), "game.tsv").isFile()) j.stepState("rewrite", "pending");
                 if (j.next() < 0 && !j.publishedPack()) j.stepState("pack", "pending");
                 if (p == null || p.shaderInputs.isEmpty()) {
+                    if (j.codeOnly()) {
+                        stepLog(j, "no finished shader search of this game: the whole preparation runs, not the code alone");
+                        j.needsSearch();
+                    }
                     j.stepState("split", "pending");
                     j.stepState("shaders", "pending");
                     j.stepState("pack", "pending");
@@ -776,10 +785,11 @@ public final class PackService extends Service {
                 int starts = j.start(s);
                 save(j, true);
                 if (starts > MAX_STARTS) {   // twice ended by Android inside this step (START_STICKY brought it back): stop instead of looping
-                    stepLog(j, "stopping: the step was ended by Android " + (starts - 1) + " times before it finished (most likely for memory); " + readings());
+                    String crash = j.crash(s);   // the app's own fault is not called a lack of memory: closing other apps would not help
+                    stepLog(j, "stopping: the pack process went " + (starts - 1) + " times inside the step, " + (crash.isEmpty() ? "ended by Android (most likely for memory)" : crash) + "; " + readings());
                     j.ended(s);
                     j.stepState(s, "pending");
-                    j.fail(PrepareText.killed(Job.stepText(i), starts - 1, s.equals("rewrite") ? "2.7" : "1.5"));
+                    j.fail(crash.isEmpty() ? PrepareText.killed(Job.stepText(i), starts - 1, s.equals("rewrite") ? "2.7" : "1.5") : PrepareText.crashed(Job.stepText(i), crash));
                     save(j, true);
                     break;
                 }
@@ -1278,6 +1288,7 @@ public final class PackService extends Service {
                 Files.write(log.toPath(), ("[env.txt] " + l.trim() + "\n").getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
             }
         }
+        if (j.starts(s) > 1) requestedSplitWorkers = 1;   // the process went inside this step before: one search at a time needs the least memory
         if (s.equals("split") && capturePath == null && !engine.simulated()) {
             try {
                 List<String> captures = prepareGlslc(j, upRomfs);

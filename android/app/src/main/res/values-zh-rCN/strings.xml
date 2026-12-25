@@ -625,6 +625,7 @@
     <string name="home_remove_entry_message_save">只会移除列表条目。你的转储、其游戏包和存档（%1$s）会保留在手机上；通过“添加游戏”可将其找回。</string>
     <string name="home_edition_needs_pack">%1$s 需要自己的游戏包（专属的代码和着色器）。请在电脑上使用 scripts/pack_android.py --program 1 准备，并放入应用的 packs/%2$s，或在游戏页面切换回原版本。</string>
     <string name="home_edition_choose">此游戏有 Nintendo Switch 2 Edition。要启动哪个版本？两者使用同一个存档。之后可以在游戏页面中更改。</string>
+    <string name="prepare_no_edition_inside">此文件只包含 Nintendo Switch 版本，不包含名称中所写的 Switch 2 Edition。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">此游戏还有另一部分尚未准备好。准备完成后，请重新启动游戏。</string>

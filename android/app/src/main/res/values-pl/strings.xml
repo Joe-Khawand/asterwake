@@ -631,6 +631,7 @@
     <string name="home_remove_entry_message_save">Znika tylko wpis z listy. Twój zrzut, jego pakiet i zapisy (%1$s) zostają na telefonie; Dodaj grę przywraca go.</string>
     <string name="home_edition_needs_pack">%1$s potrzebuje własnego pakietu (własnego kodu i shaderów). Przygotuj go na komputerze przez scripts/pack_android.py --program 1 i umieść w packs/%2$s w aplikacji albo przełącz wersję z powrotem na stronie gry.</string>
     <string name="home_edition_choose">Ta gra ma wersję Nintendo Switch 2 Edition. Którą wersję uruchomić? Obie korzystają z tego samego zapisu. Możesz to później zmienić na stronie gry.</string>
+    <string name="prepare_no_edition_inside">Ten plik zawiera tylko wersję na Nintendo Switch, a nie Switch 2 Edition, którą zapowiada jego nazwa.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Ta gra ma jeszcze jedną część, która nie jest przygotowana. Uruchom grę ponownie, gdy będzie gotowa.</string>

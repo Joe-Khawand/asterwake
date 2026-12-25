@@ -177,7 +177,8 @@ final class DumpLayout {
                                 : Words.s("home_edition_choose_edition", "Nintendo Switch 2 Edition");
                         out.add(new Item("base", title, p.titleIdHex()));
                     } else if (p.kind == Nup.PROGRAM) out.add(new Item("base", "Program " + (p.titleId & 0xff), p.titleIdHex()));
-                    else if (p.kind == Nup.BASE) out.add(new Item("base", Words.s("prepare_base_game", "Base game"), p.exefsDir == Nup.NONE ? "no game code of its own" : null));
+                    else if (p.kind == Nup.BASE) out.add(new Item("base", Words.s("prepare_base_game", "Base game"), p.exefsDir == Nup.NONE ? "no game code of its own"
+                            : n.lacksEdition() ? Words.s("prepare_no_edition_inside", "Only the Nintendo Switch version is in this file, not the Switch 2 Edition its name promises.") : null));
                     else if (p.kind == Nup.UPDATE)
                         out.add(new Item("update", updateName(dump, prof, p.version), null));
                     else if (p.kind == Nup.ADDON) {

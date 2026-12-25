@@ -627,6 +627,7 @@
     <string name="home_remove_entry_message_save">Yalnızca liste girdisi gider. Dökümünüz, paketi ve kayıtlarınız (%1$s) telefonda kalır; Oyun ekle onu geri getirir.</string>
     <string name="home_edition_needs_pack">%1$s kendi paketine ihtiyaç duyar (kendi kodu ve gölgelendiricileri). Onu bilgisayarda scripts/pack_android.py --program 1 ile hazırlayıp uygulamanın packs/%2$s klasörüne koyun veya oyun sayfasında sürümü geri değiştirin.</string>
     <string name="home_edition_choose">Bu oyunun bir Nintendo Switch 2 Edition sürümü var. Hangi sürüm başlatılsın? İkisi de aynı kaydı kullanır. Bunu daha sonra oyunun sayfasından değiştirebilirsin.</string>
+    <string name="prepare_no_edition_inside">Bu dosyada yalnızca Nintendo Switch sürümü var; adında yazan Switch 2 Edition yok.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Bu oyunun henüz hazırlanmamış başka bir bölümü var. Hazır olduğunda oyunu yeniden başlat.</string>

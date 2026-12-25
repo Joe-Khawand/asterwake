@@ -80,10 +80,13 @@ final class PrepareText {
         return new Failure(what + Words.s("prepare_tap_retry_if_it_stops", " Tap Retry. If it stops again, Details has the log."), detail, FIX_RETRY);
     }
 
-    /** A stop on single items: files or parts the scan cannot read in a dump whose checksums are right (a damaged one says so instead), or shaders that do not translate */
+    /**
+     * A stop on single items: files or parts the scan cannot read, also damaged ones of the game's data (the game often reaches them late or never, and is told as
+     * incomplete: Pack.incomplete), or shaders that do not translate. Not damaged code, which every start needs
+     */
     static boolean canLeaveOut(String red) {
         return red != null && (red.contains("cannot publish a complete shader survey") || red.contains("archive decoder service exited")
-                || red.contains("did not build: no library written"));
+                || red.contains("did not build: no library written") || red.contains("The .nup is damaged") && !red.contains("exefs/"));
     }
 
     /**
