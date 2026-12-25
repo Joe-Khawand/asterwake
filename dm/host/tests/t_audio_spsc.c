@@ -118,8 +118,18 @@ static int stop_pending(void) {
     printf("Stop releases partial/pending buffers in order, signals and preserves pre-start buffers: %s\n",failed?"FAIL":"PASS");
     atomic_store(&g_sig,0); return failed;
 }
+// A game that never takes its played buffers back: the queue is full for it, it does not end
+static int never_taken(void) {
+    char out[64], ev[64]; uint8_t prm[16], byte[8] = {0}, played[8]; gbuf b[RELMAX + 1] = {0};
+    h_au_InitParam(prm); if (h_au_Open(out, ev, NULL, prm)) return 1;
+    aout *a = ao(out); atomic_store(&a->state, STATE_STARTED); int taken = 0;
+    for (int i = 0; i <= RELMAX; i++) { b[i].ptr = byte; b[i].size = b[i].cap = sizeof byte; taken += h_au_Append(out, &b[i]); pull(a, played, sizeof played); }
+    int failed = taken != RELMAX || h_au_Released(out) != &b[0] || !h_au_Append(out, &b[0]);
+    h_au_Close(out); atomic_store(&g_sig, 0);
+    printf("Buffers never taken back: %s\n", failed ? "FAIL" : "PASS"); return failed;
+}
 int main(void) {
-    if (stop_pending()) return 1;
+    if (stop_pending() || never_taken()) return 1;
     char out[64], ev[64]; uint8_t prm[16];
     test_ctx t = {0};
     t.bufs = calloc(NBUF, sizeof *t.bufs); t.data = calloc(NBUF, sizeof *t.data); t.sizes = calloc(NBUF, sizeof *t.sizes); t.scratch = malloc(512);

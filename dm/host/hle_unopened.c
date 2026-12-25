@@ -1,6 +1,8 @@
 // SDK functions which the SDK would answer through a service session. The host takes over each service's Initialize, so no session exists, and the function jumps through a null pointer
 // or aborts. Found by calling every function without a handler in an emulator (unopened.py): these are the ones a game may call. The answers are those of a console with no network, camera or pictures.
 #include "hle.h"
+void dm_sk_seterr(int e);   // hle_net.c: the calling thread's BSD error code
+enum { UN_ENETDOWN = 50 };   // FreeBSD's "network is down"
 #define TAKEN(m, note, id) HLE_FORCE(m, note, Result, id, void) { return RES_OK; }
 #define FAILS(m, note, id) HLE_FORCE(m, note, Result, id, void) { return RES_FAIL; }
 #define NOTHING(m, note, id) HLE_FORCE(m, note, uint64_t, id, void) { return 0; }   // void, false or 0
@@ -133,3 +135,122 @@ static void *web_closed(void) { static _Alignas(16) uint8_t ev[0x100]; hle_bind_
     HLE_FORCE("_ZN2nn3web" c "21TrySendContentMessageEPKcm", "web page session (cut): not sent", unsigned, h_##id##_Send, void *s, const char *b, size_t n) { (void)s; (void)b; (void)n; return 0; }
 WEB_SESSION("17OfflineWebSession", "22ShowOfflineHtmlPageArg", "26OfflineHtmlPageReturnValue", ows, 1)
 WEB_SESSION("10WebSession", "14ShowWebPageArg", "18WebPageReturnValue", ws, 0)
+
+// ---------- ssl, in the forms hle_net.c does not list: without a network there is no connection, so each fails and says 0 bytes. Names and argument order: seedds/nxnative (MIT), dm/host/hle_ssl.c ----------
+HLE_FORCE("_ZN2nn3ssl14ContextPrivate6CreateENS1_10SslVersionE", "a session of the local ssl service: succeeds offline, as Context::Create (cut)", Result, h_un_sslPrivCreate, void) { return RES_OK; }
+HLE_FORCE("nnsslContextCreate", "a session of the local ssl service: succeeds offline, as Context::Create (cut)", Result, h_un_nsslCtxCreate, void) { return RES_OK; }
+HLE_FORCE("nnsslInitializeWithConcurrencyLimit", "as nnsslInitialize: succeeds, creates no session (cut)", Result, h_un_nsslInitializeN, void) { return RES_OK; }
+#define SSL_OUT1(m, id) HLE_FORCE(m, "ssl service (cut): fails", Result, id, void *self, uint32_t *out) { (void)self; if (out) *out = 0; return RES_FAIL; }
+#define SSL_OUT2(m, id) HLE_FORCE(m, "ssl service (cut): fails", Result, id, void *self, void *b, uint32_t *out) { (void)self; (void)b; if (out) *out = 0; return RES_FAIL; }
+#define SSL_CERTS(m, id) HLE_FORCE(m, "ssl service (cut): fails", Result, id, void *self, uint32_t *size, uint32_t *count) { (void)self; if (size) *size = 0; if (count) *count = 0; return RES_FAIL; }
+#define SSL_FAILS(m, id) FAILS(m, "ssl service (cut): fails", id)
+SSL_OUT2("_ZN2nn3ssl10Connection4ReadEPcPij", h_un_sslRead) SSL_OUT2("_ZN2nn3ssl10Connection5WriteEPKcPij", h_un_sslWrite)
+SSL_OUT2("_ZN2nn3ssl10Connection11GetHostNameEPcPjj", h_un_sslGetHost) SSL_OUT2("nnsslConnectionGetHostName", h_un_nsslGetHost)
+SSL_OUT1("_ZN2nn3ssl10Connection7PendingEPi", h_un_sslPendingN) SSL_OUT1("_ZN2nn3ssl10Connection29GetNeededServerCertBufferSizeEPj", h_un_sslCertSize)
+SSL_OUT1("_ZN2nn3ssl17ConnectionPrivate12GetIoTimeoutEPj", h_un_sslGetTimeout)
+SSL_CERTS("_ZN2nn3ssl10Connection11DoHandshakeEPjS2_", h_un_sslHandshakeCerts) SSL_CERTS("_ZN2nn3ssl10Connection11DoHandshakeEPjS2_Pcj", h_un_sslHandshakeBuf)
+SSL_CERTS("nnsslConnectionDoHandshakeWithBuffer", h_un_nsslHandshakeBuf)
+SSL_FAILS("_ZN2nn3ssl10Connection19GetSocketDescriptorEPi", h_un_sslGetSock) SSL_FAILS("_ZN2nn3ssl10Connection9GetIoModeEPNS1_6IoModeE", h_un_sslGetIoMode)
+SSL_FAILS("_ZN2nn3ssl10Connection15SetVerifyOptionENS1_12VerifyOptionE", h_un_sslSetVerify) SSL_FAILS("_ZN2nn3ssl10Connection15GetVerifyOptionEPNS1_12VerifyOptionE", h_un_sslGetVerify)
+SSL_FAILS("_ZN2nn3ssl10Connection19GetSessionCacheModeEPNS1_16SessionCacheModeE", h_un_sslGetCache) SSL_FAILS("_ZN2nn3ssl17ConnectionPrivate12SetIoTimeoutEj", h_un_sslSetTimeout)
+SSL_FAILS("_ZN2nn3ssl10Connection9SetOptionENS1_10OptionTypeEb", h_un_sslSetOption) SSL_FAILS("_ZN2nn3ssl10Connection9GetOptionEPbNS1_10OptionTypeE", h_un_sslGetOption)
+SSL_FAILS("_ZN2nn3ssl10Connection19SetServerCertBufferEPcj", h_un_sslCertBuf) SSL_FAILS("_ZN2nn3ssl10Connection19GetServerCertDetailEPNS1_16ServerCertDetailEPKcj", h_un_sslCertDetail)
+SSL_FAILS("_ZN2nn3ssl10Connection13GetCipherInfoEPNS1_10CipherInfoE", h_un_sslCipher) SSL_FAILS("_ZN2nn3ssl10Connection16SetNextAlpnProtoEPKhj", h_un_sslSetAlpn)
+SSL_FAILS("_ZN2nn3ssl10Connection16GetNextAlpnProtoEPNS1_14AlpnProtoStateEPhPjj", h_un_sslGetAlpn)
+SSL_FAILS("nnsslConnectionGetSocketDescriptor", h_un_nsslGetSock) SSL_FAILS("nnsslConnectionGetIoMode", h_un_nsslGetIoMode) SSL_FAILS("nnsslConnectionGetVerifyOption", h_un_nsslGetVerify)
+SSL_FAILS("nnsslConnectionGetOption", h_un_nsslGetOption) SSL_FAILS("nnsslConnectionDoHandshake", h_un_nsslHandshake) SSL_FAILS("nnsslConnectionSetServerCertBuffer", h_un_nsslCertBuf)
+SSL_FAILS("nnsslConnectionGetServerCertDetail", h_un_nsslCertDetail) SSL_FAILS("nnsslConnectionPoll", h_un_nsslPoll) SSL_FAILS("nnsslConnectionGetContextId", h_un_nsslGetCtxId)
+HLE_FORCE("_ZN2nn3ssl10Connection7PendingEv", "ssl service (cut): -1", int, h_un_sslPending, void) { return -1; }
+
+// ---------- socket: a name look-up the game may cancel (Splatoon 2, SDK 3.4.1, by the same source): no network, so none starts and there is nothing to cancel ----------
+HLE_FORCE("_ZN2nn6socket13GetHostByNameEPKci", "cancellable name resolution (cut): NULL", void *, h_un_skHostCancel, void) { dm_sk_seterr(UN_ENETDOWN); return NULL; }
+HLE_FORCE("_ZN2nn6socket19RequestCancelHandleEv", "handle of a cancellable look-up (cut): 0", int, h_un_skCancelHandle, void) { dm_sk_seterr(UN_ENETDOWN); return 0; }
+HLE_FORCE("_ZN2nn6socket6CancelEi", "cancels a look-up (cut): none", int, h_un_skCancel, void) { dm_sk_seterr(UN_ENETDOWN); return -1; }
+HLE_FORCE("nnsocketGetHostByNameCancel", "cancellable name resolution (cut): NULL", void *, h_un_nskHostCancel, void) { return h_un_skHostCancel(); }
+HLE_FORCE("nnsocketRequestCancelHandle", "handle of a cancellable look-up (cut): 0", int, h_un_nskCancelHandle, void) { return h_un_skCancelHandle(); }
+HLE_FORCE("nnsocketCancel", "cancels a look-up (cut): none", int, h_un_nskCancel, void) { return h_un_skCancel(); }
+
+// ---------- Bluetooth accessories and friend pictures. A console without the accessory still registers for its messages (Pokémon: Let's Go and Violet, by the same source) ----------
+FAILS("_ZN2nn9bluetooth24DisconnectFromGattServerEj", "BLE disconnect (cut): no connection", h_un_btDisconnect)
+TAKEN("_ZN2nn9bluetooth33RegisterGattOperationNotificationERKNS0_17GattAttributeUuidE", "BLE notification (cut): registered, nothing arrives", h_un_btRegister)
+TAKEN("_ZN2nn9bluetooth35UnregisterGattOperationNotificationERKNS0_17GattAttributeUuidE", "BLE notification (cut)", h_un_btUnregister)
+HLE_FORCE("_ZNK2nn7friends7Profile18GetProfileImageUrlEPNS0_3UrlENS0_9ImageSizeE", "address of a profile picture: empty offline, which a game skips", Result, h_un_friendsImageUrl, const void *self, char *url) {
+    (void)self; if (url) *url = 0; return RES_OK; }
+HLE_FORCE("_ZN2nn3web23ShowOfflineHtmlPageGen0EPNS0_26OfflineHtmlPageReturnValueERKNS0_22ShowOfflineHtmlPageArgE", "a game's own web page, Switch 1 form: not shown, closed at once as with B", Result,
+          h_un_webOfflineGen0, void *rv) { LOG("[RED] web::ShowOfflineHtmlPageGen0: the page is not shown, closed as with B"); return WEB_CLOSED(rv); }
+
+// ---------- oe: calls whose service object oe::Initialize would have made ----------
+FAILS("_ZN2nn2oe37CreateAlternativeScreenRecordingLayerEPPNS_2vi5LayerEPNS1_7DisplayEPKNS1_21LayerCreationSettingsE", "a second picture for video recordings (cut): none", h_un_oeRecordingLayer)
+NOTHING("_ZN2nn2oe41SetAlternativeScreenRecordingLayerEnabledEb", "a second picture for video recordings (cut)", h_un_oeRecordingLayerOn)
+NOTHING("_ZN2nn2oe41RestrictPowerOperationForSecureLaunchModeEv", "power button setting: nothing to set", h_un_oeRestrictPower)
+
+// ---------- Found by the same run over the whole SDK 20 library (2026-12-25) ----------
+#define SCREEN(m, note, name, id) HLE_FORCE(m, note, void, id, void) { DM_APPLET(name); LOG("[RED] " note " (cut): %s", m); }
+#define EVENT(m, note, id) HLE_FORCE(m, note, void, id, void *ev) { hle_bind_system_event(ev, 0); }
+#define EVENT_OK(m, note, id) HLE_FORCE(m, note, Result, id, void *ev) { hle_bind_system_event(ev, 0); return RES_OK; }
+#define SHOP(m, id) SCREEN(m, "shop screen", "shop", id)
+SHOP("_ZN2nn2ec11LaunchEShopERKNS_7account3UidENS0_8SourceIdE", h_un_ecLaunch) SHOP("_ZN2nn2ec29ShowShopInformationWithParamsEPKcRKNS_7account3UidENS0_8SourceIdE", h_un_ecInfo)
+SHOP("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS_13ApplicationIdENS0_29MembershipServiceGuidedReasonENS0_8SourceIdE", h_un_ecMember)
+SHOP("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS0_8SourceIdE", h_un_ecMember2)
+SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsENS_13ApplicationIdERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub) SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsENS_13ApplicationIdERKNS0_8CourseIdENS0_5NsUidERKNS_7account10UserHandleE", h_un_ecSub2)
+SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub3) SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidERKNS_7account10UserHandleE", h_un_ecSub4)
+SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEv", h_un_ecManage) SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementERKNS_7account10UserHandleE", h_un_ecManage2)
+SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEPKNS0_8CourseIdEi", h_un_ecManage3) SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEPKNS0_8CourseIdEiRKNS_7account10UserHandleE", h_un_ecManage4)
+TAKEN("_ZN2nn2ec33InitializeForShopServiceAccessorsEPvmNS_13ApplicationIdE", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit)   // as the form in hle_misc.c
+TAKEN("_ZN2nn2ec54InitializeForShopServiceAccessorsForLegacyCancelPolicyEPvm", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit2)
+TAKEN("_ZN2nn2ec56InitializeForShopServiceAccessorsWithSmallWorkMemorySizeEPvm", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit3)
+TAKEN("_ZN2nn2ec56InitializeForShopServiceAccessorsWithSmallWorkMemorySizeEPvmNS_13ApplicationIdE", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit4)
+FAILS("_ZN2nn2ec33RequestContentsAuthorizationTokenEPNS0_9AsyncDataERKNS_7account10UserHandleERKNS0_5NonceEPKcPvm", "shop request (cut)", h_un_ecToken)
+FAILS("_ZN2nn2ec33RequestContentsAuthorizationTokenEPNS0_9AsyncDataERKNS0_5NonceEPKc", "shop request (cut)", h_un_ecToken2)
+HLE_FORCE("_ZN2nn3web16ShowYouTubeVideoEPNS0_18WebPageReturnValueERKNS0_19ShowYouTubeVideoArgE", "online video (cut)", Result, h_un_webVideo, void) { return RES_WEB_NONE; }
+
+// nfc: no reader (hle_sdk16.c answers that NFC is off); events are bound and never signalled
+NO_LIST2("_ZN2nn3nfc11ListDevicesEPNS0_12DeviceHandleEPii", "NFC readers: none", h_un_nfcList)
+EVENT_OK("_ZN2nn3nfc19AttachActivateEventEPNS_2os15SystemEventTypeERKNS0_12DeviceHandleE", "NFC tag event, never signalled", h_un_nfcOn) EVENT_OK("_ZN2nn3nfc21AttachDeactivateEventEPNS_2os15SystemEventTypeERKNS0_12DeviceHandleE", "NFC tag event, never signalled", h_un_nfcOff)
+EVENT("_ZN2nn3nfc29AttachAvailabilityChangeEventEPNS_2os15SystemEventTypeE", "NFC availability event, never signalled", h_un_nfcAvail)
+FAILS("_ZN2nn3nfc14StartDetectionERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcStart) FAILS("_ZN2nn3nfc14StartDetectionERKNS0_12DeviceHandleENS0_11NfcProtocolE", "NFC: no reader", h_un_nfcStart2)
+FAILS("_ZN2nn3nfc13StopDetectionERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcStop) FAILS("_ZN2nn3nfc10GetTagInfoEPNS0_7TagInfoERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcTag)
+FAILS("_ZN2nn3nfc9GetNpadIdEPjRKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcNpad) FAILS("_ZN2nn3nfc22KeepPassThroughSessionERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcKeep)
+FAILS("_ZN2nn3nfc25ReleasePassThroughSessionERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcRelease) FAILS("_ZN2nn3nfc24SendCommandByPassThroughEPvPmRKNS0_12DeviceHandleEPKvmmNS_8TimeSpanE", "NFC: no reader", h_un_nfcSend)
+FAILS("_ZN2nn3nfc10ReadMifareEPNS0_19MifareReadBlockDataERKNS0_12DeviceHandleEPKNS0_24MifareReadBlockParameterEm", "NFC: no reader", h_un_nfcRead)
+FAILS("_ZN2nn3nfc11WriteMifareERKNS0_12DeviceHandleEPKNS0_25MifareWriteBlockParameterEm", "NFC: no reader", h_un_nfcWrite)
+static _Atomic uint8_t g_nfc_error = 1, g_nfp_error = 1;   // whether the system shows the readers' error window; there is none, so only the setting is kept
+HLE_FORCE("_ZN2nn3nfc15SetErrorVisibleEb", "NFC error window setting: kept", void, h_un_nfcErrSet, unsigned on) { g_nfc_error = on & 1; }
+HLE_FORCE("_ZN2nn3nfc14IsErrorVisibleEv", "NFC error window setting: kept", unsigned, h_un_nfcErr, void) { return g_nfc_error; }
+HLE_FORCE("_ZN2nn3nfp15SetErrorVisibleEb", "amiibo error window setting: kept", void, h_un_nfpErrSet, unsigned on) { g_nfp_error = on & 1; }
+HLE_FORCE("_ZN2nn3nfp14IsErrorVisibleEv", "amiibo error window setting: kept", unsigned, h_un_nfpErr, void) { return g_nfp_error; }
+
+// notification: an alarm would have to ring while the game is closed, which the host cannot do. Refused (false), as a console does when its eight are taken, so no game promises one
+#define ALARM_OFF(m, id) HLE_FORCE(m, "alarm (cut): refused", unsigned, id, uint16_t *alarm) { if (alarm) *alarm = 0; LOG("[RED] notification::RegisterAlarmSetting: refused, the host has no alarms"); return 0; }
+ALARM_OFF("_ZN2nn12notification20RegisterAlarmSettingEPNS0_14AlarmSettingIdERKNS0_12AlarmSettingE", h_un_alarmSet) ALARM_OFF("_ZN2nn12notification20RegisterAlarmSettingEPNS0_14AlarmSettingIdERKNS0_12AlarmSettingEPKvm", h_un_alarmSet2)
+NOTHING("_ZN2nn12notification17ListAlarmSettingsEPNS0_12AlarmSettingEi", "alarms: none", h_un_alarmList) NOTHING("_ZN2nn12notification24LoadApplicationParameterEPvmNS0_14AlarmSettingIdE", "alarms: none", h_un_alarmLoad)
+NOTHING("_ZN2nn12notification18DeleteAlarmSettingENS0_14AlarmSettingIdE", "alarms: none", h_un_alarmDelete) NOTHING("_ZN2nn12notification18UpdateAlarmSettingERKNS0_12AlarmSettingE", "alarms: none", h_un_alarmUpdate)
+NOTHING("_ZN2nn12notification18UpdateAlarmSettingERKNS0_12AlarmSettingEPKvm", "alarms: none", h_un_alarmUpdate2)
+HLE_FORCE("_ZN2nn12notification34TryPopNotifiedApplicationParameterEPmPvm", "the alarm that started the game: none (returns bool)", unsigned, h_un_alarmPop, uint64_t *n) { if (n) *n = 0; return 0; }
+
+// aoc: the host's add-on content is there from the start and never changes
+TAKEN("_ZN2nn3aoc28CheckAddOnContentMountStatusEv", "add-on content: still there", h_un_aocCheck) NOTHING("_ZN2nn3aoc16UpdateCachedListEv", "add-on content: nothing new", h_un_aocUpdate)
+EVENT("_ZN2nn3aoc37GetAddOnContentListChangedEventLegacyEPNS_2os11SystemEventE", "add-on content change event, never signalled", h_un_aocEvent)
+
+// hid: controllers the host never presents (PAD_ABSENT, PALMA_FAIL in hle_hid.c), and the first SDKs' controllers, of which none is connected
+NOTHING("_ZN2nn3hid24GetGcStyleControllerTypeERKj", "GameCube style controller: none", h_un_hidGcType) NOTHING("_ZN2nn3hid16GetNpadLagerTypeERKj", "retro controller: none", h_un_hidLager)
+NOTHING("_ZN2nn3hid10GetXpadIdsEPNS0_11BasicXpadIdEi", "Xpad controllers: none", h_un_hidXpads) NOTHING("_ZN2nn3hid14InitializeXpadERKNS0_11BasicXpadIdE", "Xpad controllers: none", h_un_hidXpad)
+HLE_FORCE("_ZN2nn3hid30GetActualVibrationGcErmCommandEPNS0_21VibrationGcErmCommandERKNS0_21VibrationDeviceHandleE", "GameCube rumble: stopped", void, h_un_hidGcErm, uint64_t *out) { *out = 0; }   // 0: stop (libnx, HidVibrationGcErmCommand)
+NOTHING("_ZN2nn3hid27EnablePairedPalmaConnectionEv", "Poké Ball Plus: none", h_un_hidPalmaOn) NOTHING("_ZN2nn3hid28DisablePairedPalmaConnectionEv", "Poké Ball Plus: none", h_un_hidPalmaOff)
+FAILS("_ZN2nn3hid9PairPalmaERKNS0_21PalmaConnectionHandleE", "Poké Ball Plus: none", h_un_hidPalmaPair) FAILS("_ZN2nn3hid25CancelWritePalmaWaveEntryERKNS0_21PalmaConnectionHandleE", "Poké Ball Plus: none", h_un_hidPalmaCancel)
+
+// time: an event for a clock change; the host's clocks are not changed from the console's settings
+EVENT("_ZN2nn4time35GetDeviceLocationNameOperationEventEPNS_2os11SystemEventENS1_14EventClearModeE", "time zone change event, never signalled", h_un_timeZoneEvent)
+EVENT("_ZN2nn4time37GetStandardNetworkClockOperationEventEPNS_2os11SystemEventENS1_14EventClearModeE", "network clock change event, never signalled", h_un_timeNetEvent)
+EVENT("_ZN2nn4time34GetStandardUserClockOperationEventEPNS_2os11SystemEventENS1_14EventClearModeE", "user clock change event, never signalled", h_un_timeUserEvent)
+NOTHING("_ZN2nn4time18IsRtcResetDetectedEv", "the clock's battery ran out: no", h_un_timeRtc)
+HLE_FORCE("_ZN2nn4time51IsStandardUserSystemClockAutomaticCorrectionEnabledEv", "clock set over the internet: yes, the phone's is", unsigned, h_un_timeAuto, void) { return 1; }
+
+// pl: the word list of the Chinese console, and socket: settings and sockets the host does not have. Online play is out of scope, so each fails with "the network is down"
+NOTHING("_ZN2nn2pl39GetNgWordDataSizeForPlatformRegionChinaEv", "Chinese console's word list: none", h_un_plNgSize) NOTHING("_ZN2nn2pl36LoadNgWordDataForPlatformRegionChinaEPvml", "Chinese console's word list: none", h_un_plNgLoad)
+#define SK_FAILS(m, id) HLE_FORCE(m, "socket call without a stand-in (cut): fails", int, id, void) { dm_sk_seterr(UN_ENETDOWN); return -1; }
+SK_FAILS("_ZN2nn6socket15DuplicateSocketEim", h_un_skDup) SK_FAILS("_ZN2nn6socket4OpenEPKci", h_un_skOpen) SK_FAILS("_ZN2nn6socket4OpenEPKcNS0_8OpenFlagE", h_un_skOpen2)
+SK_FAILS("_ZN2nn6socket12SocketExemptEiii", h_un_skExempt) SK_FAILS("_ZN2nn6socket12SocketExemptENS0_6FamilyENS0_4TypeENS0_8ProtocolE", h_un_skExempt2)
+SK_FAILS("_ZN2nn6socket6SysctlEPimPvPmS2_m", h_un_skSysctl) SK_FAILS("_ZN2nn6socket11NoSfEventFdEv", h_un_skEventFd) SK_FAILS("_ZN2nn6socket18NoSfEventFdTriggerEi", h_un_skEventFdSet)
+SK_FAILS("_ZN2nn6socket18ShutdownAllSocketsEPKNS0_8SockAddrEjNS0_22ShutdownAllSocketsMaskE", h_un_skShutAll) SK_FAILS("_ZN2nn6socket21GetResourceStatisticsENS0_14StatisticsTypeEPvmjPKcm", h_un_skResStats)
+HLE_FORCE("_ZN2nn6socket11GetIfMAddrsEPPNS0_8IfMAddrsE", "multicast addresses (cut): fails", int, h_un_skIfm, void **out) { if (out) *out = NULL; dm_sk_seterr(UN_ENETDOWN); return -1; }

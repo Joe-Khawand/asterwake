@@ -253,6 +253,17 @@ bool nxhost_input_axes(int device, const int *axes, const float *values, int n) 
 bool nxhost_input_axis(int device, int axis, float value) { return nxhost_input_axes(device, &axis, &value, 1); }
 void nxhost_input_deadzone(float dz) { pthread_mutex_lock(&g_mu); g_dz = dz < 0 ? 0 : dz > 0.9f ? 0.9f : dz; pthread_mutex_unlock(&g_mu); }
 
+bool nxhost_input_mouse(float dx, float dy, int buttons) {   // Android's BUTTON_PRIMARY is 1, BUTTON_SECONDARY 2, as dm_mouse's
+    pthread_mutex_lock(&g_mu); int held = g_held; pthread_mutex_unlock(&g_mu);
+    int wanted = dm_mouse_wanted(); if (held || !wanted) dx = dy = 0, buttons = 0;
+    dm_mouse(dx, dy, (unsigned)buttons); return wanted;
+}
+bool nxhost_input_keyboard(int scancode, bool down, int meta) {
+    if (!scancode) { dm_key(0, 0, 0); return false; }   // (0 also comes from keys without a code)
+    pthread_mutex_lock(&g_mu); int held = g_held; pthread_mutex_unlock(&g_mu);
+    if (!dm_keyboard_wanted() || (held && down)) return false;
+    return dm_key(scancode, down, (meta & 0x100000 ? 1u << 8 : 0) | (meta & 0x400000 ? 1u << 9 : 0) | (meta & 0x200000 ? 1u << 10 : 0));   // META_CAPS_LOCK_ON, META_SCROLL_LOCK_ON, META_NUM_LOCK_ON
+}
 void nxhost_input_touch(int action, int id, float x, float y) {
     pthread_mutex_lock(&g_mu); touch_once();
     if (g_held) { pthread_mutex_unlock(&g_mu); return; }

@@ -150,7 +150,7 @@ int main(void) {
     NEXT_RUN(fresh); h_fs_SaveSize(&sz, &jn, NULL); CHECK(sz == 1000 && jn == 200, "a new save has the game's own size");
     h_fs_DeviceSaveSize(&sz, &jn); CHECK(sz == SAVE_DATA_SIZE, "a size the game does not give stays the fixed one");
     h_fs_SaveSizeMax(&sz, &jn); CHECK(sz == 5000 && jn == 600, "its largest size");
-    h_fs_CacheMax(&top, &sz); CHECK(top == 3 && sz == 100, "its cache limits"); h_fs_CacheSize(&sz, &jn, 0); CHECK(sz == 70 && jn == 30, "its cache size");
+    h_fs_CacheMax(&top, &sz); CHECK(top == 3 && sz == 100, "its cache limits"); size_max(N_CACHE, &sz, &jn); CHECK(sz == 70 && jn == 30, "its cache size");
     h_fs_ExtendSave(NULL, 3000, 400); close(open(strcat(strcpy(cmd0, fresh), "/slot"), O_CREAT | O_WRONLY, 0644));
     NEXT_RUN(fresh); h_fs_SaveSize(&sz, &jn, NULL); CHECK(sz == 3000 && jn == 400, "an extension is there at the next start");
     unlink(sizes); NEXT_RUN(fresh); h_fs_SaveSize(&sz, &jn, NULL); CHECK(sz == SAVE_DATA_SIZE && jn == SAVE_JOURNAL_SIZE && access(sizes, F_OK), "a save from before keeps the fixed size");
@@ -165,6 +165,22 @@ int main(void) {
     g_reads = g_fail_at = 0; CHECK(!sync_tree(save) && g_reads > 4, "a save that can be read is synced"); int all = g_reads, caught = 0;
     for (int k = 1; k <= all; k++) { g_reads = 0; g_fail_at = k; errno = 0; caught += sync_tree(save) == -1 && errno == EIO; }
     g_fail_at = 0; CHECK(caught == all, "a folder that cannot be read to its end is no finished sync, and says why");
+
+    // cache storage: what an earlier run made is listed, in order and page by page, and keeps the size it was created with
+    char temp[1100], other[1200]; snprintf(temp, sizeof temp, "%s/temp", root); setenv("DM_TEMP", temp, 1); save_sizes_init(); g_nacp[N_CACHE] = 300; g_nacp[N_CACHE_J] = 400;
+    uint64_t list = 0; int found = 9; int32_t cs[2][8]; int64_t size = 1, journal = 1;
+    IS(h_fs_OpenCacheList(&list), OK); IS(h_fs_ReadCacheList(&found, cs, list, 2), OK); CHECK(!found, "a new game has no cache storage"); h_fs_CloseCacheList(list);
+    IS(h_fs_CacheSize(&size, &journal, 0), 1002);
+    IS(h_fs_CreateCache(10, 5000, 600), OK); IS(h_fs_CreateCache(2, 7000, 800), OK); IS(h_fs_CreateCache(2, 1, 1), OK); IS(h_fs_MountCache("c", 0), OK);
+    snprintf(other, sizeof other, "%s_cache07", temp); mkdir(other, 0755);
+    IS(h_fs_OpenCacheList(&list), OK); memset(cs, 7, sizeof cs);
+    IS(h_fs_ReadCacheList(&found, cs, list, 2), OK); CHECK(found == 2 && cs[0][0] == 0 && cs[1][0] == 2 && !cs[1][7], "the first two");
+    IS(h_fs_ReadCacheList(&found, cs, list, 2), OK); CHECK(found == 1 && cs[0][0] == 10, "then the last; a folder of another name is none");
+    h_fs_CloseCacheList(list); CHECK(h_fs_ReadCacheList(&found, cs, list, 2) != RES_OK && !found, "a closed list has nothing");
+    IS(h_fs_CacheSize(&size, &journal, 2), OK); CHECK(size == 7000 && journal == 800, "the size it was created with, not a later one");
+    IS(h_fs_CacheSize(&size, &journal, 0), OK); CHECK(size == 300 && journal == 400, "without a record the control data's size");
+    IS(h_fs_DeleteCache(2), OK); IS(h_fs_CacheSize(&size, &journal, 2), 1002); IS(h_fs_CreateCache(2, 11, 12), OK); IS(h_fs_CacheSize(&size, &journal, 2), OK); CHECK(size == 11, "a new one after a delete has its own size");
+    unsetenv("DM_TEMP");
 
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
     printf("%d checks, %d failed\n", checks, fails); return !!fails;

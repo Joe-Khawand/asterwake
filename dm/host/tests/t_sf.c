@@ -61,7 +61,9 @@ int main(void) {
     m[10] = (uint32_t)(uintptr_t)list; m[11] = (uint32_t)((uint64_t)(uintptr_t)list >> 32 & 0xffff) | (uint32_t)sizeof list << 16;
     CHECK(h_sf_Send(any, m, sizeof m) == RES_OK && m[6] == RES_OK && !memcmp(list, zero, sizeof list), "its pointer output buffer reads as empty");
     h_sf_Close(copy); h_sf_Close(any);
-    CHECK(h_sf_Connect(&any, "fsp-srv") == 0xe15u, "the file system service stays refused");
+    CHECK(h_sf_Connect(&any, "fsp-srv") == RES_OK && any, "the file system service opens");
+    CHECK(request(any, m, 1) == RES_OK && m[6] == RES_OK, "and takes the process");
+    CHECK(request(any, m, 51) == RES_OK && m[6] == 0x202u && request(any, m, 51) == RES_OK && m[6] == 0x202u, "but nothing else: path not found, which a game survives"); h_sf_Close(any);
     setenv("DM_SF_REFUSE", "1", 1);
     CHECK(h_sf_Connect(&any, "chat:u") == 0xe15u && h_sf_Connect(&any, "olsc:u") == RES_OK, "DM_SF_REFUSE: only the services with answers are served");
     unsetenv("DM_SF_REFUSE"); h_sf_Close(any);

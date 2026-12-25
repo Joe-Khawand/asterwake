@@ -917,6 +917,46 @@ static void t_keyboard(void) {
     dm_kbd_press(-1); h_hid_KbdState(s); CHECK(!s[0xc], "taken away");
     h_kpr_Map(map); CHECK(map[0] == 1 && map[1] == 3 && key[1] == 'a' && key[2] == 'A' && key[3 * (0x38 - 4) + 2] == '?' && map[2] == 0x39 - 4, "US layout");
 }
+// A mouse on the host as the right Joy-Con 2 lying on its side
+static void t_joy_mouse(void) {
+    const uint64_t MS = 1000000ull; const uint32_t right = 0x100, left = 0, other = 0x101; uint64_t h[2]; int n; uint32_t npad;
+    int mode = g_mode; g_mode = 1; ids((const uint32_t[]){0, 1, NPAD_HANDHELD}, 3); atomic_store(&g_styles_set, 1);
+    JcmsState j[4]; NmouseState m;
+    g_mouse_wanted = 0; CHECK(!dm_mouse_wanted(), "no game asked for the mouse yet"); h_hid_JcmsInit(NULL, 0); h_hid_NmouseInit(NULL, 0, 1280, 720); CHECK(dm_mouse_wanted(), "now it did");
+    h_hid_JcmsState(&j[0], &right); CHECK(!h_hid_JcmsStates(j, 4, &right) && !j[0].sampling && !h_hid_NmouseHandles(h, 2, 0) && h_hid_NmousePos(0, 1, 1), "without a mouse: as before");
+    dm_mouse(0, 0, 0); CHECK(!h_hid_JcmsStates(j, 4, &right), "nor for a mouse that has not moved");
+    dm_mouse(10, -4, 0); dm_mouse(5, 0, 0);
+    CHECK(h_hid_JcmsStates(j, 4, &right) == 1 && j[0].sampling == 1 && j[0].dx == 60 && j[0].dy == -16 && j[0].attributes == 3, "all movement in one sample");
+    CHECK(!h_hid_JcmsStates(j, 4, &left) && !h_hid_JcmsStates(j, 4, &other), "none on the left Joy-Con or another player");
+    motion_now += MS; h_hid_JcmsState(&j[0], &right); CHECK(j[0].sampling == 1, "no new sample yet");
+    motion_now += 16 * MS; CHECK(h_hid_JcmsStates(j, 4, &right) == 2 && j[0].sampling == 2 && !j[0].dx && j[1].dx == 60, "at rest: a sample without movement, newest first");
+    CHECK(h_hid_NmouseHandles(h, 2, 0) == 1 && !h_hid_NmouseHandles(h + 1, 1, 1) && h_hid_NmouseState(&m, h[0]) && m.x == 655 && m.y == 356 && m.attributes == 3, "its pointer starts in the middle");
+    CHECK(h_hid_NmouseNpad(&npad, h[0]) && npad == 0 && !h_hid_NmouseState(&m, 0), "its npad; the merged handle has no device");
+    CHECK(h_hid_NmousePos(h[0], 1270, 5), "the game moves the pointer"); dm_mouse(100, 2, 1); motion_now += 16 * MS;
+    CHECK(h_hid_NmouseStates(&n, &m, 1, h[0]) && n == 1 && m.x == 1279 && m.y == 7 && m.dx == 9 && m.buttons == 1, "it stops at the edge, left button down");
+    CHECK(buttons_of(0, STYLE_FULLKEY) & DM_BTN_R, "the left button is R"); dm_mouse(0, 0, 0); CHECK(!(buttons_of(0, STYLE_FULLKEY) & DM_BTN_R), "let go");
+    dm_mouse(0, 0, 2); dm_mouse(0, 0, 0); CHECK(buttons_of(0, STYLE_FULLKEY) & DM_BTN_ZR, "a click between two reads is not lost (right: ZR)");
+    dm_mouse(500, 0, 0); motion_now += 400 * MS; h_hid_JcmsState(&j[0], &right); CHECK(!j[0].dx, "movement during a loading pause is dropped");
+    motion_now += 6000 * MS; h_hid_JcmsState(&j[0], &right); CHECK(j[0].attributes == 1, "left alone: lifted");
+    h_hid_JcmsFini(); h_hid_NmouseFini(); CHECK(!dm_mouse_wanted(), "the game is done with it"); g_mode = mode;
+}
+// The same mouse in a game that reads only a plain one, and a keyboard
+static void t_usb(void) {
+    const uint64_t MS = 1000000ull; MouseState m, all[4]; uint8_t s[0x30]; uint32_t mod, attr;
+    g_mouse_n = 0; g_mouse_moved = 0; g_mouse_wanted = 0; memset(g_mouse_usb, 0, sizeof g_mouse_usb); g_mouse_at[0] = 640; g_mouse_at[1] = 360; dm_mouse(0, 0, 0);
+    h_hid_MouseState(&m); CHECK(!m.attributes && !h_hid_MouseStates(all, 4) && dm_mouse_wanted(), "no mouse yet, but the game looks for one");
+    dm_mouse(30, -10, 1 | 8); motion_now += 16 * MS; h_hid_MouseState(&m);
+    CHECK(m.attributes == 2 && m.x == 670 && m.y == 350 && m.dx == 30 && m.dy == -10 && m.buttons == (1 | 16), "moved, left and back held");
+    CHECK(!(buttons_of(0, STYLE_FULLKEY) & DM_BTN_R), "its button is not the controller's");
+    dm_mouse(5000, 0, 0); motion_now += 16 * MS; CHECK(h_hid_MouseStates(all, 4) == 2 && all[0].x == 1279 && all[0].dx == 5000 && !all[0].buttons && all[1].x == 670, "the pointer stops at the edge, the movement goes on");
+    h_hid_KbdState(s); memcpy(&attr, s + 0xc, 4); CHECK(!attr && dm_keyboard_wanted(), "no keyboard yet, but the game looks for one");
+    CHECK(dm_key(30, 1, 1 << 8) && dm_key(42, 1, 1 << 8) && dm_key(103, 1, 1 << 8) && !dm_key(114, 1, 0) && !dm_key(-5, 1, 0), "A, left shift, up; volume down is no key of it");
+    h_hid_KbdState(s); memcpy(&mod, s + 8, 4); memcpy(&attr, s + 0xc, 4);
+    CHECK(attr == 1 && mod == (2 | 1 << 8) && s[0x10] == 0x10 && s[0x10 + 0x52 / 8] == 1 << (0x52 % 8) && s[0x10 + 0xe1 / 8] == 1 << 1, "their usages, shift and caps lock");
+    dm_key(30, 0, 0); h_hid_KbdState(s); CHECK(!s[0x10] && s[0x10 + 0x52 / 8], "one let go"); dm_key(0, 0, 0); h_hid_KbdState(s); CHECK(!s[0x10 + 0x52 / 8] && s[0xc] == 1, "all let go, still connected");
+    int seen[256] = {0}, twice = 0; for (int i = 0; i < 128; i++) twice += KBD_USAGE[i] && seen[KBD_USAGE[i]]++; CHECK(!twice && KBD_USAGE[28] == 0x28 && KBD_USAGE[57] == 0x2c && KBD_USAGE[83] == 0x63 && KBD_USAGE[111] == 0x4c, "every key once");
+    atomic_store(&g_keys_seen, 0);
+}
 int main(void) {
     t_touch_dock();
     t_keyboard();
@@ -941,6 +981,8 @@ int main(void) {
     t_joy_styles();
     t_joy_pair();
     t_cached_pair();
+    t_joy_mouse();
+    t_usb();
     printf("hid players: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

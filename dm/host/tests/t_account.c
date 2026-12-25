@@ -68,6 +68,8 @@ int main(void) {
     }
     // The network service account check of a local account is the account applet's cancellation, ResultCancelledByUser (2124-0001)
     assert(h_acc_TryOpenPre(&h) && h_acc_EnsureNsa(&h) == 0x27c);
+    { Uid only = {{7, 7}}; int all = g_nusers; assert(h_acc_TrySelect(&only, NULL) == (all == 1) && uid_eq(&only, all == 1 ? &g_users[0].uid : &(Uid){0}));   // the only user, or none of several
+      g_nusers = 1; assert(h_acc_TrySelectFor(&only, 0, NULL) && uid_eq(&only, &g_users[0].uid)); g_nusers = 2; assert(!h_acc_TrySelect(&only, NULL) && uid_eq(&only, &(Uid){0})); g_nusers = all; }
     // The next program takes the users this one pushed, once, and only users the front end still has
     assert(!*dm_account_pushed_users());
     int n = -1; UserHandle got[2];

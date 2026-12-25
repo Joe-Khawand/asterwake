@@ -137,6 +137,13 @@ HLE_FORCE("_ZN2nn7account12PopOpenUsersEPiPNS0_10UserHandleEi", "users the progr
 }
 // Octopath Traveler 0 imports it with oe::ExecuteProgram
 HLE_FORCE("_ZN2nn7account13PushOpenUsersEv", "hand the open users to the next program", void, h_acc_PushOpen, void) { g_pushed = g_open; }
+// The one user a console has, without asking; with several there is none, and the game shows the selector (SwitchBrew, acc TrySelectUserWithoutInteraction; libnx acc.h). Returns whether there is one.
+// ponytail: the setting that the user must be linked to a Nintendo Account is not looked at, its place in the settings is not public
+static unsigned select_only(Uid *out) { users(); *out = g_nusers == 1 ? g_users[0].uid : (Uid){0}; return g_nusers == 1; }
+HLE_FORCE("_ZN2nn7account23TrySelectUserImplicitlyEPNS0_3UidERKNS0_29ImplicitUserSelectionSettingsE", "the only user, without asking (returns bool)", unsigned, h_acc_TrySelect, Uid *out, const void *settings) { (void)settings; return select_only(out); }
+HLE_FORCE("_ZN2nn7account23TrySelectUserImplicitlyEPNS0_3UidENS0_20UserSelectionPurposeERKNS0_29ImplicitUserSelectionSettingsE", "the only user, without asking (returns bool)", unsigned, h_acc_TrySelectFor, Uid *out, int purpose, const void *settings) {
+    (void)purpose; (void)settings; return select_only(out);
+}
 HLE_FORCE("_ZN2nn7account22TryOpenPreselectedUserEPNS0_10UserHandleE", "user preselected at launch: DM_USER (returns bool)", unsigned, h_acc_TryOpenPre, UserHandle *h) {
     users(); handle_set(h, &g_users[g_def].uid); return 1;
 }
