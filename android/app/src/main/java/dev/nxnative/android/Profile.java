@@ -214,7 +214,10 @@ final class Profile {
         return false;
     }
 
-    private static File[] packDirs(String id) { return packs == null ? null : packs.listFiles((d, n) -> n.equals(id) || n.startsWith(id + "-")); }
+    private static final Map<String, File> chosen = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The pack that a game's settings or its start are about: of() reads that one alone, whatever other versions of the game are prepared, and wherever it is */
+    static void pack(String id, String dir) { if (id == null) return; if (dir == null || dir.isEmpty()) chosen.remove(id); else chosen.put(id, new File(dir)); }
+    private static File[] packDirs(String id) { File one = chosen.get(id); return one != null ? new File[] {one} : packs == null ? null : packs.listFiles((d, n) -> n.equals(id) || n.startsWith(id + "-")); }
 
     VersionExtras extras;   // a game without a profile written by hand: the choices only its exact version has, null when it has none
 

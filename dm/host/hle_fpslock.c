@@ -731,10 +731,11 @@ static int sead_step_on(void) {
 // DM_SEAD_STEP=rate: the measured rate in place of whole steps (sead_rate above), at the same places. The launcher passes it with a limit of 45 or 40, which no whole step holds, and
 // only for builds known to step their world by the rate alone
 static int sead_step_measured(void) {
-    static int en = -1;
-    if (en < 0) { const char *e = getenv("DM_SEAD_STEP"); en = e && !strcmp(e, "rate"); }
-    return en;
+    static _Atomic int en = -1; int v = en;
+    if (v < 0) { const char *e = getenv("DM_SEAD_STEP"); en = v = e && !strcmp(e, "rate"); }
+    return v;
 }
+static int sead_rate_gated(void) { return gate_obs_present(OBS_SEAD_RATE) || (sead_step_measured() && (gate_obs_present(OBS_SEAD_STEP) || gate_obs_present(OBS_SEAD_JOIN))); }   // a gate measures the rate, and holds the interval itself
 static void sead_join_rate(uint64_t *r, int param, struct timespec now) {   // the join has the interval and the rate in the controller's fields, not in registers
     int c = param & 31, field = (param >> 5 & 0xff) * 4, rate = (param >> 13 & 0xff) * 4; int32_t k;
     if (c > 28 || !field || !rate || !rd(r[c] + field, &k, sizeof k) || k < 1 || k > 8) return;
@@ -945,7 +946,7 @@ int dm_fps_cap_get(void) {
 // above its floor (a slower base does not slow the game), where a game held by the limiter alone steps as it would at that rate
 int nxhost_fps_decoupled(void) {
     pthread_once(&g_found, lock_find);
-    return PLAT_ANDROID && (gate_obs_present(OBS_SEAD_RATE) || sead_step_measured()) && sead_rate_on();   // live: the in-game panel may turn it off
+    return PLAT_ANDROID && sead_rate_gated() && sead_rate_on();   // live: the in-game panel may turn it off
 }
 // The limiter's schedule: the time to wait until (0: none) and the next deadline in *next. A deadline more than one period ahead is a lower limit's (the in-game panel raised
 // it, 30 to 60): a new schedule starts. Before, that frame did not wait and each later one moved the deadline a period on while the frames came faster, so it never waited
@@ -1149,7 +1150,7 @@ void dm_fps_lock_tick(void) {
         // Without that gate in the pack (a pack the rewriter made before the profile opted in, or by a build that did not find the site) nothing else holds the pin, and the
         // controller flipped 1 <-> 2 under the host's tick: the 2x speed phases of #207 again. The floor row names the same controller, so the pin is held from here
         // with decoupling off (it cannot be on without the gate)
-        if (!gate_obs_present(OBS_SEAD_RATE)) for (int r = 0; r < nrow; r++) if (rows[r]->kind == MIN_VSYNCS_I32) { uint64_t obj = row_obj(rows[r]); if (obj) sead_pin(obj + rows[r]->field, sead_pin_wanted(0)); }
+        if (!sead_rate_gated()) for (int r = 0; r < nrow; r++) if (rows[r]->kind == MIN_VSYNCS_I32) { uint64_t obj = row_obj(rows[r]); if (obj) sead_pin(obj + rows[r]->field, sead_pin_wanted(0)); }
         return;
     }
     // The cap at start (DM_FPS_TARGET: the Android panel's saved cap, env.txt; or the profile) may be one this game cannot hold: 15 on Donkey Kong Bananza, whose controller goes to

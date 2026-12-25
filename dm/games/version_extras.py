@@ -80,7 +80,7 @@ def make():
             variants = ','.join(f'{r[0]}={label.strip()}' for r in g.values('variant') if main in patches(g).get('VARIANT_CUTS', {}).get(r[0], {}) for label in (r[2] if len(r) > 2 else r[0]).split('|'))
             cheat = next((p.read_text(encoding='utf-8') for p in g.cheats() if p.stem == main[:16].upper()), '')
             row = [main, res, '1' if named('drs_ctl') else '', scenes(g), variants, module + '|' + ','.join(r[0] for r in g.values('aspect')) if module and g.values('aspect') else '',
-                   '1' if ['sead'] in g.values('fps_decouple') else '', start(g, main)]
+                   '1' if ['sead'] in g.values('fps_decouple') else '', start(g, main), 'DM_AV1_DAV1D_FP=1' if ['dav1d'] in g.values('av1_decoder') else '']   # (films the phone's decoder drops pictures of)
             if any(row[1:]) or cheat: rows.append((g.get('name', g.id), row, cheat))
     py = ['# Made by dm/games/version_extras.py from the games\' patches.py: do not edit. The observation gates of choices only one build has, by the module\'s NSO build ID:',
           '# (offset, gate number and parameter, the instruction there, what it is). patch_nso.py places them for a game that is prepared without its profile', 'GATES = {']

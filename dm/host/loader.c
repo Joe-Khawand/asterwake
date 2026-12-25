@@ -862,7 +862,7 @@ static void variant_apply(module_t *m) {
     const char *v = getenv("DM_PATCH_VARIANT"); int r = variant_row(m->build_id, v);
     if (r < 0) return;
     unsigned a = k_vcut[r].first, z = a + k_vcut[r].n, had = 0;
-    uint64_t end = (m->text_end + 0x3FFF) & ~0x3FFFull; if (m->ro_off && m->ro_off < end) end = m->ro_off;   // the padding after the text is sealed with it, and variants have code there
+    uint64_t end = (m->text_end + 0x3FFF) & ~0x3FFFull; if (m->ro_off && m->ro_off < end) end = m->ro_off; if (m->key_page_off && m->key_page_off < end) end = m->key_page_off; if (end > m->size) end = m->size;   // the padding after the text is sealed with it, and variants have code there
     for (unsigned i = a; i < z; i++) {
         uint32_t cur;
         if ((uint64_t)w[i].off + 4 > end) { LOG("[RED] variant %s: main+%#x is outside main's text; the game runs without it", v, w[i].off); return; }

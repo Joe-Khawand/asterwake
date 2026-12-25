@@ -84,7 +84,7 @@ class Wiring(unittest.TestCase):
 
     def test_start_and_settings(self):
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode))', act)   # Console mode moves the start window onto a row of its mode (Profile.inMode)
+        self.assertIn('prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), prof.generated ? -1 : opMode))', act)   # Console mode moves the start window onto a row of its mode (Profile.inMode)
         self.assertIn('SceneRes.overlay(pack.scenes, packDir, rp.id)', act)
         self.assertLess(act.index('SceneRes.envLine(ov)'), act.index('env.addAll(user);'), "the player's own DM_ROMFS_OVERLAY line comes later and wins")
         gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
