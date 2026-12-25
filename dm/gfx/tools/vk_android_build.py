@@ -36,7 +36,7 @@
 #   and a key the package does not hold stops the build before any translation (locate)
 # Output: dmsh_vk.lib (the library), index.json (the same reflection as JSON, for tools), inputs.tsv (game and profile inputs, as the Apple libraries' stamp),
 #   _vk_build.json (each key's status), and a summary on stdout: counts, failure reasons, what the device must support
-import ast, collections, concurrent.futures as cf, ctypes, gc, hashlib, heapq, json, mmap, os, re, shutil, stat, struct, subprocess, sys, tempfile, threading, time
+import ast, collections, concurrent.futures as cf, ctypes, gc, hashlib, heapq, itertools, json, mmap, os, re, shutil, stat, struct, subprocess, sys, tempfile, threading, time
 START = time.monotonic()
 HERE = os.path.dirname(os.path.abspath(__file__)); GFX = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -1200,8 +1200,50 @@ def fold_push_offsets(code, c1, layout):
     return code if out is None else out
 
 
+TWINS = {}   # shader → the shaders of this run whose translation is the same but for their names (share_twins): run_batch writes their results with its own
+
+
+def twin_sig(key):
+    """What key's result is made from: its translation job (job_for) without its name, its code and, for a vertex shader, the outputs finish() pads. None for a shader that
+    is always translated itself: the stages and tables whose steps look a shader up by its key (finish: domain and mesh programs, a mesh program's pixel shaders, DUAL_WANT)"""
+    stage = STAGE_OF[key]
+    if stage not in ('vs', 'ps', 'gs', 'cs') or key in DUAL_WANT or key in MESH_PRIM or key in MESH_SHARED: return None
+    job, _ = NS['job_for'](key, loc[key][0], _rec(*loc[key]), w)
+    with open(job['code'], 'rb') as f: code = f.read()
+    os.unlink(job['code'])
+    pads = sorted(set().union(*[PS_INPUTS.get(p, ()) for p in PAIRS.get(key, ())])) if stage == 'vs' else None
+    return hashlib.sha256(json.dumps([{**job, 'key': '', 'code': ''}, pads], sort_keys=True).encode() + code).digest()
+
+
+def share_twins(ks):
+    """The shaders of ks to translate: one of each group of twins, the others in TWINS under it. Metroid Prime 4's material packs name 267,893 shaders of 77,226 programs"""
+    first, out, n = {}, [], 0
+    for i, k in enumerate(ks, 1):
+        stage(f'looking for shaders that are the same: {i:,} of {len(ks):,}', 0.5)
+        sig = twin_sig(k)
+        f = first.setdefault(sig, k) if sig else k
+        if f == k: out.append(k)
+        else: TWINS.setdefault(f, []).append(k); n += 1
+    if n: print(f'{n} of {len(ks)} shaders are the same programs under other names: translated once', flush=True)
+    return out
+
+
+def with_twins(batch): return len(batch) + sum(len(TWINS.get(k, ())) for k in batch)
+
+
+def write_twins(key, r):
+    """The result r (fin: status ok) of key written for its twins too, not yet on storage → [(temporary file, twin)] for sync_results"""
+    refl, modules = r; out = []
+    for t in TWINS.get(key, ()):
+        name, k = loc[t]
+        if key in PS_INPUTS: PS_INPUTS[t] = PS_INPUTS[key]
+        out.append((write_result(t, 'ok', '', ({**refl, 'key': t, 'source': f'{name}#{k}', 'pc_paired': pc_of[t]}, modules),
+                                 PS_INPUTS.get(t) if STAGE_OF[t] != 'vs' else None, sync=False), t))
+    return out
+
+
 def run_batch(batch, count=True):
-    """Translate a batch of shaders in one translator call, finish each (fin) and write its result file (count: they are in the progress's total)"""
+    """Translate a batch of shaders in one translator call, finish each (fin) and write its result file and its twins' (count: they are in the progress's total)"""
     bd = tempfile.mkdtemp(prefix='b_', dir=w); jobs, c1s = {}, {}
     for key in batch:
         name, k = loc[key]
@@ -1225,14 +1267,21 @@ def run_batch(batch, count=True):
     if r.returncode not in (0, 1):   # the translator itself failed (killed, crashed): nothing of this batch is a result
         shutil.rmtree(bd, ignore_errors=True)
         raise RuntimeError(f'translator exit code {r.returncode} on {len(batch)} shaders from {batch[0]}: ' + (r.stderr.strip().splitlines() or [''])[-1][:200])
+    shared, alone = [], []
     for key in batch:
         if stopped(): break   # a worker told to stop (Pool.close): the shaders left have no result, a rerun translates them
         res = fin(key, bd, jobs[key], c1s[key], xerr)
         if res[1] == 'translation failed' and key not in xerr: continue   # neither a module nor the translator's reason: not a result (a rerun translates it again)
         write_result(key, *res[1:], PS_INPUTS.get(key) if STAGE_OF[key] != 'vs' else None,
                      arch={None: 'Maxwell', 'sm86': 'Ampere'}.get(jobs[key].get('arch'), '?') if res[1] != 'ok' else None)
+        if res[1] == 'ok': shared += write_twins(key, res[3])
+        else: alone += TWINS.get(key, ())   # a failure names its shader: each has its own
+    sync_results(shared)
     shutil.rmtree(bd, ignore_errors=True)
-    if count: progress('translate', len(batch))
+    for i in range(0, len(alone), BATCH):
+        if stopped(): break
+        run_batch(alone[i:i + BATCH], False)
+    if count: progress('translate', with_twins(batch))
 
 
 # ---- worker interpreters (DMSH_VK_PROCS): the phone's app may not start programs or fork (android/ONDEVICE.md, No subprocesses), and the Python half holds the GIL, so
@@ -1240,7 +1289,7 @@ def run_batch(batch, count=True):
 # does, up to here (the same profile, tables and answers; no translator check, the parent made it), then serves batches: the parent's Pool sends each batch with every
 # shader's package record ([file, record, offset, length]: the worker reads it from its own descriptor) and, for vertex shaders, the inputs of their pixel shaders
 # (PS_INPUTS, which the parent takes from the result files as before); a worker writes the result files as a thread here does, so the library is the same.
-# Messages are JSON strings: jobs [n, batch, {key: [file, record, offset, length]}, {pixel shader: inputs} or None]; results ['ready' | 'ok' | 'stopped' | 'err' | 'fail', n, text]
+# Messages are JSON strings: jobs [n, batch, {key: [file, record, offset, length]}, {pixel shader: inputs} or None, {key: its twins}]; results ['ready' | 'ok' | 'stopped' | 'err' | 'fail', n, text]
 class Stop(Exception):
     """The parent asked the workers to stop (Pool.close): raised in a worker that waits for the translator gate"""
 
@@ -1285,10 +1334,11 @@ if WORKER:
             while not stopped():
                 try: item = jobs.get(timeout=1)
                 except QueueEmpty: continue
-                n, batch, where, ps_in = json.loads(item)
+                n, batch, where, ps_in, twins = json.loads(item)
                 try:
                     for key, (name, k, off, ln) in where.items(): loc[key] = (name, k); at[(name, k)] = (off, ln)
                     if ps_in: PS_INPUTS.update((p, set(v)) for p, v in ps_in.items())
+                    TWINS.update(twins)
                     run_batch(batch, count=False)
                     gc.collect()   # WORKER_RUN switched the collector off: a cycle in one shader's objects must not outlive its batch (8.8 GB with Mario Kart World's vertex shaders)
                     results.put(worker_message('stopped' if stopped() else 'ok', n))
@@ -1546,13 +1596,13 @@ class Pool:
 
     def submit(self, b):
         """Send batch b to the workers (a vertex shaders' batch with the inputs of their pixel shaders) → its number"""
-        where = {}
-        for k in b:
+        where, twins = {}, {k: TWINS[k] for k in b if k in TWINS}
+        for k in itertools.chain(b, *twins.values()):
             name, i = loc[k]; offs = packs[name][1]
             where[k] = [name, i, offs[i], offs[i + 1] - offs[i]]
-        ps_in = {p: sorted(PS_INPUTS[p]) for k in b for p in PAIRS.get(k, ()) if p in PS_INPUTS} if STAGE_OF[b[0]] == 'vs' else None
+        ps_in = {p: sorted(PS_INPUTS[p]) for k in where for p in PAIRS.get(k, ()) if p in PS_INPUTS} if STAGE_OF[b[0]] == 'vs' else None   # (its twins' too: a failure leaves them on their own)
         n = self.sent; self.sent += 1; self.out[n] = b
-        self.jobs.put(json.dumps([n, b, where, ps_in]))
+        self.jobs.put(json.dumps([n, b, where, ps_in, twins]))
         return n
 
     def wait(self, mine=None):
@@ -1575,7 +1625,7 @@ class Pool:
         while sent < min(len(batches), 2 * self.n * self.t): mine.add(self.submit(batches[sent])); sent += 1
         for _ in batches:
             b = self.wait(mine)
-            if count: progress('translate', len(b))
+            if count: progress('translate', with_twins(b))
             if sent < len(batches): mine.add(self.submit(batches[sent])); sent += 1
 
     def close(self):
@@ -1671,7 +1721,7 @@ def translate_keys(ks, count=True):
         if _phase and STAGE_OF[_phase[0]] == 'vs':
             stage('reading what the pixel shaders take from the vertex shaders')
             pixel_inputs(_phase)
-        batches = phase_batches(_phase, BATCH, PROCS)
+        batches = phase_batches(share_twins(_phase), BATCH, PROCS)
         if not batches: continue
         pool = pool_for(len(batches))
         if pool: pool.run(batches, count); continue

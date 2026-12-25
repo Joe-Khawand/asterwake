@@ -693,9 +693,12 @@ class ScanFile(unittest.TestCase):
         with mock.patch.dict(os.environ, {'DM_SPLIT_NVN': ''}): progs, short = ss.generic_programs(zstd.compress(record(self.prog)) * 50, '/many')
         self.assertEqual((len(progs), short), (100, None)); self.assertEqual(len({id(b) for p in progs for b in p[2:]}), 4)
 
-    def test_a_real_stream_cut_far_in_is_still_said(self):
-        cut = zlib.compress(junk(0x30000, 9) + record(self.prog))[:0x28000]   # more than GEN_SNIFF decodes and shows no program: no chance match
-        self.assertIn('ends before its end', ss.generic_programs(cut, '/cut', whole=True)[1] or '')
+    def test_only_a_cut_stream_that_is_one_is_said(self):
+        far = zlib.compress(junk(0x30000, 9) + record(self.prog))[:0x28000]   # more than GEN_SNIFF decodes and shows no program
+        self.assertIn('ends before its end', ss.generic_programs(far, '/cut', whole=True)[1] or '')
+        self.assertIsNone(ss.generic_programs(b'\1\2\3' + far, '/code', whole=True)[1])   # inside a buffer: a chance match in a program's code
+        shows = zlib.compress(record(self.prog) + junk(0x30000, 9))[:0x28000]
+        self.assertIn('ends before its end', ss.generic_programs(b'\1\2\3' + shows, '/shows', whole=True)[1] or '')
 
     def test_file_no_reader_takes(self):
         d = junk(200) + zstd.compress(record(self.prog)) + junk(200, 6)

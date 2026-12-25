@@ -752,6 +752,12 @@ public final class PackService extends Service {
                     j.stepState("shaders", "pending");
                     j.stepState("pack", "pending");
                 }
+                if (p != null && p.generated && p.unreadable > 0 && !p.reader.equals(BuildConfig.NX_COMMIT) && !j.codeOnly() && j.next() >= Job.SHADERS) {
+                    stepLog(j, "an older app version left " + p.unreadable + " file(s) out of the shader search: this one tries them before it goes on");
+                    j.stepState("split", "pending");
+                    j.stepState("shaders", "pending");
+                    j.stepState("pack", "pending");
+                }
             }
             if (j.needsPublishedGpuPass(this)) {
                 // A completed import may predate offline compute preparation. Its translator
