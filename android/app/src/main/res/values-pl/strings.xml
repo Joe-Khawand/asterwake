@@ -1863,7 +1863,7 @@
     <string name="update_wrong_game">Ten plik nie jest grą, do której należy aktualizacja. Aktualizacja jest dla: %1$s. Wybierz plik tej gry.</string>
     <string name="game_with_id">gra spoza twojej listy (%1$s)</string>
     <string name="dlc_other_folder">To DLC do gry %1$s, ale plik gry jest w innym folderze. Umieść oba pliki w tym samym folderze i dodaj ten ponownie.</string>
-    <string name="update_added">%2$s – dodano do gry %1$s. Przygotuj ją, kiedy chcesz: do tego czasu możesz grać w obecną wersję. Zapisy zostaną.</string>
+    <string name="update_added">%2$s – dodano do gry %1$s, trwa przygotowanie w tle. Do tego czasu możesz grać w obecną wersję. Zapisy zostaną.</string>
     <string name="update_added_first">%2$s – dodano do gry %1$s. Zostaną przygotowane razem.</string>
     <string name="update_not_newer">Gra %1$s używa już tej lub nowszej aktualizacji, więc nic się nie zmienia.</string>
     <string name="dlc_added">Gra %1$s ma teraz to DLC. Pojawi się w grze przy następnym uruchomieniu. Zapisy zostaną.</string>

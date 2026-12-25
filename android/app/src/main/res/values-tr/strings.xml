@@ -1847,7 +1847,7 @@
     <string name="update_wrong_game">Bu dosya, güncellemenin ait olduğu oyun değil. Güncelleme şunun için: %1$s. O oyunun dosyasını seç.</string>
     <string name="game_with_id">listende olmayan bir oyun (%1$s)</string>
     <string name="dlc_other_folder">Bu DLC %1$s için, ama oyunun dosyası başka bir klasörde. İki dosyayı aynı klasöre koy, sonra bunu yeniden ekle.</string>
-    <string name="update_added">%2$s, %1$s oyununa eklendi. İstediğin zaman hazırla: bitene kadar elindeki sürümü oynayabilirsin. Kayıtların kalır.</string>
+    <string name="update_added">%2$s, %1$s oyununa eklendi ve arka planda hazırlanıyor. Bitene kadar elindeki sürümü oynayabilirsin. Kayıtların kalır.</string>
     <string name="update_added_first">%2$s, %1$s oyununa eklendi. İkisi birlikte hazırlanır.</string>
     <string name="update_not_newer">%1$s zaten bu güncellemeyi ya da daha yenisini kullanıyor, hiçbir şey değişmez.</string>
     <string name="dlc_added">%1$s artık bu DLC\'ye sahip. Oyunu bir sonraki başlatışında içinde olacak. Kayıtların kalır.</string>

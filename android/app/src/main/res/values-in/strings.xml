@@ -1838,7 +1838,7 @@
     <string name="update_wrong_game">File itu bukan game untuk pembaruan ini. Pembaruan ini milik %1$s: pilih file game tersebut.</string>
     <string name="game_with_id">game yang tidak ada di daftarmu (%1$s)</string>
     <string name="dlc_other_folder">Ini DLC untuk %1$s, tetapi file game-nya ada di folder lain. Taruh kedua file di folder yang sama, lalu tambahkan lagi file ini.</string>
-    <string name="update_added">%2$s ditambahkan ke %1$s. Siapkan kapan saja: sampai selesai, kamu bisa memainkan versi yang ada. Data simpananmu tetap ada.</string>
+    <string name="update_added">%2$s ditambahkan ke %1$s dan disiapkan di latar belakang. Sampai selesai, kamu bisa memainkan versi yang ada. Data simpananmu tetap ada.</string>
     <string name="update_added_first">%2$s ditambahkan ke %1$s. Keduanya disiapkan bersama.</string>
     <string name="update_not_newer">%1$s sudah memakai pembaruan ini atau yang lebih baru, jadi tidak ada yang berubah.</string>
     <string name="dlc_added">%1$s sekarang punya DLC ini. DLC ada di game saat kamu memulainya lagi. Data simpananmu tetap ada.</string>

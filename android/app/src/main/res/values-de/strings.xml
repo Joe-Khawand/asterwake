@@ -1847,7 +1847,7 @@
     <string name="update_wrong_game">Diese Datei ist nicht das Spiel, für das dieses Update ist. Das Update gehört zu %1$s: Wähle die Datei dieses Spiels.</string>
     <string name="game_with_id">einem Spiel, das nicht in deiner Liste ist (%1$s)</string>
     <string name="dlc_other_folder">Das ist DLC für %1$s, aber die Datei des Spiels liegt in einem anderen Ordner. Lege beide Dateien in denselben Ordner und füge diese dann noch einmal hinzu.</string>
-    <string name="update_added">%2$s wurde zu %1$s hinzugefügt. Bereite es vor, wann du möchtest: Bis es fertig ist, kannst du deine jetzige Version spielen. Deine Spielstände bleiben erhalten.</string>
+    <string name="update_added">%2$s wurde zu %1$s hinzugefügt und wird im Hintergrund vorbereitet. Bis es fertig ist, kannst du deine jetzige Version spielen. Deine Spielstände bleiben erhalten.</string>
     <string name="update_added_first">%2$s wurde zu %1$s hinzugefügt. Beides wird zusammen vorbereitet.</string>
     <string name="update_not_newer">%1$s läuft schon mit diesem oder einem neueren Update, es ändert sich also nichts.</string>
     <string name="dlc_added">%1$s hat jetzt diesen DLC. Er ist beim nächsten Start im Spiel. Deine Spielstände bleiben erhalten.</string>

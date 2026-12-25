@@ -12,7 +12,7 @@ final class PartText {
         if (update >= 0) {
             if (played < 0) return Words.s("update_added_first", "%2$s was added to %1$s. Both are prepared together.", name, updateName);
             if (update <= played) return Words.s("update_not_newer", "%1$s already plays this update or a newer one, so nothing changes.", name);
-            return Words.s("update_added", "%2$s was added to %1$s. Prepare it when you like: until it is done you can play the version you have. Your saves stay.", name, updateName);
+            return Words.s("update_added", "%2$s was added to %1$s and is prepared in the background. Until that is done you can play the version you have. Your saves stay.", name, updateName);
         }
         if (needs > newest) return Words.s("dlc_needs_update", "This DLC for %1$s needs a newer update of the game. Add that update and prepare it, and the DLC is there.", name);
         if (needs > played && played >= 0) return Words.s("dlc_needs_prepare", "This DLC for %1$s needs the update that is already added but not prepared yet. Prepare the update to use it.", name);

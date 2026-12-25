@@ -1948,7 +1948,7 @@
     <string name="update_wrong_game">That file is not the game this update is for. The update belongs to %1$s: pick that game\'s file.</string>
     <string name="game_with_id">a game that is not in your list (%1$s)</string>
     <string name="dlc_other_folder">This is DLC for %1$s, but the game\'s file is in another folder. Put both files into the same folder, then add this one again.</string>
-    <string name="update_added">%2$s was added to %1$s. Prepare it when you like: until it is done you can play the version you have. Your saves stay.</string>
+    <string name="update_added">%2$s was added to %1$s and is prepared in the background. Until that is done you can play the version you have. Your saves stay.</string>
     <string name="update_added_first">%2$s was added to %1$s. Both are prepared together.</string>
     <string name="update_not_newer">%1$s already plays this update or a newer one, so nothing changes.</string>
     <string name="dlc_added">%1$s now has this DLC. It is in the game the next time you start it. Your saves stay.</string>

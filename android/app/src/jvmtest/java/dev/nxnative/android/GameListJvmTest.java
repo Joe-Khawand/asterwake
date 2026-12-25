@@ -689,14 +689,14 @@ public final class GameListJvmTest {
             PartText.added("Game", "Update 1.2", 131072, 0, 0, 131072), PartText.added("Game", "Update 1.2", 131072, 0, -1, 131072),
             PartText.added("Game", "Update 1.1", 65536, 0, 131072, 131072), PartText.added("Game", null, -1, 131072, 0, 0),
             PartText.added("Game", null, -1, 131072, 0, 131072), PartText.added("Game", null, -1, 65536, 65536, 131072), PartText.added("Game", null, -1, 131072, -1, 131072)};
-        String[] want = {"Prepare it when you like", "prepared together", "nothing changes", "needs a newer update", "not prepared yet", "now has this DLC", "now has this DLC"};
+        String[] want = {"prepared in the background", "prepared together", "nothing changes", "needs a newer update", "not prepared yet", "now has this DLC", "now has this DLC"};
         boolean[] offer = {true, true, false, false, true, false, false};
         long[][] a = {{131072, 0, 0, 131072}, {131072, 0, -1, 131072}, {65536, 0, 131072, 131072}, {-1, 131072, 0, 0}, {-1, 131072, 0, 131072}, {-1, 65536, 65536, 131072}, {-1, 131072, -1, 131072}};
         for (int i = 0; i < want.length; i++) {
             check(said[i].contains(want[i]) && said[i].contains("Game"), i + ": " + said[i]);
             check(PartText.offers(a[i][0], a[i][1], a[i][2], a[i][3]) == offer[i], i + ": offers");
         }
-        check(said[0].startsWith("Update 1.2 was added to Game."), said[0]);
+        check(said[0].startsWith("Update 1.2 was added to Game and"), said[0]);
     }
 
     static void buildCheck(File repo, File run, String python) throws Exception {

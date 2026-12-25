@@ -1840,7 +1840,7 @@
     <string name="update_wrong_game">該檔案不是此更新對應的遊戲。此更新屬於 %1$s：請選擇該遊戲的檔案。</string>
     <string name="game_with_id">不在清單中的遊戲（%1$s）</string>
     <string name="dlc_other_folder">這是 %1$s 的 DLC，但遊戲檔案在另一個資料夾中。請把兩個檔案放到同一個資料夾，然後重新加入此檔案。</string>
-    <string name="update_added">%2$s 已加入 %1$s。你可以隨時準備它：完成之前仍可玩現有版本。存檔會保留。</string>
+    <string name="update_added">%2$s 已加入 %1$s，並會在背景準備。完成之前仍可玩現有版本。存檔會保留。</string>
     <string name="update_added_first">%2$s 已加入 %1$s。兩者會一起準備。</string>
     <string name="update_not_newer">%1$s 已在使用此更新或更新的版本，因此沒有變化。</string>
     <string name="dlc_added">%1$s 現在有了此 DLC。下次啟動遊戲時即可使用。存檔會保留。</string>
