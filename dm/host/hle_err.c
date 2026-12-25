@@ -72,3 +72,13 @@ ERR_MORE("_ZN2nn3err9ShowErrorENS_6ResultERKNS0_15ResultBacktraceERKNS0_16Caller
 ERR_MORE("_ZN2nn3err9ShowErrorENS0_9ErrorCodeERKNS0_12ErrorContextE", h_err_CodeCtx, uint64_t, h_err_ShowCode)
 ERR_MORE("_ZN2nn3err9ShowErrorENS0_9ErrorCodeERKNS0_12ErrorContextERKNS0_16CallerIdentifierE", h_err_CodeCtxCaller, uint64_t, h_err_ShowCode)
 ERR_MORE("_ZN2nn3err9ShowErrorENS0_9ErrorCodeERKNS0_16CallerIdentifierE", h_err_CodeCaller, uint64_t, h_err_ShowCode)
+// The windows of the system's own programs, which a game can name too: without an answer the SDK starts them through an applet service nobody opened
+ERR_MORE("_ZN2nn3err15ShowErrorRecordENS_6ResultENS_4time9PosixTimeE", h_err_Record, Result, h_err_ShowError)
+ERR_MORE("_ZN2nn3err15ShowErrorRecordENS0_9ErrorCodeENS_4time9PosixTimeE", h_err_RecordCode, uint64_t, h_err_ShowCode)
+HLE_FORCE("_ZN2nn3err15ShowSystemErrorERKNS0_14SystemErrorArgE", "system error applet: the argument's code, until the player closes it", void, h_err_ShowSystem, const void *arg) {
+    static uint64_t (*code)(const void *); if (!code) code = guest_sym("_ZNK2nn3err14SystemErrorArg12GetErrorCodeEv");
+    if (code) h_err_ShowCode(code(arg)); else LOG("[RED] game asks to show a system error whose code the host cannot read");
+}
+#define ERR_NOTICE(m, id, what) HLE_FORCE(m, what ": not shown, only logged", Result, id, void) { LOG("[RED] game asks to show " what ": not shown"); return RES_OK; }
+ERR_NOTICE("_ZN2nn3err8ShowEulaENS_8settings6system10RegionCodeE", h_err_Eula, "the console's licence agreement")
+ERR_NOTICE("_ZN2nn3err49ShowMinorsProtectionWarningForPlatformRegionChinaERKNS0_48MinorsProtectionWarningForPlatformRegionChinaArgE", h_err_China, "the warning for minors of the console in China")

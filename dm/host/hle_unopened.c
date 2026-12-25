@@ -178,3 +178,8 @@ HLE_FORCE("_ZNK2nn7friends7Profile18GetProfileImageUrlEPNS0_3UrlENS0_9ImageSizeE
     (void)self; if (url) *url = 0; return RES_OK; }
 HLE_FORCE("_ZN2nn3web23ShowOfflineHtmlPageGen0EPNS0_26OfflineHtmlPageReturnValueERKNS0_22ShowOfflineHtmlPageArgE", "a game's own web page, Switch 1 form: not shown, closed at once as with B", Result,
           h_un_webOfflineGen0, void *rv) { LOG("[RED] web::ShowOfflineHtmlPageGen0: the page is not shown, closed as with B"); return WEB_CLOSED(rv); }
+
+// ---------- oe: calls whose service object oe::Initialize would have made ----------
+FAILS("_ZN2nn2oe37CreateAlternativeScreenRecordingLayerEPPNS_2vi5LayerEPNS1_7DisplayEPKNS1_21LayerCreationSettingsE", "a second picture for video recordings (cut): none", h_un_oeRecordingLayer)
+NOTHING("_ZN2nn2oe41SetAlternativeScreenRecordingLayerEnabledEb", "a second picture for video recordings (cut)", h_un_oeRecordingLayerOn)
+NOTHING("_ZN2nn2oe41RestrictPowerOperationForSecureLaunchModeEv", "power button setting: nothing to set", h_un_oeRestrictPower)

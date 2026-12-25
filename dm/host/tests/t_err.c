@@ -7,6 +7,8 @@ int t_err_front(const char *t, const char *x) { assert(waiting == 1); shown++; s
 void dm_thread_native_wait(int entering) { waiting += entering ? 1 : -1; }
 void dm_applet_enter(const char *name) { (void)name; }
 void dm_applet_leave(void) {}
+static uint64_t arg_code(const void *arg) { return *(const uint64_t *)arg; }
+void *guest_sym(const char *n) { return strstr(n, "SystemErrorArg") ? (void *)arg_code : NULL; }
 static void expect(int n, const char *t, const char *x) { assert(!waiting); if (shown != n || strcmp(title, t) || strcmp(text, x)) { printf("FAIL %d '%s' '%s', expected %d '%s' '%s'\n", shown, title, text, n, t, x); exit(1); } }
 int main(void) {
     unsetenv("DM_KEYS"); unsetenv("DM_CTL");
@@ -23,6 +25,7 @@ int main(void) {
     strcpy((char *)arg + 0x814, "More"); h_err_ShowApp(arg); expect(11, "42", "100% broken %s\n\nMore");
     memset(arg + 0x14, 'a', 0x1000); h_err_ShowApp(arg); assert(shown == 12 && strlen(text) == 0x800);   // no terminating 0 anywhere: cut at the fields' ends, and shown once
     arg[0] = 9; h_err_ShowApp(arg); expect(13, "", "");
-    setenv("DM_KEYS", "x", 1); h_err_ShowError(0x7d402); expect(13, "", "");
+    h_err_ShowSystem((uint64_t[]){2162 | 5ull << 32}); expect(14, "2162-0005", ""); h_err_Record(0x7d402, NULL, NULL); expect(15, "2002-1002", "");
+    setenv("DM_KEYS", "x", 1); h_err_ShowError(0x7d402); expect(15, "2002-1002", "");
     puts("PASS: error applet"); return 0;
 }

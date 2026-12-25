@@ -3,7 +3,7 @@
 // HIPC through svcSendSyncRequest; the host has neither. It hands out sessions of its own instead and answers each request in the message buffer, for the services listed in sf_served:
 // success, the output data zeroed, no objects or handles. For olsc that reads as "backup off for every user", so the game leaves the settings alone (main+0x2809c8c asks per user and
 // switches backup off where it is on). Any other service gets the same answer with the caller's output buffers zeroed too, and a red line that names it: refused as sm refuses an unregistered
-// service, the SDK aborts, so one call nobody had replaced ended the game. The file system's own services stay refused (a false success could lose a save); DM_SF_REFUSE=1 refuses them all.
+// service, the SDK aborts, so one call nobody had replaced ended the game. The file system's own services fail every request (fsp_answer: a false success could lose a save); DM_SF_REFUSE=1 refuses them all.
 // The SDK's own client functions are taken over where they reach the kernel (their calls inside sdk go through its PLT): the session manager's CreateNewSession runs natively on
 // DuplicateSession, and ConvertToDomainImpl on QueryPointerBufferSize and ConvertSessionToDomain. DM_SF_TRACE=1 dumps every request.
 // Message layout (Atmosphère / libnx): HIPC header {u16 type, counts of X / A / B / W descriptors; u32 data words, receive list, special header flag}, the special header and descriptors,
@@ -14,7 +14,7 @@
 #include <pthread.h>
 
 #define SF_H0 0xd0000u   // session handles: outside the kernel handle table (0x1000 + slot, 4096 slots, hle_thread.c)
-#define SF_MAX 64
+#define SF_MAX 256
 // A service's own answer to a command: its result, and a kernel handle to copy to the client in *copy (0: none). NULL: success, zeroed output (olsc:u)
 typedef Result (*sf_answer)(unsigned cmd, uint32_t *copy);
 // Duplicate handles share their service object and domain children. Object IDs increase
@@ -91,6 +91,16 @@ HLE_FORCE("_ZN2nn6camera3sdk19CreateCameraContextEPNS_5gsdrv18UniqueNativeHandle
     *out = sf_new("camera", 0, camera_answer); LOGQ(hle, "sf: camera context → host session %#x (no camera)", *out); return RES_OK;
 }
 
+// The file system's services, reached by an nn::fs function the host does not take over. The session itself opens (command 1 of fsp-srv, SetCurrentProcess, has to succeed); everything else
+// is "path not found" (2-1). The SDK hands a game the results 2-0 to 2-999 and ends it on any other (Atmosphère fs_results.hpp HandledByAllProcess, fs_context.cpp), and nothing is ever
+// said to be written that is not. Each command is named once in the log
+static Result fsp_answer(unsigned cmd, uint32_t *copy) {
+    (void)copy; if (cmd == 1) return RES_OK;
+    static uint32_t seen[2048]; uint32_t bit = 1u << (cmd & 31);   // under g_sf_mu
+    if (!(seen[cmd >> 5 & 2047] & bit)) { seen[cmd >> 5 & 2047] |= bit; LOG("[RED] sf: the game's file system asks its service for command %u, which the host does not have: path not found", cmd); }
+    return 2u | 1u << 9;
+}
+
 HLE_FORCE("_ZN2nn2sf4hipc31InitializeHipcServiceResolutionEv", "service name resolution (connects to sm); the host resolves the names it serves itself", Result, h_sf_InitRes, void) { return RES_OK; }
 HLE_FORCE("_ZN2nn2sf4hipc29FinalizeHipcServiceResolutionEv", "service name resolution (sm)", void, h_sf_FinRes, void) {}
 HLE_FORCE("_ZN2nn2sf4hipc20ConnectToHipcServiceEPNS_3svc6HandleEPKc", "connect to a service through sm → a host session for the services the host serves", Result, h_sf_Connect,
@@ -104,11 +114,12 @@ HLE_FORCE("_ZN2nn2sf4hipc20ConnectToHipcServiceEPNS_3svc6HandleEPKc", "connect t
     for (size_t k = 0; k < sizeof sf_served / sizeof *sf_served; k++)
         if (!strncmp(name, sf_served[k], 8)) { *out = sf_new(sf_served[k], 0, NULL); LOGQ(hle, "sf: %s → host session %#x (every request succeeds with zeroed output)", sf_served[k], *out); return RES_OK; }
     const char *refuse = getenv("DM_SF_REFUSE");
-    if (!strncmp(name, "fsp-", 4) || (refuse && atoi(refuse))) {
+    if (refuse && atoi(refuse)) {
         LOG("[RED] sf: the game connects to service %.8s itself, which the host does not serve", name);
         return 0xe15u;   // sm ResultNotRegistered
     }
     char any[9]; snprintf(any, sizeof any, "%.8s", name);
+    if (!strncmp(name, "fsp-", 4)) { *out = sf_new(any, 0, fsp_answer); LOGQ(hle, "sf: %s → host session %#x (every request fails: path not found)", any, *out); return RES_OK; }
     *out = sf_new(any, 0, NULL);
     dm_host_mutex_lock(&g_sf_mu); g_sf[*out - SF_H0].zero = 1; pthread_mutex_unlock(&g_sf_mu);   // the handle is not the caller's yet
     LOG("[RED] sf: the game connects to service %s itself, which the host does not know: every request succeeds with empty output", any);
