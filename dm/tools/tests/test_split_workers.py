@@ -97,6 +97,32 @@ class Workers(unittest.TestCase):
                 self.assertNotIn('BufferError', repr(why))
                 self.assertTrue(why)
 
+    def test_large_packs_of_materials_are_not_held_twice(self):
+        # Metroid Prime 4 on the phone: its packs went to the workers, whose results came back in copies (4.7 GB), because the size was asked for after the pack's reader took the file
+        from test_split_generic import mtrl_pak, nvn2, rfrm, snvn_chunk
+        folder = Path(self.files[0][0]).parent
+        programs = [[nvn2('vs', 1000 + i, 0x40000), nvn2('ps', 2000 + i, 0x40000)] for i in range(16)]   # 8 MB of shaders
+        res = b'RFRM' + bytes(16) + b'MTRL' + bytes(8) + split.zstd_mod().compress(rfrm(b'MTRL', [(b'NVN2', snvn_chunk(programs))]))
+        files = list(self.files)
+        for i in range(6):   # the same materials in every pack
+            path = folder / f'pack{i}.pak.patch'
+            path.write_bytes(mtrl_pak(res) + bytes(2 << 20))
+            files.append((str(path), path.name))
+        seen = []
+        real = split.scan_file
+        with patch.object(split, 'GENERIC', True), patch.object(split, 'scan_file', lambda a, d=None: (seen.append(a[1]), real(a, d))[1]):
+            many, _, said = self.scan(3, files)
+        self.assertNotIn('the file workers stopped', said)
+        self.assertEqual([n for n in seen if n.startswith('pack')], [f'pack{i}.pak.patch' for i in range(6)])   # searched here, by one
+        one, two = (r[1] for r in many[-2:])
+        self.assertEqual(len(one), 32)
+        self.assertTrue(all(one[k][3] is two[k][3] and one[k][2] is two[k][2] for k in one))
+        with patch.object(split, 'GENERIC', True), patch.object(split, 'PREPARE_SCAN', prepare_split.PrepareScan(None, 1, None)):
+            tracemalloc.start()
+            try: split.scan_batch(files[-6:]); peak = tracemalloc.get_traced_memory()[1]
+            finally: tracemalloc.stop()
+        self.assertLess(peak, 40 << 20)   # six packs held file by file: 48 MB before anything is copied
+
     def test_unreadable_file_is_named_once(self):
         bad = Path(self.files[1][0])
         bad.write_bytes(split.zstd_mod().compress(b'BNSH' + bytes(64))[:-9])

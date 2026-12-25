@@ -66,7 +66,7 @@ class FileWorkers:
     """n interpreters that scan batches of loose files (the app's process must not fork). A stop drops the batches not begun and waits for those in hand.
     Whatever the workers cannot do, all of it when they cannot start, is scanned here"""
     def __init__(self, scan, n, setup):
-        self.scan_here = scan
+        self.scan_here, self.ahead = scan, 2 * n
         self.ex = concurrent.futures.InterpreterPoolExecutor(n, initializer=exec, initargs=(WORKER_SETUP, {'setup': pickle.dumps(setup)}))
 
     def __enter__(self): return self
@@ -74,14 +74,18 @@ class FileWorkers:
     def __exit__(self, *exc): self.ex.shutdown(cancel_futures=True)
 
     def scan(self, todo):
-        futures, here, why = {}, [], None
-        for first, jobs in todo:
-            try: futures[self.ex.submit(scan_in_worker, jobs)] = first, jobs
-            except concurrent.futures.BrokenExecutor as e:
-                why = e
-                here.append((first, jobs, [None] * len(jobs)))
-        pending = set(futures)
-        while pending:
+        futures, here, why, todo, pending = {}, [], None, collections.deque(todo), set()
+        while todo or pending:
+            while todo and len(pending) < self.ahead:   # not all at once: results the workers finish before this interpreter takes them would pile up in memory
+                first, jobs = todo.popleft()
+                try: f = self.ex.submit(scan_in_worker, jobs)
+                except concurrent.futures.BrokenExecutor as e:
+                    why = e
+                    here.append((first, jobs, [None] * len(jobs)))
+                    continue
+                futures[f] = first, jobs
+                pending.add(f)
+            if not pending: break
             finished, pending = concurrent.futures.wait(pending, timeout=0.5, return_when=concurrent.futures.FIRST_COMPLETED)
             for f in finished:
                 first, jobs = futures.pop(f)
@@ -94,7 +98,10 @@ class FileWorkers:
                 self.scan_here.hits += hits
                 if None in results: here.append((first, jobs, results))
                 else: yield first, results
+                f = results = None
+            finished = None
             yield None
+        self.ex.shutdown()   # the workers' memory goes back before the large files, which are scanned here
         if why: print(f'split: the file workers stopped ({type(why).__name__}: {str(why)[:200]}); the rest is scanned by one', flush=True)
         for first, jobs, results in here:
             yield first, [r if r is not None else self.scan_here.batch([job])[0] for job, r in zip(jobs, results)]
