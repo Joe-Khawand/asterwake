@@ -168,7 +168,8 @@ final class TextInput {
             }
             return false;
         });
-        if (d.getWindow() != null) d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        // the keyboard's own editor covers the box: a refused name's reason or "Really?" would never be seen, so there the box comes first and a tap on the field opens the keyboard
+        if (d.getWindow() != null) d.getWindow().setSoftInputMode(low ? WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN : WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         r.dialog = d;
         d.show();
     }
