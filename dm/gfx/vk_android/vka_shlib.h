@@ -65,8 +65,10 @@ void vka_shlib_device_subgroup_ops(uint32_t ops);
 // binding, c1 offset), its binding records, its c1 bytes, and each module record (offset zeroed) with its bytes as stored. Two libraries give the same number for an entry
 // whose shader is byte for byte the same, wherever it lies in each file and whatever their headers say (a restamped library, a delta update's reused entries); never 0
 uint64_t vka_shlib_entry_hash(const vka_shlib *L, const dmsh_vk_entry *e);
-// The first entry of L that is e's shader under another key: the same entry but for its key, the same bindings and c1 bytes, and modules at the same place in the file, where
-// the library's writer puts equal ones (vk_android_build.py write_library; a library made before that has none). e itself when there is none. e: an entry of L's table
+// The first entry of L that is e's shader under another key: a vertex or pixel shader, the same entry but for its key, the same bindings, and c1 bytes and modules at the same
+// place in the file, where the library's writer puts equal ones (vk_android_build.py write_library; a library made before that has none), so only the tables are read. e itself
+// when there is none, and before vka_shlib_find_same looked (once, for a library opened from its file). e: an entry of L's table
+void vka_shlib_find_same(vka_shlib *L);
 const dmsh_vk_entry *vka_shlib_same(const vka_shlib *L, const dmsh_vk_entry *e);
 // A header string (chain, vk_chain, game, inputs: 16 bytes NUL padded) as a C string
 void vka_shlib_str(const char field[16], char out[17]);

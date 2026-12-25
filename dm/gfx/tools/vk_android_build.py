@@ -870,9 +870,9 @@ def write_library(results, release=None, checkpoint=None):
     entries, binds, mods = bytearray(), bytearray(), bytearray(); pieces = []; blen = 0
     nb = nm = 0
     alike = collections.Counter((size, len(stored)) for _, (_, modules) in ok for _, size, stored, _, _ in modules); at = {}   # only modules of equal sizes are read to compare them
-    def put(b, last=False, size=None):
+    def put(b, last=False, size=None):   # size: a module's; None: c1 bytes, stored once too
         nonlocal blen
-        if size is not None and alike[size, len(b)] > 1:
+        if size is None or alike[size, len(b)] > 1:
             d = hashlib.sha256(stored_bytes(b)).digest()
             if d in at: pieces.append((None, b, last)); return at[d]
             at[d] = blen + -blen % 16

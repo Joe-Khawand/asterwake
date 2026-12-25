@@ -76,14 +76,14 @@ int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *cha
 
 static int entry_same(const vka_shlib *L, const dmsh_vk_entry *a, const dmsh_vk_entry *b) {
     dmsh_vk_entry x = *a, y = *b;
-    x.key = y.key = 0; x.mod = y.mod = 0; x.bind = y.bind = 0; x.c1_off = y.c1_off = 0; x.c1_off_hi = y.c1_off_hi = 0;
-    return !memcmp(&x, &y, sizeof x) && !memcmp(L->mod + a->mod, L->mod + b->mod, a->mod_count * sizeof *L->mod) && !memcmp(L->bind + a->bind, L->bind + b->bind, a->bind_count * sizeof *L->bind)
-        && !memcmp(vka_shlib_c1(L, a), vka_shlib_c1(L, b), a->c1_len);
+    x.key = y.key = 0; x.mod = y.mod = 0; x.bind = y.bind = 0;
+    return !memcmp(&x, &y, sizeof x) && !memcmp(L->mod + a->mod, L->mod + b->mod, a->mod_count * sizeof *L->mod) && !memcmp(L->bind + a->bind, L->bind + b->bind, a->bind_count * sizeof *L->bind);
 }
-static void find_same(vka_shlib *L) {   // L->same, when any two entries are
+void vka_shlib_find_same(vka_shlib *L) {   // L->same, when any two entries are
     uint32_t n = L->h->entry_count, cap = 256, any = 0; while (cap < 2 * (uint64_t)n && cap < 1u << 31) cap *= 2;
     uint32_t *slot = calloc(cap, sizeof *slot), *same = malloc((n + 1ull) * sizeof *same);   // slot: an entry + 1, by the place of its first module
     for (uint32_t i = 0; slot && same && i < n; i++) {
+        same[i] = i; if (L->ent[i].stage != DMSH_VK_STAGE_VS && L->ent[i].stage != DMSH_VK_STAGE_FS) continue;   // (a mesh shader's generated vertex shader has its key)
         uint64_t h = vka_shlib_mod_off(L->mod + L->ent[i].mod) * 0x9E3779B97F4A7C15ull; uint32_t s = (uint32_t)(h >> 32) & (cap - 1);
         while (slot[s] && !entry_same(L, L->ent + slot[s] - 1, L->ent + i)) s = (s + 1) & (cap - 1);
         if (slot[s]) any = 1; else slot[s] = i + 1;
@@ -111,7 +111,6 @@ int vka_shlib_open_file(vka_shlib *L, const char *path, const char *chain, const
     if (!vka_shlib_check(L, p, (size_t)st.st_size, chain, vk_chain, game, abi, err, errn)) { munmap(p, (size_t)st.st_size); return -1; }
     L->mapped = 1;
     L->hash = calloc(L->h->entry_count, sizeof *L->hash);
-    find_same(L);
     return 1;
 }
 int vka_shlib_empty(vka_shlib *L, dmsh_vk_header *h, const char *chain, const char *vk_chain, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *err, size_t errn) {
