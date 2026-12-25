@@ -36,6 +36,9 @@ static int touch_on = -1, may_undock = 1;
 int touch_states(void *out, int max, int n, uint64_t now, int on) { (void)out; (void)max; (void)n; (void)now; touch_on = on; return 0; }
 static int imports_touch; int dm_game_imports(const char *prefix) { return imports_touch && strstr(prefix, "GetTouchScreenState"); }
 int dm_touch_undock(void) { if (may_undock) dm_set_opmode(0); return may_undock; }
+static int range[2][2], ounce;
+void touch_range(int gestures, int w, int h) { range[gestures][0] = w; range[gestures][1] = h; }
+int dm_sdk_ounce(void) { return ounce; }
 int gesture_fill(void *out, int n, uint64_t now) { (void)out; (void)n; (void)now; return 0; }
 void dm_gfx_shot_at(long frame, const char *path) { (void)frame; (void)path; }
 void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }
@@ -60,6 +63,16 @@ static uint64_t buttons_of(uint32_t id, uint32_t style) { NpadState s; fill(&s, 
 static int32_t lx_of(uint32_t id) { NpadState s; fill(&s, id, STYLE_FULLKEY); return s.lx; }
 static void ids(const uint32_t *v, uint64_t n) { h_hid_SetIds(v, n); }
 
+// The range touches and gestures come in: the console's own, or the one the game asks for
+static void t_ranges(void) {
+    h_hid_InitTouch(); h_hid_InitGesture();
+    CHECK(range[0][0] == 1280 && range[0][1] == 720 && range[1][0] == 1280 && range[1][1] == 720, "a Switch 1 program: 1280x720");
+    ounce = 1; h_hid_InitTouch(); h_hid_InitGesture(); ounce = 0;
+    CHECK(range[0][0] == 1920 && range[0][1] == 1080 && range[1][0] == 1920 && range[1][1] == 1080, "a Switch 2 program: 1920x1080");
+    h_hid_InitTouch2(2560, 1440); h_hid_InitGesture2(640, 360);
+    CHECK(range[0][0] == 2560 && range[0][1] == 1440 && range[1][0] == 640 && range[1][1] == 360, "the game's own ranges");
+    h_hid_SetComm(1); CHECK(h_hid_GetComm() == 3, "the communication mode stays the default");
+}
 static void t_slots(void) {
     pad_slots s; memset(&s, 0, sizeof s);
     static char a, b, c, d, b2, kbd;   // controllers stand in as distinct addresses
@@ -920,6 +933,7 @@ int main(void) {
     t_motion_hid();
     t_rec();
     t_fill();
+    t_ranges();
     t_join();
     t_assign();
     t_joy_styles();

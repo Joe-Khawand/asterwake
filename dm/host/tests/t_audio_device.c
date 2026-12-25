@@ -111,6 +111,7 @@ static OSStatus mock_dispose(AudioComponentInstance au) {
 
 uint64_t g_t0_ns; uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
 static struct { const void *key; void *value; } object;
+int dm_sdk_ounce(void) { return 0; }
 void *objmap_get(const void *key) { assert(key == object.key); return object.value; }
 void objmap_put(const void *key, void *value) { assert(!object.key); object.key = key; object.value = value; }
 void *objmap_del(const void *key) { assert(key == object.key); void *value = object.value; object.key = NULL; object.value = NULL; return value; }

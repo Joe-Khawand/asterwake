@@ -5,6 +5,7 @@
 #include <stdint.h>
 typedef struct { uint32_t id; float x, y; } dm_touch;
 void dm_touch_set(const dm_touch *t, int n);
+void touch_range(int gestures, int w, int h);
 int touch_states(void *out, int max, int n, uint64_t now_ns, int on);
 static int touch_fill(void *out, uint64_t now_ns) { touch_states(out, 16, 1, now_ns, 1); int32_t n; memcpy(&n, (uint8_t *)out + 8, 4); return n; }
 static int fails, cases;
@@ -68,6 +69,10 @@ int main(void) {
     OK(touch_states(r, 1, 20, t + 6000000, 1) == 16 && r[15].samp == 5, "16 samples are kept");
     OK(touch_states(r, 1, 1, t + 6100000, 0) == 1 && r[0].samp == 21 && !r[0].n, "docked: an empty sample at once, in the same sequence");
     OK(touch_states(r, 1, 1, t + 6200000, 1) == 1 && r[0].samp == 22 && r[0].n == 1, "undocked: the finger is back, with a higher number");
+    // 9 A Switch 2 game's range: the same finger in 1920x1080, clamped to its edge
+    touch_range(0, 1920, 1080); touch_range(0, 0, 0);
+    dm_touch w[2] = {{0, 0.5f, 0.5f}, {1, 1.0f, 1.0f}}; dm_touch_set(w, 2);
+    expect("in 1920x1080", t + 20000000, 23, 2, (want_pt[]){{13800000, 0, 0, 960, 540}, {13800000, 1, 1, 1919, 1079}});
     printf("== %d checks, %d failed ==\n", cases, fails);
     return fails != 0;
 }

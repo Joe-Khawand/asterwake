@@ -16,6 +16,15 @@ typedef struct aa_out *au_t; typedef int32_t au_status_t;   // an AAudio stream 
 #include <unistd.h>
 
 enum { FMT_PCM16 = 2, STATE_STARTED = 0, STATE_STOPPED = 1, RATE = 48000, RATE_MIN = 8000, RATE_MAX = 96000 };
+// Module 153's errors (SwitchBrew, Error codes)
+#define AUD_RES(d) (153u | (uint32_t)(d) << 9)
+#define AUD_NOT_FOUND AUD_RES(1)
+#define AUD_BAD_RATE AUD_RES(3)
+#define AUD_OUT_OF_RESOURCE AUD_RES(5)
+#define AUD_NO_DEFAULT_IN AUD_RES(6)
+#define AUD_ALREADY_OPEN AUD_RES(9)
+#define AUD_BAD_CHANNELS AUD_RES(10)
+#define AUD_BAD_FORMAT AUD_RES(515)
 enum { BK_NONE, BK_AU, BK_NULL };   // what is consuming an output's queue right now (aout.backend)
 
 // nn::audio::AudioOutBuffer as the SDK lays it out (next, data, buffer size, data size, tag; 40 bytes): the accessors the host does not take over read it at these offsets.
@@ -583,7 +592,12 @@ static Result au_open_at(void *g, void *ev, const char *name, const uint8_t *par
     if (!ch) ch = 2;
     // 0 is the system's default. Games on early SDKs open at another rate (Mega Man Legacy Collection, SDK 3.7: 44.1 kHz): the queue is played at it, the device side converts
     if (!rate) rate = RATE;
-    if (rate < RATE_MIN || rate > RATE_MAX) die("AudioOut sample rate %d not supported (%d to %d Hz)", rate, RATE_MIN, RATE_MAX);
+    if (rate < RATE_MIN || rate > RATE_MAX) { LOG("[RED] AudioOut sample rate %d not supported (%d to %d Hz): the open fails", rate, RATE_MIN, RATE_MAX); return AUD_BAD_RATE; }
+    if (dm_sdk_ounce() && objmap_get(g)) { LOG("[RED] AudioOut %p is already open: the open fails", g); return AUD_ALREADY_OPEN; }   // as the SDK does before it asks the service (22, OpenAudioOut)
+    pthread_mutex_lock(&g_aos_lock);
+    int room = 0; for (int i = 0; i < AOMAX; i++) room |= !g_aos[i];
+    pthread_mutex_unlock(&g_aos_lock);
+    if (!room) { LOG("[RED] more than %d AudioOuts open at once: the open fails", AOMAX); return AUD_OUT_OF_RESOURCE; }   // the SDK's answer when its own list is full (2 long in 22)
     aout *a = calloc(1, sizeof *a); a->rate = rate;
     pthread_mutex_init(&a->m, NULL); a->event = ev; a->ch = ch;
     a->host_out = !lr && name && !strcmp(name, "AudioRenderer");   // aa_open's feeder ring default
@@ -774,7 +788,7 @@ HLE_FORCE("_ZN2nn5audio12ListAudioInsEPNS0_11AudioInInfoEi", "audio input device
 static Result ai_open(const char *name, void *lr) {
     static _Atomic int once; char sb[64];
     if (!atomic_exchange(&once, 1)) LOGQ(audio, "audio input %s: the host has no microphone, the open fails (call site %s)", name ? name : "(default)", site(lr, sb, sizeof sb));
-    return RES_FAIL;
+    return name && *name ? AUD_NOT_FOUND : AUD_NO_DEFAULT_IN;
 }
 HLE_FORCE("_ZN2nn5audio11OpenAudioInEPNS0_7AudioInEPNS_2os11SystemEventEPKcRKNS0_16AudioInParameterE", "connect to the audin service; no microphone on the host: fails",
           Result, h_ai_Open, void *g, void *ev, const char *name, const void *param) { (void)g; (void)ev; (void)param; return ai_open(name, __builtin_return_address(0)); }
@@ -845,7 +859,7 @@ static void os_pcm16(int16_t *out, const void *data, size_t n, int fmt) {
 }
 static Result os_open(void *g, void *ev, const int32_t *fmt, int frames, void *lr) {
     int f = fmt[0], ch = fmt[1], rate = fmt[2];
-    if (!os_format_ok(f, ch, rate) || frames <= 0) { LOG("[RED] OutputStream of sample format %d, %d channels, %d Hz, %d frames: not supported, the open fails", f, ch, rate, frames); return RES_FAIL; }
+    if (!os_format_ok(f, ch, rate) || frames <= 0) { LOG("[RED] OutputStream of sample format %d, %d channels, %d Hz, %d frames: not supported, the open fails", f, ch, rate, frames); return f < OS_PCM8 || f > OS_FLOAT ? AUD_BAD_FORMAT : ch <= 0 ? AUD_BAD_CHANNELS : frames <= 0 ? RES_FAIL : AUD_BAD_RATE; }
     if (!rate) rate = RATE;
     ostream *o = calloc(1, sizeof *o); if (!o) die("OutputStream calloc");
     pthread_mutex_init(&o->m, NULL); o->ch = ch; o->fmt = f; o->cap = frames; o->state = OS_STOPPED; o->format = (os_format){f, ch, rate};

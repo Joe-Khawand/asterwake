@@ -17,6 +17,7 @@ void *dm_bigstack_caller(void *ra) { return ra; }
 #include <time.h>
 __thread _Atomic int dm_host_work;
 uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
+int dm_sdk_ounce(void) { return 0; }
 void *objmap_get(const void *k) { (void)k; return NULL; }
 void objmap_put(const void *k, void *v) { (void)k; (void)v; }
 void *objmap_del(const void *k) { (void)k; return NULL; }
