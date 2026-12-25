@@ -935,6 +935,7 @@ final class Ondevice {
         long resumedAt;
         Job job;
         final java.util.Map<File, Job> gpuQueue = new java.util.LinkedHashMap<>();
+        private String activeSeen;   // the job the service worked on at the last look
         File gpuSent, silentGpu;
         private String placedFor;   // which job (dump and pack) the list was last built for
         private String metaLine;   // the game's version and publisher from its .nup, shown before the state
@@ -1085,9 +1086,19 @@ final class Ondevice {
 
         void refreshQueue() {
             List<String> waiting = PackService.queued(a);
+            String active = PackService.active(a);
+            if (activeSeen != null && !activeSeen.equals(active)) worked(new File(activeSeen));
+            activeSeen = active;
             queueButton.setVisibility(waiting.isEmpty() ? View.GONE : View.VISIBLE);
             String now = waiting + " " + gpuQueue.keySet();
             if (!now.equals(lineSeen)) { lineSeen = now; a.lineChanged(); }
+        }
+
+        /** A preparation that ended made the shader parts too: its game does not wait to have them gone over any more */
+        private void worked(File f) {
+            if (!gpuQueue.containsKey(f)) return;
+            try { if (!Job.read(f).homeGpuPass(a)) gpuQueue.remove(f); }
+            catch (IOException e) { gpuQueue.remove(f); }   // its job is gone
         }
 
         void showQueue() {
