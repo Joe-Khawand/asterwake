@@ -504,7 +504,11 @@ final class GroupsHome extends FrameLayout {
         if (i != null) card.tell(i, line(i), i.ti != null && i.ti.work ? Ondevice.progress() : 0);
     }
 
-    private void ready() { for (int i = 0; i < groups.size(); i++) if (groups.get(i).key.equals("ready")) go(i, groups.get(i).items.get(0), !isInTouchMode()); }
+    /** The card's game on "Getting ready": not the first one there, which may be an update that runs before it */
+    private void ready() {
+        Item shown = working();
+        for (int i = 0; i < groups.size(); i++) if (groups.get(i).key.equals("ready")) go(i, shown != null ? shown : groups.get(i).items.get(0), !isInTouchMode());
+    }
 
     /** The covers' order, asked for in a pop-up. It counts for the group with every game. */
     private void askOrder() {
