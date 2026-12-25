@@ -25,6 +25,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "vka_share.h"
 #include "vka_tstick.h"
 
 typedef struct { uint64_t serial; p_set_rt rt; int has_rt; p_scissor sc; int has_sc; int64_t copy_stride, copy_img_stride; int rc_skip, rc_eval, rc_gpu, rc_cat, cs_skip, copy_skip; uint32_t rc_slot, rc_inv; vka_dstate d; vka_tf_queue tf;
@@ -38,8 +39,13 @@ static qstate g_qs[NQS]; static int g_nqs;
 enum { NSLOT = VKA_NSLOT };
 _Static_assert(NSLOT < 64, "rc_sub_done takes a submission 64 back as done");
 enum { NCHUNK = 32 };
-static struct { VkCommandBuffer cb; uint64_t fence, tick; VkCommandBuffer x[NCHUNK]; } g_slot[NSLOT];   // tick: its latest commit's (free again once it is done)   // x: the command buffers a submission goes on in once it hands its first part to the queue (chunk)
+static struct { VkCommandBuffer cb; uint64_t fence, tick; int nx, sent; VkCommandBuffer x[NCHUNK]; } g_slot[NSLOT];   // tick: its latest commit's (free again once it is done)   // x: the command buffers a submission goes on in once it hands its first part to the queue (chunk)
 static unsigned g_slot_i;
+static uint64_t g_part_freev[NSLOT * NCHUNK]; static vksh_list g_part_free = {.v = g_part_freev, .cap = NSLOT * NCHUNK};   // the parts' command buffers of finished submissions (vka_share.h)
+static void slot_done(unsigned i) {   // the GPU is done with slot i's submission: what it took is free for any slot
+    for (int p = 0; p < g_slot[i].nx; p++) vksh_give(&g_part_free, (uint64_t)(uintptr_t)g_slot[i].x[p]);
+    g_slot[i].nx = g_slot[i].sent = 0; vka_draw_slot_done(i);
+}
 static int g_chunk_draws = -1, g_nx; static uint64_t g_chunk_d0;   // chunk(): draws a part, parts this submission, draws at its part's start
 static int g_copy_fmt, g_copy_slices;
 static VkCommandPool g_pool;
@@ -1151,6 +1157,8 @@ void vka_rp_sub_begin(void) {
     uint64_t done = vka_tick_done();
     for (unsigned i = 0; i < NSLOT; i++) if (g_slot_ts[i] && g_slot[i].tick <= done) gpu_slot_done(i);
     if (vka_hung()) return;
+    slot_done(k);
+    for (unsigned i = 0; i < NSLOT; i++) if (g_slot[i].sent && g_slot[i].tick <= done) slot_done(i);
     g_cb = g_slot[k].cb;
     if (!replay_begin_buffer(g_cb)) { g_cb = VK_NULL_HANDLE; return; }
     vka_gbar_cb(g_cb);   // the game's barriers between dispatches (vka_gbar.c) follow this command buffer
@@ -1915,13 +1923,14 @@ static void chunk(void) {
     unsigned k = (g_slot_i - 1) % NSLOT;
     parts_peek(k);
     if (vka_hung() || g_nx >= NCHUNK) return;
-    if (!g_slot[k].x[g_nx]) {
+    VkCommandBuffer next = (VkCommandBuffer)(uintptr_t)vksh_take(&g_part_free);
+    if (!next) {
         vka_enc_sync();   // the pool: not while the encoder thread records into one of its command buffers
         if (vka_hung()) return;
         VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g_pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
-        if (vk.vkAllocateCommandBuffers(V.dev, &ai, &g_slot[k].x[g_nx])) { g_slot[k].x[g_nx] = VK_NULL_HANDLE; g_nx = NCHUNK; return; }
+        if (vk.vkAllocateCommandBuffers(V.dev, &ai, &next)) { g_nx = NCHUNK; return; }
     }
-    VkCommandBuffer next = g_slot[k].x[g_nx++];
+    g_slot[k].x[g_nx++] = next; g_slot[k].nx = g_nx;
     // The part's bottom and the next part's top timestamps (the slot's queries were reset at the submission's start, in its first part)
     uint32_t part = g_slot_parts[k]; int ts = g_slot_ts[k] && part < NCHUNK + 1;
     part_arg pe = {g_cb, ts ? k * QPS + 2 * (part - 1) + 1 : UINT32_MAX, gate_take()}, pb = {next, ts ? k * QPS + 2 * part : UINT32_MAX, 0};
@@ -2063,7 +2072,7 @@ static uint64_t sub_commit(uint64_t reserved, int final) {
         vka_qtrace(QT_SUBMIT_ERR, S.serial, fence, 0, (uint32_t)r, 0, 0, 0, NULL);
         g_last_tick = vka_fence_recover(ends, gt, ops, n, post_run);
     } else vka_tick_post(g_last_tick, ends, ops, n, post_run);
-    g_slot[ks].tick = g_last_tick;
+    g_slot[ks].tick = g_last_tick; g_slot[ks].sent = 1;
     if (atomic_load_explicit(&g_synclog, memory_order_relaxed) > 0)
         VLOG("sync sub: frame %llu fence %llu: %llu draws, %d parts, recorded %.2f-%.2f ms, queued", (unsigned long long)g_frame, (unsigned long long)fence,
              (unsigned long long)(g_stat_draws - g_sub_draws0), g_nx + 1, (g_sub_t0 % 1000000000000ull) / 1e6, ms_now());
