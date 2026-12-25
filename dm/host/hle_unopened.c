@@ -183,3 +183,74 @@ HLE_FORCE("_ZN2nn3web23ShowOfflineHtmlPageGen0EPNS0_26OfflineHtmlPageReturnValue
 FAILS("_ZN2nn2oe37CreateAlternativeScreenRecordingLayerEPPNS_2vi5LayerEPNS1_7DisplayEPKNS1_21LayerCreationSettingsE", "a second picture for video recordings (cut): none", h_un_oeRecordingLayer)
 NOTHING("_ZN2nn2oe41SetAlternativeScreenRecordingLayerEnabledEb", "a second picture for video recordings (cut)", h_un_oeRecordingLayerOn)
 NOTHING("_ZN2nn2oe41RestrictPowerOperationForSecureLaunchModeEv", "power button setting: nothing to set", h_un_oeRestrictPower)
+
+// ---------- Found by the same run over the whole SDK 20 library (2026-12-25) ----------
+#define SCREEN(m, note, name, id) HLE_FORCE(m, note, void, id, void) { DM_APPLET(name); LOG("[RED] " note " (cut): %s", m); }
+#define EVENT(m, note, id) HLE_FORCE(m, note, void, id, void *ev) { hle_bind_system_event(ev, 0); }
+#define EVENT_OK(m, note, id) HLE_FORCE(m, note, Result, id, void *ev) { hle_bind_system_event(ev, 0); return RES_OK; }
+#define SHOP(m, id) SCREEN(m, "shop screen", "shop", id)
+SHOP("_ZN2nn2ec11LaunchEShopERKNS_7account3UidENS0_8SourceIdE", h_un_ecLaunch) SHOP("_ZN2nn2ec29ShowShopInformationWithParamsEPKcRKNS_7account3UidENS0_8SourceIdE", h_un_ecInfo)
+SHOP("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS_13ApplicationIdENS0_29MembershipServiceGuidedReasonENS0_8SourceIdE", h_un_ecMember)
+SHOP("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS0_8SourceIdE", h_un_ecMember2)
+SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsENS_13ApplicationIdERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub) SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsENS_13ApplicationIdERKNS0_8CourseIdENS0_5NsUidERKNS_7account10UserHandleE", h_un_ecSub2)
+SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub3) SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidERKNS_7account10UserHandleE", h_un_ecSub4)
+SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEv", h_un_ecManage) SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementERKNS_7account10UserHandleE", h_un_ecManage2)
+SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEPKNS0_8CourseIdEi", h_un_ecManage3) SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEPKNS0_8CourseIdEiRKNS_7account10UserHandleE", h_un_ecManage4)
+TAKEN("_ZN2nn2ec33InitializeForShopServiceAccessorsEPvmNS_13ApplicationIdE", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit)   // as the form in hle_misc.c
+TAKEN("_ZN2nn2ec54InitializeForShopServiceAccessorsForLegacyCancelPolicyEPvm", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit2)
+TAKEN("_ZN2nn2ec56InitializeForShopServiceAccessorsWithSmallWorkMemorySizeEPvm", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit3)
+TAKEN("_ZN2nn2ec56InitializeForShopServiceAccessorsWithSmallWorkMemorySizeEPvmNS_13ApplicationIdE", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit4)
+FAILS("_ZN2nn2ec33RequestContentsAuthorizationTokenEPNS0_9AsyncDataERKNS_7account10UserHandleERKNS0_5NonceEPKcPvm", "shop request (cut)", h_un_ecToken)
+FAILS("_ZN2nn2ec33RequestContentsAuthorizationTokenEPNS0_9AsyncDataERKNS0_5NonceEPKc", "shop request (cut)", h_un_ecToken2)
+HLE_FORCE("_ZN2nn3web16ShowYouTubeVideoEPNS0_18WebPageReturnValueERKNS0_19ShowYouTubeVideoArgE", "online video (cut)", Result, h_un_webVideo, void) { return RES_WEB_NONE; }
+
+// nfc: no reader (hle_sdk16.c answers that NFC is off); events are bound and never signalled
+NO_LIST2("_ZN2nn3nfc11ListDevicesEPNS0_12DeviceHandleEPii", "NFC readers: none", h_un_nfcList)
+EVENT_OK("_ZN2nn3nfc19AttachActivateEventEPNS_2os15SystemEventTypeERKNS0_12DeviceHandleE", "NFC tag event, never signalled", h_un_nfcOn) EVENT_OK("_ZN2nn3nfc21AttachDeactivateEventEPNS_2os15SystemEventTypeERKNS0_12DeviceHandleE", "NFC tag event, never signalled", h_un_nfcOff)
+EVENT("_ZN2nn3nfc29AttachAvailabilityChangeEventEPNS_2os15SystemEventTypeE", "NFC availability event, never signalled", h_un_nfcAvail)
+FAILS("_ZN2nn3nfc14StartDetectionERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcStart) FAILS("_ZN2nn3nfc14StartDetectionERKNS0_12DeviceHandleENS0_11NfcProtocolE", "NFC: no reader", h_un_nfcStart2)
+FAILS("_ZN2nn3nfc13StopDetectionERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcStop) FAILS("_ZN2nn3nfc10GetTagInfoEPNS0_7TagInfoERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcTag)
+FAILS("_ZN2nn3nfc9GetNpadIdEPjRKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcNpad) FAILS("_ZN2nn3nfc22KeepPassThroughSessionERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcKeep)
+FAILS("_ZN2nn3nfc25ReleasePassThroughSessionERKNS0_12DeviceHandleE", "NFC: no reader", h_un_nfcRelease) FAILS("_ZN2nn3nfc24SendCommandByPassThroughEPvPmRKNS0_12DeviceHandleEPKvmmNS_8TimeSpanE", "NFC: no reader", h_un_nfcSend)
+FAILS("_ZN2nn3nfc10ReadMifareEPNS0_19MifareReadBlockDataERKNS0_12DeviceHandleEPKNS0_24MifareReadBlockParameterEm", "NFC: no reader", h_un_nfcRead)
+FAILS("_ZN2nn3nfc11WriteMifareERKNS0_12DeviceHandleEPKNS0_25MifareWriteBlockParameterEm", "NFC: no reader", h_un_nfcWrite)
+static _Atomic uint8_t g_nfc_error = 1, g_nfp_error = 1;   // whether the system shows the readers' error window; there is none, so only the setting is kept
+HLE_FORCE("_ZN2nn3nfc15SetErrorVisibleEb", "NFC error window setting: kept", void, h_un_nfcErrSet, unsigned on) { g_nfc_error = on & 1; }
+HLE_FORCE("_ZN2nn3nfc14IsErrorVisibleEv", "NFC error window setting: kept", unsigned, h_un_nfcErr, void) { return g_nfc_error; }
+HLE_FORCE("_ZN2nn3nfp15SetErrorVisibleEb", "amiibo error window setting: kept", void, h_un_nfpErrSet, unsigned on) { g_nfp_error = on & 1; }
+HLE_FORCE("_ZN2nn3nfp14IsErrorVisibleEv", "amiibo error window setting: kept", unsigned, h_un_nfpErr, void) { return g_nfp_error; }
+
+// notification: an alarm would have to ring while the game is closed, which the host cannot do. Refused (false), as a console does when its eight are taken, so no game promises one
+#define ALARM_OFF(m, id) HLE_FORCE(m, "alarm (cut): refused", unsigned, id, uint16_t *alarm) { if (alarm) *alarm = 0; LOG("[RED] notification::RegisterAlarmSetting: refused, the host has no alarms"); return 0; }
+ALARM_OFF("_ZN2nn12notification20RegisterAlarmSettingEPNS0_14AlarmSettingIdERKNS0_12AlarmSettingE", h_un_alarmSet) ALARM_OFF("_ZN2nn12notification20RegisterAlarmSettingEPNS0_14AlarmSettingIdERKNS0_12AlarmSettingEPKvm", h_un_alarmSet2)
+NOTHING("_ZN2nn12notification17ListAlarmSettingsEPNS0_12AlarmSettingEi", "alarms: none", h_un_alarmList) NOTHING("_ZN2nn12notification24LoadApplicationParameterEPvmNS0_14AlarmSettingIdE", "alarms: none", h_un_alarmLoad)
+NOTHING("_ZN2nn12notification18DeleteAlarmSettingENS0_14AlarmSettingIdE", "alarms: none", h_un_alarmDelete) NOTHING("_ZN2nn12notification18UpdateAlarmSettingERKNS0_12AlarmSettingE", "alarms: none", h_un_alarmUpdate)
+NOTHING("_ZN2nn12notification18UpdateAlarmSettingERKNS0_12AlarmSettingEPKvm", "alarms: none", h_un_alarmUpdate2)
+HLE_FORCE("_ZN2nn12notification34TryPopNotifiedApplicationParameterEPmPvm", "the alarm that started the game: none (returns bool)", unsigned, h_un_alarmPop, uint64_t *n) { if (n) *n = 0; return 0; }
+
+// aoc: the host's add-on content is there from the start and never changes
+TAKEN("_ZN2nn3aoc28CheckAddOnContentMountStatusEv", "add-on content: still there", h_un_aocCheck) NOTHING("_ZN2nn3aoc16UpdateCachedListEv", "add-on content: nothing new", h_un_aocUpdate)
+EVENT("_ZN2nn3aoc37GetAddOnContentListChangedEventLegacyEPNS_2os11SystemEventE", "add-on content change event, never signalled", h_un_aocEvent)
+
+// hid: controllers the host never presents (PAD_ABSENT, PALMA_FAIL in hle_hid.c), and the first SDKs' controllers, of which none is connected
+NOTHING("_ZN2nn3hid24GetGcStyleControllerTypeERKj", "GameCube style controller: none", h_un_hidGcType) NOTHING("_ZN2nn3hid16GetNpadLagerTypeERKj", "retro controller: none", h_un_hidLager)
+NOTHING("_ZN2nn3hid10GetXpadIdsEPNS0_11BasicXpadIdEi", "Xpad controllers: none", h_un_hidXpads) NOTHING("_ZN2nn3hid14InitializeXpadERKNS0_11BasicXpadIdE", "Xpad controllers: none", h_un_hidXpad)
+HLE_FORCE("_ZN2nn3hid30GetActualVibrationGcErmCommandEPNS0_21VibrationGcErmCommandERKNS0_21VibrationDeviceHandleE", "GameCube rumble: stopped", void, h_un_hidGcErm, uint64_t *out) { *out = 0; }   // 0: stop (libnx, HidVibrationGcErmCommand)
+NOTHING("_ZN2nn3hid27EnablePairedPalmaConnectionEv", "Poké Ball Plus: none", h_un_hidPalmaOn) NOTHING("_ZN2nn3hid28DisablePairedPalmaConnectionEv", "Poké Ball Plus: none", h_un_hidPalmaOff)
+FAILS("_ZN2nn3hid9PairPalmaERKNS0_21PalmaConnectionHandleE", "Poké Ball Plus: none", h_un_hidPalmaPair) FAILS("_ZN2nn3hid25CancelWritePalmaWaveEntryERKNS0_21PalmaConnectionHandleE", "Poké Ball Plus: none", h_un_hidPalmaCancel)
+
+// time: an event for a clock change; the host's clocks are not changed from the console's settings
+EVENT("_ZN2nn4time35GetDeviceLocationNameOperationEventEPNS_2os11SystemEventENS1_14EventClearModeE", "time zone change event, never signalled", h_un_timeZoneEvent)
+EVENT("_ZN2nn4time37GetStandardNetworkClockOperationEventEPNS_2os11SystemEventENS1_14EventClearModeE", "network clock change event, never signalled", h_un_timeNetEvent)
+EVENT("_ZN2nn4time34GetStandardUserClockOperationEventEPNS_2os11SystemEventENS1_14EventClearModeE", "user clock change event, never signalled", h_un_timeUserEvent)
+NOTHING("_ZN2nn4time18IsRtcResetDetectedEv", "the clock's battery ran out: no", h_un_timeRtc)
+HLE_FORCE("_ZN2nn4time51IsStandardUserSystemClockAutomaticCorrectionEnabledEv", "clock set over the internet: yes, the phone's is", unsigned, h_un_timeAuto, void) { return 1; }
+
+// pl: the word list of the Chinese console, and socket: settings and sockets the host does not have. Online play is out of scope, so each fails with "the network is down"
+NOTHING("_ZN2nn2pl39GetNgWordDataSizeForPlatformRegionChinaEv", "Chinese console's word list: none", h_un_plNgSize) NOTHING("_ZN2nn2pl36LoadNgWordDataForPlatformRegionChinaEPvml", "Chinese console's word list: none", h_un_plNgLoad)
+#define SK_FAILS(m, id) HLE_FORCE(m, "socket call without a stand-in (cut): fails", int, id, void) { dm_sk_seterr(UN_ENETDOWN); return -1; }
+SK_FAILS("_ZN2nn6socket15DuplicateSocketEim", h_un_skDup) SK_FAILS("_ZN2nn6socket4OpenEPKci", h_un_skOpen) SK_FAILS("_ZN2nn6socket4OpenEPKcNS0_8OpenFlagE", h_un_skOpen2)
+SK_FAILS("_ZN2nn6socket12SocketExemptEiii", h_un_skExempt) SK_FAILS("_ZN2nn6socket12SocketExemptENS0_6FamilyENS0_4TypeENS0_8ProtocolE", h_un_skExempt2)
+SK_FAILS("_ZN2nn6socket6SysctlEPimPvPmS2_m", h_un_skSysctl) SK_FAILS("_ZN2nn6socket11NoSfEventFdEv", h_un_skEventFd) SK_FAILS("_ZN2nn6socket18NoSfEventFdTriggerEi", h_un_skEventFdSet)
+SK_FAILS("_ZN2nn6socket18ShutdownAllSocketsEPKNS0_8SockAddrEjNS0_22ShutdownAllSocketsMaskE", h_un_skShutAll) SK_FAILS("_ZN2nn6socket21GetResourceStatisticsENS0_14StatisticsTypeEPvmjPKcm", h_un_skResStats)
+HLE_FORCE("_ZN2nn6socket11GetIfMAddrsEPPNS0_8IfMAddrsE", "multicast addresses (cut): fails", int, h_un_skIfm, void **out) { if (out) *out = NULL; dm_sk_seterr(UN_ENETDOWN); return -1; }

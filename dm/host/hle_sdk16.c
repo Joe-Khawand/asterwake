@@ -321,6 +321,13 @@ HLE_FORCE("_ZN2nn2pl13GetSharedFontEPiPNS0_14SharedFontDataEiNS_8settings12Langu
     }
     *count = n; return n > 0;
 }
+// The same in the service's own three lists (SwitchBrew, pl:u GetSharedFontInOrderOfPriority)
+HLE_FORCE("_ZN2nn2pl30GetSharedFontInOrderOfPriorityEPiPNS0_14SharedFontTypeEPPKvPmiNS_8settings12LanguageCodeE", "every shared font as three lists: the stand-in TTFs, types 0-5 in order", unsigned, h_pl_FontLists,
+          int *count, uint32_t *types, const void **addresses, size_t *sizes, int max, uint64_t lang) {
+    pl_font_data_t d[6]; int n; unsigned ok = h_pl_GetSharedFont(&n, d, 6, lang); if (n > max) n = max;
+    for (int i = 0; i < n; i++) { types[i] = d[i].type; addresses[i] = d[i].address; sizes[i] = d[i].size; }
+    *count = n; return ok;
+}
 // One built-in font (SDK 21's pl, Switch 2 and Switch 1 overloads; Splatoon Raiders, sdk+0x59a2b0 and sdk+0x59a670): fills {u8, u8, pad, const void *address, u64 size} from the service's reply and returns whether
 //   it is loaded. Unhooked, the SDK connects to pl:u and aborts. The two bytes are the low bits of the reply's first word, which the game does not read (main+0x36c8518). Types 0-5 are the shared font types, by the
 //   file names main maps to them (main+0x36c8020: nintendo_udsg-r_std, _org_zh-cn, _ext_zh-cn, udjxh-db_zh-tw, udsg-r_ko, nintendo_ext). The address is the plain TTF, past the 8-byte BFTTF header, as
