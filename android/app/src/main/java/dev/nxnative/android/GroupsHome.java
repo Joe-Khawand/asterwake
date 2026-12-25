@@ -487,7 +487,7 @@ final class GroupsHome extends FrameLayout {
         Cover c = new Cover(s, i, room);
         i.cover = c;
         c.setFocusable(true);
-        c.setOnClickListener(v -> { if (now == i) main.performClick(); else choose(i, true); });
+        c.setOnClickListener(v -> { if (now != i) choose(i, true); else if (room >= 0 && tapUpdates(i)) i.ti.st.performClick(); else main.performClick(); });
         c.setOnLongClickListener(v -> { choose(i, true); return menu(); });
         track(c, "cover");
         return c;
@@ -694,7 +694,7 @@ final class GroupsHome extends FrameLayout {
 
     /** The button on the row of a game that can be played: its update's, as the large button is Play */
     private void work(Item i) {
-        if (paused(i)) { i.ti.st.performClick(); return; }   // asks to resume it
+        if (paused(i) || tapUpdates(i)) { i.ti.st.performClick(); return; }   // asks first
         if (!i.ti.work) { doFirst(i); return; }
         TextView go = Ondevice.goButton();
         if (go != null) go.performClick();
@@ -702,6 +702,9 @@ final class GroupsHome extends FrameLayout {
 
     /** An update the player paused, of a game whose job the launcher does not show (it remembers another's) */
     private static boolean paused(Item i) { return i.ti != null && !i.ti.work && (MainActivity.kindOf(i.ti.st) & MainActivity.ST_PAUSED) != 0; }
+
+    /** An update that waits for a tap ("Tap to update"): on "Getting ready" the row starts it, as it says; Play is the large button */
+    private static boolean tapUpdates(Item i) { return i.ready && i.ti != null && !i.ti.work && i.turn < 0 && (MainActivity.kindOf(i.ti.st) & MainActivity.ST_UPDATE) != 0 && i.ti.st.hasOnClickListeners(); }
 
     /** Do this first: the game goes to the front of those that wait */
     private void doFirst(Item i) {
@@ -742,7 +745,7 @@ final class GroupsHome extends FrameLayout {
         Slab.Btn b = touch.get(i.id);
         if (b == null) return;
         TextView go = work ? Ondevice.goButton() : null;
-        set(b, go != null ? go.getText() : i.first ? Tx.s(R.string.groups_first) : paused(i) ? Tx.s(R.string.prepare_resume) : "");
+        set(b, go != null ? go.getText() : i.first ? Tx.s(R.string.groups_first) : paused(i) ? Tx.s(R.string.prepare_resume) : tapUpdates(i) ? Tx.s(R.string.settings_update) : "");
         b.setVisibility(b.length() == 0 ? GONE : VISIBLE);
         i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }

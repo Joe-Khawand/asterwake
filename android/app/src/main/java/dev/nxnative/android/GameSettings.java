@@ -216,10 +216,12 @@ final class GameSettings {
         boolean on = Prefs.layerBuild(a, g.titleId);
         Profile prof = Pack.profileFor(new File(g.packDir), g.titleId);
         java.util.List<String> items = new java.util.ArrayList<>();
-        items.add(on ? Tx.s(R.string.game_shaders_while_playing_on_turn) : Tx.s(R.string.game_shaders_while_playing_off_turn));
+        // (what the switch does is part of its row: Android shows no list in a dialog that has a message)
+        items.add(on ? Tx.s(R.string.game_shaders_while_playing_on_turn) + "\n" + Tx.s(R.string.game_shaders_the_game_lacks_are)
+                : Tx.s(R.string.game_shaders_while_playing_off_turn) + "\n" + Tx.s(R.string.game_off_a_game_without_a));
         if (dump) items.add(PrepareText.buildAllLabel(ShaderLibs.minutesText(prof != null ? prof.shaderTotal : 0)));
         items.add(Tx.s(R.string.game_import_a_library));
-        new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_shaders)).setMessage(on ? Tx.s(R.string.game_shaders_the_game_lacks_are) : Tx.s(R.string.game_off_a_game_without_a))
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_shaders))
                 .setItems(items.toArray(new String[0]), (d, w) -> {
                     if (w == 0) { Prefs.layerBuild(a, g.titleId, !on); again.run(); }
                     else if (dump && w == 1) a.prepareShaders(g);
