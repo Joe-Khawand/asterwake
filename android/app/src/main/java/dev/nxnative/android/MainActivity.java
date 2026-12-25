@@ -1466,6 +1466,7 @@ public final class MainActivity extends Activity {
         if (Ondevice.sampleAny()) updateUi.postDelayed(sampleRun, 2000);
         games.clear();
         games.addAll(Game.load(this));
+        if (settingsGame != null && games.stream().noneMatch(x -> x.titleId.equals(settingsGame.titleId)) && !GroupsWork.on(settingsGame)) { page(false); return; }   // removed: its page goes too
         if (gameBox == null) return;
         if (BuildConfig.DEBUG && Prefs.demoGames(this)) { refreshDemo(); return; }   // test builds only: sample tiles to judge the look
         if (!merged && games.size() > 1) {   // a list an older version left with two entries of one game: one card each (GameList.collapse; reads the dumps: off the main thread)
