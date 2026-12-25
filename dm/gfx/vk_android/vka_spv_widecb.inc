@@ -101,9 +101,9 @@ uint32_t *vka_spv_widecb(const uint32_t *w, size_t nw, size_t *out_nw, int *read
         if (op == OpLabel) { WD(f, w[i], base + w[i + 1]); continue; }
         if (s->at[ld] < i) break;   // (after the load: only its choice)
         memcpy(y, w + i, len * 4); y[2] = base + y[2];
-        for (uint32_t k = 3; k < len && op != OpFunctionParameter && op != OpLoad; k++) if (op != RL_CompositeExtract || k == 3) y[k] = WQ(y[k]);
+        for (uint32_t k = 3; k < len && op != OpFunctionParameter; k++) if ((op != RL_CompositeExtract && op != OpLoad) || k == 3) y[k] = WQ(y[k]);   // (a load of its own, such as the lane word of vka_memu_pair.inc: as it is)
         if (y[2] == base + adr) y[1] = pv4;
-        if (op == OpLoad) { y[1] = v4; y[3] = base + adr; y[5] = 16; }
+        if (y[2] == base + ld) { y[1] = v4; y[3] = base + adr; y[5] = 16; }
         bad |= !put_n(&f, y, len);
     }
     for (uint32_t k = 0, e; k < 4; k++) { e = nb++; r4[k] = nb++; WD(f, 5u << 16 | RL_CompositeExtract, u32, e, base + ld, k); WD(f, 6u << 16 | OpSelect, u32, r4[k], WQ(wi_w(s, sel, 3)), e, wi_w(s, sel, 5)); }

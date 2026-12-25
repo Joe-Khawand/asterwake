@@ -40,6 +40,15 @@ class WideCbuf(unittest.TestCase):
             for c in [x for x in m.ins if x[0] & 0xffff == spv.OP_ACCESS_CHAIN]:   # each word through a pointer to the word itself, as the translator's, not to a block that holds it
                 p = next((x for x in m.ins if x[0] & 0xffff == spv.OP_CONVERT_U_TO_PTR and x[2] == c[3]), None)
                 if p: p[1], p[2] = c[1], c[2]; m.ins.remove(c)
+            u32 = next(x[1] for x in m.ins if x[0] == 4 << 16 | 21 and x[2:] == [32, 0]); pt, var = m.header[3], m.header[3] + 1; ids = var + 1   # a load of its own at the start of every function, as vka_memu_pair.inc adds
+            f0 = next(k for k, x in enumerate(m.ins) if x[0] & 0xffff == 54); out = m.ins[:f0] + [[4 << 16 | 32, pt, 6, u32], [4 << 16 | 59, pt, var, 6]]; new = False
+            for x in m.ins[f0:]:
+                op = x[0] & 0xffff; new |= op == 54
+                if new and op not in (54, 55, 59, 248): out.append([4 << 16 | 61, u32, ids, var]); ids += 1; new = False
+                out.append(x)
+            for x in out:
+                if x[0] & 0xffff == 15: x.append(var); x[0] += 1 << 16   # (the entry point lists it)
+            m.ins[:] = out; m.header[3] = ids
             cls.before = spv.Module(m.data()); (d / 'b.spv').write_bytes(m.data()); (d / 't.c').write_text(TOOL)
             def do(*a):
                 r = subprocess.run([str(x) for x in a], capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
