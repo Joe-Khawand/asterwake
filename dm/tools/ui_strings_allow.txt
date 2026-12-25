@@ -165,6 +165,8 @@ ondevice/java/dev/nxnative/android/PackService.java	pausing: refused: no foregro
 ondevice/java/dev/nxnative/android/PackService.java	refused by Android: 
 ondevice/java/dev/nxnative/android/PackService.java	the game draws with Vulkan or OpenGL and brings its own shaders: nothing to translate
 ondevice/java/dev/nxnative/android/PackService.java	the search found other shader tables than the pack's library was made from: the shaders are made again
+ondevice/java/dev/nxnative/android/PackService.java	a game runs and 
+ondevice/java/dev/nxnative/android/PackService.java	 MB stayed in this process: it ends, and a new one waits for the game
 
 # English source arrays of pickers: the UI shows the R.array.arr_* resources (Tx.arr); the constants stay for the tests, logs and the stored index order
 main/java/dev/nxnative/android/DlssTune.java	Nearest neighbor
