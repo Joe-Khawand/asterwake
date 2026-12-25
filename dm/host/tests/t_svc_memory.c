@@ -612,19 +612,23 @@ static void ask_back(void) {
     assert(!pages(0, alias, n) && !g_alias_mapped); test_total = test_avail = 0;
 #undef ALLOC
 }
-// A full pool: past it only through the SDK allocator, only after the SDK gave back what it had, by POOL_RESERVE at most, and not on a device short of memory
+// A full pool: past it only after the SDK gave back what it had, by POOL_RESERVE at most, and not on a device short of memory
 static void pool_reserve(void) {
     const uint64_t G = UINT64_C(1) << 30, now = 1, a = alias + 0x1800000, cache = alias + 0x1000000;
     const size_t n = 4 * P, c = 64 * P, all = DM_GAME_APP_POOL - DM_GAME_MEM_USED;
     test_total = 12 * G; test_avail = 6 * G; g_ask_next = UINT64_MAX;   // (no ask-back in between)
 #define ALLOC(at, size) (sdk_calls = 0, alloc_phy(sdk_alloc, NULL, (void *)(at), size, now))
-    assert(!pages(1, alias, all - c) && !pages(1, cache, c) && pages(1, a, n) == LIMIT);   // full: a plain map is refused
+    assert(!pages(1, alias, all - c) && !pages(1, cache, c) && t_refused == 0);
+    atomic_store(&g_phy_seen, 0);   // full, and AllocPhy_ never came through here: refused once, the same size asked again gets the reserve, another size does not
+    assert(pages(1, a, n) == LIMIT && pages(1, a, P) == LIMIT && pages(1, a, n) == LIMIT && !pages(1, a, n) && g_alias_mapped == all + n);
+    assert(!t_refused && !pages(0, a, n) && pages(1, a, n) == LIMIT); t_refused = 0;       // a map that went through ends the row
     sdk_cached = c; assert(!ALLOC(a, n) && sdk_calls == 1 && !sdk_cached && g_alias_mapped == all - c + n);   // given back: no reserve
     assert(!pages(0, a, n) && !pages(1, cache, c));
     test_avail = G; assert(ALLOC(a, n) && g_alias_mapped == all);        // a device short of memory
     test_avail = 6 * G; assert(!ALLOC(a, n) && sdk_calls == 2 && g_alias_mapped == all + n && !t_reserve);
     assert(info(I_UsedMem) == info(I_TotalMem));                                           // never more used than there is
-    assert(pages(1, a + n, P) == LIMIT && ALLOC(a + n, POOL_RESERVE) && g_alias_mapped == all + n);   // other maps stay refused, and the reserve ends
+    assert(ALLOC(a + n, POOL_RESERVE) && g_alias_mapped == all + n);                       // the reserve ends
+    assert(!pages(1, a + n, P) && pages(1, a + 2 * n, POOL_RESERVE) == LIMIT && !pages(0, a + n, P));       // a map from elsewhere has no cache behind it: the reserve at once, no more than it
 #undef ALLOC
     // an older SDK, which keeps nothing back: its plain maps get the reserve, under the same conditions
     assert(!pages(0, a, n) && g_alias_mapped == all); older_sdk = 1; atomic_store(&g_sdk_older, -1);

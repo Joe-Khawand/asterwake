@@ -787,6 +787,9 @@ static int64_t pool_less(void) { static _Atomic int64_t v = -1; if (v < 0) { int
 static int64_t pool_reserve_size(void) { static _Atomic int64_t v = -1; if (v < 0) { int64_t n = mb_env("DM_MEM_POOL_RESERVE_MB", POOL_RESERVE); v = n > 0 ? n : 0; } return v; }
 static _Atomic uint64_t g_refused_ns, g_refused_size;   // the last map the full pool refused, for Break's line
 static _Thread_local int t_full, t_reserve;   // a map of this thread was refused by the pool; its maps may take the reserve (alloc_phy_full)
+static _Atomic int g_phy_seen;            // the SDK's AllocPhy_ comes through alloc_phy here
+static _Thread_local int t_phy;           // this thread is inside it
+static _Thread_local size_t t_refused;    // the size of this thread's last map, when it was refused
 static _Thread_local int t_ask;   // 1: refuse this thread's next map that needs memory; 2: refused
 static int ask_back_due(uint64_t now) {
     static _Atomic int on = -1; if (on < 0) { const char *e = getenv("DM_MEM_ASK_BACK"); on = !(e && *e == '0'); }
@@ -806,9 +809,14 @@ static int sdk_older(void) {   // (looks symbols up under the module lock: not t
     if (o < 0) atomic_store(&g_sdk_older, o = guest_sym("_ZN2nn7nlibsdk4heap14TlsHeapCentral8AllocPhyEPvm") && !guest_sym("_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_EPvm"));
     return o;
 }
+// A refused map after which nothing more can be given back, so the reserve is for it. Inside AllocPhy_ that is its second try (t_reserve). A map from anywhere else, in a game whose AllocPhy_ comes
+// through here, has no cache behind it. Where AllocPhy_ never came through here (called without a relocation, no symbol), the SDK's own retry is seen instead: the same thread asks for the same
+// size again right after a refusal
+static int refusal_final(size_t size) {
+    return t_reserve || sdk_older() || (atomic_load(&g_phy_seen) ? !t_phy : t_refused == size);
+}
 #define RESERVE_STEP ((int64_t)32 << 20)
 static int pool_reserve_open(int64_t over) {   // over: how far past the pool this map ends
-    if (!t_reserve && !sdk_older()) return 0;
     uint64_t total, avail; RAM_READ(&total, &avail); if (ram_short(total, avail)) return 0;
     static int64_t said;   // (under g_map_lock) in every log, once for every further 32 MiB: which games live on it, and how much of it they need
     if (over > said) {
@@ -823,7 +831,7 @@ static int alloc_phy_full(int (*sdk)(void *, void *, size_t), void *heap, void *
     t_reserve = 1; r = sdk(heap, p, n); t_reserve = 0;
     return r;
 }
-static int alloc_phy(int (*sdk)(void *, void *, size_t), void *heap, void *p, size_t n, uint64_t now) {
+static int alloc_phy_in(int (*sdk)(void *, void *, size_t), void *heap, void *p, size_t n, uint64_t now) {
     if (!ask_back_due(now)) return alloc_phy_full(sdk, heap, p, n);
     uint64_t before = atomic_load(&g_alias_mapped);
     t_ask = 1; int r = sdk(heap, p, n), refused = t_ask == 2; t_ask = 0;
@@ -832,6 +840,10 @@ static int alloc_phy(int (*sdk)(void *, void *, size_t), void *heap, void *p, si
     uint64_t want = before + n, after = atomic_load(&g_alias_mapped), back = want > after ? want - after : 0;
     atomic_store(&g_ask_base, after); atomic_store(&g_ask_next, now + (back >= ASK_USEFUL ? ASK_AGAIN_NS : ASK_USELESS_NS));
     static _Atomic int said; if (atomic_fetch_add(&said, 1) < 16) LOGQ(mem, "[mem] the device is short of memory: the SDK's allocator gave back %.0f MiB the game had freed (DM_MEM_ASK_BACK)", back / 1048576.0);
+    return r;
+}
+static int alloc_phy(int (*sdk)(void *, void *, size_t), void *heap, void *p, size_t n, uint64_t now) {
+    atomic_store(&g_phy_seen, 1); t_phy = 1; int r = alloc_phy_in(sdk, heap, p, n, now); t_phy = 0;
     return r;
 }
 HLE_FORCE("_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_EPvm", "the SDK allocator's map of its pages: its own, asked to give freed pages back first while the device is short of memory", int, h_sdk_AllocPhy, void *heap, void *p, size_t n) {
@@ -1045,15 +1057,18 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // Ace Attorney Investigations Collection (Switch 1, not supported) maps a little more than the 1 GB pool its profile reports
         if (DM_GAME_MEM_MAP_LIMIT && num == 0x2C) {
             int64_t room = (int64_t)APP_POOL - pool_less() - (int64_t)(g_heap_cur + used_beside_heap());   // used_beside_heap holds the mapped pages with mem_map_limit
-            if (need && need > room && !(need <= room + pool_reserve_size() && pool_reserve_open(need - room))) {
+            int full = need && need > room, final = full && refusal_final(size);
+            if (full && !(final && need <= room + pool_reserve_size() && pool_reserve_open(need - room))) {
+                t_refused = size;
                 t_full = 1; atomic_store(&g_refused_size, size); atomic_store(&g_refused_ns, now_ns());
                 pthread_mutex_unlock(&g_map_lock);
                 static _Atomic int nref, nlast; double gb = atomic_load(&g_alias_mapped) / 1073741824.0;
-                if (t_reserve || sdk_older()) {   // nothing left to give back: the game gets the failure, and most end themselves
+                if (final) {   // nothing left to give back: the game gets the failure, and most end themselves
                     if (atomic_fetch_add(&nlast, 1) < 8) LOG("[mem] MapPhysicalMemory +%#zx refused for good: %.2f GB mapped, the application pool is full; the game may close itself now", size, gb);
                 } else if (atomic_fetch_add(&nref, 1) < 8) LOGQ(mem, "[mem] MapPhysicalMemory +%#zx refused: %.2f GB mapped, the application pool is full (ResultLimitReached, the SDK frees cached pages and retries)", size, gb);
                 regs[0] = 0x10801; return 0;
             }
+            t_refused = 0;
         }
         // Host pages are 16 KB, Horizon pages 4 KB: a map is rounded out to host pages (the extra neighboring 4K pages are inside the alias region and merely become writable early, harmless);
         // An edge host page is reclaimed only when no live logical neighbor remains.
