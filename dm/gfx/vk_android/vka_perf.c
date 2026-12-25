@@ -246,11 +246,12 @@ static int frame_thr(int tid, int *fd, int *ftid, vkpace_thr *o) {
 // wall time is a wait none of these names. Every counter is read every frame, so each number is that frame's own
 void vka_worker_kernel(uint64_t *ns, uint64_t *faults);   // vka_worker.c: the replay thread's CPU time in the kernel and its page faults
 void vka_tex_memo_stats(uint64_t *flush, uint64_t *miss);   // vka_tex.c: the view memo: how often all of it expired, and the lookups it did not answer
+void vka_tex_prepare_parts(uint64_t out[5]);   // vka_tex.c
 static void frame_rec_split(char *out, size_t n) {
-    static uint64_t p[18]; static int fd[2] = {-1, -1}, ft[2]; static vkpace_thr t0[2]; static int ok0[2];
-    uint64_t v[18] = {0}, qh[4] = {0}, x;
+    static uint64_t p[23]; static int fd[2] = {-1, -1}, ft[2]; static vkpace_thr t0[2]; static int ok0[2];
+    uint64_t v[23] = {0}, qh[4] = {0}, x;
     vka_exec_begin_parts(&v[0], &v[1]); vka_exec_commit_parts(&v[2], &v[3], &v[4]); vka_submit_stats(&v[5], &v[6], &x); vka_qhold_stats(qh); v[7] = qh[0]; v[8] = qh[1]; v[9] = qh[2];
-    mtl_stats(NULL, &v[10]); vka_tex_memo_stats(&v[11], &v[12]); vka_exec_phases(&v[13], &v[14], &v[15]); vka_worker_kernel(&v[16], &v[17]);
+    mtl_stats(NULL, &v[10]); vka_tex_memo_stats(&v[11], &v[12]); vka_exec_phases(&v[13], &v[14], &v[15]); vka_worker_kernel(&v[16], &v[17]); vka_tex_prepare_parts(&v[18]);
     int tid[2] = {vka_rec_tid(), vka_enc_tid()}; char th[2][64];
     for (int i = 0; i < 2; i++) {
         vkpace_thr t1 = {0}; int same = tid[i] == ft[i], ok = frame_thr(tid[i], &fd[i], &ft[i], &t1);
@@ -259,8 +260,8 @@ static void frame_rec_split(char *out, size_t n) {
         t0[i] = t1; ok0[i] = ok;
     }
 #define MS(i) ((v[i] - p[i]) / 1e6)
-    int k = n ? snprintf(out, n, "; recorded: %llu draws; texture prepare %.1f, commits %.1f; texture views looked up again %llu, all of them expired %llu times; its CPU in the kernel %.1f, %llu page faults",
-                         (unsigned long long)(v[10] - p[10]), MS(14), MS(15), (unsigned long long)(v[12] - p[12]), (unsigned long long)(v[11] - p[11]), MS(16), (unsigned long long)(v[17] - p[17])) : 0;
+    int k = n ? snprintf(out, n, "; recorded: %llu draws; texture prepare %.1f, commits %.1f; texture views looked up again %llu, all of them expired %llu times; its CPU in the kernel %.1f, %llu page faults; the texture prepare's locks %.1f, evictions and writes %.1f, changed textures %.1f, %llu pool slots %.1f",
+                         (unsigned long long)(v[10] - p[10]), MS(14), MS(15), (unsigned long long)(v[12] - p[12]), (unsigned long long)(v[11] - p[11]), MS(16), (unsigned long long)(v[17] - p[17]), MS(18), MS(19), MS(20), (unsigned long long)(v[22] - p[22]), MS(21)) : 0;
     if (k > 0 && (size_t)k < n) { out += k; n -= (size_t)k; }
     if (n) snprintf(out, n, "; recording held by: slot's GPU work %.1f, segment joins %.1f, encoder drain %.1f, upload flush %.1f, its submit %.1f; all submits: queue lock %.1f, driver %.1f; queue lock held by the present's submit %.1f, vkQueuePresentKHR %.1f, clock floor %.1f; replay thread %s; encoder %s",
                     MS(0), MS(1), MS(2), MS(3), MS(4), MS(5), MS(6), MS(7), MS(8), MS(9), th[0], th[1]);

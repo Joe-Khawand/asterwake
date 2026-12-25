@@ -48,7 +48,7 @@ static int run(uint64_t bytes, int stall) {
     return r;
 }
 int main(void) {
-    (void)up_job_ready; (void)up_job_queue; (void)up_batch_wait; (void)up_job_drop;
+    (void)up_job_ready; (void)up_job_queue; (void)up_batch_wait; (void)up_job_drop; (void)up_rows_add; (void)up_rows_end;
     char b[300]; g_caller = pthread_self();
     g_late_us = 0;
     assert(run(1 << 20, 1) && run(1 << 20, 0));   // off: a late helper changes nothing

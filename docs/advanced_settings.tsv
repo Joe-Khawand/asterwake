@@ -996,6 +996,7 @@ DM_VK_RENDER_COND	developer	Graphics			text			both
 DM_VK_REPLAY_HOT	developer	Performance			text		1 (on)	both							
 DM_VK_REPLAY_NICE	developer	Graphics			text			both							
 DM_VK_RESOLVE_FIT	advanced	Graphics	Fit MSAA resolves	Menus or scenes appear garbled when resolving into a smaller image.	choice	Off=0;On=1	On	both							live
+DM_VK_REUP_ASYNC	developer	Graphics			text			both							
 DM_VK_REUP_LOG	developer	Diagnostics			text			both							
 DM_VK_ROWS	developer	Graphics			text			both							
 DM_VK_RP_AREA	developer	Graphics			text			both							

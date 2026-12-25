@@ -105,6 +105,25 @@ int main(int argc, char **argv) {   // any argument: without the racing writers 
     for (int k = 0; k < NT; k++) up_job_drop(j[k]);
     // Storage the guest unmapped before the helper came to it: zeros
     atomic_store(&g_unmapped, 1); memset(g_pool, 5, g_tex); j[0] = queue(0, 1); up_batch_wait(); assert(!g_stage[0] && !g_stage[g_tex - 1]); up_job_drop(j[0]); atomic_store(&g_unmapped, 0);
+    // A changed texture's rows (up_rows_add), its storage protected by the caller: in jobs of UPRUN_JOB for the helpers, or copied here when they are few
+    {
+        enum { ROW = 4096 }; size_t len = 5 * UPRUN_JOB + 3 * ROW; uint32_t n = (uint32_t)(len / ROW);
+        uint8_t *src = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0), *dst = calloc(1, len); assert(src != MAP_FAILED && dst);
+        nvn_dirty_add_range(src, len);
+        for (size_t i = 0; i < len; i++) src[i] = (uint8_t)(i * 31 >> 3);
+        const void *span = nvn_dirty_span(src, len); uint64_t stamp = nvn_dirty_now(); nvn_dirty_protect(src, len);
+        nvn_texdesc d = {ROW}; vka_tex_mt_frame(b, sizeof b); atomic_store(&g_slow_us, 200); atomic_store(&g_by_helper, 0);
+        for (uint32_t y = 0; y < n; y += 7) assert(up_rows_add(&d, src, len, 0, 0, dst, ROW, y, y + 7 < n ? y + 7 : n));   // many short runs
+        up_rows_end(UPRUN_JOB); d.row = 0;   // (the jobs have a copy of the layout)
+        assert(!g_uprun.j && !g_uprun.sent && g_uj_frame.n == 5);
+        up_batch_wait(); assert(!memcmp(dst, src, len) && atomic_load(&g_by_helper) && !nvn_dirty_since_span(span, src, len, stamp));
+        d.row = ROW; memset(dst, 0, len); assert(up_rows_add(&d, src, len, 0, 0, dst, ROW, 0, n)); up_rows_end(0);   // one long run
+        up_batch_wait(); assert(!memcmp(dst, src, len) && g_uj_frame.n == 11);
+        memset(dst, 0, len); atomic_store(&g_by_helper, 0); assert(up_rows_add(&d, src, len, 0, 0, dst, ROW, 8, 16)); up_rows_end(256 << 10);
+        assert(!UJ.open && !g_uprun.j && !atomic_load(&g_by_helper) && !memcmp(dst + 8 * ROW, src + 8 * ROW, 8 * ROW) && !dst[16 * ROW + 9]);
+        src[len / 2]++; assert(nvn_dirty_since_span(span, src, len, stamp));
+        atomic_store(&g_slow_us, 0); nvn_dirty_remove_range(src); munmap(src, len); free(dst);
+    }
     if (argc > 1) { puts("PASS (no racing writers)"); return 0; }
     // A game writing all the while: what a job missed is seen as written
     pthread_t w[2]; for (uintptr_t i = 0; i < 2; i++) pthread_create(&w[i], NULL, writer, (void *)(i * 77 + 1));
