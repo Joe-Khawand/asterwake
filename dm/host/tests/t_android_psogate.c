@@ -179,6 +179,15 @@ int main(void) {
     CHECK(vkpg_may_enter(&s, 4, 1, 0) && !vkpg_may_enter(&s, 4, 0, 0), "a speculative long one waiting: frame compiles go on, speculative ones drain");
     s = (vkpg_state){.busy = 0, .frame_wait = 1};
     CHECK(!vkpg_may_enter(&s, 4, 0, 1), "a speculative long one does not start while the frame's wait");
+    // Where a long compile does not take the maps (not Adreno): it counts as two and nothing waits for it to be alone
+    s = (vkpg_state){.busy = 1, .heavy_busy = 1};
+    CHECK(vkpg_may_enter_beside(&s, 4, 0, 1) && !vkpg_may_enter_beside(&s, 3, 0, 1) && vkpg_may_enter_beside(&s, 3, 0, 0) && !vkpg_may_enter_beside(&s, 2, 1, 0), "two long ones take four slots, a long and a short one three");
+    s = (vkpg_state){.busy = 0};
+    CHECK(vkpg_may_enter_beside(&s, 1, 0, 1), "one slot: a long one still runs");
+    s = (vkpg_state){.busy = 1, .spec_heavy_wait = 1};
+    CHECK(vkpg_may_enter_beside(&s, 2, 0, 0), "a waiting long one stops nobody");
+    s = (vkpg_state){.busy = 0, .frame_wait = 1};
+    CHECK(!vkpg_may_enter_beside(&s, 4, 0, 0) && vkpg_may_enter_beside(&s, 4, 1, 0), "the frame's go first here too");
 
     // The market: 2 asynchronous threads with 300 frame jobs (5 ticks each, some long), 4 prewarm threads with 700 speculative jobs, arriving at once.
     enum { NF = 300, NS = 700 };

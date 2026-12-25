@@ -2029,6 +2029,14 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Open:** which shader it was (the log does not name it; the run was the first of the game on a Qualcomm driver on this phone).
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#found-on-this-game) (AYN Thor, Adreno 740, Qualcomm v863.1, 2026-11-18; with 8 MiB the game starts on that driver).
 
+### A first start builds one pipeline after another on a Mali phone (Android)
+
+- **Symptom:** Ocarina of Time on a Pixel 9 Pro (PanVK) stood 405 s at "Compiling shaders" at the first start of Dev 819, 47 compute pipelines of 1 to 17 s adding up to 384 s, with memory for four at once. The start before it took 32 s with everything in the driver's cache.
+- **Cause:** a shader whose compile took 10 s once is remembered (`.long`) and from then on built alone, as Adreno's compilers take thousands of memory maps for one. On this phone a first start marks 35 to 59 shaders only because it is slow, so the next one builds them one at a time. The mesh workgroups' new form (`vka_spv_lanes32`) changed those programs and so emptied the cache for them once; it does not compile longer than the old one (51 programs with Mesa's compiler on a Mac: 12.9 s each way, the largest 1.5 s).
+- **Fix:** general (`vkpg_may_enter_beside`): on drivers other than Turnip and Qualcomm's a long one takes two of the slots instead of all. Adreno is unchanged. Not measured on a phone yet.
+- **Open:** why one compile takes 7 to 17 s there. The compile's line now also gives the thread's processor time, which tells a slow core from a wait; `DM_VK_PREPARE_NICE=0` tries the normal priority during the hold.
+- **Test:** `t_android_psogate`.
+
 ### Concurrent background pipeline compiles lose the device on Turnip (Android)
 
 - **Symptom:** (Android, Turnip Gen8 V39, Adreno 840) with background compiles at several slots (`background pipeline compiles: 4 at once`, then 3 and 2 as memory fell), Mario Kart World loses the device while it loads: `[RED] vk: GPU hang: a submission returned -4 (the device is lost)`, `submission N: -4 (its effects run without the GPU)`, at frames 484 and 416 of two runs.

@@ -431,6 +431,7 @@
     X(DM_VK_PREPARE_CLOCK,       1, live, pso, "", 0, "0: lets the guest clock run while the boot hold (DM_VK_PREPARE) keeps the game waiting, as before (default:...") \
     X(DM_VK_PREPARE_MAX_S,       0, restart, pso, "", 0, "=<s>: the longest the boot hold (DM_VK_PREPARE) keeps the game waiting; then the prewarm threads go on beside...") \
     X(DM_VK_PREPARE_SHOW_MS,     1000, live, pso, "", 0, "=<ms>: how long the boot hold must run before the host reports it to the launcher...") \
+    X(DM_VK_PREPARE_NICE,        VKS_AT_USE, live, pso, "", 0, "=<n>: the nice value of the prewarm threads during the boot hold (default 10), to measure whether it keeps them on slow cores") \
     X(DM_VK_PREPARE_SLOTS,       VKS_AT_USE, live, pso, "", 0, "=<n>: background compiles at once during the boot hold (DM_VK_PREPARE), when more than DM_VK_PSO_SLOTS's own;...") \
     X(DM_VK_PRESENT_GATE_WAIT,   VKS_AT_USE, live, present, "", 0, "=<ms> (30 on Turnip, 150 there with DM_VK_RC_GPU=1, else 0): the longest a present waits until no gate is pending, so its copy is not held back in the driver's...") \
     X(DM_VK_PRESENT_HANDOFF,     1, live, present, "", 0, "0: the queue lock is held through all of vkQueuePresentKHR, also while Android waits there for the GPU (as before)") \

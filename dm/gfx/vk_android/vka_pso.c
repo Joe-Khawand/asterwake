@@ -950,8 +950,11 @@ static void pipe_code_write(VkPipeline p, uint64_t key) {
     }
     fclose(f); VLOGQ(pso, "DM_VK_PIPE_CODE: %u programs written to %s", n, path);
 }
+static _Thread_local uint64_t g_build_cpu;   // the thread's processor time when its build began: against the time by the clock it tells a slow core from a wait
+static uint64_t thread_cpu_ns(void) { struct timespec t; return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 static int build_begin(const char *what, uint64_t vs, uint64_t fs, const uint64_t *id) {   // id: crash_ids' two, NULL = none
     static pthread_once_t o = PTHREAD_ONCE_INIT; pthread_once(&o, build_reg);
+    g_build_cpu = thread_cpu_ns();
     for (int i = 0; i < NBUILD; i++) { pid_t z = 0; if (atomic_compare_exchange_strong(&g_build[i].tid, &z, -1)) {
         atomic_store(&g_build[i].what, what); atomic_store(&g_build[i].vs, vs); atomic_store(&g_build[i].fs, fs); for (int q = 0; q < 2; q++) atomic_store(&g_build[i].id[q], id ? id[q] : 0); atomic_store(&g_build[i].t0, now_ns()); atomic_store(&g_build[i].tid, gettid()); return i; } }
     return -1;
@@ -1195,7 +1198,7 @@ static void build_end(int i) {
     unf_done(k);
     if (age >= 1000000000ull && what) {   // (NULL: a try, or its caller's line names it)   // in default play too, rare: a freeze names the compile it waited for and its thread (Dark Link, 2026-11-28: a 4.5 s frame, no line with the groups off)
         char tn[16] = "?"; pthread_getname_np(pthread_self(), tn, sizeof tn);
-        VLOG("compile of %.1f s on %s: %s, shaders %016llx / %016llx", age / 1e9, tn, what ? what : "?", (unsigned long long)vs, (unsigned long long)fs);
+        VLOG("compile of %.1f s (%.1f of processor time) on %s: %s, shaders %016llx / %016llx", age / 1e9, (thread_cpu_ns() - g_build_cpu) / 1e9, tn, what ? what : "?", (unsigned long long)vs, (unsigned long long)fs);
     }
     if (k && ms > 0 && age >= (uint64_t)ms * 1000000ull && !heavy_has(k)) {
         heavy_add(k, 1);
@@ -1685,8 +1688,10 @@ static uint64_t pso_heavy_ns(void) { int ms = pso_heavy_ms(); return ms > 0 ? (u
 enum { HW_MAX = 16 };
 static struct { _Atomic int tok; _Atomic pid_t tid; } g_hw[HW_MAX];   // tok: 0 none, the gate token + 2 while its build holds the gate, -1 handed back by a forced end
 static int hw_released(pid_t tid) { for (int i = 0; i < HW_MAX; i++) if (atomic_load(&g_hw[i].tok) == -1 && atomic_load(&g_hw[i].tid) == tid) return 1; return 0; }
+// Adreno's drivers: a long compile there takes thousands of memory maps (NHEAVY's note), so it runs alone. Elsewhere it takes two slots (vkpg_may_enter_beside)
+static int long_alone(void) { return V.driver_id == VK_DRIVER_ID_MESA_TURNIP || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY; }
 static int pw_heavy_hold(uint64_t key, uint64_t heavy_ns) {
-    uint64_t t = now_ns(); int mine = key && heavy_has(key);
+    uint64_t t = now_ns(); int mine = key && long_alone() && heavy_has(key);
     for (int i = 0; i < NBUILD; i++) {
         if (atomic_load(&g_build[i].tid) <= 0 || hw_released(atomic_load(&g_build[i].tid))) continue;
         uint64_t vs = atomic_load(&g_build[i].vs);
@@ -1765,7 +1770,7 @@ static int gate_wait(int frame, int heavy, int *cached, int hold) {
             VLOGQ(pso, "speculative pipeline compiles (prewarm, optimizer) wait: memory maps %d of %d (from %d %% of vm.max_map_count; the driver's compiles leave maps behind), the frame's compiles go on",
                  atomic_load(&g_gate_maps), atomic_load(&g_gate_mx), VKA_ENV("DM_VK_SPEC_MAPS_PCT", VKPG_SPEC_PCT));
         if (hold && !hold_live()) break;
-        if (!held && vkpg_may_enter(&o, slots, frame, heavy)) break;   // (with the lock held)
+        if (!held && (long_alone() ? vkpg_may_enter : vkpg_may_enter_beside)(&o, slots, frame, heavy)) break;   // (with the lock held)
         if (!waited) { waited = 1; if (frame) { if (heavy) g_gate.frame_heavy_wait++; else g_gate.frame_wait++; } else { if (heavy) g_gate.spec_heavy_wait++; else g_gate.spec_wait++; } }
         struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_nsec += 250000000; if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
         pthread_cond_timedwait(&g_gate_cv, &g_gate_mu, &ts);   // (timed: memory freed elsewhere raises the slots without a gate_leave)
@@ -3028,10 +3033,13 @@ static void hold_plan(void) {
     atomic_store(&g_hold_planned, 1);
 }
 
+// The prewarm threads' nice: 10, under the game's threads. DM_VK_PREPARE_NICE sets another while the boot hold keeps the game waiting, to measure whether a phone runs them on its slow
+// cores for it (Pixel 9 Pro: 7 to 17 s a compile that takes 1 to 1.5 s on a Mac)
+static int pw_nice(void) { return atomic_load(&g_prep) ? VKA_ENV("DM_VK_PREPARE_NICE", 10) : 10; }
 static void *pw_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-prewarm"); vka_fp_host("vk-prewarm");
     pc_open(); pthread_mutex_lock(&g_pw_start_mu); pthread_mutex_unlock(&g_pw_start_mu);   // wait until pw_start has published the actual number of workers
-    setpriority(PRIO_PROCESS, 0, 10);   // this thread (Linux: per-thread nice), under the game's threads
+    setpriority(PRIO_PROCESS, 0, pw_nice());   // this thread (Linux: per-thread nice), under the game's threads
     uint32_t n = g_pw_target, nm = g_pw_mesh, me = atomic_fetch_add(&g_pw_tix, 1);
     const size_t *offs = g_pw_order;
     // Every thread but the first waits while the phone has less than DM_VK_PREWARM_MEM_MB (default 2048) available: compiles take the driver hundreds of MB each, and
@@ -3156,7 +3164,7 @@ static void *pw_main(void *a) {
         // none of its compiles, and the next run made them again (upstream: Ocarina of Time on Turnip, runs stopped at 90 s and 200 s of a 204 s hold saved nothing).
         // While the hold runs, the prewarm threads ask for the save themselves, due on the same DM_VK_PCACHE_SAVE_S schedule, on the saver thread
         if (made && atomic_load(&g_prep)) vka_pso_save(0);
-        setpriority(PRIO_PROCESS, 0, 10);   // back under the game's threads if a waiting frame path raised it (busy_wait)
+        setpriority(PRIO_PROCESS, 0, pw_nice());   // back under the game's threads if a waiting frame path raised it (busy_wait)
     }
     if (!atomic_load(&g_prep_low)) hold_compute();   // (the library's compute pipelines, inside the hold only, unless the import's record says they are made)
     if (atomic_fetch_add(&g_pw_done, 1) + 1 == (uint32_t)g_pw_threads) {
