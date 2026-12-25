@@ -184,6 +184,7 @@ static void *game(void *arg) {
     VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .enabledExtensionCount = 1, .ppEnabledExtensionNames = &bad}; VkInstance inst;
     T(g_vkCreateInstance(&ici, NULL, &inst) == VK_ERROR_EXTENSION_NOT_PRESENT, "an unknown instance extension is accepted");
     ici.enabledExtensionCount = 3; ici.ppEnabledExtensionNames = ie; CHECK(g_vkCreateInstance(&ici, NULL, &inst));
+    T(!vka_origin_ll(), "the present turns a Vulkan game's picture upside down");
     VkPhysicalDevice pd; n = 1; CHECK(g_vkEnumeratePhysicalDevices(inst, &n, &pd));
     VkPhysicalDeviceProperties pp; g_vkGetPhysicalDeviceProperties(pd, &pp); T(pp.vendorID == 0x10de && pp.apiVersion == VK_API_VERSION_1_1, "vendor %#x api %#x", pp.vendorID, pp.apiVersion);
     printf("DEVICE %s (reported as %s)\n", V.props.deviceName, pp.deviceName);

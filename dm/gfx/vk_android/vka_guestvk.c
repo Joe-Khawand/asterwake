@@ -127,7 +127,7 @@ GVK(vkEnumerateInstanceExtensionProperties, VkResult, const char *layer, uint32_
 }
 GVKB(vkCreateInstance, VkResult, const VkInstanceCreateInfo *ci, const VkAllocationCallbacks *a, VkInstance *out) {
     (void)a; if (ext_missing("instance", ci->ppEnabledExtensionNames, ci->enabledExtensionCount, INST_EXT, COUNT(INST_EXT))) return VK_ERROR_EXTENSION_NOT_PRESENT;
-    vka_guest_vulkan = 1;
+    vka_guest_vulkan = 1; mtl_set_origin_lower_left(0);   // Vulkan's images start at the top row; NVN's default, the bottom row, made the present turn the whole picture upside down
     if (!vka_init()) return VK_ERROR_INITIALIZATION_FAILED;
     if (V.qf) VRED("the graphics queue family is %u: the game is told 0", V.qf);
     if (ci->pApplicationInfo && ci->pApplicationInfo->apiVersion > g_api) g_api = ci->pApplicationInfo->apiVersion < VK_API_VERSION_1_3 ? ci->pApplicationInfo->apiVersion : VK_API_VERSION_1_3;
