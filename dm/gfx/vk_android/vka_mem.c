@@ -1439,7 +1439,7 @@ static uint64_t geo_active, geo_peak, geo_shared, geo_untracked, geo_fresh, geo_
 static const char *const geo_reasons[] = {"bound", "page-change", "placement-change", "pool-change",
         "reservation", "retirement", "segment-gap", "missing-storage", "unsupported-storage", "placement-range", "bind-limit", "run-budget",
         "budget", "allocation", "empty", "extent", "physical-page", "address-space", "buffer",
-        "requirements", "queue", "feature", "cached-miss", "retry-bound", "retry-changing", "retry-rejected", "placement-refresh"};
+        "requirements", "queue", "feature", "cached-miss", "retry-bound", "retry-changing", "retry-rejected", "placement-refresh", "retry-last"};
 enum { GEO_N = sizeof geo_reasons / sizeof geo_reasons[0] };
 static _Atomic uint64_t geo_samples[GEO_KINDS][GEO_N+1];
 static unsigned long long geo_total(const char *reason) {
@@ -1493,9 +1493,9 @@ void vka_geometry_stats(uint64_t frame) {
     VLOG("geometry lifetime frame %llu fresh %llu reused %llu active %llu peak %llu virtual %llu untracked %llu",
          (unsigned long long)frame, (unsigned long long)fresh, (unsigned long long)shared,
          (unsigned long long)active, (unsigned long long)peak, (unsigned long long)bytes, (unsigned long long)untracked);
-    VLOG("geometry changes frame %llu pages %llu placements %llu refreshed %llu retry-bound %llu retry-changing %llu retry-rejected %llu disjoint %llu",
+    VLOG("geometry changes frame %llu pages %llu placements %llu refreshed %llu retry-bound %llu retry-changing %llu retry-rejected %llu last %llu disjoint %llu",
         (unsigned long long)frame, geo_total("page-change"), geo_total("placement-change"),
-        geo_total("placement-refresh"), geo_total("retry-bound"), geo_total("retry-changing"), geo_total("retry-rejected"),
+        geo_total("placement-refresh"), geo_total("retry-bound"), geo_total("retry-changing"), geo_total("retry-rejected"), geo_total("retry-last"),
         (unsigned long long)atomic_load_explicit(&geo_disjoint, memory_order_relaxed));
 }
 static void geo_track(geo_resource *r, const geo_view *v) {
@@ -1595,7 +1595,7 @@ static int geo_translate(uint64_t (*rows)[3], int nr, VkSparseMemoryBind *binds,
             if ((!s || p >= s->hi) && gaps) {   // to the next placed segment: vka_mem_gen moves when one comes, and the view is made again
                 uint64_t next = j + 1 < g_nsg ? g_sg[j + 1].lo - p : left;
                 next = next < left ? (next + 4095) & ~4095ull : left;
-                dest += next; p += next; left -= next; *gaps = 1;
+                dest += next; p += next; left -= next; *gaps += (int)(next >> 12);
                 continue;
             }
             if (!s || p >= s->hi) { *reason = "segment-gap"; ok = 0; break; }
@@ -1623,7 +1623,12 @@ static void geo_notice(const char *reason, int index, uint64_t bytes, uint64_t m
              ((const char *[]){"vertex", "index", "storage"})[index], (unsigned long long)k, reason, (unsigned long long)bytes,
              (unsigned long long)mapped, runs, binds, V.sparse_geom, V.placed, V.fd_alias);
 }
-static VkBuffer geo_create(geo_view *v, int index) {
+// last: a view made whole from one snapshot is used though the game changed something since (geo_last); only a lost reservation still counts
+static const char *geo_unfit(geo_view *v, int last) {
+    const char *why = geo_changed(v);
+    return why && last && strcmp(why, "reservation") ? NULL : why;
+}
+static VkBuffer geo_create(geo_view *v, int index, int last) {
     uint64_t bytes = v->hi - v->lo, mapped = 0;
     int nr = 0, retired = 0;
     unsigned count = 0;
@@ -1648,7 +1653,7 @@ static VkBuffer geo_create(geo_view *v, int index) {
         v->segments = translated;
         geo_notice("placement-refresh", index, bytes, mapped, nr, count);
     }
-    if ((reason = geo_changed(v))) goto out;
+    if ((reason = geo_unfit(v, last))) goto out;
     if (!vks_va_take(bytes)) {
         geo_sweep(0);
         if (!vks_va_take(bytes)) { reason = "address-space"; goto out; }
@@ -1667,12 +1672,12 @@ static VkBuffer geo_create(geo_view *v, int index) {
         !(mr.memoryTypeBits & (1u << V.guest_type))) { reason = "requirements"; goto out; }
     // Reserve retirement before giving anything to the queue. Never mutate a
     // buffer the GPU can see. A remap gets its own view and timeline value.
-    if ((reason = geo_changed(v))) goto out;
+    if ((reason = geo_unfit(v, last))) goto out;
     if (!vka_after_copy(v->fence, geo_release, &res, sizeof res)) { reason = "retirement"; goto out; }
     retired = 1;
-    if ((reason = geo_changed(v))) goto out;
+    if ((reason = geo_unfit(v, last))) goto out;
     if (!vka_geometry_queue(res.buf, binds, count)) { reason = "queue"; goto out; }
-    if ((reason = geo_changed(v))) goto out;
+    if ((reason = geo_unfit(v, last))) goto out;
     if (res.slot) {
         pthread_mutex_lock(&geo_mu);
         if (vka_done() < v->fence && res.slot->refs && res.slot->v.fence == v->fence)
@@ -1717,7 +1722,7 @@ static int geo_resolve(uint64_t a, uint64_t n, unsigned width, int index, VkBuff
             if (!hit) {
                 int retained = geo_retain(&v, index);
                 if (retained < 0) { geo_notice("retirement", index, bytes, 0, 0, 0); return 0; }
-                if (!retained) v.buf = geo_create(&v, index);
+                if (!retained) v.buf = geo_create(&v, index, 0);
             }
             why = geo_changed(&v);
             if (!why) {
@@ -1733,9 +1738,25 @@ static int geo_resolve(uint64_t a, uint64_t n, unsigned width, int index, VkBuff
             reported = !hit && !v.buf;
         }
         if (!reported) geo_notice(why, index, n, 0, 0, 0);
+        if (index == GEO_STORAGE && !strcmp(why, "pool-change")) return -1;   // (geo_last)
         if (strcmp(why, "page-change") && strcmp(why, "placement-change")) return 0;
     }
     return -1;
+}
+// A storage view while the game maps, places or frees memory faster than a view is made (4 to 8 ms), as games do while they load. Without one the buffer was bound as its first
+// physical piece: stores behind it were lost for good, and PRAGMATA's girl stayed bald. So the last try takes one snapshot and uses the view for this use alone: its versions are
+// the snapshot's, so no later use finds it once anything changed. As safe as that first piece: what it names stays alive until the reserved fence (unplace)
+static int geo_last(uint64_t a, uint64_t n, unsigned width, VkBuffer *buf, VkDeviceSize *off, uint64_t fence) {
+    geo_view v = {fence, nvn_sparse_gen(), vka_mem_gen(), nvn_pool_fin(), a & ~4095ull, 0, VK_NULL_HANDLE, 0, vka_frame()};
+    uint64_t left = nvn_sparse_index_remaining(a);
+    if (n < width || n > left || n > UINT64_MAX - a || a + n > UINT64_MAX - 4095) return 0;
+    v.hi = (a + n + 4095) & ~4095ull;
+    int kept = geo_retain(&v, GEO_STORAGE);
+    if (!kept) v.buf = geo_create(&v, GEO_STORAGE, 1);
+    if (kept < 0 || !v.buf) return 0;
+    *buf = v.buf; *off = a - v.lo;
+    geo_notice("retry-last", GEO_STORAGE, n, 0, 0, 0);
+    return 1;
 }
 extern void nvn_geometry_retry(int);
 int vka_geometry_view(uint64_t a, uint64_t n, unsigned width, int index, VkBuffer *buf, VkDeviceSize *off) {
@@ -1748,6 +1769,7 @@ int vka_geometry_view(uint64_t a, uint64_t n, unsigned width, int index, VkBuffe
     // missing backing, a queue error or a failed retirement registration.
     nvn_geometry_retry(1);
     result = geo_resolve(a, n, width, index, buf, off, fence, fin);
+    if (result < 0 && index == GEO_STORAGE) result = geo_last(a, n, width, buf, off, fence);
     nvn_geometry_retry(0);
     geo_notice(result > 0 ? "retry-bound" : result < 0 ? "retry-changing" : "retry-rejected", index, n, 0, 0, 0);
     return result > 0;

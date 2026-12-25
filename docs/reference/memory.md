@@ -646,6 +646,14 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Open:** a device without working placed maps still has no views (`feature` in the log).
 - **Found on:** PRAGMATA, at New Game.
 
+### A storage buffer lost all but its first piece while a game loaded (Android)
+
+- **Symptom:** (Android) something built once by a compute job while loading is missing for the whole session, in some starts only. PRAGMATA's girl was bald in one start and had her hair in the others. The log has `storage buffer cut to its first piece`, after `retry-changing` or `pool-change`.
+- **Cause:** a buffer over scattered pages needs a view of its own (4 to 8 ms). When the game mapped, placed or freed memory during each of the tries, the view was thrown away and the buffer bound as its first physical piece: stores behind it were lost.
+- **Fix:** a last try takes one snapshot of the pages and uses that view for this one use, whatever changes meanwhile (`vka_mem.c` `geo_last`). It is never found again by a later use once anything changed.
+- **Check:** `dm/tools/tests/test_vka_sparse_buffers.py`. On a device: no `cut to its first piece` after `retry-changing`; `retry-last` counts the views made so.
+- **Found on:** PRAGMATA. That this cut is what took the hair is likely (only the bald start had one in the mesh memory), not proven on a device yet.
+
 ### Memory-map compaction stops the host on an exported-alias pool (Android)
 
 - **Symptom:** (Android, drivers without `VK_EXT_map_memory_placed`, so guest pools use the exported alias) after a long session the host stops with `FATAL compacting pool memory 0x…+0x…: the placed map at the same address failed (0)`, then `CRASH sig=6` in `abort`. The log has `exported guest memory alias: on` near its start and `memory maps: … over the budget` lines before the stop. v0.3.1 only.

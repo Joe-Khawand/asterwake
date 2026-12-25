@@ -597,12 +597,16 @@ int nvn_geometry_disjoint(uint64_t lo, uint64_t hi, uint64_t *v) {
     for (uint64_t g = *v + 1; g <= gen; g++) if (BASE + log_[g] * PG >= lo && BASE + log_[g] * PG < hi) return 0;
     *v = gen; return 1;
 }
-static int create(uint64_t d, const VkBufferCreateInfo *i, void *x, VkBuffer *b) { (void)d; (void)x; *b = ++made; assert(made < BUFS); B[made].n = i->size; B[made].live = 1; live++; return 0; }
+static int churn;   // 1: memory is placed, 2: a pool is freed while a view is made
+static int nvn_sparse_buffer_candidate(uint64_t a) { return a >= BASE; }
+static int vka_geometry_capable(void) { return 1; }
+void nvn_geometry_retry(int on) { (void)on; }
+static int create(uint64_t d, const VkBufferCreateInfo *i, void *x, VkBuffer *b) { (void)d; (void)x; seg += churn == 1; fin += churn == 2; *b = ++made; assert(made < BUFS); B[made].n = i->size; B[made].live = 1; live++; return 0; }
 static void destroy(uint64_t d, VkBuffer b, void *x) { (void)d; (void)x; assert(B[b].live && B[b].used <= done); B[b].live = 0; live--; }
 static void needs(uint64_t d, VkBuffer b, VkMemoryRequirements *m) { (void)d; *m = (VkMemoryRequirements){B[b].n, 4096, 1}; }
 static struct { int (*vkCreateBuffer)(uint64_t, const VkBufferCreateInfo *, void *, VkBuffer *); void (*vkDestroyBuffer)(uint64_t, VkBuffer, void *);
                 void (*vkGetBufferMemoryRequirements)(uint64_t, VkBuffer, VkMemoryRequirements *); } vk = {create, destroy, needs};
-""" + mem[lo:mem.index("extern void nvn_geometry_retry(int);", lo)] + r"""
+""" + mem[lo:mem.index("#endif", mem.index("extern void nvn_geometry_retry(int);", lo))] + r"""
 static VkBuffer use(unsigned p, unsigned n) {   // a view of n pages at p, checked against the memory of this moment
     VkBuffer b; VkDeviceSize o; unsigned was = made;
     int r = geo_resolve(BASE + p * PG, n * PG, 1, GEO_STORAGE, &b, &o, fence, fin); if (r != 1) return 0;
@@ -630,6 +634,12 @@ int main(void) {
     seg++; assert(use(10, 4) != b); finish(fence++); assert(!B[b].live);    // memory placed or freed
     fin++; vka_geometry_stats(0); assert(!live && !va);                      // no use since: nothing stays pinned
     for (unsigned i = 0; i < 100; i++) { assert(use(i, 1 + i % 3)); finish(fence++); assert(live <= 32); }
+    for (churn = 1; churn < 3; churn++) {                  // something changes during every try: a whole view all the same, for this use alone
+        VkBuffer s, t; VkDeviceSize o; assert(vka_geometry_view(BASE + 10 * PG, 4 * PG, 1, GEO_STORAGE, &s, &o) == 1 && B[s].live && B[s].n >= 4 * PG && !o); B[s].used = fence;
+        assert(!vka_geometry_view(BASE + 10 * PG, 4 * PG, 1, 0, &t, &o));   // vertex views keep their rule
+        finish(fence++); vka_geometry_stats(0); assert(!B[s].live);
+    }
+    churn = 0;
     vka_geometry_stats(0); V.props.limits.sparseAddressSpaceSize = va; V.props.limits.sparseAddressSpaceSize += 8 * PG;
     assert(use(0, 200) == 0 && !live && !va);              // short of address space: idle views go first (this one never fits)
     V.props.limits.sparseAddressSpaceSize = 100 * PG;
