@@ -813,7 +813,7 @@ final class Ondevice {
         if (panel != null && panel.job != null && dirs.contains(panel.job.dir())) { panel.job = null; panel.show(); }
     }
 
-    static Game jobGame() { return panel != null && panel.job != null ? game(panel.job) : null; }
+    static Game jobGame() { return panel != null && panel.job != null ? game(panel.job).listed(panel.a) : null; }
 
     private static Game game(Job job) { return new Game(job.titleId(), job.name(), job.dump().getPath(), job.pack().getPath()); }
 
@@ -851,10 +851,10 @@ final class Ondevice {
         sheetDialog.show();
     }
 
-    /** Whether the progress card shows this game (its dump and pack): its card in the list is then the progress card, one card per game */
+    /** Whether the progress card shows this game: its card in the list is then the progress card, one card per game. An update of the game goes into a pack of its own, so the pack may differ */
     static boolean shows(Game g) {
         Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
-        return j != null && GameList.samePath(g.gameDir, j.dump().getPath()) && GameList.samePath(g.packDir, j.pack().getPath());
+        return j != null && j.titleId().equals(g.titleId) && GameList.samePath(g.gameDir, j.dump().getPath());
     }
 
     static boolean activityResult(MainActivity a, int request, int result, Intent data) {

@@ -372,6 +372,25 @@ class Formats(fx.Base):
         self.assertEqual(game.read(game.node('update/65536/exefs/main')), b'base main')
         self.assertEqual(game.read(game.node('update/65536/romfs/last')), b'v1')
 
+    def test_update_picked_first_or_last(self):
+        """An update picked before its game asks for that game by its ID, writes nothing, and then gives the same package as one picked after the game"""
+        before = fx.section(0, fx.romfs({'kept': b'unchanged from base'.ljust(8192, b'!')}))
+        after = fx.romfs({'kept': b'unchanged from base'.ljust(8192, b'!'), 'last': b'v1'})
+        base = self.write('base.nsp', fx.pfs0(archive(fx.nca([exefs(b'v0'), before], fx.TID, 0))))
+        update = self.write('update.nsp', fx.pfs0(archive(patch_program(exefs(b'v1'), before[1], after), True, 65536)))
+        keys = self.write('prod.keys', Fixture().keys().encode())
+        early, first, last = (self.dir / (n + '.nup') for n in ('early', 'first', 'last'))
+        r = subprocess.run(self.java + ['import', str(update), str(keys), '-', '-', str(early)], capture_output=True, text=True)
+        self.assertIn('BaseNeeded', r.stderr)
+        self.assertIn('%016X' % fx.TID, r.stderr.upper())
+        self.assertFalse(early.exists())
+        subprocess.run(self.java + ['import', str(update), str(keys), '-', str(base), str(first)], check=True)
+        subprocess.run(self.java + ['installed-update', str(base), str(update), str(keys), str(self.dir / 'installed.nup'), str(last)], check=True)
+        self.assertEqual(first.read_bytes(), last.read_bytes())
+        game = fx.nup.open_nup(first)
+        self.assertEqual(game.read(game.node('update/65536/romfs/last')), b'v1')
+        self.assertIn(b'unchanged from base', game.read(game.node('update/65536/romfs/kept')))
+
     @unittest.skipUnless(shutil.which('zstd'), 'zstd fixture encoder required')
     def test_ncz(self):
         game = {'blob': b'0123456789abcdef' * 19000}

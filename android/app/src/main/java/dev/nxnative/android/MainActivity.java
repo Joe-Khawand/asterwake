@@ -1700,8 +1700,9 @@ public final class MainActivity extends Activity {
 
     /** Keeps what Home says of the job's game ("You can play now") in step with what Play does (buildsFirst), every few seconds and off the main thread, as it reads files */
     private void askTick() {
+        if (asking || android.os.SystemClock.elapsedRealtime() - askedAt < ASK_MS) return;
         Game g = Ondevice.jobGame();
-        if (g == null || asking || android.os.SystemClock.elapsedRealtime() - askedAt < ASK_MS) return;
+        if (g == null) return;
         asking = true;
         new Thread(() -> {
             boolean asks = buildsFirst(this, g);
@@ -2870,7 +2871,7 @@ public final class MainActivity extends Activity {
                     nspImport = NspImport.start(this, k.game);
                 } else if (Nsp.ENCRYPTED.equals(k.plain)) {
                     boolean hasKeys = NspImport.keyFile(this).isFile();
-                    Ui.explain(this, k.game.getName(), hasKeys ? k.plain : Tx.s(R.string.home_nsp_keys_needed), k.error)
+                    Ui.explain(this, k.game.getName(), Tx.s(hasKeys ? R.string.home_nsp_keys_there : R.string.home_nsp_keys_needed), k.error)
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(hasKeys ? R.string.home_decrypt_nsp : R.string.home_import_nsp_keys, (d, w) -> {
                                 if (hasKeys) nspImport = NspImport.start(this, k.game);
@@ -2953,7 +2954,7 @@ public final class MainActivity extends Activity {
         Logs.i("nxnative", "Add game: update or DLC kept beside its game " + g.gameDir + ": " + file);
         refresh();
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_added_to_name, g.name)).setMessage(Tx.s(R.string.home_companion_added, file.getName()))
-                .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepareNow(this, new File(g.gameDir), true))
+                .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> { GroupsHome.coming(g.titleId); Ondevice.prepareNow(this, new File(g.gameDir), true); })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 

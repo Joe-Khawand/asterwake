@@ -29,7 +29,7 @@ final class GroupsWork extends GroupsPage {
         this.g = g;
         this.ready = ready;
         this.options = options;
-        act(this::mainWords, "X", KeyEvent.KEYCODE_BUTTON_X, v -> { if (done || ready) a.launch(g); else press(); });
+        act(this::mainWords, "X", KeyEvent.KEYCODE_BUTTON_X, v -> { if (done || ready) a.launch(g.listed(a)); else press(); });
         act(() -> ready && !done ? jobWords() : null, "Y", KeyEvent.KEYCODE_BUTTON_Y, v -> press());
         act(() -> done ? null : Tx.s(Ondevice.tileState() == Ondevice.TILE_FAILED ? R.string.common_details : R.string.home_more), "", KeyEvent.KEYCODE_UNKNOWN, v -> Ondevice.sheet(a));
         if (!ready) act(() -> Tx.s(R.string.groups_options), "", KeyEvent.KEYCODE_UNKNOWN, v -> options.run());
@@ -133,7 +133,7 @@ final class GroupsWork extends GroupsPage {
         leave.setVisibility(done || now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED ? GONE : VISIBLE);
         if (done && !offered) {
             offered = true;
-            for (Game made : Game.load(a)) if (made.titleId.equals(g.titleId)) GroupsNx.offer(a, pane, made);   // read again: its pack is new
+            GroupsNx.offer(a, pane, g.listed(a));
         }
         steps.set(part);
         art.done(done ? -1 : part);

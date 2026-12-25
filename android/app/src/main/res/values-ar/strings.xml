@@ -1602,6 +1602,7 @@
     <string name="settings_build_hotfix">أنت تستخدم إصلاحًا سريعًا (v%1$s): إصلاح صغير بين الإصدارات الأسبوعية. يتضمنه الإصدار الأسبوعي التالي.</string>
     <string name="home_import_nsp_keys">استيراد prod.keys</string>
     <string name="home_nsp_keys_needed">استورد ملف prod.keys مرة واحدة لفك تشفير ملف NSP هذا وملفات NSP المستقبلية.</string>
+    <string name="home_nsp_keys_there">ملف NSP هذا مشفّر. سيُفك تشفيره باستخدام ملف prod.keys الذي استوردته.</string>
     <string name="home_nsp_keys_imported">تم استيراد prod.keys.</string>
     <string name="home_nsp_keys_failed">تعذّر استيراد prod.keys.</string>
     <string name="home_decrypt_nsp">فك تشفير NSP</string>

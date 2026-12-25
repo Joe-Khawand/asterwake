@@ -1792,7 +1792,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             r.seek(from);
             r.readFully(b);
             String text = new String(b, StandardCharsets.UTF_8);
-            if (text.contains("[nvn] frame ") || text.contains("[longframe]") || text.contains("window frame rate")) drawing = true;   // the host logs these once frames are presented
+            if (text.contains("[nvn] frame ") || text.contains("[longframe]") || text.contains("window frame rate")
+                    || Native.gamePresent() > 0) drawing = true;   // the host logs these once frames are presented; a game that draws with Vulkan or OpenGL itself has none of them
             if (text.contains("CRASH sig=") || text.contains("FATAL")) failed = true;
             overlay.setVisibility(logOverlayVisible() ? View.VISIBLE : View.GONE);
             String[] lines = text.split("\n");

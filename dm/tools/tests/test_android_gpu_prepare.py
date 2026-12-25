@@ -637,13 +637,14 @@ class AdvancedSettings { static String parts; static String effective(Context c,
 class RendererEnv { static boolean on; static boolean partsByDefault(Context c, String title) { return on; } }
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
 class R { static class string { static int compute_checkpoint, compute_empty; } }
-class Profile { String buildKey; }
+class Profile { String buildKey; boolean noShaders; }
 class Pack {
+    static Profile profile;
     static String problem; static File older;
     static String libraryProblem(File d, String t) { return problem; }
     static File playableLibrary(File d, String t) { return older; }
     static File legacyLibrary(File d, String t) { return null; }
-    static Profile profileFor(File d, String t) { return null; }
+    static Profile profileFor(File d, String t) { return profile; }
 }
 class Tx { static String s(int id, Object... args) { return java.util.Arrays.toString(args); } }
 class ProgressTest {
@@ -734,6 +735,8 @@ class ProgressTest {
         Files.delete(parts.toPath()); AdvancedSettings.parts = null; assert ComputeProgress.builtOnce(context, cache, "title");
         AdvancedSettings.parts = "1"; Files.delete(new File(record + ".parts.whole").toPath());
         assert !ComputeProgress.builtOnce(context, cache, "title");   // whole without the parts is no note for a game that now wants them
+        Pack.profile = new Profile(); Files.delete(record.toPath()); assert !ComputeProgress.builtOnce(context, cache, "title");
+        Pack.profile.noShaders = true; assert ComputeProgress.builtOnce(context, cache, "title");   // a game that brings its own shaders has nothing to build: Play never asks
     }
 }
 ''')

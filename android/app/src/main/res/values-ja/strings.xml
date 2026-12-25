@@ -1596,6 +1596,7 @@
     <string name="settings_build_hotfix">修正版（v%1$s）を使用中です。毎週のリリースの合間の小さな修正で、次回の定期リリースにも含まれます。</string>
     <string name="home_import_nsp_keys">prod.keysをインポート</string>
     <string name="home_nsp_keys_needed">一度prod.keysをインポートすると、このNSPと今後インポートするNSPを復号できます。</string>
+    <string name="home_nsp_keys_there">このNSPは暗号化されています。インポート済みのprod.keysで復号します。</string>
     <string name="home_nsp_keys_imported">prod.keysをインポートしました。</string>
     <string name="home_nsp_keys_failed">prod.keysをインポートできませんでした。</string>
     <string name="home_decrypt_nsp">NSPを復号</string>

@@ -1570,6 +1570,7 @@
     <string name="settings_build_hotfix">Du nutzt einen Hotfix (v%1$s): eine kleine Korrektur zwischen den wöchentlichen Versionen. Die nächste wöchentliche Version enthält sie.</string>
     <string name="home_import_nsp_keys">prod.keys importieren</string>
     <string name="home_nsp_keys_needed">Importiere prod.keys einmal, um diese und künftige NSP-Dateien zu entschlüsseln.</string>
+    <string name="home_nsp_keys_there">Diese NSP-Datei ist verschlüsselt. Sie wird mit der importierten prod.keys entschlüsselt.</string>
     <string name="home_nsp_keys_imported">prod.keys wurde importiert.</string>
     <string name="home_nsp_keys_failed">prod.keys konnte nicht importiert werden.</string>
     <string name="home_decrypt_nsp">NSP entschlüsseln</string>
