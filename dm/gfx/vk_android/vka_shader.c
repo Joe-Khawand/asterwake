@@ -1678,6 +1678,18 @@ static unsigned compute_cursor_read(const char *path, uint64_t identity, unsigne
     return done;
 }
 
+// The compute forms of mesh and task shaders (the pass's last items) change with vka_spv_lanes32 on a device with fewer lanes, while the library and the record's identity stay: raise it with
+// every change of what that writes. The pass after an app update then makes those again, so that the first start does not (Pixel 9 Pro, Dev 819: 47 of them, 405 s). 1 returns when
+// the forms' rule in `path`.lanes is not this one; set: it is now
+enum { MESH_LANES_RULE = 2 };
+static int mesh_lanes_old(const char *path, int set) {
+    char p[1100], b[16]; int rule = 0;
+    if (!V.memu || !vka_shader_cs_short() || (size_t)snprintf(p, sizeof p, "%s.lanes", path) >= sizeof p) return 0;
+    if (set) return !vka_cache_replace(p, b, (size_t)snprintf(b, sizeof b, "%d\n", MESH_LANES_RULE));
+    FILE *f = fopen(p, "r"); if (f) { if (fscanf(f, "%d", &rule) != 1) rule = 0; fclose(f); }
+    return rule != MESH_LANES_RULE;
+}
+
 __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit)(void *), void *arg) {
     vka_fp_host("vk-import"); vka_importing = 1;
     if (!vka_init() || !lib_ready() || g_lib_empty) return -1;
@@ -1688,9 +1700,12 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
     const char *progress = getenv("DM_VK_IMPORT_PROGRESS");
     int accepted;
     uint64_t identity = vka_compute_cache_id(&accepted);
-    unsigned resume = compute_cursor_read(accepted ? progress : NULL, identity, total, compute, &skipped), ordinal = resume;
-    made = resume - skipped;
+    unsigned resume = compute_cursor_read(accepted ? progress : NULL, identity, total, compute, &skipped), ordinal;
+    int again = progress && mesh_lanes_old(progress, 0);
+    if (again && resume > compute) { resume = compute; if (skipped > resume) skipped = resume; }
+    ordinal = resume; made = resume - skipped;
     if (progress && !compute_cursor_save(progress, identity, resume, total, skipped)) { free(items); return -3; }
+    if (again) mesh_lanes_old(progress, 1);   // (after the record: a pass that ends in between begins the forms again)
     vka_pso_logged_open();
     VLOGQ(pso, "import GPU preparation: starting at %u/%u verified compute pipelines", resume, total);
     int last = 0;
@@ -1702,15 +1717,16 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
             last = slots;
         }
         import_job jobs[IMPORT_JOBS];
-        int count = 0, most = slots > 1 ? slots * IMPORT_PER_WORKER : 1;   // several a worker: one long compile no longer keeps the others waiting
+        int two = 0, count = 0, most = slots > 1 ? slots * IMPORT_PER_WORKER : 1;   // several a worker: one long compile no longer keeps the others waiting
         while (count < most && ordinal < total) {
             const pass_item *it = &items[ordinal];
             const dmsh_vk_entry *e = &g_lib.ent[it->entry];
             uint64_t key = it->form < 0 ? e->key : e->key ^ vka_memu_tag(it->form);
             // Even on a cold cache, keep the large matrix kernels alone. On a
             // later run the driver also knows which other compiles took seconds.
-            int alone = vka_pso_prep_heavy(key) || (e->flags & DMSH_VK_F_HMMA);
+            int heavy = vka_pso_prep_heavy(key), alone = heavy > 1 || (e->flags & DMSH_VK_F_HMMA);
             if (alone && count) break;
+            two |= heavy;
             ordinal++;
             import_job *job = &jobs[count++];
             *job = (import_job){0};
@@ -1724,7 +1740,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
             } else if (!vka_pso_prep_skip(key)) { job->mesh = e->key; job->form = it->form; }
             if (alone || ordinal % 100 == 0) break;
         }
-        import_run(jobs, count, slots);
+        import_run(jobs, count, two && slots > 1 ? slots / 2 : slots);   // (a long one among them: two slots each)
         for (int j = 0; j < count; j++) {
             if (jobs[j].result > 0) made++;
             else if (jobs[j].result < 0) failed++;

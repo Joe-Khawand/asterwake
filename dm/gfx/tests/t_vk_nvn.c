@@ -887,6 +887,29 @@ static void g_mesh(void) {   // (GL's range by the viewport where the driver can
     P(nvnDeviceSetDepthMode)(&dev, NVN_DEPTH_MODE_NEAR_IS_ZERO);
 }
 // 32 lanes that work as one workgroup (lane number, ballot, shuffle), whatever number of lanes the device has: every pixel covered. With one-invocation subgroups all lanes write vertex 0
+// The pass before play begins again at the mesh shaders' compute forms when their rule changed (vka_shader.c MESH_LANES_RULE), and at nothing when it did not. (Where the free memory is not
+// known, as on a Mac, a pass ends before its first compile: the record is completed by hand)
+int nxhost_vk_prepare_compute(int (*limit)(void *), void *arg);
+static unsigned g_pass_done, g_pass_all; static unsigned long long g_pass_id;
+static int pass_limit(void *arg) {   // (asked before each round of the pass: the first time, its record says where it begins)
+    FILE *f = *(int *)arg ? NULL : fopen("lanes-cursor", "r"); if (f) { CHECK(fscanf(f, "1 %llx %u %u", &g_pass_id, &g_pass_done, &g_pass_all) == 3); fclose(f); }
+    ++*(int *)arg; return 2;
+}
+static int pass_again(void) { int rounds = 0, r = nxhost_vk_prepare_compute(pass_limit, &rounds); CHECK(r == 0 || r == 1); return rounds; }
+static void pass_whole(int rule) {
+    FILE *f = fopen("lanes-cursor", "w"); CHECK(f); fprintf(f, "1 %016llx %u %u 0\n", g_pass_id, g_pass_all, g_pass_all); fclose(f);
+    if (rule) { CHECK(f = fopen("lanes-cursor.lanes", "w")); fprintf(f, "%d\n", rule); fclose(f); }
+}
+static void g_meshagain(void) {
+    extern int vka_importing; int was = vka_importing; unlink("lanes-cursor"); unlink("lanes-cursor.lanes"); setenv("DM_VK_IMPORT_PROGRESS", "lanes-cursor", 1);
+    vka_shader *c[VKA_NSTAGE] = {[5] = vka_shader_by_key(KEY(S_CSF))}; vka_layout l; CHECK(c[5] && vka_layout_of(c, 1, &l) && vka_prepare_compute_pipeline(c[5], &l) == 1 && vka_pso_checkpoint());   // (a record counts beside a saved cache only)
+    T(vka_shader_cs_short(), "meshagain: this device has the lanes of a mesh workgroup, nothing is tested");
+    T(pass_again() > 0 && g_pass_done == 0, "meshagain: the first pass begins at %u", g_pass_done);
+    pass_whole(0); T(pass_again() == 0, "meshagain: a complete pass ran again");
+    pass_whole(1); T(pass_again() > 0 && g_pass_done > 0 && g_pass_done < g_pass_all, "meshagain: after another rule the pass begins at %u of %u", g_pass_done, g_pass_all);
+    pass_whole(0); T(pass_again() == 0, "meshagain: and again");
+    unsetenv("DM_VK_IMPORT_PROGRESS"); vka_importing = was;
+}
 static void g_meshlanes(void) {
     if (!V.memu) { printf("LIMIT mesh lanes: not checked with the device's own mesh shaders\n"); g_limits++; return; }
     NVNtexture *t = rt32(); float w1[4] = {1, 1, 1, 1}; static const char *const N[] = {"together", "in a loop, a branch and after a return"};
@@ -1401,7 +1424,7 @@ int main(int argc, char **argv) {
     setenv("DM_SCENE_HOLD", "1", 0);   // (read once: the group gputime)
     setenv("DM_VK_CLIP_CONTROL", "1", 0);   // (every other group uses the depth range 0 to 1, where it changes nothing)
     if (argc == 2 && (!strcmp(argv[1], "joins") || !strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) setenv("DM_VK_PSO_ASYNC", "2", 1);   // (read once: the group runs alone)
-    if (argc == 2 && !strcmp(argv[1], "ahead")) setenv("DM_VK_SHLIB", "./parts.dmsh", 1);
+    if (argc == 2 && (!strcmp(argv[1], "ahead") || !strcmp(argv[1], "meshagain"))) setenv("DM_VK_SHLIB", "./parts.dmsh", 1);
     if (argc == 2 && !strcmp(argv[1], "held")) { setenv("DM_VK_PREWARM", "2", 1); setenv("DM_VK_PREPARE_CACHED", "1", 0); }
     if (argc == 2 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3 && strcmp(argv[1], "held"); i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
@@ -1417,8 +1440,8 @@ int main(int argc, char **argv) {
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
         {"geowait", g_geowait},
 #endif
-        {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"condclears", g_condclears}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"indwatch", g_indwatch}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshlanes", g_meshlanes}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
-    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
+        {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"condclears", g_condclears}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"indwatch", g_indwatch}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshlanes", g_meshlanes}, {"meshagain", g_meshagain}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
+    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_meshagain && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
 }

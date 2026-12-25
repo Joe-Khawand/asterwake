@@ -1116,10 +1116,12 @@ static void import_history(void) {
         unlink(g_batch_path);
     }
 }
-int vka_pso_prep_heavy(uint64_t k) {
+// Adreno's drivers: a long compile there takes thousands of memory maps (NHEAVY's note), so it runs alone. Elsewhere it takes two slots (vkpg_may_enter_beside)
+static int long_alone(void) { return V.driver_id == VK_DRIVER_ID_MESA_TURNIP || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY; }
+int vka_pso_prep_heavy(uint64_t k) {   // 2: alone (long_alone's long ones, and any a pass died with), 1: long, counts as two
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, import_history);
-    return heavy_has(k) || vkpb_has(&g_retry, k);
+    return vkpb_has(&g_retry, k) ? 2 : heavy_has(k) ? 1 + long_alone() : 0;
 }
 int vka_pso_prep_skip(uint64_t k) { return unf_has(k); }
 void vka_pso_prep_begin(const uint64_t *keys, int n) {
@@ -1688,8 +1690,6 @@ static uint64_t pso_heavy_ns(void) { int ms = pso_heavy_ms(); return ms > 0 ? (u
 enum { HW_MAX = 16 };
 static struct { _Atomic int tok; _Atomic pid_t tid; } g_hw[HW_MAX];   // tok: 0 none, the gate token + 2 while its build holds the gate, -1 handed back by a forced end
 static int hw_released(pid_t tid) { for (int i = 0; i < HW_MAX; i++) if (atomic_load(&g_hw[i].tok) == -1 && atomic_load(&g_hw[i].tid) == tid) return 1; return 0; }
-// Adreno's drivers: a long compile there takes thousands of memory maps (NHEAVY's note), so it runs alone. Elsewhere it takes two slots (vkpg_may_enter_beside)
-static int long_alone(void) { return V.driver_id == VK_DRIVER_ID_MESA_TURNIP || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY; }
 static int pw_heavy_hold(uint64_t key, uint64_t heavy_ns) {
     uint64_t t = now_ns(); int mine = key && long_alone() && heavy_has(key);
     for (int i = 0; i < NBUILD; i++) {

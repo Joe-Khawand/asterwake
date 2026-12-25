@@ -2034,8 +2034,9 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Symptom:** Ocarina of Time on a Pixel 9 Pro (PanVK) stood 405 s at "Compiling shaders" at the first start of Dev 819, 47 compute pipelines of 1 to 17 s adding up to 384 s, with memory for four at once. The start before it took 32 s with everything in the driver's cache.
 - **Cause:** a shader whose compile took 10 s once is remembered (`.long`) and from then on built alone, as Adreno's compilers take thousands of memory maps for one. On this phone a first start marks 35 to 59 shaders only because it is slow, so the next one builds them one at a time. The mesh workgroups' new form (`vka_spv_lanes32`) changed those programs and so emptied the cache for them once; it does not compile longer than the old one (51 programs with Mesa's compiler on a Mac: 12.9 s each way, the largest 1.5 s).
 - **Fix:** general (`vkpg_may_enter_beside`): on drivers other than Turnip and Qualcomm's a long one takes two of the slots instead of all. Adreno is unchanged. Not measured on a phone yet.
+- **Fix, before the first start:** the pass before play builds these forms too, and one runs after every app update, but its record says "complete" as long as the shader library is the same. It now keeps the number of the forms' rule beside the record (`.lanes`, `MESH_LANES_RULE` in `vka_shader.c`: raise it with every change of what `vka_spv_lanes32` writes) and begins again at the first mesh form when that differs. The game stays playable meanwhile. Only devices with fewer lanes than a mesh workgroup keep it. In that pass a long compile takes two slots as well.
 - **Open:** why one compile takes 7 to 17 s there. The compile's line now also gives the thread's processor time, which tells a slow core from a wait; `DM_VK_PREPARE_NICE=0` tries the normal priority during the hold.
-- **Test:** `t_android_psogate`.
+- **Test:** `t_android_psogate`; `t_vk_nvn meshagain` (run alone).
 
 ### Concurrent background pipeline compiles lose the device on Turnip (Android)
 
