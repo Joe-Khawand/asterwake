@@ -3301,6 +3301,10 @@ static void vin_build(const vka_dstate *d, const vka_shader *vs, vka_gkey *k) {
         const va_st *a = (int)loc < d->nattr ? &d->attr[loc] : NULL;
         VkFormat f = a && a->fmt ? vin_device(vin_format(a->fmt, want, &changed, &retype)) : VK_FORMAT_UNDEFINED;
         if (V.vin_raw && retype != VIN_CONVERT) retype = 0;
+        // An integer input fed another class: the translator declares an input an integer when the shader only moves its bits, and Maxwell's fetch gives those of the float a UNORM format
+        // decodes to (a SINT one's sign in every bit). Where the fetch goes by the format alone the attribute's own format gives them.
+        // ponytail: elsewhere the bits stay those of the integer of that width (the red line below); the reverse of vka_spv_vin_retype when a log shows it
+        if (V.vin_raw && changed && want != DMSH_VK_TYPE_FLOAT) { int c, r; VkFormat own = vin_device(vin_format(a->fmt, DMSH_VK_TYPE_FLOAT, &c, &r)); if (own && r != VIN_CONVERT) { f = own; changed = 0; } }
         if (retype == DMSH_VK_TYPE_UINT) k->vin_u |= 1u << loc; else if (retype == DMSH_VK_TYPE_SINT) k->vin_s |= 1u << loc; else if (retype == VIN_CONVERT) { k->vin_u |= 1u << loc; k->vin_s |= 1u << loc; }
         if (a && a->fmt && !f) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("vertex attribute format %#x is not mapped: the input reads zeros", a->fmt); }   // (absent: (0, 0, 0, 1.0))
         if (changed) { static uint64_t seen[4]; unsigned b = a->fmt & 255; if (!(seen[b >> 6] >> (b & 63) & 1)) { seen[b >> 6] |= 1ull << (b & 63);

@@ -84,7 +84,9 @@ out gl_PerVertex { vec4 gl_Position; };
 #endif
 layout(set = 0, binding = 0, std140) uniform U { vec4 rect, z; } u;
 layout(constant_id = 0) const bool GL_DEPTH = false;
-#ifdef ATTR
+#ifdef UINTS
+layout(location = 0) in uvec4 a;
+#elif defined ATTR
 layout(location = 0) in vec4 a;
 #endif
 #ifdef VSROWS    // the corners come from elements 20000 to 20003 of a buffer texture, read as rows
@@ -97,6 +99,8 @@ layout(location = 1) out vec4 own;
 void main() {
 #ifdef WORDS
     vec2 k = vec2(floatBitsToInt(a.xy));   // integers in an input declared float, as every translated shader reads them
+#elif defined UINTS
+    vec2 k = uintBitsToFloat(a.xy);   // a float's bits through an input declared uint, as an input that is only moved is translated
 #elif defined ATTR
     vec2 k = a.xy;
 #elif defined VSROWS
