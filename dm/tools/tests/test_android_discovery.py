@@ -2,6 +2,7 @@
 import hashlib
 from importlib.util import find_spec
 import os
+import re
 import signal
 from pathlib import Path
 import shutil
@@ -291,6 +292,56 @@ class Discovery(unittest.TestCase):
                 results.append(([l for l in pack if l.startswith(('modules\t', 'source_build\t', 'build\t'))], (out / 'main.patched.bin').read_bytes()))
             self.assertEqual(*results)
             self.assertFalse(stand.exists())
+
+    @unittest.skipUnless(hasattr(os, 'fork') and find_spec('capstone') and find_spec('lz4'), 'fork and the android-pack dependency group required')
+    def test_a_preparation_ended_at_any_point_goes_on_to_the_same_pack(self):
+        """Android ends the process without a word (memory, a restart of the phone). At each file the steps put in its place, in turn: the next run finishes the pack
+        as if nothing had happened"""
+        modes = '--code-only', '--keep-code'
+
+        def run(root, mode):
+            args = [self.dump, '--out', root / 'pack', mode, '--in-process', '--no-shaders']
+            return pack_android.run_in_process(REPO / 'scripts/pack_android.py', args, {'DM_GAMES_DIR': str(root / 'profiles')}, root / 'pack.log')
+
+        def files(root):   # a few KB of a survey's own temporary files can stay behind: android_profile.py cannot sweep them, any change to it makes every game's survey again
+            return {str(p.relative_to(root)): p.read_bytes() for d in ('pack', 'profiles') for p in sorted((root / d).rglob('*')) if p.is_file() and p.suffix != '.log' and not re.search(r'/(\.survey-|tmp)[^/]*(/|$)', str(p.relative_to(root)))}
+
+        whole = self.root / 'whole'; whole.mkdir()
+        for mode in modes: self.assertEqual(run(whole, mode), 0, (whole / 'pack.log').read_text())
+        want = files(whole)
+        cut = 0
+        while True:
+            root = self.root / f'cut-{cut}'; root.mkdir()
+            pid = os.fork()
+            if not pid:
+                try:
+                    left, real = [cut], {n: getattr(os, n) for n in ('replace', 'rename')}
+                    def ends(name):
+                        def move(*a, **k):
+                            if left[0] == 0: os._exit(9)
+                            left[0] -= 1
+                            return real[name](*a, **k)
+                        return move
+                    for n in real: setattr(os, n, ends(n))
+                    for mode in modes:
+                        (root / 'mode').write_text(mode)
+                        if run(root, mode): os._exit(1)
+                    os._exit(0)
+                finally:
+                    os._exit(2)
+            code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+            if code == 0: break
+            with self.subTest(cut=cut):
+                self.assertEqual(code, 9, (root / 'pack.log').read_text()[-1500:])
+                for mode in modes[modes.index((root / 'mode').read_text()):]:
+                    rc = run(root, mode)
+                    if rc in (3, 4): rc = run(root, modes[0]) or run(root, mode)   # as the launcher does when the pack step asks for the code step
+                    self.assertEqual(rc, 0, (root / 'pack.log').read_text()[-1500:])
+                have = files(root)
+                self.assertEqual(sorted(have), sorted(want))
+                self.assertEqual([n for n in want if have[n] != want[n]], [])
+            cut += 1
+        self.assertGreater(cut, 8)
 
     def test_selected_nup_display(self):
         if not find_spec('capstone') or not find_spec('lz4') or not find_spec('lz4.block'):

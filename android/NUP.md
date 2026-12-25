@@ -163,6 +163,10 @@ accepts complete plaintext game snapshots and DLC. [Encrypted imports](../ASTERW
 write a separate NUP in app storage. Supported NSP, XCI, NSZ and XCZ updates can reuse an accessible original
 or prompt for the base file.
 
+Add game goes by a file's first bytes, not its name (`GameInput`). A set split into parts (`00`, `01`, … in a folder, or names that count up) is read as one file, and a
+missing part is named. An import takes the update and DLC lying beside the game into the same NUP; for a game already on the list they become a NUP of their own in app
+storage, which `Nup.companions` also looks in. The space an import needs is checked before anything is written, and an import the end of the app cut off starts again by itself.
+
 - Package of a game NSP: `update/<version>` (a base-less update, flag 1: the NSP is a whole snapshot of that version, the update already laid over the base) or
   `base` for version 0; of a DLC NSP: `addon/<title ID>`. Version and title ID come from the content meta record (CNMT), the program ID from `main.npdm`.
 - **DLC and other versions are found by content, not by name or folder layout**: an NSP of the same game in the game's folder, beside an NSP or a `.nup` game (a DLC whose ID is the game's + 0x1000 +

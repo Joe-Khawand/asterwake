@@ -665,6 +665,8 @@
     <string name="home_edition_needs_pack">%1$s precisa de um pacote próprio (com código e shaders próprios) que ainda não pode ser criado no celular. Preparar cria apenas o pacote do jogo base. Para jogar a versão de Switch, desative Switch 2 Edition na página do jogo. Para jogar essa edição, crie o pacote em um computador com scripts/pack_android.py --program 1 e coloque-o em packs/%2$s no app.</string>
     <string name="home_edition_choose">Este jogo tem uma Nintendo Switch 2 Edition. Qual versão a opção Jogar deve iniciar? Ambas usam os mesmos dados salvos. Você pode mudar isso depois na página do jogo.</string>
     <string name="prepare_no_edition_inside">Este arquivo tem só a versão de Nintendo Switch, não a Switch 2 Edition que o nome promete.</string>
+    <string name="home_import_keeps_stopping">A importação de %1$s parou três vezes antes de terminar. Adicione o arquivo de novo para tentar mais uma vez.</string>
+    <string name="home_import_parts_left_out">Algo que pertence a este jogo (uma atualização, DLC ou programa extra) não pôde ser lido e foi deixado de fora.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Este jogo tem outra parte que ainda não foi preparada. Inicie o jogo novamente quando ela estiver pronta.</string>
@@ -1383,7 +1385,6 @@
     <string name="err_no_game_with_title_id">"Nenhum jogo com o ID de título "</string>
     <string name="err_cannot_be_read_check_that">" não pode ser lido. Verifique se o acesso a todos os arquivos está ativado."</string>
     <string name="err_is_not_there_the_frontend">" não está lá (o frontend enviou "</string>
-    <string name="err_rename_it_so_that_its">: renomeie o arquivo para que termine em \".nup\" ou \".nsp\" (em minúsculas). O jogo e as ferramentas só leem esse nome.</string>
     <string name="err_the_frontend_sent_no_game">O frontend não enviou nenhum jogo. Envie o .nup (ou a pasta do jogo) como dados da intent ou use o extra \"game\" com o caminho.</string>
     <string name="err_which_is_not_a_file">, que não corresponde a um arquivo no armazenamento do celular com um caminho legível pelo app. Configure o frontend para enviar o caminho do arquivo ou o URI de armazenamento (SAF) do próprio celular.</string>
     <string name="err_the_frontend_sent">"O frontend enviou "</string>

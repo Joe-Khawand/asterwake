@@ -626,6 +626,8 @@
     <string name="home_edition_needs_pack">%1$s 需要自己的游戏包（专属的代码和着色器）。请在电脑上使用 scripts/pack_android.py --program 1 准备，并放入应用的 packs/%2$s，或在游戏页面切换回原版本。</string>
     <string name="home_edition_choose">此游戏有 Nintendo Switch 2 Edition。要启动哪个版本？两者使用同一个存档。之后可以在游戏页面中更改。</string>
     <string name="prepare_no_edition_inside">此文件只包含 Nintendo Switch 版本，不包含名称中所写的 Switch 2 Edition。</string>
+    <string name="home_import_keeps_stopping">%1$s 的导入在完成前停止了三次。请重新添加该文件以再试一次。</string>
+    <string name="home_import_parts_left_out">属于此游戏的某些内容（更新、DLC 或附加程序）无法读取，已略过。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">此游戏还有另一部分尚未准备好。准备完成后，请重新启动游戏。</string>
@@ -1332,7 +1334,6 @@
     <string name="err_no_game_with_title_id">"没有标题 ID 为 "</string>
     <string name="err_cannot_be_read_check_that">" 的游戏无法读取。请检查“所有文件”访问权限是否已开启。"</string>
     <string name="err_is_not_there_the_frontend">" 不存在（前端发送的是 "</string>
-    <string name="err_rename_it_so_that_its">：请重命名，使其名称以“.nup”或“.nsp”结尾（小写）；游戏和工具只读取该名称。</string>
     <string name="err_the_frontend_sent_no_game">前端没有发送游戏：请把 .nup（或游戏文件夹）作为 intent 数据发送，或用额外参数“game”带上其路径。</string>
     <string name="err_which_is_not_a_file">，它不是此手机存储上应用可读取路径的文件。请将前端设置为发送文件路径，或手机自身存储中的存储（SAF）URI。</string>
     <string name="err_the_frontend_sent">"前端发送了 "</string>

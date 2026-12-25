@@ -628,6 +628,8 @@
     <string name="home_edition_needs_pack">%1$s kendi paketine ihtiyaç duyar (kendi kodu ve gölgelendiricileri). Onu bilgisayarda scripts/pack_android.py --program 1 ile hazırlayıp uygulamanın packs/%2$s klasörüne koyun veya oyun sayfasında sürümü geri değiştirin.</string>
     <string name="home_edition_choose">Bu oyunun bir Nintendo Switch 2 Edition sürümü var. Hangi sürüm başlatılsın? İkisi de aynı kaydı kullanır. Bunu daha sonra oyunun sayfasından değiştirebilirsin.</string>
     <string name="prepare_no_edition_inside">Bu dosyada yalnızca Nintendo Switch sürümü var; adında yazan Switch 2 Edition yok.</string>
+    <string name="home_import_keeps_stopping">%1$s içe aktarımı bitmeden üç kez durdu. Yeniden denemek için dosyayı tekrar ekleyin.</string>
+    <string name="home_import_parts_left_out">Bu oyuna ait bir şey (güncelleme, DLC veya ek program) okunamadı ve dışarıda bırakıldı.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Bu oyunun henüz hazırlanmamış başka bir bölümü var. Hazır olduğunda oyunu yeniden başlat.</string>
@@ -1340,7 +1342,6 @@
     <string name="err_no_game_with_title_id">"Şu oyun kimliğine sahip oyun yok: "</string>
     <string name="err_cannot_be_read_check_that">" okunamıyor. Tüm dosyalara erişimin açık olduğunu denetleyin."</string>
     <string name="err_is_not_there_the_frontend">" yok (ön yüz şunu gönderdi: "</string>
-    <string name="err_rename_it_so_that_its">: adı \".nup\" veya \".nsp\" ile bitecek şekilde yeniden adlandırın (küçük harf); oyun ve araçlar yalnızca bu adı okur.</string>
     <string name="err_the_frontend_sent_no_game">Ön yüz oyun göndermedi: .nup\'u (veya oyun klasörünü) intent verisi olarak ya da \"game\" ekstrasını yoluyla gönderin.</string>
     <string name="err_which_is_not_a_file">, telefonun depolamasında uygulamanın okuyabileceği bir yolla bir dosya değil. Ön yüzü dosyanın yolunu veya telefonun kendi depolamasından depolama (SAF) URI\'sini gönderecek şekilde ayarlayın.</string>
     <string name="err_the_frontend_sent">"Ön yüz şunu gönderdi: "</string>

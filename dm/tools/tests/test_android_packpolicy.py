@@ -114,6 +114,15 @@ class Policy(unittest.TestCase):
         self.assertRegex(src, r'if \(!PackPolicy\.killCounts\(playing\)\) \{[^}]*j\.endedAll\(\);')   # the sticky restart forgets the start a game's kill ended
         self.assertIn('"paused".equals(j.state()) && PackPolicy.waits(j.reason())', src)   # a job waiting for a game comes back after a kill too
 
+    def test_a_long_step_that_gets_further_each_time_is_not_a_failure(self):   # what the best run before had left (-1: never got there), done, total
+        """The search and the translation keep what they made. Android ended a three-hour translation twice and the third start gave up, with most of it done"""
+        cases = [('-1 0 20000', True), ('12000 8000 20000', False), ('12000 8399 20000', False), ('12000 8400 20000', True), ('3 1 3', True), ('2 1 3', False), ('0 3 3', False), ('5 0 0', False)]
+        out = self.run_on(*(f'further {args}' for args, _ in cases))
+        self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
+        job = (SERVICE.with_name('Job.java')).read_text(encoding='utf-8')
+        at = job.index('PackPolicy.further(')
+        self.assertIn('j.put("starts", 1)', job[at:at + 300])
+
     def test_only_while_charging(self):   # the player's choice: off the charger the job waits; a game or an empty battery is named first
         self.assertEqual([r[0] for r in self.reasons('80 0 0 - 0 0 1', '80 1 0 - 0 0 1', '80 0 0 - 0 1 1', '10 0 0 - 0 0 1', '80 0 0 - 0 0 0')],
                          ['charger', '-', 'play', 'battery', '-'])

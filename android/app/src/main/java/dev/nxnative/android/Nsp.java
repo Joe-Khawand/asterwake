@@ -44,6 +44,7 @@ final class Nsp {
         long externalApplication;
         final List<Long> applications = new ArrayList<>();
         final List<String> skipped = new ArrayList<>();   // programs n > 0 of the application left out, each with the reason: the game itself still imports
+        final List<File> joined = new ArrayList<>();   // files beside the input that are part of the same game and went in with it
         List<Nup.Pkg> packages = new ArrayList<>();
         List<byte[]> metadata = new ArrayList<>();
         long dirs, files, poolOff, poolSize;
@@ -105,6 +106,8 @@ final class Nsp {
 
     static void need(boolean ok, String what) throws IOException { if (!ok) throw new IOException(what); }
 
+    static void whole(boolean ok, String what) throws IOException { if (!ok) throw new Refused(CUT_OFF, what); }
+
     /**
      * An NSP this app does not read, with what to tell the player: plain is a sentence that says what is wrong and what to do (shown as the dialog's text), the
      * message is the technical detail (shown under Details, and in the log)
@@ -118,7 +121,7 @@ final class Nsp {
 
     static final String ENCRYPTED = "This NSP is encrypted. Decrypt it using the prod.keys file from your own console.";
     static final String NOT_NSP = "This file is not an NSP (it has no NSP header), although its name ends in .nsp. It may be another kind of file, or a download that did not finish.";
-    static final String CUT_OFF = "This NSP is incomplete or damaged (the file ends too early or its tables are wrong). Copy or download it again, and check the file's size.";
+    static final String CUT_OFF = "This file is incomplete or damaged. Copy it again, wait until the copy is finished, and check that it has the same size as the original.";
     static final String DLC_ONLY = "This NSP holds only DLC, no game. Add the game's own NSP (or .nup); the DLC is found beside it when they are in the same folder.";
     static final String NOT_PACKAGE = "This archive has no supported game content metadata.";
     static final String CONVERT = "Import this dump to read its game files.";
@@ -366,6 +369,18 @@ final class Nsp {
         }
     }
 
+    /** The content meta in a metadata NCA */
+    static byte[] manifest(Nup.Source r, Ent m, Layers layers) throws IOException {
+        long[] it = new long[2];
+        List<Sec> ms = nca(r, m, it, layers, null, false);
+        need(it[1] == 1 && !ms.isEmpty() && !ms.get(0).romfs, m.name + ": not a metadata NCA");
+        List<Ent> cn = pfs(r, ms.get(0).off, ms.get(0).size, m.name);
+        need(cn.size() == 1 && cn.get(0).size >= 0x30 && cn.get(0).size <= (1 << 20), m.name + ": expected one .cnmt");
+        byte[] c = rd(r, cn.get(0).off, cn.get(0).size, m.name);
+        need(0x20L + Nup.u16(c, 14) + 0x38L * Nup.u16(c, 16) + 0x20 <= c.length, m.name + ": the .cnmt is cut off");
+        return c;
+    }
+
     static Built build0(Nup.Source r, String name, List<Ent> ents, Layers layers, BooleanSupplier cancelled) throws IOException {
         boolean verify = layers != null;
         Map<String, Ent> byName = new HashMap<>();
@@ -393,18 +408,12 @@ final class Nsp {
         for (Ent m : metas) {
             if (verify) {
                 need(m.name.matches("[0-9a-f]{32}\\.cnmt\\.nca"), "Invalid content ID for " + m.name);
-                need(matchesDigest((NspCrypto) r, m, cancelled, d -> m.name.startsWith(hex(d, 0))), m.name + ": content ID does not match its SHA-256");
+                whole(matchesDigest((NspCrypto) r, m, cancelled, d -> m.name.startsWith(hex(d, 0))), m.name + ": content ID does not match its SHA-256");
             }
-            long[] it = new long[2];
-            List<Sec> ms = nca(r, m, it, layers, null, false);
-            need(it[1] == 1 && !ms.isEmpty() && !ms.get(0).romfs, m.name + ": not a metadata NCA");
-            List<Ent> cn = pfs(r, ms.get(0).off, ms.get(0).size, m.name);
-            need(cn.size() == 1 && cn.get(0).size >= 0x30 && cn.get(0).size <= (1 << 20), m.name + ": expected one .cnmt");
-            manifestBytes += cn.get(0).size;
+            byte[] c = manifest(r, m, layers);
+            manifestBytes += c.length;
             need(manifestBytes <= (16 << 20), "Content metadata exceeds 16 MiB");
-            byte[] c = rd(r, cn.get(0).off, cn.get(0).size, m.name);
             int type = c[12] & 255;
-            need(0x20L + Nup.u16(c, 14) + 0x38L * Nup.u16(c, 16) + 0x20 <= c.length, m.name + ": the .cnmt is cut off");
             // A versioned application snapshot has its own layout. BKTR addresses the original base sectors.
             boolean original = type == 0x80 && u32(c, 8) == 0;
             if (m.requestedBase != null && (!original || u64(c, 0) != m.requestedBase)) continue;
@@ -418,7 +427,7 @@ final class Nsp {
         out.applications.addAll(applications);
         for (long game : patched) if (!applications.contains(game)) throw new BaseNeeded(game);
         metas.removeIf(m -> !manifests.containsKey(m));
-        metas.sort(Comparator.comparingInt(m -> (manifests.get(m)[12] & 255) == 0x81 ? 1 : 0));
+        metas.sort(Comparator.comparingInt(m -> manifests.get(m)[12] & 255));   // the game, its update, then the DLC
         for (Ent m : metas) {
             byte[] c = manifests.get(m);
             long id = u64(c, 0), ver = u32(c, 8);
@@ -440,14 +449,14 @@ final class Nsp {
                     addPackage(program, c, app, patch, baseForPatch, new Contents(r, b, byName, layers, cancelled, bases, baseMetadata), rec, out);
                 } catch (IOException | RuntimeException e) {
                     checkStopped(cancelled);
-                    if (program == 0 || !verify) throw e;
+                    if (!verify || program == 0 && (typ != 0x82 || rec.isEmpty())) throw e;   // the game itself, or a file with nothing but this DLC
                     b.dirs.subList(dirs, b.dirs.size()).clear();
                     b.files.subList(files, b.files.size()).clear();
                     b.kids.subList(kids, b.kids.size()).clear();
                     byte[] pool = b.pool.toByteArray();
                     b.pool = new ByteArrayOutputStream();
                     b.pool.write(pool, 0, names);
-                    out.skipped.add("Program " + program + " of " + Long.toHexString(app) + ": " + e.getMessage());
+                    out.skipped.add((typ == 0x82 ? "DLC " : "Program " + program + " of ") + Long.toHexString(app) + ": " + e.getMessage());
                 }
             }
         }
@@ -545,7 +554,7 @@ final class Nsp {
             if (verify) {
                 need((u64(c, at + 0x30) & 0xffffffffffL) == n.size, nm + ": content size does not match the NSP");
                 byte[] expected = Arrays.copyOfRange(c, at, at + 32);
-                need(matchesDigest((NspCrypto) r, n, in.cancelled, d -> Arrays.equals(d, expected)), nm + ": SHA-256 does not match the content metadata");
+                whole(matchesDigest((NspCrypto) r, n, in.cancelled, d -> Arrays.equals(d, expected)), nm + ": SHA-256 does not match the content metadata");
             }
             long[] t2 = new long[2];
             List<Sec> ss = nca(r, n, t2, in.layers, patch && !control ? in.bases.get(key) : null, baseForPatch && !control);
@@ -594,6 +603,7 @@ final class Nsp {
                 }
             }
         }
+        if (verify && typ == 0x82) need(romfs >= 0, "The DLC has no RomFS");
         if (program != 0) {
             need(romfs >= 0, "it has no RomFS");
             if (verify) own = codeId(r, b, exefs, app, program);
@@ -701,8 +711,8 @@ final class Nsp {
     }
 
     static byte[] digest(Nup.Source r, Ent n, BooleanSupplier cancelled) throws IOException {
-        if (n.restoredHash != null) return n.restoredHash;
-        return digest(r, n, cancelled, null);
+        if (n.restoredHash == null) n.restoredHash = digest(r, n, cancelled, null);   // kept: a second try without a damaged part does not read it all again
+        return n.restoredHash;
     }
 
     static boolean matchesDigest(NspCrypto r, Ent n, BooleanSupplier cancelled, Predicate<byte[]> matches) throws IOException {
@@ -726,16 +736,16 @@ final class Nsp {
         return sha.digest();
     }
 
-    static void finish(NspCrypto crypto, Built built, File output, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
+    /** room: the bytes that may be written */
+    static void finish(NspCrypto crypto, Built built, File output, long room, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
         checkStopped(cancelled);
         Files.createFile(output.toPath());
         boolean complete = false;
         try {
-            writeNup(crypto, built, output, cancelled, bytesWritten);
+            writeNup(crypto, built, output, room, cancelled, bytesWritten);
             Nup nup = Nup.open(output);
             for (Nup.Pkg pkg : nup.packages) {
-                if (pkg.kind == ADDON) need(pkg.romfsDir != Nup.NONE, "The DLC has no RomFS");
-                else {
+                if (pkg.kind != ADDON) {
                     Nup.Node main = nup.lookup(pkg, "exefs/main"), npdm = nup.lookup(pkg, "exefs/main.npdm");
                     need(main != null && !main.dir && main.size > 0 && npdm != null && !npdm.dir && npdm.size > 0,
                             "The game has no main or main.npdm in ExeFS");
@@ -750,7 +760,14 @@ final class Nsp {
         }
     }
 
-    private static void writeNup(Nup.Source r, Built built, File output, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
+    /** There is no room for what an import would write; said before anything is written */
+    static final class NoSpace extends IOException {
+        private static final long serialVersionUID = 1L;
+        final long needed;
+        NoSpace(long needed) { super("Not enough storage: " + needed + " bytes are needed"); this.needed = needed; }
+    }
+
+    private static void writeNup(Nup.Source r, Built built, File output, long room, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
         ByteBuffer toc = ByteBuffer.wrap(built.toc).order(ByteOrder.LITTLE_ENDIAN);
         int fileTable = 0x30 + 0x40 * built.packages.size() + Math.toIntExact(0x18 * built.dirs);
         long blob = (0x80L + toc.capacity() + 15) & ~15L, pos = blob, copied = 0;
@@ -764,7 +781,7 @@ final class Nsp {
             need(meta.length <= Long.MAX_VALUE - needed - 15, "The decrypted NSP is too large");
             needed += (meta.length + 15) & ~15L;
         }
-        need(needed <= output.getAbsoluteFile().getParentFile().getUsableSpace(), "Not enough storage for the decrypted NUP");
+        if (needed > room) throw new NoSpace(needed);
         byte[] buf = new byte[1 << 20];
         MessageDigest sha = Nup.sha256();
         try (RandomAccessFile out = new RandomAccessFile(output, "rw")) {

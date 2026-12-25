@@ -632,6 +632,8 @@
     <string name="home_edition_needs_pack">%1$s potrzebuje własnego pakietu (własnego kodu i shaderów). Przygotuj go na komputerze przez scripts/pack_android.py --program 1 i umieść w packs/%2$s w aplikacji albo przełącz wersję z powrotem na stronie gry.</string>
     <string name="home_edition_choose">Ta gra ma wersję Nintendo Switch 2 Edition. Którą wersję uruchomić? Obie korzystają z tego samego zapisu. Możesz to później zmienić na stronie gry.</string>
     <string name="prepare_no_edition_inside">Ten plik zawiera tylko wersję na Nintendo Switch, a nie Switch 2 Edition, którą zapowiada jego nazwa.</string>
+    <string name="home_import_keeps_stopping">Import pliku %1$s zatrzymał się trzy razy przed ukończeniem. Dodaj plik ponownie, aby spróbować jeszcze raz.</string>
+    <string name="home_import_parts_left_out">Nie udało się odczytać czegoś, co należy do tej gry (aktualizacji, DLC lub dodatkowego programu), więc zostało to pominięte.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Ta gra ma jeszcze jedną część, która nie jest przygotowana. Uruchom grę ponownie, gdy będzie gotowa.</string>
@@ -1356,7 +1358,6 @@
     <string name="err_no_game_with_title_id">"Brak gry z ID tytułu: "</string>
     <string name="err_cannot_be_read_check_that">" nie można odczytać. Sprawdź, czy dostęp do wszystkich plików jest włączony."</string>
     <string name="err_is_not_there_the_frontend">" nie ma (frontend wysłał "</string>
-    <string name="err_rename_it_so_that_its">: zmień jej nazwę tak, aby kończyła się na \".nup\" lub \".nsp\" (małymi literami); gra i narzędzia czytają tylko tę nazwę.</string>
     <string name="err_the_frontend_sent_no_game">Frontend nie wysłał gry: wyślij .nup (lub folder gry) jako dane intentu albo dodatek \"game\" z jego ścieżką.</string>
     <string name="err_which_is_not_a_file">, co nie jest plikiem w pamięci tego telefonu pod ścieżką, którą aplikacja może odczytać. Ustaw frontend tak, aby wysyłał ścieżkę pliku albo jego URI pamięci (SAF) z pamięci telefonu.</string>
     <string name="err_the_frontend_sent">"Frontend wysłał: "</string>

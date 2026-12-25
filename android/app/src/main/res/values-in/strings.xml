@@ -661,6 +661,8 @@
     <string name="home_edition_needs_pack">%1$s memerlukan paket sendiri (kode dan shader tersendiri) yang belum bisa dibuat di ponsel. Siapkan hanya membuat paket game dasar. Untuk memainkan versi Switch, nonaktifkan Switch 2 Edition di halaman game. Untuk memainkan edisi itu, buat paketnya di komputer dengan scripts/pack_android.py --program 1 lalu letakkan di packs/%2$s dalam aplikasi.</string>
     <string name="home_edition_choose">Game ini memiliki Nintendo Switch 2 Edition. Versi mana yang ingin Anda mulai dengan Mainkan? Keduanya menggunakan data simpanan yang sama. Anda dapat mengubahnya nanti di halaman game.</string>
     <string name="prepare_no_edition_inside">File ini hanya berisi versi Nintendo Switch, bukan Switch 2 Edition seperti yang tertulis di namanya.</string>
+    <string name="home_import_keeps_stopping">Impor %1$s berhenti tiga kali sebelum selesai. Tambahkan lagi berkasnya untuk mencoba sekali lagi.</string>
+    <string name="home_import_parts_left_out">Sesuatu yang termasuk dalam game ini (pembaruan, DLC, atau program tambahan) tidak dapat dibaca dan dilewati.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Game ini memiliki bagian lain yang belum disiapkan. Mulai lagi game ini setelah bagian itu siap.</string>
@@ -1367,7 +1369,6 @@
     <string name="err_no_game_with_title_id">"Tidak ada game dengan ID judul "</string>
     <string name="err_cannot_be_read_check_that">" tidak dapat dibaca. Pastikan akses ke semua file aktif."</string>
     <string name="err_is_not_there_the_frontend">" tidak ditemukan (frontend mengirim "</string>
-    <string name="err_rename_it_so_that_its">: ganti nama agar diakhiri dengan \".nup\" atau \".nsp\" (huruf kecil). Game dan alat hanya membaca nama tersebut.</string>
     <string name="err_the_frontend_sent_no_game">Frontend tidak mengirim game. Kirim .nup (atau folder game) sebagai data intent atau gunakan ekstra \"game\" yang berisi jalurnya.</string>
     <string name="err_which_is_not_a_file">, yang bukan file di penyimpanan ponsel dengan jalur yang bisa dibaca aplikasi. Atur frontend agar mengirim jalur file atau URI penyimpanan (SAF) dari penyimpanan ponsel.</string>
     <string name="err_the_frontend_sent">"Frontend mengirim "</string>

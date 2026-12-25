@@ -118,6 +118,27 @@ public final class NspJvmTest {
             }
             return;
         }
+        if (a[0].equals("game")) {   // <input> <keys> <output>: an import of a game that is not on the list: what is beside it goes in; prints what was joined and left out
+            try (java.io.InputStream keys = Files.newInputStream(new File(a[2]).toPath())) {
+                Nsp.Built b = NspDump.convert(new File(a[1]), keys, null, app -> null, app -> false, new File(a[3]), () -> false, count -> {}, a.length > 4 ? Long.parseLong(a[4]) : -1);
+                for (File f : b.joined) System.out.println("joined " + f.getName());
+                for (String s : b.skipped) System.out.println("left out " + s);
+            } catch (Nsp.Refused e) {
+                System.out.println("said " + e.plain);
+                throw e;
+            } catch (Nsp.NoSpace e) {
+                System.out.println("needs " + e.needed);
+                throw e;
+            }
+            return;
+        }
+        if (a[0].equals("inputs")) {   // <folder>: what each file is, and what Add game lists of the folder
+            File[] all = new File(a[1]).listFiles();
+            Arrays.sort(all);
+            for (File f : all) System.out.println(f.getName() + " " + GameInput.kind(f) + (GameInput.imports(f) ? " import" : "") + " as " + GameInput.nameFor(f.getName(), GameInput.kind(f)));
+            for (File f : PackFind.gamesIn(new File(a[1]))) System.out.println("lists " + f.getName());
+            return;
+        }
         if (a[0].equals("validate-keys")) {
             try (java.io.InputStream keys = Files.newInputStream(new File(a[1]).toPath())) {
                 NspCrypto.validateKeys(keys);

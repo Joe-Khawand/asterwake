@@ -28,6 +28,17 @@ final class Ncz {
         return true;
     }
 
+    /** The size of the NCA that src restores to, by its table alone (0: no such table; restore says what is wrong) */
+    static long size(View src) throws IOException {
+        if (src.size < HEADER + 16) return 0;
+        byte[] header = Nsp.rd(src, HEADER, 16, "NCZ header");
+        long count = u64(header, 8);
+        if (!magic(header, "NCZSECTN") || count <= 0 || count > 65536 || src.size < HEADER + 16 + 64 * count) return 0;
+        byte[] last = Nsp.rd(src, HEADER + 16 + 64 * (count - 1), 16, "NCZ range table");
+        long off = u64(last, 0), size = u64(last, 8);
+        return off < 0 || size < 0 || off > (1L << 40) || size > (1L << 40) ? 0 : off + size;
+    }
+
     static long restore(View src, RandomAccessFile output, MessageDigest hash, long space, BooleanSupplier stopped, LongConsumer progress) throws IOException {
         byte[] header = Nsp.rd(src, HEADER, 16, "NCZ header");
         long count = u64(header, 8);

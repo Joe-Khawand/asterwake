@@ -694,6 +694,8 @@
     <string name="home_edition_needs_pack">%1$s needs its own pack (its own code and shaders), and the phone cannot make that one yet: Prepare makes the pack of the game itself only. To play the Switch version, turn the Switch 2 Edition switch off on the game\'s page. To play the Edition, make its pack on a computer with scripts/pack_android.py --program 1 and put it in the app\'s packs/%2$s.</string>
     <string name="home_edition_choose">This game has a Nintendo Switch 2 Edition. Which version should Play start? Both use the same save. You can change this later on the game\'s page.</string>
     <string name="prepare_no_edition_inside">Only the Nintendo Switch version is in this file, not the Switch 2 Edition its name promises.</string>
+    <string name="home_import_keeps_stopping">The import of %1$s stopped three times before it was finished. Add the file again to try once more.</string>
+    <string name="home_import_parts_left_out">Something that belongs to this game (an update, DLC or an extra program) could not be read and was left out.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">This game has another part that is not prepared yet. Start the game again when it is ready.</string>
@@ -1450,7 +1452,6 @@
     <string name="err_no_game_with_title_id">"No game with title ID "</string>
     <string name="err_cannot_be_read_check_that">" cannot be read. Check that All files access is on."</string>
     <string name="err_is_not_there_the_frontend">" is not there (the frontend sent "</string>
-    <string name="err_rename_it_so_that_its">: rename it so that its name ends in \".nup\" or \".nsp\" (lower case); the game and the tools read only that name.</string>
     <string name="err_the_frontend_sent_no_game">The frontend sent no game: send the .nup (or the game folder) as the intent\'s data, or the extra \"game\" with its path.</string>
     <string name="err_which_is_not_a_file">, which is not a file on this phone\'s storage by a path the app can read. Set the frontend to send the file\'s path, or its storage (SAF) URI from the phone\'s own storage.</string>
     <string name="err_the_frontend_sent">"The frontend sent "</string>

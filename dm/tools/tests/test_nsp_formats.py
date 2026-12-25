@@ -317,7 +317,9 @@ class Formats(fx.Base):
             if bad:
                 self.convert(updatefile, 'BKTR extent', base=basefile)
                 continue
-            self.convert(updatefile, 'original base dump')
+            away = self.dir / f'away-{bad}'   # with its game nowhere near it
+            away.mkdir()
+            self.convert(Path(shutil.copy(updatefile, away)), 'original base dump')
             for source, original in [(updatefile, basefile), (self.write('both.nsp', fx.pfs0(patch + base)), None)]:
                 package = fx.nup.open_nup(self.convert(source, base=original))
                 for path, contents in [('exefs/main', b'updated main'), ('romfs/extra', b'new'), ('romfs/kept', common), ('romfs/last', b'changed')]:
@@ -380,7 +382,8 @@ class Formats(fx.Base):
         update = self.write('update.nsp', fx.pfs0(archive(patch_program(exefs(b'v1'), before[1], after), True, 65536)))
         keys = self.write('prod.keys', Fixture().keys().encode())
         early, first, last = (self.dir / (n + '.nup') for n in ('early', 'first', 'last'))
-        r = subprocess.run(self.java + ['import', str(update), str(keys), '-', '-', str(early)], capture_output=True, text=True)
+        (self.dir / 'away').mkdir()   # with its game nowhere near it
+        r = subprocess.run(self.java + ['import', shutil.copy(update, self.dir / 'away'), str(keys), '-', '-', str(early)], capture_output=True, text=True)
         self.assertIn('BaseNeeded', r.stderr)
         self.assertIn('%016X' % fx.TID, r.stderr.upper())
         self.assertFalse(early.exists())
@@ -390,6 +393,117 @@ class Formats(fx.Base):
         game = fx.nup.open_nup(first)
         self.assertEqual(game.read(game.node('update/65536/romfs/last')), b'v1')
         self.assertIn(b'unchanged from base', game.read(game.node('update/65536/romfs/kept')))
+
+    def game(self, source, error=None, free=-1):
+        """An import of a game that is not on the list yet → (its package, what it printed)"""
+        keys = self.write('prod.keys', Fixture().keys().encode())
+        out = self.dir / 'out'
+        out.mkdir(exist_ok=True)
+        output = out / 'game.nup'
+        output.unlink(missing_ok=True)
+        r = subprocess.run(self.java + ['game', str(source), str(keys), str(output), str(free)], capture_output=True, text=True)
+        self.assertEqual(r.returncode != 0, bool(error), r.stderr)
+        self.assertEqual([p.name for p in out.iterdir()], [] if error else ['game.nup'])
+        if error:
+            self.assertIn(error, r.stdout)
+            return None, r.stdout
+        return fx.nup.open_nup(output), r.stdout
+
+    def parts_of_a_game(self):
+        """A game, two updates of it and a DLC, each an archive of its own: {name: bytes}"""
+        common = b'unchanged from base'.ljust(8192, b'!')
+        before = fx.section(0, fx.romfs({'kept': common, 'last': b'v0'}))
+        update = lambda n: fx.pfs0(archive(patch_program(exefs(b'v%d' % n), before[1], fx.romfs({'kept': common, 'last': b'v%d' % n})), True, 65536 * n))
+        return {'game.xci': xci(archive(fx.nca([exefs(b'v0'), before], fx.TID, 0))), 'update1.nsp': update(1), 'update2.nsp': update(2),
+                'dlc.nsp': fx.build('dlc', fx.DLC, 0, fx.DLCT)}
+
+    def folder(self, name, files):
+        d = self.dir / name
+        d.mkdir()
+        for n, data in files.items():
+            (d / n).parent.mkdir(exist_ok=True)
+            (d / n).write_bytes(data)
+        return d
+
+    def test_files_of_one_game_beside_each_other(self):
+        """Whichever of them is picked, whatever they are called: the game comes with its newest update and its DLC"""
+        parts = self.parts_of_a_game()
+        other = fx.build('game', fx.TID + 0x10000, 0, fx.GAME0)
+        files = {'A.bin': parts['game.xci'], 'B.xci': parts['update1.nsp'], 'C': parts['update2.nsp'], 'D.nsp': parts['dlc.nsp'], 'another game.nsp': other, 'notes.txt': b'x' * 5000}
+        folder = self.folder('mixed', files)
+        for picked in 'A.bin', 'B.xci', 'C', 'D.nsp':
+            with self.subTest(picked=picked):
+                game, said = self.game(folder / picked)
+                self.assertTrue({p.selector for p in game.packages} >= {'update/131072', f'addon/{fx.DLC:016x}'}, said)
+                self.assertEqual(game.read(game.node('update/131072/exefs/main')), b'v2')
+                self.assertEqual(game.read(game.node('update/131072/romfs/last')), b'v2')
+                self.assertNotIn('another game', said)
+                self.assertNotIn('left out', said)
+
+    def test_a_missing_update_or_a_damaged_part_does_not_stop_the_game(self):
+        parts = self.parts_of_a_game()
+        game, said = self.game(self.folder('alone', {'game.xci': parts['game.xci']}) / 'game.xci')
+        self.assertEqual([p.selector for p in game.packages], ['base'])
+        broken = lambda name, at: parts[name][:at] + bytes([parts[name][at] ^ 1]) + parts[name][at + 1:]
+        for name, want in ('update2.nsp', {'base'}), ('dlc.nsp', {'update/131072'}):
+            for cut in (False, True):
+                with self.subTest(damaged=name, cut=cut):
+                    at = parts[name].index(b'dlc data' * 9) if name == 'dlc.nsp' else 0x1400
+                    bad = parts[name][:-600] if cut else broken(name, at)
+                    folder = self.folder(f'{name}-{cut}', {'game.xci': parts['game.xci'], 'update2.nsp': parts['update2.nsp'], 'dlc.nsp': parts['dlc.nsp']} | {name: bad})
+                    game, said = self.game(folder / 'game.xci')
+                    self.assertTrue(want <= {p.selector for p in game.packages}, (said, [p.selector for p in game.packages]))
+        folder = self.folder('game-cut', {'game.xci': parts['game.xci'][:-600], 'dlc.nsp': parts['dlc.nsp']})
+        self.game(folder / 'game.xci', 'said This file is incomplete or damaged.')
+
+    def test_split_files(self):
+        """A dump cut for a FAT32 card: a folder of parts, or files that count up; any part may be picked, and a missing one is named"""
+        card = bytes(self.parts_of_a_game()['game.xci'])
+        cuts = [card[i:i + 9000] for i in range(0, len(card), 9000)]
+        self.assertGreater(len(cuts), 2)
+        want = self.game(self.folder('whole', {'game.xci': card}) / 'game.xci')[0]
+        for label, name in ('folder', 'game.xci/%02d'), ('xc', 'game.xc%d'), ('dots', 'game.xci.%02d'), ('one', 'game.xci.%03d'):
+            first = int(label == 'one')
+            folder = self.folder('split-' + label, {name % (i + first): c for i, c in enumerate(cuts)})
+            for pick in [folder / 'game.xci'] if label == 'folder' else [folder / (name % (first + i)) for i in range(2)]:
+                with self.subTest(label=label, pick=pick.name):
+                    self.assertEqual(self.game(pick)[0].read(want.node('base/romfs/kept')), want.read(want.node('base/romfs/kept')))
+            self.assertEqual(self.inputs(folder)[1], [min(folder.iterdir()).name])
+            gone = folder / (name % (first + 1))
+            gone.unlink()
+            pick = folder / 'game.xci' if label == 'folder' else folder / (name % first)
+            r = subprocess.run(self.java + ['game', str(pick), str(self.write('prod.keys', Fixture().keys().encode())), str(self.dir / 'none.nup')], capture_output=True, text=True)
+            self.assertIn(f'part {first + 1} of this split file is missing', r.stderr)
+
+    @unittest.skipUnless(shutil.which('zstd'), 'zstd fixture encoder required')
+    def test_too_little_space_is_said_before_anything_is_written(self):
+        reserve = 2 << 30   # CopyPlan.RESERVE
+        original = fx.build('game', fx.TID, 0, {'blob': b'0123456789abcdef' * 19000}, encode=Fixture().encrypt)
+        items = entries(original)
+        files = {'plain.xci': xci(items), 'packed.nsz': fx.pfs0([(items[0][0][:-1] + 'z', ncz(items[0][1], True))] + items[1:])}
+        for name, data in files.items():
+            with self.subTest(name):
+                source = self.folder(name + '-space', {name: data}) / name
+                _, said = self.game(source, 'needs ', free=reserve + 200000)
+                needs = int(said.split('needs ')[1].split()[0])
+                self.assertGreater(needs, 300000 * (2 if name == 'packed.nsz' else 1))   # a packed one is unpacked first
+                self.game(source, free=reserve + 2 * needs)
+
+    def inputs(self, folder):
+        lines = subprocess.run(self.java + ['inputs', str(folder)], capture_output=True, text=True, check=True).stdout.splitlines()
+        return [l for l in lines if not l.startswith('lists ')], [l[6:] for l in lines if l.startswith('lists ')]
+
+    def test_the_content_tells_a_file_not_its_name(self):
+        parts = self.parts_of_a_game()
+        card, nsp = bytes(parts['game.xci']), fx.build('game', fx.TID, 0, fx.GAME0)
+        nup = self.convert(self.write('source.nsp', nsp)).read_bytes()
+        full = bytes(0x1000) + card   # a card image with the card's key area before it
+        folder = self.folder('names', {'a.nsp': card, 'b.NUP': nup, 'c.xci': nup, 'd': nup, 'e.nup.txt': nsp, 'f.xci': full, 'g.jpg': b'\xff\xd8' + bytes(9000), 'h.nsz': nsp,
+                                       'Game 1': nup, 'Game 2': nup})
+        self.assertEqual(self.inputs(folder)[0], ['Game 1 NUP as Game 1.nup', 'Game 2 NUP as Game 2.nup', 'a.nsp XCI import as a.nsp.xci', 'b.NUP NUP as b.nup', 'c.xci NUP as c.xci.nup',
+                                                  'd NUP as d.nup', 'e.nup.txt NSP as e.nup.txt.nsp', 'f.xci XCI import as f.xci', 'g.jpg OTHER as g.jpg', 'h.nsz NSP import as h.nsz'])
+        self.assertEqual(self.inputs(folder)[1], ['Game 1', 'Game 2', 'a.nsp', 'b.NUP', 'c.xci', 'd', 'e.nup.txt', 'f.xci', 'h.nsz'])
+        self.assertEqual([p.selector for p in self.game(self.folder('key-area', {'f.xci': full}) / 'f.xci')[0].packages], ['base'])
 
     @unittest.skipUnless(shutil.which('zstd'), 'zstd fixture encoder required')
     def test_ncz(self):

@@ -32,7 +32,7 @@ When both formats are available, **Original format** and **NX** select the next 
 - **When to toggle:** off if you want the game to wait for a complete shader library (a Prepare of all shaders, or an imported library) before it starts.
 - **Default:** on.
 
-## Prepare the newer version
+## Prepare the update
 - **What it does:** shown under **Files and mods** > **Pack** when you have added a newer version of a game that is not prepared yet. The older version stays playable until the newer one is ready. Tap the row to start preparing it.
 
 ## Game options

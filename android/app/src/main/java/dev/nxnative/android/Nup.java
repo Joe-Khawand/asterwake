@@ -449,12 +449,21 @@ final class Nup {
      * path. Empty for a .nup (it holds its own updates and add-ons), for an NSP that is a DLC itself, and for one that cannot be read; a sibling that cannot be read is
      * left out
      */
+    /** Where Import puts what it makes (set once per process by NxApp): the update or DLC of a game that lies elsewhere is found there too */
+    static volatile File imports;
+
     static List<Nup> companions(File game) {
         List<Nup> out = new ArrayList<>();
         if (game == null || extOf(game.getName()) == null) return out;   // a game finds the NUP files and NSPs beside it (an update, DLC)
         File parent = game.getAbsoluteFile().getParentFile();
-        File[] l = parent == null ? null : parent.listFiles(f -> f.isFile() && extOf(f.getName()) != null && !f.getName().startsWith("."));
-        if (l == null) return out;
+        List<File> l = new ArrayList<>();
+        for (File dir : new File[] {parent, imports == null || imports.equals(parent) ? null : imports}) {
+            File[] here = dir == null ? null : dir.listFiles(f -> f.isFile() && extOf(f.getName()) != null && !f.getName().startsWith("."));
+            if (here == null) continue;
+            Arrays.sort(here);
+            l.addAll(Arrays.asList(here));
+        }
+        if (l.isEmpty()) return out;
         long app;
         boolean full;   // the game has a base package: the updates of a .nup beside it are versions of it (else they are games of their own)
         try {
@@ -465,7 +474,6 @@ final class Nup {
         } catch (IOException | RuntimeException e) {
             return out;
         }
-        Arrays.sort(l);
         for (File f : l) {
             if (f.getAbsoluteFile().equals(game.getAbsoluteFile())) continue;
             try {

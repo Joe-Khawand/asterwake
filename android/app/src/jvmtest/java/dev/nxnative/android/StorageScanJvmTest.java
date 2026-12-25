@@ -85,6 +85,8 @@ public final class StorageScanJvmTest {
         // Copies, logs, temp, drivers, the packer, the cache, DLC links
         File part = put(new File(ext, "games/x.nup.part"), "cut");
         File copyA = put(new File(ext, "games/dkb/base/main"), "g").getParentFile().getParentFile();
+        File update = put(new File(ext, "games/update-of-a.nup"), "nup");
+        r.parts.add(update);
         File orphan = put(new File(ext, "games/orphan.nup"), "nup");
         File log1 = put(new File(ext, "logs/" + A + "-20260101-000000.log"), "l1"), dig1 = put(new File(ext, "logs/" + A + "-20260101-000000.digest.txt"), "d1");
         File log2 = put(new File(ext, "logs/" + A + "-20260102-000000.log"), "l2"), logB = put(new File(ext, "logs/" + B + "-20260101-000000.log"), "lb");
@@ -117,7 +119,7 @@ public final class StorageScanJvmTest {
         check(!listed(l, replacedC), "a replaced pack whose pack is missing");
         check(kind(l, packB) == StorageScan.Kind.UNUSED_PACKS && !listed(l, packE), "packs of no listed game");
         check(kind(l, layerE) == StorageScan.Kind.LAYER && !listed(l, packE) && !listed(l, onlyOld), "a listed game's shader layer is its own item; its pack and library stay");
-        check(kind(l, part) == StorageScan.Kind.UNFINISHED && kind(l, orphan) == StorageScan.Kind.UNUSED_COPIES && !listed(l, copyA), "copies");
+        check(kind(l, part) == StorageScan.Kind.UNFINISHED && kind(l, orphan) == StorageScan.Kind.UNUSED_COPIES && !listed(l, copyA) && !listed(l, update), "copies");
         check(kind(l, log1) == StorageScan.Kind.OLD_LOGS && kind(l, dig1) == StorageScan.Kind.OLD_LOGS && !listed(l, log2) && !listed(l, logB), "old logs, the newest kept");
         check(kind(l, tempA) == StorageScan.Kind.GAME_TEMP && !listed(l, cacheA) && !listed(l, new File(ext, "temp/" + D)), "temp: not cache storage, not a folder holding a save");
         check(!listed(l, root), "never the host's root folder");

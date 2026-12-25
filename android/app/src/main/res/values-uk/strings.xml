@@ -632,6 +632,8 @@
     <string name="home_edition_needs_pack">%1$s потребує власного паку (власного коду та шейдерів). Підготуйте його на комп\'ютері командою scripts/pack_android.py --program 1 і помістіть у папку додатка packs/%2$s або перемкніть видання назад на сторінці гри.</string>
     <string name="home_edition_choose">Ця гра має Nintendo Switch 2 Edition. Яку версію запускати? Обидві використовують те саме збереження. Це можна змінити пізніше на сторінці гри.</string>
     <string name="prepare_no_edition_inside">У цьому файлі лише версія для Nintendo Switch, а не Switch 2 Edition, як обіцяє його назва.</string>
+    <string name="home_import_keeps_stopping">Імпорт %1$s тричі перервався до завершення. Додайте файл ще раз, щоб спробувати знову.</string>
+    <string name="home_import_parts_left_out">Не вдалося прочитати частину цієї гри (оновлення, DLC або додаткову програму), її пропущено.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Ця гра має ще одну частину, яку поки не підготовлено. Запустіть гру знову, коли вона буде готова.</string>
@@ -1356,7 +1358,6 @@
     <string name="err_no_game_with_title_id">"Немає гри з Title ID "</string>
     <string name="err_cannot_be_read_check_that">" не вдається прочитати. Перевірте, чи ввімкнено доступ до всіх файлів."</string>
     <string name="err_is_not_there_the_frontend">" не знайдено (фронтенд передав "</string>
-    <string name="err_rename_it_so_that_its">: перейменуйте його так, щоб назва закінчувалася на \".nup\" або \".nsp\" (малими літерами); гра та інструменти читають лише таку назву.</string>
     <string name="err_the_frontend_sent_no_game">Фронтенд не передав гру: передайте .nup (або папку гри) як дані інтенту або в параметрі extra \"game\" із її шляхом.</string>
     <string name="err_which_is_not_a_file">, що не є файлом у сховищі цього телефона за шляхом, доступним для читання додатку. Налаштуйте фронтенд на передачу шляху до файлу або його SAF URI із власного сховища телефона.</string>
     <string name="err_the_frontend_sent">"Фронтенд передав "</string>

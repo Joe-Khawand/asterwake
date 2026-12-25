@@ -51,10 +51,12 @@ public final class FrontendLaunch extends Activity {
                     : Tx.s(R.string.err_the_frontend_sent_no_game));
             return;
         }
-        File game = new File(Frontend.normal(path));
-        if (Nup.wrongCase(game)) { fail(game.getName() + Tx.s(R.string.err_rename_it_so_that_its)); return; }
-        if (!game.exists()) { fail(game + Tx.s(R.string.err_is_not_there_the_frontend) + path + ")."); return; }
-        if (!game.canRead()) { fail(game + Tx.s(R.string.err_cannot_be_read_check_that)); return; }
+        File file = new File(Frontend.normal(path));
+        if (!file.exists()) { fail(file + Tx.s(R.string.err_is_not_there_the_frontend) + path + ")."); return; }
+        if (!file.canRead()) { fail(file + Tx.s(R.string.err_cannot_be_read_check_that)); return; }
+        File fit;
+        try { fit = PickedNup.fit(this, file); } catch (IOException e) { fit = file; }
+        File game = fit;
         new Thread(() -> {
             String id = null, err = null;
             try { id = Pack.playableIdOf(game); } catch (IOException e) { err = e.getMessage(); }   // a .nup's TOC is hashed: off the main thread

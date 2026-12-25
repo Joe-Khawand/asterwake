@@ -661,6 +661,8 @@
     <string name="home_edition_needs_pack">%1$s cần gói riêng có mã và shader riêng. Điện thoại chưa tạo được gói này vì Chuẩn bị chỉ tạo gói cho trò chơi gốc. Để chơi bản Switch, hãy tắt Switch 2 Edition trên trang trò chơi. Để chơi bản Edition, hãy tạo gói trên máy tính bằng scripts/pack_android.py --program 1 rồi đặt vào packs/%2$s của ứng dụng.</string>
     <string name="home_edition_choose">Trò chơi này có bản Nintendo Switch 2 Edition. Bạn muốn nút Chơi khởi động bản nào? Cả hai dùng chung dữ liệu lưu. Bạn có thể thay đổi sau trên trang trò chơi.</string>
     <string name="prepare_no_edition_inside">Tệp này chỉ có phiên bản Nintendo Switch, không có Switch 2 Edition như tên của nó.</string>
+    <string name="home_import_keeps_stopping">Quá trình nhập %1$s đã dừng ba lần trước khi hoàn tất. Hãy thêm lại tệp để thử lần nữa.</string>
+    <string name="home_import_parts_left_out">Không đọc được một phần của trò chơi này (bản cập nhật, DLC hoặc chương trình bổ sung) nên đã bỏ qua.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Trò chơi này có một phần khác chưa được chuẩn bị. Hãy khởi động lại trò chơi khi phần đó sẵn sàng.</string>
@@ -1367,7 +1369,6 @@
     <string name="err_no_game_with_title_id">"Không có trò chơi mang ID tựa game "</string>
     <string name="err_cannot_be_read_check_that">" không đọc được. Hãy kiểm tra xem đã bật quyền truy cập tất cả các tệp chưa."</string>
     <string name="err_is_not_there_the_frontend">" không tồn tại (giao diện ngoài đã gửi "</string>
-    <string name="err_rename_it_so_that_its">: hãy đổi tên để kết thúc bằng \".nup\" hoặc \".nsp\" (chữ thường). Trò chơi và công cụ chỉ đọc tên như vậy.</string>
     <string name="err_the_frontend_sent_no_game">Giao diện ngoài không gửi trò chơi nào. Hãy gửi tệp .nup (hoặc thư mục trò chơi) dưới dạng dữ liệu của intent hoặc gửi đường dẫn trong trường bổ sung \"game\".</string>
     <string name="err_which_is_not_a_file">, không phải tệp có đường dẫn ứng dụng đọc được trong bộ nhớ điện thoại này. Hãy đặt giao diện ngoài gửi đường dẫn tệp hoặc URI lưu trữ (SAF) từ bộ nhớ điện thoại.</string>
     <string name="err_the_frontend_sent">"Giao diện ngoài đã gửi "</string>

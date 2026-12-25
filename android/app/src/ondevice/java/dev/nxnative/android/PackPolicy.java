@@ -62,6 +62,15 @@ final class PackPolicy {
     /** Whether Android ending the job's process counts toward the step's failure (PackService.MAX_STARTS): not while a game of this app runs, which is what needs the memory */
     static boolean killCounts(boolean gameRunning) { return !gameRunning; }
 
+    /**
+     * Whether a step whose results are kept got further than any run of it before, so that the ends of the process until then no longer count toward its failure: a search
+     * or translation of hours may be ended many times and still be finished. left: what the best run before had still to do of this count (-1: this count was never
+     * reached). A fiftieth of it is a step further, so a step that ends at about the same place each time still stops
+     */
+    static boolean further(long left, long done, long total) {
+        return total > 0 && done <= total && (left < 0 || left - (total - done) >= Math.max(1, total / 50));
+    }
+
     /** Whether Go on anyway applies: never, there is no heat pause to lift */
     static boolean canOverride(String reason, int thermal) { return false; }
 

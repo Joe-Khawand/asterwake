@@ -636,6 +636,8 @@
     <string name="home_edition_needs_pack">يحتاج %1$s إلى حزمته الخاصة (رمزه ومُظلِّلاته). جهّزها على كمبيوتر باستخدام scripts/pack_android.py --program 1 وضعها في packs/%2$s داخل التطبيق، أو أعد تبديل الإصدار من صفحة اللعبة.</string>
     <string name="home_edition_choose">لهذه اللعبة إصدار Nintendo Switch 2 Edition. أي إصدار تريد تشغيله؟ يستخدم الإصداران حفظًا واحدًا. يمكنك تغيير ذلك لاحقًا من صفحة اللعبة.</string>
     <string name="prepare_no_edition_inside">يحتوي هذا الملف على إصدار Nintendo Switch فقط، وليس على Switch 2 Edition كما يقول اسمه.</string>
+    <string name="home_import_keeps_stopping">توقف استيراد %1$s ثلاث مرات قبل أن يكتمل. أضف الملف مرة أخرى للمحاولة من جديد.</string>
+    <string name="home_import_parts_left_out">تعذرت قراءة جزء تابع لهذه اللعبة (تحديث أو محتوى إضافي أو برنامج إضافي) وتم تجاوزه.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">لهذه اللعبة جزء آخر لم يتم تجهيزه بعد. شغّل اللعبة مرة أخرى عندما يصبح جاهزًا.</string>
@@ -1372,7 +1374,6 @@
     <string name="err_no_game_with_title_id">"لا توجد لعبة بمعرّف العنوان "</string>
     <string name="err_cannot_be_read_check_that">" تعذّرت قراءته. تأكد من تفعيل الوصول إلى كل الملفات."</string>
     <string name="err_is_not_there_the_frontend">" غير موجود (أرسلت الواجهة "</string>
-    <string name="err_rename_it_so_that_its">: أعد تسميته لينتهي اسمه بـ «.nup» أو «.nsp» (بأحرف صغيرة)؛ فاللعبة والأدوات تقرأ هذا الاسم فقط.</string>
     <string name="err_the_frontend_sent_no_game">لم ترسل الواجهة لعبة: أرسل ملف .nup (أو مجلد اللعبة) كبيانات الـ intent، أو الإضافة «game» مع مسارها.</string>
     <string name="err_which_is_not_a_file">، وهو ليس ملفًا على تخزين هذا الهاتف بمسار يستطيع التطبيق قراءته. اضبط الواجهة لترسل مسار الملف، أو عنوان تخزينه (SAF) من تخزين الهاتف نفسه.</string>
     <string name="err_the_frontend_sent">"أرسلت الواجهة "</string>

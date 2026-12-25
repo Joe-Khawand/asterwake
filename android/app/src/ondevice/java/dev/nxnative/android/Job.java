@@ -535,6 +535,15 @@ final class Job {
             String kind = progress.kind;
             JSONObject j = step0(s).put("done", progress.done).put("total", progress.total).put("stage", kind)
                     .put("progress_detail", progress.detail).put("note_current", false).put("seen", now);
+            if ((s.equals("split") || s.equals("shaders")) && !kind.endsWith("%") && !kind.equals("keep")) {
+                JSONObject left = j.optJSONObject("left");
+                if (left == null) j.put("left", left = new JSONObject());
+                String count = kind + ":" + progress.total;
+                if (PackPolicy.further(left.optLong(count, -1), progress.done, progress.total)) {
+                    left.put(count, progress.total - progress.done);
+                    if (j.optInt("starts") > 1) { j.put("starts", 1); j.remove("crash"); }
+                }
+            }
             boolean timed = s.equals("split") || kind.equals("code") || kind.equals("translate") || kind.equals("keep") || kind.equals("pack-mb");
             long eta = timed ? rate.update(SystemClock.elapsedRealtime(), progress.done, progress.total, kind.endsWith("%") ? "" : kind) : -1;
             j.put("eta", eta).put("moved", rate.moved).put("stall", rate.stall());

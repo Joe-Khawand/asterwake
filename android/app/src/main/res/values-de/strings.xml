@@ -628,6 +628,8 @@
     <string name="home_edition_needs_pack">%1$s braucht ein eigenes Paket (eigener Code und eigene Shader), und das Handy kann dieses noch nicht erstellen: „Vorbereiten“ erstellt nur das Paket des Spiels selbst. Um die Switch-Version zu spielen, schalte den Schalter „Switch 2 Edition“ auf der Seite des Spiels aus. Um die Edition zu spielen, erstelle ihr Paket auf einem Computer mit scripts/pack_android.py --program 1 und lege es in packs/%2$s der App.</string>
     <string name="home_edition_choose">Dieses Spiel hat eine Nintendo Switch 2 Edition. Welche Version soll starten? Beide nutzen denselben Spielstand. Du kannst das später auf der Seite des Spiels ändern.</string>
     <string name="prepare_no_edition_inside">Diese Datei enthält nur die Version für Nintendo Switch, nicht die Switch 2 Edition, die ihr Name verspricht.</string>
+    <string name="home_import_keeps_stopping">Der Import von %1$s wurde dreimal abgebrochen, bevor er fertig war. Füge die Datei erneut hinzu, um es noch einmal zu versuchen.</string>
+    <string name="home_import_parts_left_out">Etwas, das zu diesem Spiel gehört (ein Update, DLC oder ein weiteres Programm), konnte nicht gelesen werden und wurde weggelassen.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Dieses Spiel hat einen weiteren Teil, der noch nicht vorbereitet ist. Starte das Spiel erneut, sobald er bereit ist.</string>
@@ -1340,7 +1342,6 @@
     <string name="err_no_game_with_title_id">"Kein Spiel mit Titel-ID "</string>
     <string name="err_cannot_be_read_check_that">" kann nicht gelesen werden. Prüfe, ob der Zugriff auf alle Dateien an ist."</string>
     <string name="err_is_not_there_the_frontend">" ist nicht vorhanden (das Frontend hat gesendet: "</string>
-    <string name="err_rename_it_so_that_its">: Benenne sie so um, dass der Name auf \".nup\" oder \".nsp\" (klein geschrieben) endet; das Spiel und die Tools lesen nur diesen Namen.</string>
     <string name="err_the_frontend_sent_no_game">Das Frontend hat kein Spiel gesendet: Sende die .nup (oder den Spielordner) als Daten des Intents oder das Extra \"game\" mit seinem Pfad.</string>
     <string name="err_which_is_not_a_file">, was keine Datei im Handyspeicher unter einem Pfad ist, den die App lesen kann. Stelle das Frontend so ein, dass es den Pfad der Datei oder ihre Speicher-(SAF-)URI aus dem eigenen Speicher des Handys sendet.</string>
     <string name="err_the_frontend_sent">"Das Frontend hat gesendet: "</string>

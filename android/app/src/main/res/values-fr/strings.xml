@@ -630,6 +630,8 @@
     <string name="home_edition_needs_pack">%1$s a besoin de son propre pack (son propre code et ses shaders). Préparez-le sur un ordinateur avec scripts/pack_android.py --program 1 et placez-le dans packs/%2$s de l\'app, ou rétablissez l\'édition sur la page du jeu.</string>
     <string name="home_edition_choose">Ce jeu a une Nintendo Switch 2 Edition. Quelle version voulez-vous lancer ? Les deux utilisent la même sauvegarde. Vous pourrez changer cela plus tard sur la page du jeu.</string>
     <string name="prepare_no_edition_inside">Ce fichier contient seulement la version Nintendo Switch, pas la Switch 2 Edition que son nom annonce.</string>
+    <string name="home_import_keeps_stopping">L’importation de %1$s s’est arrêtée trois fois avant la fin. Ajoutez de nouveau le fichier pour réessayer.</string>
+    <string name="home_import_parts_left_out">Un élément de ce jeu (une mise à jour, un DLC ou un programme supplémentaire) n’a pas pu être lu et a été laissé de côté.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">Ce jeu a une autre partie qui n\'est pas encore préparée. Relancez le jeu quand elle sera prête.</string>
@@ -1348,7 +1350,6 @@
     <string name="err_no_game_with_title_id">"Aucun jeu avec l'ID de titre "</string>
     <string name="err_cannot_be_read_check_that">" est illisible. Vérifiez que l'accès à tous les fichiers est activé."</string>
     <string name="err_is_not_there_the_frontend">" est introuvable (le frontend a envoyé "</string>
-    <string name="err_rename_it_so_that_its">" : renommez-le pour que son nom se termine par \".nup\" ou \".nsp\" (minuscules) ; le jeu et les outils ne lisent que ce nom."</string>
     <string name="err_the_frontend_sent_no_game">Le frontend n\'a envoyé aucun jeu : envoyez le .nup (ou le dossier du jeu) comme données de l\'intent, ou l\'extra \"game\" avec son chemin.</string>
     <string name="err_which_is_not_a_file">, qui n\'est pas un fichier du stockage de ce téléphone avec un chemin que l\'app peut lire. Réglez le frontend pour qu\'il envoie le chemin du fichier, ou son URI de stockage (SAF) du stockage propre du téléphone.</string>
     <string name="err_the_frontend_sent">"Le frontend a envoyé "</string>

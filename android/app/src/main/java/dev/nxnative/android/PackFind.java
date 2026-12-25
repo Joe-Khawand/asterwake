@@ -143,8 +143,8 @@ final class PackFind {
     }
 
     /**
-     * The games a picked folder holds, sorted by name: its .nup files (and files named .NUP, which Add game then asks to rename), and its subfolders with
-     * base/exefs/main.npdm or exefs/main.npdm, one level deep; not an &lt;id&gt;-work folder (extraction and work files) and not a pack folder (pack.tsv)
+     * The games a picked folder holds, sorted by name: its game files, known by their content whatever they are called, a split one once (GameInput), and its subfolders
+     * with base/exefs/main.npdm or exefs/main.npdm, one level deep; not an &lt;id&gt;-work folder (extraction and work files) and not a pack folder (pack.tsv)
      */
     static List<File> gamesIn(File dir) {
         List<File> out = new ArrayList<>();
@@ -156,6 +156,7 @@ final class PackFind {
             if (f.isFile() && (Nup.isNup(f) || Nup.wrongCase(f))) {
                 if (!companion(f, l)) out.add(f);
             }
+            else if (GameInput.listed(f)) out.add(f);
             else if (f.isDirectory() && !f.getName().matches("(?i)[0-9a-f]{16}-work") && !new File(f, "pack.tsv").isFile() && (Pack.npdmOf(f) != null || DumpLayout.Split.from(f) != null)) out.add(f);
         }
         return out;

@@ -125,6 +125,7 @@ public final class MainActivity extends Activity {
         if (Prefs.uiSounds(this)) UiSound.init(this);   // ready before the first press
         build();
         if (saved == null) { setIntent(gated(getIntent())); fromIntent(getIntent()); GameReturn.back(this, getIntent()); }   // start() reads no_pause from getIntent() too; GameReturn: Home made anew by the app's icon while a game runs
+        resumeImport();
         GpuGl.probe(this, () -> { if (!isFinishing() && settingsGame != null) gameSettingsAgain(); });   // the GPU's name and, before any readiness check, the system driver's facts for the recommendations
         Updater.changed = this::updatesChanged;
         Updater.onStart(this);   // the release app: a newer release on GitHub opens the update popup (once per process start: not on a resume or a rotation)
@@ -2311,6 +2312,15 @@ public final class MainActivity extends Activity {
     }
 
     /** A game copied into the app (Add game › Copy into the app): it is added as a picked one */
+    /** An import that the end of the app cut off goes on by itself */
+    void resumeImport() { if (nspImport == null) nspImport = NspImport.resume(this); }
+
+    /** What Import made: one game goes on as a picked one (its Prepare comes next), several are added together */
+    void imported(List<File> made) {
+        if (made.size() == 1) { copied(made.get(0)); return; }
+        addAll(made, false);
+    }
+
     void copied(File game) {
         Toast.makeText(this, Tx.s(R.string.home_copied_into_the_app, game.getName()), Toast.LENGTH_LONG).show();
         gamePicked(game);
@@ -2367,7 +2377,7 @@ public final class MainActivity extends Activity {
         if (p == null) p = PathUtil.mediaPath(this, u);
         if (p == null) { nupHere(u); return; }
         File f = new File(p);
-        gamePicked(Nup.extOf(f.getName().toLowerCase(Locale.ROOT)) != null || PickedPath.importArchive(f.getName()) ? f : PackFind.dumpOf(f));
+        gamePicked(Nup.extOf(f.getName().toLowerCase(Locale.ROOT)) != null || GameInput.imports(f) || GameInput.kind(f) != GameInput.Kind.OTHER ? f : PackFind.dumpOf(f));
     }
 
     /** The file picker for a .nup used where it is (PickedNup) */
@@ -2452,7 +2462,7 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 if (relinkFor != null) { Game g = relinkFor; relinkFor = null; relinkTo(g, ff); return; }
-                if (PickedPath.importArchive(ff.getName())) gamePicked(ff);
+                if (GameInput.imports(ff)) gamePicked(ff);
                 else addAll(List.of(ff), true);
             });
         }, "nx-pick-nup").start();
@@ -2472,7 +2482,7 @@ public final class MainActivity extends Activity {
 
     void askImportFile(File input, String why, boolean base) {
         new PadFocus.Builder(this).setTitle(input.getName()).setMessage(why)
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> NspImport.forgetRest())
                 .setPositiveButton(base ? R.string.home_pick_base_dump : R.string.home_import_keys_file, (d, w) -> {
                     if (base) {
                         pendingNsp = input;
@@ -2750,7 +2760,7 @@ public final class MainActivity extends Activity {
             File update = pendingNsp;
             pendingNsp = null;
             if (update != null && result == RESULT_OK && data != null && data.getData() != null)
-                nspImport = NspImport.start(this, update, data.getData());
+                nspImport = NspImport.start(this, List.of(update), data.getData());
             return;
         }
         if (request == PICK_NSP_KEYS) {
@@ -2810,9 +2820,11 @@ public final class MainActivity extends Activity {
      * A picked game: one .nup, one dump folder (base/exefs/main.npdm or exefs/main.npdm), or a folder that holds games (PackFind.gamesIn: its .nup files and
      * dump subfolders), all of which are added (addAll); a folder with one game is that game
      */
-    private void gamePicked(File game) {
+    private void gamePicked(File picked) {
+        File game;
+        try { game = PickedNup.fit(this, picked); } catch (IOException e) { error(e.getMessage()); return; }
         if (relinkFor != null) { Game g = relinkFor; relinkFor = null; relinkTo(g, game); return; }
-        if (PickedPath.importArchive(game.getName()) && !game.isDirectory()) { nspImport = NspImport.start(this, game); return; }
+        if (GameInput.imports(game)) { nspImport = NspImport.start(this, game); return; }
         if (Nup.isNup(game) || Nup.wrongCase(game)) { nupPicked(game); return; }
         if ((Pack.npdmOf(game) != null || DumpLayout.Split.from(game) != null)) { addAll(List.of(game), true); return; }
         List<File> found = PackFind.gamesIn(game);
@@ -2821,7 +2833,9 @@ public final class MainActivity extends Activity {
             error(Tx.s(R.string.err_no_game_in_folder, game));
             return;
         }
-        addAll(found, false);
+        List<File> fit = new ArrayList<>();
+        for (File f : found) try { fit.add(PickedNup.fit(this, f)); } catch (IOException e) { fit.add(f); }
+        addAll(fit, false);
     }
 
     /** A single .nup (NUP.md): its name and access checked here, the rest as every game (addAll) */
@@ -2838,6 +2852,7 @@ public final class MainActivity extends Activity {
         String plain;             // an NSP this app does not read (Nsp.Refused): what to tell the player; error is then the technical detail
         boolean unsupported;      // no profile in this APK
         boolean dump;             // a dump Prepare starts from (Pack.isDump)
+        boolean imports;          // it has to be converted first (NspImport), one after the other when a folder has several
         boolean noEdition;        // called a Switch 2 Edition, with only the Switch version inside (Nup.lacksEdition)
         PackFind.Found pack;      // a pack that plays now or after the automatic shader update (Folders.find), null: none
         DumpLayout.Found found;   // without a pack: the version Prepare would start from, or why it cannot (DumpLayout.find)
@@ -2869,11 +2884,14 @@ public final class MainActivity extends Activity {
             for (File g : picked) {
                 Pick k = new Pick(g);
                 out.add(k);
+                if (GameInput.imports(g)) { k.imports = true; continue; }
                 if (Nup.wrongCase(g)) { k.error = Tx.s(R.string.err_nup_rename, g.getName()); continue; }
                 if ((k.owner = ownerOf(g)) != null) { attach(k); continue; }
                 try { k.id = Pack.playableIdOf(g); } catch (IOException e) {   // playableIdOf: program 0, else a program n > 0 this APK runs (a Switch 2 Edition)
                     k.error = e.getMessage();
                     if (e instanceof Nsp.Refused) k.plain = ((Nsp.Refused) e).plain;
+                    k.imports = !single && (Nsp.CONVERT.equals(k.plain) || Nsp.ENCRYPTED.equals(k.plain));   // a single one is asked about first (added)
+                    if (k.imports) continue;
                     Game of = dlcOf(g);
                     if (of != null) k.plain = Tx.s(R.string.dlc_other_folder, of.name);
                     else if (dlcOnly(g)) k.plain = Nsp.DLC_ONLY;
@@ -2959,8 +2977,13 @@ public final class MainActivity extends Activity {
             return;
         }
         List<String> ok = new ArrayList<>(), unsupported = new ArrayList<>(), prepare = new ArrayList<>(), noPack = new ArrayList<>(), failed = new ArrayList<>(), older = new ArrayList<>(), parts = new ArrayList<>();
+        List<File> convert = new ArrayList<>();
+        for (Pick k : picks) if (k.imports) convert.add(k.game);
+        if (!convert.isEmpty()) nspImport = NspImport.start(this, convert, null);
+        if (convert.size() == picks.size()) return;   // the import's end says what was added
         java.util.Set<String> started = new java.util.HashSet<>();   // two updates of one game are one preparation
         for (Pick k : picks) {
+            if (k.imports) continue;
             if (k.owner != null && k.start && started.add(k.owner.gameDir)) startUpdate(k.owner);
             if (k.owner != null) { if (!parts.contains(k.said)) parts.add(k.said); continue; }   // an update or DLC beside its game: the game finds it there (Nup.companions)
             if (k.unsupported) { unsupported.add(k.game.getName() + " (" + k.id + ")"); continue; }
@@ -2998,7 +3021,7 @@ public final class MainActivity extends Activity {
         File me = f.getAbsoluteFile(), dir = me.getParentFile();
         for (Game g : Game.load(this)) {
             File gf = new File(g.gameDir).getAbsoluteFile();
-            if (gf.equals(me) || !gf.getParentFile().equals(dir)) continue;
+            if (gf.equals(me) || !gf.getParentFile().equals(dir) && !dir.equals(Nup.imports)) continue;
             for (Nup c : Nup.companions(gf)) if (c.file.getAbsoluteFile().equals(me)) return g;
         }
         return null;

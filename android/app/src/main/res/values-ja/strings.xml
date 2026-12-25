@@ -661,6 +661,8 @@
     <string name="home_edition_needs_pack">%1$sには専用のパック（独自のコードとシェーダー）が必要です。端末の「準備」で作成できるのはゲーム本体のパックのみです。Switch版をプレイするにはゲームのページでSwitch 2 Editionをオフにしてください。EditionをプレイするにはPCで scripts/pack_android.py --program 1 を使ってパックを作成し、アプリのpacks/%2$sに配置してください。</string>
     <string name="home_edition_choose">このゲームにはNintendo Switch 2 Editionがあります。「プレイ」で起動するバージョンを選択してください。セーブは共通です。後でゲームのページから変更できます。</string>
     <string name="prepare_no_edition_inside">このファイルにはNintendo Switch版だけが入っています。名前にあるSwitch 2 Editionは入っていません。</string>
+    <string name="home_import_keeps_stopping">%1$s の読み込みが完了前に 3 回停止しました。もう一度試すには、ファイルを追加し直してください。</string>
+    <string name="home_import_parts_left_out">このゲームに属するもの（更新データ、DLC、または追加プログラム）を読み取れなかったため、除外しました。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="home_program_needs_prepare">このゲームには、まだ準備されていない別のパートがあります。準備ができたら、ゲームをもう一度起動してください。</string>
@@ -1367,7 +1369,6 @@
     <string name="err_no_game_with_title_id">"タイトルID "</string>
     <string name="err_cannot_be_read_check_that">" を読み込めません。「すべてのファイルへのアクセス」がオンか確認してください。"</string>
     <string name="err_is_not_there_the_frontend">" がありません（フロントエンドの送信内容： "</string>
-    <string name="err_rename_it_so_that_its">：ファイル名の末尾を小文字の「.nup」または「.nsp」に変更してください。ゲームとツールはこの名前でのみ読み込めます。</string>
     <string name="err_the_frontend_sent_no_game">フロントエンドがゲームを送信しませんでした。インテントのデータとして.nup（またはゲームフォルダ）を送るか、追加情報「game」にパスを指定してください。</string>
     <string name="err_which_is_not_a_file">は端末上でアプリが読み込めるパスのファイルではありません。ファイルのパスか端末のストレージのURI（SAF）を送信するようフロントエンドを設定してください。</string>
     <string name="err_the_frontend_sent">"フロントエンドが送信した "</string>

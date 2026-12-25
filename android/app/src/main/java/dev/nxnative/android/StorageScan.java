@@ -70,6 +70,7 @@ final class StorageScan {
     static final class Roots {
         final File ext, files, cache, noBackup;
         final List<File> saves = new ArrayList<>();
+        final Set<File> parts = new HashSet<>();   // the listed games' updates and DLC that are files of their own (Nup.companions): in use, though no card names them
         final Set<File> jobs = new HashSet<>();   // work folders of a preparation, beside the game's file (preparation): only the job's own files in them go
         /** ext: AppStorage.root; files: getFilesDir; cache: getCacheDir; noBackup: getNoBackupFilesDir (null for none) */
         Roots(File ext, File files, File cache, File noBackup) {
@@ -243,7 +244,7 @@ final class StorageScan {
         // Game copies: a cut copy (<name>.part), and copies no listed game uses
         for (File g : list(r.ext == null ? null : CopyPlan.games(r.ext))) {
             if (g.getName().endsWith(".part")) { add(r, out, Kind.UNFINISHED, g, r.ext); continue; }
-            boolean used = false;
+            boolean used = r.parts.contains(g);
             for (Listed l : listed) used |= within(l.gameDir, g);
             if (!used) add(r, out, Kind.UNUSED_COPIES, g, r.ext);
         }

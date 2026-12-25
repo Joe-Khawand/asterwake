@@ -150,9 +150,6 @@ final class PickedNup implements Nup.Opener {
     static File picked(Context c, Uri u) throws IOException {
         ContentResolver cr = c.getContentResolver();
         String name = displayName(cr, u);
-        String bad = PickedPath.nameProblem(name);
-        if (bad != null && name != null && Nup.extOf(name.toLowerCase(Locale.ROOT)) == null) throw new NotNup(bad, name);
-        if (bad != null) throw new IOException(bad);
         try {
             cr.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException e) {
@@ -160,16 +157,47 @@ final class PickedNup implements Nup.Opener {
                     + "pick it there, or copy it into the app.");
         }
         String key = PickedPath.key(u.toString());
-        File f = PickedPath.standIn(AppStorage.root(c), key, name);
-        File dir = f.getParentFile();
-        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot make " + dir + ".");
+        File any = PickedPath.standIn(AppStorage.root(c), key, "game.nup");   // only the folder counts for the opener: the name comes from what the file holds
         prefs(c).edit().putString(key, u.toString()).commit();
-        try (ParcelFileDescriptor p = descriptor(c, f)) {
-            return f;
+        try {
+            GameInput.Kind kind;
+            try (Nup.Source s = Nup.source(any)) { kind = GameInput.kind(s); }
+            String fits = GameInput.nameFor(name, kind), bad = kind == GameInput.Kind.OTHER ? PickedPath.nameProblem(name) : null;
+            if (GameInput.partName(name)) bad = PickedPath.nameProblem(name);
+            if (bad != null && (name == null || Nup.extOf(name.toLowerCase(Locale.ROOT)) == null)) throw new NotNup(bad, String.valueOf(name));
+            if (bad != null) throw new IOException(bad);
+            return standIn(c, u, fits);
         } catch (IOException e) {
-            forget(c, f);
+            forget(c, any);
             throw e;
         }
+    }
+
+    private static File standIn(Context c, Uri u, String name) throws IOException {
+        String key = PickedPath.key(u.toString());
+        File f = PickedPath.standIn(AppStorage.root(c), key, name), dir = f.getParentFile();
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot make " + dir + ".");
+        prefs(c).edit().putString(key, u.toString()).commit();
+        return f;
+    }
+
+    /**
+     * A game file the app reads by its path, under a name the tools and the game take: they know a file by its lower-case ending, so one called otherwise ("Game.NSP",
+     * "Game.nup.bin", "Game") gets a stand-in path, as a picked document does. Nobody has to rename anything, and the file stays as it is. f itself when its name fits, and
+     * for what an import reads anyway
+     */
+    static File fit(Context c, File f) throws IOException {
+        if (f.isDirectory() || Nup.picked(f) || GameInput.imports(f)) return f;
+        GameInput.Kind kind = GameInput.kind(f);
+        if (kind == GameInput.Kind.OTHER || !f.canRead()) return f;
+        String name = GameInput.nameFor(f.getName(), kind);
+        return name.equals(f.getName()) ? f : standIn(c, Uri.fromFile(f), name);
+    }
+
+    /** The file at a path that a stand-in made by {@link #fit} stands for, else f */
+    static File real(Context c, File f) {
+        String u = uriOf(c, f);
+        return u != null && u.startsWith("file:") ? new File(Uri.parse(u).getPath()) : f;
     }
 
     /** Remove from list: the permission goes back unless another entry uses the same document (the stand-in folder, with Prepare's work files, stays) */
@@ -178,6 +206,7 @@ final class PickedNup implements Nup.Opener {
         if (u == null) return;
         for (Game g : Game.load(c)) if (!g.gameDir.equals(f.getPath()) && u.equals(uriOf(c, new File(g.gameDir)))) return;
         prefs(c).edit().remove(k).commit();
+        if (u.startsWith("file:")) return;   // a path (fit): no permission of the picker's
         try {
             c.getContentResolver().releasePersistableUriPermission(Uri.parse(u), Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException e) { /* not held any more */ }
@@ -187,6 +216,7 @@ final class PickedNup implements Nup.Opener {
     static boolean granted(Context c, File f) {
         String u = uriOf(c, f);
         if (u == null) return false;
+        if (u.startsWith("file:")) return new File(Uri.parse(u).getPath()).canRead();
         for (UriPermission p : c.getContentResolver().getPersistedUriPermissions()) if (p.isReadPermission() && p.getUri().toString().equals(u)) return true;
         return false;
     }

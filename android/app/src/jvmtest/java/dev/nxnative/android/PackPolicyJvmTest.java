@@ -29,6 +29,7 @@ public final class PackPolicyJvmTest {
                 System.out.println(PackPolicy.goOnInJob(Integer.parseInt(f[1]), f[2], f[3].equals("-") ? null : f[3]));
                 continue;
             }
+            if (f[0].equals("further")) { System.out.println(PackPolicy.further(Long.parseLong(f[1]), Long.parseLong(f[2]), Long.parseLong(f[3]))); continue; }
             if (f[0].equals("shaders")) {
                 System.out.println(PackPolicy.shaderWorkers(Integer.parseInt(f[1]), Integer.parseInt(f[2]), Long.parseLong(f[3]) << 20,
                         Long.parseLong(f[4]) << 20, f[5].equals("1"), Integer.parseInt(f[6])));
