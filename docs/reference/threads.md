@@ -184,6 +184,12 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 - **Found on:** [FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition](../../dm/games/0100CE4010AAC000/README.md) 1.0.0 and 1.0.3 (Unity 2018.4.2f1): 3 of 5 Mac runs hung, 14 of 14 booted with the loads changed. Pokemon Mystery Dungeon: Rescue Team DX 1.0.0 on the AYN Thor: a black screen at its second start, with the write position at 0x750f4, the worker's last look at it 0x750f0 and its "sleeping" flag set. The rule finds the eight known places there and 148 more.
 - **Check:** the two instruction sequences alone, 5 million rounds on the Thor: both threads missed each other 594,152 times on cores 3 and 7 and 1,424 times on cores 4 and 3 with `ldr`, never with `ldar`; the small cores 0 and 1 never did.
 
+### A task ring hands out an empty slot on newer cores
+
+- **Symptom:** the game waits for good on a task that never ran (Batman: Arkham Knight: at the menus, in the opening, in Pauli's Diner; 2 of 3 runs, pull request #340).
+- **Cause:** the push stores the item and then the new tail with plain stores, the pop reads the tail and then the item with plain loads. Armv8 lets a worker see the new tail with the slot still empty. The Switch's Cortex-A57 practically never shows it.
+- **Fix:** `patch_nso.py` puts `dmb ish` after the item's store and after the load of the tail (`ring_sites`), in every module of every game, by shape: 8-byte items at an index masked to its low bits, two 32-bit counters side by side. `dm/tools/tests/test_ring_fill_sites.py` checks it. **Open:** checked on the words the game's patch names, with the ones between them assumed, not on the game's program; the patch in its profile stays until a run without it.
+
 ### Trinity's rendezvous loses its release on Apple cores
 
 - **Symptom:** the picture stops and sound goes on, at a random frame (3,000 to 51,300, about 100 s at the quickest), with no `[RED]` line and the GPU idle and caught up. `main` is parked in `nn::os::WaitConditionVariable`, called from the park in Trinity's submit loop. The release flag is set, the state word is 1, the mutex is free, and no `SignalProcessWideKey` was ever issued for that key.
