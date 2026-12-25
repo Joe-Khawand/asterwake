@@ -559,7 +559,7 @@
     X(DM_VK_TESS,                1, live, draw, "", 0, "0: skips patch draws; 1: draws patches with the recorded size and both tessellation stages") \
     X(DM_VK_TEST_HANG,           VKS_AT_USE, restart, sync, "", 0, "=<mode>[,<ticket>]: at that present the copy waits for a timeline value no earlier batch signals: mode 1 the...") \
     X(DM_VK_TEXU_ELEM,           1, live, tex, "", 0, "0: makes an array of handles in a uniform buffer read every element from its base instead of element k from...") \
-    X(DM_VK_TEX_AHEAD,           1, live, tex, "", 0, "0: a block-compressed texture read only through the texture pool is made at its first read, which gets 0, not at its registration") \
+    X(DM_VK_TEX_AHEAD,           0, live, tex, "", 0, "1: a block-compressed texture read only through the texture pool is made at its registration, not at its first read, which gets 0") \
     X(DM_VK_TEX_MEMO,            1, live, tex, "", 0, "0: the recording thread looks every texture and sampler ID up again instead of reusing its memo of the last...") \
     X(DM_VK_TEX_PEEK,            VKS_AT_USE, restart, tex, "", 0, "=<hex key>[,…] or =all: logs each texture and shader-image binding of those shaders' draws and dispatches...") \
     X(DM_VK_TEX_PEEK_FROM,       0, live, tex, "", 0, "=<frame>: with DM_VK_TEX_PEEK, logs only from that frame on") \

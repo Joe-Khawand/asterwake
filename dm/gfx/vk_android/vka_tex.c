@@ -6020,7 +6020,7 @@ static int light_atlas(const treg_ent *e) {
     return vktl_atlas_shape(f == NVN_FORMAT_RGTC2_UNORM || f == NVN_FORMAT_RGTC2_SNORM, f == NVN_FORMAT_BPTC_UFLOAT || f == NVN_FORMAT_BPTC_SFLOAT,
                             f == NVN_FORMAT_BPTC_UNORM || f == NVN_FORMAT_BPTC_UNORM_SRGB, d->target == NVN_TEXTURE_TARGET_2D_ARRAY, d->depth, d->levels, d->samples);
 }
-// DM_VK_TEX_AHEAD (live, default 1): a block-compressed texture is made (and uploaded) at the first slot write after its registration, once the game was seen to read
+// DM_VK_TEX_AHEAD (live, default 0 until its cost in Castle Town is known: 1 = on): a block-compressed texture is made (and uploaded) at the first slot write after its registration, once the game was seen to read
 // textures through the pool. Such a read has no binding the host sees, so without this the first one gets 0 and the image comes a frame or more later. A game that streams
 // its textures registers a new one for every step of detail, and each step can show the surface black for a frame. Only block formats: nothing draws into them, so their
 // texels are in the storage. Tried once a registration, so an image evicted later is made by its next read, as before, and not again and again. Bounded by vktl_ahead_ok,
@@ -6029,7 +6029,7 @@ static int tex_ahead(int id, const treg_ent *e) {
     if (!g_pfb_st || !(g_pfb_st[id] & PFB_NEW)) return 0;
     g_pfb_st[id] &= (uint8_t)~PFB_NEW;
     vka_fmt f;
-    if (e->img || !g_pfb_wants || !e->t.serial || !e->t.mem || img_pressed() || map_get(e->t.serial) || !VKA_ENV("DM_VK_TEX_AHEAD", 1)) return 0;
+    if (e->img || !g_pfb_wants || !e->t.serial || !e->t.mem || img_pressed() || map_get(e->t.serial) || !VKA_ENV("DM_VK_TEX_AHEAD", 0)) return 0;
     if (!vka_fmt_of(e->t.d.format, &f) || !compressed(&f) || !vktl_ahead_ok(e->t.L.size, g_ahead_prep, g_ahead_unread)) return 0;
     g_ahead_prep += e->t.L.size; g_ahead_unread += e->t.L.size;
     return 1;
