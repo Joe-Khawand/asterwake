@@ -35,6 +35,18 @@ class HomeWork(unittest.TestCase):
         self.assertIn('HomeWork.says(Ondevice.tileState(), ready, asks)', home)
         self.assertIn('boolean asks = buildsFirst(this, g);', (SRC / 'MainActivity.java').read_text())
 
+    def test_an_update_offered_or_paused_can_be_tapped(self):
+        """Metroid Prime 4 on 821: paused by the player, then another game's job; its line read "You can play now · Update available" and a tap did nothing"""
+        check = (SRC / 'MainActivity.java').read_text().split('private void check(Game card', 1)[1].split('/** The game\'s Manage sheet', 1)[0]
+        for words in ('state_offer', 'home_ready_shaders_need_one_update', 'state_update_paused', 'state_tap'):
+            for m in re.finditer(r'state\(st, [^\n]*R\.string\.%s\b[^\n]*\n((?:[^\n]*\n){2})' % words, check):
+                self.assertIn('st.setOnClickListener(', m.group(1), words)
+        self.assertLess(check.index('state_update_paused'), check.index('autoCodeUpdate'))   # the automatic update leaves a paused job alone: it must not say that it goes on soon
+
+        home = (SRC / 'GroupsHome.java').read_text()
+        self.assertIn('(i.ti.st.hasOnClickListeners() || a.updating(i.ti.st))) line.setOnClickListener(', home)   # said before the tap is set
+        self.assertIn('paused(i) ? Tx.s(R.string.prepare_resume)', home)
+
     def test_every_language_says_the_same_things(self):
         keys = ['state_play', 'state_update_paused', 'state_after', 'state_gets_ready_after', 'state_soon', 'state_after_game', 'state_tap', 'state_offer']
         files = [f for f in (APP / 'main/res').glob('values*/strings.xml')]
