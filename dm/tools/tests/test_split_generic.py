@@ -720,5 +720,29 @@ class Split(unittest.TestCase):
         self.assertIn('generic program finder', out[1].read_text().splitlines()[0])
         self.assertEqual(out[3].read_text().splitlines()[1:], ['\t'.join(ss.skey(*s) for s in prog)])
 
+    def test_a_later_version_reads_only_the_file_left_out(self):
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(lambda: __import__('shutil').rmtree(tmp))
+        rom = tmp / 'RomFS'; rom.mkdir()
+        good, late = [nvn2('vs', 60), nvn2('ps', 61)], [nvn2('vs', 62), nvn2('ps', 63)]
+        for n, prog in (('a.bin', good), ('b.bin', late)): (rom / n).write_bytes(junk(100) + zstd.compress(record(prog)))
+        main = tmp / 'main'; main.write_bytes(b'NSO0' + bytes(0xfc))
+        out = [tmp / n for n in ('pkg', 'map.tsv', 'facts.tsv', 'pairs.tsv', 'pso.tsv')]
+        older = '''
+real = shader_split.scan_file
+def scan_file(args, *a):
+    if args[1] == 'b.bin': return args[1], {}, set(), ('unreadable', 'b.bin: not known yet')
+    return real(args, *a)
+shader_split.scan_file = scan_file
+'''
+        def run(commit, tools='', **env):
+            code = 'import sys, shader_split' + '\n' + tools + '\nshader_split.main(require_complete=True)'
+            r = subprocess.run([sys.executable, '-c', code, rom, main, *out], capture_output=True, text=True, cwd=REPO / 'dm/gfx/tools',
+                               env=dict(os.environ, DM_GAME='010012101468C000', DM_SPLIT_GENERIC='1', J='1', DM_SPLIT_INCOMPLETE='1', DM_SPLIT_RESUME=str(tmp / 'scan'), DM_PACKER_COMMIT=commit, **env))
+            self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+            return r.stdout, {ln.split('\t')[3] for ln in out[1].read_text().splitlines() if ln and not ln.startswith(('#', 'package'))}
+        self.assertEqual(run('one', older)[1], keys(good))
+        said, found = run('two', DM_SPLIT_MISSING='1')
+        self.assertEqual(found, keys(good + late)); self.assertIn('resuming the split: 1 file(s) already scanned', said)
+
 
 if __name__ == '__main__': unittest.main()
