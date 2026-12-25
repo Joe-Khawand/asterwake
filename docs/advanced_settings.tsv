@@ -874,6 +874,7 @@ DM_VK_NANSCAN_FS	developer	Diagnostics			text			both
 DM_VK_NANSCAN_LINES	developer	Diagnostics			text			both							
 DM_VK_NANSCAN_SERIAL	developer	Diagnostics			text			both							
 DM_VK_NANSCAN_STEP	developer	Diagnostics			text			both							
+DM_VK_NARROW	developer	Graphics			text			both							
 DM_VK_NDSR	developer	Graphics			text			both							
 DM_VK_NDSR_INPUT	developer	Graphics			text			both							
 DM_VK_NDSR_SHARP	developer	Graphics			text			both							
