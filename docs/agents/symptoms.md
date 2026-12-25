@@ -842,6 +842,8 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - a flat colour stays on the first vertex when the command list selects the last. → [Flat attributes keep the first vertex after a mode change](../reference/nvn-objects.md#flat-attributes-keep-the-first-vertex-after-a-mode-change)
 - pixels change inside an exclusive scissor. → [Draws overwrite an excluded rectangle](../reference/nvn-objects.md#draws-overwrite-an-excluded-rectangle)
 - memory ballooning (e.g. 18,930 MiB on Mac or out-of-memory crash on devices) during 3D scenes when processing bindless texture pool updates. → [A bindless pool churns finalized textures within a submission](../reference/nvn-objects.md#a-bindless-pool-churns-finalized-textures-within-a-submission)
+- on a multisampled target every sample of a pixel holds the same colour although the program asked for per-sample shading. → [Per-sample shading follows the program, then the shader file](../reference/nvn-objects.md#per-sample-shading-follows-the-program-then-the-shader-file)
+- after `nvnDlssNetworkResize` the upscaled picture still has the size the network was made for. → [A resized upscaling network draws its new output size](../reference/nvn-objects.md#a-resized-upscaling-network-draws-its-new-output-size)
 
 ## Rendering
 
