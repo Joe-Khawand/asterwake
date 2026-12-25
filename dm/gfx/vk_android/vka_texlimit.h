@@ -293,6 +293,10 @@ static inline int vktl_overwritten(uintptr_t a, uint64_t an, uint64_t a_last, in
     uint64_t lo = a > b ? a : b, hi = a + an < b + bn ? a + an : b + bn;
     return hi > lo && (hi - lo == an || (one2d && hi - lo >= an / 8));
 }
+// Where the search for a's writers begins in a list sorted by start address: past every image that ends at or before a's start, which cannot overlap it. end[j] = the furthest end among
+// images 0 to j. The callers go through the a's by rising address too, so from only moves forward (from: the last answer, 0 at first). Searched from 0 for each a, the pass
+// grew with the square of the images: Kirby Air Riders, 4,100 images, about 27 ms of the replay thread every 10 frames (Dev 813, 2026-12-25)
+static inline int vktl_sweep(const uint64_t *end, int n, int from, uint64_t a) { while (from < n && end[from] <= a) from++; return from; }
 // DM_VK_SUP_DIAG: b's overlap with a, and the union so far. In guest address order (img_by_mem) only bytes past the rightmost end can be new.
 typedef struct { uint64_t end, bytes; } vktl_cover;
 static inline uint64_t vktl_cover_add(vktl_cover *c, uintptr_t a, uint64_t an, uintptr_t b, uint64_t bn) {

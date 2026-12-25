@@ -3832,7 +3832,7 @@ static void img_age_out(uint64_t cur_frame) {
 static int pfb_avail(void);
 // Small depth levels can be read thousands of frames after another target
 // covered their entire address range. Leave these to normal image retirement.
-static int overwrite_writer(const vka_img *im, vka_img **w, int nw, int one2d) {
+static int overwrite_writer(const vka_img *im, vka_img **w, int nw, int from, int one2d) {   // from: vktl_sweep
     if (im->f.vk == VK_FORMAT_R32_SFLOAT && im->levels == 1 && im->layers == 1 && im->depth <= 1) {
         if (im->L.size <= VKTL_MIB) return nw;
         // A later use or delayed pool feedback can belong to a larger depth
@@ -3841,7 +3841,7 @@ static int overwrite_writer(const vka_img *im, vka_img **w, int nw, int one2d) {
     }
     uintptr_t lo = (uintptr_t)im->mem, end = lo + im->L.size;
     uint64_t last = im->wr_frame > im->last_frame ? im->wr_frame : im->last_frame;
-    for (int j = 0; j < nw && (uintptr_t)w[j]->mem < end; j++) {
+    for (int j = from; j < nw && (uintptr_t)w[j]->mem < end; j++) {
         const vka_img *a = w[j];
         // Binding advances wr_frame even when no command writes the target.
         if (a == im || !a->gpu_first) continue;
@@ -3852,20 +3852,25 @@ static int overwrite_writer(const vka_img *im, vka_img **w, int nw, int one2d) {
 }
 static void img_overwritten_out(uint64_t cur) {
     enum { EVERY = 10, MOST = 256 };
-    static uint64_t last; static vka_img **w; static int wcap;
+    static uint64_t last, *wend; static vka_img **w; static int wcap;   // wend: vktl_sweep
     int unused = cur - last < EVERY ? 0 : supersede_frames();
     if (!unused || VKA_ENV("DM_VK_EAGER_TEX", 0)) return;
     last = cur;
-    if (wcap < g_nlive) { int n = g_nlive + 256; vka_img **a = realloc(w, (size_t)n * sizeof *a); if (!a) return; w = a; wcap = n; }
-    int nw = 0, nc = 0; prune_ent c[MOST]; uint64_t done = vka_done();
-    for (int i = 0; i < g_nlive; i++) { vka_img *im = g_live[i]; if (im->gpu_owned && im->mem && !im->rs && im->mode != ST_SPARSE && !im->par && !im->nkids) w[nw++] = im; }
-    qsort(w, (size_t)nw, sizeof *w, img_by_mem);
+    if (wcap < g_nlive) {
+        int n = g_nlive + 256; vka_img **a = realloc(w, (size_t)n * sizeof *a); if (!a) return; w = a;
+        uint64_t *e = realloc(wend, (size_t)n * sizeof *e); if (!e) return; wend = e; wcap = n;
+    }
+    int nw = 0, nc = 0, from = 0; prune_ent c[MOST]; uint64_t done = vka_done();
+    by_sorted();   // (sorted again only after an image came or went)
+    for (int i = 0; i < g_nby; i++) { vka_img *im = g_by[i]; if (im->gpu_owned && !im->rs && im->mode != ST_SPARSE && !im->par && !im->nkids) w[nw++] = im; }
+    for (int i = 0; i < nw; i++) { uint64_t e = (uint64_t)(uintptr_t)w[i]->mem + w[i]->L.size; wend[i] = i && wend[i - 1] > e ? wend[i - 1] : e; }
     for (int i = 0; i < nw && nc < MOST; i++) {
         vka_img *im = w[i];
         if (!im->last_frame || cur - im->last_frame < (uint64_t)unused || im->is_video || sup_kept(im->d.width, im->d.height, im->d.format, 0) || !vktl_evictable(cur, im->last_frame, im->holds, 0, 0, im->last_fence && done < im->last_fence, 0)) continue;
         // (one the game went on reading after its last write, vktl_park_keep, is drawn once and its content nowhere else: Ocarina's floor maps. Only all of it overwritten counts)
         int one2d = im->levels == 1 && im->layers == 1 && im->depth <= 1 && !vktl_park_keep(im->last_frame, im->wr_frame, VKTL_KEEP_FRAMES) && pfb_avail();
-        int j = overwrite_writer(im, w, nw, one2d);
+        from = vktl_sweep(wend, nw, from, (uint64_t)(uintptr_t)im->mem);
+        int j = overwrite_writer(im, w, nw, from, one2d);
         if (j < nw && vksm_cache_only(&g_smap, im, im->refs)) {
             c[nc++] = (prune_ent){.im = im, .last = im->last_frame, .gpu = 1};
             if (vka_sup_diag()) sup_note(im, w, nw, j, one2d, cur);

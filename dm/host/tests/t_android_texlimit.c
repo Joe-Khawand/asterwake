@@ -326,6 +326,26 @@ int main(void) {
         CHECK(!vktl_gpu_gate(&gc, 0, 3.3, 0, 1152 * MIB), "MemAvailable not known: shut");
         gc.psi = 0;
         CHECK(!vktl_gpu_gate(&gc, 1, 30.0, 681 * MIB, 0) && vktl_gpu_gate(&gc, 0, -1, 681 * MIB, 1152 * MIB), "DM_VK_IMG_PSI=0: only the RAM gate"); }
+    {   // the search for writers from vktl_sweep finds the same first writer as one from 0: 200 random layouts of 300 images, small, large and at one address
+        uint32_t x = 1; int bad = 0, hits = 0;
+        #define RND(n) ((x = x * 1664525u + 1013904223u) >> 8) % (n)
+        for (int t = 0; t < 200; t++) {
+            enum { N = 300 }; struct { uint64_t a, n, last, wr; } w[N]; uint64_t end[N], at = 0x1000;
+            for (int i = 0; i < N; i++) {
+                at += RND(4) ? RND(0x300) : 0; w[i].a = at; w[i].n = RND(40) ? 1 + RND(0x400) : 0x8000; w[i].last = RND(100); w[i].wr = RND(100);
+                end[i] = at + w[i].n; if (i && end[i - 1] > end[i]) end[i] = end[i - 1];
+            }
+            for (int i = 0, from = 0; i < N; i++) {
+                int j = 0, k, one2d = i & 1; from = k = vktl_sweep(end, N, from, w[i].a);
+                while (j < N && w[j].a < w[i].a + w[i].n && !vktl_overwritten(w[i].a, w[i].n, w[i].last, one2d, w[j].a, w[j].n, w[j].wr)) j++;
+                while (k < N && w[k].a < w[i].a + w[i].n && !vktl_overwritten(w[i].a, w[i].n, w[i].last, one2d, w[k].a, w[k].n, w[k].wr)) k++;
+                int hj = j < N && w[j].a < w[i].a + w[i].n, hk = k < N && w[k].a < w[i].a + w[i].n;
+                bad += hj != hk || (hj && j != k); hits += hj;
+            }
+        }
+        #undef RND
+        CHECK(!bad && hits > 1000, "vktl_sweep: the same first writer as a search from the lowest address");
+    }
     {   // a GPU-written image overwritten since its last use (vktl_overwritten)
         CHECK(vktl_overwritten(0x1000, 0x100, 50, 0, 0x1000, 0x400, 51), "a larger target drawn over it later: gone");
         CHECK(vktl_overwritten(0x1300, 0x100, 50, 0, 0x1000, 0x400, 51), "at the larger one's end: gone");

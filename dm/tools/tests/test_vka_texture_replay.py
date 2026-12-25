@@ -3470,7 +3470,7 @@ static uint64_t g_gwseq = 1;
         run_fixture(code + r"""
 static int displaced(vka_img *im, vka_img **w, int nw, uint64_t cur) {
     assert(cur > im->last_frame);
-    return overwrite_writer(im, w, nw, 1) < nw;
+    return overwrite_writer(im, w, nw, 0, 1) < nw;
 }
 static int overwritten(vka_img *im, vka_img *alias) {
     return displaced(im, &alias, 1, frame);
