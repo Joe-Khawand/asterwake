@@ -99,7 +99,10 @@ typedef struct { uint32_t magic, zero; samp_par p; } samp_t;                    
 _Static_assert(__builtin_offsetof(samp_t, p) == 8 && sizeof(samp_par) == 40, "sampler state from byte 8, with no padding");
 
 // The per-stage shader keys are not kept in prog_t: the game's real NVNprogram may be smaller than the header's 0xC0 (growing prog_t corrupted the adjacent object in Mario); see prog_keys in hle_nvn.c
-typedef struct { uint32_t magic, nstage; NVNshaderData sd[6]; uint64_t serial; } prog_t;     FITS(prog_t, NVNprogram);   // serial: table key for the replay layer's resolved result
+// sample_mode: ProgramSetSampleShading's (1: the pixel shader runs once per sample, 2: once per pixel, 0: as its file says), own_sample: what its file says
+typedef struct { uint32_t magic; uint16_t nstage; uint8_t sample_mode, own_sample; NVNshaderData sd[6]; uint64_t serial; } prog_t;     FITS(prog_t, NVNprogram);   // serial: table key for the replay layer's resolved result
+
+static inline int prog_per_sample(const prog_t *p) { return p && (p->sample_mode == 1 || (!p->sample_mode && p->own_sample)); }
 
 typedef struct { uint32_t magic, fenced; uint64_t fence; } sync_t;   /* fenced 2: by WindowAcquireTexture */                           FITS(sync_t, NVNsync);
 typedef struct { const pool_t *pool; int64_t off; } ev_builder_t;                             FITS(ev_builder_t, NVNeventBuilder);

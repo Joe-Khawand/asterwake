@@ -135,6 +135,10 @@ void main() {
 #endif
 }
 #endif
+#ifdef FSPS     // 1 left of the pixel's middle: 0 everywhere run once per pixel, 1 at some samples run once per sample
+layout(location = 0) out vec4 o0;
+void main() { o0 = vec4(fract(gl_FragCoord.x) < 0.45 ? 1 : 0); }
+#endif
 #ifdef FSALPHA  // c[0], with the alpha test as the translator writes it: the function a constant, the reference the support buffer's first word
 layout(constant_id = 1) const uint F = 0;
 layout(set = 0, binding = 256, std140) uniform C { vec4 c[8]; } u;

@@ -4992,7 +4992,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     k.raster_flags = d->raster.flags |
         (d->exclusive_on && V.discard_rect && d->exclusive[0].x && d->exclusive[0].y ? 4 : 0) |
         (d->depth_clamp && V.depth_clamp ? 1 : 0) | (d->b.own_pos ? 8 : 0);
-    k.a2c = d->ms.a2c != 0;
+    k.a2c = (uint8_t)((d->ms.a2c != 0) | (k.samples > 1 && V.sample_shading && prog_per_sample(d->bst[1])) << 1);
     // Only ordinary MSAA. A later target may use more bits of the same queue mask.
     if (k.samples > 1 && k.samples <= 16 && d->ms.enable &&
         (!d->ms.raster_samples || d->ms.raster_samples == k.samples) &&

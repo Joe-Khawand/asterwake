@@ -2046,7 +2046,11 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
     if (n < 0 || n > 6) { LOG("[RED] ProgramSetShaders stage count %d", n); return 0; }
     prog_keys_t *k = pk_capture(n, sd);
     if (!k) { LOG("[RED] ProgramSetShaders: could not allocate shader controls"); return 0; }
-    mtl_prog_release(o); o->nstage = n; memcpy(o->sd, sd, n * sizeof *sd); o->serial = nvn_new_serial();
+    mtl_prog_release(o); o->nstage = (uint16_t)n; o->own_sample = 0; memcpy(o->sd, sd, n * sizeof *sd); o->serial = nvn_new_serial();
+    for (int i = 0; i < n; i++) {   // an NVN2 pixel shader's file says at 0x5a whether it runs per sample (sdk+0x663fa0), its stage at 0x56
+        const uint8_t *c = k->ctl + k->off[i];
+        if (k->off[i + 1] - k->off[i] == NVN2_CAPTURE_SIZE && c[0x56] == 1 && c[0x5a]) o->own_sample = 1;
+    }
     // The keys are computed here (see prog_key in nvn_obj.h): the control section is only guaranteed valid during this call; the code area lives in a memory pool and stays valid while the program is in use
     static int dump = -1; if (dump < 0) dump = getenv("DM_NVN_SHDUMP") != NULL;
     static const char *trace; static int trace_init;
@@ -5233,7 +5237,7 @@ NVN_NOPROTO(nvnProgramInitializeFromBuilder, NVNboolean, NVNprogram *p, const vo
     }
     if (o->n < 0 || o->n > 6 || (o->n && !o->sd)) return 0;
     if (!h_nvnProgramInitialize(p, o->dev)) return 0;
-    // The sample setting is queryable on the builder. Keep program writes inside prog_t, even on short guest allocations.
+    ((prog_t *)p)->sample_mode = (uint8_t)o->sample;
     if (!o->n || h_nvnProgramSetShaders(p, o->n, o->sd)) return 1;
     // A rejected stage capture publishes no keys. Clear the initial magic so the program cannot appear live.
     ((prog_t *)p)->magic = 0;
@@ -5372,7 +5376,7 @@ typedef struct {
     uint32_t flags;
     int32_t method, preset, w, h, entries, ids[32];
 } dlss_builder_t;
-typedef struct { int32_t w, h, method, preset; uint32_t flags; } dlss_net_t;
+typedef struct { int32_t w, h, method, preset; uint32_t flags; int32_t max_w, max_h; } dlss_net_t;
 typedef struct {
     const NVNtexture *tex[DLSS_TEXTURES];
     int32_t iw, ih, base[DLSS_TEXTURES][2];
@@ -5424,14 +5428,17 @@ NVN_NOPROTO(nvnDlssNetworkBuilderGetOptimalSettings, NVNboolean, const dlss_buil
     return 1;
 }
 NVN_NOPROTO(nvnDlssNetworkInitialize, NVNboolean, dlss_net_t *n, const dlss_builder_t *b) {
-    *n = (dlss_net_t){ b->w, b->h, b->method, b->preset, b->flags };
+    *n = (dlss_net_t){ b->w, b->h, b->method, b->preset, b->flags, b->w, b->h };
     LOGQ(nvn, "[nvn] DLSS network %dx%d, method %d (input 1/%d), preset %d, flags %#x: the Vulkan stand-in draws it (vka_exec.c dlss_eval)", b->w, b->h, b->method, dlss_factor(b->method), b->preset, b->flags);
     return 1;
 }
 NVN_NOPROTO(nvnDlssNetworkFinalize, void, dlss_net_t *n) { (void)n; }
-// Star Fox calls this once at start with 768x432, the size of its 3D targets. The replay takes the input size from each evaluation's parameters (SetInputSubrectangleSize) and the output from its texture, so the network keeps nothing of it
+// A new output size, up to the one the network was made for (the console's driver, sdk+0x6599d0: a larger one is refused, else its optimal settings are asked again for that
+// output). The evaluations recorded from here on fill that much of their output texture. Star Fox calls this once at start with 768x432, the size of its 3D targets
 NVN_NOPROTO(nvnDlssNetworkResize, NVNboolean, dlss_net_t *n, int w, int h) {
-    (void)n; static int once; if (!once++) LOGQ(nvn, "[nvn] DLSS network resized to %dx%d (each evaluation's own sizes are used)", w, h);
+    if (w > n->max_w || h > n->max_h) return 0;
+    n->w = w; n->h = h;
+    ONCE_LOGQ(nvn, "DLSS network of %dx%d resized to %dx%d", n->max_w, n->max_h, w, h);
     return 1;
 }
 NVN_NOPROTO(nvnDlssParametersSetDefaults, void, dlss_params_t *p) { memset(p, 0, sizeof *p); p->pre_exposure = 1; p->mv[0] = p->mv[1] = 1; }
@@ -5626,10 +5633,10 @@ NVN_NOPROTO(nvnCommandBufferPopDebugGroup, void, NVNcommandBuffer *c, uint32_t d
 }
 #endif
 
-// nvnProgramSetSampleShading (NVN 53+): whether the program's fragment shader runs once per sample of a multisampled target. Metroid Prime Remastered sets it on its programs
-// (modes 0, 1 and 2, from CGraphicsDeviceContext's sample shading state). Metal has no such switch: a fragment function runs per sample when it reads the sample index ([[sample_id]],
-// what PIXLD.MYINDEX translates to) or interpolates at a sample, and once per pixel otherwise, so the mode is not applied; on the single-sample targets met so far the two agree
-NVN_NOPROTO(nvnProgramSetSampleShading, NVNboolean, NVNprogram *p, int mode) { (void)p; if (mode) ONCE_LOG("[RED] ProgramSetSampleShading mode %d: not applied, only a shader that reads the sample index runs per sample", mode); return 1; }
+// nvnProgramSetSampleShading (NVN 53+): whether the program's pixel shader runs once per sample of a multisampled target. Metroid Prime Remastered sets it on its programs
+// (modes 0, 1 and 2, from CGraphicsDeviceContext's sample shading state). The console's driver (SDK 21, sdk+0x661d30 and +0x661098) lets mode 1 switch it on and mode 2 off, and
+// takes mode 0 from the shader's file (own_sample below). The Vulkan replay applies it (vka_draw.c); a shader that reads the sample index runs per sample in any mode
+NVN_NOPROTO(nvnProgramSetSampleShading, NVNboolean, NVNprogram *p, int mode) { ((prog_t *)p)->sample_mode = (uint8_t)mode; return 1; }
 
 // ---------- Commands used by newer-SDK games (SMBW): most map onto existing record formats, the replay layer is unchanged ----------
 // Singular / combined forms → plural / separate forms; state the replay layer does not have yet (conditional render, depth bounds, ...) is logged once and drawing continues (better to over-draw than to drop).
