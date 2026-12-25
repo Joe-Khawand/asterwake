@@ -4236,8 +4236,9 @@ def gen_streams(d, label, state, depth):
             r = gen_decode(mv[i:], cap)
             if isinstance(r, tuple): state.left -= len(r[0])
             if not isinstance(r, tuple) or r[1] is None:
-                # zlib's header is two bytes, which a program's code holds by chance: what does not end and shows no program is no stream, also where every stream is read whole
-                if state.whole and mv[i] == 0x78 and state.left > 0 and not gen_sign(r[0] if isinstance(r, tuple) else p): continue
+                # zlib's header is two bytes, which a program's code holds by chance: what breaks off within GEN_SNIFF and shows no program is no stream, also where every stream
+                # is read whole. One that decodes further is real, so its end that is missing is said
+                if state.whole and mv[i] == 0x78 and len(p) < GEN_SNIFF and not gen_sign(p): continue
                 state.short.append(f'{label}@{i:#x}: ' + (r if isinstance(r, str) else 'a stream that stops decoding' if r is None else 'a stream that ends before its end' if len(r[0]) < cap
                                                          else f'a stream that decodes to more than {GEN_STREAM >> 20} MiB' if cap == GEN_STREAM else over))
                 if state.left <= 0: break
@@ -5229,7 +5230,12 @@ class ScanCache:
             moved = self._moved(d) if old and self.jobs and os.environ.get('DM_SPLIT_MISSING') == '1' else None
             for f in os.listdir(d):
                 if not (moved and f.endswith('.pkl')): _remove(os.path.join(d, f))
-            if moved: self._renumber(d, moved)
+            if moved:
+                if os.name == 'posix':   # the old digest is gone from storage before a number changes: a power loss between them drops the results, never mixes them up
+                    fd = os.open(d, os.O_RDONLY)
+                    try: os.fsync(fd)
+                    finally: os.close(fd)
+                self._renumber(d, moved)
             if self.jobs: self._write('jobs', '\n'.join(self.jobs).encode())
             self._write('digest', digest.encode())
             if not moved: return
@@ -5260,8 +5266,7 @@ class ScanCache:
         now = {name: i for i, name in enumerate(self.jobs)}
         return {i: now[name] for i, name in enumerate(old) if name in now} or None
 
-    def _renumber(self, d, moved):
-        if all(i == j for i, j in moved.items()): return
+    def _renumber(self, d, moved):   # every file, also when no number changed: a job that is gone must not leave its result to the one that has its number now
         for f in os.listdir(d):
             try:
                 with open(os.path.join(d, f), 'rb') as h: part = ResultUnpickler(h).load()
@@ -5335,7 +5340,8 @@ def digest_sources():
 
 def job_names(jobs, identities):
     """One name for each job, from the job and its file's identity (scan_digest's): ScanCache tells by it a job an older version of these tools finished"""
-    return [hashlib.blake2b(repr((j, identities[j[0]])).encode('utf-8', 'surrogatepass'), digest_size=16).hexdigest() for j in jobs]
+    kind = (GENERIC, os.environ.get('DM_SPLIT_NVN'), KEEP is not None and sorted(KEEP))   # what a result holds of a file
+    return [hashlib.blake2b(repr((kind, j, identities[j[0]])).encode('utf-8', 'surrogatepass'), digest_size=16).hexdigest() for j in jobs]
 
 def scan_digest(argv, jobs, sources=None, identities=None):
     """ScanCache's digest: the split's arguments and environment (with DM_PACKER_COMMIT, the app's commit on the phone), every job with its
