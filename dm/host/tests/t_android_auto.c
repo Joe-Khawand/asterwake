@@ -62,6 +62,20 @@ int main(void) {
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .memu = 1}, r, 24);
     CHECK(!val(r, n, "DM_VK_VIN_DYN"), "old Qualcomm without the extension: nothing to turn off");
 
+    // RADV (Samsung Xclipse): mesh draws through compute, nothing else; without the extension nothing
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_RADV, .mesh_ext = 1, .memu = 1, .a8xx = 1}, r, 24);
+    CHECK(n == 1 && (v = val(r, n, "DM_VK_MESH")) && !strcmp(v, "0"), "RADV: mesh extension off, %d rules", n);
+    CHECK(vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_RADV}, r, 24) == 0, "RADV without mesh shaders: no rule");
+
+    // The kernel context's priority: Turnip on an Adreno 8xx only (740, 750: 0x43...; 825, 830, 840: 0x44...)
+    CHECK(vka_auto_a8xx(0x44050001u) && vka_auto_a8xx(0x44030000u) && !vka_auto_a8xx(0x43050a01u) && !vka_auto_a8xx(0x43051401u) && !vka_auto_a8xx(0x07030001u), "Adreno 8xx by device ID");
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_TURNIP, .a8xx = 1}, r, 24);
+    CHECK((v = val(r, n, "DM_VK_KGSL_PRIO")) && !strcmp(v, "1"), "Turnip on Adreno 8xx: context priority 1");
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_TURNIP}, r, 24);
+    CHECK(!val(r, n, "DM_VK_KGSL_PRIO"), "Turnip elsewhere: the kernel's priority");
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .a8xx = 1}, r, 24);
+    CHECK(!val(r, n, "DM_VK_KGSL_PRIO"), "Qualcomm's driver names its own priority");
+
     // Another driver (Mali, 9): nothing; the cap on the output is kept
     CHECK(vka_auto_rules(&(vka_auto_in){.driver_id = 9, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_oq_split = 1}, r, 24) == 0, "other driver: no rule");
     CHECK(vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_TURNIP}, r, 2) == 2, "at most max rules");

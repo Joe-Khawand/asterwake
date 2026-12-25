@@ -947,6 +947,20 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 - **Check:** the log's `indirect-count multi-draws: each made whole at its first record, its count read by the GPU` line in place of `indirect-count multi-draws read their count on the CPU at replay`; `t_nvn` checks the records' size and stride.
 - **Open:** the phone check (v5 runs, APK 6248cbac, 2026-11-10): the new draws run (the log line is there), but the device is still lost with waits on, with `DM_VK_MDI_GPU` on or off alike: the count read too early was not the cause of that loss, or not the only one (open: [A crash in the driver after the device is lost on the Vulkan replay](#a-crash-in-the-driver-after-the-device-is-lost-on-the-vulkan-replay), and the event-word table in [GPU event and sync waits](nvn-objects.md#gpu-event-and-sync-waits-order-work-across-queues-on-the-vulkan-replay)). The fix stays: the GPU's count is NVN's. Qualcomm's driver has not run the new draws.
 
+### Mesh draws time out on RADV (Xclipse)
+
+- **Symptom:** (Android, Samsung Xclipse with RADV) Ocarina of Time plays its opening film at 60 fps, then the first 3D scene is black with stuttering sound at 1-2 fps. `[longframe]` lines show about 20 ms of GPU work and 400-1,300 ms of `GPU fences`, in steps of about 200 ms. No `[RED]` line.
+- **Cause:** not proven, read from logs: the steps look like the kernel ending a stuck job. They begin with the game's first task and mesh draws (`mesh draw: largest so far`). Two devices show it (Exynos 2400, asterwake issue 86; SM-S942B). The same phone model drew the game at 22-30 fps with `DM_VK_MESH=0` ([the texture cache's check](memory.md)), and games without mesh draws run at full speed on RADV.
+- **Fix:** general, by driver ID (`vka_auto.h` `vka_auto_mesh_off`): RADV takes NVN2 mesh draws through compute, as Qualcomm's own driver does. `DM_VK_MESH=1` takes the extension. Other drivers are unchanged. Checked by `dm/host/tests/t_android_auto.c`.
+- **Open:** no Xclipse phone here. One run of Ocarina of Time past the opening on RADV, against the same run with `DM_VK_MESH=1`, decides it.
+
+### The device lost in Android's own drawing on an Adreno 8xx with Turnip
+
+- **Symptom:** (Android, Turnip on an Adreno 825 / 830) a game runs well, then ends with `VK_ERROR_DEVICE_LOST (RenderThread, ...)` and SIGABRT, or with `GPU hang: ... returned -4` right after all earlier work had finished.
+- **Cause:** not proven here: Turnip names no priority for its kernel context, the kernel picks the middle one, and Android's own drawing (notification shade, screenshot, recording) preempts the game's work half way, which Turnip does not always survive on these chips. asterwake issue 89 shows it, issue 72 may be the same.
+- **Fix:** with Turnip on an Adreno 8xx the queue's kernel context asks for priority 1 (`vka_dev.c` `kg_ioctl`, `DM_VK_KGSL_PRIO`; 0 leaves it to the kernel). A kernel that refuses gets the driver's own flags again. The `GPU priority:` line says what came of it. Other chips and drivers are unchanged.
+- **Open:** no Adreno 8xx here. The check is Ocarina of Time for 15 minutes with the notification shade pulled down and a screenshot taken now and then.
+
 ### Mesh draws through compute (Android)
 
 - **Symptom:** (Android, a driver without `VK_EXT_mesh_shader`: every Turnip build seen so far, V39 and Anka included, on the Adreno 7xx / 8xx) whole parts of a scene are missing: in Ocarina of Time the foliage, the houses and most of Castle Town, 11-40 % of the draws. The log says `mesh draw (nvnCommandBufferDrawMeshTasks) on a device without VK_EXT_mesh_shader` and the skipped-work warning names mesh shading.

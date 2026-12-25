@@ -794,6 +794,7 @@ DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game setting
 DM_VK_INSTANCE_FAST	developer	Diagnostics			text			both							
 DM_VK_INTEGER_CLEARS	developer	Graphics			text			both							
 DM_VK_KGSL_FILTER	developer	Graphics			text			both							
+DM_VK_KGSL_PRIO	developer	Graphics			text		1 with Turnip on an Adreno 8xx; else 0	both							
 DM_VK_KILL_DEMOTE	developer	Graphics			text			both							
 DM_VK_LATE_WRITE	developer	Diagnostics			text			both							
 DM_VK_LAYER	advanced	Graphics	Shaders while playing		toggle			game		Game settings > Shaders while playing					
@@ -832,7 +833,7 @@ DM_VK_MEMU_SINK	developer	Performance			text			both
 DM_VK_MEMU_TASK_GUARD	developer	Performance			text			both							
 DM_VK_MEMU_VSTORE	developer	Performance			text			both							
 DM_VK_MEM_LOCK_WHOLE	developer	Diagnostics			text			both							
-DM_VK_MESH	developer	Graphics			text		On; off with Qualcomm's driver, where mesh draws go through compute	both							
+DM_VK_MESH	developer	Graphics			text		On; off with Qualcomm's driver and RADV, where mesh draws go through compute	both							
 DM_VK_MESH_EMU	developer	Graphics			text			both							
 DM_VK_MESH_EMU_BAR	developer	Graphics			text			both							
 DM_VK_MESH_EMU_BATCH	developer	Graphics			text			both							

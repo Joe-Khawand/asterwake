@@ -14,7 +14,7 @@
 #include "vka_remap_probe.h"
 #include "vka_tlsig.h"
 #include "vka_auto.h"
-_Static_assert(VKA_DRV_QCOM == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_DRV_TURNIP == VK_DRIVER_ID_MESA_TURNIP, "vka_auto.h driver IDs");
+_Static_assert(VKA_DRV_RADV == VK_DRIVER_ID_MESA_RADV && VKA_DRV_QCOM == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_DRV_TURNIP == VK_DRIVER_ID_MESA_TURNIP, "vka_auto.h driver IDs");
 
 // One "[auto] KEY=value because driver_id=N (name)" line for each automatic default by driver this device takes (vka_auto.h), once per run at device creation; a switch
 // that is set (env.txt, the launcher, live control before this point) prints nothing: its value is the player's
@@ -230,6 +230,9 @@ static int init_once(void) {
     // prepass as spikes past the mesh stage and, with the mesh_prepass_cut workaround, Ocarina of Time's tree leaves, flowers, ferns and bushes not at all, while the
     // compute path draws them all and its house runs faster (docs/reference/rendering.md "Depth-only mesh prepass drawn as spikes on Qualcomm's driver", Open: the
     // driver's fault). Keyed on the driver ID it reports. DM_VK_MESH=1 takes the extension there, =0 leaves it off on every driver
+    // RADV too (Samsung's Xclipse GPUs, the only ones it drives on Android): from Ocarina of Time's first mesh draws on each frame waits 400-1,300 ms for fences, in steps
+    // of about 200 ms, with 20 ms of GPU work and a black picture (Exynos 2400, issue 86), while a run with DM_VK_MESH=0 on the same phone model drew it at 22-30 fps
+    // (docs/reference/rendering.md "Mesh draws time out on RADV (Xclipse)")
     VkPhysicalDeviceDriverProperties pdr0 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
     VkPhysicalDeviceProperties2 pp0 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pdr0};
     int x_provoking = 0, x_discard = 0, x_cons = 0, x_rep = 0;
@@ -269,8 +272,8 @@ static int init_once(void) {
     if (x_discard && pdiscard.maxDiscardRectangles) dext[ndext++] = VK_EXT_DISCARD_RECTANGLES_EXTENSION_NAME;
     int merge = pdr0.driverID == VK_DRIVER_ID_MESA_TURNIP && VKA_ENV("DM_VK_HOLD_COMPUTE_DEVICE", 1) && has_ext(de, nde, VK_KHR_MAINTENANCE_8_EXTENSION_NAME);
     if (merge) dext[ndext++] = VK_KHR_MAINTENANCE_8_EXTENSION_NAME;
-    int mesh_qcom = mesh_ext && pdr0.driverID == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && !(mesh_env && *mesh_env);
-    int x_mesh = mesh_ext && !(mesh_env && !strcmp(mesh_env, "0")) && !mesh_qcom;
+    int mesh_off = mesh_ext && vka_auto_mesh_off((int)pdr0.driverID) && !(mesh_env && *mesh_env);
+    int x_mesh = mesh_ext && !(mesh_env && !strcmp(mesh_env, "0")) && !mesh_off;
     if (x_mesh) dext[ndext++] = VK_EXT_MESH_SHADER_EXTENSION_NAME;
     int x_ph = has_ext(de, nde, "VK_QCOM_queue_perf_hint");
     if (x_ph) dext[ndext++] = "VK_QCOM_queue_perf_hint";
@@ -468,7 +471,7 @@ static int init_once(void) {
     static VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueCount = 1, .pQueuePriorities = &prio};
     qci.queueFamilyIndex = V.qf;
     g_dci = (VkDeviceCreateInfo){VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f2, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci, .enabledExtensionCount = ndext, .ppEnabledExtensionNames = dext};
-    void vka_kgsl_before(int has_ext), vka_kgsl_after(int has_hint); vka_kgsl_before(x_ph);   // the kernel contexts the device's queue gets (the KGSL floor below)
+    void vka_kgsl_before(int has_ext), vka_kgsl_after(int has_hint); V.driver_id = (int)pdr0.driverID; vka_kgsl_before(x_ph);   // the kernel contexts the device's queue gets (the KGSL floor below)
     if ((r = vk.vkCreateDevice(V.pd, &g_dci, vka_hostmem_callbacks(), &V.dev))) { VRED("vkCreateDevice %d", r); return 0; }
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
@@ -574,7 +577,7 @@ static int init_once(void) {
     V.memu_many = vka_memu_many_now();
     V.cs_join_can = f2.features.shaderUniformBufferArrayDynamicIndexing && f2.features.shaderStorageBufferArrayDynamicIndexing;
       if (V.memu) VLOGQ(dev, "mesh draws through compute (vka_memu.c): %s", e && *e ? "DM_VK_MESH_EMU=1" : V.mesh ? "the device has mesh shaders but no task shaders" : "the device has no mesh shaders (DM_VK_MESH_EMU=0: skipped instead)"); }
-    VLOGQ(dev, "mesh shading (NVN2 task and mesh programs): %s", V.task ? "on" : V.mesh ? "mesh shaders only (no taskShader)" : !mesh_ext ? "not on this device" : !x_mesh ? (mesh_qcom ? "off on Qualcomm's driver: mesh draws through compute (its mesh pipelines draw foliage wrong; DM_VK_MESH=1 takes them)" : "off (DM_VK_MESH=0)") : "extension without the mesh stage");
+    VLOGQ(dev, "mesh shading (NVN2 task and mesh programs): %s", V.task ? "on" : V.mesh ? "mesh shaders only (no taskShader)" : !mesh_ext ? "not on this device" : !x_mesh ? (mesh_off ? pdr0.driverID == VK_DRIVER_ID_MESA_RADV ? "off on RADV: mesh draws through compute (its mesh pipelines time out on Xclipse; DM_VK_MESH=1 takes them)" : "off on Qualcomm's driver: mesh draws through compute (its mesh pipelines draw foliage wrong; DM_VK_MESH=1 takes them)" : "off (DM_VK_MESH=0)") : "extension without the mesh stage");
     if (V.mesh) VLOGQ(dev, "mesh shading limits: workgroups mesh %u / task %u invocations, mesh output %u vertices / %u primitives / %u components / %u bytes, task payload %u bytes, mesh shared %u bytes",
                      V.mesh_inv, V.task_inv, V.mesh_out_v, V.mesh_out_p, pmesh.maxMeshOutputComponents, pmesh.maxMeshOutputMemorySize, V.task_payload, pmesh.maxMeshSharedMemorySize);
     VLOGQ(dev, "subgroups: size %u, stages %#x (geometry %s, fragment %s, vertex %s), operations %#x, quad operations in all stages %s, required size stages %#x", p11.subgroupSize, p11.subgroupSupportedStages,
@@ -602,7 +605,8 @@ static int init_once(void) {
         if (!V.vin_dyn) VLOGQ(dev, "vertex input dynamic state: off (%s; DM_VK_VIN_DYN=1: on), the vertex input goes into the pipeline", e && *e ? "DM_VK_VIN_DYN=0" : "Qualcomm driver before 512.800");
     }
     auto_log(&(vka_auto_in){.driver_id = V.driver_id, .qcom_old = V.qcom_old, .mesh_ext = mesh_ext, .memu = V.memu, .vin_dyn_ext = vin_dyn_ext,
-                            .prof_one_lane = DM_GAME_NSUBGROUP_ONE_LANE, .prof_prepass_cut = DM_GAME_NMESH_PREPASS_CUT, .prof_oq_split = DM_GAME_OCCLUSION_SPLIT_PASS}, pdr.driverName);
+                            .prof_one_lane = DM_GAME_NSUBGROUP_ONE_LANE, .prof_prepass_cut = DM_GAME_NMESH_PREPASS_CUT, .prof_oq_split = DM_GAME_OCCLUSION_SPLIT_PASS,
+                            .a8xx = vka_auto_a8xx(V.props.deviceID)}, pdr.driverName);
     vka_enc_install();
     vka_gbar_install();   // on top of the encoder: sees every work command the replay records (vka_gbar.c)
     const VkPhysicalDeviceLimits *lim = &V.props.limits;
@@ -1802,7 +1806,12 @@ struct kg_sym { uint32_t name; uint8_t info, other; uint16_t shndx; uint64_t val
 extern int dl_iterate_phdr(int (*)(struct kg_info *, size_t, void *), void *);
 struct kgsl_dcc { unsigned int flags, id; };
 #define KGSL_IOCTL_DRAWCTXT_CREATE _IOWR(0x09, 0x13, struct kgsl_dcc)
-enum { KGSL_CONTEXT_PWR_CONSTRAINT = 0x800, KG_MARK = 1024 };
+enum { KGSL_CONTEXT_PWR_CONSTRAINT = 0x800, KGSL_CONTEXT_PRIORITY = 0xf000, KG_MARK = 1024 };
+// The kernel context's priority (1 the highest, 15 the lowest; 0: the kernel picks 8). Turnip names none, so Android's own drawing (the notification shade, a screenshot, a
+// recording) preempts the game's work half way, and on an Adreno 8xx Turnip does not always survive that: the device is lost, first seen by the app's own RenderThread (Ocarina
+// of Time on Adreno 825 and 830; issue 89). There the queue's context asks for 1. A kernel that refuses it gets the driver's own flags again.
+// DM_VK_KGSL_PRIO (restart): 1-15, 0 leaves it to the kernel
+static int g_kg_prio; static _Atomic int g_kg_prio_got;   // asked for; what came of it: the priority, -errno if refused, 0 no context yet
 static _Atomic int g_floor_cur;   // (defined below)
 static int (*g_kf_ioctl)(int, int, ...);
 static uintptr_t g_kf_mark[KG_MARK]; static int g_kf_nmark = -1, g_kf_libs;
@@ -1814,6 +1823,14 @@ static int kg_ioctl(int fd, int req, ...) {
     if ((unsigned)req == (unsigned)KGSL_IOCTL_DRAWCTXT_CREATE && arg && kg_is_dev(fd)) {
         struct kgsl_dcc *c = arg; atomic_fetch_add(&g_kf_ctx, 1);
         if (!(c->flags & KGSL_CONTEXT_PWR_CONSTRAINT)) { c->flags |= KGSL_CONTEXT_PWR_CONSTRAINT; atomic_fetch_add(&g_kf_added, 1); }
+        if (g_kg_prio && !(c->flags & KGSL_CONTEXT_PRIORITY)) {
+            unsigned was = c->flags; c->flags |= (unsigned)g_kg_prio << 12;
+            int r = g_kf_ioctl(fd, req, arg), e = errno;
+            if (r >= 0) { atomic_store(&g_kg_prio_got, g_kg_prio); return r; }
+            c->flags = was;
+            if (e == EINTR || e == EAGAIN) { errno = e; return r; }   // (the driver calls again)
+            atomic_store(&g_kg_prio_got, -e);
+        }
     } else if ((unsigned)req == (unsigned)KGSL_IOCTL_SETPROPERTY && arg && atomic_load(&g_floor_cur) > 0) {
         const struct kgsl_gp *g = arg; const struct kgsl_dc *c = g->value;
         if (g->type == 0x12 && c && g->sizebytes >= sizeof *c && kg_ours(c->context_id) && kg_is_dev(fd)) {   // KGSL_PROP_PWR_CONSTRAINT on the queue's context
@@ -1863,6 +1880,7 @@ static uint8_t g_kg_was[KG_FDS][KG_IDS / 8]; static int g_kg_wasfd[KG_FDS], g_kg
 void vka_kgsl_before(int has_ext) {   // (not with the queue hint's extension: its driver's contexts are left alone)
     g_kg_tried = !has_ext && VKA_ENV("DM_VK_GPU_FLOOR_KGSL", 1) != 0;
     if (!g_kg_tried) return;
+    int p = VKA_ENV("DM_VK_KGSL_PRIO", V.driver_id == VK_DRIVER_ID_MESA_TURNIP && vka_auto_a8xx(V.props.deviceID)); g_kg_prio = p > 0 && p < 16 ? p : 0;
     kg_filter();
     kg_scan(0); g_kg_wasn = g_kg_nfd; memcpy(g_kg_wasfd, g_kg_fd, sizeof g_kg_fd); memcpy(g_kg_was, g_kg_own, sizeof g_kg_own);
 }
@@ -1886,6 +1904,8 @@ void vka_kgsl_after(int has_hint) {
     if (g_kg_n && g_kf_nmark >= 0)
         VLOGQ(dev, "GPU clock floor through KGSL: the driver's ioctl through the host in %d librar%s; %u kernel context%s created, KGSL_CONTEXT_PWR_CONSTRAINT added to %u (DM_VK_KGSL_FILTER)",
              g_kf_libs, g_kf_libs == 1 ? "y" : "ies", atomic_load(&g_kf_ctx), atomic_load(&g_kf_ctx) == 1 ? "" : "s", atomic_load(&g_kf_added));
+    int pg = atomic_load(&g_kg_prio_got);
+    if (g_kg_prio) VLOGQ(dev, "GPU priority: kernel context priority %d %s (%d; DM_VK_KGSL_PRIO)", g_kg_prio, pg > 0 ? "taken" : pg ? "refused, the kernel's own" : "not asked: no context went through the host", pg);
 }
 int vka_floor_kgsl(void) { return !V.perf_hint && g_kg_n > 0; }
 static VkResult kg_apply(int s) {   // the floor s % (0: none) on the queue's contexts
