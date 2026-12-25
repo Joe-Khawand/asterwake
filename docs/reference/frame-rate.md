@@ -681,6 +681,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** the desired time is chosen after the submission, under the same queue lock, just before `vkQueuePresentKHR`, and only when the submission succeeded. The waits, their order and the semaphores are unchanged. From a fork, whose present grid had the same order; not measured on a device here.
 - **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) on an AYN Thor (a fork: walking judder at a capped 30 fps).
 
+### The replay waits while the present waits for the GPU (Android)
+
+- **Symptom:** (Android) frames of 40 to 55 ms between frames of 33 ms in scenes that keep the GPU busy all the time; their `[longframe]` lines show `vkQueuePresentKHR` at 12 to 26 ms and `all submits: queue lock` at 5 to 22 ms, and the replay thread neither on a core nor ready for one. With the GPU less busy `vkQueuePresentKHR` takes 0.5 ms.
+- **Cause:** the last step of `vkQueuePresentKHR` is the window's `queueBuffer`, and Android waits there until the GPU has finished the picture queued before this one (AOSP `BufferQueueProducer.cpp`, "Throttling EGL Production"; `libvulkan` connects to the window as `NATIVE_WINDOW_API_EGL`). `vka_present.c` `present_one` held the queue lock (`V.qmu`) through the call, so the replay's next submission waited for the GPU as well, and so did a gate of the next frame (`vka_present_settle`, which waited for the present to return).
+- **Fix:** the window's `queueBuffer` goes through `queue_buffer` (`vka_present.c`, `vka_present_handoff.h`), which gives the lock back and marks the ticket as on the queue before it calls Android's. The driver's part of the present stays under the lock, so the copy and its release fence are still queued before any later submission. A window whose `struct ANativeWindow` is not the known one is left alone and the lock is held as before (one log line). `DM_VK_PRESENT_HANDOFF=0` (live) holds it as before.
+- **Check:** `dm/host/tests/t_android_present_handoff.c`; the layout compared with AOSP's `system/window.h` of Android 10 (the same in 16). In the game the pace line's "the lock held by the present" falls to about 0.5 ms with a busy GPU. Not measured on a device yet: in the recording that showed it, the replay's submissions waited 0.6 ms a frame on average, up to 2.9 ms over 5 s.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md) on an AYN Thor (Castle Town).
+
 ### Shin'en engine runs at half speed under a 30 fps cap
 
 - **Symptom:** setting `DM_FPS_TARGET=30` or `DM_FPS_LIMIT=30` slows Fast Fusion to roughly half speed (~0.5×) instead of pacing at full game speed.

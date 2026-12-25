@@ -933,6 +933,7 @@ DM_VK_PREPARE_MAX_S	developer	Graphics			text		0: no limit (upstream: 90 s); the
 DM_VK_PREPARE_SHOW_MS	developer	Graphics			text		1000 ms	both							
 DM_VK_PREPARE_SLOTS	developer	Graphics			text		4 compiles at once while the game waits (Turnip: its own 1 unless set)	both							
 DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		150 ms with Turnip (30 ms with GPU occlusion culling off), 0 (off) with other drivers	both							
+DM_VK_PRESENT_HANDOFF	developer	Performance			text			both							
 DM_VK_PRESENT_NEAREST	developer	Performance			text			both							
 DM_VK_PRESENT_ORDER	developer	Performance			text			both							
 DM_VK_PRESENT_OWNFMT	developer	Diagnostics			text			both							
