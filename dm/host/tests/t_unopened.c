@@ -32,5 +32,10 @@ int main(void) {
     int zone; h_un_timeZoneEvent(&zone); CHECK(g_bound == &zone && g_signalled != &zone, "a clock event is bound, not signalled");
     void *ifm = &n; g_sk_err = 0; CHECK(h_un_skOpen() == -1 && g_sk_err == 50 && h_un_skIfm(&ifm) == -1 && !ifm, "socket calls fail: the network is down");
     h_un_ecManage(); CHECK(!g_applets, "a shop screen gives the game its focus back");
+    h_un_ecMenu0(); CHECK(!g_applets, "so does a page of the system menu's");
+    uint64_t left = 9; CHECK(h_un_ecDataTryWait() && !h_un_ecDataWait() && h_un_ecDataSize(NULL, &left) != RES_OK && !left && h_un_ecDataGet() != RES_OK, "a shop request that was never made is over, with no data");
+    left = 9; CHECK(h_un_ecDataGetAt(NULL, &left) != RES_OK && !left && h_un_ecResultTryWait() && h_un_ecResultGet() != RES_OK, "nor a result");
+    setenv("DM_PROGRAM_ID", "0100f43008c44001", 1); CHECK(h_un_aocBase() == 0x0100f43008c45000ull, "add-on contents count from the application's number + 0x1000");
+    CHECK(h_un_aocPath() != RES_OK && h_un_aocRequired() == RES_OK && h_un_ecRequired() == RES_OK, "add-on contents: no console path, those a game needs stay");
     printf("unopened: %d checks, %d failed\n", checks, fails); return fails != 0;
 }

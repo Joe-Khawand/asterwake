@@ -88,6 +88,7 @@ static void refused_changes(const char *save) {
 }
 
 int main(void) {
+    setenv("DM_LOG", "none", 1);   // as a phone runs: nothing may depend on a log line being printed
     char root[1024], save[1100]; const char *tmp = getenv("TMPDIR");
     snprintf(root, sizeof root, "%s/t_fs_results.XXXXXX", tmp ? tmp : "/private/tmp");
     if (!mkdtemp(root)) { perror("mkdtemp"); return 2; }

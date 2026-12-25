@@ -112,7 +112,7 @@ static void t_touch(void) {
     FILE *o = fopen(p, "w"); fputs("2\n", o); fclose(o); reset(); g_touch_known = -1; CHECK(!dm_touch_undock(), "a game it was wrong in: not tried at the next start");
     o = fopen(p, "w"); fputs("1\n", o); fclose(o); g_touch_known = -1; CHECK(dm_touch_undock() && touch_known() == 1, "one it was right in: tried, without the message"); g_touch_asked = 0; unlink(p); unsetenv("DM_AUTO_FILE");
     // The start after one it was right in: in hand from the first frame, at the docked sizes; the note's size is what the picture must reach
-#define NOTED(text) ({ FILE *n_ = fopen(p, "w"); fputs(text, n_); fclose(n_); setenv("DM_AUTO_FILE", f, 1); reset(); g_in_hand = 0; g_touch_size = 0; g_touch_known = -1; dm_oe_linked(); g_opmode; })
+#define NOTED(text) ({ FILE *n_ = fopen(p, "w"); fputs(text, n_); fclose(n_); setenv("DM_AUTO_FILE", f, 1); reset(); g_in_hand = 0; g_touch_size = 0; g_touch_known = -1; dm_oe_linked(); (int)g_opmode; })
 #define SHOWN(n, px) do { for (int i_ = 0; i_ < (n); i_++) dm_touch_frame(t_ms += 17, px, px); } while (0)
     CHECK(NOTED("1 2073600\n") == 0 && g_opmode == 0 && dm_sizemode() == 1 && h_oe_GetPerfMode() == 1, "its next start: handheld mode at the docked size, without a tap");
     SHOWN(200, HD); SHOWN(2000, FHD); CHECK(g_opmode == 0, "small logos first: it stays");
