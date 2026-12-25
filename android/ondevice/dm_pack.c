@@ -146,7 +146,17 @@ static const char RUNNER[] =
 int dm_pack_init(const char *home) {
     pthread_mutex_lock(&lock);
     if (started) { pthread_mutex_unlock(&lock); return 0; }
-    PyConfig c; PyStatus st;
+    // Python's own mimalloc: blocks come out of a few large areas. Android's malloc maps each block of about 16 KB and more by itself with a guard beside it, and a process
+    // may hold 65,530 mappings, so a search or build holding some 30,000 shaders ended with "internal map failure" with memory to spare (Metroid Prime 4: Beyond)
+    PyPreConfig p; PyStatus st;
+    PyPreConfig_InitIsolatedConfig(&p);
+    p.allocator = PYMEM_ALLOCATOR_MIMALLOC;
+    st = Py_PreInitialize(&p);
+    if (PyStatus_Exception(st)) {
+        fprintf(stderr, "[RED] dm_pack_init: Python did not start: %s\n", st.err_msg ? st.err_msg : "?");
+        pthread_mutex_unlock(&lock); return -1;
+    }
+    PyConfig c;
     PyConfig_InitIsolatedConfig(&c);   // no PYTHON* variables, no user site, no current folder on sys.path
     c.install_signal_handlers = 0;     // the app's runtime owns the signals
     c.site_import = 1;                 // site-packages (capstone, lz4)
