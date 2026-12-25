@@ -7409,7 +7409,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
             if (diag) rc_writes(w->lo, w->hi, w->seq);
             int lo = 0, hi = nby;   // the first image starting at or after the write's end
             while (lo < hi) { int m = (lo + hi) / 2; if ((uint64_t)(uintptr_t)by[m]->mem < w->hi) lo = m + 1; else hi = m; }
-            for (int j = lo - 1; j >= 0 && (uint64_t)(uintptr_t)by[j]->mem + maxsz > w->lo; j--) {
+            for (int j = lo - 1; j >= 0 && (uint64_t)(uintptr_t)by[j]->mem + maxsz > w->lo && (!keep || g_by_end[j] > w->lo); j--) {   // (g_by_end: no image up to j reaches the write)
                 vka_img *im = by[j]; uint64_t a = (uint64_t)(uintptr_t)im->mem;
                 if (w->lo >= a + im->L.size || im->gw_seen >= w->seq) continue;
                 // Keep GPU ownership, but a newer buffer write now supplies any future byte copy.
