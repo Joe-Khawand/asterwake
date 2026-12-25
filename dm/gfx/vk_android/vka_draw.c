@@ -850,6 +850,7 @@ static void crash_dispatch(const char *kind, uint64_t key) {
 }
 
 
+static struct iw_batch *g_iw; static void ind_watch_copy(void);   // DM_VK_IND_PEEK=5: the pass's indirect draws (ind_watch)
 enum { ZCLEAR_MIN_PIXELS = 1 << 20, ZCLEAR_MAX_DRAWS = 128 };   // DM_VK_ZCLEAR_DRAW: a smaller clear is not worth it; more draws would lose more to the missing early depth rejection
 // ponytail: 128 is as far as it is measured (Adreno 740, 3072x3072: 0.3 ms less at 60 to 119 draws alike); raise it when a heavier pass is measured
 void vka_rp_end(void) {
@@ -866,6 +867,7 @@ void vka_rp_end(void) {
         vka_crash_mark(crash_kind, vka_n_rp, crash_draws, crash_shader, crash_pixel);
         crash_draws = 0;
     }
+    if (g_iw) ind_watch_copy();
     vka_xp_ts(g_cb, 1);
     for (unsigned slots = R.block_mask; slots; slots &= slots - 1) {
         int i = __builtin_ctz(slots);
@@ -4071,6 +4073,7 @@ static int bisect_drop(vka_shader *const *sh) {
 // =4: what the GPU reads instead of what the CPU sees while recording: each render pass begins a part of its own (vka_part_split), the indirect draws of a part are queued
 // here, and before the part goes to the GPU the earlier parts are waited for and the arguments read (vka_ind_check, from vka_exec.c): those that would draw more than
 // 50 M vertices or 1 M instances are logged and their instance count set to 0, to show which draws time the GPU out and what they read (slow: a wait for each such part)
+// =5: ind_watch below
 // The dispatches' writable storage buffers and buffer textures are kept in a ring (ind_note_dispatch), so a line can name the last ones whose bindings cover the arguments
 enum { INDQ = 4096, INDW = 8192 };
 static struct { uint64_t a, vs, ps; uint8_t indexed; } g_indq[INDQ]; static int g_nindq;   // (the replay thread)
@@ -4078,7 +4081,7 @@ static struct { uint64_t a, vs, ps; uint8_t indexed; } g_indq[INDQ]; static int 
 static struct { uint64_t key, lo, hi, frame; int tid[8]; } g_indw[INDW]; static unsigned g_nindw;
 int vka_ind_split(void) { return VKA_ENV("DM_VK_IND_PEEK", 0) == 4; }
 static void ind_note_dispatch(uint64_t key, const vka_res *r, int n) {
-    if (!vka_ind_split()) return;
+    if (VKA_ENV("DM_VK_IND_PEEK", 0) < 4) return;
     uint64_t vka_frame(void);
     int tids[8] = {0}, nt = 0;
     for (int i = 0; i < n && nt < 8; i++) if ((r[i].what == VKA_R_TEX || r[i].what == VKA_R_IMG) && r[i].tid && vka_tex_id_is_buffer(r[i].tid)) tids[nt++] = r[i].tid;
@@ -4145,9 +4148,66 @@ void vka_ind_check(void) {
     }
     g_nindq = 0;
 }
+// =5: names a draw that lost records for one frame (a body part gone in a single frame). After each pass, behind its barrier, the GPU copies the counts and records its indirect
+// draws read (at most IW_RECS a draw); once the submission is done, a draw that drew less than in the frame before and the frame after is logged with its last writers.
+// The game's MapVirtual calls are logged too (hle_nvn.c), to see whether its buffers' pages were mapped again just then. No wait; about 0.5 MiB of copies a frame
+#include "vka_indwatch.h"
+int vka_ind_watch(void) { return VKA_ENV("DM_VK_IND_PEEK", 0) == 5; }
+enum { IW_BATCH = 512, IW_RING = 32 << 20, IW_LINES_EACH = 8 };
+typedef struct { uint64_t vs, ps, ind, cnt, ib, vb; uint32_t pos, n, step, at; } iw_draw;   // at: its count, then its records, in the batch's copy
+struct iw_batch { uint64_t frame; const uint8_t *ptr; int n; struct { VkBuffer args, count; VkDeviceSize off, co; } src[IW_BATCH]; iw_draw d[IW_BATCH]; };
+static void ind_watch(vka_shader *const *sh, const mdi_source *src, uint64_t ind, uint64_t cnt, uint32_t n, uint32_t step, int indexed, uint64_t ib, uint64_t vb) {
+    static uint64_t frame; static uint32_t pos;
+    if (!vka_ind_watch() || !src->args) return;
+    if (frame != vka_frame()) { frame = vka_frame(); pos = 0; }
+    uint32_t p = pos++;
+    if (!g_iw && !(g_iw = calloc(1, sizeof *g_iw))) return;
+    if (g_iw->n == IW_BATCH) return;
+    int i = g_iw->n++; g_iw->frame = frame;
+    g_iw->src[i].args = src->args; g_iw->src[i].off = src->off; g_iw->src[i].count = n ? src->count : VK_NULL_HANDLE; g_iw->src[i].co = n ? src->co : 0;
+    g_iw->d[i] = (iw_draw){sh[0] ? sh[0]->key : 0, sh[1] ? sh[1]->key : 0, ind, n ? cnt : 0, ib, vb, p, !n ? 1 : n < IW_RECS ? n : IW_RECS, n ? step : indexed ? 20 : 16, 0};
+}
+static void ind_watch_done(void *arg) {   // the submission is done (any thread)
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static iw_val t[IW_FRAMES][IW_DRAWS]; static uint8_t said[IW_DRAWS]; static uint64_t seen, dips, told;
+    struct iw_batch *b = arg;
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < b->n; i++) {
+        const iw_draw *d = &b->d[i]; const uint32_t *w = (const uint32_t *)(const void *)(b->ptr + d->at); iw_val was, low;
+        iw_val v = iw_sum(d->vs * 31 ^ d->ps, b->frame, w + 1, d->step / 4, d->cnt ? w[0] : 1, d->n);
+        seen++;
+        if (!iw_put(t, d->pos, v, &was, &low)) continue;
+        dips++;
+        if (said[d->pos] >= IW_LINES_EACH) continue;   // (a draw that comes and goes all the time)
+        said[d->pos]++;
+        char wr[400], wc[400]; ind_writers(d->ind, wr, sizeof wr); if (d->cnt) ind_writers(d->cnt, wc, sizeof wc); else strcpy(wc, "-");   // ponytail: the replay thread's ring read without a lock, a line may be torn
+        VLOG("ind watch: frame %llu draw %u lost records for one frame: %u, %u, %u records, %llu, %llu, %llu indices; vs %016llx ps %016llx, arguments %#llx count %#llx index buffer %#llx vertex buffer %#llx; "
+             "writers of the arguments: %s; of the count: %s", (unsigned long long)low.frame, d->pos, was.count, low.count, v.count, (unsigned long long)was.sum, (unsigned long long)low.sum, (unsigned long long)v.sum,
+             (unsigned long long)d->vs, (unsigned long long)d->ps, (unsigned long long)d->ind, (unsigned long long)d->cnt, (unsigned long long)d->ib, (unsigned long long)d->vb, wr, wc);
+    }
+    if (b->frame >= told + 300 || b->frame < told) { told = b->frame; VLOG("ind watch: up to frame %llu %llu indirect draws read back, %llu lost records for one frame", (unsigned long long)b->frame, (unsigned long long)seen, (unsigned long long)dips); }
+    pthread_mutex_unlock(&mu);
+    free(b);
+}
+static void ind_watch_copy(void) {
+    static vka_span ring; static VkDeviceSize at; static int failed;
+    struct iw_batch *b = g_iw; g_iw = NULL;
+    VkDeviceSize n = 0;
+    for (int i = 0; i < b->n; i++) { b->d[i].at = (uint32_t)n; n += 4 + (VkDeviceSize)b->d[i].n * b->d[i].step; }
+    if (failed || n > IW_RING || (!ring.ptr && !vka_static(IW_RING, 16, &ring))) { failed |= !ring.ptr; free(b); return; }
+    if (at + n > IW_RING) at = 0;   // ponytail: no check that the GPU is done with the ring's start; tens of frames fit
+    for (int i = 0; i < b->n; i++) {
+        const iw_draw *d = &b->d[i]; VkDeviceSize to = ring.off + at + d->at;
+        VkBufferCopy c = {b->src[i].co, to, 4}, a = {b->src[i].off, to + 4, (VkDeviceSize)(d->n - 1) * d->step + 16};
+        if (b->src[i].count) vk.vkCmdCopyBuffer(g_cb, b->src[i].count, ring.buf, 1, &c);
+        vk.vkCmdCopyBuffer(g_cb, b->src[i].args, ring.buf, 1, &a);
+    }
+    vka_barrier(g_cb);
+    b->ptr = ring.ptr + at; at += (n + 15) & ~(VkDeviceSize)15;
+    vka_after(vka_rp_fence(), ind_watch_done, b);
+}
 static int ind_peek(vka_shader *const *sh, uint64_t ind, uint64_t mdi, uint32_t mdi_n, uint32_t mdi_st, int indexed) {
     int mode = (int)VKA_ENV("DM_VK_IND_PEEK", 0);
-    if (!mode || !ind || !vka_addr(ind, 16, NULL, NULL, NULL) ||
+    if (!mode || mode == 5 || !ind || !vka_addr(ind, 16, NULL, NULL, NULL) ||
         (mdi_n && mdi && !vka_addr(mdi, 4, NULL, NULL, NULL))) return 0;
     if (mode == 4) { if (g_nindq < INDQ) g_indq[g_nindq++] = (typeof(g_indq[0])){ind, sh[0] ? sh[0]->key : 0, sh[1] ? sh[1]->key : 0, (uint8_t)indexed}; return 0; }
     static _Atomic int lines, big_lines;
@@ -5415,6 +5475,7 @@ draw_part:
         // (The base instance outside vertex shaders, c0 + 0x644, stays the record's as the CPU read it: gl_BaseInstance exists in vertex shaders only, which read the device's.
         // None of 10,743 collected pixel, geometry, mesh, task and compute shaders reads the word; 1,645 of 2,051 vertex shaders do)
         if (ind) { if (ind_peek(sh, ind, mdi, mdi_n, mdi_st, 0)) { COUNT_SKIP(VKS_OTHER); return; }
+                   if (mdi_step || !mdi_n) ind_watch(sh, &src, ind, mdi, mdi_n, mdi_step, 0, 0, d->vbuf[0].address);
                    if (mdi_n) { if (mdi_step) vk.vkCmdDrawIndirectCount(g_cb, src.args, src.off, src.count, src.co, mdi_n, mdi_step); else emitted = mdi_cpu(0, ind, mdi, mdi_n, mdi_st); }
                    else { if (!src.args) GEO_SKIP(1, "indirect draw arguments at %#llx are not in placed guest RAM: skipped", (unsigned long long)ind);
                           vk.vkCmdDrawIndirect(g_cb, src.args, src.off, 1, 16); } }
@@ -5475,6 +5536,7 @@ draw_part:
         if (restart && V.set_restart_index) ib_restart(it, di->itype == 0 && !V.idx8 ? UINT16_MAX : d->restart.index);
 #endif
         if (ind) { if (ind_peek(sh, ind, mdi, mdi_n, mdi_st, 1)) { COUNT_SKIP(VKS_OTHER); return; }
+                   if (mdi_step || !mdi_n) ind_watch(sh, &src, ind, mdi, mdi_n, mdi_step, 1, di->ibuf, d->vbuf[0].address);
                    if (mdi_n) { if (mdi_step) vk.vkCmdDrawIndexedIndirectCount(g_cb, src.args, src.off, src.count, src.co, mdi_n, mdi_step); else emitted = mdi_cpu(1, ind, mdi, mdi_n, mdi_st); }
                    else { if (!src.args) GEO_SKIP(3, "indirect draw arguments at %#llx are not in placed guest RAM: skipped", (unsigned long long)ind);
                           vk.vkCmdDrawIndexedIndirect(g_cb, src.args, src.off, 1, 20); } }

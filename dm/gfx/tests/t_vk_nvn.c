@@ -749,6 +749,21 @@ static void g_indirect(void) {
     for (int k = 0; k < 4; k++) { states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VS, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 1, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); if (k == 0) P(nvnCommandBufferDrawArraysIndirect)(&cmd, 5, (uintptr_t)a); if (k == 1) P(nvnCommandBufferDrawElementsIndirect)(&cmd, 5, 1, (uintptr_t)(a + 32), (uintptr_t)(a + 16)); if (k == 2) P(nvnCommandBufferMultiDrawArraysIndirectCount)(&cmd, 5, (uintptr_t)a, (uintptr_t)(a + 48), 2, 16); if (k == 3) P(nvnCommandBufferMultiDrawElementsIndirectCount)(&cmd, 5, 1, (uintptr_t)(a + 32), (uintptr_t)(a + 16), (uintptr_t)(a + 48), 2, 20); read_rt(t, (size_t)k * 4 * K); }
     submit(); for (int k = 0; k < 4; k++) T(covered((size_t)k * 4 * K) == 128, "indirect draw kind %d: %d pixels, expected 128", k, covered((size_t)k * 4 * K)); free(t);
 }
+// DM_VK_IND_PEEK=5: a multi-draw that loses a record for one frame is named, once, with what the GPU read; one that stays the same is not
+static void g_indwatch(void) {
+    extern void mtl_set_frame(uint64_t);
+    NVNtexture *t = rt32(); uint32_t *a = (uint32_t *)(base + O_VTX); uint32_t ri[] = {4, 1, 0, 0, 0, 4, 1, 0, 0, 0}; memcpy(a + 16, ri, sizeof ri); for (int i = 0; i < 4; i++) ((uint16_t *)(a + 32))[i] = i;
+    char b[65536] = {0}; FILE *f = fopen("indwatch.txt", "w+"); CHECK(f); setenv("DM_VK_IND_PEEK", "5", 1); nxhost_env_changed(); int keep = dup(2); fflush(stderr); dup2(fileno(f), 2);
+    for (int k = 0; k < 7; k++) { mtl_set_frame(100 + (uint64_t)k); begin();
+        for (int j = 0; j < 2; j++) P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)(a + 17 + 5 * j), 4, j && k == 3 ? 0 : 1);   // (the GPU writes the instance counts)
+        barrier(); states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, program(S_VS, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 1, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16);
+        for (int j = 0; j < 2; j++) P(nvnCommandBufferDrawElementsIndirect)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 1, (uintptr_t)(a + 32), (uintptr_t)(a + 16 + 5 * j));   // (counted multi-draws are the CPU's on this driver)
+        submit(); }
+    fflush(stderr); dup2(keep, 2); close(keep); rewind(f); size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); fwrite(b, 1, n, stderr); unsetenv("DM_VK_IND_PEEK"); nxhost_env_changed();
+    int said = 0; for (char *p = b; (p = strstr(p, "lost records for one frame: ")); p++) said++;
+    T(said == 1, "a draw short of a record for one frame is named %d times", said); T(strstr(b, "frame 103 draw 1 lost records for one frame: 1, 1, 1 records, 4, 0, 4 indices") != NULL, "the line does not hold the frame, the draw and what it drew");
+    free(t);
+}
 
 // Background pipelines on (DM_VK_PSO_ASYNC): a new pipeline whose two shader parts exist is joined at the draw, one that needs a compile leaves its draw out until it is made. One frame:
 // target t cleared, then one draw; the pixels it covered
