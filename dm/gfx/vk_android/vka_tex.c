@@ -7196,8 +7196,8 @@ static void hostwrite_hook_once(void) { dm_guest_write_prep_register(hostwrite_n
 static void hostwrite_match_locked(VkCommandBuffer cb) {   // (g_tmu held) the ranges queued at the previous prepare against the GPU-drawn images; this prepare's queued for the next
     static pthread_once_t o = PTHREAD_ONCE_INIT; pthread_once(&o, hostwrite_hook_once);
     int nr = g_nhwr;
-    if (nr) {
-        int mode = VKA_ENV("DM_VK_GW_HOSTWRITE", 0), lines = VKA_ENV("DM_VK_GW_HOSTWRITE_LOG", 64); static int nl;
+    int mode = VKA_ENV("DM_VK_GW_HOSTWRITE", 0), lines = VKA_ENV("DM_VK_GW_HOSTWRITE_LOG", 0); static int nl;
+    if (nr && (mode || nl < lines)) {   // (by default nothing is asked for: this walked every live image after each file read, for a log nobody read)
         for (int i = 0; i < g_nlive; i++) {
             vka_img *im = g_live[i];
             if (!im->gpu_owned || !im->mem || im->par || im->vpool || img_pool_dead(im)) continue;

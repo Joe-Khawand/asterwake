@@ -415,7 +415,7 @@ typedef struct vka_img {
     uint64_t serial; const uint8_t *mem; nvn_texdesc d; nvn_texlayout L;
     // What every prepare after a CPU write reads of every live image, thousands of them (vka_tex_prepare): side by side, with mem and L before them, in 3 cache lines
     // instead of the 7 they were spread over. Explained where the rest of their subjects are, below
-    int track, gpu_owned, is_video, wbf_waiting, wb_pending, vtrack, vretry, vbind, pdead;
+    int track, gpu_owned, is_video, wbf_waiting, wb_pending, vtrack, vretry, vbind, pdead, watch;
     uint64_t stamp, wb_fence, pgen, pfin, vep; const void *span, *pool, *vpool;
     VkImage img; vka_imem m; vka_fmt f; VkImageUsageFlags usage; VkImageAspectFlags aspect;
     uint32_t w, h, depth, layers, levels, samples; uint64_t bytes;
@@ -461,7 +461,7 @@ typedef struct vka_img {
     uint64_t edge_h[2]; int edged;
     struct up_job *up_job;   // its first upload, handed to a helper (vka_tex.c upload_beside), until its edge hashes are asked for
     uint64_t drawn_seq;      // the buffer writes recorded before its last draw (gw_t.seq)
-    uint32_t *draw_h; int watch;   // the storage of a GPU-drawn image, sampled at its last draw; watch: 1 = the CPU's writes to it are followed, 2 = part of it was written, -1 = never (vka_tex.c drawn_watch)
+    uint32_t *draw_h;   // the storage of a GPU-drawn image, sampled at its last draw; watch: 1 = the CPU's writes to it are followed, 2 = part of it was written, -1 = never (vka_tex.c drawn_watch)
     uint8_t edge_skipped, rc_reason, rc_repeat, rc_named;   // texture experiments only (vka_tex.c)
     uint16_t rc_pair;
     uint64_t rc_ns;

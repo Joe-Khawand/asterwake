@@ -233,7 +233,7 @@
     X(DM_VK_GUEST_FPCR,          VKS_AT_USE, restart, dev, "", 0, "1: the replay's threads and the driver's compiles (device creation, shader modules, pipelines) keep the FPCR...") \
     X(DM_VK_GUEST_LATE,          VKS_AT_USE, live, dev, "", 1, "0: a game that draws with Vulkan itself waits for every pipeline it asks for in play; 1: one the cache lacks is made in the background, work done only once waits at most 150 ms a frame; 2: a picture drawn once waits without a limit") \
     X(DM_VK_GW_HOSTWRITE,        0, live, tex, "", 1, "=<mode>: what a CPU write into a GPU-written image does (experiment)") \
-    X(DM_VK_GW_HOSTWRITE_LOG,    64, live, tex, "", 1, "=<n> (default 64): with DM_VK_GW_HOSTWRITE, the most lines") \
+    X(DM_VK_GW_HOSTWRITE_LOG,    0, live, tex, "", 1, "=<n> (default 0): with DM_VK_GW_HOSTWRITE, the most lines") \
     X(DM_VK_GW_SORT_KEEP,        1, live, tex, "", 0, "0: the live images are sorted by storage address again at every submission start with a done GPU write into...") \
     X(DM_VK_HALF_BCAST,          V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, shader, "", 0, "0 / 1 / =<stage mask>: half-subgroup shuffles as two broadcasts and a select in task, mesh and pixel shaders (1)...") \
     X(DM_VK_HANG_EXIT,           1, live, sync, "", 0, "0: after a GPU hang the game runs on without the GPU instead of the host exiting") \
