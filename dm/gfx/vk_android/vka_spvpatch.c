@@ -1399,7 +1399,9 @@ static int pf_lit(uint32_t op, uint32_t k) {
     switch (op) {
     case OpExtInst: return k == 4;
     case OpLoad: return k >= 4;
-    case OpStore: return k >= 3;
+    case OpStore: case 63: return k >= 3;           // (63, 64: OpCopyMemory, OpCopyMemorySized)
+    case 64: return k >= 4;
+    case 99: return k == 4;                         // OpImageWrite: its operands' mask
     case 79: return k >= 5;                         // OpVectorShuffle: its components
     case 81: return k >= 4;                         // OpCompositeExtract: its indices
     case 82: return k >= 5;                         // OpCompositeInsert

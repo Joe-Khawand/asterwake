@@ -11,7 +11,7 @@
 enum { FL_DEPTH = 64, FL_RETURN = 0 };
 typedef struct { size_t at, merge, term; uint32_t label; int x; } fl_blk;   // words: the label, the merge instruction (0: none), the terminator; x: it has an operation
 typedef struct {
-    const uint32_t *w; rl_mod m; vec_t o, t, v; uint32_t nb, tb, u32, v4, pfb, cT, cF, c0, scope;   // v: the function's variables
+    const uint32_t *w; rl_mod m; vec_t o, t, v, d; uint32_t nb, tb, u32, v4, pfb, cT, cF, c0, scope;   // v: the function's variables, d: decorations
     fl_blk *b; int nblk; uint32_t *bi, *seg, *def, *var; uint8_t *rem, *jmp;   // by id: a label's block + 1, the segment that defines it, its variable, made again; by segment: jumps out of it
     uint32_t nseg, cur, segm, segc, segh; int dry, open, term, bad, vloop; const char *why;
     struct { uint32_t mask, brk, cont, head; } lv[FL_DEPTH]; int nlv;   // the masks around this place; brk etc.: labels of the loop whose lanes (brk) or whose turn (cont, head) the mask is
@@ -49,12 +49,16 @@ static void fl_close(fl_t *f) {
 }
 static uint32_t fl_type(const fl_t *f, uint32_t id) { return rl_w(&f->m, id, 1); }
 static int fl_again(const fl_t *f, uint32_t id) { uint32_t t = rl_op(&f->m, fl_type(f, id)); return t == OpTypePointer || (t >= 25 && t <= 27); }   // no variable can hold it
+static uint32_t fl_same(fl_t *f, uint32_t u, uint32_t r) {   // r is u again: NonUniform with it, or a driver takes an index that differs by lane for one that does not
+    for (size_t i = 5; i < f->m.first_fn; i += f->w[i] >> 16) if (f->w[i] == RLI(3, 71) && f->w[i + 1] == u && f->w[i + 2] == 5300) { uint32_t x[] = {RLI(3, 71), r, 5300}; if (!put_n(&f->d, x, 3)) fl_no(f, "out of memory"); break; }
+    return r;
+}
 static uint32_t fl_use(fl_t *f, uint32_t u) {   // u as this segment sees it
     if (u >= f->m.bound || !f->def[u] || f->def[u] == f->cur || f->dry) return u;
-    if (!f->rem[u]) { if (!f->var[u]) { fl_no(f, "a value without a variable"); return u; } return fl_op1(f, OpLoad, fl_type(f, u), f->var[u]); }
+    if (!f->rem[u]) { if (!f->var[u]) { fl_no(f, "a value without a variable"); return u; } return fl_same(f, u, fl_op1(f, OpLoad, fl_type(f, u), f->var[u])); }
     const uint32_t *x = f->w + f->m.at[u]; uint32_t len = x[0] >> 16, y[64]; if (len > 64) { fl_no(f, "a pointer too deep"); return u; }
     memcpy(y, x, len * 4); for (uint32_t k = 3; k < len; k++) if (!fl_lit(x[0] & 0xffff, k)) y[k] = fl_use(f, x[k]);
-    y[2] = fl_new(f); fl_put(f, y, len); return y[2];
+    y[2] = fl_new(f); fl_put(f, y, len); return fl_same(f, u, y[2]);
 }
 static void fl_ins(fl_t *f, size_t j) {
     const uint32_t *x = f->w + j; uint32_t op = x[0] & 0xffff, len = x[0] >> 16, r = fl_none(op) || len < 3 ? 0 : x[2]; f->seg[j] = f->cur;
@@ -197,6 +201,7 @@ static void fl_range(fl_t *f, int from, int to, uint32_t mask, int head, uint32_
             i = e; fresh = 0; continue;
         }
         if (op == 249 && !fl_jump(f, x[1], &(int){0}) && (i + 1 >= to || x[1] != f->b[i + 1].label)) { fl_no(f, "a branch to another place"); return; }
+        if (op == 250) for (int k = 2; k < 4; k++) if (!fl_jump(f, x[k], &(int){0}) && (i + 1 >= to || x[k] != f->b[i + 1].label)) { fl_no(f, "a branch to another place"); return; }
         fl_term(f, i, 1); i++; fresh = 0;
     }
 }
@@ -306,7 +311,7 @@ uint32_t *vka_spv_flat(const uint32_t *w0, size_t nw, uint32_t *merges, int *nme
                     uint32_t todo[256], n = 0; for (uint32_t k = fl_none(op) ? 1 : 3; k < len; k++) if (!fl_lit(op, k) && w[j + k] < bd && f->def[w[j + k]] && f->def[w[j + k]] != s ) { if (n < 256) todo[n++] = w[j + k]; else fl_no(f, "an instruction with too many operands"); }
                     while (n) { uint32_t u = todo[--n]; if (f->var[u]) continue;
                         if (!fl_again(f, u)) { f->var[u] = 1; continue; }
-                        uint32_t q = rl_op(&f->m, u); if (!(q == OpAccessChain || q == OpInBoundsAccessChain || q == 67 || q == OpLoad || q == 83 || q == OpBitcast || q == 120 || q == 86 || q == 100)) { fl_no(f, "a pointer made in another way"); break; }
+                        uint32_t q = rl_op(&f->m, u); if (!(q == OpAccessChain || q == OpInBoundsAccessChain || q == 67 || q == OpLoad || q == 83 || q == OpBitcast || q == 120 || q == 86 || q == 100) || (q == OpLoad && rl_op(&f->m, fl_type(f, u)) == OpTypePointer)) { fl_no(f, "a pointer made in another way"); break; }
                         f->rem[u] = 1; const uint32_t *y = w + f->m.at[u];
                         for (uint32_t k = 3; k < y[0] >> 16; k++) if (!fl_lit(q, k) && y[k] < bd && f->def[y[k]] && f->def[y[k]] != s ) { if (n < 256) todo[n++] = y[k]; else { fl_no(f, "a pointer too deep"); break; } } }
                 } }
@@ -317,14 +322,15 @@ uint32_t *vka_spv_flat(const uint32_t *w0, size_t nw, uint32_t *merges, int *nme
         uint32_t on = fl_var(f, f->tb); FI(OpStore, on, f->cT); fl_push(f, on, 0, 0, 0); fl_range(f, 0, f->nblk, on, -1, 0); fl_close(f); FI(OpReturn);
     }
     if (f->bad) goto out;
-    { vec_t o = {0}; int ok = put_n(&o, w, f->m.first_fn) && put_n(&o, f->t.w, f->t.n) && put_n(&o, w + f->m.first_fn, body - f->m.first_fn) && put_n(&o, (uint32_t[]){RLI(2, OpLabel), f->nb++}, 2);
+    { size_t deco = 5; for (size_t i = 5; i < f->m.first_fn; i += w[i] >> 16) if ((w[i] & 0xffff) == 71) deco = i + (w[i] >> 16);   // (f->d is empty without one)
+      vec_t o = {0}; int ok = put_n(&o, w, deco) && put_n(&o, f->d.w, f->d.n) && put_n(&o, w + deco, f->m.first_fn - deco) && put_n(&o, f->t.w, f->t.n) && put_n(&o, w + f->m.first_fn, body - f->m.first_fn) && put_n(&o, (uint32_t[]){RLI(2, OpLabel), f->nb++}, 2);
       for (size_t j = body; j < fe && ok; j += w[j] >> 16) if ((w[j] & 0xffff) == OpVariable) ok = put_n(&o, w + j, w[j] >> 16);
       ok = ok && put_n(&o, f->v.w, f->v.n) && put_n(&o, f->o.w, f->o.n) && put_n(&o, w + fe, nw - fe);
       if (!ok) { free(o.w); fl_no(f, "out of memory"); goto out; }
       o.w[3] = f->nb; ret = o.w; *out_nw = o.n; *nmerges = f->nmerges; }
 out:
     if (!ret) snprintf(err, errn, "%s", f->why ? f->why : "not possible");
-    free(f->m.at); free(f->bi); free(f->def); free(f->var); free(f->rem); free(f->seg); free(f->b); free(f->jmp); free(f->o.w); free(f->t.w); free(f->v.w); free(f); free(own);
+    free(f->m.at); free(f->bi); free(f->def); free(f->var); free(f->rem); free(f->seg); free(f->b); free(f->jmp); free(f->o.w); free(f->t.w); free(f->v.w); free(f->d.w); free(f); free(own);
     return ret;
 }
 #undef FI

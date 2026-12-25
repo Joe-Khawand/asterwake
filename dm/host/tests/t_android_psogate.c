@@ -185,7 +185,9 @@ int main(void) {
     s = (vkpg_state){.busy = 0};
     CHECK(vkpg_may_enter_beside(&s, 1, 0, 1), "one slot: a long one still runs");
     s = (vkpg_state){.busy = 1, .spec_heavy_wait = 1};
-    CHECK(vkpg_may_enter_beside(&s, 2, 0, 0), "a waiting long one stops nobody");
+    CHECK(!vkpg_may_enter_beside(&s, 2, 0, 0) && vkpg_may_enter_beside(&s, 2, 1, 0), "a speculative long one waiting: no short one takes its place, the frame's go on");
+    s = (vkpg_state){.busy = 1, .frame_heavy_wait = 1};
+    CHECK(!vkpg_may_enter_beside(&s, 2, 1, 0) && !vkpg_may_enter_beside(&s, 2, 1, 1) && vkpg_may_enter_beside(&s, 3, 1, 1), "the frame's long one waiting: it is next");
     s = (vkpg_state){.busy = 0, .frame_wait = 1};
     CHECK(!vkpg_may_enter_beside(&s, 4, 0, 0) && vkpg_may_enter_beside(&s, 4, 1, 0), "the frame's go first here too");
 

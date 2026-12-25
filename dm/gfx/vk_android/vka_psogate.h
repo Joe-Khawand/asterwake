@@ -165,6 +165,7 @@ static inline int vkpg_may_enter(const vkpg_state *s, int slots, int frame, int 
 // one in which 35 to 59 shaders took over 10 s built them one after another (Pixel 9 Pro, 2026-12-25: 405 s with four slots free)
 static inline int vkpg_may_enter_beside(const vkpg_state *s, int slots, int frame, int heavy) {
     if (!frame && (s->frame_wait > 0 || s->frame_heavy_wait > 0)) return 0;
+    if (!heavy && (s->frame_heavy_wait > 0 || (!frame && s->spec_heavy_wait > 0))) return 0;   // (until it has started, or short ones could keep its two slots from it for good)
     return s->busy == 0 || s->busy + s->heavy_busy + (heavy ? 2 : 1) <= slots;
 }
 #endif
