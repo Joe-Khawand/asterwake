@@ -193,7 +193,7 @@ SHOP("_ZN2nn2ec11LaunchEShopERKNS_7account3UidENS0_8SourceIdE", h_un_ecLaunch) S
 SHOP("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS_13ApplicationIdENS0_29MembershipServiceGuidedReasonENS0_8SourceIdE", h_un_ecMember)
 SHOP("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS0_8SourceIdE", h_un_ecMember2)
 SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsENS_13ApplicationIdERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub) SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsENS_13ApplicationIdERKNS0_8CourseIdENS0_5NsUidERKNS_7account10UserHandleE", h_un_ecSub2)
-SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub3) SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidERKNS_7account10UserHandleE", h_un_ecSub4)
+SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub3)   // the form with a UserHandle: hle_misc.c
 SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEv", h_un_ecManage) SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementERKNS_7account10UserHandleE", h_un_ecManage2)
 SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEPKNS0_8CourseIdEi", h_un_ecManage3) SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEPKNS0_8CourseIdEiRKNS_7account10UserHandleE", h_un_ecManage4)
 TAKEN("_ZN2nn2ec33InitializeForShopServiceAccessorsEPvmNS_13ApplicationIdE", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit)   // as the form in hle_misc.c
