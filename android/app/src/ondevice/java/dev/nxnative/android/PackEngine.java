@@ -144,6 +144,8 @@ final class PackNative {
         File[] old = base.listFiles();
         if (old != null) for (File f : old) if (!f.getName().equals(version)) Job.deleteTree(f);
         if (!loaded) {
+            // Python's allocator (dm_pack.c) gives freed memory back at once, not at some later allocation: between two steps there is none. It reads this as the library loads
+            try { Os.setenv("mimalloc_purge_delay", "0", true); } catch (ErrnoException e) { Log.w(TAG, "mimalloc_purge_delay: " + e); }
             System.loadLibrary("nxpack");   // its dependency libpython3.14.so comes from the APK too
             loaded = true;
         }
