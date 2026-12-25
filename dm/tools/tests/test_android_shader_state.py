@@ -146,6 +146,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (ran && !jobAlive && silentGpu == null) h.postDelayed(a::refresh, 1500);', od)   # one paused by the player: the others' updates start
         cut = od[od.index('private void resumeCutOff() {'):]
         self.assertIn('ACTION_RESUME_QUEUE', cut[:cut.index('void pause()')])
+        self.assertIn('if (alive()) autoTried.remove("cut:" + active);', cut[:cut.index('void pause()')])   # and again if it is cut off again
         rule = lambda f, name: re.search(name + r' = (\d+)', (REPO / f).read_text())[1]
         self.assertEqual(rule('android/app/src/main/java/dev/nxnative/android/ShaderLibs.java', 'PAIRS_RULE'), rule('dm/gfx/tools/shader_split.py', 'SOURCE_PAIRS_RULE'))
         self.assertIn('ShaderState.canSkipShaders(', od); self.assertIn('j.redoesCode()', od)

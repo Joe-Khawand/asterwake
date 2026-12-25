@@ -1029,14 +1029,17 @@ final class Ondevice {
 
         /**
          * A Prepare cut off while it ran by an app update (Android brings its service back only after a kill): it still holds the line's first place, so every other game's
-         * update waits for it. It goes on, once per app process; the service takes the next one, or frees the place, when it cannot
+         * update waits for it. It goes on by itself, and is tried again only if it was seen running since; the service takes the next one, or frees the place, when it cannot
          */
         private void resumeCutOff() {
             String active = PackService.active(a);
             if (active == null || alive() || gameRunning(a) || !autoTried.add("cut:" + active)) return;
             try { a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE)); }
             catch (IllegalStateException e) { android.util.Log.w("nxpack", "the cut-off Prepare waits: " + e); return; }
-            h.postDelayed(() -> { if (!occupied()) a.refresh(); }, 3000);   // nothing to go on with: the place is free now
+            h.postDelayed(() -> {
+                if (alive()) autoTried.remove("cut:" + active);   // it goes on: cut off once more, it is started once more
+                if (!occupied()) a.refresh();   // nothing to go on with: the place is free now
+            }, 3000);
             scheduleTick();
         }
 
