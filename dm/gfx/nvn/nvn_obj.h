@@ -310,7 +310,7 @@ typedef struct { int32_t first, n; uint32_t st[32]; } p_bind_vattr;   // NVN2 (A
 typedef struct { int32_t first, n; vs_st st[16]; } p_bind_vstream;
 // Strides and divisors that fit 16 bits (all real ones) take 4 bytes a stream, as in the driver's command: first carries BIND_VSTREAM_SMALL and the entries are {stride, divisor} halves.
 // Read it with vstream_rec
-#define BIND_VSTREAM_SMALL 0x100
+#define BIND_VSTREAM_SMALL (1 << 8)
 static inline const p_bind_vstream *vstream_rec(const void *a, p_bind_vstream *t) {
     const p_bind_vstream *b = a; if (b->first != BIND_VSTREAM_SMALL) return b;
     const uint16_t *e = (const uint16_t *)b->st; t->first = 0; t->n = b->n >= 0 && b->n <= 16 ? b->n : 0;
@@ -364,7 +364,7 @@ typedef struct { int32_t stage, slot; uint64_t h; int32_t tbase, sbase; } p_bind
 #define BIND_TEX1_NOBASE 0x100
 // NVN2's command is four words with the handle in the last (nvnCommandBufferBindTexture in the driver of SDK 21), so a Switch 2 game's record without bases is 16 bytes with its header and
 // keeps the handle 12 bytes in: stage carries BIND_TEX1_NVN2 and the slot from bit 16, and the handle stands where slot does
-#define BIND_TEX1_NVN2 0x200
+#define BIND_TEX1_NVN2 (1 << 9)
 static inline uint32_t bind_tex1_handle(const void *a) { const p_bind_tex1 *b = a; return b->stage & BIND_TEX1_NVN2 ? (uint32_t)b->slot : (uint32_t)b->h; }
 static inline const p_bind_handles *bind_rec(uint32_t op, const void *a, p_bind_handles *t) {
     if (op != OP_BIND_TEX1) return a;
