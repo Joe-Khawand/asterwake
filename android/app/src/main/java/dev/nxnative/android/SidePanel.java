@@ -682,6 +682,9 @@ final class SidePanel extends FrameLayout {
         return n;
     }
 
+    /** A version with a 60 fps main (Prefs.has60) changes to it, and back from it, at its next start */
+    private void note60(boolean wants) { if (Prefs.has60(game()) && wants != GameActivity.fps60Run) note(Tx.s(R.string.game_applies_at_the_next_start_3)); }
+
     /** The running game's title ID (GameActivity's intent): the panel's settings are that game's own */
     private String game() { return String.valueOf(act.getIntent().getStringExtra("title_id")); }
 
@@ -717,8 +720,9 @@ final class SidePanel extends FrameLayout {
                     else note(Tx.s(R.string.game_applies_at_the_next_start_3));
                     return;
                 }
-                Prefs.fpsCap(act, game(), v == 0 && Prefs.ownRateCaps(act, game()) ? null : v);   // 60 on a game that picks its own rate: back to its own (Game settings' 60 fps raises a game's own 30)
+                Prefs.fpsCap(act, game(), v == 0 && Prefs.ownRateCaps(act, game()) && !Prefs.has60(game()) ? null : Integer.valueOf(Prefs.stored60(game(), v)));   // 60 on a game that picks its own rate: back to its own (Game settings' 60 fps raises a game's own 30)
                 Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) || GameActivity.hostPacedRun ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval). Raising a game's own 30 takes a restart (Prefs.hostCapped)
+                note60(v == 0);
                 refresh();
             });
         } else {
@@ -735,6 +739,7 @@ final class SidePanel extends FrameLayout {
                 int v = Prefs.FPS_CAPS[id - 2000];
                 Prefs.fpsCap(act, game(), v);   // the running game's own cap from now on (the main screen's stays the default of the others)
                 Native.fpsCapSet(v);
+                note60(v == 60);
                 refresh();
             });
         }
@@ -1289,7 +1294,7 @@ final class SidePanel extends FrameLayout {
             // (rates is 0 too until the game's main is loaded: only a game that presents, now > 0, is known to pick its own)
             boolean own = cap >= 0 && rates == 0 && now > 0, none = cap < 0 || own;
             caps.setVisibility(none ? GONE : VISIBLE);
-            if (cap >= 0 && now > 0) Prefs.ownRate(act, game(), own);   // its Game settings hide the cap too
+            if (cap >= 0 && now > 0) { if (!GameActivity.fps60Run) Prefs.ownRate(act, game(), own); }   // its Game settings hide the cap too
             String s = cap < 0 ? Tx.s(R.string.game_this_build_has_no_frame)
                     : now <= 0 ? Tx.s(R.string.settings_starting)
                     : own ? Tx.s(R.string.game_this_game_picks_its_own_2)
