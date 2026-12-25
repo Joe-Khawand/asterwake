@@ -898,36 +898,77 @@ HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKc", "fsp-srv; cache storage 0 → host
 // Save data size (Monster Hunter Rise, SDK 11): the save directory has no size of its own, so it reports 256 MB of data, more than a game asks for, and a 128 MB journal: a
 // journal is the smaller of the two on a console, and with both equal a game that takes data - journal as its free room found none. A game may also take the journal as the most it can write
 // before a Commit (Kirby Air Riders, a 30 MB file: with 16 MB here it left the file empty and could not read its save at the next start). An extension is remembered for the run, as a game may
-// read the sizes back to see that it worked. ponytail: not kept across runs, where the game finds the defaults and extends again
+// read the sizes back to see that it worked.
+// With the game's control data (DM_NACP_SIZES, set by the launcher: SwitchBrew NACP +0x3080 to +0x3188) a save that starts empty has the game's own sizes, as on a console, and keeps an
+// extension across runs in <DM_SAVE>_sizes. A save from before that file keeps the numbers above: the game may have extended it, and would now find it too small
 #define SAVE_DATA_SIZE ((int64_t)256 << 20)
 #define SAVE_JOURNAL_SIZE ((int64_t)128 << 20)
 typedef struct { _Atomic int64_t size, journal; } save_sizes;
 static save_sizes g_user_save = {SAVE_DATA_SIZE, SAVE_JOURNAL_SIZE}, g_device_save = {SAVE_DATA_SIZE, SAVE_JOURNAL_SIZE};
+enum { N_USER, N_USER_J, N_DEV, N_DEV_J, N_USER_MAX, N_USER_JMAX, N_DEV_MAX, N_DEV_JMAX, N_CACHE, N_CACHE_J, N_CACHE_MAX, N_CACHE_INDEX, N_SIZES };
+static int64_t g_nacp[N_SIZES];   // 0: the game does not say
+static char g_sizes_file[1100];   // "" while the sizes are the fixed ones
+static pthread_once_t g_sizes_once = PTHREAD_ONCE_INIT;
+static void save_sizes_write(void) {
+    if (!g_sizes_file[0]) return;
+    char t[1110]; snprintf(t, sizeof t, "%s.new", g_sizes_file); FILE *f = fopen(t, "w");
+    int ok = f && fprintf(f, "%lld %lld %lld %lld\n", (long long)atomic_load(&g_user_save.size), (long long)atomic_load(&g_user_save.journal), (long long)atomic_load(&g_device_save.size), (long long)atomic_load(&g_device_save.journal)) > 0;
+    if (f && fclose(f)) ok = 0;
+    if (!ok || rename(t, g_sizes_file)) LOG("[RED] fs the save's size cannot be kept in %s: errno %d", g_sizes_file, errno);
+}
+static void save_sizes_init(void) {
+    const char *e = getenv("DM_NACP_SIZES"), *d = getenv("DM_SAVE");
+    for (int i = 0; e && i < N_SIZES; i++) { char *end; int64_t v = strtoll(e, &end, 0); if (end == e) break; g_nacp[i] = v > 0 ? v : 0; e = *end == ',' ? end + 1 : end; }
+    if (!d || !*d || (!g_nacp[N_USER] && !g_nacp[N_DEV])) return;
+    char file[1100]; snprintf(file, sizeof file - 6, "%s", d); size_t L = strlen(file); while (L > 1 && file[L - 1] == '/') file[--L] = 0;
+    int empty = 1; DIR *dir = opendir(file); struct dirent *x;
+    while (dir && (x = readdir(dir))) if (x->d_name[0] != '.') empty = 0;
+    if (dir) closedir(dir);
+    strcat(file, "_sizes");
+    long long v[4] = {g_nacp[N_USER], g_nacp[N_USER_J], g_nacp[N_DEV], g_nacp[N_DEV_J]}; int kept = 0; FILE *f = fopen(file, "r");
+    if (f) { long long k[4]; kept = fscanf(f, "%lld %lld %lld %lld", k, k + 1, k + 2, k + 3) == 4; if (kept) memcpy(v, k, sizeof v); fclose(f); }
+    if (!kept && !empty) return;
+    if (v[0] > 0) { atomic_store(&g_user_save.size, v[0]); atomic_store(&g_user_save.journal, v[1]); }
+    if (v[2] > 0) { atomic_store(&g_device_save.size, v[2]); atomic_store(&g_device_save.journal, v[3]); }
+    snprintf(g_sizes_file, sizeof g_sizes_file, "%s", file); if (!kept) save_sizes_write();
+    LOG("fs save size as the game's control data says: %lld bytes, journal %lld%s", v[0], v[1], kept ? " (kept from an earlier run)" : "");
+}
 static Result save_sizes_get(save_sizes *s, int64_t *size, int64_t *journal) {
+    pthread_once(&g_sizes_once, save_sizes_init);
     if (size) *size = atomic_load(&s->size);
     if (journal) *journal = atomic_load(&s->journal);
     return RES_OK;
 }
 static Result save_sizes_set(save_sizes *s, int64_t size, int64_t journal) {
     LOGQ(save, "fs extend save data to %lld bytes (journal %lld)", (long long)size, (long long)journal);
-    atomic_store(&s->size, size); atomic_store(&s->journal, journal); return RES_OK;
+    pthread_once(&g_sizes_once, save_sizes_init);
+    atomic_store(&s->size, size); atomic_store(&s->journal, journal); save_sizes_write(); return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", "fsp-srv; save data size: 256 MB data + 128 MB journal, or what the game extended it to", Result, h_fs_SaveSize, int64_t *size, int64_t *journal, const void *uid) {
     (void)uid; return save_sizes_get(&g_user_save, size, journal);
 }
+static Result size_max(int i, int64_t *size, int64_t *journal) {
+    pthread_once(&g_sizes_once, save_sizes_init);
+    if (size) *size = g_nacp[i] ? g_nacp[i] : 256 << 20;
+    if (journal) *journal = g_nacp[i] ? g_nacp[i + 1] : 256 << 20;
+    return RES_OK;
+}
 // The largest save data the game may extend to (Octopath Traveler 0, SDK 19: Unreal's save system asks before its first save, about 13 minutes in; the SDK's version read the fsp-srv
 // object the host never made, SIGSEGV at GetSaveDataSizeMax+0xbc), the size of a cache storage and the free space of a mount: the same 256 MB the save data size reports, more than a game asks for
-HLE_FORCE("_ZN2nn2fs18GetSaveDataSizeMaxEPlS1_", "fsp-srv; largest save data size: 256 MB data + 256 MB journal", Result, h_fs_SaveSizeMax, int64_t *size, int64_t *journal) {
-    if (size) *size = 256 << 20; if (journal) *journal = 256 << 20; return RES_OK;
+HLE_FORCE("_ZN2nn2fs18GetSaveDataSizeMaxEPlS1_", "fsp-srv; largest save data size: the control data's, else 256 MB data + 256 MB journal", Result, h_fs_SaveSizeMax, int64_t *size, int64_t *journal) {
+    return size_max(N_USER_MAX, size, journal);
 }
-HLE_FORCE("_ZN2nn2fs19GetCacheStorageSizeEPlS1_i", "fsp-srv; cache storage size: 256 MB data + 256 MB journal", Result, h_fs_CacheSize, int64_t *size, int64_t *journal, int index) {
-    (void)index; if (size) *size = 256 << 20; if (journal) *journal = 256 << 20; return RES_OK;
+HLE_FORCE("_ZN2nn2fs19GetCacheStorageSizeEPlS1_i", "fsp-srv; cache storage size: the control data's, else 256 MB data + 256 MB journal", Result, h_fs_CacheSize, int64_t *size, int64_t *journal, int index) {
+    (void)index; return size_max(N_CACHE, size, journal);
 }
-// The application's cache storage limits: the largest index and the largest data + journal size (Just Dance at boot). ponytail: fixed values no smaller than the size above; a console takes them
-// from the control data (+0x3188 and +0x3180), which the host is not given. Pass it on if a game turns out to compare the numbers
+// The application's cache storage limits: the largest index and the largest data + journal size (Just Dance at boot). From the control data (+0x3188 and
+// +0x3180), else fixed values no smaller than the size above
 #define CACHE_INDEX_MAX 255
 HLE_FORCE("_ZN2nn2fs18GetCacheStorageMaxEPiPl", "fsp-srv; cache storage limits: index 255, 512 MB of data and journal", Result, h_fs_CacheMax, int *index, int64_t *size) {
-    if (index) *index = CACHE_INDEX_MAX; if (size) *size = 512 << 20; return RES_OK;
+    pthread_once(&g_sizes_once, save_sizes_init); int own = g_nacp[N_CACHE_MAX] > 0;
+    if (index) *index = own ? (int)g_nacp[N_CACHE_INDEX] : CACHE_INDEX_MAX;
+    if (size) *size = own ? g_nacp[N_CACHE_MAX] : 512 << 20;
+    return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs16GetFreeSpaceSizeEPlPKc", "fsp-srv; free space of a mount: 256 MB (the host directory has no size limit of its own)", Result, h_fs_FreeSpace, int64_t *out, const char *path) {
     SDK_PATH(path, h_fs_FreeSpace, "_ZN2nn2fs16GetFreeSpaceSizeEPlPKc", out, path);
@@ -977,7 +1018,7 @@ HLE_FORCE("_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3
 }
 HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data → the user's host directory (DM_SAVE for the first user)", Result, h_fs_MountSave, const char *name, const void *uid) { dm_thread_service_request();
     // No default directory: silently landing on a directory with no characters distorts the "character select" measurement (this once caused a misjudgment). Runs always use a fresh copy of save_ref
-    char dd[1024];
+    char dd[1024]; pthread_once(&g_sizes_once, save_sizes_init);   // before the first commit: a new save is told from an old one by its files
     if (user_save_dir(uid, dd, sizeof dd))
         save_sync_mount(dd, DM_GAME_ID);   // DM_SAVE_SYNC: the cloud's save comes in before the work directory is cloned from the committed one (save_sync.h)
     else { static int once; if (!once++) LOGQ(save, "fs save data of another user: %s (save sync, DM_SAVE_SYNC, covers the first user's save only)", dd); }
@@ -1337,6 +1378,10 @@ static void fs_change(const char *op, const char *path, int fd, int64_t n, const
 #define FS_CHANGE(op, path, fd, n) do { if (g_flag.fs) fs_change(op, path, fd, n, __builtin_frame_address(0)); } while (0)
 HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Result, h_fs_OpenFile, uint64_t *out, const char *path, int mode) { dm_thread_service_request(); SDK_PATH(path, h_fs_OpenFile, "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", out, path, mode);
     if (!(mode & (MODE_READ | MODE_WRITE))) return RES_BAD_OPEN_MODE;
+    if (mode & ~(MODE_READ | MODE_WRITE | MODE_APPEND)) {   // Atmosphere fs_ifilesystem.hpp OpenFile. A Switch 2 may know more bits than are public: named there and let through
+        LOG("fs open %s: mode %#x has unknown bits%s", path, mode, dm_sdk_ounce() ? "" : ", refused as Horizon does");
+        if (!dm_sdk_ounce()) return RES_BAD_OPEN_MODE;
+    }
     pthread_once(&g_fslog_once, fslog_init);
     int mi; int64_t k; uint64_t fst0 = now_ns();
     { int lf = labels_open(path, mode); if (lf >= 0) { g_fmode[lf] = (uint8_t)mode; *out = FH_OUT(lf); return RES_OK; } }
@@ -1999,7 +2044,7 @@ DEVICE_SAVE_APP("_ZN2nn2fs19MountDeviceSaveDataEPKcNS_3ncm13ApplicationIdE", h_f
 HLE_FORCE("_ZN2nn2fs24IsDeviceSaveDataExistingENS_13ApplicationIdE", "fsp-srv; device save data exists: this game's always", unsigned, h_fs_DeviceSaveExists, uint64_t app) { return !other_app(app, "device save data"); }
 HLE_FORCE("_ZN2nn2fs21GetDeviceSaveDataSizeEPlS1_NS_13ApplicationIdE", "fsp-srv; device save data size", Result, h_fs_DeviceSaveSizeApp, int64_t *size, int64_t *journal, uint64_t app) {
     return other_app(app, "device save data") ? RES_TARGET_NOT_FOUND : h_fs_DeviceSaveSize(size, journal); }
-HLE_FORCE("_ZN2nn2fs24GetDeviceSaveDataSizeMaxEPlS1_", "fsp-srv; largest device save data size: as the user's", Result, h_fs_DeviceSaveSizeMax, int64_t *size, int64_t *journal) { return h_fs_SaveSizeMax(size, journal); }
+HLE_FORCE("_ZN2nn2fs24GetDeviceSaveDataSizeMaxEPlS1_", "fsp-srv; largest device save data size", Result, h_fs_DeviceSaveSizeMax, int64_t *size, int64_t *journal) { return size_max(N_DEV_MAX, size, journal); }
 HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKcNS_3ncm13ApplicationIdEi", "fsp-srv; cache storage of a named application", Result, h_fs_MountCacheApp, const char *name, uint64_t app, int index) {
     return other_app(app, "cache storage") ? RES_TARGET_NOT_FOUND : h_fs_MountCache(name, index); }
 HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKcNS_3ncm13ApplicationIdE", "fsp-srv; cache storage of a named application", Result, h_fs_MountCacheApp0, const char *name, uint64_t app) { return h_fs_MountCacheApp(name, app, 0); }

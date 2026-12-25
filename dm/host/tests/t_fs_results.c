@@ -28,6 +28,7 @@ static int t_fail(const char *fn) { if (strcmp(fn, g_fail_fn)) return 0; g_fail_
 struct dm_flags g_flag; uint64_t g_t0_ns; uint64_t now_ns(void) { return 0; }
 void dm_guest_write_prepare(void *a, size_t n) { (void)a; (void)n; }
 extern int g_nfail;
+static int ounce; int dm_sdk_ounce(void) { return ounce; }
 static int checks, fails;
 #define CHECK(c, text) do { checks++; int ok_ = !!(c); fails += !ok_; printf("%s %s\n", ok_ ? "PASS" : "FAIL", text); } while (0)
 #define IS(call, desc) do { Result r_ = (call); checks++; int ok_ = r_ == ((desc) ? (2u | (desc) << 9) : 0u); fails += !ok_; printf("%s %s = 2-%u%s", ok_ ? "PASS" : "FAIL", #call, (unsigned)(desc), ok_ ? "\n" : ""); if (!ok_) printf(", got %#x\n", r_); } while (0)
@@ -139,6 +140,21 @@ int main(void) {
     IS(h_fs_FileTimeStamp(times, "s:/f"), OK); CHECK(times[0] > 1700000000 && times[1] >= times[0] && times[2] > 1700000000, "created, modified and read times in seconds");
     IS(h_fs_FileTimeStamp(times, "s:/none"), NOT_FOUND); IS(h_fs_FileTimeStamp(times, "s:/d"), NOT_FOUND);
 
+    IS(h_fs_OpenFile(&h, "s:/f", MODE_READ | 8), BAD_MODE);   // Atmosphere's OpenFile: only the three known bits; a Switch 2 may know more
+    ounce = 1; IS(h_fs_OpenFile(&h, "s:/f", MODE_READ | 8), OK); h_fs_CloseFile(h); ounce = 0;
+
+    // the control data's sizes: a new save has them and keeps an extension for the next run, a save from before has the fixed ones
+    char fresh[1100], sizes[1200], cmd0[1200]; int64_t sz, jn; int top; snprintf(fresh, sizeof fresh, "%s/new", root); mkdir(fresh, 0755); snprintf(sizes, sizeof sizes, "%s_sizes", fresh);
+    setenv("DM_NACP_SIZES", "1000,200,0,0,5000,600,0,0,70,30,100,3", 1);
+#define NEXT_RUN(dir) do { setenv("DM_SAVE", dir, 1); g_sizes_file[0] = 0; memset(g_nacp, 0, sizeof g_nacp); g_user_save = (save_sizes){SAVE_DATA_SIZE, SAVE_JOURNAL_SIZE}; save_sizes_init(); } while (0)
+    NEXT_RUN(fresh); h_fs_SaveSize(&sz, &jn, NULL); CHECK(sz == 1000 && jn == 200, "a new save has the game's own size");
+    h_fs_DeviceSaveSize(&sz, &jn); CHECK(sz == SAVE_DATA_SIZE, "a size the game does not give stays the fixed one");
+    h_fs_SaveSizeMax(&sz, &jn); CHECK(sz == 5000 && jn == 600, "its largest size");
+    h_fs_CacheMax(&top, &sz); CHECK(top == 3 && sz == 100, "its cache limits"); h_fs_CacheSize(&sz, &jn, 0); CHECK(sz == 70 && jn == 30, "its cache size");
+    h_fs_ExtendSave(NULL, 3000, 400); close(open(strcat(strcpy(cmd0, fresh), "/slot"), O_CREAT | O_WRONLY, 0644));
+    NEXT_RUN(fresh); h_fs_SaveSize(&sz, &jn, NULL); CHECK(sz == 3000 && jn == 400, "an extension is there at the next start");
+    unlink(sizes); NEXT_RUN(fresh); h_fs_SaveSize(&sz, &jn, NULL); CHECK(sz == SAVE_DATA_SIZE && jn == SAVE_JOURNAL_SIZE && access(sizes, F_OK), "a save from before keeps the fixed size");
+    unsetenv("DM_NACP_SIZES");
     IS(h_fs_DeleteSaveId(1), 1002); IS(h_fs_DeleteSaveIdIn(1, 1), 1002); IS(h_fs_FileTimeStamp(times, "s:/f"), OK);
 
     IS(h_fs_Commit("s"), OK); CHECK(g_nfail == 0, "a refused call is no failed save write: the save commits");

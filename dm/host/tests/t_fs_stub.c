@@ -21,3 +21,4 @@ int dm_account_users(void) { return g_test_users; }
 // the guest scheduler (hle_thread.c): no guest threads, so no handoff to leave
 void dm_thread_service_request(void) {}
 module_t *module_of(const void *p) { (void)p; return 0; }   // call chains in DM_FS lines: no guest modules in the unit test
+__attribute__((weak)) int dm_sdk_ounce(void) { return 0; }

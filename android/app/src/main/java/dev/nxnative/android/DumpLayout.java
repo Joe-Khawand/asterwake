@@ -431,6 +431,18 @@ final class DumpLayout {
         return named;
     }
 
+    /** The save and cache sizes version v's own control data gives (Nacp.sizesEnv), null when it has none: the host keeps its fixed ones */
+    static String sizesEnv(File dump, int program, long v) {
+        try {
+            if (Nup.isNup(dump)) {
+                Nup.Meta m = Nup.metaOf(dump, program > 0 ? "program/" + program : v == 0 ? "base" : "update/" + v);
+                return m == null ? null : m.sizes;
+            }
+            File d = program > 0 ? null : ownControl(new File(dump, v == 0 ? "base" : "updates/" + v));
+            return d == null ? null : Nacp.sizesEnv(java.nio.file.Files.readAllBytes(new File(d, "control.nacp").toPath()));
+        } catch (IOException | RuntimeException e) { return null; }
+    }
+
     /** What version v of the game (0 the base) says of its threads in its own main.npdm (Pack.npdmEnv), read at each start; empty when it cannot be read */
     static List<String> npdmEnv(File dump, int program, long v) {
         try {
