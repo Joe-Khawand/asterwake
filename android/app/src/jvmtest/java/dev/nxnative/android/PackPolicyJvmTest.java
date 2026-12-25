@@ -29,6 +29,11 @@ public final class PackPolicyJvmTest {
                 System.out.println(PackPolicy.goOnInJob(Integer.parseInt(f[1]), f[2], f[3].equals("-") ? null : f[3]));
                 continue;
             }
+            if (f[0].equals("ends")) {   // ends <reason> <RssAnon kB> <VmSwap kB> <layer>
+                long kb = PackPolicy.privateKb(java.util.List.of("Name:\tx", "RssAnon:\t " + f[2] + " kB", "RssFile:\t 9999999 kB", "VmSwap:\t " + f[3] + " kB"));
+                System.out.println(kb + " " + PackPolicy.endsForPlay(f[1], kb, f[4].equals("1")));
+                continue;
+            }
             if (f[0].equals("further")) { System.out.println(PackPolicy.further(Long.parseLong(f[1]), Long.parseLong(f[2]), Long.parseLong(f[3]))); continue; }
             if (f[0].equals("shaders")) {
                 System.out.println(PackPolicy.shaderWorkers(Integer.parseInt(f[1]), Integer.parseInt(f[2]), Long.parseLong(f[3]) << 20,

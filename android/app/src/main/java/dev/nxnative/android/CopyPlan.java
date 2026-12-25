@@ -84,6 +84,7 @@ final class CopyPlan {
 
     private static void once(Source from, File out, boolean sure, BooleanSupplier stop, LongConsumer reached) throws IOException {
         byte[] buf = new byte[1 << 20], kept = new byte[1 << 20];
+        Pace pace = new Pace();
         try (InputStream in = from.open(); RandomAccessFile o = new RandomAccessFile(out, "rw")) {
             if (in == null) throw new IOException("cannot open the original of " + out.getName());
             long have = o.length(), at = 0;
@@ -93,6 +94,7 @@ final class CopyPlan {
                 if (n <= 0) {
                     int k = in.read(buf, 0, (int) Math.min(buf.length, left));
                     if (k <= 0) break;
+                    pace.did(k);
                     if (!sure) {
                         o.seek(at);
                         o.readFully(kept, 0, k);
@@ -111,6 +113,7 @@ final class CopyPlan {
             for (int n; (n = in.read(buf)) > 0;) {
                 if (stop.getAsBoolean()) throw new IOException("stopped");
                 o.write(buf, 0, n);
+                pace.did(n);
                 reached.accept(at += n);
             }
             o.getFD().sync();   // on the storage before its copy counts as made

@@ -16,7 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 J = REPO / 'android/app/src'
-SRC = [J / f'main/java/dev/nxnative/android/{n}.java' for n in ('LayerPending', 'LayerDir', 'LayerGuard', 'LayerStatus', 'ShaderLibs', 'LayerKept')] + [J / 'ondevice/java/dev/nxnative/android/PackLock.java']
+SRC = [J / f'main/java/dev/nxnative/android/{n}.java' for n in ('LayerPending', 'LayerDir', 'LayerGuard', 'LayerStatus', 'ShaderLibs', 'LayerKept', 'Pace')] + [J / 'ondevice/java/dev/nxnative/android/PackLock.java']
 TEST = J / 'jvmtest/java/dev/nxnative/android/LayerPendingJvmTest.java'
 
 

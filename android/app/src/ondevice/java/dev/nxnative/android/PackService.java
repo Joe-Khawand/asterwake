@@ -1013,6 +1013,20 @@ public final class PackService extends Service {
         leaveJob();
     }
 
+    /** Ends this process when a game starts and the interrupted step left much memory here (PackPolicy.endsForPlay): the sticky service comes back and waits for the game with little */
+    private void endForPlay(Job j, String reason) {
+        if (inJob != null || restartWithQueue() != START_STICKY) return;   // nothing would start it again
+        long kb = 0;
+        try { kb = PackPolicy.privateKb(Files.readAllLines(new File("/proc/self/status").toPath())); }
+        catch (IOException | RuntimeException e) { Log.w(TAG, "own memory: " + e); }
+        if (!PackPolicy.endsForPlay(reason, kb, PackLock.layerRunning())) return;
+        stepLog(j, "a game runs and " + (kb >> 10) + " MB stayed in this process: it ends, and a new one waits for the game");
+        j.state("paused", reason, null);
+        j.endedAll();
+        save(j, true);
+        Process.killProcess(Process.myPid());
+    }
+
     /** Waits while the policy pauses the job; false when the job is to stop */
     private boolean waitWhileAuto(Job j) throws InterruptedException {
         if (autoReason == null) return stopReason == null;
@@ -1023,6 +1037,7 @@ public final class PackService extends Service {
             synchronized (lock) {
                 String r;
                 while ((r = autoReason) != null && stopReason == null) {
+                    if (!yielded) endForPlay(j, r);
                     if (!yielded && "play".equals(r)) { PackLock.yieldJob(); yielded = true; }   // also when the game starts during another pause
                     if (!r.equals(shown)) {   // the card and the notification: why, the readings, and whether Go on anyway applies
                         shown = r;

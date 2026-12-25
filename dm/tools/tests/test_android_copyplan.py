@@ -8,6 +8,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/CopyPlan.java'
+PACE = SRC.with_name('Pace.java')
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/CopyPlanJvmTest.java'
 
 
@@ -15,14 +16,14 @@ TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/CopyPlanJvmTest
 class CopyPlanJvm(unittest.TestCase):
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as d:
-            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC), str(TEST)], check=True, capture_output=True, text=True)
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC), str(PACE), str(TEST)], check=True, capture_output=True, text=True)
             r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.CopyPlanJvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(r.stdout.strip(), 'ok')
 
     def test_a_copy_goes_on_where_it_stopped(self):
         with tempfile.TemporaryDirectory() as d:
-            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC), str(TEST)], check=True, capture_output=True, text=True)
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC), str(PACE), str(TEST)], check=True, capture_output=True, text=True)
             source, out = Path(d) / 'source', Path(d) / 'out'
             data = bytes(i * 7 % 251 for i in range(50000)); source.write_bytes(data)
 
