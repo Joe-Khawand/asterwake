@@ -300,6 +300,7 @@
     X(DM_VK_INTEGER_CLEARS,      1, restart, draw, "", 0, "0 restores float recording of integer colors and skips signed texture clears") \
     X(DM_VK_KGSL_FILTER,         1, restart, dev, "", 0, "0: leaves the Vulkan driver's own kernel calls as they are; with 1 the libraries the driver brings call ioctl...") \
     X(DM_VK_KGSL_PRIO,           VKS_AT_USE, restart, dev, "", 0, "1-15 / 0: the priority the Vulkan driver's kernel context asks for on an Adreno, 1 the highest; 0 leaves it to...") \
+    X(DM_VK_KGSL_RECOVER,        1, restart, dev, "", 0, "0: the Vulkan driver is told of a GPU fault the kernel already recovered from, and most drivers then lose the device") \
     X(DM_VK_KILL_DEMOTE,         0, restart, shader, "", 0, "1: a pixel discarded before a texture read goes on as a helper, so that its neighbours read the right texture level (docs/reference/shaders.md, An early discard...)") \
     X(DM_VK_LAYER,               1, restart, shader, "", 0, "0: no run-time shader layer: a shader the prepared library lacks is only noted ([shaders-missing],...") \
     X(DM_VK_LAYER_DIR,           VKS_AT_USE, restart, shader, "", 0, "=<folder>: the run-time shader layer's folder (requests in req/, the layer in...") \

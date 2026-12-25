@@ -957,9 +957,17 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 ### The device lost in Android's own drawing on an Adreno 8xx with Turnip
 
 - **Symptom:** (Android, Turnip on an Adreno 825 / 830) a game runs well, then ends with `VK_ERROR_DEVICE_LOST (RenderThread, ...)` and SIGABRT, or with `GPU hang: ... returned -4` right after all earlier work had finished.
-- **Cause:** not proven here: Turnip names no priority for its kernel context, the kernel picks the middle one, and Android's own drawing (notification shade, screenshot, recording) preempts the game's work half way, which Turnip does not always survive on these chips. asterwake issue 89 shows it, issue 72 may be the same.
+- **Cause:** not proven here: Turnip names no priority for its kernel context, the kernel picks the middle one, and Android's own drawing (notification shade, screenshot, recording) preempts the game's work half way, which Turnip does not always survive on these chips. asterwake issue 89 may show it: there Android's own Vulkan device in the app was lost while 6 of the game's submissions were in flight. Which of the two sides failed is not in its log.
 - **Fix:** with Turnip on an Adreno 8xx the queue's kernel context asks for priority 1 (`vka_dev.c` `kg_ioctl`, `DM_VK_KGSL_PRIO`; 0 leaves it to the kernel). A kernel that refuses gets the driver's own flags again. The `GPU priority:` line says what came of it. Other chips and drivers are unchanged.
 - **Open:** no Adreno 8xx here. The check is Ocarina of Time for 15 minutes with the notification shade pulled down and a screenshot taken now and then.
+
+### A GPU fault the kernel recovered from closes the game
+
+- **Symptom:** (Android, Adreno, most Turnip builds) `GPU hang: ... returned -4 (the device is lost)` with every earlier submission done, and the last of them often far longer than the ones before (issue 45, Adreno 725: 366 ms after a steady 36 ms; issue 72, Adreno 830: at once).
+- **Cause:** after most faults the kernel driver resets the GPU, marks the failed job as done and keeps the context. The next submission or wait returns `-EPROTO` once, after it was queued or had ended; the kernel's source calls it a "success" error. Turnip takes it for a lost device. The bundled driver goes on by itself on Adreno 6xx and 8xx only, and not on 7xx. The older source for kernels that leave the scheduling to the GPU's own controller does not send it; that is probably why games went on after such hangs on the AYN Thor.
+- **Fix:** the host stands between the driver and the kernel already ([the clock floor](frame-rate.md#a-kgsl-gpu-clock-floor-the-driver-never-lets-apply)); it now lets that call succeed with the submission's own timestamp (`vka_kgsl_fault.h`, `vka_dev.c` `kg_call`), for any driver, and for Android's own drawing in the app, whose lost device aborts it. A context the kernel gave up (`-EDEADLK`: a job over its time limit, or more than 3 faults in 2 s) stays lost. `DM_VK_KGSL_RECOVER=0` is the old behaviour.
+- **In the log:** `GPU fault N:` says whose job failed, whether the context lives, how long the game's last submission had been running (some 0.3 s: a hang; a few ms: a bad address or a refused command) and, for a context given up, the bad addresses.
+- **Open:** what the failing jobs did wrong; one frame can show it. No phone that sends the error here. Tested on a made-up kernel (`test_vk_kgsl_fault.py`).
 
 ### Mesh draws through compute (Android)
 

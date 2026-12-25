@@ -803,6 +803,7 @@ DM_VK_INSTANCE_FAST	developer	Diagnostics			text			both
 DM_VK_INTEGER_CLEARS	developer	Graphics			text			both							
 DM_VK_KGSL_FILTER	developer	Graphics			text			both							
 DM_VK_KGSL_PRIO	developer	Graphics			text		1 with Turnip on an Adreno 8xx; else 0	both							
+DM_VK_KGSL_RECOVER	developer	Graphics			text			both							
 DM_VK_KILL_DEMOTE	developer	Graphics			text			both							
 DM_VK_LATE_WRITE	developer	Diagnostics			text			both							
 DM_VK_LAYER	advanced	Graphics	Shaders while playing		toggle			game		Game settings > Shaders while playing					

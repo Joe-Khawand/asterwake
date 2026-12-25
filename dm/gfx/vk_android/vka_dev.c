@@ -14,6 +14,7 @@
 #include "vka_remap_probe.h"
 #include "vka_tlsig.h"
 #include "vka_auto.h"
+#include "vka_kgsl_fault.h"
 _Static_assert(VKA_DRV_RADV == VK_DRIVER_ID_MESA_RADV && VKA_DRV_QCOM == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_DRV_TURNIP == VK_DRIVER_ID_MESA_TURNIP, "vka_auto.h driver IDs");
 
 // One "[auto] KEY=value because driver_id=N (name)" line for each automatic default by driver this device takes (vka_auto.h), once per run at device creation; a switch
@@ -1818,10 +1819,34 @@ static uintptr_t g_kf_mark[KG_MARK]; static int g_kf_nmark = -1, g_kf_libs;
 static _Atomic unsigned g_kf_added, g_kf_ctx, g_kf_drop;
 static int kg_is_dev(int fd) { char p[40], to[24]; snprintf(p, sizeof p, "/proc/self/fd/%d", fd); ssize_t n = readlink(p, to, sizeof to - 1); return n > 12 && !strncmp(to, "/dev/kgsl-3d", 12); }
 static int kg_ours(unsigned id) { for (int k = 0; k < g_kg_n; k++) if (g_kg[k].id == id) return 1; return 0; }
+// Each fault the kernel tells of (vka_kgsl_fault.h), on the thread whose call heard of it. The time since the context's last submission tells a hang (some 0.3 s with the
+// reset) from a fault at once. DM_VK_KGSL_RECOVER=0 (restart): the driver gets the error as before
+static int g_kg_recover = 1; static _Atomic uint64_t g_kg_last_ns; static _Atomic unsigned g_kg_faults;
+static int kg_call(int fd, unsigned req, void *arg, int game) {
+    kgf_ev ev; uint64_t t = now_ns(), was = req == (unsigned)KGF_CMD && game ? atomic_exchange(&g_kg_last_ns, t) : atomic_load(&g_kg_last_ns);
+    int r = kgf_ioctl(g_kf_ioctl, fd, req, arg, g_kg_recover, &ev);
+    if (!ev.err) return r;
+    int e = errno; unsigned n = atomic_fetch_add(&g_kg_faults, 1) + 1;
+    if (n <= 16 || n % 256 == 0) {
+        char th[16] = "?"; pthread_getname_np(pthread_self(), th, sizeof th);
+        VRED("GPU fault %u: a job of %s (kernel context %u, thread %s) failed and the kernel reset the GPU; %s. GPU done to %llu, %llu handed to the queue; the game's submission before this call was %.1f ms earlier (DM_VK_KGSL_RECOVER)",
+             n, game ? "the game" : "Android's own drawing in this app", ev.ctx, th, ev.went_on ? "the context lives, the game goes on" : ev.err == EDEADLK ? "the kernel gave the context up" : "the driver is told",
+             (unsigned long long)vka_done(), (unsigned long long)vka_fence_queued(), was ? (t - was) / 1e6 : 0.0);
+        struct kgf_page p[KGF_PAGES]; int k = ev.err == EDEADLK ? kgf_pages(g_kf_ioctl, fd, ev.ctx, p) : 0;
+        for (int i = 0; i < k; i++) VRED("GPU fault %u: %s of address %#llx (type %#x)", n, p[i].type & 2 ? "write" : "read", (unsigned long long)p[i].addr, p[i].type);
+    }
+    errno = e;
+    return r;
+}
+static int kg_ioctl_sys(int fd, int req, ...) {   // the system's Adreno libraries: Android's own drawing in this process, whose lost device aborts the app
+    va_list ap; va_start(ap, req); void *arg = va_arg(ap, void *); va_end(ap);
+    return kg_call(fd, (unsigned)req, arg, 0);
+}
 static int kg_ioctl(int fd, int req, ...) {
     va_list ap; va_start(ap, req); void *arg = va_arg(ap, void *); va_end(ap);
     if ((unsigned)req == (unsigned)KGSL_IOCTL_DRAWCTXT_CREATE && arg && kg_is_dev(fd)) {
         struct kgsl_dcc *c = arg; atomic_fetch_add(&g_kf_ctx, 1);
+        c->flags |= KGF_CONTEXT_FAULT_INFO;   // (kgf_pages; a kernel without it masks it out)
         if (!(c->flags & KGSL_CONTEXT_PWR_CONSTRAINT)) { c->flags |= KGSL_CONTEXT_PWR_CONSTRAINT; atomic_fetch_add(&g_kf_added, 1); }
         if (g_kg_prio && !(c->flags & KGSL_CONTEXT_PRIORITY)) {
             unsigned was = c->flags; c->flags |= (unsigned)g_kg_prio << 12;
@@ -1838,7 +1863,7 @@ static int kg_ioctl(int fd, int req, ...) {
             return 0;
         }
     }
-    return g_kf_ioctl(fd, req, arg);
+    return kg_call(fd, (unsigned)req, arg, 1);
 }
 static int kg_mark_cb(struct kg_info *in, size_t sz, void *u) { (void)sz; (void)u; if (g_kf_nmark < KG_MARK) g_kf_mark[g_kf_nmark++] = in->addr; return 0; }
 void vka_kgsl_mark(void) {   // the libraries loaded before the Vulkan driver is first opened (vka_driver_open)
@@ -1847,7 +1872,10 @@ void vka_kgsl_mark(void) {   // the libraries loaded before the Vulkan driver is
 }
 static int kg_filter_cb(struct kg_info *in, size_t sz, void *u) {   // one library loaded since the mark: its GOT slots for ioctl to kg_ioctl
     (void)sz; (void)u;
-    for (int i = 0; i < g_kf_nmark; i++) if (g_kf_mark[i] == in->addr) return 0;
+    int sys = 0; for (int i = 0; i < g_kf_nmark; i++) sys |= g_kf_mark[i] == in->addr;
+    const char *base = in->name ? strrchr(in->name, '/') : NULL; base = base ? base + 1 : in->name ? in->name : "";
+    if (sys && (!g_kg_recover || (!strstr(base, "gsl") && !strstr(base, "adreno")))) return 0;
+    void *to = sys ? (void *)kg_ioctl_sys : (void *)kg_ioctl;
     const struct kg_dyn *dyn = NULL;
     for (int i = 0; i < in->phnum; i++) if (in->phdr[i].type == 2) dyn = (const struct kg_dyn *)(in->addr + in->phdr[i].vaddr);   // PT_DYNAMIC
     if (!dyn) return 0;
@@ -1863,12 +1891,12 @@ static int kg_filter_cb(struct kg_info *in, size_t sz, void *u) {   // one libra
             unsigned t = (unsigned)(r[i].info & 0xffffffff), sx = (unsigned)(r[i].info >> 32);
             if ((t != 1026 && t != 1025) || !sx || strcmp((const char *)st + ((const struct kg_sym *)sy)[sx].name, "ioctl")) continue;   // JUMP_SLOT / GLOB_DAT of ioctl
             void **slot = (void **)(b + r[i].off);
-            if (*slot == (void *)kg_ioctl) continue;
+            if (*slot == to) continue;
             if (mprotect((void *)((uintptr_t)slot & ~(uintptr_t)4095), 4096, PROT_READ | PROT_WRITE)) { VRED("KGSL filter: the GOT of %s stays as it is (mprotect %d)", in->name ? in->name : "?", errno); continue; }
-            *slot = (void *)kg_ioctl; n++;
+            *slot = to; n++;
         }
     }
-    if (n) g_kf_libs++;
+    if (n && !sys) g_kf_libs++;
     return 0;
 }
 static void kg_filter(void) {
@@ -1881,6 +1909,7 @@ void vka_kgsl_before(int has_ext) {   // (not with the queue hint's extension: i
     g_kg_tried = !has_ext && VKA_ENV("DM_VK_GPU_FLOOR_KGSL", 1) != 0;
     if (!g_kg_tried) return;
     int p = VKA_ENV("DM_VK_KGSL_PRIO", V.driver_id == VK_DRIVER_ID_MESA_TURNIP && vka_auto_a8xx(V.props.deviceID)); g_kg_prio = p > 0 && p < 16 ? p : 0;
+    g_kg_recover = VKA_ENV("DM_VK_KGSL_RECOVER", 1) != 0;
     kg_filter();
     kg_scan(0); g_kg_wasn = g_kg_nfd; memcpy(g_kg_wasfd, g_kg_fd, sizeof g_kg_fd); memcpy(g_kg_was, g_kg_own, sizeof g_kg_own);
 }
