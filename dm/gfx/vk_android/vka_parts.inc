@@ -112,11 +112,11 @@ static size_t pt_set_now(char *b, size_t n) {
     if (pre_layout_on() && m + sizeof own <= n) { memcpy(b + m, own, sizeof own); m += sizeof own - 1; }
     if (vka_vs_base && m + sizeof pt_pixel_first <= n) { memcpy(b + m, pt_pixel_first, sizeof pt_pixel_first); m += sizeof pt_pixel_first - 1; }
     // The same: rules of the build that are on without their switch (set, a switch is a line above)
-    static const struct { const char *key, *line; } rule[] = {{"DM_VK_FS_NAN_ZERO", "colours under alpha 0 finite\n"},
-        {"DM_VK_LOW_BITS", "integer results from constants\n"}, {"DM_VK_LOAD_SINK", "memory reads next to their uses\n"}};
+    const struct { const char *key, *line; int on; } rule[] = {{"DM_VK_FS_NAN_ZERO", "colours under alpha 0 finite\n", 1},
+        {"DM_VK_LOW_BITS", "integer results from constants\n", 1}, {"DM_VK_LOAD_SINK", "memory reads next to their uses\n", vka_load_sink_on()}};
     for (size_t i = 0; i < sizeof rule / sizeof *rule; i++) {
         size_t k = strlen(rule[i].line);
-        if (!getenv(rule[i].key) && m + k < n) { memcpy(b + m, rule[i].line, k + 1); m += k; }
+        if (!getenv(rule[i].key) && m + k < n && rule[i].on) { memcpy(b + m, rule[i].line, k + 1); m += k; }
     }
     return m;
 }

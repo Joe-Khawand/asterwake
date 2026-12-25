@@ -597,7 +597,7 @@ static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci
         static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
         if (!(n & (n - 1))) VLOGQ(shader, "low bits: %llu modules with integer results made constant (%d in this one; DM_VK_LOW_BITS=0 leaves them)", (unsigned long long)n, folds);
     }
-    uint32_t *sk = VKA_ENV("DM_VK_LOAD_SINK", 1) ? vka_spv_sink(c2.pCode, c2.codeSize / 4, &on) : NULL;
+    uint32_t *sk = vka_load_sink_on() ? vka_spv_sink(c2.pCode, c2.codeSize / 4, &on) : NULL;
     if (sk) {
         c2.codeSize = on * 4; c2.pCode = sk;
         static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;

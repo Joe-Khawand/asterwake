@@ -809,6 +809,8 @@ int vka_shader_tex_range(const vka_shader *s);   // the stage's binding range, a
 uint32_t vka_shader_bind_base(const vka_shader *s);   // the first set-0 binding of that range as this run numbers them (vka_vs_base: a vertex shader's may lie behind the others)
 extern int vka_importing;   // set by the import's passes (nxhost_vk_prepare_*) before vka_init: this process prepares a game and never plays one
 int vka_parts_order(void);   // vka_parts.inc: 1 = the pixel shader's bindings come first in this driver's store of parts, or will in the one this import starts
+// DM_VK_LOAD_SINK (vka_spv_sink): made for Adreno's registers. Off on PanVK, whose compiler crashes on its result (libvulkan_panfrost.so+0x16b711c, Ocarina on a Pixel 9 Pro, 2026-12-25)
+static inline int vka_load_sink_on(void) { return VKA_ENV("DM_VK_LOAD_SINK", V.driver_id != VK_DRIVER_ID_MESA_PANVK); }
 void vka_order_init(void);   // vka_pso.c: decides vka_vs_base; once, before any shader is made
 int vka_shader_fout_retyped(vka_shader *s, uint32_t umask, uint32_t smask);   // 1 when that module is a rewritten one (not the base module it falls back to)   // the base pixel module with those float outputs as uint / int vectors of their bits (vka_spv_fout_retype), made once per masks
 #define VKA_FS_RETYPE 4                  // vka_gkey.fs_variant beyond the library's pixel DMSH_VK_MOD_* (4 is DMSH_VK_MOD_SHUFFLE_LDS of compute modules, never a pixel variant): the base pixel module with its float outputs at integer attachments retyped (vka_pso.c fout_masks)
