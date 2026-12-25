@@ -25,6 +25,24 @@ static void *ask_for_full_save(void *queue) {
     return NULL;
 }
 
+static void *save_after_crash(void *queue) {
+    vka_save_queue *q = queue;
+    if (vka_save_next(q) == VKA_SAVE_CRASH) atomic_store(&q->crash_saved, 1);
+    return NULL;
+}
+
+static void test_crash_save(void) {
+    vka_save_queue queue = VKA_SAVE_QUEUE_INIT, stuck = VKA_SAVE_QUEUE_INIT;
+    pthread_t saver;
+    assert(!pthread_create(&saver, NULL, save_after_crash, &queue));
+    assert(vka_save_crash(&queue, 5000));   // returns once the worker has saved
+    pthread_join(saver, NULL);
+    vka_save_request(&stuck, VKA_SAVE_ALL);
+    assert(!vka_save_crash(&stuck, 60));   // no worker answers: the crash goes on to its report
+    vka_save_request(&stuck, VKA_SAVE_ALL);
+    assert(vka_save_next(&stuck) == VKA_SAVE_CRASH && !stuck.pending);   // it takes the place of a save that was due
+}
+
 static void test_recipe_saves(void) {
     vka_save_queue queue = VKA_SAVE_QUEUE_INIT;
     vka_save_request(&queue, VKA_SAVE_RECIPES);
@@ -94,6 +112,7 @@ static void test_snapshot_pages(const char *path) {
 int main(void) {
     test_save_schedule();
     test_recipe_saves();
+    test_crash_save();
     // A due save leaves the driver's cache alone only when its file is that cache and the driver reports the size it had then (vka_pso.c save_now)
     assert(vka_cache_same_size(1, 1296178461u, 1296178461u));    // a warm start that compiled nothing: Kirby Air Riders' 1.3 GB, not written again
     assert(!vka_cache_same_size(1, 1296178461u, 1296261885u));   // one pipeline compiled: saved

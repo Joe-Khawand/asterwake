@@ -219,7 +219,7 @@ static uint64_t g_probe_hit, g_probe_miss, g_probe_miss_ns;          // GPL: the
 static _Atomic uint64_t g_save_ns_total, g_hy_draws, g_pw_wait_ns;
 static void pw_load(void); static void pw_start(int nt, int hold); static int pw_save(void); static void unf_load(void); static int pw_pick_on(void);
 static void guesses_drop(void);
-static void *saver_main(void *a);
+static void *saver_main(void *a); static void spec_crashed(void);
 static pthread_mutex_t g_save_mu = PTHREAD_MUTEX_INITIALIZER;   // one save at a time (the saver thread, a forced save)
 // Mesa's Android API 35 build hides maintenance8. Without synchronized merge,
 // exclude all other host access to g_pc during vkMergePipelineCaches. Compiles
@@ -461,13 +461,15 @@ static void *saver_main(void *a) {
     guesses_drop();
     for (;;) {
         enum vka_save_work work = vka_save_next(&g_save_queue);
+        if (work == VKA_SAVE_CRASH) spec_crashed();
         pthread_mutex_lock(&g_save_mu);
-        if (work == VKA_SAVE_ALL) save_now();
+        if (work >= VKA_SAVE_ALL) save_now();
         else {
             int keys = pw_save();
             if (keys > 0) VLOGQ(pso, "prewarm list: %d pipeline recipes saved independently of the driver cache", keys);
         }
         pthread_mutex_unlock(&g_save_mu);
+        if (work == VKA_SAVE_CRASH) atomic_store(&g_save_queue.crash_saved, 1);
     }
     return NULL;
 }
@@ -857,8 +859,9 @@ static void vka_pso_wait_dump(void) {
     if (!n) fprintf(stderr, "[dm] [vk] no pipeline being made\n");
 }
 void crash_set_wait_dump(void (*fn)(void)); void crash_set_note(void (*fn)(void));
-// The driver crashed while it compiled (vka_pwbusy.h vkpc_*): what this thread was compiling, one line more in <cache file>.crashed. In a signal handler: no lock, no libc state
+// The driver crashed while it compiled (vka_pwbusy.h vkpc_*): what this thread was compiling, one line more in <cache file>.crashed. In a signal handler: no libc state, and no lock but the save queue's, which a thread inside the driver does not hold
 static char g_crash_path[1100]; static vkpc_log g_crashed; static uint64_t g_crash_driver;   // set once (crash_load), before the first compile
+static _Atomic uint64_t g_crash_key;   // the shader whose compile crashed, as the busy list names it (build_end's key)
 static void build_crashed(void) {
     pid_t me = gettid();
     for (int i = 0; i < NBUILD; i++) {
@@ -867,6 +870,10 @@ static void build_crashed(void) {
         char ln[VKPC_LINE]; vkpc_line(ln, a, b);
         int fd = open(g_crash_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
         if (fd >= 0) { if (write(fd, ln, sizeof ln) < 0) {} fsync(fd); close(fd); }
+        // What the run made since the last save goes to the file first, or every start makes it again on its way to the next such shader: Ocarina on PanVK crashed about 20 s into
+        // the hold, before the first save was due, start after start (Pixel 9 Pro, 2026-12-25). 5 s: crash.c ends the process 15 s after the fault, and the report comes after this
+        uint64_t vs = atomic_load(&g_build[i].vs); atomic_store(&g_crash_key, vs ? vs : atomic_load(&g_build[i].fs));
+        if (g_sv_up) vka_save_crash(&g_save_queue, 5000);
         return;
     }
 }
@@ -1132,6 +1139,16 @@ static void spec_end(uint64_t k) {
     if (g_unf_blocked || !k || !g_busy_path[0]) return;
     pthread_mutex_lock(&g_unf_mu);
     if (vkpg_busy_end(&g_busy, g_busy_owners, k)) { if (g_busy.n) unf_write(g_busy_path, &g_busy); else unlink(g_busy_path); }
+    pthread_mutex_unlock(&g_unf_mu);
+}
+static void spec_crashed(void) {   // on the saver thread, while the crashed one waits (build_crashed): its shader stays in the busy file, those compiled beside it leave it
+    if (g_unf_blocked || !g_busy_path[0]) return;
+    pthread_mutex_lock(&g_unf_mu);
+    if (!g_spec_exiting) {
+        g_spec_exiting = 1;   // (no compile that starts now is noted: the process is ending)
+        vkpg_busy_only(&g_busy, g_busy_owners, atomic_load(&g_crash_key));
+        if (g_busy.n) unf_write(g_busy_path, &g_busy); else unlink(g_busy_path);
+    }
     pthread_mutex_unlock(&g_unf_mu);
 }
 static void unf_done(uint64_t k) {   // a build of shader k returned (build_end): off the unfinished list
