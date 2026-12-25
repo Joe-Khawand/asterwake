@@ -1,7 +1,7 @@
 // nn::fs: on the real device it goes through the fsp-srv service; the host connects directly to the Mac file system. Mount name → host directory:
 //   rom   → $DM_ROMFS (default $DM_ROOT/romfs, read-only; the game parses the storage blocks in it itself)
 //   save  → $DM_SAVE (must be set, pointing to this run's copy of the standard save save_ref; if unset, report a failure and abort)
-//   temp  → $DM_TEMP (default $DM_ROOT/run/platform/temp)
+//   temp  → $DM_TEMP/game_storage (DM_TEMP by default $DM_ROOT/run/platform/temp)
 // Paths look like "rom:/data/x". FileHandle / DirectoryHandle are 8 bytes passed by value, here they store the host fd (FH_OUT) / DIR*.
 // Struct layout follows the public Horizon ABI: DirectoryEntry = {char name[0x301], pad[3], s8 type, pad[3], s64 size} (0x310 bytes).
 #include "hle.h"
@@ -864,8 +864,16 @@ HLE_FORCE("_ZN2nn2fs21GetUtf16PathLengthMaxEPbPmPKc", "fsp-srv; host mounts have
 HLE_FORCE("_ZN2nn2fs26GetUtf16EntryNameLengthMaxEPbPmPKc", "fsp-srv; host mounts have no UTF-16 entry name limit", Result, h_fs_GetUtf16EntryNameLengthMax, uint8_t *limited, uint64_t *out, const char *path) {
     (void)path; *limited = 0; *out = 0x300; return RES_OK;
 }
+static int rm_tree(const char *p);
 HLE_FORCE("_ZN2nn2fs21MountTemporaryStorageEPKc", "fsp-srv; temporary storage → host directory", Result, h_fs_MountTemp, const char *name) {
-    char b[1024]; return mount(name, envdir("DM_TEMP", "run/platform/temp", b, sizeof b), 0);
+    // A folder of its own inside the host's temporary folder: that one also holds the pipeline caches and the shader layer, which a game that lists or empties its storage found and deleted.
+    // It starts each run empty, as storage made for the running application; what an earlier run left behind made CreateFile answer that the file exists
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static int cleared;
+    char t[1024], b[1100]; snprintf(b, sizeof b, "%s/game_storage", envdir("DM_TEMP", "run/platform/temp", t, sizeof t));
+    pthread_mutex_lock(&mu);
+    if (!cleared) { cleared = 1; if (rm_tree(b) && errno != ENOENT) LOG("[RED] fs: the temporary storage of an earlier run could not be emptied: %s", strerror(errno)); }
+    pthread_mutex_unlock(&mu);
+    return mount(name, b, 0);
 }
 // The SD card: a folder beside temporary storage. Retail games import it from shared engine code; the SDK's own version reads the fsp-srv object the host never made
 HLE_FORCE("_ZN2nn2fs11MountSdCardEPKc", "fsp-srv; SD card → host directory", Result, h_fs_MountSd, const char *name) {
