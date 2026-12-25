@@ -4236,9 +4236,10 @@ def gen_streams(d, label, state, depth):
             r = gen_decode(mv[i:], cap)
             if isinstance(r, tuple): state.left -= len(r[0])
             if not isinstance(r, tuple) or r[1] is None:
-                # zlib's header is two bytes, which a program's code holds by chance: what breaks off within GEN_SNIFF and shows no program is no stream, also where every stream
-                # is read whole. One that decodes further is real, so its end that is missing is said
-                if state.whole and mv[i] == 0x78 and len(p) < GEN_SNIFF and not gen_sign(p): continue
+                # zlib's header is two bytes, which a program's code holds by chance, and what follows can decode for more than GEN_SNIFF and even start like an SPH (Metroid
+                # Prime 4: 13 times in 384,640 stages). So one inside a buffer whose end is missing is said only when a control section shows in it, also where every stream
+                # is read whole. A buffer that starts with the header is a stream
+                if i and mv[i] == 0x78 and (r is None or isinstance(r, tuple) and len(r[0]) < cap and CTL_MAGIC not in r[0]): continue
                 state.short.append(f'{label}@{i:#x}: ' + (r if isinstance(r, str) else 'a stream that stops decoding' if r is None else 'a stream that ends before its end' if len(r[0]) < cap
                                                          else f'a stream that decodes to more than {GEN_STREAM >> 20} MiB' if cap == GEN_STREAM else over))
                 if state.left <= 0: break
