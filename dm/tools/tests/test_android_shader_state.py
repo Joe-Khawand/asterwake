@@ -24,7 +24,7 @@ from test_android_shader_delta import spirv, write_lib   # noqa: E402
 
 J = REPO / 'android/app/src'
 MAIN = J / 'main/java/dev/nxnative/android'
-SRC = [MAIN / f'{n}.java' for n in ('ShaderState', 'ShaderLibs')]
+SRC = [MAIN / f'{n}.java' for n in ('ShaderState', 'ShaderLibs', 'Pace')]
 TEST = J / 'jvmtest/java/dev/nxnative/android/ShaderStateJvmTest.java'
 GAME = '040074A01BF12000'
 

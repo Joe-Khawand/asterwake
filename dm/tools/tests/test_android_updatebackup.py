@@ -17,7 +17,7 @@ class UpdateBackupJvm(unittest.TestCase):
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as d:
             t = Path(d)
-            srcs = [SRC / f'{n}.java' for n in ('UpdateBackup', 'SaveStore', 'CopyPlan')]
+            srcs = [SRC / f'{n}.java' for n in ('UpdateBackup', 'SaveStore', 'CopyPlan', 'Pace')]
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-encoding', 'UTF-8', '-d', str(t / 'classes'), *map(str, srcs), str(TEST)],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
