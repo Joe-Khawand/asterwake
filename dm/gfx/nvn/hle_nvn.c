@@ -3574,6 +3574,14 @@ NVN(nvnQueueAcquireTexture, NVNqueueAcquireTextureResult, NVNqueue *q, NVNwindow
 // Frame boundary: on each present, print / write to disk the call count of each NVN function for this frame
 static uint64_t g_prev[NVN_NFUNC];
 static FILE *g_tsv;
+// Every 600 frames, with the counts on: every function's calls since the start, so the last block of a test run's log says which functions the game used
+static void calls_total(void) {
+    char l[900]; size_t o = 0;
+    for (unsigned i = 0; i < NVN_NFUNC; i++) {
+        if (g_prev[i]) o += (size_t)snprintf(l + o, sizeof l - o, " %s=%llu", nvn_names[i], g_prev[i]);
+        if (o && (o > sizeof l - 128 || i == NVN_NFUNC - 1)) { LOG("[nvn] calls to frame %llu:%s", g_frame, l); o = 0; }
+    }
+}
 static void dump_frame(void) {
     static int inited, nframes = 3, calls = 1;
     if (!inited) {
@@ -3595,6 +3603,7 @@ static void dump_frame(void) {
         if (g_frame <= (uint64_t)nframes && o < sizeof line - 96) o += snprintf(line + o, sizeof line - o, " %s=%llu", nvn_names[i] + 3, d);
     }
     if (g_tsv) fflush(g_tsv);
+    if (g_frame && g_frame % 600 == 0) calls_total();
     if (g_frame <= (uint64_t)nframes) LOG("[nvn] %s %llu: %u functions %llu calls |%s", g_frame ? "frame" : "init", g_frame, nfn, total, line);
     else if (g_frame % 300 == 0) LOG("[nvn] frame %llu: %u functions %llu calls", g_frame, nfn, total);
     g_frame++; cs_dump();

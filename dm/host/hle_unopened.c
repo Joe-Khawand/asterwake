@@ -193,7 +193,7 @@ SHOP("_ZN2nn2ec11LaunchEShopERKNS_7account3UidENS0_8SourceIdE", h_un_ecLaunch) S
 SHOP("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS_13ApplicationIdENS0_29MembershipServiceGuidedReasonENS0_8SourceIdE", h_un_ecMember)
 SHOP("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS0_8SourceIdE", h_un_ecMember2)
 SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsENS_13ApplicationIdERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub) SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsENS_13ApplicationIdERKNS0_8CourseIdENS0_5NsUidERKNS_7account10UserHandleE", h_un_ecSub2)
-SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub3) SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidERKNS_7account10UserHandleE", h_un_ecSub4)
+SHOP("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUidE", h_un_ecSub3)   // the form with a UserHandle: hle_misc.c
 SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEv", h_un_ecManage) SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementERKNS_7account10UserHandleE", h_un_ecManage2)
 SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEPKNS0_8CourseIdEi", h_un_ecManage3) SHOP("_ZN2nn2ec30ShowShopSubscriptionManagementEPKNS0_8CourseIdEiRKNS_7account10UserHandleE", h_un_ecManage4)
 TAKEN("_ZN2nn2ec33InitializeForShopServiceAccessorsEPvmNS_13ApplicationIdE", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit)   // as the form in hle_misc.c
@@ -202,6 +202,37 @@ TAKEN("_ZN2nn2ec56InitializeForShopServiceAccessorsWithSmallWorkMemorySizeEPvm",
 TAKEN("_ZN2nn2ec56InitializeForShopServiceAccessorsWithSmallWorkMemorySizeEPvmNS_13ApplicationIdE", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit4)
 FAILS("_ZN2nn2ec33RequestContentsAuthorizationTokenEPNS0_9AsyncDataERKNS_7account10UserHandleERKNS0_5NonceEPKcPvm", "shop request (cut)", h_un_ecToken)
 FAILS("_ZN2nn2ec33RequestContentsAuthorizationTokenEPNS0_9AsyncDataERKNS0_5NonceEPKc", "shop request (cut)", h_un_ecToken2)
+// The system menu's own forms of these pages; no game is known to use one
+SHOP("_ZN2nn2ec21ShowShopCouponForMenuENS0_8CouponIdERKNS_7account3UidENS0_8SourceIdE", h_un_ecMenu0)
+SHOP("_ZN2nn2ec23ShowShopSettingsForMenuERKNS_7account3UidENS0_8SourceIdE", h_un_ecMenu1)
+SHOP("_ZN2nn2ec29ShowShopRedownloadListForMenuERKNS_7account3UidENS0_8SourceIdE", h_un_ecMenu2)
+SHOP("_ZN2nn2ec31ShowShopAddOnContentListForMenuENS_13ApplicationIdERKNS_7account3UidENS0_8SourceIdE", h_un_ecMenu3)
+SHOP("_ZN2nn2ec33ShowShopConsumableItemListForMenuENS_13ApplicationIdERKNS_7account3UidENS0_8SourceIdEb", h_un_ecMenu4)
+SHOP("_ZN2nn2ec34ShowShopAddOnContentDetailsForMenuENS0_5NsUidERKNS_7account3UidENS0_8SourceIdE", h_un_ecMenu5)
+SHOP("_ZN2nn2ec36ShowShopConsumableItemDetailsForMenuENS_13ApplicationIdERKNS0_12ConsumableIdENS0_5NsUidERKNS_7account3UidENS0_8SourceIdEb", h_un_ecMenu6)
+SHOP("_ZN2nn2ec36ShowShopPreinstallInformationForMenuERKNS_7account3UidENS0_8SourceIdE", h_un_ecMenu7)
+SHOP("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS0_5NsUidERKNS_7account3UidENS0_8SourceIdE", h_un_ecMenu8)
+SHOP("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS0_5NsUidERKNS_7account3UidENS0_8SourceIdEPKc", h_un_ecMenu9)
+SHOP("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS_13ApplicationIdERKNS_7account3UidENS0_8SourceIdE", h_un_ecMenu10)
+SHOP("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS_13ApplicationIdERKNS_7account3UidENS0_8SourceIdEPKc", h_un_ecMenu11)
+SHOP("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS_13ApplicationIdERKNS_7account3UidENS_4SpanIKNS0_15AdditionalParamEEENS0_8SourceIdE", h_un_ecMenu12)
+SHOP("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS_13ApplicationIdERKNS_7account3UidERKNS0_15AdditionalParamENS0_8SourceIdE", h_un_ecMenu13)
+SHOP("_ZN2nn2ec39ShowShopApplicationInformationForAppletENS_3ncm13ApplicationIdE", h_un_ecMenu14)
+SHOP("_ZN2nn2ec43ShowShopMembershipServiceInformationForMenuERKNS_7account3UidENS_13ApplicationIdENS0_29MembershipServiceGuidedReasonENS0_8SourceIdE", h_un_ecMenu15)
+SHOP("_ZN2nn2ec47ShowShopApplicationInformationForUpgradeForMenuENS_13ApplicationIdERKNS_7account3UidENS0_14UpgradeEditionENS_4SpanIKNS0_15AdditionalParamEEENS0_8SourceIdE", h_un_ecMenu16)
+SHOP("_ZN2nn2ec47ShowShopApplicationInformationForUpgradeForMenuENS_13ApplicationIdERKNS_7account3UidENS0_14UpgradeEditionERKNS0_15AdditionalParamENS0_8SourceIdE", h_un_ecMenu17)
+SHOP("_ZN2nn2ec51ShowShopMembershipServiceContractInformationForMenuERKNS_7account3UidENS0_8SourceIdE", h_un_ecMenu18)
+TAKEN("_ZN2nn2ec38InitializeShopServiceAccessorForAppletEPvmNS_13ApplicationIdE", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit5)
+TAKEN("_ZN2nn2ec48InitializeShopServiceAccessorForMicroApplicationEPvm", "shop service accessors' library init; offline, nothing to set up", h_un_ecSsaInit6)
+TAKEN("_ZN2nn2ec56SetRequiredAddOnContentsOnContentsAvailabilityTransitionENS_4SpanIKiEE", "add-on contents that must stay: they always do", h_un_ecRequired)
+// The request behind an AsyncData or AsyncResult is never made (above), and the SDK's own calls on an empty one jump through a null pointer: complete at once, no data
+#define EC_ASYNC(c, id) NOTHING("_ZN2nn2ec" c "4WaitEv", "shop request (cut): over at once", id##Wait) NOTHING("_ZN2nn2ec" c "6CancelEv", "shop request (cut): nothing to cancel", id##Cancel) \
+    NOTHING("_ZN2nn2ec" c "8FinalizeEv", "shop request (cut): nothing to finalize", id##Finalize) HLE_FORCE("_ZN2nn2ec" c "7TryWaitEv", "shop request (cut): over at once", unsigned, id##TryWait, void) { return 1; } \
+    HLE_FORCE("_ZN2nn2ec" c "8GetEventEv", "shop request (cut): its event, already signalled", void *, id##Event, void) { static _Alignas(16) uint8_t ev[0x100]; hle_signal_system_event(ev); return ev; }
+EC_ASYNC("9AsyncData", h_un_ecData) EC_ASYNC("11AsyncResult", h_un_ecResult)
+FAILS("_ZN2nn2ec9AsyncData3GetEPvm", "shop request (cut): no data", h_un_ecDataGet) FAILS("_ZN2nn2ec11AsyncResult3GetEv", "shop request (cut): it failed", h_un_ecResultGet)
+HLE_FORCE("_ZN2nn2ec9AsyncData3GetEPmlPvm", "shop request (cut): no data", Result, h_un_ecDataGetAt, void *self, uint64_t *got) { (void)self; if (got) *got = 0; return RES_FAIL; }
+HLE_FORCE("_ZN2nn2ec9AsyncData7GetSizeEPm", "shop request (cut): no data", Result, h_un_ecDataSize, void *self, uint64_t *size) { (void)self; if (size) *size = 0; return RES_FAIL; }
 HLE_FORCE("_ZN2nn3web16ShowYouTubeVideoEPNS0_18WebPageReturnValueERKNS0_19ShowYouTubeVideoArgE", "online video (cut)", Result, h_un_webVideo, void) { return RES_WEB_NONE; }
 
 // nfc: no reader (hle_sdk16.c answers that NFC is off); events are bound and never signalled
@@ -231,6 +262,15 @@ HLE_FORCE("_ZN2nn12notification34TryPopNotifiedApplicationParameterEPmPvm", "the
 // aoc: the host's add-on content is there from the start and never changes
 TAKEN("_ZN2nn3aoc28CheckAddOnContentMountStatusEv", "add-on content: still there", h_un_aocCheck) NOTHING("_ZN2nn3aoc16UpdateCachedListEv", "add-on content: nothing new", h_un_aocUpdate)
 EVENT("_ZN2nn3aoc37GetAddOnContentListChangedEventLegacyEPNS_2os11SystemEventE", "add-on content change event, never signalled", h_un_aocEvent)
+TAKEN("_ZN2nn3aoc19InitializeForSystemEv", "add-on content library: nothing to connect", h_un_aocInit) TAKEN("_ZN2nn3aoc21SetupHostAddOnContentEv", "development add-on content: none", h_un_aocHost)
+TAKEN("_ZN2nn3aoc23NotifyMountAddOnContentENS_3ncm6DataIdE", "add-on content: the host mounts it itself", h_un_aocOn) TAKEN("_ZN2nn3aoc25NotifyUnmountAddOnContentENS_3ncm6DataIdE", "add-on content: the host mounts it itself", h_un_aocOff)
+NOTHING("_ZN2nn3aoc29IsAddOnContentMountedForDebugENS_3ncm6DataIdE", "add-on content, a developer's question: no", h_un_aocDebug)
+TAKEN("_ZN2nn3aoc56SetRequiredAddOnContentsOnContentsAvailabilityTransitionENS_4SpanIKiEE", "add-on contents that must stay: they always do", h_un_aocRequired)
+FAILS("_ZN2nn3aoc29GetRegisteredAddOnContentPathENS_4SpanIcEEi", "add-on content path on the console: none", h_un_aocPath)
+// The number add-on contents count from: the application's own + 0x1000 (switchbrew.org/wiki/Title_list). ponytail: a game file that names another base (NACP 0x3070) is not read here
+HLE_FORCE("_ZN2nn3aoc21GetAddOnContentBaseIdEv", "add-on content base number, from the program number", uint64_t, h_un_aocBase, void) {
+    const char *e = getenv("DM_PROGRAM_ID"); uint64_t id = e ? strtoull(e, NULL, 16) : DM_GAME_PROGRAM_ID; return (id & ~0xfffull) + 0x1000;
+}
 
 // hid: controllers the host never presents (PAD_ABSENT, PALMA_FAIL in hle_hid.c), and the first SDKs' controllers, of which none is connected
 NOTHING("_ZN2nn3hid24GetGcStyleControllerTypeERKj", "GameCube style controller: none", h_un_hidGcType) NOTHING("_ZN2nn3hid16GetNpadLagerTypeERKj", "retro controller: none", h_un_hidLager)

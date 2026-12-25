@@ -722,10 +722,11 @@ static void permission_arguments(void) {   // SetMemoryPermission(address, size,
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--heap-probe")) {
         mem_init();
-        assert(resize(g_heap_cap + 0x200000) == OOM);
+        assert(resize(g_heap_cap + 0x200000) == (g_heap_cap >= 8ull << 30 ? OOM : LIMIT));   // past this host's region, within a console's 8 GB: over the limit
         g_nmod = 1; g_mod[0].size = 0xa00000;   // modules larger than mem_used: the pool less the used memory reported still fits, 2 MB more does not
         assert(!resize(DM_GAME_APP_POOL - DM_GAME_MEM_USED) && !resize(0));
         assert(resize(DM_GAME_APP_POOL - DM_GAME_MEM_USED + 0x200000) == LIMIT);
+        { size_t cap = g_heap_cap; g_heap_cap = 11ull << 30; assert(resize((8ull << 30) + 0x200000) == OOM); g_heap_cap = cap; }   // a phone's larger heap region: still past the console's
         return 0;
     }
     core_answers(); priority_answers(); absent_call();
