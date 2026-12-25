@@ -59,7 +59,7 @@ final class GroupsHome extends FrameLayout {
 
     /** One game in one group */
     static final class Item {
-        final TextView tile;   // null for a queued game that is not in the list yet
+        final TextView tile;   // holds its picture
         final MainActivity.TileInfo ti;
         final Game g;
         final String name, id;
@@ -254,7 +254,8 @@ final class GroupsHome extends FrameLayout {
             boolean listed = false;
             for (Item i : all) listed |= i.turn == n;
             if (listed) continue;
-            Item i = new Item(null, null, job.name(), HomeWork.QUEUE + job.titleId());
+            TextView file = waiting(job);
+            Item i = new Item(file, null, file.getText().toString(), HomeWork.QUEUE + job.titleId());
             i.ready = false;
             i.turn = n;
             i.first = n > 0 && n < asked;
@@ -280,6 +281,25 @@ final class GroupsHome extends FrameLayout {
             default -> new Group(page, R.string.groups_all, every);
         });
         return out;
+    }
+
+    private final Map<String, TextView> files = new HashMap<>();   // by title ID: what a queued game's own file gave
+
+    /** The picture and the name of a game that waits and has no card yet, from its own file: both are there before its turn comes. Read once, off the main thread */
+    private TextView waiting(Job job) {
+        TextView known = files.get(job.titleId());
+        if (known != null) return known;
+        TextView t = new TextView(a);
+        files.put(job.titleId(), t);
+        t.setText(job.name());
+        Game g = new Game(job.titleId(), job.name(), job.dump().getPath(), job.pack().getPath());
+        boolean own = Covers.show(t, g);
+        GameMeta.loadControl(job.dump(), Edition.control(a, g), own ? null : g.titleId, g.unnamed() ? g.titleId : null, m -> {
+            if (m.icon != null && !own) Ui.tileIcon(t, m.icon);
+            if (g.unnamed() && m.title != null) t.setText(m.title);
+            lineChanged();
+        });
+        return t;
     }
 
     private Comparator<Item> by(Comparator<Item> name) {
