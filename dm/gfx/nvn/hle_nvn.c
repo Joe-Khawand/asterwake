@@ -1834,7 +1834,7 @@ NVN(nvnProgramFinalize, void, NVNprogram *p) {
 // hands the old one to mtl_prog_retire, as Finalize does
 // copy: the program as BindProgram records name it (prog_copy), made at its first bind
 typedef struct prog_copy prog_copy;
-struct prog_keys { uint8_t key[6][8], ok; uint16_t off[7]; nvn_compute_tail tail; uint8_t reserved;
+struct prog_keys { uint8_t key[6][8], ok; uint16_t off[7], tf[7]; nvn_compute_tail tail; uint8_t reserved;
     prog_copy *copy;
     uint8_t ctl[];
 };
@@ -1935,17 +1935,33 @@ static nvn_compute_tail nvn_compute_layout(const uint8_t *c, uint32_t n) {
                               !!c[0xb4], (uint8_t)room, (uint8_t)(room >> 8)};
 }
 #endif
+// NVN2 keeps the transform feedback layout outside the control section's fixed part: +0x54 is the number of buffers, +0xc4 the table's distance from the section's start. The table: u32 1,
+// then for n buffers u16 strides, u8 streams, u8 output counts, and for each buffer its outputs' locations, first components and component counts, a byte each (Metroid Prime 4's sdk+0x5c05d0)
+static uint32_t nvn2_tf_table(const uint8_t *c, const uint8_t **table) {
+    unsigned n = c[0x54]; uint32_t at, version;
+    memcpy(&at, c + 0xc4, 4);
+    if (!n || n > 4 || at < 0xc8 || at > 0x1000) return 0;
+    memcpy(&version, c + at, 4);
+    if (version != 1) return 0;
+    *table = c + at;
+    uint32_t size = 4 + 4 * n;
+    for (unsigned i = 0; i < n; i++) size += 3u * c[at + 4 + 3 * n + i];
+    return size;
+}
 static prog_keys_t *pk_capture(int n, const NVNshaderData *sd) {
-    uint16_t off[7] = {0};
+    uint16_t off[7] = {0}, tf[7] = {0}; const uint8_t *table[6] = {0};
     for (int i = 0; i < n; i++) {
         uint32_t ver = sd[i].control ? ctl_version(sd[i].control) : 0, size = 0, ncode;
         if (ver == 0xc9) size = NVN2_CAPTURE_SIZE;
         else if (ver == 1) nvn_ctl_lens(sd[i].control, &size, &ncode);
         off[i + 1] = off[i] + size;
+        tf[i + 1] = tf[i] + (ver == 0xc9 ? nvn2_tf_table(sd[i].control, &table[i]) : 0);
     }
-    prog_keys_t *k = calloc(1, sizeof *k + off[n]);
+    prog_keys_t *k = calloc(1, sizeof *k + off[n] + tf[n]);
     if (!k) return NULL;
     memcpy(k->off, off, sizeof off);
+    for (int i = 0; i <= n; i++) k->tf[i] = off[n] + tf[i];
+    for (int i = 0; i < n; i++) if (tf[i + 1] > tf[i]) memcpy(k->ctl + k->tf[i], table[i], tf[i + 1] - tf[i]);
     for (int i = 0; i < n; i++) {
         unsigned size = off[i + 1] - off[i];
         if (!size) continue;
@@ -2004,6 +2020,11 @@ const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned st, uint32_t *size) {
     prog_keys_t *k = st < p->nstage && st < 6 ? pk_get(p, 0) : NULL;
     *size = k && k->off[st + 1] > k->off[st] ? k->off[st + 1] - k->off[st] : 0;   // (a table read while SetShaders changes the stage count: past its stages off is 0)
     return *size ? k->ctl + k->off[st] : NULL;
+}
+const uint8_t *nvn_prog_tf(const prog_t *p, unsigned st, uint32_t *size) {
+    prog_keys_t *k = st < p->nstage && st < 6 ? pk_get(p, 0) : NULL;
+    *size = k && k->tf[st + 1] > k->tf[st] ? k->tf[st + 1] - k->tf[st] : 0;
+    return *size ? k->ctl + k->tf[st] : NULL;
 }
 #ifdef __ANDROID__
 // Read the saved stage while holding the publication lock. SetShaders can replace the
