@@ -67,6 +67,7 @@ final class SidePanel extends FrameLayout {
     private static final int MENU_TEXT = 0xFFF3EEF8, MENU_TEXT2 = 0xFFB5ABC6;
     private static final int MENU_ACTIVE = 0x33EE97FF;
     private final Runnable tick = this::refresh;
+    private final PanelSkin skin;   // the Groups look; null: another one
 
     // The sections: each a builder of its own (build); Performance's rows refresh twice a second while it shows
     static final String[] TAB_NAMES = {"Performance", "Display", "Controls", "General"};
@@ -102,6 +103,8 @@ final class SidePanel extends FrameLayout {
         scrim.setBackgroundColor(0x66000000);
         scrim.setOnClickListener(v -> close());
         addView(scrim, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        skin = PanelSkin.of(a);
+        if (skin != null && a instanceof GameActivity g) PanelSkin.colours(a, g.game());
         drawer = new LinearLayout(a);
         drawer.setOrientation(LinearLayout.HORIZONTAL);
         drawer.setClickable(true);   // a tap on the drawer's empty parts is not the scrim's
@@ -114,6 +117,11 @@ final class SidePanel extends FrameLayout {
             @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(-Math.round(rad), 0, v.getWidth(), v.getHeight(), rad); }
         });
         drawer.setClipToOutline(true);
+        if (skin != null) {
+            drawer.setClipToOutline(false);
+            drawer.setBackground(skin.ground());
+            drawer.setPaddingRelative(0, 0, skin.lean(), 0);
+        }
         menu = new LinearLayout(a);
         menu.setOrientation(LinearLayout.VERTICAL);
         int p = Math.round(16 * dp);
@@ -132,6 +140,7 @@ final class SidePanel extends FrameLayout {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(p, p, p, p);
         scroll = new ScrollView(a);
+        if (skin != null) { rule.setBackground(null); scroll.setVerticalScrollBarEnabled(false); scroll.setVerticalFadingEdgeEnabled(true); scroll.setFadingEdgeLength(p); box.setPadding(p / 2, p, 0, p); }
         scroll.addView(box);
         sheet.addView(scroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
         sheet.setVisibility(GONE);   // showPage shows it
@@ -173,7 +182,7 @@ final class SidePanel extends FrameLayout {
         removeCallbacks(repeat);
         removeCallbacks(tick);
         drawer.animate().cancel();
-        drawer.animate().translationX(-drawer.getWidth()).setDuration(150)
+        drawer.animate().translationX(outside() * drawer.getWidth()).setDuration(150)
                 .withEndAction(() -> { if (!menuOpen) { sheet.setVisibility(GONE); drawer.setVisibility(GONE); setVisibility(GONE); } }).start();
     }
 
@@ -199,7 +208,7 @@ final class SidePanel extends FrameLayout {
         drawer.setVisibility(VISIBLE);
         menuScroll.scrollTo(0, 0);
         drawer.animate().cancel();
-        drawer.setTranslationX(-(menuWidth() + sheetWidth()));   // the widest it gets: open() adds the section right after
+        drawer.setTranslationX(outside() * (menuWidth() + sheetWidth() + leanPx()));   // the widest it gets: open() adds the section right after
         drawer.animate().translationX(0).setDuration(180).start();
         menuSink.requestFocus();
     }
@@ -247,6 +256,10 @@ final class SidePanel extends FrameLayout {
         refresh();
     }
 
+    /** The side the drawer leaves to: the one reading starts from */
+    private int outside() { return skin != null && skin.s.rtl ? 1 : -1; }
+    private int leanPx() { return skin == null ? 0 : skin.lean(); }
+
     /** The menu's column: 300 dp, at most 35 % of the screen but 240 dp when there is room for it (a phone held upright) */
     private int menuWidth() {
         float dp = getResources().getDisplayMetrics().density;
@@ -258,13 +271,13 @@ final class SidePanel extends FrameLayout {
     /** A screen too narrow for the menu and a section side by side (a section needs 320 dp): the section shows in the menu's place */
     private boolean stacked() {
         float dp = getResources().getDisplayMetrics().density;
-        return getResources().getDisplayMetrics().widthPixels < menuWidth() + Math.round(320 * dp) + scrimPx();
+        return getResources().getDisplayMetrics().widthPixels < menuWidth() + Math.round(320 * dp) + scrimPx() + leanPx();
     }
     /** The section's column: the panel's width (PanelLook: Settings' Size), within what the screen leaves beside the menu */
     private int sheetWidth() {
         float dp = getResources().getDisplayMetrics().density;
         int sw = getResources().getDisplayMetrics().widthPixels;
-        return Math.max(0, Math.min(PanelLook.widthPx(Prefs.panelSize(act), dp, sw), sw - scrimPx() - (stacked() ? 0 : menuWidth())));
+        return Math.max(0, Math.min(PanelLook.widthPx(Prefs.panelSize(act), dp, sw), sw - scrimPx() - leanPx() - (stacked() ? 0 : menuWidth())));
     }
     private int drawerWidth() {
         boolean menuShows = !open || !stacked();
@@ -309,6 +322,7 @@ final class SidePanel extends FrameLayout {
         sub.setTextColor(MENU_TEXT2);
         sub.setPadding(0, Math.round(8 * dp), 0, 0);
         header.addView(sub);
+        if (skin != null) skin.header(header, title, sub);
         menu.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         GameActivity ga = act instanceof GameActivity ? (GameActivity) act : null;
         if (ga != null) {   // the game suspended (clock, graphics, threads, audio) until a tap on the screen, A / Start, or Resume here: GameActivity.pause
@@ -357,6 +371,7 @@ final class SidePanel extends FrameLayout {
         lp.setMarginStart(Math.round(12 * dp));
         lp.setMarginEnd(Math.round(12 * dp));
         menu.addView(r, lp);
+        if (skin != null) skin.menuRow(r);
         menuRows.add(r);
         menuSection.add(section);
     }
@@ -380,10 +395,13 @@ final class SidePanel extends FrameLayout {
         for (int k = 0; k < menuRows.size(); k++) {
             LinearLayout r = (LinearLayout) menuRows.get(k);
             boolean sel = k == menuSel, shows = open && menuSection.get(k) == tab;
-            ((android.graphics.drawable.GradientDrawable) r.getTag()).setColor(sel ? FOCUS : shows ? MENU_ACTIVE : 0);
-            int fg = sel ? 0xFF2A1236 : shows ? FOCUS : 0;
-            ((android.widget.ImageView) r.getChildAt(0)).setImageTintList(android.content.res.ColorStateList.valueOf(fg != 0 ? fg : MENU_TEXT2));
-            ((TextView) r.getChildAt(1)).setTextColor(fg != 0 ? fg : MENU_TEXT);
+            if (skin != null) skin.menuRow(r, sel, shows);
+            else {
+                ((android.graphics.drawable.GradientDrawable) r.getTag()).setColor(sel ? FOCUS : shows ? MENU_ACTIVE : 0);
+                int fg = sel ? 0xFF2A1236 : shows ? FOCUS : 0;
+                ((android.widget.ImageView) r.getChildAt(0)).setImageTintList(android.content.res.ColorStateList.valueOf(fg != 0 ? fg : MENU_TEXT2));
+                ((TextView) r.getChildAt(1)).setTextColor(fg != 0 ? fg : MENU_TEXT);
+            }
             r.setSelected(sel || shows);
             String label = ((TextView) r.getChildAt(1)).getText().toString();
             r.setContentDescription(shows ? label + Tx.s(R.string.game_selected) : label);
@@ -395,9 +413,11 @@ final class SidePanel extends FrameLayout {
         menuSelect(menuSel < 0 ? 0 : Math.max(0, Math.min(menuRows.size() - 1, menuSel + delta)));
     }
 
+    private AlertDialog.Builder dialog() { return skin != null ? skin.dialog() : new AlertDialog.Builder(act); }
+
     /** Stop (the menu's): asks first, the safe choice focused */
     private void stopDialog() {
-        padDialog(new AlertDialog.Builder(act).setTitle(Tx.s(R.string.game_stop_the_game_2)).setMessage(Tx.s(R.string.game_the_game_ends_unsaved_progress))
+        padDialog(dialog().setTitle(Tx.s(R.string.game_stop_the_game_2)).setMessage(Tx.s(R.string.game_the_game_ends_unsaved_progress))
                 .setPositiveButton(Tx.s(R.string.common_stop), (d, w) -> {
                     if (act instanceof GameActivity) { ((GameActivity) act).stop(); return; }   // its screen and task go, and the process with them (GameActivity.endProcess)
                     Native.note("stopped by the user"); ExitWatch.stopped(); android.os.Process.killProcess(android.os.Process.myPid());
@@ -561,6 +581,7 @@ final class SidePanel extends FrameLayout {
     /** The frame on v: a slider being adjusted gets a stronger fill and a thicker line */
     private void frame(View now) {
         if (lit != null && lit != now) lit.setForeground(null);
+        if (skin != null) { skin.focus(now, now == adjusting); lit = now; return; }
         float dp = getResources().getDisplayMetrics().density;
         boolean adj = now == adjusting;
         android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
@@ -601,6 +622,7 @@ final class SidePanel extends FrameLayout {
     private void look() {
         float dp = getResources().getDisplayMetrics().density;
         sizes();
+        if (skin != null) { skin.dress(box); return; }
         look(box, PanelLook.textScale(Prefs.panelText(act)), PanelLook.rowPx(Prefs.panelSize(act), dp));
     }
     private static void look(View v, float text, int row) {
@@ -645,6 +667,7 @@ final class SidePanel extends FrameLayout {
         h.setTypeface(Typeface.DEFAULT_BOLD);
         h.setTextSize(15);
         h.setPadding(0, Math.round(18 * getResources().getDisplayMetrics().density), 0, 0);
+        h.setAccessibilityHeading(true);
         box.addView(h);
         return h;
     }
@@ -655,6 +678,7 @@ final class SidePanel extends FrameLayout {
         n.setTextSize(12);
         n.setTextColor(MENU_TEXT2);
         box.addView(n);
+        if (skin != null) skin.dress(n);   // one that a choice adds later
         return n;
     }
 
@@ -885,7 +909,7 @@ final class SidePanel extends FrameLayout {
         layerNow = note(((GameActivity) act).layerLine());
         note(Tx.s(R.string.game_shaders_the_game_lacks_are_3));
         Button lab = row(ID_LABEL, Tx.s(R.string.game_building_shaders_label), Overlay.labelChoices()[Prefs.layerLabel(act)]);   // Off / the count / the words: takes effect at the label's next update
-        lab.setOnClickListener(v -> padDialog(new AlertDialog.Builder(act).setTitle(Tx.s(R.string.game_building_shaders_label))
+        lab.setOnClickListener(v -> padDialog(dialog().setTitle(Tx.s(R.string.game_building_shaders_label))
                 .setSingleChoiceItems(Overlay.labelChoices(), Prefs.layerLabel(act), (d, w) -> { Prefs.layerLabel(act, w); d.dismiss(); restyle(ID_LABEL); })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show()));
     }
@@ -973,7 +997,7 @@ final class SidePanel extends FrameLayout {
                 for (int k = 0; k < ps.size(); k++) labels[k] = ResPresets.itemText(ps.get(k), k == 0, ps.get(k).id.equals(recPreset));
                 if (!simple) labels[ps.size()] = Tx.s(R.string.game_advanced_for_testers_nwindow_and);
                 ResPresets.Preset cur0 = ResPresets.of(ps, Prefs.resolutionChoice(act, game()));
-                new AlertDialog.Builder(act).setTitle(Tx.s(R.string.common_resolution)).setSingleChoiceItems(labels, cur0 != null ? ps.indexOf(cur0) : simple ? -1 : ps.size(), (d, w) -> {
+                dialog().setTitle(Tx.s(R.string.common_resolution)).setSingleChoiceItems(labels, cur0 != null ? ps.indexOf(cur0) : simple ? -1 : ps.size(), (d, w) -> {
                     Prefs.resPreset(act, game(), w < ps.size() ? ps.get(w).id : ResPresets.ADVANCED);   // the game's own setting: the next start takes it too
                     if (now) applyResolution(p);
                     d.dismiss();
@@ -1005,7 +1029,7 @@ final class SidePanel extends FrameLayout {
             labels[0] = Tx.s(R.string.game_default_value, Prefs.windowName(Prefs.defaultWindow(act, game()), false));
             { Profile lp = Profile.of(game()); for (int li = 0; li < Prefs.WINDOWS.length; li++) labels[li + 1] = lp != null ? lp.windowLabel(Prefs.WINDOWS[li], Prefs.WINDOW_NAMES[li]) : Prefs.WINDOW_NAMES[li]; }   // a choice the game draws at another size says so (Profile.windowLabel)
             int checked = Prefs.ownWindow(act, game()) ? 1 + Math.max(0, java.util.Arrays.asList(Prefs.WINDOWS).indexOf(cur)) : 0;
-            new AlertDialog.Builder(act).setTitle(winTitle).setSingleChoiceItems(labels, checked, (d, w) -> {
+            dialog().setTitle(winTitle).setSingleChoiceItems(labels, checked, (d, w) -> {
                 Prefs.gameWindow(act, game(), w == 0 ? null : Prefs.WINDOWS[w - 1]);   // the game's own setting: the next start takes it too
                 if (!ps.isEmpty()) Prefs.resPreset(act, game(), ResPresets.ADVANCED);   // a window chosen under Advanced keeps Advanced
                 if (now) applyResolution(p);
@@ -1204,7 +1228,7 @@ final class SidePanel extends FrameLayout {
         android.text.SpannableStringBuilder t = new android.text.SpannableStringBuilder(label + "  ");
         int from = t.length();
         t.append(value).append("  ›");
-        t.setSpan(new android.text.style.ForegroundColorSpan(MENU_TEXT2), from, t.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        t.setSpan(new android.text.style.ForegroundColorSpan(skin != null ? skin.value() : MENU_TEXT2), from, t.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         map.setText(t);
         box.addView(map, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return map;
@@ -1228,7 +1252,7 @@ final class SidePanel extends FrameLayout {
             names[0] = Tx.s(R.string.game_automatic);
             int checked = 0;
             for (int i = 0; i < pads.size(); i++) { names[i + 1] = pads.get(i).name; if (!chosen.isEmpty() && chosen.equals(pads.get(i).key)) checked = i + 1; }
-            padDialog(new AlertDialog.Builder(act).setTitle(Tx.s(R.string.game_player_1)).setSingleChoiceItems(names, checked, (d, w) -> {
+            padDialog(dialog().setTitle(Tx.s(R.string.game_player_1)).setSingleChoiceItems(names, checked, (d, w) -> {
                 ga.choosePlayerOne(w == 0 ? "" : pads.get(w - 1).key);
                 d.dismiss();
                 restyle(ID_ONE);
