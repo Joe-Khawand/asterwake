@@ -184,6 +184,29 @@ public final class StorageScanJvmTest {
         r2.jobs.add(clean);
         StorageScan.delete(r2, List.of(new StorageScan.Item(StorageScan.Kind.GAME_DATA, clean, "", 0)));
         check(!clean.getParentFile().getParentFile().exists() && dl.isDirectory(), "a work folder with nothing else in it goes whole, never the folder it is in");
+
+        // A game with everything the app ever makes for it: after Remove game no path names it any more but its saves and the player's own files
+        String G = "0400000000007000", key2 = G + "-0-aa", now = G + "-327680-bb";
+        for (String n : new String[] {"packs/" + key2 + "/pack.tsv", "packs/" + now + "/pack.tsv", "packs/" + now + "/shaders/v-" + CUR + "/dmsh_vk.lib", "temp/" + G + "/x/pipelines.bin", "logs/" + G + "-1.log", "readiness-" + G + ".txt"})
+            put(new File(ext, n), "x");
+        for (String n : new String[] {"split.scan/" + now + "/a", "xlate/" + now + "/a", "shader-index/" + G + "/" + now + ".tsv", "gpu-leases/" + G + "/k-play", "glslc/" + G + "/k/glslc_capture/a", "generated-profiles/" + G + "/title"})
+            put(new File(nb, n), "x");
+        put(new File(files, "aoc/" + G + "/a"), "x"); put(new File(files, "auto-mode/" + G), "x"); put(new File(files, "auto-mode/" + G + ".mem"), "x"); put(new File(cache, "prepare/" + now + "/heads"), "x");
+        List<File> stay = new ArrayList<>(List.of(put(new File(ext, "saves/" + G + "/save.bin"), "SAVE"), put(new File(ext, "saves/" + G + "_device/d.bin"), "SAVE"), put(new File(ext, "save-backups/" + G + "/1/save.bin"), "SAVE"),
+                put(new File(files, "cheats/" + G + "/mine.txt"), "MINE"), put(new File(dl, "Game [" + G + "].nup"), "GAME"), put(new File(ext, "packs/" + C + "-0-aa/pack.tsv"), "OTHER")));
+        File gJob = put(new File(dl, G + "-work/327680-bb/ondevice/job.json"), "J").getParentFile();
+        put(new File(gJob, "split/a"), "x"); put(new File(gJob, "logs/split.log"), "x");
+        StorageScan.Listed gg = new StorageScan.Listed(G, stay.get(4).getPath(), new File(ext, "packs/" + now).getPath());
+        StorageScan.Roots r3 = new StorageScan.Roots(ext, files, cache, nb).save(new File(ext, "saves/" + G));
+        List<StorageScan.Item> whole = new ArrayList<>(StorageScan.gameData(r3, gg, List.of(gg)));
+        whole.addAll(StorageScan.preparation(r3, gg, List.of(gg), List.of(gJob)));
+        check(StorageScan.delete(r3, whole).problems.isEmpty(), "the whole game goes");
+        for (File f : stay) check(f.isFile() && f.length() > 0, "stays: " + f);
+        List<String> left2 = new ArrayList<>();
+        try (java.util.stream.Stream<java.nio.file.Path> all2 = Files.walk(base.toPath())) {
+            all2.filter(p -> p.toFile().isFile() && p.toString().contains(G)).filter(p -> !stay.contains(p.toFile())).forEach(p -> left2.add(p.toString()));
+        }
+        check(left2.isEmpty(), "nothing else of the game stays: " + left2);
         System.out.println("ok");
     }
 }

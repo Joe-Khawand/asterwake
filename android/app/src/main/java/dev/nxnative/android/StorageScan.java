@@ -307,7 +307,7 @@ final class StorageScan {
     private static final String[] JOB_FILES = {"split", "split.tmp", "lib", "xlate", "logs", "pack-process", "pack-process.new", "pack-process.bak", "job.json.tmp", "job.json"};
 
     /**
-     * What a preparation of g left besides its pack, for "Remove game...": the app's private results under the game's title ID (none when another listed entry has that ID), and the
+     * What a preparation of g left besides its pack, for "Remove game...": the app's private results and the packs of earlier versions under the game's title ID (none when another listed entry has that ID), and the
      * job's own files in jobs, the job folders whose job.json names this game and this game file (Ondevice.jobsOf). Not for a game that stays listed: it needs its registration.
      */
     static List<Item> preparation(Roots r, Listed g, List<Listed> listed, List<File> jobs) {
@@ -318,6 +318,12 @@ final class StorageScan {
             for (String n : new String[] {"split.scan", "xlate", "shader-index", "gpu-leases", "glslc", "generated-profiles"}) named(r, out, r.noBackup, n, g.titleId);
             named(r, out, r.cache, "prepare", g.titleId);
             named(r, out, r.files, "auto-mode", g.titleId);
+            for (File p : list(r.ext == null ? null : new File(r.ext, "packs"))) {   // of the versions before an update too: each has a pack of its own (packs/&lt;title ID&gt;-&lt;build&gt;)
+                boolean used = same(p, g.packDir);   // (gameData's)
+                for (Listed o : listed) used |= same(p, o.packDir);
+                if (!used && (p.getName().equals(g.titleId) || p.getName().startsWith(g.titleId + "-"))) add(r, out, Kind.GAME_DATA, p, r.ext);
+            }
+            add(r, out, Kind.GAME_DATA, new File(r.ext, "readiness-" + g.titleId + ".txt"), r.ext);
         }
         for (File d : jobs) {
             r.jobs.add(d);
