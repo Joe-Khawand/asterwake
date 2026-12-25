@@ -1,6 +1,8 @@
 // SDK functions which the SDK would answer through a service session. The host takes over each service's Initialize, so no session exists, and the function jumps through a null pointer
 // or aborts. Found by calling every function without a handler in an emulator (unopened.py): these are the ones a game may call. The answers are those of a console with no network, camera or pictures.
 #include "hle.h"
+void dm_sk_seterr(int e);   // hle_net.c: the calling thread's BSD error code
+enum { UN_ENETDOWN = 50 };   // FreeBSD's "network is down"
 #define TAKEN(m, note, id) HLE_FORCE(m, note, Result, id, void) { return RES_OK; }
 #define FAILS(m, note, id) HLE_FORCE(m, note, Result, id, void) { return RES_FAIL; }
 #define NOTHING(m, note, id) HLE_FORCE(m, note, uint64_t, id, void) { return 0; }   // void, false or 0
@@ -133,3 +135,46 @@ static void *web_closed(void) { static _Alignas(16) uint8_t ev[0x100]; hle_bind_
     HLE_FORCE("_ZN2nn3web" c "21TrySendContentMessageEPKcm", "web page session (cut): not sent", unsigned, h_##id##_Send, void *s, const char *b, size_t n) { (void)s; (void)b; (void)n; return 0; }
 WEB_SESSION("17OfflineWebSession", "22ShowOfflineHtmlPageArg", "26OfflineHtmlPageReturnValue", ows, 1)
 WEB_SESSION("10WebSession", "14ShowWebPageArg", "18WebPageReturnValue", ws, 0)
+
+// ---------- ssl, in the forms hle_net.c does not list: without a network there is no connection, so each fails and says 0 bytes. Names and argument order: seedds/nxnative (MIT), dm/host/hle_ssl.c ----------
+HLE_FORCE("_ZN2nn3ssl14ContextPrivate6CreateENS1_10SslVersionE", "a session of the local ssl service: succeeds offline, as Context::Create (cut)", Result, h_un_sslPrivCreate, void) { return RES_OK; }
+HLE_FORCE("nnsslContextCreate", "a session of the local ssl service: succeeds offline, as Context::Create (cut)", Result, h_un_nsslCtxCreate, void) { return RES_OK; }
+HLE_FORCE("nnsslInitializeWithConcurrencyLimit", "as nnsslInitialize: succeeds, creates no session (cut)", Result, h_un_nsslInitializeN, void) { return RES_OK; }
+#define SSL_OUT1(m, id) HLE_FORCE(m, "ssl service (cut): fails", Result, id, void *self, uint32_t *out) { (void)self; if (out) *out = 0; return RES_FAIL; }
+#define SSL_OUT2(m, id) HLE_FORCE(m, "ssl service (cut): fails", Result, id, void *self, void *b, uint32_t *out) { (void)self; (void)b; if (out) *out = 0; return RES_FAIL; }
+#define SSL_CERTS(m, id) HLE_FORCE(m, "ssl service (cut): fails", Result, id, void *self, uint32_t *size, uint32_t *count) { (void)self; if (size) *size = 0; if (count) *count = 0; return RES_FAIL; }
+#define SSL_FAILS(m, id) FAILS(m, "ssl service (cut): fails", id)
+SSL_OUT2("_ZN2nn3ssl10Connection4ReadEPcPij", h_un_sslRead) SSL_OUT2("_ZN2nn3ssl10Connection5WriteEPKcPij", h_un_sslWrite)
+SSL_OUT2("_ZN2nn3ssl10Connection11GetHostNameEPcPjj", h_un_sslGetHost) SSL_OUT2("nnsslConnectionGetHostName", h_un_nsslGetHost)
+SSL_OUT1("_ZN2nn3ssl10Connection7PendingEPi", h_un_sslPendingN) SSL_OUT1("_ZN2nn3ssl10Connection29GetNeededServerCertBufferSizeEPj", h_un_sslCertSize)
+SSL_OUT1("_ZN2nn3ssl17ConnectionPrivate12GetIoTimeoutEPj", h_un_sslGetTimeout)
+SSL_CERTS("_ZN2nn3ssl10Connection11DoHandshakeEPjS2_", h_un_sslHandshakeCerts) SSL_CERTS("_ZN2nn3ssl10Connection11DoHandshakeEPjS2_Pcj", h_un_sslHandshakeBuf)
+SSL_CERTS("nnsslConnectionDoHandshakeWithBuffer", h_un_nsslHandshakeBuf)
+SSL_FAILS("_ZN2nn3ssl10Connection19GetSocketDescriptorEPi", h_un_sslGetSock) SSL_FAILS("_ZN2nn3ssl10Connection9GetIoModeEPNS1_6IoModeE", h_un_sslGetIoMode)
+SSL_FAILS("_ZN2nn3ssl10Connection15SetVerifyOptionENS1_12VerifyOptionE", h_un_sslSetVerify) SSL_FAILS("_ZN2nn3ssl10Connection15GetVerifyOptionEPNS1_12VerifyOptionE", h_un_sslGetVerify)
+SSL_FAILS("_ZN2nn3ssl10Connection19GetSessionCacheModeEPNS1_16SessionCacheModeE", h_un_sslGetCache) SSL_FAILS("_ZN2nn3ssl17ConnectionPrivate12SetIoTimeoutEj", h_un_sslSetTimeout)
+SSL_FAILS("_ZN2nn3ssl10Connection9SetOptionENS1_10OptionTypeEb", h_un_sslSetOption) SSL_FAILS("_ZN2nn3ssl10Connection9GetOptionEPbNS1_10OptionTypeE", h_un_sslGetOption)
+SSL_FAILS("_ZN2nn3ssl10Connection19SetServerCertBufferEPcj", h_un_sslCertBuf) SSL_FAILS("_ZN2nn3ssl10Connection19GetServerCertDetailEPNS1_16ServerCertDetailEPKcj", h_un_sslCertDetail)
+SSL_FAILS("_ZN2nn3ssl10Connection13GetCipherInfoEPNS1_10CipherInfoE", h_un_sslCipher) SSL_FAILS("_ZN2nn3ssl10Connection16SetNextAlpnProtoEPKhj", h_un_sslSetAlpn)
+SSL_FAILS("_ZN2nn3ssl10Connection16GetNextAlpnProtoEPNS1_14AlpnProtoStateEPhPjj", h_un_sslGetAlpn)
+SSL_FAILS("nnsslConnectionGetSocketDescriptor", h_un_nsslGetSock) SSL_FAILS("nnsslConnectionGetIoMode", h_un_nsslGetIoMode) SSL_FAILS("nnsslConnectionGetVerifyOption", h_un_nsslGetVerify)
+SSL_FAILS("nnsslConnectionGetOption", h_un_nsslGetOption) SSL_FAILS("nnsslConnectionDoHandshake", h_un_nsslHandshake) SSL_FAILS("nnsslConnectionSetServerCertBuffer", h_un_nsslCertBuf)
+SSL_FAILS("nnsslConnectionGetServerCertDetail", h_un_nsslCertDetail) SSL_FAILS("nnsslConnectionPoll", h_un_nsslPoll) SSL_FAILS("nnsslConnectionGetContextId", h_un_nsslGetCtxId)
+HLE_FORCE("_ZN2nn3ssl10Connection7PendingEv", "ssl service (cut): -1", int, h_un_sslPending, void) { return -1; }
+
+// ---------- socket: a name look-up the game may cancel (Splatoon 2, SDK 3.4.1, by the same source): no network, so none starts and there is nothing to cancel ----------
+HLE_FORCE("_ZN2nn6socket13GetHostByNameEPKci", "cancellable name resolution (cut): NULL", void *, h_un_skHostCancel, void) { dm_sk_seterr(UN_ENETDOWN); return NULL; }
+HLE_FORCE("_ZN2nn6socket19RequestCancelHandleEv", "handle of a cancellable look-up (cut): 0", int, h_un_skCancelHandle, void) { dm_sk_seterr(UN_ENETDOWN); return 0; }
+HLE_FORCE("_ZN2nn6socket6CancelEi", "cancels a look-up (cut): none", int, h_un_skCancel, void) { dm_sk_seterr(UN_ENETDOWN); return -1; }
+HLE_FORCE("nnsocketGetHostByNameCancel", "cancellable name resolution (cut): NULL", void *, h_un_nskHostCancel, void) { return h_un_skHostCancel(); }
+HLE_FORCE("nnsocketRequestCancelHandle", "handle of a cancellable look-up (cut): 0", int, h_un_nskCancelHandle, void) { return h_un_skCancelHandle(); }
+HLE_FORCE("nnsocketCancel", "cancels a look-up (cut): none", int, h_un_nskCancel, void) { return h_un_skCancel(); }
+
+// ---------- Bluetooth accessories and friend pictures. A console without the accessory still registers for its messages (Pokémon: Let's Go and Violet, by the same source) ----------
+FAILS("_ZN2nn9bluetooth24DisconnectFromGattServerEj", "BLE disconnect (cut): no connection", h_un_btDisconnect)
+TAKEN("_ZN2nn9bluetooth33RegisterGattOperationNotificationERKNS0_17GattAttributeUuidE", "BLE notification (cut): registered, nothing arrives", h_un_btRegister)
+TAKEN("_ZN2nn9bluetooth35UnregisterGattOperationNotificationERKNS0_17GattAttributeUuidE", "BLE notification (cut)", h_un_btUnregister)
+HLE_FORCE("_ZNK2nn7friends7Profile18GetProfileImageUrlEPNS0_3UrlENS0_9ImageSizeE", "address of a profile picture: empty offline, which a game skips", Result, h_un_friendsImageUrl, const void *self, char *url) {
+    (void)self; if (url) *url = 0; return RES_OK; }
+HLE_FORCE("_ZN2nn3web23ShowOfflineHtmlPageGen0EPNS0_26OfflineHtmlPageReturnValueERKNS0_22ShowOfflineHtmlPageArgE", "a game's own web page, Switch 1 form: not shown, closed at once as with B", Result,
+          h_un_webOfflineGen0, void *rv) { LOG("[RED] web::ShowOfflineHtmlPageGen0: the page is not shown, closed as with B"); return WEB_CLOSED(rv); }

@@ -3,6 +3,7 @@
 static void *g_bound, *g_signalled;
 void hle_bind_system_event(void *ev, int autoclear) { (void)autoclear; g_bound = ev; }
 void hle_signal_system_event(void *ev) { if (ev == g_bound) g_signalled = ev; }
+static int g_sk_err; void dm_sk_seterr(int e) { g_sk_err = e; }
 static int checks, fails;
 #define CHECK(c, s) do { checks++; if (!(c)) { fails++; printf("✗ %s\n", s); } } while (0)
 int main(void) {
@@ -19,5 +20,10 @@ int main(void) {
     void *session = NULL, *ev = NULL; uint64_t size = 9;
     CHECK(h_ws_Start(&session, &ev) == RES_OK && ev && ev == g_signalled, "a web page session: its exit event is signalled, so waiting for it ends");
     CHECK(!h_ws_Needs(&session) && !h_ws_Recv(&session, &size, NULL, 0) && !size && h_ws_Wait(&session, NULL) != RES_OK, "closed, with no message");
+    uint32_t got = 9, certs = 9; CHECK(h_un_sslRead(&got, NULL, &got) != RES_OK && !got && h_un_sslPending() == -1, "a secure connection reads 0 bytes");
+    got = 9; CHECK(h_un_sslHandshakeCerts(NULL, &got, &certs) != RES_OK && !got && !certs, "no handshake, no certificates");
+    CHECK(!h_un_skHostCancel() && g_sk_err == 50 && !h_un_skCancelHandle() && h_un_skCancel() == -1, "a look-up that can be cancelled: the network is down");
+    char url[8] = "x"; CHECK(h_un_friendsImageUrl(NULL, url) == RES_OK && !*url, "a profile picture has no address");
+    static uint8_t page[0x1010]; memset(page, 7, sizeof page); CHECK(h_un_webOfflineGen0(page) == RES_OK && page[0] == 1 && !page[8] && !page[0x1008], "a Switch 1 web page is closed as with B");
     printf("unopened: %d checks, %d failed\n", checks, fails); return fails != 0;
 }
