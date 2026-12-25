@@ -532,6 +532,7 @@ DM_TEST_SWKBD_LAG_MS	diagnostic	`=<ms>` sleeps that long between the keyboard ha
 DM_TEST_TRANSFORM_FEEDBACK	test	Path to the native t_transform_feedback executable used by the Python feedback tests
 DM_TEST_UP_LEAK	diagnostic	`=1` keeps the old upload staging block instead of retiring it, as before the fix, to measure the leak
 DM_TEST_UP_LOST	diagnostic	`=<batch index>` treats that batch of uploads as dropped, to exercise the re-upload path
+DM_TEST_WINDOW	diagnostic	`=<window>[#<anything>]` (Android, with `DM_DEVTOOLS=1`, live) opens a system window over the running game through the take-over a game's own call reaches, and logs the answer as `window test: …`: `keyboard` (its text check refuses `bad` and asks about `ask`), `number`, `password`, `lines`, `error`, `code`, `controllers`, `restart` (the program starts again, with a parameter) or `program<n>` (another program of the application). The part after `#` repeats one; from the overlay or `nxctl.sh env`
 DM_THERMAL_CAP	switch	`0` turns off the thermal cap, which holds the frame step at 30 fps while iOS reports a serious or critical thermal state (on by default)
 DM_THR	diagnostic	`=1` logs each SVC (except `SleepThread`) with its first four arguments, and each `CreateThread` with entry, stack, priority and core
 DM_THRCPU	diagnostic	`=<tsv path>[,<seconds>]` writes each thread's CPU time (100% = one core) and the total every interval (default 10 s); on iOS a relative path is under `Documents`

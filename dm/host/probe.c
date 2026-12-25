@@ -548,7 +548,9 @@ static void pose_live(void) {
 }
 // DM_PROBE_LIVE=<hex offset>[?xN=<hex>][,...] (into main): each new offset gets a printing probe while the game runs, no restart (at most 6 printed hits each unless
 // DM_PROBE_LIMIT says otherwise). The same rules as DM_PROBE: function entries, never a PC-relative instruction
+void dm_window_test_live(void) __attribute__((weak));   // window_test.c; missing in the unit tests
 static void probe_live(void) {
+    if (&dm_window_test_live) dm_window_test_live();
     watch_start();
     teleport_live();
     pose_live();
@@ -576,7 +578,7 @@ static void devtools_start(void) {
     if (!devtools_on()) return;
     if (!&vka_env_gen) { LOG("[RED] dev tools: this host has no live control (vka_env_gen): DM_DEVTOOLS does nothing"); return; }
     pthread_t t; pthread_create(&t, NULL, devtools_run, NULL); pthread_detach(t);
-    LOG("dev tools on (DM_DEVTOOLS): DM_PROBE_LIVE, DM_PROBE_WATCH, DM_TELEPORT, DM_POSE_SET and DM_POSE_GET are read again at each live control change");
+    LOG("dev tools on (DM_DEVTOOLS): DM_PROBE_LIVE, DM_PROBE_WATCH, DM_TELEPORT, DM_POSE_SET, DM_POSE_GET and DM_TEST_WINDOW are read again at each live control change");
 }
 #endif
 
