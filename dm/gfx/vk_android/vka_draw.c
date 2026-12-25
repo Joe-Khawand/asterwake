@@ -27,6 +27,7 @@
 #include "vka_rplist.h"
 #include "vka_vdef.h"
 #include "vka_used.h"
+#include "vka_texlimit.h"
 #include <math.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -3321,6 +3322,20 @@ static int resolve(const prog_t *p, int st, vka_shader **out, unsigned *bad) {
     if (ps.bad & (1u << st | VKA_BAD_MISSING)) { *bad |= 1u << st | (ps.bad & VKA_BAD_MISSING); return 1; }   // (VKA_BAD_MISSING kept: not the device's cause)
     *out = ps.sh[st]; return 1;
 }
+// A draw that lacks a shader (bad) into a picture the game keeps: 1 = it waited and all its programs have their shaders now, so they are resolved again
+static int kept_wait(const vka_dstate *d, const p_set_rt *rt, int has_rt, unsigned bad) {
+    if (!(bad & VKA_BAD_MISSING) || !has_rt) return 0;
+    uint64_t vka_frame(void), f = vka_frame(); int kept = 0;
+    for (int i = 0; i < 9 && !kept; i++) {
+        const tex_t *t = i == 8 ? rt->depth : i < rt->n ? rt->color[i] : NULL; if (!t) continue;
+        vka_img *im = vka_tex_acquire(t->serial);
+        kept = !im || vktl_kept(f, im->wr_frame, im->wr_prev, im->wr_run);
+        vka_tex_drop(im);
+    }
+    if (!kept) return 0;
+    for (int st = 0; st < 5; st++) if (d->bst[st] && !vka_layer_wait(d->bst[st])) return 0;
+    return 1;
+}
 // Vertex input: an attribute per input location the vertex shader reads (Location = NVN attribute index), each from its stream; an input no attribute feeds reads the
 // default buffer (vka_vdef.h, at binding VI.zb with stride 0): (0, 0, 0, 1.0) as raw words when the attribute is absent, zeros when its format is not mapped.
 // With VK_EXT_vertex_input_dynamic_state the descriptions are set per draw, else they go into the pipeline key
@@ -4862,6 +4877,10 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     } else {
         int want_tf = d->tf_on && d->rast_discard && vka_tf_enabled();
         for (int st = 0; st < 5; st++) if (!(want_tf && st == 1) && !resolve(d->bst[st], st, &sh[st], &bad)) SKIP("draw skipped: no shader library");
+        if (kept_wait(d, rt, has_rt, bad)) {   // ponytail: vertex draws only; a mesh draw's look-ahead resolved its shaders before the pass, and a dispatch names no target
+            bad = 0; memset(sh, 0, sizeof sh);
+            for (int st = 0; st < 5; st++) if (!(want_tf && st == 1) && !resolve(d->bst[st], st, &sh[st], &bad)) SKIP("draw skipped: no shader library");
+        }
         if (bad) { COUNT_SKIP((bad & VKA_BAD_MISSING) ? VKS_ABSENT : VKS_REFUSED); SKIP_COUNT(bad); return; }   // a refused or missing shader (logged when it was made; a missing one is not the device's: vka_skipwarn.h)
         if (!sh[0]) SKIP_WHY(VKS_UNBOUND, "draw with no vertex shader bound: skipped");
         if (sh[1] && (d->bst[0] != d->bst[1] || (sh[1]->e->flags & DMSH_VK_F_MESH_PRIM) ||

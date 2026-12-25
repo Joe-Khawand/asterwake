@@ -300,6 +300,7 @@
     X(DM_VK_INSTANCE,            0, live, draw, "", 0, "1: runs of direct indexed draws that repeat one mesh and move only one vertex and one pixel uniform block by...") \
     X(DM_VK_INSTANCE_FAST,       1, live, draw, "", 0, "0: a draw joins an instanced run only through the full path (the descriptor walk), never by the fast...") \
     X(DM_VK_INTEGER_CLEARS,      1, restart, draw, "", 0, "0 restores float recording of integer colors and skips signed texture clears") \
+    X(DM_VK_KEPT_WAIT_MS,        12000, live, shader, "", 0, "0: a draw that lacks its shader is left out of a picture the game keeps too; =<ms>: how long it waits for...") \
     X(DM_VK_KGSL_FILTER,         1, restart, dev, "", 0, "0: leaves the Vulkan driver's own kernel calls as they are; with 1 the libraries the driver brings call ioctl...") \
     X(DM_VK_KGSL_PRIO,           VKS_AT_USE, restart, dev, "", 0, "1-15 / 0: the priority the Vulkan driver's kernel context asks for on an Adreno, 1 the highest; 0 leaves it to...") \
     X(DM_VK_KGSL_RECOVER,        1, restart, dev, "", 0, "0: the Vulkan driver is told of a GPU fault the kernel already recovered from, and most drivers then lose the device") \
