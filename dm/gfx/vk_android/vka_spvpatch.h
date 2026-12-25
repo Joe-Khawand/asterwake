@@ -124,6 +124,9 @@ uint32_t *vka_spv_centroid(const uint32_t *w, size_t nw, size_t *out_nw);
 // Integer results that follow from constants alone (the component of a constant buffer word in an array of records), written as those constants (vka_spvpatch.c):
 // malloc'd (*out_nw words, *folds the results that need more than constant folding), NULL when there is none
 uint32_t *vka_spv_lowbits(const uint32_t *w, size_t nw, size_t *out_nw, int *folds);
+// The words a block reads through a constant buffer's 64-bit handle (vk_android_spv.py _buffer_fns' read) at neighbouring offsets, two or more of one 16-byte window, read
+// four at a time (vka_spv_widecb.inc, DM_VK_WIDECB): the same words, no branch added. A malloc'd copy (*reads wide reads made for *calls words); NULL: nothing to join
+uint32_t *vka_spv_widecb(const uint32_t *w, size_t nw, size_t *out_nw, int *reads, int *calls);
 // The storage buffer word indices (T + 4k) >> 2 of a module as (T >> 2) + k, so that Turnip reads neighbouring words together (vka_spv_wordidx.inc, DM_VK_WORDIDX = mode):
 // the same words. A malloc'd copy (*sites indices); NULL: nothing to change
 uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *sites);

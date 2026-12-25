@@ -488,18 +488,29 @@ static VkResult VKAPI_CALL csm_rl(VkDevice d, const VkShaderModuleCreateInfo *ci
              mode == 9 ? "read the sink (diagnostic, wrong picture)" : "read through the entry kept last", mode);
     return r;
 }
+// ---------- Words of a constant buffer read through its handle, four at a time (DM_VK_WIDECB, vka_spv_widecb) ----------
+// Off until it is timed on the Thor (gpu-cost: neighbours alone did not decide it, DM_VK_WORDIDX). A patched module is a new pipeline to the driver
+static VkResult VKAPI_CALL csm_wcb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
+    size_t on = 0; int reads = 0, calls = 0; uint32_t *o = VKA_ENV("DM_VK_WIDECB", 0) && ci && ci->pCode ? vka_spv_widecb(ci->pCode, ci->codeSize / 4, &on, &reads, &calls) : NULL;
+    if (!o) return csm_rl(d, ci, a, m);
+    static _Atomic uint64_t made, words, wide; uint64_t n = atomic_fetch_add(&made, 1) + 1, c = atomic_fetch_add(&words, (uint64_t)calls) + (uint64_t)calls, r4 = atomic_fetch_add(&wide, (uint64_t)reads) + (uint64_t)reads;
+    if (!(n & (n - 1))) VLOGQ(shader, "constant buffers through handles: %llu modules read %llu words in %llu reads (DM_VK_WIDECB=0 off)", (unsigned long long)n, (unsigned long long)c, (unsigned long long)r4);
+    VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
+    VkResult r = csm_rl(d, &c2, a, m);
+    free(o); return r;
+}
 // The outermost hook: every module the host makes is counted (vka_shader_mod_stats), a pixel module's twin with it as one
 static _Atomic uint64_t g_mod_made, g_mod_freed;
 // ---------- Compute shaders whose workgroups wait for one another (DM_VK_FAIR, vka_spv_fair) ----------
 // On by default for Turnip, the driver that reads the request; DM_VK_FAIR=0 leaves every module as it is. A patched module is a new pipeline to the driver
 static VkResult VKAPI_CALL csm_fair_(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     size_t on = 0; uint32_t *o = V.driver_id == VK_DRIVER_ID_MESA_TURNIP && VKA_ENV("DM_VK_FAIR", 1) && ci && ci->pCode ? vka_spv_fair(ci->pCode, ci->codeSize / 4, &on) : NULL;
-    if (!o) return csm_rl(d, ci, a, m);
+    if (!o) return csm_wcb(d, ci, a, m);
     static _Atomic uint64_t made;
     uint64_t n = atomic_fetch_add(&made, 1) + 1;
     if (!(n & (n - 1))) VLOGQ(shader, "fair scheduling: %llu compute modules wait on other workgroups and ask for it (DM_VK_FAIR=0 off)", (unsigned long long)n);
     VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
-    VkResult r = csm_rl(d, &c2, a, m);
+    VkResult r = csm_wcb(d, &c2, a, m);
     free(o); return r;
 }
 // ---------- Half floats rounded as the consoles round them (DM_VK_HALF_EVEN, vka_spv_half_even) ----------
