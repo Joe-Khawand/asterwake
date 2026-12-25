@@ -64,6 +64,7 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_condvar
 	$(B)/t_arbitrate_lock
 	$(B)/t_thread_answers
+	$(B)/t_thread_regs
 	$(B)/t_condvar_old
 	$(B)/t_pollwait
 	$(B)/t_preempt
@@ -424,6 +425,9 @@ $(B)/t_err: t_err.c t_err_stub.c ../hle_err.c ../hle.h ../dm.h ../front.h $(GAME
 run: $(B)/t_friends
 $(B)/t_friends: t_friends.c ../hle_friends.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_friends.c
+run: $(B)/t_thread_regs
+$(B)/t_thread_regs: t_thread_regs.c ../entry.S | $(B)
+	$(CLANG) -O1 -Wall -Werror -o $@ t_thread_regs.c ../entry.S
 run: $(B)/t_thread_answers
 $(B)/t_thread_answers: t_thread_answers.c t_condvar_stub.c ../hle_thread.c ../thread.c ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -DDM_TEST_THREAD_ENTER -DDM_TEST_REAL_THREAD -I.. $(GINC) -o $@ t_thread_answers.c t_condvar_stub.c ../thread.c
