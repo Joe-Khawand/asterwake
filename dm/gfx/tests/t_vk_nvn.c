@@ -629,6 +629,12 @@ static void g_texahead(void) {   // (sizes, not texels: SwiftShader does not unp
         uint32_t bc = pooled(NVN_FORMAT_RGB_DXT1, 1), raw = pooled(NVN_FORMAT_RGBA16F, 1);
         T((bc == 64) == on, "a new block-compressed texture at its first read, switch %d: width %u", on, bc); T(raw != 64, "a new plain texture at its first read, switch %d: width %u, made by the read as before", on, raw);
     }
+    // A game that registers block-compressed textures all the time and reads next to none through the pool: a trial's worth is made, not all; one read later the next is made ahead again
+    extern uint64_t vka_n_ahead; uint64_t was = vka_n_ahead; setenv("DM_VK_TEX_AHEAD", "1", 1); nxhost_env_changed();
+    for (int k = 0; k < 300; k++) { handle(TEX(NVN_FORMAT_RGB_DXT1, .w = 64, .h = 64), NULL, nearest()); if (k % 10 == 9) { begin(); barrier(); submit(); } }
+    T(vka_n_ahead - was <= 80, "300 textures registered and never read: %d made", (int)(vka_n_ahead - was));
+    w = pooled(NVN_FORMAT_RGB_DXT1, 4); T(w == 64, "a texture past the trial: width %u in the fourth job", w);
+    w = pooled(NVN_FORMAT_RGB_DXT1, 1); T(w == 64, "a new texture once one was read: width %u at its first read", w);
     unsetenv("DM_VK_TEX_AHEAD"); nxhost_env_changed();
 }
 static void g_firstreport(void) {   // samples passed reported with no reset before it (so it runs before any other group): the difference of two reports is what was drawn between them
