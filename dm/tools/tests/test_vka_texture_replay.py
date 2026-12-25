@@ -545,7 +545,8 @@ static unsigned common=2;
 #define dense_floor(d,l,b) (b)
 #define redirty_ids(i) (invalidations++)
 #define vka_rp_cb() VK_NULL_HANDLE
-#define vka_rp_prep_fence() 7
+static uint64_t prep_fence=7;
+#define vka_rp_prep_fence() prep_fence
 #define vka_rp_fence() 9
 #define vka_up_on() 0
 #define vka_up_begin() VK_NULL_HANDLE
@@ -614,7 +615,9 @@ int main(int argc,char **argv) {
         fail=1; fail_at=count+1; stamp++;
         sparse_refresh(&im0,(VkCommandBuffer)1,1);
         assert(im0.vretry && !im0.vmins && invalidations==4 && !notes);
-        fail=0; sparse_refresh(&im0,(VkCommandBuffer)1,1);
+        fail=0; prep_fence=6; sparse_refresh(&im0,(VkCommandBuffer)1,1);
+        assert(im0.swap_fence==6); // the retry fills what the failed upload left empty
+        im0.swap_fence=0; prep_fence=7;
         assert(!im0.vretry && im0.vmins && !im0.vmins[1] && invalidations==5 && notes==1);
         assert(!im0.swap_fence);
         common=0; present[0]=present[1]=7; before=checks;
@@ -624,7 +627,7 @@ int main(int argc,char **argv) {
         common=2; im0.base=im0.bfloor=2; im0.bneed=100; im0.levels=1;
         present[1]=4; gen++;
         sparse_refresh(&im0,(VkCommandBuffer)1,1);
-        assert(!im0.swap_fence); // coarser ones are filled already
+        assert(im0.swap_fence==7); // coarser again: the wait for the finer levels still stands
         assert(sparse_need(&im0)==100 && invalidations==7);
         present[0]=6; gen++;
         sparse_refresh(&im0,(VkCommandBuffer)1,1);
