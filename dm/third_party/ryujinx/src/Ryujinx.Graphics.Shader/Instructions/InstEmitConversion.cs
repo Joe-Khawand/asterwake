@@ -200,6 +200,13 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             srcB = context.FPSaturate(srcB, saturate, dstType.ToInstFPType());
 
+            // Narrowed to a half, bits 39 to 40 say which way: 1 down, 2 up, 3 towards zero
+            if (srcType == DstFmt.F32 && dstType == DstFmt.F16 && ((int)roundingMode & 3) != 0)
+            {
+                context.Copy(GetDest(rd), APackHalf(context, srcB, (int)roundingMode & 3));
+                return;
+            }
+
             WriteFP(context, dstType, srcB, rd, roundedHalf);
 
             // TODO: CC.
