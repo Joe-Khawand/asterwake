@@ -124,6 +124,8 @@ static void t_touch(void) {
 #undef SHOWN
     g_touch_size = 0; unlink(p); unsetenv("DM_AUTO_FILE");
     reset(); g_in_hand = 0; dm_oe_linked(); CHECK(g_opmode == 1, "a game that does not ask for the panel starts docked");
+    setenv("DM_START_IN_HAND", "1", 1); dm_oe_linked(); CHECK(g_opmode == 0 && dm_sizemode() == 1, "a version known to need touch: in hand, at the docked size");
+    reset(); g_in_hand = 0; setenv("DM_AUTO_MODE", "sharp", 1); dm_oe_linked(); CHECK(g_opmode == 1, "the player's Sharp wins over it"); unsetenv("DM_AUTO_MODE"); unsetenv("DM_START_IN_HAND"); reset(); g_in_hand = 0;
     t_panel = 1; dm_oe_linked(); CHECK(g_opmode == 0 && dm_sizemode() == 1 && h_oe_GetPerfMode() == 1, "one that does: in hand, at the docked size");
     reset(); g_in_hand = 0; setenv("DM_OPMODE", "1", 1); dm_oe_linked(); CHECK(g_opmode == 1, "the player's Docked stays"); unsetenv("DM_OPMODE");
     setenv("DM_AUTO_MODE", "sharp", 1); dm_oe_linked(); CHECK(g_opmode == 1, "and Sharp"); unsetenv("DM_AUTO_MODE"); t_panel = 0; g_touch_known = -1; reset();
@@ -328,6 +330,8 @@ int main(void) {
       unlink(f); full = 1536 * 864; small = 1920 * 1080; SESSION(1, 5); CHECK(IS_FULL(), "Fast draws a large scene (Kirby Air Riders): Sharp next"); SESSION(1, 90); CHECK(IS_FULL(), "Sharp draws less: kept");
       unlink(f); full = 2560 * 1440; SESSION(1, 5); CHECK(IS_FULL(), "Sharp seen once"); SESSION(1, 5); CHECK(IS_SMALL(), "Sharp draws more: Fast"); SESSION(1, 5); CHECK(IS_SMALL(), "for good");
       unlink(f); full = 768 * 432; small = 640 * 360; SESSION(1, 5); SESSION(1, 90); CHECK(IS_FULL(), "small already (PRAGMATA): Sharp");
+      unlink(f); full = 1536 * 864; small = 1920 * 1080; setenv("DM_AUTO_SIZES", "1327104/2073600", 1); START(); CHECK(IS_FULL(), "sizes known before (Kirby Air Riders): Sharp from the first start"); SESSION(1, 5); CHECK(IS_FULL(), "and it stays");
+      unlink(f); setenv("DM_AUTO_MODE", "fast", 1); START(); CHECK(IS_SMALL(), "the player's Fast wins over them"); setenv("DM_AUTO_MODE", "1", 1); setenv("DM_AUTO_SIZES", "a/b", 1); START(); CHECK(IS_SMALL(), "a broken line counts as none"); unsetenv("DM_AUTO_SIZES");
       // The player's own choice, the launcher's file, notes of other builds
       setenv("DM_AUTO_MODE", "fast", 1); SESSION(60, 5); CHECK(IS_SMALL() && dm_auto_hold() == 1, "the player's Fast wins"); full = 1536 * 864; small = 960 * 540; unlink(f); setenv("DM_AUTO_MODE", "sharp", 1); SESSION(60, 90);
       CHECK(IS_FULL() && dm_auto_hold() == 1 && !dm_auto_hold_judge(0, 0) && access(f, F_OK), "the player's Sharp too, at any speed"); setenv("DM_AUTO_MODE", "1", 1);

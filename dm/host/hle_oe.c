@@ -29,7 +29,11 @@ static FILE *auto_open(const char *mode) {
     const char *f = getenv("DM_AUTO_FILE"), *t = getenv("DM_TEMP"); FILE *o = f && *f ? fopen(f, mode) : NULL; char p[1100];
     return o ? o : t && *t && snprintf(p, sizeof p, "%s/auto-mode", t) < (int)sizeof p ? fopen(p, mode) : NULL;   // (read there too: the note of a build before DM_AUTO_FILE)
 }
-static int auto_note(oa_size *k) {   // what earlier starts learned: the sizes; the hold (held without a note)
+static void auto_sizes(oa_size *k) {   // a version whose sizes are known (DM_AUTO_SIZES=<Sharp>/<Fast> scene pixels, the launcher's VersionExtras): as if both had been seen
+    const char *e = getenv("DM_AUTO_SIZES"); long a, b; char x;
+    if (e && !k->px[0] && !k->px[1] && sscanf(e, "%ld/%ld%c", &a, &b, &x) == 2 && a > 0 && b > 0) k->px[0] = a, k->px[1] = b;
+}
+static int auto_read(oa_size *k) {   // what earlier starts learned: the sizes; the hold (held without a note)
     *k = (oa_size){0}; FILE *f = auto_open("re"); if (!f) return 1;
     int s = 0, h = 1; oa_size v = {0};
     int n = fscanf(f, "%d %d %*d %*d %ld %ld %d %d", &s, &h, &v.px[0], &v.px[1], &v.n, &v.tight); fclose(f);
@@ -40,6 +44,7 @@ static int auto_note(oa_size *k) {   // what earlier starts learned: the sizes; 
 #ifndef OE_SWITCH2
 #define OE_SWITCH2 (!strncmp(DM_GAME_ID, "04", 2))   // a Switch 2 title ID
 #endif
+static int auto_note(oa_size *k) { int h = auto_read(k); auto_sizes(k); return h; }
 static int auto_keep(int hold, const oa_size *k) {
     FILE *f = auto_open("we"); if (!f) return 0;
     fprintf(f, "7 %d %d %d %ld %ld %d %d\n", hold, oa_next(k, OE_SWITCH2), oa_room(k), k->px[0], k->px[1], k->n, k->tight); return !fclose(f);
@@ -72,6 +77,11 @@ void dm_oe_linked(void) {
     if (touch_start()) {
         g_in_hand = 1; g_opmode = 0;
         LOG("oe: the game was played by touch at the docked picture size before: it starts in handheld mode"); return;
+    }
+    const char *e = getenv("DM_START_IN_HAND");   // a version known to need the touch screen (the launcher's VersionExtras)
+    if (e && *e == '1') {
+        g_in_hand = 1; g_opmode = 0;
+        LOG("oe: this version of the game is played by touch: it starts in handheld mode at the docked picture size (DM_START_IN_HAND)"); return;
     }
     if (!dm_game_imports("_ZN2nn2vi32GetDefaultDisplayPanelIdentifier")) return;
     g_in_hand = 1; g_opmode = 0;

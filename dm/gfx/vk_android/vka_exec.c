@@ -3362,6 +3362,7 @@ static void dlss_eval(const p_dlss *o) {
     static int fsr3_valid;
     int previous_fsr3 = fsr3_valid;
     fsr3_valid = 0;
+    vka_dlss_ran();
     int mode = VKA_ENV("DM_VK_DLSS", 4);
     if (mode <= 0) return;
     const tex_t *ct = o->tex[DLSS_COLOR], *ot = o->tex[DLSS_OUTPUT];
