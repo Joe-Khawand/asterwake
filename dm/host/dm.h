@@ -187,6 +187,7 @@ int gate_obs_present(int id);
 uint64_t now_ns(void);
 void dm_fs_time(uint64_t *open_ns, uint64_t *read_ns, uint64_t *read_bytes);   // cumulative host time in open / pread for the game, all threads (hle_fs.c)
 int dm_guest_pinned(int *tid, int *core, int *prio, int cap);   // the running game threads allowed on one Switch core only: their OS thread ids, that core and their Switch priority (hle_thread.c); returns how many
+void dm_lead_locks(int prio);   // game threads of Switch core 0 alone with this priority or better lend their place to the owner of a lock they wait for (hle_thread.c); -1: off
 void dm_qos_edges(const char *e);   // DM_QOS_EDGES while the game runs (hle_thread.c)
 int dm_guest_wait_take(uint64_t *total_ns, uint64_t *max_ns, uint64_t *sleep_ns, uint64_t *native_ns, char *what, size_t n);   // this thread's guest waits since its last call: in all, the longest (and what ended it), SleepThread's sleeps, native HLE waits; 0 = not a guest thread (hle_thread.c)
 uint64_t guest_ns(void);              // Guest clock (hle_os.c; does not advance while frozen, guest_clock_freeze)

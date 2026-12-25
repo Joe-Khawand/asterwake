@@ -44,6 +44,14 @@ class Policy(unittest.TestCase):
         out = self.run_on(*(f'resume {args}' for args, _ in cases))
         self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
 
+    def test_a_step_a_game_stopped_gives_its_memory_back(self):   # reason, RssAnon and VmSwap in kB, a layer build running
+        out = self.run_on('ends play 1833000 22000 0', 'ends play 60000 47000 0', 'ends play 380000 40000 0', 'ends battery 1833000 22000 0', 'ends play 1833000 22000 1')
+        self.assertEqual(out[:-1], ['1855000 true', '107000 false', '420000 true', '1855000 false', '1855000 false'])
+        src = SERVICE.read_text(encoding='utf-8')
+        end = src[src.index('private void endForPlay('):]
+        self.assertLess(end.index('save(j, true)'), end.index('killProcess'))   # the job is on the storage as waiting before the process ends
+        self.assertIn('restartWithQueue() != START_STICKY) return;', end[:end.index('killProcess')])
+
     def test_a_charging_job_goes_on_only_after_the_time_limit(self):   # API level, state, reason. "running": Android ended the process in the middle of such a job
         cases = [('35 paused timeout', True), ('37 paused refused', True), ('37 running -', True), ('34 paused refused', False), ('33 running -', False),
                  ('37 paused user', False), ('37 paused battery', False), ('37 done -', False), ('37 failed -', False)]

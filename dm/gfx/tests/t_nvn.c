@@ -524,6 +524,9 @@ static void device_handle_queries(void) {
     EXPECT("Switch 2 device with ray tracing", 1, !!device_wants_ray_tracing(0x220, 1));
     EXPECT("Ocarina of Time's flags: none", 0, !!device_wants_ray_tracing(0x20, 1));
     EXPECT("the bit on a Switch 1 device: none", 0, !!device_wants_ray_tracing(0x220, 0));
+    EXPECT("Mario Kart World's flags: the Switch 2's tile order", 1, !!device_gob_switch2(0, 1));
+    EXPECT("Metroid Prime 4's flags: the Switch 1's, its textures are the Switch version's", 0, !!device_gob_switch2(0x10000, 1));
+    EXPECT("a Switch 1 device: the Switch 1's", 0, !!device_gob_switch2(0, 0));
 
     const NVNbufferAddress address = 0x123456789ab00ULL;
     EXPECT("empty range preserves address", 0x123456789ab0ULL, handle(&dev, address, 0));
@@ -1659,7 +1662,7 @@ int main(void) {
             NVNvertexStreamState vs4[4]; for (int i = 0; i < 4; i++) { P(nvnVertexStreamStateSetDefaults)(&vs4[i]); P(nvnVertexStreamStateSetStride)(&vs4[i], 12 + 4 * i); P(nvnVertexStreamStateSetDivisor)(&vs4[i], i == 3 ? 2 : 0); }
             for (int k = 0; k < 8; k++) {
                 P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2);
-                int sw2 = nvn_gob_switch2;
+                int sw2 = g_nvn2_calls;
                 switch (k) {
                 case 0: P(nvnCommandBufferDrawElements)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_INT, 36, 0x7f0000010000); break;
                 case 1: P(nvnCommandBufferDrawArrays)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 9, 70000); break;
@@ -1667,7 +1670,7 @@ int main(void) {
                 case 3: P(nvnCommandBufferDrawArraysInstanced)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, 1, 3, 100000, 7); break;
                 case 4: P(nvnCommandBufferDrawElementsInstanced)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 6, 0x10000, 0, 0, 2); break;
                 case 5: P(nvnCommandBufferBindVertexStreamState)(&c2, 4, vs4); break;
-                case 6: nvn_gob_switch2 = 1; P(nvnCommandBufferBindTexture)(&c2, NVN_SHADER_STAGE_FRAGMENT, 3, (NVNtextureHandle)(0x1ff00000u | 1234)); nvn_gob_switch2 = sw2; break;
+                case 6: g_nvn2_calls = 1; P(nvnCommandBufferBindTexture)(&c2, NVN_SHADER_STAGE_FRAGMENT, 3, (NVNtextureHandle)(0x1ff00000u | 1234)); g_nvn2_calls = sw2; break;
                 case 7: P(nvnCommandBufferBindStorageBuffer)(&c2, NVN_SHADER_STAGE_FRAGMENT, 5, 0x7f0000020000, 1 << 20); break;
                 }
                 size_t used = P(nvnCommandBufferGetCommandMemoryUsed)(&c2); P(nvnCommandBufferEndRecording)(&c2);

@@ -46,7 +46,7 @@ static void slot_done(unsigned i) {   // the GPU is done with slot i's submissio
     for (int p = 0; p < g_slot[i].nx; p++) vksh_give(&g_part_free, (uint64_t)(uintptr_t)g_slot[i].x[p]);
     g_slot[i].nx = g_slot[i].sent = 0; vka_draw_slot_done(i);
 }
-static int g_chunk_draws = -1, g_nx; static uint64_t g_chunk_d0;   // chunk(): draws a part, parts this submission, draws at its part's start
+static int g_chunk_draws = -1, g_nx; static uint64_t g_chunk_d0, g_chunk_j0; extern uint64_t vka_n_jobs;   // chunk(): draws a part, parts this submission, draws at its part's start
 static int g_copy_fmt, g_copy_slices;
 static VkCommandPool g_pool;
 static VkCommandBuffer g_cb;   // the submission being recorded (NULL without a device)
@@ -1189,7 +1189,7 @@ void vka_rp_sub_begin(void) {
     g_copy_slices = VKA_ENV("DM_VK_COPY_SLICES", 1);
     { void vka_pso_pause(int on); vka_pso_pause(0); }   // the game submits: resumed (mtl_drain paused the pipeline threads)
     g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 600);   // live: from the next submission
-    g_nx = 0; g_chunk_d0 = g_stat_draws;
+    g_nx = 0; g_chunk_d0 = g_stat_draws; g_chunk_j0 = vka_n_jobs;
     g_t_begin += now_ns() - tb0;
 }
 
@@ -1948,7 +1948,7 @@ static void chunk(void) {
     g_cb = next; vka_gbar_cb(g_cb);
     vka_draw_cb_switch(g_cb); vka_gp_part(g_cb);
     vka_crumb(g_cb, CR_PART_BEGIN, 0);
-    g_chunk_d0 = g_stat_draws; g_n_chunks++;
+    g_chunk_d0 = g_stat_draws; g_chunk_j0 = vka_n_jobs; g_n_chunks++;
 }
 void vka_part_split(void) { if (g_cb) chunk(); }   // the work recorded so far goes to the GPU as a part of its own (vka_draw.c rp_begin, DM_VK_IND_PEEK=4); no pass may be open
 // DM_VK_CHUNK_PASS=n (live; default 600, 0 = off): a pass that has had n draws in the part in progress is also ended there and the part submitted; the next draw opens it again over the
@@ -1977,7 +1977,10 @@ static inline void chunk_check(void) {
     if (!g_cb || g_nx >= NCHUNK) return;   // no part left: chunk() would do nothing and leave the draw count, so every later draw would end its pass
     uint64_t in = g_stat_draws - g_chunk_d0;
     if (g_chunk_draws > 0 && in >= (uint64_t)g_chunk_draws && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end(); chunk(); return; }
-    if (vkchunk_ask(VKA_ENV("DM_VK_CHUNK_IDLE", 96), in, g_nx, NCHUNK) && vka_rp_split_ok(&S.rt, S.has_rt) && chunk_gpu_idle()) { vka_rp_end(); chunk(); return; }
+    // DM_VK_CHUNK_FIRST=n (live, default 0 = as every part): the submission's first part needs n draws and dispatches, not DM_VK_CHUNK_IDLE's draws: nothing of the submission is handed over
+    // yet, so all of its recording is the GPU's wait (Kirby Air Riders, 2026-12-25: idle for 7 ms of a 41 ms frame, with a frame's jobs recorded before its first draws)
+    int idle = VKA_ENV("DM_VK_CHUNK_IDLE", 96), first = g_nx || idle <= 0 ? 0 : VKA_ENV("DM_VK_CHUNK_FIRST", 0);
+    if (vkchunk_ask(first > 0 ? first : idle, in + (first > 0 ? vka_n_jobs - g_chunk_j0 : 0), g_nx, NCHUNK) && vka_rp_split_ok(&S.rt, S.has_rt) && chunk_gpu_idle()) { vka_rp_end(); chunk(); return; }
     int cp = VKA_ENV("DM_VK_CHUNK_PASS", 600);
     if (cp > 0 && in >= (uint64_t)cp && vka_rp_open_for(&S.rt, S.has_rt)) {
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);
@@ -3362,6 +3365,7 @@ static void dlss_eval(const p_dlss *o) {
     static int fsr3_valid;
     int previous_fsr3 = fsr3_valid;
     fsr3_valid = 0;
+    vka_dlss_ran();
     int mode = VKA_ENV("DM_VK_DLSS", 4);
     if (mode <= 0) return;
     const tex_t *ct = o->tex[DLSS_COLOR], *ot = o->tex[DLSS_OUTPUT];
@@ -4083,7 +4087,7 @@ static void engine_cond(const p_render_cond *rc) {
     if (rc->pad == NVN_COND_COMPUTE) S.cs_skip = skip;
     else if (rc->pad == NVN_COND_COPY) S.copy_skip = skip;
 }
-static int compute_skipped(void) { return nvn_gob_switch2 ? S.cs_skip : S.rc_skip; }
+static int compute_skipped(void) { return vka_nvn2() ? S.cs_skip : S.rc_skip; }
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
         if (g_cb && vka_hung()) abandon_recording();

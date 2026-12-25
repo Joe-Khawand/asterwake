@@ -126,6 +126,7 @@ int vka_worker_on(void) {
 // on all cores)
 // DM_VK_LEAD_NICE=<n> (default -14, 0 = off): the game's threads pinned to Switch core 0 at the main thread's priority or better get this nice value, ahead of the workers of the other cores (they all have -4). On a console
 // each of them has its core at once; here they queue for a few fast cores, and the one on core 0 is the one the others build on (the main thread, the first worker of a job system)
+// DM_VK_LEAD_LOCK=0 (default 1): without that a lead thread that waits for a lock no longer lends its place to the lock's owner (hle_thread.c 0x1A)
 #include <sched.h>
 #include <dirent.h>
 #include <errno.h>
@@ -178,26 +179,28 @@ static uint64_t lead_cpu(int tid) {   // the processor time of one thread of thi
     struct timespec t; return clock_gettime((clockid_t)(~(unsigned)tid << 3 | 6), &t) ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
 }
 static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
-    static struct lead { int tid, was, on, seen; uint64_t cpu, t; } had[AFF_THREADS]; static int nhad;
+    static struct lead { int tid, was, on, seen; uint64_t cpu, t; } had[AFF_THREADS]; static int nhad, set;   // set: the value given at the last look
     int tid[AFF_THREADS], core[AFF_THREADS], prio[AFF_THREADS], n = nice ? dm_guest_pinned(tid, core, prio, AFF_THREADS) : 0, lead = 0, busy = 0, ln = 0; char shares[160] = "";
     for (int k = 0; k < nhad; k++) had[k].seen = 0;
     for (int i = 0; i < n; i++) {
         if (core[i] || prio[i] > LEAD_PRIO) continue;
         int k = 0; while (k < nhad && had[k].tid != tid[i]) k++;
         errno = 0; int now = getpriority(PRIO_PROCESS, (id_t)tid[i]); uint64_t c = lead_cpu(tid[i]), t = wns(); if (errno) continue;
-        if (k == nhad) { if (nhad == AFF_THREADS) break; had[nhad++] = (struct lead){.tid = tid[i], .was = now, .cpu = c, .t = t, .seen = 1}; continue; }   // its share is known at the next look
+        int lent = now == nice + 1;   // the owner of a lock another lead thread waits for (hle_thread.c 0x1A), for the moment: not its own value
+        if (k == nhad) { if (lent) continue;  if (nhad == AFF_THREADS) break; had[nhad++] = (struct lead){.tid = tid[i], .was = now, .cpu = c, .t = t, .seen = 1}; continue; }   // its share is known at the next look
         struct lead *h = &had[k]; double share = t > h->t ? (double)(c - h->cpu) / (double)(t - h->t) : 0; h->seen = 1; h->cpu = c; h->t = t;
         int on = share < (h->on ? 0.5 : 0.34);
         if (ln < (int)sizeof shares - 24) ln += snprintf(shares + ln, sizeof shares - (size_t)ln, " %d %.0f %%%s", h->tid, 100 * share, on ? "" : "!");
         if (on != h->on && !on) busy++;
-        if (on ? now != nice : h->on) setpriority(PRIO_PROCESS, (id_t)h->tid, on ? nice : h->was); else if (!on) h->was = now;
+        if (on ? now != nice : h->on) setpriority(PRIO_PROCESS, (id_t)h->tid, on ? nice : h->was); else if (!on && !lent) h->was = now;
         h->on = on; lead += on;
     }
     for (int k = 0; k < nhad;) {   // switched off, ended, or moved to another core or priority by the game
         if (had[k].seen) { k++; continue; }
-        errno = 0; if (had[k].on && getpriority(PRIO_PROCESS, (id_t)had[k].tid) < 0 && !errno) setpriority(PRIO_PROCESS, (id_t)had[k].tid, had[k].was);
+        errno = 0; if (had[k].on && getpriority(PRIO_PROCESS, (id_t)had[k].tid) == set && !errno) setpriority(PRIO_PROCESS, (id_t)had[k].tid, had[k].was);
         had[k] = had[--nhad];
     }
+    set = nice;
     static unsigned looks; DIR *d = nice && !(looks++ & 7) ? opendir("/proc/self/task") : NULL; struct dirent *e;   // a host thread made by a lead thread inherits its nice value
     while (d && (e = readdir(d))) {
         int t = atoi(e->d_name), k = 0; if (t <= 0) continue;
@@ -222,6 +225,7 @@ static void aff_check(void) {
     static uint32_t e_gen; uint32_t g = atomic_load(&vka_env_gen);   // DM_QOS_EDGES may be set while the game runs
     if (e_gen != g) { char e[32]; e_gen = g; dm_qos_edges(vka_env_str("DM_QOS_EDGES", e, sizeof e) ? e : NULL); }
     if (p < -20 || p > 0) p = 0;
+    static int k_was; int k = p && VKA_ENV("DM_VK_LEAD_LOCK", 1); if (k != k_was) { k_was = k; dm_lead_locks(k ? LEAD_PRIO : -1); }
     if (p != p_was || (p && wns() - p_t > 1000000000ull)) { lead_nice(p, p != p_was); p_was = p; p_t = wns(); }   // again each second: threads the game starts later, and what else sets a priority
 }
 // ---------- Queue dependencies (vka_qsched.h), on the worker thread ----------

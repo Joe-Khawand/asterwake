@@ -75,7 +75,7 @@ class ProfileOptionsJvm(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             stub = Path(d) / 'BuildConfig.java'
             stub.write_text(STUB)
-            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(WORDS), str(SRC.with_name('Frontend.java')), str(SRC), str(SRC.with_name('Streams.java')), str(TEST), str(stub)],
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(WORDS), str(SRC.with_name('Frontend.java')), str(SRC), str(SRC.with_name('VersionExtras.java')), str(SRC.with_name('Streams.java')), str(TEST), str(stub)],
                            check=True, capture_output=True, text=True)
             r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.ProfileOptionsJvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)

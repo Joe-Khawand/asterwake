@@ -38,6 +38,7 @@ DM_AUDIO_VOLUME	internal	Audio			text			both						the launcher sets it from the 
 DM_AUDREN_TRACE	developer	Diagnostics			text			both							
 DM_AUTO_FILE	internal	Diagnostics			text			both						the launcher's own path	
 DM_AUTO_MODE	developer	Game			text			both							
+DM_AUTO_SIZES	developer	Game			text			both							
 DM_AV1_DAV1D	developer	Diagnostics			text			both							
 DM_AV1_DAV1D_FP	developer	Game			text			both							
 DM_AV1_MC_FAIL	developer	Diagnostics			text			both							
@@ -513,6 +514,7 @@ DM_SPLIT_SPILL	developer	Diagnostics			text			both
 DM_SPLIT_TARGETED	developer	Packing			text			both							
 DM_SPLIT_VOLUME	developer	Diagnostics			text			both							
 DM_STALL_DUMP	developer	Diagnostics			text			both							
+DM_START_IN_HAND	developer	Game			text			both							
 DM_STEADY_LEGACY	developer	Game			text			both							
 DM_SVC	developer	Diagnostics			text			both							
 DM_SYMCHECK	developer	Diagnostics			text			both							
@@ -583,6 +585,7 @@ DM_VK_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only
 DM_VK_CB_RELEASE	developer	Diagnostics			text			both							
 DM_VK_CENTROID	developer	Graphics			text			both							
 DM_VK_CHUNK	advanced	Performance	Submission part size	the GPU waits while a long frame is recorded (smaller parts start it sooner)	number	0..2000 draws|96,300,600	600 draws (0: the whole frame at once)	both					slow;fps		
+DM_VK_CHUNK_FIRST	developer	Performance			text			both							
 DM_VK_CHUNK_IDLE	developer	Performance			text			both							
 DM_VK_CHUNK_PASS	developer	Graphics			text			both							
 DM_VK_CLASSIC_RP	advanced	Performance	Classic render passes		toggle			game		Game settings > Older drawing method					
@@ -750,6 +753,7 @@ DM_VK_ID_LOG_N	developer	Diagnostics			text			both
 DM_VK_IMGMEM	developer	Memory			text			both							
 DM_VK_IMGMEM_BLOCK_MB	developer	Memory			text			both							
 DM_VK_IMGMEM_FIT	developer	Memory			text			both							
+DM_VK_IMGMEM_HOLE_MB	developer	Memory			text			both							
 DM_VK_IMGMEM_READY	developer	Memory			text			both							
 DM_VK_IMGMEM_SPLIT	developer	Memory			text			both							
 DM_VK_IMG_AGE	developer	Memory			text			both							
@@ -804,6 +808,7 @@ DM_VK_LAYER	advanced	Graphics	Shaders while playing		toggle			game		Game setting
 DM_VK_LAYER_DIR	internal	Graphics			text			both						set by the launcher	
 DM_VK_LAYER_DROP	developer	Graphics			text			both							
 DM_VK_LC_GLOBAL	developer	Graphics			text			both							
+DM_VK_LEAD_LOCK	developer	Performance			text			both							
 DM_VK_LEAD_NICE	developer	Performance			text			both							
 DM_VK_LEVEL_SHARE	developer	Graphics			text			both							
 DM_VK_LOAD_SINK	developer	Graphics			text			both							

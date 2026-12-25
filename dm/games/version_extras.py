@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""The optional extras of exact game versions, for a game that runs without its profile: choices only one build can have (a render size its code has a place for, a shape its own
+engine draws, a 4:3 layout made for it). Made from the games' profiles into the two files that need them, so a choice is written down once:
+
+  dm/tools/version_gates.py                                         the rewriter's gates, by module build ID (patch_nso.py, without the games' own patches)
+  android/app/src/main/java/dev/nxnative/android/VersionExtras.java the launcher's choices, by main build ID (its table, between the two marks)
+
+The host's own rows are game.py's generic-header (with_extras). Every one of them does nothing until the player picks it; only how a version starts (start) is there by itself.
+
+Usage: version_extras.py [--check]     writes both files; --check: exit 1 when one is not what the profiles give (dm/tools/tests/test_version_extras.py)
+"""
+import runpy, sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / 'dm/games'))
+import game
+
+GATES = REPO / 'dm/tools/version_gates.py'
+JAVA = REPO / 'android/app/src/main/java/dev/nxnative/android/VersionExtras.java'
+SHAPE = {28, 29, 30, 31, 32, 38}   # dm/host/dm.h: the gates that follow the picture's shape (OBS_PKP_*, OBS_OOT_WIDE, OBS_DKB_WIDE, OBS_MTF_WIDE)
+KINDS = SHAPE | {34, 41}           # and OBS_MTF_SIZE (a scene smaller than the game's own sizes), OBS_MTF_GLYPH (no lost glyphs at half rate)
+# How a version starts until the player picks something, where Fast or Sharp's own first start is worse than the size its profile was tuned to: the 3D scene in pixels at Sharp and Fast as
+# a start of it notes them (oe_auto.h: the smaller one is used, from the first start on instead of the second), or the window's size
+SIZES = {'9ede03836568bcd34434dfc29bc61e04': '1327104/2073600',   # Kirby Air Riders: 1536x864, 1920x1080 (logs of Dev 813)
+         'e76e60ef4fe21decb40223b5de5e6396': '518400/230400',     # Fast Fusion: 960x540, 640x360 (its README, The Picture)
+         'a7730d0f74d168d90422354c8317f76f': '518400/1440000'}    # Star Fox: 1920x1080 at 0.5 docked and 0.833 in hand (its README, The Picture)
+HAND = {'89048449ba238c8cf565518b83bf02d3',   # Three Houses: 1280x720 for speed (its game.tsv)
+        'db93b0125f4850601d61c3edde012f8e'}   # Fortune's Weave: 960x540 to 1920x1080 and the light graphics (its README, Android)
+BEGIN, END = '    // <table: dm/games/version_extras.py>\n', '    // </table>\n'
+
+
+def patches(g):
+    f = g.dir / 'patches.py'
+    if not f.is_file(): return {}
+    tools = str(REPO / 'dm/tools'); sys.path.insert(0, tools)
+    try: return runpy.run_path(str(f))
+    finally: sys.path.remove(tools)
+
+
+def clean(s): return ''.join(' ' if c in '\t\n\\"' else c for c in s).strip()
+
+
+def resolution(g):   # build.gradle resolutionOf; graphics_scale rows only where one is a size the console's three do not give (Mario Tennis Fever's 960x540): Fast, Sharp and Handheld are the three
+    if rc := g.values('render_cfg'):
+        kv = dict(x.split('=', 1) for x in rc[0][7:])
+        rp = g.values('rt_pool')
+        pool = ':'.join([rp[0][4], '/'.join(x for x in rp[0][5:] if not x.startswith('out_h=')), next((x[6:] for x in rp[0] if x.startswith('out_h=')), '0')]) if rp else '::'
+        return f"render:{kv['min']}:{kv['original']}:{kv['max_render']}:{pool}"
+    if g.values('window_fn') or g.values('res_levels'): return 'window'
+    rows = g.values('graphics_scale')
+    sized = [r[1:] for r in rows if r[0] != 'original']
+    return 'scale:' + ','.join(f'{c}={s}/{m}' for c, s, m in rows) if len({tuple(x) for x in sized}) < len(sized) else ''
+
+
+def scenes(g):   # build.gradle sceneOf's scene_arg rows: game arguments, nothing in the pack
+    return ';'.join('|'.join(clean(x).replace(';', ',').replace('|', ',') for x in (r[0], ' '.join(r[3:]) or r[0], r[1], 'arg', ' '.join(r[2].split()).replace('{s}', r[1]))) for r in g.values('scene_arg'))
+
+
+def start(g, main):
+    if main in SIZES: return SIZES[main]
+    if any(r[0] == main for r in g.values('window_fn')): return next((r[0] for r in g.values('android_window')), '1920x1080')   # the launcher's default, Prefs.WINDOW_DEFAULT
+    if main in HAND: return 'hand'
+    # its profile has it in hand for its touch screen: so from the first frame, at the docked picture's size where the game takes that; with Boost the host finds the game out itself (hle_oe.c dm_oe_linked), and graphics_scale rows are Fast, Sharp and Handheld
+    return 'touch' if g.get('op_mode', '') == 'handheld' and not g.values('perf_mode') and not g.values('graphics_scale') else ''
+
+
+def make():
+    gates, rows = {}, []
+    for g in game.all_games():
+        mains = [b['main'] for b in g.builds().values() if 'main' in b]
+        obs = {b: [r for r in rs if r[1] & 0xff in KINDS] for b, rs in patches(g).get('OBS', {}).items()} if (g.dir / 'patches.py').is_file() else {}
+        obs = {b: rs for b, rs in obs.items() if rs}
+        gates.update(obs)
+        shaped = [b for b, rs in obs.items() if any(r[1] & 0xff in SHAPE for r in rs)]
+        for main in mains:
+            module = 'main' if main in shaped else next((r[0] for r in g.values('fps_half_draw') if r[1] in shaped), '') if len(mains) == 1 else ''
+            named = lambda key: any(r[0] == main for r in g.values(key))
+            res = resolution(g) if not any(g.values(k) for k in ('window_fn', 'res_levels', 'render_cfg')) or any(map(named, ('window_fn', 'res_levels', 'render_cfg'))) else ''
+            variants = ','.join(f'{r[0]}={label.strip()}' for r in g.values('variant') if main in patches(g).get('VARIANT_CUTS', {}).get(r[0], {}) for label in (r[2] if len(r) > 2 else r[0]).split('|'))
+            cheat = next((p.read_text(encoding='utf-8') for p in g.cheats() if p.stem == main[:16].upper()), '')
+            row = [main, res, '1' if named('drs_ctl') else '', scenes(g), variants, module + '|' + ','.join(r[0] for r in g.values('aspect')) if module and g.values('aspect') else '',
+                   '1' if ['sead'] in g.values('fps_decouple') else '', start(g, main), 'DM_AV1_DAV1D_FP=1' if ['dav1d'] in g.values('av1_decoder') else '']   # (films the phone's decoder drops pictures of)
+            if any(row[1:]) or cheat: rows.append((g.get('name', g.id), row, cheat))
+    py = ['# Made by dm/games/version_extras.py from the games\' patches.py: do not edit. The observation gates of choices only one build has, by the module\'s NSO build ID:',
+          '# (offset, gate number and parameter, the instruction there, what it is). patch_nso.py places them for a game that is prepared without its profile', 'GATES = {']
+    for b, rs in sorted(gates.items()):
+        py += [f'    {b!r}: ['] + [f'        ({o:#x}, {i:#x}, {w!r}, {why!r}),' for o, i, w, why in rs] + ['    ],']
+    j = lambda s: '"' + s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n') + '"'
+    java = ['    private static final String[][] TABLE = {']
+    for name, row, cheat in rows: java.append(f'        {{{", ".join(j(c) for c in [*row, cheat])}}},   // {clean(name)}')
+    return '\n'.join(py + ['}', '']), '\n'.join(java + ['    };', ''])
+
+
+def main():
+    py, table = make()
+    text = JAVA.read_text(encoding='utf-8')
+    head, rest = text.split(BEGIN); tail = rest.split(END)[1]
+    want = {GATES: py, JAVA: head + BEGIN + table + END + tail}
+    stale = [p for p, t in want.items() if not p.is_file() or p.read_text(encoding='utf-8') != t]
+    if '--check' in sys.argv[1:]: sys.exit(f'not what the profiles give (run dm/games/version_extras.py): {", ".join(p.name for p in stale)}' if stale else 0)
+    for p in stale: p.write_text(want[p], encoding='utf-8'); print('wrote', p.relative_to(REPO))
+
+
+if __name__ == '__main__': main()

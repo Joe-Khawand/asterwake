@@ -756,6 +756,7 @@ static int render_cfg_row(const char *build) {
 static void window_apply(module_t *m) {
     if (strcmp(m->name, "main") || m->nro || render_cfg_row(m->build_id)) return;
     const char *e = getenv("DM_WINDOW_SIZE");
+    if (DM_GAME_EXTRAS && (!e || !*e)) return;   // the shared host: the player picked no size
     static const struct { const char *build; uint64_t wfn, hfn; unsigned w, h; } rows[] = DM_GAME_WINDOW_FN;
     int r = -1, own = !e || !*e || !strcmp(e, "original");
     for (int i = 0; i < DM_GAME_NWINDOW_FN; i++) if (!strcmp(rows[i].build, m->build_id)) r = i;
@@ -797,6 +798,7 @@ __attribute__((weak)) int vka_low_ram(void);
 static void rt_pool_apply(module_t *m) {
     static const rtpool_row_t rows[] = DM_GAME_RT_POOL;
     if (m->nro) return;
+    if (DM_GAME_EXTRAS) { const char *w = getenv("DM_WINDOW_SIZE"); if (!w || !*w || !render_cfg_row(m->build_id)) return; }   // the shared host: the player picked no size, or another game
     int r = -1, other = -1;
     for (int i = 0; i < DM_GAME_NRT_POOL; i++) if (rows[i].build[0] && !strcmp(rows[i].module, m->name)) { if (!strcmp(rows[i].build, m->build_id)) r = i; else other = i; }
     if (r < 0) {
@@ -847,6 +849,32 @@ static void rt_pool_apply(module_t *m) {
 // writable: cam = h / w (the 3D camera's height over width), squeeze = shape x 9/16 (the UI's y in the 16:9 frame), the UI height 1920 / shape, shift = (that - 1080) / 2
 // (the edge move), nshift = -shift, fade = 1 + shift / 360, top = half the UI height, stretch = the UI height / 1080. A word that does not hold its 4:3 value (another
 // pack's cut) leaves all seven as they are, and so does a shape outside 1:1..16:9: the variant is then the 4:3 mod.
+static const struct { const char *build, *variant; unsigned first, n; } k_vcut[] = DM_GAME_VARIANT_CUTS;
+static int variant_row(const char *build, const char *v) {
+    for (int i = 0; v && *v && i < DM_GAME_NVARIANT_CUTS; i++) if (!strcmp(k_vcut[i].build, build) && !strcmp(k_vcut[i].variant, v)) return i;
+    return -1;
+}
+// The shared host's way to a native-aspect variant (DM_PATCH_VARIANT): its pack has no second copy of main, so the words the variant changes (game.py variant_cuts) are written
+// here, while the text is still writable. All of them or none: a word that is not the game's own (the rewriter needed it, or the pack's main already is the variant) stops it
+static void variant_apply(module_t *m) {
+    static const struct { uint32_t off, was, now; } w[] = DM_GAME_VARIANT_WORDS;
+    if (strcmp(m->name, "main") || m->nro) return;
+    const char *v = getenv("DM_PATCH_VARIANT"); int r = variant_row(m->build_id, v);
+    if (r < 0) return;
+    unsigned a = k_vcut[r].first, z = a + k_vcut[r].n, had = 0;
+    uint64_t end = (m->text_end + 0x3FFF) & ~0x3FFFull; if (m->ro_off && m->ro_off < end) end = m->ro_off; if (m->key_page_off && m->key_page_off < end) end = m->key_page_off; if (end > m->size) end = m->size;   // the padding after the text is sealed with it, and variants have code there
+    for (unsigned i = a; i < z; i++) {
+        uint32_t cur;
+        if ((uint64_t)w[i].off + 4 > end) { LOG("[RED] variant %s: main+%#x is outside main's text; the game runs without it", v, w[i].off); return; }
+        memcpy(&cur, m->base + w[i].off, 4);
+        if (cur == w[i].now && cur != w[i].was) had++;
+        else if (cur != w[i].was) { LOG("[RED] variant %s: main+%#x is %08x, not the game's %08x; the game runs without it", v, w[i].off, cur, w[i].was); return; }
+    }
+    if (had) { if (had != z - a) LOG("[RED] variant %s: %u of %u words are in place already; the game runs as it is", v, had, z - a); return; }
+    for (unsigned i = a; i < z; i++) memcpy(m->base + w[i].off, &w[i].now, 4);
+    LOGQ(boot, "variant %s: %u words of main written", v, z - a);
+}
+
 static void shape_apply(module_t *m) {
     static const struct { const char *build, *variant; uint64_t off[7]; } rows[] = DM_GAME_SHAPE_TABLE;
     static const float four3[7] = {0.75f, 0.75f, 180.0f, -180.0f, 1.5f, 720.0f, 4.0f / 3.0f};
@@ -1067,7 +1095,7 @@ static void map_image(module_t *m, const char *dir) {
         if (a == MAP_FAILED) die("%s mmap %#llx", m->name, (unsigned long long)(pre + m->size));
         m->base = a + pre;
         memcpy(m->base, raw, fl); memcpy(a, raw + fl, sz - bl - fl); if (bl) memcpy(m->base + m->back_off, raw + sz - bl, bl);
-        free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
+        free(raw); install_key_page(m); window_apply(m); variant_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
         if (profile) fps_profile_install(m);
         if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die("%s mprotect back patch", m->name);
         uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
@@ -1079,7 +1107,7 @@ static void map_image(module_t *m, const char *dir) {
     m->size = (sz + 0x3FFF) & ~0x3FFFull;
     m->base = module_mmap(m->name, m->size + extra, m->nro);   // the module arena (see above)
     if (m->base == MAP_FAILED) die("%s mmap", m->name);
-    memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
+    memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); variant_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
     if (profile) fps_profile_install(m);
     uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
     if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
@@ -1099,7 +1127,7 @@ static const char *variant_dir(const char *dir, const char *name, char *buf, siz
     const char *v = getenv("DM_PATCH_VARIANT");
     if (!v || !*v || strchr(v, '/') || strchr(v, '.')) return dir;
     char p[1100]; snprintf(p, sizeof p, "%s/%s", dir, v);
-    if (access(p, R_OK)) { static int told; if (!told++) LOG("[RED] DM_PATCH_VARIANT=%s: the pack has no %s/ folder (Prepare again makes it): the game runs without the variant", v, v); return dir; }
+    if (access(p, R_OK)) { static int told; if (!DM_GAME_EXTRAS && !told++) LOG("[RED] DM_PATCH_VARIANT=%s: the pack has no %s/ folder (Prepare again makes it): the game runs without the variant", v, v); return dir; }
     snprintf(p, sizeof p, "%s/%s/%s.patched.bin", dir, v, name);
     if (access(p, R_OK)) return dir;   // a module the variant leaves as it is
     snprintf(buf, n, "%s/%s", dir, v);

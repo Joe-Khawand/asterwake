@@ -691,8 +691,9 @@ final class ShaderLibs {
     static String sha256(File f) throws IOException, NoSuchAlgorithmException {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         byte[] buf = new byte[1 << 20];
+        Pace pace = new Pace();
         try (InputStream in = new FileInputStream(f)) {
-            for (int n; (n = in.read(buf)) > 0; ) md.update(buf, 0, n);
+            for (int n; (n = in.read(buf)) > 0; pace.did(n)) md.update(buf, 0, n);
         }
         return hex(md.digest());
     }
@@ -701,6 +702,7 @@ final class ShaderLibs {
     private static String copyStamped(File src, File dst, String version, String abi) throws IOException, NoSuchAlgorithmException {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         byte[] buf = new byte[1 << 20];
+        Pace pace = new Pace();
         try (InputStream in = new FileInputStream(src); FileOutputStream out = new FileOutputStream(dst)) {
             byte[] h = new byte[128];
             for (int got = 0, n; got < h.length; got += n) if ((n = in.read(h, got, h.length - got)) < 0) throw new IOException("short library");
@@ -711,7 +713,7 @@ final class ShaderLibs {
             byte[] a = abi.getBytes(StandardCharsets.US_ASCII);
             System.arraycopy(a, 0, h, STAMP_ABI_AT, Math.min(a.length, STAMP_ABI_LEN));
             out.write(h); md.update(h);
-            for (int n; (n = in.read(buf)) > 0; ) { out.write(buf, 0, n); md.update(buf, 0, n); }
+            for (int n; (n = in.read(buf)) > 0; pace.did(n)) { out.write(buf, 0, n); md.update(buf, 0, n); }
             out.getFD().sync();
         }
         return hex(md.digest());

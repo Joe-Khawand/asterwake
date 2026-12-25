@@ -781,11 +781,13 @@ final class Nsp {
         MessageDigest sha = Nup.sha256();
         if (header != null) sha.update(header);
         byte[] buf = new byte[1 << 20];
+        Pace pace = new Pace();
         for (long offset = header == null ? 0 : header.length; offset < n.size; ) {
             checkStopped(cancelled);
             int count = (int) Math.min(buf.length, n.size - offset);
             r.read(n.off + offset, buf, 0, count);
             sha.update(buf, 0, count);
+            pace.did(count);
             offset += count;
         }
         return sha.digest();
@@ -873,6 +875,7 @@ final class Nsp {
         long more = needed - (goOn ? output.length() : 0);
         if (more > room) throw new NoSpace(more);
         byte[] buf = new byte[1 << 20];
+        Pace pace = new Pace();
         MessageDigest sha = Nup.sha256();
         try (RandomAccessFile out = new RandomAccessFile(output, "rw")) {
             if (out.length() > have) out.setLength(have);
@@ -896,6 +899,7 @@ final class Nsp {
                     at += count;
                     if (goOn && at >= marked + markEvery) mark(output, key, out, marked = at);
                     sha.update(buf, 0, count);
+                    pace.did(count);
                     offset += count;
                     remaining -= count;
                     copied += count;

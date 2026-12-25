@@ -84,7 +84,7 @@ class Wiring(unittest.TestCase):
 
     def test_start_and_settings(self):
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode))', act)   # Console mode moves the start window onto a row of its mode (Profile.inMode)
+        self.assertIn('prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), prof.generated ? -1 : opMode))', act)   # Console mode moves the start window onto a row of its mode (Profile.inMode)
         self.assertIn('SceneRes.overlay(pack.scenes, packDir, rp.id)', act)
         self.assertLess(act.index('SceneRes.envLine(ov)'), act.index('env.addAll(user);'), "the player's own DM_ROMFS_OVERLAY line comes later and wins")
         gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
@@ -103,7 +103,7 @@ class ResPresetsJvm(unittest.TestCase):
             d = Path(d)
             (d / 'stub').mkdir(); (d / 'run').mkdir()
             (d / 'stub/BuildConfig.java').write_text(STUB)
-            srcs = [SRC / f'{n}.java' for n in ('ResPresets', 'SceneRes', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nsp', 'NspCrypto', 'Nacp', 'Zstd', 'Frontend', 'Profile', 'Streams', 'ShaderLibs')]
+            srcs = [SRC / f'{n}.java' for n in ('ResPresets', 'SceneRes', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nsp', 'Pace', 'NspCrypto', 'Nacp', 'Zstd', 'Frontend', 'Profile', 'VersionExtras', 'Streams', 'ShaderLibs')]
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), str(WORDS), *map(str, srcs), str(TEST), str(d / 'stub/BuildConfig.java')],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

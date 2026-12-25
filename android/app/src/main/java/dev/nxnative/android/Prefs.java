@@ -158,11 +158,16 @@ final class Prefs {
     /** The picture a game without a choice starts with (hle_oe.c, the note "7 <hold> <Fast> <had room for Sharp> ..."): bit 0 Fast, bit 1 it had room for Sharp. Without a note, or with
      *  an earlier build's: Fast for a Switch 2 game */
     static int pictureNote(Context c, String id) {
+        Profile p = Profile.of(id);
+        if (p != null && p.extras != null && !p.extras.window.isEmpty()) return 0;   // (starts docked, at that window)
         try (java.util.Scanner s = new java.util.Scanner(autoNote(c, id), "UTF-8")) {
             if (s.nextInt() == 7) { s.nextInt(); int fast = s.nextInt(); return (fast & 1) | (s.nextInt() & 1) << 1; }
         } catch (java.io.IOException | java.util.NoSuchElementException e) { /* no start yet */ }
+        if (p != null && p.extras != null && !p.extras.sizes.isEmpty()) return 0;   // (every such version draws less at Sharp)
         return id != null && id.startsWith("04") ? 1 : 0;
     }
+    /** What a start without a pick is, an index of GameSettings.pictureSizes: 0 Sharp, 1 Fast, 2 Handheld */
+    static int sizeDefault(Context c, String id) { Profile p = Profile.of(id); return p != null && p.extras != null && p.extras.inHand ? 2 : pictureNote(c, id) & 1; }
     /** What the host learned about a game (DM_AUTO_FILE): the sizes it draws and the automatic hold. Kept over game updates, begun anew when the player sets the hold */
     static java.io.File autoNote(Context c, String id) { java.io.File d = new java.io.File(c.getFilesDir(), "auto-mode"); d.mkdirs(); return new java.io.File(d, settingsId(id)); }
     /** Rumble (Rumble.java): the main screen's default (on), then each game's own */
@@ -526,12 +531,17 @@ final class Prefs {
     static String gameWindow(Context c, String titleId) { return of(c).getString(gameKey("window", titleId), defaultWindow(c, titleId)); }
     /** A game's default window size: the main screen's when the player chose one there, else its profile's android_window (a workaround for one game, game.tsv), else Phone 1080p */
     static String defaultWindow(Context c, String titleId) {
-        if (of(c).contains("window")) return window(c);
         Profile p = Profile.of(titleId);
+        if (p != null && p.generated) return p.extras != null && !p.extras.window.isEmpty() ? p.extras.window : "original";   // its size is Fast or Sharp's until the player picks one here (picked)
+        if (of(c).contains("window")) return window(c);
         return p != null && java.util.Arrays.asList(WINDOWS).contains(p.window) ? p.window : WINDOW_DEFAULT;
     }
     /** null: back to the default */
     static void gameWindow(Context c, String titleId, String v) { put(c, gameKey("window", titleId), v); }
+    /** Whether the game's render size is the profile's or the player's to set: always with a profile written by hand, else once the player picked one, or in a version tuned to a window's size (VersionExtras) */
+    static boolean picked(Context c, Profile p, String titleId) { return p != null && (p.hasResolution() || p.renderCfg()) && (!p.generated || ownWindow(c, titleId) || p.extras != null && !p.extras.window.isEmpty()); }
+    /** Without a profile, a picked size that brings its console mode and graphics scale with it: Fast or Sharp then has nothing to say */
+    static boolean sized(Context c, Profile p, String titleId) { return p != null && p.generated && p.resolutionLive() && picked(c, p, titleId); }
     static boolean ownWindow(Context c, String titleId) { return of(c).contains(gameKey("window", titleId)); }
 
     /** Resolution (a game whose profile has res_preset rows: ResPresets): the stored preset id or ResPresets.ADVANCED, "" when the player chose neither. null: back to the default */
@@ -583,6 +593,8 @@ final class Prefs {
     static void render(Context c, String titleId, Profile.Render r) {
         of(c).edit().putString(gameKey("window", titleId), r.out).putInt(gameKey("render_pct", titleId), r.pct).putInt(gameKey("gfx_quality", titleId), r.quality ? 1 : 0).commit();
     }
+    /** Back to the game's own sizes */
+    static void renderOwn(Context c, String titleId) { of(c).edit().remove(gameKey("window", titleId)).remove(gameKey("render_pct", titleId)).remove(gameKey("gfx_quality", titleId)).commit(); }
     /** The device class of the host's render target pool choice (vka_low_ram: MemTotal 12 GiB or less; ActivityManager's totalMem is MemTotal) */
     static boolean lowRam(Context c) {
         android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
@@ -605,6 +617,10 @@ final class Prefs {
         for (int k : FPS_CAPS) if (k > 0 && k <= v && k > best) best = k;
         return best;
     }
+    /** The caps a game's frame rate choice offers: FPS_CAPS, and 45 and 40 for a version that runs at any rate at full speed (VersionExtras.measured) */
+    static int[] fpsCaps(String id) { Profile p = Profile.of(id); return p != null && p.extras != null && p.extras.measured ? new int[] {0, 60, 45, 40, 30, 20, 15} : FPS_CAPS; }
+    /** Such a game's own pick of 45 or 40, else 0: the host then limits the frames and hands the game the measured rate (GameActivity) */
+    static int measuredCap(Context c, String id) { int v = of(c).getInt(gameKey("fps_cap", id), 0); return (v == 45 || v == 40) && fpsCaps(id) != FPS_CAPS ? v : 0; }
     static boolean hasFpsLocker(String id) { return "010015100B514000".equalsIgnoreCase(id) || "010093C0215B4000".equalsIgnoreCase(id); }
     static boolean fpsLocker(Context c, String id) {
         return hasFpsLocker(id) && of(c).getBoolean(gameKey("fps_locker", id), false);
@@ -615,7 +631,7 @@ final class Prefs {
     static int fpsCap(Context c) { return capOf(of(c).getInt("fps_cap", -1)); }
     static void fpsCap(Context c, int v) { of(c).edit().putInt("fps_cap", v).commit(); }
     /** The game's cap: its own (set in its Game settings or its in-game panel), else the recommended one, else the default */
-    static int fpsCap(Context c, String titleId) { Integer r = limited(titleId) ? null : recCap(c, titleId); return capOf(of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : fpsCap(c))); }
+    static int fpsCap(Context c, String titleId) { int m = measuredCap(c, titleId); if (m > 0) return m; Integer r = limited(titleId) ? null : recCap(c, titleId); return capOf(of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : fpsCap(c))); }
     /** Whether the game starts with a cap chosen for it, its own or the recommended one (a limited game passes DM_FPS_LIMIT only then: GameActivity) */
     static boolean chosenFpsCap(Context c, String titleId) { return ownFpsCap(c, titleId) || recCap(c, titleId) != null; }
 

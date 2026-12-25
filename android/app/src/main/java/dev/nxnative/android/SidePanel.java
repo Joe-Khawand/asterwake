@@ -768,7 +768,7 @@ final class SidePanel extends FrameLayout {
         note(act instanceof GameActivity && ((GameActivity) act).live() ? Tx.s(R.string.game_applies_from_the_next_frame_2)
                 : Tx.s(R.string.game_applies_at_the_next_start));
         Profile rp = Profile.of(game());
-        if (rp != null && rp.renderCfg()) renderQuality(rp);   // a render_cfg game: Upscaling quality and Graphics quality under the Upscaler (Resolution is on Display)
+        if (rp != null && rp.renderCfg() && renderHere(rp)) renderQuality(rp);   // a render_cfg game: Upscaling quality and Graphics quality under the Upscaler (Resolution is on Display)
         if (Prefs.drsGame(game()) && !simple) {
             TextView drsHead = head(Tx.s(R.string.common_dynamic_resolution));   // the render size's range (Prefs.DRS), applied at each step; the heading shows it
             box.addView(DrsSlider.view(act, Prefs.drs(act, game()), drsHead::setText, i -> { Prefs.drs(act, game(), i); Native.drsSet(Prefs.DRS[i][0], Prefs.DRS[i][1]); }));
@@ -958,8 +958,8 @@ final class SidePanel extends FrameLayout {
      */
     private void resolutionRow() {
         Profile p = Profile.of(game());
-        boolean now = p != null && p.resolutionLive() && act instanceof GameActivity;
-        if (p == null || p.modes() == null) {
+        boolean now = p != null && !p.generated && p.resolutionLive() && act instanceof GameActivity;
+        if (!Prefs.sized(act, p, game()) && (p == null || p.modes() == null)) {
             // When Resolution already offers Docked and Handheld the separate choice would conflict.
             boolean auto = Profile.autoMode(p);   // Fast or Sharp instead, as in Game settings
             head(Tx.s(auto ? R.string.game_fast_or_sharp : R.string.game_console_mode));
@@ -983,8 +983,8 @@ final class SidePanel extends FrameLayout {
             note(Tx.s(now ? R.string.game_applies_now_resizes_picture : R.string.game_applies_at_the_next_start_3));
             if (auto) note(GameSettings.pictureSizeNote(act, game()));
         }
-        if (p != null && p.renderCfg()) { renderResolution(p); return; }
-        if (p == null || !p.hasResolution()) return;
+        if (p != null && p.renderCfg()) { if (renderHere(p)) renderResolution(p); return; }
+        if (p == null || p.generated || !p.hasResolution()) return;   // (a game without a profile: its exact version's sizes are in Game settings, for the next start)
         head(Tx.s(R.string.render_res_title));
         java.util.List<ResPresets.Preset> ps = ResPresets.presets(p);
         if (!ps.isEmpty()) {
@@ -1062,6 +1062,8 @@ final class SidePanel extends FrameLayout {
         Profile.Render start = act instanceof GameActivity ? ((GameActivity) act).startRender() : null;
         if (start != null && p.renderRestartNote(cur, start, null, Prefs.lowRam(act))) note(l.restartNote);
     }
+    /** The render rows change the running game: always with a profile, else only when this start took the player's pick */
+    private boolean renderHere(Profile p) { return !p.generated || act instanceof GameActivity && ((GameActivity) act).startRender() != null; }
     private void renderResolution(Profile p) {
         Profile.Render cur = Prefs.render(act, p, game());
         RenderLabels l = new RenderLabels(act);

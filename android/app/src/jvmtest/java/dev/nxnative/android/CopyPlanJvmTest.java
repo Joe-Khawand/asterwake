@@ -25,6 +25,12 @@ public final class CopyPlanJvmTest {
 
     public static void main(String[] args) throws java.io.IOException {
         if (args.length > 0) { copy(args); return; }
+        check(Pace.pause(0) == 200 && Pace.pause(300) == 100 && Pace.pause(400) == 0 && Pace.pause(5000) == 0, "a pause only after fast work");
+        long t = System.nanoTime();
+        Pace pace = new Pace();
+        for (int i = 0; i < 127; i++) pace.did(1 << 20);   // one pause in 127 MB
+        long ms = (System.nanoTime() - t) / 1_000_000;
+        check(ms >= 200 && ms < 390, "one pause, not " + ms + " ms");
         File root = new File("/storage/emulated/0/Android/data/dev.nxnative.android/files");
         check(CopyPlan.games(root).getPath().equals(root.getPath() + "/games"), "games folder");
         check(CopyPlan.isCopy(root, root + "/games/DKB"), "a copy");

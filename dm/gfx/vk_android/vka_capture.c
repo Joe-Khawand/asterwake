@@ -10,6 +10,7 @@
 #if defined(__ANDROID__)
 #include "vka_capture.h"
 #include "vka_tf.h"
+#include "../tex/nvn_deswizzle.h"
 #include "../nvn/nvn_hmap.h"
 #include "../../host/plat/plat.h"
 #include <errno.h>
@@ -563,7 +564,7 @@ static void cap_head(void) {
 #undef KV
     cap_put(&g_cap_w, CAP_HEAD, 0, h.p, h.n, 0); cap_buf_free(&h);
     const char *lay = cap_layout(); cap_put(&g_cap_w, CAP_LAYT, 0, lay, strlen(lay), 0);
-    snprintf(line, sizeof line, "tex_pool_n\t0\norigin_ll\t%d\nqueue_origin_ll\t%d\ndepth_zero\t%d\nnvn2\t%d\n", vka_origin_ll(), vka_queue_origin_ll(), vka_depth_zero(), vka_nvn2());
+    snprintf(line, sizeof line, "tex_pool_n\t0\norigin_ll\t%d\nqueue_origin_ll\t%d\ndepth_zero\t%d\nnvn2\t%d\ngob_switch2\t%d\n", vka_origin_ll(), vka_queue_origin_ll(), vka_depth_zero(), vka_nvn2(), nvn_gob_switch2);
     cap_put(&g_cap_w, CAP_STAT, 0, line, strlen(line), 0);
 }
 typedef struct { uint64_t lo, hi; } pent;
