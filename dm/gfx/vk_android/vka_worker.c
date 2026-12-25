@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/resource.h>
 uint64_t vka_frame(void);
 void vka_exec_sub_frame(uint64_t f);
 void vka_rp_gate(uint64_t g, VkEvent ev);   // vka_exec.c
@@ -35,6 +36,16 @@ static uint64_t g_busy_ns, g_idle_ns, g_room_ns, g_sub_ns;
 static _Atomic uint64_t g_room_all, g_sub_all, g_sub_cpu_all;   // cumulative (vka_worker_waits: the [longframe] line's attribution); sub_cpu: the worker's CPU time in submissions
 void vka_worker_waits(uint64_t *room_ns, uint64_t *sub_ns) { if (room_ns) *room_ns = atomic_load(&g_room_all); if (sub_ns) *sub_ns = atomic_load(&g_sub_all); }
 uint64_t vka_worker_sub_cpu(void) { return atomic_load(&g_sub_cpu_all); }   // a recording time far above it: the replay thread was blocked in the submission, not busy
+// Since this thread began: its CPU time in the kernel (counted in the kernel's 4 ms ticks: right on average, not for one submission) and its page faults
+static _Atomic uint64_t g_kern_ns, g_faults;
+void vka_worker_kernel(uint64_t *ns, uint64_t *faults) { *ns = atomic_load(&g_kern_ns); *faults = atomic_load(&g_faults); }
+static void kernel_note(void) {
+#ifdef RUSAGE_THREAD
+    struct rusage u; if (getrusage(RUSAGE_THREAD, &u)) return;
+    atomic_store_explicit(&g_kern_ns, (uint64_t)u.ru_stime.tv_sec * 1000000000ull + (uint64_t)u.ru_stime.tv_usec * 1000ull, memory_order_relaxed);
+    atomic_store_explicit(&g_faults, (uint64_t)(u.ru_minflt + u.ru_majflt), memory_order_relaxed);
+#endif
+}
 static uint64_t thread_cpu_ns(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 
 enum { J_SUB = 1, J_PRESENT, J_FORGET, J_WAIT, J_PROG_FORGET };
@@ -512,7 +523,7 @@ static void *worker_main(void *arg) {
             if (qon) qs_force_all(&g_qs, QS_WHY_PROG);
             vka_rp_prog_forget((const prog_t *)(uintptr_t)j.serial);
         }
-        uint64_t t2 = wns(); g_busy_ns += t2 - t1; if (j.kind == J_SUB) { g_sub_ns += t2 - t1; atomic_fetch_add_explicit(&g_sub_all, t2 - t1, memory_order_relaxed); atomic_fetch_add_explicit(&g_sub_cpu_all, thread_cpu_ns() - c1, memory_order_relaxed); }
+        uint64_t t2 = wns(); g_busy_ns += t2 - t1; if (j.kind == J_SUB) { g_sub_ns += t2 - t1; atomic_fetch_add_explicit(&g_sub_all, t2 - t1, memory_order_relaxed); atomic_fetch_add_explicit(&g_sub_cpu_all, thread_cpu_ns() - c1, memory_order_relaxed); kernel_note(); }
         if (j.kind == J_PRESENT && j.ticket % 300 == 0) {
             VLOGQ(perf, "replay worker up to present %llu: busy %.1f ms a frame (submissions %.1f), idle %.1f; the game waited %.1f ms a frame for the worker",
                  (unsigned long long)j.ticket, g_busy_ns / 300e6, g_sub_ns / 300e6, g_idle_ns / 300e6, g_room_ns / 300e6);

@@ -2347,7 +2347,7 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 
 ### Releasing one texture invalidates unrelated descriptors
 
-- **Symptom:** the recording thread needs more time per frame in scenes that create and drop many textures; the texture memo misses on views that did not change. The `[longframe]` line says so: `texture views looked up again N, all of them expired M times`; the `address searches` line has the averages.
+- **Symptom:** the recording thread needs more time per frame in scenes that create and drop many textures; the texture memo misses on views that did not change. The `[longframe]` line says so: `texture views looked up again N, all of them expired M times`; the `address searches` line has the averages. Both also give the recording thread's time in the kernel and its page faults: extra time there is memory being mapped or protected, not look-ups.
 - **Cause:** removing one texture mapping, and letting go of any image reference, advanced the whole texture memo generation, so every view in the frame was looked up again.
 - **Fix:** general (`vka_smap.h` `vksm_del_ent`, `vka_tex.c` `memo_flush`): every deletion from the serial map, whichever path makes it, expires only the views found through that serial. The whole memo expires only where an image is replaced in place under its serial (a remake, a moved block, a sparse rebase, a minimum-mip change), when a video pool comes or goes, and once in the next frame after a view had to be made in the image's own format. `DM_VK_TEX_SCOPED=0` (live) restores the old behaviour for a comparison.
 - **Check:** `t_android_smap` (each way out of the map expires its own serials and no other's).
