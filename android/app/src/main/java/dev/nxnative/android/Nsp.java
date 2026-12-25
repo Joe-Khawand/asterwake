@@ -551,7 +551,7 @@ final class Nsp {
             int contentType = c[at + 0x36] & 0xff;
             boolean control = verify && typ != 0x82 && contentType == 3;
             if (!verify && typ != 0x82 && contentType == 3 && (c[at + 0x37] & 0xff) == program) metadata = plainMeta(r, in.byName.get(hex(c, at + 0x20) + ".nca"));
-            if (verify && typ != 0x82 && (contentType == 4 || contentType == 5) && (c[at + 0x37] & 0xff) == program)
+            if (verify && typ != 0x82 && (contentType == 4 || contentType == 5) && (c[at + 0x37] & 0xff) == program && pages[contentType - 4] < 0)
                 pages[contentType - 4] = pages(contentType - 4, c, at, key, patch, baseForPatch, in, out);
             if (!control && contentType != (typ == 0x82 ? 2 : 1)) continue;
             if (typ != 0x82 && (c[at + 0x37] & 0xff) != program) continue;

@@ -216,6 +216,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         immersive();
         TextInput.screen(this);
         GameMessage.screen(this);
+        WebPage.screen(this);
         CtrlScreen.screen(this);   // the controller applet's join screen shows on this screen (again, when the game was waiting on it as the screen was recreated)
         Programs.screen(this);
         UserPicker.screen(this);   // the user selector shows on this screen, as the input box   // the keyboard applet's input box shows on this screen (again, when the game was waiting on it as the screen was recreated)
@@ -1227,6 +1228,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             log = new File(LogProvider.dir(this), id + "-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()) + ".log");
             pruneLogs(id);
             ExitWatch.log(log);
+            WebPage.of(id, nxOnly || nx != null ? null : pack.romfsPath(game));
             List<String> env = new ArrayList<>(List.of(
                     "DM_ROMFS=" + romfs, "DM_SAVE=" + save, "DM_TEMP=" + temp, "DM_ROOT=" + root, "DM_AOC_DIR=" + aoc,
                     "HOME=" + files, "TMPDIR=" + getCacheDir(), "DM_BUILD_COMMIT=" + BuildConfig.NX_COMMIT,
@@ -1681,6 +1683,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         UserPicker.gone(this);
         Programs.gone(this);
         GameMessage.gone(this);
+        WebPage.gone(this);
         CtrlScreen.gone(this);
         ui.removeCallbacksAndMessages(null);
         if (rumble != null) rumble.stopAll();
@@ -2097,6 +2100,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     @Override protected void onResume() {
         super.onResume();
+        WebPage.running(true);
         GameReturn.homeInRecents(this, false);   // one card in Recents while the game shows: the game's (Home puts its own back when it shows)
         resumedNow = true;   // also before the start: start() can come after the first onResume (the readiness check), and hostSetup() then starts the sensors
         if (!started) return;
@@ -2113,6 +2117,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (started) GameUpscaler.shown(this, titleId());   // (keeps which upscaler the game has)
         if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }
         super.onPause();
+        WebPage.running(false);
     }
     @Override protected void onStop() {
         ThorLowerScreen.release(this);

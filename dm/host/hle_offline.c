@@ -246,9 +246,34 @@ HLE_FORCE("_ZN2nn3pdm30QueryApplicationPlayStatisticsEPNS0_25ApplicationPlayStat
 HLE_FORCE("_ZN2nn3web13ShowLobbyPageEPNS0_20LobbyPageReturnValueERKNS0_16ShowLobbyPageArgE", "online lobby web applet (cut)", Result, h_web_Lobby, void *rv, const void *arg) { (void)rv; (void)arg; LOGQ(hle, "web::ShowLobbyPage (cut)"); return RES_WEB_NONE; }
 // Tears of the Kingdom imports the general web page applet too (the game constructs the return value itself, so it stays as constructed)
 HLE_FORCE("_ZN2nn3web11ShowWebPageEPNS0_18WebPageReturnValueERKNS0_14ShowWebPageArgE", "web page applet (cut)", Result, h_web_Page, void *rv, const void *arg) { (void)rv; (void)arg; LOGQ(hle, "web::ShowWebPage (cut)"); return RES_WEB_NONE; }
-// Octopath Traveler 0 imports the offline HTML page applet too (pages shipped in the game's HTML document NCA, which the host does not extract)
-HLE_FORCE("_ZN2nn3web19ShowOfflineHtmlPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_22ShowOfflineHtmlPageArgE", "offline HTML page applet: not shown, closed at once as with B", Result, h_web_Offline, void *rv, const void *arg) {
-    (void)arg; DM_APPLET("web page"); LOG("[RED] web::ShowOfflineHtmlPage: the game's own page is not shown, closed at once"); return WEB_CLOSED(rv);
+// The game's own pages: an import keeps them (Nsp.java PAGES), the launcher shows them (WebPage.java). The argument and the return value as SwitchBrew (Internet Browser: TLVs, WebCommonReturnValue)
+// and libnx (web.h) describe them: a header {u16 entries, u16, u32 kind} and entries {u16 type, u16 size, u32, data} in 0x2000 bytes; {u32 reason, u32, char url[0x1000], u64 url size with its 0}
+int front_web_page(int kind, const char *path, int link_ends, char *url, int url_cap);   // front.h
+static const uint8_t *web_tlv(const uint8_t *arg, unsigned type, unsigned *size) {
+    uint16_t n, t, z; memcpy(&n, arg, 2);
+    for (unsigned at = 8; n-- && at + 8 <= 0x2000; at += 8 + z) {
+        memcpy(&t, arg + at, 2); memcpy(&z, arg + at + 2, 2);
+        if (at + 8 + z > 0x2000) break;
+        if (t == type) { *size = z; return arg + at + 8; }
+    }
+    return NULL;
+}
+Result dm_web_page(void *rv, const void *arg, const char *call) {
+    enum { DOCUMENT_PATH = 6, DOCUMENT_KIND = 7, CALLBACKABLE_URL = 4 };
+    char path[0xC01] = "", url[0x1000] = ""; uint32_t kind = 0; unsigned n = 0; const uint8_t *v; int reason = -1;
+    DM_APPLET("web page");
+    if (arg && (v = web_tlv(arg, DOCUMENT_PATH, &n)) && n < sizeof path) memcpy(path, v, n);
+    if (arg && (v = web_tlv(arg, DOCUMENT_KIND, &n)) && n == 4) memcpy(&kind, v, 4);
+    if (*path && (kind == 1 || kind == 2)) reason = front_web_page((int)kind, path, !web_tlv(arg, CALLBACKABLE_URL, &n), url, sizeof url);
+    if (reason < 0) { LOG("[RED] web::%s: the page is not shown (kind %u), closed as with B", call, kind); return WEB_CLOSED(rv); }
+    LOG("web::%s: closed, reason %d", call, reason);
+    if (!rv) return RES_OK;
+    uint8_t *o = rv; uint32_t why = (uint32_t)reason; uint64_t len = reason == 3 ? strnlen(url, sizeof url - 1) + 1 : 0;
+    memset(o, 0, 0x1010); memcpy(o, &why, 4); if (len) memcpy(o + 8, url, len - 1); memcpy(o + 0x1008, &len, 8);
+    return RES_OK;
+}
+HLE_FORCE("_ZN2nn3web19ShowOfflineHtmlPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_22ShowOfflineHtmlPageArgE", "offline HTML page applet: the game's own page, over the game", Result, h_web_Offline, void *rv, const void *arg) {
+    return dm_web_page(rv, arg, "ShowOfflineHtmlPage");
 }
 
 // ---------- C interface (nnsocket* / nnssl*): offline as well. The arguments are all in registers and the host does not look at them ----------

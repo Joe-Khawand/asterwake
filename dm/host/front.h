@@ -29,6 +29,9 @@ void front_progress(const char *title, long done, long total);
 // All text is UTF-8; max_chars is the maximum character count (0 = unlimited, only a hint for the front end; truncation is done uniformly by the caller hle_swkbd.c in UTF-16 units).
 // Confirm returns 1 and writes the result into out (including the terminating 0); cancel returns 0;
 // with no window (front_metal_layer() == NULL) nothing is shown and -1 is returned.
+// A web page of the game's own (hle_offline.c): kind 1 of its HtmlDocument content, 2 of its LegalInformation, path as the game gave it. Returns once it is closed, with the console's
+// exit reason (nn::web: 0 X, 1 B, 3 a link to localhost, whose address is in url); link_ends 0 = such a link does not close it. -1: this host shows no pages, or the game has none here
+int front_web_page(int kind, const char *path, int link_ends, char *url, int url_cap);
 int front_text_input(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, char *out, int out_cap);
 enum { SWKBD_DIGITS = 1, SWKBD_PASSWORD = 2, SWKBD_LINES = 4 };   // g_swkbd_kind (hle_swkbd.c), what the input box takes: digits (and the ASCII keys in bits 8-15 and 16-23), hidden text, line breaks
 extern int g_swkbd_kind;

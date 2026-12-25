@@ -110,6 +110,12 @@ public final class NspJvmTest {
             }
             return;
         }
+        if (a[0].equals("page")) {   // <RomFS spec as the host gets it> <kind> <path the game gives> <address in the page>: the file as the page gets it, or "none"
+            PageFiles t = PageFiles.of(a[1], Integer.parseInt(a[2]), a[3]);
+            Nup.Node f = t == null ? null : t.file(a[4]);
+            System.out.print(f == null ? "none" : new String(f.name.endsWith(".html") ? PageFiles.withShim(t.read(f)) : t.read(f), java.nio.charset.StandardCharsets.UTF_8));
+            return;
+        }
         if (a[0].equals("import")) {
             try (java.io.InputStream prod = a[2].equals("-") ? null : Files.newInputStream(new File(a[2]).toPath());
                  java.io.InputStream title = a[3].equals("-") ? null : Files.newInputStream(new File(a[3]).toPath())) {

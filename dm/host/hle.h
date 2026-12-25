@@ -16,6 +16,7 @@ typedef uint32_t Result;   // nn::Result: w0, 0 = success
 // A page of the game's own that the player closed at once: OfflineHtmlPageReturnValue {u32 exit reason; u32; char last URL[0x1000]; u64 its size}, reason 1 = B pressed on the first page
 // (libnx, web.h; the layout as the SDK's getters read it). The host does not show the page
 #define WEB_CLOSED(rv) ((rv) ? (memset((rv), 0, 0x1010), *(uint32_t *)(rv) = 1, RES_OK) : RES_OK)
+Result dm_web_page(void *rv, const void *arg, const char *call);   // hle_offline.c: shows the game's own page that arg names and writes how it was closed
 #define RES_FAIL 0x2A2u      // Generic failure (cut features such as networking uniformly return this)
 
 // Guest address → host object side table

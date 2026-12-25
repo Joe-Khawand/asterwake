@@ -81,7 +81,7 @@ FAILS("_ZN2nn7friends21StartFriendInvitationERKNS_7account3UidEiRKNS0_37FriendIn
 FAILS("_ZN2nn7friends21StartFriendInvitationENS0_24FriendInvitationViewModeERKNS_7account3UidEiRKNS0_35FriendInvitationGameModeDescriptionEPKvm", "friends applet (cut)", h_un_friendsStartFriendInvitation2)
 FAILS("_ZN2nn7friends21StartFriendInvitationENS0_24FriendInvitationViewModeERKNS_7account3UidEiRKNS0_37FriendInvitationGameModeDescriptionV2EPKvm", "friends applet (cut)", h_un_friendsStartFriendInvitation3)
 FAILS("_ZN2nn7friends28StartSendingFriendInvitationERKNS_7account3UidEPKNS1_23NetworkServiceAccountIdEiRKNS0_37FriendInvitationGameModeDescriptionV2EPKvm", "friends applet (cut)", h_un_friendsStartSendingFriendInvitation)
-HLE_FORCE("_ZN2nn3web35ShowApplicationLegalInformationPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_38ShowApplicationLegalInformationPageArgE", "legal information page: not shown, closed at once as with B", Result, h_un_webShowApplicationLegalInformationPage, void *rv, const void *arg) { (void)arg; return WEB_CLOSED(rv); }
+HLE_FORCE("_ZN2nn3web35ShowApplicationLegalInformationPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_38ShowApplicationLegalInformationPageArgE", "legal information page: the game's own, over the game", Result, h_un_webShowApplicationLegalInformationPage, void *rv, const void *arg) { return dm_web_page(rv, arg, "ShowApplicationLegalInformationPage"); }
 HLE_FORCE("_ZN2nn3web13ShowSharePageEPNS0_20SharePageReturnValueERKNS0_16ShowSharePageArgE", "share page (cut)", Result, h_un_webShowSharePage, void) { return RES_WEB_NONE; }
 NOTHING("_ZN2nn3err21ReportMultimediaErrorENS_6ResultERKN5movie25MultimediaTelemetryReportE", "error report: not sent", h_un_errReportMultimediaError)
 NOTHING("_ZN2nn3err15ReportNplnErrorENS_6ResultE", "error report: not sent", h_un_errReportNplnError)
@@ -176,8 +176,8 @@ TAKEN("_ZN2nn9bluetooth33RegisterGattOperationNotificationERKNS0_17GattAttribute
 TAKEN("_ZN2nn9bluetooth35UnregisterGattOperationNotificationERKNS0_17GattAttributeUuidE", "BLE notification (cut)", h_un_btUnregister)
 HLE_FORCE("_ZNK2nn7friends7Profile18GetProfileImageUrlEPNS0_3UrlENS0_9ImageSizeE", "address of a profile picture: empty offline, which a game skips", Result, h_un_friendsImageUrl, const void *self, char *url) {
     (void)self; if (url) *url = 0; return RES_OK; }
-HLE_FORCE("_ZN2nn3web23ShowOfflineHtmlPageGen0EPNS0_26OfflineHtmlPageReturnValueERKNS0_22ShowOfflineHtmlPageArgE", "a game's own web page, Switch 1 form: not shown, closed at once as with B", Result,
-          h_un_webOfflineGen0, void *rv) { LOG("[RED] web::ShowOfflineHtmlPageGen0: the page is not shown, closed as with B"); return WEB_CLOSED(rv); }
+HLE_FORCE("_ZN2nn3web23ShowOfflineHtmlPageGen0EPNS0_26OfflineHtmlPageReturnValueERKNS0_22ShowOfflineHtmlPageArgE", "a game's own web page, Switch 1 form", Result,
+          h_un_webOfflineGen0, void *rv, const void *arg) { return dm_web_page(rv, arg, "ShowOfflineHtmlPageGen0"); }
 HLE_FORCE("_ZN2nn3web18ShowSystemDataPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_21ShowSystemDataPageArgE", "a page from the console's own data: not shown, closed at once as with B", Result,
           h_un_webSystemData, void *rv) { LOG("[RED] web::ShowSystemDataPage: the page is not shown, closed as with B"); return WEB_CLOSED(rv); }
 HLE_FORCE("_ZN2nn3web30ShowCalibrationOfflineHtmlPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_33ShowCalibrationOfflineHtmlPageArgE", "a calibration page: not shown, closed at once as with B", Result,
