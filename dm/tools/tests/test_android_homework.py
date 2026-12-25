@@ -44,6 +44,7 @@ class HomeWork(unittest.TestCase):
         self.assertLess(check.index('state_update_paused'), check.index('autoCodeUpdate'))   # the automatic update leaves a paused job alone: it must not say that it goes on soon
 
         home = (SRC / 'GroupsHome.java').read_text()
+        self.assertIn('go(i, shown != null ? shown : ', home)   # the "Getting ready" card opens at the game it shows, not at an update listed before it
         self.assertIn('(i.ti.st.hasOnClickListeners() || a.updating(i.ti.st))) line.setOnClickListener(', home)   # said before the tap is set
         self.assertIn('paused(i) ? Tx.s(R.string.prepare_resume)', home)
 

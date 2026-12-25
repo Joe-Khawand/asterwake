@@ -16,14 +16,16 @@
 //   <cache>.parts.set: the switches they were made with that change what the driver compiles (vka_buildset.h), and which parts have their own layout. A start with others says so and marks the parts' record open, so the
 //   pass runs again; it then tries each stored part in the driver, compiling nothing, and makes only those that no longer fit.
 //   The pass (nxhost_vk_prepare_parts) runs in the import process after the compute pass, with the same crash record and result codes.
+#include <sched.h>
 #include <sys/statvfs.h>
 #include <zlib.h>
-enum { PT_MB = 4096, PT_FREE_MB = 2048, PT_GROUP = 32, PT_GROUP_MAX = VKPB_MAX / 2, PT_FRAME_NS = 2000000, PT_WINDOW_NS = 16000000, PT_NEED = 3 };   // PT_GROUP: pairs a worker takes per drained group (the workers wait for the slowest at its end: 8 left four of them idle 8 to 13 % of the time by Ocarina of Time's shader sizes), PT_GROUP_MAX: at most, what the crash record holds; PT_NEED: parts a pair can need
+enum { PT_MB = 4096, PT_FREE_MB = 2048, PT_FRAME_NS = 2000000, PT_WINDOW_NS = 16000000, PT_NEED = 3,   // PT_NEED: parts a pair can need
+       PT_OPEN = (VKPB_MAX - 2 * VKPG_CAP_MAX) / 2, PT_AHEAD = PT_OPEN / 2 };   // PT_OPEN: pairs the crash record names beside those being made; a new record is written once fewer than PT_AHEAD of them are left
 typedef struct { uint64_t id, off, sum, check; uint32_t len, raw; } ptrec;   // len 0: the driver made none (not tried again); check 0: to be made by this pass
 typedef struct { uint64_t vs, fs; } ptpair;
 static ptrec *g_pt; static uint32_t g_pt_n, *g_pt_slot, g_pt_cap;   // the index and its hash slots (i + 1); not changed while a game runs
 static _Atomic uint32_t g_pt_disk;   // records in the file
-static int g_pt_fd = -1, g_pt_ix = -1; static uint64_t g_pt_end; static pthread_mutex_t g_pt_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_pt_fd = -1, g_pt_ix = -1; static _Atomic uint64_t g_pt_end; static pthread_mutex_t g_pt_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns, g_pt_max, g_pt_raw;   // loads that gave both parts, that did not (another state), damaged blobs, their time (read: without the driver's)
 
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
@@ -194,7 +196,9 @@ static int parts_line(char *out, size_t n) {
 // ---- The pass ----
 typedef struct { ptpair p; ptrec *need[PT_NEED]; uint32_t bytes; } ptjob;   // a pair and the parts this pass makes with it: vertex in state 0, in state 1, fragment; the size of their shaders
 static int pt_larger(const void *a, const void *b) { uint32_t x = ((const ptjob *)a)->bytes, y = ((const ptjob *)b)->bytes; return (x < y) - (x > y); }
-typedef struct { const ptjob *p; int n, alone; _Atomic int next, made, none, failed, kept; } pt_group;   // kept: stored parts tried that still fit
+// Workers take the pairs one after the other. The crash record on disk names all that are being made and the next ones, and is written again before they run out, so no worker waits
+// for the slowest of a group or for the storage. mu holds next, open (the first pair the record does not name), noting (a worker writes the record) and at (the pair of each worker, -1 none)
+typedef struct { ptjob *p; int n, alone, next, open, noting, stop, at[VKPG_CAP_MAX]; pthread_mutex_t mu; pthread_cond_t cv; _Atomic int id, made, none, failed, kept; _Atomic uint64_t busy, drv; } pt_group;   // kept: stored parts tried that still fit; busy, drv: ns in pt_one, and of those in the driver
 static vkla_state g_pt_learned;   // the state of earlier runs' recipes, by shader (read only while the workers run)
 static void pt_learn(void) {
     vkla_init(&g_pt_learned);
@@ -228,6 +232,7 @@ static int pt_store(ptrec *r, VkPipelineCache c, int made) {
     return ok ? 1 : -1;
 }
 static void pt_one(const ptjob *j, pt_group *g) {
+    uint64_t t0 = now_ns(), t1;
     vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; int ok = pt_pair(&j->p, sh, &lay), nk = pt_states(ok ? sh[0]->key : j->p.vs, j->p.fs, k);
     t_part_alone = g->alone;
     for (int i = 0; i < nk; i++) {
@@ -247,7 +252,9 @@ static void pt_one(const ptjob *j, pt_group *g) {
             np = 0;
         }
         for (int q = 0; q < 2; q++) if (need[q] && vk.vkCreatePipelineCache(V.dev, &ci, NULL, &t_part_pc[q]) != VK_SUCCESS) { t_part_pc[q] = VK_NULL_HANDLE; atomic_fetch_add(&g->failed, 1); need[q] = NULL; }
+        t1 = now_ns();
         if (filled && (need[0] || need[1])) gpl_shader_parts(P, &G, part, &np, PART_STORE);
+        atomic_fetch_add(&g->drv, now_ns() - t1);
         if (P) pstate_free(P);
         for (int q = 0; q < 2; q++) if (need[q]) {
             int r = pt_store(need[q], t_part_pc[q], part[q] != VK_NULL_HANDLE);
@@ -255,11 +262,37 @@ static void pt_one(const ptjob *j, pt_group *g) {
             vk.vkDestroyPipelineCache(V.dev, t_part_pc[q], NULL); t_part_pc[q] = VK_NULL_HANDLE;
         }
     }
+    atomic_fetch_add(&g->busy, now_ns() - t0);
+}
+static int pt_take(pt_group *g, int w) {   // worker w's next pair, -1 = no more
+    int i = -1;
+    pthread_mutex_lock(&g->mu); g->at[w] = -1;
+    while (!g->stop && !atomic_load(&g->failed) && g->next < g->n) {
+        if (!g->noting && g->open < g->n && g->open - g->next < PT_AHEAD) {
+            uint64_t keys[VKPB_MAX]; int nkey = 0, end = g->n - g->next < PT_OPEN ? g->n : g->next + PT_OPEN;
+            for (int k = 0; k < VKPG_CAP_MAX; k++) if (g->at[k] >= 0) { keys[nkey++] = g->p[g->at[k]].p.vs; keys[nkey++] = g->p[g->at[k]].p.fs; }
+            qsort(g->p + g->open, (size_t)(end - g->open), sizeof *g->p, pt_larger);   // (only those no record names yet: the others are being taken) the longest first: one begun last keeps the others waiting at the end (96 pairs of Ocarina of Time: a fifth of the time)
+            for (int k = g->next; k < end; k++) { keys[nkey++] = g->p[k].p.vs; keys[nkey++] = g->p[k].p.fs; }
+            g->noting = 1; pthread_mutex_unlock(&g->mu);
+            if (!g->alone) vka_pso_prep_begin(keys, nkey);   // (the others go on with the pairs of the last record, which this one names too)
+            pthread_mutex_lock(&g->mu); g->noting = 0; g->open = end; pthread_cond_broadcast(&g->cv);
+        } else if (g->next < g->open) { i = g->at[w] = g->next++; break; }
+        else pthread_cond_wait(&g->cv, &g->mu);
+    }
+    pthread_mutex_unlock(&g->mu);
+    return i;
 }
 static void *pt_main(void *a) {
-    pt_group *g = a; vka_fp_host("vk-parts");
-    for (int i; (i = atomic_fetch_add(&g->next, 1)) < g->n;) pt_one(&g->p[i], g);
+    pt_group *g = a; int w = atomic_fetch_add(&g->id, 1); vka_fp_host("vk-parts");
+    for (int i; (i = pt_take(g, w)) >= 0;) pt_one(&g->p[i], g);
     return NULL;
+}
+static uint64_t pt_cpu_ns(void) { struct timespec t; return clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
+static int pt_cores(void) {   // the cores Android lets this process use
+#ifdef __BIONIC__   // (the Mac's drawing test defines __ANDROID__)
+    cpu_set_t c; if (!sched_getaffinity(0, sizeof c, &c)) return CPU_COUNT(&c);
+#endif
+    return 0;
 }
 // Workers now, 0 = stop here and go on in a new process. The boot hold's rule, not the compute pass's (one compile at a time on Turnip): no game runs, so nothing is submitted
 // that could lose the device, and a hold's 4,335 pipelines took 8.6 minutes on four compiles where one took about 40 (the Thor, 2026-11-29; vka_pso.c gate_cap)
@@ -361,26 +394,36 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     VLOG("shader parts before play: %u pairs use %u different parts, %u to make or try, %d earlier recipes' states known (%.1f s to look)", n, total, left, g_pt_learned.pre.n, (now_ns() - t0) / 1e9);
     t0 = now_ns();
     pt_progress(total - left, total, 0);
+    uint64_t held = 0, busy = 0, drv = 0, cpu = pt_cpu_ns();   // ns: the workers' time, and of it that of making parts, and of that the driver's
     while (at < todo && !rc) {
-        int slots = pt_slots(limit(arg)), alone, ng = 0, nkey = 0, nt = 0; uint64_t keys[2 * PT_GROUP_MAX]; pthread_t th[VKPG_CAP_MAX];
+        int slots = pt_slots(limit(arg)), nt = 0; pthread_t th[VKPG_CAP_MAX];
         if (!slots) { rc = 1; break; }
         if (!pt_room()) { full = left; VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u parts are left to be made in play", (unsigned long long)(g_pt_end >> 20), full); pt_progress(total, total, full); break; }
         if (slots != last) { VLOGQ(pso, "shader parts before play: up to %d workers with %u parts left", slots, left); last = slots; }
-        #define PT_ALONE(i) (vka_pso_prep_heavy(p[i].p.vs) || vka_pso_prep_heavy(p[i].p.fs))   /* a shader known to take long, or one of a group that ended the process */
-        alone = PT_ALONE(at);
-        while (at + ng < todo && ng < (alone ? 1 : slots * PT_GROUP < PT_GROUP_MAX ? slots * PT_GROUP : PT_GROUP_MAX) && (alone || !PT_ALONE(at + ng))) { keys[nkey++] = p[at + ng].p.vs; keys[nkey++] = p[at + ng].p.fs; ng++; }
-        qsort(p + at, (size_t)ng, sizeof *p, pt_larger);   // the longest first: one begun last kept every other worker waiting for it at the group's end (PRAGMATA: 20 s)
-        pt_group g = {.p = p + at, .n = ng, .alone = alone};
-        if (!alone) vka_pso_prep_begin(keys, nkey);
-        while (nt + 1 < slots && nt + 1 < ng && !vka_compiler_thread(&th[nt], pt_main, &g)) nt++;
-        pt_main(&g);
+        #define PT_ALONE(i) (vka_pso_prep_heavy(p[i].p.vs) || vka_pso_prep_heavy(p[i].p.fs))   /* a shader known to take long, or one of a record that ended the process */
+        pt_group g = {.p = p + at, .n = 1, .alone = PT_ALONE(at), .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .id = 1};
+        for (int i = 0; i < VKPG_CAP_MAX; i++) g.at[i] = -1;
+        if (!g.alone) while (at + g.n < todo && !PT_ALONE(at + g.n)) g.n++;
+        uint64_t from = now_ns(), look = from;
+        while (nt + 1 < slots && nt + 1 < g.n && !vka_compiler_thread(&th[nt], pt_main, &g)) nt++;
+        // This thread works too, and looks each second whether the phone still allows as many workers: if not, the pairs begun are finished and the loop above decides
+        #define PT_LEFT() (left - (uint32_t)(g.made + g.none + g.kept))
+        for (int i; (i = pt_take(&g, 0)) >= 0;) {
+            pt_one(&g.p[i], &g);
+            uint64_t now = now_ns(); if (now - look < 1000000000ull) continue;
+            look = now; pt_progress(total - PT_LEFT(), total, 0);
+            if (now - noted > 30000000000ull) { noted = now; VLOGQ(pso, "shader parts before play: %u parts left, %.0f s, %llu MiB", PT_LEFT(), (noted - t0) / 1e9, (unsigned long long)((g_pt_end - start) >> 20)); }
+            if (pt_slots(limit(arg)) != slots || !pt_room()) { pthread_mutex_lock(&g.mu); g.stop = 1; pthread_cond_broadcast(&g.cv); pthread_mutex_unlock(&g.mu); }
+        }
         for (int i = 0; i < nt; i++) pthread_join(th[i], NULL);
-        if (!alone) vka_pso_prep_end(keys, nkey);
-        at += ng; made += g.made; none += g.none; kept += g.kept; left -= g.made + g.none + g.kept;
+        if (!g.alone) vka_pso_prep_end((uint64_t[2]){0}, 2);
+        held += (now_ns() - from) * (uint64_t)(nt + 1); busy += g.busy; drv += g.drv;
+        at += g.next; made += g.made; none += g.none; kept += g.kept; left -= g.made + g.none + g.kept;
         if (g.failed) rc = -3;
         else pt_progress(total - left, total, 0);
-        if (now_ns() - noted > 30000000000ull) { noted = now_ns(); VLOGQ(pso, "shader parts before play: %u parts left, %.0f s, %llu MiB", left, (noted - t0) / 1e9, (unsigned long long)((g_pt_end - start) >> 20)); }
     }
+    if (held) VLOG("shader parts before play: of the workers' time %.0f %% in the driver, %.0f %% around it, %.0f %% waiting; %.0f of their %.0f s on a core (%d allowed)", 100.0 * drv / held, 100.0 * (busy - drv) / held, 100.0 * (held - busy) / held,
+                   (pt_cpu_ns() - cpu) / 1e9, held / 1e9, pt_cores());
     double s = (now_ns() - t0) / 1e9;
     if (!rc && retry && !full && !pt_set_save()) rc = -3;
     if (retry) VLOG("shader parts before play: %u stored parts still fit and stay", kept);
