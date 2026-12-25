@@ -498,6 +498,8 @@ typedef struct vka_img {
     _Atomic uint8_t gpu_history;  // ever read before a frame's first write (DM_VK_IMG_LOAD_GPU)
     // A soft texture's image (vka_soft.h, profile tex_soft): base counts the omitted levels, soft_saved their storage bytes (the stats' soft line)
     uint8_t soft; uint64_t soft_saved;
+    uint8_t age_back;       // made again after it went by its age with RAM to spare (vktl_aged): it stays now
+    uint64_t made_frame;    // the frame it was made in
     uint8_t saver_recurs;   // made again soon after the RAM saver evicted its texture: the saver takes it only after VKTL_SHIELD_WINDOW frames unused (vka_texlimit.h vktl_gone_*)
     // The texture cache's own bookkeeping (vka_tex.c "Live images"): its place in the live list + 1 (0: not in it), the next live image in its storage address's chain,
     // and the video pool registrations count (dm_codec_video_epoch) at which it was last checked for lying in a video pool
