@@ -421,6 +421,15 @@ static inline int vktl_age_auto(uint64_t total, uint64_t avail) {
     if (!total || !avail || avail >= total / 4) return 0;
     return avail >= total / 6 ? 3600 : 1800;
 }
+// Whether an image drawn from frame made to frame last goes by its age at frame cur. short_age: vktl_age_auto's. 0 (RAM is there): 3600 frames unused and ten times as long as
+// it was in use, and never one that came back after it went so (back), so an area's textures stay and what was shown once goes. Every image kept costs the prepare's scan of the
+// live images time in every frame, besides its memory (PRAGMATA, 2026-12-25: 6,000 images and 860 MiB in ten minutes, prepare 6 to 13 ms a frame, 6 again without them)
+static inline int vktl_aged(uint64_t cur, uint64_t made, uint64_t last, int short_age, int back) {
+    if (cur <= last) return 0;
+    uint64_t idle = cur - last;
+    if (short_age > 0) return idle >= (uint64_t)short_age;
+    return !back && idle >= 3600 && last >= made && idle / 10 >= last - made;
+}
 // How many frames a GPU-written image the GPU drew over since (vktl_overwritten) may stay unused, 0 = as long as it likes: sw = DM_VK_IMG_SUPERSEDE (-1 unset). 10 with RAM saver or
 // the switch at 1. Unset without RAM saver: a minute at 30 fps while less than a quarter of RAM is available, so an area the player left does not hold its render targets for the
 // rest of the run (Ocarina of Time, 16 GB, 2026-12-24: 620-1,150 MiB kept, some unused for 31,000 frames)
