@@ -651,11 +651,14 @@ final class Job {
         } catch (IOException e) { return false; }
     }
 
-    /** A finished job whose pack no longer reads (a sudden restart can leave its lists as zeros): not ready, whatever the job says */
+    /** A finished job whose pack no longer reads (a sudden restart can leave its lists as zeros), or whose shader library is gone with no older one to play: not ready, whatever the job says */
     boolean lostPack() {
         if (!"done".equals(state())) return false;
-        try { return Pack.read(pack()).unfinishedModule() != null; }
-        catch (IOException e) { return true; }
+        try {
+            if (Pack.read(pack()).unfinishedModule() != null) return true;
+            return !codeOnly() && Pack.libraryProblem(pack(), titleId()) != null
+                    && Pack.playableLibrary(pack(), titleId()) == null && Pack.legacyLibrary(pack(), titleId()) == null;
+        } catch (IOException e) { return true; }
     }
 
     synchronized String gpuStepText() {
