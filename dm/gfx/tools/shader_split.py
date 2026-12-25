@@ -4216,6 +4216,15 @@ def gen_feed(z, zs, mv, limit, step, out):
         if len(out) > limit: return bytes(out[:limit]), None
     return bytes(out), o - len(z.unused_data)
 
+def gen_chance(d, i, limit):
+    """Whether what reads as a zlib stream at i inside d, and does not decode to an end, is two bytes that match by chance: the output shows no control section, or only ones
+    that d holds as they are (what follows the two bytes can read as deflate's stored block, which copies the programs behind it)"""
+    mv, out = memoryview(d), bytearray()
+    if not i or mv[i] != 0x78: return False
+    try: gen_feed(zlib.decompressobj(), False, mv[i:], limit, 0x4000, out)
+    except zlib.error: pass
+    return all(next(finditer(re.escape(bytes(out[m.start():m.start() + 32])), d), None) for m in re.finditer(re.escape(CTL_MAGIC), out))
+
 def gen_streams(d, label, state, depth):
     """The programs in d's streams (GEN_STREAMS): each sniffed (GEN_SNIFF bytes), decoded whole when it shows a sign of programs (gen_sign), and searched as a buffer of its
     own (gen_buffer), against the file's budget (state.left): every decode is charged, and a stream is decoded whole only within what is left of it. A candidate inside a
@@ -4226,7 +4235,9 @@ def gen_streams(d, label, state, depth):
         if i < past: continue
         r = gen_decode(mv[i:], GEN_SNIFF)
         if r is None: continue
-        if isinstance(r, str): state.short.append(f'{label}@{i:#x}: {r}'); continue
+        if isinstance(r, str):
+            if not gen_chance(d, i, GEN_SNIFF): state.short.append(f'{label}@{i:#x}: {r}')
+            continue
         p, n = r; state.left -= len(p)
         if state.left < 0: state.short.append(f'{label}: {over}'); break
         if n is not None: past = i + n
@@ -4237,9 +4248,9 @@ def gen_streams(d, label, state, depth):
             if isinstance(r, tuple): state.left -= len(r[0])
             if not isinstance(r, tuple) or r[1] is None:
                 # zlib's header is two bytes, which a program's code holds by chance, and what follows can decode for more than GEN_SNIFF and even start like an SPH (Metroid
-                # Prime 4: 13 times in 384,640 stages). So one inside a buffer whose end is missing is said only when a control section shows in it, also where every stream
-                # is read whole. A buffer that starts with the header is a stream
-                if i and mv[i] == 0x78 and (r is None or isinstance(r, tuple) and len(r[0]) < cap and CTL_MAGIC not in r[0]): continue
+                # Prime 4: 13 times in 384,640 stages). So one inside a buffer whose end is missing is said only when it shows a control section of its own (gen_chance), also
+                # where every stream is read whole. A buffer that starts with the header is a stream
+                if not (isinstance(r, tuple) and len(r[0]) >= cap) and gen_chance(d, i, cap): continue
                 state.short.append(f'{label}@{i:#x}: ' + (r if isinstance(r, str) else 'a stream that stops decoding' if r is None else 'a stream that ends before its end' if len(r[0]) < cap
                                                          else f'a stream that decodes to more than {GEN_STREAM >> 20} MiB' if cap == GEN_STREAM else over))
                 if state.left <= 0: break
