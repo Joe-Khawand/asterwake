@@ -39,6 +39,26 @@ __thread _Atomic int dm_host_work;   // hle_thread.c
 void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack) { (void)fn; (void)arg; (void)prio; (void)stack; return NULL; }   // hle_thread.c: no signalling thread here
 void dm_host_lock(pthread_mutex_t *m) { pthread_mutex_lock(m); }
 void mavc_drop(mavc *a) { (void)a; }   // hle_movie_avc.c: no H.264 here
+// Format 2 in the game's own memory: A, R, G, B bytes by the library's own factors. Before, the decoder refused it and the film never played
+static uint8_t g_px[16 * 16 * 4]; static size_t g_cap = sizeof g_px; static int g_range;
+static void *px_data(const void *b) { (void)b; return g_px; }
+static size_t px_cap(const void *b) { (void)b; return g_cap; }
+static void px_range(void *b, int off, int n) { (void)b; (void)off; g_range = n; }
+int nvn_host_write_texture(const void *t, const void *src, int w, int h, size_t row, int *tw, int *th) { (void)t; (void)src; (void)w; (void)h; (void)row; (void)tw; (void)th; return -1; }
+int nvn_host_signal_sync(void *s) { (void)s; return 0; }
+void *guest_sym(const char *n) { (void)n; return NULL; }
+static void argb(void) {
+    static mdec_t d = { .type = MD_TYPE_VP9, .fmt = MD_FMT_NV12, .mode = 1, .argb = 1, .w = 16, .h = 16, .nout = MD_NOUT_VIDEO, .started = 1 };
+    void *self[2] = { NULL, &d }; int size = 0, mode = 0, buf = 0;
+    G.data = px_data; G.cap = px_cap; G.set_range = px_range;
+    assert(!h_movie_OutSize(self, &size, &mode) && size == 16 * 16 * 4 && mode == 1);
+    assert(md_vpx(&d, vp9, sizeof vp9, 0) == 1); d.out[0].pic = 1;
+    assert(!h_movie_GetOut(self, 0, &buf) && g_range == size);
+    for (int i = 0; i < size; i += 4) assert(g_px[i] == 255 && g_px[i + 1] >= 215 && g_px[i + 1] <= 230 && g_px[i + 2] <= 55 && g_px[i + 3] <= 10);   // Y 81, U 90, V 240: 224, 46, 0
+    g_cap = 100; assert(h_movie_GetOut(self, 0, &buf) == 0x100b); g_cap = sizeof g_px;
+    vpx_codec_destroy(&d.vpx); free(d.out[0].frm);
+    puts("ARGB film pictures in the game's own memory");
+}
 static void playing(void) {
     static mdec_t video = { .type = MD_TYPE_VP9, .nout = MD_NOUT_VIDEO, .started = 1 }, audio = { .type = MD_TYPE_VORBIS, .nout = MD_NOUT, .started = 1 };
     pthread_mutex_init(&video.mu, NULL); pthread_mutex_init(&audio.mu, NULL);
@@ -237,7 +257,7 @@ static void wide_colours(void) {
 }
 int main(void) {
     wide_colours();
-    playing();
+    argb(); playing();
     vorbis_flush();
     aac_flush(2); aac_flush(6); aac_he();
     vorbis_window_change();
