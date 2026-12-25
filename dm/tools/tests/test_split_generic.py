@@ -675,6 +675,24 @@ class ScanFile(unittest.TestCase):
         (_, uniq, _, extra), _ = self.scan(rfrm(b'PACK', []) + adir + bytes(g), 'b.pak', True)
         self.assertEqual(extra[0], 'unreadable'); self.assertIn('shows programs and stops decoding', extra[1])
 
+    def test_unfinished_generic_read_keeps_what_it_found(self):
+        g = bytearray(gzip.compress(record(self.prog))); g[-8] ^= 1; good = [nvn2('vs', 42), nvn2('ps', 43)]
+        adir = b'ADIR' + struct.pack('<QIII', 4 + 44, 1, 0, 0) + struct.pack('<I', 1) + bytes(44)
+        (_, uniq, _, extra), out = self.scan(rfrm(b'PACK', []) + adir + zstd.compress(record(good)) + bytes(g), 'c.pak', True)
+        self.assertEqual((set(uniq), extra[0]), (keys(good), 'unreadable')); self.assertIn('2 program stage(s) found, the rest left out', out)
+
+    def test_materials_that_repeat_their_programs_are_held_once(self):
+        # Metroid Prime 4: Beyond's OunceMaterialOverrides.pak.patch: two bytes of a program's code read as a zlib header by chance made its pack unread, and the finder then kept
+        # every material's copy of the same programs, more blocks than Android gives a process mappings
+        z = zlib.compressobj(1, zlib.DEFLATED, 15, 9, zlib.Z_FIXED); chance = (z.compress(bytes(range(200))) + z.flush())[:40]
+        rec = record(self.prog, 16) + chance; frames = zstd.compress(rec); n = sum(len(k) for _, k in self.prog)
+        chunk = struct.pack('<4I', 1, 0, 1, 4) + struct.pack('<IIBI', n, len(rec) - n, 0, len(frames)) + frames
+        res = b'RFRM' + bytes(16) + b'MTRL' + struct.pack('<II', 219, 219) + zstd.compress(rfrm(b'MTRL', [(b'NVN2', chunk)]))
+        (_, uniq, _, extra), out = self.scan(mtrl_pak(res), 'o.pak.patch', True)
+        self.assertEqual((set(uniq), extra), (keys(self.prog), {}), out)
+        with mock.patch.dict(os.environ, {'DM_SPLIT_NVN': ''}): progs, short = ss.generic_programs(zstd.compress(record(self.prog)) * 50, '/many')
+        self.assertEqual((len(progs), short), (100, None)); self.assertEqual(len({id(b) for p in progs for b in p[2:]}), 4)
+
     def test_file_no_reader_takes(self):
         d = junk(200) + zstd.compress(record(self.prog)) + junk(200, 6)
         self.assertEqual(set(self.scan(d, 'x.bin', True)[0][1]), keys(self.prog))

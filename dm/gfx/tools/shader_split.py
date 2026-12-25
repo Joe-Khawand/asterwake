@@ -4220,7 +4220,7 @@ def gen_streams(d, label, state, depth):
     """The programs in d's streams (GEN_STREAMS): each sniffed (GEN_SNIFF bytes), decoded whole when it shows a sign of programs (gen_sign), and searched as a buffer of its
     own (gen_buffer), against the file's budget (state.left): every decode is charged, and a stream is decoded whole only within what is left of it. A candidate inside a
     stream already decoded is skipped"""
-    out, past, mv = [], 0, memoryview(d)
+    out, past, mv = Held(), 0, memoryview(d)
     over = f'its streams decode to more than {GEN_SPACE} times the file'
     for i in heapq.merge(*(map(re.Match.start, finditer(r, d)) for r in GEN_STREAMS)):
         if i < past: continue
@@ -4236,6 +4236,8 @@ def gen_streams(d, label, state, depth):
             r = gen_decode(mv[i:], cap)
             if isinstance(r, tuple): state.left -= len(r[0])
             if not isinstance(r, tuple) or r[1] is None:
+                # zlib's header is two bytes, which a program's code holds by chance: what does not end and shows no program is no stream, also where every stream is read whole
+                if state.whole and mv[i] == 0x78 and state.left > 0 and not gen_sign(r[0] if isinstance(r, tuple) else p): continue
                 state.short.append(f'{label}@{i:#x}: ' + (r if isinstance(r, str) else 'a stream that stops decoding' if r is None else 'a stream that ends before its end' if len(r[0]) < cap
                                                          else f'a stream that decodes to more than {GEN_STREAM >> 20} MiB' if cap == GEN_STREAM else over))
                 if state.left <= 0: break
@@ -4244,11 +4246,20 @@ def gen_streams(d, label, state, depth):
         if sign and p: out += gen_buffer(p, f'{label}@{i:#x}', state, depth + 1)
     return out
 
+class Held(list):
+    """Programs (where, stage, control, code) with each control section and code area held once. Metroid Prime 4: Beyond's OunceMaterialOverrides.pak.patch repeats its programs in
+    every material: kept as they came they filled 3.5 GB, and Android gives a process no more than 65,530 mappings, which that many blocks of 16 KB and more use up"""
+    def __init__(self): super().__init__(); self.held = {}
+    def append(self, p): super().append((p[0], p[1], self.held.setdefault(p[2], p[2]), self.held.setdefault(p[3], p[3])))
+    def extend(self, progs):
+        for p in progs: self.append(p)
+    def __iadd__(self, progs): self.extend(progs); return self
+
 def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
     """The programs the generic finder finds in d: the readers that go by a magic anywhere (scan_blob, whole GLSLC outputs) when readers, then the control sections
     they did not take (gen_loose) when loose, then d's streams (gen_streams). A reader that stops inside it is a part not finished (state.short); what it found stays"""
     if depth > GEN_NEST: state.short.append(f'{label}: streams nested more than {GEN_NEST} deep'); return []
-    out = []
+    out = Held()
     if readers:
         try:
             scan_blob(d, label, out)
@@ -4256,7 +4267,8 @@ def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
         except DecoderServiceError: raise
         except (Exception, SystemExit) as e: state.short.append(unreadable_why(e, label))   # a reader's red line, or what it raised on bytes it does not know
     if loose: out += gen_loose(d, label, set(known) | {key_ctl(c) for _, _, c, _ in out}, state)
-    return out + gen_streams(d, label, state, depth)
+    out += gen_streams(d, label, state, depth)
+    return out
 
 def generic_programs(d, label, readers=True, loose=True, known=(), whole=False):
     """The generic finder over one file's bytes (or a part a reader gives it) → (programs, why it did not finish or None). A program of the other NVN generation than the
@@ -4872,6 +4884,10 @@ def scan_file(args, decoded=None):
                 found = gen_add(Shaders(), progs)
                 return args[1], uniq_keys(found), var_pairs(found), ('generic', why)
             why += f'; the generic program finder did not finish it either: {short}'
+            if progs:   # what it found stays: one bad part costs itself, not a whole pack of materials
+                print(f'[RED] {why} ({len(progs)} program stage(s) found, the rest left out)', flush=True)
+                found = gen_add(Shaders(), progs)
+                return args[1], uniq_keys(found), var_pairs(found), ('unreadable', why)
         print(f'[RED] {why} (its shaders are left out)', flush=True)
         return args[1], {}, set(), ('unreadable', why)
 
