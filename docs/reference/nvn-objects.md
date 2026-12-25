@@ -45,7 +45,7 @@ The game allocates NVN objects with the sizes of *its* SDK's headers, which shra
 
 - **Symptom:** a stage count, stage pointer or device set through one interface reads back incorrectly through the other.
 - **Cause:** a compact host record put the device and shader list at different offsets from the inline fields.
-- **Fix:** use offsets 8, 40 and 48 for the device, stage count and stage array. Reset the lists and scalar options while preserving the device, reserved bytes and padding. Borrow the arrays until initialization and capture ordinary shader stages through the shared path. Keep program writes within `prog_t`. Sample mode is queryable only. Active ray tracing modules and subroutine linkage require unsupported pipeline work, so initialization fails when either count is nonzero.
+- **Fix:** use offsets 8, 40 and 48 for the device, stage count and stage array. Reset the lists and scalar options while preserving the device, reserved bytes and padding. Borrow the arrays until initialization and capture ordinary shader stages through the shared path. Keep program writes within `prog_t`. The sample shading mode takes effect at draw time, see [Per-sample shading](#per-sample-shading-follows-the-program-then-the-shader-file). Active ray tracing modules and subroutine linkage require unsupported pipeline work, so initialization fails when either count is nonzero.
 - **Found on:** synthetic Android NVN2 programs mixing direct field access with procedure calls. Other SDK layouts remain unverified.
 - **Check:** `program_builder_state` in `dm/gfx/tests/t_nvn.c` covers byte guards, copied builders, unsupported lists and bad counts. Render from directly populated fields after changing the source controls and compare with the procedure path.
 
@@ -953,3 +953,19 @@ The lookup assumes normal GA10F kind availability and compression support. Alter
 - **Cause:** textures finalized by the game within a frame or submission churned the ghost ring, causing the bindless pool walks to allocate new backing storage for thousands of dead texture descriptors on every submission.
 - **Fix:** implement submission-local backing and filter finalized texture descriptors from churn walks, stabilizing memory residency to ~7.9 GiB.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+
+### Per-sample shading follows the program, then the shader file
+
+- **Symptom:** on a multisampled target every sample of a pixel holds the same colour although the program asked for per-sample shading.
+- **Cause:** `nvnProgramSetSampleShading` and the NVN2 builder's mode were stored and answered, never drawn with.
+- **Fix:** `prog_per_sample`: mode 1 forces it on, 2 off, 0 follows the pixel shader file (byte 0x5a of its NVN2 control), as the console's driver does. The pipeline key carries it in bit 1 of `a2c`, so no key changes for draws without it. It needs `sampleRateShading` and a target with more than one sample.
+- **Found on:** the console's driver and a synthetic draw; none of 2,626 captured Switch 2 pixel shaders sets the byte.
+- **Check:** group `persample` of `dm/gfx/tests/t_vk_nvn.c`; with `T_DROP=nvnProgramSetSampleShading` two checks fail.
+
+### A resized upscaling network draws its new output size
+
+- **Symptom:** after `nvnDlssNetworkResize` the upscaled picture still has the size the network was made for.
+- **Cause:** the call answered success and changed nothing.
+- **Fix:** store the new output size and refuse one larger than the network was made for, as the console's driver does.
+- **Found on:** the console's driver and a synthetic network.
+- **Check:** group `resize` of `dm/gfx/tests/t_vk_nvn2_calls.h`; with `T_DROP=nvnDlssNetworkResize` three checks fail.

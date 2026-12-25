@@ -102,3 +102,62 @@ static void g_corners(void) {
     T(!own && two[0] && two[1], "corners, %s shader: %d pixels without their triangle's three values (%d and %d of the two triangles)", by, own, two[0], two[1]); T(!persp, "corners, %s shader: %d pixels where the corners do not give the interpolated value", by, persp); T(!flat, "corners, %s shader: %d pixels wrong without perspective", by, flat); }
     free(t);
 }
+// Presenting: the textures come round in order, and on Android what a window without a screen (an AImageReader) receives is each frame's own picture, whole and cropped. Row 0 is the top
+#ifndef __APPLE__   // (the Mac build says __ANDROID__ too)
+#include <dlfcn.h>
+void nxhost_set_window(struct ANativeWindow *w);
+static struct { int (*make)(int32_t, int32_t, int32_t, uint64_t, int32_t, void **), (*window)(void *, struct ANativeWindow **), (*latest)(void *, void **), (*data)(void *, int, uint8_t **, int *), (*stride)(void *, int, int32_t *), (*size)(void *, int32_t *); void (*drop)(void *); void *r; } g_ir;
+static int screen_make(void) {
+    void *h = dlopen("libmediandk.so", RTLD_NOW); struct ANativeWindow *w = NULL; if (!h) return 0;
+    *(void **)&g_ir.make = dlsym(h, "AImageReader_newWithUsage"); *(void **)&g_ir.window = dlsym(h, "AImageReader_getWindow"); *(void **)&g_ir.latest = dlsym(h, "AImageReader_acquireLatestImage"); *(void **)&g_ir.data = dlsym(h, "AImage_getPlaneData");
+    *(void **)&g_ir.stride = dlsym(h, "AImage_getPlaneRowStride"); *(void **)&g_ir.size = dlsym(h, "AImage_getWidth"); *(void **)&g_ir.drop = dlsym(h, "AImage_delete");
+    if (!g_ir.make || !g_ir.window || !g_ir.latest || !g_ir.data || !g_ir.stride || !g_ir.drop || g_ir.make(320, 180, 1 /* RGBA_8888 */, 3 /* CPU_READ_OFTEN */, 4, &g_ir.r) || g_ir.window(g_ir.r, &w)) return 0;
+    nxhost_set_window(w); return 1;
+}
+static int screen_next(uint32_t out[3]) {   // the newest frame within 3 s: a pixel of the left half, of the right half, and of the top edge
+    for (int k = 0; k < 600; k++) { void *im = NULL; uint8_t *d = NULL; int n = 0; int32_t s = 0;
+        if (!g_ir.latest(g_ir.r, &im) && im) { int ok = !g_ir.data(im, 0, &d, &n) && !g_ir.stride(im, 0, &s) && s >= 1280; if (ok) { memcpy(out, d + 90 * s + 80 * 4, 4); memcpy(out + 1, d + 90 * s + 240 * 4, 4); memcpy(out + 2, d + 5 * s + 160 * 4, 4); } g_ir.drop(im); return ok; }
+        usleep(5000); }
+    return 0;
+}
+#else
+int mtl_link_active(void) { return 0; }   // the phone's display clock (vka_tick.c) is not in the Mac's build
+
+void vka_tick_note(uint64_t a, uint64_t b) { (void)a; (void)b; }
+void vka_tick_skip(void) {}
+static int screen_make(void) { return 0; }
+static int screen_next(uint32_t out[3]) { (void)out; return 0; }
+#endif
+static void g_present(void) {
+    enum { PW = 320, PH = 180 }; int screen = screen_make(); uint64_t wb[32] = {0}, win[64] = {0}; NVNwindowBuilder *b = (NVNwindowBuilder *)wb; NVNwindow *w = (NVNwindow *)win; NVNtexture *t[3]; NVNsync s; memset(&s, 0, sizeof s);
+    for (int i = 0; i < 3; i++) t[i] = TEX(NVN_FORMAT_RGBA8, .w = PW, .h = PH, .flags = NVN_TEXTURE_FLAGS_DISPLAY | NVN_TEXTURE_FLAGS_COMPRESSIBLE);
+    P(nvnWindowBuilderSetDevice)(b, &dev); P(nvnWindowBuilderSetDefaults)(b); P(nvnWindowBuilderSetTextures)(b, 3, t); T(P(nvnWindowInitialize)(w, b), "the window is not made"); P(nvnSyncInitialize)(&s, &dev);
+    for (int f = 0; f < 9; f++) {
+        int i = -1; int r = P(nvnWindowAcquireTexture)(w, &s, &i); T(!r && i == f % 3, "frame %d: acquire gives texture %d, answer %d", f, i, r); if (i < 0 || i > 2) i = 0;
+        P(nvnQueueWaitSync)(&queue, &s); int crop = f >= 5; float a = (f + 1) / 10.f; begin(); states(); target(t[i], NULL); clearf(a, 0, 0, 1);
+        P(nvnCommandBufferSetScissor)(&cmd, PW / 2, 0, PW / 2, PH); clearf(0, a, 0, 1); P(nvnCommandBufferSetScissor)(&cmd, 0, 0, PW, PH / 8); clearf(0, 0, a, 1); P(nvnCommandBufferSetScissor)(&cmd, 0, 0, PW, PH); submit();
+        if (crop) P(nvnWindowSetCrop)(w, PW / 2, PH / 4, PW / 2, PH / 2); P(nvnQueuePresentTexture)(&queue, w, i); P(nvnQueueFlush)(&queue); if (!screen) continue;
+        uint32_t got[3] = {0}, v = (uint32_t)(a * 255 + 0.5f), L = 0xff000000u | v, R = 0xff000000u | v << 8, U = 0xff000000u | v << 16; int ok = screen_next(got);
+        #define SAME(x, y) (abs((int)((x) & 255) - (int)((y) & 255)) < 3 && abs((int)((x) >> 8 & 255) - (int)((y) >> 8 & 255)) < 3 && abs((int)((x) >> 16 & 255) - (int)((y) >> 16 & 255)) < 3)
+        T(ok && SAME(got[0], crop ? R : L) && SAME(got[1], R) && SAME(got[2], crop ? R : U), "frame %d%s: %s, left %08x, right %08x, top %08x, expected %08x %08x %08x", f, crop ? " cropped" : "", ok ? "shown" : "nothing shown", got[0], got[1], got[2], crop ? R : L, R, crop ? R : U);
+    }
+    if (!screen) { printf("LIMIT presenting: no window here, only the order of the textures\n"); g_limits++; }
+    P(nvnSyncFinalize)(&s); P(nvnWindowFinalize)(w); for (int i = 0; i < 3; i++) free(t[i]);
+#ifndef __APPLE__   // (the Mac build says __ANDROID__ too)
+    if (screen) nxhost_set_window(NULL);
+#endif
+}
+// Calls without a visible effect: between two draws each must leave the state, the first draw and its object's neighbours alone. Not counted as proven: leaving the call out changes nothing. The second value: its first argument is a pointer
+static void g_quiet(void) {
+    static const struct { const char *n; int ptr; } Q[] = {{"nvnBufferFinalize", 1}, {"nvnSamplerFinalize", 1}, {"nvnCommandBufferSetShaderScratchMemory", 1}, {"nvnDeviceRegisterFastClearColor", 1}, {"nvnCommandBufferSetTiledCacheAction", 0}, {"nvnCommandBufferRestoreZCullData", 1}, {"nvnDeviceRegisterFastClearDepth", 1}, {"nvnMemoryPoolSetDebugLabel", 1}, {"nvnTexturePoolFinalize", 1}, {"nvnBufferInvalidateMappedRange", 1}, {"nvnCommandBufferSaveZCullData", 1}, {"nvnCommandBufferSetTiledCacheTileSize", 0}, {"nvnTextureFlushTexels", 1}, {"nvnBufferSetDebugLabel", 1}, {"nvnCommandBufferSetColorReductionEnable", 0}, {"nvnCommandBufferSetComputeOverlapMode", 0}, {"nvnCommandBufferSetGeometryProcessingMode", 0}, {"nvnCommandBufferSetRecordingMode", 0}, {"nvnCommandBufferSetStencilCullCriteria", 0}, {"nvnEventFinalize", 1}, {"nvnMemoryPoolInvalidateMappedRange", 1}, {"nvnTextureSetDebugLabel", 1}, {"nvnCommandBufferSetColorReductionThresholds", 1}, {"nvnDeviceRegisterFastClearColorui", 1}, {"nvnTextureInvalidateTexels", 1}, {"nvnCommandBufferInsertDebugMarkerCompute", 1}, {"nvnCommandBufferPopDebugGroupGraphics", 1}, {"nvnProgramSetDebugLabel", 1}, {"nvnSamplerPoolSetDebugLabel", 1}, {"nvnSamplerSetDebugLabel", 1}, {"nvnSyncSetDebugLabel", 1}, {"nvnTexturePoolSetDebugLabel", 1}, {"nvnCommandBufferInsertDebugMarker", 1}, {"nvnCommandBufferPopDebugGroup", 1}, {"nvnCommandBufferPopDebugGroupCompute", 1}, {"nvnCommandBufferPushDebugGroup", 1}, {"nvnCommandBufferPushDebugGroupGraphics", 1}, {"nvnCommandBufferSetDebugLabel", 1}, {"nvnCommandBufferSetZCullZF32CompressionEnable", 0}, {"nvnDeviceIsExternalDebuggerAttached", 1}, {"nvnDeviceRegisterFastClearColori", 1}, {"nvnQueueSetDebugLabel", 1}, {"nvnWindowSetDebugLabel", 1}, {"nvnBufferGetDebugID", 1}, {"nvnCommandBufferDiscardColor", 0}, {"nvnCommandBufferDiscardDepthStencil", 0}, {"nvnCommandBufferInsertDebugMarkerDynamic", 1}, {"nvnCommandBufferInsertDebugMarkerGraphics", 1}, {"nvnCommandBufferInsertDebugMarkerStatic", 1}, {"nvnCommandBufferOverrideSubtileSize", 0}, {"nvnCommandBufferPopDebugGroupId", 1}, {"nvnCommandBufferPushDebugGroupCompute", 1}, {"nvnCommandBufferPushDebugGroupDynamic", 1}, {"nvnCommandBufferPushDebugGroupStatic", 1}, {"nvnCommandBufferSetGraphicsWorkloadPriority", 0}, {"nvnDeviceSetDebugLabel", 1}, {"nvnDeviceSetIntermediateShaderCache", 1}, {"nvnQueueGetTotalComputeMemoryUsed", 1}, {"nvnQueueGetTotalControlMemoryUsed", 1}, {"nvnQueueResetMemoryUsageCounts", 1}, {"nvnSamplerGetDebugID", 1}, {"nvnTextureGetDebugID", 1}};
+    NVNtexture *t = rt32(); static uint64_t obj[80], arg[64]; int done = 0, none = 0;
+    for (unsigned i = 0; i < sizeof Q / sizeof *Q; i++) {
+        uint64_t (*f)(void *, uint64_t, uint64_t, uint64_t, uint64_t) = proc(Q[i].n); if (!f) { none++; continue; }
+        const char *n = Q[i].n; float v = 0.25f + i / 128.f; memset(obj, 0, sizeof obj); memset(arg, 0, sizeof arg); int cb = !strncmp(n, "nvnCommandBuffer", 16); void *o = cb ? (void *)&cmd : !strncmp(n, "nvnDevice", 9) ? (void *)&dev : !strncmp(n, "nvnQueue", 8) ? (void *)&queue : (void *)obj;
+        begin(); states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferSetScissor)(&cmd, 0, 0, W / 2, H); quad(S_VS, S_FSF, (float[4]){v, v, v, v}, 16, 0.5f);
+        f(o, Q[i].ptr ? (uint64_t)(uintptr_t)arg : 0, Q[i].ptr ? (uint64_t)(uintptr_t)(arg + 32) : 0, 0, 0);
+        P(nvnCommandBufferSetScissor)(&cmd, 0, 0, W, H / 2); P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); read_rt(t, 0); submit();
+        int bad = 0; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) bad += px(0, x, y)[0] != (x < W / 2 || y < H / 2 ? v : 0); T(!bad, "%s between two draws: %d pixels wrong", n, bad); done++;
+    }
+    printf("NOTE quiet: %d calls between draws, %d not known here\n", done, none); free(t);
+}

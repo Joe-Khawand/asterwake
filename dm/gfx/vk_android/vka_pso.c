@@ -736,7 +736,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         }
         // A pixel module that reports its pool reads was given early depth tests where they give the late ones' result; alpha to coverage, or its alpha test on, takes the
         // twin without them (vka_shader.c "Texture pool reads")
-        if (fs) mod = vka_shader_pfb_pick(mod, k->a2c, k->alpha_func, k->samples);
+        if (fs) mod = vka_shader_pfb_pick(mod, k->a2c & 1, k->alpha_func, k->samples);
         uint32_t n = P->ns++;
         P->ss[n] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = (VkShaderStageFlagBits)stage_bit(s->e->stage), .module = mod, .pName = "main",
                                                     .pSpecializationInfo = frz ? NULL : gl ? &P->spec : fs && P->afunc && (s->e->flags & DMSH_VK_F_ALPHA_TEST) ? &P->aspec : NULL};
@@ -788,7 +788,8 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
             P->rs.pNext = &P->conservative;
         } else VRED_ONCE("conservative rasterization unavailable for this pipeline");
     }
-    P->ms = (VkPipelineMultisampleStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = (VkSampleCountFlagBits)(k->samples ? k->samples : 1), .alphaToCoverageEnable = k->a2c};
+    P->ms = (VkPipelineMultisampleStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = (VkSampleCountFlagBits)(k->samples ? k->samples : 1), .alphaToCoverageEnable = k->a2c & 1,
+        .sampleShadingEnable = k->a2c >> 1, .minSampleShading = 1};
     if (k->own_pos && V.sample_pos) {   // the positions themselves are set at the draw
         P->own_pos = (VkPipelineSampleLocationsStateCreateInfoEXT){VK_STRUCTURE_TYPE_PIPELINE_SAMPLE_LOCATIONS_STATE_CREATE_INFO_EXT, .sampleLocationsEnable = VK_TRUE,
             .sampleLocationsInfo = {VK_STRUCTURE_TYPE_SAMPLE_LOCATIONS_INFO_EXT, .sampleLocationsPerPixel = P->ms.rasterizationSamples, .sampleLocationGridSize = {1, 1}}};
@@ -1506,7 +1507,7 @@ static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
     pk->layout = g_pre_adapt & A_COMBINED ? P->ci.layout : P->pre_lay.layout; pk->rp = rp; pk->depth_clamp = (uint8_t)P->rs.depthClampEnable; pk->poly_mode = (uint8_t)P->rs.polygonMode; pk->tess = (uint8_t)P->tess; pk->vin_static = (uint8_t)k->vin_static;
     pk->patch_cp = (uint8_t)k->patch_cp; pk->provoking_last = k->provoking_last && V.provoking_last; pk->clip = P->clip.negativeOneToOne != 0;
     if (fs) { fk->mod_id = vka_shader_module_id(fs->module); fk->afunc = fs->pSpecializationInfo ? P->afunc : 0; fk->pin = fs->pNext ? ((const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *)fs->pNext)->requiredSubgroupSize : 0; }
-    fk->layout = g_pre_adapt & A_COMBINED ? P->ci.layout : P->fs_lay.layout; fk->rp = rp; fk->samples = (uint8_t)P->ms.rasterizationSamples; fk->a2c = (uint8_t)P->ms.alphaToCoverageEnable; fk->vin_static = (uint8_t)k->vin_static;
+    fk->layout = g_pre_adapt & A_COMBINED ? P->ci.layout : P->fs_lay.layout; fk->rp = rp; fk->samples = (uint8_t)P->ms.rasterizationSamples; fk->a2c = k->a2c; fk->vin_static = (uint8_t)k->vin_static;
     fk->disabled_samples = k->disabled_samples;
 }
 static _Thread_local uint32_t t_part_raw[2];   // the unpacked bytes of the parts this thread's last parts_load took from the store

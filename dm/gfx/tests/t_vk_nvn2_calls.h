@@ -7,6 +7,19 @@ enum { UI_ = 64, UO = 128, UW = 160 };
 static uint32_t to_half(float v) { return v == 0 ? 0 : (uint32_t)((ilogbf(v) + 15) << 10 | ((int)lrintf(ldexpf(v, 10 - ilogbf(v))) & 1023)); }   // (0 and positive normal halves)
 static float halton(int i, int b) { float f = 1, r = 0; while (i) { f /= (float)b; r += f * (float)(i % b); i /= b; } return r; }
 static float up_px(size_t at, int x, int y) { return f16(((uint16_t *)out(at))[4 * (y * UW + x)]); }
+// A network of 128x128 made smaller: it refuses more than it was made for and then fills only the new size
+static void g_resize(void) {
+    uint64_t b[0x200 / 8] = {0}, net[0x200 / 8] = {0}, par[0x200 / 8]; NVNtexture *c = TEX(NVN_FORMAT_RGBA16F, .w = UI_, .h = UI_), *o = TEX(NVN_FORMAT_RGBA16F, .w = UW, .h = UO, .flags = NVN_TEXTURE_FLAGS_IMAGE);
+    F2(void, nvnDlssNetworkBuilderSetDefaults, void *)(b); F2(void, nvnDlssNetworkBuilderSetDevice, void *, NVNdevice *)(b, &dev); F2(void, nvnDlssNetworkBuilderSetOutputResolution, void *, int, int)(b, UO, UO); F2(NVNboolean, nvnDlssNetworkInitialize, void *, void *)(net, b);
+    NVNboolean (*resize)(void *, int, int) = (NVNboolean (*)(void *, int, int))proc("nvnDlssNetworkResize"); int wide = resize(net, UO + 1, 64), high = resize(net, 64, UO + 1), small = resize(net, 96, 80);
+    T(!wide && !high && small == 1, "a network of 128x128 resized to 129x64: %d, 64x129: %d, 96x80: %d, expected 0 0 1", wide, high, small);
+    begin(); states(); target(c, NULL); clearf(0.5f, 0.5f, 0.5f, 1); target(o, NULL); clearf(2, 2, 2, 2); barrier(); F2(void, nvnDlssParametersSetDefaults, void *)(par);
+    F2(void, nvnDlssParametersSetInputColor, void *, const NVNtexture *, const NVNtextureView *)(par, c, NULL); F2(void, nvnDlssParametersSetOutputColor, void *, const NVNtexture *, const NVNtextureView *)(par, o, NULL);
+    F2(void, nvnDlssParametersSetInputSubrectangleSize, void *, int, int)(par, 48, 40); F2(void, nvnDlssParametersSetHistoryReset, void *, uint32_t)(par, 1);
+    F2(void, nvnCommandBufferEvaluateDlss, NVNcommandBuffer *, const void *, const void *)(&cmd, net, par); barrier(); to_buf(o, NULL, 0, 0, 0, UW, UO, 1, 0); submit();
+    float in = up_px(0, 90, 74), right = up_px(0, 100, 40), below = up_px(0, 40, 84); T(fabsf(in - 0.5f) < 0.02f && right == 2 && below == 2, "a network resized to 96x80 draws %g inside, %g right of it, %g below, expected 0.5 2 2", in, right, below);
+    int again = resize(net, UO, UO); T(again == 1, "back to its first size: %d", again); free(c); free(o);
+}
 static void g_upscale(void) {
     uint64_t mem_[0x200 / 8] = {0}, net[0x200 / 8] = {0}, par[0x200 / 8]; void *b = mem_; enum { FRAMES = 40, SZ = UW * UO * 8 };
     F2(void, nvnDlssNetworkBuilderSetDefaults, void *)(b); F2(void, nvnDlssNetworkBuilderSetDevice, void *, NVNdevice *)(b, &dev); F2(void, nvnDlssNetworkBuilderSetOutputResolution, void *, int, int)(b, UO, UO); F2(void, nvnDlssNetworkBuilderSetMethod, void *, int)(b, 0);
