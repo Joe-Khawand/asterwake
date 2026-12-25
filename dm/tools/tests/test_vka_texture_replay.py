@@ -24,6 +24,7 @@ def run_fixture(code, *sources, args=((),)):
 #define grid_overlap(...) ((void)0)
 #define grid_register(...) ((void)0)
 #define grid_reject(...) 0
+#define up_settle(im, keep) ((void)0)   // no helper uploads here
 """ + code)
         exe = source.with_suffix("")
         subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined",
@@ -530,8 +531,8 @@ static vka_img im1;
 static vka_img *g_live[]={&im0,&im1};
 #include "vka_wbfollow.h"
 #define img_pool_dead(im) (visited++,dead)
-static struct { int scoped_map,descriptor_join; } V;
 static _Atomic int g_tgen;
+static void memo_flush(void) { g_tgen++; }
 static int g_rebase;
 static unsigned common=2;
 #define sparse_base(p,m,d,l,v) ((*(v)=im->layers==2 ? common : im->vmin),im->layers==2 ? 0u : im->vmin)
@@ -590,7 +591,6 @@ int main(int argc,char **argv) {
         sparse_refresh(&im0,(VkCommandBuffer)1,1);
         assert(checks==before && !invalidations); // local write, another texture remapped
         remote=0;
-        V.scoped_map=1;
         present[0]=4; present[1]=7;
         gen++; sparse_refresh(&im0,(VkCommandBuffer)1,1);
         assert(im0.vmins[0]==2 && !im0.vmins[1] && im0.vmin==2);
@@ -2138,7 +2138,7 @@ static int nvn_dirty_since_span(const void *s, const void *p, size_t n, uint64_t
 }
 """
         code += section("enum { EDGE_PARTIAL =", "static int mip_cpu_clean(")
-        code += section("static uint64_t ft_hash(", "static void img_edges_take(")
+        code += section("static uint64_t ft_hash(", "// The hashes of the first and last pages")
         code += r"""
 static uint64_t counted(uintptr_t lo, uintptr_t hi) {
     hashed += hi - lo;
@@ -2148,7 +2148,7 @@ static uint64_t counted(uintptr_t lo, uintptr_t hi) {
 }
 #define ft_hash counted
 """
-        code += section("static void img_edges_take(", "static inline void block_changed(")
+        code += section("static int edge_take(", "static inline void block_changed(")
         run_fixture(code + r"""
 static void check(uintptr_t pg) {
     granularity = pg;
@@ -2200,6 +2200,7 @@ int main(void) { check(4096); check(16384); check(65536); check(262144); }
 #define RUSAGE_THREAD RUSAGE_SELF
 #endif
 typedef struct { int edged, edge_skipped; } vka_img;
+typedef int tex_t, VkCommandBuffer;
 static int enabled, saver, cpu, block, pressure, hashes, probes;
 static _Atomic uint64_t g_first_edge_ns;
 #define img_pressed() pressure
@@ -2316,7 +2317,7 @@ static void nvn_dirty_protect(const void *p, size_t n) {
 """
         code += section("enum { EDGE_PARTIAL =", "static int mip_cpu_clean(")
         code += section("static uint64_t ft_hash(", "static inline void block_changed(")
-        code += "static int eligible(const vka_img *im) {\n"
+        code += "static int eligible(vka_img *im) {\n"
         code += source[source.index("    uintptr_t a = (uintptr_t)im->mem;"):source.index("    VkBuffer dst;")]
         run_fixture(code + r"""
     return 1;
@@ -3110,6 +3111,7 @@ static _Atomic uint64_t g_stage_until;
 static uint64_t g_load_end_ns, now = 1, fence = 9, done = 7, g_img_bytes, g_img_evict_b, g_img_evict_n;
 static int g_slots_incomplete, g_nlive = 2, moves, fit, switch_on = 1;
 static _Atomic int g_tgen;
+#define memo_flush() (g_tgen++)
 static vka_img *g_live[10];
 static int attempts;
 static struct { int cap, drain_freed; } g_img_saver;
@@ -3352,10 +3354,16 @@ int main(void) {
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <sys/resource.h>
 #include <unistd.h>
 typedef int nvn_texdesc;
+#define nvn_dirty_protect(p, n) ((void)0)
+#define dm_guest_unmapped(a, n) 0
+#define dm_guest_read_mapped(d, a, n) ((void)0)
+#define VRED_ONCE(...) ((void)0)
+#define edge_take(...) 0
 #define VKA_ENV(name, def) (def)
 #define vka_fp_host(name) ((void)0)
 #define pthread_setname_np(...) ((void)0)
@@ -4202,7 +4210,8 @@ int main(void) {
 #include "vka_bind.h"
 static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
 static int *g_tdirty, g_ntd, g_tdcap, *g_sdirty, g_nsd, g_sdcap;
-static uint8_t *g_tdflag, *g_sdflag;
+static uint8_t *g_tdflag, *g_sdflag, *g_pfb_st;
+enum { PFB_NEW = 16 };
 static _Atomic uint32_t *g_tver, *g_sver;
 static _Atomic uint8_t *g_tisbuf;
 static samp_par *g_sreg;
