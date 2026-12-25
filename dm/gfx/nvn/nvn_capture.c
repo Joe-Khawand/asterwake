@@ -46,6 +46,9 @@ CAP_SIZE(p_viewports, 392); CAP_OFF(p_viewports, v, 8); CAP_OFF(p_viewports, ori
 #define BIND_ACCEL_LAYOUT "op 62 p_accel_bind n 2 src 8 addr 16\n"
 #define DEFERRED_RANGES_LAYOUT "p_deferred_ranges 59 src 8 range 16 stride 16\n"
 #define DEFERRED_PUSH_LAYOUT "p_push_const 8 src 8 size flag 0x80000000\n"
+#define SHORT_RECORDS_LAYOUT "short p_draw 8 16 p_draw_idx 16 ibuf 8 p_bind_vstream 0x100 ssbo 0x8000 addr 8 p_bind_tex1 0x200\n"   // records at the driver's sizes; a capture without them reads the same
+CAP_SIZE(p_draw_small, 16); CAP_SIZE(p_draw_idx_small, 16); CAP_OFF(p_draw_idx_small, ibuf, 8);
+_Static_assert(BIND_VSTREAM_SMALL == 0x100 && BIND_SSBO_SMALL == 0x8000 && BIND_TEX1_NVN2 == 0x200, "keep the short records' marks (SHORT_RECORDS_LAYOUT)");
 #define VIEWPORT_ORIGIN_LAYOUT "p_viewports 392 v 8 stride 24 origin 24 bias 1\n"
 _Static_assert(OP_DEPTH_BOUNDS == 57 && sizeof(p_depth_bounds) == 12, "keep existing capture op numbers stable");
 _Static_assert(OP_PATCH_SIZE == 58 && sizeof(p_patch_size) == 4, "keep the patch size record stable");
@@ -69,17 +72,18 @@ const char *cap_layout(void) {
            "p_set_rt 240 color 8 depth 208\np_bind_program 16\np_bind_vbuf 264 r 8\np_bind_vbuf1 16 addr 8\np_bind_buf 24 addr 8\np_bind_ubo_small 16 addr 8\n"
            "p_bind_handles 280 src 16\np_bind_tex1 24 nobase 0x100 short 16\np_bind_state short\np_draw 48 ind 24 mdi_cnt 32\np_draw_idx 56 ibuf 24 ind 32 mdi_cnt 40\np_dispatch 32 ind 24\np_set_pool 8\n"
            "p_copy_b2t 64 src 0 tex 8\np_copy_t2t 104 src 0 dst 8\np_clear_tex 72 tex 0\np_clear_buf 24 addr 0\np_tf_bind 24 addr 8\np_tf_state 16 ctl 8\np_render_cond 16 addr 8\n"
-           "signal_event 16 val 0\nreport_counter 16 addr 8\ncopy_b2b 24 src 0 dst 8\nupdate_ub dst 0\nfence_sync 8 sync 0\njump 8\ncall 8\n" VIEWPORT_ORIGIN_LAYOUT DEFERRED_PUSH_LAYOUT DEFERRED_RANGES_LAYOUT MESSAGE_RESET_LAYOUT BIND_MESSAGE_LAYOUT BIND_ACCEL_LAYOUT;
+           "signal_event 16 val 0\nreport_counter 16 addr 8\ncopy_b2b 24 src 0 dst 8\nupdate_ub dst 0\nfence_sync 8 sync 0\njump 8\ncall 8\n" VIEWPORT_ORIGIN_LAYOUT DEFERRED_PUSH_LAYOUT DEFERRED_RANGES_LAYOUT MESSAGE_RESET_LAYOUT BIND_MESSAGE_LAYOUT BIND_ACCEL_LAYOUT SHORT_RECORDS_LAYOUT;
 }
 int cap_layout_matches(const char *layout, size_t n) {
     const char *current = cap_layout(); size_t full = strlen(current);
-    size_t no_accel = full - (sizeof BIND_ACCEL_LAYOUT - 1);
+    size_t no_short = full - (sizeof SHORT_RECORDS_LAYOUT - 1);
+    size_t no_accel = no_short - (sizeof BIND_ACCEL_LAYOUT - 1);
     size_t no_bind = no_accel - (sizeof BIND_MESSAGE_LAYOUT - 1);
     size_t no_reset = no_bind - (sizeof MESSAGE_RESET_LAYOUT - 1);
     size_t pushed = no_reset - (sizeof DEFERRED_RANGES_LAYOUT - 1);
     size_t inline_only = pushed - (sizeof DEFERRED_PUSH_LAYOUT - 1);
     size_t no_origin = inline_only - (sizeof VIEWPORT_ORIGIN_LAYOUT - 1);
-    return (n == full || n == no_accel || n == no_bind || n == no_reset || n == pushed || n == inline_only || n == no_origin) && !memcmp(layout, current, n);
+    return (n == full || n == no_short || n == no_accel || n == no_bind || n == no_reset || n == pushed || n == inline_only || n == no_origin) && !memcmp(layout, current, n);
 }
 
 // One 8-byte field at byte offset off of the payload, present only when the record is long enough to hold it
@@ -164,7 +168,9 @@ int cap_rec_fields(uint32_t op, uint8_t *payload, uint32_t size, const cap_ops *
             return ok;
         }
         case OP_BIND_VBUF1: { if (!HAS(8)) return 0; uint32_t n; memcpy(&n, payload + 4, 4); return ops->addr(ctx, F(8), n, 0); }
-        case OP_BIND_UBO: case OP_BIND_SSBO: { if (!HAS(16)) return 0; return ops->addr(ctx, F(8), u64_at(payload + 16), op == OP_BIND_SSBO); }
+        case OP_BIND_SSBO: if (HAS(8) && payload[1] & 0x80) { uint32_t n; memcpy(&n, payload + 4, 4); return ops->addr(ctx, F(8), n, 1); }   // BIND_SSBO_SMALL
+        /* fall through */
+        case OP_BIND_UBO: { if (!HAS(16)) return 0; return ops->addr(ctx, F(8), u64_at(payload + 16), op == OP_BIND_SSBO); }
         case OP_BIND_UBO_SMALL: { if (!HAS(8)) return 0; uint32_t n; memcpy(&n, payload + 4, 4); return ops->addr(ctx, F(8), n, 0); }
         case OP_MESSAGE_RESET:
             // Only the resolved target is portable. Never accept a descriptor pointer from a file.
@@ -204,7 +210,7 @@ int cap_rec_fields(uint32_t op, uint8_t *payload, uint32_t size, const cap_ops *
             return ops->addr(ctx, F(16), n > 0 && n <= 32 ? 8 * (uint64_t)n : 0, 0);
         }
         case OP_DRAW: if (HAS(24)) ok &= ops->addr(ctx, F(24), 16, 0); if (HAS(32)) ok &= ops->addr(ctx, F(32), 4, 0); return ok;
-        case OP_DRAW_IDX: if (!HAS(24)) return 0; ok &= ops->addr(ctx, F(24), 0, 0); if (HAS(32)) ok &= ops->addr(ctx, F(32), 20, 0); if (HAS(40)) ok &= ops->addr(ctx, F(40), 4, 0); return ok;
+        case OP_DRAW_IDX: if (plen == sizeof(p_draw_idx_small)) return ops->addr(ctx, F(8), 0, 0); if (!HAS(24)) return 0; ok &= ops->addr(ctx, F(24), 0, 0); if (HAS(32)) ok &= ops->addr(ctx, F(32), 20, 0); if (HAS(40)) ok &= ops->addr(ctx, F(40), 4, 0); return ok;
         case OP_DISPATCH: return !HAS(24) || ops->addr(ctx, F(24), 12, 0);   // caller (+8) is a code address, kept as it is
         case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: return HAS(0) && ops->obj(ctx, CAP_K_DPOOL, F(0), payload, (uint32_t)plen);
         case OP_COPY_B2T: case OP_COPY_T2B: {   // src: the buffer address (the destination for T2B)

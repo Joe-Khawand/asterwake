@@ -433,6 +433,43 @@ static void g_copies(void) {
     for (int k = 0; k < 3; k++) { static const NVNformat f[] = {NVN_FORMAT_RGBA32F, NVN_FORMAT_DEPTH32F, NVN_FORMAT_DEPTH24_STENCIL8}; NVNtexture *m = TEX(f[k], NVN_TEXTURE_TARGET_2D_MULTISAMPLE, .samples = 4, .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE), *r = TEX(f[k], .flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE); begin(); states(); target(k ? NULL : m, k ? m : NULL); if (k) P(nvnCommandBufferClearDepthStencil)(&cmd, 0.375f, 1, 0x5A, 255); else clearf(0.375f, 1, 1, 1);
         P(nvnCommandBufferDownsample)(&cmd, m, r); barrier(); fetch(S_CSF, handle(r, NULL, nearest()), 0, 0, W, 0); submit(); T(near(px(0, 5, 5)[0], 0.375f, 1e-5f), "Downsample of format %#x: %g, expected 0.375", f[k], px(0, 5, 5)[0]); free(m); free(r); }
 }
+// An upload whose source the game writes three times: before recording the copy, before the submit, and right after it. The console's GPU reads it after the submit, so what is there at the submit counts:
+// not what was there at the recording (a profile's tex_copy_staging keeps that), nor what the game puts there for its next upload
+static void g_upload(void) {
+    enum { S_ = 256, N = S_ * S_ * 4 }; NVNtexture *t = TEX(NVN_FORMAT_RGBA8, .w = S_, .h = S_); int early = 0, late = 0;
+    for (int r = 0; r < 12; r++) {
+        memset(base + O_BUF, 0x10 + r, N); memset(out(0), 0xEE, N); begin(); from_buf(t, NULL, 0, 0, 0, S_, S_, 1, 0); barrier(); to_buf(t, NULL, 0, 0, 0, S_, S_, 1, 0);
+        NVNcommandHandle h = P(nvnCommandBufferEndRecording)(&cmd); memset(base + O_BUF, 0x40 + r, N);
+        P(nvnQueueSubmitCommands)(&queue, 1, &h); P(nvnQueueFlush)(&queue); memset(base + O_BUF, 0x80 + r, N); P(nvnQueueFinish)(&queue);
+        const uint8_t *o = (const uint8_t *)out(0); for (int i = 0; i < N; i++) { early += o[i] == 0x10 + r; late += o[i] == 0x80 + r; } int bad = 0; for (int i = 0; i < N; i++) bad += o[i] != 0x40 + r;
+        T(!bad, "upload %d: %d of %d bytes are not those of the submit (so far %d of the recording, %d written after the submit)", r, bad, N, early, late);
+    }
+    free(t);
+}
+// Textures the CPU fills straight in their storage, as games do that had tex_flush_upload / tex_dirty_upload in a profile: before the texture is made (The Great Ace Attorney Chronicles' pictures), after it (FINAL FANTASY
+// TACTICS, OCTOPATH TRAVELER, Tears of the Kingdom), and again after it was sampled (Monster Hunter Rise, film frames of Age of Calamity: these with a flush), in uncached and in cached pools
+static void g_cputex(void) {
+    enum { SZ = 4 * M }; static const struct { NVNformat f; const char *n; uint32_t v[3]; } F[] = {{NVN_FORMAT_RGBA8, "RGBA8", {0xFF0000FF, 0xFF00FF00, 0xFFFF0000}}, {NVN_FORMAT_RGBA_DXT1, "BC1", {0xF800F800, 0x07E007E0, 0x001F001F}}};
+    NVNtexture *c1 = TEX(NVN_FORMAT_RGBA_DXT1); for (int i = 0; i < 32; i++) ((uint32_t *)(base + O_BUF))[i] = i & 1 ? 0 : F[1].v[0];   // SwiftShader does not unpack a block format read through this table (g_texahead); lavapipe does
+    begin(); from_buf(c1, NULL, 0, 0, 0, W, H, 1, 0); barrier(); fetch(S_CSF, handle(c1, NULL, nearest()), 0, 0, W, 0); submit(); int bc = px(0, 5, 5)[0] == 1; free(c1);
+    VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, VK_FORMAT_BC1_RGBA_UNORM_BLOCK, &fp); if (!bc) { g_limits++; printf("LIMIT cputex: a copied BC1 texture reads %g %g %g %g (sampled: %d)\n", px(0, 5, 5)[0], px(0, 5, 5)[1], px(0, 5, 5)[2], px(0, 5, 5)[3], !!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)); }
+    for (int cached = 0; cached < 2; cached++) {
+        uint8_t *m = vka_mem_mapped(SZ); CHECK(m); NVNmemoryPool *p = calloc(1, sizeof *p); NVNmemoryPoolBuilder pb = {0}; P(nvnMemoryPoolBuilderSetDevice)(&pb, &dev); P(nvnMemoryPoolBuilderSetDefaults)(&pb);
+        P(nvnMemoryPoolBuilderSetFlags)(&pb, (cached ? NVN_MEMORY_POOL_FLAGS_CPU_CACHED : NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED) | NVN_MEMORY_POOL_FLAGS_GPU_CACHED); P(nvnMemoryPoolBuilderSetStorage)(&pb, m, SZ); CHECK(P(nvnMemoryPoolInitialize)(p, &pb));
+        for (int f = 0; f < 1 + bc; f++) for (int early = 0; early < 2; early++) for (int flush = 0; flush < 2; flush++) {
+            NVNtexture *t = calloc(1, sizeof *t); NVNtextureBuilder b = {0}; P(nvnTextureBuilderSetDevice)(&b, &dev); P(nvnTextureBuilderSetDefaults)(&b); P(nvnTextureBuilderSetTarget)(&b, NVN_TEXTURE_TARGET_2D); P(nvnTextureBuilderSetSize2D)(&b, 64, 64); P(nvnTextureBuilderSetFormat)(&b, F[f].f);
+            size_t n = P(nvnTextureBuilderGetStorageSize)(&b); ptrdiff_t at = (4 * f + 2 * early + flush) * 64 * K; CHECK(n <= 64 * K); P(nvnTextureBuilderSetStorage)(&b, p, at); uint32_t *px0 = (uint32_t *)(m + at); size_t step = f ? 2 : 1;
+#define PAINT(k) do { for (size_t i = 0; i < n / 4; i += step) px0[i] = F[f].v[k]; if (flush) P(nvnMemoryPoolFlushMappedRange)(p, at, n); } while (0)
+            memset(px0, 0, n); if (early) PAINT(0);
+            CHECK(P(nvnTextureInitialize)(t, &b)); if (!early) PAINT(0);
+            for (int k = 0; k < 3; k++) { if (k) PAINT(k);
+                memset(out(0), 0, 4 * K); begin(); fetch(S_CSF, handle(t, NULL, nearest()), 0, 0, W, 0); submit(); const float *c = px(0, 5, 5);
+                T(c[0] == (k == 0) && c[1] == (k == 1) && c[2] == (k == 2), "%s in %s pool, first written %s it was made%s: write %d reads %g %g %g %g", F[f].n, cached ? "a cached" : "an uncached", early ? "before" : "after", flush ? ", flushed" : "", k, c[0], c[1], c[2], c[3]); }
+#undef PAINT
+            P(nvnTextureFinalize)(t); free(t);
+        }
+    }
+}
 // SetPointSize: how many pixels one point covers whose vertex shader writes no size. A second command buffer starts with the size the first one left
 static void g_points(void) {
     static const float S[] = {1, 4, 8, 1}; NVNtexture *t = rt32(); float w1[4] = {1, 1, 1, 1};
@@ -945,6 +982,30 @@ static void csrow_same(void) {
     T(!bad, "%d of 8 words of a buffer five jobs write are not the last job's", bad);
 }
 static void g_csrow(void) { for (int i = 20; i-- && !csrow_round(i) && V.cs_join > 2;) usleep(100000); csrow_same(); }   // (3: the joined programs are made in the background: until then the jobs run one by one)
+// Clears under a render condition as Nintendo's agl library records them (Tears of the Kingdom, Animal Crossing, Mario vs. Donkey Kong, Wonder): each clear stands in "if rec != rec + 16" and is
+// followed by a timestamp report at rec, which writes 0 there; the CPU writes 1 when the target needs a clear again. Without a profile (2) a pair no report has written yet draws, so the
+// first clear of a target runs even when rec is 0; from then on it must decide as with a profile's render_cond (1)
+#ifdef DM_GENERIC_HOST
+static void condclear(uint64_t *rec, float r, float g, float b) {
+    P(nvnCommandBufferSetRenderEnableConditional)(&cmd, NVN_CONDITIONAL_RENDER_MODE_RENDER_IF_NOT_EQUAL, (uintptr_t)rec); clearf(r, g, b, 1);
+    P(nvnCommandBufferReportCounter)(&cmd, NVN_COUNTER_TYPE_TIMESTAMP_TOP, (uintptr_t)rec); P(nvnCommandBufferSetRenderEnable)(&cmd, 1);
+}
+static void g_condclears(void) {
+    int was = dm_generic_render_cond; NVNtexture *t = rt32(); const float green[4] = {0, 1, 0, 1};
+    for (int mode = 1; mode <= 2; mode++) {
+        dm_generic_render_cond = mode; uint64_t *rec = (uint64_t *)(base + O_VTX + 1024 * mode); memset(rec, 0, 64); rec[0] = 1;
+#define STEP(blue, ...) do { memset(out(0), 0, 4 * K); begin(); states(); target(t, NULL); __VA_ARGS__; read_rt(t, 0); submit(); const float *c = px(0, 5, 5); T(c[2] == (blue) && c[1] == !(blue), "render conditions %d, line %d: %g %g %g, expected the %s", mode, __LINE__, c[0], c[1], c[2], (blue) ? "clear" : "draw kept"); } while (0)
+        STEP(1, condclear(rec, 0, 0, 1));                                               // rec is 1: the clear runs, and its report makes it 0
+        STEP(0, quad(S_VS, S_FSF, green, 16, 0.5f); condclear(rec, 0, 0, 1));           // the next submission: the clear must not wipe the draw
+        rec[0] = 1; STEP(1, condclear(rec, 0, 0, 1));                                   // the CPU asks for a clear again
+        rec[0] = 1; STEP(0, condclear(rec, 0, 0, 1); quad(S_VS, S_FSF, green, 16, 0.5f); condclear(rec, 0, 0, 1));   // both in one submission, the report still in flight
+#undef STEP
+    }
+    dm_generic_render_cond = was; free(t);
+}
+#else
+static void g_condclears(void) {}
+#endif
 // The enables of drawing, compute and copies: each holds back its own engine's work alone. A Switch game's SetRenderEnable holds back its dispatches too, as before
 static void g_enables(void) {
     typedef void (*plain)(NVNcommandBuffer *, int); typedef void (*cond)(NVNcommandBuffer *, int, uint64_t); int was = nvn_gob_switch2;
@@ -1339,11 +1400,11 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setenv("DM_NVN_CONTROL_RECORDS", "1", 0); setup(); printf("DEVICE %s\n", V.props.deviceName);
     static const struct { const char *n; void (*f)(void); } G[] = {{"firstreport", g_firstreport}, {"texahead", g_texahead}, {"firstgroup", g_firstgroup}, {"rows", g_rows}, {"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
-        {"copies", g_copies}, {"clears", g_clears}, {"samplepos", g_samplepos}, {"quiet", g_quiet}, {"present", g_present}, {"resize", g_resize}, {"persample", g_persample}, {"points", g_points}, {"rateimage", g_rateimage}, {"coarsesurf", g_coarsesurf}, {"zeros", g_zeros},
+        {"copies", g_copies}, {"upload", g_upload}, {"cputex", g_cputex}, {"clears", g_clears}, {"samplepos", g_samplepos}, {"quiet", g_quiet}, {"present", g_present}, {"resize", g_resize}, {"persample", g_persample}, {"points", g_points}, {"rateimage", g_rateimage}, {"coarsesurf", g_coarsesurf}, {"zeros", g_zeros},
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
         {"geowait", g_geowait},
 #endif
-        {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"indwatch", g_indwatch}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
+        {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"condclears", g_condclears}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"indwatch", g_indwatch}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
