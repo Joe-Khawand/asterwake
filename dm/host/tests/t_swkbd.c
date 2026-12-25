@@ -76,6 +76,15 @@ static int seen(int i, const char *want) {
     for (int k = 0; k <= n; k++) if (g_seen[i].str[k] != (uint8_t)want[k]) return 0;
     return 1;
 }
+static char g_ilog[256];   // the inline keyboard's callbacks in order, texts as Latin-1
+static void ilog(const char *w, const uint16_t *s) {
+    int32_t n = 0; if (s) memcpy(&n, (const uint8_t *)s + 0x3ec, 4);
+    size_t o = strlen(g_ilog); o += (size_t)snprintf(g_ilog + o, sizeof g_ilog - o, s ? "%s%d:" : "%s", w, n);
+    for (int i = 0; s && i < n && o + 1 < sizeof g_ilog; i++) g_ilog[o++] = (char)s[i];
+    g_ilog[o] = 0;
+}
+static void on_iready(void) { ilog("R", NULL); } static void on_icancel(void) { ilog(" X", NULL); } static void on_ihidden(void) { ilog(" H", NULL); }
+static void on_ienter(const uint16_t *a) { ilog(" E", a); } static void on_ichanged(const uint16_t *a) { ilog(" c", a); }
 int main(void) {
     unsetenv("DM_KBD");
     static const uint16_t hero[] = {'H', 'e', 'r', 'o'};
@@ -188,6 +197,18 @@ int main(void) {
     CHECK(!strcmp(g_keys, "_a_A_a_!") && g_mconfirm == 1 && g_mcancel == 1 && mcalc(&mk) == 4 && g_mconfirm == 1, "keys '%s', %d confirms, %d cancels", g_keys, g_mconfirm, g_mcancel);
     g_nkeys = 0; CHECK(mappear(&mk, arg) == 1 && mcalc(&mk) == 2 && mcalc(&mk) == 2 && mdis(&mk) == 1 && !mdis(&mk) && mcalc(&mk) == 4, "hidden by the game while typing");
     CHECK(!strcmp(g_keys, "_a!") && g_mconfirm == 1 && g_mcancel == 1, "hidden: keys '%s', no callback", g_keys);
+    printf("14 inline keyboard: ready, shown with its text, the typed text, then hidden\n");
+    #define IKB(ret, args, name) ((ret (*) args)hook("_ZN2nn5swkbd14InlineKeyboard" name))
+    int (*icalc)(void *) = IKB(int, (void *), "4CalcEv"); void (*iappear)(void *, void *) = IKB(void, (void *, void *), "6AppearERKNS0_9AppearArgE"); static int ik; uint16_t old[4] = {'A', 'b', 0};
+    IKB(unsigned, (void *, void *), "10InitializeEPv")(&ik, work);
+    IKB(void, (void *, void *), "29SetFinishedInitializeCallbackEPFvvE")(&ik, (void *)on_iready); IKB(void, (void *, void *), "24SetDecidedCancelCallbackEPFvvE")(&ik, (void *)on_icancel);
+    IKB(void, (void *, void *), "23SetDecidedEnterCallbackEPFvPKNS0_15DecidedEnterArgEE")(&ik, (void *)on_ienter); IKB(void, (void *, void *), "24SetChangedStringCallbackEPFvPKNS0_16ChangedStringArgEE")(&ik, (void *)on_ichanged);
+    IKB(void, (void *, void *), "27SetFinishedKeyboardCallbackEPFvvE")(&ik, (void *)on_ihidden); IKB(void, (void *, void *), "12SetInputTextERKNS0_9InputTextE")(&ik, old);
+    CHECK(icalc(&ik) == 1 && !strcmp(g_ilog, "R"), "ready once: '%s'", g_ilog);
+    setenv("DM_KBD", "L\xc3\xafnkle", 1); memset(arg, 0, sizeof arg); REQ(0x20, 4); iappear(&ik, arg);   // at most 4 characters
+    CHECK(icalc(&ik) == 1 && !strcmp(g_ilog, "R c2:Ab c4:L\xefnk E4:L\xefnk"), "the old text, the new one cut to the limit, enter: '%s'", g_ilog);
+    IKB(void, (void *), "9DisappearEv")(&ik); g_ilog[0] = 0; CHECK(icalc(&ik) == 1 && icalc(&ik) == 1 && !strcmp(g_ilog, " H"), "hidden, told once: '%s'", g_ilog);
+    unsetenv("DM_KBD"); g_ilog[0] = 0; iappear(&ik, arg); CHECK(icalc(&ik) == 1 && !strcmp(g_ilog, " c2:Ab X"), "no text: cancel, no enter: '%s'", g_ilog);
     unsetenv("DM_KBD");
     printf("%s: %d/%d\n", fails ? "FAILED" : "all passed", checks - fails, checks);
     return fails != 0;
