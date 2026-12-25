@@ -1,6 +1,7 @@
 // Time zone rules: a zone's TZif file (RFC 8536) as the Switch's TimeZoneRule, and conversions with one. The rule's layout and that it is the tz database's own struct are from
 // SwitchBrew (PSC services, TimeZoneRule); the conversion is written from the RFC. A rule without types (all zero) names no zone: the caller then uses the device's
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
