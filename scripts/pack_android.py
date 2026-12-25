@@ -699,8 +699,8 @@ def rewrite_variants(py, srcs, out, g, in_process=False, reuse=None):
 
 
 def rewrite_fps60(py, src, build, out, g, in_process=False, reuse=None):
-    """The main of a version in version_extras.py FPS60 once more, with its game's own patches, into <pack>/fps60/: for a game prepared without its profile, whose player picks
-    60 fps (VersionExtras.java fps60, DM_PATCH_VARIANT=fps60). Its key names the pack's main and the patches it was made from. An extra: a rewrite of it that fails leaves
+    """The main of a version in version_extras.py FPS60 once more, with its game's own patches, into <pack>/fps60/: for a game prepared without its profile, which starts
+    at 60 fps unless its player picked another rate (VersionExtras.java fps60, DM_PATCH_VARIANT=fps60). Its key names the pack's main and the patches it was made from. An extra: a rewrite of it that fails leaves
     the game as it is. Returns the parts for swap_in, as rewrite"""
     title, vout = version_extras.FPS60.get(build), out / 'fps60'
     own = REPO / 'dm/games' / (title or '') / 'patches.py'
@@ -716,7 +716,7 @@ def rewrite_fps60(py, src, build, out, g, in_process=False, reuse=None):
         print('  main (60 fps): unchanged, kept'); return []
     if reuse != '0' and staged(vout, 'main', key): print('  main (60 fps): complete from an earlier run, kept'); return [(vout, 'main', key)]
     shutil.rmtree(staging(vout, 'main'), ignore_errors=True)
-    stage('rewriting main for the choice of 60 fps')
+    stage('rewriting main for 60 fps')
     t0, plain = time.monotonic(), rewriter_src(src, out, 'main')
     if in_process: rc = rewrite_module_in_process(plain, vout, 'main', title, '0', None)
     else:
@@ -725,7 +725,7 @@ def rewrite_fps60(py, src, build, out, g, in_process=False, reuse=None):
                                  env=child_env(DM_GAME=title, DM_SHARED_PATCHES_ONLY='0'), stdout=f, stderr=subprocess.STDOUT)
     if rc:
         shutil.rmtree(staging(vout, 'main'), ignore_errors=True)
-        print(f'[RED] main (60 fps): patch_nso.py exit code {rc} (fps60/rewrite_main.log): the game is prepared without that choice', flush=True); return []
+        print(f'[RED] main (60 fps): patch_nso.py exit code {rc} (fps60/rewrite_main.log): the game is prepared without it', flush=True); return []
     finish_staging(vout, 'main', key)
     print(f'  main (60 fps): done ({time.monotonic() - t0:.1f} s)', flush=True)
     return [(vout, 'main', key)]
@@ -1344,7 +1344,8 @@ def main():
             try:
                 parts = rewrite(sys.executable, srcs | nros, out, max(1, a.j), g, a.in_process, a.prepare_reuse)
                 parts += rewrite_variants(sys.executable, srcs, out, g, a.in_process, a.prepare_reuse)   # game.tsv variant rows (a native 4:3 mod) into <pack>/<variant>/
-                if 'main' in srcs: parts += rewrite_fps60(sys.executable, srcs['main'], ids['main'], out, g, a.in_process, a.prepare_reuse)
+                try: parts += rewrite_fps60(sys.executable, srcs['main'], ids['main'], out, g, a.in_process, a.prepare_reuse) if 'main' in srcs else []
+                except OSError as e: shutil.rmtree(out / 'fps60', ignore_errors=True); print(f'[RED] main (60 fps): {e}: the game is prepared without it', flush=True)   # no room for it
             finally: shutil.rmtree(out / '.nup-src', ignore_errors=True)   # the module copies a NUP game's rewrite read (rewriter_src)
             swap_in(out, parts, work / 'android-nro' if nros else None)
         if generated and not a.keep_code: android_profile.refine_memory(g, out)

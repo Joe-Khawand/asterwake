@@ -5,7 +5,7 @@ engine draws, a 4:3 layout made for it). Made from the games' profiles into the 
   dm/tools/version_gates.py                                         the rewriter's gates, by module build ID (patch_nso.py, without the games' own patches)
   android/app/src/main/java/dev/nxnative/android/VersionExtras.java the launcher's choices, by main build ID (its table, between the two marks)
 
-The host's own rows are game.py's generic-header (with_extras). Every one of them does nothing until the player picks it; only how a version starts (start) is there by itself.
+The host's own rows are game.py's generic-header (with_extras). Every one of them does nothing until the player picks it; only how a version starts (start) and its 60 fps (FPS60) are there by themselves.
 
 Usage: version_extras.py [--check]     writes both files; --check: exit 1 when one is not what the profiles give (dm/tools/tests/test_version_extras.py)
 """
@@ -29,7 +29,7 @@ SIZES = {'9ede03836568bcd34434dfc29bc61e04': '1327104/2073600',   # Kirby Air Ri
 SPEED = {'89048449ba238c8cf565518b83bf02d3'}
 HAND = {'db93b0125f4850601d61c3edde012f8e'}   # Fortune's Weave: 960x540 to 1920x1080 and the light graphics (its README, Android)
 # Versions whose profile makes 60 fps of the game's 30 by patches of its main (patches.py): a preparation without the profile makes that main a second time, into <pack>/fps60/
-# (pack_android.py rewrite_fps60), and the game starts from it when the player picks 60 fps. With the title ID, whose patches.py they are in
+# (pack_android.py rewrite_fps60), and the game starts from it unless the player picked another rate. With the title ID, whose patches.py they are in
 FPS60 = {'c3cf52bf2b05d7310884971b50bcccb8': '01002B00111A2000',   # Hyrule Warriors: Age of Calamity 1.3.0
          '89048449ba238c8cf565518b83bf02d3': '010055D009F78000',   # Fire Emblem: Three Houses 1.2.0
          'cd57b23fa4bbad65803d9788c01821ee': '01007EF00011E000',   # Breath of the Wild 1.9.0
@@ -80,10 +80,14 @@ def start(g, main):
     return 'touch' if g.get('op_mode', '') == 'handheld' and not g.values('perf_mode') and not g.values('graphics_scale') else ''
 
 
-def fps60(g, main):   # what a start at 60 fps passes the host, as the profile compiles it in; "hand": in handheld mode, where the profile needs its smaller picture to hold 60
-    if FPS60.get(main) != g.id: return ''
-    return ' '.join((['hand'] if main in SPEED else []) + ['DM_FPS_TARGET=60'] + (['DM_PRESENT_INTERVAL=display'] if g.get('present_interval', '') == 'display' else [])
-                    + (['DM_FPS_HOLD=off'] if g.get('fps_hold', '') == 'off' else []))
+def fps60(g, main):
+    """What a start at 60 fps passes the host, as the profile compiles it in, for a version its profile runs at 60: by patches (FPS60, "main": it needs that second main), by a frame
+    limit the host finds in the engine or knows for the build (hle_fpslock.c), or by presenting on every display tick. "hand": in handheld mode, whose smaller picture holds 60"""
+    patched, target, display = FPS60.get(main) == g.id, g.get('fps_target', '') == '60', g.get('present_interval', '') == 'display'
+    if g.values('fps_decouple') or not (patched or display or target and not g.values('fps_limit')): return ''   # (Nintendo's own frame controller is the host's in every game: sead_step)
+    return ' '.join((['hand'] if main in SPEED else []) + (['main'] if patched else []) + (['DM_FPS_TARGET=60'] if patched or target else []) + (['DM_PRESENT_INTERVAL=display'] if display else [])
+                    + ([f'DM_FPS_LIMIT={g.get("fps_limit", "")}'] if g.values('fps_limit') else []) + (['DM_FPS_HOLD=off'] if g.get('fps_hold', '') == 'off' else [])
+                    + ([f'DM_UE_FPS_CVAR={g.get("ue_fps_cvar", "")}'] if g.values('ue_fps_cvar') else []))
 
 
 def make():

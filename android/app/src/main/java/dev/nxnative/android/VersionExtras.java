@@ -18,21 +18,44 @@ import java.util.concurrent.ConcurrentHashMap;
 final class VersionExtras {
     // <table: dm/games/version_extras.py>
     private static final String[][] TABLE = {
-        {"799d1061182c1302e08e706b84ce76e5", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // Need For Speed™ Hot Pursuit Remastered
-        {"c3cf52bf2b05d7310884971b50bcccb8", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_FPS_HOLD=off"},   // Hyrule Warriors: Age of Calamity
+        {"94ceae325c205c4b9d6f7235552f28fd", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // Pokémon Brilliant Diamond
+        {"38f59cbda2eb9c44b72f94c4d25935a2", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // Pokémon Shining Pearl
+        {"799d1061182c1302e08e706b84ce76e5", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // Need For Speed™ Hot Pursuit Remastered
+        {"c3cf52bf2b05d7310884971b50bcccb8", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60 DM_FPS_HOLD=off"},   // Hyrule Warriors: Age of Calamity
         {"f5ab74b9d45f955de2dc91da8e039c57", "", "", "", "", "", "", "touch", "", "", ""},   // Taiko Risshiden V DX
-        {"df3766a2bb651a3e822828abf10b6f7b", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // DARK SOULS: REMASTERED
-        {"89048449ba238c8cf565518b83bf02d3", "", "", "", "", "", "", "", "", "", "hand DM_FPS_TARGET=60"},   // Fire Emblem: Three Houses
-        {"3c10ec35c5ef4c3686b4053afb0e58e7", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // NieR:Automata The End of YoRHa Edition
-        {"4b159f0f7a360669738390ee8657b4f0", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // ASTRAL CHAIN
-        {"cd57b23fa4bbad65803d9788c01821ee", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // The Legend of Zelda: Breath of the Wild
-        {"646761f643afebb379edd5e6a5151af2", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // Metroid Dread
+        {"a6bd61cfb142e663f59f4d92b4ed0474", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // DRAGON QUEST III HD-2D Remake
+        {"df3766a2bb651a3e822828abf10b6f7b", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60"},   // DARK SOULS: REMASTERED
+        {"b337cdea2be300e638a0dfb74e9115a9", "", "", "", "", "", "", "", "", "", "DM_PRESENT_INTERVAL=display"},   // Monster Train 2
+        {"9fe60a212cff9b9a3656ab63d4f882e5", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // OCTOPATH TRAVELER 0
+        {"89048449ba238c8cf565518b83bf02d3", "", "", "", "", "", "", "", "", "", "hand main DM_FPS_TARGET=60"},   // Fire Emblem: Three Houses
+        {"3c10ec35c5ef4c3686b4053afb0e58e7", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // NieR:Automata The End of YoRHa Edition
+        {"d4b150b29a931cd381e2a30318fc299f", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // Persona 5 Royal
+        {"84e182f72ee1da4f477804bd05b54c15", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // FINAL FANTASY RESONANCE
+        {"0a4f14a5c12f470a4d3168a8f2ae6005", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_UE_FPS_CVAR=Project.FrameRateLimit"},   // SHIN MEGAMI TENSEI V: Vengeance
+        {"909e904af78ac1b8deefe97ab2ccdb51", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // The Legend of Zelda: Link's Awakening
+        {"1719aabfa5eae42b132b65770b871288", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // DRAGON QUEST XI S: Echoes of an Elusive Age – Definitive Edition
+        {"4b159f0f7a360669738390ee8657b4f0", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60"},   // ASTRAL CHAIN
+        {"cd57b23fa4bbad65803d9788c01821ee", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60"},   // The Legend of Zelda: Breath of the Wild
+        {"9f221e1afa65ba5443e955158ab97da8", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // The Legend of Zelda: Echoes of Wisdom
+        {"a16802625e7826bf83b6f9708e475b91", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // Pokémon Shield
+        {"646761f643afebb379edd5e6a5151af2", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60"},   // Metroid Dread
         {"9d08cadcbcc1cea428381745291f8bc2", "", "", "", "", "", "", "touch", "", "", ""},   // Super Mario Galaxy
         {"41eae379c103e9a512cfa931ba400e93", "", "", "", "", "", "", "touch", "", "", ""},   // Captain Toad: Treasure Tracker
-        {"98397a10419894652f372d4dc1b6fc2c", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // NieR:Automata The End of YoRHa Edition
+        {"0d9649011312f62e93f6a5673a09d7e9", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // OCTOPATH TRAVELER II
+        {"f7ec03e4cb9de3bd8319d4e899d2e9cc", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // DRAGON QUEST VII Reimagined
+        {"a3b75bcd3311385aeed67fbeeb79cbb7", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // Pokémon Sword
+        {"c9a3dd7702075ecd90101f4555389582", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // Monster Hunter Rise
+        {"b74dfd27fc9da1b4e19d06e3d40dd370", "", "", "", "", "", "", "", "", "", "DM_PRESENT_INTERVAL=display DM_FPS_LIMIT=60"},   // My Time at Sandrock
+        {"b7f965b9d7227db8e29f04e84ea7331b", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // FINAL FANTASY RESONANCE (Asian release)
+        {"98397a10419894652f372d4dc1b6fc2c", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // NieR:Automata The End of YoRHa Edition
+        {"a48c0de3bc353efa0e4d359bde05ef24", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // EA SPORTS FC 27
+        {"9cb4490e8a718bae392c59b0368d7c4e", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // TRIANGLE STRATEGY
         {"294d920907e888814f9040550861fdf5", "", "", "", "", "", "", "touch", "", "", ""},   // Balatro
-        {"0effe4af1dec3a7966b934d4a7c3d2bf", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_FPS_HOLD=off"},   // Paper Mario: The Thousand-Year Door
-        {"277178b7dba1b6d4949a84778d4abc58", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // The Legend of Zelda: Tears of the Kingdom
+        {"ddb633241838c09038ff06706f68aecc", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // DRAGON QUEST I & II HD-2D Remake
+        {"79e5950ffa85acf63e28c9aec051eac2", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // Luigi's Mansion 3
+        {"0effe4af1dec3a7966b934d4a7c3d2bf", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60 DM_FPS_HOLD=off"},   // Paper Mario: The Thousand-Year Door
+        {"277178b7dba1b6d4949a84778d4abc58", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60"},   // The Legend of Zelda: Tears of the Kingdom
+        {"1c689518406930512c13ddf4217e7676", "", "", "", "", "", "", "", "", "", "DM_PRESENT_INTERVAL=display DM_FPS_LIMIT=60"},   // Crash Team Racing Nitro-Fueled
         {"4c4513d976582b4a7a766401a8ea6dbf", "", "", "", "", "", "", "touch", "", "", ""},   // Super Mario Galaxy 2
         {"663c2e087a083f05307f229dfc4042d5", "", "", "", "", "", "1", "", "", "", ""},   // Splatoon Raiders
         {"e76e60ef4fe21decb40223b5de5e6396", "", "", "", "", "", "", "518400/230400", "", "", ""},   // Fast Fusion
@@ -50,12 +73,13 @@ final class VersionExtras {
     final String env;             // an environment line of every start, no choice: a film decoder; empty: none
     final String sizes, window;   // sizes: "<Sharp>/<Fast>" 3D scene pixels, for DM_AUTO_SIZES; window: DM_WINDOW_SIZE; empty: none
     final boolean inHand, touch;  // starts in handheld mode: with its sizes (DM_OPMODE=0), or for its touch screen at the docked size (DM_START_IN_HAND)
-    final String fps60;          // the environment of a start at 60 fps where the game itself holds 30, made by the preparation (fps60Ready); empty: the version has none
+    final String fps60;          // the environment of a start at 60 fps where the game itself holds 30; empty: the version has none
     final boolean hand60;        // and that start is in handheld mode
+    final boolean main60;        // and it needs a second main, made by the preparation (fps60Ready)
     final boolean drs, measured;   // measured: the game steps its world by the frame rate it is told, so it can hold 45 and 40 fps (DM_SEAD_STEP=rate)
 
     private VersionExtras(String[] c) {
-        resolution = c[1]; drs = !c[2].isEmpty(); scenes = c[3]; variants = c[4]; measured = !c[6].isEmpty(); env = c[8]; cheats = c[9]; hand60 = c[10].startsWith("hand "); fps60 = hand60 ? c[10].substring(5) : c[10];
+        resolution = c[1]; drs = !c[2].isEmpty(); scenes = c[3]; variants = c[4]; measured = !c[6].isEmpty(); env = c[8]; cheats = c[9]; hand60 = c[10].startsWith("hand "); main60 = c[10].contains("main "); fps60 = c[10].substring(Math.max(0, c[10].indexOf("DM_")));
         inHand = c[7].equals("hand"); touch = c[7].equals("touch"); sizes = c[7].indexOf('/') > 0 ? c[7] : ""; window = c[7].indexOf('x') > 0 ? c[7] : "";
         int bar = c[5].indexOf('|');
         gates = bar < 0 ? "" : c[5].substring(0, bar);
@@ -79,9 +103,16 @@ final class VersionExtras {
         return null;
     }
 
-    /** Whether a pack of this version holds the main that runs at 60 fps (pack_android.py rewrite_fps60), made from the same file and by the same rewriter as the main it plays */
+    /**
+     * Whether a version with 60 fps of its own starts at 60: unless the player picked another rate, for this game (own) or for all of them. cap: the pick as stored, below 0
+     * without one. limits: the game's choices are frame limits (Prefs.ownRateCaps), where a stored 0 is 60 fps; elsewhere 0 is the game's own rate
+     */
+    static boolean starts60(boolean own, int cap, boolean limits) { return cap < 0 || cap == 60 || cap == 0 && own && limits; }
+
+    /** Whether this version can start at 60 fps now: it needs no second main, or a pack of it holds that main (pack_android.py rewrite_fps60), made from the same file and by the same rewriter as the main it plays */
     boolean fps60Ready(File[] packs) {
-        if (packs != null && !fps60.isEmpty()) for (File d : packs) try {
+        if (!main60) return !fps60.isEmpty();
+        if (packs != null) for (File d : packs) try {
             File k = new File(d, "main.android.key"), k60 = new File(d, "fps60/main.android.key");
             if (k.isFile() && k60.isFile() && new File(d, "fps60/main.patched.bin").isFile()
                     && new String(Files.readAllBytes(k60.toPath()), StandardCharsets.UTF_8).startsWith(new String(Files.readAllBytes(k.toPath()), StandardCharsets.UTF_8).trim() + " variant=fps60 ")) return true;
