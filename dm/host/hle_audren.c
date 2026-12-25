@@ -210,7 +210,7 @@ static void render_main(void *arg) {
         exec(a->handle[0], a->handle[1]);   // SDK: generate commands → CPU processing (output taken in the host takeover) → signal the game's renderer event
         int got = a->frame_n, n = got ? got : 240;
         gbuf *b = free_list[--nfree];
-        if (got) memcpy(b->ptr, a->frame, (size_t)n * 4); else memset(b->ptr, 0, (size_t)n * 4);
+        if (got) { memcpy(b->ptr, a->frame, (size_t)n * 4); aud_device_apply(b->ptr, (size_t)n * 2); } else memset(b->ptr, 0, (size_t)n * 4);
         render_unlock();
         pthread_mutex_unlock(&a->mu);
         // Played at the game's pace (audio_sync.h): the block comes out a little longer or shorter, or empty while the time-stretch fills its look-ahead, and the clock's next
@@ -702,31 +702,51 @@ void dm_audren_dump(void) {   // One line per renderer opened so far (a closed o
     if (!n) LOG("audren: closed, no renderer opened yet");
 }
 
-// Output device: one built-in speaker, stereo (the audio device service still goes through IPC; the host answers directly)
-enum { DEVNAME = 0x100 };
-static void out_devname(char *out) { memset(out, 0, DEVNAME); strlcpy(out, AUD_BUILTIN_SPEAKER, DEVNAME); }
-HLE_FORCE("_ZN2nn5audio25ListAudioOutputDeviceNameEPNS0_15AudioDeviceNameEi", "output device list: 1 built-in speaker", int, h_ad_List, char *names, int n) { if (n <= 0 || !names) return 0; out_devname(names); return 1; }
-HLE_FORCE("_ZN2nn5audio30GetActiveAudioOutputDeviceNameEPNS0_15AudioDeviceNameE", "active output device: built-in speaker", void, h_ad_Active, char *name) { out_devname(name); }
+// Output devices, answered directly: which one plays follows the operation mode (a headset does not count as the console's headphone socket), stereo
+static const char k_dev[AUD_DEVICES][32] = {"AudioStereoJackOutput", "AudioBuiltInSpeakerOutput", "AudioTvOutput", "AudioUsbDeviceOutput"};   // the order of the console's list is not public
+enum { DEV_JACK, DEV_SPEAKER, DEV_TV, DEV_USB };
+static _Atomic float g_dev_volume[AUD_DEVICES] = {1, 1, 1, 1}; static atomic_int g_dev_usb_set;
+static int dev_active(void) { return dm_opmode() == 0 ? DEV_SPEAKER : DEV_TV; }
+static int dev_find(const char *name) { for (int i = 0; name && i < AUD_DEVICES; i++) if (!strncmp(name, k_dev[i], AUD_DEVICE_NAME)) return i; return -1; }
+static void dev_name(char *out, int i) { memset(out, 0, AUD_DEVICE_NAME); strlcpy(out, k_dev[i], AUD_DEVICE_NAME); }
+int aud_device_list(char *names, int n) { if (!names || n < 0) return 0; if (n > AUD_DEVICES) n = AUD_DEVICES; for (int i = 0; i < n; i++) dev_name(names + (size_t)i * AUD_DEVICE_NAME, i); return n; }
+const char *aud_device_active(void) { return k_dev[dev_active()]; }
+float aud_device_volume(const char *name) { int i = dev_find(name); return i < 0 ? 1.0f : atomic_load(&g_dev_volume[i]); }
+// As the SDK's own SetAudioDeviceOutputVolume (SDK 20): one volume a device, and USB sound follows the headphones' until the game sets its own
+void aud_device_set_volume(const char *name, float v) {
+    int i = dev_find(name); if (i < 0 || !(v >= 0)) return;
+    if (atomic_exchange(&g_dev_volume[i], v) != v) LOGQ(audio, "audio: the game sets %s to volume %.3f", k_dev[i], (double)v);
+    if (i == DEV_USB) atomic_store(&g_dev_usb_set, 1);
+    else if (i == DEV_JACK && !atomic_load(&g_dev_usb_set)) atomic_store(&g_dev_volume[DEV_USB], v);
+}
+// ponytail: a plain factor from 0 to 1, as every other volume of the SDK; its scale on a console and values above 1 are not public, those play unchanged
+void aud_device_apply(int16_t *pcm, size_t n) {
+    float v = atomic_load(&g_dev_volume[dev_active()]); if (v >= 1) return;
+    for (size_t i = 0; i < n; i++) pcm[i] = (int16_t)((float)pcm[i] * v);
+}
+HLE_FORCE("_ZN2nn5audio25ListAudioOutputDeviceNameEPNS0_15AudioDeviceNameEi", "output device list: headphones, speaker, television, USB", int, h_ad_List, char *names, int n) { return aud_device_list(names, n); }
+HLE_FORCE("_ZN2nn5audio30GetActiveAudioOutputDeviceNameEPNS0_15AudioDeviceNameE", "active output device: the television docked, the speaker in handheld mode", void, h_ad_Active, char *name) { dev_name(name, dev_active()); }
 // The SDK 12 names (Engage): the same service, the same answers
-HLE_FORCE("_ZN2nn5audio19ListAudioDeviceNameEPNS0_15AudioDeviceNameEi", "output device list (SDK 12 name): 1 built-in speaker", int, h_ad_List12, char *names, int n) { return h_ad_List(names, n); }
-HLE_FORCE("_ZN2nn5audio24GetActiveAudioDeviceNameEPNS0_15AudioDeviceNameE", "active output device (SDK 12 name): built-in speaker", void, h_ad_Active12, char *name) { out_devname(name); }
+HLE_FORCE("_ZN2nn5audio19ListAudioDeviceNameEPNS0_15AudioDeviceNameEi", "output device list (SDK 12 name)", int, h_ad_List12, char *names, int n) { return h_ad_List(names, n); }
+HLE_FORCE("_ZN2nn5audio24GetActiveAudioDeviceNameEPNS0_15AudioDeviceNameE", "active output device (SDK 12 name)", void, h_ad_Active12, char *name) { h_ad_Active(name); }
 HLE_FORCE("_ZN2nn5audio41GetActiveAudioDeviceChannelCountForOutputEv", "output channel count: 2", int, h_ad_Channels, void) { return 2; }
-// Device volume: kept and read back (DRAGON QUEST VII Reimagined reads it at boot, main+0xee8edc), not applied: the host's output has the system's own volume
-_Atomic float dm_audio_device_volume = 1.0f;
-HLE_FORCE("_ZN2nn5audio26SetAudioDeviceOutputVolumeEPKNS0_15AudioDeviceNameEf", "device volume; kept for the getter, not applied by the host", void, h_ad_SetVol, const char *name, float v) { (void)name; atomic_store(&dm_audio_device_volume, v); }
-HLE_FORCE("_ZN2nn5audio26GetAudioDeviceOutputVolumeEPKNS0_15AudioDeviceNameE", "device volume: what the game last set (1.0 at start)", float, h_ad_GetVol, const char *name) { (void)name; return atomic_load(&dm_audio_device_volume); }
+// Device volume (DRAGON QUEST VII Reimagined reads it at boot, main+0xee8edc)
+HLE_FORCE("_ZN2nn5audio26SetAudioDeviceOutputVolumeEPKNS0_15AudioDeviceNameEf", "device volume: kept for each device, the active one's is heard", void, h_ad_SetVol, const char *name, float v) { aud_device_set_volume(name, v); }
+HLE_FORCE("_ZN2nn5audio26GetAudioDeviceOutputVolumeEPKNS0_15AudioDeviceNameE", "device volume: what the game last set (1.0 at start)", float, h_ad_GetVol, const char *name) { return aud_device_volume(name); }
 // Output volume auto-tune (Switch 2 SDKs, through the audio device service the host does not serve; Donkey Kong Bananza reads it at boot, main+0x57dc7c): kept and read back, off at start
 static atomic_uchar g_dev_autotune;
 HLE_FORCE("_ZN2nn5audio40SetDeviceOutputVolumeAutoTuneModeEnabledEb", "device volume auto-tune; kept for the getter, not applied by the host", void, h_ad_SetAutoTune, unsigned on) { atomic_store(&g_dev_autotune, on & 1); }
 HLE_FORCE("_ZN2nn5audio39IsDeviceOutputVolumeAutoTuneModeEnabledEv", "device volume auto-tune: what the game last set (off at start)", unsigned, h_ad_AutoTune, void) { return atomic_load(&g_dev_autotune); }
 // Returns a Result (Metroid Dread's sdk+0x534a0): 0, or 0x499 when the notification is already acquired (a flag the SDK keeps for the process), before which it binds nothing
 static atomic_int g_ad_notify;
-HLE_FORCE("_ZN2nn5audio39AcquireAudioDeviceNotificationForOutputEPNS_2os11SystemEventE", "output device change notification: bound, never signaled", Result, h_ad_Notify, void *ev) {
+static void *_Atomic g_ad_ev[2];   // the change events a game holds: the notification's and SDK 7's switch event
+void dm_audio_opmode_changed(void) { for (int i = 0; i < 2; i++) { void *ev = atomic_load(&g_ad_ev[i]); if (ev) hle_signal_bound_system_event(ev); } }   // hle_oe.c: docked or taken out, so another device plays
+HLE_FORCE("_ZN2nn5audio39AcquireAudioDeviceNotificationForOutputEPNS_2os11SystemEventE", "output device change notification: signaled when the operation mode changes", Result, h_ad_Notify, void *ev) {
     if (atomic_exchange(&g_ad_notify, 1)) return 0x499;
-    hle_bind_system_event(ev, 0); return RES_OK;
+    hle_bind_system_event(ev, 0); atomic_store(&g_ad_ev[0], ev); return RES_OK;
 }
 // SDK 21's name of the same call (Splatoon Raiders' main+0x353b4d8; it tests the Result as above)
-HLE_FORCE("_ZN2nn5audio36AcquireAudioOutputDeviceNotificationEPNS_2os11SystemEventE", "output device change notification (SDK 21 name): bound, never signaled", Result, h_ad_Notify21, void *ev) { return h_ad_Notify(ev); }
+HLE_FORCE("_ZN2nn5audio36AcquireAudioOutputDeviceNotificationEPNS_2os11SystemEventE", "output device change notification (SDK 21 name)", Result, h_ad_Notify21, void *ev) { return h_ad_Notify(ev); }
 // The input twin (Portal 2's main+0x19f37c, on its audio thread at start): the same shape with a flag of its own (SDK 13.3.0 sdk+0x56300: +0x851, the output's +0x852)
 static atomic_int g_ad_notify_in;
 HLE_FORCE("_ZN2nn5audio38AcquireAudioDeviceNotificationForInputEPNS_2os11SystemEventE", "input device change notification: bound, never signaled (the host has no microphone)", Result, h_ad_NotifyIn, void *ev) {
@@ -739,8 +759,8 @@ static void ad_release(atomic_int *held, void *ev) {
     void (*destroy)(void *) = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE");
     if (atomic_exchange(held, 0) && destroy) destroy(ev);
 }
-HLE_FORCE("_ZN2nn5audio36ReleaseAudioOutputDeviceNotificationEPNS_2os11SystemEventE", "output device change notification released: its event is destroyed", void, h_ad_NotifyEnd, void *ev) { ad_release(&g_ad_notify, ev); }
+HLE_FORCE("_ZN2nn5audio36ReleaseAudioOutputDeviceNotificationEPNS_2os11SystemEventE", "output device change notification released: its event is destroyed", void, h_ad_NotifyEnd, void *ev) { atomic_store(&g_ad_ev[0], NULL); ad_release(&g_ad_notify, ev); }
 HLE_FORCE("_ZN2nn5audio35ReleaseAudioInputDeviceNotificationEPNS_2os11SystemEventE", "input device change notification released: its event is destroyed", void, h_ad_NotifyInEnd, void *ev) { ad_release(&g_ad_notify_in, ev); }
 // SDK 7 names of the two above (Super Mario Odyssey): the device-switch event and the active channel count
-HLE_FORCE("_ZN2nn5audio36AcquireAudioDeviceSwitchNotificationEPNS_2os11SystemEventE", "output device switch notification (SDK 7 name): bound, never signaled", void, h_ad_Notify7, void *ev) { hle_bind_system_event(ev, 0); }
+HLE_FORCE("_ZN2nn5audio36AcquireAudioDeviceSwitchNotificationEPNS_2os11SystemEventE", "output device switch notification (SDK 7 name): signaled when the operation mode changes", void, h_ad_Notify7, void *ev) { hle_bind_system_event(ev, 0); atomic_store(&g_ad_ev[1], ev); }
 HLE_FORCE("_ZN2nn5audio21GetActiveChannelCountEv", "output channel count (SDK 7 name): 2", int, h_ad_Channels7, void) { return 2; }
