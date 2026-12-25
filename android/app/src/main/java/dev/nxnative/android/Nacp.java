@@ -126,6 +126,22 @@ final class Nacp {
         return out.length() == 0 ? null : out.toString();
     }
 
+    /** The save and cache sizes of the control data as the host takes them (hle_fs.c save_sizes_init): DM_NACP_SIZES, null when the NACP is short or gives none */
+    static String sizesEnv(byte[] b) {
+        if (b == null || b.length < 0x318A) return null;
+        java.nio.ByteBuffer n = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        StringBuilder out = new StringBuilder("DM_NACP_SIZES=");
+        long any = 0;
+        // user, device (size, journal), their largest, cache (size, journal), cache data and journal together
+        for (int at : new int[] {0x3080, 0x3088, 0x3090, 0x3098, 0x3148, 0x3150, 0x3158, 0x3160, 0x3170, 0x3178, 0x3180}) {
+            long v = n.getLong(at);
+            if (v < 0 || v > 1L << 40) return null;   // not a size
+            any |= v;
+            out.append(v).append(',');
+        }
+        return any == 0 ? null : out.append(n.getShort(0x3188) & 0xffff).toString();
+    }
+
     static final long MAX_ICON = 1 << 20;
 
     /** The icon for language index lang: icon_&lt;Language&gt;.dat, else American English's, else the first icon_*.dat there; one that is not a picture is passed over */

@@ -1236,6 +1236,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String shown = DumpLayout.displayVersion(game, pack.program, BuildCheck.parse(pack.version));   // what GetDisplayVersion answers when the pack does not know it (hle_sdk16.c)
             if (shown != null) env.add("DM_DISPLAY_VERSION=" + shown);
             env.addAll(DumpLayout.npdmEnv(game, pack.program, BuildCheck.parse(pack.version)));   // its cores and thread priorities
+            String sizes = DumpLayout.sizesEnv(game, pack.program, BuildCheck.parse(pack.version));
+            if (sizes != null) env.add(sizes);
             cheatsEnv(id, pack, packDir, env);
             // The 3D scene (Game settings › Resolution, ResPresets; Advanced › 3D scene, SceneRes): the chosen RomFS overlay in the pack, made by the pack step from the player's files,
             // or the chosen game arguments (scene_arg); a DM_ROMFS_OVERLAY or DM_GAME_ARGS_ADD line of the user's comes later and wins

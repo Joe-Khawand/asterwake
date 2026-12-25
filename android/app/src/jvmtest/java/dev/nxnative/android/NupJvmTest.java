@@ -136,6 +136,9 @@ public final class NupJvmTest {
         check(m.title == null, "meta: a record past the block's end is not read");
         byte[] nacp = new byte[0x4000];
         System.arraycopy("1.3.3".getBytes(StandardCharsets.UTF_8), 0, nacp, 0x3060, 5);
+        check(Nacp.sizesEnv(nacp) == null && Nacp.sizesEnv(new byte[0x3100]) == null, "sizes: none given, or cut short");
+        java.nio.ByteBuffer.wrap(nacp).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(0x3080, 16 << 20).putLong(0x3088, 8 << 20).putLong(0x3180, 7).putShort(0x3188, (short) 2);
+        check("DM_NACP_SIZES=16777216,8388608,0,0,0,0,0,0,0,0,7,2".equals(Nup.Meta.parse(tlvs(1, npdm, 2, nacp, 5, "Kart")).sizes), "sizes: the control data's");
         check("1.3.3".equals(Nup.Meta.parse(tlvs(1, npdm, 2, nacp, 5, "Kart")).version), "meta: the version in the control data");
         check("1.3.3".equals(Nup.Meta.parse(tlvs(0, npdm, 1, nacp, 4, "Kart")).version), "meta: the same, one lower");
         check("1.8.0".equals(Nup.Meta.parse(tlvs(1, npdm, 2, nacp, 4, "1.8.0")).version), "meta: the version record wins");

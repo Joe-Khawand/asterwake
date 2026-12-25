@@ -2,6 +2,7 @@
 // (0400000000000849) both mount, with every texture and shape file the games name, in the layout their Mii code reads. Nintendo Switch Sports Resort mounts the Switch 2 archive as
 // MiiResource: and, refused, crashed later reading a texture file's part sizes through a null pointer. Expectations are written from the games' readers, not from this code
 #include "../hle_fs.c"
+int dm_sdk_ounce(void) { return 0; }
 #include "../hle_mii.c"
 #include <sys/stat.h>
 #include <sys/wait.h>
