@@ -178,7 +178,8 @@ void vka_img_barrier(VkCommandBuffer cb, VkImage img, VkImageAspectFlags aspect,
 typedef struct view_ent { struct view_ent *next; VkImageView v; VkFormat f; VkImageViewType t; VkImageAspectFlags asp; uint32_t l0, nl, a0, na; VkComponentMapping swz; } view_ent;
 #define VKA_SMAP_IM vka_img
 #include "vka_smap.h"
-static vksm g_smap;   // (under g_tmu) texture serial -> image; the entry's im NULL = a texture that has no image (format refused)
+static vksm_epochs g_map_epochs;
+static vksm g_smap = {.epochs = g_map_epochs};   // (under g_tmu) texture serial -> image; the entry's im NULL = a texture that has no image (format refused)
 static vka_img **g_live; static int g_nlive, g_livecap; static uint64_t g_live_gen;   // g_live_gen: raised when an image joins or leaves g_live (vka_tex_prepare's sorted list)
 // Live images (2026-11-10): the list (g_live), each image's place in it and chains by storage address (vka_livemap.h). A new texture looked for an image of its storage and
 // shape (vka_tex_get, same_shape) and for a GPU-written image over its storage (gpu_image_over) by walking every live image, and an image that went was looked for in the list
@@ -284,12 +285,16 @@ void vka_tex_alias_stats(char *b, size_t n) {
 static _Atomic uint32_t g_tgen, *g_tver, *g_sver;   // the recording thread's view memo: see unref_locked
 static _Atomic uint8_t *g_tisbuf;                   // per texture ID: registered as a buffer texture (vka_tex_id_is_buffer)
 static smap_ent *map_get(uint64_t s) { return vksm_get(&g_smap, s); }
-static vksm_epochs g_map_epochs;
-static void map_del(uint64_t s) {
-    if (V.scoped_map) vksm_del_scoped(&g_smap, g_map_epochs, s);
-    else if (vksm_del(&g_smap, s)) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
-}
-static void map_del_im(vka_img *im) { if (im && vksm_del_im(&g_smap, im)) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release); }
+// The whole view memo expires (g_tgen). Every texture of the scene is then looked up again at its next draw, 1 to 2 us each on the recording thread. DM_VK_TEX_SCOPED (live, default 1):
+// a mapping that goes or an image let go expires only the views found through its own serial (vka_smap.h, every deletion), so this is left to an image replaced in place
+// under its serial. 0: also at every reference let go and every mapping dropped, as before: each texture a streaming game threw away cost all of them.
+// The mode changes under g_tmu (vka_tex_prepare), and an entry is always checked against both, so a change of mode leaves no stale view
+static int g_scoped = 1; static _Atomic uint64_t g_memo_flush, g_memo_miss;
+static _Atomic int g_memo_again;   // a view was made in the image's own format although the image may still be remade with the asked one (image_view): looked up again from the next frame
+static void memo_flush(void) { atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release); atomic_fetch_add_explicit(&g_memo_flush, 1, memory_order_relaxed); }
+void vka_tex_memo_stats(uint64_t *flush, uint64_t *miss) { *flush = atomic_load_explicit(&g_memo_flush, memory_order_relaxed); *miss = atomic_load_explicit(&g_memo_miss, memory_order_relaxed); }
+static void map_del(uint64_t s) { if (vksm_del(&g_smap, s) && !g_scoped) memo_flush(); }
+static void map_del_im(vka_img *im) { if (im && vksm_del_im(&g_smap, im) && !g_scoped) memo_flush(); }
 static int cpuw_take(uint64_t s, int add) {   // add: insert; else: remove and say whether it was there
     if (add) { vksm_put(&g_cpuw, s, NULL); return 0; }
     return vksm_del(&g_cpuw, s);
@@ -330,7 +335,7 @@ static inline void im_unhold_locked(vka_img *im) {
 #define VIEWS(im) (*(view_ent **)&(im)->views)
 
 // The recording thread's memo of texture ID -> view (vka_tex_id_view_rec) and sampler ID -> sampler (vka_samp_id_rec): an entry holds while the ID was not registered
-// again (g_tver / g_sver, per ID) and no texture mapping was dropped or image let go since (g_tgen). It saves the table lock and the lookups 3-4 times a texture binding
+// again (g_tver / g_sver, per ID), its serial's mapping stands (g_map_epochs) and no image was replaced in place since (g_tgen, memo_flush). It saves the table lock and the lookups 3-4 times a texture binding
 static vka_img *g_big[64]; static int g_nbig;   // large images (DM_VK_BIGIMG_MB), for the storage overlap check (big_note)
 static vka_img *g_lrz_prev;   // the depth image of the last pass that had one (vka_lrz_touch), under g_tmu
 // An image a pool slot named, let go (its texture finalized, or evicted): the parts on the GPU and those recorded until that slot is written again read it through the
@@ -629,7 +634,7 @@ static int rc_on(void) { return VKA_ENV("DM_VK_RECREATE_DIAG", 0); }
 static void rc_note(vka_img *im);
 static int img_pressed(void);
 static void unref_locked(vka_img *im) {
-    if (!V.scoped_map || im->refs == 1) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+    if (!g_scoped) memo_flush();
     if (--im->refs) return;
     park_del(im);   // (parked before and taken by another path whose reference this was: it goes now, or is parked again below; never two entries)
     if (g_park_ok && (im->gpu_owned || im->track) && !im->par && !im->nkids && !im->holds && !im->is_video && !im->pdead && park_frames() && park_add(im)) { map_del_im(im); return; }   // (parked: refs 0, still live)
@@ -2486,7 +2491,7 @@ static unsigned redirty_ids(vka_img *im) {   // the texture IDs registered with 
     return nid;
 }
 static void sparse_redirty(vka_img *im) {
-    if (V.scoped_map || V.descriptor_join) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+    memo_flush();
     redirty_ids(im);
 }
 static int img_rebase(vka_img *im, uint32_t base, VkCommandBuffer cb) {
@@ -2515,7 +2520,7 @@ static int img_rebase(vka_img *im, uint32_t base, VkCommandBuffer cb) {
     free(n);
     vka_retire(vka_fence_last() + 1, img_retired, old);
     vka_img_barrier(cb, im->img, im->aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-    if (V.scoped_map || V.descriptor_join) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+    memo_flush();
     unsigned nid = redirty_ids(im);
     if (g_rebase++ < 32) VLOGQ(tex, "sparse texture serial %llu %ux%u format %#x: levels %u+%u → %u+%u (%.1f → %.1f MiB of image memory, %u texture IDs written again)", (unsigned long long)im->serial, im->d.width, im->d.height,
                               im->d.format, ob, ol, im->base, im->levels, obytes / 1048576.0, im->bytes / 1048576.0, nid);
@@ -2641,7 +2646,7 @@ static int img_own(vka_img *im, VkCommandBuffer cb) {   // caller holds g_tmu; 1
     n->img = oi; n->m = om; n->views = ov; n->bytes = 0;
     if (im->holds) { n->zold = im->zold; im->zold = n; }   // (a holder may read im->img unlocked: the old image stays until it lets go, vka_tex_drop)
     else vka_retire(vka_fence_last() + 1, img_retired, n);   // (after the submission being recorded, which may hold commands that read it)
-    atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+    memo_flush();
     unsigned nid = redirty_ids(im);
     vka_imem_zowned();
     if (g_zown++ < 16) VLOGQ(tex, "zero-shared image serial %llu %ux%u layers %u format %#x: memory of its own at its first write (%.1f MiB, frame %llu, %u texture IDs written again)", (unsigned long long)im->serial,
@@ -3013,7 +3018,7 @@ static int soft_harden(vka_img *im, VkCommandBuffer cb, const char *why) {
     if (im->holds) { n->zold = im->zold; im->zold = n; }   // (a holder may read im->img unlocked: the old image stays until it lets go, vka_tex_drop)
     else vka_retire(vka_fence_last() + 1, img_retired, n);   // (after the submission being recorded, which may hold commands that read it)
     im->soft = 0; g_soft_n--; g_soft_bytes -= im->soft_saved; g_soft_whole++;
-    atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+    memo_flush();
     unsigned nid = redirty_ids(im);
     if (!im->gpu_owned) {
         vka_img_barrier(rc, im->img, im->aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
@@ -3221,7 +3226,7 @@ static void img_evict_(vka_img *im, int ids, int reason) {   // ids 0: the calle
     }
     if (ids) redirty_ids(im);
     if (park_drop_locked(im)) return;   // (a parked image: no serial maps it, so vksm_release_image would let nothing go)
-    if (V.scoped_map || V.descriptor_join) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+    if (V.descriptor_join) memo_flush();
     vksm_release_image(&g_smap, im, unref_locked);
 }
 static void img_evict_locked(vka_img *im) { img_evict_(im, 1, RC_AGE); }
@@ -4147,7 +4152,7 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
     }
     if (nav) vka_imem_avoid(NULL, 0);
     uint64_t dt = now_ns() - t0;
-    if (nmoved) { vka_barrier(cb); atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release); }   // (the copies before anything later in the submission writes or reads the
+    if (nmoved) { vka_barrier(cb); memo_flush(); }   // (the copies before anything later in the submission writes or reads the
     // new images; views made of the old ones are gone: the recording memo is made again)
     if (idle) {
         uint64_t retired; vka_imem_returns(NULL, &retired);
@@ -4595,12 +4600,12 @@ void vka_tex_drop_pool(const void *pool) {
         }
     }
     // Mip children have serial mappings but no separate entry in g_live.
-    if (V.scoped_map || V.descriptor_join) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+    if (V.descriptor_join) memo_flush();
     size_t serials = vksm_release_pool(&g_smap, pool, unref_locked);
     if (ndrop || serials) {
         for (int id = 1; id < g_ntreg; id++) {
             if (g_treg[id].t.pool == pool)
-                dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id);
+                redirty_id(id);
         }
     }
     pthread_mutex_unlock(&g_tmu);
@@ -4625,6 +4630,7 @@ static VkImageView image_view(vka_img *im, VkFormat fmt, VkImageViewType type, V
                 VRED("image VkFormat %d (NVN %#x, %ux%u) asked for a view as VkFormat %d, which its format list does not have: viewed in its own format%s", im->f.vk, im->d.format, im->w, im->h, fmt,
                      VKA_ENV("DM_VK_VIEW_LEARN", 1) ? " (an image made before the pair was learned, or the table is full)" : " (DM_VK_VIEW_LEARN=0)"); } }
         if (t_view_strict) { pthread_mutex_unlock(&g_tmu); return VK_NULL_HANDLE; }
+        if (sampled_need(fmt, im)) atomic_store_explicit(&g_memo_again, 1, memory_order_relaxed);
         fmt = im->f.vk;
     }
     if (actual) *actual = fmt;
@@ -5801,7 +5807,7 @@ static int img_remake(vka_img *im, VkCommandBuffer cb, VkFormat need, int storag
     if (im->holds) { n->zold = im->zold; im->zold = n; }
     else vka_retire(vka_fence_last() + 1, img_retired, n);
     // Views made of the old image are gone with it: the recording memo (g_tgen) and the registered pool slots that name the image are made again
-    atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+    memo_flush();
     int named = 0;
     for (int id = 1; id < g_ntreg; id++) { smap_ent *e = g_treg[id].t.serial ? map_get(g_treg[id].t.serial) : NULL; if (e && e->im == im) { dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id); named++; } }
     static _Atomic int k; if (atomic_fetch_add(&k, 1) < 16)
@@ -6590,7 +6596,7 @@ static inline vmemo *vm_slot(int id, uint8_t dim) {
 }
 static inline int vm_current(const vmemo *m, int id, uint8_t dim) {
     return m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire)
-        && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && (!V.scoped_map || vksm_stamp_valid(g_map_epochs, (vksm_stamp){m->bucket, m->epoch}));
+        && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && vksm_stamp_valid(g_map_epochs, (vksm_stamp){m->bucket, m->epoch});
 }
 static inline int vm_hit(const vmemo *m, int id, uint8_t dim) { return vm_current(m, id, dim) && !in_fb(m->im); }
 int vka_tex_id_in_pass_rec(int id, uint8_t dim) {
@@ -6612,13 +6618,13 @@ static VkImageView id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int stor
         return m->v;
     }
     uint32_t gen = atomic_load_explicit(&g_tgen, memory_order_acquire), ver = g_tver ? atomic_load_explicit(&g_tver[id], memory_order_acquire) : 0;
-    vksm_stamp stamp;
-    vka_img *im = NULL; VkImageView v = id_view(id, cb, dim, 0, &im, VK_FORMAT_UNDEFINED, actual, V.scoped_map ? &stamp : NULL);
+    vksm_stamp stamp = {0}; atomic_store_explicit(&g_memo_miss, atomic_load_explicit(&g_memo_miss, memory_order_relaxed) + 1, memory_order_relaxed);   // (this thread is the only writer)
+    vka_img *im = NULL; VkImageView v = id_view(id, cb, dim, 0, &im, VK_FORMAT_UNDEFINED, actual, &stamp);
     if (im) { im->last_frame = vka_frame(); img_used(im); }
     if (v && im && g_tver && !in_fb(im)) {
         m->id = id; m->dim = dim; m->ver = ver; m->gen = gen;
         m->im = im; m->v = v; m->fmt = actual ? *actual : VK_FORMAT_UNDEFINED;
-        if (V.scoped_map) { m->bucket = stamp.bucket; m->epoch = stamp.value; }
+        m->bucket = stamp.bucket; m->epoch = stamp.value;
     }
     return v;
 }
@@ -7205,6 +7211,12 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     probe_frame();   // on replay: a memo hit can advance last_frame outside g_tmu
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
     pthread_mutex_lock(&g_tmu);
+    {   // the view memo's mode and what it waits for. A video pool that came or went: vka_tex_get checks every image against it again
+        static uint64_t vep, af; int sc = VKA_ENV("DM_VK_TEX_SCOPED", 1) != 0; uint64_t ve = dm_codec_video_epoch();
+        int again = af != vka_frame() && atomic_exchange_explicit(&g_memo_again, 0, memory_order_relaxed);
+        if (again) af = vka_frame();
+        if (again || sc != g_scoped || ve != vep) { g_scoped = sc; vep = ve; memo_flush(); }
+    }
     pfb_consume_locked();   // completed pool reads protect their images before either eviction pass
     if (vka_atlas_on() && now_ns() >= g_ao.end) atlas_finish();
     img_drain_blocks(vka_frame(), cb);   // first: its moves' copies come before every upload below, which then write the moved images' new memory

@@ -2339,9 +2339,11 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 
 ### Releasing one texture invalidates unrelated descriptors
 
-- **Symptom:** replay CPU time per frame rises in scenes that create and drop many textures; the texture memo misses on views that did not change.
-- **Cause:** removing one texture mapping advances the whole texture memo generation, so every view and sampler lookup in the frame resolves again.
-- **Fix:** general, behind `DM_VK_TEX_SCOPED` (off by default; `vka_tex.c` `map_del`, `vka_smap.h`): a removal expires only the memo bucket of its own serial. A sparse rebase, a minimum-mip change, a pool finalize and image retirement still expire every view, also with the switch off.
+- **Symptom:** the recording thread needs more time per frame in scenes that create and drop many textures; the texture memo misses on views that did not change. The `[longframe]` line says so: `texture views looked up again N, all of them expired M times`; the `address searches` line has the averages.
+- **Cause:** removing one texture mapping, and letting go of any image reference, advanced the whole texture memo generation, so every view in the frame was looked up again.
+- **Fix:** general (`vka_smap.h` `vksm_del_ent`, `vka_tex.c` `memo_flush`): every deletion from the serial map, whichever path makes it, expires only the views found through that serial. The whole memo expires only where an image is replaced in place under its serial (a remake, a moved block, a sparse rebase, a minimum-mip change), when a video pool comes or goes, and once in the next frame after a view had to be made in the image's own format. `DM_VK_TEX_SCOPED=0` (live) restores the old behaviour for a comparison.
+- **Check:** `t_android_smap` (each way out of the map expires its own serials and no other's).
+- **Open:** not run on a phone; how much of Ocarina of Time's Castle Town frames it saves is not measured.
 
 ### Primitive restart on list draws
 

@@ -244,10 +244,12 @@ static int frame_thr(int tid, int *fd, int *ftid, vkpace_thr *o) {
 }
 // What held up the recording in this frame: its waits by name, and whether its thread and the encoder's ran, or were ready without a core. The rest of the recording's
 // wall time is a wait none of these names. Every counter is read every frame, so each number is that frame's own
+void vka_tex_memo_stats(uint64_t *flush, uint64_t *miss);   // vka_tex.c: the view memo: how often all of it expired, and the lookups it did not answer
 static void frame_rec_split(char *out, size_t n) {
-    static uint64_t p[10]; static int fd[2] = {-1, -1}, ft[2]; static vkpace_thr t0[2]; static int ok0[2];
-    uint64_t v[10] = {0}, qh[4] = {0}, x;
+    static uint64_t p[16]; static int fd[2] = {-1, -1}, ft[2]; static vkpace_thr t0[2]; static int ok0[2];
+    uint64_t v[16] = {0}, qh[4] = {0}, x;
     vka_exec_begin_parts(&v[0], &v[1]); vka_exec_commit_parts(&v[2], &v[3], &v[4]); vka_submit_stats(&v[5], &v[6], &x); vka_qhold_stats(qh); v[7] = qh[0]; v[8] = qh[1]; v[9] = qh[2];
+    mtl_stats(NULL, &v[10]); vka_tex_memo_stats(&v[11], &v[12]); vka_exec_phases(&v[13], &v[14], &v[15]);
     int tid[2] = {vka_rec_tid(), vka_enc_tid()}; char th[2][64];
     for (int i = 0; i < 2; i++) {
         vkpace_thr t1 = {0}; int same = tid[i] == ft[i], ok = frame_thr(tid[i], &fd[i], &ft[i], &t1);
@@ -256,6 +258,9 @@ static void frame_rec_split(char *out, size_t n) {
         t0[i] = t1; ok0[i] = ok;
     }
 #define MS(i) ((v[i] - p[i]) / 1e6)
+    int k = n ? snprintf(out, n, "; recorded: %llu draws; texture prepare %.1f, commits %.1f; texture views looked up again %llu, all of them expired %llu times",
+                         (unsigned long long)(v[10] - p[10]), MS(14), MS(15), (unsigned long long)(v[12] - p[12]), (unsigned long long)(v[11] - p[11])) : 0;
+    if (k > 0 && (size_t)k < n) { out += k; n -= (size_t)k; }
     if (n) snprintf(out, n, "; recording held by: slot's GPU work %.1f, segment joins %.1f, encoder drain %.1f, upload flush %.1f, its submit %.1f; all submits: queue lock %.1f, driver %.1f; queue lock held by the present's submit %.1f, vkQueuePresentKHR %.1f, clock floor %.1f; replay thread %s; encoder %s",
                     MS(0), MS(1), MS(2), MS(3), MS(4), MS(5), MS(6), MS(7), MS(8), MS(9), th[0], th[1]);
 #undef MS
@@ -282,9 +287,9 @@ static void pace_cost(uint64_t f, double nf, uint64_t draws, double rec_ms) {
                  "encoder calls ms (count): %s; %s", (unsigned long long)f, rec_ms, dms, pms, bms, sms, jms, ims, bms - sms - jms, cms, (ce - ce0) / 1e6 / nf, (cu - cu0) / 1e6 / nf, (cs - cs0) / 1e6 / nf,
                  rec_ms - dms - pms - bms - cms, (qn - qn0) / nf, (ql - ql0) / 1e6 / nf, (qc - qc0) / 1e6 / nf,
                  (qh[0] - qh0[0] + qh[1] - qh0[1]) / 1e6 / nf, (qh[0] - qh0[0]) / 1e6 / nf, (qh[1] - qh0[1]) / 1e6 / nf, (qh[2] - qh0[2]) / 1e6 / nf, rs, es, ep[0] ? ep : "none", dp[0] ? dp : "no draws timed");
-    static uint64_t k0[4]; uint64_t k[4]; vka_mem_lookup_counts(&k[0], &k[1]); vka_tex_overlay_counts(&k[2], &k[3]);
-    if (nf) VLOGQ(perf, "address searches up to frame %llu, a frame: %.0f in the segment table, %.0f walks of a virtual pool's pages, %.0f reads through pending GPU writes that looked at %.0f writes", (unsigned long long)f,
-                 (double)(k[0] - k0[0]) / nf, (double)(k[1] - k0[1]) / nf, (double)(k[2] - k0[2]) / nf, (double)(k[3] - k0[3]) / nf);
+    static uint64_t k0[6]; uint64_t k[6]; vka_mem_lookup_counts(&k[0], &k[1]); vka_tex_overlay_counts(&k[2], &k[3]); vka_tex_memo_stats(&k[4], &k[5]);
+    if (nf) VLOGQ(perf, "address searches up to frame %llu, a frame: %.0f in the segment table, %.0f walks of a virtual pool's pages, %.0f reads through pending GPU writes that looked at %.0f writes; %.0f texture views looked up again, all of them expired %.1f times", (unsigned long long)f,
+                 (double)(k[0] - k0[0]) / nf, (double)(k[1] - k0[1]) / nf, (double)(k[2] - k0[2]) / nf, (double)(k[3] - k0[3]) / nf, (double)(k[5] - k0[5]) / nf, (double)(k[4] - k0[4]) / nf);
     memcpy(k0, k, sizeof k0);
     rtid = rt; etid = et; if (rok) r0 = r1; if (eok) e0 = e1; b0 = bg; p0 = pr; c0 = cm; sl0 = sl; jn0 = jn; ji0 = ji; ce0 = ce; cu0 = cu; cs0 = cs; ql0 = ql; qc0 = qc; qn0 = qn; for (int i = 0; i < 4; i++) qh0[i] = qh[i];
 }

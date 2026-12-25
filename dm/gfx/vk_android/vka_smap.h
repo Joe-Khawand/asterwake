@@ -14,7 +14,11 @@
 
 #define VKSM_TOMB (~0ull)   // never a valid serial
 typedef struct { uint64_t serial; VKA_SMAP_IM *im; } smap_ent;   // serial 0 = empty, im NULL with a serial = a texture that has no image (format refused)
-typedef struct { smap_ent *e; size_t cap, live, tomb; } vksm;   // cap: a power of two or 0; live + tomb < cap always, so a probe meets an empty slot
+// Every deletion of a serial expires the views kept by it (epochs, may be NULL): a view found through a serial stands exactly while that serial's entry does, whichever
+// path takes the entry out. Bucket collisions cost a fresh lookup.
+enum { VKSM_EPOCH_COUNT = 256 };   // 1 KiB of counters for the sequential texture serials
+typedef _Atomic uint32_t vksm_epochs[VKSM_EPOCH_COUNT];
+typedef struct { smap_ent *e; size_t cap, live, tomb; _Atomic uint32_t *epochs; } vksm;   // cap: a power of two or 0; live + tomb < cap always, so a probe meets an empty slot
 
 static size_t vksm_hslot(uint64_t s, size_t cap) { return (size_t)((s * 0x9E3779B97F4A7C15ull) >> 20) & (cap - 1); }
 static smap_ent *vksm_get(const vksm *m, uint64_t s) {
@@ -44,22 +48,16 @@ static int vksm_put(vksm *m, uint64_t s, VKA_SMAP_IM *im) {
     if (m->e[i].serial == VKSM_TOMB) m->tomb--;
     m->e[i] = (smap_ent){s, im}; m->live++; if (im) im->smap_n++; return 1;
 }
-static void vksm_del_ent(vksm *m, smap_ent *e) { if (e->im) e->im->smap_n--; e->serial = VKSM_TOMB; e->im = NULL; m->live--; m->tomb++; }
-static int vksm_del(vksm *m, uint64_t s) { smap_ent *e = vksm_get(m, s); if (e) vksm_del_ent(m, e); return e != NULL; }
-// A deletion expires views mapped by this serial. Bucket collisions cost a fresh lookup.
-enum { VKSM_EPOCH_COUNT = 256 };   // 1 KiB of counters for the sequential texture serials
-typedef _Atomic uint32_t vksm_epochs[VKSM_EPOCH_COUNT];
 typedef struct { unsigned bucket; uint32_t value; } vksm_stamp;
 static inline unsigned vksm_epoch_bucket(uint64_t serial) { return (unsigned)serial % VKSM_EPOCH_COUNT; }
+static void vksm_del_ent(vksm *m, smap_ent *e) { if (m->epochs) atomic_fetch_add_explicit(&m->epochs[vksm_epoch_bucket(e->serial)], 1, memory_order_release); if (e->im) e->im->smap_n--; e->serial = VKSM_TOMB; e->im = NULL; m->live--; m->tomb++; }
+static int vksm_del(vksm *m, uint64_t s) { smap_ent *e = vksm_get(m, s); if (e) vksm_del_ent(m, e); return e != NULL; }
 static inline vksm_stamp vksm_stamp_of(const vksm_epochs epochs, uint64_t serial) {
     unsigned bucket = vksm_epoch_bucket(serial);
     return (vksm_stamp){bucket, atomic_load_explicit(&epochs[bucket], memory_order_relaxed)};
 }
 static inline int vksm_stamp_valid(const vksm_epochs epochs, vksm_stamp stamp) {
     return stamp.value == atomic_load_explicit(&epochs[stamp.bucket], memory_order_acquire);
-}
-static inline void vksm_del_scoped(vksm *m, vksm_epochs epochs, uint64_t serial) {
-    if (vksm_del(m, serial)) atomic_fetch_add_explicit(&epochs[vksm_epoch_bucket(serial)], 1, memory_order_release);
 }
 // Every entry of im out; how many.
 // The image counts its entries (smap_n, a field of VKA_SMAP_IM kept by put and del; an image is in one map with a non-NULL entry), so an image with none costs nothing

@@ -60,11 +60,13 @@ static vka_img *g_live[1]; static int g_nlive;
 static int park_drop_locked(vka_img *im) { return 0; }
 static void live_del(vka_img *im) { assert(g_nlive == 1 && g_live[0] == im); --g_nlive; }
 static void unref_locked(vka_img *im) { assert(im->pdead); }
-static struct { int replay_hot, scoped_map, descriptor_join, cube_views, image_cube_array; } V;
+static struct { int replay_hot, descriptor_join, cube_views, image_cube_array; } V;
 static smap_ent mapped[4];
 static smap_ent *map_get(uint64_t serial) { return &mapped[serial]; }
 static treg_ent g_treg[4]; static int g_ntreg=4, *g_tdirty, g_ntd, g_tdcap; static uint8_t *g_tdflag;
 static _Atomic uint32_t versions[4], *g_tver=versions, g_tgen;
+static void memo_flush(void) { atomic_fetch_add(&g_tgen, 1); }
+static void redirty_id(int id);
 enum { TEX_IDS = 4, SAMP_IDS = 4 };
 static _Atomic uint32_t samp_versions[SAMP_IDS], *g_sver=samp_versions;
 static unsigned sampler_calls, fence_calls;
@@ -72,7 +74,7 @@ enum { VKA_SLOTS = 512 };
 static int vka_tex_id_class_rec(int id) { return 1; }
 static int buffer_id = -1, sampler_missing;
 static uint64_t recording_fence = 20;
-#define VKA_ENV(k, d) (d)
+#define VKA_ENV(k, d) (!strcmp(k, "DM_VK_BIND_SLOTS") || (d))
 static int vka_tex_id_is_buffer(int id) { return id == buffer_id; }
 static uint64_t vka_frame(void) { return 12; }
 static int reads, vka_grid_enabled;
@@ -373,12 +375,11 @@ int main(void) {
     assert(redirty_ids(&p)==2 && g_ntd==2);
     assert(!vm_hit(&old,1,1) && !vm_hit(&alias,2,1) && vm_hit(&unrelated,3,1));
     expect_view(&p,-1,0,0,2);
-    V.scoped_map = 1;
-    vksm map = {0};
+    vksm map = {.epochs = g_map_epochs};
     assert(vksm_put(&map, 3, &c));
     unrelated.bucket = vksm_epoch_bucket(3); unrelated.epoch = vksm_stamp_of(g_map_epochs, 3).value;
     assert(vm_hit(&unrelated,3,1));
-    vksm_del_scoped(&map,g_map_epochs,3);
+    vksm_del(&map,3);
     assert(!vm_hit(&unrelated,3,1));
     VkImageView view;
     VkSampler sampler;
@@ -409,7 +410,7 @@ int main(void) {
     assert(!vka_slot_img_samp(0, 3, 1, 1, 0, &frame, &fence, &view, &sampler));
     vka_tex_feedback(NULL,NULL,0);
     assert(vksm_put(&map,3,&c));
-    vksm_del_scoped(&map,g_map_epochs,3);
+    vksm_del(&map,3);
     assert(!vka_slot_img_samp(0, 3, 1, 1, 0, &frame, &fence, &view, &sampler));
     slot->epoch = vksm_stamp_of(g_map_epochs,3).value;
     buffer_id = 3;
@@ -431,7 +432,7 @@ int main(void) {
         case 0: atomic_fetch_add(&g_tver[3], 1); break;
         case 1: atomic_fetch_add(&g_tgen, 1); break;
         case 2: ++samp_versions[1 + rand() % 2]; break;
-        case 3: assert(vksm_put(&map, 3, &c)); vksm_del_scoped(&map, g_map_epochs, 3); break;
+        case 3: assert(vksm_put(&map, 3, &c)); vksm_del(&map, 3); break;
         case 4: attachment = &p; vka_tex_feedback(&attachment, &level, 1); break;
         case 5: vka_tex_feedback(NULL, NULL, 0); break;
         case 6: recording_fence++; break;
@@ -449,7 +450,6 @@ int main(void) {
     }
     vka_slot_stats(&hit, &miss); assert(hit > 20000);
     vka_tex_feedback(NULL, NULL, 0); recording_fence = 22;
-    V.scoped_map = 0; V.descriptor_join = 1;
     c.pool = &c; g_live[0] = &c; g_nlive = 1;
     vka_tex_drop_pool(c.pool);
     assert(c.pdead && !g_nlive);

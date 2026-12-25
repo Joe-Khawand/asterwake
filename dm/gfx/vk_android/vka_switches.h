@@ -565,7 +565,7 @@
     X(DM_VK_TEX_PEEK_LINES,      400, live, tex, "", 0, "=<n>: with DM_VK_TEX_PEEK, the most lines logged in a run (default 400)") \
     X(DM_VK_TEX_RELOAD,          VKS_AT_USE, live, tex, "", 1, "=<serial>[,...]: reloads those textures from guest memory once per change") \
     X(DM_VK_TEX_RETYPE,          1, live, tex, "", 0, "0: a graphics stage's float textures and images bound to texture views of an integer format (R16G16_UINT,...") \
-    X(DM_VK_TEX_SCOPED,          0, restart, tex, "", 0, "Expire views by texture serial bucket when a mapping is removed.") \
+    X(DM_VK_TEX_SCOPED,          1, live, tex, "", 0, "0: every texture the game throws away expires the whole memo of texture views, not only its own views") \
     X(DM_VK_TEX_SOFT,            VKS_AT_USE, live, tex, "", 0, "0 / 1: overrides the profile's tex_soft (Game settings › Texture detail: Full is 0, Softer 1, Automatic unset): large block-compressed...") \
     X(DM_VK_TEX_SOFT_AUTO,       1, live, tex, "", 0, "0: soft textures do not turn on by themselves when the scene's own images keep taking seven eighths of the texture limit") \
     X(DM_VK_TEX_SOFT_LEVELS,     VKS_AT_USE, live, tex, "", 0, "=<n>: how many of the finest levels a soft texture (DM_VK_TEX_SOFT) leaves out, 1 to 3, at least two levels...") \
