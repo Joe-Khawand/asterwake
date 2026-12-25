@@ -734,6 +734,7 @@ int main(int argc, char **argv) {
         mem_init(); alias = info(I_AliasAddr); older_sdk = 1; test_total = UINT64_C(12) << 30; test_avail = test_total / 2;
         const size_t all = DM_GAME_APP_POOL - DM_GAME_MEM_USED - (1 << 20);
         assert(!pages(1, alias, all) && pages(1, alias + all, P) == LIMIT && info(I_TotalMem) == DM_GAME_APP_POOL);
+        call(0x26, 0x80000000u, 0, 0);   // the Makefile looks for the line that names the refused map
         return 0;
     }
     core_answers(); priority_answers(); absent_call();

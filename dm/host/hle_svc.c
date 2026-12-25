@@ -785,6 +785,7 @@ static _Atomic uint64_t g_ask_next, g_ask_base;   // when to look again; mapped 
 static int64_t mb_env(const char *name, int64_t otherwise) { const char *e = getenv(name); return e && *e ? (int64_t)atoll(e) * 1048576 : otherwise; }
 static int64_t pool_less(void) { static _Atomic int64_t v = -1; if (v < 0) { int64_t n = mb_env("DM_MEM_POOL_LESS_MB", 0); v = n > 0 ? n : 0; } return v; }
 static int64_t pool_reserve_size(void) { static _Atomic int64_t v = -1; if (v < 0) { int64_t n = mb_env("DM_MEM_POOL_RESERVE_MB", POOL_RESERVE); v = n > 0 ? n : 0; } return v; }
+static _Atomic uint64_t g_refused_ns, g_refused_size;   // the last map the full pool refused, for Break's line
 static _Thread_local int t_full, t_reserve;   // a map of this thread was refused by the pool; its maps may take the reserve (alloc_phy_full)
 static _Thread_local int t_ask;   // 1: refuse this thread's next map that needs memory; 2: refused
 static int ask_back_due(uint64_t now) {
@@ -1045,7 +1046,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (DM_GAME_MEM_MAP_LIMIT && num == 0x2C) {
             int64_t room = (int64_t)APP_POOL - pool_less() - (int64_t)(g_heap_cur + used_beside_heap());   // used_beside_heap holds the mapped pages with mem_map_limit
             if (need && need > room && !(need <= room + pool_reserve_size() && pool_reserve_open(need - room))) {
-                t_full = 1;
+                t_full = 1; atomic_store(&g_refused_size, size); atomic_store(&g_refused_ns, now_ns());
                 pthread_mutex_unlock(&g_map_lock);
                 static _Atomic int nref, nlast; double gb = atomic_load(&g_alias_mapped) / 1073741824.0;
                 if (t_reserve || sdk_older()) {   // nothing left to give back: the game gets the failure, and most end themselves
@@ -1121,6 +1122,10 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         module_t *mm = module_of((void *)regs[30]);
         static int nb;
         LOG("Break#%d reason=%#llx Result=%#x svc at %s+%#llx", ++nb, regs[0], res, mm ? mm->name : "?", orig_addr);
+        // in every log and for every SDK: a refusal is usual (the SDK gives cached pages back), one right before the game ends itself is the likely reason
+        uint64_t size = atomic_load(&g_refused_size), ago = size ? now_ns() - atomic_load(&g_refused_ns) : 0;
+        if (size && ago < UINT64_C(2000000000)) LOG("[mem] the full application pool refused this game a map of %#llx bytes %llu ms before: %.2f GB mapped, probably out of memory",
+                                                  (unsigned long long)size, (unsigned long long)(ago / 1000000), atomic_load(&g_alias_mapped) / 1073741824.0);
         dm_backtrace(regs[29]);
         if (regs[0] & 0x80000000ull) return 0;   // notification only, can continue
         _exit(42);
