@@ -111,9 +111,8 @@
     <string name="home_games_added">Trò chơi đã thêm</string>
     <string name="home_hide_defaults_for_all_games">Ẩn cài đặt mặc định cho mọi trò chơi</string>
     <string name="home_import_save">Nhập dữ liệu lưu</string>
-    <string name="home_prepare_newer">Chuẩn bị phiên bản mới hơn</string>
+    <string name="home_prepare_newer">Chuẩn bị bản cập nhật</string>
     <string name="home_added_to_name">Đã thêm vào %1$s</string>
-    <string name="home_companion_added">%1$s vẫn là một tệp riêng bên cạnh trò chơi, chứa bản cập nhật và DLC. Trò chơi chạy phiên bản đã chuẩn bị cho đến khi bạn chọn Chuẩn bị lại để tạo mã cho phiên bản mới nhất và dùng lại các shader đã chuyển đổi. Dữ liệu lưu được giữ nguyên.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, không chờ truy vấn</string>
     <string name="thor_driver_default">Turnip c5ef4bd · Asterwake, Adreno 6xx–8xx</string>
     <string name="home_lossless_dll_installed">Đã cài Lossless.dll</string>
@@ -576,15 +575,12 @@
     <string name="settings_turn_adb_control_on">Bật “Điều khiển từ máy tính”?</string>
     <string name="settings_turn_on">Bật</string>
     <string name="home_cannot_use_this_file">Không dùng được tệp này</string>
-    <string name="home_cannot_use_this_nsp">Không dùng được NSP này</string>
     <string name="common_remove">Xóa</string>
     <string name="home_no_pack_for_the_switch">Chưa có gói cho Switch 2 Edition</string>
     <string name="home_game_file_gone">Không tìm thấy tệp trò chơi</string>
     <string name="home_no_pack_for_this_game">Không có gói cho trò chơi này</string>
     <string name="home_this_game_has_no_pack">Trò chơi này không có gói dùng được. Hãy chọn gói trên trang trò chơi › Tệp và mod › Thư mục.</string>
     <string name="home_unsupported_game_version">Phiên bản trò chơi không được hỗ trợ</string>
-    <string name="home_the_pack_cannot_start_this">Gói này không thể khởi động trò chơi</string>
-    <string name="home_n_nprepare_again_rewrites_the">"\n\nChuẩn bị lại sẽ viết lại mã trò chơi từ bản trích xuất (mất vài phút, giữ nguyên shader)."</string>
     <string name="home_overlay">Thông số khi chơi</string>
     <string name="home_frame_generation">Tạo khung hình</string>
     <string name="home_no_log_yet">Chưa có nhật ký.</string>
@@ -617,7 +613,7 @@
     <string name="prepare_manage">Quản lý</string>
     <string name="prepare_cannot_prepare_this_dump">Không chuẩn bị được bản trích xuất này</string>
     <string name="prepare_preparing_is_not_finished">Chưa chuẩn bị xong</string>
-    <string name="prepare_update_the_pack">Cập nhật gói?</string>
+    <string name="prepare_update_the_pack">Cập nhật trò chơi này?</string>
     <string name="prepare_build_all_shaders_now">Tạo tất cả shader ngay?</string>
     <string name="prepare_prepare_shaders">Chuẩn bị shader?</string>
     <string name="prepare_this_pack_was_made_by">Đây là gói mẫu do công cụ mô phỏng tạo nên trò chơi sẽ không khởi động. Nút Chơi được bật vì gói và thư viện đã đầy đủ.</string>
@@ -639,7 +635,7 @@
         <item quantity="other">Đang kiểm tra %1$d trò chơi…</item>
     </plurals>
     <string name="home_replace_name">Thay thế %1$s?</string>
-    <string name="home_another_dump_message">Danh sách đã có một bản trích xuất khác của %1$s:%2$s\n\nDùng %3$s thay thế? Chỉ mục trong danh sách thay đổi. Bản trích xuất, gói và dữ liệu lưu không bị xóa.</string>
+    <string name="home_another_dump_message">%1$s đã có trong danh sách với phiên bản khác:%2$s\n\nDùng %3$s thay thế? Chỉ danh sách thay đổi: không tệp hay dữ liệu lưu nào bị xóa.</string>
     <string name="home_added_name">Đã thêm %1$s.</string>
     <string name="home_remove_name">Gỡ %1$s?</string>
     <string name="home_remove_copy_message">Đây là bản sao trò chơi trong bộ nhớ của ứng dụng (%1$s). Bạn có thể chỉ gỡ khỏi danh sách hoặc xóa cả bản sao. Không thể hoàn tác thao tác xóa. Bản trích xuất gốc, gói và dữ liệu lưu vẫn được giữ lại.</string>
@@ -932,9 +928,9 @@
     <string name="prepare_or_finish_with_the_game">Bạn cũng có thể hoàn tất chỉ với mã trò chơi. Shader sẽ được tạo trong khi chơi. Sau này, chọn Tạo tất cả trên trang trò chơi để tạo trọn bộ.</string>
     <string name="prepare_finish_without_shaders">Hoàn tất mà không tạo shader</string>
     <string name="prepare_ready_to_play_it_builds">Sẵn sàng chơi. Shader được tạo trong khi chơi.</string>
-    <string name="prepare_no_pack_yet_prepare_makes">Chưa có gói. Chọn Chuẩn bị để tạo gói từ bản trích xuất.</string>
-    <string name="prepare_the_pack_cannot_be_read">Không đọc được gói. Chọn Chuẩn bị để tạo lại.</string>
-    <string name="prepare_the_pack_s_game_code">Mã trò chơi trong gói chưa hoàn chỉnh. Chọn Chuẩn bị để hoàn tất (mất vài phút, giữ nguyên shader).</string>
+    <string name="prepare_no_pack_yet_prepare_makes">Chưa được chuẩn bị. Chuẩn bị sẽ làm việc đó từ tệp trò chơi của bạn.</string>
+    <string name="prepare_the_pack_cannot_be_read">Không đọc được phần đã chuẩn bị cho trò chơi này. Chuẩn bị sẽ tạo lại.</string>
+    <string name="prepare_the_pack_s_game_code">Bản cập nhật của trò chơi này bị dừng giữa chừng. Chuẩn bị sẽ hoàn tất trong vài phút; shader được giữ lại.</string>
     <string name="prepare_preparing_was_not_finished_tap">Chưa chuẩn bị xong. Chạm Tiếp tục để tiếp tục từ chỗ đã dừng.</string>
     <string name="game_the_base_game_version_0">trò chơi gốc, phiên bản 0</string>
     <string name="game_the_base_game">trò chơi gốc</string>
@@ -983,8 +979,8 @@
     <string name="prepare_build_all_on_the_game">Chọn Tạo tất cả trên trang trò chơi để tạo ngay trọn bộ.</string>
     <string name="prepare_this_game_s_file_is">Điện thoại không thể chuẩn bị tệp trò chơi này. Hãy tạo trọn bộ trên máy tính (scripts/pack_android.py) rồi thêm bằng Nhập thư viện.</string>
     <string name="prepare_build_all_makes_the_whole">Tạo tất cả sẽ tạo ngay trọn bộ. Quá trình này mất khá lâu, hãy cắm sạc điện thoại.</string>
-    <string name="prepare_the_pack_has_no_shaders">Gói không có shader cho phiên bản ứng dụng này.</string>
-    <string name="prepare_the_pack_s_shaders_were">Shader của gói được tạo từ bảng shader khác với bảng của phiên bản ứng dụng này nên cần tạo lại.</string>
+    <string name="prepare_the_pack_has_no_shaders">Trò chơi này chưa có shader cho phiên bản ứng dụng này.</string>
+    <string name="prepare_the_pack_s_shaders_were">Ứng dụng đã được cập nhật và shader của trò chơi này cần được tạo lại.</string>
     <string name="prepare_the_game_page_performance_advanced">trang trò chơi › Hiệu năng › Nâng cao › Biến môi trường bổ sung</string>
     <string name="prepare_the_game_page_performance_advanced_2">trang trò chơi › Hiệu năng › Nâng cao › Shader trong khi chơi</string>
     <string name="err_it_closed_without_saying_why">Đã đóng mà không rõ lý do.</string>
@@ -1064,8 +1060,6 @@
     <string name="home_ready_shader_update_paused">Bạn có thể chơi ngay · đã tạm dừng cập nhật shader</string>
     <string name="home_preparing_not_finished">Chưa chuẩn bị xong: tiếp tục để chơi</string>
     <string name="home_needs_preparing">Cần chuẩn bị trước khi chơi</string>
-    <string name="home_no_pack">Không có gói</string>
-    <string name="home_pack_unfinished">Gói chưa hoàn tất</string>
     <plurals name="game_n_built_while_you_play">
         <item quantity="other">Đã tạo %1$,d trong khi chơi</item>
     </plurals>
@@ -1088,7 +1082,6 @@
     <string name="home_default">Mặc định</string>
     <string name="home_this_game_has_no_pack_2">Trò chơi này chưa có gói dùng được.</string>
     <string name="home_no_usable_pack">không có gói dùng được</string>
-    <string name="home_the_pack_is_for_another">Gói dành cho bản cập nhật khác của trò chơi này. Chuẩn bị lại sẽ viết lại mã trò chơi (mất vài phút, giữ nguyên shader).</string>
     <string name="home_unsupported_version_parts_of_the">Phiên bản không được hỗ trợ: có thể thiếu một phần hình ảnh hoặc không khởi động được. Ứng dụng sẽ hỏi trước khi chơi.</string>
     <string name="home_this_game_has_no_pack_3">Trò chơi này không có gói phù hợp và cũng không phải bản trích xuất có thể dùng để bắt đầu Chuẩn bị. Chọn gói trên trang trò chơi › Tệp và mod › Thư mục hoặc dùng Tệp và mod › Nhập gói… để nhập gói tạo ở nơi khác.</string>
     <string name="game_16_9_as_shipped">16:9 (gốc)</string>
@@ -1197,7 +1190,7 @@
     <string name="game_clarity_clearest">Rõ nhất</string>
     <string name="game_clarity_may_flicker">" (có thể nhấp nháy khi chiến đấu)"</string>
     <string name="home_added_list">Đã thêm: %1$s.</string>
-    <string name="home_needs_prepare_list">Cần chuẩn bị: %1$s. Không tìm thấy gói phù hợp. Chọn Chuẩn bị trên thẻ để tạo gói trên điện thoại này (mỗi lần một trò chơi).</string>
+    <string name="home_needs_prepare_list">Có thể chuẩn bị: %1$s. Mở một trò chơi và chạm Chuẩn bị (mỗi lần một trò chơi).</string>
     <string name="home_not_in_version_list">Không có trong phiên bản ứng dụng này: %1$s. Hãy cài bản dựng có các trò chơi này (Cài đặt › Giới thiệu liệt kê các trò chơi trong bản hiện tại).</string>
     <string name="home_no_pack_found_list">Không tìm thấy gói: %1$s. Hãy thêm riêng trò chơi này để chọn thư mục gói.</string>
     <string name="home_not_added_list">Chưa thêm: %1$s</string>
@@ -1335,14 +1328,7 @@
     <string name="game_starting_shader_build">Đang bắt đầu tạo shader (</string>
     <string name="game_u00b7_next_try_in">") · lần thử tiếp theo sau "</string>
     <string name="game_shader_build_waiting">Đang chờ tạo shader (</string>
-    <string name="err_a_version_this_app_does">"), phiên bản ứng dụng này không hỗ trợ (hỗ trợ "</string>
-    <string name="err_the_pack_is_for">"Gói dành cho "</string>
-    <string name="err_its_code_would_crash_with">"). Mã này sẽ khiến trò chơi gặp sự cố. Chuẩn bị lại sẽ viết lại mã trò chơi từ bản trích xuất này (mất vài phút, giữ nguyên shader).\n\nID bản dựng khác nhau: "</string>
-    <string name="err_than_the_one_in_the">"…) so với bản trong trò chơi "</string>
-    <string name="err_the_pack_was_made_from">"Gói được tạo từ bản dựng khác của "</string>
     <string name="err_cannot_be_read_2">" không đọc được: "</string>
-    <string name="err_pick_the_dump_that_has">. Hãy chọn bản trích xuất có bản cập nhật đó hoặc Chuẩn bị lại từ bản này.</string>
-    <string name="err_but_the_game">", nhưng trò chơi "</string>
     <string name="err_is_read_from_a_dump">" được đọc từ thư mục bản trích xuất"</string>
     <string name="err_a_nup_holds_program_0">"tệp .nup chỉ chứa chương trình 0. Với gói này, "</string>
     <string name="ready_on_in_env_txt">"Đã bật trong env.txt: "</string>
@@ -1447,7 +1433,7 @@
     <string name="prepare_in_the_background">, chạy trong nền).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Đang viết lại mã trò chơi (mất vài phút) và chuyển đổi shader từ bản trích xuất (</string>
     <string name="prepare_rewriting_the_game_s_code_3">"Đang viết lại mã trò chơi (mất vài phút). "</string>
-    <string name="prepare_the_pack_s_game_code_2">"Mã trò chơi trong gói được tạo bằng công cụ khác với công cụ của ứng dụng này.\n\n"</string>
+    <string name="prepare_the_pack_s_game_code_2">"Ứng dụng đã được cập nhật nên mã của trò chơi này phải được tạo lại.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nTiếp tục từ chỗ đã dừng."</string>
     <string name="prepare_translating_shaders_from_your_dump">Đang chuyển đổi shader từ bản trích xuất (</string>
     <string name="ready_whether_this_gpu_has_what">): chưa biết GPU này có đáp ứng yêu cầu của trò chơi hay không.</string>
@@ -1554,12 +1540,8 @@
     <string name="building_pipelines">Đang tạo pipeline · %1$s</string>
     <string name="building_libraries">Đang tạo thư viện shader · %1$s</string>
     <string name="compiling_shaders">Đang biên dịch shader · %1$s</string>
-    <string name="prepare_generated_split_missing">Bản dựng này cần quét xong shader. Hãy chuẩn bị từ bản trích xuất đã nhập.</string>
-    <string name="err_imported_pack_mismatch">Gói này không khớp với phiên bản đã nhập và các mô-đun của phiên bản đó. Hãy chuẩn bị lại bản trích xuất này.</string>
-    <string name="prepare_imported_changed">Bản dựng đã nhập đã thay đổi. Hãy thêm lại bản trích xuất này.</string>
-    <string name="prepare_imported_profile_missing">Thiếu hồ sơ của bản dựng đã nhập. Hãy thêm lại bản trích xuất này.</string>
-    <string name="prepare_imported_full_required">Bản dựng này cần thực hiện đầy đủ quá trình Chuẩn bị.</string>
-    <string name="prepare_imported_rewrite_profile_missing">Quá trình viết lại không xuất ra hồ sơ đã tạo cho bản dựng này.</string>
+    <string name="prepare_generated_split_missing">Việc chuẩn bị phiên bản này chưa hoàn tất. Hãy chuẩn bị lại trò chơi.</string>
+    <string name="prepare_imported_changed">Tệp trò chơi đã thay đổi. Hãy thêm lại.</string>
     <string name="prepare_imported_incomplete_shader_scan">Quá trình quét không xuất ra đầy đủ dữ liệu đầu vào cho shader.</string>
     <string name="prepare_incomplete">Trò chơi này khởi động chưa đầy đủ. Tệp không đọc được: %1$d (shader của chúng vẫn có thể được tạo trong khi bạn chơi). Shader không dịch được: %2$d (sẽ thiếu cho đến khi ứng dụng được cập nhật). Một số phần hình ảnh có thể bị thiếu.</string>
     <string name="prepare_gpu">Đang chuẩn bị GPU</string>
@@ -1605,7 +1587,7 @@
     <string name="home_decrypt_failed">Không giải mã được NSP này. %1$s</string>
     <string name="home_import_keys_file">Nhập prod.keys hoặc title.keys</string>
     <string name="home_pick_base_dump">Chọn trò chơi gốc</string>
-    <string name="home_update_needs_base">Tệp này là bản cập nhật cho %1$s. Hãy chọn tệp trò chơi gốc. Ứng dụng sẽ gộp hai tệp thành một NUP rồi chuẩn bị lại trò chơi. Dữ liệu lưu vẫn còn.</string>
+    <string name="home_update_needs_base">Đây là bản cập nhật cho %1$s. Giờ hãy chọn tệp của chính trò chơi: ứng dụng ghép hai tệp lại, rồi trò chơi được chuẩn bị cùng bản cập nhật. Dữ liệu lưu vẫn còn.</string>
     <string name="home_key_file_failed">Không nhập được tệp khóa. %1$s</string>
     <string name="home_key_file_saved">Đã nhập tệp khóa.</string>
     <string name="home_pick_dump_archive">Chọn tệp NUP, NSP, XCI, NSZ hoặc XCZ của trò chơi. Bạn cũng có thể chọn tệp cập nhật, sau đó ứng dụng sẽ yêu cầu chọn trò chơi gốc.</string>
@@ -1841,4 +1823,26 @@
     <string name="game_memory_notice">Thông báo bộ nhớ</string>
     <string name="game_memory_notice_hidden">Đã ẩn</string>
     <string name="game_memory_notice_show">Chạm để hiện lại trước khi trò chơi này bắt đầu</string>
+    <string name="state_other_version">Chuẩn bị lại cho phiên bản này</string>
+    <string name="state_unreadable">Không đọc được tệp trò chơi</string>
+    <string name="state_other_data">Dữ liệu của phiên bản khác</string>
+    <string name="err_version_gone">%1$s đã được chuẩn bị là “%2$s”, nhưng tệp không còn chứa phiên bản đó. Hãy thêm lại phiên bản đó, hoặc chạm Chuẩn bị lại để chơi phiên bản trong tệp.</string>
+    <string name="err_other_version">%1$s đã được chuẩn bị từ phiên bản khác với phiên bản hiện có trong tệp. Chạm Chuẩn bị lại: mất vài phút và dữ liệu lưu vẫn còn.</string>
+    <string name="err_version_unsupported">%1$s đã được chuẩn bị là “%2$s”. Ứng dụng này chỉ hỗ trợ %3$s.</string>
+    <string name="err_being_updated">%1$s đang được cập nhật. Sẽ sẵn sàng sau vài phút.</string>
+    <string name="update_name_plain">Bản cập nhật</string>
+    <string name="update_name">Bản cập nhật %1$s</string>
+    <string name="dlc_none">Không có DLC</string>
+    <string name="dlc_no_game">Tệp này chỉ có DLC. Hãy thêm trò chơi trước, rồi thêm lại tệp này.</string>
+    <string name="update_part">Tệp này chỉ chứa một phần của bản cập nhật nên không dùng được. Hãy thêm bản cập nhật đầy đủ.</string>
+    <string name="update_wrong_game">Tệp đó không phải trò chơi của bản cập nhật này. Bản cập nhật thuộc về %1$s: hãy chọn tệp của trò chơi đó.</string>
+    <string name="game_with_id">một trò chơi không có trong danh sách của bạn (%1$s)</string>
+    <string name="dlc_other_folder">Đây là DLC cho %1$s, nhưng tệp trò chơi nằm ở thư mục khác. Hãy đặt cả hai tệp vào cùng một thư mục, rồi thêm lại tệp này.</string>
+    <string name="update_added">%2$s đã được thêm vào %1$s. Hãy chuẩn bị khi bạn muốn: trong lúc chờ bạn vẫn chơi được phiên bản hiện có. Dữ liệu lưu vẫn còn.</string>
+    <string name="update_added_first">%2$s đã được thêm vào %1$s. Cả hai được chuẩn bị cùng nhau.</string>
+    <string name="update_not_newer">%1$s đã dùng bản cập nhật này hoặc bản mới hơn, nên không có gì thay đổi.</string>
+    <string name="dlc_added">%1$s giờ đã có DLC này. DLC sẽ có trong trò chơi ở lần khởi động tới. Dữ liệu lưu vẫn còn.</string>
+    <string name="dlc_needs_update">DLC này của %1$s cần bản cập nhật mới hơn của trò chơi. Hãy thêm và chuẩn bị bản cập nhật đó, DLC sẽ có sẵn.</string>
+    <string name="dlc_needs_prepare">DLC này của %1$s cần bản cập nhật đã được thêm nhưng chưa chuẩn bị. Hãy chuẩn bị bản cập nhật để dùng.</string>
+    <string name="prepare_sheet">Ứng dụng chuyển đổi mã của trò chơi (vài phút) và dịch shader ở chế độ nền, tốt nhất là khi đang sạc. Bạn có thể tạm dừng bất cứ lúc nào.\n\nCần khoảng 1,5 GB dung lượng trống (hiện còn %1$s GB).</string>
 </resources>

@@ -24,6 +24,8 @@ final class NspImport {
     private static final AtomicBoolean busy = new AtomicBoolean();
     private volatile boolean stopped;
     private long shown;
+    /** The game version the DLC of a file made here asks for (Nup.Pkg.needs): a .nup does not carry it */
+    static final java.util.Map<String, Long> NEEDS = new java.util.concurrent.ConcurrentHashMap<>();
 
     void stop() { stopped = true; }
 
@@ -110,6 +112,7 @@ final class NspImport {
                 File dest = new File(games, UUID.randomUUID() + ".nup");
                 Files.move(part.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE);
                 result = dest;
+                for (Nup.Pkg p : built.packages) if (p.needs > 0) NEEDS.merge(dest.getPath(), p.needs, Math::max);
                 SharedPreferences.Editor edit = originals.edit();
                 for (long id : built.applications) edit.putString(String.format(Locale.ROOT, "%016X", id),
                         (id == built.externalApplication && built.baseSource != null ? built.baseSource : input).getPath());
@@ -133,8 +136,12 @@ final class NspImport {
             dialog.dismiss();
             a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             if (done != null) a.copied(done);
-            else if (!stopped && action instanceof Nsp.BaseNeeded) a.askImportFile(input,
-                    Tx.s(R.string.home_update_needs_base, String.format(Locale.ROOT, "%016X", ((Nsp.BaseNeeded) action).application)), true);
+            else if (!stopped && action instanceof Nsp.BaseNeeded) {
+                String id = String.format(Locale.ROOT, "%016X", ((Nsp.BaseNeeded) action).application), name = null;
+                for (Game g : Game.load(a)) if (id.equalsIgnoreCase(g.titleId)) name = g.name;
+                if (name == null) name = Tx.s(R.string.game_with_id, id);
+                a.askImportFile(input, selectedBase == null ? Tx.s(R.string.home_update_needs_base, name) : Tx.s(R.string.update_wrong_game, name), true);
+            }
             else if (!stopped && action instanceof NspCrypto.MissingKey) a.askImportFile(input, why, false);
             else if (!stopped) a.error(Tx.s(R.string.home_dump_failed, why));
         });

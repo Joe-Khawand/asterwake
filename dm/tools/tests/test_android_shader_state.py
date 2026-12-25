@@ -219,7 +219,7 @@ class Jvm(unittest.TestCase):
         t = self.java('needed', 'PLATFORM', 0, 1, 0, 22852)
         self.assertIn('none needs translating again', t); self.assertNotIn('up to date', t, 'never "up to date" on a card that says Shaders needed')
         t = self.java('needed', 'SWITCH', 1, 1, -1, 10)
-        self.assertIn('other shader tables', t); self.assertNotIn('Shaders while playing', t, 'the layer cannot fill a library of this version: the switch is no way forward')
+        self.assertIn('need making again', t); self.assertNotIn('Shaders while playing', t, 'the layer cannot fill a library of this version: the switch is no way forward')
         t = self.java('needed', 'NONE', 0, 0, -1, 10)
         self.assertIn('scripts/pack_android.py', t); self.assertIn('Files and mods › Import pack', t)
 

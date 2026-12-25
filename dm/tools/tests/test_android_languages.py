@@ -84,6 +84,20 @@ class Words(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+class Versions(unittest.TestCase):
+    def test_update_and_dlc_texts_are_plain(self):
+        # what a player reads about updates and DLC: what to do, in every language; no "pack", no "build", no dump
+        en = X.parse(X.EN)['strings']
+        keys = [k for k in en if re.match(r'(update|dlc)_|err_(other_version|version_|being_updated)|state_other_', k)] + [
+            'home_update_needs_base', 'home_prepare_newer', 'home_needs_prepare_list', 'prepare_update_the_pack', 'home_another_dump_message', 'prepare_sheet']
+        self.assertGreater(len(keys), 22)
+        for k in keys:
+            self.assertIsNone(re.search(r'\b(packs?|builds?|dumps?|profile|module)\b', en[k], re.I), k + ': ' + en[k])
+        for f in sorted(RES.glob('values-*/strings.xml')):
+            t = X.parse(f)['strings']
+            self.assertEqual([k for k in keys if t[k] == en[k] and k not in ('update_name', 'update_name_plain')], [], f.parent.name)
+
+
 class Picker(unittest.TestCase):
     def test_quantities_known_for_every_language(self):
         for tag in re.findall(r'new Lang\("([^"]+)"', (APP / 'main/java/dev/nxnative/android/Languages.java').read_text(encoding='utf-8')):

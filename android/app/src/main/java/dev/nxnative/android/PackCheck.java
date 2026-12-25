@@ -39,9 +39,9 @@ final class PackCheck {
      */
     static String blocking(Context c, Pack p, File game) {
         Job now = updating(c, p.dir, game, p.titleId);
-        if (now != null) return "The pack's game code is being rewritten (" + now.name() + ": " + now.statusText(true) + "). It is ready in a few minutes.";
+        if (now != null) return Words.s("err_being_updated", "%1$s is being updated. It is ready in a few minutes.", now.name());
         String m = p.unfinishedModule();
-        if (m != null) return "The pack's game code is unfinished (" + m + ": an update of the pack was stopped while it replaced the code). Prepare again finishes it (a few minutes; shaders are kept).";
+        if (m != null) return PrepareText.needsPreparing(true, true, false);
         return NxPlayback.build(c, p, game).message;
     }
 

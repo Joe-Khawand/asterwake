@@ -111,9 +111,8 @@
     <string name="home_games_added">Game yang ditambahkan</string>
     <string name="home_hide_defaults_for_all_games">Sembunyikan setelan default semua game</string>
     <string name="home_import_save">Impor data simpanan</string>
-    <string name="home_prepare_newer">Siapkan versi yang lebih baru</string>
+    <string name="home_prepare_newer">Siapkan pembaruan</string>
     <string name="home_added_to_name">Ditambahkan ke %1$s</string>
-    <string name="home_companion_added">%1$s tetap berupa file terpisah di samping game sebagai pembaruan dan DLC. Game berjalan dengan versi yang sudah disiapkan hingga Anda menyiapkannya ulang. Proses ini membuat kode versi terbaru dan menggunakan kembali shader yang sudah diterjemahkan. Data simpanan tetap ada.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, tanpa menunggu kueri</string>
     <string name="thor_driver_default">Turnip c5ef4bd · Asterwake, Adreno 6xx–8xx</string>
     <string name="home_lossless_dll_installed">Lossless.dll terinstal</string>
@@ -576,15 +575,12 @@
     <string name="settings_turn_adb_control_on">Aktifkan “Kontrol dari komputer”?</string>
     <string name="settings_turn_on">Aktifkan</string>
     <string name="home_cannot_use_this_file">Tidak dapat menggunakan file ini</string>
-    <string name="home_cannot_use_this_nsp">Tidak dapat menggunakan NSP ini</string>
     <string name="common_remove">Hapus</string>
     <string name="home_no_pack_for_the_switch">Belum ada paket untuk Switch 2 Edition</string>
     <string name="home_game_file_gone">File game tidak ditemukan</string>
     <string name="home_no_pack_for_this_game">Tidak ada paket untuk game ini</string>
     <string name="home_this_game_has_no_pack">Game ini tidak memiliki paket yang dapat digunakan. Pilih di halaman game › File dan mod › Folder.</string>
     <string name="home_unsupported_game_version">Versi game tidak didukung</string>
-    <string name="home_the_pack_cannot_start_this">Paket tidak dapat memulai game ini</string>
-    <string name="home_n_nprepare_again_rewrites_the">"\n\nSiapkan ulang menulis ulang kode game dari dump Anda (beberapa menit, shader dipertahankan)."</string>
     <string name="home_overlay">Statistik saat bermain</string>
     <string name="home_frame_generation">Pembuatan frame</string>
     <string name="home_no_log_yet">Belum ada log.</string>
@@ -617,7 +613,7 @@
     <string name="prepare_manage">Kelola</string>
     <string name="prepare_cannot_prepare_this_dump">Tidak dapat menyiapkan dump ini</string>
     <string name="prepare_preparing_is_not_finished">Persiapan belum selesai</string>
-    <string name="prepare_update_the_pack">Perbarui paket?</string>
+    <string name="prepare_update_the_pack">Perbarui game ini?</string>
     <string name="prepare_build_all_shaders_now">Kompilasi semua shader sekarang?</string>
     <string name="prepare_prepare_shaders">Siapkan shader?</string>
     <string name="prepare_this_pack_was_made_by">Paket ini dibuat oleh mesin simulasi sebagai contoh sehingga game tidak dimulai. Mainkan aktif karena paket dan pustakanya lengkap.</string>
@@ -639,7 +635,7 @@
         <item quantity="other">Memeriksa %1$d game…</item>
     </plurals>
     <string name="home_replace_name">Ganti %1$s?</string>
-    <string name="home_another_dump_message">Dump lain untuk %1$s sudah ada di daftar:%2$s\n\nGunakan %3$s sebagai gantinya? Hanya entri daftar yang berubah. Dump, paket, dan data simpanan tidak dihapus.</string>
+    <string name="home_another_dump_message">%1$s sudah ada di daftarmu dengan versi lain:%2$s\n\nPakai %3$s sebagai gantinya? Hanya daftar yang berubah: tidak ada file atau data simpanan yang dihapus.</string>
     <string name="home_added_name">%1$s ditambahkan.</string>
     <string name="home_remove_name">Hapus %1$s?</string>
     <string name="home_remove_copy_message">Game ini adalah salinan di penyimpanan aplikasi (%1$s). Hapus entri daftar saja atau hapus juga salinannya (tidak dapat diurungkan, dump asli, paket, dan data simpanan tetap ada).</string>
@@ -932,9 +928,9 @@
     <string name="prepare_or_finish_with_the_game">Atau selesaikan dengan kode game saja agar bisa langsung bermain sambil mengompilasi shader. Gunakan Kompilasi semua di halaman game untuk membuat set lengkap nanti.</string>
     <string name="prepare_finish_without_shaders">Selesaikan tanpa shader</string>
     <string name="prepare_ready_to_play_it_builds">Siap dimainkan. Shader dikompilasi saat Anda bermain.</string>
-    <string name="prepare_no_pack_yet_prepare_makes">Belum ada paket. Gunakan Siapkan untuk membuatnya dari dump Anda.</string>
-    <string name="prepare_the_pack_cannot_be_read">Paket tidak terbaca. Gunakan Siapkan untuk membuatnya ulang.</string>
-    <string name="prepare_the_pack_s_game_code">Kode game dalam paket belum selesai. Gunakan Siapkan untuk menyelesaikannya (beberapa menit, shader dipertahankan).</string>
+    <string name="prepare_no_pack_yet_prepare_makes">Belum disiapkan. Siapkan melakukannya dari file game-mu.</string>
+    <string name="prepare_the_pack_cannot_be_read">Yang disiapkan untuk game ini tidak dapat dibaca. Siapkan membuatnya lagi.</string>
+    <string name="prepare_the_pack_s_game_code">Pembaruan game ini terhenti di tengah jalan. Siapkan menyelesaikannya dalam beberapa menit; shadernya tetap disimpan.</string>
     <string name="prepare_preparing_was_not_finished_tap">Persiapan belum selesai. Ketuk Lanjutkan untuk meneruskan dari titik terakhir.</string>
     <string name="game_the_base_game_version_0">game dasar, versi 0</string>
     <string name="game_the_base_game">game dasar</string>
@@ -983,8 +979,8 @@
     <string name="prepare_build_all_on_the_game">Kompilasi semua di halaman game membuat set lengkap sekarang.</string>
     <string name="prepare_this_game_s_file_is">Ponsel tidak dapat menyiapkan file game ini. Buat set lengkap di komputer (scripts/pack_android.py), lalu tambahkan dengan Impor pustaka.</string>
     <string name="prepare_build_all_makes_the_whole">Kompilasi semua membuat set lengkap sekarang. Proses ini cukup lama, jadi biarkan ponsel mengisi daya.</string>
-    <string name="prepare_the_pack_has_no_shaders">Paket tidak memiliki shader untuk versi aplikasi ini.</string>
-    <string name="prepare_the_pack_s_shaders_were">Shader paket dibuat dengan tabel shader yang berbeda dari versi aplikasi ini sehingga perlu dibuat ulang.</string>
+    <string name="prepare_the_pack_has_no_shaders">Game ini belum punya shader untuk versi aplikasi ini.</string>
+    <string name="prepare_the_pack_s_shaders_were">Aplikasi diperbarui, dan shader game ini perlu dibuat ulang.</string>
     <string name="prepare_the_game_page_performance_advanced">halaman game › Performa › Lanjutan › Variabel lingkungan tambahan</string>
     <string name="prepare_the_game_page_performance_advanced_2">halaman game › Performa › Lanjutan › Shader saat bermain</string>
     <string name="err_it_closed_without_saying_why">Game ditutup tanpa keterangan.</string>
@@ -1064,8 +1060,6 @@
     <string name="home_ready_shader_update_paused">Kamu sudah bisa bermain · pembaruan shader dijeda</string>
     <string name="home_preparing_not_finished">Persiapan belum selesai: lanjutkan untuk bermain</string>
     <string name="home_needs_preparing">Perlu disiapkan sebelum bisa dimainkan</string>
-    <string name="home_no_pack">Tidak ada paket</string>
-    <string name="home_pack_unfinished">Paket belum selesai</string>
     <plurals name="game_n_built_while_you_play">
         <item quantity="other">%1$,d dikompilasi saat bermain</item>
     </plurals>
@@ -1088,7 +1082,6 @@
     <string name="home_default">Default</string>
     <string name="home_this_game_has_no_pack_2">Game ini belum memiliki paket yang bisa digunakan.</string>
     <string name="home_no_usable_pack">tidak ada paket yang bisa digunakan</string>
-    <string name="home_the_pack_is_for_another">Paket ini untuk pembaruan lain game ini. Siapkan ulang menulis ulang kode game (beberapa menit, shader dipertahankan).</string>
     <string name="home_unsupported_version_parts_of_the">Versi tidak didukung: sebagian gambar mungkin hilang atau game tidak dapat dimulai. Mainkan akan meminta konfirmasi.</string>
     <string name="home_this_game_has_no_pack_3">Game ini tidak memiliki paket yang cocok dan dump tidak bisa diproses dengan Siapkan. Pilih paket di halaman game › File dan mod › Folder atau gunakan File dan mod › Impor paket… untuk mengambil paket dari tempat lain.</string>
     <string name="game_16_9_as_shipped">16:9 (bawaan)</string>
@@ -1197,7 +1190,7 @@
     <string name="game_clarity_clearest">Paling jernih</string>
     <string name="game_clarity_may_flicker">" (mungkin berkedip saat bertarung)"</string>
     <string name="home_added_list">Ditambahkan: %1$s.</string>
-    <string name="home_needs_prepare_list">Perlu disiapkan: %1$s. Paket yang cocok tidak ditemukan. Pilih Siapkan di kartunya untuk membuat paket di ponsel ini (satu game dalam satu waktu).</string>
+    <string name="home_needs_prepare_list">Siap untuk disiapkan: %1$s. Buka sebuah game dan ketuk Siapkan (satu game setiap kali).</string>
     <string name="home_not_in_version_list">Tidak tersedia di versi aplikasi ini: %1$s. Instal build yang menyertakannya (lihat daftar game versi ini di Setelan › Tentang).</string>
     <string name="home_no_pack_found_list">Paket tidak ditemukan: %1$s. Tambahkan secara terpisah untuk memilih folder paketnya.</string>
     <string name="home_not_added_list">Tidak ditambahkan: %1$s</string>
@@ -1335,14 +1328,7 @@
     <string name="game_starting_shader_build">Memulai kompilasi shader (</string>
     <string name="game_u00b7_next_try_in">") · percobaan berikutnya dalam "</string>
     <string name="game_shader_build_waiting">Kompilasi shader menunggu (</string>
-    <string name="err_a_version_this_app_does">"), versi yang tidak didukung aplikasi ini (mendukung "</string>
-    <string name="err_the_pack_is_for">"Paket ini untuk "</string>
-    <string name="err_its_code_would_crash_with">"). Kodenya akan membuat game ini berhenti mendadak. Siapkan ulang menulis ulang kode game dari dump ini (beberapa menit, shader dipertahankan).\n\nID build yang berbeda: "</string>
-    <string name="err_than_the_one_in_the">"…) dari yang ada di game "</string>
-    <string name="err_the_pack_was_made_from">"Paket dibuat dari build lain untuk "</string>
     <string name="err_cannot_be_read_2">" tidak dapat dibaca: "</string>
-    <string name="err_pick_the_dump_that_has">. Pilih dump yang memiliki pembaruan itu atau pilih Siapkan ulang dari dump ini.</string>
-    <string name="err_but_the_game">", tetapi game "</string>
     <string name="err_is_read_from_a_dump">" dibaca dari folder dump"</string>
     <string name="err_a_nup_holds_program_0">"file .nup hanya berisi program 0. Dalam paket ini, "</string>
     <string name="ready_on_in_env_txt">"Aktif di env.txt: "</string>
@@ -1447,7 +1433,7 @@
     <string name="prepare_in_the_background">, di latar belakang).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Menulis ulang kode game (beberapa menit) dan menerjemahkan shader dari dump Anda (</string>
     <string name="prepare_rewriting_the_game_s_code_3">"Menulis ulang kode game (beberapa menit). "</string>
-    <string name="prepare_the_pack_s_game_code_2">"Kode game dalam paket dibuat dengan alat yang berbeda dari alat aplikasi ini.\n\n"</string>
+    <string name="prepare_the_pack_s_game_code_2">"Aplikasi diperbarui, jadi kode game ini harus dibuat ulang.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nProses dilanjutkan dari titik terakhir."</string>
     <string name="prepare_translating_shaders_from_your_dump">Menerjemahkan shader dari dump Anda (</string>
     <string name="ready_whether_this_gpu_has_what">): belum diketahui apakah GPU ini memenuhi kebutuhan game.</string>
@@ -1554,12 +1540,8 @@
     <string name="building_pipelines">Mengompilasi pipeline · %1$s</string>
     <string name="building_libraries">Membuat pustaka shader · %1$s</string>
     <string name="compiling_shaders">Mengompilasi shader · %1$s</string>
-    <string name="prepare_generated_split_missing">Build ini memerlukan pemindaian shader lengkap. Siapkan dari dump yang diimpor.</string>
-    <string name="err_imported_pack_mismatch">Paket ini tidak cocok dengan versi yang diimpor dan modulnya. Siapkan ulang dump ini.</string>
-    <string name="prepare_imported_changed">Build yang diimpor berubah. Tambahkan kembali dump ini.</string>
-    <string name="prepare_imported_profile_missing">Profil build yang diimpor tidak ditemukan. Tambahkan kembali dump ini.</string>
-    <string name="prepare_imported_full_required">Build ini memerlukan persiapan lengkap.</string>
-    <string name="prepare_imported_rewrite_profile_missing">Penulisan ulang tidak menyediakan profil yang dihasilkan untuk build ini.</string>
+    <string name="prepare_generated_split_missing">Penyiapan versi ini belum lengkap. Siapkan game lagi.</string>
+    <string name="prepare_imported_changed">File game berubah. Tambahkan lagi.</string>
     <string name="prepare_imported_incomplete_shader_scan">Pemindaian tidak menyediakan input shader lengkap.</string>
     <string name="prepare_incomplete">Game ini dimulai dalam keadaan tidak lengkap. File yang tidak terbaca: %1$d (shader-nya masih bisa dibuat saat Anda bermain). Shader yang tidak diterjemahkan: %2$d (tetap hilang sampai aplikasi diperbarui). Sebagian gambar mungkin hilang.</string>
     <string name="prepare_gpu">Menyiapkan GPU</string>
@@ -1605,7 +1587,7 @@
     <string name="home_decrypt_failed">Tidak dapat mendekripsi NSP ini. %1$s</string>
     <string name="home_import_keys_file">Impor prod.keys atau title.keys</string>
     <string name="home_pick_base_dump">Pilih game dasar</string>
-    <string name="home_update_needs_base">File ini adalah pembaruan untuk %1$s. Pilih file game dasar. Aplikasi menggabungkan keduanya menjadi satu NUP lalu menyiapkan ulang game. Data simpanan tetap ada.</string>
+    <string name="home_update_needs_base">Ini pembaruan untuk %1$s. Sekarang pilih file game-nya sendiri: aplikasi menggabungkan keduanya, lalu game disiapkan dengan pembaruan itu. Data simpananmu tetap ada.</string>
     <string name="home_key_file_failed">Tidak dapat mengimpor file kunci. %1$s</string>
     <string name="home_key_file_saved">File kunci diimpor.</string>
     <string name="home_pick_dump_archive">Pilih file NUP, NSP, XCI, NSZ, atau XCZ game Anda. Anda juga bisa memilih file pembaruan, lalu aplikasi akan meminta game dasar.</string>
@@ -1841,4 +1823,26 @@
     <string name="game_memory_notice">Pemberitahuan memori</string>
     <string name="game_memory_notice_hidden">Disembunyikan</string>
     <string name="game_memory_notice_show">Ketuk untuk menampilkannya lagi sebelum game ini dimulai</string>
+    <string name="state_other_version">Siapkan ulang untuk versi ini</string>
+    <string name="state_unreadable">File game tidak dapat dibaca</string>
+    <string name="state_other_data">Data game dari versi lain</string>
+    <string name="err_version_gone">%1$s disiapkan sebagai “%2$s”, tetapi filenya tidak lagi berisi versi itu. Tambahkan lagi versi itu, atau ketuk Siapkan ulang untuk memainkan versi di dalam file.</string>
+    <string name="err_other_version">%1$s disiapkan dari versi yang berbeda dengan yang ada di filenya sekarang. Ketuk Siapkan ulang: perlu beberapa menit, dan data simpananmu tetap ada.</string>
+    <string name="err_version_unsupported">%1$s disiapkan sebagai “%2$s”. Aplikasi ini hanya mendukung %3$s.</string>
+    <string name="err_being_updated">%1$s sedang diperbarui. Siap dalam beberapa menit.</string>
+    <string name="update_name_plain">Pembaruan</string>
+    <string name="update_name">Pembaruan %1$s</string>
+    <string name="dlc_none">Tidak ada DLC</string>
+    <string name="dlc_no_game">File ini hanya berisi DLC. Tambahkan game-nya dulu, lalu tambahkan lagi file ini.</string>
+    <string name="update_part">File ini hanya berisi sebagian pembaruan dan tidak dapat dipakai. Tambahkan pembaruan yang lengkap.</string>
+    <string name="update_wrong_game">File itu bukan game untuk pembaruan ini. Pembaruan ini milik %1$s: pilih file game tersebut.</string>
+    <string name="game_with_id">game yang tidak ada di daftarmu (%1$s)</string>
+    <string name="dlc_other_folder">Ini DLC untuk %1$s, tetapi file game-nya ada di folder lain. Taruh kedua file di folder yang sama, lalu tambahkan lagi file ini.</string>
+    <string name="update_added">%2$s ditambahkan ke %1$s. Siapkan kapan saja: sampai selesai, kamu bisa memainkan versi yang ada. Data simpananmu tetap ada.</string>
+    <string name="update_added_first">%2$s ditambahkan ke %1$s. Keduanya disiapkan bersama.</string>
+    <string name="update_not_newer">%1$s sudah memakai pembaruan ini atau yang lebih baru, jadi tidak ada yang berubah.</string>
+    <string name="dlc_added">%1$s sekarang punya DLC ini. DLC ada di game saat kamu memulainya lagi. Data simpananmu tetap ada.</string>
+    <string name="dlc_needs_update">DLC untuk %1$s ini memerlukan pembaruan game yang lebih baru. Tambahkan dan siapkan pembaruan itu, lalu DLC tersedia.</string>
+    <string name="dlc_needs_prepare">DLC untuk %1$s ini memerlukan pembaruan yang sudah ditambahkan tetapi belum disiapkan. Siapkan pembaruan itu untuk memakainya.</string>
+    <string name="prepare_sheet">Aplikasi mengubah kode game (beberapa menit) dan menerjemahkan shadernya di latar belakang, sebaiknya sambil diisi daya. Kamu bisa menjeda kapan saja.\n\nPerlu sekitar 1,5 GB ruang kosong (sekarang %1$s GB kosong).</string>
 </resources>

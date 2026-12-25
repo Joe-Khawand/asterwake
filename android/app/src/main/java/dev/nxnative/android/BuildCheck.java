@@ -32,11 +32,10 @@ final class BuildCheck {
         /** The card's short state */
         String label() {
             switch (kind) {
-                case OTHER_BUILD: return "Pack is for another build";
-                case MISSING: return "Pack is for another update";
-                case UNREADABLE: return "Game file cannot be read";
-                case UNSUPPORTED: return "Unsupported game version";
-                case ROMFS: return "Game data of another version";
+                case OTHER_BUILD: case MISSING: return Words.s("state_other_version", "Prepare again for this version");
+                case UNREADABLE: return Words.s("state_unreadable", "Game file cannot be read");
+                case UNSUPPORTED: return Words.s("home_unsupported_game_version", "Unsupported game version");
+                case ROMFS: return Words.s("state_other_data", "Game data of another version");
                 default: return null;
             }
         }
@@ -165,9 +164,10 @@ final class BuildCheck {
         if (known != null && known.generated) {
             String key = p.generatedKey();
             // (a program pack's version is its program/<n> folder's, pack_android.py --program: DumpLayout.programVersion, not program 0's newest)
-            if (key == null || !key.equals(Profile.dumpKey(game, p.titleId)) || (p.program > 0 ? DumpLayout.programVersion(game, p.program) : DumpLayout.newest(game)) != parse(p.version)
+            // Program 0: an update added since does not stop the version the pack was made from, as long as the dump still holds it (its modules are compared below)
+            if (key == null || p.program > 0 && (!key.equals(Profile.dumpKey(game, p.titleId)) || DumpLayout.programVersion(game, p.program) != parse(p.version))
                     || !want.keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList(p.modules))))
-                return new Result(Kind.OTHER_BUILD, Words.s("err_imported_pack_mismatch", "This pack does not match the imported version and its modules. Prepare this dump again."), "");
+                return new Result(Kind.OTHER_BUILD, otherVersion(p), "");
         }
         if (want.isEmpty()) return OK;   // a pack from before the build rows: nothing to compare
         if (known != null && known.generated) want = p.sourceBuilds;
@@ -179,8 +179,8 @@ final class BuildCheck {
             Mod nso = mod(game, gv, e.getKey());
             if (nso.error != null) return new Result(Kind.UNREADABLE, nso.error, nso.label + ": " + nso.error);
             if (!nso.exists())
-                return new Result(Kind.MISSING, Words.s("err_the_pack_is_for", "The pack is for ") + name + " " + Profile.versionName(parse(p.version)) + Words.s("err_but_the_game", ", but the game ") + (nso.nup != null ? ".nup" : "folder")
-                        + " has no " + nso.label + Words.s("err_pick_the_dump_that_has", ". Pick the dump that has that update, or Prepare again from this one."), "no " + nso.label + " (pack version " + p.version + ")");
+                return new Result(Kind.MISSING, Words.s("err_version_gone", "%1$s was prepared as %2$s, but its file does not hold that version any more. Add that version again, or tap Prepare again to play the one in the file.",
+                        name, versionText(game, known, parse(p.version))), "no " + nso.label + " (pack version " + p.version + ")");
             String id;
             try {
                 id = nsoBuildId(nso.head(0x60), nso.label);
@@ -194,9 +194,8 @@ final class BuildCheck {
             }
         }
         if (firstMod != null)
-            return new Result(Kind.OTHER_BUILD, Words.s("err_the_pack_was_made_from", "The pack was made from another build of ") + name + " (" + firstMod + " " + shortId(firstWant) + Words.s("err_than_the_one_in_the", "…) than the one in the game ")
-                    + (Nup.isNup(game) ? ".nup" : "folder") + " (" + shortId(firstHave) + "…, " + Profile.versionName(parse(p.version))
-                    + Words.s("err_its_code_would_crash_with", "). Its code would crash with this game: Prepare again rewrites the game's code from this dump (a few minutes; shaders are kept).\n\nBuild IDs that differ: ") + diff, diff.toString());
+            return new Result(Kind.OTHER_BUILD, otherVersion(p)
+                    + "\n\n" + diff, diff.toString());
         Profile prof = Profile.of(p.titleId);
         Map<Long, Map<String, String>> sup = prof == null ? Map.of() : prof.buildMap();
         Result supported = supported(p, want);
@@ -214,6 +213,26 @@ final class BuildCheck {
         }
         return OK;
     }
+
+    /**
+     * The newer version a dump holds (an update in it or beside it) than the one the pack plays, when this app can prepare it; -1 when there is none. The pack plays on
+     * until that version is prepared. Not for a program pack
+     */
+    static long update(Pack p, File game) {
+        Profile prof = Profile.of(p.titleId);
+        if (prof == null || p.program > 0) return -1;
+        long v = DumpLayout.newest(game);
+        return v > played(p, game) && (prof.generated || prof.buildMap().containsKey(v)) ? v : -1;
+    }
+
+    /** The version of the dump the pack plays */
+    static long played(Pack p, File game) {
+        Profile prof = Profile.of(p.titleId);
+        return parse(prof != null && prof.generated ? p.version : p.gameVersion(game));
+    }
+
+    /** A version in the player's words: "the base game", or the update by the name its file gives it */
+    static String versionText(File game, Profile prof, long v) { return v == 0 ? Profile.versionName(0) : DumpLayout.updateName(game, prof, v); }
 
     /** The APK's supported builds still apply when NX supplies the game data. */
     static Result supported(Pack p, Map<String, String> want) {
@@ -235,11 +254,15 @@ final class BuildCheck {
                 StringBuilder s = new StringBuilder();
                 for (Long v : sup.keySet()) s.append(s.length() == 0 ? "" : ", ").append(v);
                 // a pack made with Try anyway (or elsewhere) for a build the profile does not list: Play anyway can start it, after a warning (MainActivity.launch)
-                return new Result(Kind.UNSUPPORTED, Words.s("err_the_pack_is_for", "The pack is for ") + name + " (" + Profile.versionName(parse(p.version)) + Words.s("err_a_version_this_app_does", "), a version this app does not support (it supports ")
-                        + prof.supportedShort() + ").", (row == null ? "pack version " + p.version + ", app supports " + s : bad.toString()) + "\n" + prof.supported());
+                return new Result(Kind.UNSUPPORTED, Words.s("err_version_unsupported", "%1$s was prepared as %2$s. This app supports only %3$s.", name, Profile.versionName(parse(p.version)), prof.supportedShort()), (row == null ? "pack version " + p.version + ", app supports " + s : bad.toString()) + "\n" + prof.supported());
             }
         }
         return OK;
+    }
+
+    private static String otherVersion(Pack p) {
+        return Words.s("err_other_version", "%1$s was prepared from another version than the one in its file now. Tap Prepare again: it takes a few minutes, and your saves stay.",
+                p.name.isEmpty() ? p.titleId : p.name);
     }
 
     /** Whether a pack's build rows are a profile build row's (every module both name, by prefix: game.tsv keeps 16 bytes) */

@@ -30,6 +30,13 @@ import java.util.function.Predicate;
 final class Nsp {
     private Nsp() {}
 
+    /** What to tell the player about a file that is refused, in the app's language where it has one */
+    static String say(String plain) {
+        if (DLC_ONLY.equals(plain)) return Words.s("dlc_no_game", "This file holds only DLC. Add its game first, then add this file again.");
+        if (PATCH.equals(plain)) return Words.s("update_part", "This file holds only a part of an update and cannot be used. Add the complete update instead.");
+        return plain;
+    }
+
     /** What {@link #build} makes: the TOC bytes (Nup's layout) and the package records */
     static final class Built {
         byte[] toc;
@@ -458,6 +465,7 @@ final class Nsp {
             t.position(0x30 + 0x40 * i);
             t.putLong(p[0]).putInt((int) p[2]).putInt(p[6] < 0 ? (int) Nup.NONE : (int) p[6]).putInt(p[3] < 0 ? (int) Nup.NONE : (int) p[3]).putInt((int) p[1]).put((byte) p[4]).put((byte) p[5]);
             out.packages.add(new Nup.Pkg(i, p[0], p[2], p[6] < 0 ? Nup.NONE : p[6], p[3] < 0 ? Nup.NONE : p[3], p[1], (int) p[4], (int) p[5]));
+            out.packages.get(i).needs = p[7];
         }
         for (int i = 0; i < nd; i++) {
             long[] d = b.dirs.get(i);
@@ -602,7 +610,7 @@ final class Nsp {
         }
         // A snapshot of a version is a base-less update. Another program is a base package with its own ID, whatever its version (Nup.classifyBases)
         int kind = typ == 0x82 ? ADDON : ver != 0 && program == 0 ? UPDATE : BASE, flags = kind == UPDATE ? 1 : 0;
-        rec.add(new long[] {own, ver, root, romfs, kind, flags, exefs});
+        rec.add(new long[] {own, ver, root, romfs, kind, flags, exefs, typ == 0x82 && exs >= 12 ? u32(c, 0x28) : 0});
         out.metadata.add(metadata);
     }
 

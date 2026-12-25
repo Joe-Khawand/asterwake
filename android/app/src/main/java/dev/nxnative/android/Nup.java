@@ -56,6 +56,7 @@ final class Nup {
         int kind;   // normalized once before publishing the package list
         long titleId, romfsDir;   // a pair's program ID and data directory are resolved together
         final long version, rootDir, exefsDir;
+        long needs;   // an NSP's DLC: the game's version it asks for (its content meta); 0: none, or not told (a .nup)
         long metaOffset, metaSize;   // where its meta block is (icon, name, version...), 0 if it has none
         byte[] meta;   // an NSP's, made from its Control content (Nsp.build); null: none, or a .nup's (metaOffset)
         private long compressedMax = -1;   // Only the summary lives as long as this verified archive.

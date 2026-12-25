@@ -124,9 +124,8 @@
     <string name="home_games_added">Games added</string>
     <string name="home_hide_defaults_for_all_games">Hide defaults for all games</string>
     <string name="home_import_save">Import save</string>
-    <string name="home_prepare_newer">Prepare the newer version</string>
+    <string name="home_prepare_newer">Prepare the update</string>
     <string name="home_added_to_name">Added to %1$s</string>
-    <string name="home_companion_added">%1$s stays a file of its own beside the game, as its update and DLC. The game plays the version it is prepared for until you prepare it again: that builds the newest version’s code and reuses the shaders already translated. Saves stay.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, no query waits</string>
     <string name="thor_driver_default">Turnip c5ef4bd · Asterwake, Adreno 6xx–8xx</string>
     <string name="home_lossless_dll_installed">Lossless.dll installed</string>
@@ -604,15 +603,12 @@
     <string name="settings_turn_adb_control_on">Turn on Control by computer?</string>
     <string name="settings_turn_on">Turn on</string>
     <string name="home_cannot_use_this_file">Cannot use this file</string>
-    <string name="home_cannot_use_this_nsp">Cannot use this NSP</string>
     <string name="common_remove">Remove</string>
     <string name="home_no_pack_for_the_switch">No pack for the Switch 2 Edition yet</string>
     <string name="home_game_file_gone">Game file gone</string>
     <string name="home_no_pack_for_this_game">No pack for this game</string>
     <string name="home_this_game_has_no_pack">This game has no pack that can be used. The game page › Files and mods › Folders picks one.</string>
     <string name="home_unsupported_game_version">Unsupported game version</string>
-    <string name="home_the_pack_cannot_start_this">The pack cannot start this game</string>
-    <string name="home_n_nprepare_again_rewrites_the">\n\nPrepare again rewrites the game\'s code from your dump (a few minutes; shaders are kept).</string>
     <string name="home_overlay">Stats while playing</string>
     <string name="home_frame_generation">Frame generation</string>
     <string name="home_no_log_yet">No log yet.</string>
@@ -645,7 +641,7 @@
     <string name="prepare_manage">Manage</string>
     <string name="prepare_cannot_prepare_this_dump">Cannot prepare this dump</string>
     <string name="prepare_preparing_is_not_finished">Preparing is not finished</string>
-    <string name="prepare_update_the_pack">Update the pack?</string>
+    <string name="prepare_update_the_pack">Update this game?</string>
     <string name="prepare_build_all_shaders_now">Build all shaders now?</string>
     <string name="prepare_prepare_shaders">Prepare shaders?</string>
     <string name="prepare_this_pack_was_made_by">This pack was made by the simulated engine: it is a placeholder, so the game is not started. Play is enabled because the pack and its library are complete.</string>
@@ -670,7 +666,7 @@
         <item quantity="other">Checking %1$d games…</item>
     </plurals>
     <string name="home_replace_name">Replace %1$s?</string>
-    <string name="home_another_dump_message">Another dump of %1$s is on your list:%2$s\n\nUse %3$s instead? Only the list entry changes: no dump, pack or save is deleted.</string>
+    <string name="home_another_dump_message">%1$s is already in your list with another version:%2$s\n\nUse %3$s instead? Only the list changes: no file and no save is deleted.</string>
     <string name="home_added_name">Added %1$s.</string>
     <string name="home_remove_name">Remove %1$s?</string>
     <string name="home_remove_copy_message">This game is a copy in the app\'s storage (%1$s). Remove the list entry only, or delete the copy as well (it cannot be undone; your original dump, the pack and your saves stay).</string>
@@ -990,9 +986,9 @@
     <string name="prepare_or_finish_with_the_game">Or finish with the game\'s code only: the game then plays and builds its shaders while you play; Build all on its page makes the whole set later.</string>
     <string name="prepare_finish_without_shaders">Finish without shaders</string>
     <string name="prepare_ready_to_play_it_builds">Ready to play. It builds shaders while you play.</string>
-    <string name="prepare_no_pack_yet_prepare_makes">No pack yet. Prepare makes one from your dump.</string>
-    <string name="prepare_the_pack_cannot_be_read">The pack cannot be read. Prepare makes it again.</string>
-    <string name="prepare_the_pack_s_game_code">The pack\'s game code was left unfinished. Prepare finishes it (a few minutes; shaders are kept).</string>
+    <string name="prepare_no_pack_yet_prepare_makes">Not prepared yet. Prepare does it from your game file.</string>
+    <string name="prepare_the_pack_cannot_be_read">What was prepared for this game cannot be read. Prepare makes it again.</string>
+    <string name="prepare_the_pack_s_game_code">An update of this game stopped part way. Prepare finishes it in a few minutes; its shaders are kept.</string>
     <string name="prepare_preparing_was_not_finished_tap">Preparing was not finished. Tap Continue to go on where it stopped.</string>
     <string name="game_the_base_game_version_0">the base game, version 0</string>
     <string name="game_the_base_game">the base game</string>
@@ -1041,8 +1037,8 @@
     <string name="prepare_build_all_on_the_game">Build all on the game\'s page makes the whole set now.</string>
     <string name="prepare_this_game_s_file_is">This game\'s file is not one the phone can prepare, so the whole set comes from a computer: build it there (scripts/pack_android.py) and add it with Import a library.</string>
     <string name="prepare_build_all_makes_the_whole">Build all makes the whole set now, which takes a while: keep the phone charging.</string>
-    <string name="prepare_the_pack_has_no_shaders">The pack has no shaders for this app version.</string>
-    <string name="prepare_the_pack_s_shaders_were">The pack\'s shaders were made from other shader tables than this app version\'s, so they need making again.</string>
+    <string name="prepare_the_pack_has_no_shaders">This game has no shaders for this app version yet.</string>
+    <string name="prepare_the_pack_s_shaders_were">The app was updated, and this game\'s shaders need making again.</string>
     <string name="prepare_the_game_page_performance_advanced">the game page › Performance › Advanced › Extra environment</string>
     <string name="prepare_the_game_page_performance_advanced_2">the game page › Performance › Advanced › Shaders while playing</string>
     <string name="err_it_closed_without_saying_why">It closed without saying why.</string>
@@ -1126,8 +1122,6 @@
     <!-- more labels and states -->
     <string name="home_preparing_not_finished">Preparing isn\'t finished: continue it to play</string>
     <string name="home_needs_preparing">Needs preparing before you can play</string>
-    <string name="home_no_pack">No pack</string>
-    <string name="home_pack_unfinished">Pack unfinished</string>
 
     <!-- second sweep: placeholders and notes -->
     <plurals name="game_n_built_while_you_play">
@@ -1156,7 +1150,6 @@
     <string name="home_default">Default</string>
     <string name="home_this_game_has_no_pack_2">This game has no pack that can be used yet.</string>
     <string name="home_no_usable_pack">no usable pack</string>
-    <string name="home_the_pack_is_for_another">The pack is for another update of this game. Prepare again rewrites the game\'s code (a few minutes; shaders are kept).</string>
     <string name="home_unsupported_version_parts_of_the">Unsupported version: parts of the picture are likely missing, or it may not start. Play asks first.</string>
     <string name="home_this_game_has_no_pack_3">This game has no pack that fits, and it is not a dump Prepare can start from. The game page › Files and mods › Folders picks a pack, or Files and mods › Import pack… brings one made elsewhere.</string>
     <string name="game_16_9_as_shipped">16:9 (as shipped)</string>
@@ -1271,7 +1264,7 @@
 
     <!-- second sweep: Add game results, storage, saves -->
     <string name="home_added_list">Added: %1$s.</string>
-    <string name="home_needs_prepare_list">Needs Prepare: %1$s. No pack that fits was found: its card\'s Prepare makes one on this phone (one game at a time).</string>
+    <string name="home_needs_prepare_list">Ready to prepare: %1$s. Open a game and tap Prepare (one game at a time).</string>
     <string name="home_not_in_version_list">Not in this app version: %1$s. Install a build that includes them (Settings › About lists the games this one has).</string>
     <string name="home_no_pack_found_list">No pack found: %1$s. Add it on its own to pick its pack folder.</string>
     <string name="home_not_added_list">Not added: %1$s</string>
@@ -1418,14 +1411,7 @@
     <string name="game_starting_shader_build">Starting shader build (</string>
     <string name="game_u00b7_next_try_in">") \u00b7 next try in "</string>
     <string name="game_shader_build_waiting">Shader build waiting (</string>
-    <string name="err_a_version_this_app_does">"), a version this app does not support (it supports "</string>
-    <string name="err_the_pack_is_for">"The pack is for "</string>
-    <string name="err_its_code_would_crash_with">"). Its code would crash with this game: Prepare again rewrites the game's code from this dump (a few minutes; shaders are kept).\n\nBuild IDs that differ: "</string>
-    <string name="err_than_the_one_in_the">"…) than the one in the game "</string>
-    <string name="err_the_pack_was_made_from">"The pack was made from another build of "</string>
     <string name="err_cannot_be_read_2">" cannot be read: "</string>
-    <string name="err_pick_the_dump_that_has">. Pick the dump that has that update, or Prepare again from this one.</string>
-    <string name="err_but_the_game">", but the game "</string>
     <string name="err_is_read_from_a_dump">" is read from a dump folder"</string>
     <string name="err_a_nup_holds_program_0">"a .nup holds program 0 only; this pack's "</string>
     <string name="ready_on_in_env_txt">"On in env.txt: "</string>
@@ -1534,7 +1520,7 @@
     <string name="prepare_in_the_background">, in the background).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Rewriting the game\'s code (a few minutes) and translating shaders from your dump (</string>
     <string name="prepare_rewriting_the_game_s_code_3">"Rewriting the game's code (a few minutes). "</string>
-    <string name="prepare_the_pack_s_game_code_2">The pack\'s game code was made by other tools than this app\'s.\n\n</string>
+    <string name="prepare_the_pack_s_game_code_2">"The app was updated, so this game's code has to be made again.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">\n\nIt goes on from where it stopped.</string>
     <string name="prepare_translating_shaders_from_your_dump">Translating shaders from your dump (</string>
     <string name="ready_whether_this_gpu_has_what">): whether this GPU has what the game needs is not known.</string>
@@ -1645,12 +1631,8 @@
     <string name="building_pipelines">Building pipelines · %1$s</string>
     <string name="building_libraries">Building shader libraries · %1$s</string>
     <string name="compiling_shaders">Compiling shaders · %1$s</string>
-    <string name="prepare_generated_split_missing">This build needs a completed shader scan. Prepare it from the imported dump.</string>
-    <string name="err_imported_pack_mismatch">This pack does not match the imported version and its modules. Prepare this dump again.</string>
-    <string name="prepare_imported_changed">The imported build changed. Add this dump again.</string>
-    <string name="prepare_imported_profile_missing">The imported build profile is missing. Add this dump again.</string>
-    <string name="prepare_imported_full_required">This build requires a full Prepare.</string>
-    <string name="prepare_imported_rewrite_profile_missing">The rewrite did not publish this build\'s generated profile.</string>
+    <string name="prepare_generated_split_missing">Preparing this version is not complete. Prepare the game again.</string>
+    <string name="prepare_imported_changed">The game\'s file has changed. Add it again.</string>
     <string name="prepare_imported_incomplete_shader_scan">The scan did not publish complete shader inputs.</string>
     <string name="prepare_incomplete">This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.</string>
     <string name="prepare_gpu">Preparing GPU</string>
@@ -1697,7 +1679,7 @@
     <string name="home_decrypt_failed">Could not decrypt this NSP. %1$s</string>
     <string name="home_import_keys_file">Import prod.keys or title.keys</string>
     <string name="home_pick_base_dump">Pick the base game</string>
-    <string name="home_update_needs_base">This file is an update for %1$s. Pick the base game’s file: the app combines the two into one NUP, then the game is prepared again. Saves stay.</string>
+    <string name="home_update_needs_base">This is an update for %1$s. Now pick the game\'s own file: the app joins the two, and then the game is prepared with the update. Your saves stay.</string>
     <string name="home_key_file_failed">Could not import the key file. %1$s</string>
     <string name="home_key_file_saved">Key file imported.</string>
     <string name="home_pick_dump_archive">Pick your game’s NUP, NSP, XCI, NSZ or XCZ file. An update file works too: the app then asks for the base game.</string>
@@ -1949,4 +1931,28 @@
     <string name="game_memory_notice">Memory notice</string>
     <string name="game_memory_notice_hidden">Hidden</string>
     <string name="game_memory_notice_show">Tap to show it again before this game starts</string>
+
+    <!-- Updates and DLC (PartText, BuildCheck, Nsp.say) -->
+    <string name="state_other_version">Prepare again for this version</string>
+    <string name="state_unreadable">Game file cannot be read</string>
+    <string name="state_other_data">Game data of another version</string>
+    <string name="err_version_gone">%1$s was prepared as %2$s, but its file does not hold that version any more. Add that version again, or tap Prepare again to play the one in the file.</string>
+    <string name="err_other_version">%1$s was prepared from another version than the one in its file now. Tap Prepare again: it takes a few minutes, and your saves stay.</string>
+    <string name="err_version_unsupported">%1$s was prepared as %2$s. This app supports only %3$s.</string>
+    <string name="err_being_updated">%1$s is being updated. It is ready in a few minutes.</string>
+    <string name="update_name_plain">Update</string>
+    <string name="update_name">Update %1$s</string>
+    <string name="dlc_none">No DLC</string>
+    <string name="dlc_no_game">This file holds only DLC. Add its game first, then add this file again.</string>
+    <string name="update_part">This file holds only a part of an update and cannot be used. Add the complete update instead.</string>
+    <string name="update_wrong_game">That file is not the game this update is for. The update belongs to %1$s: pick that game\'s file.</string>
+    <string name="game_with_id">a game that is not in your list (%1$s)</string>
+    <string name="dlc_other_folder">This is DLC for %1$s, but the game\'s file is in another folder. Put both files into the same folder, then add this one again.</string>
+    <string name="update_added">%2$s was added to %1$s. Prepare it when you like: until it is done you can play the version you have. Your saves stay.</string>
+    <string name="update_added_first">%2$s was added to %1$s. Both are prepared together.</string>
+    <string name="update_not_newer">%1$s already plays this update or a newer one, so nothing changes.</string>
+    <string name="dlc_added">%1$s now has this DLC. It is in the game the next time you start it. Your saves stay.</string>
+    <string name="dlc_needs_update">This DLC for %1$s needs a newer update of the game. Add that update and prepare it, and the DLC is there.</string>
+    <string name="dlc_needs_prepare">This DLC for %1$s needs the update that is already added but not prepared yet. Prepare the update to use it.</string>
+    <string name="prepare_sheet">The app converts the game\'s code (a few minutes) and translates its shaders in the background, best on the charger. You can pause any time.\n\nNeeds about 1.5 GB of free space (%1$s GB free now).</string>
 </resources>

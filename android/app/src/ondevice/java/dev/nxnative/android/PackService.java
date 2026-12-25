@@ -1052,9 +1052,9 @@ public final class PackService extends Service {
                 || j.tryAnyway() || j.codeOnly() || j.modArgs().length != 0))
             return Tx.s(R.string.prepare_imported_changed);
         Profile profile = j.profile();
-        if (profile == null) return Tx.s(R.string.prepare_imported_profile_missing);
+        if (profile == null) return Tx.s(R.string.prepare_imported_changed);
         boolean generated = profile.generated;
-        if (generated && (profile.gamesDir == null || j.codeOnly() && !ShaderLibs.layerInputs(true, profile.shaderInputs))) return Tx.s(R.string.prepare_imported_full_required);
+        if (generated && (profile.gamesDir == null || j.codeOnly() && !ShaderLibs.layerInputs(true, profile.shaderInputs))) return Tx.s(R.string.prepare_generated_split_missing);
         File profileDir = generated ? new File(profile.gamesDir, j.titleId()) : null;
         String v = String.valueOf(j.version());
         // The update's RomFS and main: folders of the dump, or (a .nup) <file>.nup:update/<version>/romfs and …/exefs/main (base/… for version 0), which the
@@ -1400,7 +1400,7 @@ public final class PackService extends Service {
             return s + " stopped with code " + code + (why != null ? ": " + why.replaceFirst("^\\[RED\\] ", "") : "") + " (log: " + log + ")";
         }
         if (generated && s.equals("rewrite") && !new File(profileDir, "game.tsv").isFile())
-            return Tx.s(R.string.prepare_imported_rewrite_profile_missing);
+            return Tx.s(R.string.prepare_generated_split_missing);
         if (s.equals("split")) {
             if (generated) {
                 if (j.profile().shaderInputs.isEmpty()) return Tx.s(R.string.prepare_imported_incomplete_shader_scan);
