@@ -35,6 +35,11 @@ final class RunGuard {
         return asked;
     }
 
+    /** A task of the app with this screen on top belongs to a game started after the one that ended. own: the task of the wait that asks */
+    static boolean nextGame(String top, boolean own) {
+        return !own && (top.equals("dev.nxnative.android.GameActivity") || top.equals("dev.nxnative.android.ProgramLaunch"));
+    }
+
     /** Free memory that grows by less than this between two looks (ProgramLaunch.MEMORY_POLL_MS apart) has come back */
     private static final long STILL_FREEING = 32L << 20;
 

@@ -114,7 +114,8 @@ public class ProgramLaunch extends Activity {
         boolean end = getIntent().getBooleanExtra(END, false);
         Intent to = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (!end) to.putExtra("frontend_game", game().getPath()).putExtra(Programs.PROGRAM, getIntent().getIntExtra(Programs.PROGRAM, 0));
-        if (!end || visible) startActivity(to);   // the player went elsewhere meanwhile: Home does not come over it
+        // the player went elsewhere meanwhile: Home does not come over it. A game started just now covers this screen before onStop says so
+        if (!end || visible && !GameReturn.gameNext(this)) startActivity(to);
         finish();
     }
 

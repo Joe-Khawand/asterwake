@@ -50,6 +50,15 @@ class Wiring(unittest.TestCase):
         self.assertIn('new Intent(this, ProgramLaunch.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK', home)
         self.assertIn('new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)', (SRC / 'ProgramLaunch.java').read_text(encoding='utf-8'))
 
+    def test_home_stays_behind_a_game_started_meanwhile(self):
+        # Android sends the wait's onStop only once the next game's screen has drawn: Home came over a game started 3 s after Stop (Dev 820, 2026-12-25)
+        self.assertIn('if (!end || visible && !GameReturn.gameNext(this)) startActivity(to);', (SRC / 'ProgramLaunch.java').read_text(encoding='utf-8'))
+        g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
+        after = g[g.index('    private void startAfterEnd() {'):]
+        self.assertIn('FLAG_ACTIVITY_MULTIPLE_TASK', after[:after.index('\n    }\n')])   # beside the Stop's own wait
+        leave = g[g.index('    private void leave() {'):]
+        self.assertLess(leave.index('finishing = true'), leave.index('finishAndRemoveTask()'))   # a start in the process that ends waits for a new one
+
     def test_memory_is_back_before_another_screen_shows(self):
         # Home, or the Thor's lower-screen home app, shown while the game still held 8 to 10 GB made Android close apps (Cocoon, 2026-12-23): both screens stay
         # covered from the launcher's process, the lower one first (the last start gets the keys), and only then does the game's own cover go

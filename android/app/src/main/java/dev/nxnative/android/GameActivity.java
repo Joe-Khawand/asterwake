@@ -104,7 +104,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (saved == null && ThorLowerScreen.moveToTop(this)) { movedToTop = true; return; }   // the Thor: started on the lower screen, the game starts on the top one instead
-        if (finishing) { movedToTop = true; startAfterEnd(); return; }   // this process's game was swiped away and still finishes: a new process plays
+        if (finishing) { movedToTop = true; startAfterEnd(); return; }   // this process ends, or finishes a game that was swiped away: a new process plays
         fitOrientation();
         setShowWhenLocked(true);
         setTurnScreenOn(true);
@@ -1538,7 +1538,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return true;
     }
 
-    /** The game was swiped out of Recents and finishes a save (finishThenEnd): a screen opened now cannot have it back */
+    /** This process ends (leave), or its game was swiped out of Recents and finishes a save (finishThenEnd): a screen opened now cannot have it back */
     private static boolean finishing;
     private boolean left;   // leave() ends this screen's process: the game was asked already, or needs no asking
 
@@ -1556,6 +1556,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** Play while the last run still finishes: ProgramLaunch waits for this process to end, then starts the game asked for */
     private void startAfterEnd() {
         Intent next = new Intent(this, ProgramLaunch.class).putExtras(getIntent()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                .addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)   // the wait of a Stop may show already: Android would only bring that one to the front, and drop this start
                 .putExtra(Programs.OLD_PID, android.os.Process.myPid()).putExtra(ProgramLaunch.FINISHING, true);
         try { startActivity(next); }
         catch (RuntimeException e) { Native.note("[RED] start after the last run: " + e); }
@@ -1563,7 +1564,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void leave() {
-        left = true;
+        left = finishing = true;   // a game started before this process is gone waits for a new one (onCreate)
         finishAndRemoveTask();   // the game's own task (taskAffinity <application ID>.game) leaves Recents with it
         endProcess();   // now, not at onDestroy: Android may hold a finishing screen's destroy until the next one is idle
     }

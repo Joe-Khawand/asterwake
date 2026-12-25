@@ -57,6 +57,23 @@ final class GameReturn {
         }
     }
 
+    /** Another game was started while the wait after the last one (ProgramLaunch) still shows: its own screen, or a wait of its own */
+    static boolean gameNext(ProgramLaunch wait) {
+        int pid = wait.getIntent().getIntExtra(Programs.OLD_PID, 0);
+        if (pid > 0 && ExitWatch.alive(wait, pid)) return false;   // that game's process does not end: a game screen may be its own
+        ActivityManager am = wait.getSystemService(ActivityManager.class);
+        try {
+            for (ActivityManager.AppTask t : am.getAppTasks()) {
+                ActivityManager.RecentTaskInfo info = t.getTaskInfo();
+                if (info == null || info.topActivity == null) continue;   // null: nothing runs in it
+                if (RunGuard.nextGame(info.topActivity.getClassName(), info.taskId == wait.getTaskId())) return true;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "the app's tasks: " + e);   // unknown: Home shows, as before
+        }
+        return false;
+    }
+
     /**
      * Home's task in Recents (shown) or out of it: GameActivity.onResume leaves it out, MainActivity.onResume and a game screen that ends put it back. Home's task is
      * the app's task whose root is MainActivity (getAppTasks lists the app's tasks for either process); the game's own task is never touched. Best effort: a task
