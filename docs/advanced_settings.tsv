@@ -38,6 +38,7 @@ DM_AUDIO_VOLUME	internal	Audio			text			both						the launcher sets it from the 
 DM_AUDREN_TRACE	developer	Diagnostics			text			both							
 DM_AUTO_FILE	internal	Diagnostics			text			both						the launcher's own path	
 DM_AUTO_MODE	developer	Game			text			both							
+DM_AUTO_SIZES	developer	Game			text			both							
 DM_AV1_DAV1D	developer	Diagnostics			text			both							
 DM_AV1_DAV1D_FP	developer	Game			text			both							
 DM_AV1_MC_FAIL	developer	Diagnostics			text			both							
@@ -513,6 +514,7 @@ DM_SPLIT_SPILL	developer	Diagnostics			text			both
 DM_SPLIT_TARGETED	developer	Packing			text			both							
 DM_SPLIT_VOLUME	developer	Diagnostics			text			both							
 DM_STALL_DUMP	developer	Diagnostics			text			both							
+DM_START_IN_HAND	developer	Game			text			both							
 DM_STEADY_LEGACY	developer	Game			text			both							
 DM_SVC	developer	Diagnostics			text			both							
 DM_SYMCHECK	developer	Diagnostics			text			both							
