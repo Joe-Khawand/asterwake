@@ -54,10 +54,10 @@ public final class VersionExtrasJvmTest {
         check(smg.touch && !smg.inHand && smg.fps60.isEmpty(), "in hand for touch keeps the docked size");
         check(!th.inHand && !th.touch && th.sizes.isEmpty() && th.hand60 && th.main60 && th.fps60.equals("DM_FPS_TARGET=60"), "Three Houses at its own 30 fps needs no smaller size; at 60 it starts in hand");
         check(VersionExtras.of("3c10ec35c5ef4c3686b4053afb0e58e7").fps60.equals("DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"), "NieR's 60 fps");
-        check(VersionExtras.starts60(false, -1, false) && VersionExtras.starts60(false, -1, true) && VersionExtras.starts60(true, -1, false) && VersionExtras.starts60(true, 60, true), "60 by itself");
-        for (int v : new int[] {15, 20, 30, 40, 45, 90}) for (boolean own : new boolean[] {true, false}) for (boolean limits : new boolean[] {true, false})
-            check(!VersionExtras.starts60(own, v, limits), "a pick of " + v + " wins");
-        check(!VersionExtras.starts60(true, 0, false) && !VersionExtras.starts60(false, 0, true) && VersionExtras.starts60(true, 0, true), "0: the game's own rate, but 60 fps among a game's frame limits");
+        check(th.fixed60 && VersionExtras.of("df3766a2bb651a3e822828abf10b6f7b").fixed60, "Three Houses and Dark Souls: the next start");
+        for (String b : new String[] {"c3cf52bf2b05d7310884971b50bcccb8", "cd57b23fa4bbad65803d9788c01821ee", "277178b7dba1b6d4949a84778d4abc58", "0effe4af1dec3a7966b934d4a7c3d2bf", "3c10ec35c5ef4c3686b4053afb0e58e7",
+                "98397a10419894652f372d4dc1b6fc2c", "799d1061182c1302e08e706b84ce76e5", "646761f643afebb379edd5e6a5151af2", "4b159f0f7a360669738390ee8657b4f0"})
+            check(VersionExtras.of(b).main60 && !VersionExtras.of(b).fixed60, b + " changes its rate while it runs");
         VersionExtras lm = VersionExtras.of("79e5950ffa85acf63e28c9aec051eac2");
         check(!lm.main60 && !lm.hand60 && lm.fps60.equals("DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display") && lm.fps60Ready(null), "Luigi's Mansion 3: the host raises its limiter, nothing to prepare");
         String three = "010055D009F78000", key = "ab12 target=android";

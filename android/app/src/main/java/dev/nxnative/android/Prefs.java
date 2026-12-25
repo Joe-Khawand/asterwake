@@ -295,7 +295,7 @@ final class Prefs {
     static String HOLD60_TEXT() { return Tx.s(R.string.game_hold60_text); }
     static boolean limited(String titleId) { Profile p = Profile.of(titleId); return p != null && (p.decoupled || p.fpsLimit > 0); }
     /** A game the host found no limiter for (ownRate): the cap screens offer the host's own frame limit (PACE_CAPS), experimental (PRESENT_ONLY_NOTE) */
-    static boolean ownRateCaps(Context c, String titleId) { return !limited(titleId) && ownRate(c, titleId); }
+    static boolean ownRateCaps(Context c, String titleId) { return !limited(titleId) && !has60(titleId) && ownRate(c, titleId); }
     /**
      * Such a game with a cap the player chose: the host paces it itself, presenting on its own tick with the game's present interval ignored, as a paced game without the
      * decoupling (GameActivity). It can lower the game's rate and raise one the game holds at 30; a game whose logic counts frames then runs slower or faster
@@ -631,7 +631,7 @@ final class Prefs {
     static int fpsCap(Context c) { return capOf(of(c).getInt("fps_cap", -1)); }
     static void fpsCap(Context c, int v) { of(c).edit().putInt("fps_cap", v).commit(); }
     /** The game's cap: its own (set in its Game settings or its in-game panel), else the recommended one, else the default */
-    static int fpsCap(Context c, String titleId) { int m = measuredCap(c, titleId); if (m > 0) return m; Integer r = limited(titleId) ? null : recCap(c, titleId); return capOf(of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : fpsCap(c))); }
+    static int fpsCap(Context c, String titleId) { if (old60(c, titleId)) return 60; int m = measuredCap(c, titleId); if (m > 0) return m; Integer r = limited(titleId) ? null : recCap(c, titleId); return capOf(of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : fpsCap(c))); }
     /** Whether the game starts with a cap chosen for it, its own or the recommended one (a limited game passes DM_FPS_LIMIT only then: GameActivity) */
     static boolean chosenFpsCap(Context c, String titleId) { return ownFpsCap(c, titleId) || recCap(c, titleId) != null; }
 
@@ -640,23 +640,21 @@ final class Prefs {
      * saw it: its Game settings and its in-game panel then show no cap choices, which would do nothing. Written by GameActivity and the panel while the game runs.
      */
     static boolean ownRate(Context c, String titleId) { return of(c).getBoolean(gameKey("own_rate", titleId), false); }
-    static void ownRate(Context c, String titleId, boolean v) { if (ownRate(c, titleId) != v && !has60(titleId) /* its choices stay as they are: a stored 0 means something else among the frame limits */) of(c).edit().putBoolean(gameKey("own_rate", titleId), v).commit(); }
+    static void ownRate(Context c, String titleId, boolean v) { if (ownRate(c, titleId) != v && !has60(titleId)) of(c).edit().putBoolean(gameKey("own_rate", titleId), v).commit(); }
     /** null: back to the default */
     static void fpsCap(Context c, String titleId, Integer v) {
+        if (has60(titleId)) of(c).edit().remove(gameKey("own_rate", titleId)).commit();   // (old60)
         if (v == null) of(c).edit().remove(gameKey("fps_cap", titleId)).commit();
         else of(c).edit().putInt(gameKey("fps_cap", titleId), v).commit();
     }
     /** A version known to run at 60 fps where the game itself holds 30 (VersionExtras.fps60): its default, as with a profile */
-    static boolean has60(String titleId) { Profile p = Profile.of(titleId); return p != null && p.extras != null && !p.extras.fps60.isEmpty(); }
-    /** Such a version starts at 60 fps: the player picked no other rate, here or on the main screen (VersionExtras.starts60) */
-    static boolean wants60(Context c, String titleId) {
-        if (!has60(titleId)) return false;
-        boolean own = ownFpsCap(c, titleId);
-        Integer r = own ? null : recCap(c, titleId);
-        return VersionExtras.starts60(own, own ? of(c).getInt(gameKey("fps_cap", titleId), -1) : r != null ? r : fpsCap(c), ownRateCaps(c, titleId));
-    }
-    /** A choice of the frame limits (paceCaps, where 0 is 60 fps) as it is stored: 60 itself for such a version */
-    static int stored60(String titleId, int v) { return v == 0 && has60(titleId) ? 60 : v; }
+    static boolean has60(String titleId) { Profile p = Profile.of(titleId); return p != null && p.extras != null && p.extras.fps60.contains("DM_FPS_TARGET"); }   // (three only need the display's own ticks and are paced by a limit, as with their profile)
+    /** Its cap was picked as 60 fps among the frame limits (ownRateCaps), which stored that as 0, before the app knew its 60. The next pick ends that (fpsCap) */
+    private static boolean old60(Context c, String titleId) { return has60(titleId) && ownRate(c, titleId) && of(c).getInt(gameKey("fps_cap", titleId), -1) == 0; }
+    /** One whose patches hold 60 only (VersionExtras.fixed60): its cap changes at the next start */
+    static boolean fixed60(String titleId) { return has60(titleId) && Profile.of(titleId).extras.fixed60; }
+    /** Such a version's cap is 60 fps: the player picked no other rate, for it or on the main screen */
+    static boolean wants60(Context c, String titleId) { int v = has60(titleId) ? fpsCap(c, titleId) : 0; return v < 0 || v == 60; }
     static boolean ownFpsCap(Context c, String titleId) { return of(c).contains(gameKey("fps_cap", titleId)); }
 
     /** Pause on return (per game, on by default): the game's screen coming back from the background shows it paused, suspended until a tap (GameActivity.onStart) */

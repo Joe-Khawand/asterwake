@@ -29,7 +29,7 @@ SIZES = {'9ede03836568bcd34434dfc29bc61e04': '1327104/2073600',   # Kirby Air Ri
 SPEED = {'89048449ba238c8cf565518b83bf02d3'}
 HAND = {'db93b0125f4850601d61c3edde012f8e'}   # Fortune's Weave: 960x540 to 1920x1080 and the light graphics (its README, Android)
 # Versions whose profile makes 60 fps of the game's 30 by patches of its main (patches.py): a preparation without the profile makes that main a second time, into <pack>/fps60/
-# (pack_android.py rewrite_fps60), and the game starts from it unless the player picked another rate. With the title ID, whose patches.py they are in
+# (pack_android.py rewrite_fps60), and the game starts from it: its frame step holds any of its rates, the game's own too. With the title ID, whose patches.py they are in
 FPS60 = {'c3cf52bf2b05d7310884971b50bcccb8': '01002B00111A2000',   # Hyrule Warriors: Age of Calamity 1.3.0
          '89048449ba238c8cf565518b83bf02d3': '010055D009F78000',   # Fire Emblem: Three Houses 1.2.0
          'cd57b23fa4bbad65803d9788c01821ee': '01007EF00011E000',   # Breath of the Wild 1.9.0
@@ -82,10 +82,11 @@ def start(g, main):
 
 def fps60(g, main):
     """What a start at 60 fps passes the host, as the profile compiles it in, for a version its profile runs at 60: by patches (FPS60, "main": it needs that second main), by a frame
-    limit the host finds in the engine or knows for the build (hle_fpslock.c), or by presenting on every display tick. "hand": in handheld mode, whose smaller picture holds 60"""
+    limit the host finds in the engine or knows for the build (hle_fpslock.c), or by presenting on every display tick. The cap changes while the game runs, as with
+    the profile; "fixed": not where the patches leave nothing to set, so the game's own rate is a start from its own main. "hand": in handheld mode, whose smaller picture holds 60"""
     patched, target, display = FPS60.get(main) == g.id, g.get('fps_target', '') == '60', g.get('present_interval', '') == 'display'
     if g.values('fps_decouple') or not (patched or display or target and not g.values('fps_limit')): return ''   # (Nintendo's own frame controller is the host's in every game: sead_step)
-    return ' '.join((['hand'] if main in SPEED else []) + (['main'] if patched else []) + (['DM_FPS_TARGET=60'] if patched or target else []) + (['DM_PRESENT_INTERVAL=display'] if display else [])
+    return ' '.join((['hand'] if main in SPEED else []) + (['main'] if patched else []) + (['fixed'] if patched and not target else []) + (['DM_FPS_TARGET=60'] if patched or target else []) + (['DM_PRESENT_INTERVAL=display'] if display else [])
                     + ([f'DM_FPS_LIMIT={g.get("fps_limit", "")}'] if g.values('fps_limit') else []) + (['DM_FPS_HOLD=off'] if g.get('fps_hold', '') == 'off' else [])
                     + ([f'DM_UE_FPS_CVAR={g.get("ue_fps_cvar", "")}'] if g.values('ue_fps_cvar') else []))
 
