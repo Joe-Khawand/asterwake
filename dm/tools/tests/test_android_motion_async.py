@@ -27,7 +27,7 @@ class MotionTest(unittest.TestCase):
 
     def test_short_present_diagnostics(self):
         trace = part(PRESENT, "    if (gw_left && LOG_ON(present))", "    g_fr[k].held = im;")
-        self.assertIn("pthread_mutex_unlock(&V.qmu);\n" + trace, PRESENT)
+        self.assertIn("pthread_mutex_unlock(&V.qmu); }\n" + trace, PRESENT)   # (the lock is given back in vkQueuePresentKHR or here: vka_present_handoff.h)
         self.run_c(r"""
 #include <assert.h>
 #include <stdint.h>
