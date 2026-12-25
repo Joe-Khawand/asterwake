@@ -34,11 +34,11 @@ final class CopyPlan {
         return p.startsWith(r);
     }
 
-    /** A provider's display name as one safe file name: null for none, ".", "..", or one with a path separator or a NUL in it (refused, not repaired) */
+    /** A provider's display name as one safe file name: null for none, ".", "..", ".import" (its .part is ImportLine's folder), or one with a path separator or a NUL in it (refused, not repaired) */
     static String safeName(String name) {
         if (name == null) return null;
         String n = name.trim();
-        if (n.isEmpty() || n.equals(".") || n.equals("..") || n.indexOf('/') >= 0 || n.indexOf('\\') >= 0 || n.indexOf('\0') >= 0) return null;
+        if (n.isEmpty() || n.equals(".") || n.equals("..") || n.equalsIgnoreCase(".import") || n.indexOf('/') >= 0 || n.indexOf('\\') >= 0 || n.indexOf('\0') >= 0) return null;
         return n;
     }
 
@@ -62,8 +62,6 @@ final class CopyPlan {
     }
 
     interface Source { InputStream open() throws IOException; }
-
-    private static final long SYNC = 16L << 20;   // a file this large is on the storage before its copy counts as made
 
     /**
      * Copies from (size bytes, 0 when its provider does not say) to out, going on after what an earlier copy left in out. sure: the phone has not restarted since, so
@@ -115,7 +113,7 @@ final class CopyPlan {
                 o.write(buf, 0, n);
                 reached.accept(at += n);
             }
-            if (at >= SYNC) o.getFD().sync();
+            o.getFD().sync();   // on the storage before its copy counts as made
         }
     }
 

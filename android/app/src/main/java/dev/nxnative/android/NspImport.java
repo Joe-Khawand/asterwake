@@ -67,11 +67,11 @@ final class NspImport {
     /** Goes on with an import that the end of the app cut off, where it stopped; null when there is none */
     static NspImport resume(MainActivity a) {
         File games = CopyPlan.games(AppStorage.root(a));
-        if (!ImportLine.work(games).exists()) return null;
         if (busy.get()) {   // Home was made again (a fold): the old one's import is still stopping
             a.getWindow().getDecorView().postDelayed(() -> { if (!a.isDestroyed()) a.resumeImport(); }, 1000);
             return null;
         }
+        if (!ImportLine.work(games).exists()) return null;
         ImportLine line = new ImportLine(games);
         try {
             if (!line.load(f -> f.exists() || Nup.picked(f))) return null;
@@ -105,6 +105,8 @@ final class NspImport {
             a.error(Tx.s(R.string.prepare_a_copy_is_already_running));
             return null;
         }
+        if (!inputs.isEmpty()) try { line.load(f -> f.exists() || Nup.picked(f)); }   // what an import that was cut off still has to do is done with it
+        catch (IOException | RuntimeException e) { android.util.Log.w("nxnative", "[RED] Import: what was left of it cannot be read: " + e); }
         here = true;
         rest = List.of();
         NspImport job = new NspImport();
@@ -136,16 +138,16 @@ final class NspImport {
                 line.waiting.clear();
                 try { line.save(); } catch (IOException e) { android.util.Log.w("nxnative", "[RED] Import: " + e); }
             }
-            busy.set(false);
         }
         a.runOnUiThread(() -> {
-            if (stopped && !givenUp || a.isDestroyed() || a.isFinishing()) return;   // the next Home goes on with it (resume)
+            if (stopped && !givenUp || a.isDestroyed() || a.isFinishing()) { busy.set(false); return; }   // the next Home goes on with it (resume)
             if (line.asks != null) {   // the line goes on once the player has picked what is missing
                 rest = new ArrayList<>(line.waiting);
                 rest.remove(line.asks);
             }
             line.needs.forEach((f, version) -> NEEDS.put(f.getPath(), version));
             line.forget();
+            busy.set(false);   // not before its folder is gone: another import would lose it
             dialog.dismiss();
             a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             if (!line.made.isEmpty()) a.imported(List.copyOf(line.made));
@@ -161,12 +163,14 @@ final class NspImport {
         File prod = keyFile(a), titles = new File(a.getNoBackupFilesDir(), "title.keys");
         SharedPreferences originals = Prefs.open(a, "import_sources");
         Nsp.Built built;
+        java.util.Map<String, String> before = new java.util.HashMap<>();
         try (InputStream in = prod.isFile() ? Files.newInputStream(prod.toPath()) : null;
              InputStream title = titles.isFile() ? Files.newInputStream(titles.toPath()) : null) {
             built = NspDump.convert(input, in, title, app -> {
                 String id = String.format(Locale.ROOT, "%016X", app);
                 if (selectedBase != null) {
                     File file = PickedNup.picked(a, selectedBase);
+                    before.putIfAbsent(id, originals.getString(id, null));
                     originals.edit().putString(id, file.getPath()).apply();   // an import that goes on after a restart does not ask again
                     return file;
                 }
@@ -184,6 +188,9 @@ final class NspImport {
                 shown = written;
                 a.runOnUiThread(() -> progress.setText(Tx.s(R.string.home_decrypted_progress, CopyPlan.gib(written))));
             }, -1, true);
+        } catch (IOException | RuntimeException e) {
+            if (!stopped) before.forEach((id, path) -> originals.edit().putString(id, path).apply());   // a wrong file picked as the game is not asked for its update again
+            throw e;
         }
         SharedPreferences.Editor edit = originals.edit();
         for (long id : built.applications) edit.putString(String.format(Locale.ROOT, "%016X", id),

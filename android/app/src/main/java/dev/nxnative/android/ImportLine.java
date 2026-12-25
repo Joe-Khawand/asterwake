@@ -56,7 +56,10 @@ class ImportLine {
             else if (l.charAt(0) == 'w') { if (there.test(new File(v))) waiting.add(new File(v)); }
             else if (l.charAt(0) == 'm') {
                 File f = new File(v);
-                if (!f.exists() && whole(output)) Files.move(output.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE);   // the app ended between the two
+                if (!f.exists() && whole(output)) {   // the app ended between the two
+                    Files.move(output.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    clean();   // what this game was unpacked to takes the next one's space
+                }
                 if (f.exists()) made.add(f);
             }
         }
@@ -72,7 +75,8 @@ class ImportLine {
     boolean again() throws IOException {
         if (waiting.isEmpty()) return true;
         if (++tries <= MAX_TRIES) { save(); return true; }
-        waiting.clear();
+        waiting.remove(0);
+        best = tries = 0;
         clean();
         save();
         return false;
@@ -137,8 +141,11 @@ class ImportLine {
             if (again) waiting.add(input);
             best = tries = 0;
             if (dest != null) made.add(dest);
-            save();   // before the game gets its name: load() gives it the name when the app ends here
-            if (dest != null) Files.move(output.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            try { save(); }   // before the game gets its name: load() gives it the name when the app ends here
+            finally {   // also when the line cannot be written (a full storage): the game is whole
+                if (dest != null) try { Files.move(output.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE); }
+                catch (IOException e) { made.remove(dest); throw e; }
+            }
             clean();
             if (asks != null) return;
         }
