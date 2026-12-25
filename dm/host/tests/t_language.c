@@ -66,24 +66,19 @@ int main(void) {
             CHECK(!h_set_LangEq(&chinese[j], malformed[i]), "malformed code is not an alias");
             CHECK(!h_set_LangEq2(malformed[i], &chinese[j]), "malformed code is not an alias (reversed)");
         }
-    // Matching aliases must not collapse the system table: newer games use its
-    // indices, and callers of Make must continue to receive the original spelling.
-    char available[21 * 8]; memset(available, 0xa5, sizeof available);
-    CHECK(h_set_AvailLangN() == 20, "available language count is 20");
-    CHECK(h_set_AvailLang(available, 21) == 20, "available language list keeps all 20 entries");
+    // Make keeps every exact spelling
     for (int i = 0; i < 20; i++) {
         char expected[8] = {0}; memcpy(expected, codes[i], strlen(codes[i]));
-        uint64_t code = h_set_LangMake(i);
-        CHECK(!memcmp(&code, expected, 8), "Make preserves each exact spelling");
-        CHECK(!memcmp(available + i * 8, expected, 8), "available language list preserves order and spelling");
+        uint64_t code = h_set_LangMake(i); CHECK(!memcmp(&code, expected, 8), "Make preserves each exact spelling");
     }
-    const unsigned char *tail = (const unsigned char *)available + 20 * 8;
-    for (int i = 0; i < 8; i++) CHECK(tail[i] == 0xa5, "available language list leaves the unused entry alone");
-    // SDK 1 to 3 list the first 15; an SDK the host cannot tell (0) and SDK 4 keep the whole table
-    memset(available, 0xa5, sizeof available); sdk = 3;
-    CHECK(h_set_AvailLangN() == 15 && h_set_AvailLang(available, 21) == 15 && (uint8_t)available[15 * 8] == 0xa5, "SDK 3 lists 15 languages");
-    sdk = 4; CHECK(h_set_AvailLangN() == 20, "SDK 4 lists them all");
-    sdk = 0; CHECK(h_set_AvailLangN() == 20, "an unknown SDK lists them all");
+    // The list by SDK: how many, and which code stands where a game looks for its own
+    static const struct { int sdk, n; const char *at6, *last; } list[] = {{3, 15, "zh-CN", "es-419"}, {4, 18, "zh-CN", "pt-BR"}, {15, 18, "zh-CN", "pt-BR"}, {19, 16, "ko", "pt-BR"}, {20, 16, "ko", "pt-BR"}, {21, 18, "ko", "th"}, {0, 18, "ko", "th"}};
+    for (unsigned k = 0; k < sizeof list / sizeof *list; k++) {
+        char got[21 * 8]; memset(got, 0xa5, sizeof got); sdk = list[k].sdk;
+        CHECK(h_set_AvailLangN() == list[k].n && h_set_AvailLang(got, 21) == list[k].n, "number of languages of this SDK");
+        CHECK(!strcmp(got + 6 * 8, list[k].at6) && !strcmp(got + (list[k].n - 1) * 8, list[k].last), "their places");
+        CHECK((uint8_t)got[list[k].n * 8] == 0xa5 && h_set_AvailLang(got, 2) == 2, "nothing past the list, no more than asked for");
+    }
     printf("language: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

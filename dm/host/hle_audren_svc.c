@@ -701,7 +701,7 @@ static void *render_thread(void *arg) {
         pthread_mutex_lock(&r->lock);
         if (atomic_load(&r->started)) {
             pcm_block *block = available[count-1];
-            render_frame(r, block->ptr);
+            render_frame(r, block->ptr); aud_device_apply(block->ptr, 2 * FRAME);
             if (dm_pcmout_append(output, block)) count--;
             event_svc(0x11, r->write_event);
         }
@@ -762,24 +762,33 @@ static Result reply_u32(aud_reply *reply, uint32_t value) {
     reply->value_size = 4;
     return RES_OK;
 }
+static int device_name(const aud_request *req, char *name) {   // the request's device, ended by a zero; 0 when read
+    size_t n = req->input.size < AUD_DEVICE_NAME ? req->input.size : AUD_DEVICE_NAME - 1;
+    return dm_guest_read_checked(req->input.addr, name, n) ? 1 : 0;
+}
 static Result device_command(unsigned cmd, const aud_request *req, aud_reply *reply) {
-    static const char name[256] = AUD_BUILTIN_SPEAKER;
+    char name[AUD_DEVICES * AUD_DEVICE_NAME] = {0};
     switch (cmd) {
-    case 0: case 6:
-        reply_u32(reply, 1);
-        if (req->output.size < sizeof name) return RES_OK;
-        return write_buffer(req->output, name, sizeof name);
-    case 3: case 10: return write_buffer(req->output, name, sizeof name);
+    case 0: case 6: {
+        size_t room = req->output.size / AUD_DEVICE_NAME;
+        int n = aud_device_list(name, room < AUD_DEVICES ? (int)room : AUD_DEVICES);
+        reply_u32(reply, (uint32_t)n);
+        return n ? write_buffer(req->output, name, (size_t)n * AUD_DEVICE_NAME) : RES_OK;
+    }
+    case 3: case 10:
+        strlcpy(name, aud_device_active(), AUD_DEVICE_NAME);
+        return write_buffer(req->output, name, AUD_DEVICE_NAME);
     case 1: case 7: {
         float v;
-        if (req->size < sizeof v) return AUD_FAILED;
+        if (req->size < sizeof v || device_name(req, name)) return AUD_FAILED;
         memcpy(&v, req->raw, sizeof v);
         if (!isfinite(v) || v < 0 || v > 1) return AUD_FAILED;
-        atomic_store(&dm_audio_device_volume, v);
+        aud_device_set_volume(name, v);
         return RES_OK;
     }
     case 2: case 8: {
-        float v = atomic_load(&dm_audio_device_volume);
+        if (device_name(req, name)) return AUD_FAILED;
+        float v = aud_device_volume(name);
         memcpy(&reply->value, &v, sizeof v); reply->value_size = sizeof v; return RES_OK;
     }
     case 4: case 11: case 12:

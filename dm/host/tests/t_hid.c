@@ -723,6 +723,27 @@ static void t_motion_hid(void) {
 
 // A whole controller shown in the supported style closest to it when the game takes no full-key one (pad_style): a Joy-Con pair (Nintendo Switch Sports Resort's lobby, Handheld |
 // JoyDual), else one Joy-Con, the right one first (Pokémon: Let's Go, Handheld | JoyLeft | JoyRight | Palma); its state, six-axis sensors and vibration devices follow
+static void t_joy_assignment(void) {   // one Joy-Con or two for a player
+    NpadState s; uint32_t no1 = 0, no2 = 1, hand = NPAD_HANDHELD, out = 9;
+    g_mode = 1; ids((uint32_t[]){0, 1, NPAD_HANDHELD}, 3); dm_pad_players(0x3);
+    static uint8_t ev[0x40]; h_hid_BindStyleEv(&no1, ev, 0);
+    h_hid_SetStyles(STYLE_FULLKEY | STYLE_JOYDUAL | STYLE_JOYLEFT | STYLE_JOYRIGHT); g_signals = 0;
+    h_hid_JoySingle(&no1);
+    CHECK(h_hid_GetJoyAssign(&no1) == 1 && h_hid_GetJoyAssign(&no2) == 0 && h_hid_GetStyle(&no1) == STYLE_FULLKEY && !g_signals, "single is told back; a full-key controller is not split");
+    h_hid_SetStyles(STYLE_HANDHELD | STYLE_JOYDUAL | STYLE_JOYLEFT | STYLE_JOYRIGHT);
+    CHECK(h_hid_GetStyle(&no1) == STYLE_JOYLEFT && h_hid_GetStyle(&no2) == STYLE_JOYDUAL, "a pair on a single npad is its left Joy-Con, the other player keeps the pair");
+    g_signals = 0; h_hid_JoySingleT(&no1, 1);
+    CHECK(h_hid_GetStyle(&no1) == STYLE_JOYRIGHT && g_signals == 1, "the right one when the game asks for it, and the game is told");
+    dm_input_set(DM_BTN_A, 0, 0, 0, 0); fill(&s, 0, STYLE_JOYRIGHT); CHECK(s.buttons & DM_BTN_A, "it plays");
+    CHECK(h_hid_Merge(&no1, &no2) == (202 | 601 << 9), "merging with a pair is refused");
+    h_hid_JoySingleT(&no2, 1); CHECK(h_hid_Merge(&no1, &no2) == (202 | 602 << 9), "and two right ones");
+    CHECK(h_hid_JoySingleOut(&out, &no2, 0) == 0 && out == 9 && h_hid_GetStyle(&no2) == STYLE_JOYLEFT, "no npad took the other half");
+    CHECK(h_hid_Merge(&no1, &no2) == RES_OK && h_hid_GetJoyAssign(&no1) == 0 && h_hid_GetStyle(&no1) == STYLE_JOYDUAL, "a right and a left one become a pair on the first npad");
+    h_hid_JoySingle(&no1); g_mode = 0; CHECK(h_hid_GetStyle(&hand) == STYLE_HANDHELD && !h_hid_GetJoyAssign(&hand), "handheld is not touched");
+    h_hid_JoySingle(&hand); h_hid_JoyDual(&no1); h_hid_JoyDual(&no2); g_mode = 1; dm_input_set(0, 0, 0, 0, 0);
+    h_hid_SetStyles(STYLE_HANDHELD | STYLE_JOYDUAL); h_hid_JoySingle(&no1);
+    CHECK(h_hid_GetStyle(&no1) == STYLE_JOYDUAL, "a game that takes no single one keeps the pair"); h_hid_JoyDual(&no1);
+}
 static void t_joy_styles(void) {
     NpadState s; uint32_t h[2] = {0}, id = 0, info[2];
     g_mode = 1; ids((uint32_t[]){0, 1, NPAD_HANDHELD}, 3); dm_pad_players(0x3);
@@ -999,6 +1020,7 @@ int main(void) {
     t_join();
     t_assign();
     t_joy_styles();
+    t_joy_assignment();
     t_joy_pair();
     t_cached_pair();
     t_joy_mouse();

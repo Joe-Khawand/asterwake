@@ -64,7 +64,10 @@ int dm_ue_heap_owns(uint64_t addr, uint64_t n) { abort(); }
 void dm_ue_heap_why(uint64_t addr, uint64_t n, char *buf, size_t len) { abort(); }
 void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack) { abort(); }
 void dm_guest_thread_join(void *thread) { abort(); }
-void hle_bind_system_event(void *ev, int autoclear) { abort(); }
+static int g_mode_t = 1, ad_signals; static void *ad_signaled;
+int dm_opmode(void) { return g_mode_t; }
+int hle_signal_bound_system_event(void *ev) { ad_signals++; ad_signaled = ev; return 1; }
+void hle_bind_system_event(void *ev, int autoclear) { (void)ev; (void)autoclear; }
 uint64_t g_t0_ns;
 uint32_t hle_new_event(uint32_t *write_end) {
     if (!write_end) { event_ends++; return 43; }
@@ -512,6 +515,22 @@ static void lower_rate(void) {
     assert(near(pitched(pcm, FRAME, 159)/4, block[0]) && near(pitched(pcm, FRAME, 161)/4, block[6]));
     h_sf_Close(renderer); h_sf_Close(manager);
 }
+static void devices(void) {   // which output plays, its volume, and the event at a change
+    char names[4][AUD_DEVICE_NAME];
+    assert(h_ad_List(names[0], 4) == 4 && !strcmp(names[1], "AudioBuiltInSpeakerOutput") && !strcmp(names[3], "AudioUsbDeviceOutput") && h_ad_List(names[0], 0) == 0);
+    h_ad_Active(names[0]); assert(!strcmp(names[0], "AudioTvOutput"));
+    h_ad_SetVol("AudioTvOutput", 0.5f); assert(h_ad_GetVol("AudioTvOutput") == 0.5f && h_ad_GetVol("AudioBuiltInSpeakerOutput") == 1);
+    h_ad_SetVol("AudioStereoJackOutput", 0.25f); assert(h_ad_GetVol("AudioUsbDeviceOutput") == 0.25f);   // USB follows the headphones
+    h_ad_SetVol("AudioUsbDeviceOutput", 0.75f); h_ad_SetVol("AudioStereoJackOutput", 1); assert(h_ad_GetVol("AudioUsbDeviceOutput") == 0.75f);
+    int16_t s = 1000;
+    g_mode_t = 0; h_ad_Active(names[0]); assert(!strcmp(names[0], "AudioBuiltInSpeakerOutput"));
+    aud_device_apply(&s, 1); assert(s == 1000);   // the television's volume is not the speaker's
+    g_mode_t = 1; h_ad_SetVol("AudioTvOutput", 0); aud_device_apply(&s, 1); assert(!s);
+    h_ad_SetVol("AudioTvOutput", 1); h_ad_SetVol("unknown", 0.5f); assert(h_ad_GetVol("unknown") == 1);
+    int ev; dm_audio_opmode_changed(); assert(!ad_signals);
+    assert(!h_ad_Notify(&ev)); dm_audio_opmode_changed(); assert(ad_signals == 1 && ad_signaled == &ev);
+    h_ad_NotifyEnd(&ev); dm_audio_opmode_changed(); assert(ad_signals == 1);
+}
 static void device(void) {
     uint32_t manager, h;
     uint64_t aruid = 1;
@@ -521,7 +540,8 @@ static void device(void) {
     char name[256] = {0};
     register_buffer(name, sizeof name, 1);
     assert(!call(h, 0, 0, NULL, 0, 0, (aud_buffer){0}, (aud_buffer){(uintptr_t)name, sizeof name}));
-    assert(!strcmp(name, "AudioBuiltInSpeakerOutput") && value(0) == 1);
+    assert(!strcmp(name, "AudioStereoJackOutput") && value(0) == 1);   // room for one of the four
+    assert(!call(h, 0, 3, NULL, 0, 0, (aud_buffer){0}, (aud_buffer){(uintptr_t)name, sizeof name}) && !strcmp(name, "AudioTvOutput"));
     assert(!simple(h, 0, 5) && value(0) == 2);
     const unsigned event_commands[] = {4, 11, 12};
     for (unsigned i = 0; i < 3; i++) {
@@ -541,6 +561,8 @@ static void device(void) {
     assert(!call(h, 0, 1, &volume, 4, 0, device_name, (aud_buffer){0}));
     assert(!call(h, 0, 2, NULL, 0, 0, device_name, (aud_buffer){0}));
     memcpy(&got, msg+8, 4); assert(got == volume);
+    int16_t two[2] = {1000, -1000}; aud_device_apply(two, 2); assert(two[0] == 750 && two[1] == -750);   // the active one is heard
+    aud_device_set_volume(name, 1); two[0] = 1000; aud_device_apply(two, 1); assert(two[0] == 1000);
     assert(simple(h, 0, 99) == SF_UNKNOWN_COMMAND);
     // Auto-select C descriptor with an empty B descriptor.
     memset(msg, 0, sizeof msg); memset(name, 0, sizeof name);
@@ -548,7 +570,7 @@ static void device(void) {
     msg[8] = 0x49434653; msg[10] = 10;
     uintptr_t addr = (uintptr_t)name;
     msg[13] = (uint32_t)addr; msg[14] = (uint32_t)(addr >> 32) | sizeof name << 16;
-    assert(!h_sf_Send(h, msg, sizeof msg) && !msg[6] && !strcmp(name, "AudioBuiltInSpeakerOutput"));
+    assert(!h_sf_Send(h, msg, sizeof msg) && !msg[6] && !strcmp(name, "AudioTvOutput"));
     assert(h_sf_Send(h, (void *)(uintptr_t)1, 256) == 0xe401);
     g_nmod--;
     h_sf_Close(h);
@@ -570,6 +592,6 @@ int main(void) {
     client_with_event = 1;
     assert(!h_ar_Open(NULL, NULL, original_param, NULL, 4096));
     h_ar_Close(NULL, NULL); assert(client_calls == 4 && !atomic_load(&outputs));
-    device(); session(0); session(1); lower_rate(); rev2_startup();
+    devices(); device(); session(0); session(1); lower_rate(); rev2_startup();
     puts("audren service: IPC sessions and domains, output and events, PCM16, ADPCM, pitch and other filters, echo and reverb, the game's own effect, submixes and rejected updates passed");
 }
