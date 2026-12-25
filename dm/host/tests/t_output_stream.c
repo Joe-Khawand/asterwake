@@ -103,6 +103,14 @@ int main(void) {
     }
     if (h_au_Released(out)) FAIL("a fifth buffer");
     h_au_Stop(out); h_au_Close(out);
+    // A gain change with a time slides over it: 10 ms from full to silent, the same for both channels, then silence
+    { static char s3[0x350]; static int16_t loud[2 * 960], heard[2 * 960]; int32_t f3[3] = {OS_PCM16, 2, 48000};
+      for (int i = 0; i < 2 * 960; i++) loud[i] = 10000;
+      if (h_os_OpenPoll(s3, NULL, 0, name, f3, CAP) || h_os_Write(s3, loud, 960) != 960) FAIL("open for the fade");
+      aout *a = ao(os_of(s3)->key); atomic_store(&a->state, STATE_STARTED);
+      h_os_Gain(s3, 0, 10000000); pull(a, (uint8_t *)heard, sizeof heard / 2); pull(a, (uint8_t *)heard + sizeof heard / 2, sizeof heard / 2);
+      if (heard[0] < 9950 || abs(heard[2 * 240] - 5000) > 60 || heard[2 * 240] != heard[2 * 240 + 1] || heard[2 * 480] || h_os_GetGain(s3) != 0) FAIL("fade: %d %d %d", heard[0], heard[2 * 240], heard[2 * 480]);
+      atomic_store(&a->state, STATE_STOPPED); h_os_Close(s3); }
     printf("OutputStream: 100 ms played in %llu ms, %d release events\n", (unsigned long long)ms, atomic_load(&g_sig));
     return 0;
 }
