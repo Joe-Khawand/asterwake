@@ -155,7 +155,7 @@ static void t_npads(void) {
     arg[0] = 2; CHECK(h_hid_ShowCtrl0(arg) == RES_OK, "the overload without a result: OK when the minimum is met");
     CHECK(applet_opens == 5 && applet_depth == 0, "every answer opened and closed its applet");
     arg[0] = 1;
-    CHECK(six_connected(0x0100 | 0) && !six_connected(0x0200 | 0), "player 2 has a six-axis sensor, No3 none");
+    CHECK(six_connected(0x20103) && !six_connected(0x20203), "player 2 has a six-axis sensor, No3 none");
 
     // A one-player game ({No1, Handheld}): player 2's controller plays as player 1, No2 reads as not connected
     g_signals = 0; ids((const uint32_t[]){0, NPAD_HANDHELD}, 2);
@@ -363,7 +363,7 @@ static void t_vibration(void) {
     uint32_t h[2] = {0}, id = 0, info[2];
     dm_vibration v = {0.25, 160, 0.5, 320}, got;
     g_mode = 1; ids((uint32_t[]){0, 1, NPAD_HANDHELD}, 3); dm_pad_players(3);
-    CHECK(!h_hid_VibPermit() && !h_hid_VibHandles(h, 2, &id, STYLE_FULLKEY), "no sink: no vibration devices");
+    CHECK(!h_hid_VibPermit() && h_hid_VibHandles(h, 2, &id, STYLE_FULLKEY) == 2 && h[0] == 3 && h[1] == 0x10003, "no sink: handles as on a console, no permission");
     dm_haptics_init(vibration_sink, 1);
     CHECK(h_hid_VibPermit() && h_hid_VibHandles(h, 2, &id, STYLE_FULLKEY) == 2,
           "startup handles do not wait for a routed haptics output");
@@ -377,8 +377,10 @@ static void t_vibration(void) {
     CHECK(!memcmp(&vibration[0].motor[0], &v, sizeof v), "cached startup handles reach an output routed later");
     CHECK(h_hid_VibPermit() && h_hid_VibHandles(h, 2, &id, STYLE_FULLKEY) == 2, "two vibration motors available");
     CHECK(h[0] == 3 && h[1] == 0x10003, "SDK vibration handle bytes: style 3, npad 0, motors 0 and 1");
-    CHECK(!h_hid_VibHandles(h, 2, &id, STYLE_HANDHELD), "wrong controller style gets no motors");
-    CHECK(!h_hid_VibHandles(h, 2, &(uint32_t){2}, STYLE_FULLKEY), "disconnected player gets no motors");
+    CHECK(h_hid_VibHandles(h, 2, &id, STYLE_HANDHELD) == 2 && h[0] == 4 && !vib_targets(h[0], NULL), "another style has handles, and they reach no motor");
+    CHECK(h_hid_VibHandles(h, 2, &(uint32_t){2}, STYLE_FULLKEY) == 2 && h[1] == 0x10203 && !vib_targets(h[1], NULL) && !h_hid_VibMounted(h), "a player with no controller too");
+    h_hid_VibInfo(info, &h[1]); CHECK(info[0] == 1 && info[1] == 2, "and the handle still says which side it is");
+    h_hid_VibHandles(h, 2, &id, STYLE_FULLKEY);
     CHECK(h_hid_VibHandles(h, 1, &id, STYLE_FULLKEY) == 1, "handle count respects caller capacity");
     h_hid_SendVib(&h[0], &v); h_hid_VibActual(&got, &h[0]);
     CHECK(!memcmp(&got, &v, sizeof v) && vibration[1].motor[0].amplitude_low == 0, "game value is retained for the addressed player only");
@@ -414,7 +416,7 @@ static void t_vibration(void) {
     dm_haptics_route(1, 0);
     CHECK(h_hid_VibPermit() && !dm_haptics_available(), "the permission is the setting: no output does not take it back");
     dm_haptics_init(vibration_sink, 0); dm_haptics_route(0, 1);
-    CHECK(!h_hid_VibPermit() && !h_hid_VibHandles(h, 2, &id, STYLE_HANDHELD), "rumble disabled: no vibration devices");
+    CHECK(!h_hid_VibPermit() && h_hid_VibHandles(h, 2, &id, STYLE_HANDHELD) == 2 && !vib_targets(h[0], NULL), "rumble switched off: handles that reach no motor");
 }
 
 static void *vibration_sender(void *arg) {
@@ -688,7 +690,7 @@ static void t_motion_live(void) {
 }
 static void t_motion_hid(void) {
     g_mode = 1; dm_pad_players(3); ids((uint32_t[]){0, 1, NPAD_HANDHELD}, 3); g_phone_mode = 0;
-    uint32_t h = 0; SixAxisState st;   // SixAxisSensorHandle uses the style bit index (FullKey = 0), unlike VibrationDeviceHandle's SDK style = 3.
+    uint32_t h = 0x20003; SixAxisState st;   // No1 as a full-key controller
     float flat[3] = {0, 0, -1}, tilted[3] = {.5f, 0, -.8660254f}, turn[3] = {0, 0, 2 * (float)M_PI};
     motion_now += 1000000000;
     dm_motion_clear(0);
@@ -736,7 +738,7 @@ static void t_joy_styles(void) {
     fill(&s, 0, STYLE_JOYDUAL);
     CHECK(s.buttons == (DM_BTN_A | DM_BTN_UP | 1u << 22) && s.rx == 20000 && s.attributes == (ATTR_CONNECTED | ATTR_LEFT_CONN | ATTR_RIGHT_CONN), "a pair reads every button and both sticks");
     CHECK(buttons_of(0, STYLE_FULLKEY) == 0, "no full-key state while the controller is a pair");
-    CHECK(h_hid_SixHandles(h, 2, &id, STYLE_FULLKEY | STYLE_JOYDUAL) == 2 && h[0] == 0x2 && h[1] == 0x10002 && six_connected(h[0]) && six_connected(h[1]),
+    CHECK(h_hid_SixHandles(h, 2, &id, STYLE_FULLKEY | STYLE_JOYDUAL) == 2 && h[0] == 0x5 && h[1] == 0x10005 && six_connected(h[0]) && six_connected(h[1]),
           "a set holding the shown style gets the pair's two sensors");
     CHECK(h_hid_VibHandles(h, 2, &id, STYLE_JOYDUAL) == 2 && h[0] == 0x5 && h[1] == 0x10005, "a pair's vibration handles: style 5, Joy-Cons 0 and 1");
     h_hid_VibInfo(info, &h[1]); CHECK(info[0] == 1 && info[1] == 2 && h_hid_VibMounted(&h[0]), "the pair's right Joy-Con is a mounted right actuator");
@@ -753,7 +755,7 @@ static void t_joy_styles(void) {
     CHECK(buttons_of(0, STYLE_FULLKEY) == 0 && buttons_of(0, STYLE_JOYDUAL) == 0 && buttons_of(0, STYLE_JOYLEFT) == 0, "no other style reads the controller");
     dm_input_set(0, 100, 0, -4000, 0); fill(&s, 0, STYLE_JOYRIGHT);
     CHECK(s.rx == -4000 && s.lx == 0, "the stick deflected more is the Joy-Con's stick");
-    CHECK(h_hid_SixHandles(h, 2, &id, STYLE_FULLKEY | STYLE_JOYRIGHT) == 1 && h[0] == 0x10004 && six_connected(h[0]), "one sensor, the right Joy-Con's device 1 (0x10004 on No1)");
+    CHECK(h_hid_SixHandles(h, 2, &id, STYLE_FULLKEY | STYLE_JOYRIGHT) == 1 && h[0] == 0x10007 && six_connected(h[0]), "one sensor, the right Joy-Con's device 1 (0x10007 on No1)");
     CHECK(h_hid_VibHandles(h, 2, &id, STYLE_JOYRIGHT) == 1 && h[0] == 0x10007, "one vibration device: style 7, the right side");
     h_hid_VibInfo(info, &h[0]); CHECK(info[0] == 1 && info[1] == 2, "a right Joy-Con's actuator is a right one");
     CHECK(!h_hid_VibMounted(&(uint32_t){0x7}) && h_hid_VibMounted(&(uint32_t){0x10003}) && !h_hid_VibMounted(&(uint32_t){0x3}),
@@ -767,7 +769,7 @@ static void t_joy_styles(void) {
     dm_input_set(DM_BTN_A | DM_BTN_ZR, 0, 0, 0, 17000); fill(&s, 0, STYLE_JOYLEFT);
     CHECK(h_hid_GetStyle(&(uint32_t){0}) == STYLE_JOYLEFT && s.buttons == (DM_BTN_RIGHT | DM_BTN_ZL | 1u << 17) && s.ly == 17000 && s.ry == 0 && s.attributes == (ATTR_CONNECTED | ATTR_LEFT_CONN),
           "left Joy-Cons only: A is D-pad right, ZR is ZL, the right stick is the left one");
-    CHECK(h_hid_SixHandles(h, 1, &id, STYLE_JOYLEFT) == 1 && h[0] == 0x3 && h_hid_VibHandles(h, 2, &id, STYLE_JOYLEFT) == 1 && h[0] == 0x6, "a left Joy-Con: sensor 0x3, vibration handle 0x6");
+    CHECK(h_hid_SixHandles(h, 1, &id, STYLE_JOYLEFT) == 1 && h[0] == 0x6 && h_hid_VibHandles(h, 2, &id, STYLE_JOYLEFT) == 1 && h[0] == 0x6, "a left Joy-Con: sensor and vibration handle 0x6");
 
     h_hid_SetStyles(STYLE_HANDHELD | 1u << 5);
     CHECK(h_hid_GetStyle(&(uint32_t){0}) == STYLE_FULLKEY, "a game with none of these styles keeps full-key");
@@ -817,7 +819,7 @@ static void t_joy_pair(void) {
     h_hid_SetStyles(STYLE_FULLKEY | STYLE_HANDHELD);
     CHECK(!h_hid_GetStyle(&one) && h_hid_GetStyle(&hand) == STYLE_HANDHELD, "a game that takes no pair: Handheld as any controller");
     dm_motion_set(0, l, z); dm_motion_set_right(0, r, z);
-    CHECK(h_hid_SixHandles(h, 2, &hand, STYLE_HANDHELD) == 2 && six_x(h[0]) == .5f && six_x(h[1]) == .5f, "one body: the right hand aims");
+    CHECK(h_hid_SixHandles(h, 2, &hand, STYLE_HANDHELD) == 1 && h[0] == 0x22004 && six_x(h[0]) == .5f, "one body: the right hand aims");
     h_hid_SetStyles(all); g_signals = 0; dm_pad_pairs(0);
     CHECK(!h_hid_GetStyle(&one) && h_hid_GetStyle(&hand) == STYLE_HANDHELD && g_signals == 2 && vibration[0].motor[1].amplitude_low == 0, "the pair is gone: Handheld again, both npads told, rumble quiet");
     g_mode = 1; dm_motion_clear(0); CHECK(six_x(0) == 0, "both hands' motion cleared");
@@ -873,7 +875,7 @@ static void t_cached_pair(void) {
     dm_haptics_init(vibration_sink, 0); dm_haptics_route(0, 1);
     vibration_calls = 0;
     h_hid_SendVibs(dock, v, 2);
-    CHECK(!vibration_calls && !h_hid_VibPermit() && !h_hid_VibHandles(spare, 2, &id, STYLE_JOYDUAL), "a cached pair cannot bypass the rumble setting");
+    CHECK(!vibration_calls && !h_hid_VibPermit(), "a cached pair cannot bypass the rumble setting");
 }
 
 // Unaltered passthrough: off until set, kept per sensor, device 2 the same sensor as device 0, a bad handle refused

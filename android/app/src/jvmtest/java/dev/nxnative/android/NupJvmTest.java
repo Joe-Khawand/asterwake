@@ -163,6 +163,8 @@ public final class NupJvmTest {
         check(DumpLayout.npdmEnv(new File(dir, "none.nup"), 0, 0).isEmpty() && DumpLayout.npdmEnv(new File(dir, "none"), 0, 0).isEmpty(), "threads: no file");
         byte[] good = npdm(1, 0);
         check(Pack.coreMask(good) == 7 && Pack.prioMask(good) == 0x0FFFFFFFF0000000L, "threads: a whole file");
+        byte[] deep = good.clone(); deep[0x1c] = deep[0x1d] = 0; deep[0x1e] = 0; deep[0x1f] = 1;
+        check(Pack.npdmEnv(deep).contains("DM_NPDM_STACK=16777216") && !Pack.npdmEnv(good).toString().contains("STACK"), "threads: a first thread that needs 16 MiB of stack");
         for (int n = 0; n < 0xc8; n++) check(Pack.npdmEnv(Arrays.copyOf(good, n)).isEmpty(), "threads: cut at " + n);
         int[][] damage = {{0, 'X'}, {0x70, 0x10}, {0x77, 0x7f}, {0xb0, 0x3c}, {0xb7, 0x7f}, {0xc4, 0x3f}, {0xc6, 3}, {0xc7, 8}};   // magic, ACI0 place and size, list place and size, no ThreadInfo, first core after the last, core 8
         for (int[] x : damage) {
