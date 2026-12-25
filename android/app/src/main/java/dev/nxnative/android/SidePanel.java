@@ -682,13 +682,6 @@ final class SidePanel extends FrameLayout {
         return n;
     }
 
-    /** A version that needs a second main or another way to present for its 60 fps (VersionExtras.fps60) changes to it, and back from it, at its next start */
-    private void note60(boolean wants) {
-        if (!Prefs.has60(game()) || wants == GameActivity.fps60Run) return;
-        VersionExtras e = Profile.of(game()).extras;
-        if (e.main60 || e.fps60.contains("DM_PRESENT_INTERVAL")) note(Tx.s(R.string.game_applies_at_the_next_start_3));
-    }
-
     /** The running game's title ID (GameActivity's intent): the panel's settings are that game's own */
     private String game() { return String.valueOf(act.getIntent().getStringExtra("title_id")); }
 
@@ -724,13 +717,12 @@ final class SidePanel extends FrameLayout {
                     else note(Tx.s(R.string.game_applies_at_the_next_start_3));
                     return;
                 }
-                Prefs.fpsCap(act, game(), v == 0 && Prefs.ownRateCaps(act, game()) && !Prefs.has60(game()) ? null : Integer.valueOf(Prefs.stored60(game(), v)));   // 60 on a game that picks its own rate: back to its own (Game settings' 60 fps raises a game's own 30)
+                Prefs.fpsCap(act, game(), v == 0 && Prefs.ownRateCaps(act, game()) ? null : v);   // 60 on a game that picks its own rate: back to its own (Game settings' 60 fps raises a game's own 30)
                 Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) || GameActivity.hostPacedRun ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval). Raising a game's own 30 takes a restart (Prefs.hostCapped)
-                note60(v == 0);
                 refresh();
             });
         } else {
-            int live = Integer.parseInt(Native.fpsCapStatus().split(" ")[0]), cur = live >= 0 ? live : Prefs.fpsCap(act, game());   // the cap in effect (env.txt or DM_CTL may have set another)
+            int live = Integer.parseInt(Native.fpsCapStatus().split(" ")[0]), cur = Prefs.fixed60(game()) ? Prefs.wants60(act, game()) ? 60 : 0 : live >= 0 ? live : Prefs.fpsCap(act, game());   // the cap in effect (env.txt or DM_CTL may have set another)
             for (int i = 0; i < Prefs.FPS_CAPS.length; i++) {
                 int v = Prefs.FPS_CAPS[i];
                 RadioButton b = new RadioButton(act);
@@ -742,12 +734,12 @@ final class SidePanel extends FrameLayout {
             caps.setOnCheckedChangeListener((g, id) -> {
                 int v = Prefs.FPS_CAPS[id - 2000];
                 Prefs.fpsCap(act, game(), v);   // the running game's own cap from now on (the main screen's stays the default of the others)
-                Native.fpsCapSet(v);
-                note60(v == 60);
+                if (!Prefs.fixed60(game())) Native.fpsCapSet(v);
                 refresh();
             });
         }
         box.addView(caps);
+        if (Prefs.fixed60(game())) note(Tx.s(R.string.game_applies_at_the_next_start_3));
         if (Prefs.limited(game()) && Prefs.presentOnly(game()) || Prefs.ownRateCaps(act, game())) note(Prefs.PRESENT_ONLY_NOTE());   // fps_limit_present: the limit paces the presents only
         if (Prefs.fullSpeed(game())) {   // Full game speed at low frame rates: sead's controller at the measured rate, or late frames skipped (Game settings has the same), live in the host
             android.widget.CheckBox full = new android.widget.CheckBox(act);
@@ -1290,14 +1282,14 @@ final class SidePanel extends FrameLayout {
             fpsNow.setVisibility(other ? VISIBLE : GONE);
             if (other) fpsNow.setText(Tx.s(R.string.game_whole_frames, chosen, held));
         } else {
-            boolean has60 = Prefs.has60(game());   // 60 and the game's own 30 are always there: the change takes the next start (note60)
+            boolean fixed = Prefs.fixed60(game());   // its two rates are two starts
             for (int i = 0; i < Prefs.FPS_CAPS.length; i++) {
                 int v = Prefs.FPS_CAPS[i], bit = v == 15 ? 0 : v == 20 ? 1 : v == 30 ? 2 : 5;   // the host's bits: 15, 20, 30, (40, 45,) 60
-                caps.getChildAt(i).setEnabled(v == 0 || has60 && v >= 30 || cap >= 0 && (rates & 1 << bit) != 0);
+                caps.getChildAt(i).setEnabled(v == 0 || fixed && v == 60 || cap >= 0 && (rates & 1 << bit) != 0);
             }
             // No cap in this build, or a game that picks its own frame rate: no choices (they would do nothing), one line instead
             // (rates is 0 too until the game's main is loaded: only a game that presents, now > 0, is known to pick its own)
-            boolean own = cap >= 0 && rates == 0 && now > 0, none = cap < 0 || own && !has60;
+            boolean own = cap >= 0 && rates == 0 && now > 0, none = cap < 0 || own && !fixed;
             caps.setVisibility(none ? GONE : VISIBLE);
             if (cap >= 0 && now > 0) Prefs.ownRate(act, game(), own);   // its Game settings hide the cap too
             String s = cap < 0 ? Tx.s(R.string.game_this_build_has_no_frame)

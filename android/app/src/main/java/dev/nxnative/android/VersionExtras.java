@@ -23,10 +23,10 @@ final class VersionExtras {
         {"c3cf52bf2b05d7310884971b50bcccb8", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60 DM_FPS_HOLD=off"},   // Hyrule Warriors: Age of Calamity
         {"f5ab74b9d45f955de2dc91da8e039c57", "", "", "", "", "", "", "touch", "", "", ""},   // Taiko Risshiden V DX
         {"a6bd61cfb142e663f59f4d92b4ed0474", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // DRAGON QUEST III HD-2D Remake
-        {"df3766a2bb651a3e822828abf10b6f7b", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60"},   // DARK SOULS: REMASTERED
+        {"df3766a2bb651a3e822828abf10b6f7b", "", "", "", "", "", "", "", "", "", "main fixed DM_FPS_TARGET=60"},   // DARK SOULS: REMASTERED
         {"b337cdea2be300e638a0dfb74e9115a9", "", "", "", "", "", "", "", "", "", "DM_PRESENT_INTERVAL=display"},   // Monster Train 2
         {"9fe60a212cff9b9a3656ab63d4f882e5", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // OCTOPATH TRAVELER 0
-        {"89048449ba238c8cf565518b83bf02d3", "", "", "", "", "", "", "", "", "", "hand main DM_FPS_TARGET=60"},   // Fire Emblem: Three Houses
+        {"89048449ba238c8cf565518b83bf02d3", "", "", "", "", "", "", "", "", "", "hand main fixed DM_FPS_TARGET=60"},   // Fire Emblem: Three Houses
         {"3c10ec35c5ef4c3686b4053afb0e58e7", "", "", "", "", "", "", "", "", "", "main DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // NieR:Automata The End of YoRHa Edition
         {"d4b150b29a931cd381e2a30318fc299f", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // Persona 5 Royal
         {"84e182f72ee1da4f477804bd05b54c15", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60"},   // FINAL FANTASY RESONANCE
@@ -75,10 +75,11 @@ final class VersionExtras {
     final String fps60;          // the environment of a start at 60 fps where the game itself holds 30; empty: the version has none
     final boolean hand60;        // and that start is in handheld mode
     final boolean main60;        // and it needs a second main, made by the preparation (fps60Ready)
+    final boolean fixed60;       // whose patches hold 60 only: another rate is a start from the game's own main. The others change their rate while they run
     final boolean drs, measured;   // measured: the game steps its world by the frame rate it is told, so it can hold 45 and 40 fps (DM_SEAD_STEP=rate)
 
     private VersionExtras(String[] c) {
-        resolution = c[1]; drs = !c[2].isEmpty(); scenes = c[3]; variants = c[4]; measured = !c[6].isEmpty(); env = c[8]; cheats = c[9]; hand60 = c[10].startsWith("hand "); main60 = c[10].contains("main "); fps60 = c[10].substring(Math.max(0, c[10].indexOf("DM_")));
+        resolution = c[1]; drs = !c[2].isEmpty(); scenes = c[3]; variants = c[4]; measured = !c[6].isEmpty(); env = c[8]; cheats = c[9]; hand60 = c[10].startsWith("hand "); main60 = c[10].contains("main "); fixed60 = c[10].contains("fixed "); fps60 = c[10].substring(Math.max(0, c[10].indexOf("DM_")));
         inHand = c[7].equals("hand"); touch = c[7].equals("touch"); sizes = c[7].indexOf('/') > 0 ? c[7] : ""; window = c[7].indexOf('x') > 0 ? c[7] : "";
         int bar = c[5].indexOf('|');
         gates = bar < 0 ? "" : c[5].substring(0, bar);
@@ -101,12 +102,6 @@ final class VersionExtras {
         }
         return null;
     }
-
-    /**
-     * Whether a version with 60 fps of its own starts at 60: unless the player picked another rate, for this game (own) or for all of them. cap: the pick as stored, below 0
-     * without one. limits: the game's choices are frame limits (Prefs.ownRateCaps), where a stored 0 is 60 fps; elsewhere 0 is the game's own rate
-     */
-    static boolean starts60(boolean own, int cap, boolean limits) { return cap < 0 || cap == 60 || cap == 0 && own && limits; }
 
     /** Whether this version can start at 60 fps now: it needs no second main, or a pack of it holds that main (pack_android.py rewrite_fps60), made from the same file and by the same rewriter as the main it plays */
     boolean fps60Ready(File[] packs) {
