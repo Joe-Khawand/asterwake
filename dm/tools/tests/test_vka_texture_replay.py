@@ -455,7 +455,7 @@ typedef struct {
     int vbind,vtrack,vretry,gpu_owned,wbf_waiting,dcap,watch,refs;
     uint32_t vmin, bfloor, usage;
     struct { uint64_t layer_size; } L;
-    uint64_t va, bneed; void *rs; uint8_t *vmins;
+    uint64_t va, bneed, swap_fence; void *rs; uint8_t *vmins;
     void *mem, *vpool;
     nvn_texdesc d;
     vka_fmt f;
@@ -545,6 +545,8 @@ static unsigned common=2;
 #define dense_floor(d,l,b) (b)
 #define redirty_ids(i) (invalidations++)
 #define vka_rp_cb() VK_NULL_HANDLE
+#define vka_rp_prep_fence() 7
+#define vka_rp_fence() 9
 #define vka_up_on() 0
 #define vka_up_begin() VK_NULL_HANDLE
 #define vka_up_end() ((void)0)
@@ -614,12 +616,15 @@ int main(int argc,char **argv) {
         assert(im0.vretry && !im0.vmins && invalidations==4 && !notes);
         fail=0; sparse_refresh(&im0,(VkCommandBuffer)1,1);
         assert(!im0.vretry && im0.vmins && !im0.vmins[1] && invalidations==5 && notes==1);
+        assert(!im0.swap_fence);
         common=0; present[0]=present[1]=7; before=checks;
         gen++; sparse_refresh(&im0,(VkCommandBuffer)1,1);
+        assert(im0.swap_fence==7); // finer levels: the pool slots wait for the parts before this one
         assert(!im0.vmins && checks==before && invalidations==6 && g_tgen==6);
         common=2; im0.base=im0.bfloor=2; im0.bneed=100; im0.levels=1;
         present[1]=4; gen++;
         sparse_refresh(&im0,(VkCommandBuffer)1,1);
+        assert(!im0.swap_fence); // coarser ones are filled already
         assert(sparse_need(&im0)==100 && invalidations==7);
         present[0]=6; gen++;
         sparse_refresh(&im0,(VkCommandBuffer)1,1);
