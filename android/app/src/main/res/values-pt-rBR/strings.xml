@@ -521,7 +521,7 @@
     <string name="nx_try">Vale a pena testar o NX</string>
     <string name="nx_uncertain">Sem vantagem clara com o NX</string>
     <string name="nx_raw">Os dados do jogo já estão descompactados. O NX exigiria trabalho extra de decodificação.</string>
-    <string name="nx_big_file">Um arquivo compactado ocupa %1$d MiB após a descompactação. O NX pode carregar pequenas partes mais rápido.</string>
+    <string name="nx_big_file">Um arquivo compactado do jogo ocupa %1$d MiB após a descompactação. O NX pode carregar pequenas partes mais rápido.</string>
     <string name="nx_small">Apenas arquivos pequenos estão compactados. É improvável que o desempenho melhore.</string>
     <string name="nx_unavailable">Não foi possível verificar os arquivos do jogo. A origem foi mantida.</string>
     <string name="nx_only">Manter apenas NX</string>

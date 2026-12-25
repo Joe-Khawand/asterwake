@@ -1670,7 +1670,7 @@
     <string name="nx_try">NX könnte sich lohnen</string>
     <string name="nx_uncertain">Kein klarer Vorteil durch NX</string>
     <string name="nx_raw">Die Spieldaten sind bereits unkomprimiert. NX würde zusätzliche Dekodierung erfordern.</string>
-    <string name="nx_big_file">Eine Datei ist entpackt %1$d MiB groß. NX kann kleine Teile schneller laden.</string>
+    <string name="nx_big_file">Eine Datei im Spiel ist entpackt %1$d MiB groß. NX kann kleine Teile schneller laden.</string>
     <string name="nx_small">Nur kleine Dateien sind komprimiert. Ein Geschwindigkeitsvorteil ist unwahrscheinlich.</string>
     <string name="nx_unavailable">Die Dateien konnten nicht geprüft werden. Die Quelle bleibt unverändert.</string>
     <string name="nx_only">Nur NX behalten</string>

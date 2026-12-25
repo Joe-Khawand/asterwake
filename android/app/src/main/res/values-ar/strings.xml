@@ -1702,7 +1702,7 @@
     <string name="nx_try">يستحق NX التجربة</string>
     <string name="nx_uncertain">لا توجد ميزة واضحة لتنسيق NX</string>
     <string name="nx_raw">بيانات اللعبة غير مضغوطة بالفعل. سيتطلب NX فك ترميز إضافيًا.</string>
-    <string name="nx_big_file">يبلغ حجم أحد الملفات بعد فك الضغط %1$d ميبيبايت. قد يحمّل NX الأجزاء الصغيرة بشكل أسرع.</string>
+    <string name="nx_big_file">يبلغ حجم أحد الملفات داخل اللعبة بعد فك الضغط %1$d ميبيبايت. قد يحمّل NX الأجزاء الصغيرة بشكل أسرع.</string>
     <string name="nx_small">الملفات المضغوطة صغيرة فقط. من غير المرجح أن تزيد السرعة.</string>
     <string name="nx_unavailable">تعذر فحص ملفات اللعبة. لم يتغير المصدر.</string>
     <string name="nx_only">الاحتفاظ بملف NX فقط</string>

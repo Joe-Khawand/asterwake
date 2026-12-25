@@ -1686,7 +1686,7 @@
     <string name="nx_try">Warto wypróbować NX</string>
     <string name="nx_uncertain">Brak wyraźnej przewagi NX</string>
     <string name="nx_raw">Dane gry są już nieskompresowane. NX wymagałby dodatkowego dekodowania.</string>
-    <string name="nx_big_file">Plik po rozpakowaniu zajmuje %1$d MiB. NX może szybciej wczytywać małe fragmenty.</string>
+    <string name="nx_big_file">Jeden z plików gry po rozpakowaniu zajmuje %1$d MiB. NX może szybciej wczytywać małe fragmenty.</string>
     <string name="nx_small">Skompresowane są tylko małe pliki. Przyspieszenie jest mało prawdopodobne.</string>
     <string name="nx_unavailable">Nie udało się sprawdzić plików. Źródło nie uległo zmianie.</string>
     <string name="nx_only">Zachowaj tylko NX</string>

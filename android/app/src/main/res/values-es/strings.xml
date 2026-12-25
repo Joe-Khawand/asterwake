@@ -1678,7 +1678,7 @@
     <string name="nx_try">Vale la pena probar NX</string>
     <string name="nx_uncertain">NX no ofrece una ventaja clara</string>
     <string name="nx_raw">Los datos ya están sin comprimir. NX añadiría trabajo de decodificación.</string>
-    <string name="nx_big_file">Un archivo ocupa %1$d MiB al descomprimirse. NX podría cargar partes pequeñas más rápido.</string>
+    <string name="nx_big_file">Un archivo dentro del juego ocupa %1$d MiB al descomprimirse. NX podría cargar partes pequeñas más rápido.</string>
     <string name="nx_small">Solo hay archivos pequeños comprimidos. Es poco probable que mejore la velocidad.</string>
     <string name="nx_unavailable">No se pudieron comprobar los archivos. El origen no ha cambiado.</string>
     <string name="nx_only">Conservar solo NX</string>

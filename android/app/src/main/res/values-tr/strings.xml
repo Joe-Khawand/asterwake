@@ -1670,7 +1670,7 @@
     <string name="nx_try">NX denemeye değer</string>
     <string name="nx_uncertain">NX için belirgin bir avantaj yok</string>
     <string name="nx_raw">Oyun verileri zaten sıkıştırılmamış. NX ek kod çözme işlemi gerektirir.</string>
-    <string name="nx_big_file">Bir dosya açıldığında %1$d MiB yer kaplıyor. NX küçük bölümleri daha hızlı yükleyebilir.</string>
+    <string name="nx_big_file">Oyundaki bir dosya açıldığında %1$d MiB yer kaplıyor. NX küçük bölümleri daha hızlı yükleyebilir.</string>
     <string name="nx_small">Yalnızca küçük dosyalar sıkıştırılmış. Hız artışı beklenmiyor.</string>
     <string name="nx_unavailable">Dosyalar denetlenemedi. Kaynak değişmedi.</string>
     <string name="nx_only">Yalnızca NX’i tut</string>

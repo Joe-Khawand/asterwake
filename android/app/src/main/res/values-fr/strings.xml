@@ -1678,7 +1678,7 @@
     <string name="nx_try">NX mérite un essai</string>
     <string name="nx_uncertain">Aucun avantage évident pour NX</string>
     <string name="nx_raw">Les données sont déjà décompressées. NX ajouterait une étape de décodage.</string>
-    <string name="nx_big_file">Un fichier atteint %1$d Mio après décompression. NX peut accélérer les lectures partielles.</string>
+    <string name="nx_big_file">Un fichier du jeu atteint %1$d Mio après décompression. NX peut accélérer les lectures partielles.</string>
     <string name="nx_small">Seuls de petits fichiers sont compressés. Un gain de vitesse est peu probable.</string>
     <string name="nx_unavailable">Vérification impossible. La source reste inchangée.</string>
     <string name="nx_only">Garder uniquement NX</string>
