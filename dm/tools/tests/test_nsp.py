@@ -147,7 +147,7 @@ def build(kind, tid, version, game=None, extra=None, patch=False, wrong_id=False
         typ, ext = 0x80, struct.pack('<QII', tid + 0x800, 0, 0)
     else:
         add(nca([section(0, romfs(game))], tid + (1 if wrong_id else 0), 4), 2)
-        typ, ext = 0x82, struct.pack('<QI', TID, 0) + bytes(4)
+        typ, ext = 0x82, struct.pack('<QI', TID, 131072) + bytes(4)   # the game's version it asks for
     c = cnmt(tid, version, 0x81 if patch else typ, recs, ext)
     name = f'{"Application" if kind == "game" else "AddOnContent"}_{tid:016x}.cnmt'
     meta = nca([section(1, pfs0([(name, c)]))], tid, 1)

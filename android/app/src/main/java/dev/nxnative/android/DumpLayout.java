@@ -155,7 +155,7 @@ final class DumpLayout {
     static String updateName(File dump, Profile prof, long v) {
         String d = displayVersion(dump, 0, v);
         if (d == null && prof != null) d = prof.display(v);
-        return d == null ? "Update" : "Update " + d;
+        return d == null ? Words.s("update_name_plain", "Update") : Words.s("update_name", "Update %1$s", d);
     }
 
     /**
@@ -164,7 +164,6 @@ final class DumpLayout {
      */
     static List<Item> contents(File dump, Profile prof) {
         List<Item> out = new ArrayList<>();
-        java.util.Set<Long> supported = prof == null || prof.generated ? java.util.Set.of() : prof.buildMap().keySet();
         try {
             if (Nup.isNup(dump)) {
                 List<Nup> all = new ArrayList<>();
@@ -178,21 +177,20 @@ final class DumpLayout {
                                 : Words.s("home_edition_choose_edition", "Nintendo Switch 2 Edition");
                         out.add(new Item("base", title, p.titleIdHex()));
                     } else if (p.kind == Nup.PROGRAM) out.add(new Item("base", "Program " + (p.titleId & 0xff), p.titleIdHex()));
-                    else if (p.kind == Nup.BASE) out.add(new Item("base", "Base game", p.exefsDir == Nup.NONE ? "no game code of its own" : null));
+                    else if (p.kind == Nup.BASE) out.add(new Item("base", Words.s("prepare_base_game", "Base game"), p.exefsDir == Nup.NONE ? "no game code of its own" : null));
                     else if (p.kind == Nup.UPDATE)
-                        out.add(new Item("update", updateName(dump, prof, p.version), supported.contains(p.version)
-                                ? "a build this app supports" + (p.flags != 0 ? ", a whole game (packed from an update dump)" : "") : p.flags != 0 ? "a whole game (packed from an update dump)" : null));
+                        out.add(new Item("update", updateName(dump, prof, p.version), null));
                     else if (p.kind == Nup.ADDON) {
                         String name = null;
                         try { byte[] m = n.metaBlock(p); if (m != null) name = Nup.Meta.parse(m).title; } catch (IOException e) { /* no name */ }
                         String tid = p.titleIdHex();
-                        out.add(new Item("dlc", name != null ? name : "DLC " + tid, name != null ? tid : "add-on " + (p.titleId & 0xFFF)));
+                        out.add(new Item("dlc", name != null ? name : "DLC " + tid, name != null ? tid : null));
                     }
                 }
             } else {
                 for (long v : versions(dump))
-                    out.add(v == 0 ? new Item("base", "Base game", supported.contains(0L) ? "a build this app supports" : null)
-                            : new Item("update", updateName(dump, prof, v), supported.contains(v) ? "a build this app supports" : null));
+                    out.add(v == 0 ? new Item("base", Words.s("prepare_base_game", "Base game"), null)
+                            : new Item("update", updateName(dump, prof, v), null));
                 File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
                 if (dlc != null) {
                     java.util.Arrays.sort(dlc);
@@ -203,9 +201,9 @@ final class DumpLayout {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            out.add(new Item("problem", "Cannot be read", e.getMessage()));
+            out.add(new Item("problem", Words.s("state_unreadable", "Game file cannot be read"), e.getMessage()));
         }
-        if (out.stream().noneMatch(i -> i.kind.equals("dlc"))) out.add(new Item("dlc", "No DLC", null));
+        if (out.stream().noneMatch(i -> i.kind.equals("dlc"))) out.add(new Item("dlc", Words.s("dlc_none", "No DLC"), null));
         return out;
     }
 
@@ -739,8 +737,8 @@ final class DumpLayout {
         if (f.version < 0) {
             f.otherBuild = true;
             f.detail = "The dump holds " + describe(dump) + ".\n" + prof.supported();
-            return "This dump holds " + prof.name + " (" + Profile.versionName(have.get(have.size() - 1)) + "), not a build this app supports (it supports " + prof.supportedShort()
-                    + "). Dump that version, or Try anyway: parts of the picture are likely to be missing, or it may not start or crash.";
+            return "This file holds " + prof.name + " (" + Profile.versionName(have.get(have.size() - 1)) + "), not a version this app supports (it supports " + prof.supportedShort()
+                    + "). Add that version, or Try anyway: parts of the picture are likely to be missing, or it may not start or crash.";
         }
         long v = f.version;
         String where = nup ? fn + ":" + selector(dump, v, false) : name(v);

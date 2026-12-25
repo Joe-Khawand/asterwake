@@ -111,9 +111,8 @@
     <string name="home_games_added">추가된 게임</string>
     <string name="home_hide_defaults_for_all_games">모든 게임의 기본값 숨기기</string>
     <string name="home_import_save">세이브 가져오기</string>
-    <string name="home_prepare_newer">새 버전 준비</string>
+    <string name="home_prepare_newer">업데이트 준비</string>
     <string name="home_added_to_name">%1$s에 추가됨</string>
-    <string name="home_companion_added">%1$s 파일은 게임 옆에 업데이트와 DLC로 따로 남습니다. 다시 준비하기 전까지 게임은 준비된 버전으로 실행됩니다. 다시 준비하면 최신 버전의 코드를 만들고 이미 변환된 셰이더는 재사용합니다. 저장 데이터는 유지됩니다.</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, 쿼리 대기 없음</string>
     <string name="thor_driver_default">Turnip c5ef4bd · Asterwake, Adreno 6xx–8xx, 쿼리 대기 없음</string>
     <string name="home_lossless_dll_installed">Lossless.dll 설치됨</string>
@@ -542,15 +541,12 @@
     <string name="settings_turn_adb_control_on">‘컴퓨터로 제어’를 켤까요?</string>
     <string name="settings_turn_on">켜기</string>
     <string name="home_cannot_use_this_file">이 파일을 사용할 수 없음</string>
-    <string name="home_cannot_use_this_nsp">이 NSP를 사용할 수 없음</string>
     <string name="common_remove">삭제</string>
     <string name="home_no_pack_for_the_switch">아직 Switch 2 Edition용 팩이 없음</string>
     <string name="home_game_file_gone">게임 파일이 없어짐</string>
     <string name="home_no_pack_for_this_game">이 게임의 팩 없음</string>
     <string name="home_this_game_has_no_pack">이 게임에는 사용할 수 있는 팩이 없어요. 게임 페이지 › 파일 및 모드 › 폴더에서 선택하세요.</string>
     <string name="home_unsupported_game_version">지원하지 않는 게임 버전</string>
-    <string name="home_the_pack_cannot_start_this">이 팩으로는 게임을 시작할 수 없음</string>
-    <string name="home_n_nprepare_again_rewrites_the">"\n\n다시 준비하면 덤프에서 게임 코드를 다시 작성해요(몇 분 걸리며, 셰이더는 유지돼요)."</string>
     <string name="home_overlay">플레이 중 정보 표시</string>
     <string name="home_frame_generation">프레임 생성</string>
     <string name="home_no_log_yet">아직 로그가 없어요.</string>
@@ -583,7 +579,7 @@
     <string name="prepare_manage">관리</string>
     <string name="prepare_cannot_prepare_this_dump">이 덤프는 준비할 수 없음</string>
     <string name="prepare_preparing_is_not_finished">준비가 끝나지 않음</string>
-    <string name="prepare_update_the_pack">팩을 업데이트할까요?</string>
+    <string name="prepare_update_the_pack">이 게임을 업데이트할까요?</string>
     <string name="prepare_build_all_shaders_now">지금 모든 셰이더를 빌드할까요?</string>
     <string name="prepare_prepare_shaders">셰이더를 준비할까요?</string>
     <string name="prepare_this_pack_was_made_by">이 팩은 시뮬레이션 엔진으로 만든 임시 팩이라 게임을 시작하지 않아요. 팩과 라이브러리가 모두 갖춰져 있어서 플레이 버튼은 활성화돼요.</string>
@@ -605,7 +601,7 @@
         <item quantity="other">게임 %1$d개 확인 중…</item>
     </plurals>
     <string name="home_replace_name">%1$s을(를) 교체할까요?</string>
-    <string name="home_another_dump_message">목록에 %1$s의 다른 덤프가 있어요:%2$s\n\n대신 %3$s을(를) 사용할까요? 목록 항목만 바뀌고, 덤프, 팩, 세이브는 삭제되지 않아요.</string>
+    <string name="home_another_dump_message">%1$s은(는) 이미 다른 버전으로 목록에 있습니다:%2$s\n\n대신 %3$s을(를) 사용할까요? 목록만 바뀌며 파일이나 저장 데이터는 삭제되지 않습니다.</string>
     <string name="home_added_name">%1$s 추가됨.</string>
     <string name="home_remove_name">%1$s을(를) 제거할까요?</string>
     <string name="home_remove_copy_message">이 게임은 앱 저장 공간에 있는 복사본이에요(%1$s). 목록 항목만 제거하거나 복사본까지 삭제할 수 있어요(되돌릴 수 없으며, 원본 덤프, 팩, 세이브는 남아요).</string>
@@ -898,9 +894,9 @@
     <string name="prepare_or_finish_with_the_game">또는 게임 코드만으로 마칠 수도 있어요. 그러면 게임을 플레이하면서 셰이더를 빌드하고, 나중에 게임 페이지의 모두 빌드로 전체 세트를 만들 수 있어요.</string>
     <string name="prepare_finish_without_shaders">셰이더 없이 마치기</string>
     <string name="prepare_ready_to_play_it_builds">플레이 준비 완료. 플레이하는 동안 셰이더를 빌드해요.</string>
-    <string name="prepare_no_pack_yet_prepare_makes">아직 팩이 없어요. 준비를 누르면 덤프로 팩을 만들어요.</string>
-    <string name="prepare_the_pack_cannot_be_read">팩을 읽을 수 없어요. 준비를 누르면 다시 만들어요.</string>
-    <string name="prepare_the_pack_s_game_code">팩의 게임 코드가 완성되지 않았어요. 준비를 누르면 마무리해요(몇 분 걸리며, 셰이더는 유지돼요).</string>
+    <string name="prepare_no_pack_yet_prepare_makes">아직 준비되지 않았습니다. 준비를 누르면 게임 파일로 준비합니다.</string>
+    <string name="prepare_the_pack_cannot_be_read">이 게임용으로 준비한 데이터를 읽을 수 없습니다. 준비를 누르면 다시 만듭니다.</string>
+    <string name="prepare_the_pack_s_game_code">이 게임의 업데이트가 도중에 멈췄습니다. 준비를 누르면 몇 분 안에 끝납니다. 셰이더는 유지됩니다.</string>
     <string name="prepare_preparing_was_not_finished_tap">준비가 끝나지 않았어요. 계속을 탭하면 멈춘 곳부터 이어서 진행해요.</string>
     <string name="game_the_base_game_version_0">기본 게임, 버전 0</string>
     <string name="game_the_base_game">기본 게임</string>
@@ -949,8 +945,8 @@
     <string name="prepare_build_all_on_the_game">게임 페이지의 모두 빌드를 누르면 지금 전체 세트를 만들어요.</string>
     <string name="prepare_this_game_s_file_is">이 게임 파일은 휴대폰에서 준비할 수 없는 형식이라 전체 세트를 컴퓨터에서 만들어야 해요. 컴퓨터에서 빌드한 뒤(scripts/pack_android.py) 라이브러리 가져오기로 추가하세요.</string>
     <string name="prepare_build_all_makes_the_whole">모두 빌드를 누르면 지금 전체 세트를 만드는데, 시간이 걸리니 휴대폰을 충전기에 연결해 두세요.</string>
-    <string name="prepare_the_pack_has_no_shaders">팩에 이 앱 버전용 셰이더가 없어요.</string>
-    <string name="prepare_the_pack_s_shaders_were">팩의 셰이더가 이 앱 버전과 다른 셰이더 테이블로 만들어져서 다시 만들어야 해요.</string>
+    <string name="prepare_the_pack_has_no_shaders">이 게임에는 이 앱 버전용 셰이더가 아직 없습니다.</string>
+    <string name="prepare_the_pack_s_shaders_were">앱이 업데이트되어 이 게임의 셰이더를 다시 만들어야 합니다.</string>
     <string name="prepare_the_game_page_performance_advanced">게임 페이지 › 성능 › 고급 › 추가 환경 변수</string>
     <string name="prepare_the_game_page_performance_advanced_2">게임 페이지 › 성능 › 고급 › 플레이 중 셰이더 빌드</string>
     <string name="err_it_closed_without_saying_why">이유 없이 종료됐어요.</string>
@@ -1030,8 +1026,6 @@
     <string name="home_ready_shader_update_paused">지금 플레이할 수 있습니다 · 셰이더 업데이트 일시 중지됨</string>
     <string name="home_preparing_not_finished">준비가 끝나지 않음: 계속하면 플레이 가능</string>
     <string name="home_needs_preparing">플레이하기 전에 준비 필요</string>
-    <string name="home_no_pack">팩 없음</string>
-    <string name="home_pack_unfinished">팩 미완성</string>
     <plurals name="game_n_built_while_you_play">
         <item quantity="other">플레이 중 %1$,d개 빌드됨</item>
     </plurals>
@@ -1054,7 +1048,6 @@
     <string name="home_default">기본값</string>
     <string name="home_this_game_has_no_pack_2">이 게임에는 아직 사용할 수 있는 팩이 없어요.</string>
     <string name="home_no_usable_pack">사용할 수 있는 팩 없음</string>
-    <string name="home_the_pack_is_for_another">팩이 이 게임의 다른 업데이트용이에요. 다시 준비하면 게임 코드를 다시 작성해요(몇 분 걸리며, 셰이더는 유지돼요).</string>
     <string name="home_unsupported_version_parts_of_the">지원하지 않는 버전: 화면 일부가 빠지거나 시작되지 않을 수 있어요. 플레이 전에 먼저 물어봐요.</string>
     <string name="home_this_game_has_no_pack_3">이 게임에 맞는 팩이 없고, 준비를 시작할 수 있는 덤프도 아니에요. 게임 페이지 › 파일 및 모드 › 폴더에서 팩을 선택하거나, 파일 및 모드 › 팩 가져오기…로 다른 곳에서 만든 팩을 가져오세요.</string>
     <string name="game_16_9_as_shipped">16:9(기본)</string>
@@ -1163,7 +1156,7 @@
     <string name="game_clarity_clearest">가장 선명</string>
     <string name="game_clarity_may_flicker">" (전투 중 깜빡일 수 있음)"</string>
     <string name="home_added_list">추가됨: %1$s.</string>
-    <string name="home_needs_prepare_list">준비 필요: %1$s. 맞는 팩을 찾지 못했어요. 카드의 준비를 누르면 이 휴대폰에서 팩을 만들어요(한 번에 게임 하나씩).</string>
+    <string name="home_needs_prepare_list">준비할 수 있음: %1$s. 게임을 열고 준비를 누르세요(한 번에 한 게임씩).</string>
     <string name="home_not_in_version_list">이 앱 버전에는 없음: %1$s. 이 게임이 포함된 빌드를 설치하세요(설정 › 정보에서 이 빌드에 포함된 게임을 볼 수 있어요).</string>
     <string name="home_no_pack_found_list">팩을 찾지 못함: %1$s. 따로 추가해서 팩 폴더를 선택하세요.</string>
     <string name="home_not_added_list">추가되지 않음: %1$s</string>
@@ -1301,14 +1294,7 @@
     <string name="game_starting_shader_build">셰이더 빌드 시작 중(</string>
     <string name="game_u00b7_next_try_in">") · 다음 시도까지 "</string>
     <string name="game_shader_build_waiting">셰이더 빌드 대기 중(</string>
-    <string name="err_a_version_this_app_does">")용이지만, 이 앱이 지원하지 않는 버전이에요(지원 버전: "</string>
-    <string name="err_the_pack_is_for">"이 팩의 대상: "</string>
-    <string name="err_its_code_would_crash_with">"). 이 코드로는 이 게임이 충돌해요. 다시 준비하면 이 덤프로 게임 코드를 다시 작성해요(몇 분 걸리며, 셰이더는 유지돼요).\n\n다른 빌드 ID: "</string>
-    <string name="err_than_the_one_in_the">"…), 게임 쪽과 달라요: "</string>
-    <string name="err_the_pack_was_made_from">"이 팩은 다른 빌드로 만들어졌어요: "</string>
     <string name="err_cannot_be_read_2">"을(를) 읽을 수 없음: "</string>
-    <string name="err_pick_the_dump_that_has">. 해당 업데이트가 있는 덤프를 선택하거나, 이 덤프로 다시 준비하세요.</string>
-    <string name="err_but_the_game">", 하지만 게임 "</string>
     <string name="err_is_read_from_a_dump">은(는) 덤프 폴더에서 읽어요</string>
     <string name="err_a_nup_holds_program_0">".nup에는 프로그램 0만 들어 있어요. 이 팩의 "</string>
     <string name="ready_on_in_env_txt">"env.txt에서 켜짐: "</string>
@@ -1413,7 +1399,7 @@
     <string name="prepare_in_the_background">, 백그라운드에서 진행).</string>
     <string name="prepare_rewriting_the_game_s_code_2">게임 코드를 다시 작성하고(몇 분) 덤프의 셰이더를 변환하는 중(</string>
     <string name="prepare_rewriting_the_game_s_code_3">"게임 코드를 다시 작성하는 중(몇 분). "</string>
-    <string name="prepare_the_pack_s_game_code_2">"팩의 게임 코드가 이 앱이 아닌 다른 도구로 만들어졌어요.\n\n"</string>
+    <string name="prepare_the_pack_s_game_code_2">"앱이 업데이트되어 이 게임의 코드를 다시 만들어야 합니다.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\n멈춘 곳부터 이어서 진행해요."</string>
     <string name="prepare_translating_shaders_from_your_dump">덤프의 셰이더 변환 중(</string>
     <string name="ready_whether_this_gpu_has_what">): 이 GPU가 게임에 필요한 기능을 갖췄는지 알 수 없어요.</string>
@@ -1509,17 +1495,13 @@
     <string name="building_pipelines">파이프라인 생성 · %1$s</string>
     <string name="building_libraries">셰이더 라이브러리 생성 · %1$s</string>
     <string name="compiling_shaders">셰이더 컴파일 · %1$s</string>
-    <string name="prepare_generated_split_missing">이 빌드는 셰이더 전체 검사가 필요해요. 가져온 덤프에서 이 빌드를 준비하세요.</string>
+    <string name="prepare_generated_split_missing">이 버전의 준비가 끝나지 않았습니다. 게임을 다시 준비하세요.</string>
     <string name="prepare_gpu">GPU 준비 중</string>
     <string name="prepare_gpu_handoff">게임 시작 중 · GPU 캐시를 사용할 수 있을 때까지 기다리는 중</string>
     <string name="prepare_gpu_wait_game">게임을 종료하면 GPU 준비가 이어져요</string>
     <string name="prepare_wait_play">게임이 실행 중이에요. 게임을 종료하면 준비가 자동으로 이어져요</string>
     <string name="prepare_gpu_failed">선택 사항인 GPU 준비가 완료되지 않았어요. 지금 플레이하거나 준비를 다시 시도할 수 있어요.</string>
-    <string name="err_imported_pack_mismatch">이 팩은 가져온 버전 또는 해당 모듈과 일치하지 않아요. 이 덤프를 다시 준비하세요.</string>
-    <string name="prepare_imported_changed">가져온 빌드가 변경되었어요. 이 덤프를 다시 추가하세요.</string>
-    <string name="prepare_imported_profile_missing">가져온 빌드의 프로필이 없어요. 이 덤프를 다시 추가하세요.</string>
-    <string name="prepare_imported_full_required">이 빌드에는 전체 준비가 필요해요.</string>
-    <string name="prepare_imported_rewrite_profile_missing">코드를 다시 쓰는 과정에서 이 빌드용으로 생성한 프로필을 내보내지 못했어요.</string>
+    <string name="prepare_imported_changed">게임 파일이 바뀌었습니다. 다시 추가하세요.</string>
     <string name="prepare_imported_incomplete_shader_scan">검사한 셰이더 입력 데이터가 모두 출력되지 않았어요.</string>
     <string name="prepare_incomplete">이 게임은 불완전한 상태로 시작됩니다. 읽지 못한 파일: %1$d (해당 셰이더는 플레이하는 동안 만들어질 수 있습니다). 변환하지 못한 셰이더: %2$d (앱이 업데이트될 때까지 빠져 있습니다). 화면의 일부가 보이지 않을 수 있습니다.</string>
     <string name="compute_cache_report">프레임 렌더링 중 생성한 컴퓨트 파이프라인 · 캐시 적중 %1$s개 · 캐시 미적중 %2$s개 · 결과 미확인 %3$s개 · 이미지 변형 %4$s개 · 생성 시간 %5$sms · 생성 실패 %6$s개</string>
@@ -1571,7 +1553,7 @@
     <string name="home_decrypt_failed">이 NSP 파일을 복호화할 수 없습니다. %1$s</string>
     <string name="home_import_keys_file">prod.keys 또는 title.keys 가져오기</string>
     <string name="home_pick_base_dump">기본 게임 덤프 선택</string>
-    <string name="home_update_needs_base">이 파일은 %1$s의 업데이트예요. 기본 게임 파일을 선택하세요. 앱이 두 파일을 하나의 NUP로 합친 뒤 게임을 다시 준비해요. 저장 데이터는 그대로예요.</string>
+    <string name="home_update_needs_base">%1$s의 업데이트입니다. 이제 게임 자체의 파일을 선택하세요. 앱이 둘을 합친 다음 업데이트를 포함해 게임을 준비합니다. 저장 데이터는 유지됩니다.</string>
     <string name="home_key_file_failed">키 파일을 가져올 수 없습니다. %1$s</string>
     <string name="home_key_file_saved">키 파일을 가져왔습니다.</string>
     <string name="home_pick_dump_archive">게임의 NUP, NSP, XCI, NSZ 또는 XCZ 파일을 선택하세요. 업데이트 파일도 돼요. 그러면 앱이 기본 게임 파일을 요청해요.</string>
@@ -1842,4 +1824,26 @@
     <string name="game_memory_notice">메모리 알림</string>
     <string name="game_memory_notice_hidden">숨김</string>
     <string name="game_memory_notice_show">탭하면 이 게임을 시작하기 전에 다시 표시합니다</string>
+    <string name="state_other_version">이 버전으로 다시 준비</string>
+    <string name="state_unreadable">게임 파일을 읽을 수 없음</string>
+    <string name="state_other_data">다른 버전의 게임 데이터</string>
+    <string name="err_version_gone">%1$s은(는) “%2$s”(으)로 준비되었지만 파일에 그 버전이 더 이상 없습니다. 그 버전을 다시 추가하거나, 다시 준비를 눌러 파일에 있는 버전을 플레이하세요.</string>
+    <string name="err_other_version">%1$s은(는) 지금 파일에 있는 것과 다른 버전으로 준비되었습니다. 다시 준비를 누르세요. 몇 분 걸리며 저장 데이터는 유지됩니다.</string>
+    <string name="err_version_unsupported">%1$s은(는) “%2$s”(으)로 준비되었습니다. 이 앱은 %3$s만 지원합니다.</string>
+    <string name="err_being_updated">%1$s을(를) 업데이트하는 중입니다. 몇 분 후에 준비됩니다.</string>
+    <string name="update_name_plain">업데이트</string>
+    <string name="update_name">업데이트 %1$s</string>
+    <string name="dlc_none">DLC 없음</string>
+    <string name="dlc_no_game">이 파일에는 DLC만 있습니다. 먼저 게임을 추가한 다음 이 파일을 다시 추가하세요.</string>
+    <string name="update_part">이 파일에는 업데이트의 일부만 있어 사용할 수 없습니다. 전체 업데이트를 추가하세요.</string>
+    <string name="update_wrong_game">그 파일은 이 업데이트의 게임이 아닙니다. 이 업데이트는 %1$s용입니다. 그 게임의 파일을 선택하세요.</string>
+    <string name="game_with_id">목록에 없는 게임(%1$s)</string>
+    <string name="dlc_other_folder">%1$s의 DLC이지만 게임 파일이 다른 폴더에 있습니다. 두 파일을 같은 폴더에 넣고 이 파일을 다시 추가하세요.</string>
+    <string name="update_added">%2$s을(를) %1$s에 추가했습니다. 원할 때 준비하세요. 끝날 때까지 지금 버전을 플레이할 수 있습니다. 저장 데이터는 유지됩니다.</string>
+    <string name="update_added_first">%2$s을(를) %1$s에 추가했습니다. 함께 준비됩니다.</string>
+    <string name="update_not_newer">%1$s은(는) 이미 이 업데이트나 더 새로운 업데이트를 사용하므로 바뀌는 것이 없습니다.</string>
+    <string name="dlc_added">%1$s에 이 DLC가 추가되었습니다. 다음에 시작하면 게임에 들어 있습니다. 저장 데이터는 유지됩니다.</string>
+    <string name="dlc_needs_update">%1$s의 이 DLC에는 더 새로운 게임 업데이트가 필요합니다. 그 업데이트를 추가하고 준비하면 DLC를 쓸 수 있습니다.</string>
+    <string name="dlc_needs_prepare">%1$s의 이 DLC에는 이미 추가했지만 아직 준비하지 않은 업데이트가 필요합니다. 사용하려면 업데이트를 준비하세요.</string>
+    <string name="prepare_sheet">앱이 게임 코드를 변환하고(몇 분) 셰이더를 백그라운드에서 번역합니다. 충전 중에 하는 것이 좋습니다. 언제든지 일시 중지할 수 있습니다.\n\n약 1.5GB의 여유 공간이 필요합니다(현재 %1$sGB).</string>
 </resources>

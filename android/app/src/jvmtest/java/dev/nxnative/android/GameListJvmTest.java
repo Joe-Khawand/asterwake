@@ -146,7 +146,7 @@ public final class GameListJvmTest {
                 } else if (folder == updOnly) {
                     check(vs.equals(List.of(65537L)) && Pack.isDump(d), tag + ": update only " + vs);
                     // said plainly (no build IDs in the main text: they are in detail, for Details), and Try anyway can take it
-                    check(f.error != null && f.version < 0 && f.otherBuild && f.error.contains("not a build this app supports (it supports 1.8.0)") && f.error.contains("update 65537")
+                    check(f.error != null && f.version < 0 && f.otherBuild && f.error.contains("not a version this app supports (it supports 1.8.0)") && f.error.contains("update 65537")
                             && !f.error.contains(id(12).substring(0, 16)) && f.detail.contains("update 65537 (main " + id(12).substring(0, 16))
                             && f.detail.contains("1.8.0 (the base game, version 0, main " + id(11).substring(0, 16)), tag + ": another version, said plainly: " + f.error + " | " + f.detail);
                     DumpLayout.Found any = DumpLayout.find(d, true);
@@ -242,7 +242,7 @@ public final class GameListJvmTest {
                 BuildCheck.Result r = BuildCheck.build(v0, d);
                 check(!r.ok() && (r.kind == BuildCheck.Kind.OTHER_BUILD || r.kind == BuildCheck.Kind.MISSING), tag + ": refused: " + r.kind + " " + r.detail);
                 DumpLayout.Found f = DumpLayout.find(d);
-                check(f.error != null && f.error.contains("not a build this app supports") && f.version < 0, tag + ": Prepare refuses: " + f.error);
+                check(f.error != null && f.error.contains("not a version this app supports") && f.version < 0, tag + ": Prepare refuses: " + f.error);
             }
         }
         // the same main under another number but another sdk: another build, refused
@@ -419,6 +419,7 @@ public final class GameListJvmTest {
         if (a.length > 0 && a[0].equals("real")) { real(a); return; }
         File repo = new File(a[0]), run = new File(a[1]);
         String python = a[2];
+        partText();
         buildCheck(repo, run, python);
         layouts(repo, run, python);
         romfsChecks(repo, run, python);
@@ -611,7 +612,18 @@ public final class GameListJvmTest {
         write(new File(upd, "exefs/main.npdm"), meta);
         DumpLayout.Found update = DumpLayout.find(dump);
         check(update.error == null && update.version == 65536 && !update.profile.buildKey.equals(initial.profile.buildKey), "update uses its own profile");
-        check(!BuildCheck.build(pack, dump).ok() && BuildCheck.build(pack, nup).ok(), "older pack still matches the older dump only");
+        // An update beside or in the game's file: the version the pack was made from plays on, and the update is offered until its own pack is the one played
+        check(BuildCheck.build(pack, dump).ok() && BuildCheck.build(pack, nup).ok(), "an added update does not stop the prepared version: " + BuildCheck.build(pack, dump).message);
+        check(BuildCheck.update(pack, dump) == 65536 && BuildCheck.update(pack, nup) == -1 && BuildCheck.played(pack, dump) == 0, "the update waits: " + BuildCheck.update(pack, dump));
+        check(BuildCheck.versionText(dump, Profile.of(tid), 0).equals("the base game"), "the base game in words");
+        write(new File(base, "exefs/main"), nso(77, 512));
+        check(BuildCheck.build(pack, dump).kind == BuildCheck.Kind.OTHER_BUILD, "other code in the version it plays is refused");
+        write(new File(base, "exefs/main"), nso(16, 512));
+        Files.move(new File(base, "exefs").toPath(), new File(base, "gone").toPath());
+        BuildCheck.Result gone = BuildCheck.build(pack, dump);
+        check(!gone.ok(), "a file without the version it plays is refused");
+        Files.move(new File(base, "gone").toPath(), new File(base, "exefs").toPath());
+        check(BuildCheck.build(pack, dump).ok(), "and plays again when it is back");
         check(update.profile.shaderInputs.isEmpty() && Profile.forBuild(tid, initial.profile.buildKey).shaderTotal == 3, "different versions cannot borrow inputs");
         write(new File(upd, "exefs/sdk"), nso(21, 512));
         DumpLayout.Found changed = DumpLayout.find(dump);
@@ -671,12 +683,28 @@ public final class GameListJvmTest {
         return b.array();
     }
 
+    /** What an added update or DLC says, case by case (PartText) */
+    static void partText() {
+        String[] said = {
+            PartText.added("Game", "Update 1.2", 131072, 0, 0, 131072), PartText.added("Game", "Update 1.2", 131072, 0, -1, 131072),
+            PartText.added("Game", "Update 1.1", 65536, 0, 131072, 131072), PartText.added("Game", null, -1, 131072, 0, 0),
+            PartText.added("Game", null, -1, 131072, 0, 131072), PartText.added("Game", null, -1, 65536, 65536, 131072), PartText.added("Game", null, -1, 131072, -1, 131072)};
+        String[] want = {"Prepare it when you like", "prepared together", "nothing changes", "needs a newer update", "not prepared yet", "now has this DLC", "now has this DLC"};
+        boolean[] offer = {true, true, false, false, true, false, false};
+        long[][] a = {{131072, 0, 0, 131072}, {131072, 0, -1, 131072}, {65536, 0, 131072, 131072}, {-1, 131072, 0, 0}, {-1, 131072, 0, 131072}, {-1, 65536, 65536, 131072}, {-1, 131072, -1, 131072}};
+        for (int i = 0; i < want.length; i++) {
+            check(said[i].contains(want[i]) && said[i].contains("Game"), i + ": " + said[i]);
+            check(PartText.offers(a[i][0], a[i][1], a[i][2], a[i][3]) == offer[i], i + ": offers");
+        }
+        check(said[0].startsWith("Update 1.2 was added to Game."), said[0]);
+    }
+
     static void buildCheck(File repo, File run, String python) throws Exception {
         File d1 = dump(new File(run, "Game"), 2), d2 = dump(new File(run, "GameOther"), 9);
         File n1 = nup(repo, d1, new File(run, "Game.nup"), python), n2 = nup(repo, d2, new File(run, "GameOther.nup"), python);
         Pack p = pack(new File(run, "pack"), FIX_TID, "65536", "main=" + id(2), "sdk=" + id(3));
 
-        // The pack fits the folder and the .nup made from it (the card's "Pack is for another build" for a .nup game)
+        // The pack fits the folder and the .nup made from it (the card's "Prepare again for this version" for a .nup game)
         check(BuildCheck.build(p, d1).ok(), "folder: " + BuildCheck.build(p, d1).detail);
         BuildCheck.Result r = BuildCheck.build(p, n1);
         check(r.ok(), ".nup: " + r.kind + " " + r.detail);
@@ -685,9 +713,9 @@ public final class GameListJvmTest {
         // Another build: the kind, the label, and every module that differs with both IDs in the detail
         r = BuildCheck.build(p, n2);
         check(r.kind == BuildCheck.Kind.OTHER_BUILD, "other build: " + r.kind);
-        check("Pack is for another build".equals(r.label()), r.label());
+        check("Prepare again for this version".equals(r.label()), r.label());
         check(r.detail.contains("main: pack " + id(2).substring(0, 16)) && r.detail.contains("game " + id(9).substring(0, 16)) && !r.detail.contains("sdk"), r.detail);
-        check(r.message.contains("Build IDs that differ: main"), r.message);
+        check(r.message.split("\n\n")[0].endsWith("saves stay.") && r.message.contains("main: pack "), r.message);
         Pack both = pack(new File(run, "pack2"), FIX_TID, "65536", "main=" + id(4), "sdk=" + id(5));
         r = BuildCheck.build(both, d1);
         check(r.kind == BuildCheck.Kind.OTHER_BUILD && r.detail.contains("main: pack " + id(4).substring(0, 16)) && r.detail.contains("sdk: pack " + id(5).substring(0, 16)) && r.detail.contains("updates/65536/exefs/sdk"), r.detail);

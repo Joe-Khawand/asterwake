@@ -218,9 +218,9 @@ final class PrepareText {
      */
     static String needsPreparing(boolean packThere, boolean unfinished, boolean jobStopped) {
         if (jobStopped) return Words.s("prepare_preparing_was_not_finished_tap", "Preparing was not finished. Tap Continue to go on where it stopped.");
-        if (unfinished) return Words.s("prepare_the_pack_s_game_code", "The pack's game code was left unfinished. Prepare finishes it (a few minutes; shaders are kept).");
-        if (packThere) return Words.s("prepare_the_pack_cannot_be_read", "The pack cannot be read. Prepare makes it again.");
-        return Words.s("prepare_no_pack_yet_prepare_makes", "No pack yet. Prepare makes one from your dump.");
+        if (unfinished) return Words.s("prepare_the_pack_s_game_code", "An update of this game stopped part way. Prepare finishes it in a few minutes; its shaders are kept.");
+        if (packThere) return Words.s("prepare_the_pack_cannot_be_read", "What was prepared for this game cannot be read. Prepare makes it again.");
+        return Words.s("prepare_no_pack_yet_prepare_makes", "Not prepared yet. Prepare does it from your game file.");
     }
 
     /** vk_android_build.py open_packs under Try anyway (DMSH_VK_REQUIRE_ALL=0): "[RED] <n> of the <m> shaders to build are not in the package …" */

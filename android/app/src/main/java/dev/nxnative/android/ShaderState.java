@@ -38,8 +38,8 @@ final class ShaderState {
      * for the whole set ("about 9-40 minutes", ShaderLibs.minutesText)
      */
     static String neededText(Off off, boolean otherInputs, boolean dump, int delta, int total, String minutes) {
-        StringBuilder s = new StringBuilder(otherInputs ? Words.s("prepare_the_pack_s_shaders_were", "The pack's shaders were made from other shader tables than this app version's, so they need making again.")
-                : Words.s("prepare_the_pack_has_no_shaders", "The pack has no shaders for this app version."));
+        StringBuilder s = new StringBuilder(otherInputs ? Words.s("prepare_the_pack_s_shaders_were", "The app was updated, and this game's shaders need making again.")
+                : Words.s("prepare_the_pack_has_no_shaders", "This game has no shaders for this app version yet."));
         if (!otherInputs) switch (off) {
             case SWITCH: s.append(" Shaders while playing is off for this game, so it waits for them. Turn it on (" + SWITCH_PATH() + Words.s("prepare_to_play_now_and_build", ") to play now and build them as you play.")); break;
             case ENV: s.append(" The line DM_VK_LAYER=0 in " + ENV_PATH() + Words.s("prepare_turns_off_building_them_while", " turns off building them while you play. Remove it to play now and build them as you play.")); break;

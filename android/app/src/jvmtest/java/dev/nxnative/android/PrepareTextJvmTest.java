@@ -195,7 +195,7 @@ public final class PrepareTextJvmTest {
         check(PrepareText.needsPreparing(false, false, true).contains("Continue"), "a stopped Prepare continues");
         check(PrepareText.needsPreparing(true, true, false).contains("unfinished"), "unfinished code");
         check(PrepareText.needsPreparing(true, false, false).contains("cannot be read"), "unreadable pack");
-        check(PrepareText.needsPreparing(false, false, false).startsWith("No pack yet"), "no pack");
+        check(PrepareText.needsPreparing(false, false, false).startsWith("Not prepared yet"), "no pack");
 
         // An optional shader build (ShaderState.need): recommended, with the time and the charger, and the player told the game plays now
         String rec = PrepareText.recommendText("about 9-40 minutes", true);

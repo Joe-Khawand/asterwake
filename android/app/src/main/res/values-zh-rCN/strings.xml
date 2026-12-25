@@ -111,9 +111,8 @@
     <string name="home_games_added">已添加的游戏</string>
     <string name="home_hide_defaults_for_all_games">隐藏所有游戏的默认设置</string>
     <string name="home_import_save">导入存档</string>
-    <string name="home_prepare_newer">准备较新版本</string>
+    <string name="home_prepare_newer">准备更新</string>
     <string name="home_added_to_name">已添加到 %1$s</string>
-    <string name="home_companion_added">%1$s 作为游戏的更新和 DLC，以独立文件保留在游戏旁边。重新准备之前，游戏运行已准备好的版本；重新准备会构建最新版本的代码，并复用已转换的着色器。存档保留。</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake，不等待查询</string>
     <string name="thor_driver_default">Turnip c5ef4bd · Asterwake，Adreno 6xx–8xx，不等待查询</string>
     <string name="home_lossless_dll_installed">已安装 Lossless.dll</string>
@@ -542,15 +541,12 @@
     <string name="settings_turn_adb_control_on">开启“用电脑控制”？</string>
     <string name="settings_turn_on">开启</string>
     <string name="home_cannot_use_this_file">无法使用此文件</string>
-    <string name="home_cannot_use_this_nsp">无法使用此 NSP</string>
     <string name="common_remove">移除</string>
     <string name="home_no_pack_for_the_switch">尚无 Switch 2 Edition 的游戏包</string>
     <string name="home_game_file_gone">游戏文件已丢失</string>
     <string name="home_no_pack_for_this_game">此游戏没有游戏包</string>
     <string name="home_this_game_has_no_pack">此游戏没有可用的游戏包。可在游戏页面 › 文件与模组 › 文件夹中选择一个。</string>
     <string name="home_unsupported_game_version">不支持的游戏版本</string>
-    <string name="home_the_pack_cannot_start_this">该游戏包无法启动此游戏</string>
-    <string name="home_n_nprepare_again_rewrites_the">"\n\n“重新准备”会根据你的转储重写游戏代码（需要几分钟；着色器会保留）。"</string>
     <string name="home_overlay">游戏时显示数据</string>
     <string name="home_frame_generation">插帧</string>
     <string name="home_no_log_yet">暂无日志。</string>
@@ -583,7 +579,7 @@
     <string name="prepare_manage">管理</string>
     <string name="prepare_cannot_prepare_this_dump">无法准备此转储</string>
     <string name="prepare_preparing_is_not_finished">准备尚未完成</string>
-    <string name="prepare_update_the_pack">更新游戏包？</string>
+    <string name="prepare_update_the_pack">更新此游戏？</string>
     <string name="prepare_build_all_shaders_now">现在生成所有着色器？</string>
     <string name="prepare_prepare_shaders">准备着色器？</string>
     <string name="prepare_this_pack_was_made_by">此游戏包由模拟引擎生成：它只是占位内容，因此不会启动游戏。因为游戏包及其库已完整，所以“开始游戏”可用。</string>
@@ -605,7 +601,7 @@
         <item quantity="other">正在检查 %1$d 个游戏…</item>
     </plurals>
     <string name="home_replace_name">替换 %1$s？</string>
-    <string name="home_another_dump_message">你的列表中已有 %1$s 的另一个转储：%2$s\n\n改用 %3$s 吗？只会更改列表条目：不会删除任何转储、游戏包或存档。</string>
+    <string name="home_another_dump_message">%1$s 已以其他版本在列表中：%2$s\n\n改用 %3$s 吗？只有列表会改变：不会删除任何文件或存档。</string>
     <string name="home_added_name">已添加 %1$s。</string>
     <string name="home_remove_name">移除 %1$s？</string>
     <string name="home_remove_copy_message">此游戏是应用存储中的副本（%1$s）。可以只移除列表条目，也可以同时删除副本（无法撤销；你的原始转储、游戏包和存档会保留）。</string>
@@ -898,9 +894,9 @@
     <string name="prepare_or_finish_with_the_game">或者只完成游戏代码：游戏随后可以直接游玩，并在游玩时生成着色器；之后可在其页面用“全部生成”生成整套。</string>
     <string name="prepare_finish_without_shaders">不含着色器直接完成</string>
     <string name="prepare_ready_to_play_it_builds">可以开始游戏。游玩时会生成着色器。</string>
-    <string name="prepare_no_pack_yet_prepare_makes">还没有游戏包。“准备”会根据你的转储生成一个。</string>
-    <string name="prepare_the_pack_cannot_be_read">无法读取游戏包。“准备”会重新生成。</string>
-    <string name="prepare_the_pack_s_game_code">游戏包中的游戏代码尚未完成。“准备”会完成它（需要几分钟；着色器会保留）。</string>
+    <string name="prepare_no_pack_yet_prepare_makes">尚未准备。点按“准备”会用你的游戏文件进行准备。</string>
+    <string name="prepare_the_pack_cannot_be_read">无法读取为此游戏准备的内容。点按“准备”会重新生成。</string>
+    <string name="prepare_the_pack_s_game_code">此游戏的更新中途停止了。点按“准备”可在几分钟内完成；着色器会保留。</string>
     <string name="prepare_preparing_was_not_finished_tap">准备尚未完成。点按“继续”，从中断处接着进行。</string>
     <string name="game_the_base_game_version_0">基础游戏，版本 0</string>
     <string name="game_the_base_game">基础游戏</string>
@@ -949,8 +945,8 @@
     <string name="prepare_build_all_on_the_game">游戏页面上的“全部生成”会现在生成整套着色器。</string>
     <string name="prepare_this_game_s_file_is">此游戏的文件不是手机能够准备的类型，因此整套着色器需要在电脑上生成（scripts/pack_android.py），再用“导入库”添加。</string>
     <string name="prepare_build_all_makes_the_whole">“全部生成”会现在生成整套着色器，需要一段时间：请保持手机充电。</string>
-    <string name="prepare_the_pack_has_no_shaders">游戏包中没有适用于此应用版本的着色器。</string>
-    <string name="prepare_the_pack_s_shaders_were">游戏包中的着色器由与此应用版本不同的着色器表生成，因此需要重新生成。</string>
+    <string name="prepare_the_pack_has_no_shaders">此游戏还没有适用于此应用版本的着色器。</string>
+    <string name="prepare_the_pack_s_shaders_were">应用已更新，需要重新生成此游戏的着色器。</string>
     <string name="prepare_the_game_page_performance_advanced">游戏页面 › 性能 › 高级 › 额外环境变量</string>
     <string name="prepare_the_game_page_performance_advanced_2">游戏页面 › 性能 › 高级 › 游玩时生成着色器</string>
     <string name="err_it_closed_without_saying_why">它关闭了，但没有给出原因。</string>
@@ -1030,8 +1026,6 @@
     <string name="home_ready_shader_update_paused">现在就可以玩 · 着色器更新已暂停</string>
     <string name="home_preparing_not_finished">准备未完成：继续后才能玩</string>
     <string name="home_needs_preparing">需要先准备才能玩</string>
-    <string name="home_no_pack">无游戏包</string>
-    <string name="home_pack_unfinished">游戏包未完成</string>
     <plurals name="game_n_built_while_you_play">
         <item quantity="other">游玩时已生成 %1$,d 个</item>
     </plurals>
@@ -1054,7 +1048,6 @@
     <string name="home_default">默认</string>
     <string name="home_this_game_has_no_pack_2">此游戏暂无可用的游戏包。</string>
     <string name="home_no_usable_pack">无可用游戏包</string>
-    <string name="home_the_pack_is_for_another">该游戏包适用于此游戏的另一个更新版本。重新准备会重写游戏代码（需要几分钟；着色器会保留）。</string>
     <string name="home_unsupported_version_parts_of_the">不支持的版本：画面很可能缺少部分内容，也可能无法启动。开始游戏前会先询问。</string>
     <string name="home_this_game_has_no_pack_3">此游戏没有匹配的游戏包，且它不是“准备”可以着手处理的转储。可在游戏页面 › 文件与模组 › 文件夹中选择游戏包，或通过文件与模组 › 导入游戏包…导入在别处制作的游戏包。</string>
     <string name="game_16_9_as_shipped">16:9（原始比例）</string>
@@ -1163,7 +1156,7 @@
     <string name="game_clarity_clearest">最清晰</string>
     <string name="game_clarity_may_flicker">（战斗中可能闪烁）</string>
     <string name="home_added_list">已添加：%1$s。</string>
-    <string name="home_needs_prepare_list">需要准备：%1$s。未找到匹配的游戏包：其卡片上的“准备”会在这部手机上生成一个（一次只处理一个游戏）。</string>
+    <string name="home_needs_prepare_list">可以准备：%1$s。打开游戏并点按“准备”（一次一个游戏）。</string>
     <string name="home_not_in_version_list">此应用版本中没有：%1$s。请安装包含它们的版本（设置 › 关于列出了此版本包含的游戏）。</string>
     <string name="home_no_pack_found_list">未找到游戏包：%1$s。请单独添加它，以选择其游戏包文件夹。</string>
     <string name="home_not_added_list">未添加：%1$s</string>
@@ -1301,14 +1294,7 @@
     <string name="game_starting_shader_build">正在开始生成着色器（</string>
     <string name="game_u00b7_next_try_in">） · 下次尝试：</string>
     <string name="game_shader_build_waiting">着色器生成等待中（</string>
-    <string name="err_a_version_this_app_does">"），此应用不支持该版本（它支持 "</string>
-    <string name="err_the_pack_is_for">"该游戏包适用于 "</string>
-    <string name="err_its_code_would_crash_with">）。它的代码在此游戏中会崩溃：“重新准备”会根据此转储重写游戏代码（需要几分钟；着色器会保留）。\n\n不同的 Build ID：</string>
-    <string name="err_than_the_one_in_the">"…），与游戏中的不同 "</string>
-    <string name="err_the_pack_was_made_from">该游戏包由另一个版本的以下游戏制作：</string>
     <string name="err_cannot_be_read_2">" 无法读取："</string>
-    <string name="err_pick_the_dump_that_has">。请选择包含该更新的转储，或从当前转储重新准备。</string>
-    <string name="err_but_the_game">"，但游戏 "</string>
     <string name="err_is_read_from_a_dump">" 是从转储文件夹读取的"</string>
     <string name="err_a_nup_holds_program_0">".nup 只包含程序 0；此游戏包的 "</string>
     <string name="ready_on_in_env_txt">env.txt 中已开启：</string>
@@ -1413,7 +1399,7 @@
     <string name="prepare_in_the_background">，在后台进行）。</string>
     <string name="prepare_rewriting_the_game_s_code_2">正在重写游戏代码（需要几分钟），并根据你的转储转换着色器（</string>
     <string name="prepare_rewriting_the_game_s_code_3">"正在重写游戏代码（需要几分钟）。 "</string>
-    <string name="prepare_the_pack_s_game_code_2">"游戏包中的游戏代码由与此应用不同的工具制作。\n\n"</string>
+    <string name="prepare_the_pack_s_game_code_2">"应用已更新，因此需要重新生成此游戏的代码。\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\n它会从中断处接着进行。"</string>
     <string name="prepare_translating_shaders_from_your_dump">正在根据你的转储转换着色器（</string>
     <string name="ready_whether_this_gpu_has_what">）：此 GPU 是否具备游戏所需的功能尚不清楚。</string>
@@ -1520,17 +1506,13 @@
     <string name="building_pipelines">构建管线 · %1$s</string>
     <string name="building_libraries">构建着色器库 · %1$s</string>
     <string name="compiling_shaders">编译着色器 · %1$s</string>
-    <string name="prepare_generated_split_missing">此版本需要完整扫描着色器。请使用已导入的转储准备此版本。</string>
+    <string name="prepare_generated_split_missing">此版本的准备尚未完成。请重新准备游戏。</string>
     <string name="prepare_gpu">正在准备 GPU</string>
     <string name="prepare_gpu_handoff">正在启动游戏 · 等待 GPU 缓存释放</string>
     <string name="prepare_gpu_wait_game">关闭游戏后将继续准备 GPU</string>
     <string name="prepare_wait_play">正在玩游戏：关闭游戏后将自动继续准备</string>
     <string name="prepare_gpu_failed">可选的 GPU 准备步骤未完成。你可以现在开始游戏，也可以重试此步骤。</string>
-    <string name="err_imported_pack_mismatch">此资源包与导入的版本及其模块不匹配。请重新准备此转储。</string>
-    <string name="prepare_imported_changed">导入的构建版本已更改。请重新添加此转储。</string>
-    <string name="prepare_imported_profile_missing">找不到导入构建版本的配置。请重新添加此转储。</string>
-    <string name="prepare_imported_full_required">此构建版本需要完整准备。</string>
-    <string name="prepare_imported_rewrite_profile_missing">代码重写后未发布为此构建版本生成的配置。</string>
+    <string name="prepare_imported_changed">游戏文件已更改。请重新添加。</string>
     <string name="prepare_imported_incomplete_shader_scan">扫描未发布完整的着色器输入数据。</string>
     <string name="prepare_incomplete">此游戏将以不完整的状态启动。未能读取的文件：%1$d（其着色器仍可能在游戏过程中生成）。未能转换的着色器：%2$d（在应用更新之前会一直缺失）。画面可能会缺少部分内容。</string>
     <string name="compute_cache_report">渲染帧时创建的计算管线 · 缓存命中 %1$s 次 · 未命中 %2$s 次 · 结果未知 %3$s 次 · 图像变体 %4$s 个 · 创建耗时 %5$s 毫秒 · 创建失败 %6$s 次</string>
@@ -1571,7 +1553,7 @@
     <string name="home_decrypt_failed">无法解密此 NSP 文件。%1$s</string>
     <string name="home_import_keys_file">导入 prod.keys 或 title.keys</string>
     <string name="home_pick_base_dump">选择游戏本体转储文件</string>
-    <string name="home_update_needs_base">此文件是 %1$s 的更新。请选择游戏本体文件：应用会将两者合并为一个 NUP，然后重新准备游戏。存档会保留。</string>
+    <string name="home_update_needs_base">这是 %1$s 的更新。现在请选择游戏本身的文件：应用会将两者合并，然后连同更新一起准备游戏。存档会保留。</string>
     <string name="home_key_file_failed">无法导入密钥文件。%1$s</string>
     <string name="home_key_file_saved">已导入密钥文件。</string>
     <string name="home_pick_dump_archive">请选择游戏的 NUP、NSP、XCI、NSZ 或 XCZ 文件。也可以选择更新文件：应用随后会要求选择游戏本体。</string>
@@ -1842,4 +1824,26 @@
     <string name="game_memory_notice">内存提示</string>
     <string name="game_memory_notice_hidden">已隐藏</string>
     <string name="game_memory_notice_show">点按即可在此游戏启动前再次显示</string>
+    <string name="state_other_version">为此版本重新准备</string>
+    <string name="state_unreadable">无法读取游戏文件</string>
+    <string name="state_other_data">其他版本的游戏数据</string>
+    <string name="err_version_gone">%1$s 是按“%2$s”准备的，但文件中已没有该版本。请重新添加该版本，或点按“重新准备”来玩文件中的版本。</string>
+    <string name="err_other_version">准备 %1$s 时所用的版本与文件中现在的版本不同。请点按“重新准备”：需要几分钟，存档会保留。</string>
+    <string name="err_version_unsupported">%1$s 是按“%2$s”准备的。本应用只支持 %3$s。</string>
+    <string name="err_being_updated">%1$s 正在更新，几分钟后即可就绪。</string>
+    <string name="update_name_plain">更新</string>
+    <string name="update_name">更新 %1$s</string>
+    <string name="dlc_none">没有 DLC</string>
+    <string name="dlc_no_game">此文件只包含 DLC。请先添加对应的游戏，再重新添加此文件。</string>
+    <string name="update_part">此文件只包含更新的一部分，无法使用。请添加完整的更新。</string>
+    <string name="update_wrong_game">该文件不是此更新对应的游戏。此更新属于 %1$s：请选择该游戏的文件。</string>
+    <string name="game_with_id">不在列表中的游戏（%1$s）</string>
+    <string name="dlc_other_folder">这是 %1$s 的 DLC，但游戏文件在另一个文件夹中。请把两个文件放到同一个文件夹，然后重新添加此文件。</string>
+    <string name="update_added">%2$s 已添加到 %1$s。你可以随时准备它：完成之前仍可玩现有版本。存档会保留。</string>
+    <string name="update_added_first">%2$s 已添加到 %1$s。两者会一起准备。</string>
+    <string name="update_not_newer">%1$s 已在使用此更新或更新的版本，因此没有变化。</string>
+    <string name="dlc_added">%1$s 现在有了此 DLC。下次启动游戏时即可使用。存档会保留。</string>
+    <string name="dlc_needs_update">%1$s 的此 DLC 需要更新版本的游戏更新。添加并准备该更新后，即可使用 DLC。</string>
+    <string name="dlc_needs_prepare">%1$s 的此 DLC 需要已添加但尚未准备的更新。准备该更新后即可使用。</string>
+    <string name="prepare_sheet">应用会转换游戏代码（几分钟），并在后台翻译着色器，最好在充电时进行。你可以随时暂停。\n\n需要约 1.5 GB 可用空间（当前可用 %1$s GB）。</string>
 </resources>

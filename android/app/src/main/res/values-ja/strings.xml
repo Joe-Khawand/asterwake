@@ -111,9 +111,8 @@
     <string name="home_games_added">追加済みのゲーム</string>
     <string name="home_hide_defaults_for_all_games">全ゲームのデフォルト設定を隠す</string>
     <string name="home_import_save">セーブをインポート</string>
-    <string name="home_prepare_newer">新しいバージョンを準備</string>
+    <string name="home_prepare_newer">アップデートを準備</string>
     <string name="home_added_to_name">%1$sに追加しました</string>
-    <string name="home_companion_added">%1$sはゲームと同じ場所に更新データやDLCとして別ファイルのまま残ります。再準備するまでは準備済みのバージョンでプレイします。再準備すると最新バージョンのコードをビルドし、変換済みのシェーダーを再利用します。セーブは残ります。</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake、クエリ待ちなし</string>
     <string name="thor_driver_default">Turnip c5ef4bd · Asterwake、Adreno 6xx–8xx</string>
     <string name="home_lossless_dll_installed">Lossless.dllをインストール済み</string>
@@ -576,15 +575,12 @@
     <string name="settings_turn_adb_control_on">「パソコンから操作」をオンにしますか？</string>
     <string name="settings_turn_on">オンにする</string>
     <string name="home_cannot_use_this_file">このファイルを使用できません</string>
-    <string name="home_cannot_use_this_nsp">このNSPを使用できません</string>
     <string name="common_remove">削除</string>
     <string name="home_no_pack_for_the_switch">Switch 2 Edition用のパックがまだありません</string>
     <string name="home_game_file_gone">ゲームファイルが見つかりません</string>
     <string name="home_no_pack_for_this_game">このゲームのパックがありません</string>
     <string name="home_this_game_has_no_pack">このゲームに使用できるパックがありません。ゲームのページで「ファイルとMOD › フォルダ」から選択してください。</string>
     <string name="home_unsupported_game_version">未対応のゲームバージョン</string>
-    <string name="home_the_pack_cannot_start_this">このパックでゲームを起動できません</string>
-    <string name="home_n_nprepare_again_rewrites_the">"\n\n「再準備」でダンプからゲームのコードを書き換えます（数分かかります。シェーダーは保持されます）。"</string>
     <string name="home_overlay">プレイ中の情報表示</string>
     <string name="home_frame_generation">フレーム生成</string>
     <string name="home_no_log_yet">まだログがありません。</string>
@@ -617,7 +613,7 @@
     <string name="prepare_manage">管理</string>
     <string name="prepare_cannot_prepare_this_dump">このダンプを準備できません</string>
     <string name="prepare_preparing_is_not_finished">準備が完了していません</string>
-    <string name="prepare_update_the_pack">パックを更新しますか？</string>
+    <string name="prepare_update_the_pack">このゲームを更新しますか?</string>
     <string name="prepare_build_all_shaders_now">すべてのシェーダーを今すぐビルドしますか？</string>
     <string name="prepare_prepare_shaders">シェーダーを準備しますか？</string>
     <string name="prepare_this_pack_was_made_by">模擬エンジンで作成した仮のパックのため、ゲームは起動しません。パックとライブラリが揃っているため「プレイ」は有効です。</string>
@@ -639,7 +635,7 @@
         <item quantity="other">%1$d本のゲームを確認しています…</item>
     </plurals>
     <string name="home_replace_name">%1$sを置き換えますか？</string>
-    <string name="home_another_dump_message">%1$sの別のダンプが一覧にあります：%2$s\n\n代わりに%3$sを使用しますか？一覧の項目だけが変わります。ダンプ、パック、セーブは削除されません。</string>
+    <string name="home_another_dump_message">%1$sは別のバージョンですでにリストにあります:%2$s\n\n代わりに%3$sを使いますか?変わるのはリストだけで、ファイルやセーブデータは削除されません。</string>
     <string name="home_added_name">%1$sを追加しました。</string>
     <string name="home_remove_name">%1$sを削除しますか？</string>
     <string name="home_remove_copy_message">このゲームはアプリのストレージ内のコピーです（%1$s）。一覧から外すだけにするか、コピーも削除するかを選んでください。削除は取り消せません。元のダンプ、パック、セーブは残ります。</string>
@@ -932,9 +928,9 @@
     <string name="prepare_or_finish_with_the_game">ゲームのコードだけで完了することもできます。その場合はプレイ中にシェーダーをビルドします。後でゲームのページの「すべてビルド」から一式を作成できます。</string>
     <string name="prepare_finish_without_shaders">シェーダーなしで完了</string>
     <string name="prepare_ready_to_play_it_builds">プレイできます。プレイ中にシェーダーをビルドします。</string>
-    <string name="prepare_no_pack_yet_prepare_makes">パックがまだありません。「準備」でダンプから作成します。</string>
-    <string name="prepare_the_pack_cannot_be_read">パックを読み込めません。「準備」で作り直します。</string>
-    <string name="prepare_the_pack_s_game_code">パックのゲームコードが未完成です。「準備」で完成させます（数分かかります。シェーダーは保持されます）。</string>
+    <string name="prepare_no_pack_yet_prepare_makes">まだ準備されていません。「準備」でゲームファイルから準備します。</string>
+    <string name="prepare_the_pack_cannot_be_read">このゲームの準備済みデータを読み込めません。「準備」で作り直します。</string>
+    <string name="prepare_the_pack_s_game_code">このゲームの更新が途中で止まりました。「準備」で数分のうちに完了します。シェーダーは残ります。</string>
     <string name="prepare_preparing_was_not_finished_tap">準備が完了していません。「続行」をタップすると停止したところから再開します。</string>
     <string name="game_the_base_game_version_0">ゲーム本体、バージョン0</string>
     <string name="game_the_base_game">ゲーム本体</string>
@@ -983,8 +979,8 @@
     <string name="prepare_build_all_on_the_game">ゲームのページの「すべてビルド」で今すぐ一式を作成できます。</string>
     <string name="prepare_this_game_s_file_is">このゲームのファイルは端末で準備できません。PCで一式をビルドし（scripts/pack_android.py）、「ライブラリをインポート」で追加してください。</string>
     <string name="prepare_build_all_makes_the_whole">「すべてビルド」で今すぐ一式を作成します。時間がかかるため、端末を充電してください。</string>
-    <string name="prepare_the_pack_has_no_shaders">このアプリのバージョン用のシェーダーがパックにありません。</string>
-    <string name="prepare_the_pack_s_shaders_were">パックのシェーダーはこのアプリのバージョンと異なるシェーダーテーブルから作成されたため、作り直す必要があります。</string>
+    <string name="prepare_the_pack_has_no_shaders">このゲームには、このアプリのバージョン用のシェーダーがまだありません。</string>
+    <string name="prepare_the_pack_s_shaders_were">アプリが更新されたため、このゲームのシェーダーを作り直す必要があります。</string>
     <string name="prepare_the_game_page_performance_advanced">ゲームのページ › パフォーマンス › 詳細設定 › 追加の環境変数</string>
     <string name="prepare_the_game_page_performance_advanced_2">ゲームのページ › パフォーマンス › 詳細設定 › プレイ中のシェーダー処理</string>
     <string name="err_it_closed_without_saying_why">理由が示されずに終了しました。</string>
@@ -1064,8 +1060,6 @@
     <string name="home_ready_shader_update_paused">今すぐ遊べます · シェーダー更新を一時停止中</string>
     <string name="home_preparing_not_finished">準備が未完了：続けると遊べます</string>
     <string name="home_needs_preparing">遊ぶ前に準備が必要</string>
-    <string name="home_no_pack">パックなし</string>
-    <string name="home_pack_unfinished">パック未完成</string>
     <plurals name="game_n_built_while_you_play">
         <item quantity="other">プレイ中に%1$,d件ビルド済み</item>
     </plurals>
@@ -1088,7 +1082,6 @@
     <string name="home_default">デフォルト</string>
     <string name="home_this_game_has_no_pack_2">このゲームに使用できるパックがまだありません。</string>
     <string name="home_no_usable_pack">使用できるパックなし</string>
-    <string name="home_the_pack_is_for_another">このパックはゲームの別の更新版用です。「再準備」でゲームコードを書き換えます（数分かかります。シェーダーは保持されます）。</string>
     <string name="home_unsupported_version_parts_of_the">未対応のバージョンです。表示が一部欠けたり、起動できなかったりする可能性があります。プレイ前に確認します。</string>
     <string name="home_this_game_has_no_pack_3">このゲームに合うパックがなく、準備を開始できるダンプでもありません。ゲームのページの「ファイルとMOD › フォルダ」でパックを選択するか、「ファイルとMOD › パックをインポート…」で他の場所で作成したパックを取り込んでください。</string>
     <string name="game_16_9_as_shipped">16:9（標準）</string>
@@ -1197,7 +1190,7 @@
     <string name="game_clarity_clearest">最も鮮明</string>
     <string name="game_clarity_may_flicker">" （戦闘中にちらつく場合があります）"</string>
     <string name="home_added_list">追加しました：%1$s。</string>
-    <string name="home_needs_prepare_list">準備が必要です：%1$s。一致するパックが見つかりません。カードの「準備」でこの端末に作成できます（1ゲームずつ）。</string>
+    <string name="home_needs_prepare_list">準備できます:%1$s。ゲームを開いて「準備」をタップしてください(一度に1本ずつ)。</string>
     <string name="home_not_in_version_list">このアプリのバージョンに含まれていません：%1$s。対象のゲームを含むビルドをインストールしてください（現在含まれるゲームは「設定 › このアプリについて」に表示）。</string>
     <string name="home_no_pack_found_list">パックが見つかりません：%1$s。単独で追加してパックフォルダを選択してください。</string>
     <string name="home_not_added_list">追加できませんでした：%1$s</string>
@@ -1335,14 +1328,7 @@
     <string name="game_starting_shader_build">シェーダーのビルドを開始中（</string>
     <string name="game_u00b7_next_try_in">"）· 次の試行まで "</string>
     <string name="game_shader_build_waiting">シェーダーのビルドを待機中（</string>
-    <string name="err_a_version_this_app_does">"）。このアプリでは未対応のバージョンです（対応： "</string>
-    <string name="err_the_pack_is_for">"パックの対象： "</string>
-    <string name="err_its_code_would_crash_with">"）。このコードではゲームがクラッシュします。「再準備」でこのダンプからゲームコードを書き換えます（数分かかります。シェーダーは保持されます）。\n\n異なるビルドID： "</string>
-    <string name="err_than_the_one_in_the">"…）がゲーム内のものと異なります： "</string>
-    <string name="err_the_pack_was_made_from">"パックの作成元が別のビルドです： "</string>
     <string name="err_cannot_be_read_2">" を読み込めません： "</string>
-    <string name="err_pick_the_dump_that_has">。その更新を含むダンプを選択するか、このダンプから再準備してください。</string>
-    <string name="err_but_the_game">"、ゲーム側は "</string>
     <string name="err_is_read_from_a_dump">" はダンプフォルダから読み込みます"</string>
     <string name="err_a_nup_holds_program_0">".nupに含まれるのはプログラム0のみです。このパックの "</string>
     <string name="ready_on_in_env_txt">"env.txtでオン： "</string>
@@ -1447,7 +1433,7 @@
     <string name="prepare_in_the_background">、バックグラウンド）。</string>
     <string name="prepare_rewriting_the_game_s_code_2">ゲームコードを書き換え（数分）、ダンプからシェーダーを変換します（</string>
     <string name="prepare_rewriting_the_game_s_code_3">"ゲームコードを書き換えます（数分）。 "</string>
-    <string name="prepare_the_pack_s_game_code_2">"パックのゲームコードはこのアプリとは別のツールで作成されています。\n\n"</string>
+    <string name="prepare_the_pack_s_game_code_2">"アプリが更新されたため、このゲームのコードを作り直す必要があります。\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\n停止したところから再開します。"</string>
     <string name="prepare_translating_shaders_from_your_dump">ダンプからシェーダーを変換しています（</string>
     <string name="ready_whether_this_gpu_has_what">）。このGPUがゲームの要件を満たすか不明です。</string>
@@ -1554,12 +1540,8 @@
     <string name="building_pipelines">パイプラインをビルド中 · %1$s</string>
     <string name="building_libraries">シェーダーライブラリをビルド中 · %1$s</string>
     <string name="compiling_shaders">シェーダーをコンパイル中 · %1$s</string>
-    <string name="prepare_generated_split_missing">このビルドにはシェーダースキャンの完了が必要です。インポートしたダンプから準備してください。</string>
-    <string name="err_imported_pack_mismatch">このパックはインポートしたバージョンとモジュールに一致しません。このダンプを再準備してください。</string>
-    <string name="prepare_imported_changed">インポートしたビルドが変わりました。このダンプを追加し直してください。</string>
-    <string name="prepare_imported_profile_missing">インポートしたビルドのプロファイルがありません。このダンプを追加し直してください。</string>
-    <string name="prepare_imported_full_required">このビルドには完全な準備が必要です。</string>
-    <string name="prepare_imported_rewrite_profile_missing">書き換え処理でこのビルドの生成済みプロファイルが出力されませんでした。</string>
+    <string name="prepare_generated_split_missing">このバージョンの準備が完了していません。もう一度準備してください。</string>
+    <string name="prepare_imported_changed">ゲームのファイルが変わりました。もう一度追加してください。</string>
     <string name="prepare_imported_incomplete_shader_scan">スキャンでシェーダーの入力データがすべて出力されませんでした。</string>
     <string name="prepare_incomplete">このゲームは不完全な状態で起動します。読み取れなかったファイル：%1$d（そのシェーダーはプレイ中に作成される場合があります）。変換できなかったシェーダー：%2$d（アプリが更新されるまで欠けたままです）。画面の一部が表示されないことがあります。</string>
     <string name="prepare_gpu">GPUを準備中</string>
@@ -1605,7 +1587,7 @@
     <string name="home_decrypt_failed">このNSPを復号できませんでした。%1$s</string>
     <string name="home_import_keys_file">prod.keysまたはtitle.keysをインポート</string>
     <string name="home_pick_base_dump">ゲーム本体を選択</string>
-    <string name="home_update_needs_base">このファイルは%1$sの更新データです。ゲーム本体のファイルを選択してください。両方を1つのNUPにまとめてゲームを再準備します。セーブは残ります。</string>
+    <string name="home_update_needs_base">これは%1$sのアップデートです。次にゲーム本体のファイルを選んでください。アプリが2つを組み合わせ、アップデート込みでゲームを準備します。セーブデータは残ります。</string>
     <string name="home_key_file_failed">キーファイルをインポートできませんでした。%1$s</string>
     <string name="home_key_file_saved">キーファイルをインポートしました。</string>
     <string name="home_pick_dump_archive">ゲームのNUP、NSP、XCI、NSZまたはXCZファイルを選択してください。更新ファイルを選ぶと、次にゲーム本体の選択を求められます。</string>
@@ -1841,4 +1823,26 @@
     <string name="game_memory_notice">メモリのお知らせ</string>
     <string name="game_memory_notice_hidden">非表示</string>
     <string name="game_memory_notice_show">タップすると、このゲームの起動前にまた表示します</string>
+    <string name="state_other_version">このバージョン用に再準備</string>
+    <string name="state_unreadable">ゲームファイルを読み込めません</string>
+    <string name="state_other_data">別のバージョンのゲームデータ</string>
+    <string name="err_version_gone">%1$sは「%2$s」として準備されましたが、ファイルにそのバージョンがありません。そのバージョンをもう一度追加するか、「再準備」をタップしてファイル内のバージョンで遊んでください。</string>
+    <string name="err_other_version">%1$sは、現在のファイルとは別のバージョンから準備されています。「再準備」をタップしてください。数分かかりますが、セーブデータは残ります。</string>
+    <string name="err_version_unsupported">%1$sは「%2$s」として準備されています。このアプリが対応しているのは%3$sのみです。</string>
+    <string name="err_being_updated">%1$sを更新しています。数分で完了します。</string>
+    <string name="update_name_plain">アップデート</string>
+    <string name="update_name">アップデート %1$s</string>
+    <string name="dlc_none">DLCなし</string>
+    <string name="dlc_no_game">このファイルにはDLCしか入っていません。先にゲームを追加してから、このファイルをもう一度追加してください。</string>
+    <string name="update_part">このファイルはアップデートの一部だけなので使えません。完全なアップデートを追加してください。</string>
+    <string name="update_wrong_game">そのファイルは、このアップデートの対象のゲームではありません。対象は%1$sです。そのゲームのファイルを選んでください。</string>
+    <string name="game_with_id">リストにないゲーム(%1$s)</string>
+    <string name="dlc_other_folder">これは%1$sのDLCですが、ゲームのファイルが別のフォルダーにあります。両方のファイルを同じフォルダーに入れてから、もう一度追加してください。</string>
+    <string name="update_added">%2$sを%1$sに追加しました。好きなときに準備してください。終わるまでは今のバージョンで遊べます。セーブデータは残ります。</string>
+    <string name="update_added_first">%2$sを%1$sに追加しました。一緒に準備されます。</string>
+    <string name="update_not_newer">%1$sはすでにこのアップデートか、より新しいものを使っているため、何も変わりません。</string>
+    <string name="dlc_added">%1$sにこのDLCが追加されました。次に起動したときから使えます。セーブデータは残ります。</string>
+    <string name="dlc_needs_update">%1$sのこのDLCには、ゲームのより新しいアップデートが必要です。追加して準備すると、DLCが使えます。</string>
+    <string name="dlc_needs_prepare">%1$sのこのDLCには、追加済みでまだ準備していないアップデートが必要です。使うにはアップデートを準備してください。</string>
+    <string name="prepare_sheet">アプリがゲームのコードを変換し(数分)、シェーダーをバックグラウンドで翻訳します。充電中がおすすめです。いつでも一時停止できます。\n\n約1.5 GBの空き容量が必要です(現在の空き:%1$s GB)。</string>
 </resources>

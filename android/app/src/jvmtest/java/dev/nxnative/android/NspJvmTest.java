@@ -71,6 +71,7 @@ public final class NspJvmTest {
         Nup.Pkg pu = Nup.open(upd).newest();
         check(Nup.holder(game, pu.selector()).equals(upd), "the holder of " + pu.selector());
         check(Nup.holder(game, "base").equals(game), "the holder of the base");
+        check(Nup.open(dlc).of(Nup.ADDON).get(0).needs == (a[4].endsWith(".nsp") ? 131072 : 0) && pu.needs == 0, "the game version the DLC asks for: " + Nup.open(dlc).of(Nup.ADDON).get(0).needs);
         check(DumpLayout.exists(game, pu.version, "exefs/main"), "the update's exefs/main");
         check(DumpLayout.hasRomfs(game, pu.version), "the update's RomFS");
         java.util.List<DumpLayout.Item> items = DumpLayout.contents(game, null);
