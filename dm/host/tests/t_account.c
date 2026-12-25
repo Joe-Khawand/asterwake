@@ -79,6 +79,12 @@ int main(void) {
     snprintf(env, sizeof env, "00000000000000010000000000000002,%s", want); setenv("DM_OPEN_USERS", env, 1);
     h_acc_PopOpen(&n, got, 2); assert(n == 1 && !memcmp(&got[0], &k_uid, sizeof k_uid) && got[0].v[2] == HANDLE_MAGIC);
     h_acc_PopOpen(&n, got, 2); assert(n == 0);
+    // Open users: the ones open now
+    Uid open[2]; g_open = 0; g_open_known = 0;
+    assert(h_acc_ListOpen(&n, open, 2) == RES_OK && n == 1 && uid_eq(&open[0], &k_uid));   // before the game opened one
+    assert(h_acc_OpenUser(&h, &k_uid) == RES_OK && h_acc_ListOpen(&n, open, 2) == RES_OK && n == 1);
+    assert(h_acc_ListOpen(&n, open, 0) == RES_OK && n == 0);
+    h_acc_CloseUser(&h); assert(h_acc_ListOpen(&n, open, 2) == RES_OK && n == 0);
     puts("t_account: OK");
     return 0;
 }
