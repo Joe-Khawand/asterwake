@@ -1044,7 +1044,7 @@ static void g_condclears(void) {}
 #endif
 // The enables of drawing, compute and copies: each holds back its own engine's work alone. A Switch game's SetRenderEnable holds back its dispatches too, as before
 static void g_enables(void) {
-    typedef void (*plain)(NVNcommandBuffer *, int); typedef void (*cond)(NVNcommandBuffer *, int, uint64_t); int was = nvn_gob_switch2;
+    typedef void (*plain)(NVNcommandBuffer *, int); typedef void (*cond)(NVNcommandBuffer *, int, uint64_t); int was = vka_nvn2();
 #ifdef DM_GENERIC_HOST
     int rc = dm_generic_render_cond; dm_generic_render_cond = 2;
 #endif
@@ -1055,7 +1055,7 @@ static void g_enables(void) {
     T(r[0] && r[2] == r[0] && r[6] > r[4], "the counters: %llu %llu %llu %llu", (unsigned long long)r[0], (unsigned long long)r[2], (unsigned long long)r[4], (unsigned long long)r[6]);
     for (int i = 0; i < W * H; i++) ((uint32_t *)(base + O_BUF))[i] = 0xFFFFFFFF;
     for (int s2 = 0; s2 < 2; s2++) for (int e = 0; e < (s2 ? 3 : 1); e++) for (int k = 0; k < 6; k++) {
-        char name[64]; uint64_t a = (uintptr_t)(r + (C[k].equal ? 0 : 4)); nvn_gob_switch2 = s2; memset(out(0), 0, 16 * K); begin(); from_buf(src, NULL, 0, 0, 0, W, H, 1, 0); states(); target(t, NULL); clearf(0, 0, 0, 0); barrier();
+        char name[64]; uint64_t a = (uintptr_t)(r + (C[k].equal ? 0 : 4)); vka_set_nvn2(s2); memset(out(0), 0, 16 * K); begin(); from_buf(src, NULL, 0, 0, 0, W, H, 1, 0); states(); target(t, NULL); clearf(0, 0, 0, 0); barrier();
         snprintf(name, sizeof name, "nvnCommandBufferSet%sEnable%s", E[e], C[k].mode < 2 ? "Conditional" : ""); if (C[k].mode < 2) ((cond)proc(name))(&cmd, C[k].mode, a); else ((plain)proc(name))(&cmd, C[k].mode == 2);
         quad(S_VS, S_FSF, (float[4]){1, 1, 1, 1}, 16, 0.5f); fetch(S_CSF, handle(src, NULL, nearest()), 0, 0, W, 4 * K); P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)out(8 * K), 256, 7);
         snprintf(name, sizeof name, "nvnCommandBufferSet%sEnable", E[e]); ((plain)proc(name))(&cmd, 1); barrier(); read_rt(t, 0); P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)out(12 * K), 256, 9); submit();
@@ -1063,7 +1063,7 @@ static void g_enables(void) {
         for (int w = 0; w < 3; w++) T(got[w] == want[w], "Switch%s, Set%sEnable %s: %s %s", s2 ? " 2" : "", E[e], C[k].n, (const char *[]){"the draw", "the dispatch", "the copy"}[w], got[w] ? "ran" : "did not run");
         T(out(12 * K)[63] == 9, "Switch%s, Set%sEnable %s, then on: the copy did not run", s2 ? " 2" : "", E[e], C[k].n);
     }
-    nvn_gob_switch2 = was; free(t); free(src);
+    vka_set_nvn2(was); free(t); free(src);
 #ifdef DM_GENERIC_HOST
     dm_generic_render_cond = rc;
 #endif

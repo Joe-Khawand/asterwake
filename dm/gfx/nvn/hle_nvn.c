@@ -188,6 +188,12 @@ NVN(nvnSamplerGetDebugID, uint64_t, const NVNsampler *s) { (void)s; return 0; }
 // NVN2 sets up ray tracing only for a device made with this flag (Ocarina of Time's sdk, SDK 21: tbz w8, #9 at sdk+0x6560a4 before it loads the "raytracing" library), so the flag tells which games use it
 enum { NVN2_DEVICE_RAY_TRACING = 0x200 };
 static int device_wants_ray_tracing(int flags, int switch2) { return switch2 && (flags & NVN2_DEVICE_RAY_TRACING); }
+// NVN2: the device's textures are laid out as the Switch 1 does it. A Switch 2 Edition that shares its texture files with the Switch version sets it (Metroid Prime 4, main+0xa523b4: always);
+// Mario Kart World and Ocarina of Time, whose files are the Switch 2's own, do not. The driver gives such textures storage class 0x3xx for 0x1xx (sdk 19.3.15, sdk+0x5c7af0).
+// ponytail: one order for the whole device; LINEAR and COMPRESSIBLE textures keep class 0x1xx, but the one has no tiles and the other's are the GPU's own
+enum { NVN2_DEVICE_SWITCH1_TILES = 0x10000 };
+static int device_gob_switch2(int flags, int switch2) { return switch2 && !(flags & NVN2_DEVICE_SWITCH1_TILES); }
+static int g_nvn2_calls;   // a Switch 2 game: its commands are recorded as NVN2 lays them out
 NVN(nvnDeviceInitialize, NVNboolean, NVNdevice *d, const NVNdeviceBuilder *b) {
     dev_t_ *o = (dev_t_ *)d; memset(o, 0, sizeof *o);
     o->magic = MAGIC('D', 'E', 'V', 0); o->flags = ((const dev_builder_t *)b)->flags;
@@ -199,7 +205,9 @@ NVN(nvnDeviceInitialize, NVNboolean, NVNdevice *d, const NVNdeviceBuilder *b) {
     const char *ic = getenv("DM_VK_INTEGER_CLEARS");
     atomic_store_explicit(&g_integer_clears, !ic || strcmp(ic, "0") != 0, memory_order_relaxed);
 #endif
-    nvn_gob_switch2 = dm_sdk_ounce();   // the Switch 2's order inside a GOB, for the textures the game tiled itself (nvn_deswizzle.h)
+    g_nvn2_calls = dm_sdk_ounce();
+    nvn_gob_switch2 = device_gob_switch2(o->flags, g_nvn2_calls);   // the order inside a GOB of the textures the game tiled itself (nvn_deswizzle.h)
+    if (g_nvn2_calls) LOG("[nvn] device flags %#x: textures in the Switch %d's tile order", o->flags, nvn_gob_switch2 ? 2 : 1);
     nvn_timestamp_ns = dm_sdk_ounce();   // NVN2's counter reports record nanoseconds (nvn_timestamp.h)
     o->origin = NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT; mtl_set_origin_lower_left(1);   // NVN's default; every game so far switched to upper-left right away, Link's Awakening keeps it
     mtl_set_depth_zero(0);   // NVN's default depth mode: near = -w (GL)
@@ -1398,7 +1406,7 @@ NVN(nvnTextureBuilderSetDevice, void, NVNtextureBuilder *b, NVNdevice *d) {
     TB(b)->dev = d;
 #ifdef __ANDROID__
     // Device flags are immutable. Keep the class mode when the builder or texture is copied by value.
-    TB(b)->storage_extended = d && dm_sdk_ounce() && (((const dev_t_ *)d)->flags & 0x10000);
+    TB(b)->storage_extended = d && dm_sdk_ounce() && (((const dev_t_ *)d)->flags & 0x10000);   // NVN2_DEVICE_SWITCH1_TILES
 #endif
 }
 NVN(nvnTextureBuilderGetDevice, NVNdevice *, const NVNtextureBuilder *b) { return ((const tex_builder_t *)b)->dev; }
@@ -5698,7 +5706,7 @@ NVN(nvnCommandBufferBindTexture, void, NVNcommandBuffer *c, NVNshaderStage st, i
     if ((unsigned)st > 7) return;   // no such stage (rec_ssbo)
     int32_t tb = CB(c)->tex_base, sb = CB(c)->samp_base;
     if (tb || sb) { *REC(c, OP_BIND_TEX1, p_bind_tex1) = (p_bind_tex1){st, i, (uint64_t)h, tb, sb}; return; }
-    if (nvn_gob_switch2 && (unsigned)i < 0x8000) { p_bind_tex1 *s = rec(c, OP_BIND_TEX1, offsetof(p_bind_tex1, h)); s->stage = st | BIND_TEX1_NOBASE | BIND_TEX1_NVN2 | i << 16; s->slot = (int32_t)(uint32_t)h; return; }
+    if (g_nvn2_calls && (unsigned)i < 0x8000) { p_bind_tex1 *s = rec(c, OP_BIND_TEX1, offsetof(p_bind_tex1, h)); s->stage = st | BIND_TEX1_NOBASE | BIND_TEX1_NVN2 | i << 16; s->slot = (int32_t)(uint32_t)h; return; }
     p_bind_tex1 *r = rec(c, OP_BIND_TEX1, offsetof(p_bind_tex1, tbase)); r->stage = st | BIND_TEX1_NOBASE; r->slot = i; r->h = (uint64_t)h;   // no bases: the record ends after h
 }
 _Static_assert(offsetof(p_bind_tex1, h) == 8, "a single texture bind keeps its handle 16 bytes into the record (8 of header)");
