@@ -350,6 +350,7 @@ final class Prefs {
         }
         e.commit();
         texDetail(c, titleId, null);   // (kept in its Advanced rows, not in GAME_SETTINGS)
+        memoryFile(c, titleId).delete();
     }
 
     // ---- Recommended settings per phone (game.tsv recommend rows: Recommend). Computed at each read, never stored: a release that changes a recommendation reaches every
@@ -719,7 +720,7 @@ final class Prefs {
     static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), Recommend.bool(rec(c, titleId, Recommend.PSO_ASYNC), true)); }
     static void psoAsync(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_pso_async", titleId), on).commit(); }
     /**
-     * RAM saver (per game, off by default): DM_VK_RAM_SAVER=1 trims the Vulkan texture cache to keep the process under 70% of the phone's RAM, with one background
+     * RAM saver (per game; the default is ramSaverDefault): DM_VK_RAM_SAVER=1 trims the Vulkan texture cache to keep the process under 70% of the phone's RAM, with one background
      * compile in play. Lines in env.txt or the game's own lines win.
      */
     static boolean ramSaver(Context c, String titleId) { return ramSaverLevel(c, titleId) > 0; }
@@ -741,16 +742,20 @@ final class Prefs {
     }
     /** Android stopped the game for memory while it was played (ExitWatch.end) */
     static void memoryKilled(Context c, String titleId) { if (titleId != null) of(c).edit().putBoolean(gameKey("ram_saver_killed", titleId), true).commit(); }
-    /** Off, unless the game's profile asks for it (game.tsv ram_saver on: Ocarina of Time) or Android stopped the game for memory: then by the device's memory (ExitNotice.ramSaverStart) */
+    /** What the host measured of the game's memory (vka_tex.c mem_need): ExitNotice.NEEDS, FITS or UNMEASURED. Begun anew by Reset to defaults */
+    static java.io.File memoryFile(Context c, String id) { return new java.io.File(autoNote(c, id).getPath() + ".mem"); }
+    static int memoryNote(Context c, String id) {
+        try (java.util.Scanner s = new java.util.Scanner(memoryFile(c, id), "UTF-8")) { int v = s.nextInt(); return v == ExitNotice.NEEDS || v == ExitNotice.FITS ? v : ExitNotice.UNMEASURED; }
+        catch (java.io.IOException | java.util.NoSuchElementException e) { return ExitNotice.UNMEASURED; }   // (not measured yet)
+    }
+    /** For every game, by the device's memory and what the game needs (ExitNotice.ramSaverStart) */
     static int ramSaverDefault(Context c, String titleId) {
-        Profile pr = Profile.of(titleId);
-        boolean asked = pr != null && pr.ramSaver, killed = of(c).getBoolean(gameKey("ram_saver_killed", titleId), false);
-        if (!asked && !killed) return 0;
         android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
-        if (am == null) return 0;
+        if (am == null || titleId == null) return 0;
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         am.getMemoryInfo(m);
-        return ExitNotice.ramSaverStart(asked, killed, m.totalMem);
+        Profile pr = Profile.of(titleId);
+        return ExitNotice.ramSaverStart(pr != null && pr.ramSaver, of(c).getBoolean(gameKey("ram_saver_killed", titleId), false), Profile.switch2(titleId), memoryNote(c, titleId), m.totalMem);
     }
     static String[] ramSaverNames() { return new String[] {Tx.s(R.string.game_ram_saver_off), Tx.s(R.string.game_ram_saver_on), Tx.s(R.string.game_ram_saver_strong)}; }
     /** Until 2026-12-09 RAM saver had two switches. "ram_saver" is not carried over (soft textures, the part that helped, are everyone's default now); Strong

@@ -563,7 +563,7 @@ static void sup_log_again(const vka_img *im) {
         sup_log_writer(r, b, b->qualifies ? "qualifies" : "overlap");
     }
 }
-static int supersede_on(void) { return VKA_ENV("DM_VK_IMG_SUPERSEDE", VKA_ENV("DM_VK_RAM_SAVER", 0) > 0) != 0; }
+static int supersede_frames(void) { return vktl_supersede_frames(VKA_ENV("DM_VK_IMG_SUPERSEDE", -1), VKA_ENV("DM_VK_RAM_SAVER", 0), g_ram_total, g_ram_avail); }
 static int park_frames(void) { int n = VKA_ENV("DM_VK_IMG_PARK", 30); return n > 0 ? n : 0; }
 static int park_once_mb(void) { return vktl_park_once_mb(VKA_ENV("DM_VK_RAM_SAVER", 0), VKA_ENV("DM_VK_IMG_PARK_ONCE_MB", 16)); }
 // Its content is nowhere else: 1 = the game went on reading it after drawing it (vktl_park_keep), 2 = drawn once and small, kept within DM_VK_IMG_PARK_ONCE_MB (live, default 16;
@@ -2956,9 +2956,9 @@ void vka_tex_kind_log(void) {
     }
     uint64_t keep_bytes = 0; for (int i = 0; i < g_npark; i++) if (g_park[i].keep) keep_bytes += g_park[i].im->bytes;
     VLOG("ctl: parked images (DM_VK_IMG_PARK %d frames): %d now (%d kept until their storage is reused, %.1f MiB: DM_VK_IMG_PARK_DRAWN_ONCE %d; drawn once %.1f/%d MiB), %llu parked, %llu taken again, %llu let go (%llu for a new image over their storage, %llu as the CPU wrote theirs), %llu unused ones the CPU wrote let go; "
-         "GPU-written images overwritten since their last use let go (DM_VK_IMG_SUPERSEDE %d): %llu, %.0f MiB, Strong park drops %llu",
+         "GPU-written images overwritten since their last use let go (DM_VK_IMG_SUPERSEDE, unused for %d frames; 0 = off): %llu, %.0f MiB, Strong park drops %llu",
          park_frames(), g_npark, g_npark_keep, keep_bytes / 1048576.0, VKA_ENV("DM_VK_IMG_PARK_DRAWN_ONCE", 1), g_park_once_bytes / 1048576.0, park_once_mb(), (unsigned long long)g_park_n, (unsigned long long)g_park_revived,
-         (unsigned long long)g_park_expired, (unsigned long long)g_park_reused, (unsigned long long)g_park_stale, (unsigned long long)g_unused_n, supersede_on(),
+         (unsigned long long)g_park_expired, (unsigned long long)g_park_reused, (unsigned long long)g_park_stale, (unsigned long long)g_unused_n, supersede_frames(),
          (unsigned long long)g_sup_n, g_sup_b / 1048576.0, (unsigned long long)g_park_pressure);
     pthread_mutex_unlock(&g_tmu);
     vka_sup_report();
@@ -3392,6 +3392,25 @@ uint64_t vka_mem_total(void) {
     atomic_store(&total, t);
     return t;
 }
+// The process's memory as RAM saver counts it (its own pages, swap, KGSL's, the placed pools), looked at every 10 s of play; 1 = it reached the budget now. What it says about the
+// game (vklr_need) goes to DM_AUTO_FILE.mem for the next start; "needs" stays. Without KGSL's counters nothing is known. Caller holds g_tmu
+static int mem_need(uint64_t mem_total) {
+    static uint64_t last, peak; static double secs; static int said;
+    uint64_t now = now_ns(), map = 0, unmap = 0, anon = 0, swap = 0;
+    if (said == VKLR_NEEDS || !mem_total || mem_total > VKLR_MEM_TOTAL_MAX || (last && now - last < 10000000000ull)) return 0;
+    double dt = last ? (now - last) / 1e9 : 0; last = now; secs += dt < 30 ? dt : 0;   // (a pause is no play)
+    if (!vka_kgsl_counter("gpumem_mapped", &map) || !vka_kgsl_counter("gpumem_unmapped", &unmap) || !vkrs_status(&anon, &swap)) return 0;
+    uint64_t t = anon + swap + map + unmap + vka_mem_placed_nolock(); if (t > peak) peak = t;
+    int need = vklr_need(peak, mem_total, secs);
+    if (!need || need == said) return 0;
+    said = need;
+    const char *f = getenv("DM_AUTO_FILE"); char p[1100]; int was = 0;
+    if (!f || !*f || snprintf(p, sizeof p, "%s.mem", f) >= (int)sizeof p) return need == VKLR_NEEDS;
+    FILE *o = fopen(p, "re"); if (o) { if (fscanf(o, "%d", &was) != 1) was = 0; fclose(o); }
+    if (was != VKLR_NEEDS && was != need && (o = fopen(p, "we"))) { fprintf(o, "%d\n", need); fclose(o); }
+    VLOGQ(mem, "RAM saver: the game %s this device's memory (at most %.0f of %.0f MiB in %.0f s of play), noted for the next start", need == VKLR_NEEDS ? "needs" : "fits easily in", peak / 1048576.0, mem_total / 1048576.0, secs);
+    return need == VKLR_NEEDS;
+}
 static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller holds g_tmu
     int env = VKA_ENV("DM_VK_IMG_LIMIT_MB", 0);
     g_img_pinned = env > 0;
@@ -3422,9 +3441,10 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
                        if (n > 0) { buf[n] = 0; in.mem_total = meminfo_kb(buf, "MemTotal:") << 10; in.mem_avail = meminfo_kb(buf, "MemAvailable:") << 10; } }
         const char *rs = getenv("DM_VK_RAM_SAVER");
-        if (vklr_auto(VKA_ENV("DM_VK_RAM_SAVER_AUTO", 1), rs && *rs, in.mem_avail)) {   // (as a live "env" line does: every call site reads it at its next call, this update's cfg at the next one)
+        int need = mem_need(in.mem_total);
+        if (vklr_auto(VKA_ENV("DM_VK_RAM_SAVER_AUTO", 1), rs && *rs, need ? 1 : in.mem_avail)) {   // (as a live "env" line does: every call site reads it at its next call, this update's cfg at the next one)
             setenv("DM_VK_RAM_SAVER", "1", 1); atomic_fetch_add(&vka_env_gen, 1);
-            VLOGQ(mem, "RAM saver: on by itself for the rest of this run, MemAvailable %.0f of %.0f MiB (DM_VK_RAM_SAVER_AUTO)", in.mem_avail / 1048576.0, in.mem_total / 1048576.0);
+            VLOGQ(mem, "RAM saver: on by itself for the rest of this run, %sMemAvailable %.0f of %.0f MiB (DM_VK_RAM_SAVER_AUTO)", need ? "the game reached its budget, " : "", in.mem_avail / 1048576.0, in.mem_total / 1048576.0);
         }
         in.fb_bytes = img_fb_bytes();   // (vktl_fb_counted: off MemAvailable in the RAM rule only)
         // Memory pressure (vktl_pressure_limit): /proc/pressure/memory, read before the limit so the reserve rule and the pressure term decide on the same state
@@ -3783,7 +3803,7 @@ static void img_age_out(uint64_t cur_frame) {
     static _Atomic int n;
     if (atomic_fetch_add(&n, 1) < 128) VLOG("image cache age-out: evicted %d images unused for %d+ frames (%.1f MiB freed, %d live remaining, %.1f MiB; %sDM_VK_IMG_AGE)", nc, age, freed / 1048576.0, g_nlive, after / 1048576.0, self ? "RAM is short, " : "");
 }
-// GPU-written images overwritten since (DM_VK_IMG_SUPERSEDE, live; unset: on with RAM saver): at most every 10 frames, a GPU-written image unused for 10 frames or more goes when
+// GPU-written images overwritten since (DM_VK_IMG_SUPERSEDE, live; vktl_supersede_frames): at most every 10 frames, a GPU-written image unused for 10 frames or more (1800 without RAM saver) goes when
 // the GPU wrote, after its last use, another image over its storage (vktl_overwritten). On the console its content is gone then, so the game draws it again before it reads
 // it. Ocarina of Time lays its render targets out in shared memory, anew per area and camera: 605 of them, 701 MiB, at one area load, some unused for 4,000 frames
 // (2026-12-11). Ten frames: two targets that take turns in the same memory every frame are never unused that long. Compared by guest address, so never a sparse one; never a
@@ -3810,9 +3830,10 @@ static int overwrite_writer(const vka_img *im, vka_img **w, int nw, int one2d) {
     return nw;
 }
 static void img_overwritten_out(uint64_t cur) {
-    enum { EVERY = 10, UNUSED = 10, MOST = 256 };
+    enum { EVERY = 10, MOST = 256 };
     static uint64_t last; static vka_img **w; static int wcap;
-    if (cur - last < EVERY || !supersede_on() || VKA_ENV("DM_VK_EAGER_TEX", 0)) return;
+    int unused = cur - last < EVERY ? 0 : supersede_frames();
+    if (!unused || VKA_ENV("DM_VK_EAGER_TEX", 0)) return;
     last = cur;
     if (wcap < g_nlive) { int n = g_nlive + 256; vka_img **a = realloc(w, (size_t)n * sizeof *a); if (!a) return; w = a; wcap = n; }
     int nw = 0, nc = 0; prune_ent c[MOST]; uint64_t done = vka_done();
@@ -3820,7 +3841,7 @@ static void img_overwritten_out(uint64_t cur) {
     qsort(w, (size_t)nw, sizeof *w, img_by_mem);
     for (int i = 0; i < nw && nc < MOST; i++) {
         vka_img *im = w[i];
-        if (!im->last_frame || cur - im->last_frame < UNUSED || im->is_video || sup_kept(im->d.width, im->d.height, im->d.format, 0) || !vktl_evictable(cur, im->last_frame, im->holds, 0, 0, im->last_fence && done < im->last_fence, 0)) continue;
+        if (!im->last_frame || cur - im->last_frame < (uint64_t)unused || im->is_video || sup_kept(im->d.width, im->d.height, im->d.format, 0) || !vktl_evictable(cur, im->last_frame, im->holds, 0, 0, im->last_fence && done < im->last_fence, 0)) continue;
         // (one the game went on reading after its last write, vktl_park_keep, is drawn once and its content nowhere else: Ocarina's floor maps. Only all of it overwritten counts)
         int one2d = im->levels == 1 && im->layers == 1 && im->depth <= 1 && !vktl_park_keep(im->last_frame, im->wr_frame, VKTL_KEEP_FRAMES) && pfb_avail();
         int j = overwrite_writer(im, w, nw, one2d);

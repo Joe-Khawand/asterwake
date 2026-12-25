@@ -74,11 +74,15 @@ final class ExitNotice {
         return d.contains("lmk") || d.contains("low memory") || d.contains("lowmemory") || d.contains("oom");
     }
 
-    /** RAM saver's level while the player chose none: 0 Off, 1 On, 2 Strong. A game that needs it (its profile asks, or Android stopped it for memory while it was played) gets
-     *  Strong on a device of 8 GB or less (MemTotal at most 9 GiB) and On on one of 12 GB; a larger device gets On only once Android stopped the game there */
-    static int ramSaverStart(boolean asked, boolean killed, long totalMem) {
-        if (!asked && !killed) return 0;
-        return totalMem <= (9L << 30) ? 2 : killed || totalMem <= (12L << 30) ? 1 : 0;
+    /** What the host measured of a game's memory on this device (Prefs.memoryNote; vka_lowram.h vklr_need): nothing yet, it reached 70 % of RAM, or it stayed under half */
+    static final int UNMEASURED = 0, NEEDS = 1, FITS = 2;
+    /** RAM saver's level while the player chose none: 0 Off, 1 On, 2 Strong. A device over 12 GB has room: On only once Android stopped the game there for memory. On a smaller one
+     *  a game that needs it (measured, or stopped for memory) gets Strong at 8 GB or less (MemTotal at most 9 GiB) and On at 12 GB; so does a Switch 2 game, made for 12 GB,
+     *  and one whose profile asks, until it was measured to fit */
+    static int ramSaverStart(boolean asked, boolean killed, boolean switch2, int measured, long totalMem) {
+        if (totalMem > (12L << 30)) return killed ? 1 : 0;
+        if (!killed && measured != NEEDS && (measured == FITS || !asked && !switch2)) return 0;
+        return totalMem <= (9L << 30) ? 2 : 1;
     }
 
     /**

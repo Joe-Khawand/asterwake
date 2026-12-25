@@ -55,9 +55,18 @@ class ExitNotice(unittest.TestCase):
         self.assertIsNone(self.cause(RUN + 'state=host_exit\nrc=0\n', EXIT_SELF, 0))    # the game returned by itself
         self.assertIsNone(self.cause(RUN, EXIT_SELF, 0, log='received SIGTERM: graceful exit\ngraceful exit done (0.1 s)\n'))
 
-    def test_ram_saver_start(self):   # (the profile asks, Android stopped it for memory, MemTotal in GiB) -> level
-        for asked, killed, gib, level in ((0, 0, 7, 0), (0, 0, 15, 0), (1, 0, 7, 2), (1, 0, 11, 1), (1, 0, 15, 0), (0, 1, 7, 2), (0, 1, 11, 1), (0, 1, 15, 1)):
-            self.assertEqual(self.java('ram', asked, killed, gib), str(level), (asked, killed, gib))
+    def test_ram_saver_start(self):   # MemTotal of 7, 11 and 15 GiB: devices of 8, 12 and 16 GB
+        UNMEASURED, NEEDS, FITS = 0, 1, 2
+        for what, asked, killed, switch2, measured, levels in (
+                ('a Switch 2 game without a profile starts with it', 0, 0, 1, UNMEASURED, (2, 1, 0)),
+                ('a Switch 1 game does not', 0, 0, 0, UNMEASURED, (0, 0, 0)),
+                ('one that reached the budget does from then on', 0, 0, 0, NEEDS, (2, 1, 0)),
+                ('a Switch 2 game measured to fit no longer', 0, 0, 1, FITS, (0, 0, 0)),
+                ('a profile only stands in for the measurement', 1, 0, 0, UNMEASURED, (2, 1, 0)),
+                ('and gives way to it', 1, 0, 1, FITS, (0, 0, 0)),
+                ('Android stopped it for memory, whatever was measured', 0, 1, 0, FITS, (2, 1, 1))):
+            for gib, level in zip((7, 11, 15), levels):
+                self.assertEqual(self.java('ram', asked, killed, switch2, measured, gib), str(level), (what, gib))
 
     def test_running_pid(self):   # GameReturn: the app's icon goes back to the game only while the record says the game started last runs
         self.assertEqual(self.java('running', self.file(RUN), '040074A01BF12000'), '1234')
