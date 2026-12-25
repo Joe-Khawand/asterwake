@@ -217,6 +217,35 @@ mod tests {
             run("check-nup", &[]).unwrap();
             assert!(nup.metadata().unwrap().len() < original.len() as u64);
 
+            // A disk that fills up at any point and a damaged archive all end in an error, and leave the
+            // archive and its index as they were: they can be the player's only copy.
+            let (whole, kept, listed) = (nup.metadata().unwrap().len(), fs::read(&nx).unwrap(), fs::read(&index).unwrap());
+            let rebuilt = fs::read(&nup).unwrap();
+            unsafe {
+                libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+                let mut old: libc::rlimit = std::mem::zeroed();
+                assert_eq!(libc::getrlimit(libc::RLIMIT_FSIZE, &mut old), 0);
+                for part in 0..16 {
+                    fs::remove_file(&nup).unwrap();
+                    let full = libc::rlimit { rlim_cur: (whole * part / 16) as _, rlim_max: old.rlim_max };
+                    assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &full), 0);
+                    let ended = run("restore-nup", &[]);
+                    assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &old), 0);
+                    assert!(ended.is_err(), "restored on a full disk ({part}/16)");
+                    assert!(fs::read(&nx).unwrap() == kept && fs::read(&index).unwrap() == listed);
+                    if !nup.exists() { fs::write(&nup, []).unwrap(); }
+                }
+            }
+            for at in (0..kept.len()).step_by(kept.len() / 40 + 1) {
+                let mut damaged = kept.clone();
+                damaged[at] ^= 1;
+                fs::write(&nx, &damaged).unwrap();
+                fs::remove_file(&nup).unwrap();
+                if run("restore-nup", &[]).is_ok() { assert!(fs::read(&nup).unwrap() == rebuilt, "damage at {at} came through"); }
+                if !nup.exists() { fs::write(&nup, []).unwrap(); }
+            }
+            fs::write(&nx, &kept).unwrap();
+
             let mut bad_index = fs::read(&index).unwrap();
             bad_index[SUPERBLOCK + 5] ^= 1;
             fs::write(&index, bad_index).unwrap();
