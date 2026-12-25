@@ -15,6 +15,7 @@
 #include <time.h>
 
 #include "fsr3/fsr3_prepare_inputs.h"
+#include "fsr3/fsr3_prepare_inputs_fwd.h"
 #include "fsr3/fsr3_luma_pyramid_nowave.h"
 #include "fsr3/fsr3_luma_pyramid.h"
 #include "fsr3/fsr3_shading_change_pyramid.h"
@@ -26,9 +27,9 @@
 #include "fsr3/fsr3_accumulate_sharpen.h"
 #include "fsr3/fsr3_rcas.h"
 
-enum { P_PREP, P_LUMA, P_SCP, P_SC, P_REACT, P_INSTAB, P_ACC, P_ACCS, P_RCAS, P_N };
+enum { P_PREP, P_LUMA, P_SCP, P_SC, P_REACT, P_INSTAB, P_ACC, P_ACCS, P_RCAS, P_PREPF, P_N };   // P_PREPF: P_PREP for a game whose nearest depth is 0; it turns the depth round, and the passes after it see reversed depth
 // Each pass's bindings in order: T a sampled image, I a storage image, U a uniform buffer (FSR3UPSCALER_BIND_* in the pass files)
-static const char *const g_kinds[P_N] = {"TTTIIIIIU", "TTIIIIIIIIIUU", "TTTTIIIIIIIUU", "TIU", "TTTTTTTTTIIIU", "TTTTTTTIIU", "TTTTTTTTTIIIU", "TTTTTTTTTIIIU", "TTIUU"};
+static const char *const g_kinds[P_N] = {"TTTIIIIIU", "TTIIIIIIIIIUU", "TTTTIIIIIIIUU", "TIU", "TTTTTTTTTIIIU", "TTTTTTTIIU", "TTTTTTTTTIIIU", "TTTTTTTTTIIIU", "TTIUU", "TTTIIIIIU"};
 static struct { const uint32_t *code; size_t size; } g_code[P_N] = {
     {FSR3_UPSCALER_PREPARE_INPUTS_COMP_SPV, sizeof FSR3_UPSCALER_PREPARE_INPUTS_COMP_SPV},
     {FSR3_UPSCALER_LUMA_PYRAMID_NOWAVE_COMP_SPV, sizeof FSR3_UPSCALER_LUMA_PYRAMID_NOWAVE_COMP_SPV},
@@ -39,6 +40,7 @@ static struct { const uint32_t *code; size_t size; } g_code[P_N] = {
     {FSR3_UPSCALER_ACCUMULATE_COMP_SPV, sizeof FSR3_UPSCALER_ACCUMULATE_COMP_SPV},
     {FSR3_UPSCALER_ACCUMULATE_SHARPEN_COMP_SPV, sizeof FSR3_UPSCALER_ACCUMULATE_SHARPEN_COMP_SPV},
     {FSR3_UPSCALER_RCAS_COMP_SPV, sizeof FSR3_UPSCALER_RCAS_COMP_SPV},
+    {FSR3_UPSCALER_PREPARE_INPUTS_FWD_COMP_SPV, sizeof FSR3_UPSCALER_PREPARE_INPUTS_FWD_COMP_SPV},
 };
 
 // cbFSR3Upscaler (std140, 148 bytes), cbSPD and cbRCAS
@@ -244,7 +246,7 @@ static void pass(VkCommandBuffer cb, int p, const VkImageView *views, uint32_t g
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
     if (vka_gp_active) {
         static const char *const label[P_N] = {
-            [P_PREP] = "FSR3-prepare", [P_LUMA] = "FSR3-luma", [P_SCP] = "FSR3-shading-pyramid", [P_SC] = "FSR3-shading",
+            [P_PREP] = "FSR3-prepare", [P_PREPF] = "FSR3-prepare", [P_LUMA] = "FSR3-luma", [P_SCP] = "FSR3-shading-pyramid", [P_SC] = "FSR3-shading",
             [P_REACT] = "FSR3-reactivity", [P_INSTAB] = "FSR3-instability", [P_ACC] = "FSR3-accumulate",
             [P_ACCS] = "FSR3-accumulate-sharpen", [P_RCAS] = "FSR3-RCAS"
         };
@@ -391,7 +393,8 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     VkImageView exposure = vka_dlss_range(g->flags, FSR3_LDR_RANGE) > 0 ? R->ldr.view : R->info.view, cur_luma = R->luma[p].view;
 #define MIP(l) R->spd.lv[(l) < R->spd.levels ? (l) : R->spd.levels - 1]
     { VkImageView v[] = {vmv, vdep, vcol, R->dmv.view, R->ddepth.view, R->prev_depth.view, R->farthest.view, cur_luma};
-      pass(cb, P_PREP, v, dc(rw, 8), dc(rh, 8), off); }
+      pass(cb, g->flags & 8 ? P_PREP : P_PREPF, v,   // NGX's DepthInverted flag
+           dc(rw, 8), dc(rh, 8), off); }
     { VkImageView v[] = {cur_luma, R->farthest.view, R->spd_atomic.view, R->info.view, MIP(0), MIP(1), MIP(2), MIP(3), MIP(4), MIP(5), R->farthest_mip1.view};
       pass(cb, P_LUMA, v, sgx, sgy, off); }
     { VkImageView v[] = {cur_luma, R->luma[q].view, R->dmv.view, exposure, R->spd_atomic.view, MIP(0), MIP(1), MIP(2), MIP(3), MIP(4), MIP(5)};

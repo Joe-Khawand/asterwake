@@ -2234,6 +2234,14 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** `nvnDlssNetworkResize` succeeds, logging the first size (`hle_nvn.c`).
 - **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md): 768x432, once; its evaluations run 768x432 to 768x432.
 
+### FSR 3.1 took every game's depth as reversed (Android)
+
+- **Symptom:** (Android, NVN2's DLSS on FSR 3.1) edges that flicker and stay rough when the background moves, in a game whose log line `DLSS stand-in: colour …` shows flags without 8. No `[RED]` line.
+- **Cause:** a game says by NGX's DepthInverted flag (8, `nvnDlssNetworkBuilderSetFlags`) whether its nearest depth is 1 (reversed) or 0 (ordinary). FSR 3.1's passes were compiled for reversed depth, whatever the flag said. With ordinary depth every edge then took the background's motion, and the tests for newly visible places ran the wrong way round. FSR 4.1 Lite and FSR 4 frame generation read the flag.
+- **Fix:** general: without the flag the first pass turns the depth round as it reads it (1 − depth), so the later passes stay as they are (`vka_fsr3.c` `P_PREPF`, `dm/tools/fsr3_shaders.py` `FORWARD_DEPTH`). With the flag nothing changes.
+- **Check:** on the Mac (a textured cylinder before a wall that moves 3 or 24 pixels a frame, the 8 pixels around its edges): flicker 0.0533 to 0.0360 and 0.0394 to 0.0291, error 0.0800 to 0.0742 and 0.0688 to 0.0656, the same numbers as with reversed depth. No device run yet. GSR 2 ignores the flag too, but the same change made it 2 % worse there, so it stays.
+- **Found on:** Red Dead Redemption (`040000B0196AA000`): flags `0x42`, and it clears depth to 1. PRAGMATA (`0xa`) and Fire Emblem Fortune's Weave (`0x4a`) set the flag.
+
 ### The DLSS stand-in ignored sRGB textures (Android)
 
 - **Symptom:** (Android, NVN2's DLSS on the stand-in, `dlss_standin 1`) players report the 3D picture too bright with the Upscaler row on FSR (which of FSR 1 and FSR 3.1 not reported); GSR 2, the default, looks right, and so does Fire Emblem Fortune's Weave in every mode. No `[RED]` line. What the cause below predicts for a game whose colour is sRGB and output linear: FSR 3.1 and Bilinear too bright, FSR 1 and GSR 2 right.
