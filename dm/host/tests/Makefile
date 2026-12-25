@@ -38,7 +38,7 @@ run: $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/
 	$(B)/t_output_stream
 	$(B)/t_opus_hw
 	$(B)/t_audio_spsc
-	$(B)/t_audio_stats
+	DM_LOG=all $(B)/t_audio_stats
 	$(B)/t_fpslock
 	$(B)/t_oot_wide
 	$(B)/t_oot_shadow
@@ -54,7 +54,7 @@ run: $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/
 	$(B)/t_drs_steps
 	$(B)/t_uecvar
 	$(B)/t_audren_work
-	$(B)/t_audren_layout
+	DM_LOG=all $(B)/t_audren_layout
 	$(B)/t_swkbd
 	$(B)/t_nifm
 	$(B)/t_nifm online
@@ -218,7 +218,7 @@ $(B)/t_audren_layout: t_audren_layout.c ../hle_audren.c ../audren_service.h ../a
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_layout.c ../audio_sync.c
 .PHONY: audren-layout
 audren-layout: $(B)/t_audren_layout
-	$(B)/t_audren_layout
+	DM_LOG=all $(B)/t_audren_layout
 # t_audio_sync: the audio renderer's output at the game's pace (audio_sync.c, included): the stretch's length, pitch and continuity at fixed tempos, its exact output at a
 # tempo of 1, and the default staying within 1 % of real time for a game below its pace, with or without resyncs; at a steady 60 and 30 fps (render calls late by
 # 0-3 ms) the tempo stays exactly 1 and the output untouched, 57 fps settles at 0.99, at the Thor's 59.84 Hz and at 0.998 of the pace the tempo follows steadily without
@@ -578,7 +578,7 @@ tsan-threads:
 	$(TSAN_ENV) $(MAKE) B=$(B)/tsan SAN="$(TSAN_FLAGS)" tsan-threads-run
 tsan-threads-run: $(addprefix $(B)/,$(TSAN_T))
 	$(B)/t_audio
-	$(B)/t_audio_stats
+	DM_LOG=all $(B)/t_audio_stats
 	$(B)/t_audio_device
 	$(B)/t_thread_leak
 	$(B)/t_oe
