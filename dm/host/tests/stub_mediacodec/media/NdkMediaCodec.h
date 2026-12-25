@@ -26,7 +26,7 @@ static bool AMediaFormat_getInt32(AMediaFormat *f, const char *k, int32_t *v) { 
 static bool __attribute__((unused)) AMediaFormat_getRect(AMediaFormat *f, const char *k, int32_t *l, int32_t *t, int32_t *r, int32_t *b) { (void)f; (void)k; (void)l; (void)t; (void)r; (void)b; return false; }
 static AMediaCodec *AMediaCodec_createDecoderByType(const char *mime) {
     if (g_refuse > 0) { g_refuse--; return NULL; }
-    AMediaCodec *c = calloc(1, sizeof *c); c->video = !strncmp(mime, "video", 5); c->fmt = c->video; g_codec[c->video] = c; g_made++; return c;
+    AMediaCodec *c = calloc(1, sizeof *c); c->video = !strncmp(mime, "video", 5); c->fmt = c->video; c->keyed = !strcmp(mime, "video/av01"); g_codec[c->video] = c; g_made++; return c;
 }
 static media_status_t AMediaCodec_configure(AMediaCodec *c, AMediaFormat *f, void *w, void *x, uint32_t fl) { (void)c; (void)f; (void)w; (void)x; (void)fl; return AMEDIA_OK; }
 static media_status_t AMediaCodec_start(AMediaCodec *c) { (void)c; return AMEDIA_OK; }

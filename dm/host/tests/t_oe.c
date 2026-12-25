@@ -93,6 +93,7 @@ static int t_trial(const char *file, long docked, long hand, long scene, int rea
 static void t_touch(void) {
     const char *d = getenv("TMPDIR"); char f[1000]; snprintf(f, sizeof f, "%s/t_oe_touch", d && *d ? d : "/tmp"); const long FHD = 1920 * 1080, HD = 1280 * 720;
     CHECK(t_trial(f, FHD, FHD, FHD, 1) == 0 && t_told == 1, "taps: handheld mode stays when the game reads touch and draws as large");
+    { long s = 0; CHECK(touch_note(0, &s) == 1 && s == FHD, "noted with its docked picture"); }
     CHECK(h_oe_GetPerfMode() == 1 && dm_sizemode() == 1 && gfx_scale() == 1, "with the docked performance mode and graphics scale");
     { int w, h; h_oe_DefRes(&w, &h); CHECK(w == 1920 && h == 1080, "and display resolution"); }
     reset(); g_in_hand = 0; g_touch_known = -1; t_told = -1; g_ntf_opmode = g_ntf_perfmode = g_ntf_gfxscale = 1;
@@ -110,6 +111,18 @@ static void t_touch(void) {
     char p[1100]; snprintf(p, sizeof p, "%s.touch", f); setenv("DM_AUTO_FILE", f, 1);
     FILE *o = fopen(p, "w"); fputs("2\n", o); fclose(o); reset(); g_touch_known = -1; CHECK(!dm_touch_undock(), "a game it was wrong in: not tried at the next start");
     o = fopen(p, "w"); fputs("1\n", o); fclose(o); g_touch_known = -1; CHECK(dm_touch_undock() && touch_known() == 1, "one it was right in: tried, without the message"); g_touch_asked = 0; unlink(p); unsetenv("DM_AUTO_FILE");
+    // The start after one it was right in: in hand from the first frame, at the docked sizes; the note's size is what the picture must reach
+#define NOTED(text) ({ FILE *n_ = fopen(p, "w"); fputs(text, n_); fclose(n_); setenv("DM_AUTO_FILE", f, 1); reset(); g_in_hand = 0; g_touch_size = 0; g_touch_known = -1; dm_oe_linked(); g_opmode; })
+#define SHOWN(n, px) do { for (int i_ = 0; i_ < (n); i_++) dm_touch_frame(t_ms += 17, px, px); } while (0)
+    CHECK(NOTED("1 2073600\n") == 0 && g_opmode == 0 && dm_sizemode() == 1 && h_oe_GetPerfMode() == 1, "its next start: handheld mode at the docked size, without a tap");
+    SHOWN(200, HD); SHOWN(2000, FHD); CHECK(g_opmode == 0, "small logos first: it stays");
+    CHECK(NOTED("1 2073600\n") == 0, "and so the start after"); SHOWN(700, HD); CHECK(g_opmode == 1 && NOTED("1 0\n") == 1, "a game that draws smaller when it starts in hand: docked again, a note without a size starts docked");
+    { long s = 1; CHECK(NOTED("1 2073600\n") == 0, "in hand"); g_opmode = 1; SHOWN(3, FHD); CHECK(touch_note(0, &s) == 1 && !s, "the player docks it in the panel: the next start is docked"); }
+    CHECK(NOTED("1\n") == 1 && NOTED("2 2073600\n") == 1, "an earlier build's note, and a game taps were wrong in: docked");
+    setenv("DM_AUTO_MODE", "sharp", 1); CHECK(NOTED("1 2073600\n") == 1, "the player's Sharp wins"); unsetenv("DM_AUTO_MODE");
+#undef NOTED
+#undef SHOWN
+    g_touch_size = 0; unlink(p); unsetenv("DM_AUTO_FILE");
     reset(); g_in_hand = 0; dm_oe_linked(); CHECK(g_opmode == 1, "a game that does not ask for the panel starts docked");
     t_panel = 1; dm_oe_linked(); CHECK(g_opmode == 0 && dm_sizemode() == 1 && h_oe_GetPerfMode() == 1, "one that does: in hand, at the docked size");
     reset(); g_in_hand = 0; setenv("DM_OPMODE", "1", 1); dm_oe_linked(); CHECK(g_opmode == 1, "the player's Docked stays"); unsetenv("DM_OPMODE");

@@ -66,8 +66,14 @@ static int undock_ok(void) { return !getenv("DM_OPMODE") && auto_on() != 3; }   
 #ifndef OE_STICK   // (t_oe has its own)
 __attribute__((weak)) int dm_game_imports(const char *prefix) { (void)prefix; return 0; }   // loader.c
 #endif
+static int touch_start(void);
 void dm_oe_linked(void) {
-    if (!undock_ok() || dm_opmode() != 1 || !dm_game_imports("_ZN2nn2vi32GetDefaultDisplayPanelIdentifier")) return;
+    if (!undock_ok() || dm_opmode() != 1) return;
+    if (touch_start()) {
+        g_in_hand = 1; g_opmode = 0;
+        LOG("oe: the game was played by touch at the docked picture size before: it starts in handheld mode"); return;
+    }
+    if (!dm_game_imports("_ZN2nn2vi32GetDefaultDisplayPanelIdentifier")) return;
     g_in_hand = 1; g_opmode = 0;
     LOG("oe: the game keeps settings for each TV (GetDefaultDisplayPanelIdentifier): it starts in handheld mode at the docked picture size, without a TV calibration");
 }
@@ -386,40 +392,57 @@ static int auto_open_now(void) {
     return g_auto_open;
 }
 // Taps on the picture take the console out of its dock (hle_hid.c dm_touch_tapped), for as long as oe_touch.h finds that right. What was found is kept beside DM_AUTO_FILE as
-// <file>.touch: 1 the player has seen the message, 2 taps do nothing in this game
+// <file>.touch: 1 the player has seen the message, 2 taps do nothing in this game. After the 1 stands the docked picture's size in pixels: with it the game's next starts are in handheld mode
+// from the first frame, so its menus take touch at once. Such a start whose picture stays smaller than that goes back to the dock, and the size leaves the note (taps are tried as before)
 unsigned dm_touch_hand_reads(void);   // hle_hid.c: reads of the touch screen in handheld mode
 #ifndef OE_STICK
 __attribute__((weak)) void front_touch_mode(int in_hand) { (void)in_hand; }   // front.h
 __attribute__((weak)) unsigned dm_touch_hand_reads(void) { return 0; }
 #endif
 static _Atomic int g_touch_asked, g_touch_known = -1;
-static int touch_note(int put) {   // put 0: read
+static long g_touch_size;   // in a session that started in handheld mode for its touch: the docked picture it must reach
+static int touch_note(int put, long *size) {   // put 0: read
     const char *f = getenv("DM_AUTO_FILE"); char p[1100]; int v = 0;
     if (!f || !*f || snprintf(p, sizeof p, "%s.touch", f) >= (int)sizeof p) return 0;
     FILE *o = fopen(p, put ? "we" : "re"); if (!o) return 0;
-    if (put) fprintf(o, "%d\n", v = put); else if (fscanf(o, "%d", &v) != 1) v = 0;
+    if (put) fprintf(o, "%d %ld\n", v = put, *size); else if (fscanf(o, "%d %ld", &v, size) < 1) v = 0;
     fclose(o); return v;
 }
-static int touch_known(void) { if (g_touch_known < 0) g_touch_known = touch_note(0); return g_touch_known; }
+static int touch_known(void) { if (g_touch_known < 0) g_touch_known = touch_note(0, &(long){0}); return g_touch_known; }
+static int touch_start(void) { long s = 0; if (touch_note(0, &s) != 1 || s <= 0) return 0; g_touch_size = s; return 1; }
 int dm_touch_undock(void) {   // 1: asked for, with the next frame
     if (!undock_ok() || dm_opmode() != 1 || touch_known() == 2) return 0;
     g_touch_asked = 1; return 1;
 }
 void dm_touch_frame(double now_ms, long picture, long scene) {   // each frame the game hands over (vka_present.c), one at a time
-    static oe_touch t; static unsigned reads;
+    static oe_touch t; static unsigned reads; static double small;
+    if (g_touch_size) {
+        enum { START_SMALL_MS = 10000 };   // (the logos may come in another size)
+        if (dm_opmode()) { g_touch_size = 0; touch_note(1, &(long){0}); }   // the player docked it in the panel
+        else if (picture <= 0) return;
+        else if ((double)picture * 100 >= (double)g_touch_size * OT_PCT) small = 0;
+        else if (!small) small = now_ms;
+        else if (now_ms - small >= START_SMALL_MS) {
+            g_touch_size = 0; small = 0; oe_state_set(1, -2, -1, 0); touch_note(1, &(long){0});
+            LOG("oe: started in handheld mode for its touch, the game draws smaller than docked: docked again, as its next starts");
+        }
+        return;
+    }
     int asked = atomic_exchange(&g_touch_asked, 0) && dm_opmode() == 1;
+    if (t.st == OT_KEPT && dm_opmode()) { t.st = OT_NEVER; touch_note(1, &(long){0}); }   // docked in the panel: the next start is docked too
     if (t.st == OT_TRIAL && dm_opmode()) t.st = OT_DOCKED;   // the player chose a mode in the panel meanwhile
     switch (ot_frame(&t, now_ms, picture, scene, asked, dm_touch_hand_reads() != reads)) {
     case OT_GO: reads = dm_touch_hand_reads(); g_auto_open = 0; oe_state_set(0, -2, -1, 1); break;
     case OT_KEEP:
         LOG("oe: taps on the picture: the game takes touch in handheld mode and draws as large as before: it stays there (DM_TOUCH_DOCKED)");
-        if (!touch_known()) { g_touch_known = 1; touch_note(1); front_touch_mode(1); }
+        touch_note(1, &t.was[0][0]);
+        if (!touch_known()) { g_touch_known = 1; front_touch_mode(1); }
         break;
     case OT_SMALLER:
-        oe_state_set(1, -2, -1, 0); g_touch_known = 2; touch_note(2); front_touch_mode(0);
+        oe_state_set(1, -2, -1, 0); g_touch_known = 2; touch_note(2, &(long){0}); front_touch_mode(0);
         LOG("oe: taps on the picture: the game draws smaller in handheld mode: docked again, and taps change nothing from now on"); break;
     case OT_UNUSED:
-        oe_state_set(1, -2, -1, 0); g_touch_known = 2; touch_note(2);
+        oe_state_set(1, -2, -1, 0); g_touch_known = 2; touch_note(2, &(long){0});
         LOG("oe: taps on the picture: the game does not read the touch screen in handheld mode either: docked again, and taps change nothing from now on"); break;
     }
 }

@@ -701,6 +701,7 @@ static void cv_fp_take(void *c_, const mav1_picture *p, int64_t ts) {
 static int cv_room(cv_dec *d) { return d->codec == CV_AV1 && mav1_async(d->av1) ? CV_HOLDMAX : CV_HOLD; }   // pictures a decoder may hold (CV_HOLDMAX: frame-parallel dav1d)
 static int cv_decode(cv_dec *d, const void *data, uint64_t size, int64_t ts, bool eos, vpx_image_t **pic, int64_t *pts, int cap) {
     int n = 0;
+    if (d->codec == CV_AV1 && size && !mav1_async(d->av1) && mav1_key_switch(d->av1, data, (size_t)size)) cap = CV_HOLDMAX - d->nheld;   // (cv_room is larger from here on; only this thread adds pictures)
     if (d->codec == CV_AV1 && mav1_async(d->av1)) {   // profile av1_decoder dav1d: pictures leave some packets after their own, each with its packet's time; all of them at the end of the stream
         cv_fp c = {pic, pts, cap, 0};
         if (size) mav1_send(d->av1, data, (size_t)size, ts, cv_fp_take, &c);
