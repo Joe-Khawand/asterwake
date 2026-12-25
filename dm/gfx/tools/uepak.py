@@ -1380,13 +1380,28 @@ def oodle_stream(b, raw):
 SHADER_COUNT = re.compile(rb'\0(?<=[\0-\x10]\0)(?<!\0{4})(?!\0{4})(?=...[\0-\x10])'
                           rb'(?<!..\0\0..\0\0....)(?<!.\0\0..\0\0.....)(?<!\0\0..\0\0......)(?<!\0..\0\0..\0....)', re.DOTALL)
 
+@functools.cache
+def _native_count():
+    """nx_shader_count of libnxaes (aes_ecb.c): SHADER_COUNT with the two tests behind it, about 100 times as fast. None where the library is not there: the pattern does it"""
+    try: find = ctypes.CDLL(os.environ.get('DM_AES_LIB') or 'libnxaes.so').nx_shader_count
+    except (OSError, AttributeError): return None
+    find.argtypes = [ctypes.c_char_p, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64]
+    find.restype = ctypes.c_int64
+    return find
+
+def next_count(d, pos, start):
+    """Where the next count's top byte may be, from pos on (at least start + 27), or -1"""
+    if type(d) is bytes and (find := _native_count()): return find(d, len(d), pos, start)
+    match = SHADER_COUNT.search(d, pos)
+    return match.start() if match else -1
+
 def shader_map_entries(d, proved=None, start=0, *, declared=None):
     """FShaderMapResourceCode: two equal counts around the hashes, then
     {length, code, raw size, frequency} rows. proved(rows) checks the readable prefix.
     A rejected candidate may contain a real table."""
     out, pos = [], start + 24
-    while match := SHADER_COUNT.search(d, pos + 3):
-        at = match.start() - 3
+    while (top := next_count(d, pos + 3, start)) >= 0:
+        at = top - 3
         pos = at + 1
         word = d[at:at + 4]
         count = int.from_bytes(word, 'little')
