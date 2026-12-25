@@ -46,6 +46,8 @@ final class WebPage {
     private static GameActivity screen;   // UI thread
     private static Request pending;        // guarded by the class
     private static volatile String titleId, romfs;
+    private static boolean active, ended;   // UI thread: the screen is in front; the game's screen is closed for good
+    private static final Object ONE = new Object();   // one page at a time
 
     /** The game that starts: its title ID and its RomFS folder as the host gets it, null when it is not in a package */
     static void of(String id, String spec) { titleId = id; romfs = spec; }
@@ -60,7 +62,9 @@ final class WebPage {
     }
 
     /** Called by nxlaunch.c on a thread of its own: the reason the page was closed for and the last address in UTF-8, or null when there is no such page */
-    static byte[] ask(int kind, byte[] path, boolean linkEnds) {
+    static byte[] ask(int kind, byte[] path, boolean linkEnds) { synchronized (ONE) { return wait(kind, path, linkEnds); } }
+
+    private static byte[] wait(int kind, byte[] path, boolean linkEnds) {
         String p = new String(path, StandardCharsets.UTF_8);
         while (p.startsWith("/")) p = p.substring(1);
         PageFiles tree;
@@ -80,7 +84,11 @@ final class WebPage {
     }
 
     private static void take(Request r) {   // UI thread: the window goes, the request stays
-        if (r.dialog != null) { r.dialog.setOnDismissListener(null); r.dialog.dismiss(); r.dialog = null; }
+        if (r.dialog != null) {
+            r.dialog.setOnDismissListener(null);
+            try { r.dialog.dismiss(); } catch (IllegalArgumentException e) { Native.note("web page: its window was gone already"); }
+            r.dialog = null;
+        }
         if (r.view != null) { WebView v = r.view; r.view = null; if (v.getParent() != null) ((FrameLayout) v.getParent()).removeView(v); v.destroy(); }
     }
 
@@ -96,19 +104,27 @@ final class WebPage {
 
     private static Request current() { synchronized (WebPage.class) { return pending; } }
 
-    static void screen(GameActivity a) { screen = a; show(); }
+    static void screen(GameActivity a) {
+        screen = a;
+        ended = false;
+        Request r = current();
+        if (r != null) take(r);   // a window of the screen before this one, which Android may end later
+        show();
+    }
 
     static void gone(GameActivity a) {
         if (screen != a) return;
         screen = null;
+        ended = a.isFinishing();
         Request r = current();
         if (r == null) return;
         take(r);
-        if (a.isFinishing()) finish(r, B, "");
+        if (ended) finish(r, B, "");
     }
 
     /** The game's screen is in front or not: a page's sound and films stop with it */
     static void running(boolean on) {
+        active = on;
         Request r = current();
         if (r == null || r.view == null) return;
         if (on) r.view.onResume(); else r.view.onPause();
@@ -117,9 +133,10 @@ final class WebPage {
     private static void show() {   // UI thread
         Request r = current();
         GameActivity a = screen;
+        if (r != null && ended) { finish(r, B, ""); return; }
         if (r == null || r.done || r.dialog != null || a == null || a.isFinishing() || a.isDestroyed()) return;
         try { open(a, r); }
-        catch (RuntimeException e) {   // no WebView on this device, or Android is just replacing it
+        catch (RuntimeException | LinkageError e) {   // no WebView on this device, or Android is just replacing it
             Native.note("[RED] web page: cannot be shown: " + e);
             finish(r, -1, "");
         }
@@ -220,6 +237,7 @@ final class WebPage {
         d.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
         d.show();
         v.requestFocus();
+        if (!active) v.onPause();
         v.loadUrl("https://" + host + "/" + r.start.replace(" ", "%20"));
     }
 }

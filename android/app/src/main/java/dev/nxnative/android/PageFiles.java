@@ -19,9 +19,10 @@ final class PageFiles {
         if (r == null || kind < 1 || kind > Nsp.PAGES.length) return null;
         Nup n = Nup.open(new java.io.File(r.path));
         Nup.Pkg p = n.resolve(r.selector);
+        path = path.split("[?#]", 2)[0];
         int end = path.indexOf(".htdocs/");
         PageFiles t = p == null ? null : new PageFiles(n, p, Nsp.PAGES[kind - 1] + (kind == 1 ? "/html-document/" : "/"), end < 0 ? "" : path.substring(0, end + 8));
-        return t != null && t.file(path.split("[?#]", 2)[0]) != null ? t : null;
+        return t != null && t.file(path) != null ? t : null;
     }
 
     /** The file an address names, from the content's root or from the page's own .htdocs folder; null when there is none */
@@ -49,7 +50,7 @@ final class PageFiles {
 
     // window.nx: SwitchBrew documents sendMessage and addEventListener, for a game that talks with its page (WebSession, which this host closes at once). Pages may use more
     // of it: any other name can be called, does nothing and is logged once, so a page's script goes on. The arrow keys move between links as the console's do, unless the page handles them itself
-    static final String SHIM = "(function(){var said={};"
+    static final String SHIM = "(function(){delete window.RTCPeerConnection;delete window.webkitRTCPeerConnection;var said={};"   // the one way to the internet that WebPage does not see
             + "function any(name){return new Proxy(function(){},{get:function(t,k){return typeof k==='symbol'||k==='then'?undefined:any(name+'.'+k)},set:function(){return true},"
             + "apply:function(){if(!said[name]){said[name]=1;console.error('not answered: '+name)}}})}"
             + "var own={sendMessage:function(){return false},addEventListener:function(){},removeEventListener:function(){}};"
