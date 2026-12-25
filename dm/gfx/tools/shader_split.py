@@ -4223,7 +4223,7 @@ def gen_chance(d, i, limit):
     if not i or mv[i] != 0x78: return False
     try: gen_feed(zlib.decompressobj(), False, mv[i:], limit, 0x4000, out)
     except zlib.error: pass
-    return all(next(finditer(re.escape(bytes(out[m.start():m.start() + 32])), d), None) for m in re.finditer(re.escape(CTL_MAGIC), out))
+    return all(next(finditer(re.escape(bytes(out[m.start():m.start() + 0x80])), d), None) for m in re.finditer(re.escape(CTL_MAGIC), out))
 
 def gen_streams(d, label, state, depth):
     """The programs in d's streams (GEN_STREAMS): each sniffed (GEN_SNIFF bytes), decoded whole when it shows a sign of programs (gen_sign), and searched as a buffer of its

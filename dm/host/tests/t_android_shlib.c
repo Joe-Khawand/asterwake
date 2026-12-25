@@ -137,7 +137,7 @@ static void test_entry_hash(void) {
 
 // The same program under several keys, its module stored once: found in a library opened from its file. An entry with another flag, or with equal bytes in another place, stays its own
 static void test_same(void) {
-    enum { NE = 6 };
+    enum { NE = 8 };
     img_t I = make_lib(); const dmsh_vk_header *h = (const dmsh_vk_header *)I.p; const dmsh_vk_entry *vs = (const dmsh_vk_entry *)(I.p + h->entry_off), *fs = vs + 1;
     const dmsh_vk_bind *b = (const dmsh_vk_bind *)(I.p + h->bind_off); const dmsh_vk_module *m = (const dmsh_vk_module *)(I.p + h->mod_off);
     size_t eo = 128, bo = eo + NE * 64, mo = bo + 2 * NE * 24, blo = (mo + NE * 16 + 15) & ~(size_t)15, blob = (size_t)h->blob_size, zo = m[1].off, n2 = (blob + 15) & ~(size_t)15;
@@ -145,14 +145,15 @@ static void test_same(void) {
     th->entry_count = NE; th->bind_count = 2 * NE; th->mod_count = NE; th->bind_off = (uint32_t)bo; th->mod_off = (uint32_t)mo; th->blob_off = blo; th->blob_size = n2 + blob;
     memcpy(T.p + blo, I.p + h->blob_off, blob); memcpy(T.p + blo + n2, I.p + h->blob_off, blob);
     dmsh_vk_entry *e = (dmsh_vk_entry *)(T.p + eo); dmsh_vk_bind *tb = (dmsh_vk_bind *)(T.p + bo); dmsh_vk_module *tm = (dmsh_vk_module *)(T.p + mo);
-    for (int i = 0; i < NE; i++) {   // 0 the vertex shader; 1, 2 the pixel shader twice; 3 another flag; 4 the module in another place; 5 as 1, its c1 bytes in another place
+    for (int i = 0; i < NE; i++) {   // 0 the vertex shader; 1, 2 the pixel shader twice; 3 another flag; 4 the module in another place; 5 as 1, its c1 bytes in another place; 6, 7 a compute shader twice
         const dmsh_vk_entry *f = i ? fs : vs; e[i] = *f; e[i].key = 0x100 + i; e[i].mod = i; e[i].bind = 2 * i; tm[i] = m[!!i];
         memcpy(tb + 2 * i, b + f->bind, f->bind_count * sizeof *b);
     }
-    e[3].flags ^= 1; tm[4].off = (uint32_t)(n2 + zo); e[5].c1_off += (uint32_t)n2;
+    e[3].flags ^= 1; e[6].stage = e[7].stage = DMSH_VK_STAGE_CS; tm[4].off = (uint32_t)(n2 + zo); e[5].c1_off += (uint32_t)n2;
     char path[] = "/tmp/t_shlib_XXXXXX", err[256]; int fd = mkstemp(path); CHECK(fd >= 0 && write(fd, T.p, T.n) == (ssize_t)T.n, "temporary file"); close(fd);
     vka_shlib L; CHECK(vka_shlib_open(&L, path, NULL, NULL, NULL, NULL, err, sizeof err), "twins' library refused: %s", err);
-    static const int want[NE] = {0, 1, 1, 3, 4, 1};
+    CHECK(vka_shlib_same(&L, L.ent + 2) == L.ent + 2, "not looked yet"); vka_shlib_find_same(&L);
+    static const int want[NE] = {0, 1, 1, 3, 4, 5, 6, 7};
     for (int i = 0; L.h && i < NE; i++) CHECK(vka_shlib_same(&L, L.ent + i) == L.ent + want[i], "entry %d is the same as %d, expected %d", i, (int)(vka_shlib_same(&L, L.ent + i) - L.ent), want[i]);
     vka_shlib_close(&L);
     CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err) && vka_shlib_same(&L, L.ent + 1) == L.ent + 1, "a library in memory");

@@ -245,6 +245,7 @@ static int lib_load(void) {
     }
     if (!have) { VRED("shader library %s refused: %s; nothing is drawn", path, access(path, R_OK) ? "missing" : err); return 0; }
     if (!g_lib_empty) snprintf(g_lib_path, sizeof g_lib_path, "%s", path);   // (empty: none named, vcap_shlib_path)
+    if (!g_lib_empty) vka_shlib_find_same(&g_lib);
     if (!g_lib_empty) {   // check existing keep markers and generated scan eligibility once at load
         char kp[1100]; const char *sl = strrchr(path, '/');
         int len = sl ? snprintf(kp, sizeof kp, "%.*s/sampled-keep.json", (int)(sl - path), path) : -1;
