@@ -40,5 +40,9 @@ int main(void) {
     left = 9; CHECK(h_un_ecDataGetAt(NULL, &left) != RES_OK && !left && h_un_ecResultTryWait() && h_un_ecResultGet() != RES_OK, "nor a result");
     setenv("DM_PROGRAM_ID", "0100f43008c44001", 1); CHECK(h_un_aocBase() == 0x0100f43008c45000ull, "add-on contents count from the application's number + 0x1000");
     CHECK(h_un_aocPath() != RES_OK && h_un_aocRequired() == RES_OK && h_un_ecRequired() == RES_OK, "add-on contents: no console path, those a game needs stay");
+    CHECK(h_un_bcatSync() == 0x107a && h_un_bcatSyncAppDir() == 0x107a, "news data offline: the SDK's own 122-8");
+    n = 77; CHECK(h_un_bcatEnum(&n) != RES_OK && !n, "no news data is listed");
+    CHECK(!h_un_albumMakerRun() && !h_un_albumWriterInit() && h_un_albumWriterStart() != RES_OK, "no film is being made, and none starts");
+    needed = 1; CHECK(h_un_accountThumb(&needed) == RES_OK && !needed && !h_un_nifmInternet() && !h_un_hidPenStates() && h_un_viCopyright() == RES_OK, "no save picture, no network, no pen, the copyright line is taken");
     printf("unopened: %d checks, %d failed\n", checks, fails); return fails != 0;
 }

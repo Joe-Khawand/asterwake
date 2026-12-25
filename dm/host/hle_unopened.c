@@ -298,3 +298,45 @@ SK_FAILS("_ZN2nn6socket12SocketExemptEiii", h_un_skExempt) SK_FAILS("_ZN2nn6sock
 SK_FAILS("_ZN2nn6socket6SysctlEPimPvPmS2_m", h_un_skSysctl) SK_FAILS("_ZN2nn6socket11NoSfEventFdEv", h_un_skEventFd) SK_FAILS("_ZN2nn6socket18NoSfEventFdTriggerEi", h_un_skEventFdSet)
 SK_FAILS("_ZN2nn6socket18ShutdownAllSocketsEPKNS0_8SockAddrEjNS0_22ShutdownAllSocketsMaskE", h_un_skShutAll) SK_FAILS("_ZN2nn6socket21GetResourceStatisticsENS0_14StatisticsTypeEPvmjPKcm", h_un_skResStats)
 HLE_FORCE("_ZN2nn6socket11GetIfMAddrsEPPNS0_8IfMAddrsE", "multicast addresses (cut): fails", int, h_un_skIfm, void **out) { if (out) *out = NULL; dm_sk_seterr(UN_ENETDOWN); return -1; }
+
+// ---------- The rest of that run (2026-12-25): what a game can plausibly call ----------
+// bcat: news data. Without an accepted internet request the SDK itself answers 122-8 (NintendoSDK 20, bcat::RequestSyncDeliveryCache, before it asks the service); the storage is never mounted (hle_offline.c)
+enum { RES_BCAT_NO_REQUEST = 0x107a };
+#define BCAT_OFFLINE(m, id) HLE_FORCE(m, "news data: no internet request accepted, 122-8", Result, id, void) { return RES_BCAT_NO_REQUEST; }
+BCAT_OFFLINE("_ZN2nn4bcat24RequestSyncDeliveryCacheEPNS0_21DeliveryCacheProgressE", h_un_bcatSync)
+BCAT_OFFLINE("_ZN2nn4bcat24RequestSyncDeliveryCacheEPNS0_21DeliveryCacheProgressEPKc", h_un_bcatSyncDir)
+BCAT_OFFLINE("_ZN2nn4bcat24RequestSyncDeliveryCacheEPNS0_21DeliveryCacheProgressENS_13ApplicationIdEj", h_un_bcatSyncApp)
+BCAT_OFFLINE("_ZN2nn4bcat24RequestSyncDeliveryCacheEPNS0_21DeliveryCacheProgressENS_13ApplicationIdEjPKc", h_un_bcatSyncAppDir)
+NOTHING("_ZN2nn4bcat30CancelSyncDeliveryCacheRequestEv", "news data: nothing to cancel", h_un_bcatCancel)
+HLE_FORCE("_ZN2nn4bcat31EnumerateDeliveryCacheDirectoryEPiPNS0_13DirectoryNameEi", "news data: not mounted, fails", Result, h_un_bcatEnum, int *count) { if (count) *count = 0; return RES_FAIL; }
+
+// album: the film maker and writer never start (above), so none is running
+NOTHING("_ZN2nn5album23IsMovieMakerInitializedEv", "film maker: no", h_un_albumMakerInit) NOTHING("_ZN2nn5album19IsMovieMakerRunningEv", "film maker: no", h_un_albumMakerRun)
+NOTHING("_ZN2nn5album24IsMovieWriterInitializedEv", "film writer: no", h_un_albumWriterInit) NOTHING("_ZN2nn5album20IsMovieWriterRunningEv", "film writer: no", h_un_albumWriterRun)
+NOTHING("_ZN2nn5album19FinalizeMovieWriterEv", "film writer: none", h_un_albumWriterFini) NOTHING("_ZN2nn5album16AbortMovieWriterEv", "film writer: none", h_un_albumWriterAbort)
+NOTHING("_ZN2nn5album21CloseAlbumMovieStreamENS0_17MovieStreamHandleE", "album: no film open", h_un_albumStreamClose)
+FAILS("_ZN2nn5album21CheckMovieWriterErrorEv", "film writer: none, fails", h_un_albumWriterError) FAILS("_ZN2nn5album16StartMovieWriterERKNS0_25MovieWriterMovieParameterE", "film writer: none, fails", h_un_albumWriterStart)
+FAILS("_ZN2nn5album20OpenAlbumMovieStreamEPNS0_17MovieStreamHandleERKNS0_14AlbumFileEntryE", "album: none, fails", h_un_albumStreamOpen)
+NO_LIST1("_ZN2nn5album21GetExtraMovieFileListEPiPNS0_14AlbumFileEntryEi", "album: no films", h_un_albumExtraList)
+
+// account, nifm: what a console without a network says
+NOTHING("_ZN2nn7account8FinalizeEv", "account library closed: the host keeps nothing open", h_un_accountFinalize)
+HLE_FORCE("_ZN2nn7account34GetSaveDataThumbnailImageExistenceEPbRKNS0_3UidERKNS_13ApplicationIdE", "picture of a save: none", Result, h_un_accountThumb, uint8_t *there) { if (there) *there = 0; return RES_OK; }
+FAILS("_ZN2nn7account26LoadSaveDataThumbnailImageEPvmRKNS0_3UidERKNS_13ApplicationIdE", "picture of a save: none, fails", h_un_accountThumbLoad)
+NOTHING("_ZN2nn4nifm30IsAnyForegroundRequestAcceptedEv", "network: no request accepted", h_un_nifmForeground)
+NOTHING("_ZN2nn4nifm28IsAnyInternetRequestAcceptedENS0_8ClientIdE", "network: no request accepted", h_un_nifmInternet) NOTHING("_ZN2nn4nifm11GetClientIdEv", "network client number", h_un_nifmClient)
+
+// socket: settings for a network that is not there
+SK_FAILS("_ZN2nn6socket23ResolverSetDnsAddressesEPKNS0_10DnsAddressEj", h_un_skDns) SK_FAILS("_ZN2nn6socket19GetSocketStatisticsEPvmNS0_20SocketStatisticsTypeE", h_un_skStats)
+SK_FAILS("_ZN2nn6socket21RegisterForStatisticsEPKcm", h_un_skRegStats) SK_FAILS("_ZN2nn6socket21RegisterForStatisticsEPKcmPNS0_16StatisticsMemoryE", h_un_skRegStats2)
+SK_FAILS("_ZN2nn6socket24SetSocketBufferAttributeENS0_15BufferAttributeENS0_15BufferDirectionEm", h_un_skBufAttr) SK_FAILS("_ZN2nn6socket17SetThreadCoreMaskEm", h_un_skCores)
+
+// hid: the Switch 2 pen, and vi, oe: settings of the picture. InitializeCopyrightFramebuffer never came back
+NOTHING("_ZN2nn3hid19InitializeDigitizerEv", "pen: none", h_un_hidPen) NOTHING("_ZN2nn3hid18GetDigitizerStatesEPNS0_14DigitizerStateEi", "pen: 0 states", h_un_hidPenStates)
+TAKEN("_ZN2nn2vi30InitializeCopyrightFramebufferEPvm", "copyright line in screenshots (cut)", h_un_viCopyright) TAKEN("_ZN2nn2vi30SetCopyrightCompositionEnabledEb", "copyright line in screenshots (cut)", h_un_viCopyrightOn)
+TAKEN("_ZN2nn2vi27WriteToCopyrightFramebufferEPKvmiiiiNS0_10OriginModeE", "copyright line in screenshots (cut)", h_un_viCopyrightWrite)
+NOTHING("_ZN2nn2oe26ActivateHdcpAuthenticationEv", "copy protection of the television (cut)", h_un_oeHdcpOn) NOTHING("_ZN2nn2oe28DeactivateHdcpAuthenticationEv", "copy protection of the television (cut)", h_un_oeHdcpOff)
+EVENT("_ZN2nn2oe37GetHdcpAuthenticationStateChangeEventEPNS_2os11SystemEventE", "copy protection change event, never signalled", h_un_oeHdcpEvent)
+NOTHING("_ZN2nn2pl10IsVrMode3dEv", "VR picture in 3D: off", h_un_plVr3d) NOTHING("_ZN2nn2pl11EndVrMode3dEv", "VR picture in 3D: off", h_un_plVr3dEnd)
+NOTHING("_ZN2nn3hid35EnableNpadGcAnalogStick8bitRawValueEv", "GameCube controller setting: none connected", h_un_hidGcRaw)
+NOTHING("_ZN2nn3hid36DisableNpadGcAnalogStick8bitRawValueEv", "GameCube controller setting: none connected", h_un_hidGcRawOff)

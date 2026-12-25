@@ -135,6 +135,15 @@ HLE_FORCE("_ZN2nn7account12PopOpenUsersEPiPNS0_10UserHandleEi", "users the progr
         if (e[32] != ',') break;
     }
 }
+// The same users, without taking them (the SDK asks for up to 8 and returns how many)
+HLE_FORCE("_ZN2nn7account19ListPushedOpenUsersEPNS0_3UidEi", "users the program before this one handed over (DM_OPEN_USERS), left in place", int, h_acc_ListPushed, Uid *out, int max) {
+    const char *e = getenv("DM_OPEN_USERS"); Uid u; int n = 0;
+    for (; e && out && n < max && strlen(e) >= 32 && uid_parse(e, &u); e += 33) {
+        if (user_index(&u) >= 0) out[n++] = u;
+        if (e[32] != ',') break;
+    }
+    return n;
+}
 // Octopath Traveler 0 imports it with oe::ExecuteProgram
 HLE_FORCE("_ZN2nn7account13PushOpenUsersEv", "hand the open users to the next program", void, h_acc_PushOpen, void) { g_pushed = g_open; }
 // The one user a console has, without asking; with several there is none, and the game shows the selector (SwitchBrew, acc TrySelectUserWithoutInteraction; libnx acc.h). Returns whether there is one.
