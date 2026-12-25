@@ -729,6 +729,13 @@ int main(int argc, char **argv) {
         { size_t cap = g_heap_cap; g_heap_cap = 11ull << 30; assert(resize((8ull << 30) + 0x200000) == OOM); g_heap_cap = cap; }   // a phone's larger heap region: still past the console's
         return 0;
     }
+    if (argc == 2 && !strcmp(argv[1], "--pool-switches")) {   // the pool ends 1 MiB early and has no reserve, also for an older SDK; the total stays
+        setenv("DM_MEM_POOL_LESS_MB", "1", 1); setenv("DM_MEM_POOL_RESERVE_MB", "0", 1);
+        mem_init(); alias = info(I_AliasAddr); older_sdk = 1; test_total = UINT64_C(12) << 30; test_avail = test_total / 2;
+        const size_t all = DM_GAME_APP_POOL - DM_GAME_MEM_USED - (1 << 20);
+        assert(!pages(1, alias, all) && pages(1, alias + all, P) == LIMIT && info(I_TotalMem) == DM_GAME_APP_POOL);
+        return 0;
+    }
     core_answers(); priority_answers(); absent_call();
     pthread_t threads[8]; uint64_t addresses[8];
     for (unsigned i = 0; i < 8; ++i) assert(!pthread_create(&threads[i], NULL, init_worker, &addresses[i]));
