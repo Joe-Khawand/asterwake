@@ -48,7 +48,7 @@ static int auto_read(oa_size *k) {   // what earlier starts learned: the sizes; 
 static int auto_note(oa_size *k) { int h = auto_read(k); auto_sizes(k); return h; }
 static int auto_keep(int hold, const oa_size *k) {
     FILE *f = auto_open("we"); if (!f) return 0;
-    fprintf(f, "7 %d %d %d %ld %ld %d %d %d %d\n", hold, oa_next(k, OE_SWITCH2), oa_room(k), k->px[0], k->px[1], k->n, k->tight, k->set, k->hand); return !fclose(f);
+    fprintf(f, "7 %d %d %d %ld %ld %d %d %d %d\n", hold > 2 ? 1 : hold, oa_next(k, OE_SWITCH2), oa_room(k), k->px[0], k->px[1], k->n, k->tight, k->set, k->hand); return !fclose(f);
 }
 static int auto_judges(void) { return DM_GAME_OPMODE == 1 ? auto_on() : 0; }
 static _Atomic int g_auto_small = -1;
