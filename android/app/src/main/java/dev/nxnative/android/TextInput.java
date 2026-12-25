@@ -122,8 +122,11 @@ final class TextInput {
             field.setKeyListener(DigitsKeyListener.getInstance(keys.toString()));   // brings up the number pad
             if ((r.kind & PASSWORD) != 0) field.setTransformationMethod(PasswordTransformationMethod.getInstance());
         }
-        // Done on the soft keyboard; no full-screen extract editor in landscape, so the box, its title and the game stay in view
-        field.setImeOptions((lines ? EditorInfo.IME_ACTION_NONE : EditorInfo.IME_ACTION_DONE) | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        // Done on the soft keyboard; no full-screen extract editor in landscape, so the box, its title and the game stay in view. Not on a phone held sideways: the keyboard leaves a
+        // quarter of the screen there (Pixel 9 Pro), the box shrank until the field had no height, and Android takes the focus from such a view: nothing typed was seen, and the
+        // backspace key did nothing. The keyboard's own editor shows the text there. The Thor has its keyboard on the lower screen
+        boolean low = a.getResources().getConfiguration().screenHeightDp < 480 && !ThorLowerScreen.supported();
+        field.setImeOptions((lines ? EditorInfo.IME_ACTION_NONE : EditorInfo.IME_ACTION_DONE) | (low ? 0 : EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN));
         if (r.max > 0) field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(r.max)});
         String text = r.typed != null ? r.typed : r.initial;
         if (r.max > 0 && text.length() > r.max) text = text.substring(0, r.max);
