@@ -287,6 +287,18 @@ class NxPlayback {
         long optLong(String k) { return (long)fields.get(k); }
         boolean has(String k) { return fields.containsKey(k); }
     }
+    /** The app killed (or the power lost) before the n-th change on the disk */
+    static class Killed extends Error {}
+    static int left = -1;
+    static void step() { if (left == 0) throw new Killed(); if (left > 0) left--; }
+    static class Files {
+        static Path move(Path a, Path b, CopyOption... o) throws IOException { step(); return java.nio.file.Files.move(a, b, o); }
+        static void delete(Path p) throws IOException { step(); java.nio.file.Files.delete(p); }
+        static boolean deleteIfExists(Path p) throws IOException { step(); return java.nio.file.Files.deleteIfExists(p); }
+        static String readString(Path p) throws IOException { return java.nio.file.Files.readString(p); }
+        static Path writeString(Path p, String s, OpenOption... o) throws IOException { return java.nio.file.Files.writeString(p, s, o); }
+        static Path createSymbolicLink(Path a, Path b) throws IOException { return java.nio.file.Files.createSymbolicLink(a, b); }
+    }
     static class SaveStore { static String sha256(File f) throws IOException { return Files.readString(f.toPath()); } }
     static class Nup {
         static String EXT = ".nup";
@@ -302,10 +314,11 @@ class NxPlayback {
         return copy;
     }
     static void write(Context c, String id, File f, JSONObject value) throws IOException {
+        step();
         if (failedWrite) throw new IOException();
         data = value;
     }
-    static class Settings { void delete() { data = null; } }
+    static class Settings { void delete() { step(); data = null; } }
     static Settings settings(Context c, String id, File f) { return new Settings(); }
     static JSONObject checkConverted(Game g, File f) {
         return new JSONObject().put("enabled", true).put("identity", "snapshot");
@@ -330,11 +343,57 @@ class NxPlayback {
         try { action.run(); throw new AssertionError("accepted unsafe operation"); }
         catch (IOException expected) {}
     }
+    static boolean holds(File f, String s) throws IOException { return f.isFile() && Files.readString(f.toPath()).equals(s); }
+    /** Stopped before every change in turn: one whole copy of the game is always there and used, and the next try finishes */
+    static void killedAnywhere(Context c, Game g, File nup, File scratch, boolean restore) throws IOException {
+        File nx = new File(scratch, "game.nx"), rebuilt = new File(scratch, "game.nup");
+        boolean finished = false;
+        for (int n = 0; !finished; n++) {
+            assert n < 20;
+            left = -1; data = null;
+            for (File f : c.root().listFiles()) if (f.getName().contains(".nx")) Files.delete(f.toPath());
+            for (File f : scratch.listFiles()) Files.delete(f.toPath());
+            Files.writeString(nup.toPath(), "original");
+            Files.writeString(nx.toPath(), "archive");
+            Files.writeString(index(nx).toPath(), "manifest");
+            if (restore) {
+                publish(c, g, Conversion.REPLACE, scratch, "original", "");
+                Files.writeString(rebuilt.toPath(), "restored");
+            }
+            String made = restore ? "restored" : "original";
+            left = n;
+            try {
+                if (restore) publish(c, g, Conversion.RESTORE, scratch, null, currentArchive(c, g, Conversion.RESTORE).getName());
+                else publish(c, g, Conversion.REPLACE, scratch, "original", "");
+                finished = true;
+            } catch (Killed e) { /* as wanted */ }
+            left = -1;
+            for (File f : scratch.listFiles()) Files.delete(f.toPath());   // the next start clears the work folder
+            JSONObject now = read(c, g.titleId, nup);
+            File kept = now == null ? null : local(c, now.optString("local"));
+            if (now == null) assert holds(nup, made) : "no copy after " + n;
+            else assert holds(kept, "archive") && holds(index(kept), "manifest") : "no copy after " + n;
+            if (!restore || finished) continue;
+            if (now == null) continue;   // the archive went last, the original is whole
+            if (!nup.exists()) Files.writeString(rebuilt.toPath(), "restored");   // NxConvertService makes it again, or goes on with the one that came back
+            publish(c, g, Conversion.RESTORE, scratch, null, kept.getName());
+            assert holds(nup, "restored") && !kept.exists() && data == null;
+        }
+        left = -1; data = null;
+        for (File f : c.root().listFiles()) if (f.getName().contains(".nx")) Files.delete(f.toPath());
+        for (File f : scratch.listFiles()) Files.delete(f.toPath());
+    }
     public static void main(String[] args) throws IOException {
         File root = new File(args[0]);
         Context c = new Context(root);
         Game g = Game.listed = new Game();
         CopyPlan.games(root).mkdir();
+        File work = new File(root, "work"), own = new File(CopyPlan.games(root), "title.nup");
+        g.gameDir = own.getPath();
+        work.mkdir();
+        killedAnywhere(c, g, own, work, true);
+        killedAnywhere(c, g, own, work, false);
+        Files.deleteIfExists(own.toPath());
         File nup = new File(CopyPlan.games(root), "title.nup");
         g.gameDir = nup.getPath();
         Files.writeString(nup.toPath(), "original");

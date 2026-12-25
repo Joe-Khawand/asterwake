@@ -2000,7 +2000,7 @@ public final class MainActivity extends Activity {
             s.detail = gone;
             return s;
         }
-        boolean nx = !Ondevice.isDump(gd) && NxPlayback.restorable(this, g.titleId, gd), dump = nx || Ondevice.isDump(gd);
+        boolean nx = NxPlayback.restorable(this, g.titleId, gd), dump = nx || Ondevice.isDump(gd);
         Pack p;
         String readError = null;
         try { p = Pack.read(pd); } catch (IOException e) { p = null; readError = e.getMessage(); }
@@ -2101,7 +2101,7 @@ public final class MainActivity extends Activity {
             if (Boolean.TRUE.equals(ok) && Ondevice.pairsOld(this, new File(g.gameDir), new File(g.packDir), g.titleId)) ok = false;   // brought up to date the same way
             Boolean code = ok;
             Job gpu = problem == null && !Boolean.FALSE.equals(code) ? Ondevice.gpuRecheck(this, g) : null;
-            boolean own = Boolean.FALSE.equals(ok) && Ondevice.isDump(new File(g.gameDir)) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
+            boolean own = Boolean.FALSE.equals(ok) && !NxPlayback.restorable(this, g.titleId, new File(g.gameDir)) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
             runOnUiThread(() -> {
                 if (info.getParent() == null) return;
                 tile.prep = problem != null && problem.prepare && !problem.playable && !problem.legacy;

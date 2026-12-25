@@ -293,6 +293,13 @@ final class NxPlayback {
         return data.optLong("nupBytes");
     }
 
+    /** The new name is on the disk before the other copy of the game goes: a power loss must not keep the delete and lose the rename. The files' contents already are */
+    private static void sync(File folder) {
+        try (java.nio.channels.FileChannel f = java.nio.channels.FileChannel.open(folder.toPath(), java.nio.file.StandardOpenOption.READ)) {
+            f.force(true);
+        } catch (IOException e) { /* storage that cannot do this for a folder: the order of the steps still holds when only the app is stopped */ }
+    }
+
     // Both renames happen on app storage. Record the verified NUP digest before
     // publishing either file. If interrupted between rename and unlink, retry
     // can finish with the exact verified NUP, never an unrelated replacement.
@@ -317,6 +324,7 @@ final class NxPlayback {
                 if (saved == null || !digest.equals(saved.optString("nupSha256"))) throw unavailable();
                 Files.move(rebuilt.toPath(), game.toPath());
             }
+            sync(game.getParentFile());
             long savedBytes = archive.length() + index(archive).length() - (resume ? 0 : game.length());
             Files.delete(archive.toPath());
             settings(c, g.titleId, game).delete();
@@ -380,6 +388,7 @@ final class NxPlayback {
                 if (!reuse) Files.move(archive.toPath(), published.toPath(), StandardCopyOption.ATOMIC_MOVE);
                 if (replace) {
                     if (!published.isFile() || !index(published).isFile()) throw unavailable();
+                    sync(published.getParentFile());
                     Files.delete(game.toPath());
                 }
                 return freed;
@@ -498,7 +507,10 @@ final class NxPlayback {
         catch (IOException e) { return false; }
     }
 
-    /** Whether the app can bring a converted game's own file back from its NX archive (Conversion.RESTORE): the file was the app's copy */
+    /**
+     * Whether the app can bring a converted game's own file back from its NX archive (Conversion.RESTORE): the file was the app's copy. Also true when the app was
+     * stopped after the file came back and before the archive went: RESTORE then checks that file once more and finishes
+     */
     static boolean restorable(Context c, String title, File game) {
         return CopyPlan.isCopy(AppStorage.root(c), game.getPath()) && only(c, title, game);
     }
