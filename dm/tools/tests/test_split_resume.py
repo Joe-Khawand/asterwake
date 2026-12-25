@@ -51,6 +51,10 @@ class Resume(unittest.TestCase):
             c = ss.ScanCache(self.d, 'new', jobs=ss.job_names(now, changed))
         got, _, scanned = self.run_pooled(c, now, total=95, chunk=1)
         self.assertEqual((got, scanned), ([fake_scan(j) for j in now], 2))
+        for digest, one in (('third', 3), ('fourth', 4)):   # a changed file alone, every number as before: its old result does not stand for it
+            again = ss.job_names(now, {**changed, '/rom/f60': one})
+            with mock.patch.dict(os.environ, DM_SPLIT_MISSING='1'), contextlib.redirect_stdout(io.StringIO()): c = ss.ScanCache(self.d, digest, jobs=again)
+            self.assertEqual(self.run_pooled(c, now, total=95, chunk=1)[2], 1)
         with contextlib.redirect_stdout(io.StringIO()): c = ss.ScanCache(self.d, 'newer', jobs=ss.job_names(now, changed))   # not asked for: a changed search reads everything
         self.assertEqual(self.run_pooled(c, now, total=95)[2], 95)
 

@@ -693,6 +693,10 @@ class ScanFile(unittest.TestCase):
         with mock.patch.dict(os.environ, {'DM_SPLIT_NVN': ''}): progs, short = ss.generic_programs(zstd.compress(record(self.prog)) * 50, '/many')
         self.assertEqual((len(progs), short), (100, None)); self.assertEqual(len({id(b) for p in progs for b in p[2:]}), 4)
 
+    def test_a_real_stream_cut_far_in_is_still_said(self):
+        cut = zlib.compress(junk(0x30000, 9) + record(self.prog))[:0x28000]   # more than GEN_SNIFF decodes and shows no program: no chance match
+        self.assertIn('ends before its end', ss.generic_programs(cut, '/cut', whole=True)[1] or '')
+
     def test_file_no_reader_takes(self):
         d = junk(200) + zstd.compress(record(self.prog)) + junk(200, 6)
         self.assertEqual(set(self.scan(d, 'x.bin', True)[0][1]), keys(self.prog))
