@@ -138,6 +138,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.addView(overlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
         // The on-screen controls take every touch and pass it to the host, which tells controls from touchscreen fingers
         controls = new TouchControls(this, Native.hasInput());
+        controls.setOnCapturedPointerListener((v, e) -> mouseMoved(e));
         root.addView(controls, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // The build tag: an overlay item, on by default (fpsTick follows the switches); bold, flush in the top-left corner
         tag = overlayText(Gravity.TOP | Gravity.START, 1f);
@@ -1940,6 +1941,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     private void releaseGameInput() {
         if (!input) return;
+        releaseMouse();
         for (Map.Entry<Integer, HashSet<Integer>> d : gameKeys.entrySet()) for (int k : d.getValue()) Native.key(joys.host(d.getKey()), k, false);
         gameKeys.clear();
         for (Map.Entry<Integer, int[]> d : deviceAxes.entrySet())
@@ -1952,6 +1954,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         trackPlayTime(false);
         lastWindowPresent = -1;
         paused = true;
+        releaseMouse();
         Native.lifecycle(4);
         Native.motionStop();
         if (padMotion != null) padMotion.pause();
@@ -2297,6 +2300,36 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         deviceAxes.put(d.getId(), have);
         return have;
     }
+
+    /**
+     * A mouse in a Switch 2 game that reads the Joy-Con mouse: the first movement or click captures it, and from then on it is the right Joy-Con lying on its side (left button R,
+     * right button ZR) until the menu, a pause or another window takes it back. In every other game its clicks stay touches. A touchpad is left alone: captured, Android
+     * reports its fingers and no movement
+     */
+    private boolean takesMouse(MotionEvent e) {
+        InputDevice d = e.getDevice();
+        if (!input || !e.isFromSource(InputDevice.SOURCE_MOUSE) || d == null || d.supportsSource(InputDevice.SOURCE_TOUCHPAD)) return false;
+        if (paused || panel == null || panel.isOpen() || controls.editing() || !controls.hasWindowFocus() || !Native.mouse(0, 0, 0)) return false;
+        controls.requestPointerCapture();
+        return true;
+    }
+
+    private boolean mouseMoved(MotionEvent e) {
+        if (!e.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) return false;
+        float dx = e.getX(), dy = e.getY();
+        for (int i = 0; i < e.getHistorySize(); i++) { dx += e.getHistoricalX(i); dy += e.getHistoricalY(i); }
+        if (!Native.mouse(dx, dy, e.getButtonState())) controls.releasePointerCapture();
+        return true;
+    }
+
+    private void releaseMouse() {
+        Native.mouse(0, 0, 0);
+        controls.releasePointerCapture();
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) { return takesMouse(e) || super.dispatchTouchEvent(e); }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return takesMouse(e) || super.dispatchGenericMotionEvent(e); }
 
     @Override public boolean onGenericMotionEvent(MotionEvent e) {
         if (panel != null && panel.isOpen() && (e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) return panel.padMotion(e);   // the panel's, never the game's

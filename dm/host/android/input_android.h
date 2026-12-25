@@ -34,6 +34,8 @@ NXHOST_API bool nxhost_input_motion_side(int device, int side, const float acc_m
 // ---- Touch ----
 // One pointer of a MotionEvent from the SurfaceView's onTouchEvent: action = getActionMasked(), id = getPointerId(i), x / y = the pointer's position divided by the view's width
 // and height. ACTION_MOVE carries every pointer: call once per pointer. Touches on an on-screen control drive it; the rest inside the game's picture are touchscreen fingers
+// A mouse the launcher has captured: its relative movement and MotionEvent.getButtonState(). False when the game reads no Joy-Con mouse (its clicks then stay touches)
+NXHOST_API bool nxhost_input_mouse(float dx, float dy, int buttons);
 NXHOST_API void nxhost_input_touch(int action, int id, float x, float y);
 // The view's size in pixels and where the game's picture lies in it (normalized; 0, 0, 1, 1 when the picture fills the view)
 NXHOST_API void nxhost_touch_layout(float view_w, float view_h, float pic_x, float pic_y, float pic_w, float pic_h);

@@ -49,6 +49,10 @@ void dm_motion_clear_hid(int player);
 // The keyboard nn::hid reports, which only the modeless software keyboard types on (hle_swkbd.c): a character's key held, 0 connected with no key, -1 not connected.
 // Returns 0 when a US keyboard has no key for the character (nothing changes)
 int dm_kbd_press(int ch);
+// A mouse on the host as player 1's right Joy-Con 2 lying on its side (hle_hid.c): movement since the last call in screen pixels, buttons 1 left (R) and 2 right (ZR). Any thread.
+// dm_mouse_wanted: the game has set up the mouse sensor or pointer; until then a front end keeps its mouse for touches
+void dm_mouse(float dx, float dy, unsigned buttons);
+int dm_mouse_wanted(void);
 uint32_t dm_player_npad(int player);  // the npad id the game reads player p + 1 on: Handheld (0x20) or No1 (0) for player 1, No n (id n - 1) for player n
 
 // Optional diagnostic DM_HID_RECEIPT_LOG=<writable JSONL path>: received samples of real GetNpadState returns.
