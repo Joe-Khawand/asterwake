@@ -640,14 +640,19 @@ module_t *module_of(const void *p);
 static _Atomic uint64_t g_xcode_lo, g_xcode_hi;
 void dm_guest_code_range(uint64_t lo, uint64_t hi) { atomic_store(&g_xcode_hi, hi); atomic_store(&g_xcode_lo, lo); }
 static int guest_code_extra(uint64_t pc) { uint64_t lo = atomic_load(&g_xcode_lo); return lo && pc >= lo && pc < atomic_load(&g_xcode_hi); }
+#ifndef DM_TEST_SUSPENDED
+__attribute__((weak)) int dm_guest_suspended(void) { return 0; }   // hle_os.c's; most unit tests link this file without it
+#endif
+static _Atomic unsigned g_suspend_round;   // dm_guest_suspend_threads: one per suspend and per resume
+static int suspended_here(void) { return dm_guest_suspended() && !atomic_load(&dm_host_work); }   // host work (a submit or present under way) is never stopped by a suspend
 static void on_pause_sig(int sig, siginfo_t *si, void *uc_) {
     (void)sig; (void)si;
     thr_t *t = pthread_getspecific(g_keythr);
-    if (!t || !atomic_load(&t->pause_req) || atomic_load(&t->svc_regs)) return;
+    if (!t || (!atomic_load(&t->pause_req) && !suspended_here()) || atomic_load(&t->svc_regs)) return;
     ucontext_t *uc = uc_;
     if (!module_of((void *)PLAT_UC_PC(uc)) && !guest_code_extra(PLAT_UC_PC(uc))) return;   // in host code: do not stop; the requester resends
     pthread_mutex_lock(&G);
-    if (t->pause_req) {
+    if (t->pause_req || suspended_here()) {
         for (int i = 0; i < 29; i++) t->ctx_x[i] = PLAT_UC_X(uc, i);
         // x18 is the Apple platform register: the rewriter keeps the guest's x18 in its thread slot (patch_nso.py K18), and compiled game code may hold an object pointer there,
         // which a collector scanning this context (IL2CPP's, through GetThreadContext3) would otherwise not see. The rewriter's x18 sequences also park two registers up to 24 bytes
@@ -657,7 +662,7 @@ static void on_pause_sig(int sig, siginfo_t *si, void *uc_) {
         t->ctx_sp = PLAT_UC_SP(uc) - 32; t->ctx_pc = PLAT_UC_PC(uc); t->ctx_pstate = (uint32_t)PLAT_UC_CPSR(uc);
         memcpy(t->ctx_v, PLAT_UC_V(uc), sizeof t->ctx_v); t->ctx_fpcr = PLAT_UC_FPCR(uc); t->ctx_fpsr = PLAT_UC_FPSR(uc);
         t->ctx_ok = 1; t->paused = 1; pthread_cond_broadcast(&t->pcv);
-        while (t->pause_req) pthread_cond_wait(&t->pcv, &G);
+        while (t->pause_req || suspended_here()) pthread_cond_wait(&t->pcv, &G);
         t->paused = 0; t->ctx_ok = 0;
     }
     pthread_mutex_unlock(&G);
@@ -683,6 +688,40 @@ static void pause_install(void) {
     struct sigaction sa = {.sa_sigaction = on_pause_sig, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
     sigemptyset(&sa.sa_mask);
     sigaction(SIGUSR2, &sa, NULL);
+}
+// The suspended application (hle_os.c dm_guest_suspend): a thread that computes in a loop never comes to an SVC, spin gate or sleep, where the others stop. EVERSPACE, sent to the
+// background while it loaded, kept a core busy for as long as it was away (Pixel 9 Pro). The console stops every thread wherever it is; here what still runs in game code half a
+// second later is held in the pause signal's handler until the suspend ends. Asked again with growing pauses, for threads that were in host code
+// ponytail: 8 rounds, two minutes; go on for as long as the suspend lasts if a game is found that needs it
+static void *suspend_rest(void *arg) {
+    unsigned round = (unsigned)(uintptr_t)arg;
+    for (int i = 0; i < 8; i++) {
+        for (uint64_t end = now_ns() + (500000000ull << i); now_ns() < end; ) {
+            struct timespec ts = {0, 100000000}; nanosleep(&ts, 0);
+            if (atomic_load(&g_suspend_round) != round) return NULL;
+        }
+        for (int k = 0, left = 1; left && k < 50; k++) {   // a loop that also calls host functions is in game code only part of the time
+            left = 0; pthread_mutex_lock(&G);
+            if (atomic_load(&g_suspend_round) == round && dm_guest_suspended())
+                for (thr_t *t = g_all; t; t = t->all)
+                    if (t->started && !t->exited && !t->host_owned && !t->paused && !t->native_wait && !atomic_load(&t->svc_regs)) { left = 1; pthread_kill(t->pt, SIGUSR2); }
+            pthread_mutex_unlock(&G);
+            struct timespec ts = {0, 1000000}; nanosleep(&ts, 0);
+        }
+    }
+    return NULL;
+}
+void dm_guest_suspend_threads(int on) {   // after dm_guest_suspended() has its new value
+    unsigned round = atomic_fetch_add(&g_suspend_round, 1) + 1;
+    if (on) {
+        static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, pause_install);
+        pthread_t th; int e = pthread_create(&th, NULL, suspend_rest, (void *)(uintptr_t)round);
+        if (e) LOG("[RED] suspend: no thread to hold what still runs (error %d)", e); else pthread_detach(th);
+        return;
+    }
+    pthread_mutex_lock(&G);
+    for (thr_t *t = g_all; t; t = t->all) pthread_cond_broadcast(&t->pcv);
+    pthread_mutex_unlock(&G);
 }
 // Every game thread stopped, for a companion's writes "with the guest stopped" (dm/host/companion.c: a package's write batch, its load plan's code patches, which must not
 // run beside the game). Built on the pause above (SetThreadActivity), so a stopped thread is where that leaves it:

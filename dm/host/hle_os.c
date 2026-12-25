@@ -114,12 +114,14 @@ void guest_clock_freeze(int on) { guest_clock_freeze_for(0, on); }
 // second with the game frozen, which burns power for nothing. Horizon suspends the whole process; here each guest thread stops at its next SVC (hle.c gate_dispatch), spin
 // gate (dm_spin_wait) or sleep (dm_guest_sleep_ns), and waits on a condition variable without waking until the suspend ends. Host work (a submit or present that is under way)
 // is never stopped. Set after the graphics suspend has drained the GPU work, lifted before the graphics resume
+__attribute__((weak)) void dm_guest_suspend_threads(int on) { (void)on; }   // hle_thread.c; a unit linked without it has no guest threads
 static pthread_mutex_t g_gs_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_gs_cv = PTHREAD_COND_INITIALIZER; static _Atomic int g_gs;
 void dm_guest_suspend(int on) {
     pthread_mutex_lock(&g_gs_mu);
     atomic_store(&g_gs, on != 0);
     if (!on) pthread_cond_broadcast(&g_gs_cv);
     pthread_mutex_unlock(&g_gs_mu);
+    dm_guest_suspend_threads(on != 0);   // those that never come to such a place
 }
 int dm_guest_suspended(void) { return atomic_load(&g_gs); }
 // Only guest threads stop: a host thread that runs guest code (the movie decoder calling the game's operator delete, hle_movie.c) is no guest thread of the suspended app.
