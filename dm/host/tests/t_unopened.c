@@ -4,7 +4,7 @@ static void *g_bound, *g_signalled;
 void hle_bind_system_event(void *ev, int autoclear) { (void)autoclear; g_bound = ev; }
 void hle_signal_system_event(void *ev) { if (ev == g_bound) g_signalled = ev; }
 static int g_sk_err; void dm_sk_seterr(int e) { g_sk_err = e; }
-static int g_applets; void dm_applet_enter(const char *n) { (void)n; g_applets++; } void dm_applet_leave(void) { g_applets--; }
+static int g_applets, g_entered; void dm_applet_enter(const char *n) { (void)n; g_applets++; g_entered++; } void dm_applet_leave(void) { g_applets--; }
 static int checks, fails;
 #define CHECK(c, s) do { checks++; if (!(c)) { fails++; printf("✗ %s\n", s); } } while (0)
 int main(void) {
@@ -31,8 +31,8 @@ int main(void) {
     uint16_t alarm = 7; uint64_t len = 7; CHECK(!h_un_alarmSet(&alarm) && !alarm && !h_un_alarmList() && !h_un_alarmPop(&len) && !len, "an alarm is refused, none is listed");
     int zone; h_un_timeZoneEvent(&zone); CHECK(g_bound == &zone && g_signalled != &zone, "a clock event is bound, not signalled");
     void *ifm = &n; g_sk_err = 0; CHECK(h_un_skOpen() == -1 && g_sk_err == 50 && h_un_skIfm(&ifm) == -1 && !ifm, "socket calls fail: the network is down");
-    h_un_ecManage(); CHECK(!g_applets, "a shop screen gives the game its focus back");
-    h_un_ecMenu0(); CHECK(!g_applets, "so does a page of the system menu's");
+    g_entered = 0; h_un_ecManage(); CHECK(g_entered == 1 && !g_applets, "a shop screen gives the game its focus back");
+    h_un_ecMenu0(); CHECK(g_entered == 2 && !g_applets, "so does a page of the system menu's");
     uint64_t left = 9; CHECK(h_un_ecDataTryWait() && !h_un_ecDataWait() && h_un_ecDataSize(NULL, &left) != RES_OK && !left && h_un_ecDataGet() != RES_OK, "a shop request that was never made is over, with no data");
     left = 9; CHECK(h_un_ecDataGetAt(NULL, &left) != RES_OK && !left && h_un_ecResultTryWait() && h_un_ecResultGet() != RES_OK, "nor a result");
     setenv("DM_PROGRAM_ID", "0100f43008c44001", 1); CHECK(h_un_aocBase() == 0x0100f43008c45000ull, "add-on contents count from the application's number + 0x1000");
