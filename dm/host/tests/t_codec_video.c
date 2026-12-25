@@ -175,6 +175,16 @@ int main(void) {
     assert(!h_cv_nv12(pool[0], 0, 0, 0, 16, 16, y, 16, 256, uv, 16, 128) && !memcmp(y, nv12, 256) && !memcmp(uv, nv12 + 256, 128));
     assert(!h_cv_rgba(pool[0], 0, 0, 0, 16, 16, rgba, 64, sizeof rgba));
     for (int i = 0; i < 1024; i += 4) assert(rgba[i] >= 250 && rgba[i + 1] <= 5 && rgba[i + 2] <= 5 && rgba[i + 3] == 255);
+    // A part of it with rows further apart, in the other colour orders, in 10 bits and in half floats
+    uint8_t part[3 * 40]; uint32_t ten[8 * 8]; __fp16 half[4 * 8 * 8]; memset(part, 7, sizeof part);
+    assert(!h_cv_bgra(pool[0], 0, 4, 2, 8, 3, part, 40, sizeof part) && part[0] <= 5 && part[2] >= 250 && part[3] == 255 && part[32] == 7 && part[40 * 2 + 30] >= 250);
+    assert(!h_cv_rgbahdr(pool[0], 0, 0, 0, 16, 16, rgba, 64, sizeof rgba) && rgba[0] >= 250 && rgba[3] == 255);   // an 8-bit pool: the same as Rgba
+    pool_of(pool[0])->fmt = 6;
+    assert(!h_cv_rgbahdr(pool[0], 0, 8, 8, 8, 8, ten, 32, sizeof ten) && (ten[63] & 1023) >= 1000 && (ten[63] >> 10 & 1023) <= 20 && ten[63] >> 30 == 3);
+    pool_of(pool[0])->fmt = 3;
+    assert(!h_cv_rgbahdrf(pool[0], 0, 0, 0, 8, 8, half, 64, sizeof half) && half[0] > 0.98f && half[1] < 0.02f && half[3] == 1);
+    memset(part, 7, sizeof part);
+    assert(!h_cv_nv12(pool[0], 0, 2, 2, 8, 2, part, 40, 48, part + 80, 40, 8) && abs(part[40] - 81) <= 3 && part[8] == 7 && abs(part[80] - 90) <= 3 && abs(part[87] - 240) <= 3);
 
     // No released buffer: pictures wait; the event goes down at CV_READY waiting, packets are refused (3603) at CV_HOLD; a release takes the oldest, and the event stays
     // down until fewer than CV_READY wait

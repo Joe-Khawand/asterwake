@@ -467,44 +467,60 @@ uint64_t dm_codec_video_gen(const void *mem) {
     pthread_mutex_unlock(&g_active_pools_mu);
     return latest;
 }
-HLE_FORCE("_ZN2nn5codec29ReadDecoderOutputImageRgbaHdrEPKNS0_25VideoDecoderImagePoolTypeEjttttPvmm", "HDR pictures are not served: black",
-          Result, h_cv_rgbahdr, const void *t, uint32_t i, uint64_t x, uint64_t y, uint64_t w, uint64_t h, void *dst, uint64_t stride, uint64_t size) {
-    (void)t; (void)i; (void)x; (void)y; (void)w; (void)h; (void)stride;
-    static int once; if (!once++) LOG("[RED] nn::codec::ReadDecoderOutputImageRgbaHdr: HDR pictures are not served, black");
-    memset(dst, 0, size); return 0;
-}
-HLE_FORCE("_ZN2nn5codec34ReadDecoderOutputImageRgbaHdrFloatEPKNS0_25VideoDecoderImagePoolTypeEjttttPvmm", "HDR pictures are not served: black",
-          Result, h_cv_rgbahdrf, const void *t, uint32_t i, uint64_t x, uint64_t y, uint64_t w, uint64_t h, void *dst, uint64_t stride, uint64_t size) {
-    (void)t; (void)i; (void)x; (void)y; (void)w; (void)h; (void)stride;
-    static int once; if (!once++) LOG("[RED] nn::codec::ReadDecoderOutputImageRgbaHdrFloat: HDR pictures are not served, black");
-    memset(dst, 0, size); return 0;
-}
 HLE_FORCE("_ZN2nn5codec31InitializeDecoderAliasImagePoolEPNS0_25VideoDecoderImagePoolTypeENS_2gs17NativeImageHandleEj", "alias pools (the GPU route) are not served",
           Result, h_cv_aliaspool, void *t) {
     *(void **)t = NULL; static int once; if (!once++) LOG("[RED] nn::codec::InitializeDecoderAliasImagePool: alias pools (the GPU route) are not served, Initialize fails");
     return CV_R(2004);
 }
-// The picture of pool image i (the region x, y, w, h; Bananza reads it whole) as RGBA or as NV12
-HLE_FORCE("_ZN2nn5codec26ReadDecoderOutputImageRgbaEPKNS0_25VideoDecoderImagePoolTypeEjttttPvmm", "converts the host's picture (md_rgba)",
-          Result, h_cv_rgba, const void *t, uint32_t i, uint16_t x, uint16_t y, uint16_t w, uint16_t h, void *dst, uint64_t stride, uint64_t size) {
+// The region x, y, w, h of pool image i, rows `stride` apart, in what the function's name says. In the SDK (20.5) Rgba and RgbaHdr are one function: it copies the pool's own
+// four bytes a pixel, which for the output formats 4 to 6 are 10-bit colours, and the Float one copies eight.
+// ponytail: the host decodes 10-bit films to 8 bits, so an HDR picture has their steps; keep the 10 bits in the pool if a game shows such a film
+enum { CV_RGBA, CV_BGRA, CV_HDR10, CV_HALF };
+static Result cv_read_rgb(const void *t, uint32_t i, int kind, unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dst, uint64_t stride, uint64_t size) {
     cv_pool *p = pool_of(t); const vpx_image_t *im = p && i < p->count ? p->img[i] : NULL;
     if (p && cv_trace_width(p->w)) LOG("[codec-trace] read RGBA pool=%p index=%u image=%p dst=%p pitch=%llu ns=%llu",
-        (void *)p->mem, i, (const void *)im, dst, (unsigned long long)stride, (unsigned long long)now_ns());
+        (void *)p->mem, i, (const void *)im, (void *)dst, (unsigned long long)stride, (unsigned long long)now_ns());
     if (!im) { memset(dst, 0, size); return 0; }
-    if (x || y || stride != (uint64_t)w * 4 || size < (uint64_t)w * h * 4) { static int once; if (!once++) LOG("[RED] nn::codec::ReadDecoderOutputImageRgba: region %u,%u stride %llu: only whole tight pictures are served", x, y, (unsigned long long)stride); return 0; }
-    md_rgba(im, dst, w, h);
+    if (kind == CV_RGBA && !x && !y && stride == (uint64_t)w * 4 && size >= stride * h) { md_rgba(im, dst, (int)w, (int)h); return 0; }
+    uint64_t row = (uint64_t)w * (kind == CV_HALF ? 8 : 4);
+    if (!w || !h || stride < row || size < stride * (h - 1) + row) { static int once; if (!once++) LOG("[RED] nn::codec: a picture of %ux%u does not fit rows of %llu in %llu bytes", w, h, (unsigned long long)stride, (unsigned long long)size); return 0; }
+    static int once; if (kind >= CV_HDR10 && !once++) LOGQ(codec, "[codec] an HDR picture was read (%s): 8-bit colours, brightness curve as the film has it", kind == CV_HALF ? "half floats" : "10 bits");
+    unsigned W = x + w, H = y + h;
+    uint8_t *tmp = malloc((size_t)W * H * 4); if (!tmp) return 0;
+    md_rgba(im, tmp, (int)W, (int)H);
+    for (unsigned r = 0; r < h; r++) {
+        const uint8_t *s = tmp + 4 * ((size_t)(y + r) * W + x); uint8_t *o = dst + r * stride;
+        if (kind == CV_RGBA) { memcpy(o, s, row); continue; }
+        for (unsigned k = 0; k < w; k++, s += 4) {
+            if (kind == CV_BGRA) { uint8_t px[4] = {s[2], s[1], s[0], s[3]}; memcpy(o + 4 * k, px, 4); }
+            else if (kind == CV_HDR10) { uint32_t v = 3u << 30; for (int c = 0; c < 3; c++) v |= (uint32_t)(s[c] << 2 | s[c] >> 6) << 10 * c; memcpy(o + 4 * k, &v, 4); }
+            else { __fp16 v[4] = {s[0] / 255.0f, s[1] / 255.0f, s[2] / 255.0f, 1}; memcpy(o + 8 * k, v, 8); }
+        }
+    }
+    free(tmp);
     return 0;
 }
+#define CV_READ(fn, name, why, kind) HLE_FORCE("_ZN2nn5codec" name "EPKNS0_25VideoDecoderImagePoolTypeEjttttPvmm", why, \
+    Result, fn, const void *t, uint32_t i, uint16_t x, uint16_t y, uint16_t w, uint16_t h, void *dst, uint64_t stride, uint64_t size) { return cv_read_rgb(t, i, kind, x, y, w, h, dst, stride, size); }
+static int cv_rgba_kind(const void *t) { cv_pool *p = pool_of(t); return p && p->fmt > 3 ? CV_HDR10 : CV_RGBA; }
+CV_READ(h_cv_rgba, "26ReadDecoderOutputImageRgba", "converts the host's picture (md_rgba)", cv_rgba_kind(t))
+CV_READ(h_cv_rgbahdr, "29ReadDecoderOutputImageRgbaHdr", "converts the host's picture (md_rgba)", cv_rgba_kind(t))
+CV_READ(h_cv_bgra, "26ReadDecoderOutputImageBgra", "converts the host's picture (md_rgba)", CV_BGRA)
+CV_READ(h_cv_rgbahdrf, "34ReadDecoderOutputImageRgbaHdrFloat", "converts the host's picture (md_rgba)", CV_HALF)
 HLE_FORCE("_ZN2nn5codec26ReadDecoderOutputImageNv12EPKNS0_25VideoDecoderImagePoolTypeEjttttPvmmS4_mm", "converts the host's picture (md_nv12)",
           Result, h_cv_nv12, const void *t, uint32_t i, uint16_t x, uint16_t y, uint16_t w, uint16_t h, void *ydst, uint64_t ystride, uint64_t ysize, void *uvdst, uint64_t uvstride, uint64_t uvsize) {
     cv_pool *p = pool_of(t); const vpx_image_t *im = p && i < p->count ? p->img[i] : NULL;
     if (p && cv_trace_width(p->w)) LOG("[codec-trace] read NV12 pool=%p index=%u image=%p Y=%p/%llu UV=%p/%llu ns=%llu",
         (void *)p->mem, i, (const void *)im, ydst, (unsigned long long)ystride, uvdst, (unsigned long long)uvstride, (unsigned long long)now_ns());
-    if (x || y || ystride != w || uvstride != w || ysize < (uint64_t)w * h || uvsize < (uint64_t)w * h / 2) { static int once; if (!once++) LOG("[RED] nn::codec::ReadDecoderOutputImageNv12: region %u,%u strides %llu / %llu: only whole tight pictures are served", x, y, (unsigned long long)ystride, (unsigned long long)uvstride); return 0; }
+    if (!w || h < 2 || ystride < w || uvstride < w || ysize < ystride * (h - 1u) + w || uvsize < uvstride * (h / 2 - 1u) + w) { static int once; if (!once++) LOG("[RED] nn::codec::ReadDecoderOutputImageNv12: a picture of %ux%u does not fit strides %llu / %llu", w, h, (unsigned long long)ystride, (unsigned long long)uvstride); return 0; }
     if (!im) { memset(ydst, 16, ysize); memset(uvdst, 128, uvsize); return 0; }
-    if ((uint8_t *)uvdst == (uint8_t *)ydst + (size_t)w * h) { md_nv12(im, ydst, w, h); return 0; }
-    uint8_t *tmp = malloc((size_t)w * h * 3 / 2); md_nv12(im, tmp, w, h);
-    memcpy(ydst, tmp, (size_t)w * h); memcpy(uvdst, tmp + (size_t)w * h, (size_t)w * h / 2); free(tmp);
+    if (!x && !y && ystride == w && uvstride == w && (uint8_t *)uvdst == (uint8_t *)ydst + (size_t)w * h) { md_nv12(im, ydst, w, h); return 0; }
+    size_t W = (size_t)((x & ~1u) + w + 1u) & ~1u, H = (size_t)((y & ~1u) + h + 1u) & ~1u;
+    uint8_t *tmp = malloc(W * H * 3 / 2); if (!tmp) return 0;
+    md_nv12(im, tmp, (int)W, (int)H);
+    for (unsigned r = 0; r < h; r++) memcpy((uint8_t *)ydst + r * ystride, tmp + ((y & ~1u) + r) * W + (x & ~1u), w);
+    for (unsigned r = 0; r < h / 2u; r++) memcpy((uint8_t *)uvdst + r * uvstride, tmp + W * H + (y / 2u + r) * W + (x & ~1u), w);
+    free(tmp);
     return 0;
 }
 
