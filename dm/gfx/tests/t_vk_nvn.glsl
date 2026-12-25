@@ -20,6 +20,7 @@ void main() {
 #extension GL_EXT_mesh_shader : require
 #extension GL_KHR_shader_subgroup_ballot : require
 #extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
 layout(constant_id = 0) const bool GL_DEPTH = false;
 layout(local_size_x = 32) in;
 layout(triangles, max_vertices = 32, max_primitives = 30) out;
@@ -30,8 +31,20 @@ void main() {
     vec2 k = vec2(subgroupShuffle(float(o & 15) / 15, o), i >> 4); bool on = c != 15; uvec4 all = subgroupBallot(on);
     uint n = bitCount(all.x), at = bitCount(all.x & gl_SubgroupLtMask.x); vec4 p = vec4(k * 2 - 1, 0.5, gl_LocalInvocationIndex < 32 ? 1 : 0);   // (a translated shader always has the index)
     SetMeshOutputsEXT(32, n);
+#ifdef FLOW
+    p.x = p.x * 0.5 - 0.5;
+#endif
     if (GL_DEPTH) p.z = p.z * 0.5 + p.w * 0.5;
     gl_MeshVerticesEXT[i].gl_Position = p; uv[i] = vec4(k, 0, 1);
+#ifdef FLOW     // the left half only (what the shader before left there covers everything): lanes that leave a loop one after another, take one side of a branch, and return early: each sees only the lanes that are with it
+    uint seen = 0, half_ = 0;
+    for (uint t = 0; ; t++) { seen += bitCount(subgroupBallot(true).x); if (t == (i & 3)) break; }
+    if (c < 8) { half_ = subgroupAdd(c); } else half_ = subgroupMax(i) + 25;
+    if (!on) return;
+    uint with = subgroupAdd(1u);
+    all = subgroupBallot(true); at = bitCount(all.x & gl_SubgroupLtMask.x);
+    if (seen != 32 * ((i & 3) + 1) - 4 * (i & 3) * ((i & 3) + 1) || half_ != 56 || with != 30) gl_MeshVerticesEXT[i].gl_Position = vec4(0);
+#endif
     if (on) gl_PrimitiveTriangleIndicesEXT[at] = i < 16 ? uvec3(c, c + 1, c + 16) : uvec3(c + 1, c + 17, c + 16);
 }
 #endif

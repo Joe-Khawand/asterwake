@@ -979,11 +979,11 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 
 #### Mesh workgroups on a chip with fewer than 32 lanes
 
-- **Symptom:** on a Mali phone (16 lanes) mesh draws (in Ocarina of Time plants, houses and most of Castle Town) are missing or wrong. Found by reading the code; not seen repaired on a phone yet. Whether the black lines around Link on a Pixel 9 Pro belong to it is open.
+- **Symptom:** on a Mali phone (16 lanes) mesh draws (in Ocarina of Time plants, houses and most of Castle Town) are missing or wrong, with thin black lines around Link. With the first part of the fix (Dev 819) a Pixel 9 Pro draws many more plants; the ground's grass is still missing, some plants near Link are almost white and the lines stay. The second part has not run on a phone yet.
 - **Cause:** a mesh workgroup is one warp of 32 lanes. Its lane number is the vertex it writes, and its ballots number the triangles that stay. A chip without 32 or 64 lanes ran these shaders as one-invocation subgroups, where every lane is lane 0: all 32 wrote vertex 0. The warning for this was not printed, as it looked at the stage the module runs in, which is compute.
-- **Fix:** general (`vka_memu_lanes.inc`, `vka_spv_lanes32`): the lane number is `LocalInvocationIndex`; a ballot or shuffle goes through workgroup memory and a barrier. The early stop (`DM_VK_EARLY_OUT`) is off there, as half a workgroup must not leave before a barrier.
-- **Limits (open):** only where every lane reaches the operation. 8 of Ocarina's 51 captured task and mesh shaders have one inside a branch or after an early return; they run as before, with a red line.
-- **Test:** `t_vk_nvn meshlanes` on SwiftShader (4 lanes): 256 of 256 pixels, 0 without the fix.
+- **Fix:** general, in two parts. `vka_spv_lanes32` (`vka_memu_lanes.inc`): the lane number is `LocalInvocationIndex`; a ballot, shuffle or reduction goes through workgroup memory and a barrier. A barrier needs every lane, so where some may have returned or taken another branch, `vka_spv_flat` (`vka_spv_flat.inc`) first makes all lanes walk past every operation with a mask of who takes part. The early stop (`DM_VK_EARLY_OUT`) is off there, as half a workgroup must not leave before a barrier. Chips with 32 lanes or more never take this path.
+- **Limits:** a module with a phi, or a switch around an operation, is refused and runs as before, with a red line. None of Ocarina's 51 captured task and mesh shaders is.
+- **Test:** `t_vk_nvn meshlanes` on SwiftShader (4 lanes): one shader whose lanes stay together, one whose lanes leave a loop one by one, take a branch and return early.
 
 ### Mesh draws through compute drew at the wrong depth with GL's range
 

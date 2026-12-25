@@ -16,6 +16,7 @@
 //   - a mesh workgroup's own index is its index among its task's (WorkgroupId), and without a task the draw's first workgroup is applied (it was not with VK_EXT_mesh_shader).
 // GPL-3.0-or-later: see vka_memu_abi.h.
 #include "vka_memu_spv.h"
+#include "vka_spvpatch.h"
 #include "vka_memu_abi.h"
 #include "vka_memu_sink.h"
 #include <pthread.h>
