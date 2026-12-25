@@ -1465,6 +1465,7 @@
     <string name="game_delete_not_touched">La tua cartella di dump e i tuoi salvataggi non vengono toccati. «Aggiungi gioco» riporta il gioco.</string>
     <string name="game_delete_title">Rimuovere %1$s?</string>
     <string name="game_delete_done">%1$s rimosso.</string>
+    <string name="game_delete_work_kept">%1$s resta: non è certo che alcuni dei suoi file siano di questo gioco.</string>
     <string-array name="arr_home_layout">
         <item>Riquadri laterali</item>
         <item>Griglia con nomi</item>

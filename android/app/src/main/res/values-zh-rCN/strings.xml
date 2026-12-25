@@ -1449,6 +1449,7 @@
     <string name="game_delete_not_touched">你自己的转储文件夹和存档不会被改动。“添加游戏”可以把游戏找回来。</string>
     <string name="game_delete_title">移除 %1$s？</string>
     <string name="game_delete_done">已移除 %1$s。</string>
+    <string name="game_delete_work_kept">%1$s 会保留：其中有些文件无法确定属于此游戏。</string>
     <string-array name="arr_home_layout">
         <item>横向磁贴</item>
         <item>带名称的网格</item>

@@ -1473,6 +1473,7 @@
     <string name="game_delete_not_touched">Twój folder zrzutu i zapisy nie są ruszane. Dodaj grę przywraca grę.</string>
     <string name="game_delete_title">Usunąć %1$s?</string>
     <string name="game_delete_done">Usunięto %1$s.</string>
+    <string name="game_delete_work_kept">%1$s zostaje: nie ma pewności, że wszystkie pliki w nim należą do tej gry.</string>
     <string-array name="arr_home_layout">
         <item>Rząd kafelków</item>
         <item>Siatka z nazwami</item>

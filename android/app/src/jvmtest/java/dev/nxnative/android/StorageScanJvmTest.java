@@ -149,6 +149,41 @@ public final class StorageScanJvmTest {
                 && new File(files, "save/" + A + "/save.bin").isFile() && new File(pickedInTemp, "s.bin").isFile() && new File(picked, "s.bin").isFile()
                 && new File(pickedDev, "d.bin").isFile() && pickedLock.isFile(), "every save stays");
         check(target.isFile() && cacheA.isDirectory() && root.isDirectory() && other.isFile() && upKeep.isFile() && packCur.isDirectory() && onlyOld.isDirectory(), "what was not listed stays");
+
+        // What a preparation left (Remove game): the private results under this title ID, and in the work folder beside the game only the job's own files
+        String key = B + "-5-abc";
+        List<File> mine = List.of(put(new File(nb, "split.scan/" + key + "/1.pkl"), "x").getParentFile(), put(new File(nb, "xlate/" + key + "/a"), "x").getParentFile(),
+                put(new File(nb, "shader-index/" + B + "/" + key + ".tsv"), "x").getParentFile(), put(new File(nb, "gpu-leases/" + B + "/k"), "").getParentFile(),
+                put(new File(nb, "generated-profiles/" + B + "/title"), "x").getParentFile(), put(new File(cache, "prepare/" + key + "/heads"), "x").getParentFile(), put(new File(files, "auto-mode/" + B), "7"));
+        List<File> theirs = List.of(put(new File(nb, "xlate/" + C + "-5-abc/a"), "x"), put(new File(nb, "generated-profiles/" + C + "/title"), "x"), put(new File(nb, "generated-profiles/" + B + ".no-profile"), ""),
+                put(new File(nb, "prepare_queue"), "x"), put(new File(cache, "prepare/" + C + "/heads"), "x"), put(new File(files, "auto-mode/" + C), "7"));
+        File dl = new File(outside, "Download"), game = put(new File(dl, "Game [" + B + "].nup"), "GAME"), work = new File(dl, B + "-work"), job = new File(work, "5-abc/ondevice");
+        for (String n : new String[] {"split/pkg/a.bin", "split/complete", "lib/v-1/dmsh_vk.lib", "logs/split.log", "pack-process", "job.json"}) put(new File(job, n), "JOB");
+        List<File> foreign = List.of(put(new File(dl, "holiday.jpg"), "PHOTO"), put(new File(work, "notes.txt"), "MINE"), put(new File(job, "env.txt"), "MINE"), put(new File(dl, C + "-work/ondevice/job.json"), "C"));
+        File linked = put(new File(outside, "music/song.ogg"), "SONG");
+        Files.createSymbolicLink(new File(job, "xlate").toPath(), linked.getParentFile().toPath());
+        StorageScan.Listed gone = new StorageScan.Listed(B, game.getPath(), new File(ext, "packs/" + B).getPath());
+        List<StorageScan.Listed> with = new ArrayList<>(games);
+        with.add(gone);
+        StorageScan.Roots r2 = new StorageScan.Roots(ext, files, cache, nb).save(saveA);
+        List<StorageScan.Item> left = StorageScan.preparation(r2, gone, with, List.of(job));
+        for (File f : mine) check(listed(left, f), "left by the preparation: " + f + " in " + left);
+        check(left.size() == mine.size() + 1 && listed(left, job), "nothing else: " + left);
+        with.add(new StorageScan.Listed(B, "/sdcard/other.nup", null));
+        check(StorageScan.preparation(r2, gone, with, List.of()).isEmpty(), "another entry with this title ID keeps the private results");
+        check(!StorageScan.delete(new StorageScan.Roots(ext, files, cache, nb), List.of(left.get(left.size() - 1))).problems.isEmpty() && new File(job, "job.json").isFile(), "a folder no job proves is refused");
+        File saveInJob = put(new File(dl, "s-work/ondevice/logs/save/s.bin"), "SAVE").getParentFile(), sJob = saveInJob.getParentFile().getParentFile();
+        check(StorageScan.preparation(new StorageScan.Roots(ext, files, cache, nb).save(saveInJob), gone, with, List.of(sJob)).isEmpty(), "a job folder that holds a save is left whole");
+        StorageScan.Result lr = StorageScan.delete(r2, left);
+        check(lr.problems.isEmpty(), "all removed: " + lr.problems);
+        for (File f : mine) check(!f.exists(), "gone: " + f);
+        for (File f : theirs) check(f.isFile(), "another game's, or nobody's: " + f);
+        for (File f : foreign) check(f.isFile(), "a foreign file stays: " + f);
+        check(List.of(job.list()).equals(List.of("env.txt")) && game.isFile() && linked.isFile() && new File(saveA, "save.bin").isFile() && new File(saveInJob, "s.bin").isFile(), "the game, the saves and a link's target stay");
+        File clean = put(new File(dl, "0400000000009000-work/5-abc/ondevice/job.json"), "J").getParentFile();
+        r2.jobs.add(clean);
+        StorageScan.delete(r2, List.of(new StorageScan.Item(StorageScan.Kind.GAME_DATA, clean, "", 0)));
+        check(!clean.getParentFile().getParentFile().exists() && dl.isDirectory(), "a work folder with nothing else in it goes whole, never the folder it is in");
         System.out.println("ok");
     }
 }

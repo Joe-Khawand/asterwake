@@ -1447,6 +1447,7 @@
     <string name="game_delete_not_touched">你自己的傾印資料夾和存檔不會被改動。“新增遊戲”可以把遊戲找回來。</string>
     <string name="game_delete_title">移除 %1$s？</string>
     <string name="game_delete_done">已移除 %1$s。</string>
+    <string name="game_delete_work_kept">%1$s 會保留：其中有些檔案無法確定屬於此遊戲。</string>
     <string-array name="arr_home_layout">
         <item>橫向磁貼</item>
         <item>帶名稱的網格</item>

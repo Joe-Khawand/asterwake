@@ -1449,6 +1449,7 @@
     <string name="game_delete_not_touched">직접 만든 덤프 폴더와 세이브는 건드리지 않아요. 게임 추가로 다시 불러올 수 있어요.</string>
     <string name="game_delete_title">%1$s을(를) 제거할까요?</string>
     <string name="game_delete_done">%1$s을(를) 제거했어요.</string>
+    <string name="game_delete_work_kept">%1$s은(는) 남겨 둡니다. 이 게임의 파일인지 확실하지 않은 파일이 있습니다.</string>
     <string-array name="arr_home_layout">
         <item>가로 타일</item>
         <item>이름 있는 그리드</item>

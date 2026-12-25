@@ -1483,6 +1483,7 @@
     <string name="game_delete_not_touched">元のダンプフォルダとセーブは変更しません。「ゲームを追加」でゲームを戻せます。</string>
     <string name="game_delete_title">%1$sを削除しますか？</string>
     <string name="game_delete_done">%1$sを削除しました。</string>
+    <string name="game_delete_work_kept">%1$s は残ります。中にこのゲームのものと確認できないファイルがあります。</string>
     <string-array name="arr_home_layout">
         <item>横並びのタイル</item>
         <item>名前付きグリッド</item>

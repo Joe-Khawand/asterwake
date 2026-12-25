@@ -1489,6 +1489,7 @@
     <string name="game_delete_not_touched">لا يُمس مجلد النسخة الخاص بك ولا حفظاتك. تعيد «إضافة لعبة» اللعبة.</string>
     <string name="game_delete_title">إزالة %1$s؟</string>
     <string name="game_delete_done">تمت إزالة %1$s.</string>
+    <string name="game_delete_work_kept">يبقى %1$s: لا يمكن الجزم بأن بعض الملفات فيه تخص هذه اللعبة.</string>
     <string-array name="arr_home_layout">
         <item>صف من البلاطات</item>
         <item>شبكة بالأسماء</item>

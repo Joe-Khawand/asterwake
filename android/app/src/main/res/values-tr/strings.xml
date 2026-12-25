@@ -1457,6 +1457,7 @@
     <string name="game_delete_not_touched">Kendi döküm klasörüne ve kayıtlarına dokunulmaz. Oyun ekle oyunu geri getirir.</string>
     <string name="game_delete_title">%1$s kaldırılsın mı?</string>
     <string name="game_delete_done">%1$s kaldırıldı.</string>
+    <string name="game_delete_work_kept">%1$s kalıyor: içindeki bazı dosyaların bu oyuna ait olduğu kesin değil.</string>
     <string-array name="arr_home_layout">
         <item>Yan yana kutucuklar</item>
         <item>İsimli ızgara</item>
