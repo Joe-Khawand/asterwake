@@ -48,6 +48,7 @@ final class GameSettings {
 
     /** Opens a game's page (a tap on its tile) at its first tab */
     static void open(MainActivity a, Game g) {
+        Profile.pack(g.titleId, g.packDir);
         fromWork = false;
         tab = Profile.missing(g.titleId, g.name) == null ? PERFORMANCE : SAVES;   // a game this app has no profile for has no settings
         a.gameSettings(g);
@@ -55,6 +56,7 @@ final class GameSettings {
 
     /** The large page of a game that is getting ready, from Home */
     static void openWork(MainActivity a, Game g) {
+        Profile.pack(g.titleId, g.packDir);
         fromWork = true;
         tab = WORK;
         a.gameSettings(g);
@@ -447,7 +449,8 @@ final class GameSettings {
         advanced.info = Tx.s(R.string.game_for_testing_and_troubleshooting);
 
         // ---- Picture ----
-        if (prof == null || prof.modes() == null)   // Console mode; a game whose Resolution is the two choices Docked and Handheld (Profile.modes) has them there
+        boolean sized = Prefs.sized(a, prof, id);   // Resolution's own pick sets the mode too
+        if (!sized && (prof == null || prof.modes() == null))   // Console mode; a game whose Resolution is the two choices Docked and Handheld (Profile.modes) has them there
             picture.add(Profile.autoMode(prof) ? new Ui.Setting(a, "📺", Tx.s(R.string.game_fast_or_sharp), v -> pictureSize(a, g, again)).value(pictureSizeName(a, id)).note(pictureSizeNote(a, id)).chevron(a)
                                                : new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(Profile.modeName(modeIndex(a, prof, id))).chevron(a));
         int sceneHold = Prefs.sceneHold(a, id);
@@ -1198,7 +1201,7 @@ final class GameSettings {
             return;
         }
         String[] labels = new String[Prefs.WINDOWS.length + 1];
-        labels[0] = Profile.autoMode(mp) && !Prefs.picked(a, mp, g.titleId) ? autoSize() : Tx.s(R.string.game_default_value, Prefs.windowName(Prefs.defaultWindow(a, g.titleId), false));
+        labels[0] = Profile.autoMode(mp) && (mp == null || mp.extras == null || mp.extras.window.isEmpty()) ? autoSize() : Tx.s(R.string.game_default_value, Prefs.windowName(Prefs.defaultWindow(a, g.titleId), false));
         { Profile lp = Profile.of(g.titleId); for (int li = 0; li < Prefs.WINDOWS.length; li++) labels[li + 1] = lp != null ? lp.windowLabel(Prefs.WINDOWS[li], Prefs.WINDOW_NAMES[li]) : Prefs.WINDOW_NAMES[li]; }   // a choice the game draws at another size says so (Profile.windowLabel)
         int checked = Prefs.ownWindow(a, g.titleId) ? 1 + Math.max(0, Arrays.asList(Prefs.WINDOWS).indexOf(Prefs.gameWindow(a, g.titleId))) : 0;
         new PadFocus.Builder(a).setTitle(windowTitle(g) + " · " + g.name).setSingleChoiceItems(labels, checked, (x, w) -> {

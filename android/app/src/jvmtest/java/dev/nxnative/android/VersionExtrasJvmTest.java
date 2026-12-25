@@ -40,7 +40,7 @@ public final class VersionExtrasJvmTest {
         check(p.resolutionEnv("960x540").equals(List.of("DM_GRAPHICS_SCALE=2", "DM_OPMODE=0", "DM_GRAPHICS_SIZE=960x540")), "" + p.resolutionEnv("960x540"));
         pack(packs, few, "db93b0125f4850601d61c3edde012f8e", "", "main");
         p = game(reg, few);
-        check(p.extras.inHand && p.extras.window.isEmpty() && p.renderCfg() && "43".equals(p.aspectVariant("4:3")) && "43".equals(p.aspectVariant("screen")) && p.shapes().isEmpty() && p.cheats, "Fortune's Weave's three rows, layouts and cheat file");
+        check(p.extras.env.equals("DM_AV1_DAV1D_FP=1") && p.extras.inHand && p.extras.window.isEmpty() && p.renderCfg() && "43".equals(p.aspectVariant("4:3")) && "43".equals(p.aspectVariant("screen")) && p.shapes().isEmpty() && p.cheats, "Fortune's Weave's three rows, layouts and cheat file");
         check(p.renderPool(new Profile.Render("2560x1440", 100, true), true) == 2048 && p.renderPool(new Profile.Render("1920x1080", 50, true), true) == 1008, "its pool sizes");
         File f = VersionExtras.cheatFile(new File(packs, few), "DB93B0125F485060");
         check(f != null && f.getPath().endsWith("cheats/DB93B0125F485060.txt") && f.length() > 1000 && VersionExtras.cheatFile(new File(packs, dkb), "E25C90C1C1366388") == null, "the cheat file");
@@ -53,6 +53,9 @@ public final class VersionExtrasJvmTest {
         VersionExtras smg = VersionExtras.of("9d08cadcbcc1cea428381745291f8bc2"), th = VersionExtras.of("89048449ba238c8cf565518b83bf02d3");
         check(smg.touch && !smg.inHand && th.inHand && !th.touch, "in hand for touch keeps the docked size, Three Houses takes the smaller one");
         check(!p.dlss, "no DLSS seen yet"); Profile.dlssSeen(star); check(Profile.of(star).dlss && !Profile.of(few).dlss, "seen: its upscaler's modes from now on");
+        File other = pack(new File(t, "elsewhere"), star, "00112233445566778899aabbccddeeff", "", "main");
+        Profile.pack(star, other.getPath()); check(Profile.of(star).extras == null, "another version is started: the prepared known one has no say");
+        Profile.pack(star, null); check(Profile.of(star).extras != null, "none named: as before");
         TreeMap<String, String> mods = new TreeMap<>();
         mods.put("main", "00112233445566778899aabbccddeeff"); mods.put("sdk", "00112233445566778899aabbccddeeff");
         check(Profile.register(new File(t, "dump"), dkb, "A game", 1, mods).extras == null, "the version named by the import decides, not another pack of the game");

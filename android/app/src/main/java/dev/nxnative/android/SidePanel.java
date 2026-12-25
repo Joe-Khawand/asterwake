@@ -959,7 +959,7 @@ final class SidePanel extends FrameLayout {
     private void resolutionRow() {
         Profile p = Profile.of(game());
         boolean now = p != null && !p.generated && p.resolutionLive() && act instanceof GameActivity;
-        if (p == null || p.modes() == null) {
+        if (!Prefs.sized(act, p, game()) && (p == null || p.modes() == null)) {
             // When Resolution already offers Docked and Handheld the separate choice would conflict.
             boolean auto = Profile.autoMode(p);   // Fast or Sharp instead, as in Game settings
             head(Tx.s(auto ? R.string.game_fast_or_sharp : R.string.game_console_mode));

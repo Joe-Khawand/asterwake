@@ -103,6 +103,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        Profile.pack(titleId(), getIntent().getStringExtra("pack"));
         if (saved == null && ThorLowerScreen.moveToTop(this)) { movedToTop = true; return; }   // the Thor: started on the lower screen, the game starts on the top one instead
         if (finishing) { movedToTop = true; startAfterEnd(); return; }   // this process ends, or finishes a game that was swiped away: a new process plays
         fitOrientation();
@@ -698,7 +699,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return hz >= 30 && hz <= 240 ? hz : 60;
     }
 
-    private Profile.Render startRender;   // the render setting this run started with (settingsEnv), null for a game without a render_cfg row
+    private static Profile.Render startRender;   // the render setting this run started with (settingsEnv), null for a game without a render_cfg row
     Profile.Render startRender() { return startRender; }
 
     private String settingsEnv(String id, List<String> env) {
@@ -712,12 +713,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         boolean inHand = opMode < 0 && tuned != null && tuned.inHand;
         if (inHand) opMode = 0;
         boolean picked = Prefs.picked(this, prof, id), live = picked && prof.resolutionLive();   // a size of the profile's, or of this exact version's that the player picked
-        if (picked) env.addAll(prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
-        int size = Profile.autoMode(prof) && !picked && !inHand ? Prefs.sizeChoice(this, id) : 2;   // Fast or Sharp: the player's pick, else the game's own (hle_oe.c, oe_auto.h)
+        if (picked) env.addAll(prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), prof.generated ? -1 : opMode)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
+        int size = Profile.autoMode(prof) && !live && !inHand && (opMode >= 0 || tuned == null || tuned.window.isEmpty()) ? Prefs.sizeChoice(this, id) : 2;   // Fast or Sharp: the player's pick, else the game's own (hle_oe.c, oe_auto.h)
         if (size < 2 && (opMode < 0 || !live)) env.add("DM_AUTO_MODE=" + (size == 0 ? "sharp" : size == 1 ? "fast" : "1"));
         else if (!live && opMode >= 0) env.add("DM_OPMODE=" + opMode);
         int hold = Prefs.sceneHold(this, id);   // Hold full resolution: the player's On or Off, else automatic where no profile written by hand sets the scene's size (Dynamic resolution's range does, below)
         if (tuned != null && !tuned.sizes.isEmpty()) env.add("DM_AUTO_SIZES=" + tuned.sizes);
+        if (tuned != null && !tuned.env.isEmpty()) env.add(tuned.env);
         if (tuned != null && tuned.touch) env.add("DM_START_IN_HAND=1");
         if (hold >= 0 || Profile.autoMode(prof) && !Prefs.drsGame(id)) env.add("DM_SCENE_HOLD=" + (hold < 0 ? "auto" : hold));
         env.add("DM_AUTO_FILE=" + Prefs.autoNote(this, id));

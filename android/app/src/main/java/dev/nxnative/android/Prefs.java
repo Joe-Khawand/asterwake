@@ -158,11 +158,12 @@ final class Prefs {
     /** The picture a game without a choice starts with (hle_oe.c, the note "7 <hold> <Fast> <had room for Sharp> ..."): bit 0 Fast, bit 1 it had room for Sharp. Without a note, or with
      *  an earlier build's: Fast for a Switch 2 game */
     static int pictureNote(Context c, String id) {
+        Profile p = Profile.of(id);
+        if (p != null && p.extras != null && !p.extras.window.isEmpty()) return 0;   // (starts docked, at that window)
         try (java.util.Scanner s = new java.util.Scanner(autoNote(c, id), "UTF-8")) {
             if (s.nextInt() == 7) { s.nextInt(); int fast = s.nextInt(); return (fast & 1) | (s.nextInt() & 1) << 1; }
         } catch (java.io.IOException | java.util.NoSuchElementException e) { /* no start yet */ }
-        Profile p = Profile.of(id);
-        if (p != null && p.extras != null && !(p.extras.sizes + p.extras.window).isEmpty()) return 0;   // (every such version draws less at Sharp, or is tuned there)
+        if (p != null && p.extras != null && !p.extras.sizes.isEmpty()) return 0;   // (every such version draws less at Sharp)
         return id != null && id.startsWith("04") ? 1 : 0;
     }
     /** What a start without a pick is, an index of GameSettings.pictureSizes: 0 Sharp, 1 Fast, 2 Handheld */
@@ -539,6 +540,8 @@ final class Prefs {
     static void gameWindow(Context c, String titleId, String v) { put(c, gameKey("window", titleId), v); }
     /** Whether the game's render size is the profile's or the player's to set: always with a profile written by hand, else once the player picked one, or in a version tuned to a window's size (VersionExtras) */
     static boolean picked(Context c, Profile p, String titleId) { return p != null && (p.hasResolution() || p.renderCfg()) && (!p.generated || ownWindow(c, titleId) || p.extras != null && !p.extras.window.isEmpty()); }
+    /** Without a profile, a picked size that brings its console mode and graphics scale with it: Fast or Sharp then has nothing to say */
+    static boolean sized(Context c, Profile p, String titleId) { return p != null && p.generated && p.resolutionLive() && picked(c, p, titleId); }
     static boolean ownWindow(Context c, String titleId) { return of(c).contains(gameKey("window", titleId)); }
 
     /** Resolution (a game whose profile has res_preset rows: ResPresets): the stored preset id or ResPresets.ADVANCED, "" when the player chose neither. null: back to the default */
