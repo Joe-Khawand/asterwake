@@ -49,7 +49,7 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t g_sg_pin[8]; static uint8_t g_sg_one[8];   // by DMSH_VK_STAGE_*
 static const uint32_t g_stage_bit[8] = {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, VK_SHADER_STAGE_GEOMETRY_BIT,
                                         VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_COMPUTE_BIT, VK_SHADER_STAGE_TASK_BIT_EXT, VK_SHADER_STAGE_MESH_BIT_EXT};
-static void sg_plan(unsigned sg) {
+void vka_shader_sg_plan(unsigned sg) {   // (t_vk_nvn calls it too: its library is made in memory)
     static const char *const nm[8] = {"vertex", "tess control", "tess evaluation", "geometry", "fragment", "compute", "task", "mesh"};
 #define SG_OK(n) (sg == 64 ? ((n) == 32 || (n) == 64) : (n) == sg)
     unsigned pin = 0; int pm = VKA_ENV("DM_VK_SUBGROUP_PIN", 1); uint32_t pin_stages = pm == 1 ? V.subgroup_req_stages : V.subgroup_req_stages & (uint32_t)pm;
@@ -111,6 +111,7 @@ static int runs_64(int stage) {   // the stage's subgroups have exactly 64 lanes
            (g_sg_pin[stage] == 64 || (!g_sg_pin[stage] && V.subgroup_min == 64 && V.subgroup_max == 64));
 }
 static unsigned g_lib_sg;   // the lanes the library is built for
+int vka_shader_cs_short(void) { return g_sg_one[DMSH_VK_STAGE_CS]; }   // compute has no subgroups of the size the library is built for
 int vka_shader_cs_64(void) { return g_lib_sg == 64 && runs_64(DMSH_VK_STAGE_CS); }
 static void half_bcast(uint64_t key, int run, int lib_stage, uint32_t **w, size_t *nb) {
     if (lib_stage < 0 || lib_stage >= 8 || !(g_hb_stages & g_stage_bit[lib_stage]) || !runs_64(run)) return;
@@ -260,7 +261,7 @@ static int lib_load(void) {
     // The translator's answers in the header against this device: modules built for 64-lane subgroups split ballots and shuffles into 32-lane halves, so they are right on
     // 32 or 64 lanes; storage buffers are bound rounded down to ssbo_align, which the device's alignment must divide (android/SHADERS.md "Translator answers")
     unsigned sg = g_lib.h->subgroup_size ? g_lib.h->subgroup_size : 32, sa = g_lib.h->ssbo_align;
-    g_lib_sg = sg; sg_plan(sg); shuffle_plan(); half_bcast_plan(sg);
+    g_lib_sg = sg; vka_shader_sg_plan(sg); shuffle_plan(); half_bcast_plan(sg);
     if (sa && (sa % V.sb_align)) { VRED("shader library %s refused: built for storage buffers at %u-byte boundaries, the device needs %llu; nothing is drawn", path, sa, (unsigned long long)V.sb_align); vka_shlib_close(&g_lib); return 0; }
     char inputs[17]; vka_shlib_str(g_lib.h->inputs, inputs);
     VLOGQ(shader, "shader library %s: %u shaders, %u modules, %.1f MB (chain %s, Vulkan chain %s, inputs %s; %u-lane subgroups, storage buffers at %u)", g_lib_empty ? "(none: empty, the shader layer only)" : path,
@@ -2362,7 +2363,13 @@ uint32_t *vka_shader_memu_words(vka_shader *s, size_t *nb, char *err, size_t err
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, cs_variant(s));
     uint32_t *w = m ? lib_words(s->lib, s->e, m, nb, err, errn) : NULL;
     if (!m) snprintf(err, errn, "no module");
-    if (w && s->e->stage != DMSH_VK_STAGE_FS && (s->e->flags & DMSH_VK_F_SUBGROUP)) sub_words(s->key, DMSH_VK_STAGE_CS, s->e->stage, &w, nb);
+    if (!w || s->e->stage == DMSH_VK_STAGE_FS || !(s->e->flags & DMSH_VK_F_SUBGROUP)) return w;
+    if (s->e->stage >= DMSH_VK_STAGE_TS && vka_shader_cs_short()) {   // fewer lanes than a task or mesh workgroup has: they work together through workgroup memory
+        size_t on = 0; char e[256] = ""; uint32_t *o = vka_spv_lanes32(w, *nb / 4, V.props.limits.maxComputeSharedMemorySize, &on, e, sizeof e);
+        if (o) { free(w); *nb = on * 4; return o; }
+        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("%s shader %016llx: its 32 lanes do not work together on this device's %u (%s): its output is likely wrong", stage_name(s->e->stage), (unsigned long long)s->key, V.subgroup_size, e);
+    }
+    sub_words(s->key, DMSH_VK_STAGE_CS, s->e->stage, &w, nb);
     return w;
 }
 #endif

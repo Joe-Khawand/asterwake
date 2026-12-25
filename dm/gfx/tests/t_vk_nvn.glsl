@@ -16,6 +16,25 @@ void main() {
     if (i < 2) gl_PrimitiveTriangleIndicesEXT[i] = uvec3(i, 1 + 2 * i, 2);
 }
 #endif
+#ifdef MSL      // the whole target in 30 triangles by 32 lanes that work as one, as a game's do: a vertex a lane, by its lane number; its triangle's place by a ballot; x from another lane
+#extension GL_EXT_mesh_shader : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+layout(constant_id = 0) const bool GL_DEPTH = false;
+layout(local_size_x = 32) in;
+layout(triangles, max_vertices = 32, max_primitives = 30) out;
+out gl_MeshPerVertexEXT { vec4 gl_Position; } gl_MeshVerticesEXT[];
+layout(location = 0) out vec4 uv[];
+void main() {
+    uint i = gl_SubgroupInvocationID, c = i & 15, o = 31 - i;
+    vec2 k = vec2(subgroupShuffle(float(o & 15) / 15, o), i >> 4); bool on = c != 15; uvec4 all = subgroupBallot(on);
+    uint n = bitCount(all.x), at = bitCount(all.x & gl_SubgroupLtMask.x); vec4 p = vec4(k * 2 - 1, 0.5, gl_LocalInvocationIndex < 32 ? 1 : 0);   // (a translated shader always has the index)
+    SetMeshOutputsEXT(32, n);
+    if (GL_DEPTH) p.z = p.z * 0.5 + p.w * 0.5;
+    gl_MeshVerticesEXT[i].gl_Position = p; uv[i] = vec4(k, 0, 1);
+    if (on) gl_PrimitiveTriangleIndicesEXT[at] = i < 16 ? uvec3(c, c + 1, c + 16) : uvec3(c + 1, c + 17, c + 16);
+}
+#endif
 #ifdef MSU      // a pixel a workgroup, for draws that share their shader: the draw's place in its uniform buffer, the workgroup's in its storage buffer; TASK: its number from a task
 #extension GL_EXT_mesh_shader : require
 layout(constant_id = 0) const bool GL_DEPTH = false;

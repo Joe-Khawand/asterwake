@@ -977,6 +977,14 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 - **Check:** `t_android_memu` (`dm/host/tests`): hand-written task, triangle, points and per-primitive fixtures converted and passed by `spirv-val`; with `DM_VK_MEMU_LIB=<dmsh_vk.lib>` every task and mesh module of a library (OoT: 20 task and 500 mesh modules at both GL depth values, 15 pixel shaders, all valid). The compute forms were also run against the original modules in a SPIR-V interpreter (one workgroup, random inputs, mesh-only and task configurations): 490 of the 500 mesh modules (10 too large for the interpreter) and all 20 task modules give bit-identical outputs. Not yet on the phone.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) on Turnip V39 (no mesh shading).
 
+#### Mesh workgroups on a chip with fewer than 32 lanes
+
+- **Symptom:** on a Mali phone (16 lanes) mesh draws (in Ocarina of Time plants, houses and most of Castle Town) are missing or wrong. Found by reading the code; not seen repaired on a phone yet. Whether the black lines around Link on a Pixel 9 Pro belong to it is open.
+- **Cause:** a mesh workgroup is one warp of 32 lanes. Its lane number is the vertex it writes, and its ballots number the triangles that stay. A chip without 32 or 64 lanes ran these shaders as one-invocation subgroups, where every lane is lane 0: all 32 wrote vertex 0. The warning for this was not printed, as it looked at the stage the module runs in, which is compute.
+- **Fix:** general (`vka_memu_lanes.inc`, `vka_spv_lanes32`): the lane number is `LocalInvocationIndex`; a ballot or shuffle goes through workgroup memory and a barrier. The early stop (`DM_VK_EARLY_OUT`) is off there, as half a workgroup must not leave before a barrier.
+- **Limits (open):** only where every lane reaches the operation. 8 of Ocarina's 51 captured task and mesh shaders have one inside a branch or after an early return; they run as before, with a red line.
+- **Test:** `t_vk_nvn meshlanes` on SwiftShader (4 lanes): 256 of 256 pixels, 0 without the fix.
+
 ### Mesh draws through compute drew at the wrong depth with GL's range
 
 - **Symptom:** In a game with the depth range of -w to w, everything a mesh shader draws lies nearer than it should, and what is nearer than the middle of the range is cut away. Only where the mesh shader never reads its lane number. Found by a test, not seen in a game.

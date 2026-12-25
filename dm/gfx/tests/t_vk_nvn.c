@@ -62,7 +62,7 @@ static uint32_t rnd(uint32_t x) { x *= 0x9E3779B1u; x ^= x >> 15; x *= 0x85EBCA7
 
 // ---------- The shader library, made in memory ----------
 #define ST DMSH_VK_STAGE_BINDINGS
-enum { S_VS, S_VSA, S_VSI, S_VSV, S_VSU, S_VSR, S_FSF, S_FSPS, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CSG, S_CSR, S_CSR2, S_CSR3, S_CIMG, S_CSEP, S_MS, S_MSU, S_MST, S_TSU, S_FSALPHA, S_TE, S_FSPUSH, S_CSPUSH, S_MS3, S_MST3, S_TS3, S_VSP, S_CSP, S_VSC, S_MSX, S_MSTX, S_TSX, S_GSM1, S_GSM2, S_GSM3, S_GSA, S_MSC, S_FSC, S_N };
+enum { S_VS, S_VSA, S_VSI, S_VSV, S_VSU, S_VSR, S_FSF, S_FSPS, S_FSU, S_FSI, S_FS2, S_FSD, S_FS1, S_FST, S_CSF, S_CSU, S_CSI, S_CSA, S_CS3, S_CSB, S_CSBU, S_CSD, S_CSS, S_CSG, S_CSR, S_CSR2, S_CSR3, S_CIMG, S_CSEP, S_MS, S_MSU, S_MST, S_TSU, S_FSALPHA, S_TE, S_FSPUSH, S_CSPUSH, S_MS3, S_MST3, S_TS3, S_VSP, S_CSP, S_VSC, S_MSL, S_MSX, S_MSTX, S_TSX, S_GSM1, S_GSM2, S_GSM3, S_GSA, S_MSC, S_FSC, S_N };
 static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftypes; const uint32_t *dual; size_t dn; } SH[S_N] = {
 #define V_(x) x, sizeof x
     [S_VS] = {V_(spv_vs), 0}, [S_VSA] = {V_(spv_vsa), 0}, [S_VSI] = {V_(spv_vsi), 0}, [S_VSV] = {V_(spv_vsv), 0}, [S_VSU] = {V_(spv_vsu), 0}, [S_VSR] = {V_(spv_vsr), 0, 1},
@@ -70,7 +70,7 @@ static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftyp
     [S_FSD] = {V_(spv_fs2), 4, -1, 3}, [S_FS1] = {V_(spv_fs1), 4, -1, 1}, [S_FST] = {V_(spv_fst), 4, 1, 1},
     [S_CSF] = {V_(spv_csf), 5, 1}, [S_CSU] = {V_(spv_csu), 5, 1 | DMSH_VK_DIM_UINT}, [S_CSI] = {V_(spv_csi), 5, 1 | DMSH_VK_DIM_SINT}, [S_CSA] = {V_(spv_csa), 5, 1 | DMSH_VK_DIM_ARRAY},
     [S_CS3] = {V_(spv_cs3), 5, 2}, [S_CSB] = {V_(spv_csb), 5, 5}, [S_CSBU] = {V_(spv_csbu), 5, 5 | DMSH_VK_DIM_UINT}, [S_CSD] = {V_(spv_csf), 5, 1}, [S_CSS] = {V_(spv_css), 5, 1}, [S_CSG] = {V_(spv_csg), 5, 1}, [S_CSR] = {V_(spv_csr), 5, 1}, [S_CSR2] = {V_(spv_csr2), 5}, [S_CSR3] = {V_(spv_csr3), 5}, [S_CIMG] = {V_(spv_cimg), 5, 1}, [S_CSEP] = {V_(spv_css), 5, 1},
-    [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_MSU] = {V_(spv_msu), DMSH_VK_STAGE_MS}, [S_MST] = {V_(spv_mst), DMSH_VK_STAGE_MS}, [S_TSU] = {V_(spv_tsu), DMSH_VK_STAGE_TS},
+    [S_MS] = {V_(spv_ms), DMSH_VK_STAGE_MS}, [S_MSL] = {V_(spv_msl), DMSH_VK_STAGE_MS}, [S_MSU] = {V_(spv_msu), DMSH_VK_STAGE_MS}, [S_MST] = {V_(spv_mst), DMSH_VK_STAGE_MS}, [S_TSU] = {V_(spv_tsu), DMSH_VK_STAGE_TS},
     [S_FSALPHA] = {V_(spv_fsalpha), 4, -1, 1}, [S_TE] = {V_(spv_te), DMSH_VK_STAGE_TES}, [S_MS3] = {V_(spv_ms3), DMSH_VK_STAGE_MS}, [S_MST3] = {V_(spv_mst3), DMSH_VK_STAGE_MS}, [S_TS3] = {V_(spv_ts3), DMSH_VK_STAGE_TS}, [S_VSP] = {V_(spv_vsp), 0}, [S_CSP] = {V_(spv_csp), 5},
     [S_VSC] = {V_(spv_vsc), 0}, [S_MSC] = {V_(spv_msc), DMSH_VK_STAGE_MS}, [S_FSC] = {V_(spv_fsc), 4, -1, 1}, [S_MSX] = {V_(spv_msx), DMSH_VK_STAGE_MS}, [S_MSTX] = {V_(spv_mstx), DMSH_VK_STAGE_MS}, [S_TSX] = {V_(spv_tsx), DMSH_VK_STAGE_TS}, [S_GSM1] = {V_(spv_gsm1), 3}, [S_GSM2] = {V_(spv_gsm2), 3}, [S_GSM3] = {V_(spv_gsm3), 3}, [S_GSA] = {V_(spv_gsa), 3},   // console programs, translated
     [S_FSPUSH] = {V_(spv_fsf), 4, -1, 1}, [S_CSPUSH] = {V_(spv_csf), 5, 1},   // their constants in the push block
@@ -82,10 +82,10 @@ static void library(void) {
     dmsh_vk_entry *e = (void *)(L + eo); dmsh_vk_bind *b = (void *)(L + bo); dmsh_vk_module *m = (void *)(L + mo); int nb = 0, nm = 0;
     for (int i = 0; i < S_N; i++) {
         int st = SH[i].stage, ms = st == DMSH_VK_STAGE_MS, s0 = st == 5 || ms ? 0 : st == DMSH_VK_STAGE_TS ? ST : st * ST;
-        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = st == 0 || ms ? DMSH_VK_F_GL_DEPTH : i == S_FSALPHA ? DMSH_VK_F_ALPHA_TEST : 0, .vin_mask = i == S_VSA || i == S_VSI || i == S_VSU, .vin_types = i == S_VSU ? DMSH_VK_TYPE_UINT : 0, .local = {i == S_MS ? 4 : st > 5 ? 32 : st == 5, st >= 5, st >= 5}};
+        e[i] = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .fout_mask = SH[i].fmask, .fout_types = SH[i].ftypes, .flags = i == S_MSL ? DMSH_VK_F_GL_DEPTH | DMSH_VK_F_SUBGROUP : st == 0 || ms ? DMSH_VK_F_GL_DEPTH : i == S_FSALPHA ? DMSH_VK_F_ALPHA_TEST : 0, .vin_mask = i == S_VSA || i == S_VSI || i == S_VSU, .vin_types = i == S_VSU ? DMSH_VK_TYPE_UINT : 0, .local = {i == S_MS ? 4 : st > 5 ? 32 : st == 5, st >= 5, st >= 5}};
         if (st == 5) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 0, .count = 1, .reg = 0, .flags = DMSH_VK_BF_RW, .soff = 0xFFFF};
         if (i >= S_MSX) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SUPPORT, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = s0, .count = 1, .soff = 0xFFFF};
-        else if (i != S_FST && i != S_MS && i != S_MST3) { int push = i == S_FSPUSH || i == S_CSPUSH; b[nb++] = (dmsh_vk_bind){.kind = push || i == S_MS3 || i == S_TS3 ? DMSH_VK_KIND_DRVCB : DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = push ? DMSH_PUSH_BANK : 0, .soff = 0xFFFF}; }
+        else if (i != S_FST && i != S_MS && i != S_MSL && i != S_MST3) { int push = i == S_FSPUSH || i == S_CSPUSH; b[nb++] = (dmsh_vk_bind){.kind = push || i == S_MS3 || i == S_TS3 ? DMSH_VK_KIND_DRVCB : DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st == 5 ? 1 : s0, .count = 1, .reg = push ? DMSH_PUSH_BANK : 0, .soff = 0xFFFF}; }
         if (i == S_MSU || i == S_MST) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 1, .count = 1, .reg = 0, .soff = 0xFFFF};
         if (i == S_FSALPHA) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SUPPORT, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = s0 + 1, .count = 1, .soff = 0xFFFF};
         if (i == S_CSR2 || i == S_CSR3) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 2, .count = 1, .reg = 1, .soff = 0xFFFF};
@@ -130,7 +130,7 @@ static void setup(void) {
     P(nvnMemoryPoolBuilderSetFlags)(&pb, NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED | NVN_MEMORY_POOL_FLAGS_GPU_CACHED); P(nvnMemoryPoolBuilderSetStorage)(&pb, base, SIZE);
     CHECK(P(nvnMemoryPoolInitialize)(&pool, &pb)); CHECK(P(nvnCommandBufferInitialize)(&cmd, &dev));
     CHECK(P(nvnTexturePoolInitialize)(&tpool, &pool, O_POOLS, 4096)); CHECK(P(nvnSamplerPoolInitialize)(&spool, &pool, O_POOLS + 2 * M, 1024));
-    library(); vka_draw_force(1);
+    void vka_shader_sg_plan(unsigned sg); library(); vka_shader_sg_plan(32); vka_draw_force(1);
 }
 static void begin(void) {
     static uint8_t ctl[4 * M] __attribute__((aligned(4096))); P(nvnCommandBufferAddCommandMemory)(&cmd, &pool, O_CMD, 8 * M); P(nvnCommandBufferAddControlMemory)(&cmd, ctl, sizeof ctl);
@@ -884,6 +884,14 @@ static void g_mesh(void) {   // (GL's range by the viewport where the driver can
         T(n == W * H, "mesh, %s: %d of %d pixels have the depth %g (the first %g)", by, n, W * H, want, ((float *)out(0))[0]); }
     P(nvnDeviceSetDepthMode)(&dev, NVN_DEPTH_MODE_NEAR_IS_ZERO);
 }
+// 32 lanes that work as one workgroup (lane number, ballot, shuffle), whatever number of lanes the device has: every pixel covered. With one-invocation subgroups all lanes write vertex 0
+static void g_meshlanes(void) {
+    if (!V.memu) { printf("LIMIT mesh lanes: not checked with the device's own mesh shaders\n"); g_limits++; return; }
+    NVNtexture *t = rt32(); float w1[4] = {1, 1, 1, 1}; begin(); states(); target(t, NULL); clearf(0, 0, 0, 0);
+    P(nvnCommandBufferBindProgram)(&cmd, program(S_MSL, S_FSF, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, w1, 16);
+    ((void (*)(NVNcommandBuffer *, int, int))proc("nvnCommandBufferDrawMeshTasks"))(&cmd, 0, 1); read_rt(t, 0); submit();
+    T(covered(0) == W * H, "mesh lanes: %d pixels, expected %d (the device has %u lanes)", covered(0), W * H, V.subgroup_size); free(t);
+}
 // Several mesh draws of one call: records {workgroups, first} that draw nothing, then the whole target, so a count one too low or a wrong stride leaves the target empty
 static void g_meshmulti(void) {
     typedef void (*multi)(NVNcommandBuffer *, uint64_t, int, ptrdiff_t); typedef void (*counted)(NVNcommandBuffer *, uint64_t, uint64_t, int, ptrdiff_t);
@@ -1404,7 +1412,7 @@ int main(int argc, char **argv) {
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
         {"geowait", g_geowait},
 #endif
-        {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"condclears", g_condclears}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"indwatch", g_indwatch}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
+        {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"condclears", g_condclears}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"indwatch", g_indwatch}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshlanes", g_meshlanes}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
     for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_joins && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);

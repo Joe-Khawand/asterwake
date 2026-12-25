@@ -103,7 +103,7 @@ static vka_shader *memu_make_cs(vka_shader *s, int gl, int soa, int many, int tr
     if (many && !many_fits(s)) return NULL;
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
     uint32_t *w = vka_shader_memu_words(s, &nb, err, sizeof err);
-    size_t en = 0; uint32_t *ew = w && VKA_ENV("DM_VK_EARLY_OUT", 1) && (V.subgroup_ops & VK_SUBGROUP_FEATURE_VOTE_BIT) ? vka_spv_early(w, nb / 4, &en) : NULL;   // before the conversion: after it nothing says where the shader gives up
+    size_t en = 0; uint32_t *ew = w && VKA_ENV("DM_VK_EARLY_OUT", 1) && !vka_shader_cs_short() && (V.subgroup_ops & VK_SUBGROUP_FEATURE_VOTE_BIT) ? vka_spv_early(w, nb / 4, &en) : NULL;   // before the conversion: after it nothing says where the shader gives up (not with vka_spv_lanes32: half a workgroup must not leave before its barriers)
     size_t vn = 0; uint32_t *vw = w && VKA_ENV("DM_VK_MEMU_VSTORE", 1) ? vka_spv_vstore(ew ? ew : w, ew ? en : nb / 4, &vn) : NULL;
     const struct { const uint32_t *w; size_t n; } form[3] = { { vw, vn }, { ew, en }, { w, nb / 4 } };
     int may_pair = VKA_ENV("DM_VK_MEMU_PAIR", 1) && vka_shader_cs_64() && V.props.limits.maxComputeWorkGroupInvocations >= 64, paired = 0;

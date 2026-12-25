@@ -783,6 +783,7 @@ vka_shader *vka_shader_remap(vka_shader *s, uint64_t map);   // a pixel shader w
 void vka_shader_pfb_hook(void);               // vka_dev.c, once the device's functions are loaded: modules made from then on report their pool reads (vka_tex_pfb_flags)
 void vka_shader_i64_hook(void);               // vka_dev.c, before vka_shader_pfb_hook: on a device without shaderInt64, physical pointers made without 64-bit integers (vka_spv_i64_ptr)
 VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples);   // a pixel module given early tests, or its twin without them for a pipeline that needs late ones; with several samples, the one that keeps its centroid inputs
+int vka_shader_cs_short(void);                      // compute shaders have no subgroups of the size the library is built for: mesh workgroups work together through workgroup memory (vka_spv_lanes32)
 int vka_shader_cs_64(void);                         // compute shaders run a library built for 64 lanes in subgroups of exactly 64 (vka_shader.c)
 uint32_t vka_shader_sg_pin(int stage);              // DMSH_VK_STAGE_*: the subgroup size its subgroup shaders' pipelines require (vka_shader.c sg_plan), 0 = none
 VkShaderModule vka_shader_cs_module(vka_shader *s);  // a compute shader's module: its DMSH_VK_MOD_SHUFFLE_LDS (or _ROWS) one where the device takes it (vka_shader.c shuffle_plan) and the shader does not run as one-invocation subgroups, else the base
