@@ -26,6 +26,8 @@ int main(void) {
     CHECK(!h_un_skHostCancel() && g_sk_err == 50 && !h_un_skCancelHandle() && h_un_skCancel() == -1, "a look-up that can be cancelled: the network is down");
     char url[8] = "x"; CHECK(h_un_friendsImageUrl(NULL, url) == RES_OK && !*url, "a profile picture has no address");
     static uint8_t page[0x1010]; memset(page, 7, sizeof page); CHECK(h_un_webOfflineGen0(page) == RES_OK && page[0] == 1 && !page[8] && !page[0x1008], "a Switch 1 web page is closed as with B");
+    memset(page, 7, sizeof page); CHECK(h_un_webSystemData(page) == RES_OK && page[0] == 1 && !page[8] && !page[0x1008], "a page from the console's own data is closed as with B");
+    memset(page, 7, sizeof page); CHECK(h_un_webCalibration(page) == RES_OK && page[0] == 1 && !page[8] && !page[0x1008], "a calibration page is closed as with B");
     n = 77; CHECK(h_un_nfcList(NULL, &n) != RES_OK && !n && h_un_nfcStart() != RES_OK, "no NFC reader");
     h_un_nfcErrSet(0); CHECK(!h_un_nfcErr() && h_un_nfpErr(), "each error window setting is its own");
     uint16_t alarm = 7; uint64_t len = 7; CHECK(!h_un_alarmSet(&alarm) && !alarm && !h_un_alarmList() && !h_un_alarmPop(&len) && !len, "an alarm is refused, none is listed");
