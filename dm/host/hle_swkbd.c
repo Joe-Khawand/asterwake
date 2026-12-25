@@ -89,6 +89,19 @@ static int swkbd_check(void *out, const uint8_t *arg, int sdk, size_t work_off, 
     LOGQ(hle, "swkbd: the game's text check answers %d '%s'", r, msg);
     return r;
 }
+// Where the config keeps the initial text's buffer moved twice: +0x400 in SDK 3 to 5 (Cuphead), +0x4d0 after, +0x518 from SDK 18 (the config grew). When between 12 and 18 it moved is not known, so for
+// SDK 13 to 17 the argument itself tells: the buffer is handed to the keyboard as transfer memory, so it starts on a page (SwitchBrew, Software Keyboard, WorkBuffer). NULL when neither place holds one:
+// the box then opens empty. A guess read a zeroed field (a rename lost the current name) or could have read through some other value
+static const uint8_t *swkbd_work(const uint8_t *arg, int sdk, size_t work_off, int64_t text, size_t bytes) {
+    const uint8_t *work; memcpy(&work, arg + work_off, 8);
+    if (sdk < 13 || sdk >= 18) return work;
+    static uint16_t probe[501];
+    for (int i = 0; i < 2; i++) {
+        memcpy(&work, arg + (i ? ARG_WORKBUF_SDK18 : ARG_WORKBUF), 8);
+        if (work && !((uintptr_t)work & 0xFFF) && bytes <= sizeof probe && !dm_guest_read_checked((uint64_t)(uintptr_t)work + (uint64_t)text, probe, bytes)) return work;
+    }
+    return NULL;
+}
 typedef int (*swkbd_input_fn)(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, char *out, int out_cap);
 Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     const uint8_t *arg = arg_;
@@ -98,12 +111,10 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_SUB), SUB_N, sub, sizeof sub);
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_GUIDE), GUIDE_N, guide, sizeof guide);
     int32_t maxlen, minlen, ilen, ioff; memcpy(&maxlen, arg + ARG_MAXLEN, 4); memcpy(&minlen, arg + ARG_MINLEN, 4); memcpy(&ilen, arg + ARG_INIT_LEN, 4); memcpy(&ioff, arg + ARG_INIT_OFF, 4);
-    // Where the config keeps the initial text's buffer moved twice: +0x400 in SDK 3 to 5 (Cuphead), +0x4d0 after, +0x518 from SDK 18 (the config grew). Read at the wrong place it is
-    // a zeroed field, and the box opened empty: a rename that starts from the current name lost it. When between 12 and 18 it moved is not known
     int sdk = dm_sdk_major();
     size_t work_off = sdk >= 18 ? ARG_WORKBUF_SDK18 : sdk >= 3 && sdk <= 5 ? ARG_WORKBUF_SDK3 : ARG_WORKBUF;
-    const uint8_t *work; memcpy(&work, arg + work_off, 8);
-    if (ilen > 0 && work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)ilen, init, sizeof init);
+    const uint8_t *work = ilen > 0 ? swkbd_work(arg, sdk, work_off, ioff, (size_t)(ilen < 500 ? ilen : 500) * 2) : NULL;
+    if (work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)(ilen < 500 ? ilen : 500), init, sizeof init);
 
     const char *script = getenv("DM_KBD");
     // The guest clock keeps running while the keyboard is up, as on the Switch: the applet blocks the calling thread and the game's other threads go on in real time. d2r-mobile froze it here

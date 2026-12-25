@@ -5,6 +5,8 @@
 #include <assert.h>
 static const char *g_answers[8]; static int g_at, g_boxes, g_errors; static char g_title[64], g_note[256], g_start[64], g_text[256];
 int dm_sdk_major(void) { return 20; }
+__thread dm_guest_local_memory dm_guest_local;
+int dm_guest_copy_checked(uint64_t a, void *l, size_t n, int w, const dm_guest_local_memory *t) { (void)a; (void)l; (void)n; (void)w; (void)t; return -1; }
 int dm_kbd_press(int c) { (void)c; return 1; }
 void dm_applet_enter(const char *n) { (void)n; }
 void dm_applet_leave(void) {}
