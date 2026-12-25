@@ -545,11 +545,14 @@ final class Nsp {
         int romfs = -1, exefs = -1;
         boolean hasProgram = false;
         byte[] metadata = null;
+        int[] pages = {-1, -1};
         for (int j = 0; j < cnt; j++) {
             int at = 0x20 + exs + 0x38 * j;
             int contentType = c[at + 0x36] & 0xff;
             boolean control = verify && typ != 0x82 && contentType == 3;
             if (!verify && typ != 0x82 && contentType == 3 && (c[at + 0x37] & 0xff) == program) metadata = plainMeta(r, in.byName.get(hex(c, at + 0x20) + ".nca"));
+            if (verify && typ != 0x82 && (contentType == 4 || contentType == 5) && (c[at + 0x37] & 0xff) == program)
+                pages[contentType - 4] = pages(contentType - 4, c, at, key, patch, baseForPatch, in, out);
             if (!control && contentType != (typ == 0x82 ? 2 : 1)) continue;
             if (typ != 0x82 && (c[at + 0x37] & 0xff) != program) continue;
             String nm = hex(c, at + 0x20) + ".nca";
@@ -606,6 +609,7 @@ final class Nsp {
                     romfs = romfs(r, b, original);
                 }
             }
+            for (int kind = 0; kind < pages.length; kind++) if (pages[kind] < 0) pages[kind] = pagesTree(in.bases.get(pagesKey(key, kind)), in);
         }
         if (verify && typ == 0x82) need(romfs >= 0, "The DLC has no RomFS");
         if (program != 0) {
@@ -615,17 +619,64 @@ final class Nsp {
         int root = b.dirs.size();
         b.dirs.add(new long[] {b.name(new byte[0]), 0, b.kids.size(), 0});
         if (exefs >= 0) { b.dirs.get(root)[3]++; b.kids.add((long) exefs); }   // "exefs" sorts before "romfs"
-        if (romfs >= 0) {
-            long[] rd = b.dirs.get(romfs);
-            byte[] rn = "romfs".getBytes(StandardCharsets.UTF_8);
-            rd[0] = b.name(rn); rd[1] = rn.length;   // the RomFS root, whose own name is empty, is the package's "romfs" folder
-            b.dirs.get(root)[3]++;
-            b.kids.add((long) romfs);
-        }
+        for (int kind = 0; kind < pages.length; kind++) child(b, root, pages[kind], PAGES[kind]);
+        child(b, root, romfs, "romfs");
         // A snapshot of a version is a base-less update. Another program is a base package with its own ID, whatever its version (Nup.classifyBases)
         int kind = typ == 0x82 ? ADDON : ver != 0 && program == 0 ? UPDATE : BASE, flags = kind == UPDATE ? 1 : 0;
         rec.add(new long[] {own, ver, root, romfs, kind, flags, exefs, typ == 0x82 && exs >= 12 ? u32(c, 0x28) : 0});
         out.metadata.add(metadata);
+    }
+
+    /** A RomFS root, whose own name is empty, as the folder name of the package's root (added in the order of the names) */
+    private static void child(B b, int root, int dir, String name) throws IOException {
+        if (dir < 0) return;
+        byte[] n = name.getBytes(StandardCharsets.UTF_8);
+        b.dirs.get(dir)[0] = b.name(n); b.dirs.get(dir)[1] = n.length;
+        b.dirs.get(root)[3]++;
+        b.kids.add((long) dir);
+    }
+
+    /** The folders of a package with the game's own web pages, which WebPage shows: its HtmlDocument content (type 4) and its LegalInformation (type 5) */
+    static final String[] PAGES = {"html", "legal"};
+
+    /** Where Contents.bases keeps the original's pages of a kind: a title ID never has these bits */
+    private static long pagesKey(long key, int kind) { return key | (kind + 1L) << 60; }
+
+    /** The pages' folder in the tables, -1 for none. The game plays without them, so a missing or damaged content only leaves them out */
+    private static int pages(int kind, byte[] c, int at, long key, boolean patch, boolean baseForPatch, Contents in, Built out) throws IOException {
+        String nm = hex(c, at + 0x20) + ".nca";
+        Ent n = in.byName.get(nm);
+        if (n == null) return -1;
+        try {
+            byte[] expected = Arrays.copyOfRange(c, at, at + 32);
+            need(matchesDigest((NspCrypto) in.r, n, in.cancelled, d -> Arrays.equals(d, expected)), "SHA-256 does not match the content metadata");
+            long[] it = new long[2];
+            List<Sec> ss = nca(in.r, n, it, in.layers, patch ? in.bases.get(pagesKey(key, kind)) : null, baseForPatch);
+            need(it[1] == 3 && ss.size() == 1 && ss.get(0).romfs, "expected a Manual RomFS");
+            if (!baseForPatch) return pagesTree(ss, in);
+            in.bases.put(pagesKey(key, kind), ss);
+        } catch (IOException | RuntimeException e) {
+            checkStopped(in.cancelled);
+            out.skipped.add("Pages (" + PAGES[kind] + ") of " + Long.toHexString(u64(c, 0)) + ": " + e.getMessage());
+        }
+        return -1;
+    }
+
+    private static int pagesTree(List<Sec> sections, Contents in) throws IOException {
+        Sec s = findSection(sections, true);
+        if (s == null || s.absent) return -1;
+        B b = in.b;
+        int dirs = b.dirs.size(), files = b.files.size(), kids = b.kids.size();   // names written for a damaged tree stay in the pool, which nothing refers to
+        try {
+            s.map((NspCrypto) in.r);
+            return romfs(in.r, b, s);
+        } catch (IOException | RuntimeException e) {
+            checkStopped(in.cancelled);
+            b.dirs.subList(dirs, b.dirs.size()).clear();
+            b.files.subList(files, b.files.size()).clear();
+            b.kids.subList(kids, b.kids.size()).clear();
+            return -1;
+        }
     }
 
     /** The program ID in the main.npdm of program n &gt; 0's ExeFS, checked: the package reader refuses the whole file for a program that does not belong to it */
