@@ -307,6 +307,19 @@ class IntegerToFloat(unittest.TestCase):
                     self.assertEqual(got[:len(want)].hex(), want.hex())
 
 
+class IntegerToInteger(unittest.TestCase):
+    def test_cut_to_a_small_size(self):
+        # I2I from 32 bits: upper bits zero, for signed sizes too; saturated, a signed result keeps its sign. As a console answers (nxgputests, I2I.S8.S32 and I2I.S16.S32.SAT)
+        cases = [(dst, sign, sat) for dst in (0, 1) for sign in (0, 1) for sat in (0, 1)]
+        i2i = lambda dst, sign, sat: word(0x5ce0, 0, 0, (8, 2, dst), (10, 2, 2), (12, 1, sign), (13, 1, 1), (20, 8, 4), (50, 1, sat))
+        modules, _ = translate([load_c3(1) + [i2i(*case), sts(0, SINK), EXIT] for case in cases])
+        for (dst, sign, sat), (mod, _) in zip(cases, modules):
+            bits = 8 << dst; low, high = (-1 << bits - 1, (1 << bits - 1) - 1) if sign else (0, (1 << bits) - 1)
+            for v in (0, 1, 0x7f, 0x80, 0xda, 0x7fff, 0x8000, 0xace007da, 0x7fffffff, 0x80000000, MASK):
+                want = min(max(signed(v, 32), low), high) & MASK if sat else v & (1 << bits) - 1
+                with self.subTest(bits=bits, sign=sign, sat=sat, value=hex(v)): self.assertEqual(hex(execute(mod, c3([v]))[0][SINK]), hex(want))
+
+
 class Vertices(unittest.TestCase):
     def test_out(self):
         # OUT with its stream in a register, an immediate and a constant: 39 emits the vertex, 40 then ends the primitive. The output handle in Ra goes on to Rd, whose value nothing else needs
