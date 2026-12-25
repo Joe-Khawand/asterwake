@@ -76,8 +76,8 @@ static inline int vka_picture_trace(uint32_t width) {
     return w > 0 && (width == (uint32_t)w || width == ((uint32_t)w + 1) / 2);
 }
 // The reset of the replay's own command buffers (submission parts, upload batches): DM_VK_CB_RELEASE=1 (live, off by default; an experiment) hands their memory back to the
-// driver at each reset (VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT), and vka_draw.c then keeps one descriptor pool a submission slot. Without it a command buffer and a
-// slot's pools keep the most a submission ever took (an area load's), as Vulkan allows: the A/B for docs/reference/memory.md "Heap blocks and driver maps that grow at each
+// driver at each reset (VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT), which Turnip does not do for the last block of each stream. The descriptor pools and
+// part command buffers themselves are shared by the submission slots (vka_share.h): the A/B for docs/reference/memory.md "Heap blocks and driver maps that grow at each
 // area change (Android)", whose owner is not proven
 static inline VkCommandBufferResetFlags vka_cb_reset_flags(void) { return VKA_ENV("DM_VK_CB_RELEASE", 0) ? VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT : 0; }
 int vka_env_str(const char *key, char *out, size_t n);   // a string switch as live control sees it (1 = set); not cached: for switches read rarely
@@ -892,6 +892,7 @@ int vka_read_accel(const p_accel_bind *r, size_t bytes, uint64_t *out);
 int vka_read_ranges(const p_deferred_ranges *r, size_t bytes, NVNbufferRange *out);
 int vka_state_op(vka_dstate *d, uint32_t op, const void *a);   // 1 = a state record, taken
 // The render pass the draws of a submission go into: opened at a draw, closed by anything that is not a draw or state (vka_rp_end), and by a new SET_RT
+void vka_draw_slot_done(unsigned slot);                         // its submission is done on the GPU: its descriptor pools are free for any slot
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot);    // the slot's per-draw descriptor sets are free again (its last fence is done)
 void vka_rp_end(void);
 int vka_rp_split_ok(const p_set_rt *rt, int has_rt);
