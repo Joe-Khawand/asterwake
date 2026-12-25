@@ -4988,11 +4988,11 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
     // Read before descriptors register this draw's own possible storage writes.
     // Passes that already ended may have recorded transfers still pending on the GPU.
-    geometry_epoch prepared_epoch;
+    // The copy stays right when a pool is mapped or freed before the draw is recorded: a game
+    // leaves the indices of a queued draw alone. Its loading threads map pools all the time, and
+    // a draw left out for that is lost for good in a picture made once (t_vk_nvn loadprims).
     if (di && !ind && !capture && !mesh && di->count > 0 &&
         (expand || (di->itype == 0 && !V.idx8))) {
-        extern uint64_t nvn_sparse_gen(void), nvn_pool_fin(void);
-        prepared_epoch = (geometry_epoch){vka_rp_fence(), nvn_sparse_gen(), vka_mem_gen(), nvn_pool_fin()};
         prepared_indices = read_indices(di->ibuf, di->itype, (uint32_t)di->count);
         if (!prepared_indices) SKIP("indices at %#llx are unreadable or have an unresolved write", (unsigned long long)di->ibuf);
     }
@@ -5072,8 +5072,10 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             index_gather(di, !!ind, &index_epoch, &gathered_index);
             if (mesh || !VG.mask || geometry_current(&VG.epoch)) break;
             // A second change invalidated the vertex copies during the refresh.
-            // Resolve both inputs once more, then decline a still changing draw.
-            if (retry) { COUNT_SKIP(VKS_OTHER); return; }
+            // Resolve both inputs again, and decline a draw that still changes after
+            // GATHER_TRIES: a game's loading threads change a mapping twice in a row.
+            enum { GATHER_TRIES = 8 };
+            if (retry == GATHER_TRIES) { COUNT_SKIP(VKS_OTHER); return; }
             vertex_gather(d);
         }
     }
@@ -5456,14 +5458,6 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // Keep descriptors, queries and logical draw accounting outside the scissor loop.
     unsigned part = 0;
 draw_part:
-#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    if (prepared_indices) {
-        extern uint64_t nvn_sparse_gen(void), nvn_pool_fin(void);
-        if (prepared_epoch.fence != vka_rp_fence() || prepared_epoch.pages != nvn_sparse_gen() ||
-            prepared_epoch.segments != vka_mem_gen() || prepared_epoch.fin != nvn_pool_fin())
-            SKIP("index mapping changed after the CPU snapshot");
-    }
-#endif
     if (indexed_capture) {
         ib_bind(tf_indices.buf, tf_indices.off, tf_indices.type);
         vk.vkCmdDrawIndexed(g_cb, tf_indices.count, inst, 0, di->base_vertex, binst);

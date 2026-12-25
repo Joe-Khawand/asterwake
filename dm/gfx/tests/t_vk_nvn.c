@@ -378,6 +378,18 @@ static void g_prims(void) {   // half the target (the left 8 of 16 columns) by e
     submit(); for (int ix = 1; ix < 4; ix++) for (int k = 0; k < 4; k++) { int n = covered((size_t)(4 * ix + k) * 4 * K); T(n == R[k].want, "primitive restart, %d-bit indices, %s: %d pixels, expected %d", 4 << ix, R[k].n, n, R[k].want); }
     free(t);
 }
+static _Atomic int g_loading;
+static void *loader(void *arg) {   // as a game's loading thread: a memory pool made and finalized without a pause
+    NVNmemoryPoolBuilder b = {0}; NVNmemoryPool p; P(nvnMemoryPoolBuilderSetDevice)(&b, &dev); P(nvnMemoryPoolBuilderSetDefaults)(&b);
+    P(nvnMemoryPoolBuilderSetFlags)(&b, NVN_MEMORY_POOL_FLAGS_CPU_CACHED | NVN_MEMORY_POOL_FLAGS_GPU_CACHED); P(nvnMemoryPoolBuilderSetStorage)(&b, arg, 64 * K);
+    while (atomic_load(&g_loading)) { if (P(nvnMemoryPoolInitialize)(&p, &b)) P(nvnMemoryPoolFinalize)(&p); }
+    return NULL;
+}
+static void g_loadprims(void) {   // no primitive may be left out because another thread maps memory between a draw's preparation and its recording
+    pthread_t t; void *m = vka_mem_mapped(64 * K); CHECK(m); atomic_store(&g_loading, 1); CHECK(!pthread_create(&t, NULL, loader, m));
+    for (int i = 0; i < 8; i++) g_prims();
+    atomic_store(&g_loading, 0); pthread_join(t, NULL);
+}
 static void g_vertex(void) {   // a vertex attribute of each format, x and y of two corners: the picture's covered width is x * 16
     static const struct { NVNformat f; const char *n; int by; uint32_t one[2]; } A[] = {{NVN_FORMAT_RG32F, "RG32F", 8, {0x3F000000, 0x3F800000}}, {NVN_FORMAT_RG16F, "RG16F", 4, {0x3C003800}}, {NVN_FORMAT_RG16, "RG16", 4, {0xFFFF8000}}, {NVN_FORMAT_RG16SN, "RG16SN", 4, {0x7FFF4000}}, {NVN_FORMAT_RG8, "RG8", 2, {0xFF80}}, {NVN_FORMAT_RG8SN, "RG8SN", 2, {0x7F40}},
         {NVN_FORMAT_RGB10A2, "RGB10A2", 4, {0x200 | 0x3FF << 10}}, {NVN_FORMAT_RGB10A2SN, "RGB10A2SN", 4, {0x100 | 0x1FF << 10}}, {NVN_FORMAT_R11G11B10F, "R11G11B10F", 4, {0x380 | 0x3C0 << 11}}, {NVN_FORMAT_RG8_UI2F, "RG8_UI2F", 2, {0x0201}}, {NVN_FORMAT_RG8_I2F, "RG8_I2F", 2, {0x0201}}, {NVN_FORMAT_RG16_UI2F, "RG16_UI2F", 4, {0x20001}}, {NVN_FORMAT_RG16_I2F, "RG16_I2F", 4, {0x20001}},
@@ -1440,7 +1452,7 @@ int main(int argc, char **argv) {
         if (!getenv("T_LOGGED")) for (int i = 0; i < 4; i++) { char k[1100]; snprintf(k, sizeof k, "%s%s", getenv("DM_VK_PCACHE"), ((const char *[]){"", ".keys", ".unfinished", ".busy"})[i]); unlink(k); } }
     setvbuf(stdout, NULL, _IOLBF, 0); static uint8_t nx[] = "NintendoSDK_nnSdk-19_0_0 spec: NX"; static module_t sdk = {.name = "sdk"}; sdk.base = nx; sdk.key_page_off = sdk.size = sizeof nx; g_mod = &sdk; g_nmod = 1;
     void crash_install(void); crash_install(); setenv("DM_NVN_CONTROL_RECORDS", "1", 0); setup(); printf("DEVICE %s\n", V.props.deviceName);
-    static const struct { const char *n; void (*f)(void); } G[] = {{"firstreport", g_firstreport}, {"texahead", g_texahead}, {"firstgroup", g_firstgroup}, {"rows", g_rows}, {"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"vertex", g_vertex}, {"viewport", g_viewport},
+    static const struct { const char *n; void (*f)(void); } G[] = {{"firstreport", g_firstreport}, {"texahead", g_texahead}, {"firstgroup", g_firstgroup}, {"rows", g_rows}, {"formats", g_formats}, {"targets", g_targets}, {"blend", g_blend}, {"advanced", g_advanced}, {"logic", g_logic}, {"mask", g_mask}, {"depth", g_depth}, {"stencil", g_stencil}, {"prims", g_prims}, {"loadprims", g_loadprims}, {"vertex", g_vertex}, {"viewport", g_viewport},
         {"copies", g_copies}, {"upload", g_upload}, {"cputex", g_cputex}, {"clears", g_clears}, {"samplepos", g_samplepos}, {"quiet", g_quiet}, {"present", g_present}, {"resize", g_resize}, {"persample", g_persample}, {"points", g_points}, {"rateimage", g_rateimage}, {"coarsesurf", g_coarsesurf}, {"zeros", g_zeros},
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
         {"geowait", g_geowait},
