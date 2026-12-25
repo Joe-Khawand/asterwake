@@ -23,6 +23,7 @@ public final class CompanionImport extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         setContentView(new android.widget.ProgressBar(this));
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Ui.col(this, R.color.bn_bg)));
         picking = saved != null && saved.getBoolean("picking");
         if (!picking) menu();
     }
@@ -42,7 +43,7 @@ public final class CompanionImport extends Activity {
                 if (dir != null) { ids.add(id); labels.add(CompanionFile.name(dir, id) + " · " + id); }
             }
         }
-        new AlertDialog.Builder(this).setTitle(R.string.companion_title)
+        new PadFocus.Builder(this).setTitle(R.string.companion_title)
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     if (which != 0) { choose(ids.get(which - 1), labels.get(which)); return; }
                     picking = true;
@@ -53,7 +54,7 @@ public final class CompanionImport extends Activity {
     private void choose(String id, String title) {
         String[] choices = Arrays.copyOf(getResources().getStringArray(R.array.arr_lower_screen), 4);
         choices[Prefs.LOWER_COMPANION] = getString(R.string.companion_title);
-        new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(choices, Prefs.companionMode(this, id), (d, mode) -> {
+        new PadFocus.Builder(this).setTitle(title).setSingleChoiceItems(choices, Prefs.companionMode(this, id), (d, mode) -> {
             Prefs.companionMode(this, id, mode); d.dismiss(); menu();
         }).setNegativeButton(R.string.common_back, (d, w) -> menu()).setOnCancelListener(d -> menu()).show();
     }
@@ -90,7 +91,7 @@ public final class CompanionImport extends Activity {
         String message = getString(R.string.companion_package, file.name, file.version, file.id);
         if (old != null) message += "\n" + getString(R.string.companion_current, CompanionFile.version(old));
         if (file.nativeModule) message += "\n\n" + getString(R.string.companion_trust);
-        new AlertDialog.Builder(this).setTitle(R.string.companion_import).setMessage(message)
+        new PadFocus.Builder(this).setTitle(R.string.companion_import).setMessage(message)
                 .setPositiveButton(R.string.game_install, (d, w) -> {
                     pending = null;
                     new Thread(() -> {

@@ -77,12 +77,19 @@ final class PadFocus {
     static class Builder extends AlertDialog.Builder {
         private final Context screen;
         private final boolean groups;
+        private boolean cancelable = true;
 
         Builder(Context c) { this(c, GroupsDialog.theme(c)); }
         Builder(Context c, int theme) {
             super(c, theme);
             screen = c;
             groups = theme == R.style.Theme_Asterwake_GroupsDialog;
+        }
+
+        @Override public Builder setCancelable(boolean is) {
+            super.setCancelable(is);
+            cancelable = is;
+            return this;
         }
 
         private DialogInterface.OnClickListener feedback(DialogInterface.OnClickListener listener) {
@@ -135,7 +142,7 @@ final class PadFocus {
             d.setOnKeyListener((di, k, e) -> {
                 if (e.getAction() == KeyEvent.ACTION_DOWN && k >= KeyEvent.KEYCODE_DPAD_UP && k <= KeyEvent.KEYCODE_DPAD_RIGHT) UiSound.tick(screen);
                 if (!isBack(k)) return false;
-                if (e.getAction() == KeyEvent.ACTION_UP) { UiSound.back(screen); di.cancel(); }
+                if (cancelable && e.getAction() == KeyEvent.ACTION_UP) { UiSound.back(screen); di.cancel(); }
                 return true;
             });
             if (groups) GroupsDialog.prepare(screen, d);

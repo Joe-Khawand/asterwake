@@ -63,9 +63,11 @@ final class CtrlScreen {
 
     private static LinearLayout cards; private static TextView hint; private static Button ok, touchJoin;
     private static float dp;
+    private static PanelSkin skin;   // the Groups look; null: another one
 
     private static void show(GameActivity a) {
         dp = a.getResources().getDisplayMetrics().density;
+        skin = PanelSkin.of(a);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
@@ -89,6 +91,7 @@ final class CtrlScreen {
         FrameLayout root = a.rootView();
         int at = root.indexOfChild(a.panelView());   // under the in-game panel, so Stop stays reachable
         root.addView(box, at < 0 ? root.getChildCount() : at, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (skin != null) skin.waiting(box, box, title, cancel, touchJoin, ok);
         view = box;
         TICK.run();
     }
@@ -119,6 +122,7 @@ final class CtrlScreen {
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Math.round(150 * dp), Math.round(130 * dp));
         l.setMargins(Math.round(6 * dp), 0, Math.round(6 * dp), 0);
         c.setLayoutParams(l);
+        if (skin != null) skin.letters(c, null);
         return c;
     }
 
@@ -129,9 +133,12 @@ final class CtrlScreen {
         if (!"-".equals(f[3]) && f[3].length() == 8) {
             try { long v = Long.parseLong(f[3], 16); col = (int) (0xFF000000L | (v >>> 8)); } catch (NumberFormatException ignored) { }
         }
-        GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(10 * dp);
-        bg.setColor(joined ? col : 0x00000000); bg.setStroke(Math.round(2 * dp), joined ? col : 0xFF55626C);
-        c.setBackground(bg);
+        if (skin != null) skin.player(c, joined, "-".equals(f[3]) ? 0 : col);
+        else {
+            GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(10 * dp);
+            bg.setColor(joined ? col : 0x00000000); bg.setStroke(Math.round(2 * dp), joined ? col : 0xFF55626C);
+            c.setBackground(bg);
+        }
         ((TextView) c.getChildAt(0)).setText(Tx.s(R.string.game_player_n, f[0]));
         ((TextView) c.getChildAt(1)).setText(joined ? f[2] : Tx.s(R.string.game_press_l_r));
         ((TextView) c.getChildAt(1)).setAlpha(joined ? 1f : 0.6f);
