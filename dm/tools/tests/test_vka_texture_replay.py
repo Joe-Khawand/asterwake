@@ -472,6 +472,12 @@ static uint64_t vks_va_free(void) { queries++; return space; }
 static void img_destroy(void *p) { space+=((vka_img*)p)->va; }
 #define nvn_sparse_gen() gen_now()
 #define nvn_dirty_now() stamp_now()
+// what the log of DM_VK_IND_PEEK=5 names (sparse_look), off here
+typedef struct { uint64_t fence, lo, hi; } gw_t;
+static gw_t g_gw[1]; static int g_ngw;
+static uint64_t vka_done(void) { return 0; }
+static uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *phys) { *phys = a; return n; }
+int vka_ind_watch(void) { return 0; }
 static uint64_t gen_now(void){return gen;}
 static uint64_t stamp_now(void){return stamp;}
 static int remote;
