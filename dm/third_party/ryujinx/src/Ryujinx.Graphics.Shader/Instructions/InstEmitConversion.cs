@@ -605,9 +605,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
                         : context.IClampU32(src, Const(min), Const(max));
                 }
             }
-            else if (dstType is ISrcDstFmt.U16 or ISrcDstFmt.S16 or ISrcDstFmt.U8 or ISrcDstFmt.S8)
+            else if (dstType is ISrcDstFmt.U16 or ISrcDstFmt.U8 ||
+                (dstType is ISrcDstFmt.S16 && !srcIsSmallInt) ||
+                (dstType is ISrcDstFmt.S8 && srcType is not (ISrcDstFmt.U8 or ISrcDstFmt.S8)))
             {
-                // Cut to the size, upper bits zero for signed results too (a saturated one keeps its sign): nxgputests' I2I results from a console
+                // Cut to the size, upper bits zero for signed results too (a saturated one keeps its sign): nxgputests' I2I results from a console, for 32-bit sources.
+                // A signed value that is not cut (S8 to S16, S16 to S16) keeps its sign: no public result shows those
                 src = context.BitwiseAnd(src, Const(dstType is ISrcDstFmt.U16 or ISrcDstFmt.S16 ? 0xffff : 0xff));
             }
 

@@ -320,6 +320,19 @@ class IntegerToInteger(unittest.TestCase):
                 with self.subTest(bits=bits, sign=sign, sat=sat, value=hex(v)): self.assertEqual(hex(execute(mod, c3([v]))[0][SINK]), hex(want))
 
 
+class KnownNan(unittest.TestCase):
+    def test_folded(self):
+        # Operands known at translation: FSET .NE and .EQU with a NaN, FADD.SAT of a NaN. A console compares NE ordered (nxgputests, FSETP.NE 3 and FSETP.EQU 2) and saturates a NaN to 0
+        one = 0x3f800000
+        mov = lambda d, v: word(0x0100, d, 0, (12, 4, 15), (20, 32, v))
+        fset = lambda cmp: word(0x5800, 0, 4, (20, 8, 5), (39, 3, PT), (48, 4, cmp), (52, 1, 1))
+        cases = [(a, b, op, want) for a, b in ((MASK, one), (one, MASK), (MASK, MASK)) for op, want in ((fset(5), 0), (fset(10), one), (word(0x5c58, 0, 4, (20, 8, 5), (50, 1, 1)), 0))]
+        cases += [(one, 0, fset(5), one), (one, one, fset(5), 0), (one, one, fset(10), one)]
+        modules, _ = translate([[mov(4, a), mov(5, b), op, sts(0, SINK), EXIT] for a, b, op, _ in cases])
+        for (a, b, op, want), (mod, _) in zip(cases, modules):
+            with self.subTest(a=hex(a), b=hex(b), op=hex(op)): self.assertEqual(hex(execute(mod, {})[0][SINK]), hex(want))
+
+
 class Vertices(unittest.TestCase):
     def test_out(self):
         # OUT with its stream in a register, an immediate and a constant: 39 emits the vertex, 40 then ends the primitive. The output handle in Ra goes on to Rd, whose value nothing else needs
