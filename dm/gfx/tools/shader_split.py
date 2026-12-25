@@ -663,6 +663,33 @@ def glslc_program(d, h, size, label):
     if len(secs) < 2 or len(set(sts)) < len(sts) or any(not st or check(label, st, ctl, code) for st, (ctl, code) in zip(sts, secs)): return []
     return [(f'{label}#GLSLC@{h:#x}#var', st, ctl, code) for st, (ctl, code) in zip(sts, secs)]
 
+SCAN_WINDOW = 64 << 20   # bytes of a mapped file a search leaves in the process at a time (search_windows)
+
+def search_windows(d):
+    """The parts [a, b) a search of d goes through: d at once, or a mapped file of LARGE_FILE bytes or more in windows, each given back to the system when the search has passed it.
+    Every page a search touches counts as the process's until then: Red Dead Redemption's 6 GB archive did so whole, and Android ended the preparation for lack of memory"""
+    n, m, delta = len(d), getattr(d, 'mapping', d), getattr(d, 'delta', 0)   # romfs.py's map of a file inside a .nup starts delta bytes into its mapping
+    if n < LARGE_FILE or not hasattr(m, 'madvise'): yield 0, n; return
+    import mmap
+    for a in range(0, n, SCAN_WINDOW):
+        b = min(a + SCAN_WINDOW, n)
+        yield a, b
+        start = (delta + a) // mmap.PAGESIZE * mmap.PAGESIZE
+        with contextlib.suppress(OSError): m.madvise(mmap.MADV_DONTNEED, start, delta + b - start)   # only a hint: the search goes on without it
+
+def finditer(rx, d):
+    """re.finditer(rx, d) by search_windows. For patterns of at most 64 bytes with no look around them"""
+    rx, end = re.compile(rx), 0
+    for a, b in search_windows(d):
+        for m in rx.finditer(d, max(a, end), min(b + 64, len(d))):
+            if m.start() >= b: break
+            end = m.end(); yield m
+
+def holds(d, magic):
+    """magic in d by search_windows"""
+    if len(d) < LARGE_FILE or not hasattr(getattr(d, 'mapping', d), 'madvise'): return magic in d
+    return any(d.find(magic, a, min(b + len(magic) - 1, len(d))) >= 0 for a, b in search_windows(d))
+
 def glslc_shaders(d, label, need=True, skip=(), sink=None):
     """GLSLC compiler outputs (838 in 13 Sentinels' main read-only segment, one stage each): from the magic 0x19866891, +0x44 = the whole output's length; an output of one stage holds exactly one control section with the code area right after it (control +0x20 = control length),
     one of several stages is read by its section headers (glslc_program).
@@ -674,7 +701,7 @@ def glslc_shaders(d, label, need=True, skip=(), sink=None):
     something else at control +0x20 (odd values such as 0x136b), so a length that is not a multiple of 4 is not a control length.
     sink: append to it (a Shaders) instead of a new list, which is returned"""
     out = [] if sink is None else sink
-    for m in re.finditer(b'\x91\x68\x86\x19', d):
+    for m in finditer(b'\x91\x68\x86\x19', d):
         if any(a <= m.start() < b for a, b in skip): continue
         if m.start() + 0x48 > len(d): continue
         h = m.start(); size, _, first, _ = glslc_layout(d, h)
@@ -777,7 +804,7 @@ def snowdrop_wrapped(d, label):
     """Shader cache records can themselves be SDF zstd chunks. Peek at the decoded header of each frame, and finish only frames starting with a cache record, not other assets.
     Incremental input keeps false frame magics and a large enclosing slice from causing an unbounded copy of all trailing bytes."""
     zstd = zstd_mod()
-    for m in re.finditer(re.escape(ZSTD_MAGIC), d):
+    for m in finditer(re.escape(ZSTD_MAGIC), d):
         h = pos = m.start(); dec = zstd.ZstdDecompressor(); head = b''
         try:
             while len(head) < 20 and not dec.eof:
@@ -807,7 +834,7 @@ def snowdrop_shaders(d, label, state, wrapped=True):
     Scan by the record header and peek at decoded chunk headers, not by slice names: compressed bytes can contain a coincidental frame header, which is not another asset."""
     chunks = list(snowdrop_wrapped(d, label)) if wrapped else []
     out = []; ci = 0
-    for m in re.finditer(SNOWDROP_RECORD, d):
+    for m in finditer(SNOWDROP_RECORD, d):
         h = m.start()
         while ci < len(chunks) and h >= chunks[ci][1]: ci += 1
         if ci < len(chunks) and h >= chunks[ci][0]: continue   # literal bytes inside a zstd block are not a separately stored record
@@ -852,7 +879,7 @@ def needle_shaders(d, label):
     An NVN2 payload (Switch 2: Sonic Frontiers Definitive Edition's main and raw/NeedleShader.pac) has the same descriptor fields, but the descriptor is 0x98 bytes (its control offset)
     and the control section 0xd8, its own length at its +0x30 (nvn2_ctl), with the code right after it; the payload's kind follows from its control section (NEEDLE_RECORD)."""
     out = []
-    for m in re.finditer(NEEDLE, d):
+    for m in finditer(NEEDLE, d):
         h = m.start()
         if h + 12 > len(d): continue
         size = struct.unpack_from('>I', d, h + 8)[0]
@@ -1243,7 +1270,7 @@ def ocio_shaders(d, label):
     (8ae6c7ee83bc0563: 63 of its 65 records; compute 2ceb3ec288321a37 at 0x3a9f3c), to 1 in Resident Evil 4's (3472b3eda9a8c309: control sections at 0x3712f3, 0x37173b, ...), so any offset is
     tried. Single stages: the program a pipeline pairs them into is in those tables"""
     out, other = [], 0
-    for m in re.finditer(re.escape(CTL_MAGIC), d):
+    for m in finditer(re.escape(CTL_MAGIC), d):
         c = m.start()
         for hl in (0x58, 0x60):   # the record header's length: its lengths are at c - hl + 8
             if c < hl: continue
@@ -1418,7 +1445,7 @@ def nxsh_in(d, label, skip):
     and each container's span added to skip. Digimon Story Time Stranger keeps its engine's own shaders in main as such containers (172 pixel, 28 vertex, 2 compute), the first scene's
     among them; raw_shaders' control-section rules paired none of them (the code area lies after the control section's assembly text, not at its own length) and the game drew black"""
     out = []
-    for m in NXSH.finditer(d):
+    for m in finditer(NXSH, d):
         a = m.start()
         if a & 3 or a + 0x1c > len(d): continue
         n, _, co, cn, ko, kn = struct.unpack_from('<IIIIII', d, a + 4)
@@ -1792,7 +1819,7 @@ def tfxo_shaders(d, label):
     3,155 shaders, see tfxo_streams): a text header (the file length, the shader count, 'hlsl', 'TexUtil_NVN_NX', the technique list 'tech_…,vs_…,ps_…'), then the shaders, each a control section
     (its own length at +0x20: 0x850 on SDK 7) directly followed by its code area (control +0x704 bytes). The effect sets each stage as a program of its own (separable_pairs)"""
     out = []
-    for m in re.finditer(re.escape(CTL_MAGIC), d):
+    for m in finditer(re.escape(CTL_MAGIC), d):
         a = m.start()
         if a + 0x24 > len(d): continue   # the magic too near the end to start a control section
         n = struct.unpack_from('<I', d, a + 0x20)[0]
@@ -1810,7 +1837,7 @@ def tfxo_streams(d, label):
     inflate to the '.tfxo file' header"""
     import zlib
     out = []
-    for m in ZLIB_HEAD.finditer(d):
+    for m in finditer(ZLIB_HEAD, d):
         try: head = zlib.decompressobj().decompress(d[m.start():m.start() + 4096], len(TFXO))   # a dynamic block's code tables come first
         except zlib.error: continue
         if head != TFXO: continue
@@ -1899,7 +1926,7 @@ def retro_main_forms(d, label):
     an RFRM 'MTRL' form like MaterialArchive.arc: four programs, among them the CGraphicsUtilCache quads that draw the title logo. Its SNVN copies of shared code areas carry
     other control sections (+0x7d0 differs) than MaterialArchive.arc's, so they are keys of their own. Found by the stream's first literals 'RFRM'; the form's own length (+4) gives the size"""
     out = []
-    for m in re.finditer(b'RFRM', d):
+    for m in finditer(b'RFRM', d):
         p = m.start()
         if p < 5 or d[p - 5] != 1 or d[p - 4:p - 1] != b'\0\0\0': continue
         head = retro_lzss8(d[p - 1:], 0x20)
@@ -2471,7 +2498,7 @@ def mgfx_effect(d, p, label):
 
 def mgfx_shaders(d, label):
     out = []
-    for m in re.finditer(MGFX, d): out += mgfx_effect(d, m.start(), label) or []
+    for m in finditer(MGFX, d): out += mgfx_effect(d, m.start(), label) or []
     if label.endswith('.xnb') and b'EffectReader' in d[:0x200] and not out: red(f'{label}: an XNB effect without an MGFX version 5 or 8 effect of NVN shaders')
     return out
 
@@ -2544,7 +2571,7 @@ def sumo_shaders(d, label):
     """Sumo's Ninty_NX descriptors use container-relative ranges and their own relative offset; NVNsh v1 stores one stage per record. As with Needle's, a magic whose container
     does not fit the data is a literal in executable code, not a container (the split reads main whole, where a stop would end it); a container that fits must be valid."""
     out = []
-    for m in re.finditer(re.escape(SUMO_NX), d):
+    for m in finditer(re.escape(SUMO_NX), d):
         r = m.start() - 0x30
         if r < 0: continue
         base = r - struct.unpack_from('<Q', d, r + 0x28)[0]
@@ -2554,7 +2581,7 @@ def sumo_shaders(d, label):
         if struct.unpack_from('<I', d, base + 4)[0] != 1: red(f'{label}: unsupported Ninty_NX container version')
         co, ko, cn, kn = struct.unpack_from('<QQII', d, r)
         out.append(sumo_program(d, base, size, co, ko, cn, kn, f'{label}#SUMO@{r:#x}'))
-    for m in re.finditer(re.escape(NVNSH), d):
+    for m in finditer(re.escape(NVNSH), d):
         h = m.start()
         if h + 0x34 > len(d) or not 0x34 <= struct.unpack_from('<I', d, h + 8)[0] <= len(d) - h: continue
         if struct.unpack_from('<H', d, h + 6)[0] != 1: red(f'{label}: unsupported NVNsh version')
@@ -2567,7 +2594,7 @@ def sumo_shaders(d, label):
 def phyre_shaders(d, label):
     """Phyre's NVN code immediately precedes its control section, unaligned in RYHP effects; loose blobs also prefix their two lengths (FFX/X-2)."""
     out = []
-    for m in re.finditer(re.escape(CTL_MAGIC), d):
+    for m in finditer(re.escape(CTL_MAGIC), d):
         c = m.start()
         if c + 0x708 > len(d): continue
         cn = struct.unpack_from('<I', d, c + 0x20)[0]
@@ -2659,19 +2686,19 @@ def raw_shaders(d, label, known=()):
     rules above never paired one: the generic finder's layout rule reads them (gen_loose; Red Dead Redemption: 170 in main, most at odd offsets, each right behind its code area; without them its
     films and first menus waited for shaders made while playing). NX?S containers (Media.Vision, nxsh_in) are read first by their headers and their spans skipped"""
     skip = []
-    for m in re.finditer(b'\x91\x68\x86\x19', d):
+    for m in finditer(b'\x91\x68\x86\x19', d):
         size, _, first, _ = glslc_layout(d, m.start())
         if (0 if first == 0xa8 else 0x760) < size <= len(d) - m.start(): skip.append((m.start(), m.start() + size))
-    for m in re.finditer(b'BNSH\0\0\0\0', d): skip.append((m.start(), m.start() + struct.unpack_from('<I', d, m.start() + 0x1c)[0]))
+    for m in finditer(b'BNSH\0\0\0\0', d): skip.append((m.start(), m.start() + struct.unpack_from('<I', d, m.start() + 0x1c)[0]))
     state = GenState(len(d), False)
     two = gen_loose(d, label, {key_ctl(k) for k in known if nvn2_ctl(k)}, state, only_nvn2=True)
     if left := state.finish(label): print(f'[RED] {left}; left out', flush=True)
     old = lambda c: d[c + 4:c + 8] != b'\xc9\0\0\0'
     nx = nxsh_in(d, label, skip)   # Media.Vision's NX?S containers, read by their headers (Digimon Story Time Stranger: 202 in main); their spans join skip
-    ctls = [c for m in re.finditer(re.escape(CTL_MAGIC), d) if not (c := m.start()) & 3 and old(c) and not any(a <= c < b for a, b in skip) and d[c:c + struct.unpack_from('<I', d, c + 0x20)[0]] not in known]
+    ctls = [c for m in finditer(re.escape(CTL_MAGIC), d) if not (c := m.start()) & 3 and old(c) and not any(a <= c < b for a, b in skip) and d[c:c + struct.unpack_from('<I', d, c + 0x20)[0]] not in known]
     # control sections at offsets that are not 4-byte aligned, with the same skip ranges and known filter: taken only by adjacent_code below (the table lookup and the built-address
     # evidence stay with the aligned records)
-    raws = [c for m in re.finditer(re.escape(CTL_MAGIC), d) if (c := m.start()) & 3 and old(c) and c + 0x708 <= len(d) and not any(a <= c < b for a, b in skip) and d[c:c + struct.unpack_from('<I', d, c + 0x20)[0]] not in known]
+    raws = [c for m in finditer(re.escape(CTL_MAGIC), d) if (c := m.start()) & 3 and old(c) and c + 0x708 <= len(d) and not any(a <= c < b for a, b in skip) and d[c:c + struct.unpack_from('<I', d, c + 0x20)[0]] not in known]
     if not ctls and not raws: return nx + two
     rel, code_of, cset = rel_targets(d) if ctls else {}, {}, set(ctls)   # the relocations only for aligned control sections, as before: a main with unaligned matches alone is not parsed
     for s, c in rel.items():
@@ -3023,7 +3050,7 @@ def ue3_shaders(d, label):
     then the code area, right followed by its control section. Found by the control section's magic, its code area length (+0x704) back to the code area's magic, and the two lengths in front.
     The engine combines vertex and pixel shaders per draw, so they are paired as single-stage programs (separable_pairs)"""
     out = []
-    for m in re.finditer(re.escape(CTL_MAGIC), d):
+    for m in finditer(re.escape(CTL_MAGIC), d):
         c = m.start()
         if c + 0x708 > len(d): continue
         n = struct.unpack_from('<I', d, c + 0x704)[0]; a = c - n
@@ -3262,7 +3289,7 @@ def ue_inline_shaders(d, label, out, kind='other', offset=0, *, oodle_inline=Fal
         if why: red(f'{label}: shader at {offset + at:#x} ({st}): {why}')
         out.append((f'{label}#UE{offset + at:x}', st, ctl, code))
         taken[at] = len(s)
-    for m in ZLIB_HEAD.finditer(d):
+    for m in finditer(ZLIB_HEAD, d):
         i = m.start(); n = int.from_bytes(d[i - 4:i], 'little') if i >= 4 else 0
         if not 2 <= n <= len(d) - i: continue
         try:   # its first bytes first: in a map file of 300 MB most of these headers are chance, with a length of 100 MB, and the copies took over a minute on the phone
@@ -3270,7 +3297,7 @@ def ue_inline_shaders(d, label, out, kind='other', offset=0, *, oodle_inline=Fal
             z = zlib.decompressobj(); s = z.decompress(d[i:i + n])
         except zlib.error: continue
         if z.eof and not z.unused_data and s[:4] == b'LSLG': take(s, i)
-    for m in re.finditer(b'LSLG', d):
+    for m in finditer(b'LSLG', d):
         i = m.start(); n = int.from_bytes(d[i - 4:i], 'little') if i >= 4 else 0
         if 2 <= n <= len(d) - i and uepak.lslg(d[i:i + n]): take(d[i:i + n], i); continue
         for j in range(i - 1, max(i - 6, 4) - 1, -1):   # an LZ4 block whose first literals start here: token at j, then (literal length 15 and up) its length bytes
@@ -3577,7 +3604,7 @@ def monolith_shaders(d, label, out):
     pos = 0; compressed = []
     # Separate literal scans use Python's fast substring search. Alternation's
     # character-set search is costly across the archive's decoded texture data.
-    markers = sorted((m.start(), magic == b'xbc1', len(magic)) for magic in (b'xbc1', b'cmp\0zlib') for m in re.finditer(magic, d))
+    markers = sorted((m.start(), magic == b'xbc1', len(magic)) for magic in (b'xbc1', b'cmp\0zlib') for m in finditer(magic, d))
     for off, xbc, size in markers:
         if off < pos: continue
         result = xbc_data(d, off) if xbc else monolith_cmp_data(d, off)
@@ -3586,7 +3613,7 @@ def monolith_shaders(d, label, out):
             compressed.append((off, pos))
             monolith_shaders(result[0], f'{label}#{"XBC1" if xbc else "cmp-zlib"}@{off:#x}', out)
     ci = 0
-    for m in re.finditer(b'HCPS', d):
+    for m in finditer(b'HCPS', d):
         base = m.start()
         while ci < len(compressed) and compressed[ci][1] <= base: ci += 1
         if ci < len(compressed) and compressed[ci][0] <= base: continue   # a zstd literal is not a decoded container
@@ -3960,7 +3987,7 @@ def scan_blob(d, label, out, depth=0, left=None):
         if left is None: left = [NEST * max(len(d), sum(len(p) for _, p in parts))] * 2
         for nm, p in parts: scan_blob(p, f'{label}/{nm}', out, depth + 1, left)
         return
-    for m in re.finditer(b'SLCT\x03\x10\0\0', d): out.extend(slct_shaders(d, m.start(), label))
+    for m in finditer(b'SLCT\x03\x10\0\0', d): out.extend(slct_shaders(d, m.start(), label))
     stored = len(d)   # what the member takes up in its archive
     if d[:4] == b'Yaz0':
         if left is not None:   # charged by its header before it is decoded
@@ -3997,16 +4024,16 @@ def scan_blob(d, label, out, depth=0, left=None):
     if shaders := pg_sized_shader(d, label): out.extend(shaders); return
     if (shaders := viper_shader(d, label)) is not None: out.extend(shaders); return   # Star Fox's shader binaries
     if d[:4] == b'VIPR':   # Star Fox's resource containers: two of them wrap the engine's NDSR upscaler networks (ounce-nvn2-upper_left_ndsr.bin), 40 shaders each, as a file inside
-        for m in re.finditer(b'NDSR', d):
+        for m in finditer(b'NDSR', d):
             if m.start() + 0x20 <= len(d) and d[m.start() + 4:m.start() + 6] == b'\x00\x01': out.extend(ndsr_shaders(d[m.start():], f'{label}#NDSR@{m.start():#x}'))
         return
-    for m in re.finditer(b'BNSH\0\0\0\0', d):
+    for m in finditer(b'BNSH\0\0\0\0', d):
         if m.start() + 0x20 > len(d): continue   # too near the end for a BNSH header
         size = struct.unpack_from('<I', d, m.start() + 0x1c)[0]
         if m.start() + size <= len(d) and d[m.start() + 0x60:m.start() + 0x64] == b'grsc': out.extend(bnsh_shaders(d, m.start(), label))
-    if MGFX in d: out.extend(mgfx_shaders(d, label))
-    if NEEDLE in d: out.extend(needle_shaders(d, label))
-    if SUMO_NX in d or NVNSH in d: out.extend(sumo_shaders(d, label))
+    if holds(d, MGFX): out.extend(mgfx_shaders(d, label))
+    if holds(d, NEEDLE): out.extend(needle_shaders(d, label))
+    if holds(d, SUMO_NX) or holds(d, NVNSH): out.extend(sumo_shaders(d, label))
 
 def may_hold_shaders(d):
     """Whether scan_blob can find a shader in a loose file's bytes, so that the others are not searched at all. Every shader has a control section, so the file holds its
@@ -4014,9 +4041,9 @@ def may_hold_shaders(d):
     list of the readers' own magics, which scan_blob's readers outgrew: sead's NVN2 primitive drawer, PlatinumGames' shader objects and DAT archives, a '.tfxo file'
     and Star Fox's VIPR containers were read inside an archive and left out as files of their own, with no line saying so. A file with one of those magics and no
     control section is still passed on, so that its reader says what is wrong with it (an XNB effect without NVN shaders, mgfx_shaders)"""
-    if CTL_MAGIC in d or d[:4] == b'NARC' or d[:8] in (PACX4, SUMO_MUX) or d[:4] == b'SARC' and b'Yaz0' in d: return True
-    return (b'BNSH\0\0\0\0' in d or b'BAHS' in d or d[:4] in (b'MSHD', b'NDSR', b'NDVE', b'ROUL') or b'\x91\x68\x86\x19' in d or MGFX in d or NEEDLE in d
-            or SUMO_NX in d or NVNSH in d)
+    if holds(d, CTL_MAGIC) or d[:4] == b'NARC' or d[:8] in (PACX4, SUMO_MUX) or d[:4] == b'SARC' and b'Yaz0' in d: return True
+    return (holds(d, b'BNSH\0\0\0\0') or holds(d, b'BAHS') or d[:4] in (b'MSHD', b'NDSR', b'NDVE', b'ROUL') or holds(d, b'\x91\x68\x86\x19') or holds(d, MGFX) or holds(d, NEEDLE)
+            or holds(d, SUMO_NX) or holds(d, NVNSH))
 
 # The generic program finder: NVN and NVN2 programs found by their own structure (control sections and the code areas the layout around them gives) in files and in the
 # compressed streams inside them, where no reader knows the container. The format readers stay first and exact; the finder covers what they cannot read, so a new engine's
@@ -4096,7 +4123,7 @@ def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False):
     With whole_record, only the first layout is taken, and only when it fills the buffer. Otherwise a control section neither pairs is counted
     (state.lost): its program is left out, and a fallback file is then not counted as read. only_nvn2: Switch 2 control sections alone (raw_shaders has its own rules for the others)"""
     ctls = {}
-    for m in re.finditer(re.escape(CTL_MAGIC), d):
+    for m in finditer(re.escape(CTL_MAGIC), d):
         c = m.start()
         if only_nvn2 and d[c + 4:c + 8] != b'\xc9\0\0\0': continue
         if (info := gen_ctl(d, c)) and key_ctl(d[c:c + info[0]]) not in known: ctls[c] = info
@@ -4191,7 +4218,7 @@ def gen_streams(d, label, state, depth):
     stream already decoded is skipped"""
     out, past, mv = [], 0, memoryview(d)
     over = f'its streams decode to more than {GEN_SPACE} times the file'
-    for i in heapq.merge(*(map(re.Match.start, r.finditer(d)) for r in GEN_STREAMS)):
+    for i in heapq.merge(*(map(re.Match.start, finditer(r, d)) for r in GEN_STREAMS)):
         if i < past: continue
         r = gen_decode(mv[i:], GEN_SNIFF)
         if r is None: continue
@@ -4221,7 +4248,7 @@ def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
     if readers:
         try:
             scan_blob(d, label, out)
-            if not out and b'\x91\x68\x86\x19' in d: out += glslc_shaders(d, label, need=False)
+            if not out and holds(d, b'\x91\x68\x86\x19'): out += glslc_shaders(d, label, need=False)
         except DecoderServiceError: raise
         except (Exception, SystemExit) as e: state.short.append(unreadable_why(e, label))   # a reader's red line, or what it raised on bytes it does not know
     if loose: out += gen_loose(d, label, set(known) | {key_ctl(c) for _, _, c, _ in out}, state)
@@ -5053,7 +5080,7 @@ def scan_buffer(d, path, rel, head, found, trees):
         scan_blob(d, '/' + rel, found)
         # whole GLSLC outputs in a file no other reader takes (FINAL FANTASY TACTICS - The Ivalice Chronicles: its engine's technique files, resources_nx/…/shader/*.tec, 261 outputs beside
         # main's 49). Metroid Dread's MSHD files hold GLSLC outputs too, which mshd_shaders already reads; no other profile's loose files hold any
-        if not found and d[:4] != b'MSHD' and b'\x91\x68\x86\x19' in d: found += glslc_shaders(d, '/' + rel, need=False)
+        if not found and d[:4] != b'MSHD' and holds(d, b'\x91\x68\x86\x19'): found += glslc_shaders(d, '/' + rel, need=False)
         if GENERIC: gen_more(found, d, '/' + rel)   # the control sections and streams its readers left
     return rel, uniq_keys(found), var_pairs(found), trees
 

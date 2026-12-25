@@ -245,6 +245,10 @@ final class GroupsHome extends FrameLayout {
             if (i.ready && updating(ti, i.turn)) { waiting.add(i.copy()); updated.add(ti.g.titleId); }   // an update: the game keeps its place and is on the page of the work as well
         }
         updates = updated;
+        Set<String> cards = new HashSet<>();
+        for (Item i : all) cards.add(i.g.titleId);
+        PREP.keySet().retainAll(cards);   // a game that is removed and added again has nothing to play yet
+        ASKS.keySet().retainAll(cards);
         for (int n = 0; n < queue.size(); n++) {   // queued, and not in the list yet
             Job job = queue.get(n);
             boolean listed = false;
