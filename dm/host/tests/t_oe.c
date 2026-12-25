@@ -124,6 +124,8 @@ static void t_touch(void) {
 #undef SHOWN
     g_touch_size = 0; unlink(p); unsetenv("DM_AUTO_FILE");
     reset(); g_in_hand = 0; dm_oe_linked(); CHECK(g_opmode == 1, "a game that does not ask for the panel starts docked");
+    setenv("DM_START_IN_HAND", "1", 1); dm_oe_linked(); CHECK(g_opmode == 0 && dm_sizemode() == 1, "a version known to need touch: in hand, at the docked size");
+    reset(); g_in_hand = 0; setenv("DM_AUTO_MODE", "sharp", 1); dm_oe_linked(); CHECK(g_opmode == 1, "the player's Sharp wins over it"); unsetenv("DM_AUTO_MODE"); unsetenv("DM_START_IN_HAND"); reset(); g_in_hand = 0;
     t_panel = 1; dm_oe_linked(); CHECK(g_opmode == 0 && dm_sizemode() == 1 && h_oe_GetPerfMode() == 1, "one that does: in hand, at the docked size");
     reset(); g_in_hand = 0; setenv("DM_OPMODE", "1", 1); dm_oe_linked(); CHECK(g_opmode == 1, "the player's Docked stays"); unsetenv("DM_OPMODE");
     setenv("DM_AUTO_MODE", "sharp", 1); dm_oe_linked(); CHECK(g_opmode == 1, "and Sharp"); unsetenv("DM_AUTO_MODE"); t_panel = 0; g_touch_known = -1; reset();
@@ -337,6 +339,11 @@ int main(void) {
       unlink(f); small = 1280 * 720; START(); for (int m = 0; m < 10; m++) PLAY(); small = 1920 * 1080; PLAY(); BLACK(5); PLAY(); CHECK(IS_SMALL() && empty(), "settled after a minute of play: a large scene hours later changes nothing"); SAME(0, "settled");
       unlink(f); START(); g_ntf_opmode = 0; SHOW(80); PLAY(); BLACK(5); CHECK(IS_SMALL() && empty(), "a game that does not listen for the mode stays Fast"); START(); CHECK(IS_SMALL(), "at the next start too");
       unlink(f); DRAIN();
+      // Sizes known before the first start (DM_AUTO_SIZES, the launcher's version-specific ones) are settled from the first frame
+      unlink(f); full = 1536 * 864; small = 1920 * 1080; setenv("DM_AUTO_SIZES", "1327104/2073600", 1); START(); CHECK(IS_FULL(), "sizes known before (Kirby Air Riders): Sharp from the first frame"); SHOW(80); PLAY(); BLACK(5); CHECK(IS_FULL() && empty(), "and nothing is compared");
+      unlink(f); setenv("DM_AUTO_SIZES", "518400/1440000", 1); full = 1920 * 1080; small = 1600 * 900; START(); SHOW(80); PLAY(); BLACK(5); CHECK(IS_FULL() && empty(), "a larger scene than the known one (Star Fox) changes nothing"); START(); CHECK(IS_FULL(), "nor at the next start");
+      { FILE *b = fopen(f, "w"); fputs("7 1 0 0 0 1440000 1 0\n", b); fclose(b); START(); CHECK(IS_FULL(), "known sizes win over an unsettled note of an earlier build"); }
+      unlink(f); setenv("DM_AUTO_MODE", "fast", 1); START(); CHECK(IS_SMALL(), "the player's Fast wins over them"); setenv("DM_AUTO_MODE", "1", 1); setenv("DM_AUTO_SIZES", "a/b", 1); START(); CHECK(IS_SMALL(), "a broken line counts as none"); unsetenv("DM_AUTO_SIZES"); unlink(f); DRAIN();
       // The player's own choice, the launcher's file, notes of other builds
       setenv("DM_AUTO_MODE", "fast", 1); SESSION(60, 5); CHECK(IS_SMALL() && dm_auto_hold() == 1, "the player's Fast wins"); full = 1536 * 864; small = 960 * 540; unlink(f); setenv("DM_AUTO_MODE", "sharp", 1); SESSION(60, 90);
       CHECK(IS_FULL() && dm_auto_hold() == 1 && !dm_auto_hold_judge(0, 0) && access(f, F_OK), "the player's Sharp too, at any speed"); setenv("DM_AUTO_MODE", "1", 1);

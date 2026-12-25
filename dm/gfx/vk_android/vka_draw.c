@@ -5852,11 +5852,12 @@ static int ndsr_fsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int 
 // read-only storage buffer (the weights) and the push bank (the rectangles); nothing else but the support buffer and driver segments. A purely spatial network: no history,
 // motion or depth, so a spatial upscaler can take its place
 // Whether a network that DM_VK_NDSR can replace has been dispatched in this run (its input and output fit, whatever the mode): the launcher's in-game panel shows its
-// Upscaler rows only then (Native.ndsrStatus, nxlaunch.c). 0 = not yet
-static _Atomic int g_ndsr_fits, g_scene_low;
+// Upscaler rows only then (Native.ndsrStatus, nxlaunch.c). 0 = not yet, 2 = the game's own DLSS ran instead (vka_exec.c dlss_eval)
+static _Atomic int g_ndsr_fits, g_scene_low, g_dlss_ran;
+void vka_dlss_ran(void) { atomic_store_explicit(&g_dlss_ran, 1, memory_order_relaxed); }
 // The game's dynamic resolution made its scene small: under 0.7 of the upscaler's output (agl's largest level is 0.75), for Hold full resolution (hle_oe.c dm_auto_hold_judge)
 int vka_scene_low(void) { return atomic_load_explicit(&g_scene_low, memory_order_relaxed); }
-__attribute__((visibility("default"))) int nxhost_ndsr_status(void) { return atomic_load_explicit(&g_ndsr_fits, memory_order_relaxed); }
+__attribute__((visibility("default"))) int nxhost_ndsr_status(void) { return atomic_load_explicit(&g_ndsr_fits, memory_order_relaxed) ? 1 : atomic_load_explicit(&g_dlss_ran, memory_order_relaxed) ? 2 : 0; }
 static int ndsr_iface(const vka_shader *s) {
     const dmsh_vk_entry *e = s->e;
     if (!e || !s->b || e->stage != DMSH_VK_STAGE_CS || !(e->flags & DMSH_VK_F_HMMA)) return 0;

@@ -151,6 +151,58 @@ def fps_profile(g):
     return caps, ';'.join(','.join(row) for row in plans), ';'.join(','.join(row) for row in memory)
 
 
+# The shared host's optional extras: the rows below of every game's profile, each naming the exact build it is for. The host does nothing with them until the player picks one of
+# the choices they are for (DM_GAME_EXTRAS: loader.c, hle_render.c, probe.c), so no game needs its row to start or to look right
+EXTRA_TABLES = 'WINDOW_FN', 'SHAPE_TABLE', 'FPS_HALF_DRAW', 'DRS_CTL', 'RENDER_CFG', 'RT_POOL', 'RES_LEVELS'
+EXTRA_KEYS = tuple(k.lower() for k in EXTRA_TABLES)
+
+
+def variant_cuts():
+    """The words the games' native aspect variants change (patches.py VARIANT_CUTS), for loader.c variant_apply: (["{build, variant, first word, words}"], ["{offset, old, new}"])"""
+    import runpy
+    tools, rows, words = str(Path(__file__).resolve().parents[1] / 'tools'), [], []
+    for g in all_games():
+        if not g.get('variant', ''): continue
+        sys.path.insert(0, tools)
+        try: cuts = runpy.run_path(str(g.dir / 'patches.py')).get('VARIANT_CUTS', {})
+        finally: sys.path.remove(tools)
+        for variant, builds in sorted(cuts.items()):
+            for build, cs in sorted(builds.items()):
+                first = len(words)
+                for off, old, new, _ in cs:
+                    o, n = bytes.fromhex(old), bytes.fromhex(new)
+                    if off % 4 or len(o) != len(n) or len(o) % 4: sys.exit(f'{g.id}: variant {variant}: the cut at {off:#x} is not whole words')
+                    words += [f'{{{off + i:#x}, 0x{int.from_bytes(o[i:i + 4], "little"):08x}, 0x{int.from_bytes(n[i:i + 4], "little"):08x}}}' for i in range(0, len(o), 4)]
+                rows.append(f'{{"{build}", "{variant}", {first}, {len(words) - first}}}')
+    return rows, words
+
+
+def with_extras(text):
+    """The shared host's header with the extras' rows of every game's own header in place of its empty tables"""
+    rows, quality = {t: [] for t in EXTRA_TABLES}, []
+    for g in all_games():
+        if not any(g.get(k, '') for k in EXTRA_KEYS): continue
+        h = header(g)
+        for t in EXTRA_TABLES:
+            n = int(re.search(rf'^#define DM_GAME_N{t} (\d+)$', h, re.M).group(1))
+            if n: rows[t].append((re.search(rf'^#define DM_GAME_{t} \{{(.*)\}}$', h, re.M).group(1), n))
+        if g.get('render_cfg', ''): quality.append(re.search(r'^#define DM_GAME_RENDER_QUALITY .*$', h, re.M).group(0))
+    if len(quality) > 1: sys.exit('render_quality: the shared host has one row for every game with a render_cfg row')
+    def put(name, line):
+        nonlocal text
+        text, n = re.subn(rf'^#define {name} .*$', lambda _: line, text, flags=re.M)
+        if n != 1: sys.exit(f'the shared host\'s header has {n} lines for {name}')
+    for t, r in rows.items():
+        if r: put(f'DM_GAME_{t}', f'#define DM_GAME_{t} {{{", ".join(x for x, _ in r)}}}'); put(f'DM_GAME_N{t}', f'#define DM_GAME_N{t} {sum(n for _, n in r)}')
+    if quality: put('DM_GAME_RENDER_QUALITY', quality[0])
+    cuts, words = variant_cuts()
+    put('DM_GAME_EXTRAS', '#define DM_GAME_EXTRAS 1')
+    if cuts:
+        put('DM_GAME_VARIANT_CUTS', f'#define DM_GAME_VARIANT_CUTS {{{", ".join(cuts)}}}'); put('DM_GAME_NVARIANT_CUTS', f'#define DM_GAME_NVARIANT_CUTS {len(cuts)}')
+        put('DM_GAME_VARIANT_WORDS', f'#define DM_GAME_VARIANT_WORDS {{{", ".join(words)}}}')
+    return text
+
+
 def header(g, runtime=False):
     """the host's game_profile.h: the profile constants the host uses, as macros"""
     q = lambda s: '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
@@ -522,6 +574,7 @@ def header(g, runtime=False):
          '#define DM_GAME_RENDER_QUALITY {' + ', '.join(map(str, rq)) + '}', f'#define DM_GAME_RENDER_DEFAULT_OUT {q(aw or "1920x1080")}',
          '#define DM_GAME_RT_POOL {' + (', '.join(rtp) or '{"", "", 0, 0, 0, 0, {0}, {0}, {0}, 0}') + '}', f'#define DM_GAME_NRT_POOL {len(rtp)}',
          '#define DM_GAME_RES_LEVELS {' + (', '.join(rlv) or '{"", 0, 0, 0, {{0, 0}}}') + '}', f'#define DM_GAME_NRES_LEVELS {len(rlv)}',
+         '#define DM_GAME_EXTRAS 0', '#define DM_GAME_VARIANT_CUTS {{"", "", 0, 0}}', '#define DM_GAME_NVARIANT_CUTS 0', '#define DM_GAME_VARIANT_WORDS {{0, 0, 0}}',   # the shared host's (with_extras)
          *([f'#define DM_GAME_NVN_API_MAJOR {api.split(".")[0]}', f'#define DM_GAME_NVN_API_MINOR {api.split(".")[1]}'] if g.get('device_api', '') else []),   # without the key: by the SDK version (hle_nvn.c nvn_api)
          '']
     return '\n'.join(L)
@@ -550,7 +603,7 @@ if __name__ == '__main__':
     if a == ['list']:
         for g in all_games(): print(f'{g.id}\t{g.title_id:016X}\t{g.get("name", "")}')
     elif len(a) == 3 and a[0] == 'generic-header':
-        write_if_changed(a[2], header(Game(a[1]), runtime=True))
+        write_if_changed(a[2], with_extras(header(Game(a[1]), runtime=True)))
     elif len(a) == 3 and a[0] == 'header':
         write_if_changed(a[2], header(load(a[1])))
     elif len(a) == 3 and a[0] == 'seed':

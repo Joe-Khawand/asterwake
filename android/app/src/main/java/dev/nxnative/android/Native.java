@@ -220,7 +220,7 @@ final class Native {
     static native boolean renderSet(int outh, int pct, int quality);
     /** Donkey Kong Bananza's dynamic resolution range while it runs, % of the window (probe.c nxhost_drs_set); 100, 100 = off (the native size) */
     static native void drsSet(int minPct, int maxPct);
-    /** Whether the running game has dispatched a neural upscaler network that the Upscaler can replace (vka_draw.c nxhost_ndsr_status): 1 yes, 0 not yet, -1 this host cannot say */
+    /** Whether the running game has dispatched a neural upscaler network that the Upscaler can replace (vka_draw.c nxhost_ndsr_status): 1 yes, 2 no, but its own DLSS ran, 0 not yet, -1 this host cannot say */
     static native int ndsrStatus();
     static native int prepareProgress();
     /** The shader libraries made ahead (vka_pso.c nxhost_pso_libs_progress): percent of the programs queued so far, -1 off or nothing waiting */

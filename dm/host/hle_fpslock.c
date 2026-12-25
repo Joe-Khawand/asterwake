@@ -164,7 +164,7 @@ static uint8_t *half_find(void) {
 static int half_holds(int t) { return (t == 30 || t == 60) && half_find(); }
 // True while a profile's fps_half_draw module (e.g. an NRO decoded after main) has not loaded yet, so cap status reports "starting" instead of caching "picks its own"
 int dm_fps_lock_pending(void) {
-    if (!NHALF || half_find()) return 0;
+    if (!NHALF || DM_GAME_EXTRAS || half_find()) return 0;   // the shared host's rows are other games' too: nothing says that this one's module is still to come
     for (int k = 0; k < NHALF; k++) if (k_half[k].module[0]) {
         int seen = 0;
         for (int i = 0; i < g_nmod && !seen; i++) seen = !strcmp(g_mod[i].name, k_half[k].module);
@@ -728,8 +728,30 @@ static int sead_step_on(void) {
     if (en < 0) { const char *e = getenv("DM_SEAD_STEP"); en = PLAT_ANDROID && !(e && !atoi(e)); }
     return en;
 }
-static void sead_step(uint64_t *r, int param) { if (sead_step_on()) sead_step_at(r, param); }
-static void sead_join(uint64_t *r, int param) { if (sead_step_on()) sead_join_at(r, param); }
+// DM_SEAD_STEP=rate: the measured rate in place of whole steps (sead_rate above), at the same places. The launcher passes it with a limit of 45 or 40, which no whole step holds, and
+// only for builds known to step their world by the rate alone
+static int sead_step_measured(void) {
+    static int en = -1;
+    if (en < 0) { const char *e = getenv("DM_SEAD_STEP"); en = e && !strcmp(e, "rate"); }
+    return en;
+}
+static void sead_join_rate(uint64_t *r, int param, struct timespec now) {   // the join has the interval and the rate in the controller's fields, not in registers
+    int c = param & 31, field = (param >> 5 & 0xff) * 4, rate = (param >> 13 & 0xff) * 4; int32_t k;
+    if (c > 28 || !field || !rate || !rd(r[c] + field, &k, sizeof k) || k < 1 || k > 8) return;
+    uint64_t t[30] = {0, (uint64_t)k, r[c]};
+    sead_rate_gate(t, 0 | 1 << 5 | 2 << 10, now);
+    if (!t[0]) return;   // the first frame, or the decoupling is off: the controller's own rate
+    uint32_t *p = (uint32_t *)(uintptr_t)(r[c] + rate);
+    dm_guest_write_prepare(p, 4); __atomic_store_n(p, (uint32_t)t[0] / (uint32_t)k, __ATOMIC_RELAXED);
+}
+static void sead_step(uint64_t *r, int param) {
+    if (sead_step_measured()) sead_rate(r, param & 0x7fff);
+    else if (sead_step_on()) sead_step_at(r, param);
+}
+static void sead_join(uint64_t *r, int param) {
+    if (sead_step_measured()) { struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now); if (PLAT_ANDROID) sead_join_rate(r, param, now); }
+    else if (sead_step_on()) sead_join_at(r, param);
+}
 __attribute__((constructor)) static void sead_step_attach(void) { gate_obs_set(OBS_SEAD_STEP, sead_step); gate_obs_set(OBS_SEAD_JOIN, sead_join); }
 
 static void sead_ctl_tune(uint64_t ctl, int target, const char *src) {
@@ -923,7 +945,7 @@ int dm_fps_cap_get(void) {
 // above its floor (a slower base does not slow the game), where a game held by the limiter alone steps as it would at that rate
 int nxhost_fps_decoupled(void) {
     pthread_once(&g_found, lock_find);
-    return PLAT_ANDROID && gate_obs_present(OBS_SEAD_RATE) && sead_rate_on();   // live: the in-game panel may turn it off
+    return PLAT_ANDROID && (gate_obs_present(OBS_SEAD_RATE) || sead_step_measured()) && sead_rate_on();   // live: the in-game panel may turn it off
 }
 // The limiter's schedule: the time to wait until (0: none) and the next deadline in *next. A deadline more than one period ahead is a lower limit's (the in-game panel raised
 // it, 30 to 60): a new schedule starts. Before, that frame did not wait and each later one moved the deadline a period on while the frames came faster, so it never waited

@@ -347,6 +347,12 @@ static void sead_auto_check(void) {
     memset(r, 0, sizeof r); r[20] = (uintptr_t)ctl; ctl[0x12] = 1; ctl[0x16] = 60; *k = 3; sead_join_at(r, 20 | 0x48 / 4 << 5 | 0x58 / 4 << 13);
     assert(ctl[0x12] == 3 && ctl[0x16] == 20 && ctl[0] == 1 && ctl[1] == 3 && !r[21] && *(uint64_t *)(void *)(g_step_page + 0x30) == 603);
     *k = 0; ctl[0x12] = 1; ctl[0x16] = 60; sead_join_at(r, 20 | 0x48 / 4 << 5 | 0x58 / 4 << 13); assert(ctl[0x12] == 1 && ctl[0x16] == 60);
+    // DM_SEAD_STEP=rate at the join: the rate field takes the measured rate, the interval's stays; the first frame, and the decoupling off, leave both
+    atomic_store(&g_decouple, 1); memset(&g_sr, 0, sizeof g_sr); const int J = 20 | 0x48 / 4 << 5 | 0x58 / 4 << 13;
+    #define JOIN(ns) (ctl[0x12] = 1, ctl[0x16] = 60, atomic_fetch_add(&g_presents, 1), sead_join_rate(r, J, (struct timespec){100, (ns)}))
+    JOIN(0); assert(ctl[0x16] == 60); JOIN(25000000); assert(ctl[0x16] == 40 && ctl[0x12] == 1); JOIN(50000000); assert(ctl[0x16] == 40);
+    atomic_store(&g_decouple, 0); JOIN(75000000); assert(ctl[0x16] == 60 && ctl[0x12] == 1); atomic_store(&g_decouple, 1); memset(&g_sr, 0, sizeof g_sr);
+    #undef JOIN
     nxhost_fps_limit_set(30); assert(step_page(g_step_page) == 30 && dm_fps_limit_step() == 30);
     nxhost_fps_limit_set(0); assert(step_page(g_step_page) == 60);   // without a limit or a cap: the game's own rate, never 0
     #undef FRAME

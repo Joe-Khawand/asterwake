@@ -883,13 +883,17 @@ final class GameSettings {
             Prefs.render(a, id, r);
             again.run();
         };
-        s.add(new Ui.Setting(a, "🖼️", l.resTitle, v -> radio(a, l.resTitle + " · " + g.name, outLabels, Arrays.asList(outs).indexOf(cur.out),
-                w -> pick.accept(new Profile.Render(outs[w], cur.pct, cur.quality)))).value(l.out(p, cur.out)).chevron(a));
+        // a game without a profile: each list starts with the game's own, which it keeps until the player picks one of the three
+        boolean picked = Prefs.picked(a, p, id);
+        String own = p.generated ? Tx.s(R.string.game_the_game_s_own) : null;
+        Runnable back = () -> { Prefs.renderOwn(a, id); again.run(); };
+        s.add(new Ui.Setting(a, "🖼️", l.resTitle, v -> radio(a, l.resTitle + " · " + g.name, own, back, picked, outLabels, Arrays.asList(outs).indexOf(cur.out),
+                w -> pick.accept(new Profile.Render(outs[w], cur.pct, cur.quality)))).value(picked ? l.out(p, cur.out) : own).chevron(a));
         int pi = Math.max(0, indexOfPct(cur.pct));
-        s.add(new Ui.Setting(a, "🔍", l.upscaleTitle, v -> radio(a, l.upscaleTitle + " · " + g.name, pctLabels, pi,
-                w -> pick.accept(new Profile.Render(cur.out, Profile.RENDER_PCTS[w], cur.quality)))).value(pctLabels[pi]).chevron(a));
-        s.add(new Ui.Setting(a, "✨", l.gfxTitle, v -> radio(a, l.gfxTitle + " · " + g.name, l.gfx, cur.quality ? 0 : 1,
-                w -> pick.accept(new Profile.Render(cur.out, cur.pct, w == 0)))).value(l.gfx[cur.quality ? 0 : 1]).chevron(a));
+        s.add(new Ui.Setting(a, "🔍", l.upscaleTitle, v -> radio(a, l.upscaleTitle + " · " + g.name, own, back, picked, pctLabels, pi,
+                w -> pick.accept(new Profile.Render(cur.out, Profile.RENDER_PCTS[w], cur.quality)))).value(picked ? pctLabels[pi] : own).chevron(a));
+        s.add(new Ui.Setting(a, "✨", l.gfxTitle, v -> radio(a, l.gfxTitle + " · " + g.name, own, back, picked, l.gfx, cur.quality ? 0 : 1,
+                w -> pick.accept(new Profile.Render(cur.out, cur.pct, w == 0)))).value(picked ? l.gfx[cur.quality ? 0 : 1] : own).chevron(a));
         if (id.equals(renderNoteFor)) { s.info = s.info == null ? l.restartNote : l.restartNote + " " + s.info; renderNoteFor = null; }   // first in the line under the card
     }
     static int indexOfPct(int pct) { for (int i = 0; i < Profile.RENDER_PCTS.length; i++) if (Profile.RENDER_PCTS[i] == pct) return i; return -1; }
@@ -905,13 +909,26 @@ final class GameSettings {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
+    /** radio with a first choice, own (none when null), that takes the player's pick back */
+    private static void radio(MainActivity a, String title, String own, Runnable back, boolean picked, String[] labels, int checked, java.util.function.IntConsumer pick) {
+        if (own == null) { radio(a, title, labels, checked, pick); return; }
+        String[] all = new String[labels.length + 1];
+        all[0] = own;
+        System.arraycopy(labels, 0, all, 1, labels.length);
+        radio(a, title, all, picked ? checked + 1 : 0, w -> { if (w == 0) back.run(); else pick.accept(w - 1); });
+    }
+
     private static void radio(MainActivity a, String title, String[] labels, int checked, java.util.function.IntConsumer picked) {
         new PadFocus.Builder(a).setTitle(title).setSingleChoiceItems(labels, checked, (x, w) -> { x.dismiss(); picked.accept(w); }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
+    /** The first choice of a size that a game without a profile has of its own: Fast or Sharp's */
+    private static String autoSize() { return Tx.s(R.string.game_default_value, Tx.s(R.string.game_fast_or_sharp)); }
+
     static String windowLabel(MainActivity a, String id) {
         String w = Prefs.gameWindow(a, id);
         Profile p = Profile.of(id);
+        if (!Prefs.picked(a, p, id)) return autoSize();
         if (p != null && p.modeOf(w) >= 0) return p.modeLabel(p.modeOf(w));   // the two-choice form (Profile.modes): Docked or Handheld
         String l = Prefs.windowName(w, false);
         return l;
@@ -1181,7 +1198,7 @@ final class GameSettings {
             return;
         }
         String[] labels = new String[Prefs.WINDOWS.length + 1];
-        labels[0] = Tx.s(R.string.game_default_value, Prefs.windowName(Prefs.defaultWindow(a, g.titleId), false));
+        labels[0] = Profile.autoMode(mp) && !Prefs.picked(a, mp, g.titleId) ? autoSize() : Tx.s(R.string.game_default_value, Prefs.windowName(Prefs.defaultWindow(a, g.titleId), false));
         { Profile lp = Profile.of(g.titleId); for (int li = 0; li < Prefs.WINDOWS.length; li++) labels[li + 1] = lp != null ? lp.windowLabel(Prefs.WINDOWS[li], Prefs.WINDOW_NAMES[li]) : Prefs.WINDOW_NAMES[li]; }   // a choice the game draws at another size says so (Profile.windowLabel)
         int checked = Prefs.ownWindow(a, g.titleId) ? 1 + Math.max(0, Arrays.asList(Prefs.WINDOWS).indexOf(Prefs.gameWindow(a, g.titleId))) : 0;
         new PadFocus.Builder(a).setTitle(windowTitle(g) + " · " + g.name).setSingleChoiceItems(labels, checked, (x, w) -> {
@@ -1231,7 +1248,8 @@ final class GameSettings {
             }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             return;
         }
-        int n = Prefs.FPS_CAPS.length;
+        int[] caps = Prefs.fpsCaps(g.titleId);
+        int n = caps.length;
         String[] labels = new String[n + 2];
         Integer rc = Prefs.recCap(a, g.titleId);
         labels[0] = firstLabel(rc != null ? MainActivity.capLabel(rc) : null, MainActivity.capLabel(Prefs.fpsCap(a)));
@@ -1241,11 +1259,11 @@ final class GameSettings {
         int cur = Prefs.fpsCap(a, g.titleId);
         if (own && cur < 0) checked = 1;
         for (int k = 0; k < n; k++) {
-            labels[k + 2] = MainActivity.capLabel(Prefs.FPS_CAPS[k]);
-            if (own && Prefs.FPS_CAPS[k] == cur) checked = k + 2;
+            labels[k + 2] = MainActivity.capLabel(caps[k]);
+            if (own && caps[k] == cur) checked = k + 2;
         }
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_frame_rate_cap), g.name)).setSingleChoiceItems(labels, checked, (x, w) -> {
-            Prefs.fpsCap(a, g.titleId, w == 0 ? null : w == 1 ? -1 : Prefs.FPS_CAPS[w - 2]);
+            Prefs.fpsCap(a, g.titleId, w == 0 ? null : w == 1 ? -1 : caps[w - 2]);
             x.dismiss();
             done.run();
         }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
@@ -1306,13 +1324,13 @@ final class GameSettings {
     private static int modeIndex(MainActivity a, Profile p, String id) { int m = Prefs.opMode(a, id); return m >= 0 ? 1 - m : defaultModeIndex(a, p, id); }
     private static int defaultModeIndex(MainActivity a, Profile p, String id) { return p == null ? 0 : 1 - p.startMode(Prefs.startWindow(a, id)); }
 
-    /** Fast or Sharp, for a game without a profile written by hand: Sharp, Fast, and Handheld, the size between them, for a Switch 2 game (1920x1080, graphics scale 0) or where an earlier version set it */
+    /** Fast or Sharp, for a game without a profile written by hand: Sharp, Fast, and Handheld, the console's own handheld mode (graphics scale 0: the game picks its size, often between the two), for a Switch 2 game or where an earlier version set it */
     static String[] pictureSizes(android.content.Context c, String id) {
         String sharp = Tx.s(R.string.game_size_sharp), fast = Tx.s(R.string.game_size_fast);
-        return id != null && id.startsWith("04") || Prefs.sizeChoice(c, id) == 2 ? new String[] {sharp, fast, Profile.modeName(1)} : new String[] {sharp, fast};
+        return id != null && id.startsWith("04") || Prefs.sizeChoice(c, id) == 2 || Prefs.sizeDefault(c, id) == 2 ? new String[] {sharp, fast, Profile.modeName(1)} : new String[] {sharp, fast};
     }
-    static String pictureSizeDefault(android.content.Context c, String id) { return Tx.s(R.string.game_default_value, pictureSizes(c, id)[Prefs.pictureNote(c, id) & 1]); }
-    private static String pictureSizeName(android.content.Context c, String id) { int k = Prefs.sizeChoice(c, id); return pictureSizes(c, id)[k < 0 ? Prefs.pictureNote(c, id) & 1 : k]; }
+    static String pictureSizeDefault(android.content.Context c, String id) { return Tx.s(R.string.game_default_value, pictureSizes(c, id)[Prefs.sizeDefault(c, id)]); }
+    private static String pictureSizeName(android.content.Context c, String id) { int k = Prefs.sizeChoice(c, id); return pictureSizes(c, id)[k < 0 ? Prefs.sizeDefault(c, id) : k]; }
     /** What the two are; for a game that starts Fast by itself and had room to spare, the hint to try Sharp */
     static String pictureSizeNote(android.content.Context c, String id) { return Tx.s(Prefs.sizeChoice(c, id) < 0 && Prefs.pictureNote(c, id) == 3 ? R.string.game_size_room : R.string.game_size_note); }
 
