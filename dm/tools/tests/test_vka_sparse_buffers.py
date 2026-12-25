@@ -38,6 +38,8 @@ static uint64_t ssbo_piece;
 // Diagnostics the extracted functions call. Only an unplaced buffer counts as an error here.
 static int g_crumb_lv;
 #define VKA_ENV(name, value) (value)
+#define VLOG(...) ((void)0)
+static uint64_t vka_frame(void) { return 0; }
 static void ssbo_unplaced(uint64_t a, uint64_t n, int mapped) { errors++; }
 static void prefix_dropped(uint64_t a, uint64_t n, const char *op, unsigned missing) {}
 static void prefix_transfer_note(VkBuffer b, VkDeviceSize o, VkDeviceSize n, const char *op) {}
@@ -555,6 +557,9 @@ int main(void) {
 #include <stdlib.h>
 #include <string.h>
 static void VLOG(const char *f, ...) { (void)f; }
+static int remake; static uint64_t frame;
+#define VKA_ENV(name, value) (strcmp(name, "DM_VK_GEO_REMAKE") ? (value) : remake)
+uint64_t vka_frame(void) { return frame; }
 typedef uint64_t VkBuffer, VkDeviceSize, VkDeviceMemory;
 typedef struct { uint64_t resourceOffset, size; VkDeviceMemory memory; uint64_t memoryOffset; int flags; } VkSparseMemoryBind;
 typedef struct { int sType, flags; uint64_t size; int usage, sharingMode; } VkBufferCreateInfo;
@@ -619,6 +624,9 @@ int main(void) {
     finish(fence++); remap(100); assert(use(10, 4) == a);  // a change elsewhere
     remap(12); VkBuffer b = use(10, 4); assert(b && b != a && B[a].live);   // one inside it, while the GPU still reads the old view
     finish(fence++); assert(!B[a].live && B[b].live);
+    remake = 3; frame = 2; assert(use(10, 4) == b);         // DM_VK_GEO_REMAKE: not old enough yet
+    fence++; frame = 3; VkBuffer c = use(10, 4); assert(c && c != b && B[b].live);   // remade though its pages stand, while the GPU still reads the old one
+    finish(fence++); assert(!B[b].live && B[c].live); frame = 5; assert(use(10, 4) == c); finish(fence++); remake = 0; frame = 99; assert(use(10, 4) == c); finish(fence++); b = c;
     seg++; assert(use(10, 4) != b); finish(fence++); assert(!B[b].live);    // memory placed or freed
     fin++; vka_geometry_stats(0); assert(!live && !va);                      // no use since: nothing stays pinned
     for (unsigned i = 0; i < 100; i++) { assert(use(i, 1 + i % 3)); finish(fence++); assert(live <= 32); }
@@ -791,6 +799,8 @@ int main(void) {
 #include <sys/mman.h>
 #include <unistd.h>
 #define __ANDROID__ 1
+int vka_ind_watch(void) { return 0; }
+uint64_t vka_frame(void) { return 0; }
 #define DM_GAME_APP_POOL (1ull << 30)
 #define NVN_MEMORY_POOL_FLAGS_VIRTUAL 0x200
 #define NVN_MEMORY_POOL_FLAGS_PHYSICAL 0x100
@@ -910,6 +920,8 @@ int main(void) {
 #include <sys/mman.h>
 #include <unistd.h>
 #define __ANDROID__ 1
+int vka_ind_watch(void) { return 0; }
+uint64_t vka_frame(void) { return 0; }
 #define DM_GAME_APP_POOL (1ull << 30)
 #define NVN_MEMORY_POOL_FLAGS_VIRTUAL 0x200
 #define NVN(name, ret, ...) ret name(__VA_ARGS__)

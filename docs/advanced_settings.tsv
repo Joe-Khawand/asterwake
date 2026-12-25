@@ -678,6 +678,7 @@ DM_VK_GATE_AFTER_PRESENT	developer	Performance			text			both
 DM_VK_GATE_CPU_MS	developer	Graphics			text			both							
 DM_VK_GATE_EVENT	developer	Graphics			text			both							
 DM_VK_GATE_SYNC_OPENS	developer	Graphics			text			both							
+DM_VK_GEO_REMAKE	developer	Graphics			text			both							
 DM_VK_GEO_WAIT	developer	Graphics			text			both							
 DM_VK_GEOMETRY_MISS	developer	Diagnostics			text			both							
 DM_VK_GMEM_REACH	developer	Diagnostics			text			both							

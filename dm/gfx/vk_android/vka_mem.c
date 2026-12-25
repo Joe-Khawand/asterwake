@@ -1423,6 +1423,7 @@ typedef struct {
     uint64_t fence, pages, segments, fin, lo, hi;
     VkBuffer buf;
     int gaps;   // mapped pages without placed memory were left unbound: storage views only
+    uint64_t made;   // the frame it was made in
 } geo_view;
 enum { GEO_STORAGE = 2, GEO_KINDS };   // the `index` argument below: 0 vertex, 1 index, 2 storage
 // Each reference corresponds to one registered retirement or a registration
@@ -1451,7 +1452,11 @@ static unsigned long long geo_total(const char *reason) {
     return 0;
 }
 // Moves the view's page version forward over changes that all missed it
+// DM_VK_GEO_REMAKE=N (live, default 0, a test): no view is used again N frames after it was made, as if its pages had changed. Shows whether making views is what goes wrong
+uint64_t vka_frame(void);
 static int geo_current(geo_view *c) {
+    const int age = VKA_ENV("DM_VK_GEO_REMAKE", 0);
+    if (age > 0 && vka_frame() - c->made >= (uint64_t)age) return 0;
     return c->segments == vka_mem_gen() && c->fin == nvn_pool_fin() &&
            (c->pages == nvn_sparse_gen() || nvn_geometry_disjoint(c->lo, c->hi, &c->pages));
 }
@@ -1691,7 +1696,7 @@ static int geo_resolve(uint64_t a, uint64_t n, unsigned width, int index, VkBuff
     static __thread geo_view cache[32];
     static __thread unsigned cursor;
     for (int attempt = 0; attempt < 2; ++attempt) {
-        geo_view v = {fence, nvn_sparse_gen(), vka_mem_gen(), fin, a & ~4095ull, 0, VK_NULL_HANDLE, 0};
+        geo_view v = {fence, nvn_sparse_gen(), vka_mem_gen(), fin, a & ~4095ull, 0, VK_NULL_HANDLE, 0, vka_frame()};
         const char *why = geo_changed(&v);
         int reported = 0;
         if (!why) {
