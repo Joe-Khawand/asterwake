@@ -1680,6 +1680,9 @@ out:
     if (res.bytes && !retired) geo_release(&res);
     free(rows); free(binds);
     geo_notice(reason, index, bytes, mapped, nr, count);
+    if (VKA_ENV("DM_VK_IND_PEEK", 0) == 5)
+        VLOG("ind watch: frame %llu new view %#llx to %#llx, kind %d: %s, %llu KiB mapped, %u binds, unplaced pages %d", (unsigned long long)vka_frame(), (unsigned long long)v->lo, (unsigned long long)v->hi,
+            index, reason, (unsigned long long)(mapped >> 10), count, v->gaps);
     return result;
 }
 // A zero size denotes an indirect index buffer. Its logical end is the

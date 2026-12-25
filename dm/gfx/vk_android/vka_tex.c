@@ -5325,7 +5325,8 @@ static struct { uint64_t fence, frame; uint32_t n; int busy, tag; } g_pfb_r[PFB_
 static _Atomic int g_pfb_any;   // the submission being recorded has a draw or dispatch that reads the pool
 static uint8_t *g_pfb_st;   // (under g_tmu) per texture ID: PFB_WANT, PFB_NULL (its slot was last written with the null view)
 static uint64_t g_pfb_nrb, g_pfb_skip, g_pfb_hits, g_pfb_wants, g_pfb_made, g_pfb_made_b, g_pfb_again, g_pfb_logged;   // (under g_tmu)
-static uint64_t g_ahead_n, g_ahead_b, g_ahead_prep, g_ahead_unread;   // (under g_tmu) DM_VK_TEX_AHEAD: images made, their bytes; bytes of this prepare; bytes made and not used yet, as this prepare found them
+uint64_t vka_n_ahead;   // (under g_tmu) DM_VK_TEX_AHEAD: images made
+static uint64_t g_ahead_read, g_ahead_b, g_ahead_prep, g_ahead_unread;   // (under g_tmu) block-compressed textures read through the pool for the first time, made so or not; bytes made; bytes of this prepare; bytes made and not used yet, as this prepare found them
 static uint64_t g_np_named;   // (under g_tmu) of those, slots named when an image of their storage was made (vka_tex_null_flush)
 static uint64_t g_pool_share_once;   // (under g_tmu) left out: drawn in one frame only (storage_has_image, DM_VK_POOL_SHARE_REDRAWN)
 static uint64_t g_pool_share_old;   // (under g_tmu) GPU-drawn images of a slot's storage and shape left out: last drawn too long ago (storage_has_image)
@@ -5418,13 +5419,16 @@ static void pfb_hit(int id, uint64_t frame, uint64_t fence, uint64_t read_frame,
     if (!e->t.serial || e->img || (e->t.pool && e->pgen && nvn_pool_live(e->t.pool, NULL, NULL) != e->pgen)) return;   // (a storage image's ID is another table; a finalized pool's: null)
     g_pfb_hits++;
     smap_ent *se = map_get(e->t.serial); vka_img *im = se ? se->im : NULL;
+    if (im && im->ahead_frame && !im->pfb_frame) g_ahead_read++;   // (tex_ahead: one that paid off)
     if (im) { if (im->last_frame < frame) im->last_frame = frame; if (im->last_fence < fence) im->last_fence = fence; if (im->pfb_frame < read_frame) im->pfb_frame = read_frame; }
     if (im && !(g_pfb_st[id] & PFB_NULL)) { gpu_read(im, read_frame, read_fence); return; }   // (its slot names its image)
     if (!(g_pfb_st[id] & PFB_WANT)) {
         g_pfb_st[id] |= PFB_WANT; g_pfb_wants++;
         // Its storage read ahead now: the next prepare makes the images wanted one after another, and each one's deswizzle waited for its own pages (one major fault an image
         // with a 12 GB device's memory, 2026-12-10)
-        vka_fmt rf; if (!se && vka_fmt_of(e->t.d.format, &rf)) src_willneed(&e->t, nvn_tex_level_offset(&e->t.d, soft_want(&e->t, &rf, ST_TRACK) ? soft_levels(d_levels_of(&e->t)) : 0));
+        vka_fmt rf; int fits = !se && vka_fmt_of(e->t.d.format, &rf);
+        if (fits && compressed(&rf)) g_ahead_read++;   // (tex_ahead: one it would have been right for)
+        if (fits) src_willneed(&e->t, nvn_tex_level_offset(&e->t.d, soft_want(&e->t, &rf, ST_TRACK) ? soft_levels(d_levels_of(&e->t)) : 0));
         // DM_VK_PFB_LOG=<n> (diagnostic, live, 0 = off): the first n pool reads of a slot that held the null view: the texture, whether its serial has an image now, and
         // whether a live image of its storage and shape was there to name (what vka_tex_get would have taken without making one)
         static int nl; if (nl < VKA_ENV("DM_VK_PFB_LOG", 0)) { nl++; vka_fmt f; int same = 0, lk;
@@ -5472,7 +5476,7 @@ static void pfb_consume_locked(void) {
     if (g_pfb_nrb >= g_pfb_logged + 1800 || (g_pfb_nrb && !g_pfb_logged)) {
         g_pfb_logged = g_pfb_nrb;
         VLOGQ(pool, "texture pool reads: %llu readbacks (%llu put off, every slot waiting), %llu IDs read in them, %llu slots made for a read (%llu images made, %.1f MiB, %llu of them for an ID made before: evicted and read again); %llu slots named the image of their storage at once, %llu when it was made, %llu drawn too long ago and %llu drawn once left out (DM_VK_POOL_SHARE); %llu images made at their registration (%.1f MiB, %.1f MiB of them not used yet; DM_VK_TEX_AHEAD)",
-             (unsigned long long)g_pfb_nrb, (unsigned long long)g_pfb_skip, (unsigned long long)g_pfb_hits, (unsigned long long)g_pfb_wants, (unsigned long long)g_pfb_made, g_pfb_made_b / 1048576.0, (unsigned long long)g_pfb_again, (unsigned long long)g_pool_share, (unsigned long long)g_np_named, (unsigned long long)g_pool_share_old, (unsigned long long)g_pool_share_once, (unsigned long long)g_ahead_n, g_ahead_b / 1048576.0, g_ahead_unread / 1048576.0);
+             (unsigned long long)g_pfb_nrb, (unsigned long long)g_pfb_skip, (unsigned long long)g_pfb_hits, (unsigned long long)g_pfb_wants, (unsigned long long)g_pfb_made, g_pfb_made_b / 1048576.0, (unsigned long long)g_pfb_again, (unsigned long long)g_pool_share, (unsigned long long)g_np_named, (unsigned long long)g_pool_share_old, (unsigned long long)g_pool_share_once, (unsigned long long)vka_n_ahead, g_ahead_b / 1048576.0, g_ahead_unread / 1048576.0);
     }
 }
 
@@ -6041,7 +6045,7 @@ static int light_atlas(const treg_ent *e) {
     return vktl_atlas_shape(f == NVN_FORMAT_RGTC2_UNORM || f == NVN_FORMAT_RGTC2_SNORM, f == NVN_FORMAT_BPTC_UFLOAT || f == NVN_FORMAT_BPTC_SFLOAT,
                             f == NVN_FORMAT_BPTC_UNORM || f == NVN_FORMAT_BPTC_UNORM_SRGB, d->target == NVN_TEXTURE_TARGET_2D_ARRAY, d->depth, d->levels, d->samples);
 }
-// DM_VK_TEX_AHEAD (live, default 0 until its cost in Castle Town is known: 1 = on): a block-compressed texture is made (and uploaded) at the first slot write after its registration, once the game was seen to read
+// DM_VK_TEX_AHEAD=1 (live, default 0 until it is measured on a device with its bound on what is read): a block-compressed texture is made (and uploaded) at the first slot write after its registration, once the game was seen to read
 // textures through the pool. Such a read has no binding the host sees, so without this the first one gets 0 and the image comes a frame or more later. A game that streams
 // its textures registers a new one for every step of detail, and each step can show the surface black for a frame. Only block formats: nothing draws into them, so their
 // texels are in the storage. Tried once a registration, so an image evicted later is made by its next read, as before, and not again and again. Bounded by vktl_ahead_ok,
@@ -6051,7 +6055,7 @@ static int tex_ahead(int id, const treg_ent *e) {
     g_pfb_st[id] &= (uint8_t)~PFB_NEW;
     vka_fmt f;
     if (e->img || !g_pfb_wants || !e->t.serial || !e->t.mem || img_pressed() || map_get(e->t.serial) || !VKA_ENV("DM_VK_TEX_AHEAD", 0)) return 0;
-    if (!vka_fmt_of(e->t.d.format, &f) || !compressed(&f) || !vktl_ahead_ok(e->t.L.size, g_ahead_prep, g_ahead_unread)) return 0;
+    if (!vka_fmt_of(e->t.d.format, &f) || !compressed(&f) || !vktl_ahead_ok(e->t.L.size, g_ahead_prep, g_ahead_unread, vka_n_ahead, g_ahead_read)) return 0;
     g_ahead_prep += e->t.L.size; g_ahead_unread += e->t.L.size;
     return 1;
 }
@@ -6092,7 +6096,7 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
         if (im) {
             pthread_mutex_lock(&g_tmu); im->holds++;
             if (atlas && !im->atlas_bytes) { im->atlas_bytes = im->bytes; g_atlas_bytes += im->bytes; }
-            if (ahead) { im->ahead_frame = im->last_frame; g_ahead_n++; g_ahead_b += im->bytes; }
+            if (ahead) { im->ahead_frame = im->last_frame; vka_n_ahead++; g_ahead_b += im->bytes; }
             pthread_mutex_unlock(&g_tmu);
         }
     } else {

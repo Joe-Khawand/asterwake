@@ -598,8 +598,9 @@ int main(void) {
     CHECK(vktl_atlas_shape(1, 0, 0, 0, 1, 1, 0) && vktl_atlas_shape(0, 1, 0, 1, 3, 1, 1) && vktl_atlas_shape(0, 0, 1, 1, 3, 1, 1), "baked lighting: BC5 2D, BC6H and BC7 arrays");
     CHECK(!vktl_atlas_shape(0, 0, 1, 0, 1, 1, 1) && !vktl_atlas_shape(1, 0, 0, 0, 1, 9, 1) && !vktl_atlas_shape(0, 0, 0, 1, 3, 1, 1), "not a menu picture, a material with levels or another format");
     CHECK(vktl_atlas_room(0, 0) && vktl_atlas_room(255 * MIB, GIB) && !vktl_atlas_room(256 * MIB, GIB), "atlases made ahead: a quarter of the limit");
-    CHECK(vktl_ahead_ok(MIB, 0, 0) && vktl_ahead_ok(20 * MIB, 0, 0) && vktl_ahead_ok(MIB, 3 * MIB, 63 * MIB), "textures made at their registration: a large one alone, small ones up to the share");
-    CHECK(!vktl_ahead_ok(0, 0, 0) && !vktl_ahead_ok(2 * MIB, 3 * MIB, 0) && !vktl_ahead_ok(2 * MIB, 0, 63 * MIB), "textures made at their registration: not past a prepare's share or the unread bound");
+    CHECK(vktl_ahead_ok(MIB, 0, 0, 0, 0) && vktl_ahead_ok(20 * MIB, 0, 0, 0, 0) && vktl_ahead_ok(MIB, 3 * MIB, 63 * MIB, 0, 0), "textures made at their registration: a large one alone, small ones up to the share");
+    CHECK(!vktl_ahead_ok(0, 0, 0, 0, 0) && !vktl_ahead_ok(2 * MIB, 3 * MIB, 0, 0, 0) && !vktl_ahead_ok(2 * MIB, 0, 63 * MIB, 0, 0), "textures made at their registration: not past a prepare's share or the unread bound");
+    CHECK(vktl_ahead_ok(MIB, 0, 0, 63, 0) && !vktl_ahead_ok(MIB, 0, 0, 64, 0) && vktl_ahead_ok(MIB, 0, 0, 64, 1) && !vktl_ahead_ok(MIB, 0, 0, 50407, 487), "textures made at their registration: after the trial only as reads earn it");
     CHECK(vktl_supersede_frames(-1, 1, 16 * GIB, 8 * GIB) == 10 && vktl_supersede_frames(1, 0, 16 * GIB, 8 * GIB) == 10 && !vktl_supersede_frames(0, 2, 16 * GIB, GIB), "drawn over: at once with RAM saver or 1, never with 0");
     CHECK(vktl_supersede_frames(-1, 0, 16 * GIB, 3 * GIB) == 1800 && !vktl_supersede_frames(-1, 0, 16 * GIB, 4 * GIB) && !vktl_supersede_frames(-1, 0, 0, 0), "without RAM saver: after a minute, only while RAM is short");
     CHECK(!vktl_age_auto(0, GIB) && !vktl_age_auto(16 * GIB, 0) && !vktl_age_auto(16 * GIB, 4 * GIB), "age: nothing goes while a quarter of RAM is available, or unread");

@@ -436,10 +436,13 @@ static inline int vktl_atlas_shape(int bc5, int hdr, int bc7, int array, int lay
 // Atlases made ahead and kept hold at most a quarter of the cache's limit (0: not known yet, no bound). Past it they are made at their first read, as any pool texture
 static inline int vktl_atlas_room(uint64_t held, uint64_t limit) { return !limit || held < limit / 4; }
 // Block-compressed textures made at their registration (DM_VK_TEX_AHEAD): new: bytes of this one; prep: made so in this prepare; unread: made so and never used yet. One
-// that is larger than a prepare's share goes alone. A game that registers far more than it reads (Ocarina of Time: 6,000 textures) stops at the unread bound
+// that is larger than a prepare's share goes alone. made, read: how many were made so since the start, and how many block-compressed textures the GPU read through the pool
+// for the first time. A game that registers far more than it reads stops after a trial and goes on only as its reads earn it. The unread bound alone does not stop it: what the
+// game lets go unread leaves that count, and Ocarina of Time's Castle Town made 50,407 images (15 GiB) in 15 minutes for 487 reads
 #define VKTL_AHEAD_PREP (4 * VKTL_MIB)
 #define VKTL_AHEAD_UNREAD (64 * VKTL_MIB)
-static inline int vktl_ahead_ok(uint64_t bytes, uint64_t prep, uint64_t unread) {
-    return bytes && (!prep || prep + bytes <= VKTL_AHEAD_PREP) && unread + bytes <= VKTL_AHEAD_UNREAD;
+#define VKTL_AHEAD_TRIAL 64
+static inline int vktl_ahead_ok(uint64_t bytes, uint64_t prep, uint64_t unread, uint64_t made, uint64_t read) {
+    return bytes && (!prep || prep + bytes <= VKTL_AHEAD_PREP) && unread + bytes <= VKTL_AHEAD_UNREAD && made < VKTL_AHEAD_TRIAL + 2 * read;
 }
 #endif

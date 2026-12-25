@@ -4734,6 +4734,15 @@ NVN(nvnMemoryPoolMapVirtual, NVNboolean, NVNmemoryPool *p, int n, const NVNmappi
 #endif
     pthread_mutex_unlock(&g_vp_mu);
 #ifdef __ANDROID__
+    if (v && mapped) {   // DM_VK_IND_PEEK=5 (vka_draw.c ind_watch): which pages change, and when
+        extern int vka_ind_watch(void); extern uint64_t vka_frame(void); static _Atomic int lines;
+        if (vka_ind_watch() && atomic_fetch_add(&lines, 1) < 4000) {
+            int64_t lo = INT64_MAX, hi = 0; uint64_t in = 0, out = 0;
+            for (int i = 0; i < mapped; i++) { if (r[i].voff < lo) lo = r[i].voff; if (r[i].voff + (int64_t)r[i].size > hi) hi = r[i].voff + (int64_t)r[i].size; *(r[i].phys ? &in : &out) += r[i].size; }
+            LOG("[nvn] ind watch: frame %llu maps %#llx to %#llx of virtual memory: %d requests, %llu KiB mapped, %llu KiB unmapped, buffer pages %d", (unsigned long long)vka_frame(),
+                (unsigned long long)((uintptr_t)v->base + (uint64_t)lo), (unsigned long long)((uintptr_t)v->base + (uint64_t)hi), mapped, (unsigned long long)in >> 10, (unsigned long long)out >> 10, v->buffer_pages != NULL);
+        }
+    }
     // A command may already name pages receiving new backing. Place just those pages, never the texture heap.
     for (int i = 0; i < mapped; i++) if (r[i].phys && (uint64_t)r[i].voff < len)
         sparse_buffer_place(base + r[i].voff, r[i].size, 0);
