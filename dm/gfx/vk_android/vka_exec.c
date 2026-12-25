@@ -4083,7 +4083,7 @@ static void engine_cond(const p_render_cond *rc) {
     if (rc->pad == NVN_COND_COMPUTE) S.cs_skip = skip;
     else if (rc->pad == NVN_COND_COPY) S.copy_skip = skip;
 }
-static int compute_skipped(void) { return nvn_gob_switch2 ? S.cs_skip : S.rc_skip; }
+static int compute_skipped(void) { return vka_nvn2() ? S.cs_skip : S.rc_skip; }
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
         if (g_cb && vka_hung()) abandon_recording();

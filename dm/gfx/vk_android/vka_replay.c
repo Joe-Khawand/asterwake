@@ -378,6 +378,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     if (head_get(stat, sn, "depth_zero", v, sizeof v)) mtl_set_depth_zero(atoi(v));
     if (head_get(stat, sn, "nvn2", v, sizeof v)) vka_set_nvn2(atoi(v));   // the replayer loads no sdk module, so dm_sdk_ounce() cannot tell
     nvn_gob_switch2 = nvn_timestamp_ns = vka_nvn2();   // as nvnDeviceInitialize sets them; without the first, every texture the game tiled itself is read in the Switch 1's order
+    if (head_get(stat, sn, "gob_switch2", v, sizeof v)) nvn_gob_switch2 = atoi(v);   // a Switch 2 game may keep the Switch 1's order (NVN2_DEVICE_SWITCH1_TILES); older captures do not say
     int qll = head_get(stat, sn, "queue_origin_ll", v, sizeof v) ? atoi(v) : 1;
     if (flip < 0) flip = origin_ll;
     // regions first, then the object tables, sized before any is filled
