@@ -2234,5 +2234,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Cause:** its material packs hold 77,226 different programs. Copies differ in the control words `+0x20` and `+0x24`, apparently a number of the program, which are in a shader's key and which no step of the translation reads. Each copy was translated on its own.
 - **Fix:** general, for every game and both consoles. `vk_android_build.py` groups the shaders by what the translator is given and translates one of each group ([SHADERS.md](../../android/SHADERS.md), "The same program under several names"). The keys, the library and its version stay, so no game prepares again and a preparation stopped before the change goes on.
 - **Check:** `dm/tools/tests/test_vk_android_workers.py`. (Mac) 1,100 shaders of Ocarina of Time and 1,244 of Kirby Air Riders, captured ones with three copies each under other numbers: the same library, index, summary and result files byte for byte as without the change, with one and three workers, after a run of the old tools stopped at a third, after a kill, and with 48 broken shaders among 192. Translating took 19 s in place of 34 s, and 28 s in place of 105 s.
-- **Open:** the time on a phone. The library still stores a copy of the program for each name.
+- **Open:** the time on a phone.
+- **Found on:** Metroid Prime 4: Beyond, Switch 2 Edition.
+
+### One drawing part and one stored copy for all names of a program
+
+- **Symptom:** (Android, Prepare) a game whose files name the same shader program many times (Metroid Prime 4: Beyond, 267,893 names of 77,226 programs) gets a library with a copy for each name, and the drawing parts step compiles each copy again.
+- **Cause:** `write_library` stored every entry's modules, and a part's id (`pt_id`) holds the shader's key and its entry's hash, which takes the key in. Equal programs under two names never met.
+- **Fix:** general, for every game and both consoles. The library stores equal modules once, with the same place in every name's record. The host finds the entries that share it (`vka_shlib_same`: all else equal, bindings and c1 bytes too), and the drawing parts pass and its store go by the first name. Entry hashes, keys and the library version stay, so no game prepares again; a library made before keeps its copies and its parts.
+- **Check:** `t_android_shlib` (twins, and entries that only look like them), `dm/tools/tests/test_prepare_split_space.py`, `t_vk_nvn parts` (a pair under other keys costs no part and is drawn at once). (Mac) 2,344 shaders of Ocarina of Time and Kirby Air Riders, three quarters of them copies under other numbers: every entry's hash equal with old and new tools, the library 28 % of the size.
+- **Open:** the time on a phone.
 - **Found on:** Metroid Prime 4: Beyond, Switch 2 Edition.
