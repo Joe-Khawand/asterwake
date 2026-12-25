@@ -483,10 +483,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 (Operand Src, bool Negate)[] used = [.. sources.Where(x => x.Src.Type != OperandType.Constant || x.Src.Value != 0)];
                 bool whole = mode == Lrs.None && partA == HalfSelect.B32 && partB == HalfSelect.B32 && partC == HalfSelect.B32;
 
-                if (whole && used.Length <= 2 && !used.All(x => x.Negate) && !sources.Except(used).Any(x => x.Negate))
+                if (whole && used.Length <= 2 && used.Count(x => x.Negate) <= 1 && !sources.Except(used).Any(x => x.Negate))
                 {
-                    AvgMode avgMode = used[0].Negate ? AvgMode.NegA : used[^1].Negate ? AvgMode.NegB : AvgMode.NoNeg;
-                    EmitIadd(context, used[0].Src, used.Length == 2 ? used[1].Src : Const(0), rd, avgMode, extended, writeCC);
+                    (Operand Src, bool Negate) first = used.Length > 0 ? used[0] : (Const(0), false);
+                    (Operand Src, bool Negate) second = used.Length > 1 ? used[1] : (Const(0), false);
+                    AvgMode avgMode = first.Negate ? AvgMode.NegA : second.Negate ? AvgMode.NegB : AvgMode.NoNeg;
+                    EmitIadd(context, first.Src, second.Src, rd, avgMode, extended, writeCC);
                     return;
                 }
 
@@ -565,9 +567,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
             bool saturate = false)
         {
             // The sum with carry in, carry out or plus one is IADD's (PTX mad.cc and madc). A pair IMAD.LO.CC, IMAD.HI.X negates in that sum:
-            // the low word by a borrow, the high word by its complement and the carry.
+            // the low word by a borrow, the high word by its complement and the carry. A negated product's high word is not the high word negated: B goes in negative.
             bool flags = extended || writeCC || avgMode == AvgMode.PlusOne;
-            AvgMode sumMode = extended || !high || avgMode == AvgMode.PlusOne ? avgMode : AvgMode.NoNeg;
+            AvgMode sumMode = extended || !high || avgMode != AvgMode.NegA ? avgMode : AvgMode.NoNeg;
             bool negateSources = !flags || sumMode != avgMode;
 
             LogOption(context, saturate && (flags || !high || !signedA || !signedB || avgMode != AvgMode.NoNeg), "saturation of this form");

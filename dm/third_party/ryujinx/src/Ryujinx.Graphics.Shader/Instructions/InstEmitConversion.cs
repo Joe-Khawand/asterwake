@@ -613,6 +613,11 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 // A signed value that is not cut (S8 to S16, S16 to S16) keeps its sign: no public result shows those
                 src = context.BitwiseAnd(src, Const(dstType is ISrcDstFmt.U16 or ISrcDstFmt.S16 ? 0xffff : 0xff));
             }
+            else if (negate && dstIsSignedInt && ((dstType == ISrcDstFmt.S16 && srcType == ISrcDstFmt.U16) || (dstType == ISrcDstFmt.S8 && srcType == ISrcDstFmt.U8)))
+            {
+                // -65535 does not fit a signed 16-bit value: cut to it. Values that fit stay as they are
+                src = SignExtendTo32(context, src, dstType == ISrcDstFmt.S16 ? 16 : 8);
+            }
 
             context.Copy(GetDest(rd), src);
 

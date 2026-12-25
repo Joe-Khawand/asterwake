@@ -320,6 +320,16 @@ class IntegerToInteger(unittest.TestCase):
                 with self.subTest(bits=bits, sign=sign, sat=sat, value=hex(v)): self.assertEqual(hex(execute(mod, c3([v]))[0][SINK]), hex(want))
 
 
+    def test_negated_small_size(self):
+        # -U16 as S16 and -U8 as S8: what does not fit is cut, what fits keeps its sign
+        cases = (0, 1)
+        modules, _ = translate([load_c3(1) + [word(0x5ce0, 0, 0, (8, 2, s), (10, 2, s), (12, 1, 1), (20, 8, 4), (45, 1, 1)), sts(0, SINK), EXIT] for s in cases])
+        for s, (mod, _) in zip(cases, modules):
+            bits = 8 << s; top = 1 << bits - 1
+            for v in (0, 1, top - 1, top, top + 1, 2 * top - 2, 2 * top - 1):
+                with self.subTest(bits=bits, value=hex(v)): self.assertEqual(hex(execute(mod, c3([v]))[0][SINK]), hex((-v + top) % (2 * top) - top & MASK))
+
+
 class KnownNan(unittest.TestCase):
     def test_folded(self):
         # Operands known at translation: FSET .NE and .EQU with a NaN, FADD.SAT of a NaN. A console compares NE ordered (nxgputests, FSETP.NE 3 and FSETP.EQU 2) and saturates a NaN to 0

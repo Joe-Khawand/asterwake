@@ -80,6 +80,19 @@ class Carries(Checks):
         # only the carry is added: IADD3.X R0 = RZ + R7 + RZ
         self.check([([word(0x5c10, 8, 4, (20, 8, 6), CC), word(0x5cc0, 0, RZ, (20, 8, 7), (39, 8, RZ), (48, 1, 1))], ())], lambda w: w[3] + (w[0] + w[2] >> 32), WORDS)
 
+    def test_iadd3_one_input(self):
+        """IADD3.CC and .X with one negated input, in every place: a 64-bit negation; with none, the carry alone."""
+        def neg(d, r, place, *more): return word(0x5cc0, d, r if place == 0 else RZ, (20, 8, r if place == 1 else RZ), (39, 8, r if place == 2 else RZ), (51 - place, 1, 1), *more)
+        self.check([([neg(8, 4, p, CC), neg(0, 5, p, (48, 1, 1))], ()) for p in range(3)], lambda w: -wide(w[0], w[1]) >> 32, WORDS)
+        self.check([([word(0x5c10, 8, 4, (20, 8, 6), CC), word(0x5cc0, 0, RZ, (20, 8, RZ), (39, 8, RZ), (48, 1, 1))], ())], lambda w: w[0] + w[2] >> 32, WORDS)
+
+    def test_imad_high_minus(self):
+        """IMAD.HI.CC with C subtracted: the carry says no borrow, the overflow is the subtraction's."""
+        imad = lambda s: word(0x5a00, 8, 4, (20, 8, 5), (39, 8, 6), CC, (48, 1, s), (51, 2, 1), (53, 1, s), (54, 1, 1))
+        high = lambda w, s: (signed(w[0]) * signed(w[1]) if s else w[0] * w[1]) >> 32 & MASK
+        self.check([([imad(s), CARRY], (s,)) for s in (0, 1)], lambda w, s: int(high(w, s) >= w[2]), WORDS)
+        self.check([([imad(s), flag(O)], (s,)) for s in (0, 1)], lambda w, s: 0 if -(1 << 31) <= signed(high(w, s)) - signed(w[2]) < 1 << 31 else MASK, WORDS)
+
     def test_imad(self):
         """IMAD.LO.CC then IMAD.HI.X: R4 * R5 + R7:R6, with either side subtracted."""
         cases = [([word(0x5a00, 8, 4, (20, 8, 5), (39, 8, 6), CC, (51, 2, mode)),
