@@ -578,6 +578,10 @@ int dm_guest_pinned(int *tid, int *core, int *prio, int cap) {
     pthread_mutex_unlock(&G);
     return n;
 }
+// The threads DM_VK_LEAD_NICE puts ahead of the other cores' workers (vka_worker.c lead_nice: Switch core 0 only, this priority or better); -1: none. While one waits for a lock its owner goes ahead too
+static int g_lead_prio = -1;   // under G
+void dm_lead_locks(int prio) { pthread_mutex_lock(&G); g_lead_prio = prio; pthread_mutex_unlock(&G); }
+static int leads(const thr_t *t) { return t->mask == 1 && t->prio <= g_lead_prio; }
 static const char *thr_name(thr_t *t, char *buf, size_t n);
 static void *thread_main(void *p) {
     thr_t *t = p;
@@ -1618,8 +1622,10 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         if (no_owner) r = R_BAD_HANDLE;
         else if (wait) { t->waddr = addr; t->wtag = (uint32_t)regs[2];
             // Under DM_QOS_MAP the owner runs at least at this thread's class until the lock is handed over (the Horizon kernel lends the waiter's priority the same way): a user-interactive
-            // waiter is never held up by a utility-class owner on a slow core
-            void *ov = g_qos_map && o->pt && !o->exited && t->qos > o->qos ? plat_qos_override_start(o->pt, (plat_qos_t)t->qos) : NULL;
+            // waiter is never held up by a utility-class owner on a slow core. A lead thread lends its place also to an owner of its own class: a worker of another core that loses its processor with
+            // the lock held kept Mario Kart World's first worker waiting for up to 2 ms. ponytail: not for a lock taken again after a condition variable (0x1C), which has no waiter's call to lend from; and with several waiters the first owner keeps the loan until this thread has the lock, the owners between get none
+            int ahead = leads(t) && !leads(o);
+            void *ov = g_qos_map && o->pt && !o->exited && (ahead || t->qos > o->qos) ? plat_qos_override_start(o->pt, (plat_qos_t)t->qos, ahead) : NULL;
             r = block(t, 1, -1);
             if (ov) plat_qos_override_end(ov); }
         pthread_mutex_unlock(&G);

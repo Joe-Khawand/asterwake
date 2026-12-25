@@ -59,7 +59,7 @@ int plat_threads(plat_thread_t **list, unsigned *n) { (void)list; (void)n; retur
 void plat_threads_release(plat_thread_t *list, unsigned n) { (void)list; (void)n; }
 int plat_qos_set_self(plat_qos_t q) { (void)q; return 0; }
 plat_qos_t plat_qos_of(pthread_t t) { (void)t; return PLAT_QOS_USER_INITIATED; }
-void *plat_qos_override_start(pthread_t t, plat_qos_t q) { (void)t; (void)q; return NULL; }
+void *plat_qos_override_start(pthread_t t, plat_qos_t q, int ahead) { (void)ahead; (void)t; (void)q; return NULL; }
 void plat_qos_override_end(void *o) { (void)o; }
 size_t plat_page_size(void) { return 4096; }
 struct fpsimd_context *plat_uc_fpsimd(ucontext_t *uc) { (void)uc; static struct fpsimd_context none; return &none; }   // only GetThreadContext3 reads the vector registers
