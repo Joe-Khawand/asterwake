@@ -149,7 +149,7 @@ METHOD
         void putString(String k, String v) { put(k, v); }
         String getString(String k) { return get(k); }
     }
-    static class SystemClock { static long elapsedRealtime() { return 0; } }
+    static class SystemClock { static long now; static long elapsedRealtime() { return now; } }
     static class Nup { static class Ref { String path; } static Ref parse(String r) { return null; } }
     static class PickedNup {
         static boolean is(GpuPrepareService s, String p) { throw new AssertionError(); }
@@ -186,6 +186,7 @@ METHOD
             for (String file : wanted) Files.copy(root.toPath().resolve(file), Native.capture.toPath().resolve(file),
                     StandardCopyOption.REPLACE_EXISTING);
             Result result = poll.get();
+            if (result == null) { SystemClock.now += CaptureWatch.IDLE_MS; result = poll.get(); }   // a discovery waits until nothing new comes
             Job.deleteTree(new File(req.getString("scratch")));
             return result;
         }
@@ -203,14 +204,18 @@ METHOD
         }
         String titleId() { return "0100000000000000"; }
         long version() { return 9; }
-        String buildKey() { return null; }
-        Profile profile() { return new Profile(); }
+        String key;   // set: a game without a bundled profile
+        String buildKey() { return key; }
+        int program() { return 0; }
+        Profile profile() { Profile p = new Profile(); p.gamesDir = new File(root, "dm/games"); return p; }
     }
     static class Profile { File gamesDir; IDENTITY }
     static class PackNative { static File repo() { return root; } }
     static class DumpLayout {
         static Found input = new Found();
         static Found find(File dump) { return input; }
+        static Found find(File dump, boolean any, int program) { return input; }
+        static String programRomfs(File dump, int program) { throw new AssertionError(); }
         static File dir(File dump, long v) { return new File(dump, "selected-version"); }
         static class Found {
             long version = 9, build = 9;
@@ -268,6 +273,25 @@ METHOD
         try { worker.prepareGlslc(j, romfs); throw new AssertionError("booted stale code"); }
         catch (IOException e) { assert e.getMessage().contains("Rewritten sdk"); }
         assert Native.boots == 1;
+
+        // Without a bundled profile: no list of outputs, whatever the start compiles is taken, and nothing here stops the preparation
+        input.buildIds.put("sdk", "b".repeat(32));
+        j.key = key;
+        Files.delete(packaged);
+        Job.deleteTree(cap.toFile());
+        assert worker.prepareGlslc(j, romfs) == null && Native.boots == 1; // no module defines the compiler
+        Files.copy(root.toPath().resolve("definer.bin"), root.toPath().resolve("subsdk0.patched.bin"));
+        wanted = Set.of();
+        assert worker.prepareGlslc(j, romfs) == null && Native.boots == 2; // a start that compiles nothing
+        wanted = files;
+        assert capturedPaths.equals(worker.prepareGlslc(j, romfs)) && Native.boots == 3;
+        assert capturedPaths.equals(worker.prepareGlslc(j, romfs)) && Native.boots == 3; // kept
+        Job.deleteTree(cap.toFile());
+        input.error = "unreadable";
+        assert worker.prepareGlslc(j, romfs) == null && Native.boots == 3;
+        input.error = null;
+        Files.write(root.toPath().resolve("subsdk0.patched.bin"), new byte[8]);
+        assert worker.prepareGlslc(j, romfs) == null && Native.boots == 3; // a damaged module
     }
 }
 '''
@@ -291,6 +315,7 @@ METHOD
                                       f'/v9/glslc_capture/{b}#GLSLC@0x0'), [a, b])
             (Path(tmp) / 'main.patched.bin').write_bytes(module('main', ['glslcCompileEx'], ['glslcCompile'])[0x100:])
             (Path(tmp) / 'nro1.patched.bin').write_bytes(module('nro1', ['glslcCompile'])[0x100:])
+            (Path(tmp) / 'definer.bin').write_bytes(module('subsdk0', [], ['glslcCompile'])[0x100:])
             subprocess.run(['java', '-ea', '-cp', tmp, 'Probe', table, tmp], check=True)
 
 

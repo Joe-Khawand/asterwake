@@ -284,6 +284,14 @@ static inline int vktl_evictable(uint64_t cur_frame, uint64_t last_frame, int ho
 static inline int vktl_gpu_redrawn(uint64_t last_frame, uint64_t wr_frame, uint64_t wr_prev, uint64_t keep) {
     return wr_prev && wr_frame >= wr_prev && wr_frame - wr_prev <= keep && last_frame <= wr_frame + keep;
 }
+// Whether a draw left out of an image is lost for good: the game did not draw it in one of the two frames before, or has not drawn it for VKTL_KEPT_RUN frames in a row (a
+// picture built up over a few frames is kept too). Azure Striker Gunvolt draws each part of a stage's background once, when it comes into view (2026-12-25).
+// wr_run counts the frames in a row up to wr_frame, which may be this one
+enum { VKTL_KEPT_RUN = 8 };
+static inline int vktl_kept(uint64_t frame, uint64_t wr_frame, uint64_t wr_prev, uint32_t wr_run) {
+    uint64_t last = wr_frame < frame ? wr_frame : wr_prev;
+    return !last || frame - last > VKTL_KEEP_FRAMES || wr_run < VKTL_KEPT_RUN;
+}
 // Whether image a (storage [a, a + an), last used in frame a_last) was overwritten by the GPU since: image b, written in a later frame, has all of a's storage in its own, or,
 // for an a of one level and one layer (one2d), an eighth of it or more. Nothing of such an a is an image of its own, so b over part of it means the game gave a's memory away: in
 // Ocarina of Time's Castle Town one target's size follows the camera, every target laid out after it moves in memory each frame, and 800 left ones were kept in 2 seconds, 440 MiB

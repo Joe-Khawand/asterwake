@@ -129,6 +129,7 @@ ondevice/java/dev/nxnative/android/PackService.java	 shaders of other versions o
 ondevice/java/dev/nxnative/android/PackService.java	 names none of the shaders of its shader_map.tsv
 # Shader capture startup goes to logcat and the step log.
 ondevice/java/dev/nxnative/android/PackService.java	Booting to capture run-time shaders; log: 
+ondevice/java/dev/nxnative/android/PackService.java	Run-time shaders not captured: 
 ondevice/java/dev/nxnative/android/PackService.java	before the pack step
 ondevice/java/dev/nxnative/android/PackService.java	 step's outputs are gone right after it finished (pack folder 
 ondevice/java/dev/nxnative/android/PackService.java	 went missing while it prepared the game. Tap Retry.

@@ -155,7 +155,20 @@ static void texture_probes(void) {
     CHECK(!b.bytes && ra_book_hint(&b, full, 4096) == 0 && ra_book_hint(&b, r, 4096) == RA_CAP, "exactly one MiB");
 }
 
+// A picture is kept when a draw left out of it would be lost: never drawn before, not drawn lately, or drawn over fewer than VKTL_KEPT_RUN frames
+static void kept(void) {
+    CHECK(vktl_kept(100, 0, 0, 0), "a picture never drawn is kept");
+    CHECK(vktl_kept(100, 100, 0, 1), "its first frame, drawn earlier in this one");
+    CHECK(vktl_kept(103, 102, 101, 3), "built up over its first frames");
+    CHECK(vktl_kept(100, 97, 96, 500), "a long run that ended");
+    CHECK(vktl_kept(100, 100, 40, 1), "drawn again after a pause");
+    CHECK(!vktl_kept(100, 99, 98, 60), "drawn every frame");
+    CHECK(!vktl_kept(100, 100, 99, 60), "drawn every frame, already in this one");
+    CHECK(!vktl_kept(100, 98, 96, 60), "drawn every second frame");
+}
+
 int main(void) {
+    kept();
     uint32_t visits = 262144;
     CHECK(!vktl_pack_visits(&visits, UINT32_MAX, 1) && visits == 262144, "oversize tables refused without overflow");
     CHECK(vktl_pack_visits(&visits, 122880, 8192) && !visits, "preflight charges both scans");

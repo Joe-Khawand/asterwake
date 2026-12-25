@@ -752,6 +752,7 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out);      // 1 = resolved (st
 void vka_layer_pair(const prog_t *vs, const prog_t *ps, vka_shader **sh);
 unsigned vka_layer_gen(void);   // raised when the run-time shader layer (vka_shader.c) gains a library, or its requests are to be asked again: vka_progsh.layer_gen is zero for programs independent of layer updates
 void vka_layer_want(const prog_t *p);   // a draw skipped because p lacks a shader: the builder takes what the picture lacks now first (submit thread)
+int vka_layer_wait(const prog_t *p);   // a draw that must not be lost lacks a shader of p: waits until the layer has it, within limits; 1 = p has all its shaders (submit thread)
 void vka_layer_poll(void);    // once a second from the present path: maps a layer the packer made (cheap: one stat a second)
 void vka_prog_put(uint64_t serial, const vka_progsh *ps);   // a program made by the host itself (the selftest), by serial
 int vka_pso_libs_ahead_on(void);   // DM_VK_PSO_LIBS_AHEAD (vka_pso.c "A program's shader libraries made ahead")

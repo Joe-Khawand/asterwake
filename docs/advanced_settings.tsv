@@ -802,6 +802,7 @@ DM_VK_IND_PEEK_LINES	developer	Diagnostics			text			both
 DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game settings > Group repeated objects					
 DM_VK_INSTANCE_FAST	developer	Diagnostics			text			both							
 DM_VK_INTEGER_CLEARS	developer	Graphics			text			both							
+DM_VK_KEPT_WAIT_MS	developer	Graphics			text			both							
 DM_VK_KGSL_FILTER	developer	Graphics			text			both							
 DM_VK_KGSL_PRIO	developer	Graphics			text		1 with Turnip on an Adreno 8xx; else 0	both							
 DM_VK_KGSL_RECOVER	developer	Graphics			text			both							
