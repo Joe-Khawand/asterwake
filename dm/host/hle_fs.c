@@ -652,6 +652,14 @@ static int set_guest_name(const char *hp, const char *path) {
     if (!plat_removexattr(hp, FS_GUEST_NAME) || errno == PLAT_ENOATTR) return 0;
     return -1;
 }
+// When an entry came into its folder, for the order a save is listed in (dir_ordered). Best effort: without it the entry comes after those that have it
+#define FS_LINKED "org.d2rmobile.linked"
+static void set_linked(const char *hp) {
+    static _Atomic uint64_t last; struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
+    uint64_t now = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec, was = atomic_load(&last);
+    do if (now <= was) now = was + 1; while (!atomic_compare_exchange_weak(&last, &was, now));
+    plat_setxattr(hp, FS_LINKED, &now, sizeof now);
+}
 static Result err_res(const char *op, const char *path) {
     if (errno == ENOENT || errno == ENOTDIR || errno == EISDIR) { if (g_flag.fs) LOG("fs %s not found: %s", op, path); return RES_PATH_NOT_FOUND; }   // Logged under DM_FS=1 (the game often probes with "not found", not logged by default)
     if (errno == EEXIST) return RES_PATH_EXISTS;
@@ -1835,7 +1843,7 @@ HLE_FORCE("_ZN2nn2fs10CreateFileEPKcl", "fsp-srv → open(O_CREAT|O_EXCL)+ftrunc
     int rc = ftruncate(fd, sz); int e = errno; close(fd);
     if (!rc && set_guest_name(hp, path)) { rc = -1; e = errno; }
     if (rc) unlink(hp);
-    if (!rc) FS_CHANGE("create", path, -1, sz);
+    if (!rc) { set_linked(hp); FS_CHANGE("create", path, -1, sz); }
     errno = e; return rc ? change_err("create", hp, in_txn_dir(hp)) : RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs10DeleteFileEPKc", "fsp-srv → unlink(2)", Result, h_fs_DeleteFile, const char *path) { dm_thread_service_request(); SDK_PATH(path, h_fs_DeleteFile, "_ZN2nn2fs10DeleteFileEPKc", path); HP_CHANGE(path, 0); RW();
@@ -1847,6 +1855,7 @@ HLE_FORCE("_ZN2nn2fs15CreateDirectoryEPKc", "fsp-srv → mkdir(2)", Result, h_fs
     HP_CHANGE(path, 1); RW_CREATE();
     if (mkdir(hp, 0755)) return change_err("mkdir", hp, in_txn_dir(hp));
     if (set_guest_name(hp, path)) { int e = errno; rmdir(hp); errno = e; return change_err("mkdir name", hp, in_txn_dir(hp)); }
+    set_linked(hp);
     return RES_OK; }
 // Delete one directory entry: a directory with its tree, anything else (a symlink too, never followed) with unlink. lstat, not d_type: a filesystem may report DT_UNKNOWN
 static int rm_entry(const char *c) {
@@ -1911,6 +1920,8 @@ static Result rename_entry(const char *from, const char *to, int dir) {
             LOG("[RED] fs rename: writing the name metadata failed (errno=%d) and so did the rollback errno=%d: %s stays at the new path", e, errno, hp2);
             if (e != ENOSPC) e = EIO; }
         errno = e; return rename_err("rename name", hp, hp2); }
+    size_t a = (size_t)(strrchr(hp, '/') - hp), b = (size_t)(strrchr(hp2, '/') - hp2);
+    if (a != b || memcmp(hp, hp2, a)) set_linked(hp2);   // into another folder; a new name in the same one keeps its place
     return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs10RenameFileEPKcS2_", "fsp-srv → rename(2)", Result, h_fs_RenameFile, const char *from, const char *to) { dm_thread_service_request(); SDK_PATH(from, h_fs_RenameFile, "_ZN2nn2fs10RenameFileEPKcS2_", from, to); return rename_entry(from, to, 0); }
@@ -1973,6 +1984,33 @@ static void dir_snapshot(dirh_t *h, const mount_t *m, const char *rest) {
     }
     free(resolved); free(rel); free(guest); free(parent); free(all); free(names); free(roots);
 }
+// The order of a folder's entries, which the phone's file system gives as it likes. A console's save keeps each folder's files and sub-folders in a list that a new one joins at the
+// front, so the newest comes first (LibHac, LibHac/Tools/FsSystem/Save/HierarchicalSaveFileTable.cs LinkFileToParent, read in a public copy). A game folder that is not an image
+// is listed by name, as an image is (romfs_image.py). A folder that cannot be read whole keeps the phone's order, and ReadDirectory reports what is wrong with it
+typedef struct { DirectoryEntry e; uint64_t linked; } dir_ord;
+static int dir_ord_cmp(const void *a, const void *b) {
+    const dir_ord *x = a, *y = b;
+    return x->linked != y->linked ? x->linked < y->linked ? 1 : -1 : strcmp(x->e.name, y->e.name);
+}
+static void dir_ordered(dirh_t *h, int save) {
+    dir_ord *v = NULL; size_t n = 0, cap = 0; struct dirent *e; int bad = 0;
+    while (!bad && (e = dir_next(h->d))) {
+        char c[1280]; struct stat st; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name);
+        if (n == cap) { dir_ord *w = realloc(v, (cap = cap ? cap * 2 : 32) * sizeof *v); if (!w) { bad = 1; break; } v = w; }
+        dir_ord *o = &v[n]; memset(o, 0, sizeof *o);
+        if (e->d_type == DT_REG && !(h->mode & DIRMODE_FILE)) continue;
+        if (e->d_type == DT_DIR) st.st_mode = S_IFDIR;   // no size to ask for: a game that walks its folders only pays for the names
+        else if (stat(c, &st)) continue;   // gone meanwhile, or a link to nothing
+        if (!guest_name(h->path, e->d_name, o->e.name, sizeof o->e.name)) { bad = 1; break; }
+        o->e.type = S_ISDIR(st.st_mode) ? ENT_DIR : ENT_FILE; o->e.size = S_ISDIR(st.st_mode) ? 0 : st.st_size;
+        if (save && plat_getxattr(c, FS_LINKED, &o->linked, sizeof o->linked) != sizeof o->linked) o->linked = 0;
+        n++;
+    }
+    DirectoryEntry *s = bad || errno ? NULL : calloc(n ? n : 1, sizeof *s);
+    if (s) { qsort(v, n, sizeof *v, dir_ord_cmp); for (size_t i = 0; i < n; i++) s[i] = v[i].e; h->snap = s; h->nsnap = (int64_t)n; }
+    else rewinddir(h->d);
+    free(v);
+}
 HLE_FORCE("_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", "fsp-srv → opendir(3)", Result, h_fs_OpenDirectory, uint64_t *out, const char *path, int mode) { dm_thread_service_request(); SDK_PATH(path, h_fs_OpenDirectory, "_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", out, path, mode);
     if (!(mode & (DIRMODE_DIR | DIRMODE_FILE))) return RES_BAD_OPEN_MODE;
     int mi; int64_t k;
@@ -1999,6 +2037,7 @@ HLE_FORCE("_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", "fsp-srv → o
     if (c) for (int i = 0; i < g_nmnt; i++) if (g_mnt[i].overlay[0] && mnt_is(&g_mnt[i], path, (size_t)(c - path))) {
         dir_snapshot(h, &g_mnt[i], c + 1); break;
     }
+    if (!h->snap) for (int i = 0; i < g_nmnt; i++) if (c && (g_mnt[i].save || g_mnt[i].ro) && mnt_is(&g_mnt[i], path, (size_t)(c - path))) { dir_ordered(h, g_mnt[i].save); break; }
     *out = (uint64_t)h; return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandleEl", "fsp-srv → readdir(3)", Result, h_fs_ReadDirectory, int64_t *count, DirectoryEntry *ents, uint64_t hh, int64_t max) { dm_thread_service_request();

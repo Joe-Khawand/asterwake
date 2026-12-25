@@ -781,6 +781,17 @@ int main(void) {
       uint8_t two[16] = {2}, flag = 1; CHECK(h_fs_EnsureSave(two) == RES_OK && h_fs_SaveExists(two), "a user's save exists once made");
       CHECK(h_fs_MountSave("os", uid) == RES_OK && h_fs_CreateFile("os:/x", 0) == RES_OK && write_save("os:/x", "old names") == RES_OK && h_fs_CommitSaveData("os") == RES_OK && h_fs_RestoreFlag(&flag, "os") == RES_OK && !flag && h_fs_CommitOpt("os", &opt) == RES_OK && read_fs("os:/x", got, sizeof got),
             "a save through Commit's old name and its form with an option");
+      printf("⑮ the order of a folder in a save: the newest first, folders before files\n");
+      const char *made[] = {"m", "z", "a", "k"}; char nm[32], seq[64] = ""; DirectoryEntry de[8]; int64_t dn = 0;
+      h_fs_CreateDirectory("os:/o"); h_fs_CreateDirectory("os:/p"); for (int i = 0; i < 4; i++) { snprintf(nm, sizeof nm, "os:/o/%s", made[i]); h_fs_CreateFile(nm, 0); }
+      h_fs_CreateDirectory("os:/o/d1"); h_fs_CreateDirectory("os:/o/d2"); h_fs_CreateFile("os:/p/in", 0);
+      h_fs_RenameFile("os:/o/z", "os:/o/y"); h_fs_RenameFile("os:/p/in", "os:/o/in"); write_save("os:/o/m", "written again");
+      CHECK(h_fs_Commit("os") == RES_OK, "Commit copies the save");
+      for (int k = 0; k < 2; k++) {
+          seq[0] = 0; CHECK(h_fs_OpenDirectory(&d, "os:/o", DIRMODE_DIR | DIRMODE_FILE) == RES_OK && h_fs_ReadDirectory(&dn, de, d, 8) == RES_OK, "listed"); h_fs_CloseDirectory(d);
+          for (int i = 0; i < dn; i++) { strlcat(seq, de[i].name, sizeof seq); strlcat(seq, " ", sizeof seq); }
+          CHECK(!strcmp(seq, "d2 d1 in k a y m "), "order: %s", seq);
+          h_fs_CreateFile("os:/again", 0); h_fs_Commit("os"); }
       unsetenv("DM_TEMP"); }
 
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
