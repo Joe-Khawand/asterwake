@@ -29,8 +29,8 @@ static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns,
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
 // A part's id: its shader's bytes, the layout it is made with (part_layout_of), and the state that changes the module (the rest of vkla_pre and vkla_fs is left to the driver's key)
 static uint64_t pt_id(vka_shader *const pair[2], uint64_t layout, const vka_gkey *k, int fs) {
-    const vka_shader *sh = pair[fs];
-    struct { uint64_t key, content, layout, tex_u, tex_s, out; uint32_t vin_u, vin_s; uint8_t fs, gl_depth, variant, alpha, id_slot, pad[3]; } u = {sh->key, sh->chash, layout, .fs = (uint8_t)fs};
+    const vka_shader *sh = pair[fs]; uint64_t key = sh->key, content = sh->chash; vka_shader_same(&key, &content);   // (one part for all the names of a program)
+    struct { uint64_t key, content, layout, tex_u, tex_s, out; uint32_t vin_u, vin_s; uint8_t fs, gl_depth, variant, alpha, id_slot, pad[3]; } u = {key, content, layout, .fs = (uint8_t)fs};
     if (fs) u.id_slot = (uint8_t)vka_memu_fragment_slot(pair[0], pair[1]);   // (where a mesh draw through compute hands over the primitive's number; 0 for every other pair)
     u.tex_u = k->tex_u[fs ? 4 : 0]; u.tex_s = k->tex_s[fs ? 4 : 0];
     if (fs) { u.variant = k->fs_variant; u.alpha = k->alpha_func; if (u.variant == VKA_FS_RETYPE) u.out = vka_pw_fnv(k->cfmt, sizeof k->cfmt, VKA_PW_FNV0); }
@@ -279,7 +279,8 @@ static uint32_t pt_pairs(ptpair **out) {
         unsigned long long vs, fs; unsigned files;
         if (sscanf(line, "%16llx %16llx %u", &vs, &fs, &files) != 3 || !vs || !fs) continue;
         if (n == cap) { ptpair *q = realloc(p, (cap = cap ? 2 * cap : 1024) * sizeof *p); if (!q) break; p = q; }
-        p[n++] = (ptpair){vs, fs};
+        uint64_t v = vs, x = fs; vka_shader_same(&v, NULL); vka_shader_same(&x, NULL);
+        p[n++] = (ptpair){v, x};
     }
     if (f) fclose(f);
     *out = p;

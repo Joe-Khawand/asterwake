@@ -118,6 +118,28 @@ class Space(unittest.TestCase):
         self.assertEqual(self.build(False), self.build(True))
         self.assertLess(self.peaks[1], self.peaks[0])
 
+    def test_equal_modules_stored_once(self):
+        out, res = self.root / 'out', self.root / 'res'
+        out.mkdir(); res.mkdir()
+        with patch.dict(os.environ, dict(DMSH_VK_RESULTS=str(res)), clear=True), contextlib.redirect_stdout(io.StringIO()):
+            ns = self.fixture(out, False)
+            def library(key_of, release=None):
+                """The library of the same 16 names; key_of(i): whose modules the name i has"""
+                rows = [ns['read_result'](k) for k in ns['keys']]
+                ns['write_library']([(k, st, d, (rows[i][3][0], rows[key_of(i)][3][1])) for i, (k, st, d, _) in enumerate(rows)], release)
+                path = out / 'dmsh_vk.lib'
+                return path.stat().st_size, delta.library_hashes(str(path), None)[1]
+            size, _ = library(lambda i: i)
+            pair, hashes = library(lambda i: i // 2 * 2)
+            self.assertAlmostEqual(pair / size, 0.5, delta=0.01)
+            # the same entries as when each name has its own copy
+            with patch.object(collections, 'Counter', return_value=collections.Counter()):
+                whole, copies = library(lambda i: i // 2 * 2)
+            self.assertEqual((whole, copies), (size, hashes))
+            released = []
+            self.assertEqual(library(lambda i: i, released.append)[0], size)
+            self.assertEqual(len(released), 16)
+
     def test_only_complete_matching_library_can_resume(self):
         folder = self.root / 'job'
         folder.mkdir()

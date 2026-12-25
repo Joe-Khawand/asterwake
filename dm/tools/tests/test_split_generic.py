@@ -700,6 +700,14 @@ class ScanFile(unittest.TestCase):
         shows = zlib.compress(record(self.prog) + junk(0x30000, 9))[:0x28000]
         self.assertIn('ends before its end', ss.generic_programs(b'\1\2\3' + shows, '/shows', whole=True)[1] or '')
 
+    def test_a_chance_header_before_a_stored_block_is_no_stream(self):
+        """The two bytes 78 9c in a program's code and then what reads as deflate's stored block, which copies the programs that follow as they are: they are in the buffer already"""
+        for n in (3, 6):   # the block goes past the buffer's end; or ends inside it, before bytes that are no deflate
+            d = b'\1\2\3\x78\x9c\0' + struct.pack('<HH', 0xff00, 0x00ff) + (record(self.prog) + junk(0x4000, 7)) * n
+            for whole in (True, False):
+                progs, short = ss.generic_programs(d, '/stored', whole=whole)
+                self.assertIsNone(short); self.assertTrue(progs)
+
     def test_file_no_reader_takes(self):
         d = junk(200) + zstd.compress(record(self.prog)) + junk(200, 6)
         self.assertEqual(set(self.scan(d, 'x.bin', True)[0][1]), keys(self.prog))

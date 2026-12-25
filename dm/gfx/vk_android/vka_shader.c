@@ -1513,6 +1513,11 @@ int vka_prepare_source_pair(uint64_t vertex, uint64_t fragment) {
 // The pipeline cache's stamp (vka_pso.c, vka_pckeep.h): key's entry in the game's library as a hash of its bytes (vka_shlib_entry_hash); with no library (the empty one),
 // its entry in the run-time layer mapped now (lib_load maps an earlier run's before the cache opens). 0 = not there, or no library. With a real library the layer's
 // shaders are not counted, as before (its layer is mapped only at the first poll, after the cache opened)
+void vka_shader_same(uint64_t *key, uint64_t *content) {
+    const dmsh_vk_entry *e = lib_ready() && g_lib.same ? vka_shlib_find(&g_lib, *key) : NULL, *o = e ? vka_shlib_same(&g_lib, e) : NULL;
+    if (o == e || (content && *content != vka_shlib_entry_hash(&g_lib, e))) return;   // (another shader under this key: a run-time layer's, a generated one)
+    *key = o->key; if (content) *content = vka_shlib_entry_hash(&g_lib, o);
+}
 uint64_t vka_shader_content(uint64_t key) {
     int ok = lib_ready();
     const dmsh_vk_entry *e = ok ? vka_shlib_find(&g_lib, key) : NULL;

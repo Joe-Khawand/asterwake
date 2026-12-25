@@ -10,6 +10,7 @@ typedef struct {
     const dmsh_vk_header *h;
     const dmsh_vk_entry *ent; const dmsh_vk_bind *bind; const dmsh_vk_module *mod; const uint8_t *blob;
     _Atomic uint64_t *hash;   // one cached content hash per entry in an immutable file mapping
+    uint32_t *same;   // per entry the first one that is the same shader under another key (vka_shlib_same); NULL: every entry is its own
     int mapped;   // 1: base is a mapping of the file (vka_shlib_open); 2: base is a malloc'd image of one entry (vka_shlib_extract); vka_shlib_close undoes either
     int by_abi;   // taken by its abi only: its chain or vk_chain is not the host's (an older library played while its update runs); 1 = the host's ABI, 2 = a compatible older one
     unsigned differs;   // taken by an older ABI of vka_abi_compat.h (by_abi too): what its modules do otherwise (VKA_ABI_*); 0 for the host's own ABI
@@ -64,5 +65,8 @@ void vka_shlib_device_subgroup_ops(uint32_t ops);
 // binding, c1 offset), its binding records, its c1 bytes, and each module record (offset zeroed) with its bytes as stored. Two libraries give the same number for an entry
 // whose shader is byte for byte the same, wherever it lies in each file and whatever their headers say (a restamped library, a delta update's reused entries); never 0
 uint64_t vka_shlib_entry_hash(const vka_shlib *L, const dmsh_vk_entry *e);
+// The first entry of L that is e's shader under another key: the same entry but for its key, the same bindings and c1 bytes, and modules at the same place in the file, where
+// the library's writer puts equal ones (vk_android_build.py write_library; a library made before that has none). e itself when there is none. e: an entry of L's table
+const dmsh_vk_entry *vka_shlib_same(const vka_shlib *L, const dmsh_vk_entry *e);
 // A header string (chain, vk_chain, game, inputs: 16 bytes NUL padded) as a C string
 void vka_shlib_str(const char field[16], char out[17]);
