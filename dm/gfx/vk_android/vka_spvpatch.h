@@ -130,6 +130,9 @@ uint32_t *vka_spv_widecb(const uint32_t *w, size_t nw, size_t *out_nw, int *read
 // The storage buffer word indices (T + 4k) >> 2 of a module as (T >> 2) + k, so that Turnip reads neighbouring words together (vka_spv_wordidx.inc, DM_VK_WORDIDX = mode):
 // the same words. A malloc'd copy (*sites indices); NULL: nothing to change
 uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *sites);
+// The translator's compare-exchange loops for 16- and 8-bit buffer writes as single stores of that size (vka_spv_narrow.inc, DM_VK_NARROW); sizes: 16 | 8, those the device stores.
+// A malloc'd copy (*sites helper functions replaced); NULL: none
+uint32_t *vka_spv_narrow(const uint32_t *w, size_t nw, int sizes, size_t *out_nw, int *sites);
 // A pixel shader's reads of a 2D picture at a screen-linear (NoPerspective) input's own position, at the pixel's exact place where the two are the same but for the hardware's
 // interpolation error (vka_spv_samesize.inc, DM_VK_SAME_SIZE): a malloc'd copy (*sites reads); NULL: nothing to change
 uint32_t *vka_spv_samesize(const uint32_t *w, size_t nw, size_t *out_nw, int *sites);

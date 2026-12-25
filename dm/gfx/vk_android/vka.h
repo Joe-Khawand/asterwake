@@ -152,6 +152,7 @@ typedef struct {
     uint32_t subgroup_ops;                          // VkSubgroupFeatureFlags (subgroupSupportedOperations): Qualcomm's 512.676 on the Adreno 740 reports 0xbf, no CLUSTERED
     int image_atomic64;                             // R64_UINT storage image reductions
     int half_even;                                  // half floats can be rounded to the nearest whatever the other sizes do (DM_VK_HALF_EVEN)
+    int store_sizes;                                // 16 | 8: the buffer elements below a word that shaders can store: DM_VK_NARROW
     int int64;                                      // shaderInt64: 0 on Qualcomm's 512.676 (Adreno 740); modules that declare Int64 only for physical pointers are lowered (vka_shader.c csm_i64)
     // The driver (VkPhysicalDeviceDriverProperties.driverID: VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_DRIVER_ID_MESA_TURNIP, ...). A per-driver default keys on this and on
     // feature queries, never on the driver's name; each such default keeps its DM_VK_* switch (android/README.md "Custom GPU drivers")
