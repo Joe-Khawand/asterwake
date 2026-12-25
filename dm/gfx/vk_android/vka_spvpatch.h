@@ -114,9 +114,9 @@ uint32_t *vka_spv_rawflat(const uint32_t *w, size_t nw, size_t *out_nw, int *ifs
 uint32_t *vka_spv_i64_ptr(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn);
 // The clip position through NVN's viewport swizzle: 3 bits per component x, y, z, w, NVNviewportSwizzle ^ 2 * component (vka_spv_vpswizzle.inc). malloc'd; NULL with the reason in err: not rewritten
 uint32_t *vka_spv_vp_swizzle(const uint32_t *w, size_t nw, uint32_t swz, size_t *out_nw, char *err, size_t errn);
-// A module that makes half floats (PackHalf2x16, OpFConvert to 16 bits), with a request to round them to the nearest, even on a tie, as the consoles do; where nothing is asked a driver may cut
-// them off (Turnip does). For a device with shaderRoundingModeRTEFloat16. malloc'd (*out_nw words), NULL when there is nothing to do
-uint32_t *vka_spv_half_even(const uint32_t *w, size_t nw, size_t *out_nw);
+// A module that makes half floats (which & 1: PackHalf2x16, OpFConvert to 16 bits) or turns whole numbers into floats (which & 2), with a request to round them to the nearest, even on a tie, as
+// the consoles do; where nothing is asked a driver may cut them off (Turnip does). For a device with shaderRoundingModeRTEFloat16 or 32. malloc'd (*out_nw words), NULL when there is nothing to do
+uint32_t *vka_spv_round_even(const uint32_t *w, size_t nw, int which, size_t *out_nw);
 // A compute module whose workgroups wait for one another in a loop, with a request for fair scheduling added (vka_spvpatch.c): malloc'd (*out_nw words), NULL when there is nothing to do
 uint32_t *vka_spv_fair(const uint32_t *w, size_t nw, size_t *out_nw);
 // A module without the Centroid marks of its inputs: malloc'd (*out_nw words), NULL when it has none
