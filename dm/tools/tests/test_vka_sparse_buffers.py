@@ -501,7 +501,7 @@ int main(void) {
 #include <string.h>
 typedef uint64_t VkBuffer, VkDeviceSize, VkDeviceMemory;
 typedef struct { uint64_t resourceOffset, size; VkDeviceMemory memory; uint64_t memoryOffset; int flags; } VkSparseMemoryBind;
-typedef struct { uintptr_t lo, hi; VkBuffer buf; uint32_t head; VkDeviceMemory mem; int fd_alias; uint64_t allocation; } seg_t;
+typedef struct { uintptr_t lo, hi; VkBuffer buf; uint32_t head; VkDeviceMemory mem; int fd_alias; uint64_t allocation, serial; } seg_t;
 enum { GEO_BIND_MAX = 8, GEO_STORAGE = 2 };
 static struct { uint64_t sb_range; } V = {1 << 27};
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
@@ -521,10 +521,10 @@ int main(void) {
     // 0x10000 to 0x21000 is placed at both ends only. Storage keeps both ends at their own offsets; geometry refuses the view.
     uint64_t rows[1][3] = {{0x4000, 0x10000, 0x12000}}, gen;
     VkSparseMemoryBind b[8];
-    unsigned n = 0; const char *why; int gaps = 0;
-    assert(!geo_translate(rows, 1, b, &n, &why, &gen, NULL) && !strcmp(why, "segment-gap"));
+    unsigned n = 0; const char *why; int gaps = 0; uint64_t key;
+    assert(!geo_translate(rows, 1, b, &n, &why, &gen, NULL, &key, 0) && !strcmp(why, "segment-gap"));
     n = 0;
-    assert(geo_translate(rows, 1, b, &n, &why, &gen, &gaps) && gaps && n == 2 && gen == 3);
+    assert(geo_translate(rows, 1, b, &n, &why, &gen, &gaps, &key, 0) && gaps && n == 2 && gen == 3);
     assert(b[0].resourceOffset == 0x4000 && b[0].size == 0x2000 && b[0].memory == 5);
     assert(b[1].resourceOffset == 0x14000 && b[1].size == 0x1000 && b[1].memory == 6);
     // Neighbours share a window, each with a whole range behind it, up to the reservation's end.
@@ -557,24 +557,24 @@ int main(void) {
 #include <stdlib.h>
 #include <string.h>
 static void VLOG(const char *f, ...) { (void)f; }
-static int remake; static uint64_t frame;
-#define VKA_ENV(name, value) (strcmp(name, "DM_VK_GEO_REMAKE") ? (value) : remake)
+static int remake, keep = 1; static uint64_t frame;
+#define VKA_ENV(name, value) (!strcmp(name, "DM_VK_GEO_REMAKE") ? remake : !strcmp(name, "DM_VK_GEO_SAME") ? keep : (value))
 uint64_t vka_frame(void) { return frame; }
 typedef uint64_t VkBuffer, VkDeviceSize, VkDeviceMemory;
 typedef struct { uint64_t resourceOffset, size; VkDeviceMemory memory; uint64_t memoryOffset; int flags; } VkSparseMemoryBind;
 typedef struct { int sType, flags; uint64_t size; int usage, sharingMode; } VkBufferCreateInfo;
 typedef struct { uint64_t size, alignment; uint32_t memoryTypeBits; } VkMemoryRequirements;
-typedef struct { uintptr_t lo, hi; VkBuffer buf; uint32_t head; VkDeviceMemory mem; int fd_alias; uint64_t allocation; } seg_t;
-enum { VK_NULL_HANDLE, GEO_BIND_MAX = 8, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO = 0, VK_BUFFER_CREATE_SPARSE_BINDING_BIT = 0, VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT = 0,
+typedef struct { uintptr_t lo, hi; VkBuffer buf; uint32_t head; VkDeviceMemory mem; int fd_alias; uint64_t allocation, serial; } seg_t;
+enum { VK_NULL_HANDLE, GEO_BIND_MAX = 256, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO = 0, VK_BUFFER_CREATE_SPARSE_BINDING_BIT = 0, VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT = 0,
        VK_BUFFER_CREATE_SPARSE_ALIASED_BIT = 0, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT = 0, VK_BUFFER_USAGE_INDEX_BUFFER_BIT = 0, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT = 0,
        VK_BUFFER_USAGE_TRANSFER_SRC_BIT = 0, VK_SHARING_MODE_EXCLUSIVE = 0, PG = 4096, PAGES = 256, BUFS = 40000 };
 static const uint64_t BASE = 1ull << 40;
 static struct { uint64_t dev; unsigned guest_type; int sparse_geom, placed, fd_alias; struct { struct { uint64_t sparseAddressSpaceSize; } limits; } props; } V;
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
-static seg_t g_sg[1] = {{0x1000, 0x1000 + PAGES * PG, 1, 0, 5, 0, PAGES * PG}};
+static seg_t g_sg[1] = {{0x1000, 0x1000 + 65536ull * PG, 1, 0, 5, 0, 65536ull * PG, 1}};
 static int g_nsg = 1;
 static uint64_t gen = 1, seg = 1, fin = 1, fence = 1, done, va, page[PAGES], log_[65536];   // log_: the page each change touched
-static struct { uint64_t lo, n, used, seg, fin, page[PAGES]; int live; } B[BUFS];
+static struct { uint64_t lo, n, used, serial, page[PAGES]; int live; } B[BUFS];
 static unsigned made, live;
 static struct { uint64_t f; void (*fn)(void *); char d[64]; } Q[4096]; static int nq;
 static uint64_t vka_mem_gen(void) { return seg; }
@@ -591,7 +591,11 @@ static void vks_va_give(uint64_t n) { assert(va >= n); va -= n; }
 static uint64_t vks_va_free(void) { return V.props.limits.sparseAddressSpaceSize - va; }
 static int vka_after_copy(uint64_t f, void (*fn)(void *), void *d, size_t n) { assert(nq < 4096 && n <= 64); Q[nq].f = f; Q[nq].fn = fn; memcpy(Q[nq++].d, d, n); return 1; }
 static int vka_geometry_queue(VkBuffer b, const VkSparseMemoryBind *s, unsigned n) { (void)s; return B[b].live && n; }
-int nvn_geometry_walk(uint64_t a, uint64_t n, uint64_t (*r)[3], unsigned cap, uint64_t *m) { (void)cap; r[0][0] = 0; r[0][1] = 0x1000 + a - BASE; r[0][2] = *m = n; return 1; }
+int nvn_geometry_walk(uint64_t a, uint64_t n, uint64_t (*r)[3], unsigned cap, uint64_t *m) { *m = n;
+    // each page's row carries its content's version in the physical address (one segment covers them all)
+    unsigned k = 0; for (uint64_t i = 0; i < n; i += PG) { uint64_t p = 0x1000 + (page[(a - BASE + i) / PG] % 65536) * PG;
+        if (k && r[k - 1][1] + r[k - 1][2] == p) r[k - 1][2] += PG; else { assert(k < cap); r[k][0] = i; r[k][1] = p; r[k++][2] = PG; } }
+    return (int)k; }
 int nvn_geometry_disjoint(uint64_t lo, uint64_t hi, uint64_t *v) {
     if (gen - *v > 64) return 0;
     for (uint64_t g = *v + 1; g <= gen; g++) if (BASE + log_[g] * PG >= lo && BASE + log_[g] * PG < hi) return 0;
@@ -611,8 +615,8 @@ static VkBuffer use(unsigned p, unsigned n) {   // a view of n pages at p, check
     VkBuffer b; VkDeviceSize o; unsigned was = made;
     int r = geo_resolve(BASE + p * PG, n * PG, 1, GEO_STORAGE, &b, &o, fence, fin); if (r != 1) return 0;
     assert(B[b].live);
-    if (made != was) { B[b].lo = p - o / PG; memcpy(B[b].page, page, sizeof page); B[b].seg = seg; B[b].fin = fin; }
-    assert(B[b].seg == seg && B[b].fin == fin && B[b].lo * PG + o == p * PG && o + n * PG <= B[b].n);
+    if (made != was) { B[b].lo = p - o / PG; memcpy(B[b].page, page, sizeof page); B[b].serial = g_sg[0].serial; }
+    assert(B[b].serial == g_sg[0].serial && B[b].lo * PG + o == p * PG && o + n * PG <= B[b].n);
     for (unsigned i = p; i < p + n; i++) assert(B[b].page[i] == page[i]);
     B[b].used = fence; return b;
 }
@@ -620,6 +624,7 @@ static void finish(uint64_t f) {   // the GPU is through with fence f
     int k = 0; done = f; int n = nq; nq = 0;
     for (; k < n; k++) if (Q[k].f <= f) Q[k].fn(Q[k].d); else Q[nq++] = Q[k];
 }
+static void place(void) { g_sg[0].serial = ++seg; }
 static void remap(unsigned p) { log_[++gen] = p; page[p] = gen; }
 int main(void) {
     V.props.limits.sparseAddressSpaceSize = 4096 * PG;
@@ -631,15 +636,18 @@ int main(void) {
     remake = 3; frame = 2; assert(use(10, 4) == b);         // DM_VK_GEO_REMAKE: not old enough yet
     fence++; frame = 3; VkBuffer c = use(10, 4); assert(c && c != b && B[b].live);   // remade though its pages stand, while the GPU still reads the old one
     finish(fence++); assert(!B[b].live && B[c].live); frame = 5; assert(use(10, 4) == c); finish(fence++); remake = 0; frame = 99; assert(use(10, 4) == c); finish(fence++); b = c;
-    seg++; assert(use(10, 4) != b); finish(fence++); assert(!B[b].live);    // memory placed or freed
-    fin++; vka_geometry_stats(0); assert(!live && !va);                      // no use since: nothing stays pinned
+    seg++; assert(use(10, 4) == b); fin++; assert(use(10, 4) == b); finish(fence++); assert(B[b].live && geo_kept);   // memory placed or freed elsewhere, a pool finalized: still the same memory
+    keep = 0; seg++; c = use(10, 4); assert(c != b); finish(fence++); assert(!B[b].live); keep = 1; b = c;            // DM_VK_GEO_SAME=0: made again
+    pthread_rwlock_wrlock(&g_rw); assert(geo_same(&(geo_view){.lo = BASE, .hi = BASE + PG}, 1) == -1); pthread_rwlock_unlock(&g_rw);   // the table is busy: not waited for
+    place(); assert(use(10, 4) != b); finish(fence++); assert(!B[b].live && geo_differs);   // its own memory went, and came back at the same address with the same handle
+    place(); vka_geometry_stats(0); assert(!live && !va);                    // no use since: nothing stays pinned
     for (unsigned i = 0; i < 100; i++) { assert(use(i, 1 + i % 3)); finish(fence++); assert(live <= 32); }
-    for (churn = 1; churn < 3; churn++) {                  // something changes during every try: a whole view all the same, for this use alone
+    keep = 0; for (churn = 1; churn < 3; churn++) {                  // something changes during every try: a whole view all the same, for this use alone
         VkBuffer s, t; VkDeviceSize o; assert(vka_geometry_view(BASE + 10 * PG, 4 * PG, 1, GEO_STORAGE, &s, &o) == 1 && B[s].live && B[s].n >= 4 * PG && !o); B[s].used = fence;
         assert(!vka_geometry_view(BASE + 10 * PG, 4 * PG, 1, 0, &t, &o));   // vertex views keep their rule
         finish(fence++); vka_geometry_stats(0); assert(!B[s].live);
     }
-    churn = 0;
+    churn = 0; keep = 1;
     vka_geometry_stats(0); V.props.limits.sparseAddressSpaceSize = va; V.props.limits.sparseAddressSpaceSize += 8 * PG;
     assert(use(0, 200) == 0 && !live && !va);              // short of address space: idle views go first (this one never fits)
     V.props.limits.sparseAddressSpaceSize = 100 * PG;
@@ -651,11 +659,11 @@ int main(void) {
         else if (k < 80) { fence++; if (nq > 3000) finish(fence - 1); }
         else if (k < 95) { if (fence - 1 > done) finish(done + 1 + rand() % (fence - 1 - done)); }
         else if (k < 98) { if (gen < 65535) remap(rand() % PAGES); }
-        else if (k == 98) { if (!(rand() % 4)) seg++; } else if (!(rand() % 8)) fin++;
+        else if (k == 98) { if (!(rand() % 4)) { if (rand() % 4) seg++; else place(); } } else if (!(rand() % 8)) fin++;
         assert(va <= 600 * PG && live <= 64 + geo_untracked);
     }
-    finish(fence++); seg++; vka_geometry_stats(0); assert(!live && !va && !geo_active && !geo_active_bytes);
-    assert(geo_shared > 1000 && made > 100);
+    finish(fence++); place(); vka_geometry_stats(0); assert(!live && !va && !geo_active && !geo_active_bytes);
+    assert(geo_shared > 1000 && made > 100 && geo_kept > 100 && geo_differs > 10);
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
