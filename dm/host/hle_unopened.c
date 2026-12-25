@@ -63,7 +63,6 @@ FAILS("_ZN2nn5album23LoadAlbumThumbnailImageEPiS1_PmPvmS3_mS3_mRKNS0_14AlbumFile
 FAILS("_ZN2nn5album23LoadAlbumThumbnailImageEPiS1_PvmS2_mRKNS0_14AlbumFileEntryE", "album: none, fails", h_un_albumLoadAlbumThumbnailImage4)
 FAILS("_ZN2nn5album25PrecheckToStartMovieMakerEm", "album: none, fails", h_un_albumPrecheckToStartMovieMaker)
 FAILS("_ZN2nn5album26PrecheckToStartMovieWriterEm", "album: none, fails", h_un_albumPrecheckToStartMovieWriter)
-FAILS("_ZN2nn5album26SaveScreenshotWithUserDataEPKvmNS0_9ImageSizeENS0_16ImageOrientationENS0_17AlbumReportOptionES2_m", "album: none, fails", h_un_albumSaveScreenshotWithUserData)
 
 // ---------- account, friends, web, err: online or a console screen, unavailable ----------
 FAILS("_ZN2nn7account36CheckNetworkServiceAvailabilityAsyncEPNS0_12AsyncContextE", "network service account (cut)", h_un_accountCheckNetworkServiceAvailabilityAsync)
@@ -80,8 +79,8 @@ FAILS("_ZN2nn7friends21StartFriendInvitationERKNS_7account3UidEiRKNS0_37FriendIn
 FAILS("_ZN2nn7friends21StartFriendInvitationENS0_24FriendInvitationViewModeERKNS_7account3UidEiRKNS0_35FriendInvitationGameModeDescriptionEPKvm", "friends applet (cut)", h_un_friendsStartFriendInvitation2)
 FAILS("_ZN2nn7friends21StartFriendInvitationENS0_24FriendInvitationViewModeERKNS_7account3UidEiRKNS0_37FriendInvitationGameModeDescriptionV2EPKvm", "friends applet (cut)", h_un_friendsStartFriendInvitation3)
 FAILS("_ZN2nn7friends28StartSendingFriendInvitationERKNS_7account3UidEPKNS1_23NetworkServiceAccountIdEiRKNS0_37FriendInvitationGameModeDescriptionV2EPKvm", "friends applet (cut)", h_un_friendsStartSendingFriendInvitation)
-FAILS("_ZN2nn3web35ShowApplicationLegalInformationPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_38ShowApplicationLegalInformationPageArgE", "web applet (cut)", h_un_webShowApplicationLegalInformationPage)
-FAILS("_ZN2nn3web13ShowSharePageEPNS0_20SharePageReturnValueERKNS0_16ShowSharePageArgE", "web applet (cut)", h_un_webShowSharePage)
+HLE_FORCE("_ZN2nn3web35ShowApplicationLegalInformationPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_38ShowApplicationLegalInformationPageArgE", "legal information page: not shown, closed at once as with B", Result, h_un_webShowApplicationLegalInformationPage, void *rv, const void *arg) { (void)arg; return WEB_CLOSED(rv); }
+HLE_FORCE("_ZN2nn3web13ShowSharePageEPNS0_20SharePageReturnValueERKNS0_16ShowSharePageArgE", "share page (cut)", Result, h_un_webShowSharePage, void) { return RES_WEB_NONE; }
 NOTHING("_ZN2nn3err21ReportMultimediaErrorENS_6ResultERKN5movie25MultimediaTelemetryReportE", "error report: not sent", h_un_errReportMultimediaError)
 NOTHING("_ZN2nn3err15ReportNplnErrorENS_6ResultE", "error report: not sent", h_un_errReportNplnError)
 
@@ -97,14 +96,14 @@ HLE_FORCE("_ZN2nn8irsensor28CheckFirmwareUpdateNecessityEPbRKNS0_14IrCameraHandl
 
 // ---------- web::OfflineWebSession and WebSession: a page beside the game. It is closed as soon as it opens: the exit event is signalled, no message arrives ----------
 static void *web_closed(void) { static _Alignas(16) uint8_t ev[0x100]; hle_bind_system_event(ev, 0); hle_signal_system_event(ev); return ev; }
-#define WEB_SESSION(c, start, wait, id) \
+#define WEB_SESSION(c, start, wait, id, own) \
     HLE_FORCE("_ZN2nn3web" c "5StartEPPNS_2os15SystemEventTypeERKNS0_" start "E", "web page session (cut): closed at once", Result, h_##id##_Start, void *s, void **exit_event) { (void)s; *exit_event = web_closed(); return RES_OK; } \
     HLE_FORCE("_ZN2nn3web" c "6AppearEv", "web page session (cut): not shown", unsigned, h_##id##_Appear, void *s) { (void)s; return 0; } \
     HLE_FORCE("_ZN2nn3web" c "8FinalizeEv", "web page session (cut)", void, h_##id##_Finalize, void *s) { (void)s; } \
     HLE_FORCE("_ZNK2nn3web" c "16NeedsWaitForExitEv", "web page session (cut): closed", unsigned, h_##id##_Needs, const void *s) { (void)s; return 0; } \
     HLE_FORCE("_ZN2nn3web" c "11RequestExitEv", "web page session (cut): closed", void, h_##id##_Exit, void *s) { (void)s; } \
-    HLE_FORCE("_ZN2nn3web" c "11WaitForExitEPNS0_" wait "E", "web page session (cut): closed", Result, h_##id##_Wait, void *s, void *rv) { (void)s; (void)rv; return RES_FAIL; } \
+    HLE_FORCE("_ZN2nn3web" c "11WaitForExitEPNS0_" wait "E", "web page session (cut): closed", Result, h_##id##_Wait, void *s, void *rv) { (void)s; return (own) ? WEB_CLOSED(rv) : RES_WEB_NONE; } \
     HLE_FORCE("_ZN2nn3web" c "24TryReceiveContentMessageEPmPcm", "web page session (cut): no message", unsigned, h_##id##_Recv, void *s, uint64_t *n, char *b, size_t max) { (void)s; (void)b; (void)max; if (n) *n = 0; return 0; } \
     HLE_FORCE("_ZN2nn3web" c "21TrySendContentMessageEPKcm", "web page session (cut): not sent", unsigned, h_##id##_Send, void *s, const char *b, size_t n) { (void)s; (void)b; (void)n; return 0; }
-WEB_SESSION("17OfflineWebSession", "22ShowOfflineHtmlPageArg", "26OfflineHtmlPageReturnValue", ows)
-WEB_SESSION("10WebSession", "14ShowWebPageArg", "18WebPageReturnValue", ws)
+WEB_SESSION("17OfflineWebSession", "22ShowOfflineHtmlPageArg", "26OfflineHtmlPageReturnValue", ows, 1)
+WEB_SESSION("10WebSession", "14ShowWebPageArg", "18WebPageReturnValue", ws, 0)

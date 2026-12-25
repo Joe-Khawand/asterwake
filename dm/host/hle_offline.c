@@ -3,6 +3,9 @@
 // Return convention as in hle_friends.c: Result returns RES_FAIL ("saved / submitted" kinds return RES_OK so the game does not retry); bool returns false; events get a bound SystemEvent that never fires.
 #include "hle.h"
 #include "hle_coop.h"
+#include <errno.h>
+#include <sys/stat.h>
+#include <time.h>
 
 static _Alignas(16) uint8_t g_ev_ldn[0x100];
 
@@ -236,12 +239,12 @@ HLE_FORCE("_ZN2nn3pdm30QueryApplicationPlayStatisticsEPNS0_25ApplicationPlayStat
 HLE_FORCE("_ZN2nn3pdm30QueryApplicationPlayStatisticsEPNS0_25ApplicationPlayStatisticsEPKNS_13ApplicationIdEi", "play statistics of any user: no records", int, h_pdm_QueryStatsAll, void *out, const uint64_t *ids, int n) { (void)out; (void)ids; (void)n; return 0; }
 
 // ---------- web: web page applet (online lobby). Unavailable ----------
-HLE_FORCE("_ZN2nn3web13ShowLobbyPageEPNS0_20LobbyPageReturnValueERKNS0_16ShowLobbyPageArgE", "online lobby web applet (cut)", Result, h_web_Lobby, void *rv, const void *arg) { (void)rv; (void)arg; LOGQ(hle, "web::ShowLobbyPage (cut)"); return RES_FAIL; }
+HLE_FORCE("_ZN2nn3web13ShowLobbyPageEPNS0_20LobbyPageReturnValueERKNS0_16ShowLobbyPageArgE", "online lobby web applet (cut)", Result, h_web_Lobby, void *rv, const void *arg) { (void)rv; (void)arg; LOGQ(hle, "web::ShowLobbyPage (cut)"); return RES_WEB_NONE; }
 // Tears of the Kingdom imports the general web page applet too (the game constructs the return value itself, so it stays as constructed)
-HLE_FORCE("_ZN2nn3web11ShowWebPageEPNS0_18WebPageReturnValueERKNS0_14ShowWebPageArgE", "web page applet (cut)", Result, h_web_Page, void *rv, const void *arg) { (void)rv; (void)arg; LOGQ(hle, "web::ShowWebPage (cut)"); return RES_FAIL; }
+HLE_FORCE("_ZN2nn3web11ShowWebPageEPNS0_18WebPageReturnValueERKNS0_14ShowWebPageArgE", "web page applet (cut)", Result, h_web_Page, void *rv, const void *arg) { (void)rv; (void)arg; LOGQ(hle, "web::ShowWebPage (cut)"); return RES_WEB_NONE; }
 // Octopath Traveler 0 imports the offline HTML page applet too (pages shipped in the game's HTML document NCA, which the host does not extract)
-HLE_FORCE("_ZN2nn3web19ShowOfflineHtmlPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_22ShowOfflineHtmlPageArgE", "offline HTML page applet (cut)", Result, h_web_Offline, void *rv, const void *arg) {
-    (void)rv; (void)arg; LOGQ(hle, "web::ShowOfflineHtmlPage (cut)"); return RES_FAIL;
+HLE_FORCE("_ZN2nn3web19ShowOfflineHtmlPageEPNS0_26OfflineHtmlPageReturnValueERKNS0_22ShowOfflineHtmlPageArgE", "offline HTML page applet: not shown, closed at once as with B", Result, h_web_Offline, void *rv, const void *arg) {
+    (void)arg; DM_APPLET("web page"); LOG("[RED] web::ShowOfflineHtmlPage: the game's own page is not shown, closed at once"); return WEB_CLOSED(rv);
 }
 
 // ---------- C interface (nnsocket* / nnssl*): offline as well. The arguments are all in registers and the host does not look at them ----------
@@ -262,15 +265,41 @@ HLE_FORCE("_ZN2nn4bcat25MountDeliveryCacheStorageEv", "mount delivery cache: no 
 HLE_FORCE("_ZN2nn4bcat27UnmountDeliveryCacheStorageEv", "unmount delivery cache", void, h_bcat_Unmount, void) {}
 
 // ---------- album: the capture album (Monster Hunter Rise saves its own photo-mode pictures there). Initialize connects to the capture service (capsrv, an abort in sm::Initialize at the start of
-// nnMain, main+0x6bc5478); the host has no album, so saving fails and showing it does nothing. GetImageWidth / GetImageHeight only compute and keep running in the SDK ----------
+// nnMain, main+0x6bc5478). A picture a game saves is a PNG in <DM_SAVE>_album, as the console keeps it in its album (Android; the Mac fails); listing answers none and showing it does nothing. GetImageWidth / GetImageHeight only compute and keep running in the SDK ----------
 HLE_FORCE("_ZN2nn5album10InitializeEv", "capture album init (capsrv); the host has no album, no-op", void, h_album_Init, void) {}
 HLE_FORCE("_ZN2nn5album8FinalizeEv", "capture album", void, h_album_Fini, void) {}
-HLE_FORCE("_ZN2nn5album14SaveScreenshotEPKvmNS0_9ImageSizeENS0_16ImageOrientationENS0_17AlbumReportOptionE", "save a picture to the album: no album, fails", Result, h_album_Save,
-          const void *p, size_t n, int size, int orient, int report) { (void)p; (void)n; (void)size; (void)orient; (void)report; LOGQ(hle, "album::SaveScreenshot (no album)"); return RES_FAIL; }
+#ifndef ALBUM_TEST   // for programs without a renderer; the strong ones are vka_ctl.c's (and nvn_mtl.m's shot)
+__attribute__((weak)) int vka_png_rgb(const char *path, const uint8_t *rgb, int w, int h) { (void)path; (void)rgb; (void)w; (void)h; return 0; }
+__attribute__((weak)) void dm_gfx_shot_at(long k, const char *path) { (void)k; (void)path; }
+#endif
+static int album_path(char *out, size_t cap) {
+    static _Atomic unsigned n; char d[1024]; const char *s = getenv("DM_SAVE");
+    if (!s || !*s) return 0;
+    snprintf(d, sizeof d, "%s", s); size_t L = strlen(d); while (L > 1 && d[L - 1] == '/') d[--L] = 0;
+    if (L + 7 > sizeof d) return 0;
+    strcat(d, "_album");
+    if (mkdir(d, 0755) && errno != EEXIST) return 0;
+    return snprintf(out, cap, "%s/%lld-%u.png", d, (long long)time(NULL), atomic_fetch_add(&n, 1)) < (int)cap;
+}
+// Pixels: RGBA8, rows packed; size 0 = 1280x720, 1 = 1920x1080 (SwitchBrew, Capture services; the SDK asserts on any other size and on a short buffer)
+// ponytail: the orientation is only logged, its values are not documented
+static Result album_save(const uint8_t *p, size_t n, int size, int orient) {
+    int w = size == 1 ? 1920 : 1280, h = size == 1 ? 1080 : 720; char path[1100]; size_t px = (size_t)w * (size_t)h;
+    if (!p || (unsigned)size > 1 || n < px * 4 || !album_path(path, sizeof path)) { LOG("[RED] album: a picture of %zu bytes, size %d, is not saved", n, size); return RES_FAIL; }
+    uint8_t *rgb = malloc(px * 3); if (!rgb) return RES_FAIL;
+    for (size_t i = 0; i < px; i++) { rgb[3 * i] = p[4 * i]; rgb[3 * i + 1] = p[4 * i + 1]; rgb[3 * i + 2] = p[4 * i + 2]; }
+    int ok = vka_png_rgb(path, rgb, w, h); free(rgb);
+    LOG("%salbum: picture %dx%d, orientation %d, %s %s", ok ? "" : "[RED] ", w, h, orient, ok ? "saved as" : "cannot be written to", path);
+    return ok ? RES_OK : RES_FAIL;
+}
+HLE_FORCE("_ZN2nn5album26SaveScreenshotWithUserDataEPKvmNS0_9ImageSizeENS0_16ImageOrientationENS0_17AlbumReportOptionES2_m", "save a picture to the album; the game's own data beside it is not kept", Result, h_album_SaveData,
+          const void *p, size_t n, int size, int orient, int report, const void *user, size_t un) { (void)report; (void)user; (void)un; return album_save(p, n, size, orient); }
+HLE_FORCE("_ZN2nn5album14SaveScreenshotEPKvmNS0_9ImageSizeENS0_16ImageOrientationENS0_17AlbumReportOptionE", "save a picture to the album", Result, h_album_Save,
+          const void *p, size_t n, int size, int orient, int report) { (void)report; return album_save(p, n, size, orient); }
 // The SDK 7 overload, without an orientation (DRAGON QUEST XI S)
-HLE_FORCE("_ZN2nn5album14SaveScreenshotEPKvmNS0_9ImageSizeENS0_17AlbumReportOptionE", "save a picture to the album: no album, fails", Result, h_album_Save7,
-          const void *p, size_t n, int size, int report) { (void)p; (void)n; (void)size; (void)report; LOGQ(hle, "album::SaveScreenshot (no album)"); return RES_FAIL; }
-HLE_FORCE("_ZN2nn5album14SaveScreenshotEPKvmNS0_9ImageSizeENS0_16ImageOrientationENS0_17AlbumReportOptionEPKNS_7account3UidEi", "save a picture to the album for some users: no album, fails", Result, h_album_SaveUsers,
+HLE_FORCE("_ZN2nn5album14SaveScreenshotEPKvmNS0_9ImageSizeENS0_17AlbumReportOptionE", "save a picture to the album", Result, h_album_Save7,
+          const void *p, size_t n, int size, int report) { (void)report; return album_save(p, n, size, 0); }
+HLE_FORCE("_ZN2nn5album14SaveScreenshotEPKvmNS0_9ImageSizeENS0_16ImageOrientationENS0_17AlbumReportOptionEPKNS_7account3UidEi", "save a picture to the album for some users", Result, h_album_SaveUsers,
           const void *p, size_t n, int size, int orient, int report, const void *uids, int count) { (void)uids; (void)count; return h_album_Save(p, n, size, orient, report); }
 HLE_FORCE("_ZN2nn5album22SaveAndShareScreenshotEPKvmNS0_9ImageSizeENS0_16ImageOrientationENS0_17AlbumReportOptionERKNS_7account3UidEPKc", "save and share a picture: no album, fails", Result, h_album_Share,
           const void *p, size_t n, int size, int orient, int report, const void *uid, const char *text) { (void)p; (void)n; (void)size; (void)orient; (void)report; (void)uid; (void)text; return RES_FAIL; }
@@ -281,6 +310,9 @@ HLE_FORCE("_ZN2nn5album21GetSharePostedLastUrlEPcmRKNS0_7ShareIdE", "URL of the 
     (void)id; if (url && n) url[0] = 0; return RES_FAIL; }
 HLE_FORCE("_ZN2nn5album14ShowAlbumFilesEv", "album applet: not shown", Result, h_album_Show, void) { return RES_FAIL; }
 // Pokémon Legends: Z-A (SDK 19): a screenshot of the current frame, taken by the capture service
-HLE_FORCE("_ZN2nn5album21SaveCurrentScreenshotENS0_17AlbumReportOptionE", "screenshot of the current frame (capsrv): no album, fails", Result, h_album_SaveCur, int report) { (void)report; LOGQ(hle, "album::SaveCurrentScreenshot (no album)"); return RES_FAIL; }
+HLE_FORCE("_ZN2nn5album21SaveCurrentScreenshotENS0_17AlbumReportOptionE", "screenshot of the current frame (capsrv): the next presented one, to the same folder", Result, h_album_SaveCur, int report) {
+    (void)report; char path[1100]; if (!album_path(path, sizeof path)) return RES_FAIL;
+    dm_gfx_shot_at(1, path); LOG("album: the current picture goes to %s", path); return RES_OK;
+}
 
 HLE_FORCE("_ZN2nn4bcat25MountDeliveryCacheStorageENS_13ApplicationIdE", "mount another application's delivery cache: no delivery data, fails", Result, h_bcat_MountApp, uint64_t app) { (void)app; return RES_FAIL; }

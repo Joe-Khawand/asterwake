@@ -350,7 +350,7 @@ int vka_png_rgb(const char *path, const uint8_t *rgb, int w, int h) {
             static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}; fwrite(sig, 1, 8, f);
             uint8_t ih[13]; put32(ih, (uint32_t)w); put32(ih + 4, (uint32_t)h); ih[8] = 8; ih[9] = 2; ih[10] = ih[11] = ih[12] = 0;
             chunk(f, "IHDR", ih, 13); chunk(f, "IDAT", z, (uint32_t)zn); chunk(f, "IEND", NULL, 0);
-            fclose(f); chmod(path, 0644); ok = 1;
+            ok = !ferror(f); if (fclose(f)) ok = 0; chmod(path, 0644);
         }
     }
     free(flt); free(z); return ok;

@@ -1,7 +1,7 @@
 // Touchscreen: the front end pushes the whole set of touch points (dm_touch_set, front.h), and the game reads them every frame through nn::hid::GetTouchScreenState(s) (hle_hid.c → touch_states).
-// How the game reads (main 0x1b65260): it clears 16 states, asks for 16, and looks only at state 0 -- the touch count and each touch point's finger_id / x / y; the panel coordinate system is 1280x720
+// How the game reads (main 0x1b65260): it clears 16 states, asks for 16, and looks only at state 0 -- the touch count and each touch point's finger_id / x / y; the panel coordinate system is 1280x720 on a Switch 1
 // (it writes the constant 0x2d0_00000500 = 720 << 32 | 1280 in the same function). Therefore:
-//   · front-end normalized coordinates [0,1) (origin at the top left of the output picture) → x = nx·1280, y = ny·720, clamped to [0,1279] / [0,719];
+//   · front-end normalized coordinates [0,1) (origin at the top left of the output picture) → x = nx·1280, y = ny·720, clamped to [0,1279] / [0,719] (or the game's own range, touch_range);
 //   · short-press latch: the game only looks at the newest state, so a finger pressed and lifted between two reads would be lost entirely without a latch -- in this table every finger is first reported once as Start,
 //     and is released only after being reported once more as End after lifting (pressed and lifted between two reads = Start in this report, End in the next).
 // TouchState (0x28 bytes, = libnx HidTouchState): +0 delta_time (ns, i64), +8 attributes (bit0 Start / bit1 End), +0xc finger_id,
@@ -16,6 +16,14 @@ static struct { int st, reported, again; float x, y, ax, ay; } g_f[16];   // aga
 static struct { int down, pend; float x, y; } g_gf[16];   // the gesture recognizer's own view of the fingers; pend: pressed since its last sample (a press and lift between two samples still counts once)
 static pthread_mutex_t g_tl = PTHREAD_MUTEX_INITIALIZER;
 static int64_t g_tsamp; static uint64_t g_tlast_ns;
+// The ranges the game gets its coordinates in: what it asked for as it started the touch screen or the gestures (hle_hid.c), else its console's own size
+static int g_tw = 1280, g_tht = 720, g_gestw = 1280, g_gesth = 720;
+void touch_range(int gestures, int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    pthread_mutex_lock(&g_tl);
+    if (gestures) { g_gestw = w; g_gesth = h; } else { g_tw = w; g_tht = h; }
+    pthread_mutex_unlock(&g_tl);
+}
 
 static void touch_apply(const dm_touch *t, int n) {
     pthread_mutex_lock(&g_tl);
@@ -70,7 +78,7 @@ static void touch_take(uint64_t now_ns, int on) {   // one complete sample; the 
         uint32_t attr = 0;
         if (!g_f[id].reported) { attr |= 1; g_f[id].reported = 1; }          // Start (reported for the first time this time)
         else if (g_f[id].st == F_LIFTED) attr |= 2;                         // End (Start already reported, already lifted)
-        s->p[s->n++] = (touch_point){dt, attr, id, clampi(g_f[id].x, 1279), clampi(g_f[id].y, 719), 30, 30, 0, 0};
+        s->p[s->n++] = (touch_point){dt, attr, id, clampi(g_f[id].x, g_tw - 1), clampi(g_f[id].y, g_tht - 1), 30, 30, 0, 0};
         if (attr & 2) {                                                      // End has been reported: release; if the same id was pressed again in the meantime, turn it into a new press
             if (g_f[id].again) { g_f[id].st = F_DOWN; g_f[id].reported = 0; g_f[id].again = 0; g_f[id].x = g_f[id].ax; g_f[id].y = g_f[id].ay; }
             else g_f[id].st = F_EMPTY;
@@ -197,7 +205,13 @@ int gesture_fill(void *out, int n, uint64_t now_ns) {
     pthread_mutex_lock(&g_tl);
     gesture_sample(now_ns);
     int k = g_gw < 16 ? (int)g_gw : 16; if (k > n) k = n;
-    for (int i = 0; i < k; i++) memcpy((uint8_t *)out + 0x60 * (size_t)i, &g_gr[(g_gw - 1 - (uint64_t)i) % 16], 0x60);
+    for (int i = 0; i < k; i++) {   // recognized on 1280x720, whose distances the rules above are in; handed out in the game's range
+        gesture_state s = g_gr[(g_gw - 1 - (uint64_t)i) % 16];
+        s.x = s.x * g_gestw / 1280; s.y = s.y * g_gesth / 720; s.dx = s.dx * g_gestw / 1280; s.dy = s.dy * g_gesth / 720;
+        s.vx *= (float)g_gestw / 1280; s.vy *= (float)g_gesth / 720;
+        for (int p = 0; p < s.npt; p++) { s.pt[p][0] = s.pt[p][0] * g_gestw / 1280; s.pt[p][1] = s.pt[p][1] * g_gesth / 720; }
+        memcpy((uint8_t *)out + 0x60 * (size_t)i, &s, sizeof s);
+    }
     pthread_mutex_unlock(&g_tl);
     return k;
 }

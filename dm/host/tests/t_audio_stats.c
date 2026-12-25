@@ -40,6 +40,7 @@ __thread _Atomic int dm_host_work;
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; } // No guest address space: the real big-stack entry keeps the calling host stack.
 uint64_t g_t0_ns; uint64_t now_ns(void) { return 0; }
 static void *key, *value;
+int dm_sdk_ounce(void) { return 0; }
 void *objmap_get(const void *k) { return k == key ? value : NULL; }
 void objmap_put(const void *k, void *v) { key = (void *)k; value = v; }
 void *objmap_del(const void *k) { void *v = objmap_get(k); key = value = NULL; return v; }

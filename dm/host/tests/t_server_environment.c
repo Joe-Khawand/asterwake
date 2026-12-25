@@ -1,5 +1,8 @@
 // Server environment queries offline (hle_offline.c, from PR #1199): the takeovers are looked up by their mangled names in the real swforce registrations, so a missing or misspelled
 // one fails, as it would fall through to the SDK's nsd client and abort on a host that serves no nsd service
+#include <stdint.h>
+#define ALBUM_TEST
+int vka_png_rgb(const char *path, const uint8_t *rgb, int w, int h);
 #include "../hle_offline.c"
 #include <mach-o/getsect.h>
 
@@ -36,7 +39,25 @@ static void *hook(const char *name) {
     CHECK(count == 1 && fn, name);
     return count == 1 ? fn : NULL;
 }
+static int png_w, png_h, shots; static uint8_t png_px[6]; static char png_path[1100];
+int vka_png_rgb(const char *path, const uint8_t *rgb, int w, int h) { snprintf(png_path, sizeof png_path, "%s", path); png_w = w; png_h = h; memcpy(png_px, rgb, 6); return 1; }
+void dm_gfx_shot_at(long k, const char *path) { (void)k; (void)path; shots++; }
+static void album_and_pages(void) {
+    char d[] = "/tmp/t_album_XXXXXX", a[64], first[1100]; CHECK(mkdtemp(d), "a folder"); snprintf(a, sizeof a, "%s/save/", d); setenv("DM_SAVE", a, 1); mkdir(a, 0755);
+    size_t n = 1920 * 1080 * 4; uint8_t *px = malloc(n); for (size_t i = 0; i < n; i++) px[i] = (uint8_t)(i % 251);
+    CHECK(h_album_Save(px, 1280 * 720 * 4, 0, 0, 1) == RES_OK && png_w == 1280 && png_h == 720 && !memcmp(png_px, "\0\1\2\4\5\6", 6), "a 1280x720 picture, without its alpha");
+    CHECK(strstr(png_path, "/save_album/"), "beside the save, not in it"); strcpy(first, png_path);
+    CHECK(h_album_Save7(px, n, 1, 0) == RES_OK && png_w == 1920 && png_h == 1080 && strcmp(first, png_path), "a 1920x1080 picture under a name of its own");
+    png_w = 0; CHECK(h_album_Save(px, n - 1, 1, 0, 0) != RES_OK && h_album_Save(px, n, 2, 0, 0) != RES_OK && !png_w, "a short buffer or an unknown size saves nothing");
+    CHECK(h_album_SaveCur(0) == RES_OK && shots == 1, "the current picture");
+    free(px); snprintf(a, sizeof a, "%s/save_album", d); rmdir(a); snprintf(a, sizeof a, "%s/save", d); rmdir(a); rmdir(d);
+    uint8_t rv[0x1018]; memset(rv, 0xa5, sizeof rv); int before = unexpected;
+    CHECK(h_web_Offline(rv, NULL) == RES_OK && *(uint32_t *)rv == 1 && !rv[8] && !*(uint64_t *)(rv + 0x1008) && rv[0x1010] == 0xa5, "the game's own page: closed with B, no last URL");
+    CHECK(unexpected == before + 2, "it opens and closes its applet"); unexpected = before;
+    CHECK(h_web_Page(rv, NULL) == 0x2d2, "a page of the internet: no result");
+}
 int main(void) {
+    album_and_pages();
     int (*type)(void) = hook("_ZN2nn3nsd35GetApplicationServerEnvironmentTypeEv");
     void (*identifier)(char *) = hook("_ZN2nn3nsd24GetEnvironmentIdentifierEPNS0_21EnvironmentIdentifierE");
     if (type && identifier) {
