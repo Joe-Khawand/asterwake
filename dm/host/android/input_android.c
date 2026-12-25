@@ -368,6 +368,21 @@ int android_user_select(const char *const *names, const int *offered, int n, int
     return r;
 }
 
+// ---- The game's own web pages: the launcher's viewer (front_web_page), the input held around it as for the user selector ----
+static nxhost_web_page_fn _Atomic g_wp_fn; static void *_Atomic g_wp_ctx;
+void nxhost_web_page_callback(nxhost_web_page_fn fn, void *ctx) { atomic_store(&g_wp_ctx, ctx); atomic_store(&g_wp_fn, fn); }
+int android_web_page(int kind, const char *path, int link_ends, char *url, int url_cap) {
+    nxhost_web_page_fn fn = atomic_load(&g_wp_fn);
+    if (!fn) return -1;
+    input_hold(1);
+    int native = ui_native_wait();
+    if (native) dm_thread_native_wait(1);
+    int r = fn(atomic_load(&g_wp_ctx), kind, path, link_ends, url, url_cap);
+    if (native) dm_thread_native_wait(0);
+    input_hold(0);
+    return r;
+}
+
 // ---- Messages over the game (front_message, front_save_failed) ----
 static nxhost_message_fn _Atomic g_msg_fn; static void *_Atomic g_msg_ctx;
 void nxhost_message_callback(nxhost_message_fn fn, void *ctx) { atomic_store(&g_msg_ctx, ctx); atomic_store(&g_msg_fn, fn); }

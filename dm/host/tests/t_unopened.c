@@ -5,6 +5,7 @@ void hle_bind_system_event(void *ev, int autoclear) { (void)autoclear; g_bound =
 void hle_signal_system_event(void *ev) { if (ev == g_bound) g_signalled = ev; }
 static int g_sk_err; void dm_sk_seterr(int e) { g_sk_err = e; }
 static int g_applets, g_entered; void dm_applet_enter(const char *n) { (void)n; g_applets++; g_entered++; } void dm_applet_leave(void) { g_applets--; }
+static const void *g_page_arg; Result dm_web_page(void *rv, const void *arg, const char *call) { (void)call; g_page_arg = arg; return WEB_CLOSED(rv); }
 static int checks, fails;
 #define CHECK(c, s) do { checks++; if (!(c)) { fails++; printf("✗ %s\n", s); } } while (0)
 int main(void) {
@@ -25,7 +26,7 @@ int main(void) {
     got = 9; CHECK(h_un_sslHandshakeCerts(NULL, &got, &certs) != RES_OK && !got && !certs, "no handshake, no certificates");
     CHECK(!h_un_skHostCancel() && g_sk_err == 50 && !h_un_skCancelHandle() && h_un_skCancel() == -1, "a look-up that can be cancelled: the network is down");
     char url[8] = "x"; CHECK(h_un_friendsImageUrl(NULL, url) == RES_OK && !*url, "a profile picture has no address");
-    static uint8_t page[0x1010]; memset(page, 7, sizeof page); CHECK(h_un_webOfflineGen0(page) == RES_OK && page[0] == 1 && !page[8] && !page[0x1008], "a Switch 1 web page is closed as with B");
+    static uint8_t page[0x1010]; memset(page, 7, sizeof page); CHECK(h_un_webOfflineGen0(page, page) == RES_OK && g_page_arg == page && page[0] == 1 && !page[8] && !page[0x1008], "a Switch 1 web page is closed as with B");
     memset(page, 7, sizeof page); CHECK(h_un_webSystemData(page) == RES_OK && page[0] == 1 && !page[8] && !page[0x1008], "a page from the console's own data is closed as with B");
     memset(page, 7, sizeof page); CHECK(h_un_webCalibration(page) == RES_OK && page[0] == 1 && !page[8] && !page[0x1008], "a calibration page is closed as with B");
     n = 77; CHECK(h_un_nfcList(NULL, &n) != RES_OK && !n && h_un_nfcStart() != RES_OK, "no NFC reader");

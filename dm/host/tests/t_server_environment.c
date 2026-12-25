@@ -42,6 +42,24 @@ static void *hook(const char *name) {
 static int png_w, png_h, shots; static uint8_t png_px[6]; static char png_path[1100];
 int vka_png_rgb(const char *path, const uint8_t *rgb, int w, int h) { snprintf(png_path, sizeof png_path, "%s", path); png_w = w; png_h = h; memcpy(png_px, rgb, 6); return 1; }
 void dm_gfx_shot_at(long k, const char *path) { (void)k; (void)path; shots++; }
+static int page_kind, page_ends, page_reason; static char page_path[0xC01];
+int front_web_page(int kind, const char *path, int link_ends, char *url, int cap) { page_kind = kind; page_ends = link_ends; strcpy(page_path, path); if (page_reason == 3) snprintf(url, (size_t)cap, "http://localhost/x"); return page_reason; }
+static unsigned tlv(uint8_t *a, unsigned at, int type, const void *d, int n) {
+    uint16_t count, t = (uint16_t)type, z = (uint16_t)n; memcpy(&count, a, 2); count++; memcpy(a, &count, 2);
+    memcpy(a + at, &t, 2); memcpy(a + at + 2, &z, 2); memcpy(a + at + 8, d, (size_t)n); return at + 8 + (unsigned)n;
+}
+static void own_pages(void) {   // the argument as the library writes it: the path is a field of 0xC00 bytes
+    static uint8_t arg[0x2000], rv[0x1018]; char path[0xC00] = "a.htdocs/index.html?p=1"; uint32_t kind = 2; int before = unexpected; uint64_t len;
+    unsigned at = tlv(arg, tlv(arg, 8, 7, &kind, 4), 6, path, sizeof path);
+    page_reason = 0; rv[0x1010] = 0xa5;
+    CHECK(h_web_Offline(rv, arg) == RES_OK && !rv[0] && page_kind == 2 && page_ends && !strcmp(page_path, path) && rv[0x1010] == 0xa5, "the page the game names is shown, X closes it");
+    page_reason = 3; h_web_Offline(rv, arg); memcpy(&len, rv + 0x1008, 8);
+    CHECK(rv[0] == 3 && !strcmp((char *)rv + 8, "http://localhost/x") && len == 19, "a link to localhost: its address, counted with its end");
+    tlv(arg, at, 4, path, 0x400); page_reason = 1; h_web_Offline(rv, arg); CHECK(!page_ends && rv[0] == 1 && !rv[8], "a callbackable address keeps the page open");
+    page_reason = -1; CHECK(h_web_Offline(rv, arg) == RES_OK && rv[0] == 1, "no page here: closed as with B");
+    page_kind = 9; arg[14] = arg[15] = 0; memset(arg + 10, 0xff, 2); CHECK(h_web_Offline(rv, arg) == RES_OK && rv[0] == 1 && page_kind == 9, "a broken argument is not followed");
+    unexpected = before;
+}
 static void album_and_pages(void) {
     char d[] = "/tmp/t_album_XXXXXX", a[64], first[1100]; CHECK(mkdtemp(d), "a folder"); snprintf(a, sizeof a, "%s/save/", d); setenv("DM_SAVE", a, 1); mkdir(a, 0755);
     size_t n = 1920 * 1080 * 4; uint8_t *px = malloc(n); for (size_t i = 0; i < n; i++) px[i] = (uint8_t)(i % 251);
@@ -57,6 +75,7 @@ static void album_and_pages(void) {
     CHECK(h_web_Page(rv, NULL) == 0x2d2, "a page of the internet: no result");
 }
 int main(void) {
+    own_pages(); page_reason = -1;
     album_and_pages();
     int (*type)(void) = hook("_ZN2nn3nsd35GetApplicationServerEnvironmentTypeEv");
     void (*identifier)(char *) = hook("_ZN2nn3nsd24GetEnvironmentIdentifierEPNS0_21EnvironmentIdentifierE");

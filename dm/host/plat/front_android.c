@@ -19,6 +19,8 @@ extern int g_swkbd_min_chars;   // hle_swkbd.c: this input's minimum length from
 int front_text_input(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, char *out, int out_cap) {
     return android_text_input(title, sub, guide, initial, max_chars, g_swkbd_min_chars > 0 ? g_swkbd_min_chars : 0, out, out_cap);
 }
+// The game's own web pages (front.h): the launcher's viewer (input_android.c, GameActivity's WebPage)
+int front_web_page(int kind, const char *path, int link_ends, char *url, int url_cap) { return android_web_page(kind, path, link_ends, url, url_cap); }
 // User selector (front.h): the launcher's picker over the game (input_android.c, GameActivity's UserPicker); -2 without its callback (the host takes the preselected user)
 int front_user_select(const char *const *names, const int *offered, int n, int def) { return android_user_select(names, offered, n, def); }
 // Controller applet (front.h): the launcher's join screen over the game (input_android.c, GameActivity's CtrlScreen); -2 without its callback (the host answers at once)

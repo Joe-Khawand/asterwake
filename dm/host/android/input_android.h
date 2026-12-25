@@ -81,6 +81,10 @@ int android_text_input(const char *title, const char *sub, const char *guide, co
 typedef int (*nxhost_user_select_fn)(void *ctx, const char *const *names, const int *offered, int n, int def);
 NXHOST_API void nxhost_user_select_callback(nxhost_user_select_fn fn, void *ctx);
 int android_user_select(const char *const *names, const int *offered, int n, int def);   // host-internal (front_android.c): -2 without a callback
+// The game's own web pages (nn::web::ShowOfflineHtmlPage): fn shows the page over the game and returns once it is closed, as front_web_page says (front.h); -1 when it cannot
+typedef int (*nxhost_web_page_fn)(void *ctx, int kind, const char *path, int link_ends, char *url, int url_cap);
+NXHOST_API void nxhost_web_page_callback(nxhost_web_page_fn fn, void *ctx);
+int android_web_page(int kind, const char *path, int link_ends, char *url, int url_cap);   // host-internal (front_android.c)
 // Messages over the game, called from a guest thread. NXHOST_MESSAGE_ERROR: the game's error applet, title its code and text its own message (UTF-8, either may be empty); fn returns
 // once the player has closed it, and the input is held as for text. The two save kinds: a save was not written, the storage full or another reason; title and text are empty, and fn
 // returns at once. Without a callback nothing is shown

@@ -81,6 +81,7 @@ void nxhost_fps_hold60_set(int on);   // hle_fpslock.c: a steps framework held a
 #pragma weak nxhost_text_input_kind
 #pragma weak nxhost_user_select_callback
 #pragma weak nxhost_message_callback
+#pragma weak nxhost_web_page_callback
 #pragma weak nxhost_ctrl_callback
 #pragma weak nxhost_program_callback
 void nxhost_program_callback(int (*fn)(void *ctx, int index, const void *param, size_t n, const char *users), void *ctx);   // hle_oe.c
@@ -291,6 +292,39 @@ static void user_select_setup(JNIEnv *env) {
     nxhost_user_select_callback(user_select, NULL);
 }
 
+// ---- The game's own web pages (nxhost_web_page_callback): WebPage.ask returns once the page is closed, its reason and the last address; called as the input box is ----
+static jclass g_wp_class; static jmethodID g_wp_ask;
+typedef struct { int kind, link_ends, url_cap, reason; const char *path; char *url; } page_req;
+static void *web_page_thread(void *p) {
+    page_req *q = p; JNIEnv *env = NULL; JavaVMAttachArgs a = {JNI_VERSION_1_6, "nxwebpage", NULL};
+    if ((*g_vm)->AttachCurrentThread(g_vm, &env, &a) != JNI_OK) { fprintf(stderr, "[RED] [nxlaunch] web page: cannot attach to the VM: not shown\n"); return NULL; }
+    jbyteArray r = (*env)->CallStaticObjectMethod(env, g_wp_class, g_wp_ask, (jint)q->kind, jbytes(env, q->path), (jboolean)(q->link_ends != 0));
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] web page: WebPage.ask threw: not shown\n"); r = NULL; }
+    jsize n = r ? (*env)->GetArrayLength(env, r) : 0;   // the reason, then the address in UTF-8
+    if (n > 0 && q->url_cap > 0) {
+        jbyte why; (*env)->GetByteArrayRegion(env, r, 0, 1, &why);
+        if (--n > q->url_cap - 1) n = q->url_cap - 1;
+        (*env)->GetByteArrayRegion(env, r, 1, n, (jbyte *)q->url); q->url[n] = 0; q->reason = why;
+    }
+    (*g_vm)->DetachCurrentThread(g_vm);
+    return NULL;
+}
+static int web_page(void *ctx, int kind, const char *path, int link_ends, char *url, int url_cap) {
+    (void)ctx; page_req q = {kind, link_ends, url_cap, -1, path, url};
+    pthread_t t; int e = pthread_create(&t, NULL, web_page_thread, &q);
+    if (e) { fprintf(stderr, "[RED] [nxlaunch] web page: cannot start its thread: %s: not shown\n", strerror(e)); return -1; }
+    pthread_join(t, NULL);
+    return q.reason;
+}
+static void web_page_setup(JNIEnv *env) {
+    if (!nxhost_web_page_callback) return;
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/WebPage");
+    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "(I[BZ)[B") : NULL;
+    if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] web page: no WebPage.ask: pages are closed at once\n"); return; }
+    g_wp_class = (*env)->NewGlobalRef(env, k); g_wp_ask = m;
+    nxhost_web_page_callback(web_page, NULL);
+}
+
 // ---- Messages over the game (nxhost_message_callback): GameMessage.show returns when the player has closed a game's error, at once for a save notice; called as the input box is ----
 static jclass g_gm_class; static jmethodID g_gm_show;
 typedef struct { int kind; const char *title, *text; } message_req;
@@ -442,6 +476,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
     text_input_setup(env);
     user_select_setup(env);
     message_setup(env);
+    web_page_setup(env);
     ctrl_setup(env);
     program_setup(env);
     return start_host_thread();
