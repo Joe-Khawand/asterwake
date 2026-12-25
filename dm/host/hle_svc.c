@@ -840,9 +840,13 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         regs[0] = 0; regs[1] = (uint64_t)g_heap; return 0;
     }
     case 0x02: case 0x03: { // Permission/attribute stubs must not modify a borrowed source.
-        uint64_t addr = regs[0], size = regs[1];
+        uint64_t addr = regs[0], size = regs[1]; uint32_t w2 = (uint32_t)regs[2], w3 = (uint32_t)regs[3];
+        // Arguments in the kernel's order (Atmosphère kern_svc_memory.cpp). Unknown attribute bits pass: a Switch 2 may define more
+        uint32_t bad = addr & 0xfff ? 0xCC01 : !size || size & 0xfff ? 0xCA01 : size > UINT64_MAX - addr ? 0xD401
+                     : num == 0x02 ? (w2 == 0 || w2 == 1 || w2 == 3 ? 0 : 0xD801) : (w2 | w3) != w2 ? 0xE801 : 0;
+        if (bad) { static _Atomic int nl; if (atomic_fetch_add(&nl, 1) < 8) LOG("SetMemory%s refused as Horizon does (%#x): %#llx +%#llx, %#x %#x", num == 2 ? "Permission" : "Attribute", bad, (unsigned long long)addr, (unsigned long long)size, w2, w3); regs[0] = bad; return 0; }
         pthread_mutex_lock(&g_map_lock);
-        int busy = size > UINT64_MAX - addr || (size && map_source_busy(addr, size));
+        int busy = map_source_busy(addr, size);
         pthread_mutex_unlock(&g_map_lock);
         regs[0] = busy ? 0xD401 : 0; return 0;
     }

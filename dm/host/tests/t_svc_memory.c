@@ -672,6 +672,11 @@ static void physical_arguments(void) {
     const struct { uint64_t a, n, want; } k[] = {{alias + 1, 0x1000, 0xCC01}, {alias + 1, 0, 0xCC01}, {alias, 0, 0xCA01}, {alias, 0x1001, 0xCA01}, {alias - 0x1000, 0x1000, 0xDC01}, {alias, UINT64_MAX & ~0xfffull, 0xDC01}, {heap, 0x1000, 0xDC01}};
     for (unsigned i = 0; i < sizeof k / sizeof *k; i++) for (int s = 0x2C; s <= 0x2D; s++) { uint64_t r[31] = {k[i].a, k[i].n}; svc_dispatch(s, r, 0); assert(r[0] == k[i].want); }
 }
+static void permission_arguments(void) {   // SetMemoryPermission(address, size, permission) and SetMemoryAttribute(address, size, mask, value)
+    const struct { int svc; uint64_t a, n, x, y, want; } k[] = {{2, alias, 0x1000, 3, 0, 0}, {2, alias, 0x1000, 0, 0, 0}, {2, alias + 1, 0, 3, 0, 0xCC01}, {2, alias, 0, 3, 0, 0xCA01}, {2, alias, 0x1001, 3, 0, 0xCA01},
+        {2, alias, UINT64_MAX & ~0xfffull, 3, 0, 0xD401}, {2, alias, 0x1000, 2, 0, 0xD801}, {2, alias, 0x1000, 5, 0, 0xD801}, {3, alias, 0x1000, 8, 8, 0}, {3, alias, 0x1000, 8, 0, 0}, {3, alias, 0x1000, 0, 8, 0xE801}, {3, alias + 8, 0x1000, 8, 8, 0xCC01}};
+    for (unsigned i = 0; i < sizeof k / sizeof *k; i++) { uint64_t r[31] = {k[i].a, k[i].n, k[i].x, k[i].y}; svc_dispatch(k[i].svc, r, 0); assert(r[0] == k[i].want); }
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--heap-probe")) {
         mem_init();
@@ -690,7 +695,7 @@ int main(int argc, char **argv) {
     assert(STACK_REGION ? stack == heap + info(I_HeapSize) && info(I_StackSize) == STACK_REGION && info(I_AslrSize) == RESERVE + STACK_REGION
                         : stack == alias + DM_GAME_MEM_ALIAS && info(I_StackSize) == DM_GAME_MEM_STACK && info(I_AslrSize) == RESERVE);
     lazy_commit(); alias_lifecycle(); ownership(); unmap_gives_pages_back(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
-    guest_helper(); read_mapped_race(); address_space_walk(); physical_arguments();
+    guest_helper(); read_mapped_race(); address_space_walk(); physical_arguments(); permission_arguments();
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
     else reported_lower();
     ask_back();
