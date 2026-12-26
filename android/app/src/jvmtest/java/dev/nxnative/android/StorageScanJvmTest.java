@@ -104,6 +104,10 @@ public final class StorageScanJvmTest {
         put(new File(files, "gpu_drivers/foo/meta.json"), "{}");
         File repFoo = put(new File(files, "gpu_drivers/.replaced-foo/meta.json"), "{}").getParentFile();
         File repBar = put(new File(files, "gpu_drivers/.replaced-bar/meta.json"), "{}").getParentFile();
+        put(new File(files, "gpu_drivers/blocked"), "unrelated");
+        File blocked = put(new File(files, "gpu_drivers/.replaced-blocked/meta.json"), "{}").getParentFile();
+        put(new File(files, "gpu_drivers/empty/meta.json"), "");
+        File emptyDriver = put(new File(files, "gpu_drivers/.replaced-empty/meta.json"), "{}").getParentFile();
         File packTmp = put(new File(files, "pack/0123456789abcdef.tmp/x"), "t").getParentFile();
         File packCur = put(new File(files, "pack/0123456789abcdef/x"), "t").getParentFile();
         File upOld = put(new File(cache, "updates/old.apk"), "apk"), upKeep = put(new File(cache, "updates/keep.apk"), "apk2");
@@ -151,6 +155,8 @@ public final class StorageScanJvmTest {
         check(kind(l, tempA) == StorageScan.Kind.GAME_TEMP && !listed(l, cacheA) && !listed(l, new File(ext, "temp/" + D)), "temp: not cache storage, not a folder holding a save");
         check(!listed(l, root), "never the host's root folder");
         check(kind(l, inst) == StorageScan.Kind.UNFINISHED && kind(l, repFoo) == StorageScan.Kind.UNFINISHED && !listed(l, repBar), "driver leftovers");
+        check(!listed(l, blocked), "a blocked driver rollback is still needed");
+        check(!listed(l, emptyDriver), "an empty metadata file is no replacement");
         check(kind(l, packTmp) == StorageScan.Kind.UNFINISHED && !listed(l, packCur), "the packer's stopped unpack");
         check(kind(l, upOld) == StorageScan.Kind.DOWNLOADS && !listed(l, upKeep) && kind(l, drvZip) == StorageScan.Kind.DOWNLOADS, "downloads");
         check(kind(l, fb) == StorageScan.Kind.FILEBACK && !listed(l, other), "RAM saver files; nothing unknown");

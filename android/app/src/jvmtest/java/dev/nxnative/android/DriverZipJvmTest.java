@@ -151,6 +151,37 @@ public final class DriverZipJvmTest {
         DriverZip.deleteTree(new File(root, "Other"));
         unchanged(root, "after recover");
 
+        File old = new File(root, DriverZip.REPLACED + d.getName());
+        check(d.renameTo(old), "stopped after moving the selected driver aside");
+        Files.createSymbolicLink(d.toPath(), new File(t, "missing").toPath());
+        DriverZip.recover(root);
+        check(old.isDirectory(), "failed recovery deleted the selected driver");
+        refused(root, good, "retry while the old name is blocked");
+        check(read(new File(old, "libvulkan_freedreno.so")).equals("v32 lib") && Files.isSymbolicLink(d.toPath()), "retry kept both");
+        Files.delete(d.toPath());
+        Files.writeString(d.toPath(), "unrelated");
+        refused(root, good, "retry with an occupied name");
+        check(read(d).equals("unrelated") && old.isDirectory(), "unrelated file kept");
+        Files.delete(d.toPath());
+        File meta = new File(d, "meta.json");
+        check(d.mkdir() && meta.createNewFile(), "empty metadata after an interrupted replacement");
+        DriverZip.recover(root);
+        check(old.isDirectory(), "empty metadata is no replacement");
+        Files.delete(meta.toPath());
+        Files.createSymbolicLink(meta.toPath(), new File(old, "meta.json").toPath());
+        DriverZip.recover(root);
+        check(old.isDirectory(), "linked metadata is no replacement");
+        Files.delete(meta.toPath());
+        Files.delete(d.toPath());
+        DriverZip.recover(root);
+        unchanged(root, "recovered after a failed rollback");
+        File game = new File(t, "other/game.nup");
+        check(game.getParentFile().mkdir() && old.mkdir(), "stopped during cleanup");
+        Files.writeString(game.toPath(), "game");
+        Files.createSymbolicLink(new File(old, "link").toPath(), game.getParentFile().toPath());
+        DriverZip.recover(root);
+        check(game.isFile() && read(game).equals("game"), "rollback cleanup followed a link");
+
         // a good zip of the same name replaces it, with nothing left beside it
         d = install(root, good, "fallback");
         check(d.getName().equals("Turnip_v32") && read(new File(d, "libvulkan_freedreno.so")).equals("v33 lib"), "replaced by the new version");
