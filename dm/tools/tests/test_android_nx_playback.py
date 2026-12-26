@@ -315,6 +315,8 @@ class NxPlayback {
     static class SaveStore { static String sha256(File f) throws IOException { return Files.readString(f.toPath()); } }
     static class Nup {
         static String EXT = ".nup";
+        static File picked;
+        static boolean picked(File f) { return f.equals(picked); }
         static Nup open(File f) throws IOException { if (!f.isFile()) throw new IOException(); return new Nup(); }
         Object base() { return this; }
     }
@@ -357,6 +359,30 @@ class NxPlayback {
         catch (IOException expected) {}
     }
     static boolean holds(File f, String s) throws IOException { return f.isFile() && Files.readString(f.toPath()).equals(s); }
+    static void reuseAfterStop(Context c, Game g, File nup, File work, Conversion mode) throws IOException {
+        g.gameDir = nup.getPath();
+        File nx = local(c, UUID.randomUUID() + ".nx"), staged = index(new File(work, "game.nx"));
+        Files.writeString(nup.toPath(), "original");
+        Files.writeString(nx.toPath(), "archive");
+        data = new JSONObject().put("local", nx.getName()).put("enabled", true);
+        Action keep = () -> publish(c, g, mode, work, "original", nx.getName());
+        Files.writeString(staged.toPath(), "manifest");
+        left = 1; // stop between the index move and the selection write
+        try { keep.run(); throw new AssertionError("no stop"); } catch (Killed expected) {}
+        left = -1;
+        Files.deleteIfExists(staged.toPath()); // startup clears scratch
+        assert holds(nup, "original") && holds(nx, "archive");
+        assert !only(read(c, g.titleId, nup)) || holds(index(nx), "manifest") : mode + " selected without an index";
+        Files.writeString(index(nx).toPath(), "older"); // left by a stopped try of another version of the app
+        Files.writeString(staged.toPath(), "manifest");
+        keep.run();
+        assert only(read(c, g.titleId, nup)) && holds(index(nx), "manifest");
+        assert mode == Conversion.KEEP ? !nup.exists() : holds(nup, "original");
+        Files.deleteIfExists(staged.toPath());
+        Files.delete(index(nx).toPath());
+        Files.delete(nx.toPath());
+        data = null;
+    }
     /** Stopped before every change in turn: one whole copy of the game is always there and used, and the next try finishes */
     static void killedAnywhere(Context c, Game g, File nup, File scratch, boolean restore) throws IOException {
         File nx = new File(scratch, "game.nx"), rebuilt = new File(scratch, "game.nup");
@@ -406,6 +432,8 @@ class NxPlayback {
         work.mkdir();
         killedAnywhere(c, g, own, work, true);
         killedAnywhere(c, g, own, work, false);
+        reuseAfterStop(c, g, own, work, Conversion.KEEP);
+        reuseAfterStop(c, g, new File(root, "external.nup"), work, Conversion.VERIFY_EXTERNAL);
         Files.deleteIfExists(own.toPath());
         File nup = new File(CopyPlan.games(root), "title.nup");
         g.gameDir = nup.getPath();
@@ -502,6 +530,25 @@ class NxPlayback {
         assert publish(c,g,Conversion.USE_ORIGINAL,scratch,null,kept.getName()) == "archive".length();
         assert !index(kept).exists();
         assert !kept.exists() && data == null && Files.readString(outside.toPath()).equals("original");
+
+        // A document selected with the picker has a stand-in path with no file at that path.
+        Nup.picked = new File(root, "picked/0123456789abcdef/external.nup");
+        g.gameDir = Nup.picked.getPath();
+        Files.writeString(nx.toPath(), "archive");
+        left = 1; // the selection was written, the new archive has not moved
+        try { publish(c,g,Conversion.EXTERNAL,scratch,null,""); throw new AssertionError("no stop"); }
+        catch (Killed expected) {}
+        left = -1;
+        Files.deleteIfExists(nx.toPath());
+        assert read(c,g.titleId,Nup.picked) == null : "picked game selected a missing archive";
+        Files.writeString(kept.toPath(), "archive");
+        data = new JSONObject().put("local", kept.getName()).put("enabled", true).put("standalone", "verified");
+        assert only(read(c,g.titleId,Nup.picked));
+        left = 1; // returning to the document, just after removing the archive
+        try { publish(c,g,Conversion.USE_ORIGINAL,scratch,null,kept.getName()); throw new AssertionError("no stop"); }
+        catch (Killed expected) {}
+        left = -1;
+        assert read(c,g.titleId,Nup.picked) == null : "picked game still requires a removed archive";
     }
 }
 '''

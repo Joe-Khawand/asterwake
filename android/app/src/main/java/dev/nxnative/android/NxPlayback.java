@@ -43,8 +43,8 @@ final class NxPlayback {
         JSONObject data = stored(c, title, game);
         // A crash before the first NX rename or after the final NX unlink
         // leaves the NUP authoritative. Never depend on a missing archive.
-        if (data != null && data.has("local") && game.isFile() && !local(c, data.optString("local")).exists())
-            return null;
+        if (data != null && data.has("local") && !local(c, data.optString("local")).exists()
+                && (game.isFile() || Nup.picked(game))) return null;
         return data;
     }
 
@@ -379,6 +379,12 @@ final class NxPlayback {
                 return freed;
             }
             long freed = replace ? game.length() - stagedIndex.length() - (reuse ? 0 : archive.length()) : 0;
+            if (reuse) {
+                // This archive is already visible. Its index must be in place before the card can say it stands alone. One left by a stopped try is used by nothing yet: the checked one replaces it.
+                File ready = index(published);
+                Files.move(stagedIndex.toPath(), ready.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                sync(ready.getParentFile());
+            }
             try {
                 // Save the final path first so a killed process cannot strand an unlisted archive.
                 write(c, g.titleId, game, next);
@@ -390,14 +396,12 @@ final class NxPlayback {
                     if (!saved.has("standalone") || !saved.optString("standalone").equals(next.optString("standalone"))
                             || !digest.equals(saved.optString("nupSha256"))
                             || !next.optString("indexSha256").equals(saved.optString("indexSha256"))) throw unavailable();
-                    Files.move(stagedIndex.toPath(), index(published).toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    if (!reuse) Files.move(stagedIndex.toPath(), index(published).toPath(), StandardCopyOption.ATOMIC_MOVE);
                 }
-                // The player may now move the original away: its name, version and icon stay here (records).
-                if (mode == Conversion.VERIFY_EXTERNAL) Files.move(stagedIndex.toPath(), index(published).toPath(), StandardCopyOption.ATOMIC_MOVE);
                 if (!reuse) Files.move(archive.toPath(), published.toPath(), StandardCopyOption.ATOMIC_MOVE);
                 if (replace) {
                     if (!published.isFile() || !index(published).isFile()) throw unavailable();
-                    sync(published.getParentFile());
+                    if (!reuse) sync(published.getParentFile());
                     Files.delete(game.toPath());
                 }
                 return freed;
@@ -405,7 +409,6 @@ final class NxPlayback {
                 if (previous == null) settings(c, g.titleId, game).delete();
                 else write(c, g.titleId, game, previous);
                 if (!reuse) discardLocal(c, next);
-                else if (replace) Files.deleteIfExists(index(published).toPath());
                 throw e;
             }
         }
