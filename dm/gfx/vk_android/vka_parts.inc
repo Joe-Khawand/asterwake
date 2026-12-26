@@ -160,11 +160,16 @@ static VkPipelineCache pt_cache(const ptrec *r) {   // the driver's cache of one
 
 // The shader parts of P that are not made yet, from the store: 1 = both are there (in the part maps, as any other), 0 = not stored, of another state, or damaged; nothing is
 // ever compiled here. frame: on the frame path, where the loads of one 16 ms window stop after 2 ms; the draws past that take the background thread, which loads theirs
+static pthread_once_t g_pt_open = PTHREAD_ONCE_INIT;
+static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gkey *k) {   // sh's pixel part is in the store
+    if (!parts_on()) return 0;
+    pthread_once(&g_pt_open, pt_open_play);
+    const uint32_t slot = g_pt_n && sh[1]->chash ? *pt_find(pt_id(sh, id, k, 1)) : 0; return slot && g_pt[slot - 1].len;
+}
 static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
     static uint64_t window, spent;   // (the frame path is one thread)
     if (!parts_on() || !P->sh[0] || P->sh[2] || P->sh[3] || P->sh[4]) return 0;
-    pthread_once(&once, pt_open_play);
+    pthread_once(&g_pt_open, pt_open_play);
     if (!g_pt_n) return 0;
     const ptrec *r[2] = {0}; int have = gpl_made(G), n = 0;
     for (int i = 0; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {   // (depth only: no pixel shader, its part is the driver's own empty one)
@@ -311,7 +316,7 @@ static int pt_room(void) {   // the store under its size and the disk not nearly
 // pixel shader that no pair names at every start the library's vertex shaders need. The list of pairs then only says which other starts a pixel shader needs. PT_GUESSED pairs exactly are
 // the ones fitting_pairs (shader_split.py) made up where the files name none: they say nothing, so they are left out and every pixel shader gets every start
 static int pt_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return (x > y) - (x < y); }
-enum { PT_GUESSED = 20000, PT_STARTS = 32 };
+enum { PT_GUESSED = 20000 };
 static uint32_t pt_any(ptpair **list, uint32_t n) {
     uint64_t *vs, *fs, at[PT_STARTS] = {0}; uint32_t nvs, nfs = vka_shader_lib_graphics(&vs, &nvs, &fs), most = 0, small = 0, m = n == PT_GUESSED ? 0 : n, starts = 0; uint64_t few = 0;
     if (!nfs || !nvs) { free(vs); free(fs); return n; }

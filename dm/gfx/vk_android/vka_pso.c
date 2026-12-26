@@ -1563,6 +1563,8 @@ static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
 }
 static _Thread_local uint32_t t_part_raw[2];   // the unpacked bytes of the parts this thread's last parts_load took from the store
 static int parts_on(void); static uint64_t parts_bytes(void); static void parts_freed(uint64_t raw); static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame);   // the shader parts made before play (vka_parts.inc)
+static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gkey *k);
+enum { PT_STARTS = 32 };   // places the pixel shader's descriptors may start at (pad_units / VKA_PAD_UNITS), more than any game's
 // The shader parts of G made already (in the map, neither refused nor being made): 1 pre-rasterization, 2 fragment
 static int gpl_made(const gpl_parts *G) {
     int r;
@@ -2024,6 +2026,39 @@ static void la_sweep(void) {   // at most every second, and a few hundred parts 
     }
     atomic_store(&g_pl_parts, g_pl.n);
 }
+static void la_store(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, vka_gkey k) {   // a program's parts from the store
+    pstate *S = calloc(1, sizeof *S); k.exclusive = 0; k.own_pos = 0; k.conservative = 0; k.representative = 0;
+    if (S && pstate_fill(S, sh, lay, &k)) { gpl_parts G; gpl_keys(S, &k, &G); int had = gpl_made(&G); t_part_raw[0] = t_part_raw[1] = 0; if (parts_load(S, &k, &G, 0) || gpl_ready(&G)) atomic_fetch_add(&g_la_stored, 1); parts_note(S, &k, &G); la_hold(&G, had); }
+    pstate_free(S);
+}
+static void la_plain(vka_gkey *k) { memset(k, 0, sizeof *k); k->samples = 1; k->poly_mode = VK_POLYGON_MODE_FILL; k->vin_static = (uint32_t)!V.vin_dyn; k->gl_depth = !vka_depth_zero(); }   // (as vka_parts.inc pt_states)
+// A program of one stage: some games (Kirby Air Riders: about 12,000 programs) bind the vertex and the pixel shader apart, so no program names a pair and none was loaded ahead.
+// With parts that fit every partner (DM_VK_FREE_PARTS) none is needed: a vertex shader's part stands alone, a pixel shader's is loaded beside any vertex shader of each start.
+// One that a recipe or a draw of this run named is left: its pipelines are whole, or its part is there
+static _Atomic(vka_shader *) g_la_at[PT_STARTS];
+static void la_first_start(void) {   // nearly every vertex shader has the first start: one of the library, should no program have named one yet
+    uint64_t *vs, *fs; uint32_t n; if (!vka_shader_lib_graphics(&vs, &n, &fs)) return;
+    for (uint32_t i = 0; i < n && !atomic_load(&g_la_at[1]); i++) { vka_shader *s = vka_shader_by_key(vs[i]); if (s && pad_units(s) == VKA_PAD_UNITS) atomic_store(&g_la_at[1], s); }
+    free(vs); free(fs);
+}
+static void la_alone(vka_shader *sh[VKA_NSTAGE], const uint64_t k5[5]) {
+    pthread_mutex_lock(&g_la_mu);
+    int met = vkla_prog_has(&la_state()->known, k5) || (sh[0] ? vkla_last_get(&la_state()->pre_by_vs, k5[0]) : vkla_last_get(&la_state()->fs_by_fs, k5[1])) != NULL;
+    vkla_prog_add(&la_state()->known, k5);
+    pthread_mutex_unlock(&g_la_mu);
+    if (sh[0]) { uint32_t c = pad_units(sh[0]) / VKA_PAD_UNITS; if (c < PT_STARTS) atomic_store(&g_la_at[c], sh[0]); }
+    if (met) { atomic_fetch_add(&g_la_known, 1); return; }
+    if (la_over_budget()) { atomic_fetch_add(&g_la_budget, 1); return; }
+    static pthread_once_t once = PTHREAD_ONCE_INIT; if (sh[1]) pthread_once(&once, la_first_start);
+    for (int c = sh[0] ? PT_STARTS - 1 : 1; c < PT_STARTS; c++) {
+        vka_shader *q[VKA_NSTAGE] = {sh[0] ? sh[0] : atomic_load(&g_la_at[c]), sh[1]}; vka_layout lay; vka_gkey k;
+        if (!q[0] || !vka_layout_of(q, 0, &lay)) continue;
+        pthread_mutex_lock(&g_la_mu); int donor = vkla_guess(la_state(), q[0]->key, k5[1], (uint32_t)!V.vin_dyn, &k); pthread_mutex_unlock(&g_la_mu);
+        if (!donor) la_plain(&k);
+        if (sh[1] && !parts_has(q, part_layout_of(q, &lay, 1).id, &k)) continue;   // (no vertex shader it is known to be drawn with starts it there)
+        la_store(q, &lay, k);
+    }
+}
 static void la_one(const la_job *j) {
     if (!gpl_on()) { atomic_fetch_add(&g_la_gpl, 1); return; }
     vka_shader *sh[VKA_NSTAGE]; memset(sh, 0, sizeof sh);
@@ -2039,15 +2074,16 @@ static void la_one(const la_job *j) {
         if (st > 4) { atomic_fetch_add(&g_la_other, 1); return; }   // compute, task, mesh: a program whose stages the game's thread could not tell (no NVN2 control section)
         sh[st] = s;
     }
-    if (!sh[0]) { atomic_fetch_add(&g_la_other, 1); return; }
     uint64_t k5[5]; for (int i = 0; i < 5; i++) k5[i] = sh[i] ? sh[i]->key : 0;
+    if (vka_free_parts && !la_compile() && !sh[0] != !sh[1] && !sh[2] && !sh[3] && !sh[4]) { la_alone(sh, k5); return; }
+    if (!sh[0]) { atomic_fetch_add(&g_la_other, 1); return; }
     vka_gkey k; int known, donor = 0;
     pthread_mutex_lock(&g_la_mu);
     known = vkla_prog_has(&la_state()->known, k5);
     if (!known) donor = vkla_guess(la_state(), k5[0], k5[1], (uint32_t)!V.vin_dyn, &k);
     pthread_mutex_unlock(&g_la_mu);
     const int store = !la_compile();
-    if (store && !donor) { memset(&k, 0, sizeof k); k.samples = 1; k.poly_mode = VK_POLYGON_MODE_FILL; k.vin_static = (uint32_t)!V.vin_dyn; k.gl_depth = !vka_depth_zero(); donor = 1; }   // (as vka_parts.inc pt_states)
+    if (store && !donor) { la_plain(&k); donor = 1; }
     if (known) { atomic_fetch_add(&g_la_known, 1); return; }
     if (!donor) { atomic_fetch_add(&g_la_nodonor, 1); return; }
     if (la_over_budget()) { atomic_fetch_add(&g_la_budget, 1); return; }
@@ -2056,9 +2092,7 @@ static void la_one(const la_job *j) {
     uint64_t key = sh[0]->key;
     if (unf_has(key)) { atomic_fetch_add(&g_la_left, 1); return; }   // its compile did not finish in an earlier run (unf_load): the frame path's
     if (store) {
-        pstate *S = calloc(1, sizeof *S); k.exclusive = 0; k.own_pos = 0; k.conservative = 0; k.representative = 0;
-        if (S && pstate_fill(S, sh, &lay, &k)) { gpl_parts G; gpl_keys(S, &k, &G); int had = gpl_made(&G); t_part_raw[0] = t_part_raw[1] = 0; if (parts_load(S, &k, &G, 0) || gpl_ready(&G)) atomic_fetch_add(&g_la_stored, 1); parts_note(S, &k, &G); la_hold(&G, had); }
-        pstate_free(S);
+        la_store(sh, &lay, k);
         pthread_mutex_lock(&g_la_mu); vkla_prog_add(&la_state()->known, k5); pthread_mutex_unlock(&g_la_mu);   // (once a program: made again, its first draw loads what went back)
         return;
     }

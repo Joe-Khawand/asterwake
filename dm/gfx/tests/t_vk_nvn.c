@@ -1298,6 +1298,11 @@ static void g_free(void) {
     T(r == 0 && made == parts && made > 10, "free: the pass returns %d after %d compiles with %d parts, expected 0 and a part of every shader", r, made, parts);
     static const int pair[5][2] = {{S_VSV, S_FS2}, {S_VS, S_FST}, {S_VSV, S_FST}, {S_VS, S_FS1}, {S_VSV, S_FSF}}; NVNtexture *a = rt32(), *z = TEX(NVN_FORMAT_DEPTH32F);
     for (int i = 0; i < 5; i++) { int n = join_first(a, pair[i][0], pair[i][1], NVN_POLYGON_MODE_FILL, 64 * K); T(COMPILED() == made && (n > 0 || pair[i][1] == S_FST), "free: pair %d, not in the list, covers %d pixels after %d compiles, expected some and none", i, n, COMPILED() - made); }
+    {   // a game that binds the stages apart: two programs of one stage each, their parts loaded before the first draw, which takes nothing from the store
+        char g[8192]; uint64_t v = KEY(S_VSI), f = KEY(S_FSU); vka_pso_libs_ahead(1, &v, 1); vka_pso_libs_ahead(2, &f, 1);
+        for (int i = 0; i < 300; i++) { usleep(10000); vka_gpl_line(g, sizeof g); if (strstr(g, ", 2 loaded from the store")) break; }
+        T(strstr(g, ", 2 loaded from the store"), "free: programs of one stage are not loaded ahead: %.400s", strstr(g, "libraries ahead") ? strstr(g, "libraries ahead") : g);
+    }
     char l[8192]; void mtl_pso_line(char *, size_t); mtl_set_frame(900); begin(); states(); target(a, z); float v[8] = {1, 1, 1, 1, 1, 1, 1, 1}; quad(S_VS, -1, v, 32, 0.5f); submit(); mtl_pso_line(l, sizeof l);
     T(COMPILED() == made && strstr(l, " 0 of another state, 0 damaged"), "free: a draw without a pixel shader made %d compiles, expected none: %.300s", COMPILED() - made, strstr(l, "shader parts store") ? strstr(l, "shader parts store") : l);
     FILE *q = fopen(set, "r"); CHECK(q); was[fread(was, 1, sizeof was - 1, q)] = 0; fclose(q); T(strstr(was, "parts that fit every partner\n"), "free: the store's settings do not name its order: %s", was);
