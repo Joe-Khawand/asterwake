@@ -50,7 +50,8 @@ whether it worked or not.
 
 - **A new look.** Home sorts your games into Recent, New, Getting ready and All games, and takes its colours from each
   game's cover. The game pages, settings and in-game menu match, with plainer names and short explanations.
-- **No game profiles needed.** Asterwake prepares games and versions it has never seen by itself.
+- **You never need a game profile.** Add your game and Asterwake prepares it by itself, even a game or version it has
+  never seen. A few games still use settings or small fixes that [come with the app](#games).
 - **Prepared before you play.** Asterwake translates the shaders it finds in a game before the first start and builds
   their pipelines ahead where the graphics driver allows it. Anything missed is built in the background while you play.
 - **Play while a game updates.** A prepared game stays playable on its old version until the new one is done.
@@ -112,6 +113,7 @@ and may behave differently.
 ### Reported on other phones
 
 Players and contributors reported these on earlier versions. They have not been tested again with 2.0.0.
+These games still use settings that come with the app, because we couldn't test them without those. You don't have to add anything.
 
 | Game | Version | Reported result |
 |---|---|---|
@@ -193,7 +195,7 @@ If two versions of a game are prepared, Home shows the newer one. To go back, re
 
 ## Releases
 
-- **[2.0.0](https://github.com/Link-248/asterwake/releases/tag/v2.0.0)** brings the new look, no need for game profiles,
+- **[2.0.0](https://github.com/Link-248/asterwake/releases/tag/v2.0.0)** brings the new look, no game profiles to add,
   play during updates, and Fast or Sharp.
 - **[1.3.4](https://github.com/Link-248/asterwake/releases/tag/v1.3.4)** improved RAM saver Strong and shader preparation,
   and added per-game GPU diagnostics.
