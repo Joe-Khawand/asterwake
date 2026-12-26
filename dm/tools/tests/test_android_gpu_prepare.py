@@ -885,6 +885,42 @@ class ProgressTest {
         self.assertEqual(problem.count('s.converted = nx'), 2)
         self.assertEqual(problem.count('s.lost = dump && !nx &&'), 2)
 
+    def test_reader_update_retries_only_unfinished_work(self):
+        service = (SERVICE.parent / 'PackService.java').read_text()
+        retry = service[service.index('                if (p != null && p.generated && p.unreadable'):service.index('            }\n            if (j.needsPublishedGpuPass(this))')]
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'Reader.java'
+            src.write_text("""class BuildConfig { static String NX_COMMIT = "new"; }
+class Profile { boolean generated = true; int unreadable; String reader; }
+class Job {
+    static final int SHADERS = 3;
+    int next; boolean code; String pending = "";
+    int next() { return next; } boolean codeOnly() { return code; }
+    void stepState(String step, String state) { pending += step + " " + state + " "; }
+}
+public class Reader {
+    static void stepLog(Job j, String text) {}
+    static void check(int next, int unreadable, String reader, boolean code, boolean expect) {
+        Profile p = new Profile(); p.unreadable = unreadable; p.reader = reader;
+        Job j = new Job(); j.next = next; j.code = code;
+""" + retry + """
+        String want = expect ? "split pending shaders pending pack pending " : "";
+        if (!j.pending.equals(want)) throw new AssertionError(j.pending);
+    }
+    public static void main(String[] args) {
+        check(-1, 0, "old", false, false);
+        check(-1, 1, "old", false, false);
+        check(3, 0, "old", false, false);
+        check(3, 1, "new", false, false);
+        check(3, 1, "old", true, false);
+        check(3, 1, "old", false, true);
+        check(4, 1, "old", false, true);
+    }
+}
+""")
+            subprocess.run(['javac', '-d', d, str(src)], check=True)
+            subprocess.run(['java', '-cp', d, 'Reader'], check=True)
+
     def test_a_lost_pack_is_not_ready(self):
         """A finished job whose pack.tsv a sudden restart left as zeros, cut short or took away said "Ready to play." with no Play, and nothing repaired it (Burnout, Dev 795)"""
         android = REPO / 'android/app/src'

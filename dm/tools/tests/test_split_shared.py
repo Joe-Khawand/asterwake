@@ -220,6 +220,18 @@ class PrepareShared(unittest.TestCase):
         self.assertNotIn('unreadable', self.marker.read_text())
         return len(rows)
 
+    @patch.object(split, 'GENERIC', True)
+    def test_unmarked_limit_survives_publication_and_retries(self):
+        import test_split_generic as g
+        a, b = g.nvn1('vs', 1), g.nvn1('ps', 2)
+        (self.rom / 'a').write_bytes(g.record([a]))
+        z = zlib.compressobj(wbits=-15)
+        (self.rom / 'b').write_bytes(z.compress(g.record([b])) + z.flush())
+        with patch.object(split.unmarked, 'FILE_BYTES', 128):
+            self.lost_shader(g.keys([a]), 'unmarked stream budget')
+        self.assertEqual({r[3] for r in self.publish()}, g.keys([a, b]))
+        self.assertNotIn('unreadable', self.marker.read_text())
+
     def predecode(self, root, out):
         work = self.root / 'desktop'
         entries, n = uepak.job(str(root), str(self.main), str(work), decode=lambda data, n: zlib.decompress(data))

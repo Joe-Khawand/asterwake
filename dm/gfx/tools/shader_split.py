@@ -79,7 +79,7 @@
 # Memory: the shaders are deduplicated by key as they are found (Shaders), and a large compressed container is inflated into a temporary file rather than memory (idrk_shaders); a file of
 #   RomFS over LARGE bytes prints 'progress: <done>/<total> <n>%' as it is read, when the scan runs in this process (J=1)
 # Pair table: (vertex key, pixel key) of every BNSH variation (every Unity program); dmsh_build uses it to give vertex shaders the outputs their pixel shaders read but they do not write (see dmsh_build.py vs_pad)
-import base64, collections, concurrent.futures as cf, contextlib, errno, functools, glob, hashlib, heapq, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
+import base64, collections, concurrent.futures as cf, contextlib, contextvars, errno, functools, glob, hashlib, heapq, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 from typing import NoReturn
 from romfs import os, open, is_image, file_identity, refresh_mounts, content_identity, saved_heads
@@ -87,6 +87,7 @@ import nup
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../games')); import game as _game
 from profile_guess import glsl_sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import uepak
+import unmarked
 GAME = _game.load()   # the current game profile (DM_GAME, required): source group rules and the table header note
 GROUPS, NOTE = GAME.pairs('shader_groups'), GAME.get('shader_note')
 KEY_SKIP = tuple(int(x, 0) for x in GAME.get('shader_key_skip', '0+0').split('+'))   # control bytes the keys hash as zeros (key_ctl); dm/games/game.py checks the form
@@ -156,7 +157,8 @@ def key_ctl(ctl):
     return c[:KEY_SKIP[0]] + bytes(KEY_SKIP[1]) + c[KEY_SKIP[0] + KEY_SKIP[1]:] if KEY_SKIP[1] and KEY_SKIP[0] + KEY_SKIP[1] <= len(c) else c
 
 def skey(ctl, code, layout=False):
-    base = hashlib.sha256(key_ctl(ctl) + code).hexdigest()[:16]
+    h = hashlib.sha256(key_ctl(ctl)); h.update(code)
+    base = h.hexdigest()[:16]
     return compute_key(base, ctl) if layout else base
 
 def compute_key(base, ctl):
@@ -191,11 +193,13 @@ def shader_sig(ctl, code):
         n = n if 0x760 <= n <= len(ctl) else len(ctl)
         o, ln = KEY_SKIP
         c = b'C' + (ctl[:o] + ctl[o + ln:n] if ln and o + ln <= n else ctl[:n])
-    return hashlib.sha256(struct.pack('<QQ', len(code), len(c)) + code + c).digest()
+    h = hashlib.sha256(struct.pack('<QQ', len(code), len(c)))
+    h.update(code); h.update(c)
+    return h.digest()
 
 def package_record(ctl, code, layout=False):
     """A shader's record in the package: 'BTCDBTCD', +0x28 control length, +0x2c code length, padded to 0x38, then the code area and the control section"""
-    rec = bytearray(b'BTCDBTCD' + bytes(0x30)); struct.pack_into('<2I', rec, 0x28, len(ctl), len(code)); rec += code + ctl
+    rec = bytearray(b'BTCDBTCD' + bytes(0x30)); struct.pack_into('<2I', rec, 0x28, len(ctl), len(code)); rec += code; rec += ctl
     if layout: rec[8:12] = b'CSL1'   # rederive the layout key even when the package is reordered
     return rec
 
@@ -203,9 +207,11 @@ EMPTY_RECORD = b'BTCDBTCD' + bytes(0x30)   # a shader whose code the package doe
 
 def record_problem(ctl, code):
     """Why the shader's record would not read back as one record (dmsh_build.py cuts the package at each 'BTCDBTCD' and the record at the control magic), or None"""
-    rec = package_record(ctl, code)
-    if rec.find(CTL_MAGIC) != 0x38 + len(code): return 'the control magic appears in the code area, dmsh_build would split the record wrongly'
-    if rec.count(b'BTCDBTCD') != 1: return 'the record separator appears inside the record'
+    # No need to assemble a copy. Zero padding surrounds the two lengths. Neither marker can straddle
+    # the start of a control section (its first four bytes are CTL_MAGIC, which has no self-overlap).
+    sizes = struct.pack('<2I', len(ctl), len(code))
+    if ctl[:4] != CTL_MAGIC or CTL_MAGIC in sizes or re.search(CTL_MAGIC, code): return 'the control magic appears in the code area, dmsh_build would split the record wrongly'
+    if b'BTCDBTCD' in sizes or re.search(b'BTCDBTCD', code) or re.search(b'BTCDBTCD', ctl): return 'the record separator appears inside the record'
     return None
 
 def keep_set():
@@ -693,9 +699,13 @@ def search_windows(d):
         start = (delta + a) // mmap.PAGESIZE * mmap.PAGESIZE
         with contextlib.suppress(OSError): m.madvise(mmap.MADV_DONTNEED, start, delta + b - start)   # only a hint: the search goes on without it
 
-def finditer(rx, d):
-    """re.finditer(rx, d) by search_windows. For patterns of at most 64 bytes with no look around them"""
-    rx, end = re.compile(rx), 0
+def finditer(rx, d, start=0):
+    """re.finditer(rx, d) by search_windows. Patterns can read at most 64 bytes beyond their start."""
+    if not isinstance(rx, re.Pattern): rx = re.compile(rx)
+    if len(d) < LARGE_FILE:
+        yield from rx.finditer(d, start)
+        return
+    end = start
     for a, b in search_windows(d):
         for m in rx.finditer(d, max(a, end), min(b + 64, len(d))):
             if m.start() >= b: break
@@ -2635,32 +2645,11 @@ def lz4_block(src, n):
     another codec's bytes (vbf_read). Sequences of a token (literal count, match length - 4, each 15 and up continued in bytes until one is not 255), the literals, a 2-byte offset
     (1 to the bytes so far) and the match; the last sequence has literals only, a match starts at least 12 bytes before the end and leaves the last 5 bytes to literals, as the
     format's end rules say and lz4's decoder holds them. In a few lines, so it needs no lz4 package"""
-    out, i, end = bytearray(), 0, len(src)
-    while True:
-        if i >= end: return None   # a block ends with a sequence of literals only
-        token = src[i]; i += 1
-        lit = token >> 4
-        if lit == 15:
-            while True:
-                if i >= end: return None
-                lit += src[i]; i += 1
-                if src[i - 1] != 255: break
-        if i + lit > end or len(out) + lit > n: return None
-        out += src[i:i + lit]; i += lit
-        if i == end: return bytes(out) if len(out) == n else None
-        if len(out) > n - 12 or i + 2 > end: return None
-        offset = src[i] | src[i + 1] << 8; i += 2
-        if not 0 < offset <= len(out): return None
-        size = token & 15
-        if size == 15:
-            while True:
-                if i >= end: return None
-                size += src[i]; i += 1
-                if src[i - 1] != 255: break
-        size += 4
-        if len(out) + size > n - 5: return None
-        start = len(out) - offset
-        out += out[start:start + size] if offset >= size else (out[start:] * (size // offset + 1))[:size]   # an overlapping match repeats the last offset bytes
+    out = bytearray()
+    try: ok = unmarked.lz4_append(src, out, n)
+    except unmarked.Limit: return None
+    return bytes(out) if ok and len(out) == n else None
+
 
 def vbf_read(f, entry):
     """A member of a Virtuos SRYK archive (an entry of vbf.entries): its 64 KB blocks, each stored as it is when its stored length is the block's length, else compressed. FINAL FANTASY X/X-2's
@@ -3714,8 +3703,9 @@ LARGE_FILE = int(os.environ.get('DM_SPLIT_LARGE', 256 << 20))   # bytes: a file 
 WORKER_FILE = 64 << 20   # bytes: from here on a file is mapped, not read whole (scan_whole), and left to the phone's main interpreter (PackService allows each file worker 512 MiB)
 LARGE_LOCK = None   # the pool's lock for such files; None in this process (InProcess runs one job at a time)
 
-def _pool_init(common, trees, zdicts={}, large_lock=None):
-    global COMMON, TREES, ZDICTS, LARGE_LOCK
+def _pool_init(common, trees, zdicts={}, large_lock=None, generic=None):
+    global COMMON, TREES, ZDICTS, LARGE_LOCK, GENERIC
+    if generic is not None: GENERIC = generic
     COMMON, TREES, ZDICTS, LARGE_LOCK = common, trees, zdicts, large_lock
 
 def zs_dicts(romfs):
@@ -3774,13 +3764,16 @@ def frame_size(f):
     o = 6 - single + (0, 1, 2, 4)[fhd & 3]   # after the window descriptor and the dictionary ID
     return int.from_bytes(f[o:o + n], 'little') + (256 if n == 2 else 0)
 
-def lz4_frame(f, limit=None):
+def lz4_frame(f, limit=None, *, budget=None):
     """An LZ4 frame (lz4's Frame format) decompressed block by block with lz4.block, which every packing Python has: the phone's carries python-lz4's block module
     only (android/ondevice/build.sh), and the frame module's absence left the .cmp containers closed, among them the 9,092 of Kirby and the Forgotten Land's
     add-on that hold its Switch 2 Edition's shaders (BananaNative #356). A linked block decodes with the frame's last 64 KiB as its dictionary. The checksums are
     not verified: unsized checks the size against its prefix. With limit (gen_decode): → (the frame decompressed, its length in f), or (its first limit bytes, None)
     once it holds more, so f may run on past the frame"""
-    import lz4.block
+    if budget:
+        budget.begin(0, min(len(f), 19))
+        if len(f) < 7 or f[4] & 3 or f[5] & 0x8f: return None   # no external dictionary or reserved bits
+    else: import lz4.block
     flg, bd = f[4], f[5]
     if flg >> 6 != 1 or not 4 <= bd >> 4 & 7: raise ValueError(f'an LZ4 frame descriptor this reader does not know (FLG {flg:#04x}, BD {bd:#04x})')
     bmax = 1 << 8 + 2 * (bd >> 4 & 7)   # the block maximum: 4 = 64 KiB … 7 = 4 MiB
@@ -3791,12 +3784,25 @@ def lz4_frame(f, limit=None):
         n = int.from_bytes(f[o:o + 4], 'little'); o += 4
         if not n:
             o += 4 if flg & 4 else 0   # the content checksum after the end mark
+            if budget:
+                if o > len(f) or flg & 8 and len(out) != int.from_bytes(f[6:14], 'little'): return None
+                return out, o
             if limit is not None and o > len(f): raise ValueError('the LZ4 frame ends inside its content checksum')
             return bytes(out) if limit is None else (bytes(out), o)
         stored, n = n >> 31, n & 0x7FFFFFFF
         if n > bmax or o + n > len(f): raise ValueError(f'an LZ4 block of {n} bytes (at most {bmax}, {len(f) - o} left)')
         b = f[o:o + n]; o += n + (4 if flg & 0x10 else 0)   # and its checksum when the frame has them
-        if stored: out += b
+        if budget:   # nested in an unmarked stream: one buffer, no allocation based on an advertised size
+            start = len(out)
+            room = budget.begin(start, n)
+            try:
+                if stored:
+                    if n > room: raise unmarked.Limit('decoded bytes')
+                    out += b
+                elif not unmarked.lz4_append(b, out, start + room, budget, 0 if linked else start): return None
+            finally: budget.charge(len(out) - start)
+            if len(out) - start > bmax: return None
+        elif stored: out += b
         elif linked and out: out += lz4.block.decompress(b, uncompressed_size=bmax, dict=bytes(out[-0x10000:]))
         else: out += lz4.block.decompress(b, uncompressed_size=bmax)
         if limit is not None and len(out) > limit: return bytes(out[:limit]), None
@@ -4102,7 +4108,9 @@ GEN_HEADS = (b'SARC', b'Yaz0', b'NARC', b'BNSH', b'BAHS', b'NDSR', b'NDVE', b'RO
 class GenState:
     """One file's generic scan: what its streams may still decode to (left), the parts it could not finish (short), its control sections with no code area (lost),
     its NVN2 ray tracing shaders, which are left out (ray), and whether every stream is decoded whole (whole), not only those that show a sign of programs"""
-    def __init__(self, size, whole): self.left, self.short, self.lost, self.ray, self.whole = GEN_SPACE * size + GEN_FLOOR, [], 0, 0, whole
+    def __init__(self, size, whole):
+        self.left, self.short, self.lost, self.ray, self.whole = GEN_SPACE * size + GEN_FLOOR, [], 0, 0, whole
+        self.probes, self.invalid, self.ordinary = None, 0, False
 
     def finish(self, label):
         if self.ray: print(f'[RED] {label}: {self.ray} NVN2 ray tracing shader(s) (stage byte 8) left out: the host has no ray tracing', flush=True)
@@ -4113,7 +4121,7 @@ def gen_ctl(d, c):
     """The control section at c, as the generic finder takes one → (its own length, its code area's length), or None. NVN2 (version 0xc9): the code area's length at +0x44
     and its own at +0x30 (0xd8 or 0x108 in BNSH files and in Metroid Prime 4: Beyond's records; 0 in memory and in agl's files, then 0xd8). NVN (version 1): +0x704 and +0x20
     (0x840 on SDK 4, 0x880 on SDK 12), and the data GLSLC puts after the section (+0x7e8 / +0x7ec, as snvn_records)"""
-    if c + 0x48 > len(d): return None
+    if c + 0x48 > len(d) or d[c + 4] not in (1, 0xc9): return None
     ver, gen = struct.unpack_from('<I', d, c + 4)[0], os.environ.get('DM_SPLIT_NVN')
     if gen in ('1', '2') and (ver == 0xc9) != (gen == '2'): return None   # the other NVN generation's (generic_programs leaves its programs out): not counted as lost either
     if ver == 0xc9:
@@ -4127,43 +4135,146 @@ def gen_ctl(d, c):
     else: return None
     return (own, n) if 0 < n < 1 << 24 and c + own <= len(d) else None
 
+def gen_sph(ctl, code, st):
+    """An NVN2 graphics header with the type, version and stage named by the control."""
+    w = struct.unpack_from('<I', code)[0] if len(code) >= 0x80 else 0
+    return w & 31 == 1 + (st == 'ps') and w >> 5 & 31 in (3, 4) and ctl[0x56] == (st == 'ps')
+
 def gen_stage(ctl, code, exact):
     """The stage of a control section and the code area the generic finder pairs with it, or None when the code area is not its: check()'s test, no control magic in the code
     area (record_problem), a compute shader's thread group filled (split_tables stops the split on a 0), and an NVN2 vertex or pixel code area (no code header) that starts
     with an SPH of that stage's type (1 vertex, 2 pixel) and version (3, 4), as the control section's stage byte says (+0x56: 0 vertex, 1 pixel). Where the layout does not
     pin the code area down (exact False), the right length is not enough: NVN's code area must start with its code header (a headerless compute area has none), and NVN2
     compute, task and mesh code has no SPH that names its stage, so it is taken only where the layout is exact"""
-    st = glslc_stage(ctl, code) if CTL_MAGIC not in code else None
+    st = glslc_stage(ctl, code) if not re.search(CTL_MAGIC, code) else None   # "in" on a memoryview tests single bytes
     if not st or nvn2_ray(ctl) or check(None, st, ctl, code) or st == 'cs' and not all(compute_facts(ctl)['local']): return None
-    if nvn2_ctl(ctl) and st in ('vs', 'ps'):
-        w = struct.unpack_from('<I', code)[0] if len(code) >= 0x80 else 0
-        if w & 0x1f != 1 + (st == 'ps') or w >> 5 & 0x1f not in (3, 4) or ctl[0x56] != (st == 'ps'): return None
+    if nvn2_ctl(ctl) and st in ('vs', 'ps') and not gen_sph(ctl, code, st): return None
     if exact: return st
     if not nvn2_ctl(ctl): return st if code[:4] in (GFX_MAGIC, CS_MAGIC) else None
     return st if st in ('vs', 'ps') else None
 
-def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False):
+def gen_conflicts(areas):
+    """Controls with overlapping code claims, including partial overlaps. A previously taken area has owner -1."""
+    end, owner, bad = 0, -1, set()
+    for k, stop, c in sorted(areas):
+        if k < end: bad.update((owner, c))
+        if stop > end: end, owner = stop, c
+    return bad
+
+
+def gen_disputed(ctls, claims, pick, taken):
+    """An alternating run needs a unique owner for every area and an area for every control.
+    A spare control makes the run just as ambiguous as a spare area, even if the rest of the
+    file favours one order. Follow overlaps in both directions, without copying any code."""
+    if not claims: return set()
+    chosen = [(k, k + ctls[c][1], c) for c, (_, k) in pick.items() if (c, k) in claims]
+    bad = gen_conflicts(taken + chosen)
+    if len(chosen) == len(claims): return bad
+    controls = {c for _, _, c in chosen}
+    areas = {(k, end) for k, end, _ in chosen}
+    linked = collections.defaultdict(list)
+    end, owner = 0, None
+    for k, stop, c in sorted((k, k + ctls[c][1], c) for c, k in claims):
+        if c not in controls or (k, stop) not in areas: bad.add(c)
+        if k < end:
+            linked[owner].append(c)
+            linked[c].append(owner)
+        if stop > end: end, owner = stop, c
+    todo = list(bad)
+    while todo:
+        for c in linked.get(todo.pop(), ()):
+            if c not in bad: bad.add(c); todo.append(c)
+    return bad
+
+
+def gen_sides(d, ctls, rest, used, strict, state):
+    """Keep the existing order and choice of side, subject to exclusive ownership. An alternating run of equal
+    lengths can be settled by its end. A match elsewhere in the file cannot settle a tie in this run."""
+    if not rest: return {}, set()
+    sides = []
+    for after in (True, False):
+        side = {}
+        for c in rest:
+            own, n = ctls[c]
+            edge = c + own if after else c - n
+            starts = (edge,) if strict else ((edge, (edge + 15) & ~15, (edge + 255) & ~255) if after else (edge, edge & ~15, edge & ~255))
+            for k in dict.fromkeys(starts):
+                if 0 <= k and k + n <= len(d) and (st := gen_stage(d[c:c + own], d[k:k + n], False)):
+                    side[c] = st, k
+                    break
+        sides.append(side)
+    after, before = sides
+    if len(after) != len(before): pick = max(sides, key=len)
+    else: pick = {c: v for s, o in ((after, before), (before, after)) for c, v in s.items() if c not in o}
+    if not strict: return pick, set()   # keep the original neighbour rule outside the new probes
+    exact = {(c, k) for side in sides for c, (_, k) in side.items()}
+    taken = [(k, end, -1) for k, end in used]
+    bad = gen_disputed(ctls, exact, pick, taken)
+    kept = {c: v for c, v in pick.items() if c not in bad}
+    if len(kept) != len(pick): state.invalid += 1   # a competing claim ruled out a match the old finder would have used
+    return kept, exact
+
+
+_PREFIX = re.compile(rb'\x34\x12')   # the start of the control magic and the end of both code magics
+_CODE_MARKER = re.compile(rb'\x56\x34\x12(?<=[\x78\x79]\x56\x34\x12)')   # a fixed prefix for fast search
+_CTL_MARKER = re.compile(CTL_MAGIC)
+_CONTROL = re.compile(CTL_MAGIC + rb'[\x01\xc9]\0\0\0')
+
+def gen_markers(d):
+    """One pass over ordinary files. In data rich in 34 12, switch to full markers in the regex engine
+    so a file of repeated half markers doesn't make Python examine every other byte."""
+    base = count = 0
+    for m in finditer(_PREFIX, d):
+        c = m.start()
+        if c >= 2 and d[c - 2:c] in (b'\x78\x56', b'\x79\x56'): yield c - 2, False
+        if d[c + 2:c + 4] == b'\x76\x98': yield c, True
+        if c - base >= 65536: base, count = c, 0
+        count += 1
+        if count >= 64: break
+    else: return
+    for m in heapq.merge(finditer(_CODE_MARKER, d, c + 1), finditer(_CTL_MARKER, d, c + 1), key=re.Match.start):
+        if m.re is _CTL_MARKER: yield m.start(), True
+        else: yield m.start() - 1, False
+
+def gen_headers(d, marks):
+    """Collect literal LZ4 markers in file order. After their allowance, keep finding ordinary controls."""
+    start = 0
+    if marks is not None:
+        for pos, control in gen_markers(d):
+            if control: yield pos
+            else: marks.append(pos)
+            if len(marks) > unmarked.FILE_MARKS:
+                start = pos + 1   # a code marker can end with the first two bytes of a control
+                break
+        else: return
+    for m in finditer(_CONTROL, d, start): yield m.start()
+
+def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False, budget=None, marks=None):
     """Control sections no reader took (known: their key bytes), each paired with its code area by the layout around it → [(where, stage, control, code)]:
     · a record (Retro Studios' SNVN records, Metroid Prime 4: Beyond's NVN2 ones): two or more control sections back to back, after the code areas of the same stages back to
       back, so the code areas start their lengths' sum before the first control section. The sums pin each code area down, so a record is taken when every stage checks and
       one of them (or, for a lone section, the whole buffer: a decoded stream holding one record) passes the stricter test too (gen_stage). Its stages are one program when
       none repeats (var_pairs)
-    · each other control section with its code area right after it (at its own length, or at the next 16 or 256 bytes) or right before it (ending there, or starting at the
-      16 or 256 bytes before): the side that pairs more of the buffer's control sections is taken for all of them, so alternating code areas and control sections of equal
-      lengths are not read half one way and half the other. On a tie a control section both sides pair is left out: its code area could be either
+    · adjacent areas, including the existing 16- and 256-byte alignments. New probes require direct neighbours with no competing claim
     With whole_record, only the first layout is taken, and only when it fills the buffer. Otherwise a control section neither pairs is counted
     (state.lost): its program is left out, and a fallback file is then not counted as read. only_nvn2: Switch 2 control sections alone (raw_shaders has its own rules for the others)"""
     ctls = {}
-    for m in finditer(re.escape(CTL_MAGIC), d):
-        c = m.start()
+    for c in gen_headers(d, marks):
         if only_nvn2 and d[c + 4:c + 8] != b'\xc9\0\0\0': continue
-        if (info := gen_ctl(d, c)) and key_ctl(d[c:c + info[0]]) not in known: ctls[c] = info
+        if not (info := gen_ctl(d, c)):
+            if marks is not None and len(marks) <= unmarked.FILE_MARKS: marks.append(c)
+            continue
+        if known and key_ctl(bytes(d[c:c + min(info[0], 0x880)])) in known: continue
+        if budget: budget.record(sum(info))
+        ctls[c] = info
+    if not ctls: return []
+    d = memoryview(d)
     runs, run = [], []
     for c in sorted(ctls):
         if run and c not in (run[-1] + ctls[run[-1]][0], (run[-1] + ctls[run[-1]][0] + 15) & ~15): runs.append(run); run = []
         run.append(c)
     runs += [run] if run else []
-    out, rest = [], []
+    records, rest = [], []
     for run in runs:
         k = base = run[0] - sum(ctls[c][1] for c in run)
         whole = base == 0 and run[-1] + ctls[run[-1]][0] == len(d)
@@ -4171,26 +4282,36 @@ def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False):
         progs = []
         for c in run:
             if k < 0: break
-            progs.append((bytes(d[c:c + ctls[c][0]]), bytes(d[k:k + ctls[c][1]]))); k += ctls[c][1]
+            progs.append((d[c:c + ctls[c][0]], d[k:k + ctls[c][1]])); k += ctls[c][1]
         sts = [gen_stage(ctl, code, True) for ctl, code in progs] if len(progs) == len(run) and (len(run) > 1 or whole) else [None]
         if all(sts) and (whole or any(gen_stage(ctl, code, False) for ctl, code in progs)):
             where = f'{label}#FOUND@{run[0]:#x}' + ('#var' if len(set(sts)) == len(sts) > 1 else '')
-            out += [(where, st, ctl, code) for st, (ctl, code) in zip(sts, progs)]
+            records.append((base, run, where, sts))
         else: rest += run
-    if whole_record: return out
-    sides = []
-    for after in (True, False):
-        side = {}
-        for c in rest:
+    if whole_record and not records: return []
+    # A run's lengths locate all its stages together. A conflicting claim on any one invalidates that layout.
+    spans = [(base, run[0]) for base, run, *_ in records]
+    pick, exact = gen_sides(d, ctls, rest, spans, strict=budget is not None, state=state)
+    blocked, out = set(), []
+    if budget and records and exact:
+        claims = []
+        for c, k in exact:
             own, n = ctls[c]
-            for k in ((c + own, (c + own + 15) & ~15, (c + own + 255) & ~255) if after else (c - n, (c - n) & ~15, (c - n) & ~255)):
-                if 0 <= k and k + n <= len(d) and (after or k + n <= c) and (st := gen_stage(ctl := bytes(d[c:c + own]), code := bytes(d[k:k + n]), False)):
-                    side[c] = (st, ctl, code); break
-        sides.append(side)
-    after, before = sides
-    if len(after) != len(before): pick = max(sides, key=len)
-    else: pick = {c: v for s, o in ((after, before), (before, after)) for c, v in s.items() if c not in o}
-    out += [(f'{label}#FOUND@{c:#x}', *pick[c]) for c in sorted(pick)]
+            if (c, c - n if k > c else c + own) not in exact: claims.append((k, k + n, -1))
+        blocked = gen_conflicts(claims + [(base, c, c) for base, c in spans])
+    for k, run, where, sts in records:
+        if run[0] in blocked:
+            state.invalid += 1
+            state.lost += len(sts)
+            continue
+        for c, st in zip(run, sts):
+            own, n = ctls[c]
+            out.append((where, st, bytes(d[c:c + own]), bytes(d[k:k + n])))
+            k += n
+    if whole_record: return out
+    for c, (st, k) in sorted(pick.items()):
+        own, n = ctls[c]
+        out.append((f'{label}#FOUND@{c:#x}', st, bytes(d[c:c + own]), bytes(d[k:k + n])))
     ray = sum(nvn2_ray(d[c:c + ctls[c][0]]) for c in rest if c not in pick)
     state.ray += ray; state.lost += len(rest) - len(pick) - ray
     return out
@@ -4284,6 +4405,11 @@ def gen_streams(d, label, state, depth):
                 continue
             p, n = r; past = i + n
         if sign and p: out += gen_buffer(p, f'{label}@{i:#x}', state, depth + 1)
+        elif state.probes and n is not None and not i and past == len(d) and not state.ordinary:
+            # A file that is one complete stream may hold raw deflate, with no visible shader or compression marker.
+            # Only use bytes already decoded by the ordinary reader. Never expand a larger frame on a guess.
+            # An archive's many small streams are not tried: EVERSPACE's paks spent all the file's trials on them.
+            gen_unmarked(p, f'{label}@{i:#x}', state, depth + 1, [])
     return out
 
 class Held(list):
@@ -4294,6 +4420,88 @@ class Held(list):
     def extend(self, progs):
         for p in progs: self.append(p)
     def __iadd__(self, progs): self.extend(progs); return self
+
+# Only the parent spends the split's allowance. A worker can reject a header without inflating anything.
+_PROBE_WORKER = contextvars.ContextVar('probe_worker', default=False)
+
+def gen_unmarked(d, label, state, depth, marks, nested=False):
+    """Last resort on a provisional scan. A successful block chain skips its own markers, including the other stages.
+    Nested decodes use the same file and search budgets. Never send speculative output to arbitrary archive readers."""
+    budget = state.probes
+    if budget.short or len(d) < 16: return
+    budget.left = min(budget.left, max(0, state.left))
+    def trial(at):
+        if IN_WORKER or _PROBE_WORKER.get(): raise ForParent
+        if depth >= GEN_NEST: raise unmarked.Limit(f'streams nested more than {GEN_NEST} deep')
+        return f'{label}@{at:#x}'
+
+    def visit(data, where):
+        if not data: return False
+        before, invalid, lost = len(state.extra), state.invalid, state.lost
+        inner = []
+        got = gen_loose(data, where, (), state, budget=budget, marks=inner)
+        if got: state.extra.extend((w + '#unmarked', st, ctl, code) for w, st, ctl, code in got)
+        elif state.invalid == invalid: gen_unmarked(data, where, state, depth + 1, inner, True)
+        if state.lost != lost: state.invalid += 1   # incomplete controls in the newly decoded stream itself
+        return len(state.extra) > before
+
+    try:
+        past = previous = 0
+        found = False
+        if nested:   # wrapped streams in the trial also pay for their failures or output
+            for i in heapq.merge(*(map(re.Match.start, finditer(r, d)) for r in GEN_STREAMS)):
+                if i < past: continue
+                where = trial(i)
+                if d[i:i + 4] == LZ4_FRAME_MAGIC:
+                    try: frame = lz4_frame(memoryview(d)[i:], budget=budget)
+                    except ValueError: continue
+                    if not frame: continue
+                    data, n = frame
+                    past = i + n
+                else:
+                    zs = None
+                    if d[i:i + 4] == ZSTD_MAGIC:
+                        h = d[i:i + 32]
+                        if zs_frame_ok(h):
+                            # Single-segment frames use their content size as the window.
+                            if h[4] & 32: large = frame_size(h) > 1 << unmarked.WINDOW_LOG
+                            else: large = h[5] > (unmarked.WINDOW_LOG - 10) << 3
+                            if large: raise unmarked.Limit('zstd window')
+                        try: zs = zstd_mod()
+                        except SystemExit as e:
+                            state.short.append(unreadable_why(e, where))
+                            state.invalid += 1
+                            continue
+                    frame = unmarked.inflate(d, i, budget, 15 if d[i] == 0x78 else 31, zs)
+                    if not frame: continue
+                    data, past = frame
+                if visit(data, where): found = True
+            if found: return
+            past = 0
+        for m in marks:
+            if m < past: continue
+            # A block starting before the previous marker and ending after this one was already tried.
+            lo = max(past, m - unmarked.BACK, previous - 16)
+            previous = m
+            budget.marker(m - lo)
+            for p, order, gap in unmarked.lengths(d, lo, m, budget):
+                where = trial(p + gap)
+                data, end = unmarked.lz4_chain(d, p, order, gap, budget)
+                if end > m and visit(data, where):
+                    past, found = end, True
+                    break
+        # gen_headers switched to ordinary controls only, even if some of the marks were inside a chain.
+        if len(marks) > unmarked.FILE_MARKS: raise unmarked.Limit('file LZ4 marker search')
+        if not found:
+            past = 0
+            for at in unmarked.offsets(d):
+                if at < past: continue
+                where = trial(at)
+                frame = unmarked.inflate(d, at, budget)
+                if frame and visit(frame[0], where): past = frame[1]
+    except unmarked.Limit as e:
+        if nested: raise
+        budget.short = f'{label}: unmarked stream budget exhausted ({e})'
 
 def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
     """The programs the generic finder finds in d: the readers that go by a magic anywhere (scan_blob, whole GLSLC outputs) when readers, then the control sections
@@ -4306,16 +4514,30 @@ def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
             if not out and holds(d, b'\x91\x68\x86\x19'): out += glslc_shaders(d, label, need=False)
         except DecoderServiceError: raise
         except (Exception, SystemExit) as e: state.short.append(unreadable_why(e, label))   # a reader's red line, or what it raised on bytes it does not know
-    if loose: out += gen_loose(d, label, set(known) | {key_ctl(c) for _, _, c, _ in out}, state)
+    invalid = state.invalid
+    marks = [] if state.probes and not state.ordinary and not out else None
+    if loose: out += gen_loose(d, label, set(known) | {key_ctl(c) for _, _, c, _ in out}, state, marks=marks)
+    if out: state.ordinary = True
+    before = len(state.extra) if state.probes else 0
     out += gen_streams(d, label, state, depth)
+    if marks is not None and not out and state.invalid == invalid and len(state.extra) == before:
+        gen_unmarked(d, label, state, depth, marks)
     return out
 
-def generic_programs(d, label, readers=True, loose=True, known=(), whole=False):
+def generic_programs(d, label, readers=True, loose=True, known=(), whole=False, *, part=False):
     """The generic finder over one file's bytes (or a part a reader gives it) → (programs, why it did not finish or None). A program of the other NVN generation than the
     game's SDK (DM_SPLIT_NVN, set by split from the ExeFS sdk module) is left out: Metroid Prime 4: Beyond's MaterialArchive.arc holds each of its 1,740 programs twice, as
     NVN2 and as the Switch 1's NVN, and the game, built for the Switch 2, asks only for the first; translating both would double what Prepare builds"""
     state = GenState(len(d), whole)
+    if loose and not known:
+        state.probes, state.extra = unmarked.current(), Held()
+        state.probes.left = min(state.probes.left, state.left)
+        state.probes.stream = min(state.probes.stream, GEN_STREAM)
     progs = gen_buffer(d, label, state, 0, readers, loose, known)
+    added = state.probes and not progs
+    if state.probes:
+        if added: progs = state.extra
+        if state.probes.short: state.short.insert(0, state.probes.short)
     gen = os.environ.get('DM_SPLIT_NVN')
     if gen in ('1', '2'):
         keep = [p for p in progs if nvn2_ctl(p[2]) == (gen == '2')]
@@ -4323,16 +4545,30 @@ def generic_programs(d, label, readers=True, loose=True, known=(), whole=False):
         progs = keep
     ok = []
     for p in progs:
-        if why := gen_why(*p[1:]): print(f'[RED] {p[0]}: {why}; left out', flush=True); state.short.append(f'{p[0]}: {why}')
+        if why := gen_why(*p[1:], probe=added):
+            print(f'[RED] {p[0]}: {why}; left out', flush=True)
+            state.short.append(f'{p[0]}: {why}')
+            if added: state.invalid += 1
         else: ok.append(p)
-    progs = ok
-    return progs, state.finish(label)
+    if added and part and state.probes.parts is not None:
+        # An earlier speculative hit in an archive must not get ahead of its later ordinary records.
+        state.probes.parts.extend(ok)
+        ok = []
+    why = state.finish(label)
+    # gen_more only reports leftover controls. A failed reader's fallback still checks why.
+    if state.invalid: unmarked.current().issue = why
+    return ok, why
 
-def gen_why(st, ctl, code):
+def gen_why(st, ctl, code, *, probe=False):
     """Why a program the generic finder found (by a reader inside a stream, by its layout, in a Retro part) would stop the split or a later step, or None: a record that
     would not read back (record_problem), a compute shader's thread group of 0 (split_tables), or a graphics, task or mesh code area shorter than 0x80 bytes (NVN's code
     header and SPH, NVN2's SPH: ps_inputs and mesh_facts read them)"""
     if why := record_problem(ctl, code): return why
+    if st == 'cs' and probe:   # dmsh_build.job_for reads the driver layout or skips the padded code header
+        if nvn2_ctl(ctl):
+            if len(ctl) < 0xbc: return 'short NVN2 compute layout'
+        elif code[:4] == CS_MAGIC and (len(code) <= 0x100 or any(code[0x30:0x100])): return 'invalid compute code header'
+        if compute_facts(ctl)['shared'] > 0xffffffff: return 'invalid compute shared memory size'
     if st == 'cs': return None if len(ctl) >= (0x68 if nvn2_ctl(ctl) else 0x758) and all(compute_facts(ctl)['local']) else 'its thread group is 0'
     return None if len(code) >= 0x80 else 'its code area is shorter than its program header'
 
@@ -4363,7 +4599,8 @@ def generic_part(d, label):
     """A part a reader recognises as programs but cannot parse (snvn_shaders), read by the generic finder on a provisional profile → its programs ([] otherwise, as before).
     A part the finder could not finish stops the reader (red), so the whole file falls back to the finder and is counted unread if that fails too"""
     if not GENERIC: return []
-    progs, short = generic_programs(d, label, whole=True)
+    progs, short = generic_programs(d, label, whole=True, part=True)
+    if short and unmarked.current().short: return progs   # the file stays unreadable, without dropping its other parts
     if short and label.startswith('main'): print(f'[RED] {label}: the generic program finder did not finish: {short}', flush=True)   # main has no file to fall back from: what was found stands (gen_more)
     elif short: red(f'{label}: the generic program finder did not finish: {short}')
     return progs
@@ -4371,6 +4608,7 @@ def generic_part(d, label):
 def generic_file(path, rel):
     """scan_file's fallback on a provisional profile: a whole file whose reader stopped, read by the generic finder instead, mapped (Metroid Prime 4's packs reach 3.9 GB)
     → (programs, why it did not finish or None)"""
+    if IN_WORKER or _PROBE_WORKER.get(): raise ForParent   # hand it back before a traceback can keep a view of the mapping alive
     if not os.path.getsize(path): return [], None
     from romfs import mapped_bytes
     with open(path, 'rb') as f, mapped_bytes(f) as d:
@@ -4902,6 +5140,18 @@ class Lost:
     def extra(self): return ('unreadable', self.first, self.n) if self.n else None
 
 def scan_file(args, decoded=None):
+    if not GENERIC: return _scan_file(args, decoded)
+    with unmarked.for_file(args[0]) as budget:
+        rel, uniq, pairs, extra = _scan_file(args, decoded)
+        if budget.parts and not uniq:
+            found = gen_add(Shaders(), budget.parts)
+            uniq, pairs = found.uniq, var_pairs(found)
+        budget.parts = None
+        if (budget.short or budget.issue) and not (isinstance(extra, tuple) and extra[0] == 'unreadable'):
+            extra = ('unreadable', budget.short or budget.issue)
+        return rel, uniq, pairs, extra
+
+def _scan_file(args, decoded=None):
     """→ (relative path, {key: …}, pairs, extra); extra = this file's Unity type trees, 'defer' (no type tree, scanned again in the second pass),
     ('unreadable', why), ('generic', why), or ('zip_pairs', disputed variations with signatures).
     A file no reader can read (a format revision the reader does not know: its red line, or the exception it raised) is left out, and the split goes on: one such
@@ -5191,12 +5441,21 @@ def scan_batch(jobs):   # scan_file over a batch of jobs, in a pool worker
 
 SPILL = int(os.environ.get('DM_SPLIT_SPILL', 32 << 20))   # bytes: a worker's pickled result larger than this comes back through a file (scan_batch_spilled)
 
-def scan_batch_spilled(jobs):
+def scan_batch_spilled(jobs, *, defer=False):
     """scan_batch in a pool worker, its result pickled here: ('b', bytes) when small, ('f', path) of a temporary file holding it when larger than SPILL.
     The pool sends a worker's result back through a pipe in one write; on Windows a write of a very large result (one archive's shaders, hundreds of MB)
     fails with WinError 87 (ERROR_INVALID_PARAMETER) in multiprocessing's PipeConnection, and the split stopped (Pokemon Pokopia, issue #202).
     unspill reads it back in the parent and deletes the file"""
-    data = pickle.dumps(scan_batch(jobs), protocol=pickle.HIGHEST_PROTOCOL)
+    if defer:
+        token = _PROBE_WORKER.set(True)
+        try:
+            results = []
+            for job in jobs:
+                try: results.append(scan_file(job))
+                except ForParent: results.append(None)
+        finally: _PROBE_WORKER.reset(token)
+    else: results = scan_batch(jobs)
+    data = pickle.dumps(results, protocol=pickle.HIGHEST_PROTOCOL)
     if len(data) <= SPILL: return 'b', data
     import tempfile
     fd, path = tempfile.mkstemp(prefix='dm_split_', suffix='.pkl')
@@ -5232,7 +5491,8 @@ def pool(J, common, trees, zdicts):
     """The scan's workers: J processes sharing one lock for the large files read whole (LARGE_LOCK), or this process when J is 1 (InProcess)"""
     if J <= 1: return InProcess(_pool_init, (common, trees, zdicts))
     import multiprocessing
-    return cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=(common, trees, zdicts, multiprocessing.Lock()))
+    if GENERIC: _pool_init(common, trees, zdicts)   # files handed back by the workers need the same readers here
+    return cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=(common, trees, zdicts, multiprocessing.Lock(), GENERIC))
 
 class ScanCache:
     """The scan's finished jobs kept in a folder (DM_SPLIT_RESUME), so a split stopped part way scans only the jobs it had not finished. The phone's split runs
@@ -5449,6 +5709,7 @@ def share_bytes(results):
                 if len(v) > 3: uniq[k] = (v[0], v[1], _BYTES.setdefault(v[2], v[2]), _BYTES.setdefault(v[3], v[3]), *v[4:])
     return results
 
+@unmarked.search()
 def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, after_archives=False):
     """scan_file over jobs in the pool, the results in job order, with a 'progress: <done>/<total>' line at most twice a second (the NSP script shows it as
     the stage's count). The count is of the jobs finished in any order: counted in order it would stall behind one slow archive range while the others finish.
@@ -5483,13 +5744,21 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
                     kept[got[0]] = r = share_bytes(got[1]); cache.add(got[0], r); done += len(r)
                 if done == start + len(jobs) or time.monotonic() - shown >= 0.5: show(); shown = time.monotonic()
         else:
-            futures = {ex.submit(scan_batch_spilled, b): first for first, b in todo}
+            here = []
+            futures = {ex.submit(scan_batch_spilled, b, defer=GENERIC): (first, b) for first, b in todo}
             pending = set(futures)
             while pending:   # a timed wait, not as_completed: the count is shown every half second even while one slow range is all that is left
                 finished, pending = cf.wait(pending, timeout=0.5, return_when=cf.FIRST_COMPLETED)
                 for f in finished:   # each result into the cache as it comes
-                    kept[futures[f]] = r = share_bytes(unspill(f.result())); cache.add(futures[f], r); done += len(r)
-                if not pending or time.monotonic() - shown >= 0.5: print(f'progress: {done}/{total}', flush=True); shown = time.monotonic()
+                    first, b = futures[f]
+                    r = share_bytes(unspill(f.result()))
+                    if None in r: here.append((first, b, r)); continue
+                    kept[first] = r; cache.add(first, r); done += len(r)
+                if not pending or time.monotonic() - shown >= 0.5: show(); shown = time.monotonic()
+            for first, b, r in sorted(here):   # one allowance, spent in input order even when the workers finished out of order
+                kept[first] = r = share_bytes([x if x is not None else scan_file(j) for j, x in zip(b, r)])
+                cache.add(first, r); done += len(r)
+                if done == start + len(jobs) or time.monotonic() - shown >= 0.5: show(); shown = time.monotonic()
     finally:
         AT = _archive_progress = None
         cache.flush()   # also on an interrupt (KeyboardInterrupt): what finished is kept
@@ -5544,6 +5813,7 @@ def drop_decoder_checkpoints(rd):
         path = os.path.join(rd, name)
         if os.path.exists(path): _remove(path)
 
+@unmarked.search()
 def main(require_complete=False):
     global _OOZ, _decoder_restarts
     _decoder_restarts = 0
@@ -5642,13 +5912,14 @@ def split(require_complete):
             try: common = unityfs.common_strings(img)
             except ValueError: common = None   # not a Unity game
         if GENERIC and not i: os.environ['DM_SPLIT_NVN'] = sdk_nvn(mainnso)   # the game's NVN generation before main's readers: the generic finder keeps only its programs
-        found = []; scan_blob(img, 'main' + ('@' + tag if tag else ''), found)
-        found += glslc_shaders(img, 'main' + ('@' + tag if tag else ''), need=False)
-        found += tfxo_streams(img, 'main' + ('@' + tag if tag else ''))   # YEBIS's effect file, a zlib stream in main (Pokémon Sword)
-        found += retro_main_forms(img, 'main' + ('@' + tag if tag else ''))   # Retro's startup material archive, LZSS in main (Donkey Kong Country: Tropical Freeze)
-        found += raw_shaders(img, 'main' + ('@' + tag if tag else ''), {c if nvn2_ctl(c) else c[:struct.unpack_from('<I', c, 0x20)[0]] for _, _, c, _ in found})   # compared at their own length, as raw_shaders reads them
-        if GENERIC:   # main's streams (generic_programs; raw_shaders paired its loose control sections)
-            gen_more(found, img, 'main' + ('@' + tag if tag else ''), loose=False)
+        with unmarked.for_file(mainnso) as main_budget:
+            found = []; scan_blob(img, 'main' + ('@' + tag if tag else ''), found)
+            found += glslc_shaders(img, 'main' + ('@' + tag if tag else ''), need=False)
+            found += tfxo_streams(img, 'main' + ('@' + tag if tag else ''))   # YEBIS's effect file, a zlib stream in main (Pokémon Sword)
+            found += retro_main_forms(img, 'main' + ('@' + tag if tag else ''))   # Retro's startup material archive, LZSS in main (Donkey Kong Country: Tropical Freeze)
+            found += raw_shaders(img, 'main' + ('@' + tag if tag else ''), {c if nvn2_ctl(c) else c[:struct.unpack_from('<I', c, 0x20)[0]] for _, _, c, _ in found})   # compared at their own length, as raw_shaders reads them
+            if GENERIC:   # main's streams (generic_programs; raw_shaders paired its loose control sections)
+                gen_more(found, img, 'main' + ('@' + tag if tag else ''), loose=False)
         # NROs the game decodes at run time (Mario Tennis Fever: main is a boot stub, and the real code's data holds 11 shaders the game draws its UI and sky with): scanned like main, as no RomFS file holds them
         if not i:
             nros = runtime_nros(romfs, mainnso)
@@ -5671,12 +5942,17 @@ def split(require_complete):
         dumps += nvn_dumps(os.environ.get('DM_NVN_SHDUMP_DIR') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'nvn_shdump'))
         # Unreal Engine shader code archives decoded on the Mac (uepak.py): <version dir>/ue_shaders, or DM_UE_SHADERS; needed when the RomFS has Unreal paks
         ued = os.environ.get('DM_UE_SHADERS') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'ue_shaders')
+        reason = main_budget.short or main_budget.issue
+        main_extra = ('unreadable', reason) if reason else {}
         if sys.platform == 'android':
             uniq, pairs = last_entries(found), var_pairs(found)
             del found
             taken = shared_shaders(romfs, mainnso, root_files, ued, '', uniq, results)
             files.extend((p, r) for p, r in root_files if p not in taken)
-            results.append(('main', uniq, pairs, {}))
+            if not uniq and main_budget.parts:
+                parts = gen_add(Shaders(), main_budget.parts)
+                uniq, pairs = parts.uniq, var_pairs(parts)
+            results.append(('main', uniq, pairs, main_extra))
         else:
             names = sorted(f for f in os.listdir(ued) if f.endswith('.ushaderbytecode') and not f.startswith('._')) if os.path.isdir(ued) else []
             if names and os.path.isfile(os.path.join(ued, 'sources.json')):
@@ -5688,7 +5964,8 @@ def split(require_complete):
                     names = [name for name in names if name in current]
             if not names and uepak.unreal_paks(romfs, inline=False, mains=[mainnso]): red(f'the RomFS has Unreal paks, but there are no decoded shader code archives in {ued} (the NSP script writes them)')
             for nm in names: found.extend(ue_shaders(open(os.path.join(ued, nm), 'rb').read(), f'/ue_shaders/{nm}'))
-            results.append(('main', last_entries(found), var_pairs(found), {}))
+            if not found and main_budget.parts: gen_add(found, main_budget.parts)
+            results.append(('main', last_entries(found), var_pairs(found), main_extra))
             files.extend(root_files)
     for romfs in dlc_v:
         name = os.path.basename(os.path.normpath(romfs))
@@ -5980,6 +6257,26 @@ def scan_jobs(files, want=None, mains=(), nros=(), archive_sizes=None):
     if want is not None: big, files = [j for j in big if j[1] in want], [f for f in files if f[1] in want]
     return big, files
 
+def prefer_existing(results, dumps):
+    """An earlier file found only by a new probe cannot replace an established copy, even a saved request,
+    or introduce a new layout for an existing compute key. Keep the original order of all other results."""
+    # A job gets new records only if no ordinary record in it survived. The tag follows the offset,
+    # never part of a filename. It travels with the result through worker pipes and resume checkpoints.
+    extra = {i for i, (_, uniq, _, _) in enumerate(results) if uniq and
+             re.search(r'#FOUND@0x[0-9a-f]+(?:#var)?#unmarked$', next(iter(uniq.values()))[0])}
+    if not extra: return results
+    maybe = {key for i in extra for key in results[i][1]}
+    old = {key for i, r in enumerate(results) if i not in extra for key in r[1] if key in maybe}
+    old.update(skey(c, code) for _, _, c, code in dumps)
+    if not old: return results
+    kept = list(results)
+    for i in extra:
+        rel, uniq, pr, status = results[i]
+        keys = {k: v for k, v in uniq.items() if k not in old}
+        kept[i] = rel, keys, {p for p in pr if p[0] in keys and p[1] in keys}, status
+    return kept
+
+@unmarked.search()
 def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=False, archive_sizes=None):
     """Scans the jobs (results: main's, which come first) → the split's outputs, the tables as text: {'keys', 'order', 'rows', 'map', 'facts', 'pairs', 'pso', 'files', 'npairs', 'bad', 'summary'}.
     targeted: Fallback when a Unity serialized file wants a type tree, which a bundle the scan left out may lend"""
@@ -6006,12 +6303,17 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
         import unityfs
         for k in unityfs.KNOWN_TREES: trees.setdefault(k, unityfs.known_tree(*k))
         byrel = {r: p for p, r in files}
-        with pool(J, common, trees, zdicts) as ex: again = ([scan_file((byrel[r], r)) for r in defer] if isinstance(ex, InProcess) else   # workers' large results through a file (scan_batch_spilled)
-                     [x for v in ex.map(scan_batch_spilled, [[(byrel[r], r)] for r in defer]) for x in unspill(v)])
+        jobs = [(byrel[r], r) for r in defer]
+        with pool(J, common, trees, zdicts) as ex:
+            if isinstance(ex, InProcess): again = [scan_file(j) for j in jobs]
+            else:
+                scan = functools.partial(scan_batch_spilled, defer=GENERIC)
+                again = [x if x is not None else scan_file(j) for j, v in zip(jobs, ex.map(scan, [[j] for j in jobs])) for x in unspill(v)]
         for rel, uniq, pr, extra in again:
             if extra == 'defer' and targeted: raise Fallback(f'found Unity serialized files without type trees ({rel}), whose trees may come from files it left out')
             if extra == 'defer': red(f'{rel}: Unity serialized file without type trees, and no bundle has a Shader type tree of the same hash to borrow')
         results = [r for r in results if r[3] != 'defer'] + again
+    if GENERIC: results = prefer_existing(results, dumps)
     if dumps:
         have = {k for _, uniq, _, _ in results for k in uniq}
         # A file beats its saved copy, but a different captured workgroup is another input.

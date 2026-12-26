@@ -103,7 +103,7 @@ class FileWorkers:
             yield None
         self.ex.shutdown()   # the workers' memory goes back before the large files, which are scanned here
         if why: print(f'split: the file workers stopped ({type(why).__name__}: {str(why)[:200]}); the rest is scanned by one', flush=True)
-        for first, jobs, results in here:
+        for first, jobs, results in sorted(here):   # spend the shared allowance for unmarked streams in file order
             yield first, [r if r is not None else self.scan_here.batch([job])[0] for job, r in zip(jobs, results)]
 
 
