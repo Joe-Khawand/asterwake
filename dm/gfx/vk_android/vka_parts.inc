@@ -321,10 +321,10 @@ static uint32_t pt_any(ptpair **list, uint32_t n) {
     uint64_t *vs, *fs, at[PT_STARTS] = {0}; uint32_t nvs, nfs = vka_shader_lib_graphics(&vs, &nvs, &fs), most = 0, small = 0, m = n == PT_GUESSED ? 0 : n, starts = 0; uint64_t few = 0;
     if (!nfs || !nvs) { free(vs); free(fs); return n; }
     for (uint32_t i = 0; i < nvs; i++) {   // the first vertex shader of each start stands for all of them
-        vka_shader *s = vka_shader_by_key(vs[i]); uint32_t c = s ? pad_units(s) / VKA_PAD_UNITS : 0;
+        uint32_t c = pad_start_of(vka_shader_by_key(vs[i]));
         if (c && c < PT_STARTS && !at[c]) { at[c] = vs[i]; if (c > most) most = c; starts++; }
     }
-    for (uint32_t i = 0; i < nfs; i++) { vka_shader *s = vka_shader_by_key(fs[i]); if (s && (!few || s->e->bind_count < small)) { few = fs[i]; small = s->e->bind_count; } }
+    for (uint32_t i = 0; i < nfs; i++) { vka_shader *s = vka_shader_by_key(fs[i]); if (s && s->chash && !vka_pso_prep_skip(fs[i]) && (!few || s->e->bind_count < small)) { few = fs[i]; small = s->e->bind_count; } }
     ptpair *p = few ? realloc(*list, (m + nvs + (size_t)nfs * starts) * sizeof *p) : NULL;
     if (!p) { free(vs); free(fs); return n; }
     uint64_t *seen = malloc((m + 1) * sizeof *seen);   // the pixel shaders of the pairs, sorted
