@@ -37,6 +37,9 @@ final class GameFile {
         return appPack.equals(remembered) ? null : appPack;
     }
 
+    /** Whether the remembered pack folder stays the card's: it holds a pack, and does not lie in another app's storage (otherApp: CopyPlan.otherApp) while this app has one of its own */
+    static boolean packStays(boolean isPack, String otherApp, boolean ownPack) { return isPack && (otherApp == null || !ownPack); }
+
     /**
      * Whether the save folder a start would play is there but the app cannot list or write it (made or replaced outside the app: a file manager, adb). Such a start
      * stops with {@link #saveLockedText}: it used to fall back to an empty folder of its own, so the game started with no save and the real one looked deleted
