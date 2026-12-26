@@ -153,6 +153,7 @@ static void later_module(const char *dir) {
 
 int main(int argc, char **argv) {
     assert(argc == 2);
+    assert(!arm32_thread_ctx());   // as in every 64-bit game: with a state there, hle_thread.c takes a paused thread's registers for 32-bit ones
     const char *names[] = {"main", "sdk"};
     load_modules(argv[1], names, 2);
     assert(g_is_arm32 && g_nmod == 3 && !g_mod[2].loaded && g_mod[0].is_arm32 && g_mod[0].guest_base32 == ARM32_MOD_START && !(g_mod[1].guest_base32 & 0xFFFF));

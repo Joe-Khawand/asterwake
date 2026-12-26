@@ -15,6 +15,7 @@
 // Command list format (SDK 16): header +0x04 command count, +0x08 mix buffer address, +0x10 buffer count, +0x14 samples per frame, +0x18 sample rate, commands from +0x20;
 //   each command +0x00 magic 0xcafebabe, +0x04 enabled, +0x05 command ID (DeviceSink = 0x13), +0x06 size; DeviceSink +0x128 upsampler buffer, +0x130 input count, +0x134 input indices (s16).
 #include "hle.h"
+#include "arm32_hooks.h"
 #include "audren_service.h"
 #include "audio_sync.h"
 #include <math.h>
@@ -675,8 +676,8 @@ static struct { void *v; uint64_t t; } g_vp[VP_MAX];   // voices paused, and whe
 static uint64_t g_vp_group;
 HLE_FORCE("_ZN2nn5audio17SetVoicePlayStateEPNS0_9VoiceTypeENS1_9PlayStateE", "voice play state: the SDK's own, then a group of voices paused and restarted at once noted for the audio follower",
           void, h_ar_VoicePlayState, void *voice, int state) {
-    static void (*orig)(void *, int); if (!orig) orig = gsym("_ZN2nn5audio17SetVoicePlayStateEPNS0_9VoiceTypeENS1_9PlayStateE");
-    orig(voice, state);
+    static void *orig; if (!orig) orig = gsym("_ZN2nn5audio17SetVoicePlayStateEPNS0_9VoiceTypeENS1_9PlayStateE");
+    guest_call(orig, GUEST_P(voice), (uint32_t)state, 0, 0);
     uint64_t now = now_ns(); int group = 0;
     pthread_mutex_lock(&g_vp_mu);
     int i = 0; while (i < VP_MAX && g_vp[i].v != voice) i++;
@@ -756,8 +757,8 @@ HLE_FORCE("_ZN2nn5audio38AcquireAudioDeviceNotificationForInputEPNS_2os11SystemE
 // SDK 20's name of the input one, and the releases (the event is destroyed and may be acquired again)
 HLE_FORCE("_ZN2nn5audio35AcquireAudioInputDeviceNotificationEPNS_2os11SystemEventE", "input device change notification (SDK 20 name): bound, never signaled", Result, h_ad_NotifyIn20, void *ev) { return h_ad_NotifyIn(ev); }
 static void ad_release(atomic_int *held, void *ev) {
-    void (*destroy)(void *) = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE");
-    if (atomic_exchange(held, 0) && destroy) destroy(ev);
+    void *destroy = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE");
+    if (atomic_exchange(held, 0) && destroy) guest_call(destroy, GUEST_P(ev), 0, 0, 0);
 }
 HLE_FORCE("_ZN2nn5audio36ReleaseAudioOutputDeviceNotificationEPNS_2os11SystemEventE", "output device change notification released: its event is destroyed", void, h_ad_NotifyEnd, void *ev) { atomic_store(&g_ad_ev[0], NULL); ad_release(&g_ad_notify, ev); }
 HLE_FORCE("_ZN2nn5audio35ReleaseAudioInputDeviceNotificationEPNS_2os11SystemEventE", "input device change notification released: its event is destroyed", void, h_ad_NotifyInEnd, void *ev) { ad_release(&g_ad_notify_in, ev); }

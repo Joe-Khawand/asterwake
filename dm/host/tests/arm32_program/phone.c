@@ -32,12 +32,24 @@ static _Alignas(4096) unsigned char g_control[BACKS][CONTROL];
 #define P(name) ((NVNT_##name)g_proc(&g_device, #name))
 #define NEED(what, ok) do { if (!(ok)) { say(what " failed ", 0); return; } } while (0)
 
+void _ZN2nn5audio17SetVoicePlayStateEPNS0_9VoiceTypeENS1_9PlayStateE(int *, int), _ZN2nn5audio36ReleaseAudioOutputDeviceNotificationEPNS_2os11SystemEventE(u32 *);
+u32 _ZN2nn5audio36AcquireAudioOutputDeviceNotificationEPNS_2os11SystemEventE(u32 *);
+static u32 back_into_the_sdk(void) {   // calls the host answers with the help of the SDK's own code (phone_sdk.c)
+    static int voice; static u32 ev[16]; u32 bad = 0;
+    _ZN2nn5audio17SetVoicePlayStateEPNS0_9VoiceTypeENS1_9PlayStateE(&voice, 2); if (voice != 42) bad |= 1;
+    if (_ZN2nn5audio36AcquireAudioOutputDeviceNotificationEPNS_2os11SystemEventE(ev) || !ev[0]) bad |= 2;
+    _ZN2nn5audio36ReleaseAudioOutputDeviceNotificationEPNS_2os11SystemEventE(ev); if (ev[0] != 0x77) bad |= 4;
+    return bad;
+}
+
 static void picture(void) {
     void *display = 0, *layer = 0, *native = 0;
     _ZN2nn2vi10InitializeEv();
     NEED("display", !_ZN2nn2vi18OpenDefaultDisplayEPPNS0_7DisplayE(&display) && !_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE(&layer, display) && !_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE(&native, layer));
     g_proc = (PFNNVNDEVICEGETPROCADDRESSPROC)nvnBootstrapLoader("nvnDeviceGetProcAddress"); NEED("nvn", g_proc);
     NVNdeviceBuilder db; P(nvnDeviceBuilderSetDefaults)(&db); P(nvnDeviceBuilderSetFlags)(&db, 0); NEED("device", P(nvnDeviceInitialize)(&g_device, &db));
+    int major = 0, minor = 0; P(nvnDeviceGetInteger)(&g_device, NVN_DEVICE_INFO_GLSLC_MAX_SUPPORTED_GPU_CODE_MAJOR_VERSION, &major); P(nvnDeviceGetInteger)(&g_device, NVN_DEVICE_INFO_GLSLC_MAX_SUPPORTED_GPU_CODE_MINOR_VERSION, &minor);
+    say("newest shader code as the SDK says, wrong ones ", major != 0x7001 || minor != 0x7002);
     unsigned char *memory = (unsigned char *)(((u32)malloc(POOL + 0x10000) + 0xFFFF) & ~0xFFFFu);
     NVNmemoryPoolBuilder pb; P(nvnMemoryPoolBuilderSetDevice)(&pb, &g_device); P(nvnMemoryPoolBuilderSetDefaults)(&pb);
     P(nvnMemoryPoolBuilderSetFlags)(&pb, NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED | NVN_MEMORY_POOL_FLAGS_GPU_CACHED); P(nvnMemoryPoolBuilderSetStorage)(&pb, memory, POOL); NEED("pool", P(nvnMemoryPoolInitialize)(&g_pool, &pb));
@@ -72,6 +84,7 @@ static void picture(void) {
 void nnMain(void) {
     say("loader checks, wrong ones ", run(read_tls()) & ~(1u << 13));   // 13: the clock of the Mac's test
     say("kernel checks, wrong ones ", threads());
+    say("calls back into the SDK, wrong ones ", back_into_the_sdk());
     picture();
     say("stopped ", 0);
 }

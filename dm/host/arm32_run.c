@@ -73,7 +73,7 @@ uint32_t arm32_dup_str(const char *s) {
     return at;
 }
 
-arm32_ctx_t *arm32_thread_ctx(void) { return &g_arm32_ctx; }
+arm32_ctx_t *arm32_thread_ctx(void) { return g_is_arm32 ? &g_arm32_ctx : NULL; }   // none in a 64-bit game: hle_thread.c tells the two apart by it
 
 // The thread-local regions, one page each. A thread's page goes back when it ends: a game that starts short-lived threads all the time would run out of them
 static uint32_t g_tls_free[ARM32_TLS_SIZE >> 12], g_tls_nfree, g_tls_used;   // under g_tls_mu

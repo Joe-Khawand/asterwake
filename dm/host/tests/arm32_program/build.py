@@ -40,7 +40,7 @@ def dump(lld, clang, out):
     exefs = out / f'{PHONE_ID:016X}/base/exefs'; exefs.mkdir(parents=True, exist_ok=True); (exefs.parent / 'romfs').mkdir(exist_ok=True); (exefs.parent / 'romfs/readme.txt').write_text('32-bit test program\n')
     own = subprocess.run([clang, '-print-resource-dir'], check=True, capture_output=True, text=True).stdout.strip()
     subprocess.run([clang, '-target', 'armv8-none-eabihf', '-c', '-o', out / 'start.o', HERE / 'start.S'], check=True)
-    for name, mode, parts in (('main', '-mthumb', ('main', 'threads', 'phone')), ('sdk', '-marm', ('sdk',))):
+    for name, mode, parts in (('main', '-mthumb', ('main', 'threads', 'phone')), ('sdk', '-marm', ('sdk', 'phone_sdk'))):
         for p in parts: subprocess.run([clang, *CFLAGS, mode, '-isystem', f'{own}/include', '-I', NVN / 'include', '-I', NVN, '-c', '-o', out / f'{p}.o', HERE / f'{p}.c'], check=True)
         subprocess.run([lld, '-shared', '--hash-style=sysv', '-init', '_init', '-z', 'notext', '-T', HERE / 'link.ld', '-o', out / f'{name}.elf', out / 'start.o', *(out / f'{p}.o' for p in parts)], check=True)
         module = bytearray(nso((out / f'{name}.elf').read_bytes())); module[0x40:0x50] = f'arm32 phone {name}'.encode().ljust(16); (exefs / name).write_bytes(module)

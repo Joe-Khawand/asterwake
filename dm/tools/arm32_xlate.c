@@ -2186,39 +2186,6 @@ static int thumb_compare(const void *a, const void *b) {
 
 #include "arm32_thumb.h"
 
-// Level-5 ARM32: the renderer caches an interval, stores interval / 60 seconds
-// (one tick for zero), then passes the same r1 to the device's interval setter.
-// Match the whole calculation and call, allowing the source and cache registers
-// and the PC-relative device pointer to move. Ambiguous matches stay stock.
-static uint32_t level5_interval(const uint8_t *text, uint32_t size) {
-    uint32_t site = 0;
-    for (uint32_t i = 0; i + 23 <= size / 4; i++) {
-        const uint8_t *p = text + i * 4;
-        if (rd32(p) != 0xe3a00f52) continue; // mov r0, #0x148
-        uint32_t w[23];
-        memcpy(w, p, sizeof w);
-        uint32_t src = (w[2] >> 16) & 15, cache = (w[4] >> 16) & 15;
-        // Both pointers survive the r0, r1 and r6 loads and must be distinct.
-        if (src == cache || src < 2 || cache < 2 || src == 6 || cache == 6 || src >= 13 || cache >= 13) continue;
-        // ldrh r1,[src,r0], adjacent flag, compare with cache+16 and skip if unchanged.
-        if ((w[1] & 0xfff0ffff) != (0xe5900004 | (cache << 12)) ||
-            w[2] != (0xe19010b0 | (src << 16)) || w[3] != (0xe5d0614a | (src << 16)) ||
-            w[4] != (0xe5900010 | (cache << 16)) || w[5] != 0xe1500001 || w[6] != 0x0a00000f) continue;
-        // Store r1, convert to float, multiply by the literal in w[22], select and store seconds.
-        if (w[7] != 0xee001a10 || w[8] != (0xe5801010 | (cache << 16)) ||
-            w[9] != 0xed9f1a0b || w[10] != 0xe3510000 || w[11] != 0xeeb80a40 ||
-            w[12] != 0xee200a01 || w[13] != 0xfe010a00 || w[14] != (0xed800a08 | (cache << 16)) ||
-            w[22] != 0x3c888889) continue;
-        // PC-relative device lookup, virtual call through slot 5, branch over the literal.
-        if ((w[15] & 0xfffff000) != 0xe59f0000 || w[16] != 0xe79f0000 ||
-            w[17] != 0xe5900020 || w[18] != 0xe5902000 || w[19] != 0xe5922014 ||
-            w[20] != 0xe12fff32 || w[21] != 0xea000000) continue;
-        if (site) return 0;
-        site = i * 4 + 8;
-    }
-    return site;
-}
-
 // Addresses of Thumb functions that a module's exports and its data name: values with bit 0 set
 static uint32_t *module_roots(const uint8_t *img, uint32_t len, uint32_t text_size, size_t *count) {
     enum { DT_HASH = 4, DT_SYMTAB = 6, DT_REL = 17, DT_RELSZ = 18, R_ARM_RELATIVE = 23 };
@@ -2243,7 +2210,6 @@ static uint32_t *module_roots(const uint8_t *img, uint32_t len, uint32_t text_si
 }
 
 static int translate_text(const uint32_t *roots, size_t nroots, const uint8_t *text, uint32_t text_size, uint32_t image /* the module's bytes, text first */, const char *tr_path, const char *idx_path,
-                          uint32_t interval_site, uint32_t timing_page,
                           uint32_t *out_tr_size, uint32_t *out_lowered, uint32_t *out_fb) {
     uint32_t nwords = text_size / 4;
     uint32_t *tr_off = malloc((size_t)(nwords + 4) * sizeof(uint32_t));
@@ -2258,15 +2224,6 @@ static int translate_text(const uint32_t *roots, size_t nroots, const uint8_t *t
         e.cur_off = i * 4;
         tr_off[i] = (uint32_t)(e.len * 4);
         translate_insn(&e, rd32(text + i * 4));
-        if (interval_site && e.cur_off == interval_site) {
-            // Only promote two-refresh frames. Preserve zero, other rates and NZCV.
-            emit_load_guest_pc(&e, REG_X15, timing_page, REG_X16);
-            emit(&e, a64_ldr_uxtw(0, REG_X15, REG_BASE, REG_X15));
-            emit(&e, a64_cbz(0, REG_X15, 4));
-            emit(&e, a64_sub_imm(0, 0, REG_X16, 1, 2, 0));
-            emit(&e, a64_cbnz(0, REG_X16, 2));
-            emit(&e, a64_movz_w(1, 1, 0));
-        }
     }
 
     thumb_entry *index = NULL;
@@ -2379,10 +2336,8 @@ static int translate_module(const char *path, const char *prefix) {
 
     if (write_all(p_bin, img, file_end)) return 1;
     uint32_t tr_sz = 0, nl = 0, nfb = 0;
-    uint32_t site = level5_interval(img + mo[0], sz[0]);
-    if (site && image_size > UINT32_MAX - 0x4000) return 1;
     size_t nroots; uint32_t *roots = module_roots(img, file_end, sz[0], &nroots);
-    if (translate_text(roots, nroots, img + mo[0], sz[0], file_end, p_tr, p_idx, site, image_size, &tr_sz, &nl, &nfb)) return 1;
+    if (translate_text(roots, nroots, img + mo[0], sz[0], file_end, p_tr, p_idx, &tr_sz, &nl, &nfb)) return 1;
 
     FILE *ff = fopen(p_fix, "w");
     if (!ff) return 1;
@@ -2392,11 +2347,6 @@ static int translate_module(const char *path, const char *prefix) {
     fprintf(ff, "# RO_OFF\t%x\n", mo[1]);
     fprintf(ff, "# DATA_OFF\t%x\n", mo[2]);
     fprintf(ff, "# FILE_IMAGE_LEN\t%x\n", file_end);
-    if (site) {
-        fprintf(g_log, "arm32_xlate: Level-5 frame step and present interval at +%#x\n", site);
-        fprintf(ff, "# FPS_CUT_MODE\t%x\n", image_size);
-        image_size += 0x4000;
-    }
     fprintf(ff, "# IMAGE_SIZE\t%x\n", image_size);
     fprintf(ff, "# TR_CODE_SIZE\t%x\n", tr_sz);
     fprintf(ff, "# FALLBACK_COUNT\t%x\n", nfb);
@@ -2436,7 +2386,7 @@ int main(int argc, char **argv) {
             nroots = fread(roots, 4, (size_t)sz, r); fclose(r); g_sites = stdout;
         }
         if (argc == 7) for (uint32_t at = (uint32_t)strtoul(argv[5], NULL, 0), step = (uint32_t)strtoul(argv[6], NULL, 0); step && at < (uint32_t)sz; at += step) roots[nroots++] = at | 1;
-        if (translate_text(roots, nroots, buf, text, (uint32_t)sz, argv[3], argv[4], 0, 0, &tr_sz, &nl, &nfb)) return 1;
+        if (translate_text(roots, nroots, buf, text, (uint32_t)sz, argv[3], argv[4], &tr_sz, &nl, &nfb)) return 1;
         fprintf(stderr, "arm32_xlate --raw: %ld bytes -> %u bytes AArch64 (%u lowered, %u fallback)\n", sz, tr_sz, nl, nfb);
         free(buf);
         return 0;
