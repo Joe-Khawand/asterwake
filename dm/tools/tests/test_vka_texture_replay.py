@@ -3491,7 +3491,7 @@ int main(void) {
 #include <stdatomic.h>
 typedef struct {
     struct { uint64_t size; } L;
-    struct { int width, height; } d;
+    struct { int width, height, format; } d;
     struct { int vk; } f;
     unsigned levels, layers, depth;
     char *mem;
@@ -3502,6 +3502,7 @@ typedef struct {
 enum { VKA_SUP_BIND = 1, VKA_SUP_CLEAR, VK_FORMAT_R32_SFLOAT };
 static int frame = 50;
 static uint64_t g_gwseq = 1;
+static vktl_kind g_kinds[VKTL_KINDS];
 #define drawn_watch(im) ((void)0)
 #define vka_rp_fence() (100 + frame)
 #define vka_frame() frame
