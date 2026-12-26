@@ -1,5 +1,5 @@
 // Draws made up later (included by vka_draw.c; the submit thread, but for vka_later_gone). A draw into a picture the game keeps (vka_tex_kept) whose shader or pipeline is not
-// ready would be missing for good. It is kept here with what it reads and drawn as soon as it can be, in order; the game never waits. Until then the picture is incomplete.
+// ready would be missing for good. It is kept here with what it reads and drawn as soon as it can be, in order; the game never waits for a shader. Until then the picture is incomplete.
 // - What the game may overwrite (index, vertex, uniform and storage buffers of at most LATER_COPY bytes) is copied: by the CPU, so handles in it can be read, and by the GPU at the
 //   draw's place in the command buffer, so the updates recorded before it are in it. A larger buffer is read where it is.
 // - Later draws into the same target, or into a kept one that reads it, are kept too, and so is a clear (vka_exec.c does it, vka_later_op); one that covers a kept draw drops it.
