@@ -329,7 +329,16 @@ static void read_layout(module_t *m, const char *dir) {
         }
     }
     fclose(f);
+    m->text_rx_end = (m->text_end + 0x3FFF) & ~0x3FFFull;
     if (m->is_arm32) { arm32_check_layout(m, path); m->key_page_off = m->image_size; return; }   // no key page: there the read-only data, data and bss end
+    // Keep the executable padding used by variants. If the usual 16 KiB seal would cover
+    // writable data, seal only through the last host page of text and its padding.
+    if (!PLAT_IOS && m->data_off && m->data_off < m->text_rx_end) {
+        uint64_t pg = plat_page_size(), end = m->ro_off > m->text_end ? m->ro_off : m->text_end;
+        m->text_rx_end = (end + pg - 1) & ~(pg - 1);
+        if (m->data_off < m->text_rx_end)   // a phone with 16 KiB pages cannot part them: sealed as before, so a module that never writes there still runs
+            LOG("[RED] %s: code and writable data at %#llx share a %llu KiB page; a write there stops the game", path, (unsigned long long)m->data_off, (unsigned long long)(pg >> 10));
+    }
     if ((int)android != PLAT_ANDROID) die("%s: rewritten for %s, this host runs on %s: rewrite the modules with dm/tools/patch_nso.py%s", path, android ? "Android" : "Apple", PLAT_ANDROID ? "Android" : "Apple", PLAT_ANDROID ? " --target android" : "");
     if (!m->patch_off || m->key_page_off % 0x4000 || m->key_page_size != 0x4000 || seen != (1u << KEY_N) - 1)
         die("%s: the output comes from an old rewriter; rewrite the modules again with dm/tools/patch_nso.py", path);
@@ -1111,7 +1120,7 @@ static uint8_t *module_mmap(const char *name, size_t len, int nro) {   // the ne
     return p;
 }
 
-// Seal the code area immediately after copying into anonymous pages (16 KB pages): [0, text_end) and the patch area are read-only+execute, and from then on any write to the code area crashes on the spot;
+// Seal the code area immediately after copying into anonymous pages: [0, text_end) and the patch area are read-only+execute, and from then on any write to the code area crashes on the spot;
 // what lies between (ro and data on the same page can only go together) is writable
 static void map_image(module_t *m, const char *dir) {
     if (m->is_arm32) { arm32_map_image(m, dir); return; }
@@ -1134,8 +1143,7 @@ static void map_image(module_t *m, const char *dir) {
         free(raw); install_key_page(m); window_apply(m); variant_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
         if (profile) fps_profile_install(m);
         if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die("%s mprotect back patch", m->name);
-        uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
-        if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
+        if (mprotect(m->base, m->text_rx_end, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
         if (mprotect(a, m->patch_len, PROT_READ | PROT_EXEC)) die("%s mprotect patch", m->name);
         if (pre > m->patch_len && mprotect(a + m->patch_len, pre - m->patch_len, PROT_NONE)) die("%s mprotect gap", m->name);
         return;
@@ -1145,8 +1153,7 @@ static void map_image(module_t *m, const char *dir) {
     if (m->base == MAP_FAILED) die("%s mmap", m->name);
     memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); variant_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
     if (profile) fps_profile_install(m);
-    uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
-    if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
+    if (mprotect(m->base, m->text_rx_end, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
     uint64_t po = m->patch_off & ~0x3FFFull;
     if (mprotect(m->base + po, m->size - po, PROT_READ | PROT_EXEC)) die("%s mprotect patch", m->name);
 }

@@ -239,10 +239,23 @@ static void ownership(void) {
     assert(!resize(0));
 }
 
+// The loaded image on a 4 KiB host. Only the first page is executable.
+static void small_module(void) {
+    uint8_t *b = mmap(NULL, 0xc000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(b != MAP_FAILED);
+    g_mod[0] = (module_t){.base=b, .size=0xc000, .text_end=0x1000, .text_rx_end=0x1000, .ro_off=0x1000, .data_off=0x2000,
+        .patch_off=0x8000, .key_page_off=0x4000, .key_page_size=0x4000, .loaded=1};
+    g_nmod = 1;
+    expect((uintptr_t)b + 0x2000, (uintptr_t)b + 0x2000, 0x2000, 4, 0, 3);
+    assert(!map(stack, (uintptr_t)b + 0x2000, P));
+    assert(!unmap(stack, (uintptr_t)b + 0x2000, P));
+    g_nmod = 0; memset(g_mod, 0, sizeof test_modules); assert(!munmap(b, 0xc000));
+}
+
 static void module_sources(void) {
     uint8_t *b = mmap(NULL, 0x20000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     assert(b != MAP_FAILED);
-    g_mod[0] = (module_t){.base=b, .size=0x20000, .text_end=0x2800, .ro_off=0x2800,
+    g_mod[0] = (module_t){.base=b, .size=0x20000, .text_end=0x2800, .text_rx_end=0x4000, .ro_off=0x2800,
         .data_off=0x3000, .patch_off=0x1e000, .key_page_off=0x8000, .key_page_size=0x4000, .loaded=1};
     g_nmod = 1;
     assert(!mprotect(b, 0x4000, PROT_READ));
@@ -270,7 +283,7 @@ static void module_sources(void) {
 static void module_back_patch(void) {
     uint8_t *a = mmap(NULL, 0x30000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0), *b = a + 0x8000;
     assert(a != MAP_FAILED);
-    g_mod[0] = (module_t){.base=b, .size=0x28000, .text_end=0x2800, .ro_off=0x2800, .data_off=0x3000, .patch_off=-0x8000, .patch_len=0x4000, .image_size=0x28000,
+    g_mod[0] = (module_t){.base=b, .size=0x28000, .text_end=0x2800, .text_rx_end=0x4000, .ro_off=0x2800, .data_off=0x3000, .patch_off=-0x8000, .patch_len=0x4000, .image_size=0x28000,
         .file_image_len=0x4000, .key_page_off=0x10000, .key_page_size=0x4000, .back_off=0x20000, .back_len=0x8000, .loaded=1};
     g_nmod = 1;
     assert(!mprotect(b, 0x4000, PROT_READ));
@@ -807,7 +820,7 @@ int main(int argc, char **argv) {
     assert(heap == alias + DM_GAME_MEM_ALIAS + DM_GAME_MEM_STACK && info(I_HeapSize) == RESERVE - 0x10000000 - DM_GAME_MEM_ALIAS - DM_GAME_MEM_STACK);   // wherever the stacks are
     assert(STACK_REGION ? stack == heap + info(I_HeapSize) && info(I_StackSize) == STACK_REGION && info(I_AslrSize) == RESERVE + STACK_REGION
                         : stack == alias + DM_GAME_MEM_ALIAS && info(I_StackSize) == DM_GAME_MEM_STACK && info(I_AslrSize) == RESERVE);
-    lazy_commit(); alias_lifecycle(); ownership(); unmap_gives_pages_back(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
+    lazy_commit(); alias_lifecycle(); ownership(); unmap_gives_pages_back(); small_module(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
     guest_helper(); read_mapped_race(); address_space_walk(); physical_arguments(); permission_arguments(); heap_permissions();
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
     else reported_lower();
