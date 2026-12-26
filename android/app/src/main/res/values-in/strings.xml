@@ -298,6 +298,7 @@
     <string name="game_dynamic_rendering">Rendering dinamis</string>
     <string name="game_edit_the_controls_layout">Edit tata letak kontrol…</string>
     <string name="game_enter_text">Masukkan teks</string>
+    <string name="game_us_keyboard">Gunakan hingga %1$d karakter dari papan ketik AS (A–Z, a–z, angka, spasi, dan simbol).</string>
     <string name="game_error">Kesalahan</string>
     <string name="game_error_code">Kode kesalahan %1$s</string>
     <string name="game_error_reported">Game melaporkan kesalahan.</string>

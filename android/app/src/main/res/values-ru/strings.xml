@@ -301,6 +301,7 @@
     <string name="game_dynamic_rendering">Динамический рендеринг</string>
     <string name="game_edit_the_controls_layout">Изменить расположение кнопок…</string>
     <string name="game_enter_text">Введите текст</string>
+    <string name="game_us_keyboard">Введите не более %1$d символов с клавиатуры с американской раскладкой (A–Z, a–z, цифры, пробелы и знаки).</string>
     <string name="game_error">Ошибка</string>
     <string name="game_error_code">Код ошибки %1$s</string>
     <string name="game_error_reported">Игра сообщила об ошибке.</string>

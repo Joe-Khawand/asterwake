@@ -299,6 +299,7 @@
     <string name="game_dynamic_rendering">Dinamik çizim</string>
     <string name="game_edit_the_controls_layout">Kontrol düzenini düzenle…</string>
     <string name="game_enter_text">Metin gir</string>
+    <string name="game_us_keyboard">ABD klavyesinden en fazla %1$d karakter kullanın (A–Z, a–z, rakamlar, boşluklar ve simgeler).</string>
     <string name="game_error">Hata</string>
     <string name="game_error_code">Hata kodu %1$s</string>
     <string name="game_error_reported">Oyun bir hata bildirdi.</string>

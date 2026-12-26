@@ -51,7 +51,7 @@ final class TextInput {
 
     private static String utf8(byte[] b) { return b == null ? "" : new String(b, StandardCharsets.UTF_8); }
 
-    private static final int DIGITS = 1, PASSWORD = 2, LINES = 4;   // kind (nxhost_text_input_kind); with DIGITS bits 8-15 and 16-23 are two more keys, 0 = none
+    private static final int DIGITS = 1, PASSWORD = 2, LINES = 4, US_KEYS = 8;   // kind (nxhost_text_input_kind); with DIGITS bits 8-15 and 16-23 are two more keys, 0 = none
 
     /** Called by nxlaunch.c on a thread of its own: shows the box and returns the confirmed text as UTF-8, or null for cancel */
     static byte[] ask(byte[] title, byte[] sub, byte[] guide, byte[] initial, int maxChars, int minChars, int kind) {
@@ -102,6 +102,15 @@ final class TextInput {
 
     private static int chars(CharSequence s) { return s.length(); }   // UTF-16 units, as the applet counts (the host cuts the text to the maximum in the same units)
 
+    // Modeless input goes to the game as individual keys. The host checks the same text against its key map before pressing any.
+    private static boolean usKeys(CharSequence s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c < ' ' || c > '~') && c != '\n' && c != '\t' && c != '\b' && c != 27) return false;
+        }
+        return true;
+    }
+
     private static void show() {   // UI thread
         Request r;
         synchronized (TextInput.class) { r = pending; }
@@ -127,9 +136,11 @@ final class TextInput {
         // backspace key did nothing. The keyboard's own editor shows the text there. The Thor has its keyboard on the lower screen
         boolean low = a.getResources().getConfiguration().screenHeightDp < 480 && !ThorLowerScreen.supported();
         field.setImeOptions((lines ? EditorInfo.IME_ACTION_NONE : EditorInfo.IME_ACTION_DONE) | (low ? 0 : EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN));
-        if (r.max > 0) field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(r.max)});
+        boolean keys = (r.kind & US_KEYS) != 0;
+        // Keep an overlong paste intact so the player can correct it before any keys reach the game.
+        if (!keys && r.max > 0) field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(r.max)});
         String text = r.typed != null ? r.typed : r.initial;
-        if (r.max > 0 && text.length() > r.max) text = text.substring(0, r.max);
+        if (!keys && r.max > 0 && text.length() > r.max) text = text.substring(0, r.max);
         field.setText(text);
         field.setSelection(field.getText().length());
         if (!r.guide.isEmpty()) field.setHint(r.guide);
@@ -147,7 +158,15 @@ final class TextInput {
         AlertDialog d = b.create();
         d.setCanceledOnTouchOutside(false);
         d.setOnCancelListener(x -> finish(r, null));   // Back
-        Runnable confirm = () -> { if (chars(field.getText()) >= min) finish(r, field.getText().toString()); };
+        Runnable confirm = () -> {
+            Editable value = field.getText();
+            if (chars(value) < min) return;
+            if (keys && (chars(value) > r.max || !usKeys(value))) {
+                field.setError(Tx.s(R.string.game_us_keyboard, r.max));
+                return;
+            }
+            finish(r, value.toString());
+        };
         d.setOnShowListener(x -> {
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> confirm.run());
             d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(chars(field.getText()) >= min);

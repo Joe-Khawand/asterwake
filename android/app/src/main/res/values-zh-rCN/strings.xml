@@ -298,6 +298,7 @@
     <string name="game_dynamic_rendering">动态渲染</string>
     <string name="game_edit_the_controls_layout">编辑控制布局…</string>
     <string name="game_enter_text">输入文字</string>
+    <string name="game_us_keyboard">最多可输入 %1$d 个美式键盘上的字符（A–Z、a–z、数字、空格和符号）。</string>
     <string name="game_error">错误</string>
     <string name="game_error_code">错误代码 %1$s</string>
     <string name="game_error_reported">游戏报告了一个错误。</string>

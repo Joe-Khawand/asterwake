@@ -7,6 +7,7 @@
 #include "hle.h"
 #include "hle_haptics.h"
 #include "dm_input.h"
+#include "kbd_us.h"
 #include "front.h"
 #include <stdatomic.h>
 #include <unistd.h>
@@ -1417,20 +1418,14 @@ HLE_FORCE("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", "mouse state: a mouse 
     memset(s, 0, 0x28); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;
 }
 // Keyboard: connected only while the modeless software keyboard types (dm_kbd_press). KeyboardState is 0x30 bytes {sampling number i64, modifiers u32 (bit 1 shift), attributes u32 (bit 0 connected),
-// 256 key bits by USB usage}. The characters of a US keyboard by usage, from KBD_FIRST on, alone and with shift
+// 256 key bits by USB usage}.
 enum { KBD_CAPS = 1 << 8, KBD_SCROLL = 1 << 9, KBD_NUM = 1 << 10 };   // the locks among a KeyboardState's modifiers (libnx hid.h)
-enum { KBD_FIRST = 4, KBD_SHIFT = 1 << 8, KBD_ON = 1 << 9 };
-static const char KBD_US[2][54] = {"abcdefghijklmnopqrstuvwxyz1234567890\n\x1b\b\t -=[]\\\\;'`,./", "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\n\x1b\b\t _+{}||:\"~<>?"};
-_Static_assert(sizeof KBD_US[0] - 1 == 0x38 - KBD_FIRST + 1, "usages 4 to 0x38");
+enum { KBD_ON = 1 << 9 };
 static _Atomic uint32_t g_kbd;   // the held key's usage (0: none) | KBD_SHIFT | KBD_ON
 int dm_kbd_press(int ch) {
-    uint32_t v = ch < 0 ? 0 : KBD_ON;
-    if (ch > 0) {
-        const char *at; int shift = 0;
-        if (ch > 0x7e || !((at = strchr(KBD_US[0], ch)) || (shift = 1, at = strchr(KBD_US[1], ch)))) return 0;
-        v |= (uint32_t)(at - KBD_US[shift] + KBD_FIRST) | (shift ? KBD_SHIFT : 0);
-    }
-    atomic_store(&g_kbd, v); return 1;
+    uint32_t key = kbd_us_key(ch);
+    if (ch > 0 && !key) return 0;
+    atomic_store(&g_kbd, ch < 0 ? 0 : KBD_ON | key); return 1;
 }
 // A keyboard on the host (dm_key), by evdev key code (Android's KeyEvent.getScanCode): each code's USB usage, as Linux's hid-input maps them. Connected from its first key on
 static const uint8_t KBD_USAGE[128] = {

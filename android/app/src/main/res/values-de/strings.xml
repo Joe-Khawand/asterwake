@@ -299,6 +299,7 @@
     <string name="game_dynamic_rendering">Dynamic Rendering</string>
     <string name="game_edit_the_controls_layout">Steuerungslayout bearbeiten…</string>
     <string name="game_enter_text">Text eingeben</string>
+    <string name="game_us_keyboard">Verwende höchstens %1$d Zeichen einer US-Tastatur (A–Z, a–z, Ziffern, Leerzeichen und Symbole).</string>
     <string name="game_error">Fehler</string>
     <string name="game_error_code">Fehlercode %1$s</string>
     <string name="game_error_reported">Das Spiel hat einen Fehler gemeldet.</string>

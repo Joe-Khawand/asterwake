@@ -301,6 +301,7 @@
     <string name="game_dynamic_rendering">Динамічний рендеринг</string>
     <string name="game_edit_the_controls_layout">Змінити розташування елементів керування…</string>
     <string name="game_enter_text">Введіть текст</string>
+    <string name="game_us_keyboard">Використовуйте до %1$d символів з американської клавіатури (A–Z, a–z, цифри, пробіли та знаки).</string>
     <string name="game_error">Помилка</string>
     <string name="game_error_code">Код помилки %1$s</string>
     <string name="game_error_reported">Гра повідомила про помилку.</string>

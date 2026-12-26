@@ -316,6 +316,7 @@
     <string name="game_dynamic_rendering">Dynamic rendering</string>
     <string name="game_edit_the_controls_layout">Edit the controls layout…</string>
     <string name="game_enter_text">Enter text</string>
+    <string name="game_us_keyboard">Use up to %1$d characters from a US keyboard (A–Z, a–z, numbers, spaces and symbols).</string>
     <string name="game_error">Error</string>
     <string name="game_error_code">Error code %1$s</string>
     <string name="game_error_reported">The game reported an error.</string>

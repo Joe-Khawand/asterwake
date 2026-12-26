@@ -298,6 +298,7 @@
     <string name="game_dynamic_rendering">Kết xuất động</string>
     <string name="game_edit_the_controls_layout">Sửa bố cục điều khiển…</string>
     <string name="game_enter_text">Nhập văn bản</string>
+    <string name="game_us_keyboard">Dùng tối đa %1$d ký tự trên bàn phím Mỹ (A–Z, a–z, chữ số, dấu cách và ký hiệu).</string>
     <string name="game_error">Lỗi</string>
     <string name="game_error_code">Mã lỗi %1$s</string>
     <string name="game_error_reported">Trò chơi đã báo lỗi.</string>

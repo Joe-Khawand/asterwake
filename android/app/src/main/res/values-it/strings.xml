@@ -300,6 +300,7 @@
     <string name="game_dynamic_rendering">Dynamic rendering</string>
     <string name="game_edit_the_controls_layout">Modifica la disposizione dei comandi…</string>
     <string name="game_enter_text">Inserisci testo</string>
+    <string name="game_us_keyboard">Usa al massimo %1$d caratteri della tastiera statunitense (A–Z, a–z, numeri, spazi e simboli).</string>
     <string name="game_error">Errore</string>
     <string name="game_error_code">Codice errore %1$s</string>
     <string name="game_error_reported">Il gioco ha segnalato un errore.</string>

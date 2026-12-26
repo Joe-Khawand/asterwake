@@ -303,6 +303,7 @@
     <string name="game_dynamic_rendering">العرض الديناميكي</string>
     <string name="game_edit_the_controls_layout">تعديل تخطيط عناصر التحكم…</string>
     <string name="game_enter_text">إدخال نص</string>
+    <string name="game_us_keyboard">استخدم ما يصل إلى %1$d حرفًا من لوحة المفاتيح الأمريكية (A–Z وa–z والأرقام والمسافات والرموز).</string>
     <string name="game_error">خطأ</string>
     <string name="game_error_code">رمز الخطأ %1$s</string>
     <string name="game_error_reported">أبلغت اللعبة عن خطأ.</string>

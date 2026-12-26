@@ -301,6 +301,7 @@
     <string name="game_dynamic_rendering">Renderowanie dynamiczne</string>
     <string name="game_edit_the_controls_layout">Edytuj układ sterowania…</string>
     <string name="game_enter_text">Wpisz tekst</string>
+    <string name="game_us_keyboard">Użyj maksymalnie %1$d znaków z klawiatury amerykańskiej (A–Z, a–z, cyfry, spacje i symbole).</string>
     <string name="game_error">Błąd</string>
     <string name="game_error_code">Kod błędu %1$s</string>
     <string name="game_error_reported">Gra zgłosiła błąd.</string>

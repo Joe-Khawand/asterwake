@@ -298,6 +298,7 @@
     <string name="game_dynamic_rendering">動的レンダリング</string>
     <string name="game_edit_the_controls_layout">操作レイアウトを編集…</string>
     <string name="game_enter_text">テキストを入力</string>
+    <string name="game_us_keyboard">米国配列のキーボードで入力できる文字（A–Z、a–z、数字、スペース、記号）を%1$d文字以内で入力してください。</string>
     <string name="game_error">エラー</string>
     <string name="game_error_code">エラーコード %1$s</string>
     <string name="game_error_reported">ゲームがエラーを報告しました。</string>
