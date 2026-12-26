@@ -812,7 +812,6 @@ final class GroupsHome extends FrameLayout {
     private final Runnable hold = () -> { held = true; menu(); };
     private boolean held;
 
-    /** What the buttons of a controller do, and its way from part to part of the screen */
     /** The group before or after this one; false at the ends */
     boolean turn(int step, boolean focus) {
         int to = open + step;
@@ -821,6 +820,7 @@ final class GroupsHome extends FrameLayout {
         return true;
     }
 
+    /** What the buttons of a controller do, and its way from part to part of the screen */
     boolean key(KeyEvent e) {
         int code = e.getKeyCode();
         boolean move = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
