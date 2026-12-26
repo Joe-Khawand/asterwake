@@ -57,7 +57,7 @@ Which games recommend what is on each game's page in [Games](Games).
 | Display | **Companion** (two-screen devices such as the AYN Thor) | the app carries the companions of 28 games and installs them itself (an imported package of the same or a newer version stays); **Import** adds another game's package (a `.dsmod.zip`): while that game runs, its lower screen shows the companion page, and touch there goes to the page while the controller stays with the game. A package with native code asks you to trust its source first. Games without a package keep the **Lower screen** choice |
 | Display | **Screen rotation** | [Settings: Controls](Settings-Controls) |
 | Controls | **On-screen buttons**, **Show / hide button**, **Open the in-game panel**, **Rumble**, **Xbox button letters**, **Button layout** | [Settings: Controls](Settings-Controls) |
-| Defaults for all games (closed group; tap to open; each game's page can override them) | **Resolution**, **Frame rate**, **Fast cores**, **Upscaler**, **FSR sharpness**, **Dynamic resolution** | [Settings: Performance](Settings-Performance) |
+| Defaults for all games (closed group; tap to open; each game's page can override them) | **Resolution**, **Frame rate**, **Fast cores**, **Game image**, **FSR sharpness**, **Dynamic resolution** | [Settings: Performance](Settings-Performance) |
 | Performance and picture | **Frame generation** | [Settings: Performance](Settings-Performance) |
 | System | **Graphics driver** | [GPU drivers](GPU-Drivers) |
 | | **Time of day** | [Settings: Game](Settings-Game#time-of-day) |
@@ -73,7 +73,7 @@ The text under the Performance and picture rows says: "A game's own settings (ta
 
 ### Tester settings
 
-**Settings > Help > Tester settings** is off by default. For a game that offers **Resolution** choices (such as Ocarina of Time), it shows or hides the rows made for testing: **Advanced** resolution (window and 3D scene set apart), **Upscaler** and **Dynamic resolution**. Values you set while it was on keep applying while the rows are hidden.
+**Settings > Help > Tester settings** is off by default. For a game that offers **Resolution** choices (such as Ocarina of Time), it shows or hides the rows made for testing: **Advanced** resolution (window and 3D scene set apart), **Game image** and **Dynamic resolution**. Values you set while it was on keep applying while the rows are hidden.
 
 ## Sources
 

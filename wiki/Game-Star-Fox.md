@@ -28,7 +28,7 @@ Both are in **Game settings**. Common settings are in [Settings overview](Settin
 
 | Setting | What it does | When to toggle | What to expect | Default |
 |---|---|---|---|---|
-| **Upscaler** | Picks how the small 3D picture is enlarged: the DLSS stand-in's own choices (GSR 2 and others, see [Settings Performance](Settings-Performance)) | If the picture looks too soft or too sharp | Cost and looks per choice are not measured yet | GSR 2 (smooth) |
+| **Game image** | Picks how the small 3D picture is enlarged: the DLSS stand-in's own choices (GSR 2 and others, see [Settings Performance](Settings-Performance)) | If the picture looks too soft or too sharp | Cost and looks per choice are not measured yet | GSR 2 (smooth) |
 | **3D scene** | Sets the size of the 3D picture before scaling, by passing the game its own resolution settings at the next start | If you have GPU time to spare, or the frame rate is too low | Higher choices cost frame rate: the GPU is already past its budget at the default | Game default |
 
 3D scene sizes on a 1080p screen (from the game's own settings, not yet measured on a phone):

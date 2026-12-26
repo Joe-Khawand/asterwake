@@ -21,8 +21,8 @@ A hint at the right edge shows how, once after install. With a controller: in th
 ### Performance
 - **Frame rate**: the same choices as on the game page ([Settings: Performance](Settings-Performance#frame-rate)), applied now. A game's frame limit list is 60, 45, 40, 30, 20 fps; other games: The game's own, 60, 30, 20, 15 fps.
 - **Full game speed at low frame rates** (games whose speed follows their frame rate) and **Hold 60 fps: never drop to 30, no frame holds** (Mario Kart World).
-- **Upscaler** (and **FSR sharpness**): for a game whose upscaler the app replaces, or a game on the DLSS stand-in (its own modes and sliders); applies from the next frame. Hidden for a game with Resolution presets unless Settings > Help > Tester settings is on.
-- **Game upscaler (DLSS)** and right under it **Screen scaling** (with **Screen sharpness** under FSR 1): a game on the DLSS stand-in (Fire Emblem: Fortune's Weave, Star Fox, Fast Fusion). The first turns the game's 3D picture into its frame, the second scales that frame to your screen; the same choices as on the game page.
+- **Game image** (and **FSR sharpness**): for a game whose upscaler the app replaces, or a game on the DLSS stand-in (its own modes and sliders); applies from the next frame. Hidden for a game with Resolution presets unless Settings > Help > Tester settings is on.
+- **Game image (DLSS)** and right under it **Final screen scaling** (with **Screen sharpness** under FSR 1): a game on the DLSS stand-in (Fire Emblem: Fortune's Weave, Star Fox, Fast Fusion). The first turns the game's 3D picture into its frame, the second scales that frame to your screen; the same choices as on the game page.
 - **Upscaling quality** and **Graphics quality** (Fire Emblem: Fortune's Weave), under the Upscaler.
 - **Dynamic resolution**: a slider from Off to 30 % (Donkey Kong Bananza).
 - **Frame generation**: the on switch, target, multiplier and motion estimation resolution ([Settings: Performance](Settings-Performance#frame-generation)).
