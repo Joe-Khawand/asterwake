@@ -3999,12 +3999,14 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
     ckey k; memset(&k, 0, sizeof k); k.cs = cs; k.layout = lay->layout; k.umask = umask; k.smask = smask;
     uint64_t h = fnv(&k, sizeof k, 1469598103934665603ull);
     int async = frame && !prewarm && cs_async_on(), wms = async ? VKA_ENV("DM_VK_CS_WAIT_MS", 5000) : 0;
-    if (!prewarm && !ca_wait(cs->key, async ? wms : -1)) {   // (the driver is still at its fetch after the whole wait: skipped, as one that is still being made)
+    int late = !prewarm && !(umask | smask) && !ca_wait(cs->key, async ? wms : -1);   // (only the shader as it is gets fetched ahead)
+    pthread_mutex_lock(&g_mu);
+    gval *g = km_get(&g_cs, &k, h);
+    if (late && (!g || g->busy)) {   // the driver is still at its fetch after the whole wait: skipped, as one that is still being made
+        pthread_mutex_unlock(&g_mu);
         atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); vka_pso_wait = 1;
         return VK_NULL_HANDLE;
     }
-    pthread_mutex_lock(&g_mu);
-    gval *g = km_get(&g_cs, &k, h);
     if (g) {
         if (!prewarm) pw_used(g);
         if (g->busy && (prewarm || (async && !csw_wait(g, cs->key, wms)))) {   // (a frame dispatch: skipped when it is still not made after the wait)

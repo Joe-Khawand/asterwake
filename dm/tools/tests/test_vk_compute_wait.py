@@ -55,8 +55,8 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *l, uint64_t a, u
 }
 // The prepared programs fetched ahead (vka_csahead.inc): the keys in work
 enum { CA_MAX = 8 }; static pthread_mutex_t g_ca_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_ca_done = PTHREAD_COND_INITIALIZER;
-static uint64_t g_ca_now[CA_MAX]; static _Atomic int g_ca_busy; static _Atomic uint64_t g_ca_waits, g_ca_wait_ns, g_pw_wait_ns;
-static void ca_now(int slot, uint64_t key) { pthread_mutex_lock(&g_ca_mu); g_ca_now[slot] = key; pthread_cond_broadcast(&g_ca_done); pthread_mutex_unlock(&g_ca_mu); }
+static uint64_t g_ca_now[CA_MAX], g_ca_late[CA_MAX]; static _Atomic int g_ca_busy; static _Atomic uint64_t g_ca_waits, g_ca_wait_ns, g_pw_wait_ns;
+static void ca_now(int slot, uint64_t key) { pthread_mutex_lock(&g_ca_mu); g_ca_now[slot] = key; g_ca_late[slot] = 0; pthread_cond_broadcast(&g_ca_done); pthread_mutex_unlock(&g_ca_mu); }
 static void *fetched(void *a) { usleep(100000); ca_now(2, 0); return NULL; }
 typedef struct { gval *g; vka_shader *cs; } job;
 static void *run(void *a) { job j = *(job *)a; free(a); cs_build(j.g, j.cs, NULL, 0, 0, 0, 1); return NULL; }
@@ -66,7 +66,7 @@ static void cs_queue(gval *g, vka_shader *cs, const vka_layout *l, uint64_t a, u
 
 MAIN = r'''
 static const entry E; static vka_layout L = {1};
-static vka_shader S[] = {{1030, &E}, {2100, &E}, {1000020, &E}, {3400, &E}, {4400, &E}, {5400, &E}, {6050, &E}, {7300, &E}, {8010, &E}, {9010, &E}};
+static vka_shader S[] = {{1030, &E}, {2100, &E}, {1000020, &E}, {3400, &E}, {4400, &E}, {5400, &E}, {6050, &E}, {7300, &E}, {8010, &E}, {9010, &E}, {10010, &E}};
 static int dispatch(int i) { int made; return cs_obtain(&S[i], &L, 0, &made, 0, 0, 1); }
 int main(void) {
     wait_ms = 3000;
@@ -91,7 +91,12 @@ int main(void) {
     t = now_ns(); assert(dispatch(8) == 8010 && now_ns() - t > 80000000); pthread_join(th, NULL);
     wait_ms = 50; g_ca_now[2] = 9010; t = now_ns(); assert(!dispatch(9) && vka_pso_wait == 1 && now_ns() - t > 40000000 && now_ns() - t < 1000000000);
     t = now_ns(); assert(!dispatch(9) && vka_pso_wait == 1 && now_ns() - t < 10000000);
+    // two that outlive it: each is waited for once, also when they take turns
+    ca_now(3, 10010); t = now_ns(); assert(!dispatch(10) && now_ns() - t > 40000000);
+    t = now_ns(); assert(!dispatch(9) && !dispatch(10) && !dispatch(9) && now_ns() - t < 20000000); ca_now(3, 0);
     ca_now(2, 0); assert(dispatch(9) == 9010 && !vka_pso_wait);
+    // made, and its fetch not signed off yet: used, not skipped
+    wait_ms = 0; ca_now(2, 9010); assert(dispatch(9) == 9010 && !vka_pso_wait); ca_now(2, 0);
     return 0;
 }
 '''
