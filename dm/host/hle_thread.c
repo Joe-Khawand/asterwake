@@ -117,6 +117,7 @@ typedef struct thr {
     uint64_t w_t0, w_dur; int64_t w_ns; uint32_t nmade;
     struct { uint64_t t, a0, a1, dur; uint32_t res, by; uint16_t svc, n; } hist[8]; unsigned nhist;
     uint64_t spin_skip_addr, spin_hit_ns;   // an immediate retry on the same word joins the waiter queue
+    int64_t core_ticks[8], ticks_at_move;   // CPU time on each guest core through the last move, and the total then (under G)
 } thr_t;
 static thr_t *g_all;
 extern __thread _Atomic int dm_host_work;   // declared in hle.h too; defined in hle_nvn.c
@@ -1532,15 +1533,28 @@ int svc_thread(int num, uint64_t *regs) {
     if (me) { me->yield_pending = 0; me->hand_epoch++; }   // the handoff is complete: threads this one made runnable no longer hold it
     return r;
 }
-// GetInfo(ThreadTickCount): the thread's processor time in ticks of the 19.2 MHz counter; core UINT64_MAX: on every core. The host does not count per console core: all of it is on the thread's own
+static int64_t thread_cpu_ticks(thr_t *t) {
+    int64_t us = plat_thread_cpu_us(t->mport);
+    return us > 0 ? us * 96 / 5 : 0;
+}
+// GetInfo(ThreadTickCount): CPU ticks on the requested guest core, or on every core for UINT64_MAX.
 int64_t dm_thread_ticks(uint32_t h, uint64_t core, uint32_t *res) {
     if (core != UINT64_MAX && core >= 8) { *res = 0xE801; return 0; }   // InvalidCombination
     pthread_mutex_lock(&G);
-    thr_t *t = h_get(h, O_THREAD); int64_t us = 0;
+    thr_t *t = h_get(h, O_THREAD); int64_t ticks = 0;
     if (!t) *res = R_BAD_HANDLE;
-    else if ((core == UINT64_MAX || (int)core == t->core) && t->mport && !t->exited) us = plat_thread_cpu_us(t->mport);
+    else if (t->mport && !t->exited) {
+        if (core == UINT64_MAX) ticks = thread_cpu_ticks(t);
+        else {
+            ticks = t->core_ticks[core];
+            if ((int)core == t->core) {
+                int64_t more = thread_cpu_ticks(t) - t->ticks_at_move;
+                if (more > 0) ticks += more;
+            }
+        }
+    }
     pthread_mutex_unlock(&G);
-    return us > 0 ? us * 96 / 5 : 0;
+    return ticks;
 }
 static int svc_thread_impl(int num, uint64_t *regs) {
     { thr_t *me = pthread_getspecific(g_keythr); if (me) { me->last_svc = num; me->last_lr = regs[30]; me->nsvc++; } }
@@ -1630,6 +1644,10 @@ static int svc_thread_impl(int num, uint64_t *regs) {
             // No ideal core (-1) and the thread's core is not in the new mask: as in Horizon it moves to the highest core in the mask.
             // Otherwise GetCurrentProcessorNumber reports core 0 even for threads pinned to cores 1 / 2, and a job system with per-core queues (SMBW's BaseProcExecutor) takes core 0's work while nobody drains the queues of cores 1 / 2
             if (!(mask >> core & 1)) core = 63 - __builtin_clzll(mask);
+            if (core != t->core && t->mport && !t->exited) {
+                int64_t now = thread_cpu_ticks(t);
+                if (now > t->ticks_at_move) { t->core_ticks[t->core] += now - t->ticks_at_move; t->ticks_at_move = now; }
+            }
             t->ideal = c;
             // The final values only, each in one store: GetCurrentProcessorNumber on the target reads them without G
             __atomic_store_n(&t->mask, mask, __ATOMIC_RELAXED); __atomic_store_n(&t->core, core, __ATOMIC_RELAXED); }
