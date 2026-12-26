@@ -291,7 +291,8 @@ public class Left {
         File first = job("first", "paused"), next = job("next", "running"), last = job("last", "running");
         Job.remember(c, first); check(left().isEmpty());
         Job.remember(c, first); check(left().isEmpty());                                  // itself again: Resume
-        Job.remember(c, next); check(left().equals("first.json") && Job.remembered(c).equals(next));
+        Job.remember(c, next); check(Job.receipts(c).equals(List.of(first.getPath())));   // (AppStorage.ownPack: it keeps the host it began with)
+        check(left().equals("first.json") && Job.remembered(c).equals(next));
         Files.writeString(next.toPath(), "done"); Job.remember(c, last); check(left().isEmpty());   // (rememberCompleted writes a finished one's)
         Files.writeString(last.toPath(), "failed"); Job.remember(c, null); check(left().isEmpty());  // forgotten by the player
         Job.remember(c, last); last.delete(); Job.remember(c, first); check(left().isEmpty());       // its files are gone

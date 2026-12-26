@@ -125,6 +125,7 @@ class Wiring(unittest.TestCase):
         read = lambda d, n: (d / n).read_text(encoding='utf-8')
         own = read(MAIN, 'AppStorage.java').split('static boolean ownPack(', 1)[1].split('\n    }', 1)[0]
         self.assertIn('Profile.ownJob(id, jobs, f -> Job.unfinished(f) || !f.isFile() && away(c, f))', own, 'an unfinished preparation keeps the host it began with')
+        self.assertIn('jobs.addAll(Job.receipts(c));', own, 'also before Home has put it back into the list')
         self.assertIn('if (g.titleId.equals(id)) jobs.add(', own, 'an absent card says nothing about other games')
         self.assertIn('id + "-work/android-pack")', own, "an Edition's pack beside the game on a card that is out")
         repack = read(MAIN, 'Folders.java').split('static Game repack(', 1)[1].split('\n    }', 1)[0]

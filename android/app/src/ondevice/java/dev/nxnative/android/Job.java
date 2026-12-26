@@ -1059,6 +1059,15 @@ final class Job {
         }
     }
 
+    /** The jobs whose receipts Home has not collected yet: until then nothing else names them */
+    static java.util.List<String> receipts(Context c) {
+        java.util.List<String> jobs = new java.util.ArrayList<>();
+        File[] all = completedDir(c).listFiles((dir, name) -> name.endsWith(".job"));
+        if (all != null) for (File f : all) try { jobs.add(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n", 2)[1]); }
+            catch (IOException | ArrayIndexOutOfBoundsException e) { android.util.Log.w("nxpack", "receipt " + f.getName() + ": " + e.getMessage()); }
+        return jobs;
+    }
+
     static boolean completedAway(Context c, File receipt) throws IOException {
         String[] entry = new String(Files.readAllBytes(receipt.toPath()), StandardCharsets.UTF_8).split("\n", 2);
         return entry.length == 2 && entry[1].startsWith("/") && !new File(entry[1]).isFile() && AppStorage.away(c, new File(entry[1]));
