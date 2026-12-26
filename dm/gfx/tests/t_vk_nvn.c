@@ -1,6 +1,7 @@
 // What NVN calls produce through the Vulkan replay, checked against what NVN documents or the format's own bit layout: every colour format uploaded, read back and sampled, blending, logic
 // operations, depth and stencil, primitives, viewports, copies, DrawTexture, clears and counters. Runs the real entry points with the small shaders of t_vk_nvn.glsl (no game code), on any
 // Vulkan 1.3 driver.   t_vk_nvn [group ...]   prints one FAIL line per wrong result; the exit status is the number of them (capped)
+#include <dirent.h>
 #include "vka_spvpatch.h"
 #include "vka.h"
 extern int nvn_gob_switch2;   // tex/nvn_deswizzle.h
@@ -1574,6 +1575,10 @@ static void g_unseen(void) {   // alone (main): a start for its shaders leaves t
     T(*out(260 * K) == 0x12345678 && out(260 * K)[15] == 0x12345678 && !memcmp(out(264 * K), ub, 16), "buffer fills and inline data arrive: %#x %u", *out(260 * K), *out(264 * K));
     T(vka_n_rp == rp && *out(0) == 0xEEEEEEEEu, "nothing is drawn or read back: %d passes", (int)(vka_n_rp - rp)); T(r[0] && r[0] != 0xEEEEEEEEEEEEEEEEull && r[3] != 0xEEEEEEEEEEEEEEEEull, "its reports come, the draw counts as visible: %llu", (unsigned long long)r[0]);
     T(!memcmp(out(256 * K), base + O_BUF, 64), "buffers are still copied");
+    static uint8_t ctl[0x880]; ((uint32_t *)ctl)[0] = 0x98761234; ((uint32_t *)ctl)[1] = 1; *(uint32_t *)(ctl + 0x20) = 0x880; *(uint32_t *)(ctl + 0x704) = 256;   // a program with its code in a pool
+    NVNshaderData sd = {.data = (uintptr_t)out(268 * K), .control = ctl}; NVNprogram p; memset(out(268 * K), 0x5A, 256); P(nvnProgramInitialize)(&p, &dev); P(nvnProgramSetShaders)(&p, 1, &sd);
+    int saved = 0; DIR *d = opendir("./unseen"); for (struct dirent *e; d && (e = readdir(d));) { char f[300], h[8] = ""; snprintf(f, sizeof f, "./unseen/%s", e->d_name); FILE *p = fopen(f, "rb"); if (p) { if (fread(h, 1, 8, p) == 8 && !memcmp(h, "\x91\x68\x86\x19NVNP", 8)) { fseek(p, 0, SEEK_END); saved += ftell(p) == 0x48 + 0x880 + 256; } fclose(p); unlink(f); } } if (d) closedir(d);
+    T(saved == 1, "the program made is saved whole for the split: %d", saved);
 }
 int main(int argc, char **argv) {
     setenv("DM_VK_RATE_LOG", "4", 0);

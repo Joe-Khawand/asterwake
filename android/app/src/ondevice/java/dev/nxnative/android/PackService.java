@@ -1538,7 +1538,7 @@ public final class PackService extends Service {
             if (found.error != null) throw new IOException(found.error);
             String build = Profile.buildKey(found.version, found.buildIds);
             if (build == null || !build.equals(j.buildKey()) || !j.titleId().equals(found.titleId)) throw new IOException("the dump is not the build being prepared");
-            File captured = new File(new File(getNoBackupFilesDir(), "glslc/" + j.titleId()), build + "/glslc_capture"), done = new File(captured, ".done");
+            File captured = new File(new File(getNoBackupFilesDir(), "glslc/" + j.titleId()), build + "/glslc_capture"), done = new File(captured, ".whole");   // (".done" of earlier builds: without the programs the game does not compile itself)
             boolean complete = true;
             if (!done.isFile()) {
                 String own = j.program() > 0 ? DumpLayout.programRomfs(j.dump(), j.program()) : null;   // a program starts with its own files, not those it is searched with
@@ -1590,6 +1590,7 @@ public final class PackService extends Service {
         request.putString("modules", String.join(" ", modules));
         request.putString("build", "v" + found.version + "\t" + String.join("\t", builds));
         request.putString("romfs", romfs);
+        request.putString("threads", String.join("\n", DumpLayout.npdmEnv(j.dump(), j.program(), found.version)));   // as at a normal start: Gunvolt's first thread asks for 32 MiB of stack
         request.putString("capture", captured.getPath());
         File scratch = new File(getCacheDir(), "glslc-boot");
         request.putString("scratch", scratch.getPath());

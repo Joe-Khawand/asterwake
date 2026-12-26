@@ -2087,6 +2087,19 @@ int nvn_prog_restore_keys(const prog_t *p, const uint8_t key[6][8], uint8_t ok, 
 void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok) {
     nvn_prog_restore_keys(p, key, ok, NULL);
 }
+__attribute__((weak)) void dm_glslc_save_program(int n, const void *const *ctl, const uint32_t *nctl, const void *const *code, const uint32_t *ncode) { (void)n; (void)ctl; (void)nctl; (void)code; (void)ncode; }   // hle_glslc.c: DM_GLSLC_CAPTURE
+// An unseen start saves each program whose code is all there (every key was computed: the code is readable)
+static void save_program(const prog_keys_t *k, int n, const NVNshaderData *sd) {
+    const void *ctl[6], *code[6]; uint32_t nctl[6], ncode[6];
+    if (!n || k->ok != (1u << n) - 1) return;
+    for (int i = 0; i < n; i++) {
+        uint32_t own;
+        nvn_ctl_lens(sd[i].control, &own, &ncode[i]);
+        ctl[i] = k->ctl + k->off[i]; nctl[i] = k->off[i + 1] - k->off[i]; code[i] = (const void *)(uintptr_t)sd[i].data;
+        if (!nctl[i]) return;
+    }
+    dm_glslc_save_program(n, ctl, nctl, code, ncode);
+}
 NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData *sd) {
     prog_t *o = (prog_t *)p;
     if (n < 0 || n > 6) { LOG("[RED] ProgramSetShaders stage count %d", n); return 0; }
@@ -2099,6 +2112,7 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
     }
     // The keys are computed here (see prog_key in nvn_obj.h): the control section is only guaranteed valid during this call; the code area lives in a memory pool and stays valid while the program is in use
     static int dump = -1; if (dump < 0) dump = getenv("DM_NVN_SHDUMP") != NULL;
+    static int unseen = -1; if (unseen < 0) { const char *e = getenv("DM_GLSLC_CAPTURE"); unseen = e && *e; }
     static const char *trace; static int trace_init;
     if (!trace_init) { trace = getenv("DM_NVN_PROGTRACE"); trace_init = 1; }
     for (int i = 0; i < n; i++) {
@@ -2114,6 +2128,7 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
         // Both debug dumpers read the control through sd, possibly after the caller has freed its section.
         if (dump) o->sd[i].control = k->off[i + 1] > k->off[i] ? k->ctl + k->off[i] : NULL;
     }
+    if (unseen) save_program(k, n, sd);
     pk_publish(p, k);
     OLOG("ProgramSetShaders %p n=%d data0=%#llx", (void *)p, n, n ? (unsigned long long)sd[0].data : 0ull);
     mtl_prog_prefetch(o);   // its libraries load in the background now, not at its first draw
