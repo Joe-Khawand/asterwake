@@ -682,6 +682,7 @@ final class DumpLayout {
             return e.getMessage();
         }
         Profile prof = Profile.curated(f.titleId);
+        if (program > 0 && prof != null && Profile.general(f.titleId)) prof = null;
         if (program > 0 && (prof != null || !Profile.canGenerate(f.titleId)))   // only the generic host's program n is prepared here
             return prof == null ? Profile.notIncluded(f.titleId, null)
                     : f.titleId + " (program " + program + " of this dump) has a profile of its own: make its pack on a computer with scripts/pack_android.py --program " + program + ".";
@@ -715,6 +716,8 @@ final class DumpLayout {
                 if (ids != null) { f.version = v; f.build = row.getKey(); f.buildIds.putAll(ids); break; }
             }
         }
+        // A profile holds for the versions it lists. Any other one is prepared as a game without a profile, which takes every version
+        if (f.version < 0 && !anyBuild && Profile.general(f.titleId)) return find(f, dump, false, program);
         if (f.version < 0 && anyBuild) {   // Try anyway: the newest version that has its code, its main.npdm and a RomFS, with its modules' own build IDs
             Map<String, String> first = builds.isEmpty() ? Map.of() : builds.values().iterator().next();
             for (int i = have.size() - 1; i >= 0 && f.version < 0; i--) {
