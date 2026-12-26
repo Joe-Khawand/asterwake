@@ -291,6 +291,25 @@ class Discovery(unittest.TestCase):
             self.assertEqual(*results)
             self.assertFalse(stand.exists())
 
+    def test_a_game_prepared_without_its_profile_gets_a_survey(self):
+        """DM_GAMES_FIRST=1, as the app sets it for a game that starts without its profile: the tools' folder of that title must not stand in for the survey that is still to be made"""
+        try: import capstone, lz4.block
+        except ImportError: self.skipTest('android-pack dependency group required')
+        tools = self.root / 'tools'; own = self.discover(tools).dir / 'game.tsv'
+        own.write_text(own.read_text().replace('provisional\t1\n', '').replace('name\tTest App', 'name\tBy hand'))
+        log = self.root / 'pack.log'
+        def run(mode, first):
+            env = {'DM_GAMES_DIR': str(self.profiles), 'DM_GAMES_FIRST': first}
+            code = pack_android.run_in_process(REPO / 'scripts/pack_android.py', [self.dump, '--out', self.root / f'out{first}', mode, '--in-process', '--no-shaders'], env, log)
+            self.assertEqual(code, 0, log.read_text())
+            return (self.profiles / f'{TITLE:016X}/game.tsv')
+        with mock.patch.object(game, 'HERE', tools):
+            self.assertFalse(run('--code-only', '').exists(), 'the profile is used without the switch')
+            survey = run('--code-only', '1')
+            self.assertIn('provisional\t1', survey.read_text())
+            run('--keep-code', '1')
+            self.assertIn('Test App', (self.root / 'out1/game.tsv').read_text())
+
     @unittest.skipUnless(hasattr(os, 'fork') and find_spec('capstone') and find_spec('lz4'), 'fork and the android-pack dependency group required')
     def test_a_preparation_ended_at_any_point_goes_on_to_the_same_pack(self):
         """Android ends the process without a word (memory, a restart of the phone). At each file the steps put in its place, in turn: the next run finishes the pack

@@ -76,6 +76,11 @@ def find_dir(name):   # the profile folder of a title ID (the first of search_di
     return next((d / name for d in search_dirs() if (d / name / 'game.tsv').exists()), HERE / name)
 
 
+def prepared_dir(title):   # the profile folder a preparation of this title works in: with DM_GAMES_FIRST=1 the private one also before its survey is made (find_dir would take dm/games' profile until then)
+    private = extra_dirs() if os.environ.get('DM_GAMES_FIRST') else []
+    return private[0] / title if private else find_dir(title)
+
+
 def load(name=None):
     name = name or os.environ.get('DM_GAME')
     if not name:   # there is no default game

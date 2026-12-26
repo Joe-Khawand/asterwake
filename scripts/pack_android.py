@@ -1319,7 +1319,7 @@ def main():
             out.mkdir(parents=True, exist_ok=True)
         work = Path(mod_work.name) if modded else work_dir(out, app)
         title = f'{app:016X}'
-        profile = game.find_dir(title)
+        profile = game.prepared_dir(title)
         if profile.parent in game.extra_dirs():
             import android_profile
             lost = android_profile.damaged(profile)   # (discover surveys it again)

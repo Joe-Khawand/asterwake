@@ -27,7 +27,7 @@ def metadata(index):
     need(re.fullmatch('0400[0-9A-F]{12}', title) and re.fullmatch('v(0|[1-9][0-9]{0,9})', ver),
          'invalid split source identity')
     need(os.environ.get('DM_GAME', title) == title, 'different selected title')
-    profile = game.find_dir(title)
+    profile = game.prepared_dir(title)
     need(set(data['modules']) == {'main', 'sdk'} and int(ver[1:]) <= 0xffffffff, 'invalid split modules or version')
     g = game.Game(profile) if (profile / 'game.tsv').is_file() else None
     if g is None or g.get('provisional', '') == '1':
