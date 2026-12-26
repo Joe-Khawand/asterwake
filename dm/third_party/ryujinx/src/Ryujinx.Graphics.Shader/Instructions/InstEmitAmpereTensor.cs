@@ -534,14 +534,14 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
         // .FTZ (80) of HSETP2 / HSET2: a subnormal half compares as zero, as FSETP.FTZ's float does (AFtz). The lanes are unpacked to 32 bits, where a half's subnormals
         // are normal floats, so FlushDenormal's bound would never flush them: the half's own bound is 2^-14
-        private static (Operand[] A, Operand[] B) AHalfFtz(EmitterContext context, AmpereOp x, (Operand[] A, Operand[] B) src)
+        private static (Operand[] A, Operand[] B) AHalfFtz(EmitterContext context, AmpereOp x, (Operand[] A, Operand[] B) src, bool keepSign = false)
         {
             if (!x.Bit(80))
             {
                 return src;
             }
 
-            Operand[] Flush(Operand[] v) => [.. v.Select(l => context.ConditionalSelect(context.FPCompareLess(context.FPAbsolute(l), ConstF(6.1035156e-05f)), ConstF(0), l))];
+            Operand[] Flush(Operand[] v) => [.. v.Select(l => context.ConditionalSelect(context.FPCompareLess(context.FPAbsolute(l), ConstF(6.1035156e-05f)), keepSign ? context.BitwiseAnd(l, Const(int.MinValue)) : ConstF(0), l))];
 
             return (Flush(src.A), Flush(src.B));
         }
@@ -597,7 +597,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 throw AFail(context, "HMNMX2 .F32 / .BF16");
             }
 
-            (Operand[] a, Operand[] b) = AHalfSecond(context, x);
+            (Operand[] a, Operand[] b) = AHalfFtz(context, x, AHalfSecond(context, x), keepSign: true);
             Operand p = APred(context, x, 87, 90);
             Operand[] r = new Operand[2];
             (ASrc plainA, ASrc plainB) = ASecond(context, x, neg: false, abs: false);
@@ -610,7 +610,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     AHalfLanes(context, plainA, x.Bits(74, 76))[lane], AHalfLanes(context, plainB, x.Bits(60, 62))[lane]));
             }
 
-            ASet(context, x, context.PackHalf2x16(r[0], r[1]));
+            ASet(context, x, AHalfFtzResult(context, x, context.PackHalf2x16(r[0], r[1])));
         }
     }
 }

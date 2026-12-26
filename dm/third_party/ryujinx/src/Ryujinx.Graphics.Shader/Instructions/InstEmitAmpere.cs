@@ -114,7 +114,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
         }
 
         // Forms translated since games were prepared without them
-        private static bool AddedLater(int opcode) => (opcode & 0x1ff) == 0x014 || ((opcode & 0x1ff) == 0x038 && opcode != 0x238) || opcode is 0x21f or 0x348 or 0x826 or 0xf97 or 0xf9b;
+        private static bool AddedLater(int opcode) => (opcode & 0x1ff) is 0x014 or 0x035 || ((opcode & 0x1ff) == 0x038 && opcode != 0x238) || opcode is 0x21f or 0x348 or 0x826 or 0xf97 or 0xf9b;
 
         public static InstOp GetOp(ulong address, ulong lo, ulong hi)
         {

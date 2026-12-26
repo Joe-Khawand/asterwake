@@ -100,6 +100,28 @@ class Slots(rules.Checks):
                 self.check([(TO_UNIFORM + [images.mov32(5, 0), alu(op, 0, a, b, c, *fields, form=form)], ())], lambda w: want, [words])
 
 
+class OnTheChip(rules.Checks):
+    """Options of the half-float instructions against a Jetson Orin: inputs and the result the chip gave (nxnative's recordings, MIT License, dm/gfx/tests/ampere_orin)"""
+    ROWS = {
+        'hfma2': [(0x3c004118, 0xbd9b0400, 0xc0ca348e, 0xc398348f), (0x7bff89eb, 0xa5c22416, 0xb82b4a5d, 0xe5c24a5d), (0x3c01473c, 0xb98a7aad, 0x800141ff, 0xb98b7c00), (0xc17a2c1f, 0xba2f865f, 0xd09320a5, 0xd04f20a4), (0xb5eb1e2f, 0x42f64176, 0x874671fa, 0xbd2671fa), (0x3c914f07, 0xb078ee47, 0x3c004248, 0x3abafc00)],
+        'hfma2_ftz': [(0x408903ff, 0xf1ef396b, 0xe004b165, 0xf6dab165), (0x02274b8e, 0x3c0141c4, 0x43633555, 0x4363517d), (0xcb434248, 0xbbf8fbff, 0x03ffb2d8, 0x4b3cfc00), (0x05a2087e, 0x03fff41f, 0x3c01c30c, 0x3c01c5d6), (0x8a1309f4, 0x0200438f, 0xf117c272, 0xf117c272), (0x04008001, 0xc27ff27d, 0x34a2b572, 0x34a1b572)],
+        'hfma2_relu': [(0xb65a7bff, 0x4599c29b, 0x65421485, 0x65400000), (0xc0af3dff, 0x68d2db86, 0x8e93e77a, 0x00000000), (0x3c01a738, 0xf3880200, 0xb455096a, 0x00000963), (0x3e9f3cd2, 0xc3713800, 0x3c000200, 0x000038d2), (0x407e40e6, 0x39f5c038, 0x42ff37c8, 0x452c0000), (0x0001e9db, 0x3c008001, 0x3d6b40b3, 0x3d6b40b3)],
+        'hmul2_ftz': [(0x41913555, 0x3fa58608, 0x45528000), (0x1b973e86, 0xc1320001, 0xa0ee0000), (0x4248288c, 0x3c001462, 0x42480000), (0x3bff0200, 0x4189c7b6, 0x41888000), (0xf3d2eff9, 0x0001c033, 0x8000742f), (0x4192dd19, 0x405f8001, 0x46160000)],
+        'hadd2_ftz': [(0x8001daa3, 0x03ff6e45, 0x00006e10), (0x8001b0ee, 0x0400fbee, 0x0400fbee), (0x2a343bff, 0x03ff91f6, 0x2a343bfe), (0x02003800, 0xa86b40d4, 0xa86b41d4), (0x90085640, 0x0200fc00, 0x9008fc00), (0x9f983c00, 0x03ff1e34, 0x9f983c06)],
+        'f2fp_pack_f16x2_relu': [(0xc05915a2, 0x33000000, 0x00000000), (0x40ccb05e, 0xffc00000, 0x46667fff), (0x3f000000, 0x80000000, 0x38000000), (0x40535cbc, 0xbf800000, 0x429b0000), (0x5b3150d9, 0xc0e09e25, 0x7c000000), (0x3effffff, 0xc014912f, 0x38000000)],
+        'f2fp_pack_bf16x2': [(0xc0aa33ac, 0xcae248b7, 0xc0aacae2), (0x398cf59a, 0x3cceba79, 0x398d3ccf), (0xc5444a73, 0xc66ea7ea, 0xc544c66f), (0x3f000000, 0x3f000000, 0x3f003f00), (0x363609f5, 0x429a7007, 0x3636429a), (0x3ea2f983, 0xbe9f0778, 0x3ea3be9f)],
+    }
+
+    def test_recorded(self):
+        everywhere = (87, 3, PT)
+        code = {'hfma2': alu(0x35, 0, 4, 5, 6), 'hfma2_ftz': alu(0x35, 0, 4, 5, 6, (80, 1, 1)), 'hfma2_relu': alu(0x35, 0, 4, 5, 6, (79, 1, 1), everywhere),
+                'hmul2_ftz': alu(0x32, 0, 4, 5, 0, (80, 1, 1)), 'hadd2_ftz': alu(0x30, 0, 4, 5, 0, (80, 1, 1)),
+                'f2fp_pack_f16x2_relu': alu(0x3e, 0, 4, 5, RZ, (75, 1, 1)), 'f2fp_pack_bf16x2': alu(0x3e, 0, 4, 5, RZ, (76, 1, 1))}
+        for name, rows in self.ROWS.items():
+            want = {(*r[:-1], 0, 0)[:4]: r[-1] for r in rows}
+            with self.subTest(name): self.check([([code[name]], ())], lambda w: want[tuple(w)], list(want))
+
+
 def refused(code, stage='cs', **job):
     try: run.translate([code], stage, arch='sm86', **job)
     except AssertionError: return True
@@ -112,7 +134,7 @@ class Refused(unittest.TestCase):
         """Forms whose result could not be shown to be right, and fields nobody has seen"""
         LOAD, STORE = [(61, 3, 3), (64, 32, 0x081e0f00), (40, 6, 12)], [(61, 3, 3), (64, 32, 0x08100f00), (40, 6, 12), (32, 8, 8)]
         reduce = [(32, 8, 8), (40, 14, 0x20), (54, 5, 2), (61, 3, 3), (77, 3, 7), (84, 1, 1), (73, 3, 1)]
-        forms = {'WARPSYNC by register': inst(0x348, 0, 0, [(32, 8, 5)]), 'HFMA2.MMA': alu(0x35, 0, 4, 5, 6), 'SULD.B by uniform': inst(0xf99, 0, 4, LOAD), 'SUST.B by uniform': inst(0xf9d, 0, 4, STORE),
+        forms = {'WARPSYNC by register': inst(0x348, 0, 0, [(32, 8, 5)]), 'F2FP.BF16 rounded down': alu(0x3e, 0, 4, 5, RZ, (76, 1, 1), (79, 2, 1)), 'SULD.B by uniform': inst(0xf99, 0, 4, LOAD), 'SUST.B by uniform': inst(0xf9d, 0, 4, STORE),
                  'SUST with two channels': inst(0xf9b, 0, 4, STORE[:1] + [(64, 32, 0x08100500)] + STORE[2:]), 'SULD into a predicate': inst(0xf97, 0, 4, LOAD[:1] + [(64, 32, 0x08120f00)] + LOAD[2:]),
                  'SUST 1D': inst(0xf9b, 0, 4, [(61, 3, 0)] + STORE[1:]), 'SURED.S32.INC': inst(0x59f, 0, 4, [*reduce, (87, 4, 3)]), 'SURED.S32 operation 8': inst(0x59f, 0, 4, [*reduce, (87, 4, 8)]),
                  'SURED.STRONG.SYS': struct.pack('<QQ', 0x60804a000600759f, 0x004fe20001114000), 'I2I with a stray bit': alu(0x38, 0, 0, 1, 0, (32, 1, 1), form=5),

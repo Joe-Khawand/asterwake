@@ -46,6 +46,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             alu(0x030, InstName.Hadd2, AHadd2);
             alu(0x032, InstName.Hmul2, AHmul2);
             alu(0x031, InstName.Hfma2, AHfma2);
+            alu(0x035, InstName.Hfma2, AHfma2);   // HFMA2.MMA: another unit, the same results (recorded on a Jetson Orin)
             alu(0x002, InstName.Mov, AMov);
             alu(0x007, InstName.Sel, ASel);
             alu(0x087, InstName.Sel, ASel, uniform: true);
@@ -1511,7 +1512,31 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 throw AFail(context, "F2FP form");
             }
 
+            // .RELU (75) and .BF16 (76) of the register form
+            bool relu = !u && x.Bit(75), brain = !u && x.Bit(76);
+
+            if (merge && (relu || brain) || brain && rnd is 1 or 2)
+            {
+                throw AFail(context, "F2FP form");
+            }
+
             (ASrc a, ASrc b) = ASecond(context, x, u, abs: false);
+
+            if (relu || brain)
+            {
+                Operand[] halves = new Operand[2];
+
+                for (int i = 0; i < 2; i++)
+                {
+                    Operand f = AFloat(context, i == 0 ? b : a);
+                    f = relu ? ARelu(context, f) : f;
+                    halves[i] = brain ? APackBrain(context, f, rnd == 3) : context.BitwiseAnd(APackHalf(context, f, rnd), Const(0xffff));
+                    halves[i] = context.ConditionalSelect(context.IsNan(f, Instruction.FP32), Const(0x7fff), halves[i]);
+                }
+
+                ASet(context, x, context.BitwiseOr(context.ShiftLeft(halves[1], Const(16)), halves[0]));
+                return;
+            }
 
             if (!merge && rnd == 0)
             {
@@ -1525,6 +1550,18 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 : context.ShiftLeft(AGpr(x.Rc), Const(16));
 
             ASet(context, x, context.BitwiseOr(high, low), u);
+        }
+
+        // Everything below zero, and -0, to 0. A NaN stays one, which a maximum with zero would lose
+        private static Operand ARelu(EmitterContext context, Operand f) =>
+            context.ConditionalSelect(context.BitwiseOr(context.FPCompareLess(f, ConstF(0f)), context.ICompareEqual(f, Const(int.MinValue))), ConstF(0f), f);
+
+        // A float as a BF16, its high half: rounded to the nearest (even), or cut off
+        private static Operand APackBrain(EmitterContext context, Operand f, bool towardZero)
+        {
+            Operand odd = context.BitfieldExtractU32(f, Const(16), Const(1));
+
+            return context.ShiftRightU32(towardZero ? f : context.IAdd(f, context.IAdd(odd, Const(0x7fff))), Const(16));
         }
 
         // A float as a half in the low 16 bits, rounded as 78..79 of F2F ask. The read back goes through a mask: the optimizer takes an unpack of a pack for the packed float itself
@@ -1612,10 +1649,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 throw AFail(context, "BF16 half pair");
             }
 
-            if (x.Bit(79) && (x.Opcode & 0x1ff) is 0x031 or 0x032)
+            if (x.Bit(79) && (x.Opcode & 0x1ff) is 0x031 or 0x032 or 0x035)
             {
-                lo = context.FPMaximum(lo, ConstF(0));
-                hi = context.FPMaximum(hi, ConstF(0));
+                lo = ARelu(context, lo);
+                hi = ARelu(context, hi);
             }
 
             if (x.Bit(78))
@@ -1624,13 +1661,27 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 return;
             }
 
-            ASet(context, x, context.PackHalf2x16(context.FPSaturate(lo, sat), context.FPSaturate(hi, sat)));
+            ASet(context, x, AHalfFtzResult(context, x, context.PackHalf2x16(context.FPSaturate(lo, sat), context.FPSaturate(hi, sat))));
+        }
+
+        // .FTZ (80): a denormal half of the result becomes a zero with its sign
+        private static Operand AHalfFtzResult(EmitterContext context, AmpereOp x, Operand res)
+        {
+            if (!x.Bit(80))
+            {
+                return res;
+            }
+
+            Operand low = context.ConditionalSelect(context.ICompareEqual(context.BitwiseAnd(res, Const(0x7c00)), Const(0)), Const(0x03ff), Const(0));
+            Operand high = context.ConditionalSelect(context.ICompareEqual(context.BitwiseAnd(res, Const(0x7c000000)), Const(0)), Const(0x03ff0000), Const(0));
+
+            return context.BitwiseAnd(res, context.BitwiseNot(context.BitwiseOr(low, high)));
         }
 
         public static void AHadd2(EmitterContext context)
         {
             AmpereOp x = new(context.CurrOp);
-            (Operand[] a, Operand[] b) = AHalfSecond(context, x);
+            (Operand[] a, Operand[] b) = AHalfFtz(context, x, AHalfSecond(context, x), keepSign: true);
 
             AHalfResult(context, x, context.FPAdd(a[0], b[0]), context.FPAdd(a[1], b[1]));
         }
@@ -1638,7 +1689,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
         public static void AHmul2(EmitterContext context)
         {
             AmpereOp x = new(context.CurrOp);
-            (Operand[] a, Operand[] b) = AHalfSecond(context, x);
+            (Operand[] a, Operand[] b) = AHalfFtz(context, x, AHalfSecond(context, x), keepSign: true);
 
             Operand Lane(int i) => EmitFmz(context, x.Bit(76), a[i], b[i], context.FPMultiply(a[i], b[i]), ConstF(0));
 
@@ -1649,6 +1700,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             AmpereOp x = new(context.CurrOp);
             (Operand[] a, Operand[] b, Operand[] c) = AHalfSrcs(context, x);
+            (a, b) = AHalfFtz(context, x, (a, b), keepSign: true);
+            (c, _) = AHalfFtz(context, x, (c, c), keepSign: true);
 
             // .H0_NH1 (86), named high lane first: the high lane reads B's low half, the low lane B's high half negated (a rotation by 90 degrees, what cross products and 2D rotations need).
             // Pokemon Pokopia's sun shadow mask crosses its two lanes without it (the shadow against the cloud map rather than the cascade fade), which lights cave floors and drops cloud shadows
