@@ -52,6 +52,9 @@ t_gfx_suspend: t_gfx_suspend.c ../nvn/hle_nvn.c ../../host/crash.c ../../host/hl
 	clang $(CFLAGS) -fobjc-arc -o $@ t_gfx_suspend.c ../../host/crash.c ../../host/hle_bigstack.c t_host_stubs.c $(GFX) $(FW)
 t_nvn: t_nvn.c ../nvn/hle_nvn.c ../../host/crash.c ../../host/hle_bigstack.c $(GFX) $(GFX_H)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_nvn.c ../../host/crash.c ../../host/hle_bigstack.c $(GFX) $(FW)
+t_uprun: t_uprun.c ../vk_android/vka_uprun.h
+	clang -O1 -g -Wall -Werror -Wno-parentheses -fsanitize=undefined -o $@ t_uprun.c
+	./t_uprun
 t_upmt: t_upmt.c ../vk_android/vka_upmt.h
 	clang -O1 -g -Wall -Werror -o $@ t_upmt.c
 t_indwatch: t_indwatch.c ../vk_android/vka_indwatch.h
