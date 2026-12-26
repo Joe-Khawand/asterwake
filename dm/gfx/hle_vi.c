@@ -138,6 +138,10 @@ HLE_FORCE("_ZN2nn2vi31QueryDisplayBufferMaxResolutionEPNS0_19BufferMaxResolution
     (void)disp; int r = dm_render_max_res(); if (res) *res = r >= 0 ? (uint32_t)r : dm_sizemode() == 1 ? 3 : 1; return RES_OK; }
 HLE_FORCE("_ZN2nn2vi24QueryDisplayVrrSupportedEPbPKNS0_7DisplayE", "display VRR: not supported (fixed refresh rate)", Result, h_vi_VrrSupported, uint8_t *on, const void *disp) {
     (void)disp; if (on) *on = 0; return RES_OK; }
+// The SDK's version knows only its own display object and left the rate at 0, which Cyberpunk 2077 takes for a variable one: it made its swap chain again every frame and stayed on the
+// boot screen (nxnative, services.md). In Hz; the vsync the host gives a game is 60
+HLE_FORCE("_ZN2nn2vi30QueryDisplayCurrentRefreshRateEPNS0_11RefreshRateEPKNS0_7DisplayE", "display refresh rate: 60 Hz", Result, h_vi_RefreshRate, uint32_t *hz, const void *disp) {
+    (void)disp; if (hz) *hz = 60; return RES_OK; }
 HLE_FORCE("_ZN2nn2vi23SetDisplayVrrCapabilityEPNS0_7DisplayEb", "display VRR capability: the host has no VRR", Result, h_vi_SetVrr, void *disp, unsigned on) {
     (void)disp; (void)on; return RES_OK; }
 // The extended swap interval asks for a presentation rate between whole vsync intervals (VRR); without VRR the swap interval NVN sets stays in effect
