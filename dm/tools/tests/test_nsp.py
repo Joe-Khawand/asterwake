@@ -2,6 +2,7 @@
 layout in nsp.py's header: a game snapshot, a game with a version, a DLC, the folder dump they extract to (read by pack_dump.scan), and what is refused (an encrypted NCA,
 a patch, a damaged NCA, a stray file, an existing folder). No game files needed."""
 import hashlib
+import os
 import shutil
 import struct
 import subprocess
@@ -338,6 +339,12 @@ class InPlace(Base):
         app, vers, dlc = pack_dump.scan(self.g)
         self.assertEqual(sorted(vers), [131072, 196608])
         self.assertTrue(str(vers[196608]).endswith('other.nsp:update/196608'))
+
+    def test_imported_update_of_a_game_elsewhere_is_found(self):
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / 'other.nsp').write_bytes(build('game', TID, 196608, GAME0))
+            with mock.patch.dict(os.environ, DM_NUP_IMPORTS=t):
+                self.assertEqual(sorted(pack_dump.scan(self.g)[1]), [131072, 196608])
 
     def test_nup_scan_with_nup_beside(self):
         d = self.nup_split('nn')

@@ -131,6 +131,9 @@ static int log_open(const char *path) {
     pthread_t t; if (!pthread_create(&t, NULL, logcat_tail, NULL)) pthread_detach(t);
     return 0;
 }
+static const char *env_shown(const char *key, const char *value) {   // players share logs: no room, address or player name in them
+    return !strncmp(key, "DM_COOP", 7) || !strncmp(key, "DM_USER", 7) ? "(not logged)" : value;
+}
 // Log group "launch" (dm/host/dm.h "Log groups"; this file does not include dm.h, so the check is its own, with dm.h's rule on Android): the start-up notes below print
 // only while DM_LOG names launch or all. Failures and "[nxlaunch] build " (ExitWatch.java) always print
 static int launch_log_on(void) {
@@ -455,7 +458,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
     }
     for (jsize i = 0, n = (*env)->GetArrayLength(env, envs); i < n; i++) {
         char *kv = jstr(env, (jstring)(*env)->GetObjectArrayElement(env, envs, i)); char *eq = strchr(kv, '=');
-        if (eq) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, eq + 1); }
+        if (eq) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, env_shown(kv, eq + 1)); }
         free(kv);
     }
     // After all overrides, even when the launch group's environment listing is off.
@@ -635,7 +638,7 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_selftestEnv(JNIEnv *env,
     for (jsize i = 0, n = envs ? (*env)->GetArrayLength(env, envs) : 0; i < n; i++) {
         jstring s = (jstring)(*env)->GetObjectArrayElement(env, envs, i);
         char *kv = jstr(env, s); char *eq = strchr(kv, '=');
-        if (eq && eq > kv) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, eq + 1); }
+        if (eq && eq > kv) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, env_shown(kv, eq + 1)); }
         free(kv); (*env)->DeleteLocalRef(env, s);
     }
 }

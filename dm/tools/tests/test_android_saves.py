@@ -117,7 +117,10 @@ def scenarios(root):
     def legacy_old(r):
         s = base(r); o = Path(str(s) + '.old'); shutil.move(str(s), str(o)); return s
 
-    return {'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
+    def own_old(r):   # beside a save that is there: the player's own backup
+        s = base(r); shutil.copytree(s, str(s) + '.old'); return s
+
+    return {'own_old': own_old, 'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
             'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy, 'emptied_restore': emptied_restore, 'clear': clear, 'user_restore': user_restore}
 
 
@@ -188,6 +191,7 @@ class LauncherJvm(unittest.TestCase):
                         if name == 'clear': self.assertEqual(tree(sh), {'empty': None})
                         if name == 'user_restore': self.assertEqual(tree(sh), {'first': b'moved', 'second': b'next'})
                         if name == 'both_markers': self.assertEqual((sh / 'slot0.bin').read_text(), 'new')
+                        if name == 'own_old': self.assertEqual(tree(host), before); continue
                         self.assertFalse(any(k.endswith(('.pend1', '.pend2', '.old', '.restore', '.new')) for k in tree(host)), f'{name}: {list(tree(host))}')
 
 

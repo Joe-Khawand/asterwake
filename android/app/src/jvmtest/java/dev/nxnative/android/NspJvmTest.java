@@ -46,13 +46,14 @@ public final class NspJvmTest {
         java.util.List<File> games = PackFind.gamesIn(dir);
         check(games.size() == 1 && games.get(0).equals(newer), "Add game lists " + games + ", not " + newer + " alone");
         check(Nup.companions(newer).size() == 2, "companions of the newest: " + Nup.companions(newer).size());
-        check(Nup.companions(dlc).isEmpty() == false || true, "companions of a DLC");
+        check(Nup.companions(dlc).isEmpty(), "companions of a DLC: " + Nup.companions(dlc).size());
         java.util.List<Long> v = DumpLayout.versions(newer);
         check(v.size() == 2 && v.get(0) < v.get(1), "versions " + v);
         Nup.Pkg po = Nup.open(older).newest();
         check(Nup.holder(newer, po.selector()).equals(older), "the holder of " + po.selector());
         check(DumpLayout.path(newer, po.version, "romfs").startsWith(older.getPath() + ":" + po.selector()), "the path of the older version: " + DumpLayout.path(newer, po.version, "romfs"));
         check(DumpLayout.exists(newer, po.version, "exefs/main"), "the older version's exefs/main");
+        check(DumpLayout.npdmTitle(newer, po.version).equals(DumpLayout.npdmTitle(older, po.version)), "the program ID from the file that holds the version");
         check(DumpLayout.hasRomfs(newer, po.version), "the older version's RomFS");
         java.util.List<DumpLayout.Item> items = DumpLayout.contents(newer, null);
         check(items.stream().anyMatch(i -> i.kind.equals("dlc") && i.title.startsWith("DLC ")), "contents has a DLC: " + items);
@@ -73,6 +74,7 @@ public final class NspJvmTest {
         check(Nup.holder(game, "base").equals(game), "the holder of the base");
         check(Nup.open(dlc).of(Nup.ADDON).get(0).needs == (a[4].endsWith(".nsp") ? 131072 : 0) && pu.needs == 0, "the game version the DLC asks for: " + Nup.open(dlc).of(Nup.ADDON).get(0).needs);
         check(DumpLayout.exists(game, pu.version, "exefs/main"), "the update's exefs/main");
+        check(DumpLayout.npdmTitle(game, pu.version).equals(DumpLayout.npdmTitle(upd, pu.version)), "the program ID from the update's own file");
         check(DumpLayout.hasRomfs(game, pu.version), "the update's RomFS");
         java.util.List<DumpLayout.Item> items = DumpLayout.contents(game, null);
         check(items.stream().anyMatch(i -> i.kind.equals("dlc")), "contents has a DLC: " + items);

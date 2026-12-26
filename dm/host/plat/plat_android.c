@@ -597,9 +597,9 @@ static int swap_marker_ok(const char *a, const char *b) {
 // would delete everything in b); both leave b and the marker as they are, with a [RED] line
 void plat_swap_recover(const char *b) {
     char m[4200], a[4096];
-    {   // b.old: left by the earlier three-directory-rename scheme (b -> b.old, a -> b): b missing -> the old version comes back; both present -> b is the new one, b.old goes
+    {   // b.old: left by the earlier three-directory-rename scheme (b -> b.old, a -> b): b missing -> the old version comes back; both present -> b is the new one, b.old stays: beside a folder the player picked it can be the player's own backup
         char o[4200]; struct stat st; snprintf(o, sizeof o, "%s.old", b);
-        if (!lstat(o, &st)) { if (lstat(b, &st)) rename(o, b); else swap_rm_tree(o); }
+        if (!lstat(o, &st) && lstat(b, &st)) rename(o, b);
     }
     for (int k = 2; k >= 1; k--) {
         snprintf(m, sizeof m, "%s.pend%d", b, k);

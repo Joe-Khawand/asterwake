@@ -808,8 +808,8 @@ final class DumpLayout {
     /** The program ID of a version's main.npdm (its own, else the base's) */
     static String npdmTitle(File dump, long v) throws IOException {
         if (!Nup.isNup(dump)) return Pack.programId(new File(path(dump, v, "exefs/main.npdm")));
-        Nup n = Nup.open(dump);
         String sel = selector(dump, v, false);
+        Nup n = Nup.open(Nup.holder(dump, sel));   // an update can be a file of its own
         Nup.Pkg p = n.find(sel);
         Nup.Node x = p == null ? null : n.lookup(p, "exefs/main.npdm");
         if (x == null || x.dir) throw new IOException("no exefs/main.npdm");

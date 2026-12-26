@@ -62,6 +62,7 @@ public final class LauncherJvmTest {
         restore(new File(t, "restore"));
         device(new File(t, "device"));
         userDevice(new File(t, "user-device"));
+        ownBackup(new File(t, "own-backup"));
         damaged(new File(t, "damaged"));
         crash(new File(t, "crash"));
         markers(new File(t, "markers"));
@@ -344,6 +345,13 @@ public final class LauncherJvmTest {
         SaveStore.setFile(s).delete();
     }
 
+    /** &lt;folder&gt;.old beside a save folder that is there can be the player's own backup: no start, backup or restore deletes it, and it is no unfinished restore */
+    static void ownBackup(File t) throws Exception {
+        File s = save(t, "MySave"), own = new File(s + ".old");
+        write(new File(own, "slot"), "my backup");
+        check(!SaveStore.pending(s) && !SaveStore.recover(s) && text(new File(own, "slot")).equals("my backup"), "the player's own backup stays");
+    }
+
     static void userDevice(File t) throws Exception {
         // A picked folder may itself look like a user's. Only the launcher knows the game's base.
         String suffix = "_user_00000000000000000000000000000002";
@@ -451,9 +459,9 @@ public final class LauncherJvmTest {
         write(new File(old, "slot.bin"), "legacy");
         SaveStore.Backup b = SaveStore.backup(s2, new File(t, "bk2"), "20261103-120000");
         check(new File(s2, "slot.bin").isFile() && !old.exists() && new File(b.dir, "main/slot.bin").isFile(), "<save>.old with no save came back and was backed up");
-        write(new File(old, "slot.bin"), "stale old");
+        write(new File(old, "slot.bin"), "own copy");
         SaveStore.recover(s2);
-        check(!old.exists() && SaveStore.sha256(new File(s2, "slot.bin")).equals(SaveStore.sha256(new File(b.dir, "main/slot.bin"))), "<save>.old beside a save goes");
+        check(text(new File(old, "slot.bin")).equals("own copy") && SaveStore.sha256(new File(s2, "slot.bin")).equals(SaveStore.sha256(new File(b.dir, "main/slot.bin"))), "<save>.old beside a save stays");
     }
 
     /** Within one process the lock is taken once */

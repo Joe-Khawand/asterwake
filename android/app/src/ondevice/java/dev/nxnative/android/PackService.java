@@ -1292,6 +1292,7 @@ public final class PackService extends Service {
         PackEngine.setenv("DM_SPLIT_TARGETED", pair == null ? "1" : "0");
         PackEngine.setenv("DM_OODLE_OOZ_LIB", "libunoodle.so");
         PackEngine.setenv("DM_OODLE_STATS", "");
+        PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);   // pack.tsv's packer: no repository on the phone to ask
         PackEngine.setenv("NX_PACK_WORK", od.getPath());
         PackEngine.setenv("NX_PACK_VERSION", v);

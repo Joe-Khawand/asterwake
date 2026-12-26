@@ -41,7 +41,7 @@ import java.util.TreeMap;
  *     &lt;part&gt;.restore beside its target (the same filesystem) and checked. The synced &lt;save&gt;.restore-set names the pairs and guards stage 1, which deletes
  *     what the target has and the copy lacks. Once each part has its .pend2 the set goes. Stage 2 renames the copy's files over the target's (each rename atomic,
  *     as in plat_android.c plat_rename_swap). A stop before the set leaves the save untouched. After it, recovery finishes both parts before the save is used.</li>
- * <li><b>Journal rules</b>, the same as plat_swap_recover's: a legacy &lt;b&gt;.old comes back when b is missing and goes when b is there; an empty marker is dropped
+ * <li><b>Journal rules</b>, the same as plat_swap_recover's: a legacy &lt;b&gt;.old comes back when b is missing and stays untouched when b is there; an empty marker is dropped
  *     and the next looked at; a marker naming anything but b's own b.new / b.re / b.restore is refused, and so is .pend1 whose folder is gone (stage 1 would empty
  *     b): b and the marker are then left as they are.</li>
  * </ul>
@@ -525,7 +525,7 @@ final class SaveStore {
 
     /** A swap or restore can leave the live folder empty until recovery, even missing with the host's old rename scheme */
     static boolean pending(File save) {
-        for (File b : new File[] {save, device(save)}) if (marker(b, 1).exists() || marker(b, 2).exists() || new File(b.getPath() + ".old").exists()) return true;
+        for (File b : new File[] {save, device(save)}) if (marker(b, 1).exists() || marker(b, 2).exists() || !b.exists() && new File(b.getPath() + ".old").exists()) return true;
         return setFile(save).exists();
     }
 
@@ -676,9 +676,9 @@ final class SaveStore {
     private static boolean recoverPart(File b) throws IOException {
         boolean did = false;
         File old = new File(b.getPath() + ".old");   // the host's earlier three-directory-rename scheme (b -> b.old, a -> b), as plat_swap_recover handles it
-        if (Files.exists(old.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            if (!Files.exists(b.toPath(), LinkOption.NOFOLLOW_LINKS)) { if (!old.renameTo(b)) throw new IOException("cannot move " + old + " back to " + b); }
-            else deleteTree(old);
+        // With b there too it stays: beside a folder the player picked, <folder>.old can be the player's own backup
+        if (Files.exists(old.toPath(), LinkOption.NOFOLLOW_LINKS) && !Files.exists(b.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            if (!old.renameTo(b)) throw new IOException("cannot move " + old + " back to " + b);
             did = true;
         }
         for (int k = 2; k >= 1; k--) {
