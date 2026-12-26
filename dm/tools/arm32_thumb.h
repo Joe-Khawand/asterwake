@@ -295,6 +295,7 @@ static thumb_insn thumb_decode(const uint8_t *text, uint32_t size, uint32_t pc, 
 
 // ---- Which bytes are Thumb code ----
 typedef struct { uint8_t *seen; uint32_t *todo; size_t n, cap; } thumb_code;   // seen: per halfword, the condition of the instruction there + 1, 16 more behind an IT; 0 for none
+enum { SEEN_IT = 16, SEEN_ENTERED = 32 };   // ENTERED: behind an IT, but also reached from elsewhere, where nothing makes it conditional. One of the two is numbers read as code; which one can't be told, so both are translated
 static void thumb_todo(thumb_code *c, uint32_t pc) {
     if (c->n == c->cap) { c->cap = c->cap ? c->cap * 2 : 1024; c->todo = realloc(c->todo, c->cap * sizeof *c->todo); if (!c->todo) { fprintf(g_log, "arm32_xlate: out of memory\n"); exit(1); } }
     c->todo[c->n++] = pc & ~1u;
@@ -320,7 +321,7 @@ static void thumb_table(thumb_code *c, const uint8_t *text, uint32_t size, uint3
     uint32_t table = t->rn == 15 ? pc + 4 : 0, half = t->word;
     for (uint32_t p = pc; p >= 2 && pc - p < 128;) {
         p -= 2; if (!c->seen[p / 2]) continue;
-        thumb_insn q = thumb_decode(text, size, p, c->seen[p / 2] >> 4);
+        thumb_insn q = thumb_decode(text, size, p, c->seen[p / 2] & SEEN_IT);
         if (q.kind != T_WORD) continue;
         if (!table && q.aligned && (q.word & 0x0FFFF000u) == (0x028F0000u | (uint32_t)t->rn << 12)) table = ((p + 4) & ~3u) + (q.x.on ? q.x.imm : (q.word & 0xFF) * 4);
         if ((q.word & 0x0FFF0000u) != (0x03500000u | (uint32_t)t->rm << 16)) continue;
@@ -359,27 +360,77 @@ static uint32_t address_made(thumb_constants_seen *k, uint32_t w, uint32_t pc, u
 static void thumb_follow(thumb_code *c, const uint8_t *text, uint32_t size) {
     while (c->n) {
         uint32_t pc = c->todo[--c->n]; int it = 0; thumb_constants_seen k = {.known = 0};
-        // Numbers behind a call that never returns are read as code too, up to the next function. An IT among them must not make that one conditional: a jump's target never is
-        int again = pc < size && c->seen[pc / 2] && c->seen[pc / 2] != 14 + 1;
         while (pc < size && size - pc >= 2) {
-            int cond = it_cond(it); uint8_t state = (uint8_t)((cond + 1) | (it & 15 ? 16 : 0));
-            if (c->seen[pc / 2] && (!again || c->seen[pc / 2] == state)) break;
+            int cond = it_cond(it); uint8_t state = (uint8_t)((cond + 1) | (it & 15 ? SEEN_IT : 0)), *old = &c->seen[pc / 2];
+            if (*old & SEEN_IT) { if (!(it & 15)) *old |= SEEN_ENTERED; break; }
+            if (*old && !(it & 15)) break;
+            if (*old) state |= SEEN_ENTERED;
             thumb_insn t = thumb_decode(text, size, pc, it & 15);
-            c->seen[pc / 2] = state;
+            *old = state;
             if (t.kind == T_B || t.kind == T_CB || (t.kind == T_BL && (t.target & 1))) thumb_todo(c, t.target);
             if (t.kind == T_WORD) {
                 uint32_t made = address_made(&k, t.word, (t.aligned ? pc & ~3u : pc) + 4, t.x.on ? t.x.imm : 0, text, size);
                 if ((made & 1) && made < size) thumb_todo(c, made);
             }
             if (t.kind == T_TABLE) thumb_table(c, text, size, pc, &t);
+            if (((text[pc] | text[pc + 1] << 8) & 0xFF87) == 0x4687 && pc + 6 <= size) {   // MOV PC, register: into a row of B.W that stands behind it, one per case
+                uint32_t row = pc + 2; if (text[row] == 0 && text[row + 1] == 0xBF) row += 2;
+                for (; row + 4 <= size; row += 4) { thumb_insn b = thumb_decode(text, size, row, 0); if (b.kind != T_B || b.cond != 14 || b.width != 4) break; thumb_todo(c, row); }
+            }
             if (t.ends && cond == 14) break;
             it = t.it ? t.it : it_next(it); pc += (uint32_t)t.width;
         }
     }
 }
 
-// roots: addresses of functions (bit 0 set) that exports and data name
-static uint8_t *thumb_find(const uint8_t *text, uint32_t size, const uint32_t *roots, size_t nroots) {
+// Where a C++ exception continues is named only by the tables behind the code: .ARM.exidx, a sorted list of functions, and for each the places its personality routine jumps to
+typedef struct { const uint8_t *img; uint32_t len; } unwind_image;
+static uint32_t unwind_at(uint32_t at, uint32_t word) { return at + (uint32_t)((int32_t)(word << 1) >> 1); }   // 31 bits, relative to their own place
+static uint32_t unwind_uleb(const unwind_image *m, uint32_t *at) {
+    uint32_t v = 0; int shift = 0;
+    while (*at < m->len) { uint8_t b = m->img[(*at)++]; if (shift < 32) v |= (uint32_t)(b & 0x7F) << shift; shift += 7; if (!(b & 0x80)) return v; }
+    return 0;
+}
+static uint32_t unwind_value(const unwind_image *m, uint32_t *at, uint8_t form) {
+    if ((form & 0x0F) == 1) return unwind_uleb(m, at);
+    if (*at > m->len || m->len - *at < 4) { *at = m->len; return 0; }
+    *at += 4; return rd32(m->img + *at - 4);
+}
+// The longest list in the image that can be .ARM.exidx: rising addresses in the code, each with 1 (never unwound), a description in place, or the address of one
+static uint32_t unwind_list(const unwind_image *m, uint32_t text_size, uint32_t *count) {
+    uint32_t best = 0; *count = 0;
+    for (uint32_t at = (text_size + 3) & ~3u; at + 8 <= m->len;) {
+        uint32_t n = 0, last = 0, p = at;
+        for (; p + 8 <= m->len; p += 8, n++) {
+            uint32_t w0 = rd32(m->img + p), w1 = rd32(m->img + p + 4), fn = unwind_at(p, w0);
+            if (w0 >> 31 || fn >= text_size || (fn & 1) || (n && fn <= last)) break;
+            if (w1 != 1 && w1 >> 24 != 0x80 && (w1 >> 31 || unwind_at(p + 4, w1) < text_size || unwind_at(p + 4, w1) >= m->len)) break;
+            last = fn;
+        }
+        if (n > *count) { *count = n; best = at; }
+        at = n > 1 ? p : at + 4;
+    }
+    return best;
+}
+static void unwind_targets(thumb_code *c, const unwind_image *m, uint32_t text_size, uint32_t list, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t p = list + 8 * i, fn = unwind_at(p, rd32(m->img + p)), w = rd32(m->img + p + 4), at = unwind_at(p + 4, w);
+        if (!c->seen[fn / 2] || w == 1 || w >> 31 || at > m->len || m->len - at < 12 || rd32(m->img + at) >> 31) continue;   // ARM code, or nothing to run on the way
+        at += 8 + 4 * (rd32(m->img + at + 4) >> 24);                                   // behind the personality routine and the registers' description
+        if (at >= m->len || m->len - at < 4 || m->img[at++] != 0xFF) continue;         // places count from the function's start
+        if (m->img[at++] != 0xFF) unwind_uleb(m, &at);                                 // types
+        if (at >= m->len) continue;
+        uint8_t form = m->img[at++]; uint32_t end = unwind_uleb(m, &at);
+        if (((form & 0x0F) != 1 && (form & 0x07) != 3) || at > m->len || end > m->len - at) continue;
+        for (end += at; at < end;) {
+            unwind_value(m, &at, form); unwind_value(m, &at, form); uint32_t place = unwind_value(m, &at, form); unwind_uleb(m, &at);
+            if (place && fn + (uint64_t)place < text_size && c->seen[(fn + place) / 2] != 14 + 1 && !(c->seen[(fn + place) / 2] & SEEN_ENTERED)) thumb_todo(c, fn + place);
+        }
+    }
+}
+
+// roots: addresses of functions (bit 0 set) that exports and data name; image: the module, text first
+static uint8_t *thumb_find(const uint8_t *text, uint32_t size, uint32_t image, const uint32_t *roots, size_t nroots) {
     thumb_code c = {.seen = calloc(size / 2 + 1, 1)};
     if (!c.seen) return NULL;
     thumb_constants_seen k = {.known = 0};
@@ -391,7 +442,9 @@ static uint8_t *thumb_find(const uint8_t *text, uint32_t size, const uint32_t *r
         if (target < size && thumb_function(text, size, target)) thumb_todo(&c, target);
     }
     for (size_t i = 0; i < nroots; i++) if ((roots[i] & 1) && roots[i] < size) thumb_todo(&c, roots[i]);
-    thumb_follow(&c, text, size); free(c.todo);
+    unwind_image m = {text, image}; uint32_t listed, list = unwind_list(&m, size, &listed);
+    do { thumb_follow(&c, text, size); unwind_targets(&c, &m, size, list, listed); } while (c.n);
+    free(c.todo);
     return c.seen;
 }
 
@@ -434,21 +487,36 @@ static void thumb_emit(emit_t *e, const thumb_insn *t, uint32_t pc, int cond, co
     if (cond != 14) e->code[skip] = a64_bcond(cond ^ 1, (int32_t)(e->len - skip));
 }
 
-static int translate_thumb(emit_t *e, const uint8_t *text, const uint32_t *roots, size_t nroots, thumb_entry **index, size_t *count) {
-    uint8_t *seen = thumb_find(text, e->text_size, roots, nroots);
+// The instructions from pc to the end of what lies behind an IT there, then on to the next one. entered: as from elsewhere, not from that IT
+static void thumb_run(emit_t *e, const uint8_t *text, uint32_t pc, int entered, const uint8_t *seen) {
+    int it = 0;
+    do {
+        int cond = entered ? it_cond(it) : (seen[pc / 2] & 15) - 1; thumb_insn t = thumb_decode(text, e->text_size, pc, entered ? it & 15 : SEEN_IT);
+        thumb_emit(e, &t, pc, t.kind == T_B && t.cond != 14 ? t.cond : cond, seen);
+        if (t.ends && cond == 14) return;
+        it = t.it ? t.it : it_next(it); pc += (uint32_t)t.width;
+    } while (pc < e->text_size && e->text_size - pc >= 2 && ((seen[pc / 2] & SEEN_IT) || (entered && (it & 15))));
+    thumb_jump(e, pc | 1, seen);
+}
+static int translate_thumb(emit_t *e, const uint8_t *text, uint32_t image, const uint32_t *roots, size_t nroots, thumb_entry **index, size_t *count) {
+    uint8_t *seen = thumb_find(text, e->text_size, image, roots, nroots);
     if (!seen) return -1;
     size_t n = 0; for (uint32_t i = 0; i < e->text_size / 2; i++) n += seen[i] != 0;
     *index = malloc((n + 1) * sizeof **index); if (!*index) { free(seen); return -1; }
     for (uint32_t pc = 0; pc < e->text_size; pc += 2) {
         if (!seen[pc / 2]) continue;
-        int cond = (seen[pc / 2] & 15) - 1; thumb_insn t = thumb_decode(text, e->text_size, pc, seen[pc / 2] >> 4);
+        int cond = (seen[pc / 2] & 15) - 1; thumb_insn t = thumb_decode(text, e->text_size, pc, seen[pc / 2] & SEEN_IT);
+        size_t over = e->len; if (seen[pc / 2] & SEEN_ENTERED) emit(e, 0);
         (*index)[(*count)++] = (thumb_entry){pc | 1, (uint32_t)e->len * 4};
+        if (seen[pc / 2] & SEEN_ENTERED) { thumb_run(e, text, pc, 1, seen); e->code[over] = a64_b((int32_t)(e->len - over)); }
         int takes = t.kind == T_B && t.cond != 14 ? t.cond : cond;
         thumb_emit(e, &t, pc, takes, seen);
         if (t.ends && cond == 14) continue;
         uint32_t next = pc + (uint32_t)t.width, laid = pc + 2;   // the code is laid out by address: go on to the next instruction where another stands between
         while (laid < next && !seen[laid / 2]) laid += 2;
-        if (laid != next || next >= e->text_size || !seen[next / 2]) thumb_jump(e, next | 1, seen);
+        int behind = next < e->text_size && (seen[next / 2] & SEEN_IT), from_it = t.it || (seen[pc / 2] & SEEN_IT);
+        if (laid != next && behind && from_it) thumb_run(e, text, next, 0, seen);
+        else if (laid != next || next >= e->text_size || !seen[next / 2] || (behind && !from_it)) thumb_jump(e, next | 1, seen);
     }
     free(seen); return 0;
 }

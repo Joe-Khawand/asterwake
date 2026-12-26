@@ -16,7 +16,7 @@ TEXT, SIZE, DATA, WINDOW, LIMIT = 0x00400000, 0x00C00000, diff.DATA, diff.WINDOW
 SCRIPT = """PHDRS { text PT_LOAD FLAGS(5); ro PT_LOAD FLAGS(4); data PT_LOAD FLAGS(6); tls PT_TLS; }
 SECTIONS { . = 0x400000;
  .text : { *(.text .text.*) *(.plt .iplt) } :text  . = ALIGN(0x1000);
- .rodata : { *(.rodata .rodata.*) *(.ARM.extab*) } :ro  .ARM.exidx : { *(.ARM.exidx*) } :ro  . = ALIGN(0x1000);
+ .rodata : { *(.rodata .rodata.*) *(.ARM.extab*) } :ro  .ARM.exidx : { __exidx_start = .; *(.ARM.exidx*) __exidx_end = .; } :ro  . = ALIGN(0x1000);
  .tdata : { *(.tdata*) } :data :tls  .tbss : { *(.tbss*) } :data :tls  .data : { *(.data .data.* .init_array* .fini_array* .got .got.plt) } :data  .bss : { *(.bss .bss.* COMMON) } :data }"""
 # Not comparable: they end the program, wait, or read the clock, the processor's cycle counter or a random source
 LEAVE = ('abort', 'exit', 'raise', 'longjmp', 'setjmp', 'arc4random', 'clock', 'time', 'getauxval', 'pthread', 'sem_', 'terminate',
@@ -26,13 +26,14 @@ LEAVE = ('abort', 'exit', 'raise', 'longjmp', 'setjmp', 'arc4random', 'clock', '
 def link(llvm, tmp):
     lib, rt = llvm / 'sysroot/usr/lib/arm-linux-androideabi', next((llvm / 'lib/clang').glob('*/lib/linux'))
     (tmp / 'l.ld').write_text(SCRIPT)
-    archives = [lib / n for n in ('libm.a', 'libc.a', 'libc++_static.a', 'libc++abi.a', 'libz.a')] + [rt / 'libclang_rt.builtins-arm-android.a', rt / 'arm/libomp.a']
+    archives = [lib / n for n in ('libm.a', 'libc.a', 'libc++_static.a', 'libc++abi.a', 'libz.a')] + [rt / 'libclang_rt.builtins-arm-android.a', rt / 'arm/libomp.a', rt / 'arm/libunwind.a']
     own = []
     for form in ('arm', 'thumb'):
         for level in ('-O0', '-O3'):
-            own.append(tmp / f'{form}{level}.o')
-            subprocess.run([llvm / 'bin/clang', '-target', 'armv8a-linux-androideabi21', '-march=armv8-a+crc+crypto', '-mfpu=crypto-neon-fp-armv8', '-mcpu=cortex-a57', '-ffp-contract=off', '-fno-math-errno', '-w', level,
-                            '-m' + form, f'-DFORM=_{form}{level[1:]}', '-c', '-o', own[-1], pathlib.Path(__file__).with_suffix('.c')], check=True)
+            for kind in ('.c', '.cpp'):
+                own.append(tmp / f'{form}{level}{kind}.o')
+                subprocess.run([llvm / 'bin/clang', '-target', 'armv8a-linux-androideabi21', '-march=armv8-a+crc+crypto', '-mfpu=crypto-neon-fp-armv8', '-mcpu=cortex-a57', '-ffp-contract=off', '-fno-math-errno', '-w', level,
+                                '-m' + form, f'-DFORM=_{form}{level[1:]}', *(['-DRUNTIME'] if len(own) == 2 else []), '-c', '-o', own[-1], pathlib.Path(__file__).with_suffix(kind)], check=True)
     subprocess.run([llvm / 'bin/ld.lld', '-static', '--unresolved-symbols=ignore-all', '--allow-multiple-definition', '--no-gc-sections', '-e', '0', '-T', tmp / 'l.ld', '-o', tmp / 'all.elf',
                     *own, '--whole-archive', *archives], check=True)
     return (tmp / 'all.elf').read_bytes()
@@ -55,9 +56,11 @@ def read(elf):   # -> segments [(address, bytes, size in memory)], functions {na
 
 def model(loads, tls):
     m = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_ARM); m.ctl_set_cpu_model(ua.UC_CPU_ARM_MAX)
-    m.mem_map(TEXT, SIZE); m.mem_map(DATA, diff.SIZE)
+    m.mem_map(TEXT, SIZE); m.mem_map(DATA, WINDOW, uc.UC_PROT_READ | uc.UC_PROT_WRITE); m.mem_map(DATA + WINDOW, diff.SIZE - WINDOW, uc.UC_PROT_READ)   # nothing one case leaves there may reach the next
     for at, body, _ in loads: m.mem_write(at, body)
     m.reg_write(ua.UC_ARM_REG_C1_C0_2, 0xF << 20); m.reg_write(ua.UC_ARM_REG_FPEXC, 1 << 30); m.reg_write(ua.UC_ARM_REG_C13_C0_3, tls)
+    m.hook_add(uc.UC_HOOK_INTR, lambda m, number, _: m.reg_write(ua.UC_ARM_REG_R0, 2 ** 32 - 38) if number == 2 else m.emu_stop())   # the system knows no call (ENOSYS); arm32_diff.c the same
+    m.mem_protect(TEXT, loads[2][0] // 4096 * 4096 - TEXT, uc.UC_PROT_READ | uc.UC_PROT_EXEC)   # a wild write would change what later cases read
     return m
 
 
@@ -103,12 +106,14 @@ def main():
     a = ap.parse_args(); rng = random.Random(a.seed); fpscr = 0x03000000 if a.flush else 0
     with tempfile.TemporaryDirectory() as t:
         tmp = pathlib.Path(t); loads, functions, marks = read(link(a.llvm, tmp)); lib = diff.build(tmp); text = loads[0][1]
-        (tmp / 'in').write_bytes(text); (tmp / 'roots').write_bytes(b''.join(struct.pack('<I', f - TEXT) for f in functions.values() if f & 1))
+        image = b''.join(body.ljust((loads[i + 1][0] if i < 2 else at + len(body)) - at, b'\0') for i, (at, body, _) in enumerate(loads))
+        (tmp / 'in').write_bytes(image); (tmp / 'roots').write_bytes(struct.pack('<I', len(text)) + b''.join(struct.pack('<I', f - TEXT) for f in functions.values() if f & 1))
         run = subprocess.run([tmp / 'xlate', '--raw', tmp / 'in', tmp / 'tr', tmp / 'idx', tmp / 'roots'], check=True, capture_output=True, text=True)
         print(run.stderr.strip()); print(len(functions), 'functions')
         for name, where in sorted(missing(run.stdout, loads, marks).items()): print(f'no rule: {name:12} {len(where):5}  {where[0]}')
         code, idx = (tmp / 'tr').read_bytes(), (tmp / 'idx').read_bytes()
         base = lib.diff_init(TEXT, DATA, SIZE)
+        if ctypes.CDLL(None).mprotect(ctypes.c_void_p(base + DATA + WINDOW), ctypes.c_size_t(SIZE - WINDOW), 1): sys.exit('mprotect')
         if not base: sys.exit('no 4 GiB window')
         for at, body, _ in loads: ctypes.memmove(base + at, body, len(body))
         off = ctypes.create_string_buffer(idx[16:], len(idx) - 16)
@@ -125,7 +130,7 @@ def main():
                 c = diff.Ctx(); c.r[:14] = st[0]; c.v[:] = st[3]; c.tls32 = tls; c.fpscr = fpscr
                 signal.setitimer(signal.ITIMER_REAL, 2); rc = lib.diff_run(ctypes.byref(c), entry); signal.setitimer(signal.ITIMER_REAL, 0)
                 r, v, after = list(c.r[:15]), bytes(c.v), ctypes.string_at(base + DATA, WINDOW)
-                wrong = [f'ended with {rc} at {c.r[15]:x}, r14 {c.r[14]:x}'] if rc else [f'r{i}={r[i]:x}/{want[0][i]:x}' for i in (0, 1, *range(4, 12), 13) if r[i] != want[0][i]]
+                wrong = [f'ended with {rc} at {c.r[15]:x}, r14 {c.r[14]:x}, last fault {ctypes.c_uint64.in_dll(lib, "diff_fault").value:x}, from ' + ' '.join(f'{x:x}' for x in st[0][:4])] if rc else [f'r{i}={r[i]:x}/{want[0][i]:x}' for i in (0, 1, *range(4, 12), 13) if r[i] != want[0][i]]
                 if not rc and v[:16] != want[1][:16]: wrong.append(f'q0={v[:16].hex()}/{want[1][:16].hex()}')
                 if not rc and v[64:128] != want[1][64:128]: wrong.append('d8 to d15')
                 low = DATA + WINDOW - 0x400   # below the stack pointer is nobody's

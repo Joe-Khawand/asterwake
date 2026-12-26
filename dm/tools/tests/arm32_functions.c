@@ -45,3 +45,9 @@ void F(v8_matrix)(float *restrict o, const float *a, const float *b) { for (int 
 void F(v8_mix)(int16_t *restrict o, const int16_t *a, const int16_t *b, int n) { for (int i = 0; i < (n & 255); i++) { int v = (a[i] * 23170 >> 15) + (b[i] * 11585 >> 14); o[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v; } }
 void F(v8_pixels)(uint8_t *restrict o, const uint8_t *a, int n) { for (int i = 0; i < (n & 127); i++) { o[i * 4] = a[i * 3 + 2]; o[i * 4 + 1] = a[i * 3 + 1]; o[i * 4 + 2] = a[i * 3]; o[i * 4 + 3] = 255; } }
 uint32_t F(v8_status)(float a, float b) { uint32_t s; __asm__("vcmpe.f32 %1, %2\n vmrs APSR_nzcv, fpscr\n mrs %0, cpsr" : "=r"(s) : "t"(a), "t"(b) : "cc"); return s & 0xF0000000; }
+#ifdef __thumb__
+__attribute__((naked)) int F(v8_jump_row)(int k, int a, int b) {   // a switch as a compiler writes it for tables too far for TBH
+    __asm__("and r0, r0, #3\n adr.w r3, 1f\n add.w r3, r3, r0, lsl #2\n mov pc, r3\n .p2align 2\n 1: b.w 2f\n b.w 3f\n b.w 4f\n b.w 5f\n"
+            "2: adds r0, r1, r2\n bx lr\n 3: subs r0, r1, r2\n bx lr\n 4: eors r1, r2\n mov r0, r1\n bx lr\n 5: mul r0, r1, r2\n bx lr");
+}
+#endif

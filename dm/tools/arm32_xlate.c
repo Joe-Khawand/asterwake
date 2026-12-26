@@ -1544,6 +1544,8 @@ static void translate_insn(emit_t *e, uint32_t w) {
                     if (L) emit(e, a64_ldr_uimm(2, rt, REG_CTX, ARM32_CTX_TPIDRURW_OFF));
                     else   emit(e, a64_str_uimm(2, rt, REG_CTX, ARM32_CTX_TPIDRURW_OFF));
                     ok = 1;
+                } else if (L == 1 && opc1 == 0 && crn == 14 && crm == 0 && opc2 == 0) { // MRC CNTFRQ: the console's 19.2 MHz
+                    emit_mov_imm32(e, rt, 19200000); ok = 1;
                 } else if (L == 0 && opc1 == 0 && crn == 7 && crm == 10 && opc2 == 5) { // CP15 DMB
                     emit(e, 0xD5033BBFu); ok = 1;
                 } else if (L == 0 && opc1 == 0 && crn == 7 && crm == 10 && opc2 == 4) { // CP15 DSB
@@ -2240,7 +2242,7 @@ static uint32_t *module_roots(const uint8_t *img, uint32_t len, uint32_t text_si
     return roots;
 }
 
-static int translate_text(const uint32_t *roots, size_t nroots, const uint8_t *text, uint32_t text_size, const char *tr_path, const char *idx_path,
+static int translate_text(const uint32_t *roots, size_t nroots, const uint8_t *text, uint32_t text_size, uint32_t image /* the module's bytes, text first */, const char *tr_path, const char *idx_path,
                           uint32_t interval_site, uint32_t timing_page,
                           uint32_t *out_tr_size, uint32_t *out_lowered, uint32_t *out_fb) {
     uint32_t nwords = text_size / 4;
@@ -2269,7 +2271,7 @@ static int translate_text(const uint32_t *roots, size_t nroots, const uint8_t *t
 
     thumb_entry *index = NULL;
     size_t count = 0;
-    if (translate_thumb(&e, text, roots, nroots, &index, &count)) return -1;
+    if (translate_thumb(&e, text, image, roots, nroots, &index, &count)) return -1;
 
     // Pass 2: patch intra-module direct B placeholders
     for (size_t k = 0; k < e.nfix; k++) {
@@ -2378,7 +2380,7 @@ static int translate_module(const char *path, const char *prefix) {
     uint32_t site = level5_interval(img + mo[0], sz[0]);
     if (site && image_size > UINT32_MAX - 0x4000) return 1;
     size_t nroots; uint32_t *roots = module_roots(img, file_end, sz[0], &nroots);
-    if (translate_text(roots, nroots, img + mo[0], sz[0], p_tr, p_idx, site, image_size, &tr_sz, &nl, &nfb)) return 1;
+    if (translate_text(roots, nroots, img + mo[0], sz[0], file_end, p_tr, p_idx, site, image_size, &tr_sz, &nl, &nfb)) return 1;
 
     FILE *ff = fopen(p_fix, "w");
     if (!ff) return 1;
@@ -2425,18 +2427,20 @@ int main(int argc, char **argv) {
         fclose(f);
         uint32_t tr_sz = 0, nl = 0, nfb = 0, *roots = malloc((size_t)argc * 4 + (size_t)sz * 4); size_t nroots = 0;
         if (!roots) return 1;
-        if (argc == 6) {   // the Thumb functions' addresses, in a file
+        uint32_t text = (uint32_t)sz;
+        if (argc == 6) {   // a file with the size of the code in the input, then the Thumb functions' addresses
             FILE *r = fopen(argv[5], "rb"); if (!r) { perror(argv[5]); return 1; }
+            if (fread(&text, 4, 1, r) != 1 || text > (uint32_t)sz) return 1;
             nroots = fread(roots, 4, (size_t)sz, r); fclose(r); g_sites = stdout;
         }
         if (argc == 7) for (uint32_t at = (uint32_t)strtoul(argv[5], NULL, 0), step = (uint32_t)strtoul(argv[6], NULL, 0); step && at < (uint32_t)sz; at += step) roots[nroots++] = at | 1;
-        if (translate_text(roots, nroots, buf, (uint32_t)sz, argv[3], argv[4], 0, 0, &tr_sz, &nl, &nfb)) return 1;
+        if (translate_text(roots, nroots, buf, text, (uint32_t)sz, argv[3], argv[4], 0, 0, &tr_sz, &nl, &nfb)) return 1;
         fprintf(stderr, "arm32_xlate --raw: %ld bytes -> %u bytes AArch64 (%u lowered, %u fallback)\n", sz, tr_sz, nl, nfb);
         free(buf);
         return 0;
     }
     if (argc != 3) {
-        fprintf(stderr, "usage: arm32_xlate <in.nso> <out_prefix>\n       arm32_xlate --raw <in.text.bin> <out.tr.bin> <out.tr.idx> [<first Thumb function> <distance to the next> | <file of their addresses>]\n");
+        fprintf(stderr, "usage: arm32_xlate <in.nso> <out_prefix>\n       arm32_xlate --raw <in.text.bin> <out.tr.bin> <out.tr.idx> [<first Thumb function> <distance to the next> | <file: size of the code, their addresses>]\n");
         return 1;
     }
     return arm32_translate(argv[1], argv[2], NULL);
