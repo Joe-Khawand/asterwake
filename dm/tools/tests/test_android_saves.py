@@ -3,6 +3,7 @@ roll-forward journal it shares with the host's plat_rename_swap) and its game ta
 android/app/src/jvmtest's LauncherJvmTest. Also: the lock held by another process, and the journal's recovery rules checked against the host's own plat_swap_recover
 (its swap code cut out of dm/host/plat/plat_android.c and compiled for the local POSIX host), case by case, so the two sides keep one format and one set of rules.
 Skipped without a JDK (the C half: without cc)."""
+import os
 import re
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ public final class BuildConfig {
 '''
 # glibc declares nftw and FTW_DEPTH / FTW_PHYS only with the XSI declarations on
 HARNESS = '''#define _XOPEN_SOURCE 700
+#define _DARWIN_C_SOURCE
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -37,21 +39,25 @@ HARNESS = '''#define _XOPEN_SOURCE 700
 #define LOG(...) (printf(__VA_ARGS__), printf("\\n"))
 #define LOGQ(g, ...) LOG(__VA_ARGS__)
 #define LOG_ON(g) 1
+#define MAX_MOUNT 512
+#include "swap_tree.h"
 %s
-int main(int argc, char **argv) { (void)argc; plat_swap_recover(argv[1]); return 0; }
+int main(int argc, char **argv) {
+    (void)argc;
+    if (recover_commit_set(argv[1])) LOG("[RED] refused save list");
+    else plat_swap_recover(argv[1]);
+    return 0;
+}
 '''
 
 
 def swap_code():
-    """plat_android.c's journal: swap_rm_cb … plat_swap_recover, without plat_rename_swap (Linux's renameat2). macOS's nftw refuses a file as its root (ENOTDIR),
-    which bionic's and glibc's take, so on the Mac swap_rm_tree removes a file itself"""
+    """Both host journals, without plat_rename_swap (Linux's renameat2)."""
     s = PLAT.read_text()
-    a = s.index('static int swap_rm_cb'); b = s.index('// Linux keeps an application')
-    code = re.search(r'^static struct dirent \*next_entry\(.*$', s, re.M)[0] + '\n' + re.sub(r'int plat_rename_swap\(.*?\n}\n', '', s[a:b], flags=re.S)
-    rm = 'static int swap_rm_tree(const char *p) { return nftw(p, swap_rm_cb, 16, FTW_DEPTH | FTW_PHYS); }'
-    assert rm in code
-    return code.replace(rm, 'static int swap_rm_tree(const char *p) { struct stat st; if (!lstat(p, &st) && !S_ISDIR(st.st_mode)) return unlink(p); '
-                            'return nftw(p, swap_rm_cb, 16, FTW_DEPTH | FTW_PHYS); }')
+    a = s.index('static int swap_marker('); b = s.index('// Linux keeps an application')
+    code = re.sub(r'int plat_rename_swap\(.*?\n}\n', '', s[a:b], flags=re.S)
+    fs = (PLAT.parent.parent / 'hle_fs.c').read_text()
+    return code + fs[fs.index('static int sync_ok('):fs.index('static int commit_pending;')]
 
 
 def tree(d):
@@ -120,8 +126,38 @@ def scenarios(root):
     def own_old(r):   # beside a save that is there: the player's own backup
         s = base(r); shutil.copytree(s, str(s) + '.old'); return s
 
+    def group(r, case):
+        s = base(r)
+        user = '_user_' + '0' * 31 + '2'
+        main = copy(s, '.new', {'slot0.bin': 'new', 'd/x': 'x'})
+        dev = copy(s, '_device', {'old': 'device'})
+        copy(s, '_device.new', {'slot': 'new device'})
+        copy(s, user, {'old': 'user'})
+        copy(s, user + '.new', {'slot': 'new user'})
+        record = 'commit\t3\nmain\n_device\n' + user + '\n'
+        suffix = '.commit-set'
+        if case == 'deleting': (s / 'stale.bin').unlink()   # killed part way through stage 1
+        if case in ('moving', 'nested_link'):
+            suffix = '.commit-move'
+            (s / 'stale.bin').unlink(); (dev / 'old').unlink(); (Path(str(s) + user) / 'old').unlink()
+            (main / 'slot0.bin').replace(s / 'slot0.bin')
+            if case == 'nested_link':
+                keep = r / 'keep'; keep.mkdir(); (keep / 'x').write_text('mine')
+                (s / 'd').symlink_to(keep, target_is_directory=True)
+        if case == 'short': record = 'commit\t3\nmain\n_device\n'
+        if case == 'duplicate': record = 'commit\t2\nmain\nmain\n'
+        if case == 'foreign': record = 'commit\t2\nmain\n../foreign\n'
+        if case == 'missing': shutil.rmtree(str(s) + user + '.new')
+        if case == 'link':
+            d = Path(str(dev) + '.new')
+            d.rename(r / 'keep'); d.symlink_to(r / 'keep', target_is_directory=True)
+        if case == 'conflict': Path(str(s) + '.commit-move').write_text(record)
+        Path(str(s) + suffix).write_text(record)
+        return s
+
     return {'own_old': own_old, 'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
-            'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy, 'emptied_restore': emptied_restore, 'clear': clear, 'user_restore': user_restore}
+            'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy, 'emptied_restore': emptied_restore, 'clear': clear, 'user_restore': user_restore,
+            **{'group_' + c: lambda r, c=c: group(r, c) for c in ('start', 'deleting', 'moving', 'short', 'duplicate', 'foreign', 'missing', 'link', 'nested_link', 'conflict')}}
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -149,6 +185,132 @@ class LauncherJvm(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue(r.stdout.startswith('ok '), r.stdout)
 
+    def test_pick_save_folder(self):
+        """Run the picker's own decision and Copy button with a preference and a dialog stub."""
+        f = (SRC / 'Folders.java').read_text()
+        code = f[f.index('    private static void savePicked('):f.rindex('}')]
+        stub = r'''package dev.nxnative.android;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+public class Pick {
+    static File old, picked;
+    static Game current = new Game();
+    static class Game { String titleId = "test"; }
+    static File save(MainActivity a, Game g) { return old; }
+    static class MainActivity {
+        CountDownLatch end = new CountDownLatch(1);
+        boolean asked;
+        void runOnUiThread(Runnable r) { r.run(); }
+        void error(String s) { end.countDown(); }
+    }
+    static class Prefs { static void folder(MainActivity a, String k, String path) { picked = new File(path); } }
+    static void dialog(MainActivity a, Game g) { a.end.countDown(); }
+    static class R { static class string { static int prepare_copy_the_save, prepare_copy_save_question, prepare_copy_and_use, err_copy_failed_save_unchanged, prepare_use_it_empty, common_cancel; } }
+    static class Tx { static String s(int id, Object... args) { return Arrays.toString(args); } }
+    interface Click { void run(Object x, int w); }
+    static class PadFocus { static class Builder {
+        MainActivity a; Click copy;
+        Builder(MainActivity a) { this.a = a; }
+        Builder setTitle(String t) { return this; }
+        Builder setMessage(String t) { return this; }
+        Builder setPositiveButton(String t, Click c) { copy = c; return this; }
+        Builder setNegativeButton(String t, Click c) { return this; }
+        Builder setNeutralButton(String t, Click c) { return this; }
+        void show() { a.asked = true; copy.run(null, 0); }
+    } }
+    static File shut(File f) { return new File(f.getPath()) {
+        public String[] list() { return null; }
+        public File[] listFiles() { return null; }
+    }; }
+    static void put(File f, String value) throws IOException {
+        f.getParentFile().mkdirs();
+        Files.writeString(f.toPath(), value);
+    }
+    static List<String> failed = new ArrayList<>();
+    static void check(boolean ok, String what) { if (!ok) failed.add(what); }
+    public static void main(String[] args) throws Exception {
+        String user = "_user_" + "0".repeat(31) + "2", other = "_user_" + "a".repeat(32);
+        for (String mode : List.of("all", "user", "device", "unlisted", "unreadable", "locked", "journal", "conflict", "existing",
+                "staging", "neighbor", "emptyDevice", "emptyUser", "link", "inside", "dangling", "changed", "record")) {
+            File root = new File(args[0], mode), from = new File(root, "old"), to = new File(root, "picked");
+            to.mkdirs(); old = from; picked = null;
+            if (!mode.equals("user") && !mode.equals("device")) put(new File(from, "sub/slot"), "old");
+            if (!mode.equals("user")) put(new File(from + "_device", "slot"), "device");
+            if (!mode.equals("device")) put(new File(from + user, "slot"), "user");
+            if (mode.equals("all")) {
+                put(new File(from + other, "third/slot"), "other");
+                put(new File(from + user + "bad", "slot"), "unrelated");
+            }
+            if (mode.equals("unlisted")) to = shut(to);
+            if (mode.equals("unreadable")) old = shut(old);
+            if (mode.equals("journal")) put(new File(from + user + ".pend1"), "unfinished");
+            if (mode.equals("conflict")) put(new File(to + "_device", "slot"), "mine");
+            if (mode.equals("neighbor")) new File(to + "_device", "mine").mkdirs();
+            if (mode.equals("emptyDevice")) new File(to + "_device").mkdir();
+            if (mode.equals("emptyUser")) new File(to + user).mkdir();
+            if (mode.equals("link")) Files.createSymbolicLink(new File(to + user).toPath(), Files.createDirectory(new File(root, "mine").toPath()));
+            if (mode.equals("dangling")) Files.createSymbolicLink(new File(to + "_device").toPath(), new File(root, "missing").toPath());
+            if (mode.equals("inside")) { to = new File(from + user, "picked"); to.mkdir(); }
+            if (mode.equals("existing")) put(new File(to, "my-slot"), "mine");
+            File foreign = new File(SaveMigrate.staging(to), "mine");
+            if (mode.equals("changed")) old = new File(from.getPath()) {
+                @Override public String[] list() {
+                    if (foreign.getParentFile().isDirectory()) try { put(new File(from, "sub/slot"), "new"); }
+                    catch (IOException e) { throw new AssertionError(e); }
+                    return super.list();
+                }
+            };
+            if (mode.equals("staging")) put(foreign, "mine");
+            File record = new File(SaveMigrate.staging(to) + SaveStore.MANIFEST);
+            if (mode.equals("record")) put(record, "mine");
+            MainActivity a = new MainActivity();
+            try (SaveStore.Lock lock = mode.equals("locked") ? SaveStore.lock(from) : null) {
+                savePicked(a, to);
+                check(a.end.await(5, TimeUnit.SECONDS), mode + " did not finish");
+            }
+            if (List.of("all", "user", "device").contains(mode)) {
+                check(a.asked && to.equals(picked), mode + " copy question and selection");
+                check(!record.exists() && !foreign.getParentFile().exists(), "finished copy retired its record");
+                for (String tail : List.of("", "_device", user, other)) {
+                    File src = new File(from + tail), dst = new File(to + tail);
+                    if (src.isDirectory()) check(dst.isDirectory() && SaveStore.scan(src).diff(SaveStore.scan(dst)) == null, mode + " lost " + tail);
+                }
+                check(!new File(to + user + "bad").exists(), "foreign account copied");
+            } else if (mode.equals("existing")) {
+                check(!a.asked && to.equals(picked) && new File(to, "my-slot").isFile() && !new File(to, "sub").exists(), "use a populated folder as it is");
+            } else {
+                check(picked == null && !new File(to, "sub").exists(), mode + " changed the save or preference");
+                if (mode.equals("unlisted")) check(!a.asked, "offered a copy into a folder it could not list");
+                if (mode.equals("conflict")) check(Files.readString(new File(to + "_device", "slot").toPath()).equals("mine"), "device overwritten");
+                if (mode.equals("staging")) check(foreign.isFile() && Files.readString(foreign.toPath()).equals("mine"), "foreign staging");
+                if (mode.equals("record")) check(record.isFile() && Files.readString(record.toPath()).equals("mine"), "foreign record");
+                if (mode.equals("neighbor")) check(new File(to + "_device", "mine").isDirectory(), "deleted a neighboring folder");
+                if (mode.equals("emptyDevice")) check(new File(to + "_device").list().length == 0, "took an empty neighboring device folder");
+                if (mode.equals("emptyUser")) check(new File(to + user).list().length == 0, "took an empty neighboring user folder");
+                if (mode.equals("link")) check(Files.isSymbolicLink(new File(to + user).toPath()), "replaced a neighboring link");
+                if (mode.equals("dangling")) check(Files.isSymbolicLink(new File(to + "_device").toPath()), "replaced a dangling device link");
+                if (mode.equals("changed")) {
+                    check(Files.readString(new File(from, "sub/slot").toPath()).equals("new"), "source changed during copy");
+                    old = from;
+                    MainActivity retry = new MainActivity();
+                    savePicked(retry, to);
+                    check(retry.end.await(5, TimeUnit.SECONDS) && to.equals(picked) && SaveStore.scan(from).diff(SaveStore.scan(to)) == null, "retry after a failed check");
+                }
+            }
+        }
+        if (!failed.isEmpty()) throw new AssertionError(failed);
+    }
+'''
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'Pick.java'
+            src.write_text(stub + code + '}\n')
+            r = subprocess.run(['javac', '-cp', str(self.classes), '-d', d, str(src)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            r = subprocess.run(['java', '-ea', '-cp', str(self.classes) + os.pathsep + d, 'dev.nxnative.android.Pick', d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_lock_held_by_another_process(self):
         with tempfile.TemporaryDirectory() as d:
             s = Path(d) / 'saves/040074A01BF12000'; s.mkdir(parents=True); (s / 'slot0.bin').write_text('x')
@@ -171,8 +333,8 @@ class LauncherJvm(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             (d / 'recover.c').write_text(HARNESS % swap_code())
-            subprocess.run(['cc', '-std=gnu11', '-w', '-o', str(d / 'recover'), str(d / 'recover.c')], check=True, capture_output=True, text=True)
-            refused = {'pend1_gone', 'foreign', 'foreign_dir'}
+            subprocess.run(['cc', '-std=gnu11', '-w', '-I', str(PLAT.parent), '-o', str(d / 'recover'), str(d / 'recover.c')], check=True, capture_output=True, text=True)
+            refused = {'pend1_gone', 'foreign', 'foreign_dir', 'group_short', 'group_duplicate', 'group_foreign', 'group_missing', 'group_link', 'group_nested_link', 'group_conflict'}
             for name, make in scenarios(d).items():
                 with self.subTest(name):
                     host, app = d / 'host' / name, d / 'app' / name
@@ -192,6 +354,12 @@ class LauncherJvm(unittest.TestCase):
                         if name == 'user_restore': self.assertEqual(tree(sh), {'first': b'moved', 'second': b'next'})
                         if name == 'both_markers': self.assertEqual((sh / 'slot0.bin').read_text(), 'new')
                         if name == 'own_old': self.assertEqual(tree(host), before); continue
+                        if name.startswith('group_'):
+                            self.assertEqual(tree(sh), {'slot0.bin': b'new', 'd': None, 'd/x': b'x'})
+                            self.assertEqual(tree(str(sh) + '_device'), {'slot': b'new device'})
+                            self.assertEqual(tree(str(sh) + '_user_' + '0' * 31 + '2'), {'slot': b'new user'})
+                            self.assertFalse(any('.commit-' in k for k in tree(host)))
+                            self.assertEqual(self.java('recover', sa).stdout.strip(), 'nothing')
                         self.assertFalse(any(k.endswith(('.pend1', '.pend2', '.old', '.restore', '.new')) for k in tree(host)), f'{name}: {list(tree(host))}')
 
 
