@@ -78,6 +78,16 @@ class Module(unittest.TestCase):
         index = (self.tmp / 'out.tr.idx').read_bytes()[16 + 0x1000:]
         self.assertEqual([p for p, _ in struct.iter_unpack('<II', index)], [0xFF9, 0xFFB, 0xFFD])
 
+    def test_size_of_a_branch_table(self):   # all are push {r4, lr}; ...; tbb [pc, r0]; the table; pop {r4, pc} for each case
+        def entries(*code):
+            nso = bytearray(module([])); struct.pack_into(f'<{len(code)}H', nso, 0x180, *code); self.assertEqual(self.translate(bytes(nso)), 0)
+            return [p for p, _ in struct.iter_unpack('<II', (self.tmp / 'out.tr.idx').read_bytes()[16 + 0x1000:])]
+        cases = [0x91, 0x93, 0x95]
+        self.assertEqual(entries(0xB510, 0x2802, 0x4408, 0xE8DF, 0xF000, 0x0403, 0x0505, 0x0505, 0xBD10, 0xBD10, 0xBD10)[-3:], cases, 'no comparison of the sum: adds writes r0')
+        self.assertEqual(entries(0xB510, 0x2800, 0x7808, 0x3801, 0xE8DF, 0xF000, 0x0302, 0x0304, 0xBD10, 0xBD10, 0xBD10)[-3:], cases, 'compared before it was loaded again')
+        self.assertEqual(entries(0xB510, 0x2800, 0xF000, 0xF807, 0xE8DF, 0xF000, 0x0302, 0x0304, 0xBD10, 0xBD10, 0xBD10, 0x4770)[-4:], [*cases, 0x97], 'compared before a call')
+        self.assertEqual(entries(0xB510, 0x7808, 0x2801, 0xE8DF, 0xF000, 0x0403, 0x0505, 0x0505, 0xBD10, 0xBD10, 0xBD10)[-2:], cases[:2], 'the comparison counts: two cases, then other data')
+
     def test_damaged_files_are_refused_with_a_reason(self):
         good = module([])
         for at, value in ((0x10, 0x7FFFFFFF), (0x18, 0x7FFFFFFF), (0x14, 0x40), (0x3C, 0xFFFFFFFF), (0x0C, 0x80)):

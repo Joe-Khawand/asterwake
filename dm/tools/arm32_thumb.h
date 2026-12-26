@@ -316,12 +316,24 @@ static int thumb_function(const uint8_t *text, uint32_t size, uint32_t pc) {
     return 0;
 }
 
+// Whether the instruction may leave another number in the register. In doubt yes: the size of a table is then read from the table
+static int thumb_writes(const thumb_insn *t, uint32_t r) {
+    uint32_t w = t->word, group = w >> 25 & 7;
+    if (t->kind == T_BL || t->kind == T_BLX_REG) return r < 4 || r == 12 || r == 14;
+    if (t->kind == T_ORN) return 1;
+    if (t->kind != T_WORD || w >> 28 == 0xF) return 0;
+    if (group == 4) return (w >> 20 & 1) && (w >> r & 1);                                       // LDM
+    if (group < 2 && (w & 0x01900000u) == 0x01100000u && !(group == 0 && (w & 0x90) == 0x90)) return 0;   // TST, TEQ, CMP, CMN
+    if (group == 2 && !(w >> 20 & 1)) return 0;                                                 // STR
+    return bits(w, 12, 4) == r || (bits(w, 16, 4) == r && (group > 1 || (w & 0x90) == 0x90));   // where a result goes, of a multiplication or a load's moved address too
+}
 // The branches of a table: its size is the comparison before it or what fits, its place behind the instruction or what ADR put in the register
 static void thumb_table(thumb_code *c, const uint8_t *text, uint32_t size, uint32_t pc, const thumb_insn *t) {
     uint32_t table = t->rn == 15 ? pc + 4 : 0, half = t->word;
     for (uint32_t p = pc; p >= 2 && pc - p < 128;) {
         p -= 2; if (!c->seen[p / 2]) continue;
         thumb_insn q = thumb_decode(text, size, p, c->seen[p / 2] & SEEN_IT);
+        if (t->rn == 15 && (q.ends || thumb_writes(&q, (uint32_t)t->rm))) break;   // what was compared before is another number, or on another way
         if (q.kind != T_WORD) continue;
         if (!table && q.aligned && (q.word & 0x0FFFF000u) == (0x028F0000u | (uint32_t)t->rn << 12)) table = ((p + 4) & ~3u) + (q.x.on ? q.x.imm : (q.word & 0xFF) * 4);
         if ((q.word & 0x0FFF0000u) != (0x03500000u | (uint32_t)t->rm << 16)) continue;
