@@ -2443,6 +2443,15 @@ def lower_image_offsets(m):
                 offset_id = x[off_idx]
                 coord_id = x[4]
                 coord_type = type_of.get(coord_id) or type_of.get(offset_id)
+                # An array's offset has no component for the layer
+                ot = type_of.get(offset_id)
+                if m.op(coord_type) == OP_TYPE_VECTOR:
+                    elem, n = m.types[coord_type][2:4]
+                    if (n == 2 and ot == elem) or (m.op(ot) == OP_TYPE_VECTOR and m.types[ot][2:4] == [elem, n - 1]):
+                        zero, padded = m.new_id(), m.new_id()
+                        out.insert(m.first_function(), [3 << 16 | OP_CONSTANT_NULL, elem, zero])
+                        out.append([5 << 16 | OP_COMPOSITE_CONSTRUCT, coord_type, padded, offset_id, zero])
+                        offset_id = padded
                 new_coord = m.new_id()
                 out.append([5 << 16 | OP_IADD, coord_type, new_coord, coord_id, offset_id])
 

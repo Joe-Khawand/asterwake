@@ -123,12 +123,10 @@ class Offsets(unittest.TestCase):
             with self.subTest(dim=dim):
                 self.check(dim, False)
 
-    @unittest.expectedFailure
     def test_array_1d(self):
         """TLD offset. lower_image_offsets adds a scalar to (x, layer), invalid OpIAdd."""
         self.check(1, True)
 
-    @unittest.expectedFailure
     def test_array_2d(self):
         """TLD offset. lower_image_offsets adds a pair to (x, y, layer), invalid OpIAdd."""
         self.check(2, True)
