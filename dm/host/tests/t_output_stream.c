@@ -1,7 +1,22 @@
 // hle_audio.c unit test (silent sink): SDK 21's OutputStream on the host's AudioOut. A write of interleaved float frames becomes one 16-bit interleaved block,
 // the free frame count is the capacity less the frames queued, played blocks come back (the release event fires) and the count recovers; a purge after a stop
 // drops what was queued; the states are 0 not open, 1 stopped, 2 started.
+// A copy out of a queued block that takes 3 ms while g_slow is set, and a free that notices when that block is given away meanwhile
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+static _Atomic int g_slow, g_lost; static const char *_Atomic g_from;
+static void slow_copy(void *d, const void *s, size_t n) {
+    if (atomic_load(&g_slow)) { atomic_store(&g_from, (const char *)s); usleep(3000); atomic_store(&g_from, NULL); if (atomic_load(&g_lost)) return; }
+    memcpy(d, s, n);
+}
+static void watch_free(void *p, size_t span) { const char *f = atomic_load(&g_from); if (f && f >= (char *)p && f < (char *)p + span) atomic_store(&g_lost, 1); free(p); }
+#define memcpy(d, s, n) slow_copy(d, s, n)
+#define free(p) watch_free(p, sizeof *(p) + 4 * 960)
 #include "../hle_audio.c"
+#undef memcpy
+#undef free
 #include <time.h>
 __thread _Atomic int dm_host_work;   // defined by the graphics host in a full build
 uint64_t g_t0_ns; uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
@@ -76,6 +91,18 @@ int main(void) {
     if (h_os_Free(stream) != CAP) FAIL("frames not played back in 5 s: free %d", h_os_Free(stream));
     if (ms < 60) FAIL("100 ms of frames played in %llu ms", (unsigned long long)ms);
     if (!atomic_load(&g_sig)) FAIL("no release event");
+
+    // a purge while the output plays: the block it is reading stays until it has stopped, and it plays on afterwards
+    for (int i = 0; i < 20; i++) {
+        if (h_os_Write(stream, pcm, FRAMES) != FRAMES) FAIL("write %d before a purge", i);
+        atomic_store(&g_slow, 1); t0 = now_ns(); while (!atomic_load(&g_from) && now_ns() - t0 < 1000000000ull) usleep(100);
+        h_os_Purge(stream); atomic_store(&g_slow, 0);
+        if (atomic_load(&g_lost)) FAIL("a purge freed the block that was being played");
+        if (h_os_Free(stream) != CAP || h_os_State(stream) != OS_STARTED) FAIL("purge %d of a playing stream", i);
+    }
+    if (h_os_Write(stream, pcm, FRAMES) != FRAMES) FAIL("write after the purges");
+    t0 = now_ns(); while (h_os_Free(stream) != CAP && now_ns() - t0 < 5000000000ull) usleep(2000);
+    if (h_os_Free(stream) != CAP) FAIL("silent after a purge");
 
     // stopped with frames queued, a purge drops them
     if (h_os_Write(stream, pcm, FRAMES) != FRAMES || h_os_Write(stream, pcm, FRAMES) != FRAMES) FAIL("write after playing");
