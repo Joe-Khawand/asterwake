@@ -692,6 +692,7 @@ final class Ondevice {
      * Reads files: call it off the main thread
      */
     static boolean ownPack(File dump, File packDir, String titleId) {
+        for (File f : new File[] {dump, packDir}) if (CopyPlan.otherApp(f.getPath(), BuildConfig.APPLICATION_ID) != null) return false;   // another app's storage: no update by itself (Job.notAnotherApps)
         try {
             if (Pack.read(packDir).madeByApp()) return true;
             File jf = Job.fileOf(DumpCheck.workOf(dump, titleId));

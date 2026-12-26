@@ -51,7 +51,7 @@ final class Folders {
      */
     static File packFor(Context a, File game, String id) {
         String p = pickedPack(a, id);
-        File picked = p != null && isPackOf(new File(p), id) ? new File(p) : null;   // a picked folder that lost its pack is not looked at
+        File picked = p != null && CopyPlan.otherApp(p, BuildConfig.APPLICATION_ID) == null && isPackOf(new File(p), id) ? new File(p) : null;   // a picked folder that lost its pack is not looked at
         PackFind.Found f = find(a, picked, game, id);
         if (f != null) return f.dir;
         return picked != null && Profile.dumpKey(game, id) == null ? picked : oldDefault(a, game, id);
