@@ -2015,6 +2015,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Open:** not run on the current branch (0.3.44 stops this game at its first movie on this phone, a separate fault), on Qualcomm's driver, or with another game; work done once whose compile takes longer than the wait still stays undone, and the frame then holds up to the wait for each new compute pipeline.
 - **Found on:** [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#found-on-this-game) (AYN Thor, Adreno 740, Turnip T30 26.3.0, 0.3.43, the first dialogue after the opening, 2026-11-18).
 
+### The GPU hangs after a stop of seconds, because the game stopped waiting (Android)
+
+- **Symptom:** (Android) in a start without prepared pipelines the picture stops for seconds, then the GPU hangs (`gpu timeout` in the kernel log). The sync trace has `a CPU thread blocks on fence N`, `a CPU thread's fence wait ended` exactly the game's limit later (3,000 ms), and only long after that `submission N committed whole`.
+- **Cause:** a game gives `nvnSyncWait` a limit for a GPU that hangs. On the console the GPU has the work at the submit. Here the replay records the submission first and may compile programs there, longer than the limit. The game then goes on and writes over command data and buffers the submission still being recorded reads. Likely the cause of the hang, not proven yet.
+- **Fix:** general (`vka_dev.c` `wait_done`). While the replay records the awaited submission, or one before it, the limit of a game's own wait doesn't run (`vka_recording_fence`). Limits under a quarter second are polls and stay as they are, as does a wait on a submission parked for the game's own event. The log says `the game's wait for fence … had … s more than its … s`.
+- **Found on:** Kirby Air Riders (AYN Thor, Turnip, Dev 831, driver cache moved away, `DM_VK_CS_WAIT_MS=20000`, 2026-12-26): one submission was recorded for 42 s in the menus.
+
 ### A compute pipeline with retyped images was made twice, the second time on the frame path (Android)
 
 - **Symptom:** (Android) the picture and input stop for about 5 s once or twice in the first minutes, every run; the `[longframe]` line says `whole frame 4662.1 ms` with `new pipelines 0`, and just before it the log has `compute shader <key>: images and textures at bindings … retyped for the integer textures bound there` and `compute pipeline <key> took 1697 ms` with no `(prewarm)` or `in the background`, for a shader whose pipeline was already made `(prewarm)` or `in the background (asynchronous)` earlier in the same run.

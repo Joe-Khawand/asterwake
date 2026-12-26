@@ -361,6 +361,7 @@ static void qs_present(const job_t *j) {
 static int g_cut;   // qs_gate_cb: the gate has to wait until the part before it is committed
 static int qs_run_cb(void *c, qs_sub *s) {
     (void)c; int parked;
+    atomic_store(&vka_recording_fence, s->fence);   // (the game's waits: vka_dev.c wait_done)
     do {
         vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
         // (after a wait for the game's CPU also for the pools asked for since the submit: it may have passed an address of theirs before it went on)
@@ -376,6 +377,7 @@ static int qs_run_cb(void *c, qs_sub *s) {
         qs_commit(&g_qs, s->fence, !parked); g_ctick[g_qs.commits % (VKA_NSLOT * 2)] = vka_rp_tick(); qs_done_cb(NULL);
         vka_qtrace(QT_COMMIT, s->serial, s->fence, vka_rp_tick(), !parked, (uint32_t)vka_tick_done(), (uint32_t)vka_tick_queued(), 0, NULL);
     } while (parked && g_cut);
+    atomic_store(&vka_recording_fence, 0);
     g_last_serial = s->serial; g_last_fence = s->fence;
     return parked;
 }
@@ -510,12 +512,13 @@ static void *worker_main(void *arg) {
             vka_qtrace(QT_SUB, j.serial, j.fence, j.frame, (uint32_t)j.w0kind, j.w0mode, j.w0value, 0, j.w0word);
             qs_submit(&g_qs, q); qs_poll(&g_qs);
         } else if (j.kind == J_SUB) {
+            atomic_store(&vka_recording_fence, j.fence);
             vka_rp_queue_activate(j.serial); vka_rp_set_queue_origin(j.origin_ll);
             vka_place_wait(j.place); vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_next_fence(j.fence); vka_rp_sub_begin();
             g_stg_cur = j.stg; g_stg_at = 0;
             for (int i = 0; i < j.nh; i++) vka_rp_exec(j.h[i], j.fence);
             g_stg_cur = NULL; stg_free(j.stg);
-            vka_rp_sub_commit(j.fence);
+            vka_rp_sub_commit(j.fence); atomic_store(&vka_recording_fence, 0);
             free(j.h); free(j.ws);
         } else if (j.kind == J_WAIT) {
             if (qon) { qs_sub *q = calloc(1, sizeof *q); q->serial = j.serial; q->wait_fence = j.fence; q->frame = j.frame; vka_qtrace(QT_SUB, j.serial, 0, j.frame, 3, 0, 0, 0, NULL); qs_submit(&g_qs, q); }

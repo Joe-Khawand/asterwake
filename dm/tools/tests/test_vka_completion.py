@@ -26,6 +26,7 @@ class CompletionOrder(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 enum { VKA_WAIT_ALL = 1, VKA_WAIT_SYNC, VKA_WAIT_ACQ };
 static int last, hung;
 static struct { uint64_t tl_queued; pthread_mutex_t qmu; } V = {.qmu = PTHREAD_MUTEX_INITIALIZER};
@@ -34,6 +35,8 @@ static struct { uint64_t tl_queued; pthread_mutex_t qmu; } V = {.qmu = PTHREAD_M
 #define vka_hung() hung
 static int vka_worker_cpu_wait(uint64_t f, int how) { return 0; }
 static void vka_worker_cpu_wait_end(int was) {}
+#define VLOG(...) logged++
+static int logged;
 """
         code += part("enum { POST_RING =", "uint64_t vka_fence_last(")
         code += part("void vka_tick_post(", "extern _Thread_local void *vka_cw_site;")
@@ -48,6 +51,11 @@ static void vka_worker_cpu_wait_end(int was) {}
 static int writes, seen;
 static void effect(void *data, int n) { assert(!data); writes += n; }
 static void observe(void *data) { seen = writes; }
+static uint64_t ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }
+static void *recorder(void *data) {
+    uint64_t f = *(uint64_t *)data; usleep(300000); vka_recording_fence = f; usleep(400000); vka_recording_fence = 0; usleep(200000);
+    vka_fence_cpu(f, NULL, 1, effect); return NULL;
+}
 int main(void) {
     for (int mode = 0; mode <= 1; mode++) for (int at = 0; at <= 1; at++) {
         uint64_t t = V.tl_queued = g_submitted = g_tick = at ? POST_RING - 2 : 0, f = g_done = g_sent = at ? POST_RING - 3 : 0;
@@ -69,6 +77,16 @@ int main(void) {
         step(); assert(vka_done() == f + 5 && writes == 1113 && vka_tick_done() == t + 5); hung = 0;
         for (int i = 0; i < POST_RING; i++) assert(!g_post[i].tick);
     }
+    // A game's limit of 0.3 s counts from when the GPU has the work: recorded for 0.7 s, ended 0.2 s after that
+    uint64_t f = vka_done() + 1, t = ns(); pthread_t th;
+    vka_recording_fence = f - 1; assert(!pthread_create(&th, NULL, recorder, &f));
+    assert(wait_done(f, 300000000, VKA_WAIT_SYNC) && logged == 1); t = ns() - t; assert(t > 850000000 && t < 1500000000); pthread_join(th, NULL);
+    // Parked, or behind the one being recorded: the limit stands. So do a poll's, and a wait of ours for everything
+    for (int k = 0; k < 4; k++) {
+        vka_recording_fence = k == 1 ? f + 2 : k ? f + 1 : 0; t = ns();
+        assert(!wait_done(f + 1, k == 2 ? 200000000 : 300000000, k == 3 ? VKA_WAIT_ALL : VKA_WAIT_SYNC)); t = ns() - t; assert(t < 450000000);
+    }
+    assert(logged == 1);
 }
 """
         self.run_fixture(code)

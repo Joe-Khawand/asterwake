@@ -1011,18 +1011,30 @@ void vka_tick_wait(uint64_t tick) {
     if (vka_tick_done() >= tick) return;
     pthread_mutex_lock(&g_fmu); while (g_tick < tick) pthread_cond_wait(&g_fcv, &g_fmu); pthread_mutex_unlock(&g_fmu);
 }
+// The limit of a game's own wait counts from when the GPU has the work. On the console that is the submit; here the replay records the submission first, and a program it has to
+// compile there can take longer than the limit. Kirby Air Riders waits 3 s, then goes on and writes over what the submission still being recorded reads (the Thor, 2026-12-26: it was
+// recorded for 42 s, and the GPU then stood in it). A limit under a quarter second is a poll and stays as it is
+_Atomic uint64_t vka_recording_fence;   // the submission the replay records now, 0 none (vka_worker.c qs_run_cb)
+enum { LATE_MIN_NS = 250000000, LATE_STEP_NS = 100000000 };
 static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   // how: VKA_WAIT_*, 0 = every fence up to it, opening nothing
     int one = how >= VKA_WAIT_SYNC;
     if (one ? vka_fence_ended(fence) : vka_done() >= fence) return 1;
     if (!timeout_ns) return 0;
     if (how == VKA_WAIT_SYNC && VKA_ENV("DM_VK_GATE_SYNC_OPENS", 0)) how = VKA_WAIT_ACQ;
     int cw = how ? vka_worker_cpu_wait(fence, how) : 0;
-    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
-    uint64_t ns = (uint64_t)dl.tv_nsec + (timeout_ns > 3600000000000ull ? 3600000000000ull : timeout_ns);
-    dl.tv_sec += (time_t)(ns / 1000000000ull); dl.tv_nsec = (long)(ns % 1000000000ull);
-    pthread_mutex_lock(&g_fmu); int ok;
-    while (!(ok = one ? vka_fence_ended(fence) : g_done >= fence)) if (pthread_cond_timedwait(&g_fcv, &g_fmu, &dl)) { ok = one ? vka_fence_ended(fence) : g_done >= fence; break; }
+    const uint64_t limit = timeout_ns > 3600000000000ull ? 3600000000000ull : timeout_ns; const int late = one && timeout_ns >= LATE_MIN_NS;
+    uint64_t left = limit, more = 0; int ok = 0;
+    pthread_mutex_lock(&g_fmu);
+    while (!ok && left) {
+        uint64_t step = late && left > LATE_STEP_NS ? LATE_STEP_NS : left;
+        struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
+        uint64_t ns = (uint64_t)dl.tv_nsec + step; dl.tv_sec += (time_t)(ns / 1000000000ull); dl.tv_nsec = (long)(ns % 1000000000ull);
+        while (!(ok = one ? vka_fence_ended(fence) : g_done >= fence)) if (pthread_cond_timedwait(&g_fcv, &g_fmu, &dl)) { ok = one ? vka_fence_ended(fence) : g_done >= fence; break; }
+        uint64_t rec = late ? atomic_load(&vka_recording_fence) : 0;
+        left -= step; if (rec && rec <= fence) { more += limit - left; left = limit; }
+    }
     pthread_mutex_unlock(&g_fmu);
+    if (more >= limit) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("the game's wait for fence %llu had %.1f s more than its %.1f s: the replay was still recording the work", (unsigned long long)fence, more / 1e9, limit / 1e9); }
     vka_worker_cpu_wait_end(cw);
     return ok;
 }
