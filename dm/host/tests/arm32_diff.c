@@ -21,8 +21,9 @@ void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *ctx) { (void)slot; (void)ctx
 void arm32_svc_dispatch(uint32_t imm, arm32_ctx_t *ctx) { (void)imm; (void)ctx; }
 uint32_t arm32_fallback_insn(uint32_t pc, uint32_t word, arm32_ctx_t *ctx) { (void)pc; (void)word; (void)ctx; g_fallback = 1; return 0; }
 uint64_t arm32_read_cntpct(void) { return 0; }
-static uint32_t g_word; static int g_nsig;
+static uint32_t g_word; static volatile sig_atomic_t g_nsig, g_running;
 static void on_signal(int sig) {
+    if (!g_running) _exit(sig);   // not our code: the model crashed
     if (g_nsig++) { fprintf(stderr, "arm32_diff: %08x broke the test program itself\n", g_word); _exit(3); }   // it wrote over the host's stack
     siglongjmp(g_back, sig);
 }
@@ -56,7 +57,9 @@ int diff_run(arm32_ctx_t *ctx, uint32_t pc) {
     ctx->r[14] = ARM32_RETURN_SENTINEL;
     g_fallback = 0; g_nsig = 0; g_word = *(uint32_t *)(g_guest32_base + pc);
     int rc = sigsetjmp(g_back, 1);
-    if (rc) return rc;
+    if (rc) { g_running = 0; return rc; }
+    g_running = 1;
     arm32_enter(ctx, pc);
+    g_running = 0;
     return g_fallback ? -1 : 0;
 }

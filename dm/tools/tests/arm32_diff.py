@@ -6,7 +6,24 @@ Needs unicorn and capstone, so it is run by hand and is not part of the unit tes
 Prints, per instruction name: agreed, different, no rule (the translator falls back) and faults, with one example each.
 --special fills the vector registers with zeros, denormals, infinities and NaNs too.
 """
-import argparse, collections, ctypes, pathlib, random, struct, subprocess, sys, tempfile
+import argparse, collections, ctypes, os, pathlib, random, signal, struct, subprocess, sys, tempfile
+
+CRASHES = (signal.SIGILL, signal.SIGTRAP, signal.SIGABRT, signal.SIGBUS, signal.SIGSEGV)
+WORD_FILE = 'ARM32_DIFF_WORD'   # set in the child: where it notes the instruction it is running
+
+
+def in_child():
+    """The model may crash: run everything in a child that ends quietly with the signal as its exit code, and name the instruction."""
+    with tempfile.NamedTemporaryFile() as f:
+        rc = subprocess.run([sys.executable, *sys.argv], env={**os.environ, WORD_FILE: f.name}).returncode
+        if rc in CRASHES or rc < 0: print(f'CRASH: signal {abs(rc)} at instruction {f.read().decode() or "none yet"}; no result from this run')
+    return rc
+
+
+if __name__ == '__main__':
+    if WORD_FILE not in os.environ: sys.exit(in_child())
+    libc = ctypes.CDLL(None); libc.signal.argtypes = [ctypes.c_int, ctypes.c_void_p]
+    for number in CRASHES: libc.signal(number, ctypes.cast(libc._exit, ctypes.c_void_p))
 
 import capstone
 import unicorn as uc
@@ -106,6 +123,7 @@ def main():
     lib, m = build(tmp), model()
     base = lib.diff_init(TEXT, DATA, SIZE)
     if not base: sys.exit('arm32_diff: no 4 GiB window')
+    note = open(os.environ[WORD_FILE], 'r+b', buffering=0)
     tally = collections.defaultdict(collections.Counter); example = {}
     gen = words(rng, md, a.plain); done = 0
     while done < a.cases:
@@ -120,6 +138,7 @@ def main():
         if lib.diff_load(TEXT, len(text), code, len(code), off): sys.exit('arm32_diff: cannot map the translated code')
         for i, (w, name, ops) in enumerate(batch):
             pc, mem, st = TEXT + 12 * i, rng.randbytes(WINDOW), state(rng, a.special)
+            os.pwrite(note.fileno(), b'%08x' % w, 0)
             want = reference(m, pc, st, mem)
             if want is None: continue
             ctypes.memmove(base + DATA, mem, WINDOW)
