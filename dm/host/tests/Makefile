@@ -217,8 +217,8 @@ run: audren-service
 .PHONY: audren-service
 audren-service: $(B)/t_audren_service
 	$(B)/t_audren_service
-$(B)/t_audren_service: t_audren_service.c ../hle_audren_svc.c ../audren_fx.h ../audren_pitch.h ../audren_service.h ../hle_audren.c ../audio_sync.c ../audio_sync.h ../hle_sf.c ../hle_svc.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_service.c ../audio_sync.c
+$(B)/t_audren_service: t_audren_service.c audren_output.c ../hle_audio.c ../hle_audren_svc.c ../audren_fx.h ../audren_pitch.h ../audren_service.h ../hle_audren.c ../audio_sync.c ../audio_sync.h ../hle_sf.c ../hle_svc.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_service.c audren_output.c ../audio_sync.c -framework AudioToolbox
 
 run: $(B)/t_audren_layout
 $(B)/t_audren_layout: t_audren_layout.c ../hle_audren.c ../audren_service.h ../audio_sync.c ../audio_sync.h ../hle.h ../dm.h $(GAME_H) | $(B)

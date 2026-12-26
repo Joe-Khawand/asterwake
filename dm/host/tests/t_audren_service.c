@@ -12,8 +12,11 @@ void dm_host_helper_qos(plat_qos_t q) { (void)q; }
 #include "../hle_svc.c"
 
 static int sdk, event_ends, events_full;
-static _Atomic int outputs, closed, signals, queued;
-static int16_t first_block[2*FRAME];
+static _Atomic int outputs, closed, signals;
+static int16_t heard[2*FRAME*2];
+static const void *output;
+static void *audio;
+void audren_pull(void *out, int16_t *dst, size_t bytes);
 __thread _Atomic int dm_host_work;
 static uint8_t original_param[32] = {0x55}; // shorter than the CPU/manual SDK's parameter
 static int client_calls, client_with_event;
@@ -35,9 +38,13 @@ void *guest_sym(const char *name) {
     if (strstr(name, "18CloseAudioRenderer")) return client_close;
     return NULL;
 }
-void *objmap_get(const void *key) { abort(); }
-void objmap_put(const void *key, void *value) { abort(); }
-void *objmap_del(const void *key) { abort(); }
+void *objmap_get(const void *key) { assert(key == output); return audio; }
+void objmap_put(const void *key, void *value) { assert(!output); output = key; audio = value; atomic_fetch_add(&outputs, 1); }
+void *objmap_del(const void *key) { assert(key == output); output = NULL; atomic_fetch_add(&closed, 1); return audio; }
+int dm_sdk_ounce(void) { return 0; }
+int dm_guest_suspended(void) { return 1; }   // keep the silent sink idle: the test drives pull
+void hle_signal_system_event(void *ev) { abort(); }
+void *dm_bigstack_caller(void *ra) { return ra; }
 static module_t regions[8];
 module_t *g_mod = regions;
 int g_nmod;
@@ -80,24 +87,16 @@ uint32_t hle_try_new_event(uint32_t *write_end) { return events_full ? 0 : hle_n
 uint32_t hle_try_dup_readable_handle(uint32_t h) { return events_full ? 0 : hle_dup_readable_handle(h); }
 int svc_thread(int num, uint64_t *regs) {
     if (num == 0x16) { assert(regs[0] >= 40 && regs[0] <= 43 && event_ends > 0); event_ends--; }
-    else { assert(num == 0x11 && regs[0] == 41); atomic_fetch_add(&signals, 1); }
+    else {
+        assert(num == 0x11 && regs[0] == 41);
+        if (atomic_load(&signals) == 1) audren_pull((void *)output, heard, sizeof heard);
+        atomic_fetch_add(&signals, 1);
+    }
     return 1;
 }
 static void *forbidden_prepare;
 void dm_guest_write_prepare(void *addr, size_t n) { assert(addr != forbidden_prepare); }
 uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec*1000000000ull + t.tv_nsec; }
-void *dm_pcmout_open(int ch) { assert(ch == 2); atomic_fetch_add(&outputs, 1); return &outputs; }
-void dm_pcmout_start(void *out) { assert(out == &outputs); }
-void dm_pcmout_close(void *out) { assert(out == &outputs); atomic_fetch_add(&closed, 1); }
-int dm_pcmout_append(void *out, void *block) {
-    pcm_block *b = block;
-    assert(out == &outputs && b->size == sizeof first_block);
-    if (!atomic_load(&queued)) memcpy(first_block, b->ptr, b->size);
-    atomic_fetch_add(&queued, 1);
-    return 1;
-}
-void dm_pcmout_wait(void *out, int ms) { usleep(ms * 1000); }
-void *dm_pcmout_released(void *out) { return NULL; }
 
 static uint32_t msg[128];
 static void put_alias(uint32_t *p, aud_buffer b) {
@@ -456,12 +455,17 @@ static void session(int domain) {
     fixture(2);
     input[VOICE+0x60+0x18] = 1;
     assert(!update());
-    atomic_store(&queued, 0); atomic_store(&signals, 0);
+    atomic_store(&signals, 0);
     assert(!simple(renderer, object, 5));
-    for (int i = 0; i < 1000 && !atomic_load(&signals); i++) usleep(1000);
-    assert(atomic_load(&signals) && atomic_load(&queued));
+    for (int i = 0; i < 1000 && atomic_load(&signals) < 2; i++) usleep(1000);
+    assert(atomic_load(&signals) >= 2);
     assert(!simple(renderer, object, 6));
-    for (int j = 0; j < FRAME; j++) assert(near(pitched(pcm, FRAME, j)/4, first_block[j*2]));
+    int16_t loop[2*FRAME];
+    memcpy(loop, pcm, sizeof pcm); memcpy(loop + FRAME, pcm, sizeof pcm);
+    for (int j = 0; j < 2*FRAME; j++) {
+        assert(near(pitched(loop, 2*FRAME, j)/4, heard[2*j]));
+        assert(near(-pitched(loop, 2*FRAME, j)/8, heard[2*j+1]));
+    }
     if (domain) {
         memset(msg, 0, sizeof msg); msg[0] = 4; msg[1] = 8; msg[4] = 2; msg[5] = object;
         assert(!h_sf_Send(renderer, msg, sizeof msg));
@@ -576,6 +580,7 @@ static void device(void) {
     h_sf_Close(h);
 }
 int main(void) {
+    setenv("DM_AUDIO", "0", 1); unsetenv("DM_AUDIO_DUMP"); dm_audio_set_volume(1);
     guest_ranges();
     dm_guest_local.tlr = (dm_guest_span){(uintptr_t)msg, sizeof msg};
     register_buffer(input, sizeof input, 0);
