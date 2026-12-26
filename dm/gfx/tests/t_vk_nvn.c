@@ -1505,6 +1505,18 @@ static void g_keptdraw(void) {   // alone (main): a picture drawn once with a sh
     }
     vk.vkCreateGraphicsPipelines = g_create; unsetenv("DM_VK_PSO_JOIN"); setenv("DM_VK_DRAW_LATER", "1", 1); nxhost_env_changed(); T(most < 200, "no new pipeline stops the game: %.0f ms at most", most);
     T(vka_later_taken() - taken >= 5, "a new pipeline keeps the draw: %d kept", (int)(vka_later_taken() - taken));
+    // A dispatch that writes the picture, or a texture drawn into it as the second target: a draw that still lacks its shader must not come over that
+    for (int c = 0; c < 3; c++) {
+        NVNtexture *k = rt32(), *o = rt32(); mtl_set_frame(++f); kept_box(&q, k, 1, -1, 2, 1); int was = vka_later_n, id = next_id++; begin(); states();
+        if (c < 2) { P(nvnTexturePoolRegisterImage)(&tpool, id, c ? k : o, NULL); P(nvnCommandBufferBindProgram)(&cmd, program(-1, -1, S_CIMG), NVN_SHADER_STAGE_COMPUTE_BIT); P(nvnCommandBufferBindImage)(&cmd, NVN_SHADER_STAGE_COMPUTE, 1, P(nvnDeviceGetImageHandle)(&dev, id));
+            P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, (uintptr_t)out(0), 64 * K); ubo(NVN_SHADER_STAGE_COMPUTE, (int[4]){0, 0, W}, 16); P(nvnCommandBufferDispatchCompute)(&cmd, 1, 1, 1); }
+        else { NVNtexture *both[2] = {o, k}; NVNdrawTextureRegion r = {0, 0, W, H}; P(nvnCommandBufferSetRenderTargets)(&cmd, 2, (const NVNtexture *const *)both, NULL, NULL, NULL); P(nvnCommandBufferDrawTexture)(&cmd, handle(rt32(), NULL, nearest()), &r, &r); }
+        submit(); T(was == 1 && vka_later_n == !c, "%s: %d kept before, %d after", c == 2 ? "a texture drawn into the second target" : c ? "a dispatch writes the picture" : "a dispatch writes another picture", was, vka_later_n);
+        for (int i = 0; i < 12 && vka_later_n; i++) { mtl_set_frame(++f); kept_box(&p, k, 0, 0, 1, 1); }
+    }
+    // A new picture the game draws every frame with a shader that never comes: its other draws are late once, not again and again
+    for (int c = 0; c < 2; c++) { NVNtexture *k = rt32(); int late = 0; kept_box(&p, k, 1, -1, 2, 0); mtl_set_frame(f += 8); for (int i = 0; i < 50; i++) { mtl_set_frame(++f); kept_box(&q, k, c, -1, 1, 1); kept_box(&p, k, 0, 0, 1, (float)(i + 1)); int seen = kept_seen(k); late += seen != W * H / 2 || ((const float *)out(0))[4 * (W - 1)] != i + 1; }
+      T(late <= 10, "a picture drawn every frame without one of its shaders, cleared %d: %d of 50 frames late", c, late); while (vka_later_n) { mtl_set_frame(++f); kept_box(&p, k, 0, 0, 1, 1); } }
     // Three images in turn are a picture drawn every frame: nothing is kept for it
     NVNtexture *turn[3]; for (int i = 0; i < 3; i++) turn[i] = rt32();
     for (int i = 1; i <= 90; i++) { mtl_set_frame(++f); kept_box(&p, turn[i % 3], 1, -1, 2, 1); } mtl_set_frame(++f); kept_box(&q, turn[91 % 3], 1, -1, 2, 1); T(!vka_later_n, "three images in turn: %d kept", vka_later_n);

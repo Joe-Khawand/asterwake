@@ -3509,7 +3509,9 @@ static vktl_kind g_kinds[VKTL_KINDS];
 #define block_changed(im) ((void)0)
 #define gpr_note(im) ((void)0)
 #define vka_pso_kept_every(ns) ((void)(ns))
+#define vka_later_running() 0
 """
+        code += section("static void frame_drawn(", "void vka_tex_frame_drawn(")
         code += section("static void gpu_written(", "void vka_img_drawn(")
         code += "static void mark(vka_img *im, int kind) {\n"
         code += section("    block_changed(im);   // a direct GPU write", "    if (kind && vka_sup_diag())")

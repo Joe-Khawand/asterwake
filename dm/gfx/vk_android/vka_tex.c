@@ -4984,6 +4984,14 @@ int vka_tex_kept(const tex_t *t) {
     pthread_mutex_unlock(&g_tmu);
     return kept;
 }
+static void frame_drawn(vka_img *im) {   // the game draws this image in this frame (vka_draw.c pass_redrawn, vka_tex_kept)
+    uint64_t f = vka_frame(); if (im->wr_frame == f) return;
+    im->wr_run = f - im->wr_frame <= VKTL_KEEP_FRAMES ? im->wr_run + 1 : 1; im->wr_prev = im->wr_frame; im->wr_frame = f; im->gpu_first = 0;
+    if (!vka_later_running()) vktl_kind_drawn(g_kinds, vktl_kind_of((uint32_t)im->d.width, (uint32_t)im->d.height, (uint32_t)im->d.format), f);
+}
+void vka_tex_frame_drawn(uint64_t serial) {   // a draw into it is kept for later (vka_later.inc): the game drew it in this frame all the same, so a picture drawn every frame is soon known as one
+    pthread_mutex_lock(&g_tmu); smap_ent *e = map_get(serial); if (e && e->im) frame_drawn(e->im); pthread_mutex_unlock(&g_tmu);
+}
 static void img_written_locked(vka_img *im, const char *file, int line, int kind) {
     // A zero-shared image must have memory of its own before any write (vka_tex_own at the write's site): this one did not, so every image sharing its memory sees the write
     if (im->m.z) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("zero-shared image serial %llu %ux%u format %#x written at %s:%d without memory of its own (a write path without vka_tex_own): the images that share its memory see the write",
@@ -4997,8 +5005,7 @@ static void img_written_locked(vka_img *im, const char *file, int line, int kind
     block_changed(im);   // a direct GPU write supersedes the cached RT contents
     im->gpu_owned = 1;   // A bind reserves the image. Only gpu_written confirms a new write.
     gpr_note(im);
-    { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_run = f - im->wr_frame <= VKTL_KEEP_FRAMES ? im->wr_run + 1 : 1; im->wr_prev = im->wr_frame; im->wr_frame = f; im->gpu_first = 0;
-                                    vktl_kind_drawn(g_kinds, vktl_kind_of((uint32_t)im->d.width, (uint32_t)im->d.height, (uint32_t)im->d.format), f); }   // (vka_draw.c pass_redrawn)
+    { frame_drawn(im);
       if (im->kept_ns && im->wr_run >= 8) { vka_pso_kept_every(im->kept_ns); im->kept_ns = 0; } }
     if (kind != VKA_SUP_BIND) gpu_written(im);
     im->drawn_seq = g_gwseq; im->drawn_n++;

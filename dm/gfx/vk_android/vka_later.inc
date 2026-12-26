@@ -139,6 +139,7 @@ static later *later_new(const vka_dstate *d, const p_set_rt *rt, const p_scissor
     for (int i = 0; i < 9; i++) {
         const tex_t *t = i == 8 ? rt->depth : i < rt->n ? rt->color[i] : NULL; if (!t) continue;
         e->all[i] = t->serial; if (i < 8 || rt->n <= 0 || !d || d->ds.dt || d->ds.st) e->target[i] = t->serial;   // (a depth it does not use only stays bound)
+        if (e->target[i]) vka_tex_frame_drawn(t->serial);
         later_tex *own = e->tt[i] = later_target(t); if (!own) { free(e); return NULL; }
         if (e->target[i] && own->frame != f) { own->frame = f; own->frames++; }
         if (i == 8) e->rt.depth = &own->t; else e->rt.color[i] = &own->t;
@@ -209,6 +210,7 @@ void vka_later_run(void) {
     for (later *e = g_lt; e && !vka_hung(); e = next) {
         next = e->next; int out = e->dead, wait = 0, giveup = full || now - e->t0 > LATER_S * 1000000000ull;
         for (int i = 0; i < 9; i++) giveup |= e->target[i] && e->tt[i]->frames > LATER_FRAMES;
+        giveup |= !later_kept(&e->rt);   // (known by now as drawn every frame)
         for (int st = 0; st < 5 && !out; st++) if (e->d.bst[st] && e->d.bst[st]->serial != e->ps[st]) out = 1;
         for (int k = 0; k < nh && !out; k++) { wait |= later_id(e, held[k]); for (int i = 0; i < 9; i++) wait |= e->target[i] == held[k]; }
         for (int i = 0; i < 9 && !out; i++) if (e->target[i] && e->tt[i]->hold == run) wait = 1;
@@ -279,5 +281,12 @@ int vka_later_clear(const p_set_rt *rt, const p_scissor *sc, int has_sc, int ci,
     return k != NULL;
 }
 void vka_later_write(const tex_t *t) { later_settle(t); }   // a copy or the like into t
-// Work that reads a picture for good: a copy from it (serial), or (d) a dispatch with d's bindings
-void vka_later_read(uint64_t serial, const vka_dstate *d) { if (d) later_settle_reads(d, 2); else later_do(&serial, 1, 0); }
+// A dispatch with d's bindings: what it reads first, and every bound image when its shader writes memory (ponytail: not an image named by a handle in a buffer)
+void vka_later_dispatch(const vka_dstate *d) {
+    later_settle_reads(d, 2);
+    vka_shader *sh = NULL; unsigned bad = 0; if (!vka_later_n || !d->cprog || !resolve(d->cprog, 5, &sh, &bad) || !sh || !vkpp_binds_write(sh->b, sh->e->bind_count)) return;
+    for (int i = 0; i < 32 && vka_later_n; i++) if (d->b.img[5][i]) { uint64_t seq, s = vka_tex_id_serial((int)(d->b.img[5][i] & 0xfffff), &seq); if (s) later_do(&s, 1, 1); }
+}
+// Work that reads a picture for good: a copy from it
+void vka_later_read(uint64_t serial) { later_do(&serial, 1, 0); }
+int vka_later_running(void) { return g_lt_run; }
