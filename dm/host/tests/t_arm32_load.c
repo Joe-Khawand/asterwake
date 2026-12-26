@@ -169,6 +169,9 @@ int main(int argc, char **argv) {
     int kind = (int)arm32_call(address("kinds"), 0, 0, 0, 0);
     if (kind || g_kind_wrong || g_kind_calls != KINDS) { fprintf(stderr, "t_arm32_load: calls into the host: %d of %d made, %d wrong arguments, wrong result of %s\n", g_kind_calls, KINDS, g_kind_wrong, kind ? g_kind_name[kind - 1] : "none"); return 1; }
     tokens(); host_side(); keyboard(); later_module(argv[1]);
+#ifndef ARM32_DRAW
+    void film(void); film();
+#endif
 #ifdef ARM32_DRAW
     drawing();
 #endif

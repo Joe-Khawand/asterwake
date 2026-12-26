@@ -44,7 +44,7 @@ def main():
     flags = [*CFLAGS, '-mthumb' if thumb else '-marm', '-isystem', f'{own}/include', '-I', NVN / 'include', '-I', NVN]
     subprocess.run([clang, '-target', 'armv8-none-eabihf', '-c', '-o', out / 'start.o', HERE / 'start.S'], check=True)
     subprocess.run([clang, '-target', 'armv8-none-eabihf', '-DNRO', '-c', '-o', out / 'start_nro.o', HERE / 'start.S'], check=True)
-    for name, parts in {'main': ('main', 'threads', 'kinds', 'draw'), 'sdk': ('sdk',), 'plugin': ('plugin',)}.items():
+    for name, parts in {'main': ('main', 'threads', 'kinds', 'draw'), 'sdk': ('sdk', 'movie'), 'plugin': ('plugin',)}.items():
         objects = [out / ('start_nro.o' if name == 'plugin' else 'start.o'), *(out / f'{p}.o' for p in parts)]
         for p in parts: subprocess.run([clang, *flags, '-c', '-o', out / f'{p}.o', kinds if p == 'kinds' else HERE / f'{p}.c'], check=True)
         subprocess.run([lld, '-shared', '--hash-style=sysv', '-init', '_init', '-fini', '_fini', '-z', 'notext', '-T', HERE / 'link.ld', '-o', out / f'{name}.elf', *objects], check=True)

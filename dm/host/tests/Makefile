@@ -1022,5 +1022,6 @@ $(B)/t_arm32_draw: t_arm32_load.c arm32_program/draw.c arm32_program/draw.h arm3
 	for f in $(ARM32_GFX); do $(CLANG) $(ARM32_GFX_FLAGS) -c -o $(B)/arm32_gfx/`basename $$f`.o $$f || exit 1; done
 	python3 arm32_program/no_backend.py $(B)/arm32_gfx
 	$(CLANG) $(ARM32_GFX_FLAGS) -o $@ t_arm32_load.c arm32_program/draw.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S $(B)/arm32_gfx/*.o $(B)/arm32_gfx/no_backend.s -framework CoreFoundation
-$(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../hle_ro.c ../arm32_hooks.h ../arm32_bridge.h ../arm32_custom.h $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../arm32.h ../hle.h ../dm.h $(B)/arm32_program/kinds.c $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. -I$(B)/arm32_program $(GINC) -o $@ t_arm32_load.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S
+$(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../hle_ro.c ../arm32_hooks.h ../arm32_bridge.h ../arm32_custom.h arm32_program/film.c ../hle_movie.c ../gen/vpx/libvpx.a $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../arm32.h ../hle.h ../dm.h $(B)/arm32_program/kinds.c $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. -I$(B)/arm32_program $(GINC) -I../../third_party/libvpx -I../../third_party/libvpx/config -I../../third_party/stb_vorbis -Wno-tautological-compare -Wl,-dead_strip -o $@ t_arm32_load.c arm32_program/film.c ../hle_movie_avc.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../gen/vpx/libvpx.a \
+		-framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreFoundation
