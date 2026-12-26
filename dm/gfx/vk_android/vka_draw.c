@@ -2657,7 +2657,7 @@ static void walk_all(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE]) {
 // them (as half floats, as normalized bytes; an R32 float view may flush denormal or NaN patterns). So the draw's pipeline takes the stage's module with those bindings
 // retyped (vka_shader_tex_module, vka_pso.c pstate_fill) and their records ask for views of the integer class. From the walk (walk_all, just before); a stage whose module
 // the rewrite refuses keeps the class twins. DM_VK_TEX_RETYPE=0 (live): never, as before
-// With V.tex_raw (Turnip on an Adreno 740: vka_dev.c) no module changes: the chip hands a shader the view's own words whatever type its instruction names, so only the records ask for integer views (raw_classes).
+// With V.tex_raw (DM_VK_TEX_RAW, off: PRAGMATA is drawn wrong with it on an Adreno 740) no module changes: the chip hands a shader the view's own words whatever type its instruction names, so only the records ask for integer views (raw_classes).
 // The one exception is an image the shader writes in 16-bit integers: a store of floats converts them to halves on the way (seen on the Thor's Adreno 740, 2026-12-25; every read, and stores of 8, 10 and 32 bits, give the same words), so it keeps the retype
 static int res_view_class(int st, int i) {   // binding i of stage st's walk as raw_classes binds it: 1 uint, 2 sint, 0 the shader's own type
     const vka_res *r = &g_wk.r[st][i];

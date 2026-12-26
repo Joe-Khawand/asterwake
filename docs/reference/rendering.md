@@ -2015,6 +2015,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Open:** not run on the current branch (0.3.44 stops this game at its first movie on this phone, a separate fault), on Qualcomm's driver, or with another game; work done once whose compile takes longer than the wait still stays undone, and the frame then holds up to the wait for each new compute pipeline.
 - **Found on:** [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#found-on-this-game) (AYN Thor, Adreno 740, Turnip T30 26.3.0, 0.3.43, the first dialogue after the opening, 2026-11-18).
 
+### Dark, noisy blotches on walls, floor and doors, away with `DM_VK_TEX_RAW=0` (Android)
+
+- **Symptom:** (Android, Turnip on an Adreno 740) grey noise over lit surfaces, the same in every start. The log has `[auto] DM_VK_TEX_RAW=1`. `DM_VK_TEX_RAW=0` (restart) gives the right picture.
+- **Cause:** open. With the switch a float texture or image bound to an integer view keeps its module and is read through the integer view. The chip test passed for every read it has, but some read or store of this game comes out otherwise.
+- **Fix:** off by default on every chip; the module with integer types is made as before.
+- **Found on:** PRAGMATA's first corridor (AYN Thor, Dev 831, 2026-12-26); right on 829.
+
 ### The GPU hangs after a stop of seconds, because the game stopped waiting (Android)
 
 - **Symptom:** (Android) in a start without prepared pipelines the picture stops for seconds, then the GPU hangs (`gpu timeout` in the kernel log). The sync trace has `a CPU thread blocks on fence N`, `a CPU thread's fence wait ended` exactly the game's limit later (3,000 ms), and only long after that `submission N committed whole`.
