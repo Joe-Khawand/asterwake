@@ -10,6 +10,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
     static class GlobalToStorage
     {
         private const int DriverReservedCb = 0;
+        private const int AccelerationWord = 0x900 / 4;   // c0 from here on: addresses of ray tracing structures (InstEmitAmpere.AMapC0), whole structures in a pool and no storage buffer entries
         private const int PushCb = 24;   // NVN2 push constants (dm/gfx/nvn/dmsh_abi.h DMSH_PUSH_BANK)
 
         // A constant buffer that holds buffer addresses: the driver's (c0: storage and uniform entries) and NVN2's push constants (c24: the buffer entries a game pushes)
@@ -1675,7 +1676,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
 
                 // We require the offset to be aligned to 1 word (64 bits),
                 // since the address size is 64-bit and the GPU only supports aligned memory access.
-                if ((sbCbOffset & 1) == 0)
+                if ((sbCbOffset & 1) == 0 && !(sbCbSlot == DriverReservedCb && sbCbOffset >= AccelerationWord))
                 {
                     return new SearchResult(sbCbSlot, sbCbOffset, offset, constOffset, handle);
                 }

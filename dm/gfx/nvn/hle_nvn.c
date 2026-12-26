@@ -187,6 +187,12 @@ NVN(nvnSamplerGetDebugID, uint64_t, const NVNsampler *s) { (void)s; return 0; }
 #endif
 // NVN2 sets up ray tracing only for a device made with this flag (Ocarina of Time's sdk, SDK 21: tbz w8, #9 at sdk+0x6560a4 before it loads the "raytracing" library), so the flag tells which games use it
 enum { NVN2_DEVICE_RAY_TRACING = 0x200 };
+#ifdef __ANDROID__
+#include "nvn_accel.h"
+static int nvn_ray_on(void) { return vka_ray_on(); }
+#else
+static int nvn_ray_on(void) { return 0; }
+#endif
 static int device_wants_ray_tracing(int flags, int switch2) { return switch2 && (flags & NVN2_DEVICE_RAY_TRACING); }
 // NVN2: the device's textures are laid out as the Switch 1 does it. A Switch 2 Edition that shares its texture files with the Switch version sets it (Metroid Prime 4, main+0xa523b4: always);
 // Mario Kart World and Ocarina of Time, whose files are the Switch 2's own, do not. The driver gives such textures storage class 0x3xx for 0x1xx (sdk 19.3.15, sdk+0x5c7af0).
@@ -213,7 +219,8 @@ NVN(nvnDeviceInitialize, NVNboolean, NVNdevice *d, const NVNdeviceBuilder *b) {
     mtl_set_depth_zero(0);   // NVN's default depth mode: near = -w (GL)
     OLOG("DeviceInitialize %p flags=%#x", (void *)d, o->flags);
     if (device_wants_ray_tracing(o->flags, dm_sdk_ounce()))
-        ONCE_LOG("[RED] the game asks for ray tracing (device flags %#x): not available, its structures are not built and its rays are not traced", o->flags);
+        ONCE_LOG("%sthe game asks for ray tracing (device flags %#x): %s", nvn_ray_on() ? "" : "[RED] ", o->flags,
+                 nvn_ray_on() ? "on" : "off or not available, its structures are not built and its rays are not traced");
     return 1;
 }
 NVN_NOPROTO(nvnDeviceGetFlags, int, const NVNdevice *d) { return (int)((const dev_t_ *)d)->flags; }
@@ -4456,6 +4463,19 @@ NVN_NOPROTO(nvnCommandBufferBindAccelerationStructures, void, NVNcommandBuffer *
 NVN_NOPROTO(nvnCommandBufferBindAccelerationStructuresDeferred, void, NVNcommandBuffer *c, NVNshaderStage stage, int first, int n, const uint64_t *src) {
     bind_accel(c, stage, first, n, src, 1);
 }
+// Built and copied at replay (vka_accel.inc). The descriptors stay the game's until the list is submitted
+static int as_refused(void) {
+    if (vka_ray_on()) return 0;
+    ONCE_LOG("[RED] ray tracing is off or not available: the game's acceleration structures are not built"); return 1;
+}
+static void as_copy_rec(NVNcommandBuffer *c, uint64_t source, uint64_t destination) {
+    if (!as_refused()) *REC(c, OP_AS_COPY, p_as_copy) = (p_as_copy){source, destination};
+}
+NVN_NOPROTO(nvnCommandBufferBuildAccelerationStructures, void, NVNcommandBuffer *c, uint64_t count, const nvn_as_build *builds, uint64_t post_count, const nvn_as_post *post) {
+    if (count && builds && !as_refused()) *REC(c, OP_AS_BUILD, p_as_build) = (p_as_build){count, builds, post_count, post};
+}
+NVN_NOPROTO(nvnCommandBufferCopyAccelerationStructure, void, NVNcommandBuffer *c, uint64_t source, uint64_t destination) { as_copy_rec(c, source, destination); }
+NVN_NOPROTO(nvnCommandBufferCompactAccelerationStructure, void, NVNcommandBuffer *c, uint64_t source, uint64_t destination) { as_copy_rec(c, source, destination); }
 
 #endif
 
@@ -5064,10 +5084,18 @@ NVN(nvnDeviceGetCurrentTimestampInNanoseconds, uint64_t, const NVNdevice *d) { (
 // Ray tracing (NVN2): the memory an acceleration structure needs, and the scratch memory to build and to update it, written to three 64-bit outputs (Nintendo Switch 2 Welcome Tour's
 // nn::gfx wrapper, main+0x6130cc in v262144, passes its result struct at +0, +8 and +0x10 and does not clear it first). Unhooked, the call was a red stub that wrote nothing, and the game
 // sized its ray tracing heap from what was on the stack: a 4 GiB + 4 KiB pool at boot (0x100001000, round_up(0xffffffff) + a page), which took the application pool past 9 GB
-// with its first textures (MapPhysicalMemory refused, abort at CoreSystem::Allocate's null check). The replay has no ray tracing (its programs are not translated and nothing builds
-// or traces a structure), so each size is a small aligned 256 bytes, never 0, for an allocator that checks it
+// with its first textures (MapPhysicalMemory refused, abort at CoreSystem::Allocate's null check). Without ray tracing (DM_VK_RAY; nothing builds
+// or traces a structure) each size is a small aligned 256 bytes, never 0, for an allocator that checks it
 NVN_NOPROTO(nvnDeviceCalculateAccelerationStructureMemoryRequirements, void, const NVNdevice *d, const void *info, uint64_t *size, uint64_t *build_scratch, uint64_t *update_scratch) {
     (void)d; (void)info;
+#ifdef __ANDROID__
+    if (vka_ray_on()) {   // the host keeps the structure proper in memory of its own; the scratch memory is not used
+        if (size) *size = vka_as_size(info);
+        if (build_scratch) *build_scratch = 256;
+        if (update_scratch) *update_scratch = 256;
+        return;
+    }
+#endif
     if (size) *size = 256;
     if (build_scratch) *build_scratch = 256;
     if (update_scratch) *update_scratch = 256;

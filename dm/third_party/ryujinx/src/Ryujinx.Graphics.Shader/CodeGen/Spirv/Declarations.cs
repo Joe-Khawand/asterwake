@@ -46,6 +46,15 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
 
         public static void DeclareAll(CodeGenContext context, StructuredProgramInfo info)
         {
+            if (context.Properties.HasRayQuery)
+            {
+                context.AddCapability(Capability.RayQueryKHR);
+                context.AddExtension("SPV_KHR_ray_query");
+                context.RayQueryVariable = context.Variable(context.TypePointer(StorageClass.Private, context.TypeRayQueryKHR()), StorageClass.Private);
+                context.Name(context.RayQueryVariable, "ttu_rq");
+                context.AddGlobalVariable(context.RayQueryVariable);
+            }
+
             DeclareConstantBuffers(context, context.Properties.ConstantBuffers.Values);
             DeclareStorageBuffers(context, context.Properties.StorageBuffers.Values);
             DeclareMemories(context, context.Properties.LocalMemories, context.LocalMemories, StorageClass.Private);

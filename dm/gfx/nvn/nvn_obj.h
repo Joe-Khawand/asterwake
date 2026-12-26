@@ -217,6 +217,7 @@ enum {
     OP_TESS_INNER, OP_TESS_OUTER,
     OP_VP_ARRAY,   // scissors or depth ranges of viewports 1 to 15 (p_vp_array); viewport 0's are OP_SCISSOR and OP_DEPTH_RANGE
     OP_ENGINE_COND,  // an NVN2 enable of compute or copies alone (p_render_cond with pad = NVN_COND_COMPUTE / NVN_COND_COPY)
+    OP_AS_BUILD, OP_AS_COPY,   // acceleration structures (nvn_accel.h p_as_build, p_as_copy)
     OP_COUNT_
 };
 // Payload (immediately follows op_hdr)
