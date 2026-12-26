@@ -1183,7 +1183,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }, "nx-layer-prepare").start();
     }
 
+    private boolean startPending;
+
     private void start() {
+        if (started || isFinishing() || isDestroyed()) return;
+        // The shader check can finish after Home. Wait before opening the save, starting the host or asking for audio focus.
+        if (layerReady && !resumedNow) { startPending = true; return; }
         String id = getIntent().getStringExtra("title_id"), name = getIntent().getStringExtra("name");
         bootName = name != null && !name.isEmpty() ? name : String.valueOf(id);
         File game = new File(getIntent().getStringExtra("game")), packDir = new File(getIntent().getStringExtra("pack"));
@@ -1342,6 +1347,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             nativeStartAttempted = true;
             int r = Native.start(args, env.toArray(new String[0]), log.getPath(), files.getPath());
             if (r != 0) throw new IOException("the host did not start (" + r + (r == -1 ? ": a start was already tried in this process" : "") + ")");
+            if (stopped) pauseAfterReturn();
             // Rumble (Game settings, Settings) once the host has its environment and the log (Native.start): its DM_RUMBLE / DM_RUMBLE_GAIN are read then, and the
             // setup lines reach the game's log. Pads registered before get their vibrator now
             if (Prefs.rumble(this, id)) { rumble = new Rumble(this); if (!rumble.start()) rumble = null; else for (int p : pads) rumble.route(p, joys); }
@@ -2085,13 +2091,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (audio != null) lowerScreen();   // (before the start: hostSetup shows it)
         if (!started) return;
         Native.audioVolume(AppVolume.gain(Prefs.volume(this, titleId())));   // a volume changed in the launcher meanwhile (the game's own, or the default)
-        // back from the background: stays suspended (4 before 2, so the host never lets it run in between) until the tap
-        if (stopped && !paused && Prefs.pauseOnReturn(this, titleId()) && !getIntent().getBooleanExtra("no_pause", false)) {
-            paused = true; Native.lifecycle(4);
-            if (!controls.editing()) pausedView.setVisibility(View.VISIBLE);   // the layout editor stays usable; its Done shows Paused (onEditEnd)
-        }
-        stopped = false;
-        hostInBackground = false;
+        pauseAfterReturn();
         // Another app took the audio focus for good while the game was away (AudioFocus): no gain would come, and the game stayed silent. Asked for again here
         if (audio != null && focus != null && focusState.askAgain()) {
             if (requestFocus()) { Native.note("audio focus asked for again on the return: granted"); Native.audioInterrupt(false); }
@@ -2101,11 +2101,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (audio != null && audioMode != null) Native.audioInterrupt(AudioFocus.interrupts(audio.getMode()));
         Native.lifecycle(2);
     }
+
+    private void pauseAfterReturn() {
+        // back from the background: stays suspended (4 before 2, so the host never lets it run in between) until the tap
+        if (stopped && !paused && Prefs.pauseOnReturn(this, titleId()) && !getIntent().getBooleanExtra("no_pause", false)) {
+            paused = true; Native.lifecycle(4);
+            if (!controls.editing()) pausedView.setVisibility(View.VISIBLE);   // the layout editor stays usable; its Done shows Paused (onEditEnd)
+        }
+        stopped = false;
+        hostInBackground = false;
+    }
+
     @Override protected void onResume() {
         super.onResume();
         WebPage.running(true);
         GameReturn.homeInRecents(this, false);   // one card in Recents while the game shows: the game's (Home puts its own back when it shows)
         resumedNow = true;   // also before the start: start() can come after the first onResume (the readiness check), and hostSetup() then starts the sensors
+        if (startPending) { startPending = false; start(); return; }   // hostSetup sends the resume
         if (!started) return;
         Native.lifecycle(3);
         Native.motionRotation(getDisplay().getRotation());
@@ -2124,6 +2136,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     @Override protected void onStop() {
         ThorLowerScreen.release(this);
+        if (!started && !isChangingConfigurations() && !awaitingHelper) stopped = true;
         if (started) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; Native.lifecycle(1); if (!isFinishing() && !isChangingConfigurations()) GameHold.start(this); }
         super.onStop();
     }
