@@ -1,15 +1,40 @@
 // Exercise the exact mount-list Commit ABI with synthetic files, no guest SDK.
 #include <sys/types.h>
+static int fake_fsync(int fd);
+static int fake_rename(const char *from, const char *to);
 static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off);
 static int fake_ftruncate(int fd, off_t size);
 #define pwrite fake_pwrite
 #define ftruncate fake_ftruncate
+#define fsync fake_fsync
+#define rename fake_rename
+#define dm_game_imports list_imports
 #include "../hle_fs.c"
+#undef dm_game_imports
+#undef rename
+#undef fsync
 #undef pwrite
 #undef ftruncate
 #include <mach-o/getsect.h>
 ssize_t pwrite(int, const void *, size_t, off_t);
 int ftruncate(int, off_t);
+int fsync(int);
+int rename(const char *, const char *);
+int list_imports(const char *prefix) { return !strcmp(prefix, "_ZN2nn2fs13MountSaveData"); }
+static const char *stop_before;
+static int fake_rename(const char *from, const char *to) {
+    if (stop_before && !strcmp(to, stop_before)) { errno = EIO; return -1; }
+    return rename(from, to);
+}
+
+// Each of these saves holds just one file. Fill the disk on the second file, after the first sync succeeded.
+static int file_syncs, full_at, folder_error;
+static int fake_fsync(int fd) {
+    struct stat st;
+    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && ++file_syncs == full_at) { errno = ENOSPC; return -1; }
+    if (folder_error && S_ISDIR(st.st_mode)) { errno = folder_error; return -1; }
+    return fsync(fd);
+}
 
 struct dm_flags g_flag; uint64_t g_t0_ns;
 uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC); }
@@ -137,6 +162,7 @@ int main(void) {
     CHECK(same(path, "old"), "writes remain uncommitted");
     uint64_t n = dm_fs_commit_count();
     CHECK(commit(one, 1) == RES_OK && same(path, "new"), "one-element list commits actual file bytes");
+    CHECK(file_syncs == 1, "a single save still syncs just its data file");
     CHECK(dm_fs_commit_count() == n + 1, "one transaction");
     g_nmnt = 0; // Simulate a fresh mount after process restart.
     CHECK(h_fs_MountSave("save", NULL) == RES_OK, "remount committed data");
@@ -180,9 +206,10 @@ int main(void) {
     CHECK(write_save("save:/a", "with-cache") == RES_OK, "stage bytes beside cache storage"); n = dm_fs_commit_count();
     CHECK(commit(with_cache, 2) == RES_OK && same(path, "with-cache") && dm_fs_commit_count() == n + 1, "save + cache storage commits the save once");
     CHECK(commit(cache_only, 1) == RES_OK && dm_fs_commit_count() == n + 1, "cache storage alone is a no-op, as the single-name Commit");
-    snprintf(other, sizeof other, "%s/other", root); mkdir(other, 0755);
-    snprintf(bpath, sizeof bpath, "%s/a", other); put(bpath, "old-B"); setenv("DM_SAVE", other, 1);
-    CHECK(h_fs_MountSave("other", NULL) == RES_OK, "mount independent transaction");
+    // Use the independent device transaction's real location, keeping DM_SAVE fixed even if the device mounts first on restart.
+    snprintf(other, sizeof other, "%s_device", save); mkdir(other, 0755);
+    snprintf(bpath, sizeof bpath, "%s/a", other); put(bpath, "old-B");
+    CHECK(h_fs_MountDeviceSave("other") == RES_OK, "mount independent transaction");
 
     // A failed write truncates A's working file first. Committing B must not
     // consume A's failure state, regardless of which independent save commits first.
@@ -219,12 +246,34 @@ int main(void) {
     CHECK(write_save("save:/a", "both-A") == RES_OK && write_save("other:/a", "both-B") == RES_OK, "write two independent saves");
     const char *bad_list[] = {"save", "missing"}, *twice[] = {"save", "other", "save"};
     CHECK(commit(bad_list, 2) != RES_OK && same(path, "clean-A") && dm_fs_commit_count() == n, "an unknown name refuses the list before anything is published");
+    file_syncs = 0; full_at = 2; nf = g_nfail;
+    CHECK(commit(twice, 3) != RES_OK && file_syncs == 2 && g_nfail == nf + 1, "second sync fails and reports the full disk");
+    CHECK(same(path, "clean-A") && same(bpath, "clean-B") && dm_fs_commit_count() == n, "a failed second sync publishes neither save");
+    file_syncs = 0; full_at = 3;
+    CHECK(commit(multi, 2) != RES_OK && file_syncs == 3 && same(path, "clean-A") && same(bpath, "clean-B") && dm_fs_commit_count() == n,
+          "the record itself must sync before either save changes");
+    full_at = 0;
     CHECK(commit(twice, 3) == RES_OK && same(path, "both-A") && same(bpath, "both-B") && dm_fs_commit_count() == n + 2, "both saves are committed, each once");
     CHECK(write_save("save:/a", "new-A") == RES_OK, "write A cleanly");
     fail_write = 1; write_calls = 0; CHECK(write_save("other:/a", "bad") == RES_NO_SPACE, "fail a write in B"); fail_write = 0; nf = g_nfail;
     CHECK(commit(multi, 2) != RES_OK && same(path, "both-A") && same(bpath, "both-B") && g_nfail == nf + 1, "B's failed write keeps both old saves, though A stands first");
     CHECK(commit(multi, 2) == RES_OK && same(path, "new-A") && same(bpath, "both-B"), "the next commit of both goes through");
     CHECK(write_save("save:/a", "clean-A") == RES_OK && write_save("other:/a", "clean-B") == RES_OK && commit(multi, 2) == RES_OK, "back to the earlier contents");
+    CHECK(write_save("save:/a", "sync-A") == RES_OK && write_save("other:/a", "sync-B") == RES_OK, "write before folder syncs fail");
+    folder_error = EIO; n = dm_fs_commit_count(); nf = g_nfail;
+    CHECK(commit(multi, 2) != RES_OK && same(path, "clean-A") && same(bpath, "clean-B") && dm_fs_commit_count() == n && g_nfail == nf + 1, "a disk error on a folder keeps both old saves and is reported");
+    const int unsupported[] = {EINVAL, ENOTSUP, EROFS, ENOSYS, EACCES, EPERM};
+    for (unsigned k = 0; k < sizeof unsupported / sizeof *unsupported; k++) {
+        char a[16], b[16]; snprintf(a, sizeof a, "sync-A%u", k); snprintf(b, sizeof b, "sync-B%u", k);
+        CHECK(write_save("save:/a", a) == RES_OK && write_save("other:/a", b) == RES_OK, "write on storage without folder sync");
+        folder_error = unsupported[k];
+        CHECK(commit(multi, 2) == RES_OK && same(path, a) && same(bpath, b), "storage that cannot sync folders still saves both");
+        file_syncs = 0; full_at = 2;
+        CHECK(write_save("save:/a", "no") == RES_OK && write_save("other:/a", "no") == RES_OK && commit(multi, 2) != RES_OK && same(path, a) && same(bpath, b), "there too a file that cannot be synced keeps both old saves");
+        full_at = 0;
+    }
+    folder_error = 0;
+    CHECK(write_save("save:/a", "clean-A") == RES_OK && write_save("other:/a", "clean-B") == RES_OK && commit(multi, 2) == RES_OK, "back to the earlier contents again");
 
     // No synchronization between mounting and failed fd I/O: the TSan target
     // must catch any access to the mutable mount count from the failure path.
@@ -234,7 +283,7 @@ int main(void) {
     fail_write = 1; write_calls = 0;
     pthread_t writer;
     if (pthread_create(&writer, NULL, fail_save_io, &io)) return 2;
-    CHECK(h_fs_MountSave("other-alias", NULL) == RES_OK, "mount an alias while B's fd I/O fails");
+    CHECK(h_fs_MountDeviceSave("other-alias") == RES_OK, "mount an alias while B's fd I/O fails");
     if (pthread_join(writer, NULL)) return 2;
     fail_write = 0;
     h_fs_CloseFile(io.h);
@@ -292,6 +341,16 @@ int main(void) {
         CHECK(io.result == RES_NO_SPACE && committing.result == RES_FAIL && same(path, "restored-A"), "A refuses the overlapping failed I/O and preserves its committed bytes");
         CHECK(dm_fs_commit_count() == n + 1 && g_nfail == nf + 1, "only B publishes and only A reports a failure");
     }
+    CHECK(write_save("save:/a", "last-A") == RES_OK && write_save("other:/a", "last-B") == RES_OK, "write before a stop between moves");
+    stop_before = bpath; n = dm_fs_commit_count();
+    CHECK(commit(multi, 2) != RES_OK && same(path, "last-A") && same(bpath, "during-io") && dm_fs_commit_count() == n,
+          "a stop after moving A cannot report success");
+    CHECK(h_fs_Commit("other") != RES_OK, "a second commit must not clear a copy still needed by the list");
+    g_nmnt = 0;
+    CHECK(h_fs_MountSave("save", NULL) != RES_OK, "do not expose one half if recovery still fails");
+    stop_before = NULL; g_nmnt = 0;
+    CHECK(h_fs_MountDeviceSave("other") == RES_OK && same(path, "last-A") && same(bpath, "last-B"),
+          "the first mount after a stop finishes both saves before cloning either");
     rm_tree(root);
     printf("list Commit: %d checks, %d failed\n", checks, fails);
     return fails != 0;

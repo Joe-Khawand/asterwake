@@ -48,7 +48,7 @@ import java.util.TreeMap;
  */
 final class SaveStore {
     static final String MANIFEST = ".manifest.tsv", PARTIAL = ".partial-", BEFORE_RESTORE = "-before-restore", RESTORE_SUFFIX = ".restore", DEVICE_SUFFIX = "_device",
-            SET_SUFFIX = ".restore-set", LOCK_SUFFIX = ".lock";
+            SET_SUFFIX = ".restore-set", LOCK_SUFFIX = ".lock", COMMIT_SET = ".commit-set", COMMIT_MOVE = ".commit-move";
     static final String MAIN = "main", DEVICE = "device";
     /** b's siblings a marker may name (plat_android.c swap_marker_ok) */
     static final String[] SWAP_SOURCES = {".new", ".re", RESTORE_SUFFIX};
@@ -516,7 +516,7 @@ final class SaveStore {
             File b = e.getKey(), a = e.getValue();
             if (names(marker(b, 2), a, b)) continue;
             if (!b.isDirectory() && !b.mkdirs()) throw new IOException("cannot create " + b);
-            stage1(a, b);
+            stage1(a, b, false);
             writeSynced(marker(b, 2), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
         }
         if (!set.delete()) throw new IOException("cannot remove " + set);
@@ -526,7 +526,8 @@ final class SaveStore {
     /** A swap or restore can leave the live folder empty until recovery, even missing with the host's old rename scheme */
     static boolean pending(File save) {
         for (File b : new File[] {save, device(save)}) if (marker(b, 1).exists() || marker(b, 2).exists() || !b.exists() && new File(b.getPath() + ".old").exists()) return true;
-        return setFile(save).exists();
+        return setFile(save).exists() || !Files.notExists(new File(save.getPath() + COMMIT_SET).toPath(), LinkOption.NOFOLLOW_LINKS)
+                || !Files.notExists(new File(save.getPath() + COMMIT_MOVE).toPath(), LinkOption.NOFOLLOW_LINKS);
     }
 
     static boolean pending(Target save) { return pending(save.base) || !save.main.equals(save.base) && pending(save.main); }
@@ -545,12 +546,12 @@ final class SaveStore {
      */
     private static void apply(File a, File b, boolean stage1) throws IOException {
         if (stage1) {
-            stage1(a, b);
+            stage1(a, b, false);
             writeSynced(marker(b, 2), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
         }
         if (!marker(b, 1).delete() && marker(b, 1).exists()) throw new IOException("cannot remove " + marker(b, 1));
         dirSync(b);
-        stage2(a, b);
+        stage2(a, b, false);
         if (!marker(b, 2).delete() && marker(b, 2).exists()) throw new IOException("cannot remove " + marker(b, 2));
     }
 
@@ -608,9 +609,41 @@ final class SaveStore {
         return did;
     }
 
+    /** hle_fs.c recover_commit_set. The one record changes name before any file leaves a copy. Never repeat stage 1 after that. */
+    private static boolean recoverCommit(File save) throws IOException {
+        File set = new File(save.getPath() + COMMIT_SET), move = new File(save.getPath() + COMMIT_MOVE);
+        boolean start = !Files.notExists(set.toPath(), LinkOption.NOFOLLOW_LINKS), moving = !Files.notExists(move.toPath(), LinkOption.NOFOLLOW_LINKS);
+        if (!start && !moving) return false;
+        File record = start ? set : move;
+        if (start && moving || !Files.isRegularFile(record.toPath(), LinkOption.NOFOLLOW_LINKS) || record.length() >= 16 + 40 * 512)
+            throw new IOException("invalid save commit " + record);
+        String[] rows = new String(Files.readAllBytes(record.toPath()), StandardCharsets.UTF_8).split("\n", -1);
+        int n = rows.length - 2;
+        if (n < 2 || n > 512 || !rows[n + 1].isEmpty() || !rows[0].equals("commit\t" + n)) throw new IOException("invalid save commit " + record);
+        Map<File, File> pairs = new LinkedHashMap<>();
+        for (int i = 1; i <= n; i++) {
+            String s = rows[i];
+            if (!s.equals(MAIN) && !s.equals(DEVICE_SUFFIX) && !s.matches("_user_[0-9a-f]{32}")) throw new IOException("invalid save part in " + record);
+            File b = s.equals(MAIN) ? save : new File(save.getPath() + s), a = new File(b.getPath() + ".new");
+            if (pairs.put(b, a) != null || !Files.isDirectory(b.toPath(), LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(a.toPath(), LinkOption.NOFOLLOW_LINKS)
+                    || marker(b, 1).exists() || marker(b, 2).exists()) throw new IOException("cannot finish " + record + " for " + b);
+        }
+        dirSync(record);
+        if (start) {
+            for (Map.Entry<File, File> e : pairs.entrySet()) stage1(e.getValue(), e.getKey(), true);
+            if (!set.renameTo(move)) throw new IOException("cannot move " + set);
+            dirSync(move);
+        }
+        for (Map.Entry<File, File> e : pairs.entrySet()) stage2(e.getValue(), e.getKey(), true);
+        if (!move.delete()) throw new IOException("cannot remove " + move);
+        dirSync(move);
+        for (File a : pairs.values()) a.delete();
+        return true;
+    }
+
     /** recover, the caller holding the save's lock (a game start keeps it while the game runs) */
     static boolean recoverLocked(File save) throws IOException {
-        boolean did = false;
+        boolean did = recoverCommit(save);
         File set = setFile(save);
         if (!Files.notExists(set.toPath())) {
             byte[] raw = Files.readAllBytes(set.toPath());
@@ -704,7 +737,7 @@ final class SaveStore {
         return did;
     }
 
-    private static void stage1(File a, File b) throws IOException {   // remove from b what a does not have
+    private static void stage1(File a, File b, boolean commit) throws IOException {   // remove from b what a does not have
         String[] names = b.list();
         if (names == null) throw new IOException("cannot list " + b);
         for (String n : names) {
@@ -715,11 +748,12 @@ final class SaveStore {
             if (gone || da != db) {
                 deleteTree(pb);
                 if (!Files.notExists(pb.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot remove " + pb);
-            } else if (db) stage1(pa, pb);
+            } else if (db) stage1(pa, pb, commit);
         }
+        if (commit) dirSync(new File(b, "x"));
     }
 
-    private static void stage2(File a, File b) throws IOException {   // move a's files over b's
+    private static void stage2(File a, File b, boolean commit) throws IOException {   // move a's files over b's
         String[] names = a.list();
         if (names == null) {
             if (Files.notExists(a.toPath())) return;   // all of it was moved before the stop
@@ -728,11 +762,12 @@ final class SaveStore {
         for (String n : names) {
             File pa = new File(a, n), pb = new File(b, n);
             if (Files.isDirectory(pa.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                if (!pb.isDirectory() && !pb.mkdir()) throw new IOException("cannot create " + pb);
-                stage2(pa, pb);
+                if (!Files.isDirectory(pb.toPath(), LinkOption.NOFOLLOW_LINKS) && !pb.mkdir()) throw new IOException("cannot create " + pb);
+                stage2(pa, pb, commit);
                 pa.delete();
             } else if (!pa.renameTo(pb)) throw new IOException("cannot move " + pa + " to " + pb);
         }
+        if (commit) dirSync(new File(b, "x"));
     }
 
     // ---- Files ----

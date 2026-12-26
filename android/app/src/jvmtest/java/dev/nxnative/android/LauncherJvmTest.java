@@ -462,6 +462,15 @@ public final class LauncherJvmTest {
         write(new File(old, "slot.bin"), "own copy");
         SaveStore.recover(s2);
         check(text(new File(old, "slot.bin")).equals("own copy") && SaveStore.sha256(new File(s2, "slot.bin")).equals(SaveStore.sha256(new File(b.dir, "main/slot.bin"))), "<save>.old beside a save stays");
+        String user = "_user_00000000000000000000000000000002";
+        File account = new File(s2 + user), dev = SaveStore.device(s2);
+        write(new File(account, "a"), "old"); write(new File(dev, "d"), "old");
+        write(new File(account + ".new/a"), "user"); write(new File(dev + ".new/d"), "device");
+        write(new File(s2 + ".commit-set"), "commit\t2\n_device\n" + user + "\n");
+        check(SaveStore.pending(s2) && SaveStore.recover(s2) && !SaveStore.pending(s2), "a list without the first account finishes at the game's next start");
+        check(text(new File(account, "a")).equals("user") && text(new File(dev, "d")).equals("device"), "both listed saves were committed");
+        check(text(new File(old, "slot.bin")).equals("own copy") && SaveStore.sha256(new File(s2, "slot.bin")).equals(SaveStore.sha256(new File(b.dir, "main/slot.bin"))),
+                "recovery changes neither the unlisted account nor its owner's .old");
     }
 
     /** Within one process the lock is taken once */

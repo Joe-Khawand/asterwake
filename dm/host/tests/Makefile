@@ -11,6 +11,7 @@ QUIET = $(if $(findstring -fsanitize,$(SAN)),,2>/dev/null)
 # tests that use the game profile need GAME=<base game title ID> (there is no default game); GINC only expands when used, so tests without the profile build as before
 GINC = $(if $(strip $(GAME)),-I../gen/$(GAME) -I../../games/$(GAME),$(error GAME is not set: make GAME=<base game title ID>: $(shell python3 ../../games/game.py list | awk -F'\t' '{printf "%s (%s)  ", $$1, $$3}')))
 $(B)/t_fs $(B)/t_fs_case $(B)/t_fs_commit_list $(B)/t_fs_commit_list_tsan: ../romfs_image.h
+$(addprefix $(B)/,t_fs t_fs_case t_fs_commit_list t_fs_commit_list_tsan t_fs_directory t_fs_results t_nup_dump t_mii_sysdata t_save_sync): ../plat/swap_tree.h
 GAME_H = ../gen/$(GAME)/game_profile.h
 # hle_movie.c and android/av_android.h ask the Vulkan replay whether the swapchain swaps red and blue (vka_swap_rb, a weak reference the Android host defines); Mach-O links a weak
 # reference to an undefined symbol only when it is named as allowed to stay undefined
@@ -329,8 +330,8 @@ $(B)/t_fs_case: t_fs_case.c ../hle_fs.c ../save_sync.c ../save_sync.h ../hle_big
 run: $(B)/t_swap_tree
 $(B)/swap_tree.inc: ../plat/plat_android.c | $(B)
 	sed -n '/^static int copy_file(/,/^\/\/ Linux keeps an application/p' $< > $@
-$(B)/t_swap_tree: t_swap_tree.c $(B)/swap_tree.inc
-	$(CLANG) -O1 -Wall -Wno-unused-function -I$(B) -o $@ t_swap_tree.c
+$(B)/t_swap_tree: t_swap_tree.c $(B)/swap_tree.inc ../plat/swap_tree.h
+	$(CLANG) -O1 -Wall -Wno-unused-function -I$(B) -I../plat -o $@ t_swap_tree.c
 run: $(B)/t_save_sync $(B)/t_save_sync_metadata
 $(B)/t_save_sync: t_save_sync.c t_fs_stub.c ../hle_fs.c ../save_sync.c ../save_sync.h ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_save_sync.c t_fs_stub.c ../hle_bigstack.c ../save_sync.c
