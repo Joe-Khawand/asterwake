@@ -48,9 +48,9 @@ final class ShaderState {
             default: break;
         }
         if (dump) {
-            if (delta == 0) s.append(Words.s("prepare_prepare_shaders_updates_them_none", " Prepare shaders updates them; none needs translating again (the game's code is kept)."));
-            else if (delta > 0) s.append(String.format(Locale.US, " Prepare shaders translates the %,d new ones (the other %,d are reused; the game's code is kept).", delta, Math.max(0, total - delta)));
-            else s.append(Words.s("prepare_prepare_shaders_makes_them_from", " Prepare shaders makes them from your dump (") + minutes + Words.s("prepare_the_game_s_code_is", "; the game's code is kept)."));
+            if (delta == 0) s.append(Words.s("prepare_prepare_shaders_updates_them_none", " Prepare shaders updates them; none needs translating again."));
+            else if (delta > 0) s.append(String.format(Locale.US, " Prepare shaders translates the %,d new ones (the other %,d are reused).", delta, Math.max(0, total - delta)));
+            else s.append(Words.s("prepare_prepare_shaders_makes_them_from", " Prepare shaders makes them from your dump (") + minutes + Words.s("prepare_the_game_s_code_is", ")."));
         } else {
             s.append(Words.s("prepare_this_game_s_file_is_2", " This game's file is not one the phone can prepare: build the library on a computer (scripts/pack_android.py) and add it with Import a library on the game's page, ")
                     + Words.s("prepare_or_import_a_whole_pack", "or import a whole pack (the game page › Files and mods › Import pack…)."));

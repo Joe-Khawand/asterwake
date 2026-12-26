@@ -1298,9 +1298,9 @@
     <string name="prepare_the_game_plays_now_it">"Oyun şimdi oynanır. İhtiyaç duyduğu gölgelendiricileri siz oynarken oluşturur (Ayarlar › Yer aç bunları gölgelendirici önbelleği olarak listeler); ilk başlatma birkaç dakika siyah veya yarı boş olabilir ve nesneler bir süre aniden belirir. "</string>
     <string name="prepare_or_import_a_whole_pack">ya da tüm bir paketi içe aktarın (oyun sayfası › Dosyalar ve modlar › Paketi içe aktar…).</string>
     <string name="prepare_this_game_s_file_is_2">" Bu oyunun dosyası telefonun hazırlayabileceği türden değil: kitaplığı bir bilgisayarda oluşturun (scripts/pack_android.py) ve oyun sayfasındaki Kitaplık içe aktar ile ekleyin, "</string>
-    <string name="prepare_the_game_s_code_is">; oyunun kodu korunur).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Gölgelendiricileri hazırla bunları dökümünüzden yapar ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Gölgelendiricileri hazırla bunları günceller; hiçbirinin yeniden çevrilmesi gerekmez (oyunun kodu korunur)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" Gölgelendiricileri hazırla bunları günceller; hiçbirinin yeniden çevrilmesi gerekmez."</string>
     <string name="prepare_free_some_space_or_pick">Biraz yer açın veya uygulamanın yazabileceği bir paket klasörü seçin (oyun sayfası › Dosyalar ve modlar › Klasörler).</string>
     <string name="prepare_turns_off_building_them_while">" bunları oynarken oluşturmayı kapatır. Şimdi oynamak ve oynarken oluşturmak için kaldırın."</string>
     <string name="prepare_to_play_now_and_build">) şimdi oynamak ve oynarken oluşturmak için.</string>

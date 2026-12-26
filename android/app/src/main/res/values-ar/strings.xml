@@ -1330,9 +1330,9 @@
     <string name="prepare_the_game_plays_now_it">"تعمل اللعبة الآن. تبني المُظلِّلات التي تحتاج إليها أثناء اللعب (الإعدادات › تحرير مساحة تسردها كذاكرة المُظلِّلات)؛ وقد يكون أول بدء أسود أو شبه فارغ لعدة دقائق وتظهر الأجسام فجأة لبعض الوقت. "</string>
     <string name="prepare_or_import_a_whole_pack">أو استورد حزمة كاملة (صفحة اللعبة › الملفات والتعديلات › استيراد حزمة…).</string>
     <string name="prepare_this_game_s_file_is_2">" ملف هذه اللعبة ليس مما يستطيع الهاتف تجهيزه: ابنِ المكتبة على حاسوب (scripts/pack_android.py) وأضفها بـ «استيراد مكتبة» في صفحة اللعبة، "</string>
-    <string name="prepare_the_game_s_code_is">؛ ويبقى رمز اللعبة).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" «تجهيز المُظلِّلات» يصنعها من تفريغك ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" «تجهيز المُظلِّلات» يحدّثها؛ ولا شيء منها يحتاج إلى تحويل جديد (يبقى رمز اللعبة)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" «تجهيز المُظلِّلات» يحدّثها؛ ولا شيء منها يحتاج إلى تحويل جديد."</string>
     <string name="prepare_free_some_space_or_pick">حرّر بعض المساحة، أو اختر مجلد حزمة يستطيع التطبيق الكتابة فيه (صفحة اللعبة › الملفات والتعديلات › المجلدات).</string>
     <string name="prepare_turns_off_building_them_while">" يوقف بناءها أثناء اللعب. أزله لتلعب الآن وتُبنى أثناء اللعب."</string>
     <string name="prepare_to_play_now_and_build">) لتلعب الآن وتُبنى أثناء اللعب.</string>

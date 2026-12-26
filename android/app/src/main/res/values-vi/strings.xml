@@ -1325,9 +1325,9 @@
     <string name="prepare_the_game_plays_now_it">"Bạn có thể chơi ngay. Trò chơi tạo shader cần thiết trong khi chơi (liệt kê dưới dạng bộ nhớ đệm shader trong Cài đặt › Giải phóng dung lượng). Lần khởi động đầu có thể hiện màn hình đen hoặc thiếu nhiều hình ảnh trong vài phút và các vật thể sẽ hiện trễ một lúc. "</string>
     <string name="prepare_or_import_a_whole_pack">hoặc nhập cả gói (trang trò chơi › Tệp và mod › Nhập gói…).</string>
     <string name="prepare_this_game_s_file_is_2">" Điện thoại không chuẩn bị được tệp trò chơi này. Hãy tạo thư viện trên máy tính (scripts/pack_android.py) rồi thêm bằng Nhập thư viện trên trang trò chơi, "</string>
-    <string name="prepare_the_game_s_code_is">, giữ nguyên mã trò chơi).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Chuẩn bị shader sẽ tạo shader từ bản trích xuất ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Chuẩn bị shader sẽ cập nhật shader, không cần chuyển đổi lại (giữ nguyên mã trò chơi)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" Chuẩn bị shader sẽ cập nhật shader, không cần chuyển đổi lại."</string>
     <string name="prepare_free_some_space_or_pick">Giải phóng dung lượng hoặc chọn thư mục gói mà ứng dụng có thể ghi (trang trò chơi › Tệp và mod › Thư mục).</string>
     <string name="prepare_turns_off_building_them_while">" tắt tính năng tạo shader trong khi chơi. Xóa mục này để chơi ngay và tạo shader trong khi chơi."</string>
     <string name="prepare_to_play_now_and_build">) để chơi ngay và tạo shader trong khi chơi.</string>

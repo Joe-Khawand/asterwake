@@ -1314,9 +1314,9 @@
     <string name="prepare_the_game_plays_now_it">"Гра запускається одразу. Вона збирає потрібні шейдери під час гри (у Налаштування › Звільнити місце вони вказані як кеш шейдерів); під час першого запуску екран може бути чорним або напівпорожнім протягом кількох хвилин, а об'єкти підвантажуватимуться поступово. "</string>
     <string name="prepare_or_import_a_whole_pack">або імпортуйте цілий пак (сторінка гри › Файли та моди › Імпортувати пак…).</string>
     <string name="prepare_this_game_s_file_is_2">" Файл цієї гри телефон не може підготувати самостійно: зберіть бібліотеку на комп'ютері (scripts/pack_android.py) і додайте її через «Імпортувати бібліотеку» на сторінці гри, "</string>
-    <string name="prepare_the_game_s_code_is">; код гри зберігається).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" «Підготувати шейдери» створить їх із вашого дампа ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" «Підготувати шейдери» оновить їх; повторний переклад не потрібен (код гри зберігається)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" «Підготувати шейдери» оновить їх; повторний переклад не потрібен."</string>
     <string name="prepare_free_some_space_or_pick">Звільніть трохи місця або оберіть папку паку, у яку додаток може записувати (сторінка гри › Файли та моди › Папки).</string>
     <string name="prepare_turns_off_building_them_while">вимикає їх збірку під час гри. Вимкніть цей параметр, щоб грати зараз і збирати шейдери на льоту.</string>
     <string name="prepare_to_play_now_and_build">), щоб грати зараз і збирати їх під час гри.</string>

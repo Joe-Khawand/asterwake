@@ -1306,9 +1306,9 @@
     <string name="prepare_the_game_plays_now_it">"El juego se ejecuta ya. Crea los shaders que necesita mientras juegas (Ajustes › Liberar espacio los lista como la caché de shaders); el primer inicio puede verse negro o medio vacío durante varios minutos y los objetos aparecen de golpe durante un rato. "</string>
     <string name="prepare_or_import_a_whole_pack">o importa un paquete completo (página del juego › Archivos y mods › Importar paquete…).</string>
     <string name="prepare_this_game_s_file_is_2">" El archivo de este juego no es de los que el móvil puede preparar: crea la biblioteca en un ordenador (scripts/pack_android.py) y añádela con Importar una biblioteca en la página del juego, "</string>
-    <string name="prepare_the_game_s_code_is">; el código del juego se conserva).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Preparar shaders los crea a partir de tu volcado ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Preparar shaders los actualiza; ninguno necesita traducirse de nuevo (el código del juego se conserva)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" Preparar shaders los actualiza; ninguno necesita traducirse de nuevo."</string>
     <string name="prepare_free_some_space_or_pick">Libera espacio, o elige una carpeta de paquete en la que la app pueda escribir (página del juego › Archivos y mods › Carpetas).</string>
     <string name="prepare_turns_off_building_them_while">" desactiva crearlos mientras juegas. Quítalo para jugar ya y crearlos mientras juegas."</string>
     <string name="prepare_to_play_now_and_build">) para jugar ya y crearlos mientras juegas.</string>

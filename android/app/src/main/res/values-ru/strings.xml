@@ -1349,9 +1349,9 @@
     <string name="prepare_the_game_plays_now_it">"Уже можно играть. Нужные шейдеры компилируются во время игры (в разделе «Настройки › Освободить место» они показаны как кеш шейдеров). При первом запуске экран несколько минут может быть чёрным или полупустым, а объекты некоторое время будут появляться с задержкой. "</string>
     <string name="prepare_or_import_a_whole_pack">или импортируйте весь пакет (страница игры › Файлы и моды › Импортировать пакет…).</string>
     <string name="prepare_this_game_s_file_is_2">" Телефон не может подготовить файл этой игры. Создайте библиотеку на компьютере (scripts/pack_android.py) и добавьте её через «Импортировать библиотеку» на странице игры, "</string>
-    <string name="prepare_the_game_s_code_is">, код игры сохраняется).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Команда «Подготовить шейдеры» создаст их из дампа ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Команда «Подготовить шейдеры» обновит их без повторного перевода (код игры сохраняется)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" Команда «Подготовить шейдеры» обновит их без повторного перевода."</string>
     <string name="prepare_free_some_space_or_pick">Освободите место или выберите доступную для записи папку пакета (страница игры › Файлы и моды › Папки).</string>
     <string name="prepare_turns_off_building_them_while">" отключает компиляцию во время игры. Удалите этот параметр, чтобы играть сейчас и компилировать шейдеры на ходу."</string>
     <string name="prepare_to_play_now_and_build">), чтобы играть сейчас и компилировать шейдеры на ходу.</string>

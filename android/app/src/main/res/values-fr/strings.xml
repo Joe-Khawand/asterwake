@@ -1306,9 +1306,9 @@
     <string name="prepare_the_game_plays_now_it">"Le jeu se lance tout de suite. Il crée les shaders dont il a besoin pendant que vous jouez (Paramètres › Libérer de l\'espace les liste comme le cache de shaders) ; le premier démarrage peut être noir ou à moitié vide pendant plusieurs minutes et des objets apparaissent d'un coup pendant un moment. "</string>
     <string name="prepare_or_import_a_whole_pack">ou importez un pack complet (page du jeu › Fichiers et mods › Importer un pack…).</string>
     <string name="prepare_this_game_s_file_is_2">" Le fichier de ce jeu n'est pas de ceux que le téléphone peut préparer : créez la bibliothèque sur un ordinateur (scripts/pack_android.py) et ajoutez-la avec Importer une bibliothèque sur la page du jeu, "</string>
-    <string name="prepare_the_game_s_code_is">" ; le code du jeu est conservé)."</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Préparer les shaders les crée à partir de votre dump ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Préparer les shaders les met à jour ; aucun n'a besoin d'être retraduit (le code du jeu est conservé)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" Préparer les shaders les met à jour ; aucun n'a besoin d'être retraduit."</string>
     <string name="prepare_free_some_space_or_pick">Libérez de l\'espace, ou choisissez un dossier de pack dans lequel l\'app peut écrire (page du jeu › Fichiers et mods › Dossiers).</string>
     <string name="prepare_turns_off_building_them_while">" désactive leur création pendant le jeu. Retirez-le pour jouer tout de suite et les créer pendant que vous jouez."</string>
     <string name="prepare_to_play_now_and_build">) pour jouer tout de suite et les créer pendant que vous jouez.</string>

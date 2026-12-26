@@ -1314,9 +1314,9 @@
     <string name="prepare_the_game_plays_now_it">"Gra działa teraz. Buduje potrzebne shadery w trakcie gry (Ustawienia › Zwolnij miejsce wymienia je jako pamięć podręczną shaderów); pierwszy start może być czarny lub w połowie pusty przez kilka minut, a obiekty przez jakiś czas pojawiają się nagle. "</string>
     <string name="prepare_or_import_a_whole_pack">albo zaimportuj cały pakiet (strona gry › Pliki i mody › Importuj pakiet…).</string>
     <string name="prepare_this_game_s_file_is_2">" Plik tej gry nie jest taki, który telefon umie przygotować: zbuduj bibliotekę na komputerze (scripts/pack_android.py) i dodaj ją przez Importuj bibliotekę na stronie gry, "</string>
-    <string name="prepare_the_game_s_code_is">; kod gry zostaje).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Przygotuj shadery tworzy je z twojego zrzutu ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Przygotuj shadery aktualizuje je; żaden nie wymaga ponownego tłumaczenia (kod gry zostaje)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" Przygotuj shadery aktualizuje je; żaden nie wymaga ponownego tłumaczenia."</string>
     <string name="prepare_free_some_space_or_pick">Zwolnij miejsce albo wybierz folder pakietu, do którego aplikacja może pisać (strona gry › Pliki i mody › Foldery).</string>
     <string name="prepare_turns_off_building_them_while">" wyłącza budowanie ich w trakcie gry. Usuń go, aby grać teraz i budować je w trakcie gry."</string>
     <string name="prepare_to_play_now_and_build">) aby grać teraz i budować je w trakcie gry.</string>

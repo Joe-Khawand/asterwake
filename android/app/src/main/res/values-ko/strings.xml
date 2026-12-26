@@ -1290,9 +1290,9 @@
     <string name="prepare_the_game_plays_now_it">"지금 게임을 플레이할 수 있어요. 플레이하면서 필요한 셰이더를 빌드해요(설정 › 공간 확보에 셰이더 캐시로 표시돼요). 첫 실행 때는 몇 분 동안 화면이 검거나 반쯤 비어 있을 수 있고, 한동안 물체가 늦게 나타날 수 있어요. "</string>
     <string name="prepare_or_import_a_whole_pack">또는 팩 전체를 가져오세요(게임 페이지 › 파일 및 모드 › 팩 가져오기…).</string>
     <string name="prepare_this_game_s_file_is_2">" 이 게임 파일은 휴대폰에서 준비할 수 없는 형식이에요. 컴퓨터에서 라이브러리를 빌드해(scripts/pack_android.py) 게임 페이지의 라이브러리 가져오기로 추가하거나, "</string>
-    <string name="prepare_the_game_s_code_is">, 게임 코드는 유지됨).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" 셰이더 준비를 누르면 덤프로 셰이더를 만들어요("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" 셰이더 준비를 누르면 셰이더를 업데이트해요. 다시 변환할 것은 없어요(게임 코드는 유지됨)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" 셰이더 준비를 누르면 셰이더를 업데이트해요. 다시 변환할 것은 없어요."</string>
     <string name="prepare_free_some_space_or_pick">공간을 확보하거나, 앱이 쓸 수 있는 팩 폴더를 선택하세요(게임 페이지 › 파일 및 모드 › 폴더).</string>
     <string name="prepare_turns_off_building_them_while">" 줄 때문에 플레이 중 셰이더 빌드가 꺼져 있어요. 지금 플레이하면서 빌드하려면 이 줄을 지우세요."</string>
     <string name="prepare_to_play_now_and_build">)하면 지금 플레이하면서 셰이더를 빌드해요.</string>

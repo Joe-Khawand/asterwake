@@ -1290,9 +1290,9 @@
     <string name="prepare_the_game_plays_now_it">"游戏现在即可游玩。它会在你游玩时生成所需的着色器（设置 › 释放空间中将它们列为着色器缓存）；首次启动可能黑屏或画面不完整长达数分钟，物体也会陆续弹出一段时间。 "</string>
     <string name="prepare_or_import_a_whole_pack">或导入完整的游戏包（游戏页面 › 文件与模组 › 导入游戏包…）。</string>
     <string name="prepare_this_game_s_file_is_2">" 此游戏的文件不是手机能够准备的类型：请在电脑上生成库（scripts/pack_android.py），再用游戏页面上的“导入库”添加，"</string>
-    <string name="prepare_the_game_s_code_is">；游戏代码会保留）。</string>
+    <string name="prepare_the_game_s_code_is">）。</string>
     <string name="prepare_prepare_shaders_makes_them_from">" “准备着色器”会根据你的转储生成它们（"</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" “准备着色器”会更新它们；无需再次转换（游戏代码会保留）。"</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" “准备着色器”会更新它们；无需再次转换。"</string>
     <string name="prepare_free_some_space_or_pick">请释放一些空间，或选择应用可写入的游戏包文件夹（游戏页面 › 文件与模组 › 文件夹）。</string>
     <string name="prepare_turns_off_building_them_while">" 会关闭游玩时生成它们的功能。移除它即可立即游玩，并在游玩时生成。"</string>
     <string name="prepare_to_play_now_and_build">）以立即游玩并在游玩时生成它们。</string>

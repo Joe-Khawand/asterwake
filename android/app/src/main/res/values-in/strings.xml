@@ -1325,9 +1325,9 @@
     <string name="prepare_the_game_plays_now_it">"Anda bisa bermain sekarang. Shader yang diperlukan dikompilasi saat bermain (tercantum sebagai cache shader di Setelan › Kosongkan ruang). Saat pertama dimulai, layar bisa hitam atau sebagian kosong selama beberapa menit dan objek muncul mendadak untuk sementara. "</string>
     <string name="prepare_or_import_a_whole_pack">atau impor paket lengkap (halaman game › File dan mod › Impor paket…).</string>
     <string name="prepare_this_game_s_file_is_2">" Ponsel tidak dapat menyiapkan file game ini. Buat pustaka di komputer (scripts/pack_android.py) lalu tambahkan dengan Impor pustaka di halaman game, "</string>
-    <string name="prepare_the_game_s_code_is">, kode game dipertahankan).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Siapkan shader membuatnya dari dump Anda ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Siapkan shader memperbaruinya tanpa perlu menerjemahkan ulang (kode game dipertahankan)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" Siapkan shader memperbaruinya tanpa perlu menerjemahkan ulang."</string>
     <string name="prepare_free_some_space_or_pick">Kosongkan ruang atau pilih folder paket yang bisa ditulisi aplikasi (halaman game › File dan mod › Folder).</string>
     <string name="prepare_turns_off_building_them_while">" menonaktifkan kompilasi saat bermain. Hapus opsi ini untuk bermain sekarang sambil mengompilasi shader."</string>
     <string name="prepare_to_play_now_and_build">) untuk bermain sekarang sambil mengompilasi shader.</string>

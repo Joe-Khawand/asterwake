@@ -1306,9 +1306,9 @@
     <string name="prepare_the_game_plays_now_it">"Il gioco parte ora. Crea gli shader che gli servono mentre giochi (Impostazioni › Libera spazio li elenca come cache degli shader); il primo avvio può essere nero o mezzo vuoto per diversi minuti e gli oggetti compaiono all'improvviso per un po'. "</string>
     <string name="prepare_or_import_a_whole_pack">oppure importa un pacchetto intero (pagina del gioco › File e mod › Importa pacchetto…).</string>
     <string name="prepare_this_game_s_file_is_2">" Il file di questo gioco non è uno che il telefono possa preparare: crea la libreria su un computer (scripts/pack_android.py) e aggiungila con «Importa una libreria» nella pagina del gioco, "</string>
-    <string name="prepare_the_game_s_code_is">; il codice del gioco viene mantenuto).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" «Prepara shader» li crea dal tuo dump ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" «Prepara shader» li aggiorna; nessuno deve essere tradotto di nuovo (il codice del gioco viene mantenuto)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" «Prepara shader» li aggiorna; nessuno deve essere tradotto di nuovo."</string>
     <string name="prepare_free_some_space_or_pick">Libera dello spazio, oppure scegli una cartella di pacchetto in cui l\'app possa scrivere (pagina del gioco › File e mod › Cartelle).</string>
     <string name="prepare_turns_off_building_them_while">" disattiva la creazione durante il gioco. Rimuovilo per giocare subito e crearli mentre giochi."</string>
     <string name="prepare_to_play_now_and_build">) per giocare subito e crearli mentre giochi.</string>

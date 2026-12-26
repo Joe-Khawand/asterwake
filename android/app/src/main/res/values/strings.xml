@@ -1408,9 +1408,9 @@
     <string name="prepare_the_game_plays_now_it">"The game plays now. It builds the shaders it needs while you play (Settings › Free up space lists them as the shader cache); the first start can be black or half-empty for several minutes and objects pop in for a while. "</string>
     <string name="prepare_or_import_a_whole_pack">or import a whole pack (the game page › Files and mods › Import pack…).</string>
     <string name="prepare_this_game_s_file_is_2">" This game's file is not one the phone can prepare: build the library on a computer (scripts/pack_android.py) and add it with Import a library on the game's page, "</string>
-    <string name="prepare_the_game_s_code_is">; the game\'s code is kept).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Prepare shaders makes them from your dump ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Prepare shaders updates them; none needs translating again (the game's code is kept)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" Prepare shaders updates them; none needs translating again."</string>
     <string name="prepare_free_some_space_or_pick">Free some space, or pick a pack folder the app can write (the game page › Files and mods › Folders).</string>
     <string name="prepare_turns_off_building_them_while">" turns off building them while you play. Remove it to play now and build them as you play."</string>
     <string name="prepare_to_play_now_and_build">) to play now and build them as you play.</string>

@@ -1298,9 +1298,9 @@
     <string name="prepare_the_game_plays_now_it">"Das Spiel läuft jetzt. Es baut die Shader, die es braucht, beim Spielen (Einstellungen › Speicher freigeben listet sie als Shader-Cache auf); der erste Start kann mehrere Minuten schwarz oder halb leer sein, und Objekte poppen eine Weile auf. "</string>
     <string name="prepare_or_import_a_whole_pack">oder importiere ein ganzes Paket (Spielseite › Dateien und Mods › Paket importieren…).</string>
     <string name="prepare_this_game_s_file_is_2">" Die Datei dieses Spiels kann das Handy nicht vorbereiten: Baue die Bibliothek auf einem Computer (scripts/pack_android.py) und füge sie mit „Bibliothek importieren“ auf der Seite des Spiels hinzu, "</string>
-    <string name="prepare_the_game_s_code_is">; der Code des Spiels bleibt erhalten).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" „Shader vorbereiten“ erstellt sie aus deinem Dump ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" „Shader vorbereiten“ aktualisiert sie; keiner muss erneut übersetzt werden (der Code des Spiels bleibt erhalten)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" „Shader vorbereiten“ aktualisiert sie; keiner muss erneut übersetzt werden."</string>
     <string name="prepare_free_some_space_or_pick">Schaffe Platz oder wähle einen Paketordner, den die App beschreiben kann (Spielseite › Dateien und Mods › Ordner).</string>
     <string name="prepare_turns_off_building_them_while">" schaltet das Bauen beim Spielen aus. Entferne es, um jetzt zu spielen und sie beim Spielen zu bauen."</string>
     <string name="prepare_to_play_now_and_build">), um jetzt zu spielen und sie beim Spielen zu bauen.</string>

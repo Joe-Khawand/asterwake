@@ -1325,9 +1325,9 @@
     <string name="prepare_the_game_plays_now_it">"今すぐプレイできます。必要なシェーダーはプレイ中にビルドされます（設定 › 空き容量を増やすにシェーダーキャッシュとして表示）。初回起動時は数分間画面が黒いままか一部しか表示されず、しばらくはオブジェクトが遅れて表示される場合があります。 "</string>
     <string name="prepare_or_import_a_whole_pack">またはパック全体をインポートしてください（ゲームのページ › ファイルとMOD › パックをインポート…）。</string>
     <string name="prepare_this_game_s_file_is_2">" このゲームのファイルは端末で準備できません。PCでライブラリをビルドし（scripts/pack_android.py）、ゲームのページの「ライブラリをインポート」で追加してください。 "</string>
-    <string name="prepare_the_game_s_code_is">、ゲームコードは保持されます）。</string>
+    <string name="prepare_the_game_s_code_is">）。</string>
     <string name="prepare_prepare_shaders_makes_them_from">" 「シェーダーを準備」でダンプから作成します（"</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" 「シェーダーを準備」で更新します。再変換は不要です（ゲームコードは保持されます）。"</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" 「シェーダーを準備」で更新します。再変換は不要です。"</string>
     <string name="prepare_free_some_space_or_pick">空き容量を確保するか、アプリが書き込めるパックフォルダを選択してください（ゲームのページ › ファイルとMOD › フォルダ）。</string>
     <string name="prepare_turns_off_building_them_while">" によりプレイ中のビルドが無効です。削除すると今すぐプレイしながらビルドできます。"</string>
     <string name="prepare_to_play_now_and_build">）で今すぐプレイしながらビルドできます。</string>
