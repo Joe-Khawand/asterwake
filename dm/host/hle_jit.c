@@ -4,6 +4,7 @@
 // (loader.c nro_load_alone) and runs on the calling thread. Its state lives in the transfer memory the game gives it, as on Horizon.
 // Android lets an app map memory it may both write and run, so plugin and game share one mapping. iOS runs no generated code: creating the environment stops there with a reason.
 // Generated code is not rewritten. It must not use what the rewriter replaces in the game's own code (supervisor calls, tpidrro_el0; x18 is not looked for): jit_check reports it.
+// Super Mario 64 (3D All-Stars) has neither, nor x18, in the 14 MB it generates at its start (nxnative's notes, docs/reference/services.md).
 // The layouts and the order of the plugin's calls come from nxnative's dm/host/hle_jit.c, Copyright (c) 2026 seedds, MIT License (LICENSE-MIT).
 #include "hle.h"
 #include <pthread.h>
@@ -23,13 +24,16 @@ typedef struct { uint64_t offset, size; } jit_range;   // nn::jit::CodeRange: a 
 typedef struct { jit_range user_rx, user_ro, tmem, sys_rx, sys_ro; } jit_config;   // what the plugin sees; sys_* is the service's own mapping, here the same one
 // The SDK's environment: +8 to +0x28 are what GetJitEnvironmentInfo returns. The host's own fields follow
 typedef struct { uint64_t rx, rx_size, ro, ro_size; } jit_info;
-typedef struct {
+typedef struct jit_env {
     void *service; jit_info info; jit_config cfg; module_t *plugin;
     uint64_t (*generate)(int *ret, jit_range *code, jit_range *data, jit_config *cfg, uint64_t cmd, const void *in, size_t in_size, const jit_range *code_in, const jit_range *data_in,
                          const void *req, size_t req_size, void *out, size_t out_size);
     uint64_t (*control)(int *ret, jit_config *cfg, uint64_t cmd, const void *in, size_t in_size, void *out, size_t out_size);
     pthread_mutex_t mu;   // one request at a time, as the service's session serves them
+    struct jit_env *next;   // g_jit_live
 } jit_env;
+static jit_env *g_jit_live; static pthread_mutex_t g_jit_mu = PTHREAD_MUTEX_INITIALIZER;   // the environments there are, and the lock their start and end hold
+static bool jit_in_use(const module_t *m) { for (const jit_env *e = g_jit_live; e; e = e->next) if (e->plugin == m) return true; return false; }
 
 // The functions the plugin looks up by name; on Horizon the service's own
 static void jit_panic(const char *msg) { die("JIT plugin panic: %s", msg ? msg : "(null)"); }
@@ -87,12 +91,14 @@ static void *jit_entry(module_t *m, const char *name) {
 
 // The order in which the service brings a plugin up
 static void jit_start(jit_env *e) {
-    module_t *m = e->plugin; nro_load_alone(m);
+    // The service loads a copy for each environment. The host has one image: loading it again would reset the data an environment in use works with, so a second one shares it. What
+    // belongs to one environment lies in its own transfer memory
+    module_t *m = e->plugin; bool shared = jit_in_use(m); if (!shared) nro_load_alone(m);
     e->generate = jit_entry(m, "nnjitpluginGenerateCode"); e->control = module_sym(m, "nnjitpluginControl");
     uint64_t (*version)(void) = jit_entry(m, "nnjitpluginGetVersion"); void (*configure)(uint32_t *) = jit_entry(m, "nnjitpluginConfigure");
     void (*prepared)(jit_config *) = jit_entry(m, "nnjitpluginOnPrepared"); void (*basic)(void *) = module_sym(m, "nnjitpluginResolveBasicSymbols");
     void (*diagnostics)(uint32_t, void **) = module_sym(m, "nnjitpluginSetupDiagnostics");
-    if (m->init) ((void (*)(void))(m->base + m->init))();
+    if (m->init && !shared) ((void (*)(void))(m->base + m->init))();
     uint64_t v = version(); if (v != 1) die("jit: %s is plugin version %llu, the service takes 1", m->name, (unsigned long long)v);
     void *resolve = (void *)jit_resolve; uint32_t flags = 0;
     if (basic) basic(resolve);
@@ -116,7 +122,8 @@ HLE_FORCE("_ZN2nn3jit20CreateJitEnvironmentEPNS0_9JitHandleERKNS0_27JitEnvironme
     e->info = (jit_info){(uint64_t)jit_memory(rx, 1), rx, (uint64_t)jit_memory(ro, 0), ro};
     jit_range code = {e->info.rx, rx}, data = {e->info.ro, ro};
     e->cfg = (jit_config){code, data, {(uint64_t)(work + rx + ro), tmem}, code, data};
-    jit_writable(1); jit_start(e); jit_writable(0);
+    pthread_mutex_lock(&g_jit_mu); jit_writable(1); jit_start(e); jit_writable(0);
+    e->next = g_jit_live; g_jit_live = e; pthread_mutex_unlock(&g_jit_mu);
     *out = e;
     LOG("jit::CreateJitEnvironment: plugin %s, code memory %#llx + %#llx, data memory %#llx + %#llx", e->plugin->name, (unsigned long long)code.offset, (unsigned long long)rx,
         (unsigned long long)data.offset, (unsigned long long)ro);
@@ -125,7 +132,10 @@ HLE_FORCE("_ZN2nn3jit20CreateJitEnvironmentEPNS0_9JitHandleERKNS0_27JitEnvironme
 
 HLE_FORCE("_ZN2nn3jit21DestroyJitEnvironmentENS0_9JitHandleE", "end the plugin and free its memory", void, h_jit_Destroy, jit_env *e) {
     if (!e) return;
-    if (e->plugin->fini) ((void (*)(void))(e->plugin->base + e->plugin->fini))();
+    pthread_mutex_lock(&g_jit_mu);
+    for (jit_env **p = &g_jit_live; *p; p = &(*p)->next) if (*p == e) { *p = e->next; break; }
+    if (e->plugin->fini && !jit_in_use(e->plugin)) ((void (*)(void))(e->plugin->base + e->plugin->fini))();
+    pthread_mutex_unlock(&g_jit_mu);
     munmap((void *)e->info.rx, e->info.rx_size); munmap((void *)e->info.ro, e->info.ro_size);
     pthread_mutex_destroy(&e->mu); free(e);
 }

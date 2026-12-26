@@ -96,6 +96,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_haptics_apple
 	TMPDIR="$(abspath $(B))" $(B)/t_cheats $(QUIET)
 	$(B)/t_nro
+	$(B)/t_jit
 	$(B)/t_version_extras $(QUIET)
 	$(B)/t_pack_modules
 	$(B)/t_generic_profile
@@ -177,7 +178,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_android_tf_index
 	TMPDIR="$(abspath $(B))" $(B)/t_android_layerreq
 	$(B)/t_server_environment
-run: $(B)/t_nro $(B)/t_version_extras
+run: $(B)/t_nro $(B)/t_jit $(B)/t_version_extras
 run: $(B)/t_pack_modules $(B)/t_generic_profile
 run: $(B)/t_game_args
 run: $(B)/t_symbols
@@ -238,6 +239,9 @@ $(B)/t_system_event: t_system_event.c ../hle_thread.c ../hle_sdk16.c ../hle_misc
 .PHONY: system-event
 system-event: $(B)/t_system_event
 	$(B)/t_system_event
+$(B)/t_jit: t_jit.c ../loader.c ../hle_jit.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_jit.c
+
 $(B)/t_nro: t_nro.c ../loader.c ../hle_ro.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_nro.c
 .PHONY: nro
