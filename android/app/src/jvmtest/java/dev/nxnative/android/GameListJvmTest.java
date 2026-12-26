@@ -500,12 +500,15 @@ public final class GameListJvmTest {
         check(Profile.GENERAL.stream().allMatch(Profile::canGenerate), "every game of the list is a title the generic host takes: " + Profile.GENERAL);
         // the choice at the start of a process: a Switch 2 Edition's program always, a game registered without a profile before the app had one, no other
         String p1 = "0400000000CA0001";
-        Profile.owned = id -> id.equals(p1);
+        String oot = Profile.GENERAL.get(0);
+        Profile.owned = id -> id.equals(p1) || id.equals(oot);
         Profile.chooseHosts();
         check(Profile.curated(p1) != null, "an Edition's pack made on a computer keeps its host");
+        check(Profile.curated(oot) != null, "a game of GENERAL prepared with its own host keeps it after an app update");
         Profile.owned = id -> false;
         write(new File(Profile.registry, FIX3 + "/title"), "Fixture Three");
         Profile.chooseHosts();
+        for (String g : Profile.GENERAL) check(Profile.curated(g) == null, g + " starts without its profile");
         check(Profile.curated(p1) == null && Profile.otherPrograms("0100000000CA0000").isEmpty(), "an Edition's program runs without its profile");
         check(Profile.curated(FIX3) == null && Profile.of(FIX3).generated, "a game prepared without a profile stays so when an app brings one");
         check(Profile.curated(FIX_TID) != null && Profile.curated("040074A01BF12000") != null, "every other game keeps its profile");

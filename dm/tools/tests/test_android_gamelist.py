@@ -5,6 +5,7 @@ another build names every module whose build ID differs, a missing update, an un
 The three dump layouts (DumpLayout) and the RomFS check (RomfsCheck, game.tsv romfs_check) on folders and .nup files.
 With NX_TEST_DKB_NUP set to a real Donkey Kong Bananza .nup (update 458752), or NX_TEST_DKB_DIR to its folder dump, the checks also run on it (read only); skipped otherwise. Skipped without a JDK."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,8 @@ FIX4 = '0100000000AE0000'   # a game with a key:<name> romfs_check row, as Fire 
 KEYCHECK = 'Fs.bin.zst|key:ReleaseName|002'   # dm/games/04007EF01F8AE000's row
 DKB = ('040074A01BF12000', '458752', 'main=e25c90c1c136638885659fd55bf8a03b', 'sdk=18265daea2105b31f25346adfbbd09b5')
 
+GENERAL = re.findall(r'"([0-9A-F]{16})"', re.search(r'List<String> GENERAL = List\.of\((.*?)\);', (SRC / 'Profile.java').read_text(), re.S)[1])   # games that start without their profile
+
 
 def nso_id(seed):
     return bytes((seed * 31 + i) & 0xff for i in range(16)).hex()
@@ -36,11 +39,12 @@ public final class BuildConfig {
             + "\\n%s\\tFixture Two\\t0\\tunknown\\t0 @1.8.0 main=%s sdk=%s"
             + "\\n%s\\tFixture Three\\t0\\tunknown\\t65536 main=%s sdk=%s\\t\\t\\t\\t\\t\\t%s"
             + "\\n0400000000CA0001\\tFixture Edition\\t0\\tunknown\\t0"
+            + "%s"
             + "\\n%s\\tFixture Four\\t0\\tunknown\\t131072 main=%s sdk=%s\\t\\t\\t\\t\\t\\t%s";
     public static final String NX_DMSH_VK_CHAIN = "c0ffee000001", NX_DMSH_VK_ABI = "abc123abc123", NX_DMSH_VK_ABI_COMPAT = "0dd1230dd123";
     public static final String NX_DMSH_VK_ABI_SAME = "";
 }
-''' % (FIX_TID, nso_id(2), nso_id(3), *DKB, CHECK, FIX2, nso_id(11), nso_id(3), FIX3, nso_id(2), nso_id(3), CHECK, FIX4, nso_id(2), nso_id(3), KEYCHECK)
+''' % (FIX_TID, nso_id(2), nso_id(3), *DKB, CHECK, FIX2, nso_id(11), nso_id(3), FIX3, nso_id(2), nso_id(3), CHECK, ''.join(f'\\n{g}\\tGeneral\\t0\\tunknown\\t0' for g in GENERAL), FIX4, nso_id(2), nso_id(3), KEYCHECK)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -61,6 +65,10 @@ class GameListJvm(unittest.TestCase):
 
     def java(self, *args):
         return subprocess.run(['java', '-cp', str(self.tmp / 'classes'), 'dev.nxnative.android.GameListJvmTest', *map(str, args)], capture_output=True, text=True)
+
+    def test_general_games_are_in_the_app(self):
+        games = re.search(r'^nxGames=(.*)$', (REPO / 'android/app/gradle.properties').read_text(), re.M)[1].split(',')
+        self.assertTrue(GENERAL and set(GENERAL) <= set(games), GENERAL)
 
     def test_list_and_build_check(self):
         run = self.tmp / 'run'
