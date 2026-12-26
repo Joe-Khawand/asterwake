@@ -593,6 +593,13 @@ notify-scheduler: $(B)/t_notify_sched
 	$(B)/t_notify_sched --all-peers
 run: notify-scheduler
 
+$(B)/t_native_pause: t_native_pause.c t_condvar_stub.c ../hle_wait.h ../hle_thread.c ../hle_net.c ../hle_oe.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -DDM_TEST_THREAD_ENTER -I.. $(GINC) -o $@ t_native_pause.c t_condvar_stub.c ../hle_net.c ../hle_oe.c ../hle_bigstack.c
+.PHONY: native-pause
+native-pause: $(B)/t_native_pause
+	$(B)/t_native_pause
+run tsan-threads-run: native-pause
+
 # Sanitizer builds (../../sanitizers/sanitizers.mk): make asan runs every test of run under ASan and UBSan; make tsan-threads runs the tests that start threads under TSan
 # (t_audio_spsc, t_hid and t_svc_memory have their own TSan targets above: tsan, memory-tsan)
 include ../../sanitizers/sanitizers.mk

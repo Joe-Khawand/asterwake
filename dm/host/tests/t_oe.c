@@ -15,6 +15,8 @@ static int g_test_switch2 = 1;
 #include <signal.h>
 #include <sys/wait.h>
 void dm_thread_native_wait(int entering) { (void)entering; } // queue-only test, without the guest scheduler
+void thr_svc_enter(uint64_t *regs, uint64_t pc) { (void)regs; (void)pc; }
+void thr_svc_leave(void) {}
 uint64_t now_ns(void) { return 0; }
 void dm_audio_suspend(int on) { (void)on; }   // stubs for the bg item of DM_OE_SCRIPT (hle_audio.c / hle_os.c / hle_nvn.c)
 void guest_clock_freeze_for(int reason, int on) { (void)reason; (void)on; }
