@@ -1154,7 +1154,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_mod(VkDevice d, const VkShaderModuleCrea
     static int next; count_mod(); VkResult r = g_mkmod(d, ci, a, m); if (r) return r;
     pthread_mutex_lock(&g_mmu); int i = 0; while (i < 256 && g_mm[i].m != *m) i++; if (i == 256) i = next++ % 256; g_mm[i].m = *m; g_mm[i].h = vka_pw_fnv(ci->pCode, ci->codeSize, 1); pthread_mutex_unlock(&g_mmu); return r;
 }
-static VKAPI_ATTR VkResult VKAPI_CALL m_cnew(VkDevice d, const VkPipelineCacheCreateInfo *ci, const VkAllocationCallbacks *a, VkPipelineCache *c) {
+static _Atomic int g_cleft = 1 << 30;   // driver caches the driver still makes (the group "free" stops a pass with it)
+static VKAPI_ATTR VkResult VKAPI_CALL m_cnew(VkDevice d, const VkPipelineCacheCreateInfo *ci, const VkAllocationCallbacks *a, VkPipelineCache *c) { if (atomic_fetch_sub(&g_cleft, 1) <= 0) return VK_ERROR_OUT_OF_HOST_MEMORY;
     VkPipelineCacheCreateInfo e = *ci; e.initialDataSize = 0; VkResult r = g_cnew(d, &e, a, c); if (r) return r;
     pthread_mutex_lock(&g_mmu); int i = mc_of(*c); g_mc[i].n = (uint32_t)(ci->initialDataSize / 8); memcpy(g_mc[i].k, ci->pInitialData, g_mc[i].n * 8); pthread_mutex_unlock(&g_mmu); return r;
 }
@@ -1322,6 +1323,17 @@ static void g_free(void) {
         CHECK((q = fopen(set, "w"))); fputs("pixel bindings first\n", q); fclose(q); int ip = vka_importing; vka_importing = 0; int before = vka_parts_order(); vka_importing = ip;
         r = nxhost_vk_prepare_parts(some, &two); vka_importing = 0; int after = vka_parts_order(); vka_importing = ip;
         T(r == 0 && before == 1 && after == 2, "free: the pass over an older store returns %d, the order %d before and %d after it, expected 0 1 2", r, before, after);
+    }
+    {   // a pass over parts of other settings that is stopped goes on after what it tried; other settings again, or a pass that was through, leave nothing of it
+        char tr[1100]; struct stat ts; snprintf(tr, sizeof tr, "%s.tried", bl); int full = COMPILED(), left[4]; unsigned d, all;
+        for (int i = 0; i < 4; i++) {
+            if (i != 1) { CHECK((q = fopen(set, "w"))); fputs("DM_VK_OTHER=1\nparts that fit every partner\n", q); fclose(q); }
+            if (i == 2) { CHECK((q = fopen(tr, "r+"))); fputc('?', q); fclose(q); }   // (settings of another start)
+            g_cleft = i < 3 ? 5 : 1 << 30; r = nxhost_vk_prepare_parts(some, &two); g_cleft = 1 << 30;
+            d = all = 0; CHECK((q = fopen("cursor.parts", "r"))); CHECK(fscanf(q, "1 %*x %u %u", &d, &all) == 2); fclose(q); left[i] = (int)(all - d);
+            T(!!r == (i < 3) && !stat(tr, &ts) == (i < 3), "free: pass %d over other settings returns %d, its list of tried parts is %s", i, r, stat(tr, &ts) ? "gone" : "there");
+        }
+        T(left[0] > left[1] && left[2] > left[1] && !left[3] && COMPILED() == full, "free: stopped passes leave %d, then %d, with other settings %d, at the end %d parts, after %d compiles; expected fewer, more, 0 and none", left[0], left[1], left[2], left[3], COMPILED() - full);
     }
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
 }
