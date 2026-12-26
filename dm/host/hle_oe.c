@@ -219,7 +219,7 @@ HLE_FORCE("_ZN2nn2oe15EnableRecordingEv", "video recording switch; the host has 
 HLE_FORCE("_ZN2nn6applet23GetAppletResourceUserIdEv", "applet resource user ID; the host returns a fixed non-zero value", uint64_t, h_applet_Aruid, void) { return 0x80; }
 // ---------- Programs of a multi-program application ----------
 // The host starts once per process, so another program is another process. The front end that can start one registers nxhost_program_callback: asked with the program's index, the
-// parameter and the open users, it answers 1 once it has taken the request and ends this process as its Stop does; the thread that asked never runs on. The new process gets them back in its environment: DM_LAUNCH_PARAM (hex), DM_PREV_PROGRAM and DM_OPEN_USERS (hle_account.c). 0, or no callback (the Mac, iOS): the game carries on
+// parameter and the open users, it answers 1 once it has taken the request and ends this process as its Stop does; the thread that asked never runs on. The new process gets them back in its environment: DM_LAUNCH_PARAM (hex), DM_PREV_PROGRAM and DM_OPEN_USERS (hle_account.c). 0, or no callback (the Mac, iOS): the host ends
 enum { PROGRAM_RESTART = -1, PROGRAM_ENDED = -2, LAUNCH_PARAM_MAX = 4096 };   // 4096: the largest parameter am takes
 typedef int (*program_fn)(void *ctx, int index, const void *param, size_t n, const char *users);
 static program_fn g_program_fn; static void *g_program_ctx;
@@ -258,7 +258,8 @@ HLE_FORCE_BIG("_ZN2nn2oe14ExecuteProgramEiPKvm", "launch another program of the 
     if (!param) n = 0;
     if (n > LAUNCH_PARAM_MAX) { LOG("[RED] oe::ExecuteProgram: parameter cut to %d bytes", LAUNCH_PARAM_MAX); n = LAUNCH_PARAM_MAX; }
     if (index >= 0 && index <= 0xff) program_switch(index, param, n);
-    LOG("[RED] oe::ExecuteProgram(%d): not started; the game carries on", index);
+    LOG("[RED] oe::ExecuteProgram(%d): nothing starts it; it ends here, start the game again", index);   // what follows the call in the game is a trap or the next function: it never returns
+    end_process();
 }
 // Restart the application (Super Smash Bros. Ultimate after a language change, once the choice is saved); on hardware it does not return. The SDK reads the null applet proxy.
 // Without a front end that starts it again the host only ends, and the player opens the game

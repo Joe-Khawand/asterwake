@@ -32,7 +32,7 @@ final class Programs {
 
     /**
      * Called by nxlaunch.c on a thread of its own while the game's thread waits: asked is a program's index, RunGuard.RESTART or RunGuard.ENDED. True once the
-     * other program is on its way, and this process then ends as at Stop; false: the game carries on
+     * other program is on its way, and this process then ends as at Stop; false: nothing starts, and the host ends unless the game had ended itself
      */
     static boolean ask(int asked, byte[] param, String users) {
         GameActivity a = screen;
@@ -42,22 +42,26 @@ final class Programs {
         int next = RunGuard.nextProgram(asked, running, now.getBooleanExtra(STARTED, false));
         if (next < 0) return false;
         File game = new File(String.valueOf(now.getStringExtra("game")));
-        String id;
+        String id = null;
         try {
             id = next == running ? a.titleId() : next == 0 ? Pack.titleIdOf(game) : DumpLayout.programId(game, next);
         } catch (IOException e) {
             Native.note("[RED] programs: program " + next + ": " + e.getMessage());
-            return false;
         }
-        if (id == null || Profile.program(id) != next) {
-            Native.note("[RED] programs: " + game.getName() + " does not hold program " + next + ", which the game asks for: add the game again from a file that has it");
+        // on the console the game ends with this call and never runs on: without the program it asks for, the game starts again, as from the home menu
+        boolean missing = id == null || Profile.program(id) != next;
+        if (missing) {
+            Native.note("[RED] programs: " + game.getName() + " does not hold program " + next + ", which the game asks for: it starts again. Add the game again from a file that has it");
+            if (next == 0) return false;
             a.runOnUiThread(() -> Toast.makeText(a, Tx.s(R.string.game_program_missing), Toast.LENGTH_LONG).show());
-            return false;
+            next = 0;
+            try { id = Pack.titleIdOf(game); } catch (IOException e) { return false; }
         }
         Intent to = new Intent(a, ProgramLaunch.class).putExtras(now).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("title_id", id).putExtra(PROGRAM, next).putExtra(OLD_PID, android.os.Process.myPid())
                 .putExtra(PARAM, hex(param)).putExtra(PREVIOUS, running).putExtra(USERS, users)
-                .putExtra(STARTED, next != running || now.getBooleanExtra(STARTED, false));
+                .putExtra(STARTED, !missing && (next != running || now.getBooleanExtra(STARTED, false)));
+        if (missing) for (String e : new String[] {PARAM, PREVIOUS, USERS}) to.removeExtra(e);
         FutureTask<Boolean> over = new FutureTask<>(() -> a.handOver(to));
         a.runOnUiThread(over);
         boolean taken;
