@@ -145,8 +145,15 @@ class Wiring(unittest.TestCase):
         self.assertLess(home.index('Ondevice.autoShaderUpdate('), home.index('else if (offer) {'))
         # prepare-on-tap.txt (a test build that makes everything anew): none of the three starts by itself
         self.assertIn('!onTapOnly(c) &&', renew)
-        self.assertIn('if (onTapOnly(a)) return;', od[od.index('static void autoUpdate('):][:1100])
-        self.assertIn('!Ondevice.onTapOnly(this) ? Ondevice.gpuRecheck(this, g) : null;', home)
+        self.assertIn('panel.a != a || onTapOnly(a)) return;', od[od.index('static void autoUpdate('):][:200])   # before the quick check, which translates too
+        self.assertIn('if (gpu != null && !held) Ondevice.queueGpuRecheck(this, gpu);', home)
+        # a game held back is tapped: Home offers it, and the tap reaches the done job that lacks only the driver's pass
+        offer = home[home.index('if (gpu != null && held && !verifying'):][:500]
+        self.assertIn('Update available', offer); self.assertIn('Ondevice.prepare(this, new File(g.gameDir), false)', offer)
+        self.assertIn('problem.playable && !held && Pack.deltaAutomatic(', home)   # not "updating" for ever
+        self.assertIn('&& (held || Pack.shadersKnownStale(', home)
+        tapped = od[od.index('void checked(Found f'):]; tapped = tapped[tapped.index('j.needsPublishedGpuPass(a) && f.build == null'):][:300]
+        self.assertIn('startService(j, card);', tapped); self.assertNotIn('confirm(', tapped)
         skip = od[od.index('void skipShaders(Job j) {'):][:700]
         self.assertIn('Prefs.dismissShaderUpdate(', skip)
         service = read(J / 'ondevice/java/dev/nxnative/android/PackService.java')

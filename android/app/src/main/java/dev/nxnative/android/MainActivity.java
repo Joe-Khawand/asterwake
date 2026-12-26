@@ -2116,19 +2116,24 @@ public final class MainActivity extends Activity {
             Boolean code = ok;
             boolean asks = problem != null && problem.converted && buildsFirst(this, g);
             boolean lacks = problem == null && Pack.filesMissing(new File(g.packDir), g.titleId);
-            Job gpu = problem == null && !Boolean.FALSE.equals(code) && !Ondevice.onTapOnly(this) ? Ondevice.gpuRecheck(this, g) : null;
+            boolean held = Ondevice.onTapOnly(this);   // a test: updates wait for a tap, and every one of them can be tapped
+            Job gpu = problem == null && !Boolean.FALSE.equals(code) ? Ondevice.gpuRecheck(this, g) : null;
             boolean own = Boolean.FALSE.equals(ok) && !NxPlayback.restorable(this, g.titleId, new File(g.gameDir)) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
             boolean renews = !inside && problem != null && problem.playable && problem.prepare && !Boolean.FALSE.equals(ok) && Ondevice.shadersRenew(this, new File(g.gameDir), new File(g.packDir), g.titleId);
             runOnUiThread(() -> {
                 if (info.getParent() == null) return;
                 tile.prep = problem != null && problem.prepare && !problem.playable && !problem.legacy;
-                if (gpu != null) Ondevice.queueGpuRecheck(this, gpu);
+                if (gpu != null && !held) Ondevice.queueGpuRecheck(this, gpu);
                 // An APK update's new shaders: made in the background with no question when the pack's older library is one the delta manifest knows (Ondevice.autoUpdate)
                 if (!own && !inside && problem != null && problem.shadersOnly && problem.prepare && !problem.converted) Ondevice.autoUpdate(this, new File(g.gameDir), new File(g.packDir), g.titleId);
                 if (problem == null) {   // ready; while the launcher verifies a kept library's played shaders, the tile's ring says so (verifyTick)
                     File pack = new File(g.packDir);
                     boolean verifying = Ondevice.verifying(pack);
-                    if (gpu != null && !verifying) state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
+                    if (gpu != null && held && !verifying && !Ondevice.liningUp(this, new File(g.gameDir))) {
+                        state(st, GroupsHome.playNow(Tx.s(R.string.state_offer)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                        st.setOnClickListener(v -> Ondevice.prepare(this, new File(g.gameDir), false));   // the job is done but for the driver's pass: it starts with no question
+                    }
+                    else if (gpu != null && !verifying) state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
                     else if (lacks && !verifying) state(st, Tx.s(R.string.home_ready_lacks), R.color.bn_accent, ST_SOFT);
                     else state(st, verifying ? Ondevice.verifyText(pack) : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
                     if (Ondevice.verifyWanted(pack)) { verifyTiles.put(st, g); verifyTick(); }
@@ -2140,14 +2145,14 @@ public final class MainActivity extends Activity {
                 else if (problem.onDemand) state(st, problem.label, R.color.bn_leaf, ST_HIDDEN);   // Play starts it; the layer builds the shaders as it runs
                 else if (problem.playable && !problem.prepare) state(st, PrepareText.READY_OLDER(), R.color.bn_leaf, ST_SOFT);   // not a dump: nothing is updated on the phone (the page says where new ones come from)
                 else if (problem.playable && Ondevice.sampling(new File(g.packDir))) { state(st, PrepareText.CHECKING_SHADERS(), R.color.bn_leaf, ST_SOFT | ST_WORKING); updating.put(st, g); updateTick(); updateUi.removeCallbacks(sampleRun); updateUi.postDelayed(sampleRun, 2000); }   // the quick check of the older library (Ondevice.sampledKeep): the card follows it
-                else if (problem.playable && Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))) {
+                else if (problem.playable && !held && Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))) {
                     state(st, Tx.s(R.string.home_ready_updating_shaders), R.color.bn_leaf, ST_SOFT | ST_WORKING);
                     updating.put(st, g);
                     updateTick();
                 } else if (problem.playable) {
                     File pack = new File(g.packDir);
                     boolean offer = !Prefs.shaderUpdateDismissed(this, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN) && Ondevice.verifyText(pack) == null
-                            && (Pack.shadersKnownStale(pack, g.titleId) || !Pack.shaderLayerFills(pack, g.titleId, Prefs.layerEnv(this, g.titleId)));
+                            && (held || Pack.shadersKnownStale(pack, g.titleId) || !Pack.shaderLayerFills(pack, g.titleId, Prefs.layerEnv(this, g.titleId)));
                     if (renews && paused == null && Ondevice.verifyText(pack) == null && Ondevice.autoShaderUpdate(this, new File(g.gameDir), pack))
                         state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                     else if (offer) {
