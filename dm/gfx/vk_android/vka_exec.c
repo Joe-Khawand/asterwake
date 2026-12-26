@@ -4094,13 +4094,13 @@ static int compute_skipped(void) { return vka_nvn2() ? S.cs_skip : S.rc_skip; }
 static int later_op(const op_hdr *h, const void *a) {
     switch (h->op) {
     case OP_UPDATE_UB: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_MESSAGE_RESET: vka_later_gen++; break;
-    case OP_DLSS: vka_later_gen++; break;
-    case OP_DISPATCH: vka_later_gen++; if (!compute_skipped()) vka_later_read(0, &S.d); break;
-    case OP_COPY_T2B: vka_later_gen++; if (!S.copy_skip) vka_later_read(((const p_copy_b2t *)a)->tex->serial, NULL); break;
+    case OP_DLSS: vka_later_gen++; if (!compute_skipped()) vka_later_write(((const p_dlss *)a)->tex[DLSS_OUTPUT]); break;
+    case OP_DISPATCH: vka_later_gen++; if (!compute_skipped()) vka_later_dispatch(&S.d); break;
+    case OP_COPY_T2B: vka_later_gen++; if (!S.copy_skip) vka_later_read(((const p_copy_b2t *)a)->tex->serial); break;
     case OP_COPY_B2T: if (!S.copy_skip) vka_later_write(((const p_copy_b2t *)a)->tex); break;
-    case OP_COPY_T2T: if (!S.copy_skip) { const p_copy_t2t *c = a; if (vka_tex_kept(c->dst)) vka_later_read(c->src->serial, NULL); vka_later_write(c->dst); } break;
+    case OP_COPY_T2T: if (!S.copy_skip) { const p_copy_t2t *c = a; if (vka_tex_kept(c->dst)) vka_later_read(c->src->serial); vka_later_write(c->dst); } break;
     case OP_CLEAR_TEX: if (!S.rc_skip) vka_later_write(((const p_clear_tex *)a)->tex); break;
-    case OP_DRAW_TEX: if (!S.rc_skip && S.has_rt && S.rt.n > 0 && S.rt.color[0]) { uint64_t seq; if (vka_tex_kept(S.rt.color[0])) vka_later_read(vka_tex_id_serial((int)(((const p_draw_tex *)a)->h & 0xfffff), &seq), NULL); vka_later_write(S.rt.color[0]); } break;
+    case OP_DRAW_TEX: if (!S.rc_skip && S.has_rt) for (int k = 0; k < S.rt.n && k < 8; k++) if (S.rt.color[k]) { uint64_t seq; if (vka_tex_kept(S.rt.color[k])) vka_later_read(vka_tex_id_serial((int)(((const p_draw_tex *)a)->h & 0xfffff), &seq)); vka_later_write(S.rt.color[k]); } break;
     case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: { const p_clear_color *c = a;
         return !S.rc_skip && S.has_rt && vka_later_clear(&S.rt, &S.sc, S.has_sc, c->index, (c->mask & 15) == 15, h->op, a, h->size - 8); }
     case OP_CLEAR_DS: { const p_clear_ds *c = a; return !S.rc_skip && S.has_rt && vka_later_clear(&S.rt, &S.sc, S.has_sc, 8, c->depth_mask && (c->stencil_mask & 255) == 255, h->op, a, h->size - 8); }
@@ -4352,6 +4352,7 @@ int vka_rp_signals(void) { for (int i = 0; i < g_npost; i++) if (g_post[i].kind 
 void vka_rp_gate(uint64_t g, VkEvent ev) {
     if (g_cb && vka_hung()) abandon_recording();
     if (g_cb && g_nx < NCHUNK && g_stat_ops > g_sub_ops0) { vka_disp_settle(g_cb); vka_rp_end(); chunk(); }
+    vka_later_part();   // (the game may write its buffers before the wait ends)
     mdx_write(); qdx_write();   // (indirect arguments copied ahead across the wait: the CPU may write them before it ends it)
     if (g > g_gate_rec) g_gate_rec = g;
     if (g > g_gate_next) g_gate_next = g;   // (two gates before a submission: the later one, as gates open in order)

@@ -770,6 +770,7 @@ void vka_later_write(const tex_t *t);
 int vka_rc_gpu(void);            // the draws being replayed are under a condition the GPU decides
 int vka_oq_pause(void);          // draws are not counted until vka_oq_resume, which takes what this returns
 void vka_oq_resume(int was);
+void vka_tex_frame_drawn(uint64_t serial);
 void vka_tex_wr(uint64_t serial, uint64_t v[4], int set);   // the frames an image was last drawn in (wr_frame, wr_prev, wr_run) and drawn_n: read, or the first three set
 void vka_layer_poll(void);    // once a second from the present path: maps a layer the packer made (cheap: one stat a second)
 void vka_prog_put(uint64_t serial, const vka_progsh *ps);   // a program made by the host itself (the selftest), by serial
@@ -922,7 +923,9 @@ void vka_draw_slot_done(unsigned slot);                         // its submissio
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot);    // the slot's per-draw descriptor sets are free again (its last fence is done)
 void vka_rp_end(void);
 int vka_rp_split_ok(const p_set_rt *rt, int has_rt);
-void vka_later_read(uint64_t serial, const vka_dstate *d);
+void vka_later_read(uint64_t serial);
+void vka_later_dispatch(const vka_dstate *d);
+int vka_later_running(void);     // the draws recorded now are made-up ones (the submit thread)
 void vka_draw_cb_switch(VkCommandBuffer cb);
 void vka_dyn_invalidate(void);                       // the draws' dynamic state is set again in full at the next draw (another pipeline was bound)
 void vka_compute_push_invalidate(void);               // another compute pass replaced set 0: the next dispatch pushes its descriptors again
