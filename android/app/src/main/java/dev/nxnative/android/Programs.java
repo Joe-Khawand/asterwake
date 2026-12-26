@@ -23,6 +23,7 @@ final class Programs {
     /** ProgramLaunch's intent, and the new game screen's: what the host gets back in its environment (hle_oe.c, hle_account.c) */
     static final String PROGRAM = "program", OLD_PID = "program_old_pid", PARAM = "program_param", PREVIOUS = "program_previous", USERS = "program_users", STARTED = "program_started";   // STARTED: another program started it, also after it restarted itself
     private static final int HAND_OVER_S = 5;
+    private static final String MISSING = "program_missing";   // when (elapsedRealtime) a request for a program the file lacks started the game again
 
     private static volatile GameActivity screen;
 
@@ -45,14 +46,16 @@ final class Programs {
         String id = null;
         try {
             id = next == running ? a.titleId() : next == 0 ? Pack.titleIdOf(game) : DumpLayout.programId(game, next);
-        } catch (IOException e) {
+        } catch (IOException e) {   // the file could not be read: that says nothing about what it holds
             Native.note("[RED] programs: program " + next + ": " + e.getMessage());
+            return false;
         }
         // on the console the game ends with this call and never runs on: without the program it asks for, the game starts again, as from the home menu
         boolean missing = id == null || Profile.program(id) != next;
         if (missing) {
             Native.note("[RED] programs: " + game.getName() + " does not hold program " + next + ", which the game asks for: it starts again. Add the game again from a file that has it");
-            if (next == 0) return false;
+            Native.lifecycle(7);   // a save the game is in the middle of finishes first, as at Stop
+            if (next == 0 || !RunGuard.startsAgain(now.getLongExtra(MISSING, 0), android.os.SystemClock.elapsedRealtime())) return false;
             a.runOnUiThread(() -> Toast.makeText(a, Tx.s(R.string.game_program_missing), Toast.LENGTH_LONG).show());
             next = 0;
             try { id = Pack.titleIdOf(game); } catch (IOException e) { return false; }
@@ -61,7 +64,10 @@ final class Programs {
                 .putExtra("title_id", id).putExtra(PROGRAM, next).putExtra(OLD_PID, android.os.Process.myPid())
                 .putExtra(PARAM, hex(param)).putExtra(PREVIOUS, running).putExtra(USERS, users)
                 .putExtra(STARTED, !missing && (next != running || now.getBooleanExtra(STARTED, false)));
-        if (missing) for (String e : new String[] {PARAM, PREVIOUS, USERS}) to.removeExtra(e);
+        if (missing) {
+            to.putExtra(MISSING, android.os.SystemClock.elapsedRealtime());
+            for (String e : new String[] {PARAM, PREVIOUS, USERS}) to.removeExtra(e);
+        }
         FutureTask<Boolean> over = new FutureTask<>(() -> a.handOver(to));
         a.runOnUiThread(over);
         boolean taken;

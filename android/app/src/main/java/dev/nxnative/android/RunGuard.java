@@ -35,6 +35,14 @@ final class RunGuard {
         return asked;
     }
 
+    private static final long AGAIN_MS = 60_000;
+
+    /**
+     * Whether a game that asks for a program its file lacks may start again: not when it did so less than a minute ago (last, elapsedRealtime; 0 never), since a game that asks
+     * at each start would restart for ever. It ends then
+     */
+    static boolean startsAgain(long last, long now) { return last <= 0 || now - last >= AGAIN_MS; }
+
     /** A task of the app with this screen on top belongs to a game started after the one that ended. own: the task of the wait that asks */
     static boolean nextGame(String top, boolean own) {
         return !own && (top.equals("dev.nxnative.android.GameActivity") || top.equals("dev.nxnative.android.ProgramLaunch"));
