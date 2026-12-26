@@ -695,6 +695,7 @@
     <string name="game_restore_save_from">恢复 %1$s 的存档，来源：</string>
     <string name="game_import_save_from">导入 %1$s 的存档，来源：</string>
     <string name="game_folder_not_a_save">无法将该文件夹识别为存档。未做任何更改。</string>
+    <string name="game_no_save_files">未找到存档文件。现有存档未更改。</string>
     <string name="game_zip_not_a_save">无法将该 zip 识别为存档。未做任何更改。</string>
     <string name="err_not_restored">未恢复：%1$s。</string>
     <string name="game_restore_save_question">恢复 %1$s 的存档？</string>

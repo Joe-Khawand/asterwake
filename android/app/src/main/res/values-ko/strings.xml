@@ -695,6 +695,7 @@
     <string name="game_restore_save_from">%1$s의 세이브 복원 위치</string>
     <string name="game_import_save_from">%1$s의 세이브 가져올 위치</string>
     <string name="game_folder_not_a_save">그 폴더를 세이브로 읽을 수 없었어요. 아무것도 바뀌지 않았어요.</string>
+    <string name="game_no_save_files">저장 파일을 찾을 수 없습니다. 기존 저장 데이터는 변경되지 않았습니다.</string>
     <string name="game_zip_not_a_save">그 zip을 세이브로 읽을 수 없었어요. 아무것도 바뀌지 않았어요.</string>
     <string name="err_not_restored">복원하지 않음: %1$s.</string>
     <string name="game_restore_save_question">%1$s의 세이브를 복원할까요?</string>

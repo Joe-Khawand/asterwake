@@ -703,6 +703,7 @@
     <string name="game_restore_save_from">Restaurer la sauvegarde de jeu de %1$s depuis</string>
     <string name="game_import_save_from">Importer la sauvegarde de jeu de %1$s depuis</string>
     <string name="game_folder_not_a_save">Ce dossier n\'a pas pu être lu comme une sauvegarde de jeu. Rien n\'a été modifié.</string>
+    <string name="game_no_save_files">Aucun fichier de sauvegarde trouvé. Votre sauvegarde reste intacte.</string>
     <string name="game_zip_not_a_save">Ce zip n\'a pas pu être lu comme une sauvegarde de jeu. Rien n\'a été modifié.</string>
     <string name="err_not_restored">Non restauré : %1$s.</string>
     <string name="game_restore_save_question">Restaurer la sauvegarde de jeu de %1$s ?</string>

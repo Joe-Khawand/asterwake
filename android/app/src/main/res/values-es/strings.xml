@@ -703,6 +703,7 @@
     <string name="game_restore_save_from">Restaurar la partida de %1$s desde</string>
     <string name="game_import_save_from">Importar la partida de %1$s desde</string>
     <string name="game_folder_not_a_save">No se pudo leer esa carpeta como partida. No se cambió nada.</string>
+    <string name="game_no_save_files">No se encontraron archivos de guardado. Tu partida guardada no ha cambiado.</string>
     <string name="game_zip_not_a_save">No se pudo leer ese zip como partida. No se cambió nada.</string>
     <string name="err_not_restored">No restaurado: %1$s.</string>
     <string name="game_restore_save_question">¿Restaurar la partida de %1$s?</string>

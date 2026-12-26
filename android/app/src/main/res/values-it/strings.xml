@@ -703,6 +703,7 @@
     <string name="game_restore_save_from">Ripristina il salvataggio di %1$s da</string>
     <string name="game_import_save_from">Importa il salvataggio di %1$s da</string>
     <string name="game_folder_not_a_save">Impossibile leggere questa cartella come salvataggio. Non è stato cambiato nulla.</string>
+    <string name="game_no_save_files">Nessun file di salvataggio trovato. Il tuo salvataggio non è stato modificato.</string>
     <string name="game_zip_not_a_save">Impossibile leggere questo zip come salvataggio. Non è stato cambiato nulla.</string>
     <string name="err_not_restored">Non ripristinato: %1$s.</string>
     <string name="game_restore_save_question">Ripristinare il salvataggio di %1$s?</string>

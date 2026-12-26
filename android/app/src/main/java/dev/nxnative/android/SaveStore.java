@@ -396,6 +396,11 @@ final class SaveStore {
         Manifest manifest;   // main/…, device/…
     }
 
+    static final class EmptySave extends IOException {
+        private static final long serialVersionUID = 1L;
+        EmptySave() { super("there are no save files to import"); }
+    }
+
     static Source source(File from) throws IOException {
         Source s = new Source();
         File mf = new File(from.getParentFile(), from.getName() + MANIFEST);
@@ -411,12 +416,18 @@ final class SaveStore {
                 s.manifest = new Manifest();
                 s.manifest.add(MAIN, want);
             }
-            return s;
+        } else {
+            s.parts.put(MAIN, from);
+            if (device(from).isDirectory()) s.parts.put(DEVICE, device(from));
+            s.manifest = scanParts(s.parts);
         }
-        s.parts.put(MAIN, from);
-        if (device(from).isDirectory()) s.parts.put(DEVICE, device(from));
-        s.manifest = scanParts(s.parts);
-        return s;
+        // A part can be intentionally empty. The whole restore cannot be.
+        for (String p : s.parts.keySet()) {
+            String prefix = p + "/";
+            for (Map.Entry<String, String> e : s.manifest.entries.entrySet())
+                if (e.getKey().startsWith(prefix) && e.getValue().startsWith("f ")) return s;
+        }
+        throw new EmptySave();
     }
 
     /** What restore did: the automatic backup of the save it replaced (null when the save was empty), the parts restored, and the save now */

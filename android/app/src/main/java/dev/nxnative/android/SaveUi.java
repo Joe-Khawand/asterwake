@@ -240,16 +240,19 @@ final class SaveUi {
         File base = new File(AppStorage.root(a), "save-import"), st = new File(base, stamp());
         run(a, g, Tx.s(R.string.game_reading_the_save), () -> {
             SaveStore.deleteTree(base);   // an import left there when its question was cancelled
-            if (tree) copyTree(cr, doc, new File(st, name(cr, DocumentsContract.buildDocumentUriUsingTree(doc, DocumentsContract.getTreeDocumentId(doc)), "save")));
-            else try (InputStream in = cr.openInputStream(doc)) {
-                if (in == null) throw new IOException("the zip cannot be opened");
-                SaveZip.unpack(in, st);
-            }
-            return SaveZip.importRoot(st);
+            try {
+                if (tree) copyTree(cr, doc, new File(st, name(cr, DocumentsContract.buildDocumentUriUsingTree(doc, DocumentsContract.getTreeDocumentId(doc)), "save")));
+                else try (InputStream in = cr.openInputStream(doc)) {
+                    if (in == null) throw new IOException("the zip cannot be opened");
+                    SaveZip.unpack(in, st);
+                }
+                return SaveZip.importRoot(st);
+            } catch (SaveStore.EmptySave e) { return null; }
         }, (r, err) -> {
-            if (err != null) {
+            if (r == null) {
                 SaveStore.deleteTree(st);
-                Ui.explain(a, Tx.s(R.string.game_not_imported), tree ? Tx.s(R.string.game_folder_not_a_save) : Tx.s(R.string.game_zip_not_a_save), err + "\n" + doc).setPositiveButton(android.R.string.ok, null).show();
+                String why = err == null ? Tx.s(R.string.game_no_save_files) : tree ? Tx.s(R.string.game_folder_not_a_save) : Tx.s(R.string.game_zip_not_a_save);
+                Ui.explain(a, Tx.s(R.string.game_not_imported), why, err == null ? doc.toString() : err + "\n" + doc).setPositiveButton(android.R.string.ok, null).show();
                 return;
             }
             confirm(a, g, (File) r, tree ? Tx.s(R.string.game_the_picked_folder) : Tx.s(R.string.game_the_picked_zip), () -> SaveStore.deleteTree(st));

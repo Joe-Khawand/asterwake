@@ -707,6 +707,7 @@
     <string name="game_restore_save_from">Відновити збереження %1$s із</string>
     <string name="game_import_save_from">Імпортувати збереження %1$s із</string>
     <string name="game_folder_not_a_save">Цю папку не вдалося прочитати як збереження. Нічого не змінено.</string>
+    <string name="game_no_save_files">Файлів збереження не знайдено. Ваше збереження залишилося без змін.</string>
     <string name="game_zip_not_a_save">Цей zip-архів не вдалося прочитати як збереження. Нічого не змінено.</string>
     <string name="err_not_restored">Не відновлено: %1$s.</string>
     <string name="game_restore_save_question">Відновити збереження %1$s?</string>

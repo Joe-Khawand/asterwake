@@ -699,6 +699,7 @@
     <string name="game_restore_save_from">%1$s kaydını şuradan geri yükle</string>
     <string name="game_import_save_from">%1$s kaydını şuradan içe aktar</string>
     <string name="game_folder_not_a_save">Bu klasör kayıt olarak okunamadı. Hiçbir şey değişmedi.</string>
+    <string name="game_no_save_files">Kayıt dosyası bulunamadı. Kaydınız değiştirilmedi.</string>
     <string name="game_zip_not_a_save">Bu zip kayıt olarak okunamadı. Hiçbir şey değişmedi.</string>
     <string name="err_not_restored">Geri yüklenmedi: %1$s.</string>
     <string name="game_restore_save_question">%1$s kaydı geri yüklensin mi?</string>

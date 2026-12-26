@@ -730,6 +730,7 @@
     <string name="game_restore_save_from">Pulihkan data simpanan %1$s dari</string>
     <string name="game_import_save_from">Impor data simpanan %1$s dari</string>
     <string name="game_folder_not_a_save">Folder tidak dapat dibaca sebagai data simpanan. Tidak ada perubahan.</string>
+    <string name="game_no_save_files">Tidak ada file simpanan yang ditemukan. Simpananmu tidak berubah.</string>
     <string name="game_zip_not_a_save">File zip tidak dapat dibaca sebagai data simpanan. Tidak ada perubahan.</string>
     <string name="err_not_restored">Tidak dipulihkan: %1$s.</string>
     <string name="game_restore_save_question">Pulihkan data simpanan %1$s?</string>

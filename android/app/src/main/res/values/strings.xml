@@ -775,6 +775,7 @@
     <string name="game_restore_save_from">Restore the save of %1$s from</string>
     <string name="game_import_save_from">Import the save of %1$s from</string>
     <string name="game_folder_not_a_save">That folder could not be read as a save. Nothing was changed.</string>
+    <string name="game_no_save_files">No save files were found. Your save was not changed.</string>
     <string name="game_zip_not_a_save">That zip could not be read as a save. Nothing was changed.</string>
     <string name="err_not_restored">Not restored: %1$s.</string>
     <string name="game_restore_save_question">Restore the save of %1$s?</string>

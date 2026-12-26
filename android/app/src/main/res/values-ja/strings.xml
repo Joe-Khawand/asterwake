@@ -730,6 +730,7 @@
     <string name="game_restore_save_from">%1$sのセーブの復元元</string>
     <string name="game_import_save_from">%1$sのセーブのインポート元</string>
     <string name="game_folder_not_a_save">このフォルダをセーブとして読み込めませんでした。変更はありません。</string>
+    <string name="game_no_save_files">セーブファイルが見つかりませんでした。現在のセーブデータは変更されていません。</string>
     <string name="game_zip_not_a_save">このzipをセーブとして読み込めませんでした。変更はありません。</string>
     <string name="err_not_restored">復元できませんでした：%1$s。</string>
     <string name="game_restore_save_question">%1$sのセーブを復元しますか？</string>

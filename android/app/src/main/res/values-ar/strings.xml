@@ -715,6 +715,7 @@
     <string name="game_restore_save_from">استعادة حفظ %1$s من</string>
     <string name="game_import_save_from">استيراد حفظ %1$s من</string>
     <string name="game_folder_not_a_save">تعذّرت قراءة هذا المجلد كحفظ. لم يتغير شيء.</string>
+    <string name="game_no_save_files">لم يتم العثور على ملفات حفظ. لم تتغيّر بيانات الحفظ لديك.</string>
     <string name="game_zip_not_a_save">تعذّرت قراءة ملف zip هذا كحفظ. لم يتغير شيء.</string>
     <string name="err_not_restored">لم تتم الاستعادة: %1$s.</string>
     <string name="game_restore_save_question">استعادة حفظ %1$s؟</string>
