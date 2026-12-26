@@ -98,7 +98,25 @@ public final class NspJvmTest {
         System.out.println("ok " + n + " (refused)");
     }
 
+    // The script that goes into every page, run as it is: a browser window of its own ignores close()
+    private static void pageScript() throws Exception {
+        String test = """
+                const assert = require('node:assert/strict'), vm = require('node:vm');
+                for (const [code, reason] of [['close()', '4'], ['window.close()', '4'], ['nx.endApplet()', '0']]) {
+                    const calls = [];
+                    const w = {prompt: (...args) => { calls.push(args) }, close() {}, console, addEventListener() {},
+                               document: {querySelectorAll: () => [], addEventListener() {}}};
+                    w.window = w;
+                    vm.runInNewContext(process.argv[1], w);
+                    vm.runInNewContext('nx.other.name(1);' + code + ';close();nx.endApplet()', w);
+                    assert.deepEqual(calls, [['nx.end', reason]]);
+                }
+                """;
+        check(new ProcessBuilder("node", "-e", test, PageFiles.SHIM).inheritIO().start().waitFor() == 0, "a page ends itself once, with its reason");
+    }
+
     public static void main(String[] a) throws Exception {
+        if (a[0].equals("page-script")) { pageScript(); return; }
         if (a[0].equals("installed-update")) {
             File base = new File(a[1]), update = new File(a[2]), installed = new File(a[4]);
             Nsp.Built index;

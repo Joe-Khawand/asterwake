@@ -348,6 +348,10 @@ class Formats(fx.Base):
             self.assertEqual([k[0] for k in package.children(package.node('base'))], ['exefs', 'romfs'])
             self.assertIn('Pages (html)', said)
 
+    @unittest.skipUnless(shutil.which('node'), 'needs node to run the page script')
+    def test_a_page_ends_itself(self):
+        subprocess.run(self.java + ['page-script'], check=True)
+
     def test_a_page_as_it_is_shown(self):
         doc = '<!DOCTYPE html>\n<html lang="en">\n<head id="h"><title>é</title></head><body></body></html>'.encode()
         files = {'html-document/a.htdocs/index.html': doc, 'html-document/a.htdocs/css/x.css': b'css', 'html-document/common/y.css': b'shared', 'secret': b'no page'}
