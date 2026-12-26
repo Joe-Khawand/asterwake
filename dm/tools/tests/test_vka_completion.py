@@ -87,9 +87,43 @@ int main(void) {
         assert(!wait_done(f + 1, k == 2 ? 200000000 : 300000000, k == 3 ? VKA_WAIT_ALL : VKA_WAIT_SYNC)); t = ns() - t; assert(t < 450000000);
     }
     assert(logged == 1);
+    // The driver has fence b whole while the older a, parked before, is recorded: b is timed by the GPU alone
+    uint64_t a = vka_done() + 1, b = a + 1;
+    vka_tick_post(++V.tl_queued, b, NULL, 1, effect); vka_recording_fence = a; t = ns();
+    assert(vka_fence_queued() < b && !wait_done(b, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t < 450000000);
+    vka_recording_fence = 0; step(); assert(vka_fence_ended(b) && !vka_fence_ended(a) && logged == 1);
 }
 """
         self.run_fixture(code)
+
+    def test_replayed_sync_and_loss_after_submit(self):
+        exe = (VK / "vka_exec.c").read_text()
+        a = exe.index("case OP_FENCE_SYNC:   // inline"); sync = exe[a:exe.index("case OP_RENDER_COND:", a)]
+        a = exe.index("cpu_effects:"); lost = exe[a:exe.index("\n}", a)]
+        self.run_fixture(r"""
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+typedef struct { uint32_t magic, fenced; uint64_t fence; } sync_t;
+enum { OP_FENCE_SYNC = 1 };
+static uint64_t g_cur_fence, g_last_tick, posted; static int g_cb, cpu;
+static uint64_t vka_fence_last(void) { return 20; }
+static void abandon_recording(void) {}
+static void post_run(void *p, int n) {}
+static void vka_tick_post(uint64_t t, uint64_t f, void *p, int n, void (*fn)(void *, int)) { assert(f == 11 && fn == post_run); posted = t; }
+static void vka_fence_cpu(uint64_t f, void *p, int n, void (*fn)(void *, int)) { cpu++; }
+static void replay(sync_t *s) { const void *a = &s; switch (OP_FENCE_SYNC) { """ + sync + r""" } }
+static uint64_t loss(void) { uint64_t fence = 11, ends = 11; void *ops = 0; int n = 0; goto cpu_effects;
+""" + lost + r"""
+}
+int main(void) {
+    sync_t s = {0, 1, 11}; g_cur_fence = 10; replay(&s); assert(s.fence == 11);    // submission 11 fenced it while 10 was still to be replayed
+    s.fenced = 0; replay(&s); assert(!s.fenced);                                   // made anew by the game meanwhile
+    g_cur_fence = 0; replay(&s); assert(s.fenced && s.fence == 21);                // inline: the fence to come
+    g_last_tick = 7; assert(loss() == 11 && posted == 7 && !cpu);                  // submitted, then the device was lost: tick 7 is posted
+    g_last_tick = 0; assert(loss() == 11 && cpu == 1);
+}
+""")
 
     def test_recover(self):
         dev = (VK / "vka_dev.c").read_text()

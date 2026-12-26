@@ -1048,7 +1048,8 @@ static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   //
         uint64_t ns = (uint64_t)dl.tv_nsec + step; dl.tv_sec += (time_t)(ns / 1000000000ull); dl.tv_nsec = (long)(ns % 1000000000ull);
         while (!(ok = one ? vka_fence_ended(fence) : g_done >= fence)) if (pthread_cond_timedwait(&g_fcv, &g_fmu, &dl)) { ok = one ? vka_fence_ended(fence) : g_done >= fence; break; }
         uint64_t rec = late ? atomic_load(&vka_recording_fence) : 0;
-        left -= step; if (rec && rec <= fence) { more += limit - left; left = limit; }
+        left -= step;   // (work the driver has is timed by the GPU alone, whatever older parked submission is being recorded)
+        if (!ok && rec && rec <= fence && fence > g_sent && g_handed[fence % POST_RING] != fence && !vka_hung()) { more += limit - left; left = limit; }
     }
     pthread_mutex_unlock(&g_fmu);
     if (more >= limit) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("the game's wait for fence %llu had %.1f s more than its %.1f s: the replay was still recording the work", (unsigned long long)fence, more / 1e9, limit / 1e9); }
