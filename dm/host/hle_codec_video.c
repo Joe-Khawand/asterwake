@@ -674,7 +674,11 @@ static Result cv_dec_start(void *t) {
     { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) LOGQ(codec, "[codec] %s decoder %u started at %.1f s", k_cv_name[d->codec], d->id, dm_rel_s()); }
     pthread_mutex_lock(&d->mu);
     d->stopped = 0;
-    for (int i = 0; i < CV_BUFS; i++) if (d->buf[i].passed && d->buf[i].gen) { d->buf[i].passed = 0; d->buf[i].filled_gen = d->buf[i].gen - 1; }   // (cv_pass)
+    for (int i = 0; i < CV_BUFS; i++) if (d->buf[i].passed) {
+        d->buf[i].passed = 0;
+        if (d->buf[i].gen) d->buf[i].filled_gen = d->buf[i].gen - 1;
+        else d->buf[i].first = 1;   // cv_pass left the initial buffer pending. Rearming its event must not queue it twice.
+    }
     if (d->event && !d->input_ended && cv_load(d) < cv_ready_at(d)) hle_signal_system_event(d->event);
     cv_startup_call(d, "start", -1, 0);
     pthread_mutex_unlock(&d->mu);
