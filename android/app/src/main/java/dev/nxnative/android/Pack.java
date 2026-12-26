@@ -307,15 +307,26 @@ final class Pack {
         return null;
     }
 
+    /** Whether the pack's code is a 32-bit game's: the translator says so in the first line of its tables (arm32_xlate.c) */
+    static boolean is32Bit(File dir) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(new File(dir, "main.fixups.tsv")))) {
+            return "# ARCH\t32".equals(r.readLine());
+        } catch (IOException e) {
+            return false;   // no code there: other checks say so
+        }
+    }
+
     /**
      * What the game is known to start without, for the player: files its scan could not read, whose shaders the layer builds if the game hands them over, and shaders that could
-     * not be translated, which stay missing. null when nothing is known to be missing
+     * not be translated, which stay missing; and that a 32-bit game may not work. null when there is nothing to say
      */
     static String incomplete(File dir, String titleId) {
         Profile p = profileFor(dir, titleId);
         File lib = libraryOf(dir) != null ? libraryOf(dir) : playableLibrary(dir, titleId);
         int files = p == null ? 0 : p.unreadable, shaders = lib == null ? 0 : ShaderLibs.failed(lib);
-        return files + shaders == 0 ? null : (files == 0 ? "" : Words.s("prepare_incomplete_later", "The next app update reads the missing files again by itself and keeps the rest.") + " ") + Words.s("prepare_incomplete", "This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.", files, shaders);
+        String missing = files + shaders == 0 ? null : (files == 0 ? "" : Words.s("prepare_incomplete_later", "The next app update reads the missing files again by itself and keeps the rest.") + " ") + Words.s("prepare_incomplete", "This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.", files, shaders);
+        if (!is32Bit(dir)) return missing;
+        return Words.s("prepare_32bit", "This is a 32-bit game. Support for these is new and experimental: it may not start, look wrong or stop.") + (missing == null ? "" : " " + missing);
     }
 
     /** Whether the search left files of this game out: it plays, but is not called ready */

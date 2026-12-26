@@ -566,6 +566,10 @@ public final class GameListJvmTest {
         File lib = new File(pack.dir, "shaders/v-c0ffee000001/dmsh_vk.lib"), lost = new File(lib.getParentFile(), "failed.tsv");
         write(lib, library(tid, 2));
         check(Pack.libraryProblem(pack.dir, tid) != null && Pack.incomplete(pack.dir, tid) == null, "a library that lacks a shader of the scan with no word about it is refused");
+        File tables = new File(pack.dir, "main.fixups.tsv"); byte[] had = tables.isFile() ? Files.readAllBytes(tables.toPath()) : null;
+        write(tables, "# ARCH\t32\n# BUILD_ID\tab\n");
+        check(Pack.incomplete(pack.dir, tid).startsWith("This is a 32-bit game.") && !Pack.incomplete(pack.dir, tid).contains("Files not read"), "a 32-bit game says that it may not work");
+        if (had == null) tables.delete(); else Files.write(tables.toPath(), had);
         write(lost, "00000000000000bb\tps\ttranslation failed\tbad code\n");
         check(Pack.libraryProblem(pack.dir, tid) == null && Pack.incomplete(pack.dir, tid).contains("Files not read: 0") && Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 1"),
                 "one that says which shader did not build plays, and the player is told: " + Pack.libraryProblem(pack.dir, tid));

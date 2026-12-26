@@ -1547,6 +1547,7 @@
     <string name="prepare_generated_split_missing">Penyiapan versi ini belum lengkap. Siapkan game lagi.</string>
     <string name="prepare_imported_changed">File game berubah. Tambahkan lagi.</string>
     <string name="prepare_imported_incomplete_shader_scan">Pemindaian tidak menyediakan input shader lengkap.</string>
+    <string name="prepare_32bit">Ini adalah game 32-bit. Dukungannya masih baru dan eksperimental: game mungkin tidak dapat dimulai, tampil salah, atau berhenti.</string>
     <string name="prepare_incomplete">Game ini dimulai dalam keadaan tidak lengkap. File yang tidak terbaca: %1$d (shader-nya masih bisa dibuat saat Anda bermain). Shader yang tidak diterjemahkan: %2$d (tetap hilang sampai aplikasi diperbarui). Sebagian gambar mungkin hilang.</string>
     <string name="prepare_incomplete_later">Pembaruan aplikasi berikutnya membaca lagi file yang belum terbaca secara otomatis dan mempertahankan sisanya.</string>
     <string name="prepare_gpu">Menyiapkan GPU</string>

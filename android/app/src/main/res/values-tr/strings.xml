@@ -1525,6 +1525,7 @@
     <string name="prepare_gpu_failed">İsteğe bağlı GPU hazırlığı tamamlanmadı. Şimdi oynayabilir veya yeniden deneyebilirsiniz.</string>
     <string name="prepare_imported_changed">Oyunun dosyası değişti. Yeniden ekle.</string>
     <string name="prepare_imported_incomplete_shader_scan">Tarama, gölgelendirici girdilerinin tümünü yayımlamadı.</string>
+    <string name="prepare_32bit">Bu 32 bitlik bir oyun. Bu oyunların desteği yeni ve deneyseldir: oyun başlamayabilir, hatalı görünebilir veya durabilir.</string>
     <string name="prepare_incomplete">Bu oyun eksik başlıyor. Okunamayan dosyalar: %1$d (gölgelendiricileri siz oynarken yine de oluşturulabilir). Çevrilemeyen gölgelendiriciler: %2$d (uygulama güncellenene kadar eksik kalır). Görüntünün bazı bölümleri eksik olabilir.</string>
     <string name="prepare_incomplete_later">Bir sonraki uygulama güncellemesi eksik dosyaları kendiliğinden yeniden okur ve kalanını korur.</string>
     <string name="compute_cache_report">Kareler işlenirken oluşturulan hesaplama hatları · %1$s önbellek isabeti · %2$s önbellek ıskalaması · %3$s bilinmeyen sonuç · %4$s görüntü çeşidi · %5$s ms oluşturma süresi · %6$s başarısız</string>

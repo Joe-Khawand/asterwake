@@ -1547,6 +1547,7 @@
     <string name="prepare_generated_split_missing">このバージョンの準備が完了していません。もう一度準備してください。</string>
     <string name="prepare_imported_changed">ゲームのファイルが変わりました。もう一度追加してください。</string>
     <string name="prepare_imported_incomplete_shader_scan">スキャンでシェーダーの入力データがすべて出力されませんでした。</string>
+    <string name="prepare_32bit">これは32ビットのゲームです。対応は新しく実験的なもので、起動しない、表示が乱れる、または停止する場合があります。</string>
     <string name="prepare_incomplete">このゲームは不完全な状態で起動します。読み取れなかったファイル：%1$d（そのシェーダーはプレイ中に作成される場合があります）。変換できなかったシェーダー：%2$d（アプリが更新されるまで欠けたままです）。画面の一部が表示されないことがあります。</string>
     <string name="prepare_incomplete_later">次のアプリ更新で、不足しているファイルが自動的に読み直され、残りはそのまま使われます。</string>
     <string name="prepare_gpu">GPUを準備中</string>

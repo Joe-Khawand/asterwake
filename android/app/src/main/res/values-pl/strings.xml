@@ -1541,6 +1541,7 @@
     <string name="prepare_gpu_failed">Nie udało się ukończyć opcjonalnego przygotowania GPU. Możesz już grać lub spróbować ponownie.</string>
     <string name="prepare_imported_changed">Plik gry się zmienił. Dodaj go ponownie.</string>
     <string name="prepare_imported_incomplete_shader_scan">Skanowanie nie udostępniło kompletnych danych wejściowych shaderów.</string>
+    <string name="prepare_32bit">To gra 32-bitowa. Obsługa takich gier jest nowa i eksperymentalna: gra może się nie uruchomić, wyglądać nieprawidłowo lub się zatrzymać.</string>
     <string name="prepare_incomplete">Ta gra uruchamia się niekompletna. Nieodczytane pliki: %1$d (ich shadery mogą jeszcze powstać podczas gry). Nieprzetłumaczone shadery: %2$d (będzie ich brakować do aktualizacji aplikacji). Może brakować części obrazu.</string>
     <string name="prepare_incomplete_later">Następna aktualizacja aplikacji sama ponownie odczyta brakujące pliki i zachowa resztę.</string>
     <string name="compute_cache_report">Potoki obliczeniowe utworzone podczas renderowania klatek · %1$s trafień w pamięci podręcznej · %2$s chybień · %3$s nieznanych wyników · %4$s wariantów obrazu · %5$s ms tworzenia · %6$s nieudanych prób</string>

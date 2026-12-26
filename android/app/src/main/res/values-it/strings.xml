@@ -1533,6 +1533,7 @@
     <string name="prepare_gpu_failed">La preparazione facoltativa della GPU non è stata completata. Puoi giocare ora o riprovare.</string>
     <string name="prepare_imported_changed">Il file del gioco è cambiato. Aggiungilo di nuovo.</string>
     <string name="prepare_imported_incomplete_shader_scan">La scansione non ha pubblicato tutti i dati di input degli shader.</string>
+    <string name="prepare_32bit">Questo è un gioco a 32 bit. Il supporto è nuovo e sperimentale: potrebbe non avviarsi, apparire in modo errato o chiudersi.</string>
     <string name="prepare_incomplete">Questo gioco si avvia incompleto. File non letti: %1$d (i loro shader possono ancora essere creati mentre giochi). Shader non tradotti: %2$d (mancheranno fino a un aggiornamento dell\'app). Alcune parti dell\'immagine potrebbero mancare.</string>
     <string name="prepare_incomplete_later">Il prossimo aggiornamento dell’app rilegge da solo i file mancanti e conserva il resto.</string>
     <string name="compute_cache_report">Pipeline di calcolo create durante il rendering dei fotogrammi · %1$s corrispondenze nella cache · %2$s mancate corrispondenze · %3$s risultati sconosciuti · %4$s varianti immagine · %5$s ms di creazione · %6$s errori di creazione</string>
