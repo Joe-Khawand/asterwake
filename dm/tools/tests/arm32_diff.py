@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Compare arm32_xlate's code with an independent ARM model (Unicorn) on random instructions.
+
+Needs unicorn and capstone, so it is run by hand and is not part of the unit tests:
+  python3 dm/tools/tests/arm32_diff.py [--cases 20000] [--seed 1] [--special] [--list missing.tsv]
+Prints, per instruction name: agreed, different, no rule (the translator falls back) and faults, with one example each.
+--special fills the vector registers with zeros, denormals, infinities and NaNs too.
+"""
+import argparse, collections, ctypes, pathlib, random, struct, subprocess, sys, tempfile
+
+import capstone
+import unicorn as uc
+from unicorn import arm_const as ua
+
+REPO = pathlib.Path(__file__).resolve().parents[3]
+TEXT, DATA, SIZE, WINDOW = 0x00400000, 0x20000000, 0x00100000, 0x4000
+SENTINEL = 0x08FFFFFC
+LDR_PC = 0xE51FF004  # ldr pc, [pc, #-4]: leaves r14 to the tested instruction
+SKIP = ('b', 'bl', 'blx', 'bx', 'bxj', 'svc', 'udf', 'bkpt', 'hvc', 'smc', 'hlt', 'cps', 'cpsie', 'cpsid', 'rfe', 'srs', 'setend', 'mcr', 'mrc', 'mcrr', 'mrrc',
+        'mcr2', 'mrc2', 'mcrr2', 'mrrc2', 'cdp', 'cdp2', 'ldc', 'stc', 'ldc2', 'stc2', 'ldcl', 'stcl', 'ldc2l', 'stc2l', 'eret', 'mrs', 'msr', 'vmrs', 'vmsr',
+        'ldrex', 'ldrexb', 'ldrexh', 'ldrexd', 'strex', 'strexb', 'strexh', 'strexd', 'ldaex', 'ldaexb', 'ldaexh', 'ldaexd', 'stlex', 'stlexb', 'stlexh', 'stlexd',
+        'wfe', 'wfi', 'sev', 'sevl', 'yield', 'hint', 'dbg', 'esb', 'csdb')
+CONDS = ('eq', 'ne', 'hs', 'lo', 'mi', 'pl', 'vs', 'vc', 'hi', 'ls', 'ge', 'lt', 'gt', 'le')
+
+
+class Ctx(ctypes.Structure):   # dm/host/arm32.h arm32_ctx_t
+    _fields_ = [('r', ctypes.c_uint32 * 16), ('nzcv', ctypes.c_uint32), ('q_ge', ctypes.c_uint32), ('fpscr_nzcv', ctypes.c_uint32), ('fpscr', ctypes.c_uint32),
+                ('tls32', ctypes.c_uint32), ('tpidrurw', ctypes.c_uint32), ('pad0', ctypes.c_uint32 * 2), ('v', ctypes.c_uint8 * 256), ('ptrs', ctypes.c_uint64 * 8)]
+
+
+def build(tmp):
+    subprocess.run(['clang', '-O2', '-w', '-I', REPO / 'dm/host', '-o', tmp / 'xlate', REPO / 'dm/tools/arm32_xlate.c'], check=True)
+    subprocess.run(['clang', '-O1', '-w', '-shared', '-o', tmp / 'run.dylib', REPO / 'dm/host/tests/arm32_diff.c', REPO / 'dm/host/arm32_entry.S'], check=True)
+    lib = ctypes.CDLL(str(tmp / 'run.dylib'))
+    lib.diff_init.restype = ctypes.c_void_p
+    lib.diff_load.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p]
+    lib.diff_run.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    return lib
+
+
+def words(rng, md, plain):   # random words that decode to a plain instruction which does not write PC
+    while True:
+        cond = 0xF if not plain and rng.random() < .3 else 0xE if rng.random() < .75 else rng.randrange(14)
+        w = cond << 28 | rng.getrandbits(28)
+        if not plain and rng.random() < .35: w = w & 0xF0FFFFFF | 0x0E000000 if cond != 0xF else 0xF2000000 | w & 0x01FFFFFF   # floating point and vectors
+        ins = next(md.disasm(struct.pack('<I', w), 0), None)
+        if ins is None: continue
+        name = ins.mnemonic.split('.')[0]
+        if plain and name[0] == 'v': continue
+        if name.startswith('st') and '[pc' in ins.op_str: continue  # would overwrite the code under test
+        if name in SKIP or any(name == s + c for s in SKIP for c in CONDS): continue
+        if ins.op_str.startswith('pc') or 'pc' in ins.op_str.replace('[pc', '') or name.startswith(('ldm', 'stm', 'pop', 'push')) and w >> 15 & 1: continue
+        yield w, ins.mnemonic, ins.op_str
+
+
+def state(rng, special):
+    r = [DATA + WINDOW // 2 + (rng.getrandbits(7) << 4) if (k := rng.random()) < .5 else rng.randrange(64) if k < .75 else rng.getrandbits(32) if k < .95
+         else rng.choice((0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF)) for _ in range(15)]
+    r[13] = DATA + WINDOW // 2
+    odd = (0, 0x80000000, 1, 0x807FFFFF, 0x7F800000, 0xFF800000, 0x7FC00000, 0x7F800001, 0xFFC12345)
+    v = b''
+    for _ in range(16):
+        kind = rng.randrange(4 + 2 * special)
+        if kind == 0: v += rng.randbytes(16) if special else bytes(b & 0x3F for b in rng.randbytes(16))
+        elif kind == 1: v += struct.pack('<4f', *(rng.uniform(-1000, 1000) for _ in range(4)))
+        elif kind == 2: v += struct.pack('<2d', *(rng.uniform(-1000, 1000) for _ in range(2)))
+        elif kind == 3: v += struct.pack('<4i', *(rng.randrange(-40, 40) if not special else rng.getrandbits(31) for _ in range(4))) if special else struct.pack('<4f', *(float(rng.randrange(-8, 8)) + .5 for _ in range(4)))
+        else: v += struct.pack('<4I', *(rng.choice(odd) for _ in range(4)))
+    return r, rng.getrandbits(4) << 28, rng.getrandbits(4) << 16, v
+
+
+def model():
+    m = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_ARM)
+    m.ctl_set_cpu_model(ua.UC_CPU_ARM_MAX)
+    m.mem_map(TEXT, SIZE); m.mem_map(DATA, SIZE)
+    m.reg_write(ua.UC_ARM_REG_C1_C0_2, 0xF << 20)
+    m.reg_write(ua.UC_ARM_REG_FPEXC, 1 << 30)
+    return m
+
+
+REGS = [getattr(ua, f'UC_ARM_REG_R{i}') for i in range(13)] + [ua.UC_ARM_REG_SP, ua.UC_ARM_REG_LR]
+QREGS = [getattr(ua, f'UC_ARM_REG_Q{i}') for i in range(16)]
+
+
+def reference(m, pc, st, mem):
+    r, nzcv, ge, v = st
+    m.mem_write(DATA, mem)
+    m.reg_write_batch([(ua.UC_ARM_REG_CPSR, nzcv | ge | 0x10), (ua.UC_ARM_REG_FPSCR, 0)] + [(k, x) for k, x in zip(REGS, r[:14] + [SENTINEL])])  # mode first: r13 and r14 depend on it
+    for i, q in enumerate(QREGS): m.reg_write(q, int.from_bytes(v[16 * i:16 * i + 16], 'little'))
+    try: m.emu_start(pc, pc + 4, count=1)
+    except uc.UcError: return None
+    if m.reg_read(ua.UC_ARM_REG_PC) != pc + 4: return None
+    cpsr = m.reg_read(ua.UC_ARM_REG_CPSR)
+    return ([m.reg_read(k) for k in REGS], cpsr & 0xF0000000, cpsr & 0x080F0000, m.reg_read(ua.UC_ARM_REG_FPSCR) & 0xF0000000,
+            b''.join(m.reg_read(q).to_bytes(16, 'little') for q in QREGS), bytes(m.mem_read(DATA, WINDOW)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--cases', type=int, default=20000); ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--special', action='store_true'); ap.add_argument('--list'); ap.add_argument('--plain', action='store_true', help='no vector instructions')
+    a = ap.parse_args()
+    rng = random.Random(a.seed)
+    md = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_ARM | capstone.CS_MODE_V8)
+    tmpdir = tempfile.TemporaryDirectory(); tmp = pathlib.Path(tmpdir.name)
+    lib, m = build(tmp), model()
+    base = lib.diff_init(TEXT, DATA, SIZE)
+    if not base: sys.exit('arm32_diff: no 4 GiB window')
+    tally = collections.defaultdict(collections.Counter); example = {}
+    gen = words(rng, md, a.plain); done = 0
+    while done < a.cases:
+        batch = [next(gen) for _ in range(min(a.cases - done, 4096))]; done += len(batch)
+        text = b''.join(struct.pack('<III', w, LDR_PC, SENTINEL) for w, _, _ in batch) + bytes(0x2000)
+        (tmp / 'in').write_bytes(text)
+        subprocess.run([tmp / 'xlate', '--raw', tmp / 'in', tmp / 'tr', tmp / 'idx'], check=True, stderr=subprocess.DEVNULL)
+        code, idx = (tmp / 'tr').read_bytes(), (tmp / 'idx').read_bytes()
+        off = ctypes.create_string_buffer(idx[16:], len(idx) - 16)
+        ctypes.memmove(base + TEXT, text, len(text)); m.mem_write(TEXT, text)
+        m.ctl_remove_cache(TEXT, TEXT + SIZE)
+        if lib.diff_load(TEXT, len(text), code, len(code), off): sys.exit('arm32_diff: cannot map the translated code')
+        for i, (w, name, ops) in enumerate(batch):
+            pc, mem, st = TEXT + 12 * i, rng.randbytes(WINDOW), state(rng, a.special)
+            want = reference(m, pc, st, mem)
+            if want is None: continue
+            ctypes.memmove(base + DATA, mem, WINDOW)
+            c = Ctx(); c.r[:15] = st[0]; c.nzcv, c.q_ge = st[1], st[2]; c.v[:] = st[3]
+            rc = lib.diff_run(ctypes.byref(c), pc)
+            got = (list(c.r[:15]), c.nzcv & 0xF0000000, c.q_ge & 0x080F0000, c.fpscr_nzcv & 0xF0000000, bytes(c.v), ctypes.string_at(base + DATA, WINDOW))
+            kind = 'no rule' if rc == -1 else 'fault' if rc else 'agreed' if got == want else 'different'
+            tally[name][kind] += 1
+            if kind != 'agreed' and (name, kind) not in example:
+                what = '' if rc else ' '.join(n for n, g, t in zip(('registers', 'flags', 'q/ge', 'fpscr', 'vectors', 'memory'), got, want) if g != t)
+                detail = '' if rc else ' '.join(f'{g:x}/{t:x}' for n, g, t in zip(range(4), got, want) if n and g != t) + ' '.join(f' r{j}={g:x}/{t:x}' for j, (g, t) in enumerate(zip(got[0], want[0])) if g != t)
+                example[name, kind] = f'{w:08x}  {name} {ops}  {what or rc}  {detail}'
+    total = collections.Counter()
+    for t in tally.values(): total.update(t)
+    print(dict(total))
+    rows = [(name, kind, n, example[name, kind]) for name, t in sorted(tally.items()) for kind, n in t.items() if kind != 'agreed']
+    if a.list: pathlib.Path(a.list).write_text(''.join(f'{n}\t{k}\t{c}\t{e}\n' for n, k, c, e in rows))
+    for n, k, c, e in (rows if not a.list else []): print(f'{k:10} {c:5} of {sum(tally[n].values()):5}  {e}')
+    return 1 if total['different'] or total['fault'] or total['no rule'] else 0
+
+
+if __name__ == '__main__': sys.exit(main())

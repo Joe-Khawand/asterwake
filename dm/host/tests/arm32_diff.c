@@ -1,0 +1,62 @@
+// Runs translated ARM32 code for dm/tools/tests/arm32_diff.py: one instruction per case, each followed by "bx lr". A case that faults is reported, not fatal.
+#include <setjmp.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <libkern/OSCacheControl.h>
+#define DM_ARM32_IMPL
+#include "../arm32.h"
+
+uint8_t *g_guest32_base;
+arm32_mod_desc_t *g_arm32_mod_dir[65536];
+static arm32_mod_desc_t g_desc;
+static uint32_t g_fallback;
+static sigjmp_buf g_back;
+
+void *arm32_resolve_slow(arm32_ctx_t *ctx) { (void)ctx; siglongjmp(g_back, 1000); }
+void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *ctx) { (void)slot; (void)ctx; }
+void arm32_svc_dispatch(uint32_t imm, arm32_ctx_t *ctx) { (void)imm; (void)ctx; }
+uint32_t arm32_fallback_insn(uint32_t pc, uint32_t word, arm32_ctx_t *ctx) { (void)pc; (void)word; (void)ctx; g_fallback = 1; return 0; }
+uint64_t arm32_read_cntpct(void) { return 0; }
+static uint32_t g_word; static int g_nsig;
+static void on_signal(int sig) {
+    if (g_nsig++) { fprintf(stderr, "arm32_diff: %08x broke the test program itself\n", g_word); _exit(3); }   // it wrote over the host's stack
+    siglongjmp(g_back, sig);
+}
+
+uint8_t *diff_init(uint32_t text, uint32_t data, uint32_t size) {
+    g_guest32_base = mmap(NULL, 0x100010000ull, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (g_guest32_base == MAP_FAILED || mprotect(g_guest32_base + text, size, PROT_READ | PROT_WRITE) || mprotect(g_guest32_base + data, size, PROT_READ | PROT_WRITE)) return NULL;
+    struct sigaction sa = {.sa_handler = on_signal, .sa_flags = SA_NODEFER};
+    sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0); sigaction(SIGILL, &sa, 0); sigaction(SIGTRAP, &sa, 0);
+    return g_guest32_base;
+}
+int diff_load(uint32_t text, uint32_t size, const uint8_t *code, size_t len, const uint32_t *off) {
+    static uint8_t *map; static size_t mapped;
+    if (map) munmap(map, mapped);
+    mapped = len + 0x4000;
+    map = mmap(NULL, mapped, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (map == MAP_FAILED) { map = NULL; return -1; }
+    *(uint32_t *)map = text;
+    memcpy(map + 0x4000, code, len);
+    if (mprotect(map, mapped, PROT_READ | PROT_EXEC)) return -1;
+    sys_icache_invalidate(map + 0x4000, len);
+    g_desc = (arm32_mod_desc_t){.guest_base = text, .text_size = size, .tr_base = map + 0x4000, .tr_off = off, .name = "diff", .image_size = size};
+    for (uint32_t p = text >> 16; p <= (text + size - 1) >> 16; p++) g_arm32_mod_dir[p] = &g_desc;
+    return 0;
+}
+// 0 = ran, -1 = the translator has no rule for the word, 1000 = left the test code, else the signal
+int diff_run(arm32_ctx_t *ctx, uint32_t pc) {
+    ctx->svc_tramp = (void *)arm32_svc_trampoline; ctx->fallback_tramp = (void *)arm32_fallback_trampoline;
+    ctx->cntpct_tramp = (void *)arm32_cntpct_trampoline; ctx->hle_tramp = (void *)arm32_hle_trampoline;
+    ctx->mod_dir = g_arm32_mod_dir; ctx->guest_base = g_guest32_base; ctx->host_sp_save = 0;
+    ctx->r[14] = ARM32_RETURN_SENTINEL;
+    g_fallback = 0; g_nsig = 0; g_word = *(uint32_t *)(g_guest32_base + pc);
+    int rc = sigsetjmp(g_back, 1);
+    if (rc) return rc;
+    arm32_enter(ctx, pc);
+    return g_fallback ? -1 : 0;
+}
