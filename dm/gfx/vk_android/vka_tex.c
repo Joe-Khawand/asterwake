@@ -257,6 +257,7 @@ static void made_log(void) {
     pthread_mutex_unlock(&g_made_mu);
 }
 static vksoft_set g_soft_hard; static uint64_t g_soft_n, g_soft_bytes, g_soft_made, g_soft_whole;   // (under g_tmu) soft textures ("Soft textures" below): live, the storage bytes left out, made, made whole
+static int g_ahead_probe;   // (under g_tmu) img_create_ makes no image: it notes the memory the image will need (big_ahead_probe)
 static int g_imkind;   // (under g_tmu) the image img_create_ makes holds the GPU's own content (ST_ZERO, or a remade GPU-written one): vka_imgmem.c "Two block lists"
 VkResult vka_imem_bind_kind(VkImage img, uint32_t type, const VkMemoryRequirements *mr, int kind, vka_imem *m);   // (vka_imgmem.c)
 static int g_zwant;   // (under g_tmu) img_create_ may make a zero-shared image: vka_tex_get's new image whose content is ST_ZERO ("Zero-shared images" below)
@@ -1121,6 +1122,10 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     if (r) { VRED("texture serial %llu %ux%ux%u format %#x (VkFormat %d) levels %u layers %u samples %u: vkCreateImage %d", (unsigned long long)t->serial, im->w, im->h, im->depth, d->format, f->vk, im->levels, im->layers, im->samples, r); free(im); return NULL; }
     if (!zb) vk.vkGetImageMemoryRequirements(V.dev, im->img, &mr);
     uint32_t mt = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0); if (mt == UINT32_MAX) mt = vka_mem_type(mr.memoryTypeBits, 0, 0);
+    if (g_ahead_probe) {   // (only the memory it will need is asked: big_ahead_probe)
+        if (mt != UINT32_MAX) vka_imem_ahead_want(t->serial, im->img, mt, &mr);
+        vk.vkDestroyImage(V.dev, im->img, NULL); free(im); return NULL;
+    }
     if (res) {   // no memory of its own: tiles bound as the page table maps them (vks_tile), the rest now (vks_new)
         int ok = mt != UINT32_MAX && mr.alignment && 0x10000 % mr.alignment == 0;
         if (ok && (mr.size > res_max || !vks_va_take(mr.size))) {
@@ -4884,7 +4889,49 @@ static int tex_obj_holds(uintptr_t obj, uint64_t serial) {   // read through the
     tex_t seen; dm_guest_read_mapped(&seen, obj, sizeof seen);
     return seen.magic == MAGIC('T', 'E', 'X', 0) && seen.serial == serial;
 }
-void mtl_tex_init(const tex_t *t) { if (!t || !t->serial) return; pthread_mutex_lock(&g_tmu); vto_own(&g_tex_own, t->serial, t); pthread_mutex_unlock(&g_tmu); }
+// ---------- Memory of very large textures ahead (DM_VK_BIG_AHEAD; vka_imgmem.c) ----------
+// The game's thread only notes the new texture. The helper (vk-bigmem) finds out what memory its image will need, as the first draw does, and asks for it. Left to the first draw: textures
+// the GPU draws (COMPRESSIBLE; most share zeroed memory), linear and video ones, sparse ones whose image starts at a level only the first draw knows or that has a residency image
+enum { BIG_AHEAD_Q = 32, BIG_AHEAD_MIN_MB = 64 };
+static tex_t g_baq[BIG_AHEAD_Q]; static int g_baqn, g_baup; static pthread_mutex_t g_baqmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_baqcv = PTHREAD_COND_INITIALIZER;
+static void big_ahead_probe(const tex_t *t) {
+    vka_fmt f; int k;
+    if (!vka_fmt_of(t->d.format, &f)) return;
+    pthread_mutex_lock(&g_tmu);
+    int is3d = t->d.target == NVN_TEXTURE_TARGET_3D;
+    if (g_tex_own.klen && nvn_hm_get(&g_tex_own, &t->serial) && !live_first(t->mem, &k) && !soft_want(t, &f, ST_TRACK) && (is3d || (!sparse_sampled(t, &f) && !res_candidate(t, &f, 0)))) {
+        g_ahead_probe = 1; img_create_(t, &f, 0, 0, NULL, NULL); g_ahead_probe = 0;
+    }
+    pthread_mutex_unlock(&g_tmu);
+}
+static void *big_ahead_main(void *a) {
+    (void)a; pthread_setname_np(pthread_self(), "vk-bigmem");
+    for (int left = 0;;) {
+        tex_t q[BIG_AHEAD_Q]; int n;
+        pthread_mutex_lock(&g_baqmu);
+        if (!g_baqn && left) { struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_sec += 5; pthread_cond_timedwait(&g_baqcv, &g_baqmu, &ts); }
+        else while (!g_baqn) pthread_cond_wait(&g_baqcv, &g_baqmu);
+        n = g_baqn; memcpy(q, g_baq, (size_t)n * sizeof *q); g_baqn = 0;
+        pthread_mutex_unlock(&g_baqmu);
+        for (int i = 0; i < n; i++) big_ahead_probe(&q[i]);
+        while (vka_imem_ahead_make()) {}
+        left = vka_imem_ahead_age();
+    }
+    return NULL;
+}
+static void big_ahead_ask(const tex_t *t) {
+    if (t->L.size < (uint64_t)BIG_AHEAD_MIN_MB << 20 || !t->mem || !VKA_ENV("DM_VK_BIG_AHEAD", 0) || VKA_ENV("DM_VK_RAM_SAVER", 0) > 0 || t->d.samples > 1 ||
+        (t->d.flags & (NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_DISPLAY | NVN_TEXTURE_FLAGS_VIDEO_DECODE | NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET))) return;
+    pthread_mutex_lock(&g_baqmu);
+    if (!g_baup) { pthread_t th; g_baup = pthread_create(&th, NULL, big_ahead_main, NULL) ? -1 : 1; if (g_baup > 0) pthread_detach(th); else VRED("the thread for large textures' memory did not start: their first draw asks for it"); }
+    if (g_baup > 0 && g_baqn < BIG_AHEAD_Q) { g_baq[g_baqn++] = *t; pthread_cond_signal(&g_baqcv); }
+    pthread_mutex_unlock(&g_baqmu);
+}
+void mtl_tex_init(const tex_t *t) {
+    if (!t || !t->serial) return;
+    pthread_mutex_lock(&g_tmu); vto_own(&g_tex_own, t->serial, t); pthread_mutex_unlock(&g_tmu);
+    big_ahead_ask(t);
+}
 static void tex_release(tex_t *t);
 void mtl_tex_release(tex_t *t) { int l = vka_later_lock(t->serial); tex_release(t); if (l) vka_later_unlock(); }
 static void tex_release(tex_t *t) {
@@ -4900,6 +4947,7 @@ static void tex_release(tex_t *t) {
     cpuw_take(t->serial, 0);
     if (im) { g_park_ok = 1; unref_locked(im); g_park_ok = 0; }   // (DM_VK_IMG_PARK: the image may wait for a texture object of the same storage and shape)
     pthread_mutex_unlock(&g_tmu);
+    if (!im && t->L.size >= (uint64_t)BIG_AHEAD_MIN_MB << 20) vka_imem_ahead_gone(t->serial);   // (never drawn; after g_tmu: an ask still to be looked at finds no owner)
 }
 // Linear textures the GPU wrote in this submission. Metal makes a linear texture on the pool buffer, so what the GPU renders there is in guest memory for the CPU to read
 // (agl reads small linear render targets back on the CPU, such as a 1x1 R16F one in Donkey Kong Bananza's level); here the image is copied back into the storage
