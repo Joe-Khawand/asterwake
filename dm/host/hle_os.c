@@ -94,12 +94,14 @@ static pthread_mutex_t g_gfz_mu = PTHREAD_MUTEX_INITIALIZER; static unsigned g_g
 // the other reasons
 enum { GFZ_WAIT_MASK = (1u << 1) | (1u << 3) };
 static pthread_cond_t g_gfz_cv = PTHREAD_COND_INITIALIZER; static _Atomic int g_gfz_wait;
-void guest_clock_read_wait(void) {
-    if (!atomic_load(&g_gfz_wait) || atomic_load(&dm_host_work)) return;
+// Keep the lock and host-work check off the usual counter read, including ARM32's MRRC.
+static __attribute__((noinline)) void clock_read_block(void) {
+    if (atomic_load(&dm_host_work)) return;
     pthread_mutex_lock(&g_gfz_mu);
     while (g_gfz_reasons & GFZ_WAIT_MASK) pthread_cond_wait(&g_gfz_cv, &g_gfz_mu);
     pthread_mutex_unlock(&g_gfz_mu);
 }
+void guest_clock_read_wait(void) { if (atomic_load(&g_gfz_wait)) clock_read_block(); }
 void guest_clock_freeze_for(int reason, int on) {
     pthread_mutex_lock(&g_gfz_mu);
     if (on) g_gfz_reasons |= 1u << reason; else g_gfz_reasons &= ~(1u << reason);

@@ -241,6 +241,7 @@ void arm32_svc_dispatch(uint32_t num, arm32_ctx_t *ctx) {
     __asm__ volatile("mrs %0, fpsr\n\tmrs %1, fpcr" : "=r"(r[97]), "=r"(r[98]));
 #endif
     thr_svc_enter(r, ctx->r[15]);
+    if (__builtin_expect(dm_guest_suspended(), 0)) dm_guest_suspend_wait();
     dispatch(num, ctx, r);
     thr_svc_leave();
 }
