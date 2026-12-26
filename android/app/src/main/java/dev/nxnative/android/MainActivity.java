@@ -2084,7 +2084,7 @@ public final class MainActivity extends Activity {
     private Job pausedUpdate(Game g) {
         File f = updateOf(g) == null ? new File(g.gameDir) : updateOf(g);
         try {
-            Job j = stoppedJob(f, Edition.preparesFirst(this, f) ? DumpLayout.programId(f, 1) : g.titleId);   // the job is named after the version that is prepared (Ondevice.picked)
+            Job j = stoppedJob(f, Edition.wouldPrepareFirst(this, f) ? DumpLayout.programId(f, 1) : g.titleId);   // the job is named after the version that is prepared (Ondevice.picked)
             return j != null && (j.gpuUserPaused() || "paused".equals(j.state()) && "user".equals(j.reason())) ? j : null;
         } catch (IOException e) { return null; }   // (the card's check says what is wrong with the file)
     }

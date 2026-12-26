@@ -96,14 +96,19 @@ final class Edition {
      * choice, so Play has nothing to ask; later the Switch version's pack goes on being prepared where the player has one. Reads the file: off the main thread
      */
     static boolean preparesFirst(Context c, File game) {
+        if (!wouldPrepareFirst(c, game)) return false;
+        try { String app = Pack.titleIdOf(game); if (!chosen(c, app)) set(c, app, true); } catch (IOException e) { return false; }
+        return true;
+    }
+
+    /** preparesFirst for a look at the game (Home): it makes no choice, so Play still asks */
+    static boolean wouldPrepareFirst(Context c, File game) {
         String p1 = program1(game);
         if (p1 == null || Profile.curated(p1) != null || !Profile.canGenerate(p1)) return false;
         String app;
         try { app = Pack.titleIdOf(game); } catch (IOException e) { return false; }   // DumpCheck says what is wrong
         if (!app.equals(playable(game))) return false;
-        if (chosen(c, app)) return on(c, app) && Folders.packFor(c, game, app) == null;
-        set(c, app, true);
-        return true;
+        return !chosen(c, app) || on(c, app) && Folders.packFor(c, game, app) == null;
     }
 
     private static String playable(File game) { try { return Pack.playableIdOf(game); } catch (IOException e) { return null; } }

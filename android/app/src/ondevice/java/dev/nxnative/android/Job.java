@@ -140,6 +140,10 @@ final class Job {
         }
     }
 
+    static boolean unfinished(File f) {
+        try { return f.isFile() && !"done".equals(read(f).state()); } catch (IOException e) { return false; }
+    }
+
     static Job read(File f) throws IOException {
         try {
             JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
@@ -1044,6 +1048,11 @@ final class Job {
             receipt.failWrite(out);
             android.util.Log.e("nxpack", "Could not record finished Prepare", e);
         }
+    }
+
+    static boolean completedAway(Context c, File receipt) throws IOException {
+        String[] entry = new String(Files.readAllBytes(receipt.toPath()), StandardCharsets.UTF_8).split("\n", 2);
+        return entry.length == 2 && entry[1].startsWith("/") && !new File(entry[1]).isFile() && AppStorage.away(c, new File(entry[1]));
     }
 
     static Job readCompleted(File receipt) throws IOException {

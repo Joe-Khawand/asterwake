@@ -1083,9 +1083,10 @@ public final class PackService extends Service {
     private String step(Job j, int i) throws IOException {
         String s = Job.STEPS[i];
         if (s.equals("identify")) {
-            if (j.tryAnyway() && !Profile.anywayHolds(j.titleId())) j.tryAnyway(false);   // (the card then offers it again, with the question)
-            DumpCheck.Result r = DumpCheck.check(j.dump(), false, j.tryAnyway(), j.program());
+            boolean any = j.tryAnyway() && Profile.anywayHolds(j.titleId());   // (for shader files that can't be read it holds in any case)
+            DumpCheck.Result r = DumpCheck.check(j.dump(), false, any, j.program());
             if (!r.ok()) {
+                if (!any) j.tryAnyway(false);   // the card then offers it again, with the question
                 failure = new PrepareText.Failure(r.error, r.detail, r.otherBuild ? PrepareText.FIX_ANYWAY : PrepareText.FIX_RETRY);
                 return r.error;
             }
