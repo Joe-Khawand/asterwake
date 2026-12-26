@@ -497,6 +497,7 @@ public final class GameListJvmTest {
         check(marker.delete(), "the choice is in its file");
         f = DumpLayout.find(mixed);
         check(f.error == null && f.version == 917504 && f.build == 917504 && f.profile.generated && f.buildIds.get("main").startsWith(id(12)), "a new game's newest version is taken, not the older one the profile lists: " + f.error);
+        check(Profile.GENERAL.stream().allMatch(Profile::canGenerate), "every game of the list is a title the generic host takes: " + Profile.GENERAL);
         // the choice at the start of a process: a Switch 2 Edition's program always, a game registered without a profile before the app had one, no other
         String p1 = "0400000000CA0001";
         Profile.owned = id -> id.equals(p1);
