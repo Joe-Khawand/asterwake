@@ -753,7 +753,8 @@ final class GroupsHome extends FrameLayout {
         i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }
 
-    static String percent(float part) { return NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
+    /** "…" below 0: how much there is to do is not known yet */
+    static String percent(float part) { return part < 0 ? "…" : NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
 
     private String line(Item i) {
         if (i.ti == null) return after(a, i.id.substring("queue".length()), false, false);
@@ -789,7 +790,7 @@ final class GroupsHome extends FrameLayout {
     /** How the running job stands; `ready` when its game can be started meanwhile, `asks` when Play then asks first */
     static String working(boolean ready, boolean asks) {
         float part = Ondevice.progress();
-        String done = percent(Math.max(0, part)), more = said();
+        String done = percent(part), more = said();
         return switch (HomeWork.says(Ondevice.tileState(), ready, asks)) {
             case GETTING_READY -> join(Tx.s(R.string.groups_getting_ready, done), more);
             case UPDATING -> Tx.s(R.string.groups_updating, done);

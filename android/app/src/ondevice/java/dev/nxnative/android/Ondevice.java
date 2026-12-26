@@ -789,14 +789,14 @@ final class Ondevice {
         Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
         if (j == null) return -1f;
         if (j.outdated()) return 0f;   // its update has not begun
-        if (j.gpuPhase()) return !counted(j) ? -1f : panel.compute.total == 0 ? 1f : (float)panel.compute.done / panel.compute.total;
+        if (j.gpuPhase()) return !counted(j) ? -1f : panel.compute.share();
         return (float)j.overall();
     }
 
-    /** How far a job is that no card shows: in its last step by the pipelines' count, as every step before it is done. Reads files */
+    /** How far a job is that no card shows: in its last step by the pipelines' count (-1: not all counted yet), as every step before it is done. Reads files */
     static float part(Context c, Job j) {
         ComputeProgress made = j.gpuPhase() ? ComputeProgress.forBuild(c, j.titleId(), j.buildKey()) : null;
-        return made != null && made.total > 0 ? (float) made.done / made.total : (float) j.overall();
+        return made != null && made.total > 0 ? made.share() : (float) j.overall();
     }
 
     /** Whether the pipelines' count says how far the job is: not once it is full while the job still runs, nor for an update that has not begun */
@@ -1318,10 +1318,10 @@ final class Ondevice {
             int pct = (int) Math.round(job.overall() * 1000);
             boolean optionalGpu = job.gpuPhase() && "running".equals(st);
             compute = job.gpuPhase() ? ComputeProgress.forBuild(a, job.titleId(), job.buildKey()) : null;
-            if (compute != null) pct = compute.total == 0 ? 1000 : (int)(compute.done * 1000L / compute.total);
+            if (compute != null) pct = Math.max(0, (int)(compute.share() * 1000));
             status.setText(notIncluded != null ? notIncluded : optionalGpu ? job.gpuStepText() : job.statusText(alive));
             boolean measuring = optionalGpu && (compute == null || !compute.measures());   // it runs, so a full count is not the end: no 100 %
-            bar.setIndeterminate(measuring);
+            bar.setIndeterminate(measuring || optionalGpu && compute.share() < 0);
             bar.setProgress(pct);
             String progress = compute != null && !measuring ? compute.detail() : job.gpuPhase() ? job.stepText() : job.detailText(alive);
             bar.setStateDescription(progress);

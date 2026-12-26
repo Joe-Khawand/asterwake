@@ -25,6 +25,9 @@ final class ComputeProgress {
     /** Whether a running pass can be measured by this record. Not when its count is full (what still runs is not in it) or only the uncounted parts are left */
     boolean measures() { return done < (uncounted ? total - 1 : total); }
 
+    /** How much is done, 0..1, or -1 while the shader parts are not counted: they are most of the work in a big game, and a share without them fell from nearly 100 to 12 % when they came */
+    float share() { return uncounted ? -1f : total == 0 ? 1f : (float) done / total; }
+
     static File file(Context c, File cache, String title) {
         String choice = Prefs.driverChoice(c, title) + "\n" + Prefs.fp16(c, title);
         // Older imports compiled before the device's global descriptor layouts existed.
@@ -123,7 +126,9 @@ final class ComputeProgress {
         return parts != null && parts.total > 0 && parts.skipped == 0;   // (0 of 0: the game's files name no pairs, nothing was made. Skipped: no room for the rest. The start keeps its other help)
     }
 
+    /** The share in words; what is done of a total nobody knows yet: "5,999 / …" */
     String percent() {
+        if (uncounted) return java.text.NumberFormat.getIntegerInstance().format(done) + " / …";
         return java.text.NumberFormat.getPercentInstance().format(total == 0 ? 1.0 : (done * 100L / total) / 100.0);
     }
 
@@ -131,6 +136,7 @@ final class ComputeProgress {
         if (total == 0) return Tx.s(R.string.compute_empty);
         java.text.NumberFormat n = java.text.NumberFormat.getIntegerInstance();
         if (skipped > 0) return Tx.s(R.string.compute_skipped, n.format(done - skipped), n.format(skipped), uncounted ? "…" : n.format(total - done));
+        if (uncounted) return Tx.s(R.string.compute_tile, percent());
         return Tx.s(R.string.compute_checkpoint, percent(), n.format(done), n.format(total));
     }
 }

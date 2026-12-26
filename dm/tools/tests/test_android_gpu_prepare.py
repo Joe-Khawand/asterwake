@@ -709,7 +709,7 @@ class Prefs {
 class AdvancedSettings { static String parts; static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; } }
 class RendererEnv { static boolean on; static boolean partsByDefault(Context c, String title) { return on; } }
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
-class R { static class string { static int compute_checkpoint, compute_empty, compute_skipped; } }
+class R { static class string { static int compute_checkpoint, compute_tile, compute_empty, compute_skipped; } }
 class Profile { String buildKey; boolean noShaders, asksAll; }
 class Pack {
     static Profile profile;
@@ -756,6 +756,15 @@ class ProgressTest {
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // full while a pass runs: the screen may not say 100%
         AdvancedSettings.parts = "1";   // a game prepared before the parts were asked for: not complete until their pass ran
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // only the uncounted parts are left
+        // No share until the parts are counted, then one that never falls (Ocarina on the Pixel: 60 %, an hour later 38 %)
+        File counting = ComputeProgress.file(context, cache, "title"), laterParts = new File(counting + ".parts"); float last = -1;
+        for (int[] r : new int[][]{{100, 5999, -1, 0}, {5999, 5999, -1, 0}, {5999, 5999, 0, 45429}, {5999, 5999, 20000, 45429}, {5999, 5999, 45429, 45429}}) {
+            Files.writeString(counting.toPath(), stamp+r[0]+" "+r[1]+" 0"); if (r[2] >= 0) Files.writeString(laterParts.toPath(), stamp+r[2]+" "+r[3]+" 0");
+            ComputeProgress p = ComputeProgress.forBuild(context, "title", null);
+            assert r[2] < 0 ? p.share() == -1 && !p.percent().contains("%") && !p.detail().contains("%") : p.share() > last && p.percent().contains("%") : p.detail();
+            last = p.share();
+        }
+        assert last == 1; Files.delete(laterParts.toPath()); Files.writeString(counting.toPath(), stamp+"8092 8092 0");
         assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8093;
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"0 0 0");   // (nothing to make on this driver)
         assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8092;

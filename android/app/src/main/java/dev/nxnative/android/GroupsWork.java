@@ -40,7 +40,7 @@ final class GroupsWork extends GroupsPage {
 
     /** How far the job is, for a button that leads here */
     static String brief(boolean ready) {
-        String part = GroupsHome.percent(Math.max(0, Ondevice.progress()));
+        String part = GroupsHome.percent(Ondevice.progress());
         if (Ondevice.tileState() == Ondevice.TILE_FAILED) return Tx.s(R.string.prepare_could_not_prepare);
         return Tx.s(Ondevice.tileState() == Ondevice.TILE_PAUSED ? R.string.groups_paused : ready ? R.string.groups_updating : R.string.groups_getting_ready, part);
     }
