@@ -4,22 +4,26 @@ How the app updates itself, what happens to your game's shaders afterwards, and 
 
 ## Updating the app
 
-[Asterwake 1.3.4](https://github.com/Link-248/asterwake/releases/tag/v1.3.4) is a major update on all three channels.
-Wait for any active preparation to finish. Use Settings > **Updates** > **Check for updates** or install
-`asterwake-1.3.4.apk` over your existing app. This keeps saves, settings, copied games and packs.
+[Asterwake 1.4.0](https://github.com/Link-248/asterwake/releases/tag/v1.4.0) is a major update on all three channels.
+Wait for any active preparation to finish. Use Settings > **Help** > **Check for updates** or install
+`asterwake-1.4.0.apk` over your existing app. This keeps saves, settings, copied games and packs.
 [Asterwake NPU 3](https://github.com/Link-248/asterwake/releases/tag/npu-3) remains optional and unchanged.
 
 The release app checks [Asterwake releases](https://github.com/Link-248/asterwake/releases) at startup
 and verifies the download’s SHA-256 before installation. The first game launch after a driver change
 can take longer while the GPU compiles pipelines.
 
+### From 1.3.4 to 1.4.0
+
+Save and close your game first, and let any preparation finish or pause it. Afterwards the app makes each prepared game's code and shaders again in the background, which can take hours for a large game. You can keep playing meanwhile. If a game starts with a black screen, wait for its update to finish.
+
 ### Back up before updates
 
-Settings > **Updates** > **Back up before updates** (on by default): before an update installs, the app copies every save that changed since its last backup to `save-backups/<title ID>/` next to your games, outside the app's storage, and says how many games it backed up. Saves that did not change, and games never played, are skipped. A save of a game that is running is skipped too, and named. When a backup cannot go outside the app's storage (All files access is off, or a game copied into the app or a `.nup` used where it is), the app says so before updating and offers **Open settings**, **Update without backup** or **Cancel**. If a backup fails, it names the game and the reason and offers **Update anyway** or **Cancel**. Backups are never deleted by the app.
+Settings > **Saves and files** > **Back up before updates** (on by default): before an update installs, the app copies every save that changed since its last backup to `save-backups/<title ID>/` next to your games, outside the app's storage, and says how many games it backed up. Saves that did not change, and games never played, are skipped. A save of a game that is running is skipped too, and named. When a backup cannot go outside the app's storage (All files access is off, or a game copied into the app or a `.nup` used where it is), the app says so before updating and offers **Open settings**, **Update without backup** or **Cancel**. If a backup fails, it names the game and the reason and offers **Update anyway** or **Cancel**. Backups are never deleted by the app.
 
 ### Update channels
 
-Choose a channel in Settings > **Updates** > **Update channel**. Both the startup check and manual checks use it.
+Choose a channel in Settings > **Help** > **Update channel**. Both the startup check and manual checks use it.
 
 | Channel | Updates offered |
 |---|---|

@@ -6,7 +6,7 @@ The app can apply cheat files in the Atmosphère format to any running game. Che
 
 ## Turn cheats on
 
-1. Open the game's page (the **...** on its card), tab **Game**, section **Game options**.
+1. Open the game's **Options** > **Files and mods**.
 2. Turn on **Cheats**. The row says "Cheat list in the in-game panel (General). Cheated values are stored when the game saves."
 3. Start the game. Open the in-game panel (see [The in-game panel](Side-Panel-In-Game)), tab **General**: the cheats are listed under a **Cheats** heading, grouped by section, one switch each. Each switch is live.
 

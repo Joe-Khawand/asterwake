@@ -11,5 +11,5 @@ Step-by-step guides for players. Back to the [main page](../../.github/README.md
 5. [Packs and app updates](packs-and-updates.md): export and import a pack, and what happens to the shaders after an
    app update.
 6. [GPU drivers](gpu-drivers.md): the system driver or Turnip, per game.
-7. [Troubleshooting](troubleshooting.md): Readiness check, Share log, opening an issue.
+7. [Troubleshooting](troubleshooting.md): the device check, Share a log, opening an issue.
 8. [Experimental games](experimental-games.md): their known problems, and how to help.

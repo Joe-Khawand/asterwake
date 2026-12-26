@@ -9,22 +9,21 @@ identifies the source and records the signing certificate and checksums.
 ## First launch
 
 Install the APK over your existing copy to preserve app data. Let any active preparation finish before updating.
-Use Settings › **Updates** › **Check for updates** to check the selected channel. Stable, Hotfix and Preview all
+Use Settings › **Help** › **Check for updates** to check the selected channel. Stable, Hotfix and Preview all
 receive major releases. The [optional NPU 3 package](https://github.com/Link-248/asterwake/releases/tag/npu-3) is separate.
 
-Tap **Add game** and pick a supported game file or a file inside a dump folder. Android can grant access to a
+Tap **+** on Home and pick a supported game file or a file inside a dump folder. Android can grant access to a
 single NUP in place. For a folder, allow All files access or copy the folder into app storage.
-Bundled profiles cover selected Switch and Switch 2 titles. The app can generate profiles for other titles,
-whose compatibility is unverified. Tap **Prepare**, then **Play** when ready.
+A game needs no profile of its own. Preparation starts by itself or asks you to tap **Prepare**. Tap **Play** when ready.
 See [Getting started](docs/guides/getting-started.md) and [Storage access](docs/guides/storage-access.md).
 
 A game without an icon of its own gets one from the internet: Asterwake asks tinfoil.media for the title ID’s icon (Ocarina of Time uses a fixed IGDB cover), with a fixed User-Agent and no cookies, and keeps it in app storage. Offline, no icon is shown.
 
 ### Import an encrypted Switch NSP
 
-Tap the key icon in the top-right corner of Home and select your own console’s `prod.keys`. Asterwake keeps a private copy on the device and reuses it for future imports, including after a restart. Tap the same icon to replace the file.
+Open Settings › **Saves and files** › **Import prod.keys or title.keys** and select your own console’s `prod.keys`. Asterwake keeps a private copy on the device and reuses it for future imports, including after a restart. Use the same row to replace the file.
 
-Use **Add game** to select your encrypted game file and follow the import prompts. If a title key is missing,
+Tap **+** to select your encrypted game file and follow the import prompts. If a title key is missing,
 the app may request your own `title.keys`. Imports write a separate NUP in app storage. For supported NSP, XCI,
 NSZ or XCZ updates, the app reuses the original game when accessible or asks you to select the base file.
 Allow room for the new NUP and its prepared pack.
@@ -38,10 +37,8 @@ draws to appear late while their pipelines compile. Passes that write textures u
 
 On the tested Thor, Ocarina’s Adreno 740 Turnip profile uses SGSR1, full vegetation and **Uncapped**
 in the launcher. The game’s own ceiling is 60 fps.
-Actual frame rates vary by scene. With the current Universal v3 build and a verified Adreno 740, the game
-recommends **Skip query waits** on and **Skip occlusion counts** off. Kirby Air Riders recommends R3 for
-lighting. Per-game driver selections take priority. See [GPU drivers](docs/guides/gpu-drivers.md) and
-[Thor measurements](README.md#measured-on-the-thor).
+Actual frame rates vary by scene. Per-game driver selections take priority. See [GPU drivers](docs/guides/gpu-drivers.md) and
+[Thor results](README.md#tested-on-the-thor).
 
 ## Build
 
@@ -74,7 +71,7 @@ The release build requires `NX_SIGN_STORE`, `NX_SIGN_ALIAS` and `NX_SIGN_PASS` a
 certificate against SHA-256 `86c2e8eda842acc227dd09b954921f5f6fdd52f66935470636e8d0b2d280f6b0`.
 Keep signing material outside the repository. Android uses the package and signer to identify in-place updates.
 
-For a problem report, enable **Debug logs** in Settings and use the game’s **Storage** › **Share log** after
+For a problem report, turn on Settings › **Advanced** › **Detailed logs** and use the game’s **Files and mods** › **Share a log** after
 reproducing the issue. Crash and hang reports can include recent GPU work. See [Troubleshooting](docs/guides/troubleshooting.md).
 
 ## Maintain the fork

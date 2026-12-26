@@ -2,22 +2,22 @@
 
 Back to the [guides](README.md).
 
-## Readiness check
+## Can this phone run it?
 
-Settings › **Readiness check** checks whether this phone can run your games: Android, memory, file access, storage,
+Settings › **Help** › **Can this phone run it?** checks whether this phone can run your games: Android, memory, file access, storage,
 the GPU and its driver, and each game's own needs. An item that needs fixing has a button that opens the right place
 (for example **Allow file access**). **Run again** checks again; **Share** and **Copy report** give you the report for
 an issue.
 
 This screen checks the default GPU driver. A game can use a different driver, which Asterwake checks at launch.
-To see which driver a game will use, open its ⋯ menu and look under **Performance** › **GPU driver**.
+To see which driver a game will use, open its **Options** and look under **Speed** › **Graphics driver**.
 
-## Share log
+## Share a log
 
 Each game start writes a log. To send it:
 
-- the game's ⋯ button › **Storage** › **Share log**: that game's newest log, or
-- Settings › **Share log**: the newest log of any game.
+- the game's **Options** › **Files and mods** › **Share a log**: that game's newest log, or
+- Settings › **Help** › **Share a log**: the newest log of any game.
 
 For a GPU preparation failure, open **Details** on the Prepare card and attach `gpu.log` from the listed logs folder.
 If `gpu.log` was never created, attach `pack.log` from the same folder.
@@ -44,10 +44,10 @@ Open an [issue](https://github.com/Link-248/asterwake/issues/new/choose) with th
 
 - what happened, and what you did just before;
 - the phone, its chip and RAM, and the Android version;
-- the game's GPU driver (⋯ › **Performance** › **GPU driver**), including the version for a custom driver.
+- the game's GPU driver (**Options** › **Speed** › **Graphics driver**), including the version for a custom driver.
 - the game's title ID and version, and the Asterwake release;
-- the Readiness check result (**Copy report**);
-- the log (**Share log**).
+- the **Can this phone run it?** result (**Copy report**);
+- the log (**Share a log**).
 
 Screenshots or a short video help for a wrong picture. Questions and "it runs on my phone" reports go to
 [issues](https://github.com/Link-248/asterwake/issues). Please don't attach, offer or link game files, keys

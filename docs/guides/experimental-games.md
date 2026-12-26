@@ -35,9 +35,20 @@ Back to the [guides](README.md).
 - **Known problems:** the frame rate; little tested beyond that. A white scene was seen on the system driver.
 - Details for contributors: [its game note](../../dm/games/0400380020056000/README.md).
 
+## 32-bit games
+
+- **State:** new, and no real 32-bit game has been tested yet. Asterwake can prepare them, but they may not start, look wrong or stop.
+- The app says so when such a game is ready and each time you start it.
+
+## Ray tracing in Switch 2 games
+
+- **State:** new and off by default. No game with ray tracing has been tested yet. The picture can be wrong and it can cost a lot of speed.
+- To try it, open the game's **Options** › **Advanced** › **All switches** and turn on **Ray tracing (experimental)**. A game
+  prepared with an older version must be prepared again.
+
 ## How to help
 
-- **Play and report.** Open an issue ([Troubleshooting](troubleshooting.md#opening-an-issue)) with the log (**Share
+- **Play and report.** Open an issue ([Troubleshooting](troubleshooting.md#opening-an-issue)) with the log (**Share a
   log**), your phone model and the GPU driver you used, and where in the game it happened.
 - **Reference screenshots.** A screenshot from the console of the same place, next to one from the phone, shows what
   is wrong in the picture.

@@ -5,13 +5,13 @@ it in its own storage, `Android/data/<app>/files/packs/<title ID>`. Back to the 
 
 ## Export pack…
 
-The game's ⋯ button › **Export pack…** writes the pack as one `.zip` (`banana-pack-<title ID>-<version>.zip`) into a
+The game's **Options** › **Files and mods** › **Export pack…** writes the pack as one `.zip` (`banana-pack-<title ID>-<version>.zip`) into a
 folder you pick, and checks it file by file. Use it to keep a pack before you uninstall, or to move it to another
 phone without preparing again.
 
 ## Import pack…
 
-The game's ⋯ button › **Import pack…** asks for:
+The game's **Options** › **Files and mods** › **Import pack…** asks for:
 
 - **A .zip file (made by Export pack…)**, or
 - **A pack folder (with pack.tsv and shaders/)**, for example `android-pack` made on a PC or a Mac
@@ -33,13 +33,20 @@ A new version of the app may come with new shaders. What happens depends on what
   the changed shaders are translated, in the background, from your dump on the phone, and you can keep playing with the
   old shaders meanwhile. When the update is done, the game uses the new ones. A larger update of a game the app prepared starts by itself too, unless you chose **Not now**.
 - **The app cannot update them by itself:** the card says **You can play now · Update available** and the game plays as before. Open the game's page: a small **Shaders: older, built while playing** (or **Shaders can be updated** for a game without the live layer)
-  row at the top has an **Update shaders** button and **Not now** (or its button reads **Prepare shaders**, or **Storage › Prepare again**). The update is optional. A pack made on a
+  row at the top has an **Update shaders** button and **Not now** (or its button reads **Prepare shaders**, or **Files and mods › Prepare again**). The update is optional. A pack made on a
   computer can be made again there and imported instead.
 
 Let preparation finish before updating. Install the new APK over your existing app to preserve saves and packs.
 The first launch after a driver change can take longer while pipelines compile. A game kept only as NX may
 need **Convert back to NUP** before a new Prepare. Keep a separate copy of the game outside app storage.
 
-Settings › **Updates** › **Check for updates** uses the [official releases](https://github.com/Link-248/asterwake/releases).
+Settings › **Help** › **Check for updates** uses the [official releases](https://github.com/Link-248/asterwake/releases).
 Stable receives major and critical updates, Hotfix also gets small fixes, and Preview adds test builds.
-Asterwake 1.3.4 is a major release on all three channels.
+Asterwake 1.4.0 is a major release on all three channels.
+
+### From 1.3.4 to 1.4.0
+
+Save and close your game first, and let any preparation finish or pause it. After the update, Asterwake makes each
+prepared game's code and shaders again in the background. This can take hours for a large game. You can keep playing the
+prepared version meanwhile. If a game starts with a black screen, wait for its update to finish. If you have two prepared
+versions of a game, Home shows the newer one. To go back, remove that card and add the older file again.

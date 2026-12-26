@@ -3,7 +3,7 @@
 Back to the [guides](README.md).
 
 A game's save is in the app's own storage, `Android/data/<app>/files/saves/<title ID>` (and its device save,
-`saves/<title ID>_device`), unless you picked another save folder in the game's ⋯ button › **Folders**. Save backups go
+`saves/<title ID>_device`), unless you picked another save folder in the game's **Options** › **Files and mods** › **Folders**. Save backups go
 to `save-backups/<title ID>/` next to the game folder, for example `Switch2/save-backups/040074A01BF12000/`, which the
 app never deletes.
 
@@ -15,7 +15,7 @@ system picker, as below. Only a save folder you picked yourself on the phone's s
 
 ## Back up saves
 
-The game's ⋯ button › **Back up saves** copies the save (with the device save) into a new folder named by date and
+The game's **Options** › **Saves** › **Back up saves** copies the save (with the device save) into a new folder named by date and
 time under `save-backups/<title ID>/`, and checks every file against the save. The save itself is not changed.
 
 When the app cannot write the shared `save-backups` folder (no All files access), or the game is in the app's own
@@ -25,7 +25,7 @@ also stays in the app's own storage, where **Restore saves** lists it; that copy
 
 ## Restore saves
 
-The game's ⋯ button › **Restore saves** lists the backups the app can see, newest first, with their date, size and
+The game's **Options** › **Saves** › **Restore saves** lists the backups the app can see, newest first, with their date, size and
 where they came from (the shared `save-backups` folder needs All files access; the app's own backups are always
 listed), and **Import save… (a .zip or a folder)** at the end. Pick one and confirm **Restore**. Before replacing
 anything, the app backs up the current save (a backup ending in `-before-restore`), so a restore can be undone with
@@ -33,7 +33,7 @@ anything, the app backs up the current save (a backup ending in `-before-restore
 
 ## Import save
 
-The game's ⋯ button › **Import save** asks for:
+The game's **Options** › **Saves** › **Import save** asks for:
 
 - **A .zip (from Back up saves, or a zipped save folder)**, or
 - **A save folder**: the folder that holds the save's files (like `saves/<title ID>`, or one backup folder).

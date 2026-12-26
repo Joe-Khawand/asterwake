@@ -105,7 +105,7 @@ Below these rows, **All switches** opens every switch for this game, with a sear
 
 ## Optional NPU processing
 
-1. Open the game’s **Performance** tab and turn on **Use NPU for this game**. It starts off. Turning it off again keeps your choices.
+1. Open the game’s **Options** > **Speed** and turn on **Use NPU for this game**. It starts off. Turning it off again keeps your choices.
 2. Under **Picture**, select a supported feature such as FSR 4.1 Lite with Auto. If prompted, install **Asterwake NPU** once for all games and confirm in Android. You can decline, keep playing on the GPU and return to this row later.
 3. Open **NPU setup and test** if your device needs activation. The Android test checks the driver only. To check whether a game is using the NPU, look at the in-game readings during play. Lite can stay idle when the game supplies no compatible image.
 

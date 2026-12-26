@@ -18,4 +18,4 @@ an [issue](https://github.com/Link-248/asterwake/issues): every phone other than
 good videos get linked on the main page.
 
 When something goes wrong, open an [issue](https://github.com/Link-248/asterwake/issues/new/choose) with the form
-(phone, chip and RAM, GPU driver, game version, and the log from a game's ⋯ menu › **Share log**).
+(phone, chip and RAM, GPU driver, game version, and the log from a game's **Options** › **Files and mods** › **Share a log**).

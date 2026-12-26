@@ -25,7 +25,7 @@ A flattened folder, with `exefs/` and `romfs/` directly in `base/` and `updates/
 
 ## Get the app
 
-1. Download `asterwake-1.3.4.apk` from the [official 1.3.4 release](https://github.com/Link-248/asterwake/releases/tag/v1.3.4). The NPU package is optional.
+1. Download `asterwake-1.4.0.apk` from the [official 1.4.0 release](https://github.com/Link-248/asterwake/releases/tag/v1.4.0). The NPU package is optional.
 2. Install it. Android may ask you to allow installing from your browser or file manager; that is a normal Android prompt.
 3. Open **Asterwake**.
 
@@ -41,7 +41,7 @@ You can skip it: a `.nup` file is then used where it is, and you can choose to c
 
 ## Check the phone
 
-Settings > **Can this phone run it?** tells you whether this phone can run your games: Android, memory, file access, storage, the GPU and its driver, and each game's needs. Items that need fixing have a button that opens the right place.
+Settings > **Help** > **Can this phone run it?** tells you whether this phone can run your games: Android, memory, file access, storage, the GPU and its driver, and each game's needs. Items that need fixing have a button that opens the right place.
 
 <!-- TODO screenshot: Home with the Allow file access card -->
 <!-- TODO screenshot: Settings > Can this phone run it? result -->

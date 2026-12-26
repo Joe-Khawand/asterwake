@@ -4,9 +4,9 @@ How to start a game, stop it, start it from a launcher or frontend, and where it
 
 ## Start and stop
 
-- Tap **Play** on the game's card once it says it is ready. If something is missing (pack, shaders, file access) the app says so before it starts, with the reason.
+- Tap **Play** on Home once the game is ready. If something is missing (pack, shaders, file access) the app says so before it starts, with the reason.
 - Stop with the in-game panel > **Stop the game** ([Side panel in game](Side-Panel-In-Game)). Stop the game before you back up, restore or import a save.
-- Games with a recommendation for your phone show it at the top of their ... page: one tap applies it.
+- Games with a recommendation for your phone show it at the top of their **Options** page: one tap applies it.
 - Game language follows the phone (Polish and Thai too, where the game has them) or can be set per game.
 
 ## Settings
@@ -20,8 +20,8 @@ How to start a game, stop it, start it from a launcher or frontend, and where it
 - **Card style**: Settings > Appearance > **Card style** picks the shape of the game cards in every layout: **Square** (the default), **Portrait** (3:4, a box's shape) or **Wide** (16:9). The picture fills the card and is cropped to its shape, never stretched.
 - With no game added, Home shows "Add a game to start" and the round **+** button stays at the bottom right.
 - **App language**: Settings > Appearance > Language (the app's own text; the game's language is set per game).
-- **Settings** (the gear at the top of Home) holds the defaults for every game: overlay, on-screen controls, resolution, frame rate cap, frame generation, button mapping and more.
-- A game's own settings (its ... button: **Performance** and **Game** tabs) override them. See [Settings overview](Settings-Overview).
+- **Settings** (the sliders at the top of Home) holds the defaults for every game: overlay, on-screen controls, resolution, frame rate cap, frame generation, button mapping and more.
+- A game's own settings (its **Options** button) override them. See [Settings overview](Settings-Overview).
 
 ## Controls
 

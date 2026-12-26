@@ -8,16 +8,16 @@ Since 0.3.40 a Switch 2 game's Prepare can skip the shaders: the game starts at 
 
 1. **Copy your dump** to the phone, for example to `Switch2/DonkeyKongBananza`.
 2. [Install the app](Installation) and allow **All files access** (or skip it, see [Saves and storage](Saves-and-Storage#storage-access)).
-3. Tap **Add game** and pick your `.nup` or a file inside the dump folder. If asked, allow **All files access** or choose **Copy its dump folder**. You can also pick an NSP, XCI, NSZ or XCZ file. For encrypted imports, supply your own `prod.keys` and, if asked, `title.keys`. For an [update](Games#add-a-game-update), the app reuses an accessible original or asks for the base game.
-4. The app checks the dump and asks **Prepare ...?** Tap **Prepare**.
-5. When the card says it is ready, tap **Play** ([Playing](Playing)).
+3. Tap **+** on Home and pick your `.nup` or a file inside the dump folder. If asked, allow **All files access** or choose **Copy its dump folder**. You can also pick an NSP, XCI, NSZ or XCZ file. For encrypted imports, supply your own `prod.keys` and, if asked, `title.keys`. For an [update](Games#add-a-game-update), the app reuses an accessible original or asks for the base game.
+4. The app checks the game and starts preparing it, or asks **Prepare ...?** Then tap **Prepare**.
+5. When Home says it is ready, tap **Play** ([Playing](Playing)).
 
 What to expect while it prepares:
 
-- It runs in the background with a notification. **Pause** and **Resume** on the game's card stop and continue it.
+- It runs in the background with a notification. **Getting ready** on Home shows how far it is, with **Pause** and **Resume**. **Do this first** changes the order and **Only while charging** saves the battery.
 - Keep the phone on the charger. If the screen going off stops it, turn on Settings > **Keep the screen on while preparing**.
 - A hot phone does not pause Prepare: a step that starts hot uses one worker, so it is slower. A battery under 20 % that is not charging does pause it ("Paused: battery") and it goes on when charging.
-- **How long:** the project's pages disagree and it depends on the game: "about an hour per game" (getting-started guide) and "about 20-45 minutes, mostly translating shaders" for the first Prepare (main page). Mario Tennis Fever (`0400D4201C6EA000`) has 35,045 shaders and takes much longer. Not measured on a range of phones yet.
+- **How long** depends on the game and the phone. Small games can take minutes, games with many shaders can take hours.
 - Prepare is incremental: later runs reuse existing shaders and only rewrite code when its key changes (a few minutes).
 - If it stops, the card says why and offers **Retry**. Close other apps if memory ran out; free space if storage is full.
 - A computer is recommended for Mario Kart World (`0400C3F00006E000`).
@@ -42,7 +42,7 @@ On the game's **Files and mods** tab, **Export pack…** writes a zip you can mo
 
 ## Version warnings
 
-The app warns you before starting an untested game version. It can also generate a profile for an unlisted Switch or Switch 2 game during Prepare. Compatibility for these games is unverified.
+A game or version the app does not know is prepared without a profile of its own. Whether it plays well is only known for the games in [Games](Games).
 
 <!-- TODO screenshot: the Prepare progress card -->
 

@@ -21,6 +21,6 @@ Back to the [main page](../../.github/README.md).
 - **Launching from frontends** such as ES-DE, Daijisho, Beacon or Pegasus, with `.nup` files.
 - **A text box** for games that ask you to type.
 - **Updates in the app** (from v0.1.4): when a newer release is out, the app offers it at start (Update or Later),
-  downloads it from the project's release and installs it after you confirm. Settings › **Updates** › **Check for
+  downloads it from the project's release and installs it after you confirm. Settings › **Help** › **Check for
   updates** checks at any time.
-- **Readiness check** (Settings): what your phone is missing for a game, with a button to fix most items.
+- **Can this phone run it?** (Settings › Help): what your phone is missing for a game, with a button to fix most items.

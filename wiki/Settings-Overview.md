@@ -1,15 +1,15 @@
 # Settings overview
 
-Asterwake has settings in three places: the **Settings** page on the home screen, each game's own page (the **...** button on its card, or a long press), and the **in-game panel** that slides over a running game. This page says which place holds what, and which value wins when the same setting is set in more than one.
+Asterwake has settings in three places: the **Settings** page on the home screen, each game's own page (its **Options** button), and the **in-game panel** that slides over a running game. This page says which place holds what, and which value wins when the same setting is set in more than one.
 
-<!-- TODO screenshot: Home screen with the Settings button and a game card with its ... button -->
+<!-- TODO screenshot: Home screen with the Settings button and a game with its Options button -->
 
 ## The three places
 
 | Place | How to open it | What it holds | When a change applies |
 |---|---|---|---|
 | **Settings** (home screen) | the settings button on Home | defaults for every game, plus app-wide items (GPU driver, folders, users, help) | at the next game start |
-| **Game page** | the **...** on a game's card, or a long press on it | that one game's values. Tabs: **Performance**, **Game**, **Saves**, **Files and mods** | at the next game start (a few rows are marked as live) |
+| **Game page** | **Options** beside Play on Home | that one game's values. Tabs: **Picture**, **Speed**, **Controls and sound**, **Saves**, **Files and mods**, **Advanced** | at the next game start (a few rows are marked as live) |
 | **In-game panel** | swipe in from the right edge, the phone's Back, a long press on the on-screen controls' show / hide button, or a controller (Home, or hold - and +) | the settings that can change while the game runs | at once, and kept for the next start |
 
 Details: [Settings: Performance](Settings-Performance) · [Settings: Game](Settings-Game) · [Settings: Controls](Settings-Controls) · [Settings: Advanced](Settings-Advanced) · [The in-game panel](Side-Panel-In-Game) · [Cheats](Cheats).
@@ -29,7 +29,7 @@ An `env.txt` file or a game's own environment lines (Advanced > Extra environmen
 
 ## Recommended for this phone
 
-Some games have a **Recommended for this phone** card at the top of the Performance tab. The game's profile can recommend a resolution preset, a GPU driver, an upscaler, a frame rate cap and so on, chosen by what your phone's GPU driver reports (never by a phone's name). The card has two choices:
+Some games have a **Recommended for this phone** card at the top of its page. The game's profile can recommend a resolution preset, a GPU driver, an upscaler, a frame rate cap and so on, chosen by what your phone's GPU driver reports (never by a phone's name). The card has two choices:
 
 - **Recommended** applies the settings chosen for this game and device. If you changed any of them, the app asks before restoring them. Your other settings stay as they are.
 - **Custom** keeps your settings. You can adjust them individually below the card.

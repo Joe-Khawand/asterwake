@@ -34,7 +34,7 @@ See [Games](Games) for the current state of each.
 ## Pick a driver
 
 - Choose **System** or an installed driver in Settings > **Graphics driver** to change the default.
-- For one game, open ... > **Performance** > **Graphics driver**. Choose **System** or an installed driver.
+- For one game, open its **Options** > **Speed** > **Graphics driver**. Choose **System** or an installed driver.
   To undo your choice, select the first option. It shows the game's recommendation or the default from Settings.
   Changes take effect the next time you start the game.
 - In Settings > **Graphics driver** > **Remove...**, select the drivers to remove and confirm. Original ZIP files stay in place.
