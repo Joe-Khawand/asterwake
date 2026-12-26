@@ -1622,6 +1622,7 @@
     <string name="compute_empty">В библиотеке нет вычислительных конвейеров</string>
     <string name="compute_checkpoint">Автономные вычисления · %1$s · сохранено %2$s из %3$s</string>
     <string name="compute_skipped">Подготовка графики · Собрано %1$s · Пропущено %2$s · В очереди %3$s</string>
+    <string name="compute_short">Память была почти заполнена, поэтому часть графики создаётся во время игры. Когда будет свободно %1$s, Asterwake сам подготовит остальное.</string>
     <string name="compute_paused">Вычисления приостановлены · %1$s</string>
     <string name="pipelines_ready">Прогрев завершён · 100%</string>
     <string name="pipelines_incomplete">Прогрев конвейеров не завершён</string>

@@ -1575,6 +1575,7 @@
     <string name="compute_empty">Diese Bibliothek enthält keine Compute-Pipelines</string>
     <string name="compute_checkpoint">Offline-Compute · %1$s · %2$s von %3$s gespeichert</string>
     <string name="compute_skipped">Grafikvorbereitung · %1$s erstellt · %2$s übersprungen · %3$s ausstehend</string>
+    <string name="compute_short">Der Speicher war fast voll, daher wird ein Teil der Grafik erst beim Spielen erstellt. Sind %1$s frei, erstellt Asterwake den Rest von selbst im Voraus.</string>
     <string name="compute_paused">Compute pausiert · %1$s</string>
     <string name="pipelines_ready">Vorbereitung abgeschlossen · 100 %</string>
     <string name="pipelines_incomplete">Pipeline-Vorbereitung unvollständig</string>

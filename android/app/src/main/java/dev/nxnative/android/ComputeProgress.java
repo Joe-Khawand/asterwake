@@ -126,6 +126,24 @@ final class ComputeProgress {
         return parts != null && parts.total > 0 && parts.skipped == 0;   // (0 of 0: the game's files name no pairs, nothing was made. Skipped: no room for the rest. The start keeps its other help)
     }
 
+    // What the pass keeps free (vka_parts.inc PT_FREE_MB), and over twice what a stored part takes (26 KB in Mario Kart World): a pass begun with this much makes them all
+    private static final long PARTS_KEEP_FREE = 2048L << 20, PART_ROOM = 64 << 10;
+
+    /** Free storage at which the pass is worth running again for the shader parts it left out because the storage was nearly full (vka_parts.inc pt_short); 0 = it left none out for that */
+    static long partsRoom(Context c, String title, String build) {
+        File root = c.getExternalFilesDir(null);
+        if (root == null || !partsWanted(c, title)) return 0;
+        File record = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
+        ComputeProgress parts = read(new File(record + ".parts"));
+        return parts != null && parts.skipped > 0 && new File(record + ".parts.short").isFile() ? PARTS_KEEP_FREE + parts.skipped * PART_ROOM : 0;
+    }
+
+    /** Whether that much is free now. A pass that ends short again leaves less than that, so it is not asked for twice in a row */
+    static boolean partsFitNow(Context c, String title, String build) {
+        long room = partsRoom(c, title, build);
+        return room > 0 && c.getExternalFilesDir(null).getUsableSpace() >= room;
+    }
+
     /** The share in words; what is done of a total nobody knows yet: "5,999 / …" */
     String percent() {
         if (uncounted) return java.text.NumberFormat.getIntegerInstance().format(done) + " / …";

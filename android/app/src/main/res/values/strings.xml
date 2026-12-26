@@ -1689,6 +1689,7 @@
     <string name="compute_empty">This library has no compute pipelines</string>
     <string name="compute_checkpoint">Building graphics for play · %1$s · %2$s of %3$s done</string>
     <string name="compute_skipped">Graphics preparation · %1$s built · %2$s skipped · %3$s waiting</string>
+    <string name="compute_short">Storage was nearly full, so some graphics are built while you play. With %1$s free, Asterwake builds the rest ahead by itself.</string>
     <string name="compute_paused">Compute paused · %1$s</string>
     <string name="pipelines_ready">Warmup complete · 100%</string>
     <string name="pipelines_incomplete">Pipeline warmup incomplete</string>

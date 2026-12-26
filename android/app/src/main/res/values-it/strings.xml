@@ -1583,6 +1583,7 @@
     <string name="compute_empty">Questa libreria non contiene pipeline di calcolo</string>
     <string name="compute_checkpoint">Calcolo fuori dal gioco · %1$s · %2$s di %3$s salvate</string>
     <string name="compute_skipped">Preparazione grafica · %1$s compilati · %2$s saltati · %3$s in attesa</string>
+    <string name="compute_short">La memoria era quasi piena, quindi parte della grafica viene preparata durante il gioco. Con %1$s liberi, Asterwake prepara il resto da solo.</string>
     <string name="compute_paused">Calcolo in pausa · %1$s</string>
     <string name="pipelines_ready">Preriscaldamento completato · 100%</string>
     <string name="pipelines_incomplete">Preriscaldamento delle pipeline incompleto</string>

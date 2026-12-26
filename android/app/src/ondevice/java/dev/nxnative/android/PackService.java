@@ -937,6 +937,7 @@ public final class PackService extends Service {
         int again = 0;
         File scope = GpuCacheLease.scope(getNoBackupFilesDir(), j.titleId(), j.buildKey());
         keepOlder(j);
+        if (j.publishedPack()) dropWork(j);   // before the pass, whose store needs the room: the library lies in the pack too, 2 GB of a big game's (Kirby Air Riders on the Thor: no shader part was made)
         while (waitWhileAuto(j)) {
             if (gameNeedsGpu(j, scope)) {
                 j.stepNote("pack", getString(R.string.prepare_gpu_wait_game));
@@ -2038,7 +2039,11 @@ public final class PackService extends Service {
         String state = j.state();
         int pct = (int) Math.round(j.overall() * 100);
         int i = j.current();
-        if (state.equals("done")) return b.setContentTitle(Tx.s(R.string.prepare_name_is_ready_title, name) + sim).setContentText(Tx.s(R.string.prepare_open_and_tap_play)).setAutoCancel(true).build();
+        if (state.equals("done")) {
+            long room = ComputeProgress.partsRoom(this, j.titleId(), j.buildKey());
+            return b.setContentTitle(Tx.s(R.string.prepare_name_is_ready_title, name) + sim).setContentText(room > 0 ? Tx.s(R.string.compute_short, SaveStore.size(room)) : Tx.s(R.string.prepare_open_and_tap_play))
+                    .setStyle(room > 0 ? new Notification.BigTextStyle().bigText(Tx.s(R.string.compute_short, SaveStore.size(room))) : null).setAutoCancel(true).build();
+        }
         boolean running = state.equals("running") && worker != null;
         boolean waiting = state.equals("paused") && worker != null;   // the policy's pause: it goes on by itself
         b.setContentTitle(Tx.s(running ? R.string.prepare_preparing_name : waiting ? R.string.prepare_waiting_name : state.equals("failed") ? R.string.prepare_could_not_prepare_name : R.string.prepare_paused_name, name) + sim);

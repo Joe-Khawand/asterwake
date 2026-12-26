@@ -362,7 +362,7 @@ public class Handoff {
         if (pauseInGame) stopReason="user"; else Ondevice.polls=3;   // the game ends some polls later
     }
     void keepOlder(Job j) {}
-    int dropped; void dropWork(Job j) { check("done".equals(j.state())); dropped++; }
+    int dropped; void dropWork(Job j) { check("done".equals(j.state()) || j.publishedPack()); GpuPrepareService.dropped=true; dropped++; }
     void stepLog(Job j, String s) {}
     static class R { static class string { static int prepare_gpu_wait_game=1, prepare_gpu=2, prepare_gpu_failed=3; } }
     static class Wake { boolean isHeld() { return true; } void release() {} void acquire(long ms) {} }
@@ -406,9 +406,9 @@ public class Handoff {
     }
     static class GpuPrepareService {
         static class Result { boolean complete, cancelled, again; String message="test result"; }
-        static String mode; static int calls;
+        static String mode; static int calls; static boolean dropped;
         static Result run(Handoff h, Job j, BooleanSupplier interrupted) {
-            calls++; Result r=new Result();
+            check(dropped || !j.packOk); calls++; Result r=new Result();   // the pass has the room the work files took
             switch(mode) {
                 case "stop": h.stopReason="user"; r.cancelled=interrupted.getAsBoolean(); break;
                 case "busy": mode="succeed"; r.cancelled=true; break;
@@ -467,9 +467,9 @@ public class Handoff {
         DumpLayout.now.profile.buildKey="different"; service.runGpuRecheck(j);
         check(!j.completed && GpuPrepareService.calls==4); DumpLayout.now.profile.buildKey="key";
         j.packOk=false; service.runGpuRecheck(j); check(!j.completed); j.packOk=true;
-        GpuPrepareService.mode="partial"; service.dropped=0; service.runGpuRecheck(j); check(service.dropped==0);
+        GpuPrepareService.mode="partial"; service.dropped=0; service.runGpuRecheck(j); check(service.dropped==1);
         check(j.recheck && !j.completed && j.stage.equals("failed"));
-        GpuPrepareService.mode="succeed"; service.runGpuRecheck(j); check(service.dropped==1);
+        GpuPrepareService.mode="succeed"; service.runGpuRecheck(j); check(service.dropped==3);
         check(j.completed && !j.recheck && j.stage.equals("done") && GpuPrepareService.calls==6);
         j=new Job(); j.generated=false; j.stage="done"; service.runGpuRecheck(j);
         check(j.completed && j.stage.equals("done") && GpuPrepareService.calls==7);
@@ -572,6 +572,7 @@ class Home {
         static ComputeProgress v2=new ComputeProgress(); int done=50,total=100,skipped;
         boolean finished() { return done == total; }
         static ComputeProgress forBuild(Context c, String title, String key) { return v2; }
+        static boolean roomNow; static boolean partsFitNow(Context c, String title, String key) { return roomNow; }
     }
     static class Job {
         File file, dump, pack; String state="done", reason=""; boolean savedComplete=true, userPause;
@@ -631,6 +632,7 @@ class Home {
         ComputeProgress.v2.done=100; assert gpuRecheck(p.a,g)==j;   // no note: from an app before it
         j.finishGpu(p.a); assert gpuRecheck(p.a,g)==null;
         ComputeProgress.v2.skipped=3; assert gpuRecheck(p.a,g)==null;   // ended with skips: no automatic repeat
+        ComputeProgress.roomNow=true; assert gpuRecheck(p.a,g)==j; ComputeProgress.roomNow=false;   // unless the storage was too full for them and has room now
         ComputeProgress.v2.skipped=0;
         Job.install=2; assert gpuRecheck(p.a,g)==j; j.finishGpu(p.a); assert gpuRecheck(p.a,g)==null; ComputeProgress.v2.done=50;
         j.state="paused"; assert gpuRecheck(p.a,g)==null; j.state="done";
@@ -710,6 +712,7 @@ class AdvancedSettings { static String parts; static String effective(Context c,
 class RendererEnv { static boolean on; static boolean partsByDefault(Context c, String title) { return on; } }
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
 class R { static class string { static int compute_checkpoint, compute_tile, compute_empty, compute_skipped; } }
+class Room extends File { static long free; Room(String p) { super(p); } public long getUsableSpace() { return free; } }
 class Profile { String buildKey; boolean noShaders, asksAll; }
 class Pack {
     static Profile profile;
@@ -756,6 +759,16 @@ class ProgressTest {
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // full while a pass runs: the screen may not say 100%
         AdvancedSettings.parts = "1";   // a game prepared before the parts were asked for: not complete until their pass ran
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // only the uncounted parts are left
+        // Parts the pass left out: worth another pass only when the storage was the reason and has room now (Kirby Air Riders on the Thor: all 19,235, and the game counted as done)
+        Context roomy = new Context() { public File getExternalFilesDir(String unused) { return new Room(args[0]); } };
+        File left = new File(ComputeProgress.file(roomy, cache, "title") + ".parts"), why = new File(left + ".short");
+        Files.writeString(left.toPath(), stamp+"19235 19235 19235"); Room.free = 100L << 30;
+        assert ComputeProgress.partsRoom(roomy, "title", null) == 0 && !ComputeProgress.partsFitNow(roomy, "title", null);   // the store's own limit: room does not help
+        Files.writeString(why.toPath(), "1"); long need = ComputeProgress.partsRoom(roomy, "title", null);
+        assert need > 3L << 30 && need < 4L << 30 : need;
+        assert ComputeProgress.partsFitNow(roomy, "title", null); Room.free = need - 1; assert !ComputeProgress.partsFitNow(roomy, "title", null);
+        Files.writeString(left.toPath(), stamp+"19235 19235 0"); assert ComputeProgress.partsRoom(roomy, "title", null) == 0;   // made since
+        Files.delete(why.toPath()); Files.delete(left.toPath());
         // No share until the parts are counted, then one that never falls (Ocarina on the Pixel: 60 %, an hour later 38 %)
         File counting = ComputeProgress.file(context, cache, "title"), laterParts = new File(counting + ".parts"); float last = -1;
         for (int[] r : new int[][]{{100, 5999, -1, 0}, {5999, 5999, -1, 0}, {5999, 5999, 0, 45429}, {5999, 5999, 20000, 45429}, {5999, 5999, 45429, 45429}}) {
@@ -841,6 +854,11 @@ class ProgressTest {
 ''')
             subprocess.run(['javac', '-d', d, str(src), str(root / 'Context.java'), str(root / 'Log.java'), str(root / 'ProgressTest.java')], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.ProgressTest', d], check=True)
+
+    def test_a_pass_short_of_storage_is_not_complete_once_there_is_room(self):
+        job = (SERVICE.parent / 'Job.java').read_text()
+        done = job.split('boolean gpuCompleteFor(Context context) {', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('progress.finished() && !ComputeProgress.partsFitNow(context, titleId(), buildKey());', done)
 
     def test_the_screen_says_what_really_runs(self):
         """A finished job of an earlier app version is no "Ready to play", a full count is no end while the job runs, and Prepare in a dialog that said what is missing starts

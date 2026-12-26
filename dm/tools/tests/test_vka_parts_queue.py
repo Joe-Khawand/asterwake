@@ -102,6 +102,40 @@ int main(void) {
             subprocess.run(['clang', '-std=gnu11', '-fsanitize=address,undefined', str(c), '-o', str(x)], check=True)
             subprocess.run([str(x)], check=True, cwd=d)
 
+    def test_only_a_full_disk_leaves_the_note_that_room_helps(self):
+        """What the store's own limit leaves out stays out; what the disk had no room for is made later (ComputeProgress.partsRoom reads the note)"""
+        src = SRC.read_text(); body = ''.join(re.search(rf'^static {f}\(.*?(?:^}}|}}[^\n]*)\n', src, re.M | re.S).group(0) for f in ('int pt_full', 'int pt_room', 'void pt_short'))
+        code = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+struct statvfs { unsigned long f_bavail, f_frsize; };
+enum { PT_MB = 4096, PT_FREE_MB = 2048 };
+static uint64_t g_pt_end, free_mb; static int g_pt_fd;
+#define VKA_ENV(n, d) (d)
+static int fstatvfs(int fd, struct statvfs *v) { v->f_frsize = 4096; v->f_bavail = free_mb << 8; return 0; }
+static void vka_cache_replace(const char *p, const void *b, size_t n) { FILE *f = fopen(p, "w"); fwrite(b, 1, n, f); fclose(f); }
+''' + body + r'''
+static int noted(void) { return !access("r.parts.short", F_OK); }
+int main(void) {
+    setenv("DM_VK_IMPORT_PROGRESS", "r", 1);
+    free_mb = 9000; assert(pt_room() && !noted());
+    free_mb = 1900; assert(!pt_room()); pt_short(!pt_full()); assert(noted());   // the disk
+    pt_short(0); assert(!noted());                                            // the next pass begins
+    free_mb = 9000; g_pt_end = 4096ull << 20; assert(!pt_room()); pt_short(!pt_full()); assert(!noted());   // the store's own size
+}
+'''
+        with tempfile.TemporaryDirectory() as d:
+            c, x = pathlib.Path(d, 't.c'), pathlib.Path(d, 't')
+            c.write_text(code)
+            subprocess.run(['clang', '-std=gnu11', '-fsanitize=address,undefined', str(c), '-o', str(x)], check=True)
+            subprocess.run([str(x)], check=True, cwd=d)
+        run = src.split('int nxhost_vk_prepare_parts(', 1)[1]
+        self.assertLess(run.index('pt_short(0);'), run.index('if (!pt_room()) {'))
+        self.assertIn('pt_progress(total, total, full); pt_short(!pt_full()); break; }', run)
 
 
 if __name__ == '__main__':

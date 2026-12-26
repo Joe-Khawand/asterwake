@@ -1598,6 +1598,7 @@
     <string name="compute_empty">Thư viện này không có pipeline tính toán</string>
     <string name="compute_checkpoint">Tính toán ngoại tuyến · %1$s · đã lưu %2$s/%3$s</string>
     <string name="compute_skipped">Chuẩn bị đồ họa · Đã tạo %1$s · Đã bỏ qua %2$s · Đang chờ %3$s</string>
+    <string name="compute_short">Bộ nhớ gần đầy nên một phần đồ họa được tạo trong lúc chơi. Khi còn trống %1$s, Asterwake sẽ tự chuẩn bị phần còn lại.</string>
     <string name="compute_paused">Đã tạm dừng tính toán · %1$s</string>
     <string name="pipelines_ready">Làm nóng hoàn tất · 100%</string>
     <string name="pipelines_incomplete">Chưa làm nóng xong pipeline</string>

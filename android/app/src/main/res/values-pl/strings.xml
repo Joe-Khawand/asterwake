@@ -1591,6 +1591,7 @@
     <string name="compute_empty">Ta biblioteka nie zawiera potoków obliczeniowych</string>
     <string name="compute_checkpoint">Obliczenia poza grą · %1$s · zapisano %2$s z %3$s</string>
     <string name="compute_skipped">Przygotowanie grafiki · Utworzono %1$s · Pominięto %2$s · W kolejce %3$s</string>
+    <string name="compute_short">Pamięć była prawie pełna, więc część grafiki powstaje podczas gry. Gdy wolne będzie %1$s, Asterwake sam przygotuje resztę.</string>
     <string name="compute_paused">Obliczenia wstrzymane · %1$s</string>
     <string name="pipelines_ready">Rozgrzewanie ukończone · 100%</string>
     <string name="pipelines_incomplete">Rozgrzewanie potoków nieukończone</string>
