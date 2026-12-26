@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Build the 32-bit test program as two NSO files (kinds.c is made by kinds.py first): build.py <ld.lld> <clang> <folder of kinds.c> [thumb].
-With thumb its C parts are Thumb code, in <folder>/thumb."""
+With thumb its C parts are Thumb code, in <folder>/thumb. build.py <ld.lld> <clang> <folder> dump: a game to start in the app instead (phone.c), main in Thumb code and sdk in ARM code."""
 import hashlib, pathlib, struct, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 CFLAGS = ['-target', 'armv8-none-eabihf', '-march=armv8-a', '-mfpu=neon-fp-armv8', '-mfloat-abi=hard', '-fPIC', '-fsemantic-interposition', '-O2', '-ffast-math', '-nostdinc', '-ffreestanding', '-fno-builtin', '-Wall', '-Werror']
 NVN = HERE.parents[2] / 'gfx/nvn'
 PT_LOAD = 1
+PHONE_ID = 0x0100A32A32A32000
 
 
 def nso(elf):
@@ -35,7 +36,20 @@ def nro(elf, name):   # the same as a module a game loads later: the image itsel
     return bytes(image)
 
 
+def dump(lld, clang, out):
+    exefs = out / f'{PHONE_ID:016X}/base/exefs'; exefs.mkdir(parents=True, exist_ok=True); (exefs.parent / 'romfs').mkdir(exist_ok=True); (exefs.parent / 'romfs/readme.txt').write_text('32-bit test program\n')
+    own = subprocess.run([clang, '-print-resource-dir'], check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run([clang, '-target', 'armv8-none-eabihf', '-c', '-o', out / 'start.o', HERE / 'start.S'], check=True)
+    for name, mode, parts in (('main', '-mthumb', ('main', 'threads', 'phone')), ('sdk', '-marm', ('sdk',))):
+        for p in parts: subprocess.run([clang, *CFLAGS, mode, '-isystem', f'{own}/include', '-I', NVN / 'include', '-I', NVN, '-c', '-o', out / f'{p}.o', HERE / f'{p}.c'], check=True)
+        subprocess.run([lld, '-shared', '--hash-style=sysv', '-init', '_init', '-z', 'notext', '-T', HERE / 'link.ld', '-o', out / f'{name}.elf', out / 'start.o', *(out / f'{p}.o' for p in parts)], check=True)
+        module = bytearray(nso((out / f'{name}.elf').read_bytes())); module[0x40:0x50] = f'arm32 phone {name}'.encode().ljust(16); (exefs / name).write_bytes(module)
+    b = bytearray(0x400); b[:4] = b'META'; b[0xC] = 0; b[0x20:0x30] = b'Arm32Test'.ljust(16, b'\0')   # flags 0: 32-bit instructions
+    struct.pack_into('<IIII', b, 0x70, 0x100, 0x100, 0x200, 0x100); b[0x100:0x104] = b'ACI0'; struct.pack_into('<Q', b, 0x110, PHONE_ID); (exefs / 'main.npdm').write_bytes(b)
+
+
 def main():
+    if sys.argv[4:] == ['dump']: return dump(sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]))
     lld, clang, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
     kinds, thumb = out / 'kinds.c', sys.argv[4:] == ['thumb']
     if thumb: out /= 'thumb'
