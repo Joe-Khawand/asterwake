@@ -2,3 +2,4 @@
 # A row is added only after all captured shaders went through both translators; its digest is then that version's, so no prepared game prepares again.
 # tools digest	version	evidence
 14772d93a92e	1527d3c01f78	25 December 2026: 7,281 captured shaders (Kirby 6,207, Ocarina 1,064 of which both refuse 51, Prime 4 13) the same byte for byte; the changed code is only reached for 64-bit sizes, which were refused before
+340278dcfb99	1527d3c01f78	26 December 2026, the untried Switch 2 forms and the ray instructions (DM_VK_RAY) together: 7,314 captured shaders (Kirby 6,207, Ocarina 1,094 with its 51 task and mesh shaders, Prime 4 13) and 11,642 recorded test programs the same byte for byte as with 832's translator; the new forms were refused before
