@@ -105,13 +105,18 @@ class Library {
             r=run();
             check(r.sections.size()==5 && r.sections.get(3).heading.equals("First") && r.sections.get(4).heading.equals("Second"),"missing build");
             check(r.report.split("last probe",-1).length==2 && r.report.split("home_game_files",-1).length==4,"each file and last start");
-            check(r.sections.get(3).checks.toString().contains("ready_status_on_android")
-                    || r.sections.get(3).checks.toString().contains("Status on Android"),"no generated status");
+            check(!r.sections.get(3).checks.toString().contains("tatus"),"a game without a written profile marked as a problem");
             check(r.sections.get(4).checks.toString().contains("ready_unknown_build"),"unresolved build marked ready");
-            check(r.level==1 && r.summary.contains("ready_game_counts[1, 0, 0, 2]"),"unknown games: "+r.summary);
+            check(r.level==1 && r.summary.contains("ready_game_counts[2, 0, 0, 1]"),"unknown games: "+r.summary);
             Files.move(Path.of(b.gameDir),Path.of("moved"));
             r=run();
-            check(r.level==2 && r.summary.contains("ready_game_counts[1, 0, 1, 1]"),"file failure lost: "+r.summary);
+            check(r.level==2 && r.summary.contains("ready_game_counts[2, 0, 1, 0]"),"file failure lost: "+r.summary);
+            break;
+        case "unprepared":
+            Game fresh=new Game("New",generic);
+            Files.delete(Path.of(fresh.packDir,"pack.tsv"));
+            r=run();
+            check(r.level==0 && r.summary.contains("ready_game_counts[1, 0, 0, 0]"),"a game not prepared yet counted as unknown: "+r.summary);
             break;
         case "driver":
             new Game("Other",two);
@@ -170,7 +175,7 @@ class Library(unittest.TestCase):
             driver.write_text(HARNESS.replace('METHODS', re.sub(r'R.string\.(\w+)', r'"\1"', methods)))
             classes = str(root / 'classes')
             subprocess.run(['javac', '-cp', classes, '-d', classes, str(driver), str(SRC / 'Readiness.java')], check=True)
-            for case in ('empty', 'selected', 'builds', 'driver', 'moved', 'unrecognized', 'limits', 'localized'):
+            for case in ('empty', 'selected', 'builds', 'unprepared', 'driver', 'moved', 'unrecognized', 'limits', 'localized'):
                 with self.subTest(case=case):
                     here = root / case
                     here.mkdir()

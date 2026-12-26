@@ -168,10 +168,13 @@ public final class ReadinessActivity extends Activity {
             List<Readiness.Check> l = new ArrayList<>();
             l.add(gameFiles(c, game));   // even an unknown build can have a missing file
             String id = game.titleId;
-            Profile p = selected(game);
+            boolean made = new File(game.packDir, "pack.tsv").isFile();
+            Profile p = made ? selected(game) : Profile.of(id);
             List<Readiness.Req> reqs = Readiness.parseReqs(p == null ? null : p.reqs);
-            boolean untested = p == null || reqs.isEmpty() && !"playable".equals(p.status);
-            if (p != null) {
+            // A game with no profile written for it needs what the app itself needs, checked above with the phone. Only a prepared build the app cannot place is unknown
+            boolean general = p == null ? !made : p.generated;
+            boolean untested = !general && (p == null || reqs.isEmpty() && !"playable".equals(p.status));
+            if (p != null && !general) {
                 Readiness.Check st = Readiness.status(p.status);
                 if (st != null) l.add(st);
             }
