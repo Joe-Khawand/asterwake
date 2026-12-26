@@ -2766,7 +2766,24 @@ static void maps_hist_log(const mscan *m, int pct, int step, int hist_pct, uint6
     void vka_pso_builds_log(void); vka_pso_builds_log();   // the compiles running now (the driver's compiler is the suspect for the scudo secondary maps)
     armed = 0; last_step = step; last_ns = now;
 }
-static void maps_tick(int *line_due) {
+// hle_svc.c, at the limit: the tracker's protections go, so the pieces they made of the guest's anonymous memory join again (their textures upload again)
+void dm_gfx_maps_relief(void) { nvn_dirty_block_at_least((size_t)4 << 20); nvn_dirty_release_all(); }
+// Always in the log, once at each further 10 % from 60 % up while the count climbs: how near the limit is, and whose maps they are
+static void maps_warn(const mscan *m, int mx, int step, int sorted) {
+    static int warned;
+    if (step < 6) { if (step < 5) warned = 0; return; }
+    if (step <= warned) return;
+    warned = step;
+    char b[900]; size_t o = 0; b[0] = 0; int idx[5];
+    const vkmb_hist *h[2] = {&g_ms_hist, &g_ms_ghist};
+    for (int k = 0; k < 2 && sorted; k++) for (int j = 0, n = vkmb_hist_top(h[k], idx, 5); j < n && o < sizeof b; j++) {
+        const vkmb_hent *e = &h[k]->e[idx[j]];
+        o += (size_t)snprintf(b + o, sizeof b - o, "%s%s%ld %s %s %s", o ? ", " : "; ", k && !j ? "in guest memory " : "", e->n, e->perms, vkmb_bucket_name[e->bucket], e->name);
+    }
+    VRED("memory maps: %ld of %d, the app ends when it needs one more than that: %ld in placed memory, %ld more in the guest block, %ld outside it%s",
+         m->total, mx, m->placed, m->guest - m->placed, m->total - m->guest, b);
+}
+static int maps_tick(int *line_due) {   // -> the share of the limit in percent
     static uint64_t last_compact_ns, last_line_ns; static int last_step = -1, nred_read, nred_cover;
     int mx = 0; plat_maps_count(&mx);   // (vm.max_map_count, read once)
     uint8_t *gb; size_t gs; void svc_guest_range(uint8_t **base, size_t *size); svc_guest_range(&gb, &gs);
@@ -2777,10 +2794,11 @@ static void maps_tick(int *line_due) {
     pthread_rwlock_unlock(&g_rw);
     int hist_pct = VKA_ENV("DM_VK_MAPS_HIST", 40);
     mscan m; uint64_t t0 = mono_ns();
-    if (!maps_scan(&m, nseg, (uintptr_t)gb, (uintptr_t)gb + gs, hist_pct > 0 ? &g_ms_hist : NULL, hist_pct > 0 ? &g_ms_ghist : NULL) || !m.total) { if (!nred_read++) VRED("memory maps: /proc/self/maps could not be read: the maps budget is off"); return; }
+    if (!maps_scan(&m, nseg, (uintptr_t)gb, (uintptr_t)gb + gs, hist_pct > 0 ? &g_ms_hist : NULL, hist_pct > 0 ? &g_ms_ghist : NULL) || !m.total) { if (!nred_read++) VRED("memory maps: /proc/self/maps could not be read: the maps budget is off"); return 0; }
     double scan_ms = (mono_ns() - t0) / 1e6;
     atomic_store(&g_maps_n, (int)m.total); atomic_store(&g_maps_max, mx);
     int pct = (int)(m.total * 100 / mx), step = pct / 10, act = 0;
+    maps_warn(&m, mx, step, hist_pct > 0);
     size_t want = vkmb_block(m.total, mx, 64 << 10), had = nvn_dirty_block_bytes();
     if (want > had) { nvn_dirty_block_at_least(want); act = 1; }
     long shed = vkmb_shed(m.total, mx, VKA_ENV("DM_VK_MAPS_BUDGET", VKMB_BUDGET_PCT), VKMB_TARGET_PCT);
@@ -2816,14 +2834,15 @@ static void maps_tick(int *line_due) {
         last_line_ns = now; last_step = step; *line_due = 0;
     }
     maps_hist_log(&m, pct, step, hist_pct, now);
+    return pct;
 }
 static void *maps_main(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk-maps");
-    int line_due = 1;
+    int line_due = 1, pct = 0;
     for (;;) {
-        int s = VKA_ENV("DM_VK_MAPS_PERIOD_S", 5); if (s < 1) s = 1;
+        int s = VKA_ENV("DM_VK_MAPS_PERIOD_S", 5); if (s < 1 || pct >= 50) s = 1;   // (an area load took 15,000 in under 5 s)
         sleep((unsigned)s);
-        maps_tick(&line_due);
+        pct = maps_tick(&line_due);
     }
     return NULL;
 }
