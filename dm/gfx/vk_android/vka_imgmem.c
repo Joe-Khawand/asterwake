@@ -27,6 +27,7 @@
 #include <math.h>
 #include "vka_extents.h"
 #include "vka_imgspare.h"
+#include "vka_bigahead.h"
 #include "vka_lowram.h"
 #include "vka_zshare.h"
 #include <stdlib.h>
@@ -115,7 +116,55 @@ static int spare_free_tab(vksp_tab *s, int drop) {
 }
 static int ready_drop(void);
 static int ready_held(void);
-static int spare_free(int drop) { return (drop ? ready_drop() : 0) + spare_free_tab(&g_sp, drop) + spare_free_tab(&g_sps, drop); }
+// Memory of very large textures ahead (DM_VK_BIG_AHEAD; vka_tex.c big_ahead_ask): a texture of 64 MiB or more got its memory at its first draw, on the thread that records the drawing, 0.25 ms a
+// MiB (Metroid Prime 4: five 3D textures of 189 MiB in one frame, 256 of its 499 ms). The game creates it earlier, so a helper asks for the memory then. The first draw takes memory of its type
+// and size that is ready, waits when the only one is being made, and otherwise asks itself. It only changes when the memory is asked for, except for a texture that is never drawn: so at most
+// DM_VK_BIG_AHEAD_MB at a time, none that would leave less than BA_KEEP_MB available, none with RAM saver on, and what is not taken goes with its texture, after BA_AGE_NS, or at once under
+// memory pressure
+#define BA_KEEP_MB 2048ull
+#define BA_AGE_NS 60000000000ull
+static vkba_tab g_ba; static pthread_cond_t g_bacv = PTHREAD_COND_INITIALIZER;   // under g_imu
+static int ahead_free(uint64_t serial, uint64_t age) {
+    for (int n = 0; ; n++) {
+        pthread_mutex_lock(&g_imu); vkba_ent e = vkba_drop(&g_ba, serial, now_ns(), age); pthread_mutex_unlock(&g_imu);
+        if (!e.mem) return n;
+        vk.vkFreeMemory(V.dev, (VkDeviceMemory)(uintptr_t)e.mem, NULL);
+        VLOGQ(mem, "large texture ahead: %.0f MiB for serial %llu given back unused (%s)", e.size / 1048576.0, (unsigned long long)e.serial, serial ? "the texture is gone" : age ? "not drawn for a minute" : "memory is short");
+    }
+}
+void vka_imem_ahead_gone(uint64_t serial) { ahead_free(serial, 0); }
+int vka_imem_ahead_age(void) { ahead_free(0, BA_AGE_NS); pthread_mutex_lock(&g_imu); int n = g_ba.n; pthread_mutex_unlock(&g_imu); return n; }   // the entries left
+void vka_imem_ahead_want(uint64_t serial, VkImage img, uint32_t type, const VkMemoryRequirements *mr) {
+    if (type >= VK_MAX_MEMORY_TYPES || wants_dedicated(img)) return;
+    int mb = VKA_ENV("DM_VK_BIG_AHEAD_MB", 1536);
+    pthread_mutex_lock(&g_imu); vkba_want(&g_ba, serial, type, mr->size, (uint64_t)(mb > 0 ? mb : 0) << 20); pthread_mutex_unlock(&g_imu);
+}
+int vka_imem_ahead_make(void) {   // the helper: the next one wanted; 0 = none
+    pthread_mutex_lock(&g_imu); vkba_ent *next = vkba_next(&g_ba), e = next ? *next : (vkba_ent){0}; pthread_mutex_unlock(&g_imu);
+    if (!next) return 0;
+    uint64_t total, avail, t0 = now_ns(); vka_ram_now(&total, &avail);
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = anon_hint(), .allocationSize = e.size, .memoryTypeIndex = e.type};
+    VkDeviceMemory dm = VK_NULL_HANDLE; int room = avail >= e.size + (BA_KEEP_MB << 20);
+    if (room && vk.vkAllocateMemory(V.dev, &ai, NULL, &dm)) dm = VK_NULL_HANDLE;
+    uint64_t t1 = now_ns();
+    pthread_mutex_lock(&g_imu); int kept = vkba_made(&g_ba, (uint64_t)(uintptr_t)dm, t1); pthread_cond_broadcast(&g_bacv); pthread_mutex_unlock(&g_imu);
+    if (dm && !kept) vk.vkFreeMemory(V.dev, dm, NULL);
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 64)
+        VLOGQ(mem, "large texture ahead: %.0f MiB for serial %llu %s in %.1f ms (%.0f MiB available before)", e.size / 1048576.0, (unsigned long long)e.serial,
+              kept ? "ready" : dm ? "not wanted any more" : room ? "refused" : "left out, too little memory", (t1 - t0) / 1e6, avail / 1048576.0);
+    return 1;
+}
+static VkDeviceMemory ahead_take(uint32_t type, uint64_t size) {
+    vkba_ent e = {0}; int r; uint64_t t0 = now_ns();
+    pthread_mutex_lock(&g_imu);
+    while ((r = vkba_take(&g_ba, type, size, &e)) < 0) pthread_cond_wait(&g_bacv, &g_imu);
+    pthread_mutex_unlock(&g_imu);
+    uint64_t t1 = now_ns();
+    if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 64)
+        VLOGQ(mem, "large texture ahead: %.0f MiB made for serial %llu taken %.0f ms after it was ready, waited %.1f ms", size / 1048576.0, (unsigned long long)e.serial, (t1 - e.t) / 1e6, (t1 - t0) / 1e6); }
+    return (VkDeviceMemory)(uintptr_t)e.mem;
+}
+static int spare_free(int drop) { return (drop ? ready_drop() + ahead_free(0, 0) : 0) + spare_free_tab(&g_sp, drop) + spare_free_tab(&g_sps, drop); }
 static _Atomic int g_sp_freeing;
 static void *spare_free_main(void *drop) { spare_free(drop != NULL); atomic_store(&g_sp_freeing, 0); return NULL; }
 // Called at each prune. drop: the system is short of memory. Freed on a thread of its own: giving back hundreds of MiB takes tens of ms
@@ -123,7 +172,7 @@ void vka_imem_spare_tick(int drop) {
     uint64_t now = now_ns();
     pthread_mutex_lock(&g_imu);
     int due = (g_sp.n && now - g_sp.e[0].t >= spare_age(&g_sp, drop)) || (g_sps.n && now - g_sps.e[0].t >= spare_age(&g_sps, drop));
-    if (drop) due |= ready_held();
+    if (drop) due |= ready_held() || g_ba.n;
     pthread_mutex_unlock(&g_imu);
     pthread_t th;
     if (!due || atomic_exchange(&g_sp_freeing, 1)) return;
@@ -139,8 +188,9 @@ static VkResult dedicated(VkImage img, uint32_t type, int kind, const VkMemoryRe
     VkMemoryDedicatedAllocateInfo dai = {VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, .pNext = anon_hint(), .image = img};
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &dai, .allocationSize = mr->size, .memoryTypeIndex = type};
     VkResult r = VK_SUCCESS; vksp_ent e = {0};
-    int spare = mr->size <= spare_cap_of(mr->size) && !wants_dedicated(img);
-    if (spare) {
+    int named = wants_dedicated(img), spare = mr->size <= spare_cap_of(mr->size) && !named;
+    if (!named) m->dm = ahead_take(type, mr->size);
+    if (spare && !m->dm) {
         ai.pNext = anon_hint();   // (not dedicated: it may hold another image later)
         vksp_tab *s = spare_tab(mr->size);
         pthread_mutex_lock(&g_imu);

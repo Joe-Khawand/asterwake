@@ -42,6 +42,7 @@ static unsigned g_pre_adapt;
 #define vka_layout_of(...) 0
 #define layout_pad(...) 0
 #define pad_units(...) 0
+#define vs_units(...) 0
 #define VRED_ONCE(...) do { static int seen; if (!seen++) warnings++; } while (0)
 #define vka_nvn2() nvn2
 #define vka_shader_module(s, variant) ((VkShaderModule)(s))

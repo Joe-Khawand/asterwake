@@ -3302,7 +3302,10 @@ int main(void) {
 #include <vulkan/vulkan_core.h>
 #include "vka_extents.h"
 #include "vka_imgspare.h"
+#include "vka_bigahead.h"
 #include "vka_zshare.h"
+static uint64_t avail_mb = 8192;
+static void vka_ram_now(uint64_t *t, uint64_t *a) { *t = 16ull << 30; *a = avail_mb << 20; }
 static _Atomic int on = 1, fail, made, mine, live; static pthread_t self;
 static int hole_mb = 16;
 #define VKA_ENV(k,d) (!strcmp(k, "DM_VK_IMGMEM_READY") ? on : !strcmp(k, "DM_VK_IMGMEM_BLOCK_MB") ? BLOCK_MB : !strcmp(k, "DM_VK_IMGMEM_HOLE_MB") ? hole_mb : (d))
@@ -3398,6 +3401,38 @@ int main(void) {
     for (unsigned n = 0; n < sizeof all / sizeof *all; n++) vka_imem_free(all[n]);
     assert(!S.runs && !S.run_bytes && !S.ded && S.blocks == 1);
     spare_free(1); assert(live == 1);                                                   // the one empty block
+}
+"""
+        run_fixture(code)
+
+    def test_memory_of_large_textures_ahead(self):
+        code = "#define BLOCK_MB 64\n" + self.image_memory(True) + r"""
+#define MB (1ull << 20)
+static const VkMemoryRequirements BIG = {.size = 189 * MB, .alignment = 4096};
+static vka_imem image(VkImage img) { vka_imem m; assert(!vka_imem_bind_kind(img, 0, &BIG, 0, &m) && m.size == BIG.size && !m.blk); return m; }
+static void *helper(void *a) { while (vka_imem_ahead_make()) {} return a; }
+int main(void) {
+    self = pthread_self(); on = 0; V.max_alloc = 1ull << 32; pthread_t th; vka_imem m[4];
+    // two textures made ready before their draws: the recording thread asks for no memory
+    vka_imem_ahead_want(1, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(2, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(3, (VkImage)(uintptr_t)1, 0, &BIG);
+    assert(g_ba.n == 2 && !made);                                                       // (the driver wants the third one's memory named after its image)
+    pthread_create(&th, NULL, helper, NULL); pthread_join(th, NULL);
+    m[0] = image(VK_NULL_HANDLE); m[1] = image(VK_NULL_HANDLE); assert(made == 2 && !mine && !g_ba.n && S.ded == 2 && m[0].dm != m[1].dm);
+    // drawn while the helper is at it: the memory in work is waited for, and none is asked for twice
+    vka_imem_ahead_want(4, VK_NULL_HANDLE, 0, &BIG); pthread_create(&th, NULL, helper, NULL); usleep(5000);
+    m[2] = image(VK_NULL_HANDLE); pthread_join(th, NULL); assert(made == 3 && !mine && !g_ba.n);
+    m[3] = image((VkImage)(uintptr_t)1); assert(made == 4 && mine == 1);
+    for (int i = 0; i < 4; i++) vka_imem_free(&m[i]);
+    spare_free(1); assert(!live && !S.ded && !S.ded_bytes);
+    // never drawn: given back with its texture, after a minute, or when memory runs short
+    vka_imem_ahead_want(5, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(6, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(7, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(live == 3);
+    vka_imem_ahead_gone(5); assert(live == 2 && vka_imem_ahead_age() == 2);
+    skip_ns = BA_AGE_NS; assert(!vka_imem_ahead_age() && !live);
+    vka_imem_ahead_want(8, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(live == 1); spare_free(1); assert(!live && !g_ba.n);
+    // too little memory left, or none to be had: nothing is kept, and the draw asks itself
+    int n = made; avail_mb = 2100; vka_imem_ahead_want(9, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(made == n && !g_ba.n); avail_mb = 8192;
+    fail = 1; vka_imem_ahead_want(10, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(made == n && !g_ba.n && !live); fail = 0;
+    m[0] = image(VK_NULL_HANDLE); assert(live == 1); vka_imem_free(&m[0]); spare_free(1); assert(!live);
 }
 """
         run_fixture(code)
