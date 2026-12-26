@@ -84,6 +84,13 @@ public final class StorageScanJvmTest {
         File replacedC = put(new File(ext, "packs/" + C + ".replaced/pack.tsv"), "p").getParentFile();   // C's pack missing: recover puts it back
         // Copies, logs, temp, drivers, the packer, the cache, DLC links
         File part = put(new File(ext, "games/x.nup.part"), "cut");
+        File minePart = put(new File(ext, "games/mine.part/a"), "mine").getParentFile();
+        File nested = put(new File(ext, "games/tree.part/sub/game.nup"), "game");
+        File extra = put(new File(ext, "games/updates.part/sub/one.nup"), "update");
+        File legacy = put(new File(ext, "games/unlisted.part/x"), "left").getParentFile();
+        File companion = put(new File(ext, "games/addon.nup.part"), "addon");
+        r.parts.add(extra);
+        r.parts.add(companion);
         File copyA = put(new File(ext, "games/dkb/base/main"), "g").getParentFile().getParentFile();
         File update = put(new File(ext, "games/update-of-a.nup"), "nup");
         r.parts.add(update);
@@ -110,7 +117,27 @@ public final class StorageScanJvmTest {
         games.add(new StorageScan.Listed(A, copyA.getPath(), packA.getPath()));
         games.add(new StorageScan.Listed(E, "/sdcard/Switch2/e", packE.getPath()));
         games.add(new StorageScan.Listed(D, "/sdcard/Switch2/d", "/sdcard/Switch2/d-work/android-pack"));
+        games.add(new StorageScan.Listed(E, minePart.getPath(), null));
+        games.add(new StorageScan.Listed(E, nested.getPath(), null));
+        File linkedGame = new File(ext, "games/linkedGame.part/game.nup");
+        linkedGame.getParentFile().mkdirs();
+        Files.createSymbolicLink(linkedGame.toPath(), nested.toPath());
+        games.add(new StorageScan.Listed(E, linkedGame.getPath(), null));
+        List<StorageScan.Item> unrecorded = StorageScan.scan(r, games, CUR, upKeep);
+        check(kind(unrecorded, part) == StorageScan.Kind.UNUSED_COPIES && !kind(unrecorded, part).preselected, "no record for the old copy");
+        r.unfinished = minePart;
+        check(!listed(StorageScan.scan(r, games, CUR, upKeep), minePart), "even a stale record cannot take a listed folder");
+        r.unfinished = linkedGame.getParentFile();
+        check(!listed(StorageScan.scan(r, games, CUR, upKeep), r.unfinished), "the listed path through a link still needs the folder holding the link");
+        r.unfinished = part;
         List<StorageScan.Item> l = StorageScan.scan(r, games, CUR, upKeep);
+        check(!listed(l, minePart) && !listed(l, nested.getParentFile().getParentFile()), "a listed .part folder or a game inside one is in use");
+        check(!listed(l, companion) && !listed(l, extra.getParentFile().getParentFile()), "listed games' files stay, even nested");
+        check(kind(l, legacy) == null || !kind(l, legacy).preselected, "a .part folder is not clearable by default");
+        r.unfinished = null;
+        for (StorageScan.Item it : l) if (it.file.equals(part))
+            check(!StorageScan.delete(r, List.of(it)).problems.isEmpty() && part.isFile(), "the record must still name it at deletion");
+        r.unfinished = part;
 
         check(kind(l, oldLib) == StorageScan.Kind.OLD_SHADERS, "an old library beside the current one: " + l);
         check(!listed(l, curLib.getParentFile()) && !listed(l, packA), "never the current library or a listed game's pack");
@@ -146,6 +173,7 @@ public final class StorageScanJvmTest {
         all.add(new StorageScan.Item(StorageScan.Kind.OLD_LOGS, new File(ext, "custom"), "forged", 4));
         StorageScan.Result res = StorageScan.delete(r, StorageScan.distinct(all));
         check(res.problems.size() == 2, "two refused: " + res.problems);
+        check(new File(minePart, "a").isFile() && nested.isFile() && extra.isFile() && companion.isFile(), "all the players' files stay");
         check(!packA.exists() && !oldLib.exists() && !packB.exists() && !fb.exists() && !log1.exists() && !aocA.exists() && !Files.exists(new File(aocA, "dlc.nca").toPath()), "removed");
         check(new File(saveA, "save.bin").isFile() && new File(ext, "saves/" + A + "_device/d.bin").isFile() && new File(ext, "save-backups/" + A + "/20260101-000000/main/save.bin").isFile()
                 && new File(files, "save/" + A + "/save.bin").isFile() && new File(pickedInTemp, "s.bin").isFile() && new File(picked, "s.bin").isFile()

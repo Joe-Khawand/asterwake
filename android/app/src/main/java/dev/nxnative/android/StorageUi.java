@@ -47,10 +47,13 @@ final class StorageUi {
     /** The app's folders, with every save folder the app knows of protected */
     static StorageScan.Roots roots(Context c, List<Game> games) {
         StorageScan.Roots r = new StorageScan.Roots(AppStorage.root(c), c.getFilesDir(), c.getCacheDir(), c.getNoBackupFilesDir());
+        r.unfinished = GameCopy.unfinished(c);
         Set<String> ids = new LinkedHashSet<>();
         for (Profile p : Profile.all()) ids.add(p.titleId);
         for (Game g : games) {
             ids.add(g.titleId);
+            r.parts.add(new File(g.gameDir));
+            if (g.packDir != null) r.parts.add(new File(g.packDir));
             for (Nup n : Nup.companions(new File(g.gameDir))) r.parts.add(n.file);
             r.save(Folders.save(c, g));
             r.save(Prefs.oldSaveDefault(new File(g.gameDir), g.titleId));
@@ -191,8 +194,10 @@ final class StorageUi {
             if (why != null) { a.error(why); return; }
             AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_removing)).setCancelable(false).show();
             new Thread(() -> {
-                protectJobs(a, current, r);   // a new job may have paused since the scan
-                StorageScan.Result res = StorageScan.delete(r, l);
+                StorageScan.Roots now = roots(a, current);   // a copy or job may have started and stopped since the scan
+                now.jobs.addAll(r.jobs);
+                protectJobs(a, current, now);
+                StorageScan.Result res = StorageScan.delete(now, l);
                 a.runOnUiThread(() -> {
                     wait.dismiss();
                     if (gone(a)) return;

@@ -4,6 +4,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 
@@ -62,8 +64,23 @@ final class CopyPlan {
         return n;
     }
 
-    /** The copy's own name while it is written: &lt;name&gt;.part beside where it goes, renamed when every byte is in, so a cut copy never looks like a game */
-    static File partOf(File dest) { return new File(dest.getParentFile(), dest.getName() + ".part"); }
+    /** A free name for a new copy. A player's folder can itself be named &lt;name&gt;.part. The caller creates the file or folder exclusively. */
+    static File partOf(File dest) {
+        File part = new File(dest.getParentFile(), dest.getName() + ".part");
+        for (int i = 1; Files.exists(part.toPath(), LinkOption.NOFOLLOW_LINKS); i++)
+            part = new File(dest.getParentFile(), dest.getName() + "." + i + ".part");
+        return part;
+    }
+
+    /** Only a direct child named by the interrupted copy's record can be resumed or cleaned up. */
+    static File recordedPart(File games, String path) {
+        if (path == null) return null;
+        File f = new File(path);
+        String n = f.getName();
+        if (!games.equals(f.getParentFile()) || !n.endsWith(".part") || safeName(n.substring(0, n.length() - 5)) == null
+                || Files.isSymbolicLink(games.toPath()) || Files.isSymbolicLink(f.toPath())) return null;
+        return f;
+    }
 
     /** null when total bytes fit in usable with RESERVE left, else what to tell the user */
     static String fits(long total, long usable) {
@@ -89,6 +106,7 @@ final class CopyPlan {
      * opened again as long as that gets further. written: the bytes that out has more. Returns out's length
      */
     static long copy(Source from, File out, long size, boolean sure, BooleanSupplier stop, LongConsumer written) throws IOException {
+        if (Files.isSymbolicLink(out.toPath())) throw new IOException("cannot copy through a link: " + out);
         if (size > 0 && out.length() > size && !out.delete()) throw new IOException("cannot write " + out);
         long[] told = {0};
         for (long before = out.length();; before = out.length(), sure = true) {

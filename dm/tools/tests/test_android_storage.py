@@ -51,7 +51,8 @@ class Check {
         File getNoBackupFilesDir() { return new File(ext,"private"); }
         Context getApplicationContext() { return this; }
     }
-    static class Game { String titleId, gameDir; }
+    static class Game { String titleId, gameDir, packDir; }
+    static class GameCopy { static File unfinished(Context c) { return null; } }
     static class Profile { String titleId; static List<Profile> all() { return List.of(); } }
     static class Prefs { static File oldSaveDefault(File f, String t) { return null; } static String folder(Context c, String k) { return null; } }
     static class Folders { static File save(Context c, Game g) { return null; } }
