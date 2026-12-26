@@ -6,7 +6,7 @@ Needs unicorn and capstone, so it is run by hand and is not part of the unit tes
 Prints, per instruction name: agreed, different, no rule (the translator falls back) and faults, with one example each.
 --special fills the vector registers with zeros, denormals, infinities and NaNs too.
 """
-import argparse, collections, ctypes, os, pathlib, random, signal, struct, subprocess, sys, tempfile
+import argparse, collections, ctypes, os, pathlib, random, re, signal, struct, subprocess, sys, tempfile
 
 CRASHES = (signal.SIGILL, signal.SIGTRAP, signal.SIGABRT, signal.SIGBUS, signal.SIGSEGV)
 WORD_FILE = 'ARM32_DIFF_WORD'   # set in the child: where it notes the instruction it is running
@@ -64,10 +64,14 @@ def words(rng, md, plain):   # random words that decode to a plain instruction w
         if ins is None: continue
         name = ins.mnemonic.split('.')[0]
         if plain and name[0] == 'v': continue
-        if name.startswith('st') and '[pc' in ins.op_str: continue  # would overwrite the code under test
+        if name == 'ldrd' and (' ' + ins.op_str.split('[')[1].split(',')[0].strip(']!') + ',') in ' ' + ins.op_str.split('[')[0]: continue    # loads its own address
+        if name in LATER or re.search(r'fpinst|mvfr|fpexc|fpscr|fpsid|d(29|30|31)\S*, d[0-4]\b|#0xfffffff', ins.op_str): continue   # newer than ARMv8.0; registers behind d31
+        if name.startswith(('st', 'vst')) and '[pc' in ins.op_str: continue  # would overwrite the code under test
         if name in SKIP or any(name == s + c for s in SKIP for c in CONDS): continue
         if ins.op_str.startswith('pc') or 'pc' in ins.op_str.replace('[pc', '') or name.startswith(('ldm', 'stm', 'pop', 'push')) and w >> 15 & 1: continue
         yield w, ins.mnemonic, ins.op_str
+
+LATER = {'vqrdmlah', 'vqrdmlsh', 'vcadd', 'vcmla', 'vsdot', 'vudot', 'vjcvt', 'vfmal', 'vfmsl'}
 
 
 def state(rng, special):
@@ -99,10 +103,10 @@ REGS = [getattr(ua, f'UC_ARM_REG_R{i}') for i in range(13)] + [ua.UC_ARM_REG_SP,
 QREGS = [getattr(ua, f'UC_ARM_REG_Q{i}') for i in range(16)]
 
 
-def reference(m, pc, st, mem):
+def reference(m, pc, st, mem, fpscr):
     r, nzcv, ge, v = st
     m.mem_write(DATA, mem)
-    m.reg_write_batch([(ua.UC_ARM_REG_CPSR, nzcv | ge | 0x10), (ua.UC_ARM_REG_FPSCR, 0)] + [(k, x) for k, x in zip(REGS, r[:14] + [SENTINEL])])  # mode first: r13 and r14 depend on it
+    m.reg_write_batch([(ua.UC_ARM_REG_CPSR, nzcv | ge | 0x10), (ua.UC_ARM_REG_FPSCR, fpscr)] + [(k, x) for k, x in zip(REGS, r[:14] + [SENTINEL])])  # mode first: r13 and r14 depend on it
     for i, q in enumerate(QREGS): m.reg_write(q, int.from_bytes(v[16 * i:16 * i + 16], 'little'))
     try: m.emu_start(pc, pc + 4, count=1)
     except uc.UcError: return None
@@ -115,9 +119,10 @@ def reference(m, pc, st, mem):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cases', type=int, default=20000); ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--special', action='store_true'); ap.add_argument('--list'); ap.add_argument('--plain', action='store_true', help='no vector instructions')
+    ap.add_argument('--special', action='store_true'); ap.add_argument('--flush', action='store_true', help='FPSCR with FZ and DN'); ap.add_argument('--list'); ap.add_argument('--plain', action='store_true', help='no vector instructions')
     a = ap.parse_args()
     rng = random.Random(a.seed)
+    fpscr = 0x03000000 if a.flush else 0   # flush tiny numbers to zero, one kind of NaN: what vector instructions always do
     md = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_ARM | capstone.CS_MODE_V8)
     tmpdir = tempfile.TemporaryDirectory(); tmp = pathlib.Path(tmpdir.name)
     lib, m = build(tmp), model()
@@ -139,10 +144,10 @@ def main():
         for i, (w, name, ops) in enumerate(batch):
             pc, mem, st = TEXT + 12 * i, rng.randbytes(WINDOW), state(rng, a.special)
             os.pwrite(note.fileno(), b'%08x' % w, 0)
-            want = reference(m, pc, st, mem)
+            want = reference(m, pc, st, mem, fpscr)
             if want is None: continue
             ctypes.memmove(base + DATA, mem, WINDOW)
-            c = Ctx(); c.r[:15] = st[0]; c.nzcv, c.q_ge = st[1], st[2]; c.v[:] = st[3]
+            c = Ctx(); c.r[:15] = st[0]; c.nzcv, c.q_ge = st[1], st[2]; c.v[:] = st[3]; c.fpscr = fpscr
             rc = lib.diff_run(ctypes.byref(c), pc)
             got = (list(c.r[:15]), c.nzcv & 0xF0000000, c.q_ge & 0x080F0000, c.fpscr_nzcv & 0xF0000000, bytes(c.v), ctypes.string_at(base + DATA, WINDOW))
             kind = 'no rule' if rc == -1 else 'fault' if rc else 'agreed' if got == want else 'different'

@@ -57,9 +57,12 @@ int diff_run(arm32_ctx_t *ctx, uint32_t pc) {
     ctx->r[14] = ARM32_RETURN_SENTINEL;
     g_fallback = 0; g_nsig = 0; g_word = *(uint32_t *)(g_guest32_base + pc);
     int rc = sigsetjmp(g_back, 1);
-    if (rc) { g_running = 0; return rc; }
+    if (rc) { g_running = 0; __asm__ volatile("msr fpcr, xzr"); return rc; }
     g_running = 1;
+    uint64_t before; __asm__ volatile("mrs %0, fpcr" : "=r"(before));
+    __asm__ volatile("msr fpcr, %0" :: "r"((uint64_t)(ctx->fpscr & 0x07C00000u)));
     arm32_enter(ctx, pc);
+    __asm__ volatile("msr fpcr, %0" :: "r"(before));
     g_running = 0;
     return g_fallback ? -1 : 0;
 }

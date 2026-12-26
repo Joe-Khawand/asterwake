@@ -600,8 +600,9 @@ static int translate_vfp(emit_t *e, uint32_t w) {
                 else if (op1_nb == 1 && (opc3 & 1) == 0) // VNMLS: -vd + (vn*vm) = (vn*vm) - vd
                     emit(e, 0x1E203800u | ftype | (18u << 16) | (19u << 5) | 18u);
                 else { // VNMLA: -(vd + vn*vm)
+                    emit(e, 0x1E214000u | ftype | (18u << 5) | 18u); // FNEG first: the sign of a NaN stays
+                    emit(e, 0x1E214000u | ftype | (19u << 5) | 19u);
                     emit(e, 0x1E202800u | ftype | (19u << 16) | (18u << 5) | 18u);
-                    emit(e, 0x1E214000u | ftype | (18u << 5) | 18u); // FNEG
                 }
             } else if (op1_nb == 10 || op1_nb == 9) { // VFMA/VFMS/VFNMA/VFNMS
                 if (dp) emit_load_d(e, 18, vd); else emit_load_s(e, 18, vd);
@@ -1447,10 +1448,19 @@ static int translate_uncond_simd(emit_t *e, uint32_t w) {
 }
 
 #include "arm32_dsp.h"
+#include "arm32_neon.h"
+
+// The rule of arm32_neon.h when the hand-written one does not know the instruction; what that one wrote is dropped
+static int or_else(emit_t *e, int known, size_t len, uint32_t w, int (*rule)(emit_t *, uint32_t)) {
+    if (known) return 1;
+    e->len = len;
+    return rule(e, w);
+}
 
 // ---- Translate one ARM32 instruction ----
 static void translate_insn(emit_t *e, uint32_t w) {
     uint32_t cond = w >> 28;
+    size_t before = e->len;
     if (cond == 0xFu) {
         if ((w >> 25) == 0x7d) { // BLX immediate: enter Thumb, return to ARM
             uint32_t delta = ((w & 0xffffffu) << 2) | ((w >> 23) & 2);
@@ -1460,7 +1470,8 @@ static void translate_insn(emit_t *e, uint32_t w) {
             emit(e, a64_br(REG_DISP));
             e->n_lowered++; return;
         }
-        if (translate_uncond_simd(e, w)) { e->n_lowered++; return; }
+        int unfused_step = (w & 0xFF800F10u) == 0xF2000F10u; // VRECPS, VRSQRTS: only arm32_neon.h rounds like the console
+        if (or_else(e, !unfused_step && translate_uncond_simd(e, w), before, w, translate_neon)) { e->n_lowered++; return; }
         emit_fallback(e, w);
         return;
     }
@@ -1502,7 +1513,8 @@ static void translate_insn(emit_t *e, uint32_t w) {
     else if (op1 == 6 || op1 == 7) {
         uint32_t cp = (w >> 8) & 0xFu;
         if (cp == 10 || cp == 11) {
-            ok = translate_vfp(e, w);
+            before = e->len; // behind the condition's branch
+            ok = or_else(e, translate_vfp(e, w), before, w, translate_vfp_conversions);
         } else if (cp == 15) {
             if (op1 == 7 && ((w >> 4) & 1) == 1) { // MRC/MCR p15
                 int L = (int)((w >> 20) & 1);
