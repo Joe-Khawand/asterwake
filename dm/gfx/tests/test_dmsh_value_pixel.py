@@ -205,7 +205,7 @@ class Pixel(Translated):
         for level, w, h, depth in inputs:
             with self.subTest(sm86=sm86, kind=kind, mask=mask, handle=handle, level=level):
                 invocation = Image(mod, {}, run.c3([level]))
-                invocation.kind = kind
+                invocation.kind = kind.replace('1d', '2d')   # a 1D texture is bound as a 2D one of height 1
                 dims = (w, w if kind.startswith('cube') else h, 11 if kind == '2darray' else depth, 7)
                 self.assertEqual(invocation.result(), masked(mask, dims))
 
