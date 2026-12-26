@@ -114,6 +114,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_android_av1_slow $(QUIET)
 	$(B)/t_android_codec_lost $(QUIET)
 	$(B)/t_android_aac_lost $(QUIET)
+	$(B)/t_android_movie_end $(QUIET)
 	$(B)/t_android_input
 	$(B)/t_android_joypair
 	$(B)/t_android_shlib
@@ -672,6 +673,9 @@ $(B)/t_android_av1_slow: t_android_av1_slow.c ../hle_movie_av1.c ../hle_movie_av
 	$(CODEC_LOST_C) -I../../third_party/dav1d/include -o $@ t_android_av1_slow.c
 $(B)/t_android_aac_lost: $(CODEC_LOST) $(GAME_H) | $(B)
 	$(CODEC_LOST_C) -DT_AAC -o $@ t_android_codec_lost.c
+run: $(B)/t_android_movie_end
+$(B)/t_android_movie_end: t_android_movie_end.c ../hle_movie.c ../hle_codec_video.c ../hle_movie_av1.c ../android/aac_android.h $(CODEC_LOST) $(GAME_H) ../gen/vpx/libvpx.a | $(B)
+	$(CODEC_LOST_C) -Wno-tautological-compare -I../../third_party/dav1d/include -I../../third_party/libvpx -I../../third_party/libvpx/config -I../../third_party/stb_vorbis -o $@ t_android_movie_end.c ../android/aac_android.c ../plat/movie_avc_android.c ../gen/vpx/libvpx.a
 $(B)/t_android_input: t_android_input.c ../android/input_map.c ../android/input_map.h ../../gfx/vk_android/vka_present_fit.h ../motion_fusion.h ../dm_input.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_input.c
 # Two separate Joy-Con as one player (android/input_android.c, with stand-ins for the NDK's headers)

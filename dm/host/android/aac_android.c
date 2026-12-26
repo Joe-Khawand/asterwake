@@ -7,7 +7,10 @@
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 
-struct maac { AMediaCodec *c; int ch, rate, och, enc; int16_t *fifo; size_t fn, fcap; int red; uint8_t asc[64]; int an, failed, tries; };
+struct maac {
+    AMediaCodec *c; int ch, rate, och, enc; int16_t *fifo; size_t fn, fcap; int red; uint8_t asc[64]; int an, failed, tries;
+    struct { int64_t pts; size_t vals; } *q; size_t nq, qcap, used;   // one time per decoder output, used values already taken from the first
+};
 #define TRIES_MAX 5   // decoders made again without sound since
 
 static AMediaCodec *open_aac(const uint8_t *asc, int an, int rate, int ch) {
@@ -42,20 +45,22 @@ maac *maac_new(int *rate, int *ch, const uint8_t *asc_in, int an) {
     return m;
 }
 static void close_aac(maac *m) { if (m->c) { AMediaCodec_stop(m->c); AMediaCodec_delete(m->c); m->c = NULL; } }
-void maac_free(maac *m) { if (!m) return; close_aac(m); free(m->fifo); free(m); }
+void maac_free(maac *m) { if (!m) return; close_aac(m); free(m->fifo); free(m->q); free(m); }
 
-static void keep(maac *m, const uint8_t *data, size_t bytes) {   // one output buffer into the FIFO, in the track's channel count
+static void keep(maac *m, const uint8_t *data, size_t bytes, int64_t pts) {   // one output buffer into the FIFO, in the track's channel count
     size_t bps = m->enc == 4 ? 4 : 2, frames = bytes / (bps * (size_t)m->och);
     if (!frames) return;
     size_t need = m->fn + frames * (size_t)(m->och > m->ch ? m->och : m->ch);
     if (need > m->fcap) { int16_t *f = realloc(m->fifo, need * sizeof *f); if (!f) return; m->fifo = f; m->fcap = need; }
+    if (m->nq == m->qcap) { size_t cap = m->qcap ? 2 * m->qcap : 4; void *q = realloc(m->q, cap * sizeof *m->q); if (!q) return; m->q = q; m->qcap = cap; }
     int16_t *o = m->fifo + m->fn;
     if (m->enc == 4) for (size_t i = 0; i < frames * (size_t)m->och; i++) { float v; memcpy(&v, data + 4 * i, 4); v *= 32767.f; o[i] = (int16_t)(v > 32767.f ? 32767 : v < -32768.f ? -32768 : v); }
     else memcpy(o, data, frames * (size_t)m->och * 2);
     if (m->och != m->ch) ch_map(o, m->och, o, m->ch, frames);   // in place: grows only when och < ch, and the FIFO has room for the larger layout
-    m->fn += frames * (size_t)m->ch;
+    m->q[m->nq].pts = pts; m->q[m->nq].vals = frames * (size_t)m->ch;
+    m->fn += m->q[m->nq].vals; m->nq++;
 }
-static void drain(maac *m, int64_t wait_us) {
+static int drain(maac *m, int64_t wait_us) {
     for (;;) {
         AMediaCodecBufferInfo info; ssize_t i = AMediaCodec_dequeueOutputBuffer(m->c, &info, wait_us);
         wait_us = 0;
@@ -68,11 +73,12 @@ static void drain(maac *m, int64_t wait_us) {
             AMediaFormat_delete(f); continue;
         }
         if (i == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) continue;
-        if (i < 0) { m->failed = nx_mc_failed((long)i); return; }
+        if (i < 0) { m->failed = nx_mc_failed((long)i); return 0; }
         m->tries = 0;
         size_t sz = 0; uint8_t *b = AMediaCodec_getOutputBuffer(m->c, (size_t)i, &sz);
-        if (b && info.size > 0 && (size_t)info.offset + (size_t)info.size <= sz) keep(m, b + info.offset, (size_t)info.size);
+        if (b && info.size > 0 && (size_t)info.offset + (size_t)info.size <= sz) keep(m, b + info.offset, (size_t)info.size, info.presentationTimeUs);
         AMediaCodec_releaseOutputBuffer(m->c, (size_t)i, false);
+        if (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) return 1;
     }
 }
 static void feed(maac *m, const uint8_t *p, int n, int64_t pts_us) {
@@ -90,16 +96,38 @@ static void feed(maac *m, const uint8_t *p, int n, int64_t pts_us) {
     }
     drain(m, m->fn ? 0 : 5000);
 }
-int maac_decode(maac *m, const uint8_t *p, int n, int64_t pts_us, int16_t *out, int max_vals) {
-    if (!m->failed) feed(m, p, n, pts_us);
-    if (m->failed && m->tries < TRIES_MAX) {
+// One empty end packet even when the client sent data with the flag. As for AVC, read through temporary gaps but do not hang the player on a lost decoder.
+static void finish(maac *m) {
+    int sent = 0;
+    for (int k = 0; k < 50 && !m->failed; k++) {
+        if (!sent) {
+            ssize_t i = AMediaCodec_dequeueInputBuffer(m->c, 10000);
+            if (nx_mc_failed((long)i)) break;
+            if (i < 0) { drain(m, 10000); continue; }
+            if (AMediaCodec_queueInputBuffer(m->c, (size_t)i, 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != AMEDIA_OK) break;
+            sent = 1;
+        }
+        if (drain(m, 20000)) return;
+    }
+    LOG("[RED] movie: the AAC decoder did not finish its stream");
+}
+int maac_pending(const maac *m) { return m->fn != 0; }
+int maac_decode(maac *m, const uint8_t *p, int n, int64_t *pts_us, int end, int16_t *out, int max_vals) {
+    if (n > 0 && !m->failed) feed(m, p, n, *pts_us);
+    if (n > 0 && m->failed && m->tries < TRIES_MAX) {
         if (!m->tries++) LOG("movie: the AAC decoder stopped answering (taken by Android in the background, or failed): a new one");
         close_aac(m); m->c = open_aac(m->asc, m->an, m->rate, m->ch); m->failed = !m->c; m->och = m->ch; m->enc = 2;
-        if (!m->failed) feed(m, p, n, pts_us);
+        if (!m->failed) feed(m, p, n, *pts_us);
     }
-    size_t v = m->fn < (size_t)max_vals ? m->fn : (size_t)max_vals;
-    v -= v % (size_t)m->ch;
+    if (end && !m->failed) finish(m);
+    if (!m->fn) return 0;
+    size_t v = m->q[0].vals - m->used;
+    if (v > (size_t)max_vals) v = (size_t)(max_vals - max_vals % m->ch);
     if (!v) return 0;
+    *pts_us = m->q[0].pts;
+    if (m->used) *pts_us += (int64_t)(m->used / m->ch) * 1000000 / m->rate;
+    m->used += v;
+    if (m->used == m->q[0].vals) { m->used = 0; if (--m->nq) memmove(m->q, m->q + 1, m->nq * sizeof *m->q); }
     memcpy(out, m->fifo, v * sizeof *out);
     m->fn -= v; if (m->fn) memmove(m->fifo, m->fifo + v, m->fn * sizeof *m->fifo);
     return (int)v;
