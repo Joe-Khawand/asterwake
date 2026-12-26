@@ -655,6 +655,7 @@ DM_VK_ENC_TAIL	developer	Graphics			text			both
 DM_VK_EVENT_GATE	developer	Graphics			text			both							
 DM_VK_EVENT_LOG	developer	Diagnostics			text			both							
 DM_VK_EVENT_PARK_MS	developer	Diagnostics			text			both							
+DM_VK_EVENT_SPARSE	developer	Graphics			text			both							
 DM_VK_EVENT_WAIT	developer	Graphics			text			both							
 DM_VK_FAIR	developer	Graphics			text			both							
 DM_VK_FD_ALIAS	developer	Graphics			text			both							
@@ -807,6 +808,7 @@ DM_VK_IMG_WATCH_LINES	developer	Diagnostics			text			both
 DM_VK_IMPORT_PROGRESS	internal	Packing			text			both						Set by the importer and the game	
 DM_VK_IND_PEEK	developer	Diagnostics			text			both							
 DM_VK_IND_PEEK_LINES	developer	Diagnostics			text			both							
+DM_VK_IND_WRITER	developer	Graphics			text			both							
 DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game settings > Group repeated objects					
 DM_VK_INSTANCE_FAST	developer	Diagnostics			text			both							
 DM_VK_INTEGER_CLEARS	developer	Graphics			text			both							
@@ -987,6 +989,7 @@ DM_VK_PSO_ORDER	developer	Performance			text			both
 DM_VK_PSO_PREP_GUARD	developer	Memory			text			both							
 DM_VK_PSO_PREP_MIN_AVAIL_MB	developer	Memory			text			both							
 DM_VK_PSO_SLOTS	developer	Performance			text		1 with Turnip, 4 with other drivers	both							
+DM_VK_PTR_PENDING	developer	Graphics			text			both							
 DM_VK_PUSH_DEDUP	developer	Graphics			text			both							
 DM_VK_PUSH_DELTA	developer	Diagnostics			text		1 with Turnip, 0 (off) with other drivers	both							
 DM_VK_QS_TRACE	developer	Diagnostics			text			both							
@@ -1065,6 +1068,7 @@ DM_VK_SPEC_MAPS_PCT	developer	Graphics			text			both
 DM_VK_SPV_DIR	internal	Diagnostics			text			both						test harness	
 DM_VK_SPV_OVERRIDE	developer	Diagnostics			text			both							
 DM_VK_STAGING_KEEP	developer	Graphics			text			both							
+DM_VK_STAGING_WAIT	developer	Graphics			text			both							
 DM_VK_STATS	developer	Diagnostics			text			both							
 DM_VK_STORAGE_FIRST_USE	advanced	Graphics	Textures from game memory	Textures flicker or show old pictures (Off gives the older behaviour, All follows more textures).	choice	Off=0;On=1;All=2	All	both					textures		
 DM_VK_STRETCH	developer	Graphics			text			both							
