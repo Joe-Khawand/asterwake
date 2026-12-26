@@ -1065,10 +1065,13 @@
     <string name="ready_readiness_report">Relatório de prontidão</string>
     <string name="ready_share_the_readiness_report">Compartilhar relatório de prontidão</string>
     <string name="ready_open_the_app_s_settings">Abrir configurações do app</string>
-    <string name="ready_every_game_s_needs_are">Todos os requisitos dos jogos foram atendidos.</string>
-    <string name="ready_every_game_s_needs_are_2">Todos os requisitos dos jogos foram atendidos. Confira os avisos abaixo.</string>
     <string name="ready_ready_with_limits">Pronto, com limitações</string>
     <string name="ready_not_ready">Não está pronto</string>
+    <string name="ready_game_counts">Jogos — Sem problemas %1$d · Com avisos %2$d · Com erros %3$d · Sem resultado %4$d</string>
+    <string name="ready_unknown_build">Os requisitos desta versão ainda não foram confirmados.</string>
+    <string name="ready_incomplete">Verificação incompleta</string>
+    <string name="ready_phone_checked">Celular verificado</string>
+    <string name="ready_no_games">Você ainda não adicionou nenhum jogo. Adicione um para verificar os requisitos.</string>
     <string name="ready_its_own_gpu_driver">Driver da própria GPU</string>
     <string name="ready_this_phone">Este celular</string>
     <string name="ready_gpu_driver_picked">Driver da GPU selecionado</string>
@@ -1382,8 +1385,6 @@
     <string name="ready_its_card_s_button_picks_2">" (Use o botão no cartão para selecioná-lo.)"</string>
     <string name="ready_packages_its_table_of_contents">" pacotes, índice verificado). Dispensa o acesso a todos os arquivos."</string>
     <string name="ready_a_nup_used_where_it">": arquivo .nup usado no local original (escolhido pelo seletor de arquivos, "</string>
-    <string name="ready_with_less_here">" com limitações neste celular."</string>
-    <string name="ready_what_it_needs">" o que é necessário"</string>
     <string name="ready_the_check_before_the_game">. A verificação antes de iniciar o jogo usa o driver do jogo e pode dar um resultado diferente deste.</string>
     <string name="ready_this_screen_checked">". Esta tela verificou "</string>
     <string name="ready_this_game_uses_its_own">"Este jogo usa um driver de GPU próprio, "</string>

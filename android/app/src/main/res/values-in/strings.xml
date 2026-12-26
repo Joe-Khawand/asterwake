@@ -1055,10 +1055,13 @@
     <string name="ready_readiness_report">Laporan kesiapan</string>
     <string name="ready_share_the_readiness_report">Bagikan laporan kesiapan</string>
     <string name="ready_open_the_app_s_settings">Buka setelan aplikasi</string>
-    <string name="ready_every_game_s_needs_are">Persyaratan semua game terpenuhi.</string>
-    <string name="ready_every_game_s_needs_are_2">Persyaratan semua game terpenuhi. Lihat peringatan di bawah.</string>
     <string name="ready_ready_with_limits">Siap dengan batasan</string>
     <string name="ready_not_ready">Belum siap</string>
+    <string name="ready_game_counts">Game — Lolos %1$d · Ada peringatan %2$d · Gagal %3$d · Belum diketahui %4$d</string>
+    <string name="ready_unknown_build">Persyaratan versi ini belum dikonfirmasi.</string>
+    <string name="ready_incomplete">Pemeriksaan belum selesai</string>
+    <string name="ready_phone_checked">Ponsel sudah diperiksa</string>
+    <string name="ready_no_games">Belum ada game yang ditambahkan. Tambahkan game untuk memeriksa persyaratannya.</string>
     <string name="ready_its_own_gpu_driver">Driver GPU bawaan</string>
     <string name="ready_this_phone">Ponsel ini</string>
     <string name="ready_gpu_driver_picked">Driver GPU yang dipilih</string>
@@ -1366,8 +1369,6 @@
     <string name="ready_its_card_s_button_picks_2">" (Pilih dengan tombol di kartunya.)"</string>
     <string name="ready_packages_its_table_of_contents">" paket, daftar isi diperiksa). Tidak perlu akses ke semua file."</string>
     <string name="ready_a_nup_used_where_it">": file .nup digunakan di lokasi asal (dipilih melalui pemilih file, "</string>
-    <string name="ready_with_less_here">" dengan keterbatasan di sini."</string>
-    <string name="ready_what_it_needs">" yang dibutuhkan"</string>
     <string name="ready_the_check_before_the_game">. Pemeriksaan sebelum game dimulai menggunakan driver game dan hasilnya dapat berbeda dari hasil ini.</string>
     <string name="ready_this_screen_checked">". Layar ini memeriksa "</string>
     <string name="ready_this_game_uses_its_own">"Game ini menggunakan driver GPU sendiri, "</string>

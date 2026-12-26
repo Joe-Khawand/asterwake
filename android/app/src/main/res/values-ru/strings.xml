@@ -1070,10 +1070,13 @@
     <string name="ready_readiness_report">Отчёт о готовности</string>
     <string name="ready_share_the_readiness_report">Поделиться отчётом о готовности</string>
     <string name="ready_open_the_app_s_settings">Открыть настройки приложения</string>
-    <string name="ready_every_game_s_needs_are">Требования всех игр выполнены.</string>
-    <string name="ready_every_game_s_needs_are_2">Требования всех игр выполнены. См. предупреждения ниже.</string>
     <string name="ready_ready_with_limits">Готово с ограничениями</string>
     <string name="ready_not_ready">Не готово</string>
+    <string name="ready_game_counts">Игры — без проблем %1$d · с предупреждениями %2$d · с ошибками %3$d · результат неизвестен %4$d</string>
+    <string name="ready_unknown_build">Требования этой версии пока не подтверждены.</string>
+    <string name="ready_incomplete">Проверка не завершена</string>
+    <string name="ready_phone_checked">Телефон проверен</string>
+    <string name="ready_no_games">Пока нет добавленных игр. Добавьте игру, чтобы проверить её требования.</string>
     <string name="ready_its_own_gpu_driver">Собственный драйвер GPU</string>
     <string name="ready_this_phone">Этот телефон</string>
     <string name="ready_gpu_driver_picked">Выбранный драйвер GPU</string>
@@ -1390,8 +1393,6 @@
     <string name="ready_its_card_s_button_picks_2">" (Выберите его кнопкой на карточке.)"</string>
     <string name="ready_packages_its_table_of_contents">" пакетов, оглавление проверено). Доступ ко всем файлам не нужен."</string>
     <string name="ready_a_nup_used_where_it">": файл .nup используется на месте (выбран через диалог выбора файлов, "</string>
-    <string name="ready_with_less_here">" с ограничениями на этом устройстве."</string>
-    <string name="ready_what_it_needs">" необходимые функции"</string>
     <string name="ready_the_check_before_the_game">. Проверка перед запуском использует драйвер игры, поэтому результат может отличаться.</string>
     <string name="ready_this_screen_checked">". Здесь проверен "</string>
     <string name="ready_this_game_uses_its_own">"У этой игры свой драйвер GPU, "</string>

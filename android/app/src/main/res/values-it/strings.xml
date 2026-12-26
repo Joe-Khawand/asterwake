@@ -1030,10 +1030,13 @@
     <string name="ready_readiness_report">Rapporto di idoneità</string>
     <string name="ready_share_the_readiness_report">Condividi il rapporto di idoneità</string>
     <string name="ready_open_the_app_s_settings">Apri le impostazioni dell\'app</string>
-    <string name="ready_every_game_s_needs_are">Le esigenze di ogni gioco sono soddisfatte.</string>
-    <string name="ready_every_game_s_needs_are_2">Le esigenze di ogni gioco sono soddisfatte; vedi gli avvisi qui sotto.</string>
     <string name="ready_ready_with_limits">Pronto, con limiti</string>
     <string name="ready_not_ready">Non pronto</string>
+    <string name="ready_game_counts">Giochi — Senza problemi %1$d · Con avvisi %2$d · Con errori %3$d · Esito sconosciuto %4$d</string>
+    <string name="ready_unknown_build">I requisiti per questa versione non sono ancora confermati.</string>
+    <string name="ready_incomplete">Verifica incompleta</string>
+    <string name="ready_phone_checked">Telefono verificato</string>
+    <string name="ready_no_games">Non hai ancora aggiunto giochi. Aggiungine uno per verificarne i requisiti.</string>
     <string name="ready_its_own_gpu_driver">Il suo driver GPU</string>
     <string name="ready_this_phone">Questo telefono</string>
     <string name="ready_gpu_driver_picked">Driver GPU scelto</string>
@@ -1347,8 +1350,6 @@
     <string name="ready_its_card_s_button_picks_2">" (il tasto della sua scheda lo sceglie.)"</string>
     <string name="ready_packages_its_table_of_contents">" pacchetti, indice controllato). Non richiede l'accesso a tutti i file."</string>
     <string name="ready_a_nup_used_where_it">": un .nup usato dov'è (scelto con il selettore di file; "</string>
-    <string name="ready_with_less_here">" con meno funzioni qui."</string>
-    <string name="ready_what_it_needs">" ciò che gli serve"</string>
     <string name="ready_the_check_before_the_game">. Il controllo prima dell\'avvio del gioco usa il driver del gioco, e il suo risultato può differire da questo.</string>
     <string name="ready_this_screen_checked">"; questa schermata ha controllato "</string>
     <string name="ready_this_game_uses_its_own">"Questo gioco usa il suo driver GPU, "</string>

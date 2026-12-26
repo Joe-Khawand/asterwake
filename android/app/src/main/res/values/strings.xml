@@ -1113,10 +1113,13 @@
     <string name="ready_readiness_report">Readiness report</string>
     <string name="ready_share_the_readiness_report">Share the readiness report</string>
     <string name="ready_open_the_app_s_settings">Open the app\'s settings</string>
-    <string name="ready_every_game_s_needs_are">Every game\'s needs are met.</string>
-    <string name="ready_every_game_s_needs_are_2">Every game\'s needs are met; see the warnings below.</string>
     <string name="ready_ready_with_limits">Ready, with limits</string>
     <string name="ready_not_ready">Not ready</string>
+    <string name="ready_game_counts">Games — Passed %1$d · With warnings %2$d · Failed %3$d · Unknown %4$d</string>
+    <string name="ready_unknown_build">The requirements for this version haven’t been confirmed.</string>
+    <string name="ready_incomplete">Check incomplete</string>
+    <string name="ready_phone_checked">Phone checked</string>
+    <string name="ready_no_games">No games added yet. Add a game to check what it needs.</string>
     <string name="ready_its_own_gpu_driver">Its own graphics driver</string>
     <string name="ready_this_phone">This phone</string>
     <string name="ready_gpu_driver_picked">Graphics driver picked</string>
@@ -1449,8 +1452,6 @@
     <string name="ready_its_card_s_button_picks_2">" (its card's button picks it.)"</string>
     <string name="ready_packages_its_table_of_contents">" packages, its table of contents checked). It needs no All files access."</string>
     <string name="ready_a_nup_used_where_it">": a .nup used where it is (picked with the file picker; "</string>
-    <string name="ready_with_less_here">" with less here."</string>
-    <string name="ready_what_it_needs">" what it needs"</string>
     <string name="ready_the_check_before_the_game">. The check before the game starts uses the game\'s driver, and its result can differ from this one.</string>
     <string name="ready_this_screen_checked">"; this screen checked "</string>
     <string name="ready_this_game_uses_its_own">"This game uses its own graphics driver, "</string>

@@ -1025,10 +1025,13 @@
     <string name="ready_readiness_report">Bereitschaftsbericht</string>
     <string name="ready_share_the_readiness_report">Bereitschaftsbericht teilen</string>
     <string name="ready_open_the_app_s_settings">Einstellungen der App öffnen</string>
-    <string name="ready_every_game_s_needs_are">Die Anforderungen jedes Spiels sind erfüllt.</string>
-    <string name="ready_every_game_s_needs_are_2">Die Anforderungen jedes Spiels sind erfüllt; siehe die Warnungen unten.</string>
     <string name="ready_ready_with_limits">Bereit, mit Einschränkungen</string>
     <string name="ready_not_ready">Nicht bereit</string>
+    <string name="ready_game_counts">Spiele — Bestanden %1$d · Mit Warnungen %2$d · Fehlgeschlagen %3$d · Unbekannt %4$d</string>
+    <string name="ready_unknown_build">Die Anforderungen dieser Version sind noch nicht bestätigt.</string>
+    <string name="ready_incomplete">Prüfung unvollständig</string>
+    <string name="ready_phone_checked">Gerät geprüft</string>
+    <string name="ready_no_games">Noch keine Spiele hinzugefügt. Füge ein Spiel hinzu, um seine Anforderungen zu prüfen.</string>
     <string name="ready_its_own_gpu_driver">Sein eigener GPU-Treiber</string>
     <string name="ready_this_phone">Dieses Handy</string>
     <string name="ready_gpu_driver_picked">GPU-Treiber ausgewählt</string>
@@ -1339,8 +1342,6 @@
     <string name="ready_its_card_s_button_picks_2">" (die Taste auf seiner Karte wählt sie aus.)"</string>
     <string name="ready_packages_its_table_of_contents">" Pakete, ihr Inhaltsverzeichnis geprüft). Sie braucht keinen Zugriff auf alle Dateien."</string>
     <string name="ready_a_nup_used_where_it">": eine .nup, die dort verwendet wird, wo sie liegt (mit der Dateiauswahl gewählt; "</string>
-    <string name="ready_with_less_here">" mit weniger hier."</string>
-    <string name="ready_what_it_needs">" was es braucht"</string>
     <string name="ready_the_check_before_the_game">. Die Prüfung vor dem Spielstart nutzt den Treiber des Spiels, und ihr Ergebnis kann von diesem abweichen.</string>
     <string name="ready_this_screen_checked">"; dieser Bildschirm prüfte "</string>
     <string name="ready_this_game_uses_its_own">"Dieses Spiel nutzt seinen eigenen GPU-Treiber, "</string>

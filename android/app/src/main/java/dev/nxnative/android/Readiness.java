@@ -125,14 +125,18 @@ final class Readiness {
 
     /** Checked: the host's needs, then the game's rows. A degraded row of a fact whose required row failed is left out (one message per missing thing) */
     static List<Check> evaluate(Map<String, String> facts, List<Req> game) {
-        List<Check> out = new ArrayList<>();
-        // error: the driver answered and failed (no Vulkan library, no instance, no GPU): the game cannot run either. unchecked: nobody answered (the check timed out,
-        // or the host cannot report): nothing is known, so nothing is called missing; one warning says the GPU was not checked
-        String err = facts.get("error"), unchecked = facts.get("unchecked");
         List<Req> all = new ArrayList<>();
         for (Req r : HOST) all.add(r.fact.equals("android.sdk") && minSdk < 33
                 ? new Req(true, "android.sdk", String.valueOf(minSdk), Words.s("ready_android_12_or_newer_the", "Android 12 or newer (experimental): the app is built for it")) : r);
         all.addAll(game);
+        return requirements(facts, all);
+    }
+
+    /** The library screen checks the host once and each selected build's own rows separately. */
+    static List<Check> requirements(Map<String, String> facts, List<Req> all) {
+        List<Check> out = new ArrayList<>();
+        // error: the driver answered and failed. unchecked: nobody answered, so nothing is called missing.
+        String err = facts.get("error"), unchecked = facts.get("unchecked");
         List<String> failed = new ArrayList<>(), seen = new ArrayList<>();
         for (Req r : all) {
             String have = facts.get(r.fact);

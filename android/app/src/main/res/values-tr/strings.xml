@@ -1025,10 +1025,13 @@
     <string name="ready_readiness_report">Hazırlık raporu</string>
     <string name="ready_share_the_readiness_report">Hazırlık raporunu paylaş</string>
     <string name="ready_open_the_app_s_settings">Uygulamanın ayarlarını aç</string>
-    <string name="ready_every_game_s_needs_are">Her oyunun gereksinimleri karşılanıyor.</string>
-    <string name="ready_every_game_s_needs_are_2">Her oyunun gereksinimleri karşılanıyor; aşağıdaki uyarılara bakın.</string>
     <string name="ready_ready_with_limits">Hazır, sınırlarla</string>
     <string name="ready_not_ready">Hazır değil</string>
+    <string name="ready_game_counts">Oyunlar — Sorunsuz %1$d · Uyarı verilen %2$d · Başarısız %3$d · Bilinmeyen %4$d</string>
+    <string name="ready_unknown_build">Bu sürümün gereksinimleri henüz doğrulanmadı.</string>
+    <string name="ready_incomplete">Denetim tamamlanamadı</string>
+    <string name="ready_phone_checked">Telefon denetlendi</string>
+    <string name="ready_no_games">Henüz oyun eklemediniz. Gereksinimlerini denetlemek için bir oyun ekleyin.</string>
     <string name="ready_its_own_gpu_driver">Kendi GPU sürücüsü</string>
     <string name="ready_this_phone">Bu telefon</string>
     <string name="ready_gpu_driver_picked">Seçilen GPU sürücüsü</string>
@@ -1339,8 +1342,6 @@
     <string name="ready_its_card_s_button_picks_2">" (kartındaki düğme onu seçer.)"</string>
     <string name="ready_packages_its_table_of_contents">" paket, içindekiler tablosu denetlendi). Tüm dosyalara erişim gerekmez."</string>
     <string name="ready_a_nup_used_where_it">": olduğu yerde kullanılan bir .nup (dosya seçiciyle seçildi; "</string>
-    <string name="ready_with_less_here">" burada daha azıyla."</string>
-    <string name="ready_what_it_needs">" ihtiyaç duyduğu"</string>
     <string name="ready_the_check_before_the_game">. Oyun başlamadan önceki denetim oyunun sürücüsünü kullanır ve sonucu bundan farklı olabilir.</string>
     <string name="ready_this_screen_checked">"; bu ekran şunu denetledi: "</string>
     <string name="ready_this_game_uses_its_own">"Bu oyun kendi GPU sürücüsünü kullanır, "</string>

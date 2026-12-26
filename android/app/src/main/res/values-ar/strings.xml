@@ -1045,10 +1045,13 @@
     <string name="ready_readiness_report">تقرير الجاهزية</string>
     <string name="ready_share_the_readiness_report">مشاركة تقرير الجاهزية</string>
     <string name="ready_open_the_app_s_settings">فتح إعدادات التطبيق</string>
-    <string name="ready_every_game_s_needs_are">متطلبات كل لعبة متوفرة.</string>
-    <string name="ready_every_game_s_needs_are_2">متطلبات كل لعبة متوفرة؛ انظر التحذيرات أدناه.</string>
     <string name="ready_ready_with_limits">جاهز، مع قيود</string>
     <string name="ready_not_ready">غير جاهز</string>
+    <string name="ready_game_counts">الألعاب — اجتازت الفحص %1$d · مع تحذيرات %2$d · لم تجتز الفحص %3$d · غير معروفة %4$d</string>
+    <string name="ready_unknown_build">لم تُحدّد متطلبات هذا الإصدار بعد.</string>
+    <string name="ready_incomplete">الفحص غير مكتمل</string>
+    <string name="ready_phone_checked">تم فحص الهاتف</string>
+    <string name="ready_no_games">لم تُضِف أي لعبة بعد. أضِف لعبة للتحقق من متطلباتها.</string>
     <string name="ready_its_own_gpu_driver">تعريف GPU الخاص بها</string>
     <string name="ready_this_phone">هذا الهاتف</string>
     <string name="ready_gpu_driver_picked">تعريف GPU المختار</string>
@@ -1371,8 +1374,6 @@
     <string name="ready_its_card_s_button_picks_2">" (زر بطاقته يختاره.)"</string>
     <string name="ready_packages_its_table_of_contents">" حزم، وفُحص جدول محتوياته). لا يحتاج إلى إذن الوصول إلى كل الملفات."</string>
     <string name="ready_a_nup_used_where_it">": ملف .nup مستخدم في مكانه (اختير بمنتقي الملفات؛ "</string>
-    <string name="ready_with_less_here">" بإمكانات أقل هنا."</string>
-    <string name="ready_what_it_needs">" ما تحتاج إليه"</string>
     <string name="ready_the_check_before_the_game">. الفحص قبل بدء اللعبة يستخدم تعريف اللعبة، وقد تختلف نتيجته عن هذه.</string>
     <string name="ready_this_screen_checked">"؛ فحصت هذه الشاشة "</string>
     <string name="ready_this_game_uses_its_own">"تستخدم هذه اللعبة تعريف GPU الخاص بها، "</string>

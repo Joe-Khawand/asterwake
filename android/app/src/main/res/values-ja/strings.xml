@@ -1055,10 +1055,13 @@
     <string name="ready_readiness_report">起動前チェックのレポート</string>
     <string name="ready_share_the_readiness_report">起動前チェックのレポートを共有</string>
     <string name="ready_open_the_app_s_settings">アプリの設定を開く</string>
-    <string name="ready_every_game_s_needs_are">全ゲームの要件を満たしています。</string>
-    <string name="ready_every_game_s_needs_are_2">全ゲームの要件を満たしています。以下の警告をご確認ください。</string>
     <string name="ready_ready_with_limits">準備完了（制限あり）</string>
     <string name="ready_not_ready">準備未完了</string>
+    <string name="ready_game_counts">ゲームの確認結果　問題なし %1$d 件 · 警告あり %2$d 件 · 不合格 %3$d 件 · 不明 %4$d 件</string>
+    <string name="ready_unknown_build">このバージョンの動作要件はまだ確認されていません。</string>
+    <string name="ready_incomplete">未確認の項目があります</string>
+    <string name="ready_phone_checked">端末の確認が完了しました</string>
+    <string name="ready_no_games">ゲームはまだ追加されていません。ゲームを追加すると、動作要件を確認できます。</string>
     <string name="ready_its_own_gpu_driver">端末標準のGPUドライバ</string>
     <string name="ready_this_phone">この端末</string>
     <string name="ready_gpu_driver_picked">選択中のGPUドライバ</string>
@@ -1366,8 +1369,6 @@
     <string name="ready_its_card_s_button_picks_2">" （カードのボタンで選択できます。）"</string>
     <string name="ready_packages_its_table_of_contents">" パッケージ、目次を検証済み）。すべてのファイルへのアクセスは不要です。"</string>
     <string name="ready_a_nup_used_where_it">"：元の場所で使用する.nup（ファイル選択画面で選択、 "</string>
-    <string name="ready_with_less_here">" ここでは機能が制限されます。"</string>
-    <string name="ready_what_it_needs">" 必要な機能"</string>
     <string name="ready_the_check_before_the_game">。ゲーム起動前の確認ではゲームのドライバを使用するため、この結果と異なる場合があります。</string>
     <string name="ready_this_screen_checked">"。この画面で確認したのは "</string>
     <string name="ready_this_game_uses_its_own">"このゲーム専用のGPUドライバ： "</string>

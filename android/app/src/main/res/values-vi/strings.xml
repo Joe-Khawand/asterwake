@@ -1055,10 +1055,13 @@
     <string name="ready_readiness_report">Báo cáo mức độ sẵn sàng</string>
     <string name="ready_share_the_readiness_report">Chia sẻ báo cáo mức độ sẵn sàng</string>
     <string name="ready_open_the_app_s_settings">Mở cài đặt ứng dụng</string>
-    <string name="ready_every_game_s_needs_are">Đáp ứng yêu cầu của mọi trò chơi.</string>
-    <string name="ready_every_game_s_needs_are_2">Đáp ứng yêu cầu của mọi trò chơi. Xem các cảnh báo bên dưới.</string>
     <string name="ready_ready_with_limits">Sẵn sàng, có giới hạn</string>
     <string name="ready_not_ready">Chưa sẵn sàng</string>
+    <string name="ready_game_counts">Trò chơi — Đạt %1$d · Có cảnh báo %2$d · Không đạt %3$d · Chưa rõ %4$d</string>
+    <string name="ready_unknown_build">Chưa xác nhận được yêu cầu của phiên bản này.</string>
+    <string name="ready_incomplete">Chưa kiểm tra được hết</string>
+    <string name="ready_phone_checked">Đã kiểm tra điện thoại</string>
+    <string name="ready_no_games">Bạn chưa thêm trò chơi nào. Hãy thêm trò chơi để kiểm tra các yêu cầu.</string>
     <string name="ready_its_own_gpu_driver">Trình điều khiển GPU riêng</string>
     <string name="ready_this_phone">Điện thoại này</string>
     <string name="ready_gpu_driver_picked">Trình điều khiển GPU đã chọn</string>
@@ -1366,8 +1369,6 @@
     <string name="ready_its_card_s_button_picks_2">" (chọn bằng nút trên thẻ.)"</string>
     <string name="ready_packages_its_table_of_contents">" gói, đã kiểm tra mục lục). Không cần quyền truy cập tất cả các tệp."</string>
     <string name="ready_a_nup_used_where_it">": tệp .nup dùng tại chỗ (chọn bằng trình chọn tệp, "</string>
-    <string name="ready_with_less_here">" với chức năng hạn chế ở đây."</string>
-    <string name="ready_what_it_needs">" những gì cần thiết"</string>
     <string name="ready_the_check_before_the_game">. Kiểm tra trước khi khởi động dùng trình điều khiển của trò chơi nên kết quả có thể khác.</string>
     <string name="ready_this_screen_checked">", màn hình này đã kiểm tra "</string>
     <string name="ready_this_game_uses_its_own">"Trò chơi này dùng trình điều khiển GPU riêng, "</string>

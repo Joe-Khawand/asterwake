@@ -42,7 +42,7 @@ import java.util.Map;
 /**
  * The Readiness check's screen (Settings › Readiness check), in a process of its own (":readiness") because it loads a host (the APK's first game's: any host reports the
  * GPU) to ask Vulkan what this phone has (Native.readiness), on the GPU driver picked for every game. Cards: the phone (Android, memory, files access, storage, battery
- * restrictions, the last game exit and memory kills of the last 7 days), the GPU and driver, then for each game of this APK the host's needs and the game's own (Readiness),
+ * restrictions, the last game exit and memory kills of the last 7 days), the GPU, driver and host requirements, then each library entry's own checks (Readiness),
  * each pass / warning / fail with a fix button where there is one. Run again; Copy report and Share report hand the whole report on for a compatibility report.
  * The cards, Run again, the fix buttons, the last exit and the shareable report are adapted from the author's earlier readiness check. The same check runs before every
  * game starts (GameActivity), on that game's own driver, and stops a start that would fail with a sentence and Try anyway.
@@ -154,53 +154,78 @@ public final class ReadinessActivity extends Activity {
         gpu.add(new Readiness.Check(Tx.s(R.string.ready_gpu_and_driver), stale ? Readiness.Status.WARNING : f.containsKey("gpu.name") ? Readiness.Status.INFO : f.containsKey("error") ? Readiness.Status.FAIL : Readiness.Status.WARNING, Readiness.gpu(f)
                 + (stale ? Tx.s(R.string.ready_the_gpu_driver_was_changed) : ""), "driver"));
         gpu.add(new Readiness.Check(Tx.s(R.string.ready_gpu_driver_picked), Readiness.Status.INFO, (d == null ? Tx.s(R.string.common_system) : d.label()) + Tx.s(R.string.ready_settings_gpu_driver), "driver"));
+        if (!stale) gpu.addAll(Readiness.evaluate(f, List.of()));
         r.sections.add(new Section(Tx.s(R.string.ready_this_phone), phone));
         r.sections.add(new Section("GPU", gpu));
         StringBuilder rep = new StringBuilder(header(c, null)).append('\n');
-        int fails = 0, warns = 0;
+        int passed = 0, warns = 0, fails = 0, unknown = 0;
         for (Readiness.Check x : phone) rep.append(x).append('\n');
         for (Readiness.Check x : gpu) rep.append(x).append('\n');
         rep.append(advanced(c, null, false));   // what the player changed from the defaults: Settings > Advanced, for every game
         List<Game> added = Game.load(c);
-        for (Profile p : Profile.all()) {
+        boolean notProbed = stale || f.containsKey("unchecked") || f.containsKey("error") || !f.containsKey("gpu.name");
+        for (Game game : added) {
             List<Readiness.Check> l = new ArrayList<>();
-            Readiness.Check st = Readiness.status(p.status);
-            if (st != null) l.add(st);
-            l.addAll(Readiness.evaluate(f, Readiness.parseReqs(p.reqs)));
-            String own = GpuDriver.choice(c, p.titleId);
-            if (own != null || Prefs.recommendedDriver(c, p.titleId) != null) {   // its own pick, or its default (a Thor default, a recommended driver)
-                // This screen probes the main screen's driver only (the driver opens once a process, vka_driver_open): a game with another driver of its own is
-                // checked on that one when it starts, and that check can differ from this screen's
-                GpuDriver.Info g = GpuDriver.selected(c, p.titleId);
-                String gl = g == null ? Tx.s(R.string.common_system) : g.label(), ml = d == null ? Tx.s(R.string.common_system) : d.label();
-                boolean same = g == null ? d == null : d != null && g.dir.equals(d.dir);
-                l.add(same ? new Readiness.Check(Tx.s(R.string.ready_its_own_gpu_driver), Readiness.Status.INFO, gl + Tx.s(R.string.ready_the_one_this_screen_checked), "driver")
-                        : new Readiness.Check(Tx.s(R.string.ready_its_own_gpu_driver), Readiness.Status.WARNING, Tx.s(R.string.ready_this_game_uses_its_own) + gl + Tx.s(R.string.ready_this_screen_checked) + ml
-                                + Tx.s(R.string.ready_the_check_before_the_game), "driver"));
+            l.add(gameFiles(c, game));   // even an unknown build can have a missing file
+            String id = game.titleId;
+            Profile p = selected(game);
+            List<Readiness.Req> reqs = Readiness.parseReqs(p == null ? null : p.reqs);
+            boolean untested = p == null || reqs.isEmpty() && !"playable".equals(p.status);
+            if (p != null) {
+                Readiness.Check st = Readiness.status(p.status);
+                if (st != null) l.add(st);
             }
-            String name = p.titleId;   // a game is named as the user's dump names it (its card), else by its title ID
-            for (Game g : added) if (g.titleId.equals(p.titleId)) { name = g.name; break; }
-            for (Game g : added) if (g.titleId.equals(p.titleId)) l.add(gameFiles(c, g));
-            r.sections.add(new Section(name, l));
-            boolean fail = Readiness.any(l, Readiness.Status.FAIL), warn = Readiness.any(l, Readiness.Status.WARNING);
-            if (fail) fails++; else if (warn) warns++;
-            rep.append("-- game ").append(p.titleId).append(" --\n");
+            if (untested) l.add(new Readiness.Check(Tx.s(R.string.ready_status_on_android), Readiness.Status.WARNING, Tx.s(R.string.ready_unknown_build), null));
+            boolean other = false;
+            if (GpuDriver.choice(c, id) != null || Prefs.recommendedDriver(c, id) != null) {
+                // Only the main driver was probed here. A game's own driver is checked when it starts.
+                GpuDriver.Info g = GpuDriver.selected(c, id);
+                String gl = g == null ? Tx.s(R.string.common_system) : g.label(), ml = d == null ? Tx.s(R.string.common_system) : d.label();
+                other = g == null ? d != null : d == null || !g.dir.equals(d.dir);
+                if (!notProbed)
+                    l.add(!other ? new Readiness.Check(Tx.s(R.string.ready_its_own_gpu_driver), Readiness.Status.INFO, gl + Tx.s(R.string.ready_the_one_this_screen_checked), "driver")
+                            : new Readiness.Check(Tx.s(R.string.ready_its_own_gpu_driver), Readiness.Status.WARNING, Tx.s(R.string.ready_this_game_uses_its_own) + gl + Tx.s(R.string.ready_this_screen_checked) + ml
+                                    + Tx.s(R.string.ready_the_check_before_the_game), "driver"));
+            }
+            if (notProbed)
+                l.add(new Readiness.Check(Tx.s(R.string.ready_gpu_and_driver), Readiness.Status.WARNING, Tx.s(R.string.ready_incomplete), "driver"));
+            if (notProbed || other) reqs.removeIf(req -> !req.fact.equals("ram_gib") && !req.fact.startsWith("android."));
+            l.addAll(Readiness.requirements(f, reqs));
+            r.sections.add(new Section(game.name.isEmpty() ? id : game.name, l));
+            if (Readiness.any(l, Readiness.Status.FAIL)) fails++;
+            else if (untested || notProbed || other) unknown++;
+            else if (Readiness.any(l, Readiness.Status.WARNING)) warns++;
+            else passed++;
+            rep.append("-- game ").append(id).append(" --\n");
             for (Readiness.Check x : l) rep.append(x).append('\n');
-            rep.append(advanced(c, p.titleId, true));   // the game's own Advanced rows
+            rep.append(advanced(c, id, true));
         }
-        String last = lastReports(c);
+        String last = lastReports(c, added);
         if (!last.isEmpty()) rep.append(last);
         rep.append("-- facts --\n");
         for (Map.Entry<String, String> e : f.entrySet()) rep.append(e.getKey()).append('=').append(e.getValue()).append('\n');
         r.report = rep.toString();
-        int phoneFails = Readiness.of(phone, Readiness.Status.FAIL).size();
-        int phoneWarns = Readiness.of(phone, Readiness.Status.WARNING).size();
-        r.level = fails > 0 || phoneFails > 0 ? 2 : warns > 0 ? 1 : 0;
-        r.verdict = r.level == 2 ? Tx.s(R.string.ready_not_ready) : r.level == 1 ? Tx.s(R.string.ready_ready_with_limits) : Words.s("home_ready", "Ready");
-        r.summary = r.level == 2 ? (fails > 0 ? fails + (fails == 1 ? " game lacks" : " games lack") + Tx.s(R.string.ready_what_it_needs) : "") + (fails > 0 && phoneFails > 0 ? "; " : "")
-                + (phoneFails > 0 ? phoneFails + " phone problem" + (phoneFails == 1 ? "" : "s") : "") + "."
-                : r.level == 1 ? warns + (warns == 1 ? " game runs" : " games run") + Tx.s(R.string.ready_with_less_here) : phoneWarns > 0 ? Tx.s(R.string.ready_every_game_s_needs_are_2) : Tx.s(R.string.ready_every_game_s_needs_are);
+        boolean failed = Readiness.any(phone, Readiness.Status.FAIL) || Readiness.any(gpu, Readiness.Status.FAIL);
+        boolean warning = Readiness.any(phone, Readiness.Status.WARNING) || Readiness.any(gpu, Readiness.Status.WARNING);
+        r.level = fails > 0 || failed ? 2 : warns > 0 || unknown > 0 || warning ? 1 : 0;
+        r.verdict = r.level == 2 ? Tx.s(R.string.ready_not_ready) : unknown > 0 || notProbed ? Tx.s(R.string.ready_incomplete)
+                : r.level == 1 ? Tx.s(R.string.ready_ready_with_limits) : added.isEmpty() ? Tx.s(R.string.ready_phone_checked) : Tx.s(R.string.home_ready);
+        r.summary = added.isEmpty() ? Tx.s(R.string.ready_no_games) : Tx.s(R.string.ready_game_counts, passed, warns, fails, unknown);
+        if (failed || warning) r.summary += "\n" + Tx.s(R.string.ready_this_phone) + " · " + Tx.s(failed ? R.string.ready_not_ready
+                : notProbed ? R.string.ready_incomplete : R.string.ready_ready_with_limits);
         return r;
+    }
+
+    /** Resolve the card's pack. A known title can still have a build the app does not know. */
+    private static Profile selected(Game game) {
+        File dir = new File(game.packDir);
+        try {
+            Profile p = Pack.profileFor(dir, game.titleId);
+            if (p == null || p.generated) return p;   // profileFor already matched the generated pack to its source modules
+            Pack pack = Pack.read(dir);
+            Map<String, String> builds = BuildCheck.builds(pack);
+            return game.titleId.equals(pack.titleId) && builds.containsKey("main") && BuildCheck.supported(pack, builds).ok() ? p : null;
+        } catch (IOException | SecurityException e) { return null; }
     }
 
     private void show(Result r) {
@@ -379,17 +404,20 @@ public final class ReadinessActivity extends Activity {
     }
 
     /** The newest start-up check of each game (GameActivity writes files/readiness-&lt;title ID&gt;.txt), for the report */
-    private static String lastReports(Context c) {
+    private static String lastReports(Context c, List<Game> added) {
         StringBuilder s = new StringBuilder();
         File files = c.getExternalFilesDir(null);
-        for (Profile p : Profile.all()) {
-            File f = new File(files, "readiness-" + p.titleId + ".txt");
+        if (files == null) return "";
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Game game : added) {
+            if (!seen.add(game.titleId)) continue;   // the last start is saved once per title
+            File f = new File(files, "readiness-" + game.titleId + ".txt");
             if (!f.isFile()) continue;
             try {
                 String t = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
                 String first = t.contains("\n[") ? t.substring(t.indexOf("\n[") + 1) : t;
                 int end = first.indexOf("-- facts --");
-                s.append(Tx.s(R.string.ready_last_start_of)).append(p.titleId).append(" (").append(DateUtils.getRelativeTimeSpanString(f.lastModified())).append(") --\n")
+                s.append(Tx.s(R.string.ready_last_start_of)).append(game.titleId).append(" (").append(DateUtils.getRelativeTimeSpanString(f.lastModified())).append(") --\n")
                         .append(end >= 0 ? first.substring(0, end) : first);
             } catch (IOException ignored) { /* left out */ }
         }

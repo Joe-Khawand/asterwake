@@ -1030,10 +1030,13 @@
     <string name="ready_readiness_report">Rapport de compatibilité</string>
     <string name="ready_share_the_readiness_report">Partager le rapport de compatibilité</string>
     <string name="ready_open_the_app_s_settings">Ouvrir les paramètres de l\'app</string>
-    <string name="ready_every_game_s_needs_are">Les besoins de chaque jeu sont satisfaits.</string>
-    <string name="ready_every_game_s_needs_are_2">Les besoins de chaque jeu sont satisfaits ; voyez les avertissements ci-dessous.</string>
     <string name="ready_ready_with_limits">Prêt, avec des limites</string>
     <string name="ready_not_ready">Pas prêt</string>
+    <string name="ready_game_counts">Jeux — Sans problème %1$d · Avec avertissements %2$d · En échec %3$d · Résultat inconnu %4$d</string>
+    <string name="ready_unknown_build">Les besoins de cette version restent à confirmer.</string>
+    <string name="ready_incomplete">Vérification incomplète</string>
+    <string name="ready_phone_checked">Téléphone vérifié</string>
+    <string name="ready_no_games">Aucun jeu ajouté pour le moment. Ajoutez un jeu pour vérifier ses besoins.</string>
     <string name="ready_its_own_gpu_driver">Son propre pilote GPU</string>
     <string name="ready_this_phone">Ce téléphone</string>
     <string name="ready_gpu_driver_picked">Pilote GPU choisi</string>
@@ -1347,8 +1350,6 @@
     <string name="ready_its_card_s_button_picks_2">" (le bouton de sa carte le choisit.)"</string>
     <string name="ready_packages_its_table_of_contents">" paquets, sa table des matières vérifiée). Il n'a pas besoin de l'accès à tous les fichiers."</string>
     <string name="ready_a_nup_used_where_it">" : un .nup utilisé là où il se trouve (choisi avec le sélecteur de fichiers ; "</string>
-    <string name="ready_with_less_here">" avec moins ici."</string>
-    <string name="ready_what_it_needs">" ce dont il a besoin"</string>
     <string name="ready_the_check_before_the_game">. La vérification avant le démarrage du jeu utilise le pilote du jeu, et son résultat peut différer de celui-ci.</string>
     <string name="ready_this_screen_checked">" ; cet écran a vérifié "</string>
     <string name="ready_this_game_uses_its_own">"Ce jeu utilise son propre pilote GPU, "</string>

@@ -1035,10 +1035,13 @@
     <string name="ready_readiness_report">Звіт про готовність</string>
     <string name="ready_share_the_readiness_report">Надіслати звіт про готовність</string>
     <string name="ready_open_the_app_s_settings">Відкрити налаштування додатка</string>
-    <string name="ready_every_game_s_needs_are">Усі вимоги кожної гри виконано.</string>
-    <string name="ready_every_game_s_needs_are_2">Усі вимоги кожної гри виконано; перегляньте попередження нижче.</string>
     <string name="ready_ready_with_limits">Готово, з обмеженнями</string>
     <string name="ready_not_ready">Не готово</string>
+    <string name="ready_game_counts">Ігри — без проблем %1$d · з попередженнями %2$d · з помилками %3$d · результат невідомий %4$d</string>
+    <string name="ready_unknown_build">Вимоги цієї версії ще не підтверджено.</string>
+    <string name="ready_incomplete">Перевірку не завершено</string>
+    <string name="ready_phone_checked">Телефон перевірено</string>
+    <string name="ready_no_games">Ще немає доданих ігор. Додайте гру, щоб перевірити її вимоги.</string>
     <string name="ready_its_own_gpu_driver">Власний драйвер GPU</string>
     <string name="ready_this_phone">Цей телефон</string>
     <string name="ready_gpu_driver_picked">Обраний драйвер GPU</string>
@@ -1355,8 +1358,6 @@
     <string name="ready_its_card_s_button_picks_2">" (кнопка на її картці дозволяє обрати її.)"</string>
     <string name="ready_packages_its_table_of_contents">" пакетів, зміст перевірено). Доступ до всіх файлів не потрібен."</string>
     <string name="ready_a_nup_used_where_it">": файл .nup використовується з місця зберігання (обрано через системний провідник; "</string>
-    <string name="ready_with_less_here">" зі спрощеннями на цьому пристрої."</string>
-    <string name="ready_what_it_needs">" те, що їй потрібно"</string>
     <string name="ready_the_check_before_the_game">. Перевірка перед запуском гри використовує драйвер самої гри, тому її результат може відрізнятися від цього.</string>
     <string name="ready_this_screen_checked">"; цей екран перевірив "</string>
     <string name="ready_this_game_uses_its_own">"Ця гра використовує власний драйвер GPU, "</string>

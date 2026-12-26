@@ -1030,10 +1030,13 @@
     <string name="ready_readiness_report">Informe de aptitud</string>
     <string name="ready_share_the_readiness_report">Compartir el informe de aptitud</string>
     <string name="ready_open_the_app_s_settings">Abrir los ajustes de la app</string>
-    <string name="ready_every_game_s_needs_are">Se cumplen los requisitos de todos los juegos.</string>
-    <string name="ready_every_game_s_needs_are_2">Se cumplen los requisitos de todos los juegos; mira los avisos de abajo.</string>
     <string name="ready_ready_with_limits">Listo, con límites</string>
     <string name="ready_not_ready">No listo</string>
+    <string name="ready_game_counts">Juegos — Sin problemas %1$d · Con avisos %2$d · Con errores %3$d · Sin determinar %4$d</string>
+    <string name="ready_unknown_build">Aún no se han confirmado los requisitos de esta versión.</string>
+    <string name="ready_incomplete">Comprobación incompleta</string>
+    <string name="ready_phone_checked">Teléfono comprobado</string>
+    <string name="ready_no_games">Todavía no has añadido ningún juego. Añade uno para comprobar sus requisitos.</string>
     <string name="ready_its_own_gpu_driver">Su propio controlador de GPU</string>
     <string name="ready_this_phone">Este móvil</string>
     <string name="ready_gpu_driver_picked">Controlador de GPU elegido</string>
@@ -1347,8 +1350,6 @@
     <string name="ready_its_card_s_button_picks_2">" (el botón de su tarjeta lo elige.)"</string>
     <string name="ready_packages_its_table_of_contents">" paquetes, su tabla de contenidos comprobada). No necesita acceso a todos los archivos."</string>
     <string name="ready_a_nup_used_where_it">": un .nup usado donde está (elegido con el selector de archivos; "</string>
-    <string name="ready_with_less_here">" con menos aquí."</string>
-    <string name="ready_what_it_needs">" lo que necesita"</string>
     <string name="ready_the_check_before_the_game">. La comprobación antes de iniciar el juego usa el controlador del juego, y su resultado puede diferir de este.</string>
     <string name="ready_this_screen_checked">"; esta pantalla comprobó "</string>
     <string name="ready_this_game_uses_its_own">"Este juego usa su propio controlador de GPU, "</string>

@@ -1020,10 +1020,13 @@
     <string name="ready_readiness_report">就绪报告</string>
     <string name="ready_share_the_readiness_report">分享就绪报告</string>
     <string name="ready_open_the_app_s_settings">打开应用设置</string>
-    <string name="ready_every_game_s_needs_are">所有游戏的需求均已满足。</string>
-    <string name="ready_every_game_s_needs_are_2">所有游戏的需求均已满足；请看下方的警告。</string>
     <string name="ready_ready_with_limits">就绪，但有限制</string>
     <string name="ready_not_ready">未就绪</string>
+    <string name="ready_game_counts">游戏检查结果　通过 %1$d 款 · 有警告 %2$d 款 · 未通过 %3$d 款 · 未知 %4$d 款</string>
+    <string name="ready_unknown_build">尚未确认此版本的运行要求。</string>
+    <string name="ready_incomplete">部分项目未能检查</string>
+    <string name="ready_phone_checked">手机检查完毕</string>
+    <string name="ready_no_games">还没有添加游戏。添加游戏后即可检查其运行要求。</string>
     <string name="ready_its_own_gpu_driver">它自己的 GPU 驱动</string>
     <string name="ready_this_phone">这部手机</string>
     <string name="ready_gpu_driver_picked">已选的 GPU 驱动</string>
@@ -1331,8 +1334,6 @@
     <string name="ready_its_card_s_button_picks_2">（可用其卡片上的按钮选取。）</string>
     <string name="ready_packages_its_table_of_contents">" 个包，已检查其目录）。不需要“所有文件”访问权限。"</string>
     <string name="ready_a_nup_used_where_it">：原地使用的 .nup（通过文件选择器选取；</string>
-    <string name="ready_with_less_here">" 此处功能较少。"</string>
-    <string name="ready_what_it_needs">" 它所需的内容"</string>
     <string name="ready_the_check_before_the_game">。游戏启动前的检查使用游戏的驱动，其结果可能与此处不同。</string>
     <string name="ready_this_screen_checked">"；此界面检查的是 "</string>
     <string name="ready_this_game_uses_its_own">此游戏使用它自己的 GPU 驱动，</string>

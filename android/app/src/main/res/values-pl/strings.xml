@@ -1035,10 +1035,13 @@
     <string name="ready_readiness_report">Raport gotowości</string>
     <string name="ready_share_the_readiness_report">Udostępnij raport gotowości</string>
     <string name="ready_open_the_app_s_settings">Otwórz ustawienia aplikacji</string>
-    <string name="ready_every_game_s_needs_are">Wymagania każdej gry są spełnione.</string>
-    <string name="ready_every_game_s_needs_are_2">Wymagania każdej gry są spełnione; zobacz ostrzeżenia poniżej.</string>
     <string name="ready_ready_with_limits">Gotowe, z ograniczeniami</string>
     <string name="ready_not_ready">Niegotowe</string>
+    <string name="ready_game_counts">Gry — bez problemów %1$d · z ostrzeżeniami %2$d · z błędami %3$d · wynik nieznany %4$d</string>
+    <string name="ready_unknown_build">Wymagania tej wersji nie zostały jeszcze potwierdzone.</string>
+    <string name="ready_incomplete">Niepełny wynik</string>
+    <string name="ready_phone_checked">Telefon sprawdzony</string>
+    <string name="ready_no_games">Nie dodano jeszcze żadnej gry. Dodaj grę, aby sprawdzić jej wymagania.</string>
     <string name="ready_its_own_gpu_driver">Własny sterownik GPU</string>
     <string name="ready_this_phone">Ten telefon</string>
     <string name="ready_gpu_driver_picked">Wybrany sterownik GPU</string>
@@ -1355,8 +1358,6 @@
     <string name="ready_its_card_s_button_picks_2">" (przycisk na jej karcie go wybiera.)"</string>
     <string name="ready_packages_its_table_of_contents">" pakietów, spis treści sprawdzony). Nie potrzeba dostępu do wszystkich plików."</string>
     <string name="ready_a_nup_used_where_it">": plik .nup używany tam, gdzie leży (wybrany selektorem plików; "</string>
-    <string name="ready_with_less_here">" tu w ograniczonym zakresie."</string>
-    <string name="ready_what_it_needs">" tego, czego potrzebuje"</string>
     <string name="ready_the_check_before_the_game">. Kontrola przed startem gry używa sterownika gry, więc jej wynik może się różnić od tego.</string>
     <string name="ready_this_screen_checked">"; ten ekran sprawdził: "</string>
     <string name="ready_this_game_uses_its_own">"Ta gra używa własnego sterownika GPU, "</string>
