@@ -1572,7 +1572,7 @@ static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
 }
 static _Thread_local uint32_t t_part_raw[2];   // the unpacked bytes of the parts this thread's last parts_load took from the store
 static int parts_on(void); static uint64_t parts_bytes(void); static void parts_freed(uint64_t raw); static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame);   // the shader parts made before play (vka_parts.inc)
-static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gkey *k);
+static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gkey *k); static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G);
 enum { PT_STARTS = 32 };   // places the pixel shader's descriptors may start at (pad_units / VKA_PAD_UNITS), more than any game's
 // The shader parts of G made already (in the map, neither refused nor being made): 1 pre-rasterization, 2 fragment
 static int gpl_made(const gpl_parts *G) {
@@ -1687,7 +1687,7 @@ static VkPipeline gpl_link_held(pstate *P, const vka_gkey *k, int *ready) {
         if (k->vin_static) { memcpy(key.va, k->va, sizeof key.va); memcpy(key.vb, k->vb, sizeof key.vb); }
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pVertexInputState = &P->vi, .pInputAssemblyState = &P->ia, .pDynamicState = &G.dy[L_VI]};
         if (!(part[nparts++] = lib_make(L_VI, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, NULL, 0, 0, NULL, 0))) return VK_NULL_HANDLE; }
-    if (parts_on() && !gpl_ready(&G)) parts_load(P, k, &G, 0);
+    if (parts_on() && !gpl_ready(&G)) { parts_load(P, k, &G, 0); parts_absent(P, k, &G); }
     if (!gpl_shader_parts(P, &G, part, &nparts, 0)) return VK_NULL_HANDLE;
     parts_note(P, k, &G);
     {   fokey key; memset(&key, 0, sizeof key);

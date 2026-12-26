@@ -229,12 +229,29 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     while (ns > m && !atomic_compare_exchange_weak(&g_pt_max, &m, ns)) {}
     return ok;
 }
+// The parts of P that parts_load left: the preparation did not make them, so this start compiles them (or takes them from the driver's cache of an earlier one). Each is named with
+// what its state has beside the plain one, which says what the preparation has to learn
+static _Atomic uint32_t g_pt_absent;
+static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G) {
+    enum { LINES = 200 };
+    if (!g_pt_n || (g_pre_adapt & A_COMBINED)) return;
+    const int have = gpl_made(G);
+    for (int i = 0; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {
+        const vka_shader *s = P->sh[i]; const uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i)) : 0; char t[256]; size_t o = 0; t[0] = 0;
+        if (atomic_fetch_add(&g_pt_absent, 1) >= LINES) continue;
+        const struct { const char *name; uint64_t v; } w[] = {{"samples", i && k->samples != 1 ? k->samples : 0}, {"alpha to coverage", i ? k->a2c : 0}, {"variant", i ? k->fs_variant : 0}, {"alpha test", i ? k->alpha_func : 0},
+            {"samples off", i ? k->disabled_samples : 0}, {"uint textures", k->tex_u[i ? 4 : 0]}, {"sint textures", k->tex_s[i ? 4 : 0]}, {"uint inputs", i ? 0 : k->vin_u}, {"sint inputs", i ? 0 : k->vin_s},
+            {"raster", i ? 0 : k->raster_flags}, {"polygon mode", i ? 0 : k->poly_mode}, {"geometry claim", i ? 0 : k->gs_fx}, {"other stages", (uint64_t)(P->sh[2] || P->sh[3] || P->sh[4])}};
+        for (size_t q = 0; q < sizeof w / sizeof *w; q++) if (w[q].v && o < sizeof t) o += (size_t)snprintf(t + o, sizeof t - o, ", %s %#llx", w[q].name, (unsigned long long)w[q].v);
+        VLOGQ(pso, "shader part not prepared: %s %016llx (%s)%s", i ? "pixel" : "vertex", (unsigned long long)s->key, !slot ? "not in the store" : !g_pt[slot - 1].len ? "the driver made none" : "stored, but in another state or damaged", t[0] ? t : ", plain state");
+    }
+}
 static uint64_t parts_bytes(void) { return atomic_load(&g_pt_raw); }   // loaded and not given back (parts_freed)
 static void parts_freed(uint64_t raw) { atomic_fetch_sub(&g_pt_raw, raw); }
 static int parts_line(char *out, size_t n) {
     uint64_t l = atomic_load(&g_pt_loads), o = atomic_load(&g_pt_other), b = atomic_load(&g_pt_bad), all = l + o + b;
-    return all ? snprintf(out, n, ", shader parts store (DM_VK_PARTS): %llu loaded, %llu of another state, %llu damaged, %.2f ms each (%.2f of it read and unpacked), longest %.2f", (unsigned long long)l, (unsigned long long)o,
-                          (unsigned long long)b, atomic_load(&g_pt_ns) / 1e6 / all, atomic_load(&g_pt_read_ns) / 1e6 / all, atomic_load(&g_pt_max) / 1e6) : 0;
+    return all ? snprintf(out, n, ", shader parts store (DM_VK_PARTS): %llu loaded, %llu of another state, %llu damaged, %.2f ms each (%.2f of it read and unpacked), longest %.2f, %u not prepared", (unsigned long long)l, (unsigned long long)o,
+                          (unsigned long long)b, atomic_load(&g_pt_ns) / 1e6 / all, atomic_load(&g_pt_read_ns) / 1e6 / all, atomic_load(&g_pt_max) / 1e6, atomic_load(&g_pt_absent)) : 0;
 }
 
 // ---- The pass ----
