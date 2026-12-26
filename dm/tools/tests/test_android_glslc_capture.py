@@ -1,4 +1,5 @@
 import os
+import struct
 from pathlib import Path
 import subprocess
 import tempfile
@@ -86,6 +87,13 @@ int main(int argc, char **argv) {
         blob[1] = 0;
         assert(h_glslc_Compile(&obj));
     }
+    if (argc > 2) {   // a program of two stages, saved once
+        const void *ctl[] = {"CTL1", "CONTROL2"}, *code[] = {"code", "codecode"};
+        uint32_t nctl[] = {4, 8}, ncode[] = {4, 8};
+        for (int i = 0; i < 2; i++) dm_glslc_save_program(2, ctl, nctl, code, ncode);
+        dm_glslc_save_program(0, ctl, nctl, code, ncode);
+        dm_glslc_save_program(7, ctl, nctl, code, ncode);
+    }
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,6 +119,15 @@ int main(int argc, char **argv) {
             subprocess.run([exe, 'valid'], env=env, check=True)
             self.assertEqual(list(outputs.iterdir()), [expected])
             self.assertEqual(expected.read_bytes(), blob)
+            subprocess.run([exe, 'valid', 'program'], env=env, check=True)
+            program, = set(outputs.iterdir()) - {expected}
+            data = program.read_bytes()
+            self.assertEqual(data[:0x20], bytes.fromhex('91688619') + b'NVNP' + struct.pack('<6I', 2, 4, 4, 8, 8, 0)[:24])
+            self.assertEqual(struct.unpack_from('<I', data, 0x44), (len(data),))
+            self.assertEqual(data[0x48:], b'CTL1codeCONTROL2codecode')
+            h = 0xcbf29ce484222325
+            for b in data: h = ((h ^ b) * 0x100000001b3) & 0xffffffffffffffff
+            self.assertEqual(program.name, f'{h:016x}.glslc')
 
 
 class CaptureInputs(unittest.TestCase):
@@ -170,7 +187,7 @@ METHOD
             assert new File(cwd, "save").isDirectory() && new File(cwd, "temp").isDirectory();
             assert List.of(env).containsAll(List.of("DM_SAVE=" + new File(cwd, "save"), "HOME=" + cwd,
                     "DM_ROOT=" + cwd, "DM_TEMP=" + new File(cwd, "temp"), "DM_GLSLC_CAPTURE=" + capture,
-                    "DM_ROMFS=" + new File(root, "base/romfs")));
+                    "DM_ROMFS=" + new File(root, "base/romfs"), "DM_NPDM_CORES=0x7", "DM_NPDM_STACK=33554432"));
             return 0;
         }
     }
@@ -217,6 +234,7 @@ METHOD
         static Found find(File dump, boolean any, int program) { return input; }
         static String programRomfs(File dump, int program) { throw new AssertionError(); }
         static File dir(File dump, long v) { return new File(dump, "selected-version"); }
+        static List<String> npdmEnv(File dump, int program, long v) { assert v == 9; return List.of("DM_NPDM_CORES=0x7", "DM_NPDM_STACK=33554432"); }
         static class Found {
             long version = 9, build = 9;
             String titleId = "0100000000000000", error;

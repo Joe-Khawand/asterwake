@@ -623,6 +623,20 @@ def nvn_dumps(d, label='/nvn_shdump'):
     if names: print(f'{label}: {len(out)} of {len(names)} saved shaders taken' + ''.join(f'\n[RED] {label}: {n} with {w}, left out' for w, n in bad.items()), flush=True)
     return out
 
+def saved_program(d, label):
+    """A program the host saved in an unseen start (hle_glslc.c dm_glslc_save_program): the stages with the control bytes the host keeps, as nvn_dumps reads them. None: d is a GLSLC output"""
+    if d[:8] != b'\x91\x68\x86\x19NVNP': return None
+    n, = struct.unpack_from('<I', d, 8); at, out = 0x48, []
+    if not 1 <= n <= 6: red(f'{label}: a saved program of {n} stages')
+    for i in range(n):
+        nctl, ncode = struct.unpack_from('<2I', d, 0xc + 8 * i)
+        ctl, code = d[at:at + nctl], d[at + nctl:at + nctl + ncode]; at += nctl + ncode
+        st = glslc_stage(ctl, code) if len(ctl) >= 0x24 else None
+        why = 'cut short' if at > len(d) else 'no stage' if not st else check(label, st, ctl, code)
+        if why: print(f'[RED] {label}: stage {i} left out: {why}', flush=True); continue
+        out.append((f'{label}#GLSLC@{"0x0" if n == 1 else "0x0#var"}', st, ctl, code))
+    return out
+
 def glslc_stage(ctl, code):
     """A GLSLC output's stage, from its code area's header (graphics: the SPH's stage bits), or compute when the code has no header and the control's thread group (+0x748) is filled"""
     if nvn2_ctl(ctl): return nvn2_stage(ctl, code)
@@ -5634,7 +5648,10 @@ def split(require_complete):
         if not captures and glsl_sources(img) and 'glslcCompile' in main_imports(img) and glslc_module(os.path.dirname(os.path.abspath(mainnso))):
             print(f'[RED] main holds GLSL sources and imports glslcCompile, but there are no captured GLSLC outputs in {cap}: the shaders the game compiles at run time will have no translation', flush=True)
         for path in captures:
-            with open(path, 'rb') as f: found += glslc_shaders(f.read(), f'/glslc_capture/{os.path.basename(path)}')
+            with open(path, 'rb') as f: d = f.read()
+            name = f'/glslc_capture/{os.path.basename(path)}'
+            if (program := saved_program(d, name)) is not None: dumps += program   # (a saved copy: after every file, below)
+            else: found += glslc_shaders(d, name)
         # Shaders the host saved because the map did not have them (DM_NVN_SHDUMP, nvn_dumps): <version dir>/nvn_shdump, or DM_NVN_SHDUMP_DIR. Taken last, after every
         # file (below): a saved copy has only the control bytes the host keeps, so a shader a file also holds takes the file's copy
         dumps += nvn_dumps(os.environ.get('DM_NVN_SHDUMP_DIR') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'nvn_shdump'))
@@ -5990,9 +6007,10 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
             for k in need.intersection(uniq):
                 v = uniq[k]
                 if v[1] == 'cs': layouts[k].update(v[5] if len(v) > 5 else (compute_layout(v[2]),))
+        pairs = var_pairs(dumps)   # (also of shaders a file holds: the game made the program)
         dumps = [d for d in dumps if (k := skey(d[2], d[3])) not in have
                  or (k in layouts and d[1] == 'cs' and compute_layout(d[2]) not in layouts[k])]
-        results.append(('nvn_shdump', last_entries(dumps), var_pairs(dumps), {}))
+        results.append(('nvn_shdump', last_entries(dumps), pairs, {}))
     bad = [extra[1] for *_, extra in results if isinstance(extra, tuple) and extra[0] == 'unreadable' for _ in range(extra[2] if len(extra) > 2 else 1)]
     generic = [extra[1] for *_, extra in results if isinstance(extra, tuple) and extra[0] == 'generic']   # files whose reader stopped, read by the generic finder instead (scan_file)
     scanned = {r for _, r, *_ in big + files}
