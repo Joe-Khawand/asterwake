@@ -1645,7 +1645,10 @@
     <string name="home_nsp_keys_failed">Não foi possível importar prod.keys.</string>
     <string name="home_decrypt_nsp">Descriptografar NSP</string>
     <string name="home_decrypting_nsp">Descriptografando %1$s</string>
-    <string name="home_decrypted_progress">%1$s GiB gravados</string>
+    <string name="home_decrypted_progress">Gravando os arquivos do jogo · %1$s gravados</string>
+    <string name="home_check_start">Abrindo os arquivos do jogo…</string>
+    <string name="home_check_progress">Verificando os arquivos do jogo · %1$s verificados</string>
+    <string name="home_unpack_progress">Extraindo arquivos · %1$s extraídos</string>
     <string name="home_decrypt_failed">Não foi possível descriptografar este NSP. %1$s</string>
     <string name="home_import_keys_file">Importar prod.keys ou title.keys</string>
     <string name="home_pick_base_dump">Escolher o jogo base</string>
@@ -1813,7 +1816,7 @@
     <string name="groups_about_advanced">Para testar e resolver problemas</string>
     <string name="groups_updating">Atualizando, %1$s</string>
     <string name="groups_preparing">Preparando para jogar</string>
-    <string name="groups_work_once">Cada jogo faz isso uma vez, para rodar sem engasgos quando você joga.</string>
+    <string name="groups_work_once">Isso pode levar um tempo. Alguns shaders podem ser compilados enquanto você joga.</string>
     <string name="groups_work_play">Você já pode jogar. A atualização espera enquanto você joga e continua depois.</string>
     <string name="groups_work_leave">Você pode sair do app ou desligar a tela. Jogar outro jogo pausa o preparo.</string>
     <string name="job_not_started">Ainda não começou.</string>

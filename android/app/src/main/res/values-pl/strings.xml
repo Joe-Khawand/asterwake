@@ -1618,7 +1618,10 @@
     <string name="home_nsp_keys_failed">Nie udało się zaimportować prod.keys.</string>
     <string name="home_decrypt_nsp">Odszyfruj NSP</string>
     <string name="home_decrypting_nsp">Odszyfrowywanie %1$s</string>
-    <string name="home_decrypted_progress">Zapisano %1$s GiB</string>
+    <string name="home_decrypted_progress">Zapisywanie plików gry · zapisano %1$s</string>
+    <string name="home_check_start">Otwieranie plików gry…</string>
+    <string name="home_check_progress">Sprawdzanie plików gry · sprawdzono %1$s</string>
+    <string name="home_unpack_progress">Rozpakowywanie · rozpakowano %1$s</string>
     <string name="home_decrypt_failed">Nie udało się odszyfrować tego pliku NSP. %1$s</string>
     <string name="home_import_keys_file">Importuj prod.keys lub title.keys</string>
     <string name="home_pick_base_dump">Wybierz plik gry podstawowej</string>
@@ -1822,7 +1825,7 @@
     <string name="groups_about_advanced">Do testów i rozwiązywania problemów</string>
     <string name="groups_updating">Aktualizacja, %1$s</string>
     <string name="groups_preparing">Przygotowywanie do gry</string>
-    <string name="groups_work_once">Każda gra robi to raz, aby potem działać płynnie.</string>
+    <string name="groups_work_once">To może chwilę potrwać. Niektóre shadery mogą powstać dopiero podczas gry.</string>
     <string name="groups_work_play">Możesz już grać. Aktualizacja czeka, gdy grasz, i potem trwa dalej.</string>
     <string name="groups_work_leave">Możesz wyjść z aplikacji lub wyłączyć ekran. Granie w inną grę wstrzymuje przygotowanie.</string>
     <string name="job_not_started">Jeszcze nie rozpoczęto.</string>

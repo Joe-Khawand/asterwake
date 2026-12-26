@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
-import java.util.function.LongConsumer;
 import java.util.function.Predicate;
 
 import dev.nxnative.android.NspCrypto.View;
@@ -29,12 +28,12 @@ final class NspDump implements Closeable {
     private final List<Closeable> opened = new ArrayList<>();
     private final File directory;
     private final BooleanSupplier stopped;
-    private final LongConsumer progress;
+    private final Nsp.Progress progress;
     private long restoredBytes, usable = -1;
     private File output;        // what is made
     private boolean goOn;       // what an earlier run left in the directory is taken over, and what this one leaves stays there
 
-    private NspDump(File directory, BooleanSupplier stopped, LongConsumer progress) {
+    private NspDump(File directory, BooleanSupplier stopped, Nsp.Progress progress) {
         this.directory = directory;
         this.stopped = stopped;
         this.progress = progress;
@@ -65,7 +64,7 @@ final class NspDump implements Closeable {
 
     private long restore(View compressed, RandomAccessFile temp, Nsp.Ent entry) throws IOException {
         MessageDigest hash = Nup.sha256();
-        long size = Ncz.restore(compressed, temp, hash, directory.getUsableSpace(), stopped, written -> {
+        long size = Ncz.restore(compressed, temp, hash, directory.getUsableSpace(), stopped, progress, written -> {
             restoredBytes += written;
             progress.accept(restoredBytes);
         });
@@ -119,6 +118,7 @@ final class NspDump implements Closeable {
         Set<String> names = new HashSet<>();
         for (Nsp.Ent e : entries) {
             Nsp.checkStopped(stopped);
+            e.progress = progress;
             View bytes = source.slice(e.off, e.size);
             if (e.name.endsWith(".ncz")) {
                 bytes = restore(bytes, e);
@@ -247,7 +247,7 @@ final class NspDump implements Closeable {
     }
 
     static Nsp.Built convert(File input, InputStream prod, InputStream titles, BaseSource bases,
-                             File output, BooleanSupplier cancelled, LongConsumer progress) throws IOException {
+                             File output, BooleanSupplier cancelled, Nsp.Progress progress) throws IOException {
         return convert(input, prod, titles, bases, app -> true, output, cancelled, progress);
     }
 
@@ -256,7 +256,7 @@ final class NspDump implements Closeable {
      * then an update or DLC becomes a file of its own beside that game. What is damaged and not the game itself is left out and named in Built.skipped
      */
     static Nsp.Built convert(File input, InputStream prod, InputStream titles, BaseSource bases, Predicate<Long> alone,
-                             File output, BooleanSupplier cancelled, LongConsumer progress) throws IOException {
+                             File output, BooleanSupplier cancelled, Nsp.Progress progress) throws IOException {
         return convert(input, prod, titles, bases, alone, output, cancelled, progress, -1, false);
     }
 
@@ -265,7 +265,7 @@ final class NspDump implements Closeable {
      * is taken over, and a run that ends early leaves what it has there (the caller empties the folder when the import is given up)
      */
     static Nsp.Built convert(File input, InputStream prod, InputStream titles, BaseSource bases, Predicate<Long> alone,
-                             File output, BooleanSupplier cancelled, LongConsumer progress, long usable, boolean goOn) throws IOException {
+                             File output, BooleanSupplier cancelled, Nsp.Progress progress, long usable, boolean goOn) throws IOException {
         try (NspDump dump = new NspDump(output.getAbsoluteFile().getParentFile(), cancelled, progress)) {
             dump.usable = usable;
             dump.output = output;
@@ -309,7 +309,7 @@ final class NspDump implements Closeable {
                 }
                 built.skipped.addAll(left);
                 built.joined.addAll(taken);
-                Nsp.finish(crypto, built, output, dump.room(), goOn, cancelled, written -> progress.accept(dump.restoredBytes + written));
+                Nsp.finish(crypto, built, output, dump.room(), goOn, cancelled, progress, dump.restoredBytes);
                 return built;
             }
         }

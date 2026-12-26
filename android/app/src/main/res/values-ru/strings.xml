@@ -1653,7 +1653,10 @@
     <string name="home_nsp_keys_failed">Не удалось импортировать prod.keys.</string>
     <string name="home_decrypt_nsp">Расшифровать NSP</string>
     <string name="home_decrypting_nsp">Расшифровка %1$s</string>
-    <string name="home_decrypted_progress">Записано %1$s ГиБ</string>
+    <string name="home_decrypted_progress">Запись файлов игры · записано %1$s</string>
+    <string name="home_check_start">Открываем файлы игры…</string>
+    <string name="home_check_progress">Проверка файлов игры · проверено %1$s</string>
+    <string name="home_unpack_progress">Распаковка · распаковано %1$s</string>
     <string name="home_decrypt_failed">Не удалось расшифровать этот NSP. %1$s</string>
     <string name="home_import_keys_file">Импортировать prod.keys или title.keys</string>
     <string name="home_pick_base_dump">Выбрать основную игру</string>
@@ -1821,7 +1824,7 @@
     <string name="groups_about_advanced">Для проверки и устранения проблем</string>
     <string name="groups_updating">Обновление, %1$s</string>
     <string name="groups_preparing">Подготовка к игре</string>
-    <string name="groups_work_once">Каждая игра делает это один раз, чтобы потом работать плавно.</string>
+    <string name="groups_work_once">Подготовка может занять некоторое время. Некоторые шейдеры могут компилироваться во время игры.</string>
     <string name="groups_work_play">Можно играть уже сейчас. Обновление ждёт, пока вы играете, и продолжается потом.</string>
     <string name="groups_work_leave">Можно выйти из приложения или выключить экран. Запуск другой игры ставит подготовку на паузу.</string>
     <string name="job_not_started">Ещё не начато.</string>

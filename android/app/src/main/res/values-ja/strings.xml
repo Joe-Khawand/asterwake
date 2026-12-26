@@ -1629,7 +1629,10 @@
     <string name="home_nsp_keys_failed">prod.keysをインポートできませんでした。</string>
     <string name="home_decrypt_nsp">NSPを復号</string>
     <string name="home_decrypting_nsp">%1$sを復号中</string>
-    <string name="home_decrypted_progress">%1$s GiB書き込み済み</string>
+    <string name="home_decrypted_progress">ゲームファイルを書き込み中 · %1$s 書き込み済み</string>
+    <string name="home_check_start">ゲームファイルを開いています…</string>
+    <string name="home_check_progress">ゲームファイルを確認中 · %1$s 確認済み</string>
+    <string name="home_unpack_progress">展開中 · %1$s 展開済み</string>
     <string name="home_decrypt_failed">このNSPを復号できませんでした。%1$s</string>
     <string name="home_import_keys_file">prod.keysまたはtitle.keysをインポート</string>
     <string name="home_pick_base_dump">ゲーム本体を選択</string>
@@ -1797,7 +1800,7 @@
     <string name="groups_about_advanced">テストと問題の解決用</string>
     <string name="groups_updating">更新中、%1$s</string>
     <string name="groups_preparing">プレイの準備をしています</string>
-    <string name="groups_work_once">どのゲームでも一度だけ行います。これでプレイ中の動きがなめらかになります。</string>
+    <string name="groups_work_once">準備には時間がかかることがあります。一部のシェーダーはプレイ中に作成される場合があります。</string>
     <string name="groups_work_play">今すぐ遊べます。更新はプレイ中は待機し、終わったあとに続きます。</string>
     <string name="groups_work_leave">アプリを離れても、画面を消しても大丈夫です。別のゲームを遊ぶと一時停止します。</string>
     <string name="job_not_started">まだ始まっていません。</string>

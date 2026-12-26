@@ -1721,7 +1721,10 @@
     <string name="home_nsp_keys_failed">Could not import prod.keys.</string>
     <string name="home_decrypt_nsp">Decrypt NSP</string>
     <string name="home_decrypting_nsp">Decrypting %1$s</string>
-    <string name="home_decrypted_progress">%1$s GiB written</string>
+    <string name="home_decrypted_progress">Writing game files · %1$s written</string>
+    <string name="home_check_start">Opening game files…</string>
+    <string name="home_check_progress">Checking game files · %1$s checked</string>
+    <string name="home_unpack_progress">Unpacking · %1$s unpacked</string>
     <string name="home_decrypt_failed">Could not decrypt this NSP. %1$s</string>
     <string name="home_import_keys_file">Import prod.keys or title.keys</string>
     <string name="home_pick_base_dump">Pick the base game</string>
@@ -1904,7 +1907,7 @@
     <string name="groups_about_advanced">For testing and fixing problems</string>
     <string name="groups_updating">Updating, %1$s</string>
     <string name="groups_preparing">Getting ready to play</string>
-    <string name="groups_work_once">Each game does this once, so it runs smoothly when you play.</string>
+    <string name="groups_work_once">This can take a while. Some shaders may be built as you play.</string>
     <string name="groups_work_play">You can play now. The update waits while you play and goes on afterwards.</string>
     <string name="groups_work_leave">You can leave the app or turn the screen off. Playing another game pauses it.</string>
     <string name="job_not_started">Not started yet.</string>

@@ -1602,7 +1602,10 @@
     <string name="home_nsp_keys_failed">prod.keys dosyası içe aktarılamadı.</string>
     <string name="home_decrypt_nsp">NSP şifresini çöz</string>
     <string name="home_decrypting_nsp">%1$s dosyasının şifresi çözülüyor</string>
-    <string name="home_decrypted_progress">%1$s GiB yazıldı</string>
+    <string name="home_decrypted_progress">Oyun dosyaları yazılıyor · %1$s yazıldı</string>
+    <string name="home_check_start">Oyun dosyaları açılıyor…</string>
+    <string name="home_check_progress">Oyun dosyaları denetleniyor · %1$s denetlendi</string>
+    <string name="home_unpack_progress">Dosyalar çıkarılıyor · %1$s çıkarıldı</string>
     <string name="home_decrypt_failed">Bu NSP dosyasının şifresi çözülemedi. %1$s</string>
     <string name="home_import_keys_file">prod.keys veya title.keys dosyasını içe aktar</string>
     <string name="home_pick_base_dump">Temel oyun dosyasını seç</string>
@@ -1806,7 +1809,7 @@
     <string name="groups_about_advanced">Test ve sorun giderme için</string>
     <string name="groups_updating">Güncelleniyor, %1$s</string>
     <string name="groups_preparing">Oynamaya hazırlanıyor</string>
-    <string name="groups_work_once">Her oyun bunu bir kez yapar, böylece oynarken akıcı çalışır.</string>
+    <string name="groups_work_once">Bu işlem biraz sürebilir. Bazı gölgelendiriciler oyun sırasında derlenebilir.</string>
     <string name="groups_work_play">Şimdi oynayabilirsin. Güncelleme sen oynarken bekler, sonra devam eder.</string>
     <string name="groups_work_leave">Uygulamadan çıkabilir veya ekranı kapatabilirsin. Başka bir oyun oynamak bunu duraklatır.</string>
     <string name="job_not_started">Henüz başlamadı.</string>

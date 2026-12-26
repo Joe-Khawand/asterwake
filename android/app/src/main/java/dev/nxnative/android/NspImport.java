@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.text.format.Formatter;
 import android.view.WindowManager;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -27,7 +28,6 @@ import java.util.function.LongConsumer;
 final class NspImport {
     private static final AtomicBoolean busy = new AtomicBoolean();
     private volatile boolean stopped, givenUp;   // givenUp: by the player; else Home went away and the next one goes on
-    private long shown;
     /** The game version the DLC of a file made here asks for (Nup.Pkg.needs): a .nup does not carry it */
     static final java.util.Map<String, Long> NEEDS = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -110,7 +110,7 @@ final class NspImport {
         here = true;
         rest = List.of();
         NspImport job = new NspImport();
-        TextView progress = Ui.small(a, Tx.s(R.string.home_decrypted_progress, CopyPlan.gib(0)));
+        TextView progress = Ui.small(a, Tx.s(R.string.home_check_start));
         AlertDialog dialog = Ui.sheet(a, Tx.s(R.string.home_importing_dump, (inputs.isEmpty() ? line.waiting : inputs).get(0).getName()), progress)
                 .setNegativeButton(R.string.common_stop, null).setCancelable(false).show();
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
@@ -127,8 +127,10 @@ final class NspImport {
         File games = CopyPlan.games(AppStorage.root(a));
         try {
             line.run(inputs, () -> stopped, (input, output, written) -> {
-                shown = 0;
-                a.runOnUiThread(() -> dialog.setTitle(Tx.s(R.string.home_importing_dump, input.getName())));
+                a.runOnUiThread(() -> {
+                    dialog.setTitle(Tx.s(R.string.home_importing_dump, input.getName()));
+                    progress.setText(Tx.s(R.string.home_check_start));
+                });
                 return convert(a, input, selectedBase, output, progress, written);
             }, (e, input) -> e instanceof Nsp.BaseNeeded ? baseWanted(a, (Nsp.BaseNeeded) e, false) : say(e, input, games));
         } catch (IOException | RuntimeException e) {   // the line itself cannot be written
@@ -182,11 +184,21 @@ final class NspImport {
                 for (Game g : Game.load(a)) if (id.equalsIgnoreCase(g.titleId) && g.gameDir.endsWith(".nsp"))
                     return PickedNup.real(a, new File(g.gameDir));
                 return null;
-            }, app -> listed(a, app), output, () -> stopped, written -> {
-                line.accept(written);
-                if (written - shown < (32L << 20)) return;
-                shown = written;
-                a.runOnUiThread(() -> progress.setText(Tx.s(R.string.home_decrypted_progress, CopyPlan.gib(written))));
+            }, app -> listed(a, app), output, () -> stopped, new Nsp.Progress() {
+                long checked, written, unpacked, shown;
+                int phase;
+
+                @Override public void accept(long saved) { line.accept(saved); }
+                @Override public void checked(int n) { show(R.string.home_check_progress, checked += n); }
+                @Override public void unpacked(int n) { show(R.string.home_unpack_progress, unpacked += n); }
+                @Override public void written(int n) { show(R.string.home_decrypted_progress, written += n); }
+
+                private void show(int label, long bytes) {
+                    if (label == phase && bytes - shown < (shown < (8L << 20) ? 1L << 20 : 8L << 20)) return;
+                    phase = label;
+                    shown = bytes;
+                    a.runOnUiThread(() -> progress.setText(Tx.s(label, Formatter.formatFileSize(a, bytes))));
+                }
             }, -1, true);
         } catch (IOException | RuntimeException e) {
             if (!stopped) before.forEach((id, path) -> originals.edit().putString(id, path).apply());   // a wrong file picked as the game is not asked for its update again

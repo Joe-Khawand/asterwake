@@ -1610,7 +1610,10 @@
     <string name="home_nsp_keys_failed">Impossible d’importer prod.keys.</string>
     <string name="home_decrypt_nsp">Déchiffrer le NSP</string>
     <string name="home_decrypting_nsp">Déchiffrement de %1$s</string>
-    <string name="home_decrypted_progress">%1$s Gio écrits</string>
+    <string name="home_decrypted_progress">Écriture des fichiers du jeu · %1$s écrits</string>
+    <string name="home_check_start">Ouverture des fichiers du jeu…</string>
+    <string name="home_check_progress">Vérification des fichiers du jeu · %1$s vérifiés</string>
+    <string name="home_unpack_progress">Décompression · %1$s décompressés</string>
     <string name="home_decrypt_failed">Impossible de déchiffrer ce fichier NSP. %1$s</string>
     <string name="home_import_keys_file">Importer prod.keys ou title.keys</string>
     <string name="home_pick_base_dump">Sélectionner le fichier du jeu de base</string>
@@ -1814,7 +1817,7 @@
     <string name="groups_about_advanced">Pour tester et résoudre des problèmes</string>
     <string name="groups_updating">Mise à jour, %1$s</string>
     <string name="groups_preparing">Préparation du jeu</string>
-    <string name="groups_work_once">Chaque jeu fait cela une seule fois, pour être fluide quand vous jouez.</string>
+    <string name="groups_work_once">Cela peut prendre un moment. Certains shaders peuvent être compilés en cours de jeu.</string>
     <string name="groups_work_play">Vous pouvez jouer maintenant. La mise à jour attend pendant que vous jouez et reprend ensuite.</string>
     <string name="groups_work_leave">Vous pouvez quitter l\'application ou éteindre l\'écran. Jouer à un autre jeu la met en pause.</string>
     <string name="job_not_started">Pas encore commencé.</string>

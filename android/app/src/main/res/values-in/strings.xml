@@ -1629,7 +1629,10 @@
     <string name="home_nsp_keys_failed">Tidak dapat mengimpor prod.keys.</string>
     <string name="home_decrypt_nsp">Dekripsi NSP</string>
     <string name="home_decrypting_nsp">Mendekripsi %1$s</string>
-    <string name="home_decrypted_progress">%1$s GiB ditulis</string>
+    <string name="home_decrypted_progress">Menulis file game · %1$s sudah ditulis</string>
+    <string name="home_check_start">Membuka file game…</string>
+    <string name="home_check_progress">Memeriksa file game · %1$s sudah diperiksa</string>
+    <string name="home_unpack_progress">Mengekstrak file · %1$s sudah diekstrak</string>
     <string name="home_decrypt_failed">Tidak dapat mendekripsi NSP ini. %1$s</string>
     <string name="home_import_keys_file">Impor prod.keys atau title.keys</string>
     <string name="home_pick_base_dump">Pilih game dasar</string>
@@ -1797,7 +1800,7 @@
     <string name="groups_about_advanced">Untuk menguji dan memperbaiki masalah</string>
     <string name="groups_updating">Memperbarui, %1$s</string>
     <string name="groups_preparing">Sedang disiapkan untuk dimainkan</string>
-    <string name="groups_work_once">Setiap game melakukan ini sekali agar berjalan lancar saat Anda bermain.</string>
+    <string name="groups_work_once">Proses ini bisa memakan waktu. Beberapa shader mungkin baru dibuat saat kamu bermain.</string>
     <string name="groups_work_play">Anda bisa bermain sekarang. Pembaruan menunggu selama Anda bermain dan berlanjut setelahnya.</string>
     <string name="groups_work_leave">Anda bisa keluar dari aplikasi atau mematikan layar. Memainkan game lain akan menjedanya.</string>
     <string name="job_not_started">Belum dimulai.</string>

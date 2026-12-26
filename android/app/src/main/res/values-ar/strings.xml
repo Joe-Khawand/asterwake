@@ -1634,7 +1634,10 @@
     <string name="home_nsp_keys_failed">تعذّر استيراد prod.keys.</string>
     <string name="home_decrypt_nsp">فك تشفير NSP</string>
     <string name="home_decrypting_nsp">جارٍ فك تشفير %1$s</string>
-    <string name="home_decrypted_progress">تمت كتابة %1$s غيبيبايت</string>
+    <string name="home_decrypted_progress">جارٍ كتابة ملفات اللعبة · تمت كتابة %1$s</string>
+    <string name="home_check_start">جارٍ فتح ملفات اللعبة…</string>
+    <string name="home_check_progress">جارٍ فحص ملفات اللعبة · تم فحص %1$s</string>
+    <string name="home_unpack_progress">جارٍ فك الضغط · تم فك ضغط %1$s</string>
     <string name="home_decrypt_failed">تعذّر فك تشفير ملف NSP هذا. %1$s</string>
     <string name="home_import_keys_file">استيراد prod.keys أو title.keys</string>
     <string name="home_pick_base_dump">اختيار ملف اللعبة الأساسي</string>
@@ -1838,7 +1841,7 @@
     <string name="groups_about_advanced">للاختبار وإصلاح المشكلات</string>
     <string name="groups_updating">جارٍ التحديث، %1$s</string>
     <string name="groups_preparing">يتم التجهيز للعب</string>
-    <string name="groups_work_once">تفعل كل لعبة هذا مرة واحدة لتعمل بسلاسة أثناء اللعب.</string>
+    <string name="groups_work_once">قد يستغرق هذا بعض الوقت. قد تُبنى بعض برامج التظليل أثناء اللعب.</string>
     <string name="groups_work_play">يمكنك اللعب الآن. ينتظر التحديث أثناء اللعب ثم يكمل بعده.</string>
     <string name="groups_work_leave">يمكنك مغادرة التطبيق أو إطفاء الشاشة. تشغيل لعبة أخرى يوقفه مؤقتًا.</string>
     <string name="job_not_started">لم يبدأ بعد.</string>

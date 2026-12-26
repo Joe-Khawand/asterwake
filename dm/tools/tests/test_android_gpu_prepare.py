@@ -226,6 +226,8 @@ class GpuPrepareClient(unittest.TestCase):
         java = SERVICE.parent
         worker = (java / 'PackService.java').read_text()
         policy = worker[worker.index('    private void policy()'):worker.index('    // ---- The job ----')]
+        rules = (java / 'PackPolicy.java').read_text()
+        reason = rules[rules.index('    static String reason('):rules.index('    /** Whether the job waits')]
         source = 'import java.util.*;\npublic class Renew {\n' + policy + """
     static final long WAKE_MS = 1;
     static class Job { boolean gpuPhase() { return true; } }
@@ -233,9 +235,9 @@ class GpuPrepareClient(unittest.TestCase):
     static class Engine { void interrupt() {} }
     static class Ondevice { static boolean gameRunning(Object o) { return false; } }
     static class PackPolicy { static final int BATTERY_MIN = 20;
-        static String reason(int pct, boolean c, int t, String was, boolean h, boolean play, boolean only) { return pct < BATTERY_MIN && !c ? "battery" : null; }
+""" + reason + """
         static String thermalName(int t) { return ""; } }
-    static class Prefs { static boolean onlyCharging(Object c) { return false; } }
+    static class Prefs { static boolean only; static boolean onlyCharging(Object c) { return only; } }
     static class Wake { boolean held = true; int renewed; boolean isHeld() { return held; } void acquire(long ms) { held = true; renewed++; } }
     static final String TAG = ""; final Object lock = new Object(); final Engine engine = new Engine(); final Wake wake = new Wake();
     Job job = new Job(); Thread worker; boolean gpuRecheckOnly, heatOverride, inTool, charging; int batteryPct = 50, thermal; String autoReason;
@@ -249,6 +251,15 @@ class GpuPrepareClient(unittest.TestCase):
         r.batteryPct = 10; r.policy(); check(r.wake.renewed == 2, "a pause");
         r.batteryPct = 50; r.wake.held = false; r.policy(); check(!r.wake.held, "a lock the worker let go");
         r.worker.interrupt();
+        r.worker.join();
+        Prefs.only = true;
+        for (boolean recheck : new boolean[] {false, true}) {
+            r.gpuRecheckOnly = recheck;
+            r.policy(); check("charger".equals(r.autoReason), "off charger, recheck=" + recheck);
+            r.charging = true; r.policy(); check(r.autoReason == null, "connected");
+            r.charging = false; r.policy(); check("charger".equals(r.autoReason), "unplugged again");
+        }
+        Prefs.only = false; r.policy(); check(r.autoReason == null, "preference turned off");
     }
 }
 """
@@ -587,7 +598,8 @@ class Home {
     static Home panel;
     MainActivity a=new MainActivity(); Timer h=new Timer(); Job job; File gpuSent, silentGpu;
     Map<File, Job> gpuQueue=new LinkedHashMap<>();
-    boolean resumed=true, bound, running, inList=true;
+    boolean resumed=true, bound, running, inList=true, offerNotify;
+    void offerNotifications() { assert resumed && offerNotify; offerNotify=false; }
     long sampleNotBefore, resumedAt;
     boolean alive() { return running; } boolean occupied() { return running || PackService.active != null; } boolean sampleAny() { return false; }
     boolean listed(Job j) { return inList; }
@@ -648,7 +660,7 @@ class Home {
         j.dump=new File(root,"dump"); g.gameDir=j.dump.getPath();
         for (boolean oldComplete : new boolean[]{true,false}) {
             j.savedComplete=oldComplete;
-            p=panel=new Home(); p.resumed=false; p.resume();
+            p=panel=new Home(); p.resumed=false; p.offerNotify=true; p.resume(); assert !p.offerNotify;
             assert p.job.interruptedGpuPass() && gpuRecheck(p.a,g)==j;
             assert p.gpuQueue.get(j.file)==j;
             ActivityManager.process.pid=100; p.drainGpuQueue(); assert p.a.starts==0;

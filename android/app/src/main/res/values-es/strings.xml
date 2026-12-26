@@ -1610,7 +1610,10 @@
     <string name="home_nsp_keys_failed">No se pudo importar prod.keys.</string>
     <string name="home_decrypt_nsp">Descifrar NSP</string>
     <string name="home_decrypting_nsp">Descifrando %1$s</string>
-    <string name="home_decrypted_progress">%1$s GiB escritos</string>
+    <string name="home_decrypted_progress">Escribiendo los archivos del juego · %1$s escritos</string>
+    <string name="home_check_start">Abriendo los archivos del juego…</string>
+    <string name="home_check_progress">Comprobando los archivos del juego · %1$s comprobados</string>
+    <string name="home_unpack_progress">Descomprimiendo · %1$s descomprimidos</string>
     <string name="home_decrypt_failed">No se pudo descifrar este archivo NSP. %1$s</string>
     <string name="home_import_keys_file">Importar prod.keys o title.keys</string>
     <string name="home_pick_base_dump">Seleccionar el juego base</string>
@@ -1814,7 +1817,7 @@
     <string name="groups_about_advanced">Para probar y resolver problemas</string>
     <string name="groups_updating">Actualizando, %1$s</string>
     <string name="groups_preparing">Preparándose para jugar</string>
-    <string name="groups_work_once">Cada juego hace esto una vez para que funcione con fluidez al jugar.</string>
+    <string name="groups_work_once">Esto puede tardar un poco. Es posible que algunos sombreadores se compilen mientras juegas.</string>
     <string name="groups_work_play">Ya puedes jugar. La actualización espera mientras juegas y continúa después.</string>
     <string name="groups_work_leave">Puedes salir de la app o apagar la pantalla. Jugar a otro juego la pone en pausa.</string>
     <string name="job_not_started">Aún no ha empezado.</string>

@@ -1629,7 +1629,10 @@
     <string name="home_nsp_keys_failed">Không nhập được prod.keys.</string>
     <string name="home_decrypt_nsp">Giải mã NSP</string>
     <string name="home_decrypting_nsp">Đang giải mã %1$s</string>
-    <string name="home_decrypted_progress">Đã ghi %1$s GiB</string>
+    <string name="home_decrypted_progress">Đang ghi tệp trò chơi · Đã ghi %1$s</string>
+    <string name="home_check_start">Đang mở tệp trò chơi…</string>
+    <string name="home_check_progress">Đang kiểm tra tệp trò chơi · Đã kiểm tra %1$s</string>
+    <string name="home_unpack_progress">Đang giải nén · Đã giải nén %1$s</string>
     <string name="home_decrypt_failed">Không giải mã được NSP này. %1$s</string>
     <string name="home_import_keys_file">Nhập prod.keys hoặc title.keys</string>
     <string name="home_pick_base_dump">Chọn trò chơi gốc</string>
@@ -1797,7 +1800,7 @@
     <string name="groups_about_advanced">Để thử nghiệm và khắc phục sự cố</string>
     <string name="groups_updating">Đang cập nhật, %1$s</string>
     <string name="groups_preparing">Đang chuẩn bị để chơi</string>
-    <string name="groups_work_once">Mỗi trò chơi chỉ làm việc này một lần để chạy mượt khi bạn chơi.</string>
+    <string name="groups_work_once">Quá trình này có thể mất một lúc. Một số shader có thể được biên dịch khi bạn chơi.</string>
     <string name="groups_work_play">Bạn có thể chơi ngay. Bản cập nhật sẽ chờ trong lúc bạn chơi rồi tiếp tục sau đó.</string>
     <string name="groups_work_leave">Bạn có thể rời ứng dụng hoặc tắt màn hình. Chơi trò khác sẽ tạm dừng việc này.</string>
     <string name="job_not_started">Chưa bắt đầu.</string>

@@ -1,5 +1,6 @@
 """Construct cartridge, compressed, sparse and patch archives; compare the phone importer's standalone NUPs."""
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -236,6 +237,79 @@ class Formats(fx.Base):
             self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse(list(self.dir.glob('*.part')))
         return output
+
+    def test_import_reports_checks_before_writing(self):
+        # Run the dialog's real convert method with synchronous UI callbacks. None of the checks
+        # before the output exists may advance ImportLine's count of bytes kept on storage.
+        java = fx.REPO / 'android/app/src/main/java/dev/nxnative/android'
+        ui = (java / 'NspImport.java').read_text()
+        convert = ui[ui.index('    private Nsp.Built convert('):ui.index('    /** Whether the game of an application')]
+        driver = self.dir / 'Dialog.java'
+        driver.write_text(r"""
+package dev.nxnative.android;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.function.LongConsumer;
+public class Dialog {
+    static class MainActivity {
+        File getNoBackupFilesDir() { return new File("."); }
+        void runOnUiThread(Runnable r) { r.run(); }
+    }
+    static class Uri {}
+    static class Prefs { static SharedPreferences open(MainActivity a, String name) { return new SharedPreferences(); } }
+    static class SharedPreferences {
+        String getString(String k, String value) { return value; }
+        Editor edit() { return new Editor(); }
+        static class Editor { Editor putString(String k, String v) { return this; } void apply() {} }
+    }
+    static class PickedNup {
+        static File picked(MainActivity a, Uri u) { throw new AssertionError(); }
+        static File real(MainActivity a, File f) { return f; }
+    }
+    static class Game { String titleId, gameDir; static List<Game> load(MainActivity a) { return List.of(); } }
+    static boolean listed(MainActivity a, long id) { return false; }
+    static File keyFile(MainActivity a) { return new File("prod.keys"); }
+    static class R { static class string {
+        static final int home_decrypted_progress = 1, home_check_progress = 2, home_unpack_progress = 3;
+    } }
+    static class Tx { static String s(int label, Object... args) { return label + " " + args[0]; } }
+    static class Formatter { static String formatFileSize(MainActivity a, long n) { return Long.toString(n); } }
+    static class TextView {
+        void setText(String line) { System.out.println((out.exists() ? "after " : "before ") + line); }
+    }
+    static File out = new File("output.nup");
+    boolean stopped; long shown;
+""" + convert + r"""
+    public static void main(String[] args) throws Exception {
+        new Dialog().convert(new MainActivity(), new File(args[0]), null, out, new TextView(), n -> {
+            if (!out.exists() && !args[0].endsWith(".nsz")) throw new AssertionError("check counted as saved work");
+        });
+    }
+}
+""")
+        classes = str(self.dir / 'classes')
+        subprocess.run(['javac', '-cp', self.java[-2], '-d', classes, str(driver)], check=True)
+        raw = fx.build('game', fx.TID, 0, {'data': b'a' * (3 << 20)}, encode=Fixture().encrypt)
+        files = {'game.nsp': raw, 'game.xci': xci(entries(raw))}
+        if shutil.which('zstd'):
+            items = entries(raw)
+            files['game.nsz'] = fx.pfs0([(items[0][0][:-1] + 'z', ncz(items[0][1], True))] + items[1:])
+        for name, content in files.items():
+            with self.subTest(name=name):
+                folder = self.folder(name[5:], {name: content, 'prod.keys': Fixture().keys().encode()})
+                p = subprocess.run(self.java[:-2] + [classes + os.pathsep + self.java[-2], 'dev.nxnative.android.Dialog', name],
+                                   cwd=folder, capture_output=True, text=True)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                phase = 3 if name.endswith('.nsz') else 2
+                self.assertRegex(p.stdout, rf'before {phase} [1-9]\d*')
+                self.assertRegex(p.stdout, r'after 1 [1-9]\d*')
+                for step in (f'before {phase} ', 'after 1 '):
+                    counts = [int(row[len(step):]) for row in p.stdout.splitlines() if row.startswith(step)]
+                    self.assertEqual(counts, sorted(set(counts)))
+                    self.assertGreaterEqual(counts[-1], 2 << 20)
+                self.assertNotIn('before 1 ', p.stdout)
+                self.assertLess(p.stdout.index(f'before {phase} '), p.stdout.index('after 1 '))
 
     def test_cartridge(self):
         original = fx.build('game', fx.TID, 0, fx.GAME0, encode=Fixture().encrypt)

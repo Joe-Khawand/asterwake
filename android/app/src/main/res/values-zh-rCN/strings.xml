@@ -1594,7 +1594,10 @@
     <string name="home_nsp_keys_failed">无法导入 prod.keys。</string>
     <string name="home_decrypt_nsp">解密 NSP</string>
     <string name="home_decrypting_nsp">正在解密 %1$s</string>
-    <string name="home_decrypted_progress">已写入 %1$s GiB</string>
+    <string name="home_decrypted_progress">正在写入游戏文件 · 已写入 %1$s</string>
+    <string name="home_check_start">正在打开游戏文件…</string>
+    <string name="home_check_progress">正在检查游戏文件 · 已检查 %1$s</string>
+    <string name="home_unpack_progress">正在解压 · 已解压 %1$s</string>
     <string name="home_decrypt_failed">无法解密此 NSP 文件。%1$s</string>
     <string name="home_import_keys_file">导入 prod.keys 或 title.keys</string>
     <string name="home_pick_base_dump">选择游戏本体转储文件</string>
@@ -1798,7 +1801,7 @@
     <string name="groups_about_advanced">用于测试和解决问题</string>
     <string name="groups_updating">正在更新，%1$s</string>
     <string name="groups_preparing">正在为游玩做准备</string>
-    <string name="groups_work_once">每个游戏只需做一次，之后游玩会更流畅。</string>
+    <string name="groups_work_once">准备可能需要一些时间。部分着色器可能会在游玩时编译。</string>
     <string name="groups_work_play">现在就可以玩。游玩时更新会等待，结束后继续。</string>
     <string name="groups_work_leave">你可以离开应用或关闭屏幕。玩其他游戏会暂停准备。</string>
     <string name="job_not_started">尚未开始。</string>

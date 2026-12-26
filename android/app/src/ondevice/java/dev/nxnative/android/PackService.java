@@ -648,11 +648,11 @@ public final class PackService extends Service {
 
     private String readings() { return PackPolicy.readings(batteryPct, charging, thermal, headroom()); }
 
-    /** The automatic pause (PackPolicy): below 20 % on battery, or while one of this app's games runs (not in the GPU pass, which waits for play its own way), or off the charger when the player chose Only while charging (a renewal after an update is short and goes on). Heat does not pause: a step started hot uses one worker */
+    /** The automatic pause (PackPolicy): below 20 % on battery, or while one of this app's games runs (not in the GPU pass, which waits for play its own way), or off the charger when the player chose Only while charging. Heat does not pause: a step started hot uses one worker */
     private void policy() {
         Job j = job;
         boolean playing = !gpuRecheckOnly && (j == null || !j.gpuPhase()) && Ondevice.gameRunning(this);
-        String r = PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, playing, !gpuRecheckOnly && Prefs.onlyCharging(this));
+        String r = PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, playing, Prefs.onlyCharging(this));
         String was = autoReason;
         autoReason = r;
         boolean working = worker != null && worker.isAlive();

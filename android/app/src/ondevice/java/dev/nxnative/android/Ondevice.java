@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -961,7 +962,7 @@ final class Ondevice {
         final Handler h = new Handler(Looper.getMainLooper());
         final Messenger client = new Messenger(new Handler(Looper.getMainLooper(), this::onMessage));
         Messenger service;
-        boolean bound, resumed;
+        boolean bound, resumed, offerNotify;
         long resumedAt;
         Job job;
         final java.util.Map<File, Job> gpuQueue = new java.util.LinkedHashMap<>();
@@ -1056,6 +1057,7 @@ final class Ondevice {
 
         void resume() {
             resumed = true;
+            if (offerNotify) offerNotifications();
             gpuSent = null;
             resumedAt = SystemClock.elapsedRealtime();
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, 0);   // 0: only while the service runs; never starts it
@@ -1837,12 +1839,20 @@ final class Ondevice {
             a.startForegroundService(start);
             scheduleTick();
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, Context.BIND_AUTO_CREATE);
-            // Allow Android to start the job while the launcher is foreground. Notifications are optional.
-            Profile profile = Profile.of(j.titleId());
-            if (android.os.Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    && (profile == null || !profile.prepareOnImport(j.version())))
-                a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY);
+            offerNotifications();
             resumedAt = SystemClock.elapsedRealtime();
+        }
+
+        /** Start the work first. Ask once, on screen, also when adding a game started the job. */
+        private void offerNotifications() {
+            offerNotify = !resumed;
+            if (!resumed || android.os.Build.VERSION.SDK_INT < 33) return;
+            String permission = Manifest.permission.POST_NOTIFICATIONS;
+            if (a.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return;
+            SharedPreferences prefs = Prefs.open(a, "ondevice");
+            if (prefs.getBoolean("notifications_asked", false)) return;
+            prefs.edit().putBoolean("notifications_asked", true).apply();
+            a.requestPermissions(new String[] {permission}, ASK_NOTIFY);
         }
 
         /** from: who asked (PackService.EXTRA_FROM: launcher or adb), for the logs */
