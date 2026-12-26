@@ -391,7 +391,7 @@ static VkShaderModule vka_hold_module(VkDevice dev, vka_shader *cs) { (void)dev;
 '''
         fixture += section(pso, 'typedef struct {\n    VkPipeline p;', 'static cs_result cs_compile(')
         fixture += section(pso, '#define VKA_PC_REF_STYPE', 'static const void *g_pc_map;')
-        fixture += section(pso, 'typedef struct {\n    VkDevice dev;\n    vka_fns fn;', 'static int layout_make(')
+        fixture += section(pso, 'typedef struct {\n    VkDevice dev;\n    vka_fns fn;', '// DM_VK_FREE_PARTS')
         fixture += section(pso, 'enum { HC_SKIPPED', '\n')
         fixture += r'''
 static int honours, compiled, dropped;
@@ -403,7 +403,7 @@ static void VKAPI_CALL end_cache(VkDevice d, VkPipelineCache c, const VkAllocati
 static void VKAPI_CALL end_pipe(VkDevice d, VkPipeline p, const VkAllocationCallbacks *a) { (void)d; (void)p; (void)a; }
 static void VKAPI_CALL end_mod(VkDevice d, VkShaderModule p, const VkAllocationCallbacks *a) { (void)d; (void)p; (void)a; }
 static void VKAPI_CALL end_layout(VkDevice d, VkPipelineLayout p, const VkAllocationCallbacks *a) { (void)d; (void)p; (void)a; }
-static int layout_make(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out, int keep, const hc_device *h) { (void)sh; (void)compute; (void)out; (void)keep; (void)h; return 1; }
+static int layout_make(vka_shader *const sh[VKA_NSTAGE], int compute, uint32_t pad, vka_layout *out, int keep, const hc_device *h) { (void)sh; (void)compute; (void)pad; (void)out; (void)keep; (void)h; return 1; }
 static void cs_measure(int kind, VkPipelineCreationFeedback fb, VkResult r, uint64_t ns, int typed) { (void)kind; (void)fb; (void)r; (void)ns; (void)typed; }
 static cs_result cs_compile(VkDevice dev, PFN_vkCreateComputePipelines create, VkPipelineCache cache, VkPipelineCreateFlags flags, vka_shader *cs, const vka_layout *lay, VkShaderModule mod, int track) {
     (void)dev; (void)create; (void)lay; (void)mod; (void)track;

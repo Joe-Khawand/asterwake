@@ -1149,6 +1149,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_cnew(VkDevice d, const VkPipelineCacheCr
 static VKAPI_ATTR VkResult VKAPI_CALL m_cget(VkDevice d, VkPipelineCache c, size_t *n, void *b) {
     pthread_mutex_lock(&g_mmu); int i = mc_of(c); if (b) memcpy(b, g_mc[i].k, *n); else *n = g_mc[i].n * 8; pthread_mutex_unlock(&g_mmu); return VK_SUCCESS;
 }
+static _Atomic int g_wholes;   // of g_compiled, whole pipelines: after a join they follow in the background
 static int g_anylay;   // the layout left out of the key: a handle here, so another in each process
 static VKAPI_ATTR VkResult VKAPI_CALL m_make(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
     uint64_t h = 1; const VkBaseInStructure *x = ci->pNext; while (x && x->sType != VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT) x = x->pNext;
@@ -1159,7 +1160,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_make(VkDevice d, VkPipelineCache pc, uin
         if (ci->pStages[s].pSpecializationInfo) h = vka_pw_fnv(ci->pStages[s].pSpecializationInfo->pData, ci->pStages[s].pSpecializationInfo->dataSize, h); }
     if (ci->pRasterizationState) h = vka_pw_fnv(&ci->pRasterizationState->polygonMode, 4, h);
     int i = mc_of(pc), hit = !ci->stageCount; for (uint32_t k = 0; k < g_mc[i].n; k++) hit |= g_mc[i].k[k] == h;
-    if (!hit && !(ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)) { g_compiled++; if (g_mc[i].n < 256) g_mc[i].k[g_mc[i].n++] = h; }
+    if (!hit && !(ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)) { g_compiled++; g_wholes += !x; if (g_mc[i].n < 256) g_mc[i].k[g_mc[i].n++] = h; }
     pthread_mutex_unlock(&g_mmu);
     if (g_slow && ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT) usleep(3000);
     if (!hit && ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT) { *p = VK_NULL_HANDLE; return VK_PIPELINE_COMPILE_REQUIRED; }
@@ -1244,11 +1245,11 @@ static void g_parts(void) {
     CHECK((q = fopen(set, "w"))); fputs("DM_VK_OTHER=1\n", q); fclose(q); CHECK((q = fopen("cursor.parts", "w"))); fputs("1 0000000000000000 3 9 0\n", q); fclose(q);
     int n = join_first(a, S_VSN, S_FSN, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "parts: the first draw of a pair made before play under other keys covers %d pixels, expected %d", n, W * H);
     { unsigned d = 0, all = 0; CHECK((q = fopen("cursor.parts", "r"))); T(fscanf(q, "1 %*x %u %u", &d, &all) == 2 && d == 3 && all == 9, "parts: play leaves the record of an open pass at %u of %u, expected 3 of 9", d, all); fclose(q); }
-    {   // the order of the bindings: a store with parts keeps its own, only an import's new one gets the pixel shader's first
+    {   // the order of the bindings: a game plays with the one its parts were made in; an import makes parts that fit every partner, also over an older store
         static const char *const made[] = {"DM_VK_OTHER=1\n", "DM_VK_OTHER=1\npixel bindings first\n"}; char moved[1120]; int got[4], ip = vka_importing;
-        vka_importing = 1; for (int i = 0; i < 2; i++) { CHECK((q = fopen(set, "w"))); fputs(made[i], q); fclose(q); got[i] = vka_parts_order(); }
-        snprintf(moved, sizeof moved, "%s.away", ix); CHECK(!rename(ix, moved)); got[2] = vka_parts_order(); vka_importing = 0; got[3] = vka_parts_order(); vka_importing = ip; CHECK(!rename(moved, ix));
-        T(got[0] == 0 && got[1] == 1 && got[2] == 1 && got[3] == 0, "parts: pixel bindings first %d in an older store, %d in a store made so, %d in an import's new one, %d without one in play; expected 0 1 1 0", got[0], got[1], got[2], got[3]);
+        vka_importing = 0; for (int i = 0; i < 2; i++) { CHECK((q = fopen(set, "w"))); fputs(made[i], q); fclose(q); got[i] = vka_parts_order(); }
+        snprintf(moved, sizeof moved, "%s.away", ix); CHECK(!rename(ix, moved)); got[2] = vka_parts_order(); CHECK(!rename(moved, ix)); vka_importing = 1; got[3] = vka_parts_order(); vka_importing = ip;
+        T(got[0] == 0 && got[1] == 1 && got[2] == 0 && got[3] == 2, "parts: the order is %d in an older store, %d in one of pixel bindings first, %d without one in play, %d in an import over the second; expected 0 1 0 2", got[0], got[1], got[2], got[3]);
     }
     CHECK((q = fopen(set, "w"))); fwrite(was, 1, z0, q); fclose(q);
     { uint64_t k[2] = {KEY(S_VS), KEY(S_FS2)}; vka_pso_libs_ahead(1, k, 2); char l[4096]; for (int i = 0; i < 500; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "1 loaded from the store")) break; } }   // (the game sets the program while it loads)
@@ -1279,6 +1280,37 @@ static void g_parts(void) {
     vka_pso_save(1);   // (the keys drawn: the list of the group "held", run next in the same folder)
     LIST(1); r = nxhost_vk_prepare_parts(some, &two); T(r == 0 && STORED() == nv + 1, "parts: a list without most of the pairs keeps %d parts (result %d), expected %d", STORED(), r, nv + 1);
     unlink(bl); unlink(ix); g_anylay = 1; r = nxhost_vk_prepare_parts(some, &two); T(r == 0 && STORED() == nv + 1, "parts: the first pair made for the next start gives %d parts (result %d), expected %d", STORED(), r, nv + 1);
+    vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
+}
+
+// Parts that fit every partner (DM_VK_FREE_PARTS): the list names one pair, and pairs it lacks and a draw without a pixel shader compile nothing. Then a store of the older order: played until
+// the pass is done, its parts go last
+static void g_free(void) {
+    if (!V.gpl) { printf("LIMIT free: no pipeline libraries on this driver\n"); g_limits++; return; }
+    T(vka_pad_start(0) == 16 && vka_pad_start(16) == 16 && vka_pad_start(17) == 32, "free: the pixel shader's descriptors start at %u, %u and %u behind 0, 16 and 17, expected 16 16 32", vka_pad_start(0), vka_pad_start(16), vka_pad_start(17));
+    g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = m_make; g_mkmod = vk.vkCreateShaderModule; vk.vkCreateShaderModule = m_mod;
+    g_cnew = vk.vkCreatePipelineCache; vk.vkCreatePipelineCache = m_cnew; g_cget = vk.vkGetPipelineCacheData; vk.vkGetPipelineCacheData = m_cget;
+    char ix[1100], bl[1100], set[1100], was[4096]; snprintf(bl, sizeof bl, "%s.parts", getenv("DM_VK_PCACHE")); snprintf(ix, sizeof ix, "%s.idx", bl); snprintf(set, sizeof set, "%s.set", bl); unlink(bl); unlink(ix); struct stat st;
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_VS), (unsigned long long)KEY(S_FSF)); fclose(f);
+    for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
+    #define COMPILED() (g_compiled - g_wholes)
+    int two = 2, r = nxhost_vk_prepare_parts(some, &two), made = COMPILED(), parts = stat(ix, &st) ? -1 : (int)(st.st_size - 40) / 40;
+    T(r == 0 && made == parts && made > 10, "free: the pass returns %d after %d compiles with %d parts, expected 0 and a part of every shader", r, made, parts);
+    static const int pair[5][2] = {{S_VSV, S_FS2}, {S_VS, S_FST}, {S_VSV, S_FST}, {S_VS, S_FS1}, {S_VSV, S_FSF}}; NVNtexture *a = rt32(), *z = TEX(NVN_FORMAT_DEPTH32F);
+    for (int i = 0; i < 5; i++) { int n = join_first(a, pair[i][0], pair[i][1], NVN_POLYGON_MODE_FILL, 64 * K); T(COMPILED() == made && (n > 0 || pair[i][1] == S_FST), "free: pair %d, not in the list, covers %d pixels after %d compiles, expected some and none", i, n, COMPILED() - made); }
+    {   // a game that binds the stages apart: two programs of one stage each, their parts loaded before the first draw, which takes nothing from the store
+        char g[8192]; uint64_t v = KEY(S_VSI), f = KEY(S_FSU); vka_pso_libs_ahead(1, &v, 1); vka_pso_libs_ahead(2, &f, 1);
+        for (int i = 0; i < 300; i++) { usleep(10000); vka_gpl_line(g, sizeof g); if (strstr(g, ", 2 loaded from the store")) break; }
+        T(strstr(g, ", 2 loaded from the store"), "free: programs of one stage are not loaded ahead: %.400s", strstr(g, "libraries ahead") ? strstr(g, "libraries ahead") : g);
+    }
+    char l[8192]; void mtl_pso_line(char *, size_t); mtl_set_frame(900); begin(); states(); target(a, z); float v[8] = {1, 1, 1, 1, 1, 1, 1, 1}; quad(S_VS, -1, v, 32, 0.5f); submit(); mtl_pso_line(l, sizeof l);
+    T(COMPILED() == made && strstr(l, " 0 of another state, 0 damaged"), "free: a draw without a pixel shader made %d compiles, expected none: %.300s", COMPILED() - made, strstr(l, "shader parts store") ? strstr(l, "shader parts store") : l);
+    FILE *q = fopen(set, "r"); CHECK(q); was[fread(was, 1, sizeof was - 1, q)] = 0; fclose(q); T(strstr(was, "parts that fit every partner\n"), "free: the store's settings do not name its order: %s", was);
+    {   // the settings of an older store
+        CHECK((q = fopen(set, "w"))); fputs("pixel bindings first\n", q); fclose(q); int ip = vka_importing; vka_importing = 0; int before = vka_parts_order(); vka_importing = ip;
+        r = nxhost_vk_prepare_parts(some, &two); vka_importing = 0; int after = vka_parts_order(); vka_importing = ip;
+        T(r == 0 && before == 1 && after == 2, "free: the pass over an older store returns %d, the order %d before and %d after it, expected 0 1 2", r, before, after);
+    }
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
 }
 
@@ -1529,7 +1561,8 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "unseen")) setenv("DM_GLSLC_CAPTURE", "./unseen", 1);
     if (argc == 2 && !strcmp(argv[1], "keptdraw")) { setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_LAYER_DIR", "./layer", 1); setenv("DM_VK_LAYER_DROP", "1000", 1); }
     if (argc == 2 && !strcmp(argv[1], "held")) { setenv("DM_VK_PREWARM", "2", 1); setenv("DM_VK_PREPARE_CACHED", "1", 0); }
-    if (argc == 2 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
+    const int freed = argc == 2 && !strcmp(argv[1], "free"); if (freed) { setenv("DM_VK_PSO_ASYNC", "2", 1); setenv("DM_VK_FREE_PARTS", "1", 1); }
+    if (argc == 2 && (freed || !strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3 && strcmp(argv[1], "held"); i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
     if (argc == 2 && !strcmp(argv[1], "crash") && getenv("T_CRASH")) {   // (whole pipelines in the first crash, parts in the others)
         setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_GPL", strcmp(getenv("T_CRASH"), "play") ? "1" : "0", 1); setenv("DM_VK_PSO_ASYNC", "0", 1);
@@ -1543,8 +1576,8 @@ int main(int argc, char **argv) {
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
         {"geowait", g_geowait},
 #endif
-        {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"condclears", g_condclears}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"indwatch", g_indwatch}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshlanes", g_meshlanes}, {"meshagain", g_meshagain}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"keptdraw", g_keptdraw}, {"unseen", g_unseen}, {"joins", g_joins}, {"crash", g_crash}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
-    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_unseen && G[i].f != g_joins && G[i].f != g_meshagain && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_held && G[i].f != g_keptdraw && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
+        {"views", g_views}, {"buffers", g_buffers}, {"samplers", g_samplers}, {"drawtexture", g_drawtexture}, {"counters", g_counters}, {"condclears", g_condclears}, {"draws", g_draws}, {"tess", g_tess}, {"alpha", g_alpha}, {"conservative", g_conservative}, {"layout", g_layout}, {"depthstate", g_depthstate}, {"multisample", g_multisample}, {"order", g_order}, {"time", g_time}, {"getters", g_getters}, {"handles", g_handles}, {"state", g_state}, {"feedbackdraw", g_feedbackdraw}, {"indirect", g_indirect}, {"indwatch", g_indwatch}, {"capture", g_capture}, {"coarse", g_coarse}, {"samesize", g_samesize}, {"unknown", g_unknown}, {"cliprange", g_cliprange}, {"mesh", g_mesh}, {"meshlanes", g_meshlanes}, {"meshagain", g_meshagain}, {"meshmulti", g_meshmulti}, {"meshmany", g_meshmany}, {"csrow", g_csrow}, {"stats", g_stats}, {"timeout", g_timeout}, {"missing", g_missing}, {"mesh3d", g_mesh3d}, {"enables", g_enables}, {"answers", g_answers}, {"sync", g_sync}, {"answer", g_answer}, {"gputime", g_gputime}, {"rewrite", g_rewrite}, {"alias", g_alias}, {"reuse", g_reuse}, {"buftex", g_buftex}, {"virtual", g_virtual}, {"floatclamp", g_floatclamp}, {"parts", g_parts}, {"logged", g_logged}, {"held", g_held}, {"keptdraw", g_keptdraw}, {"unseen", g_unseen}, {"joins", g_joins}, {"crash", g_crash}, {"free", g_free}, {"ahead", g_ahead}, {"upscale", g_upscale}, {"deferred", g_deferred}, {"fastclear", g_fastclear}, {"samplertable", g_samplertable}, {"matrix", g_matrix}, {"kept", g_kept}, {"consoleprogs", g_consoleprogs}, {"corners", g_corners}, {"windowstate", g_windowstate}, {"values", g_values}, {"copycommands", g_copycommands}, {"pause", g_pause}, {"controlmemory", g_controlmemory}, {"shadersext", g_shadersext}, {"underestimate", g_underestimate}};
+    for (unsigned i = 0; i < sizeof G / sizeof *G; i++) { int want = argc < 2 && G[i].f != g_unseen && G[i].f != g_joins && G[i].f != g_meshagain && G[i].f != g_ahead && G[i].f != g_crash && G[i].f != g_parts && G[i].f != g_free && G[i].f != g_held && G[i].f != g_keptdraw && G[i].f != g_logged; for (int a = 1; a < argc; a++) want |= !strcmp(argv[a], G[i].n); if (!want) continue;
         int c = g_checks; g_group_fails = 0; G[i].f(); printf("GROUP %s: %d checks, %d wrong\n", G[i].n, g_checks - c, g_group_fails); }
     printf("%s: %d checks, %d wrong, %d known limits\n", g_fails ? "FAILED" : "passed", g_checks, g_fails, g_limits); fflush(stdout); _exit(g_fails > 100 ? 100 : g_fails);
 }

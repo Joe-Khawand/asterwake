@@ -1525,6 +1525,19 @@ void vka_shader_same(uint64_t *key, uint64_t *content) {
     if (o == e || (content && *content != vka_shlib_entry_hash(&g_lib, e))) return;   // (another shader under this key: a run-time layer's, a generated one)
     *key = o->key; if (content) *content = vka_shlib_entry_hash(&g_lib, o);
 }
+uint32_t vka_shader_lib_graphics(uint64_t **vs, uint32_t *nvs, uint64_t **fs) {
+    uint32_t n = 0; *nvs = 0; *vs = *fs = NULL;
+    if (!lib_ready() || g_lib_empty) return 0;
+    *vs = malloc(g_lib.h->entry_count * sizeof **vs); *fs = malloc(g_lib.h->entry_count * sizeof **fs);
+    for (unsigned i = 0; *vs && *fs && i < g_lib.h->entry_count; i++) {
+        const dmsh_vk_entry *e = &g_lib.ent[i]; uint64_t key = e->key;
+        if (e->stage != DMSH_VK_STAGE_VS && e->stage != DMSH_VK_STAGE_FS) continue;
+        vka_shader_same(&key, NULL); if (key != e->key) continue;
+        if (e->stage == DMSH_VK_STAGE_VS) (*vs)[(*nvs)++] = key; else (*fs)[n++] = key;
+    }
+    if (!n) { free(*vs); free(*fs); *vs = *fs = NULL; *nvs = 0; }
+    return n;
+}
 uint64_t vka_shader_content(uint64_t key) {
     int ok = lib_ready();
     const dmsh_vk_entry *e = ok ? vka_shlib_find(&g_lib, key) : NULL;
