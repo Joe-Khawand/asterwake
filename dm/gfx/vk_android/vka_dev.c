@@ -1013,7 +1013,8 @@ void vka_tick_wait(uint64_t tick) {
 }
 // The limit of a game's own wait counts from when the GPU has the work. On the console that is the submit; here the replay records the submission first, and a program it has to
 // compile there can take longer than the limit. Kirby Air Riders waits 3 s, then goes on and writes over what the submission still being recorded reads (the Thor, 2026-12-26: it was
-// recorded for 42 s, and the GPU then stood in it). A limit under a quarter second is a poll and stays as it is
+// recorded for 42 s, and the GPU then stood in it). A limit under a quarter second stays as it is. nvnSyncWait's wait for an old poll (POLL_WAIT_NS, exactly that long) counts too: its
+// answer has to be "done", unless the submission stands parked for the game's own event
 _Atomic uint64_t vka_recording_fence;   // the submission the replay records now, 0 none (vka_worker.c qs_run_cb)
 enum { LATE_MIN_NS = 250000000, LATE_STEP_NS = 100000000 };
 static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   // how: VKA_WAIT_*, 0 = every fence up to it, opening nothing
