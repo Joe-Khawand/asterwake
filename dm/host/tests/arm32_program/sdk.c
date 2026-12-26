@@ -11,3 +11,5 @@ __attribute__((constructor)) static void init(void) { g_inits++; }
 int sdk_inits(void) { return g_inits; }
 __attribute__((visibility("hidden"))) extern void (*__init_start[])(void), (*__init_end[])(void);
 void _init(void) { for (void (**f)(void) = __init_start; f < __init_end; f++) (*f)(); }
+void _ZN2nn2ro10InitializeEv(void) {}   // the host takes this one over
+unsigned _ZN2nn2ro6detail36g_pLookupGlobalManualFunctionPointerE[2] = {0, 0x5a5a5a5a};   // one pointer, and what follows it

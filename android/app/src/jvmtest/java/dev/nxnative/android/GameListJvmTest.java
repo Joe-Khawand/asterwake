@@ -489,7 +489,7 @@ public final class GameListJvmTest {
         check(DumpLayout.find(mixed).version == 0 && Profile.curated(FIX2) != null, "a prepared game goes on with its version when the file gets a newer one");
         File marker = new File(Profile.registry, FIX2 + ".no-profile"), broken = new File(run, "broken");
         version(new File(broken, "updates/917504"), FIX2, 12, true);
-        byte[] arm32 = meta.clone(); arm32[0xc] = 0; write(new File(broken, "updates/917504/exefs/main.npdm"), arm32);
+        write(new File(broken, "updates/917504/exefs/main.npdm"), meta); write(new File(broken, "updates/917504/exefs/rtld"), new byte[4]);   // a module cut short
         check(DumpLayout.find(broken, true).error != null && !marker.exists() && Profile.curated(FIX2) != null, "a version that can't be prepared leaves the prepared one its host");
         check(!Profile.anywayHolds(FIX2), "an older job's Try anyway is no answer to the question about the prepared one");
         f = DumpLayout.find(newer, true);

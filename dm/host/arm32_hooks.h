@@ -10,6 +10,7 @@ ARM32_WEAK void arm32_check_layout(const module_t *m, const char *path) { die("%
 ARM32_WEAK void arm32_map_image(module_t *m, const char *dir) { (void)m; (void)dir; }
 ARM32_WEAK void arm32_parse_dynamic(module_t *m) { (void)m; }
 ARM32_WEAK void arm32_relocate(module_t *m) { (void)m; }
+ARM32_WEAK void *arm32_lookup(const char *name) { (void)name; return NULL; }   // hle_ro.c
 ARM32_WEAK unsigned arm32_rebind(module_t *k, module_t *nm, int load) { (void)k; (void)nm; (void)load; return 0; }
 ARM32_WEAK void arm32_module_init(module_t *m) { (void)m; }
 // hle_thread.c

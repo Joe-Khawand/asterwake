@@ -19,8 +19,8 @@ HLE_FORCE("_ZN2nn2ro12LookupSymbolEPmPKc", "look up a definition by name in the 
     // As an import of that name is bound: the host's replacement, else the module's own (err::ShowApplicationError looked up this way ran the SDK's, which needs the applet service and crashed).
     // Then the graphics driver, which on the console is a module of its own (RenderDragon asks here for vkGetInstanceProcAddr); both from nxnative's notes
     void *guest_lookup_symbol(const char *name); int hle_implements(const char *name); uint64_t resolve_import(module_t *m, const char *name);
-    void *p = name ? guest_lookup_symbol(name) : NULL;
-    if (!p && name && !strncmp(name, "vk", 2) && hle_implements(name)) p = (void *)resolve_import(NULL, name);
+    void *p = !name ? NULL : g_is_arm32 ? arm32_lookup(name) : guest_lookup_symbol(name);
+    if (!p && name && !g_is_arm32 && !strncmp(name, "vk", 2) && hle_implements(name)) p = (void *)resolve_import(NULL, name);
     static int n; if (n++ < 40) LOGQ(hle, "ro::LookupSymbol %s → %p", name ? name : "(null)", p);
     if (!p) { static int red; if (!red++) LOG("[RED] ro::LookupSymbol cannot find %s (first case)", name ? name : "(null)"); return RO_FAIL; }
     if (out) *out = (uintptr_t)p;

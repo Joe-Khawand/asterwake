@@ -43,12 +43,12 @@ void custom_show_keyboard(arm32_ctx_t *c, void *fn) {   // Result ShowKeyboard(S
     _Alignas(8) uint8_t to[WIDE_SIZE] = {0}; memcpy(to, from, KEYBOARD_SAME);
     memcpy(&t_keyboard.check, from + KEYBOARD_CHECK, 4); t_keyboard.string = c->r[0];
     if (t_keyboard.check) { int (*check)(void *, uint64_t *, void *) = keyboard_check; memcpy(to + WIDE_CHECK, &check, 8); }
-    // The work buffer goes to the keyboard as shared memory, so its address and size are whole pages: the first such pair is it, and swkbd_show looks for it in one of three places
+    // The work buffer goes to the keyboard as shared memory, so its address and size are whole pages: the first such pair is it, and swkbd_show takes it from SDK 3's place
     for (uint32_t off = KEYBOARD_WORK, w[2]; off + 8 <= KEYBOARD_END; off += 4) {
         memcpy(w, from + off, 8);
         if (!w[0] || !w[1] || (w[0] | w[1]) & 0xfff) continue;
         uint64_t wide[2] = {(uint64_t)(uintptr_t)arm32_ptr(w[0]), w[1]};
-        memcpy(to + 0x400, wide, 16); memcpy(to + 0x4d0, wide, 16); memcpy(to + 0x518, wide, 16); break;
+        memcpy(to + 0x400, wide, 16); break;
     }
     string64 out = {s ? arm32_ptr(s->text) : NULL, s ? s->size : 0};
     c->r[0] = ((uint32_t (*)(void *, const void *, int))fn)(&out, to, (int)c->r[2]);

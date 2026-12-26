@@ -82,6 +82,13 @@ void dm_applet_leave(void) {}
 int dm_kbd_press(int ch) { (void)ch; return 0; }
 void guest_clock_freeze_for(int reason, int on) { (void)reason; (void)on; }
 int front_text_input(const char *t, const char *s, const char *g, const char *i, int m, char *o, int c) { (void)t; (void)s; (void)g; (void)i; (void)m; (void)o; (void)c; return -1; }
+static void lookups(void) {   // what the loader and nn::ro give a 32-bit game are addresses in its own memory
+    const uint32_t *at = guest_sym("_ZN2nn2ro6detail36g_pLookupGlobalManualFunctionPointerE");
+    assert(at && at[0] && !*(uint32_t *)arm32_ptr(at[0]) && at[1] == 0x5a5a5a5a);
+    Result (*find)(uintptr_t *, const char *) = arm32_host_function("_ZN2nn2ro12LookupSymbolEPmPKc", NULL); uintptr_t p = 0; assert(find);
+    assert(!find(&p, "sdk_add") && p == (uintptr_t)guest_sym("sdk_add"));
+    assert(!find(&p, "_ZN2nn2ro10InitializeEv") && p == (uintptr_t)arm32_ptr(arm32_hle_register("_ZN2nn2ro10InitializeEv")));   // the host's, as an import of it is bound
+}
 static int g_typed;
 static int type_text(const char *title, const char *sub, const char *guide, const char *initial, int max, char *out, int cap) {
     (void)guide; assert(!strcmp(title, "T") && max == 9 && !strcmp(sub, g_typed ? "no" : "") && !strcmp(initial, g_typed ? "ab" : "hi"));
@@ -169,7 +176,7 @@ int main(int argc, char **argv) {
     assert(arm32_thread_ctx()->r[13] == ARM32_STACK_START + 0x100000);
     int kind = (int)arm32_call(address("kinds"), 0, 0, 0, 0);
     if (kind || g_kind_wrong || g_kind_calls != KINDS) { fprintf(stderr, "t_arm32_load: calls into the host: %d of %d made, %d wrong arguments, wrong result of %s\n", g_kind_calls, KINDS, g_kind_wrong, kind ? g_kind_name[kind - 1] : "none"); return 1; }
-    tokens(); host_side(); keyboard(); later_module(argv[1]);
+    tokens(); host_side(); lookups(); keyboard(); later_module(argv[1]);
 #ifndef ARM32_DRAW
     void film(void); film();
 #endif

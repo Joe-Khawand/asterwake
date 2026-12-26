@@ -43,7 +43,7 @@ def dump(lld, clang, out):
     for name, mode, parts in (('main', '-mthumb', ('main', 'threads', 'phone')), ('sdk', '-marm', ('sdk', 'phone_sdk'))):
         for p in parts: subprocess.run([clang, *CFLAGS, mode, '-isystem', f'{own}/include', '-I', NVN / 'include', '-I', NVN, '-c', '-o', out / f'{p}.o', HERE / f'{p}.c'], check=True)
         subprocess.run([lld, '-shared', '--hash-style=sysv', '-init', '_init', '-z', 'notext', '-T', HERE / 'link.ld', '-o', out / f'{name}.elf', out / 'start.o', *(out / f'{p}.o' for p in parts)], check=True)
-        module = bytearray(nso((out / f'{name}.elf').read_bytes())); module[0x40:0x50] = f'arm32 phone {name}'.encode().ljust(16); (exefs / name).write_bytes(module)
+        module = bytearray(nso((out / f'{name}.elf').read_bytes())); module[0x40:0x50] = hashlib.sha256(module).digest()[:16]; (exefs / name).write_bytes(module)
     b = bytearray(0x400); b[:4] = b'META'; b[0xC] = 0; b[0x20:0x30] = b'Arm32Test'.ljust(16, b'\0')   # flags 0: 32-bit instructions
     struct.pack_into('<IIII', b, 0x70, 0x100, 0x100, 0x200, 0x100); b[0x100:0x104] = b'ACI0'; struct.pack_into('<Q', b, 0x110, PHONE_ID); (exefs / 'main.npdm').write_bytes(b)
 

@@ -113,7 +113,7 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_SUB), SUB_N, sub, sizeof sub);
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_GUIDE), GUIDE_N, guide, sizeof guide);
     int32_t maxlen, minlen, ilen, ioff; memcpy(&maxlen, arg + ARG_MAXLEN, 4); memcpy(&minlen, arg + ARG_MINLEN, 4); memcpy(&ilen, arg + ARG_INIT_LEN, 4); memcpy(&ioff, arg + ARG_INIT_OFF, 4);
-    int sdk = dm_sdk_major();
+    int sdk = g_is_arm32 ? 3 : dm_sdk_major();   // a 32-bit game's argument is a copy that keeps its text buffer in SDK 3's place (custom_show_keyboard)
     size_t work_off = sdk >= 18 ? ARG_WORKBUF_SDK18 : sdk >= 3 && sdk <= 5 ? ARG_WORKBUF_SDK3 : sdk == 1 ? ARG_WORKBUF_SDK1 : ARG_WORKBUF;
     const uint8_t *work = ilen > 0 ? swkbd_work(arg, sdk, work_off, ioff, (size_t)(ilen < 500 ? ilen : 500) * 2) : NULL;
     if (work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)(ilen < 500 ? ilen : 500), init, sizeof init);

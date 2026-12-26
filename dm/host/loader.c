@@ -250,10 +250,13 @@ void *guest_lookup_symbol(const char *name) {
 // The console's runtime linker gives each startup module that exports this pointer the address of one slot, where nn::ro::InitializeForRuntime puts the lookup for modules loaded later. Without it
 // the SDK wrote through a null pointer (NBA 2K26, nxnative's note)
 static void init_manual_lookup(module_t *m) {
-    static void *slot;
+    static void *slot; static uint32_t slot32;   // a 32-bit game's: its address in the game's memory
     void **p = module_sym(m, "_ZN2nn2ro6detail36g_pLookupGlobalManualFunctionPointerE");
     uint64_t off = p ? (uint64_t)((uint8_t *)p - m->base) : 0;
-    if (off >= m->data_off && off && off + sizeof *p <= m->size) *p = &slot;
+    if (off < m->data_off || !off || off + (g_is_arm32 ? 4 : sizeof *p) > m->size) return;
+    if (!g_is_arm32) { *p = &slot; return; }
+    if (!slot32) slot32 = arm32_alloc_aux(4, 4);
+    memcpy(p, &slot32, 4);
 }
 // Generic host: the list serves several games, so entries a game does not reference are only noted; with DM_FORCE_STRICT=1 it still fails loudly (for checking a mistyped list)
 static void force_check(void) {

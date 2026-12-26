@@ -73,6 +73,12 @@ static uint32_t bind(module_t *m, const Elf64_Sym *s) {
     return arm32_hle_register(name);
 }
 
+// What nn::ro::LookupSymbol finds: as an import of the name is bound, with the graphics driver after the modules
+void *arm32_lookup(const char *name) {
+    void *p = guest_sym(name);
+    return (p ? arm32_hle_is_forced(name) : !strncmp(name, "vk", 2) && arm32_hle_implements(name)) ? arm32_ptr(arm32_hle_register(name)) : p;
+}
+
 // The two relocation tables of a module: their offsets and sizes in bytes
 static void tables_of(const module_t *m, uint32_t off[2], uint32_t size[2]) {
     for (const Elf32_Dyn *d = dynamic_of(m); d->d_tag; d++) switch (d->d_tag) {
