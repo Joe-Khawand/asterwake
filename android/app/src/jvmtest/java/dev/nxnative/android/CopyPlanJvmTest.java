@@ -24,7 +24,23 @@ public final class CopyPlanJvmTest {
         }, new File(a[2]), a[3].equals("1") ? from.length() : 0, a[4].equals("1"), () -> false, n -> { if (left[0]-- == 0) Runtime.getRuntime().halt(9); });
     }
 
+    private static void resumeFull(File out) throws java.io.IOException {
+        try (jdk.jfr.Recording log = new jdk.jfr.Recording()) {
+            log.enable("jdk.FileForce").withoutThreshold();
+            log.start();
+            long size = out.length();
+            long copied = CopyPlan.copy(() -> { throw new AssertionError("reopened the source"); }, out, size, true, () -> false, n -> {});
+            log.stop();
+            java.nio.file.Path events = out.toPath().resolveSibling("resume.jfr");
+            log.dump(events);
+            check(copied == size && jdk.jfr.consumer.RecordingFile.readAllEvents(events).stream().anyMatch(e ->
+                    e.getEventType().getName().equals("jdk.FileForce") && out.getPath().equals(e.getString("path"))),
+                    "full-length copy accepted without a flush");
+        }
+    }
+
     public static void main(String[] args) throws java.io.IOException {
+        if (args.length == 2 && args[0].equals("full")) { resumeFull(new File(args[1])); return; }
         if (args.length > 0) { copy(args); return; }
         check(Pace.pause(0) == 200 && Pace.pause(300) == 100 && Pace.pause(400) == 0 && Pace.pause(5000) == 0, "a pause only after fast work");
         long t = System.nanoTime();
