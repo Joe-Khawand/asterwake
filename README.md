@@ -143,6 +143,8 @@ Your game isn't here? It may work, we just haven't tested it yet. Try it and
 **You need**
 
 - Android 13 or newer on a 64-bit ARM device with Vulkan 1.3. Snapdragon (Adreno) devices are the best tested.
+- Devices that run Android with 16 KB memory pages aren't supported yet. You don't have to look this up: Asterwake
+  tells you before it prepares or starts a game.
 - Your own dump of the game.
 
 There is no memory minimum: every game may be prepared and started. RAM saver turns itself on for Switch 2 games on

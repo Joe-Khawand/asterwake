@@ -7,6 +7,7 @@ This guide sets up a game with the phone alone. A Windows PC or a Mac prepares a
 
 - Android 13 or newer on a 64-bit ARM device with Vulkan 1.3. Custom drivers require a supported Adreno GPU.
   Asterwake defaults to [Universal v3](gpu-drivers.md) on supported Adreno 6xx, 7xx and 8xx devices.
+- Devices that run Android with 16 KB memory pages aren't supported yet. You don't have to look this up: Asterwake tells you before it prepares or starts a game.
 - There is no memory minimum: every game may be prepared and started. RAM saver helps devices with less memory. Switch 2 games start with it **On** at 12 GB and **Strong** at 8 GB, and you can change it for each game. A demanding game can still close if memory runs out.
 - A phone cooler is recommended, strongly for Mario Kart World (`0400C3F00006E000`).
 - Your own dump of the game, made from your own console, as a folder (or a `.nup` file of one). **Add game** (the **+** on Home) also

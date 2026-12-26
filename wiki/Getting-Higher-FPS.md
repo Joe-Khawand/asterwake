@@ -31,7 +31,7 @@ No quality cost. A cap makes the game stop trying for more than you ask. For a g
 ### 2. Resolution
 Measured in Ocarina of Time's Kokiri Forest on an Adreno 840 with Qualcomm's driver (Quality, below 45 °C at start): the GPU took 42.7 ms a frame (22 fps); **Performance** took 39.0 ms (24.4 fps); **Max performance** 37.2 ms (25.6 fps); **Balanced** changed nothing. The gain from the scene size was small in that spot because most of the GPU time went to per-draw and per-query cost, not to the pixels. Other games and drivers: **not measured yet** here.
 
-### 3. Upscaler
+### 3. Game image
 Where it applies (Donkey Kong Bananza and games with the DLSS stand-in), the choices from fastest to slowest are Nearest neighbor and Bilinear, then SGSR 1 and FSR 1, then Native (the game's own network, "sharpest, slowest"). On Qualcomm's driver FSR 1 can come out too bright in some games. For Ocarina of Time on Adreno 840 (Kokiri Forest), **Native** took 48.7 ms a frame against 42.7 ms for the default, and **Bilinear** changed nothing.
 
 ### 4. Dynamic resolution

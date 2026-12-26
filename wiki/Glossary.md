@@ -15,7 +15,7 @@ Words the app and this wiki use, in plain terms.
 | **Adreno** | The graphics chip family in Snapdragon phones. |
 | **Frame rate / fps** | How many pictures per second the game draws. 30 is the Switch's usual speed; 60 is smoother and uses more power. |
 | **Resolution / 3D scene** | How large the game draws its picture before the app scales it to your screen. Smaller is lighter on the GPU but softer. |
-| **Upscaler** | The method that enlarges the picture to your screen (for example FSR or GSR 2). See [Settings Performance](Settings-Performance). |
+| **Game image** (upscaler) | The method that enlarges the picture to your screen (for example FSR or GSR 2). See [Settings Performance](Settings-Performance). |
 | **Frame generation** | Makes extra pictures between real ones, for smoother motion. Needs your own `Lossless.dll` ([Settings Performance](Settings-Performance)). It adds delay. |
 | **Cheat file** | A list of game tweaks in a text file (gold, stats). Two games come with one; you can import one for any game ([Cheats](Cheats)). |
 | **Side panel** | The panel you open while playing to change settings without leaving the game ([Side panel in game](Side-Panel-In-Game)). |

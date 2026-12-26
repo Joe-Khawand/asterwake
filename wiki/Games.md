@@ -17,11 +17,11 @@ A game is Switch 2 only here. Other titles in the project's source belong to the
 | Game | Title ID | Status | Update | Frame rate and notes | Game-specific settings |
 |---|---|---|---|---|---|
 | [Donkey Kong Bananza](Game-Donkey-Kong-Bananza) | `040074A01BF12000` | Supported | update 458752 | 30 fps | Aspect ratio |
-| [Fire Emblem Fortune's Weave](Game-Fire-Emblem-Fortunes-Weave) | `04007EF01F8AE000` | Supported | update 131072 | 30 fps; native 4:3 option; on Adreno 740 pick Turnip | Native 4:3, Upscaler, Cheats |
+| [Fire Emblem Fortune's Weave](Game-Fire-Emblem-Fortunes-Weave) | `04007EF01F8AE000` | Supported | update 131072 | 30 fps; native 4:3 option; on Adreno 740 pick Turnip | Native 4:3, Game image, Cheats |
 | [Mario Kart World](Game-Mario-Kart-World) | `0400C3F00006E000` | Supported | 1.8.0 | a phone cooler is recommended | Aspect ratio |
 | [Pokémon Pokopia](Game-Pokemon-Pokopia) | `0400A3A01EE4C000` | Supported | update 655360 (Ver. 2.0.1) | about 60 fps | Aspect ratio, Native 4:3, Link Play, Time of day, Game options |
-| [Star Fox](Game-Star-Fox) | `0400E88025B1A000` | Supported | update 131072 | played from start to finish by a player, who reported no problems; frame rate and memory not measured | Upscaler, 3D scene |
-| [Fast Fusion](Game-Fast-Fusion) | `040041E0212AE000` | Experimental | update 262144 | in bring-up: title, menus and races at about 60 fps on the system driver and Turnip on the tested phone; the game's own GRAPHICS modes have no effect yet | Upscaler |
+| [Star Fox](Game-Star-Fox) | `0400E88025B1A000` | Supported | update 131072 | played from start to finish by a player, who reported no problems; frame rate and memory not measured | Game image, 3D scene |
+| [Fast Fusion](Game-Fast-Fusion) | `040041E0212AE000` | Experimental | update 262144 | in bring-up: title, menus and races at about 60 fps on the system driver and Turnip on the tested phone; the game's own GRAPHICS modes have no effect yet | Game image |
 | [Hyrule Warriors: Age of Imprisonment](Game-Hyrule-Warriors-Age-of-Imprisonment) | `04003F40232DE000` | Experimental | update 196608 | in bring-up: menus, opening movie, cutscenes and the first field at 52-56 fps on Turnip on the tested 16 GB handheld; battles and the system driver are not tested yet | common settings only |
 | Kirby and the Forgotten Land - Nintendo Switch 2 Edition | `04004D300C5AE001` | not in the player table | v65536 |  | common settings only |
 | [Mario Tennis Fever](Game-Mario-Tennis-Fever) | `0400D4201C6EA000` | Experimental | update 327680 (1.1.1) | plays at 60 fps on Turnip on the tested phone; Qualcomm's own driver stalls and shows dark patches on the player intros; a long first Prepare (35,045 shaders) | Aspect ratio |

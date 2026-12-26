@@ -43,7 +43,7 @@ Both are in **Game settings**. Common settings are in [Settings overview](Settin
 
 The choice applies at the next start of the game. The cost of each choice on a phone is not measured yet.
 
-<!-- TODO screenshot: Game settings page of Star Fox (Upscaler and 3D scene) -->
+<!-- TODO screenshot: Game settings page of Star Fox (Game image and 3D scene) -->
 
 ## Known issues
 

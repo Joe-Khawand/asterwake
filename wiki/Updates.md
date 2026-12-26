@@ -91,7 +91,7 @@ Settings > Appearance > Language adds Brazilian Portuguese, Japanese, Russian, I
 [Release notes](https://git.eden-emu.dev/moceure/BananaNative/releases/tag/v0.3.43). A major update: install it over v0.3.42 or update in the app. Games, packs, saves and settings are kept and nothing needs to be Prepared again.
 
 - **Languages:** Korean, Ukrainian, German and Italian join the app's own language list (machine translated; tell us if a line reads wrong).
-- **Final screen scaling** (a game on the DLSS stand-in): Bicubic, SGSR 1 (default) or the device's own; see [Settings: Performance](Settings-Performance#upscaler).
+- **Final screen scaling** (a game on the DLSS stand-in): Bicubic, SGSR 1 (default) or the device's own; see [Settings: Performance](Settings-Performance#game-image).
 - **Fast FP16** (Turnip drivers only, off by default): faster shader math; see [Settings: Performance](Settings-Performance).
 - **Hide everything (clean picture):** one tap hides the controls and overlays ([The in-game panel](Side-Panel-In-Game)).
 - **Pokopia Screen shape:** the world and the UI are laid out for your screen's shape ([Pokopia](Game-Pokemon-Pokopia)).
