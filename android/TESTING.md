@@ -292,6 +292,8 @@ Start from a fresh copy of the seed save ([Saves](#saves)). Measured on the PNM-
 
 ## Live control
 
+For unattended runs put `DM_UNATTENDED=1` in the test environment before launch, including idle routes and scripts that send presses through `ctl.txt`. This keeps game errors in the log without waiting for someone to close a dialog. The live settings panel also uses `DM_CTL`, so that alone leaves dialogs enabled. Nonempty `DM_KEYS` still suppresses them. Leave `DM_TEST_WINDOW` unset unless testing the windows themselves.
+
 While the game runs, an agent can change the replay's switches, take screenshots and read frame statistics without restarting it: the launcher sets `DM_CTL=<app files>/ctl.txt` (`/sdcard/Android/data/dev.nxnative.android/files/ctl.txt`), the host reads each line appended to it within 100 ms (`dm/host/hle_hid.c`, the Mac's `DM_CTL`; on Android it starts at the file's end, so an old run's lines are not replayed), and `android/tools/nxctl.sh` appends a line with adb and prints the log lines that answer it (`[vk] ctl: …`):
 
 ```sh

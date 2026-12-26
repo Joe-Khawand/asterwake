@@ -1,6 +1,6 @@
 // nn::err: the error applet. On a console it shows the error's code (and an application error's own messages) and the game waits until the player closes it. The front end shows them
 // (front_message, front.h) and the call waits as there; before, they were only logged, and a game that stopped after its message looked like one that hung or closed by itself.
-// With no front end, or with scripted input (DM_KEYS, DM_CTL: nobody there to close it), the call returns at once. Network errors stay in the log (hle_offline.c)
+// With no front end, scripted keys or an unattended run the call returns at once. Android sets DM_CTL even for a player using the live settings panel.
 #include "hle.h"
 #include "arm32_hooks.h"
 #include "front.h"
@@ -9,10 +9,10 @@ __attribute__((weak)) int front_message(const char *title, const char *text) { (
 
 static void err_show(const char *title, const char *text) {
     static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;   // one dialog at a time
-    const char *keys = getenv("DM_KEYS"), *ctl = getenv("DM_CTL");
+    const char *keys = getenv("DM_KEYS"), *unattended = getenv("DM_UNATTENDED");
     LOG("game shows an error: %s%s%s", title, *text ? ": " : "", text);
     const char *test = getenv("DM_TEST_WINDOW");   // (window_test.c comes through the live control, with somebody there to look)
-    if (!(test && *test) && ((keys && *keys) || (ctl && *ctl))) return;
+    if (!(test && *test) && ((keys && *keys) || (unattended && !strcmp(unattended, "1")))) return;
     dm_thread_native_wait(1);
     pthread_mutex_lock(&one);
     front_message(title, text);
