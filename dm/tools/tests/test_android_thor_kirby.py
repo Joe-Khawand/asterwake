@@ -41,7 +41,7 @@ class Prefs extends java.util.HashMap<String,Object> {
 }
 class GpuDriver {
     static String driver = ThorProfile.DRIVER, selected = null;
-    static int installs; static boolean full;
+    static int installs; static boolean full, noStamp;
     static File root(Context c) { return c.dir; }
     static String choice(Context c,String id) { return selected; }
     static void install(Context c, InputStream in, String name) throws IOException {
@@ -50,6 +50,7 @@ class GpuDriver {
         File d = new File(root(c),name); d.mkdir();
         new File(d, "meta.json").createNewFile();
         new File(d, "libvulkan_freedreno.so").createNewFile();
+        if (noStamp) { new File(d, ".bundled").delete(); new File(d, ".bundled").mkdir(); }   // a folder in its place: it can't be written
     }
 }
 class Recommend {
@@ -94,6 +95,10 @@ class Fixture {
         check(!ThorProfile.staleBundled(c) && GpuDriver.installs==3);
         java.lang.reflect.Field f = ThorProfile.class.getDeclaredField("refreshFailed"); f.setAccessible(true); f.set(null, false);   // the next process tries again
         check(ThorProfile.staleBundled(c));
+        GpuDriver.noStamp = true; ThorProfile.ensureForStart(c,k); GpuDriver.noStamp = false;   // only the stamp can't be written: no circle either
+        check(!ThorProfile.staleBundled(c) && GpuDriver.installs==6); f.set(null, false); check(ThorProfile.staleBundled(c));
+        for (File d : GpuDriver.root(c).listFiles()) new File(d, ".bundled").delete();
+        GpuDriver.installs = 3;
         ThorProfile.ensureBundled(c); check(GpuDriver.installs==6 && !ThorProfile.staleBundled(c));   // all three installed again, once
         check(ThorProfile.bundledV3(c, ThorProfile.DRIVER, "3"));
         check(ThorProfile.mainDefault().equals(ThorProfile.DRIVER));   // every other game's, until the main screen has a pick (no gpu_model file: unreadable counts)

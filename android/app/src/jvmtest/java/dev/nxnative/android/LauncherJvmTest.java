@@ -463,13 +463,20 @@ public final class LauncherJvmTest {
         check(SaveStore.recover(s2) && SaveStore.scan(s2).diff(wm) == null && SaveStore.scan(d2).diff(wd) == null && !SaveStore.pending(s2), "set phase with an empty .pend1: both parts restored");
         // the same, its set file cut off in the middle (1.3.4 wrote it in place): nothing had been changed yet, so nothing is, not one part without the other
         File s4 = save(new File(t, "cut"), "old"), d4 = SaveStore.device(s4), am4 = new File(s4.getPath() + SaveStore.RESTORE_SUFFIX), ad4 = new File(d4.getPath() + SaveStore.RESTORE_SUFFIX);
-        for (String cut : new String[] {"", "\t" + ad4.getAbsolutePath().substring(0, 5)}) {
-            write(new File(d4, "dev.bin"), "dev old"); write(new File(am4, "slot0.bin"), "main new"); write(new File(ad4, "dev.bin"), "dev new");
-            SaveStore.Manifest before = SaveStore.scanParts(SaveStore.parts(s4));
-            write(SaveStore.setFile(s4), s4.getAbsolutePath() + "\t" + am4.getAbsolutePath() + "\n" + d4.getAbsolutePath() + cut);
+        write(new File(d4, "dev.bin"), "dev old"); write(new File(am4, "slot0.bin"), "main new"); write(new File(ad4, "dev.bin"), "dev new");
+        SaveStore.Manifest before = SaveStore.scanParts(SaveStore.parts(s4)), dn = SaveStore.scan(ad4);
+        String list = s4.getAbsolutePath() + "\t" + am4.getAbsolutePath() + "\n" + d4.getAbsolutePath() + "\t" + ad4.getAbsolutePath() + "\n";
+        for (int cut = 0; cut < list.length(); cut++) {
+            write(SaveStore.setFile(s4), list.substring(0, cut));
             SaveStore.recover(s4);
-            check(SaveStore.scanParts(SaveStore.parts(s4)).diff(before) == null && !SaveStore.pending(s4), "half a set file restores no half of a save");
+            check(SaveStore.scanParts(SaveStore.parts(s4)).diff(before) == null && !SaveStore.pending(s4), "a set file cut off at " + cut + " restores no half of a save");
         }
+        write(SaveStore.setFile(s4), list);
+        check(SaveStore.recover(s4) && SaveStore.scan(d4).diff(dn) == null && new String(Files.readAllBytes(new File(s4, "slot0.bin").toPath()), StandardCharsets.UTF_8).equals("main new"), "the whole one restores both");
+        File s7 = save(new File(t, "single"), "old"), a7 = new File(s7.getPath() + SaveStore.RESTORE_SUFFIX);
+        write(new File(a7, "slot0.bin"), "main new"); write(SaveStore.setFile(s7), s7.getAbsolutePath() + "\t" + a7.getAbsolutePath() + "\n");
+        SaveStore.Manifest one = SaveStore.scan(a7);
+        check(SaveStore.recover(s7) && SaveStore.scan(s7).diff(one) == null, "a save without a device save is restored from its one line");
         // another user's stopped restore is finished before the game starts, not over what that user plays afterwards
         File s5 = save(new File(t, "users"), "first"), u5 = new File(s5.getPath() + "_user_00000000000000000000000000000002"), a5 = new File(u5.getPath() + SaveStore.RESTORE_SUFFIX);
         write(new File(u5, "slot0.bin"), "older"); write(new File(a5, "slot0.bin"), "restored");
@@ -617,6 +624,20 @@ public final class LauncherJvmTest {
         r = SaveMigrate.migrate(old, app);
         check(r.state == SaveMigrate.State.APP_HAS_SAVE, "a non-empty app save is never copied over: " + r);
         check(snapshot(app.getParentFile()).equals(appBefore) && snapshot(oldRoot).equals(before), "neither save changed");
+
+        // the first versions' private save: copied once; a device save alone counts as the app's save, and what the game changed in it since is never given up for the older one
+        File t0 = new File(t, "private"), none = new File(t0, "none/x"), priv = new File(t0, "save/x"), mine = new File(t0, "saves/x");
+        write(new File(SaveStore.device(priv), "dev.bin"), "device old");
+        check(priv.equals(SaveMigrate.source(none, priv, mine, false)), "a private device save alone is copied");
+        check(SaveMigrate.migrate(priv, mine).state == SaveMigrate.State.COPIED && SaveMigrate.source(none, priv, mine, true) == null, "once");
+        write(new File(SaveStore.device(mine), "dev.bin"), "device played");
+        for (boolean done : new boolean[] {true, false}) check(SaveMigrate.source(none, priv, mine, done) == null, "the next start plays the app's changed device save");
+        write(new File(priv, "slot0.bin"), "main old");
+        check(SaveMigrate.source(none, priv, mine, false) == null, "also beside a private main save");
+        write(new File(SaveStore.device(mine), "dev.bin"), "device old");
+        check(priv.equals(SaveMigrate.source(none, priv, mine, false)), "a copy cut off between its two renames is made again");
+        check(SaveMigrate.migrate(priv, mine).state == SaveMigrate.State.COPIED && SaveMigrate.source(none, priv, mine, true) == null && new File(mine, "slot0.bin").isFile(), "and then whole");
+        check(old.equals(SaveMigrate.source(old, priv, new File(t0, "saves/y"), false)) && priv.equals(SaveMigrate.source(old, priv, new File(t0, "saves/y"), true)), "the save beside the game first, and only once");
 
         // an app save with only empty folders (the host made them) takes the copy
         File t2 = new File(t, "emptyapp"), old2 = save(new File(t2, "Switch2"), "two"), app2 = new File(t2, "appdata/saves/040074A01BF12000");

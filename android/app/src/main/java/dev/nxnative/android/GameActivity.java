@@ -588,7 +588,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * (&lt;app files&gt;/save/&lt;id&gt;, "migrated"), else from &lt;Switch2 root&gt;/save-seed/&lt;id&gt; (seeded). Falls back to that private folder.
      */
     private File saveDir(File files, File game, String id) throws IOException {
-        File priv = new File(files, "save/" + id);
+        File priv = AppStorage.firstSave(this, id);
         String chosen = Prefs.folder(this, "save_" + id);   // the user's pick (Folders…): used as it is, never migrated into or seeded (the launcher asked about copying)
         File dir = testSave != null ? new File(testSave) : chosen != null ? new File(chosen) : defaultSave(game, id, priv);
         // A picked save folder that is gone is never made again here: that would start a new empty save in its place (the launcher asks: the app's save, or pick it again)
@@ -633,8 +633,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * tries again. Once copied (Prefs.migratedFrom), the app's save is the game's for good
      */
     private File defaultSave(File game, String id, File priv) {
-        File app = AppStorage.save(this, id), old = Prefs.oldSaveDefault(game, id);
-        if (Prefs.migratedFrom(this, id) != null || !SaveMigrate.needed(old, app)) old = priv;   // else the private save, copied the same way
+        File app = AppStorage.save(this, id), old = SaveMigrate.source(Prefs.oldSaveDefault(game, id), priv, app, Prefs.migratedFrom(this, id) != null);
+        if (old == null) return app;
         SaveMigrate.Result r = SaveMigrate.migrate(old, app);
         switch (r.state) {
             case COPIED:
@@ -1214,7 +1214,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             user.addAll(guard(userEnv(new File(files, "env-" + id + ".txt")), "env-" + id + ".txt", testApp()));   // and env-<title ID>.txt (adb), the same for one game
             // the save is the application's: a program pack (a Switch 2 Edition's program 1, its pack.tsv's application row) keeps the game's save, as on the console;
             // its temp, logs and host are its own. So every start of it (the card's edition switch, a frontend, a shortcut) plays the same save
-            String saveId = pack.saveId();
+            String saveId = pack.application.isEmpty() ? id : pack.application;
             File save = saveDir(files, game, saveId), root = mkdirs(new File(files, "root"));
             // The DLC links live in internal app storage: the external files folder is shared storage (FUSE), which refuses symbolic links (errno not yet confirmed on a phone; a refused link is now a [RED] line), so
             // every link failed there and no game saw its DLC (docs/reference/packing.md "DLC links in shared storage"). Their targets stay where they are

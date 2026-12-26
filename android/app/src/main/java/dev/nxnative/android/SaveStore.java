@@ -542,12 +542,15 @@ final class SaveStore {
             byte[] raw = Files.readAllBytes(set.toPath());
             // 1.3.4 and earlier wrote it in place: one cut off in the middle is from before anything was changed, so the save stays as it is, with none of its parts restored
             boolean whole = raw.length > 0 && raw[raw.length - 1] == '\n';
-            for (String line : whole ? new String(raw, StandardCharsets.UTF_8).split("\n") : new String[0]) {
+            String[] rows = whole ? new String(raw, StandardCharsets.UTF_8).split("\n") : new String[0];
+            for (String line : rows) {
                 String[] c = line.split("\t");
                 if (c.length != 2) continue;
                 File b = new File(c[0]), a = new File(c[1]);
                 if (!(same(b, save) || same(b, device(save))) || !a.getName().equals(b.getName() + RESTORE_SUFFIX) || !markerOk(a, b))
                     throw new IOException(set + " names " + line.replace('\t', ' ') + ", not this save's parts: the save is left as it is; move that file away to use the save");
+                // cut off right after its first line: it names the main save alone, which a restore does only where there is no device save and no copy of one
+                if (rows.length == 1 && same(b, save) && (hasFiles(device(save)) || new File(device(save).getPath() + RESTORE_SUFFIX).exists())) break;
                 // no swap has started while the set file is there: a part whose .pend1 is missing, empty or names anything but this pair's copy gets it written again
                 if (a.isDirectory() && !marker(b, 2).exists() && !names(marker(b, 1), a, b)) writeSynced(marker(b, 1), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
             }

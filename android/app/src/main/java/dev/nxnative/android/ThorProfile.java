@@ -128,7 +128,7 @@ final class ThorProfile {
             try (InputStream in = c.getAssets().open(asset)) { GpuDriver.install(c, in, name); }
             // (an unwritten stamp only installs it again at the next start: the driver itself is in place)
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(stamp)) { out.write(version.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
-            catch (IOException e) { Log.w("nxnative", "bundled driver " + name + ": stamp not written", e); }
+            catch (IOException e) { Log.w("nxnative", "bundled driver " + name + ": stamp not written", e); refreshFailed = true; }
         }
     }
     /** ownDriver: the phone's own driver is the pick. It keeps the host's pipeline defaults: the prewarm is off for Qualcomm's before 512.800 (vka_pso.c), the Thor's own */

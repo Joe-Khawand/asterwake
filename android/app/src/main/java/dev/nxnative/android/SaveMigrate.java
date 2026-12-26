@@ -57,6 +57,20 @@ final class SaveMigrate {
         return !SaveStore.same(old, app) && !SaveStore.hasFiles(app) && !SaveStore.pending(app) && hasSave(old);
     }
 
+    /**
+     * The older save the next start copies into the app's, null when it plays the app's as it is: the one beside the game (old) once in its life (done: that was), else the
+     * first versions' private one (priv). The private one never when the app has a save of its own, be it a device save alone: only a copy cut off between its two
+     * renames, whose device save is still the private one's, is made again
+     */
+    static File source(File old, File priv, File app, boolean done) {
+        if (!done && needed(old, app)) return old;
+        if (!needed(priv, app)) return null;
+        File mine = SaveStore.device(app), theirs = SaveStore.device(priv);
+        if (!SaveStore.hasFiles(mine)) return priv;
+        try { return !done && SaveStore.hasFiles(priv) && SaveStore.hasFiles(theirs) && SaveStore.scan(mine).diff(SaveStore.scan(theirs)) == null ? priv : null; }
+        catch (IOException e) { return null; }
+    }
+
     /** The staging folder beside the app save: &lt;parent&gt;/.&lt;id&gt;.migrate */
     static File staging(File app) { return new File(app.getAbsoluteFile().getParentFile(), "." + app.getName() + STAGING); }
 
