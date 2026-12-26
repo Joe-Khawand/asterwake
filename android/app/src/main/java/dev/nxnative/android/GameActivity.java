@@ -1188,7 +1188,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         bootName = name != null && !name.isEmpty() ? name : String.valueOf(id);
         File game = new File(getIntent().getStringExtra("game")), packDir = new File(getIntent().getStringExtra("pack"));
         boolean nxOnly = NxPlayback.only(this, id, game);
-        if (!nxOnly) OrigFill.startIfNeeded(this, id, game, packDir);   // a companion needs main's original code at the rewriter's runs: older packs lack the file
+        if (!nxOnly && CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) == null) OrigFill.startIfNeeded(this, id, game, packDir);   // a companion needs main's original code at the rewriter's runs: older packs lack the file
         File files = getExternalFilesDir(null);
         NxPlayback.Selection nx = null;
         try {
