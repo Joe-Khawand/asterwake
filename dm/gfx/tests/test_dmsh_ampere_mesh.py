@@ -3,8 +3,12 @@
 (Ryujinx Instructions/InstEmitAmpereMesh.cs) in hand-encoded programs, emitted as SPV_EXT_mesh_shader TaskEXT / MeshEXT entry points (CodeGen/Spirv/SpirvMeshEntry.cs)
 that must pass spirv-val --target-env vulkan1.3 (SPIRV_VAL, default spirv-val on PATH), and forms the translator refuses. Needs DMSH_TEST_XLATE (the translator)
 like the other translator tests."""
-import json, os, shutil, struct, subprocess, tempfile, unittest
+import json, os, re, shutil, struct, subprocess, tempfile, unittest
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_dmsh_maxwell_run as run
 
 EXIT = (0x000fea0003800000, 0x000000000000794d)   # hi, lo: EXIT
 RZ = 255
@@ -119,6 +123,49 @@ class Mesh(unittest.TestCase):
         self.assertEqual(res['mesh'], {'max_vertices': 64, 'max_primitives': 32, 'vertex_locations': [0, 3], 'primitive_locations': [1]})
         # SPIR-V 1.4: the entry point lists every global variable
         self.assertEqual(set(ep[2 + (len(b'main') + 4) // 4:]), {v[1] for v in ops[OP_VARIABLE] if v[2] != 7})
+
+    def values(self, code, stage, layout, payload=()):
+        """One invocation on values, the payload as workgroup memory: (its words at the end, the outputs written)"""
+        r, work = self.run_jobs(code, stage=stage, local=[1, 1, 1], mesh=layout, debug=False)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        if VAL: subprocess.run([VAL, '--target-env', 'vulkan1.3', str(work / 'k.spv')], check=True)
+        asm = subprocess.check_output([run.fixture.DIS, '--raw-id', str(work / 'k.spv')], text=True)
+        name = re.search(r'(%\w+) = OpVariable %\w+ TaskPayloadWorkgroupEXT', asm)[1]
+        module = run.spirv.Module(re.sub(r'OpEmitMeshTasksEXT .*', 'OpReturn', asm.replace('TaskPayloadWorkgroupEXT', 'Workgroup')))
+        env = run.Env(module, {})
+        env.shared.update({(name, (i,)): w for i, w in enumerate(payload)})
+
+        class Lane(run.Lane):
+            def exec(self, op, a):
+                return None if op == 'OpSetMeshOutputsEXT' else super().exec(op, a)
+
+        for _ in Lane(env, 0).run(): pass
+        return {path[0]: v for (n, path), v in env.shared.items() if n == name}, env.out
+
+    @unittest.skipUnless(run.fixture.DIS, 'requires spirv-dis')
+    def test_small_payload_values(self):
+        """Bytes (mode bits 74..75 = 0) and halfwords (1) of the task memory: a store changes its own bits, a load is zero-extended"""
+        mov = lambda r, v: inst(CTL | 15 << 8, 0x7802 | r << 16 | v << 32)
+        word, other, at = 0xa1b2c3d4, 0x55667788, 0x20
+        for bits, offset in ((8, 0), (8, 1), (8, 2), (8, 3), (16, 0), (16, 2)):
+            small, mask = {8: 0, 16: 0x400}[bits], (1 << bits) - 1
+            for register in (False, True):   # the offset in the instruction, or in R4
+                ra, imm = (4, at) if register else (RZ, at + offset)
+                with self.subTest(bits=bits, offset=offset, register=register):
+                    code = program(mov(1, word), mov(2, other), mov(4, offset), stage(STAGE_STORE, TASK_WRITE, rb=1, imm=at), stage(STAGE_LOAD, 0xb000 | small, rd=5, ra=ra, imm=imm),
+                                   stage(STAGE_STORE, 0xb000 | small, ra=ra, rb=2, imm=imm), stage(STAGE_STORE, TASK_WRITE, rb=5, imm=0x30))
+                    memory, _ = self.values(code, 'ts', [0, 0, 64])
+                    self.assertEqual(memory[at // 4], word & ~(mask << 8 * offset) | (other & mask) << 8 * offset)
+                    self.assertEqual(memory[0x30 // 4], word >> 8 * offset & mask)
+                    code = program(mov(4, offset), stage(STAGE_LOAD, 0x3000 | small, rd=5, ra=ra, imm=imm), *[stage(STAGE_STORE, PLANES, rb=5, imm=0x80 * p) for p in range(4)])
+                    _, out = self.values(code, 'ms', [3, 1, 64, 0, 1, 2, 3], [word if i == at // 4 else other for i in range(16)])
+                    self.assertIn((word >> 8 * offset & mask,) * 4, [v for _, _, v in out])
+
+        code = program(mov(1, 0xffffffff), mov(2, 0x1234), mov(3, 0xabcd), stage(STAGE_STORE, TASK_WRITE, rb=1, imm=at), stage(STAGE_STORE, 0xb400, rb=2, imm=at), stage(STAGE_STORE, 0xb400, rb=3, imm=at + 2))
+        self.assertEqual(self.values(code, 'ts', [0, 0, 64])[0][at // 4], 0xabcd1234)
+
+    def test_refused_small_plane(self):   # only the task memory's
+        self.refused(program(stage(STAGE_STORE, 0xf400, rb=1)), 'stage memory mode 0xf400', stage='ms', mesh=self.MESH_LAYOUT)
 
     def test_primitive_number(self):   # 490 of PRAGMATA's 535 mesh programs write only this per primitive (layout code -4)
         (_, ops), res = self.translate(self.MESH, stage='ms', local=[32, 1, 1], mesh=[64, 32, 64, 0, 1, 2, 3, 4, 5, -1, -4])

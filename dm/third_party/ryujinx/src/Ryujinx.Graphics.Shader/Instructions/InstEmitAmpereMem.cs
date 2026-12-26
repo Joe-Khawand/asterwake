@@ -68,6 +68,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
             x(0xb99, InstName.Suld, ASurface, N);
             x(0xb9b, InstName.Sust, ASurface, N, writesRd: false);
             x(0xb9d, InstName.Sust, ASurface, N, writesRd: false);
+            x(0xf97, InstName.Suld, ASurface, N);
+            x(0xf9b, InstName.Sust, ASurface, N, writesRd: false);
             x(0x593, InstName.Suatom, ASuatom, N);
             x(0x595, InstName.Suatom, ASuatomCas, N);
             x(0x59f, InstName.Sured, ASured, N, writesRd: false);
@@ -920,23 +922,34 @@ namespace Ryujinx.Graphics.Shader.Instructions
         }
 
         // SULD Rd, [Ra] (0xb97 formatted with a channel mask at 72..76, 0xb99 binary with a size at 73..76) and SUST [Ra], Rb (0xb9b, 0xb9d): the handle as
-        // a texture's (40..59), the dimension at 61..64 (1D, 1D buffer, 1D array, 2D, 2D array, 3D: Maxwell's SuDim). 0x998..0x99e: the same with the handle in Rc
+        // a texture's (40..59), the dimension at 61..64 (1D, 1D buffer, 1D array, 2D, 2D array, 3D: Maxwell's SuDim). 0x998..0x99e: the same with the handle in Rc.
+        // 0xf97 and 0xf9b: with the handle in the uniform register at 40..46, only as The Witcher 3 has them: SULD.P.2D.IGN R4, [R2], UR4 and SUST.P.2D.IGN [R2], R4, UR4 with
+        // all four channels (after seedds' nxnative)
         public static void ASurface(EmitterContext context)
         {
             AmpereOp x = new(context.CurrOp);
-            (int handle, int cbufSlot, bool bindless) = ASurfaceHandle(context, x);
-            bool formatted = x.Opcode is 0xb97 or 0xb9b or 0x998 or 0x99c;
+            bool uniformHandle = x.Opcode is 0xf97 or 0xf9b;
+
+            if (uniformHandle && (x.Bits(46, 61) != 0 || (SuDim)x.Bits(61, 64) != SuDim._2d || x.Bits(96, 105) != 0 || (uint)x.Bits(64, 96) != (x.Opcode == 0xf97 ? 0x081e0f00u : 0x08100f00u)))
+            {
+                throw AFail(context, "image access through a uniform register with other fields");
+            }
+
+            (int handle, int cbufSlot, bool bindless) = uniformHandle ? (0, TextureOperation.DefaultCbufSlot, true) : ASurfaceHandle(context, x);
+            int handleReg = uniformHandle ? x.Bits(40, 46) : x.Rc;
+            RegisterType handleType = uniformHandle ? RegisterType.Uniform : RegisterType.Gpr;
+            bool formatted = x.Opcode is 0xb97 or 0xb9b or 0x998 or 0x99c or 0xf97 or 0xf9b;
             SuDim dim = (SuDim)x.Bits(61, 64);
             SuSize size = formatted ? 0 : (SuSize)x.Bits(73, 76);
             SuRgba mask = formatted ? (SuRgba)x.Bits(72, 76) : 0;
 
-            if (x.Opcode is 0xb97 or 0xb99 or 0x998 or 0x99a)
+            if (x.Opcode is 0xb97 or 0xb99 or 0x998 or 0x99a or 0xf97)
             {
-                EmitSuld(context, CacheOpLd.Ca, dim, size, handle, mask, x.Ra, x.Rd, x.Rc, formatted, false, bindless, cbufSlot);
+                EmitSuld(context, CacheOpLd.Ca, dim, size, handle, mask, x.Ra, x.Rd, handleReg, formatted, false, bindless, cbufSlot, handleType);
             }
             else
             {
-                EmitSust(context, CacheOpSt.Wb, dim, size, handle, mask, x.Ra, x.Rb, x.Rc, formatted, false, bindless, cbufSlot);
+                EmitSust(context, CacheOpSt.Wb, dim, size, handle, mask, x.Ra, x.Rb, handleReg, formatted, false, bindless, cbufSlot, handleType);
             }
         }
 
@@ -951,7 +964,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             int handleReg = x.Opcode == 0x3a0 ? 0xff : 0;   // 64..72: the register form's handle
 
-            if ((x.Bits(64, 96) & ~(0xf << 23) & ~(0x7 << 9) & ~handleReg) != 0x0010e000 || x.Bits(59, 61) != 0 || (size != 0 && size != (int)SuatomSize.U64))
+            // S32: addition, signed MIN and MAX, AND, OR and XOR; INC and DEC wrap at an unsigned limit
+            bool signedForm = size == (int)SuatomSize.S32 && x.Bits(87, 91) is (0 or 1 or 2 or 5 or 6 or 7) && x.Bits(61, 64) <= (int)SuDim._3d && x.Bits(96, 105) == 0;
+
+            if ((x.Bits(64, 96) & ~(0xf << 23) & ~(0x7 << 9) & ~handleReg) != 0x0010e000 || x.Bits(59, 61) != 0 || (size != 0 && size != (int)SuatomSize.U64 && !signedForm))
             {
                 throw AFail(context, $"SURED form {x.Bits(64, 96):x8}");
             }
@@ -966,7 +982,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 return;
             }
 
-            EmitSured(context, (SuDim)x.Bits(61, 64), 0, (RedOp)x.Bits(87, 91), SuatomSize.U32, handle, x.Ra, x.Rb, x.Rc, false, isBindless: bindless, cbufSlot: cbufSlot);
+            EmitSured(context, (SuDim)x.Bits(61, 64), 0, (RedOp)x.Bits(87, 91), (SuatomSize)size, handle, x.Ra, x.Rb, x.Rc, false, isBindless: bindless, cbufSlot: cbufSlot);
         }
 
         // SUATOM Rd, [Ra], Rb (0x593): an atomic on an image through a handle, laid out as SUST's (handle 40..59, dimension 61..64) and as ATOMG's (operation

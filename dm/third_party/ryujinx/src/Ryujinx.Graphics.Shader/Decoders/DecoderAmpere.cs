@@ -294,6 +294,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                     case 0x3a8:
                     case 0x9a9:
                     case 0xb9b:
+                    case 0xf9b:
                     case 0x99b:
                     case 0x99d:
                     case 0x9a0:

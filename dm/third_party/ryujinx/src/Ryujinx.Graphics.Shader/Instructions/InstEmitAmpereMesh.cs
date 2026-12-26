@@ -81,6 +81,17 @@ namespace Ryujinx.Graphics.Shader.Instructions
             }
 
             int mode = x.Bits(64, 96);
+
+            // The access width (bits 74..75: 0 a byte, 1 a halfword, 2 a word), told apart from the memory only for the task memory: Fast Fusion's task programs
+            // write halfwords there, which its mesh programs read
+            int accessBits = 32;
+
+            if ((mode & ~0xc00) == (load && mesh.IsMesh ? 0x3000 : 0xb000) && (load || mesh.IsTask) && x.Bits(74, 76) < 2)
+            {
+                accessBits = x.Bits(74, 76) == 0 ? 8 : 16;
+                mode = (mode & ~0xc00) | 0x800;
+            }
+
             int offset = x.Bits(40, 64);
 
             AStageWindow window = load
@@ -106,6 +117,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
             }
 
             Operand address = x.Ra == RegisterConsts.RegisterZeroIndex ? Const(offset) : context.IAdd(Register(x.Ra, RegisterType.Gpr), Const(offset));
+
+            // The bit a byte or halfword starts at in its word, and that part of a word, zero-extended
+            Operand Shift() => context.ShiftLeft(context.BitwiseAnd(address, Const(accessBits == 8 ? 3 : 2)), Const(3));
+            Operand Part(Operand word) => accessBits == 32 ? word : context.BitfieldExtractU32(word, Shift(), Const(accessBits));
 
             switch (window)
             {
@@ -139,14 +154,14 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
                         if (x.Ra == RegisterConsts.RegisterZeroIndex && offset < 4)
                         {
-                            ASet(context, x, index);
+                            ASet(context, x, Part(index));
                             return;
                         }
 
                         mesh.DeclarePayload(context.ResourceManager.Properties);
                         Operand word = context.ShiftRightU32(context.BitwiseAnd(address, Const(mesh.PayloadWords * 4 - 1)), Const(2));
                         Operand loaded = context.Load(StorageKind.SharedMemory, mesh.PayloadMemoryId, word);
-                        ASet(context, x, x.Ra == RegisterConsts.RegisterZeroIndex ? loaded : context.ConditionalSelect(context.ICompareEqual(word, Const(0)), index, loaded));
+                        ASet(context, x, Part(x.Ra == RegisterConsts.RegisterZeroIndex ? loaded : context.ConditionalSelect(context.ICompareEqual(word, Const(0)), index, loaded)));
                     }
 
                     return;
@@ -157,7 +172,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     {
                         Operand word = context.ShiftRightU32(context.BitwiseAnd(address, Const(mesh.PayloadWords * 4 - 1)), Const(2));
                         Operand loaded = context.Load(StorageKind.SharedMemory, mesh.PayloadMemoryId, word);
-                        ASet(context, x, loaded);
+                        ASet(context, x, Part(loaded));
                     }
 
                     return;
@@ -167,6 +182,15 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             switch (window)
             {
+                case AStageWindow.TaskMemoryWrite when accessBits != 32:
+                    // The word's other parts may be written by other invocations at the same time, so two atomics, each on this part's bits alone
+                    Operand target = context.ShiftRightU32(context.BitwiseAnd(address, Const(mesh.PayloadWords * 4 - 1)), Const(2));
+                    Operand shift = Shift();
+                    int part = (1 << accessBits) - 1;
+                    context.AtomicAnd(StorageKind.SharedMemory, Const(mesh.PayloadMemoryId), target, context.BitwiseNot(context.ShiftLeft(Const(part), shift)));
+                    context.AtomicOr(StorageKind.SharedMemory, Const(mesh.PayloadMemoryId), target, context.ShiftLeft(context.BitwiseAnd(value, Const(part)), shift));
+                    break;
+
                 case AStageWindow.TaskMemoryWrite:
                     context.Store(StorageKind.SharedMemory, mesh.PayloadMemoryId, context.ShiftRightU32(context.BitwiseAnd(address, Const(mesh.PayloadWords * 4 - 1)), Const(2)), value);
                     break;
