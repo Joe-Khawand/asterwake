@@ -23,7 +23,7 @@ final class Programs {
     /** ProgramLaunch's intent, and the new game screen's: what the host gets back in its environment (hle_oe.c, hle_account.c) */
     static final String PROGRAM = "program", OLD_PID = "program_old_pid", PARAM = "program_param", PREVIOUS = "program_previous", USERS = "program_users", STARTED = "program_started";   // STARTED: another program started it, also after it restarted itself
     private static final int HAND_OVER_S = 5;
-    private static final String MISSING = "program_missing";   // a request for a program the file lacks has started the game again (kept from program to program: putExtras)
+    static final String MISSING = "program_missing";   // a request for a program the file lacks has started the game again (kept from program to program: putExtras)
 
     private static volatile GameActivity screen;
 

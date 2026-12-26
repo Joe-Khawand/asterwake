@@ -23,6 +23,7 @@ public final class RunGuardJvmTest {
         check(RunGuard.nextProgram(RunGuard.ENDED, 2, true) == 0, "a game that a collection's menu started ended: the menu again");
         check(RunGuard.nextProgram(RunGuard.ENDED, 2, false) == -1 && RunGuard.nextProgram(RunGuard.ENDED, 0, true) == -1, "the player's own start, or program 0, ended: nothing starts");
         check(RunGuard.startsAgain(false) && !RunGuard.startsAgain(true), "a missing program: one start again, however long the next request takes");
+        check(!RunGuard.homeGoesOn(true, 0) && RunGuard.homeGoesOn(true, 1) && RunGuard.homeGoesOn(false, 0), "a restart without a pack ends at Home: Home does not start the game");
         check(!RunGuard.endsProcess(false, false), "destroyed, not finished (Don't keep activities): recreated, the game runs on");
         long gb = 1L << 30;
         check(!RunGuard.memoryBack(-1, 3 * gb, 0, 2000), "the first look at the memory: look again");
