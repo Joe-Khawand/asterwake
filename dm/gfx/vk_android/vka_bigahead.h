@@ -30,14 +30,18 @@ static inline int vkba_made(vkba_tab *s, uint64_t mem, uint64_t now) {
     }
     return 0;
 }
-// Memory for an image of exactly this type and size: 1 = *o, taken; 0 = none, the caller allocates (one that was only wanted is struck off: the caller makes it itself while the helper makes
-// the next, which is faster than waiting for both); -1 = the only one is being made: worth waiting for
-static inline int vkba_take(vkba_tab *s, uint32_t type, uint64_t size, vkba_ent *o) {
-    int at[3] = {-1, -1, -1};
-    for (int i = s->n - 1; i >= 0; i--) if (s->e[i].type == type && s->e[i].size == size && !s->e[i].gone) at[s->e[i].st] = i;
-    if (at[VKBA_READY] >= 0) { *o = vkba_pop(s, at[VKBA_READY]); return 1; }
-    if (at[VKBA_WANTED] >= 0) { vkba_pop(s, at[VKBA_WANTED]); return 0; }
-    return at[VKBA_MAKING] >= 0 ? -1 : 0;
+// Memory for the image of texture serial, of exactly this type and size: 1 = *o, taken; 0 = none, the caller allocates (one that was only wanted is struck off: the caller makes it itself while the helper makes
+// the next, which is faster than waiting for both); -1 = it is being made: worth waiting for
+static inline int vkba_take(vkba_tab *s, uint64_t serial, uint32_t type, uint64_t size, vkba_ent *o) {
+    for (int i = 0; i < s->n; i++) {
+        const vkba_ent *e = &s->e[i];
+        if (e->serial != serial || e->type != type || e->size != size || e->gone) continue;
+        if (e->st == VKBA_MAKING) return -1;
+        vkba_ent r = vkba_pop(s, i);
+        if (r.st == VKBA_READY) { *o = r; return 1; }
+        return 0;
+    }
+    return 0;
 }
 // What a texture that is gone wanted (serial 0: every texture's), or what has been ready for age ns: the ready ones come back one a call, for the caller to free (mem 0: no more)
 static inline vkba_ent vkba_drop(vkba_tab *s, uint64_t serial, uint64_t now, uint64_t age) {
