@@ -130,7 +130,7 @@ int vka_shlib_older_layer(const char *layers, const char *cur, const char *chain
             char p[1200]; struct stat st; vka_shlib t;
             if (strncmp(de->d_name, DMSH_VK_DIR_PREFIX, strlen(DMSH_VK_DIR_PREFIX)) || snprintf(p, sizeof p, "%s/%s/" DMSH_VK_LIB_FILE, layers, de->d_name) >= (int)sizeof p) continue;
             if (vka_shlib_open_file(&t, p, chain, cur, game, abi, NULL, 0, &st) != 1) continue;
-            uint32_t c = t.h->entry_count; int own = !strcmp(de->d_name + strlen(DMSH_VK_DIR_PREFIX), cur), fits = t.by_abi == 1 && t.h->subgroup_size == sg && t.h->ssbo_align == sa;
+            uint32_t c = t.h->entry_count; int own = !strcmp(de->d_name + strlen(DMSH_VK_DIR_PREFIX), cur), fits = t.by_abi && !t.differs && t.h->subgroup_size == sg && t.h->ssbo_align == sa;
             vka_shlib_close(&t);
             if (own) { have = c; continue; }
             if (!fits) continue;

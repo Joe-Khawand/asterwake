@@ -422,17 +422,16 @@ int main(void) {
         CHECK(waitpid(child, &st, 0) == child && WIFSIGNALED(st) && WTERMSIG(st) == SIGTERM, "RequestToRelaunchApplication ends the host with SIGTERM");
     }
     {   // Another program of the application: the front end is asked; refused, the game carries on; taken, the thread waits for the front end to end the process
-        h_oe_ExecProgram(1, "ab", 2);
-        CHECK(asked.calls == 0, "ExecuteProgram without a front end that starts programs returns");
         nxhost_program_callback(on_program, &asked);
-        h_oe_ExecProgram(3, "a\0b", 3);
-        CHECK(asked.calls == 1 && asked.index == 3 && asked.n == 3 && !memcmp(asked.param, "a\0b", 3), "ExecuteProgram passes the index and the parameter's bytes, and returns when refused");
-        h_oe_ExecProgram(-1, NULL, 9);
-        CHECK(asked.calls == 1, "ExecuteProgram with no program index is not asked");
-        h_oe_ExecProgram(0, NULL, 9);
-        CHECK(asked.calls == 2 && asked.index == 0 && asked.n == 0, "ExecuteProgram without a parameter passes none");
+        program_switch(3, "a\0b", 3);
+        CHECK(asked.calls == 1 && asked.index == 3 && asked.n == 3 && !memcmp(asked.param, "a\0b", 3), "a program change passes the index and the parameter's bytes, and returns when refused");
+        for (int k = 0; k < 3; k++) {   // no front end, no such index, refused
+            fflush(stdout); pid_t child = fork(); int st = 0;
+            if (!child) { signal(SIGTERM, SIG_DFL); if (!k) nxhost_program_callback(NULL, NULL); h_oe_ExecProgram(k == 1 ? -1 : 1, NULL, 9); _exit(1); }
+            CHECK(waitpid(child, &st, 0) == child && WIFSIGNALED(st) && WTERMSIG(st) == SIGTERM, "ExecuteProgram that nothing takes ends the host, and never returns to the game");
+        }
         dm_program_ended();
-        CHECK(asked.calls == 3 && asked.index == PROGRAM_ENDED, "ExitProcess asks the front end and returns when refused");
+        CHECK(asked.calls == 2 && asked.index == PROGRAM_ENDED, "ExitProcess asks the front end and returns when refused");
         for (int k = 0; k < 2; k++) {
             fflush(stdout); pid_t child = fork(); int st = 0;
             if (!child) { signal(SIGALRM, SIG_DFL); alarm(1); asked.take = 1; if (k) h_oe_Relaunch(); else h_oe_ExecProgram(1, NULL, 0); _exit(1); }

@@ -35,6 +35,15 @@ final class RunGuard {
         return asked;
     }
 
+    /**
+     * Whether a game that asks for a program its file lacks may start again: once for each start by the player (did: it has), also when one of its programs started another
+     * in between. A game that asks each time would restart for ever; it ends then
+     */
+    static boolean startsAgain(boolean did) { return !did; }
+
+    /** Whether Home goes on with a start that found no pack: not with the restart after a missing program (did), or Home's own start of the game would begin it all again. A program other than the game itself is only offered to be prepared */
+    static boolean homeGoesOn(boolean did, int program) { return !did || program > 0; }
+
     /** A task of the app with this screen on top belongs to a game started after the one that ended. own: the task of the wait that asks */
     static boolean nextGame(String top, boolean own) {
         return !own && (top.equals("dev.nxnative.android.GameActivity") || top.equals("dev.nxnative.android.ProgramLaunch"));

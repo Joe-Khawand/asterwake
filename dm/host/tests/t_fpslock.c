@@ -6,6 +6,8 @@
 #define DM_FPS_HALF_ROWS {{"nro0", "4a1f4a1f4a1f4a1f4a1f4a1f4a1f4a1f", 0x1235, 0x01}}
 #define DM_FPS_NHALF_ROWS 1
 #define DM_TEST_PIN 1   // sead_pin runs on the Mac here, so the start-up path of the pin is tested, not only sead_pin_wanted
+static unsigned long long g_now60 = 1000000000ull;
+#define A60_NOW() g_now60
 #include "../hle_fpslock.c"
 #include <assert.h>
 #include <math.h>
@@ -447,7 +449,36 @@ static void limit_schedule_check(void) {
     for (int i = 0; i < 4; i++) { uint64_t d = next; now += 8 * ms; assert(limit_wait_until(&next, now, p60) == d && next == d + p60); now = d; }   // 120 Hz frames wait to 60
 }
 
+// 60 fps by itself in an Unreal game that holds 30: 0 on, 1 the switch off, 2 a fixed frame time, 3 a cap at start, 4 the fixed rate's place not found, 5 a game at one vsync, 6 the engine made late
+static void frames60(int n, int ms) { for (int i = 0; i < n; i++) { g_now60 += (unsigned long long)ms * 1000000ull; dm_fps_lock_tick(); } }
+static void auto60_check(int which) {
+    uint8_t *base = mmap(NULL, 0x27000000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0), object[0x500] = {0};
+    assert(base != MAP_FAILED);
+    g_nmod = 1; strcpy(g_mod[0].name, "main"); g_mod[0].base = base; strcpy(g_mod[0].build_id, "0123456789abcdef0123456789abcdef");
+    unsetenv("DM_FPS_TARGET"); unsetenv("DM_FPS_AUTO60"); if (which != 1) setenv("DM_FPS_AUTO60", "1", 1);
+    if (which == 3) setenv("DM_FPS_TARGET", "0", 1);
+    cvar("t.MaxFPS", 0x7c738d0); cvar("rhi.SyncInterval", 0x7b32690);
+    *(uintptr_t *)(base + 0x7c738d0 + 0x10) = (uintptr_t)object; *(uintptr_t *)(base + 0x7b32690 + 0x10) = (uintptr_t)(object + 16);
+    float *f = (float *)object; int32_t *sync = (int32_t *)(object + 16); int own = which == 5 ? 1 : 2;
+    f[0] = f[1] = which == 5 ? 60 : 30; sync[0] = sync[1] = own;
+    if (which != 4) { g_mod[0].ue_fixed_ptr = 0x9aefa30; g_mod[0].ue_fixed_field = 0x9c8; g_mod[0].ue_fixed_flag = 0x9c4 << 8 | 0x40; }
+    uintptr_t engine = (uintptr_t)(object + 0x100) - 0x9c8;
+    *(float *)(object + 0x100) = 30; object[0x100 - 4] = which == 2 ? 0x47 : 0x07;
+    if (which != 6) *(uintptr_t *)(base + 0x9aefa30) = engine;
+    frames60(3, 33);
+    if (which == 6) { assert(writes == 0 && dm_fps_target() == 0); *(uintptr_t *)(base + 0x9aefa30) = engine; frames60(1, 33); }
+    if (which >= 1 && which <= 5) { frames60(600, 16); assert(writes == 0 && dm_fps_target() == 0 && sync[0] == own); return; }
+    assert(dm_fps_target() == 60 && f[0] == 60 && f[1] == 60 && sync[0] == 1 && sync[1] == 1 && *(float *)(object + 0x100) == 30);
+    frames60(600, 16); frames60(5, 900); frames60(120, 25); frames60(60, 16); assert(dm_fps_target() == 60);   // loads and two slow windows change nothing
+    frames60(181, 25); assert(dm_fps_target() == 30 && f[0] == 30 && sync[0] == 2);
+    frames60(850, 33); assert(dm_fps_target() == 30); frames60(80, 33); assert(dm_fps_target() == 60 && f[0] == 60 && sync[0] == 1);   // 30 s, then another try
+    frames60(200, 25); assert(dm_fps_target() == 30); frames60(1700, 33); assert(dm_fps_target() == 30); frames60(180, 33); assert(dm_fps_target() == 60);   // it failed: 60 s
+    frames60(3700, 16); assert(a60.hold == A60_HOLD);   // a minute at 60 forgets the failures
+    dm_fps_target_set(0, "the panel"); frames60(600, 25); assert(dm_fps_target() == 0 && f[0] == 30 && sync[0] == 2);   // the player's pick stays
+}
+
 int main(void) {
+    for (int i = 0; i < ((DM_GAME_FPS_TARGET) + (DM_GAME_FPS_LIMIT) ? 0 : 7); i++) { pid_t p = fork(); assert(p >= 0); if (!p) { auto60_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     {   // a version without its profile names its own Unreal limit
         module_t m = {0}; lock_t rows[4]; int missing;
         strcpy(m.ue_cvar[0].name, "Project.FrameRateLimit"); m.ue_cvar[0].off = 0x100; m.n_ue_cvar = 1;

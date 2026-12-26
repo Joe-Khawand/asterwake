@@ -17,6 +17,7 @@ class CompletionOrder(unittest.TestCase):
             return dev[a:dev.index(end, a)]
 
         code = r"""
+#define LATE_MAX_NS 1000000000ull
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -52,6 +53,10 @@ static int writes, seen;
 static void effect(void *data, int n) { assert(!data); writes += n; }
 static void observe(void *data) { seen = writes; }
 static uint64_t ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }
+static void *steady(void *data) {   // two submissions, each under the most one may take, together over it
+    uint64_t f = *(uint64_t *)data; vka_recording_fence = f - 1; usleep(800000); vka_recording_fence = f; usleep(800000); vka_recording_fence = 0;
+    vka_fence_cpu(f, NULL, 1, effect); return NULL;
+}
 static void *recorder(void *data) {
     uint64_t f = *(uint64_t *)data; usleep(300000); vka_recording_fence = f; usleep(400000); vka_recording_fence = 0; usleep(200000);
     vka_fence_cpu(f, NULL, 1, effect); return NULL;
@@ -87,9 +92,48 @@ int main(void) {
         assert(!wait_done(f + 1, k == 2 ? 200000000 : 300000000, k == 3 ? VKA_WAIT_ALL : VKA_WAIT_SYNC)); t = ns() - t; assert(t < 450000000);
     }
     assert(logged == 1);
+    // The driver has fence b whole while the older a, parked before, is recorded: b is timed by the GPU alone
+    uint64_t a = vka_done() + 1, b = a + 1;
+    vka_tick_post(++V.tl_queued, b, NULL, 1, effect); vka_recording_fence = a; t = ns();
+    assert(vka_fence_queued() < b && !wait_done(b, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t < 450000000);
+    vka_recording_fence = 0; step(); assert(vka_fence_ended(b) && !vka_fence_ended(a) && logged == 1);
+    // A replay that never gets done with one submission: the wait ends with the game's own answer (after a minute; here a second)
+    vka_recording_fence = b + 1; t = ns(); assert(!wait_done(b + 1, 300000000, VKA_WAIT_SYNC) && logged == 2); t = ns() - t; assert(t > 1000000000 && t < 2000000000);
+    // One that gets on, slowly: waited for, however long it takes in all
+    f = b + 3; vka_recording_fence = f - 1; assert(!pthread_create(&th, NULL, steady, &f)); t = ns();
+    assert(wait_done(f, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t > 1500000000 && t < 2500000000); pthread_join(th, NULL);
 }
 """
         self.run_fixture(code)
+
+    def test_replayed_sync_and_loss_after_submit(self):
+        exe = (VK / "vka_exec.c").read_text()
+        a = exe.index("case OP_FENCE_SYNC:   // inline"); sync = exe[a:exe.index("case OP_RENDER_COND:", a)]
+        a = exe.index("cpu_effects:"); lost = exe[a:exe.index("\n}", a)]
+        self.run_fixture(r"""
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+typedef struct { uint32_t magic, fenced; uint64_t fence; } sync_t;
+enum { OP_FENCE_SYNC = 1 };
+static uint64_t g_cur_fence, g_last_tick, posted; static int g_cb, cpu;
+static uint64_t vka_fence_last(void) { return 20; }
+static void abandon_recording(void) {}
+static void post_run(void *p, int n) {}
+static void vka_tick_post(uint64_t t, uint64_t f, void *p, int n, void (*fn)(void *, int)) { assert(f == 11 && fn == post_run); posted = t; }
+static void vka_fence_cpu(uint64_t f, void *p, int n, void (*fn)(void *, int)) { cpu++; }
+static void replay(sync_t *s) { const void *a = &s; switch (OP_FENCE_SYNC) { """ + sync + r""" } }
+static uint64_t loss(void) { uint64_t fence = 11, ends = 11; void *ops = 0; int n = 0; goto cpu_effects;
+""" + lost + r"""
+}
+int main(void) {
+    sync_t s = {0, 1, 11}; g_cur_fence = 10; replay(&s); assert(s.fence == 11);    // submission 11 fenced it while 10 was still to be replayed
+    s.fenced = 0; replay(&s); assert(!s.fenced);                                   // made anew by the game meanwhile
+    g_cur_fence = 0; replay(&s); assert(s.fenced && s.fence == 21);                // inline: the fence to come
+    g_last_tick = 7; assert(loss() == 11 && posted == 7 && !cpu);                  // submitted, then the device was lost: tick 7 is posted
+    g_last_tick = 0; assert(loss() == 11 && cpu == 1);
+}
+""")
 
     def test_recover(self):
         dev = (VK / "vka_dev.c").read_text()

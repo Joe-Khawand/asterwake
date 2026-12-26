@@ -1,5 +1,7 @@
 // Touchscreen unit test: dm_touch_set -> touch_states, and the TouchScreenState<16> written out (0x290 bytes) matches the hand-computed expectation byte for byte.
 // Expected values are hand-written by layout (sample number / touch count / per point delta_time attribute finger_id x y diameter rotation angle), not computed by calling the implementation under test.
+#include <sys/wait.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -25,6 +27,13 @@ static void expect(const char *what, uint64_t now, int64_t samp, int n, const wa
     else printf("✓ %s\n", what);
 }
 int main(void) {
+    // The first read of all, with room for 16: one sample, and no entry left as the caller's memory had it (Brotato walks all 16 whatever count comes back)
+    // In a process of its own: the checks below count samples from 1
+    fflush(stdout); pid_t first = fork();
+    if (!first) { static uint8_t e[16 * 0x290]; int full = 0; memset(e, 0xa5, sizeof e); int got = touch_states(e, 16, 16, 1, 0);
+      for (int i = 0; i < 16; i++) { int32_t n; memcpy(&n, e + i * 0x290 + 8, 4); full += n != 0; }
+      if (got != 1 || full) { printf("✗ first read: %d samples, %d entries with fingers\n", got, full); fflush(stdout); _exit(1); } _exit(0); }
+    int bad = 0; waitpid(first, &bad, 0); cases++; if (bad) fails++;
     const uint64_t T0 = 1000000000ull;
     // 1 Down: id 2 at (0.5, 0.25) -> Start, x = 0.5*1280 = 640, y = 0.25*720 = 180, delta_time = 0 on the first read
     dm_touch a = {2, 0.5f, 0.25f}; dm_touch_set(&a, 1);

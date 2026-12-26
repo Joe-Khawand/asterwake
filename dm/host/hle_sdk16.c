@@ -12,7 +12,14 @@
 // ---------- oe ----------
 HLE_FORCE("_ZN2nn2oe15SetCpuBoostModeENS0_12CpuBoostModeE", "CPU boost mode; the host does not scale clocks", void, h_oe_CpuBoost, int m) { (void)m; }
 // DisplayVersion = char[16] (the application's display version): the value from that version's control data (NACP), chosen by main's build ID (the game profile's build rows).
-// A row that holds no version ("?", the numeric "v131072") or a build without one gets DM_DISPLAY_VERSION, which the launcher reads from the player's file at each start; with neither, the row, else 1.0.0
+// A row that holds no version ("?", the numeric "v131072"), a build without one, or a row that is only the start of what the file says gets DM_DISPLAY_VERSION, which the launcher reads from the player's file at each start; with neither, the row, else 1.0.0
+// The console hands over the field as it stands in the control data. Fate/hollow ataraxia's is "1.0.2 b723", of which a row keeps "1.0.2": the game took 2 for its build number instead of 723 and
+// showed every save as empty (nxnative's note)
+static int version_from_file(const char *row, const char *said) {
+    if (!said || *said < '0' || *said > '9' || strlen(said) >= 16) return 0;
+    size_t n = strlen(row);
+    return *row < '0' || *row > '9' || (!strncmp(said, row, n) && said[n] && said[n] != '.' && (said[n] < '0' || said[n] > '9'));
+}
 HLE_FORCE("_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE", "display version (by the main build ID)", void, h_oe_DispVer, char *v) {
 #ifdef DM_GENERIC_HOST
     const char *ver = dm_generic.display;
@@ -23,7 +30,7 @@ HLE_FORCE("_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE", "display versio
         for (unsigned j = 0; j < sizeof k / sizeof *k; j++) if (!strcmp(g_mod[i].build_id, k[j].build)) ver = k[j].ver;
 #endif
     const char *said = getenv("DM_DISPLAY_VERSION");
-    int from_file = (*ver < '0' || *ver > '9') && said && *said >= '0' && *said <= '9' && strlen(said) < 16;
+    int from_file = version_from_file(ver, said);
     if (from_file) ver = said;
     int unknown = !*ver || !strcmp(ver, "?");
     if (unknown) ver = "1.0.0";   // no game can read "?" as a version

@@ -2084,7 +2084,7 @@ public final class MainActivity extends Activity {
     private Job pausedUpdate(Game g) {
         File f = updateOf(g) == null ? new File(g.gameDir) : updateOf(g);
         try {
-            Job j = stoppedJob(f, Edition.preparesFirst(this, f) ? DumpLayout.programId(f, 1) : g.titleId);   // the job is named after the version that is prepared (Ondevice.picked)
+            Job j = stoppedJob(f, Edition.wouldPrepareFirst(this, f) ? DumpLayout.programId(f, 1) : g.titleId);   // the job is named after the version that is prepared (Ondevice.picked)
             return j != null && (j.gpuUserPaused() || "paused".equals(j.state()) && "user".equals(j.reason())) ? j : null;
         } catch (IOException e) { return null; }   // (the card's check says what is wrong with the file)
     }
@@ -2094,7 +2094,7 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             Game g = Folders.repack(this, Edition.shown(this, card));   // a remembered pack folder that is gone: the usual search instead (app storage first)
             // An APK update whose shaders did not change: the pack's older library becomes this version's by its header (Pack.restamp), before anything else is decided
-            String restamped = Pack.restamp(new File(g.packDir), g.titleId);
+            String restamped = CopyPlan.otherApp(g.packDir, BuildConfig.APPLICATION_ID) != null ? null : Pack.restamp(new File(g.packDir), g.titleId);   // (another app's pack is only read)
             if (restamped != null) Logs.i("nxnative", g.titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
             Problem problem = problem(g);
             Profile fallback = problem != null && problem.playable ? Profile.of(g.titleId) : null;

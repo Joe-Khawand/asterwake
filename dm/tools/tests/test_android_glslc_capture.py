@@ -406,6 +406,16 @@ class Boot extends GpuPrepareService {
         }
         assert active.exit().message.contains("time limit");
 
+        // without a list of what is to come: whole only when this start brought something, and then nothing more
+        File found = new File(root, "found");
+        assert found.mkdir();
+        Files.copy(new File(root, args[1]).toPath(), new File(found, args[1]).toPath());
+        assert !new CaptureWatch(found, null, 0).poll(CaptureWatch.IDLE_MS).complete;
+        CaptureWatch one = new CaptureWatch(found, null, 0), late = new CaptureWatch(found, null, 0);
+        Files.copy(new File(root, args[2]).toPath(), new File(found, args[2]).toPath());
+        assert one.poll(1000) == null && one.poll(1000 + CaptureWatch.IDLE_MS).complete;
+        assert !late.poll(CaptureWatch.MAX_MS).complete;
+
         Boot preempt = new Boot(root, "preempt");
         preempt.play.set(true);
         await(preempt.process.binder.stop);

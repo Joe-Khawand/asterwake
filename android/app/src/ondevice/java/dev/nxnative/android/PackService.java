@@ -682,6 +682,18 @@ public final class PackService extends Service {
         Job.deleteTree(scan);
     }
 
+    /** The split and the translation results are not needed once the library is in the pack */
+    private void dropWork(Job j) {
+        try {
+            Outputs.delete(new File(j.dir(), "split"));
+        } catch (IOException e) {
+            Log.w(TAG, "split: " + e.getMessage());
+        }
+        dropScan(j);
+        j.deleteResults(this);
+        Job.deleteTree(new File(j.dir(), "lib"));
+    }
+
     /** Job.settleKeptChain, saved and logged: the job's shader step counts as done by the pack's kept library, so no run of it translates the whole set again */
     private void settleKept(Job j) {
         String old = j.settleKeptChain();
@@ -761,13 +773,15 @@ public final class PackService extends Service {
                 }
             }
             if (j.needsPublishedGpuPass(this)) {
-                // A completed import may predate offline compute preparation. Its translator
-                // intermediates have already been removed. Use the published library directly.
+                // A completed import may predate offline compute preparation, or it was stopped in the driver's pass: the published library is used directly.
                 PackLock.endJob();
                 ownsPython = false;
                 j.state("running", null, null);
                 save(j, true);
-                if (finishGpu(j)) j.state("done", null, null);
+                if (finishGpu(j)) {
+                    j.state("done", null, null);
+                    dropWork(j);   // (left when the pass was stopped the first time)
+                }
                 save(j, true);
                 return;
             }
@@ -841,15 +855,7 @@ public final class PackService extends Service {
                     if (!finishGpu(j)) { save(j, true); return; }
                 }
                 j.state("done", null, null);
-                // the split and the translation results are not needed once the library is in the pack
-                try {
-                    Outputs.delete(new File(j.dir(), "split"));
-                } catch (IOException e) {
-                    Log.w(TAG, "split: " + e.getMessage());
-                }
-                dropScan(j);
-                j.deleteResults(this);
-                Job.deleteTree(new File(j.dir(), "lib"));
+                dropWork(j);
             } else if (stopReason != null) {
                 j.state("paused", stopReason, null);
                 stepLog(j, "paused: " + stopReason + " (" + Job.reasonText(stopReason) + ")");
@@ -1083,8 +1089,10 @@ public final class PackService extends Service {
     private String step(Job j, int i) throws IOException {
         String s = Job.STEPS[i];
         if (s.equals("identify")) {
-            DumpCheck.Result r = DumpCheck.check(j.dump(), false, j.tryAnyway(), j.program());
+            boolean any = j.tryAnyway() && Profile.anywayHolds(j.titleId());   // (for shader files that can't be read it holds in any case)
+            DumpCheck.Result r = DumpCheck.check(j.dump(), false, any, j.program());
             if (!r.ok()) {
+                if (!any) j.tryAnyway(false);   // the card then offers it again, with the question
                 failure = new PrepareText.Failure(r.error, r.detail, r.otherBuild ? PrepareText.FIX_ANYWAY : PrepareText.FIX_RETRY);
                 return r.error;
             }

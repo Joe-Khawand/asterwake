@@ -46,6 +46,10 @@ public final class CopyPlanJvmTest {
         for (String p : new String[] {data + "dev.x.one/files/packs/A", data + "dev.x.one", "/sdcard/android/data/dev.x.one/files", "/storage/1A2B-3C4D/Android/data/dev.x.one/files", "/data/user/0/dev.x.one/files",
                 "/data/data/dev.x.one/files"})
             check("dev.x.one".equals(CopyPlan.otherApp(p, own)), "another app's: " + p + ": " + CopyPlan.otherApp(p, own));
+        check("dev.x.one".equals(CopyPlan.otherApp("/storage/emulated/0/Download/../Android/data/dev.x.one/files/packs/A", own)), "another app's, by a path with ..");
+        check(CopyPlan.unseen(new File("/storage/1A2B-3C4D/packs/A"), true), "a card that is not there says nothing about its pack");
+        File here = new File(System.getProperty("java.io.tmpdir"));
+        check(!CopyPlan.unseen(new File(here, "no-such-pack/x"), true) && CopyPlan.unseen(here, false), "a deleted pack is gone; a folder the app may not look into is not");
         check(CopyPlan.inApp(root, root + "/packs/x") && !CopyPlan.inApp(root, root + "x/y") && !CopyPlan.inApp(root, "/sdcard/x"), "inApp");
         check("base".equals(CopyPlan.safeName(" base ")) && "a b.nup".equals(CopyPlan.safeName("a b.nup")), "plain names");
         for (String bad : new String[] {null, "", " ", ".", "..", "a/b", "a\\b", "a\0b"}) check(CopyPlan.safeName(bad) == null, "refused: " + bad);

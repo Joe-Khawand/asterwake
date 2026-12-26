@@ -9,10 +9,10 @@
 // waited for (ca_wait) instead of being fetched twice
 enum { CA_MAX = 8, CA_QUEUE = 4096, CA_SLOW_MISS_NS = 20000000 };
 static pthread_mutex_t g_ca_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_ca_cv = PTHREAD_COND_INITIALIZER, g_ca_done = PTHREAD_COND_INITIALIZER;
-static uint64_t g_ca_q[CA_QUEUE], g_ca_now[CA_MAX]; static uint32_t g_ca_head, g_ca_tail; static int g_ca_threads = -1;   // under g_ca_mu; now: the keys in work
+static uint64_t g_ca_q[CA_QUEUE], g_ca_now[CA_MAX], g_ca_late[CA_MAX]; static uint32_t g_ca_head, g_ca_tail; static int g_ca_threads = -1;   // under g_ca_mu; now: the keys in work, late: those a dispatch gave up waiting for
 static _Atomic int g_ca_busy, g_ca_off; static _Atomic uint64_t g_ca_made, g_ca_ns, g_ca_waits, g_ca_wait_ns;
 
-static void ca_now(int slot, uint64_t key) { pthread_mutex_lock(&g_ca_mu); g_ca_now[slot] = key; pthread_cond_broadcast(&g_ca_done); pthread_mutex_unlock(&g_ca_mu); }
+static void ca_now(int slot, uint64_t key) { pthread_mutex_lock(&g_ca_mu); g_ca_now[slot] = key; g_ca_late[slot] = 0; pthread_cond_broadcast(&g_ca_done); pthread_mutex_unlock(&g_ca_mu); }
 static void ca_one(int slot, uint64_t key) {
     vka_shader *s = vka_shader_by_key(key); if (!s || !s->e) return;
     if (s->e->stage == DMSH_VK_STAGE_TS || s->e->stage == DMSH_VK_STAGE_MS) {   // the forms vka_memu_batch asks for; the component-major one depends on the arena's size, which only the draw knows
@@ -25,6 +25,7 @@ static void ca_one(int slot, uint64_t key) {
     vka_shader *sh[VKA_NSTAGE] = {[5] = s}; vka_layout lay; int made;
     if (!vka_layout_of(sh, 1, &lay)) return;
     uint64_t t0 = now_ns(); int have = cs_cached(s, &lay, 0, 0, &made); uint64_t ns = now_ns() - t0;
+    if (have) ca_now(slot, 0);   // there: who waits for it goes on, before the note below is written
     if (made) { atomic_fetch_add(&g_ca_made, 1); atomic_fetch_add(&g_ca_ns, ns); pw_note_cs(s, 0, 0, ns); }   // (recorded as the drawing thread's are, so the next start makes it in its hold)
     else if (!have && ns > CA_SLOW_MISS_NS && !atomic_exchange(&g_ca_off, 1))
         VLOG("compute programs ahead: off for this run, the driver took %.0f ms to say that its cache lacks one", ns / 1e6);
@@ -59,13 +60,20 @@ void vka_pso_cs_ahead(uint64_t key) {
     if (g_ca_threads > 0 && g_ca_tail - g_ca_head < CA_QUEUE) { g_ca_q[g_ca_tail++ % CA_QUEUE] = key; pthread_cond_signal(&g_ca_cv); }
     pthread_mutex_unlock(&g_ca_mu);
 }
-static void ca_wait(uint64_t key) {   // the drawing thread, before it looks a pipeline up
-    if (!atomic_load(&g_ca_busy)) return;
-    uint64_t t0 = 0;
+static int ca_wait(uint64_t key, int ms) {   // the drawing thread, before it looks a pipeline up: at most ms (negative: until it is there), and only once for a fetch that outlives it. 0 = still being fetched
+    if (!atomic_load(&g_ca_busy)) return 1;
+    uint64_t t0 = 0; int here = 1;
+    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
+    if (ms > 0) { dl.tv_sec += ms / 1000; dl.tv_nsec += ms % 1000 * 1000000l; if (dl.tv_nsec >= 1000000000l) { dl.tv_sec++; dl.tv_nsec -= 1000000000l; } }
     pthread_mutex_lock(&g_ca_mu);
-    for (int i = 0; i < CA_MAX; i++) while (g_ca_now[i] == key) { if (!t0) t0 = now_ns(); pthread_cond_wait(&g_ca_done, &g_ca_mu); }
+    for (int i = 0; i < CA_MAX && here; i++) while (g_ca_now[i] == key) {
+        if (!t0) t0 = now_ns();
+        if (ms < 0) pthread_cond_wait(&g_ca_done, &g_ca_mu);
+        else if (g_ca_late[i] == key || pthread_cond_timedwait(&g_ca_done, &g_ca_mu, &dl)) { if (g_ca_now[i] == key) { g_ca_late[i] = key; here = 0; } break; }
+    }
     pthread_mutex_unlock(&g_ca_mu);
     if (t0) { uint64_t ns = now_ns() - t0; atomic_fetch_add(&g_ca_waits, 1); atomic_fetch_add(&g_ca_wait_ns, ns); atomic_fetch_add(&g_pw_wait_ns, ns); }
+    return here;
 }
 static int ca_line(char *out, size_t n) {
     uint64_t m = atomic_load(&g_ca_made), w = atomic_load(&g_ca_waits);

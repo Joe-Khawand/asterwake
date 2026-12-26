@@ -198,7 +198,7 @@ layout(set = 0, binding = 256) uniform sampler2D t0;
 layout(location = 0) noperspective in vec4 uv;   // screen-linear, for the group samesize; no other group's vertices have a w but 1
 #ifdef WORDS     // as words, for a texture of integers
 layout(location = 0) out uvec4 o0;
-void main() { o0 = floatBitsToUint(texture(t0, uv.xy)); }
+void main() { o0 = floatBitsToUint(texture(t0, uv.xy)) | uvec4(0u); }   // (whole-number arithmetic on it, as vka_spv_int_uses looks for)
 #else
 layout(location = 0) out vec4 o0;
 void main() { o0 = texture(t0, uv.xy); }

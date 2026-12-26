@@ -630,26 +630,43 @@ final class Profile {
      */
     static final List<String> GENERAL = List.of(
             "0400486024DEC000",    // Ocarina of Time
-            "0400C3F00006E000");   // Mario Kart World
+            "0400C3F00006E000",    // Mario Kart World
+            "040077201BE50000");   // Kirby Air Riders
 
     /** Whether this device has a pack of the game that its own host made: that one stays with its host, or it could not be played until all of it is prepared again (NxApp) */
     static volatile java.util.function.Predicate<String> owned = id -> false;
+
+    /** Whether one of these preparations is of this game with its own profile and goes on (open): its work folder has no build in its name, as a game's without a profile has */
+    static boolean ownJob(String id, List<String> jobs, java.util.function.Predicate<File> open) {
+        for (String j : jobs) if (j != null && j.endsWith("/" + id + "-work/ondevice/job.json") && open.test(new File(j))) return true;
+        return false;
+    }
 
     /** From now on this game runs on the generic host here, unless it is owned. The choice is kept in a file (curated), so it holds after an app update too. → whether it does */
     static boolean general(String id) { return general(id, false); }
 
     /** asked: the player was told that the pack its own host made can't be played from then on (DumpLayout.find, anyBuild) */
     static boolean general(String id, boolean asked) {
-        if (!canGenerate(id)) return false;
+        if (!mayTurn(id, asked)) return false;
         File f = new File(registry, id + ".no-profile");
         if (f.isFile()) return true;
-        if (!asked && owned.test(id)) return false;
         try {
             Files.createDirectories(registry.toPath());
             Files.write(f.toPath(), new byte[0]);
             return true;
         } catch (IOException e) { return false; }   // no room: the profile is used as before
     }
+
+    /** general undone: the preparation it was for could not begin, so the game's own host goes on playing its pack */
+    static void back(String id) { new File(registry, id + ".no-profile").delete(); }
+
+    /** Whether general would take the game off its own host; nothing is written */
+    static boolean mayTurn(String id, boolean asked) {
+        return canGenerate(id) && (new File(registry, id + ".no-profile").isFile() || asked || !owned.test(id));
+    }
+
+    /** Whether the "Try anyway" of an earlier job still holds. Up to Dev 831 it kept the game's own host; where it would now give up a pack made with that host, the player is asked again */
+    static boolean anywayHolds(String id) { return curated(id) == null || !canGenerate(id) || !owned.test(id); }
 
     /**
      * At the start of each process: the generic host for the games of GENERAL, for a Switch 2 Edition's program (the phone cannot prepare it with a profile, DumpLayout.find), and for a game this
@@ -809,7 +826,6 @@ final class Profile {
     }
 
     static Profile register(File dump, String id, String name, long version, Map<String, String> modules) throws IOException {
-        if (curated(id) != null) return curated(id);
         String key = buildKey(version, modules);
         File games = gamesDir(id, key);
         if (games == null) throw new IOException("Invalid title or module build IDs");

@@ -71,13 +71,16 @@ class PartsQueue(unittest.TestCase):
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static int store, same; static uint32_t g_pt_n; static int at, of;
+enum { TYPED_PLAY = 2 };
+static int store, same, typed = 1; static uint32_t g_pt_n; static int at, of, out;
+static int vka_pass_typed(int who) { assert(who == TYPED_PLAY); return typed; }
 static int parts_on(void) { return 1; }
 static int pt_open(uint32_t more) { g_pt_n = store > 0 ? store : 0; return store >= 0; }
 static int pt_set_same(char *a, size_t n, char *b, size_t m) { *a = *b = 0; return same; }
 static void pt_line(char *s) {}
-static void pt_progress(uint32_t d, uint32_t n, uint32_t s) { at = d; of = n; }
+static void pt_progress(uint32_t d, uint32_t n, uint32_t s) { at = d; of = n; out = s; }
 #define VRED(...) ((void)0)
+#define VLOG(...) ((void)0)
 ''' + body + r'''
 static void is(const char *rec, int st, int sm, int d, int n) {
     remove("r.parts"); if (rec) { FILE *f = fopen("r.parts", "w"); fputs(rec, f); fclose(f); }
@@ -89,6 +92,8 @@ int main(void) {
     is("1 00 50 50 50\\n", -1, 1, -1, -1);                                    // no room for any: nothing is missing
     is("1 00 20 50 0\\n", -1, 1, -1, -1); is("1 00 0 0 0\\n", -1, 1, -1, -1); is(NULL, -1, 1, -1, -1);   // open already, none wanted, none recorded
     is("1 00 50 50 0\\n", 50, 1, -1, -1); is("1 00 50 50 0\\n", 50, 0, 0, 50); is("1 00 20 50 0\\n", 50, 0, -1, -1); is(NULL, 9, 0, 0, 9);
+    typed = 0;   // prepared before the second versions for whole-number textures: one step open, what found no room stays counted, an open pass and one over other settings as they are
+    is("1 00 50 50 7\\n", 50, 1, 50, 51); assert(out == 7); is(NULL, 9, 1, 9, 10); is("1 00 20 50 0\\n", 50, 1, -1, -1); is("1 00 50 50 0\\n", 50, 0, 0, 50); is("1 00 50 50 0\\n", 0, 1, 0, 50);
 }
 '''.replace('\\\\n', '\\n')
         with tempfile.TemporaryDirectory() as d:

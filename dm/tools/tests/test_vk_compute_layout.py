@@ -22,19 +22,28 @@ class ComputeLayout(unittest.TestCase):
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <stdatomic.h>
 #include <unistd.h>
+#include <vulkan/vulkan_core.h>
 #include "vka_psogate.h"
 #include "../nvn/dmsh_abi_vk.h"
 #define VLOGQ(...)
 #define VLOG(...)
 #define VKA_NSTAGE 6
-typedef struct { uint64_t key; } vka_shader;
+typedef struct { uint64_t key; const dmsh_vk_entry *e; } vka_shader;
+enum { TYPED_ASK, TYPED_PASS, TYPED_PLAY };
+static int vka_cache_replace(const char *path, const char *data, size_t n);
 static uint32_t cs_bytes(const vka_shader *s) { return s->key % 9 == 3 ? 2 << 20 : 4096; }   // some big ones in every group
 typedef int vka_layout;
 static dmsh_vk_header header = {.entry_count = 108};
 static dmsh_vk_entry entries[108];
-static struct { int memu, clip_ctl, memu_many; } V;
+static struct { int memu, clip_ctl, memu_many, tex_raw; } V;
+// Shader 30 writes an image, 31 only samples a texture, 32 samples one it treats as a float: with V.tex_raw only the first can need a second version
+static const dmsh_vk_bind binds[2] = {{.desc = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .set = DMSH_VK_SET_DRAW, .flags = DMSH_VK_BF_RW}, {.desc = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .set = DMSH_VK_SET_DRAW}};
+static const dmsh_vk_bind *vka_shlib_binds(const void *lib, const dmsh_vk_entry *e) { return &binds[e->bind]; }
+static int vka_bind_writes(int d, unsigned flags) { return d == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && (flags & DMSH_VK_BF_RW); }
+static int second[110];
 // The mesh shader's two forms are 107 and 108, the task shader's one 109
 static const uint64_t MESH = 0x1000;
 static uint64_t vka_memu_tag(int form) { return MESH ^ (107 + form); }
@@ -42,7 +51,8 @@ static struct { dmsh_vk_header *h; dmsh_vk_entry *ent; } g_lib = {&header, entri
 static int vka_importing, g_lib_empty;
 static vka_shader shaders[107];
 static pthread_t caller;
-static int samples, stop, fail, saved, write_error;
+static int samples, stop, fail, saved, write_error, rays;
+static int cs_no_rays(const void *lib, const dmsh_vk_entry *e) { return rays && (int)e->key == rays; }   // traces rays, which are off: never made
 static _Atomic int active, seen[110], started, big, beside;
 static void vka_fp_host(const char *who) {}
 static int vka_init(void) { return 1; }
@@ -60,23 +70,26 @@ static int vka_pso_prep_heavy(uint64_t k) { return k == 20 ? 2 : 0; }   // (2: a
 static int vka_shader_cs_short(void) { return 0; }   // (t_vk_nvn.c meshagain has the other case)
 static int vka_pso_prep_skip(uint64_t k) { return k == 22; }
 #define vka_pso_crash_skip(cs) 0
+#define INT_KEY_XOR 0x494e545645525331ull
 static int group;
 static void vka_pso_prep_begin(const uint64_t *keys, int n) { group = n; }
 static void vka_pso_prep_end(const uint64_t *keys, int n) {
     assert(active == 0);
-    for (int i = 0; i < n; i++) assert(seen[keys[i]]);
+    for (int i = 0; i < n; i++) assert(keys[i] > 109 ? second[keys[i] ^ INT_KEY_XOR] : seen[keys[i]]);
 }
 static int vka_compiler_thread(pthread_t *th, void *(*fn)(void *), void *arg) {
     return pthread_create(th, NULL, fn, arg);
 }
 static vka_shader *vka_shader_make(void *lib, uint64_t k) {
     assert(!active);
-    shaders[k].key = k;
+    shaders[k].key = k; shaders[k].e = &entries[k];
     return &shaders[k];
 }
 static int vka_layout_of(vka_shader **sh, int cs, int *out) { *out = sh[5]->key; return 1; }
-static int vka_prepare_compute_pipeline(vka_shader *s, int *layout) {
+static int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf) { *buf = 0; *all = s->key == 32 ? 0 : 1; return *all != 0; }
+static int vka_prepare_compute_pipeline(vka_shader *s, int *layout, uint64_t umask) {
     int k = s->key;
+    if (umask) { assert(umask == 1 && seen[106] && !second[k]++); return 1; }
     if (k == 106) while (!seen[107]) {}   // the last group holds both kinds, in no order: here the mesh form always starts first
     assert(k == *layout && k != 22 && !atomic_exchange(&seen[k], 1));
     atomic_fetch_add(&active, 1);
@@ -105,12 +118,13 @@ static int vka_pso_checkpoint(void) {
     assert(!active);
     saved = 0;
     for (int k = 1; k <= 109 && (seen[k] || k == 22); k++) saved++;
+    if (saved == 109 && second[30] && second[31]) saved = 112;
     return !write_error;
 }
 static void vka_pso_logged_open(void) {}   // t_vk_nvn.c tests the real one
 static int vka_cache_replace(const char *path, const char *data, size_t n) {
     unsigned done;
-    assert(sscanf(data, "1 %*x %u", &done) == 1 && done <= saved);
+    if (!strstr(path, ".typed")) assert(sscanf(data, "1 %*x %u", &done) == 1 && done <= saved);
     FILE *f = fopen(path, "w");
     assert(f && fwrite(data, 1, n, f) == n);
     return fclose(f) == 0;
@@ -137,9 +151,10 @@ int main(int argc, char **argv) {
     assert(nxhost_vk_prepare_compute(limit, NULL) == 1 && saved == 11);   // up to the matrix kernel, 12
     stop = 0;
     fail = atoi(argv[2]);
-    write_error = atoi(argv[3]);
+    write_error = atoi(argv[3]); rays = atoi(argv[4]);
     int rc = nxhost_vk_prepare_compute(limit, NULL);
     unsigned cursor = compute_cursor_read(argv[1], 42, 109, 106, &skipped);
+    if (rays) { assert(rc == 0 && cursor == 109 && skipped == 3); return 0; }   // left out, not failed: the preparation ends
     if (write_error) assert(rc == -3 && cursor == 11 && saved == 100);
     else if (fail) assert(rc == -2 && cursor == 100);
     else {
@@ -148,6 +163,16 @@ int main(int argc, char **argv) {
         assert(compute_cursor_read(argv[1], 42, 109, 106, &skipped) == 106 && skipped == 1);
         for (int k = 107; k <= 109; k++) seen[k] = 0;
         assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && seen[107] && seen[108] && seen[109]);
+        for (int k = 30; k <= 32; k++) { entries[k].bind = k > 30; entries[k].bind_count = 1; }   // the second versions, on a record of before them: the compute shaders stay
+        assert(pass_items(NULL, &compute) == 112 && compute == 106 && compute_cursor_read(argv[1], 42, 112, 106, &skipped) == 106 && skipped <= 2);
+        char typed[1100]; snprintf(typed, sizeof typed, "%s.typed", argv[1]); assert(!unlink(typed));   // (the first pass, of a new game, wrote it.) A game prepared before them: nothing until it is played
+        assert(pass_items(NULL, &compute) == 109 && !vka_pass_typed(TYPED_PASS) && nxhost_vk_prepare_compute(limit, NULL) == 0 && !second[30] && access(typed, F_OK));
+        for (int k = 107; k <= 109; k++) seen[k] = 0;
+        assert(!vka_pass_typed(TYPED_PLAY) && vka_pass_typed(TYPED_PLAY) && pass_items(NULL, &compute) == 112);
+        assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && second[30] == 1 && second[31] == 1 && !second[32]);
+        assert(compute_cursor_read(argv[1], 42, 112, 106, &skipped) == 112);
+        V.tex_raw = 1; assert(pass_items(NULL, &compute) == 110);
+        assert(compute_cursor_read(argv[1], 42, 110, 106, &skipped) == 106);
     }
 }
 '''
@@ -155,10 +180,10 @@ int main(int argc, char **argv) {
             path = Path(temp, 'import.c')
             path.write_text(source)
             exe = Path(temp, 'import')
-            subprocess.run(['clang', '-std=gnu11', '-Werror', '-I', str(VK), '-o', str(exe),
+            subprocess.run(['clang', '-std=gnu11', '-Werror', '-I', str(DM / 'third_party/vulkan-headers/include'), '-I', str(VK), '-o', str(exe),
                             str(path), '-pthread'], check=True)
-            for error, save in [('0', '0'), ('104', '0'), ('0', '1')]:
-                subprocess.run([exe, Path(temp, error + save), error, save], check=True, timeout=10)
+            for error, save, rays in [('0', '0', '0'), ('104', '0', '0'), ('0', '1', '0'), ('104', '0', '104')]:
+                subprocess.run([exe, Path(temp, error + save + rays), error, save, rays], check=True, timeout=10)
 
     def test_import_and_guest_layouts_and_cursor(self):
         device = (VK / 'vka_dev.c').read_text()

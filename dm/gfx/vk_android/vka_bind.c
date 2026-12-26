@@ -283,6 +283,9 @@ void vka_drv_fill_stage(const vka_bstate *s, int st, int bank, int pool, uint8_t
                 uint64_t a = s->ubo[5][r].addr; uint32_t n = (uint32_t)s->ubo[5][r].size;
                 memcpy(d + DMSH_C0_CS_UBO + DMSH_C0_ROW * r, &a, 8); memcpy(d + DMSH_C0_CS_UBO + DMSH_C0_ROW * r + 8, &n, 4);
             }
+            // The bound acceleration structures, where the translator puts a compute shader's rows for them (InstEmitAmpere.cs AMapC0), after every other row of c0
+            _Static_assert(DMSH_C0_MESH_GROUPS + 12 <= 0x900 && 0x900 + 8 * 32 <= DMSH_DRV_SIZE, "compute acceleration rows");
+            if (s->accel_bound[5]) memcpy(d + 0x900, s->accel[5], sizeof s->accel[5]);
         }
     } else if (bank == 2) {
         if (!vka_direct_pools) driver_c2(s, st, pool, d, RECORDED);

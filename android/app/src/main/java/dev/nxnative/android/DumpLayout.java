@@ -602,6 +602,7 @@ final class DumpLayout {
         final Map<String, String> buildIds = new LinkedHashMap<>();   // module → its NSO build ID (64 hex digits)
         int dlc;
         boolean otherBuild;   // refused only because no version is one of the profile's builds: Try anyway (find with anyBuild) can prepare it untested
+        boolean turn;         // the game gives up a pack its own host plays for this version: noted (Profile.general) only once it can be prepared (DumpCheck)
         boolean untested;     // found with anyBuild: the newest version, of a build the profile does not list
         String detail = "";   // the technical part of error (build IDs, what this app supports), for Details
     }
@@ -628,11 +629,11 @@ final class DumpLayout {
      */
     static Found find(File dump, boolean anyBuild, int program) {
         Found f = new Found();
-        f.error = find(f, dump, anyBuild, program);
+        f.error = find(f, dump, anyBuild, program, false);
         return f;
     }
 
-    private static String find(Found f, File dump, boolean anyBuild, int program) {
+    private static String find(Found f, File dump, boolean anyBuild, int program, boolean general) {
         String fn = dump.getName();
         boolean nup = Nup.isNup(dump);
         if (Nup.wrongCase(dump)) return fn + ": rename it so that its name ends in \".nup\" or \".nsp\" (lower case); the tools and the game read only that name.";
@@ -683,7 +684,9 @@ final class DumpLayout {
             return e.getMessage();
         }
         Profile prof = Profile.curated(f.titleId);
-        if (program > 0 && prof != null && Profile.general(f.titleId)) prof = null;
+        // taken off its own host: noted only once this version was read, so a damaged file or a stop in between leaves the prepared one playable
+        boolean turn = prof != null && (general || program > 0 && Profile.mayTurn(f.titleId, false));
+        if (turn) prof = null;
         if (program > 0 && (prof != null || !Profile.canGenerate(f.titleId)))   // only the generic host's program n is prepared here
             return prof == null ? Profile.notIncluded(f.titleId, null)
                     : f.titleId + " (program " + program + " of this dump) has a profile of its own: make its pack on a computer with scripts/pack_android.py --program " + program + ".";
@@ -700,6 +703,8 @@ final class DumpLayout {
                     File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
                     f.dlc = dlc == null ? 0 : dlc.length;
                 }
+                f.turn = turn && !Profile.mayTurn(f.titleId, false);
+                if (turn && !f.turn && !Profile.general(f.titleId, anyBuild)) return "This version could not be noted as the one to prepare: the device's storage is full. Free some space and try again.";
                 return null;
             } catch (IOException e) { return e.getMessage(); }
         }
@@ -719,10 +724,10 @@ final class DumpLayout {
         }
         // A profile holds for the versions it lists. Any other one is prepared as a game without a profile, which takes every version
         // (also when an older version in the file is a listed one: the newest is what the player expects)
-        if (f.version < 0 ? Profile.general(f.titleId, anyBuild) : f.version != have.get(have.size() - 1) && Profile.general(f.titleId)) {
+        if (f.version < 0 ? Profile.mayTurn(f.titleId, anyBuild) : f.version != have.get(have.size() - 1) && Profile.mayTurn(f.titleId, false)) {
             f.version = f.build = -1;
             f.buildIds.clear();
-            return find(f, dump, false, program);
+            return find(f, dump, anyBuild, program, true);
         }
         if (f.version < 0 && anyBuild) {   // Try anyway: the newest version that has its code, its main.npdm and a RomFS, with its modules' own build IDs
             Map<String, String> first = builds.isEmpty() ? Map.of() : builds.values().iterator().next();

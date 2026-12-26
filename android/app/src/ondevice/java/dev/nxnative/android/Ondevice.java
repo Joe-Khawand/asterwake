@@ -116,6 +116,7 @@ final class Ondevice {
      */
     static void autoUpdate(MainActivity a, File dump, File packDir, String titleId) {
         if (panel == null || panel.a != a || onTapOnly(a)) return;
+        if (CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return;   // (another app's pack is only read)
         if (panel.occupied() ? Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(a, titleId)) != null : sampledKeep(a, dump, packDir, titleId)) return;   // the quick check first (below): the older library may stand as this version's; a difference goes on to the update as before
         // (never an optional update, which the layer makes unnecessary for play: Pack.deltaAutomatic is false for it, and the game's page offers it)
         if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;
@@ -203,7 +204,7 @@ final class Ondevice {
      */
     static boolean sampledKeep(Context c, File dump, File packDir, String titleId) {
         Profile p = Profile.of(titleId);
-        if (p == null || !isDump(dump)) return false;
+        if (p == null || !isDump(dump) || CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return false;
         if (new File(packDir, "shaders/" + ShaderLibs.KNOWN_DIR + BuildConfig.NX_DMSH_VK_CHAIN).isDirectory())   // a known-transition move a crash left half done: finished, or put back
             android.util.Log.i("nxnative", "sampled keep: known transition: " + (ShaderLibs.knownRecover(packDir, BuildConfig.NX_DMSH_VK_CHAIN, System.currentTimeMillis()) ? "a move left by a stop is finished" : ShaderLibs.knownWhy));
         File old = Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(c, titleId));
@@ -401,6 +402,7 @@ final class Ondevice {
      * only in the visible launcher when the device has power and memory to spare.
      */
     static void keptVerify(Context c, File packDir, String titleId) {
+        if (CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return;   // (another app's pack is only read)
         String key = packDir.getPath();
         File root = new File(new File(packDir, "shaders"), LayerDir.NAME);
         if (verifyItems.containsKey(key) && LayerPending.building(root, System.currentTimeMillis())) return;
@@ -1164,7 +1166,8 @@ final class Ondevice {
             for (File receipt : receipts) {
                 try {
                     Job done = Job.readCompleted(receipt);
-                    if (done != null && ready(done) && !addedKey(done).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(done);
+                    if (done == null && Job.completedAway(a, receipt)) continue;   // its card is out: asked again
+                    if (done != null && (ready(done) || playable(done)) && !addedKey(done).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(done);
                     java.nio.file.Files.deleteIfExists(receipt.toPath());
                 } catch (IOException e) {
                     android.util.Log.w("nxpack", "Could not read finished Prepare", e);
@@ -1337,6 +1340,7 @@ final class Ondevice {
         void tryAnyway() {
             Job j = job;
             if (j == null || alive()) return;
+            if (!"done".equals(j.stepState("identify")) && !Profile.anywayHolds(j.titleId())) { picked(j.dump(), true, null, false, false, false, j.program()); return; }   // asks with what it gives up (untested)
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_try_anyway_2)).setMessage(PrepareText.ANYWAY_WARNING())
                     .setPositiveButton(Tx.s(R.string.prepare_try_anyway_3), (d, w) -> {
                         if (a.needAccess(j.dump())) return;
@@ -1437,6 +1441,9 @@ final class Ondevice {
                     android.widget.Toast.LENGTH_LONG).show();
         }
 
+        /** A finished job from before an app update, whose game plays on its older shaders until they are made anew (Game.ready) */
+        private static boolean playable(Job j) { return ("done".equals(j.state()) || j.gpuPhase()) && Game.ready(new Game(j.titleId(), j.name(), j.dump().getPath(), j.pack().getPath())); }
+
         /** Play needs the pack (Pack.read: pack.tsv and its modules) and its shader library of this APK's version; a code-only job (Job.codeOnly) needs no library: the game builds its shaders while it plays */
         boolean ready(Job j) {
             return ("done".equals(j.state()) || j.gpuPhase()) && !j.apkChanged() && j.publishedPack();
@@ -1488,7 +1495,7 @@ final class Ondevice {
                     File jf = id == null ? null : Job.fileOf(DumpCheck.workOf(dump, id));
                     if (jf != null && jf.isFile()) {
                         f.existing = jf;
-                        try { any |= Job.read(jf).tryAnyway(); } catch (IOException e) { /* another format: a new job replaces it */ }
+                        try { any |= Job.read(jf).tryAnyway() && Profile.anywayHolds(id); } catch (IOException e) { /* another format: a new job replaces it */ }
                     }
                 } catch (IOException e) {
                     // DumpCheck says what is wrong
@@ -1520,8 +1527,18 @@ final class Ondevice {
             if (card) UPDATE_CHECKS.execute(look); else new Thread(look, "nxpack-check").start();
         }
 
+        /** Whether the pack only stands in for the game's own, whose card is out (Folders.repack): an update by itself would make it the game's for good */
+        private boolean standsIn(File dump, File pack) {
+            for (Game g : Game.load(a)) if (GameList.samePath(g.gameDir, dump.getPath())) {
+                String picked = Folders.pickedPack(a, g.titleId);
+                for (String own : new String[] {g.packDir, picked}) if (own != null && !GameList.samePath(own, pack.getPath()) && AppStorage.away(a, new File(own))) return true;
+            }
+            return false;
+        }
+
         void checked(Found f, boolean start, File packOverride, boolean again, boolean card) {
             DumpCheck.Result r = f.r;
+            if (card && packOverride != null && standsIn(r.dump, packOverride)) return;
             boolean repair = card && r.dump != null && repairs.remove(r.dump.getPath());   // autoRepair
             if (!r.ok()) {
                 if (card) return;
@@ -1638,6 +1655,7 @@ final class Ondevice {
                     show();
                     startService(j, card);
                 } catch (Exception e) {
+                    if (r.turned && !Job.fileOf(r.work).isFile()) Profile.back(r.titleId);
                     a.error(Tx.s(R.string.err_cannot_start_reason, e.getMessage()));
                 }
             };

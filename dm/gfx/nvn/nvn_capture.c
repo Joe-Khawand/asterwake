@@ -63,7 +63,8 @@ _Static_assert(OP_TESS_INNER == 68 && sizeof(p_tess_inner) == 8, "stable inner p
 _Static_assert(OP_TESS_OUTER == 69 && sizeof(p_tess_outer) == 16, "stable outer patch levels");
 _Static_assert(OP_VP_ARRAY == 70 && sizeof(p_vp_array) == 16 + 15 * 16, "stable viewport arrays");
 _Static_assert(OP_ENGINE_COND == 71, "stable engine conditions");
-_Static_assert(OP_COUNT_ == 72, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
+_Static_assert(OP_AS_BUILD == 72 && OP_AS_COPY == 73, "stable structure builds: a frame with one is not captured (cap_rec_fields refuses them)");
+_Static_assert(OP_COUNT_ == 74, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
 
 const char *cap_layout(void) {
     // sizes and pointer offsets as the walk knows them (the asserts above hold them to nvn_obj.h); bump this text with any change to the walk

@@ -321,6 +321,7 @@ def collect_nros(exe, romfs, work, in_process=False):
         if rc:
             tail = log.read_text(errors='replace').splitlines()[-20:]
             raise Error(f'nro_collect.py exit code {rc} (full output: {log}):\n' + '\n'.join(tail))
+        if (coll / 'unread.tsv').is_file(): key += ' unread'   # out of memory, or a file that failed to read: used now, and searched again the next time
         tmp = work / 'android-nro.key.tmp'; write_lf(tmp, key + '\n'); os.replace(tmp, kf)
     got = {n: coll / f'{n}.nro' for n in pack_nros(coll)}
     lost = coll / 'missing.tsv'
@@ -333,6 +334,18 @@ def place_nros(coll, out):   # the collection's nro.tsv into the pack (after the
     t = Path(out) / 'nro.tsv'
     if coll is None or not (Path(coll) / 'nro.tsv').is_file(): t.unlink(missing_ok=True); return
     tmp = Path(out) / 'nro.tsv.partial'; shutil.copyfile(Path(coll) / 'nro.tsv', tmp); pack_dump.settle(); os.replace(tmp, t)
+
+
+def nro_hashes(d):
+    t = Path(d) / 'nro.tsv'
+    return {l.split('\t')[1] for l in t.read_text(encoding='utf-8').splitlines() if l and not l.startswith(('#', 'refused\t'))} if t.is_file() else set()
+
+
+def keep_nros(coll, out):   # a search that could not read everything never takes a module from a pack that has it: the game would stop where it loads that one
+    if not (Path(coll) / 'unread.tsv').is_file(): return
+    miss = Path(coll) / 'missing.tsv'; missing = {l.split('\t')[0] for l in miss.read_text(encoding='utf-8').splitlines()} if miss.is_file() else set()
+    lost = (nro_hashes(out) - nro_hashes(coll)) & missing   # (one the game's new version no longer registers is gone, not lost)
+    if lost: raise Error(f'{len(lost)} module(s) the game loads while it runs were not found again: the memory ran out, or a file of the game could not be read ({Path(coll) / "unread.tsv"}). The prepared game stays as it was; prepare it again')
 
 
 def unfinished_nros(out):   # the pack's NROs whose rewrite did not finish: '<name> (<files> missing)'
@@ -1372,6 +1385,7 @@ def main():
             if not generated: nros = collect_nros(exe, romfs, nro_work, a.in_process)   # into the pack's work folder (work_dir), as the shaders, unless a generated profile names NX_PACK_WORK
             is32 = (exe / 'main.npdm').is_file() and arm32_module.is_32bit(exe / 'main.npdm')
             if generated and all((out / f'{m}.android.key').is_file() for m in mods): android_profile.refine_memory(g, out)   # a new survey: the earlier code plays with it until the swap
+            keep_nros(work / 'android-nro', out)
             try:
                 if is32: parts = translate_32bit(srcs | nros, out, g, a.prepare_reuse)
                 else: parts = rewrite(sys.executable, srcs | nros, out, max(1, a.j), g, a.in_process, a.prepare_reuse)

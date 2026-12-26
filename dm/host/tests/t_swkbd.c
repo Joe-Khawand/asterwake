@@ -25,7 +25,9 @@ static int g_sdk = 12;
 int dm_sdk_major(void) { return g_sdk; }
 static uint8_t arg[0x540], sbuf[0x7d4]; static _Alignas(0x1000) uint8_t work[0x1000];
 __thread dm_guest_local_memory dm_guest_local;
-int dm_guest_copy_checked(uint64_t a, void *l, size_t n, int w, const dm_guest_local_memory *t) { (void)t; if (w || a < (uintptr_t)work || a + n > (uintptr_t)work + sizeof work) return -1; memcpy(l, (void *)(uintptr_t)a, n); return 0; }
+static size_t g_arg_len = sizeof arg;   // how much of arg the guest has mapped
+static int within(uint64_t a, size_t n, const void *p, size_t len) { return a >= (uintptr_t)p && a + n <= (uintptr_t)p + len; }
+int dm_guest_copy_checked(uint64_t a, void *l, size_t n, int w, const dm_guest_local_memory *t) { (void)t; if (w || (!within(a, n, work, sizeof work) && !within(a, n, arg, g_arg_len))) return -1; memcpy(l, (void *)(uintptr_t)a, n); return 0; }
 #define REQ(field, v) do { __typeof__(v) x = (v); memcpy(arg + (field), &x, sizeof x); } while (0)
 static struct { uint8_t *p; uint64_t n; } str = {sbuf, sizeof sbuf};
 static void mkarg(int utf8, int maxlen, const uint16_t *init, int ilen) {
@@ -36,7 +38,7 @@ static void mkarg(int utf8, int maxlen, const uint16_t *init, int ilen) {
     memcpy(arg + 0x3ac, &maxlen, 4); arg[0x3bd] = (uint8_t)utf8;
     int off = 0x14; memcpy(arg + 0x3c0, &off, 4); memcpy(arg + 0x3c4, &ilen, 4);   // the way SetInitialTextUtf8 writes it
     memcpy(work + off, init, (size_t)ilen * 2);
-    uint8_t *w = work; memcpy(arg + (g_sdk >= 18 ? 0x518 : g_sdk <= 5 ? 0x400 : 0x4d0), &w, 8);
+    uint8_t *w = work; memcpy(arg + (g_sdk >= 18 ? 0x518 : g_sdk == 1 ? 0x3e0 : g_sdk <= 5 ? 0x400 : 0x4d0), &w, 8);
     g_called = 0;
 }
 static int bytes_eq(const uint8_t *want, size_t n) {   // the first n bytes equal the expectation, and everything after to the end of the buffer is 0
@@ -143,8 +145,8 @@ int main(void) {
     unsetenv("DM_KBD");
 
     printf("8 the initial text's buffer in SDK 3 to 5 and from SDK 18\n");
-    static const int sdks[] = {3, 5, 18, 20};
-    for (int i = 0; i < 4; i++) {
+    static const int sdks[] = {1, 3, 5, 18, 20};
+    for (int i = 0; i < 5; i++) {
         g_sdk = sdks[i]; mkarg(1, 16, hero, 4); g_ret = 1; g_reply = "x"; g_init[0] = 0;
         swkbd_show(&str, arg, stub);
         CHECK(!strcmp(g_init, "Hero"), "SDK %d: initial text '%s', expected Hero", g_sdk, g_init);
@@ -157,6 +159,9 @@ int main(void) {
         CHECK(!strcmp(g_init, at < 2 ? "Hero" : ""), "SDK %d, place %d: initial text '%s'", g_sdk, at, g_init);
     }
 
+    g_sdk = 2; mkarg(1, 16, hero, 4); g_arg_len = 0x4d0; g_ret = 1; g_reply = "x"; g_init[0] = '?'; swkbd_show(&str, arg, stub); g_arg_len = sizeof arg;
+    CHECK(!g_init[0], "SDK 2, whose argument ends before the places looked at: '%s'", g_init);
+    g_sdk = 7;
     printf("9 inline keyboard: Appear is answered with the text it starts from, then comes the typed one\n");
     void (*set_text)(void *, const void *) = hook("_ZN2nn5swkbd14InlineKeyboard12SetInputTextERKNS0_9InputTextE"), (*appear)(void *, const void *) = hook("_ZN2nn5swkbd14InlineKeyboard6AppearERKNS0_9AppearArgE");
     void (*set_changed)(void *, void (*)(const void *)) = hook("_ZN2nn5swkbd14InlineKeyboard24SetChangedStringCallbackEPFvPKNS0_16ChangedStringArgEE");
@@ -166,10 +171,10 @@ int main(void) {
     setenv("DM_KBD", "Kbd", 1);
     init(kb, NULL); set_changed(kb, on_changed); set_enter(kb, on_enter); set_text(kb, hi); calc(kb);
     CHECK(g_nseen == 0, "%d callbacks before Appear", g_nseen);
-    appear(kb, appear_arg); calc(kb);
+    appear(kb, appear_arg); CHECK(calc(kb) == 3 && g_nseen == 1, "shown first, with its text alone"); CHECK(calc(kb) == 1, "then hidden, with the typed text");
     CHECK(g_nseen == 2 && seen(0, "Hi") && seen(1, "Kbd"), "%d callbacks, expected Hi then Kbd", g_nseen);
     calc(kb); CHECK(g_nseen == 2, "a later Calc called back again");
-    g_nseen = 0; init(kb, NULL); appear(kb, appear_arg); calc(kb);
+    g_nseen = 0; init(kb, NULL); appear(kb, appear_arg); calc(kb); calc(kb);
     CHECK(g_nseen == 2 && seen(0, "") && seen(1, "Kbd"), "after Initialize it starts empty (%d callbacks)", g_nseen);
     unsetenv("DM_KBD");
     printf("10 the box's kind: number pad with its extra key, password, several lines only for long texts\n");
@@ -215,9 +220,10 @@ int main(void) {
     IKB(void, (void *, void *), "27SetFinishedKeyboardCallbackEPFvvE")(&ik, (void *)on_ihidden); IKB(void, (void *, void *), "12SetInputTextERKNS0_9InputTextE")(&ik, old);
     CHECK(icalc(&ik) == 1 && !strcmp(g_ilog, "R"), "ready once: '%s'", g_ilog);
     setenv("DM_KBD", "L\xc3\xafnkle", 1); memset(arg, 0, sizeof arg); REQ(0x20, 4); iappear(&ik, arg);   // at most 4 characters
+    CHECK(icalc(&ik) == 3 && !strcmp(g_ilog, "R c2:Ab"), "shown with the old text: '%s'", g_ilog);
     CHECK(icalc(&ik) == 1 && !strcmp(g_ilog, "R c2:Ab c4:L\xefnk E4:L\xefnk"), "the old text, the new one cut to the limit, enter: '%s'", g_ilog);
     IKB(void, (void *), "9DisappearEv")(&ik); g_ilog[0] = 0; CHECK(icalc(&ik) == 1 && icalc(&ik) == 1 && !strcmp(g_ilog, " H"), "hidden, told once: '%s'", g_ilog);
-    unsetenv("DM_KBD"); g_ilog[0] = 0; iappear(&ik, arg); CHECK(icalc(&ik) == 1 && !strcmp(g_ilog, " c2:Ab X"), "no text: cancel, no enter: '%s'", g_ilog);
+    unsetenv("DM_KBD"); g_ilog[0] = 0; iappear(&ik, arg); CHECK(icalc(&ik) == 3 && icalc(&ik) == 1 && !strcmp(g_ilog, " c2:Ab X"), "no text: cancel, no enter: '%s'", g_ilog);
     unsetenv("DM_KBD");
     printf("%s: %d/%d\n", fails ? "FAILED" : "all passed", checks - fails, checks);
     return fails != 0;

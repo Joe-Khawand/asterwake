@@ -68,12 +68,13 @@ final class Folders {
         boolean own = other != null && isPackOf(AppStorage.pack(a, new File(g.gameDir), g.titleId), g.titleId);
         if (GameFile.packStays(new File(pd, "pack.tsv").isFile(), other, own) || !own && !android.os.Environment.isExternalStorageManager() && !CopyPlan.inApp(AppStorage.root(a), g.packDir)) return g;   // there, or not to be told without access
         String picked = Prefs.folder(a, "pack_" + g.titleId);
-        if (picked != null && !new File(picked).exists()) pickedPack(a, g.titleId, null);   // a picked pack folder that is gone: the search below takes over
+        if (picked != null && !new File(picked).exists() && !AppStorage.away(a, new File(picked))) pickedPack(a, g.titleId, null);   // a picked pack folder that is gone: the search below takes over
         File found = packFor(a, new File(g.gameDir), g.titleId);
         String fix = GameFile.packFix(g.packDir, false, found != null && isPackOf(found, g.titleId) ? found.getPath() : null, AppStorage.pack(a, new File(g.gameDir), g.titleId).getPath());
         if (fix == null) return g;
         Logs.i("nxnative", g.titleId + ": the pack folder " + g.packDir + (own ? " is another app's (" + other + ")" : " is gone") + "; using " + fix);
         Game n = new Game(g.titleId, g.name, g.gameDir, fix, g.used);
+        if (!own && AppStorage.away(a, pd)) return n;   // its card is out: the list keeps the place, so the pack is the game's again when the card is back
         synchronized (Game.class) {
             List<Game> list = Game.load(a);
             int i = GameFile.index(list, g.gameDir);
@@ -129,10 +130,10 @@ final class Folders {
      */
     static File save(Context a, Game g) {
         if (g == null) return null;
-        String s = Prefs.folder(a, "save_" + g.titleId);
+        String id = g.titleId, s = Prefs.folder(a, "save_" + id);
         if (s != null) return new File(s);
-        File app = AppStorage.save(a, g.titleId), old = Prefs.oldSaveDefault(new File(g.gameDir), g.titleId);
-        return Prefs.migratedFrom(a, g.titleId) == null && SaveMigrate.needed(old, app) ? old : app;
+        File app = AppStorage.save(a, id), old = SaveMigrate.source(Prefs.oldSaveDefault(new File(g.gameDir), id), AppStorage.firstSave(a, id), app, Prefs.migratedFrom(a, id) != null);
+        return old == null ? app : old;
     }
 
     /**

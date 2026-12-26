@@ -69,6 +69,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             X(AmpereOpcodes.Ret, InstName.Ret, InstEmit.ARet, B, writesRd: false);
             X(AmpereOpcodes.Call, InstName.Cal, InstEmit.ACall, B, writesRd: false);
             X(0x948, InstName.Bar, InstEmit.AWarpSync, InstProps.None, writesRd: false);
+            X(0x348, InstName.Bar, InstEmit.AWarpSyncMask, InstProps.None, writesRd: false);
             // ERRBAR 0x9ab, which follows a MEMBAR, only orders error reporting. YIELD 0x946 (CuAssembler's sm_86 records: 0x...7946 is "YIELD ;") only lets the scheduler
             // run another of the warp's paths: Resident Evil 4's 21 compute shaders with it have it after MEMBAR; ERRBAR, before a branch.
             foreach (int op in new[] { 0x918, 0x91a, 0x945, 0x941, 0x942, 0x946, 0x9ab })
@@ -93,6 +94,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             InstEmit.RegisterAmpereTensor(X);
             InstEmit.RegisterAmpereHalfCompare(Alu);
             InstEmit.RegisterAmpereGeometry(Alu, X);
+            InstEmit.RegisterAmpereTtu(X);
             InstEmit.RegisterAmpereMesh(X);   // after the geometry stages' ISBERD (0x923), which it keeps outside task / mesh programs
         }
 
@@ -182,6 +184,17 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
         public static void ANop(EmitterContext context)
         {
+        }
+
+        // WARPSYNC with its thread mask in a register: the compiler puts one before a ray, which orders nothing the host does not. Where threads could hand each other words of shared
+        // memory it would have to be a barrier, and elsewhere it has not been seen: refused
+        public static void AWarpSyncMask(EmitterContext context)
+        {
+            if (context.Program.UsedFeatures.HasFlag(FeatureFlags.SharedMemory) ||
+                !context.Program.Any(function => function.Blocks.Any(block => block.OpCodes.Any(op => (op.RawOpCode & 0xfff) == 0x3d0))))
+            {
+                throw AFail(context, "WARPSYNC with its mask in a register, outside a program that traces rays");
+            }
         }
 
         // An unpredicated, full-mask WARPSYNC synchronizes the whole workgroup only
@@ -379,6 +392,15 @@ namespace Ryujinx.Graphics.Shader.Instructions
             if (offset >= sepSamplers && offset < ib)
             {
                 return (2, 0x568 + (offset - sepSamplers));
+            }
+
+            // Ray tracing structures come after the images and before a message row (control +0xb6, +0xb7; dmsh_build.py names the two counts only for a shader that has any): slot r's
+            // address at c[0] + 0x900 + 8 r (vka_drv_fill_stage). The image table's tail, where the other rows stay, has too little room for Star Wars Outlaws' 13
+            int accels = layout.Length > 9 ? ib + 8 * layout[8] : size;
+
+            if (offset >= accels && offset < accels + 8 * (layout.Length > 9 ? Math.Min(layout[9], 32) : 0))
+            {
+                return (0, 0x900 + (offset - accels));
             }
 
             if (offset >= ib && offset < size)

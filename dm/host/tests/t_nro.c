@@ -12,7 +12,7 @@ void hlecount_seal(void) {}
 void *hlecount_wrap(const char *kind, const char *name, void *fn) { (void)kind; (void)name; return fn; }
 static uint64_t missing;
 uint64_t resolve_import(module_t *m, const char *name) { (void)m; (void)name; return (uint64_t)&missing; }
-int hle_implements(const char *name) { (void)name; return 0; }
+int hle_implements(const char *name) { return !strcmp(name, "vkGetInstanceProcAddr"); }
 int svc_nro_deactivate(module_t *m) { m->loaded = 0; return 1; }   // no memory mappings in this fixture
 
 typedef struct {
@@ -53,7 +53,17 @@ static void load(int i) { assert(h_ro_LoadModule(&handles[i - 1], raw[i - 1], NU
 static void unload(int i) { h_ro_UnloadModule(&handles[i - 1]); assert(!g_mod[i].loaded); }
 
 void *dm_bigstack_caller(void *ra) { (void)ra; return images[0].slots; }   // the caller is in module 0
+static void manual_lookup_slot(void) {
+    static struct { Elf64_Sym sym[2]; char names[80]; void **slot; } im;
+    strcpy(im.names + 1, "_ZN2nn2ro6detail36g_pLookupGlobalManualFunctionPointerE");
+    im.sym[1] = (Elf64_Sym){.st_name = 1, .st_shndx = 1, .st_value = (uintptr_t)&im.slot - (uintptr_t)&im};
+    module_t m = {.base = (uint8_t *)&im, .size = sizeof im, .data_off = im.sym[1].st_value, .symtab = im.sym, .strtab = im.names, .nsym = 2};
+    build_symhash(&m); init_manual_lookup(&m);
+    assert(im.slot && !*im.slot); *im.slot = &im; void **was = im.slot; init_manual_lookup(&m); assert(im.slot == was && *was == &im);   // one slot for every module
+    im.slot = NULL; m.data_off = sizeof im; init_manual_lookup(&m); assert(!im.slot);   // not in the module's data: left alone
+}
 int main(void) {
+    manual_lookup_slot();
     FILE *manifest = tmpfile(); assert(manifest);
     fputs("# NRO manifest\n\nrefused 00 128\n", manifest);
     for (int i = 0; i < 1432; i++) fprintf(manifest, "nro%d 00 128\n", i);
@@ -78,6 +88,14 @@ int main(void) {
     assert(images[0].slots[2] == 0);
     uintptr_t p; assert(h_ro_LookupModuleSymbol(&p, &handles[0], "shared") == 0 && p == first);
     assert(h_ro_LoadModule(&handles[0], raw[0], NULL, 32, 1) != 0);
+
+    // A lookup by name at run time gives what an import is bound to: the host's replacement where it has one
+    assert(h_ro_LookupSymbol(&p, "shared") == 0 && p == second);
+    { static int ours; static const hle_force_ent ent = {.name = "shared", .fn = &ours}; static unsigned hits, idx[2] = {1, 1};
+      g_force = &ent; g_nforce = 1; g_force_hits = &hits; g_fidx = idx; g_fmask = 1; idx[(sym_hash("shared") + 1) & 1] = 0;
+      assert(h_ro_LookupSymbol(&p, "shared") == 0 && p == (uintptr_t)&ours && hits == 1);
+      g_force = NULL; g_nforce = 0; g_fmask = 0; g_fidx = NULL; }
+    assert(h_ro_LookupSymbol(&p, "vkGetInstanceProcAddr") == 0 && p == (uintptr_t)&missing && h_ro_LookupSymbol(&p, "absent") == RO_FAIL);
 
     unload(2);
     assert((uint64_t)guest_sym("shared") == first && images[0].slots[0] == first + 8);

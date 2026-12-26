@@ -561,7 +561,7 @@ int vka_pso_checkpoint(void) {
 void vka_gpl_line(char *out, size_t n);
 void vka_pso_async_line(char *out, size_t n);
 static int parts_line(char *out, size_t n);   // vka_parts.inc
-static void ca_wait(uint64_t key); static int ca_line(char *out, size_t n);   // vka_csahead.inc
+static int ca_wait(uint64_t key, int ms); static _Atomic int g_ca_busy; static int ca_line(char *out, size_t n);   // vka_csahead.inc
 void mtl_pso_line(char *out, size_t n) {
     if (!n) return;
     int k = snprintf(out, n, "%llu graphics + %llu compute pipelines (%llu failed, %llu compute (program, layout) pairs not made for shared memory, %llu on the frame path), %llu set layouts, %.0f ms creating", (unsigned long long)g_ngfx, (unsigned long long)g_ncs,
@@ -2962,7 +2962,7 @@ static int hc_one(unsigned i) {   // HC_*, -1 failed or deferred, -2 the hold st
             VLOG("compute retry %016llx index %u token %d private %d start", (unsigned long long)key, i, tok, g_hc_private);
         }
 #endif
-        r = g_hc_private ? hc_build(i) : vka_prepare_compute_pipeline(sh[5], &lay);
+        r = g_hc_private ? hc_build(i) : vka_prepare_compute_pipeline(sh[5], &lay, 0);
 #if DM_VK_HC_RETRY
         if (retry) {
             pthread_mutex_lock(&g_prep_mu);
@@ -3999,9 +3999,18 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
     ckey k; memset(&k, 0, sizeof k); k.cs = cs; k.layout = lay->layout; k.umask = umask; k.smask = smask;
     uint64_t h = fnv(&k, sizeof k, 1469598103934665603ull);
     int async = frame && !prewarm && cs_async_on(), wms = async ? VKA_ENV("DM_VK_CS_WAIT_MS", 5000) : 0;
-    if (!prewarm) ca_wait(cs->key);
+    int late = 0; gval *g = NULL;
+    if (!prewarm && !(umask | smask) && atomic_load(&g_ca_busy)) {   // (only the shader as it is gets fetched ahead)
+        pthread_mutex_lock(&g_mu); g = km_get(&g_cs, &k, h); int ready = g && !g->busy; pthread_mutex_unlock(&g_mu);
+        late = !ready && !ca_wait(cs->key, async ? wms : -1);   // (one that is there is used, whatever its fetch still does)
+    }
     pthread_mutex_lock(&g_mu);
-    gval *g = km_get(&g_cs, &k, h);
+    g = km_get(&g_cs, &k, h);
+    if (late && (!g || g->busy)) {   // the driver is still at its fetch after the whole wait: skipped, as one that is still being made
+        pthread_mutex_unlock(&g_mu);
+        atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); vka_pso_wait = 1;
+        return VK_NULL_HANDLE;
+    }
     if (g) {
         if (!prewarm) pw_used(g);
         if (g->busy && (prewarm || (async && !csw_wait(g, cs->key, wms)))) {   // (a frame dispatch: skipped when it is still not made after the wait)
@@ -4121,11 +4130,12 @@ VkPipeline vka_cs_pipeline_spare(vka_shader *cs, const vka_layout *lay) {
     }
 }
 // Import is a headless process. Only the driver's compiled cache survives it.
-int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay) {
+int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay, uint64_t umask) {
     if (VKA_ENV("DM_VK_SKIP_NDVE", 1) && vka_is_ndve_key(cs->key)) return 0;
+    if (umask && !vka_shader_img_ok(cs, umask, 0)) return 0;   // (cannot be retyped: play takes the program as it is)
     gval temporary = {0};
-    cs_build(&temporary, cs, lay, 0, 0, 1, 0);
-    if (!temporary.p) return -1;
+    cs_build(&temporary, cs, lay, umask, 0, 1, 0);
+    if (!temporary.p) return umask ? 0 : -1;
     vk.vkDestroyPipeline(V.dev, temporary.p, NULL);
     return 1;
 }
@@ -4133,7 +4143,7 @@ int vka_prepare_mesh_pipeline(uint64_t key, int form) {   // (private shaders: n
     struct vka_lyh *held; vka_shader *parent = vka_memu_parent_open(key, &held);
     if (!parent) return 0;
     vka_shader *cs = vka_memu_private_cs(parent, form), *sh[VKA_NSTAGE] = {[5] = cs}; vka_layout lay;
-    int made = cs && layout_slow(sh, 1, 0, &lay, 0) && vka_prepare_compute_pipeline(cs, &lay) > 0;
+    int made = cs && layout_slow(sh, 1, 0, &lay, 0) && vka_prepare_compute_pipeline(cs, &lay, 0) > 0;
     if (cs) vka_memu_free_cs(cs);
     vka_memu_parent_close(parent, held);
     return made;

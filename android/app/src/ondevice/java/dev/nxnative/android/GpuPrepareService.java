@@ -138,6 +138,7 @@ public final class GpuPrepareService extends Service {
         final Set<String> expected;
         final long start;
         long lastOutput;
+        private boolean fresh;   // something came that was not there when it began
         final Set<String> seen = new java.util.HashSet<>();
 
         /** expected null: whatever comes until none has for IDLE_MS, or the time limit */
@@ -160,6 +161,7 @@ public final class GpuPrepareService extends Service {
                 if (!seen.contains(name) && validOutput(new File(directory, name), name)) {
                     seen.add(name);
                     lastOutput = now;
+                    fresh = true;
                 }
             }
             if (expected != null && seen.containsAll(expected)) return new Result("Captured all " + expected.size() + " compiler outputs", "complete");
@@ -167,7 +169,8 @@ public final class GpuPrepareService extends Service {
             if (now - start >= MAX_MS) why = "time limit";
             else if (now - lastOutput >= IDLE_MS) why = "no new compiler output";
             else return null;
-            if (expected == null) return new Result("Captured " + seen.size() + " run-time compiler outputs (" + why + ")", "complete");
+            // whole only when this start brought something new and then nothing more; a game that stood still, or was still compiling at the time limit, is looked at again
+            if (expected == null) return new Result("Captured " + seen.size() + " run-time compiler outputs (" + why + ")", fresh && now - lastOutput >= IDLE_MS ? "complete" : "failed");
             long found = expected.stream().filter(seen::contains).count();
             return new Result("Shader capture stopped (" + why + "), found " + found + " of " + expected.size() + " required outputs", "failed");
         }

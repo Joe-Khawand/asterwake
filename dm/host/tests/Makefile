@@ -900,6 +900,12 @@ $(B)/t_android_spv_first_group: t_android_spv_first_group.c $(VKA)/vka_spvpatch.
 	$(CLANG) -O1 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_spv_first_group.c $(VKA)/vka_spvpatch.c
 	$@
 
+# Float textures a shader treats as whole numbers (vka_spv_intuse.inc), whose second version is made before play; needs a GLSL compiler
+run: $(B)/t_android_spv_intuse
+$(B)/t_android_spv_intuse: t_android_spv_intuse.c $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_intuse.inc $(VKA)/vka_spvpatch.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -I../.. -o $@ t_android_spv_intuse.c $(VKA)/vka_spvpatch.c
+	$@
+
 # Buffer textures read through 2D slots made texel buffers (vka_spv_rows.inc, DM_VK_TBUF_DIRECT); needs a GLSL compiler, spirv-val checks the results when it is there
 run: $(B)/t_android_spv_rows
 $(B)/t_android_spv_rows: t_android_spv_rows.c $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_rows.inc $(VKA)/vka_spvpatch.h | $(B)

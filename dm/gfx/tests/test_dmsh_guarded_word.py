@@ -1,4 +1,4 @@
-"""Only the zero-valued join may disappear from a guarded load."""
+"""A constant read through a handle is made without a branch, and its word dropped when it is past the handle's size."""
 import json
 from pathlib import Path
 import subprocess
@@ -41,43 +41,14 @@ class GuardedWord(unittest.TestCase):
                 spv.promote_locals(m)
                 result = self.validated(m)
                 entry = result.split('OpFunctionEnd')[0]
-                self.assertEqual(entry.count('OpPhi'), 1)
-                self.assertEqual(entry.count('OpBranchConditional'), 1)
-                if not dynamic:
-                    self.assertNotIn('OpShiftRightLogical %int', entry.split('OpBranchConditional')[0])
+                self.assertNotIn('OpPhi', entry)
+                self.assertNotIn('OpBranchConditional', entry)
                 for length in (0, 16, 32, 0x400000, 0x7ffff0):
                     for i in ((0, 4, 20, -4, 0x80000000, 0xffffffff, length-4-offset, length-offset) if dynamic else [0]):
                         addr = (i+offset) & 0xfffffffc
                         want = (contents(addr), [base+addr]) if addr < length else (0, [])
                         self.assertEqual(evaluate(original, base, length, i), want)
                         self.assertEqual(evaluate(result, base, length, i), want)
-
-    def test_reject_other_control_flow(self):
-        raw = self.translate('ldc', 16).data()
-        for case in ('earlier use', 'third store', 'volatile', 'nonzero', 'address used', 'other branch'):
-            with self.subTest(case=case):
-                m = spv.Module(raw)
-                i = next(i for i, x in enumerate(m.ins) if x[0] & 0xffff == spv.OP_STORE)
-                store = m.ins[i]
-                ptr = store[1]
-                ty = m.consts[store[2]][0]
-                if case == 'earlier use':
-                    m.ins.insert(i+1, [4 << 16 | spv.OP_LOAD, ty, m.new_id(), ptr])
-                elif case == 'third store':
-                    m.ins.insert(i+1, list(store))
-                elif case == 'volatile':
-                    store[:] = [4 << 16 | spv.OP_STORE, ptr, store[2], 1]
-                elif case == 'nonzero':
-                    store[2] = next(v for v, (t, words) in m.consts.items() if t == ty and words == [1])
-                elif case == 'address used':
-                    m.ins.insert(i+1, [4 << 16 | spv.OP_COPY_OBJECT, m.vars[ptr][0], m.new_id(), ptr])
-                else:
-                    branch = next(x for x in m.ins if x[0] & 0xffff == spv.OP_BRANCH_CONDITIONAL)
-                    branch[2], branch[3] = branch[3], branch[2]
-                self.validated(m)
-                spv.promote_locals(m)
-                self.assertIn(ptr, m.vars)
-                self.assertNotIn('OpPhi', self.validated(m).split('OpFunctionEnd')[0])
 
     def test_packed_offset(self):
         # Vary both address bits adjacent to the size and word offsets at the wrap point.
@@ -95,7 +66,7 @@ class GuardedWord(unittest.TestCase):
         m = self.translate('uldc', 12, size=5, pair=True)
         spv.promote_locals(m)
         asm = self.validated(m)
-        self.assertEqual(asm.split('OpFunctionEnd')[0].count('OpPhi'), 2)
+        self.assertNotIn('OpBranchConditional', asm.split('OpFunctionEnd')[0])
         self.assertEqual(evaluate(asm, base, 0), ((0, 0), []))
         self.assertEqual(evaluate(asm, base, 16), ((contents(12), 0), [base+12]))
         self.assertEqual(evaluate(asm, base, 32), ((contents(12), contents(16)), [base+12, base+16]))

@@ -573,6 +573,11 @@ static void test_older_layer(void) {
     CHECK(OLDER(64) && strstr(got, "v-aaaaaaaaaaaa/"), "this version's still has fewer, got %s", got);
     put_layer(root, DMSH_VK_CHAIN, 2, DMSH_VK_ABI, 4000);
     CHECK(!OLDER(64), "this version's has them all, got %s", got);
+    put_layer(root, "aaaaaaaaaaaa", 2, "674db0a4ff79", 1000); put_layer(root, "cccccccccccc", 0, "674db0a4ff79", 1000); put_layer(root, DMSH_VK_CHAIN, 0, DMSH_VK_ABI, 4000);
+    CHECK(!OLDER(64), "an ABI whose modules do something otherwise: %s", got);
+    put_layer(root, "aaaaaaaaaaaa", 2, "4e5aa1485a71", 1000);
+    CHECK(OLDER(64) && strstr(got, "v-aaaaaaaaaaaa/"), "an older ABI this host plays as its own, got %s", got);
+    CHECK(!OLDER(32), "and that one with other translator answers: %s", got);
     snprintf(cmd, sizeof cmd, "rm -r %s", root); if (system(cmd)) printf("%s stays\n", root);
 }
 

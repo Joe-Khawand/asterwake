@@ -34,12 +34,23 @@ final class CopyPlan {
         return p.startsWith(r);
     }
 
+    /**
+     * Whether nothing can be said about a listed folder now: its storage is not there (an SD card not mounted yet), or this app may not look (mayLook false: a shared folder without All
+     * files access). A choice that depends on what it holds waits for a later start (AppStorage.ownPack)
+     */
+    static boolean unseen(File dir, boolean mayLook) {
+        if (!mayLook) return true;
+        File at = dir.getAbsoluteFile();
+        while (at != null && !at.exists()) at = at.getParentFile();
+        return at == null || at.getPath().matches("/|/storage|/storage/emulated|/mnt|/mnt/media_rw");
+    }
+
     private static final java.util.regex.Pattern APP_FOLDER = java.util.regex.Pattern.compile(
             "(?i)^/(?:(?:sdcard|storage/(?:emulated/\\d+|self/primary|[^/]+)|data/media/\\d+)/Android/(?:data|obb)|data/(?:data|user(?:_de)?/\\d+))/([^/]+)");
 
     /** The other app whose own storage holds path, null when none does (this app's own, or a shared folder such as Download). own: this app's package. Such a folder is never written to */
     static String otherApp(String path, String own) {
-        java.util.regex.Matcher m = path == null ? null : APP_FOLDER.matcher(new File(path).getAbsolutePath());
+        java.util.regex.Matcher m = path == null ? null : APP_FOLDER.matcher(new File(path).toPath().toAbsolutePath().normalize().toString());   // (Download/../Android/data/x is x's too)
         return m != null && m.find() && !m.group(1).equals(own) ? m.group(1) : null;
     }
 

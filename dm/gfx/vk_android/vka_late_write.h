@@ -15,20 +15,20 @@ enum { LW_BLOCK = 256, LW_SEEN = 8192, LW_GPU_WORDS = 1 << 21, LW_MAX_BYTES = 64
 typedef struct lw_rec { struct lw_rec *next; uint64_t addr, key, frame, fence, ns, gate; uint32_t n; int st, binding, host; uint8_t data[]; } lw_rec;   // gate: the closed gate it was recorded behind (0: none)
 typedef int (*lw_read)(uint64_t addr, void *out, size_t n);
 typedef void (*lw_hit)(const lw_rec *r, uint32_t off, uint32_t was, uint32_t now, uint32_t words);   // off: the first changed word (bytes); words: how many changed
+static _Atomic uint64_t lw_gpu_map[LW_GPU_WORDS];   // apart from LW: beside its start values these 16 MB of zeros would lie in the file of every host library
 static struct {
     lw_rec *open;   // this submission's (under mu, with opened; seen and sub: recording thread only)
     uint64_t opened;   // the last gate that opened
     struct { uint64_t addr, sub; uint32_t n; } seen[LW_SEEN]; uint64_t sub;
     pthread_mutex_t mu; lw_rec *head, **tail;
-    _Atomic uint64_t gpu[LW_GPU_WORDS];
     _Atomic uint64_t held, ranges, bytes, dropped, changed, unread, filled, hosts, early;   // filled: ranges the game wrote before their gate opened; hosts, early: host copies behind a closed gate, those too old when it opened
 } LW = {.sub = 1, .mu = PTHREAD_MUTEX_INITIALIZER, .tail = &LW.head};
 
 static inline void lw_gpu(uint64_t addr, uint64_t n) {   // the GPU writes [addr, addr + n)
     if (!n) return;
-    for (uint64_t b = addr / LW_BLOCK, e = (addr + n - 1) / LW_BLOCK; b <= e; b++) atomic_fetch_or_explicit(&LW.gpu[b / 64 % LW_GPU_WORDS], 1ull << b % 64, memory_order_relaxed);
+    for (uint64_t b = addr / LW_BLOCK, e = (addr + n - 1) / LW_BLOCK; b <= e; b++) atomic_fetch_or_explicit(&lw_gpu_map[b / 64 % LW_GPU_WORDS], 1ull << b % 64, memory_order_relaxed);
 }
-static inline int lw_is_gpu(uint64_t addr) { uint64_t b = addr / LW_BLOCK; return atomic_load_explicit(&LW.gpu[b / 64 % LW_GPU_WORDS], memory_order_relaxed) >> b % 64 & 1; }
+static inline int lw_is_gpu(uint64_t addr) { uint64_t b = addr / LW_BLOCK; return atomic_load_explicit(&lw_gpu_map[b / 64 % LW_GPU_WORDS], memory_order_relaxed) >> b % 64 & 1; }
 static inline void lw_note(uint64_t addr, uint64_t size, uint32_t max, uint64_t key, int st, int binding, uint64_t frame, uint64_t ns, uint64_t gate, int host, lw_read rd) {
     uint32_t n = (uint32_t)(size && size < max ? size : max) & ~3u, i = (uint32_t)((addr ^ addr >> 13) / 16 % LW_SEEN);
     if (host && !gate) return;

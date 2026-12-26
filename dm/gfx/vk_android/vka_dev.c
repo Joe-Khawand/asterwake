@@ -272,6 +272,10 @@ static int init_once(void) {
     // on other drivers that and the gain are unmeasured
     int x_rate = vka_nvn2() && VKA_ENV("DM_VK_SHADING_RATE", pdr0.driverID == VK_DRIVER_ID_MESA_TURNIP) && has_ext(de, nde, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
     if (x_rate) dext[ndext++] = VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME;
+    // Ray tracing, NVN2 only and only when asked for: with it off, the device, the game's memory requirements and its shaders are what they were
+    int x_ray = vka_nvn2() && VKA_ENV("DM_VK_RAY", 0) && has_ext(de, nde, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && has_ext(de, nde, VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
+                has_ext(de, nde, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+    if (x_ray) { dext[ndext++] = VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME; dext[ndext++] = VK_KHR_RAY_QUERY_EXTENSION_NAME; dext[ndext++] = VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME; }
     V.conservative = x_cons;
     V.cons_under = pc.primitiveUnderestimation;
     V.cons_lines = pc.conservativePointAndLineRasterization;
@@ -398,6 +402,9 @@ static int init_once(void) {
     LINK(x_provoking, fprov)
     static VkPhysicalDeviceDepthClipControlFeaturesEXT fclip = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT};
     LINK(x_clip, fclip)
+    static VkPhysicalDeviceAccelerationStructureFeaturesKHR fas = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    static VkPhysicalDeviceRayQueryFeaturesKHR frq = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    LINK(x_ray, fas) LINK(x_ray, frq)
     LINK(x_image64, fimage64) LINK(x_code, fcode) LINK(merge, f8) LINK(x_vin, fvin) LINK(x_rob, frob) LINK(x_i8, fi8) LINK(x_div, fdiv) LINK(x_ph, fph) LINK(x_gpl, fgpl) LINK(x_mesh, fmesh) LINK(x_fault, ffault) LINK(x_cr, fcr) LINK(x_tba, ftba) LINK(x_cderiv, fcd)
     static VkPhysicalDeviceRepresentativeFragmentTestFeaturesNV frep = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_REPRESENTATIVE_FRAGMENT_TEST_FEATURES_NV};
     LINK(x_rep, frep)
@@ -478,6 +485,15 @@ static int init_once(void) {
     V.imageless = f12.imagelessFramebuffer;   // (enabled with the rest of f12)
     V.draw_count = f12.drawIndirectCount;
     V.minmax = f12.samplerFilterMinmax;   // (enabled with the rest of f12)
+    fas.accelerationStructureCaptureReplay = fas.accelerationStructureHostCommands = VK_FALSE;
+    V.ray = x_ray && fas.accelerationStructure && frq.rayQuery && f12.bufferDeviceAddress && f2.features.shaderInt64;
+    fas.accelerationStructureIndirectBuild = fas.descriptorBindingAccelerationStructureUpdateAfterBind = VK_FALSE;
+    fas.accelerationStructure = frq.rayQuery = V.ray;   // both or neither
+    if (V.ray) {
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR pas = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR}; VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pas};
+        vk.vkGetPhysicalDeviceProperties2(V.pd, &p2);
+        V.as_scratch_align = pas.minAccelerationStructureScratchOffsetAlignment ? pas.minAccelerationStructureScratchOffsetAlignment : 1;
+    }
     V.bda = f12.bufferDeviceAddress; V.uab = f12.descriptorBindingSampledImageUpdateAfterBind && f12.descriptorBindingPartiallyBound && f12.runtimeDescriptorArray;
     V.placed = placed && fmp.memoryMapPlaced; V.placed_range = placed && fmp.memoryMapRangePlaced; V.unmap_reserve = placed && fmp.memoryUnmapReserve;
     if (vka_guest_gl) ndext = gl_exts(&f2, dext, ndext);
@@ -1017,6 +1033,9 @@ void vka_tick_wait(uint64_t tick) {
 // answer has to be "done", unless the submission stands parked for the game's own event
 _Atomic uint64_t vka_recording_fence;   // the submission the replay records now, 0 none (vka_worker.c qs_run_cb)
 enum { LATE_MIN_NS = 250000000, LATE_STEP_NS = 100000000 };
+#ifndef LATE_MAX_NS
+#define LATE_MAX_NS 60000000000ull   // a replay that records one submission for longer stands still (each new one counts anew): the game gets its own answer and goes on, instead of waiting without end
+#endif
 static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   // how: VKA_WAIT_*, 0 = every fence up to it, opening nothing
     int one = how >= VKA_WAIT_SYNC;
     if (one ? vka_fence_ended(fence) : vka_done() >= fence) return 1;
@@ -1024,7 +1043,7 @@ static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   //
     if (how == VKA_WAIT_SYNC && VKA_ENV("DM_VK_GATE_SYNC_OPENS", 0)) how = VKA_WAIT_ACQ;
     int cw = how ? vka_worker_cpu_wait(fence, how) : 0;
     const uint64_t limit = timeout_ns > 3600000000000ull ? 3600000000000ull : timeout_ns; const int late = one && timeout_ns >= LATE_MIN_NS;
-    uint64_t left = limit, more = 0; int ok = 0;
+    uint64_t left = limit, more = 0, at = 0, still = 0; int ok = 0;   // at: the submission being recorded, still: how long it has been that one
     pthread_mutex_lock(&g_fmu);
     while (!ok && left) {
         uint64_t step = late && left > LATE_STEP_NS ? LATE_STEP_NS : left;
@@ -1032,7 +1051,9 @@ static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   //
         uint64_t ns = (uint64_t)dl.tv_nsec + step; dl.tv_sec += (time_t)(ns / 1000000000ull); dl.tv_nsec = (long)(ns % 1000000000ull);
         while (!(ok = one ? vka_fence_ended(fence) : g_done >= fence)) if (pthread_cond_timedwait(&g_fcv, &g_fmu, &dl)) { ok = one ? vka_fence_ended(fence) : g_done >= fence; break; }
         uint64_t rec = late ? atomic_load(&vka_recording_fence) : 0;
-        left -= step; if (rec && rec <= fence) { more += limit - left; left = limit; }
+        if (rec > at) { at = rec; still = 0; }
+        left -= step;   // (work the driver has is timed by the GPU alone, whatever older parked submission is being recorded)
+        if (!ok && rec && rec <= fence && still < LATE_MAX_NS && fence > g_sent && g_handed[fence % POST_RING] != fence && !vka_hung()) { more += limit - left; still += limit - left; left = limit; }
     }
     pthread_mutex_unlock(&g_fmu);
     if (more >= limit) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("the game's wait for fence %llu had %.1f s more than its %.1f s: the replay was still recording the work", (unsigned long long)fence, more / 1e9, limit / 1e9); }
