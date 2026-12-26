@@ -20,6 +20,7 @@ KINDS = {
     '_ZN2nn3ngc15ProfanityFilter19CheckProfanityWordsEPjjPPKcm': {3: 'P'},
     '_ZN2nn3ngc15ProfanityFilter19CheckProfanityWordsEPjjPPKDsm': {3: 'P'},
     'nvnCommandBufferSetRenderTargets': {2: 'A1', 3: 'A1'},
+    '_ZN2nn4diag27GetReadOnlyDataSectionRangeEPmS1_m': {0: 'Q', 1: 'Q', 2: 'P'},
     'nvnDeviceWalkDebugDatabase': {2: 'C'},
     'nvnDeviceInstallDebugCallback': {1: 'C'},
     'nvnCommandBufferSetMemoryCallback': {1: 'C'},
@@ -54,3 +55,5 @@ OBJECTS = {
 }
 
 STRUCT_RESULTS = {'os_stats': 24, 'os_format': 12, 'cv_pref': 24, 'chat_uid_t': 16}
+
+NAMES = {'_ZN2nn2vi15GetNativeWindowEPPvPKNS0_5LayerE': '_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE'}

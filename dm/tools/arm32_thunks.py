@@ -11,10 +11,10 @@ is argument n; C a function of the game's that the host calls back. A pointer to
 R a 64-bit struct, which AAPCS32 returns in memory, M<n> a struct of n words, the same.
 O<n> is an object that holds pointers or sizes, so that the host's 64-bit layout differs from the game's: the host gets a copy in its own layout that belongs to the game's address for
 good (OBJECTS, arm32_object() in arm32_bridge.c)."""
-import pathlib, re, sys
+import itertools, pathlib, re, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from gen_arm32_bridges import arm32_mangled_variants, classify_param, classify_ret, parse_params
+from gen_arm32_bridges import classify_param, classify_ret, parse_mangled_params, split_mangled_head_tail
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 HOST_TYPE = dict(i='uint32_t', s='int32_t', u='uint64_t', n='int64_t', l='uint64_t', f='float', d='double', P='void *', Z='void *', Q='void *', A='void *', C='void *', O='void *', H='uint64_t', X='uint64_t')
@@ -34,6 +34,8 @@ KINDS = {}
 OBJECTS = {}
 # Structs returned by value: the host's type, and its size in bytes
 STRUCT_RESULTS = {}
+# Names only 32-bit SDKs have, with the host function that serves them
+NAMES = {}
 # Hand-written in dm/host/arm32_custom.c as custom_<key>, by host name
 CUSTOM = {}
 exec((REPO / 'dm/tools/arm32_exceptions.py').read_text())
@@ -117,7 +119,7 @@ def host_kinds(kinds, params, name):
         if k in 'is' and '*' not in p: k = 'u' if WIDE.search(p) else 'n' if WIDE_SIGNED.search(p) else k
         elif re.fullmatch(r'void \*\*\s*\w+|uintptr_t \*\s*\w+', p): k = 'Q'
         elif re.fullmatch(r'ptrdiff_t \*\s*\w+', p): k = 'Z'
-        if p.replace('const ', '').split(' ')[0] in POINTER_TYPES: k = 'P'
+        if p.replace('const ', '').split(' ')[0] in POINTER_TYPES or re.fullmatch(r'uintptr_t \w+', p): k = 'P'
         o = re.fullmatch(r'(?:const )?(\w+) \*\s*\w+', p)
         if o and o[1] in OBJECTS: k = f'O{list(OBJECTS).index(o[1])}'
         out.append(KINDS.get(name, {}).get(i, k))
@@ -125,6 +127,51 @@ def host_kinds(kinds, params, name):
 
 
 def split_kinds(kinds): return re.findall(r'[A-Za-z]\d*', kinds)
+
+
+def long_letters(name):
+    """Where a mangled name says unsigned long or long (m, l). On the console's 64-bit side size_t and uint64_t are both m, int64_t is l."""
+    i, out = 2 if name.startswith('_Z') else len(name), []
+    while i < len(name):
+        c, rest = name[i], name[i:]
+        special = re.match(r'S(?:[0-9A-Z]*_|[tabsiod])|T\d*_|[CD]\d|D[snipaTtu]', rest)
+        if c.isdigit(): n = re.match(r'\d+', rest)[0]; i += len(n) + int(n)
+        elif special: i += len(special[0])
+        elif c == 'L' and rest[1].islower():   # a template's value: its type, the digits, E
+            if rest[1] in 'ml': out.append(i + 1)
+            i = name.index('E', i) + 1
+        else:
+            if c in 'ml': out.append(i)
+            i += 1
+    return out
+
+
+def variants(name, params, kinds):
+    """The names a 32-bit SDK can give this function, with the kinds that go with each: size_t is unsigned int there (j), uint64_t unsigned long long (y), int64_t long long (x).
+    Which of the first two an m stands for is not in the name, so every combination is made."""
+    letters = long_letters(name); wide = [i for i in letters if name[i] == 'm']
+    if not letters: return []
+    if len(wide) > 6: raise SystemExit(f'arm32_thunks: too many combinations for {name}')
+    head, tail = split_mangled_head_tail(name)
+    types = parse_mangled_params(tail) if tail else []
+    if ''.join(types) != tail: raise SystemExit(f'arm32_thunks: cannot read the parameters of {name}: {types}')
+    types = [] if types == ['v'] else types; result = head.endswith('EE')   # a template: its result type comes first
+    first = -1 if result else max(0, len(params) - len(types))   # more parameters than types: the object
+    starts = [len(head) + sum(map(len, types[:i])) for i in range(len(types))]
+    out = []
+    for choice in itertools.product('jy', repeat=len(wide)):
+        to = {**dict(zip(wide, choice)), **{i: 'x' for i in letters if name[i] == 'l'}}
+        ks, pointer = list(kinds), None
+        for i, (t, at) in enumerate(zip(types, starts)):
+            if not 0 <= i + first < len(params) or i + first in KINDS.get(name, {}): continue   # the host may leave the last ones out
+            p = params[i + first]
+            if ks[i + first] in ('P', 'Q') and (t == 'm' or 'uintptr_t' in p): continue   # an address
+            if t == 'm': ks[i + first] = 'u' if to[at] == 'j' else 'l'
+            elif t == 'l': ks[i + first] = 'l'
+            elif t in ('Pm', 'Rm'): pointer = to[at + 1]
+            if (t in ('Pm', 'Rm') or t[0] == 'S' and pointer and re.match(r'(size_t|uint64_t|unsigned long) \*', p)): ks[i + first] = 'Z' if pointer == 'j' else 'P'
+        out.append((''.join(to.get(i, c) for i, c in enumerate(name)), ks))
+    return out
 
 
 def macro_uses(text):
@@ -135,7 +182,9 @@ def macro_uses(text):
         for use in re.finditer(rf'(?m)^{m[1]}\(', flat):
             given = split_args(balanced(flat, use.end() - 1)); fixed = len(names) - 1 if names[-1] == '...' else len(names)
             values = {**dict(zip(names[:fixed], given)), '__VA_ARGS__': ', '.join(given[fixed:])}
-            yield re.sub(r'\bHLE_FORCE', '\nHLE_FORCE', re.sub(r'\b\w+\b', lambda w: values.get(w[0], w[0]), m[3]))
+            body = re.sub(r'(?<!#)#\s*(\w+)', lambda w: f'"{values.get(w[1], w[1])}"', m[3])
+            body = re.sub(r'\s*##\s*', '', re.sub(r'(?<![\w"])\w+(?![\w"])|(?<=##)\w+', lambda w: values.get(w[0], w[0]), body))
+            yield re.sub(r'\bHLE_FORCE', '\nHLE_FORCE', body)
 
 
 def problem(name, params, kinds):
@@ -160,8 +209,8 @@ def collect():
         params = [' '.join(p.split()) for p in params if p and p != 'void']
         force = int(kind.startswith('HLE_FORCE'))
         if kind == 'HLE_FORCE_ALIAS':
-            targets = [ret, *(v for v, _ in arm32_mangled_variants(ret, [], []))]
-            names = [name, *(v for v, _ in arm32_mangled_variants(name, [], []))]
+            targets, names = ([n, *(v for v, _ in variants(n, [], []))] for n in (ret, name))
+            if len(names) != len(targets): raise SystemExit(f'arm32_thunks: {name} and {ret} differ in their 64-bit parameters')
             for n, t in zip(names, targets): entries.setdefault(n, (t, None, 2))
             continue
         kinds = [classify_param(p, name, i) for i, p in enumerate(params)]
@@ -171,8 +220,11 @@ def collect():
         if custom: used.add(name)
         if not custom and '*' not in ret and ret not in POINTER_TYPES and ret not in STRUCT_RESULTS and not re.search(r'^void$', ret) and not VALUE.search(ret): unknown.append(f'{where}: {name}: a result type this file does not know: {ret}'); continue
         rk = result_kind(ret, name)
-        for n, ks in [(name, kinds), *arm32_mangled_variants(name, params, [k or 'i' for k in kinds])]:
-            entries.setdefault(n, (name, custom or f'{rk}_{host_kinds(ks, params, name)}', force))
+        ks = split_kinds(host_kinds([k or 'i' for k in kinds], params, name))
+        for n, k in variants(name, params, ks) or [(name, ks)]: entries.setdefault(n, (name, custom or f"{rk}_{''.join(k)}", force))
+    for n, host in NAMES.items():
+        if host in entries: entries.setdefault(n, entries[host])
+        else: unknown.append(f'NAMES: no {host}')
     stale = [k for k in (*LEFT, *CUSTOM, *KINDS) if k not in used]
     return entries, unknown, stale
 
