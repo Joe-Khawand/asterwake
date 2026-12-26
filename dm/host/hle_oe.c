@@ -683,19 +683,32 @@ static int lang_listed(const char *list, const char *code) {
 // The language a console gives a game: oe::GetDesiredLanguage returns one of the languages in the game's control data (its NACP), never the system's own when the game does not list it. A game
 // handed a language it has no data for is on its own: Ocarina of Time, given Thai (the table of its message archives has THth, its romfs has no Mals/THth), crashed in its opening reading a resource
 // that was not there (null object, main+0xa7ec18; issue #290; phone check of the link open). DM_LANGS, which the launcher reads from the game's control data, names what the game ships; a profile's `languages` wins (a .nup from elsewhere has no control data). The nearest
-// listed one wins: the same language's other variant (en-GB for en-US, fr-CA for fr, es-419 for es, pt-BR for pt, the other Chinese script), else en-US, else en-GB, else the first of the list.
+// listed one in the console's order for that language wins, else the first of the list.
 // No list: no limit.
 // The profile's list is `list`; the language in `code` is replaced when the list does not have it. Returns 1 when it was replaced
 static int dm_lang_limit(const char *list, char code[8]) {
     if (!*list || lang_listed(list, code)) return 0;
-    static const char *const near[][2] = {{"en-US", "en-GB"}, {"en-GB", "en-US"}, {"fr", "fr-CA"}, {"fr-CA", "fr"}, {"es", "es-419"}, {"es-419", "es"}, {"pt", "pt-BR"}, {"pt-BR", "pt"},
-                                           {"zh-Hans", "zh-Hant"}, {"zh-Hant", "zh-Hans"}};
-    const char *pick = NULL;
-    for (unsigned i = 0; i < sizeof near / sizeof *near && !pick; i++) if (!strcmp(code, near[i][0]) && lang_listed(list, near[i][1])) pick = near[i][1];
-    if (!pick && lang_listed(list, "en-US")) pick = "en-US";
-    if (!pick && lang_listed(list, "en-GB")) pick = "en-GB";
-    char first[8] = {0};
-    if (!pick) { size_t n = strcspn(list + strspn(list, " "), " "); memcpy(first, list + strspn(list, " "), n < 7 ? n : 7); pick = first; }
+    // The order for each language, the player's own first (ns' lists as yuzu worked them out, src/core/hle/service/ns/language.cpp, GPL-3.0-or-later; not checked on a console). A European gets British English
+    // before American; every other language comes before the first of the game's list. Brazilian Portuguese is only in its own list: elsewhere it is that first one
+    static const char *const order[] = {
+        "en-US en-GB es-419 fr-CA fr de es it nl pt ru ja zh-Hans zh-Hant ko pl th", "en-GB en-US fr de es it nl pt ru es-419 fr-CA ja zh-Hans zh-Hant ko pl th",
+        "ja en-US en-GB es-419 fr-CA fr de es it nl pt ru zh-Hans zh-Hant ko pl th", "fr fr-CA en-GB en-US de es it nl pt ru es-419 ja zh-Hans zh-Hant ko pl th",
+        "de en-GB en-US fr es it nl pt ru es-419 fr-CA ja zh-Hans zh-Hant ko pl th", "es-419 es en-US en-GB pt fr-CA fr it de nl ru ja zh-Hans zh-Hant ko pl th",
+        "es es-419 en-GB en-US fr de it nl pt ru fr-CA ja zh-Hans zh-Hant ko pl th", "it en-GB en-US fr de es nl pt ru es-419 fr-CA ja zh-Hans zh-Hant ko pl th",
+        "nl en-GB en-US fr de es it pt ru es-419 fr-CA ja zh-Hans zh-Hant ko pl th", "fr-CA fr en-US en-GB es-419 es de it nl pt ru ja zh-Hans zh-Hant ko pl th",
+        "pt pt-BR en-GB en-US fr de es it nl ru es-419 fr-CA ja zh-Hans zh-Hant ko pl th", "ru en-GB en-US fr de es it nl pt es-419 fr-CA ja zh-Hans zh-Hant ko pl th",
+        "ko en-US en-GB es-419 fr-CA fr de es it nl pt ru ja zh-Hans zh-Hant pl th", "zh-Hant zh-Hans en-US en-GB ja es-419 fr-CA fr de es it nl pt ru ko pl th",
+        "zh-Hans zh-Hant en-US en-GB ja es-419 fr-CA fr de es it nl pt ru ko pl th", "pt-BR pt es-419 en-US en-GB ja fr de es it nl fr-CA ru ko zh-Hans zh-Hant pl th",
+        "th en-US en-GB ja fr de es it nl fr-CA ru ko zh-Hans zh-Hant pl", "pl en-US en-GB ja fr de es it nl fr-CA ru ko zh-Hans zh-Hant th"};
+    char pick[8] = {0}; size_t own = strlen(code);
+    for (unsigned i = 0; i < sizeof order / sizeof *order && !*pick; i++) {
+        if (strncmp(order[i], code, own) || order[i][own] != ' ') continue;
+        for (const char *p = order[i]; *p && !*pick; p += strspn(p, " ")) {
+            size_t n = strcspn(p, " "); char c[8] = {0}; memcpy(c, p, n < 7 ? n : 7);
+            if (lang_listed(list, c)) memcpy(pick, c, 8);
+            p += n; }
+    }
+    if (!*pick) { const char *f = list + strspn(list, " "); size_t n = strcspn(f, " "); memcpy(pick, f, n < 7 ? n : 7); }
     memset(code, 0, 8); strncpy(code, pick, 7);
     return 1;
 }
