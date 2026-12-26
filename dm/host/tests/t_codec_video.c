@@ -32,11 +32,17 @@ void mav1_reset(mav1 *a) { (void)a; }
 int mav1_decode(mav1 *a, const uint8_t *data, size_t n, mav1_picture *out) { (void)a; (void)data; (void)n; (void)out; return 0; }
 const char *mav1_backend(const mav1 *a) { (void)a; return "none (test)"; }
 void mav1_set_time(mav1 *a, int64_t ts) { (void)a; (void)ts; }
-int mav1_async(const mav1 *a) { (void)a; return 0; }
+static int g_fp;   // 1: frame-parallel dav1d, whose packets give no picture and two in turn; 2: every picture so far at the end of the stream
+int mav1_async(const mav1 *a) { (void)a; return g_fp; }
 void mav1_note_slow(mav1 *a) { (void)a; }
 int mav1_key_switch(mav1 *a, const uint8_t *d, size_t n) { (void)a; (void)d; (void)n; return 0; }
-int mav1_send(mav1 *a, const uint8_t *data, size_t n, int64_t ts, mav1_emit emit, void *ctx) { (void)a; (void)data; (void)n; (void)ts; (void)emit; (void)ctx; return 0; }
-int mav1_flush(mav1 *a, mav1_emit emit, void *ctx) { (void)a; (void)emit; (void)ctx; return 0; }
+static int64_t g_fly[8]; static int g_nfly;
+int mav1_flush(mav1 *a, mav1_emit emit, void *ctx) {
+    static uint8_t px[16 * 16]; mav1_picture p = {.y = px, .uv = px, .ystride = 16, .uvstride = 16, .w = 16, .h = 16, .matrix = 1}; int n = g_nfly; (void)a;
+    for (int i = 0; i < n; i++) emit(ctx, &p, g_fly[i]);
+    g_nfly = 0; return n;
+}
+int mav1_send(mav1 *a, const uint8_t *data, size_t n, int64_t ts, mav1_emit emit, void *ctx) { (void)data; (void)n; g_fly[g_nfly++] = ts; return g_nfly == (g_fp == 1 ? 2 : 8) ? mav1_flush(a, emit, ctx) : 0; }
 
 static const uint8_t vp8[] = {
     0xf0,0x02,0x00,0x9d,0x01,0x2a,0x10,0x00,0x10,0x00,0x00,0x47,0x08,0x85,0x85,0x88,
@@ -373,6 +379,21 @@ int main(void) {
     }
     {   _Alignas(16) uint8_t da[0x400]; memset(da, 0xab, sizeof da);   // AV1: a host decoder (VideoToolbox or dav1d; the stand-ins here), freed with it
         assert(!h_cv_av1init2(da, 0x10000, 16, 16, 1, 1, 3) && cv_of(da) && cv_of(da)->codec == CV_AV1 && !h_cv_av1fin(da) && !cv_of(da) && !g_av1_live); }
+    for (g_fp = 1; g_fp <= 2; g_fp++) {   // frame-parallel dav1d while the player takes nothing (Ocarina loading behind its title film): however many pictures a packet brings, none is lost
+        _Alignas(16) static uint8_t df[0x400], pf[0x40], mf[16 * 16 * 4]; memset(df, 0, sizeof df); g_nfly = 0;
+        assert(!h_cv_poolsize(&size, &align, &pref, 1) && !h_cv_pool(pf, mf, size, &pref, 1, 0));
+        assert(!h_cv_av1init2(df, 0x10000, 16, 16, 1, 1, 3) && cv_of(df)->th_ok && !h_cv_av1reg(df, 0, pf, 0) && !h_cv_av1acq(&idx, &sync, df));
+        for (int i = 0; i < 40; i++) { assert(!h_cv_av1submit(&id, df, vp9, sizeof vp9, 100 + i, i == 39)); if (i % 3 == 0) usleep(2000); }
+        usleep(50000);
+        for (int i = 0; i < 40; i++) {
+            h_cv_av1rel(df, 0, sync); assert(!h_cv_av1acq(&idx, &sync, df));
+            for (int k = 0; k < 2000 && !h_gs_trywait(&sync); k++) usleep(1000);
+            assert(h_gs_trywait(&sync) && !h_cv_av1props(&w, &h, &cw, &ch, &ts, &eos, df, 0));
+            if (ts != 100 + i || eos != (i == 39)) { printf("picture %d of a stalled film (%d): time %lld, last %d\n", i, g_fp, (long long)ts, eos); return 1; }
+        }
+        assert(!h_cv_av1fin(df)); h_cv_poolfin(pf);
+    }
+    g_fp = 0;
     printf("t_codec_video: all passed\n");
     return 0;
 }
