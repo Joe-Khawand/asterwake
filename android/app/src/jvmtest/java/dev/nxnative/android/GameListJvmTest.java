@@ -428,6 +428,7 @@ public final class GameListJvmTest {
         generated(repo, new File(run, "switch"), python, "0100000000CA0000");
         generated(repo, new File(run, "switch2"), python, "0400000000CA0000");
         program1(new File(run, "program1"));
+        hosts(new File(run, "hosts"));
         System.out.println("ok " + n);
     }
 
@@ -466,6 +467,37 @@ public final class GameListJvmTest {
         String none = DumpLayout.find(plain, false, 1).error;
         check(none != null && none.contains("no program 1"), "a dump without program 1: " + none);
         check(DumpLayout.programs(plain).isEmpty(), "a game of one program");
+        Profile.registry = null;
+    }
+
+    /** Which host a game with a profile gets: its own for the versions the profile lists, the generic one for any other, unless a pack of its own host is on the device */
+    static void hosts(File run) throws Exception {
+        Profile.registry = new File(run, "registry");
+        byte[] meta = npdm(FIX2);
+        meta[0xc] = 1;   // AArch64
+        File listed = new File(run, "listed"), newer = new File(run, "newer");
+        version(new File(listed, "base"), FIX2, 11, true); write(new File(listed, "base/exefs/main.npdm"), meta);
+        version(new File(newer, "updates/917504"), FIX2, 12, true); write(new File(newer, "updates/917504/exefs/main.npdm"), meta);
+        DumpLayout.Found f = DumpLayout.find(listed);
+        check(f.error == null && Profile.curated(FIX2) != null, "a listed version keeps its profile: " + f.error);
+        Profile.owned = id -> id.equals(FIX2);
+        f = DumpLayout.find(newer);
+        check(f.otherBuild && Profile.curated(FIX2) != null, "a pack of the game's own host stays playable: another version is still asked about");
+        Profile.owned = id -> false;
+        f = DumpLayout.find(newer);
+        check(f.error == null && !f.otherBuild && f.version == 917504 && f.profile.generated && Profile.of(FIX2).generated, "a version the profile doesn't list is prepared without it: " + f.error);
+        check(DumpLayout.find(listed).profile.generated, "and the game stays there");
+        // the choice at the start of a process: a Switch 2 Edition's program always, a game registered without a profile before the app had one, no other
+        String p1 = "0400000000CA0001";
+        Profile.owned = id -> id.equals(p1);
+        Profile.chooseHosts();
+        check(Profile.curated(p1) != null, "an Edition's pack made on a computer keeps its host");
+        Profile.owned = id -> false;
+        write(new File(Profile.registry, FIX3 + "/title"), "Fixture Three");
+        Profile.chooseHosts();
+        check(Profile.curated(p1) == null && Profile.otherPrograms("0100000000CA0000").isEmpty(), "an Edition's program runs without its profile");
+        check(Profile.curated(FIX3) == null && Profile.of(FIX3).generated, "a game prepared without a profile stays so when an app brings one");
+        check(Profile.curated(FIX_TID) != null && Profile.curated("040074A01BF12000") != null, "every other game keeps its profile");
         Profile.registry = null;
     }
 
