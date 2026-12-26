@@ -1026,7 +1026,11 @@ final class Job {
         return p == null ? null : new File(p);
     }
 
+    /** An unfinished job whose place another game's takes leaves a receipt: Home puts its game into the list (Ondevice collectCompleted), where it can go on */
     static void remember(Context c, File jobFile) {
+        File left = remembered(c);
+        if (jobFile != null && left != null && !left.equals(jobFile) && unfinished(left)) try { receipt(c, read(left)); }
+            catch (IOException e) { android.util.Log.w("nxpack", "no receipt of " + left + ": " + e.getMessage()); }
         Prefs.open(c, "ondevice").edit().putString("job", jobFile == null ? null : jobFile.getPath()).commit();
     }
 
@@ -1034,7 +1038,10 @@ final class Job {
 
     /** Keep the finished pack discoverable when the next job takes over before Home sees it. */
     static void rememberCompleted(Context c, Job job) {
-        if (!("done".equals(job.state()) || job.gpuPhase()) || job.apkChanged() || !job.publishedPack()) return;
+        if (("done".equals(job.state()) || job.gpuPhase()) && !job.apkChanged() && job.publishedPack()) receipt(c, job);
+    }
+
+    private static void receipt(Context c, Job job) {
         String entry = job.created() + "\n" + job.file.getPath();
         byte[] bytes = entry.getBytes(StandardCharsets.UTF_8);
         android.util.AtomicFile receipt = new android.util.AtomicFile(
@@ -1046,7 +1053,7 @@ final class Job {
             receipt.finishWrite(out);
         } catch (IOException e) {
             receipt.failWrite(out);
-            android.util.Log.e("nxpack", "Could not record finished Prepare", e);
+            android.util.Log.e("nxpack", "Could not record a Prepare for Home", e);
         }
     }
 

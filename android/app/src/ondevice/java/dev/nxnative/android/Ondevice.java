@@ -1167,7 +1167,8 @@ final class Ondevice {
                 try {
                     Job done = Job.readCompleted(receipt);
                     if (done == null && Job.completedAway(a, receipt)) continue;   // its card is out: asked again
-                    if (done != null && (ready(done) || playable(done)) && !addedKey(done).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(done);
+                    if (done != null && (ready(done) || playable(done))) { if (!addedKey(done).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(done); }
+                    else if (done != null && Job.unfinished(done.file)) keepCard(done);
                     java.nio.file.Files.deleteIfExists(receipt.toPath());
                 } catch (IOException e) {
                     android.util.Log.w("nxpack", "Could not read finished Prepare", e);
@@ -1418,12 +1419,7 @@ final class Ondevice {
             Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
             if (j.program() > 0) {   // program n's pack: no card of its own (it would replace the game's card, the same dump: GameList); the game's card plays it (Edition.forPlay)
                 Game c = listedGame(j);
-                if (c == null && Edition.isPack(j.dump(), j.pack())) try {   // a new file whose Switch 2 Edition was prepared first: the card is the game's, with the Switch version's own pack or the place for it
-                    String app = Pack.titleIdOf(j.dump()), name = DumpLayout.title(j.dump());
-                    File own = Folders.packFor(a, j.dump(), app);
-                    c = Game.put(a, new Game(app, name == null ? j.name() : name, j.dump().getPath(), (own != null ? own : AppStorage.pack(a, j.dump(), app)).getPath()));
-                    a.refresh();
-                } catch (IOException e) { android.util.Log.w("nxpack", "no card for " + j.dump(), e); }
+                if (c == null && Edition.isPack(j.dump(), j.pack())) c = editionCard(j);
                 if (c != null && Edition.offered(c)) android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, Edition.name(c)), android.widget.Toast.LENGTH_LONG).show();
                 return;
             }
@@ -1440,6 +1436,25 @@ final class Ondevice {
             Profile prof = Profile.of(j.titleId());
             android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, g.name) + (!j.codeOnly() ? "" : ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(a, j.titleId())) ? Tx.s(R.string.prepare_it_builds_shaders_while_you) : Tx.s(R.string.prepare_it_plays_on_its_older_shaders)) + (miss[0] > 0 && prof != null ? " " + PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort()) : ""),
                     android.widget.Toast.LENGTH_LONG).show();
+        }
+
+        /** A new file whose Switch 2 Edition is prepared first: the card is the game's, with the Switch version's own pack or the place for it */
+        private Game editionCard(Job j) {
+            try {
+                String app = Pack.titleIdOf(j.dump()), name = DumpLayout.title(j.dump());
+                File own = Folders.packFor(a, j.dump(), app);
+                Game c = Game.put(a, new Game(app, name == null ? j.name() : name, j.dump().getPath(), (own != null ? own : AppStorage.pack(a, j.dump(), app)).getPath()));
+                a.refresh();
+                return c;
+            } catch (IOException e) { android.util.Log.w("nxpack", "no card for " + j.dump(), e); return null; }
+        }
+
+        /** An unfinished preparation whose place another game took: its game stays on Home, to go on from there (MainActivity.stoppedJob), and keeps the host it began with (AppStorage.ownPack) */
+        private void keepCard(Job j) {
+            for (Game g : Game.load(a)) if (g.titleId.equals(j.titleId()) || GameList.samePath(g.gameDir, j.dump().getPath())) return;
+            if (j.program() > 0) { editionCard(j); return; }
+            Game.put(a, game(j));
+            a.refresh();
         }
 
         /** A finished job from before an app update, whose game plays on its older shaders until they are made anew (Game.ready) */
