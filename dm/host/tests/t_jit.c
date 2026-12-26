@@ -34,16 +34,17 @@ static uint64_t p_generate(int *ret, jit_range *code, jit_range *data, jit_confi
     for (size_t i = req_size; i < 32; i++) assert(!r[i]);   // padded with zeros
     uint32_t *at = (uint32_t *)(c->sys_rx.offset + code_in->offset);
     if (cmd == 9) { *ret = 5; return 0; }
+    static int inside; assert(!inside++);   // plugins keep data of their own: never two calls at once, whatever the environment
     if (cmd == 3) {   // a game's start: far more code than one block, calling into the game (Super Mario 64 asks for 14 MB)
         size_t n = code_in->size / 4; uint64_t f = *(const uint64_t *)in;
         for (size_t i = 0; i < n; i++) at[i] = 0xd503201f;
         const uint32_t tail[] = {0xa9bf7bfd, 0xd2800010 | (uint32_t)(f & 0xffff) << 5, 0xf2a00010 | (uint32_t)(f >> 16 & 0xffff) << 5, 0xf2c00010 | (uint32_t)(f >> 32 & 0xffff) << 5,
                                  0xf2e00010 | (uint32_t)(f >> 48) << 5, 0xd63f0200, 0xa8c17bfd, RET};   // stp x29, x30; mov x16, f; blr x16; ldp x29, x30; ret
-        memcpy(at + n - 8, tail, sizeof tail); *code = *code_in; *ret = 0; return 0;
+        memcpy(at + n - 8, tail, sizeof tail); *code = *code_in; *ret = 0; inside--; return 0;
     }
     at[0] = 0x52800000 | (uint32_t)*(const uint16_t *)req << 5; at[1] = RET;
     *(uint32_t *)(c->sys_ro.offset + data_in->offset) = 42;
-    *code = (jit_range){code_in->offset, 8}; *data = (jit_range){data_in->offset, 4}; *ret = 0; return 0;
+    *code = (jit_range){code_in->offset, 8}; *data = (jit_range){data_in->offset, 4}; *ret = 0; inside--; return 0;
 }
 
 static int game_function(int a) { return a + 1; }
@@ -117,7 +118,7 @@ int main(void) {
         // A second environment while the first is in use: the plugin's data stays as it is, and each has its own memory
         uint8_t *work2; assert(!posix_memalign((void **)&work2, MB2, WORK));
         void *h2 = NULL; plugin.value = 9; steps = 0;
-        assert(h_jit_Create(&h2, config, info, work2, WORK) == 0 && h2 != h && plugin.value == 9 && steps == 4);   // all but _init
+        assert(h_jit_Create(&h2, config, info, work2, WORK) == 0 && h2 != h && plugin.value == 9 && steps == 2 && order[0] == 2 && order[1] == 5);   // its version and its own memory; what sets up the image ran already
         jit_info where2 = h_jit_Info(h2); assert(where2.rx != where.rx && where2.ro != where.ro);
         worker w[2] = {{h, where, 1}, {h, where, 2}}; pthread_t t[2];
         for (int i = 0; i < 2; i++) assert(!pthread_create(&t[i], NULL, work_thread, &w[i]));
