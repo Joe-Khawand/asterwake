@@ -850,6 +850,7 @@ static uint64_t nvn_pool_fin(void) { return fin; }
 static uint8_t mem[65536] __attribute__((aligned(16384)));
 static uint8_t placed[16];   // one per physical page
 static int asks;
+#define pool_need_soon(p, addr, n, why) mtl_pool_need(addr, n, why)
 #define vka_pool_need_virtual mtl_pool_need
 static void mtl_pool_need(const void *p, uint64_t n, const char *why) {
     if ((const uint8_t *)p < mem || (const uint8_t *)p >= mem + sizeof mem) return;   // a virtual address: no pool there

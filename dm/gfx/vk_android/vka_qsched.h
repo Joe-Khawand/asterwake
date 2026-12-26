@@ -42,6 +42,7 @@ typedef struct { const uint8_t *rec; uint64_t fence; } qs_wsnap;   // a WAIT_SYN
 
 typedef struct qs_sub {
     struct qs_sub *next;
+    uint64_t place;                                       // the pools asked for before it, placed before its replay (vka_place_wait)
     uint64_t serial, fence, frame, seq; int origin_ll;   // fence 0: a queue-level wait (wait_fence) or a present (job), no commands
     const uint8_t **h; int nh;                            // the command handles (owned: freed with the submission)
     void *stg;                                            // its uploads' sources at the submit (vka_worker.c stg_*; freed there once it is replayed whole)

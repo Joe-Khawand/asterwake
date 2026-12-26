@@ -494,6 +494,13 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Check:** Mario Kart World 1.8.0 on the phone (m21 → m22, `DM_VK_SPARSE_DENSE_MB=32`): placed pools 4,641 → 558 MiB, Vulkan memory 6,371 → 2,320 MiB, PSS 5.8 → 2.7 GB at the first frames; the first frame came at 14 s instead of 16 s. Open: placing a large pool takes about 0.7 ms a MiB on the thread that first asks (a 2 GiB pool 1.5 s), and the tracked textures of a pool upload again after its placement. A buffer, a linear texture or a texture address in a large pool placed all of it: resolved for pools of 1 GiB and more ([Large pools placed whole for one buffer in them](#large-pools-placed-whole-for-one-buffer-in-them-android)).
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) 1.8.0: stopped by the run script's memory stop 2 s after its first frames.
 
+### Pools placed beside the game (Android)
+
+- **Symptom:** a stop of 50 to 100 ms in play when a game makes new memory pools, `pool placement` in its `[longframe]` line, 0 pipelines. Sparking! Zero on Dev 828: 15 pools of 55 MiB in all, 16 to 22 ms, 14 stops in about 40 minutes of stage changes; EVERSPACE on 827: pools of 100 MiB, about 50 ms each, up to 167 ms in one frame.
+- **Cause:** the pool was placed on the thread that took its address: allocation, copy and maps, about 0.9 ms a pool.
+- **Fix:** `DM_VK_PLACE_SOON=1` (off until a run on a device compared it): the address is the guest's own, so the game gets it at once and vk-place places the pool. A submission carries the number of pools asked for before it, and its replay waits for those (`vka_place_wait`); `mtl_addr`, the game side's lookup, waits for the ones over its range. Pools placed by parts, virtual pools, ranges over several pools and ranges still being given back stay with the asking thread: a give-back may wait for a submission the replay has parked, and the replay must not wait for that.
+- **Check:** `t_android_placesoon.c` (the queue under the thread sanitizer), and the drawing test with the switch on.
+
 ### Large pools placed whole for one buffer in them (Android)
 
 - **Symptom:** on the phone, the low-memory killer ends a game before its first frame; `[vk] memory pool <addr>+<size> placed when the GPU was given <addr>` names a pool of several GiB, and `placed memory: … MiB faulted in so far` jumps by its size.

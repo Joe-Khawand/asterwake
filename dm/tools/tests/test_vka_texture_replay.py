@@ -73,7 +73,9 @@ static uint64_t vka_fp_host(void *unused) { return 0; }
 #define vka_fp_back(f) ((void)0)
 static void vka_rp_sub_begin(void) { assert(vka_fence_last() == 1); }
 static uint64_t vka_rp_sub_commit(uint64_t f) { assert(!f); return vka_fence_next(); }
-typedef struct { int kind, nh, origin_ll; uint64_t serial, frame, fence; const uint8_t **h; } job_t;
+typedef struct { int kind, nh, origin_ll; uint64_t serial, frame, fence, place; const uint8_t **h; } job_t;
+#define vka_place_seq() 0
+#define vka_place_wait(n) ((void)0)
 static job_t g_cur;
 static int g_pend_serial, g_pend_origin;
 enum { J_SUB };
