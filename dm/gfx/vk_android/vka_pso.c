@@ -1571,6 +1571,10 @@ static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
     fk->disabled_samples = k->disabled_samples;
 }
 static _Thread_local uint32_t t_part_raw[2];   // the unpacked bytes of the parts this thread's last parts_load took from the store
+// Why a draw's shader parts were not there and the background thread got its pipeline: the frame's loading time was used up, no part of this state is stored, it is damaged, of another
+// state or just being made, or the driver's cache-only try was slow (DRV_PROBE_NS), so the store was not asked. Only the second is a hole in the preparation
+enum { LATE_TIME, LATE_ABSENT, LATE_OTHER, LATE_PROBE, LATE_N };
+static _Atomic uint32_t g_late[LATE_N];
 static int parts_on(void); static uint64_t parts_bytes(void); static void parts_freed(uint64_t raw); static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame);   // the shader parts made before play (vka_parts.inc)
 static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gkey *k); static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G);
 enum { PT_STARTS = 32 };   // places the pixel shader's descriptors may start at (pad_units / VKA_PAD_UNITS), more than any game's
@@ -3653,9 +3657,12 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
             // shader (Turnip on the Adreno 740: 0.02 ms, 0.19 at most, the tries 0.05 ms each), so the draw is made now instead of left out. About half of the pipelines
             // queued here were such joins (1,104 of 41 device logs: 53 % ready within 7 ms of the miss). A driver that compiles before it answers a cache-only try shows it
             // in the try above (DRV_PROBE_NS): there only parts made this run are used
+            // Turnip answers before it compiles (tu_pipeline.cc: VK_PIPELINE_COMPILE_REQUIRED), so there a slow try is only this thread waiting for a core
             enum { DRV_PROBE_NS = 2000000 };
             if (!p && !P->generated && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative && VKA_ENV("DM_VK_PSO_JOIN", 1)) {
-                gpl_parts G; VkPipeline part[2]; uint32_t np = 0; gpl_keys(P, k, &G); ready = dns < DRV_PROBE_NS ? gpl_shader_parts(P, &G, part, &np, PART_CACHED) || parts_load(P, k, &G, 1) : gpl_ready(&G);
+                gpl_parts G; VkPipeline part[2]; uint32_t np = 0; gpl_keys(P, k, &G); const int quick = V.driver_id == VK_DRIVER_ID_MESA_TURNIP || dns < DRV_PROBE_NS;
+                ready = quick ? gpl_shader_parts(P, &G, part, &np, PART_CACHED) || parts_load(P, k, &G, 1) : gpl_ready(&G);
+                if (!ready && !quick) atomic_fetch_add(&g_late[LATE_PROBE], 1);
             }
         }
         if (ready) gfx_build(g, len, sh, lay, k, 0, 2, t_make);   // (published before it returns: never skipped. P still holds the shaders' modules, so they are not made a second time)

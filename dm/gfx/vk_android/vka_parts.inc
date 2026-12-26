@@ -213,18 +213,18 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     for (int i = more; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {   // (depth only: no pixel shader, its part is the driver's own empty one)
         const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i)) : 0;
         if (slot && g_pt[slot - 1].len) { r[i] = &g_pt[slot - 1]; n++; }
-        else if (frame) return 0;   // (one part must be compiled: the background thread takes the other from here)
+        else if (frame) { atomic_fetch_add(&g_late[LATE_ABSENT], 1); return 0; }   // (one part must be compiled: the background thread takes the other from here)
     }
     if (!n && (have == 3 || more || P->sh[1] || !(have & 1))) return have == 3;   // (3: another thread made both since the caller asked)
     uint64_t t0 = now_ns();
-    if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > (uint64_t)VKA_ENV("DM_VK_PARTS_FRAME_MS", 8) * 1000000) return 0; }
+    if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > (uint64_t)VKA_ENV("DM_VK_PARTS_FRAME_MS", 8) * 1000000) { atomic_fetch_add(&g_late[LATE_TIME], 1); return 0; } }
     int ok = 0, bad = 0;
     for (int i = 0; i < 2; i++) if (r[i]) { if ((t_part_pc[i] = pt_cache(r[i]))) t_part_raw[i] = r[i]->raw; else bad = 1; }
     if (!(frame && bad)) { VkPipeline part[2]; uint32_t np = 0; ok = gpl_shader_parts(P, G, part, &np, PART_CACHED); }
     for (int i = 0; i < 2; i++) { if (t_part_pc[i]) vk.vkDestroyPipelineCache(V.dev, t_part_pc[i], NULL); t_part_pc[i] = VK_NULL_HANDLE; }
     atomic_fetch_add(ok || (more && gpl_made(G) & 2) ? &g_pt_loads : bad ? &g_pt_bad : &g_pt_other, 1);
     uint64_t ns = now_ns() - t0, m = atomic_load(&g_pt_max);
-    if (frame) spent += ns;
+    if (frame) { spent += ns; if (!ok) atomic_fetch_add(&g_late[LATE_OTHER], 1); }
     atomic_fetch_add(&g_pt_ns, ns);
     while (ns > m && !atomic_compare_exchange_weak(&g_pt_max, &m, ns)) {}
     return ok;
@@ -250,8 +250,9 @@ static uint64_t parts_bytes(void) { return atomic_load(&g_pt_raw); }   // loaded
 static void parts_freed(uint64_t raw) { atomic_fetch_sub(&g_pt_raw, raw); }
 static int parts_line(char *out, size_t n) {
     uint64_t l = atomic_load(&g_pt_loads), o = atomic_load(&g_pt_other), b = atomic_load(&g_pt_bad), all = l + o + b;
-    return all ? snprintf(out, n, ", shader parts store (DM_VK_PARTS): %llu loaded, %llu of another state, %llu damaged, %.2f ms each (%.2f of it read and unpacked), longest %.2f, %u not prepared", (unsigned long long)l, (unsigned long long)o,
-                          (unsigned long long)b, atomic_load(&g_pt_ns) / 1e6 / all, atomic_load(&g_pt_read_ns) / 1e6 / all, atomic_load(&g_pt_max) / 1e6, atomic_load(&g_pt_absent)) : 0;
+    return all ? snprintf(out, n, ", shader parts store (DM_VK_PARTS): %llu loaded, %llu of another state, %llu damaged, %.2f ms each (%.2f of it read and unpacked), longest %.2f, %u not prepared; draws left to the background: %u over the frame's loading time, %u not stored, %u of another state, damaged or being made, %u after a slow try", (unsigned long long)l, (unsigned long long)o,
+                          (unsigned long long)b, atomic_load(&g_pt_ns) / 1e6 / all, atomic_load(&g_pt_read_ns) / 1e6 / all, atomic_load(&g_pt_max) / 1e6, atomic_load(&g_pt_absent),
+                          atomic_load(&g_late[LATE_TIME]), atomic_load(&g_late[LATE_ABSENT]), atomic_load(&g_late[LATE_OTHER]), atomic_load(&g_late[LATE_PROBE])) : 0;
 }
 
 // ---- The pass ----
