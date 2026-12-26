@@ -558,7 +558,8 @@ class Home {
         static Map<String,String> read(Context c) { return run; }
     }
     static class ComputeProgress {
-        static ComputeProgress v2=new ComputeProgress(); int done=50,total=100;
+        static ComputeProgress v2=new ComputeProgress(); int done=50,total=100,skipped;
+        boolean finished() { return done == total; }
         static ComputeProgress forBuild(Context c, String title, String key) { return v2; }
     }
     static class Job {
@@ -617,6 +618,8 @@ class Home {
         // a complete record counts for the app install whose pass ended: an update runs one pass before the next play, and only one
         ComputeProgress.v2.done=100; assert gpuRecheck(p.a,g)==j;   // no note: from an app before it
         j.finishGpu(p.a); assert gpuRecheck(p.a,g)==null;
+        ComputeProgress.v2.skipped=3; assert gpuRecheck(p.a,g)==null;   // ended with skips: no automatic repeat
+        ComputeProgress.v2.skipped=0;
         Job.install=2; assert gpuRecheck(p.a,g)==j; j.finishGpu(p.a); assert gpuRecheck(p.a,g)==null; ComputeProgress.v2.done=50;
         j.state="paused"; assert gpuRecheck(p.a,g)==null; j.state="done";
         g.packDir=new File(root,"other").getPath(); assert gpuRecheck(p.a,g)==null; g.packDir=j.pack.getPath();
@@ -694,7 +697,7 @@ class Prefs {
 class AdvancedSettings { static String parts; static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; } }
 class RendererEnv { static boolean on; static boolean partsByDefault(Context c, String title) { return on; } }
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
-class R { static class string { static int compute_checkpoint, compute_empty; } }
+class R { static class string { static int compute_checkpoint, compute_empty, compute_skipped; } }
 class Profile { String buildKey; boolean noShaders, asksAll; }
 class Pack {
     static Profile profile;
@@ -766,6 +769,17 @@ class ProgressTest {
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0"); assert !ComputeProgress.partsBuilt(context, "title", null);
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"50 50 7");   // the storage was full: seven were not made
         assert !ComputeProgress.partsBuilt(context, "title", null) && ComputeProgress.forBuild(context, "title", null).done == 8142;
+        ComputeProgress partial = ComputeProgress.forBuild(context, "title", null);
+        assert partial.skipped == 7 && !ComputeProgress.allBuilt(context, cache, "title") : partial.skipped + " skipped, " + partial.detail();
+        assert partial.detail().equals("[8,135, 7, 0]") && ComputeProgress.builtOnce(context, cache, "title");
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 2");
+        Files.writeString(logged.toPath(), stamp+"8 10 3");
+        partial = ComputeProgress.forBuild(context, "title", null);
+        assert partial.skipped == 12 && partial.detail().equals("[8,138, 12, 2]") : partial.detail();
+        Files.delete(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath());
+        assert ComputeProgress.forBuild(context, "title", null).skipped == 5;   // even while parts are uncounted
+        Files.delete(logged.toPath());
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0");
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"50 50 0"); assert ComputeProgress.partsBuilt(context, "title", null);
         AdvancedSettings.parts = "0"; assert !ComputeProgress.partsBuilt(context, "title", null) && ComputeProgress.forBuild(context, "title", null).total == 8092;
         AdvancedSettings.parts = null; RendererEnv.on = false; assert !ComputeProgress.partsBuilt(context, "title", null);

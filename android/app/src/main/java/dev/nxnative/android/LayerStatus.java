@@ -78,17 +78,26 @@ final class LayerStatus {
 
     /**
      * The panel's one line. on: the layer runs in this game (Shaders while playing was on at its start, a Switch 2 title); hasLibrary: the game started with a prepared library;
-     * built: shaders built while playing (built.tsv's ok rows); pending: requests not settled; paused: as {@link #label}; gaveUp: the watcher stopped asking the packer
+     * built: built.tsv's ok rows, failed: this version's failures (-1 before the first scan), pending: unsettled requests.
+     * Only a full driver record without skips and a clean scan can say everything is ready.
      */
-    static String panelLine(boolean on, boolean hasLibrary, int built, int pending, String paused, boolean gaveUp) {
+    static String panelLine(boolean on, boolean hasLibrary, int built, int pending, String paused, boolean gaveUp, int failed, boolean allBuilt) {
         if (!on) return hasLibrary ? Words.s("game_shaders_from_the_prepared_library", "Shaders: from the prepared library only (building while playing is off)") : Words.s("game_shaders_not_built_while_playing", "Shaders: not built while playing (off for this run)");
-        if (pending <= 0) {
-            if (hasLibrary) return Words.s("game_all_shaders_ready", "All shaders ready");
-            return String.format(Locale.US, "Shaders: built while playing · %,d built · none waiting", built);
+        if (failed == 0 && pending <= 0) {
+            if (!hasLibrary) return String.format(Locale.US, "Shaders: built while playing · %,d built · none waiting", built);
+            return allBuilt ? Words.s("game_all_shaders_ready", "All shaders ready") : Words.s("game_no_shaders_waiting", "No shaders waiting");
         }
-        StringBuilder s = new StringBuilder(Words.s("game_shaders_built_while_playing", "Shaders: built while playing"));
-        if (!hasLibrary || built > 0) s.append(String.format(Locale.US, " · %,d built", built));
-        s.append(String.format(Locale.US, " · %,d waiting", pending));
+        String title = Words.s("game_shaders_built_while_playing", "Shaders: built while playing");
+        if (failed < 0) return title;
+        StringBuilder s = new StringBuilder(title);
+        if (failed > 0) {
+            java.text.NumberFormat n = java.text.NumberFormat.getIntegerInstance();
+            s.append(" · ").append(Words.s("game_shader_failures", "%1$s built · %2$s failed · %3$s waiting", n.format(built), n.format(failed), n.format(pending)));
+            if (pending <= 0) return s.toString();
+        } else {
+            if (!hasLibrary || built > 0) s.append(String.format(Locale.US, " · %,d built", built));
+            s.append(String.format(Locale.US, " · %,d waiting", pending));
+        }
         if (gaveUp) s.append(Words.s("game_stopped_the_shader_builder_could", " · stopped (the shader builder could not run)"));
         else if (STORAGE.equals(paused)) s.append(" · paused (storage: free space on the phone, or Import a library on the game's page)");
         else if (paused != null) s.append(" · paused (").append(paused).append(")");

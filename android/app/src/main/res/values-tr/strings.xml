@@ -947,6 +947,8 @@
     <string name="game_the_game_plays_with_its">"Oyun bu arada gölgelendirici kitaplığıyla oynanır. "</string>
     <string name="game_shaders_built_while_playing">Gölgelendiriciler: oynarken oluşturuldu</string>
     <string name="game_all_shaders_ready">Tüm gölgelendiriciler hazır</string>
+    <string name="game_no_shaders_waiting">Bekleyen gölgelendirici yok</string>
+    <string name="game_shader_failures">%1$s derlendi · %2$s başarısız · %3$s bekliyor</string>
     <string name="game_checking_shaders_in_the_background">Gölgelendiriciler arka planda denetleniyor: %1$s kaldı</string>
     <string name="game_shaders_checked">Gölgelendiriciler denetlendi</string>
     <string name="game_shaders_not_built_while_playing">Gölgelendiriciler: oynarken oluşturulmuyor (bu çalıştırma için kapalı)</string>
@@ -1536,6 +1538,7 @@
     <string name="loading_shaders">Gölgelendiriciler yükleniyor · %1$s</string>
     <string name="compute_empty">Bu kitaplıkta hesaplama hattı yok</string>
     <string name="compute_checkpoint">Oyun dışında hesaplama · %1$s · %2$s/%3$s kaydedildi</string>
+    <string name="compute_skipped">Grafik hazırlığı · %1$s derlendi · %2$s atlandı · %3$s bekliyor</string>
     <string name="compute_paused">Hesaplama duraklatıldı · %1$s</string>
     <string name="pipelines_ready">Ön hazırlık tamamlandı · %100</string>
     <string name="pipelines_incomplete">Hatların ön hazırlığı tamamlanmadı</string>

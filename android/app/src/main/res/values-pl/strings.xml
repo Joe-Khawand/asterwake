@@ -957,6 +957,8 @@
     <string name="game_the_game_plays_with_its">"Gra w międzyczasie działa z własną biblioteką shaderów. "</string>
     <string name="game_shaders_built_while_playing">Shadery: zbudowane w trakcie gry</string>
     <string name="game_all_shaders_ready">Wszystkie shadery gotowe</string>
+    <string name="game_no_shaders_waiting">Brak shaderów w kolejce</string>
+    <string name="game_shader_failures">Utworzono %1$s · Błędy %2$s · W kolejce %3$s</string>
     <string name="game_checking_shaders_in_the_background">Sprawdzanie shaderów w tle: pozostało %1$s</string>
     <string name="game_shaders_checked">Shadery sprawdzone</string>
     <string name="game_shaders_not_built_while_playing">Shadery: nie budowane w trakcie gry (wyłączone dla tego uruchomienia)</string>
@@ -1552,6 +1554,7 @@
     <string name="loading_shaders">Wczytywanie shaderów · %1$s</string>
     <string name="compute_empty">Ta biblioteka nie zawiera potoków obliczeniowych</string>
     <string name="compute_checkpoint">Obliczenia poza grą · %1$s · zapisano %2$s z %3$s</string>
+    <string name="compute_skipped">Przygotowanie grafiki · Utworzono %1$s · Pominięto %2$s · W kolejce %3$s</string>
     <string name="compute_paused">Obliczenia wstrzymane · %1$s</string>
     <string name="pipelines_ready">Rozgrzewanie ukończone · 100%</string>
     <string name="pipelines_incomplete">Rozgrzewanie potoków nieukończone</string>

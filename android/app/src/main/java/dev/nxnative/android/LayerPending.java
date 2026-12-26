@@ -49,15 +49,21 @@ final class LayerPending {
      * A new pairing can change a shader that already has a result without adding a new request file. */
     static final class Scan {
         final Set<String> pending;
-        int built, settled;
+        int built, settled, failed;
+        String firstFailure;
         final long pairBytes;
         final boolean pairWork;
 
         Scan(File root, String version, Set<String> all) {
             pending = new TreeSet<>(all);
             pairBytes = forRows(root, version, (k, st, v) -> {
-                if ("ok".equals(st)) built++;
-                if ("ok".equals(st) || version.equals(v)) {
+                boolean ok = "ok".equals(st);
+                if (ok || version.equals(v)) {
+                    if (ok) built++;
+                    else if ("fail".equals(st)) {
+                        if (failed == 0) firstFailure = k;
+                        failed++;
+                    }
                     settled++;
                     pending.remove(k);
                 }

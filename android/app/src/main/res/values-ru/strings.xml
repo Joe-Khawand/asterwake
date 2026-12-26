@@ -992,6 +992,8 @@
     <string name="game_the_game_plays_with_its">"Пока игра использует свою библиотеку шейдеров. "</string>
     <string name="game_shaders_built_while_playing">Шейдеры: скомпилированы во время игры</string>
     <string name="game_all_shaders_ready">Все шейдеры готовы</string>
+    <string name="game_no_shaders_waiting">Нет шейдеров в очереди</string>
+    <string name="game_shader_failures">Собрано %1$s · Ошибок %2$s · В очереди %3$s</string>
     <string name="game_checking_shaders_in_the_background">Фоновая проверка шейдеров. Осталось: %1$s</string>
     <string name="game_shaders_checked">Шейдеры проверены</string>
     <string name="game_shaders_not_built_while_playing">Шейдеры: компиляция во время игры отключена для этого запуска</string>
@@ -1583,6 +1585,7 @@
     <string name="loading_shaders">Загрузка шейдеров · %1$s</string>
     <string name="compute_empty">В библиотеке нет вычислительных конвейеров</string>
     <string name="compute_checkpoint">Автономные вычисления · %1$s · сохранено %2$s из %3$s</string>
+    <string name="compute_skipped">Подготовка графики · Собрано %1$s · Пропущено %2$s · В очереди %3$s</string>
     <string name="compute_paused">Вычисления приостановлены · %1$s</string>
     <string name="pipelines_ready">Прогрев завершён · 100%</string>
     <string name="pipelines_incomplete">Прогрев конвейеров не завершён</string>

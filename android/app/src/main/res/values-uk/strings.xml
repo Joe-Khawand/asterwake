@@ -957,6 +957,8 @@
     <string name="game_the_game_plays_with_its">"Тим часом гра працює з наявною бібліотекою шейдерів. "</string>
     <string name="game_shaders_built_while_playing">Шейдери: збираються під час гри</string>
     <string name="game_all_shaders_ready">Усі шейдери готові</string>
+    <string name="game_no_shaders_waiting">Немає шейдерів у черзі</string>
+    <string name="game_shader_failures">Зібрано %1$s · Помилок %2$s · У черзі %3$s</string>
     <string name="game_checking_shaders_in_the_background">Перевірка шейдерів у фоні: залишилося %1$s</string>
     <string name="game_shaders_checked">Шейдери перевірено</string>
     <string name="game_shaders_not_built_while_playing">Шейдери: не збираються під час гри (вимкнено для цього запуску)</string>
@@ -1541,6 +1543,7 @@
     <string name="loading_shaders">Завантаження шейдерів · %1$s</string>
     <string name="compute_empty">У цій бібліотеці немає обчислювальних конвеєрів</string>
     <string name="compute_checkpoint">Обчислення поза грою · %1$s · збережено %2$s із %3$s</string>
+    <string name="compute_skipped">Підготовка графіки · Зібрано %1$s · Пропущено %2$s · У черзі %3$s</string>
     <string name="compute_paused">Обчислення призупинено · %1$s</string>
     <string name="pipelines_ready">Прогрівання завершено · 100%</string>
     <string name="pipelines_incomplete">Прогрівання конвеєрів не завершено</string>

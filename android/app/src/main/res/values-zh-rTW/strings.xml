@@ -942,6 +942,8 @@
     <string name="game_the_game_plays_with_its">"在此期間，遊戲使用其著色器庫執行。 "</string>
     <string name="game_shaders_built_while_playing">著色器：遊玩時生成</string>
     <string name="game_all_shaders_ready">所有著色器已就緒</string>
+    <string name="game_no_shaders_waiting">沒有等候中的著色器</string>
+    <string name="game_shader_failures">已建置 %1$s · 失敗 %2$s · 等候中 %3$s</string>
     <string name="game_shaders_not_built_while_playing">著色器：遊玩時不生成（本次執行已關閉）</string>
     <string name="game_shaders_from_the_prepared_library">著色器：僅來自已準備的庫（遊玩時生成已關閉）</string>
     <string name="prepare_import_a_library_on_the">遊戲頁面上的“匯入庫”可匯入在電腦上生成的庫。</string>
@@ -1528,6 +1530,7 @@
     <string name="loading_shaders">正在載入著色器 · %1$s</string>
     <string name="compute_empty">此程式庫不包含計算管線</string>
     <string name="compute_checkpoint">離線計算準備 · %1$s · 已儲存 %2$s/%3$s</string>
+    <string name="compute_skipped">圖形準備 · 已建置 %1$s · 已略過 %2$s · 等候中 %3$s</string>
     <string name="compute_paused">計算準備已暫停 · %1$s</string>
     <string name="pipelines_ready">預熱完成 · 100%</string>
     <string name="pipelines_incomplete">管線預熱未完成</string>

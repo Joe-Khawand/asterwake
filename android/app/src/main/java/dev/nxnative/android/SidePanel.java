@@ -47,6 +47,7 @@ final class SidePanel extends FrameLayout {
     private final ScrollView scroll;
     private final Rows rows;
     private TextView fpsNow, lsfgNow, layerNow;
+    private Button layerDetails;
     private RadioGroup caps;
     // open: a section shows (sheet); menuOpen: the drawer shows (the menu, and the section beside it when open). open never holds without menuOpen
     private boolean open;
@@ -693,6 +694,7 @@ final class SidePanel extends FrameLayout {
             t.setPadding(0, 0, 0, 0);
         }
         fpsNow = lsfgNow = layerNow = null;
+        layerDetails = null;
         caps = null;
         if (tab == TAB_DISPLAY) { display(); return; }
         if (tab == TAB_CONTROLS) { controls(); return; }
@@ -900,14 +902,22 @@ final class SidePanel extends FrameLayout {
     }
 
     /**
-     * Shaders, for a game the shader layer covers (a Switch 2 title: GameActivity.layerShown): one status line, the label's own state in words (LayerStatus.panelLine; "All shaders ready" when the
-     * game has a prepared library and nothing waits), kept up to date while the tab shows (refresh), and the switch Shaders while playing (the same setting as Game settings). The host reads
+     * Shaders, for a game the shader layer covers (a Switch 2 title: GameActivity.layerShown): one status line, the label's own state in words (LayerStatus.panelLine),
+     * with details for failures and skips, kept up to date while the tab shows (refresh), and the switch Shaders while playing (the same setting as Game settings). The host reads
      * the switch once, when the game starts, so the switch says so and does not pretend to be live
      */
     private void shaderRows() {
         if (!(act instanceof GameActivity) || !((GameActivity) act).layerShown()) return;
         head(Tx.s(R.string.game_shaders));
-        layerNow = note(((GameActivity) act).layerLine());
+        GameActivity game = (GameActivity) act;
+        layerNow = note(game.layerLine());
+        layerDetails = new Button(act);
+        layerDetails.setAllCaps(false);
+        layerDetails.setText(Tx.s(R.string.common_show_details));
+        layerDetails.setVisibility(game.layerIssue() ? VISIBLE : GONE);
+        layerDetails.setOnClickListener(v -> padDialog(dialog().setTitle(Tx.s(R.string.game_shaders))
+                .setMessage(layerNow.getText() + "\n\n" + game.layerDetails()).setPositiveButton(Tx.s(R.string.common_close), null).show()));
+        box.addView(layerDetails);
         note(Tx.s(R.string.game_shaders_the_game_lacks_are_3));
         Button lab = row(ID_LABEL, Tx.s(R.string.game_building_shaders_label), Overlay.labelChoices()[Prefs.layerLabel(act)]);   // Off / the count / the words: takes effect at the label's next update
         lab.setOnClickListener(v -> padDialog(dialog().setTitle(Tx.s(R.string.game_building_shaders_label))
@@ -1266,7 +1276,11 @@ final class SidePanel extends FrameLayout {
     /** Twice a second while open: what the game runs at, which caps it can hold, and the frame generation's state */
     private void refresh() {
         if (!open) return;
-        if (layerNow != null) layerNow.setText(((GameActivity) act).layerLine());   // General's Shaders line
+        if (layerNow != null) {
+            GameActivity game = (GameActivity) act;
+            layerNow.setText(game.layerLine());
+            layerDetails.setVisibility(game.layerIssue() ? VISIBLE : GONE);
+        }
         if (tab != TAB_PERF) {   // only Performance and the Shaders line are live (showPage calls it again)
             removeCallbacks(tick);
             if (layerNow != null) postDelayed(tick, 1000);

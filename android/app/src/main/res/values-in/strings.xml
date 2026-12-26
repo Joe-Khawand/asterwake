@@ -977,6 +977,8 @@
     <string name="game_the_game_plays_with_its">"Sementara itu, game menggunakan pustaka shader yang ada. "</string>
     <string name="game_shaders_built_while_playing">Shader: dikompilasi saat bermain</string>
     <string name="game_all_shaders_ready">Semua shader siap</string>
+    <string name="game_no_shaders_waiting">Tidak ada shader yang menunggu</string>
+    <string name="game_shader_failures">%1$s dibuat · %2$s gagal · %3$s menunggu</string>
     <string name="game_checking_shaders_in_the_background">Memeriksa shader di latar belakang: tersisa %1$s</string>
     <string name="game_shaders_checked">Shader sudah diperiksa</string>
     <string name="game_shaders_not_built_while_playing">Shader: tidak dikompilasi saat bermain (nonaktif untuk sesi ini)</string>
@@ -1559,6 +1561,7 @@
     <string name="loading_shaders">Memuat shader · %1$s</string>
     <string name="compute_empty">Pustaka ini tidak memiliki pipeline komputasi</string>
     <string name="compute_checkpoint">Komputasi offline · %1$s · %2$s dari %3$s disimpan</string>
+    <string name="compute_skipped">Persiapan grafis · %1$s dibuat · %2$s dilewati · %3$s menunggu</string>
     <string name="compute_paused">Komputasi dijeda · %1$s</string>
     <string name="pipelines_ready">Pemanasan selesai · 100%</string>
     <string name="pipelines_incomplete">Pemanasan pipeline belum selesai</string>

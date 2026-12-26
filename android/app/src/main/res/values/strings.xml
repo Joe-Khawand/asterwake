@@ -1035,6 +1035,8 @@
     <string name="game_the_game_plays_with_its">"The game plays with its shader library meanwhile. "</string>
     <string name="game_shaders_built_while_playing">Shaders: built while playing</string>
     <string name="game_all_shaders_ready">All shaders ready</string>
+    <string name="game_no_shaders_waiting">No shaders waiting</string>
+    <string name="game_shader_failures">%1$s built · %2$s failed · %3$s waiting</string>
     <string name="game_checking_shaders_in_the_background">Checking shaders in the background: %1$s left</string>
     <string name="game_shaders_checked">Shaders checked</string>
     <string name="game_shaders_not_built_while_playing">Shaders: not built while playing (off for this run)</string>
@@ -1650,6 +1652,7 @@
     <string name="loading_shaders">Loading shaders · %1$s</string>
     <string name="compute_empty">This library has no compute pipelines</string>
     <string name="compute_checkpoint">Building graphics for play · %1$s · %2$s of %3$s done</string>
+    <string name="compute_skipped">Graphics preparation · %1$s built · %2$s skipped · %3$s waiting</string>
     <string name="compute_paused">Compute paused · %1$s</string>
     <string name="pipelines_ready">Warmup complete · 100%</string>
     <string name="pipelines_incomplete">Pipeline warmup incomplete</string>

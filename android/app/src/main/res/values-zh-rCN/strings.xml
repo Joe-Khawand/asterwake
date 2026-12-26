@@ -942,6 +942,8 @@
     <string name="game_the_game_plays_with_its">"在此期间，游戏使用其着色器库运行。 "</string>
     <string name="game_shaders_built_while_playing">着色器：游玩时生成</string>
     <string name="game_all_shaders_ready">所有着色器已就绪</string>
+    <string name="game_no_shaders_waiting">没有等待中的着色器</string>
+    <string name="game_shader_failures">已构建 %1$s · 失败 %2$s · 等待中 %3$s</string>
     <string name="game_checking_shaders_in_the_background">正在后台检查着色器：剩余 %1$s 个</string>
     <string name="game_shaders_checked">着色器已检查</string>
     <string name="game_shaders_not_built_while_playing">着色器：游玩时不生成（本次运行已关闭）</string>
@@ -1528,6 +1530,7 @@
     <string name="loading_shaders">正在加载着色器 · %1$s</string>
     <string name="compute_empty">此库不包含计算管线</string>
     <string name="compute_checkpoint">离线计算准备 · %1$s · 已保存 %2$s/%3$s</string>
+    <string name="compute_skipped">图形准备 · 已构建 %1$s · 已跳过 %2$s · 等待中 %3$s</string>
     <string name="compute_paused">计算准备已暂停 · %1$s</string>
     <string name="pipelines_ready">预热完成 · 100%</string>
     <string name="pipelines_incomplete">管线预热未完成</string>

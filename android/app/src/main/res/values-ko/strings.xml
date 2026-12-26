@@ -942,6 +942,8 @@
     <string name="game_the_game_plays_with_its">"그동안 게임은 셰이더 라이브러리로 플레이돼요. "</string>
     <string name="game_shaders_built_while_playing">셰이더: 플레이 중 빌드</string>
     <string name="game_all_shaders_ready">모든 셰이더 준비 완료</string>
+    <string name="game_no_shaders_waiting">대기 중인 셰이더 없음</string>
+    <string name="game_shader_failures">생성 %1$s · 실패 %2$s · 대기 중 %3$s</string>
     <string name="game_checking_shaders_in_the_background">백그라운드에서 셰이더 확인 중: %1$s개 남음</string>
     <string name="game_shaders_checked">셰이더 확인 완료</string>
     <string name="game_shaders_not_built_while_playing">셰이더: 플레이 중 빌드 안 함(이번 실행에서 꺼짐)</string>
@@ -1517,6 +1519,7 @@
     <string name="loading_shaders">셰이더 로딩 중 · %1$s</string>
     <string name="compute_empty">이 라이브러리에는 컴퓨트 파이프라인이 없어요</string>
     <string name="compute_checkpoint">게임 실행 전 컴퓨트 준비 · %1$s · %3$s개 중 %2$s개 저장</string>
+    <string name="compute_skipped">그래픽 준비 · 생성 %1$s · 건너뜀 %2$s · 대기 중 %3$s</string>
     <string name="compute_paused">컴퓨트 준비 일시 중지 · %1$s</string>
     <string name="pipelines_ready">예열 완료 · 100%</string>
     <string name="pipelines_incomplete">파이프라인 예열 미완료</string>

@@ -977,6 +977,8 @@
     <string name="game_the_game_plays_with_its">"その間はゲームのシェーダーライブラリでプレイします。 "</string>
     <string name="game_shaders_built_while_playing">シェーダー：プレイ中にビルド</string>
     <string name="game_all_shaders_ready">全シェーダーの準備完了</string>
+    <string name="game_no_shaders_waiting">待機中のシェーダーはありません</string>
+    <string name="game_shader_failures">作成済み %1$s · 失敗 %2$s · 待機中 %3$s</string>
     <string name="game_checking_shaders_in_the_background">バックグラウンドでシェーダーを確認中：残り%1$s</string>
     <string name="game_shaders_checked">シェーダーを確認しました</string>
     <string name="game_shaders_not_built_while_playing">シェーダー：プレイ中にビルドしません（今回はオフ）</string>
@@ -1559,6 +1561,7 @@
     <string name="loading_shaders">シェーダーを読み込み中 · %1$s</string>
     <string name="compute_empty">このライブラリにコンピュートパイプラインはありません</string>
     <string name="compute_checkpoint">オフラインコンピュート · %1$s · %2$s/%3$s保存済み</string>
+    <string name="compute_skipped">グラフィックスの準備 · 作成済み %1$s · スキップ %2$s · 待機中 %3$s</string>
     <string name="compute_paused">コンピュートを一時停止中 · %1$s</string>
     <string name="pipelines_ready">ウォームアップ完了 · 100%</string>
     <string name="pipelines_incomplete">パイプラインのウォームアップ未完了</string>

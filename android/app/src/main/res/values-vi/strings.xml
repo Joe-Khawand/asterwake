@@ -977,6 +977,8 @@
     <string name="game_the_game_plays_with_its">"Trong lúc đó, trò chơi dùng thư viện shader hiện có. "</string>
     <string name="game_shaders_built_while_playing">Shader: tạo trong khi chơi</string>
     <string name="game_all_shaders_ready">Tất cả shader đã sẵn sàng</string>
+    <string name="game_no_shaders_waiting">Không có shader nào đang chờ</string>
+    <string name="game_shader_failures">Đã tạo %1$s · Thất bại %2$s · Đang chờ %3$s</string>
     <string name="game_checking_shaders_in_the_background">Đang kiểm tra shader trong nền: còn %1$s</string>
     <string name="game_shaders_checked">Đã kiểm tra shader</string>
     <string name="game_shaders_not_built_while_playing">Shader: không tạo trong khi chơi (tắt cho lần chạy này)</string>
@@ -1559,6 +1561,7 @@
     <string name="loading_shaders">Đang tải shader · %1$s</string>
     <string name="compute_empty">Thư viện này không có pipeline tính toán</string>
     <string name="compute_checkpoint">Tính toán ngoại tuyến · %1$s · đã lưu %2$s/%3$s</string>
+    <string name="compute_skipped">Chuẩn bị đồ họa · Đã tạo %1$s · Đã bỏ qua %2$s · Đang chờ %3$s</string>
     <string name="compute_paused">Đã tạm dừng tính toán · %1$s</string>
     <string name="pipelines_ready">Làm nóng hoàn tất · 100%</string>
     <string name="pipelines_incomplete">Chưa làm nóng xong pipeline</string>

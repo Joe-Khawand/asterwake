@@ -717,7 +717,8 @@ final class Job {
     boolean gpuCompleteFor(Context context) {
         if (!gpuComplete() || !gpuPassOf(installed(context))) return false;
         ComputeProgress progress = ComputeProgress.forBuild(context, titleId(), buildKey());
-        return progress != null && progress.done == progress.total;
+        // A pass with skips has ended. Report the skips in its details without queuing the same pass again.
+        return progress != null && progress.finished();
     }
 
     /** Whether the pass ended under this install of the app. An app update can change what the stored shader parts must contain, which only the native pass can tell: one pass runs

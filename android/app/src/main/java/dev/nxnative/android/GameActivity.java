@@ -1428,22 +1428,36 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     boolean layerShown() { return ShaderLibs.layerCovers(titleId(), null); }
     String layerLine() {
-        String shaders = layer == null || !runLayer ? LayerStatus.panelLine(false, runLibrary, 0, 0, null, false)
-                : LayerStatus.panelLine(true, runLibrary, layer.built(), layer.pending(), layer.pausedReason(), layer.gaveUp());
+        if (stats.offline != null) stats.offline = stats.offline.now(this, titleId(), runProfileKey);
+        long[] cache = Native.computeCacheReport();
+        frameFailure = cache != null && cache[5] > 0;
+        String shaders = layer == null || !runLayer ? LayerStatus.panelLine(false, runLibrary, 0, 0, null, false, 0, false)
+                : LayerStatus.panelLine(true, runLibrary, layer.built(), layer.pending(), layer.pausedReason(), layer.gaveUp(),
+                        layer.failed(), !frameFailure && stats.offline != null && stats.offline.allBuilt());
         String warm = stats.pipelineDetails();
         if (warm != null) shaders += "\n" + warm;
         if (stats.offline != null) {
-            stats.offline = stats.offline.now(this, titleId(), runProfileKey);
             shaders += "\n" + stats.offline.detail();
             if (stats.offline.done < stats.offline.total) shaders += "\n" + Tx.s(R.string.prepare_gpu_wait_game);
         }
-        long[] cache = Native.computeCacheReport();
         if (cache != null && (cache[0] + cache[1] + cache[2] + cache[5]) > 0) {
             java.text.NumberFormat integer = java.text.NumberFormat.getIntegerInstance();
             shaders += "\n" + Tx.s(R.string.compute_cache_report, integer.format(cache[0]), integer.format(cache[1]),
                     integer.format(cache[2]), integer.format(cache[3]), integer.format(Math.round(cache[4] / 1e6)), integer.format(cache[5]));
         }
         return shaders;
+    }
+
+    private boolean frameFailure;
+    boolean layerIssue() {
+        return frameFailure || runLayer && layer != null && layer.failed() > 0 || stats.offline != null && stats.offline.skipped > 0;
+    }
+
+    /** The first failed built.tsv row and the driver of this run, from the same scan. No log reads during play. */
+    String layerDetails() {
+        String key = runLayer && layer != null ? layer.firstFailure() : null;
+        return titleId() + "\n" + (runDriverLine == null ? Tx.s(R.string.common_system) : runDriverLine)
+                + (key == null ? "" : "\nbuilt.tsv\n" + key + "\tfail\t" + BuildConfig.NX_DMSH_VK_CHAIN);
     }
 
     /** Whether the running game takes live switches (DM_CTL): the in-game panel says "applies at the next start" otherwise */
