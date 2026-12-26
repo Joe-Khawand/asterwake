@@ -179,6 +179,41 @@ class PrepareShared(unittest.TestCase):
         self.assertEqual(stamp['inputs'], split_android.dmsh_chain.inputs(g)); self.assertEqual(g.get('graphics'), 'nvn')   # the host refuses 'unknown'
         self.assertEqual(self.publish_after_reader(), 1)
 
+    def none_found(self, why, **env):
+        with patch.dict(os.environ, env), patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, why): split_android.main()
+
+    def test_no_shader_in_a_file_that_did_not_read_stops(self):   # its shaders may all lie in it (an SD card's EIO, a cut copy)
+        (self.rom / 'big.pak').write_bytes(b'XYZ1' + bytes(996))
+        real = split.scan_open
+        def broken(args, *rest):
+            if args[1] == 'big.pak': raise OSError(5, 'Input/output error')
+            return real(args, *rest)
+        with patch.object(split, 'scan_open', broken): self.none_found(r'1 file\(s\) could not be read, first: .*big.pak.*Errno 5', DM_SPLIT_INCOMPLETE='1')
+        self.assertFalse(self.marker.exists())
+        def unknown(args, *rest):
+            if args[1] == 'big.pak': split.red('/big.pak: version 9 is not known')
+            return real(args, *rest)
+        with patch.object(split, 'scan_open', unknown), patch.object(split, 'GENERIC', False), patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1'): self.assertEqual(self.publish(), [])
+        self.assertIn('unreadable\t1', self.marker.read_text())   # read, of an unknown format: the game starts without a library
+
+    def test_no_shader_in_a_damaged_nup_stops(self):
+        (self.rom / 'big.pak').write_bytes(b'XYZ1' + bytes(996))
+        with patch.object(split_android, 'damaged_file', lambda paths: 'game.nup:romfs/big.pak'): self.none_found('The .nup is damaged: game.nup:romfs/big.pak')
+        self.assertFalse(self.marker.exists())
+
+    def test_a_search_that_finds_nothing_leaves_an_earlier_result(self):
+        toc = shared(self.rom, 'Game.utoc', LIB, pixel(1))
+        rows = self.publish(); before = self.marker.read_bytes()
+        toc.unlink(); toc.with_suffix('.ucas').unlink(missing_ok=True); (self.rom / 'a.xyz').write_bytes(b'XYZ1' + bytes(996))
+        self.none_found('an earlier search')
+        self.assertEqual(self.marker.read_bytes(), before)
+        self.assertEqual(list(split_android.records(self.profile / 'shader_map.tsv'))[1:], rows)
+        (self.profile / 'shader_map.tsv').write_text(split_android.MAP_HEADER); self.marker.unlink()   # a new survey emptied the list (android_profile.discover)
+        self.none_found('an earlier search')
+        (self.profile / split_android.FOUND).unlink()   # prepared by an app without the note: the pack's library tells (PackService)
+        self.none_found('an earlier search', DM_SPLIT_HAD='1')
+        self.assertFalse(self.marker.exists())
+
     def publish_after_reader(self):
         shared(self.rom, 'Game.utoc', LIB, pixel(1))
         rows = self.publish()
